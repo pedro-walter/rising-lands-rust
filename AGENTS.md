@@ -5,6 +5,9 @@ emulator that keeps the game playable throughout. Start with `docs/PLAN.md` (10 
 only what your batch needs.
 
 ## Picking up work
+0. Work in your own `git worktree` (a new branch from `origin/master`), never in the main checkout at
+   `~/development/rising-lands-rust`. The main checkout holds the owner's uncommitted work, and a branch
+   switch or edit there clashes with it. Do not run bare `git stash`; the stash stack is shared.
 1. `batches/README.md`: take the lowest open batch whose dependencies are done. Claim it (see the protocol
    there) before doing anything else.
 2. For a P3 batch, `docs/PORTING_GUIDE.md` is the whole procedure.
