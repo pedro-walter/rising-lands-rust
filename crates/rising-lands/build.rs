@@ -2,6 +2,13 @@
 //! linker, but the runtime library (`libSDL2-2.0.so.0`) is usually there: link against that.
 
 fn main() {
+    // Build scripts run on the host: a Linux target is only built from a Unix host here.
+    #[cfg(unix)]
+    link_runtime_sdl2();
+}
+
+#[cfg(unix)]
+fn link_runtime_sdl2() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
         return;
     }
