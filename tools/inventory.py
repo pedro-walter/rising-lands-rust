@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Seed / refresh inventory/functions.csv from a Ghidra C export of RISING.EXE.
 
-    python3 -I tools/inventory.py <rising_decomp.c> [docs dir] > inventory/functions.csv.new
+    python3 -I tools/inventory.py local/decomp.c [docs dir] --keep=inventory/functions.csv > local/functions.csv.new
 
-The export comes from tools/ghidra/ExportDecomp.java (local only, never committed).
+The export comes from tools/ghidra/ExportDecomp.java, run by tools/setup-re.sh (local only, never committed).
 This is the v0 inventory: callees are direct `FUN_xxxxxxxx(` calls only, so indirect calls
 (function-pointer tables, window procedures, the AI script interpreter) are missing.
 Batch P2-02 replaces it with an exact Ghidra JSON export. When refreshing, the columns
@@ -70,7 +70,7 @@ def main():
         region = 'thunk' if a >= THUNKS else 'crt' if a >= CRT_START else 'game'
         k = keep.get(key, {})
         note = k.get('notes') or known.get(a, '')
-        if f['failed']:
+        if f['failed'] and not note.startswith('DECOMPILE FAILED'):
             note = ('DECOMPILE FAILED; ' + note).strip('; ')
         status = k.get('status') or ('n/a' if region == 'thunk' else 'todo')
         w.writerow([key, region, f['size'], f['lines'], level(a), len(callers[a]),

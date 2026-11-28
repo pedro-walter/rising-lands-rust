@@ -70,6 +70,12 @@ original/
 You should see `extracted N files` and `extracted 2 audio tracks`. The DirectX redistributable
 folder on the disc is skipped on purpose; it is not needed.
 
+Check the program file: every address in this repository is for exactly this `RISING.EXE`.
+
+| file | SHA-1 |
+|---|---|
+| `original/INSTALHD/RISING.EXE` | `741fbeea594be19527a647e99bf017c99f2777d1` |
+
 ## 5. Point the tools at it
 
 | variable | meaning |
@@ -82,7 +88,7 @@ folder on the disc is skipped on purpose; it is not needed.
 export RL_INSTALL="$PWD/original/INSTALHD" RL_DISC="$PWD/original"
 ```
 
-Nothing in the repository reads these yet; the game crates will.
+`tools/setup-re.sh` (section 9) reads `RL_INSTALL`; the game crates will read all three.
 
 ## 6. Look at the assets
 
@@ -108,3 +114,34 @@ RL_DATA=original/INSTALHD cargo test -p rl-assets     # decodes the real assets 
 ```
 
 The second command is a good proof that the extraction is complete.
+
+## 9. Reverse-engineering environment (porting only)
+
+Skip this unless you are porting functions (`PORTING_GUIDE.md`). It needs Linux on x86_64 (on Windows use
+WSL2, below), `bash`, `curl`, `unzip`, `tar`, `python3`, about 2 GB of disk and a few minutes.
+
+```sh
+tools/setup-re.sh                    # exe taken from original/INSTALHD
+RL_INSTALL=/path/to/INSTALHD tools/setup-re.sh
+```
+
+It checks the exe's SHA-1, downloads Ghidra 12.1.4 and a Temurin JDK 21 (pinned, checksums verified),
+imports and analyses the exe, writes the decompilation to `local/decomp.c` and checks that
+`inventory/functions.csv` matches it. Running it again only repeats the export and the check.
+`--reanalyze` rebuilds the Ghidra project; `--inventory` rewrites the CSV, keeping the status columns.
+
+Everything it produces is derived from the game: it stays in `local/` (git-ignored) and must not be shared.
+To open the project in the Ghidra GUI, run `local/tools/ghidra_12.1.4_PUBLIC/ghidraRun` and open
+`local/ghidra/rl.gpr` (close it before running the script again).
+
+Ghidra cannot keep a project under a hidden directory (any folder starting with `.`, such as a git
+worktree under `.claude/`). In that case, or to share one environment between checkouts, set `RL_LOCAL`:
+
+```sh
+RL_LOCAL=/path/to/main-checkout/local RL_INSTALL=/path/to/INSTALHD tools/setup-re.sh
+```
+
+**Windows:** run `wsl --install` once, then follow this section inside the Linux shell. Clone the repository
+into the Linux file system (not under `/mnt/c`, which is slow); `RL_INSTALL` may point to a `/mnt/c/...`
+folder. **macOS and ARM** are not supported by the script: the Ghidra release has no decompiler binary for
+them.
