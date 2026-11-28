@@ -12,9 +12,10 @@ root).
 
 ## 1. Claim
 
-* Branch `batch/P3-NNN` (or a worktree).
+* Parallel agents: branch `batch/P3-NNN` (or a worktree).
 * In the batch file: `status: claimed`, `claimed by: <agent/session>`. In `inventory/functions.csv`, set
-  the batch's rows to `wip`. Commit that alone first, so parallel agents see the claim.
+  the batch's rows to `wip`. Commit that alone first and push it (`master` if you are the
+  only agent, else your branch; see `batches/README.md`), so other agents see the claim.
 
 ## 2. Read only your functions
 
@@ -86,7 +87,8 @@ Ghidra project (`tools/ghidra/ImportNames.java`), so every later slice gets easi
   wave should know, unverified functions.
 * If you learned something about game rules, add it to the right `docs/re/*.md`. Keep it short and
   factual, and mark what was verified in play.
-* `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test --workspace`. Open a PR titled
+* `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test --workspace`. Then publish as
+  `batches/README.md` says (direct push to `master`, or a PR), titled
   `P3-NNN: <subsystem> (<n> functions)`.
 * Cut the next batches only if asked: `python3 -I tools/plan_batches.py next -n 3 --write`.
 

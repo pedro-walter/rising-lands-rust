@@ -6,11 +6,21 @@ One file per unit of work an agent can finish in one session. Phases and order a
 
 1. Pick the lowest-numbered batch with `status: open` whose `depends on` batches are all `done`.
    Batches in the same wave without a dependency between them can run in parallel (separate worktrees).
-2. Claim it: set `status: claimed` and `claimed by:`, then commit and push that change alone, on branch
-   `batch/<id>`.
+2. Claim it: set `status: claimed` and `claimed by:`, then commit and push that change alone (where: see
+   below). If the push is rejected, pull and check that nobody else claimed the batch first.
 3. Do the work. Read only what the batch lists under **Read**.
-4. Fill in **Result** (a few lines for the next agent), set `status: review`, and open a PR. The PR merge
-   sets `status: done`.
+4. Fill in **Result** (a few lines for the next agent) and finish as below, once fmt, clippy and tests pass.
+
+How to publish depends on how many agents are working:
+
+| | single agent | parallel agents (separate worktrees) |
+|---|---|---|
+| claim | push to `master` | push on branch `batch/<id>` |
+| finish | set `status: done`, fast-forward `master` to your work (rebase first if it moved), push; no PR | set `status: review`, open a PR; the merge sets `status: done` |
+| CI | `gh run watch` on the `master` push, fix until green | `gh pr checks --watch`, fix until green |
+
+No force pushes. A single-agent batch counts as `done` only with CI green: if it cannot be made to pass,
+set `blocked`.
 
 Statuses: `open`, `claimed`, `review`, `done`, `blocked` (say why in Result).
 
