@@ -1290,11 +1290,12 @@ mod tests {
         pace_frame(uc);
         assert!(t0.elapsed() >= std::time::Duration::from_millis(25), "{:?}", t0.elapsed());
         // At 4x speed the budget shrinks to a quarter.
+        // Checked on the next deadline rather than the wall clock: sleeps on a busy CI runner overshoot.
         uc.get_data_mut().speed = 4.0;
         pace_frame(uc);
-        let t0 = std::time::Instant::now();
         pace_frame(uc);
-        assert!(t0.elapsed() < std::time::Duration::from_millis(30));
+        let ahead = uc.get_data().next_frame.saturating_duration_since(std::time::Instant::now());
+        assert!(ahead <= std::time::Duration::from_millis(10), "{ahead:?}");
     }
 
     #[test]
