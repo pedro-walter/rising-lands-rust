@@ -75,15 +75,11 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 pub(crate) fn u16le(b: &[u8], at: usize) -> Result<u16, Error> {
-    b.get(at..at + 2)
-        .map(|s| u16::from_le_bytes([s[0], s[1]]))
-        .ok_or(Error::Truncated("header"))
+    b.get(at..at + 2).map(|s| u16::from_le_bytes([s[0], s[1]])).ok_or(Error::Truncated("header"))
 }
 
 pub(crate) fn u32le(b: &[u8], at: usize) -> Result<u32, Error> {
-    b.get(at..at + 4)
-        .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
-        .ok_or(Error::Truncated("header"))
+    b.get(at..at + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]])).ok_or(Error::Truncated("header"))
 }
 
 #[cfg(test)]

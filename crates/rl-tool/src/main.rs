@@ -1,6 +1,6 @@
 mod disc;
 
-use rl_assets::{cmp::SpriteArchive, eta, lzs, pie, Palette};
+use rl_assets::{Palette, cmp::SpriteArchive, eta, lzs, pie};
 use std::{env, error::Error, fs, fs::File, io::BufWriter, path::Path, process::ExitCode};
 
 const USAGE: &str = "\
@@ -83,7 +83,12 @@ fn cmd_dump(game: &Path, out: &Path) -> Res {
             _ => continue,
         };
         let stem = p.file_stem().unwrap().to_string_lossy().to_lowercase();
-        write_png(&out.join("screens").join(format!("{stem}.png")), screen.width as u32, screen.height as u32, &screen.to_rgba())?;
+        write_png(
+            &out.join("screens").join(format!("{stem}.png")),
+            screen.width as u32,
+            screen.height as u32,
+            &screen.to_rgba(),
+        )?;
         println!("screen {stem}");
     }
 
@@ -212,7 +217,7 @@ mod tests {
         // A PIE screen is shown with the game palette, not its own.
         let mut pie = b"Pie".to_vec();
         pie.extend_from_slice(&[1, 0, 1, 0, 0, 1]);
-        pie.extend(std::iter::repeat(200).take(768));
+        pie.extend(std::iter::repeat_n(200, 768));
         pie.extend_from_slice(&[0, 9]);
         fs::write(g.join("TITLE.PIE"), pie).unwrap();
         fs::write(g.join("readme.txt"), b"ignored").unwrap();
@@ -254,7 +259,7 @@ mod tests {
         assert_eq!(run(&args(&["map", g_s, e_s.to_str().unwrap(), &o_s, "0", "0", "1", "1"])), ExitCode::SUCCESS);
         assert_eq!(read_png(&out).0, 32);
         assert_eq!(run(&args(&["dump", g_s, g.join("o").to_str().unwrap()])), ExitCode::SUCCESS);
-        assert_eq!(run(&args(&["dump", "/nonexistent", "/tmp/x"])), ExitCode::FAILURE);
+        assert_eq!(run(&args(&["dump", "/nonexistent", g.join("x").to_str().unwrap()])), ExitCode::FAILURE);
     }
 
     #[test]
@@ -263,6 +268,9 @@ mod tests {
         let d = tmp("disccmd");
         fs::write(d.join("x.bin"), vec![0u8; 20 * 2352]).unwrap();
         assert!(cmd_disc(&d.join("x.bin"), &d.join("out")).is_err());
-        assert_eq!(run(&args(&["disc", d.join("x.bin").to_str().unwrap(), d.join("out").to_str().unwrap()])), ExitCode::FAILURE);
+        assert_eq!(
+            run(&args(&["disc", d.join("x.bin").to_str().unwrap(), d.join("out").to_str().unwrap()])),
+            ExitCode::FAILURE
+        );
     }
 }

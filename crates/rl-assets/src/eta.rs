@@ -22,7 +22,7 @@
 //! `+8`/`+9` cell x/y. Several units can share a cell when they are waiting inside a building.
 //! The tables after the units (goals, events, ...) are not parsed yet.
 
-use crate::{u16le, Error};
+use crate::{Error, u16le};
 
 pub const MAP_SIZE: usize = 256;
 /// File offset of layer 0 in cell space. The loader reads from byte 4, but terrain only lines up
@@ -79,10 +79,7 @@ impl Map {
             return Err(Error::BadMagic("ETA"));
         }
         let version = String::from_utf8_lossy(&d[..4]).into_owned();
-        let tiles = d[0x10000..0x30000]
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .collect::<Vec<_>>();
+        let tiles = d[0x10000..0x30000].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect::<Vec<_>>();
         debug_assert_eq!(tiles.len(), CELLS);
         let (width, height) = (u16le(d, 0x5001c)? as usize, u16le(d, 0x5001e)? as usize);
         if !(1..=MAP_SIZE).contains(&width) || !(1..=MAP_SIZE).contains(&height) {

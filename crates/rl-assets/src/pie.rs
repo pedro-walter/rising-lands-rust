@@ -4,7 +4,7 @@
 //! The embedded palette is *not* what the game displays these with: pixels are
 //! indexed against the global game palette (see [`crate::lzs`], `CHARGE.LZS`).
 
-use crate::{u16le, Error, Palette, Screen};
+use crate::{Error, Palette, Screen, u16le};
 
 pub fn parse(d: &[u8]) -> Result<Screen, Error> {
     if d.get(..3) != Some(b"Pie") {

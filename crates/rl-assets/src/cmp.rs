@@ -9,7 +9,7 @@
 //!
 //! Sprites carry no palette; the game palette is the one stored in `CHARGE.LZS`.
 
-use crate::{u16le, u32le, Error};
+use crate::{Error, u16le, u32le};
 
 #[derive(Clone, Debug)]
 pub struct Sprite {

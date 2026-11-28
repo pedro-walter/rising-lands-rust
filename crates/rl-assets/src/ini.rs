@@ -13,10 +13,7 @@ pub struct Section {
 impl Section {
     /// First value for `key` (case-insensitive).
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.entries
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(key))
-            .map(|(_, v)| v.as_str())
+        self.entries.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.as_str())
     }
 
     /// First value for `key` parsed as a comma-separated list of integers.

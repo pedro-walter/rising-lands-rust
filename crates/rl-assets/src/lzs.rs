@@ -2,7 +2,7 @@
 //! then `"FORM"` + little-endian u32 length + Okumura-style LZSS
 //! (4096-byte window, initial write position 4078, LSB-first flags).
 
-use crate::{u16le, Error, Palette, Screen};
+use crate::{Error, Palette, Screen, u16le};
 
 pub fn parse(d: &[u8]) -> Result<Screen, Error> {
     if d.get(..4) != Some(b"LZSS") {

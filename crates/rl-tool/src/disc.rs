@@ -23,9 +23,7 @@ impl Disc {
 
     fn sector(&self, lba: usize) -> io::Result<&[u8]> {
         let at = lba * RAW + USER_OFFSET;
-        self.raw
-            .get(at..at + 2048)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "sector beyond image"))
+        self.raw.get(at..at + 2048).ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "sector beyond image"))
     }
 
     fn sector_count(&self) -> usize {
@@ -166,7 +164,9 @@ mod tests {
     /// Root (2 sectors, 18-19): `.`, `..`, README.TXT;1, NOEXT.;1, SUB/, DIRECTX/ (second sector).
     fn image() -> Vec<u8> {
         let mut img = vec![0u8; 45 * RAW];
-        let mut put = |lba: usize, data: &[u8]| img[lba * RAW + USER_OFFSET..lba * RAW + USER_OFFSET + data.len()].copy_from_slice(data);
+        let mut put = |lba: usize, data: &[u8]| {
+            img[lba * RAW + USER_OFFSET..lba * RAW + USER_OFFSET + data.len()].copy_from_slice(data)
+        };
         let mut pvd = vec![0u8; 190];
         pvd[1..6].copy_from_slice(b"CD001");
         pvd[156..190].copy_from_slice(&record(&[0], 18, 4096, true)[..34]);
