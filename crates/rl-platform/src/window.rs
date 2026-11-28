@@ -11,6 +11,7 @@ pub struct Window {
     title: String,
     fullscreen: bool,
     grab: bool,
+    cursor_hidden: bool,
     scale_factor: f64,
     fps: f64,
     speed: f64,
@@ -30,6 +31,7 @@ impl Window {
             title: title.into(),
             fullscreen: false,
             grab: false,
+            cursor_hidden: false,
             scale_factor: 1.0,
             fps: fps.clamp(1.0, 240.0),
             speed: 1.0,
@@ -75,6 +77,16 @@ impl Window {
     /// Toggles pointer confinement.
     pub fn toggle_grab(&mut self) {
         self.grab = !self.grab;
+    }
+
+    /// Returns `true` if the system pointer is hidden over the window.
+    pub fn is_cursor_hidden(&self) -> bool {
+        self.cursor_hidden
+    }
+
+    /// Hides (`true`) or shows the system pointer over the window (the game draws its own).
+    pub fn set_cursor_hidden(&mut self, hidden: bool) {
+        self.cursor_hidden = hidden;
     }
 
     /// Current HiDPI display scale factor reported by the backend (`1.0` in headless).
@@ -181,6 +193,10 @@ mod tests {
         assert!(w.is_fullscreen());
         w.set_fullscreen(false);
         assert!(!w.is_fullscreen());
+
+        assert!(!w.is_cursor_hidden());
+        w.set_cursor_hidden(true);
+        assert!(w.is_cursor_hidden());
 
         assert!(!w.is_grabbed());
         w.toggle_grab();
