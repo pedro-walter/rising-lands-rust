@@ -86,6 +86,11 @@ pub struct State {
     pub last_hooked: Option<u32>,
     /// A native replacement hook is installed (P2-01): [`Machine::step`] then refuses time slices.
     pub native_hooks: bool,
+    /// Nesting depth of `spike::call_guest` calls in progress (P2-01, `docs/HYBRID.md` §2).
+    pub nested_depth: u32,
+    /// The first `spike::call_guest` failure. Sticky: [`Machine::step`] returns it as an error
+    /// from then on, even if the hook that saw it carried on or called `emu_stop`.
+    pub nested_failure: Option<String>,
     pub frames: Vec<Frame>,
     pub vfs: Vfs,
     pub classes: HashMap<String, u32>,
@@ -144,6 +149,8 @@ impl State {
             skip_once: None,
             last_hooked: None,
             native_hooks: false,
+            nested_depth: 0,
+            nested_failure: None,
             frames: Vec::new(),
             vfs: Vfs::new(install.to_path_buf(), disc.to_path_buf(), userdir.to_path_buf()),
             classes: HashMap::new(),
@@ -561,13 +568,23 @@ impl Machine {
     ///
     /// The game always runs with 0. A Unicorn timeout can stop the CPU between a code hook and
     /// the instruction it precedes, or skip a hook altogether (`docs/HYBRID.md` §2), so a
-    /// machine with native replacement hooks refuses time slices.
+    /// machine with native replacement hooks refuses time slices. Once a nested guest call has
+    /// failed (`State::nested_failure`), every call returns an error.
     pub fn step(&mut self, slice_us: u64) -> Result<Option<u32>, Box<dyn Error>> {
         if slice_us != 0 && self.uc.get_data().native_hooks {
             return Err("time slices are not supported with native hooks; use step(0)".into());
         }
+        if let Some(f) = &self.uc.get_data().nested_failure {
+            return Err(format!("nested guest call failed: {f}").into());
+        }
         let pc = self.pc;
-        if let Err(e) = self.uc.emu_start(pc as u64, 0, slice_us, 0) {
+        let r = self.uc.emu_start(pc as u64, 0, slice_us, 0);
+        // A failed nested call leaves a half-run callee (and maybe its pending action): never
+        // act on it or resume it.
+        if let Some(f) = &self.uc.get_data().nested_failure {
+            return Err(format!("nested guest call failed: {f}").into());
+        }
+        if let Err(e) = r {
             let eip = reg(&self.uc, RegisterX86::EIP);
             let regs: Vec<String> = [
                 ("eax", RegisterX86::EAX),

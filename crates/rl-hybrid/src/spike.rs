@@ -17,6 +17,11 @@ pub const RNG_ORIG: [u8; 8] = [0x53, 0x51, 0x52, 0xbb, 0x1d, 0xf3, 0x01, 0x00];
 /// when EIP reaches it.
 pub const NESTED_RET: u32 = 0x017f_fff0;
 
+/// Deepest allowed nesting of [`call_guest`]. Unicorn 2.1.5 keeps 64 `jmp_buf`s, but raises
+/// its nesting level a second time while translating, so the 64th nested `emu_start`
+/// overruns them and crashes the process (62 nested calls were seen to work).
+pub const MAX_NESTED: u32 = 60;
+
 /// Why a nested guest call did not complete.
 #[derive(Debug, PartialEq, Eq)]
 pub enum NestedError {
@@ -30,6 +35,11 @@ pub enum NestedError {
     /// The CPU stopped with no action and EIP short of the return: the outer `step` time slice
     /// expired (or a hook called `emu_stop`). Unicorn returns Ok in that case.
     Interrupted { eip: u32 },
+    /// [`MAX_NESTED`] calls are already in progress; the callee was not started.
+    TooDeep { depth: u32 },
+    /// A nested call inside this one failed earlier (`State::nested_failure`), even if the
+    /// hook that saw the error carried on.
+    Poisoned { first: String },
 }
 
 /// Calls the guest function `target` from inside a code hook (a nested `emu_start`) with the
@@ -39,8 +49,16 @@ pub enum NestedError {
 /// The frame is pushed below the current ESP, so the outer call frame stays intact, and ESP is
 /// restored on success. A bare nested `emu_start` returns Ok even when the callee did not
 /// finish; this checks EIP and `State::pending` instead. Every error leaves the guest in the
-/// state of a half-run callee, so the caller must treat it as fatal.
+/// state of a half-run callee and is recorded in `State::nested_failure`, which makes every
+/// enclosing `call_guest` and [`crate::machine::Machine::step`] fail too.
 pub fn call_guest(uc: &mut Uc<'_>, target: u32, args: &[u32]) -> Result<u32, NestedError> {
+    if let Some(first) = &uc.get_data().nested_failure {
+        return Err(NestedError::Poisoned { first: first.clone() });
+    }
+    let depth = uc.get_data().nested_depth;
+    if depth >= MAX_NESTED {
+        return Err(fail(uc, NestedError::TooDeep { depth }));
+    }
     let esp0 = reg(uc, RegisterX86::ESP);
     let mut esp = esp0;
     for a in args.iter().rev() {
@@ -50,20 +68,47 @@ pub fn call_guest(uc: &mut Uc<'_>, target: u32, args: &[u32]) -> Result<u32, Nes
     esp -= 4;
     wr32(uc, esp, NESTED_RET);
     set_reg(uc, RegisterX86::ESP, esp);
+    uc.get_data_mut().nested_depth = depth + 1;
     let r = uc.emu_start(target.into(), NESTED_RET.into(), 0, 0);
+    uc.get_data_mut().nested_depth = depth;
     let eip = reg(uc, RegisterX86::EIP);
     if let Err(e) = r {
-        return Err(NestedError::Fault { error: format!("{e:?}"), eip });
+        return Err(fail(uc, NestedError::Fault { error: format!("{e:?}"), eip }));
+    }
+    if let Some(first) = &uc.get_data().nested_failure {
+        return Err(NestedError::Poisoned { first: first.clone() });
     }
     if uc.get_data().pending.is_some() {
-        return Err(NestedError::Yielded { eip });
+        return Err(fail(uc, NestedError::Yielded { eip }));
     }
     if eip != NESTED_RET {
-        return Err(NestedError::Interrupted { eip });
+        return Err(fail(uc, NestedError::Interrupted { eip }));
     }
     // Callee-pop (`ret N`) functions have already removed their arguments; cdecl ones have not.
     set_reg(uc, RegisterX86::ESP, esp0);
     Ok(reg(uc, RegisterX86::EAX))
+}
+
+/// Records the first nested-call failure (sticky) and returns the error.
+fn fail(uc: &mut Uc<'_>, e: NestedError) -> NestedError {
+    let s = &mut uc.get_data_mut().nested_failure;
+    if s.is_none() {
+        *s = Some(format!("{e:?}"));
+    }
+    e
+}
+
+/// Installs a native replacement hook at `addr`, drops the cached translation there and marks
+/// the machine as having native hooks (no time slices, `docs/HYBRID.md` §1). Every native
+/// replacement must be installed through this, so that `State::native_hooks` is set.
+pub fn add_native_hook<'a, F>(uc: &mut Uc<'a>, addr: u32, hook: F) -> Result<(), String>
+where
+    F: FnMut(&mut Uc<'_>, u64, u32) + 'a,
+{
+    uc.add_code_hook(addr.into(), addr.into(), hook).map_err(|e| format!("code hook at {addr:#x}: {e:?}"))?;
+    uc.ctl_remove_cache(addr.into(), (addr + 1).into()).map_err(|e| format!("cache flush at {addr:#x}: {e:?}"))?;
+    uc.get_data_mut().native_hooks = true;
+    Ok(())
 }
 
 /// Install the feature-gated replacement of the Park-Miller RNG, if the original is there.
@@ -77,7 +122,7 @@ pub fn install_rng(uc: &mut Uc<'_>) -> Result<bool, String> {
     if rd_bytes(uc, RNG, RNG_ORIG.len()) != RNG_ORIG {
         return Ok(false);
     }
-    uc.add_code_hook(RNG as u64, RNG as u64, |uc, _, _| {
+    add_native_hook(uc, RNG, |uc, _, _| {
         let mut seed = rd32(uc, SEED);
         let d = rl_game::rng::step_detail(&mut seed);
         wr32(uc, SEED, seed);
@@ -93,10 +138,7 @@ pub fn install_rng(uc: &mut Uc<'_>) -> Result<bool, String> {
         let ret = rd32(uc, esp);
         set_reg(uc, RegisterX86::ESP, esp + 4);
         let _ = uc.set_pc(ret.into());
-    })
-    .map_err(|e| format!("rng code hook: {e:?}"))?;
-    uc.ctl_remove_cache(RNG.into(), (RNG + 1).into()).map_err(|e| format!("rng cache flush: {e:?}"))?;
-    uc.get_data_mut().native_hooks = true;
+    })?;
     Ok(true)
 }
 
@@ -815,6 +857,106 @@ mod tests {
             let _ = uc.emu_stop();
         });
         let _ = m.step(1_000);
+    }
+
+    /// Runs with `step(0)` (machines with native hooks refuse time slices) until the guest exits.
+    fn run0(m: &mut Machine) -> Result<u32, String> {
+        for _ in 0..1000 {
+            if let Some(c) = m.step(0).map_err(|e| e.to_string())? {
+                return Ok(c);
+            }
+        }
+        Err("did not exit".into())
+    }
+
+    type Seen = std::rc::Rc<std::cell::RefCell<Vec<Result<u32, NestedError>>>>;
+
+    /// `LEAF` calls `INNER` through `call_guest`; a native hook at `INNER` recurses through
+    /// `call_guest` until `limit` (if any) and returns the number of levels below it. The
+    /// guest body of `INNER` (`xor eax, eax; ret`) ends the recursion. Hooks ignore errors.
+    fn recursive_machine(limit: Option<u32>) -> (Machine, Seen) {
+        let seen: Seen = Default::default();
+        let seen2 = seen.clone();
+        let mut m = nested_machine(&[0x31, 0xc0, 0xc3], &["ExitProcess"], move |uc| {
+            let r = call_guest(uc, INNER, &[]);
+            set_reg(uc, RegisterX86::EAX, *r.as_ref().unwrap_or(&0xdead));
+            seen2.borrow_mut().push(r);
+        });
+        let seen3 = seen.clone();
+        add_native_hook(&mut m.uc, INNER, move |uc, _, _| {
+            if limit.is_some_and(|l| uc.get_data().nested_depth >= l) {
+                return;
+            }
+            let r = call_guest(uc, INNER, &[]);
+            set_reg(uc, RegisterX86::EAX, r.as_ref().map_or(0, |v| v + 1));
+            seen3.borrow_mut().push(r);
+            let esp = reg(uc, RegisterX86::ESP);
+            let ret = rd32(uc, esp);
+            set_reg(uc, RegisterX86::ESP, esp + 4);
+            let _ = uc.set_pc(ret.into());
+        })
+        .unwrap();
+        (m, seen)
+    }
+
+    #[test]
+    fn call_guest_nests_up_to_the_limit() {
+        let (mut m, seen) = recursive_machine(Some(MAX_NESTED));
+        assert_eq!(run0(&mut m), Ok(0));
+        assert_eq!(rd32(&m.uc, RESULT), MAX_NESTED - 1);
+        assert_eq!(seen.borrow().len() as u32, MAX_NESTED);
+        assert!(seen.borrow().iter().all(|r| r.is_ok()));
+        assert_eq!(m.uc.get_data().nested_depth, 0);
+    }
+
+    /// Past the limit Unicorn would crash the process; `call_guest` refuses instead, and the
+    /// refusal reaches every enclosing call and `step` although every hook ignores it.
+    #[test]
+    fn call_guest_refuses_to_nest_past_the_limit() {
+        let (mut m, seen) = recursive_machine(None);
+        let r = run0(&mut m);
+        assert!(r.as_ref().is_err_and(|e| e.contains("TooDeep")), "{r:?}");
+        let seen = seen.borrow();
+        assert_eq!(seen.len() as u32, MAX_NESTED + 1); // LEAF and 60 levels of INNER
+        assert_eq!(seen[0], Err(NestedError::TooDeep { depth: MAX_NESTED }));
+        assert!(seen[1..].iter().all(|r| matches!(r, Err(NestedError::Poisoned { .. }))), "{seen:?}");
+        assert!(m.step(0).is_err(), "sticky");
+    }
+
+    /// A hook that ignores a failed nested call and returns normally: the guest would carry on
+    /// (and exit cleanly here); `step` fails instead.
+    #[test]
+    fn ignored_nested_failure_stops_the_machine() {
+        let mut m = nested_machine(&[0xa1, 0, 0, 0, 0, 0xc3], &["ExitProcess"], |uc| {
+            let r = call_guest(uc, INNER, &[]);
+            assert!(matches!(r, Err(NestedError::Fault { .. })), "{r:?}");
+            set_reg(uc, RegisterX86::EAX, 5);
+        });
+        let r = run0(&mut m);
+        assert!(r.as_ref().is_err_and(|e| e.contains("Fault")), "{r:?}");
+        assert_ne!(rd32(&m.uc, RESULT), 5);
+    }
+
+    /// A hook that calls `emu_stop` after a yielded nested call: the driver must not act on the
+    /// leftover action and resume the half-run callee.
+    #[test]
+    fn stopped_after_a_yielded_nested_call_the_driver_does_not_resume() {
+        let mut inner = Vec::new();
+        for a in [1, 0, 0, 0, RESULT] {
+            inner.extend(push(a));
+        }
+        inner.extend(call_slot(0));
+        inner.extend([0xc7, 0x05, 0x04, 0x30, 0x40, 0x00, 1, 0, 0, 0, 0xc3]); // mov [COUNTER], 1; ret
+        let mut m = nested_machine(&inner, &["PeekMessageA", "ExitProcess"], |uc| {
+            let r = call_guest(uc, INNER, &[]);
+            assert!(matches!(r, Err(NestedError::Yielded { .. })), "{r:?}");
+            let _ = uc.emu_stop();
+        });
+        let r = m.step(0);
+        assert!(r.as_ref().is_err_and(|e| e.to_string().contains("Yielded")), "{r:?}");
+        assert!(m.uc.get_data().pending.is_some(), "the action is not taken");
+        assert!(m.step(0).is_err(), "sticky");
+        assert_eq!(rd32(&m.uc, COUNTER), 0, "the callee was not resumed");
     }
 
     /// Dynamic side of the ABI survey (`docs/HYBRID.md` §3): runs each function of the default

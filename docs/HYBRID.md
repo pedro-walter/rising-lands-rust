@@ -52,15 +52,20 @@ stops the CPU after the hook but before the `ret` makes the hook run again on re
 
 The game always calls `step(0)` (no timeout; stops only on yields), so none of this happens in play.
 Since this fix, `Machine::step` returns an error for `slice_us != 0` once a native hook is installed
-(`State::native_hooks`, set by `install_rng`). Rule for P2-03: never time-slice a machine with native
-hooks, and write hooks so that a stop right after the hook is harmless (complete the call in the hook).
+(`State::native_hooks`). Install every native hook with `spike::add_native_hook`, which sets the flag
+(and flushes the translation cache at the address); a hook added with a bare `add_code_hook` would
+leave time slices enabled. Rule for P2-03: never time-slice a machine with native hooks, and write hooks so that a stop right after the hook is harmless (complete the call in the hook).
 The same skip can drop an import-stub call under a timeout; the stubs' `last_hooked`/`skip_once`
 guard only covers the stop-after-hook case.
 
 ## 2. Nested guest calls
 
-A nested `uc.emu_start` from inside a code hook works (Unicorn supports 64 levels; the inner call
-has its own `until`, and the outer timeout is not reset). Use `spike::call_guest(uc, target, args)`:
+A nested `uc.emu_start` from inside a code hook works (the inner call has its own `until`, and the
+outer timeout is not reset), but not to 64 levels: Unicorn 2.1.5 has `jmp_bufs[64]` and raises the
+nesting level a second time while translating (translate-all.c), so it overruns them. 62 nested
+`call_guest` levels worked; the 64th `emu_start` crashed the process (SIGSEGV). `call_guest` tracks the
+depth in `State::nested_depth` and returns `NestedError::TooDeep` past `MAX_NESTED` = 60
+(`call_guest_nests_up_to_the_limit`, `call_guest_refuses_to_nest_past_the_limit`). Use `spike::call_guest(uc, target, args)`:
 it pushes the arguments and `NESTED_RET` below the current ESP (clobbering the outer frame made the
 outer `ret` jump to 0), runs the callee, restores ESP, and returns EAX. Measured: native hook → guest
 → `GetVersion` stub → return, 10^6 times, 2,715–2,890 ns/call (`nested_million`); a nested call may
@@ -80,8 +85,16 @@ reach another native hook (`nested_call_can_hit_another_native_hook`).
    (`nested_call_survives_the_outer_time_slice`).
 
 `call_guest` checks EIP == `NESTED_RET` and `pending` and returns `NestedError::{Yielded, Interrupted,
-Fault}`; all three leave a half-run callee, so the caller must treat them as fatal. Resuming an
-interrupted callee was not attempted because of the hook-skip problem in §1.
+Fault}`; all three leave a half-run callee. Resuming an interrupted callee was not attempted because of
+the hook-skip problem in §1.
+
+**Every `call_guest` failure is fatal, whatever the hook does.** The first one is recorded in
+`State::nested_failure` (sticky): enclosing `call_guest`s return `NestedError::Poisoned`, and
+`Machine::step` returns an error before acting on any pending action, now and on every later call.
+Without this, a hook that ignored the error let the guest run on, and a hook that called `emu_stop`
+let the driver act on the callee's leftover action and resume it half-run
+(`ignored_nested_failure_stops_the_machine`,
+`stopped_after_a_yielded_nested_call_the_driver_does_not_resume`).
 
 **What this means for P3 ordering and the planner:**
 
@@ -195,7 +208,8 @@ The `native-rng` feature of `rl-hybrid` (off by default) replaces `0x4704dc` wit
 `apply_patches`) and does nothing, with a warning, if they differ. The hook computes the seed and
 EAX, writes the seed at `0x497164`, EAX and the status flags, pops the return address and sets EIP;
 EBX, ECX and EDX are untouched (the original saves and restores them). It sets
-`State::native_hooks`, so the machine then refuses time slices. With the feature off nothing changes.
+`State::native_hooks` (through `add_native_hook`), so the machine then refuses time slices. With the
+feature off nothing changes.
 
 Verification:
 
