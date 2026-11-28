@@ -84,6 +84,8 @@ pub struct State {
     pub skip_once: Option<u32>,
     /// Stub whose host handler just ran; a timeout can stop the CPU before the stub's `ret`.
     pub last_hooked: Option<u32>,
+    /// A native replacement hook is installed (P2-01): [`Machine::step`] then refuses time slices.
+    pub native_hooks: bool,
     pub frames: Vec<Frame>,
     pub vfs: Vfs,
     pub classes: HashMap<String, u32>,
@@ -141,6 +143,7 @@ impl State {
             pending: None,
             skip_once: None,
             last_hooked: None,
+            native_hooks: false,
             frames: Vec::new(),
             vfs: Vfs::new(install.to_path_buf(), disc.to_path_buf(), userdir.to_path_buf()),
             classes: HashMap::new(),
@@ -547,13 +550,22 @@ impl Machine {
         }
         // P2-01: opt-in replacement of the RNG, before the first `emu_start`.
         #[cfg(feature = "native-rng")]
-        crate::spike::install_rng(&mut uc).map_err(|e| format!("native rng: {e}"))?;
+        if !crate::spike::install_rng(&mut uc).map_err(|e| format!("native rng: {e}"))? {
+            eprintln!("warning: native RNG not installed (different RISING.EXE?)");
+        }
         Ok(Machine { uc, pc: img.entry })
     }
 
-    /// Runs the guest for up to `slice_us` microseconds of host time.
+    /// Runs the guest for up to `slice_us` microseconds of host time (0: until the guest yields).
     /// Returns `Some(exit code)` once the guest has exited.
+    ///
+    /// The game always runs with 0. A Unicorn timeout can stop the CPU between a code hook and
+    /// the instruction it precedes, or skip a hook altogether (`docs/HYBRID.md` §2), so a
+    /// machine with native replacement hooks refuses time slices.
     pub fn step(&mut self, slice_us: u64) -> Result<Option<u32>, Box<dyn Error>> {
+        if slice_us != 0 && self.uc.get_data().native_hooks {
+            return Err("time slices are not supported with native hooks; use step(0)".into());
+        }
         let pc = self.pc;
         if let Err(e) = self.uc.emu_start(pc as u64, 0, slice_us, 0) {
             let eip = reg(&self.uc, RegisterX86::EIP);
