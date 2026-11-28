@@ -194,3 +194,22 @@ fn avi_dump_mode_writes_nothing_for_an_empty_movie() {
     assert!(stderr(&o).contains("0 frames"), "{}", stderr(&o));
     assert!(!Path::new(&format!("{}0000.png", out.display())).exists());
 }
+
+#[test]
+fn headless_tick_scripts_and_wav_output_work_without_a_window() {
+    let s = Sandbox::new("wav").with_exe(&idle_exe());
+    let wav = s.path("out.wav");
+    let o = s.run(
+        &[],
+        &[
+            ("RL_TICKS", "5"),
+            ("RL_WAV", wav.to_str().unwrap()),
+            ("RL_SCRIPT", "0t:move:10,20; 2t:dbg:poke 403000 42 1"),
+        ],
+    );
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stderr(&o).contains("[dbg] 0x403000 = 42"), "{}", stderr(&o));
+    let wav_bytes = std::fs::read(&wav).unwrap();
+    assert_eq!(&wav_bytes[0..4], b"RIFF");
+    assert_eq!(wav_bytes.len(), 44 + 1470 * 5 * 4);
+}

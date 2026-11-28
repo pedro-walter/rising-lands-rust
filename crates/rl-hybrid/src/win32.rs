@@ -636,6 +636,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
                     }
                 }
                 None => {
+                    uc.get_data_mut().yielded_idle = true;
                     if blocking {
                         // Nothing to wait for in a headless run: idle message.
                         for (i, v) in [0x1000u32, 0, 0, 0, 0, 0, 0].iter().enumerate() {

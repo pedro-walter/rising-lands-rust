@@ -129,6 +129,8 @@ pub struct State {
     pub strings: HashMap<&'static str, u32>,
     pub api_counts: HashMap<String, u64>,
     pub ini: rl_host::ini::IniCache,
+    /// Set when the guest yielded on an empty message pump (`PeekMessageA` / `GetMessageA`).
+    pub yielded_idle: bool,
 }
 
 impl State {
@@ -179,6 +181,7 @@ impl State {
             strings: HashMap::new(),
             api_counts: HashMap::new(),
             ini: Default::default(),
+            yielded_idle: false,
         }
     }
 
