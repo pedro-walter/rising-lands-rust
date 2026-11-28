@@ -6,7 +6,8 @@
 
 A function is *ready* when every game function it calls is already ported (status
 ported/verified), so its Rust version never has to call back into emulated code.
-`--any-order` drops that rule (only valid once the guest-call bridge from P2-03 works).
+`--any-order` drops that rule (only valid once the guest-call bridge from P2-03 works, and only
+for functions whose guest callees cannot reach a yielding import or callback: docs/HYBRID.md §2).
 Ready functions are sorted by address (Watcom links one source file contiguously, so
 neighbours usually belong together) and cut into batches of at most `--budget` decompiled
 lines / 40 functions. A function over the budget gets a batch of its own.

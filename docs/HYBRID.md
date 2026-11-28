@@ -1,0 +1,229 @@
+# Hybrid function replacement (P2-01)
+
+Evidence for the design in `docs/ARCHITECTURE.md` §“How a ported function runs”. Reference PT-BR
+`RISING.EXE`, Unicorn 2.1.5. The experiments live in `crates/rl-hybrid/src/spike.rs` and run against
+the tiny PE built by `machine::testing::machine` (no game data) unless marked “real exe”, which need
+`RL_INSTALL`. Timings: `cargo test --release -p rl-hybrid --lib spike -- --include-ignored --nocapture
+--test-threads=1`, three runs on one machine; indicative only. Revised after the review of PR #4: §2
+and §3 of the first version were wrong in several places, and the RNG hook could run twice.
+
+## 1. Replacing a function
+
+A `UC_HOOK_CODE` at the entry fires **before** the first instruction and can read the incoming
+registers and stack. Two ways to return:
+
+1. **Return from the hook**: set the outputs, pop the return address (and `N` argument bytes), then
+   `uc.set_pc(ret)` (`hook_with_set_pc_only`, `hook_with_set_pc_and_stop`). The original bytes stay.
+2. **Patch the entry to `ret` / `ret N`**: the hook only sets outputs and the patched instruction
+   returns (`hook_plus_patch_to_ret`, `hook_plus_patch_to_ret_n`).
+
+**Cache rule:** hooks added or code written after a block was translated have no effect until
+`uc.ctl_remove_cache(start, end)`. Installing before the first `emu_start` avoids it.
+
+| path (release, ns/call) | run 1 | run 2 | run 3 |
+| --- | --- | --- | --- |
+| synthetic leaf `inc eax; ret`, original | 61 | 57 | 57 |
+| same, hook + entry patched to `ret` | 77 | 78 | 77 |
+| same, hook + `set_pc` | 193 | 189 | 180 |
+| real exe `0x4704dc`, original (`rng_costs_on_the_real_exe`) | 231 | 221 | 219 |
+| real exe `0x4704dc`, `install_rng` (hook + `set_pc`) | 248 | 241 | 242 |
+
+The first version said hook + `ret` was faster than the original; it is 10–20 ns slower. `set_pc`
+costs about 110 ns more than a patched `ret`. For the RNG the replacement is ~10% slower than the
+original; per-call cost only matters for functions called millions of times per frame.
+
+**Which one:** `install_rng` returns from the hook (`set_pc`). With a patched `ret`, anything that
+stops the CPU after the hook but before the `ret` makes the hook run again on resume. Under
+`step(50)`, 3,000,000 calls ran a patched-`ret` hook 3,005,386–3,005,739 times
+(`patched_ret_hook_reruns_under_short_slices`). The `set_pc` hook never ran twice. P2-03 should use
+`set_pc` unless a function is hot enough that 110 ns matters and the stop-free condition below holds.
+
+### Time slices and hooks do not mix
+
+`Machine::step(slice_us)` with `slice_us != 0` sets a Unicorn timeout. In Unicorn 2.1.5:
+
+* the timeout can stop the CPU between a hook and its instruction (the double run above);
+* `helper_uc_tracecode` (uc.c) returns **without calling any code hook** if a stop request is already
+  pending when the instruction is reached, and the instruction then runs. A skipped hook means the
+  original body runs (with `set_pc`, original bytes kept) or the call is lost (with a patched `ret`);
+* with `set_pc` hooks under `step(50)`, nearly all later hooks were skipped (2,993,945–2,998,656 of
+  3,000,000) and one run in three never finished (`set_pc_hook_under_short_slices`, ignored, may
+  hang). It looks like a race between `set_pc`'s quit request and the timeout thread.
+
+The game always calls `step(0)` (no timeout; stops only on yields), so none of this happens in play.
+Since this fix, `Machine::step` returns an error for `slice_us != 0` once a native hook is installed
+(`State::native_hooks`). Install every native hook with `spike::add_native_hook`, which sets the flag
+(and flushes the translation cache at the address); a hook added with a bare `add_code_hook` would
+leave time slices enabled. Rule for P2-03: never time-slice a machine with native hooks, and write hooks so that a stop right after the hook is harmless (complete the call in the hook).
+The same skip can drop an import-stub call under a timeout; the stubs' `last_hooked`/`skip_once`
+guard only covers the stop-after-hook case.
+
+## 2. Nested guest calls
+
+A nested `uc.emu_start` from inside a code hook works (the inner call has its own `until`, and the
+outer timeout is not reset), but not to 64 levels: Unicorn 2.1.5 has `jmp_bufs[64]` and raises the
+nesting level a second time while translating (translate-all.c), so it overruns them. 62 nested
+`call_guest` levels worked; the 64th `emu_start` crashed the process (SIGSEGV). `call_guest` tracks the
+depth in `State::nested_depth` and returns `NestedError::TooDeep` past `MAX_NESTED` = 60
+(`call_guest_nests_up_to_the_limit`, `call_guest_refuses_to_nest_past_the_limit`). Use `spike::call_guest(uc, target, args)`:
+it pushes the arguments and `NESTED_RET` below the current ESP (clobbering the outer frame made the
+outer `ret` jump to 0), runs the callee, restores ESP, and returns EAX. Measured: native hook → guest
+→ `GetVersion` stub → return, 10^6 times, 2,715–2,890 ns/call (`nested_million`); a nested call may
+reach another native hook (`nested_call_can_hit_another_native_hook`).
+
+**A bare nested `emu_start` returning Ok does not mean the callee finished.** It also returns Ok when:
+
+1. **The callee reaches a yielding import.** These stop the CPU and leave an action for the driver in
+   `Machine::step`: `PeekMessageA`, `GetMessageA`, `GetAsyncKeyState` returning non-zero (win32.rs
+   `call_import`), `ExitProcess`/`ExitThread`, window-procedure callbacks from `CreateWindowExA`,
+   `DispatchMessageA` and `SendMessageA`, and DirectPlay callbacks (`DirectPlayEnumerate`,
+   `EnumSessions`, `EnumPlayers`). EIP stays at the stub, `pending` is set and the callee is half run.
+   The driver cannot finish it, because the native hook that started it is still on the host stack.
+   (`nested_call_to_a_yielding_import_is_reported`, for `PeekMessageA` and `ExitProcess`.)
+2. **The outer time slice expires during the callee** (tests only, since the game runs `step(0)`). A
+   30M-iteration callee under `step(1000)` was cut off after 0.06–0.2M iterations and returned Ok
+   (`nested_call_survives_the_outer_time_slice`).
+
+`call_guest` checks EIP == `NESTED_RET` and `pending` and returns `NestedError::{Yielded, Interrupted,
+Fault}`; all three leave a half-run callee. Resuming an interrupted callee was not attempted because of
+the hook-skip problem in §1.
+
+**Every `call_guest` failure is fatal, whatever the hook does.** The first one is recorded in
+`State::nested_failure` (sticky): enclosing `call_guest`s return `NestedError::Poisoned`, and
+`Machine::step` returns an error before acting on any pending action, now and on every later call.
+Without this, a hook that ignored the error let the guest run on, and a hook that called `emu_stop`
+let the driver act on the callee's leftover action and resume it half-run
+(`ignored_nested_failure_stops_the_machine`,
+`stopped_after_a_yielded_nested_call_the_driver_does_not_resume`).
+
+**What this means for P3 ordering and the planner:**
+
+* Native code may call a guest function only if that function **cannot reach a yielding import or a
+  guest callback**, directly or through any callee, including indirect calls. That rules out the main
+  loop, menus, movie playback, “wait for a key” loops, window and network setup, and anything that
+  calls them.
+* So `plan_batches.py --any-order` is valid only once the planner knows, from P2-02's call graph with
+  indirect edges, which functions may yield; those functions, and every function that can reach them,
+  stay bottom-up (all callees native first) or are ported **together with** the yielding path as a
+  unit, after the driver itself (the message pump) is native. A function with an unresolved indirect
+  call counts as “may yield”.
+* Everything else can be ported top-down through `call_guest`, at ~2.8 µs per guest call.
+
+## 3. Watcom conventions in this exe
+
+Static survey: `python3 tools/abi_survey.py "$RL_INSTALL/RISING.EXE" inventory/functions.csv`
+(capstone; prints counts and one line per function, no disassembly). It decodes every inventory
+function by recursive descent inside its bounds; 91 of the 1,108 game functions have an indirect jump
+and are decoded incompletely. Dynamic check: `abi_registers_on_the_real_exe` (ignored, real exe) runs
+the same sample with all registers and six stack arguments set to distinct pointers, then to small
+integers, and reports ESP change and changed registers. 17 of 32 returned for at least one input set;
+the rest faulted on the made-up inputs.
+
+Whole program (1,108 game functions, 5,173 direct call sites in game code):
+
+* **`ret N`:** 32 game functions pop stack arguments (N = 4 ×18, 8 ×5, 12 ×2, 16 ×3, 20 ×3, 24 ×1). **No
+  function has more than one `ret` immediate.** The first version's “different N on different exit
+  paths” examples were wrong: `0x492525` (CRT) has one `ret 0xc`, `0x43b30b` one `ret 0xc`, `0x459454`
+  one `ret 0x10`. Dynamic: `0x492525` popped 12.
+* **Callee-saved is not the rule.** Functions that write a register with no save in the prologue and no
+  push anywhere: EBX 155, ECX 76, EDX 381, ESI 15, EDI 13, EBP 8 (upper bounds). Most are argument
+  registers the callee consumes: of those 155 EBX writers, 129 read EBX as an input on entry. Example:
+  `0x401729` (inputs EAX, EBX, EDX) saves ECX/ESI/EDI/EBP and changes EBX and EDX. Several of the rest
+  are shared epilogue fragments that Ghidra made into functions (`0x41db1e`, `0x42399a`: `pop …; ret`
+  reached by `jmp`).
+* **Outputs other than EAX:** at 5,173 call sites, looking at up to 8 instructions after the call (one
+  direct `jmp` followed), no caller reads EBX, ECX, EDX, EDI or EBP that the callee wrote without
+  saving. **No EDX:EAX return was found** (the first version's “EDX output in 5/30” came from
+  `CONCAT44` in decompiled `mul`/`div` code, not from callers). **ESI is an output** of two helpers,
+  `0x47cd08` and `0x47ce1c`: both do `ESI += [ESI + 4·index]` and their callers read ESI; confirmed
+  dynamically for `0x47cd08`.
+* **Callers rely on preserved registers:** after calls to `0x4704dc`, callers read EBX, ECX, EDX,
+  ESI, EDI without reloading them.
+* **Flags:** at no call site does the straight-line code after the call test a flag before an
+  instruction sets it (3,898 set flags first; in 1,275 the window ends first, at a call, `ret` or
+  branch target). This agrees with the reviewer's independent scan of 8,887 sites. No callee returns
+  in CF/ZF.
+
+Sample (default of the script: the five functions cited in review plus 25 chosen with
+`random.Random(2026)`). “in” = registers read before written on the entry path; “clob” = written,
+not saved; “dyn” = registers changed in the dynamic run (`-` = none, `×` = faulted on both inputs).
+
+| addr | in | saved in prologue | clob | ret | dyn |
+| --- | --- | --- | --- | --- | --- |
+| 0x401729 | eax ebx edx | ecx esi edi ebp | ebx edx | 0 | × |
+| 0x4022c8 | eax ebx edx | ecx esi edi | ebx (edx pushed later) | 0 | × |
+| 0x40f8aa | eax edx | ebx ecx esi edi | (edx pushed later) | 0 | - |
+| 0x4237ff | eax | edx | - | 0 | eax |
+| 0x428ef1 | eax | esi | edx | 0 | edx |
+| 0x42eba4 | eax edx | ebx ecx esi edi | edx | 0 | × |
+| 0x43b30b | eax ebx ecx edx | esi edi ebp | ebx ecx edx | 12 | × |
+| 0x43ed0e | - | ebx ecx edx esi edi ebp | - | 0 | eax |
+| 0x440d5e | eax ebx edx | ecx esi edi | ebx edx | 0 | × |
+| 0x457e6c | eax ebx edx | esi edi | ebx ecx edx | none reached | × |
+| 0x459454 | eax ebx ecx edx | esi edi ebp | (ebx ecx edx pushed later) | 16 | × |
+| 0x45a60c | eax edx | ebx ecx esi edi | edx | 0 | eax |
+| 0x45ea7c | eax | ebx ecx edx esi edi ebp | - | 0 | eax |
+| 0x46006c | eax edx | ebx ecx esi edi | edx | 0 | eax |
+| 0x46799c | eax ebx edx | - | ebx edx | 0 | eax ebx edx |
+| 0x46b01e | - | ebx ecx edx | - | 0 | × |
+| 0x46bc36 | eax | ebx ecx edx esi edi ebp | - | none reached | × |
+| 0x46eaf8 | eax | ebx ecx edx esi edi ebp | - | none reached | - |
+| 0x4704dc | - | ebx ecx edx | - | 0 | eax |
+| 0x47149d | eax | ebx ecx edx esi | - | 0 | eax |
+| 0x4738e0 | eax | ebx ecx edx esi | - | 0 | eax |
+| 0x475431 | eax edx | ebx | edx | 0 | × |
+| 0x4781e8 | eax | ebx edx | - | 0 | × |
+| 0x47c7ca | - | ebx edx | - | 0 | eax |
+| 0x47d220 | - | ebx ecx edx esi edi | - | 0 | eax |
+| 0x489f39 | - | ebx edx | - | 0 | eax |
+| 0x489f76 | - | edx | - | 0 | eax |
+| 0x48adb3 | eax | ebx ecx edx edi | - | 0 | - |
+| 0x48ba96 | eax ebx ecx edx | esi edi ebp | ebx ecx edx | none reached | × |
+| 0x492525 (CRT) | - | ebx edx | - | 12 | eax |
+
+Dynamic results agree with the static sets wherever a function returned: only `0x46799c` and
+`0x428ef1` changed a register other than EAX, and only ones the static scan lists as clobbered.
+
+**Evidence strength.** `ret N` and the prologue saves are exact for the decoded code. “Clobbers” are
+upper bounds (local push/pop pairs are listed separately, jump-table code is missed). The output scan
+is a short straight-line window, so a register read further away, or after a branch, is not seen. The
+dynamic run covers 17 functions on synthetic inputs, one path each.
+
+**For P2-02 / P2-03, do not assume:**
+
+* that a callee preserves EBX/ECX/EDX (or, rarely, ESI/EDI/EBP): record per function its inputs, the
+  registers it saves, and the registers it leaves changed, and make the native wrapper leave the
+  **same values** in clobbered registers unless P2-02 shows them dead in every caller (the difftest
+  compares every register);
+* that EAX is the only output (`0x47cd08`, `0x47ce1c` return in ESI);
+* that EDX:EAX returns exist (none found; keep the shape in tests, but don't create it from `CONCAT44`);
+* that argument registers survive the call.
+
+`ret N` can be recorded per function. The flags result needs no special handling.
+
+## 4. Minimal replacement shipped here
+
+The `native-rng` feature of `rl-hybrid` (off by default) replaces `0x4704dc` with `rl_game::rng`.
+`Machine::new` calls `spike::install_rng`, which first checks the original's first eight bytes (like
+`apply_patches`) and does nothing, with a warning, if they differ. The hook computes the seed and
+EAX, writes the seed at `0x497164`, EAX and the status flags, pops the return address and sets EIP;
+EBX, ECX and EDX are untouched (the original saves and restores them). It sets
+`State::native_hooks` (through `add_native_hook`), so the machine then refuses time slices. With the
+feature off nothing changes.
+
+Verification:
+
+* `rng_hook_matches_the_guest_function` (real exe; skipped without `RL_INSTALL`): the real guest
+  function and the hook, from identical states, give identical EAX–EBP, ESP, EIP, status flags and seed
+  for 12 boundary seeds (`0`, `1`, `2`, `0x41a7`, `0x1f31c`–`0x1f31e`, `0x7ffffffe`, `0x7fffffff`,
+  `0x80000000`, `0xdeadbeef`, `0xffffffff`) with all status flags clear and all set, and for 10,000
+  consecutive values from seed 1. The first version claimed this without a guest-vs-native test.
+* `rng_hook_runs_once_per_call`: 200,000 calls under `step(0)` leave exactly the 200,000th seed;
+  `step(50)` is refused.
+* `installed_rng_hook_advances_the_seed_and_flags`, `install_rng_leaves_unknown_code_alone`.
+
+**Lockstep note (P2-05):** the original's pushes leave the caller's EBX, ECX and EDX in the 12 bytes
+below the return-address slot (`[ESP-16]..[ESP-4]` after the return); the native version does not
+write them. A lockstep
+hash that includes the stack below ESP will differ, so hash the stack from ESP upwards, or have
+wrappers reproduce the residue where it matters.

@@ -59,8 +59,10 @@ by `tools/plan_batches.py` from the inventory, so they always reflect what is re
 * **Bottom-up.** A function is ready when every game function it calls is already native, so Rust never
   has to call back into emulated code. This is the default because a nested guest call from a Unicorn
   hook is the riskiest piece of the hybrid (the emulator already had a crash from stopping the CPU between
-  a hook and its `ret`). If spike P2-01 shows that nested calls are safe, `plan_batches.py --any-order`
-  allows top-down work too, for example porting a whole AI module that still calls an unported pathfinder.
+  a hook and its `ret`). P2-01 showed nested calls work except when the guest callee can reach a yielding
+  import or callback (message pump, window procedures, DirectPlay, exit; `docs/HYBRID.md` §2), so
+  `plan_batches.py --any-order` can allow top-down work for functions that cannot reach those, for
+  example porting a whole AI module that still calls an unported pathfinder.
 * **By address.** Watcom links each source file contiguously, so the planner groups ready functions by
   address. A batch then tends to be one original `.c` file, such as the economy or the research code.
 * **First wave: 443 leaf functions**, about 12 batches of 1,200 decompiled lines. Each wave unlocks
