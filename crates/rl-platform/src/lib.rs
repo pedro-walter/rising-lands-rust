@@ -3,20 +3,27 @@
 //! `rl-platform` hides the host backend behind [`App`] and [`run`]:
 //! - **Headless** ([`headless::run_headless`]): deterministic tick loop, scripted input (`RL_SCRIPT`),
 //!   PNG screenshots (`RL_SHOT`), and discarded or WAV audio (`RL_WAV`).
-//! - **Windowed** (added in `P1-02` / `P1-03`): `winit` + `wgpu`/`softbuffer` presentation and `cpal`
-//!   audio output.
+//! - **Windowed** ([`windowed::run_windowed`]): `winit` window, `wgpu` presentation with a
+//!   `softbuffer` fallback (`RL_SCALE`, `RL_RENDER`, `RL_FULLSCREEN`); `cpal` audio output comes in
+//!   `P1-03`.
 
 pub mod audio;
 pub mod frame;
+mod gpu;
 pub mod headless;
 pub mod input;
+pub mod keymap;
+pub mod present;
 pub mod window;
+pub mod windowed;
 
 pub use audio::{AudioFn, AudioOutput, AudioSink, AudioSource, DEFAULT_SAMPLE_RATE};
 pub use frame::{Frame, RgbFrame, Sprite, write_png_rgb, write_png_rgba};
 pub use headless::{HeadlessConfig, HeadlessResult, ScriptAction, ScriptStep, parse_script, run_headless};
 pub use input::{Input, InputTracker, Key, KeyEvent, Modifiers, MouseButton, MouseEvent, vk_of};
+pub use present::{RenderMode, ScaleMode, WindowConfig};
 pub use window::{DEFAULT_FPS, TickPacer, Window};
+pub use windowed::run_windowed;
 
 /// Application callbacks driven by [`run`] and [`run_headless`].
 pub trait App {
@@ -62,6 +69,8 @@ pub struct RunConfig {
     pub headless_config: HeadlessConfig,
     /// Forces the headless backend without creating a window or audio device.
     pub headless: bool,
+    /// Windowed backend settings (used when [`Self::headless`] is `false`).
+    pub window: WindowConfig,
 }
 
 impl RunConfig {
@@ -71,7 +80,7 @@ impl RunConfig {
             || std::env::var_os("RL_SCRIPT").is_some()
             || std::env::var_os("RL_SHOT").is_some()
             || std::env::var_os("RL_WAV").is_some();
-        RunConfig { headless_config: HeadlessConfig::from_env(), headless }
+        RunConfig { headless_config: HeadlessConfig::from_env(), headless, window: WindowConfig::from_env() }
     }
 }
 
@@ -83,11 +92,18 @@ pub fn run(app: &mut impl App, audio_source: Option<Box<dyn AudioSource>>) -> He
 
 /// Runs `app` with an explicit [`RunConfig`].
 ///
-/// Until `P1-02` adds the `winit` + `wgpu` backend, `run_with` uses the headless backend whenever
-/// `config.headless` is `true` and panics otherwise.
+/// Headless when `config.headless` is set, otherwise windowed (`RL_TICKS` / `RL_SECS` still stop
+/// the loop). Exits the process with an error message when no window can be opened; call
+/// [`run_windowed`] directly to handle that yourself.
 pub fn run_with(app: &mut impl App, config: RunConfig, audio_source: Option<Box<dyn AudioSource>>) -> HeadlessResult {
-    assert!(config.headless, "windowed backend is added in P1-02; set RL_HEADLESS=1");
-    run_headless(app, config.headless_config, audio_source)
+    if config.headless {
+        return run_headless(app, config.headless_config, audio_source);
+    }
+    let hc = config.headless_config;
+    run_windowed(app, config.window, hc.fps, hc.max_ticks, audio_source).unwrap_or_else(|e| {
+        eprintln!("error: cannot open a window ({e}); set RL_HEADLESS=1 to run without one");
+        std::process::exit(1)
+    })
 }
 
 #[cfg(test)]
@@ -110,7 +126,7 @@ mod tests {
     #[test]
     fn run_with_executes_headless_loop() {
         let mut app = CounterApp(0);
-        let cfg = RunConfig { headless: true, headless_config: HeadlessConfig::default() };
+        let cfg = RunConfig { headless: true, ..RunConfig::default() };
         let res = run_with(&mut app, cfg, None);
         assert_eq!(res.ticks, 3);
         assert!(app.movie_frame().is_none());

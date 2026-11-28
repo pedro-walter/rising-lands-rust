@@ -8,6 +8,10 @@ description = "Window, present, input, audio output, timing and the headless bac
 
 [dependencies]
 png = "0.17"
+pollster = "0.4"
+softbuffer = "0.4"
+wgpu = "30"
+winit = "0.30"
 
 [lints]
 workspace = true
