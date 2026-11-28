@@ -5,6 +5,12 @@ use std::time::{Duration, Instant};
 /// Default simulation rate in ticks per second when `RL_FPS` is unset.
 pub const DEFAULT_FPS: f64 = 30.0;
 
+/// Most ticks one event-loop wakeup runs to catch up (see [`TickPacer::run_due`]).
+pub const MAX_CATCH_UP_TICKS: u32 = 4;
+
+/// Wall time after which a wakeup stops catching up and drops the backlog.
+pub const CATCH_UP_BUDGET: Duration = Duration::from_millis(50);
+
 /// Window and timing controls exposed to [`crate::App::tick`].
 #[derive(Clone, Debug)]
 pub struct Window {
@@ -172,6 +178,53 @@ impl TickPacer {
         true
     }
 
+    /// Returns how many ticks are due at `now` (at most `max`) and advances the deadline past them.
+    ///
+    /// When more than `max` are due, the backlog is dropped: `max` run and the next deadline becomes
+    /// `now + interval`.
+    pub fn take_due(&mut self, now: Instant, interval: Duration, max: u32) -> u32 {
+        if max == 0 || now < self.next_tick {
+            return 0;
+        }
+        let lag = now.duration_since(self.next_tick).as_nanos();
+        let due = lag.checked_div(interval.as_nanos()).map_or(u128::MAX, |n| n.saturating_add(1));
+        if due > u128::from(max) {
+            self.next_tick = now + interval;
+            max
+        } else {
+            let due = due as u32;
+            self.next_tick += interval * due;
+            due
+        }
+    }
+
+    /// Runs the ticks due now for one event-loop wakeup: up to `max` catch-up ticks back to back,
+    /// stopping early (and dropping the backlog) once the wakeup has spent `budget`, so slow ticks
+    /// cannot spiral and the caller gets back to its events. `tick` returns `false` to stop the loop;
+    /// `run_due` then returns `false` too.
+    pub fn run_due(
+        &mut self,
+        mut clock: impl FnMut() -> Instant,
+        interval: Duration,
+        max: u32,
+        budget: Duration,
+        mut tick: impl FnMut() -> bool,
+    ) -> bool {
+        let start = clock();
+        let due = self.take_due(start, interval, max);
+        for i in 1..=due {
+            if !tick() {
+                return false;
+            }
+            let now = clock();
+            if i < due && now.saturating_duration_since(start) >= budget {
+                self.next_tick = now + interval;
+                break;
+            }
+        }
+        true
+    }
+
     /// Next scheduled tick deadline.
     pub fn next_deadline(&self) -> Instant {
         self.next_tick
@@ -232,5 +285,87 @@ mod tests {
         assert!(pacer.poll_due(stalled, interval));
         assert_eq!(pacer.next_deadline(), stalled + interval);
         assert!(!pacer.poll_due(stalled + Duration::from_millis(5), interval));
+    }
+
+    #[test]
+    fn take_due_catches_up_a_bounded_number_of_ticks() {
+        let t0 = Instant::now();
+        let iv = Duration::from_millis(10);
+        let ms = Duration::from_millis;
+        let mut p = TickPacer::new(t0);
+        assert_eq!(p.take_due(t0, iv, 4), 1);
+        assert_eq!(p.take_due(t0 + ms(5), iv, 4), 0);
+        // A 16.7 ms vsync wait at 100 ticks/s: two ticks are due, and no time is lost.
+        assert_eq!(p.take_due(t0 + ms(25), iv, 4), 2);
+        assert_eq!(p.next_deadline(), t0 + ms(30));
+        assert_eq!(p.take_due(t0 + ms(30), iv, 4), 1);
+        assert_eq!(p.next_deadline(), t0 + ms(40));
+        // Far behind: four run, the rest is dropped.
+        assert_eq!(p.take_due(t0 + ms(500), iv, 4), 4);
+        assert_eq!(p.next_deadline(), t0 + ms(510));
+        assert_eq!(p.take_due(t0 + ms(505), iv, 0), 0);
+        // A zero interval cannot divide: run the maximum.
+        assert_eq!(p.take_due(t0 + ms(600), Duration::ZERO, 3), 3);
+    }
+
+    #[test]
+    fn run_due_keeps_the_rate_above_the_wakeup_rate() {
+        // 240 ticks/s woken only at 60 Hz (a blocking vsync present): 240 ticks in one second.
+        let t0 = Instant::now();
+        let iv = Duration::from_secs_f64(1.0 / 240.0);
+        let mut p = TickPacer::new(t0);
+        let mut ticks = 0u32;
+        for frame in 0..60u32 {
+            let now = t0 + Duration::from_secs_f64(f64::from(frame) / 60.0 + 1e-6);
+            assert!(p.run_due(
+                || now,
+                iv,
+                MAX_CATCH_UP_TICKS,
+                CATCH_UP_BUDGET,
+                || {
+                    ticks += 1;
+                    true
+                }
+            ));
+        }
+        assert!((236..=240).contains(&ticks), "{ticks}");
+    }
+
+    #[test]
+    fn run_due_stops_on_slow_ticks_and_on_quit() {
+        use std::cell::Cell;
+        let t0 = Instant::now();
+        let iv = Duration::from_millis(10);
+        let clock = Cell::new(t0 + Duration::from_millis(100));
+        let mut p = TickPacer::new(t0);
+        // Each tick takes 60 ms (over the budget): one runs, the backlog is dropped.
+        let mut ticks = 0;
+        assert!(p.run_due(
+            || clock.get(),
+            iv,
+            4,
+            CATCH_UP_BUDGET,
+            || {
+                ticks += 1;
+                clock.set(clock.get() + Duration::from_millis(60));
+                true
+            }
+        ));
+        assert_eq!(ticks, 1);
+        assert_eq!(p.next_deadline(), clock.get() + iv);
+        // The app quitting ends the run at once.
+        clock.set(clock.get() + Duration::from_millis(100));
+        let mut ticks = 0;
+        assert!(!p.run_due(
+            || clock.get(),
+            iv,
+            4,
+            CATCH_UP_BUDGET,
+            || {
+                ticks += 1;
+                false
+            }
+        ));
+        assert_eq!(ticks, 1);
     }
 }

@@ -323,7 +323,13 @@ impl GpuPresenter {
         if view_format != config.format {
             config.view_formats = vec![view_format];
         }
-        config.present_mode = wgpu::PresentMode::AutoVsync;
+        // Mailbox does not block the event loop on vsync; FIFO (always there) does, and the loop
+        // catches up on ticks instead.
+        config.present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Mailbox) {
+            wgpu::PresentMode::Mailbox
+        } else {
+            wgpu::PresentMode::AutoVsync
+        };
         surface.configure(&device, &config);
         let ai = adapter.get_info();
         let info = format!("{} ({:?})", ai.name, ai.backend);
@@ -338,10 +344,17 @@ impl GpuPresenter {
         }
     }
 
-    pub(crate) fn present(&mut self, src: &Source<'_>, mode: ScaleMode) {
+    /// Draws `src` into a `w` x `h` surface (the window's current size; skipped when either is 0).
+    pub(crate) fn present(&mut self, src: &Source<'_>, mode: ScaleMode, w: u32, h: u32) {
+        if w == 0 || h == 0 {
+            return;
+        }
+        self.resize(w, h);
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                // Reconfigure at the size given now; the next present draws.
+                (self.config.width, self.config.height) = (w, h);
                 self.surface.configure(&self.core.device, &self.config);
                 return;
             }

@@ -2,14 +2,14 @@
 //! through wgpu, or softbuffer when no adapter is found (or `RL_RENDER=cpu`).
 //!
 //! This is glue around the tested pieces ([`crate::present`], [`crate::keymap`], [`crate::gpu`],
-//! [`InputTracker`], [`TickPacer`]); it needs a display, so it has no unit tests.
+//! [`InputTracker`], [`TickPacer::run_due`]); it needs a display, so it has no unit tests.
 
 use crate::gpu::GpuPresenter;
 use crate::headless::HeadlessResult;
 use crate::input::{InputTracker, MouseButton};
 use crate::keymap::{key_from_winit, printable};
 use crate::present::{Rect, RenderMode, ScaleMode, Source, WindowConfig, blit_xrgb, viewport, window_to_game};
-use crate::window::{TickPacer, Window};
+use crate::window::{CATCH_UP_BUDGET, MAX_CATCH_UP_TICKS, TickPacer, Window};
 use crate::{App, AudioSink, AudioSource};
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -81,6 +81,7 @@ struct Handler<'a, A: App> {
     src_size: (u32, u32),
     mouse: (i32, i32),
     ime_composing: bool,
+    occluded: bool,
     closing: bool,
     error: Option<String>,
 }
@@ -131,10 +132,10 @@ impl<A: App> Handler<'_, A> {
         }
         if self.win.is_grabbed() != self.applied.grab {
             self.applied.grab = self.win.is_grabbed();
+            // Only `Confined`: `Locked` (the only mode on macOS) stops `CursorMoved`, freezing the
+            // game's mouse.
             let r = if self.applied.grab {
-                window
-                    .set_cursor_grab(CursorGrabMode::Confined)
-                    .or_else(|_| window.set_cursor_grab(CursorGrabMode::Locked))
+                window.set_cursor_grab(CursorGrabMode::Confined)
             } else {
                 window.set_cursor_grab(CursorGrabMode::None)
             };
@@ -164,6 +165,10 @@ impl<A: App> Handler<'_, A> {
     fn present(&mut self) {
         let (Some(window), Some(presenter)) = (&self.window, &mut self.presenter) else { return };
         let size = window.inner_size();
+        // Nothing to draw into while minimised, and a hidden window may block the acquire.
+        if size.width == 0 || size.height == 0 || self.occluded || window.is_minimized() == Some(true) {
+            return;
+        }
         let src = match self.app.movie_frame() {
             Some(m) => Source::Rgb(m),
             None => match self.app.frame() {
@@ -179,8 +184,7 @@ impl<A: App> Handler<'_, A> {
         self.vp = viewport(sw, sh, size.width, size.height, self.cfg.scale);
         match presenter {
             Presenter::Gpu(p) => {
-                p.resize(size.width, size.height);
-                p.present(&src, self.cfg.scale);
+                p.present(&src, self.cfg.scale, size.width, size.height);
             }
             Presenter::Cpu(p) => {
                 if let Err(e) = p.present(&src, self.cfg.scale, size) {
@@ -214,6 +218,12 @@ impl<A: App> ApplicationHandler for Handler<'_, A> {
                     p.resize(size.width, size.height);
                 }
                 if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+            }
+            WindowEvent::Occluded(occluded) => {
+                self.occluded = occluded;
+                if let (false, Some(w)) = (occluded, &self.window) {
                     w.request_redraw();
                 }
             }
@@ -269,10 +279,20 @@ impl<A: App> ApplicationHandler for Handler<'_, A> {
         if self.window.is_none() {
             return;
         }
-        let interval = self.win.tick_interval();
         // A close request gets one tick (with `Input::quit_requested`) and then ends the loop.
-        let due = self.closing || self.pacer.poll_due(Instant::now(), interval);
-        if due && (!self.tick() || self.closing) {
+        if self.closing {
+            self.tick();
+            el.exit();
+            return;
+        }
+        // Several ticks may run here (when presenting waits for vsync, or after a stall); each
+        // requests a redraw, and winit merges them into one present. Input events queued before
+        // this wakeup reach the first of them only.
+        let interval = self.win.tick_interval();
+        let mut pacer = self.pacer.clone();
+        let keep = pacer.run_due(Instant::now, interval, MAX_CATCH_UP_TICKS, CATCH_UP_BUDGET, || self.tick());
+        self.pacer = pacer;
+        if !keep {
             el.exit();
             return;
         }
@@ -312,6 +332,7 @@ pub fn run_windowed(
         src_size: (800, 600),
         mouse: (0, 0),
         ime_composing: false,
+        occluded: false,
         closing: false,
         error: None,
     };
