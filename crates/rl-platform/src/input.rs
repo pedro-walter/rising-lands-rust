@@ -605,6 +605,12 @@ impl InputTracker {
         self.mouse_moved = true;
     }
 
+    /// Forgets the previous left click, so that the next press cannot pair with it into a double click
+    /// (scripts ask for double clicks explicitly).
+    pub fn forget_last_click(&mut self) {
+        self.last_left_click = None;
+    }
+
     /// Records a mouse button transition at `(x, y)` at timestamp `at`.
     ///
     /// Consecutive left clicks within [`DOUBLE_CLICK_TIME`] and [`DOUBLE_CLICK_DIST`] automatically

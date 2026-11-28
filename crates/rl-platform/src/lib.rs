@@ -33,6 +33,20 @@ pub trait App {
         None
     }
 
+    /// Offers a scripted input action (pointer or key) to the application before it reaches the
+    /// [`InputTracker`].
+    ///
+    /// Return `true` if the application delivered it itself, in script order; the default `false` lets
+    /// the headless backend fold it into the tick's [`Input`].
+    fn script_input(&mut self, _action: &ScriptAction) -> bool {
+        false
+    }
+
+    /// Called after a headless screenshot of `w x h` pixels was written to `path`.
+    fn shot_written(&mut self, path: &std::path::Path, w: u32, h: u32) {
+        eprintln!("wrote {} ({w}x{h})", path.display());
+    }
+
     /// Handles an application-specific headless script command (for example `dbg`, `mem`, `bld`, `find`).
     ///
     /// Return `false` to terminate the run immediately.

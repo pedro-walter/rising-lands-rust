@@ -215,12 +215,16 @@ fn save_app_shot(app: &mut impl App, path: &std::path::Path) -> Result<bool, std
         return Ok(false);
     }
     if let Some(rgb) = app.movie_frame() {
-        write_png_rgb(path, rgb.w, rgb.h, rgb.rgb)?;
+        let (w, h) = (rgb.w, rgb.h);
+        write_png_rgb(path, w, h, rgb.rgb)?;
+        app.shot_written(path, w, h);
         return Ok(true);
     }
     if let Some(frame) = app.frame() {
+        let (w, h) = (frame.w, frame.h);
         let rgba = frame.to_rgba();
-        write_png_rgba(path, frame.w, frame.h, &rgba)?;
+        write_png_rgba(path, w, h, &rgba)?;
+        app.shot_written(path, w, h);
         return Ok(true);
     }
     Ok(false)
@@ -256,9 +260,15 @@ pub fn run_headless(
         let mut quit_script = false;
         while script.peek().is_some_and(|s| s.tick <= tick) {
             let step = script.next().unwrap();
+            let is_input =
+                !matches!(step.action, ScriptAction::Shot(_) | ScriptAction::Quit | ScriptAction::Custom { .. });
+            if is_input && app.script_input(&step.action) {
+                continue;
+            }
             match step.action {
                 ScriptAction::Move(x, y) => tracker.push_mouse_move(x, y),
                 ScriptAction::Click(x, y) => {
+                    tracker.forget_last_click();
                     tracker.push_mouse_button(MouseButton::Left, true, x, y, sim_time, false);
                 }
                 ScriptAction::RightClick(x, y) => {
@@ -448,7 +458,7 @@ mod tests {
         let wav = dir.join("audio.wav");
 
         let spec = format!(
-            "0t:click:900,700; 2t:dclick:10,20; 3t:key:27; 4t:dbg:hello; 6t:shot:{}; 10t:quit",
+            "0t:click:900,700; 1t:click:900,700; 2t:dclick:10,20; 3t:key:27; 4t:dbg:hello; 6t:shot:{}; 10t:quit",
             shot1.display()
         );
         let cfg = HeadlessConfig {
@@ -468,7 +478,8 @@ mod tests {
         assert_eq!(res.ticks, 10);
         assert_eq!(res.shots_written, 2);
         assert_eq!(res.audio_frames, 1470 * 10);
-        assert_eq!(app.seen_clicks, vec![(799, 599, false), (10, 20, true)]);
+        // Two quick scripted clicks stay single clicks; only `dclick` is a double click.
+        assert_eq!(app.seen_clicks, vec![(799, 599, false), (799, 599, false), (10, 20, true)]);
         assert_eq!(app.seen_keys, vec![27]);
         assert_eq!(app.customs, vec![("dbg".into(), "hello".into())]);
 

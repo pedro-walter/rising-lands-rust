@@ -96,7 +96,9 @@ impl Sandbox {
             .env("RL_HEADLESS", "1")
             .env_remove("RL_SCRIPT")
             .env_remove("RL_SECS")
-            .env_remove("RL_SHOT");
+            .env_remove("RL_SHOT")
+            .env_remove("RL_TICKS")
+            .env_remove("RL_WAV");
         for (k, v) in env {
             c.env(k, v);
         }
@@ -168,6 +170,28 @@ fn timed_runs_finish_and_report_the_busiest_calls() {
     let err = stderr(&o);
     assert!(err.contains("no primary surface to dump"), "{err}");
     assert!(err.contains("top calls:"), "{err}");
+}
+
+#[test]
+fn rl_secs_alone_times_a_windowed_run() {
+    let s = Sandbox::new("windowed").with_exe(&idle_exe());
+    // Not the `run` helper: it forces a headless run.
+    let o = Command::new(env!("CARGO_BIN_EXE_rising-lands"))
+        .args([s.path("install"), s.root.clone()])
+        .env("RL_USERDIR", s.path("user"))
+        .env("SDL_VIDEODRIVER", "dummy")
+        .env("SDL_RENDER_DRIVER", "software")
+        .env("SDL_AUDIODRIVER", "dummy")
+        .env("RL_SECS", "0.3")
+        .env_remove("RL_HEADLESS")
+        .env_remove("RL_SCRIPT")
+        .env_remove("RL_SHOT")
+        .env_remove("RL_TICKS")
+        .env_remove("RL_WAV")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stderr(&o).contains("top calls:"), "{}", stderr(&o));
 }
 
 #[test]

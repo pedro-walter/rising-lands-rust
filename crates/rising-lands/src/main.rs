@@ -9,7 +9,12 @@ mod overlay;
 use rl_hybrid::{audio, com, debug, dplay, input, machine, video};
 use rl_platform::{App, AudioSource, Frame, Input, MouseButton, RgbFrame, ScriptAction, ScriptStep, Window};
 
-use std::{collections::VecDeque, env, path::PathBuf, process::ExitCode};
+use std::{
+    collections::VecDeque,
+    env,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 fn xy(arg: &str) -> (i32, i32) {
     let (x, y) = arg.split_once(',').unwrap_or(("0", "0"));
@@ -107,6 +112,18 @@ fn apply_script_action(m: &mut machine::Machine, action: &ScriptAction) -> bool 
         ScriptAction::Custom { cmd, arg } => return run_custom_command(m, cmd, arg),
     }
     true
+}
+
+/// The Windows-1252 byte for `c`, which is what the game's ANSI `WM_CHAR` carries.
+fn cp1252(c: char) -> Option<u8> {
+    // Bytes 0x80-0x9f; U+FFFD marks the five the code page leaves undefined.
+    const HIGH: &str = "\u{20ac}\u{fffd}\u{201a}\u{192}\u{201e}\u{2026}\u{2020}\u{2021}\u{2c6}\u{2030}\u{160}\u{2039}\u{152}\u{fffd}\u{17d}\u{fffd}\
+                        \u{fffd}\u{2018}\u{2019}\u{201c}\u{201d}\u{2022}\u{2013}\u{2014}\u{2dc}\u{2122}\u{161}\u{203a}\u{153}\u{fffd}\u{17e}\u{178}";
+    match u32::from(c) {
+        n @ (0..=0x7f | 0xa0..=0xff) => Some(n as u8),
+        0xfffd => None,
+        _ => HIGH.chars().position(|h| h == c).map(|i| 0x80 + i as u8),
+    }
 }
 
 struct MixerAudio(audio::Shared);
@@ -213,8 +230,8 @@ impl HybridApp {
                 self.prev_keys[vk] = input.keys[vk];
             }
         }
-        for c in input.text.chars() {
-            input::post(uc, input::WM_CHAR, c as u32 & 0xff, 1);
+        for c in input.text.chars().filter_map(cp1252) {
+            input::post(uc, input::WM_CHAR, c.into(), 1);
         }
     }
 }
@@ -288,6 +305,17 @@ impl App for HybridApp {
     fn movie_frame(&mut self) -> Option<RgbFrame<'_>> {
         let v = self.m.uc.get_data().video.as_ref()?;
         Some(RgbFrame { rgb: &v.dec.rgb, w: v.avi.width as u32, h: v.avi.height as u32 })
+    }
+
+    /// Scripted input goes straight to the guest's message queue: each action in script order, a
+    /// `WM_MOUSEMOVE` before every button press, and double clicks only for `dclick`.
+    fn script_input(&mut self, action: &ScriptAction) -> bool {
+        apply_script_action(&mut self.m, action);
+        true
+    }
+
+    fn shot_written(&mut self, path: &Path, w: u32, h: u32) {
+        log_shot(&self.m, path, w, h);
     }
 
     fn custom_command(&mut self, cmd: &str, arg: &str) -> bool {
@@ -414,7 +442,7 @@ fn main() -> ExitCode {
     m.uc.get_data_mut().skip_movies = skip_intro;
 
     let run_cfg = rl_platform::RunConfig::from_env();
-    if run_cfg.headless || env::var_os("RL_SECS").is_some() || env::var_os("RL_TICKS").is_some() {
+    if run_cfg.headless || env::var_os("RL_TICKS").is_some() {
         // Headless runs use rl-platform's fixed-tick loop rather than win32::pace_frame sleeps.
         m.uc.get_data_mut().frame_interval = std::time::Duration::ZERO;
         let auto = if new_game { new_game_script(mission, run_cfg.headless_config.fps) } else { VecDeque::new() };
@@ -423,10 +451,7 @@ fn main() -> ExitCode {
         let mut app = HybridApp::new(m, auto);
         let _res = rl_platform::run_headless(&mut app, run_cfg.headless_config, Some(Box::new(MixerAudio(mixer))));
         if has_limit && !app.guest_exited && !app.failed {
-            let mut c: Vec<_> = app.m.uc.get_data().api_counts.iter().map(|(k, v)| (*v, k.clone())).collect();
-            c.sort();
-            c.reverse();
-            eprintln!("top calls: {:?}", &c[..c.len().min(12)]);
+            print_top_calls(&app.m);
         }
         return app.exit_code;
     }
@@ -446,6 +471,9 @@ fn main() -> ExitCode {
     };
     let mut auto = if new_game { new_game_script(mission, 30.0) } else { VecDeque::new() };
     let mut auto_t0: Option<std::time::Instant> = None;
+    // `RL_SECS` on its own ends a windowed run after that many wall-clock seconds.
+    let secs: f64 = env::var("RL_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(f64::INFINITY);
+    let start = std::time::Instant::now();
     loop {
         if !auto.is_empty() {
             if auto_t0.is_none() && m.uc.get_data().com.frames_presented > 60 {
@@ -480,7 +508,24 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         fe.present(&mut m.uc);
+        if start.elapsed().as_secs_f64() >= secs {
+            print_top_calls(&m);
+            return ExitCode::SUCCESS;
+        }
     }
+}
+
+fn log_shot(m: &machine::Machine, path: &Path, w: u32, h: u32) {
+    let n = m.uc.get_data().com.frames_presented;
+    eprintln!("wrote {} ({w}x{h}), {n} frames presented", path.display());
+}
+
+/// The most frequent Windows API calls, printed when a timed run ends.
+fn print_top_calls(m: &machine::Machine) {
+    let mut c: Vec<_> = m.uc.get_data().api_counts.iter().map(|(k, v)| (*v, k.clone())).collect();
+    c.sort();
+    c.reverse();
+    eprintln!("top calls: {:?}", &c[..c.len().min(12)]);
 }
 
 fn dump(m: &mut machine::Machine, shot: Option<&str>) {
@@ -499,7 +544,7 @@ fn dump(m: &mut machine::Machine, shot: Option<&str>) {
             enc.set_color(png::ColorType::Rgba);
             enc.set_depth(png::BitDepth::Eight);
             enc.write_header().and_then(|mut w| w.write_image_data(&rgba)).expect("write png");
-            eprintln!("wrote {path} ({w}x{h}), {} frames presented", m.uc.get_data().com.frames_presented);
+            log_shot(m, Path::new(path), w, h);
         }
         None => eprintln!("no primary surface to dump"),
     }
@@ -584,6 +629,62 @@ mod tests {
         assert_eq!(res.ticks, 2);
         assert_eq!(app.m.uc.get_data().cursor, (12, 34));
         assert_eq!(machine::rd_bytes(&app.m.uc, 0x40_3000, 1), [9]);
+    }
+
+    #[test]
+    fn headless_scripted_clicks_send_the_original_message_sequence() {
+        // Poll PeekMessageA with PM_NOREMOVE, so the posted messages stay queued for inspection.
+        let slot = 0x40_2100u32.to_le_bytes();
+        let code = [
+            &[0x6a, 0x00, 0x6a, 0x00, 0x6a, 0x00, 0x6a, 0x00, 0x68, 0x00, 0x31, 0x40, 0x00, 0xff, 0x15][..],
+            &slot,
+            &[0xeb, 0xeb],
+        ]
+        .concat();
+        let mut m = machine(&code, &["PeekMessageA"]);
+        m.uc.get_data_mut().frame_interval = std::time::Duration::ZERO;
+        let mut app = HybridApp::new(m, VecDeque::new());
+        // Two quick clicks on one spot, a move sharing a tick with a release, and an explicit double click.
+        let cfg = rl_platform::HeadlessConfig {
+            max_ticks: Some(5),
+            script: rl_platform::parse_script(
+                "0t:click:30,40;1t:up:30,40;2t:click:31,41;3t:move:5,6;3t:up:31,41;4t:dclick:900,700",
+                30.0,
+            ),
+            ..Default::default()
+        };
+        rl_platform::run_headless(&mut app, cfg, None);
+        let lp = |x: u32, y: u32| (y << 16) | x;
+        let msgs: Vec<_> = app.m.uc.get_data().msgs.iter().map(|x| (x.message, x.lparam)).collect();
+        assert_eq!(
+            msgs,
+            [
+                (0x200, lp(30, 40)),
+                (0x201, lp(30, 40)),
+                (0x202, lp(30, 40)),
+                (0x200, lp(31, 41)),
+                (0x201, lp(31, 41)),
+                (0x200, lp(5, 6)),
+                (0x202, lp(31, 41)),
+                (0x200, lp(900, 700)),
+                (0x203, lp(900, 700)),
+            ]
+        );
+    }
+
+    #[test]
+    fn typed_text_reaches_the_guest_as_cp1252() {
+        assert_eq!(cp1252('A'), Some(b'A'));
+        assert_eq!(cp1252('\u{e7}'), Some(0xe7));
+        assert_eq!(cp1252('\u{20ac}'), Some(0x80));
+        assert_eq!(cp1252('\u{178}'), Some(0x9f));
+        assert_eq!(cp1252('\u{81}'), None);
+        assert_eq!(cp1252('\u{fffd}'), None);
+        let mut app = HybridApp::new(machine(&[0xeb, 0xfe], &[]), VecDeque::new());
+        // U+0141 and U+4E2D have no CP1252 byte and are dropped rather than truncated.
+        app.feed_input(&Input { text: "a\u{141}\u{2019}\u{4e2d}".into(), ..Default::default() });
+        let msgs: Vec<_> = app.m.uc.get_data().msgs.iter().map(|x| (x.message, x.wparam)).collect();
+        assert_eq!(msgs, [(0x102, 0x61), (0x102, 0x92)]);
     }
 
     #[test]
