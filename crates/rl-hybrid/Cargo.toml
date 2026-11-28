@@ -1,0 +1,15 @@
+[package]
+name = "rl-hybrid"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Unicorn runner that hosts the original executable and the native replacements"
+
+[dependencies]
+rl-game = { path = "../rl-game" }
+rl-host = { path = "../rl-host" }
+rl-mem = { path = "../rl-mem" }
+
+[lints]
+workspace = true

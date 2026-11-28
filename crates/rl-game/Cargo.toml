@@ -1,0 +1,15 @@
+[package]
+name = "rl-game"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The ported game code, one module per subsystem"
+
+[dependencies]
+rl-host = { path = "../rl-host" }
+rl-mem = { path = "../rl-mem" }
+rl-port-macros = { path = "../rl-port-macros" }
+
+[lints]
+workspace = true

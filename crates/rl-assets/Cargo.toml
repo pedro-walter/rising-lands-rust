@@ -1,0 +1,12 @@
+[package]
+name = "rl-assets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Readers for the original Rising Lands (Microïds, 1998) data formats"
+
+[dependencies]
+
+[lints]
+workspace = true

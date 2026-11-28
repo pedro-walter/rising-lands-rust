@@ -1,0 +1,10 @@
+[package]
+name = "rl-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Window, present, input, audio output, timing and the headless backend"
+
+[lints]
+workspace = true

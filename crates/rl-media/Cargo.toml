@@ -1,0 +1,10 @@
+[package]
+name = "rl-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "AVI (Cinepak, MS ADPCM), WAV and CD audio decoding, and resampling"
+
+[lints]
+workspace = true

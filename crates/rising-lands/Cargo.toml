@@ -1,0 +1,14 @@
+[package]
+name = "rising-lands"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The game binary: options, launch flags and the debug console"
+
+[dependencies]
+rl-game = { path = "../rl-game" }
+rl-hybrid = { path = "../rl-hybrid" }
+
+[lints]
+workspace = true

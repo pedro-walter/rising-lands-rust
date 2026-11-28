@@ -1,0 +1,16 @@
+[package]
+name = "rl-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "What the game asked of Windows, as Rust services"
+
+[dependencies]
+rl-assets = { path = "../rl-assets" }
+rl-media = { path = "../rl-media" }
+rl-net = { path = "../rl-net" }
+rl-platform = { path = "../rl-platform" }
+
+[lints]
+workspace = true

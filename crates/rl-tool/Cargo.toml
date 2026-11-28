@@ -1,0 +1,14 @@
+[package]
+name = "rl-tool"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Disc extraction and asset dumping for Rising Lands"
+
+[dependencies]
+rl-assets = { path = "../rl-assets" }
+png = "0.17"
+
+[lints]
+workspace = true

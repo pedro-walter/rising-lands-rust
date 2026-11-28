@@ -1,0 +1,13 @@
+[package]
+name = "rl-port-macros"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Proc-macros that register Rust functions as replacements of guest functions"
+
+[lib]
+proc-macro = true
+
+[lints]
+workspace = true
