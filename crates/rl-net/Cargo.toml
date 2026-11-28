@@ -6,5 +6,9 @@ license.workspace = true
 repository.workspace = true
 description = "TCP star session, UDP LAN discovery and UPnP"
 
+[features]
+# Test helpers (`Net::inject`, `Net::listen_port`, `NET_TEST_LOCK`, ...) for the DirectPlay tests in `rl-hybrid`.
+testing = []
+
 [lints]
 workspace = true
