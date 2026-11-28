@@ -6,7 +6,6 @@ pub mod dplay;
 pub mod input;
 pub mod machine;
 pub mod native;
-pub mod pe;
 #[cfg(test)]
 mod spike;
 pub mod win32;
@@ -14,4 +13,5 @@ pub mod win32;
 // The host services, under the module names the emulator code has always used.
 pub use rl_host::{audio, vfs};
 pub use rl_media::video;
+pub use rl_mem::pe;
 pub use rl_net::{net, upnp};

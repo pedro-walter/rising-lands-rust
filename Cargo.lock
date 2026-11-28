@@ -1720,6 +1720,7 @@ version = "0.1.0"
 dependencies = [
  "rl-assets",
  "rl-media",
+ "rl-mem",
  "rl-net",
  "rl-platform",
 ]
@@ -1744,6 +1745,9 @@ version = "0.1.0"
 [[package]]
 name = "rl-mem"
 version = "0.1.0"
+dependencies = [
+ "rl-port-macros",
+]
 
 [[package]]
 name = "rl-net"

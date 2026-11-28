@@ -1,4 +1,5 @@
-//! Proc-macros that register Rust functions as replacements of guest functions.
+//! Proc-macros that register Rust functions as replacements of guest functions, and the
+//! record views of `rl_mem::view!` (documented there).
 //!
 //! `#[port(0xADDR, abi = "...")]` on a `fn(ctx: &mut Ctx, args...) -> ...` keeps the function as
 //! it is and adds, next to it, a wrapper `fn(&mut Ctx, &mut Regs)` that reads the arguments from
@@ -37,6 +38,14 @@ use proc_macro2::Span;
 use quote::{format_ident, quote};
 use syn::parse::{Parse, ParseStream};
 use syn::{Expr, FnArg, ItemFn, LitInt, LitStr, Pat, ReturnType, Token, Type};
+
+mod view;
+
+/// Declares a record view over guest memory. Use it as `rl_mem::view!`, which documents it.
+#[proc_macro]
+pub fn view(item: TokenStream) -> TokenStream {
+    view::expand(syn::parse_macro_input!(item as view::View)).into()
+}
 
 struct Args {
     addr: LitInt,
@@ -208,7 +217,7 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
             In::Stack(n) => {
                 stack_args = stack_args.max(n + 1);
                 let off = 4 + 4 * n;
-                quote!(ctx.rd32(regs.esp.wrapping_add(#off)))
+                quote!(::rl_game::port::Mem::rd32(&*ctx, regs.esp.wrapping_add(#off)))
             }
         };
         reads.push(quote!(let #v: #ty = ::rl_game::port::FromReg::from_reg(#src);));

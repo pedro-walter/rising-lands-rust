@@ -11,6 +11,7 @@
 //! ([`Ctx::call`]), so the same code runs on Unicorn and, after P5, on flat memory.
 
 pub use linkme;
+pub use rl_mem::Mem;
 pub use rl_port_macros::port;
 
 use crate::rules::Rules;
@@ -134,13 +135,10 @@ impl IntoReg64 for i64 {
     }
 }
 
-/// What a [`Ctx`] runs on: the Unicorn machine in `rl-hybrid`, later flat memory.
-///
-/// The memory methods are a stand-in for `rl_mem::Mem` (P2-04), which becomes a supertrait
-/// once it exists. Reads of unmapped memory give zeros and writes there are dropped.
-pub trait Backend {
-    fn rd_bytes(&self, addr: u32, out: &mut [u8]);
-    fn wr_bytes(&mut self, addr: u32, data: &[u8]);
+/// What a [`Ctx`] runs on: the Unicorn machine in `rl-hybrid`, later flat memory. Guest
+/// memory is the [`Mem`] supertrait, with its out-of-range policy (unmapped bytes read 0,
+/// writes there are dropped).
+pub trait Backend: Mem {
     fn host(&mut self) -> rl_host::Services<'_>;
     fn rules(&self) -> Rules;
     /// The enabled port at `addr`, if native code may call it directly.
@@ -166,44 +164,6 @@ impl<'a> Ctx<'a> {
     /// A context for a port entered with stack pointer `sp`.
     pub fn new(backend: &'a mut dyn Backend, sp: u32) -> Ctx<'a> {
         Ctx { backend, sp, failed: None }
-    }
-
-    pub fn rd8(&self, addr: u32) -> u8 {
-        let mut b = [0; 1];
-        self.backend.rd_bytes(addr, &mut b);
-        b[0]
-    }
-
-    pub fn rd16(&self, addr: u32) -> u16 {
-        let mut b = [0; 2];
-        self.backend.rd_bytes(addr, &mut b);
-        u16::from_le_bytes(b)
-    }
-
-    pub fn rd32(&self, addr: u32) -> u32 {
-        let mut b = [0; 4];
-        self.backend.rd_bytes(addr, &mut b);
-        u32::from_le_bytes(b)
-    }
-
-    pub fn wr8(&mut self, addr: u32, v: u8) {
-        self.backend.wr_bytes(addr, &[v]);
-    }
-
-    pub fn wr16(&mut self, addr: u32, v: u16) {
-        self.backend.wr_bytes(addr, &v.to_le_bytes());
-    }
-
-    pub fn wr32(&mut self, addr: u32, v: u32) {
-        self.backend.wr_bytes(addr, &v.to_le_bytes());
-    }
-
-    pub fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
-        self.backend.rd_bytes(addr, out);
-    }
-
-    pub fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
-        self.backend.wr_bytes(addr, data);
     }
 
     pub fn host(&mut self) -> rl_host::Services<'_> {
@@ -252,6 +212,17 @@ impl<'a> Ctx<'a> {
         }
         regs.esp = sp0;
         regs
+    }
+}
+
+/// Guest memory, through the backend. Ports bring [`Mem`] into scope (`use crate::port::Mem`).
+impl Mem for Ctx<'_> {
+    fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+        self.backend.rd_bytes(addr, out);
+    }
+
+    fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+        self.backend.wr_bytes(addr, data);
     }
 }
 
@@ -353,7 +324,7 @@ mod tests {
         counted: Vec<u32>,
     }
 
-    impl Backend for Mock {
+    impl Mem for Mock {
         fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
             for (i, b) in out.iter_mut().enumerate() {
                 *b = self.mem.get(&addr.wrapping_add(i as u32)).copied().unwrap_or(0);
@@ -364,6 +335,9 @@ mod tests {
                 self.mem.insert(addr.wrapping_add(i as u32), *b);
             }
         }
+    }
+
+    impl Backend for Mock {
         fn host(&mut self) -> rl_host::Services<'_> {
             let d = std::env::temp_dir();
             let vfs = self.vfs.get_or_insert_with(|| rl_host::vfs::Vfs::new(d.clone(), d.clone(), d));

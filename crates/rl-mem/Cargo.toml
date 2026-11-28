@@ -6,5 +6,12 @@ license.workspace = true
 repository.workspace = true
 description = "Guest memory trait, backends and typed record views"
 
+[features]
+# `pe::testing`: builds tiny executables for tests in other crates.
+testing = []
+
+[dependencies]
+rl-port-macros = { path = "../rl-port-macros" }
+
 [lints]
 workspace = true

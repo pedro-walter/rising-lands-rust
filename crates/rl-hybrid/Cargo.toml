@@ -8,7 +8,7 @@ description = "Unicorn runner that hosts the original executable and the native 
 
 [features]
 # Test helpers (`machine::testing`, `pe::testing`) for the tests of the `rising-lands` binary.
-testing = []
+testing = ["rl-mem/testing"]
 
 [dependencies]
 goblin = { version = "0.9", default-features = false, features = ["pe32", "std"] }
@@ -20,6 +20,7 @@ rl-net = { path = "../rl-net" }
 unicorn-engine = "2.1"
 
 [dev-dependencies]
+rl-mem = { path = "../rl-mem", features = ["testing"] }
 rl-net = { path = "../rl-net", features = ["testing"] }
 
 [lints]

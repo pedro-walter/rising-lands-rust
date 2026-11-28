@@ -1,4 +1,5 @@
-//! Minimal PE32 loader: maps sections and builds the import list.
+//! Minimal PE32 loader: maps sections and builds the import list (used by `Flat::from_exe` and
+//! `rl-hybrid`).
 
 use std::error::Error;
 

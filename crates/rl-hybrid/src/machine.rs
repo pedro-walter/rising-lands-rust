@@ -19,8 +19,7 @@ pub const STUB_BASE: u32 = 0x7f00_0000;
 pub const STUB_SIZE: u32 = 0x10000;
 /// Return address pushed for guest callbacks; hitting it resumes the interrupted stub.
 pub const TRAMP: u32 = STUB_BASE;
-const STACK_TOP: u32 = 0x0f10_0000;
-const STACK_SIZE: u32 = 0x0010_0000;
+use rl_mem::{IMAGE_END, STACK_SIZE, STACK_TOP};
 /// Guest addresses in the original code: where a sound is loaded into a buffer, and where one is requested.
 const SOUND_LOAD: u32 = 0x48aad4;
 const SOUND_REQUEST: u32 = 0x48aa79;
@@ -434,7 +433,7 @@ impl Machine {
         // ("none") with no range check in dozens of accessors; zeroed pages up to the end of what
         // such an index can reach turn those reads into harmless zeros instead of a fault.
         let tail = (img.base + img.size + 0xfff) & !0xfff;
-        map(&mut uc, tail, 0x0180_0000 - tail)?;
+        map(&mut uc, tail, IMAGE_END - tail)?;
         map(&mut uc, STACK_TOP - STACK_SIZE, STACK_SIZE)?;
         map(&mut uc, HEAP_BASE, HEAP_SIZE)?;
         map(&mut uc, STUB_BASE, STUB_SIZE)?;

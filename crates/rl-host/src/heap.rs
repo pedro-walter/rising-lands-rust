@@ -6,8 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
-pub const HEAP_BASE: u32 = 0x1000_0000;
-pub const HEAP_SIZE: u32 = 0x2000_0000;
+pub use rl_mem::{HEAP_BASE, HEAP_SIZE};
 
 pub struct Heap {
     pub next: u32,

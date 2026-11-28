@@ -9,6 +9,7 @@ description = "What the game asked of Windows, as Rust services"
 [dependencies]
 rl-assets = { path = "../rl-assets" }
 rl-media = { path = "../rl-media" }
+rl-mem = { path = "../rl-mem" }
 rl-net = { path = "../rl-net" }
 rl-platform = { path = "../rl-platform" }
 

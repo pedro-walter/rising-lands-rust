@@ -1,0 +1,58 @@
+//! The unit table and unit stats. `docs/re/DEBUG.md`, `docs/re/THIEF.md`,
+//! `docs/re/OBJECTIVES.md`.
+
+use rl_mem::{Global, Mem, view};
+
+/// Pointer to the unit records ([`Unit`]); slot 0 is unused. `docs/re/DEBUG.md`.
+pub const UNITS_PTR: Global<u32> = Global::new(0x4e19a0);
+
+/// Unit types are 0-25.
+pub const UNIT_TYPES: u32 = 26;
+
+/// [`Unit::state`] of an idle unit.
+pub const STATE_IDLE: u8 = 7;
+
+view! {
+    /// A unit record, 0x114 bytes, in the table at [`UNITS_PTR`] ([`unit()`]). `docs/re/DEBUG.md`,
+    /// `docs/re/THIEF.md`.
+    pub Unit, stride 0x114 {
+        /// Owning clan.
+        owner: u8 @ 0x0,
+        /// Unit type, 0-25 (`unit_stats` index).
+        kind: u8 @ 0x1,
+        /// Action state ([`STATE_IDLE`]; the thief case is 0x17, `docs/re/THIEF.md`).
+        state: u8 @ 0x2,
+        /// Tile, `y << 8 | x` (also at +0x7c and +0x7e).
+        tile: u16 @ 0x8,
+        /// Second tile copy (role *unverified*).
+        tile_7c: u16 @ 0x7c,
+        /// Third tile copy (role *unverified*).
+        tile_7e: u16 @ 0x7e,
+        /// What a thief is stealing from. Width *unverified*. `docs/re/THIEF.md`.
+        steal_target: u16 @ 0xc0,
+        /// What a thief steals. `docs/re/THIEF.md`.
+        steal_kind: u8 @ 0xc4,
+    }
+}
+
+/// Unit `slot` of the table at [`UNITS_PTR`].
+pub fn unit<M: Mem + ?Sized>(m: &M, slot: u32) -> Unit {
+    Unit::from_addr(UNITS_PTR.get(m)).offset(slot as i32)
+}
+
+view! {
+    /// Unit type stats from `RISING.INI`, 26 records of 0x32 bytes. `docs/re/DEBUG.md`,
+    /// `docs/re/FORMATS.md`.
+    pub UnitStats @ 0x4965ae, stride 0x32, count 26 {
+        /// Recruit time. Width *unverified*.
+        recruit_time: u16 @ 0x0,
+        /// `BLINDAGE` (armour); never read by the game (C01 in `docs/FIXES.md`).
+        armour: u8 @ 0xb,
+    }
+}
+
+/// Units alive that are not the human player's. `docs/re/OBJECTIVES.md`.
+pub const OTHER_UNITS_ALIVE: Global<u16> = Global::new(0x4e1a38);
+
+/// The human player's units alive: 0 is a defeat; 0xffff while loading. `docs/re/OBJECTIVES.md`.
+pub const HUMAN_UNITS_ALIVE: Global<u16> = Global::new(0x4e1a3a);

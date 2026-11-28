@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Proc-macros that register Rust functions as replacements of guest functions"
+description = "Proc-macros: `#[port]` registration of replacement functions, and `view!` record views"
 
 [lib]
 proc-macro = true

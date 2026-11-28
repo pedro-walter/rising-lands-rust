@@ -56,29 +56,35 @@ rl-net, rl-assets`. `rl-game` never depends on Unicorn. After P5, `rl-hybrid` be
 ## Memory and typed views
 
 ```rust
-pub const UNITS_PTR: Addr = Addr(0x4e19a0);          // -> UNIT records, 0x114 bytes, slot 0 unused
-view! { Unit, stride 0x114 {
-    owner: u8 @ 0x00, kind: u8 @ 0x01, state: u8 @ 0x02, tile: u16 @ 0x08,
-    steal_target: u16 @ 0xc0, steal_kind: u8 @ 0xc4,
-}}
-let u = Unit::at(&ctx, ctx.rd32(UNITS_PTR) + slot * 0x114);
-if u.state(&ctx) == 0x17 { ... }
+// rl-game/src/layout/units.rs
+pub const UNITS_PTR: Global<u32> = Global::new(0x4e19a0); // -> Unit records, slot 0 unused
+view! {
+    pub Unit, stride 0x114 {
+        owner: u8 @ 0x00, kind: u8 @ 0x01, state: u8 @ 0x02, tile: u16 @ 0x08,
+        steal_target: u16 @ 0xc0, steal_kind: u8 @ 0xc4,
+    }
+}
+let u = Unit::from_addr(UNITS_PTR.get(ctx)).offset(slot as i32); // or layout::units::unit(ctx, slot)
+if u.state(ctx) == 0x17 { u.set_state(ctx, 7); }
 ```
 
+* `rl_mem::Mem` is the memory interface (`rd8/16/32`, `wr8/16/32`, `rd_bytes`, `wr_bytes`); `Ctx`,
+  `rl_mem::Flat` and `rl-hybrid`'s `UcBackend` implement it. `view!` records (at a base or from an
+  address), `Global<T>` and `Array<T>` work on any `Mem`.
 * Each record layout and global is defined once in `rl-game/src/layout/`, mirroring
   `inventory/globals.csv`.
 * Reads past the image end return zero, as in `rl-emu`. The original often indexes the building table
   with `0xffff` ("none"), and the emulator maps zero pages there. The flat backend does the same, so the
   behaviour does not change.
 * Width-exact arithmetic: u8/u16 wrap, `idiv` truncates toward zero, shifts follow x86 (`sar` vs `shr`).
-  `rl-mem` provides helpers such as `x86::idiv32` and `x86::sar16`. Division by zero in the original would
+  `rl-mem` provides helpers such as `x86::idiv32` (`None` where the CPU raises #DE) and `x86::sar16`. Division by zero in the original would
   crash, so the Rust version panics with the address in debug builds and logs in release.
 * The guest heap stays a first-fit allocator inside the flat address space (`State::alloc` from
   `rl-emu`), because pointers to heap blocks are stored in game memory and in save files.
 
 ## Pure mode (after P5)
 
-`rl-mem::Flat` is one `Vec<u8>` covering `0x400000..0x1800000` plus the heap range, initialised from the
+`rl-mem::Flat` is a `Vec<u8>` covering `0x400000..0x1800000` plus the stack and the heap range, initialised from the
 exe's data sections (read from the player's `RISING.EXE`, later from a converted `tables.bin`). The entry
 point is the native `WinMain`, the loop is `rl-platform`'s fixed-tick loop, and there are no import stubs
 or Unicorn. This is still the original memory layout, so a P6 refactor can move one subsystem at a time

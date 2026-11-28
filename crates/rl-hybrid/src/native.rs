@@ -268,24 +268,38 @@ fn run_hook(uc: &mut Uc<'_>, p: &'static Port) {
     let _ = uc.set_pc(ret.into());
 }
 
-/// [`Backend`] on the Unicorn machine.
+/// [`Backend`] (and [`rl_mem::Mem`]) on the Unicorn machine.
 pub struct UcBackend<'u, 'a> {
     pub uc: &'u mut Uc<'a>,
     /// A guest call ran, so the CPU registers no longer hold the hook's entry values.
     pub touched: bool,
 }
 
-impl Backend for UcBackend<'_, '_> {
+/// Unicorn fails a whole access that touches an unmapped page; retrying byte by byte gives the
+/// per-byte policy of `rl_mem` (unmapped bytes read 0, writes there are dropped), as `Flat` does.
+impl rl_mem::Mem for UcBackend<'_, '_> {
     fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
         if self.uc.mem_read(addr.into(), out).is_err() {
-            out.fill(0);
+            for (i, b) in out.iter_mut().enumerate() {
+                let mut one = [0];
+                *b = match self.uc.mem_read(addr.wrapping_add(i as u32).into(), &mut one) {
+                    Ok(()) => one[0],
+                    Err(_) => 0,
+                };
+            }
         }
     }
 
     fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
-        let _ = self.uc.mem_write(addr.into(), data);
+        if self.uc.mem_write(addr.into(), data).is_err() {
+            for (i, b) in data.iter().enumerate() {
+                let _ = self.uc.mem_write(addr.wrapping_add(i as u32).into(), &[*b]);
+            }
+        }
     }
+}
 
+impl Backend for UcBackend<'_, '_> {
     fn host(&mut self) -> rl_host::Services<'_> {
         let st = self.uc.get_data_mut();
         rl_host::Services { heap: &mut st.heap, vfs: &mut st.vfs, ini: &mut st.ini }
@@ -527,5 +541,30 @@ mod tests {
     fn unknown_selection_entries_are_reported() {
         let sel = Selection::parse("0x401800,-0x12345").unwrap();
         assert_eq!(sel.unmatched(&PORTS), ["0x12345"]);
+    }
+
+    /// The Unicorn backend follows the same out-of-range policy as `rl_mem::Flat`.
+    #[test]
+    fn unicorn_memory_matches_flat_at_the_edges() {
+        use rl_mem::{Flat, HEAP_BASE, IMAGE_BASE, IMAGE_END, Mem, STACK_SIZE, STACK_TOP};
+        let mut m = machine_with(&[0xc3], &["ExitProcess"], &Selection::none());
+        let mut uc = UcBackend { uc: &mut m.uc, touched: false };
+        let mut flat = Flat::from_exe_bytes(&crate::pe::testing::exe(&[0xc3], &["ExitProcess"])).unwrap();
+        let edges =
+            [IMAGE_BASE - 1, IMAGE_END - 2, STACK_TOP - STACK_SIZE - 3, STACK_TOP - 1, HEAP_BASE - 2, 0x0300_0000];
+        for (i, a) in edges.into_iter().enumerate() {
+            let v = 0x1122_3344u32.wrapping_mul(i as u32 + 1);
+            uc.wr32(a, v);
+            flat.wr32(a, v);
+            for b in a.wrapping_sub(4)..a.wrapping_add(8) {
+                assert_eq!(uc.rd8(b), flat.rd8(b), "byte {b:#x} after writing at {a:#x}");
+            }
+            assert_eq!(uc.rd32(a), flat.rd32(a), "{a:#x}");
+            let (mut x, mut y) = ([0xff; 12], [0xff; 12]);
+            uc.rd_bytes(a.wrapping_sub(4), &mut x);
+            flat.rd_bytes(a.wrapping_sub(4), &mut y);
+            assert_eq!(x, y, "{a:#x}");
+        }
+        assert_eq!(uc.rd32(IMAGE_END - 2), 0x6688, "only the mapped half landed");
     }
 }
