@@ -6,6 +6,8 @@ pub mod dplay;
 pub mod input;
 pub mod machine;
 pub mod pe;
+#[cfg(any(test, feature = "native-rng"))]
+pub mod spike;
 pub mod win32;
 
 // The host services, under the module names the emulator code has always used.
