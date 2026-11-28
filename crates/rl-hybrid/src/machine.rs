@@ -542,6 +542,9 @@ impl Machine {
                 .map_err(|e| format!("watch: {e:?}"))?;
             }
         }
+        // P2-01: opt-in replacement of the RNG, before the first `emu_start`.
+        #[cfg(feature = "native-rng")]
+        crate::spike::install_rng(&mut uc).map_err(|e| format!("native rng: {e}"))?;
         Ok(Machine { uc, pc: img.entry })
     }
 
