@@ -268,9 +268,14 @@ mod tests {
     fn resolves_case_insensitively_across_drives() {
         let d = setup("resolve");
         let v = &d.vfs;
-        assert_eq!(v.resolve("C:\\RISING\\maps\\LEVEL1.txt"), Some(d.root.join("install/Maps/Level1.TXT")));
-        assert_eq!(v.resolve("rising.ini"), Some(d.root.join("install/Rising.INI")));
-        assert_eq!(v.resolve("D:\\data\\movie.avi"), Some(d.root.join("disc/Data/Movie.AVI")));
+        // On a case-insensitive host file system (Windows, macOS) the requested spelling already exists.
+        let same = |got: Option<PathBuf>, want: &str| {
+            let key = |p: &Path| p.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+            assert_eq!(got.as_deref().map(key), Some(key(&d.root.join(want))));
+        };
+        same(v.resolve("C:\\RISING\\maps\\LEVEL1.txt"), "install/Maps/Level1.TXT");
+        same(v.resolve("rising.ini"), "install/Rising.INI");
+        same(v.resolve("D:\\data\\movie.avi"), "disc/Data/Movie.AVI");
         assert_eq!(v.resolve("C:\\RISING"), Some(d.root.join("user")), "the overlay root wins when it exists");
         assert_eq!(v.resolve("C:\\nope.txt"), None);
         assert_eq!(v.resolve("E:\\x"), None);
