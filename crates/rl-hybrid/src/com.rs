@@ -689,8 +689,16 @@ fn note_present(uc: &mut Uc, surface: u32) {
     }
 }
 
-/// The primary surface as RGBA, if one exists.
-pub fn snapshot(uc: &mut Uc) -> Option<(u32, u32, Vec<u8>)> {
+/// 8-bit indexed primary surface pixels and RGB palette returned by [`snapshot_indexed`].
+pub struct IndexedSnapshot {
+    pub w: u32,
+    pub h: u32,
+    pub pixels: Vec<u8>,
+    pub palette: [[u8; 3]; 256],
+}
+
+/// The primary surface as 8-bit indexed pixels and a 256-entry RGB palette, if one exists.
+pub fn snapshot_indexed(uc: &mut Uc) -> Option<IndexedSnapshot> {
     let p = uc.get_data().com.primary?;
     let (w, h, mem, pal) = match uc.get_data().com.objs.get(&p)? {
         Obj::Surface(s) => (s.w, s.h, s.mem, s.palette),
@@ -700,13 +708,24 @@ pub fn snapshot(uc: &mut Uc) -> Option<(u32, u32, Vec<u8>)> {
         Some(Obj::Palette(e)) => *e,
         _ => [0u8; 1024],
     };
-    let px = rd_bytes(uc, mem, (w * h) as usize);
-    let mut out = Vec::with_capacity(px.len() * 4);
-    for i in px {
-        let e = &entries[i as usize * 4..i as usize * 4 + 3];
-        out.extend_from_slice(&[e[0], e[1], e[2], 255]);
+    let pixels = rd_bytes(uc, mem, (w * h) as usize);
+    let mut palette = [[0u8; 3]; 256];
+    let (chunks, _) = entries.as_chunks::<4>();
+    for (dst, &[r, g, b, _]) in palette.iter_mut().zip(chunks) {
+        *dst = [r, g, b];
     }
-    Some((w, h, out))
+    Some(IndexedSnapshot { w, h, pixels, palette })
+}
+
+/// The primary surface as RGBA, if one exists.
+pub fn snapshot(uc: &mut Uc) -> Option<(u32, u32, Vec<u8>)> {
+    let s = snapshot_indexed(uc)?;
+    let mut out = Vec::with_capacity(s.pixels.len() * 4);
+    for i in s.pixels {
+        let [r, g, b] = s.palette[i as usize];
+        out.extend_from_slice(&[r, g, b, 255]);
+    }
+    Some((s.w, s.h, out))
 }
 
 #[cfg(test)]

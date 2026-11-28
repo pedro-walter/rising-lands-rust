@@ -96,7 +96,9 @@ impl Sandbox {
             .env("RL_HEADLESS", "1")
             .env_remove("RL_SCRIPT")
             .env_remove("RL_SECS")
-            .env_remove("RL_SHOT");
+            .env_remove("RL_SHOT")
+            .env_remove("RL_TICKS")
+            .env_remove("RL_WAV");
         for (k, v) in env {
             c.env(k, v);
         }
@@ -171,6 +173,28 @@ fn timed_runs_finish_and_report_the_busiest_calls() {
 }
 
 #[test]
+fn rl_secs_alone_times_a_windowed_run() {
+    let s = Sandbox::new("windowed").with_exe(&idle_exe());
+    // Not the `run` helper: it forces a headless run.
+    let o = Command::new(env!("CARGO_BIN_EXE_rising-lands"))
+        .args([s.path("install"), s.root.clone()])
+        .env("RL_USERDIR", s.path("user"))
+        .env("SDL_VIDEODRIVER", "dummy")
+        .env("SDL_RENDER_DRIVER", "software")
+        .env("SDL_AUDIODRIVER", "dummy")
+        .env("RL_SECS", "0.3")
+        .env_remove("RL_HEADLESS")
+        .env_remove("RL_SCRIPT")
+        .env_remove("RL_SHOT")
+        .env_remove("RL_TICKS")
+        .env_remove("RL_WAV")
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stderr(&o).contains("top calls:"), "{}", stderr(&o));
+}
+
+#[test]
 fn launch_flags_are_accepted_and_the_last_host_is_loaded() {
     let s = Sandbox::new("flags").with_exe(&idle_exe());
     std::fs::write(s.path("user/lasthost.txt"), "192.168.0.7\n").unwrap();
@@ -193,4 +217,23 @@ fn avi_dump_mode_writes_nothing_for_an_empty_movie() {
     assert!(o.status.success());
     assert!(stderr(&o).contains("0 frames"), "{}", stderr(&o));
     assert!(!Path::new(&format!("{}0000.png", out.display())).exists());
+}
+
+#[test]
+fn headless_tick_scripts_and_wav_output_work_without_a_window() {
+    let s = Sandbox::new("wav").with_exe(&idle_exe());
+    let wav = s.path("out.wav");
+    let o = s.run(
+        &[],
+        &[
+            ("RL_TICKS", "5"),
+            ("RL_WAV", wav.to_str().unwrap()),
+            ("RL_SCRIPT", "0t:move:10,20; 2t:dbg:poke 403000 42 1"),
+        ],
+    );
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stderr(&o).contains("[dbg] 0x403000 = 42"), "{}", stderr(&o));
+    let wav_bytes = std::fs::read(&wav).unwrap();
+    assert_eq!(&wav_bytes[0..4], b"RIFF");
+    assert_eq!(wav_bytes.len(), 44 + 1470 * 5 * 4);
 }

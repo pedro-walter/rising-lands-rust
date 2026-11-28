@@ -103,6 +103,30 @@ cargo run --release -p rising-lands -- <INSTALHD dir> <disc root>
 F10 opens the volume options, the key left of `1` the debug console
 (`docs/re/DEBUG.md`). Launch flags and environment variables: `docs/FIXES.md` F17-F21.
 
+### Scripted and headless runs
+
+| variable | meaning |
+|---|---|
+| `RL_HEADLESS` | no window or audio device |
+| `RL_SCRIPT` | `time:command[:args]` entries separated by `;`; implies headless |
+| `RL_TICKS` | stop after this many ticks; implies headless |
+| `RL_SECS` | stop after this many seconds. Headless: `RL_SECS` x `RL_FPS` ticks (`RL_TICKS` wins). On its own: a windowed run timed by the wall clock |
+| `RL_SHOT` | PNG written when the run stops; implies headless |
+| `RL_WAV` | write the audio to this WAV file; implies headless |
+| `RL_REALTIME` | pace a headless run at `RL_FPS` ticks per second |
+
+A script time is in seconds (`1.5`) or ticks (`45t`). Commands: `move x,y`, `click x,y`, `rclick x,y`,
+`dclick x,y`, `key vk` (decimal virtual-key code), `shot path`, `quit`, and the diagnostics `dbg command`,
+`mem addr:len`, `find a,b`, `bld`. Clicks and keys are released automatically.
+
+```sh
+RL_SCRIPT="300t:click:400,296;12:shot:local/menu.png;13:quit" cargo run --release -p rising-lands -- --skip-intro
+```
+
+Headless runs are unpaced: they go as fast as the host allows, and "seconds" mean ticks / `RL_FPS` (30 by
+default). Movies and the game's `GetTickCount` still follow the wall clock, so without `--skip-intro` a
+scripted time lands at a different point of the intro than in a paced run. Set `RL_REALTIME=1` to pace it.
+
 ## 7. Look at the assets
 
 ```sh

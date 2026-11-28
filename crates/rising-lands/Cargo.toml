@@ -10,6 +10,7 @@ description = "The game binary: options, launch flags and the debug console"
 png = "0.17"
 rl-game = { path = "../rl-game" }
 rl-hybrid = { path = "../rl-hybrid" }
+rl-platform = { path = "../rl-platform" }
 
 # Linux uses the system SDL2 (`libsdl2-dev`): a bundled build lacks the PulseAudio/PipeWire/ALSA
 # backends unless their dev headers are installed, which silently means no sound.
