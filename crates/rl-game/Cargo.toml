@@ -7,6 +7,7 @@ repository.workspace = true
 description = "The ported game code, one module per subsystem"
 
 [dependencies]
+linkme = "0.3"
 rl-host = { path = "../rl-host" }
 rl-mem = { path = "../rl-mem" }
 rl-port-macros = { path = "../rl-port-macros" }

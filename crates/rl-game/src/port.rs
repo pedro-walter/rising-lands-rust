@@ -1,0 +1,493 @@
+//! The registry of ported functions and the context they run in.
+//!
+//! A ported function is a plain Rust fn with `#[port(0xADDR, abi = "...")]` (the attribute's
+//! grammar is in `rl-port-macros`). The attribute adds a [`Port`] to [`PORTS`]: the guest
+//! address, a wrapper that moves arguments and results between [`Regs`] and Rust values, and
+//! the stack bytes the original pops. `rl-hybrid` installs one code hook per enabled entry
+//! (`RL_NATIVE`, [`Selection`]); later the native main loop calls the Rust fns directly.
+//!
+//! Everything a port touches goes through [`Ctx`]: guest memory, host services
+//! ([`Ctx::host`]), the rules profile ([`Ctx::rules`]) and calls to other functions
+//! ([`Ctx::call`]), so the same code runs on Unicorn and, after P5, on flat memory.
+
+pub use linkme;
+pub use rl_port_macros::port;
+
+use crate::rules::Rules;
+
+/// CF, PF, AF, ZF, SF and OF: the EFLAGS bits a `flags` output sets.
+pub const STATUS_FLAGS: u32 = 0x8d5;
+
+/// How many bytes at a port's address [`Port::check`] covers.
+pub const GUARD_LEN: usize = 8;
+
+/// Return address pushed for calls made from native code ([`Ctx::call`]). It lies in the
+/// zero-filled pages after the image and is never executed: a nested `emu_start` stops there.
+pub const RET_SENTINEL: u32 = 0x017f_fff0;
+
+/// FNV-1a (32-bit) of `bytes`: the value [`Port::check`] holds for the first [`GUARD_LEN`]
+/// bytes of the original function.
+pub const fn guard(bytes: &[u8]) -> u32 {
+    let mut h: u32 = 0x811c_9dc5;
+    let mut i = 0;
+    while i < bytes.len() {
+        h ^= bytes[i] as u32;
+        h = h.wrapping_mul(0x0100_0193);
+        i += 1;
+    }
+    h
+}
+
+/// The guest CPU state a port reads and writes. `esp` is the value at entry, pointing at the
+/// return address; the hook (or [`Ctx::call`]) does the return itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Regs {
+    pub eax: u32,
+    pub ebx: u32,
+    pub ecx: u32,
+    pub edx: u32,
+    pub esi: u32,
+    pub edi: u32,
+    pub ebp: u32,
+    pub esp: u32,
+    pub eflags: u32,
+}
+
+/// A registered replacement of the guest function at `addr`.
+#[derive(Debug)]
+pub struct Port {
+    pub addr: u32,
+    /// Rust path of the ported fn (`rl_game::rng::rand_with_flags`).
+    pub name: &'static str,
+    /// The `abi` string given to `#[port]`.
+    pub abi: &'static str,
+    /// Bytes of stack arguments the original pops on return (`ret N`).
+    pub pop: u32,
+    /// [`guard`] of the first [`GUARD_LEN`] bytes of the original. The hook is not installed
+    /// when the code there differs (another build of the exe, or patched code).
+    pub check: Option<u32>,
+    /// Reads the inputs from `Regs` and the stack, runs the Rust fn, writes the outputs.
+    pub call: fn(&mut Ctx<'_>, &mut Regs),
+}
+
+/// Every `#[port]` in the program, in no particular order.
+#[linkme::distributed_slice]
+pub static PORTS: [Port];
+
+/// The registry entry for `addr`, if any.
+pub fn find(addr: u32) -> Option<&'static Port> {
+    PORTS.iter().find(|p| p.addr == addr)
+}
+
+/// Converts a register or stack slot to an argument type (truncating, as reading `al`/`ax` does).
+pub trait FromReg {
+    fn from_reg(v: u32) -> Self;
+}
+
+/// Converts a result to a register value: unsigned types zero-extend, signed ones sign-extend.
+pub trait IntoReg {
+    fn into_reg(self) -> u32;
+}
+
+/// The value of an `edx:eax` output.
+pub trait IntoReg64 {
+    fn into_reg64(self) -> u64;
+}
+
+macro_rules! reg_int {
+    ($($t:ty => $wide:ty),*) => {$(
+        impl FromReg for $t {
+            fn from_reg(v: u32) -> Self {
+                v as $t
+            }
+        }
+        impl IntoReg for $t {
+            fn into_reg(self) -> u32 {
+                self as $wide as u32
+            }
+        }
+    )*};
+}
+reg_int!(u8 => u32, u16 => u32, u32 => u32, i8 => i32, i16 => i32, i32 => i32);
+
+impl FromReg for bool {
+    fn from_reg(v: u32) -> Self {
+        v != 0
+    }
+}
+
+impl IntoReg for bool {
+    fn into_reg(self) -> u32 {
+        self as u32
+    }
+}
+
+impl IntoReg64 for u64 {
+    fn into_reg64(self) -> u64 {
+        self
+    }
+}
+
+impl IntoReg64 for i64 {
+    fn into_reg64(self) -> u64 {
+        self as u64
+    }
+}
+
+/// What a [`Ctx`] runs on: the Unicorn machine in `rl-hybrid`, later flat memory.
+///
+/// The memory methods are a stand-in for `rl_mem::Mem` (P2-04), which becomes a supertrait
+/// once it exists. Reads of unmapped memory give zeros and writes there are dropped.
+pub trait Backend {
+    fn rd_bytes(&self, addr: u32, out: &mut [u8]);
+    fn wr_bytes(&mut self, addr: u32, data: &[u8]);
+    fn host(&mut self) -> rl_host::Services<'_>;
+    fn rules(&self) -> Rules;
+    /// The enabled port at `addr`, if native code may call it directly.
+    fn native(&self, addr: u32) -> Option<&'static Port>;
+    /// Runs the guest function at `addr` with `regs` (ESP included) and `stack` pushed below
+    /// `regs.esp`, and leaves the registers it returned with in `regs` (ESP restored). An error
+    /// is fatal: the backend must stop the machine (`docs/HYBRID.md` §2).
+    fn call_guest(&mut self, addr: u32, regs: &mut Regs, stack: &[u32]) -> Result<(), String>;
+    /// A port is about to run (for `RL_NATIVE_LOG`).
+    fn count(&mut self, _port: &'static Port) {}
+}
+
+/// The context of a running port.
+pub struct Ctx<'a> {
+    backend: &'a mut dyn Backend,
+    /// Where calls made from native code push their frames: the entry ESP of the innermost
+    /// running port.
+    sp: u32,
+    failed: Option<String>,
+}
+
+impl<'a> Ctx<'a> {
+    /// A context for a port entered with stack pointer `sp`.
+    pub fn new(backend: &'a mut dyn Backend, sp: u32) -> Ctx<'a> {
+        Ctx { backend, sp, failed: None }
+    }
+
+    pub fn rd8(&self, addr: u32) -> u8 {
+        let mut b = [0; 1];
+        self.backend.rd_bytes(addr, &mut b);
+        b[0]
+    }
+
+    pub fn rd16(&self, addr: u32) -> u16 {
+        let mut b = [0; 2];
+        self.backend.rd_bytes(addr, &mut b);
+        u16::from_le_bytes(b)
+    }
+
+    pub fn rd32(&self, addr: u32) -> u32 {
+        let mut b = [0; 4];
+        self.backend.rd_bytes(addr, &mut b);
+        u32::from_le_bytes(b)
+    }
+
+    pub fn wr8(&mut self, addr: u32, v: u8) {
+        self.backend.wr_bytes(addr, &[v]);
+    }
+
+    pub fn wr16(&mut self, addr: u32, v: u16) {
+        self.backend.wr_bytes(addr, &v.to_le_bytes());
+    }
+
+    pub fn wr32(&mut self, addr: u32, v: u32) {
+        self.backend.wr_bytes(addr, &v.to_le_bytes());
+    }
+
+    pub fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+        self.backend.rd_bytes(addr, out);
+    }
+
+    pub fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+        self.backend.wr_bytes(addr, data);
+    }
+
+    pub fn host(&mut self) -> rl_host::Services<'_> {
+        self.backend.host()
+    }
+
+    pub fn rules(&self) -> Rules {
+        self.backend.rules()
+    }
+
+    /// The first failed guest call made through this context. The machine is stopped then, and
+    /// whatever the port computes afterwards is discarded.
+    pub fn failed(&self) -> Option<&str> {
+        self.failed.as_deref()
+    }
+
+    /// Calls the function at `addr` as a guest `call` would: `regs` hold the register
+    /// arguments (`regs.esp` is ignored), `stack` the stack arguments, first one lowest. The
+    /// frame goes below the current port's entry ESP. Returns the registers after the call,
+    /// with ESP back where it was (the callee's `ret N` and any caller cleanup both undone).
+    ///
+    /// An enabled port is called directly. Anything else runs in the guest (a nested
+    /// `emu_start`), which is valid only if the callee cannot reach a yielding import or a
+    /// guest callback (`docs/HYBRID.md` §2). A failed guest call is fatal: it is recorded
+    /// ([`Ctx::failed`]), the machine stops, and the registers returned are meaningless.
+    pub fn call(&mut self, addr: u32, mut regs: Regs, stack: &[u32]) -> Regs {
+        let sp0 = self.sp;
+        if let Some(p) = self.backend.native(addr) {
+            let mut esp = sp0;
+            for a in stack.iter().rev() {
+                esp = esp.wrapping_sub(4);
+                self.wr32(esp, *a);
+            }
+            esp = esp.wrapping_sub(4);
+            self.wr32(esp, RET_SENTINEL);
+            regs.esp = esp;
+            self.backend.count(p);
+            self.sp = esp;
+            (p.call)(self, &mut regs);
+            self.sp = sp0;
+        } else {
+            regs.esp = sp0;
+            if let Err(e) = self.backend.call_guest(addr, &mut regs, stack) {
+                self.failed.get_or_insert(e);
+            }
+        }
+        regs.esp = sp0;
+        regs
+    }
+}
+
+/// Which ports are enabled: `RL_NATIVE` = `all` | `none` | a comma-separated list of addresses
+/// (`0x4704dc`) or names (`rng::rand_with_flags`, a suffix of [`Port::name`]), each optionally
+/// prefixed with `-` to exclude it (`all,-0x45442c`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Selection {
+    all: bool,
+    include: Vec<Item>,
+    exclude: Vec<Item>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Item {
+    Addr(u32),
+    Name(String),
+}
+
+impl Item {
+    fn parse(s: &str) -> Result<Item, String> {
+        if let Some(h) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+            return u32::from_str_radix(h, 16).map(Item::Addr).map_err(|_| format!("bad address `{s}`"));
+        }
+        if s.is_empty() || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':') {
+            return Err(format!("bad entry `{s}` (expected all, none, 0xADDR or a function name)"));
+        }
+        Ok(Item::Name(s.to_string()))
+    }
+
+    fn matches(&self, p: &Port) -> bool {
+        match self {
+            Item::Addr(a) => p.addr == *a,
+            Item::Name(n) => p.name == n || p.name.strip_suffix(n.as_str()).is_some_and(|r| r.ends_with("::")),
+        }
+    }
+}
+
+impl Selection {
+    pub fn all() -> Selection {
+        Selection { all: true, ..Default::default() }
+    }
+
+    pub fn none() -> Selection {
+        Selection::default()
+    }
+
+    /// Parses an `RL_NATIVE` value. An empty string means `all`.
+    pub fn parse(s: &str) -> Result<Selection, String> {
+        let mut sel = Selection::none();
+        let s = s.trim();
+        if s.is_empty() {
+            return Ok(Selection::all());
+        }
+        for t in s.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+            match t {
+                "all" => sel.all = true,
+                "none" => sel.all = false,
+                _ => match t.strip_prefix('-') {
+                    Some(x) => sel.exclude.push(Item::parse(x.trim())?),
+                    None => sel.include.push(Item::parse(t)?),
+                },
+            }
+        }
+        Ok(sel)
+    }
+
+    pub fn enabled(&self, p: &Port) -> bool {
+        !self.exclude.iter().any(|i| i.matches(p)) && (self.all || self.include.iter().any(|i| i.matches(p)))
+    }
+
+    /// Entries that name no port in `ports` (typos in `RL_NATIVE`).
+    pub fn unmatched(&self, ports: &[Port]) -> Vec<String> {
+        self.include
+            .iter()
+            .chain(&self.exclude)
+            .filter(|i| !ports.iter().any(|p| i.matches(p)))
+            .map(|i| match i {
+                Item::Addr(a) => format!("{a:#x}"),
+                Item::Name(n) => n.clone(),
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    /// Memory as a sparse byte map; guest calls are refused.
+    #[derive(Default)]
+    struct Mock {
+        mem: HashMap<u32, u8>,
+        heap: rl_host::heap::Heap,
+        vfs: Option<rl_host::vfs::Vfs>,
+        ini: rl_host::ini::IniCache,
+        guest_calls: Vec<u32>,
+        counted: Vec<u32>,
+    }
+
+    impl Backend for Mock {
+        fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+            for (i, b) in out.iter_mut().enumerate() {
+                *b = self.mem.get(&addr.wrapping_add(i as u32)).copied().unwrap_or(0);
+            }
+        }
+        fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+            for (i, b) in data.iter().enumerate() {
+                self.mem.insert(addr.wrapping_add(i as u32), *b);
+            }
+        }
+        fn host(&mut self) -> rl_host::Services<'_> {
+            let d = std::env::temp_dir();
+            let vfs = self.vfs.get_or_insert_with(|| rl_host::vfs::Vfs::new(d.clone(), d.clone(), d));
+            rl_host::Services { heap: &mut self.heap, vfs, ini: &mut self.ini }
+        }
+        fn rules(&self) -> Rules {
+            Rules::default()
+        }
+        fn native(&self, addr: u32) -> Option<&'static Port> {
+            find(addr)
+        }
+        fn call_guest(&mut self, addr: u32, regs: &mut Regs, _stack: &[u32]) -> Result<(), String> {
+            self.guest_calls.push(addr);
+            regs.eax = 0xdead;
+            Err(format!("no guest here ({addr:#x})"))
+        }
+        fn count(&mut self, p: &'static Port) {
+            self.counted.push(p.addr);
+        }
+    }
+
+    const SUM: u32 = 0x1000;
+    const OUTER: u32 = 0x1100;
+    const BYTE: u32 = 0x1200;
+
+    /// eax + stack0 - stack1, `ret 8`.
+    #[port(0x1000, abi = "eax=a:u32, stack0=b:u32, stack1=c:u32 -> eax")]
+    fn sum(_ctx: &mut Ctx, a: u32, b: u32, c: u32) -> u32 {
+        a.wrapping_add(b).wrapping_sub(c)
+    }
+
+    /// Calls `sum` through the registry, then a guest function.
+    #[port(0x1100, abi = "eax -> eax, esi")]
+    fn outer(ctx: &mut Ctx, a: u32) -> (u32, u32) {
+        let r = ctx.call(SUM, Regs { eax: a, ..Regs::default() }, &[10, 3]);
+        let g = ctx.call(0x2000, Regs::default(), &[]);
+        (r.eax, g.eax)
+    }
+
+    #[port(0x1200, abi = "eax=v:i8 -> al, flags", pop = 0)]
+    fn byte(_ctx: &mut Ctx, v: i8) -> (i8, u32) {
+        (v.wrapping_neg(), 0xffff_ffff)
+    }
+
+    #[test]
+    fn the_macro_registers_entries() {
+        let p = find(SUM).unwrap();
+        assert_eq!((p.pop, p.check, p.abi), (8, None, "eax=a:u32, stack0=b:u32, stack1=c:u32 -> eax"));
+        assert!(p.name.ends_with("port::tests::sum"), "{}", p.name);
+        assert_eq!(find(BYTE).unwrap().pop, 0);
+        assert!(find(0x4704dc).is_some(), "the RNG port");
+    }
+
+    #[test]
+    fn wrapper_reads_registers_and_stack() {
+        let mut m = Mock::default();
+        let mut ctx = Ctx::new(&mut m, 0x8000);
+        ctx.wr32(0x8004, 100);
+        ctx.wr32(0x8008, 1);
+        let mut regs = Regs { eax: 5, ebx: 7, esp: 0x8000, ..Default::default() };
+        (find(SUM).unwrap().call)(&mut ctx, &mut regs);
+        assert_eq!(regs, Regs { eax: 104, ebx: 7, esp: 0x8000, ..Default::default() });
+    }
+
+    #[test]
+    fn partial_and_flag_outputs_keep_the_other_bits() {
+        let mut m = Mock::default();
+        let mut ctx = Ctx::new(&mut m, 0x8000);
+        let mut regs = Regs { eax: 0x1234_5603, eflags: 0x202, esp: 0x8000, ..Default::default() };
+        (find(BYTE).unwrap().call)(&mut ctx, &mut regs);
+        assert_eq!(regs.eax, 0x1234_56fd);
+        assert_eq!(regs.eflags, 0x202 | STATUS_FLAGS);
+    }
+
+    #[test]
+    fn call_dispatches_natives_and_balances_the_stack() {
+        let mut m = Mock::default();
+        let mut ctx = Ctx::new(&mut m, 0x8000);
+        let r = ctx.call(OUTER, Regs { eax: 1, ebx: 9, ..Default::default() }, &[]);
+        // `outer` called `sum` natively (1 + 10 - 3) and the guest function, which failed.
+        assert_eq!((r.eax, r.esi, r.ebx, r.esp), (8, 0xdead, 9, 0x8000));
+        assert_eq!(ctx.failed(), Some("no guest here (0x2000)"));
+        // `outer`'s frame: return address at 0x7ffc; `sum`'s below it, arguments first.
+        assert_eq!(
+            (ctx.rd32(0x7ffc), ctx.rd32(0x7ff8), ctx.rd32(0x7ff4), ctx.rd32(0x7ff0)),
+            (RET_SENTINEL, 3, 10, RET_SENTINEL)
+        );
+        drop(ctx);
+        assert_eq!(m.counted, [OUTER, SUM]);
+        assert_eq!(m.guest_calls, [0x2000]);
+    }
+
+    #[test]
+    fn host_and_rules_reach_the_backend() {
+        let mut m = Mock::default();
+        let mut ctx = Ctx::new(&mut m, 0);
+        assert_eq!(ctx.rules(), Rules::default());
+        let _ = ctx.host().heap;
+    }
+
+    #[test]
+    fn guard_is_fnv1a() {
+        assert_eq!(guard(b""), 0x811c_9dc5);
+        assert_eq!(guard(b"a"), 0xe40c_292c);
+    }
+
+    #[test]
+    fn selection_parses_rl_native() {
+        let p = find(SUM).unwrap();
+        let q = find(BYTE).unwrap();
+        let on = |s: &str| {
+            let sel = Selection::parse(s).unwrap();
+            (sel.enabled(p), sel.enabled(q))
+        };
+        assert_eq!(on("all"), (true, true));
+        assert_eq!(on(""), (true, true));
+        assert_eq!(on("none"), (false, false));
+        assert_eq!(on("0x1000"), (true, false));
+        assert_eq!(on("all,-0x1000"), (false, true));
+        assert_eq!(on("tests::byte, 0X1000"), (true, true));
+        assert_eq!(on("byte"), (false, true));
+        assert_eq!(on("yte"), (false, false), "a name matches whole path segments");
+        assert!(Selection::parse("0xzz").is_err());
+        assert!(Selection::parse("a b").is_err());
+        assert_eq!(Selection::parse("0x1000,-nothing,0x7").unwrap().unmatched(&PORTS), ["0x7", "nothing"]);
+    }
+}

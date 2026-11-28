@@ -1,145 +1,22 @@
-//! P2-01 spike: native replacement hooks on the guest CPU.
-//!
-//! Test-only except for the feature-gated RNG replacement. `P2-03` will replace
-//! these experiments with the real `#[port]` registry.
+//! P2-01 experiments with native replacement hooks on the guest CPU (tests only). The
+//! mechanism they settled lives in `crate::native`; the RNG replacement is now the `#[port]`
+//! `rl_game::rng::rand_with_flags`, installed through the registry.
 
-use crate::machine::{Uc, rd_bytes, rd32, reg, set_reg, wr32};
+pub use crate::machine::{Uc, rd_bytes, rd32, reg, set_reg, wr32};
+pub use crate::native::{MAX_NESTED, NESTED_RET, NestedError, add_native_hook, call_guest};
 use unicorn_engine::RegisterX86;
 
 /// Guest address of the Park-Miller RNG and of its seed.
 pub const RNG: u32 = 0x4704dc;
-pub const SEED: u32 = 0x497164;
+pub const SEED: u32 = rl_game::rng::SEED;
 /// First bytes of the original RNG (`push ebx; push ecx; push edx; mov ebx, 0x1f31d`).
 pub const RNG_ORIG: [u8; 8] = [0x53, 0x51, 0x52, 0xbb, 0x1d, 0xf3, 0x01, 0x00];
 
-/// Return address pushed for [`call_guest`]. It is in the zero-filled pages after the image
-/// (mapped by `Machine::new`), outside the stub hooks, and never executed: `emu_start` stops
-/// when EIP reaches it.
-pub const NESTED_RET: u32 = 0x017f_fff0;
-
-/// Deepest allowed nesting of [`call_guest`]. Unicorn 2.1.5 keeps 64 `jmp_buf`s, but raises
-/// its nesting level a second time while translating, so the 64th nested `emu_start`
-/// overruns them and crashes the process (62 nested calls were seen to work).
-pub const MAX_NESTED: u32 = 60;
-
-/// Why a nested guest call did not complete.
-#[derive(Debug, PartialEq, Eq)]
-pub enum NestedError {
-    /// Unicorn reported an error (fault, unmapped memory, ...).
-    Fault { error: String, eip: u32 },
-    /// The callee reached something that must yield to the driver in `Machine::step`
-    /// (message pump, `GetAsyncKeyState != 0`, `ExitProcess`, window procedure or DirectPlay
-    /// callback). The action stays in `State::pending`; the callee is suspended at `eip`
-    /// and cannot be finished from inside the hook.
-    Yielded { eip: u32 },
-    /// The CPU stopped with no action and EIP short of the return: the outer `step` time slice
-    /// expired (or a hook called `emu_stop`). Unicorn returns Ok in that case.
-    Interrupted { eip: u32 },
-    /// [`MAX_NESTED`] calls are already in progress; the callee was not started.
-    TooDeep { depth: u32 },
-    /// A nested call inside this one failed earlier (`State::nested_failure`), even if the
-    /// hook that saw the error carried on.
-    Poisoned { first: String },
-}
-
-/// Calls the guest function `target` from inside a code hook (a nested `emu_start`) with the
-/// given stack arguments; registers are passed by the caller with `set_reg` beforehand.
-/// Returns EAX once the callee has returned to [`NESTED_RET`].
-///
-/// The frame is pushed below the current ESP, so the outer call frame stays intact, and ESP is
-/// restored on success. A bare nested `emu_start` returns Ok even when the callee did not
-/// finish; this checks EIP and `State::pending` instead. Every error leaves the guest in the
-/// state of a half-run callee and is recorded in `State::nested_failure`, which makes every
-/// enclosing `call_guest` and [`crate::machine::Machine::step`] fail too.
-pub fn call_guest(uc: &mut Uc<'_>, target: u32, args: &[u32]) -> Result<u32, NestedError> {
-    if let Some(first) = &uc.get_data().nested_failure {
-        return Err(NestedError::Poisoned { first: first.clone() });
-    }
-    let depth = uc.get_data().nested_depth;
-    if depth >= MAX_NESTED {
-        return Err(fail(uc, NestedError::TooDeep { depth }));
-    }
-    let esp0 = reg(uc, RegisterX86::ESP);
-    let mut esp = esp0;
-    for a in args.iter().rev() {
-        esp -= 4;
-        wr32(uc, esp, *a);
-    }
-    esp -= 4;
-    wr32(uc, esp, NESTED_RET);
-    set_reg(uc, RegisterX86::ESP, esp);
-    uc.get_data_mut().nested_depth = depth + 1;
-    let r = uc.emu_start(target.into(), NESTED_RET.into(), 0, 0);
-    uc.get_data_mut().nested_depth = depth;
-    let eip = reg(uc, RegisterX86::EIP);
-    if let Err(e) = r {
-        return Err(fail(uc, NestedError::Fault { error: format!("{e:?}"), eip }));
-    }
-    if let Some(first) = &uc.get_data().nested_failure {
-        return Err(NestedError::Poisoned { first: first.clone() });
-    }
-    if uc.get_data().pending.is_some() {
-        return Err(fail(uc, NestedError::Yielded { eip }));
-    }
-    if eip != NESTED_RET {
-        return Err(fail(uc, NestedError::Interrupted { eip }));
-    }
-    // Callee-pop (`ret N`) functions have already removed their arguments; cdecl ones have not.
-    set_reg(uc, RegisterX86::ESP, esp0);
-    Ok(reg(uc, RegisterX86::EAX))
-}
-
-/// Records the first nested-call failure (sticky) and returns the error.
-fn fail(uc: &mut Uc<'_>, e: NestedError) -> NestedError {
-    let s = &mut uc.get_data_mut().nested_failure;
-    if s.is_none() {
-        *s = Some(format!("{e:?}"));
-    }
-    e
-}
-
-/// Installs a native replacement hook at `addr`, drops the cached translation there and marks
-/// the machine as having native hooks (no time slices, `docs/HYBRID.md` §1). Every native
-/// replacement must be installed through this, so that `State::native_hooks` is set.
-pub fn add_native_hook<'a, F>(uc: &mut Uc<'a>, addr: u32, hook: F) -> Result<(), String>
-where
-    F: FnMut(&mut Uc<'_>, u64, u32) + 'a,
-{
-    uc.add_code_hook(addr.into(), addr.into(), hook).map_err(|e| format!("code hook at {addr:#x}: {e:?}"))?;
-    uc.ctl_remove_cache(addr.into(), (addr + 1).into()).map_err(|e| format!("cache flush at {addr:#x}: {e:?}"))?;
-    uc.get_data_mut().native_hooks = true;
-    Ok(())
-}
-
-/// Install the feature-gated replacement of the Park-Miller RNG, if the original is there.
-///
-/// The hook does the whole call: it writes EAX, the seed and the status flags, pops the return
-/// address and sets EIP to it, so a stop right after the hook cannot run it twice (as it did
-/// with a patched `ret`). The original bytes stay in place. Marks the machine as having native
-/// hooks, which `Machine::step` then refuses to time-slice (`docs/HYBRID.md` §2).
-/// Returns `false` (and changes nothing) if `0x4704dc` does not hold the original code.
+/// Installs the RNG port alone, through the registry (`RL_NATIVE=0x4704dc`). Returns `false`
+/// (and changes nothing) if `0x4704dc` does not hold the original code.
 pub fn install_rng(uc: &mut Uc<'_>) -> Result<bool, String> {
-    if rd_bytes(uc, RNG, RNG_ORIG.len()) != RNG_ORIG {
-        return Ok(false);
-    }
-    add_native_hook(uc, RNG, |uc, _, _| {
-        let mut seed = rd32(uc, SEED);
-        let d = rl_game::rng::step_detail(&mut seed);
-        wr32(uc, SEED, seed);
-        set_reg(uc, RegisterX86::EAX, d.value);
-        let flags = if d.adjusted {
-            rl_game::rng::flags_adjusted(d.value.wrapping_sub(0x7fffffff))
-        } else {
-            rl_game::rng::flags_test(d.value)
-        };
-        let eflags = reg(uc, RegisterX86::EFLAGS);
-        set_reg(uc, RegisterX86::EFLAGS, (eflags & !rl_game::rng::STATUS_MASK) | flags);
-        let esp = reg(uc, RegisterX86::ESP);
-        let ret = rd32(uc, esp);
-        set_reg(uc, RegisterX86::ESP, esp + 4);
-        let _ = uc.set_pc(ret.into());
-    })?;
-    Ok(true)
+    let sel = rl_game::port::Selection::parse("0x4704dc")?;
+    Ok(crate::native::install(uc, &sel, false)?.installed == [RNG])
 }
 
 #[cfg(test)]

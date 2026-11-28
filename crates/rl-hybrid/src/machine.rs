@@ -86,9 +86,13 @@ pub struct State {
     pub last_hooked: Option<u32>,
     /// A native replacement hook is installed (P2-01): [`Machine::step`] then refuses time slices.
     pub native_hooks: bool,
-    /// Nesting depth of `spike::call_guest` calls in progress (P2-01, `docs/HYBRID.md` §2).
+    /// The `#[port]` functions hooked on this machine (`native::install`).
+    pub natives: crate::native::Natives,
+    /// Rules profile handed to ported code (`docs/FIXES.md`).
+    pub rules: rl_game::rules::Rules,
+    /// Nesting depth of `native::call_guest` calls in progress (P2-01, `docs/HYBRID.md` §2).
     pub nested_depth: u32,
-    /// The first `spike::call_guest` failure. Sticky: [`Machine::step`] returns it as an error
+    /// The first `native::call_guest` failure. Sticky: [`Machine::step`] returns it as an error
     /// from then on, even if the hook that saw it carried on or called `emu_stop`.
     pub nested_failure: Option<String>,
     pub frames: Vec<Frame>,
@@ -149,6 +153,8 @@ impl State {
             skip_once: None,
             last_hooked: None,
             native_hooks: false,
+            natives: Default::default(),
+            rules: Default::default(),
             nested_depth: 0,
             nested_failure: None,
             frames: Vec::new(),
@@ -398,7 +404,20 @@ fn patch_silent_tech_theft(uc: &mut Uc) {
 }
 
 impl Machine {
+    /// A machine with the ported functions that `RL_NATIVE` selects (default: all).
     pub fn new(exe: &Path, install: &Path, disc: &Path, userdir: &Path) -> Result<Machine, Box<dyn Error>> {
+        let sel = crate::native::selection_from_env()?;
+        Machine::with_natives(exe, install, disc, userdir, &sel)
+    }
+
+    /// A machine with the ported functions in `natives` hooked (`docs/ARCHITECTURE.md`).
+    pub fn with_natives(
+        exe: &Path,
+        install: &Path,
+        disc: &Path,
+        userdir: &Path,
+        natives: &rl_game::port::Selection,
+    ) -> Result<Machine, Box<dyn Error>> {
         let bytes = std::fs::read(exe)?;
         let img = pe::load(&bytes)?;
         let state = State::new(install, disc, userdir);
@@ -555,11 +574,9 @@ impl Machine {
                 .map_err(|e| format!("watch: {e:?}"))?;
             }
         }
-        // P2-01: opt-in replacement of the RNG, before the first `emu_start`.
-        #[cfg(feature = "native-rng")]
-        if !crate::spike::install_rng(&mut uc).map_err(|e| format!("native rng: {e}"))? {
-            eprintln!("warning: native RNG not installed (different RISING.EXE?)");
-        }
+        // Ported functions, before the first `emu_start` (after the patches, so a patched
+        // function fails its guard and keeps running the patched guest code).
+        crate::native::install(&mut uc, natives, crate::native::log_from_env()).map_err(|e| format!("native: {e}"))?;
         Ok(Machine { uc, pc: img.entry })
     }
 
@@ -736,6 +753,11 @@ pub mod testing {
 
     /// A machine running a tiny generated executable (see [`crate::pe::testing::exe`]).
     pub fn machine(code: &[u8], imports: &[&str]) -> Machine {
+        machine_with(code, imports, &rl_game::port::Selection::all())
+    }
+
+    /// As [`machine`], with the ported functions in `natives` (whose guards match) hooked.
+    pub fn machine_with(code: &[u8], imports: &[&str], natives: &rl_game::port::Selection) -> Machine {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
             "rl-machine-{}-{}",
@@ -745,7 +767,7 @@ pub mod testing {
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("TEST.EXE");
         std::fs::write(&exe, crate::pe::testing::exe(code, imports)).unwrap();
-        Machine::new(&exe, &dir, &dir, &dir).unwrap()
+        Machine::with_natives(&exe, &dir, &dir, &dir, natives).unwrap()
     }
 
     /// Runs until the guest exits, with a bound on the number of time slices.

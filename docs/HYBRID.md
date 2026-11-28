@@ -52,7 +52,7 @@ stops the CPU after the hook but before the `ret` makes the hook run again on re
 
 The game always calls `step(0)` (no timeout; stops only on yields), so none of this happens in play.
 Since this fix, `Machine::step` returns an error for `slice_us != 0` once a native hook is installed
-(`State::native_hooks`). Install every native hook with `spike::add_native_hook`, which sets the flag
+(`State::native_hooks`). Install every native hook with `native::add_native_hook`, which sets the flag
 (and flushes the translation cache at the address); a hook added with a bare `add_code_hook` would
 leave time slices enabled. Rule for P2-03: never time-slice a machine with native hooks, and write hooks so that a stop right after the hook is harmless (complete the call in the hook).
 The same skip can drop an import-stub call under a timeout; the stubs' `last_hooked`/`skip_once`
@@ -65,7 +65,7 @@ outer timeout is not reset), but not to 64 levels: Unicorn 2.1.5 has `jmp_bufs[6
 nesting level a second time while translating (translate-all.c), so it overruns them. 62 nested
 `call_guest` levels worked; the 64th `emu_start` crashed the process (SIGSEGV). `call_guest` tracks the
 depth in `State::nested_depth` and returns `NestedError::TooDeep` past `MAX_NESTED` = 60
-(`call_guest_nests_up_to_the_limit`, `call_guest_refuses_to_nest_past_the_limit`). Use `spike::call_guest(uc, target, args)`:
+(`call_guest_nests_up_to_the_limit`, `call_guest_refuses_to_nest_past_the_limit`). Use `native::call_guest(uc, target, args)`:
 it pushes the arguments and `NESTED_RET` below the current ESP (clobbering the outer frame made the
 outer `ret` jump to 0), runs the callee, restores ESP, and returns EAX. Measured: native hook → guest
 → `GetVersion` stub → return, 10^6 times, 2,715–2,890 ns/call (`nested_million`); a nested call may
@@ -203,9 +203,13 @@ dynamic run covers 17 functions on synthetic inputs, one path each.
 
 ## 4. Minimal replacement shipped here
 
-The `native-rng` feature of `rl-hybrid` (off by default) replaces `0x4704dc` with `rl_game::rng`.
-`Machine::new` calls `spike::install_rng`, which first checks the original's first eight bytes (like
-`apply_patches`) and does nothing, with a warning, if they differ. The hook computes the seed and
+*Since P2-03 the RNG is the `#[port]` `rl_game::rng::rand_with_flags`, installed by the registry
+(`rl-hybrid/src/native.rs`, `RL_NATIVE`); the `native-rng` feature is gone, and the tests'
+`install_rng` installs that port alone. Its guard (`check`) replaces the byte comparison below.*
+
+The `native-rng` feature of `rl-hybrid` (off by default) replaced `0x4704dc` with `rl_game::rng`.
+`Machine::new` called `spike::install_rng`, which first checked the original's first eight bytes (like
+`apply_patches`) and did nothing, with a warning, if they differed. The hook computes the seed and
 EAX, writes the seed at `0x497164`, EAX and the status flags, pops the return address and sets EIP;
 EBX, ECX and EDX are untouched (the original saves and restores them). It sets
 `State::native_hooks` (through `add_native_hook`), so the machine then refuses time slices. With the

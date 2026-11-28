@@ -5,6 +5,28 @@
 //! the `add`, not from the test; `step_detail` keeps track of that for hook
 //! callers that have to reproduce EFLAGS exactly.
 
+use crate::port::{Ctx, port};
+
+/// Guest address of the seed.
+pub const SEED: u32 = 0x497164;
+
+/// The guest RNG: advances the seed at [`SEED`] and returns it, with the status flags the
+/// original leaves (EBX, ECX and EDX are saved and restored by the original, so they are not
+/// outputs). Rust callers use [`rand`].
+#[port(0x4704dc, abi = "-> eax, flags", check = 0xa977_b687)]
+pub fn rand_with_flags(ctx: &mut Ctx) -> (u32, u32) {
+    let mut seed = ctx.rd32(SEED);
+    let d = step_detail(&mut seed);
+    ctx.wr32(SEED, seed);
+    let flags = if d.adjusted { flags_adjusted(d.value.wrapping_sub(0x7fffffff)) } else { flags_test(d.value) };
+    (d.value, flags)
+}
+
+/// The next random value (guest `0x4704dc`).
+pub fn rand(ctx: &mut Ctx) -> u32 {
+    rand_with_flags(ctx).0
+}
+
 const CF: u32 = 1 << 0;
 const PF: u32 = 1 << 2;
 const AF: u32 = 1 << 4;
