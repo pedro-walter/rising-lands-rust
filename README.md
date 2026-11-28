@@ -3,13 +3,13 @@
 A Rust reimplementation of **Rising Lands** (Microïds, 1998), built by porting the original program
 function by function while it keeps running. It targets Linux, Windows and macOS on x86-64 and ARM64.
 
-**No game data is included.** You need your own copy of the game disc (see `docs/HOWTO.md` once it is
-written in P0-01).
+**No game data is included.** You need your own copy of the game disc (see [`docs/HOWTO.md`](docs/HOWTO.md)).
 
-Status: planning. Start with [`docs/PLAN.md`](docs/PLAN.md). Contributors and agents: [`AGENTS.md`](AGENTS.md).
+Status: bootstrapping (not playable yet). Start with [`docs/PLAN.md`](docs/PLAN.md). Contributors and agents: [`AGENTS.md`](AGENTS.md).
 
 | doc | what |
 |---|---|
+| [`docs/HOWTO.md`](docs/HOWTO.md) | getting the disc image, building, extracting |
 | [`docs/PLAN.md`](docs/PLAN.md) | strategy, phases, decisions, risks |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | crates, the hybrid hook mechanism, memory model, determinism, platform layer |
 | [`docs/PORTING_GUIDE.md`](docs/PORTING_GUIDE.md) | how to port one batch of functions |

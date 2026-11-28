@@ -1,0 +1,110 @@
+# Setting up your copy of Rising Lands
+
+This repository contains **no game data**. You supply the disc image; `rl-tool` extracts it. Rising Lands is
+still the property of its rights holders (Microïds). Check that you may use a copy where you live; the project
+neither ships nor hosts the game.
+
+The Rust build **cannot play the game yet** (see `PLAN.md`). To play today, use the emulator in
+[rising-lands-re](https://github.com/pedro-walter/rising-lands-re); the extracted disc below works with it.
+
+## 1. Get the disc image
+
+The Portuguese (Brazil) release is preserved at <https://archive.org/details/risinglandsbr>.
+Despite the usual "ISO" name, the item is a **BIN/CUE pair**, not an `.iso`. You need both files:
+
+| file | size (bytes) | SHA-1 |
+|---|---|---|
+| `RISING_LANDS_BR_.BIN` | 705418896 | `801e7a9bd00954c281f23767568222b23f3c4981` |
+| `RISING_LANDS_BR_.CUE` | 210 | `00b9fcafc786e7e8bab915bcbe98f1601ccc1a2f` |
+
+```sh
+mkdir -p ~/rising-lands && cd ~/rising-lands
+curl -LO https://archive.org/download/risinglandsbr/RISING_LANDS_BR_.BIN
+curl -LO https://archive.org/download/risinglandsbr/RISING_LANDS_BR_.CUE
+sha1sum RISING_LANDS_BR_.BIN RISING_LANDS_BR_.CUE      # macOS: shasum -a 1; Windows: certutil -hashfile <file> SHA1
+```
+
+Keep the two files side by side with the same base name: `rl-tool` finds the CUE next to the BIN
+to cut out the CD audio tracks.
+
+The disc is a Mode 2/2352 data track (the game files) followed by two audio tracks (the music).
+Mounting it normally gives you only the data track, so use `rl-tool` below rather than copying
+files by hand; otherwise the music is missing.
+
+If you only have an `.iso` from somewhere else, it will not work: a plain 2048-byte-sector ISO has
+no audio tracks and is not the raw 2352-byte layout `rl-tool` reads.
+
+## 2. Install the build requirements
+
+**Rust** through <https://rustup.rs>. The version is pinned in `rust-toolchain.toml` and rustup installs it
+on first use. Nothing else is needed yet.
+
+## 3. Build
+
+```sh
+git clone https://github.com/pedro-walter/rising-lands-rust.git
+cd rising-lands-rust
+cargo build --release -p rl-tool
+```
+
+## 4. Extract the disc
+
+From the repository folder (adjust the path to where you saved the BIN):
+
+```sh
+cargo run --release -p rl-tool -- disc ~/rising-lands/RISING_LANDS_BR_.BIN original
+```
+
+This creates `./original/`, which is git-ignored:
+
+```
+original/
+  INSTALHD/      RISING.EXE, RISING.INI, RISING.RUL, sprites, screens, sounds
+  WORLD/         the mission maps
+  EVENTS/
+  FONTE.FNT, TICKONE.WAV, MANUAL.TXT, ...
+  track02.raw    CD audio (music)
+  track03.raw
+```
+
+You should see `extracted N files` and `extracted 2 audio tracks`. The DirectX redistributable
+folder on the disc is skipped on purpose; it is not needed.
+
+## 5. Point the tools at it
+
+| variable | meaning |
+|---|---|
+| `RL_INSTALL` | the `INSTALHD` folder |
+| `RL_DISC` | the extracted disc root |
+| `RL_USERDIR` | where saves and options go (never into the extracted disc) |
+
+```sh
+export RL_INSTALL="$PWD/original/INSTALHD" RL_DISC="$PWD/original"
+```
+
+Nothing in the repository reads these yet; the game crates will.
+
+## 6. Look at the assets
+
+```sh
+cargo run --release -p rl-tool -- dump original/INSTALHD local/png           # screens and sprites as PNG
+cargo run --release -p rl-tool -- map original/INSTALHD original/WORLD/MONDE01.ETA local/map.png   # terrain
+```
+
+`local/` is git-ignored. Converted files are still game data: do not share or commit them.
+
+## 7. If something goes wrong
+
+| symptom | cause and fix |
+|---|---|
+| `error: sector beyond image` or no files extracted | The BIN is truncated. Compare its size and SHA-1 with the table above and download again. |
+| No `extracted 2 audio tracks` line | The CUE is missing or not next to the BIN with the same base name. |
+
+## 8. Optional: check your setup
+
+```sh
+cargo test --workspace                                # needs no game data
+RL_DATA=original/INSTALHD cargo test -p rl-assets     # decodes the real assets in your copy
+```
+
+The second command is a good proof that the extraction is complete.
