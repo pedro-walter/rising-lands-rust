@@ -326,6 +326,7 @@ dependencies = [
  "png",
  "rl-game",
  "rl-hybrid",
+ "rl-platform",
  "sdl2",
 ]
 
@@ -380,6 +381,9 @@ version = "0.1.0"
 [[package]]
 name = "rl-platform"
 version = "0.1.0"
+dependencies = [
+ "png",
+]
 
 [[package]]
 name = "rl-port-macros"
