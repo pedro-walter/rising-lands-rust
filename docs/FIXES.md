@@ -1,0 +1,75 @@
+# Fixes and improvements
+
+Everything the emulator (`../rising-lands-re/crates/rl-emu`) changed compared with the original, plus the
+candidates found while reverse-engineering. Each item has an ID. Ported code refers to it as
+`fixes::F07`, commit messages say `fix F07`, and an item is moved to "done" when the Rust version
+carries it.
+
+Two kinds of change:
+
+* **Host fixes** do not change game rules (frame pacing, input, files, network transport). They are
+  always on.
+* **Rule fixes** change what the simulation computes. They are off in the `original` rules profile and
+  on in the `fixed` profile. Multiplayer peers must agree on the profile. Difftests and lockstep replay
+  always run with `original`.
+
+## Already in rl-emu: carry over
+
+| ID | kind | what | in rl-emu | how to do it natively |
+|---|---|---|---|---|
+| F01 | host | **Frame limiter.** The original loop had no cap, so on modern hardware it ran far too fast. The game is held to `RL_FPS` ticks/s (30 by default, `Ctrl +`/`Ctrl -` in steps of 5) | first empty `PeekMessage` waits for the next frame deadline | `rl-platform` fixed-tick loop; one game tick per step; render can be decoupled |
+| F02 | host | **Game speed** F1/F2/F3 = 1x/1.5x/2x. F4 (the original frame-skip toggle) is swallowed | frontend | tick rate multiplier |
+| F03 | rule-neutral bug | **Thief crash** when the pointer re-enters the window while stealing: `FUN_0041a4f4(0xffff)` indexed far outside the building table | patch at `0x41a4f4`, plus zero pages mapped up to `0x1800000` | building accessors bounds-check: out-of-range ids read as an all-zero record (the same result the zero pages gave). Out-of-range writes are logged and dropped |
+| F04 | rule (corruption) | **AI action-queue overflow.** The black-clan pending queue at `0x50ae80` accepts 50 records but the wave table starts after 16, so with more than 16 squads it overwrote the table: hundreds of monsters, pathfinder clogged | `cmp` immediates at `0x47aad2`/`0x47ab1a` changed to 16 | queue capacity 16. This is on in **both** profiles, because the original behaviour is memory corruption, not a rule |
+| F05 | rule (corruption) | **Wave table rebuilt after loading a save** (old saves carry the corrupted table) | hook at `0x47b8b1` → `rebuild_wave_table` from `MONSTRE.INI` | in the save loader. Both profiles |
+| F06 | host/UI | **Silent tech theft.** A successful roll with nothing to steal showed no message. Now message 503 "O roubo não rendeu nada: não há tecnologia a roubar!" | stub at `0x4562f3`; `EVENTS.INI` text added through `Vfs::TEXT_FIXES` | message call in the thief state; the string goes in a Rust-side string table, not by patching the install |
+| F07 | text | **Mission 1 briefing** says "protect a cave", but the objective is a storage with 50 food and 50 stone | `Vfs::TEXT_FIXES` (`monde01.txt`) | text-fix table in `rl-host` VFS (keep the mechanism: the install is never modified) |
+| F08 | host | **Multiplayer transport.** DirectPlay replaced by a TCP star with `TCP_NODELAY` and no per-message acks (that is what made the original slow), UDP LAN discovery on 47624, UPnP port mapping, a host-address prompt, `RL_JOIN` | `net.rs`, `dplay.rs`, `upnp.rs` | `rl-net`; once the net code is native, the DirectPlay message model can be replaced by a direct command channel |
+| F09 | host | **Double click** is sent as `WM_LBUTTONDBLCLK`. The game raises its map-click flag only on that; without it settlers could not be ejected | frontend | the platform input layer synthesises double clicks with the OS double-click time |
+| F10 | host | Mouse position clamped to the screen; latched clicks (short clicks are not lost between polls); short clicks scroll mission text reliably | win32 / frontend | input layer |
+| F11 | host | Host-drawn cursor using the game's own pointer sprite; a host arrow where the game draws none (menus, bottom bar); the system cursor hidden | frontend | `Frame.cursor` |
+| F12 | host | Writes go to a **per-user directory** overlay (saves, options); the install is read-only | `vfs.rs` | `rl-host` VFS |
+| F13 | host | Paths resolved **case-insensitively** (the exe asks for `\Graphics\Blocs.cmp`, the disc has upper-case 8.3 names) | `vfs.rs` | `rl-host` VFS |
+| F14 | host | Keypad digits mapped to virtual keys | frontend | key map table |
+| F15 | host | `Alt+Enter` full screen; `F11` switches 800x600 / 640x480 (the game's own key) | frontend | platform |
+| F16 | host | **F10 options panel**: volumes for music, builder's hammer (bank P type 7 class 0x25), effects, voices; on/off for edge scrolling and full screen; saved in `options.txt` | `options.rs`, `audio.rs` (buffers tagged by sound bank through the hook at `0x48aad4`) | in Rust the sound loader knows the bank and key, so no hook is needed: tag the channel directly |
+| F17 | host | **WASD scrolling** (`RL_WASD`, `Alt+W`), `RL_GRAB` mouse grab | frontend | options + input |
+| F18 | dev | Launch flags `--skip-intro`, `--new-game`, `--mission N` / `--map MONDEnn.ETA` | `main.rs` (the mission jump wins mission 1 with a full stockpile after setting `0x496fe4`) | native: load the campaign state for mission N directly, without playing through mission 1 |
+| F19 | dev | **Debug console** (key left of `1`): `res`, `instant`, `tech`, `spawn`, `tab`, `owner`, `ents`, `peek`/`poke`, `clas`, `att`, `ally`, `grudge`, `diplo`, `purge`, `steal`, `aiexec`, `snap`/`diff` (see `docs/re/DEBUG.md`) | `debug.rs` | port to the `rising-lands` binary. Commands call the Rust game functions instead of guest calls |
+| F20 | dev | Headless scripting: `RL_HEADLESS`, `RL_SCRIPT` (`move/click/dclick/key/shot/dbg/find/mem/bld/quit` at wall-clock seconds), `RL_SHOT`, `RL_SECS` | `main.rs`, `frontend.rs` | headless platform backend; script times should become **ticks**, so replays are deterministic |
+| F21 | dev | Diagnostics: `RL_LOG_CALLS`, `RL_LOG_SLOW`, `RL_LOG_INI`, `RL_AUDIO_LOG`, `RL_TRACE`, `RL_WATCH`(+`_MOD`), `RL_NETLOG`, `RL_DUMP`, `RL_STACKDUMP` | various | keep what still makes sense in the hybrid. In Rust code, use `tracing` targets instead |
+| F22 | host | Small host overlay (5x7 font) for network prompts and toasts | `overlay.rs` | reuse; later draw with the game font (`FONTE.FNT`) |
+
+Emulator-only workarounds that disappear with native code (no need to port): yielding at the message pump
+instead of CPU timeouts, `GetAsyncKeyState` yield (the Enter hang), heap quarantine, stub
+`last_hooked`/`skip_once`, `PM_NOREMOVE` handling.
+
+## Candidates: found in RE, not fixed yet
+
+Decide with the project owner before changing any of these. Rule fixes go in the `fixed` profile only.
+
+| ID | kind | finding | source |
+|---|---|---|---|
+| C01 | rule | `BLINDAGE` (armour) in `RISING.INI` is loaded and never read: damage ignores armour | `re/FORMATS.md` |
+| C02 | rule | `BONUSCAPITAINE` (+2) is applied when **any** unit of the same owner is within 10 tiles, the attacker included, and the unit type is not checked: effectively +2 on every hit | `re/FORMATS.md` |
+| C03 | rule | Tech theft compares the **victim's** current area but rewards the **thief's** current area; it does not check a maxed-out area | `re/THIEF.md` |
+| C04 | rule | Allies can be robbed with no alliance consequence | `re/THIEF.md` |
+| C05 | rule | A thief clan without a storage destroys the victim's goods and gains nothing | `re/THIEF.md` |
+| C06 | rule | Stealing a tech resets the thief clan's own research progress, and stolen techs do not count towards objectives or AI growth | `re/AI.md` |
+| C07 | rule | Grudge event 8: destroying any building sets **every** pair of clans to -50 | `re/AI.md` |
+| C08 | mod | AI tuning comes from a stubbed `GetPrivateProfileInt` (`0x47fc54`, the missing `\Ia.INI`); reading a real `Ia.INI` gives modders the knobs | `re/AI.md` |
+| C09 | data | Mission 22: one spawn point fires every 60 s with every group (every other interval in the 24 maps is ≥ 300 s) | `re/AI.md` |
+| C10 | data | Briefing and objective table disagree: mission 14 (50 stone not checked), 21 (destroying the clans not checked), 18 (sanctuary not in the table) | `re/OBJECTIVES.md` |
+| C11 | host | The RNG seed (`0x497164`) is not saved, so reloading before a roll gives a different result. Saving it would make reloads deterministic (needed for replay files anyway) | `re/THIEF.md` |
+| C12 | text | PT-BR translation errors: `[VOLEUR]` thief named `ARQUEIRO`, `DELL'ORSO`, untranslated `FOURMI`/`ARAIGNEE`, ... **Review with the project owner** | `re/TRANSLATION_NOTES.md` |
+| C13 | UI | The one-sided ally toggle (command 0x1d) skips the two-allies rule; check whether the interface reaches it | `re/AI.md` |
+| C14 | host | Build-click lag (frames overran 160-370 ms in emulated code). No longer reproduces in rl-emu; recheck in the native build | memory notes |
+
+## Features planned for P6 (not fixes)
+
+* Multiplayer without port forwarding: a small rendezvous/relay server (or QUIC with hole punching) in
+  front of `rl-net`.
+* Replay files (input trace + seed) once the lockstep replay exists.
+* Mod folder: loose files override disc files (converted PNG/WAV/OGG accepted, see `ASSETS_AND_LEGAL.md`).
+* Optional higher resolutions or widescreen. Needs the UI layout code ported first; explore only.
+* Web build (wasm) after P5.

@@ -1,0 +1,13 @@
+/target/
+/local/
+/original/
+*.BIN
+*.CUE
+*.bin
+*.cue
+*.EXE
+*.exe
+*.gpr
+*.rep/
+*.sav
+*.SAV
