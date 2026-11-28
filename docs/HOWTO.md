@@ -4,8 +4,8 @@ This repository contains **no game data**. You supply the disc image; `rl-tool` 
 still the property of its rights holders (Microïds). Check that you may use a copy where you live; the project
 neither ships nor hosts the game.
 
-The Rust build **cannot play the game yet** (see `PLAN.md`). To play today, use the emulator in
-[rising-lands-re](https://github.com/pedro-walter/rising-lands-re); the extracted disc below works with it.
+The `rising-lands` binary plays the game by running the original `RISING.EXE` in an emulator (`rl-hybrid`);
+ported Rust functions replace the original ones as the port advances (see `PLAN.md`).
 
 ## 1. Get the disc image
 
@@ -37,7 +37,9 @@ no audio tracks and is not the raw 2352-byte layout `rl-tool` reads.
 ## 2. Install the build requirements
 
 **Rust** through <https://rustup.rs>. The version is pinned in `rust-toolchain.toml` and rustup installs it
-on first use. Nothing else is needed yet.
+on first use. The game binary also needs **CMake** and a C compiler (the Unicorn CPU emulator is built from
+source) and, until P1-04, **SDL2**: `libsdl2-dev` on Linux, a bundled build (CMake) on Windows and macOS.
+`rl-tool` needs none of these.
 
 ## 3. Build
 
@@ -82,9 +84,18 @@ folder on the disc is skipped on purpose; it is not needed.
 export RL_INSTALL="$PWD/original/INSTALHD" RL_DISC="$PWD/original"
 ```
 
-Nothing in the repository reads these yet; the game crates will.
+## 6. Play
 
-## 6. Look at the assets
+```sh
+cargo run --release -p rising-lands                    # reads RL_INSTALL and RL_DISC
+cargo run --release -p rising-lands -- --new-game      # skips the movies and clicks into mission 1
+cargo run --release -p rising-lands -- <INSTALHD dir> <disc root>
+```
+
+F10 opens the volume options, the key left of `1` the debug console
+(`docs/re/DEBUG.md`). Launch flags and environment variables: `docs/FIXES.md` F17-F21.
+
+## 7. Look at the assets
 
 ```sh
 cargo run --release -p rl-tool -- dump original/INSTALHD local/png           # screens and sprites as PNG
@@ -93,14 +104,14 @@ cargo run --release -p rl-tool -- map original/INSTALHD original/WORLD/MONDE01.E
 
 `local/` is git-ignored. Converted files are still game data: do not share or commit them.
 
-## 7. If something goes wrong
+## 8. If something goes wrong
 
 | symptom | cause and fix |
 |---|---|
 | `error: sector beyond image` or no files extracted | The BIN is truncated. Compare its size and SHA-1 with the table above and download again. |
 | No `extracted 2 audio tracks` line | The CUE is missing or not next to the BIN with the same base name. |
 
-## 8. Optional: check your setup
+## 9. Optional: check your setup
 
 ```sh
 cargo test --workspace                                # needs no game data

@@ -6,10 +6,21 @@ license.workspace = true
 repository.workspace = true
 description = "Unicorn runner that hosts the original executable and the native replacements"
 
+[features]
+# Test helpers (`machine::testing`, `pe::testing`) for the tests of the `rising-lands` binary.
+testing = []
+
 [dependencies]
+goblin = { version = "0.9", default-features = false, features = ["pe32", "std"] }
 rl-game = { path = "../rl-game" }
 rl-host = { path = "../rl-host" }
+rl-media = { path = "../rl-media" }
 rl-mem = { path = "../rl-mem" }
+rl-net = { path = "../rl-net" }
+unicorn-engine = "2.1"
+
+[dev-dependencies]
+rl-net = { path = "../rl-net", features = ["testing"] }
 
 [lints]
 workspace = true

@@ -37,6 +37,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
+      # The binary still uses SDL2 until P1-04: the system library on Linux, a bundled build elsewhere.
+      - name: SDL2 (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
 
@@ -46,6 +50,8 @@ jobs:
       - uses: actions/checkout@v7
       - run: rustup toolchain install
       - run: rustup component add llvm-tools-preview
+      - name: SDL2
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov
