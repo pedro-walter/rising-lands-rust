@@ -10,6 +10,11 @@ addr,size,name,type,notes,source,refs
 0x4984f8,,ai_building_groups,,group -> building types,re/AI.md,r=1 w=0
 0x498c24,,ai_build_templates,ptr[personality],build template tables,re/AI.md,r=2 w=0
 0x498cf4,,ai_unit_values,u16 per unit type,army strength values (ValeurUniteType),re/AI.md,r=16 w=0
+0x4990cc,4,crt_err_record_fn,fn ptr,returns the per-thread error record (errno at +4); 0x48e7c7 or 0x490dc8,P3-012,
+0x4990d0,4,crt_lock_fn,fn ptr,"stream/handle lock, file number in eax; a bare ret here",P3-012,
+0x4990d4,4,crt_unlock_fn,fn ptr,"stream/handle unlock, same convention",P3-012,
+0x4990dc,4,crt_close_hook_fn,fn ptr,called with the stream after close (a bare ret here),P3-012,
+0x49931d,4,crt_default_mode,u32,fopen default mode: 0x200 means binary,P3-012,
 0x49a0c8,0x43a10,buildings,1000 x 0x114 records,"+2 tile (y<<8|x), +4 owner (200 = under construction), +5 state, +8 type, +0xa progress u16, +0x74 training active, +0x7a queue, +0x8c training progress",re/DEBUG.md,r=214 w=8
 0x4dfb2c,24,storage,6 bytes per clan,"+0 storage count u16, +2 capacity per storage u16, +4 fill level u8 in sevenths (0x4235bd)",re/THIEF.md,r=23 w=18
 0x4e061c,,objective_done_ticks,u16?,ticks on which objectives held; 100 -> end screen,re/OBJECTIVES.md,r=1 w=2

@@ -187,6 +187,12 @@ impl<'a> Ctx<'a> {
         self.backend.host()
     }
 
+    /// The entry ESP of the running port (pointing at the return address). A variadic port finds
+    /// its variable arguments above its fixed ones from this.
+    pub fn sp(&self) -> u32 {
+        self.sp
+    }
+
     pub fn rules(&self) -> Rules {
         self.backend.rules()
     }
