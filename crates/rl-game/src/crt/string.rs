@@ -173,6 +173,93 @@ pub fn fill(ctx: &mut Ctx, dst: u32, fill: u32, count: u32) {
     }
 }
 
+/// Guest `0x48c3b0`: `memset(dst, byte, count)`: replicates `byte` into all four lanes and runs
+/// [`fill`].
+#[port(0x48c3b0, abi = "eax=dst:u32, edx=byte:u8, ebx=count:u32", check = 0xeac7_3bdb, clobbers = "edx, eflags")]
+pub fn memset(ctx: &mut Ctx, dst: u32, byte: u8, count: u32) {
+    fill(ctx, dst, u32::from(byte) * 0x0101_0101, count);
+}
+
+/// Guest `0x48c341`: writes `value` in `radix` (digits `0-9a-z`, from a table in the code
+/// segment) to `buf`, terminated by a zero byte. Returns `buf`. A radix of 0 is a divide error.
+#[port(
+    0x48c341,
+    abi = "eax=value:u32, edx=buf:u32, ebx=radix:u32 -> eax",
+    check = 0x9bf0_198a,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn utoa(ctx: &mut Ctx, value: u32, buf: u32, radix: u32) -> u32 {
+    let mut digits = Vec::new();
+    let mut v = value;
+    loop {
+        digits.push(ctx.rd8(0x0048_c31c + v % radix));
+        v /= radix;
+        if v == 0 {
+            break;
+        }
+    }
+    let mut p = buf;
+    for d in digits.iter().rev() {
+        ctx.wr8(p, *d);
+        p = p.wrapping_add(1);
+    }
+    ctx.wr8(p, 0);
+    buf
+}
+
+/// Guest `0x48c85f`: the character for the digit `d`: `'0' + d`, moved on into `a-z` above 9
+/// (signed compare, so it is exact only for 0..=35).
+#[port(0x48c85f, abi = "eax=d:u32 -> eax", check = 0x93c1_f673, clobbers = "eflags")]
+pub fn digit_char(_ctx: &mut Ctx, d: u32) -> u32 {
+    let c = d.wrapping_add(0x30);
+    if (c as i32) > 0x39 { c.wrapping_add(0x27) } else { c }
+}
+
+fn lower_ascii(c: u8) -> u8 {
+    if (0x41..=0x5a).contains(&c) { c + 0x20 } else { c }
+}
+
+/// Guest `0x48cf55`: `strnicmp`: compares at most `n` bytes ignoring ASCII case, stopping at the
+/// terminator. Returns the difference of the first differing lowercase bytes.
+#[port(0x48cf55, abi = "eax=a:u32, edx=b:u32, ebx=n:u32 -> eax", check = 0xca33_f3cc, clobbers = "edx, ebx, eflags")]
+pub fn strnicmp(ctx: &mut Ctx, a: u32, b: u32, n: u32) -> i32 {
+    let (mut pa, mut pb, mut left) = (a, b, n);
+    while left != 0 {
+        let x = lower_ascii(ctx.rd8(pa));
+        let y = lower_ascii(ctx.rd8(pb));
+        if x != y {
+            return i32::from(x) - i32::from(y);
+        }
+        if y == 0 {
+            return 0;
+        }
+        pa = pa.wrapping_add(1);
+        pb = pb.wrapping_add(1);
+        left -= 1;
+    }
+    0
+}
+
+/// Guest `0x48d39f`: `strncmp`: compares at most `n` bytes, stopping at the terminator.
+#[port(0x48d39f, abi = "eax=a:u32, edx=b:u32, ebx=n:u32 -> eax", check = 0x012f_ef7b, clobbers = "edx, ebx, eflags")]
+pub fn strncmp(ctx: &mut Ctx, a: u32, b: u32, n: u32) -> i32 {
+    let (mut pa, mut pb, mut left) = (a, b, n);
+    while left != 0 {
+        let x = ctx.rd8(pa);
+        let y = ctx.rd8(pb);
+        if x != y {
+            return i32::from(x) - i32::from(y);
+        }
+        if x == 0 {
+            return 0;
+        }
+        pa = pa.wrapping_add(1);
+        pb = pb.wrapping_add(1);
+        left -= 1;
+    }
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,5 +350,31 @@ mod tests {
         assert_eq!(out[0], 0);
         assert!(out[1..14].iter().all(|&x| x == 0x77));
         assert_eq!(out[14], 0);
+    }
+    #[test]
+    fn utoa_memset_digits_and_compares() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        for (i, d) in b"0123456789abcdefghijklmnopqrstuvwxyz".iter().enumerate() {
+            ctx.wr8(0x0048_c31c + i as u32, *d);
+        }
+        assert_eq!(utoa(&mut ctx, 255, 0x534000, 16), 0x534000);
+        assert_eq!(ctx.rd8(0x534000), b'f');
+        assert_eq!(ctx.rd8(0x534001), b'f');
+        assert_eq!(ctx.rd8(0x534002), 0);
+        utoa(&mut ctx, 0, 0x534010, 10);
+        assert_eq!((ctx.rd8(0x534010), ctx.rd8(0x534011)), (b'0', 0));
+        memset(&mut ctx, 0x534100, 0xab, 7);
+        assert_eq!((ctx.rd8(0x534100), ctx.rd8(0x534106), ctx.rd8(0x534107)), (0xab, 0xab, 0));
+        assert_eq!(digit_char(&mut ctx, 5), b'5' as u32);
+        assert_eq!(digit_char(&mut ctx, 11), b'b' as u32);
+        put(&mut ctx, 0x535000, "ABCd");
+        put(&mut ctx, 0x535100, "abcD!");
+        assert_eq!(strnicmp(&mut ctx, 0x535000, 0x535100, 0), 0);
+        assert_eq!(strnicmp(&mut ctx, 0x535000, 0x535100, 9), -(b'!' as i32));
+        assert_eq!(strnicmp(&mut ctx, 0x535000, 0x535100, 4), 0);
+        assert_eq!(strncmp(&mut ctx, 0x535000, 0x535100, 4), -32);
+        assert_eq!(strncmp(&mut ctx, 0x535000, 0x535000, 9), 0);
+        assert_eq!(strncmp(&mut ctx, 0x535000, 0x535100, 0), 0);
     }
 }

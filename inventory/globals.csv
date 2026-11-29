@@ -14,6 +14,11 @@ addr,size,name,type,notes,source,refs
 0x4984f8,,ai_building_groups,,group -> building types,re/AI.md,r=1 w=0
 0x498c24,,ai_build_templates,ptr[personality],build template tables,re/AI.md,r=2 w=0
 0x498cf4,,ai_unit_values,u16 per unit type,army strength values (ValeurUniteType),re/AI.md,r=16 w=0
+0x4990cc,4,crt_err_record_fn,fn ptr,returns the per-thread error record (errno at +4); 0x48e7c7 or 0x490dc8,P3-012,
+0x4990d0,4,crt_lock_fn,fn ptr,"stream/handle lock, file number in eax; a bare ret here",P3-012,
+0x4990d4,4,crt_unlock_fn,fn ptr,"stream/handle unlock, same convention",P3-012,
+0x4990dc,4,crt_close_hook_fn,fn ptr,called with the stream after close (a bare ret here),P3-012,
+0x49931d,4,crt_default_mode,u32,fopen default mode: 0x200 means binary,P3-012,
 0x49a018,4,view_limits,u16[2],limits used to initialise view_rect coordinates 1 and 3,P3-001,r=1 w=0
 0x49a01c,8,view_rect,u16[4],four current map-view coordinates,P3-001,r=3 w=4
 0x49a02c,8,saved_view_rect,u16[4],saved copy of the four map-view coordinates,P3-001,r=2 w=2

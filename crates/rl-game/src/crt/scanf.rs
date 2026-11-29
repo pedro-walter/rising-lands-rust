@@ -740,6 +740,32 @@ pub fn engine(ctx: &mut Ctx, s: u32, fmt: u32, ap: u32) -> u32 {
     if assigned == 0 && flags(ctx, s) & EOF != 0 { NONE } else { assigned }
 }
 
+/// Guest `0x48c3f5`: `vsscanf(s, fmt, ap)`: runs the scanf engine over a string stream (its get
+/// and unget callbacks, the string pointer at +8) built on the stack.
+#[port(0x48c3f5, abi = "eax=s:u32, edx=fmt:u32, ebx=ap:u32 -> eax", check = 0x5ecd_d497, clobbers = "edx, ebx, eflags")]
+pub fn vsscanf(ctx: &mut Ctx, s: u32, fmt: u32, ap: u32) -> u32 {
+    ctx.with_stack(0x14, |ctx, stream| {
+        ctx.wr32(stream + GET, 0x0048_c3c8);
+        ctx.wr32(stream + UNGET, 0x0048_c3f1);
+        ctx.wr32(stream + STRING_POS, s);
+        // The width and flag fields are left unset by the original; the engine sets them up.
+        ctx.wr32(stream + WIDTH, 0);
+        ctx.wr8(stream + FLAGS, 0);
+        engine(ctx, stream, fmt, ap)
+    })
+}
+
+/// Guest `0x48c41c`: `sscanf(s, fmt, ...)`; the variable arguments start after `fmt` on the
+/// caller's stack and the caller pops them.
+#[port(0x48c41c, abi = "stack0=s:u32, stack1=fmt:u32 -> eax", pop = 0, check = 0x6227_508c, clobbers = "eflags")]
+pub fn sscanf(ctx: &mut Ctx, s: u32, fmt: u32) -> u32 {
+    let args = ctx.sp().wrapping_add(0xc);
+    ctx.with_stack(4, |ctx, ap| {
+        ctx.wr32(ap, args);
+        vsscanf(ctx, s, fmt, ap)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -854,5 +880,17 @@ mod tests {
         let mut ctx = b.ctx();
         assert_eq!(scan(&mut ctx, b"-2.5", b"%hf"), 1);
         assert_eq!(ctx.rd32(OUT), (-(0x2_8000i32)) as u32);
+    }
+
+    #[test]
+    fn vsscanf_reads_through_the_string_stream() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        put(&mut ctx, INPUT, b"42 x\0");
+        put(&mut ctx, FMT, b"%d\0");
+        ctx.wr32(AP, ARGS);
+        ctx.wr32(ARGS, OUT);
+        assert_eq!(vsscanf(&mut ctx, INPUT, FMT, AP), 1);
+        assert_eq!(ctx.rd32(OUT), 42);
     }
 }
