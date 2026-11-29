@@ -247,3 +247,31 @@ Unicorn 2.1.5 behaviour it depends on, each covered by `capture::tests` on a syn
   hooks and return-address hooks are removed between time slices (`capture::idle`).
 * Import stubs write guest memory with `mem_write`, which no hook sees: such bytes show up as reads
   if the guest reads them afterwards, never as writes.
+
+**Long calls (P2-06):** a recording still active when a game-loop pass ends (an empty message poll) is
+dropped, and that function is never recorded again (`[capture] ... spans a game-loop pass`). Such a call
+contains the main loop; while it was active every memory access of the game went through the hooks (the
+main cause found for the P2-05 stall when capturing every function). Capturing all 1,108 functions over `menus` (1,182
+frames) now takes about 4.5 minutes, against about 20 seconds for the plain replay.
+
+## 6. Lockstep replay (P2-06)
+
+`rl-hybrid/src/lockstep.rs`, `rl-tool record|replay|coverage`, `scenarios/README.md`.
+
+* **Frames and steps.** A frame ends at an empty message poll (`PeekMessageA`/`GetMessageA`), the point
+  where the guest yields to the host. Frontends only inject input between `Machine::step` calls, so an
+  event is keyed by (frame, step within the frame). The 256-step cap per host tick and the window/headless
+  difference do not matter.
+* **Virtual clock.** In lockstep mode `GetTickCount`/`timeGetTime` return frames × 1000/`RL_FPS` ms
+  (divided by the game speed), not the wall clock. More than 64 calls in one frame advance it 1 ms each,
+  so a busy-wait on the clock still ends. The game calls it twice per frame (`0x467bf0`, `0x43f710`).
+* **What is recorded.** Messages appended to the queue, key and cursor state, game speed, the edge-scroll
+  switch and debug console commands (diffed against the state after the previous step, so every
+  frontend is covered), plus the RNG seed at start and size + FNV hash of each file opened for reading.
+  Not recorded: DirectPlay traffic (multiplayer), and the sound mixer's progress in a window (the
+  headless mixer advances per host tick, so headless replays are exact; a windowed recording may differ
+  where the guest polls `GetStatus`/`GetCurrentPosition`, not seen so far). Movies use the wall clock:
+  scenarios run with `--skip-intro`.
+* **State hash.** FNV-1a over 8-byte words of the writable image sections and the live heap blocks
+  except DirectDraw surfaces and DirectSound buffers; the stack is left out (§4 lockstep note).
+  `RL_HASH=image` drops the heap. Hashing adds about 20% to a headless run.

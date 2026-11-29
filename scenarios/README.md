@@ -1,0 +1,39 @@
+# Scenarios (lockstep replay, P2-06)
+
+Each scenario is three files, none of which holds game data:
+
+* `NAME.script`: launch flags (`args`), length in host ticks (`ticks`) and the scripted input in
+  `rl-platform` syntax (`<tick>t:<action>`, one per line; `dbg:` lines run debug console commands).
+* `NAME.rec`: the recording made from it (`RL_RECORD`): input events keyed by guest frame and step, the
+  RNG seed at start, and the size and FNV hash of each file the game opened (to spot another install).
+* `NAME.hashes`: one state hash per guest frame (`.data`/`.bss` plus the live guest heap blocks except
+  surfaces and sound buffers; `rl_hybrid::lockstep`).
+
+```
+cargo build --release -p rising-lands -p rl-tool
+target/release/rl-tool record NAME          # (re)make NAME.rec and NAME.hashes, every port off
+target/release/rl-tool replay all           # every port on, against the hashes
+target/release/rl-tool replay --native none --twice all
+target/release/rl-tool replay --compare NAME   # original vs ports: first divergent frame, changed bytes
+target/release/rl-tool replay --bisect NAME    # ... and the port that causes it
+target/release/rl-tool coverage all         # emulated basic blocks per game function
+```
+
+`RL_INSTALL`/`RL_DISC` must point at the PT-BR release. Runs use fresh user directories under
+`local/replay/` (logs there too). Re-record a scenario after changing its script, or after a change that
+alters the original's behaviour on purpose (a host fix); a port must never need it.
+
+| scenario | frames | what it does |
+|---|---|---|
+| `menus` | 1182 | credits, multiplayer provider list, single player, load game (empty), new game, briefing, mission 1 start |
+| `m01-5min` | 6000 | mission 1: place a building, send units to the food pile, move units; 3 min 20 s of game time, not 5, to stay under two minutes |
+| `m01-thief` | 4000 | mission 1: a building finished at once (`instant on`), a clan-1 thief spawned and ordered to steal food, then a second one technology |
+| `m03-research` | 5000 | mission 3: one or two technologies of each area researched (`tech`) |
+| `m05-ai-4min` | 6000 | mission 5: AI executor run 20x on clans 1-3 twice (`aiexec`); 3 min 20 s |
+| `m04-diplomacy` | 4000 | mission 4 (the batch asked for mission 6, which has no rival clan buildings): proposals of clan 0 to clans 1 and 2 (`diplo`), their answer scripts (`aiexec`) |
+| `m22-waves` | 5000 | mission 22 playing on with no input |
+| `save-load` | 2388 | mission 1: place a building, save to slot 1 (Esc, Salvar), move a unit, load slot 1 |
+
+Missions other than 1 are loaded by setting the campaign counter (`0x496fe4`) while the mission 1
+briefing shows; the game then loads that mission's map. `mp-2p-lan` (two headless peers on loopback) is
+not done: DirectPlay messages are not recorded yet.

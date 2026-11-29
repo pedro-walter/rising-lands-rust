@@ -278,7 +278,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
                 let esp = uc.reg_read(unicorn_engine::RegisterX86::ESP).unwrap_or(0) as u32;
                 eprintln!("[tick] from {:#x}", rd32(uc, esp));
             }
-            uc.get_data().start.elapsed().as_millis() as u32
+            crate::lockstep::tick_count(uc).unwrap_or_else(|| uc.get_data().start.elapsed().as_millis() as u32)
         }
         "GlobalMemoryStatus" => {
             // MEMORYSTATUS: pretend 128 MB.
@@ -392,11 +392,18 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             let p = rd_cstr(uc, a[0]);
             let flags = a[2];
             let h = uc.get_data_mut().vfs.open(&p, flags & 3 != 0, flags & 0x1000 != 0);
+            if h.is_some() && flags & 0x1003 == 0 {
+                crate::lockstep::note_file(uc, &p);
+            }
             h.unwrap_or(u32::MAX)
         }
         "_lopen" => {
             let p = rd_cstr(uc, a[0]);
-            uc.get_data_mut().vfs.open(&p, a[1] & 3 != 0, false).unwrap_or(u32::MAX)
+            let h = uc.get_data_mut().vfs.open(&p, a[1] & 3 != 0, false);
+            if h.is_some() && a[1] & 3 == 0 {
+                crate::lockstep::note_file(uc, &p);
+            }
+            h.unwrap_or(u32::MAX)
         }
         "_lcreat" => {
             let p = rd_cstr(uc, a[0]);
@@ -409,7 +416,11 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             if uc.get_data().log_calls {
                 eprintln!("[win32]   path={p} write={write} create={create}");
             }
-            uc.get_data_mut().vfs.open(&p, write, create).unwrap_or(u32::MAX)
+            let h = uc.get_data_mut().vfs.open(&p, write, create);
+            if h.is_some() && !write && !create {
+                crate::lockstep::note_file(uc, &p);
+            }
+            h.unwrap_or(u32::MAX)
         }
         "_hread" | "ReadFile" => {
             let (buf, n) = (a[1], a[2] as usize);
@@ -637,6 +648,8 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
                 }
                 None => {
                     uc.get_data_mut().yielded_idle = true;
+                    uc.get_data_mut().idle_frames += 1;
+                    crate::lockstep::end_frame(uc);
                     if blocking {
                         // Nothing to wait for in a headless run: idle message.
                         for (i, v) in [0x1000u32, 0, 0, 0, 0, 0, 0].iter().enumerate() {

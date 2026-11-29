@@ -1,0 +1,29 @@
+# Mission 1: place a building, save to slot 1 from the in-game menu (Esc, Salvar), move a unit,
+# then load slot 1 (Esc, Carregar) and play on.
+args --skip-intro
+ticks 2400
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+690t:move:432,335
+695t:click:432,335
+740t:move:180,570
+745t:click:180,570
+780t:move:500,450
+805t:click:500,450
+1000t:key:27
+1060t:move:400,321
+1065t:click:400,321
+1120t:move:400,296
+1125t:click:400,296
+1300t:move:338,330
+1305t:click:338,330
+1330t:rclick:600,200
+1600t:key:27
+1660t:move:400,296
+1665t:click:400,296
+1720t:move:400,296
+1725t:click:400,296

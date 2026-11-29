@@ -1,0 +1,19 @@
+# Mission 4 (the diplomacy tutorial; mission 6 has no rival clan buildings): messengers of clan 0
+# reach the sanctuaries of clans 1 and 2 (debug console diplo) and the AI executor runs their
+# answer scripts.
+args --skip-intro
+ticks 4000
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+# Load mission 4 instead of 1: set the campaign counter while the briefing shows.
+255t:dbg:poke 496fe4 4 1
+300t:move:318,528
+305t:click:318,528
+700t:dbg:clas
+800t:dbg:diplo 0 1
+900t:dbg:aiexec 1 10
+1500t:dbg:diplo 0 2
+1600t:dbg:aiexec 2 10
+2500t:dbg:clas

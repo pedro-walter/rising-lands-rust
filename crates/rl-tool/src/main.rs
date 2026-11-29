@@ -1,5 +1,6 @@
 mod difftest;
 mod disc;
+mod replay;
 
 use rl_assets::{Palette, cmp::SpriteArchive, eta, lzs, pie};
 use std::{env, error::Error, fs, fs::File, io::BufWriter, path::Path, process::ExitCode};
@@ -17,7 +18,17 @@ usage:
                                          into local/fixtures; needs RL_INSTALL and RL_DISC)
   rl-tool difftest [--dir DIR] [--clobber-ok REG,...] [-v] [ADDR|NAME...]
                                          replay fixtures through the ported functions (default:
-                                         every port) and report differences";
+                                         every port) and report differences
+  rl-tool record [NAME...|all]           play scenarios/NAME.script headless with every port off,
+                                         write NAME.rec (input) and NAME.hashes (state per frame)
+  rl-tool replay [--native SEL] [--compare] [--bisect] [--twice] [NAME...|all]
+                                         replay recordings (RL_NATIVE selection SEL, default all)
+                                         against NAME.hashes; --compare: original against SEL,
+                                         first divergent frame and changed bytes; --bisect: halve
+                                         the ports to find the one that diverges
+  rl-tool coverage [--native SEL] [NAME...|all]
+                                         guest basic blocks run per game function (default SEL none)
+  common: --scenarios DIR (scenarios), --work DIR (local/replay), -j N (parallel runs, default 4)";
 
 type Res<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -30,6 +41,23 @@ fn run(a: &[String]) -> ExitCode {
         Some("capture") => return finish(parse_capture(&a[1..]).and_then(|c| difftest::cmd_capture(&c))),
         Some("difftest") => {
             return match parse_difftest(&a[1..]).and_then(|d| difftest::cmd_difftest(&d)) {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::FAILURE,
+                Err(e) => finish(Err(e)),
+            };
+        }
+        Some(cmd @ ("record" | "replay" | "coverage")) => {
+            return match parse_replay(&a[1..]).and_then(|(o, r, rest)| match cmd {
+                "record" => replay::cmd_record(&o, &rest).map(|_| true),
+                "replay" => {
+                    let g = fs::read_to_string("inventory/globals.csv").unwrap_or_default();
+                    replay::cmd_replay(&o, &r, &replay::parse_globals(&g))
+                }
+                _ => {
+                    let sel = if r.native_set { r.native.as_str() } else { "none" };
+                    replay::cmd_coverage(&o, &rest, sel, Path::new("inventory/functions.csv")).map(|_| true)
+                }
+            }) {
                 Ok(true) => ExitCode::SUCCESS,
                 Ok(false) => ExitCode::FAILURE,
                 Err(e) => finish(Err(e)),
@@ -72,6 +100,7 @@ fn opt_value<'a>(a: &'a [String], i: &mut usize) -> Res<&'a str> {
 fn parse_capture(a: &[String]) -> Res<difftest::CaptureArgs> {
     let mut c = difftest::CaptureArgs {
         scenario: "all".into(),
+        scenarios: "scenarios".into(),
         n: 64,
         force: false,
         out: "local/fixtures".into(),
@@ -83,6 +112,7 @@ fn parse_capture(a: &[String]) -> Res<difftest::CaptureArgs> {
     while i < a.len() {
         match a[i].as_str() {
             "--scenario" => c.scenario = opt_value(a, &mut i)?.into(),
+            "--scenarios" => c.scenarios = opt_value(a, &mut i)?.into(),
             "-n" => c.n = opt_value(a, &mut i)?.parse()?,
             "--force" => c.force = true,
             "--out" => c.out = opt_value(a, &mut i)?.into(),
@@ -95,6 +125,48 @@ fn parse_capture(a: &[String]) -> Res<difftest::CaptureArgs> {
         i += 1;
     }
     Ok(c)
+}
+
+struct ReplayCli {
+    native: String,
+    native_set: bool,
+    compare: bool,
+    bisect: bool,
+    twice: bool,
+}
+
+fn parse_replay(a: &[String]) -> Res<(replay::Opts, replay::ReplayArgs, Vec<String>)> {
+    let mut o = replay::Opts { scenarios: "scenarios".into(), work: "local/replay".into(), jobs: 4 };
+    let mut c = ReplayCli { native: "all".into(), native_set: false, compare: false, bisect: false, twice: false };
+    let mut which = Vec::new();
+    let mut i = 0;
+    while i < a.len() {
+        match a[i].as_str() {
+            "--scenarios" => o.scenarios = opt_value(a, &mut i)?.into(),
+            "--work" => o.work = opt_value(a, &mut i)?.into(),
+            "-j" => o.jobs = opt_value(a, &mut i)?.parse()?,
+            "--native" => {
+                c.native = opt_value(a, &mut i)?.into();
+                c.native_set = true;
+            }
+            "--compare" => c.compare = true,
+            "--bisect" => c.bisect = true,
+            "--twice" => c.twice = true,
+            f if f.starts_with('-') => return Err(format!("unknown option `{f}`").into()),
+            // `m01-5min`, `scenarios/m01-5min.rec` and `m01-5min.script` all name the same scenario.
+            n => which.push(Path::new(n).file_stem().and_then(|s| s.to_str()).unwrap_or(n).to_string()),
+        }
+        i += 1;
+    }
+    let r = replay::ReplayArgs {
+        which: which.clone(),
+        native: c.native.clone(),
+        compare: c.compare || c.bisect,
+        bisect: c.bisect,
+        twice: c.twice,
+        native_set: c.native_set,
+    };
+    Ok((o, r, which))
 }
 
 fn parse_difftest(a: &[String]) -> Res<difftest::DifftestArgs> {

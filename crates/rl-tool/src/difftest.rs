@@ -1,7 +1,8 @@
 //! `rl-tool capture` and `rl-tool difftest` (`rl_game::difftest`, `rl_hybrid::capture`).
 //!
-//! Capture runs the game binary (`rising-lands`, next to this one or `RL_GAME_BIN`) headless
-//! with every port off, once per scenario, with `RL_CAPTURE` set. Each run's fixtures are cached
+//! Capture replays the scenarios' recordings (`scenarios/*.rec`) with the game binary
+//! (`rising-lands`, next to this one or `RL_GAME_BIN`) headless with every port off and
+//! `RL_CAPTURE` set. Each run's fixtures are cached
 //! in `local/capture/<scenario>/`; a run is repeated only when the targets or `-n` change (or
 //! with `--force`). The cached runs are then merged into `<out>/<addr>/<n>.bin`, up to `n` per
 //! function, spread evenly over the scenarios' fixtures.
@@ -12,35 +13,6 @@ use rl_game::port::{PORTS, Port};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-/// A scripted headless session. Scripts use `rl-platform`'s syntax (`<tick>t:<action>`); the
-/// menus are those of the reference (PT-BR) release. P2-06 replaces these with recorded
-/// scenarios under `scenarios/`.
-pub struct Scenario {
-    pub name: &'static str,
-    pub args: &'static [&'static str],
-    pub ticks: u32,
-    pub script: &'static str,
-}
-
-const NEW_GAME: &str = "150t:move:400,296;155t:click:400,296;200t:move:400,296;205t:click:400,296";
-
-pub const SCENARIOS: &[Scenario] = &[
-    // Boot, main menu, single player, new game, the mission 1 briefing.
-    Scenario { name: "menus", args: &["--skip-intro"], ticks: 400, script: NEW_GAME },
-    // Mission 1: start it, select a worker and send it somewhere, let it run.
-    Scenario {
-        name: "m01-start",
-        args: &["--skip-intro"],
-        ticks: 3000,
-        script: concat!(
-            "150t:move:400,296;155t:click:400,296;200t:move:400,296;205t:click:400,296;",
-            "300t:move:318,528;305t:click:318,528;",
-            "900t:move:338,330;905t:click:338,330;950t:rclick:520,420;",
-            "1500t:move:176,330;1505t:click:176,330;1550t:rclick:200,200"
-        ),
-    },
-];
 
 fn hex_addr(s: &str) -> Option<u32> {
     u32::from_str_radix(s.strip_prefix("0x").unwrap_or(s), 16).ok()
@@ -60,7 +32,7 @@ fn game_functions(inventory: &Path) -> Res<Vec<u32>> {
         .collect())
 }
 
-fn game_bin() -> Res<PathBuf> {
+pub(crate) fn game_bin() -> Res<PathBuf> {
     if let Some(p) = std::env::var_os("RL_GAME_BIN") {
         return Ok(p.into());
     }
@@ -100,6 +72,8 @@ fn spread<T: Clone>(items: &[T], n: usize) -> Vec<T> {
 
 pub struct CaptureArgs {
     pub scenario: String,
+    /// Where the scenarios' recordings are (`scenarios/`).
+    pub scenarios: PathBuf,
     pub n: usize,
     pub force: bool,
     pub out: PathBuf,
@@ -110,22 +84,15 @@ pub struct CaptureArgs {
 
 pub fn cmd_capture(a: &CaptureArgs) -> Res {
     let targets = if a.targets.is_empty() { game_functions(&a.inventory)? } else { a.targets.clone() };
-    let scenarios: Vec<&Scenario> = if a.scenario == "all" {
-        SCENARIOS.iter().collect()
-    } else {
-        let s = SCENARIOS.iter().find(|s| s.name == a.scenario);
-        vec![s.ok_or_else(|| {
-            let names: Vec<&str> = SCENARIOS.iter().map(|s| s.name).collect();
-            format!("unknown scenario `{}` (have: all, {})", a.scenario, names.join(", "))
-        })?]
-    };
+    let which = if a.scenario == "all" { Vec::new() } else { vec![a.scenario.clone()] };
+    let scenarios = crate::replay::pick(&a.scenarios, "rec", &which)?;
     let list: String = targets.iter().map(|t| format!("{t:#x}\n")).collect();
     let stamp = format!("n={}\n{list}", a.n);
     for s in &scenarios {
-        let dir = a.cache.join(s.name);
+        let dir = a.cache.join(s);
         let stamp_file = dir.join("stamp.txt");
         if !a.force && std::fs::read_to_string(&stamp_file).is_ok_and(|t| t == stamp) {
-            eprintln!("capture: {} cached ({})", s.name, dir.display());
+            eprintln!("capture: {s} cached ({})", dir.display());
             continue;
         }
         if dir.exists() {
@@ -134,20 +101,20 @@ pub fn cmd_capture(a: &CaptureArgs) -> Res {
         std::fs::create_dir_all(dir.join("user"))?;
         let tfile = dir.join("targets.txt");
         std::fs::write(&tfile, &list)?;
-        eprintln!("capture: running {} ({} ticks, {} functions)", s.name, s.ticks, targets.len());
+        eprintln!("capture: replaying {s} ({} functions)", targets.len());
         let st = Command::new(game_bin()?)
-            .args(s.args)
             .env("RL_HEADLESS", "1")
             .env("RL_NATIVE", "none")
-            .env("RL_TICKS", s.ticks.to_string())
-            .env("RL_SCRIPT", s.script)
+            .env("RL_TICKS", "1000000")
+            .env("RL_REPLAY", a.scenarios.join(format!("{s}.rec")))
+            .env_remove("RL_SCRIPT")
             .env("RL_USERDIR", dir.join("user"))
             .env("RL_CAPTURE", format!("@{}", tfile.display()))
             .env("RL_CAPTURE_N", a.n.to_string())
             .env("RL_CAPTURE_DIR", dir.join("fixtures"))
             .status()?;
         if !st.success() {
-            return Err(format!("scenario {} failed ({st})", s.name).into());
+            return Err(format!("scenario {s} failed ({st})").into());
         }
         std::fs::write(&stamp_file, &stamp)?;
     }
@@ -156,7 +123,7 @@ pub fn cmd_capture(a: &CaptureArgs) -> Res {
     for t in &targets {
         let mut all: Vec<PathBuf> = Vec::new();
         for s in &scenarios {
-            all.extend(fixture_files(&a.cache.join(s.name).join("fixtures"), *t));
+            all.extend(fixture_files(&a.cache.join(s).join("fixtures"), *t));
         }
         let d = a.out.join(format!("{t:#x}"));
         for old in fixture_files(&a.out, *t) {
@@ -256,14 +223,6 @@ mod tests {
         assert!(find_port("and_with_flags").is_none());
         for a in [0x46c11a, 0x41a08c, 0x442025] {
             assert!(rl_game::port::find(a).is_some(), "{a:#x} linked into rl-tool");
-        }
-    }
-
-    #[test]
-    fn scenario_scripts_parse() {
-        for s in SCENARIOS {
-            let steps = rl_platform::parse_script(s.script, 30.0);
-            assert!(steps.len() >= 4 && steps.iter().all(|x| x.tick < s.ticks as u64), "{}", s.name);
         }
     }
 

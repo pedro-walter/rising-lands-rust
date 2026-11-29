@@ -1,0 +1,21 @@
+# Mission 5, clan AI: the AI command executor runs on clans 1-3 (otherwise they only reach it
+# after minutes), then the mission plays on. 6000 frames (3 min 20 s of game time).
+args --skip-intro
+ticks 6000
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+# Load mission 5 instead of 1: set the campaign counter while the briefing shows.
+255t:dbg:poke 496fe4 5 1
+300t:move:318,528
+305t:click:318,528
+700t:dbg:ents
+800t:dbg:clas
+1000t:dbg:aiexec 1 20
+1200t:dbg:aiexec 2 20
+1400t:dbg:aiexec 3 20
+3000t:dbg:aiexec 1 20
+3200t:dbg:aiexec 2 20
+3400t:dbg:aiexec 3 20
+5000t:dbg:clas

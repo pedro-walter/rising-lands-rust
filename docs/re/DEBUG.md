@@ -1,8 +1,8 @@
 # Debug console and tooling
 
 Press the key **left of `1`** in the window (`~` on a US keyboard, `'` on ABNT2; matched by position) to open the console (Enter runs, Esc closes). From scripts use
-`RL_SCRIPT="45:dbg:res comida 500"`. Launch flags: `--skip-intro`, `--new-game` (mission 1), `--mission N` / `--map <MONDEnn.ETA>` (mission N, ~2 min: it wins mission 1 with a full stockpile after setting
-the campaign counter at `0x496fe4` to N-1; the game loads mission counter+1 next).
+`RL_SCRIPT="45:dbg:res comida 500"`. Launch flags: `--skip-intro`, `--new-game` (mission 1), `--mission N` / `--map <MONDEnn.ETA>` (mission N: the campaign counter at `0x496fe4` is set to N while the
+mission 1 briefing shows, and the game loads that map; checked for missions 3, 5, 6 and 22 by P2-06).
 
 | Command | Effect |
 |---|---|

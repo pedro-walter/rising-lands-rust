@@ -1,0 +1,14 @@
+# Mission 22, the black clan's waves: the mission plays on with no input.
+args --skip-intro
+ticks 5000
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+# Load mission 22 instead of 1: set the campaign counter while the briefing shows.
+255t:dbg:poke 496fe4 22 1
+300t:move:318,528
+305t:click:318,528
+700t:dbg:ents
+800t:dbg:clas
+4000t:dbg:ents

@@ -141,8 +141,14 @@ pub struct State {
     pub ini: rl_host::ini::IniCache,
     /// Set when the guest yielded on an empty message pump (`PeekMessageA` / `GetMessageA`).
     pub yielded_idle: bool,
+    /// Game-loop passes so far (empty message polls); scripts in a window count these.
+    pub idle_frames: u64,
     /// Fixture capture (`RL_CAPTURE`, [`crate::capture`]).
     pub capture: Option<Box<crate::capture::Capture>>,
+    /// Lockstep mode: virtual clock, recording, replay, state hashes ([`crate::lockstep`]).
+    pub lockstep: Option<Box<crate::lockstep::Lockstep>>,
+    /// Executed guest basic blocks (`RL_COVERAGE`, [`crate::coverage`]).
+    pub coverage: Option<Box<crate::coverage::Coverage>>,
 }
 
 impl State {
@@ -199,7 +205,10 @@ impl State {
             api_counts: HashMap::new(),
             ini: Default::default(),
             yielded_idle: false,
+            idle_frames: 0,
             capture: None,
+            lockstep: None,
+            coverage: None,
         }
     }
 
@@ -579,6 +588,13 @@ impl Machine {
         // Ported functions, before the first `emu_start` (after the patches, so a patched
         // function fails its guard and keeps running the patched guest code).
         crate::native::install(&mut uc, natives, crate::native::log_from_env()).map_err(|e| format!("native: {e}"))?;
+        if let Some(cfg) = crate::lockstep::Config::from_env()? {
+            let ls = crate::lockstep::Lockstep::new(&cfg, crate::lockstep::writable_sections(&bytes))?;
+            uc.get_data_mut().lockstep = Some(Box::new(ls));
+        }
+        if let Some(path) = std::env::var_os("RL_COVERAGE") {
+            crate::coverage::install(&mut uc, path.into()).map_err(|e| format!("coverage: {e}"))?;
+        }
         if let Some(cfg) = crate::capture::Config::from_env()? {
             for a in crate::capture::install(&mut uc, cfg)? {
                 eprintln!("[capture] skipped {a:#x}: a native port runs there (use RL_NATIVE=none)");
@@ -601,9 +617,11 @@ impl Machine {
         if let Some(f) = &self.uc.get_data().nested_failure {
             return Err(format!("nested guest call failed: {f}").into());
         }
+        crate::lockstep::before_step(&mut self.uc);
         let pc = self.pc;
         let r = self.uc.emu_start(pc as u64, 0, slice_us, 0);
         crate::capture::idle(&mut self.uc);
+        crate::lockstep::after_step(&mut self.uc);
         // A failed nested call leaves a half-run callee (and maybe its pending action): never
         // act on it or resume it.
         if let Some(f) = &self.uc.get_data().nested_failure {

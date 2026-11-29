@@ -6,7 +6,7 @@ mod frontend;
 mod options;
 mod overlay;
 
-use rl_hybrid::{audio, com, debug, dplay, input, machine, video};
+use rl_hybrid::{audio, com, coverage, debug, dplay, input, lockstep, machine, video};
 use rl_platform::{App, AudioSource, Frame, Input, MouseButton, RgbFrame, ScriptAction, ScriptStep, Window};
 
 use std::{
@@ -238,7 +238,9 @@ impl HybridApp {
 
 impl App for HybridApp {
     fn tick(&mut self, input: &Input, win: &mut Window) -> bool {
-        self.feed_input(input);
+        if !lockstep::replaying(&self.m.uc) {
+            self.feed_input(input);
+        }
         if input.quit_requested {
             win.request_quit();
             return false;
@@ -276,6 +278,10 @@ impl App for HybridApp {
                     return false;
                 }
                 Ok(None) => {
+                    if lockstep::finished(&self.m.uc) {
+                        self.exit_code = ExitCode::SUCCESS;
+                        return false;
+                    }
                     if self.m.uc.get_data().yielded_idle {
                         break;
                     }
@@ -368,19 +374,14 @@ fn dump_avi(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Main menu (PT-BR release): single player, new game, then OK on the mission 1 briefing. For another
+/// mission the campaign counter is set while the briefing shows, and the game loads that map instead.
 fn new_game_script(mission: Option<u32>, fps: f64) -> VecDeque<ScriptStep> {
-    let mut script = String::from(
-        "1.0:move:400,296;1.5:click:400,296;3:move:400,321;3.5:click:400,321;6:move:400,296;6.5:click:400,296",
-    );
+    let mut script = String::from("3.5:move:400,296;4:click:400,296;5.5:move:400,296;6:click:400,296");
     if let Some(n) = mission.filter(|&n| n > 1) {
-        // The game loads mission `counter + 1` after a victory: set the counter, win mission 1 with a full
-        // stockpile, then click through the debriefing and the briefing.
-        script += &format!(";40:dbg:poke 496fe4 {} 1;40.5:dbg:res all 500", n - 1);
-        for k in 0..8 {
-            script += &format!(";{}:click:400,300", 46 + k * 6);
-        }
-        script += ";100:click:305,525";
+        script += &format!(";7.5:dbg:poke 496fe4 {n} 1");
     }
+    script += ";9:move:318,528;9.5:click:318,528";
     rl_platform::parse_script(&script, fps).into()
 }
 
@@ -439,7 +440,9 @@ fn main() -> ExitCode {
     if let Ok(t) = std::fs::read_to_string(userdir().join(options::FILE)) {
         m.uc.get_data().mixer.lock().unwrap().volumes = audio::Volumes::parse(&t);
     }
-    m.uc.get_data_mut().skip_movies = skip_intro;
+    // A replay runs with the recording's `--skip-intro` setting.
+    let replay_skip = m.uc.get_data().lockstep.as_ref().and_then(|l| l.replay_skip_movies);
+    m.uc.get_data_mut().skip_movies = replay_skip.unwrap_or(skip_intro);
 
     let run_cfg = rl_platform::RunConfig::from_env();
     if run_cfg.headless || env::var_os("RL_TICKS").is_some() {
@@ -453,6 +456,8 @@ fn main() -> ExitCode {
         if has_limit && !app.guest_exited && !app.failed {
             print_top_calls(&app.m);
         }
+        lockstep::finish(&mut app.m.uc);
+        coverage::finish(&app.m.uc);
         return app.exit_code;
     }
 
@@ -470,17 +475,18 @@ fn main() -> ExitCode {
         }
     };
     let mut auto = if new_game { new_game_script(mission, 30.0) } else { VecDeque::new() };
-    let mut auto_t0: Option<std::time::Instant> = None;
+    // Script times count game-loop passes, as in a headless run, not wall-clock time.
+    let mut auto_t0: Option<u64> = None;
     // `RL_SECS` on its own ends a windowed run after that many wall-clock seconds.
     let secs: f64 = env::var("RL_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(f64::INFINITY);
     let start = std::time::Instant::now();
     loop {
         if !auto.is_empty() {
             if auto_t0.is_none() && m.uc.get_data().com.frames_presented > 60 {
-                auto_t0 = Some(std::time::Instant::now());
+                auto_t0 = Some(m.uc.get_data().idle_frames);
             }
             if let Some(t0) = auto_t0 {
-                let elapsed_ticks = (t0.elapsed().as_secs_f64() * 30.0).floor() as u64;
+                let elapsed_ticks = m.uc.get_data().idle_frames - t0;
                 while auto.front().is_some_and(|s| s.tick <= elapsed_ticks) {
                     let st = auto.pop_front().unwrap();
                     apply_script_action(&mut m, &st.action);
@@ -493,11 +499,17 @@ fn main() -> ExitCode {
             let _ = std::fs::write(userdir().join("lasthost.txt"), &h);
             m.uc.get_data_mut().com.dplay.get_or_insert_with(dplay::Dp::new).net.add_host(&h);
         }
-        match m.step(0) {
+        let r = m.step(0);
+        if !matches!(r, Ok(None)) || lockstep::finished(&m.uc) {
+            lockstep::finish(&mut m.uc);
+            coverage::finish(&m.uc);
+        }
+        match r {
             Ok(Some(code)) => {
                 eprintln!("guest exited with {code}");
                 return ExitCode::SUCCESS;
             }
+            Ok(None) if lockstep::finished(&m.uc) => return ExitCode::SUCCESS,
             Ok(None) => {}
             Err(e) => {
                 eprintln!("error: {e}");
@@ -505,6 +517,8 @@ fn main() -> ExitCode {
             }
         }
         if !fe.pump(&mut m.uc) {
+            lockstep::finish(&mut m.uc);
+            coverage::finish(&m.uc);
             return ExitCode::SUCCESS;
         }
         fe.present(&mut m.uc);
