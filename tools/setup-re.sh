@@ -5,7 +5,8 @@
 #
 #   tools/setup-re.sh [--inventory] [--reanalyze]
 #
-#   --inventory   rewrite inventory/functions.csv from the export (status columns are kept)
+#   --inventory   rewrite inventory/{functions,coverage,globals}.csv from the export (status, batch,
+#                 name, rust, subsystem and notes columns are kept)
 #   --reanalyze   throw the Ghidra project away and analyse the exe again
 #
 #   RL_INSTALL    the INSTALHD folder (default: <repo>/original/INSTALHD)
@@ -152,22 +153,45 @@ else
     say "Ghidra project is up to date"
 fi
 
-say "exporting the decompilation"
+python3 -c 'import capstone' 2>/dev/null || die "the inventory needs capstone: pip install --user capstone"
+
+# Pass 1: Ghidra's own functions. tools/inventory.py disassembles the exe, finds the entries Ghidra
+# missed (unreferenced code, code after inline data) and writes them to extra-entries.txt. Pass 2
+# creates those in memory (the project stays as analysed) and exports the C and the JSON again.
+say "exporting Ghidra's functions"
 headless "$project_dir/export.log" -process "${exe##*/}" -noanalysis -readOnly \
-    -scriptPath "$repo/tools/ghidra" -postScript ExportDecomp.java "$tmp/decomp.c"
+    -scriptPath "$repo/tools/ghidra" -postScript ExportInventory.java "$tmp/decomp0.json"
+(cd "$repo" && python3 -P tools/inventory.py "$exe" "$tmp/decomp0.json" --extra="$tmp/extra-entries.txt") >/dev/null
+say "$(wc -l <"$tmp/extra-entries.txt") function entries found outside Ghidra's analysis"
+say "exporting the decompilation and the inventory"
+headless "$project_dir/export.log" -process "${exe##*/}" -noanalysis -readOnly \
+    -scriptPath "$repo/tools/ghidra" -postScript ExportInventory.java "$tmp/decomp.json" "$tmp/extra-entries.txt" \
+    -postScript ExportDecomp.java "$tmp/decomp.c"
 grep -q '^// ==== ' "$tmp/decomp.c" 2>/dev/null || die "export produced nothing, see $project_dir/export.log"
 mv "$tmp/decomp.c" "$local_dir/decomp.c"
-say "wrote $local_dir/decomp.c ($(grep -c '^// ==== ' "$local_dir/decomp.c") functions)"
+mv "$tmp/decomp.json" "$local_dir/decomp.json"
+mv "$tmp/extra-entries.txt" "$local_dir/extra-entries.txt"
+say "wrote $local_dir/decomp.c and decomp.json ($(grep -c '^// ==== ' "$local_dir/decomp.c") functions)"
 
-csv=$repo/inventory/functions.csv
-(cd "$repo" && python3 -I tools/inventory.py "$local_dir/decomp.c" docs/re --keep="$csv") >"$tmp/functions.csv"
-if cmp -s "$tmp/functions.csv" "$csv"; then
-    say "inventory/functions.csv matches the export"
+# The inventory: functions.csv, coverage.csv and the refs column of globals.csv.
+mkdir "$tmp/inv"
+cp "$repo/inventory/globals.csv" "$tmp/inv/"
+(cd "$repo" && python3 -P tools/inventory.py "$exe" "$local_dir/decomp.json" --keep=inventory/functions.csv \
+    --out="$tmp/inv" --extra="$tmp/extra2.txt" --report="$local_dir/inventory-report.txt") >/dev/null
+[[ ! -s $tmp/extra2.txt ]] || die "the second pass still finds new entries; see $local_dir/inventory-report.txt"
+same=1
+for f in functions.csv coverage.csv globals.csv; do
+    cmp -s "$tmp/inv/$f" "$repo/inventory/$f" || same=0
+done
+if ((same)); then
+    say "inventory/ matches the export"
 elif ((update_inventory)); then
-    cp "$tmp/functions.csv" "$csv"
-    say "rewrote inventory/functions.csv; review the diff before committing"
+    cp "$tmp/inv/functions.csv" "$tmp/inv/coverage.csv" "$tmp/inv/globals.csv" "$repo/inventory/"
+    say "rewrote inventory/{functions,coverage,globals}.csv; review the diff before committing"
 else
-    cp "$tmp/functions.csv" "$local_dir/functions.csv.new"
-    say "inventory/functions.csv differs from the export: compare it with" \
-        "$local_dir/functions.csv.new, then run with --inventory to accept it"
+    mkdir -p "$local_dir/inventory.new"
+    cp "$tmp/inv/"*.csv "$local_dir/inventory.new/"
+    say "inventory/ differs from the export: compare it with $local_dir/inventory.new/," \
+        "then run with --inventory to accept it"
 fi
+say "summary in $local_dir/inventory-report.txt"

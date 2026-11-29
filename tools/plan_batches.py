@@ -4,7 +4,8 @@
     python3 -I tools/plan_batches.py status                 # progress summary
     python3 -I tools/plan_batches.py next [-n 3] [--budget 1200] [--any-order] [--write]
 
-A function is *ready* when every game function it calls is already ported (status
+A function is *ready* when every game function it calls (directly or through a resolved
+indirect site in the `indirect` column) is already ported (status
 ported/verified), so its Rust version never has to call back into emulated code.
 `--any-order` drops that rule (only valid once the guest-call bridge from P2-03 works, and only
 for functions whose guest callees cannot reach a yielding import or callback: docs/HYBRID.md §2).
@@ -43,6 +44,17 @@ def status(rows):
         for s, (n, b) in sorted(by.items()):
             print(f'  {s:9} {n:5} functions {b:7} bytes {100 * b / max(tot, 1):5.1f}%')
 
+def indirect_targets(r):
+    """Resolved targets of the indirect call sites (`site:how=t1|t2`, `=?` when unresolved)."""
+    out = []
+    for item in r.get('indirect', '').split():
+        targets = item.split('=')[-1]
+        out += [t for t in targets.split('|') if t != '?']
+    return out
+
+def deps(r):
+    return r['callees'].split() + indirect_targets(r)
+
 def next_batches(rows, n, budget, any_order, write):
     by = {r['addr']: r for r in rows}
     done = {a for a, r in by.items() if r['status'] in DONE}
@@ -52,7 +64,7 @@ def next_batches(rows, n, budget, any_order, write):
             return False
         if any_order:
             return True
-        return all(c in done or by.get(c, {}).get('region') != 'game' for c in r['callees'].split())
+        return all(c in done or by.get(c, {}).get('region') != 'game' for c in deps(r))
     cand = sorted((r for r in rows if ready(r)), key=lambda r: int(r['addr'], 16))
     out, cur, lines = [], [], 0
     for r in cand:
@@ -80,10 +92,13 @@ def next_batches(rows, n, budget, any_order, write):
                         'note below points to it.\n\n')
                 f.write(f'* functions: {len(b)}, decompiled lines: {lines}\n')
                 f.write('* status: open\n* claimed by:\n\n')
-                f.write('| addr | size | lines | callers | fp | imports | notes |\n|---|---|---|---|---|---|---|\n')
+                f.write('| addr | size | lines | callers | abi | pop | clobbers | fp | imports | notes |\n'
+                        '|---|---|---|---|---|---|---|---|---|---|\n')
                 for r in b:
-                    f.write(f'| `{r["addr"]}` | {r["size"]} | {r["lines"]} | {r["n_callers"]} | {r["fp"]} | '
-                            f'{r["imports"]} | {r["notes"]} |\n')
+                    abi_notes = r.get('abi_notes', '')
+                    f.write(f'| `{r["addr"]}` | {r["size"]} | {r["lines"]} | {r["n_callers"]} | '
+                            f'`{r.get("abi", "")}` | {r.get("pop", "")} | {r.get("clobbers", "")} | {r["fp"]} | '
+                            f'{r["imports"]} | {"; ".join(x for x in (abi_notes, r["notes"]) if x)} |\n')
                 f.write('\n## Result\n\n(filled in by the agent that finishes the batch: names given, globals found, '
                         'surprises, follow-ups)\n')
     if write:
