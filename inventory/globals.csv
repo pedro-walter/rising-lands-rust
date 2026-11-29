@@ -70,3 +70,6 @@ addr,size,name,type,notes,source,refs
 0x4e0610,2,step_count,u16,repeat counter of 0x428ef1,P3-002,
 0x49620a,2,step_limit,u16,cap of step_count,P3-002,
 0x49620c,2,step_value,u16,last value passed to 0x428ef1,P3-002,
+0x495a1c,8,crt_bit_masks,u8[8],"1 << n for n = 0..7, the scanf %[ set bits",crt/scanf.rs,
+0x495a24,0x101,crt_ctype,u8[257],"character classes indexed by c + 1 (0 = EOF): 0x02 space, 0x20 decimal digit",crt/string.rs,
+0x4993d0,4,crt_strtod_hook,fn ptr,"string-to-double routine used by scanf floats (eax = text, edx = double out); installed by the float library",crt/scanf.rs,
