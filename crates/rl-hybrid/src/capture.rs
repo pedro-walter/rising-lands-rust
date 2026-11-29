@@ -29,9 +29,9 @@
 //! targets must run as guest code: one with a native port installed is skipped (`RL_NATIVE=none`).
 
 use crate::machine::{Uc, rd32};
-use crate::native::read_regs;
+use crate::native::{read_fpu, read_regs};
 use rl_game::difftest::{Fixture, HostCall, runs};
-use rl_game::port::Regs;
+use rl_game::port::{Fpu, Regs};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use unicorn_engine::{HookType, UcHookId};
@@ -116,6 +116,7 @@ struct Active {
     /// Sequence number of this recording (`Capture::seq` at its start).
     seq: u32,
     entry: Regs,
+    entry_fpu: Fpu,
     ret: u32,
     /// Bytes read before being written, with their values.
     first: HashMap<u32, u8>,
@@ -274,12 +275,18 @@ fn on_entry(uc: &mut Uc<'_>, addr: u32) {
     if f.spans || !call.is_multiple_of(f.stride.max(1)) || c.active.iter().any(|a| a.addr == addr) {
         return;
     }
+    // Read only for a call that is recorded (11 more register reads).
+    let entry_fpu = read_fpu(uc);
+    let Some(c) = uc.get_data_mut().capture.as_mut() else {
+        return;
+    };
     c.seq += 1;
     c.active.push(Active {
         addr,
         call,
         seq: c.seq,
         entry,
+        entry_fpu,
         ret,
         // The `ret` reads the return address (Unicorn reports no MEM_READ for that pop).
         first: (0..4).map(|i| (entry.esp + i, ret.to_le_bytes()[i as usize])).collect(),
@@ -389,6 +396,11 @@ fn on_write(uc: &mut Uc<'_>, addr: u32, size: usize) {
 
 fn on_ret(uc: &mut Uc<'_>, at: u32) {
     let exit = read_regs(uc);
+    let ends = |a: &Active| a.ret == at && exit.esp > a.entry.esp;
+    let Some(c) = uc.get_data().capture.as_ref() else {
+        return;
+    };
+    let exit_fpu = if c.active.iter().any(ends) { read_fpu(uc) } else { Fpu::default() };
     // Every recording returning here, innermost first: two share a return when one is entered
     // by a jump or a fall-through from the other (`0x467ecb` runs into the bare `ret` at
     // `0x467ef3`, a target of its own), and both end at this `ret`. Any recording inside one
@@ -398,7 +410,7 @@ fn on_ret(uc: &mut Uc<'_>, at: u32) {
         let Some(c) = uc.get_data_mut().capture.as_mut() else {
             return;
         };
-        let Some(i) = c.active.iter().rposition(|a| a.ret == at && exit.esp > a.entry.esp) else {
+        let Some(i) = c.active.iter().rposition(ends) else {
             break;
         };
         let mut done: Vec<Active> = c.active.drain(i..).collect();
@@ -417,6 +429,7 @@ fn on_ret(uc: &mut Uc<'_>, at: u32) {
             entry: a.entry,
             exit,
             exit_eip: at,
+            fpu: Some([a.entry_fpu, exit_fpu]),
             reads: runs(reads),
             writes: runs(writes),
             host: a.host,

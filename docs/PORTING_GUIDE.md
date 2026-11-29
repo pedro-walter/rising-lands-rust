@@ -83,8 +83,18 @@ pub fn take(ctx: &mut Ctx, kind: u8, amount: u16, clan: u16) { ... }
 * Jump tables / switch statements: one `match` per table. Keep case values in hex, as in the disassembly.
 * No assembly or decompiler output in comments. Write what the code does in your own words, and add
   addresses where they help.
-* x87 code: use `f64` and keep the operation order. If the difftest shows bit differences, use
-  `rl_mem::x86::F80` (80-bit). Note it in the batch result.
+* x87 code: keep the operation order. Values on the FPU stack are `abi` items too: an input
+  `st0=x:F80` (or `:f64`, rounded to nearest) is popped by the wrapper, an output `st0` is pushed
+  (`st0=x:F80 -> st0` replaces ST(0); inputs and outputs are each `st0`, `st1`, ... from 0). For
+  anything else (condition codes, a depth that depends on the path, guest calls that take FPU
+  arguments) read and write the whole state with `ctx.fpu()` / `ctx.set_fpu()` (`rl_mem::x87::Fpu`).
+  Do the arithmetic with `rl_mem::x87` (`F80::mul`, `sub`, `sqrt`, `compare`, `to_f64_mode`),
+  rounded with `fpu.round()` from the guest's control word: the game runs at 53-bit precision, but
+  a constant loaded with `fld tbyte` or a sum of three terms is not an `f64` computation. Unicorn's
+  `fpatan` (and `fsin`, `fcos`, `f2xm1`...) go through the host's `f64` libm: use the same `f64`
+  function on the operands rounded to double. The difftest compares the control word, the status
+  word (TOP and C0-C3), the tags and every valid register; refresh old fixtures with a capture
+  (version 1 fixtures have no FPU state). Example: `crt/x87.rs`.
 
 ## 4. Name things
 
@@ -108,8 +118,8 @@ one-line `notes` in your own words (replace the v0 snippet). Name every global y
    `local/capture/` and writes up to 64 calls per function to `local/fixtures/<addr>/<n>.bin`. Name only
    your batch's functions: a batch-sized capture costs about as much as a plain replay (all eight
    scenarios, four at a time, `-j 4` by default). Capturing every function needs `--shards` (default `-j`
-   above 64 targets). The difftest compares every register except the port's `clobbers`, EIP and the
-   memory written; stack bytes below the returned ESP are residue and are not compared. It must pass for
+   above 64 targets). The difftest compares every register except the port's `clobbers`, EIP, the x87
+   state and the memory written; stack bytes below the returned ESP are residue and are not compared. It must pass for
    every captured call. A function with no fixture is never called in the standard scenarios: either add
    a scenario (`scenarios/*.script`) that reaches it, or mark the row `ported` with note
    `unverified: <why>`. Reviewers treat those as debt.

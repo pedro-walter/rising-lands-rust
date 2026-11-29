@@ -94,3 +94,5 @@ addr,size,name,type,notes,source,refs
 0x495a1c,8,crt_bit_masks,u8[8],"1 << n for n = 0..7, the scanf %[ set bits",crt/scanf.rs,
 0x495a24,0x101,crt_ctype,u8[257],"character classes indexed by c + 1 (0 = EOF): 0x02 space, 0x20 decimal digit",crt/string.rs,
 0x4993d0,4,crt_strtod_hook,fn ptr,"string-to-double routine used by scanf floats (eax = text, edx = double out); installed by the float library",crt/scanf.rs,
+0x499048,10,crt_half_pi,f80,"pi/2 as an 80-bit value (the double, low significand bits zero); acos subtracts from it",crt/x87.rs,
+0x49946c,1,crt_soft_fpatan_flag,u8,"bit 0 set: fpatan in software (0x491494); 0 in every scenario, who sets it unverified",crt/x87.rs,

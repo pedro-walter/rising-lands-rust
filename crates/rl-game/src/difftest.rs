@@ -12,7 +12,11 @@
 //! * a missing, extra or different write; bytes on the stack below the ESP at return are the
 //!   callee's residue (saved registers, locals) and are not compared (`docs/HYBRID.md` §4);
 //! * a register difference: EAX-EBP, ESP, EFLAGS and EIP (the return address), unless the
-//!   register is listed in [`Options::clobber_ok`].
+//!   register is listed in [`Options::clobber_ok`];
+//! * an x87 difference (fixtures from version 2 on): control word, status word (TOP and condition
+//!   codes included), which registers are empty, and the value of every register the original left
+//!   valid. Empty registers keep stale values (a pop does not clear them) and are not compared, as
+//!   stack bytes below ESP are not.
 //!
 //! Ports run with the `original` rules profile. Ports they call run natively; a call into
 //! guest code cannot run here and is reported. Host services start empty (no replay of the
@@ -20,18 +24,21 @@
 //! are listed in the report when the port does use [`Ctx::host`].
 //!
 //! The file format ([`Fixture::to_bytes`]) is little-endian: `RLFX`, version, address, call
-//! index, the 9 entry registers ([`Regs`] order), the 9 return registers and EIP, then the read
-//! set and the write set as runs (`addr, len, bytes`), then the host calls.
+//! index, the 9 entry registers ([`Regs`] order), the 9 return registers and EIP, then (version 2)
+//! a byte saying whether the x87 state follows and, if so, the entry and the exit state (control
+//! word, status word, empty mask, the 8 physical registers as 10 bytes each), then the read set
+//! and the write set as runs (`addr, len, bytes`), then the host calls. Version 1 files (no x87
+//! state) are still read.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use crate::port::{self, Backend, Ctx, Mem, Port, Regs};
+use crate::port::{self, Backend, Ctx, F80, Fpu, Mem, Port, Regs};
 use crate::rules::Rules;
 
 const MAGIC: &[u8; 4] = b"RLFX";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// A host (import) call made during a recorded call.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -52,6 +59,8 @@ pub struct Fixture {
     pub entry: Regs,
     pub exit: Regs,
     pub exit_eip: u32,
+    /// The x87 state at entry and at return (not in version 1 fixtures).
+    pub fpu: Option<[Fpu; 2]>,
     /// Bytes read before being written, with their values at entry: `(addr, bytes)` runs.
     pub reads: Vec<(u32, Vec<u8>)>,
     /// Bytes written, with their values at return.
@@ -115,6 +124,13 @@ impl Reader<'_> {
         }
         Ok(regs_from(v))
     }
+    fn fpu(&mut self) -> Result<Fpu, String> {
+        let mut f = Fpu { cw: self.u16()?, sw: self.u16()?, empty: self.u8()?, ..Fpu::default() };
+        for r in &mut f.regs {
+            *r = F80::from_le_bytes(self.take(10)?.try_into().unwrap());
+        }
+        Ok(f)
+    }
     fn runs(&mut self) -> Result<Vec<(u32, Vec<u8>)>, String> {
         let n = self.u32()?;
         let mut out = Vec::new();
@@ -136,6 +152,15 @@ impl Fixture {
         o.extend(self.call.to_le_bytes());
         for v in regs_array(&self.entry).into_iter().chain(regs_array(&self.exit)).chain([self.exit_eip]) {
             o.extend(v.to_le_bytes());
+        }
+        o.push(self.fpu.is_some() as u8);
+        for f in self.fpu.iter().flatten() {
+            o.extend(f.cw.to_le_bytes());
+            o.extend(f.sw.to_le_bytes());
+            o.push(f.empty);
+            for r in &f.regs {
+                o.extend(r.to_le_bytes());
+            }
         }
         for set in [&self.reads, &self.writes] {
             o.extend((set.len() as u32).to_le_bytes());
@@ -165,13 +190,16 @@ impl Fixture {
             return Err("not a fixture (magic)".into());
         }
         let v = r.u32()?;
-        if v != VERSION {
-            return Err(format!("fixture version {v}, expected {VERSION}"));
+        if v != 1 && v != VERSION {
+            return Err(format!("fixture version {v}, expected 1 or {VERSION}"));
         }
         let mut f = Fixture { addr: r.u32()?, call: r.u64()?, ..Fixture::default() };
         f.entry = r.regs()?;
         f.exit = r.regs()?;
         f.exit_eip = r.u32()?;
+        if v >= 2 && r.u8()? != 0 {
+            f.fpu = Some([r.fpu()?, r.fpu()?]);
+        }
         f.reads = r.runs()?;
         f.writes = r.runs()?;
         for _ in 0..r.u32()? {
@@ -212,6 +240,8 @@ pub struct Report {
     pub writes: Vec<(u32, Vec<u8>, Vec<Option<u8>>)>,
     /// `(register, want, got)`.
     pub regs: Vec<(&'static str, u32, u32)>,
+    /// x87 differences: `(what, want, got)` (`cw`, `sw`, `tags`, `st1`, ...).
+    pub fpu: Vec<(String, String, String)>,
     /// Guest functions the port tried to call (not possible in a difftest).
     pub guest_calls: Vec<u32>,
     /// The port used host services; the original's host calls, for reference.
@@ -221,7 +251,11 @@ pub struct Report {
 
 impl Report {
     pub fn passed(&self) -> bool {
-        self.stray_reads.is_empty() && self.writes.is_empty() && self.regs.is_empty() && self.guest_calls.is_empty()
+        self.stray_reads.is_empty()
+            && self.writes.is_empty()
+            && self.regs.is_empty()
+            && self.fpu.is_empty()
+            && self.guest_calls.is_empty()
     }
 }
 
@@ -254,6 +288,9 @@ impl std::fmt::Display for Report {
         for (r, want, got) in &self.regs {
             let _ = writeln!(s, "  {r:<6} original {want:#010x}  port {got:#010x}  (xor {:#x})", want ^ got);
         }
+        for (r, want, got) in &self.fpu {
+            let _ = writeln!(s, "  x87 {r:<4} original {want}  port {got}");
+        }
         for a in &self.guest_calls {
             let _ = writeln!(s, "  calls guest code at {a:#x}: cannot run in a difftest (port it first)");
         }
@@ -281,6 +318,8 @@ struct Replay {
     stray: RefCell<BTreeSet<u32>>,
     guest_calls: Vec<u32>,
     host_used: bool,
+    fpu: Fpu,
+    fpu_set: bool,
     heap: rl_host::heap::Heap,
     vfs: rl_host::vfs::Vfs,
     ini: rl_host::ini::IniCache,
@@ -325,6 +364,38 @@ impl Backend for Replay {
         self.guest_calls.push(addr);
         Err(format!("guest call to {addr:#x} in a difftest"))
     }
+
+    fn fpu(&self) -> Fpu {
+        self.fpu
+    }
+
+    fn set_fpu(&mut self, fpu: &Fpu) {
+        self.fpu_set = true;
+        self.fpu = *fpu;
+    }
+}
+
+fn f80(v: F80) -> String {
+    format!("{:04x}:{:016x}", v.se, v.mant)
+}
+
+/// Compares the x87 state the port left (`got`) with the original's (`want`).
+fn fpu_diffs(want: &Fpu, got: &Fpu) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    let mut word = |name: &str, w: u16, g: u16| {
+        if w != g {
+            out.push((name.to_string(), format!("{w:#06x}"), format!("{g:#06x}")));
+        }
+    };
+    word("cw", want.cw, got.cw);
+    word("sw", want.sw, got.sw);
+    word("tags", want.tag_word(), got.tag_word());
+    if want.top() == got.top() && want.empty == got.empty {
+        for i in (0..8).filter(|i| !want.st_empty(*i) && want.st(*i) != got.st(*i)) {
+            out.push((format!("st{i}"), f80(want.st(i)), f80(got.st(i))));
+        }
+    }
+    out
 }
 
 /// Is `a` on the stack below `esp` (the callee's residue)?
@@ -341,6 +412,8 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         stray: RefCell::default(),
         guest_calls: Vec::new(),
         host_used: false,
+        fpu: fx.fpu.map_or_else(Fpu::default, |f| f[0]),
+        fpu_set: false,
         heap: Default::default(),
         vfs: rl_host::vfs::Vfs::new(empty.clone(), empty.clone(), empty),
         ini: Default::default(),
@@ -403,6 +476,13 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
     if ret != fx.exit_eip {
         rep.regs.push(("eip", fx.exit_eip, ret));
     }
+    match &fx.fpu {
+        Some([_, want]) => rep.fpu = fpu_diffs(want, &m.fpu),
+        None if m.fpu_set => {
+            rep.fpu.push(("state".into(), "not captured (version 1 fixture)".into(), "changed: recapture".into()))
+        }
+        None => {}
+    }
     rep.guest_calls = m.guest_calls;
     rep.host_used = m.host_used;
     if rep.host_used {
@@ -449,6 +529,7 @@ mod tests {
             entry,
             exit,
             exit_eip: RET,
+            fpu: None,
             reads,
             writes: vec![(ESP - 12, residue), (SEED, 0x41a7u32.to_le_bytes().to_vec())],
             host: vec![],
@@ -530,6 +611,60 @@ mod tests {
         f.exit_eip = RET + 1;
         let r = run(p, &f, &Options::default());
         assert_eq!(r.regs, [("eip", RET + 1, RET)]);
+    }
+
+    /// A call of the `fpatan` helper (`0x48fee7`): ST(0) = 0.6, ST(1) = 0.8 in, atan2 out.
+    fn fpatan_fixture() -> Fixture {
+        let entry = Regs { esp: ESP, eflags: 0x202, ..Regs::default() };
+        let mut exit = entry;
+        exit.esp = ESP + 4;
+        let mut fin = Fpu { cw: 0x127f, ..Fpu::default() };
+        fin.push(F80::from_f64(0.8));
+        fin.push(F80::from_f64(0.6));
+        let mut fout = fin;
+        fout.pop();
+        fout.set_st(0, F80::from_f64(0.6f64.atan2(0.8)));
+        Fixture {
+            addr: 0x48fee7,
+            call: 0,
+            entry,
+            exit,
+            exit_eip: RET,
+            fpu: Some([fin, fout]),
+            reads: vec![(0x49946c, vec![0]), (ESP, RET.to_le_bytes().to_vec())],
+            writes: vec![],
+            host: vec![],
+        }
+    }
+
+    #[test]
+    fn the_x87_state_is_compared() {
+        let p = port::find(0x48fee7).unwrap();
+        let f = fpatan_fixture();
+        assert_eq!(Fixture::from_bytes(&f.to_bytes()).unwrap(), f);
+        let r = run(p, &f, &Options::default());
+        assert!(r.passed(), "{r}");
+        let mut bad = f.clone();
+        let [_, out] = bad.fpu.as_mut().unwrap();
+        out.regs[7].mant ^= 1;
+        out.sw |= 0x4000;
+        let r = run(p, &bad, &Options::default());
+        let text = r.to_string();
+        assert!(text.contains("x87 sw   original 0x7800  port 0x3800"), "{text}");
+        assert!(text.contains("x87 st0  original 3ffe:a4bc7d1934f70801  port 3ffe:a4bc7d1934f70800"), "{text}");
+        bad.fpu.as_mut().unwrap()[1].empty = 0xff;
+        let r = run(p, &bad, &Options::default());
+        assert!(r.fpu.iter().any(|d| d.0 == "tags"), "{r}");
+        // A version 1 fixture has no x87 state: a port that changes it cannot be checked.
+        let mut old = f.to_bytes();
+        old[4] = 1;
+        let at = 4 + 4 + 4 + 8 + 19 * 4;
+        old.drain(at..at + 1 + 2 * 85);
+        let old = Fixture::from_bytes(&old).unwrap();
+        assert_eq!(old.fpu, None);
+        let r = run(p, &old, &Options::default());
+        assert_eq!(r.fpu[0].0, "state", "{r}");
+        assert!(run(port::find(0x4704dc).unwrap(), &rng_fixture(0x4704dc), &Options::default()).fpu.is_empty());
     }
 
     #[test]

@@ -25,6 +25,14 @@
 //!   `rl_game::port::IntoReg` (`i8`/`i16` sign-extend, unsigned types zero-extend).
 //! * Registers that are not outputs keep their values. A register the original leaves changed
 //!   must therefore be listed as an output (`docs/HYBRID.md` §3).
+//! * x87 stack values: an input `stN` (`st0=x:F80`) is ST(N) at entry, converted with
+//!   `rl_game::port::FromSt` (`F80` exact, `f64` rounded to nearest). The `stN` inputs must be
+//!   `st0` up to some `st(k-1)`, each once; the wrapper pops those k registers before calling the
+//!   function. An output `stN` is pushed after it returns (converted with `rl_game::port::IntoSt`),
+//!   highest N first, so that it ends up in ST(N); the outputs must also be `st0`..`st(m-1)`. A
+//!   helper that replaces ST(0) is `st0=x:F80 -> st0`. The control word, the other registers and
+//!   the status word (but TOP) are untouched. Ports that need more (condition codes, a stack
+//!   depth that depends on the path) use `Ctx::fpu` / `Ctx::set_fpu` directly.
 //!
 //! Other arguments:
 //!
@@ -86,6 +94,7 @@ impl Parse for Args {
 enum In {
     Reg(&'static str),
     Stack(u32),
+    St(u32),
 }
 
 struct Input {
@@ -99,6 +108,7 @@ enum Out {
     Reg(&'static str, u32),
     Wide,
     Flags,
+    St(u32),
 }
 
 const REGS: [&str; 7] = ["eax", "ebx", "ecx", "edx", "esi", "edi", "ebp"];
@@ -107,9 +117,26 @@ fn reg32(s: &str) -> Option<&'static str> {
     REGS.iter().copied().find(|r| *r == s)
 }
 
+/// `st0`..`st7`.
+fn st(s: &str) -> Option<u32> {
+    s.strip_prefix("st").and_then(|n| n.parse().ok()).filter(|n| *n < 8 && s.len() == 3)
+}
+
+/// The `stN` indices of a list must be 0..k, each once.
+fn check_st(what: &str, mut ns: Vec<u32>) -> Result<(), String> {
+    ns.sort_unstable();
+    if ns.iter().enumerate().any(|(i, n)| *n != i as u32) {
+        return Err(format!("x87 {what} must be st0, st1, ... each once"));
+    }
+    Ok(())
+}
+
 fn parse_out(s: &str) -> Option<Out> {
     if let Some(r) = reg32(s) {
         return Some(Out::Reg(r, 0xffff_ffff));
+    }
+    if let Some(n) = st(s) {
+        return Some(Out::St(n));
     }
     let part = match s {
         "al" => ("eax", 0xff),
@@ -143,6 +170,8 @@ fn parse_abi(s: &str) -> Result<(Vec<Input>, Vec<Out>), String> {
         };
         let loc = if let Some(r) = reg32(loc) {
             In::Reg(r)
+        } else if let Some(n) = st(loc) {
+            In::St(n)
         } else if let Some(n) = loc.strip_prefix("stack").and_then(|n| n.parse().ok()) {
             In::Stack(n)
         } else {
@@ -158,6 +187,8 @@ fn parse_abi(s: &str) -> Result<(Vec<Input>, Vec<Out>), String> {
     for item in outs.split(',').map(str::trim).filter(|t| !t.is_empty()) {
         outputs.push(parse_out(item).ok_or_else(|| format!("unknown output `{item}`"))?);
     }
+    check_st("inputs", inputs.iter().filter_map(|i| if let In::St(n) = i.loc { Some(n) } else { None }).collect())?;
+    check_st("outputs", outputs.iter().filter_map(|o| if let Out::St(n) = o { Some(*n) } else { None }).collect())?;
     Ok((inputs, outputs))
 }
 
@@ -226,10 +257,30 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
                 let off = 4 + 4 * n;
                 quote!(::rl_game::port::read_stack::<#ty>(&*ctx, regs.esp.wrapping_add(#off)))
             }
+            In::St(n) => {
+                let n = n as usize;
+                reads.push(quote!(let #v: #ty = ::rl_game::port::FromSt::from_st(fpu.st(#n));));
+                names.push(v);
+                continue;
+            }
         };
         reads.push(quote!(let #v: #ty = ::rl_game::port::FromReg::from_reg(#src);));
         names.push(v);
     }
+    let st_in = inputs.iter().filter(|i| matches!(i.loc, In::St(_))).count();
+    let (fpu_load, fpu_pop) = if st_in == 0 {
+        (quote!(), quote!())
+    } else {
+        (
+            quote!(let mut fpu = ctx.fpu();),
+            quote! {
+                for _ in 0..#st_in {
+                    fpu.pop();
+                }
+                ctx.set_fpu(&fpu);
+            },
+        )
+    };
 
     let has_ret = !matches!(func.sig.output, ReturnType::Default);
     if outputs.is_empty() && has_ret {
@@ -256,18 +307,35 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
             regs.eflags = (regs.eflags & !::rl_game::port::STATUS_FLAGS)
                 | (::rl_game::port::IntoReg::into_reg(#v) & ::rl_game::port::STATUS_FLAGS);
         },
+        // Pushed below, in stack order.
+        Out::St(_) => quote!(),
     };
-    let writes = match outputs.len() {
-        0 => quote!(),
-        1 => write(&outputs[0], quote!(out)),
-        _ => {
-            let parts = outputs.iter().enumerate().map(|(i, o)| {
-                let i = syn::Index::from(i);
-                write(o, quote!(out.#i))
-            });
-            quote!(#(#parts)*)
+    let value = |i: usize| {
+        if outputs.len() == 1 {
+            quote!(out)
+        } else {
+            let i = syn::Index::from(i);
+            quote!(out.#i)
         }
     };
+    let parts = outputs.iter().enumerate().map(|(i, o)| write(o, value(i)));
+    let mut st_out: Vec<(u32, usize)> =
+        outputs.iter().enumerate().filter_map(|(i, o)| if let Out::St(n) = o { Some((*n, i)) } else { None }).collect();
+    st_out.sort_unstable_by(|a, b| b.cmp(a));
+    let pushes = st_out.iter().map(|(_, i)| {
+        let v = value(*i);
+        quote!(fpu.push(::rl_game::port::IntoSt::into_st(#v));)
+    });
+    let fpu_push = if st_out.is_empty() {
+        quote!()
+    } else {
+        quote! {
+            let mut fpu = ctx.fpu();
+            #(#pushes)*
+            ctx.set_fpu(&fpu);
+        }
+    };
+    let writes = quote!(#(#parts)* #fpu_push);
 
     let pop = match &args.pop {
         Some(p) => p.base10_parse::<u32>()?,
@@ -288,6 +356,7 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
                 Out::Reg(f, _) => *f == r,
                 Out::Wide => r == "eax" || r == "edx",
                 Out::Flags => r == "eflags",
+                Out::St(_) => false,
             };
             if let Some(r) = v.iter().find(|r| outputs.iter().any(|o| covers(o, r))) {
                 return Err(syn::Error::new(c.span(), format!("`{r}` is both an output and a clobber")));
@@ -306,7 +375,9 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
         #[doc(hidden)]
         #[allow(non_snake_case, clippy::unnecessary_cast)]
         fn #wrap(ctx: &mut ::rl_game::port::Ctx<'_>, regs: &mut ::rl_game::port::Regs) {
+            #fpu_load
             #(#reads)*
+            #fpu_pop
             #out_binding #ident(ctx, #(#names),*);
             #writes
         }
@@ -324,4 +395,67 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
             call: #wrap,
         };
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn locs(s: &str) -> (Vec<String>, Vec<String>) {
+        let (i, o) = parse_abi(s).unwrap();
+        let i = i
+            .iter()
+            .map(|x| {
+                let l = match x.loc {
+                    In::Reg(r) => r.to_string(),
+                    In::Stack(n) => format!("stack{n}"),
+                    In::St(n) => format!("st{n}"),
+                };
+                format!("{l}={}:{}", x.name.clone().unwrap_or_default(), x.ty.clone().unwrap_or_default())
+            })
+            .collect();
+        let o = o
+            .iter()
+            .map(|x| match x {
+                Out::Reg(r, m) => format!("{r}/{m:x}"),
+                Out::Wide => "wide".into(),
+                Out::Flags => "flags".into(),
+                Out::St(n) => format!("st{n}"),
+            })
+            .collect();
+        (i, o)
+    }
+
+    #[test]
+    fn register_and_stack_forms_parse_as_before() {
+        assert_eq!(
+            locs("eax=kind:u8, edx=amount:u16, stack1 -> al, edx:eax, flags"),
+            (
+                vec!["eax=kind:u8".into(), "edx=amount:u16".into(), "stack1=:".into()],
+                vec!["eax/ff".into(), "wide".into(), "flags".into()]
+            )
+        );
+        assert_eq!(locs("-> eax"), (vec![], vec!["eax/ffffffff".into()]));
+        assert_eq!(locs("ebx"), (vec!["ebx=:".into()], vec![]));
+        assert_eq!(locs(""), (vec![], vec![]));
+    }
+
+    #[test]
+    fn x87_stack_values() {
+        assert_eq!(
+            locs("eax=ax:u32, st1=x:F80, st0=y:f64 -> st0, eax"),
+            (
+                vec!["eax=ax:u32".into(), "st1=x:F80".into(), "st0=y:f64".into()],
+                vec!["st0".into(), "eax/ffffffff".into()]
+            )
+        );
+        assert_eq!(locs("st0 -> st1, st0").1, ["st1", "st0"]);
+        for bad in ["st1 -> st0", "st0, st0", "-> st2", "st0 -> st0, st0"] {
+            assert!(parse_abi(bad).err().unwrap().contains("must be st0, st1"), "{bad}");
+        }
+        let err = |s: &str| parse_abi(s).err().unwrap();
+        assert_eq!(err("st8"), "unknown input location `st8`");
+        assert_eq!(err("-> st01"), "unknown output `st01`");
+        assert_eq!(err("stack0x"), "unknown input location `stack0x`");
+    }
 }

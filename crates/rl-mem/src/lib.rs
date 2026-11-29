@@ -8,7 +8,8 @@
 //!   of the original's unchecked `0xffff` indices (`docs/ARCHITECTURE.md`, F03 in `docs/FIXES.md`).
 //! * [`view!`] declares a record layout at a base plus stride; [`Global`] and [`Array`] name
 //!   single values and arrays. The game's layouts live in `rl-game/src/layout/`.
-//! * [`x86`]: arithmetic with the exact semantics of the original's instructions.
+//! * [`x86`]: arithmetic with the exact semantics of the original's instructions; [`x87`]: the FPU
+//!   register stack and extended-precision arithmetic, as the reference machine runs them.
 
 // `view!` expands to `::rl_mem::...` paths, which must also resolve inside this crate.
 extern crate self as rl_mem;
@@ -17,6 +18,7 @@ pub mod flat;
 pub mod pe;
 pub mod view;
 pub mod x86;
+pub mod x87;
 
 pub use flat::Flat;
 pub use view::{Array, Global, Scalar};

@@ -249,6 +249,13 @@ Unicorn 2.1.5 behaviour it depends on, each covered by `capture::tests` on a syn
 * Import stubs write guest memory with `mem_write`, which no hook sees: such bytes show up as reads
   if the guest reads them afterwards, never as writes.
 
+**x87 state (P3-CRT-x87).** Each recorded call also keeps the FPU at entry and at return
+(fixture version 2): control word, status word, the empty mask and the registers, read as ST0-ST7
+(Unicorn has no 80-bit access to FP0-FP7 in the Rust binding) and stored by physical number. Unicorn's
+`reg_reset` leaves a control word of 0 while softfloat keeps 64-bit rounding; `native::write_fpu`
+therefore writes the control word only when it changed. QEMU 5 keeps no exception flags in the
+status word and detects no stack faults, so neither does `rl_mem::x87`.
+
 **Long calls (P2-06):** a recording still active when a game-loop pass ends (an empty message poll) is
 dropped, and that function is never recorded again (`[capture] ... spans a game-loop pass`). Such a call
 contains the main loop; while it was active every memory access of the game went through the hooks (the
