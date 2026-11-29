@@ -7,6 +7,9 @@ function by function while it keeps running. It targets Linux, Windows and macOS
 
 Status: bootstrapping (not playable yet). Start with [`docs/PLAN.md`](docs/PLAN.md). Contributors and agents: [`AGENTS.md`](AGENTS.md).
 
+To build: Rust (rustup), plus a C compiler and CMake for the Unicorn CPU emulator; on Linux also ALSA's
+headers (`libasound2-dev`). Details: [`docs/HOWTO.md`](docs/HOWTO.md).
+
 | doc | what |
 |---|---|
 | [`docs/HOWTO.md`](docs/HOWTO.md) | getting the disc image, building, extracting |

@@ -1,5 +1,5 @@
 //! Input for the guest as window messages, and the requests the host side has for the user.
-//! The window itself (SDL until P1-04) lives in the `rising-lands` binary.
+//! The window is `rl-platform`'s; the `rising-lands` binary turns its input into these messages.
 
 use crate::machine::{Msg, Uc};
 use std::time::Instant;

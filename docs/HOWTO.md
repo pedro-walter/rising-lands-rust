@@ -38,9 +38,9 @@ no audio tracks and is not the raw 2352-byte layout `rl-tool` reads.
 
 **Rust** through <https://rustup.rs>. The version is pinned in `rust-toolchain.toml` and rustup installs it
 on first use. The game binary also needs **CMake** and a C compiler (the Unicorn CPU emulator is built from
-source) and, until P1-04, **SDL2**: `libsdl2-dev` on Linux, a bundled build (CMake) on Windows and macOS.
-Sound output (cpal, P1-03) needs **ALSA** on Linux: `libasound2-dev`. On Windows (WASAPI) and macOS
-(CoreAudio) no extra library is needed.
+source, until P5). Sound output (cpal) needs **ALSA** on Linux: `libasound2-dev`. On Windows (WASAPI) and
+macOS (CoreAudio) no extra library is needed. The window, input and graphics (winit, wgpu, softbuffer) need
+no system library to build.
 `rl-tool` needs none of these.
 
 ## 3. Build
@@ -102,8 +102,20 @@ cargo run --release -p rising-lands -- --new-game      # skips the movies and cl
 cargo run --release -p rising-lands -- <INSTALHD dir> <disc root>
 ```
 
-F10 opens the volume options, the key left of `1` the debug console
-(`docs/re/DEBUG.md`). Launch flags and environment variables: `docs/FIXES.md` F17-F21.
+Host keys: F1/F2/F3 game speed 1x/1.5x/2x, `Ctrl +`/`Ctrl -` the frame rate in steps of 5, F10 the
+volume and switch options (saved in `options.txt` in `RL_USERDIR`), `Alt+Enter` full screen, `Alt+W`
+WASD scrolling, the key left of `1` the debug console (`docs/re/DEBUG.md`). F11 is the game's own
+800x600 / 640x480 switch. Launch flags and other variables: `docs/FIXES.md` F17-F21.
+
+| variable | meaning |
+|---|---|
+| `RL_FPS` | game ticks per second (default 30) |
+| `RL_SECS` | stop after this many wall-clock seconds |
+| `RL_SCALE` | `fit` (default, aspect kept), `integer` (whole multiples) or `stretch` |
+| `RL_RENDER` | `auto` (wgpu, softbuffer if no GPU adapter) or `cpu` (softbuffer) |
+| `RL_FULLSCREEN` | start in full screen (borderless, on the current monitor) |
+| `RL_WASD` | start with WASD scrolling on |
+| `RL_GRAB` | keep the pointer inside the window (not on macOS) |
 
 ### Scripted and headless runs
 

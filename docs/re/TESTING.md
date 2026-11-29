@@ -14,7 +14,7 @@ Current coverage: **about 94% of lines** (`cargo llvm-cov --workspace`). CI fail
 | `rl-emu` Win32 and COM (DirectDraw, DirectSound, DirectPlay) | A bare Unicorn guest (`machine::testing`): the tests call the host import/method and check guest memory |
 | `rl-emu` machine, callbacks, exit codes | A generated PE32 whose x86 code calls real imports (`pe::testing::exe`); `tests/cli.rs` runs the real binary against one |
 | Debug console | Same bare guest; commands that call game functions get small `mov/ret` stand-ins that record their register arguments |
-| `rl-emu` window front-end | SDL's `dummy` video and audio drivers, events pushed into SDL's queue |
+| `rising-lands` frontend | `rl-platform` `Input` built with an `InputTracker` and fed to `Frontend::filter`; no window needed |
 | Multiplayer | Loopback TCP and UDP discovery; `net::NET_TEST_LOCK` serialises tests that share the port |
 | `rl-game` | Generated sprite sheets and maps; `tests/cli.rs` runs `--shot` |
 

@@ -13,7 +13,7 @@ pub enum ScaleMode {
     /// when the window is smaller than the game image.
     Integer,
     /// Largest scale that fits with the aspect ratio kept, centred with black bars (the default, as
-    /// the SDL2 frontend did).
+    /// the first frontend did).
     #[default]
     Fit,
     /// Fills the whole window, ignoring the aspect ratio.
