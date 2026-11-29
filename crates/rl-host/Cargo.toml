@@ -7,6 +7,8 @@ repository.workspace = true
 description = "What the game asked of Windows, as Rust services"
 
 [dependencies]
+claxon = "0.4.3"
+lewton = "0.10.2"
 rl-assets = { path = "../rl-assets" }
 rl-media = { path = "../rl-media" }
 rl-net = { path = "../rl-net" }

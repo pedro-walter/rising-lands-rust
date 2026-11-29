@@ -39,6 +39,8 @@ no audio tracks and is not the raw 2352-byte layout `rl-tool` reads.
 **Rust** through <https://rustup.rs>. The version is pinned in `rust-toolchain.toml` and rustup installs it
 on first use. The game binary also needs **CMake** and a C compiler (the Unicorn CPU emulator is built from
 source) and, until P1-04, **SDL2**: `libsdl2-dev` on Linux, a bundled build (CMake) on Windows and macOS.
+Sound output (cpal, P1-03) needs **ALSA** on Linux: `libasound2-dev`. On Windows (WASAPI) and macOS
+(CoreAudio) no extra library is needed.
 `rl-tool` needs none of these.
 
 ## 3. Build

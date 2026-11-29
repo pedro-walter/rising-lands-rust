@@ -1,7 +1,11 @@
-//! Software mixer for DirectSound buffers and CD audio. The output device lives in the binary.
+//! Software mixer for DirectSound buffers and CD audio. CD tracks stream from `trackNN.raw` (or
+//! a `.flac`/`.ogg` rip of one); the output device lives in the binary.
 
 use std::{
     collections::HashMap,
+    fs::File,
+    io::{BufReader, Read},
+    path::Path,
     sync::{Arc, Mutex},
 };
 
@@ -148,16 +152,201 @@ fn db_gain(hundredths: i32) -> f32 {
     10f32.powf(hundredths.clamp(-10000, 0) as f32 / 2000.0)
 }
 
-pub struct Cd {
-    pub data: Arc<Vec<u8>>,
-    /// Position in bytes.
-    pub pos: usize,
+/// A CD track, streamed as it plays. `trackNN.raw` is raw 44.1 kHz stereo 16-bit; `.flac` and
+/// `.ogg` are rips of the same tracks, decoded on the fly.
+pub enum CdSource {
+    /// The whole track in memory (tests, short clips).
+    Memory(Arc<Vec<u8>>, usize),
+    Raw(BufReader<File>),
+    Flac {
+        reader: claxon::FlacReader<BufReader<File>>,
+        /// Samples per frame, from the stream info.
+        channels: usize,
+        /// Right shift for depths above 16 bits.
+        shift: u32,
+        /// Decoded but unconsumed samples, interleaved.
+        pending: Vec<i16>,
+        /// Cursor into `pending`, in samples.
+        pos: usize,
+    },
+    Ogg {
+        reader: lewton::inside_ogg::OggStreamReader<BufReader<File>>,
+        channels: usize,
+        pending: Vec<i16>,
+        pos: usize,
+    },
+}
+
+impl CdSource {
+    /// Opens a raw 44.1 kHz stereo 16-bit track.
+    pub fn raw(path: &Path) -> std::io::Result<CdSource> {
+        Ok(CdSource::Raw(BufReader::with_capacity(256 << 10, File::open(path)?)))
+    }
+
+    /// Opens a FLAC track.
+    pub fn flac(path: &Path) -> std::io::Result<CdSource> {
+        let reader = claxon::FlacReader::open(path).map_err(std::io::Error::other)?;
+        let info = reader.streaminfo();
+        if info.sample_rate != OUT_RATE {
+            eprintln!("cd: {} is {} Hz, played at {OUT_RATE}", path.display(), info.sample_rate);
+        }
+        Ok(CdSource::Flac {
+            reader,
+            channels: info.channels.max(1) as usize,
+            shift: info.bits_per_sample.saturating_sub(16),
+            pending: Vec::new(),
+            pos: 0,
+        })
+    }
+
+    /// Opens an Ogg Vorbis track.
+    pub fn ogg(path: &Path) -> std::io::Result<CdSource> {
+        let reader = lewton::inside_ogg::OggStreamReader::new(BufReader::with_capacity(64 << 10, File::open(path)?))
+            .map_err(std::io::Error::other)?;
+        if reader.ident_hdr.audio_sample_rate != OUT_RATE {
+            eprintln!(
+                "cd: {} is {} Hz, played at {OUT_RATE}",
+                path.display(),
+                reader.ident_hdr.audio_sample_rate
+            );
+        }
+        Ok(CdSource::Ogg {
+            channels: reader.ident_hdr.audio_channels.max(1) as usize,
+            reader,
+            pending: Vec::new(),
+            pos: 0,
+        })
+    }
+
+    /// The track's length in ms, without reading the samples: raw tracks by file size, FLAC from
+    /// the stream info, Ogg by decoding it once (the caller caches the answer).
+    pub fn file_ms(path: &Path) -> std::io::Result<u64> {
+        let is = |ext: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
+        if is("flac") {
+            let reader = claxon::FlacReader::open(path).map_err(std::io::Error::other)?;
+            let info = reader.streaminfo();
+            let frames = info.samples.unwrap_or(0);
+            return Ok(frames * 1000 / info.sample_rate.max(1) as u64);
+        }
+        if is("ogg") {
+            let mut reader =
+                lewton::inside_ogg::OggStreamReader::new(BufReader::new(File::open(path)?))
+                    .map_err(std::io::Error::other)?;
+            let (channels, rate) =
+                (reader.ident_hdr.audio_channels.max(1) as u64, reader.ident_hdr.audio_sample_rate.max(1) as u64);
+            let mut frames = 0u64;
+            while let Some(packet) = reader.read_dec_packet_itl().map_err(std::io::Error::other)? {
+                frames += packet.len() as u64 / channels;
+            }
+            return Ok(frames * 1000 / rate);
+        }
+        Ok(File::open(path)?.metadata()?.len() * 1000 / (OUT_RATE as u64 * 4))
+    }
+
+    /// Fills `out` with the next interleaved stereo samples (silence once the track ends);
+    /// returns `false` when the track is over.
+    pub fn pull(&mut self, out: &mut [i16]) -> bool {
+        let mut filled = 0;
+        while filled + 1 < out.len() {
+            let (channels, pending, pos) = match self {
+                CdSource::Memory(..) => return self.pull_memory(out),
+                CdSource::Raw(reader) => return Self::pull_raw(reader, out),
+                CdSource::Flac { channels, pending, pos, .. } | CdSource::Ogg { channels, pending, pos, .. } => {
+                    (*channels, pending, pos)
+                }
+            };
+            if *pos + channels > pending.len() {
+                match self.decode_next() {
+                    Some(true) => {}
+                    Some(false) => break,
+                    None => return false,
+                }
+                if pending.is_empty() {
+                    continue;
+                }
+            }
+            let (l, r) = match channels {
+                1 => (pending[*pos], pending[*pos]),
+                _ => (pending[*pos], pending[*pos + 1]),
+            };
+            out[filled] = l;
+            out[filled + 1] = r;
+            filled += 2;
+            *pos += channels;
+        }
+        out[filled..].fill(0);
+        filled == out.len()
+    }
+
+    /// Decodes the next FLAC frame or Ogg packet into `pending`. `Some(false)` is the end of the
+    /// track; `None` a decode error (reported once, then the track ends).
+    fn decode_next(&mut self) -> Option<bool> {
+        match self {
+            CdSource::Flac { reader, channels, shift, pending, pos } => {
+                pending.clear();
+                *pos = 0;
+                let Some(Ok(block)) = reader.blocks().next() else { return Some(false) };
+                for i in 0..block.len() as usize {
+                    for ch in 0..*channels {
+                        let s = block.channel(ch as u32)[i] >> *shift;
+                        pending.push(s.clamp(i16::MIN as i32, i16::MAX as i32) as i16);
+                    }
+                }
+                Some(true)
+            }
+            CdSource::Ogg { reader, pending, pos, .. } => {
+                pending.clear();
+                *pos = 0;
+                match reader.read_dec_packet_itl() {
+                    Ok(Some(packet)) => {
+                        pending.extend(packet);
+                        Some(true)
+                    }
+                    Ok(None) => Some(false),
+                    Err(e) => {
+                        eprintln!("cd: decode error: {e}");
+                        None
+                    }
+                }
+            }
+            _ => Some(false),
+        }
+    }
+
+    fn pull_memory(&mut self, out: &mut [i16]) -> bool {
+        let CdSource::Memory(data, pos) = self else { return false };
+        let mut filled = 0;
+        while filled + 1 < out.len() && *pos + 4 <= data.len() {
+            let d = &data[*pos..*pos + 4];
+            out[filled] = i16::from_le_bytes([d[0], d[1]]);
+            out[filled + 1] = i16::from_le_bytes([d[2], d[3]]);
+            filled += 2;
+            *pos += 4;
+        }
+        out[filled..].fill(0);
+        filled == out.len()
+    }
+
+    fn pull_raw(reader: &mut BufReader<File>, out: &mut [i16]) -> bool {
+        let mut filled = 0;
+        while filled + 1 < out.len() {
+            let mut frame = [0u8; 4];
+            if reader.read_exact(&mut frame).is_err() {
+                break;
+            }
+            out[filled] = i16::from_le_bytes([frame[0], frame[1]]);
+            out[filled + 1] = i16::from_le_bytes([frame[2], frame[3]]);
+            filled += 2;
+        }
+        out[filled..].fill(0);
+        filled == out.len()
+    }
 }
 
 #[derive(Default)]
 pub struct Mixer {
     pub voices: HashMap<u32, Voice>,
-    pub cd: Option<Cd>,
+    pub cd: Option<CdSource>,
     pub cd_volume: f32,
     pub volumes: Volumes,
 }
@@ -192,15 +381,13 @@ impl Mixer {
         }
         if let Some(cd) = self.cd.as_mut() {
             let gain = if self.cd_volume > 0.0 { self.cd_volume } else { 1.0 } * self.volumes.music as f32 / 100.0;
-            for i in 0..frames {
-                if cd.pos + 4 > cd.data.len() {
-                    self.cd = None;
-                    break;
-                }
-                let d = &cd.data[cd.pos..cd.pos + 4];
-                acc[i * 2] += i16::from_le_bytes([d[0], d[1]]) as f32 / 32768.0 * gain;
-                acc[i * 2 + 1] += i16::from_le_bytes([d[2], d[3]]) as f32 / 32768.0 * gain;
-                cd.pos += 4;
+            let mut track = vec![0i16; out.len()];
+            let more = cd.pull(&mut track);
+            for (a, s) in acc.iter_mut().zip(track) {
+                *a += s as f32 / 32768.0 * gain;
+            }
+            if !more {
+                self.cd = None;
             }
         }
         for (o, a) in out.iter_mut().zip(&acc) {
@@ -307,13 +494,35 @@ mod tests {
     fn cd_track_plays_with_volume_and_clears_at_the_end() {
         let mut mx = Mixer::default();
         let data: Vec<u8> = [16384i16, -16384, 16384, -16384].iter().flat_map(|s| s.to_le_bytes()).collect();
-        mx.cd = Some(Cd { data: Arc::new(data), pos: 0 });
+        mx.cd = Some(CdSource::Memory(Arc::new(data), 0));
         mx.cd_volume = 0.5;
         let mut out = [0i16; 6];
         mx.mix(&mut out);
         assert_eq!(out[..4], [8191, -8191, 8191, -8191]);
         assert_eq!(out[4..], [0, 0]);
         assert!(mx.cd.is_none());
+    }
+
+    #[test]
+    fn raw_track_streams_from_the_file() {
+        let dir = std::env::temp_dir().join(format!("rl-cd-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("track99.raw");
+        let data: Vec<u8> = [16384i16, -16384, 16384, -16384].iter().flat_map(|s| s.to_le_bytes()).collect();
+        std::fs::write(&path, &data).unwrap();
+
+        let mut mx = Mixer::default();
+        mx.cd_volume = 1.0;
+        mx.cd = Some(CdSource::raw(&path).unwrap());
+        let mut out = [0i16; 6];
+        mx.mix(&mut out);
+        assert_eq!(out[..4], [16383, -16383, 16383, -16383]);
+        assert_eq!(out[4..], [0, 0]);
+        assert!(mx.cd.is_none(), "the track is dropped at the end");
+
+        // The raw track's length is the file size.
+        assert_eq!(CdSource::file_ms(&path).unwrap(), data.len() as u64 * 1000 / 176_400);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -336,7 +545,7 @@ mod tests {
             mx.voices.clear();
         }
         let data: Vec<u8> = [16384i16, 16384].iter().flat_map(|s| s.to_le_bytes()).collect();
-        mx.cd = Some(Cd { data: Arc::new(data), pos: 0 });
+        mx.cd = Some(CdSource::Memory(Arc::new(data), 0));
         let mut out = [0i16; 2];
         mx.mix(&mut out);
         assert_eq!(out, [8191, 8191]);

@@ -3,8 +3,9 @@
 //! `rl-platform` hides the host backend behind [`App`] and [`run`]:
 //! - **Headless** ([`headless::run_headless`]): deterministic tick loop, scripted input (`RL_SCRIPT`),
 //!   PNG screenshots (`RL_SHOT`), and discarded or WAV audio (`RL_WAV`).
-//! - **Windowed** (added in `P1-02` / `P1-03`): `winit` + `wgpu`/`softbuffer` presentation and `cpal`
-//!   audio output.
+//! - **Windowed** (added in `P1-02`/`P1-04`): `winit` + `wgpu`/`softbuffer` presentation. Audio
+//!   output through `cpal` ([`audio::AudioDevice`]) is available now; the windowed backend
+//!   arrives with `P1-02`.
 
 pub mod audio;
 pub mod frame;
@@ -12,7 +13,7 @@ pub mod headless;
 pub mod input;
 pub mod window;
 
-pub use audio::{AudioFn, AudioOutput, AudioSink, AudioSource, DEFAULT_SAMPLE_RATE};
+pub use audio::{AudioDevice, AudioFn, AudioOutput, AudioSink, AudioSource, DEFAULT_SAMPLE_RATE};
 pub use frame::{Frame, RgbFrame, Sprite, write_png_rgb, write_png_rgba};
 pub use headless::{HeadlessConfig, HeadlessResult, ScriptAction, ScriptStep, parse_script, run_headless};
 pub use input::{Input, InputTracker, Key, KeyEvent, Modifiers, MouseButton, MouseEvent, vk_of};

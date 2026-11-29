@@ -1,5 +1,7 @@
 //! Audio output abstraction (`AudioSink`) that pulls interleaved stereo `i16`/`f32` samples from
-//! a mixer callback, and supports discarding or writing WAV files in headless mode.
+//! a mixer callback, and supports discarding or writing WAV files in headless mode. The real
+//! device output ([`AudioDevice`]) plays an [`AudioSource`] through cpal, resampling to the
+//! device's own rate.
 
 use std::{
     fs::File,
@@ -7,6 +9,8 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 /// Default sample rate expected by the mixer (`44100` Hz, interleaved stereo).
 pub const DEFAULT_SAMPLE_RATE: u32 = 44_100;
@@ -164,6 +168,182 @@ impl AudioSink {
     }
 }
 
+/// The default output device playing an [`AudioSource`]. The device runs at its own sample
+/// rate; the source's output is resampled to it by linear interpolation. Dropping the device
+/// stops playback.
+///
+/// Opening is best-effort: [`AudioDevice::open`] returns `None` when there is no device or it
+/// cannot be opened, and the caller continues silently.
+pub struct AudioDevice {
+    stream: cpal::Stream,
+    rate: u32,
+}
+
+impl AudioDevice {
+    /// Opens the default output device and starts playing `source` through it.
+    pub fn open(source: Box<dyn AudioSource>) -> Option<AudioDevice> {
+        let src_rate = source.sample_rate().max(1);
+        let host = cpal::default_host();
+        let device = host.default_output_device()?;
+        let config = device.default_output_config().ok()?;
+        let stream = open_stream(&device, &config, src_rate, source)?;
+        stream.play().ok()?;
+        Some(AudioDevice { stream, rate: config.sample_rate() })
+    }
+
+    /// The device's sample rate in Hz.
+    pub fn sample_rate(&self) -> u32 {
+        self.rate
+    }
+}
+
+/// Builds the stream in the device's format; a format we do not convert (24-bit and friends)
+/// falls back to a supported `f32`/`i16` configuration.
+fn open_stream(
+    device: &cpal::Device,
+    config: &cpal::SupportedStreamConfig,
+    src_rate: u32,
+    source: Box<dyn AudioSource>,
+) -> Option<cpal::Stream> {
+    let cfg: cpal::StreamConfig = config.clone().into();
+    match config.sample_format() {
+        cpal::SampleFormat::F32 => build_stream::<f32>(device, &cfg, src_rate, source),
+        cpal::SampleFormat::I16 => build_stream::<i16>(device, &cfg, src_rate, source),
+        cpal::SampleFormat::U16 => build_stream::<u16>(device, &cfg, src_rate, source),
+        cpal::SampleFormat::I8 => build_stream::<i8>(device, &cfg, src_rate, source),
+        cpal::SampleFormat::U8 => build_stream::<u8>(device, &cfg, src_rate, source),
+        cpal::SampleFormat::I32 => build_stream::<i32>(device, &cfg, src_rate, source),
+        cpal::SampleFormat::U32 => build_stream::<u32>(device, &cfg, src_rate, source),
+        cpal::SampleFormat::F64 => build_stream::<f64>(device, &cfg, src_rate, source),
+        _ => {
+            let fallback = device
+                .supported_output_configs()
+                .ok()?
+                .find(|r| matches!(r.sample_format(), cpal::SampleFormat::F32 | cpal::SampleFormat::I16))?;
+            let cfg: cpal::StreamConfig = fallback.with_max_sample_rate().into();
+            if fallback.sample_format() == cpal::SampleFormat::F32 {
+                build_stream::<f32>(device, &cfg, src_rate, source)
+            } else {
+                build_stream::<i16>(device, &cfg, src_rate, source)
+            }
+        }
+    }
+}
+
+fn build_stream<T>(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    src_rate: u32,
+    mut source: Box<dyn AudioSource>,
+) -> Option<cpal::Stream>
+where
+    T: cpal::SizedSample + cpal::FromSample<f32>,
+{
+    let mut state = StreamState::new(src_rate, config.sample_rate, config.channels as usize);
+    device
+        .build_output_stream::<T, _, _>(
+            *config,
+            move |data: &mut [T], _| state.fill(&mut *source, data),
+            |err| eprintln!("audio: {err}"),
+            None,
+        )
+        .map_err(|e| eprintln!("audio: cannot open the stream: {e}"))
+        .ok()
+}
+
+/// Per-stream state: the resampler plus the scratch for channel and format mapping.
+struct StreamState {
+    resampler: Resampler,
+    channels: usize,
+    stereo: Vec<i16>,
+}
+
+impl StreamState {
+    fn new(src_rate: u32, dst_rate: u32, channels: usize) -> StreamState {
+        StreamState { resampler: Resampler::new(src_rate, dst_rate), channels: channels.max(1), stereo: Vec::new() }
+    }
+
+    /// Fills the device buffer: stereo frames resampled to the device rate, then mapped to the
+    /// device's channel count (mono gets the average, extra channels get silence) and sample type.
+    fn fill<T: cpal::Sample + cpal::FromSample<f32>>(&mut self, source: &mut dyn AudioSource, data: &mut [T]) {
+        let frames = data.len() / self.channels;
+        self.stereo.clear();
+        self.stereo.resize(frames * 2, 0);
+        self.resampler.resample(source, &mut self.stereo);
+        for (i, frame) in self.stereo.chunks_exact(2).enumerate() {
+            let (l, r) = (frame[0], frame[1]);
+            let mid = ((l as i32 + r as i32) / 2) as i16;
+            for c in 0..self.channels {
+                let v = match c {
+                    0 if self.channels == 1 => mid,
+                    0 => l,
+                    1 => r,
+                    _ => 0,
+                };
+                data[i * self.channels + c] = T::from_sample(v as f32 / 32768.0);
+            }
+        }
+    }
+}
+
+/// Linear resampler between two interleaved-stereo `i16` rates. The output position is tracked
+/// exactly, in `1/dst_rate` fractions of a source frame, so it cannot drift.
+struct Resampler {
+    src: u64,
+    dst: u64,
+    /// Output-frame position in source frames, scaled by `dst`.
+    pos: u64,
+    /// Source index of `buf[0]`; the buffer keeps one frame of history for interpolation.
+    base: u64,
+    /// Pulled source frames, interleaved stereo, starting at `base`.
+    buf: Vec<i16>,
+}
+
+impl Resampler {
+    fn new(src_rate: u32, dst_rate: u32) -> Resampler {
+        Resampler { src: src_rate.max(1) as u64, dst: dst_rate.max(1) as u64, pos: 0, base: 0, buf: Vec::new() }
+    }
+
+    /// Fills `out` (interleaved stereo at the destination rate) from `source`.
+    fn resample(&mut self, source: &mut dyn AudioSource, out: &mut [i16]) {
+        let frames = out.len() / 2;
+        if frames == 0 {
+            return;
+        }
+        // Source frames up to `last + 1` feed this buffer; `keep` below leaves one frame of
+        // history, so the next buffer's frames are never pulled twice.
+        let last = (self.pos + (frames as u64 - 1) * self.src) / self.dst + 1;
+        let have = self.base + (self.buf.len() / 2) as u64;
+        let missing = (last + 1).saturating_sub(have);
+        if missing > 0 {
+            let at = self.buf.len();
+            self.buf.resize(at + missing as usize * 2, 0);
+            source.mix_i16(&mut self.buf[at..]);
+        }
+        for i in 0..frames {
+            let t = self.pos / self.dst;
+            let f = (self.pos % self.dst) as f32 / self.dst as f32;
+            let (a, b) = (self.frame(t), self.frame(t + 1));
+            let mix = |a: i16, b: i16| (a as f32 + (b as i32 - a as i32) as f32 * f).round() as i16;
+            out[2 * i] = mix(a[0], b[0]);
+            out[2 * i + 1] = mix(a[1], b[1]);
+            self.pos += self.src;
+        }
+        // Keep one frame of history before the next buffer's first frame.
+        let keep = (self.pos / self.dst).max(1) - 1;
+        let drop = (keep - self.base) as usize;
+        if drop > 0 {
+            self.buf.drain(..drop * 2);
+            self.base = keep;
+        }
+    }
+
+    fn frame(&self, idx: u64) -> [i16; 2] {
+        let at = (idx - self.base) as usize * 2;
+        [self.buf[at], self.buf[at + 1]]
+    }
+}
+
 struct WavWriter {
     file: BufWriter<File>,
     data_bytes: u32,
@@ -282,5 +462,104 @@ mod tests {
         assert_eq!(sink.frames_pulled(), 4 + 1470);
         sink.step_duration(Duration::from_millis(100));
         assert_eq!(sink.frames_pulled(), 4 + 1470 + 4410);
+    }
+
+    /// A source that cycles through a fixed interleaved-stereo sequence.
+    fn seq_source(seq: &[i16], rate: u32) -> AudioFn<impl FnMut(&mut [i16]) + Send> {
+        let seq = seq.to_vec();
+        let mut at = 0usize;
+        AudioFn::new(rate, move |out| {
+            for s in out.iter_mut() {
+                *s = seq[at];
+                at = (at + 1) % seq.len();
+            }
+        })
+    }
+
+    #[test]
+    fn equal_rates_pass_the_source_through_exactly() {
+        let mut r = Resampler::new(44_100, 44_100);
+        let mut src = seq_source(&[100, -100, 200, -200, 300, -300], 44_100);
+        let mut out = [0i16; 2 * 101];
+        r.resample(&mut src, &mut out);
+        assert_eq!(out[..6], [100, -100, 200, -200, 300, -300]);
+        // Continue in odd chunk sizes: the history logic must not drop or repeat a frame.
+        let mut rest = Vec::new();
+        for len in [1, 3, 2, 7, 5] {
+            let mut chunk = [0i16; 2 * 7];
+            let chunk = &mut chunk[..2 * len];
+            r.resample(&mut src, chunk);
+            rest.extend_from_slice(chunk);
+        }
+        let want: Vec<i16> = (0..18).map(|i| [100, -100, 200, -200, 300, -300][i % 6]).collect();
+        assert_eq!(rest, want);
+    }
+
+    #[test]
+    fn upsampling_interpolates_and_downsampling_decimates() {
+        // 44.1k -> 88.2k: positions 0, 0.5, 1.0, 1.5 over frames [0, 1000] give 0, 500, 1000, 500.
+        let mut r = Resampler::new(44_100, 88_200);
+        let mut src = seq_source(&[0, 0, 1000, 1000], 44_100);
+        let mut out = [0i16; 8];
+        r.resample(&mut src, &mut out);
+        assert_eq!(out, [0, 0, 500, 500, 1000, 1000, 500, 500]);
+
+        // 88.2k -> 44.1k: every second source frame, exactly, no drift.
+        let mut r = Resampler::new(88_200, 44_100);
+        let mut src = seq_source(&[0, 0, 100, 100, 200, 200, 300, 300], 88_200);
+        let mut out = [0i16; 2 * 50];
+        r.resample(&mut src, &mut out);
+        let want: Vec<i16> = (0..50).map(|i| [0, 0, 200, 200][i % 4]).collect();
+        assert_eq!(out.to_vec(), want);
+    }
+
+    #[test]
+    fn odd_chunk_boundaries_match_one_shot_resampling() {
+        let run = |chunks: &[usize]| -> Vec<i16> {
+            let mut r = Resampler::new(22_050, 48_000);
+            let mut src = seq_source(&[1234, -567, 890, -12, 3456, -789], 22_050);
+            let mut all = Vec::new();
+            for &n in chunks {
+                let mut chunk = vec![0i16; 2 * n];
+                r.resample(&mut src, &mut chunk);
+                all.extend_from_slice(&chunk);
+            }
+            all
+        };
+        let one_shot = run(&[97]);
+        let chunked = run(&[7, 11, 3, 23, 5, 1, 47]);
+        assert_eq!(one_shot, chunked);
+    }
+
+    #[test]
+    fn stream_state_maps_stereo_to_the_device_layout() {
+        // Stereo i16 device at the source's rate: identity.
+        let mut state = StreamState::new(44_100, 44_100, 2);
+        let mut src = seq_source(&[16384, -16384, 8192, -8192], 44_100);
+        let mut data = [0i16; 8];
+        state.fill(&mut src, &mut data);
+        assert_eq!(data, [16384, -16384, 8192, -8192, 16384, -16384, 8192, -8192]);
+
+        // Mono f32 device: the average of both sides, as f32.
+        let mut state = StreamState::new(44_100, 44_100, 1);
+        let mut src = seq_source(&[16384, -8192, 16384, -8192], 44_100);
+        let mut data = [0f32; 3];
+        state.fill(&mut src, &mut data);
+        assert_eq!(data, [4096.0 / 32768.0; 3]);
+
+        // 5.1 device: front pair carries the audio, the rest is silent.
+        let mut state = StreamState::new(44_100, 44_100, 6);
+        let mut src = seq_source(&[100, -100, 200, -200], 44_100);
+        let mut data = [7i32; 12];
+        state.fill(&mut src, &mut data);
+        assert_eq!(&data[..6], &[100 << 16, -100 << 16, 200 << 16, -200 << 16, 0, 0]);
+        assert_eq!(&data[6..], &[0; 6]);
+    }
+
+    #[test]
+    fn opening_a_device_without_one_is_not_an_error() {
+        // Best-effort: with no audio hardware this returns `None`; with a device it opens and
+        // plays a moment of silence. Either way it must not panic.
+        let _ = AudioDevice::open(Box::new(AudioFn::new(44_100, |out| out.fill(0))));
     }
 }
