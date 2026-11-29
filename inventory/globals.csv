@@ -1,4 +1,9 @@
 addr,size,name,type,notes,source,refs
+0x495bc4,2,map_entry_count,u16,number of four-byte entries at map_entries_ptr,P3-001,r=1 w=0
+0x495be0,8,selected_building,u16[4],selected building id per clan; 0xffff for none,P3-001,r=2 w=3
+0x495bf8,2,terrain_markers,u8[2],terrain byte values used by connection and adjacency scans,P3-001,r=5 w=0
+0x495c04,0x188,building_sequence_tables,variable-length byte sequences,per-type sequence bases selected by 0x41ab5c,P3-001,r=1 w=0
+0x495d8c,,building_types,0x34 bytes per type,"+0 width u16, +2 height u16, +4 build time u16, +0xc/+0xe/+0x10 words",P3-001,r=9 w=0
 0x495d90,,building_build_time,u16 @ type*0x34,build progress target per building type,re/DEBUG.md,r=7 w=1
 0x4965ae,0x514,unit_stats,26 x 0x32 records,"from RISING.INI; recruit time at +0; BLINDAGE byte at +0xb (never read, C01)",re/DEBUG.md re/FORMATS.md,r=26 w=1
 0x496fe4,1,campaign_mission,u8,"mission number, 1-based during play; --mission sets it to N-1 before winning mission 1",re/DEBUG.md re/AI.md,r=9 w=3
@@ -10,9 +15,22 @@ addr,size,name,type,notes,source,refs
 0x4984f8,,ai_building_groups,,group -> building types,re/AI.md,r=1 w=0
 0x498c24,,ai_build_templates,ptr[personality],build template tables,re/AI.md,r=2 w=0
 0x498cf4,,ai_unit_values,u16 per unit type,army strength values (ValeurUniteType),re/AI.md,r=16 w=0
-0x49a0c8,0x43a10,buildings,1000 x 0x114 records,"+2 tile (y<<8|x), +4 owner (200 = under construction), +5 state, +8 type, +0xa progress u16, +0x74 training active, +0x7a queue, +0x8c training progress",re/DEBUG.md,r=214 w=8
+0x49a018,4,view_limits,u16[2],limits used to initialise view_rect coordinates 1 and 3,P3-001,r=1 w=0
+0x49a01c,8,view_rect,u16[4],four current map-view coordinates,P3-001,r=3 w=4
+0x49a02c,8,saved_view_rect,u16[4],saved copy of the four map-view coordinates,P3-001,r=2 w=2
+0x49a050,4,map_entries_ptr,ptr,four-byte entries cleared by 0x40fa38,P3-001,r=1 w=0
+0x49a070,88,building_counts,u8[4*22],building count indexed clan*22+type,P3-001,r=4 w=4
+0x49a0c8,0x43a10,buildings,1000 x 0x114 records,"+0 slot flag, +2 tile (y<<8|x), +4 owner (200 = under construction), +5 state, +6 alternate progress u16, +8 type, +0xa progress u16, +0x74 training active, +0x75/+0x76 bytes, +0x78 word, +0x7a queue, +0x7b byte, +0x7c scan axis, +0x7e/+0x80/+0x82/+0x84/+0x86 words, +0x8a/+0x8b bytes, +0x8c training progress, +0x90 byte",re/DEBUG.md P3-001,r=214 w=8
+0x4dd6e8,,building_table_4dd6e8,strided entries,entry stride 0x68 and group stride 0x8f0 in 0x41c734,P3-001,r=1 w=0
+0x4dfad4,88,building_type_enabled,u8[4*22],per-clan/type byte set to one by 0x418ad3,P3-001,r=0 w=1
 0x4dfb2c,24,storage,6 bytes per clan,"+0 storage count u16, +2 capacity per storage u16, +4 fill level u8 in sevenths (0x4235bd)",re/THIEF.md,r=23 w=18
+0x4dfb4c,4,type_18_counts,u8[4],per-clan count of building type 0x12,P3-001,r=0 w=1
+0x4dfb64,26,type_11_table,u8[26],byte table selected by 0x418b8a for type 0x0b,P3-001,r=1 w=0
+0x4dfb7e,1,type_11_value,u8,single value selected by 0x418b8a for type 0x0b,P3-001,r=1 w=0
+0x4dfb80,26,type_10_table,u8[26],byte table selected by 0x418b8a for type 0x0a,P3-001,r=1 w=0
+0x4dfb9a,1,type_10_value,u8,single value selected by 0x418b8a for type 0x0a,P3-001,r=1 w=0
 0x4e061c,,objective_done_ticks,u16?,ticks on which objectives held; 100 -> end screen,re/OBJECTIVES.md,r=1 w=2
+0x4e0f38,4,tile_buildings_ptr,ptr,word per tile; 0x8000 present and bits 5..14 building id,P3-001,r=3 w=0
 0x4e19a0,4,units_ptr,ptr,"-> unit records 0x114 bytes, slot 0 unused; +0 owner, +1 type, +2 state, +8/+0x7c/+0x7e tile, +0xc0 steal target, +0xc4 steal kind",re/DEBUG.md re/THIEF.md,r=313 w=1
 0x4e19bc,4,steal_counter,u8[4],"per clan, 50 at map load; saved",re/THIEF.md,r=5 w=3
 0x4e1a38,2,other_units_alive,u16,,re/OBJECTIVES.md,r=3 w=5
@@ -24,6 +42,7 @@ addr,size,name,type,notes,source,refs
 0x4e2948,,trade_value,,gift/trade amount; /5 applied to attitude,re/AI.md,r=5 w=3
 0x4e2ea8,0x80,stockpile,8-byte entries [clan*4+kind],"+0 theft floor w, +2 amount (cap 9999); kind 0 metal scraps, 1 food, 2 stone",re/DEBUG.md re/THIEF.md,r=18 w=7
 0x4e2f78,1,screen_id,u8,"current screen (0x12 in game, 0x13 end of mission)",re/DEBUG.md,r=4 w=4
+0x507d74,4,terrain_map_ptr,ptr,byte terrain map indexed by tile,P3-001,r=4 w=0
 0x507d88,,fog_maps,ptr per clan?,bit 0x10 = not revealed,re/OBJECTIVES.md,r=14 w=1
 0x5080a8,4,players_ptr,ptr,"-> player records 0x14 bytes: +1 controller (0 none, 1 human, 2 AI), +6 ally mask u8 (bit per clan, one-sided), +0xc attitude i16[4]",re/AI.md,r=21 w=1
 0x5080f4,64,research_state,16 bytes per clan,"+0..3 level per area, +4 current area, +8 progress (double)",re/AI.md,r=10 w=1
@@ -33,6 +52,7 @@ addr,size,name,type,notes,source,refs
 0x50844c,360,research_civil,30 x 12 bytes,,re/DEBUG.md,r=0 w=1
 0x5085b4,360,research_religion,30 x 12 bytes,,re/DEBUG.md,r=0 w=1
 0x50871c,4,discoveries_this_mission,u8[4],lab discoveries only (not thefts),re/AI.md,r=5 w=4
+0x508f6c,4,record_field,u32,dword copied from record+4 by 0x418590,P3-001,r=0 w=1
 0x508f7c,4,tick_counter,u32,30 per second at 1x,re/DEBUG.md re/AI.md,r=53 w=3
 0x50a9d0,96,wave_timers,8 x 12 bytes,"tile, level mask, interval, current level, last time",re/AI.md,r=5 w=1
 0x50ae80,4,monster_queue_count,u32,capped at 16 (F04),re/AI.md,r=5 w=3

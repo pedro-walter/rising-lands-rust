@@ -9,6 +9,7 @@
 
 pub mod buildings;
 pub mod economy;
+pub mod map;
 pub mod objectives;
 pub mod players;
 pub mod research;

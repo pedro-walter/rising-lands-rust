@@ -17,11 +17,11 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x402ee9,game,763,0x402ee9-0x4031e4,69,2,1,0x40f519 0x41a5b8 0x45b247 0x45bcb0 0x45c455,,0,,"edx, ebx, ecx",0,eax edx ebx ecx,,0x495d90 0x49a0c8 0x508724 0x508726 0x508f7c,,,todo,,,,
 0x40323c,game,19351,0x40323c-0x407dd3,2430,1,1,0x41a940 0x45b247,,0,,"eax, edx, ebx, ecx, stack0",4,eax edx ebx ecx,,0x508f80,,,todo,,,,
 0x407dd3,game,30408,0x407dd3-0x40f49b,2026,13,1,0x4020ec 0x4022c8 0x402864 0x4029d0 0x402da2 0x402ee9 0x40323c 0x40f4b7 0x40f4e8 0x40f519 0x41a08c 0x41a4f4 0x41a5b8 0x41a6ec 0x41a8e5 0x41b54a 0x420c7c 0x45841b 0x45b247 0x45ba23 0x45bcb0 0x45c455 0x4766d6,,0,,"eax, edx, ebx, esi, edi",0,eax edx ebx,,0x495be0 0x495bf8 0x495bf9 0x496ac4 0x49a0c8 0x49a0cc 0x49a0cd 0x49a1d8 0x4dfb30 0x4e0f38 0x4e1c18 0x4e1d18 0x507d70 0x507d74 0x508041 0x508724 0x508726 0x508f7c 0x508f80 0x508f84,0x4e1d18,,todo,,,,
-0x40f49b,game,1,0x40f49b-0x40f49c,7,0,1,,,0,,-,0,,,,,,wip,P3-001,,,
-0x40f49c,game,27,0x40f49c-0x40f4b7,9,0,0,,,0,,-> eax,0,,no-known-caller,0x49a018 0x49a01a,0x49a01e 0x49a022,,wip,P3-001,,,
-0x40f4b7,game,49,0x40f4b7-0x40f4e8,11,0,2,,,0,,-,0,eax,,0x49a01c 0x49a01e 0x49a020 0x49a022,0x49a02c 0x49a02e 0x49a030 0x49a032,,wip,P3-001,,,
-0x40f4e8,game,49,0x40f4e8-0x40f519,11,0,5,,,0,,-,0,eax,,0x49a02c 0x49a02e 0x49a030 0x49a032,0x49a01c 0x49a01e 0x49a020 0x49a022,,wip,P3-001,,,
-0x40f519,game,28,0x40f519-0x40f535,14,0,10,,,0,,"eax, edx, ebx, ecx",0,,,,0x49a01c 0x49a01e 0x49a020 0x49a022,,wip,P3-001,,,
+0x40f49b,game,1,0x40f49b-0x40f49c,7,0,1,,,0,,-,0,,,,,map,verified,P3-001,map_noop,map::noop,empty map setup hook
+0x40f49c,game,27,0x40f49c-0x40f4b7,9,0,0,,,0,,-> eax,0,,no-known-caller,0x49a018 0x49a01a,0x49a01e 0x49a022,map,verified,P3-001,map_init_view,map::init_view,initialises view coordinates 1 and 3 from the limits less one
+0x40f4b7,game,49,0x40f4b7-0x40f4e8,11,0,2,,,0,,-,0,eax,,0x49a01c 0x49a01e 0x49a020 0x49a022,0x49a02c 0x49a02e 0x49a030 0x49a032,map,verified,P3-001,map_save_view,map::save_view,saves the four current view coordinates
+0x40f4e8,game,49,0x40f4e8-0x40f519,11,0,5,,,0,,-,0,eax,,0x49a02c 0x49a02e 0x49a030 0x49a032,0x49a01c 0x49a01e 0x49a020 0x49a022,map,verified,P3-001,map_restore_view,map::restore_view,restores the four saved view coordinates
+0x40f519,game,28,0x40f519-0x40f535,14,0,10,,,0,,"eax, edx, ebx, ecx",0,,,,0x49a01c 0x49a01e 0x49a020 0x49a022,map,verified,P3-001,map_set_view,map::set_view,sets the four current view coordinates from AX DX BX CX
 0x40f535,game,35,0x40f535-0x40f558,8,3,0,0x48c3b0,,0,,-> eax,0,,no-known-caller,0x49a01a 0x4e17a0 0x508f70,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x40f558,game,49,0x40f558-0x40f589,13,4,1,0x43f50b 0x467ea6,,0,,eax,0,eax,,,0x49a038 0x49a03c,,todo,,,,
 0x40f589,game,64,0x40f589-0x40f5c9,16,1,1,0x43f68c 0x467ecb,,0,,-,0,eax,,0x49a038 0x49a03c,0x49a038 0x49a03c,,todo,,,,
@@ -34,7 +34,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x40f8aa,game,366,0x40f8aa-0x40fa18,75,6,1,0x45a218 0x478a18 0x48c38b,,0,,"eax, edx",0,eax edx,,0x49620a 0x49620c 0x49a018 0x49a01a 0x4e060c 0x4e0610 0x508726,0x49a018 0x49a01a 0x49a041,,todo,,,,
 0x40fa18,game,22,0x40fa18-0x40fa2e,8,1,1,0x467ea6,,0,,-,0,eax,,0x495bc4,0x49a050,,todo,,,,
 0x40fa2e,game,10,0x40fa2e-0x40fa38,8,1,1,0x467ecb,,0,,-,0,eax,import,0x49a050,,,todo,,,,
-0x40fa38,game,58,0x40fa38-0x40fa72,16,0,2,,,0,,-,0,eax,,0x495bc4 0x49a050,,,wip,P3-001,,,
+0x40fa38,game,58,0x40fa38-0x40fa72,16,0,2,,,0,,-,0,eax,,0x495bc4 0x49a050,,map,verified,P3-001,map_clear_entries,map::clear_entries,clears the word and two bytes in each four-byte map entry
 0x40fa72,game,110,0x40fa72-0x40fae0,16,0,0,,,0,,"eax, edx, ebx -> eax",0,edx ebx,no-known-caller,0x495bc4 0x49a04e 0x49a050,0x49a04e,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x40fae0,game,71,0x40fae0-0x40fb27,22,0,0,,,0,,"eax, edx, ebx -> eax",0,edx ebx,no-known-caller,0x495bc4 0x49a050,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x40fb27,game,26,0x40fb27-0x40fb41,11,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x507d78,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -59,7 +59,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x410b40,game,103,0x410b40-0x410ba7,13,1,0,0x44828b 0x45b247,,0,,"eax, edx, ebx -> eax",0,edx ebx,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x410ba7,game,61,0x410ba7-0x410be4,19,0,0,,,0,,eax -> eax,0,,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x410be4,game,895,0x410be4-0x410f63,91,5,4,0x41087e 0x410a2c 0x441108 0x442045 0x4422b0 0x442c34 0x44828b 0x44f9a6 0x45b247 0x45c455,,0,,"eax, edx, ebx",0,eax edx ebx,,0x4e19a0 0x508041 0x508f7c,,,todo,,,,
-0x410fcc,game,243,0x410fcc-0x4110bf,113,0,8,,,0,,"eax, edx, ebx",0,eax,,,,,wip,P3-001,,,
+0x410fcc,game,243,0x410fcc-0x4110bf,113,0,8,,,0,,"eax, edx, ebx",0,eax,,,,map,verified,P3-001,map_subtract_sprite_offset,map::subtract_sprite_offset,subtracts a building-type sprite anchor from two pointed-to words
 0x4110bf,game,136,0x4110bf-0x411147,23,2,0,0x442045 0x45b796 0x45bcb0,,0,,"edx, ebx, ecx -> eax",0,edx ebx ecx,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x411147,game,3926,0x411147-0x41209d,568,2,5,0x410fcc 0x440e31 0x44106c 0x442025 0x442045 0x448270 0x44828b 0x44fffe 0x45002e 0x450054 0x45b247 0x45ba23 0x45bcb0 0x45c455,,0,,"eax, edx, ebx, ecx",0,eax edx ebx ecx,,0x4e1c18 0x4e1d18 0x508f7c,0x4e1d18,,todo,,,,
 0x41209d,game,568,0x41209d-0x4122d5,39,2,1,0x442045 0x45b247 0x45b796 0x45c455,,0,,"eax, edx, ebx",0,eax edx ebx,,0x4e19a0 0x508f7c,,,todo,,,,
@@ -68,7 +68,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x41374c,game,3401,0x41374c-0x414495,216,6,1,0x410be4 0x410fcc 0x411147 0x440e11 0x44106c 0x4422b0 0x442c34 0x44f9a6 0x45b247 0x45b796 0x45c455,,0,,"eax, edx, ebx",0,eax edx ebx,,0x496ac2 0x4e19a0 0x508041 0x508720 0x508722 0x508724 0x508726 0x508f7c 0x508f8f,,,todo,,,,
 0x414495,game,1525,0x414495-0x414a8a,156,6,1,0x410be4 0x410fcc 0x411147 0x44106c 0x4422b0 0x442c34 0x4470b9 0x44f9a6 0x45b247 0x45b796 0x45c455,,0,,"eax, edx, ebx",0,eax edx ebx,,0x496ac2 0x4e19a0 0x508041 0x508720 0x508722 0x508724 0x508726 0x508f7c 0x508f8f,,,todo,,,,
 0x414a8a,game,2572,0x414a8a-0x415496,262,6,1,0x410be4 0x410fcc 0x411147 0x41aee2 0x44106c 0x4422b0 0x442c34 0x4470b9 0x44f9a6 0x45b247 0x45b796 0x45c455,,0,,"eax, edx, ebx",0,eax edx ebx,,0x496ac2 0x4e19a0 0x508041 0x508720 0x508722 0x508724 0x508726 0x508f7c 0x508f8f,,,todo,,,,
-0x415496,game,260,0x415496-0x41559a,63,0,1,,,0,,eax -> eax,0,,,,,,wip,P3-001,,,
+0x415496,game,260,0x415496-0x41559a,63,0,1,,,0,,eax -> eax,0,,,,,buildings,verified,P3-001,buildings_sprite_base,buildings::sprite_base,sprite sequence base for a building type
 0x41559a,game,901,0x41559a-0x41591f,113,3,1,0x410fcc 0x411147 0x415496 0x442025 0x442045 0x45b796 0x45bcb0,,0,,"eax, edx, ebx",0,eax edx ebx,,0x4e19a0,,,todo,,,,
 0x41591f,game,312,0x41591f-0x415a57,93,7,1,0x412390 0x41374c 0x414495 0x414a8a 0x41559a 0x442025,,0,,"eax, edx, ebx",0,eax edx ebx,,0x4e19a0,,,todo,,,,
 0x415acf,game,3485,0x410b38-0x410b40 0x415acf-0x416864,30,2,1,0x45b247 0x45b796 0x45ba23 0x4766f0 0x47693a,,0,,"eax, edx, ebx",0,eax edx ebx,,0x4e1c18 0x4e1d18 0x507d74 0x507dac 0x508041,0x4e1d18,,todo,,,,
@@ -87,7 +87,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x418188,game,20,0x418188-0x41819c,16,24,1,0x474beb,,0,,-,0,eax,,,0x49a058,,todo,,,,
 0x41819c,game,5,0x41819c-0x4181a1,12,4,1,0x474f8c,,0,,-,0,eax,,,,,todo,,thunk_FUN_00474f8c,,
 0x4181a1,game,1004,0x4181a1-0x41858d,172,22,0,0x40f519 0x40f645 0x42c3b0 0x43ee21 0x46a01b 0x471830,,0,BeginPaint DefWindowProcA EndPaint PostQuitMessage,"stack0, stack1, stack2, stack3 -> eax",16,edx ecx,import no-known-caller,0x497285 0x49a018 0x49a05b 0x4e2f78 0x508724 0x508726 0x508f8d 0x508f90 0x5099aa 0x523278 0x523280 0x523288 0x5232bc,0x497284 0x497285 0x49a058 0x49a05a 0x49a05b 0x4e05a2 0x508f90 0x508f91 0x508f92 0x5099a8 0x5099aa 0x5099ae 0x5099af 0x5099b0 0x5099b1 0x5099b2,,todo,,,,
-0x418590,game,9,0x418590-0x418599,10,0,2,,,0,,eax,0,eax,,,0x508f6c,,wip,P3-001,,,
+0x418590,game,9,0x418590-0x418599,10,0,2,,,0,,eax,0,eax,,,0x508f6c,map,verified,P3-001,map_set_record_field,map::set_record_field,copies the dword at record+4 to 0x508f6c
 0x418599,game,89,0x418599-0x4185f2,26,19,0,0x458461 0x467ea6,,0,,-> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4185f2,game,41,0x4185f2-0x41861b,17,1,0,0x467ea6,,0,,"eax, edx, ebx, ecx -> eax",0,edx,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x41861b,game,42,0x41861b-0x418645,16,1,0,0x467ea6,,0,,eax -> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -97,25 +97,25 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x4189c2,game,36,0x4189c2-0x4189e6,17,1,0,0x467ecb,,0,,eax -> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4189e6,game,44,0x4189e6-0x418a12,19,1,0,0x467ecb,,0,,"eax, edx -> eax",0,edx,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x418a12,game,103,0x4189bc-0x4189c2 0x418a12-0x418a73,35,1,2,0x467ecb,,0,,eax,0,eax,,,,,todo,,,,
-0x418a74,game,31,0x418a74-0x418a93,9,0,18,,,0,,eax -> eax,0,,,0x49a0c8,,,wip,P3-001,,,
+0x418a74,game,31,0x418a74-0x418a93,9,0,18,,,0,,eax -> eax,0,,,0x49a0c8,,buildings,verified,P3-001,buildings_field_0c_addr,buildings::field_0c_addr,address of building record field +0x0c
 0x418a93,game,64,0x418a93-0x418ad3,15,1,4,0x42c3b0,,0,,"eax, edx -> eax",0,edx,,0x4dfad4,,,todo,,,,
-0x418ad3,game,33,0x418ad3-0x418af4,10,0,1,,,0,,"eax, edx",0,eax edx,,,0x4dfad4,,wip,P3-001,,,
+0x418ad3,game,33,0x418ad3-0x418af4,10,0,1,,,0,,"eax, edx",0,eax edx,,,0x4dfad4,buildings,verified,P3-001,buildings_enable_type,buildings::enable_type,sets the per-clan building-type byte to one
 0x418af4,game,3,0x418af4-0x418af7,7,0,0,,,0,,eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x418af7,game,30,0x418af7-0x418b15,9,0,1,,,0,,eax -> eax,0,,,0x495d8c,,,wip,P3-001,,,
+0x418af7,game,30,0x418af7-0x418b15,9,0,1,,,0,,eax -> eax,0,,,0x495d8c,,buildings,verified,P3-001,buildings_type_field_13_addr,buildings::type_field_13_addr,address of building-type field +0x13
 0x418b15,game,45,0x418b15-0x418b42,15,0,0,,,0,,-> eax,0,,no-known-caller,,0x49a075,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x418b8a,game,85,0x418b42-0x418b97,36,0,2,,,0,,"eax, edx, ebx -> eax",0,,,0x4dfb64 0x4dfb7e 0x4dfb80 0x4dfb9a,,,wip,P3-001,,,
+0x418b8a,game,85,0x418b42-0x418b97,36,0,2,,,0,,"eax, edx, ebx -> eax",0,,,0x4dfb64 0x4dfb7e 0x4dfb80 0x4dfb9a,,buildings,ported,P3-001,buildings_type_value_reg,buildings::type_value_reg,unverified: no standard-scenario calls; reads type 0x0a/0x0b tables or single values
 0x418b97,game,217,0x418b97-0x418c70,40,11,1,0x48c41c,,0,GetPrivateProfileStringA,eax,0,eax,import,0x494260 0x494261 0x494267 0x495d8c 0x508f94 0x5231b0,0x4dfb64 0x4dfb80,,todo,,,,
 0x418c70,game,557,0x418c68-0x418e95,51,12,1,0x418b97,,0,GetPrivateProfileIntA GetPrivateProfileStringA,-,0,eax,import,0x49426a 0x49427b 0x494286 0x494290 0x494295 0x4942a3 0x4942aa 0x4942b9 0x4942c0 0x4942ce 0x4942d5 0x4942e4 0x4942eb 0x4942f5 0x4942fc 0x49430d 0x494314 0x494325 0x49432c 0x49433f 0x494346 0x49435d 0x494364 0x494377 0x49437e 0x494394 0x495d8c 0x508f94 0x5231ac 0x5231b0,0x495bf0 0x495bf2 0x495bf4 0x495bf6 0x495bfa 0x495bfc 0x495bfe 0x495c00 0x495d90 0x495d98 0x495d9a 0x496f90 0x496f92 0x4973ea,,todo,,,,
 0x418e95,game,505,0x418e95-0x41908e,77,13,1,0x418c70 0x41db1e 0x44710b,,0,,-,0,eax,,0x4dd6e8,0x49a070 0x49a0c8 0x49a0ca 0x49a0cc 0x49a0cd 0x49a0ce 0x49a0d0 0x49a0d2 0x49a13c 0x49a13d 0x49a13e 0x49a140 0x49a142 0x49a143 0x49a144 0x49a146 0x49a148 0x49a14a 0x49a14c 0x49a14e 0x49a150 0x49a152 0x49a153 0x49a154 0x49a158 0x49a18a 0x49a18c 0x49a18e 0x49a190 0x49a1c8 0x49a1cc 0x49a1d0 0x49a1d8 0x4dfb2c 0x4dfb2e 0x4dfb30 0x4dfb48 0x4dfb4c 0x4dfb54 0x4dfb58 0x4dfb5c,,todo,,,,
 0x41908e,game,136,0x41908e-0x419112 0x41db20-0x41db24,27,0,0,,,0,,eax -> eax,0,,no-known-caller,0x49a070 0x49a0c8,0x49a070,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x419112,game,183,0x419112-0x4191c9,30,1,3,0x41db1e,,0,,-,0,eax,,0x49a070 0x49a073 0x49a082 0x49a0c8,0x49a070 0x4dfb2c 0x4dfb4c,,wip,P3-001,,,
-0x4191c9,game,52,0x4191c9-0x4191fd,13,0,1,,,0,,eax -> eax,0,,,0x49a0c8,,,wip,P3-001,,,
+0x419112,game,183,0x419112-0x4191c9,30,1,3,0x41db1e,,0,,-,0,eax,,0x49a070 0x49a073 0x49a082 0x49a0c8,0x49a070 0x4dfb2c 0x4dfb4c,buildings,verified,P3-001,buildings_refresh_counts,buildings::refresh_counts,rebuilds per-clan building counts and copies storage and type-18 counts
+0x4191c9,game,52,0x4191c9-0x4191fd,13,0,1,,,0,,eax -> eax,0,,,0x49a0c8,,buildings,ported,P3-001,buildings_is_type_3_or_4,buildings::is_type_3_or_4,unverified: no standard-scenario calls; whether a building has type three or four
 0x4191fd,game,54,0x4191fd-0x419233,14,0,0,,,0,,eax -> eax,0,,no-known-caller,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x419233,game,284,0x419233-0x41934f,40,3,2,0x476968 0x476adc,,0,,"eax, edx, ebx",0,eax edx ebx,,0x495d8c 0x495d8e 0x49a0c8,,,todo,,,,
 0x41934f,game,42,0x41934f-0x419379,9,0,0,,,0,,eax -> eax,0,,no-known-caller,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x419379,game,51,0x419379-0x4193ac,13,0,0,,,0,,eax -> eax,0,,no-known-caller,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4193ac,game,40,0x4193ac-0x4193d4,11,0,0,,,0,,eax -> eax,0,,no-known-caller,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x4193d4,game,510,0x4193d4-0x4195ca 0x41c87f-0x41c887,97,0,2,,,0,,"eax, edx",0,eax edx,,0x495bf9 0x49a0c8 0x49a13e 0x4e0f38 0x507d74,0x49a13e,,wip,P3-001,,,
+0x4193d4,game,510,0x4193d4-0x4195ca 0x41c87f-0x41c887,97,0,2,,,0,,"eax, edx",0,eax edx,,0x495bf9 0x49a0c8 0x49a13e 0x4e0f38 0x507d74,0x49a13e,buildings,ported,P3-001,buildings_scan_terrain,buildings::scan_terrain,unverified: no standard-scenario calls; scans connected terrain and increments building +0x76 counts
 0x4195ca,game,845,0x4195ca-0x419917,142,1,2,0x42399a 0x4761d4,,0,,"eax, edx",0,eax edx,,0x495bf9 0x49a0c8 0x49a0ca 0x49a13e 0x507d74,0x49a13e,,todo,,,,
 0x419917,game,140,0x419917-0x4199a3,25,2,0,0x4193d4 0x4195ca,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4199a3,game,90,0x4199a3-0x4199f9 0x41db20-0x41db24,21,1,0,0x447197,,0,,eax -> eax,0,,no-known-caller,0x49a0c8 0x49a0cc,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -131,34 +131,34 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x41a1ac,game,169,0x41a1ac-0x41a255,44,7,3,0x48aa79 0x48aac0,,0,,"eax, edx, ebx",0,eax edx ebx,,0x49a0c8,,,todo,,,,
 0x41a255,game,108,0x41a255-0x41a2c1,19,7,0,0x41a0ab 0x48aa79,,0,,"eax, edx, ebx -> eax",0,edx ebx,no-known-caller,0x49a0c8 0x508041,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x41a2c1,game,501,0x41a2c1-0x41a4b6,64,8,1,0x41a0ab 0x41a1ac 0x475118 0x484808 0x48aa79,,0,,"eax, edx, ebx",0,eax edx ebx,,0x495d90 0x49a0c8 0x49a1d8 0x4dfb9b 0x508041,0x4dfb44 0x4dfb9b,,todo,,,,when the damage passes the building's health). The flag makes it hit **all twelve ordered pairs**
-0x41a4b6,game,14,0x41a4b6-0x41a4c4,9,0,4,,,0,,eax -> eax,0,,,0x495be0,,,wip,P3-001,,,
+0x41a4b6,game,14,0x41a4b6-0x41a4c4,9,0,4,,,0,,eax -> eax,0,,,0x495be0,,buildings,verified,P3-001,buildings_selected,buildings::selected,selected building id for a clan
 0x41a4c4,game,48,0x41a4c4-0x41a4f4,8,1,4,0x4471b8,,0,,eax -> eax,0,,,0x49a0c8,,,todo,,,,
-0x41a4f4,game,31,0x41a4f4-0x41a513,10,0,29,,,0,,eax -> eax,0,,,0x49a0c8,,,wip,P3-001,,,"building under the cursor)` with the ""nothing there"" value `0xffff`, which indexed far outside the"
+0x41a4f4,game,31,0x41a4f4-0x41a513,10,0,29,,,0,,eax -> eax,0,,,0x49a0c8,,buildings,verified,P3-001,buildings_kind,buildings::kind,building type with guarded invalid-id handling and record offset in upper EAX bits
 0x41a513,game,97,0x41a513-0x41a574,20,0,1,,,0,,"eax, edx -> eax",0,edx,,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x41a574,game,68,0x41a574-0x41a5b8,13,1,0,0x447107,,0,,eax -> eax,0,,no-known-caller,0x495be9 0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x41a5b8,game,100,0x41a5b8-0x41a61c,32,1,4,0x4471b8 0x44724a,,0,,eax -> eax,0,,,0x49a0c8,,,todo,,,,
-0x41a61c,game,64,0x41a61c-0x41a65c,17,1,6,0x46d838,,0,,"eax, edx -> eax",0,edx,,0x49a0c8,,,wip,P3-001,,,
-0x41a65c,game,33,0x41a65c-0x41a67d,10,0,6,,,0,,"eax, edx",0,eax edx,,0x49a0c8,,,wip,P3-001,,,
+0x41a61c,game,64,0x41a61c-0x41a65c,17,1,6,0x46d838,,0,,"eax, edx -> eax",0,edx,,0x49a0c8,,buildings,verified,P3-001,buildings_is_enemy,buildings::is_enemy,whether a building is completed and not owned by an ally
+0x41a65c,game,33,0x41a65c-0x41a67d,10,0,6,,,0,,"eax, edx",0,eax edx,,0x49a0c8,,buildings,ported,P3-001,buildings_set_flag_75,buildings::set_flag_75,unverified: no standard-scenario calls; sets building byte +0x75
 0x41a67d,game,42,0x41a67d-0x41a6a7,12,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x41a6a7,game,69,0x41a6a7-0x41a6ec,16,1,0,0x42c3b0,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4dfad4,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x41a6ec,game,31,0x41a6ec-0x41a70b,10,0,3,,,0,,eax -> eax,0,,,0x49a0c8,,,wip,P3-001,,,
-0x41a70b,game,42,0x41a70b-0x41a735,9,0,9,,,0,,eax -> eax,0,,,0x49a0c8,,,wip,P3-001,,,
-0x41a735,game,39,0x41a735-0x41a75c,9,0,20,,,0,,eax -> eax,0,,,0x49a0c8,,,wip,P3-001,,,
-0x41a75c,game,260,0x41a75c-0x41a860,43,0,4,,,0,,-,0,eax,,,0x495be0 0x49a070 0x49a0c8 0x49a0cc 0x49a0cd 0x49a0ce 0x49a0d2 0x49a13c 0x49a13d 0x49a13e 0x49a140 0x49a143 0x49a144 0x49a146 0x49a148 0x49a14a 0x49a14c 0x49a14e 0x49a152 0x49a153 0x49a154 0x49a158,,wip,P3-001,,,
+0x41a6ec,game,31,0x41a6ec-0x41a70b,10,0,3,,,0,,eax -> eax,0,,,0x49a0c8,,buildings,verified,P3-001,buildings_state,buildings::state,building state in AL with the record address in upper EAX bits
+0x41a70b,game,42,0x41a70b-0x41a735,9,0,9,,,0,,eax -> eax,0,,,0x49a0c8,,buildings,verified,P3-001,buildings_is_state_3,buildings::is_state_3,whether a building is in state three
+0x41a735,game,39,0x41a735-0x41a75c,9,0,20,,,0,,eax -> eax,0,,,0x49a0c8,,buildings,verified,P3-001,buildings_is_active,buildings::is_active,whether a building has nonzero state
+0x41a75c,game,260,0x41a75c-0x41a860,43,0,4,,,0,,-,0,eax,,,0x495be0 0x49a070 0x49a0c8 0x49a0cc 0x49a0cd 0x49a0ce 0x49a0d2 0x49a13c 0x49a13d 0x49a13e 0x49a140 0x49a143 0x49a144 0x49a146 0x49a148 0x49a14a 0x49a14c 0x49a14e 0x49a152 0x49a153 0x49a154 0x49a158,buildings,verified,P3-001,buildings_reset,buildings::reset,resets selection counts and the documented fields of all 1000 building slots
 0x41a860,game,133,0x41a860-0x41a8e5,17,1,2,0x4472ea,,0,,eax,0,eax,,0x495be0 0x49a0c8 0x4dd6e8,,,todo,,,,
-0x41a8e5,game,91,0x41a8e5-0x41a940,12,0,2,,,0,,eax -> eax,0,,,0x495d90 0x49a0c8,,,wip,P3-001,,,
-0x41a940,game,93,0x41a919-0x41a976,12,0,2,,,0,,eax -> eax,0,,,0x495d90 0x49a0c8,,,wip,P3-001,,,
-0x41a976,game,32,0x41a976-0x41a996,10,0,3,,,0,,eax -> eax,0,,,0x49a0c8,,,wip,P3-001,,,
-0x41a996,game,45,0x41a996-0x41a9c3,12,0,8,,,0,,"eax, edx, ebx",0,eax ebx,,0x495d8c 0x495d8e,,,wip,P3-001,,,
+0x41a8e5,game,91,0x41a8e5-0x41a940,12,0,2,,,0,,eax -> eax,0,,,0x495d90 0x49a0c8,,buildings,verified,P3-001,buildings_build_percent,buildings::build_percent,build progress times 200 divided by type build time
+0x41a940,game,93,0x41a919-0x41a976,12,0,2,,,0,,eax -> eax,0,,,0x495d90 0x49a0c8,,buildings,verified,P3-001,buildings_alternate_build_percent,buildings::alternate_build_percent,build percentage using the alternate progress word at +0x06
+0x41a976,game,32,0x41a976-0x41a996,10,0,3,,,0,,eax -> eax,0,,,0x49a0c8,,buildings,verified,P3-001,buildings_alternate_progress_reg,buildings::alternate_progress_reg,alternate progress word with record-address upper bits
+0x41a996,game,45,0x41a996-0x41a9c3,12,0,8,,,0,,"eax, edx, ebx",0,eax ebx,,0x495d8c 0x495d8e,,buildings,verified,P3-001,buildings_type_dimensions,buildings::type_dimensions,writes building-type width and height to two pointers
 0x41a9c3,game,145,0x41a9c3-0x41aa54,25,0,0,,,0,,"eax, edx, ebx -> eax",0,edx,no-known-caller,0x495d8c 0x495d8e 0x49a0c8 0x49a0ca,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x41aa54,game,47,0x41aa54-0x41aa83,16,0,2,,,0,,"eax, edx -> eax",0,edx,,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x41aa83,game,47,0x41aa83-0x41aab2,16,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x41aab2,game,28,0x41aab2-0x41aace,10,0,14,,,0,,eax -> eax,0,,,0x49a0ca,,,wip,P3-001,,,
-0x41aace,game,54,0x41aace-0x41ab04,15,0,4,,,0,,"eax, edx, ebx, ecx",0,eax edx ebx,,0x495d98 0x495d9a 0x495d9c,,,wip,P3-001,,,
-0x41ab5c,game,303,0x41ab5c-0x41ac8b,55,0,11,,,0,,"eax, edx -> eax",0,edx,,0x495c04 0x495c10 0x495c30 0x495c50 0x495c6c 0x495c80 0x495ca4 0x495cbc 0x495cc8 0x495cd4 0x495ce8 0x495cec 0x495cf8 0x495d1c 0x495d30 0x495d48 0x495d5c 0x495d64 0x495d6c 0x495d8a 0x495d8b,,,wip,P3-001,,,
-0x41ac8b,game,237,0x41ac8b-0x41ad78,32,0,4,,,0,,eax -> eax,0,,,0x495bf8 0x495bf9 0x507d74,,,wip,P3-001,,,
+0x41aab2,game,28,0x41aab2-0x41aace,10,0,14,,,0,,eax -> eax,0,,,0x49a0ca,,buildings,verified,P3-001,buildings_tile_reg,buildings::tile_reg,building tile with upper bits from id*0x45
+0x41aace,game,54,0x41aace-0x41ab04,15,0,4,,,0,,"eax, edx, ebx, ecx",0,eax edx ebx,,0x495d98 0x495d9a 0x495d9c,,buildings,verified,P3-001,buildings_type_fields,buildings::type_fields,copies building-type words +0x0c +0x0e +0x10 to three pointers
+0x41ab5c,game,303,0x41ab5c-0x41ac8b,55,0,11,,,0,,"eax, edx -> eax",0,edx,,0x495c04 0x495c10 0x495c30 0x495c50 0x495c6c 0x495c80 0x495ca4 0x495cbc 0x495cc8 0x495cd4 0x495ce8 0x495cec 0x495cf8 0x495d1c 0x495d30 0x495d48 0x495d5c 0x495d64 0x495d6c 0x495d8a 0x495d8b,,buildings,verified,P3-001,buildings_sequence_byte_reg,buildings::sequence_byte_reg,byte from a per-building-type sequence table with exact partial-register results
+0x41ac8b,game,237,0x41ac8b-0x41ad78,32,0,4,,,0,,eax -> eax,0,,,0x495bf8 0x495bf9 0x507d74,,buildings,ported,P3-001,buildings_terrain_connection_axis,buildings::terrain_connection_axis,unverified: no standard-scenario calls; opposite terrain markers return horizontal 0 vertical 1 or none 0xff
 0x41ad78,game,209,0x41ad78-0x41ae49,31,1,0,0x41db1e,,0,,eax -> eax,0,,no-known-caller,0x495bf8 0x507d74,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x41aea4,game,62,0x41aea4-0x41aee2,39,0,3,,,0,,eax -> eax,0,,,,,,wip,P3-001,,,
+0x41aea4,game,62,0x41aea4-0x41aee2,39,0,3,,,0,,eax -> eax,0,,,,,buildings,verified,P3-001,buildings_type_flags,buildings::type_flags,classification flags for a building type
 0x41aee2,game,278,0x41aee2-0x41aff8,51,1,45,0x41ab5c 0x41db1e,,0,,eax -> eax,0,,,0x495d8c 0x495d8e 0x49a0c8,,,todo,,,,"Ordering any other command before the thief enters cancels the theft at no cost, as the manual say"
 0x41aff8,game,186,0x41aff8-0x41b0b2,34,1,1,0x41ab5c,,0,,"eax, edx -> eax",0,edx,,0x495d8c 0x495d8e 0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x41b0b2,game,151,0x41b0b2-0x41b149,29,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x495d8c 0x495d8e 0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -166,10 +166,10 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x41b1c6,game,345,0x41b1c6-0x41b31f,48,2,1,0x41b31f 0x4410d2 0x442025 0x46769d 0x4676e5 0x46792c,,0,,eax,0,eax,,0x49a0c8 0x4dfb2c 0x4dfb2e 0x4dfb5c,0x4dfb30 0x4dfb54 0x4dfb5c,,todo,,,,
 0x41b31f,game,8,0x41b31f-0x41b327,8,1,2,0x41db1e,,0,,"stack6, stack7, stack8, stack9, stack10",0,edx ebx ecx esi edi,unbalanced-ret,,,,retired,,,,"fragment (P2-02: shared code reached only by jumps, part of its callers)"
 0x41b327,game,362,0x419b37-0x419b3f 0x41b327-0x41b489,52,2,1,0x4410d2 0x442025 0x457122 0x45718a 0x46769d 0x4676e5 0x46792c,,0,,"eax, edx",0,eax edx,,0x49a0c8 0x4dfb2c 0x4dfb2e,0x4dfb30 0x4dfb58,,todo,,,,
-0x41b489,game,193,0x41b489-0x41b54a,35,1,5,0x41db1e,,0,,eax -> eax,0,,,0x495d8c 0x495d8e 0x49a0c8,,,wip,P3-001,,,
-0x41b54a,game,47,0x41b54a-0x41b579,14,0,9,,,0,,eax -> eax,0,,,0x4e0f38,,,wip,P3-001,,,
+0x41b489,game,193,0x41b489-0x41b54a,35,1,5,0x41db1e,,0,,eax -> eax,0,,,0x495d8c 0x495d8e 0x49a0c8,,buildings,verified,P3-001,buildings_find_at_tile,buildings::find_at_tile,finds the active building whose footprint contains a tile
+0x41b54a,game,47,0x41b54a-0x41b579,14,0,9,,,0,,eax -> eax,0,,,0x4e0f38,,buildings,verified,P3-001,buildings_at_tile,buildings::at_tile,decodes a tile building id or returns 0xffff
 0x41b579,game,234,0x41b579-0x41b663,45,1,0,0x41ab5c 0x41db1e,,0,,eax -> eax,0,,no-known-caller,0x495d8c 0x495d8e 0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x41b663,game,16,0x41b663-0x41b673,10,0,5,,,0,,eax,0,eax,,,0x495be0,,wip,P3-001,,,
+0x41b663,game,16,0x41b663-0x41b673,10,0,5,,,0,,eax,0,eax,,,0x495be0,buildings,verified,P3-001,buildings_clear_selected,buildings::clear_selected,clears a clan selected building id to 0xffff
 0x41b673,game,284,0x41b673-0x41b78f,53,7,4,0x41a0ab 0x4471b8 0x44724a 0x48aa79,,0,,eax,0,eax,,0x49a0c8 0x508041,0x495be0,,todo,,,,
 0x41b78f,game,250,0x41b78f-0x41b888 0x41db1d-0x41db1e,37,3,2,0x41ab5c 0x43e138,,0,,eax,0,eax,,0x495d8c 0x495d8e 0x49a0c8,,,todo,,,,
 0x41b888,game,334,0x41b888-0x41b9d6,50,1,1,0x41ab5c 0x42399a 0x47623e,,0,,"eax, edx",0,eax edx,,0x495d8c 0x495d8e 0x49a0c8 0x507d70,,,todo,,,,
@@ -179,19 +179,19 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x41be88,game,350,0x41be88-0x41bfe6,50,11,1,0x441baa 0x447148 0x4471b8 0x447483 0x456d92 0x46769d,,0,,"eax, edx",0,eax edx,,0x49a0c8 0x4dd6e8 0x4dfb2c 0x4dfb2e 0x4dfb48 0x4dfb4c,0x4dfb2c 0x4dfb30 0x4dfb48 0x4dfb4c,,todo,,,,
 0x41bfe6,game,49,0x41bfe6-0x41c017,14,0,0,,,0,,eax -> eax,0,,no-known-caller,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x41c017,game,371,0x41c017-0x41c18a,59,11,1,0x41bb8a 0x441d4f 0x447148 0x4472ea 0x456d92 0x4749ca 0x474a38,,0,,"eax, edx",0,eax edx,,0x49a0c8 0x4dd6e8 0x4dfab8 0x4dfb2c 0x4dfb48 0x4dfb4c,0x4dfb2c 0x4dfb48 0x4dfb4c,,todo,,,,
-0x41c18a,game,199,0x41c18a-0x41c251,43,0,2,,,0,,eax -> eax,0,,,0x495bf8 0x495bf9 0x507d74,,,wip,P3-001,,,
+0x41c18a,game,199,0x41c18a-0x41c251,43,0,2,,,0,,eax -> eax,0,,,0x495bf8 0x495bf9 0x507d74,,buildings,ported,P3-001,buildings_adjacency_mask_reg,buildings::adjacency_mask_reg,unverified: no standard-scenario calls; terrain neighbour mask with marker in AH and preserved upper EAX
 0x41c251,game,512,0x41c251-0x41c451,79,1,1,0x41c18a,,0,,eax,0,eax,,0x495bf8 0x4e0f38 0x507d74,0x49a144,,todo,,,,
 0x41c4ac,game,422,0x41c4ac-0x41c652,105,4,2,0x41ac8b 0x41ba49 0x41c18a 0x41db1e 0x43e138 0x47622e,,0,,"eax, edx",0,eax,,0x495bf8 0x495bf9 0x49a0c8 0x507d74,,,todo,,,,
-0x41c652,game,64,0x41c652-0x41c692,13,0,3,,,0,,eax -> eax,0,,,0x495d90 0x49a0c8,,,wip,P3-001,,,
+0x41c652,game,64,0x41c652-0x41c692,13,0,3,,,0,,eax -> eax,0,,,0x495d90 0x49a0c8,,buildings,verified,P3-001,buildings_is_complete_reg,buildings::is_complete_reg,whether progress equals build time with type*13 in upper EAX bits
 0x41c6ec,game,72,0x41c6ec-0x41c734,40,0,0,,,0,,"eax, edx -> eax",0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x41c734,game,56,0x41c734-0x41c76c,9,0,5,,,0,,"eax, edx -> eax",0,edx,,0x4dd6e8,,,wip,P3-001,,,
+0x41c734,game,56,0x41c734-0x41c76c,9,0,5,,,0,,"eax, edx -> eax",0,edx,,0x4dd6e8,,buildings,ported,P3-001,buildings_table_addr,buildings::table_addr,unverified: no standard-scenario calls; table address using strides 0x68 and 0x8f0
 0x41c76c,game,1070,0x41c76c-0x41cb9a,221,1,5,0x42c3b0 0x44228e 0x447148 0x447483 0x474958 0x474991,,0,,"eax, edx",0,eax edx,,0x4dd6e8 0x4dfad4,,,todo,,,,
 0x41cb9a,game,123,0x41cb9a-0x41cc15,43,0,3,,,0,,"eax, edx -> eax",0,,,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x41cc70,game,369,0x41cc70-0x41cde0 0x41db1d-0x41db1e,74,4,3,0x41aee2 0x41c76c 0x46769d 0x476851 0x476cb3,,0,,"eax, edi",0,eax,,0x49a0c8 0x4dfb2c 0x4dfb2e,0x4dfb30,,todo,,,,
 0x41cde0,game,236,0x41b542-0x41b54a 0x41cde0-0x41cec4,32,2,2,0x41c76c 0x41db1e 0x46769d,,0,,-,0,eax,,0x49a0c8 0x4dfb2c 0x4dfb2e,0x4dfb30,,todo,,,,
 0x41cec4,game,149,0x41cec4-0x41cf59,24,7,2,0x41a0ab 0x48aa79,,0,,eax,0,eax,,0x49a0c8 0x508041,,,todo,,,,
 0x41cf59,game,210,0x41cf59-0x41d02b,42,7,2,0x419e97 0x41a0ab 0x41c251 0x41cc70 0x41db1e 0x48aa79,,0,,eax,0,eax,,0x495d90 0x49a0c8 0x508041,,,todo,,,,
-0x41d02b,game,44,0x41d02b-0x41d057,9,0,1,,,0,,eax -> eax,0,,,0x49a0c8,,,wip,P3-001,,,
+0x41d02b,game,44,0x41d02b-0x41d057,9,0,1,,,0,,eax -> eax,0,,,0x49a0c8,,buildings,ported,P3-001,buildings_is_under_construction,buildings::is_under_construction,unverified: no standard-scenario calls; whether building owner is 200
 0x41d057,game,124,0x41d057-0x41d0d3,36,1,5,0x442025 0x442434,,0,,"eax, edx -> eax",0,edx,,0x49a0c8,,,todo,,,,
 0x41d0d3,game,162,0x41d0d3-0x41d175,30,0,0,,,0,,eax -> eax,0,,no-known-caller,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x41d1d0,game,301,0x41d1d0-0x41d2fc 0x41db1d-0x41db1e,71,3,4,0x420698 0x4761d4,,0,,"eax, edi -> eax",0,,,0x49a0c8,,,todo,,,,

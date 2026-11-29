@@ -9,6 +9,7 @@ pub mod difftest;
 pub mod diplomacy;
 pub mod economy;
 pub mod layout;
+pub mod map;
 pub mod players;
 pub mod port;
 pub mod rng;
