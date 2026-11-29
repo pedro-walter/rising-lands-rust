@@ -10,7 +10,7 @@ use crate::input::{InputTracker, MouseButton};
 use crate::keymap::{key_from_winit, printable};
 use crate::present::{Rect, RenderMode, ScaleMode, Source, WindowConfig, blit_xrgb, viewport, window_to_game};
 use crate::window::{CATCH_UP_BUDGET, MAX_CATCH_UP_TICKS, TickPacer, Window};
-use crate::{App, AudioSink, AudioSource};
+use crate::{App, AudioDevice, AudioSource};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Instant;
@@ -71,7 +71,6 @@ struct Handler<'a, A: App> {
     win: Window,
     tracker: InputTracker,
     pacer: TickPacer,
-    sink: AudioSink,
     res: HeadlessResult,
     start: Instant,
     window: Option<Arc<WinitWindow>>,
@@ -154,7 +153,6 @@ impl<A: App> Handler<'_, A> {
         let input = self.tracker.finish_tick();
         let keep = self.app.tick(&input, &mut self.win);
         self.res.ticks += 1;
-        self.sink.step_secs(1.0 / (self.win.fps() * self.win.speed()));
         self.sync_window();
         if let Some(w) = &self.window {
             w.request_redraw();
@@ -303,6 +301,7 @@ impl<A: App> ApplicationHandler for Handler<'_, A> {
 /// Runs `app` in a window until it quits, the window closes, or `max_ticks` ticks have run.
 ///
 /// Fails when no window can be opened (no display) or no presenter works.
+/// `audio_source` plays through the default output device (silently dropped when there is none).
 pub fn run_windowed(
     app: &mut impl App,
     cfg: WindowConfig,
@@ -313,8 +312,14 @@ pub fn run_windowed(
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     let mut win = Window::new("Rising Lands", fps);
     win.set_fullscreen(cfg.fullscreen);
-    // P1-03 replaces this with cpal output; until then the source is drained at the tick rate.
-    let sink = AudioSink::discard(audio_source);
+    // The source plays through the default cpal device; without one the game runs silently.
+    let device = audio_source.and_then(|src| {
+        let dev = AudioDevice::open(src);
+        if dev.is_none() {
+            eprintln!("warning: no audio device");
+        }
+        dev
+    });
     let mut handler = Handler {
         app,
         cfg,
@@ -322,7 +327,6 @@ pub fn run_windowed(
         win,
         tracker: InputTracker::default(),
         pacer: TickPacer::new(Instant::now()),
-        sink,
         res: HeadlessResult::default(),
         start: Instant::now(),
         window: None,
@@ -340,7 +344,6 @@ pub fn run_windowed(
     if let Some(e) = handler.error.take() {
         return Err(e);
     }
-    let _ = handler.sink.finish();
-    handler.res.audio_frames = handler.sink.frames_pulled();
+    drop(device);
     Ok(handler.res)
 }

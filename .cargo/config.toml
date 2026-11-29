@@ -1,4 +1,0 @@
-[env]
-# sdl2-sys 0.37 builds its bundled SDL (Windows, macOS) with `cmake_minimum_required(VERSION 3.0)`, which
-# CMake 4 rejects unless a minimum policy version is given. Remove with SDL2 in P1-04.
-CMAKE_POLICY_VERSION_MINIMUM = "3.5"

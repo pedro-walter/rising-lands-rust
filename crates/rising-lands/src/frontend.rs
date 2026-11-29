@@ -1,490 +1,375 @@
-//! SDL2 window: presents the guest's primary surface and feeds input to the guest (replaced by
-//! `rl-platform` in P1-04).
+//! The windowed frontend on top of `rl-platform`: the host keys (F1-F3 speed, F4 swallowed, F10
+//! options, Ctrl +/- frame rate, Alt+Enter full screen, Alt+W WASD, the console key), the host
+//! prompts and toasts, and the host-drawn pointer (FIXES F02, F11, F15-F17, F22).
+//!
+//! [`Frontend::filter`] turns one tick of host [`Input`] into what the guest may see; the rest is
+//! handled here. [`Frontend::overlay`] draws the host layer as the frame's cursor sprite.
 
 use crate::{
-    com,
-    machine::*,
+    machine::Uc,
     options::{Options, Prefs},
     overlay,
 };
-use rl_hybrid::input::*;
-use sdl2::{
-    EventPump, Sdl,
-    event::{Event, WindowEvent},
-    keyboard::{Keycode, Scancode},
-    mouse::MouseButton,
-    pixels::PixelFormatEnum,
-    render::{Canvas, Texture, TextureCreator},
-    video::{Window, WindowContext},
-};
+use rl_platform::{Input, Key, KeyEvent, MouseButton, Sprite, Window};
 
-/// The key that opens the debug console: the one left of `1` (`~`/backtick on US keyboards, `'` on ABNT2).
-/// Matched by physical position (scancode) so that it works in every layout; the keycode is a fallback.
-fn is_console_key(e: &Event) -> bool {
-    matches!(
-        e,
-        Event::KeyDown { scancode: Some(Scancode::Grave), repeat: false, .. }
-            | Event::KeyDown { keycode: Some(Keycode::Backquote), repeat: false, .. }
-    )
+const VK_LEFT: usize = 0x25;
+const VK_UP: usize = 0x26;
+const VK_RIGHT: usize = 0x27;
+const VK_DOWN: usize = 0x28;
+
+/// Side of the host arrow sprite (`overlay::draw_arrow`).
+const ARROW: u32 = 14;
+
+/// What happens to a key event the host looked at.
+#[derive(PartialEq)]
+enum Host {
+    /// The game gets it.
+    Pass,
+    /// The host used it; the key's state still reaches the game (WASD sets the arrows from it).
+    Drop,
+    /// The host used it; the game does not see the key held until it is released.
+    HoldBack,
 }
 
 pub struct Frontend {
-    _sdl: Sdl,
-    canvas: Canvas<Window>,
-    // Leaked so the texture can live as long as the program, which keeps the types simple.
-    tex: Texture<'static>,
-    tex_size: (u32, u32),
-    _creator: &'static TextureCreator<WindowContext>,
-    events: EventPump,
-    shown: u64,
-    sent_activate: bool,
-    movie_tex: Option<Texture<'static>>,
-    /// Text being typed in the host-address prompt, when it is open.
+    /// Text being typed in the host-address prompt or the console, when one is open.
     prompt: Option<String>,
     /// The open prompt is the debug console (the key left of 1) rather than the host-address one.
     console: bool,
-    last_frame: Option<(u32, u32, Vec<u8>)>,
-    was_overlay: bool,
-    /// Buttons pressed during this event pass, and releases held back one pass so that a quick
-    /// click is still visible to the game, which polls the button state once per frame.
-    pressed_now: Vec<usize>,
-    late_release: Vec<usize>,
-    /// W/A/S/D scroll the map like the arrow keys (`RL_WASD=1`, toggled with Alt+W).
-    wasd: bool,
-    /// Last toast text drawn, so an unchanged overlay is not re-rendered every pass.
-    toast_drawn: Option<String>,
-    /// The frame looks like the in-game view (the game draws its own pointer on the map only).
-    ingame: bool,
-    cursor_drawn: Option<(i32, i32)>,
-    /// When the last redraw happened that was only for a moved pointer (they are rate limited: each present waits for vsync).
-    cursor_present: Option<std::time::Instant>,
     /// The volume options (F10), when open.
     options: Option<Options>,
     /// The on/off switches of the options menu.
     prefs: Prefs,
+    /// W/A/S/D scroll the map like the arrow keys (`RL_WASD=1`, toggled with Alt+W).
+    wasd: bool,
+    /// `RL_GRAB`: confine the pointer to the window.
+    grab: bool,
+    /// The window settings (hidden pointer, grab, saved full screen) have been applied.
+    started: bool,
+    /// The frame looks like the in-game view (the game draws its own pointer on the map only).
+    pub ingame: bool,
+    /// Keys (virtual-key codes, mouse buttons included) the host consumed: the game does not see
+    /// them held until they are released (and not in the tick of the release either).
+    held_back: [bool; 256],
+    /// Left/right Ctrl and Alt, followed through the key events in order.
+    ctrl: [bool; 2],
+    alt: [bool; 2],
     mixer: crate::audio::Shared,
-}
-
-fn vk_of(k: Keycode) -> Option<u8> {
-    let c = k.into_i32();
-    Some(match k {
-        Keycode::Left => 0x25,
-        Keycode::Up => 0x26,
-        Keycode::Right => 0x27,
-        Keycode::Down => 0x28,
-        Keycode::Return | Keycode::KpEnter => 0x0d,
-        Keycode::Escape => 0x1b,
-        Keycode::Space => 0x20,
-        Keycode::Tab => 0x09,
-        Keycode::Backspace => 0x08,
-        Keycode::LShift | Keycode::RShift => 0x10,
-        Keycode::LCtrl | Keycode::RCtrl => 0x11,
-        Keycode::LAlt | Keycode::RAlt => 0x12,
-        Keycode::Delete => 0x2e,
-        Keycode::Insert => 0x2d,
-        Keycode::Home => 0x24,
-        Keycode::End => 0x23,
-        Keycode::PageUp => 0x21,
-        Keycode::PageDown => 0x22,
-        Keycode::Pause => 0x13,
-        Keycode::CapsLock => 0x14,
-        _ if (b'a' as i32..=b'z' as i32).contains(&c) => (c - 32) as u8,
-        _ if (b'0' as i32..=b'9' as i32).contains(&c) => c as u8,
-        _ if (Keycode::F1.into_i32()..=Keycode::F12.into_i32()).contains(&c) => {
-            0x70 + (c - Keycode::F1.into_i32()) as u8
-        }
-        // SDL orders the keypad digits 1..9 and then 0, so `Kp0..=Kp9` would be an empty range.
-        Keycode::Kp0 => 0x60,
-        _ if (Keycode::Kp1.into_i32()..=Keycode::Kp9.into_i32()).contains(&c) => {
-            0x61 + (c - Keycode::Kp1.into_i32()) as u8
-        }
-        _ => return None,
-    })
+    /// The host layer (RGBA, transparent where the game shows through).
+    layer: Vec<u8>,
 }
 
 impl Frontend {
-    pub fn new(scale: u32, mixer: crate::audio::Shared) -> Result<Frontend, String> {
-        let sdl = sdl2::init()?;
-        let video = sdl.video()?;
-        let window = video
-            .window("Rising Lands", 800 * scale, 600 * scale)
-            .position_centered()
-            .resizable()
-            .build()
-            .map_err(|e| e.to_string())?;
-        let mut canvas = window.into_canvas().present_vsync().build().map_err(|e| e.to_string())?;
-        canvas.set_logical_size(800, 600).map_err(|e| e.to_string())?;
-        let creator: &'static TextureCreator<WindowContext> = Box::leak(Box::new(canvas.texture_creator()));
-        let tex = creator.create_texture_streaming(PixelFormatEnum::ABGR8888, 800, 600).map_err(|e| e.to_string())?;
-        // The game draws its own pointer. SDL only hides the system one while it is over the window,
-        // so it still shows outside. Grabbing is opt-in (`RL_GRAB`).
-        sdl.mouse().show_cursor(false);
-        if std::env::var_os("RL_GRAB").is_some() {
-            canvas.window_mut().set_grab(true);
-        }
-        video.text_input().start();
-        let events = sdl.event_pump()?;
-        Ok(Frontend {
-            _sdl: sdl,
-            canvas,
-            tex,
-            tex_size: (800, 600),
-            _creator: creator,
-            events,
-            shown: 0,
-            sent_activate: false,
-            movie_tex: None,
+    pub fn new(mixer: crate::audio::Shared, prefs: Prefs) -> Frontend {
+        Frontend {
             prompt: None,
             console: false,
-            last_frame: None,
-            was_overlay: false,
-            pressed_now: Vec::new(),
-            late_release: Vec::new(),
-            wasd: std::env::var_os("RL_WASD").is_some(),
-            toast_drawn: None,
-            ingame: false,
-            cursor_drawn: None,
-            cursor_present: None,
             options: None,
-            prefs: Prefs::default(),
+            prefs,
+            wasd: std::env::var_os("RL_WASD").is_some(),
+            grab: std::env::var_os("RL_GRAB").is_some(),
+            started: false,
+            ingame: false,
+            held_back: [false; 256],
+            ctrl: [false; 2],
+            alt: [false; 2],
             mixer,
-        })
+            layer: Vec::new(),
+        }
     }
 
-    /// Applies saved switches at start-up.
-    pub fn set_prefs(&mut self, prefs: Prefs) {
-        self.prefs = prefs;
-        self.apply_fullscreen();
+    /// A prompt or the options menu takes all input while it is open (the game keeps running).
+    fn modal(&self) -> bool {
+        self.prompt.is_some() || self.options.is_some()
     }
 
-    fn apply_fullscreen(&mut self) {
-        let kind =
-            if self.prefs.fullscreen { sdl2::video::FullscreenType::Desktop } else { sdl2::video::FullscreenType::Off };
-        let _ = self.canvas.window_mut().set_fullscreen(kind);
-    }
-
-    /// Handles window events; returns false when the user asked to quit.
-    pub fn pump(&mut self, uc: &mut Uc) -> bool {
-        if !self.sent_activate && !uc.get_data().windows.is_empty() {
-            self.sent_activate = true;
-            activate(uc);
+    /// Handles the host side of one tick of input and returns the input the guest gets.
+    pub fn filter(&mut self, uc: &mut Uc, input: &Input, win: &mut Window) -> Input {
+        if !self.started {
+            self.started = true;
+            // The game draws its own pointer; grabbing is opt-in (`RL_GRAB`).
+            win.set_cursor_hidden(true);
+            win.set_grab(self.grab);
+            if self.prefs.fullscreen {
+                win.set_fullscreen(true);
+            }
         }
         if uc.get_data().ui.want_host_address && self.prompt.is_none() {
             self.console = false;
             uc.get_data_mut().ui.want_host_address = false;
             self.prompt = Some(uc.get_data().ui.last_host.clone());
         }
-        for vk in self.late_release.drain(..) {
-            uc.get_data_mut().keys[vk] = false;
-        }
-        self.pressed_now.clear();
         uc.get_data_mut().block_edges = !self.prefs.edge_scroll && self.ingame;
-        let events: Vec<Event> = self.events.poll_iter().collect();
-        for e in events {
-            // While the prompt is open it gets all the keyboard input.
-            if self.console && self.prompt.is_some() && is_console_key(&e) {
-                self.prompt = None;
-                continue;
-            }
-            if let Some(text) = self.prompt.as_mut() {
-                match &e {
-                    Event::TextInput { text: t, .. } => {
-                        let console = self.console;
-                        text.extend(
-                            t.chars().filter(|c| {
-                                c.is_ascii_alphanumeric() || ".:-_[]".contains(*c) || (console && *c == ' ')
-                            }),
-                        )
-                    }
-                    Event::KeyDown { keycode: Some(Keycode::Backspace), .. } => {
-                        text.pop();
-                    }
-                    Event::KeyDown { keycode: Some(Keycode::Return | Keycode::KpEnter), .. } => {
-                        let t = text.trim().to_string();
-                        self.prompt = None;
-                        if self.console {
-                            let r = crate::debug::run(uc, &t);
-                            uc.get_data_mut().ui.toast(r);
-                        } else if !t.is_empty() {
-                            uc.get_data_mut().ui.last_host = t.clone();
-                            uc.get_data_mut().ui.submitted_host = Some(t);
-                        }
-                        continue;
-                    }
-                    Event::KeyDown { keycode: Some(Keycode::Escape), .. } => {
-                        self.prompt = None;
-                        continue;
-                    }
-                    _ => {}
-                }
-                if !matches!(e, Event::Quit { .. }) {
-                    continue;
+        // Alt+Tab away: the Alt release went to another window, so start again from what the
+        // tracker holds now.
+        if input.focus_gained {
+            self.ctrl = [input.keys[0x11]; 2];
+            self.alt = [input.keys[0x12]; 2];
+        }
+        let modal_before = self.modal();
+        // Text first: within one tick, characters are normally typed before Enter.
+        if let Some(text) = self.prompt.as_mut() {
+            let console = self.console;
+            text.extend(
+                input
+                    .text
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || ".:-_[]".contains(*c) || (console && *c == ' ')),
+            );
+        }
+        let mut out = Input {
+            mouse: input.mouse,
+            wheel: input.wheel,
+            modifiers: input.modifiers,
+            focus_gained: input.focus_gained,
+            quit_requested: input.quit_requested,
+            ..Input::default()
+        };
+        // Hidden from the game this tick: held back before, or during the tick.
+        let mut hidden = self.held_back;
+        for ev in &input.key_events {
+            self.track_modifiers(ev);
+            let host = self.host_key(uc, win, ev);
+            if let Some(vk) = ev.vk.map(usize::from) {
+                if !ev.down {
+                    self.held_back[vk] = false;
+                } else if host == Host::HoldBack {
+                    self.held_back[vk] = true;
+                    hidden[vk] = true;
                 }
             }
-            // The volume options take all input while open (the game keeps running underneath).
-            if self.options.is_some() {
-                if !self.options_event(uc, &e) {
-                    continue;
-                }
-                if !matches!(e, Event::Quit { .. }) {
-                    continue;
-                }
+            if host == Host::Pass {
+                out.key_events.push(*ev);
             }
-            if let Event::KeyDown { keycode: Some(Keycode::F10), repeat: false, .. } = e {
-                self.options = Some(Options::default());
-                continue;
+        }
+        if modal_before || self.modal() {
+            self.modal_mouse(uc, input, win, &mut hidden);
+        } else {
+            out.mouse_moved = input.mouse_moved;
+            out.mouse_events = input.mouse_events.clone();
+            // Not while a prompt opens: the console key's own character comes with that tick.
+            out.text = input.text.clone();
+        }
+        for ev in input.mouse_events.iter().filter(|e| !e.down) {
+            self.held_back[ev.button.vk() as usize] = false;
+        }
+        for ((o, &k), &h) in out.keys.iter_mut().zip(&input.keys).zip(&hidden) {
+            *o = k && !h;
+        }
+        for b in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+            out.mouse_buttons[b.index()] = input.mouse_buttons[b.index()] && !hidden[b.vk() as usize];
+        }
+        // The game polls the arrow keys for scrolling, so WASD only has to set their state.
+        if self.wasd {
+            for (letter, arrow) in [(b'W', VK_UP), (b'A', VK_LEFT), (b'S', VK_DOWN), (b'D', VK_RIGHT)] {
+                out.keys[arrow] |= out.keys[letter as usize];
+                out.keys[letter as usize] = false;
             }
-            if is_console_key(&e) {
+        }
+        out
+    }
+
+    fn track_modifiers(&mut self, ev: &KeyEvent) {
+        match ev.key {
+            Some(Key::LCtrl) => self.ctrl[0] = ev.down,
+            Some(Key::RCtrl) => self.ctrl[1] = ev.down,
+            Some(Key::LAlt) => self.alt[0] = ev.down,
+            Some(Key::RAlt) => self.alt[1] = ev.down,
+            _ => {}
+        }
+    }
+
+    /// Handles the keys the host owns.
+    fn host_key(&mut self, uc: &mut Uc, win: &mut Window, ev: &KeyEvent) -> Host {
+        let Some(key) = ev.key else { return Host::Pass };
+        let press = ev.down && !ev.repeat;
+        if self.prompt.is_some() {
+            if ev.down {
+                self.prompt_key(uc, key, press);
+            }
+            return Host::HoldBack;
+        }
+        if self.options.is_some() {
+            if ev.down {
+                self.options_key(uc, win, key);
+            }
+            return Host::HoldBack;
+        }
+        let (ctrl, alt) = (self.ctrl.contains(&true), self.alt.contains(&true));
+        match key {
+            Key::F10 if press => self.options = Some(Options::default()),
+            Key::Backquote if press => {
                 self.console = true;
                 self.prompt = Some(String::new());
-                continue;
             }
-            match e {
-                Event::Quit { .. } => return false,
-                Event::MouseMotion { x, y, .. } => {
-                    uc.get_data_mut().cursor = (x, y);
-                    post(uc, WM_MOUSEMOVE, 0, ((y as u32) << 16) | (x as u32 & 0xffff));
-                }
-                Event::MouseButtonDown { mouse_btn, x, y, clicks, .. }
-                | Event::MouseButtonUp { mouse_btn, x, y, clicks, .. } => {
-                    let down = matches!(e, Event::MouseButtonDown { .. });
-                    let (m, vk) = match (mouse_btn, down) {
-                        (MouseButton::Left, true) => (WM_LBUTTONDOWN, 1),
-                        (MouseButton::Left, false) => (WM_LBUTTONUP, 1),
-                        (MouseButton::Right, true) => (WM_RBUTTONDOWN, 2),
-                        (MouseButton::Right, false) => (WM_RBUTTONUP, 2),
-                        (MouseButton::Middle, true) => (WM_MBUTTONDOWN, 4),
-                        (MouseButton::Middle, false) => (WM_MBUTTONUP, 4),
-                        _ => continue,
-                    };
-                    // The game's window class has CS_DBLCLKS and it only raises its "map click" flag on
-                    // WM_LBUTTONDBLCLK (single presses just set the button-down flag), which is how
-                    // double-clicking a building ejects a settler.
-                    let m = if m == WM_LBUTTONDOWN && clicks >= 2 { WM_LBUTTONDBLCLK } else { m };
-                    if down {
-                        uc.get_data_mut().keys[vk] = true;
-                        self.pressed_now.push(vk);
-                    } else if self.pressed_now.contains(&vk) {
-                        self.late_release.push(vk);
-                    } else {
-                        uc.get_data_mut().keys[vk] = false;
-                    }
-                    uc.get_data_mut().cursor = (x, y);
-                    post(uc, m, 0, ((y as u32) << 16) | (x as u32 & 0xffff));
-                }
-                Event::KeyDown {
-                    keycode:
-                        Some(k @ (Keycode::Plus | Keycode::Equals | Keycode::KpPlus | Keycode::Minus | Keycode::KpMinus)),
-                    keymod,
-                    repeat: false,
-                    ..
-                } if keymod.intersects(sdl2::keyboard::Mod::LCTRLMOD | sdl2::keyboard::Mod::RCTRLMOD) => {
-                    // Ctrl +/-: game speed (the loop's frame rate), in steps of 5.
-                    let st = uc.get_data_mut();
-                    let fps = (1.0 / st.frame_interval.as_secs_f64()).round() as i32;
-                    let up = matches!(k, Keycode::Plus | Keycode::Equals | Keycode::KpPlus);
-                    let fps = (fps + if up { 5 } else { -5 }).clamp(5, 120);
-                    st.frame_interval = std::time::Duration::from_secs_f64(1.0 / fps as f64);
-                    st.ui.toast(format!("VELOCIDADE: {fps} QUADROS POR SEGUNDO"));
-                    self.was_overlay = true;
-                }
-                // F1-F3: 1x, 1.5x, 2x. The original skipped frames to go faster; here the pace scales instead.
-                // Past 2x the display's vsync caps what the host can show, so there is nothing above.
-                // F4 is the game's own frame-skip toggle; it is swallowed.
-                Event::KeyDown {
-                    keycode: Some(k @ (Keycode::F1 | Keycode::F2 | Keycode::F3)), repeat: false, ..
-                } => {
-                    let (speed, label) = match k {
-                        Keycode::F1 => (1.0, "1X"),
-                        Keycode::F2 => (1.5, "1,5X"),
-                        _ => (2.0, "2X"),
-                    };
+            // Ctrl +/-: the frame rate, in steps of 5.
+            Key::Equal | Key::NumpadAdd | Key::Minus | Key::NumpadSubtract if ctrl && press => {
+                let up = matches!(key, Key::Equal | Key::NumpadAdd);
+                let fps = (win.fps().round() as i32 + if up { 5 } else { -5 }).clamp(5, 120);
+                win.set_fps(fps as f64);
+                uc.get_data_mut().ui.toast(format!("VELOCIDADE: {fps} QUADROS POR SEGUNDO"));
+            }
+            // F1-F3: 1x, 1.5x, 2x. The original skipped frames to go faster; here the pace scales
+            // instead. F4 is the game's own frame-skip toggle; it is swallowed.
+            Key::F1 | Key::F2 | Key::F3 | Key::F4 => {
+                let speed = match key {
+                    Key::F1 => Some((1.0, "1X")),
+                    Key::F2 => Some((1.5, "1,5X")),
+                    Key::F3 => Some((2.0, "2X")),
+                    _ => None,
+                };
+                if let (true, Some((speed, label))) = (press, speed) {
                     let st = uc.get_data_mut();
                     st.speed = speed;
                     st.ui.toast(format!("VELOCIDADE: {label}"));
-                    self.was_overlay = true;
                 }
-                Event::KeyDown { keycode: Some(Keycode::F4), .. } => {}
-                Event::KeyUp { keycode: Some(Keycode::F1 | Keycode::F2 | Keycode::F3 | Keycode::F4), .. } => {}
-                Event::KeyDown { keycode: Some(Keycode::Return), keymod, repeat: false, .. }
-                    if keymod.intersects(sdl2::keyboard::Mod::LALTMOD | sdl2::keyboard::Mod::RALTMOD) =>
-                {
-                    self.prefs.fullscreen = !self.prefs.fullscreen;
-                    self.apply_fullscreen();
-                    self.save_options(uc, self.mixer.lock().map(|m| m.volumes).unwrap_or_default());
-                }
-                Event::KeyDown { keycode: Some(Keycode::W), keymod, repeat: false, .. }
-                    if keymod.intersects(sdl2::keyboard::Mod::LALTMOD | sdl2::keyboard::Mod::RALTMOD) =>
-                {
-                    self.wasd = !self.wasd;
-                    uc.get_data_mut().ui.toast(if self.wasd { "WASD ROLA O MAPA" } else { "WASD DESLIGADO" });
-                }
-                // The game polls the arrow keys for scrolling, so WASD only has to set their state.
-                Event::KeyDown { keycode: Some(k @ (Keycode::W | Keycode::A | Keycode::S | Keycode::D)), .. }
-                | Event::KeyUp { keycode: Some(k @ (Keycode::W | Keycode::A | Keycode::S | Keycode::D)), .. }
-                    if self.wasd =>
-                {
-                    let vk = match k {
-                        Keycode::W => 0x26,
-                        Keycode::A => 0x25,
-                        Keycode::S => 0x28,
-                        _ => 0x27,
-                    };
-                    uc.get_data_mut().keys[vk] = matches!(e, Event::KeyDown { .. });
-                }
-                Event::KeyDown { keycode: Some(k), repeat, .. } | Event::KeyUp { keycode: Some(k), repeat, .. } => {
-                    let down = matches!(e, Event::KeyDown { .. });
-                    if let Some(vk) = vk_of(k) {
-                        uc.get_data_mut().keys[vk as usize] = down;
-                        if !(repeat && !down) {
-                            post(
-                                uc,
-                                if down { WM_KEYDOWN } else { WM_KEYUP },
-                                vk as u32,
-                                if down { 1 } else { 0xc000_0001 },
-                            );
-                        }
-                        if down && matches!(k, Keycode::Return | Keycode::Escape | Keycode::Backspace | Keycode::Tab) {
-                            post(uc, WM_CHAR, vk as u32, 1);
-                        }
-                    }
-                }
-                Event::TextInput { text, .. } => {
-                    for c in text.chars() {
-                        post(uc, WM_CHAR, c as u32 & 0xff, 1);
-                    }
-                }
-                Event::Window { win_event: WindowEvent::FocusGained, .. } => post(uc, WM_SETFOCUS, 0, 0),
-                _ => {}
             }
+            Key::Enter if alt && press => {
+                let fs = !win.is_fullscreen();
+                self.prefs.fullscreen = fs;
+                win.set_fullscreen(fs);
+                self.save_options(uc);
+            }
+            Key::W if alt && press => {
+                self.wasd = !self.wasd;
+                uc.get_data_mut().ui.toast(if self.wasd { "WASD ROLA O MAPA" } else { "WASD DESLIGADO" });
+            }
+            Key::W | Key::A | Key::S | Key::D if self.wasd => return Host::Drop,
+            _ => return Host::Pass,
         }
-        true
+        Host::HoldBack
     }
 
-    /// Feeds one event to the open options menu. Returns false once it has handled the event.
-    fn options_event(&mut self, uc: &mut Uc, e: &Event) -> bool {
-        let Some(o) = self.options.as_mut() else { return true };
-        let (w, h) = (self.tex_size.0 as usize, self.tex_size.1 as usize);
-        let mut vol = self.mixer.lock().map(|m| m.volumes).unwrap_or_default();
-        let (before, prefs_before) = (vol, self.prefs);
-        let mut close = false;
-        match *e {
-            Event::KeyDown { keycode: Some(k), .. } => match k {
-                Keycode::Up => o.select(-1),
-                Keycode::Down | Keycode::Tab => o.select(1),
-                Keycode::Left => o.adjust(&mut vol, &mut self.prefs, -1),
-                Keycode::Right => o.adjust(&mut vol, &mut self.prefs, 1),
-                Keycode::Home if o.sel < crate::options::SLIDERS => *vol.slot(o.sel) = 0,
-                Keycode::End if o.sel < crate::options::SLIDERS => *vol.slot(o.sel) = 100,
-                Keycode::Escape | Keycode::F10 | Keycode::Return | Keycode::KpEnter => close = true,
-                _ => {}
-            },
-            Event::MouseButtonDown { mouse_btn: MouseButton::Left, x, y, .. } => {
-                o.pointer(&mut vol, &mut self.prefs, w, h, x, y, true);
+    fn prompt_key(&mut self, uc: &mut Uc, key: Key, press: bool) {
+        let Some(text) = self.prompt.as_mut() else { return };
+        match key {
+            Key::Backquote if self.console && press => self.prompt = None,
+            Key::Backspace => {
+                text.pop();
             }
-            Event::MouseMotion { x, y, .. } => {
-                uc.get_data_mut().cursor = (x, y);
-                if o.drag.is_some() {
-                    o.pointer(&mut vol, &mut self.prefs, w, h, x, y, false);
+            Key::Enter | Key::NumpadEnter => {
+                let t = text.trim().to_string();
+                self.prompt = None;
+                if self.console {
+                    let r = crate::debug::run(uc, &t);
+                    uc.get_data_mut().ui.toast(r);
+                } else if !t.is_empty() {
+                    uc.get_data_mut().ui.last_host = t.clone();
+                    uc.get_data_mut().ui.submitted_host = Some(t);
                 }
             }
-            Event::MouseButtonUp { mouse_btn: MouseButton::Left, .. } => o.drag = None,
-            Event::Quit { .. } => return true,
+            Key::Escape => self.prompt = None,
             _ => {}
         }
-        if vol != before
+    }
+
+    fn volumes(&self) -> crate::audio::Volumes {
+        self.mixer.lock().map(|m| m.volumes).unwrap_or_default()
+    }
+
+    /// Applies volume and switch changes made in the options menu.
+    fn options_changed(
+        &mut self,
+        vol: crate::audio::Volumes,
+        before: (crate::audio::Volumes, Prefs),
+        win: &mut Window,
+    ) {
+        if vol != before.0
             && let Ok(mut m) = self.mixer.lock()
         {
             m.volumes = vol;
         }
-        if self.prefs.fullscreen != prefs_before.fullscreen {
-            self.apply_fullscreen();
+        if self.prefs.fullscreen != before.1.fullscreen {
+            win.set_fullscreen(self.prefs.fullscreen);
         }
+    }
+
+    fn options_key(&mut self, uc: &mut Uc, win: &mut Window, key: Key) {
+        let Some(o) = self.options.as_mut() else { return };
+        let mut vol = self.mixer.lock().map(|m| m.volumes).unwrap_or_default();
+        let before = (vol, self.prefs);
+        let mut close = false;
+        match key {
+            Key::Up => o.select(-1),
+            Key::Down | Key::Tab => o.select(1),
+            Key::Left => o.adjust(&mut vol, &mut self.prefs, -1),
+            Key::Right => o.adjust(&mut vol, &mut self.prefs, 1),
+            Key::Home if o.sel < crate::options::SLIDERS => *vol.slot(o.sel) = 0,
+            Key::End if o.sel < crate::options::SLIDERS => *vol.slot(o.sel) = 100,
+            Key::Escape | Key::F10 | Key::Enter | Key::NumpadEnter => close = true,
+            _ => {}
+        }
+        self.options_changed(vol, before, win);
         if close {
             self.options = None;
-            self.save_options(uc, vol);
-            // The next frame must redraw without the panel.
-            self.was_overlay = true;
+            self.save_options(uc);
         }
-        false
     }
 
-    fn save_options(&self, uc: &Uc, vol: crate::audio::Volumes) {
-        let _ =
-            std::fs::write(uc.get_data().vfs.overlay.join(crate::options::FILE), vol.to_text() + &self.prefs.to_text());
+    /// Mouse input while a prompt or the options menu is open: the options take it, the game gets
+    /// none (buttons pressed now stay hidden from it until released).
+    fn modal_mouse(&mut self, uc: &mut Uc, input: &Input, win: &mut Window, hidden: &mut [bool; 256]) {
+        for ev in input.mouse_events.iter().filter(|e| e.down) {
+            self.held_back[ev.button.vk() as usize] = true;
+            hidden[ev.button.vk() as usize] = true;
+        }
+        if self.options.is_none() {
+            return;
+        }
+        let (w, h) = frame_size(uc);
+        let mut vol = self.volumes();
+        let before = (vol, self.prefs);
+        let Some(o) = self.options.as_mut() else { return };
+        for ev in input.mouse_events.iter().filter(|e| e.button == MouseButton::Left) {
+            if ev.down {
+                o.pointer(&mut vol, &mut self.prefs, w, h, ev.x, ev.y, true);
+            } else {
+                if o.drag.is_some() {
+                    o.pointer(&mut vol, &mut self.prefs, w, h, ev.x, ev.y, false);
+                }
+                o.drag = None;
+            }
+        }
+        if input.mouse_moved {
+            let (x, y) = input.mouse;
+            uc.get_data_mut().cursor = (x, y);
+            if o.drag.is_some() {
+                o.pointer(&mut vol, &mut self.prefs, w, h, x, y, false);
+            }
+        }
+        self.options_changed(vol, before, win);
     }
 
-    /// The game draws its pointer only over the map; elsewhere (menus, bottom bar) we draw one.
+    fn save_options(&self, uc: &Uc) {
+        let text = self.volumes().to_text() + &self.prefs.to_text();
+        let _ = std::fs::write(uc.get_data().vfs.overlay.join(crate::options::FILE), text);
+    }
+
+    /// The game draws its pointer only over the map; elsewhere (menus, bottom bar) the host draws one.
     fn host_cursor(&self, uc: &Uc) -> Option<(i32, i32)> {
         let (x, y) = uc.get_data().cursor;
+        if self.options.is_some() {
+            return Some((x, y));
+        }
         (!(self.ingame && y < 545) || uc.get_data().sys_cursor).then_some((x, y))
     }
 
-    /// Uploads and shows the primary surface if the guest presented a new frame.
-    pub fn present(&mut self, uc: &mut Uc) {
-        // A movie takes over the whole window while it plays.
-        if let Some(v) = uc.get_data_mut().video.as_mut() {
-            if v.dirty {
-                v.dirty = false;
-                let (w, h) = (v.avi.width as u32, v.avi.height as u32);
-                let tex = self.movie_tex.get_or_insert_with(|| {
-                    self._creator.create_texture_streaming(PixelFormatEnum::RGB24, w, h).expect("movie texture")
-                });
-                let _ = tex.update(None, &v.dec.rgb, w as usize * 3);
-                self.canvas.clear();
-                let _ = self.canvas.copy(tex, None, None);
-                self.canvas.present();
-            }
-            return;
-        }
-        let n = uc.get_data().com.frames_presented;
+    /// The host layer over a `w` x `h` frame: the arrow alone as a small sprite, or the whole frame
+    /// when a prompt, the options or a toast is shown.
+    pub fn overlay(&mut self, uc: &Uc, w: u32, h: u32) -> Option<Sprite<'_>> {
+        let cursor = self.host_cursor(uc);
         let toast = uc.get_data().ui.toast.as_ref().filter(|(_, t)| t.elapsed().as_secs() < 8).map(|(s, _)| s.clone());
-        let overlay_on = self.prompt.is_some() || self.options.is_some() || toast.is_some();
-        let same_toast = self.toast_drawn == toast;
-        let hc = if self.options.is_some() { Some(uc.get_data().cursor) } else { self.host_cursor(uc) };
-        if n == self.shown
-            && same_toast
-            && self.prompt.is_none()
-            && self.options.is_none()
-            && overlay_on == self.was_overlay
-            && hc == self.cursor_drawn
-        {
-            return;
+        if self.prompt.is_none() && self.options.is_none() && toast.is_none() {
+            let (x, y) = cursor?;
+            self.layer.clear();
+            self.layer.resize((ARROW * ARROW * 4) as usize, 0);
+            overlay::draw_arrow(&mut self.layer, ARROW as usize, ARROW as usize, 0, 0);
+            return Some(Sprite { rgba: &self.layer, w: ARROW, h: ARROW, x, y });
         }
-        // A moved pointer alone must not make every loop iteration wait for vsync.
-        if n == self.shown
-            && same_toast
-            && self.prompt.is_none()
-            && self.options.is_none()
-            && overlay_on == self.was_overlay
-        {
-            if self.cursor_present.is_some_and(|t| t.elapsed().as_millis() < 16) {
-                return;
-            }
-            self.cursor_present = Some(std::time::Instant::now());
-        }
-        self.cursor_drawn = hc;
-        let new_frame = n != self.shown;
-        self.toast_drawn = toast.clone();
-        self.shown = n;
-        self.was_overlay = overlay_on;
-        if n != 0
-            && (new_frame || self.last_frame.is_none())
-            && let Some(f) = com::snapshot(uc)
-        {
-            self.ingame = looks_ingame(&f);
-            self.last_frame = Some(f);
-        }
-        let Some((w, h, mut rgba)) = self.last_frame.clone() else { return };
-        // F11 switches the game between 800x600 and 640x480.
-        if (w, h) != self.tex_size
-            && let Ok(t) = self._creator.create_texture_streaming(PixelFormatEnum::ABGR8888, w, h)
-        {
-            self.tex = t;
-            self.tex_size = (w, h);
-            let _ = self.canvas.set_logical_size(w, h);
-        }
-        let stride = w as usize;
+        let (stride, rows) = (w as usize, h as usize);
+        self.layer.clear();
+        self.layer.resize(stride * rows * 4, 0);
+        let rgba = &mut self.layer;
         if let Some(text) = &self.prompt {
             let label = if self.console {
                 "CONSOLE - ENTER EXECUTA, ESC FECHA (AJUDA: help)"
@@ -493,41 +378,52 @@ impl Frontend {
             };
             let line = format!("{text}_");
             let bw = (overlay::text_width(label, 2) + 24).min(stride - 8);
-            let (bx, by) = ((stride - bw) / 2, h as usize / 2 - 30);
-            overlay::fill_rect(&mut rgba, stride, bx, by, bw, 70, [20, 12, 8, 255]);
-            overlay::fill_rect(&mut rgba, stride, bx, by, bw, 2, [220, 170, 90, 255]);
-            overlay::fill_rect(&mut rgba, stride, bx, by + 68, bw, 2, [220, 170, 90, 255]);
-            overlay::draw_text(&mut rgba, stride, bx + 12, by + 12, label, 2, [230, 200, 140, 255]);
-            overlay::draw_text(&mut rgba, stride, bx + 12, by + 40, &line, 3, [255, 255, 255, 255]);
+            let (bx, by) = ((stride - bw) / 2, rows / 2 - 30);
+            overlay::fill_rect(rgba, stride, bx, by, bw, 70, [20, 12, 8, 255]);
+            overlay::fill_rect(rgba, stride, bx, by, bw, 2, [220, 170, 90, 255]);
+            overlay::fill_rect(rgba, stride, bx, by + 68, bw, 2, [220, 170, 90, 255]);
+            overlay::draw_text(rgba, stride, bx + 12, by + 12, label, 2, [230, 200, 140, 255]);
+            overlay::draw_text(rgba, stride, bx + 12, by + 40, &line, 3, [255, 255, 255, 255]);
         }
         if let Some(o) = &self.options {
             let mut vol = self.mixer.lock().map(|m| m.volumes).unwrap_or_default();
-            o.draw(&mut rgba, stride, h as usize, &mut vol, self.prefs);
+            o.draw(rgba, stride, rows, &mut vol, self.prefs);
         }
-        if let Some((cx, cy)) = hc {
-            overlay::draw_arrow(&mut rgba, w as usize, h as usize, cx, cy);
+        if let Some((cx, cy)) = cursor {
+            overlay::draw_arrow(rgba, stride, rows, cx, cy);
         }
         if let Some(t) = toast {
             let bw = overlay::text_width(&t, 2) + 20;
-            overlay::fill_rect(&mut rgba, stride, 8, 8, bw.min(stride - 16), 26, [20, 12, 8, 220]);
-            overlay::draw_text(&mut rgba, stride, 18, 14, &t, 2, [230, 200, 140, 255]);
+            overlay::fill_rect(rgba, stride, 8, 8, bw.min(stride - 16), 26, [20, 12, 8, 220]);
+            overlay::draw_text(rgba, stride, 18, 14, &t, 2, [230, 200, 140, 255]);
         }
-        let _ = self.tex.update(None, &rgba, w as usize * 4);
-        self.canvas.clear();
-        let _ = self.canvas.copy(&self.tex, None, None);
-        self.canvas.present();
+        // Everything drawn is opaque, as it was over the SDL texture (which ignored alpha).
+        for px in rgba.as_chunks_mut::<4>().0 {
+            if px[3] != 0 {
+                px[3] = 255;
+            }
+        }
+        Some(Sprite { rgba: &self.layer, w, h, x: 0, y: 0 })
+    }
+}
+
+/// The size of the game's primary surface (800x600 until it has one).
+fn frame_size(uc: &Uc) -> (usize, usize) {
+    let st = uc.get_data();
+    match st.com.primary.and_then(|p| st.com.objs.get(&p)) {
+        Some(crate::com::Obj::Surface(s)) => (s.w as usize, s.h as usize),
+        _ => (800, 600),
     }
 }
 
 /// The in-game screen has a grey stone bar along the bottom (rows 545..600 of an 800x600 frame).
-fn looks_ingame(f: &(u32, u32, Vec<u8>)) -> bool {
-    let (w, h, px) = (f.0 as usize, f.1 as usize, &f.2);
-    if (w, h) != (800, 600) {
+pub fn looks_ingame(w: u32, h: u32, pixels: &[u8], palette: &[[u8; 3]; 256]) -> bool {
+    let (w, h) = (w as usize, h as usize);
+    if (w, h) != (800, 600) || pixels.len() < w * h {
         return false;
     }
     let grey = (0..20).filter(|i| {
-        let o = (590 * w + 300 + i * 9) * 4;
-        let (r, g, b) = (px[o] as i32, px[o + 1] as i32, px[o + 2] as i32);
+        let [r, g, b] = palette[pixels[590 * w + 300 + i * 9] as usize].map(i32::from);
         (r - g).abs() < 16 && (g - b).abs() < 16 && (50..170).contains(&r)
     });
     grey.count() >= 12
@@ -537,295 +433,274 @@ fn looks_ingame(f: &(u32, u32, Vec<u8>)) -> bool {
 mod tests {
     use super::*;
     use rl_hybrid::machine::testing::com_uc;
-    use sdl2::keyboard::Mod;
+    use rl_platform::InputTracker;
+    use std::time::Duration;
 
-    fn msgs(uc: &mut Uc) -> Vec<(u32, u32, u32)> {
-        uc.get_data_mut().msgs.drain(..).map(|m| (m.message, m.wparam, m.lparam)).collect()
+    /// One tick: host events in, filtered input out.
+    struct Rig {
+        fe: Frontend,
+        uc: Uc<'static>,
+        win: Window,
+        tr: InputTracker,
+        t: Duration,
     }
 
-    #[test]
-    fn host_keys_map_to_windows_virtual_keys() {
-        assert_eq!(vk_of(Keycode::Left), Some(0x25));
-        assert_eq!(vk_of(Keycode::Return), Some(0x0d));
-        assert_eq!(vk_of(Keycode::KpEnter), Some(0x0d));
-        assert_eq!(vk_of(Keycode::RShift), Some(0x10));
-        assert_eq!(vk_of(Keycode::LCtrl), Some(0x11));
-        assert_eq!(vk_of(Keycode::RAlt), Some(0x12));
-        assert_eq!(vk_of(Keycode::Delete), Some(0x2e));
-        assert_eq!(vk_of(Keycode::Space), Some(0x20));
-        assert_eq!(vk_of(Keycode::A), Some(b'A'));
-        assert_eq!(vk_of(Keycode::Z), Some(b'Z'));
-        assert_eq!(vk_of(Keycode::Num0), Some(b'0'));
-        assert_eq!(vk_of(Keycode::Num9), Some(b'9'));
-        assert_eq!(vk_of(Keycode::F1), Some(0x70));
-        assert_eq!(vk_of(Keycode::F11), Some(0x7a));
-        assert_eq!(vk_of(Keycode::Kp0), Some(0x60));
-        assert_eq!(vk_of(Keycode::Kp1), Some(0x61));
-        assert_eq!(vk_of(Keycode::Kp5), Some(0x65));
-        assert_eq!(vk_of(Keycode::Kp9), Some(0x69));
-        assert_eq!(vk_of(Keycode::Backquote), None);
+    impl Rig {
+        fn new() -> Rig {
+            let fe = Frontend::new(Default::default(), Prefs::default());
+            Rig { fe, uc: com_uc(), win: Window::default(), tr: InputTracker::default(), t: Duration::ZERO }
+        }
+
+        fn keys(&mut self, keys: &[(Key, bool)]) -> Input {
+            for &(k, down) in keys {
+                self.tr.push_key(k, down, false);
+            }
+            self.tick()
+        }
+
+        fn press(&mut self, keys: &[Key]) -> Input {
+            let seq: Vec<_> = keys.iter().flat_map(|&k| [(k, true), (k, false)]).collect();
+            self.keys(&seq)
+        }
+
+        fn click(&mut self, b: MouseButton, down: bool, x: i32, y: i32) {
+            self.t += Duration::from_secs(1);
+            self.tr.push_mouse_button(b, down, x, y, self.t, false);
+        }
+
+        fn tick(&mut self) -> Input {
+            let input = self.tr.finish_tick();
+            self.fe.filter(&mut self.uc, &input, &mut self.win)
+        }
+    }
+
+    fn vks(i: &Input) -> Vec<(Option<u8>, bool)> {
+        i.key_events.iter().map(|e| (e.vk, e.down)).collect()
     }
 
     #[test]
     fn ingame_view_is_recognised_by_the_stone_bar() {
-        let bar = |c: [u8; 4]| {
-            let mut px = vec![0u8; 800 * 600 * 4];
-            for x in 0..800 {
-                px[(590 * 800 + x) * 4..(590 * 800 + x) * 4 + 4].copy_from_slice(&c);
-            }
-            (800, 600, px)
+        let mut pal = [[0u8; 3]; 256];
+        pal[1] = [100, 100, 100];
+        pal[2] = [200, 40, 40];
+        pal[3] = [10, 10, 10];
+        let bar = |c: u8| {
+            let mut px = vec![0u8; 800 * 600];
+            px[590 * 800..591 * 800].fill(c);
+            px
         };
-        assert!(looks_ingame(&bar([100, 100, 100, 255])));
-        assert!(!looks_ingame(&bar([200, 40, 40, 255])), "coloured menu");
-        assert!(!looks_ingame(&bar([10, 10, 10, 255])), "too dark");
-        assert!(!looks_ingame(&(640, 480, vec![0; 640 * 480 * 4])), "only the 800x600 layout is checked");
+        assert!(looks_ingame(800, 600, &bar(1), &pal));
+        assert!(!looks_ingame(800, 600, &bar(2), &pal), "coloured menu");
+        assert!(!looks_ingame(800, 600, &bar(3), &pal), "too dark");
+        assert!(!looks_ingame(640, 480, &[1; 640 * 480], &pal), "only the 800x600 layout is checked");
+        assert!(!looks_ingame(800, 600, &[1; 10], &pal), "short buffer");
     }
 
-    /// SDL's Rust wrapper cannot queue text-input events, so push the raw event.
-    fn push_text(text: &str) {
-        // SAFETY: a zeroed SDL_Event is valid; the text event is fully initialised before it is pushed, and SDL copies it.
-        unsafe {
-            let mut e: sdl2::sys::SDL_Event = std::mem::zeroed();
-            e.text.type_ = sdl2::sys::SDL_EventType::SDL_TEXTINPUT as u32;
-            for (i, b) in text.bytes().take(31).enumerate() {
-                e.text.text[i] = b as _;
-            }
-            assert_eq!(sdl2::sys::SDL_PushEvent(&mut e), 1);
-        }
-    }
-
-    /// Everything that needs a window runs in one test: SDL allows a single live context, and the
-    /// dummy video driver keeps it headless. (Audio left with cpal in P1-03.)
     #[test]
-    fn window_events_are_translated_for_the_guest() {
-        // SAFETY: the only other environment write in this binary is `RL_USERDIR`, which SDL does not read;
-        // std serialises the writes.
-        unsafe {
-            std::env::set_var("SDL_VIDEODRIVER", "dummy");
+    fn first_tick_hides_the_pointer_and_applies_saved_full_screen() {
+        let mut r = Rig::new();
+        r.fe.prefs.fullscreen = true;
+        r.fe.grab = true;
+        r.tick();
+        assert!(r.win.is_cursor_hidden() && r.win.is_grabbed() && r.win.is_fullscreen());
+    }
+
+    #[test]
+    fn game_keys_pass_and_host_keys_are_swallowed() {
+        let mut r = Rig::new();
+        let i = r.press(&[Key::Left, Key::Enter]);
+        assert_eq!(vks(&i), [(Some(0x25), true), (Some(0x25), false), (Some(0x0d), true), (Some(0x0d), false)]);
+        assert!(i.keys[0x25], "a short press stays latched for the tick");
+        // F1-F4 never reach the game; F1-F3 set the speed.
+        let i = r.press(&[Key::F3]);
+        assert!(i.key_events.is_empty() && !i.keys[0x72]);
+        assert_eq!(r.uc.get_data().speed, 2.0);
+        assert!(r.uc.get_data().ui.toast.as_ref().is_some_and(|t| t.0.contains("2X")));
+        r.press(&[Key::F2]);
+        assert_eq!(r.uc.get_data().speed, 1.5);
+        let i = r.keys(&[(Key::F4, true)]);
+        assert!(i.key_events.is_empty() && !i.keys[0x73], "held F4 stays hidden");
+        let i = r.keys(&[(Key::F4, true)]);
+        assert!(!i.keys[0x73]);
+        r.keys(&[(Key::F4, false)]);
+        r.press(&[Key::F1]);
+        assert_eq!(r.uc.get_data().speed, 1.0);
+        // F11 is the game's own resolution key.
+        assert_eq!(vks(&r.press(&[Key::F11])), [(Some(0x7a), true), (Some(0x7a), false)]);
+    }
+
+    #[test]
+    fn ctrl_plus_minus_changes_the_frame_rate() {
+        let mut r = Rig::new();
+        let i = r.keys(&[(Key::LCtrl, true), (Key::NumpadAdd, true), (Key::NumpadAdd, false)]);
+        assert_eq!(r.win.fps(), 35.0);
+        assert_eq!(vks(&i), [(Some(0x11), true), (None, false)], "Ctrl itself reaches the game");
+        r.keys(&[(Key::Minus, true), (Key::Minus, false), (Key::Minus, true)]);
+        assert_eq!(r.win.fps(), 25.0);
+        r.keys(&[(Key::LCtrl, false), (Key::Equal, true)]);
+        assert_eq!(r.win.fps(), 25.0, "no Ctrl, no change");
+        for _ in 0..30 {
+            r.keys(&[(Key::RCtrl, true), (Key::Equal, true), (Key::Equal, false)]);
         }
-        let mixer: crate::audio::Shared = Default::default();
-        let mx = mixer.clone();
-        let mut fe = match Frontend::new(1, mixer) {
-            Ok(f) => f,
-            Err(e) => {
-                eprintln!("skipping: no dummy SDL video driver here ({e})");
-                return;
-            }
-        };
-        let mut uc = com_uc();
-        let ev = fe._sdl.event().unwrap();
-        let key = |k: Keycode, down: bool, md: Mod| {
-            let (timestamp, window_id, scancode, repeat) = (0, 0, None, false);
-            if down {
-                Event::KeyDown { timestamp, window_id, keycode: Some(k), scancode, keymod: md, repeat }
-            } else {
-                Event::KeyUp { timestamp, window_id, keycode: Some(k), scancode, keymod: md, repeat }
-            }
-        };
-        let mouse = |down: Option<bool>, btn: MouseButton, x: i32, y: i32, clicks: u8| match down {
-            Some(true) => Event::MouseButtonDown { timestamp: 0, window_id: 0, which: 0, mouse_btn: btn, clicks, x, y },
-            Some(false) => Event::MouseButtonUp { timestamp: 0, window_id: 0, which: 0, mouse_btn: btn, clicks, x, y },
-            None => Event::MouseMotion {
-                timestamp: 0,
-                window_id: 0,
-                which: 0,
-                mousestate: sdl2::mouse::MouseState::from_sdl_state(0),
-                x,
-                y,
-                xrel: 0,
-                yrel: 0,
-            },
-        };
-        let none = Mod::empty();
-        // Window creation queues focus events; start from a clean slate.
-        for _ in 0..3 {
-            fe.pump(&mut uc);
-        }
-        msgs(&mut uc);
+        assert_eq!(r.win.fps(), 120.0, "capped");
+        assert!(r.uc.get_data().ui.toast.as_ref().is_some_and(|t| t.0.contains("120")));
+    }
 
-        // Keyboard and mouse.
-        for e in [
-            key(Keycode::Left, true, none),
-            key(Keycode::Left, false, none),
-            key(Keycode::Return, true, none),
-            mouse(None, MouseButton::Left, 12, 34, 0),
-            mouse(Some(true), MouseButton::Left, 12, 34, 1),
-            mouse(Some(false), MouseButton::Left, 12, 34, 1),
-            mouse(Some(true), MouseButton::Right, 1, 2, 1),
-            mouse(Some(true), MouseButton::Left, 3, 4, 2),
-        ] {
-            ev.push_event(e).unwrap();
-        }
-        assert!(fe.pump(&mut uc));
-        let got = msgs(&mut uc);
-        let kinds: Vec<u32> = got.iter().map(|m| m.0).collect();
-        assert_eq!(
-            kinds,
-            [
-                WM_KEYDOWN,
-                WM_KEYUP,
-                WM_KEYDOWN,
-                WM_CHAR,
-                WM_MOUSEMOVE,
-                WM_LBUTTONDOWN,
-                WM_LBUTTONUP,
-                WM_RBUTTONDOWN,
-                WM_LBUTTONDBLCLK
-            ]
-        );
-        assert_eq!(got[0].1, 0x25);
-        assert_eq!(uc.get_data().cursor, (3, 4));
-        // The left press and release in one pass: the release is held back one pass so the game sees the button.
-        assert!(uc.get_data().keys[1], "released late, not in the same pass");
-        assert!(fe.pump(&mut uc));
-        assert!(!uc.get_data().keys[1], "the next pass applies the late release");
-
-        // Speed keys and Ctrl +/-.
-        ev.push_event(key(Keycode::F3, true, none)).unwrap();
-        assert!(fe.pump(&mut uc));
-        assert_eq!(uc.get_data().speed, 2.0);
-        assert!(uc.get_data().ui.toast.as_ref().is_some_and(|t| t.0.contains("2X")));
-        ev.push_event(key(Keycode::F1, true, none)).unwrap();
-        ev.push_event(key(Keycode::KpPlus, true, Mod::LCTRLMOD)).unwrap();
-        fe.pump(&mut uc);
-        assert_eq!(uc.get_data().speed, 1.0);
-        assert_eq!((1.0 / uc.get_data().frame_interval.as_secs_f64()).round() as i32, 35);
-        ev.push_event(key(Keycode::Minus, true, Mod::RCTRLMOD)).unwrap();
-        fe.pump(&mut uc);
-        assert_eq!((1.0 / uc.get_data().frame_interval.as_secs_f64()).round() as i32, 30);
-
-        // WASD scrolling is opt-in with Alt+W, and then sets the arrow-key state.
-        ev.push_event(key(Keycode::W, true, none)).unwrap();
-        fe.pump(&mut uc);
-        assert!(!uc.get_data().keys[0x26], "WASD is off by default");
-        assert_eq!(msgs(&mut uc).iter().filter(|m| m.1 == b'W' as u32).count(), 1);
-        ev.push_event(key(Keycode::W, true, Mod::LALTMOD)).unwrap();
-        ev.push_event(key(Keycode::W, true, none)).unwrap();
-        ev.push_event(key(Keycode::A, true, none)).unwrap();
-        fe.pump(&mut uc);
-        assert!(uc.get_data().keys[0x26] && uc.get_data().keys[0x25]);
-        ev.push_event(key(Keycode::W, false, none)).unwrap();
-        fe.pump(&mut uc);
-        assert!(!uc.get_data().keys[0x26]);
-
-        // Text typed outside the prompt reaches the game as WM_CHAR.
-        msgs(&mut uc);
-        push_text("hi");
-        fe.pump(&mut uc);
-        assert_eq!(msgs(&mut uc), [(WM_CHAR, b'h' as u32, 1), (WM_CHAR, b'i' as u32, 1)]);
-
-        // The key left of 1 opens the console prompt: keys go to it instead of the game, Enter runs the command.
-        ev.push_event(key(Keycode::Backquote, true, none)).unwrap();
-        push_text("poke 401000 9 1");
-        ev.push_event(key(Keycode::Return, true, none)).unwrap();
-        fe.pump(&mut uc);
-        assert_eq!(crate::machine::rd_bytes(&uc, 0x40_1000, 1), [9]);
-        assert!(msgs(&mut uc).is_empty(), "nothing leaked to the game");
-        assert!(fe.prompt.is_none());
-        // The host-address prompt: asked for by the join screen, Backspace edits, Enter submits, Escape cancels.
-        uc.get_data_mut().ui.want_host_address = true;
-        uc.get_data_mut().ui.last_host = "10.0.0.1".into();
-        ev.push_event(key(Keycode::Backspace, true, none)).unwrap();
-        push_text("5 !");
-        ev.push_event(key(Keycode::Return, true, none)).unwrap();
-        fe.pump(&mut uc);
-        assert_eq!(uc.get_data().ui.submitted_host.as_deref(), Some("10.0.0.5"));
-        uc.get_data_mut().ui.want_host_address = true;
-        ev.push_event(key(Keycode::Escape, true, none)).unwrap();
-        fe.pump(&mut uc);
-        assert!(fe.prompt.is_none());
-        assert_eq!(uc.get_data().ui.submitted_host.as_deref(), Some("10.0.0.5"));
-
-        // F10 opens the volume options: keys and mouse adjust the sliders instead of reaching the game.
-        let vols = || mx.lock().unwrap().volumes;
-        msgs(&mut uc);
-        ev.push_event(key(Keycode::F10, true, none)).unwrap();
-        ev.push_event(key(Keycode::Left, true, none)).unwrap();
-        ev.push_event(key(Keycode::Down, true, none)).unwrap();
-        for _ in 0..3 {
-            ev.push_event(key(Keycode::Left, true, none)).unwrap();
-        }
-        ev.push_event(key(Keycode::Down, true, none)).unwrap();
-        ev.push_event(key(Keycode::End, true, none)).unwrap();
-        ev.push_event(key(Keycode::Down, true, none)).unwrap();
-        ev.push_event(key(Keycode::Home, true, none)).unwrap();
-        ev.push_event(mouse(Some(true), MouseButton::Right, 400, 300, 1)).unwrap();
-        fe.pump(&mut uc);
-        assert!(fe.options.is_some());
-        assert_eq!(vols(), crate::audio::Volumes { music: 95, hammer: 85, effects: 100, speech: 0 });
-        assert!(msgs(&mut uc).is_empty(), "nothing leaked to the game");
-        assert!(!uc.get_data().keys[3], "right button did not reach the game");
-        // Dragging with the mouse: press on the first bar's middle, move, release.
-        let bar = |row: usize| (crate::options::bar_x(800), crate::options::row_y(800, 600, row) as i32 + 4);
-        let (bx, by) = bar(0);
-        ev.push_event(mouse(Some(true), MouseButton::Left, bx as i32 + 100, by, 1)).unwrap();
-        ev.push_event(mouse(None, MouseButton::Left, bx as i32 + 40, by + 90, 0)).unwrap();
-        ev.push_event(mouse(Some(false), MouseButton::Left, bx as i32 + 40, by + 90, 1)).unwrap();
-        ev.push_event(mouse(None, MouseButton::Left, bx as i32 + 190, by, 0)).unwrap();
-        fe.pump(&mut uc);
-        assert_eq!(vols().music, 20, "released drag stops following the mouse");
-        assert_eq!(uc.get_data().cursor, (bx as i32 + 190, by));
-        // Drawn over a frame, with the pointer, then closed with Escape: the volumes are saved.
-        let dir = std::env::temp_dir().join(format!("rl-options-{}", std::process::id()));
+    #[test]
+    fn alt_enter_toggles_full_screen_and_saves_it() {
+        let mut r = Rig::new();
+        let dir = std::env::temp_dir().join(format!("rl-fe-fs-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        uc.get_data_mut().vfs.overlay = dir.clone();
-        ev.push_event(key(Keycode::Escape, true, none)).unwrap();
-        fe.pump(&mut uc);
-        assert!(fe.options.is_none());
+        r.uc.get_data_mut().vfs.overlay = dir.clone();
+        let i = r.keys(&[(Key::RAlt, true), (Key::Enter, true)]);
+        assert!(r.win.is_fullscreen() && r.fe.prefs.fullscreen);
+        assert!(!i.keys[0x0d] && vks(&i) == [(Some(0x12), true)], "Enter is swallowed");
         let saved = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
-        assert_eq!(crate::audio::Volumes::parse(&saved), vols());
+        assert!(Prefs::parse(&saved).fullscreen);
+        r.keys(&[(Key::Enter, false), (Key::Enter, true)]);
+        assert!(!r.win.is_fullscreen());
+        // Alt+Tab away: the Alt release never arrives, so focus coming back forgets it.
+        r.tr.push_vk(0x12, false);
+        r.tr.push_focus_gained();
+        r.tick();
+        r.keys(&[(Key::Enter, false), (Key::Enter, true)]);
+        assert!(!r.win.is_fullscreen(), "plain Enter after refocusing");
         std::fs::remove_dir_all(&dir).ok();
-        ev.push_event(key(Keycode::F10, true, none)).unwrap();
-        ev.push_event(key(Keycode::F10, true, none)).unwrap();
-        fe.pump(&mut uc);
-        assert!(fe.options.is_none(), "F10 toggles it closed again");
+    }
 
-        // The switches: F10, down to "edge scroll", Left turns it off; saved with the volumes.
-        uc.get_data_mut().vfs.overlay = dir.clone();
+    #[test]
+    fn wasd_is_opt_in_and_sets_the_arrow_state() {
+        let mut r = Rig::new();
+        let i = r.keys(&[(Key::W, true)]);
+        assert!(i.keys[b'W' as usize] && !i.keys[VK_UP], "off by default");
+        assert_eq!(vks(&i), [(Some(b'W'), true)]);
+        r.keys(&[(Key::W, false), (Key::LAlt, true), (Key::W, true)]);
+        assert!(r.fe.wasd);
+        let i = r.tick();
+        assert!(!i.keys[b'W' as usize] && !i.keys[VK_UP], "the W of Alt+W is held back");
+        r.keys(&[(Key::W, false), (Key::LAlt, false)]);
+        let i = r.keys(&[(Key::W, true), (Key::A, true)]);
+        assert!(i.keys[VK_UP] && i.keys[VK_LEFT] && !i.keys[b'W' as usize]);
+        assert!(i.key_events.iter().all(|e| e.key == Some(Key::LAlt)), "letters do not reach the game");
+        let i = r.keys(&[(Key::W, false)]);
+        assert!(!i.keys[VK_UP] && i.keys[VK_LEFT]);
+    }
+
+    #[test]
+    fn console_and_host_prompts_take_all_input() {
+        let mut r = Rig::new();
+        // The key left of 1 opens the console; its own character is dropped.
+        r.tr.push_text("'");
+        let i = r.press(&[Key::Backquote]);
+        assert!(r.fe.prompt.as_deref() == Some("") && i.text.is_empty() && i.key_events.is_empty());
+        r.tr.push_text("poke 401000 9 1");
+        r.click(MouseButton::Left, true, 5, 5);
+        let i = r.press(&[Key::A]);
+        assert!(i.key_events.is_empty() && i.mouse_events.is_empty() && i.text.is_empty());
+        assert!(!i.keys[b'A' as usize] && !i.mouse_buttons[0] && !i.keys[1]);
+        r.click(MouseButton::Left, false, 5, 5);
+        r.press(&[Key::Enter]);
+        assert_eq!(crate::machine::rd_bytes(&r.uc, 0x40_1000, 1), [9]);
+        assert!(r.fe.prompt.is_none());
+        // The console key also closes it.
+        r.press(&[Key::Backquote]);
+        r.press(&[Key::Backquote]);
+        assert!(r.fe.prompt.is_none());
+
+        // The host-address prompt: asked for by the join screen, Backspace edits, Enter submits.
+        r.uc.get_data_mut().ui.want_host_address = true;
+        r.uc.get_data_mut().ui.last_host = "10.0.0.1".into();
+        r.press(&[Key::Backspace]);
+        r.tr.push_text("5 !");
+        r.press(&[Key::Enter]);
+        assert_eq!(r.uc.get_data().ui.submitted_host.as_deref(), Some("10.0.0.5"));
+        // Escape cancels; an empty answer submits nothing.
+        r.uc.get_data_mut().ui.want_host_address = true;
+        r.press(&[Key::Escape]);
+        assert!(r.fe.prompt.is_none());
+        r.uc.get_data_mut().ui.want_host_address = true;
+        r.uc.get_data_mut().ui.submitted_host = None;
+        r.uc.get_data_mut().ui.last_host.clear();
+        r.press(&[Key::Enter]);
+        assert!(r.uc.get_data().ui.submitted_host.is_none());
+        // Typed text reaches the game when nothing is open.
+        r.tr.push_text("hi");
+        assert_eq!(r.tick().text, "hi");
+    }
+
+    #[test]
+    fn options_menu_takes_keys_and_mouse_and_saves() {
+        let mut r = Rig::new();
+        let vols = |r: &Rig| r.fe.mixer.lock().unwrap().volumes;
+        r.press(&[Key::F10]);
+        assert!(r.fe.options.is_some());
+        r.press(&[Key::Left, Key::Down, Key::Left, Key::Left, Key::Left, Key::Down, Key::End, Key::Down, Key::Home]);
+        r.click(MouseButton::Right, true, 400, 300);
+        let i = r.tick();
+        assert_eq!(vols(&r), crate::audio::Volumes { music: 95, hammer: 85, effects: 100, speech: 0 });
+        assert!(i.key_events.is_empty() && i.mouse_events.is_empty() && !i.mouse_buttons[1] && !i.keys[2]);
+        r.click(MouseButton::Right, false, 400, 300);
+        r.tick();
+        // Dragging: press on the first bar, move, release, move again.
+        let (bx, by) = (crate::options::bar_x(800) as i32, crate::options::row_y(800, 600, 0) as i32 + 4);
+        r.click(MouseButton::Left, true, bx + 100, by);
+        r.tick();
+        assert_eq!(vols(&r).music, 50);
+        r.tr.push_mouse_move(bx + 40, by + 90);
+        r.tick();
+        assert_eq!(vols(&r).music, 20);
+        r.click(MouseButton::Left, false, bx + 40, by + 90);
+        r.tick();
+        r.tr.push_mouse_move(bx + 190, by);
+        r.tick();
+        assert_eq!(vols(&r).music, 20, "a released drag stops following the mouse");
+        assert_eq!(r.uc.get_data().cursor, (bx + 190, by));
+        // Escape closes and saves.
+        let dir = std::env::temp_dir().join(format!("rl-fe-opt-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        fe.ingame = true;
-        for k in [Keycode::F10, Keycode::Up, Keycode::Up, Keycode::Left, Keycode::Escape] {
-            ev.push_event(key(k, true, none)).unwrap();
-        }
-        fe.pump(&mut uc);
-        assert!(!fe.prefs.edge_scroll && !fe.prefs.fullscreen);
-        fe.pump(&mut uc);
-        assert!(uc.get_data().block_edges, "the game no longer sees the pointer at the edges");
+        r.uc.get_data_mut().vfs.overlay = dir.clone();
+        r.press(&[Key::Escape]);
+        assert!(r.fe.options.is_none());
         let saved = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
-        assert_eq!(Prefs::parse(&saved), fe.prefs);
-        fe.ingame = false;
+        assert_eq!(crate::audio::Volumes::parse(&saved), vols(&r));
+        r.press(&[Key::F10]);
+        r.press(&[Key::F10]);
+        assert!(r.fe.options.is_none(), "F10 toggles it closed again");
+        // The switches: edge scroll off blocks the edges in game; full screen follows its row.
+        r.fe.ingame = true;
+        r.press(&[Key::F10, Key::Up, Key::Up, Key::Left, Key::Down, Key::Right, Key::Escape]);
+        assert!(!r.fe.prefs.edge_scroll && r.fe.prefs.fullscreen && r.win.is_fullscreen());
+        r.tick();
+        assert!(r.uc.get_data().block_edges, "the game no longer sees the pointer at the edges");
+        let saved = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
+        assert_eq!(Prefs::parse(&saved), r.fe.prefs);
         std::fs::remove_dir_all(&dir).ok();
+    }
 
-        // Drawing: a toast and a prompt over a presented frame, then a movie frame.
-        let mem = uc.get_data_mut().alloc(640 * 480);
-        uc.get_data_mut().com.objs.insert(
-            0x100,
-            crate::com::Obj::Surface(crate::com::Surface { w: 640, h: 480, mem, palette: None, back: None, key: None }),
-        );
-        uc.get_data_mut().com.primary = Some(0x100);
-        uc.get_data_mut().com.frames_presented = 1;
-        uc.get_data_mut().ui.toast("hello");
-        fe.present(&mut uc);
-        assert!(fe.last_frame.is_some() && fe.toast_drawn.as_deref() == Some("hello"));
-        fe.prompt = Some("abc".into());
-        fe.present(&mut uc);
-        uc.get_data_mut().com.frames_presented = 2;
-        fe.present(&mut uc);
-        assert_eq!(fe.shown, 2);
-        assert_eq!(fe.tex_size, (640, 480), "the texture follows the game's resolution");
-        let avi = crate::video::Avi::parse(b"RIFF\0\0\0\0AVI ").unwrap();
-        let mut player = crate::video::Player::new(avi);
-        player.avi.width = 4;
-        player.avi.height = 4;
-        player.dec = crate::video::Cinepak::new(4, 4);
-        player.dirty = true;
-        uc.get_data_mut().video = Some(player);
-        fe.present(&mut uc);
-        assert!(fe.movie_tex.is_some());
-        assert!(!uc.get_data().video.as_ref().unwrap().dirty);
-
-        // Closing the window ends the loop.
-        ev.push_event(Event::Quit { timestamp: 0 }).unwrap();
-        assert!(!fe.pump(&mut uc));
+    #[test]
+    fn overlay_draws_the_arrow_alone_or_a_full_layer() {
+        let mut r = Rig::new();
+        r.uc.get_data_mut().cursor = (30, 40);
+        let s = r.fe.overlay(&r.uc, 800, 600).unwrap();
+        assert_eq!((s.w, s.h, s.x, s.y), (ARROW, ARROW, 30, 40));
+        assert_eq!(&s.rgba[..4], &[0x10, 0x10, 0x10, 255], "tip pixel");
+        // In game, the map (above the bar) has the game's own pointer.
+        r.fe.ingame = true;
+        assert!(r.fe.overlay(&r.uc, 800, 600).is_none());
+        r.uc.get_data_mut().cursor = (30, 560);
+        assert!(r.fe.overlay(&r.uc, 800, 600).is_some(), "the bottom bar gets the host arrow");
+        // A toast or a prompt: one opaque layer over the whole frame.
+        r.uc.get_data_mut().ui.toast("hello");
+        r.fe.prompt = Some("abc".into());
+        let s = r.fe.overlay(&r.uc, 640, 480).unwrap();
+        assert_eq!((s.w, s.h, s.x, s.y), (640, 480, 0, 0));
+        let px = |x: usize, y: usize| &s.rgba[(y * 640 + x) * 4..(y * 640 + x) * 4 + 4];
+        assert_eq!(px(8, 8), [20, 12, 8, 255], "toast background, made opaque");
+        assert_eq!(px(639, 479)[3], 0, "transparent elsewhere");
+        r.fe.prompt = None;
+        r.fe.console = true;
+        r.fe.options = Some(Options::default());
+        let s = r.fe.overlay(&r.uc, 800, 600).unwrap();
+        assert_eq!((s.w, s.h), (800, 600));
     }
 }

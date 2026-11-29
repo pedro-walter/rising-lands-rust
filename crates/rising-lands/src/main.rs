@@ -153,6 +153,10 @@ struct HybridApp {
     exit_code: ExitCode,
     guest_exited: bool,
     failed: bool,
+    /// The host keys, prompts and pointer of a windowed run (`None` headless).
+    fe: Option<frontend::Frontend>,
+    /// `RL_SECS` in a windowed run: when to stop, by the wall clock.
+    deadline: Option<std::time::Instant>,
 }
 
 impl HybridApp {
@@ -170,6 +174,8 @@ impl HybridApp {
             exit_code: ExitCode::SUCCESS,
             guest_exited: false,
             failed: false,
+            fe: None,
+            deadline: None,
         }
     }
 
@@ -237,11 +243,22 @@ impl HybridApp {
 
 impl App for HybridApp {
     fn tick(&mut self, input: &Input, win: &mut Window) -> bool {
-        if !lockstep::replaying(&self.m.uc) {
+        let replaying = lockstep::replaying(&self.m.uc);
+        if let Some(fe) = self.fe.as_mut() {
+            if !replaying {
+                let filtered = fe.filter(&mut self.m.uc, input, win);
+                self.feed_input(&filtered);
+            }
+            win.set_speed(self.m.uc.get_data().speed);
+        } else if !replaying {
             self.feed_input(input);
         }
         if input.quit_requested {
             win.request_quit();
+            return false;
+        }
+        if self.deadline.is_some_and(|d| std::time::Instant::now() >= d) {
+            print_top_calls(&self.m);
             return false;
         }
         if !self.auto.is_empty() {
@@ -304,7 +321,14 @@ impl App for HybridApp {
             self.frame_seq = n;
         }
         let s = self.frame_buf.as_ref()?;
-        Some(Frame { pixels: &s.pixels, w: s.w, h: s.h, palette: &s.palette, cursor: None })
+        let cursor = match self.fe.as_mut() {
+            Some(fe) => {
+                fe.ingame = frontend::looks_ingame(s.w, s.h, &s.pixels, &s.palette);
+                fe.overlay(&self.m.uc, s.w, s.h)
+            }
+            None => None,
+        };
+        Some(Frame { pixels: &s.pixels, w: s.w, h: s.h, palette: &s.palette, cursor })
     }
 
     fn movie_frame(&mut self) -> Option<RgbFrame<'_>> {
@@ -460,77 +484,30 @@ fn main() -> ExitCode {
         return app.exit_code;
     }
 
-    // Windowed SDL2 frontend (replaced by rl-platform winit+wgpu in P1-04). The mixer plays
-    // through rl-platform's cpal device at the device's own rate.
-    let _audio = rl_platform::AudioDevice::open(Box::new(MixerAudio(m.uc.get_data().mixer.clone())));
-    if _audio.is_none() {
-        eprintln!("warning: no audio device");
-    }
-    let mut fe = match frontend::Frontend::new(1, m.uc.get_data().mixer.clone()) {
-        Ok(mut f) => {
-            if let Ok(t) = std::fs::read_to_string(userdir().join(options::FILE)) {
-                f.set_prefs(options::Prefs::parse(&t));
-            }
-            f
-        }
-        Err(e) => {
-            eprintln!("error: cannot open a window: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let mut auto = if new_game { new_game_script(mission, 30.0) } else { VecDeque::new() };
-    // Script times count game-loop passes, as in a headless run, not wall-clock time.
-    let mut auto_t0: Option<u64> = None;
+    // Windowed: rl-platform's winit loop paces the ticks (`RL_FPS`, F1-F3, Ctrl +/-), the mixer
+    // plays through its cpal device, and the frontend handles the host keys and overlays.
+    m.uc.get_data_mut().frame_interval = std::time::Duration::ZERO;
+    let fps = run_cfg.headless_config.fps;
+    let auto = if new_game { new_game_script(mission, fps) } else { VecDeque::new() };
+    let prefs =
+        std::fs::read_to_string(userdir().join(options::FILE)).map(|t| options::Prefs::parse(&t)).unwrap_or_default();
+    let mixer = m.uc.get_data().mixer.clone();
+    let mut app = HybridApp::new(m, auto);
+    app.fe = Some(frontend::Frontend::new(mixer.clone(), prefs));
     // `RL_SECS` on its own ends a windowed run after that many wall-clock seconds.
-    let secs: f64 = env::var("RL_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(f64::INFINITY);
-    let start = std::time::Instant::now();
-    loop {
-        if !auto.is_empty() {
-            if auto_t0.is_none() && m.uc.get_data().com.frames_presented > 60 {
-                auto_t0 = Some(m.uc.get_data().idle_frames);
-            }
-            if let Some(t0) = auto_t0 {
-                let elapsed_ticks = m.uc.get_data().idle_frames - t0;
-                while auto.front().is_some_and(|s| s.tick <= elapsed_ticks) {
-                    let st = auto.pop_front().unwrap();
-                    apply_script_action(&mut m, &st.action);
-                }
-            }
-        }
-        video_tick(&mut m);
-        if let Some(h) = m.uc.get_data_mut().ui.submitted_host.take() {
-            let _ = std::fs::create_dir_all(userdir());
-            let _ = std::fs::write(userdir().join("lasthost.txt"), &h);
-            m.uc.get_data_mut().com.dplay.get_or_insert_with(dplay::Dp::new).net.add_host(&h);
-        }
-        let r = m.step(0);
-        if !matches!(r, Ok(None)) || lockstep::finished(&m.uc) {
-            lockstep::finish(&mut m.uc);
-            coverage::finish(&m.uc);
-        }
-        match r {
-            Ok(Some(code)) => {
-                eprintln!("guest exited with {code}");
-                return ExitCode::SUCCESS;
-            }
-            Ok(None) if lockstep::finished(&m.uc) => return ExitCode::SUCCESS,
-            Ok(None) => {}
-            Err(e) => {
-                eprintln!("error: {e}");
-                return ExitCode::FAILURE;
-            }
-        }
-        if !fe.pump(&mut m.uc) {
-            lockstep::finish(&mut m.uc);
-            coverage::finish(&m.uc);
-            return ExitCode::SUCCESS;
-        }
-        fe.present(&mut m.uc);
-        if start.elapsed().as_secs_f64() >= secs {
-            print_top_calls(&m);
-            return ExitCode::SUCCESS;
-        }
+    app.deadline = env::var("RL_SECS")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|s| s.is_finite() && *s >= 0.0)
+        .map(|s| std::time::Instant::now() + std::time::Duration::from_secs_f64(s));
+    let res = rl_platform::run_windowed(&mut app, run_cfg.window, fps, None, Some(Box::new(MixerAudio(mixer))));
+    lockstep::finish(&mut app.m.uc);
+    coverage::finish(&app.m.uc);
+    if let Err(e) = res {
+        eprintln!("error: cannot open a window ({e}); set RL_HEADLESS=1 to run without one");
+        return ExitCode::FAILURE;
     }
+    app.exit_code
 }
 
 fn log_shot(m: &machine::Machine, path: &Path, w: u32, h: u32) {
@@ -707,8 +684,8 @@ mod tests {
 
     #[test]
     fn user_directory_prefers_the_override() {
-        // SAFETY: the tests here run on several threads, but none of them reads `RL_USERDIR`; the
-        // window test also sets variables (SDL_*), and environment writes are serialised by std.
+        // SAFETY: the tests here run on several threads, but none of them reads `RL_USERDIR`, and
+        // environment writes are serialised by std.
         unsafe { std::env::set_var("RL_USERDIR", "/tmp/rl-custom-userdir") };
         assert_eq!(userdir(), PathBuf::from("/tmp/rl-custom-userdir"));
         // SAFETY: as above.

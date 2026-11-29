@@ -12,15 +12,6 @@ rl-game = { path = "../rl-game" }
 rl-hybrid = { path = "../rl-hybrid" }
 rl-platform = { path = "../rl-platform" }
 
-# Linux uses the system SDL2 (`libsdl2-dev`): a bundled build lacks the PulseAudio/PipeWire/ALSA
-# backends unless their dev headers are installed, which silently means no sound.
-# SDL2 goes away in P1-04 (rl-platform).
-[target.'cfg(target_os = "linux")'.dependencies]
-sdl2 = "0.37"
-
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-sdl2 = { version = "0.37", features = ["bundled", "static-link"] }
-
 [dev-dependencies]
 rl-hybrid = { path = "../rl-hybrid", features = ["testing"] }
 

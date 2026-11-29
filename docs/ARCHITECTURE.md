@@ -17,8 +17,8 @@ crates/
                  monsters, objectives, pathfind, ui, net_commands, save, crt, ...)
   rl-hybrid      Unicorn runner (from rl-emu machine.rs, pe.rs, win32.rs, com.rs): PE loading, import stubs,
                  Win32/COM shims on top of rl-host, native-replacement hooks, capture, coverage, debug console
-  rising-lands   the binary: options, launch flags, debug console UI, picks hybrid or pure mode
-                 (until P1-04 also the SDL2 window, input and audio output)
+  rising-lands   the binary: options, launch flags, debug console UI, picks hybrid or pure mode; its
+                 frontend maps rl-platform input to host keys, prompts and the host-drawn pointer
   rl-tool        disc extraction, asset conversion, `slice` (per-function decomp/disasm for agents), difftest, replay
 ```
 
