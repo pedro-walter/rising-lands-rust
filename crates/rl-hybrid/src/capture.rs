@@ -11,10 +11,13 @@
 //!   ...` with the stride `s` doubling each time `N` fixtures are kept (half of them are then
 //!   dropped), so the kept calls stay evenly spread however long the session runs.
 //! * While a recording is active, `MEM_READ` and `MEM_WRITE` hooks over the whole address space
-//!   log every access, callees included: a byte read before the call wrote it goes into the read
-//!   set with its value, a written byte into the write set. The hooks are added on the first
-//!   recording and removed between time slices when none is active ([`idle`]), so the rest of
-//!   the session runs at full speed. Writes made by host code (import stubs) are not seen as
+//!   see every access, callees included: a byte read before the call wrote it goes into the read
+//!   set with its value, a written byte into the write set. Only the first read and the first
+//!   write of a byte in a recording are logged ([`Epochs`]), so an access costs the same however
+//!   many recordings are active and however often the byte was touched. The hooks are added when a recording
+//!   starts with none active and removed when the last active one returns (the CPU is stopped
+//!   and restarted within the same step for both, [`take_restart`]), so code between recordings
+//!   runs at full speed. Writes made by host code (import stubs) are not seen as
 //!   writes; if the guest reads them later they count as reads.
 //! * A code hook at the return address ends the recording once ESP is above the entry ESP
 //!   (an inner, recursive return to the same address does not). Return hooks of finished
@@ -77,9 +80,41 @@ pub fn parse_targets(s: &str) -> Result<Vec<u32>, String> {
     Ok(out)
 }
 
+/// For every guest byte, the recording sequence number current at its last access and at its
+/// last write (0: never), in 4 KiB pages allocated on first touch.
+///
+/// Recordings start with increasing sequence numbers and the active ones are kept in start
+/// order, so an access of a byte last touched at sequence `l` is the first one exactly for the
+/// active recordings that started after `l`: a suffix of `Capture::active`.
+struct Epochs {
+    pages: Vec<Option<Box<[[u32; 2]; 4096]>>>,
+}
+
+impl Epochs {
+    fn new() -> Epochs {
+        Epochs { pages: Vec::new() }
+    }
+
+    fn slot(&mut self, x: u32) -> &mut [u32; 2] {
+        let p = (x >> 12) as usize;
+        if p >= self.pages.len() {
+            self.pages.resize_with(p + 1, || None);
+        }
+        let page = self.pages[p].get_or_insert_with(|| Box::new([[0; 2]; 4096]));
+        &mut page[(x & 0xfff) as usize]
+    }
+}
+
+/// How many recordings at the end of `active` started after sequence number `l`.
+fn newer(active: &[Active], l: u32) -> usize {
+    active.iter().rev().take_while(|a| a.seq > l).count()
+}
+
 struct Active {
     addr: u32,
     call: u64,
+    /// Sequence number of this recording (`Capture::seq` at its start).
+    seq: u32,
     entry: Regs,
     ret: u32,
     /// Bytes read before being written, with their values.
@@ -107,6 +142,13 @@ pub struct Capture {
     mem_hooks: Vec<UcHookId>,
     ret_hooks: HashMap<u32, UcHookId>,
     saved: bool,
+    /// The CPU was stopped to add or remove the memory hooks; `Machine::step` restarts it.
+    restart: bool,
+    /// Where the CPU was stopped to remove the memory hooks: an entry hook there already ran.
+    resumed: Option<u32>,
+    /// Recordings started so far.
+    seq: u32,
+    epochs: Epochs,
 }
 
 impl Capture {
@@ -203,6 +245,10 @@ pub fn install(uc: &mut Uc<'_>, cfg: Config) -> Result<Vec<u32>, String> {
         mem_hooks: Vec::new(),
         ret_hooks: HashMap::new(),
         saved: false,
+        restart: false,
+        resumed: None,
+        seq: 0,
+        epochs: Epochs::new(),
     }));
     Ok(skipped)
 }
@@ -215,6 +261,9 @@ fn on_entry(uc: &mut Uc<'_>, addr: u32) {
         return;
     };
     // The same entry hit again without a call (a resumed instruction): not a new call.
+    if c.resumed.take() == Some(addr) {
+        return;
+    }
     if c.active.iter().any(|a| a.addr == addr && a.entry.esp == entry.esp) {
         return;
     }
@@ -224,9 +273,11 @@ fn on_entry(uc: &mut Uc<'_>, addr: u32) {
     if f.spans || !call.is_multiple_of(f.stride.max(1)) || c.active.iter().any(|a| a.addr == addr) {
         return;
     }
+    c.seq += 1;
     c.active.push(Active {
         addr,
         call,
+        seq: c.seq,
         entry,
         ret,
         // The `ret` reads the return address (Unicorn reports no MEM_READ for that pop).
@@ -259,6 +310,7 @@ fn on_entry(uc: &mut Uc<'_>, addr: u32) {
         let ids: Vec<UcHookId> = [r, w].into_iter().filter_map(Result::ok).collect();
         if let Some(c) = uc.get_data_mut().capture.as_mut() {
             c.mem_hooks = ids;
+            c.restart = true;
         }
         let _ = uc.ctl_flush_tb();
         let _ = uc.ctl_flush_tlb();
@@ -275,7 +327,25 @@ fn on_entry(uc: &mut Uc<'_>, addr: u32) {
 }
 
 fn on_read(uc: &mut Uc<'_>, addr: u32, size: usize) {
-    if uc.get_data().capture.as_ref().is_none_or(|c| c.active.is_empty()) {
+    // Which bytes are read for the first time by some recording: (offset, recordings).
+    let mut fresh: Vec<(u32, usize)> = Vec::new();
+    {
+        let Some(c) = uc.get_data_mut().capture.as_mut() else {
+            return;
+        };
+        if c.active.is_empty() {
+            return;
+        }
+        for i in 0..size as u32 {
+            let e = c.epochs.slot(addr.wrapping_add(i));
+            let k = newer(&c.active, e[0]);
+            e[0] = c.seq;
+            if k > 0 {
+                fresh.push((i, k));
+            }
+        }
+    }
+    if fresh.is_empty() {
         return;
     }
     let mut buf = vec![0u8; size];
@@ -285,12 +355,12 @@ fn on_read(uc: &mut Uc<'_>, addr: u32, size: usize) {
     let Some(c) = uc.get_data_mut().capture.as_mut() else {
         return;
     };
-    for a in &mut c.active {
-        for (i, b) in buf.iter().enumerate() {
-            let x = addr.wrapping_add(i as u32);
-            if !a.written.contains(&x) {
-                a.first.entry(x).or_insert(*b);
-            }
+    let n = c.active.len();
+    for &(i, k) in &fresh {
+        let x = addr.wrapping_add(i);
+        // Not accessed since these recordings started, so not written in them either.
+        for a in &mut c.active[n - k..] {
+            a.first.entry(x).or_insert(buf[i as usize]);
         }
     }
 }
@@ -299,9 +369,18 @@ fn on_write(uc: &mut Uc<'_>, addr: u32, size: usize) {
     let Some(c) = uc.get_data_mut().capture.as_mut() else {
         return;
     };
-    for a in &mut c.active {
-        for i in 0..size as u32 {
-            a.written.insert(addr.wrapping_add(i));
+    if c.active.is_empty() {
+        return;
+    }
+    let n = c.active.len();
+    for i in 0..size as u32 {
+        let x = addr.wrapping_add(i);
+        let e = c.epochs.slot(x);
+        let k = newer(&c.active, e[1]);
+        // A write is an access too: a later read of the byte is not a first read.
+        *e = [c.seq; 2];
+        for a in &mut c.active[n - k..] {
+            a.written.insert(x);
         }
     }
 }
@@ -338,7 +417,27 @@ fn on_ret(uc: &mut Uc<'_>, at: u32) {
     };
     if let Some(c) = uc.get_data_mut().capture.as_mut() {
         c.keep(fx);
+        // The last recording ended: stop so that `Machine::step` removes the memory hooks and
+        // the game runs at full speed until the next one (same step, `take_restart`).
+        if c.active.is_empty() && !c.mem_hooks.is_empty() && uc.get_data().nested_depth == 0 {
+            if let Some(c) = uc.get_data_mut().capture.as_mut() {
+                c.restart = true;
+                c.resumed = Some(at);
+            }
+            let _ = uc.emu_stop();
+        }
     }
+}
+
+/// Whether capture stopped the CPU to add or remove its memory hooks (cleared): the caller
+/// restarts it at EIP without ending the step. Removes the hooks when no recording is active.
+pub fn take_restart(uc: &mut Uc<'_>) -> bool {
+    let r = uc.get_data_mut().capture.as_mut().is_some_and(|c| std::mem::take(&mut c.restart));
+    if r && uc.get_data().capture.as_ref().is_some_and(|c| c.active.is_empty() && !c.mem_hooks.is_empty()) {
+        idle(uc);
+        let _ = uc.ctl_flush_tlb();
+    }
+    r
 }
 
 /// Between time slices: removes the memory hooks when no recording is active and the return
@@ -490,6 +589,56 @@ mod tests {
         assert_eq!((c.calls(H), c.fixtures(H).len()), (2, 0));
         assert!(!c.recording() && c.mem_hooks.is_empty());
         assert_eq!(m.uc.get_data().idle_frames, 2);
+    }
+
+    /// H reads VAR, then calls F (which reads and writes it): both recordings see F's accesses,
+    /// and F logs VAR as its own first read although H touched it before.
+    #[test]
+    fn nested_recordings_each_log_their_first_accesses() {
+        const H: u32 = 0x401280;
+        let mut c = vec![0xb8, 7, 0, 0, 0, 0xe8]; // mov eax, 7; call H
+        c.extend(H.wrapping_sub(0x401000 + c.len() as u32 + 4).to_le_bytes());
+        c.extend([0x6a, 0x00, 0xff, 0x15]);
+        c.extend(slot(0).to_le_bytes());
+        c.resize(0x300, 0x90);
+        c[(F - 0x401000) as usize..][..F_CODE.len()].copy_from_slice(&F_CODE);
+        let mut h = vec![0x8b, 0x0d]; // mov ecx, [VAR]; call F; ret
+        h.extend(VAR.to_le_bytes());
+        h.push(0xe8);
+        h.extend(F.wrapping_sub(H + h.len() as u32 + 4).to_le_bytes());
+        h.push(0xc3);
+        c[(H - 0x401000) as usize..][..h.len()].copy_from_slice(&h);
+        let mut m = machine_with(&c, &["ExitProcess"], &Selection::none());
+        m.uc.mem_write(VAR.into(), &100u32.to_le_bytes()).unwrap();
+        let dir = std::env::temp_dir().join(format!("rl-capture-nested-{}", std::process::id()));
+        install(&mut m.uc, Config { targets: vec![F, H], n: 8, dir }).unwrap();
+        assert!((0..100).any(|_| m.step(0).unwrap().is_some()), "exits");
+        let c = m.uc.get_data().capture.as_ref().unwrap();
+        let (f, h) = (&c.fixtures(F)[0], &c.fixtures(H)[0]);
+        let var = (VAR, 100u32.to_le_bytes().to_vec());
+        assert!(f.reads.contains(&var) && h.reads.contains(&var), "{:?} {:?}", f.reads, h.reads);
+        let out = (VAR, 107u32.to_le_bytes().to_vec());
+        assert!(f.writes.contains(&out) && h.writes.contains(&out));
+        // H's call pushed F's return address: a write of H, a read (by `ret`) of F.
+        let fesp = f.entry.esp;
+        assert!(h.writes.iter().any(|(a, v)| *a <= fesp && fesp + 4 <= a + v.len() as u32));
+        assert!(f.reads.iter().any(|(a, _)| *a == fesp));
+        std::fs::remove_dir_all(&c.cfg.dir).ok();
+    }
+
+    /// Adding and removing the memory hooks stops the CPU, but within a step: replayed input is
+    /// keyed by step, so capture must not change how many there are.
+    #[test]
+    fn capture_does_not_add_steps() {
+        let steps = |capture: bool| {
+            let mut m = machine_with(&program(), &["ExitProcess", "GetTickCount"], &Selection::none());
+            if capture {
+                let dir = std::env::temp_dir().join(format!("rl-capture-steps-{}", std::process::id()));
+                install(&mut m.uc, Config { targets: vec![F, G], n: 8, dir }).unwrap();
+            }
+            (1..100).find(|_| m.step(0).unwrap().is_some()).expect("exits")
+        };
+        assert_eq!(steps(true), steps(false));
     }
 
     #[test]

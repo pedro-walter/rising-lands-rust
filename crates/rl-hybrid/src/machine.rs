@@ -618,8 +618,17 @@ impl Machine {
             return Err(format!("nested guest call failed: {f}").into());
         }
         crate::lockstep::before_step(&mut self.uc);
-        let pc = self.pc;
-        let r = self.uc.emu_start(pc as u64, 0, slice_us, 0);
+        let mut pc = self.pc;
+        let r = loop {
+            let r = self.uc.emu_start(pc as u64, 0, slice_us, 0);
+            // Capture stopped the CPU to add its memory hooks: carry on within the same step, so
+            // that capture does not move the step boundaries replayed input is keyed by.
+            if r.is_ok() && self.uc.get_data().pending.is_none() && crate::capture::take_restart(&mut self.uc) {
+                pc = reg(&self.uc, RegisterX86::EIP);
+                continue;
+            }
+            break r;
+        };
         crate::capture::idle(&mut self.uc);
         crate::lockstep::after_step(&mut self.uc);
         // A failed nested call leaves a half-run callee (and maybe its pending action): never

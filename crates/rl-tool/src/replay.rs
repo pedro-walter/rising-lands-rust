@@ -115,20 +115,29 @@ impl Run {
     }
 }
 
-/// Runs `f` over `items` on up to `jobs` threads, keeping the order.
-fn par_map<T: Sync, R: Send>(items: &[T], jobs: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let mut out = Vec::with_capacity(items.len());
-    for chunk in items.chunks(jobs.max(1)) {
-        let r: Vec<R> = std::thread::scope(|s| {
-            let hs: Vec<_> = chunk.iter().map(|it| s.spawn(|| f(it))).collect();
-            hs.into_iter().map(|h| h.join().expect("worker panicked")).collect()
-        });
-        out.extend(r);
-    }
-    out
+/// Runs `f` over `items` on up to `jobs` threads, keeping the order. Each thread takes the
+/// next item as soon as it is free.
+pub(crate) fn par_map<T: Sync, R: Send>(items: &[T], jobs: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let next = AtomicUsize::new(0);
+    let out: Mutex<Vec<Option<R>>> = Mutex::new((0..items.len()).map(|_| None).collect());
+    std::thread::scope(|s| {
+        for _ in 0..jobs.max(1).min(items.len()) {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(it) = items.get(i) else { break };
+                    let r = f(it);
+                    out.lock().expect("worker panicked")[i] = Some(r);
+                }
+            });
+        }
+    });
+    out.into_inner().expect("worker panicked").into_iter().map(|r| r.expect("item not run")).collect()
 }
 
-fn read_hashes(p: &Path) -> Res<Vec<u64>> {
+pub(crate) fn read_hashes(p: &Path) -> Res<Vec<u64>> {
     let t = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
     t.lines()
         .filter(|l| !l.trim().is_empty())

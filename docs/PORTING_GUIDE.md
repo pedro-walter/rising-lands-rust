@@ -105,12 +105,14 @@ one-line `notes` in your own words (replace the v0 snippet). Name every global y
    target/release/rl-tool difftest 0x46769d 0x4678f2 ...
    ```
    Capture runs the game headless with every port off (`RL_NATIVE=none`), caches each scenario's run in
-   `local/capture/` and writes up to 64 calls per function to `local/fixtures/<addr>/<n>.bin` (P2-07: 13
-   functions over the 8 scenarios took 16 minutes). The difftest compares every register except
-   the port's `clobbers`, EIP and the memory written; stack bytes below the returned ESP are residue and
-   are not compared. It must pass for every captured call. A function with no fixture is never called in
-   the standard scenarios: either add a scenario (`scenarios/*.script`) that reaches it, or mark the row
-   `ported` with note `unverified: <why>`. Reviewers treat those as debt.
+   `local/capture/` and writes up to 64 calls per function to `local/fixtures/<addr>/<n>.bin`. Name only
+   your batch's functions: a batch-sized capture costs about as much as a plain replay (all eight
+   scenarios, four at a time, `-j 4` by default). Capturing every function needs `--shards` (default `-j`
+   above 64 targets). The difftest compares every register except the port's `clobbers`, EIP and the
+   memory written; stack bytes below the returned ESP are residue and are not compared. It must pass for
+   every captured call. A function with no fixture is never called in the standard scenarios: either add
+   a scenario (`scenarios/*.script`) that reaches it, or mark the row `ported` with note
+   `unverified: <why>`. Reviewers treat those as debt.
 3. **Lockstep**: `target/release/rl-tool replay all` (every port on) must match every scenario's recorded
    state hashes. On a divergence `rl-tool replay --bisect NAME` names the port and the bytes.
 
