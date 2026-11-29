@@ -94,4 +94,20 @@ mod tests {
         assert_eq!(e.amount(&ctx), 9998, "the sum wraps at 16 bits before the cap");
         assert_eq!(available(&ctx, 2), [0, 9998, 0]);
     }
+
+    #[test]
+    fn available_into_stores_food_stone_metal_then_zero() {
+        let mut b = crate::port::testing::FlatBackend::default();
+        let mut ctx = b.ctx();
+        for (kind, amount, floor) in [(FOOD, 50u16, 20u16), (STONE, 30, 5), (METAL_SCRAPS, 9, 9)] {
+            let e = stock(1, kind);
+            e.set_amount(&mut ctx, amount);
+            e.set_theft_floor(&mut ctx, floor);
+        }
+        for addr in [0x60_0000u32, 0x60_0002, 0x60_0004, 0x60_0006] {
+            ctx.wr16(addr, 0xffff);
+        }
+        available_into(&mut ctx, 0x60_0000, 0x60_0002, 0x60_0004, 0x60_0006, 1);
+        assert_eq!([0x60_0000u32, 0x60_0002, 0x60_0004, 0x60_0006].map(|a| ctx.rd16(a)), [30, 25, 0, 0]);
+    }
 }

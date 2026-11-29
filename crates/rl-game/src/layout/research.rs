@@ -45,3 +45,15 @@ pub const ITEM_COUNTS: Array<u8> = Array::new(0x498464, 4);
 
 /// Lab discoveries this mission per clan (thefts not counted). `docs/re/AI.md`.
 pub const DISCOVERIES_THIS_MISSION: Array<u8> = Array::new(0x50871c, 4);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn item_addresses_step_by_twelve_within_each_area_table() {
+        assert_eq!(item(AGRICULTURE, 0).addr, 0x50817c);
+        assert_eq!(item(MILITARY, 2).addr, 0x5082e4 + 24);
+        assert_eq!(item(RELIGION, 29).addr, 0x5085b4 + 29 * 12);
+    }
+}

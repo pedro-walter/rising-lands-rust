@@ -133,4 +133,19 @@ mod tests {
             assert_eq!(0x2 | flags_adjusted(d.value.wrapping_sub(0x7fffffff)), want, "{seed:#x}");
         }
     }
+
+    #[test]
+    fn rand_advances_the_guest_seed_and_sign_flags_are_derived() {
+        let mut b = crate::port::testing::FlatBackend::default();
+        let mut ctx = b.ctx();
+        RNG_SEED.set(&mut ctx, 1);
+        assert_eq!(rand(&mut ctx), 0x41a7);
+        assert_eq!(RNG_SEED.get(&ctx), 0x41a7);
+        assert_eq!(flags_test(0), PF | ZF);
+        assert_eq!(flags_test(0x8000_0000), PF | SF);
+        // 0x7fffffff + 0x7fffffff = 0xfffffffe: signed overflow, no carry, odd parity.
+        assert_eq!(flags_adjusted(0x7fff_ffff), SF | OF | AF);
+        // 0x80000001 + 0x7fffffff wraps to zero.
+        assert_eq!(flags_adjusted(0x8000_0001), CF | PF | AF | ZF);
+    }
 }
