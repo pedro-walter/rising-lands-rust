@@ -762,9 +762,7 @@ fn pace_frame(uc: &mut Uc) {
 
 /// The disc root file for CD track `n`: a `.flac`/`.ogg` rip when present, else the raw track.
 fn cd_track_path(uc: &Uc, n: u32) -> Option<std::path::PathBuf> {
-    ["flac", "ogg", "raw"]
-        .iter()
-        .find_map(|ext| uc.get_data().vfs.resolve(&format!("D:\\track{n:02}.{ext}")))
+    ["flac", "ogg", "raw"].iter().find_map(|ext| uc.get_data().vfs.resolve(&format!("D:\\track{n:02}.{ext}")))
 }
 
 fn cd_open(uc: &Uc, n: u32) -> Option<crate::audio::CdSource> {

@@ -175,7 +175,8 @@ impl AudioSink {
 /// Opening is best-effort: [`AudioDevice::open`] returns `None` when there is no device or it
 /// cannot be opened, and the caller continues silently.
 pub struct AudioDevice {
-    stream: cpal::Stream,
+    /// cpal stops the stream when it is dropped; the field only keeps it alive.
+    _stream: cpal::Stream,
     rate: u32,
 }
 
@@ -188,7 +189,7 @@ impl AudioDevice {
         let config = device.default_output_config().ok()?;
         let stream = open_stream(&device, &config, src_rate, source)?;
         stream.play().ok()?;
-        Some(AudioDevice { stream, rate: config.sample_rate() })
+        Some(AudioDevice { _stream: stream, rate: config.sample_rate() })
     }
 
     /// The device's sample rate in Hz.
@@ -205,7 +206,7 @@ fn open_stream(
     src_rate: u32,
     source: Box<dyn AudioSource>,
 ) -> Option<cpal::Stream> {
-    let cfg: cpal::StreamConfig = config.clone().into();
+    let cfg: cpal::StreamConfig = (*config).into();
     match config.sample_format() {
         cpal::SampleFormat::F32 => build_stream::<f32>(device, &cfg, src_rate, source),
         cpal::SampleFormat::I16 => build_stream::<i16>(device, &cfg, src_rate, source),
@@ -270,7 +271,7 @@ impl StreamState {
         self.stereo.clear();
         self.stereo.resize(frames * 2, 0);
         self.resampler.resample(source, &mut self.stereo);
-        for (i, frame) in self.stereo.chunks_exact(2).enumerate() {
+        for (i, frame) in self.stereo.as_chunks::<2>().0.iter().enumerate() {
             let (l, r) = (frame[0], frame[1]);
             let mid = ((l as i32 + r as i32) / 2) as i16;
             for c in 0..self.channels {
@@ -491,7 +492,9 @@ mod tests {
             r.resample(&mut src, chunk);
             rest.extend_from_slice(chunk);
         }
-        let want: Vec<i16> = (0..18).map(|i| [100, -100, 200, -200, 300, -300][i % 6]).collect();
+        // The first call took 101 frames, so the rest starts at frame 101 (phase 101 % 3 = 2).
+        let pairs = [[100i16, -100], [200, -200], [300, -300]];
+        let want: Vec<i16> = (0..36).map(|i| pairs[(101 + i / 2) % 3][i % 2]).collect();
         assert_eq!(rest, want);
     }
 
@@ -509,7 +512,8 @@ mod tests {
         let mut src = seq_source(&[0, 0, 100, 100, 200, 200, 300, 300], 88_200);
         let mut out = [0i16; 2 * 50];
         r.resample(&mut src, &mut out);
-        let want: Vec<i16> = (0..50).map(|i| [0, 0, 200, 200][i % 4]).collect();
+        // Source frames 0, 100, 200, 300 repeat; every second one is kept: 0, 200, 0, 200, ...
+        let want: Vec<i16> = (0..100).map(|i| [0, 200][(i / 2) % 2]).collect();
         assert_eq!(out.to_vec(), want);
     }
 
@@ -552,8 +556,9 @@ mod tests {
         let mut src = seq_source(&[100, -100, 200, -200], 44_100);
         let mut data = [7i32; 12];
         state.fill(&mut src, &mut data);
-        assert_eq!(&data[..6], &[100 << 16, -100 << 16, 200 << 16, -200 << 16, 0, 0]);
-        assert_eq!(&data[6..], &[0; 6]);
+        // Two device frames of six channels each: frame 0 then frame 1.
+        assert_eq!(&data[..6], &[100 << 16, -100 << 16, 0, 0, 0, 0]);
+        assert_eq!(&data[6..], &[200 << 16, -200 << 16, 0, 0, 0, 0]);
     }
 
     #[test]

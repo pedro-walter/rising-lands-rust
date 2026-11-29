@@ -154,6 +154,8 @@ fn db_gain(hundredths: i32) -> f32 {
 
 /// A CD track, streamed as it plays. `trackNN.raw` is raw 44.1 kHz stereo 16-bit; `.flac` and
 /// `.ogg` are rips of the same tracks, decoded on the fly.
+// The readers are large but there is one per track playing, so boxing them buys nothing.
+#[allow(clippy::large_enum_variant)]
 pub enum CdSource {
     /// The whole track in memory (tests, short clips).
     Memory(Arc<Vec<u8>>, usize),
@@ -185,7 +187,8 @@ impl CdSource {
 
     /// Opens a FLAC track.
     pub fn flac(path: &Path) -> std::io::Result<CdSource> {
-        let reader = claxon::FlacReader::open(path).map_err(std::io::Error::other)?;
+        let reader = claxon::FlacReader::new(BufReader::with_capacity(64 << 10, File::open(path)?))
+            .map_err(std::io::Error::other)?;
         let info = reader.streaminfo();
         if info.sample_rate != OUT_RATE {
             eprintln!("cd: {} is {} Hz, played at {OUT_RATE}", path.display(), info.sample_rate);
@@ -204,11 +207,7 @@ impl CdSource {
         let reader = lewton::inside_ogg::OggStreamReader::new(BufReader::with_capacity(64 << 10, File::open(path)?))
             .map_err(std::io::Error::other)?;
         if reader.ident_hdr.audio_sample_rate != OUT_RATE {
-            eprintln!(
-                "cd: {} is {} Hz, played at {OUT_RATE}",
-                path.display(),
-                reader.ident_hdr.audio_sample_rate
-            );
+            eprintln!("cd: {} is {} Hz, played at {OUT_RATE}", path.display(), reader.ident_hdr.audio_sample_rate);
         }
         Ok(CdSource::Ogg {
             channels: reader.ident_hdr.audio_channels.max(1) as usize,
@@ -229,9 +228,8 @@ impl CdSource {
             return Ok(frames * 1000 / info.sample_rate.max(1) as u64);
         }
         if is("ogg") {
-            let mut reader =
-                lewton::inside_ogg::OggStreamReader::new(BufReader::new(File::open(path)?))
-                    .map_err(std::io::Error::other)?;
+            let mut reader = lewton::inside_ogg::OggStreamReader::new(BufReader::new(File::open(path)?))
+                .map_err(std::io::Error::other)?;
             let (channels, rate) =
                 (reader.ident_hdr.audio_channels.max(1) as u64, reader.ident_hdr.audio_sample_rate.max(1) as u64);
             let mut frames = 0u64;
@@ -246,33 +244,45 @@ impl CdSource {
     /// Fills `out` with the next interleaved stereo samples (silence once the track ends);
     /// returns `false` when the track is over.
     pub fn pull(&mut self, out: &mut [i16]) -> bool {
+        match self {
+            CdSource::Memory(..) => self.pull_memory(out),
+            CdSource::Raw(reader) => Self::pull_raw(reader, out),
+            CdSource::Flac { .. } | CdSource::Ogg { .. } => self.pull_decoded(out),
+        }
+    }
+
+    /// The decoders' loop: takes stereo frames from `pending`, refilling it one frame (FLAC) or
+    /// packet (Ogg) at a time.
+    fn pull_decoded(&mut self, out: &mut [i16]) -> bool {
+        let channels = match self {
+            CdSource::Flac { channels, .. } | CdSource::Ogg { channels, .. } => *channels,
+            _ => return false,
+        };
         let mut filled = 0;
         while filled + 1 < out.len() {
-            let (channels, pending, pos) = match self {
-                CdSource::Memory(..) => return self.pull_memory(out),
-                CdSource::Raw(reader) => return Self::pull_raw(reader, out),
-                CdSource::Flac { channels, pending, pos, .. } | CdSource::Ogg { channels, pending, pos, .. } => {
-                    (*channels, pending, pos)
+            let frame = match self {
+                CdSource::Flac { pending, pos, .. } | CdSource::Ogg { pending, pos, .. } => {
+                    (*pos + channels <= pending.len()).then(|| {
+                        let lr = match channels {
+                            1 => (pending[*pos], pending[*pos]),
+                            _ => (pending[*pos], pending[*pos + 1]),
+                        };
+                        *pos += channels;
+                        lr
+                    })
                 }
+                _ => None,
             };
-            if *pos + channels > pending.len() {
-                match self.decode_next() {
-                    Some(true) => {}
-                    Some(false) => break,
-                    None => return false,
+            let Some((l, r)) = frame else {
+                // End of track or decode error: the rest of `out` is silence.
+                if !self.decode_next().unwrap_or(false) {
+                    break;
                 }
-                if pending.is_empty() {
-                    continue;
-                }
-            }
-            let (l, r) = match channels {
-                1 => (pending[*pos], pending[*pos]),
-                _ => (pending[*pos], pending[*pos + 1]),
+                continue;
             };
             out[filled] = l;
             out[filled + 1] = r;
             filled += 2;
-            *pos += channels;
         }
         out[filled..].fill(0);
         filled == out.len()
@@ -285,14 +295,22 @@ impl CdSource {
             CdSource::Flac { reader, channels, shift, pending, pos } => {
                 pending.clear();
                 *pos = 0;
-                let Some(Ok(block)) = reader.blocks().next() else { return Some(false) };
-                for i in 0..block.len() as usize {
-                    for ch in 0..*channels {
-                        let s = block.channel(ch as u32)[i] >> *shift;
-                        pending.push(s.clamp(i16::MIN as i32, i16::MAX as i32) as i16);
+                match reader.blocks().read_next_or_eof(Vec::new()) {
+                    Ok(Some(block)) => {
+                        for i in 0..block.len() as usize {
+                            for ch in 0..*channels {
+                                let s = block.channel(ch as u32)[i] >> *shift;
+                                pending.push(s.clamp(i16::MIN as i32, i16::MAX as i32) as i16);
+                            }
+                        }
+                        Some(true)
+                    }
+                    Ok(None) => Some(false),
+                    Err(e) => {
+                        eprintln!("cd: flac decode error: {e}");
+                        None
                     }
                 }
-                Some(true)
             }
             CdSource::Ogg { reader, pending, pos, .. } => {
                 pending.clear();
@@ -304,7 +322,7 @@ impl CdSource {
                     }
                     Ok(None) => Some(false),
                     Err(e) => {
-                        eprintln!("cd: decode error: {e}");
+                        eprintln!("cd: ogg decode error: {e}");
                         None
                     }
                 }
@@ -511,9 +529,8 @@ mod tests {
         let data: Vec<u8> = [16384i16, -16384, 16384, -16384].iter().flat_map(|s| s.to_le_bytes()).collect();
         std::fs::write(&path, &data).unwrap();
 
-        let mut mx = Mixer::default();
-        mx.cd_volume = 1.0;
-        mx.cd = Some(CdSource::raw(&path).unwrap());
+        let cd = CdSource::raw(&path).unwrap();
+        let mut mx = Mixer { cd_volume: 1.0, cd: Some(cd), ..Default::default() };
         let mut out = [0i16; 6];
         mx.mix(&mut out);
         assert_eq!(out[..4], [16383, -16383, 16383, -16383]);
