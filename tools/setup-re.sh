@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Builds the local reverse-engineering environment from the player's RISING.EXE (docs/HOWTO.md):
-# downloads pinned Ghidra and JDK releases, creates and analyses the Ghidra project, exports the
-# decompilation and checks inventory/functions.csv against it. Safe to run again.
+# downloads pinned Ghidra and JDK releases, creates and analyses the Ghidra project, recovers missed
+# functions, exports the decompilation and exact inventory, derives the register ABI, and checks the
+# inventory CSVs against the export. Safe to run again.
 #
 #   tools/setup-re.sh [--inventory] [--reanalyze]
 #
-#   --inventory   rewrite inventory/functions.csv from the export (status columns are kept)
+#   --inventory   rewrite the inventory CSVs from the export (status columns are kept)
 #   --reanalyze   throw the Ghidra project away and analyse the exe again
 #
 #   RL_INSTALL    the INSTALHD folder (default: <repo>/original/INSTALHD)
@@ -55,6 +56,8 @@ done
 for tool in curl unzip tar sha1sum sha256sum python3; do
     command -v "$tool" >/dev/null || die "'$tool' is not installed"
 done
+python3 -c 'import capstone' >/dev/null 2>&1 ||
+    die "the capstone Python module is missing (python3 -m pip install --user capstone)"
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 install=${RL_INSTALL:-$repo/original/INSTALHD}
@@ -147,27 +150,49 @@ if ((reanalyze)) || [[ ! -f $stamp || $(<"$stamp") != "$wanted" ||
     headless "$project_dir/analyze.log" -import "$exe"
     grep -q 'REPORT: Import succeeded' "$project_dir/analyze.log" ||
         die "import failed, see $project_dir/analyze.log"
+    # Ghidra leaves some game code outside every function (unreferenced prologues, switch cases
+    # after a jump table). Recover it before the stamp says the project is complete.
+    say "recovering functions outside the analyzer's coverage"
+    headless "$project_dir/recover.log" -process "${exe##*/}" -noanalysis \
+        -scriptPath "$repo/tools/ghidra" -postScript RecoverFunctions.java
     echo "$wanted" >"$stamp"
 else
     say "Ghidra project is up to date"
 fi
 
-say "exporting the decompilation"
+say "exporting the inventory and the decompilation"
 headless "$project_dir/export.log" -process "${exe##*/}" -noanalysis -readOnly \
+    -scriptPath "$repo/tools/ghidra" -postScript ExportInventory.java "$local_dir/decomp.json"
+headless "$project_dir/decomp.log" -process "${exe##*/}" -noanalysis -readOnly \
     -scriptPath "$repo/tools/ghidra" -postScript ExportDecomp.java "$tmp/decomp.c"
-grep -q '^// ==== ' "$tmp/decomp.c" 2>/dev/null || die "export produced nothing, see $project_dir/export.log"
+grep -q '^// ==== ' "$tmp/decomp.c" 2>/dev/null || die "export produced nothing, see $project_dir/decomp.log"
 mv "$tmp/decomp.c" "$local_dir/decomp.c"
-say "wrote $local_dir/decomp.c ($(grep -c '^// ==== ' "$local_dir/decomp.c") functions)"
+say "wrote $local_dir/decomp.json and $local_dir/decomp.c ($(grep -c '^// ==== ' "$local_dir/decomp.c") functions)"
+
+say "deriving the register ABI and auditing the coverage"
+python3 "$repo/tools/abi.py" --decomp "$local_dir/decomp.json" --exe "$exe" \
+    --out "$local_dir/abi.json" --coverage "$tmp/coverage.csv"
 
 csv=$repo/inventory/functions.csv
-(cd "$repo" && python3 -I tools/inventory.py "$local_dir/decomp.c" docs/re --keep="$csv") >"$tmp/functions.csv"
-if cmp -s "$tmp/functions.csv" "$csv"; then
-    say "inventory/functions.csv matches the export"
-elif ((update_inventory)); then
-    cp "$tmp/functions.csv" "$csv"
-    say "rewrote inventory/functions.csv; review the diff before committing"
-else
-    cp "$tmp/functions.csv" "$local_dir/functions.csv.new"
-    say "inventory/functions.csv differs from the export: compare it with" \
-        "$local_dir/functions.csv.new, then run with --inventory to accept it"
-fi
+(cd "$repo" && python3 -I tools/inventory.py "$local_dir/decomp.json" "$local_dir/abi.json" \
+    "$local_dir/decomp.c" docs/re --keep="$csv") >"$tmp/functions.csv"
+(cd "$repo" && python3 -I tools/globals_refs.py "$tmp/functions.csv" inventory/globals.csv) \
+    >"$tmp/globals.csv"
+
+# accept <generated> <repository path>: update with --inventory, otherwise leave a .new file in local/.
+accept() {
+    local generated=$1 target=$2
+    if cmp -s "$generated" "$repo/$target"; then
+        say "$target matches the export"
+    elif ((update_inventory)); then
+        cp "$generated" "$repo/$target"
+        say "rewrote $target; review the diff before committing"
+    else
+        cp "$generated" "$local_dir/${target##*/}.new"
+        say "$target differs from the export: compare it with" \
+            "$local_dir/${target##*/}.new, then run with --inventory to accept it"
+    fi
+}
+accept "$tmp/functions.csv" inventory/functions.csv
+accept "$tmp/coverage.csv" inventory/coverage.csv
+accept "$tmp/globals.csv" inventory/globals.csv

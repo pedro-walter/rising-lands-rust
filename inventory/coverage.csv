@@ -1,0 +1,256 @@
+start,end,size,kind,refs_from_code,detail
+0x401003,0x401010,13,padding,0,all 00/90/cc
+0x40103f,0x401040,1,padding,0,all 00/90/cc
+0x402094,0x4020a8,20,jump_table,1,4 pointers
+0x4020eb,0x4020ec,1,padding,0,all 00/90/cc
+0x40226f,0x40228c,29,jump_table,1,6 pointers
+0x4022c3,0x4022c8,5,data,0,"non-padding data, no code-pointer run"
+0x402497,0x4024ac,21,jump_table,1,4 pointers
+0x402721,0x40272c,11,data,0,"non-padding data, no code-pointer run"
+0x40284d,0x402864,23,jump_table,1,4 pointers
+0x402b19,0x402b30,23,pointer_table,0,4 pointers
+0x402c82,0x402c98,22,pointer_table,0,4 pointers
+0x4031e4,0x4031e5,1,data,1,"non-padding data, no code-pointer run"
+0x4031e7,0x4031e8,1,padding,0,all 00/90/cc
+0x403237,0x40323c,5,string,0,printable text
+0x410f63,0x410f98,53,jump_table,1,12 pointers
+0x412325,0x412350,43,jump_table,1,9 pointers
+0x412367,0x41236c,5,data,0,"non-padding data, no code-pointer run"
+0x41238f,0x412390,1,padding,0,all 00/90/cc
+0x41374b,0x41374c,1,padding,0,all 00/90/cc
+0x415a57,0x415a73,28,data,3,"non-padding data, no code-pointer run"
+0x415ace,0x415acf,1,padding,0,all 00/90/cc
+0x417675,0x417698,35,jump_table,2,7 pointers
+0x417f36,0x417f38,2,padding,0,all 00/90/cc
+0x418186,0x418188,2,padding,0,all 00/90/cc
+0x41858d,0x418590,3,padding,0,all 00/90/cc
+0x418a73,0x418a74,1,padding,0,all 00/90/cc
+0x41a18f,0x41a194,5,data,1,"non-padding data, no code-pointer run"
+0x41a1a3,0x41a1ac,9,data,0,"non-padding data, no code-pointer run"
+0x41ab5b,0x41ab5c,1,padding,0,all 00/90/cc
+0x41aea3,0x41aea4,1,padding,0,all 00/90/cc
+0x41c451,0x41c474,35,jump_table,1,7 pointers
+0x41c692,0x41c6b8,38,pointer_table,0,8 pointers
+0x41cc15,0x41cc70,91,jump_table,1,21 pointers
+0x41d175,0x41d1ac,55,jump_table,1,12 pointers
+0x41d1cf,0x41d1d0,1,padding,0,all 00/90/cc
+0x41dd97,0x41dd98,1,padding,0,all 00/90/cc
+0x41dddf,0x41dde0,1,padding,0,all 00/90/cc
+0x41e205,0x41e220,27,jump_table,1,5 pointers
+0x41e227,0x41e230,9,data,0,"non-padding data, no code-pointer run"
+0x41e24f,0x41e250,1,padding,0,all 00/90/cc
+0x41e25d,0x41e260,3,data,0,"non-padding data, no code-pointer run"
+0x4202ce,0x420380,178,jump_table,2,43 pointers
+0x4204eb,0x420528,61,pointer_table,0,14 pointers
+0x420693,0x420698,5,data,0,"non-padding data, no code-pointer run"
+0x420df1,0x420e4c,91,jump_table,1,21 pointers
+0x421944,0x421948,4,data,1,"non-padding data, no code-pointer run"
+0x421959,0x42195c,3,string,0,printable text
+0x422883,0x422888,5,string,1,printable text
+0x4228fb,0x422900,5,data,0,"non-padding data, no code-pointer run"
+0x42436b,0x42436c,1,padding,0,all 00/90/cc
+0x4245c9,0x424624,91,jump_table,1,21 pointers
+0x424fff,0x42502d,46,jump_table,1,10 pointers
+0x4250ff,0x425100,1,padding,0,all 00/90/cc
+0x42687d,0x426890,19,jump_table,1,3 pointers
+0x4268d3,0x4268d4,1,padding,0,all 00/90/cc
+0x428691,0x428694,3,padding,0,all 00/90/cc
+0x428697,0x428698,1,padding,0,all 00/90/cc
+0x42869b,0x42869c,1,padding,0,all 00/90/cc
+0x42869f,0x4286a0,1,padding,0,all 00/90/cc
+0x428841,0x428854,19,jump_table,1,3 pointers
+0x428c8a,0x428c94,10,data,1,"non-padding data, no code-pointer run"
+0x428cbc,0x428cc0,4,data,0,"non-padding data, no code-pointer run"
+0x428eee,0x428ef1,3,padding,0,return filler
+0x429018,0x42901b,3,data,0,"non-padding data, no code-pointer run"
+0x429275,0x429278,3,data,0,"non-padding data, no code-pointer run"
+0x42c3e0,0x42c3e4,4,data,0,"non-padding data, no code-pointer run"
+0x42c7b1,0x42c7c0,15,jump_table,2,2 pointers
+0x42c7d3,0x42c7d4,1,padding,0,all 00/90/cc
+0x42c7e3,0x42c7e4,1,padding,0,all 00/90/cc
+0x42c803,0x42c804,1,padding,0,all 00/90/cc
+0x42c850,0x42c868,24,pointer_table,0,5 pointers
+0x42d4f5,0x42d4f8,3,padding,0,all 00/90/cc
+0x43e137,0x43e138,1,padding,0,all 00/90/cc
+0x43eb61,0x43eb64,3,padding,0,all 00/90/cc
+0x43edff,0x43ee00,1,padding,0,all 00/90/cc
+0x43f994,0x43f998,4,data,1,"non-padding data, no code-pointer run"
+0x43fa2d,0x43fa30,3,data,0,"non-padding data, no code-pointer run"
+0x4408c7,0x4408c8,1,padding,0,all 00/90/cc
+0x440abf,0x440ac0,1,padding,0,all 00/90/cc
+0x440c43,0x440c44,1,padding,0,all 00/90/cc
+0x441002,0x44106c,106,jump_table,1,25 pointers
+0x442391,0x442394,3,string,0,printable text
+0x442416,0x442434,30,jump_table,1,6 pointers
+0x442bc9,0x442c34,107,jump_table,1,25 pointers
+0x442c4b,0x442cb4,105,jump_table,1,25 pointers
+0x442e41,0x442eac,107,jump_table,1,25 pointers
+0x4430e9,0x443108,31,jump_table,1,6 pointers
+0x4432a1,0x44330c,107,jump_table,1,25 pointers
+0x4438bb,0x4438d8,29,jump_table,1,6 pointers
+0x443dfb,0x443dfc,1,padding,0,all 00/90/cc
+0x44491c,0x444938,28,jump_table,1,6 pointers
+0x445af1,0x445b10,31,jump_table,1,6 pointers
+0x446189,0x4461f4,107,jump_table,1,25 pointers
+0x44687c,0x4468e4,104,jump_table,1,25 pointers
+0x446aa1,0x446b0c,107,jump_table,1,25 pointers
+0x44704a,0x447068,30,pointer_table,0,6 pointers
+0x4471b7,0x4471b8,1,padding,0,all 00/90/cc
+0x447543,0x447550,13,jump_table,1,2 pointers
+0x4475a7,0x4475a8,1,padding,1,all 00/90/cc
+0x4475ab,0x4475ac,1,padding,1,all 00/90/cc
+0x447676,0x447694,30,jump_table,1,6 pointers
+0x4479b3,0x4479c4,17,jump_table,1,3 pointers
+0x447f31,0x447f58,39,jump_table,2,8 pointers
+0x44812b,0x448194,105,jump_table,1,25 pointers
+0x448699,0x448704,107,jump_table,1,25 pointers
+0x448f37,0x448f50,25,jump_table,1,5 pointers
+0x44930b,0x44930c,1,padding,0,all 00/90/cc
+0x44bc35,0x44bc4c,23,jump_table,1,4 pointers
+0x44bc6f,0x44bc74,5,data,0,"non-padding data, no code-pointer run"
+0x44e359,0x44e35c,3,data,0,"non-padding data, no code-pointer run"
+0x44ea67,0x44ea78,17,jump_table,1,3 pointers
+0x44f2a3,0x44f2d4,49,jump_table,2,11 pointers
+0x44f9db,0x44f9e0,5,data,0,"non-padding data, no code-pointer run"
+0x44fb09,0x44fb10,7,data,1,"non-padding data, no code-pointer run"
+0x44fb1b,0x44fb20,5,data,0,"non-padding data, no code-pointer run"
+0x450286,0x4502f0,106,jump_table,1,25 pointers
+0x450856,0x450874,30,jump_table,1,6 pointers
+0x452cab,0x452cac,1,padding,0,all 00/90/cc
+0x452cc7,0x452cc8,1,padding,0,all 00/90/cc
+0x45439f,0x4543a0,1,padding,0,all 00/90/cc
+0x4543b4,0x4543c8,20,pointer_table,0,4 pointers
+0x454427,0x45442c,5,data,0,"non-padding data, no code-pointer run"
+0x4572ff,0x457300,1,padding,0,all 00/90/cc
+0x45734f,0x457350,1,padding,0,all 00/90/cc
+0x457e67,0x457e6c,5,data,0,"non-padding data, no code-pointer run"
+0x458071,0x458074,3,padding,0,all 00/90/cc
+0x458077,0x458078,1,padding,0,all 00/90/cc
+0x45807b,0x45807c,1,padding,0,all 00/90/cc
+0x45807f,0x458080,1,padding,0,all 00/90/cc
+0x458083,0x458084,1,padding,0,all 00/90/cc
+0x458087,0x458088,1,padding,0,all 00/90/cc
+0x4583ba,0x4583bc,2,padding,0,all 00/90/cc
+0x458c0e,0x458c10,2,padding,0,all 00/90/cc
+0x458c5d,0x458c60,3,padding,0,all 00/90/cc
+0x458caf,0x458ccc,29,pointer_table,0,6 pointers
+0x458df7,0x458df8,1,padding,0,all 00/90/cc
+0x458f5b,0x458f5c,1,padding,0,all 00/90/cc
+0x459195,0x45919c,7,data,1,"non-padding data, no code-pointer run"
+0x4591c3,0x4591c8,5,data,0,"non-padding data, no code-pointer run"
+0x45944f,0x459454,5,data,0,"non-padding data, no code-pointer run"
+0x4598af,0x4598c0,17,pointer_table,0,3 pointers
+0x45a213,0x45a218,5,data,0,"non-padding data, no code-pointer run"
+0x45abce,0x45abd0,2,padding,0,all 00/90/cc
+0x45cee5,0x45cee8,3,padding,0,all 00/90/cc
+0x45d9b7,0x45d9b8,1,padding,0,all 00/90/cc
+0x45dbaf,0x45dbb4,5,data,1,"non-padding data, no code-pointer run"
+0x45dbcb,0x45dbd0,5,data,0,"non-padding data, no code-pointer run"
+0x45ea79,0x45ea7c,3,padding,0,all 00/90/cc
+0x45ed1e,0x45ed34,22,jump_table,1,4 pointers
+0x45ed49,0x45ed74,43,pointer_table,0,9 pointers
+0x45ed7f,0x45ed80,1,padding,0,all 00/90/cc
+0x45edbf,0x45edc0,1,padding,0,all 00/90/cc
+0x45f3be,0x45f3c0,2,padding,0,all 00/90/cc
+0x460051,0x460054,3,padding,0,all 00/90/cc
+0x460279,0x46027c,3,padding,0,all 00/90/cc
+0x464f1d,0x464f44,39,jump_table,1,8 pointers
+0x46707d,0x46709c,31,jump_table,1,6 pointers
+0x4670a3,0x4670a8,5,data,0,"non-padding data, no code-pointer run"
+0x467cbf,0x467cc0,1,padding,0,all 00/90/cc
+0x469906,0x469908,2,padding,0,all 00/90/cc
+0x469efd,0x469f00,3,padding,0,all 00/90/cc
+0x46a369,0x46a388,31,jump_table,1,6 pointers
+0x46a8a2,0x46a8a4,2,padding,0,all 00/90/cc
+0x46c9a5,0x46c9a8,3,padding,0,all 00/90/cc
+0x46c9ab,0x46c9ac,1,padding,0,all 00/90/cc
+0x46df9d,0x46dfa0,3,padding,0,all 00/90/cc
+0x46e182,0x46e1d0,78,jump_table,1,18 pointers
+0x46e207,0x46e208,1,padding,0,all 00/90/cc
+0x46fee5,0x46ff70,139,jump_table,1,33 pointers
+0x4704d9,0x4704dc,3,padding,0,all 00/90/cc
+0x470552,0x470554,2,padding,0,all 00/90/cc
+0x470f62,0x470f98,54,jump_table,1,12 pointers
+0x4717de,0x4717e4,6,padding,0,return filler
+0x47181f,0x471824,5,data,1,"non-padding data, no code-pointer run"
+0x472047,0x472068,33,jump_table,1,7 pointers
+0x472172,0x472174,2,padding,0,all 00/90/cc
+0x4734fb,0x473504,9,data,1,"non-padding data, no code-pointer run"
+0x47350b,0x473510,5,data,0,"non-padding data, no code-pointer run"
+0x47460f,0x474610,1,padding,0,all 00/90/cc
+0x475117,0x475118,1,padding,0,all 00/90/cc
+0x4752b7,0x4752b8,1,padding,0,all 00/90/cc
+0x478a01,0x478a04,3,padding,0,all 00/90/cc
+0x478a16,0x478a18,2,padding,0,all 00/90/cc
+0x478ea3,0x478ea8,5,data,0,"non-padding data, no code-pointer run"
+0x47954a,0x47954c,2,padding,0,all 00/90/cc
+0x479d0d,0x479d10,3,padding,0,all 00/90/cc
+0x47aba9,0x47abb0,7,string,0,printable text
+0x47ad85,0x47ad94,15,pointer_table,0,2 pointers
+0x47b981,0x47b984,3,padding,0,all 00/90/cc
+0x47bef6,0x47bef8,2,padding,0,all 00/90/cc
+0x47c359,0x47c35c,3,padding,0,all 00/90/cc
+0x47c82a,0x47c82c,2,padding,0,all 00/90/cc
+0x47cca6,0x47ccb0,10,padding,0,all 00/90/cc
+0x47cd07,0x47cd08,1,padding,0,all 00/90/cc
+0x47cf6a,0x47cf6c,2,padding,0,all 00/90/cc
+0x47cfce,0x47cfd0,2,padding,0,all 00/90/cc
+0x47d1a2,0x47d1a4,2,padding,0,all 00/90/cc
+0x47d30f,0x47d314,5,data,0,"non-padding data, no code-pointer run"
+0x47daa1,0x47daa4,3,padding,0,all 00/90/cc
+0x47f31b,0x47f31c,1,padding,0,all 00/90/cc
+0x47fc57,0x47fc58,1,padding,0,all 00/90/cc
+0x47ffd6,0x47ffd8,2,padding,0,all 00/90/cc
+0x480641,0x480644,3,padding,0,all 00/90/cc
+0x48110d,0x481110,3,padding,0,all 00/90/cc
+0x48127d,0x481280,3,padding,0,all 00/90/cc
+0x481c25,0x481c28,3,padding,0,all 00/90/cc
+0x4829c3,0x4829c8,5,data,0,"non-padding data, no code-pointer run"
+0x483ec7,0x483ec8,1,padding,0,all 00/90/cc
+0x4847f7,0x484808,17,jump_table,1,3 pointers
+0x484bc2,0x484bc4,2,padding,0,all 00/90/cc
+0x485e6f,0x485e71,2,data,0,"non-padding data, no code-pointer run"
+0x48614a,0x48614c,2,padding,0,all 00/90/cc
+0x488df9,0x488dfc,3,padding,0,all 00/90/cc
+0x488e29,0x488e2c,3,padding,0,all 00/90/cc
+0x488fa2,0x488fa4,2,padding,0,all 00/90/cc
+0x489032,0x489034,2,padding,0,all 00/90/cc
+0x4891ed,0x4891f0,3,padding,0,all 00/90/cc
+0x489625,0x489628,3,padding,0,all 00/90/cc
+0x489726,0x489728,2,padding,0,all 00/90/cc
+0x4897c7,0x4897c9,2,padding,0,return filler
+0x489da9,0x489dac,3,padding,0,all 00/90/cc
+0x48a832,0x48a834,2,padding,0,all 00/90/cc
+0x48ad3a,0x48ad3c,2,padding,0,all 00/90/cc
+0x48aef7,0x48aef8,1,padding,0,all 00/90/cc
+0x48b3ea,0x48b3ec,2,padding,0,all 00/90/cc
+0x48b791,0x48b794,3,padding,0,all 00/90/cc
+0x48b843,0x48b844,1,padding,0,all 00/90/cc
+0x48bd12,0x48bd14,2,padding,0,all 00/90/cc
+0x48c005,0x48c008,3,padding,0,all 00/90/cc
+0x48c06e,0x48c070,2,padding,0,all 00/90/cc
+0x48c202,0x48c204,2,padding,0,all 00/90/cc
+0x48c319,0x48c341,40,string,1,printable text
+0x48c3a6,0x48c3b0,10,padding,0,all 00/90/cc
+0x48c43d,0x48c43e,1,padding,0,all 00/90/cc
+0x48c45b,0x48c45c,1,padding,0,all 00/90/cc
+0x48d3d7,0x48d446,111,string,0,printable text
+0x48d4b3,0x48d4c0,13,padding,0,all 00/90/cc
+0x48d5cd,0x48d5ce,1,padding,0,all 00/90/cc
+0x48d882,0x48d890,14,padding,0,all 00/90/cc
+0x48d8c1,0x48d8c7,6,padding,0,all 00/90/cc
+0x490041,0x490042,1,padding,0,all 00/90/cc
+0x490207,0x490208,1,padding,0,all 00/90/cc
+0x4903a5,0x4903a6,1,padding,0,return filler
+0x4903e1,0x4903e7,6,string,0,printable text
+0x490834,0x490835,1,padding,0,all 00/90/cc
+0x4912f5,0x49131a,37,string,1,printable text
+0x492231,0x492240,15,padding,0,all 00/90/cc
+0x4925b7,0x4925b8,1,padding,0,all 00/90/cc
+0x492b21,0x492b24,3,padding,0,all 00/90/cc
+0x4932f9,0x4932fa,1,padding,0,all 00/90/cc
+0x493313,0x493314,1,padding,0,all 00/90/cc
+0x4934ca,0x4934ce,4,data,0,"non-padding data, no code-pointer run"
+0x4934d3,0x4934d8,5,data,0,"non-padding data, no code-pointer run"
+0x4936f3,0x4936f4,1,padding,0,all 00/90/cc
+0x493a36,0x493c00,458,padding,0,all 00/90/cc

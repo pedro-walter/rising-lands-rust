@@ -7,7 +7,8 @@ docs or the other batches unless your batch notes say so.
 
 You need the player's `RISING.EXE` and extracted disc. Run `tools/setup-re.sh` (see `HOWTO.md`,
 section 10), which writes everything derived from the exe to `local/` (gitignored): the Ghidra project and
-`local/decomp.c`. Later batches add `local/decomp.json` (P2-02) and `local/fixtures/`. Paths come from
+`local/decomp.c`, `local/decomp.json` (the exact inventory) and `local/abi.json` (register ABIs and the
+coverage audit). Later batches add `local/fixtures/`. Paths come from
 `RL_INSTALL` (the `INSTALHD` folder) and `RL_DISC` (the extracted disc root).
 
 ## 1. Claim

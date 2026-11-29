@@ -131,7 +131,8 @@ The second command is a good proof that the extraction is complete.
 ## 10. Reverse-engineering environment (porting only)
 
 Skip this unless you are porting functions (`PORTING_GUIDE.md`). It needs Linux on x86_64 (on Windows use
-WSL2, below), `bash`, `curl`, `unzip`, `tar`, `python3`, about 2 GB of disk and a few minutes.
+WSL2, below), `bash`, `curl`, `unzip`, `tar`, `python3` and the capstone Python module
+(`python3 -m pip install --user capstone`), about 2 GB of disk and a few minutes.
 
 ```sh
 tools/setup-re.sh                    # exe taken from original/INSTALHD
@@ -139,11 +140,13 @@ RL_INSTALL=/path/to/INSTALHD tools/setup-re.sh
 ```
 
 It checks the exe's SHA-1, downloads Ghidra 12.1.4 and a Temurin JDK 21 (pinned, checksums verified),
-imports and analyses the exe, writes the decompilation to `local/decomp.c` and checks that
-`inventory/functions.csv` matches it. Running it again only repeats the export and the check.
-`--reanalyze` rebuilds the Ghidra project; `--inventory` rewrites the CSV, keeping the status columns.
+imports and analyses the exe, recovers code the analyzer missed, and writes `local/decomp.c`,
+`local/decomp.json` and `local/abi.json`. It then checks `inventory/functions.csv`,
+`inventory/coverage.csv` and the reference counts in `inventory/globals.csv`. Running it again only
+repeats the export and the check. `--reanalyze` rebuilds the Ghidra project; `--inventory` rewrites the
+CSVs, keeping the status columns.
 
-Everything it produces is derived from the game: it stays in `local/` (git-ignored) and must not be shared.
+Everything written to `local/` is derived from the game: it is git-ignored and must not be shared.
 To open the project in the Ghidra GUI, run `local/tools/ghidra_12.1.4_PUBLIC/ghidraRun` and open
 `local/ghidra/rl.gpr` (close it before running the script again).
 
