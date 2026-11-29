@@ -1,7 +1,6 @@
 addr,size,name,type,notes,source,refs
 0x495bc4,2,map_entry_count,u16,number of four-byte entries at map_entries_ptr,P3-001,r=1 w=0
-0x495be0,8,selected_building,u16[4],selected building id per clan; 0xffff for none,P3-001,r=2 w=3
-0x495bf8,2,terrain_markers,u8[2],terrain byte values used by connection and adjacency scans,P3-001,r=5 w=0
+0x495bf8,2,terrain_markers,u8[2],"terrain byte values used by connection and adjacency scans; [1] also compared by 0x426799",P3-001,r=5 w=0
 0x495c04,0x188,building_sequence_tables,variable-length byte sequences,per-type sequence bases selected by 0x41ab5c,P3-001,r=1 w=0
 0x495d8c,,building_types,0x34 bytes per type,"+0 width u16, +2 height u16, +4 build time u16, +0xc/+0xe/+0x10 words",P3-001,r=9 w=0
 0x495d90,,building_build_time,u16 @ type*0x34,build progress target per building type,re/DEBUG.md,r=7 w=1
@@ -30,7 +29,6 @@ addr,size,name,type,notes,source,refs
 0x4dfb80,26,type_10_table,u8[26],byte table selected by 0x418b8a for type 0x0a,P3-001,r=1 w=0
 0x4dfb9a,1,type_10_value,u8,single value selected by 0x418b8a for type 0x0a,P3-001,r=1 w=0
 0x4e061c,,objective_done_ticks,u16?,ticks on which objectives held; 100 -> end screen,re/OBJECTIVES.md,r=1 w=2
-0x4e0f38,4,tile_buildings_ptr,ptr,word per tile; 0x8000 present and bits 5..14 building id,P3-001,r=3 w=0
 0x4e19a0,4,units_ptr,ptr,"-> unit records 0x114 bytes, slot 0 unused; +0 owner, +1 type, +2 state, +8/+0x7c/+0x7e tile, +0xc0 steal target, +0xc4 steal kind",re/DEBUG.md re/THIEF.md,r=313 w=1
 0x4e19bc,4,steal_counter,u8[4],"per clan, 50 at map load; saved",re/THIEF.md,r=5 w=3
 0x4e1a38,2,other_units_alive,u16,,re/OBJECTIVES.md,r=3 w=5
@@ -42,7 +40,6 @@ addr,size,name,type,notes,source,refs
 0x4e2948,,trade_value,,gift/trade amount; /5 applied to attitude,re/AI.md,r=5 w=3
 0x4e2ea8,0x80,stockpile,8-byte entries [clan*4+kind],"+0 theft floor w, +2 amount (cap 9999); kind 0 metal scraps, 1 food, 2 stone",re/DEBUG.md re/THIEF.md,r=18 w=7
 0x4e2f78,1,screen_id,u8,"current screen (0x12 in game, 0x13 end of mission)",re/DEBUG.md,r=4 w=4
-0x507d74,4,terrain_map_ptr,ptr,byte terrain map indexed by tile,P3-001,r=4 w=0
 0x507d88,,fog_maps,ptr per clan?,bit 0x10 = not revealed,re/OBJECTIVES.md,r=14 w=1
 0x5080a8,4,players_ptr,ptr,"-> player records 0x14 bytes: +1 controller (0 none, 1 human, 2 AI), +6 ally mask u8 (bit per clan, one-sided), +0xc attitude i16[4]",re/AI.md,r=21 w=1
 0x5080f4,64,research_state,16 bytes per clan,"+0..3 level per area, +4 current area, +8 progress (double)",re/AI.md,r=10 w=1
@@ -63,3 +60,32 @@ addr,size,name,type,notes,source,refs
 0x51a720,,ai_script_entry,u16 per command,filled at startup (indirect dispatch),re/AI.md,r=5 w=2
 0x51a98c,64,clan_state,16 bytes per clan,+4 eliminated u8 (0x475118); +5..+8 cumulative research weights,re/AI.md,r=16 w=9
 0x522000,,sound_bank_p,struct,unit sounds bank (P),re/EMULATION.md,r=3 w=1
+0x497168,2,map_width,u16,map width in tiles,P3-002,
+0x49716a,2,map_height,u16,map height in tiles,P3-002,
+0x507d70,4,map_tile_images_ptr,ptr,"-> u16 per tile (terrain image index), tile = y<<8|x",P3-002,
+0x507d74,4,map_tile_class_ptr,ptr,"-> byte per tile (terrain class, 0xfd special)",P3-002,
+0x507da8,4,map_tile_flags_ptr,ptr,-> flag byte per tile,P3-002,
+0x4e0f38,4,map_tile_occupant_ptr,ptr,"-> u16 per tile; bit 15 building (idx<<5|k), bit 14 unit (idx<<3|k)",P3-002,
+0x4e156c,4,map_fill_ptr,ptr,-> byte per tile used by the flood fill 0x43e464,P3-002,
+0x508720,2,view_x,u16,view origin x in tiles,P3-002,
+0x508722,2,view_y,u16,view origin y in tiles,P3-002,
+0x508724,2,view_w,u16,view width in tiles,P3-002,
+0x508726,2,view_h,u16,view height in tiles,P3-002,
+0x5099a8,2,scroll_x,u16,scroll in pixels (32 per tile) *unverified role*,P3-002,
+0x5099aa,2,scroll_y,u16,scroll in pixels (32 per tile) *unverified role*,P3-002,
+0x4e0732,0x7fe,fill_queue,u16 x 0x3ff,flood fill queue (entry 1 is the start),P3-002,
+0x496310,0x80,neighbour_steps,4 x (i32 dx; i32 dy) 0x20 apart,flood fill neighbour steps,P3-002,
+0x495be0,8,clan_building,u16 per clan slot,building id of the slot (0xffff none); index is a byte and unchecked,P3-002,
+0x495be8,1,extent_adjust,u8,subtracted from the extent of type 0x13,P3-002,
+0x495bf0,2,build_unit,u16,divisor of building amount percentages,P3-002,
+0x508f80,1,loop_flags,u8,bit 0 holds back charge steps of types 5/8/0xe,P3-002,
+0x4dfba0,0x750,clan_entries,4 clans x 26 entries x 0x12 bytes,per-clan table; roles *unverified*,P3-002,
+0x4e02f0,0xb0,clan_flags,4 clans x 22 pairs of bytes,per-clan table; roles *unverified*,P3-002,
+0x4e0730,1,selection_byte,u8,read by 0x42c3b0 and written by 0x42c3b6,P3-002,
+0x4e060c,4,step_key,u32,last key passed to 0x428ef1,P3-002,
+0x4e0610,2,step_count,u16,repeat counter of 0x428ef1,P3-002,
+0x49620a,2,step_limit,u16,cap of step_count,P3-002,
+0x49620c,2,step_value,u16,last value passed to 0x428ef1,P3-002,
+0x495a1c,8,crt_bit_masks,u8[8],"1 << n for n = 0..7, the scanf %[ set bits",crt/scanf.rs,
+0x495a24,0x101,crt_ctype,u8[257],"character classes indexed by c + 1 (0 = EOF): 0x02 space, 0x20 decimal digit",crt/string.rs,
+0x4993d0,4,crt_strtod_hook,fn ptr,"string-to-double routine used by scanf floats (eax = text, edx = double out); installed by the float library",crt/scanf.rs,

@@ -2,13 +2,336 @@
 
 use crate::diplomacy;
 use crate::layout::buildings::{
-    BUILDING_COUNTS, BUILDING_TABLE_4DD6E8, BUILDING_TYPE_ENABLED, Building, BuildingType, OWNER_UNDER_CONSTRUCTION,
-    SELECTED_BUILDING, TYPE_10_TABLE, TYPE_10_VALUE, TYPE_11_TABLE, TYPE_11_VALUE, TYPE_18_COUNTS,
+    BUILD_UNIT, BUILDING_COUNTS, BUILDING_TABLE_4DD6E8, BUILDING_TYPE_ENABLED, Building, BuildingFootprint,
+    BuildingType, CLAN_BUILDING, EXTENT_ADJUST, LOOP_FLAGS, OWNER_UNDER_CONSTRUCTION, TYPE_10_TABLE, TYPE_10_VALUE,
+    TYPE_11_TABLE, TYPE_11_VALUE, TYPE_18_COUNTS,
 };
 use crate::layout::economy::Storage;
-use crate::layout::map::{TERRAIN_MAP_PTR, TERRAIN_MARKERS, TILE_BUILDINGS_PTR};
-use crate::port::{Ctx, Mem, port};
+use crate::layout::map::{SCROLL_X, SCROLL_Y, TERRAIN_MARKERS, TILE_CLASS_PTR, TILE_OCCUPANT_PTR, VIEW_X, VIEW_Y};
+use crate::port::{Ctx, Mem, Regs, port};
 use rl_mem::x86::flags;
+
+/// The owner of building `id` ([`Building::owner`]). The original computes the record address
+/// in EAX and loads the byte into AL, so the upper bytes of EAX hold the address and the flags
+/// come from adding the table base. Ids are not range-checked (`0xffff` reads the zero pages).
+#[port(0x41a08c, abi = "eax=id:u16 -> eax, flags", check = 0x1fd0_6a96)]
+pub fn owner(ctx: &mut Ctx, id: u16) -> (u32, u32) {
+    let offset = id as u32 * Building::STRIDE;
+    let rec = Building::at(id as u32);
+    ((rec.addr & !0xff) | rec.owner(ctx) as u32, flags::add32(offset, Building::BASE))
+}
+
+/// The building of clan slot `slot` ([`CLAN_BUILDING`]; the byte index is not checked).
+fn clan_building(ctx: &mut Ctx, slot: u8) -> u16 {
+    CLAN_BUILDING.get(ctx, slot as u32)
+}
+
+/// Guest `0x41db24`: the first building from index `start` (16 bits, counting up) whose owner
+/// is `owner` and whose type is `kind`, as the full register that counted up (`start` with its
+/// upper bits); `0xffff` when the index reaches 1000. An index of 1000 or more at the start
+/// ends the search at once.
+#[port(
+    0x41db24,
+    abi = "eax=start:u32, edx=kind:u8, ebx=owner:u8 -> eax",
+    check = 0xae22_9122,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn find_next(ctx: &mut Ctx, start: u32, kind: u8, owner: u8) -> u32 {
+    let mut at = start;
+    loop {
+        let idx = at & 0xffff;
+        if idx >= Building::COUNT {
+            return 0xffff;
+        }
+        let rec = Building::at(idx);
+        if rec.owner(ctx) == owner && rec.kind(ctx) == kind {
+            return at;
+        }
+        at = at.wrapping_add(1);
+    }
+}
+
+/// Guest `0x41f3ed`: a per-type byte ([`BuildingType::extent`]) of building `id`, less one for
+/// type 0xe, less [`EXTENT_ADJUST`] for type 0x13. EAX keeps the bits of `type * 13` above the
+/// low byte. Rust callers use [`extent`].
+#[port(0x41f3ed, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+pub fn extent_reg(ctx: &mut Ctx, id: u16) -> u32 {
+    let kind = Building::at(id as u32).kind(ctx);
+    let base = BuildingType::at(kind as u32).extent(ctx);
+    let v = match kind {
+        0xe => base.wrapping_sub(1),
+        0x13 => base.wrapping_sub(EXTENT_ADJUST.get(ctx)),
+        _ => base,
+    };
+    ((kind as u32 * 13) & !0xff) | v as u32
+}
+
+/// The extent of building `id` ([`extent_reg`]).
+pub fn extent(ctx: &mut Ctx, id: u16) -> u8 {
+    extent_reg(ctx, id) as u8
+}
+
+/// The building of clan slot `slot`, if any, with the register value both `0x420ba5` and
+/// `0x422fa5` leave: nothing gives 0, otherwise the record address with `hit` in AL.
+fn slot_test(ctx: &mut Ctx, slot: u8, hit: impl FnOnce(&mut Ctx, Building) -> bool) -> u32 {
+    match clan_building(ctx, slot) {
+        0xffff => 0,
+        id => {
+            let b = Building::at(id as u32);
+            (b.addr & !0xff) | hit(ctx, b) as u32
+        }
+    }
+}
+
+/// Guest `0x420ba5`: whether the tag byte ([`Building::tag`]) of the building of clan slot
+/// `slot` is `tag`. The result keeps the record address above AL (0 without a building).
+#[port(0x420ba5, abi = "eax=tag:u8, edx=slot:u8 -> eax", check = 0xc792_9e4d, clobbers = "edx, eflags")]
+pub fn slot_tag_is(ctx: &mut Ctx, tag: u8, slot: u8) -> u32 {
+    slot_test(ctx, slot, |c, b| b.tag(c) == tag)
+}
+
+/// Guest `0x420bdf`: a second copy of [`slot_tag_is`].
+#[port(0x420bdf, abi = "eax=tag:u8, edx=slot:u8 -> eax", check = 0xc792_9e4d, clobbers = "edx, eflags")]
+pub fn slot_tag_is_2(ctx: &mut Ctx, tag: u8, slot: u8) -> u32 {
+    slot_test(ctx, slot, |c, b| b.tag(c) == tag)
+}
+
+/// Guest `0x422fa5`: whether the building of clan slot `slot` has training progress.
+#[port(0x422fa5, abi = "edx=slot:u8 -> eax", check = 0xa271_b6c0, clobbers = "edx, eflags")]
+pub fn slot_training(ctx: &mut Ctx, slot: u8) -> u32 {
+    slot_test(ctx, slot, |c, b| b.training_progress(c) != 0)
+}
+
+/// Guest `0x420c19`: whether building `id` is fully charged: level 7 with the rising flag set.
+/// The record address stays above AL.
+#[port(0x420c19, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+pub fn charged_at_7(ctx: &mut Ctx, id: u16) -> u32 {
+    let b = Building::at(id as u32);
+    (b.addr & !0xff) | (b.level(ctx) == 7 && b.level_rising(ctx) != 0) as u32
+}
+
+/// Guest `0x420c7c`: like [`charged_at_7`] for level 0xf (which the ramp of [`step_level`]
+/// never reaches).
+#[port(0x420c7c, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+pub fn charged_at_0xf(ctx: &mut Ctx, id: u16) -> u32 {
+    let b = Building::at(id as u32);
+    (b.addr & !0xff) | (b.level(ctx) == 0xf && b.level_rising(ctx) != 0) as u32
+}
+
+/// Guest `0x420d3a`: moves the level of building `id` one step towards 7 (rising flag set) or
+/// 0. Types 5, 8 and 0xe do nothing while bit 0 of [`LOOP_FLAGS`] is set.
+#[port(0x420d3a, abi = "eax=id:u16", check = 0x73a9_6b0b, clobbers = "eax, eflags")]
+pub fn step_level(ctx: &mut Ctx, id: u16) {
+    let b = Building::at(id as u32);
+    let level = b.level(ctx);
+    let rising = b.level_rising(ctx) != 0;
+    let held = matches!(b.kind(ctx), 5 | 8 | 0xe);
+    if held && LOOP_FLAGS.get(ctx) & 1 != 0 {
+        return;
+    }
+    if rising {
+        if level < 7 {
+            b.set_level(ctx, level + 1);
+        }
+    } else if level != 0 {
+        b.set_level(ctx, level - 1);
+    }
+}
+
+/// Guest `0x4212f5`: clears the task fields of building `id`; the training flag is cleared and
+/// the state set to 5 (unless it is 3) because the second target was just cleared.
+#[port(0x4212f5, abi = "eax=id:u16", check = 0xd4da_8d25, clobbers = "eax, edx, eflags")]
+pub fn clear_task(ctx: &mut Ctx, id: u16) {
+    let b = Building::at(id as u32);
+    b.set_link(ctx, 0xffff);
+    b.set_tag(ctx, 0xff);
+    b.set_field_7c(ctx, 0);
+    b.set_training_progress(ctx, 0);
+    b.set_target(ctx, 0xffff);
+    b.set_target2(ctx, 0xffff);
+    b.set_field_7e(ctx, 0);
+    b.set_field_80(ctx, 0);
+    b.set_field_82(ctx, 0);
+    if b.target2(ctx) == 0xffff {
+        b.set_training_active(ctx, 0);
+    }
+    if b.state(ctx) != 3 && b.target2(ctx) == 0xffff {
+        b.set_state(ctx, 5);
+    }
+}
+
+/// Guest `0x4233d8`: for a building other than type 0x11, whether it is not training (1), else
+/// 0. For type 0x11 EAX holds the record offset (`id * 0x114`) above AL.
+#[port(0x4233d8, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+pub fn is_idle(ctx: &mut Ctx, id: u16) -> u32 {
+    let b = Building::at(id as u32);
+    if b.kind(ctx) == 0x11 { (id as u32 * Building::STRIDE) & !0xff } else { (b.training_active(ctx) == 0) as u32 }
+}
+
+/// Guest `0x4237c0`: the training flag of building `id` in AL, the record address above it.
+#[port(0x4237c0, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+pub fn training_flag(ctx: &mut Ctx, id: u16) -> u32 {
+    let b = Building::at(id as u32);
+    (b.addr & !0xff) | b.training_active(ctx) as u32
+}
+
+/// Guest `0x4237df`: sets the training flag of building `id`.
+#[port(0x4237df, abi = "eax=id:u16", check = 0x1fd0_6a96, clobbers = "eax, eflags")]
+pub fn start_training(ctx: &mut Ctx, id: u16) {
+    Building::at(id as u32).set_training_active(ctx, 1);
+}
+
+/// Guest `0x4237ff`: clears the training flag of building `id`.
+#[port(0x4237ff, abi = "eax=id:u16", check = 0x1fd0_6a96, clobbers = "eax, eflags")]
+pub fn stop_training(ctx: &mut Ctx, id: u16) {
+    Building::at(id as u32).set_training_active(ctx, 0);
+}
+
+/// Guest `0x423b27`: the centre tile of building `id`: tile plus half the footprint
+/// ([`BuildingFootprint`], width in x, height in y). The original adds the whole of EDI (only
+/// its low half is overwritten by the tile), so `edi` is an input.
+#[port(0x423b27, abi = "eax=id:u16, edi=edi:u32 -> eax", check = 0x5d07_c86a, clobbers = "eflags")]
+pub fn centre_tile(ctx: &mut Ctx, id: u16, edi: u32) -> u32 {
+    let b = Building::at(id as u32);
+    let fp = BuildingFootprint::at(b.kind(ctx) as u32);
+    let w = (fp.width(ctx) >> 1) as u32;
+    let h = (fp.height(ctx) >> 1) as u32;
+    let tile = (edi & 0xffff_0000) | b.tile(ctx) as u32;
+    (h << 8).wrapping_add(w).wrapping_add(tile)
+}
+
+/// Guest `0x423e65`: `amount * 100 / BUILD_UNIT` of building `id`, 0 for id `0xffff`. A zero
+/// [`BUILD_UNIT`] is a divide error in the original; here it panics.
+#[port(0x423e65, abi = "eax=id:u16 -> eax", check = 0xbeed_ad52, clobbers = "eflags")]
+pub fn amount_percent(ctx: &mut Ctx, id: u16) -> u32 {
+    let id = id as u32;
+    if id == 0xffff {
+        return 0;
+    }
+    let v = Building::at(id).amount(ctx);
+    v.wrapping_mul(100).checked_div(BUILD_UNIT.get(ctx) as u32).expect("divide error (as the original)")
+}
+
+/// Guest `0x4242cc`: points the building of clan slot `slot` at `target` with tag `tag`,
+/// unless the tag is 3 and the target is that building itself.
+#[port(
+    0x4242cc,
+    abi = "eax=slot:u8, edx=tag:u8, ebx=target:u16",
+    check = 0x93fd_1779,
+    clobbers = "eax, edx, ebx, eflags"
+)]
+pub fn set_target(ctx: &mut Ctx, slot: u8, tag: u8, target: u16) {
+    let id = clan_building(ctx, slot);
+    if tag != 3 || target != id {
+        let b = Building::at(id as u32);
+        b.set_target(ctx, target);
+        b.set_tag(ctx, tag);
+    }
+}
+
+/// Guest `0x4266bc`: whether [`Building::field_104`] of building `id` is 3.
+#[port(0x4266bc, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+pub fn field_104_is_3(ctx: &mut Ctx, id: u16) -> u32 {
+    (Building::at(id as u32).field_104(ctx) == 3) as u32
+}
+
+/// Guest `0x426799`: the building owned by `clan` that stands on the tile under the view origin
+/// ([`VIEW_X`], [`VIEW_Y`] plus the scroll position in tiles), or `0xffff`. The tile must have
+/// the terrain class `TERRAIN_MARKERS[1]` ([`TERRAIN_MARKERS`]), and the original also requires the record of building
+/// number `clan` (not the candidate) to be in state 5, an apparent slip kept as it is.
+#[port(0x426799, abi = "eax=clan:u8 -> eax", check = 0x9894_1471, clobbers = "eflags")]
+pub fn at_view_origin(ctx: &mut Ctx, clan: u8) -> u32 {
+    let ty = (SCROLL_Y.get(ctx) as u32 >> 5) + VIEW_Y.get(ctx) as u32;
+    let tx = (SCROLL_X.get(ctx) as u32 >> 5) + VIEW_X.get(ctx) as u32;
+    let tile = ((ty << 8) + tx) as u16;
+    let class = ctx.rd8(TILE_CLASS_PTR.get(ctx).wrapping_add(tile as u32));
+    if class != TERRAIN_MARKERS.get(ctx, 1) {
+        return 0xffff;
+    }
+    for i in 0..Building::COUNT {
+        if Building::at(clan as u32).state(ctx) != 5 {
+            continue;
+        }
+        let b = Building::at(i);
+        if b.tile(ctx) == tile && b.state(ctx) != 0 && b.owner(ctx) == clan {
+            return i;
+        }
+    }
+    0xffff
+}
+
+/// Guest `0x423f83`: the head of `0x423f9d`: loads the building of clan slot `slot` (AL on
+/// entry, passed in EDX) and continues there; the result is that function's.
+#[port(0x423f83, abi = "eax=slot:u8 -> eax", check = 0xb4dc_ef88, clobbers = "edx, eflags")]
+pub fn slot_building_value(ctx: &mut Ctx, slot: u8) -> u32 {
+    let id = clan_building(ctx, slot) as u32;
+    ctx.call(0x423f9d, Regs { eax: id, edx: slot as u32, ..Regs::default() }, &[]).eax
+}
+
+/// What `0x420698` leaves in the upper half of the register it adds a building's tile into.
+enum Upper {
+    Clean,
+    /// The upper half of the caller's ESI.
+    Esi,
+    /// The upper half of the caller's EDI.
+    Edi,
+    /// The upper half of `height - 4` (a negative value fills it).
+    HeightLess4,
+    /// The upper half of `width - 1`.
+    WidthLess1,
+}
+
+/// How `0x420698` offsets the tile of a building of `kind`: the amounts the footprint is
+/// shortened by in x and y, and the leftover upper half. `None` for the kinds that give 0.
+fn corner_shape(kind: u8) -> Option<(u32, u32, Upper)> {
+    Some(match kind {
+        0 | 10 | 11 => (3, 2, Upper::Esi),
+        1 => (1, 1, Upper::Edi),
+        2 | 3 | 4 | 6 | 16 | 19 | 21 => (4, 2, Upper::Clean),
+        5 => (1, 0, Upper::Clean),
+        7 | 13 | 15 | 20 => (4, 1, Upper::Clean),
+        8 => (6, 4, Upper::HeightLess4),
+        14 => (6, 4, Upper::Clean),
+        18 => (1, 1, Upper::WidthLess1),
+        _ => return None,
+    })
+}
+
+/// The constant `0x420698` takes off per building kind (repeated eleven times in the original,
+/// once per footprint shape).
+const CORNER_ADJUST: [u32; 22] = [
+    0x201, 0x300, 0x101, 0x202, 0x100, 0x202, 0x100, 0x300, 0x202, 0x100, 0, 0, 0x100, 0x200, 0x300, 0x100, 0x100, 0x1,
+    0x201, 0x100, 0x100, 0x100,
+];
+
+/// Guest `0x420698` (with its tail fragment `0x41dbe5`): a corner tile of building `id`: its tile
+/// plus `(height - dh) << 8 + (width - dw)` of its footprint, less a per-kind constant, with
+/// `dw`, `dh` and the constant depending on the kind; 0 for kinds that have none. The
+/// original adds the tile into a register whose upper half is left over (the caller's ESI or
+/// EDI for some kinds), hence the extra inputs.
+#[port(0x420698, abi = "eax=id:u16, esi=esi:u32, edi=edi:u32 -> eax", check = 0x0062_6813, clobbers = "eflags")]
+pub fn corner_tile(ctx: &mut Ctx, id: u16, esi: u32, edi: u32) -> u32 {
+    let b = Building::at(id as u32);
+    let kind = b.kind(ctx);
+    let fp = BuildingFootprint::at(kind as u32);
+    let (w, h) = (fp.width(ctx) as u32, fp.height(ctx) as u32);
+    let tile = b.tile(ctx) as u32;
+    let Some((dw, dh, upper)) = corner_shape(kind) else { return 0 };
+    let reg = match upper {
+        Upper::Clean => tile,
+        Upper::Esi => (esi & 0xffff_0000) | tile,
+        Upper::Edi => (edi & 0xffff_0000) | tile,
+        Upper::HeightLess4 => (h.wrapping_sub(4) & 0xffff_0000) | tile,
+        Upper::WidthLess1 => (w.wrapping_sub(1) & 0xffff_0000) | tile,
+    };
+    let sum = (h.wrapping_sub(dh) << 8).wrapping_add(w.wrapping_sub(dw)).wrapping_add(reg);
+    let base = match kind {
+        1 => 0xff,
+        18 => 1,
+        _ => 0x102,
+    };
+    sum.wrapping_sub(CORNER_ADJUST[kind as usize].wrapping_sub(base))
+}
 
 /// Guest `0x415496`: the sprite sequence base associated with a building type. Types without a
 /// distinct sequence use the same default as type zero.
@@ -48,10 +371,11 @@ pub fn enable_type(ctx: &mut Ctx, clan: u8, kind: u8) {
     BUILDING_TYPE_ENABLED.set(ctx, clan as u32 * 22 + kind as u32, 1);
 }
 
-/// Guest `0x418af7`: address of byte +0x13 in a building type record.
+/// Guest `0x418af7`: address of byte +0x13 in a building type record, counted from its
+/// [`BuildingFootprint`] (+0xf from [`BuildingType::BASE`]).
 #[port(0x418af7, abi = "eax=kind:u8 -> eax", check = 0x4670_d8a4, clobbers = "eflags")]
 pub fn type_field_13_addr(_ctx: &mut Ctx, kind: u8) -> u32 {
-    BuildingType::at(kind as u32).addr.wrapping_add(0x13)
+    BuildingFootprint::at(kind as u32).addr.wrapping_add(0x13)
 }
 
 /// Guest `0x418b8a`: reads one of two type-specific byte tables or their two single values.
@@ -94,7 +418,7 @@ pub fn is_type_3_or_4(ctx: &mut Ctx, id: u16) -> u8 {
 }
 
 fn terrain_byte(ctx: &mut Ctx, tile: u16) -> u8 {
-    ctx.rd8(TERRAIN_MAP_PTR.get(ctx).wrapping_add(tile as u32))
+    ctx.rd8(TILE_CLASS_PTR.get(ctx).wrapping_add(tile as u32))
 }
 
 fn is_terrain_marker(ctx: &mut Ctx, tile: u16) -> bool {
@@ -103,7 +427,7 @@ fn is_terrain_marker(ctx: &mut Ctx, tile: u16) -> bool {
 }
 
 fn building_id_at_tile(ctx: &mut Ctx, tile: u16) -> u16 {
-    let addr = TILE_BUILDINGS_PTR.get(ctx).wrapping_add(tile as u32 * 2);
+    let addr = TILE_OCCUPANT_PTR.get(ctx).wrapping_add(tile as u32 * 2);
     let high = ctx.rd8(addr.wrapping_add(1));
     if high & 0x80 == 0 {
         return 0xffff;
@@ -116,7 +440,7 @@ fn bump_scan_count(ctx: &mut Ctx, tile: u16) {
     let id = building_id_at_tile(ctx, tile);
     if id != 0xffff {
         let building = Building::at(id as u32);
-        building.set_scan_count(ctx, building.scan_count(ctx).wrapping_add(1));
+        building.set_level(ctx, building.level(ctx).wrapping_add(1));
     }
 }
 
@@ -126,7 +450,7 @@ fn bump_scan_count(ctx: &mut Ctx, tile: u16) {
 #[port(0x4193d4, abi = "eax=tile:u16, edx=id:u16", check = 0x0e7d_077a, clobbers = "eax, edx, eflags")]
 pub fn scan_terrain(ctx: &mut Ctx, mut tile: u16, id: u16) {
     let marker = TERRAIN_MARKERS.get(ctx, 1);
-    if Building::at(id as u32).scan_axis(ctx) == 0 {
+    if Building::at(id as u32).field_7c(ctx) == 0 {
         loop {
             let mut stop = false;
             if terrain_byte(ctx, tile.wrapping_sub(1)) == marker {
@@ -180,7 +504,7 @@ pub fn scan_terrain(ctx: &mut Ctx, mut tile: u16, id: u16) {
 /// Guest `0x41a4b6`: the selected building id for `clan`, zero-extended into EAX.
 #[port(0x41a4b6, abi = "eax=clan:u8 -> eax", check = 0x35e2_d04c, clobbers = "eflags")]
 pub fn selected(ctx: &mut Ctx, clan: u8) -> u16 {
-    SELECTED_BUILDING.get(ctx, clan as u32)
+    CLAN_BUILDING.get(ctx, clan as u32)
 }
 
 /// Guest `0x41a4f4`, including the emulator's guarded-accessor patch: the type of building `id`
@@ -200,16 +524,6 @@ pub fn kind_value(ctx: &mut Ctx, id: u16) -> u8 {
     kind(ctx, id) as u8
 }
 
-/// The owner of building `id` ([`Building::owner`]). The original computes the record address
-/// in EAX and loads the byte into AL, so the upper bytes of EAX hold the address and the flags
-/// come from adding the table base. Ids are not range-checked (`0xffff` reads the zero pages).
-#[port(0x41a08c, abi = "eax=id:u16 -> eax, flags", check = 0x1fd0_6a96)]
-pub fn owner(ctx: &mut Ctx, id: u16) -> (u32, u32) {
-    let offset = id as u32 * Building::STRIDE;
-    let rec = Building::at(id as u32);
-    ((rec.addr & !0xff) | rec.owner(ctx) as u32, flags::add32(offset, Building::BASE))
-}
-
 /// Guest `0x41a61c`: whether a building is hostile to `clan`: it is neither under construction nor
 /// owned by a clan that `clan` regards as an ally.
 #[port(0x41a61c, abi = "eax=id:u16, edx=clan:u8 -> eax", check = 0x48d3_31d9, clobbers = "edx, eflags")]
@@ -221,7 +535,7 @@ pub fn is_enemy(ctx: &mut Ctx, id: u16, clan: u8) -> u8 {
 /// Guest `0x41a65c`: sets the byte at +0x75 in building `id`'s record.
 #[port(0x41a65c, abi = "eax=id:u16, edx=value:u8", check = 0x48d3_31d9, clobbers = "eax, edx, eflags")]
 pub fn set_flag_75(ctx: &mut Ctx, id: u16, value: u8) {
-    Building::at(id as u32).set_flag_75(ctx, value);
+    Building::at(id as u32).set_level_rising(ctx, value);
 }
 
 /// Guest `0x41a6ec`, with the register it returns: the state of building `id` in AL and its record
@@ -254,7 +568,7 @@ pub fn is_active(ctx: &mut Ctx, id: u16) -> u8 {
 #[port(0x41a75c, abi = "", check = 0xc083_a97a, clobbers = "eax, eflags")]
 pub fn reset(ctx: &mut Ctx) {
     for clan in 0..4u32 {
-        SELECTED_BUILDING.set(ctx, clan, 0xffff);
+        CLAN_BUILDING.set(ctx, clan, 0xffff);
         for kind in 0..22u32 {
             BUILDING_COUNTS.set(ctx, clan * 22 + kind, 0);
         }
@@ -266,18 +580,18 @@ pub fn reset(ctx: &mut Ctx) {
         b.set_progress(ctx, 0);
         b.set_slot_flag(ctx, 0xff);
         b.set_training_active(ctx, 0);
-        b.set_flag_75(ctx, 0);
-        b.set_scan_count(ctx, 0);
-        b.set_field_7b(ctx, 0xff);
-        b.set_scan_axis(ctx, 0);
+        b.set_level_rising(ctx, 0);
+        b.set_level(ctx, 0);
+        b.set_tag(ctx, 0xff);
+        b.set_field_7c(ctx, 0);
         b.set_field_90(ctx, 0);
         b.set_field_7e(ctx, 0);
         b.set_field_80(ctx, 0);
         b.set_field_82(ctx, 0);
         b.set_field_84(ctx, 200);
-        b.set_training_progress_block(ctx, 0);
-        b.set_field_78(ctx, 0xffff);
-        b.set_field_86(ctx, 0xffff);
+        b.set_training_progress(ctx, 0);
+        b.set_link(ctx, 0xffff);
+        b.set_target(ctx, 0xffff);
         b.set_field_8a(ctx, 1);
         b.set_field_8b(ctx, 1);
         b.set_owner(ctx, 0xff);
@@ -325,7 +639,7 @@ pub fn alternate_progress(ctx: &mut Ctx, id: u16) -> u16 {
     clobbers = "eax, ebx, eflags"
 )]
 pub fn type_dimensions(ctx: &mut Ctx, width: u32, height: u32, kind: u8) {
-    let ty = BuildingType::at(kind as u32);
+    let ty = BuildingFootprint::at(kind as u32);
     ctx.wr16(width, ty.width(ctx));
     ctx.wr16(height, ty.height(ctx));
 }
@@ -343,8 +657,8 @@ pub fn tile(ctx: &mut Ctx, id: u16) -> u16 {
     tile_reg(ctx, id) as u16
 }
 
-/// Guest `0x41aace`: copies the building-type words at +0x0c, +0x0e and +0x10 to EDX, EBX and
-/// ECX respectively.
+/// Guest `0x41aace`: copies the building-type words [`BuildingType::field_08`], `field_0a` and
+/// `field_0c` (+0x0c, +0x0e and +0x10 from the [`BuildingFootprint`]) to EDX, EBX and ECX.
 #[port(
     0x41aace,
     abi = "eax=kind:u8, edx=field_0c:u32, ebx=field_0e:u32, ecx=field_10:u32",
@@ -353,9 +667,9 @@ pub fn tile(ctx: &mut Ctx, id: u16) -> u16 {
 )]
 pub fn type_fields(ctx: &mut Ctx, kind: u8, field_0c: u32, field_0e: u32, field_10: u32) {
     let ty = BuildingType::at(kind as u32);
-    ctx.wr16(field_0c, ty.field_0c(ctx));
-    ctx.wr16(field_0e, ty.field_0e(ctx));
-    ctx.wr16(field_10, ty.field_10(ctx));
+    ctx.wr16(field_0c, ty.field_08(ctx));
+    ctx.wr16(field_0e, ty.field_0a(ctx));
+    ctx.wr16(field_10, ty.field_0c(ctx));
 }
 
 /// Guest `0x41ab5c`: fetches a byte from the variable-length sequence table for a building type.
@@ -432,7 +746,7 @@ pub fn find_at_tile(ctx: &mut Ctx, tile: u16) -> u32 {
         if building.state(ctx) == 0 {
             continue;
         }
-        let ty = BuildingType::at(building.kind(ctx) as u32);
+        let ty = BuildingFootprint::at(building.kind(ctx) as u32);
         for y in 0..ty.height(ctx) {
             for x in 0..ty.width(ctx) {
                 let candidate = building.tile(ctx) as u32 + ((y as u32) << 8) + x as u32;
@@ -455,7 +769,7 @@ pub fn at_tile(ctx: &mut Ctx, tile: u16) -> u16 {
 /// Guest `0x41b663`: clears `clan`'s selected building id to `0xffff`.
 #[port(0x41b663, abi = "eax=clan:u8", check = 0x769f_1ae0, clobbers = "eax, eflags")]
 pub fn clear_selected(ctx: &mut Ctx, clan: u8) {
-    SELECTED_BUILDING.set(ctx, clan as u32, 0xffff);
+    CLAN_BUILDING.set(ctx, clan as u32, 0xffff);
 }
 
 /// Guest `0x41c18a`, with the register it returns: builds a mask from terrain markers to the left,
@@ -520,331 +834,7 @@ pub fn is_under_construction(ctx: &mut Ctx, id: u16) -> u8 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::layout::players::{PLAYERS_PTR, player};
-    use crate::port::testing::FlatBackend;
+mod tests;
 
-    const TERRAIN: u32 = 0x60_0000;
-    const TILE_BUILDINGS: u32 = 0x61_0000;
-
-    fn terrain_setup(ctx: &mut Ctx) {
-        TERRAIN_MAP_PTR.set(ctx, TERRAIN);
-        TILE_BUILDINGS_PTR.set(ctx, TILE_BUILDINGS);
-        TERRAIN_MARKERS.set(ctx, 0, 0x40);
-        TERRAIN_MARKERS.set(ctx, 1, 0x42);
-    }
-
-    fn set_tile_building(ctx: &mut Ctx, tile: u16, id: u16) {
-        ctx.wr16(TILE_BUILDINGS + tile as u32 * 2, 0x8000 | (id << 5));
-    }
-
-    #[test]
-    fn guarded_kind_keeps_the_record_offset_and_rejects_invalid_ids() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        Building::at(1).set_kind(&mut ctx, 7);
-        assert_eq!(kind(&mut ctx, 1), (Building::STRIDE & !0xff) | 7);
-        assert_eq!(kind(&mut ctx, 0xffff), 0xffff);
-        assert_eq!(kind(&mut ctx, 1000), 0x03ff);
-    }
-
-    #[test]
-    fn type_value_preserves_only_the_documented_upper_bits() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        TYPE_10_TABLE.set(&mut ctx, 3, 7);
-        TYPE_10_VALUE.set(&mut ctx, 9);
-        assert_eq!(type_value_reg(&mut ctx, 0x1234_560a, 1, 3), 7);
-        assert_eq!(type_value_reg(&mut ctx, 0x1234_560a, 3, 3), 0x1234_0009);
-        assert_eq!(type_value_reg(&mut ctx, 0x1234_560a, 2, 3), 0);
-    }
-
-    #[test]
-    fn horizontal_scan_counts_each_connected_building_tile() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        terrain_setup(&mut ctx);
-        Building::at(7).set_scan_axis(&mut ctx, 0);
-        Building::at(5).set_scan_count(&mut ctx, 250);
-        for tile in 0x0200..=0x0203u16 {
-            ctx.wr8(TERRAIN + tile as u32, 0x42);
-            set_tile_building(&mut ctx, tile, 5);
-        }
-        scan_terrain(&mut ctx, 0x0202, 7);
-        assert_eq!(Building::at(5).scan_count(&ctx), 254);
-    }
-
-    #[test]
-    fn vertical_scan_counts_each_connected_building_tile() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        terrain_setup(&mut ctx);
-        Building::at(7).set_scan_axis(&mut ctx, 1);
-        Building::at(5).set_scan_count(&mut ctx, 250);
-        for tile in [0x0002u16, 0x0102, 0x0202, 0x0302] {
-            ctx.wr8(TERRAIN + tile as u32, 0x42);
-            set_tile_building(&mut ctx, tile, 5);
-        }
-        scan_terrain(&mut ctx, 0x0202, 7);
-        assert_eq!(Building::at(5).scan_count(&ctx), 254);
-    }
-
-    #[test]
-    fn terrain_axes_and_adjacency_cover_the_unscanned_paths() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        terrain_setup(&mut ctx);
-        for tile in [0x0201u16, 0x0203] {
-            ctx.wr8(TERRAIN + tile as u32, 0x40);
-        }
-        assert_eq!(terrain_connection_axis(&mut ctx, 0x0202), 0);
-        for tile in [0x0405u16, 0x0605] {
-            ctx.wr8(TERRAIN + tile as u32, 0x42);
-        }
-        assert_eq!(terrain_connection_axis(&mut ctx, 0x0505), 1);
-        assert_eq!(terrain_connection_axis(&mut ctx, 0x0808), 0xff);
-
-        ctx.wr8(TERRAIN + 0x0908, 0x42);
-        ctx.wr8(TERRAIN + 0x0a09, 0x40);
-        ctx.wr8(TERRAIN + 0x090a, 0x42);
-        ctx.wr8(TERRAIN + 0x0809, 0x42);
-        assert_eq!(adjacency_mask_reg(&mut ctx, 0x1234_0909), 0x1234_420e);
-        ctx.wr8(TERRAIN + 0x0909, 0x42);
-        assert_eq!(adjacency_mask(&mut ctx, 0x0909), 0);
-    }
-
-    #[test]
-    fn table_address_uses_both_strides() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        assert_eq!(table_addr(&mut ctx, 3, 2), BUILDING_TABLE_4DD6E8 + 2 * 0x8f0 + 3 * 0x68);
-    }
-
-    const SEQUENCE_BASES: [(u8, u32); 22] = [
-        (0x00, 0x495c04),
-        (0x01, 0x495c10),
-        (0x02, 0x495c30),
-        (0x03, 0x495c50),
-        (0x04, 0x495cec),
-        (0x05, 0x495c80),
-        (0x06, 0x495d6c),
-        (0x07, 0x495d30),
-        (0x08, 0x495cf8),
-        (0x09, 0x495d8a),
-        (0x0a, 0x495d64),
-        (0x0b, 0x495d5c),
-        (0x0c, 0x495d8b),
-        (0x0d, 0x495c6c),
-        (0x0e, 0x495ca4),
-        (0x0f, 0x495d1c),
-        (0x10, 0x495cd4),
-        (0x11, 0x495ce8),
-        (0x12, 0x495d48),
-        (0x13, 0x495cbc),
-        (0x14, 0x495d1c),
-        (0x15, 0x495cc8),
-    ];
-
-    #[test]
-    fn static_tables_and_address_helpers() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        let sprites = [(0u8, 0x08b2), (1, 0x0952), (2, 0x0d12), (3, 0x0de2), (4, 0x0b02), (5, 0x06e2), (6, 0x0c22)]
-            .into_iter()
-            .chain([(7, 0x0602), (8, 0x0a32), (9, 0x0762), (10, 0x07e2), (0x14, 0x15f5), (0x15, 0x1475)])
-            .chain([(0x16, 0x1775), (0x17, 0x18f5), (0x18, 0x1a75), (0x19, 0x0f62), (0x0b, 0x08b2), (0xff, 0x08b2)]);
-        for (kind, expected) in sprites {
-            assert_eq!(sprite_base(&mut ctx, kind), expected, "kind {kind:#x}");
-        }
-        let flags = [(0u8, 0x201u32), (0x12, 0x201), (1, 0x300), (7, 0x300), (0x0e, 0x300), (2, 0x101), (3, 0x202)]
-            .into_iter()
-            .chain([(5, 0x202), (8, 0x202), (4, 0x100), (6, 0x100), (9, 0x100), (0x0c, 0x100), (0x0f, 0x100)])
-            .chain([(0x10, 0x100), (0x13, 0x100), (0x14, 0x100), (0x15, 0x100), (0x0d, 0x200), (0x11, 1), (0x0a, 0)]);
-        for (kind, expected) in flags {
-            assert_eq!(type_flags(&mut ctx, kind), expected, "kind {kind:#x}");
-        }
-        assert_eq!(field_0c_addr(&mut ctx, 2), 0x49a0c8 + 2 * 0x114 + 0x0c);
-        assert_eq!(type_field_13_addr(&mut ctx, 2), 0x495d8c + 2 * 0x34 + 0x13);
-        enable_type(&mut ctx, 2, 5);
-        assert_eq!(BUILDING_TYPE_ENABLED.get(&ctx, 2 * 22 + 5), 1);
-        assert_eq!(BUILDING_TYPE_ENABLED.get(&ctx, 2 * 22 + 4), 0);
-        TYPE_11_TABLE.set(&mut ctx, 4, 6);
-        TYPE_11_VALUE.set(&mut ctx, 8);
-        assert_eq!(type_value_reg(&mut ctx, 0xabcd_000b, 1, 4), 6);
-        assert_eq!(type_value_reg(&mut ctx, 0xabcd_000b, 3, 0), 0xabcd_0008);
-    }
-
-    #[test]
-    fn sequence_bytes_use_each_types_base() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        for (kind, base) in SEQUENCE_BASES {
-            ctx.wr8(base + 3, base as u8);
-            assert_eq!(sequence_byte_reg(&mut ctx, kind, 3), base & 0xff);
-        }
-        ctx.wr8(0x495c04 + 0x1203, 0xab);
-        assert_eq!(sequence_byte_reg(&mut ctx, 0, 0x1203), 0x12ab);
-        assert_eq!(sequence_byte_reg(&mut ctx, 0x16, 0x1234_5678), 0x1234_5600);
-    }
-
-    #[test]
-    fn building_field_accessors() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        let base = Building::BASE;
-        Building::at(1).set_kind(&mut ctx, 7);
-        assert_eq!(kind_value(&mut ctx, 1), 7);
-        Building::at(3).set_owner(&mut ctx, 4);
-        let (eax, fl) = owner(&mut ctx, 3);
-        assert_eq!(eax, ((base + 3 * 0x114) & !0xff) | 4);
-        assert_eq!(fl, flags::add32(3 * 0x114, base));
-        Building::at(3).set_state(&mut ctx, 3);
-        assert_eq!(state(&mut ctx, 3), ((base + 3 * 0x114) & !0xff) | 3);
-        assert_eq!(state_value(&mut ctx, 3), 3);
-        assert_eq!((is_state_3(&mut ctx, 3), is_active(&mut ctx, 3)), (1, 1));
-        Building::at(3).set_state(&mut ctx, 5);
-        assert_eq!((is_state_3(&mut ctx, 3), is_active(&mut ctx, 3)), (0, 1));
-        assert_eq!(is_active(&mut ctx, 4), 0);
-        assert_eq!(is_under_construction(&mut ctx, 3), 0);
-        Building::at(3).set_owner(&mut ctx, 200);
-        assert_eq!(is_under_construction(&mut ctx, 3), 1);
-        set_flag_75(&mut ctx, 3, 9);
-        assert_eq!(Building::at(3).flag_75(&ctx), 9);
-        Building::at(6).set_kind(&mut ctx, 3);
-        Building::at(7).set_kind(&mut ctx, 4);
-        Building::at(8).set_kind(&mut ctx, 5);
-        assert_eq!([6, 7, 8].map(|id| is_type_3_or_4(&mut ctx, id)), [1, 1, 0]);
-        Building::at(999).set_tile(&mut ctx, 0x0507);
-        assert_eq!(tile_reg(&mut ctx, 999), 0x0001_0507);
-        assert_eq!(tile(&mut ctx, 999), 0x0507);
-        SELECTED_BUILDING.set(&mut ctx, 2, 9);
-        assert_eq!(selected(&mut ctx, 2), 9);
-        clear_selected(&mut ctx, 2);
-        assert_eq!(selected(&mut ctx, 2), 0xffff);
-    }
-
-    #[test]
-    fn enemy_depends_on_construction_and_alliance() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        PLAYERS_PTR.set(&mut ctx, 0x62_0000);
-        player(&ctx, 2).set_ally_mask(&mut ctx, 0b0001);
-        Building::at(1).set_owner(&mut ctx, 2);
-        Building::at(2).set_owner(&mut ctx, 3);
-        Building::at(3).set_owner(&mut ctx, OWNER_UNDER_CONSTRUCTION);
-        assert_eq!(is_enemy(&mut ctx, 1, 0), 0, "clan 2 allies clan 0");
-        assert_eq!(is_enemy(&mut ctx, 1, 1), 1);
-        assert_eq!(is_enemy(&mut ctx, 2, 0), 1);
-        assert_eq!(is_enemy(&mut ctx, 3, 1), 0, "under construction is never hostile");
-    }
-
-    #[test]
-    fn refresh_counts_tallies_active_buildings_per_clan() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        BUILDING_COUNTS.set(&mut ctx, 5, 9);
-        for (id, state, owner, kind) in [(0u32, 2u8, 1u8, 3u8), (1, 4, 1, 3), (2, 0, 1, 3), (3, 5, 2, 0x12)] {
-            let building = Building::at(id);
-            building.set_state(&mut ctx, state);
-            building.set_owner(&mut ctx, owner);
-            building.set_kind(&mut ctx, kind);
-        }
-        refresh_counts(&mut ctx);
-        assert_eq!(BUILDING_COUNTS.get(&ctx, 5), 0, "stale count cleared");
-        assert_eq!(BUILDING_COUNTS.get(&ctx, 22 + 3), 2);
-        assert_eq!(BUILDING_COUNTS.get(&ctx, 2 * 22 + 0x12), 1);
-        assert_eq!(Storage::at(1).count(&ctx), 2);
-        assert_eq!(TYPE_18_COUNTS.get(&ctx, 2), 1);
-        assert_eq!(TYPE_18_COUNTS.get(&ctx, 1), 0);
-    }
-
-    #[test]
-    fn reset_initialises_every_slot() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        Building::at(999).set_state(&mut ctx, 4);
-        Building::at(999).set_kind(&mut ctx, 6);
-        BUILDING_COUNTS.set(&mut ctx, 87, 3);
-        reset(&mut ctx);
-        let last = Building::at(999);
-        assert_eq!(last.state(&ctx), 0);
-        assert_eq!(last.owner(&ctx), 0xff);
-        assert_eq!(last.field_84(&ctx), 200);
-        assert_eq!(last.field_78(&ctx), 0xffff);
-        assert_eq!(last.field_8a(&ctx), 1);
-        assert_eq!(last.kind(&ctx), 6, "type is not reset");
-        assert_eq!(BUILDING_COUNTS.get(&ctx, 87), 0);
-        assert_eq!(SELECTED_BUILDING.get(&ctx, 3), 0xffff);
-    }
-
-    #[test]
-    fn progress_percentages_and_footprints() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        BuildingType::at(2).set_build_time(&mut ctx, 150);
-        BuildingType::at(2).set_width(&mut ctx, 2);
-        BuildingType::at(2).set_height(&mut ctx, 2);
-        let building = Building::at(4);
-        building.set_kind(&mut ctx, 2);
-        building.set_progress(&mut ctx, 101);
-        building.set_alternate_progress(&mut ctx, 75);
-        assert_eq!(build_percent(&mut ctx, 4), 134, "101 * 200 / 150 truncated");
-        assert_eq!(alternate_build_percent(&mut ctx, 4), 100);
-        assert_eq!(alternate_progress_reg(&mut ctx, 4), ((0x49a0c8 + 4 * 0x114) & 0xffff_0000) | 75);
-        assert_eq!(alternate_progress(&mut ctx, 4), 75);
-        assert!(!is_complete(&mut ctx, 4));
-        building.set_progress(&mut ctx, 150);
-        assert!(is_complete(&mut ctx, 4));
-        assert_eq!(is_complete_reg(&mut ctx, 4), 1);
-        BuildingType::at(20).set_build_time(&mut ctx, 150);
-        Building::at(5).set_kind(&mut ctx, 20);
-        assert_eq!(is_complete_reg(&mut ctx, 5), 0x100, "20 * 13 = 260 keeps bit 8");
-
-        BuildingType::at(4).set_width(&mut ctx, 3);
-        BuildingType::at(4).set_height(&mut ctx, 5);
-        type_dimensions(&mut ctx, 0x63_0000, 0x63_0004, 4);
-        assert_eq!((ctx.rd16(0x63_0000), ctx.rd16(0x63_0004)), (3, 5));
-        BuildingType::at(4).set_field_0c(&mut ctx, 11);
-        BuildingType::at(4).set_field_0e(&mut ctx, 12);
-        BuildingType::at(4).set_field_10(&mut ctx, 13);
-        type_fields(&mut ctx, 4, 0x63_0010, 0x63_0014, 0x63_0018);
-        assert_eq!([0x10, 0x14, 0x18].map(|o| ctx.rd16(0x63_0000 + o)), [11, 12, 13]);
-
-        building.set_state(&mut ctx, 2);
-        building.set_tile(&mut ctx, 0x0305);
-        assert_eq!(find_at_tile(&mut ctx, 0x0406), 4);
-        assert_eq!(find_at_tile(&mut ctx, 0x0407), 0xffff, "outside the 2x2 footprint");
-    }
-
-    #[test]
-    #[should_panic(expected = "divide error")]
-    fn zero_build_time_is_a_divide_error() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        build_percent(&mut ctx, 0);
-    }
-
-    #[test]
-    fn scans_stop_at_the_first_unmarked_tile() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        terrain_setup(&mut ctx);
-        Building::at(7).set_scan_axis(&mut ctx, 0);
-        for tile in 0x0203..=0x0205u16 {
-            ctx.wr8(TERRAIN + tile as u32, 0x42);
-            set_tile_building(&mut ctx, tile, 5);
-        }
-        scan_terrain(&mut ctx, 0x0204, 7);
-        assert_eq!(Building::at(5).scan_count(&ctx), 3);
-        Building::at(7).set_scan_axis(&mut ctx, 1);
-        for tile in [0x0302u16, 0x0402, 0x0502] {
-            ctx.wr8(TERRAIN + tile as u32, 0x42);
-            set_tile_building(&mut ctx, tile, 6);
-        }
-        scan_terrain(&mut ctx, 0x0402, 7);
-        assert_eq!(Building::at(6).scan_count(&ctx), 3);
-        assert_eq!(at_tile(&mut ctx, 0x0402), 6);
-        assert_eq!(at_tile(&mut ctx, 0x0999), 0xffff, "present bit clear");
-    }
-}
+#[cfg(test)]
+mod helper_tests;

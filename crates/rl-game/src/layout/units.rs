@@ -28,6 +28,10 @@ view! {
         tile_7c: u16 @ 0x7c,
         /// Third tile copy (role *unverified*).
         tile_7e: u16 @ 0x7e,
+        /// A mode byte (0x32 and 0 matter to `0x43eb64`). Role *unverified*.
+        mode: u8 @ 0xab,
+        /// Four words read through a tile occupant value (`0x42d4f8`). Role *unverified*.
+        slots: [u16; 4] @ 0xfa,
         /// What a thief is stealing from. Width *unverified*. `docs/re/THIEF.md`.
         steal_target: u16 @ 0xc0,
         /// What a thief steals. `docs/re/THIEF.md`.

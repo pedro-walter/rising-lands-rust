@@ -276,10 +276,17 @@ such as `aiexec`) cut the guest call short and the session diverged (seen on `m0
 capture` now compares each run with the scenario's state hashes and warns on a divergence (`--no-check`
 skips that, and the hashing cost of ~20-40%).
 
-**Shards change a few call counts.** With shards, the call counts of a few functions differ from a
-single run (4 of 1,108 on `menus`, e.g. `0x467ecb`: 111 calls in one run, 311 sharded, 311 entry-block
-executions in `RL_COVERAGE`), so different calls get kept. Which hooks share a process affects the entry
-bookkeeping somewhere; not explained yet. The sharded counts agree with coverage more often.
+**Entries that are not calls (P2-06c).** An entry hook fires on every execution of the entry
+instruction, also when another function falls through or jumps into it (29 `game` entries follow an
+instruction that is not a `ret`/`jmp`, e.g. `0x467ecb` runs into the bare `ret` at `0x467ef3`; shared
+epilogues such as `0x445f27`, `0x47c4b1` are reached by `jmp` with a saved register at `[esp]`). Two
+consequences, both fixed: (1) recordings sharing a return all end at that `ret`, not only the innermost
+(before, `0x467ecb` stayed active whenever `0x467ef3` was in the same run); (2) a re-hit entry is
+skipped only right after capture's own stop there (`resumed`), not when an active recording of the
+same function has the same ESP: a recording that never sees its return hid every later call from that
+ESP. Together these made call counts depend on which targets share a run (4 of 1,108 on `menus`
+differed between one run and 4 shards, `0x467ecb`: 111 vs 311). Now one run and 4 shards give the same
+counts, equal to the entry-block executions of `RL_COVERAGE` where the entry starts a block.
 
 ## 6. Lockstep replay (P2-06)
 

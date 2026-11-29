@@ -1,9 +1,188 @@
-//! Map view state, terrain tables and sprite positioning helpers.
+//! Map tiles: tile classes, occupant lookups, the view and the flood fill, plus the view state,
+//! terrain tables and sprite positioning helpers. A tile index is `y << 8 | x`
+//! ([`crate::layout::map`]).
 
-use crate::layout::map::{
-    MAP_ENTRY_COUNT, MapEntry, RECORD_FIELD, SAVED_VIEW_RECT, VIEW_LIMIT_0, VIEW_LIMIT_1, VIEW_RECT, map_entry,
-};
+use crate::layout::buildings::Building;
+use crate::layout::map::*;
+use crate::layout::units::{UNITS_PTR, unit};
 use crate::port::{Ctx, Mem, port};
+
+/// The terrain image indices that count for `0x42302d`: the inclusive range, made of the
+/// consecutive ranges the original tests one after another.
+pub const TERRAIN_IMAGES: std::ops::RangeInclusive<u16> = 0x2be..=0x439;
+
+/// Guest `0x42302d`: whether the terrain image of tile `ax` lies in [`TERRAIN_IMAGES`] (the low
+/// byte of EAX holds 1 or 0, the rest is kept).
+#[port(0x42302d, abi = "eax=tile:u32 -> eax", check = 0x2c9e_d0e7, clobbers = "eflags")]
+pub fn tile_has_terrain_image(ctx: &mut Ctx, tile: u32) -> u32 {
+    let index = tile as u16 as u32;
+    let image = ctx.rd16(TILE_IMAGES_PTR.get(ctx).wrapping_add(index * 2));
+    (tile & !0xff) | TERRAIN_IMAGES.contains(&image) as u32
+}
+
+/// Guest `0x4265fd`: scrolls the view so that tile `pos` is in its middle, each axis clamped
+/// to the map's 256 tiles. A slip of the original is kept: when the y origin is past the
+/// bottom, the clamped value is stored in [`VIEW_X`] and [`VIEW_Y`] stays as it was.
+#[port(0x4265fd, abi = "eax=pos:u16", check = 0x4284_95e0, clobbers = "eax, eflags")]
+pub fn centre_view(ctx: &mut Ctx, pos: u16) {
+    let (x, y) = ((pos & 0xff) as i32, (pos >> 8) as i32);
+    let half_w = (VIEW_W.get(ctx) / 2) as i32;
+    let nx = x - half_w;
+    if (nx as i16) < 0 {
+        VIEW_X.set(ctx, 0);
+    } else if (nx as i16 as i32) > 0x100 - half_w {
+        VIEW_X.set(ctx, (0x100 - half_w) as u16);
+    } else {
+        VIEW_X.set(ctx, nx as u16);
+    }
+    let half_h = (VIEW_H.get(ctx) / 2) as i32;
+    let ny = y - half_h;
+    if (ny as i16) < 0 {
+        VIEW_Y.set(ctx, 0);
+    } else if (ny as i16 as i32) > 0x100 - half_h {
+        VIEW_X.set(ctx, (0x100 - half_h) as u16);
+    } else {
+        VIEW_Y.set(ctx, ny as u16);
+    }
+}
+
+/// Guest `0x43ec0c`: whether the flag byte of tile `ax` shares a bit with `mask`; tiles of class
+/// `0xfd` count only bit 0 of `mask`. The class-`0xfd` result keeps the tile's bits 8-15 above AL.
+#[port(0x43ec0c, abi = "eax=tile:u16, edx=mask:u8 -> eax", check = 0x55da_e440, clobbers = "eflags")]
+pub fn tile_flag_test(ctx: &mut Ctx, tile: u16, mask: u8) -> u32 {
+    let class = ctx.rd8(TILE_CLASS_PTR.get(ctx).wrapping_add(tile as u32));
+    if class == 0xfd {
+        return (tile as u32 & 0xff00) | (mask & 1) as u32;
+    }
+    let flags = ctx.rd8(TILE_FLAGS_PTR.get(ctx).wrapping_add(tile as u32));
+    (flags & mask != 0) as u32
+}
+
+/// Guest `0x43eb64`: whether tile `tile` is at (`same_tile`) or next to unit `id`'s tile: the
+/// same one, or, when `same_tile` is 0, the tile to the left, above-left or above (in the
+/// `y << 8 | x` index). Units that have mode 0x32 with `mode` 1, mode 0 with `mode` 2, or
+/// state 0xe never match. The result registers are those the original leaves: EAX is 0 or 1
+/// with its upper bits as computed, EBX and EDX hold partial sums, hence the three outputs.
+#[port(
+    0x43eb64,
+    abi = "eax=id:u16, edx=tile:u32, ebx=mode:u8, ecx=same_tile:u8 -> eax, edx, ebx",
+    check = 0xb96f_e929,
+    clobbers = "eflags"
+)]
+pub fn unit_near_tile(ctx: &mut Ctx, id: u16, tile: u32, mode: u8, same_tile: u8) -> (u32, u32, u32) {
+    let edx = tile;
+    let u = unit(ctx, id as u32);
+    let ebx = (UNITS_PTR.get(ctx) & 0xffff_0000) | u.tile(ctx) as u32;
+    let unit_mode = u.mode(ctx);
+    let fail_early = (unit_mode == 0x32 && mode == 1) || (unit_mode == 0 && mode == 2);
+    if fail_early {
+        return (u.addr & !0xff, edx, ebx);
+    }
+    if u.state(ctx) == 0xe {
+        return (0, edx, ebx);
+    }
+    let (here, there) = (ebx as u16, edx as u16);
+    if same_tile == 1 {
+        return ((here == there) as u32, edx, ebx);
+    }
+    if here == there {
+        return (1, edx, ebx);
+    }
+    let a = here as u32;
+    let b = there as u32;
+    let ebx = b;
+    let edx = a.wrapping_sub(1);
+    if edx == b {
+        return ((a & !0xff) | 1, edx, ebx);
+    }
+    let edx = a.wrapping_sub(0x101);
+    if edx == b {
+        return ((a & !0xff) | 1, edx, ebx);
+    }
+    let a = a.wrapping_sub(0x100);
+    let hit = (a == b) as u32;
+    ((a & !0xff) | hit, edx, ebx)
+}
+
+/// What the occupant value of a tile stands for: bit 15 selects a building (`idx << 5 | k`),
+/// bit 14 a unit (`idx << 3 | k`); the result is that record's word `k`, or the value itself.
+/// Also returns the register `0x42d4f8` leaves from the arithmetic.
+fn occupant_word(ctx: &mut Ctx, cell: u16, eax: u32) -> (u16, u32) {
+    if cell & 0x8000 != 0 {
+        let idx = ((cell & 0x7fe0) >> 5) as u32;
+        let k = (cell & 0x1f) as u32;
+        (Building::at(idx).slots(ctx, k), idx * 69)
+    } else if cell & 0x4000 != 0 {
+        let idx = ((cell & 0x3ff8) >> 3) as u32;
+        let k = (cell & 3) as u32;
+        let addr = UNITS_PTR.get(ctx).wrapping_add(idx * 69 * 4);
+        (ctx.rd16(addr.wrapping_add(k * 2).wrapping_add(0xfa)), addr)
+    } else {
+        (cell, eax)
+    }
+}
+
+/// Guest `0x42d4f8`: whether tiles `a` and `b` (both inside the map) hold the same thing: the
+/// tile occupant values ([`TILE_OCCUPANT_PTR`]) are resolved to the word of the building or unit
+/// they point at, then compared. Tiles outside the map give 0. EAX keeps what the arithmetic
+/// left above AL.
+#[port(0x42d4f8, abi = "eax=a:u32, edx=b:u32 -> eax", check = 0x2a7b_c6aa, clobbers = "edx, eflags")]
+pub fn same_occupant(ctx: &mut Ctx, a: u32, b: u32) -> u32 {
+    let (width, height) = (MAP_WIDTH.get(ctx) as u32, MAP_HEIGHT.get(ctx) as u32);
+    let (ta, tb) = (a as u16 as u32, b as u16 as u32);
+    if (a & 0xff) >= width || (b & 0xff) >= width {
+        return a & !0xff;
+    }
+    if (ta >> 8) >= height {
+        return (ta >> 8) & !0xff;
+    }
+    if (tb >> 8) >= height {
+        return tb & !0xff;
+    }
+    let base = TILE_OCCUPANT_PTR.get(ctx);
+    let cell_a = ctx.rd16(base.wrapping_add(ta * 2));
+    let cell_b = ctx.rd16(base.wrapping_add(tb * 2));
+    let (va, eax) = occupant_word(ctx, cell_a, tb);
+    let (vb, eax) = occupant_word(ctx, cell_b, eax);
+    (eax & !0xff) | (va == vb) as u32
+}
+
+/// Guest `0x43e464`: flood fill. Every tile joined to `start` through the four neighbours
+/// ([`NEIGHBOUR_STEPS`]) that has the fill-map byte of `start` gets `value` instead; nothing
+/// happens for `value` 0. The queue ([`FILL_QUEUE`]) holds up to 0x3ff tiles and the fill stops
+/// when it is full. Tile `0xffff` is never queued.
+#[port(0x43e464, abi = "eax=start:u16, edx=value:u8", check = 0xb7cb_cbfe, clobbers = "eax, edx, eflags")]
+pub fn flood_fill(ctx: &mut Ctx, start: u16, value: u8) {
+    if value == 0 {
+        return;
+    }
+    let map = FILL_MAP_PTR.get(ctx);
+    let old = ctx.rd8(map.wrapping_add(start as u32));
+    FILL_QUEUE.set(ctx, 1, start);
+    let mut count: u32 = 1;
+    while count != 0 {
+        let tile = FILL_QUEUE.get(ctx, count);
+        let cell = map.wrapping_add(tile as u32);
+        count -= 1;
+        if ctx.rd8(cell) == old {
+            ctx.wr8(cell, value);
+        }
+        for k in 0..4 {
+            let step = NEIGHBOUR_STEPS + 0x20 * k;
+            let x = (tile as i32 & 0xff).wrapping_add(ctx.rd32(step) as i32);
+            let y = (tile as i32 >> 8).wrapping_add(ctx.rd32(step + 4) as i32);
+            let (width, height) = (MAP_WIDTH.get(ctx) as i32, MAP_HEIGHT.get(ctx) as i32);
+            let next = if x < 0 || x > width - 1 || y < 0 || y > height - 1 { 0xffff } else { ((y << 8) + x) as u16 };
+            if next != 0xffff && ctx.rd8(map.wrapping_add(next as u32)) == old && count < 0x3ff {
+                count += 1;
+                FILL_QUEUE.set(ctx, count, next);
+            }
+        }
+        if count == 0x3ff {
+            break;
+        }
+    }
+}
 
 /// Guest `0x40f49b`: an empty hook used by the map setup code.
 #[port(0x40f49b, abi = "", check = 0xad79_26cc, clobbers = "eflags")]
@@ -111,120 +290,7 @@ pub fn set_record_field(ctx: &mut Ctx, record: u32) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::layout::map::MAP_ENTRIES_PTR;
-    use crate::port::testing::FlatBackend;
+mod tests;
 
-    #[test]
-    fn view_init_takes_limits_less_one_and_keeps_the_high_word() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        VIEW_LIMIT_1.set(&mut ctx, 100);
-        VIEW_LIMIT_0.set(&mut ctx, 50);
-        assert_eq!(init_view(&mut ctx, 0xabcd_0000), 0xabcd_0031);
-        assert_eq!(VIEW_RECT.coord_1(&ctx), 0x63);
-        assert_eq!(VIEW_RECT.coord_3(&ctx), 0x31);
-    }
-
-    #[test]
-    fn set_save_and_restore_round_trip_the_view() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        set_view(&mut ctx, 1, 2, 3, 4);
-        assert_eq!(
-            (VIEW_RECT.coord_2(&ctx), VIEW_RECT.coord_0(&ctx), VIEW_RECT.coord_3(&ctx), VIEW_RECT.coord_1(&ctx)),
-            (1, 2, 3, 4)
-        );
-        save_view(&mut ctx);
-        set_view(&mut ctx, 9, 9, 9, 9);
-        restore_view(&mut ctx);
-        assert_eq!(
-            (VIEW_RECT.coord_2(&ctx), VIEW_RECT.coord_0(&ctx), VIEW_RECT.coord_3(&ctx), VIEW_RECT.coord_1(&ctx)),
-            (1, 2, 3, 4)
-        );
-    }
-
-    #[test]
-    fn clear_entries_zeroes_the_counted_entries_only() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        MAP_ENTRIES_PTR.set(&mut ctx, 0x62_0000);
-        MAP_ENTRY_COUNT.set(&mut ctx, 3);
-        for i in 0..4 {
-            ctx.wr32(0x62_0000 + i * 4, 0xdead_beef);
-        }
-        clear_entries(&mut ctx);
-        for i in 0..3 {
-            assert_eq!(ctx.rd32(0x62_0000 + i * 4), 0);
-        }
-        assert_eq!(ctx.rd32(0x62_000c), 0xdead_beef);
-    }
-
-    #[test]
-    fn sprite_offsets_apply_per_kind_and_unknown_kinds_are_left_alone() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        ctx.wr16(0x63_0000, 100);
-        ctx.wr16(0x63_0002, 200);
-        subtract_sprite_offset(&mut ctx, 0x00, 0x63_0000, 0x63_0002);
-        assert_eq!((ctx.rd16(0x63_0000), ctx.rd16(0x63_0002)), (60, 178));
-        subtract_sprite_offset(&mut ctx, 0x1e, 0x63_0000, 0x63_0002);
-        assert_eq!((ctx.rd16(0x63_0000), ctx.rd16(0x63_0002)), (60, 178));
-        // The 0x03 and 0x19 cases share an offset.
-        subtract_sprite_offset(&mut ctx, 0x19, 0x63_0000, 0x63_0002);
-        assert_eq!((ctx.rd16(0x63_0000), ctx.rd16(0x63_0002)), (60 - 0x2d, 178 - 0x38));
-    }
-
-    #[test]
-    fn record_field_copies_the_dword_after_the_record_start() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        ctx.wr32(0x64_0004, 0x1234_5678);
-        set_record_field(&mut ctx, 0x64_0000);
-        assert_eq!(RECORD_FIELD.get(&ctx), 0x1234_5678);
-        noop(&mut ctx);
-    }
-
-    #[test]
-    fn sprite_offsets_are_subtracted_per_type() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        let offsets: [(u8, u16, u16); 27] = [
-            (0x00, 0x28, 0x16),
-            (0x01, 0x17, 0x09),
-            (0x02, 0x20, 0x10),
-            (0x03, 0x2d, 0x38),
-            (0x04, 0x28, 0x20),
-            (0x05, 0x0b, 0x0b),
-            (0x06, 0x10, 0x14),
-            (0x07, 0x1a, 0x1a),
-            (0x08, 0x20, 0x1e),
-            (0x09, 0x13, 0x0e),
-            (0x0a, 0x18, 0x0c),
-            (0x0b, 0x29, 0x34),
-            (0x0c, 0x34, 0x30),
-            (0x0d, 0x37, 0x38),
-            (0x0e, 0x2a, 0x2d),
-            (0x0f, 0x31, 0x42),
-            (0x10, 0x4e, 0x36),
-            (0x11, 0x4f, 0xd4),
-            (0x12, 0x24, 0x30),
-            (0x13, 0x10, 0x10),
-            (0x14, 0x2e, 0x36),
-            (0x15, 0x17, 0x0f),
-            (0x16, 0x36, 0x36),
-            (0x17, 0x16, 0x10),
-            (0x18, 0x20, 0x20),
-            (0x19, 0x2d, 0x38),
-            (0x1a, 0, 0),
-        ];
-        for (kind, dx, dy) in offsets {
-            ctx.wr16(0x60_0000, 0x0300);
-            ctx.wr16(0x60_0004, 0x0400);
-            subtract_sprite_offset(&mut ctx, kind, 0x60_0000, 0x60_0004);
-            assert_eq!(ctx.rd16(0x60_0000), 0x0300 - dx, "x for kind {kind:#x}");
-            assert_eq!(ctx.rd16(0x60_0004), 0x0400 - dy, "y for kind {kind:#x}");
-        }
-    }
-}
+#[cfg(test)]
+mod helper_tests;

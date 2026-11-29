@@ -9,8 +9,6 @@ use rl_mem::{Array, Global, view};
 /// [`Building::owner`] while the building is under construction.
 pub const OWNER_UNDER_CONSTRUCTION: u8 = 200;
 
-/// The last selected building for each clan, or `0xffff`.
-pub const SELECTED_BUILDING: Array<u16> = Array::new(0x495be0, 4);
 /// Building counts, indexed `clan * 22 + type`.
 pub const BUILDING_COUNTS: Array<u8> = Array::new(0x49a070, 4 * 22);
 /// Per-clan/type bytes set to one by `0x418ad3`.
@@ -50,55 +48,82 @@ view! {
         progress: u16 @ 0xa,
         /// Training active.
         training_active: u8 @ 0x74,
-        /// Byte at +0x75; its role is not yet known.
-        flag_75: u8 @ 0x75,
-        /// Count incremented by the terrain scan at `0x4193d4`.
-        scan_count: u8 @ 0x76,
-        /// Word at +0x78, initialised to `0xffff`.
-        field_78: u16 @ 0x78,
+        /// Charge direction flag: while set, [`Building::level`] climbs towards 7, otherwise it
+        /// falls towards 0 (role of the level *unverified*). Cleared by the reset `0x41a75c`.
+        level_rising: u8 @ 0x75,
+        /// Charge level, 0-7. Also the count incremented by the terrain scan at `0x4193d4`.
+        level: u8 @ 0x76,
+        /// Link to another record (`0xffff` none). Role *unverified*.
+        link: u16 @ 0x78,
         /// Training queue. Width and length *unverified*.
         queue: u8 @ 0x7a,
-        /// Byte at +0x7b, initialised to `0xff`.
-        field_7b: u8 @ 0x7b,
-        /// Zero selects a horizontal scan in `0x4193d4`; nonzero selects a vertical scan.
-        scan_axis: u16 @ 0x7c,
-        /// Word at +0x7e.
+        /// A tag byte (`0xff` none), compared by the clan-slot checks. Role *unverified*.
+        tag: u8 @ 0x7b,
+        /// Cleared with the other task fields. Zero selects a horizontal scan in `0x4193d4`;
+        /// nonzero a vertical one.
+        field_7c: u16 @ 0x7c,
+        /// Cleared with the other task fields. Role *unverified*.
         field_7e: u16 @ 0x7e,
-        /// Word at +0x80.
+        /// Cleared with the other task fields. Role *unverified*.
         field_80: u16 @ 0x80,
-        /// Word at +0x82.
+        /// Cleared with the other task fields. Role *unverified*.
         field_82: u16 @ 0x82,
         /// Word at +0x84, initialised to 200.
         field_84: u16 @ 0x84,
-        /// Word at +0x86, initialised to `0xffff`.
-        field_86: u16 @ 0x86,
+        /// Target id (`0xffff` none). Role *unverified*.
+        target: u16 @ 0x86,
+        /// Second target id (`0xffff` none). Role *unverified*.
+        target2: u16 @ 0x88,
         /// Byte at +0x8a, initialised to one.
         field_8a: u8 @ 0x8a,
         /// Byte at +0x8b, initialised to one.
         field_8b: u8 @ 0x8b,
-        /// Training progress.
-        training_progress: u16 @ 0x8c,
-        /// Four bytes at +0x8c cleared together when a slot is reset.
-        training_progress_block: u32 @ 0x8c,
+        /// Training progress (a dword; the stored widths seen so far are all 32-bit).
+        training_progress: u32 @ 0x8c,
         /// Byte at +0x90.
         field_90: u8 @ 0x90,
+        /// 32 words read through a tile occupant value (`0x42d4f8`). Role *unverified*.
+        slots: [u16; 32] @ 0xcc,
+        /// Compared with 3 by `0x4266bc`. Role *unverified*.
+        field_104: u8 @ 0x104,
+        /// Scaled by 100 and divided by [`BUILD_UNIT`] for a percentage. Role *unverified*.
+        amount: u32 @ 0x108,
     }
 }
 
 view! {
     /// Per building type data, `0x34` bytes per type. `docs/re/DEBUG.md`.
-    pub BuildingType @ 0x495d8c, stride 0x34 {
-        /// First dimension used by the footprint scan.
-        width: u16 @ 0x0,
-        /// Second dimension used by the footprint scan.
-        height: u16 @ 0x2,
+    pub BuildingType @ 0x495d90, stride 0x34 {
         /// The [`Building::progress`] at which a building of this type is finished.
-        build_time: u16 @ 0x4,
-        /// Word at +0x0c.
+        build_time: u16 @ 0x0,
+        /// Word at +0x08, copied out by `0x41aace`.
+        field_08: u16 @ 0x8,
+        /// Word at +0x0a, copied out by `0x41aace`.
+        field_0a: u16 @ 0xa,
+        /// Word at +0x0c, copied out by `0x41aace`.
         field_0c: u16 @ 0xc,
-        /// Word at +0x0e.
-        field_0e: u16 @ 0xe,
-        /// Word at +0x10.
-        field_10: u16 @ 0x10,
+        /// A per-type byte (an extent), read by `0x41f3ed`. Role *unverified*.
+        extent: u8 @ 0xe,
     }
 }
+
+view! {
+    /// The two words before each [`BuildingType`] record (the footprint size; the table starts
+    /// one record earlier than [`BuildingType::BASE`]).
+    pub BuildingFootprint @ 0x495d8c, stride 0x34 {
+        /// Width in tiles.
+        width: u16 @ 0x0,
+        /// Height in tiles.
+        height: u16 @ 0x2,
+    }
+}
+
+/// The building of each clan slot (`0xffff` none), indexed by a byte; indices are not checked.
+/// Also the last selected building of each clan.
+pub const CLAN_BUILDING: Array<u16> = Array::new(0x495be0, 4);
+/// A byte subtracted from the extent of type `0x13` by `0x41f3ed`.
+pub const EXTENT_ADJUST: Global<u8> = Global::new(0x495be8);
+/// The divisor of [`Building::amount`] percentages (`0x423e65`).
+pub const BUILD_UNIT: Global<u16> = Global::new(0x495bf0);
+/// A flag byte of the game loop; bit 0 stops the charge of some building types (`0x420d3a`).
+pub const LOOP_FLAGS: Global<u8> = Global::new(0x508f80);

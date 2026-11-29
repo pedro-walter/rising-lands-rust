@@ -91,6 +91,13 @@ struct Run {
 
 impl Run {
     fn exec(&self) -> Res {
+        // The mission maps (`WORLD/`) are only on the disc. Without them the game still starts
+        // and then faults when the mission begins (frame 307 of `m01-5min`), which looks like
+        // a divergence. The game falls back to `./original` like this does.
+        let disc = std::env::var_os("RL_DISC").map_or_else(|| PathBuf::from("original"), PathBuf::from);
+        if !["WORLD", "World", "world"].iter().any(|w| disc.join(w).is_dir()) {
+            return Err(format!("no WORLD folder in the disc root {}: set RL_DISC", disc.display()).into());
+        }
         if self.user.exists() {
             std::fs::remove_dir_all(&self.user)?;
         }
