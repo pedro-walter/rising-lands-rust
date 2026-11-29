@@ -98,6 +98,72 @@ pub const fn neg_carry(v: u32) -> (u32, bool) {
     (v.wrapping_neg(), v != 0)
 }
 
+/// EFLAGS status bits, for ports whose `flags` output must match the original.
+pub mod flags {
+    pub const CF: u32 = 1 << 0;
+    pub const PF: u32 = 1 << 2;
+    pub const AF: u32 = 1 << 4;
+    pub const ZF: u32 = 1 << 6;
+    pub const SF: u32 = 1 << 7;
+    pub const OF: u32 = 1 << 11;
+
+    /// PF, ZF and SF of a result `r` that is `bits` wide (8, 16 or 32).
+    pub const fn pzs(r: u32, bits: u32) -> u32 {
+        let r = r & (u32::MAX >> (32 - bits));
+        let mut f = 0;
+        if (r as u8).count_ones().is_multiple_of(2) {
+            f |= PF;
+        }
+        if r == 0 {
+            f |= ZF;
+        }
+        if r >> (bits - 1) & 1 != 0 {
+            f |= SF;
+        }
+        f
+    }
+
+    /// `and`/`or`/`xor`/`test` on `bits`-wide operands: CF, OF and AF clear (AF is undefined on
+    /// the CPU; the emulator clears it).
+    pub const fn logic(r: u32, bits: u32) -> u32 {
+        pzs(r, bits)
+    }
+
+    /// `add a, b` (32-bit).
+    pub const fn add32(a: u32, b: u32) -> u32 {
+        let (r, carry) = a.overflowing_add(b);
+        let mut f = pzs(r, 32);
+        if carry {
+            f |= CF;
+        }
+        if (a ^ b ^ r) & 0x10 != 0 {
+            f |= AF;
+        }
+        if (a ^ r) & (b ^ r) & 0x8000_0000 != 0 {
+            f |= OF;
+        }
+        f
+    }
+
+    /// `shl v, count` (32-bit) for a masked count of 1-31: CF is the last bit shifted out, OF
+    /// is CF xor the result's sign (defined by the CPU for a count of 1 only; the emulator uses
+    /// this rule for every count), AF clear (undefined). A count of 0 changes no flags.
+    pub const fn shl32(v: u32, count: u8) -> u32 {
+        let c = (count & 31) as u32;
+        assert!(c != 0, "shl by 0 leaves the flags alone");
+        let before = v << (c - 1);
+        let r = before << 1;
+        let mut f = pzs(r, 32);
+        if before & 0x8000_0000 != 0 {
+            f |= CF;
+        }
+        if (before ^ r) & 0x8000_0000 != 0 {
+            f |= OF;
+        }
+        f
+    }
+}
+
 /// An x87 80-bit extended value as stored by `fstp tbyte`: 64-bit significand with an explicit
 /// integer bit, 15-bit exponent (bias 16383) and the sign in bit 15 of `se`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -185,6 +251,20 @@ impl F80 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_flags() {
+        use flags::*;
+        assert_eq!(logic(0, 8), ZF | PF);
+        assert_eq!(logic(0x100, 8), ZF | PF, "only the operand width counts");
+        assert_eq!(logic(0x80, 8), SF);
+        assert_eq!(add32(0xffff_ffff, 1), CF | ZF | PF | AF);
+        assert_eq!(add32(0x7fff_ffff, 1), OF | SF | PF | AF);
+        assert_eq!(add32(0x114, 0x49a0c8), 0);
+        assert_eq!(shl32(0x4000_0000, 2), ZF | PF | CF | OF);
+        assert_eq!(shl32(0x2000_0000, 2), SF | PF | OF);
+        assert_eq!(shl32(3, 1), PF);
+    }
 
     #[test]
     fn division_truncates_and_faults_like_the_cpu() {

@@ -1,5 +1,6 @@
 //! Unicorn runner that hosts the original executable and the native replacements.
 
+pub mod capture;
 pub mod com;
 pub mod debug;
 pub mod dplay;

@@ -141,6 +141,8 @@ pub struct State {
     pub ini: rl_host::ini::IniCache,
     /// Set when the guest yielded on an empty message pump (`PeekMessageA` / `GetMessageA`).
     pub yielded_idle: bool,
+    /// Fixture capture (`RL_CAPTURE`, [`crate::capture`]).
+    pub capture: Option<Box<crate::capture::Capture>>,
 }
 
 impl State {
@@ -197,6 +199,7 @@ impl State {
             api_counts: HashMap::new(),
             ini: Default::default(),
             yielded_idle: false,
+            capture: None,
         }
     }
 
@@ -576,6 +579,11 @@ impl Machine {
         // Ported functions, before the first `emu_start` (after the patches, so a patched
         // function fails its guard and keeps running the patched guest code).
         crate::native::install(&mut uc, natives, crate::native::log_from_env()).map_err(|e| format!("native: {e}"))?;
+        if let Some(cfg) = crate::capture::Config::from_env()? {
+            for a in crate::capture::install(&mut uc, cfg)? {
+                eprintln!("[capture] skipped {a:#x}: a native port runs there (use RL_NATIVE=none)");
+            }
+        }
         Ok(Machine { uc, pc: img.entry })
     }
 
@@ -595,6 +603,7 @@ impl Machine {
         }
         let pc = self.pc;
         let r = self.uc.emu_start(pc as u64, 0, slice_us, 0);
+        crate::capture::idle(&mut self.uc);
         // A failed nested call leaves a half-run callee (and maybe its pending action): never
         // act on it or resume it.
         if let Some(f) = &self.uc.get_data().nested_failure {
@@ -733,6 +742,15 @@ fn on_stub(uc: &mut Uc, addr: u32) {
     };
     if let Some(v) = eax {
         set_reg(uc, RegisterX86::EAX, v);
+    }
+    if uc.get_data().capture.as_ref().is_some_and(|c| c.recording()) {
+        let name = match idx.checked_sub(1).and_then(|i| uc.get_data().stubs.get(i)) {
+            Some(s) if addr >= STUB_BASE + 16 => s.name.clone(),
+            _ => format!("com@{addr:#x}"),
+        };
+        if let Some(c) = uc.get_data_mut().capture.as_mut() {
+            c.host_call(&name, &args[..4], eax);
+        }
     }
 }
 

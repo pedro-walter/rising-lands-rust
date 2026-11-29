@@ -1779,6 +1779,8 @@ version = "0.1.0"
 dependencies = [
  "png",
  "rl-assets",
+ "rl-game",
+ "rl-platform",
 ]
 
 [[package]]

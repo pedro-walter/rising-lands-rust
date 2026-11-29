@@ -231,3 +231,19 @@ below the return-address slot (`[ESP-16]..[ESP-4]` after the return); the native
 write them. A lockstep
 hash that includes the stack below ESP will differ, so hash the stack from ESP upwards, or have
 wrappers reproduce the residue where it matters.
+
+## 5. Capture (P2-05)
+
+`rl-hybrid/src/capture.rs` records calls for the difftest (`rl_game::difftest`, `rl-tool capture`).
+Unicorn 2.1.5 behaviour it depends on, each covered by `capture::tests` on a synthetic exe:
+
+* **Memory hooks added at run time miss code translated before them**: an access that hits the TLB in
+  such a block never reaches the hook (seen: the second call of a function lost its reads). Adding the
+  hooks therefore flushes the translation cache and the TLB and stops the CPU at the entry
+  instruction; `Machine::step` resumes there. That cannot be done inside a nested `emu_start`, so a
+  call entered there is not recorded while the hooks are off.
+* **`ret` reports no `MEM_READ`** for the return address it pops; capture adds those 4 bytes itself.
+* **A hook cannot be removed from inside a hook**: the binding drops the running closure. Memory
+  hooks and return-address hooks are removed between time slices (`capture::idle`).
+* Import stubs write guest memory with `mem_write`, which no hook sees: such bytes show up as reads
+  if the guest reads them afterwards, never as writes.

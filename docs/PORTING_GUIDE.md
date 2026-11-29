@@ -70,10 +70,15 @@ Ghidra project (`tools/ghidra/ImportNames.java`), so every later slice gets easi
    and the test needs no game data.
 2. **Difftest** every function (needs the local exe and fixtures):
    ```
-   cargo run -q -p rl-tool -- capture --scenario all --funcs 0x46769d,0x4678f2   # once, if no fixtures exist
-   cargo run -q -p rl-tool -- difftest 0x46769d 0x4678f2 ...
+   cargo build --release -p rising-lands -p rl-tool
+   target/release/rl-tool capture --scenario all 0x46769d 0x4678f2   # once, if no fixtures exist
+   target/release/rl-tool difftest 0x46769d 0x4678f2 ...
    ```
-   It must pass for every captured call. If a function is never called in the standard scenarios, either
+   Capture runs the game headless with every port off (`RL_NATIVE=none`), caches each scenario's run in
+   `local/capture/` and writes up to 64 calls per function to `local/fixtures/<addr>/<n>.bin`. The
+   difftest compares every register, EIP and the memory written; stack bytes below the returned ESP are
+   residue and are not compared. A register the original clobbers that no caller reads may be excused
+   with `--clobber-ok edx` (say so in the Result). It must pass for every captured call. If a function is never called in the standard scenarios, either
    add a scenario (`scenarios/*.script`) that reaches it, or mark the row `ported` with note
    `unverified: <why>`. Reviewers treat those as debt.
 3. **Lockstep smoke**: `cargo run -q -p rl-tool -- replay scenarios/m01-5min.rec` (native on) must match

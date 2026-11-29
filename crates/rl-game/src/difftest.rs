@@ -1,0 +1,538 @@
+//! Difftest: replays a recorded call of a guest function ([`Fixture`]) through its port and
+//! compares what the port did with what the original did.
+//!
+//! A fixture is made by `rl-hybrid`'s capture (`rl-tool capture`): the registers at entry and
+//! at return, every byte the call read before writing it (the *read set*, with its values), every
+//! byte it wrote (the *write set*, with final values) and the host calls made meanwhile. [`run`]
+//! builds memory holding only the read set, runs the port's wrapper with the entry registers,
+//! does the return as the hook would, and reports ([`Report`]):
+//!
+//! * a read of a byte the original did not read before writing it (behaviour diverged, or the
+//!   port reads something it does not need);
+//! * a missing, extra or different write; bytes on the stack below the ESP at return are the
+//!   callee's residue (saved registers, locals) and are not compared (`docs/HYBRID.md` §4);
+//! * a register difference: EAX-EBP, ESP, EFLAGS and EIP (the return address), unless the
+//!   register is listed in [`Options::clobber_ok`].
+//!
+//! Ports run with the `original` rules profile. Ports they call run natively; a call into
+//! guest code cannot run here and is reported. Host services start empty (no replay of the
+//! recorded host calls into `rl_host` yet: no ported code uses them so far); the recorded calls
+//! are listed in the report when the port does use [`Ctx::host`].
+//!
+//! The file format ([`Fixture::to_bytes`]) is little-endian: `RLFX`, version, address, call
+//! index, the 9 entry registers ([`Regs`] order), the 9 return registers and EIP, then the read
+//! set and the write set as runs (`addr, len, bytes`), then the host calls.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+
+use crate::port::{self, Backend, Ctx, Mem, Port, Regs};
+use crate::rules::Rules;
+
+const MAGIC: &[u8; 4] = b"RLFX";
+const VERSION: u32 = 1;
+
+/// A host (import) call made during a recorded call.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HostCall {
+    pub name: String,
+    /// The first stack arguments.
+    pub args: Vec<u32>,
+    /// EAX on return, when the call returned synchronously.
+    pub eax: Option<u32>,
+}
+
+/// One recorded call of the guest function at `addr`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Fixture {
+    pub addr: u32,
+    /// Which call of the function in the session this was (0-based).
+    pub call: u64,
+    pub entry: Regs,
+    pub exit: Regs,
+    pub exit_eip: u32,
+    /// Bytes read before being written, with their values at entry: `(addr, bytes)` runs.
+    pub reads: Vec<(u32, Vec<u8>)>,
+    /// Bytes written, with their values at return.
+    pub writes: Vec<(u32, Vec<u8>)>,
+    pub host: Vec<HostCall>,
+}
+
+/// Groups `(addr, byte)` pairs, in address order, into runs of consecutive addresses.
+pub fn runs(bytes: impl IntoIterator<Item = (u32, u8)>) -> Vec<(u32, Vec<u8>)> {
+    let mut out: Vec<(u32, Vec<u8>)> = Vec::new();
+    for (a, b) in bytes {
+        match out.last_mut() {
+            Some((s, v)) if s.wrapping_add(v.len() as u32) == a => v.push(b),
+            _ => out.push((a, vec![b])),
+        }
+    }
+    out
+}
+
+fn bytes_of(runs: &[(u32, Vec<u8>)]) -> impl Iterator<Item = (u32, u8)> + '_ {
+    runs.iter().flat_map(|(a, v)| v.iter().enumerate().map(move |(i, b)| (a.wrapping_add(i as u32), *b)))
+}
+
+fn regs_array(r: &Regs) -> [u32; 9] {
+    [r.eax, r.ebx, r.ecx, r.edx, r.esi, r.edi, r.ebp, r.esp, r.eflags]
+}
+
+fn regs_from(v: [u32; 9]) -> Regs {
+    Regs { eax: v[0], ebx: v[1], ecx: v[2], edx: v[3], esi: v[4], edi: v[5], ebp: v[6], esp: v[7], eflags: v[8] }
+}
+
+const REG_NAMES: [&str; 9] = ["eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "esp", "eflags"];
+
+struct Reader<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+
+impl Reader<'_> {
+    fn take(&mut self, n: usize) -> Result<&[u8], String> {
+        let s = self.b.get(self.at..self.at + n).ok_or("truncated fixture")?;
+        self.at += n;
+        Ok(s)
+    }
+    fn u8(&mut self) -> Result<u8, String> {
+        Ok(self.take(1)?[0])
+    }
+    fn u16(&mut self) -> Result<u16, String> {
+        Ok(u16::from_le_bytes(self.take(2)?.try_into().unwrap()))
+    }
+    fn u32(&mut self) -> Result<u32, String> {
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
+    }
+    fn u64(&mut self) -> Result<u64, String> {
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap()))
+    }
+    fn regs(&mut self) -> Result<Regs, String> {
+        let mut v = [0; 9];
+        for x in &mut v {
+            *x = self.u32()?;
+        }
+        Ok(regs_from(v))
+    }
+    fn runs(&mut self) -> Result<Vec<(u32, Vec<u8>)>, String> {
+        let n = self.u32()?;
+        let mut out = Vec::new();
+        for _ in 0..n {
+            let a = self.u32()?;
+            let len = self.u32()? as usize;
+            out.push((a, self.take(len)?.to_vec()));
+        }
+        Ok(out)
+    }
+}
+
+impl Fixture {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut o = Vec::new();
+        o.extend(MAGIC);
+        o.extend(VERSION.to_le_bytes());
+        o.extend(self.addr.to_le_bytes());
+        o.extend(self.call.to_le_bytes());
+        for v in regs_array(&self.entry).into_iter().chain(regs_array(&self.exit)).chain([self.exit_eip]) {
+            o.extend(v.to_le_bytes());
+        }
+        for set in [&self.reads, &self.writes] {
+            o.extend((set.len() as u32).to_le_bytes());
+            for (a, v) in set {
+                o.extend(a.to_le_bytes());
+                o.extend((v.len() as u32).to_le_bytes());
+                o.extend(v);
+            }
+        }
+        o.extend((self.host.len() as u32).to_le_bytes());
+        for h in &self.host {
+            o.extend((h.name.len() as u16).to_le_bytes());
+            o.extend(h.name.as_bytes());
+            o.push(h.args.len() as u8);
+            for a in &h.args {
+                o.extend(a.to_le_bytes());
+            }
+            o.push(h.eax.is_some() as u8);
+            o.extend(h.eax.unwrap_or(0).to_le_bytes());
+        }
+        o
+    }
+
+    pub fn from_bytes(b: &[u8]) -> Result<Fixture, String> {
+        let mut r = Reader { b, at: 0 };
+        if r.take(4)? != MAGIC {
+            return Err("not a fixture (magic)".into());
+        }
+        let v = r.u32()?;
+        if v != VERSION {
+            return Err(format!("fixture version {v}, expected {VERSION}"));
+        }
+        let mut f = Fixture { addr: r.u32()?, call: r.u64()?, ..Fixture::default() };
+        f.entry = r.regs()?;
+        f.exit = r.regs()?;
+        f.exit_eip = r.u32()?;
+        f.reads = r.runs()?;
+        f.writes = r.runs()?;
+        for _ in 0..r.u32()? {
+            let n = r.u16()? as usize;
+            let name = String::from_utf8_lossy(r.take(n)?).into_owned();
+            let mut args = Vec::new();
+            for _ in 0..r.u8()? {
+                args.push(r.u32()?);
+            }
+            let has = r.u8()? != 0;
+            let eax = r.u32()?;
+            f.host.push(HostCall { name, args, eax: has.then_some(eax) });
+        }
+        if r.at != b.len() {
+            return Err("trailing bytes after the fixture".into());
+        }
+        Ok(f)
+    }
+}
+
+/// Difftest settings.
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    /// Registers (`"edx"`, `"eflags"`, ...) a port may leave different from the original:
+    /// clobbers that `docs/HYBRID.md` §3 shows dead in every caller.
+    pub clobber_ok: Vec<String>,
+}
+
+/// What a difftest found for one fixture. Empty lists mean it passed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    pub addr: u32,
+    pub call: u64,
+    /// Bytes the port read that the original did not read before writing (address runs).
+    pub stray_reads: Vec<(u32, u32)>,
+    /// `(addr, want, got)` runs where final memory differs; `got` is `None` for bytes the port
+    /// did not write.
+    pub writes: Vec<(u32, Vec<u8>, Vec<Option<u8>>)>,
+    /// `(register, want, got)`.
+    pub regs: Vec<(&'static str, u32, u32)>,
+    /// Guest functions the port tried to call (not possible in a difftest).
+    pub guest_calls: Vec<u32>,
+    /// The port used host services; the original's host calls, for reference.
+    pub host_used: bool,
+    pub host: Vec<HostCall>,
+}
+
+impl Report {
+    pub fn passed(&self) -> bool {
+        self.stray_reads.is_empty() && self.writes.is_empty() && self.regs.is_empty() && self.guest_calls.is_empty()
+    }
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(" ")
+}
+
+impl std::fmt::Display for Report {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut s = String::new();
+        let _ = writeln!(s, "{:#x} call #{}: {}", self.addr, self.call, if self.passed() { "pass" } else { "FAIL" });
+        for (a, n) in &self.stray_reads {
+            let _ = writeln!(s, "  read outside the read set: {a:#x}..{:#x} ({n} bytes)", a.wrapping_add(*n));
+        }
+        for (a, want, got) in &self.writes {
+            let g: Vec<String> = got.iter().map(|x| x.map_or("--".into(), |b| format!("{b:02x}"))).collect();
+            let what = if got.iter().all(Option::is_none) {
+                "missing write"
+            } else if want.is_empty() {
+                "extra write"
+            } else {
+                "write differs"
+            };
+            let _ = writeln!(s, "  {what} at {a:#x}..{:#x}", a.wrapping_add(want.len().max(got.len()) as u32));
+            if !want.is_empty() {
+                let _ = writeln!(s, "    original: {}", hex(want));
+            }
+            let _ = writeln!(s, "    port:     {}", g.join(" "));
+        }
+        for (r, want, got) in &self.regs {
+            let _ = writeln!(s, "  {r:<6} original {want:#010x}  port {got:#010x}  (xor {:#x})", want ^ got);
+        }
+        for a in &self.guest_calls {
+            let _ = writeln!(s, "  calls guest code at {a:#x}: cannot run in a difftest (port it first)");
+        }
+        if self.host_used {
+            let _ = writeln!(s, "  the port used host services; the original made {} host calls:", self.host.len());
+            for h in &self.host {
+                let _ = writeln!(
+                    s,
+                    "    {}({}) -> {:?}",
+                    h.name,
+                    h.args.iter().map(|a| format!("{a:#x}")).collect::<Vec<_>>().join(", "),
+                    h.eax
+                );
+            }
+        }
+        f.write_str(s.trim_end())
+    }
+}
+
+/// Memory holding only the read set; logs every access.
+struct Replay {
+    initial: BTreeMap<u32, u8>,
+    /// Bytes the port wrote, with their current values.
+    written: BTreeMap<u32, u8>,
+    stray: RefCell<BTreeSet<u32>>,
+    guest_calls: Vec<u32>,
+    host_used: bool,
+    heap: rl_host::heap::Heap,
+    vfs: rl_host::vfs::Vfs,
+    ini: rl_host::ini::IniCache,
+}
+
+impl Mem for Replay {
+    fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+        for (i, b) in out.iter_mut().enumerate() {
+            let a = addr.wrapping_add(i as u32);
+            *b = match (self.written.get(&a), self.initial.get(&a)) {
+                (Some(v), _) | (None, Some(v)) => *v,
+                (None, None) => {
+                    self.stray.borrow_mut().insert(a);
+                    0
+                }
+            };
+        }
+    }
+
+    fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+        for (i, b) in data.iter().enumerate() {
+            self.written.insert(addr.wrapping_add(i as u32), *b);
+        }
+    }
+}
+
+impl Backend for Replay {
+    fn host(&mut self) -> rl_host::Services<'_> {
+        self.host_used = true;
+        rl_host::Services { heap: &mut self.heap, vfs: &mut self.vfs, ini: &mut self.ini }
+    }
+
+    fn rules(&self) -> Rules {
+        Rules::default()
+    }
+
+    fn native(&self, addr: u32) -> Option<&'static Port> {
+        port::find(addr)
+    }
+
+    fn call_guest(&mut self, addr: u32, _regs: &mut Regs, _stack: &[u32]) -> Result<(), String> {
+        self.guest_calls.push(addr);
+        Err(format!("guest call to {addr:#x} in a difftest"))
+    }
+}
+
+/// Is `a` on the stack below `esp` (the callee's residue)?
+fn below_esp(a: u32, esp: u32) -> bool {
+    a < esp && a >= rl_mem::STACK_TOP - rl_mem::STACK_SIZE && esp <= rl_mem::STACK_TOP
+}
+
+/// Runs `fx` through `port` and compares.
+pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
+    let empty = std::path::PathBuf::new();
+    let mut m = Replay {
+        initial: bytes_of(&fx.reads).collect(),
+        written: BTreeMap::new(),
+        stray: RefCell::default(),
+        guest_calls: Vec::new(),
+        host_used: false,
+        heap: Default::default(),
+        vfs: rl_host::vfs::Vfs::new(empty.clone(), empty.clone(), empty),
+        ini: Default::default(),
+    };
+    let mut regs = fx.entry;
+    {
+        let mut ctx = Ctx::new(&mut m, fx.entry.esp);
+        (port.call)(&mut ctx, &mut regs);
+    }
+    // The return, as `rl-hybrid`'s hook does it: pop the return address and `ret N` bytes.
+    let ret = {
+        let mut b = [0; 4];
+        for (i, x) in b.iter_mut().enumerate() {
+            let a = regs.esp.wrapping_add(i as u32);
+            *x = m.written.get(&a).or(m.initial.get(&a)).copied().unwrap_or(0);
+        }
+        u32::from_le_bytes(b)
+    };
+    regs.esp = regs.esp.wrapping_add(4 + port.pop);
+
+    let mut rep = Report { addr: fx.addr, call: fx.call, ..Report::default() };
+    let stray = m.stray.into_inner();
+    rep.stray_reads = runs(stray.into_iter().map(|a| (a, 0))).into_iter().map(|(a, v)| (a, v.len() as u32)).collect();
+
+    // Final memory, byte by byte, over every address either side wrote.
+    let want: BTreeMap<u32, u8> = bytes_of(&fx.writes).collect();
+    let esp = fx.exit.esp;
+    let addrs: BTreeSet<u32> = want.keys().chain(m.written.keys()).copied().filter(|a| !below_esp(*a, esp)).collect();
+    let mut diffs: Vec<(u32, Option<u8>, Option<u8>)> = Vec::new();
+    for a in addrs {
+        let before = m.initial.get(&a).copied();
+        let w = want.get(&a).copied().or(before);
+        let g = m.written.get(&a).copied();
+        let got_final = g.or(before);
+        if w != got_final || (w.is_none() && g.is_some()) {
+            diffs.push((a, want.get(&a).copied(), g));
+        }
+    }
+    let mut i = 0;
+    while i < diffs.len() {
+        let (start, _, _) = diffs[i];
+        let mut j = i;
+        while j + 1 < diffs.len() && diffs[j + 1].0 == diffs[j].0.wrapping_add(1) {
+            j += 1;
+        }
+        let w: Vec<u8> = diffs[i..=j].iter().filter_map(|d| d.1).collect();
+        let g: Vec<Option<u8>> = diffs[i..=j].iter().map(|d| d.2).collect();
+        rep.writes.push((start, w, g));
+        i = j + 1;
+    }
+
+    let want_regs = regs_array(&fx.exit);
+    let got_regs = regs_array(&regs);
+    for (k, name) in REG_NAMES.iter().enumerate() {
+        if want_regs[k] != got_regs[k] && !opts.clobber_ok.iter().any(|c| c == name) {
+            rep.regs.push((name, want_regs[k], got_regs[k]));
+        }
+    }
+    if ret != fx.exit_eip {
+        rep.regs.push(("eip", fx.exit_eip, ret));
+    }
+    rep.guest_calls = m.guest_calls;
+    rep.host_used = m.host_used;
+    if rep.host_used {
+        rep.host = fx.host.clone();
+    }
+    rep
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::port::port;
+
+    const SEED: u32 = 0x497164;
+    const ESP: u32 = 0x0f0f_f000;
+    const RET: u32 = 0x0040_2000;
+
+    /// A deliberately broken RNG: right value, but it also stores it at SEED+4, reads the unit
+    /// table pointer and clears ECX.
+    #[port(0x7000, abi = "-> eax, ecx")]
+    fn broken_rng(ctx: &mut Ctx) -> (u32, u32) {
+        let mut s = ctx.rd32(SEED);
+        let v = crate::rng::step(&mut s);
+        ctx.wr32(SEED, v);
+        ctx.wr32(SEED + 4, v);
+        let _ = ctx.rd32(0x4e19a0);
+        (v, 0)
+    }
+
+    /// The fixture capture would write for one RNG call from seed 1 (the original pushes and
+    /// pops EBX, ECX and EDX, which leaves residue below ESP).
+    fn rng_fixture(addr: u32) -> Fixture {
+        let entry = Regs { eax: 5, ebx: 6, ecx: 7, edx: 8, esp: ESP, eflags: 0x202, ..Regs::default() };
+        let mut exit = entry;
+        exit.eax = 0x41a7;
+        exit.esp = ESP + 4;
+        exit.eflags = 0x202 | crate::rng::flags_test(0x41a7);
+        let mut reads = vec![(ESP, RET.to_le_bytes().to_vec()), (SEED, 1u32.to_le_bytes().to_vec())];
+        reads.sort();
+        let residue: Vec<u8> = [8u32, 7, 6].iter().flat_map(|v| v.to_le_bytes()).collect();
+        Fixture {
+            addr,
+            call: 3,
+            entry,
+            exit,
+            exit_eip: RET,
+            reads,
+            writes: vec![(ESP - 12, residue), (SEED, 0x41a7u32.to_le_bytes().to_vec())],
+            host: vec![],
+        }
+    }
+
+    #[test]
+    fn fixtures_round_trip() {
+        let mut f = rng_fixture(0x4704dc);
+        f.host.push(HostCall { name: "ReadFile".into(), args: vec![1, 2, 3], eax: Some(1) });
+        f.host.push(HostCall { name: "GetMessageA".into(), args: vec![], eax: None });
+        let b = f.to_bytes();
+        assert_eq!(Fixture::from_bytes(&b).unwrap(), f);
+        assert!(Fixture::from_bytes(&b[..b.len() - 1]).is_err());
+        assert!(Fixture::from_bytes(b"RLFY").is_err());
+    }
+
+    #[test]
+    fn the_rng_port_passes() {
+        let p = port::find(0x4704dc).unwrap();
+        let r = run(p, &rng_fixture(0x4704dc), &Options::default());
+        assert!(r.passed(), "{r}");
+        assert_eq!(r.to_string(), "0x4704dc call #3: pass");
+    }
+
+    #[test]
+    fn a_broken_port_fails_with_a_readable_report() {
+        let p = port::find(0x7000).unwrap();
+        let r = run(p, &rng_fixture(0x7000), &Options::default());
+        assert!(!r.passed());
+        assert_eq!(r.stray_reads, [(0x4e19a0, 4)]);
+        assert_eq!(r.writes, [(SEED + 4, vec![], vec![Some(0xa7), Some(0x41), Some(0), Some(0)])]);
+        assert_eq!(r.regs, [("ecx", 7, 0)]);
+        let text = r.to_string();
+        assert_eq!(
+            text,
+            "0x7000 call #3: FAIL
+  read outside the read set: 0x4e19a0..0x4e19a4 (4 bytes)
+  extra write at 0x497168..0x49716c
+    port:     a7 41 00 00
+  ecx    original 0x00000007  port 0x00000000  (xor 0x7)"
+        );
+        // Clobbers declared dead are not reported.
+        let r = run(p, &rng_fixture(0x7000), &Options { clobber_ok: vec!["ecx".into()] });
+        assert!(r.regs.is_empty());
+    }
+
+    #[test]
+    fn missing_and_different_writes_are_reported() {
+        let p = port::find(0x4704dc).unwrap();
+        let mut f = rng_fixture(0x4704dc);
+        f.writes.push((0x4a0000, vec![1, 2]));
+        f.writes[1].1[0] = 0xa8;
+        f.exit.eax = 0x41a8;
+        let r = run(p, &f, &Options::default());
+        assert_eq!(r.writes, [(SEED, vec![0xa8], vec![Some(0xa7)]), (0x4a0000, vec![1, 2], vec![None, None])], "{r}");
+        assert_eq!(r.regs, [("eax", 0x41a8, 0x41a7)]);
+        let text = r.to_string();
+        assert!(text.contains("write differs at 0x497164..0x497165\n    original: a8\n    port:     a7"), "{text}");
+        assert!(
+            text.contains("missing write at 0x4a0000..0x4a0002\n    original: 01 02\n    port:     -- --"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_write_of_the_value_already_there_needs_no_port_write() {
+        let p = port::find(0x4704dc).unwrap();
+        let mut f = rng_fixture(0x4704dc);
+        f.reads.push((0x4a0000, vec![9]));
+        f.writes.push((0x4a0000, vec![9]));
+        assert!(run(p, &f, &Options::default()).passed());
+    }
+
+    #[test]
+    fn a_wrong_return_is_reported() {
+        let p = port::find(0x4704dc).unwrap();
+        let mut f = rng_fixture(0x4704dc);
+        f.exit_eip = RET + 1;
+        let r = run(p, &f, &Options::default());
+        assert_eq!(r.regs, [("eip", RET + 1, RET)]);
+    }
+
+    #[test]
+    fn runs_group_consecutive_bytes() {
+        assert_eq!(runs([(1, 1), (2, 2), (4, 4)]), [(1, vec![1, 2]), (4, vec![4])]);
+    }
+}

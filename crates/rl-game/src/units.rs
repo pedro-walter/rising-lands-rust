@@ -1,0 +1,15 @@
+//! Units (the table at [`crate::layout::units::UNITS_PTR`]).
+
+use crate::layout::units::{UNITS_PTR, Unit, unit};
+use crate::port::{Ctx, port};
+use rl_mem::x86::flags;
+
+/// The type of unit `slot` ([`Unit::kind`]). The original loads the table pointer into EAX and
+/// the byte into AL, so the upper bytes of EAX hold the pointer; the flags come from its last
+/// `shl` (`slot * 0x45 << 2`, the record offset).
+#[port(0x442025, abi = "eax=slot:u16 -> eax, flags", check = 0x1fd0_6a96)]
+pub fn kind(ctx: &mut Ctx, slot: u16) -> (u32, u32) {
+    let table = UNITS_PTR.get(ctx);
+    let kind = unit(ctx, slot as u32).kind(ctx);
+    ((table & !0xff) | kind as u32, flags::shl32(slot as u32 * (Unit::STRIDE / 4), 2))
+}

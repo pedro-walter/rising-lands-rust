@@ -1,3 +1,4 @@
+mod difftest;
 mod disc;
 
 use rl_assets::{Palette, cmp::SpriteArchive, eta, lzs, pie};
@@ -9,7 +10,14 @@ usage:
   rl-tool dump <game-dir> <out-dir>      convert screens and sprites to PNG
                                          (<game-dir> is the INSTALHD folder)
   rl-tool map <game-dir> <file.eta> <out.png> [x y w h]
-                                         render a scenario's terrain (cells, default 0 0 80 70)";
+                                         render a scenario's terrain (cells, default 0 0 80 70)
+  rl-tool capture [--scenario NAME|all] [-n N] [--force] [--out DIR] [ADDR...]
+                                         record calls of guest functions as difftest fixtures
+                                         (default: every game function, all scenarios, 64 calls,
+                                         into local/fixtures; needs RL_INSTALL and RL_DISC)
+  rl-tool difftest [--dir DIR] [--clobber-ok REG,...] [-v] [ADDR|NAME...]
+                                         replay fixtures through the ported functions (default:
+                                         every port) and report differences";
 
 type Res<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -18,6 +26,17 @@ fn main() -> ExitCode {
 }
 
 fn run(a: &[String]) -> ExitCode {
+    match a.first().map(String::as_str) {
+        Some("capture") => return finish(parse_capture(&a[1..]).and_then(|c| difftest::cmd_capture(&c))),
+        Some("difftest") => {
+            return match parse_difftest(&a[1..]).and_then(|d| difftest::cmd_difftest(&d)) {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::FAILURE,
+                Err(e) => finish(Err(e)),
+            };
+        }
+        _ => {}
+    }
     let r = match a.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["disc", bin, out] => cmd_disc(bin.as_ref(), out.as_ref()),
         ["dump", game, out] => cmd_dump(game.as_ref(), out.as_ref()),
@@ -31,6 +50,10 @@ fn run(a: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    finish(r)
+}
+
+fn finish(r: Res) -> ExitCode {
     match r {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -38,6 +61,60 @@ fn run(a: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The value after option `a[*i]`.
+fn opt_value<'a>(a: &'a [String], i: &mut usize) -> Res<&'a str> {
+    *i += 1;
+    a.get(*i).map(String::as_str).ok_or_else(|| format!("{} needs a value", a[*i - 1]).into())
+}
+
+fn parse_capture(a: &[String]) -> Res<difftest::CaptureArgs> {
+    let mut c = difftest::CaptureArgs {
+        scenario: "all".into(),
+        n: 64,
+        force: false,
+        out: "local/fixtures".into(),
+        cache: "local/capture".into(),
+        inventory: "inventory/functions.csv".into(),
+        targets: Vec::new(),
+    };
+    let mut i = 0;
+    while i < a.len() {
+        match a[i].as_str() {
+            "--scenario" => c.scenario = opt_value(a, &mut i)?.into(),
+            "-n" => c.n = opt_value(a, &mut i)?.parse()?,
+            "--force" => c.force = true,
+            "--out" => c.out = opt_value(a, &mut i)?.into(),
+            "--cache" => c.cache = opt_value(a, &mut i)?.into(),
+            "--inventory" => c.inventory = opt_value(a, &mut i)?.into(),
+            t => c.targets.push(
+                u32::from_str_radix(t.strip_prefix("0x").unwrap_or(t), 16).map_err(|_| format!("bad address `{t}`"))?,
+            ),
+        }
+        i += 1;
+    }
+    Ok(c)
+}
+
+fn parse_difftest(a: &[String]) -> Res<difftest::DifftestArgs> {
+    let mut d = difftest::DifftestArgs {
+        dir: "local/fixtures".into(),
+        opts: Default::default(),
+        verbose: false,
+        ports: Vec::new(),
+    };
+    let mut i = 0;
+    while i < a.len() {
+        match a[i].as_str() {
+            "--dir" => d.dir = opt_value(a, &mut i)?.into(),
+            "--clobber-ok" => d.opts.clobber_ok = opt_value(a, &mut i)?.split(',').map(str::to_string).collect(),
+            "-v" => d.verbose = true,
+            p => d.ports.push(p.into()),
+        }
+        i += 1;
+    }
+    Ok(d)
 }
 
 fn cmd_disc(bin: &Path, out: &Path) -> Res {

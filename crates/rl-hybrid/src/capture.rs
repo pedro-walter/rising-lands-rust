@@ -1,0 +1,485 @@
+//! Records calls of selected guest functions as difftest fixtures (`rl_game::difftest`).
+//!
+//! `RL_CAPTURE` = comma-separated addresses, or `@file` with one address per line (`#`
+//! comments). For each function, up to `RL_CAPTURE_N` calls (default 64) spread over the whole
+//! session are written to `RL_CAPTURE_DIR/<addr>/<n>.bin` (default `local/fixtures`) when the
+//! machine is dropped. `rl-tool capture` sets these and runs the game headless.
+//!
+//! How a call is recorded:
+//!
+//! * A code hook at the function's entry decides whether to record this call: calls `0, s, 2s,
+//!   ...` with the stride `s` doubling each time `N` fixtures are kept (half of them are then
+//!   dropped), so the kept calls stay evenly spread however long the session runs.
+//! * While a recording is active, `MEM_READ` and `MEM_WRITE` hooks over the whole address space
+//!   log every access, callees included: a byte read before the call wrote it goes into the read
+//!   set with its value, a written byte into the write set. The hooks are added on the first
+//!   recording and removed between time slices when none is active ([`idle`]), so the rest of
+//!   the session runs at full speed. Writes made by host code (import stubs) are not seen as
+//!   writes; if the guest reads them later they count as reads.
+//! * A code hook at the return address ends the recording once ESP is above the entry ESP
+//!   (an inner, recursive return to the same address does not). Return hooks of finished
+//!   recordings are removed in [`idle`].
+//! * Import calls during the recording are logged with their first arguments and EAX
+//!   (`on_stub`).
+//!
+//! Several recordings can be active at once (a recorded function calling another one). The
+//! targets must run as guest code: one with a native port installed is skipped (`RL_NATIVE=none`).
+
+use crate::machine::{Uc, rd32};
+use crate::native::read_regs;
+use rl_game::difftest::{Fixture, HostCall, runs};
+use rl_game::port::Regs;
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+use unicorn_engine::{HookType, UcHookId};
+
+/// What to capture.
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub targets: Vec<u32>,
+    pub n: usize,
+    pub dir: PathBuf,
+}
+
+impl Config {
+    /// From `RL_CAPTURE`, `RL_CAPTURE_N` and `RL_CAPTURE_DIR`; `None` without `RL_CAPTURE`.
+    pub fn from_env() -> Result<Option<Config>, String> {
+        let Ok(spec) = std::env::var("RL_CAPTURE") else {
+            return Ok(None);
+        };
+        let list = match spec.strip_prefix('@') {
+            Some(f) => std::fs::read_to_string(f).map_err(|e| format!("RL_CAPTURE: {f}: {e}"))?,
+            None => spec.replace(',', "\n"),
+        };
+        let targets = parse_targets(&list)?;
+        let n = match std::env::var("RL_CAPTURE_N") {
+            Ok(v) => v.parse().map_err(|_| format!("RL_CAPTURE_N: bad number `{v}`"))?,
+            Err(_) => 64,
+        };
+        let dir = std::env::var_os("RL_CAPTURE_DIR").map_or_else(|| PathBuf::from("local/fixtures"), PathBuf::from);
+        Ok(Some(Config { targets, n, dir }))
+    }
+}
+
+/// Addresses, one per line or comma-separated, `0x` optional, `#` starts a comment.
+pub fn parse_targets(s: &str) -> Result<Vec<u32>, String> {
+    let mut out = Vec::new();
+    for t in s.lines().flat_map(|l| l.split('#').next().unwrap_or("").split(',')) {
+        let t = t.trim();
+        if t.is_empty() {
+            continue;
+        }
+        let h = t.strip_prefix("0x").unwrap_or(t);
+        out.push(u32::from_str_radix(h, 16).map_err(|_| format!("bad address `{t}`"))?);
+    }
+    out.sort_unstable();
+    out.dedup();
+    Ok(out)
+}
+
+struct Active {
+    addr: u32,
+    call: u64,
+    entry: Regs,
+    ret: u32,
+    /// Bytes read before being written, with their values.
+    first: HashMap<u32, u8>,
+    written: BTreeSet<u32>,
+    host: Vec<HostCall>,
+}
+
+#[derive(Default)]
+struct PerFn {
+    calls: u64,
+    stride: u64,
+    kept: Vec<Fixture>,
+}
+
+/// The capture state of a machine (`State::capture`).
+pub struct Capture {
+    cfg: Config,
+    fns: HashMap<u32, PerFn>,
+    active: Vec<Active>,
+    mem_hooks: Vec<UcHookId>,
+    ret_hooks: HashMap<u32, UcHookId>,
+    saved: bool,
+}
+
+impl Capture {
+    /// Fixtures kept so far for `addr`, in call order.
+    pub fn fixtures(&self, addr: u32) -> &[Fixture] {
+        self.fns.get(&addr).map_or(&[], |f| &f.kept)
+    }
+
+    /// Calls of `addr` seen so far.
+    pub fn calls(&self, addr: u32) -> u64 {
+        self.fns.get(&addr).map_or(0, |f| f.calls)
+    }
+
+    pub fn recording(&self) -> bool {
+        !self.active.is_empty()
+    }
+
+    /// An import call made now (from `on_stub`).
+    pub fn host_call(&mut self, name: &str, args: &[u32], eax: Option<u32>) {
+        for a in &mut self.active {
+            a.host.push(HostCall { name: name.to_string(), args: args.to_vec(), eax });
+        }
+    }
+
+    fn keep(&mut self, fx: Fixture) {
+        let n = self.cfg.n.max(1);
+        let f = self.fns.entry(fx.addr).or_default();
+        if !fx.call.is_multiple_of(f.stride.max(1)) {
+            return;
+        }
+        f.kept.push(fx);
+        if f.kept.len() > n {
+            f.stride = f.stride.max(1) * 2;
+            let s = f.stride;
+            f.kept.retain(|x| x.call.is_multiple_of(s));
+        }
+    }
+
+    /// Writes the fixtures to `dir/<addr>/<n>.bin`, replacing that directory's old ones.
+    pub fn save(&mut self) -> std::io::Result<()> {
+        self.saved = true;
+        let mut addrs: Vec<u32> = self.fns.keys().copied().collect();
+        addrs.sort_unstable();
+        for a in addrs {
+            let f = &self.fns[&a];
+            let d = self.cfg.dir.join(format!("{a:#x}"));
+            std::fs::create_dir_all(&d)?;
+            for e in std::fs::read_dir(&d)? {
+                let p = e?.path();
+                if p.extension().is_some_and(|x| x == "bin") {
+                    std::fs::remove_file(p)?;
+                }
+            }
+            for (i, fx) in f.kept.iter().enumerate() {
+                std::fs::write(d.join(format!("{i}.bin")), fx.to_bytes())?;
+            }
+            eprintln!("[capture] {a:#x}: {} fixtures from {} calls", f.kept.len(), f.calls);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        if !self.saved
+            && let Err(e) = self.save()
+        {
+            eprintln!("[capture] cannot write fixtures to {}: {e}", self.cfg.dir.display());
+        }
+    }
+}
+
+/// Installs the entry hooks; call it before the first `emu_start`, after the native ports.
+/// Returns the targets that were skipped because a port runs there.
+pub fn install(uc: &mut Uc<'_>, cfg: Config) -> Result<Vec<u32>, String> {
+    let mut skipped = Vec::new();
+    let mut fns = HashMap::new();
+    for &a in &cfg.targets {
+        if uc.get_data().natives.get(a).is_some() {
+            skipped.push(a);
+            continue;
+        }
+        uc.add_code_hook(a.into(), a.into(), move |uc, _, _| on_entry(uc, a))
+            .map_err(|e| format!("capture hook at {a:#x}: {e:?}"))?;
+        uc.ctl_remove_cache(a.into(), (a + 1).into()).map_err(|e| format!("cache flush at {a:#x}: {e:?}"))?;
+        fns.insert(a, PerFn { stride: 1, ..PerFn::default() });
+    }
+    // A time slice can stop the CPU between a hook and its instruction (`docs/HYBRID.md` §1).
+    uc.get_data_mut().native_hooks = true;
+    uc.get_data_mut().capture = Some(Box::new(Capture {
+        cfg,
+        fns,
+        active: Vec::new(),
+        mem_hooks: Vec::new(),
+        ret_hooks: HashMap::new(),
+        saved: false,
+    }));
+    Ok(skipped)
+}
+
+fn on_entry(uc: &mut Uc<'_>, addr: u32) {
+    let entry = read_regs(uc);
+    let ret = rd32(uc, entry.esp);
+    let Some(c) = uc.get_data_mut().capture.as_mut() else {
+        return;
+    };
+    // The same entry hit again without a call (a resumed instruction): not a new call.
+    if c.active.iter().any(|a| a.addr == addr && a.entry.esp == entry.esp) {
+        return;
+    }
+    let f = c.fns.entry(addr).or_default();
+    let call = f.calls;
+    f.calls += 1;
+    if !call.is_multiple_of(f.stride.max(1)) || c.active.iter().any(|a| a.addr == addr) {
+        return;
+    }
+    c.active.push(Active {
+        addr,
+        call,
+        entry,
+        ret,
+        // The `ret` reads the return address (Unicorn reports no MEM_READ for that pop).
+        first: (0..4).map(|i| (entry.esp + i, ret.to_le_bytes()[i as usize])).collect(),
+        written: BTreeSet::new(),
+        host: Vec::new(),
+    });
+    let need_mem = c.mem_hooks.is_empty();
+    let need_ret = !c.ret_hooks.contains_key(&ret);
+    if need_mem {
+        // Code translated without memory hooks never calls them (accesses that hit the TLB
+        // skip them), so the translations are flushed and the CPU restarts at this instruction
+        // (the guard above makes that re-entry a no-op). A nested `emu_start` cannot be
+        // restarted: that call is not recorded.
+        if uc.get_data().nested_depth > 0 {
+            if let Some(c) = uc.get_data_mut().capture.as_mut() {
+                c.active.pop();
+            }
+            return;
+        }
+        let r = uc.add_mem_hook(HookType::MEM_READ, 1, 0, |uc, _, a, size, _| {
+            on_read(uc, a as u32, size);
+            true
+        });
+        let w = uc.add_mem_hook(HookType::MEM_WRITE, 1, 0, |uc, _, a, size, _| {
+            on_write(uc, a as u32, size);
+            true
+        });
+        let ids: Vec<UcHookId> = [r, w].into_iter().filter_map(Result::ok).collect();
+        if let Some(c) = uc.get_data_mut().capture.as_mut() {
+            c.mem_hooks = ids;
+        }
+        let _ = uc.ctl_flush_tb();
+        let _ = uc.ctl_flush_tlb();
+        let _ = uc.emu_stop();
+    }
+    if need_ret {
+        if let Ok(id) = uc.add_code_hook(ret.into(), ret.into(), move |uc, _, _| on_ret(uc, ret))
+            && let Some(c) = uc.get_data_mut().capture.as_mut()
+        {
+            c.ret_hooks.insert(ret, id);
+        }
+        let _ = uc.ctl_remove_cache(ret.into(), (ret + 1).into());
+    }
+}
+
+fn on_read(uc: &mut Uc<'_>, addr: u32, size: usize) {
+    if uc.get_data().capture.as_ref().is_none_or(|c| c.active.is_empty()) {
+        return;
+    }
+    let mut buf = vec![0u8; size];
+    if uc.mem_read(addr.into(), &mut buf).is_err() {
+        return;
+    }
+    let Some(c) = uc.get_data_mut().capture.as_mut() else {
+        return;
+    };
+    for a in &mut c.active {
+        for (i, b) in buf.iter().enumerate() {
+            let x = addr.wrapping_add(i as u32);
+            if !a.written.contains(&x) {
+                a.first.entry(x).or_insert(*b);
+            }
+        }
+    }
+}
+
+fn on_write(uc: &mut Uc<'_>, addr: u32, size: usize) {
+    let Some(c) = uc.get_data_mut().capture.as_mut() else {
+        return;
+    };
+    for a in &mut c.active {
+        for i in 0..size as u32 {
+            a.written.insert(addr.wrapping_add(i));
+        }
+    }
+}
+
+fn on_ret(uc: &mut Uc<'_>, at: u32) {
+    let exit = read_regs(uc);
+    let Some(c) = uc.get_data_mut().capture.as_mut() else {
+        return;
+    };
+    // The innermost recording returning here; any recorded inside it that never returned
+    // (a longjmp past them) are dropped.
+    let Some(i) = c.active.iter().rposition(|a| a.ret == at && exit.esp > a.entry.esp) else {
+        return;
+    };
+    let mut done: Vec<Active> = c.active.drain(i..).collect();
+    let a = done.swap_remove(0);
+    let mut writes = Vec::with_capacity(a.written.len());
+    for x in &a.written {
+        let mut b = [0u8];
+        let _ = uc.mem_read((*x).into(), &mut b);
+        writes.push((*x, b[0]));
+    }
+    let mut reads: Vec<(u32, u8)> = a.first.into_iter().collect();
+    reads.sort_unstable();
+    let fx = Fixture {
+        addr: a.addr,
+        call: a.call,
+        entry: a.entry,
+        exit,
+        exit_eip: at,
+        reads: runs(reads),
+        writes: runs(writes),
+        host: a.host,
+    };
+    if let Some(c) = uc.get_data_mut().capture.as_mut() {
+        c.keep(fx);
+    }
+}
+
+/// Between time slices: removes the memory hooks when no recording is active and the return
+/// hooks no active recording waits on. Hooks cannot be removed from inside a hook (the Unicorn
+/// binding drops the running closure).
+pub fn idle(uc: &mut Uc<'_>) {
+    let Some(c) = uc.get_data_mut().capture.as_mut() else {
+        return;
+    };
+    let mut drop: Vec<UcHookId> = Vec::new();
+    if c.active.is_empty() {
+        drop.append(&mut c.mem_hooks);
+    }
+    let waiting: BTreeSet<u32> = c.active.iter().map(|a| a.ret).collect();
+    c.ret_hooks.retain(|r, id| {
+        let keep = waiting.contains(r);
+        if !keep {
+            drop.push(*id);
+        }
+        keep
+    });
+    for id in drop {
+        let _ = uc.remove_hook(id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::machine::testing::machine_with;
+    use crate::pe::testing::slot;
+    use rl_game::difftest::{Options, run};
+    use rl_game::port::{Ctx, Mem, Selection, guard, port};
+    use rl_mem::x86::flags;
+
+    const F: u32 = 0x401100;
+    const G: u32 = 0x401200;
+    const VAR: u32 = 0x403000;
+
+    /// `push ebx; mov ebx, [VAR]; add eax, ebx; mov [VAR], eax; pop ebx; ret`.
+    const F_CODE: [u8; 16] =
+        [0x53, 0x8b, 0x1d, 0x00, 0x30, 0x40, 0x00, 0x01, 0xd8, 0xa3, 0x00, 0x30, 0x40, 0x00, 0x5b, 0xc3];
+
+    #[port(0x401100, abi = "eax=a:u32 -> eax, flags", check = guard(F_CODE.split_at(8).0))]
+    fn f_twin(ctx: &mut Ctx, a: u32) -> (u32, u32) {
+        let m = ctx.rd32(VAR);
+        let r = a.wrapping_add(m);
+        ctx.wr32(VAR, r);
+        (r, flags::add32(a, m))
+    }
+
+    /// Calls F with EAX = 5, 4, 3, 2, 1, then G (GetTickCount), then exits.
+    fn program() -> Vec<u8> {
+        let mut c = vec![0xb9, 5, 0, 0, 0]; // mov ecx, 5
+        let top = c.len();
+        c.extend([0x51, 0x89, 0xc8, 0xe8]); // push ecx; mov eax, ecx; call F
+        c.extend(F.wrapping_sub(0x401000 + c.len() as u32 + 4).to_le_bytes());
+        c.extend([0x59, 0x49, 0x75]); // pop ecx; dec ecx; jnz top
+        c.push((top as i32 - c.len() as i32 - 1) as u8);
+        c.push(0xe8);
+        c.extend(G.wrapping_sub(0x401000 + c.len() as u32 + 4).to_le_bytes());
+        c.extend([0x6a, 0x00, 0xff, 0x15]);
+        c.extend(slot(0).to_le_bytes());
+        c.resize(0x300, 0x90);
+        c[(F - 0x401000) as usize..][..F_CODE.len()].copy_from_slice(&F_CODE);
+        let mut g = vec![0xff, 0x15];
+        g.extend(slot(1).to_le_bytes());
+        g.push(0xc3);
+        c[(G - 0x401000) as usize..][..g.len()].copy_from_slice(&g);
+        c
+    }
+
+    fn captured(n: usize) -> crate::machine::Machine {
+        let mut m = machine_with(&program(), &["ExitProcess", "GetTickCount"], &Selection::none());
+        m.uc.mem_write(VAR.into(), &100u32.to_le_bytes()).unwrap();
+        let dir = std::env::temp_dir().join(format!("rl-capture-test-{}-{n}", std::process::id()));
+        install(&mut m.uc, Config { targets: vec![F, G], n, dir }).unwrap();
+        for _ in 0..100 {
+            if let Some(code) = m.step(0).unwrap() {
+                assert_eq!(code, 0);
+                return m;
+            }
+        }
+        panic!("did not exit");
+    }
+
+    #[test]
+    fn records_reads_writes_and_registers() {
+        let m = captured(64);
+        let c = m.uc.get_data().capture.as_ref().unwrap();
+        assert_eq!(c.calls(F), 5);
+        let fx = c.fixtures(F);
+        assert_eq!(fx.len(), 5);
+        let f0 = &fx[0];
+        assert_eq!((f0.entry.eax, f0.exit.eax), (5, 105));
+        assert_eq!(f0.exit.esp, f0.entry.esp + 4);
+        let esp = f0.entry.esp;
+        // The return address and VAR were read; EBX's save slot was written first.
+        assert_eq!(f0.reads, [(VAR, 100u32.to_le_bytes().to_vec()), (esp, f0.exit_eip.to_le_bytes().to_vec())]);
+        assert_eq!(f0.writes, [(VAR, 105u32.to_le_bytes().to_vec()), (esp - 4, f0.entry.ebx.to_le_bytes().to_vec())]);
+        assert_eq!(fx[1].reads[0].1, 105u32.to_le_bytes());
+        assert!(f0.host.is_empty());
+        let g = &c.fixtures(G)[0];
+        assert_eq!(g.host.len(), 1);
+        assert_eq!(g.host[0].name, "GetTickCount");
+        assert_eq!(g.host[0].eax, Some(g.exit.eax));
+        assert!(!c.recording());
+        assert!(c.mem_hooks.is_empty() && c.ret_hooks.is_empty(), "hooks removed when idle");
+    }
+
+    #[test]
+    fn kept_calls_are_spread_over_the_session() {
+        let m = captured(2);
+        let c = m.uc.get_data().capture.as_ref().unwrap();
+        let calls: Vec<u64> = c.fixtures(F).iter().map(|f| f.call).collect();
+        assert_eq!(calls, [0, 4]);
+    }
+
+    #[test]
+    fn captured_calls_pass_the_difftest_and_a_broken_twin_fails() {
+        let m = captured(64);
+        let c = m.uc.get_data().capture.as_ref().unwrap();
+        let p = rl_game::port::find(F).unwrap();
+        for fx in c.fixtures(F) {
+            let r = run(p, fx, &Options::default());
+            assert!(r.passed(), "{r}");
+        }
+        let mut bad = c.fixtures(F)[2].clone();
+        bad.writes[0].1[0] ^= 1;
+        let r = run(p, &bad, &Options::default());
+        assert_eq!(r.writes.len(), 1, "{r}");
+    }
+
+    #[test]
+    fn fixtures_are_written_on_drop() {
+        let m = captured(3);
+        let dir = m.uc.get_data().capture.as_ref().unwrap().cfg.dir.clone();
+        drop(m);
+        let f = std::fs::read(dir.join("0x401100").join("1.bin")).unwrap();
+        assert_eq!(Fixture::from_bytes(&f).unwrap().addr, F);
+        assert!(dir.join("0x401200").join("0.bin").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn targets_parse() {
+        assert_eq!(parse_targets("0x10, 20\n# c\n0x10 # again\n"), Ok(vec![0x10, 0x20]));
+        assert!(parse_targets("zz").is_err());
+    }
+}

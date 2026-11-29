@@ -4,11 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Disc extraction and asset dumping for Rising Lands"
+description = "Disc extraction, asset dumping, fixture capture and difftest for Rising Lands"
 
 [dependencies]
 rl-assets = { path = "../rl-assets" }
 png = "0.17"
+rl-game = { path = "../rl-game" }
+
+[dev-dependencies]
+rl-platform = { path = "../rl-platform" }
 
 [lints]
 workspace = true
