@@ -55,3 +55,48 @@ view! {
         eliminated: u8 @ 0x4,
     }
 }
+
+view! {
+    /// An entry of the per-clan table at `0x4dfba0`: 26 entries of 0x12 bytes per clan
+    /// ([`clan_entry`]). The roles of the fields are *unverified*.
+    pub ClanEntry @ 0x4dfba0, stride 0x12 {
+        w0: u16 @ 0x0,
+        b2: u8 @ 0x2,
+        w4: u16 @ 0x4,
+        b6: u8 @ 0x6,
+        w8: u16 @ 0x8,
+        ba: u8 @ 0xa,
+        bb: u8 @ 0xb,
+        bc: u8 @ 0xc,
+        bd: u8 @ 0xd,
+        be: u8 @ 0xe,
+        bf: u8 @ 0xf,
+        b10: u8 @ 0x10,
+        b11: u8 @ 0x11,
+    }
+}
+
+/// Entries per clan in the [`ClanEntry`] table.
+pub const CLAN_ENTRIES: u32 = 26;
+
+/// Entry `idx` of `clan` (neither is checked, as in the original).
+pub const fn clan_entry(clan: u32, idx: u32) -> ClanEntry {
+    ClanEntry::at(clan.wrapping_mul(CLAN_ENTRIES).wrapping_add(idx))
+}
+
+/// Slots per clan in the [`ClanFlag`] table.
+pub const CLAN_FLAGS: u32 = 22;
+
+view! {
+    /// A pair of bytes of the per-clan table at `0x4e02f0` (22 pairs per clan, [`clan_flag`]).
+    /// Roles *unverified*.
+    pub ClanFlag @ 0x4e02f0, stride 2 {
+        a: u8 @ 0x0,
+        b: u8 @ 0x1,
+    }
+}
+
+/// Pair `idx` of `clan` (unchecked).
+pub const fn clan_flag(clan: u32, idx: u32) -> ClanFlag {
+    ClanFlag::at(clan.wrapping_mul(CLAN_FLAGS).wrapping_add(idx))
+}
