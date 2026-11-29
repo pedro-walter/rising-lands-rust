@@ -1,6 +1,6 @@
 # P3-CRT: C runtime equivalents
 
-* status: review
+* status: done
 * claimed by: agent (branch batch/P3-CRT)
 * depends on: P2-07
 

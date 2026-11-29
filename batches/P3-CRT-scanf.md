@@ -1,6 +1,6 @@
 # P3-CRT-scanf: scanf engine
 
-* status: review
+* status: done
 * claimed by: agent (branch batch/P3-CRT-scanf)
 * depends on: P3-CRT
 * model: opus
