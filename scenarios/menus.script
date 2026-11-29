@@ -1,0 +1,19 @@
+# Every menu screen: credits, multiplayer (provider list), single player, load game (no saves),
+# new game, the mission 1 briefing, then the first seconds of mission 1.
+args --skip-intro
+ticks 1200
+150t:move:400,370
+155t:click:400,370
+250t:key:27
+330t:move:400,321
+335t:click:400,321
+430t:key:27
+510t:move:400,296
+515t:click:400,296
+560t:move:400,321
+565t:click:400,321
+650t:key:27
+730t:move:400,296
+735t:click:400,296
+830t:move:318,528
+835t:click:318,528

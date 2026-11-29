@@ -10,6 +10,7 @@ description = "Disc extraction, asset dumping, fixture capture and difftest for 
 rl-assets = { path = "../rl-assets" }
 png = "0.17"
 rl-game = { path = "../rl-game" }
+rl-mem = { path = "../rl-mem" }
 
 [dev-dependencies]
 rl-platform = { path = "../rl-platform" }

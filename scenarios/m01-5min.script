@@ -1,0 +1,31 @@
+# Mission 1, economy and building: place a building, send units to the food pile, move units
+# around, then let the clan work. 6000 frames (3 min 20 s of game time), to stay under two
+# minutes headless.
+args --skip-intro
+ticks 6000
+# Main menu: single player, new game; the briefing's OK button.
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+# Select the builder, pick the third building icon and place it in the open.
+690t:move:432,335
+695t:click:432,335
+740t:move:180,570
+745t:click:180,570
+780t:move:500,450
+805t:click:500,450
+1000t:move:338,330
+1005t:click:338,330
+1030t:rclick:175,490
+1100t:move:270,335
+1105t:click:270,335
+1130t:rclick:200,520
+1500t:move:176,330
+1505t:click:176,330
+1550t:rclick:600,200
+2500t:move:110,300
+2505t:click:110,300
+2550t:rclick:300,100

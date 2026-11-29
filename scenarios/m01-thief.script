@@ -1,0 +1,24 @@
+# Mission 1: a building is placed and finished at once, then a thief of clan 1 (unit type 9) is
+# spawned and ordered to steal food from building slot 1; once it is spent, a second one (same
+# slot) steals technology from slot 0 (debug console spawn and steal, docs/re/THIEF.md).
+args --skip-intro
+ticks 4000
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+690t:move:432,335
+695t:click:432,335
+740t:move:180,570
+745t:click:180,570
+780t:move:500,450
+805t:click:500,450
+900t:dbg:instant on
+1200t:dbg:ents
+1210t:dbg:spawn 9 14 15 1
+1220t:dbg:steal 16 1 1
+1800t:dbg:spawn 9 14 15 1
+1810t:dbg:steal 16 0 3
+3000t:dbg:res

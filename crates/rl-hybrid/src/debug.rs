@@ -118,6 +118,7 @@ pub fn tick(uc: &mut Uc) {
 
 /// Runs one console command; the returned text is shown to the user.
 pub fn run(uc: &mut Uc, line: &str) -> String {
+    crate::lockstep::note_command(uc, line);
     let w: Vec<&str> = line.split_whitespace().collect();
     match w.as_slice() {
         ["res", what, n, rest @ ..] => {

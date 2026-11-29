@@ -86,6 +86,8 @@ struct Active {
     first: HashMap<u32, u8>,
     written: BTreeSet<u32>,
     host: Vec<HostCall>,
+    /// `State::idle_frames` at entry.
+    frame: u64,
 }
 
 #[derive(Default)]
@@ -93,6 +95,8 @@ struct PerFn {
     calls: u64,
     stride: u64,
     kept: Vec<Fixture>,
+    /// A call ran across a game-loop pass (it contains the message pump): never recorded again.
+    spans: bool,
 }
 
 /// The capture state of a machine (`State::capture`).
@@ -206,6 +210,7 @@ pub fn install(uc: &mut Uc<'_>, cfg: Config) -> Result<Vec<u32>, String> {
 fn on_entry(uc: &mut Uc<'_>, addr: u32) {
     let entry = read_regs(uc);
     let ret = rd32(uc, entry.esp);
+    let frame = uc.get_data().idle_frames;
     let Some(c) = uc.get_data_mut().capture.as_mut() else {
         return;
     };
@@ -216,7 +221,7 @@ fn on_entry(uc: &mut Uc<'_>, addr: u32) {
     let f = c.fns.entry(addr).or_default();
     let call = f.calls;
     f.calls += 1;
-    if !call.is_multiple_of(f.stride.max(1)) || c.active.iter().any(|a| a.addr == addr) {
+    if f.spans || !call.is_multiple_of(f.stride.max(1)) || c.active.iter().any(|a| a.addr == addr) {
         return;
     }
     c.active.push(Active {
@@ -228,6 +233,7 @@ fn on_entry(uc: &mut Uc<'_>, addr: u32) {
         first: (0..4).map(|i| (entry.esp + i, ret.to_le_bytes()[i as usize])).collect(),
         written: BTreeSet::new(),
         host: Vec::new(),
+        frame,
     });
     let need_mem = c.mem_hooks.is_empty();
     let need_ret = !c.ret_hooks.contains_key(&ret);
@@ -338,10 +344,25 @@ fn on_ret(uc: &mut Uc<'_>, at: u32) {
 /// Between time slices: removes the memory hooks when no recording is active and the return
 /// hooks no active recording waits on. Hooks cannot be removed from inside a hook (the Unicorn
 /// binding drops the running closure).
+///
+/// A recording that has seen a game-loop pass end (an empty message poll) is abandoned: such a
+/// function contains the main loop, its call would last until the mission or the session ends,
+/// and while it is active every memory access of the game goes through the hooks (this was the
+/// "stall" of capturing every function in P2-05).
 pub fn idle(uc: &mut Uc<'_>) {
+    let frame = uc.get_data().idle_frames;
     let Some(c) = uc.get_data_mut().capture.as_mut() else {
         return;
     };
+    let spanning: Vec<(u32, u64, usize)> =
+        c.active.iter().filter(|a| a.frame < frame).map(|a| (a.addr, a.call, a.first.len())).collect();
+    for (addr, call, reads) in spanning {
+        eprintln!("[capture] {addr:#x}: call {call} spans a game-loop pass ({reads} bytes read so far), not recorded");
+        c.active.retain(|a| a.addr != addr);
+        if let Some(f) = c.fns.get_mut(&addr) {
+            f.spans = true;
+        }
+    }
     let mut drop: Vec<UcHookId> = Vec::new();
     if c.active.is_empty() {
         drop.append(&mut c.mem_hooks);
@@ -441,6 +462,34 @@ mod tests {
         assert_eq!(g.host[0].eax, Some(g.exit.eax));
         assert!(!c.recording());
         assert!(c.mem_hooks.is_empty() && c.ret_hooks.is_empty(), "hooks removed when idle");
+    }
+
+    /// A function that polls an empty message queue (a game-loop pass ends inside it) is not
+    /// recorded, then or later; the memory hooks go away with it.
+    #[test]
+    fn calls_spanning_a_game_loop_pass_are_dropped() {
+        const H: u32 = 0x401100;
+        let mut c = Vec::new();
+        for _ in 0..2 {
+            c.push(0xe8); // call H
+            c.extend(H.wrapping_sub(0x401000 + c.len() as u32 + 4).to_le_bytes());
+        }
+        c.extend([0x6a, 0x00, 0xff, 0x15]); // push 0; call [ExitProcess]
+        c.extend(slot(0).to_le_bytes());
+        c.resize(0x100, 0x90);
+        c.extend([0x6a, 0x01, 0x6a, 0x00, 0x6a, 0x00, 0x6a, 0x00, 0x68]); // PeekMessageA(VAR, 0, 0, 0, 1)
+        c.extend(VAR.to_le_bytes());
+        c.extend([0xff, 0x15]);
+        c.extend(slot(1).to_le_bytes());
+        c.push(0xc3);
+        let mut m = machine_with(&c, &["ExitProcess", "PeekMessageA"], &Selection::none());
+        let dir = std::env::temp_dir().join(format!("rl-capture-span-{}", std::process::id()));
+        install(&mut m.uc, Config { targets: vec![H], n: 8, dir }).unwrap();
+        assert!((0..100).any(|_| m.step(0).unwrap().is_some()), "exits");
+        let c = m.uc.get_data().capture.as_ref().unwrap();
+        assert_eq!((c.calls(H), c.fixtures(H).len()), (2, 0));
+        assert!(!c.recording() && c.mem_hooks.is_empty());
+        assert_eq!(m.uc.get_data().idle_frames, 2);
     }
 
     #[test]

@@ -2,9 +2,11 @@
 
 pub mod capture;
 pub mod com;
+pub mod coverage;
 pub mod debug;
 pub mod dplay;
 pub mod input;
+pub mod lockstep;
 pub mod machine;
 pub mod native;
 #[cfg(test)]

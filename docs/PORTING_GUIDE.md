@@ -81,13 +81,14 @@ Ghidra project (`tools/ghidra/ImportNames.java`), so every later slice gets easi
    with `--clobber-ok edx` (say so in the Result). It must pass for every captured call. If a function is never called in the standard scenarios, either
    add a scenario (`scenarios/*.script`) that reaches it, or mark the row `ported` with note
    `unverified: <why>`. Reviewers treat those as debt.
-3. **Lockstep smoke**: `cargo run -q -p rl-tool -- replay scenarios/m01-5min.rec` (native on) must match
-   the recorded state hashes. Run the scenario that exercises your subsystem too (see `scenarios/README.md`).
+3. **Lockstep smoke**: `target/release/rl-tool replay m01-5min` (every port on) must match the recorded
+   state hashes (`scenarios/m01-5min.hashes`). Run the scenario that exercises your subsystem too (see
+   `scenarios/README.md`); on a divergence `rl-tool replay --bisect NAME` names the port and the bytes.
 
 ## 6. Finish
 
-* CSV rows → `ported`. They become `verified` when a lockstep scenario that runs them passes. The replay
-  tool can update this (`--mark-verified`).
+* CSV rows → `ported`. They become `verified` when a lockstep scenario that runs them passes (by hand for
+  now: `rl-tool coverage` shows which scenarios run a function, there is no `--mark-verified` yet).
 * Fill in the batch file's **Result** section in a few lines: names, globals, surprises, anything the next
   wave should know, unverified functions.
 * If you learned something about game rules, add it to the right `docs/re/*.md`. Keep it short and
