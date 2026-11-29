@@ -144,7 +144,8 @@ pub struct Capture {
     saved: bool,
     /// The CPU was stopped to add or remove the memory hooks; `Machine::step` restarts it.
     restart: bool,
-    /// Where the CPU was stopped to remove the memory hooks: an entry hook there already ran.
+    /// Where capture stopped the CPU (to add or remove the memory hooks): an entry hook there
+    /// already ran.
     resumed: Option<u32>,
     /// Recordings started so far.
     seq: u32,
@@ -260,11 +261,11 @@ fn on_entry(uc: &mut Uc<'_>, addr: u32) {
     let Some(c) = uc.get_data_mut().capture.as_mut() else {
         return;
     };
-    // The same entry hit again without a call (a resumed instruction): not a new call.
+    // The same entry hit again without a call (the instruction capture stopped at, resumed):
+    // not a new call. Not a check of ESP against the active recordings: a recording that never
+    // sees its return (a shared epilogue entered by a jump, whose `[esp]` is no return address)
+    // would hide every later call from the same ESP.
     if c.resumed.take() == Some(addr) {
-        return;
-    }
-    if c.active.iter().any(|a| a.addr == addr && a.entry.esp == entry.esp) {
         return;
     }
     let f = c.fns.entry(addr).or_default();
@@ -291,7 +292,7 @@ fn on_entry(uc: &mut Uc<'_>, addr: u32) {
     if need_mem {
         // Code translated without memory hooks never calls them (accesses that hit the TLB
         // skip them), so the translations are flushed and the CPU restarts at this instruction
-        // (the guard above makes that re-entry a no-op). A nested `emu_start` cannot be
+        // (`resumed` makes that re-entry a no-op). A nested `emu_start` cannot be
         // restarted: that call is not recorded.
         if uc.get_data().nested_depth > 0 {
             if let Some(c) = uc.get_data_mut().capture.as_mut() {
@@ -311,6 +312,7 @@ fn on_entry(uc: &mut Uc<'_>, addr: u32) {
         if let Some(c) = uc.get_data_mut().capture.as_mut() {
             c.mem_hooks = ids;
             c.restart = true;
+            c.resumed = Some(addr);
         }
         let _ = uc.ctl_flush_tb();
         let _ = uc.ctl_flush_tlb();
@@ -387,46 +389,58 @@ fn on_write(uc: &mut Uc<'_>, addr: u32, size: usize) {
 
 fn on_ret(uc: &mut Uc<'_>, at: u32) {
     let exit = read_regs(uc);
-    let Some(c) = uc.get_data_mut().capture.as_mut() else {
-        return;
-    };
-    // The innermost recording returning here; any recorded inside it that never returned
-    // (a longjmp past them) are dropped.
-    let Some(i) = c.active.iter().rposition(|a| a.ret == at && exit.esp > a.entry.esp) else {
-        return;
-    };
-    let mut done: Vec<Active> = c.active.drain(i..).collect();
-    let a = done.swap_remove(0);
-    let mut writes = Vec::with_capacity(a.written.len());
-    for x in &a.written {
-        let mut b = [0u8];
-        let _ = uc.mem_read((*x).into(), &mut b);
-        writes.push((*x, b[0]));
-    }
-    let mut reads: Vec<(u32, u8)> = a.first.into_iter().collect();
-    reads.sort_unstable();
-    let fx = Fixture {
-        addr: a.addr,
-        call: a.call,
-        entry: a.entry,
-        exit,
-        exit_eip: at,
-        reads: runs(reads),
-        writes: runs(writes),
-        host: a.host,
-    };
-    if let Some(c) = uc.get_data_mut().capture.as_mut() {
-        c.keep(fx);
-        // The last recording ended: stop so that `Machine::step` removes the memory hooks and
-        // the game runs at full speed until the next one (same step, `take_restart`).
-        if c.active.is_empty() && !c.mem_hooks.is_empty() && uc.get_data().nested_depth == 0 {
-            if let Some(c) = uc.get_data_mut().capture.as_mut() {
-                c.restart = true;
-                c.resumed = Some(at);
-            }
-            let _ = uc.emu_stop();
+    // Every recording returning here, innermost first: two share a return when one is entered
+    // by a jump or a fall-through from the other (`0x467ecb` runs into the bare `ret` at
+    // `0x467ef3`, a target of its own), and both end at this `ret`. Any recording inside one
+    // that never returned (a longjmp past them) is dropped.
+    let mut ended = false;
+    loop {
+        let Some(c) = uc.get_data_mut().capture.as_mut() else {
+            return;
+        };
+        let Some(i) = c.active.iter().rposition(|a| a.ret == at && exit.esp > a.entry.esp) else {
+            break;
+        };
+        let mut done: Vec<Active> = c.active.drain(i..).collect();
+        let a = done.swap_remove(0);
+        let mut writes = Vec::with_capacity(a.written.len());
+        for x in &a.written {
+            let mut b = [0u8];
+            let _ = uc.mem_read((*x).into(), &mut b);
+            writes.push((*x, b[0]));
         }
+        let mut reads: Vec<(u32, u8)> = a.first.into_iter().collect();
+        reads.sort_unstable();
+        let fx = Fixture {
+            addr: a.addr,
+            call: a.call,
+            entry: a.entry,
+            exit,
+            exit_eip: at,
+            reads: runs(reads),
+            writes: runs(writes),
+            host: a.host,
+        };
+        if let Some(c) = uc.get_data_mut().capture.as_mut() {
+            c.keep(fx);
+        }
+        ended = true;
     }
+    // The last recording ended: stop so that `Machine::step` removes the memory hooks and
+    // the game runs at full speed until the next one (same step, `take_restart`).
+    let nested = uc.get_data().nested_depth > 0;
+    if let Some(c) = uc.get_data_mut().capture.as_mut()
+        && ended
+        && c.active.is_empty()
+        && !c.mem_hooks.is_empty()
+        && !nested
+    {
+        c.restart = true;
+        c.resumed = Some(at);
+    } else {
+        return;
+    }
+    let _ = uc.emu_stop();
 }
 
 /// Whether capture stopped the CPU to add or remove its memory hooks (cleared): the caller
@@ -624,6 +638,59 @@ mod tests {
         assert!(h.writes.iter().any(|(a, v)| *a <= fesp && fesp + 4 <= a + v.len() as u32));
         assert!(f.reads.iter().any(|(a, _)| *a == fesp));
         std::fs::remove_dir_all(&c.cfg.dir).ok();
+    }
+
+    /// A falls through into B, a bare `ret` that is a target too (`0x467ecb` and `0x467ef3` in
+    /// the exe): both recordings end at that `ret`. Before P2-06c only B's did, A's stayed
+    /// active and A's next calls from the same ESP were not counted.
+    #[test]
+    fn recordings_sharing_a_ret_all_end() {
+        const A: u32 = 0x401100;
+        const B: u32 = 0x401102;
+        let mut c = Vec::new();
+        for _ in 0..3 {
+            c.push(0xe8); // call A
+            c.extend(A.wrapping_sub(0x401000 + c.len() as u32 + 4).to_le_bytes());
+        }
+        c.extend([0x6a, 0x00, 0xff, 0x15]); // push 0; call [ExitProcess]
+        c.extend(slot(0).to_le_bytes());
+        c.resize(0x100, 0x90);
+        c.extend([0x53, 0x5b, 0xc3]); // A: push ebx; pop ebx; B: ret
+        let mut m = machine_with(&c, &["ExitProcess"], &Selection::none());
+        let dir = std::env::temp_dir().join(format!("rl-capture-shared-ret-{}", std::process::id()));
+        install(&mut m.uc, Config { targets: vec![A, B], n: 8, dir }).unwrap();
+        assert!((0..100).any(|_| m.step(0).unwrap().is_some()), "exits");
+        let c = m.uc.get_data().capture.as_ref().unwrap();
+        assert_eq!((c.calls(A), c.fixtures(A).len()), (3, 3));
+        assert_eq!((c.calls(B), c.fixtures(B).len()), (3, 3));
+        assert!(!c.recording() && c.mem_hooks.is_empty());
+        let (a, b) = (&c.fixtures(A)[0], &c.fixtures(B)[0]);
+        assert_eq!((a.exit, a.exit_eip), (b.exit, b.exit_eip));
+        assert_eq!(a.entry.esp, b.entry.esp);
+    }
+
+    /// E is a shared epilogue entered by a jump (`0x445f27` in the exe): `[esp]` holds a saved
+    /// register, not a return address, so its recording never ends. Later calls from the same
+    /// ESP are still counted (before P2-06c an ESP check hid them).
+    #[test]
+    fn calls_after_a_recording_that_never_returns_are_counted() {
+        const A: u32 = 0x401100;
+        const E: u32 = 0x401103;
+        let mut c = Vec::new();
+        for _ in 0..3 {
+            c.push(0xe8); // call A
+            c.extend(A.wrapping_sub(0x401000 + c.len() as u32 + 4).to_le_bytes());
+        }
+        c.extend([0x6a, 0x00, 0xff, 0x15]); // push 0; call [ExitProcess]
+        c.extend(slot(0).to_le_bytes());
+        c.resize(0x100, 0x90);
+        c.extend([0x53, 0xeb, 0x00, 0x5b, 0xc3]); // A: push ebx; jmp E; E: pop ebx; ret
+        let mut m = machine_with(&c, &["ExitProcess"], &Selection::none());
+        let dir = std::env::temp_dir().join(format!("rl-capture-epilogue-{}", std::process::id()));
+        install(&mut m.uc, Config { targets: vec![E], n: 8, dir }).unwrap();
+        assert!((0..100).any(|_| m.step(0).unwrap().is_some()), "exits");
+        let c = m.uc.get_data().capture.as_ref().unwrap();
+        assert_eq!((c.calls(E), c.fixtures(E).len()), (3, 0));
     }
 
     /// Adding and removing the memory hooks stops the CPU, but within a step: replayed input is
