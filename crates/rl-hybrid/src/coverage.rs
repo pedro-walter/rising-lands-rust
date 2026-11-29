@@ -89,4 +89,20 @@ mod tests {
         assert_eq!(c.csv(), "block,size,count\n0x401000,12,3\n0x402000,5,1\n");
         c.blocks.clear();
     }
+
+    #[test]
+    fn write_creates_parent_dirs_and_lists_blocks_in_address_order() {
+        let dir = std::env::temp_dir().join(format!("rl-coverage-test-{}", std::process::id()));
+        let out = dir.join("nested").join("out.csv");
+        let mut blocks = HashMap::new();
+        blocks.insert(0x402000, (8, 3));
+        blocks.insert(0x401000, (16, 1));
+        let c = Coverage { out: out.clone(), blocks };
+        c.write().unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "block,size,count\n0x401000,16,1\n0x402000,8,3\n");
+        // Dropping rewrites the file; an empty path is skipped.
+        drop(c);
+        drop(Coverage { out: PathBuf::new(), blocks: HashMap::new() });
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

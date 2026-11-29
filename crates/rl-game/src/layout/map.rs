@@ -1,6 +1,6 @@
-//! Map and view globals.
+//! Map, terrain and view globals.
 
-use rl_mem::{Array, Global};
+use rl_mem::{Array, Global, Mem, view};
 
 /// Map width in tiles (`docs/re/DEBUG.md`).
 pub const MAP_WIDTH: Global<u16> = Global::new(0x497168);
@@ -9,6 +9,7 @@ pub const MAP_HEIGHT: Global<u16> = Global::new(0x49716a);
 /// Pointer to one `u16` per tile (a terrain image index), indexed `y << 8 | x`.
 pub const TILE_IMAGES_PTR: Global<u32> = Global::new(0x507d70);
 /// Pointer to one byte per tile (a terrain class; `0xfd` is special), indexed `y << 8 | x`.
+/// [`TERRAIN_MARKERS`] are the classes that count as connectable terrain.
 pub const TILE_CLASS_PTR: Global<u32> = Global::new(0x507d74);
 /// Pointer to one flag byte per tile.
 pub const TILE_FLAGS_PTR: Global<u32> = Global::new(0x507da8);
@@ -16,6 +17,10 @@ pub const TILE_FLAGS_PTR: Global<u32> = Global::new(0x507da8);
 pub const TILE_OCCUPANT_PTR: Global<u32> = Global::new(0x4e0f38);
 /// Pointer to one byte per tile used by the flood fill (`0x43e464`).
 pub const FILL_MAP_PTR: Global<u32> = Global::new(0x4e156c);
+
+/// The two terrain class bytes that mark connectable terrain. Entry 1 is also compared with the
+/// class under the view centre (`0x426799`).
+pub const TERRAIN_MARKERS: Array<u8> = Array::new(0x495bf8, 2);
 
 /// The view origin, in tiles.
 pub const VIEW_X: Global<u16> = Global::new(0x508720);
@@ -32,3 +37,44 @@ pub const SCROLL_Y: Global<u16> = Global::new(0x5099aa);
 pub const FILL_QUEUE: Array<u16> = Array::new(0x4e0732, 0x400);
 /// The four neighbour steps of the flood fill: `(dx, dy)` as two `i32`, 0x20 bytes apart.
 pub const NEIGHBOUR_STEPS: u32 = 0x496310;
+
+/// The limits used when initialising [`VIEW_RECT`].
+pub const VIEW_LIMIT_0: Global<u16> = Global::new(0x49a018);
+pub const VIEW_LIMIT_1: Global<u16> = Global::new(0x49a01a);
+
+view! {
+    /// Four coordinates describing the current map view.
+    pub ViewRect @ 0x49a01c, stride 8 {
+        coord_0: u16 @ 0x0,
+        coord_1: u16 @ 0x2,
+        coord_2: u16 @ 0x4,
+        coord_3: u16 @ 0x6,
+    }
+}
+
+/// Saved copy of [`VIEW_RECT`].
+pub const SAVED_VIEW_RECT: ViewRect = ViewRect::from_addr(0x49a02c);
+/// The current view rectangle.
+pub const VIEW_RECT: ViewRect = ViewRect::from_addr(0x49a01c);
+
+/// Number of entries in the table at [`MAP_ENTRIES_PTR`].
+pub const MAP_ENTRY_COUNT: Global<u16> = Global::new(0x495bc4);
+/// Pointer to the four-byte map entries cleared by `0x40fa38`.
+pub const MAP_ENTRIES_PTR: Global<u32> = Global::new(0x49a050);
+
+view! {
+    /// A four-byte map entry. The three writes are known; the field roles are not.
+    pub MapEntry, stride 4 {
+        value: u16 @ 0x0,
+        byte_2: u8 @ 0x2,
+        byte_3: u8 @ 0x3,
+    }
+}
+
+/// Map entry `index` in the table at [`MAP_ENTRIES_PTR`].
+pub fn map_entry<M: Mem + ?Sized>(m: &M, index: u32) -> MapEntry {
+    MapEntry::from_addr(MAP_ENTRIES_PTR.get(m)).offset(index as i32)
+}
+
+/// A record field copied to [`RECORD_FIELD`] by `0x418590`.
+pub const RECORD_FIELD: Global<u32> = Global::new(0x508f6c);

@@ -13,3 +13,20 @@ pub fn kind(ctx: &mut Ctx, slot: u16) -> (u32, u32) {
     let kind = unit(ctx, slot as u32).kind(ctx);
     ((table & !0xff) | kind as u32, flags::shl32(slot as u32 * (Unit::STRIDE / 4), 2))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::port::testing::FlatBackend;
+
+    #[test]
+    fn kind_returns_the_table_pointer_high_bytes_and_the_type() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        UNITS_PTR.set(&mut ctx, 0x0062_1234);
+        unit(&ctx, 2).set_kind(&mut ctx, 9);
+        let (eax, fl) = kind(&mut ctx, 2);
+        assert_eq!(eax, 0x0062_1209);
+        assert_eq!(fl, flags::shl32(2 * 0x45, 2));
+    }
+}
