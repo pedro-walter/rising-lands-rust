@@ -27,10 +27,16 @@ pub const fn stock(clan: u32, kind: u32) -> StockEntry {
 }
 
 view! {
-    /// Per-clan storage figures: three words per clan, 100 at the start. `docs/re/THIEF.md`.
+    /// Per-clan storage figures, 6 bytes per clan. `docs/re/THIEF.md`; field roles from
+    /// `0x4235bd` (`economy::storage::spend`), which divides by `count` then by `capacity`.
     pub Storage @ 0x4dfb2c, stride 6, count 4 {
-        /// The words: storage count and a per-storage capacity figure (which word is which is
-        /// *unverified*).
-        words: [u16; 3] @ 0x0,
+        /// Number of storage buildings.
+        count: u16 @ 0x0,
+        /// What one storage holds (100 at the start).
+        capacity: u16 @ 0x2,
+        /// Stored food plus stone (amount minus theft floor) per storage, in sevenths of
+        /// `capacity` (0-7 while within capacity):
+        /// set by `0x4235bd` after spending.
+        fill: u8 @ 0x4,
     }
 }

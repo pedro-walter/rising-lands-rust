@@ -104,7 +104,10 @@ Success runs, in this order:
    of the code harvest deposits (`FUN_004678f2`) add to the current stock only, while spending subtracts from both
    (`FUN_0046792c`), so `w` acts as a floor: **the starting stock cannot be stolen until it has been spent**, and
    after a theft that took more than `w`, `w` becomes 0.
-3. The victim loses `stolen` (`FUN_004235bd` → `FUN_0046792c`, floored at 0).
+3. The victim loses `stolen` (`FUN_004235bd` → `FUN_0046792c`, floored at 0). `FUN_004235bd` then, if the
+   victim has storages, sets the fill byte at `0x4dfb2c + clan*6 + 4` to `(food + stone above w) / count * 7 /
+   capacity`, which suggests `amount - w` is what lies in the storages; metal scraps do not count (P2-07 port, from the
+   code; not checked in play).
 4. The thief's clan gains `stolen` through `FUN_0042340f` into a storage found by `FUN_00461222(clan, type 3)`, capped by
    that clan's storage capacity (words at `0x4dfb2c + clan*6`: storage count and a per-storage figure, 100 at the start;
    the product is the limit shared by the three resources). The excess is lost. **If the thief's clan has no storage at

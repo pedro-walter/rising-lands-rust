@@ -67,6 +67,9 @@ pub struct Port {
     /// [`guard`] of the first [`GUARD_LEN`] bytes of the original. The hook is not installed
     /// when the code there differs (another build of the exe, or patched code).
     pub check: Option<u32>,
+    /// Registers (`"ebx"`, `"eflags"`) the original leaves changed, that no caller reads, and
+    /// that this port does not reproduce (`clobbers = "..."` in `#[port]`). The difftest skips them.
+    pub clobbers: &'static [&'static str],
     /// Reads the inputs from `Regs` and the stack, runs the Rust fn, writes the outputs.
     pub call: fn(&mut Ctx<'_>, &mut Regs),
 }
@@ -82,7 +85,20 @@ pub fn find(addr: u32) -> Option<&'static Port> {
 
 /// Converts a register or stack slot to an argument type (truncating, as reading `al`/`ax` does).
 pub trait FromReg {
+    /// Bytes read from a stack slot for this type (the difftest flags reads the original did not
+    /// make, so a byte argument must not read the whole slot).
+    const BYTES: u32 = 4;
     fn from_reg(v: u32) -> Self;
+}
+
+/// The stack slot at `addr`, zero-extended from [`FromReg::BYTES`] bytes (for `#[port]` wrappers,
+/// which then convert it with [`FromReg::from_reg`]).
+pub fn read_stack<T: FromReg>(m: &(impl Mem + ?Sized), addr: u32) -> u32 {
+    match T::BYTES {
+        1 => m.rd8(addr) as u32,
+        2 => m.rd16(addr) as u32,
+        _ => m.rd32(addr),
+    }
 }
 
 /// Converts a result to a register value: unsigned types zero-extend, signed ones sign-extend.
@@ -98,6 +114,7 @@ pub trait IntoReg64 {
 macro_rules! reg_int {
     ($($t:ty => $wide:ty),*) => {$(
         impl FromReg for $t {
+            const BYTES: u32 = size_of::<$t>() as u32;
             fn from_reg(v: u32) -> Self {
                 v as $t
             }
@@ -305,6 +322,57 @@ impl Selection {
                 Item::Name(n) => n.clone(),
             })
             .collect()
+    }
+}
+
+/// A [`Backend`] over [`rl_mem::Flat`] for unit tests of ports: every port is native, guest
+/// calls fail, the host services work on an empty temporary directory.
+pub mod testing {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct FlatBackend {
+        pub mem: rl_mem::Flat,
+        heap: rl_host::heap::Heap,
+        vfs: Option<rl_host::vfs::Vfs>,
+        ini: rl_host::ini::IniCache,
+    }
+
+    impl FlatBackend {
+        pub fn new(mem: rl_mem::Flat) -> FlatBackend {
+            FlatBackend { mem, ..Default::default() }
+        }
+
+        /// A context as if a port had been entered with ESP near the top of the guest stack.
+        pub fn ctx(&mut self) -> Ctx<'_> {
+            Ctx::new(self, rl_mem::STACK_TOP - 0x100)
+        }
+    }
+
+    impl Mem for FlatBackend {
+        fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+            self.mem.rd_bytes(addr, out);
+        }
+        fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+            self.mem.wr_bytes(addr, data);
+        }
+    }
+
+    impl Backend for FlatBackend {
+        fn host(&mut self) -> rl_host::Services<'_> {
+            let d = std::env::temp_dir();
+            let vfs = self.vfs.get_or_insert_with(|| rl_host::vfs::Vfs::new(d.clone(), d.clone(), d));
+            rl_host::Services { heap: &mut self.heap, vfs, ini: &mut self.ini }
+        }
+        fn rules(&self) -> Rules {
+            Rules::default()
+        }
+        fn native(&self, addr: u32) -> Option<&'static Port> {
+            find(addr)
+        }
+        fn call_guest(&mut self, addr: u32, _regs: &mut Regs, _stack: &[u32]) -> Result<(), String> {
+            Err(format!("no guest code in a FlatBackend ({addr:#x})"))
+        }
     }
 }
 

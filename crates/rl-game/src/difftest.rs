@@ -395,7 +395,8 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
     let want_regs = regs_array(&fx.exit);
     let got_regs = regs_array(&regs);
     for (k, name) in REG_NAMES.iter().enumerate() {
-        if want_regs[k] != got_regs[k] && !opts.clobber_ok.iter().any(|c| c == name) {
+        let excused = opts.clobber_ok.iter().any(|c| c == name) || port.clobbers.contains(name);
+        if want_regs[k] != got_regs[k] && !excused {
             rep.regs.push((name, want_regs[k], got_regs[k]));
         }
     }

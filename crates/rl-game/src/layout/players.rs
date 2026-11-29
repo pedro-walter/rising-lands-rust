@@ -16,7 +16,8 @@ view! {
     pub Player, stride 0x14 {
         /// [`CONTROLLER_NONE`], [`CONTROLLER_HUMAN`] or [`CONTROLLER_AI`].
         controller: u8 @ 0x1,
-        /// Bit per allied clan. Width *unverified*.
+        /// Bit `b` set: this clan counts clan `b` as an ally (one-sided). `0x46d838` reads the
+        /// byte as the top byte of the dword at +3.
         ally_mask: u8 @ 0x6,
         /// `attitude[b]`: how much this clan likes clan `b`.
         attitude: [i16; 4] @ 0xc,
@@ -32,9 +33,25 @@ pub fn player<M: Mem + ?Sized>(m: &M, clan: u32) -> Player {
 pub const STEAL_COUNTER: Array<u8> = Array::new(0x4e19bc, 4);
 
 view! {
-    /// Attitude events, 22 records of 16 bytes: delta, applies-to-everyone flag, counter,
-    /// threshold (offsets and widths *unverified*). `docs/re/AI.md`.
+    /// Attitude events, 22 records of 16 bytes (`docs/re/AI.md`; widths from `0x475118`,
+    /// `diplomacy::grudge`).
     pub GrudgeEvent @ 0x497288, stride 16, count 22 {
-        raw: [u8; 16] @ 0x0,
+        /// Added to the attitude, which is then clamped to -50..=50.
+        delta: i32 @ 0x0,
+        /// 1: the event changes every ordered pair of clans 0-3, not just the two involved.
+        everyone: u8 @ 0x4,
+        /// Firings since the event last applied.
+        counter: u32 @ 0x8,
+        /// The event applies on the firing that brings `counter` to this (unsigned) value.
+        threshold: u32 @ 0xc,
+    }
+}
+
+view! {
+    /// Per-clan state, 16 bytes per clan (`clan_state` in `inventory/globals.csv`).
+    /// `docs/re/AI.md`.
+    pub ClanState @ 0x51a98c, stride 16, count 4 {
+        /// Non-zero once the clan is eliminated: grudges no longer involve it (`0x475118`).
+        eliminated: u8 @ 0x4,
     }
 }

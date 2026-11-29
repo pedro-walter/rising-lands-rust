@@ -157,7 +157,9 @@ python3 -c 'import capstone' 2>/dev/null || die "the inventory needs capstone: p
 
 # Pass 1: Ghidra's own functions. tools/inventory.py disassembles the exe, finds the entries Ghidra
 # missed (unreferenced code, code after inline data) and writes them to extra-entries.txt. Pass 2
-# creates those in memory (the project stays as analysed) and exports the C and the JSON again.
+# creates those in memory (the project stays as analysed), pushes the names and notes of
+# inventory/{functions,globals}.csv into the program (ImportNames.java, in memory too) and exports the
+# JSON, the C and the disassembly listing that `rl-tool slice` reads.
 say "exporting Ghidra's functions"
 headless "$project_dir/export.log" -process "${exe##*/}" -noanalysis -readOnly \
     -scriptPath "$repo/tools/ghidra" -postScript ExportInventory.java "$tmp/decomp0.json"
@@ -166,12 +168,16 @@ say "$(wc -l <"$tmp/extra-entries.txt") function entries found outside Ghidra's 
 say "exporting the decompilation and the inventory"
 headless "$project_dir/export.log" -process "${exe##*/}" -noanalysis -readOnly \
     -scriptPath "$repo/tools/ghidra" -postScript ExportInventory.java "$tmp/decomp.json" "$tmp/extra-entries.txt" \
-    -postScript ExportDecomp.java "$tmp/decomp.c"
+    -postScript ImportNames.java "$repo/inventory/functions.csv" "$repo/inventory/globals.csv" \
+    -postScript ExportDecomp.java "$tmp/decomp.c" -postScript ExportListing.java "$tmp/disasm.txt"
 grep -q '^// ==== ' "$tmp/decomp.c" 2>/dev/null || die "export produced nothing, see $project_dir/export.log"
+[[ -s $tmp/disasm.txt ]] || die "the listing export produced nothing, see $project_dir/export.log"
 mv "$tmp/decomp.c" "$local_dir/decomp.c"
 mv "$tmp/decomp.json" "$local_dir/decomp.json"
+mv "$tmp/disasm.txt" "$local_dir/disasm.txt"
 mv "$tmp/extra-entries.txt" "$local_dir/extra-entries.txt"
-say "wrote $local_dir/decomp.c and decomp.json ($(grep -c '^// ==== ' "$local_dir/decomp.c") functions)"
+say "wrote $local_dir/decomp.c, decomp.json and disasm.txt ($(grep -c '^// ==== ' "$local_dir/decomp.c") functions)"
+say "$(grep -o 'ImportNames: [^(]*' "$project_dir/export.log" | tail -1)"
 
 # The inventory: functions.csv, coverage.csv and the refs column of globals.csv.
 mkdir "$tmp/inv"

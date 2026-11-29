@@ -1,14 +1,18 @@
 # Porting guide (one P3 batch)
 
 Read this, `AGENTS.md` and your batch file. You do **not** need the full decompilation, the other RE
-docs or the other batches unless your batch notes say so.
+docs or the other batches unless your batch notes say so. The reference batch done by hand with this
+guide is P2-07 (`crates/rl-game/src/economy/`, `diplomacy.rs`, `players.rs`): copy its patterns.
 
 ## 0. Setup (once per machine)
 
 You need the player's `RISING.EXE` and extracted disc. Run `tools/setup-re.sh` (see `HOWTO.md`,
-section 10), which writes everything derived from the exe to `local/` (gitignored): the Ghidra project and
-`local/decomp.c`. Later batches add `local/decomp.json` (P2-02) and `local/fixtures/`. Paths come from
-`RL_INSTALL` (the `INSTALHD` folder) and `RL_DISC` (the extracted disc root).
+section 10), which writes everything derived from the exe to `local/` (gitignored): the Ghidra project,
+`local/decomp.c`, `local/disasm.txt` and `local/decomp.json`; capture adds `local/fixtures/`. Paths come
+from `RL_INSTALL` (the `INSTALHD` folder) and `RL_DISC` (the extracted disc root). In a worktree under a
+hidden directory (`.claude/worktrees/...`) Ghidra refuses `local/`: set `RL_LOCAL` to a folder outside it
+(or to the main checkout's `local/`); `rl-tool slice` reads `RL_LOCAL` too. Keep `RL_INSTALL` set: the
+slice then prints each function's `check` value.
 
 ## 1. Claim
 
@@ -20,54 +24,80 @@ section 10), which writes everything derived from the exe to `local/` (gitignore
 ## 2. Read only your functions
 
 ```
-cargo run -q -p rl-tool -- slice 0x46769d 0x4678f2 ...     # Ghidra C + disassembly, symbols applied
-cargo run -q -p rl-tool -- slice --callers 0x46769d        # who calls it (to guess its purpose)
+cargo run -q -p rl-tool -- slice 0x46769d 0x4678f2 ...     # inventory row, Ghidra C, disassembly
+cargo run -q -p rl-tool -- slice --callers 0x46769d        # the call sites in its callers instead
+cargo run -q -p rl-tool -- slice --asm-only 0x467666       # e.g. a fragment it jumps into
 ```
 
-The slice already replaces known addresses with names from `functions.csv` (`name`) and
-`inventory/globals.csv`. Prefer reading the **disassembly** when the Ghidra C is noisy (Watcom register
-calls produce `extraout_ECX` and similar artefacts). The `abi` column says which registers are inputs
-and outputs.
+Per function the slice prints a header (status, batch, `abi`, `pop`, `clobbers`, `abi_notes`, size,
+`check`, callees, callers, globals read and written, notes), then the C without variable declarations
+(`--full` keeps them) and the disassembly of the function's `ranges`. Known addresses are replaced by
+names from `functions.csv` and `globals.csv` (`stockpile+0x2` = 2 bytes into the `stockpile` global).
+Prefer the **disassembly**: the Watcom register convention makes Ghidra's C unreliable (`in_EAX`,
+`unaff_EBX`, `extraout_ECX`, wrong parameter lists, `CONCAT` noise), and the exact widths and flags are only
+there.
 
 ## 3. Write the Rust
 
-* Put it in `crates/rl-game/src/<subsystem>/`. Pick the subsystem from the notes and callers, use
-  `misc/` if unsure, and record it in the CSV `rust` column (`economy::stock::take`).
-* One Rust fn per guest function, with the attribute and a doc comment:
+* Put it in `crates/rl-game/src/<subsystem>/` (or `<subsystem>.rs`). Pick the subsystem from the notes and
+  callers, use `misc/` if unsure, and record it in the CSV `rust` column (`economy::stock::take`).
+* One Rust fn per guest function, with the attribute and a doc comment (`economy/stock.rs`):
 
 ```rust
-/// Removes `amount` of `kind` from `clan`'s stockpile, floored at 0; also lowers the
-/// theft floor `w` (see docs/re/THIEF.md). Guest `0x46792c`.
-#[port(0x46792c, abi = "eax=clan:u8, edx=kind:u8, ebx=amount:u16 -> eax")]
-pub fn take(ctx: &mut Ctx, clan: u8, kind: u8, amount: u16) -> u32 { ... }
+/// Guest `0x46792c`: takes `amount` from the stock of `kind` for `clan`, then from its theft
+/// floor, each floored at 0.
+#[port(0x46792c, abi = "eax=kind:u8, edx=amount:u16, ebx=clan:u16", check = 0x656a_a105, clobbers = "eax, ebx, eflags")]
+pub fn take(ctx: &mut Ctx, kind: u8, amount: u16, clan: u16) { ... }
 ```
 
+* **The attribute** (grammar in `crates/rl-port-macros/src/lib.rs`):
+  * `abi`: the inputs and outputs of the inventory's `abi` column, typed by the width the code really
+    uses (`and eax, 0xff` → `u8`, `mov ax, bx` → `u16`). Read the disassembly to get the widths right,
+    not Ghidra's parameter list (for `0x46792c` it shows two parameters; the code takes kind in AL,
+    amount in DX and clan in BX).
+  * `check`: the value in the slice header (the hook is not installed on another exe).
+  * `clobbers`: the inventory's `clobbers` column plus `eflags`. No caller reads them (`docs/HYBRID.md`
+    §3), so a port need not reproduce them; the difftest skips them for that port. Don't excuse
+    anything else, and don't use `--clobber-ok` for it.
+  * Outputs must be exact in all 32 bits. When the original returns a byte or word in a register whose
+    other bits are left over (`mov al, ...` after EAX held something else), take and return the whole
+    register (`eax -> eax`, `u32`) and add a clean Rust fn next to it for Rust callers:
+    `players::controller_reg` / `controller`, `diplomacy::allied_reg` / `allied`. Zero-extended results
+    are returned as unsigned types (`attitude_bits -> u16`); a signed return type would sign-extend.
 * **Behaviour must be exact**, including original bugs. Keep the widths (`u8`/`u16` wrap, sign
-  extension, `idiv` rounding toward zero, `sar` vs `shr`) and the order of side effects: writes to
-  memory, calls, RNG draws. If you want to fix something, don't change the default path: add
-  `if ctx.rules().has(Fix::C03) { ... }` and list it in `docs/FIXES.md`.
+  extension, `idiv` rounding toward zero, `sar` vs `shr`, signed `jg` vs unsigned `ja`, a check that is
+  `> 4` rather than `>= 4`) and the order of side effects: writes to memory (a store right after its own
+  reads), calls, RNG draws. A divide error in the original becomes a panic (`economy::storage::spend`).
+  If you want to fix something, don't change the default path: add `if ctx.rules().has(Fix::C03) { ... }`
+  and list it in `docs/FIXES.md`.
 * Use typed views from `rl-game/src/layout/` for records and globals. Add any new field or global you
-  identify to the layout **and** to `inventory/globals.csv`.
-* Calls to other game functions go through their Rust names, which are always native in bottom-up mode.
-  Calls to CRT routines go to `rl_game::crt`. Calls to imports (file, sound, screen) go to `ctx.host()`
-  services.
+  identify to the layout **and** to `inventory/globals.csv`; drop an *unverified* mark once the code
+  confirms the offset and width.
+* Calls to other game functions: call their Rust fns directly (`stock::take(ctx, ...)` inside
+  `storage::spend`); in bottom-up order they are all ported. A tail `jmp` into a **retired fragment**
+  (the planner notes "jumps into fragment X") is part of your function: port its code inline.
+  Calls to CRT routines (`0x48d3c8` and up) and to functions that are not ported yet go through
+  `ctx.call(addr, Regs { .. }, &[stack args])` until they are (there is no `rl_game::crt` yet, P3-CRT).
+  Calls to imports (file, sound, screen) go to `ctx.host()` services.
 * Never read host time, host RNG or the host filesystem directly. Use `ctx.host()`.
 * Jump tables / switch statements: one `match` per table. Keep case values in hex, as in the disassembly.
 * No assembly or decompiler output in comments. Write what the code does in your own words, and add
   addresses where they help.
 * x87 code: use `f64` and keep the operation order. If the difftest shows bit differences, use
-  `rl_mem::x87` helpers (80-bit). Note it in the batch result.
+  `rl_mem::x86::F80` (80-bit). Note it in the batch result.
 
 ## 4. Name things
 
 Give each function a `name` in the CSV (snake_case, subsystem-qualified: `economy_stock_take`) and a
-one-line `notes`. Name every global you understood in `globals.csv`. These names flow back into the
-Ghidra project (`tools/ghidra/ImportNames.java`), so every later slice gets easier to read.
+one-line `notes` in your own words (replace the v0 snippet). Name every global you understood in
+`globals.csv`. `tools/setup-re.sh` pushes these names into the Ghidra export
+(`tools/ghidra/ImportNames.java`); rerun it after merging so every later slice is easier to read.
 
 ## 5. Test
 
-1. `cargo test -p rl-game`. Add a unit test on a synthetic `Flat` memory wherever the logic is non-trivial
-   and the test needs no game data.
+1. `cargo test -p rl-game`. Add a unit test wherever the logic is non-trivial and the test needs no game
+   data: `rl_game::port::testing::FlatBackend::default()` gives a `Ctx` over synthetic `Flat` memory
+   (`economy/storage.rs`, `diplomacy.rs`).
 2. **Difftest** every function (needs the local exe and fixtures):
    ```
    cargo build --release -p rising-lands -p rl-tool
@@ -75,20 +105,21 @@ Ghidra project (`tools/ghidra/ImportNames.java`), so every later slice gets easi
    target/release/rl-tool difftest 0x46769d 0x4678f2 ...
    ```
    Capture runs the game headless with every port off (`RL_NATIVE=none`), caches each scenario's run in
-   `local/capture/` and writes up to 64 calls per function to `local/fixtures/<addr>/<n>.bin`. The
-   difftest compares every register, EIP and the memory written; stack bytes below the returned ESP are
-   residue and are not compared. A register the original clobbers that no caller reads may be excused
-   with `--clobber-ok edx` (say so in the Result). It must pass for every captured call. If a function is never called in the standard scenarios, either
-   add a scenario (`scenarios/*.script`) that reaches it, or mark the row `ported` with note
-   `unverified: <why>`. Reviewers treat those as debt.
-3. **Lockstep smoke**: `target/release/rl-tool replay m01-5min` (every port on) must match the recorded
-   state hashes (`scenarios/m01-5min.hashes`). Run the scenario that exercises your subsystem too (see
-   `scenarios/README.md`); on a divergence `rl-tool replay --bisect NAME` names the port and the bytes.
+   `local/capture/` and writes up to 64 calls per function to `local/fixtures/<addr>/<n>.bin` (P2-07: 13
+   functions over the 8 scenarios took 16 minutes). The difftest compares every register except
+   the port's `clobbers`, EIP and the memory written; stack bytes below the returned ESP are residue and
+   are not compared. It must pass for every captured call. A function with no fixture is never called in
+   the standard scenarios: either add a scenario (`scenarios/*.script`) that reaches it, or mark the row
+   `ported` with note `unverified: <why>`. Reviewers treat those as debt.
+3. **Lockstep**: `target/release/rl-tool replay all` (every port on) must match every scenario's recorded
+   state hashes. On a divergence `rl-tool replay --bisect NAME` names the port and the bytes.
 
 ## 6. Finish
 
-* CSV rows → `ported`. They become `verified` when a lockstep scenario that runs them passes (by hand for
-  now: `rl-tool coverage` shows which scenarios run a function, there is no `--mark-verified` yet).
+* CSV rows → `ported` when the difftest passes. They become `verified` when a lockstep scenario that runs
+  them passes (by hand for now: `target/release/rl-tool coverage all` writes
+  `local/replay/coverage-functions.csv` with the scenarios that run each function; there is no
+  `--mark-verified` yet). A function no scenario runs stays `ported`.
 * Fill in the batch file's **Result** section in a few lines: names, globals, surprises, anything the next
   wave should know, unverified functions.
 * If you learned something about game rules, add it to the right `docs/re/*.md`. Keep it short and

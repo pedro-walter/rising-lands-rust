@@ -16,7 +16,8 @@
 //!   order. `loc` is a 32-bit register (`eax ebx ecx edx esi edi ebp`) or `stackN`, the N-th
 //!   4-byte slot above the return address (`[esp+4+4N]` at entry). A `name` or `type`, when
 //!   given, must match the Rust parameter; the value is converted with `rl_game::port::FromReg`
-//!   (truncating, like reading `al` or `ax`).
+//!   (truncating, like reading `al` or `ax`). A stack slot is read only as wide as the type
+//!   (`stack0=clan:u8` reads one byte, as `mov al, [esp+4]` does).
 //! * An output is a 32-bit register, a low part (`al bl cl dl ax bx cx dx si di bp`: only those
 //!   bits change), `edx:eax` (a 64-bit value) or `flags` (the status bits CF PF AF ZF SF OF;
 //!   the others are kept). One output: the Rust function returns that value. Several: it
@@ -32,6 +33,10 @@
 //! * `check = EXPR`: a `u32` that must equal `rl_game::port::guard` of the first
 //!   `rl_game::port::GUARD_LEN` bytes at the address, or the hook is not installed (a different
 //!   executable, or code patched there).
+//! * `clobbers = "ebx, eflags"`: registers the original leaves changed that no caller reads
+//!   (the inventory's `clobbers` column; `eflags` for the status flags, which no caller reads
+//!   after a call, `docs/HYBRID.md` §3) and that the port does not reproduce. The wrapper leaves
+//!   them as they were at entry and the difftest does not compare them.
 
 use proc_macro::TokenStream;
 use proc_macro2::Span;
@@ -52,12 +57,13 @@ struct Args {
     abi: Option<LitStr>,
     pop: Option<LitInt>,
     check: Option<Expr>,
+    clobbers: Option<LitStr>,
 }
 
 impl Parse for Args {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let addr: LitInt = input.parse()?;
-        let mut args = Args { addr, abi: None, pop: None, check: None };
+        let mut args = Args { addr, abi: None, pop: None, check: None, clobbers: None };
         while !input.is_empty() {
             input.parse::<Token![,]>()?;
             if input.is_empty() {
@@ -69,6 +75,7 @@ impl Parse for Args {
                 "abi" => args.abi = Some(input.parse()?),
                 "pop" => args.pop = Some(input.parse()?),
                 "check" => args.check = Some(input.parse()?),
+                "clobbers" => args.clobbers = Some(input.parse()?),
                 k => return Err(syn::Error::new(key.span(), format!("unknown port argument `{k}`"))),
             }
         }
@@ -217,7 +224,7 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
             In::Stack(n) => {
                 stack_args = stack_args.max(n + 1);
                 let off = 4 + 4 * n;
-                quote!(::rl_game::port::Mem::rd32(&*ctx, regs.esp.wrapping_add(#off)))
+                quote!(::rl_game::port::read_stack::<#ty>(&*ctx, regs.esp.wrapping_add(#off)))
             }
         };
         reads.push(quote!(let #v: #ty = ::rl_game::port::FromReg::from_reg(#src);));
@@ -270,6 +277,25 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
         Some(e) => quote!(::core::option::Option::Some(#e)),
         None => quote!(::core::option::Option::None),
     };
+    let clobbers = match &args.clobbers {
+        Some(c) => {
+            const OK: [&str; 8] = ["eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "eflags"];
+            let v: Vec<String> = c.value().split([',', ' ']).filter(|r| !r.is_empty()).map(str::to_string).collect();
+            if let Some(bad) = v.iter().find(|r| !OK.contains(&r.as_str())) {
+                return Err(syn::Error::new(c.span(), format!("`{bad}` is not a register (eax..ebp, eflags)")));
+            }
+            let covers = |o: &Out, r: &str| match o {
+                Out::Reg(f, _) => *f == r,
+                Out::Wide => r == "eax" || r == "edx",
+                Out::Flags => r == "eflags",
+            };
+            if let Some(r) = v.iter().find(|r| outputs.iter().any(|o| covers(o, r))) {
+                return Err(syn::Error::new(c.span(), format!("`{r}` is both an output and a clobber")));
+            }
+            v
+        }
+        None => Vec::new(),
+    };
     let wrap = format_ident!("__port_wrap_{}", ident);
     let entry = format_ident!("__PORT_{}", ident.to_string().to_uppercase());
     let name = ident.to_string();
@@ -294,6 +320,7 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
             abi: #abi,
             pop: #pop,
             check: #check,
+            clobbers: &[#(#clobbers),*],
             call: #wrap,
         };
     })

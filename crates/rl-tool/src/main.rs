@@ -1,6 +1,7 @@
 mod difftest;
 mod disc;
 mod replay;
+mod slice;
 
 use rl_assets::{Palette, cmp::SpriteArchive, eta, lzs, pie};
 use std::{env, error::Error, fs, fs::File, io::BufWriter, path::Path, process::ExitCode};
@@ -28,6 +29,10 @@ usage:
                                          the ports to find the one that diverges
   rl-tool coverage [--native SEL] [NAME...|all]
                                          guest basic blocks run per game function (default SEL none)
+  rl-tool slice [--callers] [--asm-only] [--full] [--local DIR] ADDR|NAME...
+                                         a function's inventory row, Ghidra C and disassembly with
+                                         our names (from local/, or RL_LOCAL); --callers: the call
+                                         sites in its callers instead
   common: --scenarios DIR (scenarios), --work DIR (local/replay), -j N (parallel runs, default 4)";
 
 type Res<T = ()> = Result<T, Box<dyn Error>>;
@@ -38,6 +43,7 @@ fn main() -> ExitCode {
 
 fn run(a: &[String]) -> ExitCode {
     match a.first().map(String::as_str) {
+        Some("slice") => return finish(parse_slice(&a[1..]).and_then(|s| slice::cmd_slice(&s))),
         Some("capture") => return finish(parse_capture(&a[1..]).and_then(|c| difftest::cmd_capture(&c))),
         Some("difftest") => {
             return match parse_difftest(&a[1..]).and_then(|d| difftest::cmd_difftest(&d)) {
@@ -95,6 +101,34 @@ fn finish(r: Res) -> ExitCode {
 fn opt_value<'a>(a: &'a [String], i: &mut usize) -> Res<&'a str> {
     *i += 1;
     a.get(*i).map(String::as_str).ok_or_else(|| format!("{} needs a value", a[*i - 1]).into())
+}
+
+fn parse_slice(a: &[String]) -> Res<slice::SliceArgs> {
+    let mut s = slice::SliceArgs {
+        targets: Vec::new(),
+        callers: false,
+        asm_only: false,
+        full: false,
+        local: env::var_os("RL_LOCAL").map_or_else(|| "local".into(), Into::into),
+        functions: "inventory/functions.csv".into(),
+        globals: "inventory/globals.csv".into(),
+    };
+    let mut i = 0;
+    while i < a.len() {
+        match a[i].as_str() {
+            "--callers" => s.callers = true,
+            "--asm-only" => s.asm_only = true,
+            "--full" => s.full = true,
+            "--local" => s.local = opt_value(a, &mut i)?.into(),
+            o if o.starts_with("--") => return Err(format!("unknown option {o}").into()),
+            t => s.targets.push(t.to_string()),
+        }
+        i += 1;
+    }
+    if s.targets.is_empty() {
+        return Err("slice needs at least one address or name".into());
+    }
+    Ok(s)
 }
 
 fn parse_capture(a: &[String]) -> Res<difftest::CaptureArgs> {

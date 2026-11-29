@@ -55,6 +55,19 @@ def indirect_targets(r):
 def deps(r):
     return r['callees'].split() + indirect_targets(r)
 
+def flags(r, by):
+    """What the porting agent must know about a function's calls, for the batch table."""
+    out = []
+    for c in deps(r):
+        d = by.get(c, {})
+        if d.get('status') == 'retired' and 'fragment' in d.get('notes', ''):
+            out.append(f'jumps into fragment {c} (port its code inline)')
+        elif d.get('region') == 'crt' and d.get('status') not in DONE:
+            out.append(f'calls CRT {c} (guest call)')
+    if '=?' in r.get('indirect', ''):
+        out.append('unresolved indirect call')
+    return out
+
 def next_batches(rows, n, budget, any_order, write):
     by = {r['addr']: r for r in rows}
     done = {a for a, r in by.items() if r['status'] in DONE}
@@ -91,14 +104,15 @@ def next_batches(rows, n, budget, any_order, write):
                 f.write('Phase 3 porting batch. Follow docs/PORTING_GUIDE.md; nothing else needs reading unless a\n'
                         'note below points to it.\n\n')
                 f.write(f'* functions: {len(b)}, decompiled lines: {lines}\n')
-                f.write('* status: open\n* claimed by:\n\n')
+                f.write('* status: open\n* claimed by:\n')
+                f.write(f'* read: `cargo run -q -p rl-tool -- slice {" ".join(r["addr"] for r in b)}`\n\n')
                 f.write('| addr | size | lines | callers | abi | pop | clobbers | fp | imports | notes |\n'
                         '|---|---|---|---|---|---|---|---|---|---|\n')
                 for r in b:
                     abi_notes = r.get('abi_notes', '')
                     f.write(f'| `{r["addr"]}` | {r["size"]} | {r["lines"]} | {r["n_callers"]} | '
                             f'`{r.get("abi", "")}` | {r.get("pop", "")} | {r.get("clobbers", "")} | {r["fp"]} | '
-                            f'{r["imports"]} | {"; ".join(x for x in (abi_notes, r["notes"]) if x)} |\n')
+                            f'{r["imports"]} | {"; ".join(x for x in [abi_notes, *flags(r, by), r["notes"]] if x).replace("|", "\\\\|")} |\n')
                 f.write('\n## Result\n\n(filled in by the agent that finishes the batch: names given, globals found, '
                         'surprises, follow-ups)\n')
     if write:

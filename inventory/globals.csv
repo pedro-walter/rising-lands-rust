@@ -3,7 +3,7 @@ addr,size,name,type,notes,source,refs
 0x4965ae,0x514,unit_stats,26 x 0x32 records,"from RISING.INI; recruit time at +0; BLINDAGE byte at +0xb (never read, C01)",re/DEBUG.md re/FORMATS.md,r=26 w=1
 0x496fe4,1,campaign_mission,u8,"mission number, 1-based during play; --mission sets it to N-1 before winning mission 1",re/DEBUG.md re/AI.md,r=9 w=3
 0x497164,4,rng_seed,u32,Park-Miller 16807 mod 2^31-1 (0x4704dc); not saved (C11),re/THIEF.md,r=2 w=3
-0x497288,,grudge_events,22 x 16 bytes,"delta, applies-to-everyone flag, counter, threshold",re/AI.md,r=1 w=0
+0x497288,0x160,grudge_events,22 x 16 bytes,"+0 delta i32, +4 everyone flag u8, +8 counter u32, +0xc threshold u32 (0x475118)",re/AI.md,r=1 w=1
 0x498400,8,monster_group_kinds,u8[8],group value -> unit type,re/AI.md,r=1 w=0
 0x498464,4,research_item_counts,u8[4],"19, 20, 24, 18 per area",re/AI.md,r=3 w=0
 0x498468,,ai_attack_modes,0x18 bytes per mode,mode -> list of building groups,re/AI.md,r=1 w=0
@@ -11,7 +11,7 @@ addr,size,name,type,notes,source,refs
 0x498c24,,ai_build_templates,ptr[personality],build template tables,re/AI.md,r=2 w=0
 0x498cf4,,ai_unit_values,u16 per unit type,army strength values (ValeurUniteType),re/AI.md,r=16 w=0
 0x49a0c8,0x43a10,buildings,1000 x 0x114 records,"+2 tile (y<<8|x), +4 owner (200 = under construction), +5 state, +8 type, +0xa progress u16, +0x74 training active, +0x7a queue, +0x8c training progress",re/DEBUG.md,r=214 w=8
-0x4dfb2c,24,storage_capacity,u16[3] per clan (stride 6),storage count and per-storage capacity,re/THIEF.md,r=23 w=18
+0x4dfb2c,24,storage,6 bytes per clan,"+0 storage count u16, +2 capacity per storage u16, +4 fill level u8 in sevenths (0x4235bd)",re/THIEF.md,r=23 w=18
 0x4e061c,,objective_done_ticks,u16?,ticks on which objectives held; 100 -> end screen,re/OBJECTIVES.md,r=1 w=2
 0x4e19a0,4,units_ptr,ptr,"-> unit records 0x114 bytes, slot 0 unused; +0 owner, +1 type, +2 state, +8/+0x7c/+0x7e tile, +0xc0 steal target, +0xc4 steal kind",re/DEBUG.md re/THIEF.md,r=313 w=1
 0x4e19bc,4,steal_counter,u8[4],"per clan, 50 at map load; saved",re/THIEF.md,r=5 w=3
@@ -25,7 +25,7 @@ addr,size,name,type,notes,source,refs
 0x4e2ea8,0x80,stockpile,8-byte entries [clan*4+kind],"+0 theft floor w, +2 amount (cap 9999); kind 0 metal scraps, 1 food, 2 stone",re/DEBUG.md re/THIEF.md,r=18 w=7
 0x4e2f78,1,screen_id,u8,"current screen (0x12 in game, 0x13 end of mission)",re/DEBUG.md,r=4 w=4
 0x507d88,,fog_maps,ptr per clan?,bit 0x10 = not revealed,re/OBJECTIVES.md,r=14 w=1
-0x5080a8,4,players_ptr,ptr,"-> player records 0x14 bytes: +1 controller (0 none, 1 human, 2 AI), +6 ally mask, +0xc attitude i16[4]",re/AI.md,r=21 w=1
+0x5080a8,4,players_ptr,ptr,"-> player records 0x14 bytes: +1 controller (0 none, 1 human, 2 AI), +6 ally mask u8 (bit per clan, one-sided), +0xc attitude i16[4]",re/AI.md,r=21 w=1
 0x5080f4,64,research_state,16 bytes per clan,"+0..3 level per area, +4 current area, +8 progress (double)",re/AI.md,r=10 w=1
 0x508174,,lab_workers,,reset by tech theft,re/AI.md,r=2 w=3
 0x50817c,360,research_agriculture,30 x 12 bytes,MISSION at +5,re/DEBUG.md,r=13 w=1
@@ -41,5 +41,5 @@ addr,size,name,type,notes,source,refs
 0x50c614,4000,zones,400 x 10 bytes,"u16 x1, y1, x2, y2, spare",re/OBJECTIVES.md,r=5 w=3
 0x514910,,ai_script_nodes,0x14-byte records,behaviour-tree interpreter (0x47d314),re/AI.md,r=6 w=0
 0x51a720,,ai_script_entry,u16 per command,filled at startup (indirect dispatch),re/AI.md,r=5 w=2
-0x51a98c,64,ai_area_weights,16 bytes per clan,+5..+8 cumulative research weights,re/AI.md,r=16 w=9
+0x51a98c,64,clan_state,16 bytes per clan,+4 eliminated u8 (0x475118); +5..+8 cumulative research weights,re/AI.md,r=16 w=9
 0x522000,,sound_bank_p,struct,unit sounds bank (P),re/EMULATION.md,r=3 w=1

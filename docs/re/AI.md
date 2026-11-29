@@ -172,7 +172,8 @@ sanctuary, storage and homes are not in any list: the AI raids support buildings
 * `allied(a, b)` (`FUN_0046d838`) reads a bit in **a's own** mask (`record + 6`), so it is one-sided. Every clan has its
   own bit set in its own mask. Command 0x1d (`FUN_004637e0`) toggles the human's own bit for another clan with no
   question asked; command 0x26 (`FUN_0046d927`) sets both directions and fires grudge event 16 (+5 each). Attacking an
-  ally clears both directions (`FUN_0046d8cb`).
+  ally clears both directions (`FUN_0046d8cb`). It answers true for `a == b` without reading the mask, and
+  false for a clan above 4; clan 4 passes the range check (P2-07 port, from the code).
 * An objective of type 5 ("eliminate every enemy clan", `FUN_00458606`) is satisfied when every clan that is **not
   allied with you** (your own mask) has no units and no buildings. The manual says the same ("an enemy clan is one you
   have no alliance with"). Other objective types do not look at alliances.

@@ -1,0 +1,56 @@
+//! Storage buildings ([`crate::layout::economy::Storage`]). `docs/re/THIEF.md`.
+
+use crate::economy::stock;
+use crate::layout::economy::Storage;
+use crate::port::{Ctx, port};
+
+/// Guest `0x4235bd`: spends `amount` of `kind` for `clan` ([`stock::take`]), then, if the clan
+/// has storages, sets their [`Storage::fill`] to `(stored food + stone) / count * 7 / capacity`
+/// (both divisions truncate; the sum wraps at 16 bits; only the low byte is stored).
+///
+/// A theft takes the goods through here (`docs/re/THIEF.md`). A zero `capacity` with storages is a
+/// divide error in the original; here it panics.
+#[port(
+    0x4235bd,
+    abi = "eax=kind:u8, edx=amount:u16, ebx=clan:u8",
+    check = 0x6a28_8bcf,
+    clobbers = "eax, edx, ebx, eflags"
+)]
+pub fn spend(ctx: &mut Ctx, kind: u8, amount: u16, clan: u8) {
+    stock::take(ctx, kind, amount, clan as u16);
+    let s = Storage::at(clan as u32);
+    let count = s.count(ctx);
+    if count == 0 {
+        return;
+    }
+    let [_, food, stone] = stock::available(ctx, clan);
+    let per_storage = food.wrapping_add(stone) / count;
+    let fill = (per_storage as u32 * 7).checked_div(s.capacity(ctx) as u32).expect("divide error (as the original)");
+    s.set_fill(ctx, fill as u8);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::economy::{FOOD, STONE, stock as entry};
+    use crate::port::testing::FlatBackend;
+
+    #[test]
+    fn spending_updates_the_fill_level() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        let s = Storage::at(1);
+        s.set_count(&mut ctx, 2);
+        s.set_capacity(&mut ctx, 100);
+        entry(1, FOOD).set_amount(&mut ctx, 130);
+        entry(1, FOOD).set_theft_floor(&mut ctx, 30);
+        entry(1, STONE).set_amount(&mut ctx, 60);
+        spend(&mut ctx, FOOD as u8, 10, 1);
+        // food 120 - floor 20 = 100, stone 60: 160 / 2 storages = 80, 80 * 7 / 100 = 5.
+        assert_eq!(s.fill(&ctx), 5);
+        s.set_count(&mut ctx, 0);
+        s.set_fill(&mut ctx, 0xee);
+        spend(&mut ctx, STONE as u8, 1, 1);
+        assert_eq!((s.fill(&ctx), entry(1, STONE).amount(&ctx)), (0xee, 59), "no storages: fill untouched");
+    }
+}

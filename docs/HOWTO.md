@@ -163,8 +163,10 @@ RL_INSTALL=/path/to/INSTALHD tools/setup-re.sh
 ```
 
 It checks the exe's SHA-1, downloads Ghidra 12.1.4 and a Temurin JDK 21 (pinned, checksums verified),
-imports and analyses the exe, writes the decompilation to `local/decomp.c` and checks that
-`inventory/functions.csv` matches it. Running it again only repeats the export and the check.
+imports and analyses the exe, applies the names of `inventory/` (`tools/ghidra/ImportNames.java`), writes
+the decompilation to `local/decomp.c` and the disassembly to `local/disasm.txt` (both read by
+`rl-tool slice`) and checks that `inventory/functions.csv` matches it. Running it again only repeats the
+export and the check; rerun it after a batch has named functions, so the next slices show the names.
 `--reanalyze` rebuilds the Ghidra project; `--inventory` rewrites the CSV, keeping the status columns.
 
 Everything it produces is derived from the game: it stays in `local/` (git-ignored) and must not be shared.
@@ -177,6 +179,8 @@ worktree under `.claude/`). In that case, or to share one environment between ch
 ```sh
 RL_LOCAL=/path/to/main-checkout/local RL_INSTALL=/path/to/INSTALHD tools/setup-re.sh
 ```
+
+`rl-tool slice` reads the same `RL_LOCAL` (default `local/`).
 
 **Windows:** run `wsl --install` once, then follow this section inside the Linux shell. Clone the repository
 into the Linux file system (not under `/mnt/c`, which is slow); `RL_INSTALL` may point to a `/mnt/c/...`
