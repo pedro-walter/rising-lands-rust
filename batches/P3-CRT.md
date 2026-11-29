@@ -1,7 +1,7 @@
 # P3-CRT: C runtime equivalents
 
-* status: open
-* claimed by:
+* status: claimed
+* claimed by: agent (branch batch/P3-CRT)
 * depends on: P2-07
 
 ## Read
