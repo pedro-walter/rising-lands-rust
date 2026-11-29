@@ -7,7 +7,7 @@
 //! original bytes stay in place. Machines with hooks refuse time slices (§1).
 
 use crate::machine::{Uc, rd32, reg, set_reg, wr32};
-use rl_game::port::{Backend, Ctx, GUARD_LEN, PORTS, Port, Regs, Selection};
+use rl_game::port::{Backend, Ctx, F80, Fpu, GUARD_LEN, PORTS, Port, Regs, Selection};
 use std::collections::HashMap;
 use unicorn_engine::RegisterX86;
 
@@ -246,6 +246,47 @@ pub fn write_regs(uc: &mut Uc<'_>, regs: &Regs, old: Option<&Regs>) {
     }
 }
 
+const ST_REGS: [RegisterX86; 8] = [
+    RegisterX86::ST0,
+    RegisterX86::ST1,
+    RegisterX86::ST2,
+    RegisterX86::ST3,
+    RegisterX86::ST4,
+    RegisterX86::ST5,
+    RegisterX86::ST6,
+    RegisterX86::ST7,
+];
+
+/// The x87 state. Unicorn reads registers by stack position (ST*i*); [`Fpu`] holds them by
+/// physical number, R(TOP + *i*).
+pub fn read_fpu(uc: &Uc<'_>) -> Fpu {
+    let w = |r| uc.reg_read(r).unwrap() as u16;
+    let sw = w(RegisterX86::FPSW);
+    let mut f =
+        Fpu { cw: w(RegisterX86::FPCW), sw, empty: Fpu::empty_of_tags(w(RegisterX86::FPTAG)), ..Fpu::default() };
+    for (i, r) in ST_REGS.iter().enumerate() {
+        let b = uc.reg_read_long(*r).unwrap();
+        f.set_st(i, F80::from_le_bytes(b[..10].try_into().unwrap()));
+    }
+    f
+}
+
+/// Writes the whole x87 state (TOP first, since Unicorn writes ST*i* relative to it). The control
+/// word only when it changed: Unicorn starts with a control word of 0 but 64-bit rounding (its
+/// reset does not apply the word), and writing the 0 back would switch to 24 bits.
+pub fn write_fpu(uc: &mut Uc<'_>, f: &Fpu) {
+    uc.reg_write(RegisterX86::FPSW, f.sw.into()).unwrap();
+    if uc.reg_read(RegisterX86::FPCW).unwrap() as u16 != f.cw {
+        uc.reg_write(RegisterX86::FPCW, f.cw.into()).unwrap();
+    }
+    // Unicorn keeps only "empty or not" from the tag word.
+    let tags = (0..8).fold(0u64, |t, i| t | (u64::from(f.empty >> i & 1) * 3) << (2 * i));
+    uc.reg_write(RegisterX86::FPTAG, tags).unwrap();
+    for (i, r) in ST_REGS.iter().enumerate() {
+        uc.reg_write_long(*r, &f.st(i).to_le_bytes()).unwrap();
+    }
+}
+
 /// The body of every port hook: the whole call, including the return.
 fn run_hook(uc: &mut Uc<'_>, p: &'static Port) {
     uc.get_data_mut().natives.count(p.addr);
@@ -323,6 +364,14 @@ impl Backend for UcBackend<'_, '_> {
 
     fn count(&mut self, p: &'static Port) {
         self.uc.get_data_mut().natives.count(p.addr);
+    }
+
+    fn fpu(&self) -> Fpu {
+        read_fpu(self.uc)
+    }
+
+    fn set_fpu(&mut self, fpu: &Fpu) {
+        write_fpu(self.uc, fpu);
     }
 }
 
@@ -480,6 +529,68 @@ mod tests {
         want[0] = p as u32;
         want[3] = (p >> 32) as u32;
         assert_eq!(after(both(WIDE, INIT, &[])), want);
+    }
+
+    const SQRT: u32 = 0x401e00;
+    /// ST(0) = sqrt(ST(0)).
+    const SQRT_CODE: [u8; 8] = [0xd9, 0xfa, 0xc3, 0x90, 0x90, 0x90, 0x90, 0x90];
+
+    #[port(0x401e00, abi = "st0=x:F80 -> st0", check = guard(&SQRT_CODE))]
+    fn sqrt_twin(ctx: &mut Ctx, x: F80) -> F80 {
+        x.sqrt(ctx.fpu().round())
+    }
+
+    /// Pushes 1 + 1 and 3, calls SQRT, stores ST(0), the status word and ST(1) at DUMP.
+    fn fpu_program() -> Vec<u8> {
+        // fninit (Unicorn's reset leaves a control word of 0, which ports would take for 24-bit
+        // rounding; the game's start-up loads one); fld1; fld1; faddp.
+        let mut c = vec![0xdb, 0xe3, 0xd9, 0xe8, 0xd9, 0xe8, 0xde, 0xc1];
+        c.extend([0xd9, 0xe8, 0xd9, 0xc0, 0xd8, 0xc1, 0xde, 0xc1]); // fld1; fld st0; fadd st1; faddp: 3
+        c.push(0xe8);
+        c.extend(SQRT.wrapping_sub(0x401000 + c.len() as u32 + 4).to_le_bytes());
+        c.extend([0xdd, 0x3d]); // fnstsw [DUMP + 10]
+        c.extend((DUMP + 10).to_le_bytes());
+        c.extend([0xdb, 0x3d]); // fstp tbyte [DUMP]
+        c.extend(DUMP.to_le_bytes());
+        c.extend([0xdb, 0x3d]); // fstp tbyte [DUMP + 12]
+        c.extend((DUMP + 12).to_le_bytes());
+        c.extend([0x6a, 0x00, 0xff, 0x15]);
+        c.extend(slot(0).to_le_bytes());
+        c.resize(0xe00, 0x90);
+        c.extend(SQRT_CODE);
+        c
+    }
+
+    #[test]
+    fn x87_arguments_and_results_go_through_the_fpu_stack() {
+        let code = fpu_program();
+        let dump = |sel: &Selection| {
+            let mut m = machine_with(&code, &["ExitProcess"], sel);
+            run(&mut m);
+            let mut b = [0u8; 22];
+            m.uc.mem_read(DUMP.into(), &mut b).unwrap();
+            b
+        };
+        let (g, n) = (dump(&Selection::none()), dump(&Selection::parse("0x401e00").unwrap()));
+        assert_eq!(g, n, "guest vs native");
+        assert_eq!(F80::from_le_bytes(g[..10].try_into().unwrap()), F80 { mant: 0xddb3_d742_c265_539e, se: 0x3fff });
+        assert_eq!(u16::from_le_bytes([g[10], g[11]]) >> 11 & 7, 6, "two values on the stack");
+        assert_eq!(F80::from_le_bytes(g[12..].try_into().unwrap()), F80::from_f64(2.0));
+    }
+
+    #[test]
+    fn fpu_state_round_trips_through_unicorn() {
+        let mut m = machine_with(&fpu_program(), &["ExitProcess"], &Selection::none());
+        let mut f = Fpu { cw: 0x127f, sw: 0x3100 | 0x4000, empty: 0b1000_0011, ..Fpu::default() };
+        for (i, r) in f.regs.iter_mut().enumerate() {
+            *r = F80::from_f64(i as f64 + 0.5);
+        }
+        write_fpu(&mut m.uc, &f);
+        assert_eq!(read_fpu(&m.uc), f);
+        let mut b = UcBackend { uc: &mut m.uc, touched: false };
+        f.push(F80::from_f64(-1.0));
+        b.set_fpu(&f);
+        assert_eq!(b.fpu(), f);
     }
 
     #[test]

@@ -12,6 +12,8 @@
 
 pub use linkme;
 pub use rl_mem::Mem;
+pub use rl_mem::x86::F80;
+pub use rl_mem::x87::Fpu;
 pub use rl_port_macros::port;
 
 use crate::rules::Rules;
@@ -140,6 +142,41 @@ impl IntoReg for bool {
     }
 }
 
+/// Converts an x87 register to an `stN` argument type: `F80` as it is, `f64` rounded to nearest
+/// (as `fst qword` does by default; lossy, so only where the difftest shows it is enough).
+pub trait FromSt {
+    fn from_st(v: F80) -> Self;
+}
+
+/// Converts an `stN` result to an x87 register value (exact for both types).
+pub trait IntoSt {
+    fn into_st(self) -> F80;
+}
+
+impl FromSt for F80 {
+    fn from_st(v: F80) -> Self {
+        v
+    }
+}
+
+impl FromSt for f64 {
+    fn from_st(v: F80) -> Self {
+        v.to_f64()
+    }
+}
+
+impl IntoSt for F80 {
+    fn into_st(self) -> F80 {
+        self
+    }
+}
+
+impl IntoSt for f64 {
+    fn into_st(self) -> F80 {
+        F80::from_f64(self)
+    }
+}
+
 impl IntoReg64 for u64 {
     fn into_reg64(self) -> u64 {
         self
@@ -166,6 +203,9 @@ pub trait Backend: Mem {
     fn call_guest(&mut self, addr: u32, regs: &mut Regs, stack: &[u32]) -> Result<(), String>;
     /// A port is about to run (for `RL_NATIVE_LOG`).
     fn count(&mut self, _port: &'static Port) {}
+    /// The guest's x87 state.
+    fn fpu(&self) -> Fpu;
+    fn set_fpu(&mut self, fpu: &Fpu);
 }
 
 /// The context of a running port.
@@ -235,6 +275,17 @@ impl<'a> Ctx<'a> {
         }
         regs.esp = sp0;
         regs
+    }
+
+    /// The guest's x87 state (control and status words, tags, registers). A port that works on
+    /// the FPU stack reads it, changes it and writes it back with [`Ctx::set_fpu`]; guest code it
+    /// calls sees what was written. `stN` inputs and outputs of `#[port]` do this in the wrapper.
+    pub fn fpu(&self) -> Fpu {
+        self.backend.fpu()
+    }
+
+    pub fn set_fpu(&mut self, fpu: &Fpu) {
+        self.backend.set_fpu(fpu);
     }
 
     /// Runs `f` with `bytes` of guest stack reserved below the current port's frame, and gives it
@@ -351,6 +402,8 @@ pub mod testing {
     #[derive(Default)]
     pub struct FlatBackend {
         pub mem: rl_mem::Flat,
+        /// The x87 state ports see (`fninit` state by default).
+        pub fpu: Fpu,
         heap: rl_host::heap::Heap,
         vfs: Option<rl_host::vfs::Vfs>,
         ini: rl_host::ini::IniCache,
@@ -391,6 +444,12 @@ pub mod testing {
         fn call_guest(&mut self, addr: u32, _regs: &mut Regs, _stack: &[u32]) -> Result<(), String> {
             Err(format!("no guest code in a FlatBackend ({addr:#x})"))
         }
+        fn fpu(&self) -> Fpu {
+            self.fpu
+        }
+        fn set_fpu(&mut self, fpu: &Fpu) {
+            self.fpu = *fpu;
+        }
     }
 }
 
@@ -408,6 +467,7 @@ mod tests {
         ini: rl_host::ini::IniCache,
         guest_calls: Vec<u32>,
         counted: Vec<u32>,
+        fpu: Fpu,
     }
 
     impl Mem for Mock {
@@ -443,6 +503,12 @@ mod tests {
         fn count(&mut self, p: &'static Port) {
             self.counted.push(p.addr);
         }
+        fn fpu(&self) -> Fpu {
+            self.fpu
+        }
+        fn set_fpu(&mut self, fpu: &Fpu) {
+            self.fpu = *fpu;
+        }
     }
 
     const SUM: u32 = 0x1000;
@@ -466,6 +532,28 @@ mod tests {
     #[port(0x1200, abi = "eax=v:i8 -> al, flags", pop = 0)]
     fn byte(_ctx: &mut Ctx, v: i8) -> (i8, u32) {
         (v.wrapping_neg(), 0xffff_ffff)
+    }
+
+    /// Takes ST(0), ST(1) and ECX; leaves 2·ST(1) in ST(1) and ST(0) back in ST(0).
+    #[port(0x1300, abi = "st0=a:F80, st1=b:f64, ecx=c:u32 -> st1, st0, eax", pop = 0)]
+    fn x87(_ctx: &mut Ctx, a: F80, b: f64, c: u32) -> (f64, F80, u32) {
+        (b * 2.0, a, c + 1)
+    }
+
+    #[test]
+    fn x87_inputs_are_popped_and_outputs_pushed() {
+        let mut m = Mock::default();
+        m.fpu.cw = 0x127f;
+        for v in [9.0, 3.0, 1.0] {
+            m.fpu.push(F80::from_f64(v));
+        }
+        let mut ctx = Ctx::new(&mut m, 0x8000);
+        let mut regs = Regs { ecx: 4, esp: 0x8000, ..Default::default() };
+        (find(0x1300).unwrap().call)(&mut ctx, &mut regs);
+        let f = ctx.fpu();
+        assert_eq!((f.top(), f.st(0), f.st(1).to_f64(), f.st(2).to_f64()), (5, F80::from_f64(1.0), 6.0, 9.0));
+        assert_eq!((f.cw, regs.eax), (0x127f, 5));
+        assert_eq!(f64::from_st(F80::from_f64(0.5)), 0.5);
     }
 
     #[test]

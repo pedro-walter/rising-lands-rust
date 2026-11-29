@@ -1868,7 +1868,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48d4c0,crt,161,0x48d4c0-0x48d561,68,0,12,,,0,,"eax, edx -> eax",0,edx,,,,,ported,P3-CRT,crt_strcmp,crt::string::strcmp,"strcmp, word at a time; returns 0/1/-1"
 0x48d561,crt,71,0x48d561-0x48d5a8,24,0,5,,,0,,"eax, edx -> eax",0,edx,,,,,ported,P3-CRT,crt_stricmp,crt::string::stricmp,stricmp (ASCII); returns the byte difference
 0x48d5a8,crt,37,0x48d5a8-0x48d5cd,19,0,15,,,0,,"eax, edx, ebx",0,edx ebx,,,,,ported,P3-CRT,crt_strncpy,crt::string::strncpy,strncpy with zero padding; returns dst
-0x48d5ce,crt,35,0x48d5ce-0x48d5f1,14,23,3,0x48fee7 0x48ff4a,,1,,-,0,eax edi ebp,,0x499048,,,wip,P3-CRT-x87,,,
+0x48d5ce,crt,35,0x48d5ce-0x48d5f1,14,23,3,0x48fee7 0x48ff4a,,1,,-,0,eax edi ebp,,0x499048,,,verified,P3-CRT-x87,crt_acos,crt::x87::acos,"acos of ST(0): pi/2 - atan2(x, sqrt(1 - x*x)); domain error through 0x48ff4a"
 0x48d5f1,crt,12,0x48d5f1-0x48d5fd,8,24,0,0x48d5ce,,1,,stack0 -> eax,8,edi ebp,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48d5fd,crt,156,0x48d5fd-0x48d699,52,15,2,0x48cfeb 0x48d1c6 0x48d33d 0x48d377 0x48d74b 0x48e694,,0,,"eax, esi, edi",0,eax,,0x522234,0x522234,,todo,,,,
 0x48d699,crt,36,0x48d699-0x48d6bd,12,2,2,0x48d7f4,,0,,-,0,eax,,0x522234,0x522234 0x522238,,todo,,,,
@@ -1959,12 +1959,12 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48fdea,crt,21,0x48fdea-0x48fdff,10,0,2,,,0,,"eax, edx",0,eax edx,,0x4993c8,,,todo,,,,
 0x48fdff,crt,211,0x48fdff-0x48fed2,71,32,1,0x48c3b0 0x48e8db 0x4910bb 0x491100 0x49141c 0x49144b 0x491457,0x48fec0:ptr=0x522258=0x460170,0,GetCommandLineA GetModuleHandleA,"esi, edi",0,eax esi edi,abi-approx import stack-untracked,0x495a24 0x499078 0x49945c 0x522258,0x49907c,,todo,,,,
 0x48fed2,crt,21,0x48fed2-0x48fee7,15,4,1,0x491494,,1,,-,0,,,0x49946c,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48fee7,crt,21,0x48fee7-0x48fefc,16,4,2,0x491494,,1,,-,0,,,0x49946c,,,wip,P3-CRT-x87,,,
+0x48fee7,crt,21,0x48fee7-0x48fefc,16,4,2,0x491494,,1,,-,0,,,0x49946c,,,verified,P3-CRT-x87,crt_fpatan,crt::x87::fpatan,"atan2(ST(0), ST(1)) by fpatan, or by 0x491494 when 0x49946c bit 0 is set"
 0x48fefc,crt,12,0x48fefc-0x48ff08,8,5,0,0x48fed2,,1,,stack0,8,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48ff08,crt,16,0x48ff08-0x48ff18,8,5,0,0x48fee7,,1,,"stack0, stack2",16,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48ff18,crt,48,0x48ff18-0x48ff48,10,22,0,0x4914c8,,1,,"stack0, stack1 -> eax",8,edi,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48ff48,crt,2,0x48ff48-0x48ff4a,11,0,0,,,0,,-> eax,0,edi ebp,no-known-caller stack-untracked,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48ff4a,crt,53,0x48ff4a-0x48ff7f,28,22,1,0x4914c8,,1,,eax -> eax,0,edi ebp,stack-untracked,,,,wip,P3-CRT-x87,,,
+0x48ff4a,crt,53,0x48ff4a-0x48ff7f,28,22,1,0x4914c8,,1,,eax -> eax,0,edi ebp,stack-untracked,,,,verified,P3-CRT-x87,crt_sqrt_checked,crt::x87::sqrt_checked,"ftst ST(0): sqrt in place, AL=0; below 0 or NaN: math error for kind AL, AL=1"
 0x48ff7f,crt,4,0x48ff7f-0x48ff83,9,0,0,,,0,,-> eax,0,,no-known-caller,,,,todo,,,,
 0x48ff83,crt,190,0x48ff83-0x490041,105,0,1,,,0,,"eax, edx -> eax",0,edx,,,,,todo,,,,
 0x490042,crt,163,0x490042-0x4900e5,56,0,1,,,0,,"eax, edx, ebx, ecx -> eax",0,edx ebx,,,,,todo,,,,
@@ -2048,8 +2048,8 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x491456,crt,1,0x491456-0x491457,7,0,2,,,0,,-,0,,,,,,todo,,,,
 0x491457,crt,24,0x491457-0x49146f,13,5,1,0x49146f,0x49145a:ptr=0x499460=0x491456 0x491460:ptr=0x499464=0x491456,0,,eax,0,eax ebx ecx esi edi,,0x499460 0x499464,,,todo,,,,
 0x49146f,crt,37,0x49146f-0x491494,24,4,1,0x48e921,0x491472:ptr=0x499464=0x491456 0x491478:ptr=0x499468=0x491456 0x491487:ptr=0x499368=?,0,,eax,0,eax edx ebx ecx esi edi,import unbalanced-ret unknown-callee,0x499368 0x499464 0x499468,,,todo,,,,
-0x491494,crt,52,0x491494-0x4914c8,10,3,2,0x492240,,1,,-,0,,,,,,wip,P3-CRT-x87,,,
-0x4914c8,crt,123,0x4914c8-0x491543,13,21,2,0x492440,,1,,"stack0, stack2",12,edi,,,,,wip,P3-CRT-x87,,,
+0x491494,crt,52,0x491494-0x4914c8,10,3,2,0x492240,,1,,-,0,,,,,,ported,P3-CRT-x87,crt_soft_fpatan,crt::x87::soft_fpatan,"unverified: 0x49946c bit 0 is clear in every scenario. fnsave, software atan 0x492240 on a fresh stack, frstor"
+0x4914c8,crt,123,0x4914c8-0x491543,13,21,2,0x492440,,1,,"stack0, stack2",12,edi,,,,,ported,P3-CRT-x87,crt_math_error,crt::x87::math_error,"unverified: no scenario raises a math error. Error code by kind, dispatch 0x492440, result rounded to double"
 0x491543,crt,6,0x491543-0x491549,12,0,0,,,0,,eax,0,,no-known-caller,,0x499470,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x491549,crt,163,0x491549-0x4915ec,52,0,1,,,0,,"eax, edx, ebx, ecx -> eax",0,edx ebx ecx,,,,,todo,,,,
 0x4915ec,crt,101,0x4915ea-0x49164f,51,0,1,,,0,,"eax, edx, ebx, ecx -> eax",0,edx ebx ecx,,,,,todo,,,,
@@ -2080,8 +2080,8 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x492004,crt,73,0x492004-0x49203e 0x4921cd-0x4921dc,19,3,1,0x49203e,0x49200e:ptr=0x4990e8=0x48e7cc 0x492031:ptr=0x4990f0=0x48e7cc 0x4921cd:ptr=0x4990f0=0x48e7cc,0,,"eax, edx -> eax",0,edx,,0x4990bc 0x4990e8 0x4990f0,,,todo,,,,
 0x49203e,crt,399,0x49203e-0x4921cd,92,2,1,0x48d7f4,,0,,"eax, edx, ebx, ecx, esi -> eax",0,edx ebx ecx,,0x4990bc,0x52225d,,todo,,,,
 0x4921dc,crt,85,0x4921dc-0x492231,12,0,0,,,1,,-> eax,0,,no-known-caller,0x495860 0x499045 0x49946c,0x49946c,,todo,,,,
-0x492240,crt,512,0x492240-0x492440,38,2,1,0x492c3b,,1,,-,0,,,0x499524 0x499534 0x499554 0x49955e 0x499568 0x49956c 0x499570 0x49957a 0x499584 0x49958e 0x499598 0x4995a2 0x4995ac,,,todo,,,,
-0x492440,crt,10,0x492440-0x49244a,8,20,2,0x49244a,,0,,"eax, edx -> edi",0,eax edx,,,,,todo,,,,
+0x492240,crt,512,0x492240-0x492440,38,2,1,0x492c3b,,1,,-,0,,,0x499524 0x499534 0x499554 0x49955e 0x499568 0x49956c 0x499570 0x49957a 0x499584 0x49958e 0x499598 0x4995a2 0x4995ac,,,todo,,,,software arctangent for 0x491494 (with 0x492c3b); reached only when 0x49946c bit 0 is set
+0x492440,crt,10,0x492440-0x49244a,8,20,2,0x49244a,,0,,"eax, edx -> edi",0,eax edx,,,,,todo,,,,"math-error dispatch (eax = error code, edx = argument address) for 0x4914c8; error code, P4"
 0x49244a,crt,219,0x49244a-0x492525,20,19,1,0x49328e,,1,,"eax, edx, ebx -> edi",0,eax edx ebx,,0x495b48 0x495b4c 0x499488,,,todo,,,,
 0x492525,crt,146,0x492525-0x4925b7,29,0,2,,,0,,"stack0, stack1, stack2 -> eax",12,,,0x4958d4 0x4958d8,,,todo,,,,
 0x4925b8,crt,2,0x4925b8-0x4925ba,11,0,1,,,0,,-,0,eax edi ebp,stack-untracked,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"

@@ -6,7 +6,7 @@
 //!   to do (`docs/ARCHITECTURE.md`: panic with the address in debug, log in release).
 //! * Shifts and rotates mask the count to 5 bits, as the CPU does for every operand size.
 //! * Carry chains without flags: [`adc`], [`sbb`], [`carry_mask`] (`sbb r, r`), [`neg_carry`].
-//! * [`F80`]: the x87 80-bit format, only conversions for now (stubs until a batch needs more).
+//! * [`F80`]: the x87 80-bit format (conversions here, arithmetic in [`crate::x87`]).
 
 macro_rules! div {
     ($div:ident, $idiv:ident, $u:ty, $wu:ty, $i:ty, $wi:ty) => {

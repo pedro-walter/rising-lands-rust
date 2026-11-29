@@ -298,6 +298,7 @@ mod tests {
             entry,
             exit,
             exit_eip: 0x401234,
+            fpu: None,
             reads: vec![(0x497164, vec![1, 0, 0, 0]), (0x0f0f_f000, 0x401234u32.to_le_bytes().to_vec())],
             writes: vec![(0x497164, vec![0xa7, 0x41, 0, 0])],
             host: vec![],
