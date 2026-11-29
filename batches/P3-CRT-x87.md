@@ -1,6 +1,6 @@
 # P3-CRT-x87: x87 helpers
 
-* status: review
+* status: done
 * claimed by: agent (branch batch/P3-CRT-x87)
 * depends on: P3-CRT
 * model: opus
