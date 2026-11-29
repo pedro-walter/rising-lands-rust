@@ -1864,10 +1864,10 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48d377,game,40,0x48d377-0x48d39f,15,12,2,0x48eb82,0x48d37b:ptr=0x4990d0=0x48e7cc 0x48d38c:ptr=0x4990d4=0x48e7cc 0x48d394:ptr=0x4990dc=0x48e7d2,0,,eax,0,eax,,0x4990d0 0x4990d4 0x4990dc,,,todo,P3-012,,,
 0x48d39f,game,41,0x48d39f-0x48d3c8,22,0,7,,,0,,"eax, edx, ebx -> eax",0,edx ebx,,,,,todo,P3-012,,,
 0x48d3c8,crt,15,0x48d3c8-0x48d3d7,9,33,0,0x48fdff,,0,,"esi, edi -> eax",0,edx ebx ecx esi edi ebp,abi-approx import no-known-caller stack-untracked,,0x522258,,todo,,entry,,
-0x48d446,crt,109,0x48d446-0x48d4b3,28,0,6,,,0,,eax -> eax,0,,,0x495a24,,,todo,,,,
-0x48d4c0,crt,161,0x48d4c0-0x48d561,68,0,12,,,0,,"eax, edx -> eax",0,edx,,,,,todo,,,,
-0x48d561,crt,71,0x48d561-0x48d5a8,24,0,5,,,0,,"eax, edx -> eax",0,edx,,,,,todo,,,,
-0x48d5a8,crt,37,0x48d5a8-0x48d5cd,19,0,15,,,0,,"eax, edx, ebx",0,edx ebx,,,,,todo,,,,
+0x48d446,crt,109,0x48d446-0x48d4b3,28,0,6,,,0,,eax -> eax,0,,,0x495a24,,,ported,P3-CRT,crt_atoi,crt::string::atoi,"atoi: whitespace, one sign, decimal digits (class table)"
+0x48d4c0,crt,161,0x48d4c0-0x48d561,68,0,12,,,0,,"eax, edx -> eax",0,edx,,,,,ported,P3-CRT,crt_strcmp,crt::string::strcmp,"strcmp, word at a time; returns 0/1/-1"
+0x48d561,crt,71,0x48d561-0x48d5a8,24,0,5,,,0,,"eax, edx -> eax",0,edx,,,,,ported,P3-CRT,crt_stricmp,crt::string::stricmp,stricmp (ASCII); returns the byte difference
+0x48d5a8,crt,37,0x48d5a8-0x48d5cd,19,0,15,,,0,,"eax, edx, ebx",0,edx ebx,,,,,ported,P3-CRT,crt_strncpy,crt::string::strncpy,strncpy with zero padding; returns dst
 0x48d5ce,crt,35,0x48d5ce-0x48d5f1,14,23,3,0x48fee7 0x48ff4a,,1,,-,0,eax edi ebp,,0x499048,,,todo,,,,
 0x48d5f1,crt,12,0x48d5f1-0x48d5fd,8,24,0,0x48d5ce,,1,,stack0 -> eax,8,edi ebp,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48d5fd,crt,156,0x48d5fd-0x48d699,52,15,2,0x48cfeb 0x48d1c6 0x48d33d 0x48d377 0x48d74b 0x48e694,,0,,"eax, esi, edi",0,eax,,0x522234,0x522234,,todo,,,,
@@ -1877,8 +1877,8 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48d74b,crt,66,0x48d74b-0x48d78d,21,1,1,0x48d4c0,,0,,-,0,eax,,0x4955ce 0x522234,0x522238,,todo,,,,
 0x48d78d,crt,103,0x48d78d-0x48d7f4,47,1,1,0x48ff83,,0,,"eax, edx -> eax",0,edx,,0x4955db,,,todo,,,,
 0x48d7f4,crt,142,0x48d7f4-0x48d882,28,1,12,0x4900ea,0x48d803:ptr=0x4990e8=0x48e7cc 0x48d876:ptr=0x4990f0=0x48e7cc,0,,eax,0,eax,,0x4990bc 0x4990c0 0x4990c4 0x4990e8 0x4990f0 0x52223c,0x4990c4 0x52223c 0x52225c,,todo,,,,
-0x48d890,crt,49,0x48d890-0x48d8c1,32,1,1,0x48d8c7,,0,,"eax, edx, ecx",0,eax edx ecx,,,,,todo,,,,
-0x48d8c7,crt,108,0x48d8c7-0x48d933,57,0,1,,,0,,"eax, edx, ecx -> eax",0,ecx,,,,,todo,,,,
+0x48d890,crt,49,0x48d890-0x48d8c1,32,1,1,0x48d8c7,,0,,"eax, edx, ecx",0,eax edx ecx,,,,,ported,P3-CRT,crt_fill,crt::string::fill,"memset core: bytes to alignment, dwords, tail"
+0x48d8c7,crt,108,0x48d8c7-0x48d933,57,0,1,,,0,,"eax, edx, ecx -> eax",0,ecx,,,,,ported,P3-CRT,crt_fill_dwords,crt::string::fill_dwords,stores count dwords of a fill value
 0x48d933,crt,7,0x48d933-0x48d93a,10,0,8,,0x48d936:?=?,0,,"eax -> eax, ecx",0,,unknown-callee,,,,todo,,,,
 0x48d93a,crt,8,0x48d93a-0x48d942,8,0,6,,0x48d93d:?=?,0,,edx -> ecx,0,eax edx,unknown-callee,,,,todo,,,,
 0x48d942,crt,583,0x48d942-0x48db89,168,8,1,0x48d933 0x48d93a 0x48db89 0x48dc7e 0x48dcbd 0x48dd52 0x48de75 0x48df16 0x48e010 0x48e327,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x495a24,,,todo,,,,
@@ -1918,7 +1918,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48e7d7,crt,260,0x48e7d7-0x48e8db,59,8,1,0x48fc83 0x490de8 0x4910bb,,0,ExitProcess GetCommandLineA GetEnvironmentStrings GetModuleFileNameA GetVersion,"eax, edx, ebx",0,eax edx ebx,import,0x495a24,0x499060 0x499064 0x499068 0x499091 0x499097 0x499098 0x499099 0x522240 0x522244,,todo,,,,
 0x48e8db,crt,70,0x48e8db-0x48e921,22,11,1,0x48e7d7 0x490c04 0x491100,0x48e8fc:ptr=0x49910c=0x490806 0x48e90a:ptr=0x4990cc=0x48e7c7|0x490dc8,0,GetModuleHandleA,"eax, edx, ebx, ecx, esi, edi, stack0, stack1, stack2",0,eax edx ebx ecx esi edi,import unbalanced-ret,0x4990cc 0x49910c,,,todo,,,,
 0x48e921,crt,31,0x48e921-0x48e940,14,3,2,0x490c42 0x49114b,0x48e934:ptr=0x499108=0x48e7cc,0,ExitProcess,eax,0,eax edx ebx ecx esi edi,import,0x499108,,,todo,,,,
-0x48e940,crt,14,0x48e940-0x48e94e,7,0,3,,,0,,eax -> eax,0,,,,,,todo,,,,
+0x48e940,crt,14,0x48e940-0x48e94e,7,0,3,,,0,,eax -> eax,0,,,,,,ported,P3-CRT,crt_tolower,crt::string::tolower,tolower for A-Z
 0x48e94e,crt,184,0x48e94e-0x48ea06,61,11,1,0x48c3b0 0x48e694 0x48e788,0x48e953:ptr=0x4990e0=0x48e7cc 0x48e9e4:ptr=0x4990e4=0x48e7cc 0x48e9f8:ptr=0x4990e4=0x48e7cc,0,,-> eax,0,,,0x4990e0 0x4990e4 0x499114 0x49931c 0x522248 0x52224c,0x522248 0x52224c,,todo,,,,
 0x48ea06,crt,57,0x48ea06-0x48ea3f,23,0,2,,,0,,eax,0,eax,,0x522248 0x52224c,0x522248,,todo,,,,
 0x48ea3f,crt,30,0x48ea3f-0x48ea5d,13,2,1,0x48d7f4,,0,,-,0,eax,,0x522248,0x522248,,todo,,,,
