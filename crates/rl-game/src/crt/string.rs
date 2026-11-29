@@ -5,10 +5,10 @@ use crate::port::{Ctx, Mem, port};
 /// Guest address of the character-class table: 257 bytes indexed by `c + 1` (so index 0 is for
 /// EOF), flag `0x02` = white space, `0x20` = decimal digit.
 pub const CTYPE: u32 = 0x0049_5a24;
-const SPACE: u8 = 0x02;
-const DIGIT: u8 = 0x20;
+pub(crate) const SPACE: u8 = 0x02;
+pub(crate) const DIGIT: u8 = 0x20;
 
-fn class<M: Mem + ?Sized>(m: &M, c: u8) -> u8 {
+pub(crate) fn class<M: Mem + ?Sized>(m: &M, c: u8) -> u8 {
     m.rd8(CTYPE + c.wrapping_add(1) as u32)
 }
 

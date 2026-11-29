@@ -230,6 +230,18 @@ impl<'a> Ctx<'a> {
         regs.esp = sp0;
         regs
     }
+
+    /// Runs `f` with `bytes` of guest stack reserved below the current port's frame, and gives it
+    /// the lowest reserved address. For a port's locals that guest callees read or write (a buffer
+    /// passed by address): the frames of calls made inside `f` go below the reservation.
+    pub fn with_stack<R>(&mut self, bytes: u32, f: impl FnOnce(&mut Self, u32) -> R) -> R {
+        let sp0 = self.sp;
+        self.sp = sp0.wrapping_sub(bytes);
+        let base = self.sp;
+        let r = f(self, base);
+        self.sp = sp0;
+        r
+    }
 }
 
 /// Guest memory, through the backend. Ports bring [`Mem`] into scope (`use crate::port::Mem`).

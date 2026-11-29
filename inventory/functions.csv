@@ -1826,8 +1826,8 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48c341,game,74,0x48c341-0x48c38b,29,0,1,,,0,,"eax, edx, ebx",0,eax edx ebx,,,,,todo,P3-012,,,
 0x48c38b,game,27,0x48c38b-0x48c3a6,18,1,16,0x48c341,,0,,"eax, edx, ebx -> eax",0,edx ebx,,,,,todo,,,,
 0x48c3b0,game,24,0x48c3b0-0x48c3c8,11,2,43,0x48d890,,0,,"eax, edx, ebx",0,edx,,,,,todo,P3-012,,,
-0x48c3c8,game,41,0x48c3c8-0x48c3f1,16,0,0,,,0,,eax -> eax,0,,no-known-caller,,,,todo,P3-012,,,
-0x48c3f1,game,4,0x48c3f1-0x48c3f5,8,0,0,,,0,,edx,0,,no-known-caller,,,,todo,P3-012,,,
+0x48c3c8,game,41,0x48c3c8-0x48c3f1,16,0,0,,,0,,eax -> eax,0,,no-known-caller,,,,verified,P3-CRT-scanf,crt_sscanf_string_getc,crt::scanf::string_getc,"sscanf string stream get: next byte, or sets EOF and returns -1 at the terminator"
+0x48c3f1,game,4,0x48c3f1-0x48c3f5,8,0,0,,,0,,edx,0,,no-known-caller,,,,verified,P3-CRT-scanf,crt_sscanf_string_ungetc,crt::scanf::string_ungetc,sscanf string stream unget: steps the read pointer back
 0x48c3f5,game,39,0x48c3f5-0x48c41c,8,9,1,0x48d942,,0,,"edx, ebx -> eax",0,edx ebx,,,,,todo,P3-012,,,
 0x48c41c,game,33,0x48c41c-0x48c43d,8,10,4,0x48c3f5,,0,,stack1 -> eax,0,,,,,,todo,,,,
 0x48c43e,game,29,0x48c43e-0x48c45b,9,0,12,,,1,,eax,0,,,,,,todo,P3-012,,,
@@ -1879,20 +1879,20 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48d7f4,crt,142,0x48d7f4-0x48d882,28,1,12,0x4900ea,0x48d803:ptr=0x4990e8=0x48e7cc 0x48d876:ptr=0x4990f0=0x48e7cc,0,,eax,0,eax,,0x4990bc 0x4990c0 0x4990c4 0x4990e8 0x4990f0 0x52223c,0x4990c4 0x52223c 0x52225c,,todo,,,,
 0x48d890,crt,49,0x48d890-0x48d8c1,32,1,1,0x48d8c7,,0,,"eax, edx, ecx",0,eax edx ecx,,,,,ported,P3-CRT,crt_fill,crt::string::fill,"memset core: bytes to alignment, dwords, tail"
 0x48d8c7,crt,108,0x48d8c7-0x48d933,57,0,1,,,0,,"eax, edx, ecx -> eax",0,ecx,,,,,ported,P3-CRT,crt_fill_dwords,crt::string::fill_dwords,stores count dwords of a fill value
-0x48d933,crt,7,0x48d933-0x48d93a,10,0,8,,0x48d936:?=?,0,,"eax -> eax, ecx",0,,unknown-callee,,,,todo,,,,
-0x48d93a,crt,8,0x48d93a-0x48d942,8,0,6,,0x48d93d:?=?,0,,edx -> ecx,0,eax edx,unknown-callee,,,,todo,,,,
-0x48d942,crt,583,0x48d942-0x48db89,168,8,1,0x48d933 0x48d93a 0x48db89 0x48dc7e 0x48dcbd 0x48dd52 0x48de75 0x48df16 0x48e010 0x48e327,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x495a24,,,todo,,,,
-0x48db89,crt,245,0x48db89-0x48dc7e,51,0,1,,,0,,"eax, edx -> eax",0,edx,,0x495a24,,,todo,,,,
-0x48dc7e,crt,63,0x48dc7e-0x48dcbd,25,1,1,0x48d933 0x48d93a,,0,,eax -> eax,0,ecx,,0x495a24,,,todo,,,,
-0x48dcbd,crt,149,0x48dcbd-0x48dd52,64,1,1,0x48d933,,0,,"eax, edx -> eax",0,edx,,,,,todo,,,,
-0x48dd52,crt,297,0x48dd4c-0x48de75,98,2,1,0x48d933 0x48d93a 0x48e53e,,0,,"eax, edx -> eax",0,edx,,0x495a24,,,todo,,,,
-0x48de75,crt,94,0x48de75-0x48ded3,38,0,1,,,0,,"eax, edx, ebx",0,edx,,,,,todo,,,,
-0x48ded3,crt,67,0x48ded3-0x48df16,27,3,1,0x48c3b0,,0,,"eax, edx -> eax",0,edx,,0x495a1c,,,todo,,,,
-0x48df16,crt,250,0x48df16-0x48e010,80,4,1,0x48d933 0x48d93a 0x48ded3,,0,,"eax, edx, ebx, esi -> eax",0,edx ebx,,0x495a1c,,,todo,,,,
-0x48e010,crt,797,0x48dd4c-0x48dd52 0x48e010-0x48e327,207,7,1,0x48d933 0x48d93a 0x48e53e 0x490208,0x48e29a:ptr=0x4993d0=0x4901f5,0,,"eax, edx -> eax",0,edx,,0x495a24 0x4993d0,,,todo,,,,
-0x48e327,crt,496,0x48e327-0x48e517,153,2,1,0x48d933 0x48d93a 0x48e517 0x48e53e,,0,,"eax, edx, ebx, ecx -> eax",0,edx ebx ecx,,0x495a24,,,todo,,,,
-0x48e517,crt,39,0x48e517-0x48e53e,17,1,1,0x48e940,,0,,eax -> eax,0,,,,,,todo,,,,
-0x48e53e,crt,38,0x48e53e-0x48e564,21,1,3,0x48d933,,0,,"eax -> eax, ecx",0,,,,,,todo,,,,
+0x48d933,crt,7,0x48d933-0x48d93a,10,0,8,,0x48d936:?=?,0,,"eax -> eax, ecx",0,,unknown-callee,,,,verified,P3-CRT-scanf,crt_scanf_getc,crt::scanf::getc,scanf: get a character through the stream get callback
+0x48d93a,crt,8,0x48d93a-0x48d942,8,0,6,,0x48d93d:?=?,0,,edx -> ecx,0,eax edx,unknown-callee,,,,verified,P3-CRT-scanf,crt_scanf_ungetc,crt::scanf::ungetc,scanf: give a character back through the stream unget callback
+0x48d942,crt,583,0x48d942-0x48db89,168,8,1,0x48d933 0x48d93a 0x48db89 0x48dc7e 0x48dcbd 0x48dd52 0x48de75 0x48df16 0x48e010 0x48e327,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x495a24,,,verified,P3-CRT-scanf,crt_scanf_engine,crt::scanf::engine,"scanf engine: format loop, literals, dispatch to conversions; assignments or -1"
+0x48db89,crt,245,0x48db89-0x48dc7e,51,0,1,,,0,,"eax, edx -> eax",0,edx,,0x495a24,,,verified,P3-CRT-scanf,crt_scanf_parse_spec,crt::scanf::parse_spec,scanf: parse * width N/F h/l/w/L into stream flags and width
+0x48dc7e,crt,63,0x48dc7e-0x48dcbd,25,1,1,0x48d933 0x48d93a,,0,,eax -> eax,0,ecx,,0x495a24,,,ported,P3-CRT-scanf,crt_scanf_skip_space,crt::scanf::skip_space,"scanf: skip white space, return count; unverified: no scenario reaches it (the game scans integers only)"
+0x48dcbd,crt,149,0x48dcbd-0x48dd52,64,1,1,0x48d933,,0,,"eax, edx -> eax",0,edx,,,,,ported,P3-CRT-scanf,crt_scanf_conv_chars,crt::scanf::conv_chars,"scanf %c: width chars (default 1), bytes or words, no terminator; unverified: no scenario reaches it (the game scans integers only)"
+0x48dd52,crt,297,0x48dd4c-0x48de75,98,2,1,0x48d933 0x48d93a 0x48e53e,,0,,"eax, edx -> eax",0,edx,,0x495a24,,,ported,P3-CRT-scanf,crt_scanf_conv_string,crt::scanf::conv_string,"scanf %s: skip space, store a word up to space or width, terminated; unverified: no scenario reaches it (the game scans integers only)"
+0x48de75,crt,94,0x48de75-0x48ded3,38,0,1,,,0,,"eax, edx, ebx",0,edx,,,,,ported,P3-CRT-scanf,crt_scanf_conv_count,crt::scanf::conv_count,scanf %n: store chars read so far (word with h); unverified: no scenario reaches it (the game scans integers only)
+0x48ded3,crt,67,0x48ded3-0x48df16,27,3,1,0x48c3b0,,0,,"eax, edx -> eax",0,edx,,0x495a1c,,,ported,P3-CRT-scanf,crt_scanf_build_set,crt::scanf::build_set,scanf %[: build the 256-bit set up to ]; no ranges; unverified: no scenario reaches it (the game scans integers only)
+0x48df16,crt,250,0x48df16-0x48e010,80,4,1,0x48d933 0x48d93a 0x48ded3,,0,,"eax, edx, ebx, esi -> eax",0,edx ebx,,0x495a1c,,,ported,P3-CRT-scanf,crt_scanf_conv_set,crt::scanf::conv_set,"scanf %[: store matching bytes (^ negates), terminated; unverified: no scenario reaches it (the game scans integers only)"
+0x48e010,crt,797,0x48dd4c-0x48dd52 0x48e010-0x48e327,207,7,1,0x48d933 0x48d93a 0x48e53e 0x490208,0x48e29a:ptr=0x4993d0=0x4901f5,0,,"eax, edx -> eax",0,edx,,0x495a24 0x4993d0,,,ported,P3-CRT-scanf,crt_scanf_conv_float,crt::scanf::conv_float,"scanf %e/f/g: collect text, convert via float library (*0x4993d0); h = 16.16 fixed; unverified: no scenario reaches it (the game scans integers only)"
+0x48e327,crt,496,0x48e327-0x48e517,153,2,1,0x48d933 0x48d93a 0x48e517 0x48e53e,,0,,"eax, edx, ebx, ecx -> eax",0,edx ebx ecx,,0x495a24,,,verified,P3-CRT-scanf,crt_scanf_conv_int,crt::scanf::conv_int,"scanf integers: base 0/8/10/16, sign, 0x prefix; dword or word with h"
+0x48e517,crt,39,0x48e517-0x48e53e,17,1,1,0x48e940,,0,,eax -> eax,0,,,,,,verified,P3-CRT-scanf,crt_scanf_digit_value,crt::scanf::digit_value,"scanf: digit value 0-15, 16 for non-digits"
+0x48e53e,crt,38,0x48e53e-0x48e564,21,1,3,0x48d933,,0,,"eax -> eax, ecx",0,,,,,,verified,P3-CRT-scanf,crt_scanf_getc_counted,crt::scanf::getc_counted,"scanf: decrement width, get a character; -1 at width or input end"
 0x48e564,crt,27,0x48e564-0x48e57f,9,0,0,,,0,,-,0,,no-known-caller,,0x4993cc 0x4993d0,,todo,,,,
 0x48e57f,crt,5,0x48e57f-0x48e584,12,0,0,,,1,,eax,0,,no-known-caller,,,,todo,,,,
 0x48e584,crt,4,0x48e584-0x48e588,9,0,0,,,1,,eax,0,,no-known-caller,,,,todo,,,,
