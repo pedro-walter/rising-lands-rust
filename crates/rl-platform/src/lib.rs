@@ -4,8 +4,8 @@
 //! - **Headless** ([`headless::run_headless`]): deterministic tick loop, scripted input (`RL_SCRIPT`),
 //!   PNG screenshots (`RL_SHOT`), and discarded or WAV audio (`RL_WAV`).
 //! - **Windowed** ([`windowed::run_windowed`]): `winit` window, `wgpu` presentation with a
-//!   `softbuffer` fallback (`RL_SCALE`, `RL_RENDER`, `RL_FULLSCREEN`); `cpal` audio output comes in
-//!   `P1-03`.
+//!   `softbuffer` fallback (`RL_SCALE`, `RL_RENDER`, `RL_FULLSCREEN`). Audio output through `cpal`
+//!   ([`audio::AudioDevice`]).
 
 pub mod audio;
 pub mod frame;
@@ -17,7 +17,7 @@ pub mod present;
 pub mod window;
 pub mod windowed;
 
-pub use audio::{AudioFn, AudioOutput, AudioSink, AudioSource, DEFAULT_SAMPLE_RATE};
+pub use audio::{AudioDevice, AudioFn, AudioOutput, AudioSink, AudioSource, DEFAULT_SAMPLE_RATE};
 pub use frame::{Frame, RgbFrame, Sprite, write_png_rgb, write_png_rgba};
 pub use headless::{HeadlessConfig, HeadlessResult, ScriptAction, ScriptStep, parse_script, run_headless};
 pub use input::{Input, InputTracker, Key, KeyEvent, Modifiers, MouseButton, MouseEvent, vk_of};

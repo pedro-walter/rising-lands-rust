@@ -111,8 +111,9 @@ pub struct State {
     pub mixer: crate::audio::Shared,
     /// Bank of the sound the game is about to buffer (set by the hook in [`Machine::new`]).
     pub sound_kind: crate::audio::Kind,
-    /// Track files for CD audio (`trackNN.raw` in the disc root).
-    pub cd_tracks: HashMap<u32, std::sync::Arc<Vec<u8>>>,
+    /// CD track lengths in ms (`trackNN.raw`/`.flac`/`.ogg` in the disc root; an Ogg track is
+    /// decoded once to measure it).
+    pub cd_lengths: HashMap<u32, u64>,
     pub cd_format_tmsf: bool,
     pub finds: HashMap<u32, crate::vfs::Find>,
     pub next_handle: u32,
@@ -179,7 +180,7 @@ impl State {
             video: None,
             mixer: Default::default(),
             sound_kind: Default::default(),
-            cd_tracks: HashMap::new(),
+            cd_lengths: HashMap::new(),
             cd_format_tmsf: false,
             finds: HashMap::new(),
             next_handle: 0x2000,

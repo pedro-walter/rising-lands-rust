@@ -123,12 +123,6 @@ impl Frontend {
             canvas.window_mut().set_grab(true);
         }
         video.text_input().start();
-        let audio_dev = crate::audio_out::open(&sdl, mixer.clone());
-        if audio_dev.is_none() {
-            eprintln!("warning: no audio device");
-        }
-        // The device stops when dropped; keep it for the life of the program.
-        std::mem::forget(audio_dev);
         let events = sdl.event_pump()?;
         Ok(Frontend {
             _sdl: sdl,
@@ -601,14 +595,13 @@ mod tests {
     }
 
     /// Everything that needs a window runs in one test: SDL allows a single live context, and the
-    /// dummy video/audio drivers keep it headless.
+    /// dummy video driver keeps it headless. (Audio left with cpal in P1-03.)
     #[test]
     fn window_events_are_translated_for_the_guest() {
         // SAFETY: the only other environment write in this binary is `RL_USERDIR`, which SDL does not read;
         // std serialises the writes.
         unsafe {
             std::env::set_var("SDL_VIDEODRIVER", "dummy");
-            std::env::set_var("SDL_AUDIODRIVER", "dummy");
         }
         let mixer: crate::audio::Shared = Default::default();
         let mx = mixer.clone();

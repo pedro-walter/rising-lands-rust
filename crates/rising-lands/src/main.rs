@@ -1,7 +1,6 @@
 //! Rising Lands. For now this runs RISING.EXE on a software x86 CPU (`rl-hybrid`) with host-provided
 //! Windows and DirectX; ported functions replace the original ones as the port advances.
 
-mod audio_out;
 mod frontend;
 mod options;
 mod overlay;
@@ -461,7 +460,12 @@ fn main() -> ExitCode {
         return app.exit_code;
     }
 
-    // Windowed SDL2 frontend (replaced by rl-platform winit+wgpu+cpal in P1-04).
+    // Windowed SDL2 frontend (replaced by rl-platform winit+wgpu in P1-04). The mixer plays
+    // through rl-platform's cpal device at the device's own rate.
+    let _audio = rl_platform::AudioDevice::open(Box::new(MixerAudio(m.uc.get_data().mixer.clone())));
+    if _audio.is_none() {
+        eprintln!("warning: no audio device");
+    }
     let mut fe = match frontend::Frontend::new(1, m.uc.get_data().mixer.clone()) {
         Ok(mut f) => {
             if let Ok(t) = std::fs::read_to_string(userdir().join(options::FILE)) {

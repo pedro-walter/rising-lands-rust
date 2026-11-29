@@ -760,18 +760,45 @@ fn pace_frame(uc: &mut Uc) {
     }
 }
 
-fn cd_track(uc: &mut Uc, n: u32) -> Option<std::sync::Arc<Vec<u8>>> {
-    if let Some(t) = uc.get_data().cd_tracks.get(&n) {
-        return Some(t.clone());
+/// The disc root file for CD track `n`: a `.flac`/`.ogg` rip when present, else the raw track.
+fn cd_track_path(uc: &Uc, n: u32) -> Option<std::path::PathBuf> {
+    ["flac", "ogg", "raw"]
+        .iter()
+        .find_map(|ext| uc.get_data().vfs.resolve(&format!("D:\\track{n:02}.{ext}")))
+}
+
+fn cd_open(uc: &Uc, n: u32) -> Option<crate::audio::CdSource> {
+    let path = cd_track_path(uc, n)?;
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let src = match ext.to_ascii_lowercase().as_str() {
+        "flac" => crate::audio::CdSource::flac,
+        "ogg" => crate::audio::CdSource::ogg,
+        _ => crate::audio::CdSource::raw,
+    }(&path);
+    match src {
+        Ok(src) => Some(src),
+        Err(e) => {
+            eprintln!("[mci] cannot open track {n} ({}): {e}", path.display());
+            None
+        }
     }
-    let p = uc.get_data().vfs.resolve(&format!("D:\\track{n:02}.raw"))?;
-    let t = std::sync::Arc::new(std::fs::read(p).ok()?);
-    uc.get_data_mut().cd_tracks.insert(n, t.clone());
-    Some(t)
+}
+
+/// The track's length in ms, cached (an Ogg track has to be decoded once to measure it).
+fn cd_length_ms(uc: &mut Uc, n: u32) -> Option<u64> {
+    if let Some(&ms) = uc.get_data().cd_lengths.get(&n) {
+        return Some(ms);
+    }
+    let ms = cd_track_path(uc, n).and_then(|p| crate::audio::CdSource::file_ms(&p).ok());
+    ms.inspect(|&ms| {
+        uc.get_data_mut().cd_lengths.insert(n, ms);
+    })
 }
 
 /// The subset of MCI string commands the game uses for CD audio. Tracks 2 and 3 of the
-/// disc are CD audio; the extracted files are raw 44.1 kHz stereo 16-bit.
+/// disc are CD audio; the extracted `trackNN.raw` files are raw 44.1 kHz stereo 16-bit, and a
+/// `.flac`/`.ogg` rip of a track is used when present. Tracks stream from the file rather than
+/// being loaded whole.
 fn mci_string(uc: &mut Uc, cmd: &str, ret: u32, ret_len: u32) -> u32 {
     let words: Vec<&str> = cmd.split_whitespace().collect();
     let reply = |uc: &mut Uc, s: &str| {
@@ -799,9 +826,8 @@ fn mci_string(uc: &mut Uc, cmd: &str, ret: u32, ret_len: u32) -> u32 {
         }
         ["status", _, "length", "track", n, ..] => {
             let n: u32 = n.parse().unwrap_or(0);
-            match cd_track(uc, n) {
-                Some(t) => {
-                    let ms = t.len() as u64 * 1000 / (44100 * 4);
+            match cd_length_ms(uc, n) {
+                Some(ms) => {
                     if uc.get_data().cd_format_tmsf {
                         // Minutes, seconds, frames (75 per second) packed as "mm:ss:ff".
                         let (m, s, f) = (ms / 60000, ms / 1000 % 60, ms % 1000 * 75 / 1000);
@@ -818,9 +844,9 @@ fn mci_string(uc: &mut Uc, cmd: &str, ret: u32, ret_len: u32) -> u32 {
             // With the tmsf format the low byte of the position is the track number.
             let v: u32 = from.parse().unwrap_or(0);
             let track = if uc.get_data().cd_format_tmsf { v & 0xff } else { v };
-            match cd_track(uc, track) {
-                Some(t) => {
-                    uc.get_data().mixer.lock().unwrap().cd = Some(crate::audio::Cd { data: t, pos: 0 });
+            match cd_open(uc, track) {
+                Some(src) => {
+                    uc.get_data().mixer.lock().unwrap().cd = Some(src);
                     0
                 }
                 None => 263,
