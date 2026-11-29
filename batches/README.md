@@ -44,6 +44,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P2-04 | `rl-mem`: Mem trait, Flat backend, `view!`, layout seed | P2-01 | opus |
 | P2-05 | Capture + difftest | P2-03, P2-04 | opus |
 | P2-06 | Lockstep replay, scenarios, coverage | P2-05, P1-01 | opus |
+| P2-06b | Capture speed | P2-06 | opus |
 | P2-07 | Agent tooling (`slice`, name import) + first ported function + first P3 wave | P2-02, P2-05 | opus |
 | P3-*  | generated porting batches | P2-07 | sonnet (leaves), opus (AI, pathfinding, giants) |
 | P3-CRT | C runtime equivalents | P2-07 | sonnet |

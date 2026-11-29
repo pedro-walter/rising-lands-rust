@@ -240,7 +240,8 @@ Unicorn 2.1.5 behaviour it depends on, each covered by `capture::tests` on a syn
 * **Memory hooks added at run time miss code translated before them**: an access that hits the TLB in
   such a block never reaches the hook (seen: the second call of a function lost its reads). Adding the
   hooks therefore flushes the translation cache and the TLB and stops the CPU at the entry
-  instruction; `Machine::step` resumes there. That cannot be done inside a nested `emu_start`, so a
+  instruction; `Machine::step` resumes there within the same step (P2-06b: a new step would shift the
+  (frame, step) keys of replayed input). That cannot be done inside a nested `emu_start`, so a
   call entered there is not recorded while the hooks are off.
 * **`ret` reports no `MEM_READ`** for the return address it pops; capture adds those 4 bytes itself.
 * **A hook cannot be removed from inside a hook**: the binding drops the running closure. Memory
@@ -251,8 +252,34 @@ Unicorn 2.1.5 behaviour it depends on, each covered by `capture::tests` on a syn
 **Long calls (P2-06):** a recording still active when a game-loop pass ends (an empty message poll) is
 dropped, and that function is never recorded again (`[capture] ... spans a game-loop pass`). Such a call
 contains the main loop; while it was active every memory access of the game went through the hooks (the
-main cause found for the P2-05 stall when capturing every function). Capturing all 1,108 functions over `menus` (1,182
-frames) now takes about 4.5 minutes, against about 20 seconds for the plain replay.
+main cause found for the P2-05 stall when capturing every function).
+
+**Cost (P2-06b, measured on `menus`, all 1,108 functions):** a plain capture run with no target called
+takes 12 s. Three costs come on top:
+* *Entry hooks.* Unicorn walks its whole code-hook list on every hooked instruction
+  (`helper_uc_tracecode`), so a target hit costs time in proportion to the number of hooks: 7.9 M hits
+  x 1,108 hooks = 66 s with no recording at all. `rl-tool capture --shards K` splits the targets over
+  K runs, which divides this by K per run.
+* *Memory hooks.* While installed every guest load and store goes through Unicorn's slow path and a
+  callback: 686 M callbacks, ~2 min, most of it Unicorn's. They used to stay on from the first
+  recording of a step to its end; now the CPU is also stopped when the last active recording returns
+  and the hooks come off (each re-add flushes the translations; a TLB flush alone misses accesses,
+  checked). That halves an 11-function capture; with every function some recording is nearly always
+  active, and long single calls (mission load, menu loops) keep them on regardless.
+* *Logging.* Was a SipHash insert per byte per active recording (4.3 G); now only the first read and the
+  first write of a byte in a recording are logged (per-byte sequence numbers, `capture::Epochs`). Same
+  output; with the hook removal, 346 s to 200 s for one run.
+
+**Capture stops never end a step.** `Machine::step` and the debug console's `call_guest` restart the CPU
+after a capture stop (`capture::take_restart`). Before P2-06b a stop inside `call_guest` (a `dbg:` line
+such as `aiexec`) cut the guest call short and the session diverged (seen on `m04-diplomacy`). `rl-tool
+capture` now compares each run with the scenario's state hashes and warns on a divergence (`--no-check`
+skips that, and the hashing cost of ~20-40%).
+
+**Shards change a few call counts.** With shards, the call counts of a few functions differ from a
+single run (4 of 1,108 on `menus`, e.g. `0x467ecb`: 111 calls in one run, 311 sharded, 311 entry-block
+executions in `RL_COVERAGE`), so different calls get kept. Which hooks share a process affects the entry
+bookkeeping somewhere; not explained yet. The sharded counts agree with coverage more often.
 
 ## 6. Lockstep replay (P2-06)
 

@@ -79,7 +79,11 @@ pub fn call_guest(uc: &mut Uc, target: u32, regs: [u32; 4], stack: &[u32]) -> Re
         set_reg(uc, r, v);
     }
     set_reg(uc, R::ESP, esp);
-    let res = uc.emu_start(target as u64, CALL_TRAP as u64, 0, 0);
+    let mut res = uc.emu_start(target as u64, CALL_TRAP as u64, 0, 0);
+    // Capture stops the CPU to add or remove its memory hooks: carry on, or the call is cut short.
+    while res.is_ok() && uc.get_data().pending.is_none() && crate::capture::take_restart(uc) {
+        res = uc.emu_start(reg(uc, R::EIP) as u64, CALL_TRAP as u64, 0, 0);
+    }
     let eax = reg(uc, R::EAX);
     let eip = reg(uc, R::EIP);
     let stopped_early = uc.get_data_mut().pending.take().is_some();

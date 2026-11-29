@@ -75,7 +75,10 @@ Ghidra project (`tools/ghidra/ImportNames.java`), so every later slice gets easi
    target/release/rl-tool difftest 0x46769d 0x4678f2 ...
    ```
    Capture runs the game headless with every port off (`RL_NATIVE=none`), caches each scenario's run in
-   `local/capture/` and writes up to 64 calls per function to `local/fixtures/<addr>/<n>.bin`. The
+   `local/capture/` and writes up to 64 calls per function to `local/fixtures/<addr>/<n>.bin`. Name
+   only your batch's functions: a run then costs about as much as a plain replay (all eight scenarios,
+   four at a time, `-j 4` by default, take a few minutes). Capturing every function needs `--shards`
+   (default `-j` above 64 targets). The
    difftest compares every register, EIP and the memory written; stack bytes below the returned ESP are
    residue and are not compared. A register the original clobbers that no caller reads may be excused
    with `--clobber-ok edx` (say so in the Result). It must pass for every captured call. If a function is never called in the standard scenarios, either

@@ -12,10 +12,14 @@ usage:
                                          (<game-dir> is the INSTALHD folder)
   rl-tool map <game-dir> <file.eta> <out.png> [x y w h]
                                          render a scenario's terrain (cells, default 0 0 80 70)
-  rl-tool capture [--scenario NAME|all] [-n N] [--force] [--out DIR] [ADDR...]
+  rl-tool capture [--scenario NAME|all] [-n N] [--force] [--out DIR] [--shards K] [--no-check]
+                  [ADDR...]
                                          record calls of guest functions as difftest fixtures
                                          (default: every game function, all scenarios, 64 calls,
-                                         into local/fixtures; needs RL_INSTALL and RL_DISC)
+                                         into local/fixtures; needs RL_INSTALL and RL_DISC);
+                                         --shards: split the targets over K runs per scenario
+                                         (default -j above 64 targets, else 1); --no-check: skip
+                                         comparing each run with the recorded state hashes
   rl-tool difftest [--dir DIR] [--clobber-ok REG,...] [-v] [ADDR|NAME...]
                                          replay fixtures through the ported functions (default:
                                          every port) and report differences
@@ -107,6 +111,9 @@ fn parse_capture(a: &[String]) -> Res<difftest::CaptureArgs> {
         cache: "local/capture".into(),
         inventory: "inventory/functions.csv".into(),
         targets: Vec::new(),
+        jobs: 4,
+        shards: None,
+        check: true,
     };
     let mut i = 0;
     while i < a.len() {
@@ -118,6 +125,9 @@ fn parse_capture(a: &[String]) -> Res<difftest::CaptureArgs> {
             "--out" => c.out = opt_value(a, &mut i)?.into(),
             "--cache" => c.cache = opt_value(a, &mut i)?.into(),
             "--inventory" => c.inventory = opt_value(a, &mut i)?.into(),
+            "-j" => c.jobs = opt_value(a, &mut i)?.parse()?,
+            "--shards" => c.shards = Some(opt_value(a, &mut i)?.parse()?),
+            "--no-check" => c.check = false,
             t => c.targets.push(
                 u32::from_str_radix(t.strip_prefix("0x").unwrap_or(t), 16).map_err(|_| format!("bad address `{t}`"))?,
             ),
