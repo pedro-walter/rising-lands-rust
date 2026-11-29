@@ -1,0 +1,267 @@
+//! String, character and fill routines of the C runtime.
+
+use crate::port::{Ctx, Mem, port};
+
+/// Guest address of the character-class table: 257 bytes indexed by `c + 1` (so index 0 is for
+/// EOF), flag `0x02` = white space, `0x20` = decimal digit.
+pub const CTYPE: u32 = 0x0049_5a24;
+const SPACE: u8 = 0x02;
+const DIGIT: u8 = 0x20;
+
+fn class<M: Mem + ?Sized>(m: &M, c: u8) -> u8 {
+    m.rd8(CTYPE + c.wrapping_add(1) as u32)
+}
+
+/// Guest `0x48d446`: `atoi`. Skips white space (by the class table), takes one optional sign,
+/// then accumulates decimal digits in 32 bits with wrapping.
+#[port(0x48d446, abi = "eax=s:u32 -> eax", check = 0x3241_e14a, clobbers = "eflags")]
+pub fn atoi(ctx: &mut Ctx, s: u32) -> u32 {
+    let mut p = s;
+    while class(ctx, ctx.rd8(p)) & SPACE != 0 {
+        p = p.wrapping_add(1);
+    }
+    let sign = ctx.rd8(p);
+    if sign == b'+' || sign == b'-' {
+        p = p.wrapping_add(1);
+    }
+    let mut v: u32 = 0;
+    while class(ctx, ctx.rd8(p)) & DIGIT != 0 {
+        v = v.wrapping_mul(10).wrapping_add(ctx.rd8(p) as u32).wrapping_sub(0x30);
+        p = p.wrapping_add(1);
+    }
+    if sign == b'-' { v.wrapping_neg() } else { v }
+}
+
+/// Guest `0x48d4c0`: `strcmp`, reading four bytes at a time (it may read past the end of a
+/// string, within the last word). Returns 0, 1 or -1.
+#[port(0x48d4c0, abi = "eax=a:u32, edx=b:u32 -> eax", check = 0xafda_5720, clobbers = "edx, eflags")]
+pub fn strcmp(ctx: &mut Ctx, a: u32, b: u32) -> i32 {
+    let (mut pa, mut pb) = (a, b);
+    loop {
+        let x = ctx.rd32(pa);
+        let y = ctx.rd32(pb);
+        if x != y {
+            return first_difference(x, y);
+        }
+        if x.wrapping_add(0xfefe_feff) & !y & 0x8080_8080 != 0 {
+            return 0;
+        }
+        pa = pa.wrapping_add(4);
+        pb = pb.wrapping_add(4);
+    }
+}
+
+/// The result for two different words: the first differing byte (low byte first) orders them,
+/// a terminator before it ends the comparison as equal.
+fn first_difference(x: u32, y: u32) -> i32 {
+    for i in 0..4 {
+        let (p, q) = ((x >> (8 * i)) as u8, (y >> (8 * i)) as u8);
+        if p != q {
+            return if p < q { -1 } else { 1 };
+        }
+        if p == 0 {
+            return 0;
+        }
+    }
+    1 // unreachable: the words differ
+}
+
+fn lower_byte(c: u8) -> u8 {
+    if c.is_ascii_uppercase() { c + 0x20 } else { c }
+}
+
+/// Guest `0x48d561`: `stricmp`. Compares ASCII-lowercased bytes; returns their difference at the
+/// first mismatch or the terminator.
+#[port(0x48d561, abi = "eax=a:u32, edx=b:u32 -> eax", check = 0xaca5_663c, clobbers = "edx, eflags")]
+pub fn stricmp(ctx: &mut Ctx, a: u32, b: u32) -> i32 {
+    let (mut pa, mut pb) = (a, b);
+    loop {
+        let x = lower_byte(ctx.rd8(pa));
+        let y = lower_byte(ctx.rd8(pb));
+        if x != y || y == 0 {
+            return x as i32 - y as i32;
+        }
+        pa = pa.wrapping_add(1);
+        pb = pb.wrapping_add(1);
+    }
+}
+
+/// Guest `0x48d5a8`: `strncpy`. Copies up to `n` bytes of `src`, stopping at its terminator
+/// (not copied), then pads `dst` with zero bytes to `n`. Returns `dst`.
+#[port(
+    0x48d5a8,
+    abi = "eax=dst:u32, edx=src:u32, ebx=n:u32 -> eax",
+    check = 0xc495_59f7,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn strncpy(ctx: &mut Ctx, dst: u32, src: u32, n: u32) -> u32 {
+    let (mut d, mut s, mut left) = (dst, src, n);
+    while left != 0 {
+        let c = ctx.rd8(s);
+        if c == 0 {
+            break;
+        }
+        s = s.wrapping_add(1);
+        left -= 1;
+        ctx.wr8(d, c);
+        d = d.wrapping_add(1);
+    }
+    while left != 0 {
+        left -= 1;
+        ctx.wr8(d, 0);
+        d = d.wrapping_add(1);
+    }
+    dst
+}
+
+/// Guest `0x48e940`: `tolower` for the codes 0x41..=0x5a (signed compare on all of EAX).
+#[port(0x48e940, abi = "eax=c:u32 -> eax", check = 0xbae0_2550, clobbers = "eflags")]
+pub fn tolower(_ctx: &mut Ctx, c: u32) -> u32 {
+    if (0x41..=0x5a).contains(&(c as i32)) { c + 0x20 } else { c }
+}
+
+/// Guest `0x48d8c7`: stores `count` dwords of `fill` from `dst` (4-aligned). Returns the end.
+#[port(
+    0x48d8c7,
+    abi = "eax=dst:u32, edx=fill:u32, ecx=count:u32 -> eax",
+    check = 0x501f_daff,
+    clobbers = "ecx, eflags"
+)]
+pub fn fill_dwords(ctx: &mut Ctx, dst: u32, fill: u32, count: u32) -> u32 {
+    let mut p = dst;
+    for _ in 0..count {
+        ctx.wr32(p, fill);
+        p = p.wrapping_add(4);
+    }
+    p
+}
+
+/// Guest `0x48d890`: the fill behind `memset`. Stores `count` bytes from `dst`, taking them
+/// from `fill` and rotating it right by 8 after each byte until `dst` is 4-aligned; then whole
+/// dwords of the (rotated) `fill`; then up to three bytes `dl`, `dh`, `dl`. The caller passes a
+/// byte replicated in all four lanes, which makes this a plain `memset`.
+#[port(
+    0x48d890,
+    abi = "eax=dst:u32, edx=fill:u32, ecx=count:u32",
+    check = 0x8131_1202,
+    clobbers = "eax, edx, ecx, eflags"
+)]
+pub fn fill(ctx: &mut Ctx, dst: u32, fill: u32, count: u32) {
+    if count == 0 {
+        return;
+    }
+    let (mut p, mut v, mut left) = (dst, fill, count);
+    while p & 3 != 0 {
+        ctx.wr8(p, v as u8);
+        p = p.wrapping_add(1);
+        v = v.rotate_right(8);
+        left -= 1;
+        if left == 0 {
+            return;
+        }
+    }
+    p = fill_dwords(ctx, p, v, left >> 2);
+    let tail = left & 3;
+    if tail >= 1 {
+        ctx.wr8(p, v as u8);
+    }
+    if tail >= 2 {
+        ctx.wr8(p.wrapping_add(1), (v >> 8) as u8);
+    }
+    if tail >= 3 {
+        ctx.wr8(p.wrapping_add(2), v as u8);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::port::testing::FlatBackend;
+    use rl_mem::Flat;
+
+    fn backend() -> FlatBackend {
+        let mut m = Flat::new();
+        for c in 0..256u32 {
+            let mut f = 0u8;
+            if c == 32 || (9..=13).contains(&c) {
+                f |= SPACE;
+            }
+            if (0x30..=0x39).contains(&c) {
+                f |= DIGIT;
+            }
+            m.wr8(CTYPE + c + 1, f);
+        }
+        FlatBackend::new(m)
+    }
+
+    fn put(ctx: &mut Ctx, at: u32, s: &str) {
+        for (i, b) in s.bytes().chain([0]).enumerate() {
+            ctx.wr8(at + i as u32, b);
+        }
+    }
+
+    #[test]
+    fn atoi_cases() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        for (s, v) in [("  42x", 42i32), ("-17", -17), ("+8", 8), ("abc", 0), ("\t- 5", 0), ("4294967297", 1)] {
+            put(&mut ctx, 0x530000, s);
+            assert_eq!(atoi(&mut ctx, 0x530000) as i32, v, "{s}");
+        }
+    }
+
+    #[test]
+    fn strcmp_orders_like_bytes() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        for (x, y) in [
+            ("abc", "abc"),
+            ("abc", "abd"),
+            ("abd", "abc"),
+            ("", "a"),
+            ("abcdefghijklmnop", "abcdefghijklmnoq"),
+            ("abcd", "abcde"),
+            ("abcde", "abcd"),
+        ] {
+            put(&mut ctx, 0x530000, x);
+            put(&mut ctx, 0x531000, y);
+            let want = match x.cmp(y) {
+                std::cmp::Ordering::Less => -1,
+                std::cmp::Ordering::Equal => 0,
+                _ => 1,
+            };
+            assert_eq!(strcmp(&mut ctx, 0x530000, 0x531000), want, "{x} {y}");
+        }
+    }
+
+    #[test]
+    fn stricmp_and_strncpy() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        put(&mut ctx, 0x530000, "HeLLo");
+        put(&mut ctx, 0x531000, "hellp");
+        assert_eq!(stricmp(&mut ctx, 0x530000, 0x531000), -1);
+        put(&mut ctx, 0x531000, "hello");
+        assert_eq!(stricmp(&mut ctx, 0x530000, 0x531000), 0);
+        ctx.wr_bytes(0x532000, &[0xff; 8]);
+        assert_eq!(strncpy(&mut ctx, 0x532000, 0x530000, 7), 0x532000);
+        let mut out = [0u8; 8];
+        ctx.rd_bytes(0x532000, &mut out);
+        assert_eq!(&out, b"HeLLo\0\0\xff");
+        assert_eq!(tolower(&mut ctx, 0x41), 0x61);
+        assert_eq!(tolower(&mut ctx, 0x5b), 0x5b);
+    }
+
+    #[test]
+    fn fill_aligns_and_replicates() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        ctx.wr_bytes(0x533000, &[0; 32]);
+        fill(&mut ctx, 0x533001, 0x7777_7777, 13);
+        let mut out = [0u8; 32];
+        ctx.rd_bytes(0x533000, &mut out);
+        assert_eq!(out[0], 0);
+        assert!(out[1..14].iter().all(|&x| x == 0x77));
+        assert_eq!(out[14], 0);
+    }
+}

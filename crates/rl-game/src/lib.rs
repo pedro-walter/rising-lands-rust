@@ -5,6 +5,7 @@ extern crate self as rl_game;
 
 pub mod buildings;
 pub mod campaign;
+pub mod crt;
 pub mod difftest;
 pub mod diplomacy;
 pub mod economy;
