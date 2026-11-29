@@ -134,7 +134,7 @@ fn at_view_origin_looks_up_the_tile() {
     SCROLL_Y.set(&mut ctx, 33);
     TILE_CLASS_PTR.set(&mut ctx, 0x60_0000);
     ctx.wr8(0x60_0000 + 0x0304, 9);
-    TERRAIN_MARK.set(&mut ctx, 9);
+    TERRAIN_MARKERS.set(&mut ctx, 1, 9);
     let r = rec(7);
     r.set_tile(&mut ctx, 0x0304);
     r.set_state(&mut ctx, 5);
@@ -144,7 +144,7 @@ fn at_view_origin_looks_up_the_tile() {
     rec(1).set_state(&mut ctx, 5);
     assert_eq!(at_view_origin(&mut ctx, 1), 7);
     assert_eq!(at_view_origin(&mut ctx, 2), 0xffff);
-    TERRAIN_MARK.set(&mut ctx, 8);
+    TERRAIN_MARKERS.set(&mut ctx, 1, 8);
     assert_eq!(at_view_origin(&mut ctx, 1), 0xffff);
 }
 

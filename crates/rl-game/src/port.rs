@@ -550,4 +550,35 @@ mod tests {
         assert!(Selection::parse("a b").is_err());
         assert_eq!(Selection::parse("0x1000,-nothing,0x7").unwrap().unmatched(&PORTS), ["0x7", "nothing"]);
     }
+
+    #[test]
+    fn stack_slots_and_register_conversions_follow_their_widths() {
+        let mut m = Mock::default();
+        for (i, b) in [0x11u8, 0x22, 0x33, 0x44].into_iter().enumerate() {
+            m.mem.insert(0x1000 + i as u32, b);
+        }
+        assert_eq!(read_stack::<u8>(&m, 0x1000), 0x11);
+        assert_eq!(read_stack::<u16>(&m, 0x1000), 0x2211);
+        assert_eq!(read_stack::<u32>(&m, 0x1000), 0x4433_2211);
+        assert_eq!(read_stack::<bool>(&m, 0x1000), 0x4433_2211, "a bool reads the whole slot");
+        assert!(bool::from_reg(0x100));
+        assert!(!bool::from_reg(0));
+        assert_eq!((true.into_reg(), false.into_reg()), (1, 0));
+        assert_eq!((-2i8).into_reg(), 0xffff_fffe, "signed types sign-extend");
+        assert_eq!(0xfeu8.into_reg(), 0xfe);
+        assert_eq!(u8::from_reg(0x1234), 0x34, "truncating, as reading al does");
+        assert_eq!((-1i64).into_reg64(), u64::MAX);
+        assert_eq!(7u64.into_reg64(), 7);
+    }
+
+    #[test]
+    fn flat_backend_refuses_guest_calls_and_has_default_rules() {
+        let mut b = testing::FlatBackend::default();
+        let mut regs = Regs::default();
+        let err = Backend::call_guest(&mut b, 0x401000, &mut regs, &[]).unwrap_err();
+        assert!(err.contains("0x401000"), "{err}");
+        assert!(Backend::native(&b, 0x1).is_none());
+        let _ = Backend::rules(&b);
+        let _ = Backend::host(&mut b);
+    }
 }
