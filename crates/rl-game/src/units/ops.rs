@@ -1,0 +1,496 @@
+//! Small operations on unit records (P3-004). Offsets that no note names are given as plain
+//! numbers; the roles are inferred from the callers where the docs say nothing.
+
+use crate::diplomacy;
+use crate::layout::units::{
+    GROUP_TABLE, KIND_PAIR_FLAGS, SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, UNITS_PTR, Unit,
+};
+use crate::port::{Ctx, Mem, port};
+
+/// The address of the record of unit `slot` (slots are not range-checked).
+fn rec(ctx: &Ctx, slot: u16) -> u32 {
+    UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE)
+}
+
+/// How a unit type occupies tiles: types 3, 0xb-0x10 and 0x19 count the tiles next to their
+/// position too ([`Cover::Extended`]); types 0-0x18 otherwise one tile; types above 0x19 match
+/// anything.
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum Cover {
+    Single,
+    Extended,
+    Always,
+}
+
+fn cover(kind: u8) -> Cover {
+    match kind {
+        3 | 0xb..=0x10 | 0x19 => Cover::Extended,
+        0..=0x18 => Cover::Single,
+        _ => Cover::Always,
+    }
+}
+
+/// Whether `pos` is one of the three tiles `t - 1`, `t - 0x101` and `t - 0x100`.
+fn near(t: u16, pos: u16) -> bool {
+    let (t, p) = (t as u32, pos as u32);
+    t.wrapping_sub(1) == p || t.wrapping_sub(0x101) == p || t.wrapping_sub(0x100) == p
+}
+
+/// Guest `0x44244d`: sets the entry `[a][b]` of the 26 by 26 byte table at [`KIND_PAIR_FLAGS`] to 1.
+#[port(0x44244d, abi = "eax=a:u8, edx=b:u8", check = 0x1758_9085, clobbers = "eax, edx, eflags")]
+pub fn set_pair_flag(ctx: &mut Ctx, a: u8, b: u8) {
+    ctx.wr8(KIND_PAIR_FLAGS + a as u32 * 26 + b as u32, 1);
+}
+
+/// Guest `0x44246e`: whether unit `slot` is on tile `pos` for a query of `mode` (modes 1 and 2
+/// filter units by their byte at +0xab; units in state 0xe never match). Types 3, 0xb-0x10 and
+/// 0x19 also match the three tiles next to either of their two positions. The result keeps the
+/// record address, or `pos` once the neighbours were tried, above AL.
+#[port(
+    0x44246e,
+    abi = "eax=slot:u16, edx=pos:u16, ebx=mode:u8 -> eax",
+    check = 0x933b_6d42,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn covers_tile(ctx: &mut Ctx, slot: u16, pos: u16, mode: u8) -> u32 {
+    let r = rec(ctx, slot);
+    let (tile, tile2, flag) = (ctx.rd16(r + 8), ctx.rd16(r + 0x7c), ctx.rd8(r + 0xab));
+    if (flag != 0 && mode == 1) || (flag == 0 && mode == 2) || ctx.rd8(r + 2) == 0xe {
+        return r & !0xff;
+    }
+    let base = r & !0xff;
+    match cover(ctx.rd8(r + 1)) {
+        Cover::Always => base | 1,
+        Cover::Single => base | (tile == pos || tile2 == pos) as u32,
+        Cover::Extended if tile == pos => base | 1,
+        Cover::Extended => (pos as u32 & !0xff) | (near(tile, pos) || tile2 == pos || near(tile2, pos)) as u32,
+    }
+}
+
+/// Guest `0x442586`: like [`covers_tile`], but only the first tile counts, and mode 1 filters
+/// units whose byte at +0xab is 0x32 rather than non-zero.
+#[port(
+    0x442586,
+    abi = "eax=slot:u16, edx=pos:u16, ebx=mode:u8 -> eax",
+    check = 0xa764_cb43,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn covers_tile_first(ctx: &mut Ctx, slot: u16, pos: u16, mode: u8) -> u32 {
+    let r = rec(ctx, slot);
+    let (tile, flag) = (ctx.rd16(r + 8), ctx.rd8(r + 0xab));
+    if (flag == 0x32 && mode == 1) || (flag == 0 && mode == 2) || ctx.rd8(r + 2) == 0xe {
+        return r & !0xff;
+    }
+    let base = r & !0xff;
+    match cover(ctx.rd8(r + 1)) {
+        Cover::Always => base | 1,
+        Cover::Single => base | (tile == pos) as u32,
+        Cover::Extended if tile == pos => base | 1,
+        Cover::Extended => (pos as u32 & !0xff) | near(tile, pos) as u32,
+    }
+}
+
+/// Guest `0x442c34`: whether a unit type is one of 0-10 or 0x19 (1 or 0); for types above 0x19
+/// EAX comes back with AL cleared. Rust callers use [`is_type_a`].
+#[port(0x442c34, abi = "eax=kind:u32 -> eax", check = 0xeeaa_2609, clobbers = "eflags")]
+pub fn is_type_a_reg(_ctx: &mut Ctx, kind: u32) -> u32 {
+    if kind as u8 > 0x19 {
+        return kind & !0xff;
+    }
+    matches!(kind as u8, 0..=10 | 0x19) as u32
+}
+
+/// Whether unit type `kind` is one of 0-10 or 0x19 ([`is_type_a_reg`]).
+pub fn is_type_a(ctx: &mut Ctx, kind: u8) -> bool {
+    is_type_a_reg(ctx, kind as u32) & 0xff != 0
+}
+
+/// Guest `0x443108`: sets the owner of unit `slot`; for types 0xb-0x11 also of every unit
+/// listed (entries of kind 1) in the member list that starts at +0xa of its record.
+#[port(0x443108, abi = "eax=slot:u16, edx=owner:u8", check = 0x0a5b_2a66, clobbers = "eax, edx, eflags")]
+pub fn set_owner(ctx: &mut Ctx, slot: u16, owner: u8) {
+    let r = rec(ctx, slot);
+    if (0xb..=0x11).contains(&ctx.rd8(r + 1)) {
+        let n = ctx.rd16(r + 10);
+        let mut i = 0u32;
+        while (i as u16) < n {
+            let idx = i & 0xffff;
+            if ctx.rd8(r + 0x4c + idx) == 1 {
+                let member = ctx.rd16(r + 0x10 + idx * 2);
+                let m = rec(ctx, member);
+                ctx.wr8(m, owner);
+            }
+            i += 1;
+        }
+    }
+    ctx.wr8(r, owner);
+}
+
+/// Clears the selection state if `slot` is the selected unit.
+fn deselect_if_selected(ctx: &mut Ctx, slot: u16) {
+    if slot == SELECTED_UNIT.get(ctx) {
+        SELECTION_FLAG_A.set(ctx, 0);
+        SELECTION_FLAG_B.set(ctx, 0);
+        SELECTED_UNIT.set(ctx, 0xffff);
+        SELECTION_VALUE.set(ctx, 0);
+    }
+}
+
+/// Sets +0x7e of `slot` to `tile`, deselects the unit if selected and clears the byte at +0x88
+/// (the tail shared by `0x443203`, `0x444e7f` and the retired fragment `0x443222`).
+fn set_tile_7e_and_deselect(ctx: &mut Ctx, slot: u16, tile: u16) {
+    let r = rec(ctx, slot);
+    ctx.wr16(r + 0x7e, tile);
+    deselect_if_selected(ctx, slot);
+    ctx.wr8(r + 0x88, 0);
+}
+
+/// Guest `0x443203`: sets the third tile copy ([`Unit::tile_7e`]) of unit `slot`, deselects the
+/// unit and clears its byte at +0x88.
+#[port(0x443203, abi = "eax=slot:u16, edx=tile:u16", check = 0xec4a_58bc, clobbers = "eax, edx, eflags")]
+pub fn set_tile_7e(ctx: &mut Ctx, slot: u16, tile: u16) {
+    set_tile_7e_and_deselect(ctx, slot, tile);
+}
+
+/// Guest `0x444e7f`: puts unit `slot` into state 0x12 aimed at `tile` (+0xb2, then as
+/// [`set_tile_7e`]), clearing +0x89.
+#[port(0x444e7f, abi = "eax=slot:u16, edx=tile:u16", check = 0xec4a_58bc, clobbers = "eax, edx, eflags")]
+pub fn start_state_12(ctx: &mut Ctx, slot: u16, tile: u16) {
+    let r = rec(ctx, slot);
+    ctx.wr8(r + 2, 0x12);
+    ctx.wr8(r + 0x89, 0);
+    ctx.wr16(r + 0xb2, tile);
+    set_tile_7e_and_deselect(ctx, slot, tile);
+}
+
+/// Guest `0x445f2d`: puts unit `slot` into state 0xd aimed at unit `target`: copies the target's
+/// tile into +0x7e, deselects the unit, clears +0x88, sets +0xc0 to 0xffff, the state to 0xd and
+/// +0xb8 to `target`.
+#[port(0x445f2d, abi = "eax=slot:u16, edx=target:u16", check = 0x22e4_6acb, clobbers = "eax, edx, eflags")]
+pub fn start_state_13(ctx: &mut Ctx, slot: u16, target: u16) {
+    let r = rec(ctx, slot);
+    let t = rec(ctx, target);
+    let tile = ctx.rd16(t + 8);
+    ctx.wr16(r + 0x7e, tile);
+    deselect_if_selected(ctx, slot);
+    ctx.wr8(r + 0x88, 0);
+    ctx.wr16(r + 0xc0, 0xffff);
+    ctx.wr8(r + 2, 0xd);
+    ctx.wr16(r + 0xb8, target);
+}
+
+/// Guest `0x443688`: the byte at +0x98 of unit `slot`, with the table pointer above AL.
+#[port(0x443688, abi = "eax=slot:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+pub fn byte_98(ctx: &mut Ctx, slot: u16) -> u32 {
+    (UNITS_PTR.get(ctx) & !0xff) | ctx.rd8(rec(ctx, slot) + 0x98) as u32
+}
+
+/// Guest `0x443dad`: whether unit `slot` is in a state other than 0 and 4 (1 or 0). Rust callers
+/// use [`is_active`].
+#[port(0x443dad, abi = "eax=slot:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+pub fn is_active_reg(ctx: &mut Ctx, slot: u16) -> u32 {
+    !matches!(ctx.rd8(rec(ctx, slot) + 2), 0 | 4) as u32
+}
+
+/// Whether unit `slot` is in a state other than 0 and 4 ([`is_active_reg`]).
+pub fn is_active(ctx: &mut Ctx, slot: u16) -> bool {
+    is_active_reg(ctx, slot) != 0
+}
+
+/// Guest `0x444dad`: sets +0x82 (byte), +0x80 (word) and +0x84 (word, from a byte) of unit `slot`.
+#[port(
+    0x444dad,
+    abi = "eax=slot:u16, edx=a:u8, ebx=b:u16, ecx=c:u8",
+    check = 0xdda3_7125,
+    clobbers = "eax, edx, eflags"
+)]
+pub fn set_fields_80(ctx: &mut Ctx, slot: u16, a: u8, b: u16, c: u8) {
+    let r = rec(ctx, slot);
+    ctx.wr8(r + 0x82, a);
+    ctx.wr16(r + 0x80, b);
+    ctx.wr16(r + 0x84, c as u16);
+}
+
+/// Whether a tile value `v` (`y << 8 | x`, or such a value less an offset, hence signed) lies in
+/// the rectangle: remainder and quotient by 0x100 (truncating), compared as 16-bit values. The
+/// upper row bound (the first stack argument) is read only if the other three bounds pass, as
+/// the original does. Returns the quotient too.
+fn in_rect(ctx: &mut Ctx, v: i32, x0: u16, x1: u16, y0: u16) -> (bool, i32) {
+    let (rem, quot) = (v % 0x100, v / 0x100);
+    let (rx, qy) = (rem as u16, quot as u16);
+    let y1_at = ctx.sp().wrapping_add(4);
+    (rx >= x0 && rx <= x1 && qy >= y0 && qy <= ctx.rd16(y1_at), quot)
+}
+
+/// Guest `0x4461f4`: whether unit `slot` (for types 3, 0xb-0x10 and 0x19: or its tile less 1,
+/// 0x101 or 0x100) is inside the rectangle `x0..=x1` by `y0..=y1` (`y1` is the stack argument).
+/// AL is the result; above it sits the last quotient (for types above 0x19: `slot * 0x45`).
+#[port(
+    0x4461f4,
+    abi = "eax=slot:u16, edx=x0:u16, ecx=x1:u16, ebx=y0:u16 -> eax",
+    pop = 4,
+    check = 0xe2cd_59b5,
+    clobbers = "edx, ebx, ecx, eflags"
+)]
+pub fn in_rect_reg(ctx: &mut Ctx, slot: u16, x0: u16, x1: u16, y0: u16) -> u32 {
+    let r = rec(ctx, slot);
+    let pos = ctx.rd16(r + 8) as i32;
+    let ext = match cover(ctx.rd8(r + 1)) {
+        Cover::Always => return (slot as u32 * 0x45) & !0xff,
+        Cover::Extended => true,
+        Cover::Single => false,
+    };
+    let mut hit = false;
+    if ext {
+        for v in [pos, pos - 1, pos - 0x101] {
+            hit |= in_rect(ctx, v, x0, x1, y0).0;
+        }
+    }
+    let (h, quot) = in_rect(ctx, if ext { pos - 0x100 } else { pos }, x0, x1, y0);
+    ((quot as u32) & !0xff) | (hit | h) as u32
+}
+
+/// Guest `0x446b0c`: whether tile `tile` lies within one tile of unit `slot` (the 3 by 3 tiles
+/// around it, or 4 by 4 for types 3, 0xb-0x10 and 0x19); 0 when its byte at +0x86 or +0x87 is
+/// not zero. AL is the result; above it sit the
+/// sign-extended byte tested, the row counter or the column counter.
+#[port(0x446b0c, abi = "eax=slot:u16, edx=tile:u16 -> eax", check = 0xd278_e752, clobbers = "edx, eflags")]
+pub fn footprint_contains(ctx: &mut Ctx, slot: u16, tile: u16) -> u32 {
+    let r = rec(ctx, slot);
+    let b86 = ctx.rd8(r + 0x86) as i8 as i32 as u32;
+    if b86 != 0 {
+        return b86 & !0xff;
+    }
+    let b87 = ctx.rd8(r + 0x87) as i8 as i32 as u32;
+    if b87 != 0 {
+        return b87 & !0xff;
+    }
+    let sp = ctx.sp();
+    // Types above 0x19 leave the two sizes unset: the original reads stale stack words.
+    let (mut w, mut h) = match cover(ctx.rd8(r + 1)) {
+        Cover::Single => (1u32, 1u32),
+        Cover::Extended => (2, 2),
+        Cover::Always => (ctx.rd32(sp.wrapping_sub(0x20)), ctx.rd32(sp.wrapping_sub(0x24))),
+    };
+    let top_left = (h.wrapping_sub(1) << 8).wrapping_add(w).wrapping_sub(1);
+    let mut bx = (ctx.rd16(r + 8) as u32).wrapping_sub(top_left) as u16;
+    let cx = bx as u32;
+    if cx.is_multiple_of(0x100) {
+        w = w.wrapping_sub(1);
+    } else {
+        bx = bx.wrapping_sub(1);
+    }
+    if (cx / 0x100) as u16 == 0 {
+        h = h.wrapping_sub(1);
+    } else {
+        bx = bx.wrapping_sub(0x100);
+    }
+    let (rem, quot) = (bx as u32 % 0x100, bx as u32 / 0x100);
+    let row_step = 0x100u32.wrapping_sub(w).wrapping_sub(2) as u16;
+    let mut row = 0u32;
+    loop {
+        let rows = (h as u16 as u32).wrapping_add(2);
+        if (row & 0xffff) >= rows {
+            return row & !0xff;
+        }
+        if (row & 0xffff) + quot < 0x100 {
+            let mut col = 0u32;
+            loop {
+                let cols = (w as u16 as u32).wrapping_add(2);
+                if (col & 0xffff) >= cols {
+                    break;
+                }
+                if (col & 0xffff) + rem >= 0x100 {
+                    bx = bx.wrapping_add(1);
+                    col += 1;
+                    continue;
+                }
+                if bx == tile {
+                    return (col & !0xff) | 1;
+                }
+                bx = bx.wrapping_add(1);
+                col += 1;
+            }
+        }
+        row += 1;
+        bx = bx.wrapping_add(row_step);
+    }
+}
+
+/// Guest `0x446fbf`: whether clan `clan` is an enemy of the owner of unit `slot` (1 or 0).
+/// Clan 4 against anyone else is an enemy; clan 200 and equal clans are not; otherwise the
+/// negation of [`diplomacy::allied_reg`] for `clan` and the owner.
+#[port(0x446fbf, abi = "eax=slot:u16, edx=clan:u8 -> eax", check = 0x5ea8_f031, clobbers = "edx, eflags")]
+pub fn is_enemy_of(ctx: &mut Ctx, slot: u16, clan: u8) -> u32 {
+    let owner = ctx.rd8(rec(ctx, slot));
+    if clan != owner {
+        if clan == 4 {
+            return ((slot as u32 * 0x45) & !0xff) | 1;
+        }
+        if owner == 4 {
+            return 1;
+        }
+    }
+    if clan == 200 || owner == 200 || owner == clan {
+        return 0;
+    }
+    let (allied, _) = diplomacy::allied_reg(ctx, clan as u32, owner as u32);
+    (allied & !0xff) | (allied as u8 == 0) as u32
+}
+
+/// Guest `0x4475ac`: a small code per unit type: 1 for 5, 6, 7, 0xb, 0xe and 0x10; 2 for 0xc;
+/// 5 for 0xd; 3 for 0xf; 6 for 0x11; 0 otherwise.
+#[port(0x4475ac, abi = "eax=kind:u8 -> eax", check = 0x4dfc_5c1b, clobbers = "eflags")]
+pub fn kind_code(_ctx: &mut Ctx, kind: u8) -> u32 {
+    match kind {
+        5 | 6 | 7 | 0xb | 0xe | 0x10 => 1,
+        0xc => 2,
+        0xd => 5,
+        0xf => 3,
+        0x11 => 6,
+        _ => 0,
+    }
+}
+
+/// Advances the animation counter of record `r`: +0xa9 up by one, and when it reaches the byte
+/// at `limit_off` it restarts at 0 and +0xa4 becomes `(+0xa4 + 1) % modulus` (a zero modulus is a
+/// divide error).
+fn step_frame(ctx: &mut Ctx, r: u32, limit_off: u32, modulus: impl FnOnce(&mut Ctx) -> u32) {
+    let n = ctx.rd8(r + 0xa9).wrapping_add(1);
+    ctx.wr8(r + 0xa9, n);
+    if n == ctx.rd8(r + limit_off) {
+        let m = modulus(ctx);
+        let next = ctx.rd8(r + 0xa4) as u32 + 1;
+        ctx.wr8(r + 0xa9, 0);
+        ctx.wr8(r + 0xa4, (next % m) as u8);
+    }
+}
+
+/// Guest `0x4479c4`: advances the frame of unit `slot` for the types that animate this way (0-4,
+/// 8, 0xb, 0xe, 0xf, 0x12-0x19): +0x8a picks the limit (+0xa7 or +0xa8) and the number of
+/// frames (+0xa5 or +0xa6).
+#[port(0x4479c4, abi = "eax=slot:u16", check = 0x73a9_6b0b, clobbers = "eax, eflags")]
+pub fn advance_frame(ctx: &mut Ctx, slot: u16) {
+    let r = rec(ctx, slot);
+    if !matches!(ctx.rd8(r + 1), 0..=4 | 8 | 0xb | 0xe | 0xf | 0x12..=0x19) {
+        return;
+    }
+    match ctx.rd8(r + 0x8a) {
+        0 => step_frame(ctx, r, 0xa7, |c| c.rd8(r + 0xa5) as u32),
+        1 => step_frame(ctx, r, 0xa8, |c| c.rd8(r + 0xa6) as u32),
+        _ => {}
+    }
+}
+
+/// Guest `0x447e12`: advances the frame of a unit of type 6, 7 or 0xe whose +0x89 is 1 (type 6
+/// over 4 frames with limit +0xa7, type 7 over +0xa5 and +0xa7, type 0xe over +0xa6 and +0xa8).
+#[port(0x447e12, abi = "eax=slot:u16", check = 0x73a9_6b0b, clobbers = "eax, eflags")]
+pub fn advance_frame_b(ctx: &mut Ctx, slot: u16) {
+    let r = rec(ctx, slot);
+    if ctx.rd8(r + 0x89) != 1 {
+        return;
+    }
+    match ctx.rd8(r + 1) {
+        6 => step_frame(ctx, r, 0xa7, |_| 4),
+        7 => step_frame(ctx, r, 0xa7, |c| c.rd8(r + 0xa5) as u32),
+        0xe => step_frame(ctx, r, 0xa8, |c| c.rd8(r + 0xa6) as u32),
+        _ => {}
+    }
+}
+
+/// Guest `0x447f58`: advances the frame of a unit of type 5 (+0x89 is 1), 7 (+0x89 is 0xc, over
+/// +0xa5 frames) or 0xd (+0x89 is 1 or 4); the others over 4 frames.
+#[port(0x447f58, abi = "eax=slot:u16", check = 0x73a9_6b0b, clobbers = "eax, eflags")]
+pub fn advance_frame_c(ctx: &mut Ctx, slot: u16) {
+    let r = rec(ctx, slot);
+    let state = ctx.rd8(r + 0x89);
+    match ctx.rd8(r + 1) {
+        5 if state == 1 => step_frame(ctx, r, 0xa7, |_| 4),
+        7 if state == 0xc => step_frame(ctx, r, 0xa7, |c| c.rd8(r + 0xa5) as u32),
+        0xd if state == 1 || state == 4 => step_frame(ctx, r, 0xa7, |_| 4),
+        _ => {}
+    }
+}
+
+/// Guest `0x448194`: sets the byte at +0xa4 of unit `slot` from its type (2, 3, 7, 5, 0, 1 or 6;
+/// types 0xb-0xf and 0x11 leave it) and returns 1; types above 0x19 return 0. The record
+/// address stays above AL.
+#[port(0x448194, abi = "eax=slot:u16 -> eax", check = 0x289e_ca9b, clobbers = "eflags")]
+pub fn init_frame(ctx: &mut Ctx, slot: u16) -> u32 {
+    let r = rec(ctx, slot);
+    let v = match ctx.rd8(r + 1) {
+        0 | 6 => Some(2),
+        1 | 4 | 7 | 0x12 | 0x13 | 0x17 | 0x18 => Some(3),
+        2 | 3 | 0x19 => Some(7),
+        5 | 9 => Some(5),
+        8 | 0x15 | 0x16 => Some(0),
+        0xa | 0x10 => Some(6),
+        0x14 => Some(1),
+        0xb..=0xf | 0x11 => None,
+        _ => return r & !0xff,
+    };
+    if let Some(v) = v {
+        ctx.wr8(r + 0xa4, v);
+    }
+    (r & !0xff) | 1
+}
+
+/// Guest `0x4465bf`: the byte at +0x72 of unit `slot`, with the table pointer above AL.
+#[port(0x4465bf, abi = "eax=slot:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+pub fn byte_72(ctx: &mut Ctx, slot: u16) -> u32 {
+    (UNITS_PTR.get(ctx) & !0xff) | ctx.rd8(rec(ctx, slot) + 0x72) as u32
+}
+
+/// Guest `0x44828b`: the byte at +0xda of unit `slot`, with the table pointer above AL.
+#[port(0x44828b, abi = "eax=slot:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+pub fn byte_da(ctx: &mut Ctx, slot: u16) -> u32 {
+    (UNITS_PTR.get(ctx) & !0xff) | ctx.rd8(rec(ctx, slot) + 0xda) as u32
+}
+
+/// Guest `0x4482ae`: subtracts `amount` from the byte at +0xda of unit `slot` (wrapping).
+#[port(0x4482ae, abi = "eax=slot:u16, edx=amount:u8", check = 0x48d3_31d9, clobbers = "eax, edx, eflags")]
+pub fn sub_byte_da(ctx: &mut Ctx, slot: u16, amount: u8) {
+    let a = rec(ctx, slot) + 0xda;
+    let v = ctx.rd8(a).wrapping_sub(amount);
+    ctx.wr8(a, v);
+}
+
+/// Guest `0x4483aa`: adds one to the byte at +0xda of unit `slot` (wrapping), then caps it at 5.
+#[port(0x4483aa, abi = "eax=slot:u16", check = 0x1fd0_6a96, clobbers = "eax, eflags")]
+pub fn inc_byte_da(ctx: &mut Ctx, slot: u16) {
+    let a = rec(ctx, slot) + 0xda;
+    let v = ctx.rd8(a).wrapping_add(1);
+    ctx.wr8(a, v.min(5));
+}
+
+/// Guest `0x44841b`: whether the byte at +0xda of unit `slot` is 5 (1 or 0).
+#[port(0x44841b, abi = "eax=slot:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+pub fn byte_da_is_5(ctx: &mut Ctx, slot: u16) -> u32 {
+    (ctx.rd8(rec(ctx, slot) + 0xda) == 5) as u32
+}
+
+/// Guest `0x4474a6`: the address of the member list at +0xa of unit `slot` ([`crate::groups`]).
+#[port(0x4474a6, abi = "eax=slot:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+pub fn member_list(ctx: &mut Ctx, slot: u16) -> u32 {
+    rec(ctx, slot) + 0xa
+}
+
+/// Guest `0x4474c7`: the address of the group record of unit type `kind` of clan `clan`, in the
+/// table at [`GROUP_TABLE`] (a pointer per clan to 0x68-byte records). Neither index is
+/// range-checked.
+#[port(0x4474c7, abi = "eax=clan:u8, edx=kind:u8 -> eax", check = 0x33f3_257a, clobbers = "edx, eflags")]
+pub fn group_record(ctx: &mut Ctx, clan: u8, kind: u8) -> u32 {
+    let row = GROUP_TABLE.get(ctx).wrapping_add(clan as u32 * 4);
+    ctx.rd32(row).wrapping_add(kind as u32 * 0x68)
+}
+
+/// Guest `0x4474f3`: the group record for the owner and type of unit `slot` ([`group_record`]).
+#[port(0x4474f3, abi = "eax=slot:u16 -> eax", check = 0x289e_ca9b, clobbers = "eflags")]
+pub fn group_record_of(ctx: &mut Ctx, slot: u16) -> u32 {
+    let r = rec(ctx, slot);
+    let (owner, kind) = (ctx.rd8(r), ctx.rd8(r + 1));
+    group_record(ctx, owner, kind)
+}
+
+#[cfg(test)]
+mod tests;

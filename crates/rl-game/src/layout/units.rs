@@ -6,6 +6,24 @@ use rl_mem::{Global, Mem, view};
 /// Pointer to the unit records ([`Unit`]); slot 0 is unused. `docs/re/DEBUG.md`.
 pub const UNITS_PTR: Global<u32> = Global::new(0x4e19a0);
 
+/// The unit selected in the game view, or 0xffff for none (`0x443203` and the other unit
+/// setters clear it when they touch that unit). Role inferred from those setters.
+pub const SELECTED_UNIT: Global<u16> = Global::new(0x496304);
+/// A byte cleared together with [`SELECTED_UNIT`] (role *unverified*).
+pub const SELECTION_FLAG_A: Global<u8> = Global::new(0x4e0f36);
+/// A second byte cleared together with [`SELECTED_UNIT`] (role *unverified*).
+pub const SELECTION_FLAG_B: Global<u8> = Global::new(0x4e0f37);
+/// A dword cleared together with [`SELECTED_UNIT`] (role *unverified*).
+pub const SELECTION_VALUE: Global<u32> = Global::new(0x4e0f3c);
+
+/// A 26 by 26 byte table indexed `[unit type a][unit type b]` (`0x44244d` sets entries to 1).
+/// Role *unverified*.
+pub const KIND_PAIR_FLAGS: u32 = 0x4e1934;
+
+/// Pointer to an array of four pointers (one per clan) to arrays of 0x68-byte group records
+/// indexed by unit type ([`crate::groups`]). Role inferred from `0x4474c7`.
+pub const GROUP_TABLE: Global<u32> = Global::new(0x4e19b8);
+
 /// Unit types are 0-25.
 pub const UNIT_TYPES: u32 = 26;
 
