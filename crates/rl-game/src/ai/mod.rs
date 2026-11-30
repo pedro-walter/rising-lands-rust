@@ -10,6 +10,7 @@ pub mod lists;
 pub mod squads;
 pub mod tasks;
 pub mod waves;
+pub mod zones;
 
 #[cfg(test)]
 mod tests;

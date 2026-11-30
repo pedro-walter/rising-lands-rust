@@ -1,0 +1,625 @@
+//! Sound: the channel records and their stack ([`Channel`], [`CHANNEL_TOP`]), the volume sent
+//! to each DirectSound buffer, two stacks of (key, entry) pairs, the IMA ADPCM decoders, small
+//! `IDirectSoundBuffer` wrappers and the Win16 file and `GlobalAlloc` wrappers the sound loader
+//! uses.
+//!
+//! COM calls go through the object's vtable in guest memory and `Ctx::call`, as the original does
+//! ([`crate::video::com`]).
+
+use crate::layout::sound::*;
+use crate::port::{Ctx, Mem, port};
+use crate::video::com;
+
+#[cfg(test)]
+mod tests;
+
+/// Copies channel record `src` over `dst`, a dword at a time from the start (`rep movsd`).
+fn copy_channel(ctx: &mut Ctx, src: u32, dst: u32) {
+    for k in 0..Channel::STRIDE / 4 {
+        let v = ctx.rd32(src.wrapping_add(k * 4));
+        ctx.wr32(dst.wrapping_add(k * 4), v);
+    }
+}
+
+/// Channel `i`'s address as the original computes it (`i * 44`, wrapping).
+fn channel(i: i32) -> Channel {
+    Channel::at(i as u32)
+}
+
+/// The `used` byte of channel `i`.
+fn used_addr(i: i32) -> u32 {
+    channel(i).used_addr()
+}
+
+/// Guest `0x489dac`: the `SetVolume` value of channel `ch`: its volume (forced to 0x100 first
+/// when its sound's word at `+4` is 0x100) times its scale byte (0 counts as 0x100) times the
+/// master volume, shifted down 20 bits, looked up in [`VOLUME_DB`].
+#[port(0x489dac, abi = "eax=ch:u32 -> eax", check = 0x3433_c568, clobbers = "eflags")]
+pub fn volume_db(ctx: &mut Ctx, ch: u32) -> u32 {
+    let ch = Channel::from_addr(ch);
+    let mut scale = ctx.rd8(ch.scale(ctx).wrapping_add(0xd)) as u32;
+    if scale == 0 {
+        scale = 0x100;
+    }
+    if ctx.rd16(ch.sound(ctx).wrapping_add(4)) == 0x100 {
+        ch.set_volume(ctx, 0x100);
+    }
+    let v = ch.volume(ctx).wrapping_mul(scale).wrapping_mul(MASTER_VOLUME.get(ctx));
+    let i = (v as i32) >> 20;
+    ctx.rd32(VOLUME_DB.wrapping_add((i as u32).wrapping_mul(4)))
+}
+
+/// Guest `0x48a517`: when a volume changed ([`VOLUMES_DIRTY`] or [`MASTER_DIRTY`]), sends
+/// `SetVolume` to each fixed channel in use whose index is not -1 and whose buffer exists, if
+/// its own volume changed or the master did; then to the music channel when it plays and the
+/// master changed. Clears both flags.
+#[port(0x48a517, abi = "", check = 0x03b3_642c, clobbers = "eax, eflags")]
+pub fn update_volumes(ctx: &mut Ctx) {
+    if VOLUMES_DIRTY.get(ctx) != 0 || MASTER_DIRTY.get(ctx) != 0 {
+        for i in 0..FIXED_CHANNELS {
+            let ch = Channel::at(i);
+            if ch.used(ctx) == 0 || ctx.rd32(ch.index_ptr(ctx)) == u32::MAX {
+                continue;
+            }
+            let holder = ch.holder(ctx);
+            if holder == 0 || ctx.rd32(holder) == 0 {
+                continue;
+            }
+            if ch.volume_dirty(ctx) != 1 && MASTER_DIRTY.get(ctx) == 0 {
+                continue;
+            }
+            let v = volume_db(ctx, ch.addr);
+            let buf = ctx.rd32(ch.holder(ctx));
+            com(ctx, buf, SLOT_SET_VOLUME, &[v]);
+            ch.set_volume_dirty(ctx, 0);
+        }
+        if MUSIC_ON.get(ctx) != 0 && MASTER_DIRTY.get(ctx) != 0 {
+            let v = volume_db(ctx, MUSIC_CHANNEL.addr);
+            let buf = ctx.rd32(MUSIC_CHANNEL.holder(ctx));
+            com(ctx, buf, SLOT_SET_VOLUME, &[v]);
+        }
+        VOLUMES_DIRTY.set(ctx, 0);
+    }
+    MASTER_DIRTY.set(ctx, 0);
+}
+
+/// Pops the top pair of the stack at `base` (top index `top`) into `p`: `p` takes the pair, the
+/// entry (`+0x20`) points back at `p`, the old top is cleared. When `p` is the top pair itself
+/// it is only popped. 0 when the stack is empty, else 1.
+fn pop_pair(ctx: &mut Ctx, base: u32, top: rl_mem::Global<i32>, p: u32) -> u32 {
+    let t = top.get(ctx);
+    if t < 0 {
+        return 0;
+    }
+    let off = (t as u32) << 3;
+    if p == base.wrapping_add(off) {
+        top.set(ctx, top.get(ctx).wrapping_sub(1));
+        return 1;
+    }
+    let key = ctx.rd32(base.wrapping_add(off));
+    ctx.wr32(p, key);
+    let t = top.get(ctx) as u32;
+    let entry = ctx.rd32(base.wrapping_add(4).wrapping_add(t.wrapping_mul(8)));
+    ctx.wr32(p.wrapping_add(4), entry);
+    ctx.wr32(entry.wrapping_add(0x20), p);
+    let t = top.get(ctx) as u32;
+    ctx.wr32(base.wrapping_add(t.wrapping_mul(8)), 0);
+    let t2 = top.get(ctx);
+    ctx.wr32(base.wrapping_add(4).wrapping_add(t.wrapping_mul(8)), 0);
+    top.set(ctx, t2.wrapping_sub(1));
+    1
+}
+
+/// The pair of the stack at `base` (top `top`) whose entry holds `a` and `b` at `+0` and
+/// `+4`, searched from the bottom: its offset from `base`, or `None`.
+fn find_pair(ctx: &Ctx, base: u32, top: rl_mem::Global<i32>, a: u32, b: u32) -> Option<u32> {
+    let end = top.get(ctx).wrapping_shl(3);
+    let mut off: i32 = 0;
+    while off <= end {
+        let e = ctx.rd32(base.wrapping_add(4).wrapping_add(off as u32));
+        if ctx.rd32(e) == a && ctx.rd32(e.wrapping_add(4)) == b {
+            return Some(off as u32);
+        }
+        off += 8;
+    }
+    None
+}
+
+/// Guest `0x48abdc`: [`pop_pair`] on [`PAIRS_A`].
+#[port(0x48abdc, abi = "eax=p:u32 -> eax", check = 0x5c99_e89e, clobbers = "eflags")]
+pub fn pop_pair_a(ctx: &mut Ctx, p: u32) -> u32 {
+    pop_pair(ctx, PAIRS_A, PAIRS_A_TOP, p)
+}
+
+/// Guest `0x48acd3`: the pair of [`PAIRS_A`] whose entry holds `a`, `b` (its address), or 0.
+#[port(0x48acd3, abi = "eax=a:u32, edx=b:u32 -> eax", check = 0x930d_543d, clobbers = "edx, eflags")]
+pub fn find_pair_a(ctx: &mut Ctx, a: u32, b: u32) -> u32 {
+    find_pair(ctx, PAIRS_A, PAIRS_A_TOP, a, b).map_or(0, |off| PAIRS_A.wrapping_add(off))
+}
+
+/// Guest `0x48ad0c`: moves the pair `entry` belongs to (its `+0x20`) into `p` and clears the
+/// old one.
+#[port(0x48ad0c, abi = "eax=p:u32, edx=entry:u32", check = 0x9437_66cd, clobbers = "edx, eflags")]
+pub fn take_pair(ctx: &mut Ctx, p: u32, entry: u32) {
+    let q = ctx.rd32(entry.wrapping_add(0x20));
+    let key = ctx.rd32(q);
+    ctx.wr32(p, key);
+    ctx.wr32(p.wrapping_add(4), entry);
+    ctx.wr32(q, 0);
+    ctx.wr32(q.wrapping_add(4), 0);
+}
+
+/// Guest `0x48ad2a`: whether [`PAIRS_A`] holds ten pairs or more.
+#[port(0x48ad2a, abi = "-> eax", check = 0xd813_fc8d, clobbers = "eflags")]
+pub fn pairs_a_full(ctx: &mut Ctx) -> u32 {
+    (PAIRS_A_TOP.get(ctx) >= 9) as u32
+}
+
+/// Guest `0x48ad3c`: [`pop_pair`] on [`PAIRS_B`].
+#[port(0x48ad3c, abi = "eax=p:u32 -> eax", check = 0xfac3_a262, clobbers = "eflags")]
+pub fn pop_pair_b(ctx: &mut Ctx, p: u32) -> u32 {
+    pop_pair(ctx, PAIRS_B, PAIRS_B_TOP, p)
+}
+
+/// Guest `0x48aeb3`: the entry of the [`PAIRS_B`] pair that holds `a`, `b`, or 0.
+#[port(0x48aeb3, abi = "eax=a:u32, edx=b:u32 -> eax", check = 0x930d_543d, clobbers = "edx, eflags")]
+pub fn find_pair_b(ctx: &mut Ctx, a: u32, b: u32) -> u32 {
+    find_pair(ctx, PAIRS_B, PAIRS_B_TOP, a, b).map_or(0, |off| ctx.rd32(PAIRS_B.wrapping_add(4).wrapping_add(off)))
+}
+
+/// Guest `0x48aee7`: whether [`PAIRS_B`] holds ten pairs or more.
+#[port(0x48aee7, abi = "-> eax", check = 0x0859_7e49, clobbers = "eflags")]
+pub fn pairs_b_full(ctx: &mut Ctx) -> u32 {
+    (PAIRS_B_TOP.get(ctx) >= 9) as u32
+}
+
+/// Guest `0x48aef8`: pushes a channel record: the new [`CHANNEL_TOP`], or -1 when it is
+/// [`CHANNEL_TOP_MAX`] already.
+#[port(0x48aef8, abi = "-> eax", check = 0xae16_5500, clobbers = "eflags")]
+pub fn push_channel(ctx: &mut Ctx) -> u32 {
+    let t = CHANNEL_TOP.get(ctx);
+    if t == CHANNEL_TOP_MAX {
+        return u32::MAX;
+    }
+    CHANNEL_TOP.set(ctx, t.wrapping_add(1));
+    t.wrapping_add(1) as u32
+}
+
+/// Guest `0x48af1b`: removes channel record `ch` (setting its index to -1 first when `clear`
+/// is not 0): the top record moves into its place and keeps the index `ch` had, and the top is
+/// popped. 0 when no stacked record is left, else 1.
+#[port(0x48af1b, abi = "eax=ch:u32, edx=clear:u32 -> eax", check = 0xe6a4_67de, clobbers = "edx, eflags")]
+pub fn drop_channel(ctx: &mut Ctx, ch: u32, clear: u32) -> u32 {
+    let rec = Channel::from_addr(ch);
+    let ip = rec.index_ptr(ctx);
+    let index = ctx.rd32(ip);
+    if CHANNEL_TOP.get(ctx) == CHANNEL_TOP_EMPTY {
+        return 0;
+    }
+    if clear != 0 {
+        ctx.wr32(ip, u32::MAX);
+    }
+    let t = CHANNEL_TOP.get(ctx);
+    let top = channel(t).addr;
+    if top == ch {
+        ctx.wr8(used_addr(t), 0);
+        let t = CHANNEL_TOP.get(ctx);
+        CHANNEL_TOP.set(ctx, t.wrapping_sub(1));
+        return 1;
+    }
+    copy_channel(ctx, top, ch);
+    let ip = rec.index_ptr(ctx);
+    ctx.wr32(ip, index);
+    let t = CHANNEL_TOP.get(ctx);
+    ctx.wr8(used_addr(t), 0);
+    let t = CHANNEL_TOP.get(ctx);
+    CHANNEL_TOP.set(ctx, t.wrapping_sub(1));
+    1
+}
+
+/// Guest `0x48afd0`: pops [`CHANNEL_TOP`] unless no stacked record is left.
+#[port(0x48afd0, abi = "", check = 0xae16_5500, clobbers = "eflags")]
+pub fn pop_channel(ctx: &mut Ctx) {
+    let t = CHANNEL_TOP.get(ctx);
+    if t != CHANNEL_TOP_EMPTY {
+        CHANNEL_TOP.set(ctx, t.wrapping_sub(1));
+    }
+}
+
+/// Guest `0x48afe9`: [`CHANNEL_TOP`].
+#[port(0x48afe9, abi = "-> eax", check = 0x5c15_3634, clobbers = "eflags")]
+pub fn channel_top(ctx: &mut Ctx) -> u32 {
+    CHANNEL_TOP.get(ctx) as u32
+}
+
+/// Guest `0x48b11d`: frees channel `i`. The top record: cleared and popped (returns 0).
+/// Otherwise, unless no stacked record is left, the top record moves into `i` (keeping the index
+/// `i` had) and is popped; returns 1.
+#[port(0x48b11d, abi = "eax=i:i32 -> eax", check = 0x3d9a_1c59, clobbers = "eflags")]
+pub fn free_channel(ctx: &mut Ctx, i: i32) -> u32 {
+    let t = CHANNEL_TOP.get(ctx);
+    let popped = t.wrapping_sub(1);
+    if i == t {
+        // The original stores the low byte of `i ^ top`, which is 0.
+        CHANNEL_TOP.set(ctx, popped);
+        ctx.wr8(used_addr(i), (i ^ t) as u8);
+        return 0;
+    }
+    let rec = channel(i);
+    let index = ctx.rd32(rec.index_ptr(ctx));
+    let t = CHANNEL_TOP.get(ctx);
+    if t == CHANNEL_TOP_EMPTY {
+        return 1;
+    }
+    let top = channel(t).addr;
+    if top == rec.addr {
+        CHANNEL_TOP.set(ctx, popped);
+        ctx.wr8(used_addr(t), 0);
+        return 1;
+    }
+    copy_channel(ctx, top, rec.addr);
+    let ip = rec.index_ptr(ctx);
+    ctx.wr32(ip, index);
+    let t = CHANNEL_TOP.get(ctx);
+    let t2 = CHANNEL_TOP.get(ctx);
+    CHANNEL_TOP.set(ctx, t2.wrapping_sub(1));
+    ctx.wr8(used_addr(t), 0);
+    1
+}
+
+/// Guest `0x48b1e9`: moves channel record `src` into the first free fixed channel (which takes
+/// its own number as index, links its buffer holder back and is marked used), then fills `src`
+/// from the top record as [`drop_channel`] does. 0 when no fixed channel is free or no stacked
+/// record is left, else 1.
+#[port(0x48b1e9, abi = "eax=src:i32 -> eax", check = 0x409a_2112, clobbers = "eflags")]
+pub fn move_to_free(ctx: &mut Ctx, src: i32) -> u32 {
+    let Some(k) = (0..FIXED_CHANNELS as i32).find(|&k| ctx.rd8(used_addr(k)) == 0) else { return 0 };
+    let rec = channel(src);
+    let dst = channel(k);
+    copy_channel(ctx, rec.addr, dst.addr);
+    let ip = dst.index_ptr(ctx);
+    ctx.wr32(ip, k as u32);
+    let holder = dst.holder(ctx);
+    ctx.wr32(holder.wrapping_add(4), dst.addr);
+    dst.set_used(ctx, 1);
+    let index = ctx.rd32(rec.index_ptr(ctx));
+    let t = CHANNEL_TOP.get(ctx);
+    if t == CHANNEL_TOP_EMPTY {
+        return 0;
+    }
+    let top = channel(t).addr;
+    if top == rec.addr {
+        ctx.wr8(used_addr(t), 0);
+        CHANNEL_TOP.set(ctx, t.wrapping_sub(1));
+        return 1;
+    }
+    copy_channel(ctx, top, rec.addr);
+    let ip = rec.index_ptr(ctx);
+    ctx.wr32(ip, index);
+    let t = CHANNEL_TOP.get(ctx);
+    let t2 = CHANNEL_TOP.get(ctx);
+    ctx.wr8(used_addr(t), 0);
+    CHANNEL_TOP.set(ctx, t2.wrapping_sub(1));
+    1
+}
+
+/// Guest `0x48b390`: the 12-byte entry of `table` (`+4` the count as a word, `+0xc` the
+/// entries) whose first dword is `key`, or 0.
+#[port(0x48b390, abi = "eax=key:u32, edx=table:u32 -> eax", check = 0x13f9_3d92, clobbers = "edx, eflags")]
+pub fn find_entry(ctx: &mut Ctx, key: u32, table: u32) -> u32 {
+    let mut e = ctx.rd32(table.wrapping_add(0xc));
+    let mut n: u32 = 0;
+    while (n as u16) < ctx.rd16(table.wrapping_add(4)) {
+        if ctx.rd32(e) == key {
+            return e;
+        }
+        e = e.wrapping_add(0xc);
+        n = n.wrapping_add(1);
+    }
+    0
+}
+
+/// Guest `0x48b3b3`: advances [`VARIANT_COUNTER`] and picks one of the `n` (word at `a+6`)
+/// 16-byte variants at `b+0xc` + `a+8`: the counter masked by `n - 1` (so `n` should be a power
+/// of two), or the first when `n` is below 2.
+#[port(0x48b3b3, abi = "eax=a:u32, edx=b:u32 -> eax", check = 0x9169_c4c8, clobbers = "edx, eflags")]
+pub fn pick_variant(ctx: &mut Ctx, a: u32, b: u32) -> u32 {
+    VARIANT_COUNTER.set(ctx, VARIANT_COUNTER.get(ctx).wrapping_add(1));
+    let m = (ctx.rd16(a.wrapping_add(6)) as u32).wrapping_sub(1);
+    if m as i32 > 0 {
+        let c = VARIANT_COUNTER.get(ctx);
+        let base = ctx.rd32(b.wrapping_add(0xc)).wrapping_add(ctx.rd32(a.wrapping_add(8)));
+        ((m & c) << 4).wrapping_add(base)
+    } else {
+        ctx.rd32(b.wrapping_add(0xc)).wrapping_add(ctx.rd32(a.wrapping_add(8)))
+    }
+}
+
+/// Guest `0x48b794`: releases the COM object `*pp` (if any) and clears `*pp`.
+#[port(0x48b794, abi = "eax=pp:u32", check = 0xd2b3_5bbd, clobbers = "eax, eflags")]
+pub fn release(ctx: &mut Ctx, pp: u32) {
+    let obj = ctx.rd32(pp);
+    if obj != 0 {
+        com(ctx, obj, SLOT_RELEASE, &[]);
+        ctx.wr32(pp, 0);
+    }
+}
+
+/// The step of ADPCM index `i` ([`ADPCM_STEP`], read as the original does).
+fn step(ctx: &Ctx, i: i32) -> i32 {
+    (ctx.rd32(ADPCM_STEP.wrapping_sub(2).wrapping_add((i as u32).wrapping_mul(2))) as i32) >> 16
+}
+
+/// The next ADPCM index after nibble `nib` from index `i`, kept in 0..=0x58.
+fn next_index(ctx: &Ctx, i: i32, nib: u32) -> i32 {
+    let d = (ctx.rd32(ADPCM_INDEX.wrapping_sub(2).wrapping_add(nib * 2)) as i32) >> 16;
+    d.wrapping_add(i).clamp(0, 0x58)
+}
+
+/// The next sample after nibble `nib` (IMA ADPCM), saturated to 16 bits.
+fn next_sample(ctx: &Ctx, sample: i32, i: i32, nib: u32) -> i32 {
+    let s = step(ctx, i);
+    let mut d = s >> 3;
+    if nib & 4 != 0 {
+        d = d.wrapping_add(s);
+    }
+    if nib & 2 != 0 {
+        d = d.wrapping_add(s >> 1);
+    }
+    if nib & 1 != 0 {
+        d = d.wrapping_add(s >> 2);
+    }
+    if nib & 8 != 0 {
+        d = d.wrapping_neg();
+    }
+    let v = d.wrapping_add(sample);
+    if v as i16 as i32 == v {
+        v
+    } else if v >= -0x8000 {
+        0x7fff
+    } else {
+        -0x8000
+    }
+}
+
+/// A block header: the first sample and the index (its third byte).
+fn header(ctx: &Ctx, src: u32) -> (i32, i32) {
+    let h = ctx.rd32(src);
+    (h as u16 as i16 as i32, ((h >> 16) & 0xff) as i32)
+}
+
+/// Guest `0x48b8c9`: decodes `len` bytes of mono IMA ADPCM at `src` in blocks of `block` bytes
+/// (a 4-byte header, then two samples per byte, low nibble first) into 16-bit samples at `dst`.
+/// Stops when less than 4 bytes are left. Returns the bytes written, or 0 when a header's index
+/// is above 0x58.
+#[port(
+    0x48b8c9,
+    abi = "eax=src:u32, edx=len:u32, ebx=dst:u32, ecx=block:u32 -> eax",
+    pop = 12,
+    check = 0x2e98_e5ed,
+    clobbers = "edx, ebx, ecx, eflags"
+)]
+pub fn decode_adpcm_mono(ctx: &mut Ctx, src: u32, len: u32, dst: u32, block: u32) -> u32 {
+    let (mut src, mut out, mut left) = (src, dst, len);
+    while left >= 4 {
+        let take = if left >= block { block } else { left };
+        left = left.wrapping_sub(take);
+        let mut count = take.wrapping_sub(4);
+        let (mut sample, mut index) = header(ctx, src);
+        src = src.wrapping_add(4);
+        if index > 0x58 {
+            return 0;
+        }
+        loop {
+            ctx.wr16(out, sample as u16);
+            out = out.wrapping_add(2);
+            count = count.wrapping_sub(1);
+            if count == u32::MAX {
+                break;
+            }
+            let b = ctx.rd8(src) as u32;
+            src = src.wrapping_add(1);
+            let lo = b & 0xf;
+            let s1 = next_sample(ctx, sample, index, lo);
+            index = next_index(ctx, index, lo);
+            ctx.wr16(out, s1 as u16);
+            out = out.wrapping_add(2);
+            let hi = b >> 4;
+            sample = next_sample(ctx, s1, index, hi);
+            index = next_index(ctx, index, hi);
+        }
+    }
+    out.wrapping_sub(dst)
+}
+
+/// Guest `0x48ba96`: decodes `len` bytes of stereo IMA ADPCM at `src` in blocks of `block` bytes
+/// (a header per side, then a dword of eight nibbles per side in turn) into left/right 16-bit
+/// pairs at `dst`. Runs until exactly `len` is used up. Returns the bytes written, or 0 when a
+/// header's index is above 0x58.
+#[port(
+    0x48ba96,
+    abi = "eax=src:u32, edx=len:u32, ebx=dst:u32, ecx=block:u32 -> eax",
+    pop = 12,
+    check = 0x9a04_df64,
+    clobbers = "edx, ebx, ecx, eflags"
+)]
+pub fn decode_adpcm_stereo(ctx: &mut Ctx, src: u32, len: u32, dst: u32, block: u32) -> u32 {
+    let (mut src, mut out, mut left) = (src, dst, len);
+    let pair = |l: i32, r: i32| ((r as u16 as u32) << 16) | l as u16 as u32;
+    while left != 0 {
+        left = left.wrapping_sub(block);
+        let mut count = block.wrapping_sub(8);
+        let (mut sl, mut il) = header(ctx, src);
+        src = src.wrapping_add(4);
+        if il > 0x58 {
+            return 0;
+        }
+        let (mut sr, mut ir) = header(ctx, src);
+        src = src.wrapping_add(4);
+        if ir > 0x58 {
+            return 0;
+        }
+        ctx.wr32(out, pair(sl, sr));
+        out = out.wrapping_add(4);
+        while count != 0 {
+            count = count.wrapping_sub(8);
+            let mut wl = ctx.rd32(src);
+            src = src.wrapping_add(4);
+            let mut wr = ctx.rd32(src);
+            src = src.wrapping_add(4);
+            for _ in 0..8 {
+                let nl = wl & 0xf;
+                sl = next_sample(ctx, sl, il, nl);
+                il = next_index(ctx, il, nl);
+                let nr = wr & 0xf;
+                sr = next_sample(ctx, sr, ir, nr);
+                ir = next_index(ctx, ir, nr);
+                ctx.wr32(out, pair(sl, sr));
+                out = out.wrapping_add(4);
+                wl >>= 4;
+                wr >>= 4;
+            }
+        }
+    }
+    out.wrapping_sub(dst)
+}
+
+/// Guest `0x48be56`: releases [`DIRECT_SOUND`]; 1 (and the pointer cleared) when `Release`
+/// returned 0, else 0 (also when there is none).
+#[port(0x48be56, abi = "-> eax", check = 0x3b3c_6d06, clobbers = "eflags")]
+pub fn release_direct_sound(ctx: &mut Ctx) -> u32 {
+    let ds = DIRECT_SOUND.get(ctx);
+    if ds == 0 || com(ctx, ds, SLOT_RELEASE, &[]) != 0 {
+        return 0;
+    }
+    DIRECT_SOUND.set(ctx, 0);
+    1
+}
+
+/// `GetStatus` of `buf` into a local 0x10 bytes below the port's entry ESP (where the original
+/// keeps it).
+fn status(ctx: &mut Ctx, buf: u32) -> u32 {
+    ctx.with_stack(0x10, |ctx, local| {
+        com(ctx, buf, SLOT_GET_STATUS, &[local]);
+        ctx.rd8(local) as u32
+    })
+}
+
+/// Guest `0x48be90`: whether buffer `buf` plays (`DSBSTATUS_PLAYING`); 0 for none.
+#[port(0x48be90, abi = "eax=buf:u32 -> eax", check = 0x0dab_6e83, clobbers = "eflags")]
+pub fn is_playing(ctx: &mut Ctx, buf: u32) -> u32 {
+    if buf == 0 {
+        return 0;
+    }
+    (status(ctx, buf) & 1 != 0) as u32
+}
+
+/// Guest `0x48beb9`: 1 when buffer `buf` neither plays nor loops (or there is none), else 0.
+#[port(0x48beb9, abi = "eax=buf:u32 -> eax", check = 0x0dab_6e83, clobbers = "eflags")]
+pub fn is_stopped(ctx: &mut Ctx, buf: u32) -> u32 {
+    if buf == 0 {
+        return 1;
+    }
+    (status(ctx, buf) & 5 == 0) as u32
+}
+
+/// Guest `0x48bf74`: stops buffer `buf` when it plays or loops. 0 when `Stop` failed, else 1.
+#[port(0x48bf74, abi = "eax=buf:u32 -> eax", check = 0xf6a2_4ff2, clobbers = "eflags")]
+pub fn stop(ctx: &mut Ctx, buf: u32) -> u32 {
+    if buf == 0 || status(ctx, buf) & 5 == 0 {
+        return 1;
+    }
+    (com(ctx, buf, SLOT_STOP, &[]) == 0) as u32
+}
+
+/// Guest `0x48bfb9`: a duplicate of buffer `src` (`DuplicateSoundBuffer`), rewound to 0; 0 when
+/// there is no DirectSound, no `src` or the call failed.
+#[port(0x48bfb9, abi = "eax=src:u32 -> eax", check = 0xf7a2_5185, clobbers = "eflags")]
+pub fn duplicate(ctx: &mut Ctx, src: u32) -> u32 {
+    let ds = DIRECT_SOUND.get(ctx);
+    if ds == 0 || src == 0 {
+        return 0;
+    }
+    ctx.with_stack(0x10, |ctx, local| {
+        if com(ctx, ds, SLOT_DUPLICATE, &[src, local]) != 0 {
+            return 0;
+        }
+        let dup = ctx.rd32(local);
+        if dup == 0 {
+            return 0;
+        }
+        com(ctx, dup, SLOT_SET_POSITION, &[0]);
+        ctx.rd32(local)
+    })
+}
+
+/// Guest `0x48c1a8`: copies `n` bytes from `src` into buffer `buf` (`Lock` at 0, copy into the
+/// first part, `Unlock`). Nothing when there is no buffer; the result of `Lock` is not checked.
+#[port(0x48c1a8, abi = "eax=buf:u32, edx=src:u32, ebx=n:u32", check = 0xdb9f_396a, clobbers = "eax, edx, ebx, eflags")]
+pub fn fill_buffer(ctx: &mut Ctx, buf: u32, src: u32, n: u32) {
+    if buf == 0 {
+        return;
+    }
+    // Four saved registers, then the two locals: the pointer and the byte count of part 1.
+    ctx.with_stack(0x18, |ctx, ptr| {
+        let bytes = ptr.wrapping_add(4);
+        com(ctx, buf, SLOT_LOCK, &[0, n, ptr, bytes, 0, 0, 0]);
+        let dst = ctx.rd32(ptr);
+        let mut data = vec![0u8; n as usize];
+        ctx.rd_bytes(src, &mut data);
+        ctx.wr_bytes(dst, &data);
+        let (p, b) = (ctx.rd32(ptr), ctx.rd32(bytes));
+        com(ctx, buf, SLOT_UNLOCK, &[p, b, 0, 0]);
+    });
+}
+
+/// Guest `0x48c017`: `_lopen(path, mode)`.
+#[port(0x48c017, abi = "eax=path:u32, edx=mode:u32 -> eax", check = 0xe499_e497, clobbers = "edx, eflags")]
+pub fn lopen(ctx: &mut Ctx, path: u32, mode: u32) -> u32 {
+    let p = ctx.host_cstr(path);
+    ctx.host().win32.lopen(&p, mode)
+}
+
+/// Guest `0x48c026`: `_lclose(file)`; 1 unless it failed.
+#[port(0x48c026, abi = "eax=file:u32 -> eax", check = 0x5ca3_9bdb, clobbers = "eflags")]
+pub fn lclose(ctx: &mut Ctx, file: u32) -> u32 {
+    (ctx.host().win32.lclose(file) != rl_host::win32::INVALID) as u32
+}
+
+/// Guest `0x48c03e`: `_hread(file, buf, n)`: the bytes read, or -1.
+#[port(0x48c03e, abi = "eax=file:u32, edx=buf:u32, ebx=n:u32 -> eax", check = 0xaa35_f009, clobbers = "edx, eflags")]
+pub fn hread(ctx: &mut Ctx, file: u32, buf: u32, n: u32) -> u32 {
+    let (r, data) = ctx.host().win32.hread(file, n);
+    ctx.host_wr_bytes(buf, &data);
+    r
+}
+
+/// Guest `0x48c05e`: `_llseek(file, offset, origin)`: the new position, or -1.
+#[port(
+    0x48c05e,
+    abi = "eax=file:u32, edx=offset:u32, ebx=origin:u32 -> eax",
+    check = 0x9a35_d6d9,
+    clobbers = "edx, eflags"
+)]
+pub fn llseek(ctx: &mut Ctx, file: u32, offset: u32, origin: u32) -> u32 {
+    ctx.host().win32.llseek(file, offset, origin)
+}
+
+/// Guest `0x48c204`: `GlobalAlloc(0, size)`, counted in [`GLOBAL_BLOCKS`] (even when it failed,
+/// which shows `text` in a message box captioned [`ALLOC_CAPTION`]).
+#[port(0x48c204, abi = "eax=size:u32, edx=text:u32 -> eax", check = 0x626e_0470, clobbers = "edx, eflags")]
+pub fn alloc_global(ctx: &mut Ctx, size: u32, text: u32) -> u32 {
+    let mut host = ctx.host();
+    let heap = &mut *host.heap;
+    let m = host.win32.global_alloc(heap, 0, size);
+    drop(host);
+    if m != 0 {
+        ctx.host_wr_bytes(m, &vec![0; rl_host::heap::Heap::block_size(size) as usize]);
+    } else {
+        let _owner = MAIN_WINDOW.get(ctx);
+        let (text, caption) = (ctx.host_cstr(text), ctx.host_cstr(ALLOC_CAPTION));
+        ctx.host().win32.message_box(&text, &caption, 0);
+    }
+    GLOBAL_BLOCKS.set(ctx, GLOBAL_BLOCKS.get(ctx).wrapping_add(1));
+    m
+}

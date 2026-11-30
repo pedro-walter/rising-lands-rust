@@ -232,6 +232,7 @@ impl State {
             last_error: &mut self.last_error,
             notices: &mut self.notices,
             ini: &mut self.ini,
+            clock: Box::new(MachineClock { lockstep: &mut self.lockstep, start: self.start }),
         };
         rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
     }
@@ -243,6 +244,7 @@ impl State {
             last_error: &mut self.last_error,
             notices: &mut self.notices,
             ini: &mut self.ini,
+            clock: Box::new(MachineClock { lockstep: &mut self.lockstep, start: self.start }),
         }
     }
 
@@ -259,6 +261,22 @@ pub struct Machine {
 }
 
 /// Allocates guest memory and clears it.
+/// `timeGetTime` / `GetTickCount`: the lockstep clock when a lockstep session runs, else the
+/// milliseconds since the machine started.
+struct MachineClock<'a> {
+    lockstep: &'a mut Option<Box<crate::lockstep::Lockstep>>,
+    start: Instant,
+}
+
+impl rl_host::win32::Clock for MachineClock<'_> {
+    fn now_ms(&mut self) -> u32 {
+        match self.lockstep.as_mut() {
+            Some(ls) => ls.tick(),
+            None => self.start.elapsed().as_millis() as u32,
+        }
+    }
+}
+
 pub fn zeroed_alloc(uc: &mut Uc, size: u32) -> u32 {
     let a = uc.get_data_mut().alloc(size);
     let n = uc.get_data().heap.size(a).expect("just allocated");

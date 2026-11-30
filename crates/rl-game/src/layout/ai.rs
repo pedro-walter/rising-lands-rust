@@ -102,8 +102,51 @@ view! {
         /// From [`AI_PHASE_C`].
         d18: u32 @ 0x18,
         d1c: u32 @ 0x1c,
+        /// Eight words, 0xffff when free ([`crate::ai::zones::add_slot`]).
+        slots: [u16; 8] @ 0x5c,
     }
 }
+
+view! {
+    /// Per-clan AI zones, 0x1144 bytes from `0x51bcfc` (which is inside [`AiClanB`] record 3:
+    /// which of the two strides is right for clan 3 is *unverified*).
+    pub AiClanC @ 0x51bcfc, stride 0x1144, count 4 {
+        /// From [`AI_ZONE_TABLE_A`] by [`crate::ai::zones::set_params`].
+        d0: u32 @ 0x0,
+        /// From [`AI_ZONE_TABLE_B`].
+        d8: u32 @ 0x8,
+    }
+}
+
+view! {
+    /// One of the 16 zones of an [`AiClanC`] record, from its `+0x28`.
+    pub AiZone, stride 0x110 {
+        /// The squad linked to it, -1 for none.
+        squad: u32 @ 0x0,
+        /// The centre tile (`y << 8 | x`), -1 when the zone is free.
+        tile: u32 @ 0x4,
+        /// The half width of the square.
+        radius: u16 @ 0xc,
+        /// Cleared when the zone is taken.
+        w0e: u16 @ 0xe,
+    }
+}
+
+/// Zones per clan, and where they start in [`AiClanC`].
+pub const AI_ZONES: u32 = 16;
+pub const AI_ZONES_OFFSET: u32 = 0x28;
+
+/// The zone `i` of `clan`.
+pub const fn ai_zone(clan: u32, i: u32) -> AiZone {
+    AiZone::from_addr(AiClanC::at(clan).addr.wrapping_add(AI_ZONES_OFFSET)).offset(i as i32)
+}
+
+/// Two tables of five dwords indexed by a signed byte ([`crate::ai::zones::set_params`]).
+pub const AI_ZONE_TABLE_A: u32 = 0x498cb0;
+pub const AI_ZONE_TABLE_B: u32 = 0x498cc4;
+
+/// The seed of the AI's own Park-Miller generator ([`crate::ai::zones::rand`]).
+pub const AI_RNG_SEED: rl_mem::Global<u32> = rl_mem::Global::new(0x498db4);
 
 /// Phase tables, a dword (or four for the quads) per phase.
 pub const AI_PHASE_A: u32 = 0x498c10;

@@ -217,3 +217,112 @@ fn ending_orders() {
     waves::end_order(&mut ctx, H);
     assert_eq!(MONSTER_LOST_COUNT.get(&ctx), 16);
 }
+
+#[test]
+fn clan_slots() {
+    use crate::layout::ai::AiClanB;
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    let r = AiClanB::at(2);
+    for i in 0..8 {
+        r.set_slots(&mut ctx, i, 0xffff);
+    }
+    r.set_slots(&mut ctx, 0, 7);
+    zones::add_slot(&mut ctx, 2, 9);
+    assert_eq!((r.slots(&ctx, 0), r.slots(&ctx, 1)), (7, 9));
+    zones::remove_slot(&mut ctx, 2, 0x1_0007);
+    assert_eq!(r.slots(&ctx, 0), 7, "compared in 32 bits");
+    zones::remove_slot(&mut ctx, 2, 7);
+    assert_eq!(r.slots(&ctx, 0), 0xffff);
+    for i in 0..8 {
+        r.set_slots(&mut ctx, i, i as u16);
+    }
+    zones::add_slot(&mut ctx, 2, 0x55);
+    assert!((0..8).all(|i| r.slots(&ctx, i) == i as u16), "full: nothing stored");
+}
+
+#[test]
+fn zones_add_and_find() {
+    use crate::layout::ai::{AI_ZONE_TABLE_A, AI_ZONE_TABLE_B, AI_ZONES, AiClanC, ai_zone};
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    for i in 0..AI_ZONES {
+        ai_zone(1, i).set_tile(&mut ctx, u32::MAX);
+    }
+    assert_eq!(zones::zone_at(&mut ctx, 1, 0x1010), u32::MAX);
+    // Squad 3 gets the zone's index at +0xc.
+    assert_eq!(zones::add_zone(&mut ctx, 1, 0x2040, 2, 3), 0);
+    assert_eq!(ctx.rd32(Squad::at(3).dc_addr()), 0);
+    assert_eq!(zones::add_zone(&mut ctx, 1, 0x2040, 5, 4), 0, "same tile: the existing zone");
+    assert_eq!(zones::add_zone(&mut ctx, 1, 0x1010, 1, u32::MAX), 1);
+    let z = ai_zone(1, 1);
+    assert_eq!((z.squad(&ctx), z.radius(&ctx), z.w0e(&ctx)), (u32::MAX, 1, 0));
+    // Inside the square of zone 0 (x 0x3e..=0x42, y 0x1e..=0x22), bounds included.
+    assert_eq!(zones::zone_at(&mut ctx, 1, 0x1e3e), 0);
+    assert_eq!(zones::zone_at(&mut ctx, 1, 0x2242), 0);
+    assert_eq!(zones::zone_at(&mut ctx, 1, 0x2243), u32::MAX);
+    assert_eq!(zones::zone_at(&mut ctx, 1, 0x0f11), 1);
+    for i in 2..AI_ZONES {
+        ai_zone(1, i).set_tile(&mut ctx, i);
+    }
+    assert_eq!(zones::add_zone(&mut ctx, 1, 0x7777, 1, 1), u32::MAX);
+
+    ctx.wr32(AI_ZONE_TABLE_A - 4, 0xaaaa);
+    ctx.wr32(AI_ZONE_TABLE_B + 8, 0xbbbb);
+    zones::set_params(&mut ctx, 1, -1);
+    assert_eq!(AiClanC::at(1).d0(&ctx), 0xaaaa);
+    zones::set_params(&mut ctx, 1, 2);
+    assert_eq!(AiClanC::at(1).d8(&ctx), 0xbbbb);
+}
+
+#[test]
+fn ai_rand_is_park_miller() {
+    use crate::layout::ai::AI_RNG_SEED;
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    assert_eq!(zones::rand(&mut ctx, -1), 0);
+    assert_eq!(AI_RNG_SEED.get(&ctx), 1);
+    assert_eq!(zones::rand(&mut ctx, 1_000_000), 16807);
+    assert_eq!(zones::rand(&mut ctx, i32::MAX), 282_475_249);
+    assert_eq!(zones::rand(&mut ctx, i32::MIN), 0);
+    assert_eq!(AI_RNG_SEED.get(&ctx), u32::MAX, "-(i32::MIN) is i32::MIN, whose signed remainder is -1");
+    assert_eq!(zones::rand(&mut ctx, 0), 0);
+    assert_eq!(AI_RNG_SEED.get(&ctx), 0, "the bare backend's clock stands at 0");
+    zones::empty_hook(&mut ctx);
+}
+
+#[test]
+fn building_near_a_tile() {
+    use crate::layout::buildings::Building;
+    use crate::layout::map::TILE_OCCUPANT_PTR;
+    const OCC: u32 = 0x60_0000;
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    TILE_OCCUPANT_PTR.set(&mut ctx, OCC);
+    let put = |ctx: &mut Ctx, tile: u32, id: u16, owner: u8| {
+        ctx.wr16(OCC + tile * 2, 0x8000 | id << 5);
+        Building::at(id as u32).set_owner(ctx, owner);
+    };
+    put(&mut ctx, 0x0203, 5, 1);
+    put(&mut ctx, 0x0101, 6, 200);
+    put(&mut ctx, 0xfffe, 7, 2);
+    // A unit (no 0x8000 bit) is skipped.
+    ctx.wr16(OCC + 0x0100 * 2, 0x00e0);
+    assert_eq!(zones::building_near(&mut ctx, 1, 0x0203, 0), 5);
+    assert_eq!(zones::building_near(&mut ctx, 3, 0x0203, 0), 0xffff, "another owner");
+    assert_eq!(zones::building_near(&mut ctx, 2, 0x0202, 1), 6, "owner 200 counts for everyone");
+    assert_eq!(zones::building_near(&mut ctx, 2, 0x0303, 0), 0xffff);
+    assert_eq!(zones::building_near(&mut ctx, 2, 0xfefd, 4), 7, "clamped to the map");
+}
+
+#[test]
+fn random_class_1c_tile() {
+    use crate::layout::map::TILE_CLASS_PTR;
+    const CLASS: u32 = 0x60_0000;
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    TILE_CLASS_PTR.set(&mut ctx, CLASS);
+    assert_eq!(crate::map::tiles::random_class_1c_tile(&mut ctx), 0xffff);
+    ctx.wr8(CLASS + 0x0305, 0x1c);
+    assert_eq!(crate::map::tiles::random_class_1c_tile(&mut ctx), 0x0305);
+}

@@ -523,3 +523,38 @@ pub fn find_tile_for_class(ctx: &mut Ctx, tile: u32, want: u8) -> u32 {
     }
     0xffff
 }
+
+/// Guest `0x489147`: a random tile of class 0x1c, column by column from the left (0xffff when
+/// there is none; the game RNG is drawn only when there is one). The original keeps up to 200
+/// tiles in a stack array whose 201st slot is its own column limit: the 200th tile found
+/// overwrites the limit, which the column step then increments, so a full array can pick that
+/// tile + 1.
+#[port(0x489147, abi = "-> eax", check = 0x091a_85fd, clobbers = "eflags")]
+pub fn random_class_1c_tile(ctx: &mut Ctx) -> u32 {
+    // Slots 0..200 of the array and slot 200 as the limit.
+    let mut slots = [0u32; 201];
+    slots[200] = 0x1_0000;
+    let mut last: i32 = -1;
+    let mut col: u32 = 0;
+    while col < 0x100 && last < 200 {
+        let limit = slots[200];
+        let mut k = last.wrapping_shl(2);
+        let mut t = col;
+        while t < limit && k < 0x320 {
+            if ctx.rd8(TILE_CLASS_PTR.get(ctx).wrapping_add(t)) == 0x1c {
+                last += 1;
+                slots[((k + 4) / 4) as usize] = t;
+                k += 4;
+            }
+            t = t.wrapping_add(0x100);
+        }
+        slots[200] = slots[200].wrapping_add(1);
+        col += 1;
+    }
+    if last == -1 {
+        return 0xffff;
+    }
+    let n = (last + 1) as u32;
+    let r = crate::rng::rand_with_flags(ctx).0;
+    slots[(r % n) as usize]
+}

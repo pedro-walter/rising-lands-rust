@@ -305,7 +305,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
                 let esp = uc.reg_read(unicorn_engine::RegisterX86::ESP).unwrap_or(0) as u32;
                 eprintln!("[tick] from {:#x}", rd32(uc, esp));
             }
-            crate::lockstep::tick_count(uc).unwrap_or_else(|| uc.get_data().start.elapsed().as_millis() as u32)
+            uc.get_data_mut().win32().time_get_time()
         }
         "GlobalMemoryStatus" => {
             // MEMORYSTATUS: pretend 128 MB.
@@ -441,11 +441,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         "_lopen" => {
             let p = rd_cstr(uc, a[0]);
-            let h = uc.get_data_mut().vfs.open(&p, a[1] & 3 != 0, false);
-            if h.is_some() && a[1] & 3 == 0 {
-                crate::lockstep::note_file(uc, &p);
-            }
-            h.unwrap_or(u32::MAX)
+            uc.get_data_mut().win32().lopen(&p, a[1])
         }
         "_lcreat" => {
             let p = rd_cstr(uc, a[0]);
@@ -458,24 +454,28 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             }
             uc.get_data_mut().win32().create_file(&p, a[1], a[2], a[4], a[5])
         }
-        "_hread" | "ReadFile" => {
+        "_hread" => {
+            let (r, data) = uc.get_data_mut().win32().hread(a[0], a[2]);
+            if uc.get_data().log_calls {
+                eprintln!("[win32]   -> read {r:#x} of {}", a[2]);
+            }
+            wr_bytes(uc, a[1], &data);
+            r
+        }
+        "ReadFile" => {
             let (buf, n) = (a[1], a[2]);
             let (r, data) = uc.get_data_mut().win32().read_file(a[0], n);
             if r == 0 {
-                return Some(if name == "_hread" { u32::MAX } else { 0 });
+                return Some(0);
             }
             if uc.get_data().log_calls {
                 eprintln!("[win32]   -> read {} of {n}", data.len());
             }
             wr_bytes(uc, buf, &data);
-            if name == "ReadFile" {
-                if a[3] != 0 {
-                    wr32(uc, a[3], data.len() as u32);
-                }
-                r
-            } else {
-                data.len() as u32
+            if a[3] != 0 {
+                wr32(uc, a[3], data.len() as u32);
             }
+            r
         }
         "_hwrite" | "WriteFile" => {
             let data = rd_bytes(uc, a[1], a[2] as usize);
@@ -489,11 +489,10 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
                 n
             }
         }
-        "_llseek" | "SetFilePointer" => {
-            let from = if name == "_llseek" { a[2] } else { a[3] };
-            uc.get_data_mut().win32().set_file_pointer(a[0], a[1], from)
-        }
-        "_lclose" | "CloseHandle" => uc.get_data_mut().win32().close_handle(a[0]),
+        "_llseek" => uc.get_data_mut().win32().llseek(a[0], a[1], a[2]),
+        "SetFilePointer" => uc.get_data_mut().win32().set_file_pointer(a[0], a[1], a[3]),
+        "_lclose" => uc.get_data_mut().win32().lclose(a[0]),
+        "CloseHandle" => uc.get_data_mut().win32().close_handle(a[0]),
         "DeleteFileA" => {
             let p = rd_cstr(uc, a[0]);
             // Only files the game itself created (in the overlay) can be deleted.

@@ -484,6 +484,7 @@ pub mod testing {
                 last_error: &mut self.last_error,
                 notices: &mut self.notices,
                 ini: &mut self.ini,
+                clock: Box::new(rl_host::win32::FixedClock(0)),
             };
             rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
         }
@@ -546,6 +547,7 @@ mod tests {
                 last_error: &mut self.last_error,
                 notices: &mut self.notices,
                 ini: &mut self.ini,
+                clock: Box::new(rl_host::win32::FixedClock(0)),
             };
             rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
         }

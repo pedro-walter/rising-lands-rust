@@ -523,6 +523,38 @@ impl rl_host::win32::Win32 for Recorded<'_> {
     fn free_library(&mut self, module: u32) -> u32 {
         self.answer("FreeLibrary", &[(0, module)])
     }
+
+    fn lopen(&mut self, _path: &str, mode: u32) -> u32 {
+        self.answer("_lopen", &[(1, mode)])
+    }
+
+    fn hread(&mut self, handle: u32, size: u32) -> (u32, Vec<u8>) {
+        let Some(i) = self.answer_call("_hread", &[(0, handle), (2, size)]) else {
+            return (rl_host::win32::INVALID, Vec::new());
+        };
+        let r = self.calls[i].eax.unwrap_or(rl_host::win32::INVALID);
+        if r == rl_host::win32::INVALID {
+            return (r, Vec::new());
+        }
+        (r, self.bytes_at(i, self.calls[i].args.get(1).copied().unwrap_or(0), r.min(size)))
+    }
+
+    fn llseek(&mut self, handle: u32, distance: u32, origin: u32) -> u32 {
+        self.answer("_llseek", &[(0, handle), (1, distance), (2, origin)])
+    }
+
+    fn lclose(&mut self, handle: u32) -> u32 {
+        self.answer("_lclose", &[(0, handle)])
+    }
+
+    fn global_alloc(&mut self, _heap: &mut rl_host::heap::Heap, flags: u32, size: u32) -> u32 {
+        // The original's block address; the replay's own heap is not used.
+        self.answer_call("GlobalAlloc", &[(0, flags), (1, size)]).map_or(0, |i| self.calls[i].eax.unwrap_or(0))
+    }
+
+    fn time_get_time(&mut self) -> u32 {
+        self.answer("timeGetTime", &[])
+    }
 }
 
 impl Mem for Replay {
@@ -772,6 +804,39 @@ mod tests {
         assert!(errors[5].contains("WriteFile: the original made no"), "{errors:?}");
         assert!(errors[0].contains("SetFilePointer: argument 3 is 0x1"), "{errors:?}");
         assert!(!taken[0], "GlobalFree is not a Win32 method");
+    }
+
+    #[test]
+    fn recorded_win16_file_calls_clock_and_global_alloc() {
+        let call = |name: &str, args: &[u32], eax, wrote: Vec<(u32, Vec<u8>)>| HostCall {
+            name: name.into(),
+            args: args.to_vec(),
+            eax: Some(eax),
+            wrote,
+        };
+        let calls = vec![
+            call("_lopen", &[0x100, 0], 0x10, vec![]),
+            call("_llseek", &[0x10, 4, 0], 4, vec![]),
+            call("_hread", &[0x10, 0x200, 8], 3, vec![(0x200, b"xyz".to_vec())]),
+            call("_hread", &[0x10, 0x200, 8], u32::MAX, vec![]),
+            call("_lclose", &[0x10], 1, vec![]),
+            call("GlobalAlloc", &[0, 0x40], 0x0800_0000, vec![]),
+            call("timeGetTime", &[], 1234, vec![]),
+        ];
+        let (mut taken, mut errors) = (vec![false; calls.len()], Vec::new());
+        let (memory, last) = (BTreeMap::new(), BTreeMap::new());
+        let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors, memory: &memory, last: &last };
+        let mut heap = rl_host::heap::Heap::default();
+        assert_eq!(r.lopen("a", 0), 0x10);
+        assert_eq!(r.llseek(0x10, 4, 0), 4);
+        assert_eq!(r.hread(0x10, 8), (3, b"xyz".to_vec()));
+        assert_eq!(r.hread(0x10, 8), (u32::MAX, vec![]));
+        assert_eq!(r.lclose(0x10), 1);
+        assert_eq!(r.global_alloc(&mut heap, 0, 0x40), 0x0800_0000);
+        assert_eq!(r.time_get_time(), 1234);
+        assert_eq!(r.hread(0x10, 8), (u32::MAX, vec![]));
+        assert_eq!(r.global_alloc(&mut heap, 0, 0x40), 0);
+        assert_eq!(errors.len(), 2, "{errors:?}");
     }
 
     const SEED: u32 = 0x497164;

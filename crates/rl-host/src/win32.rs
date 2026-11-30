@@ -77,6 +77,35 @@ pub trait Win32 {
     fn get_proc_address(&mut self, module: u32, name: &str) -> u32;
     /// `FreeLibrary(module)`: nonzero on success.
     fn free_library(&mut self, module: u32) -> u32;
+    /// `_lopen(path, mode)`: a handle, or [`INVALID`] (`HFILE_ERROR`).
+    fn lopen(&mut self, path: &str, mode: u32) -> u32;
+    /// `_hread(handle, buffer, size)`: the count read and the bytes read into `buffer`, or
+    /// [`INVALID`] and nothing.
+    fn hread(&mut self, handle: u32, size: u32) -> (u32, Vec<u8>);
+    /// `_llseek(handle, distance, origin)`: the new position, or [`INVALID`].
+    fn llseek(&mut self, handle: u32, distance: u32, origin: u32) -> u32;
+    /// `_lclose(handle)`: [`INVALID`] on failure.
+    fn lclose(&mut self, handle: u32) -> u32;
+    /// `GlobalAlloc(flags, size)`: a block of `heap` (its address, 0 on failure). The caller
+    /// clears [`Heap::block_size`]`(size)` bytes there, as the guest's import shim does.
+    fn global_alloc(&mut self, heap: &mut Heap, flags: u32, size: u32) -> u32;
+    /// `timeGetTime()`: the host clock in milliseconds ([`Clock`]).
+    fn time_get_time(&mut self) -> u32;
+}
+
+/// The host clock behind `timeGetTime` and `GetTickCount`, in milliseconds (in `rl-hybrid` the
+/// lockstep clock when one runs, else the wall clock since start).
+pub trait Clock {
+    fn now_ms(&mut self) -> u32;
+}
+
+/// A clock that stands still at the value it holds (tests, bare backends).
+pub struct FixedClock(pub u32);
+
+impl Clock for FixedClock {
+    fn now_ms(&mut self) -> u32 {
+        self.0
+    }
 }
 
 /// Things the host shows or records after an import returns; the frontend drains them
@@ -103,6 +132,8 @@ pub struct Imports<'a> {
     pub notices: &'a mut Notices,
     /// The parsed INI files behind `GetPrivateProfileString`.
     pub ini: &'a mut crate::ini::IniCache,
+    /// The clock behind `timeGetTime`.
+    pub clock: Box<dyn Clock + 'a>,
 }
 
 /// `s` as a NUL-terminated string of at most `cap` bytes (truncated, the NUL always written),
@@ -247,6 +278,38 @@ impl Win32 for Imports<'_> {
     fn free_library(&mut self, _module: u32) -> u32 {
         0
     }
+
+    fn lopen(&mut self, path: &str, mode: u32) -> u32 {
+        let write = mode & 3 != 0;
+        let h = self.vfs.open(path, write, false);
+        if h.is_some() && !write {
+            self.notices.files_read.push(path.to_string());
+        }
+        h.unwrap_or(INVALID)
+    }
+
+    fn hread(&mut self, handle: u32, size: u32) -> (u32, Vec<u8>) {
+        match self.read_file(handle, size) {
+            (0, _) => (INVALID, Vec::new()),
+            (_, data) => (data.len() as u32, data),
+        }
+    }
+
+    fn llseek(&mut self, handle: u32, distance: u32, origin: u32) -> u32 {
+        self.set_file_pointer(handle, distance, origin)
+    }
+
+    fn lclose(&mut self, handle: u32) -> u32 {
+        self.close_handle(handle)
+    }
+
+    fn global_alloc(&mut self, heap: &mut Heap, _flags: u32, size: u32) -> u32 {
+        heap.alloc(size)
+    }
+
+    fn time_get_time(&mut self) -> u32 {
+        self.clock.now_ms()
+    }
 }
 
 #[cfg(test)]
@@ -263,7 +326,13 @@ mod tests {
         let mut vfs = Vfs::new(install, dir.join("disc"), overlay);
         let (mut err, mut notices) = (5, Notices::default());
         let mut ini = crate::ini::IniCache::default();
-        let mut w = Imports { vfs: &mut vfs, last_error: &mut err, notices: &mut notices, ini: &mut ini };
+        let mut w = Imports {
+            vfs: &mut vfs,
+            last_error: &mut err,
+            notices: &mut notices,
+            ini: &mut ini,
+            clock: Box::new(FixedClock(7)),
+        };
 
         std::fs::write(dir.join("install").join("T.INI"), "[TEXTE]\n0012=Hello\n").unwrap();
         assert_eq!(w.get_private_profile_string("texte", "0012", "", 64, "t.ini"), (5, b"Hello\0".to_vec()));
@@ -303,10 +372,22 @@ mod tests {
         assert_eq!(w.close_handle(h), 1);
         assert_eq!(w.set_file_pointer(h, 0, 1), INVALID);
 
+        let l = w.lopen("a.txt", 0);
+        assert_ne!(l, INVALID);
+        assert_eq!(w.llseek(l, 8, 0), 8);
+        assert_eq!(w.hread(l, 16), (2, b"89".to_vec()));
+        assert_eq!(w.hread(0x9999, 4), (INVALID, vec![]));
+        assert_eq!(w.lclose(l), 1);
+        assert_eq!(w.lopen("missing.txt", 0), INVALID);
+        assert_eq!(w.time_get_time(), 7);
+        let a = w.global_alloc(&mut heap, 0, 20);
+        assert_eq!(heap.size(a), Some(32));
+
         assert_eq!(w.message_box("text", "caption", 0), IDOK);
         assert_eq!((default_button(4), default_button(2), default_button(5), default_button(1)), (6, 3, 4, 1));
+        drop(w);
         assert_eq!(notices.messages, [("caption".to_string(), "text".to_string())]);
-        assert_eq!(notices.files_read, ["a.txt"]);
+        assert_eq!(notices.files_read, ["a.txt", "a.txt"]);
         assert!(!notices.is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }

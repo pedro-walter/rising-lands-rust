@@ -389,14 +389,16 @@ pub fn note_command(uc: &mut Uc, line: &str) {
     }
 }
 
-/// `GetTickCount` / `timeGetTime` in lockstep mode (`None`: use the wall clock).
-pub fn tick_count(uc: &mut Uc) -> Option<u32> {
-    let ls = uc.get_data_mut().lockstep.as_mut()?;
-    ls.calls_this_frame += 1;
-    if ls.calls_this_frame > CALLS_PER_FRAME {
-        ls.clock_us += 1000.0;
+impl Lockstep {
+    /// `GetTickCount` / `timeGetTime` in lockstep mode: the frame clock, a millisecond more for
+    /// every call past [`CALLS_PER_FRAME`] in the same frame.
+    pub fn tick(&mut self) -> u32 {
+        self.calls_this_frame += 1;
+        if self.calls_this_frame > CALLS_PER_FRAME {
+            self.clock_us += 1000.0;
+        }
+        (self.clock_us / 1000.0) as u32
     }
-    Some((ls.clock_us / 1000.0) as u32)
 }
 
 /// The game opened a file for reading: record its size and hash, or check them on replay.

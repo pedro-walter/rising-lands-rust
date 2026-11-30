@@ -20,6 +20,7 @@ pub mod projectiles;
 pub mod ranking;
 pub mod research;
 pub mod sections;
+pub mod sound;
 pub mod sprites;
 pub mod units;
 pub mod video;
