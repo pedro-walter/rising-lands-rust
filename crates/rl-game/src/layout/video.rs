@@ -1,0 +1,53 @@
+//! The DirectDraw objects and the screen-shake state of the game view. Roles are inferred from
+//! the ports in [`crate::video`]; the COM method slots follow the `IDirectDrawSurface` vtable.
+
+use rl_mem::{Array, Global};
+
+/// The DirectDraw object; released last by `0x43f68c`.
+pub const DD_OBJECT: Global<u32> = Global::new(0x4e1788);
+/// The primary surface (`IDirectDrawSurface`; the target of the blits of `0x43f14f`).
+pub const PRIMARY_SURFACE: Global<u32> = Global::new(0x4e178c);
+/// The surface blitted from (the back buffer; role inferred).
+pub const BACK_SURFACE: Global<u32> = Global::new(0x4e1790);
+/// A third COM object released by `0x43f68c` (palette or clipper, *unverified*).
+pub const DD_EXTRA: Global<u32> = Global::new(0x4e1794);
+/// A COM object released by `0x43f68c` before everything else (*unverified*).
+pub const DD_FIRST: Global<u32> = Global::new(0x4e179c);
+/// Non-zero while the back surface is locked (cleared by `0x43f445` after a successful unlock).
+pub const BACK_LOCKED: Global<u32> = Global::new(0x4e17a4);
+/// Lock countdown of the back surface: `0x43f445` unlocks when it reaches 0.
+pub const BACK_LOCK_COUNT: Global<i32> = Global::new(0x4e17a8);
+/// A byte stored by `0x43f92a` (role *unverified*).
+pub const VIDEO_BYTE: Global<u8> = Global::new(0x4e17b8);
+/// A word stored by `0x43f92a` (role *unverified*).
+pub const VIDEO_WORD: Global<u16> = Global::new(0x4963c0);
+
+/// The strength of the screen shake: the vertical offset is a table entry modulo this; it counts
+/// down by one every second tick.
+pub const SHAKE_AMOUNT: Global<u8> = Global::new(0x4dfb44);
+/// The shake offsets, indexed by [`SHAKE_INDEX`].
+pub const SHAKE_TABLE: Array<u8> = Array::new(0x4e1c18, 0x100);
+/// The next entry of [`SHAKE_TABLE`] (wraps at 256).
+pub const SHAKE_INDEX: Global<u8> = Global::new(0x4e1d18);
+/// The dword whose top byte (0x508f90, signed) is shifted left by 5 to a blit offset.
+pub const VIEW_OFFSET_DWORD: u32 = 0x508f8d;
+
+/// The map position (`y << 8 | x`) that `0x440b63` centres the view on, or 0xffff for none.
+pub const FOCUS_TILE: Global<u16> = Global::new(0x496acc);
+/// A tick count; the focus of `0x440b63` is used for 1000 ticks after it.
+pub const FOCUS_TICK: Global<u32> = Global::new(0x4e19c0);
+
+/// `IDirectDrawSurface::BltFast`.
+pub const SLOT_BLT_FAST: u32 = 0x1c;
+/// `IDirectDrawSurface::IsLost`.
+pub const SLOT_IS_LOST: u32 = 0x60;
+/// `IDirectDrawSurface::Restore`.
+pub const SLOT_RESTORE: u32 = 0x6c;
+/// `IDirectDrawSurface::Unlock`.
+pub const SLOT_UNLOCK: u32 = 0x80;
+/// `IUnknown::Release`.
+pub const SLOT_RELEASE: u32 = 0x8;
+/// `DDERR_SURFACELOST`.
+pub const DDERR_SURFACELOST: u32 = 0x8876_01c2;
+/// `DDERR_WASSTILLDRAWING`.
+pub const DDERR_WASSTILLDRAWING: u32 = 0x8876_021c;

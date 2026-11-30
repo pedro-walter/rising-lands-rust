@@ -13,8 +13,10 @@ pub mod map;
 pub mod misc;
 pub mod objectives;
 pub mod players;
+pub mod ranking;
 pub mod research;
 pub mod units;
+pub mod video;
 pub mod waves;
 
 pub use rl_mem::{Array, Global};

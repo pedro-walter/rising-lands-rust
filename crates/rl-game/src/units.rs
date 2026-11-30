@@ -1,6 +1,9 @@
 //! Units (the table at [`crate::layout::units::UNITS_PTR`]).
 
+pub mod kinds;
 pub mod ops;
+pub mod ranking;
+pub mod records;
 
 use crate::layout::units::{UNITS_PTR, Unit, unit};
 use crate::port::{Ctx, port};
