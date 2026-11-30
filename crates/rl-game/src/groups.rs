@@ -1,0 +1,218 @@
+//! Member lists: the 0x68-byte records at +0xa of every unit record and in the per-clan group
+//! table ([`crate::layout::units::GROUP_TABLE`], [`crate::units::ops::group_record`]). Layout,
+//! inferred from the ports below (role names are guesses):
+//!
+//! * +0x0 word: entries in use. +0x2 word: entry slots to scan. +0x4 word: cleared on reset.
+//! * +0x6, 30 words: the entry values. +0x42, 30 bytes: the entry kinds (1 is a unit slot,
+//!   2 and 3, 6, 7 are plain values).
+//! * +0x66 word: a second counter, raised by [`add`] and lowered by [`remove`].
+
+use crate::layout::units::{UNITS_PTR, Unit};
+use crate::port::{Ctx, Mem, port};
+
+/// The unit type of unit `slot`.
+fn unit_kind(ctx: &Ctx, slot: u16) -> u8 {
+    ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE) + 1)
+}
+
+/// Guest `0x447107`: the word at the start of `list` (its entries in use), with the upper half
+/// of the pointer above it.
+#[port(0x447107, abi = "eax=list:u32 -> eax", check = 0x9026_9fde, clobbers = "eflags")]
+pub fn len_reg(ctx: &mut Ctx, list: u32) -> u32 {
+    (list & 0xffff_0000) | ctx.rd16(list) as u32
+}
+
+/// The number of entries in use of `list`.
+pub fn len(ctx: &mut Ctx, list: u32) -> u16 {
+    len_reg(ctx, list) as u16
+}
+
+/// Guest `0x4470b9`: whether the word at the start of `list` is zero, in AL (AH keeps its
+/// byte of that word, the rest of EAX is cleared).
+#[port(0x4470b9, abi = "eax=list:u32 -> eax", check = 0xf37b_4cdb, clobbers = "eflags")]
+pub fn is_empty_reg(ctx: &mut Ctx, list: u32) -> u32 {
+    let v = ctx.rd16(list);
+    (v as u32 & 0xff00) | (v == 0) as u32
+}
+
+/// Whether `list` has no entries in use ([`is_empty_reg`]).
+pub fn is_empty(ctx: &mut Ctx, list: u32) -> bool {
+    ctx.rd16(list) == 0
+}
+
+/// Guest `0x4470d2`: whether `list` has room for `n` more (1 more for kinds 1-4): its second
+/// counter plus that is at most its slot count. AL is the result, AH the high byte of the
+/// slot count.
+#[port(0x4470d2, abi = "eax=list:u32, edx=kind:u8, ebx=n:u16 -> eax", check = 0x46f0_6a9d, clobbers = "edx, eflags")]
+pub fn has_room(ctx: &mut Ctx, list: u32, kind: u8, n: u16) -> u32 {
+    let n = if (1..=4).contains(&kind) { 1 } else { n as u32 };
+    let slots = ctx.rd16(list + 2) as u32;
+    let used = ctx.rd16(list + 0x66) as u32;
+    (slots & 0xff00) | (used + n <= slots) as u32
+}
+
+/// Guest `0x44710b`: empties `list`: counts and the first 30 entries and kinds are zeroed.
+#[port(0x44710b, abi = "eax=list:u32", check = 0x6382_10c0, clobbers = "eax, eflags")]
+pub fn clear(ctx: &mut Ctx, list: u32) {
+    clear_entries(ctx, list);
+}
+
+fn clear_entries(ctx: &mut Ctx, list: u32) {
+    ctx.wr16(list, 0);
+    ctx.wr16(list + 0x66, 0);
+    ctx.wr16(list + 4, 0);
+    ctx.wr16(list + 2, 0);
+    for i in 0..0x1e {
+        ctx.wr16(list + 6 + i * 2, 0);
+        ctx.wr8(list + 0x42 + i, 0);
+    }
+}
+
+/// Guest `0x447148`: like [`clear`], then sets the slot count (+0x2) to `slots`.
+#[port(0x447148, abi = "eax=list:u32, edx=slots:u16", check = 0xba61_d755, clobbers = "eax, edx, eflags")]
+pub fn reset(ctx: &mut Ctx, list: u32, slots: u16) {
+    clear_entries(ctx, list);
+    ctx.wr16(list + 2, slots);
+}
+
+/// Guest `0x4471b8`: scans the entries of kind `kind`: for kind 1 counts those that are units
+/// of type `val`, for kind 2 those equal to `val`, and for kinds 3, 6 and 7 returns 1 at the
+/// first one equal to `val`; other kinds count nothing.
+#[port(
+    0x4471b8,
+    abi = "eax=list:u32, edx=kind:u8, ebx=val:u16 -> eax",
+    check = 0xdc9f_3afd,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn count_matching(ctx: &mut Ctx, list: u32, kind: u8, val: u16) -> u32 {
+    let mut count = 0;
+    let mut i = 0u32;
+    while (i as u16) < ctx.rd16(list + 2) {
+        let idx = i & 0xffff;
+        if ctx.rd8(list + 0x42 + idx) == kind {
+            let entry = ctx.rd16(list + 6 + idx * 2);
+            match kind {
+                1 if unit_kind(ctx, entry) as u16 == val => count += 1,
+                2 if entry == val => count += 1,
+                3 | 6 | 7 if entry == val => return 1,
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    count
+}
+
+/// Whether a unit of this type passes the test of `0x44724a`: all types but
+/// 3, 0xb-0x10 and 0x19.
+fn counts_for_any(kind: u8) -> bool {
+    !matches!(kind, 3 | 0xb..=0x10 | 0x19)
+}
+
+/// Guest `0x44724a`: whether any entry of kind 1 (a unit slot) is a unit of a type other than
+/// 3, 0xb-0x10 and 0x19. AL is the result; the rest of EAX is what the scan left there.
+#[port(0x44724a, abi = "eax=list:u32 -> eax", check = 0xea59_222b, clobbers = "eflags")]
+pub fn has_plain_unit(ctx: &mut Ctx, list: u32) -> u32 {
+    let mut eax = list;
+    let mut i = 0u32;
+    while (i as u16) < ctx.rd16(list + 2) {
+        let idx = i & 0xffff;
+        let k = ctx.rd8(list + 0x42 + idx);
+        eax = k as u32;
+        if k == 1 {
+            let slot = ctx.rd16(list + 6 + idx * 2);
+            let off = slot as u32 * Unit::STRIDE;
+            let kind = unit_kind(ctx, slot);
+            let ah = counts_for_any(kind) as u32;
+            eax = (off & 0xffff_0000) | (ah << 8) | kind as u32;
+            if ah != 0 {
+                return (eax & !0xff) | 1;
+            }
+        }
+        i += 1;
+    }
+    eax & !0xff
+}
+
+/// Guest `0x4472d3`: the kind byte of entry `idx` of `list`, with the rest of the pointer above AL.
+#[port(0x4472d3, abi = "eax=list:u32, edx=idx:u16 -> eax", check = 0x5011_411e, clobbers = "edx, eflags")]
+pub fn kind_at(ctx: &mut Ctx, list: u32, idx: u16) -> u32 {
+    (list & !0xff) | ctx.rd8(list + 0x42 + idx as u32) as u32
+}
+
+/// Guest `0x4472de`: the value of entry `idx` of `list`, with the upper half of the pointer above it.
+#[port(0x4472de, abi = "eax=list:u32, edx=idx:u16 -> eax", check = 0xc2b7_b6eb, clobbers = "edx, eflags")]
+pub fn value_at(ctx: &mut Ctx, list: u32, idx: u16) -> u32 {
+    (list & 0xffff_0000) | ctx.rd16(list + 6 + idx as u32 * 2) as u32
+}
+
+/// Guest `0x4472ea`: removes the first entry of kind `kind` that is a unit of type `val` (kind 1)
+/// or equal to `val` (other kinds): lowers the second counter, shifts the later entries down,
+/// empties the last and lowers the count. Returns the removed entry's value (0xffff for none; the
+/// upper half is 0xffff when the second counter was 0). An entry whose value is 0xffff does not
+/// stop the search, and each one found lowers the counter again.
+#[port(
+    0x4472ea,
+    abi = "eax=list:u32, edx=kind:u8, ebx=val:u16 -> eax",
+    check = 0x3496_cb29,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn remove(ctx: &mut Ctx, list: u32, kind: u8, val: u16) -> u32 {
+    let mut esi = 0xffffu32;
+    let mut found_at = None;
+    let mut i = 0u32;
+    while (i as u16) < ctx.rd16(list) && esi & 0xffff == 0xffff {
+        let idx = i & 0xffff;
+        let k = ctx.rd8(list + 0x42 + idx);
+        if k == kind {
+            let entry = ctx.rd16(list + idx * 2 + 6);
+            let hit = if k == 1 { unit_kind(ctx, entry) as u16 == val } else { entry == val };
+            if hit {
+                if k == 1 {
+                    esi = (esi & 0xffff_0000) | ctx.rd16(list + 0x66) as u32;
+                    esi = esi.wrapping_sub(1);
+                    ctx.wr16(list + 0x66, esi as u16);
+                } else {
+                    let v = ctx.rd16(list + 0x66).wrapping_sub(1);
+                    ctx.wr16(list + 0x66, v);
+                }
+                found_at = Some(i);
+                esi = (esi & 0xffff_0000) | entry as u32;
+            }
+        }
+        i += 1;
+    }
+    if let Some(mut at) = found_at {
+        let last = ctx.rd16(list) as i32 - 1;
+        while ((at & 0xffff) as i32) < last {
+            let c = at & 0xffff;
+            let k = ctx.rd8(list + 0x43 + c);
+            ctx.wr8(list + 0x42 + c, k);
+            let v = ctx.rd16(list + c * 2 + 8);
+            at += 1;
+            ctx.wr16(list + c * 2 + 6, v);
+        }
+        let c = at & 0xffff;
+        ctx.wr8(list + 0x42 + c, 0);
+        ctx.wr16(list + c * 2 + 6, 0);
+        let n = ctx.rd16(list).wrapping_sub(1);
+        ctx.wr16(list, n);
+    }
+    esi
+}
+
+/// Guest `0x447483`: appends an entry of kind `kind` and value `val` to `list` (no bounds
+/// check), raising the second counter and the count.
+#[port(0x447483, abi = "eax=list:u32, edx=kind:u8, ebx=val:u16", check = 0xbe88_d871, clobbers = "edx, ebx, eflags")]
+pub fn add(ctx: &mut Ctx, list: u32, kind: u8, val: u16) {
+    let b = ctx.rd16(list + 0x66).wrapping_add(1);
+    ctx.wr16(list + 0x66, b);
+    let n = ctx.rd16(list) as u32;
+    ctx.wr8(list + 0x42 + n, kind);
+    ctx.wr16(list + 6 + n * 2, val);
+    let n = ctx.rd16(list).wrapping_add(1);
+    ctx.wr16(list, n);
+}
+
+#[cfg(test)]
+mod tests;

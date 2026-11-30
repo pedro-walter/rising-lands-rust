@@ -1,5 +1,7 @@
 //! Units (the table at [`crate::layout::units::UNITS_PTR`]).
 
+pub mod ops;
+
 use crate::layout::units::{UNITS_PTR, Unit, unit};
 use crate::port::{Ctx, port};
 use rl_mem::x86::flags;

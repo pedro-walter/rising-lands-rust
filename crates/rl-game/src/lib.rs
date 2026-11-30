@@ -10,6 +10,7 @@ pub mod crt;
 pub mod difftest;
 pub mod diplomacy;
 pub mod economy;
+pub mod groups;
 pub mod layout;
 pub mod map;
 pub mod misc;
