@@ -162,3 +162,45 @@ fn a_sprite_can_be_drawn_into_another() {
     let out: Vec<u8> = (0..8).map(|i| ctx.rd8(0x0061_0200 + i)).collect();
     assert_eq!(out, [0, 0, 7, 8, 0, 4, 5, 6]);
 }
+
+#[test]
+fn tint_tables_are_built_and_used() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    for t in 0..5u32 {
+        ctx.wr32(TINT_TABLES + t * 4, 0x0060_0000 + t * 0x100);
+    }
+    for i in 0..32u32 {
+        ctx.wr8(TINT_SOURCE + i, 0x40 + i as u8);
+    }
+    init_tint_tables(&mut ctx);
+    assert_eq!(ctx.rd8(0x0060_0000 + 77), 77, "table 0 is the identity");
+    assert_eq!(ctx.rd8(0x0060_0100 + 0xa3), 0x43, "table 1 takes the first run");
+    assert_eq!(ctx.rd8(0x0060_0200 + 0xa1), 0x49, "table 2 the second");
+    assert_eq!(ctx.rd8(0x0060_0300 + 0xa7), 0x57, "table 3 the third");
+    assert_eq!(ctx.rd8(0x0060_0400 + 0xa5), 0x2f, "table 4 is 0x2f");
+    assert_eq!([0, 1, 2, 3, 4].map(|i| tint_colour(&mut ctx, i)), [0xa0, 0x40, 0x48, 0x50, 0x2f]);
+    assert_eq!(tint_colour(&mut ctx, 0xc8), 0x1e);
+
+    ctx.wr8(0x0061_0000, 3);
+    ctx.wr8(0x0061_0001, 0xa1);
+    remap_copy(&mut ctx, 0x0061_0010, 0x0061_0000, 2, 1);
+    assert_eq!((ctx.rd8(0x0061_0010), ctx.rd8(0x0061_0011)), (3, 0x41));
+    remap_copy(&mut ctx, 0x0061_0020, 0x0061_0000, 0, 1);
+    assert_eq!(ctx.rd8(0x0061_0020), 0);
+}
+
+#[test]
+fn remap_d_follows_the_brightness() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    REMAP_D.set(&mut ctx, 0x0060_0000);
+    for i in 0..256u32 {
+        let v = i as u8;
+        ctx.wr8(0x0062_0000 + i * 3, v);
+        ctx.wr8(0x0062_0000 + i * 3 + 1, v);
+        ctx.wr8(0x0062_0000 + i * 3 + 2, v);
+    }
+    build_remap_d(&mut ctx, 0x0062_0000);
+    assert_eq!((ctx.rd8(0x0060_0000), ctx.rd8(0x0060_0080), ctx.rd8(0x0060_00ff)), (0x2f, 0x2f - 16, 0x2f - 31));
+}

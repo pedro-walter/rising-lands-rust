@@ -296,3 +296,30 @@ fn files_and_global_blocks() {
     assert_ne!(m, 0);
     assert_eq!((ctx.rd32(m), GLOBAL_BLOCKS.get(&ctx)), (0, 3));
 }
+
+#[test]
+fn the_cd_is_stopped_and_closed() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    // Nothing open: nothing happens.
+    CD_PLAYING.set(&mut ctx, 1);
+    cd_stop(&mut ctx);
+    cd_close(&mut ctx);
+    assert_eq!(CD_PLAYING.get(&ctx), 1);
+    for (i, c) in b"stop cdrud wait\0".iter().enumerate() {
+        ctx.wr8(MCI_STOP + i as u32, *c);
+    }
+    for (i, c) in b"close cdrud wait\0".iter().enumerate() {
+        ctx.wr8(MCI_CLOSE + i as u32, *c);
+    }
+    CD_OPEN.set(&mut ctx, 1);
+    CD_TRACK.set(&mut ctx, 7);
+    cd_stop(&mut ctx);
+    assert_eq!((CD_PLAYING.get(&ctx), CD_TRACK.get(&ctx), CD_OPEN.get(&ctx)), (0, 0, 1));
+    // Not playing: closing leaves the device alone.
+    cd_close(&mut ctx);
+    assert_eq!(CD_OPEN.get(&ctx), 1);
+    CD_PLAYING.set(&mut ctx, 1);
+    cd_close(&mut ctx);
+    assert_eq!((CD_PLAYING.get(&ctx), CD_OPEN.get(&ctx)), (0, 0));
+}

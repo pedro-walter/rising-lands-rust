@@ -22,6 +22,7 @@ pub mod research;
 pub mod sections;
 pub mod sound;
 pub mod sprites;
+pub mod trade;
 pub mod units;
 pub mod video;
 pub mod waves;

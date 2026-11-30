@@ -555,6 +555,74 @@ impl rl_host::win32::Win32 for Recorded<'_> {
     fn time_get_time(&mut self) -> u32 {
         self.answer("timeGetTime", &[])
     }
+
+    fn global_free(&mut self, _heap: &mut rl_host::heap::Heap, handle: u32) -> u32 {
+        self.answer("GlobalFree", &[(0, handle)])
+    }
+
+    fn global_lock(&mut self, handle: u32) -> u32 {
+        self.answer("GlobalLock", &[(0, handle)])
+    }
+
+    fn global_handle(&mut self, ptr: u32) -> u32 {
+        self.answer("GlobalHandle", &[(0, ptr)])
+    }
+
+    fn global_unlock(&mut self, handle: u32) -> u32 {
+        self.answer("GlobalUnlock", &[(0, handle)])
+    }
+
+    fn global_compact(&mut self, bytes: u32) -> u32 {
+        self.answer("GlobalCompact", &[(0, bytes)])
+    }
+
+    fn global_memory_status(&mut self) -> [u32; 8] {
+        let Some(i) = self.answer_call("GlobalMemoryStatus", &[]) else { return [0; 8] };
+        let at = self.calls[i].args.first().copied().unwrap_or(0);
+        std::array::from_fn(|k| self.u32_at(i, at.wrapping_add(k as u32 * 4)))
+    }
+
+    fn mci_send_string(&mut self, _command: &str) -> u32 {
+        self.answer("mciSendStringA", &[])
+    }
+
+    fn load_cursor(&mut self, instance: u32, name: u32) -> u32 {
+        self.answer("LoadCursorA", &[(0, instance), (1, name)])
+    }
+
+    fn load_icon(&mut self, instance: u32, name: u32) -> u32 {
+        self.answer("LoadIconA", &[(0, instance), (1, name)])
+    }
+
+    fn get_stock_object(&mut self, index: u32) -> u32 {
+        self.answer("GetStockObject", &[(0, index)])
+    }
+
+    fn get_system_metrics(&mut self, index: u32) -> u32 {
+        self.answer("GetSystemMetrics", &[(0, index)])
+    }
+
+    fn register_class(&mut self, _wnd_proc: u32, _class_name: &str) -> u32 {
+        self.answer("RegisterClassA", &[])
+    }
+
+    fn create_window(
+        &mut self,
+        _heap: &mut rl_host::heap::Heap,
+        ex_style: u32,
+        _class_name: &str,
+        style: u32,
+        width: u32,
+        height: u32,
+        instance: u32,
+    ) -> (u32, Option<u32>) {
+        // The original's `CREATESTRUCT` block is a host write the capture does not compare.
+        (self.answer("CreateWindowExA", &[(0, ex_style), (3, style), (6, width), (7, height), (10, instance)]), None)
+    }
+
+    fn update_window(&mut self, window: u32) -> u32 {
+        self.answer("UpdateWindow", &[(0, window)])
+    }
 }
 
 impl Mem for Replay {

@@ -181,7 +181,7 @@ impl HybridApp {
 
     fn feed_input(&mut self, input: &Input) {
         let uc = &mut self.m.uc;
-        if !self.activated && !uc.get_data().windows.is_empty() {
+        if !self.activated && !uc.get_data().win.windows.is_empty() {
             self.activated = true;
             input::activate(uc);
         }

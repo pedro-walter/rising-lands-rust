@@ -51,3 +51,17 @@ pub const SLOT_RELEASE: u32 = 0x8;
 pub const DDERR_SURFACELOST: u32 = 0x8876_01c2;
 /// `DDERR_WASSTILLDRAWING`.
 pub const DDERR_WASSTILLDRAWING: u32 = 0x8876_021c;
+
+/// A rectangle in pixels that `0x461efc` keeps inside the view: position (x, y) and size
+/// (width, height); `0x4620dc` and `0x4620f2` read them out. Role *unverified* (a selection
+/// box or a cursor image).
+pub const RECT_X: Global<u16> = Global::new(0x4e2906);
+pub const RECT_Y: Global<u16> = Global::new(0x496f80);
+pub const RECT_W: Global<u16> = Global::new(0x496f7c);
+pub const RECT_H: Global<u16> = Global::new(0x496f7e);
+/// The position of the rectangle relative to a point (`0x4620bb`).
+pub const RECT_DX: Global<u16> = Global::new(0x4e2908);
+pub const RECT_DY: Global<u16> = Global::new(0x4e290a);
+/// The byte (signed, at the top of [`VIEW_OFFSET_DWORD`]) whose multiple of 32 bounds the
+/// rectangle.
+pub const VIEW_OFFSET_BYTE: Global<u8> = Global::new(0x508f90);

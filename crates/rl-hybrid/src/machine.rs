@@ -72,9 +72,7 @@ pub struct Msg {
     pub lparam: u32,
 }
 
-pub struct Window {
-    pub proc_: u32,
-}
+pub use rl_host::win32::Window;
 
 pub struct State {
     pub stubs: Vec<Stub>,
@@ -96,8 +94,7 @@ pub struct State {
     pub nested_failure: Option<String>,
     pub frames: Vec<Frame>,
     pub vfs: Vfs,
-    pub classes: HashMap<String, u32>,
-    pub windows: Vec<Window>,
+    pub win: rl_host::win32::WindowTable,
     pub msgs: VecDeque<Msg>,
     pub quit: bool,
     pub start: Instant,
@@ -169,8 +166,7 @@ impl State {
             nested_failure: None,
             frames: Vec::new(),
             vfs: Vfs::new(install.to_path_buf(), disc.to_path_buf(), userdir.to_path_buf()),
-            classes: HashMap::new(),
-            windows: Vec::new(),
+            win: Default::default(),
             msgs: VecDeque::new(),
             quit: false,
             start: Instant::now(),
@@ -233,6 +229,8 @@ impl State {
             notices: &mut self.notices,
             ini: &mut self.ini,
             clock: Box::new(MachineClock { lockstep: &mut self.lockstep, start: self.start }),
+            win: &mut self.win,
+            cd: &self.mixer,
         };
         rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
     }
@@ -245,6 +243,8 @@ impl State {
             notices: &mut self.notices,
             ini: &mut self.ini,
             clock: Box::new(MachineClock { lockstep: &mut self.lockstep, start: self.start }),
+            win: &mut self.win,
+            cd: &self.mixer,
         }
     }
 

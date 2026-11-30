@@ -69,3 +69,17 @@ pub const SCROLL_LIST_POS: Global<u16> = Global::new(0x511ff8);
 pub const SCROLL_LIST_MOVED: Global<u8> = Global::new(0x511ffa);
 /// The bound of [`SCROLL_LIST_POS`]. Role *unverified*.
 pub const SCROLL_LIST_END: Global<u16> = Global::new(0x511824);
+
+/// The start-up probe `0x467e34` leaves here the address of its 20 MB block (freed again).
+pub const PROBE_BLOCK: Global<u32> = Global::new(0x4e2f34);
+/// A dword `0x467e34` clears. Role *unverified*.
+pub const DWORD_4E2F38: Global<u32> = Global::new(0x4e2f38);
+/// The bytes the game asked `GlobalAlloc` for through `0x467ea6`, summed (never reduced by frees).
+pub const ALLOC_TOTAL: Global<u32> = Global::new(0x4e2f3c);
+/// The size of the block `0x467e34` allocates and frees at start-up.
+pub const PROBE_SIZE: u32 = 0x140_0000;
+
+/// The count of entries of the list `0x469320` steps through ([`LIST_CURSOR`] stays below it).
+pub const LIST_COUNT: Global<u16> = Global::new(0x4e2f40);
+/// The cursor of that list.
+pub const LIST_CURSOR: Global<u16> = Global::new(0x4e2f6c);

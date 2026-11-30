@@ -453,6 +453,8 @@ pub mod testing {
         pub last_error: u32,
         /// Message boxes shown and files read through [`rl_host::win32::Imports`].
         pub notices: rl_host::win32::Notices,
+        win: rl_host::win32::WindowTable,
+        cd: rl_host::audio::Shared,
     }
 
     impl FlatBackend {
@@ -485,6 +487,8 @@ pub mod testing {
                 notices: &mut self.notices,
                 ini: &mut self.ini,
                 clock: Box::new(rl_host::win32::FixedClock(0)),
+                win: &mut self.win,
+                cd: &self.cd,
             };
             rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
         }
@@ -520,6 +524,8 @@ mod tests {
         ini: rl_host::ini::IniCache,
         last_error: u32,
         notices: rl_host::win32::Notices,
+        win: rl_host::win32::WindowTable,
+        cd: rl_host::audio::Shared,
         guest_calls: Vec<u32>,
         counted: Vec<u32>,
         fpu: Fpu,
@@ -548,6 +554,8 @@ mod tests {
                 notices: &mut self.notices,
                 ini: &mut self.ini,
                 clock: Box::new(rl_host::win32::FixedClock(0)),
+                win: &mut self.win,
+                cd: &self.cd,
             };
             rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
         }

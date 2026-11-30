@@ -623,3 +623,37 @@ pub fn alloc_global(ctx: &mut Ctx, size: u32, text: u32) -> u32 {
     GLOBAL_BLOCKS.set(ctx, GLOBAL_BLOCKS.get(ctx).wrapping_add(1));
     m
 }
+
+/// Sends the MCI command string at `command` and answers its error code (0: success).
+fn mci(ctx: &mut Ctx, command: u32) -> u32 {
+    let command = ctx.host_cstr(command);
+    ctx.host().win32.mci_send_string(&command)
+}
+
+/// Stops the CD track when one plays: clears the playing flag and [`CD_TRACK`], sends the `stop`
+/// command and answers whether it succeeded. Nothing happens (false) when the device is not open
+/// or nothing plays.
+fn stop_track(ctx: &mut Ctx) -> bool {
+    if CD_OPEN.get(ctx) == 0 || CD_PLAYING.get(ctx) == 0 {
+        return false;
+    }
+    CD_PLAYING.set(ctx, 0);
+    CD_TRACK.set(ctx, 0);
+    mci(ctx, MCI_STOP) == 0
+}
+
+/// Guest `0x467a4d`: stops the CD track ([`stop_track`]); the original answers whether it did, in
+/// AL, and no caller reads it.
+#[port(0x467a4d, abi = "", check = 0xc421_84db, clobbers = "eax, eflags")]
+pub fn cd_stop(ctx: &mut Ctx) {
+    stop_track(ctx);
+}
+
+/// Guest `0x467b85`: stops the CD track and, when that worked, closes the CD device and clears
+/// [`CD_OPEN`] if the close worked. Nothing happens when the device is not open or no track plays.
+#[port(0x467b85, abi = "", check = 0x5dd9_a5ca, clobbers = "eax, eflags")]
+pub fn cd_close(ctx: &mut Ctx) {
+    if stop_track(ctx) && mci(ctx, MCI_CLOSE) == 0 {
+        CD_OPEN.set(ctx, 0);
+    }
+}

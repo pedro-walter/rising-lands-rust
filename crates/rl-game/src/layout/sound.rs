@@ -81,3 +81,13 @@ pub const SLOT_SET_POSITION: u32 = 0x34;
 pub const SLOT_SET_VOLUME: u32 = 0x3c;
 pub const SLOT_STOP: u32 = 0x48;
 pub const SLOT_UNLOCK: u32 = 0x4c;
+
+/// Non-zero while a CD track plays (`0x467a4d` stops it).
+pub const CD_PLAYING: Global<u8> = Global::new(0x4e2f28);
+/// Non-zero while the CD audio device is open (`0x467b85` closes it).
+pub const CD_OPEN: Global<u8> = Global::new(0x4e2f29);
+/// A dword cleared when the track stops (the playing track or its position, *unverified*).
+pub const CD_TRACK: Global<u32> = Global::new(0x4e2f30);
+/// The MCI command strings `stop cdrud wait` and `close cdrud wait`.
+pub const MCI_STOP: u32 = 0x49499c;
+pub const MCI_CLOSE: u32 = 0x494a29;

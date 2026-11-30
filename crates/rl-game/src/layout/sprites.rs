@@ -54,3 +54,16 @@ pub const RECORD_PTRS: u32 = 0x4e2458;
 pub const LOG_COUNT: Global<u8> = Global::new(0x4e24e1);
 /// Three-byte entries appended by `0x45f5ac`.
 pub const LOG_ENTRIES: u32 = 0x4e24e4;
+
+/// Five dword pointers to 256-byte colour tables (`0x45ff61` fills them; `0x45f850` maps bytes
+/// through one). Tables 0-3 are the identity, table 4 the identity too; entries `0xa0..0xa8`
+/// get the tint colours of [`TINT_SOURCE`].
+pub const TINT_TABLES: u32 = 0x4e24c8;
+/// The first entry of each of the [`TINT_TABLES`] at `0xa0` (one byte per table), what
+/// `0x46003b` answers.
+pub const TINT_COLOURS: u32 = 0x4e24dc;
+/// 32 bytes copied by `0x45ff61`: four runs of eight colours for tables 1 to 3 (offset 0, 8 and
+/// 0x10; the fourth run is unused).
+pub const TINT_SOURCE: u32 = 0x496d4c;
+/// The first of the eight tint entries in a table.
+pub const TINT_FIRST: u32 = 0xa0;

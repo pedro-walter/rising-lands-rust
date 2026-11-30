@@ -309,9 +309,8 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         "GlobalMemoryStatus" => {
             // MEMORYSTATUS: pretend 128 MB.
-            for (i, v) in
-                [32u32, 50, 128 << 20, 100 << 20, 256 << 20, 200 << 20, 512 << 20, 400 << 20].iter().enumerate()
-            {
+            let status = uc.get_data_mut().win32().global_memory_status();
+            for (i, v) in status.iter().enumerate() {
                 wr32(uc, a[0] + i as u32 * 4, *v);
             }
             0
@@ -361,11 +360,15 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         // ---- memory ----
         "GlobalAlloc" | "VirtualAlloc" => zeroed_alloc(uc, a[1]),
-        "GlobalFree" => uc.get_data_mut().heap.global_free(a[0]),
+        "GlobalFree" => {
+            let mut host = uc.get_data_mut().services();
+            host.win32.global_free(&mut *host.heap, a[0])
+        }
         "VirtualFree" => uc.get_data_mut().heap.virtual_free(a[0]),
-        "GlobalLock" | "GlobalHandle" => a[0],
-        "GlobalUnlock" => 1,
-        "GlobalCompact" => 0x1000_0000,
+        "GlobalLock" => uc.get_data_mut().win32().global_lock(a[0]),
+        "GlobalHandle" => uc.get_data_mut().win32().global_handle(a[0]),
+        "GlobalUnlock" => uc.get_data_mut().win32().global_unlock(a[0]),
+        "GlobalCompact" => uc.get_data_mut().win32().global_compact(a[0]),
         // ---- threads and sync (single threaded) ----
         "CreateMutexA" | "CreateEventA" => uc.get_data_mut().new_handle(),
         "WaitForSingleObject" => 0,
@@ -539,18 +542,17 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         "RegisterClassA" => {
             let proc_ = rd32(uc, a[0] + 4);
             let cls = rd_cstr(uc, rd32(uc, a[0] + 36));
-            uc.get_data_mut().classes.insert(cls.to_ascii_lowercase(), proc_);
-            0xc001
+            uc.get_data_mut().win32().register_class(proc_, &cls)
         }
         "UnregisterClassA" => 1,
         "CreateWindowExA" => {
-            let cls = rd_cstr(uc, a[1]).to_ascii_lowercase();
-            let proc_ = uc.get_data().classes.get(&cls).copied().unwrap_or(0);
-            let hwnd = 0x1000 + uc.get_data().windows.len() as u32 * 4;
-            uc.get_data_mut().windows.push(Window { proc_ });
-            if proc_ != 0 {
-                // CREATESTRUCT
-                let cs = uc.get_data_mut().alloc(48);
+            let cls = rd_cstr(uc, a[1]);
+            let (hwnd, cs) = {
+                let mut host = uc.get_data_mut().services();
+                host.win32.create_window(&mut *host.heap, a[0], &cls, a[3], a[6], a[7], a[10])
+            };
+            let proc_ = uc.get_data().win.windows.last().map(|w| w.proc_).unwrap_or(0);
+            if let Some(cs) = cs {
                 let fields = [a[11], a[10], a[9], a[8], a[7], a[6], a[5], a[4], a[3], a[2], a[1], a[0]];
                 for (i, v) in fields.iter().enumerate() {
                     wr32(uc, cs + i as u32 * 4, *v);
@@ -568,7 +570,8 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             }
             1
         }
-        "ShowWindow" | "UpdateWindow" | "MoveWindow" | "SetFocus" | "MessageBeep" => 1,
+        "UpdateWindow" => uc.get_data_mut().win32().update_window(a[0]),
+        "ShowWindow" | "MoveWindow" | "SetFocus" | "MessageBeep" => 1,
         // The game shows the "system" pointer when the cursor leaves the inner map area and hides it
         // when it comes back; its own sprite is only drawn inside. The frontend draws the arrow.
         "ShowCursor" => {
@@ -577,18 +580,16 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         "GetActiveWindow" => 0x1000,
         "FindWindowA" => 0,
-        "LoadCursorA" | "LoadIconA" | "GetStockObject" => 1,
+        "LoadCursorA" => uc.get_data_mut().win32().load_cursor(a[0], a[1]),
+        "LoadIconA" => uc.get_data_mut().win32().load_icon(a[0], a[1]),
+        "GetStockObject" => uc.get_data_mut().win32().get_stock_object(a[0]),
         "GetWindowRect" => {
             for (i, v) in [0u32, 0, 800, 600].iter().enumerate() {
                 wr32(uc, a[1] + i as u32 * 4, *v);
             }
             1
         }
-        "GetSystemMetrics" => match a[0] {
-            0 => 800,
-            1 => 600,
-            _ => 0,
-        },
+        "GetSystemMetrics" => uc.get_data_mut().win32().get_system_metrics(a[0]),
         "GetCursorPos" => {
             // The game's scroll zones (hit-rect table at 0x5099b4, regions 1-8) are x 0-2 (left), 798-799,
             // y 0-1 and 598-599.
@@ -622,7 +623,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         "SendMessageA" => {
             let proc_ =
-                uc.get_data().windows.get(((a[0].wrapping_sub(0x1000)) / 4) as usize).map(|w| w.proc_).unwrap_or(0);
+                uc.get_data().win.windows.get(((a[0].wrapping_sub(0x1000)) / 4) as usize).map(|w| w.proc_).unwrap_or(0);
             if proc_ != 0 {
                 stop_with(uc, Action::call(proc_, vec![a[0], a[1], a[2], a[3]], addr, None));
             }
@@ -684,7 +685,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         "DispatchMessageA" => {
             let hwnd = rd32(uc, a[0]);
             let proc_ =
-                uc.get_data().windows.get(((hwnd.wrapping_sub(0x1000)) / 4) as usize).map(|w| w.proc_).unwrap_or(0);
+                uc.get_data().win.windows.get(((hwnd.wrapping_sub(0x1000)) / 4) as usize).map(|w| w.proc_).unwrap_or(0);
             if proc_ != 0 {
                 let (m, w, l) = (rd32(uc, a[0] + 4), rd32(uc, a[0] + 8), rd32(uc, a[0] + 12));
                 stop_with(uc, Action::call(proc_, vec![hwnd, m, w, l], addr, None));
@@ -826,10 +827,7 @@ fn mci_string(uc: &mut Uc, cmd: &str, ret: u32, ret_len: u32) -> u32 {
     match words.as_slice() {
         ["open", _, "type", "cdaudio", ..] => 0,
         ["close", ..] => 0,
-        ["stop", ..] => {
-            uc.get_data().mixer.lock().unwrap().cd = None;
-            0
-        }
+        ["stop", ..] => uc.get_data_mut().win32().mci_send_string(cmd),
         ["set", _, "time", "format", fmt, ..] => {
             uc.get_data_mut().cd_format_tmsf = *fmt == "tmsf";
             0
@@ -1212,7 +1210,7 @@ mod tests {
             }
             _ => panic!("WM_CREATE not queued"),
         }
-        assert_eq!(uc.get_data().windows.len(), 1);
+        assert_eq!(uc.get_data().win.windows.len(), 1);
         // SendMessage / DispatchMessage run the window procedure; unknown windows do nothing.
         assert_eq!(call(uc, "SendMessageA", &[hwnd, 0x111, 5, 6]), 0);
         assert!(matches!(uc.get_data_mut().pending.take(), Some(Action::Call { target: 0x40_2000, .. })));

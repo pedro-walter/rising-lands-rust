@@ -387,5 +387,77 @@ pub fn remap_d(ctx: &mut Ctx, p: u32, n: u32) {
     remap(ctx, REMAP_D, p, n);
 }
 
+/// Guest `0x45f850`: copies `count` bytes from `src` to `dst`, each mapped through the colour
+/// table `table` of [`TINT_TABLES`] (the table pointer is read once). Forward, byte by byte.
+#[port(
+    0x45f850,
+    abi = "eax=dst:u32, edx=src:u32, ebx=count:u32, ecx=table:u8",
+    check = 0x9de3_dd64,
+    clobbers = "eax, edx, ebx, ecx, eflags"
+)]
+pub fn remap_copy(ctx: &mut Ctx, dst: u32, src: u32, count: u32, table: u8) {
+    let table = ctx.rd32(TINT_TABLES + table as u32 * 4);
+    for i in 0..count {
+        let v = ctx.rd8(src.wrapping_add(i));
+        let m = ctx.rd8(table.wrapping_add(v as u32));
+        ctx.wr8(dst.wrapping_add(i), m);
+    }
+}
+
+/// Guest `0x45fddf`: fills the colour table [`REMAP_D`] from the palette at `palette` (256 RGB
+/// triples): entry `i` is `0x2f - (((r + g + b) / 3) >> 3)`, so a dark colour maps to a high
+/// index.
+#[port(0x45fddf, abi = "eax=palette:u32", check = 0x0074_c10d, clobbers = "eax, eflags")]
+pub fn build_remap_d(ctx: &mut Ctx, palette: u32) {
+    for i in 0..0x100u32 {
+        let at = palette.wrapping_add(i * 3);
+        let g = ctx.rd8(at.wrapping_add(1)) as u32;
+        let r = ctx.rd8(at) as u32;
+        let b = ctx.rd8(at.wrapping_add(2)) as u32;
+        let level = ((r + g + b) / 3) >> 3;
+        let table = REMAP_D.get(ctx);
+        ctx.wr8(table.wrapping_add(i), (0x2f - level) as u8);
+    }
+}
+
+/// Guest `0x45ff61`: sets up the five colour tables of [`TINT_TABLES`]: all identity, then
+/// entries `0xa0..0xa8` of tables 1, 2 and 3 get the three runs of eight colours at
+/// [`TINT_SOURCE`] and those of table 4 the colour `0x2f`. The byte at `0xa0` of each table is
+/// copied to [`TINT_COLOURS`] (`0x46003b` answers from them).
+#[port(0x45ff61, abi = "", check = 0x2862_a70b, clobbers = "eax, eflags")]
+pub fn init_tint_tables(ctx: &mut Ctx) {
+    let source: [u8; 32] = std::array::from_fn(|i| ctx.rd8(TINT_SOURCE + i as u32));
+    for t in 0..4u32 {
+        for i in 0..0x100u32 {
+            let table = ctx.rd32(TINT_TABLES + t * 4);
+            ctx.wr8(table.wrapping_add(i), i as u8);
+        }
+    }
+    for i in 0..0x100u32 {
+        let table = ctx.rd32(TINT_TABLES + 0x10);
+        ctx.wr8(table.wrapping_add(i), i as u8);
+    }
+    for i in 0..8u32 {
+        let at = TINT_FIRST + i;
+        for (t, base) in [(1u32, 0usize), (2, 8), (3, 0x10)] {
+            let table = ctx.rd32(TINT_TABLES + t * 4);
+            ctx.wr8(table.wrapping_add(at), source[base + i as usize]);
+        }
+        let table = ctx.rd32(TINT_TABLES + 0x10);
+        ctx.wr8(table.wrapping_add(at), 0x2f);
+    }
+    for t in 0..5u32 {
+        let table = ctx.rd32(TINT_TABLES + t * 4);
+        let v = ctx.rd8(table.wrapping_add(TINT_FIRST));
+        ctx.wr8(TINT_COLOURS + t, v);
+    }
+}
+
+/// Guest `0x46003b`: the tint colour of table `index` ([`TINT_COLOURS`]), or 0x1e for index 0xc8.
+#[port(0x46003b, abi = "eax=index:u8 -> eax", check = 0x75b6_ceee, clobbers = "eflags")]
+pub fn tint_colour(ctx: &mut Ctx, index: u8) -> u8 {
+    if index == 0xc8 { 0x1e } else { ctx.rd8(TINT_COLOURS + index as u32) }
+}
+
 #[cfg(test)]
 mod tests;

@@ -91,6 +91,82 @@ pub trait Win32 {
     fn global_alloc(&mut self, heap: &mut Heap, flags: u32, size: u32) -> u32;
     /// `timeGetTime()`: the host clock in milliseconds ([`Clock`]).
     fn time_get_time(&mut self) -> u32;
+    /// `GlobalFree(handle)`: frees the block of `heap` (a handle is its address); 0, success.
+    fn global_free(&mut self, heap: &mut Heap, handle: u32) -> u32;
+    /// `GlobalLock(handle)`: the block's address, which is the handle.
+    fn global_lock(&mut self, handle: u32) -> u32;
+    /// `GlobalHandle(ptr)`: the handle of the block at `ptr`, which is its address.
+    fn global_handle(&mut self, ptr: u32) -> u32;
+    /// `GlobalUnlock(handle)`: nonzero.
+    fn global_unlock(&mut self, handle: u32) -> u32;
+    /// `GlobalCompact(bytes)`: the largest free block, always [`GLOBAL_COMPACT`].
+    fn global_compact(&mut self, bytes: u32) -> u32;
+    /// `GlobalMemoryStatus(&status)`: the eight dwords of the `MEMORYSTATUS` record
+    /// ([`MEMORY_STATUS`]).
+    fn global_memory_status(&mut self) -> [u32; 8];
+    /// `mciSendStringA(command, NULL, 0, NULL)`: the error code, 0 on success.
+    fn mci_send_string(&mut self, command: &str) -> u32;
+    /// `LoadCursorA(instance, name)`: a handle ([`STOCK_HANDLE`]).
+    fn load_cursor(&mut self, instance: u32, name: u32) -> u32;
+    /// `LoadIconA(instance, name)`: a handle ([`STOCK_HANDLE`]).
+    fn load_icon(&mut self, instance: u32, name: u32) -> u32;
+    /// `GetStockObject(index)`: a handle ([`STOCK_HANDLE`]).
+    fn get_stock_object(&mut self, index: u32) -> u32;
+    /// `GetSystemMetrics(index)`: the screen is 800 by 600 and every other metric 0.
+    fn get_system_metrics(&mut self, index: u32) -> u32;
+    /// `RegisterClassA(&wc)` with the window procedure and class name of the record:
+    /// [`CLASS_ATOM`].
+    fn register_class(&mut self, wnd_proc: u32, class_name: &str) -> u32;
+    /// `CreateWindowExA(ex_style, class, title, style, x, y, width, height, parent, menu,
+    /// instance, param)`: the window handle, and the address of the 48-byte `CREATESTRUCT` block
+    /// taken from `heap` when the class has a window procedure (the caller fills it in and the
+    /// import shims in `rl-hybrid` send `WM_CREATE` with it; the procedure only passes it on to
+    /// `DefWindowProc`, so a port skips that). The host draws nothing.
+    #[allow(clippy::too_many_arguments)]
+    fn create_window(
+        &mut self,
+        heap: &mut Heap,
+        ex_style: u32,
+        class_name: &str,
+        style: u32,
+        width: u32,
+        height: u32,
+        instance: u32,
+    ) -> (u32, Option<u32>);
+    /// `UpdateWindow(window)`: nonzero.
+    fn update_window(&mut self, window: u32) -> u32;
+}
+
+/// What `GlobalCompact` answers.
+pub const GLOBAL_COMPACT: u32 = 0x1000_0000;
+/// The `MEMORYSTATUS` the host reports: length, load, then total and available physical memory,
+/// page file and virtual address space (128 MB of RAM, 512 MB of address space).
+pub const MEMORY_STATUS: [u32; 8] = [32, 50, 128 << 20, 100 << 20, 256 << 20, 200 << 20, 512 << 20, 400 << 20];
+/// What `LoadCursorA`, `LoadIconA` and `GetStockObject` answer: any non-NULL handle.
+pub const STOCK_HANDLE: u32 = 1;
+/// The class atom `RegisterClassA` answers.
+pub const CLASS_ATOM: u32 = 0xc001;
+/// The size of the `CREATESTRUCT` block.
+pub const CREATE_STRUCT_SIZE: u32 = 48;
+/// The handle of the first window; each next one is 4 more.
+pub const WINDOW_BASE: u32 = 0x1000;
+/// The screen size `GetSystemMetrics` reports.
+pub const SCREEN_SIZE: (u32, u32) = (800, 600);
+/// What `mciSendStringA` answers for a command the host does not know (`MCIERR_UNSUPPORTED_FUNCTION`
+/// in the shims' table).
+pub const MCI_UNSUPPORTED: u32 = 263;
+
+/// A window of the host: the procedure of its class.
+pub struct Window {
+    pub proc_: u32,
+}
+
+/// The window classes registered (by lower-cased name, to their procedure) and the windows
+/// created, whose handle is [`WINDOW_BASE`] plus 4 times the index.
+#[derive(Default)]
+pub struct WindowTable {
+    pub classes: std::collections::HashMap<String, u32>,
+    pub windows: Vec<Window>,
 }
 
 /// The host clock behind `timeGetTime` and `GetTickCount`, in milliseconds (in `rl-hybrid` the
@@ -134,6 +210,10 @@ pub struct Imports<'a> {
     pub ini: &'a mut crate::ini::IniCache,
     /// The clock behind `timeGetTime`.
     pub clock: Box<dyn Clock + 'a>,
+    /// The window classes and windows.
+    pub win: &'a mut WindowTable,
+    /// The mixer, whose CD track `mciSendStringA("stop ...")` stops.
+    pub cd: &'a crate::audio::Shared,
 }
 
 /// `s` as a NUL-terminated string of at most `cap` bytes (truncated, the NUL always written),
@@ -310,6 +390,89 @@ impl Win32 for Imports<'_> {
     fn time_get_time(&mut self) -> u32 {
         self.clock.now_ms()
     }
+
+    fn global_free(&mut self, heap: &mut Heap, handle: u32) -> u32 {
+        heap.global_free(handle)
+    }
+
+    fn global_lock(&mut self, handle: u32) -> u32 {
+        handle
+    }
+
+    fn global_handle(&mut self, ptr: u32) -> u32 {
+        ptr
+    }
+
+    fn global_unlock(&mut self, _handle: u32) -> u32 {
+        1
+    }
+
+    fn global_compact(&mut self, _bytes: u32) -> u32 {
+        GLOBAL_COMPACT
+    }
+
+    fn global_memory_status(&mut self) -> [u32; 8] {
+        MEMORY_STATUS
+    }
+
+    /// The CD audio commands the game sends with no reply buffer: `stop` stops the track and
+    /// `close` does nothing; any other command is refused (the shims in `rl-hybrid` answer the
+    /// rest of the CD vocabulary).
+    fn mci_send_string(&mut self, command: &str) -> u32 {
+        match command.split_whitespace().next() {
+            Some("stop") => {
+                self.cd.lock().unwrap().cd = None;
+                0
+            }
+            Some("close") => 0,
+            _ => MCI_UNSUPPORTED,
+        }
+    }
+
+    fn load_cursor(&mut self, _instance: u32, _name: u32) -> u32 {
+        STOCK_HANDLE
+    }
+
+    fn load_icon(&mut self, _instance: u32, _name: u32) -> u32 {
+        STOCK_HANDLE
+    }
+
+    fn get_stock_object(&mut self, _index: u32) -> u32 {
+        STOCK_HANDLE
+    }
+
+    fn get_system_metrics(&mut self, index: u32) -> u32 {
+        match index {
+            0 => SCREEN_SIZE.0,
+            1 => SCREEN_SIZE.1,
+            _ => 0,
+        }
+    }
+
+    fn register_class(&mut self, wnd_proc: u32, class_name: &str) -> u32 {
+        self.win.classes.insert(class_name.to_ascii_lowercase(), wnd_proc);
+        CLASS_ATOM
+    }
+
+    fn create_window(
+        &mut self,
+        heap: &mut Heap,
+        _ex_style: u32,
+        class_name: &str,
+        _style: u32,
+        _width: u32,
+        _height: u32,
+        _instance: u32,
+    ) -> (u32, Option<u32>) {
+        let proc_ = self.win.classes.get(&class_name.to_ascii_lowercase()).copied().unwrap_or(0);
+        let hwnd = WINDOW_BASE + self.win.windows.len() as u32 * 4;
+        self.win.windows.push(Window { proc_ });
+        (hwnd, (proc_ != 0).then(|| heap.alloc(CREATE_STRUCT_SIZE)))
+    }
+
+    fn update_window(&mut self, _window: u32) -> u32 {
+        1
+    }
 }
 
 #[cfg(test)]
@@ -326,12 +489,15 @@ mod tests {
         let mut vfs = Vfs::new(install, dir.join("disc"), overlay);
         let (mut err, mut notices) = (5, Notices::default());
         let mut ini = crate::ini::IniCache::default();
+        let (mut win, cd) = (WindowTable::default(), crate::audio::Shared::default());
         let mut w = Imports {
             vfs: &mut vfs,
             last_error: &mut err,
             notices: &mut notices,
             ini: &mut ini,
             clock: Box::new(FixedClock(7)),
+            win: &mut win,
+            cd: &cd,
         };
 
         std::fs::write(dir.join("install").join("T.INI"), "[TEXTE]\n0012=Hello\n").unwrap();
@@ -383,12 +549,31 @@ mod tests {
         let a = w.global_alloc(&mut heap, 0, 20);
         assert_eq!(heap.size(a), Some(32));
 
+        assert_eq!(w.global_free(&mut heap, a), 0);
+        assert_eq!(heap.size(a), None);
+        assert_eq!((w.global_lock(a), w.global_handle(a), w.global_unlock(a)), (a, a, 1));
+        assert_eq!((w.global_compact(5), w.global_memory_status()[2]), (GLOBAL_COMPACT, 128 << 20));
+        assert_eq!((w.get_system_metrics(0), w.get_system_metrics(1), w.get_system_metrics(5)), (800, 600, 0));
+        assert_eq!((w.load_cursor(1, 2), w.load_icon(1, 2), w.get_stock_object(4)), (1, 1, 1));
+        assert_eq!(w.register_class(0x4181a1, "RISING LANDS"), CLASS_ATOM);
+        let (hwnd, cs) = w.create_window(&mut heap, 8, "rising lands", 0x9000_0000, 800, 600, 0x400000);
+        assert_eq!((hwnd, cs.is_some()), (WINDOW_BASE, true));
+        assert_eq!(w.create_window(&mut heap, 0, "other", 0, 1, 1, 0), (WINDOW_BASE + 4, None));
+        assert_eq!(w.update_window(WINDOW_BASE), 1);
+        cd.lock().unwrap().cd = Some(crate::audio::CdSource::Memory(std::sync::Arc::new(vec![0; 4]), 0));
+        assert_eq!(
+            (w.mci_send_string("close cdrud wait"), w.mci_send_string("play cd"), w.mci_send_string("stop cdrud wait")),
+            (0, MCI_UNSUPPORTED, 0)
+        );
+        assert!(cd.lock().unwrap().cd.is_none());
+
         assert_eq!(w.message_box("text", "caption", 0), IDOK);
         assert_eq!((default_button(4), default_button(2), default_button(5), default_button(1)), (6, 3, 4, 1));
         drop(w);
         assert_eq!(notices.messages, [("caption".to_string(), "text".to_string())]);
         assert_eq!(notices.files_read, ["a.txt", "a.txt"]);
         assert!(!notices.is_empty());
+        assert_eq!((win.classes["rising lands"], win.windows[0].proc_, win.windows[1].proc_), (0x4181a1, 0x4181a1, 0));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

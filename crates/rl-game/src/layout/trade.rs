@@ -1,0 +1,77 @@
+//! The barter state of the clans ([`crate::trade`]) and the per-clan slot lists. Roles are
+//! inferred from the ports of P3-006 and *unverified* unless a field says otherwise.
+//!
+//! Each clan has two offers: what it gives (the "offer": counts of 26 unit types and 3 stock
+//! kinds) and what it asks for (the "want"). A third pair of tables counts what was handed over.
+
+use rl_mem::{Array, Global};
+
+/// Unit types in the unit lists.
+pub const UNIT_TYPES: u32 = 26;
+/// Stock kinds in the stock lists (metal scraps, food, stone).
+pub const STOCK_KINDS: u32 = 3;
+/// The bytes of a clan's row in a unit list.
+pub const UNIT_ROW: u32 = UNIT_TYPES * 2;
+/// The bytes of a clan's row in a stock list.
+pub const STOCK_ROW: u32 = STOCK_KINDS * 2;
+/// The most distinct items an offer holds; `0x462870` allows adding to an offer below it.
+pub const MAX_ITEMS: u8 = 6;
+
+/// Per clan: which pair of lists its pick uses (0: offer lists, else the want lists); set by
+/// `0x4622a9`.
+pub const SIDE: Array<u8> = Array::new(0x496f88, 4);
+/// Per clan: the clan it trades with, 0xff for none.
+pub const PARTNER: Array<u8> = Array::new(0x496f8c, 4);
+/// Per clan: when 1, [`crate::trade::partner_or_self`] answers the clan itself.
+pub const SELF_ONLY: Array<u8> = Array::new(0x4e2928, 4);
+/// Per clan: reset to 1 with the rest of the slot.
+pub const OPEN: Array<u8> = Array::new(0x4e292c, 4);
+/// Per clan: a byte reset to 0 with the slot.
+pub const FLAG_4E2E7C: Array<u8> = Array::new(0x4e2e7c, 4);
+/// Per clan: the ratio between the two sides' values in percent, set by `0x466bac`.
+pub const RATIO: Array<u16> = Array::new(0x4e2930, 4);
+/// Per clan: words reset to 0 with the slot.
+pub const WORD_4E2938: Array<u16> = Array::new(0x4e2938, 4);
+pub const WORD_4E2940: Array<u16> = Array::new(0x4e2940, 4);
+
+/// Counts of units each clan offers: `[clan][unit type]` words.
+pub const OFFER_UNITS: u32 = 0x4e29bc;
+/// Counts of units each clan asks for.
+pub const WANT_UNITS: u32 = 0x4e2a8c;
+/// Counts of units already handed over (raised by `0x462c65` as the offer shrinks).
+pub const GIVEN_UNITS: u32 = 0x4e2d2c;
+/// Amounts of the stock kinds each clan offers: `[clan][kind]` words.
+pub const OFFER_STOCK: u32 = 0x4e2cfc;
+/// Amounts of the stock kinds each clan asks for.
+pub const WANT_STOCK: u32 = 0x4e2d14;
+/// Amounts of the stock kinds already handed over.
+pub const GIVEN_STOCK: u32 = 0x4e2dfc;
+/// The value of one unit of each type and of one of each stock kind.
+pub const UNIT_PRICE: Array<u8> = Array::new(0x496fb0, UNIT_TYPES);
+pub const STOCK_PRICE: Array<u8> = Array::new(0x496fcc, STOCK_KINDS);
+
+/// The item the last pick took: what it was (1 unit, 2 stock) and its index, and the side.
+pub const PICK_KIND: Global<u8> = Global::new(0x496f82);
+pub const PICK_INDEX: Global<u8> = Global::new(0x496f83);
+pub const PICK_SIDE: Global<u8> = Global::new(0x496f84);
+/// The record `0x462c65` and `0x462d89` fill besides: two flags, the side, the kind, a zero byte
+/// and the index.
+pub const PICK_FLAG_A: Global<u8> = Global::new(0x4e2910);
+pub const PICK_FLAG_B: Global<u8> = Global::new(0x4e2911);
+pub const PICK_SIDE_B: Global<u8> = Global::new(0x4e2912);
+pub const PICK_KIND_B: Global<u8> = Global::new(0x4e2913);
+pub const PICK_ZERO: Global<u8> = Global::new(0x4e2914);
+pub const PICK_INDEX_B: Global<u8> = Global::new(0x4e2915);
+
+/// The value of the want side minus the offer side, a word written by `0x466bac`
+/// (`inventory/globals.csv`: `trade_value`).
+pub const TRADE_VALUE: Global<u16> = Global::new(0x4e2948);
+
+/// The empty value of a slot in [`SLOTS`].
+pub const SLOT_EMPTY: u16 = 0xffff;
+/// Word slots per clan.
+pub const SLOT_COUNT: u32 = 10;
+/// Per clan, ten words, 0xffff for an empty one (`0x461e33`, `0x4611e6`, `0x461e6e`).
+pub const SLOTS: u32 = 0x4e296c;
+/// The bytes of a clan's row in [`SLOTS`].
+pub const SLOT_ROW: u32 = SLOT_COUNT * 2;
