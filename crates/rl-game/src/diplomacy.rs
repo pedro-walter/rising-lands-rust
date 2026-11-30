@@ -143,3 +143,14 @@ mod tests {
         assert_eq!(allied_reg(&mut ctx, 0xaabb_cc05, 0x1122_3301), (0, 0x1122_3301));
     }
 }
+
+/// Guest `0x475267`: when both clans are below 4, moves `attitude[a][b]` by `delta` (added to
+/// the sign-extended attitude) and clamps the result to -50..=50 before storing it.
+#[port(0x475267, abi = "eax=a:u32, edx=b:u32, ebx=delta:i32", check = 0x5a42_7cf2, clobbers = "eax, edx, ebx, eflags")]
+pub fn nudge_attitude(ctx: &mut Ctx, a: u32, b: u32, delta: i32) {
+    if a < 4 && b < 4 {
+        let current = attitude(ctx, a as u8, b as u8) as i32;
+        let value = delta.wrapping_add(current).clamp(-50, 50);
+        set_attitude(ctx, a as u8, b as u8, value as i16);
+    }
+}

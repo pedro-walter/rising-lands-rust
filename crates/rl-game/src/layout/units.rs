@@ -54,6 +54,18 @@ view! {
         steal_target: u16 @ 0xc0,
         /// What a thief steals. `docs/re/THIEF.md`.
         steal_kind: u8 @ 0xc4,
+        /// A flag set on the units in a unit list ([`UnitList`]) and cleared when one leaves
+        /// (`0x472576`). Role *unverified*.
+        list_flag: u8 @ 0xbd,
+    }
+}
+
+view! {
+    /// The unit lists at 0x508728, one per area, 0x200 bytes each: a count word, then slot
+    /// words (unit slots). Layout inferred from `0x472576` and its callers; role *unverified*.
+    pub UnitList @ 0x508728, stride 0x200, count 4 {
+        /// Entries in use.
+        len: u16 @ 0x0,
     }
 }
 

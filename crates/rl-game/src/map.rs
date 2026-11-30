@@ -6,6 +6,7 @@ use crate::layout::buildings::Building;
 use crate::layout::map::*;
 use crate::layout::units::{UNITS_PTR, unit};
 use crate::port::{Ctx, Mem, port};
+use rl_mem::Global;
 
 /// The terrain image indices that count for `0x42302d`: the inclusive range, made of the
 /// consecutive ranges the original tests one after another.
@@ -294,3 +295,165 @@ mod tests;
 
 #[cfg(test)]
 mod helper_tests;
+
+/// Guest `0x4717e4`: clears [`SCROLL_FLAG`] and sets the scroll to half of each view limit.
+#[port(0x4717e4, abi = "", check = 0x741b_a5f4, clobbers = "eax, eflags")]
+pub fn scroll_from_limits(ctx: &mut Ctx) {
+    SCROLL_FLAG.set(ctx, 0);
+    SCROLL_X.set(ctx, VIEW_LIMIT_0.get(ctx) >> 1);
+    SCROLL_Y.set(ctx, VIEW_LIMIT_1.get(ctx) >> 1);
+}
+
+/// Guest `0x472068`: `count` steps of a view pan. `mode` 1 to 8 picks the step (`mode - 1`, see
+/// [`pan_step`]); other modes do nothing. `px` and `py` are the guest addresses of the x and y
+/// words.
+#[port(
+    0x472068,
+    abi = "eax=px:u32, edx=py:u32, ebx=mode:u16, ecx=count:u16",
+    check = 0x6ae9_e04b,
+    clobbers = "ebx, ecx, eflags"
+)]
+pub fn pan_steps(ctx: &mut Ctx, px: u32, py: u32, mode: u16, count: u16) {
+    let step = mode.wrapping_sub(1);
+    if step > 7 {
+        return;
+    }
+    for _ in 0..count {
+        pan_step(ctx, px, py, step);
+    }
+}
+
+/// One pan step of [`pan_steps`]: `step` 0 decrements x and y (each if non-zero), 1 decrements
+/// y, 2 increments x and decrements y, 3 increments x, 4 increments x and y, 5 increments y,
+/// 6 decrements x and increments y, 7 decrements x. "Increments if it fits" means that the view's
+/// far edge stays inside the map (`x + view width < map width`, likewise for y).
+fn pan_step(ctx: &mut Ctx, px: u32, py: u32, step: u16) {
+    match step {
+        0 => {
+            dec_nonzero(ctx, px);
+            dec_nonzero(ctx, py);
+        }
+        1 => dec_nonzero(ctx, py),
+        2 => {
+            inc_if_fits(ctx, px, VIEW_W, MAP_WIDTH);
+            dec_nonzero(ctx, py);
+        }
+        3 => inc_if_fits(ctx, px, VIEW_W, MAP_WIDTH),
+        4 => {
+            inc_if_fits(ctx, px, VIEW_W, MAP_WIDTH);
+            inc_if_fits(ctx, py, VIEW_H, MAP_HEIGHT);
+        }
+        5 => inc_if_fits(ctx, py, VIEW_H, MAP_HEIGHT),
+        6 => {
+            dec_nonzero(ctx, px);
+            inc_if_fits(ctx, py, VIEW_H, MAP_HEIGHT);
+        }
+        7 => dec_nonzero(ctx, px),
+        _ => {}
+    }
+}
+
+fn dec_nonzero(ctx: &mut Ctx, addr: u32) {
+    let v = ctx.rd16(addr);
+    if v != 0 {
+        ctx.wr16(addr, v - 1);
+    }
+}
+
+fn inc_if_fits(ctx: &mut Ctx, addr: u32, view: Global<u16>, map: Global<u16>) {
+    let v = ctx.rd16(addr);
+    let (span, limit) = (view.get(ctx) as u32, map.get(ctx) as u32);
+    if v as u32 + span < limit {
+        ctx.wr16(addr, v.wrapping_add(1));
+    }
+}
+
+/// Guest `0x4752b8`: `1` in the low byte of EAX when tile `t` has a flagged image (image index
+/// below 0x2be with a non-zero byte in the flag table) or a class from 1 to 11; `0` otherwise.
+/// The upper bits of EAX are those of `t` on the first path and those of the class table pointer
+/// on the second.
+#[port(0x4752b8, abi = "eax=t:u32 -> eax", check = 0x37d2_2910, clobbers = "eflags")]
+pub fn tile_flag(ctx: &mut Ctx, t: u32) -> u32 {
+    let tile = t & 0xffff;
+    let img = ctx.rd16(TILE_IMAGES_PTR.get(ctx).wrapping_add(tile * 2)) as u32;
+    if img < 0x2be {
+        let flags = TILE_IMAGE_FLAGS_PTR.get(ctx);
+        if ctx.rd8(flags.wrapping_add(img)) != 0 {
+            return (t & !0xff) | 1;
+        }
+    }
+    let p = TILE_CLASS_PTR.get(ctx);
+    let class = ctx.rd8(p.wrapping_add(tile));
+    (p & !0xff) | if (1..=0xb).contains(&class) { 1 } else { 0 }
+}
+
+/// Guest `0x475402`: `1` when the image of tile `t` is 0x253 or 0x254, else `0`. The low byte
+/// keeps the high byte of the image index (`(image & 0xff00) | flag`).
+#[port(0x475402, abi = "eax=t:u32 -> eax", check = 0x8394_2fed, clobbers = "eflags")]
+pub fn tile_image_flag(ctx: &mut Ctx, t: u32) -> u16 {
+    let w = ctx.rd16(TILE_IMAGES_PTR.get(ctx).wrapping_add((t & 0xffff) * 2));
+    let flag = matches!(w, 0x253 | 0x254) as u16;
+    (w & 0xff00) | flag
+}
+
+/// Guest `0x475431`: marks tile `t` with class 0x46 and writes `v` to its aux byte.
+#[port(0x475431, abi = "eax=v:u8, edx=t:u16", check = 0x94c8_0d14, clobbers = "edx, eflags")]
+pub fn set_class_and_aux(ctx: &mut Ctx, v: u8, t: u16) {
+    let t = t as u32;
+    let class = TILE_CLASS_PTR.get(ctx);
+    ctx.wr8(class.wrapping_add(t), 0x46);
+    let aux = TILE_AUX_PTR.get(ctx);
+    ctx.wr8(aux.wrapping_add(t), v);
+}
+
+/// Guest `0x475710`: if tile `t` has no class, gives it class `v` and clears its aux byte.
+#[port(0x475710, abi = "eax=t:u16, edx=v:u8", check = 0x2cbd_f3a2, clobbers = "eax, edx, eflags")]
+pub fn claim_tile(ctx: &mut Ctx, t: u16, v: u8) {
+    let t = t as u32;
+    let class = TILE_CLASS_PTR.get(ctx).wrapping_add(t);
+    if ctx.rd8(class) == 0 {
+        ctx.wr8(class, v);
+        let aux = TILE_AUX_PTR.get(ctx);
+        ctx.wr8(aux.wrapping_add(t), 0);
+    }
+}
+
+/// Guest `0x475736`: the aux byte of tile `t` when its class is 0x42 to 0x44, else `0`. The
+/// result keeps the high half of the aux table pointer (`(ptr & 0xffff0000) | byte`).
+#[port(0x475736, abi = "eax=t:u16 -> eax", check = 0xd393_c8ca, clobbers = "eflags")]
+pub fn aux_for_class(ctx: &mut Ctx, t: u16) -> u32 {
+    let t = t as u32;
+    let class = ctx.rd8(TILE_CLASS_PTR.get(ctx).wrapping_add(t));
+    if (0x42..=0x44).contains(&class) {
+        let aux = TILE_AUX_PTR.get(ctx);
+        (aux & 0xffff_0000) | ctx.rd8(aux.wrapping_add(t)) as u32
+    } else {
+        0
+    }
+}
+
+/// Guest `0x47544c`: the index (0-19) of the footprint entry that tile `t` matches (see
+/// [`Footprint`]), or `0xffff` for none. Entries with anchor 0 are skipped.
+#[port(0x47544c, abi = "eax=t:u16 -> eax", check = 0x3c25_13f3, clobbers = "eflags")]
+pub fn find_footprint(ctx: &mut Ctx, t: u16) -> u32 {
+    let t = t as u32;
+    for i in 0..Footprint::COUNT {
+        let anchor = Footprint::at(i).anchor(ctx) as u32;
+        if anchor == 0 {
+            continue;
+        }
+        if t == anchor || t == anchor + 1 || t == anchor + 0x100 || t == anchor + 0x101 {
+            return i;
+        }
+    }
+    0xffff
+}
+
+/// Guest `0x475541`: the value of footprint entry `i`.
+#[port(0x475541, abi = "eax=i:u16 -> eax", check = 0x25d5_c44f, clobbers = "eflags")]
+pub fn footprint_value(ctx: &mut Ctx, i: u16) -> u16 {
+    Footprint::at(i as u32).value(ctx)
+}
+
+#[cfg(test)]
+mod port_tests;

@@ -1065,19 +1065,19 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x46fe9a,game,75,0x46fe9a-0x46fee5,12,0,1,,,0,,eax -> eax,0,,,0x5080f0,,,todo,P3-007,,,
 0x46ff70,game,1385,0x46ff70-0x4704d9,112,2,1,0x45b247 0x45b796 0x45ba23 0x46fc08 0x476951,,0,,eax,0,eax,,0x508041 0x5080f0 0x508720 0x508722,,,todo,,,,
 0x4704dc,game,68,0x4704dc-0x470520,11,0,36,,,0,,-> eax,0,,,0x497164,0x497164,rng,verified,P2-05,rng_rand,rng::rand_with_flags,Park-Miller 16807 mod 2^31-1 on the seed at 0x497164; returns the new seed
-0x470520,game,7,0x470520-0x470527,10,0,1,,,0,,eax,0,eax,,,0x497164,,wip,P3-008,,,
+0x470520,game,7,0x470520-0x470527,10,0,1,,,0,,eax,0,eax,,,0x497164,rng,ported,P3-008,rng_bump_seed,rng::bump_seed,stores x+1 as the RNG seed
 0x470527,game,37,0x470527-0x47054c,14,0,0,,,0,,eax -> eax,0,,no-known-caller,,0x497164,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x47054c,game,6,0x47054c-0x470552,7,0,0,,,0,,-> eax,0,,no-known-caller,0x497164,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x470554,game,12,0x470554-0x470560,9,0,2,,,0,,eax -> eax,0,,,0x50871c,,,wip,P3-008,,,
+0x470554,game,12,0x470554-0x470560,9,0,2,,,0,,eax -> eax,0,,,0x50871c,,research,ported,P3-008,research_discoveries,research::discoveries,lab discoveries this mission of clan i
 0x470560,game,1177,0x470560-0x4709f9,154,2,1,0x48c38b,,0,GetPrivateProfileIntA,-,0,eax,import,0x494bbc 0x494bc8 0x494bcd 0x494bd5 0x494bdb 0x494be2 0x494be9 0x494bf0 0x494bfb 0x494c05 0x494c0a 0x494c12 0x494c18 0x494c1f 0x494c26 0x494c2d 0x494c38 0x494c43 0x494c48 0x494c50 0x494c56 0x494c5d 0x494c64 0x494c6b 0x494c76 0x494c80 0x494c85 0x494c8d 0x494c93 0x494c9a 0x494ca1 0x494ca8 0x508f94 0x5231ac,0x50817c 0x508180 0x508181 0x508182 0x508183 0x508184 0x508185 0x5082e4 0x5082e8 0x5082e9 0x5082ea 0x5082eb 0x5082ec 0x5082ed 0x50844c 0x508450 0x508451 0x508452 0x508453 0x508454 0x508455 0x5085b4 0x5085b8 0x5085b9 0x5085ba 0x5085bb 0x5085bc 0x5085bd,,todo,,,,
 0x4709f9,game,182,0x4709f3-0x470aa9,43,20,1,0x4286a0 0x458461,,0,,eax,0,eax,,0x5080f4 0x508134 0x50871c,,,todo,,,,
 0x470aa9,game,148,0x4709f3-0x4709f9 0x470aa9-0x470b37,27,19,1,0x4286dd 0x458476,,0,,-,0,eax,,0x5080f4 0x508134 0x50871c,,,todo,,,,
-0x470b37,game,15,0x470b37-0x470b46,10,0,3,,,0,,"eax, edx",0,eax,,,0x5080f8,,wip,P3-008,,,
+0x470b37,game,15,0x470b37-0x470b46,10,0,3,,,0,,"eax, edx",0,eax,,,0x5080f8,research,ported,P3-008,research_set_area,research::set_area,sets the researched area of clan i
 0x470b46,game,86,0x470b46-0x470b9c,23,1,2,0x428e71,,0,,-,0,eax,,,0x508134 0x508135 0x508136 0x508137 0x508138 0x50813c 0x508140 0x50871c,,todo,,,,
 0x470b9c,game,91,0x470b9c-0x470bf7,25,3,1,0x428e71 0x470560,,0,,-,0,eax,,,0x508134 0x508135 0x508136 0x508137 0x508138 0x50813c 0x508140 0x50871c,,todo,,,,
-0x470bf7,game,14,0x470bf7-0x470c05,11,0,1,,,0,,"eax, edx",0,eax,,0x508174,0x508174,,wip,P3-008,,,
+0x470bf7,game,14,0x470bf7-0x470c05,11,0,1,,,0,,"eax, edx",0,eax,,0x508174,0x508174,research,ported,P3-008,research_add_lab_workers,research::add_lab_workers,unverified: no standard scenario calls it (no fixture); adds d to the lab workers of clan i
 0x470c05,game,56,0x470c05-0x470c3d,18,0,0,,,1,,eax -> eax,0,,no-known-caller,0x494cb3,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x470c3d,game,51,0x470c3d-0x470c70,9,0,1,,,0,,"eax, edx -> eax",0,edx,,0x50817c,,,wip,P3-008,,,
+0x470c3d,game,51,0x470c3d-0x470c70,9,0,1,,,0,,"eax, edx -> eax",0,edx,,0x50817c,,research,ported,P3-008,research_item_word,research::item_word,first dword of research item i of area
 0x470c70,game,64,0x470c70-0x470cb0,9,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x508182,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x470cb0,game,93,0x470cb0-0x470d0d,19,1,1,0x46c11a,,0,,"eax, edx -> eax",0,edx,,0x508181 0x508182,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x470d0d,game,93,0x470d0d-0x470d6a,19,1,0,0x46c11a,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x508180 0x508182,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -1089,19 +1089,19 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x470f98,game,708,0x470f98-0x47125c,131,3,4,0x418ad3 0x41c76c 0x41cde0 0x42871a 0x428878 0x4411e1 0x44244d 0x46994b 0x4749ad,,0,,"eax, edx, ebx, ecx",0,eax edx ebx ecx,,0x508041 0x508180 0x508182 0x508183 0x508184 0x508185,,,todo,,,,"AL=player, EDX=item, BX=area, ECX=1)` applies an item's effect"
 0x47125c,game,583,0x4709f3-0x4709f9 0x47125c-0x47149d,85,4,1,0x46c11a 0x470f98,,1,,-,0,eax,,0x494cbb 0x5080f4 0x508174 0x50817c 0x508180 0x508181 0x508182 0x50871c,0x508174 0x50871c,,todo,,,,only advances an item whose `MISSION` is <= the current mission. In the data that is every item
 0x47149d,game,83,0x47149d-0x4714f0,19,4,2,0x470f98,,0,,eax,0,eax,,0x5080f4,0x508174,,todo,,,,calls as the human made **discoveries in the lab this mission** (byte
-0x4714f0,game,31,0x4714f0-0x47150f,19,0,2,,,0,,-,0,eax,,0x5080f4 0x508134,,,wip,P3-008,,,
+0x4714f0,game,31,0x4714f0-0x47150f,19,0,2,,,0,,-,0,eax,,0x5080f4 0x508134,,research,ported,P3-008,research_copy_states,research::copy_states,unverified: no standard scenario calls it (no fixture); copies the 64 research-state bytes onto the 64 after them
 0x47150f,game,501,0x4709f3-0x4709f9 0x47150f-0x4716fe,70,4,2,0x428e71 0x46b517 0x46c11a 0x470f98,,0,,-,0,eax,,0x5080f4 0x508134 0x508180 0x508181 0x508182,0x50871c,,todo,,,,
 0x4716fe,game,179,0x4709f3-0x4709f9 0x4716f5-0x4717a2,22,4,1,0x470f98,,0,,-,0,eax,,0x5080f4 0x508182,,,todo,,,,
-0x4717a2,game,15,0x4717a2-0x4717b1,9,0,1,,,1,,eax -> eax,0,,,0x5080fc,,,wip,P3-008,,,
-0x4717b1,game,17,0x4717b1-0x4717c2,9,0,5,,,0,,eax -> eax,0,,,0x5080f8,,,wip,P3-008,,,
-0x4717c2,game,28,0x4717c2-0x4717de,9,0,6,,,0,,"eax, edx -> eax",0,,,0x5080f4,,,wip,P3-008,,,
+0x4717a2,game,15,0x4717a2-0x4717b1,9,0,1,,,1,,eax -> eax,0,,,0x5080fc,,research,ported,P3-008,research_progress,research::progress,progress (double) of clan i on the FPU stack; EAX = i<<4
+0x4717b1,game,17,0x4717b1-0x4717c2,9,0,5,,,0,,eax -> eax,0,,,0x5080f8,,research,ported,P3-008,research_area,research::area,area clan i is researching
+0x4717c2,game,28,0x4717c2-0x4717de,9,0,6,,,0,,"eax, edx -> eax",0,,,0x5080f4,,research,ported,P3-008,research_record_byte,research::record_byte,byte at offset off in the research record of clan i
 0x4717e0,game,1,0x4717e0-0x4717e1,7,0,0,,,0,,-,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x4717e4,game,59,0x4717e4-0x47181f,10,0,2,,,0,,-,0,eax,,0x49a018 0x49a01a,0x5099a8 0x5099aa 0x5099ae,,wip,P3-008,,,
+0x4717e4,game,59,0x4717e4-0x47181f,10,0,2,,,0,,-,0,eax,,0x49a018 0x49a01a,0x5099a8 0x5099aa 0x5099ae,map,ported,P3-008,map_scroll_from_limits,map::scroll_from_limits,scroll = half of each view limit; clears byte 0x5099ae
 0x471830,game,2071,0x471830-0x472047,220,1,16,0x4620dc 0x4620f2 0x465818 0x46936d 0x469c33 0x46a1f8 0x46a20e 0x46c11a 0x46da1e 0x479c50 0x479c9e,,0,,eax,0,eax edx ebx ecx,,0x497285 0x49a018 0x49a01a 0x4e2e7c 0x508041 0x508724 0x508726 0x508f90,,,todo,,,,
-0x472068,game,266,0x472068-0x472172,60,0,1,,,0,,"eax, edx, ebx, ecx",0,ebx ecx,,0x497168 0x49716a 0x508724 0x508726,,,wip,P3-008,,,
-0x472174,game,52,0x472174-0x4721a8,16,0,2,,,0,,"eax, edx -> eax",0,edx,,0x4e19a0,,,wip,P3-008,,,
-0x4721a8,game,38,0x4721a8-0x4721ce,15,0,3,,,0,,eax -> eax,0,,,0x508728 0x50872a,,,wip,P3-008,,,
-0x4721ce,game,16,0x4721ce-0x4721de,11,0,3,,,0,,eax -> eax,0,,,0x508728,,,wip,P3-008,,,
+0x472068,game,266,0x472068-0x472172,60,0,1,,,0,,"eax, edx, ebx, ecx",0,ebx ecx,,0x497168 0x49716a 0x508724 0x508726,,map,ported,P3-008,map_pan_steps,map::pan_steps,unverified: no standard scenario calls it (no fixture); count steps of a view pan picked by mode
+0x472174,game,52,0x472174-0x4721a8,16,0,2,,,0,,"eax, edx -> eax",0,edx,,0x4e19a0,,units,ported,P3-008,lists_unit_on_list,lists::unit_on_list_reg,1 if unit slot is on a list (flag +0xbd) and owned by ch
+0x4721a8,game,38,0x4721a8-0x4721ce,15,0,3,,,0,,eax -> eax,0,,,0x508728 0x50872a,,units,ported,P3-008,lists_first_slot,lists::first_slot_reg,"first slot of list i, 0xffff when empty"
+0x4721ce,game,16,0x4721ce-0x4721de,11,0,3,,,0,,eax -> eax,0,,,0x508728,,units,ported,P3-008,lists_len_reg,lists::len_reg,count word of list i
 0x4721de,game,27,0x4721de-0x4721f9,10,0,0,,,0,,eax -> eax,0,,no-known-caller,0x508728,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4721f9,game,95,0x4721f9-0x472258,28,1,1,0x4420a6 0x443dad,,0,,eax -> eax,0,,,0x508728 0x50872a,,,todo,,,,
 0x472258,game,95,0x472246-0x4722a5,28,1,0,0x443dad 0x44841b,,0,,eax -> eax,0,,no-known-caller,0x508728 0x50872a,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -1109,9 +1109,9 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x472355,game,217,0x472355-0x47242e,65,1,1,0x442025 0x4422eb 0x44230c 0x443dad 0x44828b 0x453d7d,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x508728 0x50872a,,,todo,,,,
 0x47242e,game,103,0x47234f-0x472355 0x47242e-0x47248f,36,1,1,0x443dad,,0,,"eax, edx -> eax",0,edx,,0x4e19a0 0x508728 0x50872a,,,todo,,,,
 0x47248f,game,180,0x47234f-0x472355 0x47248f-0x47253d,55,1,1,0x443dad,,0,,eax -> eax,0,edx,,0x4e19a0 0x508728 0x50872a,,,todo,,,,
-0x47253d,game,24,0x47253d-0x472555,10,0,1,,,0,,eax -> eax,0,,,0x508728,,,wip,P3-008,,,
-0x472555,game,33,0x472555-0x472576,13,0,2,,,0,,-,0,,,,0x508728 0x508928 0x508b28 0x508d28,,wip,P3-008,,,
-0x472576,game,120,0x472576-0x4725ee,30,0,4,,,0,,"eax, edx",0,eax edx,,0x4e19a0 0x508728,,,wip,P3-008,,,
+0x47253d,game,24,0x47253d-0x472555,10,0,1,,,0,,eax -> eax,0,,,0x508728,,units,ported,P3-008,lists_len_flags,lists::len_flags,(count & 0xff00) | (count != 0) for list i
+0x472555,game,33,0x472555-0x472576,13,0,2,,,0,,-,0,,,,0x508728 0x508928 0x508b28 0x508d28,units,ported,P3-008,lists_clear_lens,lists::clear_lens,sets the counts of the four lists to 0
+0x472576,game,120,0x472576-0x4725ee,30,0,4,,,0,,"eax, edx",0,eax edx,,0x4e19a0 0x508728,,units,ported,P3-008,lists_remove,lists::remove,"removes a unit slot from list i, shifting later entries down"
 0x4725ee,game,90,0x4725ee-0x472648,20,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4e19a0 0x508728,0x508728,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x472648,game,67,0x472648-0x47268b,18,1,11,0x442045 0x472576,,0,,eax,0,eax,,0x4e19a0,,,todo,,,,
 0x47268b,game,115,0x472251-0x472258 0x47268b-0x4726f7,38,1,3,0x442045 0x443dad 0x472576,,0,,eax,0,eax,,0x4e19a0,,,todo,,,,
@@ -1154,20 +1154,20 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x4742dc,game,819,0x4742dc-0x47460f,166,8,2,0x440c44 0x440d5e 0x440e11 0x442025 0x442045 0x443dad 0x4461f4 0x4465bf 0x467cc0 0x472576 0x48aac0,,0,,"eax, edx, ebx",0,eax edx ebx,,0x4e19a0 0x508041 0x508728,0x508728,,todo,,,,
 0x474610,game,79,0x474610-0x47465f,16,19,2,0x458461,,0,,-,0,eax,,0x508f30 0x508f44,,,todo,,,,
 0x47465f,game,84,0x474658-0x4746ac,21,18,2,0x458476,,0,,-,0,eax,,0x508f30 0x508f44,,,todo,,,,
-0x4746ac,game,29,0x4746ac-0x4746c9,9,0,1,,,0,,eax -> eax,0,,,0x497170,,,wip,P3-008,,,
-0x4746c9,game,27,0x4746c9-0x4746e4,9,0,1,,,0,,eax -> eax,0,,,0x49717e,,,wip,P3-008,,,
-0x4746e4,game,26,0x4746e4-0x4746fe,10,0,3,,,0,,eax -> eax,0,,,0x49717c,,,wip,P3-008,,,
-0x4746fe,game,54,0x4746fe-0x474734,15,0,3,,,0,,"eax, edx, ebx, ecx",0,eax edx ebx,,0x497176 0x497178 0x49717a,,,wip,P3-008,,,
-0x474734,game,27,0x474734-0x47474f,9,0,2,,,0,,eax -> eax,0,,,0x497170,,,wip,P3-008,,,
-0x47474f,game,27,0x47474f-0x47476a,9,0,3,,,0,,eax -> eax,0,,,0x497172,,,wip,P3-008,,,
-0x47476a,game,27,0x47476a-0x474785,9,0,4,,,0,,eax -> eax,0,,,0x497174,,,wip,P3-008,,,
-0x474785,game,467,0x474785-0x474958,58,0,1,,,0,GetPrivateProfileIntA GetPrivateProfileStringA,-,0,eax,import,0x494cc4 0x494cd6 0x494cdd 0x494cef 0x494cf6 0x494cfc 0x494d02 0x494d09 0x494d17 0x494d20 0x494d2b 0x494d35 0x494d3f 0x497170 0x497172 0x497174 0x497176 0x497178 0x49717a 0x49717c 0x49717e 0x508f94 0x5231ac 0x5231b0,0x49716c 0x49716e 0x497170 0x497172 0x497174 0x497176 0x497178 0x49717a 0x49717c 0x49717e,,wip,P3-008,,,
-0x474958,game,28,0x474958-0x474974,10,0,1,,,0,,"eax, edx -> eax",0,edx,,0x508f30,,,wip,P3-008,,,
-0x474974,game,29,0x474974-0x474991,10,0,2,,,0,,"eax, edx",0,eax edx,,,0x508f30,,wip,P3-008,,,
-0x474991,game,28,0x474991-0x4749ad,10,0,1,,,0,,"eax, edx -> eax",0,edx,,0x508f44,,,wip,P3-008,,,
-0x4749ad,game,29,0x4749ad-0x4749ca,10,0,1,,,0,,"eax, edx",0,eax edx,,,0x508f44,,wip,P3-008,,,
-0x4749ca,game,40,0x4749ca-0x4749f2,13,0,1,,,0,,eax,0,eax,,,0x508f30,,wip,P3-008,,,
-0x4749f2,game,70,0x4749f2-0x474a38,19,0,2,,,0,,-,0,eax,,,0x508f30 0x508f35 0x508f3a 0x508f3f 0x508f44 0x508f49 0x508f4e 0x508f53,,wip,P3-008,,,
+0x4746ac,game,29,0x4746ac-0x4746c9,9,0,1,,,0,,eax -> eax,0,,,0x497170,,ini,ported,P3-008,sections_name_addr,sections::name_addr,unverified: no standard scenario calls it (no fixture); address of the name of INI section k
+0x4746c9,game,27,0x4746c9-0x4746e4,9,0,1,,,0,,eax -> eax,0,,,0x49717e,,ini,ported,P3-008,sections_range_sq,sections::range_sq,unverified: no standard scenario calls it (no fixture); squared range of section k
+0x4746e4,game,26,0x4746e4-0x4746fe,10,0,3,,,0,,eax -> eax,0,,,0x49717c,,ini,ported,P3-008,sections_mana_reg,sections::mana_reg,unverified: no standard scenario calls it (no fixture); mana cost byte of section k
+0x4746fe,game,54,0x4746fe-0x474734,15,0,3,,,0,,"eax, edx, ebx, ecx",0,eax edx ebx,,0x497176 0x497178 0x49717a,,ini,ported,P3-008,sections_costs,sections::costs,unverified: no standard scenario calls it (no fixture); stores the three resource costs of section k as words
+0x474734,game,27,0x474734-0x47474f,9,0,2,,,0,,eax -> eax,0,,,0x497170,,ini,ported,P3-008,sections_radius,sections::radius,unverified: no standard scenario calls it (no fixture); radius of section k
+0x47474f,game,27,0x47474f-0x47476a,9,0,3,,,0,,eax -> eax,0,,,0x497172,,ini,ported,P3-008,sections_duration,sections::duration,unverified: no standard scenario calls it (no fixture); duration of section k
+0x47476a,game,27,0x47476a-0x474785,9,0,4,,,0,,eax -> eax,0,,,0x497174,,ini,ported,P3-008,sections_learning,sections::learning,unverified: no standard scenario calls it (no fixture); learning value of section k
+0x474785,game,467,0x474785-0x474958,58,0,1,,,0,GetPrivateProfileIntA GetPrivateProfileStringA,-,0,eax,import,0x494cc4 0x494cd6 0x494cdd 0x494cef 0x494cf6 0x494cfc 0x494d02 0x494d09 0x494d17 0x494d20 0x494d2b 0x494d35 0x494d3f 0x497170 0x497172 0x497174 0x497176 0x497178 0x49717a 0x49717c 0x49717e 0x508f94 0x5231ac 0x5231b0,0x49716c 0x49716e 0x497170 0x497172 0x497174 0x497176 0x497178 0x49717a 0x49717c 0x49717e,ini,todo,P3-008,,,INI loader: imports GetPrivateProfileIntA/StringA; rl-host has no such service yet
+0x474958,game,28,0x474958-0x474974,10,0,1,,,0,,"eax, edx -> eax",0,edx,,0x508f30,,misc,ported,P3-008,misc_grid_a_reg,misc::grid_a_reg,"unverified: no standard scenario calls it (no fixture); cell (row, col) of the 8x5 flag grid, rows 0-3"
+0x474974,game,29,0x474974-0x474991,10,0,2,,,0,,"eax, edx",0,eax edx,,,0x508f30,misc,ported,P3-008,misc_grid_a_set,misc::grid_a_set,"unverified: no standard scenario calls it (no fixture); sets cell (row, col), rows 0-3, to 1"
+0x474991,game,28,0x474991-0x4749ad,10,0,1,,,0,,"eax, edx -> eax",0,edx,,0x508f44,,misc,ported,P3-008,misc_grid_b_reg,misc::grid_b_reg,"unverified: no standard scenario calls it (no fixture); cell (row+4, col) of the 8x5 flag grid"
+0x4749ad,game,29,0x4749ad-0x4749ca,10,0,1,,,0,,"eax, edx",0,eax edx,,,0x508f44,misc,ported,P3-008,misc_grid_b_set,misc::grid_b_set,"unverified: no standard scenario calls it (no fixture); sets cell (row+4, col) to 1"
+0x4749ca,game,40,0x4749ca-0x4749f2,13,0,1,,,0,,eax,0,eax,,,0x508f30,misc,ported,P3-008,misc_grid_clear_row,misc::grid_clear_row,"unverified: no standard scenario calls it (no fixture); clears the five cells of a row, rows 0-3"
+0x4749f2,game,70,0x4749f2-0x474a38,19,0,2,,,0,,-,0,eax,,,0x508f30 0x508f35 0x508f3a 0x508f3f 0x508f44 0x508f49 0x508f4e 0x508f53,misc,ported,P3-008,misc_grid_clear_all,misc::grid_clear_all,clears the whole 8x5 flag grid
 0x474a38,game,93,0x474a38-0x474a95,21,1,3,0x447148 0x447483 0x4474c7,,0,,eax,0,eax,,0x508f30,,,todo,,,,
 0x474a95,game,115,0x474a95-0x474b08,21,1,1,0x447148 0x447483 0x4474c7,,0,,-,0,eax,,0x508f30,,,todo,,,,
 0x474b08,game,227,0x474b08-0x474beb,70,21,2,0x41068e 0x43ee31 0x43f14f 0x43f3b4 0x43f445 0x4799c4,,0,,-,0,eax,,0x494d44 0x4e24b0 0x508720 0x508722 0x508f70 0x509494,0x508f70,,todo,,,,
@@ -1177,26 +1177,26 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x47500e,game,143,0x47500e-0x47509d,38,30,1,0x417698 0x42c868,,0,GetCursorPos,"edx, ebx, ecx, edi, stack0 -> ebx, edi",0,eax edx ecx esi ebp,import unbalanced-ret,0x508f7c 0x508f80 0x508f84 0x5099af 0x5099b2 0x523294,0x508f7c 0x508f80 0x508f84 0x5099a8 0x5099aa 0x5099ae 0x5099af 0x5099b1 0x5099b2,,todo,,,,
 0x47509d,game,153,0x474bcc-0x474beb 0x47509d-0x475117,57,21,0,0x43ee31 0x43f14f 0x43f3b4 0x43f445 0x4799c4,,0,,-> eax,0,,no-known-caller,0x494d96 0x4e24b0 0x508f70 0x509494,0x508f70,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x475118,game,335,0x475118-0x475267,50,1,10,0x46dc6c 0x46dc90,,0,,"eax, edx, ebx",0,eax edx ebx,,0x497288 0x49728c 0x497290 0x497294 0x51a990,0x497290,diplomacy,verified,P2-07,diplomacy_grudge,diplomacy::grudge,"grudge event: counter to threshold, then delta to attitude[a][b] or to all pairs, clamped to +-50"
-0x475267,game,80,0x475267-0x4752b7,16,1,2,0x46dc6c 0x46dc90,,0,,"eax, edx, ebx",0,eax edx ebx,,,,,wip,P3-008,,,"instead, which adds a computed amount (`[0x4e2948] / 5`, a trade's"
-0x4752b8,game,74,0x4752b8-0x475302,21,0,2,,,0,,eax -> eax,0,,,0x507d70 0x507d74 0x507db0,,,wip,P3-008,,,
+0x475267,game,80,0x475267-0x4752b7,16,1,2,0x46dc6c 0x46dc90,,0,,"eax, edx, ebx",0,eax edx ebx,,,,diplomacy,ported,P3-008,diplomacy_nudge_attitude,diplomacy::nudge_attitude,"unverified: no standard scenario calls it (no fixture); moves attitude[a][b] by delta, clamped to -50..50, when a,b < 4"
+0x4752b8,game,74,0x4752b8-0x475302,21,0,2,,,0,,eax -> eax,0,,,0x507d70 0x507d74 0x507db0,,map,ported,P3-008,map_tile_flag,map::tile_flag,1 if the tile image is flagged or the tile class is 1..11
 0x475302,game,38,0x475302-0x475328,15,20,1,0x458420 0x45844c 0x458461,,0,,-,0,eax,,0x494da4 0x507db0 0x509394,,,todo,,,,
-0x475328,game,34,0x475328-0x47534a,10,0,1,,,0,,-,0,eax,,0x4973ea 0x508f7c,0x509952,,wip,P3-008,,,
+0x475328,game,34,0x475328-0x47534a,10,0,1,,,0,,-,0,eax,,0x4973ea 0x508f7c,0x509952,misc,ported,P3-008,misc_periodic_tick,misc::periodic_tick,sets the periodic flag when tick % divisor == 0
 0x47534a,game,82,0x47534a-0x47539c,22,19,2,0x458461,,0,,-,0,eax,,0x509954,0x509954,,todo,,,,
 0x47539c,game,109,0x475395-0x475402,38,20,0,0x458420 0x45844c 0x458461,,0,,eax -> eax,0,,no-known-caller,0x494da7 0x509954,0x509954,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x475402,game,47,0x475402-0x475431,16,0,1,,,0,,eax -> eax,0,,,0x507d70,,,wip,P3-008,,,
-0x475431,game,27,0x475431-0x47544c,11,0,1,,,0,,"eax, edx",0,edx,,0x507d74 0x507dac,,,wip,P3-008,,,
-0x47544c,game,91,0x47544c-0x4754a7,24,0,9,,,0,,eax -> eax,0,,,0x509954,,,wip,P3-008,,,
+0x475402,game,47,0x475402-0x475431,16,0,1,,,0,,eax -> eax,0,,,0x507d70,,map,ported,P3-008,map_tile_image_flag,map::tile_image_flag,1 if the tile image is 0x253 or 0x254
+0x475431,game,27,0x475431-0x47544c,11,0,1,,,0,,"eax, edx",0,edx,,0x507d74 0x507dac,,map,ported,P3-008,map_set_class_and_aux,map::set_class_and_aux,unverified: no standard scenario calls it (no fixture); sets tile class 0x46 and the aux byte
+0x47544c,game,91,0x47544c-0x4754a7,24,0,9,,,0,,eax -> eax,0,,,0x509954,,map,ported,P3-008,map_find_footprint,map::find_footprint,"index of the footprint entry the tile matches, or 0xffff"
 0x4754a7,game,55,0x4754a7-0x4754de,21,1,1,0x47544c,,0,,eax,0,eax,,0x507dac 0x509954,,,todo,,,,
 0x4754de,game,55,0x4754de-0x475515,21,1,4,0x47544c,,0,,eax,0,eax,,0x507dac 0x509954,,,todo,,,,
 0x475515,game,44,0x475515-0x475541,13,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d70 0x509954,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x475541,game,14,0x475541-0x47554f,9,0,5,,,0,,eax -> eax,0,,,0x509956,,,wip,P3-008,,,
+0x475541,game,14,0x475541-0x47554f,9,0,5,,,0,,eax -> eax,0,,,0x509956,,map,ported,P3-008,map_footprint_value,map::footprint_value,value word of footprint entry i
 0x47554f,game,88,0x47554f-0x4755a7,24,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x507d70 0x509954 0x509956,0x509956,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4755a7,game,121,0x4755a7-0x475620,32,1,1,0x47544c,,0,,eax -> eax,0,,,0x507d70 0x509954 0x509956,0x509956,,todo,,,,
 0x475620,game,127,0x475620-0x47569f,53,20,1,0x458420 0x45844c 0x458461,,0,,-,0,eax,,0x494daa 0x494db7 0x509494 0x509694,,,todo,,,,
 0x47569f,game,75,0x47569f-0x4756ea,32,2,0,0x41b54a 0x442025 0x442347 0x446693,,0,,eax -> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4756ea,game,38,0x4756ea-0x475710,15,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x507d74 0x507dac,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x475710,game,38,0x475710-0x475736,15,0,2,,,0,,"eax, edx",0,eax edx,,0x507d74 0x507dac,,,wip,P3-008,,,
-0x475736,game,45,0x475736-0x475763,15,0,3,,,0,,eax -> eax,0,,,0x507d74 0x507dac,,,wip,P3-008,,,
+0x475710,game,38,0x475710-0x475736,15,0,2,,,0,,"eax, edx",0,eax edx,,0x507d74 0x507dac,,map,ported,P3-008,map_claim_tile,map::claim_tile,gives an unclassed tile class v and clears its aux byte
+0x475736,game,45,0x475736-0x475763,15,0,3,,,0,,eax -> eax,0,,,0x507d74 0x507dac,,map,ported,P3-008,map_aux_for_class,map::aux_for_class,aux byte of the tile when its class is 0x42..0x44
 0x475763,game,76,0x475763-0x4757af,16,0,3,,,0,,eax -> eax,0,edx,,0x507d74 0x507dac,,,todo,P3-009,,,
 0x4757af,game,1103,0x4757af-0x475bfe,138,1,4,0x4704dc,,0,,"eax, edx -> eax",0,edx,,0x507d74 0x507dac,,,todo,P3-009,,,
 0x475bfe,game,1082,0x475bfe-0x476038,150,3,2,0x442668 0x4704dc,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x507d74 0x507dac,,,todo,,,,

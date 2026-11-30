@@ -14,6 +14,7 @@ pub mod misc;
 pub mod objectives;
 pub mod players;
 pub mod research;
+pub mod sections;
 pub mod units;
 pub mod waves;
 

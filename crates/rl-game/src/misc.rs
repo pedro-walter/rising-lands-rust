@@ -1,7 +1,8 @@
 //! Small functions on globals that belong to no subsystem yet.
 
+use crate::layout::TICK_COUNTER;
 use crate::layout::misc::*;
-use crate::port::{Ctx, port};
+use crate::port::{Ctx, Mem, port};
 
 /// Guest `0x42c3b0`: the selection byte ([`SELECTION_BYTE`]) in AL.
 #[port(0x42c3b0, abi = "-> al", check = 0x107e_5303)]
@@ -37,3 +38,66 @@ pub fn count_step(ctx: &mut Ctx, key: u32, restart: u8, value: u16) {
 
 #[cfg(test)]
 mod tests;
+
+/// Guest `0x475328`: sets [`PERIODIC_FLAG`] when the tick counter is a multiple of
+/// [`TIMER_DIVISOR`]. A zero divisor is a divide error in the original, a panic here.
+#[port(0x475328, abi = "", check = 0xf45d_3eb5, clobbers = "eax, eflags")]
+// `%` on purpose: a zero divisor panics as the original's divide error does; `is_multiple_of` would not.
+#[allow(clippy::manual_is_multiple_of)]
+pub fn periodic_tick(ctx: &mut Ctx) {
+    let divisor = TIMER_DIVISOR.get(ctx) as u32;
+    if TICK_COUNTER.get(ctx) % divisor == 0 {
+        PERIODIC_FLAG.set(ctx, 1);
+    }
+}
+
+/// The address of cell (`row`, `col`) of the [`GRID_8X5`] grid: five bytes per row, `col` a
+/// word. Rows 4 to 7 are the second set (`0x474991` and `0x4749ad` add 4 to the row).
+fn grid_cell(row: u32, col: u32) -> u32 {
+    GRID_8X5.wrapping_add(row.wrapping_mul(5)).wrapping_add(col)
+}
+
+/// Guest `0x474958`: cell (`row`, `col`) of the first set (rows 0-3), as `(col & 0xff00) | byte`.
+#[port(0x474958, abi = "eax=row:u8, edx=col:u16 -> eax", check = 0x0639_6412, clobbers = "edx, eflags")]
+pub fn grid_a_reg(ctx: &mut Ctx, row: u8, col: u16) -> u32 {
+    let b = ctx.rd8(grid_cell(row as u32, col as u32));
+    (col as u32 & 0xff00) | b as u32
+}
+
+/// Guest `0x474974`: sets cell (`row`, `col`) of the first set to 1.
+#[port(0x474974, abi = "eax=row:u8, edx=col:u16", check = 0x0639_6412, clobbers = "eax, edx, eflags")]
+pub fn grid_a_set(ctx: &mut Ctx, row: u8, col: u16) {
+    ctx.wr8(grid_cell(row as u32, col as u32), 1);
+}
+
+/// Guest `0x474991`: cell (`row` + 4, `col`) of the grid, as [`grid_a_reg`] returns it.
+#[port(0x474991, abi = "eax=row:u8, edx=col:u16 -> eax", check = 0x0639_6412, clobbers = "edx, eflags")]
+pub fn grid_b_reg(ctx: &mut Ctx, row: u8, col: u16) -> u32 {
+    let b = ctx.rd8(grid_cell(row as u32 + 4, col as u32));
+    (col as u32 & 0xff00) | b as u32
+}
+
+/// Guest `0x4749ad`: sets cell (`row` + 4, `col`) of the grid to 1.
+#[port(0x4749ad, abi = "eax=row:u8, edx=col:u16", check = 0x0639_6412, clobbers = "eax, edx, eflags")]
+pub fn grid_b_set(ctx: &mut Ctx, row: u8, col: u16) {
+    ctx.wr8(grid_cell(row as u32 + 4, col as u32), 1);
+}
+
+/// Guest `0x4749ca`: clears the five cells of row `row` of the first set.
+#[port(0x4749ca, abi = "eax=row:u8", check = 0xb03e_d004, clobbers = "eax, eflags")]
+pub fn grid_clear_row(ctx: &mut Ctx, row: u8) {
+    for col in 0..5 {
+        ctx.wr8(grid_cell(row as u32, col), 0);
+    }
+}
+
+/// Guest `0x4749f2`: clears all 40 cells of the grid.
+#[port(0x4749f2, abi = "", check = 0x0637_2c88, clobbers = "eax, eflags")]
+pub fn grid_clear_all(ctx: &mut Ctx) {
+    for i in 0..40 {
+        ctx.wr8(GRID_8X5 + i, 0);
+    }
+}
+
+#[cfg(test)]
+mod grid_tests;

@@ -149,3 +149,10 @@ mod tests {
         assert_eq!(flags_adjusted(0x8000_0001), CF | PF | AF | ZF);
     }
 }
+
+/// Guest `0x470520`: stores `x + 1` as the RNG seed. EAX is left holding the incremented value,
+/// which no caller reads.
+#[port(0x470520, abi = "eax=x:u32", check = 0x36a4_c788, clobbers = "eax, eflags")]
+pub fn bump_seed(ctx: &mut Ctx, x: u32) {
+    crate::layout::RNG_SEED.set(ctx, x.wrapping_add(1));
+}

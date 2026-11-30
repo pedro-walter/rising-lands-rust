@@ -46,6 +46,9 @@ pub const ITEM_COUNTS: Array<u8> = Array::new(0x498464, 4);
 /// Lab discoveries this mission per clan (thefts not counted). `docs/re/AI.md`.
 pub const DISCOVERIES_THIS_MISSION: Array<u8> = Array::new(0x50871c, 4);
 
+/// Lab workers per clan, a word each (`0x470bf7` adds to them). Role *unverified* beyond that.
+pub const LAB_WORKERS: Array<u16> = Array::new(0x508174, 4);
+
 #[cfg(test)]
 mod tests {
     use super::*;
