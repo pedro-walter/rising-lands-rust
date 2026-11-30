@@ -57,6 +57,13 @@ pub fn acos(ctx: &mut Ctx, ax: u32, x: F80) -> (u32, F80) {
     (eax, v)
 }
 
+/// Guest `0x48c43e`: ST(0) truncated toward zero (`frndint` with the rounding control set to
+/// chop for that one instruction; the control word is restored). The float-to-integer helper.
+#[port(0x48c43e, abi = "st0=x:F80 -> st0", check = 0x3e21_1c7f, clobbers = "eflags")]
+pub fn chop(_ctx: &mut Ctx, x: F80) -> F80 {
+    x.round_to_int(rl_mem::x87::Mode::Zero)
+}
+
 /// Guest `0x48fee7`: arctangent of ST(0)/ST(1) (`fpatan` after an exchange), both popped, the
 /// result pushed. The FPU does it as Unicorn does, with the host's double `atan2` on the two
 /// values rounded to double; with [`SOFT_FPATAN_FLAG`] bit 0 set, [`soft_fpatan`] does it.
@@ -233,6 +240,16 @@ mod tests {
         (find(0x48d5ce).unwrap().call)(&mut ctx, &mut regs);
         assert_eq!(ctx.failed(), Some("no guest code in a FlatBackend (0x492440)"));
         assert_eq!(regs.eax & 0xff, 1);
+    }
+
+    #[test]
+    fn chop_truncates_toward_zero_and_keeps_the_control_word() {
+        for (x, want) in [(2.75, 2.0), (-2.75, -2.0), (0.4, 0.0), (-0.4, -0.0), (7.0, 7.0)] {
+            let mut b = backend(&[x, 3.0]);
+            run(&mut b, 0x48c43e, &mut Regs::default());
+            assert_eq!(b.fpu.st(0), F80::from_f64(want), "chop {x}");
+            assert_eq!((b.fpu.top(), b.fpu.st(1).to_f64(), b.fpu.cw), (6, 3.0, CW));
+        }
     }
 
     #[test]
