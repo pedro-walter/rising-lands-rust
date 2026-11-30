@@ -1,7 +1,9 @@
 //! Small utilities: squared distances, the line length, the LZ decompressor and two table
 //! helpers.
 
+use crate::layout::map::{SCROLL_X, SCROLL_Y};
 use crate::layout::misc::*;
+use crate::layout::objectives::Zone;
 use crate::port::{Ctx, Mem, port};
 
 /// Guest `0x478a04`: a loop that counts to 8 and does nothing else.
@@ -137,5 +139,76 @@ pub fn set_slot(ctx: &mut Ctx, index: u16, a: u16, b: u16, c: u16, d: u16) {
     slot.set_d(ctx, d as u32);
     if SLOT_MAX.get(ctx) < index {
         SLOT_MAX.set(ctx, index);
+    }
+}
+
+/// Guest `0x479c9e`: the range of slots ([`Slot`]) that [`slot_at_scroll`] searches.
+#[port(0x479c9e, abi = "eax=first:u16, edx=last:u16", check = 0xd8b7_d058)]
+pub fn set_slot_range(ctx: &mut Ctx, first: u16, last: u16) {
+    SLOT_FIRST.set(ctx, first);
+    SLOT_LAST.set(ctx, last);
+}
+
+/// Guest `0x479cac`: the first slot from [`SLOT_FIRST`] to [`SLOT_LAST`] whose rectangle
+/// (`a`, `b`)-(`c`, `d`), inclusive and signed, holds the scroll position; 0 when none. The
+/// index is counted in EDX on top of the caller's upper word (`edx`), which the result keeps.
+#[port(0x479cac, abi = "edx=edx:u32 -> eax", check = 0xddc2_d2e7, clobbers = "eflags")]
+pub fn slot_at_scroll(ctx: &mut Ctx, edx: u32) -> u32 {
+    let mut i = (edx & 0xffff_0000) | SLOT_FIRST.get(ctx) as u32;
+    while i as u16 <= SLOT_LAST.get(ctx) {
+        let s = Slot::at(i & 0xffff);
+        let x = SCROLL_X.get(ctx) as i32;
+        let y = SCROLL_Y.get(ctx) as i32;
+        if x >= s.a(ctx) as i32 && y >= s.b(ctx) as i32 && x <= s.c(ctx) as i32 && y <= s.d(ctx) as i32 {
+            return i;
+        }
+        i = i.wrapping_add(1);
+    }
+    0
+}
+
+/// Guest `0x47bf66`: the first zone ([`Zone`], 0 to 399 but never 255) that holds the cell
+/// `tile` (`y << 8 | x`), or 0xff.
+#[port(0x47bf66, abi = "eax=tile:u16 -> eax", check = 0xb755_80f5, clobbers = "eflags")]
+pub fn zone_at(ctx: &mut Ctx, tile: u16) -> u32 {
+    let x = tile & 0xff;
+    let y = tile >> 8;
+    for i in 0..400u32 {
+        if i == 0xff {
+            continue;
+        }
+        let z = Zone::at(i);
+        if x >= z.x1(ctx) && x <= z.x2(ctx) && y >= z.y1(ctx) && y <= z.y2(ctx) {
+            return i;
+        }
+    }
+    0xff
+}
+
+/// Guest `0x47c114`: the top-left cell of zone `zone` as `y1 << 8 | x1`, added to the upper
+/// word of `zone * 5`.
+#[port(0x47c114, abi = "eax=zone:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+pub fn zone_origin(ctx: &mut Ctx, zone: u16) -> u32 {
+    let z = Zone::at(zone as u32);
+    let y1 = z.y1(ctx) as u32;
+    let x1 = z.x1(ctx) as u32;
+    (((zone as u32 * 5) & 0xffff_0000) | x1).wrapping_add(y1 << 8)
+}
+
+/// Guest `0x47c7ca`: moves [`SCROLL_LIST_POS`] by 0x12 down (`dir` < 0, unless it is 0) or up
+/// (`dir` > 0, while the new value stays below [`SCROLL_LIST_END`]); [`SCROLL_LIST_MOVED`] says
+/// whether it moved.
+#[port(0x47c7ca, abi = "eax=dir:i8", check = 0x382a_82f4, clobbers = "eax, eflags")]
+pub fn scroll_list(ctx: &mut Ctx, dir: i8) {
+    SCROLL_LIST_MOVED.set(ctx, 0);
+    let pos = SCROLL_LIST_POS.get(ctx);
+    if dir < 0 {
+        if pos != 0 {
+            SCROLL_LIST_MOVED.set(ctx, 1);
+            SCROLL_LIST_POS.set(ctx, pos.wrapping_sub(0x12));
+        }
+    } else if dir > 0 && (pos as i32 + 0x12) < SCROLL_LIST_END.get(ctx) as i32 {
+        SCROLL_LIST_MOVED.set(ctx, 1);
+        SCROLL_LIST_POS.set(ctx, pos.wrapping_add(0x12));
     }
 }

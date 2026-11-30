@@ -57,3 +57,15 @@ pub const SLOT_COUNT: u8 = 10;
 pub const MAP_NAME_PREFIX: u32 = 0x494b27;
 pub const RIVAL_NAME_PTRS: u32 = 0x497154;
 pub const MAP_NAME_SUFFIX: u32 = 0x494b36;
+
+/// The first and last slot ([`Slot`]) that `0x479cac` searches. Set by `0x479c9e`.
+pub const SLOT_FIRST: Global<u16> = Global::new(0x50a9b4);
+pub const SLOT_LAST: Global<u16> = Global::new(0x50a9b6);
+
+/// A scroll offset that `0x47c7ca` moves in steps of 0x12, bounded by [`SCROLL_LIST_END`]. Role
+/// *unverified* (a list in a panel).
+pub const SCROLL_LIST_POS: Global<u16> = Global::new(0x511ff8);
+/// Set to 1 by `0x47c7ca` when [`SCROLL_LIST_POS`] moved, else 0.
+pub const SCROLL_LIST_MOVED: Global<u8> = Global::new(0x511ffa);
+/// The bound of [`SCROLL_LIST_POS`]. Role *unverified*.
+pub const SCROLL_LIST_END: Global<u16> = Global::new(0x511824);

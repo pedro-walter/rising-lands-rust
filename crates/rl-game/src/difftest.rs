@@ -507,6 +507,22 @@ impl rl_host::win32::Win32 for Recorded<'_> {
         bytes.push(0);
         (n, bytes)
     }
+
+    fn set_error_mode(&mut self, mode: u32) -> u32 {
+        self.answer("SetErrorMode", &[(0, mode)])
+    }
+
+    fn load_library(&mut self, _name: &str) -> u32 {
+        self.answer("LoadLibraryA", &[])
+    }
+
+    fn get_proc_address(&mut self, module: u32, _name: &str) -> u32 {
+        self.answer("GetProcAddress", &[(0, module)])
+    }
+
+    fn free_library(&mut self, module: u32) -> u32 {
+        self.answer("FreeLibrary", &[(0, module)])
+    }
 }
 
 impl Mem for Replay {

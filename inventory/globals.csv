@@ -34,7 +34,7 @@ addr,size,name,type,notes,source,refs
 0x4dfb80,26,type_10_table,u8[26],byte table selected by 0x418b8a for type 0x0a,P3-001,r=1 w=0
 0x4dfb9a,1,type_10_value,u8,single value selected by 0x418b8a for type 0x0a,P3-001,r=1 w=0
 0x4e061c,,objective_done_ticks,u16?,ticks on which objectives held; 100 -> end screen,re/OBJECTIVES.md,r=1 w=2
-0x4e19a0,4,units_ptr,ptr,"-> unit records 0x114 bytes, slot 0 unused; +0 owner, +1 type, +2 state, +8/+0x7c/+0x7e tile, +0xc0 steal target, +0xc4 steal kind",re/DEBUG.md re/THIEF.md,r=313 w=1
+0x4e19a0,4,units_ptr,ptr,"-> unit records 0x114 bytes, slot 0 unused; +0 owner, +1 type, +2 state, +8/+0x7c/+0x7e tile, +0xc0 steal target, +0xc4 steal kind, +0x108 next unit in AI squad u16, +0x10c squad u32",re/DEBUG.md re/THIEF.md,r=313 w=1
 0x4e19bc,4,steal_counter,u8[4],"per clan, 50 at map load; saved",re/THIEF.md,r=5 w=3
 0x4e1a38,2,other_units_alive,u16,,re/OBJECTIVES.md,r=3 w=5
 0x4e1a3a,2,human_units_alive,u16,0 -> defeat; 0xffff while loading,re/OBJECTIVES.md,r=4 w=5
@@ -234,3 +234,28 @@ addr,size,name,type,notes,source,refs
 0x5223d0,4,crt_key_repeat,u32,repeats left of the last key,crt/console.rs,
 0x4993cc,4,crt_printf_float_fn,fn ptr,"printf %e/%f/%g formatter; 0x4901f5 (""floating-point support not loaded"") until the start-up routine 0x48e564 sets 0x490254",crt/printf.rs,
 0x4912f5,37,crt_printf_digits,char[37],digit table 0-9a-z of the printf utoa copy (code segment),crt/printf.rs,
+0x50a9b4,2,slot_first,u16,first slot searched by 0x479cac (set by 0x479c9e),P3-010,
+0x50a9b6,2,slot_last,u16,last slot searched by 0x479cac (set by 0x479c9e),P3-010,
+0x511ff8,2,scroll_list_pos,u16,panel list offset moved in steps of 0x12 by 0x47c7ca *unverified role*,P3-010,
+0x511ffa,1,scroll_list_moved,u8,1 when 0x47c7ca moved scroll_list_pos,P3-010,
+0x511824,2,scroll_list_end,u16,bound of scroll_list_pos *unverified role*,P3-010,
+0x50b134,1,monster_lost_count,u8,entries in use in monster_lost (max 16),P3-010,
+0x50b138,64,monster_lost,u32[16],entries of monster orders that ended with kind 1 (0x47b6db),P3-010,
+0x50b178,4,monster_order_total,u32,lowered by an order counter when it ends with kind 0 *unverified role*,P3-010,
+0x4962c8,26,spawn_test,u8[26],per unit type: how 0x479f20 tests a spawn tile (0 any; 1 tile flags; 2-3 tile and 3 neighbours up/left; >3 any),P3-010,
+0x5148b0,80,task_lists,"{i32 head,len,stride; u32 base}[5]",five index-linked list headers over tasks; 0x47d220 fills the first and empties the others,P3-010,
+0x512320,9600,tasks,0x60-byte records,"AI tasks: +0 next, +0x18 six u32 keys, +0x54 value, +0x5a u16 kind",P3-010,
+0x51a9cc,20,clan_state_tail,u8[20],20 bytes after clan_state cleared by 0x48134c,P3-010,
+0x51a9e0,3200,squads,100 x 0x20 bytes,"AI squads: +0 next i32, +0x10 first unit u16, +0x12 unit count, +0x18 used, +0x19 kind (offsets from 0x483bd8)",P3-010,
+0x51b660,4,squad_next_free,i32,where 0x483bd8 starts looking for a free squad (0..99),P3-010,
+0x51b664,384,squad_heads,i32[4][24],first squad per clan and kind (-1 none),P3-010,
+0x51b844,4,squad_walk_rec,u32,squad record of the member walk (0x4837f0),P3-010,
+0x51b848,2,squad_walk_unit,u16,current unit of the member walk (0x4837f0/0x483825),P3-010,
+0x498ec4,96,squad_kind_byte,u8 per dword,per squad kind byte copied into squad +0x1b,P3-010,
+0x4989f8,104,unit_type_masks,u32[26],per unit type bit mask tested by 0x483685,P3-010,
+0x51b84c,496,ai_clan,4 x 0x7c bytes,"per-clan AI record: +0 u16 counters, +0x58 phase value, +0x64 phase i32, +0x6c dword",P3-010,
+0x51ba6c,672,ai_clan_b,4 x 0xa8 bytes,"second per-clan AI record: +0 four dwords, +0x10, +0x18 from phase tables, +0x1c dword",P3-010,
+0x498c10,4,ai_phase_a,u32 per phase,phase table read by 0x4846a7,P3-010,
+0x498c38,4,ai_phase_b,u32 per phase,phase table read by 0x48569a,P3-010,
+0x498c4c,4,ai_phase_c,u32 per phase,phase table read by 0x48569a,P3-010,
+0x498c60,4,ai_phase_quads,u32[4] per phase,phase table read by 0x48569a,P3-010,

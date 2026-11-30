@@ -35,3 +35,15 @@ pub const WAVE_UNITS: Array<u8> = Array::new(0x50af84, 26);
 
 /// Monster group value to unit type. `docs/re/AI.md`.
 pub const MONSTER_GROUP_KINDS: Array<u8> = Array::new(0x498400, 8);
+
+/// How many entries of [`MONSTER_LOST`] are in use (at most 16).
+pub const MONSTER_LOST_COUNT: Global<u8> = Global::new(0x50b134);
+/// Entries (the [`MonsterOrder::entry`] value) whose order ended with kind 1 (`0x47b6db`).
+pub const MONSTER_LOST: Array<u32> = Array::new(0x50b138, 16);
+/// A running total that `0x47b6db` lowers by an order's counter when it ends with kind 0. Role
+/// *unverified*.
+pub const MONSTER_ORDER_TOTAL: Global<u32> = Global::new(0x50b178);
+
+/// Per unit type, how `0x479f20` tests a spawn tile: 0 any tile, 1 the tile's flags, 2-3 the
+/// tile and its three neighbours up and left, above 3 any tile.
+pub const SPAWN_TEST: Array<u8> = Array::new(0x4962c8, 26);

@@ -1,0 +1,112 @@
+//! The AI's task pool, its squads and its per-clan settings ([`crate::ai`]). Offsets come from
+//! the ports in P3-010; roles are *unverified* unless a field says otherwise.
+
+use rl_mem::{Array, Global, view};
+
+view! {
+    /// A list header: the index of the first record, the number of records, the record size and
+    /// the base address. Records are linked by the dword at their start, -1 at the end
+    /// ([`crate::ai::lists`]).
+    pub ListHeader, stride 0x10 {
+        head: i32 @ 0x0,
+        len: i32 @ 0x4,
+        stride: i32 @ 0x8,
+        base: u32 @ 0xc,
+    }
+}
+
+/// Five list headers over the [`Task`] records: `0x47d220` links every record into the first
+/// and leaves the other four empty.
+pub const TASK_LISTS: u32 = 0x5148b0;
+
+view! {
+    /// An AI task, 0x60 bytes, 100 of them (`0x47d220` links them).
+    pub Task @ 0x512320, stride 0x60 {
+        /// The next task of the same list, -1 at the end.
+        next: i32 @ 0x0,
+        /// Cleared by [`crate::ai::tasks::reset`].
+        w14: u32 @ 0x14,
+        /// Six keys that [`crate::ai::tasks::find`] compares.
+        keys: [u32; 6] @ 0x18,
+        /// Set by [`crate::ai::tasks::reset`].
+        value: u32 @ 0x54,
+        /// The task kind.
+        kind: u16 @ 0x5a,
+        b5e: u8 @ 0x5e,
+        b5f: u8 @ 0x5f,
+    }
+}
+
+view! {
+    /// An AI squad, 0x20 bytes, 100 of them ([`crate::ai::squads`]).
+    pub Squad @ 0x51a9e0, stride 0x20, count 100 {
+        /// The next squad of the same clan and kind, -1 at the end.
+        next: i32 @ 0x0,
+        d4: i32 @ 0x4,
+        d8: i32 @ 0x8,
+        dc: i32 @ 0xc,
+        /// The first unit (linked by `Unit::squad_next`), 0xffff when empty.
+        first_unit: u16 @ 0x10,
+        /// The number of units.
+        units: u16 @ 0x12,
+        w14: u16 @ 0x14,
+        w16: u16 @ 0x16,
+        /// Nonzero while allocated.
+        used: u8 @ 0x18,
+        /// The kind it was allocated for.
+        kind: u8 @ 0x19,
+        b1a: u8 @ 0x1a,
+        /// From [`SQUAD_KIND_BYTE`] at allocation.
+        b1b: u8 @ 0x1b,
+        d1c: u32 @ 0x1c,
+    }
+}
+
+/// Where [`crate::ai::squads::alloc`] starts looking for a free squad.
+pub const SQUAD_NEXT_FREE: Global<i32> = Global::new(0x51b660);
+/// The first squad of each clan and kind, -1 when none: `clan * 24 + kind`.
+pub const SQUAD_HEADS: Array<i32> = Array::new(0x51b664, 96);
+/// Squad kinds per clan in [`SQUAD_HEADS`].
+pub const SQUAD_KINDS: u32 = 24;
+/// The squad and unit of the member walk ([`crate::ai::squads::first_unit`]).
+pub const SQUAD_WALK_REC: Global<u32> = Global::new(0x51b844);
+pub const SQUAD_WALK_UNIT: Global<u16> = Global::new(0x51b848);
+/// A byte per squad kind (dword stride) copied into [`Squad::b1b`].
+pub const SQUAD_KIND_BYTE: u32 = 0x498ec4;
+/// A bit mask per unit type (dword each) that `0x483685` tests.
+pub const UNIT_TYPE_MASKS: Array<u32> = Array::new(0x4989f8, 26);
+
+/// 20 bytes after [`crate::layout::players::ClanState`], cleared by `0x48134c`.
+pub const CLAN_STATE_TAIL: Array<u8> = Array::new(0x51a9cc, 20);
+
+view! {
+    /// Per-clan AI settings, 0x7c bytes.
+    pub AiClan @ 0x51b84c, stride 0x7c, count 4 {
+        /// Counters by index (`0x484b76`).
+        words: [u16; 0x2c] @ 0x0,
+        /// From [`AI_PHASE_A`] by [`crate::ai::set_phase_a`].
+        phase_value: u32 @ 0x58,
+        /// The phase last set.
+        phase: i32 @ 0x64,
+        d6c: u32 @ 0x6c,
+    }
+}
+
+view! {
+    /// More per-clan AI settings, 0xa8 bytes.
+    pub AiClanB @ 0x51ba6c, stride 0xa8, count 4 {
+        /// Four dwords from [`AI_PHASE_QUADS`].
+        quad: [u32; 4] @ 0x0,
+        /// From [`AI_PHASE_B`].
+        d10: u32 @ 0x10,
+        /// From [`AI_PHASE_C`].
+        d18: u32 @ 0x18,
+        d1c: u32 @ 0x1c,
+    }
+}
+
+/// Phase tables, a dword (or four for the quads) per phase.
+pub const AI_PHASE_A: u32 = 0x498c10;
+pub const AI_PHASE_B: u32 = 0x498c38;
+pub const AI_PHASE_C: u32 = 0x498c4c;
+pub const AI_PHASE_QUADS: u32 = 0x498c60;

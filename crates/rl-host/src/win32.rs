@@ -69,6 +69,14 @@ pub trait Win32 {
         size: u32,
         file: &str,
     ) -> (u32, Vec<u8>);
+    /// `SetErrorMode(mode)`: the previous mode.
+    fn set_error_mode(&mut self, mode: u32) -> u32;
+    /// `LoadLibraryA(name)`: a module handle, 0 on failure.
+    fn load_library(&mut self, name: &str) -> u32;
+    /// `GetProcAddress(module, name)`: the address of the export, 0 when there is none.
+    fn get_proc_address(&mut self, module: u32, name: &str) -> u32;
+    /// `FreeLibrary(module)`: nonzero on success.
+    fn free_library(&mut self, module: u32) -> u32;
 }
 
 /// Things the host shows or records after an import returns; the frontend drains them
@@ -221,6 +229,23 @@ impl Win32 for Imports<'_> {
     ) -> (u32, Vec<u8>) {
         let v = self.ini.value(self.vfs, file, app, key).unwrap_or_else(|| default.to_string());
         c_string(&v, size as usize)
+    }
+
+    fn set_error_mode(&mut self, _mode: u32) -> u32 {
+        0
+    }
+
+    /// No DLL is ever loaded: the only one the game asks for is `WINNLS32.DLL` (the IME switch).
+    fn load_library(&mut self, _name: &str) -> u32 {
+        0
+    }
+
+    fn get_proc_address(&mut self, _module: u32, _name: &str) -> u32 {
+        0
+    }
+
+    fn free_library(&mut self, _module: u32) -> u32 {
+        0
     }
 }
 

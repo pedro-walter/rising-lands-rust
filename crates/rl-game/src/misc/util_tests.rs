@@ -52,3 +52,50 @@ fn slots_tables_and_idle() {
     ctx.wr8(0x60_0102, 10);
     assert_eq!(line_len(&mut ctx, 0x60_0100), 2);
 }
+
+#[test]
+fn slot_ranges_zones_and_list_scroll() {
+    use crate::layout::map::{SCROLL_X, SCROLL_Y};
+    use crate::layout::misc::*;
+    use crate::layout::objectives::Zone;
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    set_slot(&mut ctx, 2, 10, 10, 20, 20);
+    set_slot_range(&mut ctx, 1, 2);
+    SCROLL_X.set(&mut ctx, 15);
+    SCROLL_Y.set(&mut ctx, 20);
+    assert_eq!(slot_at_scroll(&mut ctx, 0x1234_5678), 0x1234_0002);
+    SCROLL_Y.set(&mut ctx, 21);
+    assert_eq!(slot_at_scroll(&mut ctx, 0), 0);
+
+    for i in 0..400 {
+        Zone::at(i).set_x1(&mut ctx, 0xffff);
+    }
+    let z = Zone::at(0xff);
+    z.set_x1(&mut ctx, 1);
+    z.set_x2(&mut ctx, 3);
+    z.set_y2(&mut ctx, 3);
+    assert_eq!(zone_at(&mut ctx, 0x0202), 0xff);
+    let z = Zone::at(300);
+    z.set_x1(&mut ctx, 1);
+    z.set_y1(&mut ctx, 2);
+    z.set_x2(&mut ctx, 3);
+    z.set_y2(&mut ctx, 3);
+    assert_eq!(zone_at(&mut ctx, 0x0202), 300);
+    assert_eq!(zone_at(&mut ctx, 0x0102), 0xff);
+    assert_eq!(zone_origin(&mut ctx, 300), 0x0201);
+    // The upper word of zone * 5 is kept.
+    assert_eq!(zone_origin(&mut ctx, 0x4000), 0x0001_0000 | Zone::at(0x4000).x1(&ctx) as u32);
+
+    SCROLL_LIST_END.set(&mut ctx, 0x30);
+    scroll_list(&mut ctx, -1);
+    assert_eq!((SCROLL_LIST_POS.get(&ctx), SCROLL_LIST_MOVED.get(&ctx)), (0, 0));
+    scroll_list(&mut ctx, 1);
+    scroll_list(&mut ctx, 1);
+    assert_eq!((SCROLL_LIST_POS.get(&ctx), SCROLL_LIST_MOVED.get(&ctx)), (0x24, 1));
+    scroll_list(&mut ctx, 1);
+    assert_eq!((SCROLL_LIST_POS.get(&ctx), SCROLL_LIST_MOVED.get(&ctx)), (0x24, 0));
+    scroll_list(&mut ctx, 0);
+    scroll_list(&mut ctx, -5);
+    assert_eq!((SCROLL_LIST_POS.get(&ctx), SCROLL_LIST_MOVED.get(&ctx)), (0x12, 1));
+}

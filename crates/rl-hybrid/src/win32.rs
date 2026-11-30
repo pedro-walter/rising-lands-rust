@@ -279,7 +279,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             0
         }
         "GetLastError" => uc.get_data_mut().win32().get_last_error(),
-        "SetErrorMode" => 0,
+        "SetErrorMode" => uc.get_data_mut().win32().set_error_mode(a[0]),
         "GetUserNameA" => {
             wr_cstr(uc, a[0], "player", 64);
             wr32(uc, a[1], 7);
@@ -290,7 +290,16 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             wr32(uc, a[1], 6);
             1
         }
-        "GetProcAddress" | "LoadLibraryA" | "FreeLibrary" => 0,
+        "LoadLibraryA" => {
+            let name = rd_cstr(uc, a[0]);
+            uc.get_data_mut().win32().load_library(&name)
+        }
+        "GetProcAddress" => {
+            // A name pointer below 0x10000 is an ordinal.
+            let name = if a[1] < 0x1_0000 { format!("#{}", a[1]) } else { rd_cstr(uc, a[1]) };
+            uc.get_data_mut().win32().get_proc_address(a[0], &name)
+        }
+        "FreeLibrary" => uc.get_data_mut().win32().free_library(a[0]),
         "GetTickCount" | "timeGetTime" => {
             if std::env::var_os("RL_LOG_TICK").is_some() {
                 let esp = uc.reg_read(unicorn_engine::RegisterX86::ESP).unwrap_or(0) as u32;

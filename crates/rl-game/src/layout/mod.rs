@@ -7,6 +7,7 @@
 //!
 //! Clans (players) are numbered 0-3 throughout.
 
+pub mod ai;
 pub mod buildings;
 pub mod economy;
 pub mod map;

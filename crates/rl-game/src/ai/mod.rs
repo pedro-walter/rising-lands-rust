@@ -1,0 +1,124 @@
+//! The computer players: task pool ([`tasks`], [`lists`]), squads ([`squads`]), monster waves
+//! ([`waves`]) and per-clan settings (here). `docs/re/AI.md`.
+
+use crate::economy::stock;
+use crate::layout::ai::*;
+use crate::layout::players::ClanState;
+use crate::port::{Ctx, Mem, port};
+
+pub mod lists;
+pub mod squads;
+pub mod tasks;
+pub mod waves;
+
+#[cfg(test)]
+mod tests;
+
+/// Guest `0x4846a7`: sets `clan`'s phase ([`AiClan::phase`]) and the value [`AI_PHASE_A`] holds
+/// for it.
+#[port(0x4846a7, abi = "eax=clan:u32, edx=phase:i8", check = 0x1c8e_e3be, clobbers = "eax, edx, eflags")]
+pub fn set_phase_a(ctx: &mut Ctx, clan: u32, phase: i8) {
+    let p = phase as i32;
+    let r = AiClan::at(clan);
+    let v = ctx.rd32(AI_PHASE_A.wrapping_add((p as u32).wrapping_mul(4)));
+    r.set_phase_value(ctx, v);
+    r.set_phase(ctx, p);
+}
+
+/// Guest `0x484b76`: counter `i` of `clan` ([`AiClan::words`]).
+#[port(0x484b76, abi = "eax=clan:u32, edx=i:u32 -> eax", check = 0xfbdb_7e6b, clobbers = "edx, eflags")]
+pub fn counter(ctx: &mut Ctx, clan: u32, i: u32) -> u16 {
+    AiClan::at(clan).words(ctx, i)
+}
+
+/// Guest `0x484b96`: [`AiClan::d6c`] of `clan`.
+#[port(0x484b96, abi = "eax=clan:u32 -> eax", check = 0x8ae3_b67b, clobbers = "eflags")]
+pub fn d6c(ctx: &mut Ctx, clan: u32) -> u32 {
+    AiClan::at(clan).d6c(ctx)
+}
+
+/// Guest `0x48569a`: loads `clan`'s [`AiClanB`] values for `phase` from the phase tables.
+#[port(0x48569a, abi = "eax=clan:u32, edx=phase:i8", check = 0x343e_09f6, clobbers = "eax, edx, eflags")]
+pub fn set_phase_b(ctx: &mut Ctx, clan: u32, phase: i8) {
+    let p = phase as i32 as u32;
+    let r = AiClanB::at(clan);
+    let v = ctx.rd32(AI_PHASE_B.wrapping_add(p.wrapping_mul(4)));
+    r.set_d10(ctx, v);
+    let src = AI_PHASE_QUADS.wrapping_add(p << 4);
+    for k in 0..4 {
+        let v = ctx.rd32(src.wrapping_add(k * 4));
+        r.set_quad(ctx, k, v);
+    }
+    let v = ctx.rd32(AI_PHASE_C.wrapping_add(p.wrapping_mul(4)));
+    r.set_d18(ctx, v);
+}
+
+/// Guest `0x485fa3`: [`AiClanB::d1c`] of `clan`.
+#[port(0x485fa3, abi = "eax=clan:u32 -> eax", check = 0x74c1_2b1a, clobbers = "eflags")]
+pub fn d1c(ctx: &mut Ctx, clan: u32) -> u32 {
+    AiClanB::at(clan).d1c(ctx)
+}
+
+/// Guest `0x485ff9`: stores the first three [`AiClanB::quad`] values of `clan` through `a`,
+/// `b` and `c`, in that order.
+#[port(
+    0x485ff9,
+    abi = "eax=clan:u32, edx=a:u32, ebx=b:u32, ecx=c:u32",
+    check = 0x3d0e_07cf,
+    clobbers = "eax, edx, ebx, eflags"
+)]
+pub fn quad_into(ctx: &mut Ctx, clan: u32, a: u32, b: u32, c: u32) {
+    let r = AiClanB::at(clan);
+    for (k, p) in [a, b, c].into_iter().enumerate() {
+        let v = r.quad(ctx, k as u32);
+        ctx.wr32(p, v);
+    }
+}
+
+/// Guest `0x485fb9`: the food, stone and metal scraps `clan` has above its theft floors, summed
+/// ([`stock::available`]).
+#[port(0x485fb9, abi = "eax=clan:u8 -> eax", check = 0x9edb_d6cb, clobbers = "eflags")]
+pub fn stock_total(ctx: &mut Ctx, clan: u8) -> u32 {
+    let [food, stone, metal] = stock::available(ctx, clan);
+    food as u32 + metal as u32 + stone as u32
+}
+
+/// Guest `0x47f8e7`: the first byte of `clan`'s [`ClanState`] in AL, above it `clan << 4`
+/// (no range check).
+#[port(0x47f8e7, abi = "eax=clan:u32 -> eax", check = 0x1f79_ccc0, clobbers = "eflags")]
+pub fn clan_state_byte_reg(ctx: &mut Ctx, clan: u32) -> u32 {
+    let a = clan << 4;
+    (a & !0xff) | ctx.rd8(ClanState::BASE.wrapping_add(a)) as u32
+}
+
+/// Guest `0x48134c`: clears [`CLAN_STATE_TAIL`].
+#[port(0x48134c, abi = "", check = 0x5e3b_dc7a, clobbers = "eax, eflags")]
+pub fn clear_clan_state_tail(ctx: &mut Ctx) {
+    for i in 0..CLAN_STATE_TAIL.len {
+        CLAN_STATE_TAIL.set(ctx, i, 0);
+    }
+}
+
+/// Guest `0x47f31c`: always 1. No caller is known.
+#[port(0x47f31c, abi = "-> eax", check = 0x37fc_3dce, clobbers = "eflags")]
+pub fn always_one(_ctx: &mut Ctx) -> u32 {
+    1
+}
+
+/// Guest `0x4826a4`: always 0 (an empty AI hook).
+#[port(0x4826a4, abi = "-> eax", check = 0x057a_d033, clobbers = "eflags")]
+pub fn always_zero(_ctx: &mut Ctx) -> u32 {
+    0
+}
+
+/// Guest `0x482936`: always 0 (another empty AI hook).
+#[port(0x482936, abi = "-> eax", check = 0x26c0_a38d, clobbers = "eflags")]
+pub fn always_zero_b(_ctx: &mut Ctx) -> u32 {
+    0
+}
+
+/// Guest `0x47fc54`: returns `default` (what is left of a `GetPrivateProfileInt` call).
+#[port(0x47fc54, abi = "ebx=default:u32 -> eax", check = 0x90ca_d833)]
+pub fn profile_int_default(_ctx: &mut Ctx, default: u32) -> u32 {
+    default
+}

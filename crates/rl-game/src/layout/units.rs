@@ -66,6 +66,10 @@ view! {
         /// A flag set on the units in a unit list ([`UnitList`]) and cleared when one leaves
         /// (`0x472576`). Role *unverified*.
         list_flag: u8 @ 0xbd,
+        /// The next unit of the same AI squad, 0xffff at the end ([`crate::ai::squads`]).
+        squad_next: u16 @ 0x108,
+        /// The AI squad the unit was added to ([`crate::ai::squads::add_unit`]).
+        squad: u32 @ 0x10c,
     }
 }
 

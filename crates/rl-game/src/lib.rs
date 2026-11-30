@@ -3,6 +3,7 @@
 // `#[port]` expands to `::rl_game::port::...` paths, which must also resolve inside this crate.
 extern crate self as rl_game;
 
+pub mod ai;
 pub mod buildings;
 pub mod campaign;
 pub mod clan_tables;
@@ -26,5 +27,6 @@ pub mod rng;
 pub mod rules;
 pub mod sections;
 pub mod sprites;
+pub mod text;
 pub mod units;
 pub mod video;
