@@ -231,13 +231,19 @@ impl State {
             vfs: &mut self.vfs,
             last_error: &mut self.last_error,
             notices: &mut self.notices,
+            ini: &mut self.ini,
         };
-        rl_host::Services { heap: &mut self.heap, ini: &mut self.ini, win32: Box::new(win32) }
+        rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
     }
 
     /// The Win32 imports over this machine's state.
     pub fn win32(&mut self) -> rl_host::win32::Imports<'_> {
-        rl_host::win32::Imports { vfs: &mut self.vfs, last_error: &mut self.last_error, notices: &mut self.notices }
+        rl_host::win32::Imports {
+            vfs: &mut self.vfs,
+            last_error: &mut self.last_error,
+            notices: &mut self.notices,
+            ini: &mut self.ini,
+        }
     }
 
     pub fn new_handle(&mut self) -> u32 {

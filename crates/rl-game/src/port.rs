@@ -211,6 +211,11 @@ pub trait Backend: Mem {
     fn host_rd_bytes(&self, addr: u32, out: &mut [u8]) {
         self.rd_bytes(addr, out);
     }
+    /// Guest memory written on behalf of an import (a string it returns). The capture does not
+    /// see host writes either.
+    fn host_wr_bytes(&mut self, addr: u32, data: &[u8]) {
+        self.wr_bytes(addr, data);
+    }
 }
 
 /// The context of a running port.
@@ -248,6 +253,12 @@ impl<'a> Ctx<'a> {
             s.push(b[0] as char);
         }
         s
+    }
+
+    /// Writes `data` at `addr` as an import does (`GetPrivateProfileStringA`'s buffer). Ports use
+    /// this, not [`Mem::wr_bytes`], for what the original's import wrote.
+    pub fn host_wr_bytes(&mut self, addr: u32, data: &[u8]) {
+        self.backend.host_wr_bytes(addr, data);
     }
 
     /// The entry ESP of the running port (pointing at the return address). A variadic port finds
@@ -460,8 +471,13 @@ pub mod testing {
         fn host(&mut self) -> rl_host::Services<'_> {
             let d = std::env::temp_dir();
             let vfs = self.vfs.get_or_insert_with(|| rl_host::vfs::Vfs::new(d.clone(), d.clone(), d));
-            let win32 = rl_host::win32::Imports { vfs, last_error: &mut self.last_error, notices: &mut self.notices };
-            rl_host::Services { heap: &mut self.heap, ini: &mut self.ini, win32: Box::new(win32) }
+            let win32 = rl_host::win32::Imports {
+                vfs,
+                last_error: &mut self.last_error,
+                notices: &mut self.notices,
+                ini: &mut self.ini,
+            };
+            rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
         }
         fn rules(&self) -> Rules {
             Rules::default()
@@ -517,8 +533,13 @@ mod tests {
         fn host(&mut self) -> rl_host::Services<'_> {
             let d = std::env::temp_dir();
             let vfs = self.vfs.get_or_insert_with(|| rl_host::vfs::Vfs::new(d.clone(), d.clone(), d));
-            let win32 = rl_host::win32::Imports { vfs, last_error: &mut self.last_error, notices: &mut self.notices };
-            rl_host::Services { heap: &mut self.heap, ini: &mut self.ini, win32: Box::new(win32) }
+            let win32 = rl_host::win32::Imports {
+                vfs,
+                last_error: &mut self.last_error,
+                notices: &mut self.notices,
+                ini: &mut self.ini,
+            };
+            rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
         }
         fn rules(&self) -> Rules {
             Rules::default()

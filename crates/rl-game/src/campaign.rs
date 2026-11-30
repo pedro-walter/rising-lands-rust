@@ -1,7 +1,9 @@
 //! Campaign progress.
 
 use crate::layout::CAMPAIGN_MISSION;
-use crate::port::{Ctx, port};
+use crate::layout::misc::*;
+use crate::layout::objectives::RIVALS_IN_ZONE;
+use crate::port::{Ctx, Mem, port};
 use rl_mem::x86::flags;
 
 /// The current campaign mission ([`CAMPAIGN_MISSION`]), zero-extended into AX. The original
@@ -9,6 +11,83 @@ use rl_mem::x86::flags;
 #[port(0x46c11a, abi = "-> ax, flags", check = 0x481c_9584)]
 pub fn mission(ctx: &mut Ctx) -> (u16, u32) {
     (CAMPAIGN_MISSION.get(ctx) as u16, flags::logic(0, 8))
+}
+
+/// Guest `0x46c084`: sets the campaign mission to 1.
+#[port(0x46c084, abi = "", check = 0x4dbf_9874)]
+pub fn start_campaign(ctx: &mut Ctx) {
+    CAMPAIGN_MISSION.set(ctx, 1);
+}
+
+/// Guest `0x46b2f7`: the address of the name of save slot `slot` (0x20 bytes per slot).
+#[port(0x46b2f7, abi = "eax=slot:u8 -> eax", check = 0xe2f0_abc1, clobbers = "eflags")]
+pub fn slot_name(_ctx: &mut Ctx, slot: u8) -> u32 {
+    SLOT_NAMES + slot as u32 * SLOT_NAME_STRIDE
+}
+
+/// Guest `0x46b305`: how many save slots there are, in AL.
+#[port(0x46b305, abi = "-> al", check = 0xe9a1_277c)]
+pub fn slot_count(_ctx: &mut Ctx) -> u8 {
+    SLOT_COUNT
+}
+
+/// Guest `0x46b308`: the pointer to the file name of save slot `slot`, from the table at
+/// [`SLOT_FILE_PTRS`] (not range-checked).
+#[port(0x46b308, abi = "eax=slot:u8 -> eax", check = 0xd7e0_b727, clobbers = "eflags")]
+pub fn slot_file(ctx: &mut Ctx, slot: u8) -> u32 {
+    ctx.rd32(SLOT_FILE_PTRS + slot as u32 * 4)
+}
+
+/// Appends the string at `src` to the string at `dst` (from its first NUL on).
+fn append(ctx: &mut Ctx, dst: u32, src: u32) {
+    let mut end = dst;
+    while ctx.rd8(end) != 0 {
+        end += 1;
+    }
+    copy(ctx, end, src);
+}
+
+/// Copies the string at `src`, with its NUL, to `dst`.
+fn copy(ctx: &mut Ctx, dst: u32, src: u32) {
+    let mut i = 0;
+    loop {
+        let b = ctx.rd8(src + i);
+        ctx.wr8(dst + i, b);
+        if b == 0 {
+            break;
+        }
+        i += 1;
+    }
+}
+
+/// Guest `0x46c1b8`: builds the map name of `mission` at `dest`: the prefix at [`MAP_NAME_PREFIX`]
+/// with the mission number as two digits at offset 0xc, then for missions 9 (the rival name for
+/// [`RIVALS_IN_ZONE`] rivals) and 10, 12 and 17 (the name of the clan 1-3 that likes clan 0 least,
+/// the first on a tie) the rival's name from [`RIVAL_NAME_PTRS`], then the suffix.
+#[port(0x46c1b8, abi = "eax=mission:u8, edx=dest:u32", check = 0xb7cb_cbfe, clobbers = "eax, edx, eflags")]
+pub fn map_name(ctx: &mut Ctx, mission: u8, dest: u32) {
+    copy(ctx, dest, MAP_NAME_PREFIX);
+    ctx.wr8(dest + 0xc, (mission / 10).wrapping_add(b'0'));
+    ctx.wr8(dest + 0xd, (mission % 10).wrapping_add(b'0'));
+    let rival = match mission {
+        9 => Some(RIVALS_IN_ZONE.get(ctx) as u32),
+        10 | 12 | 17 => {
+            let (mut lowest, mut clan) = (0x5a_i8, 1u32);
+            for c in 1..4u32 {
+                let a = crate::diplomacy::attitude(ctx, c as u8, 0) as i8;
+                if lowest > a {
+                    (lowest, clan) = (a, c);
+                }
+            }
+            Some(clan - 1)
+        }
+        _ => None,
+    };
+    if let Some(i) = rival {
+        let name = ctx.rd32(RIVAL_NAME_PTRS + i * 4);
+        append(ctx, dest, name);
+    }
+    append(ctx, dest, MAP_NAME_SUFFIX);
 }
 
 #[cfg(test)]
@@ -24,5 +103,48 @@ mod tests {
         let (ax, fl) = mission(&mut ctx);
         assert_eq!(ax, 0x00c3);
         assert_eq!(fl & 0x8d5, 0x44, "ZF and PF set, SF/CF/AF/OF clear");
+    }
+
+    fn put_str(ctx: &mut Ctx, at: u32, s: &str) {
+        for (i, b) in s.bytes().chain([0]).enumerate() {
+            ctx.wr8(at + i as u32, b);
+        }
+    }
+
+    #[test]
+    fn slots_and_the_campaign_start() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        assert_eq!(slot_name(&mut ctx, 3), 0x496fe8 + 0x60);
+        assert_eq!(slot_count(&mut ctx), 10);
+        ctx.wr32(SLOT_FILE_PTRS + 8, 0x1234);
+        assert_eq!(slot_file(&mut ctx, 2), 0x1234);
+        start_campaign(&mut ctx);
+        assert_eq!(CAMPAIGN_MISSION.get(&ctx), 1);
+    }
+
+    #[test]
+    fn map_names_carry_the_mission_number_and_a_rival_name() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        put_str(&mut ctx, MAP_NAME_PREFIX, "\\World\\Monde00");
+        put_str(&mut ctx, MAP_NAME_SUFFIX, ".dat");
+        for (i, n) in ["A", "B", "C", "D"].iter().enumerate() {
+            put_str(&mut ctx, 0x40_9000 + i as u32 * 8, n);
+            ctx.wr32(RIVAL_NAME_PTRS + i as u32 * 4, 0x40_9000 + i as u32 * 8);
+        }
+        let dest = 0x40_a000;
+        map_name(&mut ctx, 5, dest);
+        assert_eq!(ctx.host_cstr(dest), "\\World\\Monde05.dat");
+        RIVALS_IN_ZONE.set(&mut ctx, 2);
+        map_name(&mut ctx, 9, dest);
+        assert_eq!(ctx.host_cstr(dest), "\\World\\Monde09C.dat");
+        // Mission 12: the clan that likes clan 0 least (clan 2 here) names the map.
+        crate::layout::players::PLAYERS_PTR.set(&mut ctx, 0x40_6000);
+        for (clan, at) in [(1, 10), (2, -20), (3, -5)] {
+            crate::layout::players::player(&ctx, clan).set_attitude(&mut ctx, 0, at);
+        }
+        map_name(&mut ctx, 12, dest);
+        assert_eq!(ctx.host_cstr(dest), "\\World\\Monde12B.dat");
     }
 }

@@ -330,7 +330,6 @@ struct Replay {
     fpu: Fpu,
     fpu_set: bool,
     heap: rl_host::heap::Heap,
-    ini: rl_host::ini::IniCache,
     host: Vec<HostCall>,
     /// The original's host calls answered so far.
     host_taken: Vec<bool>,
@@ -342,16 +341,25 @@ pub struct Recorded<'a> {
     calls: &'a [HostCall],
     taken: &'a mut [bool],
     errors: &'a mut Vec<String>,
+    /// The memory the replay holds (the read set and what imports wrote), where the strings an
+    /// import wrote are looked up.
+    memory: &'a BTreeMap<u32, u8>,
 }
 
 impl Recorded<'_> {
     /// The next recorded call of `name` not answered yet: its EAX, after checking the arguments
     /// at the given indices.
     fn answer(&mut self, name: &str, args: &[(usize, u32)]) -> u32 {
+        self.answer_call(name, args)
+            .map_or(rl_host::win32::INVALID, |i| self.calls[i].eax.unwrap_or(rl_host::win32::INVALID))
+    }
+
+    /// As [`Recorded::answer`], but the index of the recorded call (`None`: there is none left).
+    fn answer_call(&mut self, name: &str, args: &[(usize, u32)]) -> Option<usize> {
         let i = (0..self.calls.len()).find(|&i| !self.taken[i] && self.calls[i].name == name);
         let Some(i) = i else {
             self.errors.push(format!("{name}: the original made no (further) call"));
-            return rl_host::win32::INVALID;
+            return None;
         };
         self.taken[i] = true;
         let c = &self.calls[i];
@@ -363,7 +371,7 @@ impl Recorded<'_> {
                 self.errors.push(format!("{name}: argument {k} is {v:#x}, the original passed {w:#x}"));
             }
         }
-        c.eax.unwrap_or(rl_host::win32::INVALID)
+        Some(i)
     }
 }
 
@@ -404,6 +412,26 @@ impl rl_host::win32::Win32 for Recorded<'_> {
     fn get_last_error(&mut self) -> u32 {
         self.answer("GetLastError", &[])
     }
+
+    fn get_private_profile_string(
+        &mut self,
+        _app: &str,
+        _key: &str,
+        _default: &str,
+        size: u32,
+        _file: &str,
+    ) -> (u32, Vec<u8>) {
+        let Some(i) = self.answer_call("GetPrivateProfileStringA", &[(4, size)]) else {
+            return (0, vec![0]);
+        };
+        // The capture does not see what the import wrote; the bytes the original read afterwards
+        // are in the read set, the others are left as zeros.
+        let (n, buffer) = (self.calls[i].eax.unwrap_or(0), self.calls[i].args.get(3).copied().unwrap_or(0));
+        let mut bytes: Vec<u8> =
+            (0..n).map(|k| self.memory.get(&buffer.wrapping_add(k)).copied().unwrap_or(0)).collect();
+        bytes.push(0);
+        (n, bytes)
+    }
 }
 
 impl Mem for Replay {
@@ -430,8 +458,13 @@ impl Mem for Replay {
 impl Backend for Replay {
     fn host(&mut self) -> rl_host::Services<'_> {
         self.host_used = true;
-        let win32 = Recorded { calls: &self.host, taken: &mut self.host_taken, errors: &mut self.host_errors };
-        rl_host::Services { heap: &mut self.heap, ini: &mut self.ini, win32: Box::new(win32) }
+        let win32 = Recorded {
+            calls: &self.host,
+            taken: &mut self.host_taken,
+            errors: &mut self.host_errors,
+            memory: &self.initial,
+        };
+        rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
     }
 
     fn rules(&self) -> Rules {
@@ -451,6 +484,16 @@ impl Backend for Replay {
         for (i, b) in out.iter_mut().enumerate() {
             let a = addr.wrapping_add(i as u32);
             *b = self.written.get(&a).or(self.initial.get(&a)).copied().unwrap_or(0);
+        }
+    }
+
+    /// An import's write is not the port's: like the original's, it is not in the write set, and
+    /// the port reads it back as an entry byte.
+    fn host_wr_bytes(&mut self, addr: u32, data: &[u8]) {
+        for (i, b) in data.iter().enumerate() {
+            let a = addr.wrapping_add(i as u32);
+            self.written.remove(&a);
+            self.initial.insert(a, *b);
         }
     }
 
@@ -503,7 +546,6 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         fpu: fx.fpu.map_or_else(Fpu::default, |f| f[0]),
         fpu_set: false,
         heap: Default::default(),
-        ini: Default::default(),
         host: fx.host.clone(),
         host_taken: vec![false; fx.host.len()],
         host_errors: Vec::new(),
@@ -599,7 +641,8 @@ mod tests {
             call("MessageBoxA", &[0, 0, 0, 0], None),
         ];
         let (mut taken, mut errors) = (vec![false; calls.len()], Vec::new());
-        let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors };
+        let memory = BTreeMap::new();
+        let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors, memory: &memory };
         assert_eq!(r.create_file("x", 0x8000_0000, 3, 3, 0x80), 0x110);
         assert_eq!(r.set_file_pointer(0x110, 4, 1), 4);
         assert_eq!(r.get_current_directory(0x104), (9, b"C:\\RISING\0".to_vec()));

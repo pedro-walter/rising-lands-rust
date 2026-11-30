@@ -14,8 +14,12 @@ view! {
     /// A player record, 0x14 bytes, in the table at [`PLAYERS_PTR`] ([`player`]). It is reset only
     /// when a new game starts. `docs/re/AI.md`.
     pub Player, stride 0x14 {
+        /// The clan number, set by `0x46d7f2`.
+        clan: u8 @ 0x0,
         /// [`CONTROLLER_NONE`], [`CONTROLLER_HUMAN`] or [`CONTROLLER_AI`].
         controller: u8 @ 0x1,
+        /// The multiplayer (DirectPlay) player id of a human clan; `0x46d6d6` sets it.
+        net_id: u32 @ 0x8,
         /// Bit `b` set: this clan counts clan `b` as an ally (one-sided). `0x46d838` reads the
         /// byte as the top byte of the dword at +3.
         ally_mask: u8 @ 0x6,
@@ -100,3 +104,14 @@ view! {
 pub const fn clan_flag(clan: u32, idx: u32) -> ClanFlag {
     ClanFlag::at(clan.wrapping_mul(CLAN_FLAGS).wrapping_add(idx))
 }
+
+/// Pointer to the saved copy of the players' alliance masks and attitudes (`0x46dee5` saves into
+/// it, `0x46df41` restores from it): a table of the same layout as [`PLAYERS_PTR`]'s.
+pub const SAVED_PLAYERS_PTR: Global<u32> = Global::new(0x5080ac);
+/// Hostile acts counted per clan pair: 5 dwords per clan `a` (stride 0x14), entry `b` of 4
+/// counts acts of `a` against `b` (`0x46d600`). `0x46d629` turns a pair with no acts into a grudge.
+pub const HOSTILE_ACTS: u32 = 0x508044;
+/// A table of 4 rows of 4 dwords at `0x5080b0` that `0x46da1e` tests for non-zero. Role *unverified*.
+pub const PAIR_FLAGS: u32 = 0x5080b0;
+/// The grudge event that `0x46d629` fires for a pair with no hostile act in 2000 ticks.
+pub const GRUDGE_QUIET: u32 = 0x13;

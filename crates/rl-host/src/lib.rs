@@ -12,7 +12,6 @@ pub mod win32;
 /// needs them (P4).
 pub struct Services<'a> {
     pub heap: &'a mut heap::Heap,
-    pub ini: &'a mut ini::IniCache,
     /// The Win32 imports, one method per import; files go through the VFS behind it
     /// ([`win32::Imports`]; a difftest answers from the original's recorded calls instead).
     pub win32: Box<dyn win32::Win32 + 'a>,

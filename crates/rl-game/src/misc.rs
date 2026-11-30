@@ -111,3 +111,9 @@ mod grid_tests;
 
 #[cfg(test)]
 mod small_tests;
+
+/// Guest `0x46937d`: the word at [`WORD_4E2F6C`] in AX.
+#[port(0x46937d, abi = "-> ax", check = 0x1d1a_e362)]
+pub fn word_4e2f6c(ctx: &mut Ctx) -> u16 {
+    WORD_4E2F6C.get(ctx)
+}

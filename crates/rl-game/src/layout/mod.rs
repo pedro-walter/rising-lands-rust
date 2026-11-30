@@ -10,9 +10,12 @@
 pub mod buildings;
 pub mod economy;
 pub mod map;
+pub mod messages;
 pub mod misc;
+pub mod multiplayer;
 pub mod objectives;
 pub mod players;
+pub mod projectiles;
 pub mod ranking;
 pub mod research;
 pub mod sections;

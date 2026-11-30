@@ -40,3 +40,20 @@ view! {
 }
 /// The highest slot index stored by `0x479c50`.
 pub const SLOT_MAX: Global<u16> = Global::new(0x50a9b8);
+
+/// A word read by `0x46937d`. Role *unverified*.
+pub const WORD_4E2F6C: Global<u16> = Global::new(0x4e2f6c);
+
+/// The save slot names, 0x20 bytes each (`SAVE_1`, ...), and the table of pointers to the save
+/// file names (`save1.sav`, ...): `0x46b2f7` and `0x46b308`.
+pub const SLOT_NAMES: u32 = 0x496fe8;
+pub const SLOT_NAME_STRIDE: u32 = 0x20;
+pub const SLOT_FILE_PTRS: u32 = 0x497128;
+/// The number of save slots `0x46b305` reports.
+pub const SLOT_COUNT: u8 = 10;
+/// The guest strings `0x46c1b8` builds a mission's map name from: the prefix (`\World\Monde00`;
+/// the two digits are overwritten with the mission number), the table of four rival name
+/// pointers and the suffix.
+pub const MAP_NAME_PREFIX: u32 = 0x494b27;
+pub const RIVAL_NAME_PTRS: u32 = 0x497154;
+pub const MAP_NAME_SUFFIX: u32 = 0x494b36;

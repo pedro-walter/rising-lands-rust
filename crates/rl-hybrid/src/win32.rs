@@ -360,8 +360,10 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         "GetPrivateProfileStringA" => {
             let (app, key, file) = (rd_cstr(uc, a[0]), rd_cstr(uc, a[1]), rd_cstr(uc, a[5]));
-            let v = profile_value(uc, &file, &app, &key).unwrap_or_else(|| rd_cstr(uc, a[2]));
-            wr_cstr(uc, a[3], &v, a[4] as usize) as u32
+            let default = rd_cstr(uc, a[2]);
+            let (n, bytes) = uc.get_data_mut().win32().get_private_profile_string(&app, &key, &default, a[4], &file);
+            wr_bytes(uc, a[3], &bytes);
+            n
         }
         // ---- files ----
         "GetDriveTypeA" => {

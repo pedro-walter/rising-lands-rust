@@ -462,3 +462,32 @@ pub fn footprint_value(ctx: &mut Ctx, i: u16) -> u16 {
 
 #[cfg(test)]
 mod port_tests;
+
+/// Guest `0x46b315`: resets the per-tile planes of the 256 by 256 map, a tile at a time: its
+/// class and flag bytes and the plane at [`PLANE_PTRS`] entry 8 to 11 to 0, the fog maps
+/// ([`FOG_MAPS`] entries 0 to 3) and the planes [`PLANE_PTRS`] 0 to 3 to 0x1f, and the aux byte
+/// to a random value of 0 to 3 (one RNG draw per tile). Then the 20 anchors of [`Footprint`] are
+/// cleared.
+#[port(0x46b315, abi = "", check = 0xd7cd_62ab, clobbers = "eax, eflags")]
+pub fn reset_planes(ctx: &mut Ctx) {
+    for tile in 0..0x10000u32 {
+        let class = TILE_CLASS_PTR.get(ctx);
+        ctx.wr8(class.wrapping_add(tile), 0);
+        let aux = (crate::rng::rand(ctx) & 3) as u8;
+        let ptr = TILE_AUX_PTR.get(ctx);
+        ctx.wr8(ptr.wrapping_add(tile), aux);
+        let ptr = TILE_FLAGS_PTR.get(ctx);
+        ctx.wr8(ptr.wrapping_add(tile), 0);
+        for k in 0..4 {
+            let ptr = PLANE_PTRS.get(ctx, 8 + k);
+            ctx.wr8(ptr.wrapping_add(tile), 0);
+            let ptr = FOG_MAPS.get(ctx, k);
+            ctx.wr8(ptr.wrapping_add(tile), 0x1f);
+            let ptr = PLANE_PTRS.get(ctx, k);
+            ctx.wr8(ptr.wrapping_add(tile), 0x1f);
+        }
+    }
+    for i in 0..Footprint::COUNT {
+        Footprint::at(i).set_anchor(ctx, 0);
+    }
+}

@@ -920,7 +920,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x469320,game,77,0x469320-0x46936d,16,0,1,,,0,,eax,0,eax,,0x4e2f40 0x4e2f6c,0x4e2f6c,,todo,P3-006,,,
 0x46936d,game,7,0x46936d-0x469374,7,0,1,,,0,,-> eax,0,,,0x4e2f40,,,todo,P3-006,,,
 0x469374,game,9,0x469374-0x46937d,10,0,1,,,0,,-,0,eax,,,0x4e2f6c,,todo,P3-006,,,
-0x46937d,game,7,0x46937d-0x469384,7,0,1,,,0,,-> eax,0,,,0x4e2f6c,,,wip,P3-007,,,
+0x46937d,game,7,0x46937d-0x469384,7,0,1,,,0,,-> eax,0,,,0x4e2f6c,,misc,verified,P3-007,misc_word_4e2f6c,misc::word_4e2f6c,reads a global word
 0x469384,game,20,0x469384-0x469398,10,0,0,,,0,,eax -> eax,0,,no-known-caller,0x4e2f6c,0x4e2f44,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x469398,game,6,0x469398-0x46939e,10,0,0,,,0,,eax,0,,no-known-caller,,0x4e2f70,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x46939e,game,45,0x469363-0x46936d 0x46939e-0x4693c1,14,0,0,,,0,,eax -> eax,0,,no-known-caller,0x4e2f40,0x4e2f40 0x4e2f44 0x4e2f6c,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -929,18 +929,18 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x4693e7,game,243,0x467f51-0x467f57 0x4693e7-0x4694d4,31,5,1,0x459454,,0,,-,0,eax,,0x49a016 0x4e2f40 0x4e2f44 0x4e2f6c 0x4e2f70 0x4e2f74 0x4e2f75 0x4e2f76,,,todo,,,,
 0x4694d4,game,195,0x4694d4-0x469597,66,4,1,0x46cb20 0x46cc70 0x46cdd2 0x46d7f2,,0,,-> eax,0,,,0x494ae5 0x4e03a0 0x4e3acc 0x4e3b14 0x4e5932,0x508041,,todo,,,,
 0x469597,game,59,0x469597-0x4695d2,19,4,1,0x46cbc6 0x46cc70 0x46cdd2,,0,,-> eax,0,,,0x4e03a0 0x4e3280 0x4e5911 0x4e5932,,,todo,,,,
-0x4695d2,game,65,0x4695d2-0x469613,21,0,1,,,0,,eax,0,eax,,0x4e3920 0x4e5932,0x4e5932,,wip,P3-007,,,
+0x4695d2,game,65,0x4695d2-0x469613,21,0,1,,,0,,eax,0,eax,,0x4e3920 0x4e5932,0x4e5932,multiplayer,ported,P3-007,lobby_move_cursor,multiplayer::move_cursor,unverified: no scenario reaches it; steps a list cursor up or down within a limit
 0x469613,game,209,0x467f51-0x467f57 0x469613-0x4696de,28,5,1,0x459454 0x45cacd,,0,,-,0,eax,,0x4e3920 0x4e3b14 0x4e5932,,,todo,,,,
 0x4696de,game,236,0x467f51-0x467f57 0x4696d6-0x4697bc,36,5,1,0x459454 0x45adf3,,0,,-,0,eax,,0x4e1778 0x4e39a4 0x4e39ac 0x508041,,,todo,,,,
 0x4697bc,game,337,0x467f50-0x467f57 0x4697bc-0x469906,44,6,1,0x43f14f 0x43f3b4 0x43f445 0x459454 0x45adf3 0x45cacd 0x46003b 0x469613 0x4696de,,0,,-,0,eax,,0x4e03a0 0x4e1774 0x4e177c 0x508f70,0x508f70,,todo,,,,
-0x469908,game,67,0x469908-0x46994b,16,0,4,,,0,,-,0,eax,,,0x4e7754 0x507d54 0x507d56 0x507d58 0x507d59,,wip,P3-007,,,
-0x46994b,game,570,0x46994b-0x469b85,75,0,14,,,0,GetPrivateProfileStringA,"eax, edx",0,eax edx,import,0x494aec 0x494aed 0x494af7 0x494af8 0x4e7754 0x507d54 0x507d56 0x507d58 0x509094 0x5231b0,0x4e7754 0x4e7756 0x4e7858 0x507d56 0x507d58,,wip,P3-007,,,
-0x469b85,game,42,0x469b85-0x469baf,9,0,2,,,0,,-,0,eax,,0x507d54,0x507d54 0x507d58,,wip,P3-007,,,
+0x469908,game,67,0x469908-0x46994b,16,0,4,,,0,,-,0,eax,,,0x4e7754 0x507d54 0x507d56 0x507d58 0x507d59,messages,verified,P3-007,messages_clear,messages::clear,empties the on-screen message queue
+0x46994b,game,570,0x46994b-0x469b85,75,0,14,,,0,GetPrivateProfileStringA,"eax, edx",0,eax edx,import,0x494aec 0x494aed 0x494af7 0x494af8 0x4e7754 0x507d54 0x507d56 0x507d58 0x509094 0x5231b0,0x4e7754 0x4e7756 0x4e7858 0x507d56 0x507d58,messages,verified,P3-007,messages_push,messages::push,queues a message; texts come from the INI text file
+0x469b85,game,42,0x469b85-0x469baf,9,0,2,,,0,,-,0,eax,,0x507d54,0x507d54 0x507d58,messages,ported,P3-007,messages_pop,messages::pop,unverified: no scenario reaches it; drops the oldest message
 0x469baf,game,54,0x469baf-0x469be5,11,17,1,0x4580d4,,0,,-,0,eax,,0x4e7754 0x507d54,,,todo,,,,
 0x469be5,game,78,0x469be5-0x469c33,20,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4e7754 0x4e7756 0x507d54 0x507d56,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x469c33,game,17,0x469c33-0x469c44,7,0,1,,,0,,-> eax,0,,,0x507d54 0x507d56,,,wip,P3-007,,,
+0x469c33,game,17,0x469c33-0x469c44,7,0,1,,,0,,-> eax,0,,,0x507d54 0x507d56,,messages,verified,P3-007,messages_pending,messages::pending,is a message queued
 0x469c44,game,394,0x469c44-0x469dce,25,5,1,0x459454 0x45b247 0x471830,,0,,-,0,eax,,0x4e7754 0x4e7856 0x4e7857 0x4e7858 0x507d54 0x507d56 0x508724 0x508726 0x508f80 0x508f8d 0x508f90,,,todo,,,,
-0x469dce,game,98,0x469dce-0x469e30,19,0,1,,,0,,-,0,eax,,0x4e7858 0x507d54 0x507d56,0x4e7858 0x507d54 0x507d58,,wip,P3-007,,,
+0x469dce,game,98,0x469dce-0x469e30,19,0,1,,,0,,-,0,eax,,0x4e7858 0x507d54 0x507d56,0x4e7858 0x507d54 0x507d58,messages,verified,P3-007,messages_age,messages::age,"counts the oldest message down, dropping it at 0"
 0x469e30,game,63,0x469e30-0x469e6f,15,18,1,0x458476,,0,,-,0,eax,,0x4e7754 0x507d54 0x507d56 0x507d58,,,todo,,,,
 0x469e6f,game,63,0x469e6f-0x469eae,15,19,1,0x458461,,0,,-,0,eax,,0x4e7754 0x507d54 0x507d56 0x507d58,,,todo,,,,
 0x469eae,game,79,0x469eae-0x469efd,28,0,0,,,0,,eax -> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -948,13 +948,13 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x469f36,game,50,0x469f36-0x469f68,11,3,1,0x48c3b0,,0,,"eax, ebx, stack0",0,eax edx ebx,unbalanced-ret,0x496fe0 0x496fe2 0x507d60 0x507d64,,,retired,,,,"fragment (P2-02: shared code reached only by jumps, part of its callers)"
 0x469f68,game,149,0x469f68-0x469ffd,15,4,1,0x467ea6 0x469f36 0x48c3b0,,0,,-,0,eax,,0x496fe0 0x496fe2 0x507d5c,0x507d5c 0x507d60 0x507d64,,todo,,,,
 0x469ffd,game,30,0x469ffd-0x46a01b,10,1,1,0x467ecb,,0,,-,0,eax,import,0x507d5c 0x507d60 0x507d64,,,todo,,,,
-0x46a01b,game,387,0x46a01b-0x46a19e,30,0,3,,,0,,-,0,eax,,0x496fe0 0x496fe2 0x497168 0x49716a 0x507d68 0x507d6a 0x508720 0x508722 0x508724 0x508726 0x508f8d 0x508f90,0x507d68 0x507d6a 0x508720 0x508722,,wip,P3-007,,,
+0x46a01b,game,387,0x46a01b-0x46a19e,30,0,3,,,0,,-,0,eax,,0x496fe0 0x496fe2 0x497168 0x49716a 0x507d68 0x507d6a 0x508720 0x508722 0x508724 0x508726 0x508f8d 0x508f90,0x507d68 0x507d6a 0x508720 0x508722,minimap,verified,P3-007,minimap_clamp,minimap::clamp,keeps the overlay and view origin inside their limits
 0x46a19e,game,57,0x46a19e-0x46a1d7,20,1,1,0x46a01b,,0,,"eax, edx",0,eax edx,,0x507d6c 0x507d6e,0x507d68 0x507d6a,,todo,,,,
-0x46a1d7,game,33,0x46a1d7-0x46a1f8,13,0,1,,,0,,"eax, edx",0,eax,,0x507d68 0x507d6a,0x507d6c 0x507d6e,,wip,P3-007,,,
-0x46a1f8,game,22,0x46a1f8-0x46a20e,11,0,3,,,0,,"eax, edx",0,eax,,0x507d68 0x507d6a,,,wip,P3-007,,,
-0x46a20e,game,22,0x46a20e-0x46a224,11,0,1,,,0,,"eax, edx",0,eax,,0x496fe0 0x496fe2,,,wip,P3-007,,,
-0x46a224,game,79,0x46a224-0x46a273,10,0,1,,,0,,"eax, edx -> eax",0,edx,,0x496fe0 0x496fe2 0x497168 0x49716a,,,wip,P3-007,,,
-0x46a273,game,246,0x46a273-0x46a369,32,0,1,,,0,,"eax, edx, ebx, ecx",0,eax edx ebx,,0x496fe0 0x496fe2 0x497168 0x49716a 0x508724 0x508726,,,wip,P3-007,,,
+0x46a1d7,game,33,0x46a1d7-0x46a1f8,13,0,1,,,0,,"eax, edx",0,eax,,0x507d68 0x507d6a,0x507d6c 0x507d6e,minimap,ported,P3-007,minimap_set_relative,minimap::set_relative,unverified: no scenario reaches it; overlay position minus a point
+0x46a1f8,game,22,0x46a1f8-0x46a20e,11,0,3,,,0,,"eax, edx",0,eax,,0x507d68 0x507d6a,,minimap,verified,P3-007,minimap_position,minimap::position,writes the overlay position out
+0x46a20e,game,22,0x46a20e-0x46a224,11,0,1,,,0,,"eax, edx",0,eax,,0x496fe0 0x496fe2,,minimap,verified,P3-007,minimap_size,minimap::size,writes the overlay size out
+0x46a224,game,79,0x46a224-0x46a273,10,0,1,,,0,,"eax, edx -> eax",0,edx,,0x496fe0 0x496fe2 0x497168 0x49716a,,minimap,ported,P3-007,minimap_tile_at,minimap::tile_at,unverified: no scenario reaches it; map tile under an overlay point
+0x46a273,game,246,0x46a273-0x46a369,32,0,1,,,0,,"eax, edx, ebx, ecx",0,eax edx ebx,,0x496fe0 0x496fe2 0x497168 0x49716a 0x508724 0x508726,,minimap,ported,P3-007,minimap_centre_on,minimap::centre_on,unverified: no scenario reaches it; view origin that centres the view on an overlay point
 0x46a388,game,900,0x46a388-0x46a70c,192,1,17,0x46003b 0x4765f4 0x4766f0 0x476951,,0,,"eax, edx, ebx",0,eax edx ebx,,0x496fe0 0x496fe2 0x497168 0x49716a 0x4e24b4 0x507d5c 0x507d60 0x507d64 0x508041,,,todo,,,,
 0x46a70c,game,412,0x46a198-0x46a19e 0x46a70c-0x46a8a2,43,4,1,0x45c912,,0,,-,0,eax,,0x496fe0 0x496fe2 0x497168 0x49716a 0x507d5c 0x507d68 0x507d6a 0x508720 0x508722 0x508724 0x508726 0x508f70,,,todo,,,,
 0x46a8a4,game,44,0x46a8a4-0x46a8d0,22,20,0,0x458420 0x45844c 0x458461 0x48c3b0,,0,,"eax, edx, ebx -> eax",0,edx,no-known-caller,0x494b00,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -975,10 +975,10 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x46b119,game,226,0x46b119-0x46b1fb,47,18,1,0x441fff 0x458476,,0,,-,0,eax,,0x4e1924 0x4e19a0,,,todo,,,,
 0x46b1fb,game,87,0x46b1fb-0x46b252,28,19,0,0x458461,,0,,-> eax,0,,no-known-caller,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x46b252,game,165,0x46b252-0x46b2f7,42,18,0,0x41a735 0x458476,,0,,-> eax,0,,no-known-caller,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x46b2f7,game,14,0x46b2f7-0x46b305,9,0,1,,,0,,eax -> eax,0,,,0x496fe8,,,wip,P3-007,,,
-0x46b305,game,3,0x46b305-0x46b308,7,0,1,,,0,,-> eax,0,,,,,,wip,P3-007,,,
-0x46b308,game,13,0x46b308-0x46b315,9,0,1,,,0,,eax -> eax,0,,,0x497128,,,wip,P3-007,,,
-0x46b315,game,122,0x46b315-0x46b38f,40,1,5,0x4704dc,,0,,-,0,eax,,0x507d74 0x507d78 0x507d88 0x507d98 0x507da8 0x507dac,0x509950,,wip,P3-007,,,
+0x46b2f7,game,14,0x46b2f7-0x46b305,9,0,1,,,0,,eax -> eax,0,,,0x496fe8,,campaign,verified,P3-007,campaign_slot_name,campaign::slot_name,address of the name of a save slot
+0x46b305,game,3,0x46b305-0x46b308,7,0,1,,,0,,-> eax,0,,,,,campaign,verified,P3-007,campaign_slot_count,campaign::slot_count,number of save slots (10)
+0x46b308,game,13,0x46b308-0x46b315,9,0,1,,,0,,eax -> eax,0,,,0x497128,,campaign,verified,P3-007,campaign_slot_file,campaign::slot_file,pointer to the file name of a save slot
+0x46b315,game,122,0x46b315-0x46b38f,40,1,5,0x4704dc,,0,,-,0,eax,,0x507d74 0x507d78 0x507d88 0x507d98 0x507da8 0x507dac,0x509950,map,verified,P3-007,map_reset_planes,map::reset_planes,"resets the per-tile planes, random aux byte per tile"
 0x46b38f,game,205,0x46b38f-0x46b45c,38,2,1,0x467ea6 0x46b315,,0,,-,0,eax,,0x507d70 0x507d74 0x507da8 0x507dac,0x507d70 0x507d74 0x507d88 0x507d98 0x507da8 0x507dac 0x507db0 0x509950,,todo,,,,
 0x46b45c,game,194,0x46b45c-0x46b517 0x46bc2f-0x46bc36,41,1,1,0x467ecb,,0,,-,0,eax,,0x507d70 0x507d74 0x507d78 0x507d88 0x507d98 0x507da8 0x507dac 0x507db0,,,todo,,,,
 0x46b517,game,104,0x46b517-0x46b57f,27,1,1,0x4749f2,,0,,-,0,eax,,,0x4dfad4 0x4e1934,,todo,,,,
@@ -990,27 +990,27 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x46bb3b,game,251,0x46bb3b-0x46bc36,87,20,1,0x458420 0x45844c 0x458461 0x45848b 0x478a3b 0x48cfbb,,0,,-,0,eax,,0x494b06 0x494b09 0x496fe8 0x497128,,,todo,,,,
 0x46bc36,game,278,0x46bc2f-0x46bd45,98,11,1,0x478a3b 0x48cfbb 0x48d39f 0x48d446,,0,,eax,0,eax,,0x494b17 0x494b1e 0x496fe4 0x496fe8,,,todo,,,,
 0x46bd45,game,840,0x46bc2d-0x46bc36 0x46bd45-0x46c084,191,20,1,0x41a735 0x43e38f 0x4414d7 0x441fef 0x458420 0x45844c 0x458461 0x458476 0x45848b 0x458bc0 0x469e30 0x46ab45 0x46b119 0x46bc36 0x46dea1 0x46dfe2 0x470aa9 0x47465f 0x478a3b 0x47c0c3 0x47fbab 0x48cfbb,,0,,eax,0,eax,,0x494b06 0x494b09 0x494b23 0x496fe4 0x496fe8 0x497128 0x497150 0x497168 0x49716a 0x49a0c8 0x4dfad4 0x4e1934 0x4e19bc 0x4e2ea8 0x507d68 0x507d6a 0x508720 0x508722 0x508f7c 0x508f80 0x508f84 0x50d99c,,,todo,,,,
-0x46c084,game,8,0x46c084-0x46c08c,8,0,1,,,0,,-,0,,,,0x496fe4,,wip,P3-007,,,
+0x46c084,game,8,0x46c084-0x46c08c,8,0,1,,,0,,-,0,,,,0x496fe4,campaign,verified,P3-007,campaign_start,campaign::start_campaign,sets the campaign mission to 1
 0x46c08c,game,142,0x46c08c-0x46c11a,52,20,1,0x458430 0x46c1b8,,0,,-> eax,0,,,0x496fe4 0x509594,0x496fe4,,todo,,,,
 0x46c11a,game,8,0x46c11a-0x46c122,7,0,15,,,0,,-> eax,0,,,0x496fe4,,campaign,verified,P2-05,campaign_mission,campaign::mission,current campaign mission (0x496fe4) in AX
 0x46c122,game,153,0x46b6f5-0x46b6f8 0x46c122-0x46c1b8,56,5,2,0x419e97 0x41a5b8 0x41a735 0x41c4ac 0x41cc70 0x441fff 0x4465bf 0x4475ef 0x456fa6,,0,,edi,0,eax,,,,,todo,,,,
-0x46c1b8,game,279,0x46c1b8-0x46c2cf,99,1,2,0x46dc6c,,0,,"eax, edx",0,eax edx,,0x494b27 0x494b36 0x497154 0x4e1d85,,,wip,P3-007,,,builds the name
+0x46c1b8,game,279,0x46c1b8-0x46c2cf,99,1,2,0x46dc6c,,0,,"eax, edx",0,eax edx,,0x494b27 0x494b36 0x497154 0x4e1d85,,campaign,verified,P3-007,campaign_map_name,campaign::map_name,"builds the map name of a mission, with a rival name for some"
 0x46c2cf,game,794,0x46bc30-0x46bc36 0x46c2cf-0x46c5e3,194,20,1,0x419112 0x41a75c 0x42ee1c 0x441459 0x441623 0x441659 0x441b6c 0x458420 0x45844c 0x458461 0x45848b 0x458b05 0x45e88f 0x46027c 0x46799c 0x469908 0x469f00 0x46acbf 0x46b315 0x46c122 0x46c1b8 0x46df41 0x46e00a 0x47534a 0x47ac30 0x47bcc7 0x47c04a 0x47c24d 0x47c30f 0x47c404 0x47f36e,,0,,-,0,eax,,0x494b3b 0x496fe4 0x497168 0x49716a 0x49a0c8 0x507d70 0x507d74 0x507da8 0x507dac 0x508041 0x508720 0x508722 0x509594,0x4e1a38 0x4e1a3a,,todo,,,,"the savegame loader `FUN_0046b88d` is a different layout: `""SAV""`+version digit"
 0x46c5e3,game,969,0x46bc2f-0x46bc36 0x46c5e3-0x46c9a5,246,20,2,0x419112 0x41a75c 0x42c3b0 0x42ee1c 0x441459 0x441470 0x441659 0x441b6c 0x458420 0x45844c 0x458461 0x45848b 0x458b05 0x45e88f 0x46027c 0x46799c 0x469908 0x469f00 0x46acbf 0x46b315 0x46c122 0x46e00a 0x470b46 0x4714f0 0x47150f 0x4716fe 0x4749f2 0x47534a 0x47ac30 0x47bcc7 0x47c04a 0x47c24d 0x47c30f 0x47c404 0x47f36e 0x48d561,,0,,eax,0,eax,,0x494b3e 0x494b43 0x494b4b 0x496fe4 0x497168 0x49716a 0x49a0c8 0x507d70 0x507d74 0x507da8 0x507dac 0x508041 0x508720 0x508722 0x509494 0x509594,0x496fe4 0x4dfad4 0x4e1934 0x4e1a38 0x4e1a3a,,todo,,,,
-0x46c9a8,game,3,0x46c9a8-0x46c9ab,7,0,1,,,0,,-> eax,0,,,,,,wip,P3-007,,,
-0x46c9ac,game,39,0x46c9ac-0x46c9d3,15,0,1,,,0,#2,"eax, edx, ebx, ecx, stack0",0,eax edx ebx ecx,import unbalanced-ret,0x507e58,0x507e58,,wip,P3-007,,,
-0x46c9d3,game,139,0x46c9d3-0x46ca5e,29,0,1,,0x46ca2a:?=? 0x46ca39:?=?,0,#1,eax -> eax,0,,import unknown-callee,0x49598c 0x507db4 0x507db8 0x507e58,0x507e64 0x508034,,wip,P3-007,,,
+0x46c9a8,game,3,0x46c9a8-0x46c9ab,7,0,1,,,0,,-> eax,0,,,,,multiplayer,verified,P3-007,multiplayer_no_error,multiplayer::no_error,stub returning 0
+0x46c9ac,game,39,0x46c9ac-0x46c9d3,15,0,1,,,0,#2,"eax, edx, ebx, ecx, stack0",0,eax edx ebx ecx,import unbalanced-ret,0x507e58,0x507e58,,todo,P3-007,,,DirectPlay import/callback needs a host service (P4); not ported
+0x46c9d3,game,139,0x46c9d3-0x46ca5e,29,0,1,,0x46ca2a:?=? 0x46ca39:?=?,0,#1,eax -> eax,0,,import unknown-callee,0x49598c 0x507db4 0x507db8 0x507e58,0x507e64 0x508034,,todo,P3-007,,,DirectPlay import/callback needs a host service (P4); not ported
 0x46ca5e,game,194,0x46ca5e-0x46cb20,46,3,1,0x48c3b0,0x46caae:?=? 0x46cb04:?=?,0,,"eax, edx",0,eax edx,unknown-callee,0x495a0c 0x507db4 0x507e18 0x507e5c 0x507e60,0x507e5c 0x507e60,,todo,,,,
 0x46cb20,game,166,0x46cb20-0x46cbc6,41,3,1,0x48c3b0 0x48d5a8,0x46cb73:?=?,0,,eax -> eax,0,,unknown-callee,0x495a0c 0x507db4 0x507e6c 0x507e7c,0x507f00 0x508038,,todo,,,,
 0x46cbc6,game,179,0x46cb17-0x46cb20 0x46cbc6-0x46cc70,45,3,1,0x48c3b0 0x48d5a8,0x46cc19:?=?,0,,"eax, edx -> eax",0,edx,unknown-callee,0x495a0c 0x507db4 0x507e18 0x507e6c 0x507e7c,0x508038,,todo,,,,
 0x46cc70,game,319,0x46cbc0-0x46cbc6 0x46cc70-0x46cda9,68,3,2,0x48c3b0 0x48d5a8,0x46ccc3:?=? 0x46cd52:?=? 0x46cd8d:?=?,0,,eax -> eax,0,,unknown-callee,0x495a0c 0x507db4 0x507e6c 0x507f04,0x507e60 0x507e68 0x507efc 0x508024 0x50803c,,todo,,,,
-0x46cda9,game,41,0x46cda9-0x46cdd2,20,0,2,,,0,,eax,0,eax,,0x507e7c 0x507efc,,,wip,P3-007,,,
+0x46cda9,game,41,0x46cda9-0x46cdd2,20,0,2,,,0,,eax,0,eax,,0x507e7c 0x507efc,,multiplayer,ported,P3-007,multiplayer_copy_session,multiplayer::copy_session,"unverified: no scenario reaches it; copies the session block, or 0xcafe0000 without remote players"
 0x46cdd2,game,142,0x46cdd2-0x46ce60,32,3,3,0x48c3b0,0x46cded:?=? 0x46ce0a:?=?,0,,-,0,eax,unknown-callee,0x507db4 0x507e68 0x507e6c 0x507e7c 0x508024 0x508038 0x50803c,0x508038 0x50803c,,todo,,,,
 0x46ce60,game,50,0x46ce5a-0x46ce8c,13,4,1,0x46cdd2,0x46ce7b:?=?,0,,-,0,eax,unknown-callee,0x507db4 0x508034,0x507db4 0x508034,,todo,,,,
 0x46ce8c,game,601,0x46ce8c-0x46d0e5,155,3,2,0x48c3b0 0x48d5a8,0x46cead:?=?,0,,"eax, edx, ebx, edi -> eax",0,edx ebx,unknown-callee,0x507db4 0x507efc 0x507f04 0x508004 0x508024,0x507efc 0x507f00 0x508004 0x508014 0x508024,,todo,,,,
-0x46d0e5,game,84,0x46d0e5-0x46d139,25,0,3,,0x46d130:?=?,0,,"eax, edx, ebx",0,eax edx ebx,unknown-callee,0x507db4 0x507e68 0x507efc 0x508004 0x508024,,,wip,P3-007,,,
+0x46d0e5,game,84,0x46d0e5-0x46d139,25,0,3,,0x46d130:?=?,0,,"eax, edx, ebx",0,eax edx ebx,unknown-callee,0x507db4 0x507e68 0x507efc 0x508004 0x508024,,multiplayer,ported,P3-007,multiplayer_send,multiplayer::send,unverified: no scenario reaches it; DirectPlay vtable call 0x68 for the remote player with an id
 0x46d139,game,419,0x46cbbf-0x46cbc6 0x46d139-0x46d2d5,105,3,0,0x48c3b0 0x48d5a8,,0,,eax -> eax,0,,no-known-caller,0x507efc 0x507f04 0x508004 0x508024,0x507efc 0x507f00 0x508004 0x508014 0x508024,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x46d2d5,game,54,0x46d2d5-0x46d30b,17,0,1,,,0,,-> eax,0,,,0x507e68 0x507efc 0x508004 0x508024,,,wip,P3-007,,,
+0x46d2d5,game,54,0x46d2d5-0x46d30b,17,0,1,,,0,,-> eax,0,,,0x507e68 0x507efc 0x508004 0x508024,,multiplayer,ported,P3-007,multiplayer_local_remote_id,multiplayer::local_remote_id,unverified: no scenario reaches it; id of the remote player whose handle is the local id
 0x46d30b,game,46,0x46d30b-0x46d339,18,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507efc 0x508004 0x508024,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x46d339,game,51,0x46d339-0x46d36c,18,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507efc 0x508004 0x508024,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x46d36c,game,203,0x46cbbf-0x46cbc6 0x46d36c-0x46d430,67,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507efc 0x507f04 0x508004 0x508024,0x507efc,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -1018,23 +1018,23 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x46d49c,game,79,0x46d490-0x46d4df,12,3,0,0x48c3b0 0x48d5a8,,0,,"stack2, stack4 -> eax",20,edx ecx,no-known-caller,0x507e60,0x507e60,,todo,,,,
 0x46d4df,game,125,0x46d4df-0x46d55c,26,3,0,0x48c3b0 0x48d5a8,,0,,"stack0, stack2, stack3 -> eax",16,edx ecx,no-known-caller,0x507e18 0x507e5c,0x507e5c,,todo,,,,
 0x46d55c,game,164,0x46d55c-0x46d600,38,3,0,0x46c9a8 0x48c3b0 0x48d5a8,,0,,"stack0, stack1, stack4 -> eax",20,edx ecx,no-known-caller,0x507db8 0x507e58,0x507e58,,todo,,,,
-0x46d600,game,40,0x46d600-0x46d628,13,0,1,,,0,,"eax, edx",0,eax edx,,0x508044,0x508044,,wip,P3-007,,,
-0x46d628,game,1,0x46d628-0x46d629,7,0,1,,,0,,-,0,,,,,,wip,P3-007,,,
-0x46d629,game,122,0x46d629-0x46d6a3,33,2,1,0x475118,,0,,-,0,eax,,0x508044 0x508f7c,0x508044,,wip,P3-007,,,; hostile acts bump a counter through `FUN_0046d600
+0x46d600,game,40,0x46d600-0x46d628,13,0,1,,,0,,"eax, edx",0,eax edx,,0x508044,0x508044,players,verified,P3-007,players_count_hostile_act,players::count_hostile_act,counts a hostile act of one clan against another
+0x46d628,game,1,0x46d628-0x46d629,7,0,1,,,0,,-,0,,,,,players,verified,P3-007,players_nothing,players::stub,empty stub
+0x46d629,game,122,0x46d629-0x46d6a3,33,2,1,0x475118,,0,,-,0,eax,,0x508044 0x508f7c,0x508044,players,verified,P3-007,players_quiet_grudges,players::quiet_grudges,"every 2000 ticks, grudge for clan pairs without hostile acts"
 0x46d6a3,game,31,0x46d6a3-0x46d6c2,9,1,1,0x467ea6,,0,,-,0,eax,,,0x5080a8 0x5080ac,,todo,,,,
 0x46d6c2,game,20,0x46d6c2-0x46d6d6,9,1,1,0x467ecb,,0,,-,0,eax,import,0x5080a8 0x5080ac,,,todo,,,,
-0x46d6d6,game,28,0x46d6d6-0x46d6f2,10,0,1,,,0,,"eax, edx",0,eax edx,,0x5080a8,,,wip,P3-007,,,
+0x46d6d6,game,28,0x46d6d6-0x46d6f2,10,0,1,,,0,,"eax, edx",0,eax edx,,0x5080a8,,players,ported,P3-007,players_set_net_id,players::set_net_id,unverified: no scenario reaches it; stores the multiplayer id of a clan
 0x46d6f2,game,26,0x46d6f2-0x46d70c,9,0,0,,,0,,eax -> eax,0,,no-known-caller,0x5080a8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x46d70c,game,79,0x46d70c-0x46d75b,29,0,1,,,0,,eax -> eax,0,,,0x5080a8,,,wip,P3-007,,,
-0x46d75b,game,151,0x46d75b-0x46d7f2,39,0,1,,,0,,-> eax,0,,,0x4e39a4 0x4e3aac 0x5080a8,,,wip,P3-007,,,
-0x46d7f2,game,37,0x46d7f2-0x46d817,11,0,4,,,0,,"eax, edx",0,eax,,0x5080a8,,,wip,P3-007,,,
+0x46d70c,game,79,0x46d70c-0x46d75b,29,0,1,,,0,,eax -> eax,0,,,0x5080a8,,multiplayer,ported,P3-007,multiplayer_clan_of_net_id,multiplayer::clan_of_net_id,"unverified: no scenario reaches it; human clan with a given player id, or 0xff"
+0x46d75b,game,151,0x46d75b-0x46d7f2,39,0,1,,,0,,-> eax,0,,,0x4e39a4 0x4e3aac 0x5080a8,,multiplayer,ported,P3-007,multiplayer_first_free_human,multiplayer::first_free_human,"unverified: no scenario reaches it; first human clan whose id is not in the lobby list, or 0xff"
+0x46d7f2,game,37,0x46d7f2-0x46d817,11,0,4,,,0,,"eax, edx",0,eax,,0x5080a8,,players,verified,P3-007,players_init_record,players::init_record,sets the clan number and controller of a player record
 0x46d817,game,33,0x46d817-0x46d838,15,0,23,,,0,,eax -> eax,0,,,0x5080a8,,players,verified,P2-07,players_controller,players::controller_reg,controller byte of a clan; 2 (AI) for clans 4 and up
 0x46d838,game,63,0x46d838-0x46d877,16,0,25,,,0,,"eax, edx -> eax, edx",0,,,0x5080a8,,diplomacy,verified,P2-07,diplomacy_allied,diplomacy::allied_reg,bit b of the ally mask of a (one-sided); a == b is allied; clans above 4 are not
 0x46d877,game,84,0x46d877-0x46d8cb,17,1,2,0x46994b,,0,,"eax, edx",0,eax edx,,0x508041 0x5080a8,,,todo,,,,
 0x46d8cb,game,92,0x46d8cb-0x46d927,18,1,3,0x46994b,,0,,"eax, edx",0,eax edx,,0x508041 0x5080a8,,,todo,,,,
 0x46d927,game,225,0x46d927-0x46da08,31,2,1,0x46994b 0x475118,,0,,"eax, edx",0,eax edx,,0x508041 0x5080a8,,,todo,,,,and `FUN_00480d97` in the AI script
 0x46da08,game,22,0x46da08-0x46da1e,11,0,0,,,0,,"eax, edx, ebx -> eax",0,edx,no-known-caller,,0x5080b0,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x46da1e,game,29,0x46da1e-0x46da3b,9,0,2,,,0,,"eax, edx -> eax",0,,,0x5080b0,,,wip,P3-007,,,
+0x46da1e,game,29,0x46da1e-0x46da3b,9,0,2,,,0,,"eax, edx -> eax",0,,,0x5080b0,,players,verified,P3-007,players_pair_flag,players::pair_flag,is a dword of the 4x4 pair table non-zero
 0x46da3b,game,160,0x46da3b-0x46dadb,24,2,1,0x471830 0x475118,,0,,-,0,eax,,0x508041 0x5080b0,0x5080b0,,todo,,,,that AI likes you 25 less
 0x46dadb,game,401,0x46dadb-0x46dc6c,67,4,1,0x46994b 0x471830 0x47fc1b,,0,,"eax, edx",0,eax edx,,0x508041 0x5080a8,0x5080b0,,todo,,,,starts an
 0x46dc6c,game,36,0x46dc6c-0x46dc90,9,0,12,,,0,,"eax, edx -> eax",0,edx,,0x5080a8,,diplomacy,verified,P2-07,diplomacy_attitude,diplomacy::attitude_bits,attitude[a][b] zero-extended
@@ -1042,27 +1042,27 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x46dcb4,game,334,0x46dad5-0x46dadb 0x46dcb4-0x46ddfc,47,1,2,0x46994b,,0,,-,0,eax,,0x508041 0x5080a8 0x5080ac,0x508040 0x508041 0x5080b0,,todo,,,,"is blue = human, red, yellow, green = AI. The main tick (`FUN_0042c868`, case 0x12) loops over"
 0x46ddfc,game,170,0x46dad6-0x46dadb 0x46ddfc-0x46dea1,39,19,2,0x458461,,0,,eax,0,eax,,0x5080a8 0x5080ac 0x5080b0,,,todo,,,,Not tested in play
 0x46dea1,game,68,0x46dea1-0x46dee5,19,18,2,0x458476,,0,,-,0,eax,,0x5080a8 0x5080ac 0x5080b0,,,todo,,,,
-0x46dee5,game,97,0x46dad6-0x46dadb 0x46dee5-0x46df41,26,0,1,,,0,,-,0,eax,,0x5080a8 0x5080ac,,,wip,P3-007,,,
-0x46df41,game,97,0x46dad6-0x46dadb 0x46df41-0x46df9d,26,0,1,,,0,,-,0,eax,,0x5080a8 0x5080ac,,,wip,P3-007,,,"so both carry over, as the manual says (""alliances and goodwill are"
+0x46dee5,game,97,0x46dad6-0x46dadb 0x46dee5-0x46df41,26,0,1,,,0,,-,0,eax,,0x5080a8 0x5080ac,,players,ported,P3-007,players_save_diplomacy,players::save_diplomacy,unverified: no scenario reaches it; saves alliance masks and attitudes
+0x46df41,game,97,0x46dad6-0x46dadb 0x46df41-0x46df9d,26,0,1,,,0,,-,0,eax,,0x5080a8 0x5080ac,,players,verified,P3-007,players_restore_diplomacy,players::restore_diplomacy,restores alliance masks and attitudes
 0x46dfa0,game,16,0x46dfa0-0x46dfb0,8,1,1,0x467ea6,,0,,-,0,eax,,,0x5080f0,,todo,,,,
 0x46dfb0,game,10,0x46dfb0-0x46dfba,8,1,1,0x467ecb,,0,,-,0,eax,import,0x5080f0,,,todo,,,,
 0x46dfba,game,40,0x46dfba-0x46dfe2,14,19,1,0x458461,,0,,-,0,eax,,0x5080f0,,,todo,,,,
 0x46dfe2,game,40,0x46dfe2-0x46e00a,14,18,1,0x458476,,0,,-,0,eax,,0x5080f0,,,todo,,,,
-0x46e00a,game,34,0x46e00a-0x46e02c,12,0,4,,,0,,-,0,eax,,0x5080f0,,,wip,P3-007,,,
+0x46e00a,game,34,0x46e00a-0x46e02c,12,0,4,,,0,,-,0,eax,,0x5080f0,,projectiles,verified,P3-007,projectiles_clear_active,projectiles::clear_active,clears byte +2 of the 100 records
 0x46e02c,game,29,0x46e02c-0x46e049,10,0,0,,,0,,eax -> eax,0,,no-known-caller,0x5080f0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x46e049,game,316,0x46e049-0x46e17f 0x46fc09-0x46fc0f,62,0,1,,,0,,eax,0,eax,,,,,wip,P3-007,,,
+0x46e049,game,316,0x46e049-0x46e17f 0x46fc09-0x46fc0f,62,0,1,,,0,,eax,0,eax,,,,projectiles,verified,P3-007,projectiles_start_walk,projectiles::start_walk,sets up the straight walk of a record to its target tile
 0x46e17f,game,3,0x46e17f-0x46e182,7,0,0,,,0,,-> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x46e208,game,538,0x46e208-0x46e422,140,14,2,0x450874 0x46e049 0x474734 0x476851 0x476cb3,,0,,"eax, edx, ebx, ecx, stack0, stack1, stack2, stack3, stack4, stack5",24,eax edx ebx ecx,,0x5080f0,,,todo,,,,
 0x46e422,game,45,0x46e029-0x46e02c 0x46e422-0x46e44c,13,0,0,,,0,,-> eax,0,,no-known-caller,0x5080f0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x46e44c,game,126,0x46e44c-0x46e4ca,0,15,11,0x46e208,,0,,"eax, edx, ebx, ecx, stack0, stack1, stack4",20,eax edx ebx ecx,,0x5080f0,,,todo,,,,DECOMPILE FAILED
-0x46e4ca,game,98,0x46e4ca-0x46e52c,24,0,1,,,0,,eax,0,,,,,,wip,P3-007,,,
-0x46e52c,game,214,0x46e528-0x46e5fe,69,0,1,,,0,,eax,0,eax,,0x5080f0 0x508f7c,,,wip,P3-007,,,
+0x46e4ca,game,98,0x46e4ca-0x46e52c,24,0,1,,,0,,eax,0,,,,,projectiles,verified,P3-007,projectiles_step_walk,projectiles::step_walk,advances the walk of a record by one step
+0x46e52c,game,214,0x46e528-0x46e5fe,69,0,1,,,0,,eax,0,eax,,0x5080f0 0x508f7c,,projectiles,verified,P3-007,projectiles_step_frame,projectiles::step_frame,steps the animation counter of a record by its kind
 0x46e5fe,game,1274,0x46e5fe-0x46eaf8,91,14,1,0x450874,,0,,eax,0,eax,,,,,todo,,,,
 0x46eaf8,game,4368,0x46eaf8-0x46fc08,507,15,1,0x450874 0x46e208 0x46e4ca 0x46e5fe 0x4704dc 0x474734 0x47474f 0x475710 0x476e82 0x479555,,0,,eax,0,eax,,0x5080f0,0x4dfb44,,todo,,,,
 0x46fc08,game,7,0x46fc08-0x46fc0f,7,0,2,,,0,,"stack0, stack1, stack2, stack3, stack4",0,edx ebx ecx esi edi ebp,unbalanced-ret,,,,retired,,,,"fragment (P2-02: shared code reached only by jumps, part of its callers)"
 0x46fc0f,game,128,0x46eaf4-0x46eaf8 0x46fc0f-0x46fc8b,39,16,1,0x46e52c 0x46eaf8,,0,,-,0,eax,,0x5080f0,,,todo,,,,
 0x46fc8b,game,527,0x46fc8b-0x46fe9a,63,1,1,0x46fc08 0x4766f0 0x476951,,0,,eax -> eax,0,,,0x508041 0x5080f0 0x50871e 0x508720 0x508722 0x508724 0x508726,,,todo,,,,
-0x46fe9a,game,75,0x46fe9a-0x46fee5,12,0,1,,,0,,eax -> eax,0,,,0x5080f0,,,wip,P3-007,,,
+0x46fe9a,game,75,0x46fe9a-0x46fee5,12,0,1,,,0,,eax -> eax,0,,,0x5080f0,,projectiles,verified,P3-007,projectiles_tile_of,projectiles::tile_of,tile a record stands on
 0x46ff70,game,1385,0x46ff70-0x4704d9,112,2,1,0x45b247 0x45b796 0x45ba23 0x46fc08 0x476951,,0,,eax,0,eax,,0x508041 0x5080f0 0x508720 0x508722,,,todo,,,,
 0x4704dc,game,68,0x4704dc-0x470520,11,0,36,,,0,,-> eax,0,,,0x497164,0x497164,rng,verified,P2-05,rng_rand,rng::rand_with_flags,Park-Miller 16807 mod 2^31-1 on the seed at 0x497164; returns the new seed
 0x470520,game,7,0x470520-0x470527,10,0,1,,,0,,eax,0,eax,,,0x497164,rng,ported,P3-008,rng_bump_seed,rng::bump_seed,stores x+1 as the RNG seed

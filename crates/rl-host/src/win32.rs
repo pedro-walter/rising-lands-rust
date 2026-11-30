@@ -38,6 +38,17 @@ pub trait Win32 {
     fn get_file_type(&mut self, handle: u32) -> u32;
     /// `GetLastError()`.
     fn get_last_error(&mut self) -> u32;
+    /// `GetPrivateProfileStringA(app, key, default, buffer, size, file)`: the return value (the
+    /// string's length) and the bytes written at `buffer` (the value of `key` in section `app` of
+    /// `file`, or `default` when there is none; at most `size - 1` bytes and a NUL).
+    fn get_private_profile_string(
+        &mut self,
+        app: &str,
+        key: &str,
+        default: &str,
+        size: u32,
+        file: &str,
+    ) -> (u32, Vec<u8>);
 }
 
 /// Things the host shows or records after an import returns; the frontend drains them
@@ -62,6 +73,8 @@ pub struct Imports<'a> {
     /// What `GetLastError` returns (no import here sets it).
     pub last_error: &'a mut u32,
     pub notices: &'a mut Notices,
+    /// The parsed INI files behind `GetPrivateProfileString`.
+    pub ini: &'a mut crate::ini::IniCache,
 }
 
 /// `s` as a NUL-terminated string of at most `cap` bytes (truncated, the NUL always written),
@@ -140,6 +153,18 @@ impl Win32 for Imports<'_> {
     fn get_last_error(&mut self) -> u32 {
         *self.last_error
     }
+
+    fn get_private_profile_string(
+        &mut self,
+        app: &str,
+        key: &str,
+        default: &str,
+        size: u32,
+        file: &str,
+    ) -> (u32, Vec<u8>) {
+        let v = self.ini.value(self.vfs, file, app, key).unwrap_or_else(|| default.to_string());
+        c_string(&v, size as usize)
+    }
 }
 
 #[cfg(test)]
@@ -155,7 +180,13 @@ mod tests {
         std::fs::write(install.join("A.TXT"), b"0123456789").unwrap();
         let mut vfs = Vfs::new(install, dir.join("disc"), overlay);
         let (mut err, mut notices) = (5, Notices::default());
-        let mut w = Imports { vfs: &mut vfs, last_error: &mut err, notices: &mut notices };
+        let mut ini = crate::ini::IniCache::default();
+        let mut w = Imports { vfs: &mut vfs, last_error: &mut err, notices: &mut notices, ini: &mut ini };
+
+        std::fs::write(dir.join("install").join("T.INI"), "[TEXTE]\n0012=Hello\n").unwrap();
+        assert_eq!(w.get_private_profile_string("texte", "0012", "", 64, "t.ini"), (5, b"Hello\0".to_vec()));
+        assert_eq!(w.get_private_profile_string("texte", "0013", "dflt", 4, "t.ini"), (3, b"dfl\0".to_vec()));
+        assert_eq!(w.get_private_profile_string("texte", "0012", "x", 64, "none.ini"), (1, b"x\0".to_vec()));
 
         assert_eq!(w.get_current_directory(64), (9, b"C:\\RISING\0".to_vec()));
         assert_eq!(w.get_current_directory(4), (3, b"C:\\\0".to_vec()));

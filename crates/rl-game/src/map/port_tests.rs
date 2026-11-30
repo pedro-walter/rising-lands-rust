@@ -52,3 +52,33 @@ fn tile_class_and_aux_follow_the_claim() {
     claim_tile(&mut ctx, 0x0102, 0x01);
     assert_eq!(ctx.rd8(0x60_1102), 0x46, "a classed tile keeps its class");
 }
+
+#[test]
+fn resetting_the_planes_clears_and_fills_each_tile() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    let base = 0x60_0000u32;
+    TILE_CLASS_PTR.set(&mut ctx, base);
+    TILE_AUX_PTR.set(&mut ctx, base + 0x1_0000);
+    TILE_FLAGS_PTR.set(&mut ctx, base + 0x2_0000);
+    for k in 0..12 {
+        PLANE_PTRS.set(&mut ctx, k, base + 0x3_0000 + k * 0x1_0000);
+    }
+    for tile in [0u32, 0x1234, 0xffff] {
+        ctx.wr8(base + tile, 9);
+        ctx.wr8(base + 0x2_0000 + tile, 9);
+        ctx.wr8(base + 0x3_0000 + 8 * 0x1_0000 + tile, 9);
+        ctx.wr8(base + 0x3_0000 + tile, 0);
+    }
+    ctx.wr16(Footprint::at(3).addr, 0x777);
+    reset_planes(&mut ctx);
+    for tile in [0u32, 0x1234, 0xffff] {
+        assert_eq!(ctx.rd8(base + tile), 0);
+        assert_eq!(ctx.rd8(base + 0x2_0000 + tile), 0);
+        assert_eq!(ctx.rd8(base + 0x3_0000 + 8 * 0x1_0000 + tile), 0);
+        assert_eq!(ctx.rd8(base + 0x3_0000 + tile), 0x1f);
+        assert_eq!(ctx.rd8(base + 0x3_0000 + 5 * 0x1_0000 + tile), 0x1f);
+        assert!(ctx.rd8(base + 0x1_0000 + tile) < 4);
+    }
+    assert_eq!(Footprint::at(3).anchor(&ctx), 0);
+}

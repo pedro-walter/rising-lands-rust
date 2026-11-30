@@ -8,7 +8,7 @@ use crate::layout::video::*;
 use crate::port::{Ctx, Mem, Regs, port};
 
 /// Calls method `slot` of the COM object `obj` with `args` after the object pointer.
-fn com(ctx: &mut Ctx, obj: u32, slot: u32, args: &[u32]) -> u32 {
+pub(crate) fn com(ctx: &mut Ctx, obj: u32, slot: u32, args: &[u32]) -> u32 {
     let vtable = ctx.rd32(obj);
     let method = ctx.rd32(vtable.wrapping_add(slot));
     let mut stack = Vec::with_capacity(args.len() + 1);

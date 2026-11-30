@@ -106,3 +106,13 @@ pub const FOG_MAPS: Array<u32> = Array::new(0x507d88, 12);
 /// One byte per terrain image index below 0x2be (`0x4765f4`): the value returned for tiles of
 /// that image. Role *unverified*.
 pub const TERRAIN_IMAGE_VALUE: Array<u8> = Array::new(0x509694, 0x2be);
+
+/// The mini-map overlay: its size in pixels (`0x496fe0`, `0x496fe2`), its position (`0x507d68`,
+/// `0x507d6a`) and a position relative to a point (`0x507d6c`, `0x507d6e`, set by `0x46a1d7`).
+/// Roles inferred from the ports in [`crate::minimap`]; *unverified*.
+pub const MINIMAP_W: Global<u16> = Global::new(0x496fe0);
+pub const MINIMAP_H: Global<u16> = Global::new(0x496fe2);
+pub const MINIMAP_X: Global<u16> = Global::new(0x507d68);
+pub const MINIMAP_Y: Global<u16> = Global::new(0x507d6a);
+pub const MINIMAP_REL_X: Global<u16> = Global::new(0x507d6c);
+pub const MINIMAP_REL_Y: Global<u16> = Global::new(0x507d6e);
