@@ -31,3 +31,24 @@ fn distances() {
     assert_eq!(dist_sq_3d(&mut ctx, 0x60_0000, 0x60_0003), 9 + 16 + 36);
     assert_eq!(line_len(&mut ctx, 0x60_0010), 0);
 }
+
+#[test]
+fn slots_tables_and_idle() {
+    use crate::layout::misc::*;
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    set_slot(&mut ctx, 3, 1, 2, 3, 4);
+    assert_eq!((Slot::at(3).a(&ctx), Slot::at(3).d(&ctx)), (1, 4));
+    assert_eq!(SLOT_MAX.get(&ctx), 3);
+    set_slot(&mut ctx, 2, 5, 6, 7, 8);
+    assert_eq!(SLOT_MAX.get(&ctx), 3);
+    DWORD_TABLE_PTR.set(&mut ctx, 0x60_0000);
+    ctx.wr32(0x60_0008, 0xdead_beef);
+    assert_eq!(dword_table_get(&mut ctx, 2), 0xdead_beef);
+    idle_loop(&mut ctx);
+    assert_eq!(sum_of_squares(&mut ctx, 3, 4), 25);
+    ctx.wr8(0x60_0100, b'h');
+    ctx.wr8(0x60_0101, b'i');
+    ctx.wr8(0x60_0102, 10);
+    assert_eq!(line_len(&mut ctx, 0x60_0100), 2);
+}
