@@ -21,5 +21,6 @@ pub mod research;
 pub mod rng;
 pub mod rules;
 pub mod sections;
+pub mod sprites;
 pub mod units;
 pub mod video;

@@ -1,6 +1,6 @@
 addr,size,name,type,notes,source,refs
 0x495bc4,2,map_entry_count,u16,number of four-byte entries at map_entries_ptr,P3-001,r=1 w=0
-0x495bf8,2,terrain_markers,u8[2],"terrain byte values used by connection and adjacency scans; [1] also compared by 0x426799",P3-001,r=5 w=0
+0x495bf8,2,terrain_markers,u8[2],terrain byte values used by connection and adjacency scans; [1] also compared by 0x426799,P3-001,r=5 w=0
 0x495c04,0x188,building_sequence_tables,variable-length byte sequences,per-type sequence bases selected by 0x41ab5c,P3-001,r=1 w=0
 0x495d8c,,building_types,0x34 bytes per type,"+0 width u16, +2 height u16, +4 build time u16, +0xc/+0xe/+0x10 words",P3-001,r=9 w=0
 0x495d90,,building_build_time,u16 @ type*0x34,build progress target per building type,re/DEBUG.md,r=7 w=1
@@ -54,7 +54,7 @@ addr,size,name,type,notes,source,refs
 0x50844c,360,research_civil,30 x 12 bytes,,re/DEBUG.md,r=0 w=1
 0x5085b4,360,research_religion,30 x 12 bytes,,re/DEBUG.md,r=0 w=1
 0x50871c,4,discoveries_this_mission,u8[4],lab discoveries only (not thefts),re/AI.md,r=5 w=4
-0x508f6c,4,record_field,u32,dword copied from record+4 by 0x418590,P3-001,r=0 w=1
+0x508f6c,4,record_field,u32,"dword copied from record+4 by 0x418590; also the table of sprite record pointers, indexed from 1 (P3-005)",P3-001,r=0 w=1
 0x508f7c,4,tick_counter,u32,30 per second at 1x,re/DEBUG.md re/AI.md,r=53 w=3
 0x50a9d0,96,wave_timers,8 x 12 bytes,"tile, level mask, interval, current level, last time",re/AI.md,r=5 w=1
 0x50ae80,4,monster_queue_count,u32,capped at 16 (F04),re/AI.md,r=5 w=3
@@ -97,11 +97,11 @@ addr,size,name,type,notes,source,refs
 0x499048,10,crt_half_pi,f80,"pi/2 as an 80-bit value (the double, low significand bits zero); acos subtracts from it",crt/x87.rs,
 0x49946c,1,crt_soft_fpatan_flag,u8,"bit 0 set: fpatan in software (0x491494); 0 in every scenario, who sets it unverified",crt/x87.rs,
 0x496304,2,selected_unit,u16,"unit slot selected in the game view, 0xffff for none; unit setters clear it when they touch that unit",P3-004,
-0x4e0f36,1,selection_flag_a,u8,"cleared together with selected_unit (role unverified)",P3-004,
-0x4e0f37,1,selection_flag_b,u8,"cleared together with selected_unit (role unverified)",P3-004,
-0x4e0f3c,4,selection_value,u32,"cleared together with selected_unit (role unverified)",P3-004,
+0x4e0f36,1,selection_flag_a,u8,cleared together with selected_unit (role unverified),P3-004,
+0x4e0f37,1,selection_flag_b,u8,cleared together with selected_unit (role unverified),P3-004,
+0x4e0f3c,4,selection_value,u32,cleared together with selected_unit (role unverified),P3-004,
 0x4e1934,676,unit_kind_pair_flags,u8[26][26],"[unit type a][unit type b] flags, set to 1 by 0x44244d (role unverified)",P3-004,
-0x4e19b8,4,group_table,ptr,"pointer to four per-clan pointers to 0x68-byte group records indexed by unit type",P3-004,
+0x4e19b8,4,group_table,ptr,pointer to four per-clan pointers to 0x68-byte group records indexed by unit type,P3-004,
 0x4973ea,2,timer_divisor,u16,divisor of the periodic tick flag (0x475328),P3-008,
 0x509952,1,periodic_flag,u8,set to 1 by 0x475328 when tick_counter % timer_divisor == 0,P3-008,
 0x5099ae,1,scroll_flag,u8,cleared by 0x4717e4; role unverified,P3-008,
@@ -145,12 +145,29 @@ addr,size,name,type,notes,source,refs
 0x4963c0,2,video_word,u16,stored by 0x43f92a (role unverified),P3-003,
 0x496acc,2,focus_tile,u16,"tile (y<<8|x) the view centres on, 0xffff none",P3-003,
 0x4e19c0,4,focus_tick,u32,tick of the focus tile; used for 1000 ticks,P3-003,
-0x4e19ec,40,rank_table,"{u8 kind,u8 value}[4][5]","per-clan top-5 units by unit +0xaf (0x4414f8)",P3-003,
+0x4e19ec,40,rank_table,"{u8 kind,u8 value}[4][5]",per-clan top-5 units by unit +0xaf (0x4414f8),P3-003,
 0x4e19c4,40,rank_copy,"{u8,u8}[4][5]",copy of rank_table made by 0x441623,P3-003,
 0x4e1a14,32,clan_records,8-byte record x4,"+0 u16, +2 u8, +4 u16, +6 u16 reset by 0x441b6c",P3-003,
-0x507d78,64,map_plane_ptrs,ptr[16],"per-tile byte planes indexed by u8; from entry 4 on the fog maps (0x507d88); entry count unverified",P3-009,
-0x509694,702,terrain_image_value,u8[0x2be],"value per terrain image index returned by 0x4765f4; role unverified",P3-009,
-0x5099a4,4,dword_table_ptr,ptr,"-> dword table indexed by u16 (0x478a3b); role unverified",P3-009,
-0x4973ee,4096,lz_ring,u8[0x1000],"ring buffer of the LZ decompressor 0x47947f; first 0xfee bytes start as spaces",P3-009,
-0x5099b4,16,slot_table,"{u32 a,b,c,d}[]","16-byte slots filled by 0x479c50 (values are 16-bit); roles unverified",P3-009,
+0x507d78,64,map_plane_ptrs,ptr[16],per-tile byte planes indexed by u8; from entry 4 on the fog maps (0x507d88); entry count unverified,P3-009,
+0x509694,702,terrain_image_value,u8[0x2be],value per terrain image index returned by 0x4765f4; role unverified,P3-009,
+0x5099a4,4,dword_table_ptr,ptr,-> dword table indexed by u16 (0x478a3b); role unverified,P3-009,
+0x4973ee,4096,lz_ring,u8[0x1000],ring buffer of the LZ decompressor 0x47947f; first 0xfee bytes start as spaces,P3-009,
+0x5099b4,16,slot_table,"{u32 a,b,c,d}[]",16-byte slots filled by 0x479c50 (values are 16-bit); roles unverified,P3-009,
 0x50a9b8,2,slot_max,u16,highest slot index stored by 0x479c50,P3-009,
+0x4e199c,4,clan_type_bytes_ptr,ptr,-> array of dword pointers (byte index) to byte arrays indexed by unit type; read by 0x44f98a,P3-005,
+0x4e1a3c,1352,unit_pair_words,u16[26][26],word table indexed [type][type] (0x456d92),P3-005,
+0x4e17a0,4,screen_stride,u32,row stride of the screen buffer,P3-005,
+0x508f70,4,screen_buffer,ptr,byte-per-pixel screen buffer the blits draw into,P3-005,
+0x4e1b0e,1,byte_4e1b0e,u8,read by 0x4581b6; role unknown,P3-005,
+0x496d40,4,counter_496d40,u32,raised by 0x45d015,P3-005,
+0x4e1da0,720,fx_points,"{u16 x,y; u8 phase}[120]","6-byte scattered points set by 0x45abd0, drifted by 0x45ac31",P3-005,
+0x496d2c,6,fx_drift,{u8 mode; u8 strength; i16 a; i16 b},"drift record of 0x45ac31 (mode byte +0, word +2 with strength in its low byte, word +4); layout partly unverified",P3-005,
+0x4e2410,60,default_table,"{u16,u16,u16}[10]","reset to (0x29b1,1,0) by 0x45e88f",P3-005,
+0x4e05a2,1,default_table_dirty,u8,set by 0x45e88f when an entry differed,P3-005,
+0x4e2458,4,record_ptrs,ptr[],"dword pointers to 5-word records, indexed by a byte (0x45ecd4)",P3-005,
+0x4e24e1,1,log_count,u8,entries appended by 0x45f5ac,P3-005,
+0x4e24e4,768,log_entries,u8[3][256],three-byte entries appended by 0x45f5ac,P3-005,
+0x4e24b4,4,remap_a,ptr,256-byte colour table used by 0x45f7ba,P3-005,
+0x4e24b8,4,remap_b,ptr,256-byte colour table used by 0x45f7d8 and 0x45b074,P3-005,
+0x4e24bc,4,remap_c,ptr,256-byte colour table used by 0x45f7f6,P3-005,
+0x4e24c4,4,remap_d,ptr,256-byte colour table used by 0x45f832,P3-005,

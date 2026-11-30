@@ -16,6 +16,7 @@ pub mod players;
 pub mod ranking;
 pub mod research;
 pub mod sections;
+pub mod sprites;
 pub mod units;
 pub mod video;
 pub mod waves;

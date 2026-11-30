@@ -36,6 +36,8 @@ pub fn count_step(ctx: &mut Ctx, key: u32, restart: u8, value: u16) {
     STEP_VALUE.set(ctx, value);
 }
 
+pub mod fx;
+pub mod small;
 pub mod util;
 
 #[cfg(test)]
@@ -106,3 +108,6 @@ pub fn grid_clear_all(ctx: &mut Ctx) {
 
 #[cfg(test)]
 mod grid_tests;
+
+#[cfg(test)]
+mod small_tests;

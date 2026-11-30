@@ -4,6 +4,7 @@ pub mod kinds;
 pub mod ops;
 pub mod ranking;
 pub mod records;
+pub mod state;
 
 use crate::layout::units::{UNITS_PTR, Unit, unit};
 use crate::port::{Ctx, port};
@@ -35,3 +36,6 @@ mod tests {
         assert_eq!(fl, flags::shl32(2 * 0x45, 2));
     }
 }
+
+#[cfg(test)]
+mod state_tests;
