@@ -6,7 +6,7 @@
 
 use crate::heap::Heap;
 use crate::vfs::Vfs;
-use std::io::{Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 
 /// `INVALID_HANDLE_VALUE`, and the error return of `SetFilePointer`.
 pub const INVALID: u32 = u32::MAX;
@@ -35,6 +35,21 @@ pub trait Win32 {
     fn set_file_pointer(&mut self, handle: u32, distance: u32, method: u32) -> u32;
     /// `CloseHandle(handle)`: nonzero on success.
     fn close_handle(&mut self, handle: u32) -> u32;
+    /// `ReadFile(handle, buffer, size, &read, NULL)`: the return value and the bytes read into
+    /// `buffer` (their count is `*read`; nothing is written when it returns 0).
+    fn read_file(&mut self, handle: u32, size: u32) -> (u32, Vec<u8>);
+    /// `WriteFile(handle, data, size, &written, NULL)`: the return value and `*written`.
+    fn write_file(&mut self, handle: u32, data: &[u8]) -> (u32, u32);
+    /// `GetConsoleMode(handle, &mode)`: the return value and `*mode` (`None`: not written).
+    fn get_console_mode(&mut self, handle: u32) -> (u32, Option<u32>);
+    /// `SetConsoleMode(handle, mode)`.
+    fn set_console_mode(&mut self, handle: u32, mode: u32) -> u32;
+    /// `ReadConsoleInputA(handle, records, n, &read)`: the return value, the record bytes
+    /// written and `*read` (`None`: not written).
+    fn read_console_input(&mut self, handle: u32, n: u32) -> (u32, Vec<u8>, Option<u32>);
+    /// `WriteConsoleA(handle, data, size, &written, NULL)`: the return value and `*written`
+    /// (`None`: not written).
+    fn write_console(&mut self, handle: u32, data: &[u8]) -> (u32, Option<u32>);
     /// `GetFileType(handle)`.
     fn get_file_type(&mut self, handle: u32) -> u32;
     /// `GetLastError()`.
@@ -151,6 +166,39 @@ impl Win32 for Imports<'_> {
         1
     }
 
+    fn read_file(&mut self, handle: u32, size: u32) -> (u32, Vec<u8>) {
+        let Some(f) = self.vfs.file(handle) else { return (0, Vec::new()) };
+        let mut data = vec![0u8; size as usize];
+        let got = f.read(&mut data).unwrap_or(0);
+        data.truncate(got);
+        (1, data)
+    }
+
+    fn write_file(&mut self, handle: u32, data: &[u8]) -> (u32, u32) {
+        let n = match self.vfs.file(handle) {
+            Some(f) => f.write(data).unwrap_or(0),
+            None => 0,
+        };
+        (1, n as u32)
+    }
+
+    // There is no console: the console calls succeed and write nothing, as the shims had it.
+    fn get_console_mode(&mut self, _handle: u32) -> (u32, Option<u32>) {
+        (1, None)
+    }
+
+    fn set_console_mode(&mut self, _handle: u32, _mode: u32) -> u32 {
+        1
+    }
+
+    fn read_console_input(&mut self, _handle: u32, _n: u32) -> (u32, Vec<u8>, Option<u32>) {
+        (1, Vec::new(), None)
+    }
+
+    fn write_console(&mut self, _handle: u32, _data: &[u8]) -> (u32, Option<u32>) {
+        (1, None)
+    }
+
     fn get_file_type(&mut self, _handle: u32) -> u32 {
         FILE_TYPE_REPORTED
     }
@@ -215,8 +263,17 @@ mod tests {
         assert_eq!(w.set_file_pointer(h, (-3i32) as u32, 2), 7);
         assert_eq!(w.set_file_pointer(h, (-100i32) as u32, 1), INVALID);
         assert_eq!(w.set_file_pointer(0x9999, 0, 0), INVALID);
+        assert_eq!(w.set_file_pointer(h, 0, 0), 0);
+        assert_eq!(w.read_file(h, 4), (1, b"0123".to_vec()));
+        assert_eq!(w.read_file(h, 100), (1, b"456789".to_vec()));
+        assert_eq!(w.read_file(0x9999, 4), (0, vec![]));
+        assert_eq!(w.write_file(0x9999, b"x"), (1, 0));
+        assert_eq!((w.get_console_mode(h), w.set_console_mode(h, 0)), ((1, None), 1));
+        assert_eq!((w.read_console_input(h, 1), w.write_console(h, b"x")), ((1, vec![], None), (1, None)));
         assert_eq!(w.create_file("missing.txt", 0x8000_0000, 1, 3, 0x80), INVALID);
-        assert_ne!(w.create_file("new.sav", 0xc000_0000, 0, 2, 0x80), INVALID);
+        let out = w.create_file("new.sav", 0xc000_0000, 0, 2, 0x80);
+        assert_ne!(out, INVALID);
+        assert_eq!(w.write_file(out, b"abc"), (1, 3));
         assert_eq!((w.get_file_type(h), w.get_last_error()), (FILE_TYPE_REPORTED, 5));
         assert_eq!(w.close_handle(h), 1);
         assert_eq!(w.set_file_pointer(h, 0, 1), INVALID);

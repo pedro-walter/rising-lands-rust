@@ -247,7 +247,9 @@ Unicorn 2.1.5 behaviour it depends on, each covered by `capture::tests` on a syn
 * **A hook cannot be removed from inside a hook**: the binding drops the running closure. Memory
   hooks and return-address hooks are removed between time slices (`capture::idle`).
 * Import stubs write guest memory with `mem_write`, which no hook sees: such bytes show up as reads
-  if the guest reads them afterwards, never as writes.
+  if the guest reads them afterwards, never as writes. Since fixture version 3 (P3-CRT-stdio) each
+  host call also records the bytes the stub wrote through `machine::wr32`/`wr_bytes`, and the
+  difftest answers the import from them (`ReadFile` into a buffer the call had touched before).
 
 **x87 state (P3-CRT-x87).** Each recorded call also keeps the FPU at entry and at return
 (fixture version 2): control word, status word, the empty mask and the registers, read as ST0-ST7

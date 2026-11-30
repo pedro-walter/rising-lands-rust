@@ -1,37 +1,49 @@
 //! Stream routines of the C runtime on the game's `FILE` records.
 //!
 //! A stream record: +0 read/write pointer, +4 bytes left in the buffer, +8 buffer base, +0xc flags
-//! (+0xd second flag byte), +0x10 file number, +0x14 buffer size. The file number indexes the
-//! handle table at `0x522254`; around each operation the runtime calls the lock and unlock
-//! routines through the pointers at `0x4990d0` and `0x4990d4` (a bare `ret` in this build).
-//! Buffer filling, flushing, reads and writes of the OS handle are other (unported) guest routines;
-//! handle-level `open`, `lseek`, `tell` and `close` are in [`super::io`].
+//! (+0xd second flag byte), +0x10 file number, +0x14 buffer size, +0x18 a one-byte buffer for
+//! when `malloc` fails. Flags at +0xc: 1 read, 2 write, 8 buffer from `malloc`, 0x10 end of
+//! file, 0x20 error, 0x40 binary; at +0xd: 1 and 4 unbuffered (4 also: one byte per read),
+//! 2 line-buffered, 0x10 the buffer holds unwritten data, 0x20 a device. The file number
+//! indexes the handle table at `0x522254`; around each operation the runtime calls the lock and
+//! unlock routines through the pointers at `0x4990d0` and `0x4990d4` (a bare `ret` in this
+//! build). The open streams are a list at `0x52224c` (nodes: +0 next, +4 stream). Handle-level
+//! `open`, `lseek`, `tell` and `close` are in [`super::io`]; the console of file 0 in
+//! [`super::console`]; the format engine in [`super::printf`].
 
 use crate::port::{Ctx, Mem, Regs, port};
 
+use super::heap::malloc;
+use super::io::{errno_from_os, is_device, lseek};
 use super::string::tolower;
 
 /// Guest function pointers the runtime keeps in globals.
 const LOCK: u32 = 0x0049_90d0;
 const UNLOCK: u32 = 0x0049_90d4;
 const CLOSE_HOOK: u32 = 0x0049_90dc;
+/// Lock and unlock of the stream list.
+const LIST_LOCK: u32 = 0x0049_90e0;
+const LIST_UNLOCK: u32 = 0x0049_90e4;
+/// Console hooks of handle reads and writes, and the test that a file is the console's: all
+/// null in this build (no code stores them).
+const CONSOLE_FIND: u32 = 0x0049_9328;
+const CONSOLE_READ: u32 = 0x0049_9350;
+const CONSOLE_WRITE: u32 = 0x0049_9354;
 /// Pointer to the function returning the address of the runtime's per-thread error record.
 const ERR_RECORD: u32 = 0x0049_90cc;
 /// Default text/binary mode of `fopen` (0x200 means binary).
 const DEFAULT_MODE: u32 = 0x0049_931d;
+/// The open streams.
+const STREAMS: u32 = 0x0052_224c;
+/// The handle table pointer, its initial size and the file flag table pointer.
+const HANDLES: u32 = 0x0052_2254;
+const MIN_HANDLES: u32 = 0x0049_9374;
+const FD_FLAGS: u32 = 0x0049_93c8;
 
 /// Guest routines called through `ctx.call`.
 const SET_ERRNO: u32 = 0x0048_e788;
-const ALLOC_BUFFER: u32 = 0x0048_ebf6;
-const READ_HANDLE: u32 = 0x0048_ec6d;
-const FILL_BUFFER: u32 = 0x0048_eda2;
-const GETC_RAW: u32 = 0x0048_ecd5;
-const WRITE_HANDLE: u32 = 0x0048_ee4e;
-const PUTC_RAW: u32 = 0x0048_eee8;
-const FLUSH: u32 = 0x0048_ea98;
 const TELL: u32 = 0x0048_efab;
 const CLOSE: u32 = 0x0048_eb82;
-const FORMAT: u32 = 0x0048_efe8;
 const STRING_PUTC: u32 = 0x0048_cfa8;
 
 const PTR: u32 = 0x0;
@@ -151,7 +163,7 @@ pub fn fread(ctx: &mut Ctx, buf: u32, size: u32, n: u32, f: u32) -> u32 {
         return 0;
     }
     if ctx.rd32(f + BASE) == 0 {
-        call1(ctx, ALLOC_BUFFER, f);
+        alloc_buffer(ctx, f);
     }
     let mut dst = buf;
     let mut done: u32 = 0;
@@ -180,9 +192,7 @@ pub fn fread(ctx: &mut Ctx, buf: u32, size: u32, n: u32, f: u32) -> u32 {
                 if ctx.rd8(f + FLAGS2) & 4 == 0 && len > 0x200 {
                     len &= !0x1ff;
                 }
-                let r = ctx
-                    .call(READ_HANDLE, Regs { eax: ctx.rd32(f + FILENO), edx: dst, ebx: len, ..Regs::default() }, &[])
-                    .eax;
+                let r = read_os(ctx, ctx.rd32(f + FILENO), dst, len);
                 if r == NONE {
                     or8(ctx, f + FLAGS, 0x20);
                     break;
@@ -197,7 +207,7 @@ pub fn fread(ctx: &mut Ctx, buf: u32, size: u32, n: u32, f: u32) -> u32 {
                 if ctx.failed().is_some() {
                     break;
                 }
-            } else if call1(ctx, FILL_BUFFER, f) == 0 || ctx.failed().is_some() {
+            } else if fill_buffer(ctx, f) == 0 || ctx.failed().is_some() {
                 // A failed guest call is fatal; only a difftest carries on to here.
                 break;
             }
@@ -205,12 +215,12 @@ pub fn fread(ctx: &mut Ctx, buf: u32, size: u32, n: u32, f: u32) -> u32 {
     } else {
         let end = buf.wrapping_add(total);
         'text: loop {
-            if ctx.rd32(f + CNT) == 0 && (call1(ctx, FILL_BUFFER, f) == 0 || ctx.failed().is_some()) {
+            if ctx.rd32(f + CNT) == 0 && (fill_buffer(ctx, f) == 0 || ctx.failed().is_some()) {
                 break;
             }
             let mut c = next_byte(ctx, f);
             if c == 0xd {
-                if ctx.rd32(f + CNT) == 0 && (call1(ctx, FILL_BUFFER, f) == 0 || ctx.failed().is_some()) {
+                if ctx.rd32(f + CNT) == 0 && (fill_buffer(ctx, f) == 0 || ctx.failed().is_some()) {
                     break 'text;
                 }
                 c = next_byte(ctx, f);
@@ -264,7 +274,7 @@ pub fn fwrite(ctx: &mut Ctx, buf: u32, size: u32, n: u32, f: u32) -> u32 {
         return 0;
     }
     if ctx.rd32(f + BASE) == 0 {
-        call1(ctx, ALLOC_BUFFER, f);
+        alloc_buffer(ctx, f);
     }
     let saved = ctx.rd32(f + FLAGS) & 0x30;
     and8(ctx, f + FLAGS, 0xcf);
@@ -282,7 +292,7 @@ pub fn fwrite(ctx: &mut Ctx, buf: u32, size: u32, n: u32, f: u32) -> u32 {
                     len = left;
                 }
                 let fileno = ctx.rd32(f + FILENO);
-                k = ctx.call(WRITE_HANDLE, Regs { eax: fileno, edx: src, ebx: len, ..Regs::default() }, &[]).eax;
+                k = write_os(ctx, fileno, src, len);
                 if k == 0 {
                     let rec = ctx.rd32(ERR_RECORD);
                     let rec = ctx.call(rec, Regs::default(), &[]).eax;
@@ -301,7 +311,7 @@ pub fn fwrite(ctx: &mut Ctx, buf: u32, size: u32, n: u32, f: u32) -> u32 {
                 or8(ctx, f + FLAGS2, 0x10);
                 ctx.wr32(f + PTR, p.wrapping_add(k));
                 if cnt == bufsize || ctx.rd8(f + FLAGS2) & 4 != 0 {
-                    call1(ctx, FLUSH, f);
+                    flush(ctx, f);
                 }
             }
             src = src.wrapping_add(k);
@@ -322,7 +332,7 @@ pub fn fwrite(ctx: &mut Ctx, buf: u32, size: u32, n: u32, f: u32) -> u32 {
         loop {
             let c = u32::from(ctx.rd8(src));
             src = src.wrapping_add(1);
-            ctx.call(PUTC_RAW, Regs { eax: c, edx: f, ..Regs::default() }, &[]);
+            fputc(ctx, c, f);
             if ctx.rd8(f + FLAGS) & 0x30 != 0 {
                 break;
             }
@@ -334,7 +344,7 @@ pub fn fwrite(ctx: &mut Ctx, buf: u32, size: u32, n: u32, f: u32) -> u32 {
         if line_flush {
             let v = (ctx.rd8(f + FLAGS2) & 0xfa) | 4;
             ctx.wr8(f + FLAGS2, v);
-            call1(ctx, FLUSH, f);
+            flush(ctx, f);
         }
     }
     if ctx.rd8(f + FLAGS) & 0x20 != 0 {
@@ -387,7 +397,7 @@ pub fn fgets(ctx: &mut Ctx, buf: u32, n: u32, f: u32) -> u32 {
             if (left as i32) <= 0 {
                 break;
             }
-            let c = call1(ctx, GETC_RAW, f);
+            let c = getc(ctx, f);
             ctx.wr32(slot, c);
             if c == NONE {
                 break;
@@ -449,7 +459,7 @@ pub fn sprintf(ctx: &mut Ctx, buf: u32, fmt: u32) -> u32 {
     let args = ctx.sp().wrapping_add(0xc);
     let n = ctx.with_stack(4, |ctx, ap| {
         ctx.wr32(ap, args);
-        ctx.call(FORMAT, Regs { eax: buf, edx: fmt, ebx: ap, ecx: STRING_PUTC, ..Regs::default() }, &[]).eax
+        super::printf::format(ctx, buf, fmt, ap, STRING_PUTC)
     });
     ctx.wr8(buf.wrapping_add(n), 0);
     n
@@ -464,6 +474,347 @@ pub fn close(ctx: &mut Ctx, fd: u32) -> u32 {
     unlock(ctx, fd);
     call_ptr(ctx, CLOSE_HOOK, fd);
     r
+}
+
+/// Guest `0x48ea5d`: marks stream `f` as a device when its file is one (unless already
+/// marked); a device stream with no buffering mode becomes line-buffered.
+#[port(0x48ea5d, abi = "eax=f:u32", check = 0x8274_5d0f, clobbers = "eax, eflags")]
+pub fn mark_device(ctx: &mut Ctx, f: u32) {
+    if ctx.rd8(f + FLAGS2) & 0x20 != 0 {
+        return;
+    }
+    if is_device(ctx, ctx.rd32(f + FILENO)) != 0 {
+        let b = ctx.rd8(f + FLAGS2) | 0x20;
+        ctx.wr8(f + FLAGS2, b);
+        if b & 7 == 0 {
+            ctx.wr8(f + FLAGS2, b | 2);
+        }
+    }
+}
+
+/// Guest `0x48ebf6`: gives stream `f` its buffer: the size defaults to 0x86 bytes when
+/// line-buffered, 1 when unbuffered, else 0x1000; `malloc` failing leaves it unbuffered on its
+/// own one-byte buffer. Empties the buffer.
+#[port(0x48ebf6, abi = "eax=f:u32", check = 0x471f_8f94, clobbers = "eax, eflags")]
+pub fn alloc_buffer(ctx: &mut Ctx, f: u32) {
+    mark_device(ctx, f);
+    if ctx.rd32(f + BUFSIZE) == 0 {
+        let b = ctx.rd8(f + FLAGS2);
+        let size = if b & 2 != 0 {
+            0x86
+        } else if b & 4 != 0 {
+            1
+        } else {
+            0x1000
+        };
+        ctx.wr32(f + BUFSIZE, size);
+    }
+    let p = malloc(ctx, ctx.rd32(f + BUFSIZE));
+    ctx.wr32(f + BASE, p);
+    if p == 0 {
+        let b = ctx.rd8(f + FLAGS2) & 0xf8;
+        ctx.wr32(f + BUFSIZE, 1);
+        ctx.wr8(f + FLAGS2, b);
+        ctx.wr32(f + BASE, f + 0x18);
+        ctx.wr8(f + FLAGS2, b | 4);
+    } else {
+        or8(ctx, f + FLAGS, 8);
+    }
+    let base = ctx.rd32(f + BASE);
+    ctx.wr32(f + CNT, 0);
+    ctx.wr32(f + PTR, base);
+}
+
+/// The OS handle of file number `fd`.
+fn os_handle(ctx: &Ctx, fd: u32) -> u32 {
+    ctx.rd32(ctx.rd32(HANDLES).wrapping_add(fd.wrapping_mul(4)))
+}
+
+/// Guest `0x48ec6d`: `read(fd, buf, n)` on the OS handle (`ReadFile`), under the file's lock:
+/// the bytes read, or -1 with `errno` from the OS error. A console hook, when set and claiming
+/// the file, reads instead.
+#[port(0x48ec6d, abi = "eax=fd:u32, edx=buf:u32, ebx=n:u32 -> eax", check = 0xfc8d_0c19, clobbers = "edx, eflags")]
+pub fn read_os(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
+    lock(ctx, fd);
+    let hook = ctx.rd32(CONSOLE_READ);
+    if hook != 0 {
+        let find = ctx.rd32(CONSOLE_FIND);
+        let c = ctx.call(find, Regs { eax: fd, edx: buf, ebx: n, esi: fd, ..Regs::default() }, &[]).eax;
+        if c != 0 {
+            return ctx.call(hook, Regs { eax: c, edx: buf, ebx: n, esi: fd, ..Regs::default() }, &[]).eax;
+        }
+    }
+    let h = os_handle(ctx, fd);
+    let (r, data) = ctx.host().win32.read_file(h, n);
+    if r == 0 {
+        unlock(ctx, fd);
+        return errno_from_os(ctx);
+    }
+    ctx.host_wr_bytes(buf, &data);
+    unlock(ctx, fd);
+    data.len() as u32
+}
+
+/// Guest `0x48eda2`: refills the buffer of stream `f` (allocating it first if needed): one
+/// byte when unbuffered, else a buffer's worth; the console of file 0 when it is an unbuffered
+/// device. Reading a device stream first flushes every device stream with unwritten data.
+/// Returns the bytes now buffered; 0 sets the end-of-file flag, an error the error flag.
+#[port(0x48eda2, abi = "eax=f:u32 -> eax", check = 0xa287_0cb4, clobbers = "eflags")]
+pub fn fill_buffer(ctx: &mut Ctx, f: u32) -> u32 {
+    if ctx.rd32(f + BASE) == 0 {
+        alloc_buffer(ctx, f);
+    }
+    let b = ctx.rd8(f + FLAGS2);
+    if b & 0x20 != 0 && b & 6 != 0 {
+        flush_all(ctx, 0x2000);
+    }
+    let base = ctx.rd32(f + BASE);
+    ctx.wr32(f + PTR, base);
+    let low = ctx.rd8(f + FLAGS) & 0xfb;
+    let flags = ctx.rd32(f + FLAGS);
+    ctx.wr8(f + FLAGS, low);
+    if flags & 0x2400 == 0x2400 && ctx.rd32(f + FILENO) == 0 {
+        ctx.wr32(f + CNT, 0);
+        let c = super::console::getche(ctx);
+        if c != NONE {
+            let p = ctx.rd32(f + PTR);
+            ctx.wr8(p, c as u8);
+            ctx.wr32(f + CNT, 1);
+        }
+    } else {
+        let n = if ctx.rd8(f + FLAGS2) & 4 != 0 { 1 } else { ctx.rd32(f + BUFSIZE) };
+        let r = read_os(ctx, ctx.rd32(f + FILENO), ctx.rd32(f + PTR), n);
+        ctx.wr32(f + CNT, r);
+    }
+    let cnt = ctx.rd32(f + CNT) as i32;
+    if cnt == 0 {
+        or8(ctx, f + FLAGS, 0x10);
+    } else if cnt < 0 {
+        ctx.wr32(f + CNT, 0);
+        or8(ctx, f + FLAGS, 0x20);
+    }
+    ctx.rd32(f + CNT)
+}
+
+/// Guest `0x491298`: flushes every open stream whose flags meet `mask` and that holds
+/// unwritten data, under the stream-list lock. Returns the number of streams that met `mask`.
+#[port(0x491298, abi = "eax=mask:u32 -> eax", check = 0xc8a9_5e41, clobbers = "eflags")]
+pub fn flush_all(ctx: &mut Ctx, mask: u32) -> u32 {
+    call_ptr(ctx, LIST_LOCK, mask);
+    let mut node = ctx.rd32(STREAMS);
+    let mut n = 0u32;
+    while node != 0 {
+        let f = ctx.rd32(node + 4);
+        if ctx.rd32(f + FLAGS) & mask != 0 {
+            n = n.wrapping_add(1);
+            if ctx.rd8(f + FLAGS2) & 0x10 != 0 {
+                flush(ctx, f);
+            }
+        }
+        node = ctx.rd32(node);
+    }
+    call_ptr(ctx, LIST_UNLOCK, mask);
+    n
+}
+
+/// Guest `0x48ea98`: `fflush` of stream `f` under its lock: writes the buffered data (setting
+/// `errno` 0xc when the OS writes nothing), or, for a read stream, moves the file position back
+/// over what is still buffered (not for a device). Empties the buffer. Returns 0, or -1 with
+/// the error flag set.
+#[port(0x48ea98, abi = "eax=f:u32 -> eax", check = 0x3b9a_1933, clobbers = "eflags")]
+pub fn flush(ctx: &mut Ctx, f: u32) -> u32 {
+    lock(ctx, ctx.rd32(f + FILENO));
+    let b = ctx.rd8(f + FLAGS2);
+    let mut ret = 0u32;
+    if b & 0x10 != 0 {
+        ctx.wr8(f + FLAGS2, b & 0xef);
+        if ctx.rd8(f + FLAGS) & 2 != 0 && ctx.rd32(f + BASE) != 0 {
+            let mut p = ctx.rd32(f + BASE);
+            let mut left = ctx.rd32(f + CNT);
+            while left != 0 && ret == 0 {
+                let k = write_os(ctx, ctx.rd32(f + FILENO), p, left);
+                if k == NONE {
+                    or8(ctx, f + FLAGS, 0x20);
+                    ret = k;
+                } else if k == 0 {
+                    set_errno(ctx, 0xc);
+                    or8(ctx, f + FLAGS, 0x20);
+                    ret = NONE;
+                }
+                p = p.wrapping_add(k);
+                left = left.wrapping_sub(k);
+            }
+        }
+    } else if ctx.rd32(f + BASE) != 0 {
+        and8(ctx, f + FLAGS, 0xef);
+        if ctx.rd8(f + FLAGS2) & 0x20 == 0 {
+            let cnt = ctx.rd32(f + CNT);
+            if cnt != 0 && lseek(ctx, ctx.rd32(f + FILENO), cnt.wrapping_neg(), 1) == NONE {
+                or8(ctx, f + FLAGS, 0x20);
+                ret = NONE;
+            }
+        }
+    }
+    let base = ctx.rd32(f + BASE);
+    ctx.wr32(f + PTR, base);
+    ctx.wr32(f + CNT, 0);
+    unlock(ctx, ctx.rd32(f + FILENO));
+    ret
+}
+
+/// Guest `0x48fd95`: the flags of file `fd` (0 past the initial table size). The first time
+/// one of the standard files 0..=3 is asked about, it is checked for being a device (0x2000).
+#[port(0x48fd95, abi = "eax=fd:u32 -> eax", check = 0x4458_3fbe, clobbers = "eflags")]
+pub fn fd_flags(ctx: &mut Ctx, fd: u32) -> u32 {
+    if fd >= ctx.rd32(MIN_HANDLES) {
+        return 0;
+    }
+    if (fd as i32) <= 3 {
+        let at = ctx.rd32(FD_FLAGS).wrapping_add(fd.wrapping_mul(4)).wrapping_add(1);
+        let b = ctx.rd8(at);
+        if b & 0x40 == 0 {
+            ctx.wr8(at, b | 0x40);
+            if is_device(ctx, fd) != 0 {
+                let at = ctx.rd32(FD_FLAGS).wrapping_add(fd.wrapping_mul(4)).wrapping_add(1);
+                or8(ctx, at, 0x20);
+            }
+        }
+    }
+    ctx.rd32(ctx.rd32(FD_FLAGS).wrapping_add(fd.wrapping_mul(4)))
+}
+
+/// Guest `0x48ee4e`: `write(fd, buf, n)` on the OS handle (`WriteFile`; an append file seeks
+/// to its end first), under the file's lock: the bytes written (`errno` 0xc when fewer than
+/// `n`), or -1 with `errno` from the OS error. A console hook, when set and claiming the file,
+/// writes instead.
+#[port(0x48ee4e, abi = "eax=fd:u32, edx=buf:u32, ebx=n:u32 -> eax", check = 0x1381_7c7e, clobbers = "edx, eflags")]
+pub fn write_os(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
+    let h = os_handle(ctx, fd);
+    lock(ctx, fd);
+    if fd_flags(ctx, fd) & 0x80 != 0 && ctx.host().win32.set_file_pointer(h, 0, 2) == NONE {
+        unlock(ctx, fd);
+        return errno_from_os(ctx);
+    }
+    let hook = ctx.rd32(CONSOLE_WRITE);
+    if hook != 0 {
+        let find = ctx.rd32(CONSOLE_FIND);
+        let c =
+            ctx.call(find, Regs { eax: fd, edx: buf, ebx: n, esi: fd, edi: buf, ebp: h, ..Regs::default() }, &[]).eax;
+        if c != 0 {
+            let regs = Regs { eax: c, edx: buf, ebx: n, esi: fd, edi: buf, ebp: h, ..Regs::default() };
+            return ctx.call(hook, regs, &[]).eax;
+        }
+    }
+    let data = ctx.host_bytes(buf, n);
+    let (r, written) = ctx.host().win32.write_file(h, &data);
+    if r == 0 {
+        unlock(ctx, fd);
+        return errno_from_os(ctx);
+    }
+    if written != n {
+        set_errno(ctx, 0xc);
+    }
+    unlock(ctx, fd);
+    written
+}
+
+/// Guest `0x48eee8`: `fputc(c, f)` under the stream's lock: buffers the byte (a newline in text
+/// mode as CR LF) and flushes when the buffer is full, or after every byte when unbuffered and
+/// after a newline when line-buffered. Returns the byte, or -1 (not a write stream: `errno` 4
+/// and the error flag; a failed flush).
+#[port(0x48eee8, abi = "eax=c:u32, edx=f:u32 -> eax", check = 0xe6a4_67de, clobbers = "eflags")]
+pub fn fputc(ctx: &mut Ctx, c: u32, f: u32) -> u32 {
+    lock(ctx, ctx.rd32(f + FILENO));
+    if ctx.rd8(f + FLAGS) & 2 == 0 {
+        set_errno(ctx, 4);
+        or8(ctx, f + FLAGS, 0x20);
+        unlock(ctx, ctx.rd32(f + FILENO));
+        return NONE;
+    }
+    if ctx.rd32(f + BASE) == 0 {
+        alloc_buffer(ctx, f);
+    }
+    let mut flush_when = 0x400;
+    if c == 0xa {
+        flush_when = 0x600;
+        if ctx.rd8(f + FLAGS) & 0x40 == 0 && put_byte(ctx, f, 0xd) == ctx.rd32(f + BUFSIZE) && flush(ctx, f) != 0 {
+            unlock(ctx, ctx.rd32(f + FILENO));
+            return NONE;
+        }
+    }
+    let cnt = put_byte(ctx, f, c as u8);
+    let flags = ctx.rd32(f + FLAGS);
+    if (flush_when & flags != 0 || cnt == ctx.rd32(f + BUFSIZE)) && flush(ctx, f) != 0 {
+        unlock(ctx, ctx.rd32(f + FILENO));
+        return NONE;
+    }
+    unlock(ctx, ctx.rd32(f + FILENO));
+    c & 0xff
+}
+
+/// Stores `b` at the stream's pointer, marks the buffer dirty and counts it; the new count.
+fn put_byte(ctx: &mut Ctx, f: u32, b: u8) -> u32 {
+    or8(ctx, f + FLAGS2, 0x10);
+    let p = ctx.rd32(f + PTR);
+    ctx.wr8(p, b);
+    let p = ctx.rd32(f + PTR).wrapping_add(1);
+    let cnt = ctx.rd32(f + CNT).wrapping_add(1);
+    ctx.wr32(f + PTR, p);
+    ctx.wr32(f + CNT, cnt);
+    cnt
+}
+
+/// The next byte of stream `f`, refilling the buffer when it is empty (-1 at its end).
+fn take_byte(ctx: &mut Ctx, f: u32) -> u32 {
+    let cnt = ctx.rd32(f + CNT).wrapping_sub(1);
+    ctx.wr32(f + CNT, cnt);
+    if (cnt as i32) < 0 {
+        return refill(ctx, f);
+    }
+    let p = ctx.rd32(f + PTR);
+    let b = ctx.rd8(p);
+    ctx.wr32(f + PTR, p.wrapping_add(1));
+    u32::from(b)
+}
+
+/// Guest `0x48ecd5`: `fgetc(f)` under the stream's lock. In text mode a CR is dropped and ^Z
+/// is the end of the file. Returns the byte, or -1 (end of file; not a read stream: `errno` 4
+/// and the error flag).
+#[port(0x48ecd5, abi = "eax=f:u32 -> eax", check = 0x2586_2ff1, clobbers = "eflags")]
+pub fn getc(ctx: &mut Ctx, f: u32) -> u32 {
+    lock(ctx, ctx.rd32(f + FILENO));
+    let mut c = if ctx.rd8(f + FLAGS) & 1 == 0 {
+        set_errno(ctx, 4);
+        or8(ctx, f + FLAGS, 0x20);
+        NONE
+    } else {
+        take_byte(ctx, f)
+    };
+    if ctx.rd8(f + FLAGS) & 0x40 == 0 {
+        if c == 0xd {
+            c = take_byte(ctx, f);
+        }
+        if c == 0x1a {
+            or8(ctx, f + FLAGS, 0x10);
+            c = NONE;
+        }
+    }
+    unlock(ctx, ctx.rd32(f + FILENO));
+    c
+}
+
+/// Guest `0x48ed73`: refills the buffer of stream `f` ([`fill_buffer`]) and takes its first
+/// byte; -1 when nothing could be read.
+#[port(0x48ed73, abi = "eax=f:u32 -> eax", check = 0x9797_77af, clobbers = "eflags")]
+pub fn refill(ctx: &mut Ctx, f: u32) -> u32 {
+    if fill_buffer(ctx, f) == 0 {
+        return NONE;
+    }
+    let cnt = ctx.rd32(f + CNT).wrapping_sub(1);
+    let p = ctx.rd32(f + PTR).wrapping_add(1);
+    ctx.wr32(f + CNT, cnt);
+    ctx.wr32(f + PTR, p);
+    u32::from(ctx.rd8(p.wrapping_sub(1)))
 }
 
 #[cfg(test)]
@@ -525,114 +876,219 @@ mod tests {
         assert_eq!((ctx.rd32(F + PTR), ctx.rd32(F + CNT)), (BUF + 1, 1));
     }
 
-    /// A stream at `F`: pointer into `BUF`, `cnt` bytes buffered, a 4-byte buffer, file number `fd`.
-    /// Guest callees are absent in these tests: a failed call returns its `eax` argument, which
-    /// the tests use (the file number comes back from the read and write routines).
-    fn stream(ctx: &mut Ctx, flags: u8, cnt: u32, fd: u32) {
+    /// The runtime state the stream routines need: lock routines (the bare `ret`), the error
+    /// record, a handle table and a file flag table.
+    fn runtime(ctx: &mut Ctx) {
+        for p in [LOCK, UNLOCK, LIST_LOCK, LIST_UNLOCK] {
+            ctx.wr32(p, 0x0048_e7cc);
+        }
+        ctx.wr32(ERR_RECORD, 0x0048_e7c7);
+        ctx.wr32(0x0052_2244, 0x56_0000);
+        ctx.wr32(HANDLES, 0x55_0000);
+        ctx.wr32(0x0052_2250, 20);
+        ctx.wr32(FD_FLAGS, 0x55_1000);
+        ctx.wr32(MIN_HANDLES, 20);
+    }
+
+    /// A host file named after the test holding `data`, as file number `fd` (its handle in the
+    /// table); the file's path.
+    fn host_file(ctx: &mut Ctx, tag: &str, fd: u32, data: &[u8]) -> std::path::PathBuf {
+        let name = format!("rl-stdio-{tag}-{}.tmp", std::process::id());
+        let path = std::env::temp_dir().join(&name);
+        std::fs::write(&path, data).unwrap();
+        let h = ctx.host().win32.create_file(&name, 0xc000_0000, 0, 3, 0x80);
+        assert_ne!(h, rl_host::win32::INVALID);
+        ctx.wr32(0x55_0000 + fd * 4, h);
+        path
+    }
+
+    /// A stream at `F` on file `fd` with the given flags, an empty `size`-byte buffer at `BUF`.
+    fn stream(ctx: &mut Ctx, flags: u8, flags2: u8, fd: u32, size: u32) {
         ctx.wr32(F + PTR, BUF);
-        ctx.wr32(F + CNT, cnt);
+        ctx.wr32(F + CNT, 0);
         ctx.wr32(F + BASE, BUF);
         ctx.wr8(F + FLAGS, flags);
-        ctx.wr8(F + FLAGS2, 0);
+        ctx.wr8(F + FLAGS2, flags2 | 0x20);
         ctx.wr32(F + FILENO, fd);
-        ctx.wr32(F + BUFSIZE, 4);
+        ctx.wr32(F + BUFSIZE, size);
     }
 
     #[test]
-    fn fread_modes() {
+    fn fread_binary_and_text() {
         let mut b = backend();
         let mut ctx = b.ctx();
-        // Not open for reading: flag set, nothing read.
-        stream(&mut ctx, 0, 0, 3);
+        runtime(&mut ctx);
+        let path = host_file(&mut ctx, "read", 3, b"abcdefghij\r\nk\x1az");
+        // Not open for reading: errno 4 and the error flag.
+        stream(&mut ctx, 0, 0, 3, 4);
         assert_eq!(fread(&mut ctx, 0x54_2000, 1, 4, F), 0);
-        assert_eq!(ctx.rd8(F + FLAGS), 0x20);
-        // Empty request.
-        stream(&mut ctx, 0x41, 3, 3);
+        assert_eq!((ctx.rd8(F + FLAGS), ctx.rd32(0x56_0004)), (0x20, 4));
+        stream(&mut ctx, 0x41, 0, 3, 4);
         assert_eq!(fread(&mut ctx, 0x54_2000, 0, 4, F), 0);
-        // Binary, from the buffer: one item of 2 bytes, 3 bytes buffered.
-        put(&mut ctx, BUF, b"abc");
-        assert_eq!(fread(&mut ctx, 0x54_2000, 2, 1, F), 1);
-        assert_eq!((ctx.rd8(0x54_2001), ctx.rd32(F + CNT)), (b'b', 1));
-        // Binary, straight from the handle: the failed callee returns the file number.
-        stream(&mut ctx, 0x41, 0, 5);
-        assert_eq!(fread(&mut ctx, 0x54_2000, 1, 5, F), 5);
-        stream(&mut ctx, 0x41, 0, NONE);
-        assert_eq!(fread(&mut ctx, 0x54_2000, 1, 8, F), 0);
-        assert_eq!(ctx.rd8(F + FLAGS) & 0x20, 0x20);
-        stream(&mut ctx, 0x41, 0, 0);
-        assert_eq!(fread(&mut ctx, 0x54_2000, 1, 8, F), 0);
-        assert_eq!(ctx.rd8(F + FLAGS) & 0x10, 0x10);
-        // Text: CR is dropped, ^Z ends the read.
-        stream(&mut ctx, 1, 5, 3);
-        put(&mut ctx, BUF, b"a\r\nb\x1a");
-        assert_eq!(fread(&mut ctx, 0x54_2000, 1, 9, F), 3);
-        assert_eq!(ctx.rd8(F + FLAGS) & 0x10, 0x10);
-        stream(&mut ctx, 1, 3, 3);
-        put(&mut ctx, BUF, b"xyz");
+        // Binary: 3 bytes through the 4-byte buffer, then 5 straight from the file.
         assert_eq!(fread(&mut ctx, 0x54_2000, 1, 3, F), 3);
-    }
-
-    #[test]
-    fn fwrite_modes() {
-        let mut b = backend();
-        let mut ctx = b.ctx();
-        put(&mut ctx, 0x54_3000, b"hello");
-        stream(&mut ctx, 0, 0, 3);
-        assert_eq!(fwrite(&mut ctx, 0x54_3000, 1, 5, F), 0);
-        stream(&mut ctx, 0x42, 0, 3);
-        assert_eq!(fwrite(&mut ctx, 0x54_3000, 0, 5, F), 0);
-        // Binary into the buffer (4 bytes of room), flushed when full.
-        stream(&mut ctx, 0x42 | 0x40, 0, 3);
-        assert_eq!(fwrite(&mut ctx, 0x54_3000, 1, 3, F), 3);
-        assert_eq!((ctx.rd32(F + CNT), ctx.rd8(BUF)), (3, b'h'));
-        // Binary straight to the handle.
-        stream(&mut ctx, 0x42 | 0x40, 0, 5);
-        assert_eq!(fwrite(&mut ctx, 0x54_3000, 1, 5, F), 5);
-        stream(&mut ctx, 0x42 | 0x40, 0, NONE);
-        assert_eq!(fwrite(&mut ctx, 0x54_3000, 1, 5, F), 0);
+        assert_eq!(ctx.rd32(F + CNT), 1);
+        assert_eq!(fread(&mut ctx, 0x54_2003, 1, 5, F), 5);
+        let mut got = [0u8; 8];
+        ctx.rd_bytes(0x54_2000, &mut got);
+        assert_eq!(&got, b"abcdefgh");
+        // Text: CR LF becomes LF, ^Z ends the file.
+        ctx.wr8(F + FLAGS, 1);
+        assert_eq!(fread(&mut ctx, 0x54_2000, 1, 9, F), 4);
+        ctx.rd_bytes(0x54_2000, &mut got[..4]);
+        assert_eq!(&got[..4], b"ij\nk");
+        assert_eq!(ctx.rd8(F + FLAGS) & 0x10, 0x10);
+        // At the end of the file: the end flag, nothing read.
+        stream(&mut ctx, 0x41, 0, 3, 4);
+        assert_eq!(fread(&mut ctx, 0x54_2000, 1, 8, F), 0);
+        assert_eq!(ctx.rd8(F + FLAGS) & 0x10, 0x10);
+        // An unknown handle: the read fails (errno from the OS error), the error flag is set.
+        ctx.wr32(0x55_0000 + 4 * 4, 0x7777);
+        stream(&mut ctx, 0x41, 0, 4, 4);
+        assert_eq!(fread(&mut ctx, 0x54_2000, 1, 8, F), 0);
         assert_eq!(ctx.rd8(F + FLAGS) & 0x20, 0x20);
-        stream(&mut ctx, 0x42 | 0x40, 0, 0);
-        assert_eq!(fwrite(&mut ctx, 0x54_3000, 1, 5, F), 0);
-        // Text mode, unbuffered stream.
-        stream(&mut ctx, 0x42, 0, 3);
-        ctx.wr8(F + FLAGS2, 4);
-        assert_eq!(fwrite(&mut ctx, 0x54_3000, 1, 5, F), 5);
-        assert_eq!(ctx.rd8(F + FLAGS2) & 4, 4);
+        stream(&mut ctx, 0x41, 0, 4, 4);
+        assert_eq!(fread(&mut ctx, 0x54_2000, 1, 2, F), 0);
+        assert_eq!(ctx.rd8(F + FLAGS) & 0x20, 0x20);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
-    fn fgets_ftell_and_friends() {
+    fn fwrite_fputc_and_flush() {
         let mut b = backend();
         let mut ctx = b.ctx();
-        // The failed getc returns its argument (the stream address): its low byte is not a newline.
-        stream(&mut ctx, 0x31, 0, 3);
-        assert_eq!(fgets(&mut ctx, 0x54_4000, 4, F), 0x54_4000);
-        assert_eq!(ctx.rd8(0x54_4003), 0);
-        assert_eq!(fgets(&mut ctx, 0x54_4000, 1, F), 0x54_4000);
-        assert_eq!(ctx.rd32(F + FLAGS) & 0x30, 0x30);
-        // ftell: the OS position of file 3 (a host file at 100), -1 for an unknown handle.
-        stream(&mut ctx, 1, 0, 3);
-        assert_eq!(ftell(&mut ctx, F), NONE);
-        let name = format!("rl-stdio-test-{}.tmp", std::process::id());
-        let h = ctx.host().win32.create_file(&name, 0xc000_0000, 0, 2, 0x80);
-        assert_eq!(ctx.host().win32.set_file_pointer(h, 100, 0), 100);
-        ctx.wr32(0x0052_2254, 0x55_0000);
-        ctx.wr32(0x55_0000 + 12, h);
-        assert_eq!(ftell(&mut ctx, F), 100);
-        ctx.wr32(F + CNT, 6);
-        assert_eq!(ftell(&mut ctx, F), 94);
-        ctx.wr8(F + FLAGS2, 0x10);
-        assert_eq!(ftell(&mut ctx, F), 106);
-        // Closing file 3 (the locks and the close hook are guest calls that fail here).
-        assert_eq!(close(&mut ctx, 3), 0);
-        let _ = std::fs::remove_file(std::env::temp_dir().join(name));
-        assert_eq!(err_record_field(&mut ctx), 0xc);
-        put(&mut ctx, BUF, b"x");
-        ctx.wr32(0x0049_90d0, 0);
-        let _ = sprintf_buffer(&mut ctx);
+        runtime(&mut ctx);
+        let path = host_file(&mut ctx, "write", 3, b"");
+        put(&mut ctx, 0x54_3000, b"hello world");
+        stream(&mut ctx, 0, 0, 3, 4);
+        assert_eq!(fwrite(&mut ctx, 0x54_3000, 1, 5, F), 0);
+        // Binary: 3 bytes into the buffer, then a write through, then a full buffer flushed.
+        stream(&mut ctx, 0x42, 0, 3, 4);
+        assert_eq!(fwrite(&mut ctx, 0x54_3000, 0, 5, F), 0);
+        assert_eq!(fwrite(&mut ctx, 0x54_3000, 1, 3, F), 3);
+        assert_eq!(ctx.rd32(F + CNT), 3);
+        assert_eq!(fwrite(&mut ctx, 0x54_3003, 1, 1, F), 1);
+        assert_eq!(ctx.rd32(F + CNT), 0);
+        assert_eq!(fwrite(&mut ctx, 0x54_3004, 1, 7, F), 7);
+        assert_eq!(flush(&mut ctx, F), 0);
+        // Text and unbuffered: newline as CR LF, every byte written.
+        stream(&mut ctx, 0x02, 4, 3, 1);
+        put(&mut ctx, 0x54_3100, b"a\nb");
+        assert_eq!(fwrite(&mut ctx, 0x54_3100, 1, 3, F), 3);
+        assert_eq!(fputc(&mut ctx, 0x10a, F), 0xa);
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello worlda\r\nb\n");
+        // Not a write stream; a stream with nothing to flush; a read stream gives back its buffer.
+        ctx.wr8(F + FLAGS, 1);
+        assert_eq!(fputc(&mut ctx, b'x' as u32, F), NONE);
+        assert_eq!(flush(&mut ctx, F), 0);
+        stream(&mut ctx, 0x01, 0, 3, 4);
+        ctx.wr8(F + FLAGS2, 0);
+        ctx.wr32(F + CNT, 2);
+        assert_eq!(flush(&mut ctx, F), 0);
+        let h = ctx.rd32(0x55_0000 + 12);
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 0, 1), 14);
+        // Writing to an unknown handle writes nothing: errno 0xc, the error flag.
+        ctx.wr32(0x55_0000 + 4 * 4, 0x7777);
+        stream(&mut ctx, 0x42, 0, 4, 4);
+        assert_eq!(fwrite(&mut ctx, 0x54_3000, 1, 8, F), 0);
+        assert_eq!((ctx.rd8(F + FLAGS) & 0x20, ctx.rd32(0x56_0004)), (0x20, 0xc));
+        let _ = std::fs::remove_file(path);
     }
 
-    fn sprintf_buffer(ctx: &mut Ctx) -> u32 {
-        sprintf(ctx, 0x54_5000, 0x54_5100)
+    #[test]
+    fn fgets_getc_and_buffers() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        runtime(&mut ctx);
+        let path = host_file(&mut ctx, "gets", 3, b"one\r\ntwo\nlast");
+        stream(&mut ctx, 0x01, 0, 3, 4);
+        assert_eq!(fgets(&mut ctx, 0x54_4000, 16, F), 0x54_4000);
+        assert_eq!(ctx.host_cstr(0x54_4000), "one\n");
+        assert_eq!(fgets(&mut ctx, 0x54_4000, 3, F), 0x54_4000);
+        assert_eq!(ctx.host_cstr(0x54_4000), "tw");
+        assert_eq!(fgets(&mut ctx, 0x54_4000, 16, F), 0x54_4000);
+        assert_eq!(fgets(&mut ctx, 0x54_4000, 16, F), 0x54_4000);
+        assert_eq!(ctx.host_cstr(0x54_4000), "last");
+        assert_eq!(fgets(&mut ctx, 0x54_4000, 16, F), 0);
+        // getc on a stream not open for reading.
+        ctx.wr8(F + FLAGS, 0);
+        assert_eq!(getc(&mut ctx, F), NONE);
+        // Device flags of the standard files, checked once.
+        ctx.wr32(0x55_1000 + 4, 0x80);
+        assert_eq!(fd_flags(&mut ctx, 1), 0x2000 | 0x4000 | 0x80);
+        assert_eq!(fd_flags(&mut ctx, 1), 0x2000 | 0x4000 | 0x80);
+        assert_eq!(fd_flags(&mut ctx, 30), 0);
+        // The buffer of a new device stream (made line-buffered): `malloc` has no heap here, so
+        // the stream falls back to its own byte, unbuffered.
+        ctx.wr32(0x0049_90e8, 0x0048_e7cc);
+        ctx.wr32(0x0049_90f0, 0x0048_e7cc);
+        stream(&mut ctx, 0x01, 0, 3, 0);
+        ctx.wr8(F + FLAGS2, 0);
+        ctx.wr32(F + BASE, 0);
+        alloc_buffer(&mut ctx, F);
+        assert_eq!((ctx.rd8(F + FLAGS2), ctx.rd32(F + BUFSIZE)), (0x24, 1));
+        assert_eq!((ctx.rd32(F + PTR), ctx.rd32(F + BASE)), (F + 0x18, F + 0x18));
+        // Flushing every stream on the list that has unwritten data.
+        ctx.wr32(STREAMS, 0x54_6000);
+        ctx.wr32(0x54_6000, 0);
+        ctx.wr32(0x54_6004, F);
+        ctx.wr8(F + FLAGS2, 0x30);
+        assert_eq!(flush_all(&mut ctx, 0x2000), 1);
+        assert_eq!(flush_all(&mut ctx, 0x8000), 0);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// `sprintf(fmt, args)` through the engine and the string put routine.
+    fn sprintf_str(ctx: &mut Ctx, fmt: &str, args: &[u32]) -> String {
+        let (out, f, ap, argv) = (0x54_7000, 0x54_7400, 0x54_7800, 0x54_7804);
+        let mut z = fmt.as_bytes().to_vec();
+        z.push(0);
+        ctx.wr_bytes(f, &z);
+        for (i, a) in args.iter().enumerate() {
+            ctx.wr32(argv + 4 * i as u32, *a);
+        }
+        ctx.wr32(ap, argv);
+        let n = super::super::printf::format(ctx, out, f, ap, STRING_PUTC);
+        ctx.wr8(out + n, 0);
+        ctx.host_cstr(out)
+    }
+
+    #[test]
+    fn sprintf_conversions() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        ctx.wr_bytes(0x0048_c31c, b"0123456789abcdefghijklmnopqrstuvwxyz");
+        ctx.wr_bytes(0x0049_12f5, b"0123456789abcdefghijklmnopqrstuvwxyz");
+        ctx.wr_bytes(0x54_7c00, b"abc\0");
+        ctx.wr_bytes(0x54_7c10, b"\x03xyz");
+        ctx.wr_bytes(0x54_7c20, b"a\0b\0\0\0");
+        ctx.wr_bytes(0x54_7c30, b"\x02\0x\0y\0");
+        let neg = |v: i32| v as u32;
+        let cases: &[(&str, &[u32], &str)] = &[
+            ("plain %% text", &[], "plain % text"),
+            ("%d|%5d|%-5d|%05d", &[42, 42, 42, neg(-42)], "42|   42|42   |-0042"),
+            ("%+d % d %i %.3d %.0d|", &[5, 5, neg(-7), 7, 0], "+5  5 -7 007 |"),
+            ("%u %x %#X %08lx %o %#o", &[neg(-1), 255, 255, 255, 8, 8], "4294967295 ff 0XFF 000000ff 10 010"),
+            ("%hd %hu %ld", &[0x1_ffff, 0x1_ffff, neg(-3)], "-1 65535 -3"),
+            ("%s|%5s|%-5s|%.2s|%s", &[0x54_7c00, 0x54_7c00, 0x54_7c00, 0x54_7c00, 0], "abc|  abc|abc  |ab|"),
+            ("%S|%3c|%c", &[0x54_7c10, b'x' as u32, b'y' as u32], "xyz|  x|y"),
+            ("%*d|%*d|%.*d", &[4, 1, neg(-4), 2, 3, 9], "   1|2   |009"),
+            ("%p %P", &[0xabcd, 0xabcd], "0000abcd 0000ABCD"),
+            ("%ls|%.1ls|%lS", &[0x54_7c20, 0x54_7c20, 0x54_7c30], "ab|a|xy"),
+            (
+                "%hf %.0hf %.0hf %.1hf %.2hf",
+                &[0x1_8000, 0x1_8000, 0x9_8000, 0x63_fc00, neg(-0x1_4000)],
+                "1.5000 2 10 100.0 -1.25",
+            ),
+            ("%5q|%#x|%-3%|", &[0], "q|0|%|"),
+            ("trailing %", &[], "trailing "),
+        ];
+        for (fmt, args, want) in cases {
+            assert_eq!(sprintf_str(&mut ctx, fmt, args), *want, "{fmt}");
+        }
+        // %n stores the count so far (a word with h).
+        ctx.wr32(0x54_7d00, 0xffff_ffff);
+        assert_eq!(sprintf_str(&mut ctx, "ab%hncd%n", &[0x54_7d00, 0x54_7d04]), "abcd");
+        assert_eq!((ctx.rd32(0x54_7d00), ctx.rd32(0x54_7d04)), (0xffff_0002, 4));
     }
 }

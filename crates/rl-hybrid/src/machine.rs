@@ -274,6 +274,14 @@ pub fn rd32(uc: &Uc, addr: u32) -> u32 {
 
 pub fn wr32(uc: &mut Uc, addr: u32, v: u32) {
     uc.mem_write(addr as u64, &v.to_le_bytes()).unwrap_or_else(|e| panic!("write32 {addr:#x}: {e:?}"));
+    note_host_write(uc, addr, &v.to_le_bytes());
+}
+
+/// Tells a capture that is collecting an import's writes about this one.
+fn note_host_write(uc: &mut Uc, addr: u32, b: &[u8]) {
+    if let Some(c) = uc.get_data_mut().capture.as_mut() {
+        c.host_write(addr, b);
+    }
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -289,6 +297,7 @@ pub fn rd_bytes(uc: &Uc, addr: u32, n: usize) -> Vec<u8> {
 
 pub fn wr_bytes(uc: &mut Uc, addr: u32, b: &[u8]) {
     uc.mem_write(addr as u64, b).unwrap_or_else(|e| panic!("write {addr:#x}+{}: {e:?}", b.len()));
+    note_host_write(uc, addr, b);
 }
 
 pub fn rd_cstr(uc: &Uc, addr: u32) -> String {
@@ -787,11 +796,15 @@ fn on_stub(uc: &mut Uc, addr: u32) {
         }
     }
     let idx = ((addr - STUB_BASE) / 16) as usize;
+    if let Some(c) = uc.get_data_mut().capture.as_mut().filter(|c| c.recording()) {
+        c.collect_host_writes();
+    }
     let eax = if addr >= STUB_BASE + 16 && idx >= 1 && idx - 1 < uc.get_data().stubs.len() {
         win32::call_import(uc, idx - 1, addr, &args)
     } else {
         com::call_method(uc, addr, &args)
     };
+    let wrote = uc.get_data_mut().capture.as_mut().map(|c| c.host_writes()).unwrap_or_default();
     if let Some(v) = eax {
         set_reg(uc, RegisterX86::EAX, v);
     }
@@ -801,7 +814,7 @@ fn on_stub(uc: &mut Uc, addr: u32) {
             _ => format!("com@{addr:#x}"),
         };
         if let Some(c) = uc.get_data_mut().capture.as_mut() {
-            c.host_call(&name, &args[..4], eax);
+            c.host_call(&name, &args[..4], eax, wrote);
         }
     }
 }

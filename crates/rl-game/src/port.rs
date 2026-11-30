@@ -255,6 +255,14 @@ impl<'a> Ctx<'a> {
         s
     }
 
+    /// `n` guest bytes at `addr` as an import reads them (`WriteFile`'s data): not counted as
+    /// the port's reads, as the capture does not see the import's.
+    pub fn host_bytes(&self, addr: u32, n: u32) -> Vec<u8> {
+        let mut b = vec![0u8; n as usize];
+        self.backend.host_rd_bytes(addr, &mut b);
+        b
+    }
+
     /// Writes `data` at `addr` as an import does (`GetPrivateProfileStringA`'s buffer). Ports use
     /// this, not [`Mem::wr_bytes`], for what the original's import wrote.
     pub fn host_wr_bytes(&mut self, addr: u32, data: &[u8]) {

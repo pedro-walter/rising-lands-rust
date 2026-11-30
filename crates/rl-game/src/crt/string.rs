@@ -189,10 +189,16 @@ pub fn memset(ctx: &mut Ctx, dst: u32, byte: u8, count: u32) {
     clobbers = "edx, ebx, eflags"
 )]
 pub fn utoa(ctx: &mut Ctx, value: u32, buf: u32, radix: u32) -> u32 {
+    utoa_with(ctx, 0x0048_c31c, value, buf, radix)
+}
+
+/// [`utoa`] with the digit table at `table` (the runtime has two copies of the routine, each
+/// with its own table).
+pub fn utoa_with(ctx: &mut Ctx, table: u32, value: u32, buf: u32, radix: u32) -> u32 {
     let mut digits = Vec::new();
     let mut v = value;
     loop {
-        digits.push(ctx.rd8(0x0048_c31c + v % radix));
+        digits.push(ctx.rd8(table + v % radix));
         v /= radix;
         if v == 0 {
             break;
@@ -204,6 +210,25 @@ pub fn utoa(ctx: &mut Ctx, value: u32, buf: u32, radix: u32) -> u32 {
         p = p.wrapping_add(1);
     }
     ctx.wr8(p, 0);
+    buf
+}
+
+/// Guest `0x48c38b`: `itoa(value, buf, radix)`: [`utoa`], with a leading `-` for a negative
+/// value in radix 10. Returns `buf`.
+#[port(
+    0x48c38b,
+    abi = "eax=value:u32, edx=buf:u32, ebx=radix:u32 -> eax",
+    check = 0x3240_f721,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn itoa(ctx: &mut Ctx, value: u32, buf: u32, radix: u32) -> u32 {
+    let (mut v, mut p) = (value, buf);
+    if radix == 10 && (value as i32) < 0 {
+        v = value.wrapping_neg();
+        ctx.wr8(buf, b'-');
+        p = buf.wrapping_add(1);
+    }
+    utoa(ctx, v, p, radix);
     buf
 }
 

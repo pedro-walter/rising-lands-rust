@@ -3,7 +3,6 @@
 use crate::{com, machine::*};
 use rl_host::ini::parse_int_prefix;
 use rl_host::win32::Win32;
-use std::io::{Read, Write};
 use unicorn_engine::RegisterX86;
 
 /// stdcall argument bytes (or cdecl) for an import.
@@ -311,8 +310,31 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         // ---- console (Watcom CRT start-up) ----
         "GetStdHandle" => a[0],
         "GetFileType" => uc.get_data_mut().win32().get_file_type(a[0]),
-        "GetConsoleMode" | "SetConsoleMode" | "SetConsoleCtrlHandler" | "SetStdHandle" => 1,
-        "WriteConsoleA" | "ReadConsoleInputA" => 1,
+        "GetConsoleMode" => {
+            let (r, mode) = uc.get_data_mut().win32().get_console_mode(a[0]);
+            if let Some(m) = mode {
+                wr32(uc, a[1], m);
+            }
+            r
+        }
+        "SetConsoleMode" => uc.get_data_mut().win32().set_console_mode(a[0], a[1]),
+        "SetConsoleCtrlHandler" | "SetStdHandle" => 1,
+        "WriteConsoleA" => {
+            let data = rd_bytes(uc, a[1], a[2] as usize);
+            let (r, n) = uc.get_data_mut().win32().write_console(a[0], &data);
+            if let (Some(n), true) = (n, a[3] != 0) {
+                wr32(uc, a[3], n);
+            }
+            r
+        }
+        "ReadConsoleInputA" => {
+            let (r, records, n) = uc.get_data_mut().win32().read_console_input(a[0], a[2]);
+            wr_bytes(uc, a[1], &records);
+            if let Some(n) = n {
+                wr32(uc, a[3], n);
+            }
+            r
+        }
         // ---- TLS ----
         "TlsAlloc" => {
             let s = uc.get_data_mut();
@@ -428,38 +450,34 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             uc.get_data_mut().win32().create_file(&p, a[1], a[2], a[4], a[5])
         }
         "_hread" | "ReadFile" => {
-            let (buf, n) = (a[1], a[2] as usize);
-            let mut data = vec![0u8; n];
-            let got = match uc.get_data_mut().vfs.file(a[0]) {
-                Some(f) => f.read(&mut data).unwrap_or(0),
-                None => return Some(if name == "_hread" { u32::MAX } else { 0 }),
-            };
-            if uc.get_data().log_calls {
-                eprintln!("[win32]   -> read {got} of {n}");
+            let (buf, n) = (a[1], a[2]);
+            let (r, data) = uc.get_data_mut().win32().read_file(a[0], n);
+            if r == 0 {
+                return Some(if name == "_hread" { u32::MAX } else { 0 });
             }
-            wr_bytes(uc, buf, &data[..got]);
+            if uc.get_data().log_calls {
+                eprintln!("[win32]   -> read {} of {n}", data.len());
+            }
+            wr_bytes(uc, buf, &data);
             if name == "ReadFile" {
                 if a[3] != 0 {
-                    wr32(uc, a[3], got as u32);
+                    wr32(uc, a[3], data.len() as u32);
                 }
-                1
+                r
             } else {
-                got as u32
+                data.len() as u32
             }
         }
         "_hwrite" | "WriteFile" => {
             let data = rd_bytes(uc, a[1], a[2] as usize);
-            let n = match uc.get_data_mut().vfs.file(a[0]) {
-                Some(f) => f.write(&data).unwrap_or(0),
-                None => 0,
-            };
+            let (r, n) = uc.get_data_mut().win32().write_file(a[0], &data);
             if name == "WriteFile" {
                 if a[3] != 0 {
-                    wr32(uc, a[3], n as u32);
+                    wr32(uc, a[3], n);
                 }
-                1
+                r
             } else {
-                n as u32
+                n
             }
         }
         "_llseek" | "SetFilePointer" => {

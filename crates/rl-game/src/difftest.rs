@@ -23,15 +23,17 @@
 //! [`rl_host::win32::Win32`] imports answer from the original's recorded host calls
 //! ([`Recorded`]): each call takes the next recorded call of that import, its scalar arguments
 //! must match, and its EAX is the answer (`GetCurrentDirectoryA` answers `C:\RISING`, and the
-//! recorded length must match). An import with no recorded call left, or different arguments, is
+//! recorded length must match); what an import wrote (its buffer, a count) comes from the
+//! recorded call. An import with no recorded call left, or different arguments, is
 //! reported. The recorded calls are listed in the report when the port uses [`Ctx::host`].
 //!
 //! The file format ([`Fixture::to_bytes`]) is little-endian: `RLFX`, version, address, call
 //! index, the 9 entry registers ([`Regs`] order), the 9 return registers and EIP, then (version 2)
 //! a byte saying whether the x87 state follows and, if so, the entry and the exit state (control
 //! word, status word, empty mask, the 8 physical registers as 10 bytes each), then the read set
-//! and the write set as runs (`addr, len, bytes`), then the host calls. Version 1 files (no x87
-//! state) are still read.
+//! and the write set as runs (`addr, len, bytes`), then the host calls (name, first arguments,
+//! EAX and, from version 3, what the import wrote to memory as runs). Version 1 and 2 files are
+//! still read.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,7 +43,7 @@ use crate::port::{self, Backend, Ctx, F80, Fpu, Mem, Port, Regs};
 use crate::rules::Rules;
 
 const MAGIC: &[u8; 4] = b"RLFX";
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// A host (import) call made during a recorded call.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -51,6 +53,8 @@ pub struct HostCall {
     pub args: Vec<u32>,
     /// EAX on return, when the call returned synchronously.
     pub eax: Option<u32>,
+    /// What the import wrote to guest memory, as `(addr, bytes)` in order (version 3 on).
+    pub wrote: Vec<(u32, Vec<u8>)>,
 }
 
 /// One recorded call of the guest function at `addr`.
@@ -183,6 +187,12 @@ impl Fixture {
             }
             o.push(h.eax.is_some() as u8);
             o.extend(h.eax.unwrap_or(0).to_le_bytes());
+            o.extend((h.wrote.len() as u32).to_le_bytes());
+            for (a, v) in &h.wrote {
+                o.extend(a.to_le_bytes());
+                o.extend((v.len() as u32).to_le_bytes());
+                o.extend(v);
+            }
         }
         o
     }
@@ -193,8 +203,8 @@ impl Fixture {
             return Err("not a fixture (magic)".into());
         }
         let v = r.u32()?;
-        if v != 1 && v != VERSION {
-            return Err(format!("fixture version {v}, expected 1 or {VERSION}"));
+        if !(1..=VERSION).contains(&v) {
+            return Err(format!("fixture version {v}, expected 1 to {VERSION}"));
         }
         let mut f = Fixture { addr: r.u32()?, call: r.u64()?, ..Fixture::default() };
         f.entry = r.regs()?;
@@ -214,7 +224,8 @@ impl Fixture {
             }
             let has = r.u8()? != 0;
             let eax = r.u32()?;
-            f.host.push(HostCall { name, args, eax: has.then_some(eax) });
+            let wrote = if v >= 3 { r.runs()? } else { Vec::new() };
+            f.host.push(HostCall { name, args, eax: has.then_some(eax), wrote });
         }
         if r.at != b.len() {
             return Err("trailing bytes after the fixture".into());
@@ -334,6 +345,8 @@ struct Replay {
     /// The original's host calls answered so far.
     host_taken: Vec<bool>,
     host_errors: Vec<String>,
+    /// The original's write set (values at return).
+    last: BTreeMap<u32, u8>,
 }
 
 /// [`rl_host::win32::Win32`] answered from the original's recorded host calls.
@@ -344,6 +357,9 @@ pub struct Recorded<'a> {
     /// The memory the replay holds (the read set and what imports wrote), where the strings an
     /// import wrote are looked up.
     memory: &'a BTreeMap<u32, u8>,
+    /// The original's write set, for what an import wrote to memory its caller had written
+    /// before in the same call (the capture records the value at return there, not a read).
+    last: &'a BTreeMap<u32, u8>,
 }
 
 impl Recorded<'_> {
@@ -372,6 +388,29 @@ impl Recorded<'_> {
             }
         }
         Some(i)
+    }
+}
+
+impl Recorded<'_> {
+    /// `n` bytes at `addr` as recorded call `i` left them: what it wrote there (version 3
+    /// fixtures), else the replay's memory, else the original's write set (zeros where none
+    /// holds them).
+    fn bytes_at(&self, i: usize, addr: u32, n: u32) -> Vec<u8> {
+        (0..n)
+            .map(|k| {
+                let a = addr.wrapping_add(k);
+                let wrote = self.calls[i].wrote.iter().rev().find_map(|(s, v)| {
+                    let off = a.wrapping_sub(*s) as usize;
+                    v.get(off).copied()
+                });
+                wrote.or(self.memory.get(&a).copied()).or(self.last.get(&a).copied()).unwrap_or(0)
+            })
+            .collect()
+    }
+
+    fn u32_at(&self, i: usize, addr: u32) -> u32 {
+        let b = self.bytes_at(i, addr, 4);
+        u32::from_le_bytes([b[0], b[1], b[2], b[3]])
     }
 }
 
@@ -405,6 +444,38 @@ impl rl_host::win32::Win32 for Recorded<'_> {
         self.answer("CloseHandle", &[(0, handle)])
     }
 
+    fn read_file(&mut self, handle: u32, size: u32) -> (u32, Vec<u8>) {
+        let Some(i) = self.answer_call("ReadFile", &[(0, handle), (2, size)]) else { return (0, Vec::new()) };
+        let r = self.calls[i].eax.unwrap_or(0);
+        if r == 0 {
+            return (0, Vec::new());
+        }
+        // The count and the bytes as the import wrote them (see `bytes_at`).
+        let n = self.u32_at(i, self.calls[i].args.get(3).copied().unwrap_or(0)).min(size);
+        (r, self.bytes_at(i, self.calls[i].args.get(1).copied().unwrap_or(0), n))
+    }
+
+    fn write_file(&mut self, handle: u32, data: &[u8]) -> (u32, u32) {
+        let Some(i) = self.answer_call("WriteFile", &[(0, handle), (2, data.len() as u32)]) else { return (0, 0) };
+        (self.calls[i].eax.unwrap_or(0), self.u32_at(i, self.calls[i].args.get(3).copied().unwrap_or(0)))
+    }
+
+    fn get_console_mode(&mut self, handle: u32) -> (u32, Option<u32>) {
+        (self.answer("GetConsoleMode", &[(0, handle)]), None)
+    }
+
+    fn set_console_mode(&mut self, handle: u32, mode: u32) -> u32 {
+        self.answer("SetConsoleMode", &[(0, handle), (1, mode)])
+    }
+
+    fn read_console_input(&mut self, handle: u32, n: u32) -> (u32, Vec<u8>, Option<u32>) {
+        (self.answer("ReadConsoleInputA", &[(0, handle), (2, n)]), Vec::new(), None)
+    }
+
+    fn write_console(&mut self, handle: u32, data: &[u8]) -> (u32, Option<u32>) {
+        (self.answer("WriteConsoleA", &[(0, handle), (2, data.len() as u32)]), None)
+    }
+
     fn get_file_type(&mut self, handle: u32) -> u32 {
         self.answer("GetFileType", &[(0, handle)])
     }
@@ -429,11 +500,10 @@ impl rl_host::win32::Win32 for Recorded<'_> {
         let Some(i) = self.answer_call("GetPrivateProfileStringA", &[(4, size)]) else {
             return (0, vec![0]);
         };
-        // The capture does not see what the import wrote; the bytes the original read afterwards
-        // are in the read set, the others are left as zeros.
+        // What the import wrote (version 3 fixtures); in older ones the bytes the original read
+        // afterwards are in the read set, the others are left as zeros.
         let (n, buffer) = (self.calls[i].eax.unwrap_or(0), self.calls[i].args.get(3).copied().unwrap_or(0));
-        let mut bytes: Vec<u8> =
-            (0..n).map(|k| self.memory.get(&buffer.wrapping_add(k)).copied().unwrap_or(0)).collect();
+        let mut bytes = self.bytes_at(i, buffer, n);
         bytes.push(0);
         (n, bytes)
     }
@@ -468,6 +538,7 @@ impl Backend for Replay {
             taken: &mut self.host_taken,
             errors: &mut self.host_errors,
             memory: &self.initial,
+            last: &self.last,
         };
         rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
     }
@@ -554,6 +625,7 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         host: fx.host.clone(),
         host_taken: vec![false; fx.host.len()],
         host_errors: Vec::new(),
+        last: bytes_of(&fx.writes).collect(),
     };
     let mut regs = fx.entry;
     {
@@ -637,17 +709,34 @@ mod tests {
 
     #[test]
     fn recorded_imports_answer_in_order_and_report_mismatches() {
-        let call = |name: &str, args: &[u32], eax| HostCall { name: name.into(), args: args.to_vec(), eax };
+        let call = |name: &str, args: &[u32], eax| HostCall {
+            name: name.into(),
+            args: args.to_vec(),
+            eax,
+            ..HostCall::default()
+        };
         let calls = vec![
             call("GlobalFree", &[1], Some(0)),
             call("CreateFileA", &[0x100, 0x8000_0000, 3, 0], Some(0x110)),
             call("SetFilePointer", &[0x110, 4, 0, 0], Some(4)),
             call("GetCurrentDirectoryA", &[0x104, 0], Some(9)),
             call("MessageBoxA", &[0, 0, 0, 0], None),
+            call("ReadFile", &[0x110, 0x200, 4, 0x300], Some(1)),
+            call("ReadFile", &[0x110, 0x200, 4, 0x300], Some(0)),
+            call("WriteFile", &[0x110, 0x200, 2, 0x304], Some(1)),
+            call("GetConsoleMode", &[1, 0x300], Some(1)),
+            call("SetConsoleMode", &[1, 0], Some(1)),
+            call("ReadConsoleInputA", &[1, 0x300, 1, 0x304], Some(1)),
+            call("WriteConsoleA", &[1, 0x300, 1, 0x304], Some(1)),
         ];
         let (mut taken, mut errors) = (vec![false; calls.len()], Vec::new());
-        let memory = BTreeMap::new();
-        let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors, memory: &memory };
+        let mut memory = BTreeMap::new();
+        // Three bytes read (two of them seen by the original), two written.
+        for (a, v) in [(0x300, 3u8), (0x200, b'a'), (0x201, b'b'), (0x305, 0)] {
+            memory.insert(a, v);
+        }
+        let last = BTreeMap::from([(0x304, 2u8)]);
+        let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors, memory: &memory, last: &last };
         assert_eq!(r.create_file("x", 0x8000_0000, 3, 3, 0x80), 0x110);
         assert_eq!(r.set_file_pointer(0x110, 4, 1), 4);
         assert_eq!(r.get_current_directory(0x104), (9, b"C:\\RISING\0".to_vec()));
@@ -656,7 +745,15 @@ mod tests {
         assert_eq!(r.close_handle(0x110), rl_host::win32::INVALID);
         assert_eq!(r.get_last_error(), rl_host::win32::INVALID);
         assert_eq!(r.set_current_directory("d"), rl_host::win32::INVALID);
-        assert_eq!(errors.len(), 5, "{errors:?}");
+        assert_eq!(r.read_file(0x110, 4), (1, vec![b'a', b'b', 0]));
+        assert_eq!(r.read_file(0x110, 4), (0, vec![]));
+        assert_eq!(r.write_file(0x110, b"xy"), (1, 2));
+        assert_eq!(r.get_console_mode(1), (1, None));
+        assert_eq!((r.set_console_mode(1, 0), r.read_console_input(1, 1).0, r.write_console(1, b"x").0), (1, 1, 1));
+        assert_eq!(r.write_file(0x110, b"xy"), (0, 0));
+        assert_eq!(r.read_file(0x110, 4), (0, vec![]));
+        assert_eq!(errors.len(), 7, "{errors:?}");
+        assert!(errors[5].contains("WriteFile: the original made no"), "{errors:?}");
         assert!(errors[0].contains("SetFilePointer: argument 3 is 0x1"), "{errors:?}");
         assert!(!taken[0], "GlobalFree is not a Win32 method");
     }
@@ -704,8 +801,13 @@ mod tests {
     #[test]
     fn fixtures_round_trip() {
         let mut f = rng_fixture(0x4704dc);
-        f.host.push(HostCall { name: "ReadFile".into(), args: vec![1, 2, 3], eax: Some(1) });
-        f.host.push(HostCall { name: "GetMessageA".into(), args: vec![], eax: None });
+        f.host.push(HostCall {
+            name: "ReadFile".into(),
+            args: vec![1, 2, 3],
+            eax: Some(1),
+            wrote: vec![(2, vec![7, 8])],
+        });
+        f.host.push(HostCall { name: "GetMessageA".into(), args: vec![], eax: None, wrote: vec![] });
         let b = f.to_bytes();
         assert_eq!(Fixture::from_bytes(&b).unwrap(), f);
         assert!(Fixture::from_bytes(&b[..b.len() - 1]).is_err());
