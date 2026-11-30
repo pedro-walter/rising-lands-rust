@@ -36,6 +36,11 @@ pub fn count_step(ctx: &mut Ctx, key: u32, restart: u8, value: u16) {
     STEP_VALUE.set(ctx, value);
 }
 
+pub mod util;
+
+#[cfg(test)]
+mod util_tests;
+
 #[cfg(test)]
 mod tests;
 

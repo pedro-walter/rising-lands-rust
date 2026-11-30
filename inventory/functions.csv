@@ -1197,28 +1197,28 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x4756ea,game,38,0x4756ea-0x475710,15,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x507d74 0x507dac,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x475710,game,38,0x475710-0x475736,15,0,2,,,0,,"eax, edx",0,eax edx,,0x507d74 0x507dac,,map,ported,P3-008,map_claim_tile,map::claim_tile,gives an unclassed tile class v and clears its aux byte
 0x475736,game,45,0x475736-0x475763,15,0,3,,,0,,eax -> eax,0,,,0x507d74 0x507dac,,map,ported,P3-008,map_aux_for_class,map::aux_for_class,aux byte of the tile when its class is 0x42..0x44
-0x475763,game,76,0x475763-0x4757af,16,0,3,,,0,,eax -> eax,0,edx,,0x507d74 0x507dac,,,wip,P3-009,,,
-0x4757af,game,1103,0x4757af-0x475bfe,138,1,4,0x4704dc,,0,,"eax, edx -> eax",0,edx,,0x507d74 0x507dac,,,wip,P3-009,,,
+0x475763,game,76,0x475763-0x4757af,16,0,3,,,0,,eax -> eax,0,edx,,0x507d74 0x507dac,,,ported,P3-009,map_tile_takes_class,map::tiles::tile_takes_class,"whether a tile can take a class: same class with aux not 0x1f, or empty; unverified: no scenario calls it (unit-tested only)"
+0x4757af,game,1103,0x4757af-0x475bfe,138,1,4,0x4704dc,,0,,"eax, edx -> eax",0,edx,,0x507d74 0x507dac,,,ported,P3-009,map_find_tile_for_class,map::tiles::find_tile_for_class,"finds a tile that can take a class: itself, else a random usable one in rings 1..5; unverified: no scenario calls it (unit-tested only)"
 0x475bfe,game,1082,0x475bfe-0x476038,150,3,2,0x442668 0x4704dc,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x507d74 0x507dac,,,todo,,,,
-0x476038,game,37,0x476038-0x47605d,16,0,5,,,0,,eax -> eax,0,,,0x507d74,,,wip,P3-009,,,
+0x476038,game,37,0x476038-0x47605d,16,0,5,,,0,,eax -> eax,0,,,0x507d74,,,verified,P3-009,map_tile_marker_index,map::tiles::tile_marker_index_reg,"class 0x42..0x44 minus 0x42, else 0xff"
 0x47605d,game,154,0x475bfa-0x475bfe 0x47605d-0x4760f3,38,2,4,0x4757af,,0,,"eax, edx",0,eax edx,,0x507d74 0x507dac,,,todo,,,,
 0x4760f3,game,28,0x4760f3-0x47610f,11,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d74 0x507dac,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x47610f,game,37,0x47610f-0x476134,13,0,2,,,0,,eax -> eax,0,,,0x507d74,,,wip,P3-009,,,
+0x47610f,game,37,0x47610f-0x476134,13,0,2,,,0,,eax -> eax,0,,,0x507d74,,,ported,P3-009,map_tile_is_class_42_or_36,map::tiles::tile_is_class_42_or_36,class is 0x42 or 0x36; unverified: no scenario calls it (unit-tested only)
 0x476134,game,99,0x476134-0x476197,26,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d74,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x476197,game,18,0x476197-0x4761a9,10,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d74,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4761a9,game,43,0x4761a9-0x4761d4,15,3,2,0x47605d,,0,,"eax, edx, ebx",0,eax edx ebx,,,,,todo,,,,
-0x4761d4,game,29,0x4761d4-0x4761f1,9,0,11,,,0,,"eax, edx -> eax",0,,,0x507da8,,,wip,P3-009,,,
+0x4761d4,game,29,0x4761d4-0x4761f1,9,0,11,,,0,,"eax, edx -> eax",0,,,0x507da8,,,verified,P3-009,map_tile_flags_any,map::tiles::tile_flags_any,flag byte shares a bit with mask
 0x4761f1,game,78,0x4761e0-0x47622e,10,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4e19a0 0x507da8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x47622e,game,16,0x47622e-0x47623e,10,0,4,,,0,,"eax, edx",0,eax,,0x507da8,,,wip,P3-009,,,
-0x47623e,game,19,0x47623e-0x476251,12,0,3,,,0,,"eax, edx",0,eax edx,,0x507da8,,,wip,P3-009,,,
-0x476251,game,18,0x476251-0x476263,10,0,1,,,0,,"eax, edx",0,eax,,0x507d70,,,wip,P3-009,,,
-0x476263,game,86,0x476263-0x4762b9,18,0,1,,,0,,eax -> eax,0,,,0x507d70,,,wip,P3-009,,,
-0x4762b9,game,37,0x4762b9-0x4762de,13,0,2,,,0,,eax -> eax,0,,,0x507d74,,,wip,P3-009,,,
-0x4762de,game,47,0x4762de-0x47630d,16,0,1,,,0,,"eax, edx -> eax",0,edx,,0x507d74 0x507dac,,,wip,P3-009,,,
+0x47622e,game,16,0x47622e-0x47623e,10,0,4,,,0,,"eax, edx",0,eax,,0x507da8,,,verified,P3-009,map_tile_flags_set,map::tiles::tile_flags_set,sets mask bits in the tile flag byte
+0x47623e,game,19,0x47623e-0x476251,12,0,3,,,0,,"eax, edx",0,eax edx,,0x507da8,,,verified,P3-009,map_tile_flags_clear,map::tiles::tile_flags_clear,clears mask bits in the tile flag byte
+0x476251,game,18,0x476251-0x476263,10,0,1,,,0,,"eax, edx",0,eax,,0x507d70,,,verified,P3-009,map_tile_set_image,map::tiles::tile_set_image,stores the tile terrain image
+0x476263,game,86,0x476263-0x4762b9,18,0,1,,,0,,eax -> eax,0,,,0x507d70,,,verified,P3-009,map_tile_image_is_251_or_255,map::tiles::tile_image_is_251_or_255,image 0x251..0x252 or 0x255..0x256
+0x4762b9,game,37,0x4762b9-0x4762de,13,0,2,,,0,,eax -> eax,0,,,0x507d74,,,verified,P3-009,map_tile_class_is_1d_to_34,map::tiles::tile_class_is_1d_to_34,class 0x1d..0x34
+0x4762de,game,47,0x4762de-0x47630d,16,0,1,,,0,,"eax, edx -> eax",0,edx,,0x507d74 0x507dac,,,verified,P3-009,map_tile_class_46_with_aux,map::tiles::tile_class_46_with_aux,class 0x46 and aux equal to the argument
 0x47630d,game,3,0x47630d-0x476310,7,0,0,,,0,,-> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x476310,game,47,0x476310-0x47633f,16,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d70,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x47633f,game,43,0x47633f-0x47636a,16,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d70,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x47636a,game,86,0x47636a-0x4763c0,18,0,2,,,0,,eax -> eax,0,,,0x507d70,,,wip,P3-009,,,
+0x47636a,game,86,0x47636a-0x4763c0,18,0,2,,,0,,eax -> eax,0,,,0x507d70,,,verified,P3-009,map_tile_image_is_15d_to_1a4,map::tiles::tile_image_is_15d_to_1a4,image 0x15d..0x1a4
 0x4763c0,game,43,0x4763c0-0x4763eb,16,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d70,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4763eb,game,47,0x4763eb-0x47641a,16,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d70,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x47641a,game,43,0x47641a-0x476445,16,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d70,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -1227,46 +1227,46 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x4764c6,game,47,0x4764c6-0x4764f5,16,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d70,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4764f5,game,43,0x4764f5-0x476520,16,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d70,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x476520,game,28,0x476520-0x47653c,11,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d70,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x47653c,game,47,0x47653c-0x47656b,16,0,1,,,0,,eax -> eax,0,,,0x507d70,,,wip,P3-009,,,
+0x47653c,game,47,0x47653c-0x47656b,16,0,1,,,0,,eax -> eax,0,,,0x507d70,,,verified,P3-009,map_tile_image_is_1dd_to_25f,map::tiles::tile_image_is_1dd_to_25f,image 0x1dd..0x25f
 0x47656b,game,47,0x47656b-0x47659a,16,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d70,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x47659a,game,43,0x47659a-0x4765c5,16,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d70,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4765c5,game,47,0x4765c5-0x4765f4,16,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d70,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x4765f4,game,83,0x4765f4-0x476647,26,0,1,,,0,,eax -> eax,0,,,0x507d70 0x507d74 0x509694,,,wip,P3-009,,,
+0x4765f4,game,83,0x4765f4-0x476647,26,0,1,,,0,,eax -> eax,0,,,0x507d70 0x507d74 0x509694,,,verified,P3-009,map_tile_terrain_value,map::tiles::tile_terrain_value,"0x1e for classes 0x1d..0x34 or images from 0x2be, else a per-image table byte"
 0x476647,game,27,0x476647-0x476662,9,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d74,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x476662,game,79,0x476662-0x4766b1,20,0,4,,,0,,eax -> eax,0,,,0x507d74 0x507dac,,,wip,P3-009,,,
-0x4766b1,game,37,0x4766b1-0x4766d6,13,0,3,,,0,,eax -> eax,0,,,0x507d74,,,wip,P3-009,,,
-0x4766d6,game,26,0x4766d6-0x4766f0,10,0,6,,,0,,"eax, edx -> eax",0,edx,,0x507d78,,,wip,P3-009,,,
-0x4766f0,game,26,0x4766f0-0x47670a,10,0,21,,,0,,"eax, edx -> eax",0,edx,,0x507d78,,,wip,P3-009,,,
+0x476662,game,79,0x476662-0x4766b1,20,0,4,,,0,,eax -> eax,0,,,0x507d74 0x507dac,,,ported,P3-009,map_tile_marker_count_down,map::tiles::tile_marker_count_down,aux counts down; class minus 0x42 returned; class cleared at 0; unverified: no scenario calls it (unit-tested only)
+0x4766b1,game,37,0x4766b1-0x4766d6,13,0,3,,,0,,eax -> eax,0,,,0x507d74,,,verified,P3-009,map_tile_class_is_42_to_44,map::tiles::tile_class_is_42_to_44,class 0x42..0x44
+0x4766d6,game,26,0x4766d6-0x4766f0,10,0,6,,,0,,"eax, edx -> eax",0,edx,,0x507d78,,,verified,P3-009,map_plane_bit10_clear,map::tiles::plane_bit10_clear,bit 0x10 of a byte in plane[idx] is clear
+0x4766f0,game,26,0x4766f0-0x47670a,10,0,21,,,0,,"eax, edx -> eax",0,edx,,0x507d78,,,verified,P3-009,map_plane_low5_clear,map::tiles::plane_low5_clear,low five bits of a byte in plane[idx] are clear
 0x47670a,game,327,0x47670a-0x476851,53,2,2,0x46a388,,0,,"eax, edx",0,eax edx,,0x497168 0x49716a 0x507d78,,,todo,,,,
 0x476851,game,233,0x476851-0x47693a,44,3,13,0x47670a 0x47954c,,0,,"eax, edx, ebx",0,eax edx ebx,,0x497168 0x49716a,,,todo,,,,
-0x47693a,game,31,0x4766e8-0x4766f0 0x47693a-0x476951,10,0,12,,,0,,"eax, edx -> eax",0,edx,,0x507d88,,,wip,P3-009,,,
-0x476951,game,31,0x476702-0x47670a 0x476951-0x476968,10,0,4,,,0,,"eax, edx -> eax",0,edx,,0x507d88,,,wip,P3-009,,,
+0x47693a,game,31,0x4766e8-0x4766f0 0x47693a-0x476951,10,0,12,,,0,,"eax, edx -> eax",0,edx,,0x507d88,,,verified,P3-009,map_fog_revealed,map::tiles::fog_revealed,fog map of a clan has bit 0x10 clear at the tile
+0x476951,game,31,0x476702-0x47670a 0x476951-0x476968,10,0,4,,,0,,"eax, edx -> eax",0,edx,,0x507d88,,,verified,P3-009,map_fog_low5_clear,map::tiles::fog_low5_clear,fog map of a clan has the low five bits clear at the tile
 0x476968,game,372,0x476968-0x476adc,64,2,2,0x46a388,,0,,"eax, edx",0,eax edx,,0x497168 0x49716a 0x507d88 0x507d98,,,todo,,,,
 0x476adc,game,400,0x476ad4-0x476c64,65,2,2,0x46a388,,0,,"eax, edx",0,eax edx,,0x497168 0x49716a 0x507d88 0x507d98,,,todo,,,,
 0x476c64,game,26,0x476c64-0x476c7e,11,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x507d88,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x476c7e,game,53,0x476c7e-0x476cb3,7,0,0,,,0,,"eax, edx -> eax",0,,no-known-caller,0x507d88,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x476cb3,game,463,0x476cb3-0x476e82,75,3,13,0x476968 0x47954c,,0,,"eax, edx, ebx",0,eax edx ebx,,0x497168 0x49716a 0x507d88,,,todo,,,,
 0x476e82,game,455,0x476e7b-0x477042,72,3,7,0x476adc 0x47954c,,0,,"eax, edx, ebx",0,eax edx ebx,,0x497168 0x49716a 0x507d88,,,todo,,,,
-0x477042,game,172,0x477042-0x4770ee,44,0,9,,,0,,"eax, edx -> eax",0,edx,,,,,wip,P3-009,,,
-0x4770ee,game,510,0x4770ee-0x4772ec,73,0,8,,,0,,"eax, edx -> eax",0,edx,,0x497168 0x49716a,,,wip,P3-009,,,
-0x4772ec,game,532,0x475bf8-0x475bfe 0x4772ec-0x4774fa,91,0,1,,,0,,"eax, edx",0,eax edx,,0x4e1c18 0x4e1d18 0x507d74 0x507dac 0x508724 0x508726 0x508f7c,0x4e1d18,,wip,P3-009,,,
-0x4774fa,game,518,0x4774fa-0x477700,87,0,1,,,0,,-,0,eax,,0x4e1c18 0x4e1d18 0x507d74 0x507dac 0x508f7c,0x4e1d18,,wip,P3-009,,,
+0x477042,game,172,0x477042-0x4770ee,44,0,9,,,0,,"eax, edx -> eax",0,edx,,,,,verified,P3-009,map_direction,map::tiles::direction_reg,"direction code (1,3,5,7,9,b,d,f; 0 none) from one tile to another"
+0x4770ee,game,510,0x4770ee-0x4772ec,73,0,8,,,0,,"eax, edx -> eax",0,edx,,0x497168 0x49716a,,,verified,P3-009,map_step,map::tiles::step,"tile one step in a direction, 0xffff off the map"
+0x4772ec,game,532,0x475bf8-0x475bfe 0x4772ec-0x4774fa,91,0,1,,,0,,"eax, edx",0,eax edx,,0x4e1c18 0x4e1d18 0x507d74 0x507dac 0x508724 0x508726 0x508f7c,0x4e1d18,,verified,P3-009,map_age_view_tiles,map::tiles::age_view_tiles,ages class markers of the tiles of a view rectangle
+0x4774fa,game,518,0x4774fa-0x477700,87,0,1,,,0,,-,0,eax,,0x4e1c18 0x4e1d18 0x507d74 0x507dac 0x508f7c,0x4e1d18,,ported,P3-009,map_age_all_tiles,map::tiles::age_all_tiles,ages class markers of every tile; unverified: no scenario calls it (unit-tested only)
 0x477700,game,539,0x475bf8-0x475bfe 0x4774f2-0x4774fa 0x477700-0x47790d,79,13,1,0x45841b,,0,,"eax, edx",0,eax edx,,0x4e1c18 0x4e1d18 0x507d70 0x507d74 0x507dac 0x508724 0x508726 0x508f7c,0x4e1d18,,todo,,,,
-0x47790d,game,615,0x47790d-0x477b74,60,0,3,,,0,,"eax, edx, ebx, ecx -> eax",0,edx ebx ecx,,0x497168 0x49716a 0x507d74,,,wip,P3-009,,,
+0x47790d,game,615,0x47790d-0x477b74,60,0,3,,,0,,"eax, edx, ebx, ecx -> eax",0,edx ebx ecx,,0x497168 0x49716a 0x507d74,,,verified,P3-009,map_find_class_near,map::tiles::find_class_near,"ring search for a tile whose class is in a range, 0xffff if none"
 0x477b74,game,797,0x477b74-0x477e91,80,3,4,0x442668,,0,,"eax, edx, ebx, ecx, stack0 -> eax",4,edx ebx ecx,,0x497168 0x49716a 0x507d74,,,todo,,,,
 0x477e91,game,20,0x477e91-0x477ea5,8,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x477ea5,game,8,0x477ea5-0x477ead,8,1,1,0x47790d,,0,,"eax, edx, ebx, ecx, stack0",0,eax edx ebx ecx,unbalanced-ret,,,,retired,,,,"fragment (P2-02: shared code reached only by jumps, part of its callers)"
 0x477ead,game,799,0x477ead-0x4781cc,96,3,1,0x442668,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x497168 0x49716a 0x507d74,,,todo,,,,
-0x4781cc,game,28,0x4781cc-0x4781e8,8,2,1,0x477ea5,,0,,"eax, edx -> eax",0,edx,,,,,wip,P3-009,,,
-0x4781e8,game,95,0x4781e8-0x478247,26,0,1,,,0,,eax,0,eax,,0x507d74,,,wip,P3-009,,,
+0x4781cc,game,28,0x4781cc-0x4781e8,8,2,1,0x477ea5,,0,,"eax, edx -> eax",0,edx,,,,,verified,P3-009,map_find_class_1e_near,map::tiles::find_class_1e_near,ring search for classes 0x1e..0x35 (inlines fragment 0x477ea5)
+0x4781e8,game,95,0x4781e8-0x478247,26,0,1,,,0,,eax,0,eax,,0x507d74,,,verified,P3-009,map_tile_class_wear,map::tiles::tile_class_wear,"class 0x1d..0x34 is cleared below 0x33, else lowered by 10"
 0x478247,game,37,0x478247-0x47826c,13,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d74,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x47826c,game,72,0x47826c-0x4782b4,15,0,0,,,0,,eax -> eax,0,,no-known-caller,0x507d74,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4782b4,game,101,0x4782b4-0x478319,26,1,0,0x4704dc,,0,,eax -> eax,0,,no-known-caller,0x507d74 0x507da8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x478319,game,1261,0x478319-0x478806,209,1,1,0x4704dc,,0,,eax,0,eax,,0x507d70 0x507d74 0x507da8,,,wip,P3-009,,,
+0x478319,game,1261,0x478319-0x478806,209,1,1,0x4704dc,,0,,eax,0,eax,,0x507d70 0x507d74 0x507da8,,,verified,P3-009,map_spawn_marker_next_to,map::tiles::spawn_marker_next_to,puts a class 0x1d or 0x29 marker on the first free ground neighbour
 0x478806,game,507,0x478806-0x478a01,75,2,1,0x4704dc 0x478319,,0,,-,0,eax,,0x4973e8 0x507d74 0x509952,0x4973e8 0x509952,,todo,,,,
-0x478a04,game,18,0x478a04-0x478a16,11,0,1,,,0,,-,0,eax,,,,,wip,P3-009,,,
-0x478a18,game,35,0x478a18-0x478a3b,15,0,1,,,0,,eax -> eax,0,,,,,,wip,P3-009,,,
-0x478a3b,game,17,0x478a3b-0x478a4c,9,0,12,,,0,,eax -> eax,0,,,0x5099a4,,,wip,P3-009,,,
+0x478a04,game,18,0x478a04-0x478a16,11,0,1,,,0,,-,0,eax,,,,,verified,P3-009,misc_idle_loop,misc::util::idle_loop,counts to 8 and does nothing
+0x478a18,game,35,0x478a18-0x478a3b,15,0,1,,,0,,eax -> eax,0,,,,,,verified,P3-009,misc_line_len,misc::util::line_len,length of a string up to NUL or newline
+0x478a3b,game,17,0x478a3b-0x478a4c,9,0,12,,,0,,eax -> eax,0,,,0x5099a4,,,verified,P3-009,misc_dword_table_get,misc::util::dword_table_get,entry of a dword table by u16 index
 0x478a4c,game,124,0x478a4c-0x478ac8,44,21,0,0x4584a3 0x48d39f,,0,,eax -> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x478af0,game,909,0x478af0-0x478e7d,226,21,0,0x4584a3 0x48d39f,,0,,eax -> eax,0,,no-known-caller,0x494dbc 0x494dc5 0x494dcd 0x494dd4 0x494ddc 0x494de3 0x494dec,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x478ea8,game,1095,0x478ac2-0x478ac8 0x478ea8-0x4792e9,235,21,1,0x4584a3 0x48d39f,,0,,eax,0,eax,,0x494dbc 0x494dc5 0x494dcd 0x494dd4 0x494ddc 0x494de3 0x494dec 0x5099a4,0x4973ec,,todo,,,,
@@ -1274,16 +1274,16 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x479329,game,90,0x479329-0x479383,23,1,0,0x467ecb,,0,,-> eax,0,,no-known-caller,0x5099a4,0x5099a4,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x479383,game,157,0x479383-0x479420,43,22,1,0x458420 0x45844c 0x45a4c1 0x467ea6 0x478ea8,,0,,eax,0,eax edi,,0x494df5 0x494df8 0x4973ec 0x5099a4,0x5099a4,,todo,,,,
 0x479420,game,95,0x479420-0x47947f,24,2,1,0x45a5f8 0x467ecb,,0,,-,0,eax,,0x5099a4,0x5099a4,,todo,,,,
-0x47947f,game,203,0x47947f-0x47954a,70,0,1,,,0,,"stack0, stack1, stack2",0,eax,,0x4973ee,0x4973ee,,wip,P3-009,,,
-0x47954c,game,9,0x47954c-0x479555,9,0,3,,,0,,"eax, edx -> eax",0,edx,,,,,wip,P3-009,,,
-0x479555,game,90,0x479555-0x4795af,20,0,28,,,0,,"eax, edx, ebx, ecx -> eax",0,edx ebx,,,,,wip,P3-009,,,
-0x4795af,game,97,0x4795af-0x479610,42,0,5,,,0,,"eax, edx -> eax",0,edx,,,,,wip,P3-009,,,
+0x47947f,game,203,0x47947f-0x47954a,70,0,1,,,0,,"stack0, stack1, stack2",0,eax,,0x4973ee,0x4973ee,,verified,P3-009,misc_lz_decompress,misc::util::lz_decompress,"LZSS decompressor, returns bytes written"
+0x47954c,game,9,0x47954c-0x479555,9,0,3,,,0,,"eax, edx -> eax",0,edx,,,,,verified,P3-009,misc_sum_of_squares,misc::util::sum_of_squares,a*a + b*b
+0x479555,game,90,0x479555-0x4795af,20,0,28,,,0,,"eax, edx, ebx, ecx -> eax",0,edx ebx,,,,,verified,P3-009,misc_dist_sq,misc::util::dist_sq,squared distance of two 16-bit points
+0x4795af,game,97,0x4795af-0x479610,42,0,5,,,0,,"eax, edx -> eax",0,edx,,,,,verified,P3-009,misc_dist_sq_3d,misc::util::dist_sq_3d,squared distance of two three-byte points
 0x479610,game,187,0x479610-0x4796cb,37,24,0,0x48d5ce,,1,,"eax, edx -> eax",0,edx edi,no-known-caller,0x494e04,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4796cb,game,485,0x4796cb-0x4798b0,35,24,4,0x48c43e 0x48d5ce,,1,,"eax, edx, ebx, ecx, stack0 -> eax",4,edx ebx,,0x494e0c 0x494e14 0x494e1c 0x494e24,,,todo,,,,
 0x4798b0,game,57,0x4798b0-0x4798e9,19,20,0,0x458420 0x45844c 0x458461 0x45848b,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x494e2c,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4798e9,game,219,0x4798e9-0x4799c4,22,20,1,0x458420 0x45844c 0x458461 0x45848b,,0,,"eax, edx",0,eax edx,,0x494e2f,,,todo,,,,
 0x4799c4,game,652,0x4799c4-0x479c50,124,20,5,0x458420 0x45844c 0x458461 0x45848b 0x45f4f6 0x48c3b0 0x48d561,,0,,"eax, edx",0,eax edx,,0x494e32 0x494e37 0x4e17a0,,,todo,,,,
-0x479c50,game,78,0x479c50-0x479c9e,19,0,5,,,0,,"eax, edx, ebx, ecx, stack0",4,eax edx,,0x50a9b8,0x5099b4 0x5099b8 0x5099bc 0x5099c0 0x50a9b8,,wip,P3-009,,,
+0x479c50,game,78,0x479c50-0x479c9e,19,0,5,,,0,,"eax, edx, ebx, ecx, stack0",4,eax edx,,0x50a9b8,0x5099b4 0x5099b8 0x5099bc 0x5099c0 0x50a9b8,,verified,P3-009,misc_set_slot,misc::util::set_slot,fills a 16-byte slot and raises the slot maximum
 0x479c9e,game,14,0x479c9e-0x479cac,11,0,1,,,0,,"eax, edx",0,,,,0x50a9b4 0x50a9b6,,todo,P3-010,,,
 0x479cac,game,97,0x479cac-0x479d0d,22,0,5,,,0,,-> eax,0,,,0x5099a8 0x5099aa 0x5099b4 0x5099b8 0x5099bc 0x5099c0 0x50a9b4 0x50a9b6,,,todo,P3-010,,,
 0x479d10,game,111,0x479d10-0x479d7f,37,20,0,0x458420 0x45844c 0x458461,,0,,eax -> eax,0,,no-known-caller,0x494e3c 0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"

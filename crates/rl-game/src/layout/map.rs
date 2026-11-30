@@ -96,3 +96,13 @@ view! {
         value: u16 @ 0x2,
     }
 }
+
+/// Pointers to per-tile byte planes, indexed by a `u8` (`0x4766d6`, `0x4766f0`). From entry 4 on
+/// they are the fog maps (global `fog_maps` at `0x507d88`; bit 0x10 = not revealed). The number of
+/// entries is *unverified*.
+pub const PLANE_PTRS: Array<u32> = Array::new(0x507d78, 16);
+/// Fog maps: [`PLANE_PTRS`] from entry 4.
+pub const FOG_MAPS: Array<u32> = Array::new(0x507d88, 12);
+/// One byte per terrain image index below 0x2be (`0x4765f4`): the value returned for tiles of
+/// that image. Role *unverified*.
+pub const TERRAIN_IMAGE_VALUE: Array<u8> = Array::new(0x509694, 0x2be);
