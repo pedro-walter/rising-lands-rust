@@ -1824,7 +1824,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48c27f,game,88,0x48c27f-0x48c2d7,21,0,9,,,0,GlobalFree MessageBoxA,"eax, edx",0,eax edx,import,0x495532 0x49553d 0x4e27e8 0x522230 0x5231c8 0x5232b0,0x522230,,verified,P3-012,mem_free_global,crt::io::free_global,"GlobalFree of *pp, block count -1, *pp = 0; MessageBoxA ""Ptr NULL"" for a null handle"
 0x48c2d7,game,66,0x48c2d7-0x48c319,13,0,0,,,0,MessageBoxA wsprintfA,"stack2, stack3, stack4 -> eax",0,edx ebx ecx,import no-known-caller unbalanced-ret,0x49553e 0x495550 0x4e27e8 0x522230 0x5232b0 0x5232fc,,,retired,,,,"fragment (P2-02: shared code reached only by jumps, part of its callers)"
 0x48c341,game,74,0x48c341-0x48c38b,29,0,1,,,0,,"eax, edx, ebx",0,eax edx ebx,,,,,verified,P3-012,crt_utoa,crt::string::utoa,"writes an unsigned value in the given radix (0-9a-z) to a buffer, returns the buffer"
-0x48c38b,game,27,0x48c38b-0x48c3a6,18,1,16,0x48c341,,0,,"eax, edx, ebx -> eax",0,edx ebx,,,,,todo,,,,
+0x48c38b,game,27,0x48c38b-0x48c3a6,18,1,16,0x48c341,,0,,"eax, edx, ebx -> eax",0,edx ebx,,,,,wip,P3-CRT-stdio,,,
 0x48c3b0,game,24,0x48c3b0-0x48c3c8,11,2,43,0x48d890,,0,,"eax, edx, ebx",0,edx,,,,,verified,P3-012,crt_memset,crt::string::memset,memset: replicates the byte into four lanes and runs the fill
 0x48c3c8,game,41,0x48c3c8-0x48c3f1,16,0,0,,,0,,eax -> eax,0,,no-known-caller,,,,verified,P3-CRT-scanf,crt_sscanf_string_getc,crt::scanf::string_getc,"sscanf string stream get: next byte, or sets EOF and returns -1 at the terminator"
 0x48c3f1,game,4,0x48c3f1-0x48c3f5,8,0,0,,,0,,edx,0,,no-known-caller,,,,verified,P3-CRT-scanf,crt_sscanf_string_ungetc,crt::scanf::string_ungetc,sscanf string stream unget: steps the read pointer back
@@ -1922,29 +1922,29 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48e94e,crt,184,0x48e94e-0x48ea06,61,11,1,0x48c3b0 0x48e694 0x48e788,0x48e953:ptr=0x4990e0=0x48e7cc 0x48e9e4:ptr=0x4990e4=0x48e7cc 0x48e9f8:ptr=0x4990e4=0x48e7cc,0,,-> eax,0,,,0x4990e0 0x4990e4 0x499114 0x49931c 0x522248 0x52224c,0x522248 0x52224c,,todo,,,,
 0x48ea06,crt,57,0x48ea06-0x48ea3f,23,0,2,,,0,,eax,0,eax,,0x522248 0x52224c,0x522248,,todo,,,,
 0x48ea3f,crt,30,0x48ea3f-0x48ea5d,13,2,1,0x48d7f4,,0,,-,0,eax,,0x522248,0x522248,,todo,,,,
-0x48ea5d,crt,49,0x48ea5d-0x48ea8e,23,2,2,0x48fd54,,0,,eax,0,eax,,,,,todo,,,,
+0x48ea5d,crt,49,0x48ea5d-0x48ea8e,23,2,2,0x48fd54,,0,,eax,0,eax,,,,,wip,P3-CRT-stdio,,,
 0x48ea8e,crt,10,0x48ea8e-0x48ea98,8,0,1,,,0,GetCurrentProcessId,"edx, ecx, stack0 -> eax, ecx",0,edx,import unbalanced-ret,,,,todo,,,,
-0x48ea98,crt,234,0x48ea98-0x48eb82,63,14,6,0x48d33d 0x48e788 0x48ee4e,0x48eaa3:ptr=0x4990d0=0x48e7cc 0x48eb73:ptr=0x4990d4=0x48e7cc,0,,"eax, esi -> eax",0,,,0x4990d0 0x4990d4,,,todo,,,,
+0x48ea98,crt,234,0x48ea98-0x48eb82,63,14,6,0x48d33d 0x48e788 0x48ee4e,0x48eaa3:ptr=0x4990d0=0x48e7cc 0x48eb73:ptr=0x4990d4=0x48e7cc,0,,"eax, esi -> eax",0,,,0x4990d0 0x4990d4,,,wip,P3-CRT-stdio,,,
 0x48eb82,crt,111,0x48eb82-0x48ebf1,41,11,2,0x48e788 0x48fdea,0x48eba0:ptr=0x499328=? 0x48ebae:ptr=0x49932c=? 0x48ebbb:ptr=0x499334=?,0,CloseHandle,eax -> eax,0,,import unknown-callee,0x499328 0x49932c 0x499334 0x522254,,,verified,P3-012,crt_close_os,crt::io::close_os,"CloseHandle of file fd (console hooks 0x499328/0x49932c/0x499334 are null), clears its flags"
 0x48ebf1,crt,5,0x48ebf1-0x48ebf6,12,14,1,0x49127a,,0,,"eax, edx, ecx, stack0 -> ecx",0,eax edx esi edi,import unbalanced-ret,,,,todo,,thunk_FUN_0049127a,,
-0x48ebf6,crt,119,0x48ebf6-0x48ec6d,42,5,5,0x48e694 0x48ea5d,,0,,eax,0,eax,,,,,todo,,,,
-0x48ec6d,crt,104,0x48ec6d-0x48ecd5,38,13,2,0x48e685,0x48ec74:ptr=0x4990d0=0x48e7cc 0x48ec85:ptr=0x499328=? 0x48ec8f:ptr=0x499350=? 0x48ecb7:ptr=0x4990d4=0x48e7cc 0x48ecc6:ptr=0x4990d4=0x48e7cc,0,ReadFile,"eax, edx, ebx -> eax, edi",0,edx,import unknown-callee,0x4990d0 0x4990d4 0x499328 0x499350 0x522254,,,todo,,,,
-0x48ecd5,crt,158,0x48ecd5-0x48ed73,60,18,1,0x48e788 0x48ed73,0x48ecde:ptr=0x4990d0=0x48e7cc 0x48ed66:ptr=0x4990d4=0x48e7cc,0,,"eax, esi -> eax, edi",0,,,0x4990d0 0x4990d4,,,todo,,,,
-0x48ed73,crt,47,0x48ed73-0x48eda2,20,17,1,0x48eda2,,0,,"eax, esi -> eax, edi",0,,,,,,todo,,,,
-0x48eda2,crt,172,0x48eda2-0x48ee4e,59,16,2,0x48ebf6 0x48ec6d 0x491298 0x4912d3,,0,,"eax, esi -> eax, edi",0,,,,,,todo,,,,
-0x48ee4e,crt,154,0x48ee4e-0x48eee8,43,13,2,0x48e685 0x48e788 0x48fd95,0x48ee63:ptr=0x4990d0=0x48e7cc 0x48ee87:ptr=0x4990d4=0x48e7cc 0x48ee9f:ptr=0x499328=? 0x48eeab:ptr=0x499354=? 0x48eed7:ptr=0x4990d4=0x48e7cc,0,SetFilePointer WriteFile,"eax, edx, ebx -> eax",0,edx,import unknown-callee,0x4990d0 0x4990d4 0x499328 0x499354 0x522254,,,todo,,,,
-0x48eee8,crt,195,0x48eee8-0x48efab,58,15,3,0x48e788 0x48ea98 0x48ebf6,0x48eef2:ptr=0x4990d0=0x48e7cc 0x48ef0f:ptr=0x4990d4=0x48e7cc 0x48ef9b:ptr=0x4990d4=0x48e7cc,0,,"eax, edx -> eax",0,,,0x4990d0 0x4990d4,,,todo,,,,
+0x48ebf6,crt,119,0x48ebf6-0x48ec6d,42,5,5,0x48e694 0x48ea5d,,0,,eax,0,eax,,,,,wip,P3-CRT-stdio,,,
+0x48ec6d,crt,104,0x48ec6d-0x48ecd5,38,13,2,0x48e685,0x48ec74:ptr=0x4990d0=0x48e7cc 0x48ec85:ptr=0x499328=? 0x48ec8f:ptr=0x499350=? 0x48ecb7:ptr=0x4990d4=0x48e7cc 0x48ecc6:ptr=0x4990d4=0x48e7cc,0,ReadFile,"eax, edx, ebx -> eax, edi",0,edx,import unknown-callee,0x4990d0 0x4990d4 0x499328 0x499350 0x522254,,,wip,P3-CRT-stdio,,,
+0x48ecd5,crt,158,0x48ecd5-0x48ed73,60,18,1,0x48e788 0x48ed73,0x48ecde:ptr=0x4990d0=0x48e7cc 0x48ed66:ptr=0x4990d4=0x48e7cc,0,,"eax, esi -> eax, edi",0,,,0x4990d0 0x4990d4,,,wip,P3-CRT-stdio,,,
+0x48ed73,crt,47,0x48ed73-0x48eda2,20,17,1,0x48eda2,,0,,"eax, esi -> eax, edi",0,,,,,,wip,P3-CRT-stdio,,,
+0x48eda2,crt,172,0x48eda2-0x48ee4e,59,16,2,0x48ebf6 0x48ec6d 0x491298 0x4912d3,,0,,"eax, esi -> eax, edi",0,,,,,,wip,P3-CRT-stdio,,,
+0x48ee4e,crt,154,0x48ee4e-0x48eee8,43,13,2,0x48e685 0x48e788 0x48fd95,0x48ee63:ptr=0x4990d0=0x48e7cc 0x48ee87:ptr=0x4990d4=0x48e7cc 0x48ee9f:ptr=0x499328=? 0x48eeab:ptr=0x499354=? 0x48eed7:ptr=0x4990d4=0x48e7cc,0,SetFilePointer WriteFile,"eax, edx, ebx -> eax",0,edx,import unknown-callee,0x4990d0 0x4990d4 0x499328 0x499354 0x522254,,,wip,P3-CRT-stdio,,,
+0x48eee8,crt,195,0x48eee8-0x48efab,58,15,3,0x48e788 0x48ea98 0x48ebf6,0x48eef2:ptr=0x4990d0=0x48e7cc 0x48ef0f:ptr=0x4990d4=0x48e7cc 0x48ef9b:ptr=0x4990d4=0x48e7cc,0,,"eax, edx -> eax",0,,,0x4990d0 0x4990d4,,,wip,P3-CRT-stdio,,,
 0x48efab,crt,61,0x48efab-0x48efe8,18,13,2,0x48e685,0x48efbc:ptr=0x4990d0=0x48e7cc 0x48efdc:ptr=0x4990d4=0x48e7cc,0,SetFilePointer,"eax, edx -> eax, esi, edi",0,,import,0x4990d0 0x4990d4 0x522254,,,verified,P3-012,crt_tell,crt::io::tell,"tell(fd) under the file lock: SetFilePointer(h, 0, NULL, FILE_CURRENT)"
-0x48efe8,crt,730,0x48efe8-0x48f2c2,109,9,1,0x48f2c2 0x48f600,0x48f0ae:?=? 0x48f18c:?=? 0x48f1a5:?=? 0x48f1c3:?=? 0x48f1f6:?=? 0x48f231:?=? 0x48f252:?=? 0x48f271:?=? 0x48f2b0:?=?,0,,"edx, ebx -> eax",0,edx ebx ecx,unknown-callee,,,,todo,,,,
-0x48f2c2,crt,318,0x48f2c2-0x48f400,98,1,1,0x48f400,,0,,"eax, edx, ebx -> eax",0,edx,,,,,todo,,,,
-0x48f400,crt,95,0x48f400-0x48f45f,34,0,1,,,0,,"eax, edx -> eax",0,,,,,,todo,,,,
-0x48f45f,crt,36,0x48f45f-0x48f483,15,0,1,,,0,,"eax, edx, ebx -> eax",0,edx ebx,,,,,todo,,,,
-0x48f483,crt,40,0x48f47e-0x48f4a6,15,0,1,,,0,,"eax, edx, ebx -> eax",0,ebx,,,,,todo,,,,
-0x48f4a6,crt,94,0x48f4a6-0x48f504,38,2,1,0x48c38b,,0,,"eax, edx, ebx",0,eax edx ebx,,,,,todo,,,,
-0x48f504,crt,245,0x48f504-0x48f5f9,74,2,1,0x48c38b,,0,,"eax, edx, ebx",0,eax edx ebx,,,,,todo,,,,
-0x48f5f9,crt,7,0x48f5f9-0x48f600,8,7,1,,0x48f5f9:ptr=0x4993cc=0x4901f5,0,,"-> eax, esi",0,edi,,0x4993cc,,,todo,,,,
-0x48f600,crt,1257,0x48f600-0x48fae9,306,8,1,0x48c38b 0x48f45f 0x48f483 0x48f4a6 0x48f504 0x48f5f9 0x48fae9 0x49131a 0x491364,,0,,"eax, edx, ebx, ecx, ebp -> eax, edx",0,ebx ecx,,,,,todo,,,,
-0x48fae9,crt,24,0x48fae9-0x48fb01,16,1,1,0x49137f,,0,,eax,0,eax,,,,,todo,,,,
+0x48efe8,crt,730,0x48efe8-0x48f2c2,109,9,1,0x48f2c2 0x48f600,0x48f0ae:?=? 0x48f18c:?=? 0x48f1a5:?=? 0x48f1c3:?=? 0x48f1f6:?=? 0x48f231:?=? 0x48f252:?=? 0x48f271:?=? 0x48f2b0:?=?,0,,"edx, ebx -> eax",0,edx ebx ecx,unknown-callee,,,,wip,P3-CRT-stdio,,,
+0x48f2c2,crt,318,0x48f2c2-0x48f400,98,1,1,0x48f400,,0,,"eax, edx, ebx -> eax",0,edx,,,,,wip,P3-CRT-stdio,,,
+0x48f400,crt,95,0x48f400-0x48f45f,34,0,1,,,0,,"eax, edx -> eax",0,,,,,,wip,P3-CRT-stdio,,,
+0x48f45f,crt,36,0x48f45f-0x48f483,15,0,1,,,0,,"eax, edx, ebx -> eax",0,edx ebx,,,,,wip,P3-CRT-stdio,,,
+0x48f483,crt,40,0x48f47e-0x48f4a6,15,0,1,,,0,,"eax, edx, ebx -> eax",0,ebx,,,,,wip,P3-CRT-stdio,,,
+0x48f4a6,crt,94,0x48f4a6-0x48f504,38,2,1,0x48c38b,,0,,"eax, edx, ebx",0,eax edx ebx,,,,,wip,P3-CRT-stdio,,,
+0x48f504,crt,245,0x48f504-0x48f5f9,74,2,1,0x48c38b,,0,,"eax, edx, ebx",0,eax edx ebx,,,,,wip,P3-CRT-stdio,,,
+0x48f5f9,crt,7,0x48f5f9-0x48f600,8,7,1,,0x48f5f9:ptr=0x4993cc=0x4901f5,0,,"-> eax, esi",0,edi,,0x4993cc,,,wip,P3-CRT-stdio,,,
+0x48f600,crt,1257,0x48f600-0x48fae9,306,8,1,0x48c38b 0x48f45f 0x48f483 0x48f4a6 0x48f504 0x48f5f9 0x48fae9 0x49131a 0x491364,,0,,"eax, edx, ebx, ecx, ebp -> eax, edx",0,ebx ecx,,,,,wip,P3-CRT-stdio,,,
+0x48fae9,crt,24,0x48fae9-0x48fb01,16,1,1,0x49137f,,0,,eax,0,eax,,,,,wip,P3-CRT-stdio,,,
 0x48fb01,crt,69,0x48fb01-0x48fb46,20,0,1,,,0,,-> eax,0,,,0x499374 0x522250 0x522254,0x522254,,verified,P3-012,crt_handles_full,crt::io::handles_full,1 when the handle table has grown past 20 entries and none is free
 0x48fb46,crt,121,0x48fb46-0x48fbbf,28,6,3,0x49138d,0x48fb4c:ptr=0x499100=0x48e7cc 0x48fb70:ptr=0x499104=0x48e7cc 0x48fbae:ptr=0x499104=0x48e7cc,0,,eax,0,eax,,0x499100 0x499104 0x522250 0x522254,0x522250 0x522254,,verified,P3-012,crt_alloc_fd,crt::io::alloc_fd,first free handle-table slot for an OS handle; grows the table by one through realloc
 0x48fbbf,crt,156,0x48fbbf-0x48fc5b,38,6,0,0x49138d,0x48fbc7:ptr=0x499100=0x48e7cc 0x48fc50:ptr=0x499104=0x48e7cc,0,SetStdHandle,"eax, edx -> eax",0,edx,abi-approx import no-known-caller stack-untracked,0x499100 0x499104 0x522250 0x522254,0x522250 0x522254,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -1955,7 +1955,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48fcf9,crt,44,0x48fcf9-0x48fd25,22,0,1,,,0,,"eax, edx, ebx",0,,,,,,verified,P3-012,crt_access_mode,crt::io::access_mode,CreateFileA access and default attributes for an open mode
 0x48fd25,crt,47,0x48fd25-0x48fd54,22,0,1,,,0,,"eax, edx",0,,,,,,verified,P3-012,crt_share_mode,crt::io::share_mode,CreateFileA share mode for an SH_* value
 0x48fd54,crt,65,0x48fd54-0x48fd95,17,1,3,,0x48fd65:ptr=0x4990d0=0x48e7cc 0x48fd78:ptr=0x4990d4=0x48e7cc 0x48fd89:ptr=0x4990d4=0x48e7cc,0,GetFileType,eax -> eax,0,,import,0x4990d0 0x4990d4 0x522254,,,verified,P3-012,crt_is_device,crt::io::is_device,1 when GetFileType says character device (the host always does)
-0x48fd95,crt,85,0x48fd95-0x48fdea,29,2,2,0x48fd54,,0,,eax -> eax,0,,,0x499374 0x4993c8,,,todo,,,,
+0x48fd95,crt,85,0x48fd95-0x48fdea,29,2,2,0x48fd54,,0,,eax -> eax,0,,,0x499374 0x4993c8,,,wip,P3-CRT-stdio,,,
 0x48fdea,crt,21,0x48fdea-0x48fdff,10,0,2,,,0,,"eax, edx",0,eax edx,,0x4993c8,,,verified,P3-012,crt_set_fd_flags,crt::io::set_fd_flags,file flags of fd = edx | 0x4000 (in use)
 0x48fdff,crt,211,0x48fdff-0x48fed2,71,32,1,0x48c3b0 0x48e8db 0x4910bb 0x491100 0x49141c 0x49144b 0x491457,0x48fec0:ptr=0x522258=0x460170,0,GetCommandLineA GetModuleHandleA,"esi, edi",0,eax esi edi,abi-approx import stack-untracked,0x495a24 0x499078 0x49945c 0x522258,0x49907c,,todo,,,,
 0x48fed2,crt,21,0x48fed2-0x48fee7,15,4,1,0x491494,,1,,-,0,,,0x49946c,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -2036,11 +2036,11 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x491222,crt,88,0x491222-0x49127a,37,17,1,0x48c84a,,0,,eax,0,eax,,0x499114 0x499162 0x52224c,,,todo,,,,
 0x49127a,crt,25,0x49127a-0x491293,18,13,1,0x48e685,,0,DeleteFileA,"eax, edx, ecx, stack0",0,eax edx ecx esi edi,import unbalanced-ret,,,,retired,,,,"fragment (P2-02: shared code reached only by jumps, part of its callers)"
 0x491293,crt,5,0x491293-0x491298,12,0,0,,,0,,esi -> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x491298,crt,59,0x491298-0x4912d3,26,15,1,0x48ea98,0x49129d:ptr=0x4990e0=0x48e7cc 0x4912c7:ptr=0x4990e4=0x48e7cc,0,,esi,0,eax,,0x4990e0 0x4990e4 0x52224c,,,todo,,,,
-0x4912d3,crt,34,0x4912d3-0x4912f5,20,4,1,0x491f23 0x491f99,,0,,-> eax,0,,,0x499080,,,todo,,,,
-0x49131a,crt,74,0x49131a-0x491364,29,0,2,,,0,,"eax, edx, ebx",0,eax edx ebx,,,,,todo,,,,
-0x491364,crt,27,0x491364-0x49137f,18,1,1,0x49131a,,0,,"eax, edx, ebx",0,eax edx ebx,,,,,todo,,,,
-0x49137f,crt,14,0x49137f-0x49138d,7,0,1,,,0,,eax -> eax,0,,,,,,todo,,,,
+0x491298,crt,59,0x491298-0x4912d3,26,15,1,0x48ea98,0x49129d:ptr=0x4990e0=0x48e7cc 0x4912c7:ptr=0x4990e4=0x48e7cc,0,,esi,0,eax,,0x4990e0 0x4990e4 0x52224c,,,wip,P3-CRT-stdio,,,
+0x4912d3,crt,34,0x4912d3-0x4912f5,20,4,1,0x491f23 0x491f99,,0,,-> eax,0,,,0x499080,,,wip,P3-CRT-stdio,,,
+0x49131a,crt,74,0x49131a-0x491364,29,0,2,,,0,,"eax, edx, ebx",0,eax edx ebx,,,,,wip,P3-CRT-stdio,,,
+0x491364,crt,27,0x491364-0x49137f,18,1,1,0x49131a,,0,,"eax, edx, ebx",0,eax edx ebx,,,,,wip,P3-CRT-stdio,,,
+0x49137f,crt,14,0x49137f-0x49138d,7,0,1,,,0,,eax -> eax,0,,,,,,wip,P3-CRT-stdio,,,
 0x49138d,crt,122,0x49138d-0x491407,49,5,2,0x48d7f4 0x48e694 0x491ffb 0x492004,,0,,"eax, edx -> eax",0,edx,,,,,verified,P3-CRT-heap,crt_realloc,crt::heap::realloc,"realloc: in place via _expand, else malloc + copy of the old size + free; null size frees"
 0x491407,crt,21,0x491407-0x49141c,10,0,0,,,0,,eax -> eax,0,,no-known-caller,0x49945c,0x49945c,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x49141c,crt,47,0x49141c-0x49144b,21,10,1,,0x491425:ptr=0x4990cc=0x48e7c7|0x490dc8 0x491435:ptr=0x4990cc=0x48e7c7|0x490dc8 0x49143d:ptr=0x4990cc=0x48e7c7|0x490dc8,0,,-> eax,0,esi edi,,0x4990cc,,,todo,,,,
@@ -2063,19 +2063,19 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x491bda,crt,6,0x491bda-0x491be0,13,7,0,,0x491bda:ptr=0x49947c=0x49069c|0x491be0,0,,-> eax,0,esi edi,no-known-caller,0x49947c,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x491be0,crt,18,0x491be0-0x491bf2,8,6,2,0x49042a,,0,,-,0,eax esi edi,,0x495810,,,todo,,,,
 0x491bf2,crt,83,0x491bf2-0x491c45,15,0,1,,,1,,"eax, edx",0,eax edx,,0x499044,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x491c45,crt,44,0x491c45-0x491c71,13,0,1,,,0,,eax -> eax,0,,,,,,todo,,,,
-0x491c71,crt,105,0x491c71-0x491cda,17,1,2,,0x491c75:ptr=0x4990d0=0x48e7cc 0x491cd1:ptr=0x4990d4=0x48e7cc,0,CreateFileA,-,0,eax,import,0x495828 0x49582f 0x4990d0 0x4990d4 0x499480 0x499484,0x499480 0x499484,,todo,,,,
-0x491cda,crt,11,0x491cda-0x491ce5,8,2,1,0x491c71,,0,,-> eax,0,,,0x499480,,,todo,,,,
-0x491ce5,crt,11,0x491ce5-0x491cf0,8,2,2,0x491c71,,0,,-> eax,0,,,0x499484,,,todo,,,,
+0x491c45,crt,44,0x491c45-0x491c71,13,0,1,,,0,,eax -> eax,0,,,,,,wip,P3-CRT-stdio,,,
+0x491c71,crt,105,0x491c71-0x491cda,17,1,2,,0x491c75:ptr=0x4990d0=0x48e7cc 0x491cd1:ptr=0x4990d4=0x48e7cc,0,CreateFileA,-,0,eax,import,0x495828 0x49582f 0x4990d0 0x4990d4 0x499480 0x499484,0x499480 0x499484,,wip,P3-CRT-stdio,,,
+0x491cda,crt,11,0x491cda-0x491ce5,8,2,1,0x491c71,,0,,-> eax,0,,,0x499480,,,wip,P3-CRT-stdio,,,
+0x491ce5,crt,11,0x491ce5-0x491cf0,8,2,2,0x491c71,,0,,-> eax,0,,,0x499484,,,wip,P3-CRT-stdio,,,
 0x491cf0,crt,55,0x491cf0-0x491d27,23,8,1,0x49042a 0x490e73,,0,TlsGetValue,"-> eax, esi, edi",0,,import,0x495838 0x4990c8,,,todo,,,,
 0x491d27,crt,97,0x491d27-0x491d88,30,6,2,0x48d7f4 0x491dfb 0x492adb,0x491d2e:ptr=0x4990f8=0x48e7cc 0x491d7c:ptr=0x4990fc=0x48e7cc,0,,"eax, edx -> eax",0,edx,,0x4990f8 0x4990fc 0x5223c4,0x5223c4,,todo,,,,
 0x491d88,crt,74,0x491d88-0x491dd2,34,2,1,0x48d7f4,0x491d8d:ptr=0x4990f8=0x48e7cc 0x491dc8:ptr=0x4990fc=0x48e7cc,0,,eax,0,eax,,0x4990f8 0x4990fc 0x5223c4,,,todo,,,,
 0x491dd2,crt,45,0x491dce-0x491dfb,19,2,1,0x48d7f4,,0,,-,0,eax,,0x5223c4,,,todo,,,,
 0x491dfb,crt,24,0x491dfb-0x491e13,14,5,2,0x48c3b0 0x48e694,,0,,"eax, edx -> eax",0,edx,,,,,todo,,,,
 0x491e13,crt,5,0x491e13-0x491e18,12,3,1,0x491dd2,,0,,-,0,eax,,,,,todo,,,,
-0x491e18,crt,267,0x491e18-0x491f23,57,1,1,0x491c45,,0,ReadConsoleInputA,eax -> eax,0,,import,0x499488 0x5223c8 0x5223cc 0x5223d0,0x499488 0x5223c8 0x5223cc 0x5223d0,,todo,,,,
-0x491f23,crt,118,0x491f23-0x491f99,36,3,1,0x491cda 0x491e18,0x491f46:ptr=0x499328=? 0x491f4c:ptr=0x49935c=? 0x491f56:ptr=0x4990d0=0x48e7cc 0x491f89:ptr=0x4990d4=0x48e7cc,0,GetConsoleMode SetConsoleMode,-> eax,0,,import unknown-callee,0x499080 0x4990d0 0x4990d4 0x499328 0x49935c,0x499080,,todo,,,,
-0x491f99,crt,98,0x491f99-0x491ffb,28,3,1,0x491ce5,0x491fb6:ptr=0x499328=? 0x491fbc:ptr=0x499364=? 0x491fc9:ptr=0x4990d0=0x48e7cc 0x491fec:ptr=0x4990d4=0x48e7cc,0,WriteConsoleA,eax,0,,import unknown-callee,0x4990d0 0x4990d4 0x499328 0x499364,,,todo,,,,
+0x491e18,crt,267,0x491e18-0x491f23,57,1,1,0x491c45,,0,ReadConsoleInputA,eax -> eax,0,,import,0x499488 0x5223c8 0x5223cc 0x5223d0,0x499488 0x5223c8 0x5223cc 0x5223d0,,wip,P3-CRT-stdio,,,
+0x491f23,crt,118,0x491f23-0x491f99,36,3,1,0x491cda 0x491e18,0x491f46:ptr=0x499328=? 0x491f4c:ptr=0x49935c=? 0x491f56:ptr=0x4990d0=0x48e7cc 0x491f89:ptr=0x4990d4=0x48e7cc,0,GetConsoleMode SetConsoleMode,-> eax,0,,import unknown-callee,0x499080 0x4990d0 0x4990d4 0x499328 0x49935c,0x499080,,wip,P3-CRT-stdio,,,
+0x491f99,crt,98,0x491f99-0x491ffb,28,3,1,0x491ce5,0x491fb6:ptr=0x499328=? 0x491fbc:ptr=0x499364=? 0x491fc9:ptr=0x4990d0=0x48e7cc 0x491fec:ptr=0x4990d4=0x48e7cc,0,WriteConsoleA,eax,0,,import unknown-callee,0x4990d0 0x4990d4 0x499328 0x499364,,,wip,P3-CRT-stdio,,,
 0x491ffb,crt,9,0x491ffb-0x492004,9,0,1,,,0,,eax -> eax,0,,,,,,verified,P3-CRT-heap,crt_msize,crt::heap::msize,_msize: block length less the length word
 0x492004,crt,73,0x492004-0x49203e 0x4921cd-0x4921dc,19,3,1,0x49203e,0x49200e:ptr=0x4990e8=0x48e7cc 0x492031:ptr=0x4990f0=0x48e7cc 0x4921cd:ptr=0x4990f0=0x48e7cc,0,,"eax, edx -> eax",0,edx,,0x4990bc 0x4990e8 0x4990f0,,,verified,P3-CRT-heap,crt_expand,crt::heap::expand,_expand: resize in place (0x49203e) under the heap lock; ptr or null
 0x49203e,crt,399,0x49203e-0x4921cd,92,2,1,0x48d7f4,,0,,"eax, edx, ebx, ecx, esi -> eax",0,edx ebx ecx,,0x4990bc,0x52225d,,verified,P3-CRT-heap,crt_heap_expand_in_place,crt::heap::expand_in_place_reg,"grows a block over the following free blocks or frees its tail; 0 ok, 1 blocked, 2 end of miniheap"
