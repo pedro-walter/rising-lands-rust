@@ -4,6 +4,7 @@
 //!
 //! Strings are the guest's bytes, one `char` per byte (Latin-1), as the shims read them.
 
+use crate::heap::Heap;
 use crate::vfs::Vfs;
 use std::io::{Seek, SeekFrom};
 
@@ -38,6 +39,10 @@ pub trait Win32 {
     fn get_file_type(&mut self, handle: u32) -> u32;
     /// `GetLastError()`.
     fn get_last_error(&mut self) -> u32;
+    /// `VirtualAlloc(NULL, size, MEM_COMMIT, PAGE_EXECUTE_READWRITE)`: a block of `heap` (its
+    /// address, 0 on failure). The caller clears [`Heap::block_size`]`(size)` bytes there, as the
+    /// guest's import shim does.
+    fn virtual_alloc(&mut self, heap: &mut Heap, size: u32) -> u32;
     /// `GetPrivateProfileStringA(app, key, default, buffer, size, file)`: the return value (the
     /// string's length) and the bytes written at `buffer` (the value of `key` in section `app` of
     /// `file`, or `default` when there is none; at most `size - 1` bytes and a NUL).
@@ -154,6 +159,10 @@ impl Win32 for Imports<'_> {
         *self.last_error
     }
 
+    fn virtual_alloc(&mut self, heap: &mut Heap, size: u32) -> u32 {
+        heap.alloc(size)
+    }
+
     fn get_private_profile_string(
         &mut self,
         app: &str,
@@ -189,6 +198,10 @@ mod tests {
         assert_eq!(w.get_private_profile_string("texte", "0012", "x", 64, "none.ini"), (1, b"x\0".to_vec()));
 
         assert_eq!(w.get_current_directory(64), (9, b"C:\\RISING\0".to_vec()));
+        let mut heap = Heap::default();
+        assert_eq!(w.virtual_alloc(&mut heap, 0x1000), crate::heap::HEAP_BASE);
+        assert_eq!(heap.size(crate::heap::HEAP_BASE), Some(Heap::block_size(0x1000)));
+        assert_eq!(heap.virtual_free(crate::heap::HEAP_BASE), 1);
         assert_eq!(w.get_current_directory(4), (3, b"C:\\\0".to_vec()));
         assert_eq!(w.set_current_directory("C:\\RISING\\MAPS"), 1);
         assert_eq!(w.set_current_directory("C:\\NOWHERE"), 0);

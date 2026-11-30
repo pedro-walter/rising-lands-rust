@@ -1,11 +1,13 @@
 //! Equivalents of the Watcom C runtime routines the game code calls (`region = crt`).
 //!
-//! Ported: string, character and fill helpers (`string`), the scanf engine (`scanf`), handle I/O,
+//! Ported: string, character and fill helpers (`string`), the scanf engine (`scanf`), the heap
+//! (`heap`: `malloc`, `free`, `realloc`), handle I/O,
 //! `errno` and the current directory (`io`), the stream routines on the game's file records
-//! (`stdio`) and `acos` with its x87 helpers (`x87`). The rest of the region is start-up, heap and
+//! (`stdio`) and `acos` with its x87 helpers (`x87`). The rest of the region is start-up and
 //! file-buffer code that goes away with the native entry point (P4); `batches/P3-CRT.md` lists
 //! what was left and why.
 
+pub mod heap;
 pub mod io;
 pub mod scanf;
 pub mod stdio;

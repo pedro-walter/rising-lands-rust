@@ -331,10 +331,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         // ---- memory ----
         "GlobalAlloc" | "VirtualAlloc" => zeroed_alloc(uc, a[1]),
         "GlobalFree" => uc.get_data_mut().heap.global_free(a[0]),
-        "VirtualFree" => {
-            uc.get_data_mut().free(a[0]);
-            1
-        }
+        "VirtualFree" => uc.get_data_mut().heap.virtual_free(a[0]),
         "GlobalLock" | "GlobalHandle" => a[0],
         "GlobalUnlock" => 1,
         "GlobalCompact" => 0x1000_0000,

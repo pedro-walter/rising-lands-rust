@@ -31,9 +31,15 @@ impl Default for Heap {
 }
 
 impl Heap {
+    /// The size of the block [`Heap::alloc`] hands out for a request of `size` bytes (rounded up to
+    /// 16, at least 16).
+    pub fn block_size(size: u32) -> u32 {
+        (size.max(1) + 15) & !15
+    }
+
     /// First-fit allocation (the memory may be dirty).
     pub fn alloc(&mut self, size: u32) -> u32 {
-        let size = (size.max(1) + 15) & !15;
+        let size = Heap::block_size(size);
         let hit = self.free_blocks.iter().find(|(_, sz)| **sz >= size).map(|(&a, &sz)| (a, sz));
         let addr = if let Some((a, sz)) = hit {
             self.free_blocks.remove(&a);
@@ -60,6 +66,12 @@ impl Heap {
     pub fn global_free(&mut self, handle: u32) -> u32 {
         self.free(handle);
         0
+    }
+
+    /// `VirtualFree(addr, 0, MEM_RELEASE)`: frees the block; always nonzero, success.
+    pub fn virtual_free(&mut self, addr: u32) -> u32 {
+        self.free(addr);
+        1
     }
 
     pub fn free(&mut self, addr: u32) {

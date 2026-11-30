@@ -44,9 +44,6 @@ const CON_NAME: u32 = 0x0049_55b8;
 const ERRNO_OF_OS: u32 = 0x0049_90a8;
 /// The text-or-binary default of `fopen`/`open` (0x200: binary).
 const DEFAULT_MODE: u32 = 0x0049_931d;
-/// Guest `malloc` and `realloc` (not ported).
-const MALLOC: u32 = 0x0048_e694;
-const REALLOC: u32 = 0x0049_138d;
 
 /// The game's window, owner of its message boxes; the count of global blocks it holds; the
 /// captions of the two `free` error boxes.
@@ -165,7 +162,7 @@ pub fn getcwd(ctx: &mut Ctx, buf: u32, size: u32) -> u32 {
             return 0;
         }
         let dst = if buf == 0 {
-            let p = ctx.call(MALLOC, Regs { eax: n.wrapping_add(1), edx: size, ecx: n, ..Regs::default() }, &[]).eax;
+            let p = super::heap::malloc(ctx, n.wrapping_add(1));
             if p == 0 {
                 set_errno(ctx, ENOMEM);
                 return 0;
@@ -323,7 +320,7 @@ pub fn alloc_fd(ctx: &mut Ctx, h: u32) -> u32 {
     }
     let size = ctx.rd32(NHANDLES).wrapping_add(1).wrapping_shl(2);
     let old = ctx.rd32(HANDLES);
-    let t = ctx.call(REALLOC, Regs { eax: old, edx: size, ebx: i, ecx: end, esi: h, ..Regs::default() }, &[]).eax;
+    let t = super::heap::realloc(ctx, old, size);
     let n = ctx.rd32(NHANDLES);
     ctx.wr32(HANDLES, t);
     ctx.wr32(t.wrapping_add(n.wrapping_mul(4)), h);
@@ -563,9 +560,17 @@ mod tests {
             assert_eq!(ctx.rd32(BUF), want);
         }
         assert_eq!((console_open_count(&mut ctx), console_open_count(&mut ctx)), (1, 2));
-        // A full table grows through the guest `realloc`, which a FlatBackend refuses.
-        alloc_fd_default(&mut ctx, 0x77);
-        assert_eq!(ctx.failed(), Some("no guest code in a FlatBackend (0x49138d)"));
+        // A full table grows by one entry through `realloc`: here a heap block of 20 entries.
+        super::super::heap::tests::enable(&mut ctx);
+        let t = super::super::heap::malloc(&mut ctx, 80);
+        for i in 0..20 {
+            ctx.wr32(t + 4 * i, 0x1000 + i);
+        }
+        ctx.wr32(HANDLES, t);
+        assert_eq!(alloc_fd_default(&mut ctx, 0x77), 20);
+        let t = ctx.rd32(HANDLES);
+        assert_eq!((ctx.rd32(NHANDLES), ctx.rd32(t + 19 * 4), ctx.rd32(t + 20 * 4)), (21, 0x1013, 0x77));
+        assert_eq!(ctx.failed(), None);
     }
 
     #[test]

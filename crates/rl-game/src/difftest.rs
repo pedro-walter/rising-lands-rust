@@ -413,6 +413,11 @@ impl rl_host::win32::Win32 for Recorded<'_> {
         self.answer("GetLastError", &[])
     }
 
+    fn virtual_alloc(&mut self, _heap: &mut rl_host::heap::Heap, size: u32) -> u32 {
+        // The original's block address; the replay's own heap is not used.
+        self.answer_call("VirtualAlloc", &[(1, size)]).map_or(0, |i| self.calls[i].eax.unwrap_or(0))
+    }
+
     fn get_private_profile_string(
         &mut self,
         _app: &str,
