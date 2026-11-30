@@ -33,6 +33,7 @@ alters the original's behaviour on purpose (a host fix); a port must never need 
 | `m04-diplomacy` | 4000 | mission 4 (the batch asked for mission 6, which has no rival clan buildings): proposals of clan 0 to clans 1 and 2 (`diplo`), their answer scripts (`aiexec`) |
 | `m22-waves` | 5000 | mission 22 playing on with no input |
 | `save-load` | 2388 | mission 1: place a building, save to slot 1 (Esc, Salvar), move a unit, load slot 1 |
+| `m01-overlay` | 3060 | mission 1: building 0's alternate progress word poked up in steps, then its anchor tile image stepped through the 19 images the map draw dispatches on, so the building overlay (`0x40323c`) draws every kind the caller passes |
 
 Missions other than 1 are loaded by setting the campaign counter (`0x496fe4`) while the mission 1
 briefing shows; the game then loads that mission's map. `mp-2p-lan` (two headless peers on loopback) is

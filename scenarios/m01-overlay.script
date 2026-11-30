@@ -1,0 +1,57 @@
+# Mission 1, the building overlay (0x40323c): a building is placed and finished at once
+# (`instant on`), then the alternate progress word (+0x06) of building slots 0 and 1 is poked up
+# in steps so that the overlay of building 0 shows more and more of its stages. From 2200 the map
+# image word of building 0's anchor tile (17,13) is stepped through the 19 anchor images the map
+# draw (0x407dd3) dispatches on, so that each kind's overlay table is drawn; then it is restored.
+# The image array address (0x1230c900) is the heap block this recording gets.
+args --skip-intro
+ticks 3060
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+690t:move:432,335
+695t:click:432,335
+740t:move:180,570
+745t:click:180,570
+780t:move:500,450
+805t:click:500,450
+900t:dbg:instant on
+1000t:dbg:peek 495df8 2
+1001t:dbg:peek 495e2c 2
+1100t:dbg:poke 49a0ce 1
+1100t:dbg:poke 49a1e2 3
+1300t:dbg:poke 49a0ce 20
+1300t:dbg:poke 49a1e2 30
+1500t:dbg:poke 49a0ce 60
+1500t:dbg:poke 49a1e2 90
+1700t:dbg:poke 49a0ce 150
+1700t:dbg:poke 49a1e2 200
+1900t:dbg:poke 49a0ce 400
+1900t:dbg:poke 49a1e2 500
+2100t:dbg:poke 49a0ce 2000
+2100t:dbg:poke 49a1e2 3000
+2200t:dbg:poke 1230e322 715 2
+2240t:dbg:poke 1230e322 749 2
+2280t:dbg:poke 1230e322 763 2
+2320t:dbg:poke 1230e322 781 2
+2360t:dbg:poke 1230e322 806 2
+2400t:dbg:poke 1230e322 835 2
+2440t:dbg:poke 1230e322 862 2
+2480t:dbg:poke 1230e322 890 2
+2520t:dbg:poke 1230e322 904 2
+2560t:dbg:poke 49a0ce 300
+2560t:dbg:poke 1230e322 912 2
+2600t:dbg:poke 1230e322 920 2
+2640t:dbg:poke 1230e322 944 2
+2680t:dbg:poke 1230e322 974 2
+2720t:dbg:poke 1230e322 993 2
+2760t:dbg:poke 1230e322 1016 2
+2800t:dbg:poke 1230e322 1030 2
+2840t:dbg:poke 1230e322 1038 2
+2880t:dbg:poke 1230e322 1066 2
+2920t:dbg:poke 1230e322 1078 2
+2960t:dbg:poke 1230e322 749 2
+2970t:dbg:ents

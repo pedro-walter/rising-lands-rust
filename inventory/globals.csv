@@ -88,7 +88,7 @@ addr,size,name,type,notes,source,refs
 0x495be0,8,clan_building,u16 per clan slot,building id of the slot (0xffff none); index is a byte and unchecked,P3-002,
 0x495be8,1,extent_adjust,u8,subtracted from the extent of type 0x13,P3-002,
 0x495bf0,2,build_unit,u16,divisor of building amount percentages,P3-002,
-0x508f80,1,loop_flags,u8,bit 0 holds back charge steps of types 5/8/0xe,P3-002,
+0x508f80,1,loop_flags,u8,"bit 0 holds back charge steps of types 5/8/0xe; also an animation counter: 0x40323c reads it as a word and uses the low 5 bits as a frame phase",P3-002,
 0x4dfba0,0x750,clan_entries,4 clans x 26 entries x 0x12 bytes,per-clan table; roles *unverified*,P3-002,
 0x4e02f0,0xb0,clan_flags,4 clans x 22 pairs of bytes,per-clan table; roles *unverified*,P3-002,
 0x4e0730,1,selection_byte,u8,read by 0x42c3b0 and written by 0x42c3b6,P3-002,
