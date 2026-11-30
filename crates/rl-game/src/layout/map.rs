@@ -17,6 +17,10 @@ pub const TILE_FLAGS_PTR: Global<u32> = Global::new(0x507da8);
 pub const TILE_OCCUPANT_PTR: Global<u32> = Global::new(0x4e0f38);
 /// Pointer to one byte per tile used by the flood fill (`0x43e464`).
 pub const FILL_MAP_PTR: Global<u32> = Global::new(0x4e156c);
+/// Pointer to one byte per tile, written with the class (`0x475431`, `0x475710`). Role *unverified*.
+pub const TILE_AUX_PTR: Global<u32> = Global::new(0x507dac);
+/// Pointer to one flag byte per terrain image index below 0x2be (`0x4752b8`). Role *unverified*.
+pub const TILE_IMAGE_FLAGS_PTR: Global<u32> = Global::new(0x507db0);
 
 /// The two terrain class bytes that mark connectable terrain. Entry 1 is also compared with the
 /// class under the view centre (`0x426799`).
@@ -32,6 +36,8 @@ pub const VIEW_H: Global<u16> = Global::new(0x508726);
 /// view origin.
 pub const SCROLL_X: Global<u16> = Global::new(0x5099a8);
 pub const SCROLL_Y: Global<u16> = Global::new(0x5099aa);
+/// A byte cleared by the scroll reset `0x4717e4`. Role *unverified*.
+pub const SCROLL_FLAG: Global<u8> = Global::new(0x5099ae);
 
 /// The flood fill queue of tiles (`0x43e464`); entry 0 is unused, entry 1 the start.
 pub const FILL_QUEUE: Array<u16> = Array::new(0x4e0732, 0x400);
@@ -78,3 +84,15 @@ pub fn map_entry<M: Mem + ?Sized>(m: &M, index: u32) -> MapEntry {
 
 /// A record field copied to [`RECORD_FIELD`] by `0x418590`.
 pub const RECORD_FIELD: Global<u32> = Global::new(0x508f6c);
+
+view! {
+    /// A footprint anchor table of 20 entries, 4 bytes each (`0x47544c`, `0x475541`). An entry
+    /// matches a tile that equals its anchor or lies one tile right, one row down or diagonally
+    /// (tiles are `y << 8 | x`). Role *unverified*.
+    pub Footprint @ 0x509954, stride 4, count 20 {
+        /// The anchor tile; 0 marks an unused entry.
+        anchor: u16 @ 0x0,
+        /// The value returned for the entry.
+        value: u16 @ 0x2,
+    }
+}
