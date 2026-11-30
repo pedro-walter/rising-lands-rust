@@ -362,82 +362,82 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x43ef8e,game,194,0x43ef8e-0x43f050,47,0,0,,0x43f008:?=? 0x43f020:?=?,0,MessageBeep,"eax, edx, ebx, ecx, esi, stack0, stack1, stack2 -> eax",12,edx ebx ecx,import no-known-caller unknown-callee,0x4e178c 0x4e1790 0x5232ac,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x43f050,game,217,0x43f050-0x43f129,53,0,0,,0x43f0e6:?=? 0x43f0f9:?=?,0,MessageBeep,"eax, edx, ebx, ecx, stack1, stack2, stack3 -> eax",16,edx ebx ecx,import no-known-caller unknown-callee,0x49a01a 0x4e178c 0x4e1790 0x5232ac,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x43f129,game,38,0x43f129-0x43f14f,14,0,0,,,0,MessageBeep,eax -> eax,0,,import no-known-caller,0x5232ac,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x43f14f,game,461,0x43f14f-0x43f31c,79,0,8,,0x43f244:?=? 0x43f25c:?=? 0x43f2e9:?=? 0x43f301:?=?,0,,eax,0,eax,unknown-callee,0x49a018 0x4dfb44 0x4e178c 0x4e1790 0x4e1c18 0x4e1d18 0x508724 0x508726 0x508f7c 0x508f8d,0x4dfb44 0x4e1d18,,todo,P3-003,,,
+0x43f14f,game,461,0x43f14f-0x43f31c,79,0,8,,0x43f244:?=? 0x43f25c:?=? 0x43f2e9:?=? 0x43f301:?=?,0,,eax,0,eax,unknown-callee,0x49a018 0x4dfb44 0x4e178c 0x4e1790 0x4e1c18 0x4e1d18 0x508724 0x508726 0x508f7c 0x508f8d,0x4dfb44 0x4e1d18,,ported,P3-003,video_present,video::present,"Blits the back surface to the primary one with the screen-shake offset; optional second strip. unverified: guest COM calls cannot run in a difftest; replay matches, port reviewed against the disassembly"
 0x43f31c,game,101,0x43f31c-0x43f381,33,3,2,0x48c3b0,0x43f32c:?=? 0x43f339:?=? 0x43f361:?=?,0,,-> eax,0,,unknown-callee,0x4e178c,0x4e17a0,,todo,,,,
-0x43f381,game,51,0x43f381-0x43f3b4,17,0,2,,0x43f390:?=? 0x43f39d:?=? 0x43f3a4:?=?,0,,eax,0,eax,unknown-callee,0x4e178c,,,todo,P3-003,,,
+0x43f381,game,51,0x43f381-0x43f3b4,17,0,2,,0x43f390:?=? 0x43f39d:?=? 0x43f3a4:?=?,0,,eax,0,eax,unknown-callee,0x4e178c,,,ported,P3-003,video_unlock_primary,video::unlock_primary,"Restores the primary surface if lost, then unlocks it with arg; AL = unlock succeeded. unverified: no captured scenario calls it (unit tests only)"
 0x43f3b4,game,151,0x43f316-0x43f31c 0x43f3b4-0x43f445,37,3,9,0x48c3b0,0x43f3d7:?=? 0x43f3e4:?=? 0x43f40c:?=?,0,,-> eax,0,,unknown-callee,0x4e1790 0x4e17a4 0x4e17a8,0x4e17a0 0x4e17a4 0x4e17a8,,todo,,,,
-0x43f445,game,96,0x43f445-0x43f4a5,27,0,9,,0x43f47b:?=? 0x43f488:?=? 0x43f48f:?=?,0,,eax,0,eax,unknown-callee,0x4e1790 0x4e17a4 0x4e17a8,0x4e17a4 0x4e17a8,,todo,P3-003,,,
+0x43f445,game,96,0x43f445-0x43f4a5,27,0,9,,0x43f47b:?=? 0x43f488:?=? 0x43f48f:?=?,0,,eax,0,eax,unknown-callee,0x4e1790 0x4e17a4 0x4e17a8,0x4e17a4 0x4e17a8,,ported,P3-003,video_unlock_back,video::unlock_back,"Counts the back-surface lock down and unlocks it (restoring if lost) when it reaches 0. unverified: guest COM calls cannot run in a difftest; replay matches, port reviewed against the disassembly"
 0x43f4a5,game,101,0x43f368-0x43f372 0x43f37b-0x43f381 0x43f4a5-0x43f4fa,30,3,0,0x48c3b0,0x43f4b5:?=? 0x43f4c2:?=? 0x43f4ea:?=?,0,,-> eax,0,,no-known-caller unknown-callee,0x4e1794,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x43f4fa,game,56,0x43f38d-0x43f3b4 0x43f4fa-0x43f50b,17,0,0,,0x43f390:?=? 0x43f39d:?=? 0x43f3a4:?=?,0,,eax -> eax,0,,no-known-caller unknown-callee,0x4e1794,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x43f50b,game,385,0x43f50b-0x43f68c,78,3,2,0x48c3b0,0x43f5ab:?=? 0x43f5d5:?=? 0x43f628:?=? 0x43f671:?=?,0,DirectDrawCreate,"eax, edx",0,eax edx,import unknown-callee,0x49a018 0x49a01a 0x4e1788 0x4e178c 0x4e1790,0x49a018 0x49a01a 0x4e179c 0x4e17a0 0x508724 0x508726,,todo,,,,
-0x43f68c,game,139,0x43f315-0x43f31c 0x43f68c-0x43f710,26,0,2,,0x43f6a1:?=? 0x43f6c0:?=? 0x43f6d8:?=? 0x43f6ed:?=? 0x43f702:?=?,0,,-,0,eax,unknown-callee,0x4e1788 0x4e178c 0x4e1790 0x4e1794 0x4e179c,0x4e1788 0x4e178c 0x4e1790 0x4e1794,,todo,P3-003,,,
+0x43f68c,game,139,0x43f315-0x43f31c 0x43f68c-0x43f710,26,0,2,,0x43f6a1:?=? 0x43f6c0:?=? 0x43f6d8:?=? 0x43f6ed:?=? 0x43f702:?=?,0,,-,0,eax,unknown-callee,0x4e1788 0x4e178c 0x4e1790 0x4e1794 0x4e179c,0x4e1788 0x4e178c 0x4e1790 0x4e1794,,ported,P3-003,video_release_all,video::release_all,Releases the DirectDraw objects and clears their globals. unverified: no captured scenario calls it (unit tests only)
 0x43f710,game,159,0x43f710-0x43f7af,29,2,1,0x48c38b,,0,GetTickCount,"edx, ebx, ecx, stack0, stack1",0,eax edx ebx ecx,import unbalanced-ret,0x4963b4 0x49a05b 0x4e17ae 0x4e17b0 0x5231b8,0x496394 0x496395 0x496396 0x4e17ae 0x4e17b0 0x4e17b4,,todo,,,,
 0x43f7af,game,173,0x43f7af-0x43f85c,18,4,0,0x43f3b4 0x43f445 0x45b247,,0,,-> eax,0,,no-known-caller,0x496394 0x4963b4 0x49a01a 0x508f90,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x43f85c,game,206,0x43f85c-0x43f92a,46,2,0,0x4591c8 0x48c38b,,0,,"eax, edx, ebx -> eax",0,edx ebx,no-known-caller,0x4963c4 0x4963d8 0x4963ec 0x508f6c,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x43f92a,game,13,0x43f92a-0x43f937,11,0,1,,,0,,"eax, edx",0,,,,0x4963c0 0x4e17b8,,todo,P3-003,,,
+0x43f92a,game,13,0x43f92a-0x43f937,11,0,1,,,0,,"eax, edx",0,,,,0x4963c0 0x4e17b8,,verified,P3-003,video_set_params,video::set_video_params,Stores a byte and a word in two video globals (roles unverified).
 0x43f937,game,93,0x43f937-0x43f994,39,0,0,,,0,,eax -> eax,0,,no-known-caller,0x4963c0 0x4e17b8,0x4963c0,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4408b7,game,3735,0x43fa30-0x4408c7,401,6,1,0x401040 0x428cc0 0x441775 0x4422eb 0x44828b 0x44fffe 0x45002e 0x450054 0x4591c8 0x459454 0x45c912 0x45cc35 0x46d838 0x48c38b,,0,,-,0,eax,,0x4944a4 0x4944af 0x4944b7 0x4944bf 0x4944ca 0x4944d5 0x4944e2 0x4944ee 0x4944fc 0x49450b 0x494515 0x494520 0x49452b 0x494538 0x494544 0x494552 0x494561 0x494569 0x494575 0x49457f 0x494589 0x494593 0x49459c 0x4945a5 0x4945af 0x4945ba 0x4945c2 0x4945c8 0x4945d4 0x4945dc 0x4945e5 0x4945f1 0x4945fd 0x494605 0x49460d 0x494615 0x49461d 0x494628 0x494630 0x49463b 0x494647 0x49464f 0x494657 0x49465f 0x494667 0x494676 0x494682 0x49468a 0x494692 0x494698 0x49469d 0x4946a5 0x4946ac 0x4946b4 0x4946bc 0x4946c4 0x4946cc 0x4946d6 0x4946de 0x4946e8 0x4946f5 0x494701 0x49470f 0x49471e 0x49472d 0x494734 0x49473a 0x494745 0x49474e 0x494753 0x49475b 0x494765 0x49476b 0x494771 0x49477a 0x494781 0x494788 0x494794 0x4947a1 0x4947ad 0x4963c0 0x4965de 0x49a018 0x49a01a 0x4e17b8 0x4e19a0,,,todo,,,,
 0x4408c8,game,503,0x4408c8-0x440abf,89,21,1,0x46c5e3 0x48c481 0x48c4fa,,0,GetOpenFileNameA MessageBoxA OpenFile SetFocus ShowWindow _lclose,-> eax,0,,import,0x4947bc 0x4947bd 0x4947be 0x4947c4 0x4947d8 0x4947de 0x496498 0x496598 0x4e17d0 0x4e17d4 0x4e17f0 0x4e1820 0x4e27e8 0x5231e0 0x5231f0 0x5232b0 0x5232cc 0x5232d4,0x4e17d4 0x4e17d8 0x4e17dc 0x4e17e0 0x4e17e4 0x4e17e8 0x4e17ec 0x4e17f0 0x4e17f4 0x4e17f8 0x4e17fc 0x4e1800 0x4e1804 0x4e1808 0x4e180c 0x4e180e 0x4e1810 0x4e1814,,todo,,,,
 0x440ac0,game,163,0x440ac0-0x440b63,17,7,0,0x48aa79,,0,,eax -> eax,0,,no-known-caller,0x496ac8 0x4e19a0 0x4e19c0 0x508041 0x508f7c,0x496acc 0x4e19c0,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x440b63,game,201,0x440b63-0x440c2c,31,0,1,,,0,,"eax, edx",0,eax edx,,0x496acc 0x497168 0x49716a 0x4e19c0 0x508724 0x508726 0x508f7c,,,todo,P3-003,,,
-0x440c44,game,25,0x440c44-0x440c5d,19,0,2,,,0,,eax -> eax,0,,,,,,todo,P3-003,,,
+0x440b63,game,201,0x440b63-0x440c2c,31,0,1,,,0,,"eax, edx",0,eax edx,,0x496acc 0x497168 0x49716a 0x4e19c0 0x508724 0x508726 0x508f7c,,,ported,P3-003,video_centre_view,video::centre_view,"Writes the view origin centring the focus tile (if under 1000 ticks old), clamped to the map. unverified: no captured scenario calls it (unit tests only)"
+0x440c44,game,25,0x440c44-0x440c5d,19,0,2,,,0,,eax -> eax,0,,,,,,verified,P3-003,units_class_0b_10,units::kinds::class_0b_10,"Unit type in 0xb..=0x10 (1, else EAX with AL cleared)."
 0x440c5d,game,257,0x440c5d-0x440d5e,32,1,15,0x472174 0x479555,,0,,eax -> eax,0,,,0x4e19a0 0x508041 0x508720 0x508722 0x508724 0x508726,,,todo,,,,
 0x440d5e,game,146,0x440d5e-0x440df0,30,7,20,0x440c5d 0x4766f0 0x48aa79,,0,,"eax, edx, ebx",0,eax edx ebx,,0x4e19a0 0x508041,,,todo,,,,
-0x440df0,game,33,0x440df0-0x440e11,10,0,1,,,0,,eax -> eax,0,,,0x4e19a0,,,todo,P3-003,,,
-0x440e11,game,32,0x440e11-0x440e31,10,0,22,,,0,,eax -> eax,0,,,0x4e19a0,,,todo,P3-003,,,
-0x440e31,game,35,0x440e31-0x440e54,10,0,1,,,0,,eax,0,eax,,0x4e19a0,,,todo,P3-003,,,
+0x440df0,game,33,0x440df0-0x440e11,10,0,1,,,0,,eax -> eax,0,,,0x4e19a0,,,ported,P3-003,units_tile_reg,units::records::tile_reg,"Tile word of unit id (+8), table pointer high half above it. unverified: no captured scenario calls it (unit tests only)"
+0x440e11,game,32,0x440e11-0x440e31,10,0,22,,,0,,eax -> eax,0,,,0x4e19a0,,,verified,P3-003,units_state_reg,units::records::state_reg,"Action state byte (+2) of unit id, table pointer above it."
+0x440e31,game,35,0x440e31-0x440e54,10,0,1,,,0,,eax,0,eax,,0x4e19a0,,,ported,P3-003,units_byte_94_reg,units::records::byte_94_reg,Byte at +0x94 of unit id (result unused by its caller). unverified: no captured scenario calls it (unit tests only)
 0x440e54,game,36,0x440e54-0x440e78,10,0,0,,,0,,eax -> eax,0,,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x440e78,game,26,0x440e78-0x440e92,17,0,9,,,0,,eax -> eax,0,,,,,,todo,P3-003,,,
+0x440e78,game,26,0x440e78-0x440e92,17,0,9,,,0,,eax -> eax,0,,,,,,ported,P3-003,units_class_outside_10_18,units::kinds::class_outside_10_18,Unit type below 0x10 or above 0x18. unverified: no captured scenario calls it (unit tests only)
 0x440e92,game,258,0x440e92-0x440f94,36,1,0,0x479555,,0,,"eax, edx, ebx -> eax",0,edx ebx,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x440f94,game,8,0x440f94-0x440f9c,7,0,1,,,0,,"stack4, stack5, stack6, stack7",0,ecx esi edi ebp,unbalanced-ret,,,,retired,,,,"fragment (P2-02: shared code reached only by jumps, part of its callers)"
 0x440f9c,game,102,0x440f9c-0x441002,29,0,1,,,0,,"eax, edx -> eax",0,edx,,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x44106c,game,77,0x440f9a-0x440f9c 0x44106c-0x4410b7,45,0,6,,,0,,"eax, edx, ebx",0,eax,,0x4e19a0,,,todo,P3-003,,,
-0x4410b7,game,27,0x4410b7-0x4410d2,9,0,6,,,0,,eax -> eax,0,,,0x4965ae,,,todo,P3-003,,,
-0x4410d2,game,54,0x4410d2-0x441108,15,0,10,,,0,,"eax, edx, ebx, ecx",0,eax edx ebx,,0x4965b0 0x4965b2 0x4965b4,,,todo,P3-003,,,
-0x441108,game,54,0x441108-0x44113e,11,0,7,,,0,,eax -> eax,0,,,0x4965b6 0x4e19a0,,,todo,P3-003,,,
-0x44113e,game,33,0x44113e-0x44115f,10,0,19,,,0,,eax -> eax,0,,,0x4e19a0,,,todo,P3-003,,,
-0x44115f,game,130,0x44115f-0x4411e1,25,0,9,,,0,,"eax, edx",0,eax edx,,0x496304 0x4e19a0,0x496304 0x4e0f36 0x4e0f37 0x4e0f3c,,todo,P3-003,,,
+0x44106c,game,77,0x440f9a-0x440f9c 0x44106c-0x4410b7,45,0,6,,,0,,"eax, edx, ebx",0,eax,,0x4e19a0,,,verified,P3-003,units_type_class_out,units::records::type_class_out,Writes 1 or 2 to two word pointers by the unit type class (nothing above 0x19).
+0x4410b7,game,27,0x4410b7-0x4410d2,9,0,6,,,0,,eax -> eax,0,,,0x4965ae,,,verified,P3-003,units_stat_word_0,units::records::stat_word_0,First word of the stats of unit type kind.
+0x4410d2,game,54,0x4410d2-0x441108,15,0,10,,,0,,"eax, edx, ebx, ecx",0,eax edx ebx,,0x4965b0 0x4965b2 0x4965b4,,,verified,P3-003,units_stat_words_out,units::records::stat_words_out,"Stores stats words +2, +6, +4 of a unit type through three pointers."
+0x441108,game,54,0x441108-0x44113e,11,0,7,,,0,,eax -> eax,0,,,0x4965b6 0x4e19a0,,,verified,P3-003,units_stat_word_4,units::records::stat_word_4,Stats word +8 of the type of unit id.
+0x44113e,game,33,0x44113e-0x44115f,10,0,19,,,0,,eax -> eax,0,,,0x4e19a0,,,verified,P3-003,units_tile_7c_reg,units::records::tile_7c_reg,"Word at +0x7c of unit id, table pointer high half above it."
+0x44115f,game,130,0x44115f-0x4411e1,25,0,9,,,0,,"eax, edx",0,eax edx,,0x496304 0x4e19a0,0x496304 0x4e0f36 0x4e0f37 0x4e0f3c,,verified,P3-003,units_set_state,units::records::set_state,Sets unit state unless it is 0 or 4; clears the selection if it was selected.
 0x4411e1,game,638,0x440d58-0x440d5e 0x4411e1-0x441459,95,2,2,0x418a93,,0,,eax,0,eax,,0x4e19b8,,,todo,,,,
 0x441459,game,23,0x441459-0x441470,15,3,3,0x4411e1,,0,,-,0,eax,,,,,todo,,,,
-0x441470,game,65,0x440d5a-0x440d5e 0x441470-0x4414ad,17,0,2,,,0,,-,0,eax,,,0x4e19ec 0x4e19ed,,todo,P3-003,,,
+0x441470,game,65,0x440d5a-0x440d5e 0x441470-0x4414ad,17,0,2,,,0,,-,0,eax,,,0x4e19ec 0x4e19ed,,verified,P3-003,units_rank_clear,units::ranking::clear,"Sets all rank table entries to type 0xff, value 0."
 0x4414ad,game,42,0x4414ad-0x4414d7,14,19,1,0x458461,,0,,eax,0,eax,,0x4e19c4 0x4e19ec,,,todo,,,,
 0x4414d7,game,33,0x4414d7-0x4414f8,11,18,1,0x458476,,0,,-,0,eax,,0x4e19c4 0x4e19ec,,,todo,,,,
-0x4414f8,game,308,0x440d55-0x440d5e 0x4414f8-0x441623,51,0,1,,,0,,-,0,eax,,0x4e19a0 0x4e19ed,0x4e19ec 0x4e19ed,,todo,P3-003,,,
-0x441623,game,59,0x440d59-0x440d5e 0x441623-0x441659,24,0,1,,,0,,-,0,eax,,0x4e19ea,0x4e19c2,,todo,P3-003,,,
-0x441659,game,284,0x441659-0x441775,44,0,5,,,0,,-,0,eax,,0x4e19a0 0x4e19b8,,,todo,P3-003,,,
-0x441775,game,29,0x441775-0x441792,9,0,10,,,0,,eax -> eax,0,,,0x4965ae,,,todo,P3-003,,,
+0x4414f8,game,308,0x440d55-0x440d5e 0x4414f8-0x441623,51,0,1,,,0,,-,0,eax,,0x4e19a0 0x4e19ed,0x4e19ec 0x4e19ed,,ported,P3-003,units_rank_rebuild,units::ranking::rebuild,Clears and rebuilds the per-clan top-5 rank table from the units in use. unverified: no captured scenario calls it (unit tests only)
+0x441623,game,59,0x440d59-0x440d5e 0x441623-0x441659,24,0,1,,,0,,-,0,eax,,0x4e19ea,0x4e19c2,,verified,P3-003,units_rank_save,units::ranking::save,Copies the 40-byte rank table to its save copy.
+0x441659,game,284,0x441659-0x441775,44,0,5,,,0,,-,0,eax,,0x4e19a0 0x4e19b8,,,verified,P3-003,units_reset_groups_and_units,units::records::reset_groups_and_units,Empties every group list and the lists/state of all units in use.
+0x441775,game,29,0x441775-0x441792,9,0,10,,,0,,eax -> eax,0,,,0x4965ae,,,verified,P3-003,units_stats_field_addr,units::records::stats_field_addr,Address of stats +0xc of unit type kind.
 0x441792,game,249,0x441792-0x44188b,45,11,1,0x48c41c,,0,GetPrivateProfileStringA,eax,0,eax,abi-approx import stack-untracked,0x4947f4 0x4947f5 0x4947fb 0x4947fc 0x494802 0x494807 0x4965ae 0x4e199c 0x508f94 0x5231b0,,,todo,,,,
 0x44188b,game,419,0x440d58-0x440d5e 0x44188b-0x441a1b 0x44ea60-0x44ea67 0x44f29d-0x44f2a3,49,12,1,0x441792,,0,GetPrivateProfileIntA GetPrivateProfileStringA,-,0,eax,import,0x49480a 0x494819 0x494820 0x494829 0x49482f 0x494836 0x49483e 0x494847 0x494853 0x49485e 0x494868 0x494872 0x4965ae 0x508f94 0x5231ac 0x5231b0,0x4965ac 0x4965ae 0x4965b0 0x4965b2 0x4965b4 0x4965b9 0x4965d8 0x4965da 0x4965dc 0x4965de,,todo,,,,
 0x441a1b,game,195,0x441a1b-0x441ade,34,13,1,0x441659 0x44188b 0x467ea6,,0,,-,0,eax,,0x4e1924 0x4e199c 0x4e19b8,0x4e1924 0x4e199c 0x4e19a0 0x4e19b8,,todo,,,,
 0x441ade,game,142,0x441ade-0x441b6c,31,1,1,0x467ecb,,0,,-,0,eax,,0x4e1924 0x4e199c 0x4e19a0 0x4e19b8,,,todo,,,,
-0x441b6c,game,62,0x441b6c-0x441baa,20,0,3,,,0,,-,0,eax,,,0x4e1a14 0x4e1a16 0x4e1a18 0x4e1a1a,,todo,P3-003,,,
+0x441b6c,game,62,0x441b6c-0x441baa,20,0,3,,,0,,-,0,eax,,,0x4e1a14 0x4e1a16 0x4e1a18 0x4e1a1a,,verified,P3-003,units_clan_records_reset,units::ranking::reset_clan_records,Resets the four 8-byte per-clan records at 0x4e1a14.
 0x441baa,game,427,0x440d58-0x440d5e 0x441baa-0x441d4f,55,10,1,0x41aee2 0x442cb4 0x4457d3 0x457e6c 0x45d864 0x46a388 0x4704dc 0x476851 0x476cb3 0x4829c8,,0,,eax,0,eax,,0x497168 0x4e19a0 0x4e1a14 0x4e1a18,0x4e1a14 0x4e1a18 0x4e1a1a,,todo,,,,
 0x441d4f,game,236,0x441d4f-0x441e3b,37,10,1,0x4457d3 0x4829c8,,0,,eax,0,eax,,0x496304 0x4e19a0 0x4e1a14 0x4e1a18 0x4e1a1a,0x496304 0x4e0f36 0x4e0f37 0x4e0f3c 0x4e1a14,,todo,,,,
 0x441e3b,game,418,0x441e3b-0x441fdd,57,5,0,0x4457d3 0x457058,,0,,eax -> eax,0,,no-known-caller,0x496304 0x4e19a0 0x4e1a14 0x4e1a1a,0x496304 0x4e0f36 0x4e0f37 0x4e0f3c 0x4e1a18,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x441fdd,game,18,0x441fdd-0x441fef,8,19,1,0x458461,,0,,-,0,eax,,0x4e1a14,,,todo,,,,
 0x441fef,game,23,0x4414f1-0x4414f8 0x441fef-0x441fff,8,18,1,0x458476,,0,,-,0,eax,,0x4e1a14,,,todo,,,,
-0x441fff,game,38,0x441fff-0x442025,9,0,5,,,0,,eax -> eax,0,,,0x4e19a0,,,todo,P3-003,,,
+0x441fff,game,38,0x441fff-0x442025,9,0,5,,,0,,eax -> eax,0,,,0x4e19a0,,,verified,P3-003,units_in_use,units::records::in_use,Unit state is not 0.
 0x442025,game,32,0x442025-0x442045,10,0,74,,,0,,eax -> eax,0,,,0x4e19a0,,units,verified,P2-05,units_kind,units::kind,type byte of unit slot (table pointer in the upper bits of EAX)
-0x442045,game,31,0x442045-0x442064,10,0,49,,,0,,eax -> eax,0,,,0x4e19a0,,,todo,P3-003,,,
+0x442045,game,31,0x442045-0x442064,10,0,49,,,0,,eax -> eax,0,,,0x4e19a0,,,verified,P3-003,units_owner_reg,units::records::owner_reg,"Owner byte of unit id, table pointer above it."
 0x442064,game,33,0x442064-0x442085,10,0,0,,,0,,eax -> eax,0,,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x442085,game,33,0x442085-0x4420a6,10,0,0,,,0,,eax -> eax,0,,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x4420a6,game,73,0x4420a6-0x4420ef,15,0,3,,,0,,eax -> eax,0,,,0x4965b6 0x4e19a0,,,todo,P3-003,,,
+0x4420a6,game,73,0x4420a6-0x4420ef,15,0,3,,,0,,eax -> eax,0,,,0x4965b6 0x4e19a0,,,ported,P3-003,units_word_9a_differs,units::records::word_9a_differs,Unit word +0x9a differs from the stats word +8 of its type. unverified: no captured scenario calls it (unit tests only)
 0x4420ef,game,37,0x4420ef-0x442114,10,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x442114,game,37,0x442114-0x442139,10,0,0,,,0,,eax -> eax,0,,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x442139,game,341,0x442139-0x44228e,67,0,1,,,0,,"eax, edx, ebx, ecx",0,eax edx ebx ecx,,0x4e19a0 0x508724 0x508726,,,todo,P3-003,,,
-0x44228e,game,34,0x44228e-0x4422b0,9,0,9,,,0,,"eax, edx -> eax",0,edx,,0x4e1934,,,todo,P3-003,,,
-0x4422b0,game,28,0x4422b0-0x4422cc,12,0,6,,,0,,eax -> eax,0,,,,,,todo,P3-003,,,
-0x4422cf,game,14,0x4422cc-0x4422da,12,0,4,,,0,,eax -> eax,0,,,,,,todo,P3-003,,,
-0x4422dd,game,14,0x4422da-0x4422e8,12,0,2,,,0,,eax -> eax,0,,,,,,todo,P3-003,,,
-0x4422eb,game,16,0x4422e8-0x4422f8,12,0,2,,,0,,eax -> eax,0,,,,,,todo,P3-003,,,
-0x4422fc,game,20,0x4422f8-0x44230c,16,0,1,,,0,,eax -> eax,0,,,,,,todo,P3-003,,,
-0x44230c,game,59,0x44230c-0x442347,25,0,6,,,0,,eax -> eax,0,,,,,,todo,P3-003,,,
-0x442347,game,57,0x442347-0x442380,36,0,7,,,0,,-> eax,0,,,,,,todo,P3-003,,,
-0x442394,game,25,0x442394-0x4423ad,18,0,4,,,0,,eax -> eax,0,,,,,,todo,P3-003,,,
-0x4423b0,game,37,0x4423ad-0x4423d2,17,0,2,,,0,,eax -> eax,0,,,,,,todo,P3-003,,,
-0x4423d5,game,52,0x4423d2-0x442406,36,0,2,,,0,,eax -> eax,0,,,,,,todo,P3-003,,,
-0x442409,game,16,0x442406-0x442416,12,0,2,,,0,,eax -> eax,0,,,,,,todo,P3-003,,,
-0x442434,game,25,0x442434-0x44244d,20,0,11,,,0,,eax -> eax,0,,,,,,todo,P3-003,,,
+0x442139,game,341,0x442139-0x44228e,67,0,1,,,0,,"eax, edx, ebx, ecx",0,eax edx ebx ecx,,0x4e19a0 0x508724 0x508726,,,ported,P3-003,units_focus_point,units::records::focus_point,"Centre of the first matching unit tile, else of a view-sized rect from the given point. unverified: no captured scenario calls it (unit tests only)"
+0x44228e,game,34,0x44228e-0x4422b0,9,0,9,,,0,,"eax, edx -> eax",0,edx,,0x4e1934,,,verified,P3-003,units_kind_pair_flag,units::records::kind_pair_flag,Byte [a][b] of the 26x26 kind pair table.
+0x4422b0,game,28,0x4422b0-0x4422cc,12,0,6,,,0,,eax -> eax,0,,,,,,verified,P3-003,units_class_low_or_19,units::kinds::class_low_or_19,Unit type 0..=10 or 0x19.
+0x4422cf,game,14,0x4422cc-0x4422da,12,0,4,,,0,,eax -> eax,0,,,,,,ported,P3-003,units_class_10_11,units::kinds::class_10_11,Unit type 0x10 or 0x11. unverified: no captured scenario calls it (unit tests only)
+0x4422dd,game,14,0x4422da-0x4422e8,12,0,2,,,0,,eax -> eax,0,,,,,,verified,P3-003,units_class_14_18,units::kinds::class_14_18,Unit type 0x14..=0x18.
+0x4422eb,game,16,0x4422e8-0x4422f8,12,0,2,,,0,,eax -> eax,0,,,,,,verified,P3-003,units_class_0e_10,units::kinds::class_0e_10,Unit type 0xe or 0x10.
+0x4422fc,game,20,0x4422f8-0x44230c,16,0,1,,,0,,eax -> eax,0,,,,,,ported,P3-003,units_class_not_10_11,units::kinds::class_not_10_11,Unit type not 0x10 or 0x11. unverified: no captured scenario calls it (unit tests only)
+0x44230c,game,59,0x44230c-0x442347,25,0,6,,,0,,eax -> eax,0,,,,,,verified,P3-003,units_class_a,units::kinds::class_a,"Unit type in a fixed set (0..=3, 8, 0xb, 0xc, 0xf, 0x10, 0x12..=0x19)."
+0x442347,game,57,0x442347-0x442380,36,0,7,,,0,,-> eax,0,,,,,,verified,P3-003,units_class_b,units::kinds::class_b,"Unit type not 3, 0xb..=0x11, 0x19; answer in AH and AL."
+0x442394,game,25,0x442394-0x4423ad,18,0,4,,,0,,eax -> eax,0,,,,,,ported,P3-003,units_class_0b_0f,units::kinds::class_0b_0f,"Unit type in 0xb..=0xf (1, else EAX with AL cleared). unverified: no captured scenario calls it (unit tests only)"
+0x4423b0,game,37,0x4423ad-0x4423d2,17,0,2,,,0,,eax -> eax,0,,,,,,ported,P3-003,units_class_not_3_0b_11,units::kinds::class_not_3_0b_11,Unit type not 3 and not 0xb..=0x11. unverified: no captured scenario calls it (unit tests only)
+0x4423d5,game,52,0x4423d2-0x442406,36,0,2,,,0,,eax -> eax,0,,,,,,ported,P3-003,units_class_c,units::kinds::class_c,"Unit type in a fixed set (0..=2, 4..=0xa, 0x12, 0x13, 0x16, >=0x1a). unverified: no captured scenario calls it (unit tests only)"
+0x442409,game,16,0x442406-0x442416,12,0,2,,,0,,eax -> eax,0,,,,,,verified,P3-003,units_class_0c_0f,units::kinds::class_0c_0f,Unit type 0xc or 0xf.
+0x442434,game,25,0x442434-0x44244d,20,0,11,,,0,,eax -> eax,0,,,,,,verified,P3-003,units_class_0b_11,units::kinds::class_0b_11,"Unit type in 0xb..=0x11 (1, else EAX with AL cleared)."
 0x44244d,game,33,0x44244d-0x44246e,10,0,1,,,0,,"eax, edx",0,eax edx,,,0x4e1934,,ported,P3-004,units_set_pair_flag,units::ops::set_pair_flag,sets entry [a][b] of the 26x26 unit-type pair table to 1
 0x44246e,game,280,0x44246e-0x442586,74,0,8,,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x4e19a0,,,ported,P3-004,units_covers_tile,units::ops::covers_tile,whether unit is on a tile for a mode; big types also match neighbour tiles
 0x442586,game,226,0x442586-0x442668,70,0,1,,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x4e19a0,,,ported,P3-004,units_covers_tile_first,units::ops::covers_tile_first,"covers_tile variant: first tile only, mode byte 0x32 filter. unverified: no scenario calls it"
@@ -1821,7 +1821,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48c1a8,game,90,0x48c1a8-0x48c202,27,0,1,,0x48c1cd:?=? 0x48c1f7:?=?,0,,"eax, edx, ebx",0,eax edx ebx,unknown-callee,,,,todo,P3-011,,,
 0x48c204,game,61,0x48c204-0x48c241,15,0,5,,,0,GlobalAlloc MessageBoxA,"eax, edx -> eax",0,edx,import,0x495530 0x4e27e8 0x522230 0x5231c0 0x5232b0,0x522230,,todo,P3-011,,,
 0x48c241,game,62,0x48c241-0x48c27f,16,0,0,,,0,GlobalAlloc MessageBoxA,"eax, edx, ebx -> eax",0,edx ebx,import no-known-caller,0x495531 0x4e27e8 0x522230 0x5231c0 0x5232b0,0x522230,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48c27f,game,88,0x48c27f-0x48c2d7,21,0,9,,,0,GlobalFree MessageBoxA,"eax, edx",0,eax edx,import,0x495532 0x49553d 0x4e27e8 0x522230 0x5231c8 0x5232b0,0x522230,,todo,P3-012,,,todo: MessageBoxA has no host service (GlobalFree would use the heap)
+0x48c27f,game,88,0x48c27f-0x48c2d7,21,0,9,,,0,GlobalFree MessageBoxA,"eax, edx",0,eax edx,import,0x495532 0x49553d 0x4e27e8 0x522230 0x5231c8 0x5232b0,0x522230,,verified,P3-012,mem_free_global,crt::io::free_global,"GlobalFree of *pp, block count -1, *pp = 0; MessageBoxA ""Ptr NULL"" for a null handle"
 0x48c2d7,game,66,0x48c2d7-0x48c319,13,0,0,,,0,MessageBoxA wsprintfA,"stack2, stack3, stack4 -> eax",0,edx ebx ecx,import no-known-caller unbalanced-ret,0x49553e 0x495550 0x4e27e8 0x522230 0x5232b0 0x5232fc,,,retired,,,,"fragment (P2-02: shared code reached only by jumps, part of its callers)"
 0x48c341,game,74,0x48c341-0x48c38b,29,0,1,,,0,,"eax, edx, ebx",0,eax edx ebx,,,,,verified,P3-012,crt_utoa,crt::string::utoa,"writes an unsigned value in the given radix (0-9a-z) to a buffer, returns the buffer"
 0x48c38b,game,27,0x48c38b-0x48c3a6,18,1,16,0x48c341,,0,,"eax, edx, ebx -> eax",0,edx ebx,,,,,todo,,,,
@@ -1830,11 +1830,11 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48c3f1,game,4,0x48c3f1-0x48c3f5,8,0,0,,,0,,edx,0,,no-known-caller,,,,verified,P3-CRT-scanf,crt_sscanf_string_ungetc,crt::scanf::string_ungetc,sscanf string stream unget: steps the read pointer back
 0x48c3f5,game,39,0x48c3f5-0x48c41c,8,9,1,0x48d942,,0,,"edx, ebx -> eax",0,edx ebx,,,,,verified,P3-012,crt_vsscanf,crt::scanf::vsscanf,vsscanf: builds the string stream on the stack and runs the scanf engine
 0x48c41c,game,33,0x48c41c-0x48c43d,8,10,4,0x48c3f5,,0,,stack1 -> eax,0,,,,,,verified,P3-012,crt_sscanf,crt::scanf::sscanf,sscanf: variable arguments after fmt become the engine va_list
-0x48c43e,game,29,0x48c43e-0x48c45b,9,0,12,,,1,,eax,0,,,,,,todo,P3-012,,,todo: x87 frndint with truncation; ports have no FPU state access
+0x48c43e,game,29,0x48c43e-0x48c45b,9,0,12,,,1,,eax,0,,,,,,verified,P3-012,crt_chop,crt::x87::chop,ST(0) truncated toward zero (frndint under chop rounding); float-to-int helper
 0x48c45c,game,37,0x48c45c-0x48c481,13,6,0,0x48e60c,,0,,-> eax,0,esi edi,no-known-caller,0x495598 0x4990a0,0x4990a0,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48c481,game,121,0x48c481-0x48c4fa,51,13,4,0x48e685 0x48e694 0x48e788,,0,GetCurrentDirectoryA,"eax, edx, stack0, stack1, stack2 -> eax, ebx, esi, edi",0,edx ecx,import unbalanced-ret,,,,todo,P3-012,,,todo: GetCurrentDirectoryA has no host service
-0x48c4fa,game,25,0x48c4fa-0x48c513,18,13,1,0x48e685,,0,SetCurrentDirectoryA,"eax, edx, ecx, stack0",0,eax edx ecx esi edi,import unbalanced-ret,,,,todo,P3-012,,,todo: SetCurrentDirectoryA has no host service
-0x48c513,game,10,0x48c513-0x48c51d,10,10,2,,0x48c513:ptr=0x4990cc=0x48e7c7|0x490dc8,0,,"-> eax, esi, edi",0,,,0x4990cc,,,ported,P3-012,crt_err_record_field,crt::stdio::err_record_field,"unverified: calls guest 0x48e7c7, which the difftest cannot run; address of the +0xc field of the per-thread error record (errno is at +4)"
+0x48c481,game,121,0x48c481-0x48c4fa,51,13,4,0x48e685 0x48e694 0x48e788,,0,GetCurrentDirectoryA,"eax, edx, stack0, stack1, stack2 -> eax, ebx, esi, edi",0,edx ecx,import unbalanced-ret,,,,ported,P3-012,crt_getcwd,crt::io::getcwd,"unverified: difftest 8/24, the rest pass buf = 0 and call guest malloc 0x48e694; getcwd(buf, size) through GetCurrentDirectoryA"
+0x48c4fa,game,25,0x48c4fa-0x48c513,18,13,1,0x48e685,,0,SetCurrentDirectoryA,"eax, edx, ecx, stack0",0,eax edx ecx esi edi,import unbalanced-ret,,,,ported,P3-012,crt_chdir,crt::io::chdir,"unverified: no scenario reaches it (only caller 0x4408c8); chdir through SetCurrentDirectoryA, errno from the OS error"
+0x48c513,game,10,0x48c513-0x48c51d,10,10,2,,0x48c513:ptr=0x4990cc=0x48e7c7|0x490dc8,0,,"-> eax, esi, edi",0,,,0x4990cc,,,verified,P3-012,crt_err_record_field,crt::stdio::err_record_field,address of the +0xc field of the per-thread error record (errno is at +4)
 0x48c51d,game,36,0x48c51d-0x48c541,17,11,2,0x48c513,,0,,-> eax,0,esi edi,,,,,todo,,,,
 0x48c541,game,16,0x48c541-0x48c551,14,11,0,0x48c513,,0,,eax -> eax,0,esi edi,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48c551,game,209,0x48c551-0x48c622,71,11,2,0x48e788 0x48e940,,0,,eax -> eax,0,edi,,0x49931d,,,verified,P3-012,crt_fopen_mode,crt::stdio::fopen_mode,"fopen mode string to stream flags (1 read, 2 write, 0x80 append, 0x40 binary); errno 9 on a bad first letter"
@@ -1848,20 +1848,20 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48c85f,game,12,0x48c85f-0x48c86b,14,0,1,,,0,,eax -> eax,0,,,,,,ported,P3-012,crt_digit_char,crt::string::digit_char,unverified: no scenario reaches it (only caller 0x48c86b is retired); digit value to 0-9a-z character
 0x48c86b,game,101,0x48c86b-0x48c8d0,30,1,1,0x48c85f 0x48ea8e,,0,,"eax, edx, edi -> edx",0,eax,,,,,todo,,,,
 0x48c8d0,game,171,0x48c8d0-0x48c97b,57,15,2,0x48c86b 0x48cf11 0x48d33d 0x48d7f4 0x48ea98 0x48eb82 0x48ebf1,0x48c902:ptr=0x4990d0=0x48e7cc 0x48c961:ptr=0x4990d4=0x48e7cc 0x48c96a:ptr=0x4990dc=0x48e7d2,0,,"eax, edx",0,eax edx,,0x4990d0 0x4990d4 0x4990dc,,,todo,,,,
-0x48c97b,game,511,0x48c97b-0x48cb7a,124,17,5,0x48e788 0x48ebf6 0x48ec6d 0x48eda2,0x48c988:ptr=0x4990d0=0x48e7cc 0x48c9aa:ptr=0x4990d4=0x48e7cc 0x48c9c1:ptr=0x4990d4=0x48e7cc 0x48cb65:ptr=0x4990d4=0x48e7cc,0,,"eax, edx, ebx, ecx -> eax",0,edx ebx ecx,,0x4990d0 0x4990d4,,,ported,P3-012,crt_fread,crt::stdio::fread,"unverified: difftest cannot run its unported CRT callees (lock, errno, buffer fill, read); fread, lockstep replay passes"
-0x48cb7a,game,486,0x48cb7a-0x48cd60,127,16,1,0x48e788 0x48ea98 0x48ebf6 0x48ee4e 0x48eee8,0x48cb87:ptr=0x4990d0=0x48e7cc 0x48cba4:ptr=0x4990d4=0x48e7cc 0x48cbbb:ptr=0x4990d4=0x48e7cc 0x48cc32:ptr=0x4990cc=0x48e7c7|0x490dc8 0x48cd4d:ptr=0x4990d4=0x48e7cc,0,,"eax, edx, ebx, ecx",0,eax edx ebx ecx,,0x4990cc 0x4990d0 0x4990d4,,,ported,P3-012,crt_fwrite,crt::stdio::fwrite,"unverified: difftest cannot run its unported CRT callees; fwrite, lockstep replay passes"
+0x48c97b,game,511,0x48c97b-0x48cb7a,124,17,5,0x48e788 0x48ebf6 0x48ec6d 0x48eda2,0x48c988:ptr=0x4990d0=0x48e7cc 0x48c9aa:ptr=0x4990d4=0x48e7cc 0x48c9c1:ptr=0x4990d4=0x48e7cc 0x48cb65:ptr=0x4990d4=0x48e7cc,0,,"eax, edx, ebx, ecx -> eax",0,edx ebx ecx,,0x4990d0 0x4990d4,,,ported,P3-012,crt_fread,crt::stdio::fread,"unverified: difftest 61/64, the rest call buffer routines 0x48ebf6, 0x48eda2, 0x48ec6d (ReadFile); fread"
+0x48cb7a,game,486,0x48cb7a-0x48cd60,127,16,1,0x48e788 0x48ea98 0x48ebf6 0x48ee4e 0x48eee8,0x48cb87:ptr=0x4990d0=0x48e7cc 0x48cba4:ptr=0x4990d4=0x48e7cc 0x48cbbb:ptr=0x4990d4=0x48e7cc 0x48cc32:ptr=0x4990cc=0x48e7c7|0x490dc8 0x48cd4d:ptr=0x4990d4=0x48e7cc,0,,"eax, edx, ebx, ecx",0,eax edx ebx ecx,,0x4990cc 0x4990d0 0x4990d4,,,ported,P3-012,crt_fwrite,crt::stdio::fwrite,"unverified: difftest 20/48, the rest call 0x48ee4e (WriteFile), 0x48ea98, 0x48ebf6; fwrite"
 0x48cd60,game,66,0x48cd60-0x48cda2,17,0,1,,,0,,"eax, edx -> eax",0,,,,,,verified,P3-012,crt_stream_seek_in_buffer,crt::stdio::seek_in_buffer,moves the read position inside the stream buffer (clears EOF); 1 and an emptied buffer when out of range
 0x48cda2,game,244,0x48cda2-0x48ce96,68,15,4,0x48cd60 0x48d33d 0x48e788 0x48ea98 0x48efab,0x48cdac:ptr=0x4990d0=0x48e7cc 0x48ce0d:ptr=0x4990d4=0x48e7cc 0x48ce8a:ptr=0x4990d4=0x48e7cc,0,,"eax, edx, ebx",0,eax edx ebx,,0x4990d0 0x4990d4,,,todo,,,,
-0x48ce96,game,123,0x48ce96-0x48cf11,51,19,2,0x48ecd5,0x48cea6:ptr=0x4990d0=0x48e7cc 0x48cf01:ptr=0x4990d4=0x48e7cc,0,,"eax, edx, ebx -> eax",0,edx,,0x4990d0 0x4990d4,,,ported,P3-012,crt_fgets,crt::stdio::fgets,"unverified: difftest cannot run its unported CRT callees (lock, getc); fgets, lockstep replay passes"
-0x48cf11,game,68,0x48cf11-0x48cf55,19,14,2,0x48efab,0x48cf2b:ptr=0x4990d0=0x48e7cc 0x48cf48:ptr=0x4990d4=0x48e7cc,0,,"eax -> eax, edi",0,,,0x4990d0 0x4990d4,,,ported,P3-012,crt_ftell,crt::stdio::ftell,"unverified: difftest cannot run its unported CRT callees (tell, lock); ftell, lockstep replay passes"
+0x48ce96,game,123,0x48ce96-0x48cf11,51,19,2,0x48ecd5,0x48cea6:ptr=0x4990d0=0x48e7cc 0x48cf01:ptr=0x4990d4=0x48e7cc,0,,"eax, edx, ebx -> eax",0,edx,,0x4990d0 0x4990d4,,,ported,P3-012,crt_fgets,crt::stdio::fgets,"unverified: difftest 0/64, every call reaches getc 0x48ecd5 (unported); fgets"
+0x48cf11,game,68,0x48cf11-0x48cf55,19,14,2,0x48efab,0x48cf2b:ptr=0x4990d0=0x48e7cc 0x48cf48:ptr=0x4990d4=0x48e7cc,0,,"eax -> eax, edi",0,,,0x4990d0 0x4990d4,,,verified,P3-012,crt_ftell,crt::stdio::ftell,ftell: tell() less the buffered read bytes or plus the buffered write bytes
 0x48cf55,game,83,0x48cf55-0x48cfa8,34,0,1,,,0,,"eax, edx, ebx -> eax",0,edx ebx,,,,,verified,P3-012,crt_strnicmp,crt::string::strnicmp,strnicmp: case-insensitive compare of at most n bytes
 0x48cfa8,game,19,0x48cfa8-0x48cfbb,14,0,0,,,0,,"eax, edx",0,edx,no-known-caller,,,,verified,P3-012,crt_sprintf_putc,crt::stdio::string_putc,"put callback of the string sprintf: store byte, advance, count"
-0x48cfbb,game,48,0x48cfbb-0x48cfeb,11,10,15,0x48efe8,,0,,"stack0, stack1",0,eax,,,,,ported,P3-012,crt_sprintf,crt::stdio::sprintf,"unverified: difftest cannot run the unported format engine 0x48efe8; sprintf, lockstep replay passes"
+0x48cfbb,game,48,0x48cfbb-0x48cfeb,11,10,15,0x48efe8,,0,,"stack0, stack1",0,eax,,,,,ported,P3-012,crt_sprintf,crt::stdio::sprintf,"unverified: difftest 0/64, every call runs the unported format engine 0x48efe8; sprintf"
 0x48cfeb,game,36,0x48cfeb-0x48d00f,11,14,2,0x48d00f,,0,,"edi, stack0, stack1 -> eax",0,,,,,,todo,,,,
-0x48d00f,game,439,0x48d00f-0x48d1c6,128,13,2,0x48d561 0x48e685 0x48e788 0x48fb01 0x48fcba 0x48fcf9 0x48fd25 0x48fd54 0x48fdea,0x48d07e:ptr=0x4990d8=0x48e7cd 0x48d090:ptr=0x499330=? 0x48d154:ptr=0x4990d8=0x48e7cd,0,CreateFileA,"edi, stack0, stack1, stack2 -> eax",0,,import unknown-callee,0x4955b8 0x4990d8 0x49931d 0x499330 0x499370,,,todo,P3-012,,,todo: CreateFileA has no host service and one indirect call (0x499330) is unresolved
+0x48d00f,game,439,0x48d00f-0x48d1c6,128,13,2,0x48d561 0x48e685 0x48e788 0x48fb01 0x48fcba 0x48fcf9 0x48fd25 0x48fd54 0x48fdea,0x48d07e:ptr=0x4990d8=0x48e7cd 0x48d090:ptr=0x499330=? 0x48d154:ptr=0x4990d8=0x48e7cd,0,CreateFileA,"edi, stack0, stack1, stack2 -> eax",0,,import unknown-callee,0x4955b8 0x4990d8 0x49931d 0x499330 0x499370,,,ported,P3-012,crt_sopen,crt::io::sopen,"unverified: difftest 60/64, the rest grow the handle table through guest realloc 0x49138d; sopen(path, mode, share, pmode) through CreateFileA; 0x499330 (console open hook) is never set"
 0x48d1c6,game,375,0x48d1c6-0x48d33d,89,14,3,0x48d33d 0x48e685 0x48e788 0x48fd95,0x48d206:ptr=0x4990d0=0x48e7cc 0x48d21e:ptr=0x4990d4=0x48e7cc 0x48d237:ptr=0x499328=? 0x48d243:ptr=0x499350=? 0x48d272:ptr=0x4990d4=0x48e7cc 0x48d294:ptr=0x499328=? 0x48d2a4:ptr=0x499350=? 0x48d32d:ptr=0x4990d4=0x48e7cc,0,ReadFile,"eax, edx, ebx, esi -> eax",0,edx ebx,import unknown-callee,0x4990d0 0x4990d4 0x499328 0x499350 0x522254,,,todo,,,,
-0x48d33d,game,58,0x48d33d-0x48d377,20,13,6,0x48e685,0x48d34c:ptr=0x4990d0=0x48e7cc 0x48d362:ptr=0x4990d4=0x48e7cc,0,SetFilePointer,"eax, edx, ebx, esi -> eax, edi",0,edx ebx,import,0x4990d0 0x4990d4 0x522254,,,todo,P3-012,,,todo: SetFilePointer has no host service (rl-hybrid win32 emulates it inline)
-0x48d377,game,40,0x48d377-0x48d39f,15,12,2,0x48eb82,0x48d37b:ptr=0x4990d0=0x48e7cc 0x48d38c:ptr=0x4990d4=0x48e7cc 0x48d394:ptr=0x4990dc=0x48e7d2,0,,eax,0,eax,,0x4990d0 0x4990d4 0x4990dc,,,ported,P3-012,crt_fclose_locked,crt::stdio::fclose_locked,"unverified: difftest cannot run its unported CRT callees (lock, close); lockstep replay passes"
+0x48d33d,game,58,0x48d33d-0x48d377,20,13,6,0x48e685,0x48d34c:ptr=0x4990d0=0x48e7cc 0x48d362:ptr=0x4990d4=0x48e7cc,0,SetFilePointer,"eax, edx, ebx, esi -> eax, edi",0,edx ebx,import,0x4990d0 0x4990d4 0x522254,,,verified,P3-012,crt_lseek,crt::io::lseek,"lseek(fd, offset, method) under the file lock through SetFilePointer; errno from the OS error on -1"
+0x48d377,game,40,0x48d377-0x48d39f,15,12,2,0x48eb82,0x48d37b:ptr=0x4990d0=0x48e7cc 0x48d38c:ptr=0x4990d4=0x48e7cc 0x48d394:ptr=0x4990dc=0x48e7d2,0,,eax,0,eax,,0x4990d0 0x4990d4 0x4990dc,,,verified,P3-012,crt_close,crt::stdio::close,"close(fd): close_os under the file lock, then the close hook (frees the file number)"
 0x48d39f,game,41,0x48d39f-0x48d3c8,22,0,7,,,0,,"eax, edx, ebx -> eax",0,edx ebx,,,,,verified,P3-012,crt_strncmp,crt::string::strncmp,strncmp: compare of at most n bytes
 0x48d3c8,crt,15,0x48d3c8-0x48d3d7,9,33,0,0x48fdff,,0,,"esi, edi -> eax",0,edx ebx ecx esi edi ebp,abi-approx import no-known-caller stack-untracked,,0x522258,,todo,,entry,,
 0x48d446,crt,109,0x48d446-0x48d4b3,28,0,6,,,0,,eax -> eax,0,,,0x495a24,,,ported,P3-CRT,crt_atoi,crt::string::atoi,"atoi: whitespace, one sign, decimal digits (class table)"
@@ -1902,19 +1902,19 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48e609,crt,1,0x48e609-0x48e60a,7,0,0,,,0,,-,0,,no-known-caller,,,,todo,,,,
 0x48e60c,crt,29,0x48e60c-0x48e629,14,5,1,0x4903cd 0x4903f3,,0,,"eax, edx",0,eax edx esi edi,,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48e629,crt,11,0x48e629-0x48e634,15,0,0,,,0,,"eax, edx -> eax",0,esi edi,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48e634,crt,81,0x48e634-0x48e685,19,11,1,0x48e788 0x48e7ad,,0,,"eax -> eax, esi, edi",0,,,0x4990a5,,,todo,,,,
-0x48e685,crt,15,0x48e685-0x48e694,13,12,9,0x48e634,,0,GetLastError,"edx, ecx, stack0 -> eax, edx, esi, edi",0,ecx,import unbalanced-ret,,,,todo,,,,
+0x48e634,crt,81,0x48e634-0x48e685,19,11,1,0x48e788 0x48e7ad,,0,,"eax -> eax, esi, edi",0,,,0x4990a5,,,verified,P3-012,crt_map_os_error,crt::io::map_os_error,stores the OS error and sets errno from it (table at 0x4990a8); returns -1
+0x48e685,crt,15,0x48e685-0x48e694,13,12,9,0x48e634,,0,GetLastError,"edx, ecx, stack0 -> eax, edx, esi, edi",0,ecx,import unbalanced-ret,,,,verified,P3-012,crt_errno_from_os,crt::io::errno_from_os,map_os_error(GetLastError()); returns -1
 0x48e694,crt,239,0x48e694-0x48e783,66,4,8,0x490042 0x49054b 0x4905a6,0x48e6c7:ptr=0x4990e8=0x48e7cc 0x48e76c:ptr=0x4990f0=0x48e7cc,0,,eax -> eax,0,,,0x4990bc 0x4990c0 0x4990c4 0x4990e8 0x4990f0,0x4990c0 0x4990c4 0x52225c,,todo,,,,
 0x48e783,crt,5,0x48e783-0x48e788,11,0,1,,,0,,-> edi,0,eax esi,,,,,todo,,,,
-0x48e788,crt,14,0x48e788-0x48e796,11,10,18,,0x48e78b:ptr=0x4990cc=0x48e7c7|0x490dc8,0,,"eax -> esi, edi",0,eax,,0x4990cc,,,todo,,,,
+0x48e788,crt,14,0x48e788-0x48e796,11,10,18,,0x48e78b:ptr=0x4990cc=0x48e7c7|0x490dc8,0,,"eax -> esi, edi",0,eax,,0x4990cc,,,verified,P3-012,crt_set_errno,crt::io::set_errno,errno (+4 of the error record) = eax; returns the record
 0x48e796,crt,7,0x48e796-0x48e79d,8,11,2,0x48e788,,0,,-> edi,0,eax esi,,,,,todo,,,,
 0x48e79d,crt,16,0x48e79d-0x48e7ad,8,11,0,0x48e788,,0,,-> eax,0,esi edi,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48e7ad,crt,14,0x48e7ad-0x48e7bb,11,10,1,,0x48e7b0:ptr=0x4990cc=0x48e7c7|0x490dc8,0,,eax,0,eax esi edi,,0x4990cc,,,todo,,,,
+0x48e7ad,crt,14,0x48e7ad-0x48e7bb,11,10,1,,0x48e7b0:ptr=0x4990cc=0x48e7c7|0x490dc8,0,,eax,0,eax esi edi,,0x4990cc,,,verified,P3-012,crt_set_os_error,crt::io::set_os_error,OS error (+8 of the error record) = eax; returns the record
 0x48e7bb,crt,12,0x48e7bb-0x48e7c7,10,10,0,,0x48e7bb:ptr=0x4990cc=0x48e7c7|0x490dc8,0,,-> eax,0,esi edi,no-known-caller,0x4990cc,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48e7c7,crt,5,0x48e7c7-0x48e7cc,7,0,17,,,0,,-> eax,0,,,0x522244,,,todo,,,,
-0x48e7cc,crt,1,0x48e7cc-0x48e7cd,7,0,35,,,0,,-,0,,,,,,todo,,,,
-0x48e7cd,crt,5,0x48e7cd-0x48e7d2,10,7,1,0x48fb46,,0,,eax -> eax,0,,,,,,todo,,thunk_FUN_0048fb46,,
-0x48e7d2,crt,5,0x48e7d2-0x48e7d7,8,2,2,0x48fc5b,,0,,eax,0,,,,,,todo,,thunk_FUN_0048fc5b,,
+0x48e7c7,crt,5,0x48e7c7-0x48e7cc,7,0,17,,,0,,-> eax,0,,,0x522244,,,verified,P3-012,crt_thread_record,crt::io::thread_record,the single thread's error record (*0x522244)
+0x48e7cc,crt,1,0x48e7cc-0x48e7cd,7,0,35,,,0,,-,0,,,,,,verified,P3-012,crt_no_lock,crt::io::no_lock,bare ret: the lock/unlock routines of this single-threaded build
+0x48e7cd,crt,5,0x48e7cd-0x48e7d2,10,7,1,0x48fb46,,0,,eax -> eax,0,,,,,,ported,P3-012,crt_alloc_fd_default,crt::io::alloc_fd_default,"unverified: difftest 59/64 (as 0x48fb46); jump to 0x48fb46, default of 0x4990d8"
+0x48e7d2,crt,5,0x48e7d2-0x48e7d7,8,2,2,0x48fc5b,,0,,eax,0,,,,,,verified,P3-012,crt_release_fd_default,crt::io::release_fd_default,"jump to 0x48fc5b, default close hook 0x4990dc"
 0x48e7d7,crt,260,0x48e7d7-0x48e8db,59,8,1,0x48fc83 0x490de8 0x4910bb,,0,ExitProcess GetCommandLineA GetEnvironmentStrings GetModuleFileNameA GetVersion,"eax, edx, ebx",0,eax edx ebx,import,0x495a24,0x499060 0x499064 0x499068 0x499091 0x499097 0x499098 0x499099 0x522240 0x522244,,todo,,,,
 0x48e8db,crt,70,0x48e8db-0x48e921,22,11,1,0x48e7d7 0x490c04 0x491100,0x48e8fc:ptr=0x49910c=0x490806 0x48e90a:ptr=0x4990cc=0x48e7c7|0x490dc8,0,GetModuleHandleA,"eax, edx, ebx, ecx, esi, edi, stack0, stack1, stack2",0,eax edx ebx ecx esi edi,import unbalanced-ret,0x4990cc 0x49910c,,,todo,,,,
 0x48e921,crt,31,0x48e921-0x48e940,14,3,2,0x490c42 0x49114b,0x48e934:ptr=0x499108=0x48e7cc,0,ExitProcess,eax,0,eax edx ebx ecx esi edi,import,0x499108,,,todo,,,,
@@ -1925,7 +1925,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48ea5d,crt,49,0x48ea5d-0x48ea8e,23,2,2,0x48fd54,,0,,eax,0,eax,,,,,todo,,,,
 0x48ea8e,crt,10,0x48ea8e-0x48ea98,8,0,1,,,0,GetCurrentProcessId,"edx, ecx, stack0 -> eax, ecx",0,edx,import unbalanced-ret,,,,todo,,,,
 0x48ea98,crt,234,0x48ea98-0x48eb82,63,14,6,0x48d33d 0x48e788 0x48ee4e,0x48eaa3:ptr=0x4990d0=0x48e7cc 0x48eb73:ptr=0x4990d4=0x48e7cc,0,,"eax, esi -> eax",0,,,0x4990d0 0x4990d4,,,todo,,,,
-0x48eb82,crt,111,0x48eb82-0x48ebf1,41,11,2,0x48e788 0x48fdea,0x48eba0:ptr=0x499328=? 0x48ebae:ptr=0x49932c=? 0x48ebbb:ptr=0x499334=?,0,CloseHandle,eax -> eax,0,,import unknown-callee,0x499328 0x49932c 0x499334 0x522254,,,todo,,,,
+0x48eb82,crt,111,0x48eb82-0x48ebf1,41,11,2,0x48e788 0x48fdea,0x48eba0:ptr=0x499328=? 0x48ebae:ptr=0x49932c=? 0x48ebbb:ptr=0x499334=?,0,CloseHandle,eax -> eax,0,,import unknown-callee,0x499328 0x49932c 0x499334 0x522254,,,verified,P3-012,crt_close_os,crt::io::close_os,"CloseHandle of file fd (console hooks 0x499328/0x49932c/0x499334 are null), clears its flags"
 0x48ebf1,crt,5,0x48ebf1-0x48ebf6,12,14,1,0x49127a,,0,,"eax, edx, ecx, stack0 -> ecx",0,eax edx esi edi,import unbalanced-ret,,,,todo,,thunk_FUN_0049127a,,
 0x48ebf6,crt,119,0x48ebf6-0x48ec6d,42,5,5,0x48e694 0x48ea5d,,0,,eax,0,eax,,,,,todo,,,,
 0x48ec6d,crt,104,0x48ec6d-0x48ecd5,38,13,2,0x48e685,0x48ec74:ptr=0x4990d0=0x48e7cc 0x48ec85:ptr=0x499328=? 0x48ec8f:ptr=0x499350=? 0x48ecb7:ptr=0x4990d4=0x48e7cc 0x48ecc6:ptr=0x4990d4=0x48e7cc,0,ReadFile,"eax, edx, ebx -> eax, edi",0,edx,import unknown-callee,0x4990d0 0x4990d4 0x499328 0x499350 0x522254,,,todo,,,,
@@ -1934,7 +1934,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48eda2,crt,172,0x48eda2-0x48ee4e,59,16,2,0x48ebf6 0x48ec6d 0x491298 0x4912d3,,0,,"eax, esi -> eax, edi",0,,,,,,todo,,,,
 0x48ee4e,crt,154,0x48ee4e-0x48eee8,43,13,2,0x48e685 0x48e788 0x48fd95,0x48ee63:ptr=0x4990d0=0x48e7cc 0x48ee87:ptr=0x4990d4=0x48e7cc 0x48ee9f:ptr=0x499328=? 0x48eeab:ptr=0x499354=? 0x48eed7:ptr=0x4990d4=0x48e7cc,0,SetFilePointer WriteFile,"eax, edx, ebx -> eax",0,edx,import unknown-callee,0x4990d0 0x4990d4 0x499328 0x499354 0x522254,,,todo,,,,
 0x48eee8,crt,195,0x48eee8-0x48efab,58,15,3,0x48e788 0x48ea98 0x48ebf6,0x48eef2:ptr=0x4990d0=0x48e7cc 0x48ef0f:ptr=0x4990d4=0x48e7cc 0x48ef9b:ptr=0x4990d4=0x48e7cc,0,,"eax, edx -> eax",0,,,0x4990d0 0x4990d4,,,todo,,,,
-0x48efab,crt,61,0x48efab-0x48efe8,18,13,2,0x48e685,0x48efbc:ptr=0x4990d0=0x48e7cc 0x48efdc:ptr=0x4990d4=0x48e7cc,0,SetFilePointer,"eax, edx -> eax, esi, edi",0,,import,0x4990d0 0x4990d4 0x522254,,,todo,,,,
+0x48efab,crt,61,0x48efab-0x48efe8,18,13,2,0x48e685,0x48efbc:ptr=0x4990d0=0x48e7cc 0x48efdc:ptr=0x4990d4=0x48e7cc,0,SetFilePointer,"eax, edx -> eax, esi, edi",0,,import,0x4990d0 0x4990d4 0x522254,,,verified,P3-012,crt_tell,crt::io::tell,"tell(fd) under the file lock: SetFilePointer(h, 0, NULL, FILE_CURRENT)"
 0x48efe8,crt,730,0x48efe8-0x48f2c2,109,9,1,0x48f2c2 0x48f600,0x48f0ae:?=? 0x48f18c:?=? 0x48f1a5:?=? 0x48f1c3:?=? 0x48f1f6:?=? 0x48f231:?=? 0x48f252:?=? 0x48f271:?=? 0x48f2b0:?=?,0,,"edx, ebx -> eax",0,edx ebx ecx,unknown-callee,,,,todo,,,,
 0x48f2c2,crt,318,0x48f2c2-0x48f400,98,1,1,0x48f400,,0,,"eax, edx, ebx -> eax",0,edx,,,,,todo,,,,
 0x48f400,crt,95,0x48f400-0x48f45f,34,0,1,,,0,,"eax, edx -> eax",0,,,,,,todo,,,,
@@ -1945,18 +1945,18 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48f5f9,crt,7,0x48f5f9-0x48f600,8,7,1,,0x48f5f9:ptr=0x4993cc=0x4901f5,0,,"-> eax, esi",0,edi,,0x4993cc,,,todo,,,,
 0x48f600,crt,1257,0x48f600-0x48fae9,306,8,1,0x48c38b 0x48f45f 0x48f483 0x48f4a6 0x48f504 0x48f5f9 0x48fae9 0x49131a 0x491364,,0,,"eax, edx, ebx, ecx, ebp -> eax, edx",0,ebx ecx,,,,,todo,,,,
 0x48fae9,crt,24,0x48fae9-0x48fb01,16,1,1,0x49137f,,0,,eax,0,eax,,,,,todo,,,,
-0x48fb01,crt,69,0x48fb01-0x48fb46,20,0,1,,,0,,-> eax,0,,,0x499374 0x522250 0x522254,0x522254,,todo,,,,
-0x48fb46,crt,121,0x48fb46-0x48fbbf,28,6,3,0x49138d,0x48fb4c:ptr=0x499100=0x48e7cc 0x48fb70:ptr=0x499104=0x48e7cc 0x48fbae:ptr=0x499104=0x48e7cc,0,,eax,0,eax,,0x499100 0x499104 0x522250 0x522254,0x522250 0x522254,,todo,,,,
+0x48fb01,crt,69,0x48fb01-0x48fb46,20,0,1,,,0,,-> eax,0,,,0x499374 0x522250 0x522254,0x522254,,verified,P3-012,crt_handles_full,crt::io::handles_full,1 when the handle table has grown past 20 entries and none is free
+0x48fb46,crt,121,0x48fb46-0x48fbbf,28,6,3,0x49138d,0x48fb4c:ptr=0x499100=0x48e7cc 0x48fb70:ptr=0x499104=0x48e7cc 0x48fbae:ptr=0x499104=0x48e7cc,0,,eax,0,eax,,0x499100 0x499104 0x522250 0x522254,0x522250 0x522254,,ported,P3-012,crt_alloc_fd,crt::io::alloc_fd,"unverified: difftest 54/64, the rest grow the table through guest realloc 0x49138d; first free handle-table slot for an OS handle"
 0x48fbbf,crt,156,0x48fbbf-0x48fc5b,38,6,0,0x49138d,0x48fbc7:ptr=0x499100=0x48e7cc 0x48fc50:ptr=0x499104=0x48e7cc,0,SetStdHandle,"eax, edx -> eax",0,edx,abi-approx import no-known-caller stack-untracked,0x499100 0x499104 0x522250 0x522254,0x522250 0x522254,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48fc5b,crt,40,0x48fc5b-0x48fc83,14,1,2,,0x48fc5e:ptr=0x499100=0x48e7cc 0x48fc7b:ptr=0x499104=0x48e7cc,0,,eax,0,,,0x499100 0x499104 0x522250 0x522254,,,todo,,,,
+0x48fc5b,crt,40,0x48fc5b-0x48fc83,14,1,2,,0x48fc5e:ptr=0x499100=0x48e7cc 0x48fc7b:ptr=0x499104=0x48e7cc,0,,eax,0,,,0x499100 0x499104 0x522250 0x522254,,,verified,P3-012,crt_release_fd,crt::io::release_fd,clears handle-table slot fd under the table lock
 0x48fc83,crt,55,0x48fc83-0x48fcba,23,7,1,0x48fb46,,0,GetStdHandle,-,0,eax,import,,0x522250 0x522254,,todo,,,,
-0x48fcba,crt,18,0x48fcba-0x48fccc,8,0,1,,,0,,-> eax,0,,,0x49936c,0x49936c,,todo,,,,
+0x48fcba,crt,18,0x48fcba-0x48fccc,8,0,1,,,0,,-> eax,0,,,0x49936c,0x49936c,,ported,P3-012,crt_console_open_count,crt::io::console_open_count,unverified: reached only through the null console open hook; counts console opens
 0x48fccc,crt,45,0x48fccc-0x48fcf9,30,0,0,,,0,,"eax, edx, ebx",0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48fcf9,crt,44,0x48fcf9-0x48fd25,22,0,1,,,0,,"eax, edx, ebx",0,,,,,,todo,,,,
-0x48fd25,crt,47,0x48fd25-0x48fd54,22,0,1,,,0,,"eax, edx",0,,,,,,todo,,,,
-0x48fd54,crt,65,0x48fd54-0x48fd95,17,1,3,,0x48fd65:ptr=0x4990d0=0x48e7cc 0x48fd78:ptr=0x4990d4=0x48e7cc 0x48fd89:ptr=0x4990d4=0x48e7cc,0,GetFileType,eax -> eax,0,,import,0x4990d0 0x4990d4 0x522254,,,todo,,,,
+0x48fcf9,crt,44,0x48fcf9-0x48fd25,22,0,1,,,0,,"eax, edx, ebx",0,,,,,,verified,P3-012,crt_access_mode,crt::io::access_mode,CreateFileA access and default attributes for an open mode
+0x48fd25,crt,47,0x48fd25-0x48fd54,22,0,1,,,0,,"eax, edx",0,,,,,,verified,P3-012,crt_share_mode,crt::io::share_mode,CreateFileA share mode for an SH_* value
+0x48fd54,crt,65,0x48fd54-0x48fd95,17,1,3,,0x48fd65:ptr=0x4990d0=0x48e7cc 0x48fd78:ptr=0x4990d4=0x48e7cc 0x48fd89:ptr=0x4990d4=0x48e7cc,0,GetFileType,eax -> eax,0,,import,0x4990d0 0x4990d4 0x522254,,,verified,P3-012,crt_is_device,crt::io::is_device,1 when GetFileType says character device (the host always does)
 0x48fd95,crt,85,0x48fd95-0x48fdea,29,2,2,0x48fd54,,0,,eax -> eax,0,,,0x499374 0x4993c8,,,todo,,,,
-0x48fdea,crt,21,0x48fdea-0x48fdff,10,0,2,,,0,,"eax, edx",0,eax edx,,0x4993c8,,,todo,,,,
+0x48fdea,crt,21,0x48fdea-0x48fdff,10,0,2,,,0,,"eax, edx",0,eax edx,,0x4993c8,,,verified,P3-012,crt_set_fd_flags,crt::io::set_fd_flags,file flags of fd = edx | 0x4000 (in use)
 0x48fdff,crt,211,0x48fdff-0x48fed2,71,32,1,0x48c3b0 0x48e8db 0x4910bb 0x491100 0x49141c 0x49144b 0x491457,0x48fec0:ptr=0x522258=0x460170,0,GetCommandLineA GetModuleHandleA,"esi, edi",0,eax esi edi,abi-approx import stack-untracked,0x495a24 0x499078 0x49945c 0x522258,0x49907c,,todo,,,,
 0x48fed2,crt,21,0x48fed2-0x48fee7,15,4,1,0x491494,,1,,-,0,,,0x49946c,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48fee7,crt,21,0x48fee7-0x48fefc,16,4,2,0x491494,,1,,-,0,,,0x49946c,,,verified,P3-CRT-x87,crt_fpatan,crt::x87::fpatan,"atan2(ST(0), ST(1)) by fpatan, or by 0x491494 when 0x49946c bit 0 is set"

@@ -206,6 +206,11 @@ pub trait Backend: Mem {
     /// The guest's x87 state.
     fn fpu(&self) -> Fpu;
     fn set_fpu(&mut self, fpu: &Fpu);
+    /// Guest memory read on behalf of an import (a path handed to the host). The capture does not
+    /// see host reads, so a difftest answers these without counting them as stray reads.
+    fn host_rd_bytes(&self, addr: u32, out: &mut [u8]) {
+        self.rd_bytes(addr, out);
+    }
 }
 
 /// The context of a running port.
@@ -225,6 +230,24 @@ impl<'a> Ctx<'a> {
 
     pub fn host(&mut self) -> rl_host::Services<'_> {
         self.backend.host()
+    }
+
+    /// The NUL-terminated guest string at `addr` as an import reads it: one `char` per byte, at
+    /// most 4097 bytes, empty for a null pointer.
+    pub fn host_cstr(&self, addr: u32) -> String {
+        let mut s = String::new();
+        if addr == 0 {
+            return s;
+        }
+        for i in 0..=4096u32 {
+            let mut b = [0u8];
+            self.backend.host_rd_bytes(addr.wrapping_add(i), &mut b);
+            if b[0] == 0 {
+                break;
+            }
+            s.push(b[0] as char);
+        }
+        s
     }
 
     /// The entry ESP of the running port (pointing at the return address). A variadic port finds
@@ -407,6 +430,10 @@ pub mod testing {
         heap: rl_host::heap::Heap,
         vfs: Option<rl_host::vfs::Vfs>,
         ini: rl_host::ini::IniCache,
+        /// What `GetLastError` answers.
+        pub last_error: u32,
+        /// Message boxes shown and files read through [`rl_host::win32::Imports`].
+        pub notices: rl_host::win32::Notices,
     }
 
     impl FlatBackend {
@@ -433,7 +460,8 @@ pub mod testing {
         fn host(&mut self) -> rl_host::Services<'_> {
             let d = std::env::temp_dir();
             let vfs = self.vfs.get_or_insert_with(|| rl_host::vfs::Vfs::new(d.clone(), d.clone(), d));
-            rl_host::Services { heap: &mut self.heap, vfs, ini: &mut self.ini }
+            let win32 = rl_host::win32::Imports { vfs, last_error: &mut self.last_error, notices: &mut self.notices };
+            rl_host::Services { heap: &mut self.heap, ini: &mut self.ini, win32: Box::new(win32) }
         }
         fn rules(&self) -> Rules {
             Rules::default()
@@ -465,6 +493,8 @@ mod tests {
         heap: rl_host::heap::Heap,
         vfs: Option<rl_host::vfs::Vfs>,
         ini: rl_host::ini::IniCache,
+        last_error: u32,
+        notices: rl_host::win32::Notices,
         guest_calls: Vec<u32>,
         counted: Vec<u32>,
         fpu: Fpu,
@@ -487,7 +517,8 @@ mod tests {
         fn host(&mut self) -> rl_host::Services<'_> {
             let d = std::env::temp_dir();
             let vfs = self.vfs.get_or_insert_with(|| rl_host::vfs::Vfs::new(d.clone(), d.clone(), d));
-            rl_host::Services { heap: &mut self.heap, vfs, ini: &mut self.ini }
+            let win32 = rl_host::win32::Imports { vfs, last_error: &mut self.last_error, notices: &mut self.notices };
+            rl_host::Services { heap: &mut self.heap, ini: &mut self.ini, win32: Box::new(win32) }
         }
         fn rules(&self) -> Rules {
             Rules::default()

@@ -103,6 +103,8 @@ pub struct State {
     pub start: Instant,
     pub tls: Vec<u32>,
     pub last_error: u32,
+    /// Message boxes and file reads of the Win32 imports, until [`crate::win32::flush_notices`].
+    pub notices: rl_host::win32::Notices,
     pub com: com::Com,
     pub ui: crate::input::Ui,
     /// AVI opened through MCI, and the movie currently playing (if any).
@@ -174,6 +176,7 @@ impl State {
             start: Instant::now(),
             tls: vec![0; 64],
             last_error: 0,
+            notices: Default::default(),
             com: com::Com::default(),
             ui: Default::default(),
             video_open: None,
@@ -220,6 +223,21 @@ impl State {
 
     pub fn free(&mut self, addr: u32) {
         self.heap.free(addr)
+    }
+
+    /// The host services over this machine's state (ports and import shims share them).
+    pub fn services(&mut self) -> rl_host::Services<'_> {
+        let win32 = rl_host::win32::Imports {
+            vfs: &mut self.vfs,
+            last_error: &mut self.last_error,
+            notices: &mut self.notices,
+        };
+        rl_host::Services { heap: &mut self.heap, ini: &mut self.ini, win32: Box::new(win32) }
+    }
+
+    /// The Win32 imports over this machine's state.
+    pub fn win32(&mut self) -> rl_host::win32::Imports<'_> {
+        rl_host::win32::Imports { vfs: &mut self.vfs, last_error: &mut self.last_error, notices: &mut self.notices }
     }
 
     pub fn new_handle(&mut self) -> u32 {

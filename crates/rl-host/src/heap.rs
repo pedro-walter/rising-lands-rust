@@ -56,6 +56,12 @@ impl Heap {
         self.sizes.get(&addr).copied()
     }
 
+    /// `GlobalFree(handle)`: frees the block (a handle is its address); always NULL, success.
+    pub fn global_free(&mut self, handle: u32) -> u32 {
+        self.free(handle);
+        0
+    }
+
     pub fn free(&mut self, addr: u32) {
         if std::env::var_os("RL_NOFREE").is_some() {
             return;

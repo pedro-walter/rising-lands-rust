@@ -448,6 +448,44 @@ impl F80 {
         }
     }
 
+    /// `frndint` under rounding mode `mode` (the precision control does not apply).
+    pub fn round_to_int(self, mode: Mode) -> F80 {
+        let a = self;
+        if a.invalid_encoding() {
+            return DEFAULT_NAN;
+        }
+        let e = a.exp();
+        if e >= 0x403e {
+            return if a.is_nan() { F80::pick_nan(a, a) } else { a };
+        }
+        let neg = a.neg();
+        if e < 0x3fff {
+            if e == 0 && a.mant << 1 == 0 {
+                return a;
+            }
+            let one = F80 { mant: 1 << 63, se: 0x3fff | (u16::from(neg) << 15) };
+            return match mode {
+                Mode::Nearest if e == 0x3ffe && a.mant << 1 != 0 => one,
+                Mode::Down if neg => one,
+                Mode::Up if !neg => one,
+                _ => F80::zero(neg),
+            };
+        }
+        let last = 1u64 << (0x403e - e);
+        let rest = last - 1;
+        let mut m = a.mant as u128;
+        let up =
+            Round { mode, bits: 64 }.up(neg, (a.mant & last != 0) as u128, (a.mant & rest) as u128, 0x403e - e as u32);
+        m &= !(rest as u128);
+        if up {
+            m += last as u128;
+        }
+        if m >> 64 != 0 {
+            return F80 { mant: 1 << 63, se: a.se + 1 };
+        }
+        F80 { mant: m as u64, se: a.se }
+    }
+
     /// `fst qword` under rounding mode `mode` (the precision control does not apply).
     pub fn to_f64_mode(self, mode: Mode) -> f64 {
         if self.invalid_encoding() {
@@ -527,6 +565,28 @@ mod tests {
             };
             assert_eq!(f(a).compare(f(b)), want);
         }
+    }
+
+    #[test]
+    fn round_to_int_matches_the_host_in_every_mode() {
+        let mut v = samples();
+        v.extend([0.5, -0.5, 1.5, 2.5, -2.5, 0.25, -0.75, 1e18, -0.0, 0.0, 4503599627370495.5]);
+        for a in v {
+            assert_eq!(f(a).round_to_int(Mode::Zero), f(a.trunc()), "trunc {a}");
+            assert_eq!(f(a).round_to_int(Mode::Down), f(a.floor()), "floor {a}");
+            assert_eq!(f(a).round_to_int(Mode::Up), f(a.ceil()), "ceil {a}");
+            assert_eq!(f(a).round_to_int(Mode::Nearest), f(a.round_ties_even()), "nearest {a}");
+        }
+        // 2^64 - 1/2 needs all 64 bits; nearest-even carries into the exponent.
+        let big = F80 { mant: !0, se: 0x403d };
+        assert_eq!(big.round_to_int(Mode::Nearest), F80 { mant: 1 << 63, se: 0x403e });
+        assert_eq!(big.round_to_int(Mode::Zero), F80 { mant: !1, se: 0x403d });
+        let inf = F80::inf(true);
+        assert_eq!(inf.round_to_int(Mode::Zero), inf);
+        let snan = F80 { mant: 0x8000_0000_0000_0001, se: 0x7fff };
+        assert_eq!(snan.round_to_int(Mode::Zero), F80 { mant: 0xc000_0000_0000_0001, se: 0x7fff });
+        assert_eq!(F80 { mant: 1, se: 0x3fff }.round_to_int(Mode::Zero), DEFAULT_NAN);
+        assert_eq!(F80 { mant: 1, se: 0 }.round_to_int(Mode::Up), ONE);
     }
 
     #[test]
