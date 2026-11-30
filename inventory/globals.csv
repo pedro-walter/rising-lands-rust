@@ -22,6 +22,8 @@ addr,size,name,type,notes,source,refs
 0x49a018,4,view_limits,u16[2],limits used to initialise view_rect coordinates 1 and 3,P3-001,r=1 w=0
 0x49a01c,8,view_rect,u16[4],four current map-view coordinates,P3-001,r=3 w=4
 0x49a02c,8,saved_view_rect,u16[4],saved copy of the four map-view coordinates,P3-001,r=2 w=2
+0x49a038,4,block_a,ptr,locked block freed (and cleared) by 0x40f589; role unverified,P3-014,
+0x49a03c,4,block_b,ptr,second locked block freed (and cleared) by 0x40f589; role unverified,P3-014,
 0x49a050,4,map_entries_ptr,ptr,four-byte entries cleared by 0x40fa38,P3-001,r=1 w=0
 0x49a070,88,building_counts,u8[4*22],building count indexed clan*22+type,P3-001,r=4 w=4
 0x49a0c8,0x43a10,buildings,1000 x 0x114 records,"+0 slot flag, +2 tile (y<<8|x), +4 owner (200 = under construction), +5 state, +6 alternate progress u16, +8 type, +0xa progress u16, +0x74 training active, +0x75/+0x76 bytes, +0x78 word, +0x7a queue, +0x7b byte, +0x7c scan axis, +0x7e/+0x80/+0x82/+0x84/+0x86 words, +0x8a/+0x8b bytes, +0x8c training progress, +0x90 byte",re/DEBUG.md P3-001,r=214 w=8
@@ -29,6 +31,9 @@ addr,size,name,type,notes,source,refs
 0x4dfad4,88,building_type_enabled,u8[4*22],per-clan/type byte set to one by 0x418ad3,P3-001,r=0 w=1
 0x4dfb2c,24,storage,6 bytes per clan,"+0 storage count u16, +2 capacity per storage u16, +4 fill level u8 in sevenths (0x4235bd)",re/THIEF.md,r=23 w=18
 0x4dfb4c,4,type_18_counts,u8[4],per-clan count of building type 0x12,P3-001,r=0 w=1
+0x4dfb54,4,unafforded_a,u8[4],per-clan flag set to 1 by 0x41b1c6 when the clan cannot pay one food; role unverified,P3-014,
+0x4dfb58,4,unafforded_b,u8[4],per-clan flag set to 1 by 0x41b327 when the clan cannot pay one food; role unverified,P3-014,
+0x4dfb5c,8,paid_words,u16[4],per-clan word compared with and set by 0x41b1c6 (amount already paid for the target unit); role unverified,P3-014,
 0x4dfb64,26,type_11_table,u8[26],byte table selected by 0x418b8a for type 0x0b,P3-001,r=1 w=0
 0x4dfb7e,1,type_11_value,u8,single value selected by 0x418b8a for type 0x0b,P3-001,r=1 w=0
 0x4dfb80,26,type_10_table,u8[26],byte table selected by 0x418b8a for type 0x0a,P3-001,r=1 w=0

@@ -65,3 +65,8 @@ pub const RECT_DY: Global<u16> = Global::new(0x4e290a);
 /// The byte (signed, at the top of [`VIEW_OFFSET_DWORD`]) whose multiple of 32 bounds the
 /// rectangle.
 pub const VIEW_OFFSET_BYTE: Global<u8> = Global::new(0x508f90);
+
+/// A locked block freed by the shutdown `0x40f589` (role *unverified*).
+pub const BLOCK_A: Global<u32> = Global::new(0x49a038);
+/// A second locked block freed by the shutdown `0x40f589` (role *unverified*).
+pub const BLOCK_B: Global<u32> = Global::new(0x49a03c);

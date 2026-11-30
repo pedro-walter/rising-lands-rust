@@ -833,6 +833,14 @@ pub fn is_under_construction(ctx: &mut Ctx, id: u16) -> u8 {
     (Building::at(id as u32).owner(ctx) == OWNER_UNDER_CONSTRUCTION) as u8
 }
 
+pub mod area;
+pub mod roster;
+pub mod upkeep;
+
+#[cfg(test)]
+mod area_tests;
+#[cfg(test)]
+mod roster_tests;
 #[cfg(test)]
 mod tests;
 

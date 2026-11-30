@@ -25,6 +25,13 @@ pub const TYPE_10_VALUE: Global<u8> = Global::new(0x4dfb9a);
 /// Single type `0x0b` value consulted by `0x418b8a`.
 pub const TYPE_11_VALUE: Global<u8> = Global::new(0x4dfb7e);
 
+/// Per-clan flag set to 1 by `0x41b1c6` when the clan could not pay a food unit (role *unverified*).
+pub const UNAFFORDED_A: Array<u8> = Array::new(0x4dfb54, 4);
+/// Per-clan flag set to 1 by `0x41b327` when the clan could not pay a food unit (role *unverified*).
+pub const UNAFFORDED_B: Array<u8> = Array::new(0x4dfb58, 4);
+/// Per-clan word compared with and set by `0x41b1c6` (an amount already paid; role *unverified*).
+pub const PAID_WORDS: Array<u16> = Array::new(0x4dfb5c, 4);
+
 /// Base of the two-dimensional table whose address is returned by `0x41c734`.
 pub const BUILDING_TABLE_4DD6E8: u32 = 0x4dd6e8;
 
