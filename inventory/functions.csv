@@ -1647,8 +1647,8 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x485fa3,game,22,0x485fa3-0x485fb9,9,0,3,,,0,,eax -> eax,0,,,0x51ba88,,ai,verified,P3-010,ai_clan_b_d1c,ai::d1c,dword +0x1c of the second clan AI record
 0x485fb9,game,64,0x485fb9-0x485ff9,18,2,2,0x46769d,,0,,eax -> eax,0,,,,,ai,verified,P3-010,ai_stock_total,ai::stock_total,food + stone + metal scraps a clan has above its theft floors
 0x485ff9,game,44,0x485ff9-0x486025,13,0,2,,,0,,"eax, edx, ebx, ecx",0,eax edx ebx,,0x51ba6c 0x51ba70 0x51ba74,,ai,ported,P3-010,ai_quad_into,ai::quad_into,stores the first three dwords of the second clan AI record through three pointers; unverified: no scenario calls it
-0x486025,game,64,0x486025-0x486065,22,0,2,,,0,,"eax, edx",0,eax edx,,0x51ba3c,,,todo,P3-011,,,
-0x486065,game,62,0x486065-0x4860a3,22,0,1,,,0,,"eax, edx",0,eax edx,,0x51ba3c,,,todo,P3-011,,,
+0x486025,game,64,0x486025-0x486065,22,0,2,,,0,,"eax, edx",0,eax edx,,0x51ba3c,,,wip,P3-011,,,
+0x486065,game,62,0x486065-0x4860a3,22,0,1,,,0,,"eax, edx",0,eax edx,,0x51ba3c,,,wip,P3-011,,,
 0x4860a3,game,174,0x485693-0x48569a 0x4860a3-0x48614a,39,2,1,0x41aee2 0x44113e 0x442045 0x488dfc,,0,,eax -> eax,0,,,0x51ba3c,,,todo,,,,
 0x48614c,game,425,0x48614c-0x4862f5,35,11,2,0x47fc54 0x48cfbb,,0,,-> eax,0,,,0x4951f8 0x495203 0x495207 0x495214 0x495218 0x495224 0x495228 0x495234 0x495238 0x49524a 0x49524e 0x495262 0x495266 0x495279 0x49527d 0x495290 0x495294 0x4952a8 0x4952ac 0x4952ba 0x4952be 0x4952cf 0x4952d3 0x4952ee 0x4952f2 0x49530c 0x495310 0x495326 0x49532a 0x495337 0x498cf0,0x498cb0 0x498cb4 0x498cb8 0x498cbc 0x498cc4 0x498cc8 0x498ccc 0x498cd0 0x498cf0 0x521350 0x521354 0x521358 0x52135c 0x521360 0x521364,,todo,,,,
 0x4862f5,game,20,0x4862f5-0x486309,8,19,1,0x458461,,0,,-,0,eax,,0x51bcfc,,,todo,,,,
@@ -1660,7 +1660,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x4866d7,game,967,0x4866d7-0x486a9e,160,4,1,0x442025 0x442045 0x443dad 0x467670 0x46d838 0x46dc6c 0x47d920 0x47d98b 0x4837f0 0x483825 0x483867 0x484b76 0x485fa3 0x485fb9 0x486e39 0x489728,,0,,eax -> eax,0,edx,,0x498cd8 0x498ce0 0x498cec 0x498cf4 0x4e19a0 0x508f7c 0x51a98f 0x51a9e0 0x51bcfc 0x51bd08 0x51bd0c 0x51bd10 0x521350 0x521354 0x521358 0x521360 0x521364,0x51bd08 0x51bd0c 0x51bd10,ai,todo,,,,military and diplomacy planner (below
 0x486a9e,game,25,0x486a9e-0x486ab7,9,0,0,,,0,,eax -> eax,0,,no-known-caller,0x51bd14,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x486ab7,game,503,0x486631-0x486638 0x486ab7-0x486ca7,115,3,0,0x442025 0x442045 0x443dad 0x46d838 0x46dc6c 0x47d920 0x4837f0 0x483825 0x483867 0x485fa3 0x485fb9,,0,,eax -> eax,0,,no-known-caller,0x498cf4 0x4e19a0 0x51a9e0 0x521350 0x521354 0x521358 0x521360,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x486ca7,game,49,0x486ca7-0x486cd8,13,0,3,,,0,,"eax, edx",0,eax edx,,0x498cb0 0x498cc4,0x51bcfc 0x51bd04,,todo,P3-011,,,
+0x486ca7,game,49,0x486ca7-0x486cd8,13,0,3,,,0,,"eax, edx",0,eax edx,,0x498cb0 0x498cc4,0x51bcfc 0x51bd04,,wip,P3-011,,,
 0x486cd8,game,244,0x486cd8-0x486dcc,29,4,0,0x467670 0x486e39,,0,,eax -> eax,0,,no-known-caller,0x498cd8 0x498ce0 0x498cec 0x51bd08 0x51bd0c 0x51bd10,0x51bd08 0x51bd0c 0x51bd10,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x486dcc,game,109,0x486dcc-0x486e39,36,1,0,0x44228e 0x484b76,,0,,"eax, edx -> eax",0,edx,no-known-caller,,0x51ce24,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x486e39,game,479,0x486e39-0x487018,80,3,2,0x4410d2 0x44228e 0x443dad 0x47d920 0x47d98b 0x4837f0 0x483825 0x483867 0x484b76 0x484b96,,0,,"eax, edx, ebx, ecx, stack0, stack1 -> eax",8,edx ebx ecx,,0x51a9e0 0x51ce24,0x51ce24,,todo,,,,
@@ -1669,13 +1669,13 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x487439,game,207,0x487439-0x487508,39,15,0,0x41a70b 0x41cb9a 0x41db24 0x41f76e 0x44115f 0x4470d2 0x457e0c 0x457e6c 0x482939 0x483867,,0,,"eax, edx, edi -> eax",0,edx,no-known-caller,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x487508,game,104,0x487508-0x487570,33,1,2,0x443dad 0x4837f0 0x483825,,0,,eax -> eax,0,,,0x498cf4 0x4e19a0 0x51a9e0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x487570,game,36,0x487570-0x487594,11,1,1,0x484b96,,0,,eax -> eax,0,,,0x51bd04,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x487594,game,181,0x486a98-0x486a9e 0x487594-0x487643,33,0,6,,,0,,"eax, edx -> eax",0,edx,,0x51bcfc,,,todo,P3-011,,,
-0x487643,game,151,0x487643-0x4876da,41,0,4,,,0,,"eax, edx, ebx, ecx -> eax",0,edx,,0x51a9e0 0x51bcfc,,,todo,P3-011,,,
+0x487594,game,181,0x486a98-0x486a9e 0x487594-0x487643,33,0,6,,,0,,"eax, edx -> eax",0,edx,,0x51bcfc,,,wip,P3-011,,,
+0x487643,game,151,0x487643-0x4876da,41,0,4,,,0,,"eax, edx, ebx, ecx -> eax",0,edx,,0x51a9e0 0x51bcfc,,,wip,P3-011,,,
 0x4876da,game,85,0x4876da-0x48772f,27,0,1,,,0,,"eax, edx, ebx, ecx -> eax",0,edx,,0x51a9e0 0x51bcfc,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48772f,game,104,0x48772f-0x487797,34,0,1,,,0,,"eax, edx",0,eax edx,,0x51a9e0 0x51bcfc,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x487797,game,435,0x487797-0x48794a,99,2,1,0x41a4f4 0x41a61c 0x41a70b 0x41a735 0x41aee2 0x44113e 0x442025 0x443dad 0x446fbf,,0,,"eax, edx, ebx",0,eax edx ebx,,0x498cf4 0x498d5c 0x4e0f38,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48794a,game,315,0x487940-0x487a7b,72,1,1,0x44113e 0x442025 0x443dad,,0,,"eax, edx, ebx",0,eax edx ebx,,0x498cf4 0x4e0f38 0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x487a7b,game,253,0x487a7b-0x487b78,66,1,3,0x41a08c,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x4e0f38,,,todo,P3-011,,,
+0x487a7b,game,253,0x487a7b-0x487b78,66,1,3,0x41a08c,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x4e0f38,,,wip,P3-011,,,
 0x487b78,game,690,0x487b78-0x487e2a,116,4,9,0x41a08c 0x442045 0x487eef,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x498cf4 0x498d5c 0x49a0c8 0x49a0d0 0x4e19a0 0x51bcfc,,,todo,,,,
 0x487e2a,game,197,0x487e2a-0x487eef,52,1,1,0x41a08c 0x442045,,0,,"eax, edx, ebx",0,eax edx ebx,,0x51bcfc,,,todo,,,,
 0x487eef,game,543,0x486a98-0x486a9e 0x487eef-0x488108,75,3,1,0x445a36 0x446cb5 0x44f98a,,0,,"eax, edx",0,eax edx,,0x49a0c8 0x4e19a0 0x51a9e0,,,todo,,,,
@@ -1702,7 +1702,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x488fa4,game,142,0x488fa4-0x489032,20,2,2,0x470cb0 0x470e6a 0x470ed8 0x470f1d 0x4717b1 0x4717c2,,0,,"eax, edx, ebx -> eax",0,edx ebx,,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x489034,game,198,0x489034-0x4890fa,27,0,2,,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x507d74,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4890fa,game,77,0x4890fa-0x489147,23,0,1,,,0,,eax -> eax,0,,,0x509954,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x489147,game,166,0x489147-0x4891ed,41,1,1,0x4704dc,,0,,-> eax,0,,,0x507d74,,,todo,P3-011,,,
+0x489147,game,166,0x489147-0x4891ed,41,1,1,0x4704dc,,0,,-> eax,0,,,0x507d74,,,wip,P3-011,,,
 0x48922f,game,80,0x48922f-0x48927f,15,5,1,0x41d2fc 0x4457d3 0x445fbc 0x4530fd,,0,,"eax, edx",0,eax edx,,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48927f,game,37,0x48927f-0x4892a4,8,1,1,0x4470d2,,0,,"eax, edx -> eax",0,edx,,0x49a0c8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4892a4,game,92,0x4892a4-0x489300,17,0,1,,,0,,eax -> eax,0,,,0x495be8 0x495d9e,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -1710,9 +1710,9 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x489376,game,385,0x489376-0x4894f7,74,2,1,0x41a996 0x41ac8b 0x41aff8 0x41b54a 0x47636a,,0,,"eax, edx -> eax",0,edx,,0x495bf8 0x507d74,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4894f7,game,302,0x4894f7-0x489625,66,1,1,0x41a08c 0x41a996 0x41ac8b 0x41b54a,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x495bf8 0x507d74,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x489628,game,254,0x489628-0x489726,46,1,1,0x47bf66,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x4e0f38,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x489728,game,124,0x489728-0x4897a4,24,0,9,,,0,timeGetTime,eax -> eax,0,,import,0x498db4,0x498db4,,todo,P3-011,,,
+0x489728,game,124,0x489728-0x4897a4,24,0,9,,,0,timeGetTime,eax -> eax,0,,import,0x498db4,0x498db4,,wip,P3-011,,,
 0x4897a5,game,34,0x4897a5-0x4897c7,13,0,0,,,0,,eax -> eax,0,,no-known-caller,0x51a9e0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x4897c8,game,1,0x4897c8-0x4897c9,7,0,0,,,0,,-,0,,no-known-caller,,,,todo,P3-011,,,
+0x4897c8,game,1,0x4897c8-0x4897c9,7,0,0,,,0,,-,0,,no-known-caller,,,,wip,P3-011,,,
 0x4897c9,game,166,0x4897c9-0x48986f,31,9,0,0x41aee2 0x440e11 0x443203 0x453129 0x453b84 0x4860a3,,0,,eax -> eax,0,edx,no-known-caller,0x4e19a0,,,todo,,,,
 0x48986f,game,232,0x48986f-0x489957,45,5,0,0x44113e 0x442045 0x47d920 0x487594 0x487643 0x487a7b 0x487b78 0x488cea,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4e19a0,,,todo,,,,
 0x489957,game,228,0x48992b-0x489a0f,45,5,0,0x44113e 0x442045 0x47d920 0x487594 0x487643 0x487a7b 0x487b78 0x488cea,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4e19a0,,,todo,,,,
@@ -1723,7 +1723,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x489c36,game,108,0x489c36-0x489ca2,19,5,0,0x487b78 0x488cea,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4e19a0 0x51a9e0,,,todo,,,,
 0x489ca2,game,202,0x489ca2-0x489d6c,42,6,0,0x4457d3 0x487e2a 0x48829d,,0,,eax -> eax,0,edx,no-known-caller,0x4e19a0 0x51a9e0,,,todo,,,,
 0x489d6c,game,61,0x489d6c-0x489da9,11,3,0,0x4457d3,,0,,eax -> eax,0,edx,no-known-caller,0x4e19a0,,,todo,,,,
-0x489dac,game,71,0x489dac-0x489df3,19,0,1,,,0,,eax -> eax,0,,,0x498f14 0x498f58,,,todo,P3-011,,,
+0x489dac,game,71,0x489dac-0x489df3,19,0,1,,,0,,eax -> eax,0,,,0x498f14 0x498f58,,,wip,P3-011,,,
 0x489df3,game,66,0x489df3-0x489e35,20,1,0,0x48af1b,,0,,eax -> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x489e35,game,129,0x489e35-0x489eb6,42,3,6,0x48abdc 0x48ac53 0x48ad0c 0x48ad3c 0x48adb3 0x48aeb3 0x48beb9 0x48bf74,,0,,eax,0,eax,,,,,todo,,,,
 0x489eb6,game,78,0x489eb6-0x489f04,23,4,0,0x489e35 0x48af1b,,0,,eax -> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -1736,7 +1736,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48a218,game,544,0x48a218-0x48a438,99,5,1,0x489e35 0x48a0f4 0x48a14a 0x48aef8 0x48af1b 0x48afd0,,0,,"eax, edx, ebx, ecx, stack0",4,eax edx ebx,,0x52137c 0x521380 0x521384 0x521394,0x521384 0x521390 0x5213a4 0x521f84,,todo,,,,
 0x48a438,game,112,0x48a438-0x48a4a8,31,4,1,0x489e35 0x48af1b,,0,,eax,0,eax,,0x52137c,,,todo,,,,
 0x48a4a8,game,115,0x48a0f0-0x48a0f4 0x48a4a8-0x48a517,34,4,1,0x489e35 0x48af1b,,0,,-,0,eax,,0x52137c 0x521384,,,todo,,,,
-0x48a517,game,333,0x48a517-0x48a664,51,0,1,,0x48a5d5:?=? 0x48a64b:?=?,0,,-,0,eax,unknown-callee,0x498f14 0x498f58 0x498f5c 0x52137c 0x521384 0x521390 0x52139c 0x5213a4 0x521f88 0x521f90 0x521f94 0x521fb0 0x521fb4,0x498f5c 0x521390 0x521f88,,todo,P3-011,,,
+0x48a517,game,333,0x48a517-0x48a664,51,0,1,,0x48a5d5:?=? 0x48a64b:?=?,0,,-,0,eax,unknown-callee,0x498f14 0x498f58 0x498f5c 0x52137c 0x521384 0x521390 0x52139c 0x5213a4 0x521f88 0x521f90 0x521f94 0x521fb0 0x521fb4,0x498f5c 0x521390 0x521f88,,wip,P3-011,,,
 0x48a664,game,25,0x48a664-0x48a67d,13,1,0,0x48b38f,,0,,-,0,,no-known-caller,0x521f84,0x521f84,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48a7f9,game,437,0x48a67d-0x48a832,110,6,1,0x489f96 0x48a517 0x48aad4 0x48ac78 0x48acd3 0x48ad2a 0x48ae5f 0x48aee7 0x48afe9 0x48b11d 0x48b1e9 0x48bef4,,0,,-,0,eax,,0x52137c 0x521380 0x521394 0x521398 0x5213a4 0x521f90 0x521f94 0x521f98 0x521fb4,0x52139c 0x5213a0 0x521f84 0x521f90 0x521f94 0x521f98 0x521fa0 0x521fa4 0x521fa8 0x521fac 0x521fb0 0x521fbc,,todo,,,,
 0x48a834,game,75,0x48a834-0x48a87f,19,14,0,0x48c481 0x48cfbb 0x48d7f4,,0,,"edx, stack0 -> eax",0,ebx ecx esi edi,no-known-caller,0x49537c 0x495382 0x495387 0x49538d 0x52201c,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -1752,32 +1752,32 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48aacf,game,5,0x48aacf-0x48aad4,12,5,1,0x48a14a,,0,,"eax, edx",0,eax edx,,,,,todo,,thunk_FUN_0048a14a,,
 0x48aad4,game,229,0x48aad4-0x48abb9,36,4,2,0x48b7b1 0x48c05e 0x48c070 0x48c0bc 0x48c137 0x48c141 0x48c1a8,,0,,"eax, edx, ecx -> eax",0,edx,,,,,todo,,,,
 0x48abb9,game,35,0x48abb9-0x48abdc,11,0,0,,,0,,-> eax,0,,no-known-caller,0x498f60,0x498f60,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48abdc,game,119,0x48abdc-0x48ac53,25,0,1,,,0,,eax,0,eax,,0x498f60 0x52211c 0x522120,0x498f60 0x52211c 0x522120,,todo,P3-011,,,
+0x48abdc,game,119,0x48abdc-0x48ac53,25,0,1,,,0,,eax,0,eax,,0x498f60 0x52211c 0x522120,0x498f60 0x52211c 0x522120,,wip,P3-011,,,
 0x48ac53,game,37,0x48ac53-0x48ac78,25,2,2,0x48b794 0x48be90 0x48bf74,,0,,eax,0,eax,,,,,todo,,,,
 0x48ac78,game,91,0x48ac78-0x48acd3,26,5,1,0x48aad4,,0,,eax -> eax,0,,,0x498f60 0x52211c,0x498f60 0x52211c 0x522120,,todo,,,,
-0x48acd3,game,57,0x48acd3-0x48ad0c,19,0,1,,,0,,"eax, edx -> eax",0,edx,,0x498f60 0x52211c 0x522120,,,todo,P3-011,,,
-0x48ad0c,game,30,0x48ad0c-0x48ad2a,15,0,1,,,0,,"eax, edx",0,edx,,,,,todo,P3-011,,,
-0x48ad2a,game,16,0x48ad2a-0x48ad3a,7,0,1,,,0,,eax -> eax,0,,,0x498f60,,,todo,P3-011,,,
-0x48ad3c,game,119,0x48ad3c-0x48adb3,25,0,1,,,0,,eax,0,eax,,0x498f64 0x52216c 0x522170,0x498f64 0x52216c 0x522170,,todo,P3-011,,,
+0x48acd3,game,57,0x48acd3-0x48ad0c,19,0,1,,,0,,"eax, edx -> eax",0,edx,,0x498f60 0x52211c 0x522120,,,wip,P3-011,,,
+0x48ad0c,game,30,0x48ad0c-0x48ad2a,15,0,1,,,0,,"eax, edx",0,edx,,,,,wip,P3-011,,,
+0x48ad2a,game,16,0x48ad2a-0x48ad3a,7,0,1,,,0,,eax -> eax,0,,,0x498f60,,,wip,P3-011,,,
+0x48ad3c,game,119,0x48ad3c-0x48adb3,25,0,1,,,0,,eax,0,eax,,0x498f64 0x52216c 0x522170,0x498f64 0x52216c 0x522170,,wip,P3-011,,,
 0x48adb3,game,137,0x48adb3-0x48ae3c,39,2,2,0x48b794 0x48be90 0x48bf74,,0,,eax,0,eax,,0x498f64 0x52216c 0x522170,0x498f64 0x52216c 0x522170,,todo,,,,
 0x48ae3c,game,35,0x48ae3c-0x48ae5f,11,0,0,,,0,,-> eax,0,,no-known-caller,0x498f64,0x498f64,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48ae5f,game,84,0x48ae5f-0x48aeb3,27,1,1,0x48bfb9,,0,,"eax, edx -> eax",0,edx,,0x498f64 0x52216c,0x498f64 0x52216c 0x522170,,todo,,,,
-0x48aeb3,game,52,0x48aeb3-0x48aee7,20,0,1,,,0,,"eax, edx -> eax",0,edx,,0x498f64 0x522170,,,todo,P3-011,,,
-0x48aee7,game,16,0x48aee7-0x48aef7,7,0,1,,,0,,eax -> eax,0,,,0x498f64,,,todo,P3-011,,,
-0x48aef8,game,35,0x48aef8-0x48af1b,11,0,1,,,0,,-> eax,0,,,0x498f68,0x498f68,,todo,P3-011,,,
-0x48af1b,game,181,0x48af1b-0x48afd0,45,0,7,,,0,,"eax, edx",0,eax edx,,0x498f68 0x52137c,0x498f68 0x521384,,todo,P3-011,,,
-0x48afd0,game,25,0x48afd0-0x48afe9,10,0,1,,,0,,-,0,,,0x498f68,0x498f68,,todo,P3-011,,,
-0x48afe9,game,6,0x48afe9-0x48afef,7,0,1,,,0,,-> eax,0,,,0x498f68,,,todo,P3-011,,,
+0x48aeb3,game,52,0x48aeb3-0x48aee7,20,0,1,,,0,,"eax, edx -> eax",0,edx,,0x498f64 0x522170,,,wip,P3-011,,,
+0x48aee7,game,16,0x48aee7-0x48aef7,7,0,1,,,0,,eax -> eax,0,,,0x498f64,,,wip,P3-011,,,
+0x48aef8,game,35,0x48aef8-0x48af1b,11,0,1,,,0,,-> eax,0,,,0x498f68,0x498f68,,wip,P3-011,,,
+0x48af1b,game,181,0x48af1b-0x48afd0,45,0,7,,,0,,"eax, edx",0,eax edx,,0x498f68 0x52137c,0x498f68 0x521384,,wip,P3-011,,,
+0x48afd0,game,25,0x48afd0-0x48afe9,10,0,1,,,0,,-,0,,,0x498f68,0x498f68,,wip,P3-011,,,
+0x48afe9,game,6,0x48afe9-0x48afef,7,0,1,,,0,,-> eax,0,,,0x498f68,,,wip,P3-011,,,
 0x48afef,game,44,0x48afef-0x48b01b,20,0,0,,,0,,-> eax,0,,no-known-caller,0x521384,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48b01b,game,179,0x48b01b-0x48b0c7 0x48b0cc-0x48b0d3,49,3,1,0x48ac53 0x48adb3 0x48b0c7,,0,,eax,0,eax,,0x498f68 0x52137c 0x52139c 0x5213a0 0x5213a4,0x498f68 0x521384 0x52139c,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48b0c7,game,12,0x48b0c7-0x48b0d3,7,0,2,,,0,,"stack0, stack1, stack2, stack3, stack4",0,eax edx ebx ecx esi edi ebp,unbalanced-ret,,,,retired,,,,"fragment (P2-02: shared code reached only by jumps, part of its callers)"
 0x48b0d3,game,74,0x48b0d3-0x48b11d,27,4,0,0x48b01b,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x52137c 0x521380 0x521384,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48b11d,game,211,0x48b0cc-0x48b0d3 0x48b11d-0x48b1e9,54,1,1,0x48b0c7,,0,,eax,0,eax,,0x498f68 0x52137c,0x498f68 0x521384,,todo,P3-011,,,
-0x48b1e9,game,309,0x48b0cc-0x48b0d3 0x48b1e9-0x48b317,68,0,1,,,0,,eax,0,eax,,0x498f68 0x52137c 0x521384 0x52139c 0x5213a4,0x498f68 0x521384,,todo,P3-011,,,
+0x48b11d,game,211,0x48b0cc-0x48b0d3 0x48b11d-0x48b1e9,54,1,1,0x48b0c7,,0,,eax,0,eax,,0x498f68 0x52137c,0x498f68 0x521384,,wip,P3-011,,,
+0x48b1e9,game,309,0x48b0cc-0x48b0d3 0x48b1e9-0x48b317,68,0,1,,,0,,eax,0,eax,,0x498f68 0x52137c 0x521384 0x52139c 0x5213a4,0x498f68 0x521384,,wip,P3-011,,,
 0x48b317,game,120,0x48b317-0x48b38f,56,0,0,,,0,,"eax, edx -> eax",0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48b38f,game,1,0x48b38f-0x48b390,7,0,1,,,0,,-,0,,,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48b390,game,35,0x48b390-0x48b3b3,21,0,1,,,0,,"eax, edx -> eax",0,edx,,,,,todo,P3-011,,,
-0x48b3b3,game,55,0x48b3b3-0x48b3ea,22,0,1,,,0,,"eax, edx -> eax",0,edx,,0x5221bc,0x5221bc,,todo,P3-011,,,
+0x48b390,game,35,0x48b390-0x48b3b3,21,0,1,,,0,,"eax, edx -> eax",0,edx,,,,,wip,P3-011,,,
+0x48b3b3,game,55,0x48b3b3-0x48b3ea,22,0,1,,,0,,"eax, edx -> eax",0,edx,,0x5221bc,0x5221bc,,wip,P3-011,,,
 0x48b3ec,game,90,0x48b3ec-0x48b446,46,1,0,0x48c017,,0,,eax -> eax,0,,no-known-caller,0x4953a0 0x5221c0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48b446,game,8,0x48b446-0x48b44e,11,1,0,0x48c026,,0,,eax -> eax,0,,import no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48b44e,game,72,0x48b44e-0x48b496,23,1,0,0x48c03e,,0,,"eax, edx, ebx -> eax",0,edx ebx,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -1788,38 +1788,38 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48b687,game,96,0x48b687-0x48b6e7,26,1,1,0x48c026 0x48c27f,,0,,eax,0,eax,,0x495405 0x495418,,,todo,,,,
 0x48b6e7,game,76,0x48b6e7-0x48b733,19,1,0,0x48c03e 0x48c204 0x48c27f,,0,,eax -> eax,0,,no-known-caller,0x495452 0x495485,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48b733,game,102,0x48b72b-0x48b791,33,1,0,0x48c03e 0x48c204 0x48c27f,,0,,eax -> eax,0,,no-known-caller,0x495452 0x495485,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48b794,game,29,0x48b794-0x48b7b1,15,0,4,,0x48b7a4:?=?,0,,eax,0,eax,unknown-callee,,,,todo,P3-011,,,
+0x48b794,game,29,0x48b794-0x48b7b1,15,0,4,,0x48b7a4:?=?,0,,eax,0,eax,unknown-callee,,,,wip,P3-011,,,
 0x48b7b1,game,146,0x48b7b1-0x48b843,36,3,1,0x48c3b0,0x48b831:?=?,0,,"eax, edx, ebx -> eax, ecx",0,edx ebx,unknown-callee,0x522228,,,todo,,,,
 0x48b844,game,39,0x48b844-0x48b86b,16,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x498f6a,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48b86b,game,76,0x48b86b-0x48b8b7,31,0,0,,,0,,"eax, edx, ebx -> eax",0,edx ebx,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48b8b7,game,18,0x48b8b7-0x48b8c9,12,0,0,,,0,,eax -> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48b8c9,game,461,0x48b8c9-0x48ba96,110,0,1,,,0,,"eax, edx, ebx, ecx",12,eax edx ebx ecx,,0x498f6a 0x498f8a,,,todo,P3-011,,,
-0x48ba96,game,642,0x48ba90-0x48bd12,123,0,1,,,0,,"eax, edx, ebx, ecx",12,eax edx ebx ecx,,0x498f6a 0x498f8a,,,todo,P3-011,,,
+0x48b8c9,game,461,0x48b8c9-0x48ba96,110,0,1,,,0,,"eax, edx, ebx, ecx",12,eax edx ebx ecx,,0x498f6a 0x498f8a,,,wip,P3-011,,,
+0x48ba96,game,642,0x48ba90-0x48bd12,123,0,1,,,0,,"eax, edx, ebx, ecx",12,eax edx ebx ecx,,0x498f6a 0x498f8a,,,wip,P3-011,,,
 0x48bd14,game,227,0x48bd14-0x48bdf7,42,3,1,0x48c3b0,0x48bdb7:?=? 0x48bdd6:?=? 0x48bdec:?=?,0,,"eax, edx, ebx, ecx",0,eax edx ebx ecx,unknown-callee,0x522228,,,todo,,,,
 0x48bdf7,game,95,0x48bdf7-0x48be56,20,4,1,0x48bd14,0x48be35:?=?,0,DirectSoundCreate,eax -> eax,0,,import unknown-callee,0x522228,0x522224,,todo,,,,
-0x48be56,game,42,0x48be56-0x48be80,16,0,1,,0x48be6c:?=?,0,,-,0,eax,unknown-callee,0x522228,0x522228,,todo,P3-011,,,
+0x48be56,game,42,0x48be56-0x48be80,16,0,1,,0x48be6c:?=?,0,,-,0,eax,unknown-callee,0x522228,0x522228,,wip,P3-011,,,
 0x48be80,game,16,0x48be80-0x48be90,7,0,0,,,0,,eax -> eax,0,,no-known-caller,0x522228,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48be90,game,39,0x48be90-0x48beb0 0x48beb2-0x48beb9,12,1,2,0x48beb0,0x48bea0:?=?,0,,eax -> eax,0,,unknown-callee,,,,todo,P3-011,,,
+0x48be90,game,39,0x48be90-0x48beb0 0x48beb2-0x48beb9,12,1,2,0x48beb0,0x48bea0:?=?,0,,eax -> eax,0,,unknown-callee,,,,wip,P3-011,,,
 0x48beb0,game,9,0x48beb0-0x48beb9,7,0,4,,,0,,"stack0, stack1, stack2",0,eax edx ebx ecx,unbalanced-ret,,,,retired,,,,"fragment (P2-02: shared code reached only by jumps, part of its callers)"
-0x48beb9,game,41,0x48beb2-0x48bedb,18,1,2,0x48beb0,0x48bed0:?=?,0,,eax -> eax,0,,unknown-callee,,,,todo,P3-011,,,
+0x48beb9,game,41,0x48beb2-0x48bedb,18,1,2,0x48beb0,0x48bed0:?=?,0,,eax -> eax,0,,unknown-callee,,,,wip,P3-011,,,
 0x48bedb,game,41,0x48bea7-0x48beb0 0x48beb2-0x48beb9 0x48bedb-0x48bef4,12,1,0,0x48beb0,0x48beeb:?=?,0,,eax -> eax,0,,no-known-caller unknown-callee,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48bef4,game,128,0x48bef4-0x48bf74,45,1,1,0x489dac,0x48bf1b:?=? 0x48bf37:?=? 0x48bf42:?=? 0x48bf5f:?=?,0,,eax -> eax,0,,unknown-callee,,,,todo,,,,
-0x48bf74,game,83,0x48bea9-0x48beb0 0x48beb2-0x48beb9 0x48bf74-0x48bfb9,17,1,5,0x48beb0,0x48bf93:?=? 0x48bfa9:?=?,0,,eax,0,eax,unknown-callee,,,,todo,P3-011,,,
-0x48bfb9,game,83,0x48beb2-0x48beb9 0x48bfb9-0x48c005,16,0,1,,0x48bfe3:?=? 0x48bffa:?=?,0,,eax -> eax,0,,unknown-callee,0x522228,,,todo,P3-011,,,
+0x48bf74,game,83,0x48bea9-0x48beb0 0x48beb2-0x48beb9 0x48bf74-0x48bfb9,17,1,5,0x48beb0,0x48bf93:?=? 0x48bfa9:?=?,0,,eax,0,eax,unknown-callee,,,,wip,P3-011,,,
+0x48bfb9,game,83,0x48beb2-0x48beb9 0x48bfb9-0x48c005,16,0,1,,0x48bfe3:?=? 0x48bffa:?=?,0,,eax -> eax,0,,unknown-callee,0x522228,,,wip,P3-011,,,
 0x48c008,game,15,0x48c008-0x48c017,10,0,0,,,0,_lcreat,"eax, edx, ecx -> eax",0,edx ecx,import no-known-caller unbalanced-ret,0x5231f4,,,retired,,,,"fragment (P2-02: shared code reached only by jumps, part of its callers)"
-0x48c017,game,15,0x48c017-0x48c026,10,0,3,,,0,_lopen,"eax, edx, ecx -> eax",0,edx ecx,import unbalanced-ret,0x5231fc,,,todo,P3-011,,,
-0x48c026,game,24,0x48c026-0x48c03e,11,0,3,,,0,_lclose,eax,0,eax,import,0x5231f0,,,todo,P3-011,,,
-0x48c03e,game,16,0x48c03e-0x48c04e,11,0,6,,,0,_hread,"eax, edx, ebx, ecx -> eax, ecx",0,edx,import unbalanced-ret,0x5231e8,,,todo,P3-011,,,
+0x48c017,game,15,0x48c017-0x48c026,10,0,3,,,0,_lopen,"eax, edx, ecx -> eax",0,edx ecx,import unbalanced-ret,0x5231fc,,,wip,P3-011,,,
+0x48c026,game,24,0x48c026-0x48c03e,11,0,3,,,0,_lclose,eax,0,eax,import,0x5231f0,,,wip,P3-011,,,
+0x48c03e,game,16,0x48c03e-0x48c04e,11,0,6,,,0,_hread,"eax, edx, ebx, ecx -> eax, ecx",0,edx,import unbalanced-ret,0x5231e8,,,wip,P3-011,,,
 0x48c04e,game,16,0x48c04e-0x48c05e,11,0,0,,,0,_hwrite,"eax, edx, ebx, ecx -> eax",0,edx ecx,import no-known-caller unbalanced-ret,0x5231ec,,,retired,,,,"fragment (P2-02: shared code reached only by jumps, part of its callers)"
-0x48c05e,game,16,0x48c05e-0x48c06e,11,0,2,,,0,_llseek,"eax, edx, ebx, ecx -> ecx",0,eax edx,import unbalanced-ret,0x5231f8,,,todo,P3-011,,,
+0x48c05e,game,16,0x48c05e-0x48c06e,11,0,2,,,0,_llseek,"eax, edx, ebx, ecx -> ecx",0,eax edx,import unbalanced-ret,0x5231f8,,,wip,P3-011,,,
 0x48c070,game,76,0x48c070-0x48c0bc,15,1,1,0x48c03e,0x48c094:?=? 0x48c0b2:?=?,0,,"eax, edx, ebx",0,eax edx ebx,unknown-callee,,,,todo,,,,
 0x48c0bc,game,123,0x48c0bc-0x48c137,17,1,1,0x48b8c9 0x48ba96,0x48c0e4:?=? 0x48c12b:?=?,0,,"eax, edx, ebx, ecx, stack0",4,eax edx ebx ecx,unknown-callee,,,,todo,,,,
 0x48c137,game,10,0x48c137-0x48c141,8,1,1,0x48c05e,,0,,"eax, edx, ecx -> ecx",0,eax edx,,,,,todo,,,,
 0x48c141,game,43,0x48c141-0x48c16c,17,1,1,0x48c03e,,0,,"eax, edx -> eax",0,edx,,0x52222c,,,todo,,,,
 0x48c16c,game,33,0x48c16c-0x48c18d,8,1,1,0x48c204,,0,,-> eax,0,,,0x4954b0,0x52222c,,todo,,,,
 0x48c18d,game,27,0x48c18d-0x48c1a8,10,1,1,0x48c27f,,0,,-,0,eax,,0x4954e8 0x52222c,,,todo,,,,
-0x48c1a8,game,90,0x48c1a8-0x48c202,27,0,1,,0x48c1cd:?=? 0x48c1f7:?=?,0,,"eax, edx, ebx",0,eax edx ebx,unknown-callee,,,,todo,P3-011,,,
-0x48c204,game,61,0x48c204-0x48c241,15,0,5,,,0,GlobalAlloc MessageBoxA,"eax, edx -> eax",0,edx,import,0x495530 0x4e27e8 0x522230 0x5231c0 0x5232b0,0x522230,,todo,P3-011,,,
+0x48c1a8,game,90,0x48c1a8-0x48c202,27,0,1,,0x48c1cd:?=? 0x48c1f7:?=?,0,,"eax, edx, ebx",0,eax edx ebx,unknown-callee,,,,wip,P3-011,,,
+0x48c204,game,61,0x48c204-0x48c241,15,0,5,,,0,GlobalAlloc MessageBoxA,"eax, edx -> eax",0,edx,import,0x495530 0x4e27e8 0x522230 0x5231c0 0x5232b0,0x522230,,wip,P3-011,,,
 0x48c241,game,62,0x48c241-0x48c27f,16,0,0,,,0,GlobalAlloc MessageBoxA,"eax, edx, ebx -> eax",0,edx ebx,import no-known-caller,0x495531 0x4e27e8 0x522230 0x5231c0 0x5232b0,0x522230,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48c27f,game,88,0x48c27f-0x48c2d7,21,0,9,,,0,GlobalFree MessageBoxA,"eax, edx",0,eax edx,import,0x495532 0x49553d 0x4e27e8 0x522230 0x5231c8 0x5232b0,0x522230,,verified,P3-012,mem_free_global,crt::io::free_global,"GlobalFree of *pp, block count -1, *pp = 0; MessageBoxA ""Ptr NULL"" for a null handle"
 0x48c2d7,game,66,0x48c2d7-0x48c319,13,0,0,,,0,MessageBoxA wsprintfA,"stack2, stack3, stack4 -> eax",0,edx ebx ecx,import no-known-caller unbalanced-ret,0x49553e 0x495550 0x4e27e8 0x522230 0x5232b0 0x5232fc,,,retired,,,,"fragment (P2-02: shared code reached only by jumps, part of its callers)"
