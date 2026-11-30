@@ -4,7 +4,8 @@
 //! (+0xd second flag byte), +0x10 file number, +0x14 buffer size. The file number indexes the
 //! handle table at `0x522254`; around each operation the runtime calls the lock and unlock
 //! routines through the pointers at `0x4990d0` and `0x4990d4` (a bare `ret` in this build).
-//! Buffer filling, flushing, reads and writes of the OS handle are other (unported) guest routines.
+//! Buffer filling, flushing, reads and writes of the OS handle are other (unported) guest routines;
+//! handle-level `open`, `lseek`, `tell` and `close` are in [`super::io`].
 
 use crate::port::{Ctx, Mem, Regs, port};
 
@@ -193,19 +194,23 @@ pub fn fread(ctx: &mut Ctx, buf: u32, size: u32, n: u32, f: u32) -> u32 {
                 dst = dst.wrapping_add(r);
                 left = left.wrapping_sub(r);
                 done = done.wrapping_add(r);
-            } else if call1(ctx, FILL_BUFFER, f) == 0 {
+                if ctx.failed().is_some() {
+                    break;
+                }
+            } else if call1(ctx, FILL_BUFFER, f) == 0 || ctx.failed().is_some() {
+                // A failed guest call is fatal; only a difftest carries on to here.
                 break;
             }
         }
     } else {
         let end = buf.wrapping_add(total);
         'text: loop {
-            if ctx.rd32(f + CNT) == 0 && call1(ctx, FILL_BUFFER, f) == 0 {
+            if ctx.rd32(f + CNT) == 0 && (call1(ctx, FILL_BUFFER, f) == 0 || ctx.failed().is_some()) {
                 break;
             }
             let mut c = next_byte(ctx, f);
             if c == 0xd {
-                if ctx.rd32(f + CNT) == 0 && call1(ctx, FILL_BUFFER, f) == 0 {
+                if ctx.rd32(f + CNT) == 0 && (call1(ctx, FILL_BUFFER, f) == 0 || ctx.failed().is_some()) {
                     break 'text;
                 }
                 c = next_byte(ctx, f);
@@ -302,7 +307,8 @@ pub fn fwrite(ctx: &mut Ctx, buf: u32, size: u32, n: u32, f: u32) -> u32 {
             src = src.wrapping_add(k);
             written = written.wrapping_add(k);
             left = left.wrapping_sub(k);
-            if left == 0 || ctx.rd8(f + FLAGS) & 0x20 != 0 {
+            // No progress after a failed flush (fatal; only a difftest carries on) ends it too.
+            if left == 0 || ctx.rd8(f + FLAGS) & 0x20 != 0 || (k == 0 && ctx.failed().is_some()) {
                 break;
             }
         }
@@ -449,14 +455,14 @@ pub fn sprintf(ctx: &mut Ctx, buf: u32, fmt: u32) -> u32 {
     n
 }
 
-/// Guest `0x48d377`: closes stream `s` under its lock: runs the close routine and the close hook,
-/// returns the close result.
-#[port(0x48d377, abi = "eax=s:u32 -> eax", check = 0xee54_c9f3, clobbers = "eflags")]
-pub fn fclose_locked(ctx: &mut Ctx, s: u32) -> u32 {
-    lock(ctx, s);
-    let r = call1(ctx, CLOSE, s);
-    unlock(ctx, s);
-    call_ptr(ctx, CLOSE_HOOK, s);
+/// Guest `0x48d377`: `close(fd)`: closes file `fd` under its lock ([`super::io::close_os`]),
+/// then runs the close hook (which frees the file number); returns the close result.
+#[port(0x48d377, abi = "eax=fd:u32 -> eax", check = 0xee54_c9f3, clobbers = "eflags")]
+pub fn close(ctx: &mut Ctx, fd: u32) -> u32 {
+    lock(ctx, fd);
+    let r = call1(ctx, CLOSE, fd);
+    unlock(ctx, fd);
+    call_ptr(ctx, CLOSE_HOOK, fd);
     r
 }
 
@@ -604,17 +610,22 @@ mod tests {
         assert_eq!(ctx.rd8(0x54_4003), 0);
         assert_eq!(fgets(&mut ctx, 0x54_4000, 1, F), 0x54_4000);
         assert_eq!(ctx.rd32(F + FLAGS) & 0x30, 0x30);
-        // ftell: the failed tell returns the file number.
-        stream(&mut ctx, 1, 0, NONE);
+        // ftell: the OS position of file 3 (a host file at 100), -1 for an unknown handle.
+        stream(&mut ctx, 1, 0, 3);
         assert_eq!(ftell(&mut ctx, F), NONE);
-        stream(&mut ctx, 1, 0, 100);
+        let name = format!("rl-stdio-test-{}.tmp", std::process::id());
+        let h = ctx.host().win32.create_file(&name, 0xc000_0000, 0, 2, 0x80);
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 100, 0), 100);
+        ctx.wr32(0x0052_2254, 0x55_0000);
+        ctx.wr32(0x55_0000 + 12, h);
         assert_eq!(ftell(&mut ctx, F), 100);
         ctx.wr32(F + CNT, 6);
         assert_eq!(ftell(&mut ctx, F), 94);
         ctx.wr8(F + FLAGS2, 0x10);
         assert_eq!(ftell(&mut ctx, F), 106);
-        // The remaining ones only call guest routines.
-        assert_eq!(fclose_locked(&mut ctx, F), F);
+        // Closing file 3 (the locks and the close hook are guest calls that fail here).
+        assert_eq!(close(&mut ctx, 3), 0);
+        let _ = std::fs::remove_file(std::env::temp_dir().join(name));
         assert_eq!(err_record_field(&mut ctx), 0xc);
         put(&mut ctx, BUF, b"x");
         ctx.wr32(0x0049_90d0, 0);

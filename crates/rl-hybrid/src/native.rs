@@ -298,6 +298,7 @@ fn run_hook(uc: &mut Uc<'_>, p: &'static Port) {
         (p.call)(&mut ctx, &mut regs);
         b.touched
     };
+    crate::win32::flush_notices(uc);
     if uc.get_data().nested_failure.is_some() {
         // Fatal (`docs/HYBRID.md` §2): leave the CPU as it is; `Machine::step` reports it.
         let _ = uc.emu_stop();
@@ -342,8 +343,7 @@ impl rl_mem::Mem for UcBackend<'_, '_> {
 
 impl Backend for UcBackend<'_, '_> {
     fn host(&mut self) -> rl_host::Services<'_> {
-        let st = self.uc.get_data_mut();
-        rl_host::Services { heap: &mut st.heap, vfs: &mut st.vfs, ini: &mut st.ini }
+        self.uc.get_data_mut().services()
     }
 
     fn rules(&self) -> rl_game::rules::Rules {

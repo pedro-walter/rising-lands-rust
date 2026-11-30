@@ -19,9 +19,12 @@
 //!   stack bytes below ESP are not.
 //!
 //! Ports run with the `original` rules profile. Ports they call run natively; a call into
-//! guest code cannot run here and is reported. Host services start empty (no replay of the
-//! recorded host calls into `rl_host` yet: no ported code uses them so far); the recorded calls
-//! are listed in the report when the port does use [`Ctx::host`].
+//! guest code cannot run here and is reported. The heap and the INI cache start empty. The
+//! [`rl_host::win32::Win32`] imports answer from the original's recorded host calls
+//! ([`Recorded`]): each call takes the next recorded call of that import, its scalar arguments
+//! must match, and its EAX is the answer (`GetCurrentDirectoryA` answers `C:\RISING`, and the
+//! recorded length must match). An import with no recorded call left, or different arguments, is
+//! reported. The recorded calls are listed in the report when the port uses [`Ctx::host`].
 //!
 //! The file format ([`Fixture::to_bytes`]) is little-endian: `RLFX`, version, address, call
 //! index, the 9 entry registers ([`Regs`] order), the 9 return registers and EIP, then (version 2)
@@ -247,11 +250,14 @@ pub struct Report {
     /// The port used host services; the original's host calls, for reference.
     pub host_used: bool,
     pub host: Vec<HostCall>,
+    /// Imports the port made that the original's recorded calls do not answer.
+    pub host_errors: Vec<String>,
 }
 
 impl Report {
     pub fn passed(&self) -> bool {
-        self.stray_reads.is_empty()
+        self.host_errors.is_empty()
+            && self.stray_reads.is_empty()
             && self.writes.is_empty()
             && self.regs.is_empty()
             && self.fpu.is_empty()
@@ -294,6 +300,9 @@ impl std::fmt::Display for Report {
         for a in &self.guest_calls {
             let _ = writeln!(s, "  calls guest code at {a:#x}: cannot run in a difftest (port it first)");
         }
+        for e in &self.host_errors {
+            let _ = writeln!(s, "  host call not as recorded: {e}");
+        }
         if self.host_used {
             let _ = writeln!(s, "  the port used host services; the original made {} host calls:", self.host.len());
             for h in &self.host {
@@ -321,8 +330,80 @@ struct Replay {
     fpu: Fpu,
     fpu_set: bool,
     heap: rl_host::heap::Heap,
-    vfs: rl_host::vfs::Vfs,
     ini: rl_host::ini::IniCache,
+    host: Vec<HostCall>,
+    /// The original's host calls answered so far.
+    host_taken: Vec<bool>,
+    host_errors: Vec<String>,
+}
+
+/// [`rl_host::win32::Win32`] answered from the original's recorded host calls.
+pub struct Recorded<'a> {
+    calls: &'a [HostCall],
+    taken: &'a mut [bool],
+    errors: &'a mut Vec<String>,
+}
+
+impl Recorded<'_> {
+    /// The next recorded call of `name` not answered yet: its EAX, after checking the arguments
+    /// at the given indices.
+    fn answer(&mut self, name: &str, args: &[(usize, u32)]) -> u32 {
+        let i = (0..self.calls.len()).find(|&i| !self.taken[i] && self.calls[i].name == name);
+        let Some(i) = i else {
+            self.errors.push(format!("{name}: the original made no (further) call"));
+            return rl_host::win32::INVALID;
+        };
+        self.taken[i] = true;
+        let c = &self.calls[i];
+        // Only the first arguments are recorded; the others are not checked.
+        for &(k, v) in args {
+            if let Some(&w) = c.args.get(k)
+                && w != v
+            {
+                self.errors.push(format!("{name}: argument {k} is {v:#x}, the original passed {w:#x}"));
+            }
+        }
+        c.eax.unwrap_or(rl_host::win32::INVALID)
+    }
+}
+
+impl rl_host::win32::Win32 for Recorded<'_> {
+    fn message_box(&mut self, _text: &str, _caption: &str, style: u32) -> u32 {
+        self.answer("MessageBoxA", &[(3, style)])
+    }
+
+    fn get_current_directory(&mut self, size: u32) -> (u32, Vec<u8>) {
+        let (n, bytes) = rl_host::win32::c_string("C:\\RISING", size as usize);
+        let want = self.answer("GetCurrentDirectoryA", &[(0, size)]);
+        if want != n {
+            self.errors.push(format!("GetCurrentDirectoryA: the original returned {want}, not {n}"));
+        }
+        (want, bytes)
+    }
+
+    fn set_current_directory(&mut self, _path: &str) -> u32 {
+        self.answer("SetCurrentDirectoryA", &[])
+    }
+
+    fn create_file(&mut self, _path: &str, access: u32, share: u32, disposition: u32, flags: u32) -> u32 {
+        self.answer("CreateFileA", &[(1, access), (2, share), (4, disposition), (5, flags)])
+    }
+
+    fn set_file_pointer(&mut self, handle: u32, distance: u32, method: u32) -> u32 {
+        self.answer("SetFilePointer", &[(0, handle), (1, distance), (2, 0), (3, method)])
+    }
+
+    fn close_handle(&mut self, handle: u32) -> u32 {
+        self.answer("CloseHandle", &[(0, handle)])
+    }
+
+    fn get_file_type(&mut self, handle: u32) -> u32 {
+        self.answer("GetFileType", &[(0, handle)])
+    }
+
+    fn get_last_error(&mut self) -> u32 {
+        self.answer("GetLastError", &[])
+    }
 }
 
 impl Mem for Replay {
@@ -349,7 +430,8 @@ impl Mem for Replay {
 impl Backend for Replay {
     fn host(&mut self) -> rl_host::Services<'_> {
         self.host_used = true;
-        rl_host::Services { heap: &mut self.heap, vfs: &mut self.vfs, ini: &mut self.ini }
+        let win32 = Recorded { calls: &self.host, taken: &mut self.host_taken, errors: &mut self.host_errors };
+        rl_host::Services { heap: &mut self.heap, ini: &mut self.ini, win32: Box::new(win32) }
     }
 
     fn rules(&self) -> Rules {
@@ -363,6 +445,13 @@ impl Backend for Replay {
     fn call_guest(&mut self, addr: u32, _regs: &mut Regs, _stack: &[u32]) -> Result<(), String> {
         self.guest_calls.push(addr);
         Err(format!("guest call to {addr:#x} in a difftest"))
+    }
+
+    fn host_rd_bytes(&self, addr: u32, out: &mut [u8]) {
+        for (i, b) in out.iter_mut().enumerate() {
+            let a = addr.wrapping_add(i as u32);
+            *b = self.written.get(&a).or(self.initial.get(&a)).copied().unwrap_or(0);
+        }
     }
 
     fn fpu(&self) -> Fpu {
@@ -405,7 +494,6 @@ fn below_esp(a: u32, esp: u32) -> bool {
 
 /// Runs `fx` through `port` and compares.
 pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
-    let empty = std::path::PathBuf::new();
     let mut m = Replay {
         initial: bytes_of(&fx.reads).collect(),
         written: BTreeMap::new(),
@@ -415,8 +503,10 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         fpu: fx.fpu.map_or_else(Fpu::default, |f| f[0]),
         fpu_set: false,
         heap: Default::default(),
-        vfs: rl_host::vfs::Vfs::new(empty.clone(), empty.clone(), empty),
         ini: Default::default(),
+        host: fx.host.clone(),
+        host_taken: vec![false; fx.host.len()],
+        host_errors: Vec::new(),
     };
     let mut regs = fx.entry;
     {
@@ -484,6 +574,7 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         None => {}
     }
     rep.guest_calls = m.guest_calls;
+    rep.host_errors = m.host_errors;
     rep.host_used = m.host_used;
     if rep.host_used {
         rep.host = fx.host.clone();
@@ -495,6 +586,32 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
 mod tests {
     use super::*;
     use crate::port::port;
+    use rl_host::win32::Win32;
+
+    #[test]
+    fn recorded_imports_answer_in_order_and_report_mismatches() {
+        let call = |name: &str, args: &[u32], eax| HostCall { name: name.into(), args: args.to_vec(), eax };
+        let calls = vec![
+            call("GlobalFree", &[1], Some(0)),
+            call("CreateFileA", &[0x100, 0x8000_0000, 3, 0], Some(0x110)),
+            call("SetFilePointer", &[0x110, 4, 0, 0], Some(4)),
+            call("GetCurrentDirectoryA", &[0x104, 0], Some(9)),
+            call("MessageBoxA", &[0, 0, 0, 0], None),
+        ];
+        let (mut taken, mut errors) = (vec![false; calls.len()], Vec::new());
+        let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors };
+        assert_eq!(r.create_file("x", 0x8000_0000, 3, 3, 0x80), 0x110);
+        assert_eq!(r.set_file_pointer(0x110, 4, 1), 4);
+        assert_eq!(r.get_current_directory(0x104), (9, b"C:\\RISING\0".to_vec()));
+        assert_eq!(r.message_box("t", "c", 0), rl_host::win32::INVALID);
+        assert_eq!(r.get_file_type(0x110), rl_host::win32::INVALID);
+        assert_eq!(r.close_handle(0x110), rl_host::win32::INVALID);
+        assert_eq!(r.get_last_error(), rl_host::win32::INVALID);
+        assert_eq!(r.set_current_directory("d"), rl_host::win32::INVALID);
+        assert_eq!(errors.len(), 5, "{errors:?}");
+        assert!(errors[0].contains("SetFilePointer: argument 3 is 0x1"), "{errors:?}");
+        assert!(!taken[0], "GlobalFree is not a Win32 method");
+    }
 
     const SEED: u32 = 0x497164;
     const ESP: u32 = 0x0f0f_f000;

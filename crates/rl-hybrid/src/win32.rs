@@ -2,7 +2,8 @@
 
 use crate::{com, machine::*};
 use rl_host::ini::parse_int_prefix;
-use std::io::{Read, Seek, SeekFrom, Write};
+use rl_host::win32::Win32;
+use std::io::{Read, Write};
 use unicorn_engine::RegisterX86;
 
 /// stdcall argument bytes (or cdecl) for an import.
@@ -120,6 +121,23 @@ fn log_unknown(uc: &Uc, name: &str, a: &[u32]) {
     );
 }
 
+/// Shows the message boxes and records the file reads the Win32 imports queued
+/// ([`rl_host::win32::Notices`]): a message box is logged and shown as a toast (the game goes on
+/// at once, as if OK was pressed), a file opened for reading goes into the lockstep record.
+pub fn flush_notices(uc: &mut Uc) {
+    if uc.get_data().notices.is_empty() {
+        return;
+    }
+    let n = std::mem::take(&mut uc.get_data_mut().notices);
+    for (caption, text) in n.messages {
+        eprintln!("[win32] MessageBox: {caption} / {text}");
+        uc.get_data_mut().ui.toast(format!("{caption}: {text}"));
+    }
+    for p in n.files_read {
+        crate::lockstep::note_file(uc, &p);
+    }
+}
+
 fn set_err(uc: &mut Uc, e: u32) {
     uc.get_data_mut().last_error = e;
 }
@@ -218,6 +236,7 @@ fn format_printf(uc: &Uc, fmt: &str, mut argp: u32) -> String {
 pub fn call_import(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Option<u32> {
     let t0 = std::time::Instant::now();
     let r = call_import_inner(uc, idx, addr, a);
+    flush_notices(uc);
     if t0.elapsed().as_millis() >= 5 && std::env::var_os("RL_LOG_SLOW").is_some() {
         eprintln!("[slow] {} took {:?} (a0={:#x})", uc.get_data().stubs[idx].name, t0.elapsed(), a[0]);
     }
@@ -260,7 +279,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             stop_with(uc, Action::Exit(a[0]));
             0
         }
-        "GetLastError" => uc.get_data().last_error,
+        "GetLastError" => uc.get_data_mut().win32().get_last_error(),
         "SetErrorMode" => 0,
         "GetUserNameA" => {
             wr_cstr(uc, a[0], "player", 64);
@@ -291,7 +310,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         // ---- console (Watcom CRT start-up) ----
         "GetStdHandle" => a[0],
-        "GetFileType" => 2,
+        "GetFileType" => uc.get_data_mut().win32().get_file_type(a[0]),
         "GetConsoleMode" | "SetConsoleMode" | "SetConsoleCtrlHandler" | "SetStdHandle" => 1,
         "WriteConsoleA" | "ReadConsoleInputA" => 1,
         // ---- TLS ----
@@ -311,10 +330,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         // ---- memory ----
         "GlobalAlloc" | "VirtualAlloc" => zeroed_alloc(uc, a[1]),
-        "GlobalFree" => {
-            uc.get_data_mut().free(a[0]);
-            0
-        }
+        "GlobalFree" => uc.get_data_mut().heap.global_free(a[0]),
         "VirtualFree" => {
             uc.get_data_mut().free(a[0]);
             1
@@ -375,17 +391,13 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             1
         }
         "GetCurrentDirectoryA" => {
-            let cwd = uc.get_data().vfs.cwd.clone();
-            wr_cstr(uc, a[1], &cwd, a[0] as usize) as u32
+            let (n, bytes) = uc.get_data_mut().win32().get_current_directory(a[0]);
+            wr_bytes(uc, a[1], &bytes);
+            n
         }
         "SetCurrentDirectoryA" => {
             let p = rd_cstr(uc, a[0]);
-            if uc.get_data().vfs.resolve(&p).is_some() {
-                uc.get_data_mut().vfs.cwd = p;
-                1
-            } else {
-                0
-            }
+            uc.get_data_mut().win32().set_current_directory(&p)
         }
         "OpenFile" => {
             // OFSTRUCT is ignored; flags: OF_READ=0, OF_WRITE=1, OF_READWRITE=2, OF_CREATE=0x1000.
@@ -411,16 +423,10 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         "CreateFileA" => {
             let p = rd_cstr(uc, a[0]);
-            let write = a[1] & 0x4000_0000 != 0;
-            let create = matches!(a[4], 1 | 2 | 4);
             if uc.get_data().log_calls {
-                eprintln!("[win32]   path={p} write={write} create={create}");
+                eprintln!("[win32]   path={p} access={:#x} disposition={}", a[1], a[4]);
             }
-            let h = uc.get_data_mut().vfs.open(&p, write, create);
-            if h.is_some() && !write && !create {
-                crate::lockstep::note_file(uc, &p);
-            }
-            h.unwrap_or(u32::MAX)
+            uc.get_data_mut().win32().create_file(&p, a[1], a[2], a[4], a[5])
         }
         "_hread" | "ReadFile" => {
             let (buf, n) = (a[1], a[2] as usize);
@@ -459,24 +465,9 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         "_llseek" | "SetFilePointer" => {
             let from = if name == "_llseek" { a[2] } else { a[3] };
-            let off = a[1] as i32 as i64;
-            let pos = match uc.get_data_mut().vfs.file(a[0]) {
-                Some(f) => {
-                    let sf = match from {
-                        0 => SeekFrom::Start(off.max(0) as u64),
-                        1 => SeekFrom::Current(off),
-                        _ => SeekFrom::End(off),
-                    };
-                    f.seek(sf).unwrap_or(u64::MAX)
-                }
-                None => u64::MAX,
-            };
-            if pos == u64::MAX { u32::MAX } else { pos as u32 }
+            uc.get_data_mut().win32().set_file_pointer(a[0], a[1], from)
         }
-        "_lclose" | "CloseHandle" => {
-            uc.get_data_mut().vfs.close(a[0]);
-            1
-        }
+        "_lclose" | "CloseHandle" => uc.get_data_mut().win32().close_handle(a[0]),
         "DeleteFileA" => {
             let p = rd_cstr(uc, a[0]);
             // Only files the game itself created (in the overlay) can be deleted.
@@ -676,8 +667,8 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             0
         }
         "MessageBoxA" => {
-            eprintln!("[win32] MessageBox: {} / {}", rd_cstr(uc, a[2]), rd_cstr(uc, a[1]));
-            1
+            let (text, caption) = (rd_cstr(uc, a[1]), rd_cstr(uc, a[2]));
+            uc.get_data_mut().win32().message_box(&text, &caption, a[3])
         }
         "GetOpenFileNameA" => 0,
         "wsprintfA" => {

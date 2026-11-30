@@ -52,6 +52,11 @@ rl-net, rl-assets`. `rl-game` never depends on Unicorn. After P5, `rl-hybrid` be
   import or a guest callback (`docs/HYBRID.md` §2).
 * The first time native code itself needs an import, such as `ReadFile` in the ETA loader, it calls the
   `rl-host` service directly, not the guest stub. That makes P4 a gradual change instead of a big switch.
+  Win32 imports are methods of `rl_host::win32::Win32` (`ctx.host().win32`, one method per import,
+  the import's own arguments and return value). Its host implementation, `win32::Imports` over the
+  VFS, is also what the guest's import shims call, so a port and the original get the same answers;
+  message boxes and file reads come back as `Notices` that `rl-hybrid` turns into toasts and lockstep
+  file records. A difftest answers the same trait from the original's recorded host calls.
 
 ## Memory and typed views
 
