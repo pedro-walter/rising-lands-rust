@@ -4,7 +4,12 @@
 use crate::economy::stock;
 use crate::layout::ai::*;
 use crate::layout::players::ClanState;
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, Mem, Regs, port};
+
+/// Guest `0x458461`: `fread(buf, 1, size, file)` on the open file at `0x4e1d1c` (not ported yet).
+const FREAD: u32 = 0x458461;
+/// Guest `0x458476`: `fwrite(buf, 1, size, file)` on the open file at `0x4e1d1c` (not ported yet).
+const FWRITE: u32 = 0x458476;
 
 pub mod lists;
 pub mod squads;
@@ -17,7 +22,7 @@ mod tests;
 
 /// Guest `0x4846a7`: sets `clan`'s phase ([`AiClan::phase`]) and the value [`AI_PHASE_A`] holds
 /// for it.
-#[port(0x4846a7, abi = "eax=clan:u32, edx=phase:i8", check = 0x1c8e_e3be, clobbers = "eax, edx, eflags")]
+#[port(0x4846a7, abi = "eax=clan:u32, edx=phase:i8", check = 0x1c8e_e3be, clobbers = "eax, eflags")]
 pub fn set_phase_a(ctx: &mut Ctx, clan: u32, phase: i8) {
     let p = phase as i32;
     let r = AiClan::at(clan);
@@ -39,7 +44,7 @@ pub fn d6c(ctx: &mut Ctx, clan: u32) -> u32 {
 }
 
 /// Guest `0x48569a`: loads `clan`'s [`AiClanB`] values for `phase` from the phase tables.
-#[port(0x48569a, abi = "eax=clan:u32, edx=phase:i8", check = 0x343e_09f6, clobbers = "eax, edx, eflags")]
+#[port(0x48569a, abi = "eax=clan:u32, edx=phase:i8", check = 0x343e_09f6, clobbers = "eax, eflags")]
 pub fn set_phase_b(ctx: &mut Ctx, clan: u32, phase: i8) {
     let p = phase as i32 as u32;
     let r = AiClanB::at(clan);
@@ -122,4 +127,25 @@ pub fn always_zero_b(_ctx: &mut Ctx) -> u32 {
 #[port(0x47fc54, abi = "ebx=default:u32 -> eax", check = 0x90ca_d833)]
 pub fn profile_int_default(_ctx: &mut Ctx, default: u32) -> u32 {
     default
+}
+
+/// Guest `0x48427f`: reads the four [`AiClan`] records (0x1f0 bytes) from the open file, then
+/// returns 0.
+#[port(0x48427f, abi = "", check = 0x10a1_7bb6, clobbers = "eax, eflags")]
+pub fn load_clans(ctx: &mut Ctx) {
+    ctx.call(FREAD, Regs { eax: AiClan::BASE, edx: 0x1f0, ..Regs::default() }, &[]);
+}
+
+/// Guest `0x484293`: writes the four [`AiClan`] records (0x1f0 bytes) to the open file, then
+/// returns 0.
+#[port(0x484293, abi = "", check = 0x10a1_7bb6, clobbers = "eax, eflags")]
+pub fn save_clans(ctx: &mut Ctx) {
+    ctx.call(FWRITE, Regs { eax: AiClan::BASE, edx: 0x1f0, ..Regs::default() }, &[]);
+}
+
+/// Guest `0x484dd0`: reads the block at `ai_clan + 0x1f0` (0x2a0 bytes) from the open file, then
+/// returns 0.
+#[port(0x484dd0, abi = "", check = 0xcc56_9c33, clobbers = "eax, eflags")]
+pub fn load_clans_tail(ctx: &mut Ctx) {
+    ctx.call(FREAD, Regs { eax: AiClan::BASE.wrapping_add(0x1f0), edx: 0x2a0, ..Regs::default() }, &[]);
 }

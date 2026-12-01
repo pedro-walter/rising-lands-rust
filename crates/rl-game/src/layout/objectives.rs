@@ -28,6 +28,10 @@ pub const RIVALS_IN_ZONE: Global<u8> = Global::new(0x4e1d85);
 /// `docs/re/OBJECTIVES.md`.
 pub const OBJECTIVE_DONE_TICKS: Global<u16> = Global::new(0x4e061c);
 
+/// The locked block of objective graphics loaded by `0x45a4c1` and freed by `0x45a5f8`; 0 when
+/// none is loaded.
+pub const OBJECTIVE_GFX: Global<u32> = Global::new(0x4e1d9c);
+
 view! {
     /// A zone: a rectangle of cells, inclusive; up to 400. `docs/re/OBJECTIVES.md`.
     pub Zone @ 0x50c614, stride 10, count 400 {

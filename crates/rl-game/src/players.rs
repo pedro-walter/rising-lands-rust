@@ -109,6 +109,16 @@ pub fn restore_diplomacy(ctx: &mut Ctx) {
     copy_diplomacy(ctx, from, to);
 }
 
+/// Guest `0x46d6c2`: frees the live player records ([`PLAYERS_PTR`]) and the saved copy
+/// ([`SAVED_PLAYERS_PTR`]); a tail call frees the saved copy last.
+#[port(0x46d6c2, abi = "", check = 0x8338_e6c2, clobbers = "eax, eflags")]
+pub fn free_players(ctx: &mut Ctx) {
+    let live = PLAYERS_PTR.get(ctx);
+    crate::memory::free_locked(ctx, live);
+    let saved = SAVED_PLAYERS_PTR.get(ctx);
+    crate::memory::free_locked(ctx, saved);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,5 +194,16 @@ mod tests {
         player(&ctx, 3).set_attitude(&mut ctx, 2, 5);
         restore_diplomacy(&mut ctx);
         assert_eq!((player(&ctx, 1).ally_mask(&ctx), player(&ctx, 3).attitude(&ctx, 2)), (0x0d, -17));
+    }
+
+    #[test]
+    fn free_players_frees_both_tables() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        let live = crate::memory::alloc_locked(&mut ctx, 0x14);
+        let saved = crate::memory::alloc_locked(&mut ctx, 0x14);
+        PLAYERS_PTR.set(&mut ctx, live);
+        SAVED_PLAYERS_PTR.set(&mut ctx, saved);
+        free_players(&mut ctx);
     }
 }

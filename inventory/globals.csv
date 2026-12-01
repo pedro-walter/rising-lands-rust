@@ -47,6 +47,7 @@ addr,size,name,type,notes,source,refs
 0x4e1d84,1,victory_flag,u8,,re/OBJECTIVES.md,r=4 w=2
 0x4e1d85,1,rivals_in_zone,u8,mission 8/13 count; picks mission 9 variant,re/OBJECTIVES.md,r=2 w=1
 0x4e1d88,10,objective_done,u8[10],,re/OBJECTIVES.md,r=3 w=2
+0x4e1d9c,4,objective_gfx,ptr,locked block of objective graphics loaded by 0x45a4c1 and freed by 0x45a5f8; 0 when none,P3-HL-S06,r=1 w=2
 0x4e2948,,trade_value,,gift/trade amount; /5 applied to attitude,re/AI.md,r=5 w=3
 0x4e2ea8,0x80,stockpile,8-byte entries [clan*4+kind],"+0 theft floor w, +2 amount (cap 9999); kind 0 metal scraps, 1 food, 2 stone",re/DEBUG.md re/THIEF.md,r=18 w=7
 0x4e2f78,1,screen_id,u8,"current screen (0x12 in game, 0x13 end of mission)",re/DEBUG.md,r=4 w=4

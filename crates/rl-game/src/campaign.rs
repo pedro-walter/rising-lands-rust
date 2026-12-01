@@ -2,7 +2,7 @@
 
 use crate::layout::CAMPAIGN_MISSION;
 use crate::layout::misc::*;
-use crate::layout::objectives::RIVALS_IN_ZONE;
+use crate::layout::objectives::{OBJECTIVE_GFX, RIVALS_IN_ZONE};
 use crate::port::{Ctx, Mem, port};
 use rl_mem::x86::flags;
 
@@ -88,6 +88,15 @@ pub fn map_name(ctx: &mut Ctx, mission: u8, dest: u32) {
         append(ctx, dest, name);
     }
     append(ctx, dest, MAP_NAME_SUFFIX);
+}
+
+/// Guest `0x45a5f8`: frees the objective graphics block ([`OBJECTIVE_GFX`]) if it is loaded.
+#[port(0x45a5f8, abi = "", check = 0x6ec1_16b3, clobbers = "eax, edx, eflags")]
+pub fn free_objective_gfx(ctx: &mut Ctx) {
+    let p = OBJECTIVE_GFX.get(ctx);
+    if p != 0 {
+        crate::memory::free_locked(ctx, p);
+    }
 }
 
 #[cfg(test)]
