@@ -299,6 +299,12 @@ fn find_successor(ctx: &mut Ctx, mh: u32, b: u32) -> u32 {
 /// Guest `0x48d7f4`: `free(ptr)`. Finds the miniheap holding `ptr` (the last one freed in first),
 /// frees the block there and remembers that miniheap; one before the rover raises the largest
 /// block seen before it.
+/// Guest `0x49144b`: sets `_amblksiz` (the smallest miniheap request) to 0x8000.
+#[port(0x49144b, abi = "", check = 0xd88d_8f6c, clobbers = "eflags")]
+pub fn set_amblksiz(ctx: &mut Ctx) {
+    ctx.wr32(GROW_MIN, 0x8000);
+}
+
 #[port(0x48d7f4, abi = "eax=ptr:u32", check = 0xabdf_8ab6, clobbers = "eax, eflags")]
 pub fn free(ctx: &mut Ctx, ptr: u32) {
     if ptr == 0 {

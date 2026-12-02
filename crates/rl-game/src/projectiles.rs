@@ -120,3 +120,17 @@ pub fn tile_of(ctx: &mut Ctx, index: u16) -> u32 {
 
 #[cfg(test)]
 mod tests;
+
+/// Guest `0x46dfa0`: allocates the table of 100 moving records (0x15e0 bytes) into [`PROJECTILES_PTR`].
+#[port(0x46dfa0, abi = "", check = 0x1185_1286, clobbers = "eax, eflags")]
+pub fn alloc_table(ctx: &mut Ctx) {
+    let p = crate::memory::alloc_locked(ctx, 0x15e0);
+    PROJECTILES_PTR.set(ctx, p);
+}
+
+/// Guest `0x46dfb0`: frees the table of moving records ([`PROJECTILES_PTR`]).
+#[port(0x46dfb0, abi = "", check = 0x2120_1fef, clobbers = "eax, eflags")]
+pub fn free_table(ctx: &mut Ctx) {
+    let p = PROJECTILES_PTR.get(ctx);
+    crate::memory::free_locked(ctx, p);
+}

@@ -491,3 +491,13 @@ pub fn reset_planes(ctx: &mut Ctx) {
         Footprint::at(i).set_anchor(ctx, 0);
     }
 }
+
+/// Guest `0x42f200`: frees the flood-fill map ([`FILL_MAP_PTR`]), then the tile occupant table
+/// ([`TILE_OCCUPANT_PTR`]).
+#[port(0x42f200, abi = "", check = 0xf695_0dae, clobbers = "eax, eflags")]
+pub fn free_fill_and_occupant(ctx: &mut Ctx) {
+    let fill = FILL_MAP_PTR.get(ctx);
+    crate::memory::free_locked(ctx, fill);
+    let occupant = TILE_OCCUPANT_PTR.get(ctx);
+    crate::memory::free_locked(ctx, occupant);
+}
