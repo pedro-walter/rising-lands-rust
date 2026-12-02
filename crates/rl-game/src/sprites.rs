@@ -461,3 +461,12 @@ pub fn tint_colour(ctx: &mut Ctx, index: u8) -> u8 {
 
 #[cfg(test)]
 mod tests;
+
+/// Guest `0x45f352`: frees the five record blocks in [`RECORD_PTRS`].
+#[port(0x45f352, abi = "", check = 0xc7bf_d553, clobbers = "eax, eflags")]
+pub fn free_record_ptrs(ctx: &mut Ctx) {
+    for i in 0..5 {
+        let p = ctx.rd32(RECORD_PTRS + i * 4);
+        crate::memory::free_locked(ctx, p);
+    }
+}

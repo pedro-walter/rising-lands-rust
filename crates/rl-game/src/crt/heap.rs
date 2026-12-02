@@ -305,6 +305,25 @@ pub fn set_amblksiz(ctx: &mut Ctx) {
     ctx.wr32(GROW_MIN, 0x8000);
 }
 
+/// The head of a list of blocks freed by `0x48ea3f`; each block's first dword links to the next
+/// (not yet named).
+const FREE_LIST_HEAD: u32 = 0x0052_2248;
+
+/// Guest `0x48ea3f`: frees every block on the list at `0x522248`, reading each block's link before
+/// freeing it.
+#[port(0x48ea3f, abi = "", check = 0x4b3e_88d8, clobbers = "eax, eflags")]
+pub fn free_list(ctx: &mut Ctx) {
+    loop {
+        let head = ctx.rd32(FREE_LIST_HEAD);
+        if head == 0 {
+            break;
+        }
+        let next = ctx.rd32(head);
+        free(ctx, head);
+        ctx.wr32(FREE_LIST_HEAD, next);
+    }
+}
+
 #[port(0x48d7f4, abi = "eax=ptr:u32", check = 0xabdf_8ab6, clobbers = "eax, eflags")]
 pub fn free(ctx: &mut Ctx, ptr: u32) {
     if ptr == 0 {

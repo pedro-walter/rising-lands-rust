@@ -501,3 +501,27 @@ pub fn free_fill_and_occupant(ctx: &mut Ctx) {
     let occupant = TILE_OCCUPANT_PTR.get(ctx);
     crate::memory::free_locked(ctx, occupant);
 }
+
+/// Guest `0x42f1e1`: allocates the tile occupant table (0x20000 bytes) and the flood-fill map
+/// (0x10000 bytes). The counterpart of [`free_fill_and_occupant`].
+#[port(0x42f1e1, abi = "", check = 0xbf93_9cf8, clobbers = "eax, eflags")]
+pub fn alloc_fill_and_occupant(ctx: &mut Ctx) {
+    let occupant = crate::memory::alloc_locked(ctx, 0x20000);
+    TILE_OCCUPANT_PTR.set(ctx, occupant);
+    let fill = crate::memory::alloc_locked(ctx, 0x10000);
+    FILL_MAP_PTR.set(ctx, fill);
+}
+
+/// The three block pointers at `0x507d5c`, `0x507d60` and `0x507d64` (not yet named), freed by
+/// `0x469ffd`.
+const PTRS_507D: [u32; 3] = [0x507d64, 0x507d60, 0x507d5c];
+
+/// Guest `0x469ffd`: frees the blocks behind the pointers at `0x507d64`, `0x507d60` and `0x507d5c`,
+/// in that order.
+#[port(0x469ffd, abi = "", check = 0xba87_cf7f, clobbers = "eax, eflags")]
+pub fn free_507d_ptrs(ctx: &mut Ctx) {
+    for addr in PTRS_507D {
+        let p = ctx.rd32(addr);
+        crate::memory::free_locked(ctx, p);
+    }
+}

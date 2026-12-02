@@ -325,3 +325,13 @@ pub fn add_slot(ctx: &mut Ctx, clan: u8, value: u16) -> u8 {
     }
     0
 }
+
+/// The barter partner of each clan (one byte per clan, `0x496f8c`).
+const TRADE_PARTNER: u32 = 0x496f8c;
+
+/// Guest `0x4663d6`: resets the barter slots of clan `a` and its partner in [`TRADE_PARTNER`].
+#[port(0x4663d6, abi = "eax=a:u8", check = 0x2f00_ca08, clobbers = "eax, eflags")]
+pub fn reset_partner(ctx: &mut Ctx, a: u8) {
+    let b = ctx.rd8(TRADE_PARTNER + a as u32);
+    reset_pair(ctx, a, b);
+}
