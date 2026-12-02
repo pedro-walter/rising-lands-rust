@@ -4,13 +4,14 @@
 //! in a few return values.
 
 use crate::buildings::sequence_byte_reg;
-use crate::layout::buildings::{Building, BuildingFootprint};
+use crate::layout::buildings::{Building, BuildingFootprint, TURRET_RANGE_UNITS};
 use crate::layout::map::{
     TERRAIN_MARKERS, TILE_CLASS_PTR, TILE_IMAGES_PTR, TILE_OCCUPANT_PTR, VIEW_H, VIEW_W, VIEW_X, VIEW_Y,
 };
 use crate::map::tiles;
 use crate::misc::util::dist_sq;
 use crate::port::{Ctx, Mem, port};
+use crate::units;
 
 /// The record address of building `id` (the id is not range-checked).
 fn rec(id: u32) -> u32 {
@@ -469,4 +470,124 @@ pub fn tile_sprite(ctx: &mut Ctx, id: u16, slot: u16) -> u32 {
         }
         _ => 0,
     }
+}
+
+/// Guest `0x41d499`: whether the 2 by 2 block of tiles ending at `tile` (the tile, then the ones
+/// to its left, above, and above-left) is free for building `id`: each tile must have no flag in
+/// `tile_flags_any(.., 1)` and the type's sequence byte at index `tile` (the same index each
+/// time) must be nonzero. AL holds the answer; the rest of EAX is that of the last test.
+#[port(0x41d499, abi = "eax=id:u16, edx=tile:u32 -> eax", check = 0x30cd_214c, clobbers = "edx, eflags")]
+pub fn corner_block_free(ctx: &mut Ctx, id: u16, tile: u32) -> u32 {
+    let b = Building::at(id as u32);
+    let index = tile & 0xffff;
+    let mut last = 0;
+    for d in [0u32, 1, 0x100, 0x101] {
+        let f = tiles::tile_flags_any(ctx, tile.wrapping_sub(d) & 0xffff, 1);
+        if f & 0xff != 0 {
+            return f & !0xff;
+        }
+        last = sequence_byte_reg(ctx, b.kind(ctx), index);
+        if last & 0xff == 0 {
+            return last;
+        }
+    }
+    (last & !0xff) | 1
+}
+
+/// The neighbour search of `0x42381f` and `0x4239a0`: for each tile of the 3 by 3 block around
+/// `tile` that lies on the map (rows, then columns, from -1 to 1), whether a tile of building
+/// `id`'s footprint, row by row, matches it with a nonzero sequence byte of its type. Returns the
+/// offsets and the sequence routine's EAX for the first match.
+fn find_footprint_neighbour(ctx: &mut Ctx, id: u16, tile: u32) -> Option<(i32, i32, u32)> {
+    let t = tile & 0xffff;
+    let (row, col) = ((t / 0x100) as i32, (t % 0x100) as i32);
+    for dy in -1..=1i32 {
+        if !(0..0x100).contains(&(row + dy)) {
+            continue;
+        }
+        for dx in -1..=1i32 {
+            if !(0..0x100).contains(&(col + dx)) {
+                continue;
+            }
+            let target = tile.wrapping_add((dy * 0x100 + dx) as u32) & 0xffff;
+            let b = Building::at(id as u32);
+            let base = b.tile(ctx) as u32;
+            let fp = BuildingFootprint::at(b.kind(ctx) as u32);
+            let (w, h) = (fp.width(ctx) as u32, fp.height(ctx) as u32);
+            for cy in 0..h {
+                for cx in 0..w {
+                    if (cy << 8) + base + cx != target {
+                        continue;
+                    }
+                    let s = sequence_byte_reg(ctx, b.kind(ctx), w.wrapping_mul(cy).wrapping_add(cx) & 0xffff);
+                    if s & 0xff != 0 {
+                        return Some((dy, dx, s));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Guest `0x42381f`: whether `tile` or one of its eight neighbours is a tile of building `id`'s
+/// footprint with a nonzero sequence byte ([`find_footprint_neighbour`]). AL is the answer; on
+/// a match the rest of EAX is that of the sequence routine, otherwise zero.
+#[port(0x42381f, abi = "eax=id:u16, edx=tile:u32 -> eax", check = 0xe7cc_178e, clobbers = "edx, eflags")]
+pub fn touches_footprint(ctx: &mut Ctx, id: u16, tile: u32) -> u32 {
+    match find_footprint_neighbour(ctx, id, tile) {
+        Some((_, _, s)) => (s & !0xff) | 1,
+        None => 0,
+    }
+}
+
+/// Guest `0x4239a0`: the tile around `tile` found by [`find_footprint_neighbour`] for building
+/// `id`, or `0xffff`. The original adds the offsets from two words of its frame whose upper
+/// halves it never writes, so the stale stack words above them show in the upper bits:
+/// `(stale_a << 16 | dy) << 8` plus `stale_b << 16 | dx` plus `tile`.
+#[port(0x4239a0, abi = "eax=id:u16, edx=tile:u32 -> eax", check = 0xe7cc_178e, clobbers = "edx, eflags")]
+pub fn footprint_neighbour(ctx: &mut Ctx, id: u16, tile: u32) -> u32 {
+    let Some((dy, dx, _)) = find_footprint_neighbour(ctx, id, tile) else {
+        return 0xffff;
+    };
+    // The original's frame: five pushes, 0x24 bytes of locals and two more pushes.
+    let frame = ctx.sp().wrapping_sub(0x40);
+    let (stale_a, stale_b) = (ctx.rd16(frame + 0x26) as u32, ctx.rd16(frame + 0x1e) as u32);
+    let rows = (stale_a << 16 | dy as u16 as u32) << 8;
+    let cols = stale_b << 16 | dx as u16 as u32;
+    rows.wrapping_add(cols).wrapping_add(tile)
+}
+
+/// Guest `0x423fb9`: the first unit slot (0 to 0x31f) that an attack by building `id` can aim
+/// at: active, an enemy of the building's owner, not in state 0xe, not of type 0x11 or 0xa (nor
+/// of a `class_10_11` type when the building is of type 0xb), whose tile (+0x7c) lies within
+/// [`TURRET_RANGE_UNITS`] of the building's tile (squared distance). `0xffff` when none.
+#[port(0x423fb9, abi = "eax=id:u16 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
+pub fn unit_in_turret_range(ctx: &mut Ctx, id: u16) -> u32 {
+    let b = Building::at(id as u32);
+    let clan = b.owner(ctx);
+    let tile = b.tile(ctx);
+    let (col, row) = (tile % 0x100, tile / 0x100);
+    for s in 0..0x320u16 {
+        if units::ops::is_active_reg(ctx, s) & 0xff == 0 || units::ops::is_enemy_of(ctx, s, clan) & 0xff == 0 {
+            continue;
+        }
+        if units::records::state_reg(ctx, s) & 0xff == 0xe {
+            continue;
+        }
+        if units::kind(ctx, s).0 & 0xff == 0x11 || units::kind(ctx, s).0 & 0xff == 0xa {
+            continue;
+        }
+        let kind = units::kind(ctx, s).0 as u8;
+        if units::kinds::class_10_11(ctx, kind) != 0 && b.kind(ctx) == 0xb {
+            continue;
+        }
+        let ucol = units::records::tile_7c_reg(ctx, s) as u16 % 0x100;
+        let urow = units::records::tile_7c_reg(ctx, s) as u16 / 0x100;
+        let r = TURRET_RANGE_UNITS.get(ctx) as u32;
+        if dist_sq(ctx, col, row, ucol, urow) <= r * r {
+            return s as u32;
+        }
+    }
+    0xffff
 }
