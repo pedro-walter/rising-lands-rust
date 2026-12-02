@@ -3,7 +3,6 @@
 use crate::misc::bits;
 use crate::port::{Ctx, Mem, port};
 use crate::sprites;
-use rl_mem::Global;
 
 /// The stockpile table (`0x4e2ea8`, `clan * 4 + kind`, eight bytes each); the draw routine
 /// reads the word at +4 and the flag byte at +6 of an entry.
@@ -84,45 +83,6 @@ pub fn draw_number(ctx: &mut Ctx, x: u16, y: u16, value: u16) {
             sprites::draw_clipped(ctx, x, y, BLANK, 0);
             x = x.wrapping_add(12);
         }
-    }
-}
-
-/// The four counters of the panel drawn by `0x40f758` (roles *unverified*).
-const PANEL_COUNTER_A: Global<u16> = Global::new(0x4e0612);
-const PANEL_COUNTER_B: Global<u16> = Global::new(0x4e0614);
-const PANEL_COUNTER_C: Global<u16> = Global::new(0x4e0616);
-const PANEL_COUNTER_D: Global<u16> = Global::new(0x4e0618);
-
-/// Guest `0x40f758`: draws the panel background (sprite 0x29b8) and up to two of its counters,
-/// each an icon, a separator (0x2a45) and the number. The upper line shows counter D (icon
-/// 0x2a46) when it is nonzero, and then nothing else; otherwise counter A (icon 0x2a43) when it
-/// is nonzero. The lower line shows counter B (icon 0x2a44), else counter C (icon 0x2a42), when
-/// nonzero.
-#[port(0x40f758, abi = "", check = 0x6c2c_b899, clobbers = "eax, eflags")]
-pub fn draw_panel_counters(ctx: &mut Ctx) {
-    let line = |ctx: &mut Ctx, y: u16, icon: u16, value: u16| {
-        sprites::draw_clipped(ctx, 0x12b, y, icon, 0);
-        sprites::draw_clipped(ctx, 0x147, y + 4, 0x2a45, 0);
-        draw_number(ctx, 0x148, y + 5, value);
-    };
-    sprites::draw_clipped(ctx, 0x12a, 0x223, 0x29b8, 0);
-    let d = PANEL_COUNTER_D.get(ctx);
-    if d != 0 {
-        line(ctx, 0x224, 0x2a46, d);
-        return;
-    }
-    let a = PANEL_COUNTER_A.get(ctx);
-    if a != 0 {
-        line(ctx, 0x224, 0x2a43, a);
-    }
-    let b = PANEL_COUNTER_B.get(ctx);
-    if b != 0 {
-        line(ctx, 0x23e, 0x2a44, b);
-        return;
-    }
-    let c = PANEL_COUNTER_C.get(ctx);
-    if c != 0 {
-        line(ctx, 0x23e, 0x2a42, c);
     }
 }
 

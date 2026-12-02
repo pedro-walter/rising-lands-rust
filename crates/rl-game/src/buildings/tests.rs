@@ -175,37 +175,3 @@ fn extent_depends_on_the_type() {
     rec(0).set_kind(&mut ctx, 0x13);
     assert_eq!(extent(&mut ctx, 0), 16);
 }
-
-#[test]
-fn construction_claims_by_progress() {
-    use crate::layout::buildings::Building;
-    use crate::layout::map::TILE_CLASS_PTR;
-    let mut b = FlatBackend::default();
-    let mut ctx = b.ctx();
-    TILE_CLASS_PTR.set(&mut ctx, 0x60_0000);
-    let class = |ctx: &Ctx, t: u32| ctx.rd8(0x60_0000 + t);
-    let site = Building::at(1);
-    site.set_kind(&mut ctx, 0xa);
-    site.set_tile(&mut ctx, 0x0505);
-    ctx.wr16(site.addr + 0x84, 0x50);
-    super::construction::claim_site(&mut ctx, 1);
-    assert_eq!((class(&ctx, 0x0506), class(&ctx, 0x0605), class(&ctx, 0x0607)), (0x3b, 0x40, 0));
-    // Past the last threshold only the fixed tile is claimed.
-    site.set_tile(&mut ctx, 0x1010);
-    ctx.wr16(site.addr + 0x84, 0xc0);
-    super::construction::claim_site(&mut ctx, 1);
-    assert_eq!((class(&ctx, 0x1011), class(&ctx, 0x1110), class(&ctx, 0x1111)), (0x3b, 0, 0));
-}
-
-#[test]
-fn a_site_off_the_map_is_rejected_whole() {
-    use crate::layout::buildings::{BuildingFootprint, SITE_GRID, SITE_OK};
-    let mut b = FlatBackend::default();
-    let mut ctx = b.ctx();
-    let f = BuildingFootprint::at(1);
-    f.set_width(&mut ctx, 3);
-    f.set_height(&mut ctx, 3);
-    ctx.wr8(SITE_GRID + 4, 0x55);
-    assert_eq!(super::placement::check_site(&mut ctx, 1, 0x0500, 2), SITE_GRID & !0xff);
-    assert_eq!((SITE_OK.get(&ctx), ctx.rd8(SITE_GRID + 4)), (0, 0));
-}

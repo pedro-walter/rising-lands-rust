@@ -1,6 +1,7 @@
 //! Host implementations of the Win32 imports used by RISING.EXE.
 
 use crate::{com, machine::*};
+use rl_host::ini::parse_int_prefix;
 use rl_host::win32::Win32;
 use unicorn_engine::RegisterX86;
 
@@ -383,7 +384,10 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
                 let esp = uc.reg_read(unicorn_engine::RegisterX86::ESP).unwrap_or(0) as u32;
                 eprintln!("[ini] {app}.{key} = {:?} (from {:#x})", profile_value(uc, &file, &app, &key), rd32(uc, esp));
             }
-            uc.get_data_mut().win32().get_private_profile_int(&app, &key, a[2], &file)
+            match profile_value(uc, &file, &app, &key) {
+                Some(v) => parse_int_prefix(&v).unwrap_or(a[2] as i32) as u32,
+                None => a[2],
+            }
         }
         "GetPrivateProfileStringA" => {
             let (app, key, file) = (rd_cstr(uc, a[0]), rd_cstr(uc, a[1]), rd_cstr(uc, a[5]));

@@ -3,12 +3,10 @@
 
 use crate::groups;
 use crate::layout::buildings::{
-    BUILDING_TABLE_4DD6E8, BUILDING_TYPE_ENABLED, Building, CLAN_BUILDING, EXTENT_ADJUST, TYPE_8_LIMIT, TYPE_10_TABLE,
-    TYPE_11_TABLE,
+    BUILDING_TABLE_4DD6E8, BUILDING_TYPE_ENABLED, Building, CLAN_BUILDING, TYPE_10_TABLE, TYPE_11_TABLE,
 };
 use crate::misc;
 use crate::port::{Ctx, Mem, Regs, port};
-use crate::units;
 use crate::units::records::kind_pair_flag;
 
 /// The INI file read by `0x418b97` (the path of the main INI: a name in the data segment).
@@ -182,117 +180,5 @@ pub fn rebuild_group_list(ctx: &mut Ctx, clan: u8, kind: u8) {
             groups::add(ctx, list, 4, 5);
         }
         _ => {}
-    }
-}
-
-/// The keys of the per-type values read by `0x418c70` (`TMPSCONSTRUCTION`, `COUTPATATE`,
-/// `COUTROCHE`), their defaults and where in the type record they go, then the key of the
-/// display name.
-const TYPE_INI_INTS: [(u32, u32, u32); 3] = [(0x49426a, 300, 0x0), (0x49427b, 5, 0x8), (0x494286, 5, 0xa)];
-const TYPE_INI_NAME_KEY: u32 = 0x494290;
-/// The `DIVERS` values read by `0x418c70`: section, key, default and the word they go to, in the
-/// order they are read (`VEGETREPOUSSE`, `COUTNOVAPATATE`, `COUTNOVAROCHE`, `DEBITTOTALNOVA`,
-/// `FRAMENOVA`, `TEMPSPROPOSITION`, `TEMPSTRANSACTION`, `DELAYRECHARGECANON`,
-/// `DELAYRECHARGECATAPULTE`, `RAYONTOURELLEENGIN`, `RAYONTOURELLEBATIMENT`). Each key has its own
-/// copy of the section name.
-const MISC_INI_INTS: [(u32, u32, u32, u32); 11] = [
-    (0x4942a3, 0x494295, 0x200, 0x4973ea),
-    (0x4942b9, 0x4942aa, 0x200, 0x495bf4),
-    (0x4942ce, 0x4942c0, 0x200, 0x495bf6),
-    (0x4942e4, 0x4942d5, 0x200, 0x495bf0),
-    (0x4942f5, 0x4942eb, 0x200, 0x495bf2),
-    (0x49430d, 0x4942fc, 100, 0x496f90),
-    (0x494325, 0x494314, 100, 0x496f92),
-    (0x49433f, 0x49432c, 0x1e, 0x495bfa),
-    (0x49435d, 0x494346, 0x1e, 0x495bfc),
-    (0x494377, 0x494364, 7, 0x495c00),
-    (0x494394, 0x49437e, 7, 0x495bfe),
-];
-
-/// Guest `0x418c70`: loads the building values of the INI. First the damage tables of types 0xb
-/// and 0xa ([`load_damage_table`]); then, for each of the 22 building types, its build time and
-/// its two costs (low words of `GetPrivateProfileInt`) and its display name, read over the
-/// section name in the type record (at most 29 characters, the section name being the default);
-/// then the eleven words of the `DIVERS` section ([`MISC_INI_INTS`]).
-#[port(0x418c70, abi = "", check = 0x9631_588b, clobbers = "eax, eflags")]
-pub fn load_ini(ctx: &mut Ctx) {
-    load_damage_table(ctx, 0xb);
-    load_damage_table(ctx, 0xa);
-    let file = ctx.host_cstr(INI_FILE);
-    for kind in 0..22u32 {
-        let name = SECTION_NAMES + kind * 0x34;
-        let rec = name - 0x13;
-        for (key, default, off) in TYPE_INI_INTS {
-            let (section, key) = (ctx.host_cstr(name), ctx.host_cstr(key));
-            let v = ctx.host().win32.get_private_profile_int(&section, &key, default, &file);
-            ctx.wr16(rec + 4 + off, v as u16);
-        }
-        let (section, key) = (ctx.host_cstr(name), ctx.host_cstr(TYPE_INI_NAME_KEY));
-        let (_, text) = ctx.host().win32.get_private_profile_string(&section, &key, &section, 0x1e, &file);
-        ctx.host_wr_bytes(name, &text);
-    }
-    for (section, key, default, dest) in MISC_INI_INTS {
-        let (section, key) = (ctx.host_cstr(section), ctx.host_cstr(key));
-        let v = ctx.host().win32.get_private_profile_int(&section, &key, default, &file);
-        ctx.wr16(dest, v as u16);
-    }
-}
-
-/// Guest `0x41f552`: whether building `id` can take unit `slot`, in AL (the rest of EAX is that
-/// of the last test, see below).
-///
-/// * Type 8: while its group list holds fewer entries than half [`TYPE_8_LIMIT`] plus one.
-/// * Type 0x13: a unit of type 9 whose word at +0x9a equals its stat word 4 (a full one), or any
-///   other unit whose word differs, needs room for one more entry; then the kind 1 entries are
-///   counted, those of type 9 that are full apart from the others. A full type 9 unit is taken
-///   while the full count is below [`super::extent`] of the building; any other unit while the
-///   other count is below [`EXTENT_ADJUST`].
-/// * Other types: room for one more entry ([`groups::has_room`], whose EAX is returned).
-#[port(0x41f552, abi = "eax=id:u16, edx=slot:u16, ebx=n:u16 -> eax", check = 0x5b64_a445, clobbers = "edx, eflags")]
-pub fn admits_unit(ctx: &mut Ctx, id: u16, slot: u16, n: u16) -> u32 {
-    let b = Building::at(id as u32);
-    let list = b.addr + 0xc;
-    let full = |ctx: &mut Ctx, slot: u16| {
-        let w = units::state::word_9a(ctx, slot);
-        w as u16 == units::records::stat_word_4(ctx, slot)
-    };
-    let is_9 = |ctx: &mut Ctx, slot: u16| units::kind(ctx, slot).0 & 0xff == 9;
-    match b.kind(ctx) {
-        8 => {
-            let len = groups::len_reg(ctx, list) as u16;
-            let half = TYPE_8_LIMIT.get(ctx) as u32 / 2 + 1;
-            ((len as u32) < half) as u32
-        }
-        0x13 => {
-            // (the word at +0x9a is read before the kind; the kind only when the unit is full)
-            if full(ctx, slot) && !is_9(ctx, slot) {
-                return 0;
-            }
-            let ebx = units::state::word_9a(ctx, slot) as u16;
-            let room = groups::has_room(ctx, list, 1, ebx);
-            if room & 0xff == 0 {
-                return room & !0xff;
-            }
-            let len = groups::len_reg(ctx, list) as u16;
-            let (mut others, mut full_9s) = (0u16, 0u16);
-            for i in 0..len {
-                if groups::kind_at(ctx, list, i) & 0xff != 1 {
-                    continue;
-                }
-                let unit = groups::value_at(ctx, list, i) as u16;
-                if is_9(ctx, unit) && full(ctx, unit) {
-                    full_9s = full_9s.wrapping_add(1);
-                } else {
-                    others = others.wrapping_add(1);
-                }
-            }
-            let (count, limit) = if is_9(ctx, slot) && full(ctx, slot) {
-                (full_9s, super::extent(ctx, id))
-            } else {
-                (others, EXTENT_ADJUST.get(ctx))
-            };
-            ((count as u32) < limit as u32) as u32
-        }
-        _ => groups::has_room(ctx, list, 1, n),
     }
 }

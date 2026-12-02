@@ -130,16 +130,6 @@ view! {
 pub const CLAN_BUILDING: Array<u16> = Array::new(0x495be0, 4);
 /// A byte subtracted from the extent of type `0x13` by `0x41f3ed`.
 pub const EXTENT_ADJUST: Global<u8> = Global::new(0x495be8);
-/// A byte after [`EXTENT_ADJUST`]: a type 8 building admits units while its group list holds
-/// fewer than half of it plus one (`0x41f552`). Role *unverified*.
-pub const TYPE_8_LIMIT: Global<u8> = Global::new(0x495be9);
-/// Range in tiles at which a turret sees units (`RAYONTOURELLEENGIN` of the INI, `0x418c70`;
-/// compared squared by `0x423fb9`).
-pub const TURRET_RANGE_UNITS: Global<u16> = Global::new(0x495c00);
-/// Whether the last site checked by `0x41fc40` is fit to build on (1) or not (0).
-pub const SITE_OK: Global<u8> = Global::new(0x4e05b8);
-/// One byte per tile of the last site checked by `0x41fc40`, row by row: 1 fit, 0 not.
-pub const SITE_GRID: u32 = 0x4e05b9;
 /// The divisor of [`Building::amount`] percentages (`0x423e65`).
 pub const BUILD_UNIT: Global<u16> = Global::new(0x495bf0);
 /// A flag byte of the game loop; bit 0 stops the charge of some building types (`0x420d3a`).
