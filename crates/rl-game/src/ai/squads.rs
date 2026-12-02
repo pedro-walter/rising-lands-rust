@@ -222,3 +222,14 @@ pub fn free(ctx: &mut Ctx, clan: u32, squad: i32) {
         cur = Squad::from_addr(squad_addr(cur as u32)).next(ctx);
     }
 }
+
+/// Guest `0x483286`: takes unit `slot` out of the first squad of `clan` (its head in
+/// [`SQUAD_HEADS`]). With no squad (head -1) it returns `0x1a1a0010` and does nothing.
+#[port(0x483286, abi = "eax=clan:u32, edx=slot:u16 -> eax", check = 0x00db_864a, clobbers = "edx, eflags")]
+pub fn remove_from_clan_head(ctx: &mut Ctx, clan: u32, slot: u16) -> u32 {
+    let head = ctx.rd32(SQUAD_HEADS.addr.wrapping_add(clan.wrapping_mul(0x60)));
+    if head as i32 == -1 {
+        return 0x1a1a_0010;
+    }
+    remove_unit(ctx, head, slot)
+}

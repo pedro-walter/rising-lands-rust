@@ -470,3 +470,14 @@ pub fn free_record_ptrs(ctx: &mut Ctx) {
         crate::memory::free_locked(ctx, p);
     }
 }
+
+/// Guest `0x45f32b`: allocates the five record blocks of 0x10 bytes into [`RECORD_PTRS`] and
+/// writes their sizes at `RECORD_PTRS + 0x14`. The counterpart of [`free_record_ptrs`].
+#[port(0x45f32b, abi = "", check = 0x959b_a940, clobbers = "eax, eflags")]
+pub fn alloc_record_ptrs(ctx: &mut Ctx) {
+    for k in 0..5 {
+        ctx.wr32(RECORD_PTRS + 0x14 + k * 4, 0x10);
+        let p = crate::memory::alloc_locked(ctx, 0x10);
+        ctx.wr32(RECORD_PTRS + k * 4, p);
+    }
+}

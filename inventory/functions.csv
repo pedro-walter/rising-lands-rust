@@ -752,7 +752,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x45ec9f,game,53,0x45ec9f-0x45ecd4,16,1,1,0x42c3b0 0x46d0e5,,0,,eax,0,eax,,0x4e2458,,,todo,,,,
 0x45ecd4,game,74,0x45ecd4-0x45ed1e,18,0,6,,,0,,"eax, edx, ebx, ecx, stack0, stack1",8,eax edx ebx,,0x4e2458,,,verified,P3-005,misc_set_record,misc::small::set_record,stores five words in an indexed record
 0x45edc0,game,1387,0x45edc0-0x45f32b,175,23,1,0x41a4b6 0x41a860 0x41b663 0x41b673 0x41dde0 0x41eddf 0x422d9f 0x4242cc 0x4266e1 0x4283e2 0x444533 0x4611e5 0x461bea 0x461ce5 0x4622a9 0x46249d 0x462c65 0x462d89 0x4637e0 0x4663d6 0x4682bb 0x46d927 0x47268b 0x4726f7 0x472769 0x47312c 0x473194 0x473212 0x473290 0x473324 0x4733b8 0x47348a 0x4737e9 0x473a07 0x473bbc 0x473cc5 0x473d2c 0x473dbf 0x473e6e 0x473f4b 0x474067 0x4740c2 0x4741cd 0x4742dc,,0,,eax,0,eax,,0x4e2458 0x508041,,,todo,,,,
-0x45f32b,game,39,0x45f32b-0x45f352,17,1,1,0x467ea6,,0,,-,0,eax,,,0x4e2454 0x4e2468,,todo,,,,
+0x45f32b,game,39,0x45f32b-0x45f352,17,1,1,0x467ea6,,0,,-,0,eax,,,0x4e2454 0x4e2468,,ported,P3-HL-S12,sprites_alloc_record_ptrs,sprites::alloc_record_ptrs,difftest passes (9 fixtures); lockstep coverage not run
 0x45f352,game,24,0x45f352-0x45f36a,12,1,1,0x467ecb,,0,,-,0,eax,,0x4e2458,,,ported,P3-HL-S09,sprites_free_record_ptrs,sprites::free_record_ptrs,"unverified: no fixtures (no standard scenario reaches it)"
 0x45f36a,game,84,0x45f36a-0x45f3be,33,1,0,0x467ea6 0x467ecb,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4e2458 0x4e246c,0x4e2458 0x4e246c,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x45f3c0,game,84,0x45f3c0-0x45f414,16,18,0,0x48c97b 0x48d39f,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4948c4,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -1562,7 +1562,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x482f34,game,220,0x482f34-0x48300a 0x483a34-0x483a3a,46,1,1,0x4832b1,,0,,"eax, edx",0,eax edx,,0x4e19a0 0x51a9e0 0x51b664 0x51b848,0x51b844 0x51b848,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48300a,game,411,0x48300a-0x4831a5,74,2,1,0x4832b1 0x487508 0x487570,,0,,"eax, edx -> eax",0,edx,,0x4989f9 0x4e19a0 0x51a9e0 0x51b664 0x51b848,0x51b844 0x51b848,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4831a5,game,231,0x4831a5-0x483286 0x483a34-0x483a3a,50,1,1,0x4832b1,,0,,"eax, edx -> eax",0,edx,,0x4e19a0 0x51a9e0 0x51b664 0x51b848,0x51b844 0x51b848,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x483286,game,43,0x483286-0x4832b1,14,1,4,0x4832b1,,0,,"eax, edx",0,eax edx,,0x51b664,,,todo,,,,
+0x483286,game,43,0x483286-0x4832b1,14,1,4,0x4832b1,,0,,"eax, edx",0,eax edx,,0x51b664,,,ported,P3-HL-S12,ai_remove_from_clan_head,ai::squads::remove_from_clan_head,difftest passes (64 fixtures); lockstep coverage not run
 0x4832b1,game,167,0x4832b1-0x483358,36,0,13,,,0,,"eax, edx -> eax",0,edx,,0x4e19a0 0x51a9e0,,ai,verified,P3-010,ai_squad_remove_unit,ai::squads::remove_unit,"takes a unit out of a squad; 0, 0x1a1a0010 or 0x1a1a0012 when not a member"
 0x483358,game,502,0x483358-0x48354e,97,1,3,0x4832b1 0x483790,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x4988c0 0x4988c4 0x4e19a0 0x51a9e0 0x51b664,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48354e,game,147,0x48354e-0x4835e1,33,2,1,0x483358,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x51a9e0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
