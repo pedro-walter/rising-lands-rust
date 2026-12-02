@@ -207,3 +207,13 @@ mod tests {
         free_players(&mut ctx);
     }
 }
+
+/// Guest `0x46d6a3`: allocates the live player table and its saved copy (0x64 bytes each) into
+/// [`PLAYERS_PTR`] and [`SAVED_PLAYERS_PTR`]. The counterpart of [`free_players`].
+#[port(0x46d6a3, abi = "", check = 0x7290_7fbd, clobbers = "eax, eflags")]
+pub fn alloc_players(ctx: &mut Ctx) {
+    let live = crate::memory::alloc_locked(ctx, 0x64);
+    PLAYERS_PTR.set(ctx, live);
+    let saved = crate::memory::alloc_locked(ctx, 0x64);
+    SAVED_PLAYERS_PTR.set(ctx, saved);
+}

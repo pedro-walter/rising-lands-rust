@@ -599,3 +599,16 @@ mod tests {
         assert_eq!(b.notices.messages, [("Ptr NULL".to_string(), "free".to_string())]);
     }
 }
+
+/// The block handle slot freed by `0x48c18d`, and the text its failure message shows (not yet named).
+const SLOT_52222C: u32 = 0x0052_222c;
+const SLOT_52222C_TEXT: u32 = 0x0049_54e8;
+
+/// Guest `0x48c18d`: if the handle at `0x52222c` is set, frees it with [`free_global`] and the text
+/// at `0x4954e8`.
+#[port(0x48c18d, abi = "", check = 0x693e_fe9b, clobbers = "eax, eflags")]
+pub fn free_slot_52222c(ctx: &mut Ctx) {
+    if ctx.rd32(SLOT_52222C) != 0 {
+        free_global(ctx, SLOT_52222C, SLOT_52222C_TEXT);
+    }
+}

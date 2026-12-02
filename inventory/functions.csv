@@ -1021,7 +1021,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x46d600,game,40,0x46d600-0x46d628,13,0,1,,,0,,"eax, edx",0,eax edx,,0x508044,0x508044,players,verified,P3-007,players_count_hostile_act,players::count_hostile_act,counts a hostile act of one clan against another
 0x46d628,game,1,0x46d628-0x46d629,7,0,1,,,0,,-,0,,,,,players,verified,P3-007,players_nothing,players::stub,empty stub
 0x46d629,game,122,0x46d629-0x46d6a3,33,2,1,0x475118,,0,,-,0,eax,,0x508044 0x508f7c,0x508044,players,verified,P3-007,players_quiet_grudges,players::quiet_grudges,"every 2000 ticks, grudge for clan pairs without hostile acts"
-0x46d6a3,game,31,0x46d6a3-0x46d6c2,9,1,1,0x467ea6,,0,,-,0,eax,,,0x5080a8 0x5080ac,,todo,,,,
+0x46d6a3,game,31,0x46d6a3-0x46d6c2,9,1,1,0x467ea6,,0,,-,0,eax,,,0x5080a8 0x5080ac,,ported,P3-HL-S10,players_alloc,players::alloc_players,difftest passes (9 fixtures); lockstep coverage not run
 0x46d6c2,game,20,0x46d6c2-0x46d6d6,9,1,1,0x467ecb,,0,,-,0,eax,import,0x5080a8 0x5080ac,,,ported,P3-HL-S06,players_free,players::free_players,unverified: no standard scenario reaches the shutdown players free
 0x46d6d6,game,28,0x46d6d6-0x46d6f2,10,0,1,,,0,,"eax, edx",0,eax edx,,0x5080a8,,players,ported,P3-007,players_set_net_id,players::set_net_id,unverified: no scenario reaches it; stores the multiplayer id of a clan
 0x46d6f2,game,26,0x46d6f2-0x46d70c,9,0,0,,,0,,eax -> eax,0,,no-known-caller,0x5080a8,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -1817,7 +1817,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48c137,game,10,0x48c137-0x48c141,8,1,1,0x48c05e,,0,,"eax, edx, ecx -> ecx",0,eax edx,,,,,todo,,,,
 0x48c141,game,43,0x48c141-0x48c16c,17,1,1,0x48c03e,,0,,"eax, edx -> eax",0,edx,,0x52222c,,,todo,,,,
 0x48c16c,game,33,0x48c16c-0x48c18d,8,1,1,0x48c204,,0,,-> eax,0,,,0x4954b0,0x52222c,,todo,,,,
-0x48c18d,game,27,0x48c18d-0x48c1a8,10,1,1,0x48c27f,,0,,-,0,eax,,0x4954e8 0x52222c,,,todo,,,,
+0x48c18d,game,27,0x48c18d-0x48c1a8,10,1,1,0x48c27f,,0,,-,0,eax,,0x4954e8 0x52222c,,,ported,P3-HL-S10,crt_free_slot_52222c,crt::io::free_slot_52222c,difftest passes (9 fixtures); lockstep coverage not run
 0x48c1a8,game,90,0x48c1a8-0x48c202,27,0,1,,0x48c1cd:?=? 0x48c1f7:?=?,0,,"eax, edx, ebx",0,eax edx ebx,unknown-callee,,,sound,ported,P3-011,sound_fill_buffer,sound::fill_buffer,"unverified: no standard-scenario calls; Lock, copy n bytes into part 1, Unlock a DirectSound buffer"
 0x48c204,game,61,0x48c204-0x48c241,15,0,5,,,0,GlobalAlloc MessageBoxA,"eax, edx -> eax",0,edx,import,0x495530 0x4e27e8 0x522230 0x5231c0 0x5232b0,0x522230,sound,verified,P3-011,sound_alloc_global,sound::alloc_global,"GlobalAlloc(0, size), counted in 0x522230; message box with the text on failure"
 0x48c241,game,62,0x48c241-0x48c27f,16,0,0,,,0,GlobalAlloc MessageBoxA,"eax, edx, ebx -> eax",0,edx ebx,import no-known-caller,0x495531 0x4e27e8 0x522230 0x5231c0 0x5232b0,0x522230,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -1871,7 +1871,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48d5ce,crt,35,0x48d5ce-0x48d5f1,14,23,3,0x48fee7 0x48ff4a,,1,,-,0,eax edi ebp,,0x499048,,,verified,P3-CRT-x87,crt_acos,crt::x87::acos,"acos of ST(0): pi/2 - atan2(x, sqrt(1 - x*x)); domain error through 0x48ff4a"
 0x48d5f1,crt,12,0x48d5f1-0x48d5fd,8,24,0,0x48d5ce,,1,,stack0 -> eax,8,edi ebp,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48d5fd,crt,156,0x48d5fd-0x48d699,52,15,2,0x48cfeb 0x48d1c6 0x48d33d 0x48d377 0x48d74b 0x48e694,,0,,"eax, esi, edi",0,eax,,0x522234,0x522234,,todo,,,,
-0x48d699,crt,36,0x48d699-0x48d6bd,12,2,2,0x48d7f4,,0,,-,0,eax,,0x522234,0x522234 0x522238,,todo,,,,
+0x48d699,crt,36,0x48d699-0x48d6bd,12,2,2,0x48d7f4,,0,,-,0,eax,,0x522234,0x522234 0x522238,,ported,P3-HL-S10,crt_free_single_head,crt::heap::free_single_head,difftest passes (9 fixtures); lockstep coverage not run
 0x48d6bd,crt,65,0x48d6bd-0x48d6fe,23,0,0,,,0,,eax -> eax,0,,no-known-caller,0x499054 0x522234 0x522238,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48d6fe,crt,77,0x48d6fe-0x48d74b,21,2,5,0x48d78d,,0,,eax -> eax,0,,,0x522234 0x522238,,,todo,,,,
 0x48d74b,crt,66,0x48d74b-0x48d78d,21,1,1,0x48d4c0,,0,,-,0,eax,,0x4955ce 0x522234,0x522238,,todo,,,,

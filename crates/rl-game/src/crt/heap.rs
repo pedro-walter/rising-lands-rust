@@ -324,6 +324,22 @@ pub fn free_list(ctx: &mut Ctx) {
     }
 }
 
+/// The first block of the list at `0x522234`, and the two words after it, cleared by `0x48d699`
+/// (not yet named).
+const SINGLE_HEAD: u32 = 0x0052_2234;
+const SINGLE_HEAD_TAIL: u32 = 0x0052_2238;
+
+/// Guest `0x48d699`: frees the block at `0x522234` (if any) and clears that word and `0x522238`.
+#[port(0x48d699, abi = "", check = 0x4f46_5e7c, clobbers = "eax, eflags")]
+pub fn free_single_head(ctx: &mut Ctx) {
+    let p = ctx.rd32(SINGLE_HEAD);
+    if p != 0 {
+        free(ctx, p);
+        ctx.wr32(SINGLE_HEAD_TAIL, 0);
+        ctx.wr32(SINGLE_HEAD, 0);
+    }
+}
+
 #[port(0x48d7f4, abi = "eax=ptr:u32", check = 0xabdf_8ab6, clobbers = "eax, eflags")]
 pub fn free(ctx: &mut Ctx, ptr: u32) {
     if ptr == 0 {
