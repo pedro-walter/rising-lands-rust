@@ -657,3 +657,19 @@ pub fn cd_close(ctx: &mut Ctx) {
         CD_OPEN.set(ctx, 0);
     }
 }
+
+/// The music channel's handle slot (`sound_music_channel + 0x2c`), freed by `0x489f76`, and the
+/// text its failure message shows (not yet named).
+const MUSIC_HANDLE_SLOT: u32 = 0x0052_1fc0;
+const MUSIC_HANDLE_TEXT: u32 = 0x0049_535c;
+/// The word at `0x521f8c` cleared after the free (not yet named). `sound_music_on` is [`MUSIC_ON`].
+const MUSIC_WORD_521F8C: u32 = 0x0052_1f8c;
+
+/// Guest `0x489f76`: frees the music channel's handle slot, then clears `sound_music_on` and
+/// `0x521f8c`.
+#[port(0x489f76, abi = "", check = 0xa65b_1e31, clobbers = "eax, eflags")]
+pub fn free_music_handle(ctx: &mut Ctx) {
+    crate::crt::io::free_global(ctx, MUSIC_HANDLE_SLOT, MUSIC_HANDLE_TEXT);
+    MUSIC_ON.set(ctx, 0);
+    ctx.wr32(MUSIC_WORD_521F8C, 0);
+}
