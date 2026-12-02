@@ -22,7 +22,7 @@ mod tests;
 
 /// Guest `0x4846a7`: sets `clan`'s phase ([`AiClan::phase`]) and the value [`AI_PHASE_A`] holds
 /// for it.
-#[port(0x4846a7, abi = "eax=clan:u32, edx=phase:i8", check = 0x1c8e_e3be, clobbers = "eax, eflags")]
+#[port(0x4846a7, abi = "eax=clan:u32, edx=phase:i8", check = 0x1c8e_e3be, clobbers = "eax, edx, eflags")]
 pub fn set_phase_a(ctx: &mut Ctx, clan: u32, phase: i8) {
     let p = phase as i32;
     let r = AiClan::at(clan);
@@ -44,7 +44,7 @@ pub fn d6c(ctx: &mut Ctx, clan: u32) -> u32 {
 }
 
 /// Guest `0x48569a`: loads `clan`'s [`AiClanB`] values for `phase` from the phase tables.
-#[port(0x48569a, abi = "eax=clan:u32, edx=phase:i8", check = 0x343e_09f6, clobbers = "eax, eflags")]
+#[port(0x48569a, abi = "eax=clan:u32, edx=phase:i8", check = 0x343e_09f6, clobbers = "eax, edx, eflags")]
 pub fn set_phase_b(ctx: &mut Ctx, clan: u32, phase: i8) {
     let p = phase as i32 as u32;
     let r = AiClanB::at(clan);
