@@ -69,6 +69,10 @@ pub trait Win32 {
         size: u32,
         file: &str,
     ) -> (u32, Vec<u8>);
+    /// `GetPrivateProfileIntA(app, key, default, file)`: the leading integer of the value of `key`
+    /// in section `app` of `file` ([`crate::ini::parse_int_prefix`]), or `default` when there is
+    /// none or it does not start with a number.
+    fn get_private_profile_int(&mut self, app: &str, key: &str, default: u32, file: &str) -> u32;
     /// `SetErrorMode(mode)`: the previous mode.
     fn set_error_mode(&mut self, mode: u32) -> u32;
     /// `LoadLibraryA(name)`: a module handle, 0 on failure.
@@ -340,6 +344,13 @@ impl Win32 for Imports<'_> {
     ) -> (u32, Vec<u8>) {
         let v = self.ini.value(self.vfs, file, app, key).unwrap_or_else(|| default.to_string());
         c_string(&v, size as usize)
+    }
+
+    fn get_private_profile_int(&mut self, app: &str, key: &str, default: u32, file: &str) -> u32 {
+        match self.ini.value(self.vfs, file, app, key) {
+            Some(v) => crate::ini::parse_int_prefix(&v).map_or(default, |n| n as u32),
+            None => default,
+        }
     }
 
     fn set_error_mode(&mut self, _mode: u32) -> u32 {

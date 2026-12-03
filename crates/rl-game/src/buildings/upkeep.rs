@@ -1,10 +1,12 @@
 //! Food paid for the units a building trains or heals (P3-014). Both routines take a unit
 //! type's stat words and charge one food from the building's owner.
 
+use crate::buildings::roster;
 use crate::economy::stock;
-use crate::layout::buildings::{Building, PAID_WORDS, UNAFFORDED_A, UNAFFORDED_B};
-use crate::layout::economy::{FOOD, Storage};
+use crate::layout::buildings::{Building, CLAN_BUILDING, PAID_WORDS, UNAFFORDED_A, UNAFFORDED_B};
+use crate::layout::economy::{FOOD, STONE, Storage};
 use crate::port::{Ctx, Mem, port};
+use crate::sections;
 use crate::units;
 use crate::units::records::stat_words_out;
 
@@ -21,7 +23,7 @@ fn stat_word_1(ctx: &mut Ctx, slot: u16) -> u16 {
 /// After taking one food: the fill level of the owner's storage, in sevenths of the capacity of
 /// one storage, from the food and stone above the theft floor shared by the storages
 /// (`storage + 4`). A clan without storage keeps its level.
-fn refresh_fill(ctx: &mut Ctx, owner: u8) {
+pub(crate) fn refresh_fill(ctx: &mut Ctx, owner: u8) {
     let s = Storage::at(owner as u32);
     let count = s.count(ctx);
     if count == 0 {
@@ -89,4 +91,82 @@ pub fn pay_food_for_unit(ctx: &mut Ctx, id: u16, slot: u16) {
     }
     stock::take(ctx, FOOD as u8, 1, owner as u16);
     refresh_fill(ctx, owner);
+}
+
+/// Guest `0x41cde0`: for every building in use (state byte nonzero), in id order: a storage
+/// (type 3) of clan 0 to 3 whose clan has storages gets its clan's fill level refreshed
+/// ([`refresh_fill`]); then the group list of the building's owner and type is rebuilt
+/// ([`roster::rebuild_group_list`], which ignores owners above 3).
+#[port(0x41cde0, abi = "", check = 0x1862_8ddb, clobbers = "eax, eflags")]
+pub fn refresh_all(ctx: &mut Ctx) {
+    for id in 0..1000u32 {
+        let b = Building::at(id);
+        if b.state(ctx) == 0 {
+            continue;
+        }
+        if b.kind(ctx) == 3 {
+            let owner = b.owner(ctx);
+            if owner < 4 {
+                refresh_fill(ctx, owner);
+            }
+        }
+        let (owner, kind) = (b.owner(ctx), b.kind(ctx));
+        roster::rebuild_group_list(ctx, owner, kind);
+    }
+}
+
+/// Guest `0x422d9f`: starts section `section` in the building of `clan` ([`CLAN_BUILDING`])
+/// unless it is already busy (+0x74): takes the section's food cost, then its stone cost
+/// ([`sections::costs`]), refreshing the storage fill level after each, and marks the building
+/// busy (+0x74 = 1, state 4, progress 1, tag = `section`).
+#[port(0x422d9f, abi = "eax=clan:u8, edx=section:u8", check = 0xd7cb_fe5e, clobbers = "eax, edx, eflags")]
+pub fn start_section(ctx: &mut Ctx, clan: u8, section: u8) {
+    let b = Building::at(CLAN_BUILDING.get(ctx, clan as u32) as u32);
+    if b.training_active(ctx) != 0 {
+        return;
+    }
+    let (food, stone) = ctx.with_stack(0x10, |ctx, base| {
+        sections::costs(ctx, section, base + 8, base, base + 4);
+        (ctx.rd16(base + 8), ctx.rd16(base))
+    });
+    stock::take(ctx, FOOD as u8, food, clan as u16);
+    refresh_fill(ctx, clan);
+    stock::take(ctx, STONE as u8, stone, clan as u16);
+    refresh_fill(ctx, clan);
+    b.set_training_active(ctx, 1);
+    b.set_state(ctx, 4);
+    b.set_training_progress(ctx, 1);
+    b.set_tag(ctx, section);
+}
+
+/// Guest `0x423f9d`: the progress (+0x8c) of building `id` divided by the length of what it is
+/// making: for types 1, 2, 5, 0xd, 0xf, 0x10 and 0x14 the stat word 0 of unit type `k`; for type
+/// 6 the learning time of section `k`; for type 0xe the stat word 4 of the unit at +0x88; for
+/// type 0x12 the latter when its queue byte (+0x7a) is set, else the former. Other types and id
+/// 0xffff give 0. A zero length is a divide error in the original; here it panics.
+#[port(0x423f9d, abi = "eax=id:u16, edx=k:u8 -> eax", check = 0xbe92_a6ec, clobbers = "edx, eflags")]
+pub fn progress_steps(ctx: &mut Ctx, id: u16, k: u8) -> u32 {
+    if id == 0xffff {
+        return 0;
+    }
+    let b = Building::at(id as u32);
+    let of_target = |ctx: &mut Ctx| {
+        let progress = b.training_progress(ctx);
+        let target = b.target2(ctx);
+        (progress, units::records::stat_word_4(ctx, target))
+    };
+    let (progress, len) = match b.kind(ctx) {
+        1 | 2 | 5 | 0xd | 0xf | 0x10 | 0x14 => (b.training_progress(ctx), units::records::stat_word_0(ctx, k)),
+        6 => (b.training_progress(ctx), sections::learning(ctx, k)),
+        0xe => of_target(ctx),
+        0x12 => {
+            if b.queue(ctx) != 0 {
+                of_target(ctx)
+            } else {
+                (b.training_progress(ctx), units::records::stat_word_0(ctx, k))
+            }
+        }
+        _ => return 0,
+    };
+    progress.checked_div(len as u32).expect("divide error (as the original)")
 }

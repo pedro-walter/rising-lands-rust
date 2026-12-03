@@ -222,3 +222,38 @@ fn occupied_centre_and_tile_sprite() {
     ctx.wr8(0x65_0000 + 0x114 + 1, 0x1);
     assert_eq!(tile_sprite(&mut ctx, 3, 1), 0x0102 + 0x303);
 }
+
+#[test]
+fn footprint_neighbours_are_found_around_a_tile() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    footprint(&mut ctx, 0, 2, 2);
+    building(&mut ctx, 1, 0, 0x0505);
+    // The sequence bytes of type 0 (all four footprint tiles count).
+    for i in 0..4 {
+        ctx.wr8(0x495c04 + i, 1);
+    }
+    assert_eq!(touches_footprint(&mut ctx, 1, 0x0407), 1);
+    // 0x0506 is one row down, one column left; the stale frame words read as zero here.
+    assert_eq!(footprint_neighbour(&mut ctx, 1, 0x0407) & 0xffff, 0x0506);
+    assert_eq!(touches_footprint(&mut ctx, 1, 0x0909), 0);
+    assert_eq!(footprint_neighbour(&mut ctx, 1, 0x0909), 0xffff);
+    ctx.wr8(0x495c04 + 1, 0);
+    // Without footprint index 1, the first match around 0x0506 is the tile to its left.
+    assert_eq!(footprint_neighbour(&mut ctx, 1, 0x0506) & 0xffff, 0x0505);
+}
+
+#[test]
+fn corner_block_needs_unflagged_tiles_and_a_sequence_byte() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    building(&mut ctx, 1, 0, 0x0505);
+    assert_eq!(corner_block_free(&mut ctx, 1, 0x0303) & 0xff, 0);
+    ctx.wr8(0x495c04 + 0x0303, 7);
+    // AL 1, above it the bits the sequence routine keeps of its index.
+    assert_eq!(corner_block_free(&mut ctx, 1, 0x0303), 0x301);
+    ctx.wr8(FLAGS + 0x0202, 1);
+    assert_eq!(corner_block_free(&mut ctx, 1, 0x0303), 0);
+}
