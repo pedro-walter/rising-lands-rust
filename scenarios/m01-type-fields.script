@@ -1,0 +1,29 @@
+# Mission 1: the building state-setup function (0x45dbd0) run through the debug console (`call`) on
+# a free building slot (record 0x49a48c, zero, so the default table path runs). The handler is picked
+# by the byte at record+0x42 (through the jump table at 0x45dbb0), not by edx, so each type is poked
+# there and passed in edx too. Types 0-7 each get their own tick; type 3 (its call to
+# buildings_type_fields, 0x41aace, when no training is active) is what the stack-residue question needs.
+args --skip-intro
+ticks 1100
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+1000t:dbg:poke 49a4ce 0 1
+1005t:dbg:call 45dbd0 49a48c 0 0
+1010t:dbg:poke 49a4ce 1 1
+1015t:dbg:call 45dbd0 49a48c 1 0
+1020t:dbg:poke 49a4ce 2 1
+1025t:dbg:call 45dbd0 49a48c 2 0
+1030t:dbg:poke 49a4ce 3 1
+1035t:dbg:call 45dbd0 49a48c 3 0
+1040t:dbg:poke 49a4ce 4 1
+1045t:dbg:call 45dbd0 49a48c 4 0
+1050t:dbg:poke 49a4ce 5 1
+1055t:dbg:call 45dbd0 49a48c 5 0
+1060t:dbg:poke 49a4ce 6 1
+1065t:dbg:call 45dbd0 49a48c 6 0
+1070t:dbg:poke 49a4ce 7 1
+1075t:dbg:call 45dbd0 49a48c 7 0
