@@ -383,3 +383,5 @@ addr,size,name,type,notes,source,refs
 0x4e17ac,1,info_panel_on,u8,0x417698 draws the info panel 0x4408b7 while set; only the game start (0x429278) writes it (to 0),P3-024,
 0x496ac4,2,gauge_building,u16,"building the panel progress gauge shows (0x401cc6); 0xffff: the viewing clan's slot building; role unverified",P3-025,
 0x497285,1,gauge_by_minimap,u8,"nonzero: the panel progress gauge (0x401cc6) is placed by the minimap position; role unverified",P3-025,
+0x4e1780,4,credits_stream,u32,"stream record of CREDITS.FLC opened by 0x43ec48, freed by 0x43ecf0",P3-026,
+0x496d4a,2,slot_highlight,u16,"entry of default_table drawn highlighted by 0x416f29; role unverified",P3-026,

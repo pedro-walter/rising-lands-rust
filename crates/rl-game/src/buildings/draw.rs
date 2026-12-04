@@ -241,6 +241,141 @@ pub fn draw_scaffold(ctx: &mut Ctx, x: u16, y: u16, phase: u32, id: u16) {
     }
 }
 
+/// The map tile image of a building of kind 5 drawn by [`draw_tile_work`].
+const KIND_5_IMAGE: u16 = 0x356;
+
+/// The view rectangle's right and bottom edges for the whole view ([`VIEW_W`], [`VIEW_H`]).
+fn view_edges(ctx: &Ctx) -> (u16, u16) {
+    (VIEW_W.get(ctx).wrapping_shl(5), VIEW_H.get(ctx).wrapping_shl(5))
+}
+
+/// Guest `0x402864`: the work frames of the kind 5 building on map tile `tile`, when the tile
+/// shows image [`KIND_5_IMAGE`] and the building is [`buildings::charged_at_7`], for a tile
+/// drawn at (`x`, `y`). The frames go at an offset from the tile by the building's frame set
+/// (its tag), with step 5 and the bump on; while the building's word at +0x7e is below 2 the
+/// view clip starts at (`x - 0x41`, `y - 0x66`) (floored at 0), and it is restored after when
+/// that word is 0.
+#[port(0x402864, abi = "eax=x:u32, edx=y:u32, ebx=tile:u16", check = 0xdb9f_396a, clobbers = "eax, edx, ebx, eflags")]
+pub fn draw_tile_work(ctx: &mut Ctx, x: u32, y: u32, tile: u16) {
+    let images = crate::layout::map::TILE_IMAGES_PTR.get(ctx);
+    if ctx.rd16(images.wrapping_add(tile as u32 * 2)) != KIND_5_IMAGE {
+        return;
+    }
+    // Four saved registers and 8 bytes of locals: the building at +0, a view edge at +4.
+    ctx.with_stack(0x18, |ctx, esp| {
+        let found = buildings::find_at_tile(ctx, tile);
+        ctx.wr32(esp, found);
+        let id = found as u16;
+        if id == 0xffff {
+            return;
+        }
+        let rec = Building::at(id as u32);
+        if rec.kind(ctx) != 5 || buildings::charged_at_7(ctx, id) as u8 == 0 {
+            return;
+        }
+        let left = (x as u16).wrapping_sub(0x41);
+        let top = (y as u16).wrapping_sub(0x66);
+        let left = if (left as i16) < 0 { 0 } else { left };
+        let top = if (top as i16) < 0 { 0 } else { top };
+        let level = rec.field_7e(ctx) as i16;
+        if level < 2 {
+            let (right, bottom) = view_edges(ctx);
+            // The dword the original leaves at +4: the edges shifted through EBX.
+            let high = (level as i32 as u32) & 0xffff_0000;
+            let e = ((high | VIEW_H.get(ctx) as u32) << 5) & 0xffff_0000;
+            ctx.wr32(esp + 4, (e | VIEW_W.get(ctx) as u32) << 5);
+            map::set_view(ctx, left, top, right, bottom);
+        }
+        let (dx, dy) = match rec.tag(ctx).wrapping_sub(0xb) {
+            0 => (0x2e, 0x20),
+            1 => (0x14, 0x14),
+            2 => (0x20, 0x20),
+            3 => (0x22, 0x22),
+            4 => (0x1e, 0x10),
+            _ => (0x26, 0x23),
+        };
+        let px = x.wrapping_sub(0x9a).wrapping_add(dx);
+        let py = y.wrapping_sub(0xca).wrapping_add(dy);
+        let tint = rec.owner(ctx);
+        let set = rec.tag(ctx);
+        let sx = px as u16 as i16 as i32 as u32;
+        let sy = py as u16 as i16 as i32 as u32;
+        // For a tag outside 0xb-0xf the callee reads its frame: keep it where the original's is,
+        // below the pushed arguments and the return address.
+        ctx.with_stack(0x14, |ctx, ret| {
+            for (k, v) in [0x4029a4, id as u32, 0, 1, tint as u32].into_iter().enumerate() {
+                ctx.wr32(ret + k as u32 * 4, v);
+            }
+            draw_work_frames(ctx, set, sx, sy, 5, py, id, 0, 1, tint);
+        });
+        if rec.field_7e(ctx) == 0 {
+            map::restore_view(ctx);
+        }
+    })
+}
+
+/// Guest `0x4029d0`: the work frames of building `id` drawn at (`x`, `y`) when it is
+/// [`buildings::charged_at_7`] or its word at +0x7e is not 0: offset by its frame set (its tag),
+/// step 2 (6 once that word reaches 2), no bump, inside a view clip from (`x - 0x3d`, `y + 6`)
+/// (floored at 0), restored after. For a tag outside 0xb-0xf the x comes from the stack frame
+/// and the y from `edi`, as left over in the original.
+#[port(
+    0x4029d0,
+    abi = "eax=x:u32, edx=y:u32, ebx=ebx:u32, edi=edi:u32",
+    check = 0xdb6a_a442,
+    clobbers = "eax, edx, ebx, eflags"
+)]
+pub fn draw_charged_work(ctx: &mut Ctx, x: u32, y: u32, ebx: u32, edi: u32) {
+    let id = ebx as u16;
+    let rec = Building::at(id as u32);
+    // Three saved registers and 0x10 bytes of locals: EBX at +0, the clip's left at +4, the x
+    // at +8, the step at +0xc.
+    ctx.with_stack(0x1c, |ctx, esp| {
+        ctx.wr32(esp, ebx);
+        if buildings::charged_at_7(ctx, id) as u8 == 0 && rec.field_7e(ctx) == 0 {
+            return;
+        }
+        let left = (x as u16).wrapping_sub(0x3d);
+        ctx.wr16(esp + 4, left);
+        if (left as i16) < 0 {
+            ctx.wr16(esp + 4, 0);
+        }
+        let top = (y as u16).wrapping_add(6);
+        let top = if (top as i16) < 0 { 0 } else { top };
+        let step = if (rec.field_7e(ctx) as i16) < 2 { 2 } else { 6 };
+        ctx.wr8(esp + 0xc, step);
+        let below = y.wrapping_add(0x40);
+        let adjust = match rec.tag(ctx).wrapping_sub(0xb) {
+            0 => Some((0xc, 0xe)),
+            1 => Some((0x14, 0x18)),
+            2 => Some((0x15, 0x10)),
+            3 => Some((0x8, 0xe)),
+            4 => Some((0x13, 0x28)),
+            _ => None,
+        };
+        let mut py = edi;
+        if let Some((dx, dy)) = adjust {
+            ctx.wr16(esp + 8, (x.wrapping_sub(0x40).wrapping_sub(dx)) as u16);
+            py = below.wrapping_sub(dy);
+        }
+        let (right, bottom) = view_edges(ctx);
+        let left = ctx.rd16(esp + 4);
+        map::set_view(ctx, left, top, right, bottom);
+        let tint = rec.owner(ctx);
+        let px = ctx.rd16(esp + 8) as i16 as i32 as u32;
+        let set = rec.tag(ctx);
+        let y = py as u16 as i16 as i32 as u32;
+        // As in [`draw_tile_work`], the callee's frame goes below its arguments.
+        ctx.with_stack(0x14, |ctx, ret| {
+            for (k, v) in [0x402b0f, id as u32, 0, 0, tint as u32].into_iter().enumerate() {
+                ctx.wr32(ret + k as u32 * 4, v);
+            }
+            draw_work_frames(ctx, set, px, y, step, py, id, 0, 0, tint);
+        });
+        map::restore_view(ctx);
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -386,5 +521,62 @@ mod tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         draw_scaffold(&mut ctx, 0, 0, 0, 0);
+    }
+
+    #[test]
+    fn tile_work_needs_the_kind_5_image_and_a_charged_building() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx, &[0x1062 + 24, 0x109a + 24]);
+        let images = 0x0090_0000;
+        crate::layout::map::TILE_IMAGES_PTR.set(&mut ctx, images);
+        let tile = 0x0203u16;
+        ctx.wr16(images + tile as u32 * 2, KIND_5_IMAGE);
+        crate::layout::buildings::BuildingFootprint::at(5).set_width(&mut ctx, 1);
+        crate::layout::buildings::BuildingFootprint::at(5).set_height(&mut ctx, 1);
+        let rec = Building::at(0);
+        rec.set_state(&mut ctx, 1);
+        rec.set_kind(&mut ctx, 5);
+        rec.set_tile(&mut ctx, tile);
+        rec.set_tag(&mut ctx, 0xb);
+        rec.set_field_7e(&mut ctx, 2);
+        // Not charged: nothing.
+        draw_tile_work(&mut ctx, 300, 300, tile);
+        assert_eq!(pixel(&ctx, 300 - 0x9a + 0x2e, 300 - 0xca + 0x20), 0);
+        rec.set_level(&mut ctx, 7);
+        rec.set_level_rising(&mut ctx, 1);
+        draw_tile_work(&mut ctx, 300, 300, tile);
+        // Step 5 bumped to 6: the tinted run's sprite 0x1062 + 24 on top.
+        assert_eq!(pixel(&ctx, 300 - 0x9a + 0x2e, 300 - 0xca + 0x20), 0x7a);
+        // Another image draws nothing.
+        ctx.wr16(images + tile as u32 * 2, 0);
+        rec.set_tag(&mut ctx, 0xc);
+        draw_tile_work(&mut ctx, 400, 300, tile);
+        assert_eq!(pixel(&ctx, 400 - 0x9a + 0x14, 300 - 0xca + 0x14), 0);
+    }
+
+    #[test]
+    fn charged_work_restores_the_view() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx, &[0x1062 + 8, 0x109a + 8]);
+        VIEW_W.set(&mut ctx, 25);
+        VIEW_H.set(&mut ctx, 18);
+        let rec = Building::at(0);
+        rec.set_tag(&mut ctx, 0xb);
+        // Shifted right into the clip, which starts 0x3d left of x.
+        rec.set_field_80(&mut ctx, 0x20);
+        // Neither charged nor with a word at +0x7e: nothing.
+        draw_charged_work(&mut ctx, 300, 100, 0, 0);
+        assert_eq!(pixel(&ctx, 300 - 0x4c + 0x20, 100 + 0x40 - 0xe), 0);
+        rec.set_field_7e(&mut ctx, 1);
+        draw_charged_work(&mut ctx, 300, 100, 0, 0);
+        assert_eq!(pixel(&ctx, 300 - 0x4c + 0x20, 100 + 0x40 - 0xe), 0x6a);
+        assert_eq!(ctx.rd32(ctx.sp() - 0x1c + 0xc) as u8, 2);
+        // The other tags place the frames elsewhere; an unknown one reads the stack and EDI.
+        for tag in [0xc, 0xd, 0xe, 0xf, 0x20] {
+            rec.set_tag(&mut ctx, tag);
+            draw_charged_work(&mut ctx, 300, 100, 0, 0x50);
+        }
     }
 }

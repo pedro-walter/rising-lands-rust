@@ -4,8 +4,10 @@
 
 use crate::buildings;
 use crate::buildings::upkeep;
+use crate::clan_tables;
 use crate::groups;
 use crate::layout::buildings::{Building, CLAN_BUILDING, EXTENT_ADJUST, TYPE_8_LIMIT};
+use crate::layout::economy::Storage;
 use crate::layout::sprites::VIEW_LIMITS;
 use crate::layout::units::LIST_OWNER;
 use crate::layout::video::VIEW_OFFSET_BYTE;
@@ -258,6 +260,101 @@ pub fn draw_group_row(ctx: &mut Ctx, x: u16, y: u16, slot: u16) {
     }
 }
 
+/// Guest `0x401a70`: the member rows of building `id` in the building panel at (`x`, `y`).
+/// Kind 0x13 shows [`draw_workers`], kind 8 [`draw_occupants`]. Any other kind shows a column
+/// of marks going down 8 pixels per member of its list (from the ninth on, a second column 9
+/// pixels left), tinted for members of kind 1 and empty otherwise; then, 0x20 rows below the
+/// column's end, kind 3 a row of seven marks 0x3f pixels right, tinted up to its owner's
+/// [`Storage::fill`], and kind 4 a row 0x20 pixels right of `4 -` field 2 of the owner's clan
+/// entry 9 marks, tinted below its link word (none when the link is 0xffff).
+#[port(0x401a70, abi = "eax=x:u32, edx=y:u32, ebx=ebx:u32", check = 0x9bf0_198a, clobbers = "eax, edx, ebx, eflags")]
+pub fn draw_member_rows(ctx: &mut Ctx, x: u32, y: u32, ebx: u32) {
+    let id = ebx as u16;
+    let rec = Building::at(id as u32);
+    if buildings::kind(ctx, id) as u8 == 0x13 {
+        draw_workers(ctx, x as u16, y as u16, id);
+        return;
+    }
+    if buildings::kind(ctx, id) as u8 == 8 {
+        draw_occupants(ctx, x as u16, y as u16, id);
+        return;
+    }
+    // Four saved registers and 0x28 bytes of locals, written as the original does.
+    ctx.with_stack(0x38, |ctx, esp| {
+        ctx.wr32(esp + 0x24, ebx);
+        ctx.wr32(esp + 0x14, y);
+        let list = buildings::field_0c_addr(ctx, id);
+        let n = ctx.rd16(list + 2);
+        ctx.wr32(esp + 0xc, (list & 0xffff_0000) | n as u32);
+        let (mut x, mut y) = (x, y);
+        let mut i: u32 = 0;
+        ctx.wr32(esp + 0x1c, i);
+        while (i as u16) < n {
+            if i as u16 == 8 {
+                y = ctx.rd32(esp + 0x14);
+                x = x.wrapping_sub(9);
+            }
+            let k = groups::kind_at(ctx, list, i as u16) as u8;
+            ctx.wr32(esp + 0x20, y.wrapping_add(8));
+            if k == 1 {
+                let tint = rec.owner(ctx);
+                runs::draw_tinted(ctx, x as u16, y as u16, OCCUPIED_MARK, 1, tint);
+            } else {
+                sprites::draw_clipped(ctx, x as u16, y as u16, EMPTY_MARK, 1);
+            }
+            y = ctx.rd32(esp + 0x20);
+            i = i.wrapping_add(1);
+            ctx.wr32(esp + 0x1c, i);
+        }
+        let kind = buildings::kind(ctx, id) as u8;
+        let y = y.wrapping_add(0x20);
+        if kind == 3 {
+            let mut x = x.wrapping_add(0x3f);
+            ctx.wr16(esp, y as u16);
+            let mut j: u32 = 0;
+            ctx.wr32(esp + 4, j);
+            while (j as u16 as u32) < 7 {
+                let owner = rec.owner(ctx);
+                let fill = Storage::at(owner as u32).fill(ctx);
+                ctx.wr32(esp + 0x10, x.wrapping_add(8));
+                let row = ctx.rd16(esp);
+                if fill as u32 <= j as u16 as u32 {
+                    sprites::draw_clipped(ctx, x as u16, row, EMPTY_MARK, 1);
+                } else {
+                    runs::draw_tinted(ctx, x as u16, row, KIND_2_MARK, 1, owner);
+                }
+                x = x.wrapping_add(8);
+                j = j.wrapping_add(1);
+                ctx.wr32(esp + 4, j);
+            }
+        } else if buildings::kind(ctx, id) as u8 == 4 {
+            let mut x = x.wrapping_add(0x20);
+            ctx.wr16(esp + 8, y as u16);
+            let mut j: u32 = 0;
+            ctx.wr32(esp + 0x18, j);
+            loop {
+                let owner = rec.owner(ctx);
+                let used = clan_tables::entry_field(ctx, owner, 2, 9, 0) & 0xffff;
+                let limit = 4i32.wrapping_sub(used as i32);
+                if (j as u16 as i32) >= limit {
+                    break;
+                }
+                let row = ctx.rd16(esp + 8);
+                let link = rec.link(ctx);
+                if (j as u16) < link && link != 0xffff {
+                    let tint = rec.owner(ctx);
+                    runs::draw_tinted(ctx, x as u16, row, KIND_2_MARK, 1, tint);
+                } else {
+                    sprites::draw_clipped(ctx, x as u16, row, EMPTY_MARK, 1);
+                }
+                x = x.wrapping_add(8);
+                j = j.wrapping_add(1);
+                ctx.wr32(esp + 0x18, j);
+            }
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,5 +498,34 @@ mod tests {
         Building::at(0).set_kind(&mut ctx, 2);
         draw_progress_gauge(&mut ctx);
         assert!((0..STRIDE * 600).all(|i| ctx.rd8(SCREEN + i) == 0));
+    }
+
+    #[test]
+    fn member_rows_by_kind() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        building(&mut ctx, &[0, 1]);
+        // Kind 0: a column of tinted marks.
+        draw_member_rows(&mut ctx, 10, 20, 0);
+        assert_eq!([pixel(&ctx, 10, 20), pixel(&ctx, 10, 28), pixel(&ctx, 10, 36)], [0x3c, 0x3c, 0]);
+        // Kind 3: seven marks 0x20 below, tinted up to the owner's storage fill.
+        Building::at(0).set_kind(&mut ctx, 3);
+        Storage::at(1).set_fill(&mut ctx, 2);
+        draw_member_rows(&mut ctx, 10, 100, 0);
+        let row: Vec<u8> = (0..8).map(|i| pixel(&ctx, 10 + 0x3f + i * 8, 100 + 16 + 0x20)).collect();
+        assert_eq!(row, [0x3d, 0x3d, 0x3b, 0x3b, 0x3b, 0x3b, 0x3b, 0]);
+        // Kind 4: four marks, tinted below the link word.
+        Building::at(0).set_kind(&mut ctx, 4);
+        Building::at(0).set_link(&mut ctx, 1);
+        draw_member_rows(&mut ctx, 10, 200, 0);
+        let row: Vec<u8> = (0..5).map(|i| pixel(&ctx, 10 + 0x20 + i * 8, 200 + 16 + 0x20)).collect();
+        assert_eq!(row, [0x3d, 0x3b, 0x3b, 0x3b, 0]);
+        // Kinds 0x13 and 8 go to the other rows.
+        Building::at(0).set_kind(&mut ctx, 0x13);
+        draw_member_rows(&mut ctx, 300, 20, 0);
+        Building::at(0).set_kind(&mut ctx, 8);
+        draw_member_rows(&mut ctx, 300, 300, 0);
+        assert_ne!(pixel(&ctx, 300, 300), 0);
     }
 }

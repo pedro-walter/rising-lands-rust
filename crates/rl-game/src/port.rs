@@ -468,6 +468,51 @@ pub mod testing {
         }
     }
 
+    /// The screen [`sprite_screen`] sets up: 800 by 600 bytes at this address.
+    pub const SCREEN: u32 = 0x0070_0000;
+
+    /// A drawing setup for tests of draw routines: an 800 by 600 screen at [`SCREEN`] with a
+    /// full-screen view rectangle, a one-pixel sprite for every index in `indices` that draws
+    /// its low byte (1 for a low byte of 0), tint tables that keep colours and shade tables that
+    /// flip bit 7 (so a shaded pixel over colour `c` reads `c ^ 0x80`).
+    pub fn sprite_screen(ctx: &mut Ctx, indices: std::ops::Range<u32>) {
+        use crate::layout::sprites::{
+            REMAP_A, REMAP_B, REMAP_C, REMAP_D, SCREEN_BUFFER, SCREEN_STRIDE, SPRITE_TABLE, TINT_TABLES, VIEW_RECT,
+        };
+        SCREEN_STRIDE.set(ctx, 800);
+        SCREEN_BUFFER.set(ctx, SCREEN);
+        SPRITE_TABLE.set(ctx, 0x0060_0000);
+        let (keep, flip) = (0x0063_0000, 0x0063_0100);
+        for v in 0..=255u8 {
+            ctx.wr8(keep + v as u32, v);
+            ctx.wr8(flip + v as u32, v ^ 0x80);
+        }
+        for clan in 0..5 {
+            ctx.wr32(TINT_TABLES + clan * 4, keep);
+        }
+        for table in [REMAP_A, REMAP_B, REMAP_C, REMAP_D] {
+            table.set(ctx, flip);
+        }
+        for index in indices {
+            let rec = 0x0068_0000 + (index & 0xffff) * 0x10;
+            let px = 0x0064_0000 + (index & 0xffff) * 4;
+            ctx.wr32(0x0060_0000 + index.wrapping_sub(1) * 4, rec);
+            ctx.wr16(rec, 1);
+            ctx.wr16(rec + 2, 1);
+            ctx.wr32(rec + 8, px);
+            ctx.wr8(px, 0xff);
+            ctx.wr8(px + 1, (index as u8).max(1));
+        }
+        for (i, v) in [0u16, 599, 0, 799].into_iter().enumerate() {
+            ctx.wr16(VIEW_RECT + i as u32 * 2, v);
+        }
+    }
+
+    /// The pixel at (`x`, `y`) of the [`sprite_screen`] screen.
+    pub fn pixel(ctx: &Ctx, x: u32, y: u32) -> u8 {
+        ctx.rd8(SCREEN + y * 800 + x)
+    }
+
     impl Mem for FlatBackend {
         fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
             self.mem.rd_bytes(addr, out);

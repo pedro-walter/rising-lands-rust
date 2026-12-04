@@ -318,6 +318,21 @@ pub fn centre_view(ctx: &mut Ctx, x_out: u32, y_out: u32) {
     ctx.wr16(y_out, y as u16);
 }
 
+/// The stream record of the credits animation (`CREDITS.FLC`), opened by `0x43ec48`; 0 when
+/// none is open.
+pub const CREDITS_STREAM: rl_mem::Global<u32> = rl_mem::Global::new(0x4e1780);
+
+/// Guest `0x43ecf0`: closes and frees the credits stream ([`CREDITS_STREAM`]) if one is open,
+/// and clears the pointer.
+#[port(0x43ecf0, abi = "", check = 0x9a06_46ef, clobbers = "eax, eflags")]
+pub fn close_credits(ctx: &mut Ctx) {
+    let p = CREDITS_STREAM.get(ctx);
+    if p != 0 {
+        crate::memory::close_and_free(ctx, p);
+        CREDITS_STREAM.set(ctx, 0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -398,6 +413,25 @@ mod tests {
     }
 
     const SP: u32 = rl_mem::STACK_TOP - 0x100;
+
+    #[test]
+    fn credits_stream_is_freed_once() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        close_credits(&mut ctx);
+        assert_eq!(CREDITS_STREAM.get(&ctx), 0);
+        let rec = crate::memory::alloc_locked(&mut ctx, 0x88);
+        let blocks = crate::memory::alloc_locked(&mut ctx, 8);
+        for k in 0..2 {
+            let inner = crate::memory::alloc_locked(&mut ctx, 0x10);
+            ctx.wr32(blocks + k * 4, inner);
+        }
+        ctx.wr32(rec + 0x80, 0xffff_ffff);
+        ctx.wr32(rec + 0x84, blocks);
+        CREDITS_STREAM.set(&mut ctx, rec);
+        close_credits(&mut ctx);
+        assert_eq!(CREDITS_STREAM.get(&ctx), 0);
+    }
 
     #[test]
     fn com_passes_the_object_first() {

@@ -6,7 +6,7 @@
 
 use crate::layout::objectives::OBJECTIVE_GFX;
 use crate::port::{Ctx, Mem, Regs, port};
-use crate::sprites;
+use crate::sprites::{self, runs};
 use rl_mem::Global;
 
 /// The glyph of the font at `font` for table index `index`: `font` plus the offset stored there.
@@ -259,6 +259,127 @@ pub fn draw_text(ctx: &mut Ctx, x: u32, y: u16, s: u32, ecx: u32) -> u32 {
     })
 }
 
+/// The first sprite of small font `font` (1-6; any other number uses the first).
+fn font_base(font: u8) -> u16 {
+    FONT_SPRITES.get(font.wrapping_sub(1) as usize).copied().unwrap_or(FONT_SPRITES[0])
+}
+
+/// Font `font` with an even number replaced by the odd one before it (0 becomes 0xff).
+fn odd_font(font: u8) -> u8 {
+    if font.is_multiple_of(2) { font.wrapping_sub(1) } else { font }
+}
+
+/// Guest `0x459454`: draws the line at `s` (up to a 0 or a newline) in small font `font`,
+/// centred in the box from (`x0`, `y0`) to (`x1`, `y1`) unless `x0` equals `x1` (then drawn at
+/// (`x0`, `y0`)); a line wider than the box starts at `x0` but is still centred vertically, on
+/// the height of the font's `j`. A single-byte character is its sprite in `font` (a space draws
+/// nothing): filled with `colour` when that is not 0 ([`runs::draw_filled`]), else plain, both
+/// clipped by `clip`; it advances by the width of its sprite in the odd font of `font`. A
+/// double-byte one goes through [`GLYPH_DRAW_FNS`] (colour 0x90 for font 2, else 1) and
+/// [`GLYPH_WIDTH_FNS`] and advances by that width plus 2. The string index is a signed byte.
+/// Each sprite width is read as a dword whose upper word is a frame local never set, so the
+/// port keeps the original's frame.
+#[port(
+    0x459454,
+    abi = "eax=x0:u32, edx=y0:u32, ebx=x1:u16, ecx=y1:u16, stack0=s:u32, stack1=font:u8, stack2=colour:u8, stack3=clip:u8",
+    check = 0x8df6_df19,
+    clobbers = "eax, edx, ebx, ecx, eflags"
+)]
+#[allow(clippy::too_many_arguments)]
+pub fn draw_text_centred(ctx: &mut Ctx, x0: u32, y0: u32, x1: u16, y1: u16, s: u32, font: u8, colour: u8, clip: u8) {
+    // The frame: 3 saved registers and 0x48 bytes of locals.
+    ctx.with_stack(0x54, |ctx, esp| {
+        ctx.wr16(esp + 0x18, x1);
+        ctx.wr16(esp + 0x14, y1);
+        let set = odd_font(font);
+        ctx.wr32(esp, esp + 0x30);
+        sprites::size(ctx, font_base(set).wrapping_add(0x4a), esp + 0x34, esp + 0x24);
+        let h = ctx.rd16(esp + 0x24);
+        ctx.wr16(esp + 0x30, h);
+        // The callee reads stack words it never sets: its frame goes where the original's is,
+        // below the return address of the call.
+        let width = ctx.with_stack(4, |ctx, ret| {
+            ctx.wr32(ret, 0x459534);
+            text_width(ctx, s, font)
+        }) as u16;
+        let base = font_base(font);
+        ctx.wr32(esp + 0x10, base as u32);
+        let (mut x, mut y) = (x0, y0);
+        if x0 as u16 != x1 {
+            let span = x1 as i16 as i32 - x0 as i16 as i32;
+            if width as i16 as i32 <= span {
+                x = ((span - width as i16 as i32) / 2 + x0 as i16 as i32) as u32;
+            }
+            let span = y1 as i16 as i32 - y0 as i16 as i32 - h as i16 as i32;
+            y = (span / 2 + y0 as i16 as i32) as u32;
+        }
+        let mut i: u8 = 0;
+        ctx.wr8(esp + 0x44, font.wrapping_sub(1));
+        loop {
+            ctx.wr8(esp + 0x40, i);
+            let p = s.wrapping_add(i as i8 as i32 as u32);
+            let c = ctx.rd8(p);
+            if c == 0 || c == 0xa {
+                return;
+            }
+            let (sx, sy) = (x as u16 as i16 as i32 as u32, y as u16 as i16 as i32 as u32);
+            let code = char_code(ctx, p);
+            if code > 0xff {
+                let arg = if code & 0xff00 == 0x100 {
+                    i = i.wrapping_add(1);
+                    code & 0xff
+                } else {
+                    i = i.wrapping_add(2);
+                    code
+                };
+                let script = SCRIPT.get(ctx);
+                let screen = crate::layout::sprites::SCREEN_BUFFER.get(ctx);
+                let gfx = OBJECTIVE_GFX.get(ctx);
+                let shade = if font == 2 { 0x90 } else { 1 };
+                let f = ctx.rd32(GLYPH_DRAW_FNS.wrapping_add(script.wrapping_mul(4)));
+                let regs =
+                    Regs { eax: script << 2, ebx: arg, ecx: gfx, edx: sx, esi: x, edi: y, ebp: s, ..Regs::default() };
+                let r = ctx.call(f, regs, &[sx, sy, shade, arg, gfx, screen]);
+                let gfx = OBJECTIVE_GFX.get(ctx);
+                let script = SCRIPT.get(ctx);
+                let f = ctx.rd32(GLYPH_WIDTH_FNS.wrapping_add(script.wrapping_mul(4)));
+                let regs =
+                    Regs { eax: script, ebx: r.ebx, ecx: r.ecx, edx: gfx, esi: x, edi: y, ebp: s, ..Regs::default() };
+                let r = ctx.call(f, regs, &[r.ebx, gfx]);
+                x = x.wrapping_add((r.eax & !0xff00).wrapping_add(2));
+                continue;
+            }
+            let c = ctx.rd8(p);
+            if c != 0x20 {
+                let base = ctx.rd32(esp + 0x10) as u16;
+                let index = base.wrapping_add(c.wrapping_sub(0x20) as u16);
+                if colour != 0 {
+                    runs::draw_filled(ctx, sx as u16, sy as u16, index, clip, colour);
+                } else {
+                    sprites::draw_clipped(ctx, sx as u16, sy as u16, index, clip as u32);
+                }
+            }
+            let c = ctx.rd8(p);
+            ctx.wr8(esp + 0x3c, c);
+            let set = if font.is_multiple_of(2) { ctx.rd8(esp + 0x44) } else { font };
+            let index = if c == 0x20 {
+                ctx.wr32(esp + 8, esp + 0x38);
+                font_base(set) + SPACE_SPRITE
+            } else {
+                ctx.wr32(esp + 4, esp + 0x20);
+                let glyph = ((esp + 0x20) & 0xffff_0000) | c.wrapping_sub(0x20) as u32;
+                ctx.wr32(esp + 0x28, glyph);
+                (font_base(set) as u32).wrapping_add(glyph) as u16
+            };
+            sprites::size(ctx, index, esp + 0x20, esp + 0x38);
+            let h = ctx.rd16(esp + 0x38);
+            ctx.wr16(esp + 0x1c, h);
+            i = i.wrapping_add(1);
+            x = x.wrapping_add(ctx.rd32(esp + 0x20));
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -367,5 +488,27 @@ mod tests {
         assert_eq!(ecx, ctx.sp() - 0x20);
         ctx.wr8(s, 0xa);
         assert_eq!(draw_text(&mut ctx, 1, 0, s, 0x1234), 0x1234);
+    }
+
+    #[test]
+    fn centred_line() {
+        use crate::port::testing::{pixel, sprite_screen};
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        sprite_screen(&mut ctx, 0x23d5..0x2520);
+        let s = 0x60_0000;
+        ctx.wr_bytes(s, b"AB C\0");
+        // Three one-pixel glyphs and a space, in a 100 by 20 box: from x 48, y 9.
+        draw_text_centred(&mut ctx, 0, 0, 100, 20, s, 1, 0, 0);
+        assert_eq!(
+            [pixel(&ctx, 48, 9), pixel(&ctx, 49, 9), pixel(&ctx, 50, 9), pixel(&ctx, 51, 9)],
+            [0xf6, 0xf7, 0, 0xf8]
+        );
+        // Filled with a colour, at the corner when x0 equals x1 (font 2 draws its own glyphs, measured in font 1).
+        draw_text_centred(&mut ctx, 200, 300, 200, 20, s, 2, 7, 0);
+        assert_eq!(pixel(&ctx, 200, 300), 7);
+        // A line wider than its box starts at x0.
+        draw_text_centred(&mut ctx, 400, 100, 402, 120, s, 1, 0, 0);
+        assert_eq!(pixel(&ctx, 400, 109), 0xf6);
     }
 }

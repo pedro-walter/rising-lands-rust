@@ -180,6 +180,81 @@ pub fn init_unit(ctx: &mut Ctx, slot: u16, tile: u16, b: u8, kind: u8) -> u32 {
     list
 }
 
+/// The unit table's capacity searched by [`spawn`].
+const SPAWN_SLOTS: u32 = 0x320;
+/// The owner [`spawn`] gives the unit types 0xb-0xf: no clan.
+const NO_OWNER: u8 = 0xc8;
+
+/// Guest `0x457e6c`: a new unit of type `kind` on `tile` in the first free slot (state 0) of
+/// the 0x320, owned by `owner` (by nobody, 0xc8, for types 0xb-0xf), made by [`init_unit`]
+/// with `b`, then idle (state 7) with its orders, targets and list cleared, its word at +4
+/// copied from +0x76, its frame set ([`init_frame`](crate::units::ops::init_frame)) and its
+/// byte at +0xda from field 12 of its clan entry plus 10 (type 4) or 0 (types 0xe and 0x10).
+/// Returns the slot, or 0xffff when the table is full.
+#[port(
+    0x457e6c,
+    abi = "eax=tile:u32, edx=b:u8, ebx=kind:u8, ecx=owner:u8 -> eax",
+    check = 0xca89_2d25,
+    clobbers = "edx, ebx, ecx, eflags"
+)]
+pub fn spawn(ctx: &mut Ctx, tile: u32, b: u8, kind: u8, owner: u8) -> u32 {
+    // Two saved registers and the frame: the tile at +0, `b` at +4.
+    ctx.with_stack(0x10, |ctx, esp| {
+        ctx.wr32(esp, tile);
+        ctx.wr8(esp + 4, b);
+        let table = UNITS_PTR.get(ctx);
+        let mut slot: u32 = 0;
+        while slot < SPAWN_SLOTS && ctx.rd8(table.wrapping_add(slot * 0x114) + 2) != 0 {
+            slot += 1;
+        }
+        if slot == SPAWN_SLOTS {
+            return 0xffff;
+        }
+        let rec = UNITS_PTR.get(ctx).wrapping_add(slot * 0x114);
+        let ownerless = (0xb..=0xf).contains(&kind);
+        ctx.wr8(rec, if ownerless { NO_OWNER } else { owner });
+        init_unit(ctx, slot as u16, tile as u16, b, kind);
+        ctx.wr8(rec + 0xdc, 0);
+        ctx.wr8(rec + 2, 7);
+        ctx.wr16(rec + 0x9a, 0x64);
+        ctx.wr8(rec + 0x72, 0);
+        ctx.wr16(rec + 0x74, 0);
+        ctx.wr16(rec + 0xc0, 0xffff);
+        ctx.wr8(rec + 0xbe, 0xff);
+        ctx.wr8(rec + 0xbc, 0xff);
+        ctx.wr8(rec + 0xbd, 0);
+        ctx.wr8(rec + 0xaf, 0);
+        ctx.wr32(rec + 0x104, 0xffff_ffff);
+        ctx.wr32(rec + 0x10c, 0xffff_ffff);
+        for at in 0xf5..=0xf8 {
+            ctx.wr8(rec + at, 0);
+        }
+        ctx.wr32(rec + 0x110, 0);
+        let w = ctx.rd16(rec + 0x76);
+        ctx.wr8(rec + 0x94, 1);
+        ctx.wr16(rec + 4, w);
+        let mut i: u16 = 0;
+        while i < ctx.rd16(rec + 0xc) {
+            ctx.wr8(rec + 0x4c + i as u32, 0);
+            ctx.wr16(rec + 0x10 + i as u32 * 2, 0);
+            i = i.wrapping_add(1);
+        }
+        crate::units::ops::init_frame(ctx, slot as u16);
+        let off = slot * 0x114;
+        let r = UNITS_PTR.get(ctx).wrapping_add(off);
+        if ctx.rd8(r + 1) == 4 {
+            let v = entry_field(ctx, ctx.rd8(r), 0xc, 4, 0) as u8;
+            let at = UNITS_PTR.get(ctx).wrapping_add(off) + 0xda;
+            ctx.wr8(at, v.wrapping_add(0xa));
+        }
+        let k = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(off) + 1);
+        if k == 0x10 || k == 0xe {
+            ctx.wr8(UNITS_PTR.get(ctx).wrapping_add(off) + 0xda, 0);
+        }
+        slot
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,5 +308,31 @@ mod tests {
         unit(&ctx, 3).set_state(&mut ctx, 4);
         init_unit(&mut ctx, 3, 1, 0, 0);
         assert_eq!(unit(&ctx, 3).state(&ctx), 4);
+    }
+
+    #[test]
+    fn spawn_takes_the_first_free_slot() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        UNITS_PTR.set(&mut ctx, 0x64_0000);
+        for slot in 0..3 {
+            unit(&ctx, slot).set_state(&mut ctx, 7);
+        }
+        // Type 0xd: nobody's; its word at +4 is copied from +0x76 (4 after init_unit).
+        assert_eq!(spawn(&mut ctx, 0x0405, 0x33, 0xd, 2), 3);
+        let u = unit(&ctx, 3);
+        assert_eq!((u.owner(&ctx), u.state(&ctx), u.tile(&ctx)), (NO_OWNER, 7, 0x0405));
+        assert_eq!((ctx.rd16(u.addr + 4), ctx.rd8(u.addr + 0x94), ctx.rd16(u.addr + 0x9a)), (4, 1, 0x64));
+        assert_eq!((ctx.rd32(u.addr + 0x104), ctx.rd16(u.addr + 0xc0)), (0xffff_ffff, 0xffff));
+        // Type 4 of clan 1: +0xda is field 12 of its entry plus 10; type 0xe clears it.
+        assert_eq!(spawn(&mut ctx, 0x0406, 0, 4, 1), 4);
+        assert_eq!((unit(&ctx, 4).owner(&ctx), ctx.rd8(unit(&ctx, 4).addr + 0xda)), (1, 10));
+        assert_eq!(spawn(&mut ctx, 0x0407, 0, 0xe, 1), 5);
+        assert_eq!(ctx.rd8(unit(&ctx, 5).addr + 0xda), 0);
+        // A full table.
+        for slot in 0..SPAWN_SLOTS {
+            unit(&ctx, slot).set_state(&mut ctx, 7);
+        }
+        assert_eq!(spawn(&mut ctx, 0x0408, 0, 0, 0), 0xffff);
     }
 }
