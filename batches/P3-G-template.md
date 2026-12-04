@@ -1,6 +1,6 @@
 # P3-Gnn: giant function <addr> (template)
 
-Copy this file for each function above ~1,000 decompiled lines (list in `docs/PLAN.md` §P3 ordering).
+Copy this file for each function above ~1,000 decompiled lines (list in `docs/PLAN_DETAILS.md` §P3 ordering).
 
 * status: open
 * claimed by:
