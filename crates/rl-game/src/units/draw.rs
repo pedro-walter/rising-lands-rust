@@ -170,7 +170,7 @@ pub fn draw_unit(ctx: &mut Ctx, x: u32, y: u16, sprite: u32, u: u16) {
             records::type_class_out(ctx, u, esp + 0x8c, esp + 0x80);
             x = x.wrapping_sub(ctx.rd32(esp + 0x84));
             let y = ctx.rd16(esp + 0x94);
-            let frame = (TICK_COUNTER.get(ctx) & 0x3f) as u16;
+            let frame = ctx.rd16(TICK_COUNTER.addr) & 0x3f;
             let (d, base) =
                 if ctx.rd16(esp + 0x8c) == 2 && ctx.rd16(esp + 0x80) == 2 { (0x2a, 0x2b3d) } else { (0xe, 0x2b7d) };
             runs::shade_b(ctx, (x as u16).wrapping_sub(d), y.wrapping_sub(d), base + frame, 1);
@@ -193,7 +193,7 @@ pub fn draw_unit(ctx: &mut Ctx, x: u32, y: u16, sprite: u32, u: u16) {
         let px = (x as u16).wrapping_add(0x26);
         let py = ctx.rd16(esp + 0x94).wrapping_add(8);
         for ring in 0..4u32 {
-            let frame = TICK_COUNTER.get(ctx) & 0x1f;
+            let frame = (ctx.rd16(TICK_COUNTER.addr) & 0x1f) as u32;
             let index = base.wrapping_add(ring * 0x20).wrapping_add(frame) as u16;
             runs::shade_b(ctx, px, py, index, 1);
         }

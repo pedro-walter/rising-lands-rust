@@ -8,6 +8,7 @@ pub mod init;
 pub mod kinds;
 pub mod line;
 pub mod make_way;
+pub mod map_draw;
 pub mod ops;
 pub mod orders;
 pub mod ranking;

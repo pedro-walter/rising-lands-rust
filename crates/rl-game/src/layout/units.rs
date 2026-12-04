@@ -21,6 +21,13 @@ pub const SELECTION_VALUE: Global<u32> = Global::new(0x4e0f3c);
 /// inside the range given to `remote_handles`. Role *unverified*.
 pub const LIST_OWNER: Global<u8> = Global::new(0x508041);
 
+/// A unit slot whose group row the map view draws whoever owns it, or 0xffff for none (compared by
+/// the unit draws of the map view). Role *unverified*.
+pub const UNIT_ALWAYS_ROW: Global<u16> = Global::new(0x496ac2);
+/// The byte at 0x508f8f (inside the dword at 0x508f8d): when nonzero the map view draws the group
+/// row of every unit. Role *unverified*.
+pub const SHOW_ALL_ROWS: Global<u8> = Global::new(0x508f8f);
+
 /// A byte of the unit command state, nonzero lets `0x42eba4` and `0x42ece0` answer a command for
 /// a unit that does not qualify otherwise (role *unverified*).
 pub const COMMAND_FLAG: Global<u8> = Global::new(0x4e1771);

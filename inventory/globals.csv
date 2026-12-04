@@ -397,3 +397,5 @@ addr,size,name,type,notes,source,refs
 0x5099af,1,click_flag,u8,non-zero while the pointer button is down (read by trade screen clicks) *unverified role*,P3-029,
 0x496d48,1,slot_row_mode,u8,0 unit group / 1 building / 0xff none; set by 0x45e944,P3-029,
 0x49a041,1,step_box_shown,u8,set to 1 by 0x40f8aa *unverified role*,P3-029,
+0x496ac2,2,unit_always_row,u16,unit slot whose group row the map view always draws; 0xffff none *unverified role*,P3-030,
+0x508f8f,1,show_all_rows,u8,non-zero makes the map view draw the group row of every unit (byte inside the dword at 0x508f8d) *unverified role*,P3-030,
