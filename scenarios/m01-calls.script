@@ -1,0 +1,36 @@
+# Mission 1: guest functions no other scenario reaches, run through the debug console (`call`):
+# building tiles taken out of and put back into the building regions (0x43e8b7, 0x43e616), the
+# primary surface locked and unlocked (0x43f31c, 0x43f381), unit queries and setters (0x4467a1,
+# 0x448270, 0x4482d3, 0x44ff7f), a group list filled and emptied again (0x447483, 0x4473cf),
+# and at the very end the unit tables freed (0x441ade). Heap addresses are this run's.
+args --skip-intro
+ticks 1400
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+1000t:dbg:call 43e8b7 b0d
+1001t:dbg:call 43e616 b0d
+1002t:dbg:call 43e8b7 c0e
+1003t:dbg:call 43e616 c0e
+1004t:dbg:call 43e8b7 e11
+1005t:dbg:call 43e616 e11
+1006t:dbg:call 43e8b7 0
+1010t:dbg:call 43f31c
+1011t:dbg:call 43f381 0
+1020t:dbg:call 4467a1 0 b0c
+1021t:dbg:call 4467a1 1 1010
+1022t:dbg:call 4467a1 0 0
+1023t:dbg:call 448270 0
+1024t:dbg:call 448270 1
+1025t:dbg:call 4482d3 0 1
+1026t:dbg:call 4482d3 1 0
+1027t:dbg:call 44ff7f 0 1
+1028t:dbg:call 44ff7f 1 2
+1030t:dbg:call 447483 122fbe70 1 5
+1031t:dbg:call 447483 122fbe70 2 6
+1032t:dbg:call 4473cf 122fbe70 0
+1033t:dbg:call 4473cf 122fbe70 0
+1398t:dbg:call 441ade

@@ -3,7 +3,8 @@
 //! COM calls go through the object's vtable in guest memory and `Ctx::call`, as the original does.
 
 use crate::layout::TICK_COUNTER;
-use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, VIEW_H, VIEW_LIMIT_0, VIEW_W};
+use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, VIEW_H, VIEW_LIMIT_0, VIEW_LIMIT_1, VIEW_W};
+use crate::layout::sprites::SCREEN_STRIDE;
 use crate::layout::video::*;
 use crate::port::{Ctx, Mem, Regs, port};
 
@@ -125,6 +126,133 @@ pub fn unlock_back(ctx: &mut Ctx, arg: u32) -> u32 {
     }
     BACK_LOCKED.set(ctx, 0);
     1
+}
+
+/// Runs `f` with a zeroed `DDSURFACEDESC` on the guest stack whose size field is set. The
+/// descriptor sits where the original's is: below `saved` bytes of saved registers.
+fn with_desc<R>(ctx: &mut Ctx, saved: u32, f: impl FnOnce(&mut Ctx, u32) -> R) -> R {
+    ctx.with_stack(SURFACE_DESC_BYTES + saved, |ctx, desc| {
+        crate::crt::string::memset(ctx, desc, 0, SURFACE_DESC_BYTES);
+        ctx.wr32(desc, SURFACE_DESC_BYTES);
+        f(ctx, desc)
+    })
+}
+
+/// Locks `surface` (restored first if lost) with `DDLOCK_WAIT`: the pitch and the pixel address on
+/// success, `None` when `Lock` fails. `saved` as in [`with_desc`].
+fn lock_surface(ctx: &mut Ctx, surface: u32, saved: u32) -> Option<(u32, u32)> {
+    restore_if_lost(ctx, surface);
+    with_desc(ctx, saved, |ctx, desc| {
+        if com(ctx, surface, SLOT_LOCK, &[0, desc, 1, 0]) != 0 {
+            return None;
+        }
+        Some((ctx.rd32(desc + 0x10), ctx.rd32(desc + 0x24)))
+    })
+}
+
+/// Guest `0x43f31c`: locks the primary surface: stores its pitch in [`SCREEN_STRIDE`] and returns
+/// its pixel address, or 0 when the lock fails.
+#[port(0x43f31c, abi = "-> eax", check = 0x6da7_0b3b, clobbers = "eflags")]
+pub fn lock_primary(ctx: &mut Ctx) -> u32 {
+    let s = PRIMARY_SURFACE.get(ctx);
+    match lock_surface(ctx, s, 16) {
+        Some((pitch, pixels)) => {
+            SCREEN_STRIDE.set(ctx, pitch);
+            pixels
+        }
+        None => 0,
+    }
+}
+
+/// Guest `0x43f3b4`: locks the back surface, or only counts the lock up ([`BACK_LOCK_COUNT`]) when
+/// it is already locked. A new lock sets [`SCREEN_STRIDE`] to 0x320 and [`BACK_LOCKED`] to the
+/// pixel address. Returns [`BACK_LOCKED`], or 0 when the lock fails (the count is then unchanged).
+#[port(0x43f3b4, abi = "-> eax", check = 0x6463_057f, clobbers = "eflags")]
+pub fn lock_back(ctx: &mut Ctx) -> u32 {
+    if BACK_LOCK_COUNT.get(ctx) == 0 || BACK_LOCKED.get(ctx) == 0 {
+        let s = BACK_SURFACE.get(ctx);
+        let Some((_, pixels)) = lock_surface(ctx, s, 20) else {
+            return 0;
+        };
+        SCREEN_STRIDE.set(ctx, 0x320);
+        BACK_LOCKED.set(ctx, pixels);
+    }
+    BACK_LOCK_COUNT.set(ctx, BACK_LOCK_COUNT.get(ctx).wrapping_add(1));
+    BACK_LOCKED.get(ctx)
+}
+
+/// Guest `0x43f50b`: sets the screen mode (800x600 when `large`, else 640x480; the view limits,
+/// [`VIEW_W`] = width / 32 and [`VIEW_H`] 0x11 or 0xd; [`SCREEN_STRIDE`] 0x320) and creates the
+/// DirectDraw object, exclusive full screen for window `hwnd`, the 8-bit display mode, the
+/// primary surface (its result is not checked) and an 800x600 system-memory back surface. AL is 1
+/// on success, and [`DD_FIRST`] is cleared; on a failure AL is 0 and the bits above are the
+/// failing result's.
+#[port(0x43f50b, abi = "eax=hwnd:u32, edx=large:u8 -> eax", check = 0x9fcb_a636, clobbers = "edx, eflags")]
+pub fn create_screen(ctx: &mut Ctx, hwnd: u32, large: u8) -> u32 {
+    let (w, h, view_h) = if large != 0 { (0x320, 0x258, 0x11) } else { (0x280, 0x1e0, 0xd) };
+    VIEW_LIMIT_0.set(ctx, w);
+    VIEW_LIMIT_1.set(ctx, h);
+    VIEW_H.set(ctx, view_h);
+    VIEW_W.set(ctx, VIEW_LIMIT_0.get(ctx) / 32);
+    SCREEN_STRIDE.set(ctx, 0x320);
+    let r = ctx.call(DIRECT_DRAW_CREATE, Regs::default(), &[0, DD_OBJECT.addr, 0]).eax;
+    if r != 0 {
+        return r & !0xff;
+    }
+    let dd = DD_OBJECT.get(ctx);
+    let r = com(ctx, dd, SLOT_SET_COOPERATIVE_LEVEL, &[hwnd, 0x13]);
+    if r != 0 {
+        return r & !0xff;
+    }
+    let (w, h) = (VIEW_LIMIT_0.get(ctx) as u32, VIEW_LIMIT_1.get(ctx) as u32);
+    let dd = DD_OBJECT.get(ctx);
+    let r = com(ctx, dd, SLOT_SET_DISPLAY_MODE, &[w, h, 8]);
+    if r != 0 {
+        return r & !0xff;
+    }
+    let r = with_desc(ctx, 20, |ctx, desc| {
+        ctx.wr32(desc + 4, 1);
+        ctx.wr32(desc + 0x68, 0x200);
+        let dd = DD_OBJECT.get(ctx);
+        com(ctx, dd, SLOT_CREATE_SURFACE, &[desc, PRIMARY_SURFACE.addr, 0]);
+        crate::crt::string::memset(ctx, desc, 0, SURFACE_DESC_BYTES);
+        ctx.wr32(desc, SURFACE_DESC_BYTES);
+        ctx.wr32(desc + 4, 7);
+        ctx.wr32(desc + 8, 0x258);
+        ctx.wr32(desc + 0xc, 0x320);
+        ctx.wr32(desc + 0x68, 0x840);
+        let dd = DD_OBJECT.get(ctx);
+        com(ctx, dd, SLOT_CREATE_SURFACE, &[desc, BACK_SURFACE.addr, 0])
+    });
+    if r != 0 {
+        return r & !0xff;
+    }
+    DD_FIRST.set(ctx, 0);
+    1
+}
+
+/// Guest `0x43f710`: counts a frame ([`FRAME_COUNT`]) and reads the tick count ([`LAST_TICK`]);
+/// once a second has passed since [`FPS_TICK`] it writes the count (at most 99) to [`FPS_TEXT`] as
+/// two digits and restarts it. Then writes [`NUMBER_VALUE`] in decimal to [`NUMBER_TEXT`] and
+/// returns that buffer.
+#[port(0x43f710, abi = "-> eax", check = 0xeb15_2bee, clobbers = "eflags")]
+pub fn count_frame(ctx: &mut Ctx) -> u32 {
+    FRAME_COUNT.set(ctx, FRAME_COUNT.get(ctx).wrapping_add(1));
+    let now = ctx.host().win32.time_get_time();
+    LAST_TICK.set(ctx, now);
+    if now.wrapping_sub(FPS_TICK.get(ctx)) >= 1000 {
+        FPS_TICK.set(ctx, now);
+        if FRAME_COUNT.get(ctx) > 0x63 {
+            FRAME_COUNT.set(ctx, 0x63);
+        }
+        let n = FRAME_COUNT.get(ctx);
+        ctx.wr8(FPS_TEXT, (n / 10) as u8 + b'0');
+        ctx.wr8(FPS_TEXT + 1, (n % 10) as u8 + b'0');
+        ctx.wr8(FPS_TEXT + 2, 0);
+        FRAME_COUNT.set(ctx, 0);
+    }
+    let v = NUMBER_VALUE.get(ctx) as u32;
+    crate::crt::string::itoa(ctx, v, NUMBER_TEXT, 10)
 }
 
 /// Releases `obj` (if set) and clears its global.
@@ -253,6 +381,11 @@ mod tests {
                 let r = stack[4];
                 self.rects.push([0, 4, 8, 12].map(|o| self.flat.rd32(r + o)));
             }
+            if slot == SLOT_LOCK && self.flat.rd32(stack[2]) == SURFACE_DESC_BYTES {
+                // A lock fills in the pitch and the pixel address of the descriptor.
+                self.flat.wr32(stack[2] + 0x10, 0x280);
+                self.flat.wr32(stack[2] + 0x24, 0x0070_0000);
+            }
             regs.eax = (self.answer)(slot, stack);
             Ok(())
         }
@@ -330,6 +463,39 @@ mod tests {
         BACK_LOCK_COUNT.set(&mut ctx, 1);
         assert_eq!(unlock_back(&mut ctx, 0x1234), 0xab00);
         assert_eq!(BACK_LOCKED.get(&ctx), 1);
+    }
+
+    #[test]
+    fn lock_back_locks_once_and_counts_further_locks() {
+        let mut g = Guest::new(|_, _| 0);
+        let s = g.object(0x600000);
+        BACK_SURFACE.set(&mut g, s);
+        let mut ctx = Ctx::new(&mut g, SP);
+        assert_eq!(lock_back(&mut ctx), 0x0070_0000);
+        assert_eq!(
+            (SCREEN_STRIDE.get(&ctx), BACK_LOCKED.get(&ctx), BACK_LOCK_COUNT.get(&ctx)),
+            (0x320, 0x0070_0000, 1)
+        );
+        assert_eq!(lock_back(&mut ctx), 0x0070_0000);
+        assert_eq!(BACK_LOCK_COUNT.get(&ctx), 2);
+        assert_eq!(g.slots, [SLOT_IS_LOST, SLOT_LOCK]);
+    }
+
+    #[test]
+    fn lock_primary_stores_the_pitch_or_returns_0() {
+        let mut g = Guest::new(|_, _| 0);
+        let s = g.object(0x600000);
+        PRIMARY_SURFACE.set(&mut g, s);
+        let mut ctx = Ctx::new(&mut g, SP);
+        assert_eq!(lock_primary(&mut ctx), 0x0070_0000);
+        assert_eq!(SCREEN_STRIDE.get(&ctx), 0x280);
+        let mut g = Guest::new(|slot, _| if slot == SLOT_LOCK { 1 } else { DDERR_SURFACELOST });
+        let s = g.object(0x600000);
+        PRIMARY_SURFACE.set(&mut g, s);
+        let mut ctx = Ctx::new(&mut g, SP);
+        assert_eq!(lock_primary(&mut ctx), 0);
+        assert_eq!(SCREEN_STRIDE.get(&ctx), 0);
+        assert_eq!(g.slots, [SLOT_IS_LOST, SLOT_RESTORE, SLOT_LOCK]);
     }
 
     #[test]

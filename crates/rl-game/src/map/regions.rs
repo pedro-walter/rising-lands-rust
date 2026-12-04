@@ -122,6 +122,111 @@ pub fn number_regions(ctx: &mut Ctx) {
     free_locked(ctx, copy);
 }
 
+/// The four step directions of the region updates: facings 1, 5, 9 and 13 of the facing step
+/// table (`i32` dx at +0, dy at +4, 8 bytes per facing).
+const FACING_STEPS: u32 = 0x496308;
+
+/// The neighbour of `(x, y)` in direction `k` (0-3), or `None` when it lies off the map (or is
+/// tile 0xffff).
+fn neighbour(ctx: &Ctx, x: i32, y: i32, k: u32) -> Option<u32> {
+    let step = FACING_STEPS + (1 + 4 * k) * 8;
+    let nx = x.wrapping_add(ctx.rd32(step) as i32);
+    let ny = y.wrapping_add(ctx.rd32(step + 4) as i32);
+    let (w, h) = (MAP_WIDTH.get(ctx) as i32, MAP_HEIGHT.get(ctx) as i32);
+    if nx < 0 || nx > w - 1 || ny < 0 || ny > h - 1 {
+        return None;
+    }
+    let t = ((ny << 8).wrapping_add(nx) as u32) & 0xffff;
+    (t != 0xffff).then_some(t)
+}
+
+/// The fill-map bytes of the four neighbours of `tile` (0 off the map).
+fn neighbour_regions(ctx: &Ctx, tile: u16) -> [u8; 4] {
+    let (x, y) = ((tile & 0xff) as i32, (tile >> 8) as i32);
+    let map = FILL_MAP_PTR.get(ctx);
+    let mut out = [0u8; 4];
+    for (k, o) in out.iter_mut().enumerate() {
+        if let Some(t) = neighbour(ctx, x, y, k as u32) {
+            *o = ctx.rd8(map.wrapping_add(t));
+        }
+    }
+    out
+}
+
+/// Takes a free region number from the list in [`REGION_IDENTITY`] (entry 0 the count, entries
+/// 1.. the numbers; [`REGION_ONES`] marks the free ones), or 0 when the list is empty.
+fn take_region(ctx: &mut Ctx) -> u8 {
+    let n = REGION_IDENTITY.get(ctx, 0);
+    if n == 0 {
+        return 0;
+    }
+    let v = REGION_IDENTITY.get(ctx, n as u32);
+    ctx.wr8(REGION_ONES + v as u32, 0);
+    REGION_IDENTITY.set(ctx, 0, n.wrapping_sub(1));
+    v
+}
+
+/// Gives the region numbers in `regions` back to the free list: each non-zero one not yet free,
+/// while the list holds fewer than 0xff.
+fn release_regions(ctx: &mut Ctx, regions: [u8; 4]) {
+    for v in regions {
+        let n = REGION_IDENTITY.get(ctx, 0);
+        if n == 0xff || ctx.rd8(REGION_ONES + v as u32) != 0 || v == 0 {
+            continue;
+        }
+        let n = n.wrapping_add(1);
+        REGION_IDENTITY.set(ctx, 0, n);
+        ctx.wr8(REGION_ONES + v as u32, 1);
+        REGION_IDENTITY.set(ctx, n as u32, v);
+    }
+}
+
+/// Guest `0x43e616`: tile `tile` joins the regions around it: a free region number is taken
+/// ([`take_region`]), every neighbour still in the region it was in is refilled with it
+/// ([`crate::map::flood_fill`]), the tile gets it, and the neighbours' old numbers go back to the
+/// free list.
+#[port(0x43e616, abi = "eax=tile:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn join_regions(ctx: &mut Ctx, tile: u16) {
+    let old = neighbour_regions(ctx, tile);
+    let value = take_region(ctx);
+    let (x, y) = ((tile & 0xff) as i32, (tile >> 8) as i32);
+    for k in 0..4 {
+        if let Some(t) = neighbour(ctx, x, y, k) {
+            let c = ctx.rd8(FILL_MAP_PTR.get(ctx).wrapping_add(t));
+            if c != 0 && c == old[k as usize] {
+                crate::map::flood_fill(ctx, t as u16, value);
+            }
+        }
+    }
+    let at = FILL_MAP_PTR.get(ctx).wrapping_add(tile as u32);
+    ctx.wr8(at, value);
+    release_regions(ctx, old);
+}
+
+/// Guest `0x43e8b7`: tile `tile` (if its fill-map byte is set) leaves its region, which may split:
+/// the tile is cleared, and every neighbour still in the region it was in is refilled with a
+/// fresh number ([`take_region`]). The neighbours' old numbers go back to the free list.
+#[port(0x43e8b7, abi = "eax=tile:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn split_regions(ctx: &mut Ctx, tile: u16) {
+    if ctx.rd8(FILL_MAP_PTR.get(ctx).wrapping_add(tile as u32)) == 0 {
+        return;
+    }
+    let old = neighbour_regions(ctx, tile);
+    let at = FILL_MAP_PTR.get(ctx).wrapping_add(tile as u32);
+    ctx.wr8(at, 0);
+    let (x, y) = ((tile & 0xff) as i32, (tile >> 8) as i32);
+    for k in 0..4 {
+        if let Some(t) = neighbour(ctx, x, y, k) {
+            let c = ctx.rd8(FILL_MAP_PTR.get(ctx).wrapping_add(t));
+            if c != 0 && c == old[k as usize] {
+                let value = take_region(ctx);
+                crate::map::flood_fill(ctx, t as u16, value);
+            }
+        }
+    }
+    release_regions(ctx, old);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,5 +314,44 @@ mod tests {
         // The open ground is 1; the lone blocked tile is a region of its own.
         assert_eq!([occupant(&ctx, 0, 0), occupant(&ctx, 5, 5)], [1, 1]);
         assert_eq!(occupant(&ctx, 2, 2), 2);
+    }
+
+    /// A strip of three building tiles in region 2: taking out the middle one splits it in two
+    /// fresh numbers from the free list, putting it back joins them under one number again.
+    #[test]
+    fn split_and_join_a_strip_of_building_tiles() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx, 8, 4);
+        // Facings 1, 5, 9, 13: right, down, left, up.
+        for (k, (dx, dy)) in [(1i32, 0i32), (0, 1), (-1, 0), (0, -1)].into_iter().enumerate() {
+            ctx.wr32(FACING_STEPS + 8 + 0x20 * k as u32, dx as u32);
+            ctx.wr32(FACING_STEPS + 12 + 0x20 * k as u32, dy as u32);
+        }
+        ctx.wr8(FILL + 5, 0);
+        for x in 1..=3 {
+            ctx.wr8(FILL + x, 2);
+        }
+        REGION_IDENTITY.set(&mut ctx, 0, 2);
+        REGION_IDENTITY.set(&mut ctx, 1, 10);
+        REGION_IDENTITY.set(&mut ctx, 2, 11);
+        ctx.wr8(REGION_ONES + 10, 1);
+        ctx.wr8(REGION_ONES + 11, 1);
+        let fill = |ctx: &Ctx| [1, 2, 3].map(|x| ctx.rd8(FILL + x));
+        let list = |ctx: &Ctx| [0, 1, 2].map(|i| REGION_IDENTITY.get(ctx, i));
+
+        split_regions(&mut ctx, 2);
+        assert_eq!(fill(&ctx), [10, 0, 11]);
+        assert_eq!(list(&ctx)[..2], [1, 2]);
+        assert_eq!([2, 10, 11].map(|v| ctx.rd8(REGION_ONES + v)), [1, 0, 0]);
+
+        join_regions(&mut ctx, 2);
+        assert_eq!(fill(&ctx), [2, 2, 2]);
+        assert_eq!(list(&ctx), [2, 11, 10]);
+        assert_eq!([2, 10, 11].map(|v| ctx.rd8(REGION_ONES + v)), [0, 1, 1]);
+
+        // A tile outside every region is left alone.
+        split_regions(&mut ctx, 0x0105);
+        assert_eq!(list(&ctx), [2, 11, 10]);
     }
 }

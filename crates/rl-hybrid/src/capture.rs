@@ -415,6 +415,13 @@ fn on_write(uc: &mut Uc<'_>, addr: u32, size: usize) {
     }
 }
 
+/// The CPU stopped at `at`, a return address no instruction runs at (the trap of
+/// [`crate::debug::call_guest`]): ends the recordings returning there, as their `ret` hook would.
+pub fn returned(uc: &mut Uc<'_>, at: u32) {
+    on_ret(uc, at);
+    take_restart(uc);
+}
+
 fn on_ret(uc: &mut Uc<'_>, at: u32) {
     let exit = read_regs(uc);
     let ends = |a: &Active| a.ret == at && exit.esp > a.entry.esp;

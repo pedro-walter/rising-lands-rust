@@ -87,6 +87,10 @@ pub fn call_guest(uc: &mut Uc, target: u32, regs: [u32; 4], stack: &[u32]) -> Re
     let eax = reg(uc, R::EAX);
     let eip = reg(uc, R::EIP);
     let stopped_early = uc.get_data_mut().pending.take().is_some();
+    if res.is_ok() && !stopped_early && eip == CALL_TRAP {
+        // The trap is never executed, so its return hook does not fire: a recorded call ends here.
+        crate::capture::returned(uc, CALL_TRAP);
+    }
     let _ = uc.context_restore(&ctx);
     let d = uc.get_data_mut();
     (d.skip_once, d.last_hooked) = saved;

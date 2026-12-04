@@ -37,6 +37,32 @@ pub const FOCUS_TILE: Global<u16> = Global::new(0x496acc);
 /// A tick count; the focus of `0x440b63` is used for 1000 ticks after it.
 pub const FOCUS_TICK: Global<u32> = Global::new(0x4e19c0);
 
+/// Frames drawn since the last frame-rate update (`0x43f710`).
+pub const FRAME_COUNT: Global<u16> = Global::new(0x4e17ae);
+/// The tick count of the last frame-rate update.
+pub const FPS_TICK: Global<u32> = Global::new(0x4e17b0);
+/// The tick count read by the last `0x43f710`.
+pub const LAST_TICK: Global<u32> = Global::new(0x4e17b4);
+/// The frame rate as two ASCII digits and a terminating zero.
+pub const FPS_TEXT: u32 = 0x496394;
+/// A byte `0x43f710` writes in decimal to [`NUMBER_TEXT`] (role *unverified*).
+pub const NUMBER_VALUE: Global<u8> = Global::new(0x49a05b);
+/// The text buffer of [`NUMBER_VALUE`].
+pub const NUMBER_TEXT: u32 = 0x4963b4;
+
+/// The `DirectDrawCreate` import thunk.
+pub const DIRECT_DRAW_CREATE: u32 = 0x493a30;
+/// `IDirectDraw::CreateSurface`.
+pub const SLOT_CREATE_SURFACE: u32 = 0x18;
+/// `IDirectDraw::SetCooperativeLevel`.
+pub const SLOT_SET_COOPERATIVE_LEVEL: u32 = 0x50;
+/// `IDirectDraw::SetDisplayMode`.
+pub const SLOT_SET_DISPLAY_MODE: u32 = 0x54;
+/// `IDirectDrawSurface::Lock`.
+pub const SLOT_LOCK: u32 = 0x64;
+/// Bytes of a `DDSURFACEDESC`.
+pub const SURFACE_DESC_BYTES: u32 = 0x6c;
+
 /// `IDirectDrawSurface::BltFast`.
 pub const SLOT_BLT_FAST: u32 = 0x1c;
 /// `IDirectDrawSurface::IsLost`.

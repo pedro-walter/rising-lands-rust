@@ -349,6 +349,26 @@ struct Replay {
     last: BTreeMap<u32, u8>,
 }
 
+/// The exe's import thunks (`jmp [iat]`, 6 bytes each): a port calls an import through them.
+const IMPORT_THUNKS: std::ops::RangeInclusive<u32> = 0x4937a8..=0x493a30;
+/// The hybrid's stubs: COM methods are recorded as `com@<stub address>`.
+const STUB_BASE: u32 = 0x7f00_0000;
+
+impl Replay {
+    /// The recorded host call that answers a port's call of `addr`: the next one not answered
+    /// yet, if it is the COM method stub `addr` or (for an import thunk) an import.
+    fn recorded_host_call(&self, addr: u32) -> Option<usize> {
+        let thunk = IMPORT_THUNKS.contains(&addr) && (addr - IMPORT_THUNKS.start()).is_multiple_of(6);
+        if !thunk && addr < STUB_BASE {
+            return None;
+        }
+        let i = (0..self.host.len()).find(|&i| !self.host_taken[i])?;
+        let name = &self.host[i].name;
+        let ok = if thunk { !name.starts_with("com@") } else { *name == format!("com@{addr:#x}") };
+        ok.then_some(i)
+    }
+}
+
 /// [`rl_host::win32::Win32`] answered from the original's recorded host calls.
 pub struct Recorded<'a> {
     calls: &'a [HostCall],
@@ -557,7 +577,13 @@ impl rl_host::win32::Win32 for Recorded<'_> {
     }
 
     fn time_get_time(&mut self) -> u32 {
-        self.answer("timeGetTime", &[])
+        // The host serves `GetTickCount` and `timeGetTime` alike; take whichever comes next.
+        let next = (0..self.calls.len())
+            .find(|&i| !self.taken[i] && matches!(self.calls[i].name.as_str(), "GetTickCount" | "timeGetTime"));
+        let name = next.map_or("timeGetTime", |i| {
+            if self.calls[i].name == "GetTickCount" { "GetTickCount" } else { "timeGetTime" }
+        });
+        self.answer(name, &[])
     }
 
     fn global_free(&mut self, _heap: &mut rl_host::heap::Heap, handle: u32) -> u32 {
@@ -671,7 +697,25 @@ impl Backend for Replay {
         port::find(addr)
     }
 
-    fn call_guest(&mut self, addr: u32, _regs: &mut Regs, _stack: &[u32]) -> Result<(), String> {
+    fn call_guest(&mut self, addr: u32, regs: &mut Regs, stack: &[u32]) -> Result<(), String> {
+        if let Some(i) = self.recorded_host_call(addr) {
+            self.host_used = true;
+            self.host_taken[i] = true;
+            let c = self.host[i].clone();
+            for (k, (&want, &got)) in c.args.iter().zip(stack).enumerate() {
+                if want != got {
+                    self.host_errors
+                        .push(format!("{}: argument {k} is {got:#x}, the original passed {want:#x}", c.name));
+                }
+            }
+            for (a, bytes) in &c.wrote {
+                self.host_wr_bytes(*a, bytes);
+            }
+            if let Some(v) = c.eax {
+                regs.eax = v;
+            }
+            return Ok(());
+        }
         self.guest_calls.push(addr);
         Err(format!("guest call to {addr:#x} in a difftest"))
     }
@@ -894,6 +938,7 @@ mod tests {
             call("_lclose", &[0x10], 1, vec![]),
             call("GlobalAlloc", &[0, 0x40], 0x0800_0000, vec![]),
             call("timeGetTime", &[], 1234, vec![]),
+            call("GetTickCount", &[], 5678, vec![]),
         ];
         let (mut taken, mut errors) = (vec![false; calls.len()], Vec::new());
         let (memory, last) = (BTreeMap::new(), BTreeMap::new());
@@ -906,6 +951,7 @@ mod tests {
         assert_eq!(r.lclose(0x10), 1);
         assert_eq!(r.global_alloc(&mut heap, 0, 0x40), 0x0800_0000);
         assert_eq!(r.time_get_time(), 1234);
+        assert_eq!(r.time_get_time(), 5678);
         assert_eq!(r.hread(0x10, 8), (u32::MAX, vec![]));
         assert_eq!(r.global_alloc(&mut heap, 0, 0x40), 0);
         assert_eq!(errors.len(), 2, "{errors:?}");
@@ -995,6 +1041,49 @@ mod tests {
         // Clobbers declared dead are not reported.
         let r = run(p, &rng_fixture(0x7000), &Options { clobber_ok: vec!["ecx".into()] });
         assert!(r.regs.is_empty());
+    }
+
+    /// A port's call of a COM method stub or an import thunk is answered by the next recorded
+    /// host call of that kind (EAX, memory written, arguments checked); other guest code is not.
+    #[test]
+    fn com_and_thunk_calls_answer_from_recorded_host_calls() {
+        let call = |name: &str, args: &[u32], eax, wrote: Vec<(u32, Vec<u8>)>| HostCall {
+            name: name.into(),
+            args: args.to_vec(),
+            eax: Some(eax),
+            wrote,
+        };
+        let host = vec![
+            call("com@0x7f000820", &[0x10, 0x20], 0, vec![(0x500, vec![7])]),
+            call("DirectDrawCreate", &[0, 0x4e1788, 0], 5, vec![]),
+        ];
+        let mut m = Replay {
+            initial: BTreeMap::new(),
+            written: BTreeMap::new(),
+            stray: RefCell::default(),
+            guest_calls: Vec::new(),
+            host_used: false,
+            fpu: Fpu::default(),
+            fpu_set: false,
+            heap: Default::default(),
+            host_taken: vec![false; host.len()],
+            host,
+            host_errors: Vec::new(),
+            last: BTreeMap::new(),
+        };
+        let mut regs = Regs::default();
+        // Not the next recorded call: a thunk while a COM call is pending, another stub.
+        assert!(m.recorded_host_call(0x493a30).is_none());
+        assert!(m.recorded_host_call(0x7f000830).is_none());
+        assert!(m.call_guest(0x7f000820, &mut regs, &[0x10, 0x21]).is_ok());
+        assert_eq!((regs.eax, m.initial.get(&0x500)), (0, Some(&7)));
+        assert_eq!(m.host_errors.len(), 1, "{:?}", m.host_errors);
+        assert!(m.call_guest(0x493a30, &mut regs, &[0, 0x4e1788, 0]).is_ok());
+        assert_eq!(regs.eax, 5);
+        // Nothing left, and plain guest code is never answered.
+        assert!(m.call_guest(0x493a30, &mut regs, &[]).is_err());
+        assert!(m.call_guest(0x401000, &mut regs, &[]).is_err());
+        assert_eq!(m.guest_calls, [0x493a30, 0x401000]);
     }
 
     #[test]
