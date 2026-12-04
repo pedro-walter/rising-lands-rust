@@ -150,3 +150,73 @@ pub fn walk_line(ctx: &mut Ctx, start: u32, dest: u32, buf: u32, count: u32) -> 
         }
     }
 }
+
+/// Guest `0x42e890`: shortens the tile path at `path` in place. The path is a `u16` count followed
+/// by that many `u16` tiles (`y << 8 | x`). First it drops tiles: from each tile it finds the
+/// farthest later tile that is adjacent to it (at most one column and one row apart, tested in
+/// byte arithmetic) and continues from there, keeping both. Then it rebuilds the path: from each
+/// kept tile it tries [`walk_line`] to the farthest later kept tile, appending the walked tiles
+/// when the walk succeeds, else it appends the tile itself and moves to the next one. The facing
+/// table the original fills in between is never read and is not reproduced.
+///
+/// Failed attempts still leave the tiles `walk_line` wrote beyond the count.
+#[port(0x42e890, abi = "eax=path:u32", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
+pub fn smooth_path(ctx: &mut Ctx, path: u32) {
+    let tile_at = |ctx: &Ctx, i: u32| ctx.rd16(path.wrapping_add(i.wrapping_mul(2)));
+    // Phase 1: drop tiles into a local copy (`kept[0]` holds the count).
+    let mut kept = vec![0u16; 0x1_0001];
+    let mut n: u16 = 0;
+    let mut i: i32 = 1;
+    loop {
+        let len = ctx.rd16(path) as i32;
+        if len < i {
+            break;
+        }
+        let first = tile_at(ctx, i as u32);
+        let mut j = len;
+        while j > i + 1 {
+            let tile = tile_at(ctx, j as u32);
+            let dx = ((tile & 0xff) as u8).wrapping_add(1).wrapping_sub((first & 0xff) as u8);
+            let dy = (((tile >> 8) as i32) + 1 - (first >> 8) as i32) & 0xff;
+            if dx as i32 <= 2 && dy <= 2 {
+                n = n.wrapping_add(1);
+                kept[n as usize] = first;
+                i = j;
+                break;
+            }
+            j -= 1;
+        }
+        n = n.wrapping_add(1);
+        kept[n as usize] = tile_at(ctx, i as u32);
+        i += 1;
+    }
+    // Phase 3: rebuild the path with straight walks where possible.
+    ctx.wr16(path, 0);
+    let mut m: i32 = 1;
+    while m <= n as i32 {
+        let mut found = false;
+        let mut j = n as i32 - 1;
+        while j > m {
+            let count = ctx.rd16(path) as u32;
+            let buf = path.wrapping_add(count.wrapping_mul(2)).wrapping_add(2);
+            let walked = ctx.with_stack(4, |ctx, local| {
+                let ok = walk_line(ctx, kept[m as usize] as u32, kept[j as usize] as u32, buf, local) & 0xff != 0;
+                ok.then(|| ctx.rd32(local))
+            });
+            if let Some(added) = walked {
+                let count = ctx.rd16(path);
+                ctx.wr16(path, count.wrapping_add(added as u16));
+                m = j;
+                found = true;
+                break;
+            }
+            j -= 1;
+        }
+        if !found {
+            let count = ctx.rd16(path).wrapping_add(1);
+            ctx.wr16(path, count);
+            ctx.wr16(path.wrapping_add(count as u32 * 2), kept[m as usize]);
+            m += 1;
+        }
+    }
+}
