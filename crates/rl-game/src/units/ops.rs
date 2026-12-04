@@ -67,6 +67,139 @@ pub fn covers_tile(ctx: &mut Ctx, slot: u16, pos: u16, mode: u8) -> u32 {
     }
 }
 
+/// Guest `0x446693`: searches the units in a state other than 0 and 4 whose byte at +0x72 is set
+/// for one that [`covers_tile`] `pos` (query mode 2 for units whose byte at +0xab is set, else
+/// 1). Type 0x10 counts only with +0xab equal to 0x32. Returns the first such unit whose +0xab
+/// is set, else the last one found, else 0xffff.
+#[port(0x446693, abi = "eax=pos:u16 -> eax", check = 0x8056_7088, clobbers = "eflags")]
+pub fn unit_on_tile_any(ctx: &mut Ctx, pos: u16) -> u16 {
+    let mut found = 0xffffu16;
+    for slot in 0..0x320u16 {
+        if !is_active(ctx, slot) || ctx.rd8(rec(ctx, slot) + 0x72) == 0 {
+            continue;
+        }
+        let mode = (ctx.rd8(rec(ctx, slot) + 0xab) != 0) as u8 + 1;
+        if covers_tile(ctx, slot, pos, mode) as u8 == 0 {
+            continue;
+        }
+        let r = rec(ctx, slot);
+        if ctx.rd8(r + 1) == 0x10 && ctx.rd8(r + 0xab) != 0x32 {
+            continue;
+        }
+        found = slot;
+        if ctx.rd8(rec(ctx, slot) + 0xab) != 0 {
+            return slot;
+        }
+    }
+    found
+}
+
+/// Guest `0x4467a1`: whether unit `slot` [`covers_tile_first`] (mode 1) one of the nine tiles
+/// around `pos` that lie on the 256 by 256 map, row by row from the top left. AL is the result;
+/// on a hit the bits above it are those of that call.
+#[port(0x4467a1, abi = "eax=slot:u16, edx=pos:u16 -> eax", check = 0xb7cb_cbfe, clobbers = "edx, eflags")]
+pub fn near_tile_reg(ctx: &mut Ctx, slot: u16, pos: u16) -> u32 {
+    let (x, y) = ((pos % 0x100) as i32, (pos / 0x100) as i32);
+    for dy in -1i32..=1 {
+        if !(0..0x100).contains(&(y + dy)) {
+            continue;
+        }
+        let mut at = pos.wrapping_sub(1).wrapping_add((dy * 0x100) as u16);
+        for dx in -1i32..=1 {
+            if (0..0x100).contains(&(x + dx)) {
+                let r = covers_tile_first(ctx, slot, at, 1);
+                if r as u8 != 0 {
+                    return (r & !0xff) | 1;
+                }
+            }
+            at = at.wrapping_add(1);
+        }
+    }
+    0
+}
+
+/// Guest `0x4468e4`: whether unit `other` [`covers_tile`] one of the tiles of the footprint of unit
+/// `slot` grown by one tile on every side (query mode 2 when `other`'s byte at +0xab is set, else
+/// 1). The footprint is 2 by 2 for types 3, 0xb-0x10 and 0x19 and 1 by 1 for the other types up
+/// to 0x19; above that the original reads its size from uninitialised stack words, and so does
+/// this. Units whose byte at +0x86 or +0x87 is set never match. Tiles off the right or bottom of
+/// the map are skipped; at the left or top edge the area is one tile shorter. AL is the result.
+#[port(0x4468e4, abi = "eax=slot:u16, edx=other:u16 -> eax", check = 0x6a82_d0f6, clobbers = "edx, eflags")]
+pub fn touches_footprint_reg(ctx: &mut Ctx, slot: u16, other: u16) -> u32 {
+    let r = rec(ctx, slot);
+    if ctx.rd8(r + 0x86) != 0 || ctx.rd8(r + 0x87) != 0 {
+        return r & !0xff;
+    }
+    // The original's frame: four pushes and 0x18 bytes of locals below the return address.
+    let frame = ctx.sp().wrapping_sub(0x28);
+    let tile = ctx.rd16(r + 8);
+    let (mut h, mut w) = match ctx.rd8(r + 1) {
+        3 | 0xb..=0x10 | 0x19 => (2u16, 2u16),
+        0..=0x18 => (1, 1),
+        _ => (ctx.rd16(frame), ctx.rd16(frame + 0xc)),
+    };
+    let mut at = tile.wrapping_sub(h.wrapping_sub(1).wrapping_mul(0x100).wrapping_add(w).wrapping_sub(1));
+    if at % 0x100 == 0 {
+        w = w.wrapping_sub(1);
+    } else {
+        at = at.wrapping_sub(1);
+    }
+    if at / 0x100 == 0 {
+        h = h.wrapping_sub(1);
+    } else {
+        at = at.wrapping_sub(0x100);
+    }
+    let (x0, y0) = ((at % 0x100) as u32, (at / 0x100) as u32);
+    let mode = (ctx.rd8(rec(ctx, other) + 0xab) != 0) as u8 + 1;
+    let mut row = 0u16;
+    while (row as u32) < h as u32 + 2 {
+        if row as u32 + y0 < 0x100 {
+            let mut col = 0u16;
+            while (col as u32) < w as u32 + 2 {
+                if col as u32 + x0 < 0x100 {
+                    let c = covers_tile(ctx, other, at, mode);
+                    if c as u8 != 0 {
+                        return (c & !0xff) | 1;
+                    }
+                }
+                at = at.wrapping_add(1);
+                col = col.wrapping_add(1);
+            }
+        }
+        at = at.wrapping_add(0x100u16.wrapping_sub(w).wrapping_sub(2));
+        row = row.wrapping_add(1);
+    }
+    row as u32 & 0xff00
+}
+
+/// Guest `0x4465df`: searches the units other than `skip` in a state other than 0 and 4 whose
+/// byte at +0x72 is set for one that [`covers_tile`] `pos` (query mode 1, or 2 when `flag` is
+/// set). Returns the first such unit whose byte at +0xab is set, else the last one found, else
+/// 0xffff.
+#[port(
+    0x4465df,
+    abi = "eax=pos:u16, edx=skip:u16, ebx=flag:u8 -> eax",
+    check = 0x6d26_be4e,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn unit_on_tile(ctx: &mut Ctx, pos: u16, skip: u16, flag: u8) -> u16 {
+    let mode = (flag != 0) as u8 + 1;
+    let mut found = 0xffffu16;
+    for slot in 0..0x320u16 {
+        if slot == skip || !is_active(ctx, slot) || ctx.rd8(rec(ctx, slot) + 0x72) == 0 {
+            continue;
+        }
+        if covers_tile(ctx, slot, pos, mode) as u8 == 0 {
+            continue;
+        }
+        found = slot;
+        if ctx.rd8(rec(ctx, slot) + 0xab) != 0 {
+            return slot;
+        }
+    }
+    found
+}
+
 /// Guest `0x442586`: like [`covers_tile`], but only the first tile counts, and mode 1 filters
 /// units whose byte at +0xab is 0x32 rather than non-zero.
 #[port(
@@ -161,6 +294,46 @@ pub fn start_state_12(ctx: &mut Ctx, slot: u16, tile: u16) {
     ctx.wr8(r + 0x89, 0);
     ctx.wr16(r + 0xb2, tile);
     set_tile_7e_and_deselect(ctx, slot, tile);
+}
+
+/// Guest `0x44357c`: puts unit `slot` back into state 2: resets its animation bytes (+0xa9, +0xa4)
+/// unless its byte at +0x86 or +0x87 is set or it is of type 0x10; a type 0xd unit with a
+/// building at +0xc0 stops that building's training and clears its flag at +0x75 when
+/// [`crate::buildings::charged_at_0xf`] says so. Then copies +0x7c into +0x7e, deselects the
+/// unit, clears +0x88 and +0x82 and sets +0xb2 to 0xffff.
+#[port(0x44357c, abi = "eax=slot:u16", check = 0x5525_3b4e, clobbers = "eax, eflags")]
+pub fn reset_to_state_2(ctx: &mut Ctx, slot: u16) {
+    let r = rec(ctx, slot);
+    if ctx.rd8(r + 0x86) == 0 && ctx.rd8(r + 0x87) == 0 && ctx.rd8(r + 1) != 0x10 {
+        ctx.wr8(r + 0xa9, 0);
+        ctx.wr8(r + 0xa4, 0);
+    }
+    if ctx.rd8(r + 1) == 0xd && ctx.rd16(r + 0xc0) != 0xffff {
+        crate::buildings::stop_training(ctx, ctx.rd16(r + 0xc0));
+        let b = ctx.rd16(r + 0xc0);
+        if crate::buildings::charged_at_0xf(ctx, b) as u8 != 0 {
+            crate::buildings::set_flag_75(ctx, ctx.rd16(r + 0xc0), 0);
+        }
+    }
+    let tile = ctx.rd16(r + 0x7c);
+    set_tile_7e_and_deselect(ctx, slot, tile);
+    ctx.wr8(r + 0x82, 0);
+    ctx.wr16(r + 0xb2, 0xffff);
+    ctx.wr8(r + 2, 2);
+}
+
+/// Guest `0x444dee`: puts unit `slot` into state 0x14 bound for building `building`: clears +0x89,
+/// aims it at the building's occupied centre ([`crate::buildings::area::occupied_centre`], +0xb2
+/// and +0x7e), stores the building at +0xc0, deselects the unit and clears +0x88.
+#[port(0x444dee, abi = "eax=slot:u16, edx=building:u16", check = 0x8504_ef6e, clobbers = "eax, edx, eflags")]
+pub fn start_state_14(ctx: &mut Ctx, slot: u16, building: u16) {
+    let r = rec(ctx, slot);
+    ctx.wr8(r + 2, 0x14);
+    ctx.wr8(r + 0x89, 0);
+    let c = crate::buildings::area::occupied_centre(ctx, building) as u16;
+    ctx.wr16(r + 0xb2, c);
+    ctx.wr16(r + 0xc0, building);
+    set_tile_7e_and_deselect(ctx, slot, c);
 }
 
 /// Guest `0x445f2d`: puts unit `slot` into state 0xd aimed at unit `target`: copies the target's

@@ -171,3 +171,16 @@ fn group_records_and_enemies() {
     ctx.wr8(r, 4);
     assert_eq!(is_enemy_of(&mut ctx, 1, 2), 1);
 }
+
+#[test]
+fn near_tile_checks_the_nine_tiles_on_the_map() {
+    let mut b = FlatBackend::default();
+    setup(&mut b);
+    let mut ctx = b.ctx();
+    let r = put(&mut ctx, 3, 1, 0x0000);
+    ctx.wr8(r + 2, 7);
+    // The corner tile: its neighbours off the map are skipped, the tile itself matches.
+    assert_eq!(near_tile_reg(&mut ctx, 3, 0x0101) & 0xff, 1);
+    assert_eq!(near_tile_reg(&mut ctx, 3, 0x0000) & 0xff, 1);
+    assert_eq!(near_tile_reg(&mut ctx, 3, 0x0202), 0);
+}

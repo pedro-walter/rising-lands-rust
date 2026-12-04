@@ -1,6 +1,7 @@
 //! Small operations on unit records (P3-005): facing steps, per-unit counters and a table lookup.
 //! Offsets that no note names are plain numbers; roles are inferred from the callers.
 
+use crate::layout::ranking::{RANK_CLAN_STRIDE, RANK_COPY};
 use crate::layout::sprites::{CLAN_TYPE_BYTES, UNIT_PAIR_WORDS};
 use crate::layout::units::{UNITS_PTR, Unit, UnitStats};
 use crate::port::{Ctx, Mem, port};
@@ -282,4 +283,43 @@ fn free_slot_reg(ctx: &Ctx) -> u32 {
 #[port(0x457e0c, abi = "-> eax", check = 0xbf81_8779, clobbers = "eflags")]
 pub fn has_free_slot(ctx: &mut Ctx) -> u32 {
     free_slot_reg(ctx)
+}
+
+/// Guest `0x44ff7f`: sets bit `bit` of the byte at +0xdc of unit `slot` and stores the duration
+/// of INI section `bit` ([`crate::sections::duration`]) in the dword at +0xe0 + `bit` * 4.
+#[port(0x44ff7f, abi = "eax=slot:u16, edx=bit:u8", check = 0xdae9_5e1d, clobbers = "eax, edx, eflags")]
+pub fn start_timer(ctx: &mut Ctx, slot: u16, bit: u8) {
+    let r = rec(ctx, slot);
+    crate::misc::bits::set_bit(ctx, r + 0xdc, bit, 1);
+    let d = crate::sections::duration(ctx, bit);
+    ctx.wr32(r + 0xe0 + bit as u32 * 4, d as u32);
+}
+
+/// Guest `0x44fe42`: when the head entry of the rank copy of the owner of unit `slot`
+/// ([`RANK_COPY`]) has a nonzero rank and is for the unit's type, gives the unit that rank (+0xaf),
+/// sets its mode byte from the top three bits ([`set_mode_byte`]) and pops the entry: the four
+/// later entries move up and the last becomes type 0xff, rank 0.
+#[port(0x44fe42, abi = "eax=slot:u16", check = 0x4cba_fbf6, clobbers = "eax, eflags")]
+pub fn take_rank(ctx: &mut Ctx, slot: u16) {
+    let r = rec(ctx, slot);
+    let base = RANK_COPY + ctx.rd8(r) as u32 * RANK_CLAN_STRIDE;
+    let rank = ctx.rd8(base + 1);
+    if rank == 0 || ctx.rd8(base) != ctx.rd8(r + 1) {
+        return;
+    }
+    ctx.wr8(r + 0xaf, rank);
+    let r = rec(ctx, slot);
+    let v = ctx.rd8(r + 0xaf) >> 5;
+    set_mode_byte(ctx, slot, v);
+    for i in 0..4 {
+        let e = RANK_COPY + ctx.rd8(r) as u32 * RANK_CLAN_STRIDE + i * 2;
+        let b = ctx.rd8(e + 3);
+        ctx.wr8(e + 1, b);
+        let e = RANK_COPY + ctx.rd8(r) as u32 * RANK_CLAN_STRIDE + i * 2;
+        let b = ctx.rd8(e + 2);
+        ctx.wr8(e, b);
+    }
+    let base = RANK_COPY + ctx.rd8(r) as u32 * RANK_CLAN_STRIDE;
+    ctx.wr8(base + 9, 0);
+    ctx.wr8(base + 8, 0xff);
 }

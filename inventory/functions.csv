@@ -457,7 +457,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x44330c,game,356,0x44330c-0x443470,72,3,2,0x442668,,0,,"eax, edx -> eax",0,edx,,0x497168 0x49716a 0x4e19a0,,,todo,,,,
 0x443470,game,149,0x443470-0x443505,31,4,3,0x44330c 0x4457d3 0x446693,,0,,"eax, edx",0,eax edx,,0x4e19a0,0x4e1a34 0x4e1a36,,todo,,,,
 0x443505,game,119,0x443505-0x44357c,15,3,0,0x4457d3 0x477042 0x4770ee,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x44357c,game,268,0x44357c-0x443688,43,1,17,0x41a65c 0x420c7c 0x4237ff,,0,,eax,0,eax,,0x496304 0x4e19a0,0x496304 0x4e0f36 0x4e0f37 0x4e0f3c,,todo,P3-020,,,
+0x44357c,game,268,0x44357c-0x443688,43,1,17,0x41a65c 0x420c7c 0x4237ff,,0,,eax,0,eax,,0x496304 0x4e19a0,0x496304 0x4e0f36 0x4e0f37 0x4e0f3c,,ported,P3-020,units_reset_to_state_2,units::ops::reset_to_state_2,"puts a unit back into state 2 (stops a type 0xd unit's building training), deselects it"
 0x443688,game,35,0x443688-0x4436ab,10,0,2,,,0,,eax,0,eax,,0x4e19a0,,,ported,P3-004,units_byte_98,units::ops::byte_98,reads byte +0x98. unverified: no scenario calls it
 0x4436ab,game,528,0x4436ab-0x4438bb,45,3,4,0x442668 0x445f27,,0,,"eax, edx -> eax",0,edx,,,,,todo,,,,
 0x4438d8,game,1221,0x4438d8-0x443d9d,171,7,6,0x440c5d 0x442cb4 0x44357c 0x4436ab 0x4471b8 0x4472ea 0x457058 0x46a388 0x472648 0x47605d 0x4766f0 0x476851 0x476cb3 0x48aa79,,0,,"eax, edx, ebx",0,eax edx ebx,,0x496304 0x4e19a0 0x508041,0x496304 0x4e0f36 0x4e0f37 0x4e0f3c,,todo,,,,
@@ -470,7 +470,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x4447fa,game,290,0x4447fa-0x44491c,50,2,1,0x41aee2 0x4237df 0x423b27 0x44357c,,0,,"eax, edx",0,eax edx,,0x496304 0x4e19a0,0x496304 0x4e0f36 0x4e0f37 0x4e0f3c,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x444938,game,1153,0x440d58-0x440d5e 0x444938-0x444dad 0x44f29d-0x44f2a3,172,11,5,0x440c5d 0x442eac 0x443dfc 0x467d97 0x46a388 0x46e44c 0x4704dc 0x472648 0x4766f0 0x476e82 0x4829c8 0x48aa79 0x48aac0,,0,,eax,0,eax,,0x496304 0x4e19a0 0x508041,0x496304 0x4e0f36 0x4e0f37 0x4e0f3c,,todo,,,,
 0x444dad,game,65,0x444dad-0x444dee,15,0,6,,,0,,"eax, edx, ebx, ecx",0,eax edx,,0x4e19a0,,,ported,P3-004,units_set_fields_80,units::ops::set_fields_80,"stores +0x82, +0x80, +0x84"
-0x444dee,game,145,0x444dee-0x444e7f,30,2,2,0x41aee2,,0,,"eax, edx",0,eax edx,,0x496304 0x4e19a0,0x496304 0x4e0f36 0x4e0f37 0x4e0f3c,,todo,P3-020,,,
+0x444dee,game,145,0x444dee-0x444e7f,30,2,2,0x41aee2,,0,,"eax, edx",0,eax edx,,0x496304 0x4e19a0,0x496304 0x4e0f36 0x4e0f37 0x4e0f3c,,ported,P3-020,units_start_state_14,units::ops::start_state_14,"puts a unit into state 0x14 bound for a building's occupied centre, deselects it"
 0x444e7f,game,62,0x444e7f-0x444ebd,17,1,2,0x443222,,0,,"eax, edx",0,eax edx,,0x4e19a0,,,ported,P3-004,units_start_state_12,units::ops::start_state_12,"state 0x12 aimed at a tile, then the fragment 0x443222 tail. unverified: no scenario calls it"
 0x444ebd,game,139,0x444ebd-0x444f48,29,2,3,0x44357c,,0,,"eax, edx",0,eax edx,,0x496304 0x4e19a0,0x496304 0x4e0f36 0x4e0f37 0x4e0f3c,,todo,,,,
 0x444f48,game,147,0x444f48-0x444fdb,28,2,2,0x44357c,,0,,"eax, edx",0,eax edx,,0x496304 0x4e19a0,0x496304 0x4e0f36 0x4e0f37 0x4e0f3c,,todo,,,,
@@ -498,10 +498,10 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x4461f4,game,507,0x4461f4-0x4463ef,85,0,1,,,0,,"eax, edx, ebx, ecx, stack0 -> eax",4,edx ebx ecx,,0x4e19a0,,,ported,P3-004,units_in_rect,units::ops::in_rect_reg,unit (or its neighbour tiles for big types) inside an x/y rectangle; y1 on the stack
 0x4463ef,game,464,0x4463ef-0x4465bf,107,1,0,0x44246e 0x445f27 0x4761d4,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4465bf,game,32,0x4465bf-0x4465df,10,0,10,,,0,,eax -> eax,0,,,0x4e19a0,,,ported,P3-004,units_byte_72,units::ops::byte_72,reads byte +0x72
-0x4465df,game,180,0x4465df-0x446693,38,1,1,0x44246e,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x4e19a0,,,todo,P3-020,,,
-0x446693,game,279,0x440d55-0x440d5e 0x446693-0x4467a1,40,1,6,0x44246e,,0,,eax -> eax,0,,,0x4e19a0,,,todo,P3-020,,,
-0x4467a1,game,222,0x445f24-0x445f27 0x4467a1-0x44687c,37,1,1,0x442586,,0,,"eax, edx -> eax",0,edx,,,,,todo,P3-020,,,
-0x4468e4,game,453,0x443468-0x443470 0x4468e4-0x446aa1,85,1,3,0x44246e,,0,,"eax, edx -> eax",0,edx,,0x4e19a0,,,todo,P3-020,,,
+0x4465df,game,180,0x4465df-0x446693,38,1,1,0x44246e,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x4e19a0,,,ported,P3-020,units_unit_on_tile,units::ops::unit_on_tile,"active unit other than skip on a tile (+0x72 set), preferring one with +0xab set; 0xffff for none"
+0x446693,game,279,0x440d55-0x440d5e 0x446693-0x4467a1,40,1,6,0x44246e,,0,,eax -> eax,0,,,0x4e19a0,,,ported,P3-020,units_unit_on_tile_any,units::ops::unit_on_tile_any,"active unit on a tile (+0x72 set; type 0x10 only with +0xab 0x32), preferring one with +0xab set; 0xffff for none"
+0x4467a1,game,222,0x445f24-0x445f27 0x4467a1-0x44687c,37,1,1,0x442586,,0,,"eax, edx -> eax",0,edx,,,,,ported,P3-020,units_near_tile,units::ops::near_tile_reg,unverified: no standard-scenario calls; whether a unit is on one of the nine tiles around a tile
+0x4468e4,game,453,0x443468-0x443470 0x4468e4-0x446aa1,85,1,3,0x44246e,,0,,"eax, edx -> eax",0,edx,,0x4e19a0,,,ported,P3-020,units_touches_footprint,units::ops::touches_footprint_reg,whether a unit is on the footprint of another unit grown by one tile; reads stack residue for types above 0x19
 0x446b0c,game,392,0x446b0c-0x446c94,86,0,1,,,0,,"eax, edx -> eax",0,edx,,0x4e19a0,,,ported,P3-004,units_footprint_contains,units::ops::footprint_contains,"tile within 3x3 (4x4 for big types) of the unit, 0 if +0x86/+0x87 set. unverified: no scenario calls it"
 0x446c94,game,3,0x446c94-0x446c97,7,0,1,,,0,,-,0,eax,,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x446c97,game,30,0x446c97-0x446cb5,25,1,0,0x446c94,,0,,eax -> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -522,14 +522,14 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x4472d3,game,11,0x4472d3-0x4472de,9,0,10,,,0,,"eax, edx -> eax",0,edx,,,,,ported,P3-004,groups_kind_at,groups::kind_at,entry kind byte by index
 0x4472de,game,12,0x4472de-0x4472ea,9,0,22,,,0,,"eax, edx -> eax",0,edx,,,,,ported,P3-004,groups_value_at,groups::value_at,entry value word by index
 0x4472ea,game,229,0x4472ea-0x4473cf,54,0,17,,,0,,"eax, edx, ebx -> eax",0,edx ebx,,0x4e19a0,,,ported,P3-004,groups_remove,groups::remove,"removes the first entry matching kind and value, shifting the rest down"
-0x4473cf,game,130,0x4473cf-0x447451,29,1,13,0x44507b,,0,,"eax, edx -> eax",0,edx,,,,,todo,P3-020,,,
+0x4473cf,game,130,0x4473cf-0x447451,29,1,13,0x44507b,,0,,"eax, edx -> eax",0,edx,,,,,ported,P3-020,groups_remove_at,groups::remove_at,unverified: no standard-scenario calls; removes member-list entry idx (shifts the rest down) and returns its value
 0x447451,game,50,0x447451-0x447483,18,0,1,,,0,,"eax, edx -> eax",0,edx,,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x447483,game,35,0x447483-0x4474a6,16,0,15,,,0,,"eax, edx, ebx",0,edx ebx,,,,,ported,P3-004,groups_add,groups::add,"appends an entry, raising both counters"
 0x4474a6,game,33,0x4474a6-0x4474c7,9,0,5,,,0,,eax -> eax,0,,,0x4e19a0,,,ported,P3-004,units_member_list,units::ops::member_list,address of the member list at +0xa of a unit
 0x4474c7,game,44,0x4474c7-0x4474f3,9,0,2,,,0,,"eax, edx -> eax",0,edx,,0x4e19b8,,,ported,P3-004,units_group_record,units::ops::group_record,address of the 0x68-byte group record [clan][type] of the group table
 0x4474f3,game,80,0x4474f3-0x447543,11,0,3,,,0,,eax -> eax,0,,,0x4e19a0 0x4e19b8,,,ported,P3-004,units_group_record_of,units::ops::group_record_of,group record for the owner and type of a unit
 0x4475ac,game,69,0x4474c5-0x4474c7 0x4475ac-0x4475ef,30,0,3,,,0,,eax -> eax,0,,,,,,ported,P3-004,units_kind_code,units::ops::kind_code,"small code per unit type (1 for 5-7, 0xb, 0xe, 0x10; 2, 5, 3, 6 for 0xc, 0xd, 0xf, 0x11)"
-0x4475ef,game,144,0x440d55-0x440d5e 0x4475ef-0x447676,37,1,2,0x428cc0 0x4475ac,,0,,eax,0,eax,,0x4e19a0,,,todo,P3-020,,,
+0x4475ef,game,144,0x440d55-0x440d5e 0x4475ef-0x447676,37,1,2,0x428cc0 0x4475ac,,0,,eax,0,eax,,0x4e19a0,,,ported,P3-020,units_set_list_slots,units::clan_stats::set_list_slots,sets the member-list slot count of every active unit of a clan from its clan entry and type code
 0x447694,game,602,0x447694-0x4478ee,86,7,5,0x428cc0 0x440c5d 0x445f27 0x4475ac 0x46a388 0x4766f0 0x476851 0x476cb3 0x48aa79,,0,,"eax, edx -> eax",0,edx,,0x4e19a0 0x508041,,,todo,,,,
 0x4478ee,game,65,0x4478ee-0x44792f,14,0,0,,,0,,eax -> eax,0,,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x44792f,game,72,0x44792f-0x447977,21,0,0,,,0,,eax -> eax,0,,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -543,10 +543,10 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x448088,game,167,0x448084-0x44812b,41,8,2,0x447b2f,,0,,eax,0,eax,,0x4e19a0,,,todo,,,,
 0x448194,game,148,0x448194-0x448228,58,0,3,,,0,,eax -> eax,0,,,0x4e19a0,,,ported,P3-004,units_init_frame,units::ops::init_frame,sets the start frame (+0xa4) from the unit type
 0x448228,game,72,0x448228-0x448270,20,0,0,,,0,,eax -> eax,0,,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x448270,game,27,0x448270-0x44828b,10,1,1,0x428cc0,,0,,"eax, ecx -> eax",0,,,,,,todo,P3-020,,,
+0x448270,game,27,0x448270-0x44828b,10,1,1,0x428cc0,,0,,"eax, ecx -> eax",0,,,,,,ported,P3-020,units_type4_cap,units::clan_stats::type4_cap_reg,unverified: no standard-scenario calls; clan entry field 12 of unit type 4 plus 10
 0x44828b,game,35,0x44828b-0x4482ae,10,0,9,,,0,,eax -> eax,0,,,0x4e19a0,,,ported,P3-004,units_byte_da,units::ops::byte_da,reads byte +0xda. unverified: no scenario calls it
 0x4482ae,game,37,0x4482ae-0x4482d3,12,0,1,,,0,,"eax, edx",0,eax edx,,0x4e19a0,,,ported,P3-004,units_sub_byte_da,units::ops::sub_byte_da,subtracts from byte +0xda. unverified: no scenario calls it
-0x4482d3,game,136,0x4482d3-0x44835b,23,1,1,0x428cc0,,0,,"eax, edx",0,eax edx,,0x4e19a0,,,todo,P3-020,,,
+0x4482d3,game,136,0x4482d3-0x44835b,23,1,1,0x428cc0,,0,,"eax, edx",0,eax edx,,0x4e19a0,,,ported,P3-020,units_add_capped_da,units::clan_stats::add_capped_da,"unverified: no standard-scenario calls; adds to unit byte +0xda, capped at clan entry field 12 plus 10"
 0x44835b,game,79,0x44835b-0x4483aa,14,1,0,0x428cc0,,0,,eax -> eax,0,,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x4483aa,game,62,0x4483aa-0x4483e8,17,0,1,,,0,,eax,0,eax,,0x4e19a0,,,ported,P3-004,units_inc_byte_da,units::ops::inc_byte_da,"increments byte +0xda, capped at 5. unverified: no scenario calls it"
 0x4483e8,game,51,0x4483e8-0x44841b,16,0,0,,,0,,eax -> eax,0,,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -584,10 +584,10 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x44fd4b,game,37,0x44fd4b-0x44fd70,11,0,0,,,0,,eax -> eax,0,,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x44fd70,game,106,0x44fd70-0x44fdda,21,6,0,0x44fb20,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x44fdda,game,104,0x44fdda-0x44fe42,23,6,0,0x44fb20,,0,,eax -> eax,0,edx,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x44fe42,game,225,0x440d58-0x440d5e 0x44fe42-0x44ff1d,31,1,1,0x44f9e0,,0,,eax,0,eax,,0x4e19a0 0x4e19c4 0x4e19c5 0x4e19c6 0x4e19c7,0x4e19c4 0x4e19c5 0x4e19cc 0x4e19cd,,todo,P3-020,,,
+0x44fe42,game,225,0x440d58-0x440d5e 0x44fe42-0x44ff1d,31,1,1,0x44f9e0,,0,,eax,0,eax,,0x4e19a0 0x4e19c4 0x4e19c5 0x4e19c6 0x4e19c7,0x4e19c4 0x4e19c5 0x4e19cc 0x4e19cd,,ported,P3-020,units_take_rank,units::state::take_rank,"gives a unit the head rank of its clan's rank copy when the type matches, and pops that entry"
 0x44ff1d,game,45,0x44ff1d-0x44ff4a,9,0,0,,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x44ff4a,game,53,0x44ff4a-0x44ff7f,13,0,0,,,0,,"eax, edx, ebx -> eax",0,edx,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x44ff7f,game,78,0x44ff7f-0x44ffcd,18,1,1,0x467d71 0x47474f,,0,,"eax, edx",0,eax edx,,0x4e19a0,,,todo,P3-020,,,
+0x44ff7f,game,78,0x44ff7f-0x44ffcd,18,1,1,0x467d71 0x47474f,,0,,"eax, edx",0,eax edx,,0x4e19a0,,,ported,P3-020,units_start_timer,units::state::start_timer,unverified: no standard-scenario calls; sets bit n of unit +0xdc and stores section n's duration at +0xe0+4n
 0x44ffcd,game,49,0x44ffcd-0x44fffe,8,1,0,0x467d71,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4e19a0,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x44fffe,game,48,0x44fffe-0x45002e,8,1,5,0x467d97,,0,,eax -> eax,0,,,0x4e19a0,,,todo,,,,
 0x45002e,game,50,0x450022-0x450054,8,1,2,0x467d97,,0,,eax -> eax,0,,,0x4e19a0,,,todo,,,,

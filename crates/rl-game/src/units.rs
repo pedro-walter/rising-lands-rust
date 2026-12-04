@@ -1,5 +1,6 @@
 //! Units (the table at [`crate::layout::units::UNITS_PTR`]).
 
+pub mod clan_stats;
 pub mod cursor;
 pub mod kinds;
 pub mod line;

@@ -201,6 +201,28 @@ pub fn remove(ctx: &mut Ctx, list: u32, kind: u8, val: u16) -> u32 {
     esi
 }
 
+/// Guest `0x4473cf`: removes entry `idx` of `list`: lowers the second counter, shifts the later
+/// entries down, empties the last one and lowers the count. Returns the removed entry's value.
+#[port(0x4473cf, abi = "eax=list:u32, edx=idx:u16 -> eax", check = 0xca50_384a, clobbers = "edx, eflags")]
+pub fn remove_at(ctx: &mut Ctx, list: u32, idx: u16) -> u16 {
+    let b = ctx.rd16(list + 0x66).wrapping_sub(1);
+    ctx.wr16(list + 0x66, b);
+    let removed = ctx.rd16(list + 6 + idx as u32 * 2);
+    let mut i = idx as u32;
+    while (i as i32) < ctx.rd16(list) as i32 - 1 {
+        let k = ctx.rd8(list + 0x43 + i);
+        ctx.wr8(list + 0x42 + i, k);
+        let v = ctx.rd16(list + i * 2 + 8);
+        ctx.wr16(list + i * 2 + 6, v);
+        i = (i + 1) & 0xffff;
+    }
+    ctx.wr8(list + 0x42 + i, 0);
+    ctx.wr16(list + i * 2 + 6, 0);
+    let n = ctx.rd16(list).wrapping_sub(1);
+    ctx.wr16(list, n);
+    removed
+}
+
 /// Guest `0x447483`: appends an entry of kind `kind` and value `val` to `list` (no bounds
 /// check), raising the second counter and the count.
 #[port(0x447483, abi = "eax=list:u32, edx=kind:u8, ebx=val:u16", check = 0xbe88_d871, clobbers = "edx, ebx, eflags")]

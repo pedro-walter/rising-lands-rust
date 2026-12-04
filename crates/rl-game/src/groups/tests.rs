@@ -61,3 +61,17 @@ fn room_and_registers() {
     clear(&mut ctx, LIST);
     assert_eq!(is_empty_reg(&mut ctx, LIST), 1);
 }
+
+#[test]
+fn remove_at_shifts_the_later_entries() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    reset(&mut ctx, LIST, 5);
+    add(&mut ctx, LIST, 2, 10);
+    add(&mut ctx, LIST, 3, 11);
+    add(&mut ctx, LIST, 6, 12);
+    assert_eq!(remove_at(&mut ctx, LIST, 1), 11);
+    assert_eq!((len(&mut ctx, LIST), ctx.rd16(LIST + 0x66)), (2, 2));
+    assert_eq!((value_at(&mut ctx, LIST, 1) & 0xffff, kind_at(&mut ctx, LIST, 1) & 0xff), (12, 6));
+    assert_eq!((value_at(&mut ctx, LIST, 2) & 0xffff, kind_at(&mut ctx, LIST, 2) & 0xff), (0, 0));
+}
