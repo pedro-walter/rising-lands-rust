@@ -795,7 +795,10 @@ mod tests {
         assert!(cmd_coverage(&o, &[], "none", &d.join("missing.csv")).is_err());
 
         // A failing game run and a disc without WORLD are reported.
-        unsafe { std::env::set_var("RL_GAME_BIN", "/bin/false") };
+        let fail = d.join("fail-game.sh");
+        std::fs::write(&fail, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&fail, std::fs::Permissions::from_mode(0o755)).unwrap();
+        unsafe { std::env::set_var("RL_GAME_BIN", &fail) };
         assert!(cmd_record(&o, &[]).unwrap_err().to_string().contains("game run failed"));
         unsafe { std::env::set_var("RL_DISC", d.join("nodisc")) };
         assert!(cmd_record(&o, &[]).unwrap_err().to_string().contains("no WORLD"));
