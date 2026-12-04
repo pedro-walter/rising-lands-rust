@@ -90,7 +90,9 @@ def next_batches(rows, n, budget, any_order, write):
     if cur:
         out.append(cur)
     out = out[:n]
-    used = [int(m) for p in glob.glob(os.path.join(BATCHES, 'P3-*.md')) for m in re.findall(r'P3-(\d+)', p)]
+    # ids come from the batch file's own name only, never from the directory path
+    used = [int(m.group(1)) for p in glob.glob(os.path.join(BATCHES, 'P3-*.md'))
+            for m in [re.fullmatch(r'P3-(\d+)\.md', os.path.basename(p))] if m]
     nxt = max(used, default=0) + 1
     for i, b in enumerate(out):
         bid = f'P3-{nxt + i:03d}'
