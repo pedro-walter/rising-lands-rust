@@ -37,14 +37,56 @@ fn four_tiles(tile: u32) -> [u16; 4] {
     [tile as u16, tile.wrapping_sub(1) as u16, tile.wrapping_sub(0x101) as u16, tile.wrapping_sub(0x100) as u16]
 }
 
+/// The caller's registers [`occupy`] and [`vacate`] save on entry, in push order.
+struct Saved {
+    ebx: u32,
+    ecx: u32,
+    esi: u32,
+    edi: u32,
+    ebp: u32,
+}
+
+/// Rewrites the stack words below the return address that the original [`occupy`] and
+/// [`vacate`] leave behind (later code reads some of them as uninitialised locals): the saved
+/// registers, the local dword (the third tile of a four-tile cover), and the last stack argument
+/// or return address of its calls at `[sp-0x1c]` and `[sp-0x20]`. `ret_occ` and `ret_flag2` are
+/// the return addresses of its last occupant and last flag call (the code differs by function).
+fn leave_residue(ctx: &mut Ctx, saved: &Saved, cover: &Cover, tile: u32, ret_occ: u32, ret_flag2: u32) {
+    let s = ctx.sp();
+    for (i, r) in [saved.ebx, saved.ecx, saved.esi, saved.edi, saved.ebp].into_iter().enumerate() {
+        ctx.wr32(s.wrapping_sub(4 * (i as u32 + 1)), r);
+    }
+    match cover {
+        Cover::One => {
+            ctx.wr32(s.wrapping_sub(0x1c), 0);
+            ctx.wr32(s.wrapping_sub(0x20), ret_occ);
+        }
+        Cover::Four => {
+            ctx.wr32(s.wrapping_sub(0x18), tile.wrapping_sub(0x101) & 0xffff);
+            ctx.wr32(s.wrapping_sub(0x1c), 3);
+            ctx.wr32(s.wrapping_sub(0x20), ret_occ);
+        }
+        Cover::FourFlag2 | Cover::OneFlag2 => ctx.wr32(s.wrapping_sub(0x1c), ret_flag2),
+        Cover::None => {}
+    }
+}
+
 /// Guest `0x442cb4`: marks unit `slot` on the map at `tile` by its type ([`cover`]): flag 1 and
 /// the unit as occupant on each covered tile ([`set_occupant`] in mode 2, the old word saved in
-/// the unit's slots at +0xfa), or flag 2 alone for types 0x10 and 0x11.
-#[port(0x442cb4, abi = "eax=slot:u32, edx=tile:u32", check = 0xc7cb_e52e, clobbers = "eax, edx, eflags")]
-pub fn occupy(ctx: &mut Ctx, slot: u32, tile: u32) {
+/// the unit's slots at +0xfa), or flag 2 alone for types 0x10 and 0x11. Leaves the original's
+/// stack residue ([`leave_residue`]), which needs the caller's saved registers as inputs.
+#[port(
+    0x442cb4,
+    abi = "eax=slot:u32, edx=tile:u32, ebx=ebx:u32, ecx=ecx:u32, esi=esi:u32, edi=edi:u32, ebp=ebp:u32",
+    check = 0xc7cb_e52e,
+    clobbers = "eax, edx, eflags"
+)]
+#[allow(clippy::too_many_arguments)]
+pub fn occupy(ctx: &mut Ctx, slot: u32, tile: u32, ebx: u32, ecx: u32, esi: u32, edi: u32, ebp: u32) {
     let u = unit(ctx, slot & 0xffff);
     let id = slot & 0xffff;
-    match cover(u.kind(ctx)) {
+    let c = cover(u.kind(ctx));
+    match c {
         Cover::One => {
             tiles::tile_flags_set(ctx, tile as u16, 1);
             set_occupant(ctx, tile as u16, id, 2, u.addr + 0xfa, 0);
@@ -63,16 +105,24 @@ pub fn occupy(ctx: &mut Ctx, slot: u32, tile: u32) {
         Cover::OneFlag2 => tiles::tile_flags_set(ctx, tile as u16, 2),
         Cover::None => {}
     }
+    leave_residue(ctx, &Saved { ebx, ecx, esi, edi, ebp }, &c, tile, 0x442d1f, 0x442d36);
 }
 
 /// Guest `0x442eac`: the reverse of [`occupy`]: clears the flags of the tiles unit `slot` covers
 /// at `tile` and takes it off them as occupant ([`set_occupant`] in mode 0, restoring the saved
-/// words).
-#[port(0x442eac, abi = "eax=slot:u32, edx=tile:u32", check = 0xc7cb_e52e, clobbers = "eax, edx, eflags")]
-pub fn vacate(ctx: &mut Ctx, slot: u32, tile: u32) {
+/// words). Leaves the original's stack residue like [`occupy`].
+#[port(
+    0x442eac,
+    abi = "eax=slot:u32, edx=tile:u32, ebx=ebx:u32, ecx=ecx:u32, esi=esi:u32, edi=edi:u32, ebp=ebp:u32",
+    check = 0xc7cb_e52e,
+    clobbers = "eax, edx, eflags"
+)]
+#[allow(clippy::too_many_arguments)]
+pub fn vacate(ctx: &mut Ctx, slot: u32, tile: u32, ebx: u32, ecx: u32, esi: u32, edi: u32, ebp: u32) {
     let u = unit(ctx, slot & 0xffff);
     let id = slot & 0xffff;
-    match cover(u.kind(ctx)) {
+    let c = cover(u.kind(ctx));
+    match c {
         Cover::One => {
             tiles::tile_flags_clear(ctx, tile & 0xffff, 1);
             set_occupant(ctx, tile as u16, id, 0, u.addr + 0xfa, 0);
@@ -91,6 +141,7 @@ pub fn vacate(ctx: &mut Ctx, slot: u32, tile: u32) {
         Cover::OneFlag2 => tiles::tile_flags_clear(ctx, tile & 0xffff, 2),
         Cover::None => {}
     }
+    leave_residue(ctx, &Saved { ebx, ecx, esi, edi, ebp }, &c, tile, 0x442f16, 0x442f2a);
 }
 
 /// The eight tiles around `tile` (the 3x3 block from one up and left, skipping the middle; the
