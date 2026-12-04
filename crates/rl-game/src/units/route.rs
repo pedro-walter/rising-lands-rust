@@ -18,21 +18,21 @@ use crate::units::line::{PATH_FOOTPRINT, PATH_MASK, can_stand_with, facing_towar
 use rl_mem::Global;
 
 /// A byte: nonzero skips the fallback to a blocking unit when neither side reaches the target.
-const NO_UNIT_TARGET: Global<u8> = Global::new(0x4e0f34);
+pub(crate) const NO_UNIT_TARGET: Global<u8> = Global::new(0x4e0f34);
 /// A byte: nonzero skips the fallback to a blocking building.
-const NO_BUILDING_TARGET: Global<u8> = Global::new(0x4e0f35);
+pub(crate) const NO_BUILDING_TARGET: Global<u8> = Global::new(0x4e0f35);
 /// A byte: nonzero once the route for the current request is done (or refused).
-const ROUTE_DONE: Global<u8> = Global::new(0x496302);
+pub(crate) const ROUTE_DONE: Global<u8> = Global::new(0x496302);
 /// A byte: how many steps the side being traced has taken (stamped into the fallback targets).
 const SIDE_STEPS: Global<u8> = Global::new(0x4e0f40);
 /// A byte: the clan the blockers are compared with (allied or not).
-const ROUTE_CLAN: Global<u8> = Global::new(0x4e0f41);
+pub(crate) const ROUTE_CLAN: Global<u8> = Global::new(0x4e0f41);
 /// Start and target tiles, `y << 8 | x`.
-const ROUTE_START: Global<u16> = Global::new(0x4e0f44);
-const ROUTE_DEST: Global<u16> = Global::new(0x4e0f46);
+pub(crate) const ROUTE_START: Global<u16> = Global::new(0x4e0f44);
+pub(crate) const ROUTE_DEST: Global<u16> = Global::new(0x4e0f46);
 /// A byte: the outcome (8 no route, 6 neither side arrived, 4 stops at a unit, 5 at a building,
 /// 3 the route ran out of length). Left alone otherwise.
-const ROUTE_RESULT: Global<u8> = Global::new(0x4e0f4c);
+pub(crate) const ROUTE_RESULT: Global<u8> = Global::new(0x4e0f4c);
 /// Pointer to the fallback record of the side being traced: [`TARGETS_A`] or [`TARGETS_B`].
 const TARGETS_PTR: Global<u32> = Global::new(0x4e0f50);
 /// Fallback records, 10 bytes each: `u16` unit, `u16` building, then a byte per kind for found,
