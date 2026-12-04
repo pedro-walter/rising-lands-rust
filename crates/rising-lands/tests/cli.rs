@@ -174,6 +174,11 @@ fn timed_runs_finish_and_report_the_busiest_calls() {
 
 #[test]
 fn rl_secs_alone_times_a_windowed_run() {
+    // Opens a real window for 0.3 s, so it runs only when asked: `RL_TEST_WINDOW=1 cargo test`.
+    if std::env::var_os("RL_TEST_WINDOW").is_none() {
+        eprintln!("skipping: set RL_TEST_WINDOW=1 to open a window for this test");
+        return;
+    }
     let s = Sandbox::new("windowed").with_exe(&idle_exe());
     // Not the `run` helper: it forces a headless run.
     let o = Command::new(env!("CARGO_BIN_EXE_rising-lands"))
