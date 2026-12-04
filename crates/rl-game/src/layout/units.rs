@@ -33,6 +33,10 @@ pub const KIND_PAIR_FLAGS: u32 = 0x4e1934;
 /// indexed by unit type ([`crate::groups`]). Role inferred from `0x4474c7`.
 pub const GROUP_TABLE: Global<u32> = Global::new(0x4e19b8);
 
+/// Pointer to 0x320 dword pointers to blocks, one per unit slot, freed by `0x441ade`. Role
+/// *unverified*.
+pub const UNIT_BLOCKS_PTR: Global<u32> = Global::new(0x4e1924);
+
 /// Unit types are 0-25.
 pub const UNIT_TYPES: u32 = 26;
 

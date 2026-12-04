@@ -1,0 +1,106 @@
+//! Per-clan and per-type tables of the unit subsystem: the start lists of the group table, the
+//! unit-type byte rows read from the INI, and freeing the unit tables. Roles are inferred from
+//! the code; the names of the INI keys are *unverified*.
+
+use crate::groups;
+use crate::layout::sprites::CLAN_TYPE_BYTES;
+use crate::layout::units::{GROUP_TABLE, UNIT_BLOCKS_PTR, UNITS_PTR, UnitStats};
+use crate::memory::free_locked;
+use crate::port::{Ctx, Mem, Regs, port};
+use crate::units::ops::group_record;
+
+/// The INI file of the lookups (the path of the main INI, as in `0x418b97`).
+const INI_FILE: u32 = 0x508f94;
+/// Key and default of the lookup for a unit type; the section name is at +0xc of its stats.
+const TYPE_KEY: u32 = 0x4947f5;
+const TYPE_DEFAULT: u32 = 0x4947f4;
+/// Section, key and default of the lookup for row 0x1a (no unit type).
+const LAST_SECTION: u32 = 0x494802;
+const LAST_KEY: u32 = 0x4947fc;
+const LAST_DEFAULT: u32 = 0x4947fb;
+/// The `sscanf` format of one value.
+const INI_FORMAT: u32 = 0x494807;
+/// Rows of [`CLAN_TYPE_BYTES`], and values in each.
+const ROWS: u32 = 0x1b;
+
+/// Guest `0x4411e1`: fills three group records of `clan` ([`group_record`]): type 7 gets 0x16 slots
+/// and an entry of kind 3 for every building type 0-0x15 except 0x14 that is enabled for the clan
+/// ([`crate::buildings::roster::type_enabled`]); type 0xe gets one slot and the entry (7, 6);
+/// type 8 gets four slots and the entries (2, 0) to (2, 3).
+#[port(0x4411e1, abi = "eax=clan:u8", check = 0x1862_8ddb, clobbers = "eax, eflags")]
+pub fn init_group_lists(ctx: &mut Ctx, clan: u8) {
+    let list = group_record(ctx, clan, 7);
+    groups::reset(ctx, list, 0x16);
+    for kind in 0..0x16u8 {
+        if crate::buildings::roster::type_enabled(ctx, clan, kind) != 0 && kind != 0x14 {
+            let list = group_record(ctx, clan, 7);
+            groups::add(ctx, list, 3, kind as u16);
+        }
+    }
+    let list = group_record(ctx, clan, 0xe);
+    groups::reset(ctx, list, 1);
+    groups::add(ctx, list, 7, 6);
+    let list = group_record(ctx, clan, 8);
+    groups::reset(ctx, list, 4);
+    for v in 0..4 {
+        let list = group_record(ctx, clan, 8);
+        groups::add(ctx, list, 2, v);
+    }
+}
+
+/// Guest `0x441792`: reads row `row` of [`CLAN_TYPE_BYTES`] from the INI: a comma separated list
+/// of 27 numbers under a key of the section of unit type `row` (whose name is in its stats), or of
+/// a fixed section for row 0x1a and above. An entry that is missing leaves the value `sscanf`
+/// found last.
+#[port(0x441792, abi = "eax=row:u8", check = 0x9831_5bb1, clobbers = "eax, eflags")]
+pub fn load_type_row(ctx: &mut Ctx, row: u8) {
+    ctx.with_stack(0x110, |ctx, buf| {
+        let out = buf + 0xfc;
+        let (section, key, default) = if (row as u32) < 0x1a {
+            (UnitStats::at(row as u32).addr + 0xc, TYPE_KEY, TYPE_DEFAULT)
+        } else {
+            (LAST_SECTION, LAST_KEY, LAST_DEFAULT)
+        };
+        let (section, key) = (ctx.host_cstr(section), ctx.host_cstr(key));
+        let (default, file) = (ctx.host_cstr(default), ctx.host_cstr(INI_FILE));
+        let (_, text) = ctx.host().win32.get_private_profile_string(&section, &key, &default, 0xfa, &file);
+        ctx.host_wr_bytes(buf, &text);
+        let mut at: u16 = 0;
+        for i in 0..ROWS {
+            ctx.call(0x48c41c, Regs::default(), &[buf.wrapping_add(at as u32), INI_FORMAT, out]);
+            let dst = ctx.rd32(CLAN_TYPE_BYTES.get(ctx).wrapping_add(row as u32 * 4)).wrapping_add(i);
+            let v = ctx.rd8(out);
+            ctx.wr8(dst, v);
+            while ctx.rd8(buf.wrapping_add(at as u32)) != 0 && ctx.rd8(buf.wrapping_add(at as u32)) != b',' {
+                at = at.wrapping_add(1);
+            }
+            if ctx.rd8(buf.wrapping_add(at as u32)) != 0 {
+                at = at.wrapping_add(1);
+            }
+        }
+    });
+}
+
+/// Guest `0x441ade`: frees the unit tables: the four rows of [`GROUP_TABLE`] and the table, the 27
+/// rows of [`CLAN_TYPE_BYTES`], the 0x320 blocks of [`UNIT_BLOCKS_PTR`] and that table, then
+/// [`CLAN_TYPE_BYTES`] and [`UNITS_PTR`] themselves.
+#[port(0x441ade, abi = "", check = 0x82d8_6dc1, clobbers = "eax, eflags")]
+pub fn free_tables(ctx: &mut Ctx) {
+    for i in 0..4u32 {
+        let p = ctx.rd32(GROUP_TABLE.get(ctx).wrapping_add(i * 4));
+        free_locked(ctx, p);
+    }
+    let p = GROUP_TABLE.get(ctx);
+    free_locked(ctx, p);
+    for i in 0..ROWS {
+        let p = ctx.rd32(CLAN_TYPE_BYTES.get(ctx).wrapping_add(i * 4));
+        free_locked(ctx, p);
+    }
+    for i in 0..0x320u32 {
+        let p = ctx.rd32(UNIT_BLOCKS_PTR.get(ctx).wrapping_add(i * 4));
+        free_locked(ctx, p);
+    }
+    for p in [UNIT_BLOCKS_PTR.get(ctx), CLAN_TYPE_BYTES.get(ctx), UNITS_PTR.get(ctx)] {
+        free_locked(ctx, p);
+    }
+}
