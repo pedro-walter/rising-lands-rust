@@ -12,9 +12,10 @@ use std::{
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket},
     sync::{
         Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, Sender, channel},
     },
-    thread,
+    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
@@ -71,9 +72,13 @@ struct Core {
     /// Client side: players that already existed when we connected are only listed, not announced.
     initial_sync: bool,
     upnp: Option<crate::upnp::Mapping>,
+    /// The discovery answer thread: stop flag, UDP port it listens on, join handle.
+    responder: Option<(Arc<AtomicBool>, u16, JoinHandle<()>)>,
 }
 
 pub struct Net {
+    /// Discovery (UDP) and preferred hosting (TCP) port; `PORT` unless a test chose another.
+    port: u16,
     core: Arc<Mutex<Core>>,
     tx: Sender<Event>,
     pub rx: Receiver<Event>,
@@ -172,6 +177,13 @@ impl Default for Net {
 }
 
 impl Net {
+    /// A `Net` that discovers and hosts on `port` instead of `PORT` (tests use their own port).
+    pub fn with_port(port: u16) -> Net {
+        let mut n = Net::new();
+        n.port = port;
+        n
+    }
+
     pub fn new() -> Net {
         let (tx, rx) = channel();
         let extra_hosts = std::env::var("RL_JOIN")
@@ -194,8 +206,9 @@ impl Net {
             public: None,
             initial_sync: false,
             upnp: None,
+            responder: None,
         };
-        Net { core: Arc::new(Mutex::new(core)), tx, rx }
+        Net { port: PORT, core: Arc::new(Mutex::new(core)), tx, rx }
     }
 
     /// Starts looking for sessions on the LAN and at any `RL_JOIN` addresses.
@@ -220,6 +233,7 @@ impl Net {
             c.discovering = true;
         }
         let core = self.core.clone();
+        let port = self.port;
         thread::spawn(move || {
             let Ok(sock) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) else { return };
             let _ = sock.set_broadcast(true);
@@ -233,10 +247,10 @@ impl Net {
                 if last_send.elapsed() > Duration::from_millis(1000) {
                     last_send = Instant::now();
                     let targets: Vec<String> = core.lock().unwrap().extra_hosts.clone();
-                    let _ = sock.send_to(MAGIC_REQ, (Ipv4Addr::BROADCAST, PORT));
-                    let _ = sock.send_to(MAGIC_REQ, (Ipv4Addr::LOCALHOST, PORT));
+                    let _ = sock.send_to(MAGIC_REQ, (Ipv4Addr::BROADCAST, port));
+                    let _ = sock.send_to(MAGIC_REQ, (Ipv4Addr::LOCALHOST, port));
                     for t in targets {
-                        let t = if t.contains(':') { t } else { format!("{t}:{PORT}") };
+                        let t = if t.contains(':') { t } else { format!("{t}:{port}") };
                         if let Ok(mut it) = t.to_socket_addrs()
                             && let Some(a) = it.next()
                         {
@@ -292,7 +306,7 @@ impl Net {
 
     /// Creates a session: listens for players and answers discovery requests.
     pub fn host(&self, mut info: SessionInfo) -> Result<(), String> {
-        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT))
+        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, self.port))
             .or_else(|_| TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)))
             .map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
@@ -325,17 +339,18 @@ impl Net {
             });
         }
         // Session answers for discovery.
-        if let Ok(udp) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, PORT)) {
+        self.stop_responder();
+        if let Ok(udp) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, self.port)) {
             let core = self.core.clone();
-            thread::spawn(move || {
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_flag = stop.clone();
+            let udp_port = udp.local_addr().map_or(self.port, |a| a.port());
+            let handle = thread::spawn(move || {
                 let mut buf = [0u8; 64];
                 let _ = udp.set_read_timeout(Some(Duration::from_millis(300)));
                 loop {
-                    {
-                        let c = core.lock().unwrap();
-                        if !c.hosting {
-                            return;
-                        }
+                    if stop_flag.load(Ordering::SeqCst) || !core.lock().unwrap().hosting {
+                        return;
                     }
                     if let Ok((n, from)) = udp.recv_from(&mut buf)
                         && &buf[..n] == MAGIC_REQ
@@ -349,6 +364,7 @@ impl Net {
                     }
                 }
             });
+            self.core.lock().unwrap().responder = Some((stop, udp_port, handle));
         }
         let core = self.core.clone();
         let tx = self.tx.clone();
@@ -467,7 +483,21 @@ impl Net {
         self.core.lock().unwrap().public.clone()
     }
 
+    /// Stops the discovery answer thread and waits until it has gone and released its socket.
+    fn stop_responder(&self) {
+        let taken = self.core.lock().unwrap().responder.take();
+        if let Some((stop, udp_port, handle)) = taken {
+            stop.store(true, Ordering::SeqCst);
+            // Wake the thread out of its read; the byte is not a discovery request, so nothing answers it.
+            if let Ok(wake) = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)) {
+                let _ = wake.send_to(&[0], (Ipv4Addr::LOCALHOST, udp_port));
+            }
+            let _ = handle.join();
+        }
+    }
+
     pub fn close(&self) {
+        self.stop_responder();
         let mut c = self.core.lock().unwrap();
         if let Some(m) = c.upnp.take() {
             crate::upnp::unmap(&m);
@@ -483,6 +513,12 @@ impl Net {
             let _ = s.shutdown(std::net::Shutdown::Both);
         }
         c.next_id = 1;
+    }
+}
+
+impl Drop for Net {
+    fn drop(&mut self) {
+        self.close();
     }
 }
 
@@ -642,9 +678,15 @@ fn client_reader(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event
     let _ = tx.send(Event::SessionLost);
 }
 
-/// Tests that host a session or run LAN discovery share one port, so they take this lock.
+/// Tests that host a session or run LAN discovery take this lock (each also uses its own port).
 #[cfg(any(test, feature = "testing"))]
 pub static NET_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+/// A UDP port that is free right now, for tests that host or discover on their own port.
+#[cfg(any(test, feature = "testing"))]
+pub fn free_port() -> u16 {
+    UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).and_then(|s| s.local_addr()).map_or(PORT + 1, |a| a.port())
+}
 
 #[cfg(test)]
 mod tests {
@@ -707,6 +749,7 @@ mod tests {
 
     #[test]
     fn a_fresh_net_has_no_session_or_players() {
+        let _serial = NET_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let n = Net::new();
         assert!(n.players().is_empty());
         assert!(n.sessions().is_empty());
@@ -725,7 +768,7 @@ mod tests {
         // SAFETY: every test that touches the environment sets the same constant value; nothing in this
         // test binary calls into C code that reads the environment concurrently.
         unsafe { std::env::set_var("RL_NO_UPNP", "1") };
-        let host = Net::new();
+        let host = Net::with_port(free_port());
         host.host(SessionInfo { name: "test".into(), max_players: 4, ..Default::default() }).unwrap();
         let host_player = host.create_player("alice").unwrap();
 
@@ -771,9 +814,8 @@ mod tests {
         // SAFETY: every test that touches the environment sets the same constant value; nothing in this
         // test binary calls into C code that reads the environment concurrently.
         unsafe { std::env::set_var("RL_NO_UPNP", "1") };
-        // A previous test's discovery socket may still be shutting down.
-        thread::sleep(Duration::from_millis(500));
-        let host = Net::new();
+        let port = free_port();
+        let host = Net::with_port(port);
         host.host(SessionInfo {
             name: "LAN game".into(),
             max_players: 3,
@@ -787,7 +829,7 @@ mod tests {
         assert_ne!(host.session().guid, [0; 16], "a session id is made up when the game gives none");
         assert!(host.players().iter().any(|(id, n, local)| *id == alice && n == "alice" && *local));
 
-        let client = Net::new();
+        let client = Net::with_port(port);
         client.add_host("127.0.0.1");
         client.add_host("127.0.0.1");
         client.add_host("  ");

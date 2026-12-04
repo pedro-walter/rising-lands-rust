@@ -427,6 +427,7 @@ mod tests {
 
     #[test]
     fn player_and_session_calls_fail_cleanly_without_a_session() {
+        let _serial = crate::net::NET_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut uc = com_uc();
         let (id, name) = (scratch(&mut uc, 4), scratch(&mut uc, 16));
         wr_cstr(&mut uc, 0x40_2000, "alice", 16);
@@ -455,6 +456,7 @@ mod tests {
     fn enum_sessions_with_nothing_found_asks_for_a_host_address_once() {
         let _serial = crate::net::NET_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut uc = com_uc();
+        dp(&mut uc).net = crate::net::Net::with_port(crate::net::free_port());
         assert!(call(&mut uc, "EnumSessions", &[0, 0, 0x40_1000, 0xabc]).is_none());
         let (target, args, rest, eax) = take_call(&mut uc);
         // Only the final DPESC_TIMEDOUT callback: no session, flag 1.
