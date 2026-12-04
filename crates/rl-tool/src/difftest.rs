@@ -319,4 +319,41 @@ mod tests {
         assert!(cmd_difftest(&args("nothing")).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    #[test]
+    fn hex_and_inventory_parsing() {
+        assert_eq!(hex_addr("0x4704dc"), Some(0x4704dc));
+        assert_eq!(hex_addr("4704DC"), Some(0x4704dc));
+        assert_eq!(hex_addr("zz"), None);
+        let dir = std::env::temp_dir().join(format!("rl-tool-difftest-inv-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let csv = dir.join("functions.csv");
+        std::fs::write(&csv, "addr,region\n0x401000,game\n0x402000,crt\nzz,game\n0x403000,game\n0x404000\n").unwrap();
+        assert_eq!(game_functions(&csv).unwrap(), [0x401000, 0x403000]);
+        assert!(game_functions(&dir.join("missing.csv")).is_err());
+        for (n, f) in [(2, "2.bin"), (10, "10.bin"), (0, "0.bin"), (0, "x.bin"), (0, "3.txt")] {
+            let _ = n;
+            std::fs::create_dir_all(dir.join("0x401000")).unwrap();
+            std::fs::write(dir.join("0x401000").join(f), "").unwrap();
+        }
+        let names: Vec<String> = fixture_files(&dir, 0x401000)
+            .iter()
+            .map(|p| p.file_name().unwrap().to_str().unwrap().to_string())
+            .collect();
+        assert_eq!(names, ["0.bin", "2.bin", "10.bin"]);
+        assert!(fixture_files(&dir, 0x999).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn difftest_rejects_bad_fixtures() {
+        let dir = std::env::temp_dir().join(format!("rl-tool-difftest-bad-{}", std::process::id()));
+        let d = dir.join("0x4704dc");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("0.bin"), b"garbage").unwrap();
+        let a =
+            DifftestArgs { dir: dir.clone(), opts: Options::default(), verbose: true, ports: vec!["0x4704dc".into()] };
+        assert!(cmd_difftest(&a).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

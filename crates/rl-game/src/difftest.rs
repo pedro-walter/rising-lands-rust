@@ -1091,4 +1091,106 @@ mod tests {
     fn runs_group_consecutive_bytes() {
         assert_eq!(runs([(1, 1), (2, 2), (4, 4)]), [(1, vec![1, 2]), (4, vec![4])]);
     }
+
+    /// With nothing recorded every import reports the missing call and answers failure.
+    #[test]
+    fn unrecorded_imports_fail_and_are_reported() {
+        use rl_host::win32::INVALID;
+        let calls: Vec<HostCall> = Vec::new();
+        let (mut taken, mut errors) = (Vec::new(), Vec::new());
+        let (memory, last) = (BTreeMap::new(), BTreeMap::new());
+        let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors, memory: &memory, last: &last };
+        let mut heap = rl_host::heap::Heap::default();
+        assert_eq!(r.virtual_alloc(&mut heap, 16), 0);
+        assert_eq!(r.get_private_profile_string("a", "k", "d", 8, "f"), (0, vec![0]));
+        assert_eq!(r.get_private_profile_int("a", "k", 3, "f"), INVALID);
+        assert_eq!(r.set_error_mode(1), INVALID);
+        assert_eq!(r.load_library("x.dll"), INVALID);
+        assert_eq!(r.get_proc_address(1, "p"), INVALID);
+        assert_eq!(r.free_library(1), INVALID);
+        assert_eq!(r.lopen("f", 0), INVALID);
+        assert_eq!(r.hread(1, 4), (INVALID, Vec::new()));
+        assert_eq!(r.llseek(1, 0, 0), INVALID);
+        assert_eq!(r.lclose(1), INVALID);
+        assert_eq!(r.global_alloc(&mut heap, 0, 4), 0);
+        assert_eq!(r.time_get_time(), INVALID);
+        assert_eq!(r.global_free(&mut heap, 1), INVALID);
+        assert_eq!(r.global_lock(1), INVALID);
+        assert_eq!(r.global_handle(1), INVALID);
+        assert_eq!(r.global_unlock(1), INVALID);
+        assert_eq!(r.global_compact(1), INVALID);
+        assert_eq!(r.global_memory_status(), [0; 8]);
+        assert_eq!(r.mci_send_string("close all"), INVALID);
+        assert_eq!(r.load_cursor(1, 2), INVALID);
+        assert_eq!(r.load_icon(1, 2), INVALID);
+        assert_eq!(r.get_stock_object(1), INVALID);
+        assert_eq!(r.get_system_metrics(0), INVALID);
+        assert_eq!(r.register_class(0, "c"), INVALID);
+        assert_eq!(r.create_window(&mut heap, 0, "c", 0, 1, 1, 0), (INVALID, None));
+        assert_eq!(r.update_window(1), INVALID);
+        assert_eq!(errors.len(), 27, "{errors:?}");
+    }
+
+    /// The same imports with their calls recorded: answers come back, wrong arguments are noted.
+    #[test]
+    fn recorded_misc_imports_answer() {
+        let call = |name: &str, args: &[u32], eax| HostCall {
+            name: name.into(),
+            args: args.to_vec(),
+            eax: Some(eax),
+            wrote: vec![],
+        };
+        let mut status = call("GlobalMemoryStatus", &[0x500], 0);
+        status.wrote = vec![(0x504, 7u32.to_le_bytes().to_vec())];
+        let calls = vec![
+            call("VirtualAlloc", &[0, 64], 0x0900_0000),
+            call("GetPrivateProfileIntA", &[0, 0, 5], 9),
+            call("SetErrorMode", &[1], 0),
+            call("LoadLibraryA", &[0], 0x77),
+            call("GetProcAddress", &[0x77], 0x78),
+            call("FreeLibrary", &[0x77], 1),
+            call("GlobalFree", &[3], 0),
+            call("GlobalLock", &[3], 0x0a00_0000),
+            call("GlobalHandle", &[0x0a00_0000], 3),
+            call("GlobalUnlock", &[3], 1),
+            call("GlobalCompact", &[8], 8),
+            status,
+            call("mciSendStringA", &[], 0),
+            call("LoadCursorA", &[0, 1], 0x21),
+            call("LoadIconA", &[0, 1], 0x22),
+            call("GetStockObject", &[4], 0x23),
+            call("GetSystemMetrics", &[1], 480),
+            call("RegisterClassA", &[], 0xc001),
+            call("CreateWindowExA", &[0, 0, 0, 0, 0, 0, 640, 480, 0, 0, 0], 0x30),
+            call("UpdateWindow", &[0x30], 1),
+            call("GetPrivateProfileStringA", &[0, 0, 0, 0x600, 8], 3),
+        ];
+        let (mut taken, mut errors) = (vec![false; calls.len()], Vec::new());
+        let (memory, last) = (BTreeMap::new(), BTreeMap::new());
+        let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors, memory: &memory, last: &last };
+        let mut heap = rl_host::heap::Heap::default();
+        assert_eq!(r.virtual_alloc(&mut heap, 64), 0x0900_0000);
+        assert_eq!(r.get_private_profile_int("a", "k", 5, "f"), 9);
+        assert_eq!(r.set_error_mode(1), 0);
+        assert_eq!(r.load_library("x"), 0x77);
+        assert_eq!(r.get_proc_address(0x77, "p"), 0x78);
+        assert_eq!(r.free_library(0x77), 1);
+        assert_eq!(r.global_free(&mut heap, 3), 0);
+        assert_eq!(r.global_lock(3), 0x0a00_0000);
+        assert_eq!(r.global_handle(0x0a00_0000), 3);
+        assert_eq!(r.global_unlock(3), 1);
+        assert_eq!(r.global_compact(8), 8);
+        assert_eq!(r.global_memory_status()[1], 7);
+        assert_eq!(r.mci_send_string("x"), 0);
+        assert_eq!(r.load_cursor(0, 1), 0x21);
+        assert_eq!(r.load_icon(0, 1), 0x22);
+        assert_eq!(r.get_stock_object(4), 0x23);
+        assert_eq!(r.get_system_metrics(1), 480);
+        assert_eq!(r.register_class(0, "c"), 0xc001);
+        assert_eq!(r.create_window(&mut heap, 0, "c", 0, 640, 480, 0), (0x30, None));
+        assert_eq!(r.update_window(0x30), 1);
+        let (n, bytes) = r.get_private_profile_string("a", "k", "d", 8, "f");
+        assert_eq!((n, bytes.len()), (3, 4));
+        assert!(errors.is_empty(), "{errors:?}");
+    }
 }

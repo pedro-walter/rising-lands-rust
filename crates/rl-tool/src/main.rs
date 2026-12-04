@@ -466,4 +466,91 @@ mod tests {
             ExitCode::FAILURE
         );
     }
+
+    #[test]
+    fn option_parsers_read_flags_values_and_targets() {
+        let s = parse_slice(&args(&["--callers", "--asm-only", "--full", "--local", "d", "0x401000", "name"])).unwrap();
+        assert!(s.callers && s.asm_only && s.full);
+        assert_eq!((s.local.to_str(), s.targets.len()), (Some("d"), 2));
+        assert!(parse_slice(&args(&[])).is_err());
+        assert!(parse_slice(&args(&["--bogus", "x"])).is_err());
+        assert!(parse_slice(&args(&["--local"])).err().unwrap().to_string().contains("needs a value"));
+
+        let c = parse_capture(&args(&[
+            "--scenario",
+            "s",
+            "--scenarios",
+            "sc",
+            "-n",
+            "3",
+            "--force",
+            "--out",
+            "o",
+            "--cache",
+            "c",
+            "--inventory",
+            "i",
+            "-j",
+            "2",
+            "--shards",
+            "5",
+            "--no-check",
+            "0x401000",
+            "402000",
+        ]))
+        .unwrap();
+        assert_eq!((c.scenario.as_str(), c.n, c.jobs, c.shards), ("s", 3, 2, Some(5)));
+        assert!(c.force && !c.check);
+        assert_eq!(c.targets, [0x401000, 0x402000]);
+        assert!(parse_capture(&args(&["zz"])).err().unwrap().to_string().contains("bad address"));
+        assert!(parse_capture(&args(&["-n", "x"])).is_err());
+
+        let (o, r, which) = parse_replay(&args(&[
+            "--scenarios",
+            "sc",
+            "--work",
+            "w",
+            "-j",
+            "3",
+            "--native",
+            "0x1",
+            "--twice",
+            "--bisect",
+            "dir/m01.rec",
+            "m02",
+        ]))
+        .unwrap();
+        assert_eq!((o.jobs, o.work.to_str()), (3, Some("w")));
+        assert!(r.compare && r.bisect && r.twice && r.native_set);
+        assert_eq!(which, ["m01", "m02"]);
+        let (_, r, _) = parse_replay(&args(&["--compare"])).unwrap();
+        assert!((r.native.as_str(), r.compare, r.native_set) == ("all", true, false));
+        assert!(parse_replay(&args(&["--wat"])).is_err());
+
+        let d = parse_difftest(&args(&["--dir", "x", "--clobber-ok", "eax,ebx", "-v", "0x4704dc"])).unwrap();
+        assert!(d.verbose && d.opts.clobber_ok.len() == 2 && d.ports == ["0x4704dc"]);
+    }
+
+    #[test]
+    fn replay_family_commands_report_errors_through_the_exit_code() {
+        let d = tmp("family");
+        let sc = d.join("sc");
+        fs::create_dir_all(&sc).unwrap();
+        let (sc_s, w) = (sc.to_str().unwrap(), d.join("w"));
+        for cmd in ["record", "replay", "coverage"] {
+            // No scenarios in the directory.
+            assert_eq!(run(&args(&[cmd, "--scenarios", sc_s, "--work", w.to_str().unwrap()])), ExitCode::FAILURE);
+        }
+        assert_eq!(run(&args(&["replay", "--wat"])), ExitCode::FAILURE);
+        assert_eq!(run(&args(&["capture", "--scenarios", sc_s, "--inventory", "/nonexistent"])), ExitCode::FAILURE);
+        assert_eq!(run(&args(&["capture", "zz"])), ExitCode::FAILURE);
+        assert_eq!(run(&args(&["slice"])), ExitCode::FAILURE);
+        let fx = d.join("fx");
+        fs::create_dir_all(&fx).unwrap();
+        let fx_s = fx.to_str().unwrap();
+        assert_eq!(run(&args(&["difftest", "--dir", fx_s, "0x4704dc"])), ExitCode::FAILURE);
+        assert_eq!(run(&args(&["difftest", "--dir", fx_s, "nothing"])), ExitCode::FAILURE);
+        assert_eq!(run(&args(&["difftest", "--dir", fx_s])), ExitCode::SUCCESS);
+        fs::remove_dir_all(d).unwrap();
+    }
 }

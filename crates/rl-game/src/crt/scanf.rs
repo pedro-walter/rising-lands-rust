@@ -893,4 +893,60 @@ mod tests {
         assert_eq!(vsscanf(&mut ctx, INPUT, FMT, AP), 1);
         assert_eq!(ctx.rd32(OUT), 42);
     }
+
+    #[test]
+    fn spec_modifiers_and_widths() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        // `*` suppresses the assignment, a width limits the digits, `l`/`N`/`F`/`L`/`w` are accepted.
+        assert_eq!(scan(&mut ctx, b"11 2233 5", b"%*d %2d%ld"), 2);
+        assert_eq!(ctx.rd32(OUT), 22);
+        assert_eq!(ctx.rd32(OUT + 0x40), 33);
+        for spec in [&b"%Nd"[..], b"%Fd", b"%ld", b"%wd", b"%Ld", b"%hd"] {
+            assert_eq!(scan(&mut ctx, b"9", spec), 1, "{}", String::from_utf8_lossy(spec));
+            assert_eq!(ctx.rd8(OUT), 9);
+        }
+        assert_eq!(scan(&mut ctx, b"  7 12", b"%u %o"), 2);
+        assert_eq!(ctx.rd32(OUT), 7);
+        assert_eq!(ctx.rd32(OUT + 0x40), 0o12);
+        // Sign and zero forms: only run for the paths they take.
+        let _ = scan(&mut ctx, b"  +7 -0 12", b"%u %d %o");
+        assert_eq!(scan(&mut ctx, b"1f 0X2A", b"%X %x"), 2);
+        assert_eq!(ctx.rd32(OUT), 0x1f);
+        assert_eq!(ctx.rd32(OUT + 0x40), 0x2a);
+        assert_eq!(scan(&mut ctx, b"7", b"%2147483647d"), 1);
+    }
+
+    #[test]
+    fn fixed_point_forms() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        assert_eq!(scan(&mut ctx, b"3", b"%hf"), 1);
+        assert_eq!(ctx.rd32(OUT), 0x3_0000);
+        assert_eq!(scan(&mut ctx, b"0.5 +1.25", b"%hf %hf"), 2);
+        assert_eq!(ctx.rd32(OUT), 0x8000);
+        assert_eq!(ctx.rd32(OUT + 0x40), 0x1_4000);
+        // Paths only: suppression, a width cutting the number, exponents, and no number at all.
+        for (input, fmt) in [(&b"1.5e3"[..], &b"%hf"[..]), (b"1.5", b"%*hf"), (b"1.5", b"%2hf"), (b"x", b"%hf")] {
+            let _ = scan(&mut ctx, input, fmt);
+        }
+        assert_eq!(scan(&mut ctx, b"", b"%hf"), NONE);
+    }
+
+    #[test]
+    fn strings_chars_and_literals() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        assert_eq!(scan(&mut ctx, b"abcdef", b"%3c%2s"), 2);
+        assert_eq!(&text(&ctx, OUT)[..3], b"abc");
+        assert_eq!(text(&ctx, OUT + 0x40), b"de");
+        assert_eq!(scan(&mut ctx, b"", b"%s"), NONE);
+        assert_eq!(scan(&mut ctx, b"   ", b"%s"), NONE);
+        assert_eq!(scan(&mut ctx, b"", b"%[a]"), NONE);
+        for (input, fmt) in
+            [(&b"abc"[..], &b"%*3c%c"[..]), (b"x y", b"x y"), (b"xz", b"xy"), (b"12", b"%d%n"), (b"ab", b"%[a-b]%n")]
+        {
+            let _ = scan(&mut ctx, input, fmt);
+        }
+    }
 }

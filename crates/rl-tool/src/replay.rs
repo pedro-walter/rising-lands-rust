@@ -618,4 +618,187 @@ mod tests {
     fn par_map_keeps_order() {
         assert_eq!(par_map(&[1, 2, 3, 4, 5], 2, |x| x * 10), vec![10, 20, 30, 40, 50]);
     }
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("rl-tool-replay-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn scenarios_are_listed_and_picked() {
+        let d = tmp("pick");
+        for f in ["b.rec", "a.rec", "c.script", "noext"] {
+            std::fs::write(d.join(f), "").unwrap();
+        }
+        assert_eq!(scenario_names(&d, "rec"), ["a", "b"]);
+        assert!(scenario_names(&d.join("missing"), "rec").is_empty());
+        assert_eq!(pick(&d, "rec", &[]).unwrap(), ["a", "b"]);
+        assert_eq!(pick(&d, "rec", &["all".into()]).unwrap(), ["a", "b"]);
+        assert_eq!(pick(&d, "rec", &["b".into()]).unwrap(), ["b"]);
+        assert!(pick(&d, "rec", &["zz".into()]).unwrap_err().to_string().contains("have: a, b"));
+        assert!(pick(&d, "hashes", &[]).is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn hashes_and_dumps_are_read() {
+        let d = tmp("read");
+        std::fs::write(d.join("ok.hashes"), "1f\n\n  ABCDEF0123456789 \n").unwrap();
+        assert_eq!(read_hashes(&d.join("ok.hashes")).unwrap(), [0x1f, 0xabcd_ef01_2345_6789]);
+        std::fs::write(d.join("bad.hashes"), "zz\n").unwrap();
+        assert!(read_hashes(&d.join("bad.hashes")).unwrap_err().to_string().contains("bad hash"));
+        assert!(read_hashes(&d.join("none")).is_err());
+
+        let mut dump = b"RLSD1".to_vec();
+        for (a, body) in [(0x1000u32, vec![1u8, 2, 3]), (0x2000, vec![])] {
+            dump.extend(a.to_le_bytes());
+            dump.extend((body.len() as u32).to_le_bytes());
+            dump.extend(body);
+        }
+        std::fs::write(d.join("ok.dump"), &dump).unwrap();
+        assert_eq!(read_dump(&d.join("ok.dump")).unwrap(), vec![(0x1000, vec![1, 2, 3]), (0x2000, vec![])]);
+        std::fs::write(d.join("trunc.dump"), &dump[..dump.len() - 9]).unwrap();
+        assert!(read_dump(&d.join("trunc.dump")).unwrap_err().to_string().contains("truncated"));
+        std::fs::write(d.join("magic.dump"), b"nope").unwrap();
+        assert!(read_dump(&d.join("magic.dump")).unwrap_err().to_string().contains("not a state dump"));
+        assert!(read_dump(&d.join("none")).is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn port_lists_and_names() {
+        assert_eq!(list(&[]), "none");
+        assert_eq!(list(&[0x401000, 0x402000]), "0x401000,0x402000");
+        assert_eq!(port_name(0x4704dc), "rl_game::rng::rand_with_flags");
+        assert_eq!(port_name(1), "?");
+        assert!(selected_ports("").unwrap().windows(2).all(|w| w[0] < w[1]));
+        assert!(selected_ports("0x4704dc").unwrap().contains(&0x4704dc));
+        assert!(selected_ports("not-a-port").is_err());
+    }
+
+    #[test]
+    fn parsers_skip_malformed_rows() {
+        let g = parse_globals("h\nzz,4,bad\n0x10,0x8,two\n0x08,,one\n0x20\n");
+        assert_eq!(g.iter().map(|x| (x.addr, x.size)).collect::<Vec<_>>(), [(8, 4), (0x10, 8)]);
+        let f = parse_functions("h\n0x1,game,x\n0x2,game,4\n0x3,crt,4\nzz,game,4\n");
+        assert!(f.is_empty() || f.iter().all(|x| x.addr != 3));
+        assert_eq!(parse_blocks("h\n0x1,2,3\n0x1,x,3\nzz,1,1\n0x2,4\n"), [(1, 2, 3)]);
+        assert_eq!(first_divergence(&[], &[]), None);
+        assert_eq!(first_divergence(&[1], &[]), Some(1));
+        assert!(Script::parse("ticks 5\nargs a b\n").unwrap().args == ["a", "b"]);
+    }
+
+    #[test]
+    fn roll_up_clamps_to_function_size() {
+        let f = Function { addr: 0x100, size: 8, name: String::new() };
+        let blocks = BTreeMap::from([(0x104, (100, 2)), (0x200, (4, 9))]);
+        assert_eq!(roll_up(&[f], &blocks), vec![(4, 0)]);
+    }
+
+    /// Drives record, replay (plain, twice, compare, bisect) and coverage against a stand-in for
+    /// the game binary: a shell script that writes the files the real one would.
+    #[cfg(unix)]
+    #[test]
+    fn commands_run_against_a_fake_game() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp("fake");
+        let disc = d.join("disc");
+        std::fs::create_dir_all(disc.join("WORLD")).unwrap();
+        let bin = d.join("fake-game.sh");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\n\
+             if [ \"$RL_NATIVE\" = none ]; then h='1\n2\n3\n'; else\n\
+               case \"$RL_NATIVE\" in *4704dc*) h='1\n9\n3\n';; *) h='1\n2\n3\n';; esac\n\
+             fi\n\
+             [ -n \"$RL_HASHES\" ] && printf \"$h\" > \"$RL_HASHES\"\n\
+             [ -n \"$RL_RECORD\" ] && printf rec > \"$RL_RECORD\"\n\
+             if [ -n \"$RL_STATE_DUMP\" ]; then\n\
+               if [ \"$RL_NATIVE\" = none ]; then b='\\000'; else b='\\001'; fi\n\
+               printf 'RLSD1\\140\\161\\111\\000\\004\\000\\000\\000' > \"${RL_STATE_DUMP#*:}\"\n\
+               printf \"$b\\000\\000\\000\" >> \"${RL_STATE_DUMP#*:}\"\n\
+             fi\n\
+             [ -n \"$RL_COVERAGE\" ] && printf 'block,size,count\\n0x401000,6,3\\n' > \"$RL_COVERAGE\"\n\
+             if [ -n \"$RL_CAPTURE\" ]; then\n\
+               for t in $(cat \"${RL_CAPTURE#@}\"); do mkdir -p \"$RL_CAPTURE_DIR/$t\"; printf x > \"$RL_CAPTURE_DIR/$t/0.bin\"; printf y > \"$RL_CAPTURE_DIR/$t/1.bin\"; done\n\
+             fi\n\
+             exit 0\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY: this is the only test that touches the environment.
+        unsafe {
+            std::env::set_var("RL_GAME_BIN", &bin);
+            std::env::set_var("RL_DISC", &disc);
+        }
+        let sc = d.join("scenarios");
+        std::fs::create_dir_all(&sc).unwrap();
+        std::fs::write(sc.join("s1.script"), "ticks 3\n").unwrap();
+        let o = Opts { scenarios: sc.clone(), work: d.join("work"), jobs: 2 };
+        cmd_record(&o, &[]).unwrap();
+        assert_eq!(read_hashes(&sc.join("s1.hashes")).unwrap(), [1, 2, 3]);
+        // Capture: sharded and unsharded, cached on the second run, forced on the third.
+        let inv = d.join("inv.csv");
+        std::fs::write(&inv, "addr,region\n0x401000,game\n0x401100,game\n0x402000,crt\n").unwrap();
+        let cap =
+            |shards: Option<usize>, force: bool, targets: Vec<u32>, scenario: &str| crate::difftest::CaptureArgs {
+                scenario: scenario.into(),
+                scenarios: sc.clone(),
+                n: 1,
+                force,
+                out: d.join("fixtures"),
+                cache: d.join("cache"),
+                inventory: inv.clone(),
+                targets,
+                jobs: 2,
+                shards,
+                check: true,
+            };
+        crate::difftest::cmd_capture(&cap(None, false, vec![], "all")).unwrap();
+        assert!(d.join("fixtures/0x401000/0.bin").exists() && !d.join("fixtures/0x401000/1.bin").exists());
+        crate::difftest::cmd_capture(&cap(None, false, vec![], "s1")).unwrap();
+        crate::difftest::cmd_capture(&cap(Some(2), true, vec![0x401000, 0x401100, 0x403000], "s1")).unwrap();
+        assert!(d.join("fixtures/0x401100/0.bin").exists());
+        assert!(crate::difftest::cmd_capture(&cap(None, false, vec![], "nope")).is_err());
+        std::fs::write(sc.join("s1.hashes"), "1\n5\n3\n").unwrap();
+        crate::difftest::cmd_capture(&cap(Some(1), true, vec![0x401000], "s1")).unwrap();
+        std::fs::write(sc.join("s1.hashes"), "1\n2\n3\n").unwrap();
+        std::fs::write(sc.join("bad.script"), "nothing\n").unwrap();
+        assert!(cmd_record(&o, &["bad".into()]).is_err());
+        std::fs::remove_file(sc.join("bad.script")).unwrap();
+
+        let globals = parse_globals("addr,size,name\n0x497160,4,seed\n");
+        let args = |native: &str, compare: bool, bisect: bool, twice: bool| ReplayArgs {
+            which: vec![],
+            native: native.into(),
+            compare,
+            bisect,
+            twice,
+            native_set: true,
+        };
+        assert!(cmd_replay(&o, &args("none", false, false, true), &globals).unwrap());
+        assert!(!cmd_replay(&o, &args("0x4704dc", false, false, false), &globals).unwrap());
+        std::fs::remove_file(sc.join("s1.hashes")).unwrap();
+        assert!(cmd_replay(&o, &args("none", false, false, false), &globals).unwrap());
+        assert!(cmd_replay(&o, &args("0x46c11a", true, false, false), &globals).unwrap());
+        assert!(!cmd_replay(&o, &args("0x4704dc,0x46c11a", true, true, false), &globals).unwrap());
+        assert!(!cmd_replay(&o, &args("0x46c11a,0x4704dc", true, true, false), &globals).unwrap());
+
+        let funcs = d.join("functions.csv");
+        std::fs::write(&funcs, "h\n0x401000,game,16,1,0,0,,,,todo,,f1,,\n0x401100,game,32,1,0,0,,,,todo,,f2,,\n")
+            .unwrap();
+        cmd_coverage(&o, &[], "none", &funcs).unwrap();
+        let out = std::fs::read_to_string(o.work.join("coverage-functions.csv")).unwrap();
+        assert!(out.contains("0x401000,16,6,3,f1") && out.contains("0x401100,32,0,0,f2"));
+        assert!(cmd_coverage(&o, &[], "none", &d.join("missing.csv")).is_err());
+
+        // A failing game run and a disc without WORLD are reported.
+        unsafe { std::env::set_var("RL_GAME_BIN", "/bin/false") };
+        assert!(cmd_record(&o, &[]).unwrap_err().to_string().contains("game run failed"));
+        unsafe { std::env::set_var("RL_DISC", d.join("nodisc")) };
+        assert!(cmd_record(&o, &[]).unwrap_err().to_string().contains("no WORLD"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
 }

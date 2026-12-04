@@ -610,4 +610,52 @@ int stock_get(void)
         assert!(!out.contains("-- c"), "{out}");
         assert!(out.contains("rust: economy::get\n"), "{out}");
     }
+
+    #[test]
+    fn slice_variants_and_files() {
+        let inv = Inventory::parse(FUNCS, GLOBALS);
+        let decomp = parse_decomp(DECOMP);
+        let listing = parse_listing(LISTING);
+        let mut a = args(&["0x401000"]);
+        a.full = true;
+        let out = render(&a, &inv, &decomp, &listing, &|_| None).unwrap();
+        assert!(out.contains("uint in_EAX"), "{out}");
+        let out = render(&args(&["0x403000"]), &inv, &decomp, &listing, &|_| None).unwrap();
+        assert!(out.contains("(not in local/decomp.c)"), "{out}");
+        let out = render(&args(&["0x401000"]), &inv, &decomp, &[], &|_| None).unwrap();
+        assert!(out.contains("(no local/disasm.txt"), "{out}");
+        assert!(render(&args(&["nope_fn"]), &inv, &decomp, &listing, &|_| None).is_err());
+        // Callers of a function whose caller has no call in Ghidra's C, and the asm-only form.
+        let mut a = args(&["0x403000"]);
+        a.callers = true;
+        let out = render(&a, &inv, &decomp, &listing, &|_| None).unwrap();
+        assert!(out.contains("callers (1): 0x401000"), "{out}");
+        a.asm_only = true;
+        let out = render(&a, &inv, &decomp, &listing, &|_| None).unwrap();
+        assert!(out.contains("-- caller 0x401000"), "{out}");
+        let out = render(&a, &inv, &HashMap::new(), &listing, &|_| None).unwrap();
+        assert!(out.contains("-- caller 0x401000"), "{out}");
+        assert!(contains_word("a stock_get(b)", "stock_get") && !contains_word("xstock_get", "stock_get"));
+
+        let d = std::env::temp_dir().join(format!("rl-tool-slice-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("f.csv"), FUNCS).unwrap();
+        std::fs::write(d.join("g.csv"), GLOBALS).unwrap();
+        let mut a = args(&["stock_get"]);
+        a.functions = d.join("f.csv");
+        a.globals = d.join("g.csv");
+        a.local = d.clone();
+        assert!(cmd_slice(&a).unwrap_err().to_string().contains("setup-re.sh"));
+        a.asm_only = true;
+        cmd_slice(&a).unwrap();
+        std::fs::write(d.join("decomp.c"), DECOMP).unwrap();
+        std::fs::write(d.join("disasm.txt"), LISTING).unwrap();
+        a.asm_only = false;
+        cmd_slice(&a).unwrap();
+        a.callers = true;
+        cmd_slice(&a).unwrap();
+        a.functions = d.join("missing.csv");
+        assert!(cmd_slice(&a).is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
 }
