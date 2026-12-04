@@ -94,5 +94,6 @@ pub const VIEW_OFFSET_BYTE: Global<u8> = Global::new(0x508f90);
 
 /// A locked block freed by the shutdown `0x40f589` (role *unverified*).
 pub const BLOCK_A: Global<u32> = Global::new(0x49a038);
-/// A second locked block freed by the shutdown `0x40f589` (role *unverified*).
+/// A second locked block freed by the shutdown `0x40f589`: the screen bytes under the text box
+/// of `0x45a218` are saved to it.
 pub const BLOCK_B: Global<u32> = Global::new(0x49a03c);

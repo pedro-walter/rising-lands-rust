@@ -5,6 +5,7 @@
 //! single-byte character). A font starts with a table of dword offsets from its own start.
 
 use crate::layout::objectives::OBJECTIVE_GFX;
+use crate::layout::video::BLOCK_B;
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::sprites::{self, runs};
 use rl_mem::Global;
@@ -377,6 +378,82 @@ pub fn draw_text_centred(ctx: &mut Ctx, x0: u32, y0: u32, x1: u16, y1: u16, s: u
             i = i.wrapping_add(1);
             x = x.wrapping_add(ctx.rd32(esp + 0x20));
         }
+    })
+}
+
+/// The return address of `memset`'s call to its fill routine (`0x48c3c0`), left on the stack
+/// below a frame that called [`sprites::outline_rect`].
+pub const MEMSET_FILL_RET: u32 = 0x0048_c3c5;
+
+/// The text box of [`draw_text_box`]: its corner, width and height (`0x45a218`).
+pub const TEXT_BOX_X: Global<u16> = Global::new(0x49a046);
+pub const TEXT_BOX_Y: Global<u16> = Global::new(0x49a048);
+pub const TEXT_BOX_W: Global<u16> = Global::new(0x49a04a);
+pub const TEXT_BOX_H: Global<u16> = Global::new(0x49a04c);
+
+/// Guest `0x45a218`: a box holding the line at `s` in small font `font` near (`x`, `y`). Its
+/// height is that of the font's `j` (in the odd font of `font`) plus 6 and its width the text
+/// width plus 8, made odd by one less; negative coordinates become 0, and a box that would pass
+/// the view limits (the bottom less 8) is moved back inside. The box is recorded in
+/// [`TEXT_BOX_X`] to [`TEXT_BOX_H`], the screen under it saved to [`BLOCK_B`], then it is
+/// outlined in colour 1, filled through the first colour table and the text drawn centred in
+/// it, 3 pixels from its left. The two stack arguments are not read.
+#[port(
+    0x45a218,
+    abi = "eax=x:u16, edx=y:u16, ebx=s:u32, ecx=font:u8",
+    pop = 8,
+    check = 0x2d7a_0829,
+    clobbers = "eax, edx, ebx, ecx, eflags"
+)]
+pub fn draw_text_box(ctx: &mut Ctx, x: u16, y: u16, s: u32, font: u8) {
+    // Three saved registers and 0x28 bytes of locals; the font's size is written to +0xc, +0x10.
+    ctx.with_stack(0x34, |ctx, esp| {
+        // The callee reads its frame: keep it below the return address, as in the original.
+        let width = ctx.with_stack(4, |ctx, ret| {
+            ctx.wr32(ret, 0x45a241);
+            text_width(ctx, s, font)
+        });
+        let span = width.wrapping_add(2);
+        let set = odd_font(font);
+        sprites::size(ctx, font_base(set).wrapping_add(0x4a), esp + 0xc, esp + 0x10);
+        let h = ctx.rd16(esp + 0x10);
+        let limits = crate::layout::sprites::VIEW_LIMITS;
+        let mut y = if (y as i16) < 0 { 0 } else { y };
+        let mut x = if (x as i16) < 0 { 0 } else { x };
+        let bottom = ctx.rd16(limits + 2);
+        if y as i16 as i32 + h as i32 + 6 > bottom as i32 - 8 {
+            y = bottom.wrapping_sub(9).wrapping_sub(h).wrapping_sub(6);
+        }
+        let right = ctx.rd16(limits);
+        if span as u16 as i32 + x as i16 as i32 + 6 > right as i32 {
+            x = right.wrapping_sub(span as u16).wrapping_sub(6);
+        }
+        TEXT_BOX_X.set(ctx, x);
+        TEXT_BOX_Y.set(ctx, y);
+        let bh = h.wrapping_add(6);
+        TEXT_BOX_H.set(ctx, bh);
+        let even = (span as u16).is_multiple_of(2);
+        let bw = (span as u16).wrapping_add(6).wrapping_sub(even as u16);
+        TEXT_BOX_W.set(ctx, bw);
+        sprites::get_rect(ctx, x, y, bw, bh, BLOCK_B.get(ctx));
+        let (x1, y1) = (x.wrapping_add(bw).wrapping_sub(1), y.wrapping_add(bh).wrapping_sub(1));
+        sprites::outline_rect(ctx, x, y, x1, y1, 1, 0);
+        let (x1, y1) = (x.wrapping_add(bw).wrapping_sub(2), y.wrapping_add(bh).wrapping_sub(2));
+        sprites::fill_span_clipped(ctx, x.wrapping_add(1), y.wrapping_add(1), x1, y1, 0);
+        let tx = x.wrapping_add(3) as i16 as i32 as u32;
+        let ty = y.wrapping_add(1) as i16 as i32 as u32;
+        // The callee reads the upper word of a frame dword it never sets (see
+        // [`draw_text_centred`]); in the original it is what `memset` left there inside the
+        // outline: the return address of its call to the fill routine. Only the lower word is
+        // used, so the port writes that address to give the read the original's value.
+        ctx.wr32(esp.wrapping_sub(0x48), MEMSET_FILL_RET);
+        // The pushed arguments and the return address, where the original leaves them.
+        ctx.with_stack(0x14, |ctx, ret| {
+            for (k, v) in [0x45a469, s, font as u32, 0, 0].into_iter().enumerate() {
+                ctx.wr32(ret + k as u32 * 4, v);
+            }
+            draw_text_centred(ctx, tx, ty, x1, y1, s, font, 0, 0);
+        });
     })
 }
 

@@ -1,14 +1,17 @@
-//! Checks of the tiles a new building would stand on (P3-015).
+//! Checks of the tiles a new building would stand on (P3-015), and the site preview drawn while
+//! placing one (P3-028).
 
 use crate::buildings::{sequence_byte_reg, terrain_connection_axis};
 use crate::crt::string::memset;
 use crate::layout::buildings::{Building, BuildingFootprint, SITE_GRID, SITE_OK};
-use crate::layout::map::{TERRAIN_MARKERS, TILE_CLASS_PTR, TILE_OCCUPANT_PTR};
+use crate::layout::map::{SCROLL_X, SCROLL_Y, TERRAIN_MARKERS, TILE_CLASS_PTR, TILE_OCCUPANT_PTR, VIEW_H, VIEW_W};
 use crate::map::regions::set_occupant;
 use crate::map::tiles;
 use crate::port::{Ctx, Mem, port};
+use crate::sprites;
 use crate::units::ops::covers_tile;
 use crate::units::records::owner_reg;
+use rl_mem::Global;
 
 /// Guest `0x41fb12`: whether a building of type `kind` with its far corner on `tile` leaves room
 /// for unit `slot`, in AL.
@@ -285,6 +288,60 @@ pub fn mark_on_map(ctx: &mut Ctx, id: u32, edx: u32) {
     }
     tiles::tile_flags_set(ctx, tile, 1);
     set_occupant(ctx, tile, id, 3, b.addr + 0xcc, 0);
+}
+
+/// The cursor mode: 3 while a building site is being placed (`0x41721f`). Other values *unverified*.
+pub const CURSOR_MODE: Global<u16> = Global::new(0x4e05ae);
+/// The building type of the site being placed (`0x41721f`).
+pub const PLACING_KIND: Global<u8> = Global::new(0x496207);
+
+/// The colours of the site outline and of a cell unfit to build on.
+const SITE_OUTLINE: u8 = 0x1f;
+const SITE_UNFIT: u8 = 0x94;
+
+/// Guest `0x41721f`: the preview of the building site under the cursor while placing one
+/// ([`CURSOR_MODE`] 3), when the scroll position lies within the view (32 pixels per tile): the
+/// footprint of [`PLACING_KIND`] around the tile corner under it, outlined and darkened, then each
+/// of its cells marked unfit in [`SITE_GRID`] (row by row) outlined in its own colour.
+#[port(0x41721f, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn draw_site_preview(ctx: &mut Ctx) {
+    let sx = SCROLL_X.get(ctx) as u32;
+    if sx > (VIEW_W.get(ctx) as u32) << 5 {
+        return;
+    }
+    let sy = SCROLL_Y.get(ctx) as u32;
+    if sy > (VIEW_H.get(ctx) as u32) << 5 {
+        return;
+    }
+    let (left, top) = (sx & !0x1f, sy & !0x1f);
+    if CURSOR_MODE.get(ctx) != 3 {
+        return;
+    }
+    // Six saved registers and 0x1c bytes of locals; the type's size is written to +0x14, +0x18.
+    ctx.with_stack(0x34, |ctx, esp| {
+        let (w_at, h_at) = (esp + 0x14, esp + 0x18);
+        let kind = PLACING_KIND.get(ctx);
+        crate::buildings::type_dimensions(ctx, w_at, h_at, kind);
+        let (w, h) = (ctx.rd16(w_at) as u32, ctx.rd16(h_at) as u32);
+        let x0 = left.wrapping_sub((w / 2) << 5);
+        let y0 = top.wrapping_sub((h / 2) << 5);
+        let (x1, y1) = (x0.wrapping_add(w << 5), y0.wrapping_add(h << 5));
+        sprites::outline_rect(ctx, x0 as u16, y0 as u16, x1 as u16, y1 as u16, SITE_OUTLINE, 1);
+        sprites::fill_span_clipped_d(ctx, x0 as u16, y0 as u16, x1 as u16, y1 as u16, 1);
+        let mut cell: u16 = 0;
+        for row in 0..h {
+            for col in 0..w {
+                if ctx.rd8(SITE_GRID + cell as u32) == 0 {
+                    let dx = (w / 2).wrapping_sub(col) << 5;
+                    let dy = (h / 2).wrapping_sub(row) << 5;
+                    let (cx, cy) = (left.wrapping_sub(dx), top.wrapping_sub(dy));
+                    let (cx1, cy1) = (cx.wrapping_add(0x20), cy.wrapping_add(0x20));
+                    sprites::outline_rect(ctx, cx as u16, cy as u16, cx1 as u16, cy1 as u16, SITE_UNFIT, 1);
+                }
+                cell = cell.wrapping_add(1);
+            }
+        }
+    })
 }
 
 #[cfg(test)]

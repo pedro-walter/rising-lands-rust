@@ -70,14 +70,21 @@ pub const VIEW_RECT: ViewRect = ViewRect::from_addr(0x49a01c);
 
 /// Number of entries in the table at [`MAP_ENTRIES_PTR`].
 pub const MAP_ENTRY_COUNT: Global<u16> = Global::new(0x495bc4);
-/// Pointer to the four-byte map entries cleared by `0x40fa38`.
+/// Pointer to the four-byte map entries cleared by `0x40fa38`: the cache of fog-shaded tile
+/// sprites of `0x40fd95` (entry `i` describes sprite `0x442 + i`).
 pub const MAP_ENTRIES_PTR: Global<u32> = Global::new(0x49a050);
+/// The map entry the next new fog-shaded sprite replaces (`0x40fd95`), counting round
+/// [`MAP_ENTRY_COUNT`].
+pub const MAP_ENTRY_NEXT: Global<u16> = Global::new(0x49a04e);
 
 view! {
-    /// A four-byte map entry. The three writes are known; the field roles are not.
+    /// A four-byte map entry: a fog-shaded tile sprite of the cache (`0x40fd95`).
     pub MapEntry, stride 4 {
+        /// The tile sprite it was made from.
         value: u16 @ 0x0,
+        /// The fog level drawn over it (0-0xf).
         byte_2: u8 @ 0x2,
+        /// The low nibble of the tile's plane byte, the edge drawn over it.
         byte_3: u8 @ 0x3,
     }
 }

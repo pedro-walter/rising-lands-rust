@@ -81,6 +81,18 @@ fn clamp_axis(ctx: &mut Ctx, pos: rl_mem::Global<u16>, size: rl_mem::Global<u16>
     }
 }
 
+/// Guest `0x462082`: places the rectangle at (`x`, `y`) plus its offset from the point
+/// ([`RECT_DX`], [`RECT_DY`]), each coordinate floored at 0 as a signed word, then keeps it in
+/// view ([`clamp_rect`]).
+#[port(0x462082, abi = "eax=x:u16, edx=y:u16", check = 0x24cc_8fa4, clobbers = "eax, edx, eflags")]
+pub fn place_rect(ctx: &mut Ctx, x: u16, y: u16) {
+    let x = x.wrapping_add(RECT_DX.get(ctx));
+    let y = y.wrapping_add(RECT_DY.get(ctx));
+    RECT_X.set(ctx, if (x as i16) < 0 { 0 } else { x });
+    RECT_Y.set(ctx, if (y as i16) < 0 { 0 } else { y });
+    clamp_rect(ctx);
+}
+
 /// Guest `0x461efc`: keeps the rectangle ([`RECT_X`], [`RECT_Y`] and its size) inside the view:
 /// at least `b * 32` pixels from the top left, with `b` the signed shake byte
 /// [`VIEW_OFFSET_BYTE`], and at most that far from the view's bottom right; then pulls the view

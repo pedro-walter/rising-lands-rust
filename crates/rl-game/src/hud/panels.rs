@@ -1,6 +1,7 @@
 //! Rows of small marks in the building and group panels, and the progress gauge of the selected
 //! building (P3-025). Each mark is a sprite 8 pixels after the previous one; the panels call them
-//! with the corner of the row.
+//! with the corner of the row. Also the build and level bars and the building info debug panel
+//! (P3-028).
 
 use crate::buildings;
 use crate::buildings::upkeep;
@@ -8,6 +9,7 @@ use crate::clan_tables;
 use crate::groups;
 use crate::layout::buildings::{Building, CLAN_BUILDING, EXTENT_ADJUST, TYPE_8_LIMIT};
 use crate::layout::economy::Storage;
+use crate::layout::map::VIEW_X;
 use crate::layout::sprites::VIEW_LIMITS;
 use crate::layout::units::LIST_OWNER;
 use crate::layout::video::VIEW_OFFSET_BYTE;
@@ -351,6 +353,201 @@ pub fn draw_member_rows(ctx: &mut Ctx, x: u32, y: u32, ebx: u32) {
                 j = j.wrapping_add(1);
                 ctx.wr32(esp + 0x18, j);
             }
+        }
+    })
+}
+
+/// The frame sprite drawn above the building bar of [`draw_build_bar`].
+const BUILD_BAR_FRAME: u16 = 0x2a7b;
+
+/// The bar colours of [`draw_build_bar`] and [`draw_level_bar`]: low, middle and high.
+const BAR_LOW: u8 = 0x91;
+const BAR_MID: u8 = 0xb4;
+const BAR_HIGH: u8 = 0x30;
+
+/// Guest `0x4020ec`: the build bar of building `id` beside its panel picture at (`x`, `y`):
+/// nothing for kind 0xc. The row is moved down by a per-kind offset (and kind 0xb also 0x10 to
+/// the right); the frame sprite goes 0x17 pixels left of `x` plus 9 (that left edge floored at 0
+/// when the view is at the map's left edge), then a column 4 pixels wide and up to 0x3c high
+/// filled from the bottom with `(build - alternate build percent) * 60 / 200` rows, coloured by
+/// that height (up to 0x14, up to 0x28, above), then the building's member rows.
+#[port(0x4020ec, abi = "eax=id:u16, edx=x:u32, ebx=y:u32", check = 0x66fe_fc97, clobbers = "eax, edx, ebx, eflags")]
+pub fn draw_build_bar(ctx: &mut Ctx, id: u16, x: u32, y: u32) {
+    let kind = Building::at(id as u32).kind(ctx);
+    if kind == 0xc {
+        return;
+    }
+    let mut x = x;
+    let dy: i32 = match kind {
+        0x0 => 0x52,
+        0x1 => 0x7d,
+        0x2 => 0x5a,
+        0x3 => 0x22,
+        0x4 => 0xe,
+        0x5 => 0x53,
+        0x6 => 0x42,
+        0x7 | 0x8 => 0x23,
+        0xa => -6,
+        0xb => {
+            x = x.wrapping_add(0x10);
+            6
+        }
+        0xd => 0x4e,
+        0xe | 0x10 => 0x32,
+        0xf | 0x14 => 0x35,
+        0x11 => 6,
+        0x12 => 0x14,
+        0x13 | 0x15 => 0x13,
+        _ => 0,
+    };
+    let y = y.wrapping_add(dy as u32);
+    let mut left = x.wrapping_sub(0x17);
+    if VIEW_X.get(ctx) == 0 && (left as u16 as i16) < 0 {
+        left = 0;
+    }
+    sprites::draw_clipped(ctx, left.wrapping_add(9) as u16, y as u16, BUILD_BAR_FRAME, 1);
+    let built = buildings::build_percent(ctx, id) as u16 as i32;
+    let alternate = buildings::alternate_build_percent(ctx, id) as u16 as i32;
+    let height = (built - alternate) * 60 / 200;
+    let colour = match height as u16 {
+        0..=0x14 => BAR_LOW,
+        0x15..=0x28 => BAR_MID,
+        _ => BAR_HIGH,
+    };
+    let (x0, x1) = (left.wrapping_add(0xa) as u16, left.wrapping_add(0xe) as u16);
+    let (y0, y1) = (y.wrapping_add(0x3d).wrapping_sub(height as u32) as u16, y.wrapping_add(0x3c) as u16);
+    sprites::fill_span_bytes(ctx, x0, y0, x1, y1, colour, 1);
+    let sx = left as u16 as i16 as i32 as u32;
+    let sy = y as u16 as i16 as i32 as u32;
+    draw_member_rows(ctx, sx, sy, id as u32);
+}
+
+/// Guest `0x41087e`: a vertical bar for the percentage `value` with its bottom right near
+/// (`x`, `y + 0xf`): a column from `x - 0xb` to `x - 8` over 0x10 rows filled with colour 2,
+/// then its top `value * 15 / 100` rows (narrower by one, to `x - 9`) filled from the bottom
+/// in the colour of `value` (up to 0x23, up to 0x4b, above).
+#[port(0x41087e, abi = "eax=x:u16, edx=y:u16, ebx=value:u16", check = 0xb359_d5ee, clobbers = "eax, edx, ebx, eflags")]
+pub fn draw_level_bar(ctx: &mut Ctx, x: u16, y: u16, value: u16) {
+    let height = (value as u32 * 15 / 100) as u16;
+    let colour = match value {
+        0..=0x23 => BAR_LOW,
+        0x24..=0x4b => BAR_MID,
+        _ => BAR_HIGH,
+    };
+    let x0 = x.wrapping_sub(0xb);
+    sprites::fill_span_bytes(ctx, x0, y, x.wrapping_sub(8), y.wrapping_add(0xf), 2, 1);
+    let top = y.wrapping_add(0xf).wrapping_sub(height);
+    sprites::fill_span_bytes(ctx, x0, top, x.wrapping_sub(9), y.wrapping_add(0xe), colour, 1);
+}
+
+/// The texts of the building info panel of [`draw_building_info`] (French, debug): its title,
+/// then one label per row.
+const INFO_TITLE: u32 = 0x494004;
+const INFO_LABELS: [u32; 19] = [
+    0x494012, 0x494021, 0x49406d, 0x49407c, 0x49408b, 0x4940cd, 0x4940dc, 0x4940eb, 0x4940fa, 0x494109, 0x494118,
+    0x494127, 0x494136, 0x494157, 0x494166, 0x494175, 0x494184, 0x494193, 0x4941a2,
+];
+/// The owner names (`PLAYER ONE` to `PLAYER FOUR`, then `PLAYER NEUTRE` for owner 200).
+const INFO_OWNERS: [u32; 5] = [0x494030, 0x49403b, 0x494046, 0x494053, 0x49405f];
+/// The state names (`MORT`, `DESTRUCTION`, `CONSTRUCTION`, `VENTE`, `TRAVAIL`, `PRET`) and the
+/// blank shown for any other state.
+const INFO_STATES: [u32; 6] = [0x49409a, 0x49409f, 0x4940ab, 0x4940bd, 0x4940c3, 0x4940b8];
+const INFO_BLANK: u32 = 0x4940cb;
+/// The digits `0` to `5` shown for the word at +0x7e, and `XXXXX` for any other value.
+const INFO_DIGITS: [u32; 6] = [0x494145, 0x494147, 0x494149, 0x49414b, 0x49414d, 0x49414f];
+const INFO_OTHER: u32 = 0x494151;
+
+/// What [`draw_building_info`] shows on a row after its label.
+enum InfoValue {
+    Number(u32),
+    Text(u32),
+    Nothing,
+}
+
+/// Guest `0x401040`: the building info debug panel of building `id` (nothing for `0xffff`): a
+/// 300 by 300 box centred in the view limits, outlined and filled, with a centred title and 19
+/// rows 10 pixels apart from 0x1e below and right of its corner, each a label and, 0x90 pixels
+/// right of it, a number (`itoa`, radix 10) or a name: the id, the owner, the kind, the tile,
+/// the state, the progress words, the targets, the tag, the words at +0x7c and +0x78, the word
+/// at +0x7e as a digit, the signed words at +0x80 and +0x82, the bytes at +0x74 to +0x76 and
+/// the dword at +0x100.
+#[port(0x401040, abi = "eax=id:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn draw_building_info(ctx: &mut Ctx, id: u16) {
+    if id == 0xffff {
+        return;
+    }
+    let rec = Building::at(id as u32);
+    // Six saved registers and 0x5c bytes of locals; the number text is at the bottom.
+    ctx.with_stack(0x74, |ctx, buf| {
+        let x0 = (ctx.rd16(VIEW_LIMITS) as i32 - 300) / 2;
+        let y0 = (ctx.rd16(VIEW_LIMITS + 2) as i32 - 300) / 2;
+        let (x0, y0) = (x0 as u16, y0 as u16);
+        sprites::outline_rect(ctx, x0, y0, x0.wrapping_add(300), y0.wrapping_add(300), 1, 1);
+        let (x1, y1) = (x0.wrapping_add(299), y0.wrapping_add(299));
+        sprites::fill_span_clipped(ctx, x0.wrapping_add(1), y0.wrapping_add(1), x1, y1, 1);
+        let (sx, sy) = (x0 as i16 as i32 as u32, y0 as i16 as i32 as u32);
+        let (x1, y1) = (x0.wrapping_add(300), y0.wrapping_add(0x14));
+        // As in [`crate::text::draw_text_box`]: the residue the callee reads, then its pushed
+        // arguments and return address.
+        ctx.wr32(buf.wrapping_sub(0x48), crate::text::MEMSET_FILL_RET);
+        ctx.with_stack(0x14, |ctx, ret| {
+            for (k, v) in [0x401132, INFO_TITLE, 1, 1, 1].into_iter().enumerate() {
+                ctx.wr32(ret + k as u32 * 4, v);
+            }
+            crate::text::draw_text_centred(ctx, sx, sy, x1, y1, INFO_TITLE, 1, 1, 1);
+        });
+        // The text calls go one return address below the frame, as in the original.
+        let draw = |ctx: &mut Ctx, x: u32, y: u16, s: u32| {
+            ctx.with_stack(4, |ctx, _| crate::text::draw_text(ctx, x, y, s, 0));
+        };
+        let label_x = x0.wrapping_add(0x1e) as u32;
+        let value_x = (label_x as u16).wrapping_add(0x90) as u32;
+        let owner = match rec.owner(ctx) {
+            o @ 0..=3 => InfoValue::Text(INFO_OWNERS[o as usize]),
+            200 => InfoValue::Text(INFO_OWNERS[4]),
+            _ => InfoValue::Nothing,
+        };
+        let state = rec.state(ctx);
+        let state = InfoValue::Text(INFO_STATES.get(state as usize).copied().unwrap_or(INFO_BLANK));
+        let mode = rec.field_7e(ctx);
+        let mode = InfoValue::Text(INFO_DIGITS.get(mode as usize).copied().unwrap_or(INFO_OTHER));
+        use InfoValue::*;
+        let values = [
+            Number(id as u32),
+            owner,
+            Number(rec.kind(ctx) as u32),
+            Number(rec.tile(ctx) as u32),
+            state,
+            Number(rec.progress(ctx) as u32),
+            Number(rec.alternate_progress(ctx) as u32),
+            Number(rec.target(ctx) as u32),
+            Number(rec.target2(ctx) as u32),
+            Number(rec.tag(ctx) as u32),
+            Number(rec.field_7c(ctx) as u32),
+            Number(rec.link(ctx) as u32),
+            mode,
+            Number(rec.field_80(ctx) as i16 as i32 as u32),
+            Number(rec.field_82(ctx) as i16 as i32 as u32),
+            Number(rec.training_active(ctx) as u32),
+            Number(rec.level_rising(ctx) as u32),
+            Number(rec.level(ctx) as u32),
+            // A dword over the end of the slot words.
+            Number(ctx.rd32(rec.addr + 0x100)),
+        ];
+        let mut y = y0.wrapping_add(0x1e);
+        for (label, value) in INFO_LABELS.into_iter().zip(values) {
+            draw(ctx, label_x, y, label);
+            match value {
+                Number(v) => {
+                    ctx.with_stack(4, |ctx, _| crate::crt::string::itoa(ctx, v, buf, 10));
+                    draw(ctx, value_x, y, buf);
+                }
+                Text(s) => {
+                    draw(ctx, value_x, y, s);
+                }
+                Nothing => {}
+            }
+            y = y.wrapping_add(10);
         }
     })
 }

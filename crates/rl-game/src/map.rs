@@ -4,7 +4,7 @@
 
 use crate::layout::buildings::Building;
 use crate::layout::map::*;
-use crate::layout::units::{UNITS_PTR, unit};
+use crate::layout::units::{LIST_OWNER, UNITS_PTR, unit};
 use crate::port::{Ctx, Mem, port};
 use rl_mem::Global;
 
@@ -246,6 +246,85 @@ pub fn clear_entries(ctx: &mut Ctx) {
         index = index.wrapping_add(1);
         entry.set_byte_3(ctx, 0);
     }
+}
+
+/// The first sprite of the fog-shaded tile cache ([`MAP_ENTRIES_PTR`]).
+const FOG_CACHE_SPRITE: u32 = 0x442;
+/// The first of the overlay sprites drawn over a cached tile for a fog level or an edge, and
+/// what [`fog_tile_sprite`] returns for a tile whose plane bit 0x10 is set.
+const FOG_OVERLAY_SPRITE: u32 = 0x439;
+
+/// The overlay sprite for fog level or edge nibble `v`: none (`0xffff`) for 0, else
+/// [`FOG_OVERLAY_SPRITE`] plus a per-value offset (0 for the values without one).
+fn fog_overlay(v: u8) -> u32 {
+    let offset = match v {
+        0x0 => return 0xffff,
+        0x1 => 4,
+        0x2 => 3,
+        0x3 => 7,
+        0x4 => 2,
+        0x6 => 6,
+        0x8 => 1,
+        0x9 => 8,
+        0xc => 5,
+        _ => 0,
+    };
+    FOG_OVERLAY_SPRITE + offset
+}
+
+/// Guest `0x40fd95`: the sprite to draw for tile sprite `sprite` on `tile` as the viewing clan
+/// ([`LIST_OWNER`]) sees it. [`FOG_OVERLAY_SPRITE`] when the tile's plane bit 0x10 is set; else,
+/// with the edge (the low nibble of the clan's plane byte) and the fog level (0xf for an
+/// unrevealed tile, 0 when the fog byte's low five bits are clear, else its low nibble), the
+/// sprite itself when both are 0, else the cached sprite ([`MAP_ENTRIES_PTR`]) made from the same
+/// three values. A new one replaces entry [`MAP_ENTRY_NEXT`] (which moves round
+/// [`MAP_ENTRY_COUNT`], a divide error when 0): a copy of the sprite with the fog overlay and the
+/// edge overlay drawn over it. The returned sprite number keeps the upper half of `sprite`.
+#[port(0x40fd95, abi = "eax=sprite:u32, edx=tile:u16 -> eax", check = 0xb263_9a3a, clobbers = "edx, eflags")]
+pub fn fog_tile_sprite(ctx: &mut Ctx, sprite: u32, tile: u16) -> u32 {
+    let clan = LIST_OWNER.get(ctx);
+    let t = tile as u32;
+    if tiles::plane_bit10_clear(ctx, t, clan) as u8 == 0 {
+        return FOG_OVERLAY_SPRITE;
+    }
+    let plane = PLANE_PTRS.get(ctx, clan as u32);
+    let edge = ctx.rd8(plane.wrapping_add(t)) & 0xf;
+    let fog = if tiles::fog_revealed(ctx, t, clan) as u8 == 0 {
+        0xf
+    } else if tiles::fog_low5_clear(ctx, t, clan) as u8 != 0 {
+        if edge == 0 {
+            return sprite;
+        }
+        0
+    } else {
+        let map = FOG_MAPS.get(ctx, LIST_OWNER.get(ctx) as u32);
+        ctx.rd8(map.wrapping_add(t)) & 0xf
+    };
+    let count = MAP_ENTRY_COUNT.get(ctx) as u32;
+    for i in 0..count {
+        let e = map_entry(ctx, i);
+        if e.value(ctx) == sprite as u16 && e.byte_2(ctx) == fog && e.byte_3(ctx) == edge {
+            return i + FOG_CACHE_SPRITE;
+        }
+    }
+    let slot = MAP_ENTRY_NEXT.get(ctx);
+    let e = map_entry(ctx, slot as u32);
+    e.set_value(ctx, sprite as u16);
+    e.set_byte_2(ctx, fog);
+    e.set_byte_3(ctx, edge);
+    let count = MAP_ENTRY_COUNT.get(ctx) as u32;
+    let next = (slot as u32 + 1).checked_rem(count).expect("divide error (as the original)");
+    MAP_ENTRY_NEXT.set(ctx, next as u16);
+    let out = ((sprite & 0xffff_0000) | slot as u32).wrapping_add(FOG_CACHE_SPRITE);
+    let (edge_sprite, fog_sprite) = (fog_overlay(edge), fog_overlay(fog));
+    crate::sprites::copy_pixels(ctx, out as u16, sprite as u16);
+    if fog_sprite as u16 != 0xffff {
+        crate::sprites::draw_rle_rows(ctx, out as u16, fog_sprite as u16);
+    }
+    if edge_sprite as u16 != 0xffff {
+        crate::sprites::draw_into(ctx, out as u16, edge_sprite as u16);
+    }
+    out
 }
 
 /// Guest `0x410fcc`: subtracts the type-specific sprite anchor from the two 16-bit coordinates

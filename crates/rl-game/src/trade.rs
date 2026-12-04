@@ -2,13 +2,18 @@
 //! and a pick record ([`crate::layout::trade`]), and the per-clan lists of ten word slots.
 //! Roles are inferred from the ports of P3-006.
 
+use crate::buildings;
 use crate::diplomacy;
 use crate::economy::storage;
+use crate::groups;
+use crate::layout::buildings::Building;
 use crate::layout::economy::stock as stock_entry;
 use crate::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN};
 use crate::layout::trade::*;
 use crate::players;
 use crate::port::{Ctx, Mem, port};
+use crate::savefile;
+use crate::units;
 
 #[cfg(test)]
 mod tests;
@@ -334,4 +339,206 @@ const TRADE_PARTNER: u32 = 0x496f8c;
 pub fn reset_partner(ctx: &mut Ctx, a: u8) {
     let b = ctx.rd8(TRADE_PARTNER + a as u32);
     reset_pair(ctx, a, b);
+}
+
+/// The member list of building `id` (its group list at +0xc).
+fn members(id: u16) -> u32 {
+    Building::at(id as u32).addr.wrapping_add(0xc)
+}
+
+/// The building in slot `i` of `clan`'s row of [`SLOTS`] (the row is not range-checked).
+fn slot_building(ctx: &mut Ctx, clan: u32, i: u32) -> u16 {
+    ctx.rd16(SLOTS.wrapping_add(clan.wrapping_mul(SLOT_ROW)).wrapping_add(i * 2))
+}
+
+/// Guest `0x4610a4`: for an AI `clan`, sends members away from its slot buildings. For each
+/// building, once per member, the list's first entry is looked at: when it is a unit (kind 1),
+/// the first unit of type 9 met over all the buildings is kept, and for any other the list's
+/// second entry is removed and that unit's state set to 0 (as in the original, the entry
+/// checked is not the one removed, and the member count is not updated).
+#[port(0x4610a4, abi = "eax=clan:u32", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn release_slot_members(ctx: &mut Ctx, clan: u32) {
+    if players::controller(ctx, clan as u8) != CONTROLLER_AI {
+        return;
+    }
+    let mut kept_one = false;
+    for i in 0..SLOT_COUNT {
+        let id = slot_building(ctx, clan, i);
+        if id == SLOT_EMPTY {
+            continue;
+        }
+        let list = members(id);
+        buildings::field_0c_addr(ctx, id);
+        let n = groups::len_reg(ctx, list) as u16;
+        for _ in 0..n {
+            if groups::kind_at(ctx, list, 0) as u8 != 1 {
+                continue;
+            }
+            let unit = groups::value_at(ctx, list, 0) as u16;
+            if units::kind(ctx, unit).0 as u8 == 9 && !kept_one {
+                kept_one = true;
+                continue;
+            }
+            let removed = groups::remove_at(ctx, list, 1);
+            units::records::set_state(ctx, removed, 0);
+        }
+    }
+}
+
+/// Guest `0x4612fe`: the first member (in slot order, then list order) of `clan`'s slot
+/// buildings whose unit type is `kind`: writes its building to the word at `out` and returns the
+/// member value as the list returned it; `0xffff` when there is none.
+#[port(
+    0x4612fe,
+    abi = "eax=clan:u8, edx=kind:u8, ebx=out:u32 -> eax",
+    check = 0xb87b_d4e4,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn find_slot_member(ctx: &mut Ctx, clan: u8, kind: u8, out: u32) -> u32 {
+    for i in 0..SLOT_COUNT {
+        let id = slot_building(ctx, clan as u32, i);
+        if id == SLOT_EMPTY {
+            continue;
+        }
+        let list = members(id);
+        buildings::field_0c_addr(ctx, id);
+        let n = groups::len_reg(ctx, list) as u16;
+        for j in 0..n {
+            let value = groups::value_at(ctx, list, j);
+            if units::kind(ctx, value as u16).0 as u8 == kind {
+                let id = slot_building(ctx, clan as u32, i);
+                ctx.wr16(out, id);
+                return value;
+            }
+        }
+    }
+    0xffff
+}
+
+/// Guest `0x46153a`: removes unit `unit` (kind 1 entries) from the member lists of the slot
+/// buildings of the owner of building `id`. The scan goes on after a removal without stepping
+/// back, so the entry moved into its place is skipped, as in the original.
+#[port(0x46153a, abi = "eax=id:u16, edx=unit:u16", check = 0xab50_077d, clobbers = "eax, edx, eflags")]
+pub fn remove_from_slots(ctx: &mut Ctx, id: u16, unit: u16) {
+    for i in 0..SLOT_COUNT {
+        let owner = buildings::owner(ctx, id).0 as u8;
+        let slot = slot_building(ctx, owner as u32, i);
+        if slot == SLOT_EMPTY {
+            continue;
+        }
+        let list = members(slot);
+        buildings::field_0c_addr(ctx, slot);
+        let n = groups::len_reg(ctx, list) as u16;
+        for j in 0..n {
+            if groups::kind_at(ctx, list, j) as u8 == 1 && groups::value_at(ctx, list, j) as u16 == unit {
+                groups::remove_at(ctx, list, j);
+            }
+        }
+    }
+}
+
+/// Guest `0x461ce5`: hands the units `clan` offers ([`OFFER_UNITS`]) over to owner 200: for
+/// each unit type with a count `n`, `n` times, the first member of the clan's first slot
+/// building that has the building's owner and that type gets owner 200 and the offered count
+/// is lowered by one. The counter is a byte (a count above 255 never ends, as in the original).
+#[port(0x461ce5, abi = "eax=clan:u8", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn hand_over_offered_units(ctx: &mut Ctx, clan: u8) {
+    for kind in 0..UNIT_TYPES as u8 {
+        let at = OFFER_UNITS + unit_row(clan) + kind as u32 * 2;
+        let n = ctx.rd16(at);
+        if n == 0 {
+            continue;
+        }
+        let mut done: u8 = 0;
+        while (done as u16) < n {
+            let id = (0..SLOT_COUNT)
+                .map(|i| slot_building(ctx, clan as u32, i))
+                .find(|&b| b != SLOT_EMPTY)
+                .unwrap_or(SLOT_EMPTY);
+            if id != SLOT_EMPTY {
+                let list = members(id);
+                buildings::field_0c_addr(ctx, id);
+                let len = groups::len_reg(ctx, list) as u16;
+                for j in 0..len {
+                    let unit = groups::value_at(ctx, list, j) as u16;
+                    let owner = units::records::owner_reg(ctx, unit) as u8;
+                    if owner == buildings::owner(ctx, id).0 as u8 && units::kind(ctx, unit).0 as u8 == kind {
+                        units::ops::set_owner(ctx, unit, 200);
+                        let left = ctx.rd16(at).wrapping_sub(1);
+                        ctx.wr16(at, left);
+                        break;
+                    }
+                }
+            }
+            done = done.wrapping_add(1);
+        }
+    }
+}
+
+/// The trade screen state saved and loaded by [`save_state`] and [`load_state`], in file order:
+/// address and byte count.
+const SAVED_STATE: [(u32, u32); 47] = [
+    (0x4e2906, 2),
+    (0x496f80, 2),
+    (0x4e2908, 2),
+    (0x4e290a, 2),
+    (0x4e290c, 2),
+    (0x4e290e, 2),
+    (0x4e2910, 1),
+    (0x4e2911, 1),
+    (0x4e2912, 1),
+    (0x4e2913, 1),
+    (0x4e2914, 1),
+    (0x4e2915, 1),
+    (0x496f82, 1),
+    (0x496f83, 1),
+    (0x496f84, 1),
+    (0x496f90, 2),
+    (0x496f92, 2),
+    (0x496fd8, 1),
+    (0x496d6c, 0x210),
+    (0x4e28f0, 0x16),
+    (0x496f88, 4),
+    (0x4e2918, 0x10),
+    (0x496f8c, 4),
+    (0x4e2928, 4),
+    (0x4e292c, 4),
+    (0x4e2930, 8),
+    (0x4e2938, 8),
+    (0x4e2940, 8),
+    (0x4e2948, 0x10),
+    (0x4e2958, 0x10),
+    (0x4e2968, 4),
+    (0x4e296c, 0x50),
+    (0x4e29bc, 0xd0),
+    (0x4e2a8c, 0xd0),
+    (0x4e2b5c, 0xd0),
+    (0x4e2c2c, 0xd0),
+    (0x4e2cfc, 0x18),
+    (0x4e2d14, 0x18),
+    (0x4e2d2c, 0xd0),
+    (0x4e2dfc, 0x18),
+    (0x4e2e14, 0x68),
+    (0x4e2e7c, 4),
+    (0x496fd0, 8),
+    (0x4e2e80, 4),
+    (0x4e2e84, 0xc),
+    (0x4e2e90, 0xc),
+    (0x4e2e9c, 0xc),
+];
+
+/// Guest `0x460b1c`: reads the trade state ([`SAVED_STATE`]) from the open save file.
+#[port(0x460b1c, abi = "", check = 0xcad9_e769, clobbers = "eax, eflags")]
+pub fn load_state(ctx: &mut Ctx) {
+    for (addr, n) in SAVED_STATE {
+        savefile::read(ctx, addr, n);
+    }
+}
+
+/// Guest `0x460de0`: writes the trade state ([`SAVED_STATE`]) to the open save file.
+#[port(0x460de0, abi = "", check = 0xcad9_e769, clobbers = "eax, eflags")]
+pub fn save_state(ctx: &mut Ctx) {
+    for (addr, n) in SAVED_STATE {
+        savefile::write(ctx, addr, n);
+    }
 }

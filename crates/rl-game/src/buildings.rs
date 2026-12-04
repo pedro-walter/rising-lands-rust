@@ -51,6 +51,18 @@ pub fn find_next(ctx: &mut Ctx, start: u32, kind: u8, owner: u8) -> u32 {
     }
 }
 
+/// Guest `0x461222`: the first active building ([`is_active`]) whose owner is `owner` and whose
+/// type is `kind`, from index 0; `0xffff` when there is none among the 1000.
+#[port(0x461222, abi = "eax=owner:u8, edx=kind:u8 -> eax", check = 0xfe02_ef2d, clobbers = "edx, eflags")]
+pub fn find_active(ctx: &mut Ctx, owner: u8, kind: u8) -> u32 {
+    for id in 0..Building::COUNT as u16 {
+        if is_active(ctx, id) != 0 && self::owner(ctx, id).0 as u8 == owner && self::kind(ctx, id) as u8 == kind {
+            return id as u32;
+        }
+    }
+    0xffff
+}
+
 /// Guest `0x41f3ed`: a per-type byte ([`BuildingType::extent`]) of building `id`, less one for
 /// type 0xe, less [`EXTENT_ADJUST`] for type 0x13. EAX keeps the bits of `type * 13` above the
 /// low byte. Rust callers use [`extent`].
