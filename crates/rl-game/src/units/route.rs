@@ -9,11 +9,14 @@
 use crate::crt::string::memset;
 use crate::diplomacy::allied;
 use crate::layout::buildings::Building;
-use crate::layout::map::{FILL_MAP_PTR, MAP_HEIGHT, MAP_WIDTH, NEIGHBOUR_STEPS, TILE_OCCUPANT_PTR};
+use crate::layout::map::{
+    FILL_MAP_PTR, MAP_HEIGHT, MAP_WIDTH, NEIGHBOUR_STEPS, REGION_IDENTITY, REGION_ONES, TILE_OCCUPANT_PTR,
+};
 use crate::layout::units::{SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, UNITS_PTR};
 use crate::map::tile_flag_test;
 use crate::port::{Ctx, Mem, port};
 use crate::rng;
+use crate::savefile;
 use crate::units::line::{PATH_FOOTPRINT, PATH_MASK, can_stand_with, facing_towards, smooth_path, step};
 use rl_mem::Global;
 
@@ -492,6 +495,33 @@ fn finish(ctx: &mut Ctx, steps_a: u32, steps_b: u32) {
         let tile = ctx.rd16(route + (n + 1 - i) * 2);
         let buf = SELECTION_VALUE.get(ctx);
         ctx.wr16(buf + i * 2, tile);
+    }
+}
+
+/// Guest `0x43e38f`: writes the route state to the open save file: the tile occupant map
+/// (0x20000 bytes) and the fill map (0x10000), the two region tables, the route flags and
+/// tiles, and the selection (the selected unit twice).
+#[port(0x43e38f, abi = "", check = 0x684b_a1a6, clobbers = "eax, eflags")]
+pub fn save_state(ctx: &mut Ctx) {
+    let occupants = TILE_OCCUPANT_PTR.get(ctx);
+    savefile::write(ctx, occupants, 0x20000);
+    let fill = FILL_MAP_PTR.get(ctx);
+    savefile::write(ctx, fill, 0x10000);
+    for (at, n) in [
+        (REGION_IDENTITY.at(0), 0x100),
+        (REGION_ONES, 0x100),
+        (NO_UNIT_TARGET.addr, 1),
+        (NO_BUILDING_TARGET.addr, 1),
+        (SELECTED_UNIT.addr, 2),
+        (SELECTION_FLAG_A.addr, 1),
+        (SELECTION_FLAG_B.addr, 1),
+        (ROUTE_DONE.addr, 1),
+        (SELECTED_UNIT.addr, 2),
+        (ROUTE_START.addr, 2),
+        (ROUTE_DEST.addr, 2),
+        (crate::units::request::ROUTE_TARGET.addr, 4),
+    ] {
+        savefile::write(ctx, at, n);
     }
 }
 

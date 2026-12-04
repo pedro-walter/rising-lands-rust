@@ -835,6 +835,7 @@ pub fn is_under_construction(ctx: &mut Ctx, id: u16) -> u8 {
 
 pub mod area;
 pub mod construction;
+pub mod founding;
 pub mod orders;
 pub mod overlay;
 pub mod placement;

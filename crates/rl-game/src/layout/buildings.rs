@@ -114,13 +114,14 @@ view! {
     pub BuildingType @ 0x495d90, stride 0x34 {
         /// The [`Building::progress`] at which a building of this type is finished.
         build_time: u16 @ 0x0,
-        /// Word at +0x08, copied out by `0x41aace`.
+        /// Word at +0x08, copied out by `0x41aace`: the food cost (`0x41fea2` takes it).
         field_08: u16 @ 0x8,
-        /// Word at +0x0a, copied out by `0x41aace`.
+        /// Word at +0x0a, copied out by `0x41aace`: the stone cost (`0x41fea2` takes it).
         field_0a: u16 @ 0xa,
         /// Word at +0x0c, copied out by `0x41aace`.
         field_0c: u16 @ 0xc,
-        /// A per-type byte (an extent), read by `0x41f3ed`. Role *unverified*.
+        /// A per-type byte (an extent), read by `0x41f3ed`; `0x41fea2` resets the new building's
+        /// group list to this many slots. Role *unverified*.
         extent: u8 @ 0xe,
     }
 }

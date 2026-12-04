@@ -2,7 +2,7 @@
 //! The blocks are cleared as the import shims clear them ([`rl_host::heap::Heap::block_size`]).
 
 use crate::layout::misc::*;
-use crate::port::{Ctx, port};
+use crate::port::{Ctx, Mem, port};
 use rl_host::heap::Heap;
 
 /// Guest `0x467e34`: asks for the memory status, compacts the global heap by the physical memory
@@ -70,6 +70,29 @@ pub fn free_locked(ctx: &mut Ctx, p: u32) {
 /// Guest `0x467ef3`: does nothing.
 #[port(0x467ef3, abi = "", check = 0x9f33_3fe2)]
 pub fn noop_467ef3(_ctx: &mut Ctx) {}
+
+/// Guest `0x45aaeb`: closes the file whose handle is at `p + 0x80`, then unlocks and frees the
+/// blocks the record holds: the two pointed to by the block at `p + 0x84` (its second dword
+/// first), that block, and the record itself. Role of the record (a stream of some kind)
+/// *unverified*.
+#[port(0x45aaeb, abi = "eax=p:u32", check = 0x3d9a_1c59, clobbers = "eax, eflags")]
+pub fn close_and_free(ctx: &mut Ctx, p: u32) {
+    let fd = ctx.rd32(p + 0x80);
+    crate::crt::stdio::close(ctx, fd);
+    let inner = |ctx: &mut Ctx, k: u32| {
+        let at = ctx.rd32(p + 0x84);
+        if k == 2 { at } else { ctx.rd32(at.wrapping_add(4 - 4 * k)) }
+    };
+    for k in 0..3 {
+        let block = inner(ctx, k);
+        let handle = ctx.host().win32.global_handle(block);
+        ctx.host().win32.global_unlock(handle);
+        let block = inner(ctx, k);
+        let handle = ctx.host().win32.global_handle(block);
+        free_block(ctx, handle);
+    }
+    free_locked(ctx, p);
+}
 
 #[cfg(test)]
 mod tests {

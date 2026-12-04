@@ -7,11 +7,12 @@ use crate::campaign;
 use crate::diplomacy::allied;
 use crate::economy::stock::can_afford_reg;
 use crate::layout::objectives::{OBJECTIVE_DONE, Objective, RIVALS_IN_ZONE, VICTORY_FLAG};
-use crate::layout::units::HUMAN_UNITS_ALIVE;
+use crate::layout::units::{HUMAN_UNITS_ALIVE, OTHER_UNITS_ALIVE};
 use crate::map::tiles::fog_revealed;
 use crate::misc::util::{zone_at, zone_origin};
 use crate::port::{Ctx, Mem, port};
 use crate::research;
+use crate::savefile;
 use rl_mem::Array;
 
 /// Per clan: a count the type 5 objective requires to be 0 for every rival clan (with
@@ -177,6 +178,54 @@ fn count_rivals(ctx: &mut Ctx, clan: u8, slot: u16) {
         }
     }
 }
+
+/// Guest `0x458b05`: reads a mission's objectives from the open file: every slot is marked
+/// unused, then come a word count and a word size, then `count` records of `size` bytes into
+/// the slots (each slot's done flag cleared). The two words are read into the original's frame.
+#[port(0x458b05, abi = "", check = 0x4955_13ab, clobbers = "eax, eflags")]
+pub fn load_mission(ctx: &mut Ctx) {
+    // 3 saved registers and 8 bytes of locals: the size at +0, the count at +4.
+    ctx.with_stack(0x14, |ctx, esp| {
+        for i in 0..10 {
+            Objective::at(i).set_kind(ctx, 0xff);
+        }
+        savefile::read(ctx, esp + 4, 2);
+        savefile::read(ctx, esp, 2);
+        let mut i = 0u16;
+        while i < ctx.rd16(esp + 4) {
+            let size = ctx.rd16(esp) as u32;
+            savefile::read(ctx, Objective::at(i as u32).addr, size);
+            OBJECTIVE_DONE.set(ctx, i as u32, 0);
+            i = i.wrapping_add(1);
+        }
+    });
+}
+
+/// Guest `0x458b72`: reads the objective state from the open save file: the slots, the
+/// victory flag, the two unit counts and the done flags.
+#[port(0x458b72, abi = "", check = 0x6312_e5b9, clobbers = "eax, eflags")]
+pub fn load_state(ctx: &mut Ctx) {
+    for (at, n) in STATE_BLOCKS {
+        savefile::read(ctx, at, n);
+    }
+}
+
+/// Guest `0x458bc0`: writes the objective state to the open save file ([`load_state`]).
+#[port(0x458bc0, abi = "", check = 0x6312_e5b9, clobbers = "eax, eflags")]
+pub fn save_state(ctx: &mut Ctx) {
+    for (at, n) in STATE_BLOCKS {
+        savefile::write(ctx, at, n);
+    }
+}
+
+/// The blocks of [`load_state`] and [`save_state`], in file order.
+const STATE_BLOCKS: [(u32, u32); 5] = [
+    (Objective::BASE, 100),
+    (VICTORY_FLAG.addr, 1),
+    (OTHER_UNITS_ALIVE.addr, 2),
+    (HUMAN_UNITS_ALIVE.addr, 2),
+    (OBJECTIVE_DONE.at(0), 10),
+];
 
 #[cfg(test)]
 mod tests {

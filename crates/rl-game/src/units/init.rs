@@ -2,8 +2,11 @@
 //! *unverified*: the values are what `0x457350` writes, by unit type.
 
 use crate::clan_tables::entry_field;
-use crate::layout::units::{UnitStats, unit};
+use crate::layout::units::{
+    SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, UNITS_PTR, UnitStats, unit,
+};
 use crate::port::{Ctx, Mem, port};
+use crate::units::ops::kind_code;
 
 /// The bytes `0x457350` writes for each unit type 0-0x19: (offset in the unit record, value).
 /// Type 4 also gets +0xda from its clan's table ([`init_fields`]).
@@ -90,6 +93,93 @@ pub fn init_fields(ctx: &mut Ctx, slot: u16) {
     }
 }
 
+/// Clears the selection when `slot` is the selected unit.
+fn deselect(ctx: &mut Ctx, slot: u16) {
+    if slot == SELECTED_UNIT.get(ctx) {
+        SELECTION_FLAG_A.set(ctx, 0);
+        SELECTION_FLAG_B.set(ctx, 0);
+        SELECTION_VALUE.set(ctx, 0);
+        SELECTED_UNIT.set(ctx, 0xffff);
+    }
+}
+
+/// The bytes and words [`init_unit`] clears or sets before the type fields: (offset, value,
+/// width in bytes).
+#[rustfmt::skip]
+const RESET_FIELDS: [(u32, u16, u8); 20] = [
+    (0xb2, 0xffff, 2), (0xab, 0, 1), (0x97, 0, 1), (0x95, 0, 1), (0x96, 0, 1), (0x92, 0, 1),
+    (0x86, 0, 1), (0x87, 0, 1), (0xb6, 0, 1), (0xaa, 0, 1), (0x9c, 0x63, 1), (0xa4, 0, 1),
+    (0xa9, 0, 1), (0x9e, 0, 1), (0xb8, 0xffff, 2), (0x8c, 0, 2), (0x8e, 0, 1),
+    // +0x90, +0x91 and +0x94 take the caller's BL (written apart).
+    (0x88, 0, 1), (0x8b, 0, 1), (0xbc, 0, 1),
+];
+
+/// Guest `0x457b87`: makes unit `slot` a new unit of type `kind` on `tile` (also its +0x7c and
+/// +0x7e copies), deselecting it. It clears its order fields, sets +0x90, +0x91 and +0x94 to
+/// `b`, puts a busy unit (state not 0 or 4) back to idle, takes its radius and range bytes
+/// from the type's stats, sets the type fields ([`init_fields`]) and clears its embedded list at
+/// +0xa (30 words and 30 bytes), whose word at +2 becomes the type's [`kind_code`] plus field 1 of
+/// the clan's table entry ([`entry_field`]). Returns the address of that list (in ECX).
+#[port(
+    0x457b87,
+    abi = "eax=slot:u16, edx=tile:u16, ebx=b:u8, ecx=kind:u8 -> ecx",
+    check = 0x126a_8c58,
+    clobbers = "eax, edx, ebx, eflags"
+)]
+pub fn init_unit(ctx: &mut Ctx, slot: u16, tile: u16, b: u8, kind: u8) -> u32 {
+    let off = slot as u32 * 0x114;
+    let rec = UNITS_PTR.get(ctx).wrapping_add(off);
+    ctx.wr16(rec + 8, tile);
+    ctx.wr16(rec + 0x7c, tile);
+    let rec2 = UNITS_PTR.get(ctx).wrapping_add(off);
+    ctx.wr16(rec2 + 0x7e, tile);
+    deselect(ctx, slot);
+    ctx.wr8(rec2 + 0x88, 0);
+    for &(at, v, width) in &RESET_FIELDS[..17] {
+        if width == 2 { ctx.wr16(rec + at, v) } else { ctx.wr8(rec + at, v as u8) }
+    }
+    ctx.wr8(rec + 0x90, b);
+    ctx.wr8(rec + 0x91, b);
+    ctx.wr8(rec + 0x94, b);
+    ctx.wr8(rec + 1, kind);
+    for &(at, v, _) in &RESET_FIELDS[17..] {
+        ctx.wr8(rec + at, v as u8);
+    }
+    ctx.wr8(rec + 0xbd, 0);
+    let state = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(off) + 2);
+    if state != 0 && state != 4 {
+        let r = UNITS_PTR.get(ctx).wrapping_add(off);
+        ctx.wr8(r + 2, 7);
+        deselect(ctx, slot);
+    }
+    let stats = UnitStats::at(kind as u32).addr;
+    ctx.wr16(rec + 4, 4);
+    ctx.wr16(rec + 0x74, 0);
+    let radius = ctx.rd8(stats + 0x2a);
+    ctx.wr8(rec + 0xbb, radius);
+    let range = ctx.rd8(stats + 0x2c);
+    ctx.wr16(rec + 0x76, 4);
+    ctx.wr8(rec + 6, 4);
+    ctx.wr16(rec + 0xc2, 0);
+    ctx.wr8(rec + 0x78, 0);
+    ctx.wr8(rec + 0xb0, range);
+    init_fields(ctx, slot);
+    let code = kind_code(ctx, kind);
+    let (owner, kind2) = (ctx.rd8(rec), ctx.rd8(rec + 1));
+    let value = code.wrapping_add(entry_field(ctx, owner, 1, kind2, slot as u32));
+    let list = UNITS_PTR.get(ctx).wrapping_add(off).wrapping_add(0xa);
+    ctx.wr16(list + 0x66, 0);
+    ctx.wr16(list + 4, 0);
+    ctx.wr16(list + 2, 0);
+    ctx.wr16(list, 0);
+    for i in 0..0x1e {
+        ctx.wr16(list + 6 + i * 2, 0);
+        ctx.wr8(list + 0x42 + i, 0);
+    }
+    ctx.wr16(list + 2, value as u16);
+    list
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,5 +206,32 @@ mod tests {
         init_fields(&mut ctx, 3);
         let r = unit(&ctx, 3).addr;
         assert_eq!((ctx.rd8(r + 0xda), ctx.rd8(r + 0x7a)), (10, 5));
+    }
+
+    #[test]
+    fn a_new_unit() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        UNITS_PTR.set(&mut ctx, 0x64_0000);
+        SELECTED_UNIT.set(&mut ctx, 2);
+        SELECTION_VALUE.set(&mut ctx, 0x1234);
+        ctx.wr8(UnitStats::at(0xc).addr + 0x2a, 3);
+        ctx.wr8(UnitStats::at(0xc).addr + 0x2c, 9);
+        let u = unit(&ctx, 2);
+        u.set_state(&mut ctx, 0x11);
+        u.set_owner(&mut ctx, 4);
+        ctx.wr16(u.addr + 0x10, 0x5555);
+        let list = init_unit(&mut ctx, 2, 0x0a0b, 0x77, 0xc);
+        assert_eq!(list, u.addr + 0xa);
+        assert_eq!((u.tile(&ctx), ctx.rd16(u.addr + 0x7e), u.state(&ctx), u.kind(&ctx)), (0x0a0b, 0x0a0b, 7, 0xc));
+        assert_eq!((SELECTED_UNIT.get(&ctx), SELECTION_VALUE.get(&ctx)), (0xffff, 0));
+        assert_eq!((ctx.rd8(u.addr + 0x94), ctx.rd8(u.addr + 0x9c), ctx.rd16(u.addr + 0xb2)), (0x77, 0x63, 0xffff));
+        assert_eq!((ctx.rd8(u.addr + 0xbb), ctx.rd8(u.addr + 0xb0), ctx.rd8(u.addr + 0x93)), (3, 9, 2));
+        // Clan 4 has no table entry: the list word is the kind code alone.
+        assert_eq!((ctx.rd16(list + 2), ctx.rd16(list + 6)), (2, 0));
+        // An idle unit keeps its state.
+        unit(&ctx, 3).set_state(&mut ctx, 4);
+        init_unit(&mut ctx, 3, 1, 0, 0);
+        assert_eq!(unit(&ctx, 3).state(&ctx), 4);
     }
 }

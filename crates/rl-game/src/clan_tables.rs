@@ -4,6 +4,7 @@
 use crate::layout::players::{CLAN_ENTRIES, clan_entry, clan_flag};
 use crate::layout::units::UnitStats;
 use crate::port::{Ctx, port};
+use crate::savefile;
 
 /// The clan number the callers pass for "nobody" or the black clan: no entry exists.
 const NO_CLAN: [u8; 2] = [0xc8, 4];
@@ -183,6 +184,30 @@ pub fn set_field(ctx: &mut Ctx, clan: u8, field: u8, idx: u8, value: u16) {
         11 => e(i).set_bf(ctx, b),
         12 => e(i).set_b10(ctx, ((value as i32 * 10 / 10) - 10) as u8),
         _ => {}
+    }
+}
+
+/// Bytes of one clan's [`clan_entry`]s and of its [`clan_flag`]s.
+const ENTRIES_BYTES: u32 = 0x1d4;
+const FLAGS_BYTES: u32 = 0x2c;
+
+/// Guest `0x4286a0`: reads the four clans' entries and flags from the open save file, clan by
+/// clan.
+#[port(0x4286a0, abi = "", check = 0x8f4b_2501, clobbers = "eax, eflags")]
+pub fn load(ctx: &mut Ctx) {
+    for clan in 0..4 {
+        savefile::read(ctx, clan_entry(clan, 0).addr, ENTRIES_BYTES);
+        savefile::read(ctx, clan_flag(clan, 0).addr, FLAGS_BYTES);
+    }
+}
+
+/// Guest `0x4286dd`: writes the four clans' entries and flags to the open save file ([`load`]
+/// reads them back).
+#[port(0x4286dd, abi = "", check = 0x8f4b_2501, clobbers = "eax, eflags")]
+pub fn save(ctx: &mut Ctx) {
+    for clan in 0..4 {
+        savefile::write(ctx, clan_entry(clan, 0).addr, ENTRIES_BYTES);
+        savefile::write(ctx, clan_flag(clan, 0).addr, FLAGS_BYTES);
     }
 }
 

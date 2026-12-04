@@ -459,6 +459,8 @@ pub fn tint_colour(ctx: &mut Ctx, index: u8) -> u8 {
     if index == 0xc8 { 0x1e } else { ctx.rd8(TINT_COLOURS + index as u32) }
 }
 
+pub mod runs;
+
 #[cfg(test)]
 mod tests;
 
