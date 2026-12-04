@@ -13,7 +13,8 @@ headers (`libasound2-dev`). Details: [`docs/HOWTO.md`](docs/HOWTO.md).
 | doc | what |
 |---|---|
 | [`docs/HOWTO.md`](docs/HOWTO.md) | getting the disc image, building, extracting |
-| [`docs/PLAN.md`](docs/PLAN.md) | strategy, phases, decisions, risks |
+| [`docs/PLAN.md`](docs/PLAN.md) | strategy and phases |
+| [`docs/PLAN_DETAILS.md`](docs/PLAN_DETAILS.md) | decisions, risks, P3 ordering, effort |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | crates, the hybrid hook mechanism, memory model, determinism, platform layer |
 | [`docs/PORTING_GUIDE.md`](docs/PORTING_GUIDE.md) | how to port one batch of functions |
 | [`docs/FIXES.md`](docs/FIXES.md) | bug fixes and improvements to carry over, and candidates |
