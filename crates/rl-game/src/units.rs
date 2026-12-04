@@ -48,3 +48,6 @@ mod tests {
 
 #[cfg(test)]
 mod state_tests;
+
+#[cfg(test)]
+mod footprint_tests;
