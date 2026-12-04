@@ -1,13 +1,14 @@
 # Agent instructions
 
 You are porting Rising Lands (Microïds 1998, `RISING.EXE`) to Rust, one function at a time, inside an
-emulator that keeps the game playable throughout. Start with `docs/PLAN.md` (10 minutes); after that, read
+emulator that keeps the game playable throughout. Start with `docs/PLAN.md` (2 minutes); after that, read
 only what your batch needs.
 
 ## Picking up work
-0. Work in your own `git worktree` (a new branch from `origin/master`), never in the main checkout at
-   `~/development/rising-lands-rust`. The main checkout holds the owner's uncommitted work, and a branch
-   switch or edit there clashes with it. Do not run bare `git stash`; the stash stack is shared.
+0. Work on a new branch from `origin/master`. Batches run one at a time, so use the main checkout unless
+   it has uncommitted changes (`git status` first; the owner's work is not yours to touch). Use a separate
+   `git worktree` only for parallel agents, and remove it once the main thread has reviewed the batch
+   (`git worktree remove <path>`, never `--force`). Do not run bare `git stash`; the stash stack is shared.
 1. `batches/README.md`: take the lowest open batch whose dependencies are done. Claim it (see the protocol
    there) before doing anything else.
 2. For a P3 batch, `docs/PORTING_GUIDE.md` is the whole procedure.
@@ -16,8 +17,9 @@ only what your batch needs.
 ## Saving tokens (this matters: many agents, many batches)
 * Do not read `local/decomp.c` or whole RE docs. Use `rl-tool slice <addr>` for your functions, and grep
   `docs/re/` for an address when you need context.
-* Look names up in `inventory/functions.csv` and `inventory/globals.csv` before working anything out
-  yourself; whatever is already there, trust it.
+* Look names up with `rl-tool slice <name|addr>` (prints the inventory row first), before working anything
+  out yourself; whatever is already there, trust it. Do not open `inventory/*.csv` whole (440 KB); if you
+  must search them, grep for one name and cap the output.
 * Don't re-derive what a `docs/re/` note states as verified. Unverified notes say so.
 * Keep Result sections and doc additions short and factual.
 
