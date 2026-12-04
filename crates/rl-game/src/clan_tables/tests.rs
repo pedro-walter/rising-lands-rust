@@ -88,3 +88,28 @@ fn reset_entries_zeroes_all_but_three_fields() {
         }
     }
 }
+
+#[test]
+fn set_field_scales_the_stats_and_fills_all_entries() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    UnitStats::at(3).set_fatigue(&mut ctx, 0xbb8);
+    UnitStats::at(3).set_reload(&mut ctx, 100);
+    set_field(&mut ctx, 1, 0, 3, 5);
+    assert_eq!(clan_entry(1, 3).w0(&ctx), 1500, "5 tenths of 3000");
+    set_field(&mut ctx, 1, 3, 3, 4);
+    assert_eq!(clan_entry(1, 3).w4(&ctx), 100u16.wrapping_sub(250));
+    set_field(&mut ctx, 2, 6, 0x1e, 7);
+    assert!((0..CLAN_ENTRIES).all(|k| clan_entry(2, k).ba(&ctx) == 7));
+    set_field(&mut ctx, 0, 12, 2, 3);
+    assert_eq!(clan_entry(0, 2).b10(&ctx), 0xf9, "value less 10, as a byte");
+    set_field(&mut ctx, 0, 13, 2, 3);
+}
+
+#[test]
+#[should_panic(expected = "divide error")]
+fn set_field_3_by_zero_is_a_divide_error() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    set_field(&mut ctx, 0, 3, 1, 0);
+}

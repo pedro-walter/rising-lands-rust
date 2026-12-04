@@ -1,0 +1,49 @@
+# Mission 1: guest functions no other scenario reaches, run through the debug console (`call`):
+# a type 4 unit spawned next to building 0, which tends it (0x4249de) with clan table byte 9 of
+# entry 4 set so that it does so every third tick; the clan table fields set one by one and for
+# all entries (0x428878); unit orders: bound for another unit (0x445083), state 0x16 and its tile
+# queue (0x445307), state 0x10 (0x445947), state 0x18 for the type 4 unit (0x4459c4).
+args --skip-intro
+ticks 1100
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+1000t:dbg:spawn 4 13 13
+1001t:dbg:call 428878 0 9 4 c8
+1002t:dbg:call 4249de 0
+1003t:dbg:call 4249de 0
+1004t:dbg:call 4249de 0
+1005t:dbg:call 4249de 0
+1006t:dbg:call 4249de 0
+1007t:dbg:call 4249de 0
+1008t:dbg:call 428878 0 0 1e 5
+1009t:dbg:call 428878 0 0 2 7
+1010t:dbg:call 428878 0 3 1e 4
+1011t:dbg:call 428878 0 3 5 3
+1012t:dbg:call 428878 0 1 1e 1
+1013t:dbg:call 428878 0 1 3 1
+1014t:dbg:call 428878 0 4 1e 2
+1015t:dbg:call 428878 0 5 1e 9
+1016t:dbg:call 428878 0 6 1e 1
+1017t:dbg:call 428878 0 6 2 1
+1018t:dbg:call 428878 0 2 3 1
+1019t:dbg:call 428878 0 7 3 1
+1020t:dbg:call 428878 0 8 3 1
+1021t:dbg:call 428878 0 9 3 1
+1022t:dbg:call 428878 0 a 3 1
+1023t:dbg:call 428878 0 b 3 1
+1024t:dbg:call 428878 0 c 3 14
+1025t:dbg:call 428878 0 d 3 1
+1026t:dbg:call 428878 0 4 3 2
+1027t:dbg:call 428878 0 5 3 9
+1030t:dbg:call 445083 1 2
+1031t:dbg:call 445307 3 b0e
+1032t:dbg:call 445307 3 b0f
+1033t:dbg:call 445947 4 c10
+1034t:dbg:call 4459c4 10 3 1 2
+1035t:dbg:call 4459c4 10 3 5 c0c
+1036t:dbg:call 4459c4 10 3 1 10
+1037t:dbg:call 4459c4 0 3 1 2

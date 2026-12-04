@@ -414,3 +414,23 @@ mod tests {
         assert_eq!(list(&ctx), [2, 11, 10]);
     }
 }
+
+#[cfg(test)]
+mod occupant_tests {
+    use super::*;
+    use crate::layout::units::UNITS_PTR;
+    use crate::port::testing::FlatBackend;
+
+    #[test]
+    fn occupant_words_tag_units_and_buildings() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        UNITS_PTR.set(&mut ctx, 0x0064_0000);
+        ctx.wr8(0x0064_0000 + 3 * 0x114 + 1, 2);
+        SPAWN_TEST.set(&mut ctx, 2, 1);
+        assert_eq!(unit_occupant(&ctx, 3, 1), 0x4019);
+        SPAWN_TEST.set(&mut ctx, 2, 0);
+        assert_eq!(unit_occupant(&ctx, 3, 1), 0x401d);
+        assert_eq!(building_occupant(5, 2), 0x80a2);
+    }
+}

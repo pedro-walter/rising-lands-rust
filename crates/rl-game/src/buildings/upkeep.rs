@@ -178,7 +178,7 @@ pub fn progress_steps(ctx: &mut Ctx, id: u16, k: u8) -> u32 {
 /// [`TICK_COUNTER`], `v` being byte 9 of entry 4 of the unit's clan table
 /// ([`crate::clan_tables::entry_field`]), or every 0x3c ticks when `v` is 0. A `v` above 600
 /// divides by zero, as in the original. Returns 0xffff.
-#[port(0x4249de, abi = "eax=id:u16 -> eax", check = 0x0462_6e5f)]
+#[port(0x4249de, abi = "eax=id:u16 -> eax", check = 0x0462_6e5f, clobbers = "eflags")]
 pub fn tend_type_4_units(ctx: &mut Ctx, id: u16) -> u32 {
     let tile = Building::at(id as u32).tile(ctx);
     let (bx, by) = (tile % 0x100, tile / 0x100);

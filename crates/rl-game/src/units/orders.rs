@@ -391,3 +391,44 @@ pub fn flag_dc_bit3(ctx: &mut Ctx, slot: u16) -> u8 {
     let b = flags_dc(ctx, slot);
     misc::bits::get_bit(ctx, b, 3)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::port::testing::FlatBackend;
+
+    const TABLE: u32 = 0x0064_0000;
+
+    #[test]
+    fn soldiers_push_aside_only_some_enemy_types() {
+        let pushed: Vec<u8> = (0..0x1c).filter(|&k| can_be_pushed(k)).collect();
+        assert_eq!(pushed, [0, 1, 2, 4, 5, 6, 7, 8, 9, 0xa, 0x12, 0x13, 0x16, 0x1a, 0x1b]);
+    }
+
+    #[test]
+    fn state_16_queues_up_to_ten_tiles() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        UNITS_PTR.set(&mut ctx, TABLE);
+        let r = TABLE + 2 * Unit::STRIDE;
+        ctx.wr8(r + 2, 0x16);
+        for t in 0..12u16 {
+            start_state_16(&mut ctx, 2, 0x100 + t);
+        }
+        assert_eq!(ctx.rd16(r + 0xd8), 10);
+        assert_eq!(ctx.rd16(r + 0xc4), 0x100);
+        assert_eq!(ctx.rd16(r + 0xc4 + 18), 0x109);
+    }
+
+    #[test]
+    fn extended_units_never_enter_the_top_row_or_left_column() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        UNITS_PTR.set(&mut ctx, TABLE);
+        ctx.wr8(TABLE + 1, 0xc);
+        assert_eq!(tile_free_reg(&mut ctx, 0, 0x0500, 1, 0), 0);
+        assert_eq!(tile_free_reg(&mut ctx, 0, 0x0005, 1, 0), 0);
+        ctx.wr8(TABLE + 1, 0x1a);
+        assert_eq!(tile_free_reg(&mut ctx, 0, 0x0500, 1, 0), TABLE | 1, "types above 0x19 always may");
+    }
+}

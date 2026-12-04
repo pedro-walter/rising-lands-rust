@@ -35,6 +35,7 @@ alters the original's behaviour on purpose (a host fix); a port must never need 
 | `save-load` | 2388 | mission 1: place a building, save to slot 1 (Esc, Salvar), move a unit, load slot 1 |
 | `m01-overlay` | 3060 | mission 1: building 0's alternate progress word poked up in steps, then its anchor tile image stepped through the 19 images the map draw dispatches on, so the building overlay (`0x40323c`) draws every kind the caller passes |
 | `m01-calls` | 1400 | mission 1: debug-console `call`s of guest functions no other scenario reaches (building-region split and join, primary surface lock, unit queries and setters, a group list filled and emptied); the unit tables are freed at the end (`0x441ade`) |
+| `m01-orders` | 1100 | mission 1: debug-console `call`s: a type 4 unit spawned by building 0 and tended by it (`0x4249de`), clan table fields set (`0x428878`), unit orders no other scenario gives (`0x445083`, `0x445307`, `0x445947`, `0x4459c4`) |
 
 Missions other than 1 are loaded by setting the campaign counter (`0x496fe4`) while the mission 1
 briefing shows; the game then loads that mission's map. `mp-2p-lan` (two headless peers on loopback) is
