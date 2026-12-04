@@ -1,0 +1,17 @@
+# Mission 1: the unit info panel (0x4408b7) shown for a spawned unit (slot 16) through the panel
+# mode byte and unit word (0x4e17b8, 0x4963c0), so its title is drawn in filled glyphs by 0x45b4fd,
+# which no other scenario reaches. The panel is drawn with debug-console `call`s: the frame setup
+# (0x429278) clears its enable byte 0x4e17ac before every render, so poking that byte never shows it.
+args --skip-intro
+ticks 1100
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+1000t:dbg:spawn 7 13 13
+1001t:dbg:poke 4963c0 16 2
+1002t:dbg:poke 4e17b8 1 1
+1003t:dbg:call 4408b7
+1004t:dbg:call 4408b7

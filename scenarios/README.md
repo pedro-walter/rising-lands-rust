@@ -38,6 +38,7 @@ alters the original's behaviour on purpose (a host fix); a port must never need 
 | `m01-orders` | 1100 | mission 1: debug-console `call`s: a type 4 unit spawned by building 0 and tended by it (`0x4249de`), clan table fields set (`0x428878`), unit orders no other scenario gives (`0x445083`, `0x445307`, `0x445947`, `0x4459c4`) |
 | `m01-resume` | 1154 | mission 1: debug-console `call`s: units of types 7, 6 and 4 spawned, the free-tile searches next to a unit (`0x44330c`, `0x44512e`), the nearest building searches (`0x4538fa`, `0x4539f3`), every case of the order resume (`0x45315f`), building 0 taken off the map (`0x41b78f`) |
 | `m01-way` | 1100 | mission 1: debug-console `call`s of the make-way check of a tile (`0x443470`): a clan 0 and a clan 1 unit spawned, the check on each one's tile, again at once, and on an empty tile |
+| `m01-panel` | 1100 | mission 1: the unit info panel (`0x4408b7`) for a spawned unit, drawn through debug-console `call`s, so its title goes through the filled glyph draw (`0x45b4fd`) |
 
 Missions other than 1 are loaded by setting the campaign counter (`0x496fe4`) while the mission 1
 briefing shows; the game then loads that mission's map. `mp-2p-lan` (two headless peers on loopback) is
