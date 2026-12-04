@@ -7,6 +7,20 @@ use crate::memory;
 use crate::port::{Ctx, Mem, port};
 use crate::video;
 
+/// Guest `0x40f558`: allocates the two locked blocks [`BLOCK_A`] (0x400 bytes) and [`BLOCK_B`]
+/// (0x1770 bytes), then creates the 800x600 screen for window `hwnd` ([`video::create_screen`];
+/// its result is dropped).
+#[port(0x40f558, abi = "eax=hwnd:u32", check = 0xfe11_76d4, clobbers = "eax, eflags")]
+pub fn alloc_blocks(ctx: &mut Ctx, hwnd: u32) {
+    let a = memory::alloc_locked(ctx, 0x400);
+    BLOCK_A.set(ctx, a);
+    let b = memory::alloc_locked(ctx, 0x1770);
+    BLOCK_B.set(ctx, b);
+    // The original's two saved registers and the return address lie between the frames: the
+    // screen code puts its surface description at the same place in the stack.
+    ctx.with_stack(0xc, |ctx, _| video::create_screen(ctx, hwnd, 1));
+}
+
 /// Guest `0x40f589`: frees the two locked blocks at [`BLOCK_A`] and [`BLOCK_B`] (clearing each
 /// pointer) and releases the DirectDraw objects.
 #[port(0x40f589, check = 0x05f1_f0cd, clobbers = "eax, eflags")]

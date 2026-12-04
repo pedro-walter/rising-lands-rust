@@ -4,7 +4,7 @@
 
 use crate::groups;
 use crate::layout::sprites::CLAN_TYPE_BYTES;
-use crate::layout::units::{GROUP_TABLE, UNIT_BLOCKS_PTR, UNITS_PTR, UnitStats};
+use crate::layout::units::{CAPTAIN_BONUS, GROUP_TABLE, UNIT_BLOCKS_PTR, UNIT_STATS_NAME, UNITS_PTR, UnitStats};
 use crate::memory::free_locked;
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::units::ops::group_record;
@@ -45,6 +45,67 @@ pub fn init_group_lists(ctx: &mut Ctx, clan: u8) {
     for v in 0..4 {
         let list = group_record(ctx, clan, 8);
         groups::add(ctx, list, 2, v);
+    }
+}
+
+/// Guest `0x441459`: fills the start group lists of the four clans ([`init_group_lists`]).
+#[port(0x441459, check = 0xc95a_af5e, clobbers = "eax, eflags")]
+pub fn init_all_group_lists(ctx: &mut Ctx) {
+    for clan in 0..4 {
+        init_group_lists(ctx, clan);
+    }
+}
+
+/// Section and key of [`CAPTAIN_BONUS`] (`DIVERS`, `BONUSCAPITAINE`).
+const DIVERS_SECTION: u32 = 0x494819;
+const CAPTAIN_KEY: u32 = 0x49480a;
+/// The key of a type's display name (`NAME`).
+const NAME_KEY: u32 = 0x494872;
+/// The integer keys of a unit type section, in the order they are read: key, default, and the
+/// offset and width (bytes) in the type's [`UnitStats`] record. `PORTEE` is stored squared.
+const TYPE_INI_INTS: [(u32, u32, u32, u8); 9] = [
+    (0x494820, 5, 0xb, 1),      // BLINDAGE
+    (0x494829, 5, 0x2a, 2),     // RAYON
+    (0x49482f, 1, 0x2c, 0),     // PORTEE (squared)
+    (0x494836, 0xbb8, 0x2e, 2), // FATIGUE
+    (0x49483e, 0x64, 0x30, 2),  // RECHARGE
+    (0x494847, 0x78, 0x0, 2),   // TMPSRECRUTE
+    (0x494853, 1, 0x2, 2),      // COUTPATATE
+    (0x49485e, 1, 0x6, 2),      // COUTROCHE
+    (0x494868, 1, 0x4, 2),      // COUTPIECE
+];
+
+/// Guest `0x44188b`: loads the unit values of the INI: [`CAPTAIN_BONUS`] (default 2), the type
+/// byte row 0x1a ([`load_type_row`]), then for each of the 26 unit types its byte row and the
+/// integers of [`TYPE_INI_INTS`] from the section named in its stats (low words; `PORTEE` is
+/// stored squared), and its display name, read over the section name (at most 29 characters,
+/// the section name being the default).
+#[port(0x44188b, check = 0x1f99_ed1f, clobbers = "eax, eflags")]
+pub fn load_ini(ctx: &mut Ctx) {
+    let file = ctx.host_cstr(INI_FILE);
+    let (section, key) = (ctx.host_cstr(DIVERS_SECTION), ctx.host_cstr(CAPTAIN_KEY));
+    let v = ctx.host().win32.get_private_profile_int(&section, &key, 2, &file);
+    CAPTAIN_BONUS.set(ctx, v as u16);
+    load_type_row(ctx, 0x1a);
+    for kind in 0..0x1au32 {
+        let rec = UnitStats::at(kind).addr;
+        let name = rec + UNIT_STATS_NAME;
+        load_type_row(ctx, kind as u8);
+        for (key, default, off, width) in TYPE_INI_INTS {
+            let (section, key) = (ctx.host_cstr(name), ctx.host_cstr(key));
+            let v = ctx.host().win32.get_private_profile_int(&section, &key, default, &file);
+            match width {
+                1 => ctx.wr8(rec + off, v as u8),
+                2 => ctx.wr16(rec + off, v as u16),
+                _ => {
+                    ctx.wr16(rec + off, v as u16);
+                    ctx.wr16(rec + off, v.wrapping_mul(v) as u16);
+                }
+            }
+        }
+        let (section, key) = (ctx.host_cstr(name), ctx.host_cstr(NAME_KEY));
+        let (_, text) = ctx.host().win32.get_private_profile_string(&section, &key, &section, 0x1e, &file);
+        ctx.host_wr_bytes(name, &text);
     }
 }
 

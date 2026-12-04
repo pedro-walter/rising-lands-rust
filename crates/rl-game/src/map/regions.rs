@@ -4,7 +4,8 @@ use crate::crt::string::memset;
 use crate::layout::map::{
     FILL_MAP_PTR, MAP_HEIGHT, MAP_WIDTH, REGION_IDENTITY, REGION_ONES, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR,
 };
-use crate::layout::units::{SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE};
+use crate::layout::units::{SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, unit};
+use crate::layout::waves::SPAWN_TEST;
 use crate::map::tile_flag;
 use crate::memory::{alloc_block_locked, free_locked};
 use crate::port::{Ctx, Mem, port};
@@ -178,6 +179,64 @@ fn release_regions(ctx: &mut Ctx, regions: [u8; 4]) {
         REGION_IDENTITY.set(ctx, 0, n);
         ctx.wr8(REGION_ONES + v as u32, 1);
         REGION_IDENTITY.set(ctx, n as u32, v);
+    }
+}
+
+/// The occupant word of unit `id`'s part `part`: bit 14, `id << 3 | part`, and bit 2 set unless
+/// the unit's type tests spawn tiles by flags ([`SPAWN_TEST`] 1).
+fn unit_occupant(ctx: &Ctx, id: u32, part: u8) -> u16 {
+    let v = (id.wrapping_mul(8).wrapping_add(part as u32) as u16).wrapping_add(0x4000);
+    let kind = unit(ctx, id as u16 as u32).kind(ctx);
+    if SPAWN_TEST.get(ctx, kind as u32) != 1 { v | 4 } else { v }
+}
+
+/// The occupant word of building `id`'s part `part`: bit 15, `id << 5 | part`.
+fn building_occupant(id: u32, part: u8) -> u16 {
+    (id.wrapping_mul(0x20) as u16).wrapping_add(part as u16).wrapping_add(0x8000)
+}
+
+/// Guest `0x43e138`: puts an occupant on `tile` or takes it off ([`TILE_OCCUPANT_PTR`]), in
+/// `mode`: 0 takes unit `id`'s part `part` off (if it is the occupant, the word saved at `saved`
+/// goes back), 1 the same for a building, after which the tile leaves its building region
+/// ([`split_regions`]); 2 and 3 put a unit or a building on a tile whose occupant is neither
+/// (below 0x4000), saving the old word at `saved`, the building tile then joining the regions
+/// around it ([`join_regions`]). Other modes do nothing. AL (1 done, 0 not) is left out: no
+/// caller reads it.
+#[port(
+    0x43e138,
+    abi = "eax=tile:u16, edx=id:u32, ebx=mode:u8, ecx=saved:u32, stack0=part:u8",
+    check = 0x47a2_d4f5,
+    clobbers = "eax, edx, ebx, eflags"
+)]
+pub fn set_occupant(ctx: &mut Ctx, tile: u16, id: u32, mode: u8, saved: u32, part: u8) {
+    let at = TILE_OCCUPANT_PTR.get(ctx).wrapping_add(tile as u32 * 2);
+    let v = match mode {
+        0 | 2 => unit_occupant(ctx, id, part),
+        1 | 3 => building_occupant(id, part),
+        _ => return,
+    };
+    let cur = ctx.rd16(at);
+    match mode {
+        0 | 1 => {
+            if cur != v {
+                return;
+            }
+            let w = ctx.rd16(saved);
+            ctx.wr16(at, w);
+            if mode == 1 {
+                split_regions(ctx, tile);
+            }
+        }
+        _ => {
+            if cur >= 0x4000 {
+                return;
+            }
+            ctx.wr16(saved, cur);
+            ctx.wr16(at, v);
+            if mode == 3 {
+                join_regions(ctx, tile);
+            }
+        }
     }
 }
 

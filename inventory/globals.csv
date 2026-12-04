@@ -4,7 +4,8 @@ addr,size,name,type,notes,source,refs
 0x495c04,0x188,building_sequence_tables,variable-length byte sequences,per-type sequence bases selected by 0x41ab5c,P3-001,r=1 w=0
 0x495d8c,,building_types,0x34 bytes per type,"+0 width u16, +2 height u16, +4 build time u16, +0xc/+0xe/+0x10 words",P3-001,r=9 w=0
 0x495d90,,building_build_time,u16 @ type*0x34,build progress target per building type,re/DEBUG.md,r=7 w=1
-0x4965ae,0x514,unit_stats,26 x 0x32 records,"from RISING.INI; recruit time at +0; BLINDAGE byte at +0xb (never read, C01)",re/DEBUG.md re/FORMATS.md,r=26 w=1
+0x4965ac,2,captain_bonus,u16,BONUSCAPITAINE of the INI section DIVERS (0x44188b),P3-021,
+0x4965ae,0x514,unit_stats,26 x 0x32 records,"from RISING.INI (0x44188b); recruit time +0, costs +2 potato +4 piece +6 rock, BLINDAGE byte +0xb (never read, C01), name/section +0xc (30 bytes), RAYON +0x2a, PORTEE squared +0x2c, FATIGUE +0x2e, RECHARGE +0x30",re/DEBUG.md re/FORMATS.md,r=26 w=1
 0x496fe4,1,campaign_mission,u8,"mission number, 1-based during play; --mission sets it to N-1 before winning mission 1",re/DEBUG.md re/AI.md,r=9 w=3
 0x497164,4,rng_seed,u32,Park-Miller 16807 mod 2^31-1 (0x4704dc); not saved (C11),re/THIEF.md,r=2 w=3
 0x497288,0x160,grudge_events,22 x 16 bytes,"+0 delta i32, +4 everyone flag u8, +8 counter u32, +0xc threshold u32 (0x475118)",re/AI.md,r=1 w=1
@@ -89,7 +90,7 @@ addr,size,name,type,notes,source,refs
 0x495be0,8,clan_building,u16 per clan slot,building id of the slot (0xffff none); index is a byte and unchecked,P3-002,
 0x495be8,1,extent_adjust,u8,subtracted from the extent of type 0x13,P3-002,
 0x495bf0,2,build_unit,u16,divisor of building amount percentages,P3-002,
-0x508f80,1,loop_flags,u8,"bit 0 holds back charge steps of types 5/8/0xe; also an animation counter: 0x40323c reads it as a word and uses the low 5 bits as a frame phase",P3-002,
+0x508f80,1,loop_flags,u8,bit 0 holds back charge steps of types 5/8/0xe; also an animation counter: 0x40323c reads it as a word and uses the low 5 bits as a frame phase,P3-002,
 0x4dfba0,0x750,clan_entries,4 clans x 26 entries x 0x12 bytes,per-clan table; roles *unverified*,P3-002,
 0x4e02f0,0xb0,clan_flags,4 clans x 22 pairs of bytes,per-clan table; roles *unverified*,P3-002,
 0x4e0730,1,selection_byte,u8,read by 0x42c3b0 and written by 0x42c3b6,P3-002,
@@ -213,7 +214,7 @@ addr,size,name,type,notes,source,refs
 0x507e7c,424,session_block,u32[0x6a],block copied out by 0x46cda9,P3-007,
 0x508004,32,remote_ids,u32[8],remote player ids,P3-007,
 0x508024,32,remote_handles,u32[8],handle per remote player id,P3-007,
-0x508041,1,list_owner,u8,"clan whose unit lists count for 0x440c5d (inside the remote_handles range); role unverified",P3-020,
+0x508041,1,list_owner,u8,clan whose unit lists count for 0x440c5d (inside the remote_handles range); role unverified,P3-020,
 0x5080f0,4,projectiles_ptr,ptr,"-> table of 100 moving records of 0x38 bytes (walk to a target tile, animation counter); roles unverified",P3-007,
 0x4990bc,4,crt_heap_first,ptr,"first miniheap of the near heap (list in address order, +4 prev, +8 next)",crt/heap.rs,
 0x4990c0,4,crt_heap_rover,ptr,miniheap malloc starts its search at,crt/heap.rs,

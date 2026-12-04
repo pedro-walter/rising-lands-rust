@@ -2,6 +2,7 @@
 //! [`crate::layout::players::ClanFlag`]. The roles of the fields are *unverified*.
 
 use crate::layout::players::{CLAN_ENTRIES, clan_entry, clan_flag};
+use crate::layout::units::UnitStats;
 use crate::port::{Ctx, port};
 
 /// The clan number the callers pass for "nobody" or the black clan: no entry exists.
@@ -79,6 +80,108 @@ pub fn set_entry_byte(ctx: &mut Ctx, clan: u8, table: u8, idx: u8, value: u8) {
             }
         }
         6 => clan_flag(clan as u32, idx as u32).set_a(ctx, value),
+        _ => {}
+    }
+}
+
+/// The value field 0 of [`set_field`] stores for unit type `kind`: `value` tenths of its
+/// `FATIGUE`, with the guest's 32-bit signed product and division.
+fn tenths_of_fatigue(ctx: &Ctx, kind: u32, value: u16) -> u16 {
+    let f = UnitStats::at(kind).fatigue(ctx) as u32;
+    ((value as u32).wrapping_mul(f) as i32 / 10) as u16
+}
+
+/// The value field 3 of [`set_field`] stores for unit type `kind`: its `RECHARGE` less ten times
+/// `RECHARGE` divided by `value` (a divide error for 0, as in the original).
+fn reload_less(ctx: &Ctx, kind: u32, value: u16) -> u16 {
+    let r = UnitStats::at(kind).reload(ctx) as i32;
+    let q = (r * 10).checked_div(value as i32).expect("divide error at 0x428a67");
+    (r - q) as u16
+}
+
+/// Guest `0x428878`: sets field `field` of entry `idx` of `clan` ([`clan_entry`]) from `value`;
+/// `idx` 0x1e stands for every entry (or a subset, below) for the fields marked so:
+///
+/// * 0 (all): `w0` = `value` tenths of the type's `FATIGUE` ([`UnitStats`]).
+/// * 1 (all: only types 0xc, 0xd and 0xf): `bb`, then the clan's list slots are refreshed
+///   ([`crate::units::clan_stats::set_list_slots`]).
+/// * 3 (all of class A, [`crate::units::kinds::class_a`]): `w4` = `RECHARGE` less ten times
+///   `RECHARGE` / `value`.
+/// * 4, 5 (all of class A): `b6`, `w8`. 6 (all): `ba`.
+/// * 2, 7, 8, 9, 10, 11: `b2`, `bb`, `bd`, `be`, `b11`, `bf` of entry `idx` alone.
+/// * 12: `b10` = `value` - 10, of entry `idx` alone.
+///
+/// Field numbers above 12 do nothing.
+#[port(
+    0x428878,
+    abi = "eax=clan:u8, edx=field:u8, ebx=idx:u8, ecx=value:u16",
+    check = 0xc2cf_cbc9,
+    clobbers = "eax, edx, ebx, ecx, eflags"
+)]
+pub fn set_field(ctx: &mut Ctx, clan: u8, field: u8, idx: u8, value: u16) {
+    let c = clan as u32;
+    let e = |i: u32| clan_entry(c, i);
+    let all = idx == 0x1e;
+    let (b, i) = (value as u8, idx as u32);
+    match field {
+        0 if all => {
+            for k in 0..CLAN_ENTRIES {
+                let v = tenths_of_fatigue(ctx, k, value);
+                e(k).set_w0(ctx, v);
+            }
+        }
+        0 => {
+            let v = tenths_of_fatigue(ctx, i, value);
+            e(i).set_w0(ctx, v);
+        }
+        1 => {
+            if all {
+                for k in [0xc, 0xd, 0xf] {
+                    e(k).set_bb(ctx, b);
+                }
+            } else {
+                e(i).set_bb(ctx, b);
+            }
+            crate::units::clan_stats::set_list_slots(ctx, clan);
+        }
+        2 => e(i).set_b2(ctx, b),
+        3 if all => {
+            for k in 0..CLAN_ENTRIES {
+                if crate::units::kinds::class_a(ctx, k as u8) != 0 {
+                    let v = reload_less(ctx, k, value);
+                    e(k).set_w4(ctx, v);
+                }
+            }
+        }
+        3 => {
+            let v = reload_less(ctx, i, value);
+            e(i).set_w4(ctx, v);
+        }
+        4 | 5 if all => {
+            for k in 0..CLAN_ENTRIES {
+                if crate::units::kinds::class_a(ctx, k as u8) != 0 {
+                    if field == 4 {
+                        e(k).set_b6(ctx, b);
+                    } else {
+                        e(k).set_w8(ctx, value);
+                    }
+                }
+            }
+        }
+        4 => e(i).set_b6(ctx, b),
+        5 => e(i).set_w8(ctx, value),
+        6 if all => {
+            for k in 0..CLAN_ENTRIES {
+                e(k).set_ba(ctx, b);
+            }
+        }
+        6 => e(i).set_ba(ctx, b),
+        7 => e(i).set_bb(ctx, b),
+        8 => e(i).set_bd(ctx, b),
+        9 => e(i).set_be(ctx, b),
+        10 => e(i).set_b11(ctx, b),
+        11 => e(i).set_bf(ctx, b),
+        12 => e(i).set_b10(ctx, ((value as i32 * 10 / 10) - 10) as u8),
         _ => {}
     }
 }

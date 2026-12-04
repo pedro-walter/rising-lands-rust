@@ -104,12 +104,32 @@ view! {
     /// Unit type stats from `RISING.INI`, 26 records of 0x32 bytes. `docs/re/DEBUG.md`,
     /// `docs/re/FORMATS.md`.
     pub UnitStats @ 0x4965ae, stride 0x32, count 26 {
-        /// Recruit time. Width *unverified*.
+        /// Recruit time (`TMPSRECRUTE`).
         recruit_time: u16 @ 0x0,
+        /// Cost in potatoes (`COUTPATATE`).
+        cost_potato: u16 @ 0x2,
+        /// Cost in pieces (`COUTPIECE`).
+        cost_piece: u16 @ 0x4,
+        /// Cost in rock (`COUTROCHE`).
+        cost_rock: u16 @ 0x6,
         /// `BLINDAGE` (armour); never read by the game (C01 in `docs/FIXES.md`).
         armour: u8 @ 0xb,
+        /// `RAYON`.
+        radius: u16 @ 0x2a,
+        /// `PORTEE` squared.
+        range_sq: u16 @ 0x2c,
+        /// `FATIGUE`.
+        fatigue: u16 @ 0x2e,
+        /// `RECHARGE`.
+        reload: u16 @ 0x30,
     }
 }
+
+/// Offset of the type name in a [`UnitStats`] record (also the INI section, `NAME`, 30 bytes).
+pub const UNIT_STATS_NAME: u32 = 0xc;
+
+/// `BONUSCAPITAINE` of the INI section `DIVERS` (read by `0x44188b`).
+pub const CAPTAIN_BONUS: Global<u16> = Global::new(0x4965ac);
 
 /// Units alive that are not the human player's. `docs/re/OBJECTIVES.md`.
 pub const OTHER_UNITS_ALIVE: Global<u16> = Global::new(0x4e1a38);

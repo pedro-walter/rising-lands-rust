@@ -5,6 +5,7 @@ pub mod cursor;
 pub mod kinds;
 pub mod line;
 pub mod ops;
+pub mod orders;
 pub mod ranking;
 pub mod records;
 pub mod request;

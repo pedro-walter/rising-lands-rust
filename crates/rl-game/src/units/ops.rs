@@ -262,7 +262,7 @@ pub fn set_owner(ctx: &mut Ctx, slot: u16, owner: u8) {
 }
 
 /// Clears the selection state if `slot` is the selected unit.
-fn deselect_if_selected(ctx: &mut Ctx, slot: u16) {
+pub(crate) fn deselect_if_selected(ctx: &mut Ctx, slot: u16) {
     if slot == SELECTED_UNIT.get(ctx) {
         SELECTION_FLAG_A.set(ctx, 0);
         SELECTION_FLAG_B.set(ctx, 0);
@@ -273,7 +273,7 @@ fn deselect_if_selected(ctx: &mut Ctx, slot: u16) {
 
 /// Sets +0x7e of `slot` to `tile`, deselects the unit if selected and clears the byte at +0x88
 /// (the tail shared by `0x443203`, `0x444e7f` and the retired fragment `0x443222`).
-fn set_tile_7e_and_deselect(ctx: &mut Ctx, slot: u16, tile: u16) {
+pub(crate) fn set_tile_7e_and_deselect(ctx: &mut Ctx, slot: u16, tile: u16) {
     let r = rec(ctx, slot);
     ctx.wr16(r + 0x7e, tile);
     deselect_if_selected(ctx, slot);

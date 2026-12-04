@@ -3,8 +3,10 @@
 
 use crate::buildings::roster;
 use crate::economy::stock;
+use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::{Building, CLAN_BUILDING, PAID_WORDS, UNAFFORDED_A, UNAFFORDED_B};
 use crate::layout::economy::{FOOD, STONE, Storage};
+use crate::layout::units::{UNITS_PTR, Unit};
 use crate::port::{Ctx, Mem, port};
 use crate::sections;
 use crate::units;
@@ -169,4 +171,33 @@ pub fn progress_steps(ctx: &mut Ctx, id: u16, k: u8) -> u32 {
         _ => return 0,
     };
     progress.checked_div(len as u32).expect("divide error (as the original)")
+}
+
+/// Guest `0x4249de`: the units of type 4 within a squared distance of 0x10 of building `id`
+/// gain one at +0xda ([`units::clan_stats::add_capped_da`]) every `600 / v` ticks of
+/// [`TICK_COUNTER`], `v` being byte 9 of entry 4 of the unit's clan table
+/// ([`crate::clan_tables::entry_field`]), or every 0x3c ticks when `v` is 0. A `v` above 600
+/// divides by zero, as in the original. Returns 0xffff.
+#[port(0x4249de, abi = "eax=id:u16 -> eax", check = 0x0462_6e5f)]
+pub fn tend_type_4_units(ctx: &mut Ctx, id: u16) -> u32 {
+    let tile = Building::at(id as u32).tile(ctx);
+    let (bx, by) = (tile % 0x100, tile / 0x100);
+    for slot in 0..0x320u16 {
+        if !units::ops::is_active(ctx, slot) || units::kind(ctx, slot).0 as u8 != 4 {
+            continue;
+        }
+        let pos = ctx.rd16(UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE) + 8);
+        let (ux, uy) = (pos % 0x100, pos / 0x100);
+        if crate::misc::util::dist_sq(ctx, bx, by, ux, uy) > 0x10 {
+            continue;
+        }
+        let owner = units::records::owner_reg(ctx, slot) as u8;
+        let v = crate::clan_tables::entry_field(ctx, owner, 9, 4, uy as u32) as u16;
+        let period = if v == 0 { 0x3c } else { (600 / v as u32) as u16 as u32 };
+        assert!(period != 0, "divide error at 0x424a3a");
+        if TICK_COUNTER.get(ctx).is_multiple_of(period) {
+            units::clan_stats::add_capped_da(ctx, slot, 1);
+        }
+    }
+    0xffff
 }
