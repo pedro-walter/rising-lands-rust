@@ -219,3 +219,112 @@ pub fn stamp_on_map(ctx: &mut Ctx, tile: u32, image: u32, id: u32) {
         tile = tile.wrapping_add(step);
     }
 }
+
+/// The first terrain image of each building type for [`mark_on_map`] (types 9 and 0xc, and
+/// types past 0x15, keep the caller's EDX).
+fn first_image(kind: u8) -> Option<u32> {
+    Some(match kind {
+        0x00 => 0x2fa,
+        0x01 => 0x2be,
+        0x02 => 0x2dc,
+        0x03 => 0x306,
+        0x04 => 0x393,
+        0x05 => 0x333,
+        0x06 => 0x415,
+        0x07 => 0x3d7,
+        0x08 => 0x39f,
+        0x0a => 0x403,
+        0x0b => 0x433,
+        0x0d => 0x31f,
+        0x0e => 0x357,
+        0x0f | 0x14 => 0x3c3,
+        0x10 => 0x36f,
+        0x11 => 0x38f,
+        0x12 => 0x3ef,
+        0x13 => 0x383,
+        0x15 => 0x409,
+        _ => return None,
+    })
+}
+
+/// Guest `0x41c4ac`: puts building `id` on the map at its tile. Most types are stamped with
+/// their terrain images ([`stamp_on_map`], from [`first_image`] on; an unknown type uses the
+/// low word of `edx`). Type 9 (on the first terrain marker) stores its neighbour mask
+/// ([`adjacency_mask_reg`](crate::buildings::adjacency_mask_reg)) at +0x7c; type 0xc (the
+/// second marker) stores its [`terrain_connection_axis`] there and clears +0x86, or does nothing
+/// when the tile has no axis. Both then set the marker as the tile's class, flag 1 and the
+/// building as occupant ([`set_occupant`] in mode 3, saving into its first slot).
+#[port(0x41c4ac, abi = "eax=id:u32, edx=edx:u32", check = 0x6c79_e83f, clobbers = "eax, eflags")]
+pub fn mark_on_map(ctx: &mut Ctx, id: u32, edx: u32) {
+    let id = id & 0xffff;
+    let b = Building::at(id);
+    let kind = b.kind(ctx);
+    let tile = b.tile(ctx);
+    let image = first_image(kind).unwrap_or(edx);
+    match kind {
+        9 => {
+            let mask = crate::buildings::adjacency_mask_reg(ctx, tile as u32) as u8;
+            b.set_field_7c(ctx, mask as u16);
+            let marker = TERRAIN_MARKERS.get(ctx, 0);
+            ctx.wr8(TILE_CLASS_PTR.get(ctx).wrapping_add(tile as u32), marker);
+        }
+        0xc => {
+            let axis = terrain_connection_axis(ctx, tile);
+            if axis == 0xff {
+                return;
+            }
+            b.set_field_7c(ctx, axis as u16);
+            let marker = TERRAIN_MARKERS.get(ctx, 1);
+            ctx.wr8(TILE_CLASS_PTR.get(ctx).wrapping_add(tile as u32), marker);
+            b.set_target(ctx, 0);
+        }
+        _ => {
+            stamp_on_map(ctx, tile as u32, image & 0xffff, id);
+            return;
+        }
+    }
+    tiles::tile_flags_set(ctx, tile, 1);
+    set_occupant(ctx, tile, id, 3, b.addr + 0xcc, 0);
+}
+
+#[cfg(test)]
+mod mark_tests {
+    use super::*;
+    use crate::layout::map::TILE_FLAGS_PTR;
+    use crate::port::testing::FlatBackend;
+
+    const CLASS: u32 = 0x60_0000;
+    const OCC: u32 = 0x61_0000;
+    const FLAGS: u32 = 0x62_0000;
+
+    #[test]
+    fn marker_types_take_their_marker_and_the_occupant() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        TILE_CLASS_PTR.set(&mut ctx, CLASS);
+        TILE_OCCUPANT_PTR.set(&mut ctx, OCC);
+        TILE_FLAGS_PTR.set(&mut ctx, FLAGS);
+        TERRAIN_MARKERS.set(&mut ctx, 0, 0x40);
+        TERRAIN_MARKERS.set(&mut ctx, 1, 0x42);
+        let wall = Building::at(1);
+        wall.set_kind(&mut ctx, 9);
+        wall.set_tile(&mut ctx, 0x0505);
+        ctx.wr8(CLASS + 0x0504, 0x40);
+        let mask = crate::buildings::adjacency_mask_reg(&mut ctx, 0x0505) as u8 as u16;
+        mark_on_map(&mut ctx, 1, 0);
+        assert_eq!((wall.field_7c(&ctx), ctx.rd8(CLASS + 0x0505), ctx.rd8(FLAGS + 0x0505)), (mask, 0x40, 1));
+        assert_ne!(ctx.rd16(OCC + 0x0505 * 2), 0);
+        // Type 0xc with no axis leaves the map alone; with one it takes the second marker.
+        let road = Building::at(2);
+        road.set_kind(&mut ctx, 0xc);
+        road.set_tile(&mut ctx, 0x0909);
+        road.set_target(&mut ctx, 7);
+        mark_on_map(&mut ctx, 2, 0);
+        assert_eq!((road.target(&ctx), ctx.rd8(FLAGS + 0x0909)), (7, 0));
+        ctx.wr8(CLASS + 0x0908, 0x42);
+        ctx.wr8(CLASS + 0x090a, 0x42);
+        mark_on_map(&mut ctx, 2, 0);
+        assert_eq!((road.target(&ctx), road.field_7c(&ctx), ctx.rd8(CLASS + 0x0909)), (0, 0, 0x42));
+        assert_eq!((first_image(0x14), first_image(9), first_image(0x16)), (Some(0x3c3), None, None));
+    }
+}

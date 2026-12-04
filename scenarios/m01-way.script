@@ -1,0 +1,19 @@
+# Mission 1: debug-console `call`s of the make-way check of a tile (0x443470), which no other
+# scenario reaches: a clan 0 unit (slot 16) and a clan 1 unit (slot 17) spawned; the check on the
+# clan 0 unit's tile (it is sent to a free neighbour), again at once (it is now bound elsewhere),
+# on the clan 1 unit's tile, and on a tile with no unit.
+args --skip-intro
+ticks 1100
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+1000t:dbg:spawn 7 13 13
+1001t:dbg:spawn 7 15 13 1
+1003t:dbg:call 443470 d0d 10
+1004t:dbg:call 443470 d0d 10
+1005t:dbg:call 443470 d0f 10
+1006t:dbg:call 443470 0 10
+1007t:dbg:call 443470 d0f 11

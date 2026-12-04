@@ -21,6 +21,7 @@ pub mod messages;
 pub mod minimap;
 pub mod misc;
 pub mod multiplayer;
+pub mod objectives;
 pub mod players;
 pub mod port;
 pub mod projectiles;

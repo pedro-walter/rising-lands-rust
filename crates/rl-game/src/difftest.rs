@@ -536,6 +536,33 @@ impl rl_host::win32::Win32 for Recorded<'_> {
         self.answer("SetErrorMode", &[(0, mode)])
     }
 
+    fn get_drive_type(&mut self, _root: &str) -> u32 {
+        self.answer("GetDriveTypeA", &[])
+    }
+
+    fn get_volume_information(&mut self, _root: &str) -> Option<rl_host::win32::Volume> {
+        let i = self.answer_call("GetVolumeInformationA", &[])?;
+        if self.calls[i].eax.unwrap_or(0) == 0 {
+            return None;
+        }
+        // The label as the original's import wrote it (at its second argument, up to the NUL);
+        // the serial at its fourth (only four arguments are recorded).
+        let args = self.calls[i].args.clone();
+        let text = |b: Vec<u8>| -> String { b.into_iter().take_while(|&c| c != 0).map(|c| c as char).collect() };
+        let label =
+            args.get(1).map_or_else(String::new, |&a| text(self.bytes_at(i, a, args.get(2).copied().unwrap_or(0))));
+        let serial = args.get(3).map_or(0, |&a| self.u32_at(i, a));
+        // The writes after the serial's: the length, the flags, the file system name.
+        let wrote = &self.calls[i].wrote;
+        let at = args.get(3).and_then(|&a| wrote.iter().position(|(w, _)| *w == a)).map_or(wrote.len(), |k| k + 1);
+        let dword = |k: usize| {
+            wrote.get(k).filter(|(_, v)| v.len() == 4).map_or(0, |(_, v)| u32::from_le_bytes([v[0], v[1], v[2], v[3]]))
+        };
+        let (max_component_len, flags) = (dword(at), dword(at + 1));
+        let fs_name = wrote.get(at + 2).map_or_else(String::new, |(_, v)| text(v.clone()));
+        Some(rl_host::win32::Volume { label, serial, max_component_len, flags, fs_name })
+    }
+
     fn load_library(&mut self, _name: &str) -> u32 {
         self.answer("LoadLibraryA", &[])
     }

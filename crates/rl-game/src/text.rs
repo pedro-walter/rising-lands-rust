@@ -4,7 +4,10 @@
 //! A character code holds the lead byte in its low byte and the trail byte above it (0 for a
 //! single-byte character). A font starts with a table of dword offsets from its own start.
 
+use crate::layout::objectives::OBJECTIVE_GFX;
 use crate::port::{Ctx, Mem, Regs, port};
+use crate::sprites;
+use rl_mem::Global;
 
 /// The glyph of the font at `font` for table index `index`: `font` plus the offset stored there.
 fn glyph<M: Mem + ?Sized>(m: &M, font: u32, index: u32) -> u32 {
@@ -88,10 +91,125 @@ pub fn disable_ime(ctx: &mut Ctx) -> u32 {
     (r & !0xff) | 1
 }
 
+/// 1 when the text is double-byte (Korean or Japanese builds). Role inferred from `0x458f5c`.
+pub const DOUBLE_BYTE: Global<u32> = Global::new(0x4e1d98);
+/// The script of the text: the index into [`GLYPH_WIDTH_FNS`]; 9 is Shift-JIS (Japanese), 6
+/// presumably Korean. Role inferred from `0x458f5c`.
+pub const SCRIPT: Global<u32> = Global::new(0x4e1d94);
+/// The functions that give the width of a double-byte glyph, by [`SCRIPT`] (cdecl: the code and
+/// the font). Only entries 6 (`0x47cd5a`) and 9 (`0x47cea2`) are set.
+pub const GLYPH_WIDTH_FNS: u32 = 0x496d04;
+
+/// The first sprite of each of the six small fonts of [`text_width`] (any other font number
+/// uses the first).
+const FONT_SPRITES: [u16; 6] = [0x23d5, 0x24b5, 0x2595, 0x2675, 0x2755, 0x2835];
+/// The sprite of a space in a font, after its first sprite (the glyphs start at `!`).
+const SPACE_SPRITE: u16 = 0x4c;
+
+/// Where [`text_width`]'s character code starts: one byte, or a lead byte and a trail byte
+/// (code `lead | trail << 8`), or a Japanese half-width katakana (`0xa0..=0xdf`, code `| 0x100`).
+fn char_code(ctx: &mut Ctx, p: u32) -> u32 {
+    let c = ctx.rd8(p) as u32;
+    if DOUBLE_BYTE.get(ctx) != 1 {
+        return c;
+    }
+    let lead = if SCRIPT.get(ctx) != 9 { c > 0x80 } else { (0x80..0xa0).contains(&c) || c > 0xdf };
+    if lead {
+        c | (ctx.rd8(p.wrapping_add(1)) as u32) << 8
+    } else if c > 0x7f && SCRIPT.get(ctx) == 9 {
+        c | 0x100
+    } else {
+        c
+    }
+}
+
+/// Guest `0x458f5c`: the width in pixels of the line at `s` (up to a 0 or a newline) in small font
+/// `font`. A single-byte character adds the width of its sprite in font `font` (an even `font`
+/// uses `font - 1`); a double-byte one the width from [`GLYPH_WIDTH_FNS`] (with its second byte
+/// cleared) plus 2. The original reads each sprite width as a dword whose upper word is a stack
+/// local it never sets, so that word is added once per character too: the port keeps the
+/// original's frame and reads it from there.
+#[port(0x458f5c, abi = "eax=s:u32, edx=font:u8 -> eax", check = 0xafcb_bf66, clobbers = "edx, eflags")]
+pub fn text_width(ctx: &mut Ctx, s: u32, font: u8) -> u32 {
+    // The frame: 5 saved registers, 0x1c bytes of locals and the pushed string pointer.
+    ctx.with_stack(0x34, |ctx, esp| {
+        let (w_out, h_out) = (esp + 8, esp + 0x10);
+        let mut i: u16 = 0;
+        let mut width: u32 = 0;
+        loop {
+            let p = s.wrapping_add(i as u32);
+            let c = ctx.rd8(p);
+            if c == 0 || c == 0xa {
+                return width;
+            }
+            let code = char_code(ctx, p);
+            if code > 0xff {
+                let arg = if code & 0xff00 == 0x100 {
+                    i = i.wrapping_add(1);
+                    code & 0xff
+                } else {
+                    i = i.wrapping_add(2);
+                    code
+                };
+                let f = ctx.rd32(GLYPH_WIDTH_FNS.wrapping_add(SCRIPT.get(ctx).wrapping_mul(4)));
+                let gfx = OBJECTIVE_GFX.get(ctx);
+                let r = ctx.call(f, Regs { eax: code, ebx: gfx, edx: arg, ..Regs::default() }, &[arg, gfx]);
+                width = width.wrapping_add((r.eax & !0xff00).wrapping_add(2));
+                continue;
+            }
+            let set = if font.is_multiple_of(2) { font.wrapping_sub(1) } else { font };
+            let base = FONT_SPRITES.get(set.wrapping_sub(1) as usize).copied().unwrap_or(FONT_SPRITES[0]);
+            let sprite = if c == 0x20 { base + SPACE_SPRITE } else { base.wrapping_add(c.wrapping_sub(0x20) as u16) };
+            sprites::size(ctx, sprite, w_out, h_out);
+            let h = ctx.rd32(h_out);
+            ctx.wr16(esp + 4, h as u16);
+            width = width.wrapping_add(ctx.rd32(w_out));
+            i = i.wrapping_add(1);
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::port::testing::FlatBackend;
+
+    #[test]
+    fn line_width_adds_the_sprite_widths() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        let table = 0x50_0000;
+        crate::layout::sprites::SPRITE_TABLE.set(&mut ctx, table);
+        // Font 2 uses font 1: sprites from 0x23d5; 'A' is 0x21 after it, a space 0x4c.
+        for (index, w) in [(0x23d5u32 + 0x21, 7u16), (0x23d5 + 0x4c, 3)] {
+            let rec = 0x58_0000 + index * 4;
+            ctx.wr32(table + index * 4 - 4, rec);
+            ctx.wr16(rec, w);
+            ctx.wr16(rec + 2, 9);
+        }
+        let s = 0x60_0000;
+        ctx.wr_bytes(s, b"A A\nA\0");
+        assert_eq!(text_width(&mut ctx, s, 2), 17);
+        ctx.wr8(s, 0);
+        assert_eq!(text_width(&mut ctx, s, 1), 0);
+    }
+
+    #[test]
+    fn double_byte_codes() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        let s = 0x60_0000;
+        ctx.wr_bytes(s, &[0x81, 0x40, 0xb1, 0x41]);
+        assert_eq!(char_code(&mut ctx, s), 0x81);
+        DOUBLE_BYTE.set(&mut ctx, 1);
+        assert_eq!(char_code(&mut ctx, s), 0x4081);
+        assert_eq!(char_code(&mut ctx, s + 2), 0x41b1);
+        SCRIPT.set(&mut ctx, 9);
+        assert_eq!(
+            (char_code(&mut ctx, s), char_code(&mut ctx, s + 2), char_code(&mut ctx, s + 3)),
+            (0x4081, 0x1b1, 0x41)
+        );
+    }
 
     const FONT: u32 = 0x60_0000;
 

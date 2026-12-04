@@ -395,27 +395,23 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         // ---- files ----
         "GetDriveTypeA" => {
             let p = rd_cstr(uc, a[0]);
-            match p.chars().next().map(|c| c.to_ascii_uppercase()) {
-                Some('C') => 3,
-                Some('D') => 5,
-                _ => 1,
-            }
+            uc.get_data_mut().win32().get_drive_type(&p)
         }
         "GetVolumeInformationA" => {
             let root = rd_cstr(uc, a[0]);
-            if !root.to_ascii_uppercase().starts_with('D') {
+            let Some(v) = uc.get_data_mut().win32().get_volume_information(&root) else {
                 return Some(0);
-            }
+            };
             if a[1] != 0 {
-                wr_cstr(uc, a[1], "RISING_LANDS_BR_", a[2] as usize);
+                wr_cstr(uc, a[1], &v.label, a[2] as usize);
             }
-            for p in [a[3], a[4], a[5]] {
+            for (p, x) in [(a[3], v.serial), (a[4], v.max_component_len), (a[5], v.flags)] {
                 if p != 0 {
-                    wr32(uc, p, if p == a[4] { 255 } else { 0x1234_5678 });
+                    wr32(uc, p, x);
                 }
             }
             if a[6] != 0 {
-                wr_cstr(uc, a[6], "CDFS", a[7] as usize);
+                wr_cstr(uc, a[6], &v.fs_name, a[7] as usize);
             }
             1
         }

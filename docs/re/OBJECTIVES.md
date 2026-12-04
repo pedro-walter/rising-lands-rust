@@ -24,6 +24,9 @@ first record that contains it (`FUN_0047bf66`).
 | 5 | every clan the player is **not allied with** has no units and no buildings (see `AI.md`) |
 | 8, 0xff | ignored (a leading 0xff in slot 0 would make the mission unwinnable; no map has it) |
 
+Type 4 details (from the code of `0x458606`, P3-023): a zone id of `0xff` matches any zone, and every
+matching building of the clan sets or clears the slot in turn, so the last one (by building slot) decides.
+
 **All slots must hold together** for the mission to be won, and a slot that stops holding (for example the sanctuary is
 destroyed) is un-done again. Two details outside the table:
 

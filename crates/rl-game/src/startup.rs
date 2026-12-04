@@ -1,11 +1,13 @@
 //! Allocation and release of the map tables and the lists of the main loop's set-up and
 //! shutdown (P3-014).
 
+use crate::crt::string::strnicmp;
 use crate::layout::map::{MAP_ENTRIES_PTR, MAP_ENTRY_COUNT};
 use crate::layout::video::{BLOCK_A, BLOCK_B};
 use crate::memory;
 use crate::port::{Ctx, Mem, port};
 use crate::video;
+use rl_host::win32::c_string;
 
 /// Guest `0x40f558`: allocates the two locked blocks [`BLOCK_A`] (0x400 bytes) and [`BLOCK_B`]
 /// (0x1770 bytes), then creates the 800x600 screen for window `hwnd` ([`video::create_screen`];
@@ -81,5 +83,87 @@ pub fn free_table(ctx: &mut Ctx, table: u32) {
     memory::free_locked(ctx, table);
 }
 
+/// The root path template of the drive scan (`"a:\\"`; its first byte is replaced).
+const ROOT_TEMPLATE: u32 = 0x496cd8;
+/// `DRIVE_CDROM`.
+const DRIVE_CDROM: u32 = 5;
+/// The size of the label buffer and the file system name buffer of the drive scan.
+const LABEL_SIZE: u32 = 0x1f;
+const FS_NAME_SIZE: u32 = 8;
+
+/// Guest `0x4584f0`: the number of the first CD-ROM drive from `d:` to `z:` (3-25) whose volume
+/// label starts with the string at `name` (compared without case over its length), or -1 (also
+/// when `name` is empty). Critical-error boxes are off during the scan.
+///
+/// The original keeps the root path, the label and the other volume outputs in its frame, which
+/// the port reproduces (the frame is 0x40 bytes below six saved registers).
+#[port(0x4584f0, abi = "eax=name:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
+pub fn find_cd_drive(ctx: &mut Ctx, name: u32) -> u32 {
+    ctx.with_stack(0x58, |ctx, esp| {
+        let (label, fs_name, serial, root, drive_at, found_at) =
+            (esp, esp + 0x20, esp + 0x2c, esp + 0x28, esp + 0x38, esp + 0x3c);
+        ctx.wr8(found_at, 0);
+        let template = ctx.rd32(ROOT_TEMPLATE);
+        ctx.wr32(root, template);
+        let mut len = 0u32;
+        while ctx.rd8(name.wrapping_add(len)) != 0 {
+            len += 1;
+        }
+        if len == 0 {
+            return u32::MAX;
+        }
+        let mode = ctx.host().win32.set_error_mode(1);
+        let mut drive: u32 = 3;
+        ctx.wr32(drive_at, drive);
+        let mut found = false;
+        while !found && (drive as i32) < 0x1a {
+            ctx.wr8(root, (drive as u8).wrapping_add(b'a'));
+            let path = ctx.host_cstr(root);
+            if ctx.host().win32.get_drive_type(&path) == DRIVE_CDROM {
+                let v = ctx.host().win32.get_volume_information(&path);
+                if let Some(v) = v {
+                    let (_, b) = c_string(&v.label, LABEL_SIZE as usize);
+                    ctx.wr_bytes(label, &b);
+                    ctx.wr32(serial, v.serial);
+                    ctx.wr32(serial + 4, v.max_component_len);
+                    ctx.wr32(serial + 8, v.flags);
+                    let (_, b) = c_string(&v.fs_name, FS_NAME_SIZE as usize);
+                    ctx.wr_bytes(fs_name, &b);
+                    if strnicmp(ctx, label, name, len) == 0 {
+                        found = true;
+                        ctx.wr8(found_at, 1);
+                    }
+                }
+            }
+            if !found {
+                drive += 1;
+                ctx.wr32(drive_at, drive);
+            }
+        }
+        ctx.host().win32.set_error_mode(mode);
+        if found { drive } else { u32::MAX }
+    })
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cd_tests {
+    use super::*;
+    use crate::port::testing::FlatBackend;
+
+    #[test]
+    fn the_disc_is_found_by_its_label() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        ctx.wr_bytes(ROOT_TEMPLATE, b"a:\\\0");
+        let name = 0x60_0000;
+        ctx.wr_bytes(name, b"rising\0");
+        assert_eq!(find_cd_drive(&mut ctx, name), 3);
+        ctx.wr_bytes(name, b"other\0");
+        assert_eq!(find_cd_drive(&mut ctx, name), u32::MAX);
+        ctx.wr8(name, 0);
+        assert_eq!(find_cd_drive(&mut ctx, name), u32::MAX);
+    }
+}

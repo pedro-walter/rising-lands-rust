@@ -3,8 +3,10 @@
 pub mod clan_stats;
 pub mod cursor;
 pub mod footprint;
+pub mod init;
 pub mod kinds;
 pub mod line;
+pub mod make_way;
 pub mod ops;
 pub mod orders;
 pub mod ranking;
@@ -14,6 +16,7 @@ pub mod resume;
 pub mod route;
 pub mod state;
 pub mod tables;
+pub mod targets;
 
 use crate::layout::units::{UNITS_PTR, Unit, unit};
 use crate::port::{Ctx, port};

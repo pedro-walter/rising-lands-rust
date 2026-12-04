@@ -75,6 +75,12 @@ pub trait Win32 {
     fn get_private_profile_int(&mut self, app: &str, key: &str, default: u32, file: &str) -> u32;
     /// `SetErrorMode(mode)`: the previous mode.
     fn set_error_mode(&mut self, mode: u32) -> u32;
+    /// `GetDriveTypeA(root)`: 3 (fixed) for `C:`, 5 (CD-ROM) for `D:`, else 1 (no such drive).
+    fn get_drive_type(&mut self, root: &str) -> u32;
+    /// `GetVolumeInformationA(root, label, label_size, &serial, &max_len, &flags, fs, fs_size)`:
+    /// what it writes ([`Volume`]), or `None` when it fails (returns 0). Only `D:` has a volume:
+    /// the disc.
+    fn get_volume_information(&mut self, root: &str) -> Option<Volume>;
     /// `LoadLibraryA(name)`: a module handle, 0 on failure.
     fn load_library(&mut self, name: &str) -> u32;
     /// `GetProcAddress(module, name)`: the address of the export, 0 when there is none.
@@ -229,6 +235,19 @@ pub fn c_string(s: &str, cap: usize) -> (u32, Vec<u8>) {
     (n, b)
 }
 
+/// What `GetVolumeInformationA` reports for a drive.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Volume {
+    pub label: String,
+    pub serial: u32,
+    pub max_component_len: u32,
+    pub flags: u32,
+    pub fs_name: String,
+}
+
+/// The disc's volume label (the PT-BR release).
+pub const DISC_LABEL: &str = "RISING_LANDS_BR_";
+
 /// The answer of a message box: its first button (the host does not wait for the player).
 pub fn default_button(style: u32) -> u32 {
     match style & 0xf {
@@ -355,6 +374,24 @@ impl Win32 for Imports<'_> {
 
     fn set_error_mode(&mut self, _mode: u32) -> u32 {
         0
+    }
+
+    fn get_drive_type(&mut self, root: &str) -> u32 {
+        match root.chars().next().map(|c| c.to_ascii_uppercase()) {
+            Some('C') => 3,
+            Some('D') => 5,
+            _ => 1,
+        }
+    }
+
+    fn get_volume_information(&mut self, root: &str) -> Option<Volume> {
+        root.to_ascii_uppercase().starts_with('D').then(|| Volume {
+            label: DISC_LABEL.to_string(),
+            serial: 0x1234_5678,
+            max_component_len: 255,
+            flags: 0x1234_5678,
+            fs_name: "CDFS".to_string(),
+        })
     }
 
     /// No DLL is ever loaded: the only one the game asks for is `WINNLS32.DLL` (the IME switch).

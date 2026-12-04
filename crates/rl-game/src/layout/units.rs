@@ -59,6 +59,10 @@ view! {
         tile_7c: u16 @ 0x7c,
         /// Third tile copy (role *unverified*).
         tile_7e: u16 @ 0x7e,
+        /// Set to 1 by `0x449176` after it made way ahead of the unit. Role *unverified*.
+        byte_88: u8 @ 0x88,
+        /// Cleared by `0x449176` after it made way ahead of the unit. Role *unverified*.
+        byte_8b: u8 @ 0x8b,
         /// A byte read by `0x440e31` (role *unverified*).
         byte_94: u8 @ 0x94,
         /// A word cleared by `0x441659` and compared with a stats word by `0x4420a6` (role
@@ -66,6 +70,8 @@ view! {
         word_9a: u16 @ 0x9a,
         /// The value `0x4414f8` ranks the units of a clan by (role *unverified*).
         rank_value: u8 @ 0xaf,
+        /// Range in tiles of the target search `0x453f74` (squared against the distance).
+        range: u8 @ 0xbb,
         /// A byte `0x442139` compares with its argument (role *unverified*).
         filter_byte: u8 @ 0xbc,
         /// A mode byte (0x32 and 0 matter to `0x43eb64`). Role *unverified*.
