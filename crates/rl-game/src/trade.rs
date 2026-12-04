@@ -15,11 +15,13 @@ use crate::port::{Ctx, Mem, port};
 use crate::savefile;
 use crate::units;
 
+mod flow;
+
 #[cfg(test)]
 mod tests;
 
 /// The byte offset of `clan`'s row of unit counts in a unit list.
-fn unit_row(clan: u8) -> u32 {
+pub(crate) fn unit_row(clan: u8) -> u32 {
     clan as u32 * UNIT_ROW
 }
 

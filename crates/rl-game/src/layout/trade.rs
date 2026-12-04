@@ -75,3 +75,14 @@ pub const SLOT_COUNT: u32 = 10;
 pub const SLOTS: u32 = 0x4e296c;
 /// The bytes of a clan's row in [`SLOTS`].
 pub const SLOT_ROW: u32 = SLOT_COUNT * 2;
+
+/// The first flagged unit type shown in the clan's own row of the trade screen (`0x46348e`).
+/// Role *unverified*.
+pub const FIRST_SHOWN_OWN: Global<u16> = Global::new(0x4e290e);
+/// The same for the partner's row (`0x46361d`). Role *unverified*.
+pub const FIRST_SHOWN_PARTNER: Global<u16> = Global::new(0x4e290c);
+/// Non-zero while the pointer button is down, read by the trade screen click tests. Role
+/// *unverified*.
+pub const CLICK_FLAG: Global<u8> = Global::new(0x5099af);
+/// Per clan, 26 flag bytes (the "given" flags, at `GIVEN_STOCK + 0x18`).
+pub const GIVEN_FLAGS: u32 = 0x4e2e14;

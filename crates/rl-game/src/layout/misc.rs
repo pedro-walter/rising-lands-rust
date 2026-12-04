@@ -83,3 +83,6 @@ pub const PROBE_SIZE: u32 = 0x140_0000;
 pub const LIST_COUNT: Global<u16> = Global::new(0x4e2f40);
 /// The cursor of that list.
 pub const LIST_CURSOR: Global<u16> = Global::new(0x4e2f6c);
+
+/// Set to 1 by `0x40f8aa` when it shows the step box. Role *unverified*.
+pub const STEP_BOX_SHOWN: Global<u8> = Global::new(0x49a041);

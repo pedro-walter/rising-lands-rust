@@ -259,6 +259,40 @@ pub fn draw_clan_marks(ctx: &mut Ctx, clan: u8) {
     }
 }
 
+/// The kind of slot row last filled by [`fill_slot_row_for_owner`]: 0 for a single unit group,
+/// 1 for a building, 0xff for none. Role *unverified*.
+pub const SLOT_ROW_MODE: Global<u8> = Global::new(0x496d48);
+
+/// Guest `0x45e944`: fills the slot row for the view's owner. With exactly one unit group on its
+/// list, the mode is 0 and the row is filled from that group's record (kind 1, its first slot).
+/// Else with a building selected the mode is 1 and the row is filled from the building type's
+/// table (kind 3). Else the mode is 0xff and all ten entries are set empty (`0x29b1`, 1, 0).
+#[port(0x45e944, abi = "", check = 0x0c62_7af7, clobbers = "eax, eflags")]
+pub fn fill_slot_row_for_owner(ctx: &mut Ctx) {
+    let owner = LIST_OWNER.get(ctx);
+    if crate::lists::len_reg(ctx, owner) as u16 == 1 {
+        SLOT_ROW_MODE.set(ctx, 0);
+        if crate::lists::len_reg(ctx, owner) as u16 == 1 {
+            let slot = crate::lists::first_slot_reg(ctx, owner) as u16;
+            let list = units::ops::group_record_of(ctx, slot);
+            fill_slot_row(ctx, list, 1, slot);
+        }
+        return;
+    }
+    if buildings::selected(ctx, owner) != 0xffff {
+        let id = buildings::selected(ctx, owner);
+        let kind = buildings::kind(ctx, id) as u8;
+        let list = buildings::table_addr(ctx, kind, owner);
+        fill_slot_row(ctx, list, 3, 0xffff);
+        SLOT_ROW_MODE.set(ctx, 1);
+        return;
+    }
+    for i in 0..10 {
+        set_slot(ctx, i, EMPTY_SLOT, 1, 0);
+    }
+    SLOT_ROW_MODE.set(ctx, 0xff);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

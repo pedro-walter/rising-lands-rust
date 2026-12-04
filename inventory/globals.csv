@@ -392,3 +392,8 @@ addr,size,name,type,notes,source,refs
 0x49a04c,2,text_box_h,u16,text box height (0x45a218),P3-028,
 0x49a04e,2,map_entry_next,u16,fog sprite cache entry replaced next (0x40fd95),P3-028,
 0x4e05ae,2,cursor_mode,u16,3 while placing a building site (0x41721f); other values unverified,P3-028,
+0x4e290e,2,trade_first_own,u16,first flagged item shown in the own row of the trade screen *unverified role*,P3-029,
+0x4e290c,2,trade_first_partner,u16,first flagged item shown in the partner row *unverified role*,P3-029,
+0x5099af,1,click_flag,u8,non-zero while the pointer button is down (read by trade screen clicks) *unverified role*,P3-029,
+0x496d48,1,slot_row_mode,u8,0 unit group / 1 building / 0xff none; set by 0x45e944,P3-029,
+0x49a041,1,step_box_shown,u8,set to 1 by 0x40f8aa *unverified role*,P3-029,

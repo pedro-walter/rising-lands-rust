@@ -126,6 +126,7 @@ pub fn draw_panel_counters(ctx: &mut Ctx) {
     }
 }
 
+pub mod info;
 pub mod panels;
 pub mod view_marks;
 
