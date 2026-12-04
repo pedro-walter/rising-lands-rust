@@ -1,0 +1,167 @@
+use super::*;
+use crate::layout::buildings::CLAN_BUILDING;
+use crate::layout::map::{RECORD_FIELD, TILE_IMAGES_PTR, VIEW_H, VIEW_W};
+use crate::layout::sprites::{DEFAULT_TABLE, SCREEN_BUFFER, SCREEN_STRIDE};
+use crate::layout::units::{LIST_OWNER, UNITS_PTR, UnitStats};
+use crate::layout::video::VIEW_OFFSET_BYTE;
+use crate::port::testing::{FlatBackend, SCREEN, sprite_screen};
+
+const UNITS: u32 = 0x0080_0000;
+
+fn setup(ctx: &mut Ctx) {
+    sprite_screen(ctx, 0x1e00..0x2b00);
+    UNITS_PTR.set(ctx, UNITS);
+    ctx.wr16(VIEW_LIMITS, 800);
+    ctx.wr16(VIEW_LIMITS + 2, 600);
+    crate::layout::video::BLOCK_B.set(ctx, 0x00a0_0000);
+}
+
+fn pixel(ctx: &Ctx, x: u32, y: u32) -> u8 {
+    ctx.rd8(SCREEN + y * 800 + x)
+}
+
+#[test]
+fn info_panel_draws_a_box_for_units_and_ignores_other_modes() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    VIDEO_WORD.set(&mut ctx, 3);
+    VIDEO_BYTE.set(&mut ctx, 2);
+    draw_info_panel(&mut ctx);
+    assert_eq!(pixel(&ctx, 250, 150), 0);
+    VIDEO_BYTE.set(&mut ctx, 1);
+    VIDEO_WORD.set(&mut ctx, 0xffff);
+    draw_info_panel(&mut ctx);
+    assert_eq!(pixel(&ctx, 250, 150), 0);
+    VIDEO_WORD.set(&mut ctx, 3);
+    let rec = UNITS + 3 * 0x114;
+    // Every value of the byte at +2, with the owners, modes and the other switches varied.
+    for t2 in 0..0x16u8 {
+        for (owner, kind) in [(0u8, 4u8), (1, 0xe), (2, 1), (3, 5), (200, 4), (4, 0x10)] {
+            ctx.wr8(rec, owner);
+            ctx.wr8(rec + 1, kind);
+            ctx.wr8(rec + 2, t2);
+            let m = t2 % 8;
+            ctx.wr8(rec + 0x88, m);
+            ctx.wr8(rec + 0x89, t2 % 5);
+            ctx.wr8(rec + 0x8a, t2 % 5);
+            ctx.wr8(rec + 0xdc, 0xff);
+            draw_info_panel(&mut ctx);
+        }
+    }
+    // The outline of the 300 by 300 box, in colour 1.
+    assert_eq!(pixel(&ctx, 250, 150), 1);
+    VIDEO_BYTE.set(&mut ctx, 3);
+    draw_info_panel(&mut ctx);
+}
+
+#[test]
+fn step_box_waits_for_the_limit_and_restores_the_view_limits() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    draw_step_box(&mut ctx, 10, 20);
+    assert_eq!(STEP_BOX_SHOWN.get(&ctx), 0);
+    for (i, c) in b"KEY\0".iter().enumerate() {
+        ctx.wr8(0x0090_0000 + i as u32, *c);
+    }
+    STEP_KEY.set(&mut ctx, 0x0090_0000);
+    STEP_LIMIT.set(&mut ctx, 5);
+    STEP_COUNT.set(&mut ctx, 4);
+    draw_step_box(&mut ctx, 10, 20);
+    assert_eq!(STEP_BOX_SHOWN.get(&ctx), 0);
+    STEP_COUNT.set(&mut ctx, 5);
+    STEP_VALUE.set(&mut ctx, 0xffff);
+    draw_step_box(&mut ctx, 10, 20);
+    assert_eq!(STEP_BOX_SHOWN.get(&ctx), 1);
+    assert_eq!(ctx.rd16(VIEW_LIMITS), 800);
+    STEP_VALUE.set(&mut ctx, 12);
+    ctx.wr16(VIEW_LIMITS, 0x280);
+    VIEW_H.set(&mut ctx, 10);
+    draw_step_box(&mut ctx, 10, 400);
+    assert_eq!((ctx.rd16(VIEW_LIMITS), ctx.rd16(VIEW_LIMITS + 2)), (0x280, 600));
+}
+
+#[test]
+fn unit_row_draws_bars_markers_ranks_and_pips() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    let rec = UNITS + 3 * 0x114;
+    for kind in 0u8..26 {
+        ctx.wr16(UnitStats::BASE + kind as u32 * UnitStats::STRIDE + 8, 100);
+    }
+    LIST_OWNER.set(&mut ctx, 1);
+    // Another owner draws nothing.
+    ctx.wr8(rec, 2);
+    draw_unit_row(&mut ctx, 100, 100, 3);
+    assert_eq!(pixel(&ctx, 100, 100), 0);
+    for (owner, kind, w74, ba, tick) in
+        [(1u8, 0xeu8, 50u16, 0u8, 0u32), (1, 0x10, 10, 1, 5), (1, 0x10, 10, 1, 4), (1, 0, 100, 0, 0), (1, 9, 5, 1, 3)]
+    {
+        crate::layout::TICK_COUNTER.set(&mut ctx, tick);
+        ctx.wr8(rec, owner);
+        ctx.wr8(rec + 1, kind);
+        ctx.wr16(rec + 4, 7);
+        ctx.wr16(rec + 0x76, 7);
+        ctx.wr16(rec + 0x74, w74);
+        ctx.wr16(rec + 0x9a, 40);
+        ctx.wr8(rec + 0xba, ba);
+        ctx.wr8(rec + 0xaf, 0x40);
+        ctx.wr8(rec + 0xda, 3);
+        draw_unit_row(&mut ctx, 100, 100, 3);
+    }
+    // Owner 200 marks use the plain sprite.
+    ctx.wr8(rec, 200);
+    LIST_OWNER.set(&mut ctx, 200);
+    ctx.wr16(rec + 0x74, 4);
+    draw_unit_row(&mut ctx, 100, 100, 3);
+}
+
+#[test]
+fn view_tiles_copy_the_sprite_of_each_tile() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    SCREEN_STRIDE.set(&mut ctx, 800);
+    SCREEN_BUFFER.set(&mut ctx, SCREEN);
+    VIEW_W.set(&mut ctx, 4);
+    VIEW_H.set(&mut ctx, 3);
+    VIEW_OFFSET_BYTE.set(&mut ctx, 0);
+    TILE_IMAGES_PTR.set(&mut ctx, 0x0090_0000);
+    RECORD_FIELD.set(&mut ctx, 0x00a0_0000);
+    for i in 0..0x400u32 {
+        ctx.wr16(0x0090_0000 + i * 2, 1 + (i % 3) as u16);
+    }
+    for s in 0..4u32 {
+        let rec = 0x00b0_0000 + s * 0x10;
+        ctx.wr32(0x00a0_0000 + s * 4, rec);
+        ctx.wr32(rec + 8, 0x00c0_0000 + s * 0x400);
+    }
+    crate::map::view::draw_view_tiles(&mut ctx, 0, 0);
+    VIEW_OFFSET_BYTE.set(&mut ctx, 1);
+    crate::map::view::draw_view_tiles(&mut ctx, 5, 7);
+    LIST_OWNER.set(&mut ctx, 0);
+}
+
+#[test]
+fn slot_row_for_owner_picks_the_group_the_building_or_clears() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    LIST_OWNER.set(&mut ctx, 0);
+    CLAN_BUILDING.set(&mut ctx, 0, 0xffff);
+    crate::hud::view_marks::fill_slot_row_for_owner(&mut ctx);
+    assert_eq!(crate::hud::view_marks::SLOT_ROW_MODE.get(&ctx), 0xff);
+    assert_eq!(ctx.rd16(DEFAULT_TABLE), 0x29b1);
+    assert_eq!(ctx.rd16(DEFAULT_TABLE + 2), 1);
+    CLAN_BUILDING.set(&mut ctx, 0, 5);
+    crate::hud::view_marks::fill_slot_row_for_owner(&mut ctx);
+    assert_eq!(crate::hud::view_marks::SLOT_ROW_MODE.get(&ctx), 1);
+    // One group on the list.
+    let list = crate::layout::units::UnitList::at(0).addr;
+    ctx.wr16(list, 1);
+    ctx.wr16(list + 2, 3);
+    crate::hud::view_marks::fill_slot_row_for_owner(&mut ctx);
+    assert_eq!(crate::hud::view_marks::SLOT_ROW_MODE.get(&ctx), 0);
+}

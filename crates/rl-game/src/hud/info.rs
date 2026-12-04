@@ -365,3 +365,7 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
         }
     })
 }
+
+#[cfg(test)]
+#[path = "info_tests.rs"]
+mod info_tests;
