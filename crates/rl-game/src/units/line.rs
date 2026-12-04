@@ -3,26 +3,26 @@
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, TILE_CLASS_PTR, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR};
 use crate::layout::units::{COMMAND_FLAG, SELECTED_UNIT, UNITS_PTR};
 use crate::port::{Ctx, Mem, port};
-use crate::units::cursor::command_answer_flag;
+use crate::units::cursor::{command_answer, command_answer_flag};
 use rl_mem::Global;
 
 /// A byte: the terrain flag mask a tile must not have set (role inferred, *unverified*).
-const PATH_MASK: Global<u8> = Global::new(0x4e0f42);
+pub(crate) const PATH_MASK: Global<u8> = Global::new(0x4e0f42);
 /// A byte: how many tiles the walker occupies (0 or above 3: none checked, 1: one tile, 2 and 3:
 /// a 2x2 block extending to the left and up).
-const PATH_FOOTPRINT: Global<u8> = Global::new(0x4e0f48);
+pub(crate) const PATH_FOOTPRINT: Global<u8> = Global::new(0x4e0f48);
 
 /// Step offsets per facing: `i32` dx at `+0`, `i32` dy at `+4`, 8 bytes per facing.
 const STEP_DX: u32 = 0x496308;
 const STEP_DY: u32 = 0x49630c;
 /// Facing tables indexed by the sign pair (bit 0 dx > 0, bit 1 dy > 0): both axes differ,
-/// dx == 0, dy == 0.
+/// dx == 0, dy == 0. Facings run 0-15, the odd ones being the eight neighbours.
 const FACING_DIAGONAL: u32 = 0x496388;
 const FACING_DX_ZERO: u32 = 0x49638c;
 const FACING_DY_ZERO: u32 = 0x496390;
 
 /// The facing byte that points from tile `from` towards tile `to` (`y << 8 | x`).
-fn facing_towards(ctx: &Ctx, from: u32, to: u32) -> u8 {
+pub(crate) fn facing_towards(ctx: &Ctx, from: u32, to: u32) -> u8 {
     let dx = (to & 0xff) as i32 - (from & 0xff) as i32;
     let dy = ((to & 0xffff) >> 8) as i32 - ((from & 0xffff) >> 8) as i32;
     let index = (dx > 0) as u32 + if dy > 0 { 2 } else { 0 };
@@ -38,7 +38,7 @@ fn facing_towards(ctx: &Ctx, from: u32, to: u32) -> u8 {
 
 /// The tile one step from `from` along `facing`, 0xffff when it leaves the map. The sum is not
 /// masked to 16 bits when it fits the map.
-fn step(ctx: &Ctx, from: u32, facing: u8) -> u32 {
+pub(crate) fn step(ctx: &Ctx, from: u32, facing: u8) -> u32 {
     let x = (from & 0xff) as i32 + ctx.rd32(STEP_DX + facing as u32 * 8) as i32;
     let y = ((from & 0xffff) >> 8) as i32 + ctx.rd32(STEP_DY + facing as u32 * 8) as i32;
     if x < 0 || x > MAP_WIDTH.get(ctx) as i32 - 1 || y < 0 || y > MAP_HEIGHT.get(ctx) as i32 - 1 {
@@ -50,8 +50,9 @@ fn step(ctx: &Ctx, from: u32, facing: u8) -> u32 {
 
 /// Whether the selected unit can stand on `pos` (and on the tiles of its footprint). A tile whose
 /// terrain blocks is let through when the unit itself is on or next to it, or when the unit
-/// standing there answers the command for `facing` (`units::cursor::command_answer_flag`).
-fn can_stand(ctx: &mut Ctx, pos: u32, facing: u8) -> bool {
+/// standing there answers the command for `facing` (`units::cursor::command_answer_flag`, or
+/// `command_answer` when `answer` is set).
+pub(crate) fn can_stand_with(ctx: &mut Ctx, pos: u32, facing: u8, answer: bool) -> bool {
     let mask = PATH_MASK.get(ctx);
     let footprint = PATH_FOOTPRINT.get(ctx);
     let offsets: &[u32] = match footprint {
@@ -96,11 +97,21 @@ fn can_stand(ctx: &mut Ctx, pos: u32, facing: u8) -> bool {
             return false;
         }
         let occupant = ((word & 0x3ff8) >> 3) as u32;
-        if command_answer_flag(ctx, occupant, facing as u32).0 & 0xff == 0 {
+        let reply = if answer {
+            command_answer(ctx, occupant, facing as u32)
+        } else {
+            command_answer_flag(ctx, occupant, facing as u32)
+        };
+        if reply.0 & 0xff == 0 {
             return false;
         }
     }
     true
+}
+
+/// [`can_stand_with`] answering with `command_answer_flag`.
+fn can_stand(ctx: &mut Ctx, pos: u32, facing: u8) -> bool {
+    can_stand_with(ctx, pos, facing, false)
 }
 
 /// Guest `0x42d674`: walks from tile `start` towards `dest` (at most 255 tiles), facing along the

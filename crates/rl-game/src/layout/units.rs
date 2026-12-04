@@ -13,7 +13,8 @@ pub const SELECTED_UNIT: Global<u16> = Global::new(0x496304);
 pub const SELECTION_FLAG_A: Global<u8> = Global::new(0x4e0f36);
 /// A second byte cleared together with [`SELECTED_UNIT`] (role *unverified*).
 pub const SELECTION_FLAG_B: Global<u8> = Global::new(0x4e0f37);
-/// A dword cleared together with [`SELECTED_UNIT`] (role *unverified*).
+/// Pointer to the selected unit's planned route (a `u16` count, then the tiles from the far end
+/// back), written by `0x42f214`; cleared together with [`SELECTED_UNIT`].
 pub const SELECTION_VALUE: Global<u32> = Global::new(0x4e0f3c);
 
 /// A byte of the unit command state, nonzero lets `0x42eba4` and `0x42ece0` answer a command for

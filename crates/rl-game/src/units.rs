@@ -6,6 +6,7 @@ pub mod line;
 pub mod ops;
 pub mod ranking;
 pub mod records;
+pub mod route;
 pub mod state;
 
 use crate::layout::units::{UNITS_PTR, Unit, unit};
