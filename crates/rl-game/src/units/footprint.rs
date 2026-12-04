@@ -364,3 +364,31 @@ fn hostile(ctx: &mut Ctx, a: u8, b: u8) -> bool {
     }
     !(a == 200 || b == 200 || a == b || crate::diplomacy::allied(ctx, a, b))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::units::UNITS_PTR;
+    use crate::port::testing::FlatBackend;
+
+    #[test]
+    fn cover_follows_the_jump_tables() {
+        assert!(matches!(cover(0), Cover::One));
+        assert!(matches!(cover(0x18), Cover::One));
+        assert!(matches!(cover(3), Cover::Four));
+        assert!(matches!(cover(0x19), Cover::Four));
+        assert!(matches!(cover(0x10), Cover::FourFlag2));
+        assert!(matches!(cover(0x11), Cover::OneFlag2));
+        assert!(matches!(cover(0x1a), Cover::None));
+        assert_eq!(four_tiles(0x0500), [0x0500, 0x04ff, 0x03ff, 0x0400]);
+    }
+
+    #[test]
+    fn clear_line_is_immediate_for_the_unblocked_types() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        UNITS_PTR.set(&mut ctx, 0x40_5000);
+        unit(&ctx, 3).set_kind(&mut ctx, 0x16);
+        assert_eq!(clear_line(&mut ctx, 0x0007_0003, 5, 0, 0), 0x0007_0501);
+    }
+}

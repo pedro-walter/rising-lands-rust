@@ -10,6 +10,7 @@ pub mod orders;
 pub mod ranking;
 pub mod records;
 pub mod request;
+pub mod resume;
 pub mod route;
 pub mod state;
 pub mod tables;
