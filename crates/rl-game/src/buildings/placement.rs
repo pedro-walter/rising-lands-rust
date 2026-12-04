@@ -1,9 +1,10 @@
 //! Checks of the tiles a new building would stand on (P3-015).
 
-use crate::buildings::terrain_connection_axis;
+use crate::buildings::{sequence_byte_reg, terrain_connection_axis};
 use crate::crt::string::memset;
 use crate::layout::buildings::{Building, BuildingFootprint, SITE_GRID, SITE_OK};
 use crate::layout::map::{TERRAIN_MARKERS, TILE_CLASS_PTR, TILE_OCCUPANT_PTR};
+use crate::map::regions::set_occupant;
 use crate::map::tiles;
 use crate::port::{Ctx, Mem, port};
 use crate::units::ops::covers_tile;
@@ -141,4 +142,80 @@ pub fn check_site(ctx: &mut Ctx, kind: u8, tile: u16, slot: u16) -> u32 {
         r += 1;
     }
     (r & !0xff) | SITE_OK.get(ctx) as u32
+}
+
+/// Guest `0x41b78f`: takes building `id` off the map: for each tile of its footprint (from its
+/// [`Building::tile`], row by row) whose byte in the type's sequence ([`sequence_byte_reg`]) is
+/// nonzero, the occupant goes back to the word saved in the next of its [`Building::slots`]
+/// ([`set_occupant`] in mode 1).
+#[port(0x41b78f, abi = "eax=id:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn lift_from_map(ctx: &mut Ctx, id: u16) {
+    let b = Building::at(id as u32);
+    let kind = b.kind(ctx);
+    let fp = BuildingFootprint::at(kind as u32);
+    let (w, h) = (fp.width(ctx) as u32, fp.height(ctx));
+    let mut tile = b.tile(ctx);
+    let step = 0x100u32.wrapping_sub(w) as u16;
+    let mut part: u8 = 0;
+    let mut row: u32 = 0;
+    while (row as u16) < h {
+        let start = row.wrapping_mul(w);
+        let end = w.wrapping_add(start) as u16;
+        let mut i = start as u16;
+        while i < end {
+            if sequence_byte_reg(ctx, kind, i as u32) & 0xff != 0 {
+                let saved = b.addr + 0xcc + part as u32 * 2;
+                set_occupant(ctx, tile, id as u32, 1, saved, part);
+                part = part.wrapping_add(1);
+            }
+            tile = tile.wrapping_add(1);
+            i = i.wrapping_add(1);
+        }
+        row += 1;
+        tile = tile.wrapping_add(step);
+    }
+}
+
+/// Guest `0x41ba49`: puts building `id` on the map with its top-left corner on `tile`: each tile
+/// of the footprint gets the next terrain image from `image` on; where the type's
+/// [`BuildingFootprint::mask`] is set, the tile also gets flag 1 and the building as occupant
+/// ([`set_occupant`] in mode 3, saving the old word in the next of its [`Building::slots`]);
+/// then its [`TILE_CLASS_PTR`] byte is cleared.
+#[port(
+    0x41ba49,
+    abi = "eax=tile:u32, edx=image:u32, ebx=id:u32",
+    check = 0xd3d2_5c9e,
+    clobbers = "eax, edx, ebx, eflags"
+)]
+pub fn stamp_on_map(ctx: &mut Ctx, tile: u32, image: u32, id: u32) {
+    let b = Building::at(id & 0xffff);
+    let kind = b.kind(ctx);
+    let fp = BuildingFootprint::at(kind as u32);
+    let (w, h) = (fp.width(ctx), fp.height(ctx));
+    let mut tile = tile as u16;
+    let mut image = image as u16;
+    let step = 0x100u32.wrapping_sub(w as u32) as u16;
+    let mut part: u8 = 0;
+    let mut row: u16 = 0;
+    while row < h {
+        let mut col: u16 = 0;
+        while col < w {
+            tiles::tile_set_image(ctx, tile as u32, image);
+            image = image.wrapping_add(1);
+            let at = (w as u32).wrapping_mul(row as u32).wrapping_add(col as u32);
+            let mask = fp.mask(ctx);
+            if ctx.rd8(mask.wrapping_add(at)) != 0 {
+                tiles::tile_flags_set(ctx, tile, 1);
+                let saved = b.addr + 0xcc + part as u32 * 2;
+                set_occupant(ctx, tile, id & 0xffff, 3, saved, part);
+                part = part.wrapping_add(1);
+            }
+            col += 1;
+            let class = TILE_CLASS_PTR.get(ctx).wrapping_add(tile as u32);
+            ctx.wr8(class, 0);
+            tile = tile.wrapping_add(1);
+        }
+        row += 1;
+        tile = tile.wrapping_add(step);
+    }
 }

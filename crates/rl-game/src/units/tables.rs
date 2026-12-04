@@ -5,7 +5,7 @@
 use crate::groups;
 use crate::layout::sprites::CLAN_TYPE_BYTES;
 use crate::layout::units::{CAPTAIN_BONUS, GROUP_TABLE, UNIT_BLOCKS_PTR, UNIT_STATS_NAME, UNITS_PTR, UnitStats};
-use crate::memory::free_locked;
+use crate::memory::{alloc_locked, free_locked};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::units::ops::group_record;
 
@@ -164,4 +164,37 @@ pub fn free_tables(ctx: &mut Ctx) {
     for p in [UNIT_BLOCKS_PTR.get(ctx), CLAN_TYPE_BYTES.get(ctx), UNITS_PTR.get(ctx)] {
         free_locked(ctx, p);
     }
+}
+
+/// Guest `0x441a1b`: allocates the unit tables ([`UNITS_PTR`], [`CLAN_TYPE_BYTES`] and its 27
+/// rows, [`UNIT_BLOCKS_PTR`] and its 0x320 blocks of 0x200 bytes, [`GROUP_TABLE`] and its four
+/// clan rows of 26 group records), then loads the INI values ([`load_ini`]) and resets the groups
+/// and units.
+#[port(0x441a1b, abi = "", check = 0xca61_2f1e, clobbers = "eax, eflags")]
+pub fn alloc_tables(ctx: &mut Ctx) {
+    let p = alloc_locked(ctx, 0x35e80);
+    UNITS_PTR.set(ctx, p);
+    let p = alloc_locked(ctx, 0x6c);
+    CLAN_TYPE_BYTES.set(ctx, p);
+    let p = alloc_locked(ctx, 0xc80);
+    UNIT_BLOCKS_PTR.set(ctx, p);
+    for i in 0..0x320u32 {
+        let p = alloc_locked(ctx, 0x200);
+        let at = UNIT_BLOCKS_PTR.get(ctx).wrapping_add(i * 4);
+        ctx.wr32(at, p);
+    }
+    for i in 0..ROWS {
+        let p = alloc_locked(ctx, 0x1b);
+        let at = CLAN_TYPE_BYTES.get(ctx).wrapping_add(i * 4);
+        ctx.wr32(at, p);
+    }
+    let p = alloc_locked(ctx, 0x10);
+    GROUP_TABLE.set(ctx, p);
+    for i in 0..4u32 {
+        let p = alloc_locked(ctx, 0xa90);
+        let at = GROUP_TABLE.get(ctx).wrapping_add(i * 4);
+        ctx.wr32(at, p);
+    }
+    load_ini(ctx);
+    crate::units::records::reset_groups_and_units(ctx);
 }

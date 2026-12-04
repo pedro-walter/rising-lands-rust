@@ -133,6 +133,9 @@ view! {
         width: u16 @ 0x0,
         /// Height in tiles.
         height: u16 @ 0x2,
+        /// Address of the footprint mask: one byte per tile, row by row, nonzero where the
+        /// building stands on the tile (read by `0x41ba49`).
+        mask: u32 @ 0x8,
     }
 }
 

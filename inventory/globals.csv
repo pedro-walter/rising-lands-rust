@@ -2,7 +2,7 @@ addr,size,name,type,notes,source,refs
 0x495bc4,2,map_entry_count,u16,number of four-byte entries at map_entries_ptr,P3-001,r=1 w=0
 0x495bf8,2,terrain_markers,u8[2],terrain byte values used by connection and adjacency scans; [1] also compared by 0x426799,P3-001,r=5 w=0
 0x495c04,0x188,building_sequence_tables,variable-length byte sequences,per-type sequence bases selected by 0x41ab5c,P3-001,r=1 w=0
-0x495d8c,,building_types,0x34 bytes per type,"+0 width u16, +2 height u16, +4 build time u16, +0xc/+0xe/+0x10 words",P3-001,r=9 w=0
+0x495d8c,,building_types,0x34 bytes per type,"+0 width u16, +2 height u16, +4 build time u16, +8 footprint mask pointer u32 (0x41ba49), +0xc/+0xe/+0x10 words",P3-001,r=9 w=0
 0x495d90,,building_build_time,u16 @ type*0x34,build progress target per building type,re/DEBUG.md,r=7 w=1
 0x4965ac,2,captain_bonus,u16,BONUSCAPITAINE of the INI section DIVERS (0x44188b),P3-021,
 0x4965ae,0x514,unit_stats,26 x 0x32 records,"from RISING.INI (0x44188b); recruit time +0, costs +2 potato +4 piece +6 rock, BLINDAGE byte +0xb (never read, C01), name/section +0xc (30 bytes), RAYON +0x2a, PORTEE squared +0x2c, FATIGUE +0x2e, RECHARGE +0x30",re/DEBUG.md re/FORMATS.md,r=26 w=1

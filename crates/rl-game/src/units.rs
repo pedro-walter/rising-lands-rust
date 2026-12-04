@@ -2,6 +2,7 @@
 
 pub mod clan_stats;
 pub mod cursor;
+pub mod footprint;
 pub mod kinds;
 pub mod line;
 pub mod ops;
