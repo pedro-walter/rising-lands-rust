@@ -200,6 +200,74 @@ pub fn draw_unit(ctx: &mut Ctx, x: u32, y: u16, sprite: u32, u: u16) {
     })
 }
 
+/// Guest `0x41559a`: draws unit slot `slot` (BX) at the screen point given by EAX and EDX, offset by
+/// its anchor bytes (+0x86, +0x87) and the sprite anchor of its type ([`crate::map::subtract_sprite_offset`]).
+/// The type selects which types get drawn at all (all of 0..=10 and 19..=25, and 0x12 only among
+/// 11..=18). The draw width at +0xc2 picks the passes: up to 0x13b it draws the unit sprite
+/// ([`draw_unit`]); from 0x12c to 0x13a and above 0x13b it shades the frames of the work area with
+/// [`runs::shade_a`] (and [`runs::shade_d`] for owner 0xc8), once per step of five over the band.
+#[port(0x41559a, abi = "eax=e0:u32, edx=d0:u32, ebx=b0:u32", check = 0x5c3f_66aa, clobbers = "eax, edx, ebx, eflags")]
+pub fn unit_frames(ctx: &mut Ctx, e0: u32, d0: u32, b0: u32) {
+    let slot = b0 & 0xffff;
+    let t = slot.wrapping_mul(0x114);
+    let u = crate::layout::units::UNITS_PTR.get(ctx).wrapping_add(t);
+    let hi = t & 0xffff_0000;
+    let a86 = hi | (ctx.rd8(u + 0x86) as i8 as i16 as u16 as u32);
+    let a87 = hi | (ctx.rd8(u + 0x87) as i8 as i16 as u16 as u32);
+    let s3c = e0.wrapping_add(a86);
+    let s28 = d0.wrapping_add(a87);
+    let kind = ctx.rd8(u + 1);
+    let (s10, s14) = ctx.with_stack(8, |ctx, base| {
+        ctx.wr32(base, 0);
+        ctx.wr32(base + 4, 0);
+        crate::map::subtract_sprite_offset(ctx, kind, base, base + 4);
+        (ctx.rd32(base), ctx.rd32(base + 4))
+    });
+    let type_word = crate::units::kind(ctx, slot as u16).0;
+    let sb = crate::buildings::sprite_base(ctx, (type_word & 0xff) as u8);
+    let proceed = match kind {
+        0..=10 | 19..=25 => true,
+        11..=18 => kind == 0x12,
+        _ => false,
+    };
+    if !proceed {
+        return;
+    }
+    let w = ctx.rd16(u + 0xc2) as u32;
+    // The sprite index of the frames: anchor byte +0xa4, the base, and +0xdb times ((+0x91 + 1) / 2 - 1).
+    let sprite = {
+        let q = (ctx.rd8(u + 0x91) as i32 + 1) / 2 - 1;
+        let m = (ctx.rd8(u + 0xdb) as i32).wrapping_mul(q) as u32;
+        (ctx.rd8(u + 0xa4) as u32).wrapping_add(sb & 0xffff).wrapping_add(m)
+    };
+    if w <= 0x13b {
+        let x = (s3c.wrapping_add(s10) as u16 as i16 as i32) as u32;
+        draw_unit(ctx, x, s28.wrapping_add(s14) as u16, sprite & 0xffff, slot as u16);
+    }
+    let anchors = (s3c.wrapping_add(s10) as u16, s28.wrapping_add(s14) as u16);
+    if (0x12c..0x13b).contains(&w) {
+        for _ in 0..(w - 0x12c) / 5 {
+            shade_frame(ctx, slot as u16, anchors, sprite & 0xffff);
+        }
+    }
+    if w >= 0x13b {
+        let limit = 3 - ((w - 0x13b) / 5) as i32;
+        for _ in 0..limit.max(0) {
+            shade_frame(ctx, slot as u16, anchors, sprite & 0xffff);
+        }
+    }
+}
+
+/// One shading step of [`unit_frames`] at the anchor `(x, y)`: shade through [`runs::shade_a`], and
+/// through [`runs::shade_d`] too when the owner of `slot` is 0xc8.
+fn shade_frame(ctx: &mut Ctx, slot: u16, (x, y): (u16, u16), sprite: u32) {
+    let owner = (records::owner_reg(ctx, slot) & 0xff) as u8;
+    runs::shade_a(ctx, x, y, sprite as u16, 1);
+    if owner == 0xc8 {
+        runs::shade_d(ctx, x, y, sprite as u16, 1);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
