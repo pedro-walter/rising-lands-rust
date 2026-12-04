@@ -16,6 +16,10 @@ pub const SELECTION_FLAG_B: Global<u8> = Global::new(0x4e0f37);
 /// A dword cleared together with [`SELECTED_UNIT`] (role *unverified*).
 pub const SELECTION_VALUE: Global<u32> = Global::new(0x4e0f3c);
 
+/// A byte of the unit command state, nonzero lets `0x42eba4` and `0x42ece0` answer a command for
+/// a unit that does not qualify otherwise (role *unverified*).
+pub const COMMAND_FLAG: Global<u8> = Global::new(0x4e1771);
+
 /// A 26 by 26 byte table indexed `[unit type a][unit type b]` (`0x44244d` sets entries to 1).
 /// Role *unverified*.
 pub const KIND_PAIR_FLAGS: u32 = 0x4e1934;

@@ -51,6 +51,13 @@ pub fn alloc_locked(ctx: &mut Ctx, size: u32) -> u32 {
     ctx.host().win32.global_lock(block)
 }
 
+/// `GlobalAlloc(0, size)` then `GlobalLock`, as the game's own callers do it without the counter
+/// of [`alloc_locked`]: the address of the cleared block, 0 when the allocation failed.
+pub(crate) fn alloc_block_locked(ctx: &mut Ctx, size: u32) -> u32 {
+    let block = alloc_zeroed(ctx, size);
+    ctx.host().win32.global_lock(block)
+}
+
 /// Guest `0x467ecb`: unlocks and frees the block at `p`.
 #[port(0x467ecb, abi = "eax=p:u32", check = 0x2098_24f8, clobbers = "eax, eflags")]
 pub fn free_locked(ctx: &mut Ctx, p: u32) {

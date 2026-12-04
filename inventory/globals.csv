@@ -336,3 +336,7 @@ addr,size,name,type,notes,source,refs
 0x496f90,4,trade_times,u16[2],TEMPSPROPOSITION and TEMPSTRANSACTION of the INI (0x418c70),P3-015,
 0x4e05b8,1,site_ok,u8,whether the last site checked by 0x41fc40 fits,P3-015,
 0x4e05b9,,site_grid,u8[w*h],per-tile fit bytes of the last site checked by 0x41fc40,P3-015,
+0x4dfb48,4,reset_4dfb48,u8[4],per-clan byte zeroed with the building tables (role unverified),P3-016,
+0x4e1570,256,region_identity,u8[256],entry 0 is 0xff and the others hold their index; set by 0x42ee1c,P3-016,
+0x4e1670,256,region_ones,u8[256],filled with 1 by 0x42ee1c,P3-016,
+0x4e1771,1,command_flag,u8,"when set, 0x42eba4 and 0x42ece0 answer for an allied unit without a pending order (role unverified)",P3-016,

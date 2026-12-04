@@ -22,6 +22,11 @@ pub const TILE_AUX_PTR: Global<u32> = Global::new(0x507dac);
 /// Pointer to one flag byte per terrain image index below 0x2be (`0x4752b8`). Role *unverified*.
 pub const TILE_IMAGE_FLAGS_PTR: Global<u32> = Global::new(0x507db0);
 
+/// 256 bytes set by `0x42ee1c`: entry 0 is 0xff and every other entry holds its own index.
+pub const REGION_IDENTITY: Array<u8> = Array::new(0x4e1570, 256);
+/// 256 bytes set to 1 by `0x42ee1c` (`memset`).
+pub const REGION_ONES: u32 = 0x4e1670;
+
 /// The two terrain class bytes that mark connectable terrain. Entry 1 is also compared with the
 /// class under the view centre (`0x426799`).
 pub const TERRAIN_MARKERS: Array<u8> = Array::new(0x495bf8, 2);

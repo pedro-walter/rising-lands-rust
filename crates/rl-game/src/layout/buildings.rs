@@ -32,6 +32,17 @@ pub const UNAFFORDED_B: Array<u8> = Array::new(0x4dfb58, 4);
 /// Per-clan word compared with and set by `0x41b1c6` (an amount already paid; role *unverified*).
 pub const PAID_WORDS: Array<u16> = Array::new(0x4dfb5c, 4);
 
+/// Per-clan byte reset to 0 by `0x418e95`, next to [`TYPE_18_COUNTS`]. Role *unverified*.
+pub const RESET_4DFB48: Array<u8> = Array::new(0x4dfb48, 4);
+
+/// Frames between the stock payments of a building under construction (`FRAMENOVA`, `0x418c70`).
+pub const NOVA_FRAMES: Global<u16> = Global::new(0x495bf2);
+/// The food and stone paid at each of those payments (`COUTNOVAPATATE`, `COUTNOVAROCHE`).
+pub const NOVA_COSTS: Array<u16> = Array::new(0x495bf4, 2);
+/// Range in tiles at which a turret sees buildings (`RAYONTOURELLEBATIMENT`, `0x418c70`;
+/// compared squared by `0x424123`).
+pub const TURRET_RANGE_BUILDINGS: Global<u16> = Global::new(0x495bfe);
+
 /// Base of the two-dimensional table whose address is returned by `0x41c734`.
 pub const BUILDING_TABLE_4DD6E8: u32 = 0x4dd6e8;
 
