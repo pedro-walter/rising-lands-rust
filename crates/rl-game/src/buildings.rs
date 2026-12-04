@@ -272,12 +272,12 @@ pub fn at_view_origin(ctx: &mut Ctx, clan: u8) -> u32 {
     0xffff
 }
 
-/// Guest `0x423f83`: the head of `0x423f9d`: loads the building of clan slot `slot` (AL on
-/// entry, passed in EDX) and continues there; the result is that function's.
-#[port(0x423f83, abi = "eax=slot:u8 -> eax", check = 0xb4dc_ef88, clobbers = "edx, eflags")]
-pub fn slot_building_value(ctx: &mut Ctx, slot: u8) -> u32 {
+/// Guest `0x423f83`: the head of `0x423f9d`: loads the building of clan slot `slot` (DL on
+/// entry) and continues there with `tag` (AL on entry) in EDX; the result is that function's.
+#[port(0x423f83, abi = "eax=tag:u8, edx=slot:u8 -> eax", check = 0xb4dc_ef88, clobbers = "edx, eflags")]
+pub fn slot_building_value(ctx: &mut Ctx, tag: u8, slot: u8) -> u32 {
     let id = clan_building(ctx, slot) as u32;
-    ctx.call(0x423f9d, Regs { eax: id, edx: slot as u32, ..Regs::default() }, &[]).eax
+    ctx.call(0x423f9d, Regs { eax: id, edx: tag as u32, ..Regs::default() }, &[]).eax
 }
 
 /// What `0x420698` leaves in the upper half of the register it adds a building's tile into.

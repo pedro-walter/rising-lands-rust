@@ -1,0 +1,130 @@
+# Mission 1: the slot row setup (0x45dbd0) run through the debug console (`call`) on synthetic action
+# lists poked into the free record at 0x49a48c (count, end, first, item words, kind bytes at +0x42).
+# First every kind of the jump table at 0x45dbb0 (0, 2, 3, 4, 6 with item 0x19, 7, and the skipped
+# 1, 5 and 9) in windows of four, with building types 0, 1 and 3 in edx and unit 0 in ebx; the last
+# window ends early so the empty entries are filled. Then other items for the cost and mana checks.
+# Then clan slot 0 gets building 3 (0x495be0; its training word overlaps the list, so it counts as
+# training) with tag 2, then 0x19, for the tag paths (they also call 0x423f83). Everything poked is
+# restored at the end.
+args --skip-intro
+ticks 1188
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+1000t:dbg:poke 49a48c 10
+1001t:dbg:poke 49a48e 10
+1002t:dbg:poke 49a492 5
+1003t:dbg:poke 49a494 4660
+1004t:dbg:poke 49a496 3
+1005t:dbg:poke 49a498 2
+1006t:dbg:poke 49a49a 25
+1007t:dbg:poke 49a49c 4
+1008t:dbg:poke 49a49e 1
+1009t:dbg:poke 49a4a0 0
+1010t:dbg:poke 49a4a2 0
+1011t:dbg:poke 49a4a4 0
+1012t:dbg:poke 49a4ce 0 1
+1013t:dbg:poke 49a4cf 2 1
+1014t:dbg:poke 49a4d0 3 1
+1015t:dbg:poke 49a4d1 4 1
+1016t:dbg:poke 49a4d2 6 1
+1017t:dbg:poke 49a4d3 6 1
+1018t:dbg:poke 49a4d4 7 1
+1019t:dbg:poke 49a4d5 1 1
+1020t:dbg:poke 49a4d6 5 1
+1021t:dbg:poke 49a4d7 9 1
+1022t:dbg:poke 49a490 0
+1023t:dbg:call 45dbd0 49a48c 0 0
+1027t:dbg:call 45dbd0 49a48c 1 0
+1031t:dbg:call 45dbd0 49a48c 3 0
+1035t:dbg:poke 49a490 2
+1036t:dbg:call 45dbd0 49a48c 0 0
+1040t:dbg:call 45dbd0 49a48c 1 0
+1044t:dbg:call 45dbd0 49a48c 3 0
+1048t:dbg:poke 49a490 4
+1049t:dbg:call 45dbd0 49a48c 0 0
+1053t:dbg:call 45dbd0 49a48c 1 0
+1057t:dbg:call 45dbd0 49a48c 3 0
+1061t:dbg:poke 49a490 8
+1062t:dbg:call 45dbd0 49a48c 1 0
+1066t:dbg:call 45dbd0 49a48c 3 0
+1070t:dbg:poke 49a490 0
+1071t:dbg:poke 49a48c 6
+1072t:dbg:poke 49a48e 4
+1073t:dbg:poke 49a492 0
+1074t:dbg:poke 49a494 1
+1075t:dbg:poke 49a496 3
+1076t:dbg:poke 49a498 5
+1077t:dbg:poke 49a4ce 4 1
+1078t:dbg:poke 49a4cf 4 1
+1079t:dbg:poke 49a4d0 4 1
+1080t:dbg:poke 49a4d1 4 1
+1081t:dbg:call 45dbd0 49a48c 1 0
+1085t:dbg:call 45dbd0 49a48c 3 0
+1089t:dbg:poke 49a48c 4
+1090t:dbg:poke 49a48e 4
+1091t:dbg:poke 49a492 0
+1092t:dbg:poke 49a494 1
+1093t:dbg:poke 49a496 2
+1094t:dbg:poke 49a498 3
+1095t:dbg:poke 49a4ce 6 1
+1096t:dbg:poke 49a4cf 6 1
+1097t:dbg:poke 49a4d0 6 1
+1098t:dbg:poke 49a4d1 6 1
+1099t:dbg:call 45dbd0 49a48c 0 0
+1103t:dbg:poke 49a48c 4
+1104t:dbg:poke 49a48e 4
+1105t:dbg:poke 49a492 5
+1106t:dbg:poke 49a494 6
+1107t:dbg:poke 49a496 7
+1108t:dbg:poke 49a498 8
+1109t:dbg:poke 49a4ce 6 1
+1110t:dbg:poke 49a4cf 6 1
+1111t:dbg:poke 49a4d0 6 1
+1112t:dbg:poke 49a4d1 6 1
+1113t:dbg:call 45dbd0 49a48c 0 0
+1117t:dbg:poke 49a48c 4
+1118t:dbg:poke 49a48e 4
+1119t:dbg:poke 49a492 1
+1120t:dbg:poke 49a494 2
+1121t:dbg:poke 49a496 5
+1122t:dbg:poke 49a498 6
+1123t:dbg:poke 49a4ce 3 1
+1124t:dbg:poke 49a4cf 3 1
+1125t:dbg:poke 49a4d0 3 1
+1126t:dbg:poke 49a4d1 3 1
+1127t:dbg:call 45dbd0 49a48c 0 0
+1131t:dbg:poke 495be0 3
+1132t:dbg:poke 49a47f 2 1
+1133t:dbg:poke 49a48c 4
+1134t:dbg:poke 49a48e 4
+1135t:dbg:poke 49a492 3
+1136t:dbg:poke 49a494 2
+1137t:dbg:poke 49a496 2
+1138t:dbg:poke 49a498 25
+1139t:dbg:poke 49a4ce 3 1
+1140t:dbg:poke 49a4cf 4 1
+1141t:dbg:poke 49a4d0 6 1
+1142t:dbg:poke 49a4d1 6 1
+1143t:dbg:call 45dbd0 49a48c 3 0
+1147t:dbg:poke 49a47f 25 1
+1148t:dbg:call 45dbd0 49a48c 3 0
+1152t:dbg:poke 495be0 65535
+1153t:dbg:poke 49a47f 255 1
+1154t:dbg:poke 49a48c 0
+1155t:dbg:poke 49a48e 0
+1156t:dbg:poke 49a490 0
+1157t:dbg:poke 49a492 0
+1158t:dbg:poke 49a494 0
+1159t:dbg:poke 49a496 0
+1160t:dbg:poke 49a498 0
+1161t:dbg:poke 49a49a 0
+1162t:dbg:poke 49a49c 0
+1163t:dbg:poke 49a49e 0
+1164t:dbg:poke 49a4a0 0
+1165t:dbg:poke 49a4ce 0 4
+1166t:dbg:poke 49a4d2 0 4
+1167t:dbg:poke 49a4d6 0

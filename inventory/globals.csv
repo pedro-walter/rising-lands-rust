@@ -170,7 +170,7 @@ addr,size,name,type,notes,source,refs
 0x496d40,4,counter_496d40,u32,raised by 0x45d015,P3-005,
 0x4e1da0,720,fx_points,"{u16 x,y; u8 phase}[120]","6-byte scattered points set by 0x45abd0, drifted by 0x45ac31",P3-005,
 0x496d2c,6,fx_drift,{u8 mode; u8 strength; i16 a; i16 b},"drift record of 0x45ac31 (mode byte +0, word +2 with strength in its low byte, word +4); layout partly unverified",P3-005,
-0x4e2410,60,default_table,"{u16,u16,u16}[10]","reset to (0x29b1,1,0) by 0x45e88f",P3-005,
+0x4e2410,60,default_table,"{u16,u16,u16}[10]","bottom-panel slot row (sprite, mode, value): entries 0-3 actions, 8 and 9 scroll caps; filled by 0x45dbd0, reset to (0x29b1,1,0) by 0x45e88f",P3-005,
 0x4e05a2,1,default_table_dirty,u8,set by 0x45e88f when an entry differed,P3-005,
 0x4e2458,4,record_ptrs,ptr[],"dword pointers to 5-word records, indexed by a byte (0x45ecd4)",P3-005,
 0x4e24e1,1,log_count,u8,entries appended by 0x45f5ac,P3-005,

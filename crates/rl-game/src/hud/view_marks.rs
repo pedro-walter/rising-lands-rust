@@ -1,15 +1,20 @@
-//! The slot row of the bottom panel and the clan marks in the corner of the view (P3-026).
+//! The slot row of the bottom panel and the clan marks in the corner of the view (P3-026, P3-027).
 
+use crate::buildings;
 use crate::diplomacy;
+use crate::economy::stock;
 use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::LOOP_FLAGS;
 use crate::layout::map::{VIEW_H, VIEW_W};
 use crate::layout::sprites::{DEFAULT_TABLE, DEFAULT_TABLE_DIRTY};
+use crate::layout::units::LIST_OWNER;
 use crate::layout::video::VIEW_OFFSET_BYTE;
 use crate::misc::bits;
 use crate::players;
 use crate::port::{Ctx, Mem, port};
+use crate::sections;
 use crate::sprites::{self, runs};
+use crate::units;
 use rl_mem::Global;
 
 /// The entry of [`DEFAULT_TABLE`] drawn highlighted by [`draw_slot_row`]. Role *unverified*.
@@ -91,6 +96,140 @@ fn draw_slots(ctx: &mut Ctx, buf: u32) {
         0x2a38
     };
     sprites::draw_clipped(ctx, 0x110, 0x223, cap, 0);
+}
+
+/// Sets entry `i` of [`DEFAULT_TABLE`] to `(sprite, mode, value)`, raising [`DEFAULT_TABLE_DIRTY`]
+/// if any of the three words changes.
+fn set_slot(ctx: &mut Ctx, i: u32, sprite: u16, mode: u16, value: u16) {
+    if slot(ctx, i, 0) != sprite || slot(ctx, i, 1) != mode || slot(ctx, i, 2) != value {
+        DEFAULT_TABLE_DIRTY.set(ctx, 1);
+    }
+    let e = DEFAULT_TABLE + i * 6;
+    ctx.wr16(e, sprite);
+    ctx.wr16(e + 2, mode);
+    ctx.wr16(e + 4, value);
+}
+
+/// Guest `0x45dbd0`: fills the slot row [`draw_slot_row`] draws from the action list at `list`
+/// (a word count at +0, a word end at +2, a word first shown at +4, then words at +6 whose low
+/// byte is an item, and from +0x42 one kind byte per item), for a selection of building type
+/// `kind` and unit or building `id`.
+///
+/// Entry 8 (scroll back) is `0x29b1` when the list starts at 0, else `0x29cf`; entry 9 (scroll
+/// forward) is `0x29cf` while `first + 4 < count`, else `0x29b1`. Then items `first..end` fill
+/// entries 0-3 by their kind (`0x45dbb0` table); kinds 1, 5, above 7, and kind 4 for a `kind`
+/// other than 1 or 3, leave their entry untouched but use it up. Entries after the last item are
+/// set empty. Every set entry raises [`DEFAULT_TABLE_DIRTY`] if it changes.
+#[port(
+    0x45dbd0,
+    abi = "eax=list:u32, edx=kind:u8, ebx=id:u16",
+    check = 0xff08_4a8f,
+    clobbers = "eax, edx, ebx, eflags"
+)]
+pub fn fill_slot_row(ctx: &mut Ctx, list: u32, kind: u8, id: u16) {
+    // Four pushed registers and the 0xa0-byte frame; the cost words go at +4, +0x38 and +0x5c.
+    ctx.with_stack(0xb0, |ctx, frame| fill_slots(ctx, frame, list, kind, id));
+}
+
+fn fill_slots(ctx: &mut Ctx, frame: u32, list: u32, kind: u8, id: u16) {
+    let (p0, p1, p2) = (frame + 4, frame + 0x38, frame + 0x5c);
+    let count = ctx.rd16(list);
+    let end = ctx.rd16(list + 2);
+    let first = ctx.rd16(list + 4);
+    set_slot(ctx, 8, if first == 0 { 0x29b1 } else { 0x29cf }, 1, 0);
+    let forward = (first as u32 + 4) < count as u32;
+    set_slot(ctx, 9, if forward { 0x29cf } else { 0x29b1 }, 1, 0);
+    // The item index is a dword counter used as a word.
+    let mut index = first as u32;
+    let mut i = 0u32;
+    loop {
+        let n = index as u16;
+        if n >= end {
+            for j in i..4 {
+                set_slot(ctx, j, EMPTY_SLOT, 1, 0);
+            }
+            return;
+        }
+        let at = list + 6 + n as u32 * 2;
+        let item = ctx.rd8(at);
+        let base = item as u16;
+        let owner = |ctx: &Ctx| LIST_OWNER.get(ctx);
+        match ctx.rd8(list + 0x42 + n as u32) {
+            0x0 => set_slot(ctx, i, EMPTY_SLOT, 1, 0),
+            0x2 => {
+                let sprite = ctx.rd16(at).wrapping_add(0x29f0);
+                set_slot(ctx, i, sprite, 1, 0);
+            }
+            0x3 => {
+                let sprite = base + 0x29b9;
+                if kind == 3 && buildings::slot_training(ctx, owner(ctx)) as u8 != 0 {
+                    set_slot(ctx, i, sprite, 0, 0);
+                } else {
+                    buildings::type_fields(ctx, item, p0, p1, p2);
+                    let ok = can_afford(ctx, p0, p1, 0, owner(ctx));
+                    set_slot(ctx, i, sprite, ok as u16, 0);
+                }
+            }
+            0x4 => {
+                let sprite = base + 0x29ea;
+                match kind {
+                    1 => {
+                        let have = units::ops::byte_da(ctx, id) as u8;
+                        let need = sections::mana_reg(ctx, item) as u8;
+                        set_slot(ctx, i, sprite, (have >= need) as u16, 0);
+                    }
+                    3 => {
+                        if buildings::slot_tag_is(ctx, item, owner(ctx)) as u8 != 0 {
+                            let value = buildings::slot_building_value(ctx, item, owner(ctx)) as u16;
+                            set_slot(ctx, i, sprite, 0, value);
+                        } else if buildings::slot_training(ctx, owner(ctx)) as u8 != 0 {
+                            set_slot(ctx, i, sprite, 0, 0);
+                        } else {
+                            sections::costs(ctx, item, p0, p1, p2);
+                            let ok = can_afford(ctx, p0, p1, 0, owner(ctx));
+                            set_slot(ctx, i, sprite, ok as u16, 0);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            0x6 => {
+                // Item 0x19 shows the sprite of item 0x12.
+                let shown = if item == 0x19 { 0x12 } else { base };
+                let sprite = shown + 0x29cf;
+                if buildings::slot_tag_is_2(ctx, item, owner(ctx)) as u8 != 0 {
+                    let value = buildings::slot_building_value(ctx, item, owner(ctx)) as u16;
+                    set_slot(ctx, i, sprite, 0, value);
+                } else if buildings::slot_training(ctx, owner(ctx)) as u8 != 0 {
+                    set_slot(ctx, i, sprite, 0, 0);
+                } else {
+                    units::records::stat_words_out(ctx, item, p0, p1, p2);
+                    let metal = ctx.rd16(p2);
+                    let ok = can_afford(ctx, p0, p1, metal, owner(ctx));
+                    set_slot(ctx, i, sprite, ok as u16, 0);
+                }
+            }
+            0x7 => {
+                let sprite = base + 0x29e2;
+                let busy =
+                    kind == 1 && units::kind(ctx, id).0 & 0xff == 0xe && units::ops::byte_da(ctx, id) & 0xff == 0;
+                set_slot(ctx, i, sprite, !busy as u16, 0);
+            }
+            _ => {}
+        }
+        i += 1;
+        if i == 4 {
+            return;
+        }
+        index = index.wrapping_add(1);
+    }
+}
+
+/// [`stock::can_afford`] on the food and stone words at `p_food` and `p_stone`.
+fn can_afford(ctx: &mut Ctx, p_food: u32, p_stone: u32, metal: u16, owner: u8) -> bool {
+    let food = ctx.rd16(p_food);
+    let stone = ctx.rd16(p_stone);
+    stock::can_afford(ctx, food, stone, metal, owner)
 }
 
 /// Guest `0x417581`: in the top right corner of the view, one pair of marks tinted in each
