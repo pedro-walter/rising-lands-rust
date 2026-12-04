@@ -126,5 +126,7 @@ pub fn draw_panel_counters(ctx: &mut Ctx) {
     }
 }
 
+pub mod panels;
+
 #[cfg(test)]
 mod tests;

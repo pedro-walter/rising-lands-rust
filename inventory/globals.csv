@@ -381,3 +381,5 @@ addr,size,name,type,notes,source,refs
 0x496d04,40,glyph_width_fns,ptr[10],cdecl glyph width functions by text_script (only 6 and 9 set),P3-023,
 0x496cdc,40,glyph_draw_fns,ptr[10],cdecl double-byte glyph draw functions by text_script (only 6 and 9 set: 0x47cd76 0x47cebe),P3-024,
 0x4e17ac,1,info_panel_on,u8,0x417698 draws the info panel 0x4408b7 while set; only the game start (0x429278) writes it (to 0),P3-024,
+0x496ac4,2,gauge_building,u16,"building the panel progress gauge shows (0x401cc6); 0xffff: the viewing clan's slot building; role unverified",P3-025,
+0x497285,1,gauge_by_minimap,u8,"nonzero: the panel progress gauge (0x401cc6) is placed by the minimap position; role unverified",P3-025,

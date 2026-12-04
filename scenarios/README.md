@@ -39,6 +39,7 @@ alters the original's behaviour on purpose (a host fix); a port must never need 
 | `m01-resume` | 1154 | mission 1: debug-console `call`s: units of types 7, 6 and 4 spawned, the free-tile searches next to a unit (`0x44330c`, `0x44512e`), the nearest building searches (`0x4538fa`, `0x4539f3`), every case of the order resume (`0x45315f`), building 0 taken off the map (`0x41b78f`) |
 | `m01-way` | 1100 | mission 1: debug-console `call`s of the make-way check of a tile (`0x443470`): a clan 0 and a clan 1 unit spawned, the check on each one's tile, again at once, and on an empty tile |
 | `m01-panel` | 1100 | mission 1: the unit info panel (`0x4408b7`) for a spawned unit, drawn through debug-console `call`s, so its title goes through the filled glyph draw (`0x45b4fd`) |
+| `m01-marks` | 1055 | mission 1: building 0's marks drawn through debug-console `call`s: occupant and worker rows (`0x401729`, `0x40186c`), corner marks (`0x4022c8`), the rising scaffold (`0x402ee9`) at each level band, the work frames (`0x4024ac`, through `0x402738` and `0x402c98`) and the panel progress gauge (`0x401cc6`); each poke undone in its tick |
 
 Missions other than 1 are loaded by setting the campaign counter (`0x496fe4`) while the mission 1
 briefing shows; the game then loads that mission's map. `mp-2p-lan` (two headless peers on loopback) is

@@ -290,6 +290,7 @@ pub fn set_record_field(ctx: &mut Ctx, record: u32) {
     RECORD_FIELD.set(ctx, ctx.rd32(record.wrapping_add(4)));
 }
 
+pub mod decor;
 pub mod regions;
 pub mod tiles;
 

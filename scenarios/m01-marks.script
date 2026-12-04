@@ -1,0 +1,160 @@
+# Mission 1: the building marks no other scenario reaches, drawn for building 0 through
+# debug-console `call`s: its occupant and worker rows (0x401729, 0x40186c), the corner marks
+# (0x4022c8) for several kinds, the rising scaffold (0x402ee9) at levels below, at and above
+# 100 and at 200, with and without members (the list count poked to 0), the work frames
+# (0x4024ac) through 0x402738 and 0x402c98 for each frame set, and the panel progress gauge
+# (0x401cc6) for kinds 2, 5, 0xe and 0x14, beside the minimap and not. Each poke is undone in
+# the same tick (a building left of kind 9 hangs the game).
+args --skip-intro
+ticks 1055
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+1000t:dbg:call 401729 100 c0 0
+1001t:dbg:call 40186c 100 c0 0
+1002t:dbg:call 4022c8 0 100 c0 1c94
+1003t:dbg:poke 49a0d0 9 1
+1003t:dbg:call 4022c8 0 100 c0 1c94
+1003t:dbg:poke 49a0d0 2 1
+1004t:dbg:poke 49a0d0 12 1
+1004t:dbg:call 4022c8 0 100 c0 1c94
+1004t:dbg:poke 49a0d0 2 1
+1005t:dbg:poke 49a0d0 20 1
+1005t:dbg:call 4022c8 0 100 c0 1c94
+1005t:dbg:poke 49a0d0 2 1
+1006t:dbg:poke 49a0d0 21 1
+1006t:dbg:call 4022c8 0 100 c0 1c94
+1006t:dbg:poke 49a0d0 2 1
+1007t:dbg:poke 49a0d0 22 1
+1007t:dbg:call 4022c8 0 100 c0 1c94
+1007t:dbg:poke 49a0d0 2 1
+1008t:dbg:poke 49a14a 0 2
+1008t:dbg:call 402ee9 100 c0 3 0
+1008t:dbg:poke 49a14a 0 2
+1009t:dbg:poke 49a14a 150 2
+1009t:dbg:call 402ee9 100 c0 3 0
+1009t:dbg:poke 49a14a 0 2
+1010t:dbg:poke 49a14a 300 2
+1010t:dbg:call 402ee9 100 c0 3 0
+1010t:dbg:poke 49a14a 0 2
+1011t:dbg:poke 49a14a 450 2
+1011t:dbg:call 402ee9 100 c0 3 0
+1011t:dbg:poke 49a14a 0 2
+1012t:dbg:poke 49a14a 599 2
+1012t:dbg:call 402ee9 100 c0 3 0
+1012t:dbg:poke 49a14a 0 2
+1013t:dbg:poke 49a14a 600 2
+1013t:dbg:call 402ee9 100 c0 3 0
+1013t:dbg:poke 49a14a 0 2
+1014t:dbg:poke 49a14a 1300 2
+1014t:dbg:call 402ee9 100 c0 3 0
+1014t:dbg:poke 49a14a 0 2
+1015t:dbg:poke 49a14a 65000 2
+1015t:dbg:call 402ee9 100 c0 3 0
+1015t:dbg:poke 49a14a 0 2
+1016t:dbg:poke 49a0d4 0 2
+1016t:dbg:poke 49a14a 600 2
+1016t:dbg:call 402ee9 100 c0 3 0
+1016t:dbg:poke 49a14a 0 2
+1016t:dbg:poke 49a0d4 8 2
+1017t:dbg:poke 49a0d4 0 2
+1017t:dbg:poke 49a14a 450 2
+1017t:dbg:call 402ee9 100 c0 3 0
+1017t:dbg:poke 49a14a 0 2
+1017t:dbg:poke 49a0d4 8 2
+1018t:dbg:poke 49a143 11 1
+1018t:dbg:call 402738 100 c0 0
+1018t:dbg:poke 49a143 255 1
+1019t:dbg:poke 49a143 12 1
+1019t:dbg:call 402738 100 c0 0
+1019t:dbg:poke 49a143 255 1
+1020t:dbg:poke 49a143 13 1
+1020t:dbg:call 402738 100 c0 0
+1020t:dbg:poke 49a143 255 1
+1021t:dbg:poke 49a143 14 1
+1021t:dbg:call 402738 100 c0 0
+1021t:dbg:poke 49a143 255 1
+1022t:dbg:poke 49a143 15 1
+1022t:dbg:call 402738 100 c0 0
+1022t:dbg:poke 49a143 255 1
+1023t:dbg:poke 49a146 2 2
+1023t:dbg:poke 49a143 11 1
+1023t:dbg:call 402738 100 c0 0
+1023t:dbg:poke 49a143 255 1
+1023t:dbg:poke 49a146 0 2
+1024t:dbg:poke 49a146 2 2
+1024t:dbg:poke 49a143 11 1
+1024t:dbg:call 402c98 100 c0 0
+1024t:dbg:poke 49a143 255 1
+1024t:dbg:poke 49a146 0 2
+1025t:dbg:poke 49a146 2 2
+1025t:dbg:poke 49a143 12 1
+1025t:dbg:call 402c98 100 c0 0
+1025t:dbg:poke 49a143 255 1
+1025t:dbg:poke 49a146 0 2
+1026t:dbg:poke 49a146 2 2
+1026t:dbg:poke 49a143 13 1
+1026t:dbg:call 402c98 100 c0 0
+1026t:dbg:poke 49a143 255 1
+1026t:dbg:poke 49a146 0 2
+1027t:dbg:poke 49a146 2 2
+1027t:dbg:poke 49a143 14 1
+1027t:dbg:call 402c98 100 c0 0
+1027t:dbg:poke 49a143 255 1
+1027t:dbg:poke 49a146 0 2
+1028t:dbg:poke 49a146 2 2
+1028t:dbg:poke 49a143 15 1
+1028t:dbg:call 402c98 100 c0 0
+1028t:dbg:poke 49a143 255 1
+1028t:dbg:poke 49a146 0 2
+1029t:dbg:poke 496ac4 0 2
+1029t:dbg:poke 49a13c 1 1
+1029t:dbg:call 401cc6
+1029t:dbg:poke 49a13c 0 1
+1029t:dbg:poke 496ac4 65535 2
+1030t:dbg:poke 496ac4 0 2
+1030t:dbg:poke 49a13c 1 1
+1030t:dbg:poke 497285 0 1
+1030t:dbg:call 401cc6
+1030t:dbg:poke 497285 1 1
+1030t:dbg:poke 49a13c 0 1
+1030t:dbg:poke 496ac4 65535 2
+1031t:dbg:poke 496ac4 0 2
+1031t:dbg:poke 49a13c 1 1
+1031t:dbg:poke 49a0d0 5 1
+1031t:dbg:call 401cc6
+1031t:dbg:poke 49a0d0 2 1
+1031t:dbg:poke 49a13c 0 1
+1031t:dbg:poke 496ac4 65535 2
+1032t:dbg:poke 496ac4 0 2
+1032t:dbg:poke 49a13c 1 1
+1032t:dbg:poke 49a0d0 14 1
+1032t:dbg:poke 49a146 1 2
+1032t:dbg:call 401cc6
+1032t:dbg:poke 49a146 0 2
+1032t:dbg:poke 49a0d0 2 1
+1032t:dbg:poke 49a13c 0 1
+1032t:dbg:poke 496ac4 65535 2
+1033t:dbg:poke 496ac4 0 2
+1033t:dbg:poke 49a13c 1 1
+1033t:dbg:poke 49a0d0 20 1
+1033t:dbg:poke 49a1cc 1 1
+1033t:dbg:call 401cc6
+1033t:dbg:poke 49a1cc 0 1
+1033t:dbg:poke 49a0d0 2 1
+1033t:dbg:poke 49a13c 0 1
+1033t:dbg:poke 496ac4 65535 2
+1034t:dbg:poke 496ac4 0 2
+1034t:dbg:poke 49a13c 1 1
+1034t:dbg:poke 49a0d0 20 1
+1034t:dbg:poke 49a1cc 1 1
+1034t:dbg:poke 497285 0 1
+1034t:dbg:call 401cc6
+1034t:dbg:poke 497285 1 1
+1034t:dbg:poke 49a1cc 0 1
+1034t:dbg:poke 49a0d0 2 1
+1034t:dbg:poke 49a13c 0 1
+1034t:dbg:poke 496ac4 65535 2
