@@ -80,3 +80,100 @@ pub fn command_answer(ctx: &mut Ctx, unit: u32, facing: u32) -> (u32, u32) {
 pub fn command_answer_flag(ctx: &mut Ctx, unit: u32, facing: u32) -> (u32, u32) {
     answer(ctx, unit, facing, 1)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::port::testing::FlatBackend;
+
+    const UNITS: u32 = 0x0060_0000;
+
+    /// Unit 0 is the selected one (clan 0, kind `selected_kind`); unit 1 is `clan`/`kind` facing
+    /// 0, with the order word +0x7e equal to +8 unless `pending`.
+    fn setup(ctx: &mut Ctx, selected_kind: u8, clan: u8, kind: u8, pending: bool) {
+        UNITS_PTR.set(ctx, UNITS);
+        SELECTED_UNIT.set(ctx, 0);
+        COMMAND_FLAG.set(ctx, 0);
+        ctx.wr8(UNITS + 1, selected_kind);
+        let u = UNITS + 0x114;
+        ctx.wr8(u, clan);
+        ctx.wr8(u + 1, kind);
+        ctx.wr8(u + 0x90, 0);
+        ctx.wr16(u + 8, 0x0102);
+        ctx.wr16(u + 0x7e, if pending { 0x0304 } else { 0x0102 });
+    }
+
+    fn eax(ctx: &mut Ctx, facing: u32) -> u32 {
+        command_answer(ctx, 1, facing).0
+    }
+
+    #[test]
+    fn allied_with_a_pending_order_needs_a_close_facing() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx, 2, 0, 2, true);
+        assert_eq!(eax(&mut ctx, 0), 0x0102);
+        assert_eq!(command_answer_flag(&mut ctx, 1, 0).0, 0x0101);
+        // Two steps away (4 / 2) is not close.
+        assert_eq!(eax(&mut ctx, 4), 0x0100);
+        assert_eq!(eax(&mut ctx, 2), 0x0102);
+        // The turn wraps around: 0xe is 7 steps one way, 1 the other.
+        assert_eq!(eax(&mut ctx, 0xe), 0x0102);
+        assert_eq!(eax(&mut ctx, 8), 0x0100);
+        ctx.wr8(UNITS + 0x114 + 0x90, 0xf);
+        assert_eq!(eax(&mut ctx, 0), 0x0102);
+        assert_eq!(eax(&mut ctx, 8), 0x0100);
+    }
+
+    #[test]
+    fn allied_without_an_order_follows_the_command_flag() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx, 2, 0, 2, false);
+        assert_eq!(eax(&mut ctx, 0), 0);
+        COMMAND_FLAG.set(&mut ctx, 1);
+        assert_eq!(eax(&mut ctx, 0), 2);
+        assert_eq!(command_answer_flag(&mut ctx, 1, 0).0, 1);
+        // The edx half is the unit's word at +8 in its low half.
+        assert_eq!(command_answer(&mut ctx, 1, 0).1 & 0xffff, 0x0102);
+    }
+
+    #[test]
+    fn others_are_fixed_by_the_selected_type_or_need_an_order() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        // Selected type 0xc against a type class_c accepts.
+        setup(&mut ctx, 0xc, 1, 2, false);
+        assert_eq!(eax(&mut ctx, 0), 1);
+        assert_eq!(command_answer_flag(&mut ctx, 1, 0).0, 1);
+        // Not a type it accepts (3), no order: nothing; with an order and a close facing: answer.
+        setup(&mut ctx, 0xf, 1, 3, false);
+        assert_eq!(eax(&mut ctx, 0), 0);
+        setup(&mut ctx, 0xf, 1, 3, true);
+        assert_eq!(eax(&mut ctx, 0), 0x0102);
+        assert_eq!(eax(&mut ctx, 4), 0x0100);
+        // A selected unit of another type is not fixed.
+        setup(&mut ctx, 2, 1, 2, false);
+        assert_eq!(eax(&mut ctx, 0), 0);
+    }
+
+    #[test]
+    fn some_types_drop_the_pending_order() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        let u = UNITS + 0x114;
+        for (kind, state, offset) in [(0u8, 1u8, 0x8au32), (0x15, 1, 0x8a), (6, 0xf, 0x89), (7, 0xf, 0x89)] {
+            setup(&mut ctx, 2, 0, kind, true);
+            ctx.wr8(u + 2, state);
+            ctx.wr8(u + offset, 1);
+            // Order dropped: allied with no flag gives 0, edx is the probed byte.
+            assert_eq!(command_answer(&mut ctx, 1, 0), (0, 1), "kind {kind}");
+            // The second byte differs: the order stays and edx is that byte.
+            ctx.wr8(u + offset, 5);
+            assert_eq!(command_answer(&mut ctx, 1, 0), (0x0102, 5), "kind {kind}");
+            // The state byte differs: edx is the state byte.
+            ctx.wr8(u + 2, 9);
+            assert_eq!(command_answer(&mut ctx, 1, 0), (0x0102, 9), "kind {kind}");
+        }
+    }
+}

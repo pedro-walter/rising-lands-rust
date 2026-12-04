@@ -74,3 +74,69 @@ pub fn reset_all(ctx: &mut Ctx) {
     }
     roster::load_ini(ctx);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::port::testing::FlatBackend;
+
+    #[test]
+    fn reset_all_puts_every_table_in_its_unused_state() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        // Dirty what the reset touches.
+        for i in 0..4 * 22 {
+            BUILDING_COUNTS.set(&mut ctx, i, 9);
+        }
+        for id in [0, 1, Building::COUNT - 1] {
+            let a = Building::at(id).addr;
+            for off in (0..0x114).step_by(4) {
+                ctx.wr32(a + off, 0x5a5a_5a5a);
+            }
+        }
+        let list = BUILDING_TABLE_4DD6E8 + 0x8f0 + 0x68;
+        ctx.wr16(list, 7);
+        ctx.wr16(list + 6, 7);
+        ctx.wr8(list + 0x42, 7);
+        for clan in 0..4 {
+            let s = Storage::at(clan);
+            s.set_count(&mut ctx, 3);
+            s.set_capacity(&mut ctx, 5);
+            s.set_fill(&mut ctx, 6);
+            RESET_4DFB48.set(&mut ctx, clan, 1);
+            TYPE_18_COUNTS.set(&mut ctx, clan, 2);
+            UNAFFORDED_A.set(&mut ctx, clan, 3);
+            UNAFFORDED_B.set(&mut ctx, clan, 4);
+            PAID_WORDS.set(&mut ctx, clan, 5);
+        }
+
+        reset_all(&mut ctx);
+
+        assert!((0..4 * 22).all(|i| BUILDING_COUNTS.get(&ctx, i) == 0));
+        for id in [0, 1, Building::COUNT - 1] {
+            let a = Building::at(id).addr;
+            assert_eq!([ctx.rd8(a), ctx.rd8(a + 4), ctx.rd8(a + 8), ctx.rd8(a + 0x7b)], [0xff; 4], "building {id}");
+            assert_eq!([ctx.rd16(a + 2), ctx.rd16(a + 0x78), ctx.rd16(a + 0x86), ctx.rd16(a + 0xc8)], [0xffff; 4]);
+            assert_eq!(ctx.rd16(a + 0x84), 200);
+            assert_eq!([ctx.rd8(a + 0x8a), ctx.rd8(a + 0x8b), ctx.rd8(a + 0x90)], [1; 3]);
+            assert_eq!(ctx.rd32(a + 0x100), 0xffff_ffff);
+            assert_eq!([ctx.rd32(a + 0x8c), ctx.rd32(a + 0x108), ctx.rd32(a + 0x110)], [0; 3]);
+            assert_eq!([ctx.rd16(a + 0xa), ctx.rd16(a + 0x7e), ctx.rd16(a + 0xc2)], [0; 3]);
+        }
+        assert_eq!([ctx.rd16(list), ctx.rd16(list + 6), ctx.rd8(list + 0x42) as u16], [0; 3]);
+        for clan in 0..4 {
+            let s = Storage::at(clan);
+            assert_eq!((s.count(&ctx), s.capacity(&ctx), s.fill(&ctx)), (0, 100, 0));
+            assert_eq!(
+                [
+                    RESET_4DFB48.get(&ctx, clan),
+                    TYPE_18_COUNTS.get(&ctx, clan),
+                    UNAFFORDED_A.get(&ctx, clan),
+                    UNAFFORDED_B.get(&ctx, clan)
+                ],
+                [0; 4]
+            );
+            assert_eq!(PAID_WORDS.get(&ctx, clan), 0);
+        }
+    }
+}

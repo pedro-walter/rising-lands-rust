@@ -20,3 +20,71 @@ fn set_entry_byte_picks_the_table() {
     set_entry_byte(&mut ctx, 0, 2, 0, 1);
     assert_eq!(ClanEntry::at(0).bb(&ctx), 0);
 }
+
+#[test]
+fn entry_field_reads_each_field() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    let e = clan_entry(2, 7);
+    e.set_w0(&mut ctx, 0x1111);
+    e.set_bb(&mut ctx, 0x22);
+    e.set_b2(&mut ctx, 0x33);
+    e.set_w4(&mut ctx, 0x4444);
+    e.set_b6(&mut ctx, 0x55);
+    e.set_w8(&mut ctx, 0x6666);
+    e.set_ba(&mut ctx, 0x77);
+    e.set_bc(&mut ctx, 0x88);
+    e.set_be(&mut ctx, 0x99);
+    e.set_b11(&mut ctx, 0xaa);
+    e.set_bf(&mut ctx, 0xbb);
+    e.set_b10(&mut ctx, 0xcc);
+    let high = (2u32 * 0x1d4) & 0xffff_0000;
+    let want = [0x1111, 0x22, 0x33, 0x4444, 0x55, 0x6666, 0x77, 0x88, 0, 0x99, 0xaa, 0xbb, 0xcc];
+    for (field, v) in want.iter().enumerate() {
+        let got = entry_field(&mut ctx, 2, field as u8, 7, 0xdead_beef);
+        if field == 8 {
+            assert_eq!(got, 0xdead_beef, "field 8 reads nothing");
+        } else {
+            assert_eq!(got, high | v, "field {field}");
+        }
+    }
+    assert_eq!(entry_field(&mut ctx, 2, 13, 7, 0x1234), 0x1234);
+    // Clans 4 and 0xc8 have no entries.
+    assert_eq!(entry_field(&mut ctx, 4, 0, 7, 0x1234), 0);
+    assert_eq!(entry_field(&mut ctx, 0xc8, 1, 7, 0x1234), 0);
+    // A large clan number keeps its table offset in the upper half.
+    assert_eq!(entry_field(&mut ctx, 0xff, 8, 0, 9), 9);
+}
+
+#[test]
+fn reset_entries_zeroes_all_but_three_fields() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    for clan in 0..4 {
+        for idx in 0..CLAN_ENTRIES {
+            let e = clan_entry(clan, idx);
+            e.set_w0(&mut ctx, 1);
+            e.set_b2(&mut ctx, 2);
+            e.set_w4(&mut ctx, 3);
+            e.set_b6(&mut ctx, 4);
+            e.set_w8(&mut ctx, 5);
+            e.set_ba(&mut ctx, 6);
+            e.set_bb(&mut ctx, 7);
+            e.set_bc(&mut ctx, 8);
+            e.set_bd(&mut ctx, 9);
+            e.set_be(&mut ctx, 10);
+            e.set_bf(&mut ctx, 11);
+            e.set_b10(&mut ctx, 12);
+            e.set_b11(&mut ctx, 13);
+        }
+    }
+    reset_entries(&mut ctx);
+    for clan in 0..4 {
+        for idx in 0..CLAN_ENTRIES {
+            let e = clan_entry(clan, idx);
+            assert_eq!([e.w0(&ctx), e.w4(&ctx), e.w8(&ctx)], [0, 0, 0], "clan {clan} idx {idx}");
+            assert_eq!([e.b2(&ctx), e.b6(&ctx), e.ba(&ctx), e.bb(&ctx), e.bc(&ctx), e.bd(&ctx), e.be(&ctx)], [0; 7]);
+            assert_eq!([e.bf(&ctx), e.b10(&ctx), e.b11(&ctx)], [11, 12, 13]);
+        }
+    }
+}

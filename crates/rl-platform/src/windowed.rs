@@ -2,7 +2,8 @@
 //! through wgpu, or softbuffer when no adapter is found (or `RL_RENDER=cpu`).
 //!
 //! This is glue around the tested pieces ([`crate::present`], [`crate::keymap`], [`crate::gpu`],
-//! [`InputTracker`], [`TickPacer::run_due`]); it needs a display, so it has no unit tests.
+//! [`InputTracker`], [`TickPacer::run_due`]). Opening the window and presenting need a display, so
+//! the unit tests cover only the event and tick handling, which work without one.
 
 use crate::gpu::GpuPresenter;
 use crate::headless::HeadlessResult;
@@ -64,6 +65,15 @@ struct Applied {
     cursor_hidden: bool,
 }
 
+/// What [`Handler::pending_changes`] found to apply to the OS window.
+#[derive(Default, Debug, PartialEq)]
+struct Changes {
+    title: Option<String>,
+    fullscreen: Option<bool>,
+    grab: Option<bool>,
+    cursor_hidden: Option<bool>,
+}
+
 struct Handler<'a, A: App> {
     app: &'a mut A,
     cfg: WindowConfig,
@@ -83,6 +93,31 @@ struct Handler<'a, A: App> {
     occluded: bool,
     closing: bool,
     error: Option<String>,
+}
+
+impl<'a, A: App> Handler<'a, A> {
+    fn new(app: &'a mut A, cfg: WindowConfig, max_ticks: Option<u64>, win: Window) -> Handler<'a, A> {
+        Handler {
+            app,
+            cfg,
+            max_ticks,
+            win,
+            tracker: InputTracker::default(),
+            pacer: TickPacer::new(Instant::now()),
+            res: HeadlessResult::default(),
+            start: Instant::now(),
+            window: None,
+            presenter: None,
+            applied: Applied::default(),
+            vp: Rect::default(),
+            src_size: (800, 600),
+            mouse: (0, 0),
+            ime_composing: false,
+            occluded: false,
+            closing: false,
+            error: None,
+        }
+    }
 }
 
 impl<A: App> Handler<'_, A> {
@@ -114,26 +149,123 @@ impl<A: App> Handler<'_, A> {
         Ok(())
     }
 
+    /// Applies one window event to the input state (everything but the OS calls).
+    fn on_event(&mut self, event: WindowEvent) {
+        let at = self.start.elapsed();
+        match event {
+            WindowEvent::CloseRequested => {
+                self.tracker.push_quit();
+                self.closing = true;
+            }
+            WindowEvent::Resized(size) => {
+                if let Some(Presenter::Gpu(p)) = &mut self.presenter {
+                    p.resize(size.width, size.height);
+                }
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+            }
+            WindowEvent::Occluded(occluded) => {
+                self.occluded = occluded;
+                if let (false, Some(w)) = (occluded, &self.window) {
+                    w.request_redraw();
+                }
+            }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => self.win.set_scale_factor(scale_factor),
+            WindowEvent::Focused(true) => self.tracker.push_focus_gained(),
+            WindowEvent::KeyboardInput { event, .. } => {
+                let down = event.state == ElementState::Pressed;
+                self.on_key(event.physical_key, down, event.repeat, event.text.as_deref());
+            }
+            WindowEvent::Ime(Ime::Preedit(text, _)) => self.ime_composing = !text.is_empty(),
+            WindowEvent::Ime(Ime::Commit(text)) => {
+                self.ime_composing = false;
+                self.tracker.push_text(&printable(&text));
+            }
+            WindowEvent::Ime(Ime::Disabled) => self.ime_composing = false,
+            WindowEvent::CursorMoved { position, .. } => {
+                self.mouse = self.game_point(position.x, position.y);
+                self.tracker.push_mouse_move(self.mouse.0, self.mouse.1);
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let button = match button {
+                    winit::event::MouseButton::Left => MouseButton::Left,
+                    winit::event::MouseButton::Right => MouseButton::Right,
+                    winit::event::MouseButton::Middle => MouseButton::Middle,
+                    _ => return,
+                };
+                let (x, y) = self.mouse;
+                self.tracker.push_mouse_button(button, state == ElementState::Pressed, x, y, at, false);
+            }
+            WindowEvent::MouseWheel { delta, .. } => match delta {
+                MouseScrollDelta::LineDelta(x, y) => self.tracker.push_wheel(x, y),
+                MouseScrollDelta::PixelDelta(p) => {
+                    self.tracker.push_wheel((p.x / PIXELS_PER_LINE) as f32, (p.y / PIXELS_PER_LINE) as f32)
+                }
+            },
+            WindowEvent::RedrawRequested => self.present(),
+            _ => {}
+        }
+    }
+
+    fn on_key(&mut self, physical: PhysicalKey, down: bool, repeat: bool, text: Option<&str>) {
+        if let PhysicalKey::Code(code) = physical
+            && let Some(key) = key_from_winit(code)
+        {
+            self.tracker.push_key(key, down, repeat);
+        }
+        // While an input method composes, its result arrives as `Ime::Commit` instead.
+        if down
+            && !self.ime_composing
+            && let Some(text) = text
+        {
+            self.tracker.push_text(&printable(text));
+        }
+    }
+
     fn game_point(&self, x: f64, y: f64) -> (i32, i32) {
         window_to_game(x, y, self.vp, self.src_size.0, self.src_size.1)
     }
 
-    fn sync_window(&mut self) {
-        let Some(window) = &self.window else { return };
+    /// The window changes the app asked for since the last call; records them as applied.
+    fn pending_changes(&mut self) -> Changes {
+        let mut c = Changes::default();
         if self.win.title() != self.applied.title {
-            window.set_title(self.win.title());
             self.applied.title = self.win.title().to_owned();
+            c.title = Some(self.applied.title.clone());
         }
         if self.win.is_fullscreen() != self.applied.fullscreen {
             self.applied.fullscreen = self.win.is_fullscreen();
-            let mode = self.applied.fullscreen.then(|| Fullscreen::Borderless(window.current_monitor()));
-            window.set_fullscreen(mode);
+            c.fullscreen = Some(self.applied.fullscreen);
         }
         if self.win.is_grabbed() != self.applied.grab {
             self.applied.grab = self.win.is_grabbed();
+            c.grab = Some(self.applied.grab);
+        }
+        if self.win.is_cursor_hidden() != self.applied.cursor_hidden {
+            self.applied.cursor_hidden = self.win.is_cursor_hidden();
+            c.cursor_hidden = Some(self.applied.cursor_hidden);
+        }
+        c
+    }
+
+    fn sync_window(&mut self) {
+        if self.window.is_none() {
+            return;
+        }
+        let changes = self.pending_changes();
+        let Some(window) = &self.window else { return };
+        if let Some(title) = changes.title {
+            window.set_title(&title);
+        }
+        if let Some(fullscreen) = changes.fullscreen {
+            let mode = fullscreen.then(|| Fullscreen::Borderless(window.current_monitor()));
+            window.set_fullscreen(mode);
+        }
+        if let Some(grab) = changes.grab {
             // Only `Confined`: `Locked` (the only mode on macOS) stops `CursorMoved`, freezing the
             // game's mouse.
-            let r = if self.applied.grab {
+            let r = if grab {
                 window.set_cursor_grab(CursorGrabMode::Confined)
             } else {
                 window.set_cursor_grab(CursorGrabMode::None)
@@ -142,9 +274,8 @@ impl<A: App> Handler<'_, A> {
                 eprintln!("warning: cursor grab: {e}");
             }
         }
-        if self.win.is_cursor_hidden() != self.applied.cursor_hidden {
-            self.applied.cursor_hidden = self.win.is_cursor_hidden();
-            window.set_cursor_visible(!self.applied.cursor_hidden);
+        if let Some(hidden) = changes.cursor_hidden {
+            window.set_cursor_visible(!hidden);
         }
     }
 
@@ -205,96 +336,46 @@ impl<A: App> ApplicationHandler for Handler<'_, A> {
     }
 
     fn window_event(&mut self, _el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        let at = self.start.elapsed();
-        match event {
-            WindowEvent::CloseRequested => {
-                self.tracker.push_quit();
-                self.closing = true;
-            }
-            WindowEvent::Resized(size) => {
-                if let Some(Presenter::Gpu(p)) = &mut self.presenter {
-                    p.resize(size.width, size.height);
-                }
-                if let Some(w) = &self.window {
-                    w.request_redraw();
-                }
-            }
-            WindowEvent::Occluded(occluded) => {
-                self.occluded = occluded;
-                if let (false, Some(w)) = (occluded, &self.window) {
-                    w.request_redraw();
-                }
-            }
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => self.win.set_scale_factor(scale_factor),
-            WindowEvent::Focused(true) => self.tracker.push_focus_gained(),
-            WindowEvent::KeyboardInput { event, .. } => {
-                let down = event.state == ElementState::Pressed;
-                if let PhysicalKey::Code(code) = event.physical_key
-                    && let Some(key) = key_from_winit(code)
-                {
-                    self.tracker.push_key(key, down, event.repeat);
-                }
-                // While an input method composes, its result arrives as `Ime::Commit` instead.
-                if down
-                    && !self.ime_composing
-                    && let Some(text) = &event.text
-                {
-                    self.tracker.push_text(&printable(text));
-                }
-            }
-            WindowEvent::Ime(Ime::Preedit(text, _)) => self.ime_composing = !text.is_empty(),
-            WindowEvent::Ime(Ime::Commit(text)) => {
-                self.ime_composing = false;
-                self.tracker.push_text(&printable(&text));
-            }
-            WindowEvent::Ime(Ime::Disabled) => self.ime_composing = false,
-            WindowEvent::CursorMoved { position, .. } => {
-                self.mouse = self.game_point(position.x, position.y);
-                self.tracker.push_mouse_move(self.mouse.0, self.mouse.1);
-            }
-            WindowEvent::MouseInput { state, button, .. } => {
-                let button = match button {
-                    winit::event::MouseButton::Left => MouseButton::Left,
-                    winit::event::MouseButton::Right => MouseButton::Right,
-                    winit::event::MouseButton::Middle => MouseButton::Middle,
-                    _ => return,
-                };
-                let (x, y) = self.mouse;
-                self.tracker.push_mouse_button(button, state == ElementState::Pressed, x, y, at, false);
-            }
-            WindowEvent::MouseWheel { delta, .. } => match delta {
-                MouseScrollDelta::LineDelta(x, y) => self.tracker.push_wheel(x, y),
-                MouseScrollDelta::PixelDelta(p) => {
-                    self.tracker.push_wheel((p.x / PIXELS_PER_LINE) as f32, (p.y / PIXELS_PER_LINE) as f32)
-                }
-            },
-            WindowEvent::RedrawRequested => self.present(),
-            _ => {}
-        }
+        self.on_event(event);
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         if self.window.is_none() {
             return;
         }
+        match self.advance(Instant::now) {
+            Advance::Exit => el.exit(),
+            Advance::WaitUntil(t) => el.set_control_flow(ControlFlow::WaitUntil(t)),
+        }
+    }
+}
+
+/// What the event loop should do after [`Handler::advance`].
+#[derive(Debug, PartialEq)]
+enum Advance {
+    Exit,
+    WaitUntil(Instant),
+}
+
+impl<A: App> Handler<'_, A> {
+    /// Runs the ticks that are due at `clock`'s time.
+    fn advance(&mut self, clock: impl FnMut() -> Instant) -> Advance {
         // A close request gets one tick (with `Input::quit_requested`) and then ends the loop.
         if self.closing {
             self.tick();
-            el.exit();
-            return;
+            return Advance::Exit;
         }
         // Several ticks may run here (when presenting waits for vsync, or after a stall); each
         // requests a redraw, and winit merges them into one present. Input events queued before
         // this wakeup reach the first of them only.
         let interval = self.win.tick_interval();
         let mut pacer = self.pacer.clone();
-        let keep = pacer.run_due(Instant::now, interval, MAX_CATCH_UP_TICKS, CATCH_UP_BUDGET, || self.tick());
+        let keep = pacer.run_due(clock, interval, MAX_CATCH_UP_TICKS, CATCH_UP_BUDGET, || self.tick());
         self.pacer = pacer;
         if !keep {
-            el.exit();
-            return;
+            return Advance::Exit;
         }
-        el.set_control_flow(ControlFlow::WaitUntil(self.pacer.next_deadline()));
+        Advance::WaitUntil(self.pacer.next_deadline())
     }
 }
 
@@ -320,30 +401,253 @@ pub fn run_windowed(
         }
         dev
     });
-    let mut handler = Handler {
-        app,
-        cfg,
-        max_ticks,
-        win,
-        tracker: InputTracker::default(),
-        pacer: TickPacer::new(Instant::now()),
-        res: HeadlessResult::default(),
-        start: Instant::now(),
-        window: None,
-        presenter: None,
-        applied: Applied::default(),
-        vp: Rect::default(),
-        src_size: (800, 600),
-        mouse: (0, 0),
-        ime_composing: false,
-        occluded: false,
-        closing: false,
-        error: None,
-    };
+    let mut handler = Handler::new(app, cfg, max_ticks, win);
     event_loop.run_app(&mut handler).map_err(|e| e.to_string())?;
     if let Some(e) = handler.error.take() {
         return Err(e);
     }
     drop(device);
     Ok(handler.res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frame::Frame;
+    use crate::input::Input;
+    use winit::dpi::PhysicalPosition;
+    use winit::event::{DeviceId, TouchPhase};
+
+    #[derive(Default)]
+    struct Counter {
+        ticks: u32,
+        keep: bool,
+        texts: Vec<String>,
+        last: Option<Input>,
+    }
+
+    impl App for Counter {
+        fn tick(&mut self, input: &Input, _win: &mut Window) -> bool {
+            self.ticks += 1;
+            self.texts.push(input.text.clone());
+            self.last = Some(input.clone());
+            self.keep
+        }
+        fn frame(&mut self) -> Option<Frame<'_>> {
+            None
+        }
+    }
+
+    fn handler(app: &mut Counter, max_ticks: Option<u64>) -> Handler<'_, Counter> {
+        Handler::new(app, WindowConfig::default(), max_ticks, Window::new("test", 30.0))
+    }
+
+    fn dev() -> DeviceId {
+        DeviceId::dummy()
+    }
+
+    #[test]
+    fn tick_runs_the_app_and_ends_on_quit_or_the_tick_limit() {
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, Some(2));
+        assert!(h.tick());
+        assert!(!h.tick(), "the second tick reaches max_ticks");
+        assert_eq!(h.res.ticks, 2);
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        assert!(h.tick());
+        h.win.request_quit();
+        assert!(!h.tick());
+        let mut app = Counter { keep: false, ..Default::default() };
+        assert!(!handler(&mut app, None).tick());
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        h.tracker.push_quit();
+        assert!(!h.tick());
+        assert!(app.last.unwrap().quit_requested);
+    }
+
+    #[test]
+    fn close_request_gets_a_quit_tick() {
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        h.on_event(WindowEvent::CloseRequested);
+        assert!(h.closing);
+        assert!(!h.tick());
+    }
+
+    #[test]
+    fn text_focus_and_ime_events_reach_the_tracker() {
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        h.on_event(WindowEvent::Focused(true));
+        h.on_event(WindowEvent::Focused(false));
+        h.on_event(WindowEvent::Ime(Ime::Preedit("ka".into(), None)));
+        assert!(h.ime_composing);
+        h.on_event(WindowEvent::Ime(Ime::Commit("ab\u{7}c".into())));
+        assert!(!h.ime_composing);
+        h.on_event(WindowEvent::Ime(Ime::Preedit("x".into(), None)));
+        h.on_event(WindowEvent::Ime(Ime::Disabled));
+        assert!(!h.ime_composing);
+        h.on_event(WindowEvent::Ime(Ime::Preedit(String::new(), None)));
+        assert!(!h.ime_composing);
+        h.on_event(WindowEvent::Ime(Ime::Enabled));
+        h.tick();
+        let input = app.last.unwrap();
+        assert!(input.focus_gained);
+        assert_eq!(input.text, "abc", "control characters are dropped");
+    }
+
+    #[test]
+    fn pointer_events_map_through_the_viewport() {
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        // A 320x200 source shown at 2x with a 10 pixel border on the left and top.
+        h.src_size = (320, 200);
+        h.tracker.set_screen_size(320, 200);
+        h.vp = Rect { x: 10, y: 10, w: 640, h: 400 };
+        assert_eq!(h.game_point(110.0, 210.0), (50, 100));
+        h.on_event(WindowEvent::CursorMoved { device_id: dev(), position: PhysicalPosition::new(110.0, 210.0) });
+        assert_eq!(h.mouse, (50, 100));
+        for (button, index) in [
+            (winit::event::MouseButton::Left, 0),
+            (winit::event::MouseButton::Right, 1),
+            (winit::event::MouseButton::Middle, 2),
+        ] {
+            h.on_event(WindowEvent::MouseInput { device_id: dev(), state: ElementState::Pressed, button });
+            h.tick();
+            assert!(app_buttons(&h)[index], "button {index}");
+            h.on_event(WindowEvent::MouseInput { device_id: dev(), state: ElementState::Released, button });
+            h.tick();
+            assert!(!app_buttons(&h)[index]);
+        }
+        // Other buttons are ignored.
+        h.on_event(WindowEvent::MouseInput {
+            device_id: dev(),
+            state: ElementState::Pressed,
+            button: winit::event::MouseButton::Back,
+        });
+        h.tick();
+        assert_eq!(app_buttons(&h), [false; 3]);
+        assert!(h.app.last.as_ref().unwrap().mouse_events.is_empty());
+        assert_eq!(h.app.last.as_ref().unwrap().mouse, (50, 100));
+    }
+
+    fn app_buttons(h: &Handler<'_, Counter>) -> [bool; 3] {
+        // The tick latches a short click, so the pressed state is seen on the tick it happened.
+        h.app.last.as_ref().unwrap().mouse_buttons
+    }
+
+    #[test]
+    fn wheel_events_are_in_lines() {
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        h.on_event(WindowEvent::MouseWheel {
+            device_id: dev(),
+            delta: MouseScrollDelta::LineDelta(1.0, -2.0),
+            phase: TouchPhase::Moved,
+        });
+        h.on_event(WindowEvent::MouseWheel {
+            device_id: dev(),
+            delta: MouseScrollDelta::PixelDelta(PhysicalPosition::new(40.0, 80.0)),
+            phase: TouchPhase::Moved,
+        });
+        h.tick();
+        assert_eq!(app.last.unwrap().wheel, (2.0, 0.0));
+    }
+
+    #[test]
+    fn window_state_events_without_a_window_are_harmless() {
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        h.on_event(WindowEvent::Resized(PhysicalSize::new(640, 480)));
+        h.on_event(WindowEvent::Occluded(true));
+        assert!(h.occluded);
+        h.on_event(WindowEvent::Occluded(false));
+        assert!(!h.occluded);
+        h.on_event(WindowEvent::RedrawRequested);
+        h.on_event(WindowEvent::Destroyed);
+        h.sync_window();
+        h.present();
+        assert_eq!((h.res.frames_rendered, h.res.ticks), (0, 0));
+    }
+
+    #[test]
+    fn pending_changes_are_reported_once() {
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        assert_eq!(h.pending_changes(), Changes { title: Some("test".into()), ..Default::default() });
+        assert_eq!(h.pending_changes(), Changes::default());
+        h.win.set_title("other");
+        h.win.set_fullscreen(true);
+        h.win.set_grab(true);
+        h.win.set_cursor_hidden(true);
+        let want = Changes {
+            title: Some("other".into()),
+            fullscreen: Some(true),
+            grab: Some(true),
+            cursor_hidden: Some(true),
+        };
+        assert_eq!(h.pending_changes(), want);
+        assert_eq!(h.pending_changes(), Changes::default());
+        h.win.set_fullscreen(false);
+        h.win.set_grab(false);
+        h.win.set_cursor_hidden(false);
+        let back = Changes { fullscreen: Some(false), grab: Some(false), cursor_hidden: Some(false), title: None };
+        assert_eq!(h.pending_changes(), back);
+    }
+
+    #[test]
+    fn keys_and_typed_text() {
+        use winit::keyboard::KeyCode;
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        h.on_key(PhysicalKey::Code(KeyCode::KeyA), true, false, Some("a"));
+        h.on_key(PhysicalKey::Code(KeyCode::KeyA), false, false, None);
+        // A key with no mapping still types its text; an unidentified one does too.
+        h.on_key(PhysicalKey::Unidentified(winit::keyboard::NativeKeyCode::Unidentified), true, false, Some("é"));
+        // Text is ignored on release and while an input method composes.
+        h.on_key(PhysicalKey::Code(KeyCode::KeyB), false, false, Some("b"));
+        h.ime_composing = true;
+        h.on_key(PhysicalKey::Code(KeyCode::KeyC), true, true, Some("c"));
+        h.tick();
+        let input = app.last.unwrap();
+        assert_eq!(input.text, "aé");
+        let downs: Vec<_> = input.key_events.iter().map(|e| (e.key, e.down, e.repeat)).collect();
+        assert_eq!(downs.len(), 4);
+        assert_eq!(downs[0], (key_from_winit(KeyCode::KeyA), true, false));
+        assert_eq!(downs[3], (key_from_winit(KeyCode::KeyC), true, true));
+    }
+
+    #[test]
+    fn advance_runs_due_ticks_and_schedules_the_next_wakeup() {
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        let t0 = h.pacer.next_deadline();
+        let interval = h.win.tick_interval();
+        // Nothing is due before the first deadline.
+        let early = t0 - interval;
+        assert_eq!(h.advance(|| early), Advance::WaitUntil(h.pacer.next_deadline()));
+        assert_eq!(h.res.ticks, 0);
+        // Two intervals later, two ticks have run.
+        let later = t0 + interval;
+        let Advance::WaitUntil(next) = h.advance(|| later) else { panic!("expected a wait") };
+        assert_eq!(h.res.ticks, 2);
+        assert!(next > later);
+        // The tick limit ends the loop.
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, Some(1));
+        let t0 = h.pacer.next_deadline();
+        assert_eq!(h.advance(|| t0), Advance::Exit);
+    }
+
+    #[test]
+    fn advance_gives_a_closing_window_one_last_tick() {
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        h.on_event(WindowEvent::CloseRequested);
+        assert_eq!(h.advance(Instant::now), Advance::Exit);
+        assert_eq!(h.res.ticks, 1);
+        assert!(app.last.unwrap().quit_requested);
+    }
 }

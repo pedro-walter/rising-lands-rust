@@ -207,4 +207,78 @@ mod tests {
         assert_eq!(ring_search(&mut ctx, 0x0505, 0x0505, 1), Some(0x0505));
         assert_eq!(ring_search(&mut ctx, 0x0505, 0x0510, 1), None);
     }
+
+    /// Runs the request for unit 0 with mask 1 and returns EAX.
+    fn request(ctx: &mut Ctx, start: u32, dest: u16) -> u32 {
+        request_route(ctx, start, dest, 0, 1, 0x65_0000, 2, 3)
+    }
+
+    #[test]
+    fn standable_target_is_used_as_is() {
+        let mut backend = FlatBackend::default();
+        let mut ctx = backend.ctx();
+        blocked_map(&mut ctx, &[0x0505, 0x0f0f]);
+        ctx.wr8(SPAWN_TEST.addr, 1);
+        ctx.wr16(0x65_0000, 9);
+        ctx.wr8(UNITS_PTR.get(&ctx), 2);
+        let eax = request(&mut ctx, 0xabcd_0f0f, 0x0505);
+        assert_eq!(eax, 0xabcd_0f01);
+        assert_eq!((ROUTE_START.get(&ctx), ROUTE_DEST.get(&ctx)), (0x0f0f, 0x0505));
+        assert_eq!((ROUTE_RESULT.get(&ctx), ROUTE_DONE.get(&ctx), ROUTE_TARGET.get(&ctx)), (1, 0, 0xffff));
+        assert_eq!(ctx.rd16(0x65_0000), 0, "the result count is cleared");
+        assert_eq!((SELECTED_UNIT.get(&ctx), PATH_MASK.get(&ctx), PATH_FOOTPRINT.get(&ctx)), (0, 1, 1));
+        assert_eq!(
+            (SELECTION_FLAG_A.get(&ctx), SELECTION_FLAG_B.get(&ctx), SELECTION_VALUE.get(&ctx)),
+            (1, 0, 0x65_0000)
+        );
+        assert_eq!((NO_UNIT_TARGET.get(&ctx), NO_BUILDING_TARGET.get(&ctx), ROUTE_CLAN.get(&ctx)), (2, 3, 2));
+    }
+
+    #[test]
+    fn blocked_target_heads_for_the_ring() {
+        let mut backend = FlatBackend::default();
+        let mut ctx = backend.ctx();
+        blocked_map(&mut ctx, &[0x0404, 0x0f0f]);
+        ctx.wr8(SPAWN_TEST.addr, 1);
+        assert_eq!(request(&mut ctx, 0x0f0f, 0x0505), 0x0f01);
+        assert_eq!((ROUTE_TARGET.get(&ctx), ROUTE_DEST.get(&ctx), ROUTE_RESULT.get(&ctx)), (0x0404, 0x0404, 2));
+        assert_eq!(ROUTE_DONE.get(&ctx), 0);
+    }
+
+    #[test]
+    fn target_that_is_the_start_finishes_at_once() {
+        let mut backend = FlatBackend::default();
+        let mut ctx = backend.ctx();
+        blocked_map(&mut ctx, &[0x0505]);
+        ctx.wr8(SPAWN_TEST.addr, 1);
+        assert_eq!(request(&mut ctx, 0x1234_0505, 0x0505), 0x1234_0101);
+        assert_eq!((ROUTE_DONE.get(&ctx), SELECTION_FLAG_B.get(&ctx), ROUTE_RESULT.get(&ctx)), (1, 1, 1));
+    }
+
+    #[test]
+    fn different_occupants_fail_with_result_7() {
+        let mut backend = FlatBackend::default();
+        let mut ctx = backend.ctx();
+        blocked_map(&mut ctx, &[0x0505, 0x0f0f]);
+        ctx.wr8(SPAWN_TEST.addr, 1);
+        let occupant = TILE_OCCUPANT_PTR.get(&ctx);
+        ctx.wr16(occupant + 0x0f0f * 2, 1);
+        ctx.wr16(occupant + 0x0505 * 2, 2);
+        assert_eq!(request(&mut ctx, 0x0f0f, 0x0505) & 0xff, 0);
+        assert_eq!((ROUTE_RESULT.get(&ctx), ROUTE_DONE.get(&ctx)), (7, 1));
+    }
+
+    #[test]
+    fn no_tile_at_all_fails_with_result_6() {
+        let mut backend = FlatBackend::default();
+        let mut ctx = backend.ctx();
+        blocked_map(&mut ctx, &[]);
+        // A 256 by 256 map lets the "no tile" marker 0xffff pass the bounds test of the occupant
+        // comparison, so the failure is the missing tile.
+        MAP_WIDTH.set(&mut ctx, 256);
+        MAP_HEIGHT.set(&mut ctx, 256);
+        ctx.wr8(SPAWN_TEST.addr, 1);
+        assert_eq!(request(&mut ctx, 0x5050, 0x0505), 0xff00);
+        assert_eq!((ROUTE_RESULT.get(&ctx), ROUTE_DONE.get(&ctx), ROUTE_TARGET.get(&ctx)), (6, 1, 0xffff));
+    }
 }

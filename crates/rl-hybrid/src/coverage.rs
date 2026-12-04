@@ -105,4 +105,51 @@ mod tests {
         drop(Coverage { out: PathBuf::new(), blocks: HashMap::new() });
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rl-coverage-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Runs `nop; nop; nop` at the start of `.text` once.
+    fn run_nops(uc: &mut Uc) {
+        uc.mem_write(TEXT.0 as u64, &[0x90, 0x90, 0x90]).unwrap();
+        uc.emu_start(TEXT.0 as u64, TEXT.0 as u64 + 3, 0, 0).unwrap();
+    }
+
+    #[test]
+    fn install_counts_executed_blocks_and_finish_writes_them() {
+        let dir = temp_dir("install");
+        let out = dir.join("sub").join("cov.csv");
+        let mut uc = crate::machine::testing::bare_uc();
+        install(&mut uc, out.clone()).unwrap();
+        run_nops(&mut uc);
+        run_nops(&mut uc);
+        let (size, count) = uc.get_data().coverage.as_ref().unwrap().blocks[&TEXT.0];
+        assert_eq!((size, count), (3, 2));
+        finish(&uc);
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "block,size,count\n0x401000,3,2\n");
+        drop(uc);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn write_errors_are_reported_not_fatal() {
+        let dir = temp_dir("errors");
+        // The parent of the output is a regular file, so the directory cannot be created.
+        let file = dir.join("file");
+        std::fs::write(&file, b"x").unwrap();
+        let mut uc = crate::machine::testing::bare_uc();
+        install(&mut uc, file.join("cov.csv")).unwrap();
+        run_nops(&mut uc);
+        assert!(uc.get_data().coverage.as_ref().unwrap().write().is_err());
+        finish(&uc);
+        // The drop of the machine tries again and reports the same error.
+        drop(uc);
+        // Without a coverage, finish does nothing.
+        let uc = crate::machine::testing::bare_uc();
+        finish(&uc);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

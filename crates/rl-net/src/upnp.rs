@@ -59,12 +59,8 @@ pub fn map_port(port: u16, local_ip: IpAddr) -> Option<Mapping> {
         let mut buf = [0u8; 2048];
         while let Ok((n, _)) = sock.recv_from(&mut buf) {
             let text = String::from_utf8_lossy(&buf[..n]).into_owned();
-            if let Some(l) = text.lines().find_map(|l| {
-                l.strip_prefix("LOCATION:")
-                    .or_else(|| l.strip_prefix("Location:"))
-                    .or_else(|| l.strip_prefix("location:"))
-            }) {
-                location = Some(l.trim().to_string());
+            if let Some(l) = ssdp_location(&text) {
+                location = Some(l);
                 break;
             }
         }
@@ -72,7 +68,20 @@ pub fn map_port(port: u16, local_ip: IpAddr) -> Option<Mapping> {
             break;
         }
     }
-    let location = location?;
+    map_location(&location?, port, local_ip)
+}
+
+/// The `LOCATION` header of an SSDP reply.
+fn ssdp_location(text: &str) -> Option<String> {
+    text.lines()
+        .find_map(|l| {
+            l.strip_prefix("LOCATION:").or_else(|| l.strip_prefix("Location:")).or_else(|| l.strip_prefix("location:"))
+        })
+        .map(|l| l.trim().to_string())
+}
+
+/// Reads the device description at `location` and maps `port` through its connection service.
+fn map_location(location: &str, port: u16, local_ip: IpAddr) -> Option<Mapping> {
     let rest = location.strip_prefix("http://")?;
     let (host, path) = rest.split_once('/').map_or((rest, "/".to_string()), |(h, p)| (h, format!("/{p}")));
     let desc = http(host, &format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"))?;
@@ -179,5 +188,80 @@ mod tests {
     #[test]
     fn http_reports_unreachable_hosts_as_none() {
         assert!(http("not a host", "GET / HTTP/1.1\r\n\r\n").is_none());
+    }
+
+    const IP_SERVICE: &str = "urn:schemas-upnp-org:service:WANIPConnection:1";
+
+    fn description(service: &str, control: &str) -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\n\r\n<root><service><serviceType>{service}</serviceType><controlURL>{control}</controlURL></service></root>"
+        )
+    }
+
+    const OK: &str = "HTTP/1.1 200 OK\r\n\r\n";
+    const LOCAL: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20));
+
+    #[test]
+    fn ssdp_location_accepts_the_usual_spellings() {
+        for name in ["LOCATION", "Location", "location"] {
+            let text = format!("HTTP/1.1 200 OK\r\nST: x\r\n{name}: http://192.168.1.1:5000/d.xml \r\n\r\n");
+            assert_eq!(ssdp_location(&text).as_deref(), Some("http://192.168.1.1:5000/d.xml"), "{name}");
+        }
+        assert_eq!(ssdp_location("HTTP/1.1 200 OK\r\nST: x\r\n\r\n"), None);
+    }
+
+    #[test]
+    fn map_location_adds_the_mapping_and_reads_the_external_ip() {
+        let (host, h) = fake_router(vec![
+            description(IP_SERVICE, "ctl/ip"),
+            OK.into(),
+            format!("{OK}<NewExternalIPAddress>8.8.4.4</NewExternalIPAddress>"),
+        ]);
+        let m = map_location(&format!("http://{host}/desc.xml"), 47624, LOCAL).unwrap();
+        assert_eq!((m.external_ip.as_deref(), m.port), (Some("8.8.4.4"), 47624));
+        assert_eq!((m.control_path.as_str(), m.service.as_str()), ("/ctl/ip", IP_SERVICE));
+        let seen = h.join().unwrap();
+        assert!(seen[0].starts_with("GET /desc.xml HTTP/1.1"));
+        assert!(seen[1].starts_with("POST /ctl/ip HTTP/1.1"));
+        assert!(seen[1].contains("AddPortMapping"));
+        assert!(seen[1].contains("<NewInternalClient>192.168.1.20</NewInternalClient>"));
+        assert!(seen[1].contains("<NewExternalPort>47624</NewExternalPort>"));
+        assert!(seen[2].contains("GetExternalIPAddress"));
+    }
+
+    #[test]
+    fn map_location_works_without_an_external_ip_and_with_a_path_less_url() {
+        let (host, h) = fake_router(vec![
+            description("urn:schemas-upnp-org:service:WANPPPConnection:1", "/ppp"),
+            OK.into(),
+            "HTTP/1.1 500 Error\r\n\r\n".into(),
+        ]);
+        let m = map_location(&format!("http://{host}"), 1000, LOCAL).unwrap();
+        assert_eq!(m.external_ip, None);
+        assert_eq!(m.service, "urn:schemas-upnp-org:service:WANPPPConnection:1");
+        assert!(h.join().unwrap()[0].starts_with("GET / HTTP/1.1"));
+    }
+
+    #[test]
+    fn map_location_gives_up_on_bad_answers() {
+        // Not an http URL.
+        assert!(map_location("ftp://x/d.xml", 1, LOCAL).is_none());
+        // No supported service.
+        let (host, h) = fake_router(vec![description("urn:other:1", "/c")]);
+        assert!(map_location(&format!("http://{host}/d"), 1, LOCAL).is_none());
+        h.join().unwrap();
+        // A service without a control URL.
+        let (host, h) = fake_router(vec![format!("{OK}<serviceType>{IP_SERVICE}</serviceType>")]);
+        assert!(map_location(&format!("http://{host}/d"), 1, LOCAL).is_none());
+        h.join().unwrap();
+        // The router refuses the mapping.
+        let (host, h) = fake_router(vec![description(IP_SERVICE, "/c"), "HTTP/1.1 500 Error\r\n\r\n".into()]);
+        assert!(map_location(&format!("http://{host}/d"), 1, LOCAL).is_none());
+        h.join().unwrap();
+        // Nothing to talk to.
+        let dead = TcpListener::bind("127.0.0.1:0").unwrap();
+        let host = dead.local_addr().unwrap().to_string();
+        drop(dead);
+        assert!(map_location(&format!("http://{host}/d"), 1, LOCAL).is_none());
     }
 }
