@@ -855,3 +855,18 @@ mod tests;
 
 #[cfg(test)]
 mod helper_tests;
+
+/// Guest `0x45d864`: the first active building slot whose kind (`kind`, AL) and owner (`owner`,
+/// DL) match, or 0xffff when there is none. Slots are searched from 0.
+#[port(0x45d864, abi = "eax=kind:u8, edx=owner:u8 -> eax", check = 0x4396_eacd, clobbers = "edx, eflags")]
+pub fn find_kind_owner(ctx: &mut Ctx, kind: u8, owner: u8) -> u32 {
+    for id in 0..1000u32 {
+        if is_active(ctx, id as u16) != 0 {
+            let b = Building::at(id);
+            if b.kind(ctx) == kind && b.owner(ctx) == owner {
+                return id;
+            }
+        }
+    }
+    0xffff
+}

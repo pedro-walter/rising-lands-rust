@@ -113,5 +113,16 @@ pub fn move_cursor(ctx: &mut Ctx, delta: u8) {
     }
 }
 
+/// Guest `0x45ec9f`: when the selection byte is set, sets word `+0xc` of the record block at
+/// `RECORD_PTRS[index]` to 1 and sends that block with [`send`] (id 0, size 0x10). `index` is AL.
+#[port(0x45ec9f, abi = "eax=index:u8", check = 0xddbb_ed35, clobbers = "eax, eflags")]
+pub fn send_record_flag(ctx: &mut Ctx, index: u8) {
+    if crate::misc::selection(ctx) != 0 {
+        let record = ctx.rd32(crate::layout::sprites::RECORD_PTRS + index as u32 * 4);
+        ctx.wr32(record + 0xc, 1);
+        send(ctx, 0, record, 0x10);
+    }
+}
+
 #[cfg(test)]
 mod tests;

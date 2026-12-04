@@ -704,14 +704,14 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x45c1c8,game,660,0x45b4f6-0x45b4fd 0x45c1c8-0x45c455,105,1,0,0x45f814,,0,,"ebx, ecx -> eax",0,edx ebx ecx,no-known-caller,0x49a018 0x49a01a 0x49a01c 0x49a01e 0x49a020 0x49a022 0x4e17a0 0x4e24c0 0x508f6c 0x508f70,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x45c455,game,731,0x45c455-0x45c72a 0x45cd8b-0x45cd91,108,1,24,0x45f850,,0,,"ebx, ecx, stack0 -> ecx",4,eax edx ebx,,0x49a018 0x49a01a 0x49a01c 0x49a01e 0x49a020 0x49a022 0x4e17a0 0x4e24c8 0x508f6c 0x508f70,,sprites,verified,P3-024,sprite_draw_tinted,sprites::runs::draw_tinted,clipped run-length sprite drawn through a tint table; returns ECX
 0x45c72a,game,79,0x45c72a-0x45c779,31,0,1,,,0,,"eax, edx",0,eax edx,,0x4e17a0,,,verified,P3-005,screen_put_tile,sprites::put_tile,copies a 32x32 block (33-byte source rows) to the screen
-0x45c779,game,134,0x45c779-0x45c7ff,31,1,2,0x45f7ba,,0,,"eax, edx",0,eax edx,,0x508f6c,,,wip,P3-027,,,
+0x45c779,game,134,0x45c779-0x45c7ff,31,1,2,0x45f7ba,,0,,"eax, edx",0,eax edx,,0x508f6c,,,ported,P3-027,sprites_draw_rle_rows,sprites::draw_rle_rows,
 0x45c7ff,game,163,0x45c7ff-0x45c8a2,49,0,2,,,0,,"eax, edx",0,eax edx,,0x508f6c,,,verified,P3-005,sprite_draw_into,sprites::draw_into,draws one sprite into the pixel data of another
 0x45c8a2,game,61,0x45c8a2-0x45c8df,24,0,2,,,0,,"eax, edx",0,eax edx,,0x508f6c,,,verified,P3-005,sprite_copy_pixels,sprites::copy_pixels,copies 0x420 pixel bytes between sprites
 0x45c8df,game,51,0x45c8df-0x45c912,15,1,0,0x45f7f6,,0,,-> eax,0,,no-known-caller,0x49a018 0x49a01a 0x4e17a0 0x508f70,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x45c912,game,443,0x45c912-0x45cacd,64,3,7,0x48c3b0,,0,,"eax, edx, ebx, ecx, stack0, stack1",8,eax edx ebx ecx,,0x49a018 0x49a01a 0x49a01c 0x49a01e 0x49a020 0x49a022 0x4e17a0 0x508f70,,,wip,P3-027,,,
-0x45cacd,game,366,0x45cac7-0x45cc35,51,3,14,0x48c3b0,,0,,"edx, ebx, ecx, stack0, stack1",8,eax edx ebx ecx,,0x49a018 0x49a01a 0x49a01c 0x49a01e 0x49a020 0x49a022 0x4e17a0 0x508f70,,,wip,P3-027,,,
-0x45cc35,game,348,0x45cc35-0x45cd91,49,1,3,0x45f7ba,,0,,"eax, edx, ebx, ecx, stack0",4,eax edx ebx ecx,,0x49a018 0x49a01a 0x49a01c 0x49a01e 0x49a020 0x49a022 0x4e17a0 0x508f70,,,wip,P3-027,,,
-0x45cd91,game,349,0x45cd88-0x45cee5,49,1,3,0x45f832,,0,,"eax, edx, ebx, ecx, stack0",4,eax edx ebx ecx,,0x49a018 0x49a01a 0x49a01c 0x49a01e 0x49a020 0x49a022 0x4e17a0 0x508f70,,,wip,P3-027,,,
+0x45c912,game,443,0x45c912-0x45cacd,64,3,7,0x48c3b0,,0,,"eax, edx, ebx, ecx, stack0, stack1",8,eax edx ebx ecx,,0x49a018 0x49a01a 0x49a01c 0x49a01e 0x49a020 0x49a022 0x4e17a0 0x508f70,,,ported,P3-027,sprites_outline_rect,sprites::outline_rect,
+0x45cacd,game,366,0x45cac7-0x45cc35,51,3,14,0x48c3b0,,0,,"edx, ebx, ecx, stack0, stack1",8,eax edx ebx ecx,,0x49a018 0x49a01a 0x49a01c 0x49a01e 0x49a020 0x49a022 0x4e17a0 0x508f70,,,ported,P3-027,sprites_fill_span_bytes,sprites::fill_span_bytes,
+0x45cc35,game,348,0x45cc35-0x45cd91,49,1,3,0x45f7ba,,0,,"eax, edx, ebx, ecx, stack0",4,eax edx ebx ecx,,0x49a018 0x49a01a 0x49a01c 0x49a01e 0x49a020 0x49a022 0x4e17a0 0x508f70,,,ported,P3-027,sprites_fill_span_clipped,sprites::fill_span_clipped,
+0x45cd91,game,349,0x45cd88-0x45cee5,49,1,3,0x45f832,,0,,"eax, edx, ebx, ecx, stack0",4,eax edx ebx ecx,,0x49a018 0x49a01a 0x49a01c 0x49a01e 0x49a020 0x49a022 0x4e17a0 0x508f70,,,ported,P3-027,sprites_fill_span_clipped_d,sprites::fill_span_clipped_d,
 0x45cee8,game,6,0x45cee8-0x45ceee,7,0,0,,,0,,-> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x45ceee,game,272,0x45ceee-0x45cffe,46,11,1,0x48c41c,,0,GetPrivateProfileStringA,eax,0,eax,import,0x4948b8 0x4948b9 0x4948c1 0x496d34 0x4e2070 0x509194 0x5231b0,0x4e2070,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x45cffe,game,23,0x45cffe-0x45d015,15,12,0,0x45ceee,,0,,-> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -731,7 +731,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x45d753,game,124,0x45d753-0x45d7cf,36,2,0,0x41aace 0x467670,,0,,"eax, edx -> eax",0,edx,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x45d7cf,game,126,0x45d78f-0x45d80d,36,2,0,0x4410d2 0x467670,,0,,"eax, edx -> eax",0,edx,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x45d80d,game,87,0x45d80d-0x45d864,34,2,0,0x41a4c4 0x41a735,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x49a0cc,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x45d864,game,72,0x45d864-0x45d8ac,28,1,1,0x41a735,,0,,"eax, edx -> eax",0,edx,,0x49a0cc 0x49a0d0,,,wip,P3-027,,,
+0x45d864,game,72,0x45d864-0x45d8ac,28,1,1,0x41a735,,0,,"eax, edx -> eax",0,edx,,0x49a0cc 0x49a0d0,,,ported,P3-027,buildings_find_kind_owner,buildings::find_kind_owner,unverified: no fixture (not called in the standard scenarios)
 0x45d8ac,game,95,0x45d32e-0x45d332 0x45d8ac-0x45d907,35,1,0,0x442025 0x442045 0x443dad,,0,,eax -> eax,0,,no-known-caller,0x4e23f4,0x4e23f4,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x45d907,game,59,0x45d907-0x45d942,28,1,0,0x442045 0x443dad,,0,,-> eax,0,,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x45d942,game,117,0x45d942-0x45d9b7,38,1,0,0x41a08c 0x41a4f4 0x41a735,,0,,eax -> eax,0,,no-known-caller,0x49a071,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
@@ -749,7 +749,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x45e90b,game,65,0x45e887-0x45e88f 0x45e90b-0x45e944,17,2,0,0x41a4b6 0x41a4f4 0x41c734 0x45dbd0,,0,,-> eax,0,,no-known-caller,0x508041,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x45e944,game,309,0x45e944-0x45ea79,56,2,1,0x41a4b6 0x41a4f4 0x41c734 0x4474f3 0x45dbd0 0x45e902 0x4721a8 0x4721ce,,0,,-,0,eax,,0x4e2410 0x4e2412 0x4e2414 0x508041,0x496d48 0x4e05a2 0x4e2410 0x4e2412 0x4e2414,,todo,,,,
 0x45ea7c,game,547,0x45ea7c-0x45ec9f,107,23,1,0x42c3b0 0x467ea6 0x467ecb 0x4682bb 0x46cda9 0x46ce8c 0x46d70c 0x46d75b 0x46d7f2,,0,timeGetTime,"eax, edi",0,eax,import,0x4e2458 0x4e2468 0x4e247c 0x4e2484 0x4e24ac 0x4e3924 0x4e39a4,0x4e2468 0x4e247c 0x4e2484 0x4e24ac,,todo,,,,
-0x45ec9f,game,53,0x45ec9f-0x45ecd4,16,1,1,0x42c3b0 0x46d0e5,,0,,eax,0,eax,,0x4e2458,,,wip,P3-027,,,
+0x45ec9f,game,53,0x45ec9f-0x45ecd4,16,1,1,0x42c3b0 0x46d0e5,,0,,eax,0,eax,,0x4e2458,,,ported,P3-027,multiplayer_send_record_flag,multiplayer::send_record_flag,
 0x45ecd4,game,74,0x45ecd4-0x45ed1e,18,0,6,,,0,,"eax, edx, ebx, ecx, stack0, stack1",8,eax edx ebx,,0x4e2458,,,verified,P3-005,misc_set_record,misc::small::set_record,stores five words in an indexed record
 0x45edc0,game,1387,0x45edc0-0x45f32b,175,23,1,0x41a4b6 0x41a860 0x41b663 0x41b673 0x41dde0 0x41eddf 0x422d9f 0x4242cc 0x4266e1 0x4283e2 0x444533 0x4611e5 0x461bea 0x461ce5 0x4622a9 0x46249d 0x462c65 0x462d89 0x4637e0 0x4663d6 0x4682bb 0x46d927 0x47268b 0x4726f7 0x472769 0x47312c 0x473194 0x473212 0x473290 0x473324 0x4733b8 0x47348a 0x4737e9 0x473a07 0x473bbc 0x473cc5 0x473d2c 0x473dbf 0x473e6e 0x473f4b 0x474067 0x4740c2 0x4741cd 0x4742dc,,0,,eax,0,eax,,0x4e2458 0x508041,,,todo,,,,
 0x45f32b,game,39,0x45f32b-0x45f352,17,1,1,0x467ea6,,0,,-,0,eax,,,0x4e2454 0x4e2468,,ported,P3-HL-S12,sprites_alloc_record_ptrs,sprites::alloc_record_ptrs,difftest passes (9 fixtures); lockstep coverage not run
@@ -761,8 +761,8 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x45f5ac,game,50,0x45f5ac-0x45f5de,16,0,1,,,0,,"eax, edx, ebx",0,eax edx,,0x4e24e1,0x4e24e1 0x4e24e4 0x4e24e5 0x4e24e6,,verified,P3-005,misc_log_append,misc::small::log_append,appends a three-byte entry to a log
 0x45f5de,game,58,0x45f5de-0x45f618,20,0,0,,,0,,eax -> eax,0,,no-known-caller,0x4e24e1 0x4e24e4 0x4e24e5,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x45f618,game,201,0x45f618-0x45f6e1,32,1,1,0x43ee31,,0,,-,0,eax,,0x4e24b0 0x4e24e1 0x4e24e4 0x4e24e5,,,todo,,,,
-0x45f6e1,game,127,0x45f6e1-0x45f760,21,1,1,0x467ea6,,0,,-,0,eax,,,0x4e24b0 0x4e24b4 0x4e24b8 0x4e24bc 0x4e24c0 0x4e24c4 0x4e24c8,,wip,P3-027,,,
-0x45f760,game,90,0x45f760-0x45f7ba,21,1,1,0x467ecb,,0,,-,0,eax,,0x4e24b0 0x4e24b4 0x4e24b8 0x4e24bc 0x4e24c0 0x4e24c4 0x4e24c8,,,wip,P3-027,,,
+0x45f6e1,game,127,0x45f6e1-0x45f760,21,1,1,0x467ea6,,0,,-,0,eax,,,0x4e24b0 0x4e24b4 0x4e24b8 0x4e24bc 0x4e24c0 0x4e24c4 0x4e24c8,,ported,P3-027,sprites_alloc_remap_tables,sprites::alloc_remap_tables,
+0x45f760,game,90,0x45f760-0x45f7ba,21,1,1,0x467ecb,,0,,-,0,eax,,0x4e24b0 0x4e24b4 0x4e24b8 0x4e24bc 0x4e24c0 0x4e24c4 0x4e24c8,,,ported,P3-027,sprites_free_remap_tables,sprites::free_remap_tables,unverified: no fixture (not called in the standard scenarios)
 0x45f7ba,game,33,0x45f6de-0x45f6e1 0x45f7ba-0x45f7d8,13,0,3,,,0,,"eax, edx",0,eax edx,,0x4e24b4,,,verified,P3-005,screen_remap_a,sprites::remap_a,maps bytes through colour table A
 0x45f7d8,game,33,0x45f6de-0x45f6e1 0x45f7d8-0x45f7f6,13,0,1,,,0,,"eax, edx",0,eax edx,,0x4e24b8,,,ported,P3-005,screen_remap_b,sprites::remap_b,maps bytes through colour table B; unverified: no scenario calls it (unit-tested only)
 0x45f7f6,game,33,0x45f6de-0x45f6e1 0x45f7f6-0x45f814,13,0,2,,,0,,"eax, edx",0,eax edx,,0x4e24bc,,,verified,P3-005,screen_remap_c,sprites::remap_c,maps bytes through colour table C
@@ -770,11 +770,11 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x45f832,game,33,0x45f6de-0x45f6e1 0x45f832-0x45f850,13,0,2,,,0,,"eax, edx",0,eax edx,,0x4e24c4,,,verified,P3-005,screen_remap_d,sprites::remap_d,maps bytes through colour table D
 0x45f850,game,33,0x45f850-0x45f871,19,0,1,,,0,,"eax, edx, ebx, ecx",0,eax edx ebx ecx,,0x4e24c8,,,verified,P3-006,sprites_remap_copy,sprites::remap_copy,copies bytes through one of the five tint tables
 0x45f871,game,207,0x45f871-0x45f940,46,1,0,0x4795af,,0,,"eax, edx -> eax",0,edx,no-known-caller,0x4e24e1 0x4e24e4 0x4e24e5,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x45f940,game,444,0x45f940-0x45fafc,77,1,1,0x4795af,,0,,"eax, edx",0,eax edx,,0x4e24b4 0x4e24e1 0x4e24e4 0x4e24e5,,,wip,P3-027,,,
-0x45fafc,game,437,0x45faf0-0x45fca5,81,1,1,0x4795af,,0,,"eax, edx",0,eax edx,,0x4e24b8 0x4e24e1 0x4e24e4 0x4e24e5,,,wip,P3-027,,,
-0x45fca5,game,314,0x45fca5-0x45fddf,65,1,1,0x4795af,,0,,eax,0,eax,,0x4e24bc 0x4e24e1 0x4e24e4 0x4e24e5,,,wip,P3-027,,,
+0x45f940,game,444,0x45f940-0x45fafc,77,1,1,0x4795af,,0,,"eax, edx",0,eax edx,,0x4e24b4 0x4e24e1 0x4e24e4 0x4e24e5,,,ported,P3-027,sprites_scaled_remap_a,sprites::scaled_remap_a,
+0x45fafc,game,437,0x45faf0-0x45fca5,81,1,1,0x4795af,,0,,"eax, edx",0,eax edx,,0x4e24b8 0x4e24e1 0x4e24e4 0x4e24e5,,,ported,P3-027,sprites_divided_remap_b,sprites::divided_remap_b,
+0x45fca5,game,314,0x45fca5-0x45fddf,65,1,1,0x4795af,,0,,eax,0,eax,,0x4e24bc 0x4e24e1 0x4e24e4 0x4e24e5,,,ported,P3-027,sprites_nearest_grey_map,sprites::nearest_grey_map,
 0x45fddf,game,88,0x45fdd9-0x45fe31,18,0,1,,,0,,eax,0,eax,,0x4e24c4,,,verified,P3-006,sprites_build_remap_d,sprites::build_remap_d,fills remap table D from the brightness of a palette
-0x45fe31,game,317,0x45fdd2-0x45fddf 0x45fe31-0x45ff61,59,1,1,0x4795af,,0,,eax,0,eax,,0x4e24c0 0x4e24e1 0x4e24e4 0x4e24e5,,,wip,P3-027,,,
+0x45fe31,game,317,0x45fdd2-0x45fddf 0x45fe31-0x45ff61,59,1,1,0x4795af,,0,,eax,0,eax,,0x4e24c0 0x4e24e1 0x4e24e4 0x4e24e5,,,ported,P3-027,sprites_nearest_inverse_map,sprites::nearest_inverse_map,
 0x45ff61,game,224,0x45fdd9-0x45fddf 0x45ff61-0x46003b,40,0,1,,,0,,-,0,eax,,0x496d4c 0x4e24c8 0x4e24cc 0x4e24d0 0x4e24d4 0x4e24d8,0x4e24dc,,verified,P3-006,sprites_init_tint_tables,sprites::init_tint_tables,sets up the five identity tint tables and their tint entries
 0x46003b,game,22,0x46003b-0x460051,12,0,3,,,0,,eax -> eax,0,,,0x4e24dc,,,verified,P3-006,sprites_tint_colour,sprites::tint_colour,tint colour of a table (0x1e for 0xc8)
 0x460054,game,24,0x460054-0x46006c,8,0,0,,,0,UnregisterClassA,"edx, ecx, stack0 -> eax",0,edx ecx,import no-known-caller unbalanced-ret,0x4948d8 0x4e27e4 0x5232dc,,,retired,,,,"fragment (P2-02: shared code reached only by jumps, part of its callers)"
