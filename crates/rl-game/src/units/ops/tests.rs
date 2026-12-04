@@ -184,3 +184,18 @@ fn near_tile_checks_the_nine_tiles_on_the_map() {
     assert_eq!(near_tile_reg(&mut ctx, 3, 0x0000) & 0xff, 1);
     assert_eq!(near_tile_reg(&mut ctx, 3, 0x0202), 0);
 }
+
+#[test]
+fn start_theft_sets_the_target_and_deselects() {
+    let mut b = FlatBackend::default();
+    setup(&mut b);
+    let mut ctx = b.ctx();
+    let r = put(&mut ctx, 4, 0x12, 0x0505);
+    ctx.wr8(r + 2, 7);
+    ctx.wr8(r + 0x88, 9);
+    SELECTED_UNIT.set(&mut ctx, 4);
+    start_theft(&mut ctx, 4, 3, 2);
+    assert_eq!(ctx.rd8(r + 2), 0x17);
+    assert_eq!((ctx.rd16(r + 0xc4), ctx.rd16(r + 0xc0), ctx.rd8(r + 0x88)), (2, 3, 0));
+    assert_eq!(SELECTED_UNIT.get(&ctx), 0xffff);
+}

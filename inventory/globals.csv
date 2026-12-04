@@ -212,6 +212,7 @@ addr,size,name,type,notes,source,refs
 0x507e7c,424,session_block,u32[0x6a],block copied out by 0x46cda9,P3-007,
 0x508004,32,remote_ids,u32[8],remote player ids,P3-007,
 0x508024,32,remote_handles,u32[8],handle per remote player id,P3-007,
+0x508041,1,list_owner,u8,"clan whose unit lists count for 0x440c5d (inside the remote_handles range); role unverified",P3-020,
 0x5080f0,4,projectiles_ptr,ptr,"-> table of 100 moving records of 0x38 bytes (walk to a target tile, animation counter); roles unverified",P3-007,
 0x4990bc,4,crt_heap_first,ptr,"first miniheap of the near heap (list in address order, +4 prev, +8 next)",crt/heap.rs,
 0x4990c0,4,crt_heap_rover,ptr,miniheap malloc starts its search at,crt/heap.rs,

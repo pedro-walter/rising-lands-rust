@@ -2,6 +2,8 @@
 //! numbers; the roles are inferred from the callers where the docs say nothing.
 
 use crate::diplomacy;
+use crate::layout::map::{VIEW_H, VIEW_W, VIEW_X, VIEW_Y};
+use crate::layout::units::LIST_OWNER;
 use crate::layout::units::{
     GROUP_TABLE, KIND_PAIR_FLAGS, SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, UNITS_PTR, Unit,
 };
@@ -334,6 +336,99 @@ pub fn start_state_14(ctx: &mut Ctx, slot: u16, building: u16) {
     ctx.wr16(r + 0xb2, c);
     ctx.wr16(r + 0xc0, building);
     set_tile_7e_and_deselect(ctx, slot, c);
+}
+
+/// Guest `0x4456c9`: sends unit `slot` to steal `kind` from building `building`
+/// (`docs/re/THIEF.md`): an active unit goes into state 0x17 and is deselected; then +0xc4 (a
+/// word) takes `kind`, +0xc0 the building, +0x7e the building's occupied centre
+/// ([`crate::buildings::area::occupied_centre`]), the unit is deselected and +0x88 cleared.
+#[port(
+    0x4456c9,
+    abi = "eax=slot:u16, ebx=building:u16, ecx=kind:u8",
+    check = 0xec4c_20a4,
+    clobbers = "eax, edx, ebx, ecx, eflags"
+)]
+pub fn start_theft(ctx: &mut Ctx, slot: u16, building: u16, kind: u8) {
+    let r = rec(ctx, slot);
+    if is_active(ctx, slot) {
+        ctx.wr8(r + 2, 0x17);
+        deselect_if_selected(ctx, slot);
+    }
+    ctx.wr16(r + 0xc4, kind as u16);
+    ctx.wr16(r + 0xc0, building);
+    let c = crate::buildings::area::occupied_centre(ctx, building) as u16;
+    set_tile_7e_and_deselect(ctx, slot, c);
+}
+
+/// Guest `0x440c5d`: a loudness for unit `slot` from its squared distance to the centre of the
+/// view: 0x100 up to 0x91, 0xb4 up to 0x12c, 0x64 below 0x258, else 0; halved unless the unit is
+/// on a list for [`LIST_OWNER`] ([`crate::lists::unit_on_list_reg`]).
+#[port(0x440c5d, abi = "eax=slot:u16 -> eax", check = 0x0c62_7af7, clobbers = "eflags")]
+pub fn view_loudness(ctx: &mut Ctx, slot: u16) -> u32 {
+    let tile = ctx.rd16(rec(ctx, slot) + 8);
+    let (x, y) = (tile % 0x100, tile / 0x100);
+    let cx = (VIEW_W.get(ctx) / 2) as u32 + VIEW_X.get(ctx) as u32;
+    let cy = (VIEW_H.get(ctx) / 2) as u32 + VIEW_Y.get(ctx) as u32;
+    let d = crate::misc::util::dist_sq(ctx, cx as u16, cy as u16, x, y) as i32;
+    let mut v = if d <= 0x91 {
+        0x100
+    } else if d <= 0x12c {
+        0xb4
+    } else if d < 0x258 {
+        0x64
+    } else {
+        0
+    };
+    let owner = LIST_OWNER.get(ctx);
+    if crate::lists::unit_on_list_reg(ctx, owner, slot) as u8 == 0 {
+        v /= 2;
+    }
+    v
+}
+
+/// Guest `0x445b10`: sends unit `slot` into building `building`, by building type:
+/// * type 8 (unless the unit is of type 9) and type 0xe for unit types 0xb-0x11 when the
+///   building's state is not 4: aims the unit at the building's tile for it
+///   ([`crate::buildings::area::tile_sprite`], +0xb2 and +0x7e); next state 0x15 for type 8,
+///   0xd for type 0xe;
+/// * type 0x12 for a unit of type 0x10: aims it one past the building's occupied centre (+0xb2
+///   and +0x7e); next state 0xd;
+/// * otherwise only +0x7e takes the occupied centre; next state 0xd.
+///
+/// Each time it deselects the unit, clears +0x88 and stores the building at +0xc0; an active unit
+/// then takes the next state and is deselected again.
+#[port(0x445b10, abi = "eax=slot:u16, edx=building:u16", check = 0xb7cb_cbfe, clobbers = "eax, edx, eflags")]
+pub fn enter_building(ctx: &mut Ctx, slot: u16, building: u16) {
+    let bk = crate::buildings::kind(ctx, building) as u8;
+    let r = rec(ctx, slot);
+    let aim_at_sprite = |ctx: &mut Ctx| {
+        let t = crate::buildings::area::tile_sprite(ctx, building, slot) as u16;
+        ctx.wr16(r + 0xb2, t);
+        t
+    };
+    let next = if bk == 8 && ctx.rd8(r + 1) != 9 {
+        let t = aim_at_sprite(ctx);
+        set_tile_7e_and_deselect(ctx, slot, t);
+        0x15
+    } else if bk == 0xe && (0xb..=0x11).contains(&ctx.rd8(r + 1)) && crate::buildings::state(ctx, building) as u8 != 4 {
+        let t = aim_at_sprite(ctx);
+        set_tile_7e_and_deselect(ctx, slot, t);
+        0xd
+    } else if bk == 0x12 && ctx.rd8(r + 1) == 0x10 {
+        let c = crate::buildings::area::occupied_centre(ctx, building).wrapping_add(1) as u16;
+        ctx.wr16(r + 0xb2, c);
+        set_tile_7e_and_deselect(ctx, slot, c);
+        0xd
+    } else {
+        let c = crate::buildings::area::occupied_centre(ctx, building) as u16;
+        set_tile_7e_and_deselect(ctx, slot, c);
+        0xd
+    };
+    ctx.wr16(r + 0xc0, building);
+    if is_active(ctx, slot) {
+        ctx.wr8(r + 2, next);
+        deselect_if_selected(ctx, slot);
+    }
 }
 
 /// Guest `0x445f2d`: puts unit `slot` into state 0xd aimed at unit `target`: copies the target's

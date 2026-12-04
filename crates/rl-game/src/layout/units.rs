@@ -17,6 +17,10 @@ pub const SELECTION_FLAG_B: Global<u8> = Global::new(0x4e0f37);
 /// back), written by `0x42f214`; cleared together with [`SELECTED_UNIT`].
 pub const SELECTION_VALUE: Global<u32> = Global::new(0x4e0f3c);
 
+/// The clan whose unit lists count for [`crate::units::ops::view_loudness`] (`0x440c5d`); it lies
+/// inside the range given to `remote_handles`. Role *unverified*.
+pub const LIST_OWNER: Global<u8> = Global::new(0x508041);
+
 /// A byte of the unit command state, nonzero lets `0x42eba4` and `0x42ece0` answer a command for
 /// a unit that does not qualify otherwise (role *unverified*).
 pub const COMMAND_FLAG: Global<u8> = Global::new(0x4e1771);
