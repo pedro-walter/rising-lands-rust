@@ -340,3 +340,7 @@ addr,size,name,type,notes,source,refs
 0x4e1570,256,region_identity,u8[256],entry 0 is 0xff and the others hold their index; set by 0x42ee1c,P3-016,
 0x4e1670,256,region_ones,u8[256],filled with 1 by 0x42ee1c,P3-016,
 0x4e1771,1,command_flag,u8,"when set, 0x42eba4 and 0x42ece0 answer for an allied unit without a pending order (role unverified)",P3-016,
+0x4e0f42,1,path_mask,u8,terrain flag mask the line walker treats as blocking (role inferred),P3-017,
+0x4e0f48,1,path_footprint,u8,"walker footprint: 1 one tile, 2-3 a 2x2 block, else unchecked",P3-017,
+0x496308,0x40,facing_steps,8 x (i32 dx; i32 dy),step per facing 0-7 (overlaps neighbour_steps),P3-017,
+0x496388,0xc,facing_tables,3 x u8[4],facing by sign pair: both axes / dx 0 / dy 0 (0x496388 0x49638c 0x496390),P3-017,
