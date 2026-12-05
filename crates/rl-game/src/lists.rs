@@ -126,6 +126,7 @@ pub fn tag_listed_units(ctx: &mut Ctx, owner: u8, value: u8) {
 }
 
 pub mod scan;
+pub mod walk;
 
 #[cfg(test)]
 mod tests;

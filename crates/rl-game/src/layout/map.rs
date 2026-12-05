@@ -115,6 +115,9 @@ view! {
 pub const PLANE_PTRS: Array<u32> = Array::new(0x507d78, 16);
 /// Fog maps: [`PLANE_PTRS`] from entry 4.
 pub const FOG_MAPS: Array<u32> = Array::new(0x507d88, 12);
+/// Pointers to the per-tile watcher counts of each clan (`0x476968`, `0x476adc`): [`FOG_MAPS`]
+/// entries 4 on. Role inferred from those ports.
+pub const FOG_COUNTS: Array<u32> = Array::new(0x507d98, 8);
 /// One byte per terrain image index below 0x2be (`0x4765f4`): the value returned for tiles of
 /// that image. Role *unverified*.
 pub const TERRAIN_IMAGE_VALUE: Array<u8> = Array::new(0x509694, 0x2be);

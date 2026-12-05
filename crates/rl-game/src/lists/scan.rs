@@ -8,7 +8,7 @@ use crate::port::{Ctx, Mem, port};
 use crate::units::{self, kinds, ops, records, state};
 
 /// The unit slots of list `clan`, in order (the list is read as it stands when called).
-fn slots(ctx: &Ctx, clan: u8) -> Vec<u16> {
+pub(super) fn slots(ctx: &Ctx, clan: u8) -> Vec<u16> {
     let list = UnitList::at(clan as u32);
     (0..list.len(ctx)).map(|i| ctx.rd16(list.addr + 2 + i as u32 * 2)).collect()
 }

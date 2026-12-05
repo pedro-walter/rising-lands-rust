@@ -370,6 +370,8 @@ pub fn set_record_field(ctx: &mut Ctx, record: u32) {
 }
 
 pub mod decor;
+pub mod fog;
+pub mod footprint;
 pub mod regions;
 pub mod tiles;
 pub mod view;

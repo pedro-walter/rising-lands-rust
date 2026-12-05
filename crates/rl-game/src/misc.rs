@@ -138,3 +138,63 @@ mod small_tests;
 pub fn word_4e2f6c(ctx: &mut Ctx) -> u16 {
     WORD_4E2F6C.get(ctx)
 }
+
+/// Guest `0x474610`: reads the group grid from the open save file: a word count, then for each of
+/// the four clans `count` bytes into its row of the first set and `count` bytes into its row of
+/// the second set ([`GRID_8X5`], second set 0x14 bytes on). The count is read into the
+/// original's frame.
+#[port(0x474610, abi = "", check = 0x6611_713a, clobbers = "eax, eflags")]
+pub fn grid_load(ctx: &mut Ctx) {
+    ctx.with_stack(0x10, |ctx, esp| {
+        crate::savefile::read(ctx, esp, 2);
+        for clan in 0..4u32 {
+            let n = ctx.rd16(esp) as u32;
+            crate::savefile::read(ctx, GRID_8X5 + clan * 5, n);
+            let n = ctx.rd16(esp) as u32;
+            crate::savefile::read(ctx, GRID_8X5 + 0x14 + clan * 5, n);
+        }
+    });
+}
+
+/// Guest `0x47465f`: writes the group grid to the open save file: the word 5, then for each of the
+/// four clans its 5-byte row of the first set and of the second set ([`grid_load`]).
+#[port(0x47465f, abi = "", check = 0x6111_695b, clobbers = "eax, eflags")]
+pub fn grid_save(ctx: &mut Ctx) {
+    ctx.with_stack(0x10, |ctx, esp| {
+        ctx.wr32(esp, 5);
+        crate::savefile::write(ctx, esp, 2);
+        for clan in 0..4u32 {
+            let n = ctx.rd16(esp) as u32;
+            crate::savefile::write(ctx, GRID_8X5 + clan * 5, n);
+            let n = ctx.rd16(esp) as u32;
+            crate::savefile::write(ctx, GRID_8X5 + 0x14 + clan * 5, n);
+        }
+    });
+}
+
+/// Rebuilds the group record of unit type 4 of `clan` ([`crate::units::ops::group_record`]): reset
+/// to 5 slots, then every cell of the clan's grid row that is set adds an entry of kind 4 for its
+/// column.
+fn rebuild_groups(ctx: &mut Ctx, clan: u8) {
+    let list = crate::units::ops::group_record(ctx, clan, 4);
+    crate::groups::reset(ctx, list, 5);
+    for col in 0..5u32 {
+        if ctx.rd8(GRID_8X5 + clan as u32 * 5 + col) != 0 {
+            crate::groups::add(ctx, list, 4, col as u16);
+        }
+    }
+}
+
+/// Guest `0x474a38`: [`rebuild_groups`] for `clan`.
+#[port(0x474a38, abi = "eax=clan:u8", check = 0xce6b_79c6, clobbers = "eax, eflags")]
+pub fn groups_from_grid(ctx: &mut Ctx, clan: u8) {
+    rebuild_groups(ctx, clan);
+}
+
+/// Guest `0x474a95`: [`rebuild_groups`] for each of the four clans.
+#[port(0x474a95, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn groups_from_grid_all(ctx: &mut Ctx) {
+    for clan in 0..4u8 {
+        rebuild_groups(ctx, clan);
+    }
+}

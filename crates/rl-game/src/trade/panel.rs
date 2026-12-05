@@ -220,3 +220,25 @@ pub fn click(ctx: &mut Ctx, clan: u8) {
         util::set_slot(ctx, slot, 0, 0, 0, 0);
     }
 }
+
+/// Guest `0x467557`: the barter click state machine of `clan`. The clan acted on is `clan` itself
+/// when its self-only flag is 1, else its partner. Its [`FLAG_4E2E7C`] byte decides: 1 and 2 wait
+/// for a click on zone 0x1a, which raises the flag of that clan and of `clan` to 3, sets
+/// [`CLICK_RESET_BYTE`] and lays the slots out ([`slots::layout_slots`]); 3 hands over to the
+/// screen's clicks ([`click`]); anything else does nothing.
+#[port(0x467557, abi = "eax=clan:u8", check = 0x5809_a877, clobbers = "eax, eflags")]
+pub fn click_state(ctx: &mut Ctx, clan: u8) {
+    let acted = if SELF_ONLY.get(ctx, clan as u32) == 1 { clan } else { PARTNER.get(ctx, clan as u32) };
+    match FLAG_4E2E7C.get(ctx, acted as u32) {
+        1 | 2 => {
+            if crate::layout::trade::CLICK_FLAG.get(ctx) != 0 && util::slot_at_scroll(ctx, 0) as u16 == 0x1a {
+                FLAG_4E2E7C.set(ctx, acted as u32, 3);
+                CLICK_RESET_BYTE.set(ctx, 1);
+                FLAG_4E2E7C.set(ctx, clan as u32, 3);
+                slots::layout_slots(ctx, 1);
+            }
+        }
+        3 => click(ctx, clan),
+        _ => {}
+    }
+}

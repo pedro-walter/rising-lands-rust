@@ -430,3 +430,4 @@ addr,size,name,type,notes,source,refs
 0x496fd8,1,trade_click_reset_byte,u8,cleared when zone slot 0xe of the barter screen is clicked (0x4670a8); role unverified,P3-035,
 0x496fdc,4,cd_track_number,u32,CD track last started by 0x467a8c; 0x467bf0 starts it again when cd_repeat is set,P3-035,
 0x4e2f2a,1,cd_repeat,u8,second argument of 0x467a8c: non-zero restarts the track when it ends (0x467bf0),P3-035,
+0x507d98,32,fog_counts,ptr[8],"per-clan per-tile watcher count bytes (0x476968 up, 0x476adc down; not for clan 4 or 200); fog_maps entries 4 on",P3-036,

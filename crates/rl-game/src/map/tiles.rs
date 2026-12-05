@@ -558,3 +558,86 @@ pub fn random_class_1c_tile(ctx: &mut Ctx) -> u32 {
     let r = crate::rng::rand_with_flags(ctx).0;
     slots[(r % n) as usize]
 }
+
+/// Guest `0x475bfe`: like [`find_tile_for_class`] but the tile must also be one unit `slot` may
+/// enter ([`crate::units::orders::tile_free_reg`], flag 1), and the search is by rings of radius 1
+/// to 5, left and right columns first then the top and bottom rows (corners left out), each side
+/// only when on the 256 by 256 grid. The first hit is returned; none gives 0xffff. Each ring
+/// draws one random number that is not used. The column hits return a dword of the original's
+/// frame whose upper word it never sets: the port reads the same guest stack words.
+#[port(
+    0x475bfe,
+    abi = "eax=tile:u32, edx=want:u8, ebx=slot:u16 -> eax",
+    check = 0x9ca9_6399,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn find_free_tile_for_class(ctx: &mut Ctx, tile: u32, want: u8, slot: u16) -> u32 {
+    let usable = |ctx: &mut Ctx, t: u16| {
+        takes_class(ctx, t, want) && crate::units::orders::tile_free_reg(ctx, slot, t as u32, 1, 0) & 0xff != 0
+    };
+    if usable(ctx, tile as u16) {
+        return tile;
+    }
+    let p = (tile & 0xffff) as i32;
+    let (x, y) = (p % 0x100, p / 0x100);
+    let on_map = |v: i32| (0..0x100).contains(&v);
+    // The upper words of the two frame dwords the column hits return (unset by the original).
+    let frame_hi = |ctx: &Ctx, off: u32| (ctx.rd16(ctx.sp().wrapping_sub(off)) as u32) << 16;
+    for d in 1..6i32 {
+        crate::rng::rand(ctx);
+        let du = d as u32;
+        let mut left = tile.wrapping_sub(du.wrapping_mul(0x101)) as u16;
+        let mut right = tile.wrapping_sub(du << 8).wrapping_add(du) as u16;
+        let above = tile.wrapping_sub(du << 8);
+        let below = tile.wrapping_add(du << 8);
+        for s in -d..=d {
+            if x - d >= 0 && on_map(y + s) && usable(ctx, left) {
+                return frame_hi(ctx, 0x16) | left as u32;
+            }
+            if x + d < 0x100 && on_map(y + s) && usable(ctx, right) {
+                return frame_hi(ctx, 0x22) | right as u32;
+            }
+            if s != -d && s != d {
+                let t = above.wrapping_add(s as u32);
+                if y - d >= 0 && on_map(x + s) && usable(ctx, t as u16) {
+                    return t;
+                }
+                let t = below.wrapping_add(s as u32);
+                if y + d < 0x100 && on_map(x + s) && usable(ctx, t as u16) {
+                    return t;
+                }
+            }
+            left = left.wrapping_add(0x100);
+            right = right.wrapping_add(0x100);
+        }
+    }
+    0xffff
+}
+
+/// Guest `0x47605d`: puts a marker of class `kind + 0x42` on `tile`. A tile of another class that
+/// is not empty is left alone; an empty one takes the class with aux 1; one of the class has its
+/// aux byte raised, and past 0x1f it is lowered again and the marker moves to the tile
+/// [`find_tile_for_class`] finds, where the same is tried.
+#[port(0x47605d, abi = "eax=tile:u16, edx=kind:u8", check = 0xfd9e_2091, clobbers = "eax, edx, eflags")]
+pub fn add_marker(ctx: &mut Ctx, tile: u16, kind: u8) {
+    let want = kind.wrapping_add(0x42);
+    let mut tile = tile;
+    loop {
+        let have = class(ctx, tile);
+        if want != have && have != 0 {
+            return;
+        }
+        if have == 0 {
+            set_aux(ctx, tile, 1);
+            set_class(ctx, tile, want);
+            return;
+        }
+        let a = aux(ctx, tile).wrapping_add(1);
+        set_aux(ctx, tile, a);
+        if a <= 0x1f {
+            return;
+        }
+        set_aux(ctx, tile, a - 1);
+        tile = find_tile_for_class(ctx, tile as u32, want) as u16;
+    }
+}
