@@ -103,4 +103,16 @@ file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
 873.0 cmd call 461621 1 1
 880.0 cmd call 4663d6 0
 881.0 cmd call 4663d6 1
+900.0 cmd call 46361d 0 0
+901.0 cmd call 46361d 1 0
+902.0 cmd call 46361d 0 1
+903.0 cmd call 46361d 2 2
+904.0 cmd call 46361d ffff 0
+905.0 cmd call 46361d 0 ffff
+910.0 cmd call 466a09 0 0
+911.0 cmd call 466a09 1 0
+912.0 cmd call 466a09 0 1
+913.0 cmd call 466a09 2 2
+914.0 cmd call 466a09 ffff 0
+915.0 cmd call 466a09 0 ffff
 end 1400

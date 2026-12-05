@@ -46,3 +46,17 @@ ticks 1400
 873t:dbg:call 461621 1 1
 880t:dbg:call 4663d6 0
 881t:dbg:call 4663d6 1
+# Partner-side clicks: the game routes them only when the partner is human (multiplayer, deferred), so
+# they are called directly here, with pointer-like values in eax and edx.
+900t:dbg:call 46361d 0 0
+901t:dbg:call 46361d 1 0
+902t:dbg:call 46361d 0 1
+903t:dbg:call 46361d 2 2
+904t:dbg:call 46361d ffff 0
+905t:dbg:call 46361d 0 ffff
+910t:dbg:call 466a09 0 0
+911t:dbg:call 466a09 1 0
+912t:dbg:call 466a09 0 1
+913t:dbg:call 466a09 2 2
+914t:dbg:call 466a09 ffff 0
+915t:dbg:call 466a09 0 ffff

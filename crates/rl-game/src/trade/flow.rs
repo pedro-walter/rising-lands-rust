@@ -233,14 +233,15 @@ fn down(ctx: &Ctx) -> bool {
 /// The click tests on the item rows of the barter screen of clan `a` (`owner` = clan whose given
 /// flags are shown, `first` = the global holding the first item shown, `y_add` the row offset).
 /// Shared by [`click_own`] and [`click_partner`]; they differ in the geometry of the stock click.
-fn click_items(ctx: &mut Ctx, a: u8, owner: u8, y_add: u8, first: u16) {
+fn click_items(ctx: &mut Ctx, a: u8, owner: u8, y_add: u8, first: impl Fn(&mut Ctx) -> u16) {
     let mut j: u16 = 0;
     let mut seen: u32 = 0;
     let mut i: u16 = 0;
     while (i as u32) < 0x1a {
         let flag = ctx.rd8(GIVEN_FLAGS + owner as u32 * 0x1a + i as u32);
         if flag != 0 && units::kinds::class_outside_10_18(ctx, i as u8) != 0 {
-            if seen as u16 != first {
+            // The guest reads the first-shown word only when a given item is found.
+            if seen as u16 != first(ctx) {
                 seen += 1;
             } else {
                 // The guest reads the rectangle, pointer and click flag only as far as each test
@@ -270,8 +271,7 @@ fn click_items(ctx: &mut Ctx, a: u8, owner: u8, y_add: u8, first: u16) {
 /// third box) that [`can_add`] allows calls set_record 0x1a, one on the stock row calls 0x1b.
 #[port(0x46348e, abi = "eax=a:u8, edx=y_add:u8", check = 0x6659_fcac, clobbers = "eax, edx, eflags")]
 pub fn click_own(ctx: &mut Ctx, a: u8, y_add: u8) {
-    let first = FIRST_SHOWN_OWN.get(ctx);
-    click_items(ctx, a, a, y_add, first);
+    click_items(ctx, a, a, y_add, |c| FIRST_SHOWN_OWN.get(c));
     let rx = RECT_X.get(ctx) as i32;
     let mx = SCROLL_X.get(ctx) as i32;
     if mx > rx + 0x28
@@ -291,9 +291,8 @@ pub fn click_own(ctx: &mut Ctx, a: u8, y_add: u8) {
 /// `a`), with the stock row lower and records 0x1a and 0x1c.
 #[port(0x46361d, abi = "eax=a:u8, edx=y_add:u8", check = 0x6659_fcac, clobbers = "eax, edx, eflags")]
 pub fn click_partner(ctx: &mut Ctx, a: u8, y_add: u8) {
-    let first = FIRST_SHOWN_PARTNER.get(ctx);
     let partner = PARTNER.get(ctx, a as u32);
-    click_items(ctx, a, partner, y_add, first);
+    click_items(ctx, a, partner, y_add, |c| FIRST_SHOWN_PARTNER.get(c));
     let rx = RECT_X.get(ctx) as i32;
     let mx = SCROLL_X.get(ctx) as i32;
     if mx > rx + 0x28

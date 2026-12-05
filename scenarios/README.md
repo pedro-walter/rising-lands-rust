@@ -32,7 +32,7 @@ alters the original's behaviour on purpose (a host fix); a port must never need 
 | `m05-ai-4min` | 6000 | mission 5: AI executor run 20x on clans 1-3 twice (`aiexec`); 3 min 20 s |
 | `m04-diplomacy` | 4000 | mission 4 (the batch asked for mission 6, which has no rival clan buildings): proposals of clan 0 to clans 1 and 2 (`diplo`), their answer scripts (`aiexec`) |
 | `m04-trade` | 5600 | mission 4: two barters opened by clan 1 (debug-console `call` of `0x463317`), the barter screen opened with its button and its rows clicked; trade 1 (AI wishes poked to 5 food) is settled, trade 2 (AI wants units) runs out after OK |
-| `m04-trade-calls` | 1400 | mission 4: a barter opened by clan 1, then debug-console `call`s of the trade slot, side, wanted, offer, partner and countdown helpers (`0x4611e6`, `0x461e6e`, `0x4622a9`, `0x462d89`, `0x4612fe`, `0x46153a`, `0x461ce5`, `0x461621`, `0x4663d6`) with several argument values |
+| `m04-trade-calls` | 1400 | mission 4: a barter opened by clan 1, then debug-console `call`s of the trade slot, side, wanted, offer, partner and countdown helpers (`0x4611e6`, `0x461e6e`, `0x4622a9`, `0x462d89`, `0x4612fe`, `0x46153a`, `0x461ce5`, `0x461621`, `0x4663d6`) with several argument values, and the partner clicks `0x46361d`, `0x466a09` called directly |
 | `m22-waves` | 5000 | mission 22 playing on with no input |
 | `save-load` | 2388 | mission 1: place a building, save to slot 1 (Esc, Salvar), move a unit, load slot 1 |
 | `m01-overlay` | 3060 | mission 1: building 0's alternate progress word poked up in steps, then its anchor tile image stepped through the 19 images the map draw dispatches on, so the building overlay (`0x40323c`) draws every kind the caller passes |
