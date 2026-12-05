@@ -5,7 +5,8 @@
 use crate::buildings;
 use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::{Building, BuildingType, LOOP_FLAGS};
-use crate::layout::map::{VIEW_H, VIEW_W};
+use crate::layout::map::{VIEW_H, VIEW_W, VIEW_X, VIEW_Y};
+use crate::layout::units::LIST_OWNER;
 use crate::map;
 use crate::port::{Ctx, Mem, port};
 use crate::sprites::{self, runs};
@@ -579,4 +580,35 @@ mod tests {
             draw_charged_work(&mut ctx, 300, 100, 0, 0x50);
         }
     }
+}
+
+/// Guest `0x402da2`: draws the unit linked at +0x88 of building `id`, when the clan being shown
+/// has seen its tile: the view is set to a window around it (a corner two tiles left and up,
+/// 0x13 pixels less, floored at 0), the unit drawn there with the full unit draw at the offset
+/// of the building's words +0x80 and +0x82, and the view restored. The position is the tile of
+/// [`buildings::area::tile_sprite`] relative to the view.
+#[port(0x402da2, abi = "ebx=id:u16", check = 0xd39f_2cd2, clobbers = "eax, edx, ebx, eflags")]
+pub fn draw_linked_unit(ctx: &mut Ctx, id: u16) {
+    let b = Building::at(id as u32);
+    let linked = b.target2(ctx);
+    let ts = buildings::area::tile_sprite(ctx, id, linked) as u16 as i32;
+    let xs = (ts % 0x100).wrapping_sub(VIEW_X.get(ctx) as i32);
+    let ts = buildings::area::tile_sprite(ctx, id, linked) as u16 as i32;
+    let ys = (ts / 0x100).wrapping_sub(VIEW_Y.get(ctx) as i32);
+    let tile = crate::units::records::tile_7c_reg(ctx, linked) & 0xffff;
+    let seen = crate::map::tiles::fog_revealed(ctx, tile, LIST_OWNER.get(ctx)) as u8 != 0;
+    if !seen || linked == 0xffff {
+        return;
+    }
+    let cx = (xs - 1).wrapping_shl(5).wrapping_sub(2);
+    let cy = (ys - 2).wrapping_shl(5).wrapping_sub(0x13);
+    let x0 = if (cx as i16) < 0 { 0 } else { cx as u16 };
+    let y0 = if (cy as i16) < 0 { 0 } else { cy as u16 };
+    let w = VIEW_W.get(ctx) << 5;
+    let h = VIEW_H.get(ctx) << 5;
+    map::set_view(ctx, x0, y0, w, h);
+    let x = ((xs << 5).wrapping_add(b.field_80(ctx) as i32)) as u16;
+    let y = ((ys << 5).wrapping_add(b.field_82(ctx) as i32)) as u16;
+    crate::units::map_draw::draw_unit_full(ctx, x, y, linked);
+    map::restore_view(ctx);
 }

@@ -513,3 +513,53 @@ pub fn draw_unit_target(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
         }
     })
 }
+
+/// What [`draw_unit_map`] does for a unit.
+enum Draw {
+    Full,
+    Alt,
+    Group,
+    Target,
+    Frames,
+    Skip,
+}
+
+/// Guest `0x41591f`: draws unit `id` of the map view at (`x`, `y`) with the draw its action state
+/// (byte +2) selects: the full draw for most states, the group row for 0xb and 0xf, the target
+/// markers for 5, the frames for 4, the alternate draw (by the byte at +0x8a) for states 1 and
+/// 0x18 (unless the unit type is 0x10) and 0x16, and nothing for 0, 0xa, 0xc, 0xe and the states
+/// from 0x19 (except 0x1e).
+#[port(0x41591f, abi = "eax=x:u16, edx=y:u16, ebx=id:u16", check = 0x6796_73f0, clobbers = "eax, edx, ebx, eflags")]
+pub fn draw_unit_map(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
+    let u = unit(ctx, id as u32);
+    let state = u.state(ctx);
+    // The alternate draw by the byte at +0x8a: 0 full, up to `limit` alternate, else nothing.
+    let by_8a = |ctx: &Ctx, limit: u8| match ctx.rd8(u.addr + 0x8a) {
+        0 => Draw::Full,
+        a if a <= limit => Draw::Alt,
+        _ => Draw::Skip,
+    };
+    let draw = match state {
+        1 | 0x18 => {
+            if unit(ctx, id as u32).kind(ctx) == 0x10 {
+                Draw::Full
+            } else {
+                by_8a(ctx, 3)
+            }
+        }
+        2 | 3 | 6..=9 | 0xd | 0x10..=0x15 | 0x17 | 0x1e => Draw::Full,
+        4 => Draw::Frames,
+        5 => Draw::Target,
+        0xb | 0xf => Draw::Group,
+        0x16 => by_8a(ctx, 1),
+        _ => Draw::Skip,
+    };
+    match draw {
+        Draw::Full => draw_unit_full(ctx, x, y, id),
+        Draw::Alt => draw_unit_alt(ctx, x, y, id),
+        Draw::Group => draw_unit_group(ctx, x, y, id),
+        Draw::Target => draw_unit_target(ctx, x, y, id),
+        Draw::Frames => draw::unit_frames(ctx, x as i16 as i32 as u32, y as i16 as i32 as u32, id as u32),
+        Draw::Skip => {}
+    }
+}

@@ -54,8 +54,9 @@ pub const STOCK_PRICE: Array<u8> = Array::new(0x496fcc, STOCK_KINDS);
 pub const PICK_KIND: Global<u8> = Global::new(0x496f82);
 pub const PICK_INDEX: Global<u8> = Global::new(0x496f83);
 pub const PICK_SIDE: Global<u8> = Global::new(0x496f84);
-/// The record `0x462c65` and `0x462d89` fill besides: two flags, the side, the kind, a zero byte
-/// and the index.
+/// The record `0x462c65` and `0x462d89` fill besides: two flags, the side, the kind, a counter
+/// (a frame count that the item rows raise while the record shows its number, `0x463abb`) and the
+/// index.
 pub const PICK_FLAG_A: Global<u8> = Global::new(0x4e2910);
 pub const PICK_FLAG_B: Global<u8> = Global::new(0x4e2911);
 pub const PICK_SIDE_B: Global<u8> = Global::new(0x4e2912);
@@ -86,3 +87,27 @@ pub const FIRST_SHOWN_PARTNER: Global<u16> = Global::new(0x4e290c);
 pub const CLICK_FLAG: Global<u8> = Global::new(0x5099af);
 /// Per clan, 26 flag bytes (the "given" flags, at `GIVEN_STOCK + 0x18`).
 pub const GIVEN_FLAGS: u32 = 0x4e2e14;
+
+/// Per clan, a word: which item panel the barter screen shows (1 the unit rows, 2 the stock row).
+/// Role inferred from the draws of P3-031.
+pub const PANEL_STATE: Array<u16> = Array::new(0x496fd0, 4);
+/// The corner (x, y words) of the own unit panel frame and of the partner's, relative to the
+/// rectangle ([`crate::layout::video::RECT_X`]).
+pub const OWN_UNITS_X: u32 = 0x496e94;
+pub const OWN_UNITS_Y: u32 = 0x496e98;
+pub const PARTNER_UNITS_X: u32 = 0x496f3c;
+pub const PARTNER_UNITS_Y: u32 = 0x496f40;
+/// The same for the stock row frames.
+pub const OWN_STOCK_X: u32 = 0x496eac;
+pub const OWN_STOCK_Y: u32 = 0x496eb0;
+pub const PARTNER_STOCK_X: u32 = 0x496f54;
+pub const PARTNER_STOCK_Y: u32 = 0x496f58;
+/// Unit types the AI may drop from its given set: nine words, then four (`0x460341`).
+pub const AI_DROP_A: u32 = 0x496f94;
+pub const AI_DROP_B: u32 = 0x496fa6;
+/// Two lists of eight unit slots taken from a clan's slot buildings (`0x465fa1`, `0x4660bb`).
+pub const TAKEN_UNITS_A: u32 = 0x4e2948;
+pub const TAKEN_UNITS_B: u32 = 0x4e2958;
+/// Ten records of 0x18 bytes of five dwords (hit slot index, x, y, width, height; only the low
+/// words are used) that `0x464f44` registers as hit slots, shifted by the rectangle.
+pub const PANEL_ZONES: u32 = 0x496e90;
