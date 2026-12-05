@@ -1,7 +1,11 @@
 //! The lobby screen. *Unverified*: single-player scenarios never open it.
 
-use super::{draw_cursor_list, draw_lobby_names, text_at};
+use super::session::{create_local_player, join, leave, receive};
+use super::{copy_session, draw_cursor_list, draw_lobby_names, open_session, send, text_at};
+use crate::layout::multiplayer::{CURSOR_NAMES, LIST_CURSOR, LOBBY_COUNT};
 use crate::layout::sprites::SCREEN_BUFFER;
+use crate::layout::units::LIST_OWNER;
+use crate::players;
 use crate::port::{Ctx, Mem, port};
 use crate::{sprites, video};
 
@@ -43,4 +47,134 @@ pub fn draw(ctx: &mut Ctx) {
     let back = SCREEN_BUFFER.get(ctx);
     video::unlock_back(ctx, back);
     video::present(ctx, 1);
+}
+
+/// The block of the lobby that `0x467f16` fills from the session (0x6a dwords, the last 0x48
+/// bytes being the [`LOBBY_MESSAGE`]).
+const SESSION_COPY: u32 = 0x4e3924;
+/// The lobby's message (0x48 bytes, 0x20 bytes on from the lobby ids): the text of the host's
+/// name and the ids of the players, sent and received by `0x467f16`.
+const LOBBY_MESSAGE: u32 = 0x4e3acc;
+/// The first of the four ids the message carries (the ids of the lobby, 0x20 on from [`LOBBY_IDS`]'s
+/// copy): cleared, then filled from the lobby ids before sending.
+const MESSAGE_IDS: u32 = 0x4e3aec;
+/// The dword after the message's ids, cleared before sending.
+const MESSAGE_END: u32 = 0x4e3b0c;
+/// The size of the message.
+const MESSAGE_SIZE: u32 = 0x48;
+/// The lobby ids ([`crate::layout::multiplayer::LOBBY_IDS`]) the message is built from.
+const LOBBY_ID_TABLE: u32 = 0x4e3aac;
+
+/// Guest `0x467f16`: copies the session block to [`SESSION_COPY`] ([`copy_session`]), then with
+/// `mode` 6 receives a message into a stack buffer (the result is ignored), builds the lobby
+/// message (the four ids at [`MESSAGE_IDS`] cleared, then the first [`LOBBY_COUNT`] lobby ids
+/// copied in, the end dword cleared) and sends it to everyone (`send`, size 0x48); with 7
+/// receives a message and, when that worked and its size is 0x48, stores it as the
+/// [`LOBBY_MESSAGE`]. Any other mode does nothing more. `edi` is only passed to the receive call
+/// as its default result.
+#[port(0x467f16, abi = "eax=mode:u8, edi=edi:u32", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
+pub fn sync_lobby(ctx: &mut Ctx, mode: u8, edi: u32) {
+    // The frame: 6 saved registers and 0x108 bytes of locals (a 0x100 byte buffer, then its size
+    // and a spare word).
+    ctx.with_stack(0x120, |ctx, esp| {
+        ctx.wr32(esp + 0x100, 0x100);
+        copy_session(ctx, SESSION_COPY);
+        match mode {
+            6 => {
+                ctx.wr32(esp + 0x100, 0x100);
+                receive(ctx, esp, esp + 0x100, esp + 0x104, edi);
+                for i in 0..4 {
+                    ctx.wr32(MESSAGE_IDS + i * 4, 0);
+                }
+                let end = (LOBBY_COUNT.get(ctx) as i32).wrapping_mul(4);
+                let mut at = 0i32;
+                while at < end {
+                    at = at.wrapping_add(4);
+                    let id = ctx.rd32(LOBBY_ID_TABLE.wrapping_add(at as u32).wrapping_sub(4));
+                    ctx.wr32(MESSAGE_IDS.wrapping_add(at as u32).wrapping_sub(4), id);
+                }
+                ctx.wr32(esp + 0x100, MESSAGE_SIZE);
+                ctx.wr32(MESSAGE_END, 0);
+                send(ctx, 0, LOBBY_MESSAGE, MESSAGE_SIZE);
+            }
+            7 => {
+                ctx.wr32(esp + 0x100, 0x100);
+                let r = receive(ctx, esp, esp + 0x100, esp + 0x104, edi);
+                if r == 0 && ctx.rd32(esp + 0x100) == MESSAGE_SIZE {
+                    for i in 0..MESSAGE_SIZE {
+                        let b = ctx.rd8(esp + i);
+                        ctx.wr8(LOBBY_MESSAGE + i, b);
+                    }
+                }
+            }
+            _ => {}
+        }
+    });
+}
+
+/// Copies the string at `from` (with its NUL) to `to`.
+fn copy_string(ctx: &mut Ctx, from: u32, to: u32) {
+    let mut i = 0;
+    loop {
+        let c = ctx.rd8(from.wrapping_add(i));
+        ctx.wr8(to.wrapping_add(i), c);
+        if c == 0 {
+            return;
+        }
+        i += 1;
+    }
+}
+
+/// The address of the end (the NUL) of the string at `s`.
+fn string_end(ctx: &Ctx, s: u32) -> u32 {
+    let mut at = s;
+    while ctx.rd8(at) != 0 {
+        at = at.wrapping_add(1);
+    }
+    at
+}
+
+/// The text the lobby message starts with (the title of the host's session).
+const HOST_PREFIX: u32 = 0x494ae5;
+
+/// Guest `0x4694d4`: starts hosting: leaves the session, opens one named with the lobby title
+/// ([`TITLE_TEXT`]) and creates the local player; 0 in AL when either fails. Then the list owner
+/// is clan 0, clan 0 is a human ([`players::init_record`] controller 1) and clans 1 to 3 have no
+/// controller, and the lobby message becomes the host text followed by the name of the list
+/// cursor ([`CURSOR_NAMES`], 0x100 bytes each). Answers 1.
+#[port(0x4694d4, abi = "-> al", check = 0x0220_632a)]
+pub fn host_game(ctx: &mut Ctx) -> u8 {
+    leave(ctx);
+    if open_session(ctx, TITLE_TEXT) != 0 || create_local_player(ctx, TITLE_TEXT) != 0 {
+        return 0;
+    }
+    LIST_OWNER.set(ctx, 0);
+    players::init_record(ctx, 0, 1);
+    for clan in 1..4 {
+        players::init_record(ctx, clan, 0);
+    }
+    copy_string(ctx, HOST_PREFIX, LOBBY_MESSAGE);
+    let end = string_end(ctx, LOBBY_MESSAGE);
+    let name = CURSOR_NAMES.wrapping_add((LIST_CURSOR.get(ctx) as u32) << 8);
+    copy_string(ctx, name, end);
+    1
+}
+
+/// The session list `0x469597` joins from: the records of the sessions found, the instance id
+/// index of each being the signed high byte of a dword at 0x4e5911 along the list cursor.
+const SESSION_TABLE: u32 = 0x4e3280;
+/// Where the session index of the cursor is stored: its high byte, the cursor being a byte offset.
+const CURSOR_SESSION: u32 = 0x4e5911;
+
+/// Guest `0x469597`: joins a game: leaves the session, joins the session whose index is the
+/// signed top byte of the dword at [`CURSOR_SESSION`] plus the list cursor and creates the local
+/// player (named with the lobby title). 1 in AL, or 0 when either fails.
+#[port(0x469597, abi = "-> al", check = 0x8938_7b03)]
+pub fn join_game(ctx: &mut Ctx) -> u8 {
+    leave(ctx);
+    let word = ctx.rd32(CURSOR_SESSION.wrapping_add(LIST_CURSOR.get(ctx) as u32));
+    if join(ctx, SESSION_TABLE, ((word as i32) >> 24) as u32) != 0 || create_local_player(ctx, TITLE_TEXT) != 0 {
+        return 0;
+    }
+    1
 }

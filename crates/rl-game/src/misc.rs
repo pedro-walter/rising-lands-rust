@@ -38,6 +38,7 @@ pub fn count_step(ctx: &mut Ctx, key: u32, restart: u8, value: u16) {
 
 pub mod bits;
 pub mod fx;
+pub mod slots;
 pub mod small;
 pub mod util;
 

@@ -76,5 +76,7 @@ pub fn remove(ctx: &mut Ctx, value: u16, i: u8) {
     }
 }
 
+pub mod scan;
+
 #[cfg(test)]
 mod tests;

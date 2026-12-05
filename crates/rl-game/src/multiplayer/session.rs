@@ -127,6 +127,20 @@ pub fn leave(ctx: &mut Ctx) -> u32 {
     0
 }
 
+/// Guest `0x46ce60`: leaves the session ([`leave`]), then, when entry 4 of [`REMOTE_HANDLES`] is
+/// set (the DirectPlay object exists), releases the object (`Release`, vtable +8) and clears the
+/// object pointer and that entry.
+#[port(0x46ce60, abi = "", check = 0xd3d8_e41a, clobbers = "eax, eflags")]
+pub fn release(ctx: &mut Ctx) {
+    leave(ctx);
+    if REMOTE_HANDLES.get(ctx, 4) != 0 {
+        let object = DPLAY_OBJECT.get(ctx);
+        com(ctx, object, 8, &[]);
+        DPLAY_OBJECT.set(ctx, 0);
+        REMOTE_HANDLES.set(ctx, 4, 0);
+    }
+}
+
 /// `Receive` results (`DPERR_NOMESSAGES`, then the codes answered as unknown).
 const DPERR_NOMESSAGES: u32 = 0x8877_001e;
 const KNOWN_ERRORS: [u32; 5] = [0x8000_4005, 0x8007_0057, 0x8877_0082, 0x8877_0096, 0x8877_00be];

@@ -86,3 +86,7 @@ pub const LIST_CURSOR: Global<u16> = Global::new(0x4e2f6c);
 
 /// Set to 1 by `0x40f8aa` when it shows the step box. Role *unverified*.
 pub const STEP_BOX_SHOWN: Global<u8> = Global::new(0x49a041);
+
+/// Nonzero: the progress gauge of the panel is placed by the minimap overlay's position (read by
+/// `0x471830`). Role *unverified*.
+pub const GAUGE_BY_MINIMAP: Global<u8> = Global::new(0x497285);
