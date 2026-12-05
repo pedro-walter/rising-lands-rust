@@ -135,3 +135,40 @@ fn portrait_flags_zones_and_stock_clicks() {
     SCROLL_Y.set(&mut ctx, 20 + 0x70);
     click_stock(&mut ctx, 1, 5);
 }
+
+#[test]
+fn the_whole_screen_draws_and_the_partner_stock_is_clickable() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    for (clan, partner) in [(0u32, 1u8), (1, 0)] {
+        PARTNER.set(&mut ctx, clan, partner);
+        OPEN.set(&mut ctx, clan, 1);
+        PANEL_STATE.set(&mut ctx, clan, 1);
+    }
+    RATIO.set(&mut ctx, 0, 50);
+    // Five unit types given (0x00 is outside the types 0x10 to 0x18) enable the scroll flags.
+    for t in 0..5 {
+        ctx.wr8(GIVEN_FLAGS + t, 1);
+    }
+    PICK_KIND.set(&mut ctx, 1);
+    draw_screen(&mut ctx, 0);
+    assert_eq!((PICK_KIND.get(&ctx), PICK_INDEX.get(&ctx)), (0xff, 0xff));
+    assert_eq!(ctx.rd8(PANEL_ZONES + 0x44), 0, "the own flags are for the other side when not self-only");
+    assert_eq!(ctx.rd8(PANEL_ZONES + 0x74), 1);
+    RATIO.set(&mut ctx, 0, 100);
+    OPEN.set(&mut ctx, 0, 0);
+    draw_screen(&mut ctx, 0);
+    // A click on the partner's stock bar and on its first box.
+    PANEL_STATE.set(&mut ctx, 1, 2);
+    ctx.wr16(GIVEN_STOCK + 6, 4);
+    CLICK_FLAG.set(&mut ctx, 1);
+    SCROLL_X.set(&mut ctx, 10 + 0x30);
+    SCROLL_Y.set(&mut ctx, 20 + 5 + 2);
+    click_partner_stock(&mut ctx, 0, 5);
+    SIDE.set(&mut ctx, 0, 1);
+    click_partner_stock(&mut ctx, 0, 5);
+    SCROLL_X.set(&mut ctx, 10 + 0x28 + 0x3d);
+    SCROLL_Y.set(&mut ctx, 20 + 0xb4);
+    click_partner_stock(&mut ctx, 0, 5);
+}

@@ -112,3 +112,37 @@ fn a_cell_tinted_for_a_clan_goes_to_layer_b_and_the_shown_buffer() {
     paint_tile(&mut ctx, 1, 9, (20 << 8) | 11);
     assert_eq!(ctx.rd8(0x40_b000 + 405 + 1), 0);
 }
+
+#[test]
+fn allocating_gives_three_cleared_buffers() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    alloc_buffers(&mut ctx);
+    let (a, b_, c) = (ctx.rd32(BUF_SHOWN), ctx.rd32(BUF_LAYER_B), ctx.rd32(BUF_LAYER_C));
+    assert!(a != 0 && b_ != 0 && c != 0);
+    assert_eq!((ctx.rd8(a), ctx.rd8(a + 1999), ctx.rd8(b_ + 5), ctx.rd8(c + 1999)), (2, 2, 0, 0));
+}
+
+#[test]
+fn drawing_copies_the_shown_buffer_below_and_right_of_the_frame() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    let (screen, shown) = (0x42_0000u32, 0x40_a000u32);
+    SCREEN_BUFFER.set(&mut ctx, screen);
+    ctx.wr32(BUF_SHOWN, shown);
+    for i in 0..2000u32 {
+        ctx.wr8(shown + i, 0x55);
+    }
+    MINIMAP_X.set(&mut ctx, 4);
+    MINIMAP_Y.set(&mut ctx, 3);
+    VIEW_X.set(&mut ctx, 10);
+    VIEW_Y.set(&mut ctx, 8);
+    crate::layout::map::VIEW_LIMIT_0.set(&mut ctx, 0x320);
+    crate::layout::map::VIEW_LIMIT_1.set(&mut ctx, 0x258);
+    draw(&mut ctx);
+    // Row 0 starts one pixel in from the frame (800 bytes a screen row).
+    assert_eq!(ctx.rd8(screen + 4 * 800 + 5), 0x55);
+    assert_eq!(ctx.rd8(screen + (4 + 39) * 800 + 5 + 49), 0x55);
+}

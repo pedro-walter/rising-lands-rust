@@ -214,6 +214,38 @@ mod tests {
     use super::*;
     use crate::port::testing::FlatBackend;
 
+    /// The routine runtime a stream call needs (the lock routines and the error record are the
+    /// bare `ret` of the guest) and an open file that allows neither reading nor writing: every
+    /// transfer is refused and sets the stream's error flag.
+    fn refusing_file(ctx: &mut Ctx) -> u32 {
+        const F: u32 = 0x54_0000;
+        for p in [0x0049_90d0u32, 0x0049_90d4, 0x0049_90e0, 0x0049_90e4] {
+            ctx.wr32(p, 0x0048_e7cc);
+        }
+        ctx.wr32(0x0049_90cc, 0x0048_e7c7);
+        ctx.wr32(0x0052_2244, 0x56_0000);
+        OPEN_FILE.set(ctx, F);
+        ctx.wr8(F + 8, 0);
+        F
+    }
+
+    #[test]
+    fn every_section_goes_through_the_open_file() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        let f = refusing_file(&mut ctx);
+        let flags = |ctx: &Ctx| ctx.rd8(f + 0xc);
+        let clear = |ctx: &mut Ctx| ctx.wr8(f + 0xc, 0);
+        UNITS_PTR.set(&mut ctx, 0x41_0000);
+        UNIT_BLOCKS_PTR.set(&mut ctx, 0x4f_0000);
+        let sections: [fn(&mut Ctx); 6] = [write_messages, read_messages, write_map, read_map, write_units, read_units];
+        for section in sections {
+            clear(&mut ctx);
+            section(&mut ctx);
+            assert_ne!(flags(&ctx) & 0x20, 0);
+        }
+    }
+
     #[test]
     fn the_wrapper_frame_holds_the_saved_registers_and_return_address() {
         let mut b = FlatBackend::default();
