@@ -3,6 +3,7 @@
 //! the stock row (P3-031). Role names are inferred from the callers and *unverified* in play.
 
 use crate::diplomacy;
+use crate::layout::Global;
 use crate::layout::buildings::LOOP_FLAGS;
 use crate::layout::map::{SCROLL_X, SCROLL_Y, VIEW_LIMIT_0};
 use crate::layout::trade::*;
@@ -73,7 +74,7 @@ pub fn draw_want_stock(ctx: &mut Ctx, clan: u8, y_off: u16) {
 /// its own), a shade over the picked one on `pick_side`, a hover zone that sets the hit counter
 /// to the type's stats field address, and empty boxes are filled in. The shade is a column
 /// further right than the sprite (0x3e a box against 0x3d), as in the original.
-fn units_panel(ctx: &mut Ctx, clan: u8, y_off: u16, frame: (u32, u32), first: u16, pick_side: u8) {
+fn units_panel(ctx: &mut Ctx, clan: u8, y_off: u16, frame: (u32, u32), first: Global<u16>, pick_side: u8) {
     let c = clan as u32;
     if PANEL_STATE.get(ctx, c) != 1 {
         return;
@@ -88,7 +89,8 @@ fn units_panel(ctx: &mut Ctx, clan: u8, y_off: u16, frame: (u32, u32), first: u1
     let mut k: u8 = 0;
     while k < 0x1a {
         if ctx.rd16(GIVEN_UNITS + c * 0x34 + k as u32 * 2) != 0 {
-            if seen as u16 == first {
+            // The first shown type is read at each given type, as the guest does.
+            if seen as u16 == first.get(ctx) {
                 let rx = RECT_X.get(ctx);
                 let ry = RECT_Y.get(ctx).wrapping_add(y_off);
                 let tx = rx.wrapping_add(0x27).wrapping_add(col.wrapping_mul(0x3d));
@@ -127,22 +129,26 @@ fn units_panel(ctx: &mut Ctx, clan: u8, y_off: u16, frame: (u32, u32), first: u1
 /// Guest `0x46447d`: the unit rows of the offer side of `clan`, `y_off` below the rectangle.
 #[port(0x46447d, abi = "eax=clan:u8, edx=y_off:u16", check = 0xe3cc_1142, clobbers = "eax, edx, eflags")]
 pub fn draw_offer_units(ctx: &mut Ctx, clan: u8, y_off: u16) {
-    let first = FIRST_SHOWN_OWN.get(ctx);
-    units_panel(ctx, clan, y_off, (OWN_UNITS_X, OWN_UNITS_Y), first, 0);
+    units_panel(ctx, clan, y_off, (OWN_UNITS_X, OWN_UNITS_Y), FIRST_SHOWN_OWN, 0);
 }
 
 /// Guest `0x464710`: the unit rows of the want side of `clan`: [`draw_offer_units`] with the
 /// partner's frame, its first shown type and the picks on side 1.
 #[port(0x464710, abi = "eax=clan:u8, edx=y_off:u16", check = 0xe3cc_1142, clobbers = "eax, edx, eflags")]
 pub fn draw_want_units(ctx: &mut Ctx, clan: u8, y_off: u16) {
-    let first = FIRST_SHOWN_PARTNER.get(ctx);
-    units_panel(ctx, clan, y_off, (PARTNER_UNITS_X, PARTNER_UNITS_Y), first, 1);
+    units_panel(ctx, clan, y_off, (PARTNER_UNITS_X, PARTNER_UNITS_Y), FIRST_SHOWN_PARTNER, 1);
 }
 
-/// Prints `value` in a small text box at (`x`, `y`) (the flash of the picked item).
-fn pick_number(ctx: &mut Ctx, value: u16, x: u16, y: u16) {
-    ctx.with_stack(0x10, |ctx, buf| {
-        let s = crate::crt::string::itoa(ctx, value as u32, buf, 10);
+/// Prints `value` in a small text box at (`x`, `y`) (the flash of the picked item), with the
+/// guest row's stack as the text box sees it: the row's frame (3 saved registers, 0x3c bytes of
+/// locals), the two pushed words (0xff, 0) below it with the return address `ret` of the call
+/// site, and the digits at `buf_at` above the pushed words (0x14 for a unit, 8 for a stock kind).
+fn pick_number(ctx: &mut Ctx, value: u16, x: u16, y: u16, buf_at: u32, ret: u32) {
+    ctx.with_stack(0x48 + 0xc, |ctx, at| {
+        ctx.wr32(at, ret);
+        ctx.wr32(at + 4, 0xff);
+        ctx.wr32(at + 8, 0);
+        let s = crate::crt::string::itoa(ctx, value as u32, at + 4 + buf_at, 10);
         text::draw_text_box(ctx, x, y, s, 1);
     });
 }
@@ -187,6 +193,9 @@ struct Row {
     remapped: bool,
     /// The list the hover count reads (counts of units on the side).
     hover_units: u32,
+    /// The return addresses of the row's two text box calls (unit and stock number).
+    ret_units: u32,
+    ret_stock: u32,
 }
 
 /// The small item row of the pick of `clan` (units from `units`, 26 words, then stock from
@@ -215,7 +224,7 @@ fn item_row(ctx: &mut Ctx, clan: u8, y_off: u16, units_at: u32, stock_at: u32, r
             if record_shows(ctx, 1, k, c, row.side) {
                 let v = ctx.rd16(units_at + k as u32 * 2);
                 let ty = RECT_Y.get(ctx).wrapping_add(y_off);
-                pick_number(ctx, v, x, ty);
+                pick_number(ctx, v, x, ty, 0x14, row.ret_units);
                 pick_record_tick(ctx);
             }
             if in_box(ctx, col, y_off) {
@@ -243,7 +252,7 @@ fn item_row(ctx: &mut Ctx, clan: u8, y_off: u16, units_at: u32, stock_at: u32, r
             if record_shows(ctx, 2, s, c, row.side) {
                 let v = ctx.rd16(stock_at + s as u32 * 2);
                 let ty = RECT_Y.get(ctx).wrapping_add(y_off);
-                pick_number(ctx, v, x, ty);
+                pick_number(ctx, v, x, ty, 8, row.ret_stock);
                 pick_record_tick(ctx);
             }
             if in_box(ctx, col, y_off) {
@@ -275,7 +284,7 @@ fn item_row(ctx: &mut Ctx, clan: u8, y_off: u16, units_at: u32, stock_at: u32, r
     clobbers = "eax, edx, ebx, ecx, eflags"
 )]
 pub fn draw_offer_row(ctx: &mut Ctx, clan: u8, y_off: u16, units_at: u32, stock_at: u32) {
-    let row = Row { side: 0, remapped: true, hover_units: OFFER_UNITS };
+    let row = Row { side: 0, remapped: true, hover_units: OFFER_UNITS, ret_units: 0x463be1, ret_stock: 0x463e64 };
     item_row(ctx, clan, y_off, units_at, stock_at, &row);
 }
 
@@ -289,7 +298,7 @@ pub fn draw_offer_row(ctx: &mut Ctx, clan: u8, y_off: u16, units_at: u32, stock_
     clobbers = "eax, edx, ebx, ecx, eflags"
 )]
 pub fn draw_want_row(ctx: &mut Ctx, clan: u8, y_off: u16, units_at: u32, stock_at: u32) {
-    let row = Row { side: 1, remapped: false, hover_units: WANT_UNITS };
+    let row = Row { side: 1, remapped: false, hover_units: WANT_UNITS, ret_units: 0x4640c4, ret_stock: 0x46434f };
     item_row(ctx, clan, y_off, units_at, stock_at, &row);
 }
 
@@ -498,8 +507,16 @@ pub fn draw_screen(ctx: &mut Ctx, clan: u8) {
         draw_want_stock(ctx, q, 0xda);
     }
     let c = p as u32;
-    draw_offer_row(ctx, p, 0x6f, OFFER_UNITS + c * 0x34, OFFER_STOCK + c * 6);
-    draw_want_row(ctx, p, 0xb3, WANT_UNITS + c * 0x34, WANT_STOCK + c * 6);
+    // The rows see the guest's stack (their text boxes read it): this frame (6 saved registers,
+    // 0x14 bytes of locals), the pushed side word and the return address of each call.
+    ctx.with_stack(0x2c + 8, |ctx, at| {
+        ctx.wr32(at, 0x465d74);
+        ctx.wr32(at + 4, 0);
+        draw_offer_row(ctx, p, 0x6f, OFFER_UNITS + c * 0x34, OFFER_STOCK + c * 6);
+        ctx.wr32(at, 0x465d95);
+        ctx.wr32(at + 4, 1);
+        draw_want_row(ctx, p, 0xb3, WANT_UNITS + c * 0x34, WANT_STOCK + c * 6);
+    });
     PICK_KIND.set(ctx, 0xff);
     PICK_INDEX.set(ctx, 0xff);
     draw_ally_flags(ctx, clan);

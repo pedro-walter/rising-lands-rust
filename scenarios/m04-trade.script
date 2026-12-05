@@ -1,0 +1,77 @@
+# Mission 4, barter: merchants of the AI clan 1 open two trades with clan 0 (debug console call of
+# the game's own trade opener 0x463317, as a merchant entering the market does). The player opens
+# the barter screen with its button and clicks the unit and stock rows. Trade 1: the AI's unit
+# wishes are replaced by 5 food (pokes), the player asks for stone, OK, and the exchange is
+# settled. Trade 2: the AI wants units the player never delivers; after OK the wait runs out and
+# the trade is dropped.
+args --skip-intro
+ticks 5600
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+# Load mission 4 instead of 1: set the campaign counter while the briefing shows.
+255t:dbg:poke 496fe4 4 1
+300t:move:318,528
+305t:click:318,528
+# Trade 1: clan 1 wants 5 food (want words of clan 1: units 0 and 7 cleared, food set).
+700t:dbg:call 463317 1 0
+701t:dbg:poke 4e2ac0 0 2
+702t:dbg:poke 4e2ace 0 2
+703t:dbg:poke 4e2d1c 5 2
+750t:move:62,515
+755t:click:62,515
+800t:move:65,445
+805t:click:65,445
+850t:move:65,270
+855t:click:65,270
+900t:move:55,322
+905t:click:55,322
+950t:move:118,500
+955t:click:118,500
+1000t:move:128,445
+1005t:click:128,445
+1050t:move:118,215
+1055t:click:118,215
+1100t:move:190,270
+1105t:click:190,270
+1150t:move:258,500
+1155t:click:258,500
+1200t:dbg:res
+# Trade 2: the AI's own wishes, the player asks for a unit and confirms.
+1300t:dbg:call 463317 1 0
+1350t:move:62,515
+1355t:click:62,515
+1400t:move:65,445
+1405t:click:65,445
+1450t:move:128,445
+1455t:click:128,445
+1500t:move:65,270
+1505t:click:65,270
+1550t:move:55,322
+1555t:click:55,322
+1600t:move:55,392
+1605t:click:55,392
+1650t:move:118,500
+1655t:click:118,500
+1700t:move:65,445
+1705t:click:65,445
+1750t:move:190,445
+1755t:click:190,445
+1800t:move:118,215
+1805t:click:118,215
+1850t:move:65,270
+1855t:click:65,270
+1900t:move:128,270
+1905t:click:128,270
+1950t:move:55,500
+1955t:click:55,500
+2000t:move:55,215
+2005t:click:55,215
+2050t:move:65,270
+2055t:click:65,270
+2100t:move:258,500
+2105t:click:258,500
+2200t:dbg:peek 4e2e7c 2
+5500t:dbg:peek 4e2e7c 2
+5510t:dbg:res

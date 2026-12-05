@@ -225,9 +225,9 @@ pub fn reset_given(ctx: &mut Ctx, a: u8) {
     });
 }
 
-/// The pointer position and button state the click tests read: (x, y, button down).
-fn pointer(ctx: &Ctx) -> (i32, i32, bool) {
-    (SCROLL_X.get(ctx) as i32, SCROLL_Y.get(ctx) as i32, CLICK_FLAG.get(ctx) != 0)
+/// Whether the click flag is set (read last, only when the pointer is inside a box).
+fn down(ctx: &Ctx) -> bool {
+    CLICK_FLAG.get(ctx) != 0
 }
 
 /// The click tests on the item rows of the barter screen of clan `a` (`owner` = clan whose given
@@ -243,12 +243,16 @@ fn click_items(ctx: &mut Ctx, a: u8, owner: u8, y_add: u8, first: u16) {
             if seen as u16 != first {
                 seen += 1;
             } else {
-                let (rect_x, rect_y) = (RECT_X.get(ctx) as i32, RECT_Y.get(ctx) as i32);
-                let (mx, my, down) = pointer(ctx);
-                let left = j as i32 * 0x38 + (j as i32 + 1) * 6 + rect_x;
-                let top = rect_y + y_add as i32;
-                let hit = left + 0x21 < mx && top < my && mx < left + 0x59 && top + 0x30 > my;
-                if hit && down && can_add(ctx, owner, i as u8, 1) {
+                // The guest reads the rectangle, pointer and click flag only as far as each test
+                // gets (rect_x, scroll_x; then rect_y, scroll_y; then the click flag).
+                let left = j as i32 * 0x38 + (j as i32 + 1) * 6 + RECT_X.get(ctx) as i32;
+                let mx = SCROLL_X.get(ctx) as i32;
+                let hit = left + 0x21 < mx && {
+                    let top = RECT_Y.get(ctx) as i32 + y_add as i32;
+                    let my = SCROLL_Y.get(ctx) as i32;
+                    top < my && mx < left + 0x59 && top + 0x30 > my
+                };
+                if hit && down(ctx) && can_add(ctx, owner, i as u8, 1) {
                     small::set_record(ctx, a, 0x1a, 1, i, 0, 0);
                 }
                 j += 1;
@@ -268,9 +272,16 @@ fn click_items(ctx: &mut Ctx, a: u8, owner: u8, y_add: u8, first: u16) {
 pub fn click_own(ctx: &mut Ctx, a: u8, y_add: u8) {
     let first = FIRST_SHOWN_OWN.get(ctx);
     click_items(ctx, a, a, y_add, first);
-    let (rx, ry) = (RECT_X.get(ctx) as i32, RECT_Y.get(ctx) as i32);
-    let (mx, my, down) = pointer(ctx);
-    if mx > rx + 0x28 && my > ry + 0x6f && mx < rx + 0xdc && my < ry + 0x87 && down {
+    let rx = RECT_X.get(ctx) as i32;
+    let mx = SCROLL_X.get(ctx) as i32;
+    if mx > rx + 0x28
+        && {
+            let ry = RECT_Y.get(ctx) as i32;
+            let my = SCROLL_Y.get(ctx) as i32;
+            my > ry + 0x6f && mx < rx + 0xdc && my < ry + 0x87
+        }
+        && down(ctx)
+    {
         let q = ((mx - (rx + 0x28)) / 0x1e) as u16;
         small::set_record(ctx, a, 0x1b, q, 0, 0, 0);
     }
@@ -283,9 +294,16 @@ pub fn click_partner(ctx: &mut Ctx, a: u8, y_add: u8) {
     let first = FIRST_SHOWN_PARTNER.get(ctx);
     let partner = PARTNER.get(ctx, a as u32);
     click_items(ctx, a, partner, y_add, first);
-    let (rx, ry) = (RECT_X.get(ctx) as i32, RECT_Y.get(ctx) as i32);
-    let (mx, my, down) = pointer(ctx);
-    if mx > rx + 0x28 && my > ry + 0xb3 && mx < rx + 0xdc && my < ry + 0xcb && down {
+    let rx = RECT_X.get(ctx) as i32;
+    let mx = SCROLL_X.get(ctx) as i32;
+    if mx > rx + 0x28
+        && {
+            let ry = RECT_Y.get(ctx) as i32;
+            let my = SCROLL_Y.get(ctx) as i32;
+            my > ry + 0xb3 && mx < rx + 0xdc && my < ry + 0xcb
+        }
+        && down(ctx)
+    {
         let q = ((mx - (rx + 0x31)) / 0x1e) as u16;
         small::set_record(ctx, a, 0x1c, q, 0, 0, 0);
     }
