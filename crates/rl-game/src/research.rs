@@ -5,8 +5,8 @@ use crate::layout::research::{
     DISCOVERIES_THIS_MISSION, ITEM_TABLES, ITEMS_PER_AREA, LAB_WORKERS, ResearchItem, ResearchState,
 };
 use crate::layout::units::LIST_OWNER;
-use crate::port::{Ctx, Mem, port};
-use crate::{buildings, clan_tables, messages, misc, savefile, units};
+use crate::port::{Ctx, F80, Mem, port};
+use crate::{buildings, campaign, clan_tables, messages, misc, savefile, units};
 
 /// Guest `0x470554`: the lab discoveries of this mission for clan `i` (`DISCOVERIES_THIS_MISSION`).
 #[port(0x470554, abi = "eax=i:u8 -> eax", check = 0x2f0d_bd83, clobbers = "eflags")]
@@ -250,5 +250,156 @@ pub fn apply_item(ctx: &mut Ctx, clan: u8, item: u16, area: u16, announce: u8) {
         1 if param1 <= 0xc => clan_tables::set_field(ctx, clan, param1, param2, param3 as u16),
         2 if matches!(param1, 1 | 6) => clan_tables::set_entry_byte(ctx, clan, param1, param2, param3),
         _ => {}
+    }
+}
+
+/// The byte of clan `st`'s level for `area` (the area is a byte, with no range check).
+fn level_addr(st: ResearchState, area: u8) -> u32 {
+    st.addr.wrapping_add(area as u32)
+}
+
+/// Raises the level of the area the clan researches by one (a byte) and resets its progress.
+fn advance_level(ctx: &mut Ctx, st: ResearchState) {
+    let at = level_addr(st, st.area(ctx));
+    let v = ctx.rd8(at).wrapping_add(1);
+    ctx.wr8(at, v);
+    st.set_progress(ctx, 0.0);
+}
+
+/// Whether the item at `rec` is defined (its effect byte is not 0xff) and the mission number
+/// stored at `+off` is not above the campaign mission.
+fn available(ctx: &mut Ctx, rec: u32, off: u32) -> bool {
+    ctx.rd8(rec + 6) != 0xff && (ctx.rd8(rec + off) as i32) <= campaign::mission(ctx).0 as i32
+}
+
+/// Guest `0x470b9c`: clears the saved research records of the four clans (the 16 bytes after
+/// each live record, [`copy_states`]) and their discoveries of this mission, resets the clan
+/// tables and reloads the items from the ini.
+#[port(0x470b9c, abi = "", check = 0x13bb_d66d, clobbers = "eax, eflags")]
+pub fn reset_saved(ctx: &mut Ctx) {
+    for c in 0..4u32 {
+        let saved = ResearchState::at(c).addr + 0x40;
+        ctx.wr32(saved, 0);
+        ctx.wr8(saved + 4, 0);
+        ctx.wr32(saved + 8, 0);
+        ctx.wr32(saved + 0xc, 0);
+        DISCOVERIES_THIS_MISSION.set(ctx, c, 0);
+    }
+    clan_tables::reset_entries(ctx);
+    load_ini(ctx);
+}
+
+/// Guest `0x47125c`: one research step for each clan with fewer than two discoveries this
+/// mission. When the item of the clan's area and level is defined and its `MISSION` is not above
+/// the campaign mission, the lab workers add `2 - 1/workers` to the progress (0 for no workers)
+/// and are cleared; when the item's cost (a dword) is not above the progress, the item is
+/// discovered ([`finish_item_of`]). An undefined item moves the clan on to the next area; an item
+/// of a later mission whose `APPARITION` is not 100 is skipped (level up, progress reset).
+#[port(0x47125c, abi = "", check = 0x1062_8143, clobbers = "eax, eflags")]
+pub fn lab_tick(ctx: &mut Ctx) {
+    for c in 0..4u32 {
+        if DISCOVERIES_THIS_MISSION.get(ctx, c) >= 2 {
+            continue;
+        }
+        let st = ResearchState::at(c);
+        let area = st.area(ctx);
+        let level = ctx.rd8(level_addr(st, area));
+        let rec = item_addr(area as u16, level as u16);
+        if available(ctx, rec, 5) {
+            let workers = LAB_WORKERS.get(ctx, c);
+            let add = if workers == 0 { 0.0 } else { 2.0 - 1.0 / workers as f64 };
+            let progress = st.progress(ctx) + add;
+            st.set_progress(ctx, progress);
+            LAB_WORKERS.set(ctx, c, 0);
+            let area = st.area(ctx);
+            let level = ctx.rd8(level_addr(st, area));
+            let cost = ctx.rd32(item_addr(area as u16, level as u16)) as f64;
+            let rel = F80::from_f64(cost).compare(F80::from_f64(progress));
+            let mut f = ctx.fpu();
+            f.set_cc(rel.cc());
+            ctx.set_fpu(&f);
+            if !matches!(rel, rl_mem::x87::Rel::Greater) {
+                let n = DISCOVERIES_THIS_MISSION.get(ctx, c).wrapping_add(1);
+                DISCOVERIES_THIS_MISSION.set(ctx, c, n);
+                apply_item(ctx, c as u8, level as u16, area as u16, 1);
+                advance_level(ctx, st);
+            }
+        } else if ctx.rd8(rec + 6) == 0xff {
+            st.set_area(ctx, ((area as u32 + 1) % 4) as u8);
+        } else if ctx.rd8(rec + 4) != 0x64 {
+            advance_level(ctx, st);
+        }
+    }
+}
+
+/// Guest `0x47149d`: clan `clan` finishes the item it researches: its lab workers are cleared,
+/// the item is applied (announced) and its level raised ([`advance_level`]).
+#[port(0x47149d, abi = "eax=clan:u8", check = 0xbcff_4ba5, clobbers = "eax, eflags")]
+pub fn finish_item(ctx: &mut Ctx, clan: u8) {
+    let st = ResearchState::at(clan as u32);
+    LAB_WORKERS.set(ctx, clan as u32, 0);
+    let area = st.area(ctx);
+    let level = ctx.rd8(level_addr(st, area));
+    apply_item(ctx, clan, level as u16, area as u16, 1);
+    advance_level(ctx, st);
+}
+
+/// Guest `0x47150f`: restores the research state of the four clans from the saved records, then
+/// applies (silently) each defined item below the clan's level in every area, clears the
+/// discoveries of this mission and, per area, finishes the items from the clan's level on while
+/// they are defined and their `MISSION` is not above the campaign mission (an item whose
+/// `APPARITION` is above it is only skipped).
+#[port(0x47150f, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn restore_and_apply(ctx: &mut Ctx) {
+    misc::reset_type_flags(ctx);
+    clan_tables::reset_entries(ctx);
+    for c in 0..4u32 {
+        let rec = ResearchState::at(c).addr;
+        for k in 0..4 {
+            let v = ctx.rd32(rec + 0x40 + 4 * k);
+            ctx.wr32(rec + 4 * k, v);
+        }
+    }
+    for c in 0..4u32 {
+        for area in 0..4u16 {
+            let mut k: i32 = 0;
+            while k < ctx.rd8(ResearchState::at(c).addr + area as u32) as i32 {
+                if ctx.rd8(item_addr(area, k as u16) + 6) != 0xff {
+                    apply_item(ctx, c as u8, k as u16, area, 0);
+                }
+                k += 1;
+            }
+        }
+    }
+    for c in 0..4u32 {
+        DISCOVERIES_THIS_MISSION.set(ctx, c, 0);
+        let st = ResearchState::at(c);
+        for area in 0..4u16 {
+            let mut k: u16 = 0;
+            while available(ctx, item_addr(area, k), 5) {
+                let at = st.addr + area as u32;
+                if ctx.rd8(at) as i32 <= k as i32 && available(ctx, item_addr(area, k), 4) {
+                    apply_item(ctx, c as u8, k, area, 1);
+                    ctx.wr8(at, (k as u8).wrapping_add(1));
+                }
+                k = k.wrapping_add(1);
+            }
+        }
+    }
+}
+
+/// Guest `0x4716fe`: applies (silently) every defined item of the 30 of each area for each clan
+/// and sets its level of that area to the item's index plus one.
+#[port(0x4716fe, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn unlock_all(ctx: &mut Ctx) {
+    for c in 0..4u32 {
+        for area in 0..4u16 {
+            for k in 0..ITEMS_PER_AREA as u16 {
+                if ctx.rd8(item_addr(area, k) + 6) != 0xff {
+                    apply_item(ctx, c as u8, k, area, 0);
+                    ctx.wr8(ResearchState::at(c).addr + area as u32, k as u8 + 1);
+                }
+            }
+        }
     }
 }

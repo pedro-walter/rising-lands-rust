@@ -341,13 +341,9 @@ pub fn draw_ally_flags(ctx: &mut Ctx, clan: u8) {
     }
 }
 
-/// Guest `0x464f44`: registers the ten hit zones of the screen (slots 0 to 9 of
-/// [`PANEL_ZONES`], each by its slot index, shifted by the rectangle), looks up which of the
-/// slots 0xc to 0x14 the pointer is in and for the zones of the frames draws the highlight (the
-/// zones 0xe, 0xf, 0x10 and 0x11 only when their enabled byte is set), then counts a hover step
-/// for the zone's text and clears the slots 0xc to 0x15.
-#[port(0x464f44, abi = "", check = 0x56fb_821b, clobbers = "eax, eflags")]
-pub fn register_zones(ctx: &mut Ctx) {
+/// Registers the ten zones of [`PANEL_ZONES`] as hit slots, each by its slot index, shifted by
+/// the rectangle.
+pub(super) fn register_zone_slots(ctx: &mut Ctx) {
     for i in 0..10u32 {
         let z = PANEL_ZONES + i * 0x18;
         let index = ctx.rd16(z);
@@ -358,6 +354,16 @@ pub fn register_zones(ctx: &mut Ctx) {
         let d = b.wrapping_add(ctx.rd16(z + 0x10));
         util::set_slot(ctx, index, a, b, c, d);
     }
+}
+
+/// Guest `0x464f44`: registers the ten hit zones of the screen (slots 0 to 9 of
+/// [`PANEL_ZONES`], each by its slot index, shifted by the rectangle), looks up which of the
+/// slots 0xc to 0x14 the pointer is in and for the zones of the frames draws the highlight (the
+/// zones 0xe, 0xf, 0x10 and 0x11 only when their enabled byte is set), then counts a hover step
+/// for the zone's text and clears the slots 0xc to 0x15.
+#[port(0x464f44, abi = "", check = 0x56fb_821b, clobbers = "eax, eflags")]
+pub fn register_zones(ctx: &mut Ctx) {
+    register_zone_slots(ctx);
     let at = util::slot_at_scroll(ctx, 0);
     // (frame x, frame y, enabled byte or 0, sprite, text index)
     let frame = |ctx: &mut Ctx, fx: u32, fy: u32, enabled: Option<u32>, sprite: u16| -> bool {

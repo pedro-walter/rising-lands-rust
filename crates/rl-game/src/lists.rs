@@ -4,6 +4,7 @@
 
 use crate::layout::units::{UNITS_PTR, Unit, UnitList, unit};
 use crate::port::{Ctx, Mem, port};
+use crate::units;
 
 /// Guest `0x472174`: `1` in AL when unit `slot` is on a list (flag set) and its owner is `owner`,
 /// else `0`. EAX keeps the unit's address above the low byte.
@@ -73,6 +74,54 @@ pub fn remove(ctx: &mut Ctx, value: u16, i: u8) {
     }
     if found {
         list.set_len(ctx, count.wrapping_sub(1));
+    }
+}
+
+/// Takes unit `slot` off its list when its flag is set: clears the flag and removes it from the
+/// list of its owner ([`remove`]).
+fn leave_list(ctx: &mut Ctx, slot: u16) {
+    if unit(ctx, slot as u32).list_flag(ctx) != 0 {
+        unit(ctx, slot as u32).set_list_flag(ctx, 0);
+        let owner = units::records::owner(ctx, slot);
+        remove(ctx, slot, owner);
+    }
+}
+
+/// Guest `0x472648`: takes unit `slot` off its list when it is on one ([`leave_list`]).
+#[port(0x472648, abi = "eax=slot:u16", check = 0x37b7_79d5, clobbers = "eax, eflags")]
+pub fn leave(ctx: &mut Ctx, slot: u16) {
+    leave_list(ctx, slot);
+}
+
+/// Guest `0x47268b`: takes every active unit of owner `owner` that is on a list off it, for the
+/// 800 unit slots in turn ([`leave_list`]).
+#[port(0x47268b, abi = "eax=owner:u8", check = 0x939f_7582, clobbers = "eax, eflags")]
+pub fn leave_all_of(ctx: &mut Ctx, owner: u8) {
+    for slot in 0..0x320u16 {
+        if units::ops::is_active(ctx, slot)
+            && unit(ctx, slot as u32).list_flag(ctx) != 0
+            && unit(ctx, slot as u32).owner(ctx) == owner
+        {
+            leave_list(ctx, slot);
+        }
+    }
+}
+
+/// Guest `0x4726f7`: for every active unit of owner `owner`: clears its filter byte (+0xbc) when
+/// it equals `value`, then sets it to `value` when the unit is on a list.
+#[port(0x4726f7, abi = "eax=owner:u8, edx=value:u8", check = 0x4396_eacd, clobbers = "eax, edx, eflags")]
+pub fn tag_listed_units(ctx: &mut Ctx, owner: u8, value: u8) {
+    for slot in 0..0x320u16 {
+        if !units::ops::is_active(ctx, slot) || units::records::owner(ctx, slot) != owner {
+            continue;
+        }
+        let u = unit(ctx, slot as u32);
+        if u.filter_byte(ctx) == value {
+            u.set_filter_byte(ctx, 0);
+        }
+        if u.list_flag(ctx) != 0 {
+            u.set_filter_byte(ctx, value);
+        }
     }
 }
 

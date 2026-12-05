@@ -91,6 +91,14 @@ pub const CD_OPEN: Global<u8> = Global::new(0x4e2f29);
 pub const CD_TRACK: Global<u32> = Global::new(0x4e2f30);
 /// The number of tracks of the disc, as the CD device reported it when opened (`0x467af6`).
 pub const CD_TRACK_COUNT: Global<u32> = Global::new(0x4e2f2c);
+/// The number of the CD track last started by `0x467a8c` (a dword), which `0x467bf0` starts
+/// again when the track has played through and [`CD_REPEAT`] is set.
+pub const CD_TRACK_NUMBER: Global<u32> = Global::new(0x496fdc);
+/// The byte `0x467a8c` stores when a track starts (its second argument): non-zero makes
+/// `0x467bf0` start the track again when it ends.
+pub const CD_REPEAT: Global<u8> = Global::new(0x4e2f2a);
+/// The MCI command pattern `play cdrud from %i` (takes the track number).
+pub const MCI_PLAY: u32 = 0x4949ac;
 /// The drive letter of the CD (a byte, sign-extended into the `open` command).
 pub const CD_DRIVE: Global<u8> = Global::new(0x509594);
 /// The MCI command strings `stop cdrud wait` and `close cdrud wait`.

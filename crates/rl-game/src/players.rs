@@ -77,6 +77,28 @@ pub fn pair_flag(ctx: &mut Ctx, a: u8, b: u8) -> u32 {
     (ctx.rd32(PAIR_FLAGS + (a as u32) * 16 + (b as u32) * 4) != 0) as u32
 }
 
+/// Guest `0x46da3b`: counts down each non-zero dword of [`PAIR_FLAGS`] (row `a`, column `b`); one
+/// that reaches 0 in the row of the list owner lays out the overlay slots and raises the grudge
+/// of `b` against `a` (event 9, [`crate::diplomacy::grudge`]).
+#[port(0x46da3b, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn pair_flags_tick(ctx: &mut Ctx) {
+    for a in 0..4u32 {
+        for b in 0..4u32 {
+            let at = PAIR_FLAGS + a * 16 + b * 4;
+            let v = ctx.rd32(at);
+            if v == 0 {
+                continue;
+            }
+            let v = v.wrapping_sub(1);
+            ctx.wr32(at, v);
+            if v == 0 && a as u8 == LIST_OWNER.get(ctx) {
+                crate::misc::slots::layout_slots(ctx, 1);
+                crate::diplomacy::grudge(ctx, b, a, 9);
+            }
+        }
+    }
+}
+
 /// Copies the alliance mask and the four attitudes of every clan 0-3 from the records at `from`
 /// to the records at `to`.
 fn copy_diplomacy(ctx: &mut Ctx, from: u32, to: u32) {

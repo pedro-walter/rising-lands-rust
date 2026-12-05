@@ -702,6 +702,56 @@ fn stop_track(ctx: &mut Ctx) -> bool {
     mci(ctx, MCI_STOP) == 0
 }
 
+/// Starts CD track `track`: the end time is stored in [`CD_TRACK`], then the `play from` command
+/// is sent; on success the track number and `repeat` are kept and the playing flag set. The
+/// answer is what `0x467a8c` leaves in EAX: 1 on success, else the error code (0 when the device
+/// is not open) with its low byte cleared.
+fn start_track(ctx: &mut Ctx, track: u32, repeat: u8) -> u32 {
+    let end = cd_play_end(ctx, track);
+    CD_TRACK.set(ctx, end);
+    ctx.with_stack(0x5c, |ctx, command| {
+        ctx.call(0x48cfbb, crate::port::Regs::default(), &[command, MCI_PLAY, track]);
+        let r = mci(ctx, command);
+        if r != 0 {
+            return r & !0xff;
+        }
+        CD_TRACK_NUMBER.set(ctx, track);
+        CD_REPEAT.set(ctx, repeat);
+        CD_PLAYING.set(ctx, 1);
+        1
+    })
+}
+
+/// Guest `0x467a8c`: plays CD track `track` ([`start_track`]), asking for it to be repeated when
+/// `repeat` is non-zero. The answer in EAX is 1 on success; nothing happens when the device is
+/// not open.
+#[port(0x467a8c, abi = "eax=track:u32, edx=repeat:u8 -> eax", check = 0x96f9_1416, clobbers = "edx, eflags")]
+pub fn cd_play(ctx: &mut Ctx, track: u32, repeat: u8) -> u32 {
+    if CD_OPEN.get(ctx) == 0 {
+        return track & !0xff;
+    }
+    start_track(ctx, track, repeat)
+}
+
+/// Guest `0x467bf0`: when the CD track has played through (the clock is past [`CD_TRACK`]): stops
+/// it ([`stop_track`]) and, when [`CD_REPEAT`] is set and the device is open, starts the track
+/// again.
+#[port(0x467bf0, abi = "", check = 0x8b8f_b599, clobbers = "eax, eflags")]
+pub fn cd_update(ctx: &mut Ctx) {
+    if CD_OPEN.get(ctx) == 0 || CD_PLAYING.get(ctx) == 0 {
+        return;
+    }
+    let end = CD_TRACK.get(ctx);
+    if ctx.host().win32.time_get_time() < end {
+        return;
+    }
+    stop_track(ctx);
+    if CD_REPEAT.get(ctx) != 0 && CD_OPEN.get(ctx) != 0 {
+        let track = CD_TRACK_NUMBER.get(ctx);
+        start_track(ctx, track, 1);
+    }
+}
+
 /// Guest `0x467a4d`: stops the CD track ([`stop_track`]); the original answers whether it did, in
 /// AL, and no caller reads it.
 #[port(0x467a4d, abi = "", check = 0xc421_84db, clobbers = "eax, eflags")]

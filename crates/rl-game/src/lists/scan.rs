@@ -3,7 +3,7 @@
 //! wrapper. Roles of the conditions are *unverified*.
 
 use crate::buildings;
-use crate::layout::units::{UnitList, unit};
+use crate::layout::units::{UNITS_PTR, UnitList, unit};
 use crate::port::{Ctx, Mem, port};
 use crate::units::{self, kinds, ops, records, state};
 
@@ -108,6 +108,116 @@ pub fn all_of_kind(ctx: &mut Ctx, clan: u8, kind: u8) -> u8 {
         any = 1;
     }
     any
+}
+
+/// Guest `0x47248f`, with the register it returns: scans list `clan` (the low byte of `eax`) by
+/// `mode`: for each active unit, mode 0 needs a unit of type 6, mode 1 of type 5 or 0xd, mode 2
+/// of type 7; any other unit type answers 0 at once. Any other mode never answers 0 early and
+/// counts no unit. The answer in AL is 1 when a unit fitted; the rest of EAX is what the scan
+/// leaves there (the units table address after a unit of the three modes, else 0 or 1, or the
+/// caller's own when the list is empty).
+#[port(0x47248f, abi = "eax=eax:u32, edx=mode:u8 -> eax", check = 0x053f_f1da, clobbers = "edx, eflags")]
+pub fn mode_fit_reg(ctx: &mut Ctx, eax: u32, mode: u8) -> u32 {
+    let table = UNITS_PTR.get(ctx);
+    let mut reg = eax;
+    let mut found = 0;
+    for slot in slots(ctx, eax as u8) {
+        if !ops::is_active(ctx, slot) {
+            reg = 0;
+            continue;
+        }
+        reg = 1;
+        let want = match mode {
+            0 => &[6][..],
+            1 => &[0xd, 5],
+            2 => &[7],
+            _ => continue,
+        };
+        reg = table;
+        if !want.contains(&unit(ctx, slot as u32).kind(ctx)) {
+            return table & !0xff;
+        }
+        found = 1;
+    }
+    (reg & !0xff) | found
+}
+
+/// Whether list `clan` fits `mode` ([`mode_fit_reg`]).
+pub fn mode_fit(ctx: &mut Ctx, clan: u8, mode: u8) -> u8 {
+    mode_fit_reg(ctx, clan as u32, mode) as u8
+}
+
+/// Guest `0x47295e`: 1 unless an active unit of list `clan` is of unit type 0x10 or 0x11.
+#[port(0x47295e, abi = "eax=clan:u8 -> al", check = 0xc806_9d3b)]
+pub fn none_of_10_11(ctx: &mut Ctx, clan: u8) -> u8 {
+    for slot in slots(ctx, clan) {
+        if ops::is_active(ctx, slot) {
+            let kind = units::kind(ctx, slot).0 as u8;
+            if kinds::class_not_10_11(ctx, kind) == 0 {
+                return 0;
+            }
+        }
+    }
+    1
+}
+
+/// Guest `0x4729b4`: whether list `clan` has an active unit and every active unit is of a class B
+/// type ([`kinds::class_b`]); 0 at the first that is not.
+#[port(0x4729b4, abi = "eax=clan:u8 -> al", check = 0x8687_6bdc)]
+pub fn all_class_b(ctx: &mut Ctx, clan: u8) -> u8 {
+    let mut any = 0;
+    for slot in slots(ctx, clan) {
+        if ops::is_active(ctx, slot) {
+            let kind = units::kind(ctx, slot).0 as u8;
+            if kinds::class_b(ctx, kind as u32) as u8 == 0 {
+                return 0;
+            }
+            any = 1;
+        }
+    }
+    any
+}
+
+/// Guest `0x472a0c`: whether list `clan` has an active unit and every active unit is of type
+/// 0xb to 0x11 ([`kinds::class_0b_11`]); 0 at the first that is not.
+#[port(0x472a0c, abi = "eax=clan:u8 -> al", check = 0x8687_6bdc)]
+pub fn all_class_0b_11(ctx: &mut Ctx, clan: u8) -> u8 {
+    let mut any = 0;
+    for slot in slots(ctx, clan) {
+        if ops::is_active(ctx, slot) {
+            let kind = units::kind(ctx, slot).0 as u8;
+            if kinds::class_0b_11(ctx, kind as u32) as u8 == 0 {
+                return 0;
+            }
+            any = 1;
+        }
+    }
+    any
+}
+
+/// Guest `0x472a64`: whether an active unit of list `clan` has bit 2 of its byte at +0xdc set
+/// ([`units::orders::flag_dc_bit2`]).
+#[port(0x472a64, abi = "eax=clan:u8 -> al", check = 0xc806_9d3b)]
+pub fn any_flag_dc_bit2(ctx: &mut Ctx, clan: u8) -> u8 {
+    for slot in slots(ctx, clan) {
+        if ops::is_active(ctx, slot) && units::orders::flag_dc_bit2(ctx, slot) != 0 {
+            return 1;
+        }
+    }
+    0
+}
+
+/// Guest `0x472ab2`: 1 when every active unit of list `clan` is of unit type 5, 6, 7 or 0xd (an
+/// empty list answers 1); 0 at the first that is not.
+#[port(0x472ab2, abi = "eax=clan:u8 -> al", check = 0xf9db_a9df)]
+pub fn all_of_5_6_7_0d(ctx: &mut Ctx, clan: u8) -> u8 {
+    for slot in slots(ctx, clan) {
+        let kind = units::kind(ctx, slot).0 as u8;
+        if ops::is_active(ctx, slot) && !matches!(kind, 5 | 6 | 7 | 0xd) {
+            return 0;
+        }
+    }
+    1
 }
 
 #[cfg(test)]

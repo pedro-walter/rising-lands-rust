@@ -17,6 +17,7 @@ use crate::units;
 
 mod exchange;
 mod flow;
+mod panel;
 mod screen;
 
 #[cfg(test)]

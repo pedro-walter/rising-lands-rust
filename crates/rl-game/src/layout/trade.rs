@@ -119,3 +119,14 @@ pub const TIMES: Global<u16> = Global::new(0x496f90);
 /// position relative to the rectangle that the open/ratio marker is drawn at.
 pub const MARKER_X: u32 = PANEL_ZONES + 0xdc;
 pub const MARKER_Y: u32 = PANEL_ZONES + 0xe0;
+
+/// The byte that the barter screen's click handler (`0x4670a8`) clears when the third zone slot
+/// is clicked. Role *unverified*.
+pub const CLICK_RESET_BYTE: Global<u8> = Global::new(0x496fd8);
+/// The enabled byte of the four scroll arrows of the item rows (zones 3 to 6 of [`PANEL_ZONES`],
+/// the arrows of the own row up and down, then of the partner's row); the byte after each is set
+/// when the arrow is clicked.
+pub const ARROW_OWN_UP: u32 = PANEL_ZONES + 0x44;
+pub const ARROW_OWN_DOWN: u32 = PANEL_ZONES + 0x5c;
+pub const ARROW_PARTNER_UP: u32 = PANEL_ZONES + 0x74;
+pub const ARROW_PARTNER_DOWN: u32 = PANEL_ZONES + 0x8c;
