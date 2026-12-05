@@ -57,7 +57,8 @@ jobs:
           tool: cargo-llvm-cov
       - name: Test coverage (no game data needed)
         run: |
-          cargo llvm-cov --locked --workspace --lcov --output-path lcov.info --fail-under-lines 85
+          # Report only: 85% line coverage is a target, not a gate (owner decision).
+          cargo llvm-cov --locked --workspace --lcov --output-path lcov.info
           cargo llvm-cov report --summary-only
       - uses: actions/upload-artifact@v7
         with:
