@@ -783,3 +783,182 @@ pub fn free_music_handle(ctx: &mut Ctx) {
     MUSIC_ON.set(ctx, 0);
     ctx.wr32(MUSIC_WORD_521F8C, 0);
 }
+
+/// Stops (when it plays) and releases the buffer held at `rec` (its first dword), then clears the
+/// record's second dword.
+fn stop_and_release(ctx: &mut Ctx, rec: u32, saved: u32) {
+    // The original's frame: its saved registers and the return address of each call.
+    ctx.with_stack(saved, |ctx, _| stop_and_release_in(ctx, rec));
+}
+
+fn stop_and_release_in(ctx: &mut Ctx, rec: u32) {
+    let buf = ctx.rd32(rec);
+    if is_playing(ctx, buf) != 0 {
+        let buf = ctx.rd32(rec);
+        stop(ctx, buf);
+    }
+    release(ctx, rec);
+    ctx.wr32(rec.wrapping_add(4), 0);
+}
+
+/// Guest `0x48ac53`: stops and releases the buffer of the record `rec` ([`stop_and_release`]).
+#[port(0x48ac53, abi = "eax=rec:u32", check = 0x01f4_e95e, clobbers = "eax, eflags")]
+pub fn stop_release(ctx: &mut Ctx, rec: u32) {
+    stop_and_release(ctx, rec, 8);
+}
+
+/// Guest `0x48adb3`: [`stop_and_release`] on the record `rec`, then takes it off the
+/// [`PAIRS_B`] stack ([`pop_pair`]).
+#[port(0x48adb3, abi = "eax=rec:u32", check = 0x722e_e452, clobbers = "eax, eflags")]
+pub fn stop_release_pop_b(ctx: &mut Ctx, rec: u32) {
+    stop_and_release(ctx, rec, 20);
+    pop_pair(ctx, PAIRS_B, PAIRS_B_TOP, rec);
+}
+
+/// Guest `0x48ae5f`: pushes a pair on [`PAIRS_B`] for a duplicate of buffer `src` ([`duplicate`])
+/// with `value` in its second dword; the address of the pair, or 0 when ten pairs are there
+/// already or the duplicate failed (the top is raised before the duplicate is made, and stays).
+#[port(0x48ae5f, abi = "eax=src:u32, edx=value:u32 -> eax", check = 0x595b_3b25, clobbers = "edx, eflags")]
+pub fn push_pair_b(ctx: &mut Ctx, src: u32, value: u32) -> u32 {
+    let top = PAIRS_B_TOP.get(ctx);
+    if top >= 9 {
+        return 0;
+    }
+    let top = top.wrapping_add(1);
+    PAIRS_B_TOP.set(ctx, top);
+    let dup = ctx.with_stack(16, |ctx, _| duplicate(ctx, src));
+    let at = PAIRS_B.wrapping_add((top as u32) << 3);
+    ctx.wr32(at, dup);
+    if dup == 0 {
+        return 0;
+    }
+    ctx.wr32(at.wrapping_add(4), value);
+    at
+}
+
+/// Text shown by the allocation of the music holder (`0x48c204`).
+const MUSIC_ALLOC_TEXT: u32 = 0x49533c;
+
+/// Guest `0x489f39`: allocates the 8-byte holder of the music channel ([`MUSIC_CHANNEL`] +0x20
+/// and +0x2c), points its second dword back at the channel, clears [`MUSIC_ON`] and sets the
+/// dword before it. Returns the holder.
+#[port(0x489f39, abi = "-> eax", check = 0xd26f_040a, clobbers = "eflags")]
+pub fn init_music(ctx: &mut Ctx) -> u32 {
+    let holder = alloc_global(ctx, 8, MUSIC_ALLOC_TEXT);
+    let m = MUSIC_CHANNEL.addr;
+    ctx.wr32(m.wrapping_add(0x2c), holder);
+    ctx.wr32(m.wrapping_add(0x20), holder);
+    ctx.wr32(holder.wrapping_add(4), m);
+    let holder = ctx.rd32(m.wrapping_add(0x2c));
+    MUSIC_ON.set(ctx, 0);
+    ctx.wr32(m.wrapping_sub(8), 1);
+    holder
+}
+
+/// Guest `0x48a0f4`: sets up the channel record `rec` for the sound `key` of `table`: looks the
+/// entry up ([`find_entry`]; 0 when there is none, which also leaves `rec` as it is but for its
+/// entry field), then stores the key, table, the variant ([`pick_variant`]), `volume`, the sound
+/// word `+4` (`alt` unless it is 0x100) and a zero at +0x14. Returns 1, or 0 for no entry.
+#[port(
+    0x48a0f4,
+    abi = "eax=rec:u32, edx=key:u32, ebx=table:u32, ecx=volume:u32 -> eax",
+    pop = 4,
+    check = 0xb448_ddd6,
+    clobbers = "edx, eflags"
+)]
+pub fn set_entry(ctx: &mut Ctx, rec: u32, key: u32, table: u32, volume: u32) -> u32 {
+    // The stack argument is read only when the sound's word is not 0x100.
+    let sp = ctx.sp();
+    let entry = find_entry(ctx, key, table);
+    ctx.wr32(rec.wrapping_add(0x18), entry);
+    if entry == 0 {
+        return 0;
+    }
+    ctx.wr32(rec, key);
+    ctx.wr32(rec.wrapping_add(4), table);
+    let e = ctx.rd32(rec.wrapping_add(0x18));
+    let variant = pick_variant(ctx, e, table);
+    ctx.wr32(rec.wrapping_add(0x1c), variant);
+    ctx.wr32(rec.wrapping_add(0xc), volume);
+    let e = ctx.rd32(rec.wrapping_add(0x18));
+    let w = ctx.rd16(e.wrapping_add(4)) as u32;
+    ctx.wr32(rec.wrapping_add(0x10), if w == 0x100 { w } else { ctx.rd32(sp.wrapping_add(4)) });
+    ctx.wr32(rec.wrapping_add(0x14), 0);
+    1
+}
+
+/// Text shown by the allocation of a sound file's data (`0x48c204`) and when freeing it.
+const SOUND_ALLOC_TEXT: u32 = 0x4953aa;
+const SOUND_FREE_TEXT: u32 = 0x4953d6;
+/// Where [`load_file`] builds the path of the file.
+const SOUND_PATH: u32 = 0x5221c0;
+/// The text appended to the name given to [`load_file`].
+const SOUND_PATH_SUFFIX: u32 = 0x4953a5;
+/// The magic of a sound file's header (`ABCD`).
+const SOUND_MAGIC: u32 = 0x4443_4241;
+
+/// Copies the NUL-terminated string at `src` to `dst`, with its NUL.
+fn copy_cstr(ctx: &mut Ctx, mut src: u32, mut dst: u32) {
+    loop {
+        let b = ctx.rd8(src);
+        ctx.wr8(dst, b);
+        if b == 0 {
+            break;
+        }
+        src = src.wrapping_add(1);
+        dst = dst.wrapping_add(1);
+    }
+}
+
+/// Guest `0x48b496`: loads the sound file `name` (with [`SOUND_PATH_SUFFIX`] appended, built at
+/// [`SOUND_PATH`]): a 16-byte header (the magic, the data size, a dword for `rec + 0x18` and a
+/// word for `rec + 4`), then the data into a block of `GlobalAlloc`. Returns the block, or 0
+/// when the file does not open, has a wrong header, the block cannot be had or the read is
+/// short (the block is freed then).
+#[port(0x48b496, abi = "eax=name:u32, edx=rec:u32 -> eax", check = 0xb3cb_c5b2, clobbers = "edx, eflags")]
+pub fn load_file(ctx: &mut Ctx, name: u32, rec: u32) -> u32 {
+    copy_cstr(ctx, name, SOUND_PATH);
+    let mut end = SOUND_PATH;
+    while ctx.rd8(end) != 0 {
+        end = end.wrapping_add(1);
+    }
+    copy_cstr(ctx, SOUND_PATH_SUFFIX, end);
+    let file = lopen(ctx, SOUND_PATH, 0);
+    if file == u32::MAX {
+        return 0;
+    }
+    // The header at the bottom, then the block pointer and the size.
+    ctx.with_stack(0x30, |ctx, esp| {
+        hread(ctx, file, esp, 0x10);
+        let ok = ctx.rd32(esp) == SOUND_MAGIC;
+        if ok {
+            let size = ctx.rd32(esp.wrapping_add(4));
+            ctx.wr32(esp.wrapping_add(0x14), size);
+            let w = ctx.rd32(esp.wrapping_add(0xc)) as u16;
+            ctx.wr16(rec.wrapping_add(4), w);
+            let d = ctx.rd32(esp.wrapping_add(8));
+            ctx.wr32(rec.wrapping_add(0x18), d);
+        } else {
+            ctx.wr32(esp.wrapping_add(0x14), 0);
+        }
+        if !ok {
+            lclose(ctx, file);
+            return 0;
+        }
+        let size = ctx.rd32(esp.wrapping_add(0x14));
+        let block = alloc_global(ctx, size, SOUND_ALLOC_TEXT);
+        ctx.wr32(esp.wrapping_add(0x10), block);
+        if block == 0 {
+            lclose(ctx, file);
+            return 0;
+        }
+        let size = ctx.rd32(esp.wrapping_add(0x14));
+        if hread(ctx, file, block, size) != size {
+            lclose(ctx, file);
+            crate::crt::io::free_global(ctx, esp.wrapping_add(0x10), SOUND_FREE_TEXT);
+            return 0;
+        }
+        lclose(ctx, file);
+        ctx.rd32(esp.wrapping_add(0x10))
+    })
+}

@@ -17,7 +17,12 @@ use crate::port::{Ctx, Mem, Regs, port};
 pub fn find(ctx: &mut Ctx, list: u32, kind: u32, n: i32, k0: u32) -> (i32, u32) {
     // Keys 1-5 are the five stack arguments, read only when `n` reaches them.
     let sp = ctx.sp();
-    let key = |ctx: &Ctx, k: u32| if k == 0 { k0 } else { ctx.rd32(sp.wrapping_add(4 * k)) };
+    find_keys(ctx, list, kind, n, |ctx, k| if k == 0 { k0 } else { ctx.rd32(sp.wrapping_add(4 * k)) })
+}
+
+/// The task kind `kind` in `list` with the first `n` keys equal to `key(k)`, as in [`find`] but
+/// with the keys given by the caller (Rust callers pass the five stack arguments here).
+pub fn find_keys(ctx: &mut Ctx, list: u32, kind: u32, n: i32, key: impl Fn(&Ctx, u32) -> u32) -> (i32, u32) {
     let mut edx = kind;
     let mut cur = ctx.rd32(TASK_LISTS.wrapping_add(list << 4)) as i32;
     while cur != -1 {
@@ -41,6 +46,12 @@ pub fn find(ctx: &mut Ctx, list: u32, kind: u32, n: i32, k0: u32) -> (i32, u32) 
         cur = t.next(ctx);
     }
     (-1, edx)
+}
+
+/// The index of the first task of kind `kind` in `list` whose first `n` keys equal `keys`, or -1
+/// (what the AI's `find` calls with no stack arguments mean).
+pub fn find_with(ctx: &mut Ctx, list: u32, kind: u32, n: i32, keys: [u32; 6]) -> i32 {
+    find_keys(ctx, list, kind, n, |_, k| keys[k as usize]).0
 }
 
 /// Guest `0x47da54`: resets task `i` for a new use with `value`.
