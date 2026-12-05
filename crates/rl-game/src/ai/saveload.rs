@@ -292,3 +292,26 @@ pub fn save_squads(ctx: &mut Ctx) {
     write(ctx, SQUAD_NEXT_FREE.addr, 4);
     write(ctx, SQUAD_HEADS.addr, SQUAD_HEADS_BYTES);
 }
+
+/// Where the four clans' state ([`crate::layout::players::ClanState`], 0x40 bytes) is.
+const CLAN_STATE: u32 = 0x51a98c;
+
+/// Guest `0x47fb6c`: loads the AI's part of a saved game: the clan state, the tasks, the squads,
+/// the AI clan records (both parts and the third), the monster waves, the script table, the tail
+/// of the clan state and the trade state, in that order.
+#[port(0x47fb6c, abi = "", check = 0xdd0e_1539, clobbers = "eax, eflags")]
+pub fn load_ai_state(ctx: &mut Ctx) {
+    // One saved register and the return address of the calls.
+    ctx.with_stack(8, |ctx, _| {
+        read(ctx, CLAN_STATE, 0x40);
+        load_tasks(ctx);
+        load_squads(ctx);
+        crate::ai::load_clans_tail(ctx);
+        crate::ai::load_clans(ctx);
+        crate::ai::load_clan_c(ctx);
+        super::waves::load_save(ctx);
+        load_table(ctx);
+        load_clan_state_tail(ctx);
+        crate::trade::load_state(ctx);
+    });
+}

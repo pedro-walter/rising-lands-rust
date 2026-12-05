@@ -2,10 +2,10 @@
 //! a storage (P3-038). Roles of some fields are *unverified*.
 
 use super::footprint::{occupy, vacate};
-use super::ops::deselect_if_selected;
+use super::ops::{deselect_if_selected, is_active, is_type_a};
 use crate::buildings::area;
 use crate::economy::stock;
-use crate::layout::units::{LIST_OWNER, UNITS_PTR, Unit};
+use crate::layout::units::{LIST_OWNER, UNITS_PTR, Unit, UnitList, UnitStats};
 use crate::map::{scan, tiles};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::{lists, minimap, misc};
@@ -18,7 +18,7 @@ fn rec(ctx: &Ctx, slot: u16) -> u32 {
 /// owners 200 and 4) clears the fog around it and watches a disc for its owner; then paints its
 /// tile on the mini-map (mode 4). The registers `occupy` takes for the original's residue are
 /// not known here.
-fn place(ctx: &mut Ctx, slot: u16) {
+pub(crate) fn place(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
     let tile = ctx.rd16(r + 8) as u32;
     occupy(ctx, slot as u32, tile, 0, 0, 0, 0, 0);
@@ -185,4 +185,84 @@ pub fn flee_to_storage(ctx: &mut Ctx, slot: u16) {
     ctx.wr16(r + 0x7e, to);
     deselect_if_selected(ctx, slot);
     ctx.wr8(r + 0x88, 0);
+}
+
+/// Whether unit type `kind` is one of 0-3, 8, 0xb, 0xc, 0xf, 0x10, 0x12 or 0x13-0x19.
+fn kind_class_rank(kind: u8) -> bool {
+    matches!(kind, 0..=3 | 8 | 0xb | 0xc | 0xf | 0x10 | 0x12..=0x19)
+}
+
+/// Guest `0x44fb20`: gives unit `slot` the rank `level` (0-4; others change nothing): the top
+/// three bits of the byte at +0xaf become `level`, then by level: 1 sets the byte at +0xf7 for
+/// the types of [`kind_class_rank`] and else the byte at +0xf8 to the type's fatigue word
+/// divided by 100; 2 sets the byte at +0xf6; 3 puts a unit that is on the map back on it with
+/// its sight byte (+0xf5) set to 1 ([`place`]) and one that is not just sets that byte; 4 is
+/// level 1 with the fatigue doubled for the other types.
+#[port(0x44fb20, abi = "eax=slot:u16, edx=level:u8", check = 0xca50_384a, clobbers = "eax, edx, eflags")]
+pub fn set_rank(ctx: &mut Ctx, slot: u16, level: u8) {
+    if level >= 5 {
+        return;
+    }
+    // Four saved registers, a local and the return address of the calls.
+    ctx.with_stack(0x18, |ctx, _| {
+        let r = rec(ctx, slot);
+        let v = ctx.rd8(r + 0xaf);
+        ctx.wr8(r + 0xaf, (v & 0x1f) | (level << 5));
+        let fatigue = |ctx: &Ctx, double: bool| {
+            let f = UnitStats::at(ctx.rd8(r + 1) as u32).fatigue(ctx) as u32;
+            ((if double { f * 2 } else { f }) / 100) as u8
+        };
+        match level {
+            1 => {
+                if kind_class_rank(ctx.rd8(r + 1)) {
+                    ctx.wr8(r + 0xf7, 1);
+                } else {
+                    let v = fatigue(ctx, false);
+                    ctx.wr8(r + 0xf8, v);
+                }
+            }
+            2 => ctx.wr8(r + 0xf6, 1),
+            3 => {
+                if ctx.rd8(r + 0x72) == 0 {
+                    ctx.wr8(r + 0xf5, 1);
+                } else {
+                    remove_from_map(ctx, slot);
+                    ctx.wr8(r + 0xf5, 1);
+                    place(ctx, slot);
+                }
+            }
+            4 => {
+                let double = !kind_class_rank(ctx.rd8(r + 1));
+                let v = fatigue(ctx, double);
+                ctx.wr8(r + 0xf8, v);
+            }
+            _ => {}
+        }
+    });
+}
+
+/// Guest `0x473cc5`: every active unit of `clan` in the clan's unit list ([`UnitList`]) whose
+/// type is one of 0-10 or 0x19 flees to a storage ([`flee_to_storage`]). The list's length is
+/// read again after each unit.
+#[port(0x473cc5, abi = "eax=clan:u8", check = 0x8f94_0646, clobbers = "eax, eflags")]
+pub fn flee_clan_workers(ctx: &mut Ctx, clan: u8) {
+    // Four saved registers and the return address of the calls.
+    ctx.with_stack(0x14, |ctx, _| {
+        let list = UnitList::at(clan as u32);
+        let mut i = 0u16;
+        while i < list.len(ctx) {
+            let slot = ctx.rd16(list.addr + 2 + i as u32 * 2);
+            i = i.wrapping_add(1);
+            if !is_active(ctx, slot) {
+                continue;
+            }
+            let u = rec(ctx, slot);
+            if ctx.rd8(u) != clan {
+                continue;
+            }
+            if is_type_a(ctx, ctx.rd8(u + 1)) {
+                flee_to_storage(ctx, slot);
+            }
+        }
+    });
 }

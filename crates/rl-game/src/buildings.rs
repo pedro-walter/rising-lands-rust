@@ -857,6 +857,7 @@ pub mod roster;
 pub mod sites;
 pub mod status;
 pub mod threats;
+pub mod training;
 pub mod upkeep;
 
 #[cfg(test)]

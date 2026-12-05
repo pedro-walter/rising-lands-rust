@@ -190,3 +190,15 @@ pub fn finish_research_for_clans(ctx: &mut Ctx) {
         }
     }
 }
+
+/// Guest `0x484214`: sets the four AI phase values from the profile ([`profile_int_default`],
+/// so their defaults 2000, 2500, 1000 and 1000): the first is [`AI_PHASE_A`], the rest follow it.
+/// Returns 0.
+#[port(0x484214, abi = "-> eax", check = 0x6352_d7b2, clobbers = "eflags")]
+pub fn init_phase_values(ctx: &mut Ctx) -> u32 {
+    for (k, default) in [0x7d0, 0x9c4, 0x3e8, 0x3e8].into_iter().enumerate() {
+        let v = profile_int_default(ctx, default);
+        ctx.wr32(AI_PHASE_A + 4 * k as u32, v);
+    }
+    0
+}

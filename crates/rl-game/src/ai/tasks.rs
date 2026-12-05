@@ -1,7 +1,7 @@
 //! The AI's tasks ([`Task`]), kept in the index-linked lists at [`TASK_LISTS`].
 
 use crate::layout::ai::{TASK_LISTS, Task};
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, Mem, Regs, port};
 
 /// Guest `0x47d98b`: the first task in list `list` of kind `kind` whose first `n` keys
 /// ([`Task::keys`]) equal `k0` and the five stack arguments; its index, or -1. EDX is left as the scan left it: the
@@ -101,5 +101,198 @@ pub fn alloc(ctx: &mut Ctx, cmd: i32) -> i32 {
         ctx.wr32(t + 0x14, 0);
         ctx.wr32(t + 0xc, entry);
     }
+    i
+}
+
+/// The script nodes the tasks execute (0x14 bytes each).
+const SCRIPT_NODES: u32 = 0x514910;
+/// What [`run_list`] returns for a task that failed or ended in a failing branch, a branch that
+/// ended with the result "yes", and (as the whole run's result) a run that left no task in use.
+const TASK_FAILED: u32 = 0x1a1a_000c;
+const TASK_ENDED: u32 = 0x1a1a_000d;
+const NO_TASKS: u32 = 0x1a1a_000e;
+
+fn task_at(i: u32) -> u32 {
+    i.wrapping_mul(0x60).wrapping_add(POOL)
+}
+
+/// The value of argument `k` of script node `node` for task `t`: a task slot (the nibble at bit
+/// `8 + 4k` of the node's flags, 1-15, from the task's own values at +0x18) or, for 0, the
+/// constant at +0x10 of the node.
+fn node_arg(ctx: &Ctx, node: u32, t: u32, k: u32) -> u32 {
+    let sel = (ctx.rd32(node + 4) >> ((8 + 4 * k) & 31)) & 0xf;
+    if sel > 0 { ctx.rd32(t.wrapping_add(sel * 4).wrapping_add(0x14)) } else { ctx.rd32(node + 0x10) }
+}
+
+/// Stores `value` in the result slot (the low nibble of the node's flags) of task `t`, if any.
+fn store_result(ctx: &mut Ctx, node: u32, t: u32, value: u32) {
+    let slot = ctx.rd32(node + 4) & 0xf;
+    if slot != 0 {
+        ctx.wr32(t.wrapping_add(slot * 4).wrapping_add(0x14), value);
+    }
+}
+
+/// Tells the parent task `parent` (unless -1) to run again at once, with `value` as its result.
+fn wake_parent(ctx: &mut Ctx, parent: u32, value: Option<u32>) {
+    if parent as i32 == -1 {
+        return;
+    }
+    let p = task_at(parent);
+    if let Some(v) = value {
+        ctx.wr32(p + 0x54, v);
+    }
+    ctx.wr8(p + 0x5e, 0);
+    ctx.wr8(p + 0x5f, 1);
+}
+
+/// Runs the script of task `cur` (at `t`) until it waits or ends. Returns what the run loop
+/// tests: [`TASK_FAILED`] and [`TASK_ENDED`] end the task; anything else keeps it.
+/// `frame` is the address of the original's frame, where the arguments of a native step go.
+fn run_task(ctx: &mut Ctx, frame: u32, cur: u32, t: u32) -> u32 {
+    let mut t = t;
+    if ctx.rd8(t + 0x5e) != 0 {
+        // Waiting: the counter runs down by one per call.
+        let w = ctx.rd32(t + 0x14) as i32;
+        if w <= 0 {
+            return 0;
+        }
+        ctx.wr32(t + 0x14, (w - 1) as u32);
+        if w - 1 > 0 {
+            return 0;
+        }
+        ctx.wr8(t + 0x5e, 0);
+        ctx.wr8(t + 0x5f, 1);
+        ctx.wr32(t + 0x54, 1);
+        ctx.wr32(t + 0x14, 0);
+    }
+    loop {
+        let mut node = SCRIPT_NODES.wrapping_add(ctx.rd32(t + 0xc).wrapping_mul(0x14));
+        let result = if ctx.rd8(t + 0x5f) == 0 {
+            let cmd = ctx.rd32(node);
+            let n = (ctx.rd32(node + 4) >> 4) & 0xf;
+            if cmd < 0x40 {
+                // A sub-task: its arguments are the values of this node.
+                let child = alloc(ctx, cmd as i32);
+                if child == -1 {
+                    return TASK_FAILED;
+                }
+                let c = task_at(child as u32);
+                for k in 0..n {
+                    let v = node_arg(ctx, node, t, k);
+                    ctx.wr32(c + 0x18 + 4 * k, v);
+                }
+                let b = ctx.rd8(t + 0x5c);
+                ctx.wr8(c + 0x5c, b);
+                let next = ctx.rd32(t);
+                ctx.wr32(c, next);
+                ctx.wr32(t, child as u32);
+                ctx.wr32(c + 0x14, 0);
+                ctx.wr32(c + 4, cur);
+                let w = ctx.rd16(node);
+                ctx.wr8(t + 0x5e, 1);
+                ctx.wr16(t + 0x58, w);
+                return 0;
+            }
+            // A native step: its arguments go on the frame, the task's byte and index after them.
+            for k in 0..n {
+                let v = node_arg(ctx, node, t, k);
+                ctx.wr32(frame + 4 + 4 * k, v);
+            }
+            let (kind, args) = (ctx.rd8(t + 0x5c) as u32, frame + 4);
+            ctx.wr32(frame + 0x20, kind);
+            ctx.wr32(frame + 0x24, cur);
+            let regs = Regs { eax: args, edx: node, edi: t, esi: n, ebx: 8 + 4 * n, ..Regs::default() };
+            // The call is made from the frame itself (the port's reserved stack ends below it).
+            let regs = ctx.with_stack(4u32.wrapping_neg(), |ctx, _| ctx.call(cmd, regs, &[]));
+            node = regs.edx;
+            t = regs.edi;
+            if ctx.rd8(t + 0x5e) != 0 {
+                return 0;
+            }
+            store_result(ctx, node, t, regs.eax);
+            regs.eax
+        } else {
+            // Resuming after a sub-task: its result is in the task's +0x54.
+            if ctx.rd16(t + 0x58) != 0 {
+                ctx.wr16(t + 0x58, 0);
+            } else {
+                let v = ctx.rd32(t + 0x54);
+                store_result(ctx, node, t, v);
+            }
+            ctx.wr8(t + 0x5f, 0);
+            ctx.rd32(t + 0x54)
+        };
+        let next = if result == 0xffff_ffff { ctx.rd32(node + 0xc) } else { ctx.rd32(node + 8) };
+        match next {
+            0 | 3 => return TASK_FAILED,
+            1 => {
+                wake_parent(ctx, ctx.rd32(t + 4), Some(1));
+                return TASK_ENDED;
+            }
+            2 => {
+                wake_parent(ctx, ctx.rd32(t + 4), Some(0xffff_ffff));
+                return TASK_ENDED;
+            }
+            _ => ctx.wr32(t + 0xc, next),
+        }
+    }
+}
+
+/// Guest `0x47d314`: the script executor. Runs every task of the list whose header is at `list`
+/// (the head index is its first dword): a waiting task counts down; one that is ready runs
+/// script nodes until it waits or ends ([`run_task`]): a node whose command is below 0x40
+/// starts a sub-task of that kind with the node's arguments, a node with a native function
+/// calls it with a pointer to its arguments (its result goes to the task's slot and picks the
+/// next node, -1 taking the node's other branch); the next-node values 0 and 3 end the task as
+/// failed, 1 and 2 as succeeded or failed for the parent, which is woken. An ended task is taken
+/// out of the list and given back to the free list. Returns 0, or 0x1a1a000e when no task is
+/// left in use.
+#[port(0x47d314, abi = "eax=list:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
+pub fn run_list(ctx: &mut Ctx, list: u32) -> u32 {
+    // Six saved registers, 0x3c bytes of locals, the saved EAX and the return address.
+    ctx.with_stack(0x5c, |ctx, _| {
+        let frame = ctx.sp().wrapping_add(4);
+        let mut cur = ctx.rd32(list);
+        while cur as i32 != -1 {
+            let t = task_at(cur);
+            let next = ctx.rd32(t);
+            let code = run_task(ctx, frame, cur, t);
+            if code == TASK_FAILED || code == TASK_ENDED {
+                let parent = ctx.rd32(task_at(cur) + 4);
+                wake_parent(ctx, parent, None);
+                super::lists::remove(ctx, list, cur as i32);
+                super::lists::push_front(ctx, FREE_HEADER, cur as i32);
+                ctx.wr32(IN_USE, ctx.rd32(IN_USE).wrapping_sub(1));
+            }
+            cur = next;
+        }
+        if ctx.rd32(IN_USE) == 0 { NO_TASKS } else { 0 }
+    })
+}
+
+/// Guest `0x47d920`: starts a task of kind `cmd` in list `list` (0-4, [`TASK_LISTS`]) with the
+/// six keys ([`Task::keys`]), the list number in its byte at +0x5c; its index, or -1 when none
+/// can be allocated ([`alloc`]).
+#[port(
+    0x47d920,
+    abi = "eax=list:u32, edx=cmd:i32, ebx=k0:u32, ecx=k1:u32, stack0=k2:u32, stack1=k3:u32, stack2=k4:u32, stack3=k5:u32 -> eax",
+    check = 0xa09a_c076,
+    clobbers = "edx, ebx, eflags"
+)]
+#[allow(clippy::too_many_arguments)]
+pub fn add(ctx: &mut Ctx, list: u32, cmd: i32, k0: u32, k1: u32, k2: u32, k3: u32, k4: u32, k5: u32) -> i32 {
+    let i = alloc(ctx, cmd);
+    if i == -1 {
+        return -1;
+    }
+    let t = task_at(i as u32);
+    if t == 0 {
+        return -1;
+    }
+    for (k, v) in [k0, k1, k2, k3, k4, k5].into_iter().enumerate() {
+        ctx.wr32(t + 0x18 + 4 * k as u32, v);
+    }
+    ctx.wr8(t + 0x5c, list as u8);
+    super::lists::push_back(ctx, TASK_LISTS.wrapping_add(list << 4), i);
     i
 }

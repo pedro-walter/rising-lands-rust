@@ -293,3 +293,76 @@ pub fn reset_all(ctx: &mut Ctx) -> u32 {
     }
     0
 }
+
+/// What [`join_kind_squad`] returns when it put the unit in a squad it found.
+pub const JOINED_KIND_SQUAD: u32 = 0x1a1a_0017;
+/// What [`join_kind_squad`] returns when it put the unit in the fallback squad.
+pub const JOINED_FALLBACK: u32 = 0x1a1a_0016;
+
+/// Guest `0x4838d1`: puts unit `slot` in a squad of its owner's kind-20 list ([`SQUAD_HEADS`])
+/// whose byte at +0x1a equals the unit's type: the unit is added ([`add_unit`]), the squad's
+/// task (+8) is reset when it has one ([`super::tasks::reset`], value 1), the squad is taken out
+/// of the list (linked through +4) and its byte at +0x1a cleared; the result is [`JOINED_KIND_SQUAD`]. With no such
+/// squad the unit is added to `fallback` instead and the result is [`JOINED_FALLBACK`].
+#[port(0x4838d1, abi = "eax=slot:u32, edx=fallback:u32 -> eax", check = 0xc7cb_e52e, clobbers = "edx, eflags")]
+pub fn join_kind_squad(ctx: &mut Ctx, slot: u32, fallback: u32) -> u32 {
+    let (owner, kind) = {
+        let u = unit_rec(ctx, slot as u16);
+        (u.owner(ctx), u.kind(ctx))
+    };
+    let head = head_addr(owner as u32, 20);
+    let mut prev = -1i32;
+    let mut cur = ctx.rd32(head) as i32;
+    while cur != -1 {
+        let s = Squad::from_addr(squad_addr(cur as u32));
+        if s.b1a(ctx) == kind {
+            add_unit(ctx, cur as u32, slot as u16);
+            let task = s.d8(ctx);
+            if task != -1 {
+                super::tasks::reset(ctx, task as u32, 1);
+            }
+            let next = s.d4(ctx);
+            if prev == -1 {
+                ctx.wr32(head, next as u32);
+            } else {
+                Squad::from_addr(squad_addr(prev as u32)).set_d4(ctx, next);
+            }
+            s.set_b1a(ctx, 0xff);
+            return JOINED_KIND_SQUAD;
+        }
+        prev = cur;
+        cur = s.d4(ctx);
+    }
+    add_unit(ctx, fallback, slot as u16);
+    JOINED_FALLBACK
+}
+
+/// Guest `0x483d95`: breaks up the squads of `clan` of kinds 1-19: each squad's units are taken
+/// out one by one and added to the clan's first kind-0 squad (just dropped from the squad when
+/// there is none), then the squad is freed ([`free`]).
+#[port(0x483d95, abi = "eax=clan:u32", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn disband(ctx: &mut Ctx, clan: u32) {
+    for kind in 1..20 {
+        loop {
+            let squad = ctx.rd32(head_addr(clan, kind)) as i32;
+            if squad == -1 {
+                break;
+            }
+            let at = squad_addr(squad as u32);
+            if at != 0 {
+                while Squad::from_addr(at).units(ctx) != 0 {
+                    let unit = first_unit(ctx, squad as u32);
+                    if unit == 0xffff {
+                        break;
+                    }
+                    remove_unit(ctx, squad as u32, unit as u16);
+                    let target = ctx.rd32(head_addr(clan, 0)) as i32;
+                    if target != -1 {
+                        add_unit(ctx, target as u32, unit as u16);
+                    }
+                }
+            }
+            free(ctx, clan, squad);
+        }
+    }
+}

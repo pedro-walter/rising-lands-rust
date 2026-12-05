@@ -190,3 +190,43 @@ pub fn free_mission(ctx: &mut Ctx) {
     crate::memory::noop_467ef3(ctx);
     release_blocks(ctx);
 }
+
+/// Guest `0x41819c`: a jump to [`free_mission`] (the stub the mission-exit code calls).
+#[port(0x41819c, abi = "", check = 0x5425_7885, clobbers = "eax, eflags")]
+pub fn free_mission_stub(ctx: &mut Ctx) {
+    free_mission(ctx);
+}
+
+/// Guest `0x46c122`: puts a loaded mission's units and buildings back on the map: each of the
+/// 800 unit slots that is in use and has its byte at +0x72 set is placed
+/// ([`crate::units::lifecycle::place_on_map`]); the list slots of the four clans are set; each
+/// of the 1000 buildings that is active is marked on the map and, with a unit in its group,
+/// refreshed, then its footprint is painted (highlight 1). `edi` is passed on to the refresh.
+#[port(0x46c122, abi = "edi=edi:u32", check = 0x77c3_e570, clobbers = "eax, eflags")]
+pub fn restore_map_objects(ctx: &mut Ctx, edi: u32) {
+    use crate::buildings::{
+        area::paint_footprint, is_active, placement::mark_on_map, roster::has_group_unit, status::refresh,
+    };
+    use crate::units::{clan_stats::set_list_slots, lifecycle::place_on_map, ops::byte_72, records::in_use};
+    // Two saved registers and the return address of the calls.
+    ctx.with_stack(0xc, |ctx, _| {
+        for i in 0..800u16 {
+            if in_use(ctx, i) != 0 && byte_72(ctx, i) & 0xff != 0 {
+                place_on_map(ctx, i);
+            }
+        }
+        for clan in 0..4u8 {
+            set_list_slots(ctx, clan);
+        }
+        for i in 0..1000u16 {
+            if is_active(ctx, i) == 0 {
+                continue;
+            }
+            mark_on_map(ctx, i as u32, i as u32);
+            if has_group_unit(ctx, i) & 0xff != 0 {
+                refresh(ctx, i, edi);
+            }
+            paint_footprint(ctx, i, 1);
+        }
+    });
+}
