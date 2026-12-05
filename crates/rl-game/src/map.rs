@@ -373,6 +373,7 @@ pub mod decor;
 pub mod fog;
 pub mod footprint;
 pub mod regions;
+pub mod scan;
 pub mod tiles;
 pub mod view;
 

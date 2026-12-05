@@ -1,8 +1,9 @@
 //! Monster waves: where a wave unit appears, and the end of a pending order. `docs/re/AI.md`.
 
+use crate::layout::TICK_COUNTER;
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, TILE_FLAGS_PTR};
 use crate::layout::waves::*;
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, Mem, Regs, port};
 
 /// Whether a unit of `kind` may appear on `tile` (`y << 8 | x`, only the low word is used), by
 /// its [`SPAWN_TEST`] class.
@@ -138,4 +139,283 @@ pub fn end_order(ctx: &mut Ctx, order: u32) {
     if i < n {
         MONSTER_QUEUE_COUNT.set(ctx, (n - 1) as u32);
     }
+}
+
+/// Wave timers (`0x50a9d0`, 12 bytes each), 100 slots when the INI sets them up.
+const TIMERS: u32 = 0x50a9d0;
+/// The flag byte, a count word and three dwords the monster INI sets (`0x50a9bc`..`0x50a9c8`).
+const INI_FLAG: u32 = 0x50a9bc;
+const INI_VALUES: u32 = 0x50a9c0;
+/// A byte cleared when the squad is formed (`0x47af90`) and loaded with the save.
+const WAVE_BYTE: u32 = 0x50a9cc;
+/// The word after it: the number of wave timers kept in a save.
+const TIMER_COUNT: u32 = 0x50a9ce;
+/// Unit counts per wave level and unit type (`0x50af84`, 26 per level, 16 levels).
+const UNITS: u32 = 0x50af84;
+/// A byte per wave level: how many units of the level were counted (`0x50b124`).
+const LEVEL_COUNTS: u32 = 0x50b124;
+/// The two dwords set when the squad is formed.
+const SQUAD_STATE: [u32; 2] = [0x50b17c, 0x50b180];
+
+/// The four monster INI values: (the file, the section, the key, the default) addresses. The
+/// first is a flag, the others are stored as dwords at [`INI_VALUES`].
+const INI_PARAMS: [(u32, u32, u32, u32); 4] = [
+    (0x494e4c, 0x494e64, 0x494e5a, 0),
+    (0x494e6c, 0x494e8a, 0x494e7a, 5),
+    (0x494e92, 0x494eac, 0x494ea0, 2),
+    (0x494eb4, 0x494ed1, 0x494ec2, 2),
+];
+
+/// Reads the four values of [`INI_PARAMS`] and stores them (the first as a flag byte at
+/// [`INI_FLAG`], the others as dwords from [`INI_VALUES`]).
+fn read_ini_params(ctx: &mut Ctx) {
+    for (i, (file, section, key, default)) in INI_PARAMS.into_iter().enumerate() {
+        let (file, section, key) = (ctx.host_cstr(file), ctx.host_cstr(section), ctx.host_cstr(key));
+        let v = ctx.host().win32.get_private_profile_int(&section, &key, default, &file);
+        if i == 0 {
+            ctx.wr8(INI_FLAG, (v != 0) as u8);
+        } else {
+            ctx.wr32(INI_VALUES + 4 * (i as u32 - 1), v);
+        }
+    }
+}
+
+/// Guest `0x47a601`: sets up the monster waves from the INI. The 100 wave timers at [`TIMERS`]
+/// get both words 0xffff, the third word 0, a random level byte (`rand & 0xf`) and a zero
+/// dword; then the four INI values ([`read_ini_params`]); the unit counts ([`UNITS`]) and
+/// [`LEVEL_COUNTS`] are cleared; and for each of the 16 levels the line `[level]` (section name
+/// at `0x494ed9` with the level number) is read as a comma separated list of group values, each
+/// turning into a unit type through [`MONSTER_GROUP_KINDS`] and counted for that level.
+#[port(0x47a601, abi = "", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
+pub fn load_ini(ctx: &mut Ctx) {
+    for i in 0..100u32 {
+        let t = TIMERS + 12 * i;
+        ctx.wr16(t, 0xffff);
+        ctx.wr16(t + 2, 0xffff);
+        ctx.wr16(t + 4, 0);
+        ctx.wr32(t + 8, 0);
+        let r = crate::rng::rand(ctx);
+        ctx.wr8(t + 6, (r & 0xf) as u8);
+    }
+    read_ini_params(ctx);
+    for i in 0..0x1a0 {
+        ctx.wr8(UNITS + i, 0);
+    }
+    for i in 0..0x10 {
+        ctx.wr8(LEVEL_COUNTS + i, 0);
+    }
+    let file = ctx.host_cstr(0x494ee4);
+    let (app, default) = (ctx.host_cstr(0x494ef3), ctx.host_cstr(0x494ef2));
+    // Six saved registers and 0x11c bytes of locals: the line buffer, the section name at +0x100
+    // and the scanned value at +0x118.
+    ctx.with_stack(0x134, |ctx, frame| {
+        let (line, name, out) = (frame, frame + 0x100, frame + 0x118);
+        for level in 0..0x10u32 {
+            ctx.call(0x48cfbb, Regs::default(), &[name, 0x494ed9, level]);
+            let key = ctx.host_cstr(name);
+            let (n, text) = ctx.host().win32.get_private_profile_string(&app, &key, &default, 0x100, &file);
+            ctx.host_wr_bytes(line, &text);
+            ctx.wr32(out, n);
+            if n == 0 {
+                continue;
+            }
+            let base = level * 0x1a;
+            let mut at = line;
+            loop {
+                // The end of this entry: the next comma, or the end of the line.
+                let mut p = at;
+                let comma = loop {
+                    match ctx.rd8(p) {
+                        b',' => break Some(p),
+                        0 => break None,
+                        _ => p = p.wrapping_add(1),
+                    }
+                };
+                let end = match comma {
+                    Some(c) => c,
+                    None => {
+                        let mut e = line;
+                        while ctx.rd8(e) != 0 {
+                            e = e.wrapping_add(1);
+                        }
+                        e
+                    }
+                };
+                let r = ctx.call(0x48c41c, Regs::default(), &[at, 0x494efb, out]);
+                if r.eax == 1 {
+                    let value = ctx.rd32(out);
+                    let kind = ctx.rd8(MONSTER_GROUP_KINDS.addr.wrapping_add(value)) as u32;
+                    ctx.wr32(out, kind);
+                    let cell = UNITS.wrapping_add(base).wrapping_add(kind);
+                    let v = ctx.rd8(cell);
+                    ctx.wr8(cell, v.wrapping_add(1));
+                    let c = ctx.rd8(LEVEL_COUNTS + level);
+                    ctx.wr8(LEVEL_COUNTS + level, c.wrapping_add(1));
+                }
+                at = end.wrapping_add(1);
+                if comma.is_none() {
+                    break;
+                }
+            }
+        }
+    });
+}
+
+/// Guest `0x47b796`: loads the monster state of a save: the four INI values ([`read_ini_params`]),
+/// then from the open file the tick counter of the save, the byte at [`WAVE_BYTE`], the queue
+/// count, the order total, the timer count, the lost count, the queue (0x40 bytes), the timers
+/// (0x4b0), the lost list (0x40) and the unit counts (0x1a0). The third dword of each of the
+/// saved number of timers is moved by the ticks that passed since the save.
+#[port(0x47b796, abi = "", check = 0x9a12_9bba, clobbers = "eax, eflags")]
+pub fn load_save(ctx: &mut Ctx) {
+    read_ini_params(ctx);
+    // Three saved registers and four bytes of locals: the tick counter of the save.
+    ctx.with_stack(0x10, |ctx, saved| {
+        for (buf, n) in save_blocks(saved) {
+            crate::savefile::read(ctx, buf, n);
+        }
+        let diff = TICK_COUNTER.get(ctx).wrapping_sub(ctx.rd32(saved));
+        let count = ctx.rd16(TIMER_COUNT) as i32;
+        for i in 0..count {
+            let a = (TIMERS + 8).wrapping_add((i as u32).wrapping_mul(12));
+            let v = ctx.rd32(a);
+            ctx.wr32(a, v.wrapping_add(diff));
+        }
+    });
+}
+
+/// Guest `0x47b8e8`: writes the monster state to the open file, in the order [`load_save`]
+/// reads it.
+#[port(0x47b8e8, abi = "", check = 0x60b1_e32d, clobbers = "eax, eflags")]
+pub fn save(ctx: &mut Ctx) {
+    for (buf, n) in save_blocks(TICK_COUNTER.addr) {
+        crate::savefile::write(ctx, buf, n);
+    }
+}
+
+/// The blocks of the monster save, in file order; the first is the tick counter (at `first`).
+fn save_blocks(first: u32) -> [(u32, u32); 10] {
+    [
+        (first, 4),
+        (WAVE_BYTE, 1),
+        (MONSTER_QUEUE_COUNT.addr, 4),
+        (MONSTER_ORDER_TOTAL.addr, 4),
+        (TIMER_COUNT, 2),
+        (MONSTER_LOST_COUNT.addr, 1),
+        (MonsterOrder::BASE, 0x40),
+        (TIMERS, 0x4b0),
+        (MONSTER_LOST.addr, 0x40),
+        (UNITS, 0x1a0),
+    ]
+}
+
+/// Records `squad` in the lost list when there is room (the count is a byte).
+fn push_lost(ctx: &mut Ctx, squad: u32) {
+    let n = MONSTER_LOST_COUNT.get(ctx);
+    MONSTER_LOST.set(ctx, n as u32, squad);
+    MONSTER_LOST_COUNT.set(ctx, n.wrapping_add(1));
+}
+
+/// Guest `0x47af90`: gathers the monsters at the start of a map into squads of clan 4. Clears the
+/// wave byte, the queue count, the lost count and the order total, allocates a squad (kind 0x10)
+/// and puts into it every active unit slot (0 to 0x31f) of unit kinds 0x14 to 0x18, giving them to
+/// clan 4 and counting them in the order total. On mission 0x17 that squad is the only one and is
+/// recorded as lost. Otherwise the levels with units are ordered by their count, largest first
+/// (the first of equal counts stays first), and for each, while the total is under 0x32 and the
+/// lost list under 0x10, new squads are filled with the units of each type in the order of the
+/// level's wave table, taken from the first squad ([`SQUAD_STATE`] is then set to 0xffff and 3).
+/// An empty squad is freed, another is recorded as lost.
+#[port(0x47af90, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn form_squads(ctx: &mut Ctx) {
+    use crate::ai::squads;
+    ctx.wr8(WAVE_BYTE, 0);
+    MONSTER_QUEUE_COUNT.set(ctx, 0);
+    MONSTER_LOST_COUNT.set(ctx, 0);
+    MONSTER_ORDER_TOTAL.set(ctx, 0);
+    let first = squads::alloc(ctx, 4, 0x10);
+    if first == -1 {
+        return;
+    }
+    let first = first as u32;
+    for slot in 0..0x320u32 {
+        let slot = slot as u16;
+        if crate::units::ops::is_active_reg(ctx, slot) & 0xff == 0 {
+            continue;
+        }
+        let kind = crate::units::kind(ctx, slot).0 & 0xff;
+        if crate::units::kinds::class_14_18(ctx, kind as u8) == 0 {
+            continue;
+        }
+        squads::add_unit(ctx, first, slot);
+        crate::units::ops::set_owner(ctx, slot, 4);
+        let n = MONSTER_ORDER_TOTAL.get(ctx);
+        MONSTER_ORDER_TOTAL.set(ctx, n.wrapping_add(1));
+    }
+    if crate::campaign::mission(ctx).0 == 0x17 {
+        push_lost(ctx, first);
+        return;
+    }
+    // The levels that have units, with their counts.
+    let mut counts = [0u8; 16];
+    let mut levels = [0u8; 16];
+    let mut n = 0usize;
+    for level in 0..16u32 {
+        let c = ctx.rd8(LEVEL_COUNTS + level);
+        if c != 0 {
+            levels[n] = level as u8;
+            counts[n] = c;
+            n += 1;
+        }
+    }
+    for i in 0..n.saturating_sub(1) {
+        for j in i + 1..n {
+            if counts[j] > counts[i] {
+                counts.swap(i, j);
+                levels.swap(i, j);
+            }
+        }
+    }
+    let mut k = 0usize;
+    while k < n && MONSTER_ORDER_TOTAL.get(ctx) < 0x32 && (MONSTER_LOST_COUNT.get(ctx) as u32) < 0x10 {
+        let mut again = true;
+        'level: while again && MONSTER_ORDER_TOTAL.get(ctx) < 0x32 && (MONSTER_LOST_COUNT.get(ctx) as u32) < 0x10 {
+            let squad = squads::alloc(ctx, 4, 0x10);
+            if squad == -1 {
+                break 'level;
+            }
+            let squad = squad as u32;
+            let mut kind = 0u32;
+            while kind < 0x1a && MONSTER_ORDER_TOTAL.get(ctx) < 0x32 {
+                let wanted = ctx.rd8(UNITS + levels[k] as u32 * 0x1a + kind) as u32;
+                let mut taken = 0u32;
+                while taken < wanted {
+                    let slot = squads::find_kind_in(ctx, kind, first) & 0xffff;
+                    if slot == 0xffff {
+                        again = false;
+                        break;
+                    }
+                    squads::remove_unit(ctx, first, slot as u16);
+                    taken += 1;
+                    squads::add_unit(ctx, squad, slot as u16);
+                }
+                kind += 1;
+            }
+            if squads::first_unit(ctx, squad) & 0xffff == 0xffff {
+                squads::free(ctx, 4, squad as i32);
+                continue;
+            }
+            if MONSTER_LOST_COUNT.get(ctx) >= 0x10 {
+                break 'level;
+            }
+            push_lost(ctx, squad);
+        }
+        k += 1;
+    }
+    if squads::first_unit(ctx, first) & 0xffff == 0xffff {
+        squads::free(ctx, 4, first as i32);
+    } else if MONSTER_LOST_COUNT.get(ctx) < 0x10 {
+        push_lost(ctx, first);
+    }
+    ctx.wr32(SQUAD_STATE[1], 0xffff);
+    ctx.wr32(SQUAD_STATE[0], 3);
 }

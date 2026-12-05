@@ -621,3 +621,64 @@ pub fn paint_footprint(ctx: &mut Ctx, id: u16, highlight: u8) {
         row = row.wrapping_add(1);
     }
 }
+
+/// Guest `0x419233`: adds (`watch` not 0) or takes off a watcher of `clan` for every tile of
+/// building `id`'s footprint that lies on the map ([`crate::map::fog::watch`] and
+/// [`crate::map::fog::unwatch`]), rows first.
+#[port(
+    0x419233,
+    abi = "eax=id:u16, edx=clan:u8, ebx=watch:u8",
+    check = 0x3796_e784,
+    clobbers = "eax, edx, ebx, eflags"
+)]
+pub fn watch_footprint(ctx: &mut Ctx, id: u16, clan: u8, watch: u8) {
+    let (w, h, tile) = shape(ctx, id);
+    let (x, ty) = (tile as u32 % 0x100, tile as u32 / 0x100);
+    let mut dy = 0u32;
+    while (dy as u16) < h as u16 {
+        if ty + (dy as u16 as u32) < 0x100 {
+            let mut dx = 0u32;
+            while (dx as u16) < w as u16 {
+                if x + (dx as u16 as u32) < 0x100 {
+                    let t = (tile as u32).wrapping_add(dx).wrapping_add(dy << 8) as u16;
+                    if watch != 0 {
+                        crate::map::fog::watch(ctx, t, clan);
+                    } else {
+                        crate::map::fog::unwatch(ctx, t, clan);
+                    }
+                }
+                dx = dx.wrapping_add(1);
+            }
+        }
+        dy = dy.wrapping_add(1);
+    }
+}
+
+/// Guest `0x419d54`: clears the edges of plane `plane` ([`crate::map::fog::clear_edges`]) around
+/// building `id`'s footprint: its tiles and the row above and the column to the left, one more
+/// row and column below and right when the footprint is under 0x100 wide or high; only tiles on
+/// the map. Nothing for plane 200.
+#[port(0x419d54, abi = "eax=id:u16, edx=plane:u8", check = 0x6b82_d289, clobbers = "eax, edx, eflags")]
+pub fn clear_footprint_edges(ctx: &mut Ctx, id: u16, plane: u8) {
+    if plane == 200 {
+        return;
+    }
+    let (w, h, tile) = shape(ctx, id);
+    let (w, h) = ((w as u16 as i32) + ((w as u16) < 0x100) as i32, (h as u16 as i32) + ((h as u16) < 0x100) as i32);
+    let (x, ty) = (tile as i32 % 0x100, tile as i32 / 0x100);
+    let mut dy = -1i32;
+    while dy < h {
+        let yy = dy + ty;
+        if (0..0x100).contains(&yy) {
+            let mut dx = -1i32;
+            while dx < w {
+                if (0..0x100).contains(&(dx + x)) {
+                    let t = (tile as u32).wrapping_add(dx as u32).wrapping_add((dy << 8) as u32) as u16;
+                    crate::map::fog::clear_edges(ctx, t, plane);
+                }
+                dx += 1;
+            }
+        }
+        dy += 1;
+    }
+}

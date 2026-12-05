@@ -63,7 +63,7 @@ addr,size,name,type,notes,source,refs
 0x50871c,4,discoveries_this_mission,u8[4],lab discoveries only (not thefts),re/AI.md,r=5 w=4
 0x508f6c,4,record_field,u32,"dword copied from record+4 by 0x418590; also the table of sprite record pointers, indexed from 1 (P3-005)",P3-001,r=0 w=1
 0x508f7c,4,tick_counter,u32,30 per second at 1x,re/DEBUG.md re/AI.md,r=53 w=3
-0x50a9d0,96,wave_timers,8 x 12 bytes,"tile, level mask, interval, current level, last time",re/AI.md,r=5 w=1
+0x50a9d0,1200,wave_timers,100 x 12 bytes,"u16 0xffff, u16 0xffff, u16 0, u8 level (rand & 0xf), pad, u32 time (0x47a601 init; 8 used by the .ETA); saved as 0x4b0 bytes",re/AI.md,r=5 w=1
 0x50ae80,4,monster_queue_count,u32,capped at 16 (F04),re/AI.md,r=5 w=3
 0x50ae84,256,monster_queue,16 x 16 bytes,"counter, entry, timer, tile | command<<16",re/AI.md,r=5 w=2
 0x50af84,,wave_units,u8[level*26 + unit type],rebuilt from MONSTRE.INI after load (F05),re/AI.md,r=5 w=1
@@ -431,3 +431,12 @@ addr,size,name,type,notes,source,refs
 0x496fdc,4,cd_track_number,u32,CD track last started by 0x467a8c; 0x467bf0 starts it again when cd_repeat is set,P3-035,
 0x4e2f2a,1,cd_repeat,u8,second argument of 0x467a8c: non-zero restarts the track when it ends (0x467bf0),P3-035,
 0x507d98,32,fog_counts,ptr[8],"per-clan per-tile watcher count bytes (0x476968 up, 0x476adc down; not for clan 4 or 200); fog_maps entries 4 on",P3-036,
+0x4973e8,2,spread_row,u16,"next map row of the periodic terrain spread (0x478806), 1 to 255",P3-037,
+0x4973ec,2,lang_line_count,u16,lines stored into dword_table by the language section reader (0x478ea8),P3-037,
+0x50a9bc,1,monster_ini_flag,u8,"1 when the first monster INI value is not 0 (0x47a601, 0x47b796)",P3-037,
+0x50a9c0,12,monster_ini_values,u32[3],"three monster INI values (defaults 5, 2, 2); roles unverified",P3-037,
+0x50a9cc,1,monster_wave_byte,u8,cleared by 0x47af90 and saved with the monster state; role unverified,P3-037,
+0x50a9ce,2,monster_timer_count,u16,number of wave timers whose time is moved on load (0x47b796); saved,P3-037,
+0x50b124,16,monster_level_counts,u8[16],per wave level: group entries counted from the INI (0x47a601),P3-037,
+0x50b17c,4,monster_squad_state_a,u32,set to 3 by 0x47af90; role unverified,P3-037,
+0x50b180,4,monster_squad_state_b,u32,set to 0xffff by 0x47af90; role unverified,P3-037,

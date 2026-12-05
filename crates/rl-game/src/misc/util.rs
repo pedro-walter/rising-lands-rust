@@ -212,3 +212,88 @@ pub fn scroll_list(ctx: &mut Ctx, dir: i8) {
         SCROLL_LIST_POS.set(ctx, pos.wrapping_add(0x12));
     }
 }
+
+/// Number of entries in the table at [`DWORD_TABLE_PTR`].
+const DWORD_TABLE_ENTRIES: u32 = 0x12c;
+
+/// Guest `0x479420`: frees the blocks of the table at [`DWORD_TABLE_PTR`] (300 entries, each freed
+/// with `memory::free_locked` and cleared when set), then the table itself, and clears the
+/// pointer; then frees the objective graphics block. Nothing of the table is touched when the
+/// pointer is 0.
+#[port(0x479420, abi = "", check = 0xc8bb_aee6, clobbers = "eax, eflags")]
+pub fn free_dword_table(ctx: &mut Ctx) {
+    if DWORD_TABLE_PTR.get(ctx) != 0 {
+        for i in 0..DWORD_TABLE_ENTRIES {
+            let slot = DWORD_TABLE_PTR.get(ctx).wrapping_add(i << 2);
+            let p = ctx.rd32(slot);
+            if p != 0 {
+                crate::memory::free_locked(ctx, p);
+                let slot = DWORD_TABLE_PTR.get(ctx).wrapping_add(i << 2);
+                ctx.wr32(slot, 0);
+            }
+        }
+        let table = DWORD_TABLE_PTR.get(ctx);
+        crate::memory::free_locked(ctx, table);
+        DWORD_TABLE_PTR.set(ctx, 0);
+    }
+    crate::campaign::free_objective_gfx(ctx);
+}
+
+/// The four doubles of the direction maths at `0x494e0c` (a full turn), `0x494e14` (half of it),
+/// `0x494e1c` (the step bias) and `0x494e24` (added back when the biased angle reaches a full turn).
+const ANGLE_CONSTANTS: [u32; 4] = [0x494e0c, 0x494e14, 0x494e1c, 0x494e24];
+/// The pi the angle is divided by (the bits of a double a little off the true value).
+const ANGLE_PI: f64 = f64::from_bits(0x4009_21fb_5441_1744);
+
+fn rd_f64(ctx: &Ctx, addr: u32) -> f64 {
+    f64::from_bits(ctx.rd32(addr) as u64 | (ctx.rd32(addr + 4) as u64) << 32)
+}
+
+/// Guest `0x4796cb`: the direction from the point (`x2`, `y2`) to (`x1`, `y1`) as a number from 1
+/// to `n`. The angle is `acos(dx / distance)` in degrees ([`ANGLE_CONSTANTS`] hold the full turn
+/// and its half), moved into the right quadrant by the signs of the differences (a zero
+/// distance gives 0, a vertical one 90), biased by half a step and wrapped to a full turn; it is
+/// cut to a whole number of steps of `full turn / n`, taken modulo `n` after the 16-bit
+/// truncation, offset by `n - n / 2` and moved to 1..=n. `n` of 0 divides by zero.
+#[port(
+    0x4796cb,
+    abi = "eax=x1:u16, edx=y1:u16, ebx=x2:u16, ecx=y2:u16, stack0=n:u16 -> eax",
+    check = 0xaa74_1e01,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn direction_index(ctx: &mut Ctx, x1: u16, y1: u16, x2: u16, y2: u16, n: u16) -> u32 {
+    // The constants are read where the original reads them (the difftest tracks reads).
+    let [turn_at, half_at, bias_at, wrap_at] = ANGLE_CONSTANTS;
+    let turn = rd_f64(ctx, turn_at);
+    let step = turn / n as f64;
+    let dx = if x1 >= x2 { x1.wrapping_sub(x2) } else { x2.wrapping_sub(x1) } as u32;
+    let dy = if y1 >= y2 { y1.wrapping_sub(y2) } else { y2.wrapping_sub(y1) } as u32;
+    let angle = if dx * dy != 0 {
+        let hyp = ((dx * dx).wrapping_add(dy * dy) as f64).sqrt();
+        let (_, a) = crate::crt::x87::acos(ctx, dx, crate::port::F80::from_f64(dx as f64 / hyp));
+        let mode = ctx.fpu().round().mode;
+        a.to_f64_mode(mode) * rd_f64(ctx, half_at) / ANGLE_PI
+    } else if dy == 0 {
+        0.0
+    } else {
+        90.0
+    };
+    let a = if x1 > x2 {
+        let half = rd_f64(ctx, half_at);
+        if y1 >= y2 { angle + half } else { half - angle }
+    } else if y1 > y2 {
+        turn - angle
+    } else {
+        angle
+    };
+    let v = step * rd_f64(ctx, bias_at) + a;
+    let a = if v >= turn { v + rd_f64(ctx, wrap_at) } else { v };
+    let mut f = ctx.fpu();
+    f.set_cc(crate::port::F80::from_f64(v).compare(crate::port::F80::from_f64(turn)).cc());
+    ctx.set_fpu(&f);
+    let t = (a / step).trunc();
+    let i = if t.is_nan() || !(-2147483648.0..2147483648.0).contains(&t) { i32::MIN } else { t as i32 };
+    let n = n as u32;
+    let r = (i as u32 & 0xffff) % n;
+    ((r + n - n / 2) % n) + 1
+}

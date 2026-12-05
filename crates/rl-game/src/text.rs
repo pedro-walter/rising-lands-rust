@@ -589,3 +589,90 @@ mod tests {
         assert_eq!(pixel(&ctx, 400, 109), 0xf6);
     }
 }
+
+/// The language file's section names: `[FRANCAIS]` and so on. The table is indexed by the
+/// section code of [`load_section`] (codes 4, 7 and 8 have none): the code, the address of
+/// the name and the offset in the frame of the line buffer that case uses.
+const SECTION_NAMES: [(u8, u32, u32); 7] = [
+    (0, 0x494dbc, 0x000),
+    (1, 0x494dc5, 0x600),
+    (2, 0x494dcd, 0x500),
+    (3, 0x494dd4, 0x700),
+    (5, 0x494ddc, 0x300),
+    (6, 0x494de3, 0x100),
+    (9, 0x494dec, 0x200),
+];
+
+/// How many lines the last [`load_section`] stored (a word).
+const LINE_COUNT: Global<u16> = Global::new(0x4973ec);
+
+/// Reads one line (at most 0xff bytes) of the open file into `buf` with [`crate::savefile::read_line`];
+/// true when a line came.
+fn next_line(ctx: &mut Ctx, buf: u32, ebx: u32) -> bool {
+    crate::savefile::read_line(ctx, buf, 0x100, ebx) & 0xff != 0
+}
+
+/// Guest `0x478ea8`: reads the open file to the section header `[NAME` of the language `section`
+/// (a code from 0 to 9, see [`SECTION_NAMES`]; other codes do nothing), skipping `//` comment
+/// lines and lines that do not start with `[` and comparing only the length of the name. At the
+/// end of the file it keeps reading, as the original does. Then every following line is copied up to
+/// its line feed, with the feed replaced by a NUL, into the next block of the table at
+/// [`DWORD_TABLE_PTR`], until a line starting with `[` (lines starting with `/` are skipped; a
+/// line without a feed runs on into the stack). At the end of the file or the next header the
+/// number of lines is stored in [`LINE_COUNT`]. The line buffers are stack locals of the
+/// original's frame; the register `ebx` only shows in the stack residue of the line reads.
+#[port(0x478ea8, abi = "eax=section:u8, ebx=ebx:u32", check = 0x051a_7fb1, clobbers = "eax, eflags")]
+pub fn load_section(ctx: &mut Ctx, section: u8, ebx: u32) {
+    let Some(&(_, name, offset)) = SECTION_NAMES.iter().find(|e| e.0 == section) else {
+        return;
+    };
+    // Five saved registers and 0x820 bytes of locals.
+    ctx.with_stack(0x834, |ctx, frame| {
+        let buf = frame.wrapping_add(offset);
+        let len = {
+            let mut n = 0;
+            while ctx.rd8(name + n) != 0 {
+                n += 1;
+            }
+            n
+        };
+        loop {
+            if !next_line(ctx, buf, ebx) {
+                continue;
+            }
+            let first = ctx.rd8(buf);
+            if first == 0x2f && ctx.rd8(buf + 1) == 0x2f || first != 0x5b {
+                continue;
+            }
+            if crate::crt::string::strncmp(ctx, name, buf + 1, len) == 0 {
+                break;
+            }
+        }
+        let line = frame.wrapping_add(0x400);
+        let mut count = 0u16;
+        while next_line(ctx, line, ebx) {
+            let first = ctx.rd8(line);
+            if first == 0x5b {
+                break;
+            }
+            if first == 0x2f {
+                continue;
+            }
+            let mut i = 0u32;
+            loop {
+                let b = ctx.rd8(line.wrapping_add(i & 0xffff));
+                if b == 0xa {
+                    let dest =
+                        ctx.rd32(crate::layout::misc::DWORD_TABLE_PTR.get(ctx).wrapping_add((count as u32) << 2));
+                    ctx.wr8(dest.wrapping_add(i & 0xffff), 0);
+                    count = count.wrapping_add(1);
+                    break;
+                }
+                let dest = ctx.rd32(crate::layout::misc::DWORD_TABLE_PTR.get(ctx).wrapping_add((count as u32) << 2));
+                ctx.wr8(dest.wrapping_add(i & 0xffff), b);
+                i = i.wrapping_add(1);
+            }
+        }
+        LINE_COUNT.set(ctx, count);
+    });
+}
