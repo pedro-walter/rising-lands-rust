@@ -2,6 +2,7 @@
 
 use crate::layout::TICK_COUNTER;
 use crate::layout::players::*;
+use crate::layout::units::LIST_OWNER;
 use crate::port::{Ctx, Mem, port};
 
 /// Guest `0x46d817`, with the register it returns: the controller of clan `al` (byte +1 of its
@@ -119,6 +120,88 @@ pub fn free_players(ctx: &mut Ctx) {
     crate::memory::free_locked(ctx, saved);
 }
 
+/// The byte flag at `0x508040` (entry 7 of [`crate::layout::multiplayer::REMOTE_HANDLES`]) that
+/// `0x46dcb4` sets to 1. Role *unverified*.
+const NEW_GAME_FLAG: u32 = 0x508040;
+
+/// Guest `0x46dcb4`: sets up the four player records for a new game. Clan 0 is human, clans 1-3
+/// are AI (the clan numbers are written too); every ally mask is cleared; the list owner is
+/// clan 0 and the flag at [`NEW_GAME_FLAG`] is set. The saved copy's mask for each clan is its
+/// own bit, and the pair flags and every attitude (live and saved) are cleared. (The original
+/// also has an unreachable branch that would tell the list owner about alliances.)
+#[port(0x46dcb4, abi = "", check = 0xd2e5_2d7f, clobbers = "eax, eflags")]
+pub fn init_new_game(ctx: &mut Ctx) {
+    ctx.wr8(NEW_GAME_FLAG, 1);
+    LIST_OWNER.set(ctx, 0);
+    for (clan, controller) in [(0u32, CONTROLLER_HUMAN), (1, CONTROLLER_AI), (2, CONTROLLER_AI), (3, CONTROLLER_AI)] {
+        let p = player(ctx, clan);
+        p.set_clan(ctx, clan as u8);
+        p.set_controller(ctx, controller);
+    }
+    for clan in 0..4u32 {
+        player(ctx, clan).set_ally_mask(ctx, 0);
+    }
+    let saved = SAVED_PLAYERS_PTR.get(ctx);
+    for clan in 0..4u32 {
+        Player::from_addr(saved).offset(clan as i32).set_ally_mask(ctx, 1u8 << clan);
+    }
+    for row in 0..4u32 {
+        for col in 0..4u32 {
+            ctx.wr32(PAIR_FLAGS + row * 16 + col * 4, 0);
+            player(ctx, row).set_attitude(ctx, col, 0);
+            Player::from_addr(saved).offset(row as i32).set_attitude(ctx, col, 0);
+        }
+    }
+}
+
+/// Bytes of the player records and of their saved copy in a save file (5 records of 0x14, the
+/// fifth never written to by the game), and of one row of [`PAIR_FLAGS`].
+const RECORDS_BYTES: u32 = 0x64;
+const PAIR_ROW_BYTES: u32 = 0x10;
+
+/// Guest `0x46ddfc`: reads the player records, the four rows of [`PAIR_FLAGS`] and, for a save
+/// of `version` 5 or later (signed), the saved copy. For an older save the saved copy is not in
+/// the file: the live ally masks and attitudes are copied into it instead.
+#[port(0x46ddfc, abi = "eax=version:u32", check = 0x9c4d_17b1, clobbers = "eax, eflags")]
+pub fn load(ctx: &mut Ctx, version: u32) {
+    let live = PLAYERS_PTR.get(ctx);
+    crate::savefile::read(ctx, live, RECORDS_BYTES);
+    for row in 0..4u32 {
+        crate::savefile::read(ctx, PAIR_FLAGS + row * PAIR_ROW_BYTES, PAIR_ROW_BYTES);
+    }
+    if version as i32 >= 5 {
+        let saved = SAVED_PLAYERS_PTR.get(ctx);
+        crate::savefile::read(ctx, saved, RECORDS_BYTES);
+        return;
+    }
+    let (live, saved) = (PLAYERS_PTR.get(ctx), SAVED_PLAYERS_PTR.get(ctx));
+    for clan in 0..4u32 {
+        let at = clan * 0x14;
+        let mask = ctx.rd8(live + at + 6);
+        ctx.wr8(saved + at + 6, mask);
+    }
+    for clan in 0..4u32 {
+        for k in 0..4u32 {
+            let at = clan * 0x14 + 0xc + k * 2;
+            let v = ctx.rd16(live + at);
+            ctx.wr16(saved + at, v);
+        }
+    }
+}
+
+/// Guest `0x46dea1`: writes what [`load`] reads: the player records, the four rows of
+/// [`PAIR_FLAGS`] and the saved copy.
+#[port(0x46dea1, abi = "", check = 0xe633_cda1, clobbers = "eax, eflags")]
+pub fn save(ctx: &mut Ctx) {
+    let live = PLAYERS_PTR.get(ctx);
+    crate::savefile::write(ctx, live, RECORDS_BYTES);
+    for row in 0..4u32 {
+        crate::savefile::write(ctx, PAIR_FLAGS + row * PAIR_ROW_BYTES, PAIR_ROW_BYTES);
+    }
+    let saved = SAVED_PLAYERS_PTR.get(ctx);
+    crate::savefile::write(ctx, saved, RECORDS_BYTES);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,6 +288,26 @@ mod tests {
         PLAYERS_PTR.set(&mut ctx, live);
         SAVED_PLAYERS_PTR.set(&mut ctx, saved);
         free_players(&mut ctx);
+    }
+
+    #[test]
+    fn a_new_game_sets_up_four_clans() {
+        use crate::layout::players::{CONTROLLER_AI, SAVED_PLAYERS_PTR};
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        PLAYERS_PTR.set(&mut ctx, 0x40_6000);
+        SAVED_PLAYERS_PTR.set(&mut ctx, 0x40_7000);
+        player(&ctx, 2).set_ally_mask(&mut ctx, 0xff);
+        player(&ctx, 1).set_attitude(&mut ctx, 3, 9);
+        ctx.wr32(PAIR_FLAGS + 20, 5);
+        init_new_game(&mut ctx);
+        assert_eq!((controller(&mut ctx, 0), controller(&mut ctx, 1), controller(&mut ctx, 3)), (1, CONTROLLER_AI, 2));
+        assert_eq!(player(&ctx, 3).clan(&ctx), 3);
+        assert_eq!(player(&ctx, 2).ally_mask(&ctx), 0);
+        assert_eq!(player(&ctx, 1).attitude(&ctx, 3), 0);
+        assert_eq!(ctx.rd32(PAIR_FLAGS + 20), 0);
+        assert_eq!(ctx.rd8(0x40_7000 + 2 * 0x14 + 6), 4);
+        assert_eq!(ctx.rd8(NEW_GAME_FLAG), 1);
     }
 }
 

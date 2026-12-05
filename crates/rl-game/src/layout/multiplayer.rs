@@ -62,3 +62,31 @@ pub const PANEL_BACKING: Global<u32> = Global::new(0x4e1778);
 pub const PLAYER_NAMES: u32 = 0x4e39ac;
 /// Names for the cursor list (256 bytes each, from entry 1).
 pub const CURSOR_NAMES: u32 = 0x4e3b14;
+
+/// The name (a string of up to 0x3f bytes in a slot of 0x40) of each remote player, parallel to
+/// [`REMOTE_IDS`] (`0x46ce8c`, `0x46cc70`).
+pub const REMOTE_NAMES: u32 = 0x507f04;
+/// The byte size of a [`REMOTE_NAMES`] slot.
+pub const REMOTE_NAME_SLOT: u32 = 0x40;
+/// Entry 4 on from [`REMOTE_IDS`]: `0x46ce8c` stores the index of a new player there.
+pub const REMOTE_INDEXES: Array<u32> = Array::new(0x508014, 4);
+/// Set to 1 once the local player exists (`0x46cc70`) and cleared when it is destroyed
+/// (`0x46cdd2`): entry 6 of [`REMOTE_HANDLES`].
+pub const LOCAL_CREATED: Global<u32> = Global::new(0x50803c);
+/// Set to 1 once a session is open (`0x46cb20`, `0x46cbc6`) and cleared by `0x46cdd2`: entry 5
+/// of [`REMOTE_HANDLES`].
+pub const SESSION_OPEN: Global<u32> = Global::new(0x508038);
+/// The callback `0x46cc70` gives `EnumPlayers` to list the players of its session.
+pub const REMOTE_PLAYER_CALLBACK: u32 = 0x46d430;
+/// The result codes `0x46ce8c` answers (`0xcafe0000` and a number): unknown message, a player
+/// joined, a player left, the session was lost, the host changed, the session was closed.
+pub const RECV_UNKNOWN: u32 = 0xcafe_0001;
+pub const RECV_JOINED: u32 = 0xcafe_0003;
+pub const RECV_LEFT: u32 = 0xcafe_0004;
+pub const RECV_LOST: u32 = 0xcafe_0005;
+pub const RECV_NEW_HOST: u32 = 0xcafe_0006;
+pub const RECV_NO_DATA: u32 = 0xcafe_0007;
+
+/// The number of entries of the session list `0x46d55c` fills, and its 16 byte instance ids.
+pub const ENUM_COUNT: Global<u32> = Global::new(0x507e58);
+pub const ENUM_GUIDS: u32 = 0x507db8;

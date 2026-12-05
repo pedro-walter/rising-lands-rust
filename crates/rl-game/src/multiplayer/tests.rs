@@ -183,6 +183,119 @@ mod directplay {
     }
 
     #[test]
+    fn leaving_destroys_the_player_closes_the_session_and_clears_the_lobby() {
+        let mut g = Guest::new(0);
+        let mut ctx = Ctx::new(&mut g, rl_mem::STACK_TOP - 0x1000);
+        LOCAL_CREATED.set(&mut ctx, 1);
+        SESSION_OPEN.set(&mut ctx, 1);
+        LOCAL_PLAYER_ID.set(&mut ctx, 77);
+        ctx.wr32(SESSION_BLOCK, 0x1234);
+        ctx.wr32(OWN_SESSION_GUID, 0x99);
+        REMOTE_HANDLES.set(&mut ctx, 2, 5);
+        assert_eq!(super::super::session::leave(&mut ctx), 0);
+        assert_eq!((LOCAL_CREATED.get(&ctx), SESSION_OPEN.get(&ctx), LOCAL_PLAYER_ID.get(&ctx)), (0, 0, 0));
+        assert_eq!((ctx.rd32(SESSION_BLOCK), ctx.rd32(OWN_SESSION_GUID), REMOTE_HANDLES.get(&ctx, 2)), (0, 0, 0));
+        let calls: Vec<(u32, Vec<u32>)> = g.calls.clone();
+        assert_eq!(calls, vec![(0x24, vec![OBJECT, 77]), (0x10, vec![OBJECT])]);
+    }
+
+    #[test]
+    fn leaving_stops_at_the_first_error() {
+        let mut g = Guest::new(0x8877_0003);
+        let mut ctx = Ctx::new(&mut g, rl_mem::STACK_TOP - 0x1000);
+        LOCAL_CREATED.set(&mut ctx, 1);
+        SESSION_OPEN.set(&mut ctx, 1);
+        assert_eq!(super::super::session::leave(&mut ctx), 0x8877_0003);
+        assert_eq!((LOCAL_CREATED.get(&ctx), SESSION_OPEN.get(&ctx)), (1, 1));
+        // Nothing to undo: no calls, just the clears.
+        let mut g = Guest::new(0x8877_0003);
+        let mut ctx = Ctx::new(&mut g, rl_mem::STACK_TOP - 0x1000);
+        assert_eq!(super::super::session::leave(&mut ctx), 0);
+        assert!(g.calls.is_empty());
+        // The session close failing leaves its flag.
+        let mut g = Guest::new(0x8877_0004);
+        let mut ctx = Ctx::new(&mut g, rl_mem::STACK_TOP - 0x1000);
+        SESSION_OPEN.set(&mut ctx, 1);
+        assert_eq!(super::super::session::leave(&mut ctx), 0x8877_0004);
+        assert_eq!(SESSION_OPEN.get(&ctx), 1);
+    }
+
+    #[test]
+    fn receive_maps_errors_and_system_messages() {
+        use super::super::session::receive;
+        const DATA: u32 = 0x50_0000;
+        for (r, want) in [(0x8877_001e, RECV_NO_DATA), (0x8877_0082, RECV_UNKNOWN), (0x8877_0abc, 0x1111)] {
+            let mut g = Guest::new(r);
+            let mut ctx = Ctx::new(&mut g, rl_mem::STACK_TOP - 0x1000);
+            assert_eq!(receive(&mut ctx, DATA, DATA + 0x100, DATA + 0x200, 0x1111), want);
+        }
+        // A player joined (from 0, type 3): id and name stored, the count grows.
+        let mut g = Guest::new(0);
+        g.flat.wr32(DATA, 3);
+        g.flat.wr32(DATA + 8, 42);
+        g.flat.wr32(DATA + 0x20, DATA + 0x300);
+        g.flat.wr_bytes(DATA + 0x300, b"Ann\0");
+        let mut ctx = Ctx::new(&mut g, rl_mem::STACK_TOP - 0x1000);
+        assert_eq!(receive(&mut ctx, DATA, DATA + 0x100, DATA + 0x200, 0), RECV_JOINED);
+        assert_eq!((REMOTE_COUNT.get(&ctx), REMOTE_IDS.get(&ctx, 0), REMOTE_HANDLES.get(&ctx, 0)), (1, 42, 42));
+        let mut name = [0u8; 4];
+        ctx.rd_bytes(REMOTE_NAMES, &mut name);
+        assert_eq!(&name, b"Ann\0");
+        // Other types: host change, session lost, a player left, anything else.
+        for (ty, want) in [(0x101, RECV_NEW_HOST), (0x31, RECV_LOST), (5, RECV_LEFT), (9, RECV_UNKNOWN)] {
+            ctx.wr32(DATA, ty);
+            ctx.wr32(DATA + 8, 42);
+            assert_eq!(receive(&mut ctx, DATA, DATA + 0x100, DATA + 0x200, 0), want);
+        }
+        assert_eq!((HOSTING.get(&ctx), REMOTE_COUNT.get(&ctx)), (1, 0));
+    }
+
+    #[test]
+    fn players_leaving_shift_the_rest_down() {
+        use super::super::session::receive;
+        const DATA: u32 = 0x50_0000;
+        let mut g = Guest::new(0);
+        let mut ctx = Ctx::new(&mut g, rl_mem::STACK_TOP - 0x1000);
+        REMOTE_COUNT.set(&mut ctx, 3);
+        for i in 0..3u32 {
+            REMOTE_IDS.set(&mut ctx, i, 10 + i);
+            REMOTE_HANDLES.set(&mut ctx, i, 20 + i);
+            ctx.wr8(REMOTE_NAMES + i * 0x40, b'a' + i as u8);
+        }
+        ctx.wr32(DATA, 5);
+        ctx.wr32(DATA + 8, 20);
+        assert_eq!(receive(&mut ctx, DATA, DATA + 0x100, DATA + 0x200, 0), RECV_LEFT);
+        assert_eq!(REMOTE_COUNT.get(&ctx), 2);
+        assert_eq!((REMOTE_IDS.get(&ctx, 0), REMOTE_HANDLES.get(&ctx, 1), ctx.rd8(REMOTE_NAMES)), (11, 22, b'b'));
+        // An unknown handle changes nothing.
+        ctx.wr32(DATA + 8, 99);
+        assert_eq!(receive(&mut ctx, DATA, DATA + 0x100, DATA + 0x200, 0), RECV_LEFT);
+        assert_eq!(REMOTE_COUNT.get(&ctx), 2);
+    }
+
+    #[test]
+    fn joining_and_creating_a_player_call_directplay() {
+        use super::super::session::{create_local_player, join};
+        let mut g = Guest::new(0);
+        g.flat.wr_bytes(0x50_0000 + SESSION_RECORD, b"Room\0");
+        g.flat.wr_bytes(0x50_1000, b"Bob\0");
+        let mut ctx = Ctx::new(&mut g, rl_mem::STACK_TOP - 0x1000);
+        assert_eq!(join(&mut ctx, 0x50_0000, 1), 0);
+        assert_eq!(SESSION_OPEN.get(&ctx), 1);
+        let mut name = [0u8; 5];
+        ctx.rd_bytes(SESSION_BLOCK, &mut name);
+        assert_eq!(&name, b"Room\0");
+        assert_eq!(create_local_player(&mut ctx, 0x50_1000), 0);
+        assert_eq!(LOCAL_CREATED.get(&ctx), 1);
+        let slots: Vec<u32> = g.calls.iter().map(|c| c.0).collect();
+        assert_eq!(slots, [0x60, 0x18, 0x58, 0x30]);
+        let mut g = Guest::new(0x8877_0005);
+        let mut ctx = Ctx::new(&mut g, rl_mem::STACK_TOP - 0x1000);
+        assert_eq!(join(&mut ctx, 0x50_0000, 0), 0x8877_0005);
+        assert_eq!(create_local_player(&mut ctx, 0x50_1000), 0x8877_0005);
+    }
+
+    #[test]
     fn a_failing_open_answers_the_error() {
         let mut g = Guest::new(0x8877_0002);
         let mut ctx = Ctx::new(&mut g, rl_mem::STACK_TOP - 0x1000);
@@ -210,4 +323,37 @@ fn the_lobby_lists_draw_without_touching_empty_lists() {
     LOBBY_COUNT.set(&mut ctx, 2);
     PANEL_BACKING.set(&mut ctx, 0x51_0000);
     draw_lobby_names(&mut ctx);
+}
+
+#[test]
+fn the_enumeration_callbacks_store_players_and_sessions() {
+    use super::session::*;
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    ctx.wr_bytes(0x50_0100, b"Eve\0");
+    ctx.wr32(0x50_0000 + 8, 0x50_0100);
+    // A player of this session: id, name in the next slot, the count follows.
+    assert_eq!(player_callback(&mut ctx, 77, 0x50_0000), 1);
+    assert_eq!((REMOTE_IDS.get(&ctx, 0), REMOTE_HANDLES.get(&ctx, 0), REMOTE_COUNT.get(&ctx)), (77, 77, 1));
+    assert_eq!(ctx.rd8(REMOTE_NAMES), b'E');
+    SESSION_PLAYERS.set(&mut ctx, 3);
+    assert_eq!(player_callback(&mut ctx, 78, 0x50_0000), 0);
+    // A player of a listed session goes into the caller's record.
+    SESSION_PLAYERS.set(&mut ctx, 1);
+    assert_eq!(session_player_callback(&mut ctx, 0x50_0000, 0x51_0000), 1);
+    assert_eq!(ctx.rd8(0x51_0000 + 0x40), b'E');
+    // A session: not when timed out; else id, players and name are stored.
+    ctx.wr32(0x52_0000 + 0x2c, 3);
+    ctx.wr32(0x52_0000 + 0x30, 0x50_0100);
+    ctx.wr32(0x52_0000 + 8, 0xabcd);
+    assert_eq!(session_callback(&mut ctx, 0x52_0000, 1, 0x53_0000), 0);
+    assert_eq!(SESSION_COUNT.get(&ctx), 0);
+    assert_eq!(session_callback(&mut ctx, 0x52_0000, 0, 0x53_0000), 1);
+    assert_eq!((SESSION_COUNT.get(&ctx), ctx.rd32(SESSION_GUIDS), ctx.rd32(0x53_0080)), (1, 0xabcd, 3));
+    assert_eq!(ctx.rd8(0x53_0000), b'E');
+    // The name list callback keeps the id and name and counts to 6.
+    assert_eq!(name_callback(&mut ctx, 0x52_0000 + 8, 0x50_0100, 0x54_0000), 1);
+    assert_eq!((ENUM_COUNT.get(&ctx), ctx.rd32(ENUM_GUIDS), ctx.rd8(0x54_0000)), (1, 0xabcd, b'E'));
+    ENUM_COUNT.set(&mut ctx, 5);
+    assert_eq!(name_callback(&mut ctx, 0x52_0000 + 8, 0x50_0100, 0x54_0000), 0);
 }

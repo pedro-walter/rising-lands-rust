@@ -128,7 +128,7 @@ pub fn send_record_flag(ctx: &mut Ctx, index: u8) {
 /// the callee finds its arguments and return address (`ret_to`) where the original's call leaves
 /// them, and its own frame below, where it reads stack words it never sets.
 #[allow(clippy::too_many_arguments)]
-fn text_at(ctx: &mut Ctx, frame: u32, ret_to: u32, x0: u32, y0: u32, x1: u16, y1: u16, s: u32, font: u8) {
+pub(super) fn text_at(ctx: &mut Ctx, frame: u32, ret_to: u32, x0: u32, y0: u32, x1: u16, y1: u16, s: u32, font: u8) {
     ctx.with_stack(frame, |ctx, _| {
         ctx.with_stack(0x14, |ctx, ret| {
             for (k, v) in [ret_to, s, font as u32, 0, 0].into_iter().enumerate() {
@@ -298,6 +298,9 @@ pub fn open_session(ctx: &mut Ctx, name: u32) -> u32 {
         0
     })
 }
+
+mod screen;
+mod session;
 
 #[cfg(test)]
 mod tests;

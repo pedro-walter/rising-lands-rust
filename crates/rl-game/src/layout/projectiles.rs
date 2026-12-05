@@ -26,6 +26,9 @@ view! {
         target: u16 @ 0x16,
         /// The animation counter.
         frame: u8 @ 0x18,
+        /// A sub-kind that picks the sprite of some kinds in `0x46ff70` (`(variant - 1) / 2` rows
+        /// of 32 frames, or 8 frames per step for kind 0x1b). Role *unverified*.
+        variant: u8 @ 0x22,
         /// Non-zero: the speed is recomputed from the length of the walk.
         has_speed: u8 @ 0x23,
         /// A dword cleared when the speed is recomputed. Role *unverified*.

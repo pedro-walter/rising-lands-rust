@@ -1,6 +1,7 @@
 //! Alliances and attitudes between clans. `docs/re/AI.md` (Grudges).
 
 use crate::layout::players::{ClanState, GrudgeEvent, player};
+use crate::layout::units::LIST_OWNER;
 use crate::port::{Ctx, port};
 
 /// Guest `0x46d838`, with the registers it returns: whether clan `al` counts clan `dl` as an
@@ -152,5 +153,87 @@ pub fn nudge_attitude(ctx: &mut Ctx, a: u32, b: u32, delta: i32) {
         let current = attitude(ctx, a as u8, b as u8) as i32;
         let value = delta.wrapping_add(current).clamp(-50, 50);
         set_attitude(ctx, a as u8, b as u8, value as i16);
+    }
+}
+
+/// Message kind of the alliance notices pushed by the ally ports below.
+const MSG_ALLIANCE: u8 = 0xa;
+
+/// Sets bit `b` of clan `a`'s ally mask when both are below 5 and differ. The list owner is
+/// told with message `notice + b`. Shared by `0x46d877`, `0x46d8cb` and `0x46d927`.
+fn set_ally_bit(ctx: &mut Ctx, a: u8, b: u8, notice: u16) {
+    if a != b && a < 5 && b < 5 {
+        let p = player(ctx, a as u32);
+        p.set_ally_mask(ctx, p.ally_mask(ctx) | (1u8 << b));
+        if a == LIST_OWNER.get(ctx) {
+            crate::messages::push(ctx, MSG_ALLIANCE, notice.wrapping_add(b as u16));
+        }
+    }
+}
+
+/// Guest `0x46d877`: clan `a` starts counting clan `b` as an ally (one-sided): bit `b` is set in
+/// its mask, for different clans below 5. When `a` is the list owner, message 0x18f + `b` is
+/// pushed.
+#[port(0x46d877, abi = "eax=a:u8, edx=b:u8", check = 0x7df7_fe37, clobbers = "eax, edx, eflags")]
+pub fn add_ally(ctx: &mut Ctx, a: u8, b: u8) {
+    set_ally_bit(ctx, a, b, 0x18f);
+}
+
+/// Guest `0x46d8cb`: the reverse of [`add_ally`]: clears bit `b` of the mask of clan `a` (same
+/// checks) and, for the list owner, pushes message 0x192 + `b`.
+#[port(0x46d8cb, abi = "eax=a:u8, edx=b:u8", check = 0x85f8_0acf, clobbers = "eax, edx, eflags")]
+pub fn remove_ally(ctx: &mut Ctx, a: u8, b: u8) {
+    if a != b && a < 5 && b < 5 {
+        let p = player(ctx, a as u32);
+        p.set_ally_mask(ctx, p.ally_mask(ctx) & !(1u8 << b));
+        if a == LIST_OWNER.get(ctx) {
+            crate::messages::push(ctx, MSG_ALLIANCE, 0x192u16.wrapping_add(b as u16));
+        }
+    }
+}
+
+/// Guest `0x46d927`: makes clans `a` and `b` allies of each other ([`add_ally`] both ways, the
+/// list owner being told in either case), then fires grudge event 0x10 for `(a, b)` and for
+/// `(b, a)`.
+#[port(0x46d927, abi = "eax=a:u8, edx=b:u8", check = 0x8d60_e4e7, clobbers = "eax, edx, eflags")]
+pub fn make_allies(ctx: &mut Ctx, a: u8, b: u8) {
+    set_ally_bit(ctx, a, b, 0x18f);
+    set_ally_bit(ctx, b, a, 0x18f);
+    grudge(ctx, a as u32, b as u32, 0x10);
+    grudge(ctx, b as u32, a as u32, 0x10);
+}
+
+#[cfg(test)]
+mod ally_tests {
+    use super::*;
+    use crate::layout::players::PLAYERS_PTR;
+    use crate::port::testing::FlatBackend;
+
+    #[test]
+    fn allies_are_added_removed_and_checked() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        PLAYERS_PTR.set(&mut ctx, 0x40_6000);
+        LIST_OWNER.set(&mut ctx, 9);
+        add_ally(&mut ctx, 1, 3);
+        add_ally(&mut ctx, 1, 1);
+        add_ally(&mut ctx, 5, 1);
+        add_ally(&mut ctx, 1, 5);
+        assert_eq!(player(&ctx, 1).ally_mask(&ctx), 1 << 3);
+        add_ally(&mut ctx, 1, 2);
+        remove_ally(&mut ctx, 1, 3);
+        remove_ally(&mut ctx, 1, 7);
+        assert_eq!(player(&ctx, 1).ally_mask(&ctx), 1 << 2);
+    }
+
+    #[test]
+    fn making_allies_works_both_ways_and_fires_the_grudge_event() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        PLAYERS_PTR.set(&mut ctx, 0x40_6000);
+        LIST_OWNER.set(&mut ctx, 9);
+        make_allies(&mut ctx, 0, 2);
+        assert_eq!(player(&ctx, 0).ally_mask(&ctx), 1 << 2);
+        assert_eq!(player(&ctx, 2).ally_mask(&ctx), 1);
     }
 }

@@ -1,0 +1,353 @@
+//! DirectPlay session handling of the multiplayer lobby: joining a session, creating the local
+//! player, leaving, receiving a message, and the callbacks DirectPlay is given. Nothing here is
+//! reached by the standard scenarios (single player), so the ports are *unverified* beyond the
+//! unit tests.
+
+use crate::crt::string::{memset, strncpy};
+use crate::layout::multiplayer::*;
+use crate::port::{Ctx, Mem, port};
+use crate::video::com;
+
+/// Copies the 16 bytes (a GUID) at `from` to `to`.
+fn copy_guid(ctx: &mut Ctx, from: u32, to: u32) {
+    for i in 0..4 {
+        let v = ctx.rd32(from.wrapping_add(i * 4));
+        ctx.wr32(to.wrapping_add(i * 4), v);
+    }
+}
+
+/// Guest `0x46cbc6`: joins session number `index` of the records at `table` (0x1a8 bytes each,
+/// the name first; the instance ids are in [`SESSION_GUIDS`]). A session description (0x50 bytes
+/// with the instance id and the application id) is given to `Open` (vtable +0x60, flags 1); the
+/// error code is answered when it fails. Otherwise the instance id becomes
+/// [`OWN_SESSION_GUID`], the session block is cleared and filled with the session's name (at
+/// most 0x7f bytes), [`SESSION_OPEN`] is set and 0 is answered.
+#[port(0x46cbc6, abi = "eax=table:u32, edx=index:u32 -> eax", check = 0x7bcb_6d8a, clobbers = "edx, eflags")]
+pub fn join(ctx: &mut Ctx, table: u32, index: u32) -> u32 {
+    // The frame: 5 saved registers, 0x50 bytes of description and the saved table pointer.
+    ctx.with_stack(0x68, |ctx, esp| {
+        ctx.wr32(esp, table);
+        let desc = esp + 4;
+        memset(ctx, desc, 0, 0x50);
+        ctx.wr32(desc, 0x50);
+        let guid = SESSION_GUIDS.wrapping_add(index << 4);
+        copy_guid(ctx, guid, desc + 8);
+        copy_guid(ctx, APPLICATION_GUID, desc + 0x18);
+        let object = DPLAY_OBJECT.get(ctx);
+        let r = com(ctx, object, 0x60, &[desc, 1]);
+        if r != 0 {
+            return r;
+        }
+        copy_guid(ctx, guid, OWN_SESSION_GUID);
+        memset(ctx, SESSION_BLOCK, 0, 0x1a8);
+        let name = table.wrapping_add(index.wrapping_mul(SESSION_RECORD));
+        strncpy(ctx, SESSION_BLOCK, name, 0x7f);
+        SESSION_OPEN.set(ctx, 1);
+        0
+    })
+}
+
+/// Guest `0x46cc70`: creates the local player named `name`: `CreatePlayer` (vtable +0x18, a name
+/// description of 0x10 bytes) answers its id, which becomes [`LOCAL_PLAYER_ID`] and the first
+/// entry of [`REMOTE_HANDLES`] and [`REMOTE_IDS`]'s handle, and the name goes to the first slot
+/// of [`REMOTE_NAMES`]. Then the session description is read back (`GetSessionDesc`, +0x58) to
+/// get the number of players in [`REMOTE_COUNT`] and the instance id, and the players are listed
+/// (`EnumPlayers`, +0x30, callback [`REMOTE_PLAYER_CALLBACK`]) before [`LOCAL_CREATED`] is set.
+/// The first failing call's error code is answered, else 0.
+#[port(0x46cc70, abi = "eax=name:u32 -> eax", check = 0xc11b_a7a5)]
+pub fn create_local_player(ctx: &mut Ctx, name: u32) -> u32 {
+    // The frame: 5 saved registers and 0xec bytes of locals.
+    ctx.with_stack(0x100, |ctx, esp| {
+        let dpname = esp + 0xd4;
+        memset(ctx, dpname, 0, 0x10);
+        ctx.wr32(dpname, 0x10);
+        ctx.wr32(dpname + 8, name);
+        let id_out = esp + 0xe4;
+        let object = DPLAY_OBJECT.get(ctx);
+        let r = com(ctx, object, 0x18, &[id_out, dpname, 0, 0, 0, 0]);
+        if r != 0 {
+            return r;
+        }
+        let id = ctx.rd32(id_out);
+        LOCAL_PLAYER_ID.set(ctx, id);
+        REMOTE_HANDLES.set(ctx, 0, id);
+        memset(ctx, REMOTE_NAMES, 0, 0x3f);
+        strncpy(ctx, REMOTE_NAMES, name, 0x3f);
+        memset(ctx, esp, 0, 0xd4);
+        ctx.wr32(esp, 0x50);
+        copy_guid(ctx, OWN_SESSION_GUID, esp + 8);
+        copy_guid(ctx, APPLICATION_GUID, esp + 0x18);
+        ctx.wr32(esp + 0xe8, 0xd4);
+        let object = DPLAY_OBJECT.get(ctx);
+        let r = com(ctx, object, 0x58, &[esp, esp + 0xe8]);
+        if r != 0 {
+            return r;
+        }
+        let players = ctx.rd32(esp + 0x2c);
+        REMOTE_COUNT.set(ctx, players);
+        copy_guid(ctx, esp + 8, OWN_SESSION_GUID);
+        SESSION_PLAYERS.set(ctx, 0);
+        let object = DPLAY_OBJECT.get(ctx);
+        let r = com(ctx, object, 0x30, &[OWN_SESSION_GUID, REMOTE_PLAYER_CALLBACK, 0, 0]);
+        if r != 0 {
+            return r;
+        }
+        LOCAL_CREATED.set(ctx, 1);
+        0
+    })
+}
+
+/// Guest `0x46cdd2`: leaves the session: destroys the local player (`DestroyPlayer`, vtable +0x24)
+/// when [`LOCAL_CREATED`] is set and closes the session (`Close`, +0x10) when [`SESSION_OPEN`]
+/// is set, each clearing its flag; the error code of a failing call is answered at once. Then the
+/// session block, the own instance id, the local player id and the first four handles are
+/// cleared and 0 is answered.
+#[port(0x46cdd2, abi = "-> eax", check = 0x8ec5_cc8f, clobbers = "eflags")]
+pub fn leave(ctx: &mut Ctx) -> u32 {
+    if LOCAL_CREATED.get(ctx) != 0 {
+        let (object, local) = (DPLAY_OBJECT.get(ctx), LOCAL_PLAYER_ID.get(ctx));
+        let r = com(ctx, object, 0x24, &[local]);
+        if r != 0 {
+            return r;
+        }
+        LOCAL_CREATED.set(ctx, 0);
+    }
+    if SESSION_OPEN.get(ctx) != 0 {
+        let object = DPLAY_OBJECT.get(ctx);
+        let r = com(ctx, object, 0x10, &[]);
+        if r != 0 {
+            return r;
+        }
+        SESSION_OPEN.set(ctx, 0);
+    }
+    memset(ctx, SESSION_BLOCK, 0, 0x1a8);
+    memset(ctx, OWN_SESSION_GUID, 0, 0x10);
+    memset(ctx, LOCAL_PLAYER_ID.addr, 0, 4);
+    memset(ctx, REMOTE_HANDLES.addr, 0, 0x10);
+    0
+}
+
+/// `Receive` results (`DPERR_NOMESSAGES`, then the codes answered as unknown).
+const DPERR_NOMESSAGES: u32 = 0x8877_001e;
+const KNOWN_ERRORS: [u32; 5] = [0x8000_4005, 0x8007_0057, 0x8877_0082, 0x8877_0096, 0x8877_00be];
+
+/// System message types of the first dword of a received message.
+const DPSYS_CREATE_PLAYER: u32 = 3;
+const DPSYS_DELETE_PLAYER: u32 = 5;
+const DPSYS_SESSION_LOST: u32 = 0x31;
+const DPSYS_HOST: u32 = 0x101;
+
+/// Copies `n` bytes from `from` to `to` upwards, one byte at a time (the regions may overlap
+/// with `to` below `from`).
+fn copy_up(ctx: &mut Ctx, from: u32, to: u32, n: u32) {
+    for i in 0..n {
+        let b = ctx.rd8(from.wrapping_add(i));
+        ctx.wr8(to.wrapping_add(i), b);
+    }
+}
+
+/// Guest `0x46ce8c`: receives one message into `data` (its size is the dword at `size_ptr`;
+/// `Receive`, vtable +0x64, no flags) and says what happened. A failing `Receive` answers
+/// [`RECV_NO_DATA`] for no message, [`RECV_UNKNOWN`] for the codes in [`KNOWN_ERRORS`] and
+/// otherwise `default` (the caller's EDI, passed through). A message from a player (sender
+/// id not 0) stores the id of the remote player with that handle (0 if unknown) at `out_id` and
+/// answers 0, or 1 when that id is 0. A system message (sender 0) is by its type: 3, a player
+/// joined (id, handle and name stored from the message, the index kept, answers [`RECV_JOINED`]);
+/// 5, a player left (the last remote player with that handle is removed, the later ones moving
+/// down; answers [`RECV_LEFT`]); 0x31, [`RECV_LOST`]; 0x101, [`HOSTING`] set and
+/// [`RECV_NEW_HOST`]; any other, [`RECV_UNKNOWN`].
+#[port(
+    0x46ce8c,
+    abi = "eax=data:u32, edx=size_ptr:u32, ebx=out_id:u32, edi=default:u32 -> eax",
+    check = 0xdb9f_396a,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn receive(ctx: &mut Ctx, data: u32, size_ptr: u32, out_id: u32, default: u32) -> u32 {
+    // The frame: 4 saved registers and two locals (sender and receiver ids).
+    let r = ctx.with_stack(0x18, |ctx, esp| {
+        let object = DPLAY_OBJECT.get(ctx);
+        let r = com(ctx, object, 0x64, &[esp, esp + 4, 0, data, size_ptr]);
+        (r, ctx.rd32(esp))
+    });
+    let (r, from) = r;
+    if r != 0 {
+        return if r == DPERR_NOMESSAGES {
+            RECV_NO_DATA
+        } else if KNOWN_ERRORS.contains(&r) {
+            RECV_UNKNOWN
+        } else {
+            default
+        };
+    }
+    let count = REMOTE_COUNT.get(ctx);
+    if from != 0 {
+        let mut found = 0;
+        for i in 0..(count as i32).max(0) as u32 {
+            if REMOTE_HANDLES.get(ctx, i) == from {
+                found = REMOTE_IDS.get(ctx, i);
+                break;
+            }
+        }
+        ctx.wr32(out_id, found);
+        return (found == 0) as u32;
+    }
+    match ctx.rd32(data) {
+        DPSYS_CREATE_PLAYER => {
+            let id = ctx.rd32(data + 8);
+            REMOTE_IDS.set(ctx, count, id);
+            REMOTE_HANDLES.set(ctx, count, id);
+            let slot = REMOTE_NAMES.wrapping_add(count << 6);
+            memset(ctx, slot, 0, 0x3f);
+            let name = ctx.rd32(data + 0x20);
+            let slot = REMOTE_NAMES.wrapping_add(REMOTE_COUNT.get(ctx) << 6);
+            strncpy(ctx, slot, name, 0x3f);
+            let at = REMOTE_COUNT.get(ctx);
+            REMOTE_INDEXES.set(ctx, at, at);
+            REMOTE_COUNT.set(ctx, REMOTE_COUNT.get(ctx).wrapping_add(1));
+            RECV_JOINED
+        }
+        DPSYS_DELETE_PLAYER => {
+            let handle = ctx.rd32(data + 8);
+            let mut found: i32 = -1;
+            for i in 0..count as i32 {
+                if REMOTE_HANDLES.get(ctx, i as u32) == handle {
+                    found = i;
+                }
+            }
+            if found != -1 {
+                let (idx, n) = (found as u32, count);
+                if found < (count as i32).wrapping_sub(1) {
+                    let names = REMOTE_NAMES;
+                    let bytes = n.wrapping_sub(idx).wrapping_mul(0x40).wrapping_sub(0x40);
+                    copy_up(ctx, names + idx * 0x40 + 0x40, names + idx * 0x40, bytes);
+                    let words = n.wrapping_sub(idx).wrapping_mul(4).wrapping_sub(4);
+                    for table in [REMOTE_IDS.addr, REMOTE_HANDLES.addr] {
+                        copy_up(ctx, table + idx * 4 + 4, table + idx * 4, words);
+                    }
+                }
+                REMOTE_COUNT.set(ctx, count.wrapping_sub(1));
+            }
+            RECV_LEFT
+        }
+        DPSYS_SESSION_LOST => RECV_LOST,
+        DPSYS_HOST => {
+            HOSTING.set(ctx, 1);
+            RECV_NEW_HOST
+        }
+        _ => RECV_UNKNOWN,
+    }
+}
+
+/// Guest `0x46d430`, `EnumPlayers` callback of [`create_local_player`] (five stack words, the
+/// callee removes them): stores the player id `dpid` as the handle and id of the next slot (from
+/// [`SESSION_PLAYERS`]) and its name (the short name at +8 of `name`, at most 0x3f bytes in a
+/// cleared slot of 0x40), then counts the slot in [`SESSION_PLAYERS`] and [`REMOTE_COUNT`].
+/// Answers 1 (go on) while fewer than 4 players are counted.
+#[port(
+    0x46d430,
+    abi = "stack0=dpid:u32, stack2=name:u32 -> eax",
+    pop = 20,
+    check = 0x51e5_c59c,
+    clobbers = "edx, eflags"
+)]
+pub fn player_callback(ctx: &mut Ctx, dpid: u32, name: u32) -> u32 {
+    let at = SESSION_PLAYERS.get(ctx);
+    memset(ctx, REMOTE_NAMES.wrapping_add(at << 6), 0, 0x40);
+    let at = SESSION_PLAYERS.get(ctx);
+    REMOTE_HANDLES.set(ctx, at, dpid);
+    REMOTE_IDS.set(ctx, at, dpid);
+    let short = ctx.rd32(name.wrapping_add(8));
+    strncpy(ctx, REMOTE_NAMES.wrapping_add(at << 6), short, 0x3f);
+    let n = SESSION_PLAYERS.get(ctx).wrapping_add(1);
+    SESSION_PLAYERS.set(ctx, n);
+    REMOTE_COUNT.set(ctx, n);
+    ((n as i32) < 4) as u32
+}
+
+/// Guest `0x46d49c`, `EnumPlayers` callback of [`crate::multiplayer::enum_sessions`] (five stack
+/// words, removed by the callee): copies the short name of the player (at +8 of `name`, at most
+/// 0x3f bytes) into the cleared slot of 0x40 bytes `SESSION_PLAYERS` along from `context`, and
+/// counts it. Answers 1 while fewer than 4 players are counted.
+#[port(
+    0x46d49c,
+    abi = "stack2=name:u32, stack4=context:u32 -> eax",
+    pop = 20,
+    check = 0x0e90_13d9,
+    clobbers = "edx, ecx, eflags"
+)]
+pub fn session_player_callback(ctx: &mut Ctx, name: u32, context: u32) -> u32 {
+    let slot = (SESSION_PLAYERS.get(ctx) << 6).wrapping_add(context);
+    memset(ctx, slot, 0, 0x40);
+    let short = ctx.rd32(name.wrapping_add(8));
+    strncpy(ctx, slot, short, 0x3f);
+    let n = SESSION_PLAYERS.get(ctx).wrapping_add(1);
+    SESSION_PLAYERS.set(ctx, n);
+    ((n as i32) < 4) as u32
+}
+
+/// Guest `0x46d4df`, `EnumSessions` callback of [`crate::multiplayer::enum_sessions`] (four
+/// stack words, removed by the callee): unless `flags` has bit 0 (timed out), stores the
+/// session's instance id (at +8 of `desc`) in [`SESSION_GUIDS`], and in the record of 0x1a8 bytes
+/// [`SESSION_COUNT`] along from `context` its player count (+0x2c of `desc`, at +0x80) and its
+/// name (the dword at +0x30, at most 0x7f bytes), then counts it. Answers 1 while no more than 4
+/// sessions are counted, else 0 (also for a timed out call).
+#[port(
+    0x46d4df,
+    abi = "stack0=desc:u32, stack2=flags:u32, stack3=context:u32 -> eax",
+    pop = 16,
+    check = 0xd0ee_f20b,
+    clobbers = "edx, ecx, eflags"
+)]
+pub fn session_callback(ctx: &mut Ctx, desc: u32, flags: u32, context: u32) -> u32 {
+    let count = SESSION_COUNT.get(ctx);
+    let record = count.wrapping_mul(SESSION_RECORD).wrapping_add(context);
+    if flags as u8 & 1 != 0 {
+        return 0;
+    }
+    copy_guid(ctx, desc.wrapping_add(8), SESSION_GUIDS.wrapping_add(count << 4));
+    memset(ctx, record, 0, 0x80);
+    let players = ctx.rd32(desc.wrapping_add(0x2c));
+    ctx.wr32(record.wrapping_add(0x80), players);
+    let name = ctx.rd32(desc.wrapping_add(0x30));
+    strncpy(ctx, record, name, 0x7f);
+    let n = SESSION_COUNT.get(ctx).wrapping_add(1);
+    SESSION_COUNT.set(ctx, n);
+    ((n as i32) <= 4) as u32
+}
+
+/// Guest `0x46d55c`, a five word callback (removed by the callee) whose first argument is the
+/// instance id of a session and the second its name: stores the id in [`ENUM_GUIDS`] and the
+/// name in the record of 0x80 bytes [`ENUM_COUNT`] along from `context`, then counts it. Answers
+/// 1 while fewer than 6 are counted. The name is first copied whole (without a limit), then
+/// the record is cleared and the name copied again, at most 0x7f bytes, unless the stub
+/// [`no_error`](crate::multiplayer::no_error) (always 0) were to answer an error.
+#[port(
+    0x46d55c,
+    abi = "stack0=guid:u32, stack1=name:u32, stack4=context:u32 -> eax",
+    pop = 20,
+    check = 0xd0ee_f20b,
+    clobbers = "edx, ecx, eflags"
+)]
+pub fn name_callback(ctx: &mut Ctx, guid: u32, name: u32, context: u32) -> u32 {
+    let count = ENUM_COUNT.get(ctx);
+    let record = (count << 7).wrapping_add(context);
+    copy_guid(ctx, guid, ENUM_GUIDS.wrapping_add(count << 4));
+    memset(ctx, record, 0, 0x80);
+    let (mut from, mut to) = (name, record);
+    loop {
+        let c = ctx.rd8(from);
+        ctx.wr8(to, c);
+        from = from.wrapping_add(1);
+        to = to.wrapping_add(1);
+        if c == 0 {
+            break;
+        }
+    }
+    if crate::multiplayer::no_error(ctx) == 0 {
+        memset(ctx, record, 0, 0x80);
+        strncpy(ctx, record, name, 0x7f);
+    }
+    let n = ENUM_COUNT.get(ctx).wrapping_add(1);
+    ENUM_COUNT.set(ctx, n);
+    ((n as i32) < 6) as u32
+}

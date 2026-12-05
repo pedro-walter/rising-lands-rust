@@ -591,3 +591,33 @@ pub fn unit_in_turret_range(ctx: &mut Ctx, id: u16) -> u32 {
     }
     0xffff
 }
+
+/// Guest `0x419e97`: paints the mini-map cell of every tile of building `id`'s footprint that
+/// lies on the map (x and y each in 0..0x100 from the building's tile), for the building's owner,
+/// in cell mode 6 when `highlight` is not 0 and 7 otherwise ([`crate::minimap::paint_tile`]). The
+/// tile painted is the building's tile plus 0x100 per row and 1 per column, as a word.
+#[port(0x419e97, abi = "eax=id:u16, edx=highlight:u8", check = 0xafcb_bf66, clobbers = "eax, edx, eflags")]
+pub fn paint_footprint(ctx: &mut Ctx, id: u16, highlight: u8) {
+    let b = Building::at(id as u32);
+    let fp = BuildingFootprint::at(b.kind(ctx) as u32);
+    let (w, h) = (fp.width(ctx), fp.height(ctx));
+    let tile = b.tile(ctx);
+    let (tile_x, tile_y) = ((tile % 0x100) as i16 as i32, (tile / 0x100) as i16 as i32);
+    let mode = if highlight != 0 { 6 } else { 7 };
+    let mut row: i16 = 0;
+    while (row as i32) < h as i32 {
+        let y = row as i32 + tile_y;
+        if (0..0x100).contains(&y) {
+            let mut col: i16 = 0;
+            while (col as i32) < w as i32 {
+                let x = col as i32 + tile_x;
+                if (0..0x100).contains(&x) {
+                    let at = tile.wrapping_add((row as u16) << 8).wrapping_add(col as u16);
+                    crate::minimap::paint_tile(ctx, b.owner(ctx), mode, at);
+                }
+                col = col.wrapping_add(1);
+            }
+        }
+        row = row.wrapping_add(1);
+    }
+}
