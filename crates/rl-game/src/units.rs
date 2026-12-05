@@ -6,6 +6,7 @@ pub mod draw;
 pub mod footprint;
 pub mod init;
 pub mod kinds;
+pub mod lifecycle;
 pub mod line;
 pub mod make_way;
 pub mod map_draw;

@@ -167,3 +167,26 @@ mod cd_tests {
         assert_eq!(find_cd_drive(&mut ctx, name), u32::MAX);
     }
 }
+
+/// Guest `0x474f8c`: frees what a mission loaded: the sprite, projectile, map, player and unit
+/// tables and the three tables of the 8 by 5 grid at 0x508f5c, 0x508f64 and 0x508f68 (in that
+/// order), then releases the locked blocks.
+#[port(0x474f8c, abi = "", check = 0xcce9_a94a, clobbers = "eax, eflags")]
+pub fn free_mission(ctx: &mut Ctx) {
+    crate::sprites::free_record_ptrs(ctx);
+    crate::projectiles::free_table(ctx);
+    crate::map::free_507d_ptrs(ctx);
+    crate::players::free_players(ctx);
+    crate::map::free_fill_and_occupant(ctx);
+    crate::sprites::free_remap_tables(ctx);
+    crate::map::free_tile_tables(ctx);
+    free_map_entries(ctx);
+    crate::units::tables::free_tables(ctx);
+    crate::misc::util::free_dword_table(ctx);
+    for at in [0x508f64, 0x508f68, 0x508f5c] {
+        let table = ctx.rd32(at);
+        free_table(ctx, table);
+    }
+    crate::memory::noop_467ef3(ctx);
+    release_blocks(ctx);
+}

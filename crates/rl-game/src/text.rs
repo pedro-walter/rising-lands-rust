@@ -457,6 +457,81 @@ pub fn draw_text_box(ctx: &mut Ctx, x: u16, y: u16, s: u32, font: u8) {
     })
 }
 
+/// Draws the glyph at `glyph` (a byte of offset, a width, a height, then rows of one bit per
+/// pixel, a byte for every eight) with `colour` at `dest`: the bytes of a row are read in turn,
+/// and a set bit (from the top) writes `colour`; the rows are 0x320 apart. Returns the original's
+/// EAX: the upper half of the position and the width.
+fn draw_glyph_bits(ctx: &mut Ctx, glyph: u32, dest: u32, colour: u8, upper: u32) -> u32 {
+    let (width, mut rows) = (ctx.rd8(glyph + 1), ctx.rd8(glyph + 2));
+    let (mut p, mut row) = (glyph, dest);
+    loop {
+        let (mut at, mut left) = (row, width);
+        'row: loop {
+            let bits = ctx.rd8(p.wrapping_add(3));
+            for bit in 0..8u32 {
+                if bits & (0x80 >> bit) != 0 {
+                    ctx.wr8(at.wrapping_add(bit), colour);
+                }
+                left = left.wrapping_sub(1);
+                if left == 0 {
+                    break 'row;
+                }
+            }
+            at = at.wrapping_add(8);
+            p = p.wrapping_add(1);
+        }
+        p = p.wrapping_add(1);
+        row = row.wrapping_add(0x320);
+        rows = rows.wrapping_sub(1);
+        if rows == 0 {
+            break;
+        }
+    }
+    upper & 0xffff_0000 | width as u32
+}
+
+/// Guest `0x47cd5a`: the width of the Korean glyph of `code` in `font` (cdecl; the word after
+/// the glyph's offset byte).
+#[port(0x47cd5a, abi = "stack0=code:u32, stack1=font:u32 -> eax", check = 0x02f0_acb0)]
+pub fn width_korean(ctx: &mut Ctx, code: u32, font: u32) -> u32 {
+    let glyph = glyph_korean(ctx, code, font);
+    ctx.rd16(glyph.wrapping_add(1)) as u32
+}
+
+/// Guest `0x47cea2`: the width of the Japanese glyph of `code` in `font` (as [`width_korean`]).
+#[port(0x47cea2, abi = "stack0=code:u32, stack1=font:u32 -> eax", check = 0x02f0_acb0)]
+pub fn width_japanese(ctx: &mut Ctx, code: u32, font: u32) -> u32 {
+    let glyph = glyph_japanese(ctx, code, font);
+    ctx.rd16(glyph.wrapping_add(1)) as u32
+}
+
+/// Guest `0x47cd76`: draws the Korean glyph of `code` in `font` at `(x, y)` of the screen
+/// buffer `buf` with `colour` (cdecl; rows of 0x320 bytes).
+#[port(
+    0x47cd76,
+    abi = "stack0=x:u32, stack1=y:u32, stack2=colour:u8, stack3=code:u32, stack4=font:u32, stack5=buf:u32 -> eax",
+    check = 0xbef0_41a4
+)]
+pub fn draw_glyph_korean(ctx: &mut Ctx, x: u32, y: u32, colour: u8, code: u32, font: u32, buf: u32) -> u32 {
+    let glyph = glyph_korean(ctx, code, font);
+    let offset = y.wrapping_mul(0x320).wrapping_add(x);
+    draw_glyph_bits(ctx, glyph, buf.wrapping_add(offset), colour, offset)
+}
+
+/// Guest `0x47cebe`: draws the Japanese glyph of `code` in `font` as [`draw_glyph_korean`], its
+/// first byte (signed) plus 0x13 rows lower.
+#[port(
+    0x47cebe,
+    abi = "stack0=x:u32, stack1=y:u32, stack2=colour:u8, stack3=code:u32, stack4=font:u32, stack5=buf:u32 -> eax",
+    check = 0xbef0_41a4
+)]
+pub fn draw_glyph_japanese(ctx: &mut Ctx, x: u32, y: u32, colour: u8, code: u32, font: u32, buf: u32) -> u32 {
+    let glyph = glyph_japanese(ctx, code, font);
+    let row = (ctx.rd8(glyph) as i8 as i32 as u32).wrapping_add(0x13).wrapping_add(y);
+    let offset = row.wrapping_mul(0x320).wrapping_add(x);
+    draw_glyph_bits(ctx, glyph, buf.wrapping_add(offset), colour, offset)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

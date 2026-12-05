@@ -8,6 +8,7 @@ use crate::port::{Ctx, Mem, port};
 use crate::savefile;
 
 pub mod lists;
+pub mod saveload;
 pub mod squads;
 pub mod tasks;
 pub mod waves;
@@ -156,4 +157,36 @@ pub fn load_clan_c(ctx: &mut Ctx) {
 #[port(0x486309, abi = "", check = 0x7497_829b, clobbers = "eax, eflags")]
 pub fn save_clan_c(ctx: &mut Ctx) {
     savefile::write(ctx, AiClanC::BASE, 0x5654);
+}
+
+/// Guest `0x47f8f1`: starts clan `clan`'s AI: its state byte is set to 1 and its phases (A and B)
+/// and its zone parameters are set to 1.
+#[port(0x47f8f1, abi = "eax=clan:u32", check = 0xc386_b5fe, clobbers = "eax, eflags")]
+pub fn start_clan(ctx: &mut Ctx, clan: u32) {
+    ctx.wr8(0x51a98c_u32.wrapping_add(clan << 4), 1);
+    set_phase_a(ctx, clan, 1);
+    set_phase_b(ctx, clan, 1);
+    zones::set_params(ctx, clan, 1);
+}
+
+/// Guest `0x47fa88`: on winning a mission (the mission 3 or later), each computer clan (1 to 3)
+/// finishes research items ([`crate::research::finish_item`]) until the count it has in its
+/// area ([`crate::research::record_byte`]) reaches the area's item count, at most once per
+/// discovery of this mission ([`crate::research::discoveries`] of clan 0).
+#[port(0x47fa88, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn finish_research_for_clans(ctx: &mut Ctx) {
+    use crate::research;
+    let discoveries = research::discoveries(ctx, 0) as u32;
+    for clan in 1..4u8 {
+        if crate::players::controller(ctx, clan) != 2 || crate::campaign::mission(ctx).0 < 3 {
+            continue;
+        }
+        let area = research::area(ctx, clan) as u16;
+        for _ in 0..discoveries {
+            let item_count = ctx.rd8(0x498464 + area as u32) as u32;
+            if (research::record_byte(ctx, clan, area) as u32) < item_count {
+                research::finish_item(ctx, clan);
+            }
+        }
+    }
 }

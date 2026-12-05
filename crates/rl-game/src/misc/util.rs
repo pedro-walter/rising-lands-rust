@@ -297,3 +297,58 @@ pub fn direction_index(ctx: &mut Ctx, x1: u16, y1: u16, x2: u16, y2: u16, n: u16
     let r = (i as u32 & 0xffff) % n;
     ((r + n - n / 2) % n) + 1
 }
+
+/// Guest `0x47c6d3`: redraws the list panel after [`scroll_list`] moved it (when
+/// [`SCROLL_LIST_MOVED`] is set): the panel rectangle (0x37, 0xd4 to 0x136, 0x1e6) is filled with
+/// colour 0x2a, and the 18 lines from [`SCROLL_LIST_POS`] on (the strings of the table at
+/// 0x511828, lines up to [`SCROLL_LIST_END`]) are drawn, centred in 0xff pixels and stepped by the
+/// line height of the text script. The text code reads stale words of its frame, which hold the
+/// five registers this function saves and the return address of the call, so they are written
+/// there.
+#[port(
+    0x47c6d3,
+    abi = "ebx=ebx:u32, ecx=ecx:u32, edx=edx:u32, esi=esi:u32, edi=edi:u32",
+    check = 0x64e6_4aa5,
+    clobbers = "eax, eflags"
+)]
+pub fn redraw_scroll_list(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32, esi: u32, edi: u32) {
+    if SCROLL_LIST_MOVED.get(ctx) == 0 {
+        return;
+    }
+    let sp = ctx.sp();
+    for (i, r) in [ebx, ecx, edx, esi, edi].into_iter().enumerate() {
+        ctx.wr32(sp.wrapping_sub(4 * (i as u32 + 1)), r);
+    }
+    // The calls below go 8 bytes lower than the five saved registers and the return address
+    // put them (the frame of the fill call is still there).
+    {
+        crate::map::save_view(ctx);
+        // What the original's fill call left in the words the text code reads before it sets them.
+        for off in [0x46u32, 0x42, 0x3a] {
+            ctx.wr16(sp.wrapping_sub(off), 0);
+        }
+        crate::map::set_view(ctx, 0x37, 0xd4, 0x136, 0x1e6);
+        crate::sprites::fill_span_bytes(ctx, 0x37, 0xd4, 0x136, 0x1e6, 0x2a, 0);
+        let mut x = edi;
+        for line in 0..0x12u32 {
+            let strings = |ctx: &Ctx| 0x511828 + 4 * (line + SCROLL_LIST_POS.get(ctx) as u32);
+            if line as u16 <= SCROLL_LIST_END.get(ctx) {
+                let s = ctx.rd32(strings(ctx));
+                let width = ctx.with_stack(0x20, |ctx, ret| {
+                    ctx.wr32(ret, 0x47c79a);
+                    crate::text::text_width(ctx, s, 1)
+                }) & 0xffff;
+                let half = (0xffu32.wrapping_sub(width) as i32) / 2;
+                x = if half < 0 { 0 } else { half as u32 };
+            }
+            let height = ctx.rd16(0x498408 + crate::text::SCRIPT.get(ctx) * 4) as u32;
+            let y = (height * line + 0xd4) as u16;
+            let s = ctx.rd32(strings(ctx));
+            ctx.with_stack(0x20, |ctx, ret| {
+                ctx.wr32(ret, 0x47c76a);
+                crate::text::draw_text(ctx, (x + 0x37) & 0xffff, y, s, 1)
+            });
+        }
+        crate::map::restore_view(ctx);
+    }
+}

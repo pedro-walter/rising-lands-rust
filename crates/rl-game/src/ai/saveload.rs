@@ -1,0 +1,294 @@
+//! Loading and saving the AI's and the map script's tables (P3-038): monster wave timers, the
+//! zone tables, the task pool, the squads and the per-clan state. Roles of the tables read and
+//! skipped as a whole are *unverified*.
+
+use crate::layout::ai::{CLAN_STATE_TAIL, SQUAD_HEADS, SQUAD_NEXT_FREE, TASK_LISTS};
+use crate::port::{Ctx, Mem, port};
+use crate::savefile::{read, write};
+
+const TASKS: u32 = 0x512320;
+/// The list header of the free tasks: before the five headers at [`TASK_LISTS`].
+const TASKS_HEADER: u32 = 0x5148a0;
+const TASKS_HEADER_BYTES: u32 = 0x70;
+const TASK_BYTES: u32 = 0x2580;
+const SQUADS: u32 = 0x51a9e0;
+const SQUADS_BYTES: u32 = 0xc80;
+const SQUAD_HEADS_BYTES: u32 = 0x1e0;
+
+const WAVE_TIMERS: u32 = 0x50a9d0;
+const MONSTER_TIMER_COUNT: u32 = 0x50a9ce;
+const MONSTER_LEVEL_BYTE: u32 = 0x50a9ca;
+
+/// A table of records that the map script keeps: a count word, then that many records.
+const TABLE_COUNT: u32 = 0x50b18c;
+/// The record's word (2 bytes each, from [`TABLE_COUNT`] + 2).
+const TABLE_WORDS: u32 = 0x50b18e;
+/// The record's dword.
+const TABLE_DWORDS: u32 = 0x50b76c;
+/// The record's byte (written at +1 by [`load_table_v1`]).
+const TABLE_BYTES: u32 = 0x50c324;
+
+/// The zone table ([`crate::layout::objectives::Zone`]: 400 records of 10 bytes) and the 100 of the
+/// second table behind it.
+const ZONES: u32 = 0x50c614;
+const ZONES_B: u32 = ZONES + 0xfa0;
+const ZONES_B_COUNTER: u32 = ZONES + 0x1388;
+
+/// Four rows of 100 words, 200 bytes a row.
+const WORD_ROWS: u32 = 0x511ffc;
+
+/// Guest `0x47ac30`: loads the monster wave timers after [`super::waves::load_ini`]: the number
+/// of timers, the size of a record, then each timer (its interval is scaled by 30, its
+/// time cleared, and its level byte moved to the next level of its mask, in 16 steps, else 0xff).
+/// Timers that are free (word 0xffff) are then dropped from the count, a used one moving into a
+/// free slot below it.
+#[port(0x47ac30, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn load_monster_timers(ctx: &mut Ctx) {
+    super::waves::load_ini(ctx);
+    // 6 saved registers and 12 bytes of locals: the size word at +4.
+    ctx.with_stack(0x24, |ctx, esp| {
+        ctx.wr32(esp + 4, 0);
+        read(ctx, MONSTER_TIMER_COUNT, 2);
+        read(ctx, esp + 4, 2);
+        let mut i = 0u32;
+        while (ctx.rd16(MONSTER_TIMER_COUNT) as u32) > i {
+            let (rec, size) = (WAVE_TIMERS + 12 * i, ctx.rd16(esp + 4) as u32);
+            read(ctx, rec, size);
+            let interval = ctx.rd16(rec + 4) as u32;
+            ctx.wr16(rec + 4, (interval * 0x1e) as u16);
+            let (mask, mut level) = (ctx.rd16(rec + 2) as u32, ctx.rd8(rec + 6));
+            ctx.wr32(rec + 8, 0);
+            let mut found = false;
+            for _ in 0..16 {
+                level = level.wrapping_add(1) & 0xf;
+                if (1u32 << level) & mask != 0 {
+                    found = true;
+                    break;
+                }
+            }
+            let level = if found { level } else { 0xff };
+            ctx.wr8(MONSTER_LEVEL_BYTE + 12 * (i + 1), level);
+            i += 1;
+        }
+        let mut i = ctx.rd16(MONSTER_TIMER_COUNT) as i32 - 1;
+        while i >= 0 {
+            let rec = WAVE_TIMERS + 12 * i as u32;
+            if ctx.rd16(rec) == 0xffff {
+                let count = ctx.rd16(MONSTER_TIMER_COUNT);
+                ctx.wr16(MONSTER_TIMER_COUNT, count.wrapping_sub(1));
+            } else {
+                let mut found = false;
+                let mut j = i - 1;
+                while j >= 0 {
+                    let to = WAVE_TIMERS + 12 * j as u32;
+                    if ctx.rd16(to) == 0xffff {
+                        let word = ctx.rd16(rec);
+                        ctx.wr16(to, word);
+                        let count = ctx.rd16(MONSTER_TIMER_COUNT);
+                        ctx.wr16(MONSTER_TIMER_COUNT, count.wrapping_sub(1));
+                        found = true;
+                        break;
+                    }
+                    j -= 1;
+                }
+                if !found {
+                    return;
+                }
+            }
+            i -= 1;
+        }
+    });
+}
+
+/// Reads the table at [`TABLE_COUNT`]: its count, then per record a word and a dword (and with
+/// `bytes` a byte). Without `bytes` the byte of each record is set to 0xff first.
+fn read_table(ctx: &mut Ctx, bytes: bool) {
+    read(ctx, TABLE_COUNT, 2);
+    if !bytes {
+        for i in 0..ctx.rd16(TABLE_COUNT) as u32 {
+            ctx.wr8(TABLE_BYTES + i, 0xff);
+        }
+    }
+    let mut i = 0u32;
+    while i < ctx.rd16(TABLE_COUNT) as u32 {
+        read(ctx, TABLE_WORDS + 2 * i, 2);
+        read(ctx, TABLE_DWORDS + 4 * i, 4);
+        if bytes {
+            read(ctx, TABLE_BYTES + i, 1);
+        }
+        i += 1;
+    }
+}
+
+/// Guest `0x47bcc7`: reads the record table of a save of the older format: the count, each
+/// record's word and dword; the record bytes are set to 0xff.
+#[port(0x47bcc7, abi = "", check = 0xef76_a015, clobbers = "eax, eflags")]
+pub fn load_table_v1(ctx: &mut Ctx) {
+    read_table(ctx, false);
+}
+
+/// Guest `0x47bd40`: reads the record table of the current format (the count, then each
+/// record's word, dword and byte).
+#[port(0x47bd40, abi = "", check = 0x5dea_8fa6, clobbers = "eax, eflags")]
+pub fn load_table(ctx: &mut Ctx) {
+    read_table(ctx, true);
+}
+
+/// Guest `0x47bdb5`: writes the record table as [`load_table`] reads it.
+#[port(0x47bdb5, abi = "", check = 0x5dea_8fa6, clobbers = "eax, eflags")]
+pub fn save_table(ctx: &mut Ctx) {
+    write(ctx, TABLE_COUNT, 2);
+    let mut i = 0u32;
+    while i < ctx.rd16(TABLE_COUNT) as u32 {
+        write(ctx, TABLE_WORDS + 2 * i, 2);
+        write(ctx, TABLE_DWORDS + 4 * i, 4);
+        write(ctx, TABLE_BYTES + i, 1);
+        i += 1;
+    }
+}
+
+/// Reads a record count word, a record size word and that many records of the 10-byte table at
+/// `table`.
+fn read_records(ctx: &mut Ctx, table: u32, esp: u32) {
+    // The count goes to +4 and the size to +0 of the frame.
+    read(ctx, esp + 4, 2);
+    read(ctx, esp, 2);
+    let mut i = 0u16;
+    while i < ctx.rd16(esp + 4) {
+        let size = ctx.rd16(esp) as u32;
+        read(ctx, table + i as u32 * 10, size);
+        i = i.wrapping_add(1);
+    }
+}
+
+/// Guest `0x47c04a`: reads the zone table: the first four words of every record are set to 0xffff,
+/// then come a record count, a record size and the records.
+#[port(0x47c04a, abi = "", check = 0x7690_3d70, clobbers = "eax, eflags")]
+pub fn load_zones(ctx: &mut Ctx) {
+    ctx.with_stack(0x10, |ctx, esp| {
+        for i in 0..0x190u32 {
+            for w in 0..4 {
+                ctx.wr16(ZONES + 10 * i + 2 * w, 0xffff);
+            }
+        }
+        read_records(ctx, ZONES, esp);
+    });
+}
+
+/// Guest `0x47c0c3`: writes the zone table: the count 0x190, the record size 10 and the records.
+#[port(0x47c0c3, abi = "", check = 0xd2bf_8a42, clobbers = "eax, eflags")]
+pub fn save_zones(ctx: &mut Ctx) {
+    ctx.with_stack(0x10, |ctx, esp| {
+        ctx.wr32(esp, 0x190);
+        ctx.wr32(esp + 4, 10);
+        write(ctx, esp, 2);
+        write(ctx, esp + 4, 2);
+        let mut i = 0u16;
+        while i < ctx.rd16(esp) {
+            let size = ctx.rd16(esp + 4) as u32;
+            write(ctx, ZONES + i as u32 * 10, size);
+            i = i.wrapping_add(1);
+        }
+    });
+}
+
+/// Guest `0x47c24d`: reads the second zone table (100 records of 10 bytes): each record is first
+/// set to type 200 with the other fields 0xff and 0 ([`ZONES_B`]) and the dword behind the table
+/// cleared, then come a count, a size and the records.
+#[port(0x47c24d, abi = "", check = 0x5b55_3001, clobbers = "eax, eflags")]
+pub fn load_zones_b(ctx: &mut Ctx) {
+    ctx.with_stack(0x14, |ctx, esp| {
+        ctx.wr32(esp + 4, 0);
+        ctx.wr32(esp, 0);
+        ctx.wr32(ZONES_B_COUNTER, 0);
+        for i in 0..100u32 {
+            let r = ZONES_B + 10 * i;
+            ctx.wr8(r, 0xc8);
+            ctx.wr8(r + 1, 0xff);
+            ctx.wr16(r + 2, 0xffff);
+            ctx.wr8(r + 4, 0xff);
+            ctx.wr8(r + 5, 0xff);
+            ctx.wr16(r + 6, 0xffff);
+            ctx.wr8(r + 8, 0);
+        }
+        read_records(ctx, ZONES_B, esp);
+    });
+}
+
+/// Guest `0x47c30f`: skips 16 bytes of the save file (one byte at a time, four times four).
+#[port(0x47c30f, abi = "", check = 0xda15_97b9, clobbers = "eax, eflags")]
+pub fn skip_16(ctx: &mut Ctx) {
+    ctx.with_stack(0xc, |ctx, esp| {
+        for _ in 0..16 {
+            read(ctx, esp, 1);
+        }
+    });
+}
+
+/// Guest `0x47c404`: reads four rows of 100 word and byte pairs: the rows of words at
+/// [`WORD_ROWS`] are first set to 0xffff; each word is stored, each byte goes to a scratch buffer
+/// (the bytes are not kept).
+#[port(0x47c404, abi = "", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
+pub fn load_word_rows(ctx: &mut Ctx) {
+    for row in 0..4u32 {
+        for i in 0..100u32 {
+            ctx.wr16(WORD_ROWS + row * 200 + i * 2, 0xffff);
+        }
+    }
+    // 6 saved registers and 0x324 bytes of locals: 800 bytes of scratch bytes, then a counter.
+    ctx.with_stack(0x18 + 0x324, |ctx, esp| {
+        for row in 0..4u32 {
+            for i in 0..100u32 {
+                read(ctx, WORD_ROWS + row * 200 + i * 2, 2);
+                read(ctx, esp + row * 200 + i * 2, 1);
+            }
+        }
+    });
+}
+
+/// Guest `0x47d1b8`: reads the task list headers (0x70 bytes) and the task pool, then points the
+/// base of each of the five list headers at the pool.
+#[port(0x47d1b8, abi = "", check = 0x9d5e_0e82, clobbers = "eax, eflags")]
+pub fn load_tasks(ctx: &mut Ctx) {
+    read(ctx, TASKS_HEADER, TASKS_HEADER_BYTES);
+    read(ctx, TASKS, TASK_BYTES);
+    ctx.wr32(TASKS_HEADER + 0xc, TASKS);
+    for k in 0..5 {
+        ctx.wr32(TASK_LISTS + 0x10 * k + 0xc, TASKS);
+    }
+}
+
+/// Guest `0x47d1fd`: writes the task list headers and the task pool.
+#[port(0x47d1fd, abi = "", check = 0x0e1c_f9ed, clobbers = "eax, eflags")]
+pub fn save_tasks(ctx: &mut Ctx) {
+    write(ctx, TASKS_HEADER, TASKS_HEADER_BYTES);
+    write(ctx, TASKS, TASK_BYTES);
+}
+
+/// Guest `0x48133a`: reads the 20 bytes after the clan state.
+#[port(0x48133a, abi = "", check = 0xaba2_2ead, clobbers = "eax, eflags")]
+pub fn load_clan_state_tail(ctx: &mut Ctx) {
+    read(ctx, CLAN_STATE_TAIL.addr, 0x14);
+}
+
+/// Guest `0x481328`: writes the 20 bytes after the clan state.
+#[port(0x481328, abi = "", check = 0xaba2_2ead, clobbers = "eax, eflags")]
+pub fn save_clan_state_tail(ctx: &mut Ctx) {
+    write(ctx, CLAN_STATE_TAIL.addr, 0x14);
+}
+
+/// Guest `0x4826a7`: reads the squads, the next free squad and the squad heads.
+#[port(0x4826a7, abi = "", check = 0x25fa_6b69, clobbers = "eax, eflags")]
+pub fn load_squads(ctx: &mut Ctx) {
+    read(ctx, SQUADS, SQUADS_BYTES);
+    read(ctx, SQUAD_NEXT_FREE.addr, 4);
+    read(ctx, SQUAD_HEADS.addr, SQUAD_HEADS_BYTES);
+}
+
+/// Guest `0x4826d9`: writes the squads, the next free squad and the squad heads.
+#[port(0x4826d9, abi = "", check = 0x25fa_6b69, clobbers = "eax, eflags")]
+pub fn save_squads(ctx: &mut Ctx) {
+    write(ctx, SQUADS, SQUADS_BYTES);
+    write(ctx, SQUAD_NEXT_FREE.addr, 4);
+    write(ctx, SQUAD_HEADS.addr, SQUAD_HEADS_BYTES);
+}

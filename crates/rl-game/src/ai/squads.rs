@@ -233,3 +233,63 @@ pub fn remove_from_clan_head(ctx: &mut Ctx, clan: u32, slot: u16) -> u32 {
     }
     remove_unit(ctx, head, slot)
 }
+
+/// Guest `0x48270b`: resets every squad record (links -1, no units, +0x14 0x7fff, +0x1a and
+/// +0x1b 0xff, nothing used), the next free squad and the heads of the squad lists; then for each
+/// clan 0-4 that the computer controls (controller 2) the heads (the first 21 entries) are set to
+/// -1 and, but for clan 4, a squad of kind 0 is allocated for it ([`alloc`]) and every active
+/// unit of the clan is put in it, in slot order (each becoming the first unit). Returns 0.
+#[port(0x48270b, abi = "-> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
+pub fn reset_all(ctx: &mut Ctx) -> u32 {
+    for i in 0..100u32 {
+        let s = Squad::from_addr(Squad::BASE.wrapping_add(i * 0x20));
+        s.set_next(ctx, -1);
+        s.set_d4(ctx, -1);
+        s.set_d8(ctx, -1);
+        s.set_dc(ctx, -1);
+        s.set_first_unit(ctx, 0xffff);
+        s.set_units(ctx, 0);
+        s.set_w14(ctx, 0x7fff);
+        s.set_w16(ctx, 0xffff);
+        s.set_used(ctx, 0);
+        s.set_kind(ctx, 0);
+        s.set_b1a(ctx, 0xff);
+        s.set_b1b(ctx, 0xff);
+        s.set_d1c(ctx, 0);
+    }
+    SQUAD_NEXT_FREE.set(ctx, 0);
+    for clan in 0..5u32 {
+        if crate::players::controller(ctx, clan as u8) != 2 {
+            continue;
+        }
+        let heads = SQUAD_HEADS.addr.wrapping_add(clan * 0x60);
+        for k in 0..20 {
+            ctx.wr32(heads + 4 * k, 0xffff_ffff);
+        }
+        ctx.wr32(heads + 0x50, 0xffff_ffff);
+        if clan == 4 || alloc(ctx, clan, 0) == -1 {
+            continue;
+        }
+        for slot in 0..0x320u16 {
+            if !crate::units::ops::is_active(ctx, slot) {
+                continue;
+            }
+            let u = Unit::from_addr(UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE));
+            if u.owner(ctx) as u32 != clan {
+                continue;
+            }
+            let squad = ctx.rd32(heads);
+            let at = squad.wrapping_shl(5).wrapping_add(Squad::BASE);
+            if at == 0 {
+                continue;
+            }
+            let s = Squad::from_addr(at);
+            u.set_squad_next(ctx, s.first_unit(ctx));
+            u.set_squad(ctx, squad);
+            let units = s.units(ctx);
+            s.set_first_unit(ctx, slot);
+            s.set_units(ctx, units.wrapping_add(1));
+        }
+    }
+    0
+}

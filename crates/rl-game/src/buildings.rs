@@ -855,6 +855,7 @@ pub mod placement;
 pub mod reset;
 pub mod roster;
 pub mod sites;
+pub mod status;
 pub mod threats;
 pub mod upkeep;
 
