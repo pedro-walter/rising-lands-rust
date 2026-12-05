@@ -421,6 +421,9 @@ pub fn form_squads(ctx: &mut Ctx) {
 }
 
 /// The pending-action queue holds 16 records (F04, `docs/FIXES.md`; the original exe said 50).
+/// PIN: relax this to 50 once `WAVE_UNITS` (0x50af84) is no longer in the guest records' path. Records
+/// 16..50 overlap that table in guest memory, so the cap cannot move before the table does. Owner asked
+/// for the relaxation; the F04 row in docs/FIXES.md changes with it.
 const QUEUE_CAP: i32 = 16;
 
 /// Guest `0x47a99a`: files `kind` for the squad `squad` and `tile` in the pending-action queue
