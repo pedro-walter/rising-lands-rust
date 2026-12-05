@@ -3,6 +3,12 @@
 //! ports of those wrappers also leave the stack residue of the original's frame.
 
 use crate::crt::stdio;
+use crate::layout::map::{
+    FOG_MAPS, Footprint, PLANE_PTRS, TILE_AUX_PTR, TILE_CLASS_PTR, TILE_FLAGS_PTR, TILE_IMAGES_PTR,
+};
+use crate::layout::messages::{MSG_FULL, MSG_READ, MSG_WRITE};
+use crate::layout::players::STEAL_COUNTER;
+use crate::layout::units::{UNIT_BLOCKS_PTR, UNITS_PTR};
 use crate::port::{Ctx, Mem, port};
 use rl_mem::Global;
 
@@ -64,6 +70,143 @@ pub fn read_line(ctx: &mut Ctx, buf: u32, n: u32, ebx: u32) -> u32 {
     let f = OPEN_FILE.get(ctx);
     let r = in_wrapper_frame(ctx, &[ebx], 0x4584b5, |ctx| stdio::fgets(ctx, buf, n & 0xffff, f));
     (r & !0xff) | (r != 0) as u32
+}
+
+/// The message queue records (256 of 0x206 bytes, [`crate::layout::messages::Message`]).
+const MESSAGES: u32 = 0x4e7754;
+const MESSAGES_BYTES: u32 = 0x20600;
+
+/// Guest `0x469e30`: writes the message read index, the write index, the full flag and the
+/// message records to the open file.
+#[port(0x469e30, abi = "", check = 0xf8da_2fd3, clobbers = "eax, eflags")]
+pub fn write_messages(ctx: &mut Ctx) {
+    write(ctx, MSG_READ.addr, 2);
+    write(ctx, MSG_WRITE.addr, 2);
+    write(ctx, MSG_FULL.addr, 1);
+    write(ctx, MESSAGES, MESSAGES_BYTES);
+}
+
+/// Guest `0x469e6f`: reads what [`write_messages`] wrote.
+#[port(0x469e6f, abi = "", check = 0xf8da_2fd3, clobbers = "eax, eflags")]
+pub fn read_messages(ctx: &mut Ctx) {
+    read(ctx, MSG_READ.addr, 2);
+    read(ctx, MSG_WRITE.addr, 2);
+    read(ctx, MSG_FULL.addr, 1);
+    read(ctx, MESSAGES, MESSAGES_BYTES);
+}
+
+/// The three mini-map buffers (0x4000 bytes each) at `0x507d5c`, `0x507d60` and `0x507d64`.
+const MINIMAP_BUFFERS: [u32; 3] = [0x507d5c, 0x507d60, 0x507d64];
+
+/// The map planes of the save: per round of four, the plane, the fog map and the plane 8 to 11
+/// (0x10000 bytes each), then the images (0x20000), the class, aux and flag tables (0x10000
+/// each), the three mini-map buffers and the 0x50 bytes of footprint anchors. `io` is
+/// [`write`] or [`read`].
+fn map_tables(ctx: &mut Ctx, io: fn(&mut Ctx, u32, u32) -> u32) {
+    for k in 0..4 {
+        let p = PLANE_PTRS.get(ctx, k);
+        io(ctx, p, 0x10000);
+        let p = FOG_MAPS.get(ctx, k);
+        io(ctx, p, 0x10000);
+        let p = PLANE_PTRS.get(ctx, 8 + k);
+        io(ctx, p, 0x10000);
+    }
+    let p = TILE_IMAGES_PTR.get(ctx);
+    io(ctx, p, 0x20000);
+    let p = TILE_CLASS_PTR.get(ctx);
+    io(ctx, p, 0x10000);
+    let p = TILE_AUX_PTR.get(ctx);
+    io(ctx, p, 0x10000);
+    let p = TILE_FLAGS_PTR.get(ctx);
+    io(ctx, p, 0x10000);
+    for buf in MINIMAP_BUFFERS {
+        let p = ctx.rd32(buf);
+        io(ctx, p, 0x4000);
+    }
+    io(ctx, Footprint::BASE, 0x50);
+}
+
+/// Guest `0x46ab45`: writes the map planes and tables to the open file ([`map_tables`]).
+#[port(0x46ab45, abi = "", check = 0x2ff8_3ba8, clobbers = "eax, eflags")]
+pub fn write_map(ctx: &mut Ctx) {
+    map_tables(ctx, write);
+}
+
+/// Guest `0x46ac02`: reads what [`write_map`] wrote.
+#[port(0x46ac02, abi = "", check = 0x2ff8_3ba8, clobbers = "eax, eflags")]
+pub fn read_map(ctx: &mut Ctx) {
+    map_tables(ctx, read);
+}
+
+/// Unit slots (0x320 of them, [`crate::layout::units::Unit`]) and the blocks behind
+/// [`UNIT_BLOCKS_PTR`] (0x200 bytes each).
+const UNIT_SLOTS: u32 = 0x320;
+const UNIT_BLOCK_BYTES: u32 = 0x200;
+
+/// Guest `0x46b01e`: loads the units from the open file. Clears the unit lists
+/// ([`crate::lists::clear_lens`]) and sets the four [`STEAL_COUNTER`] bytes to 0x32. Then reads
+/// the record count and the record size (words), and for each record its slot (a word) and
+/// `size` bytes into that slot of the unit table, clearing the list flag (+0xbd), +0x110 and
+/// setting +0x104 to -1. Finally reads the 0x320 blocks of 0x200 bytes.
+#[port(0x46b01e, abi = "", check = 0x9266_26e2, clobbers = "eax, eflags")]
+pub fn read_units(ctx: &mut Ctx) {
+    crate::lists::clear_lens(ctx);
+    for i in 0..4 {
+        STEAL_COUNTER.set(ctx, i, 0x32);
+    }
+    ctx.with_stack(0xc, |ctx, esp| {
+        read(ctx, esp + 4, 2);
+        read(ctx, esp + 8, 2);
+        let mut n: u16 = 0;
+        while n < ctx.rd16(esp + 4) {
+            read(ctx, esp, 2);
+            let slot = ctx.rd16(esp) as u32;
+            let at = UNITS_PTR.get(ctx).wrapping_add(slot.wrapping_mul(0x114));
+            let size = ctx.rd16(esp + 8) as u32;
+            read(ctx, at, size);
+            let at = UNITS_PTR.get(ctx).wrapping_add(slot.wrapping_mul(0x114));
+            ctx.wr8(at.wrapping_add(0xbd), 0);
+            ctx.wr32(at.wrapping_add(0x110), 0);
+            ctx.wr32(at.wrapping_add(0x104), 0xffff_ffff);
+            n = n.wrapping_add(1);
+        }
+    });
+    for i in 0..UNIT_SLOTS {
+        let block = ctx.rd32(UNIT_BLOCKS_PTR.get(ctx).wrapping_add(i * 4));
+        read(ctx, block, UNIT_BLOCK_BYTES);
+    }
+}
+
+/// Guest `0x46b119`: writes the units to the open file: the number of slots in use
+/// ([`crate::units::records::in_use`]), the record size (0x114), then the slot and record of
+/// each slot in use, then the 0x320 blocks of 0x200 bytes. The mirror of [`read_units`].
+#[port(0x46b119, abi = "", check = 0x3757_0459, clobbers = "eax, eflags")]
+pub fn write_units(ctx: &mut Ctx) {
+    ctx.with_stack(0xc, |ctx, esp| {
+        let mut count: u32 = 0;
+        for i in 0..UNIT_SLOTS {
+            if crate::units::records::in_use(ctx, i as u16) != 0 {
+                count += 1;
+            }
+        }
+        ctx.wr32(esp + 4, count);
+        write(ctx, esp + 4, 2);
+        ctx.wr32(esp, 0x114);
+        write(ctx, esp, 2);
+        for i in 0..UNIT_SLOTS {
+            if crate::units::records::in_use(ctx, i as u16) != 0 {
+                ctx.wr32(esp + 8, i);
+                write(ctx, esp + 8, 2);
+                let at = UNITS_PTR.get(ctx).wrapping_add(i * 0x114);
+                let size = ctx.rd16(esp) as u32;
+                write(ctx, at, size);
+            }
+        }
+    });
+    for i in 0..UNIT_SLOTS {
+        let block = ctx.rd32(UNIT_BLOCKS_PTR.get(ctx).wrapping_add(i * 4));
+        write(ctx, block, UNIT_BLOCK_BYTES);
+    }
 }
 
 #[cfg(test)]

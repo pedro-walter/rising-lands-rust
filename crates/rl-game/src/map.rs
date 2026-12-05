@@ -607,3 +607,61 @@ pub fn free_507d_ptrs(ctx: &mut Ctx) {
         crate::memory::free_locked(ctx, p);
     }
 }
+
+/// Guest `0x46b38f`: allocates the per-tile tables: class (0x10000 bytes), images (0x20000),
+/// flags (0x10000), aux (0x10000) and the image flags (0x2be), then four rounds of the three
+/// planes ([`PLANE_PTRS`] 8 to 11, the fog maps, [`PLANE_PTRS`] 0 to 3, 0x10000 bytes each) and
+/// clears the 20 [`Footprint`] anchors. When the images, aux, class and flags tables were all
+/// allocated, the planes are reset ([`reset_planes`]). The original leaves 1 or 0 in AL for
+/// that; its caller ignores it.
+#[port(0x46b38f, abi = "", check = 0x22f6_466b, clobbers = "eax, eflags")]
+pub fn alloc_tile_tables(ctx: &mut Ctx) {
+    let p = crate::memory::alloc_locked(ctx, 0x10000);
+    TILE_CLASS_PTR.set(ctx, p);
+    let p = crate::memory::alloc_locked(ctx, 0x20000);
+    TILE_IMAGES_PTR.set(ctx, p);
+    let p = crate::memory::alloc_locked(ctx, 0x10000);
+    TILE_FLAGS_PTR.set(ctx, p);
+    let p = crate::memory::alloc_locked(ctx, 0x10000);
+    TILE_AUX_PTR.set(ctx, p);
+    let p = crate::memory::alloc_locked(ctx, 0x2be);
+    TILE_IMAGE_FLAGS_PTR.set(ctx, p);
+    for k in 0..4 {
+        let p = crate::memory::alloc_locked(ctx, 0x10000);
+        PLANE_PTRS.set(ctx, 8 + k, p);
+        let p = crate::memory::alloc_locked(ctx, 0x10000);
+        FOG_MAPS.set(ctx, k, p);
+        let p = crate::memory::alloc_locked(ctx, 0x10000);
+        PLANE_PTRS.set(ctx, k, p);
+    }
+    for i in 0..Footprint::COUNT {
+        Footprint::at(i).set_anchor(ctx, 0);
+    }
+    if TILE_IMAGES_PTR.get(ctx) != 0
+        && TILE_AUX_PTR.get(ctx) != 0
+        && TILE_CLASS_PTR.get(ctx) != 0
+        && TILE_FLAGS_PTR.get(ctx) != 0
+    {
+        reset_planes(ctx);
+    }
+}
+
+/// Guest `0x46b45c`: frees the per-tile tables of [`alloc_tile_tables`] that are set: for each
+/// of four rounds the planes 0 to 3, the fog map and the plane 8 to 11 of the round, then the
+/// image flags, the flags, the images, the class and the aux table.
+#[port(0x46b45c, abi = "", check = 0x1dc3_952e, clobbers = "eax, eflags")]
+pub fn free_tile_tables(ctx: &mut Ctx) {
+    for k in 0..4 {
+        for p in [PLANE_PTRS.get(ctx, k), FOG_MAPS.get(ctx, k), PLANE_PTRS.get(ctx, 8 + k)] {
+            if p != 0 {
+                crate::memory::free_locked(ctx, p);
+            }
+        }
+    }
+    for p in [TILE_IMAGE_FLAGS_PTR, TILE_FLAGS_PTR, TILE_IMAGES_PTR, TILE_CLASS_PTR, TILE_AUX_PTR] {
+        let p = p.get(ctx);
+        if p != 0 {
+            crate::memory::free_locked(ctx, p);
+        }
+    }
+}

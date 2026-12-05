@@ -419,3 +419,135 @@ pub fn click_stock(ctx: &mut Ctx, clan: u8, y_off: u16) {
         small::set_record(ctx, clan, 0x1b, q, 0, 0, 0);
     }
 }
+
+/// Guest `0x466a09`: [`click_stock`] for the stock the partner of `clan` gave: the stock boxes
+/// of `clan`'s partner (the amounts of the partner's row of the given stock, shown by `clan`'s
+/// side), for [`crate::trade::can_add`] of the partner (mode 2); set_record 0x1a on a click on a
+/// box, then 0x1c (not 0x1b) for the stock bar, which lies lower (0xb3 to 0xcb below the
+/// rectangle).
+#[port(0x466a09, abi = "eax=clan:u8, edx=y_off:u16", check = 0x6659_fcac, clobbers = "eax, edx, eflags")]
+pub fn click_partner_stock(ctx: &mut Ctx, clan: u8, y_off: u16) {
+    let partner = PARTNER.get(ctx, clan as u32);
+    let mut j: u16 = 0;
+    let mut i: u16 = 0;
+    while (i as u32) < 3 {
+        let given = ctx.rd16(GIVEN_STOCK + partner as u32 * 6 + i as u32 * 2);
+        if side_shows(ctx, clan as u32, given) {
+            let left = (j as i32 + 1) * 6 + j as i32 * 0x37 + RECT_X.get(ctx) as i32;
+            let top = RECT_Y.get(ctx) as i32 + y_off as i32;
+            let (mx, my) = pointer(ctx);
+            let hit = mx > left + 0x21 && top < my && mx < left + 0x59 && top + 0x30 > my && CLICK_FLAG.get(ctx) != 0;
+            if hit && crate::trade::can_add(ctx, partner, i as u8, 2) {
+                small::set_record(ctx, clan, 0x1a, 2, i, 0, 0);
+                break;
+            }
+            j = j.wrapping_add(1);
+        }
+        i = i.wrapping_add(1);
+    }
+    let (rx, ry) = (RECT_X.get(ctx) as i32, RECT_Y.get(ctx) as i32);
+    let (mx, my) = pointer(ctx);
+    if mx > rx + 0x28 && my > ry + 0xb3 && mx < rx + 0xdc && my < ry + 0xcb && CLICK_FLAG.get(ctx) != 0 {
+        let q = ((mx - (rx + 0x28)) / 0x1e) as u16;
+        small::set_record(ctx, clan, 0x1c, q, 0, 0, 0);
+    }
+}
+
+/// The number of the unit types shown in `clan`'s given flags row that are outside the types
+/// 0x10 to 0x18 (the original counts them in a word).
+fn countable_units(ctx: &mut Ctx, clan: u8) -> u16 {
+    let mut n: u16 = 0;
+    for t in 0..0x1au32 {
+        if ctx.rd8(GIVEN_FLAGS + clan as u32 * 0x1a + t) != 0 && units::kinds::class_outside_10_18(ctx, t as u8) != 0 {
+            n = n.wrapping_add(1);
+        }
+    }
+    n
+}
+
+/// Guest `0x465b8c`: draws the barter screen of `clan` and registers its hit zones. First, the
+/// scroll arrows of the unit panels are enabled (zone bytes 0x44, 0x5c for the clan's own
+/// side, 0x74, 0x8c for the other) when the panel shows the unit rows (state 1) and more than
+/// three unit types are on offer. Then the backdrop, the unit and stock panels of the screen's
+/// clan (the clan itself or, unless it is self-only, its partner) and of its partner, the two
+/// item rows, the partner portrait and ally flags, the open and ratio markers and the ratio bar
+/// (up to 0x54 pixels, coloured by its length), and the zones ([`register_zones`]). Resets the
+/// last pick to none.
+#[port(0x465b8c, abi = "eax=clan:u8", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn draw_screen(ctx: &mut Ctx, clan: u8) {
+    let p = partner_of(ctx, clan);
+    let state = |ctx: &Ctx, c: u8| ctx.rd16(PANEL_STATE.at(c as u32));
+    let own = state(ctx, clan) == 1 && (countable_units(ctx, clan) as i32) > 3;
+    let (a, b) =
+        if clan == p { (PANEL_ZONES + 0x44, PANEL_ZONES + 0x5c) } else { (PANEL_ZONES + 0x74, PANEL_ZONES + 0x8c) };
+    ctx.wr8(a, own as u8);
+    ctx.wr8(b, own as u8);
+    let other = PARTNER.get(ctx, clan as u32);
+    let theirs = state(ctx, other) == 1 && (countable_units(ctx, other) as i32) > 3;
+    let (a, b) =
+        if clan != p { (PANEL_ZONES + 0x44, PANEL_ZONES + 0x5c) } else { (PANEL_ZONES + 0x74, PANEL_ZONES + 0x8c) };
+    ctx.wr8(a, theirs as u8);
+    ctx.wr8(b, theirs as u8);
+    let (rx, ry) = (RECT_X.get(ctx), RECT_Y.get(ctx));
+    sprites::draw_clipped(ctx, rx, ry, 0x2af8, 0);
+    draw_offer_units(ctx, p, 0x31);
+    draw_offer_stock(ctx, p, 0x31);
+    let q = PARTNER.get(ctx, p as u32);
+    if q != 0xff {
+        draw_want_units(ctx, q, 0xda);
+        draw_want_stock(ctx, q, 0xda);
+    }
+    let c = p as u32;
+    draw_offer_row(ctx, p, 0x6f, OFFER_UNITS + c * 0x34, OFFER_STOCK + c * 6);
+    draw_want_row(ctx, p, 0xb3, WANT_UNITS + c * 0x34, WANT_STOCK + c * 6);
+    PICK_KIND.set(ctx, 0xff);
+    PICK_INDEX.set(ctx, 0xff);
+    draw_ally_flags(ctx, clan);
+    let partner = PARTNER.get(ctx, clan as u32);
+    if partner != 0xff {
+        let (rx, ry) = (RECT_X.get(ctx), RECT_Y.get(ctx));
+        let (x, y) = (rx.wrapping_add(0x2c), ry.wrapping_add(0x96));
+        sprites::draw_clipped(ctx, x, y, 0x2b13, 0);
+        let frame = (LOOP_FLAGS.get(ctx) & 7) as u16;
+        runs::draw_tinted(ctx, x, y, frame.wrapping_add(0x2b13), 0, partner);
+    }
+    let r = partner_of(ctx, p);
+    let mx = ctx.rd16(MARKER_X).wrapping_add(RECT_X.get(ctx));
+    let my = ctx.rd16(MARKER_Y).wrapping_add(RECT_Y.get(ctx));
+    if OPEN.get(ctx, r as u32) != 0 {
+        let index = ctx.rd16(WORD_4E2938.at(r as u32)).wrapping_add(0x2b00);
+        sprites::draw_clipped(ctx, mx, my, index, 0);
+        if RATIO.get(ctx, p as u32) >= 100 {
+            let y = RECT_Y.get(ctx).wrapping_add(ctx.rd16(MARKER_Y));
+            let x = RECT_X.get(ctx).wrapping_add(ctx.rd16(MARKER_X));
+            sprites::draw_clipped(ctx, x, y, 0x2b12, 0);
+        }
+    } else {
+        sprites::draw_clipped(ctx, mx, my, 0x2b11, 0);
+    }
+    if OPEN.get(ctx, p as u32) != 0 {
+        let mut v = (RATIO.get(ctx, p as u32) as i32 * 0x54) / 100;
+        let mut colour = 0x30u8;
+        if (v as u16) as i32 > 0x54 {
+            v = 0x54;
+        }
+        if (v as u16) as i32 <= 0x41 {
+            colour = 0xb4;
+        }
+        if (v as u16) as i32 <= 0x1e {
+            colour = 0x91;
+        }
+        let (rx, ry) = (RECT_X.get(ctx), RECT_Y.get(ctx));
+        let bottom = ry.wrapping_add(0xc8);
+        sprites::fill_span_bytes(
+            ctx,
+            rx.wrapping_add(0xfd),
+            bottom.wrapping_sub(v as u16),
+            rx.wrapping_add(0x107),
+            bottom,
+            colour,
+            0,
+        );
+    }
+    register_zones(ctx);
+}

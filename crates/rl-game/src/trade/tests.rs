@@ -178,3 +178,37 @@ fn word_slots_fill_in_order() {
     assert_eq!(add_slot(&mut ctx, 3, 9), 0, "all ten taken");
     assert_eq!(first_slot(&mut ctx, 2), SLOT_EMPTY);
 }
+
+#[test]
+fn countdown_ends_a_trade_at_a_good_ratio_in_the_state_4_for_both_clans() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    SELF_ONLY.set(&mut ctx, 0, 1);
+    PARTNER.set(&mut ctx, 0, 1);
+    OPEN.set(&mut ctx, 0, 0);
+    crate::layout::messages::MSG_FULL.set(&mut ctx, 1);
+    // Another state does nothing.
+    WORD_4E2938.set(&mut ctx, 0, 0x11);
+    RATIO.set(&mut ctx, 0, 100);
+    countdown(&mut ctx, 0);
+    assert_eq!((FLAG_4E2E7C.get(&ctx, 0), FLAG_4E2E7C.get(&ctx, 1)), (0, 0));
+    FLAG_4E2E7C.set(&mut ctx, 0, 3);
+    countdown(&mut ctx, 0);
+    assert_eq!((FLAG_4E2E7C.get(&ctx, 0), FLAG_4E2E7C.get(&ctx, 1)), (4, 4));
+}
+
+#[test]
+fn countdown_counts_up_on_the_period_when_open() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    SELF_ONLY.set(&mut ctx, 2, 1);
+    FLAG_4E2E7C.set(&mut ctx, 2, 3);
+    OPEN.set(&mut ctx, 2, 1);
+    TIMES.set(&mut ctx, 10);
+    crate::layout::TICK_COUNTER.set(&mut ctx, 20);
+    countdown(&mut ctx, 2);
+    assert_eq!(WORD_4E2938.get(&ctx, 2), 1);
+    crate::layout::TICK_COUNTER.set(&mut ctx, 21);
+    countdown(&mut ctx, 2);
+    assert_eq!(WORD_4E2938.get(&ctx, 2), 1);
+}

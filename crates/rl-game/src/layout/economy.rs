@@ -18,6 +18,12 @@ view! {
         theft_floor: u16 @ 0x0,
         /// The amount in stock, capped at [`STOCK_CAP`].
         amount: u16 @ 0x2,
+        /// The figure shown, which `0x467718` steps towards [`StockEntry::amount`] a decimal
+        /// digit at a time. Role inferred from that port, *unverified* in play.
+        shown: u16 @ 0x4,
+        /// One bit per digit of [`StockEntry::shown`] (the low four): the step `0x467718` made on
+        /// it last (set after a step down, cleared after a step up).
+        shown_bits: u8 @ 0x6,
     }
 }
 

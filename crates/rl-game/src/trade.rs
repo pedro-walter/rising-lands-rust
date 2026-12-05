@@ -552,3 +552,39 @@ pub fn save_state(ctx: &mut Ctx) {
         savefile::write(ctx, addr, n);
     }
 }
+
+/// Guest `0x466dd1`: the barter countdown of the screen clan of `clan` (the clan itself when
+/// self-only, else its partner) while its state byte is 3: when the trade is open, a word counts
+/// up each time the tick counter is a multiple of the period ([`TIMES`]) and the values are
+/// compared ([`value`]); when that word reaches 0x11 the trade is dropped ([`reset_pair`], message
+/// 0x259) if the ratio is under 100 percent, else both clans' state bytes become 4 (message
+/// 0x25a); the message is pushed with kind 0x21.
+#[port(0x466dd1, abi = "eax=clan:u8", check = 0xfb2a_ab5c, clobbers = "eax, eflags")]
+pub fn countdown(ctx: &mut Ctx, clan: u8) {
+    let c = if SELF_ONLY.get(ctx, clan as u32) == 1 { clan } else { PARTNER.get(ctx, clan as u32) };
+    if FLAG_4E2E7C.get(ctx, c as u32) != 3 {
+        return;
+    }
+    if OPEN.get(ctx, c as u32) != 0 {
+        let tick = crate::layout::TICK_COUNTER.get(ctx);
+        let remainder = tick % TIMES.get(ctx) as u32;
+        if remainder == 0 {
+            let w = WORD_4E2938.get(ctx, c as u32);
+            WORD_4E2938.set(ctx, c as u32, w.wrapping_add(1));
+        }
+        value(ctx, c);
+    }
+    if WORD_4E2938.get(ctx, c as u32) == 0x11 {
+        let msg = if RATIO.get(ctx, c as u32) < 100 {
+            let partner = PARTNER.get(ctx, c as u32);
+            reset_pair(ctx, c, partner);
+            0x259
+        } else {
+            FLAG_4E2E7C.set(ctx, c as u32, 4);
+            let partner = PARTNER.get(ctx, c as u32);
+            FLAG_4E2E7C.set(ctx, partner as u32, 4);
+            0x25a
+        };
+        crate::messages::push(ctx, 0x21, msg);
+    }
+}

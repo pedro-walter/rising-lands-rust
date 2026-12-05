@@ -17,3 +17,21 @@ fn grid_rows_and_the_second_set_starts_four_rows_down() {
     grid_clear_all(&mut ctx);
     assert_eq!(ctx.rd8(GRID_8X5 + 21), 0);
 }
+
+#[test]
+fn reset_type_flags_clears_both_tables_and_the_grid() {
+    let mut b = crate::port::testing::FlatBackend::default();
+    let mut ctx = b.ctx();
+    let (pairs, enabled) = (crate::layout::units::KIND_PAIR_FLAGS, 0x4dfad4u32);
+    for i in 0..4 * 0x1a + 1 {
+        ctx.wr8(pairs + i, 0xff);
+    }
+    for i in 0..4 * 0x16 + 1 {
+        ctx.wr8(enabled + i, 0xff);
+    }
+    ctx.wr8(GRID_8X5 + 39, 0xff);
+    reset_type_flags(&mut ctx);
+    assert_eq!((ctx.rd8(pairs), ctx.rd8(pairs + 4 * 0x1a - 1), ctx.rd8(pairs + 4 * 0x1a)), (0, 0, 0xff));
+    assert_eq!((ctx.rd8(enabled), ctx.rd8(enabled + 4 * 0x16 - 1), ctx.rd8(enabled + 4 * 0x16)), (0, 0, 0xff));
+    assert_eq!(ctx.rd8(GRID_8X5 + 39), 0);
+}

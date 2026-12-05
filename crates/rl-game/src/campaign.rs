@@ -99,6 +99,77 @@ pub fn free_objective_gfx(ctx: &mut Ctx) {
     }
 }
 
+/// Guest `0x46bc36`: writes the name of a new save into `dest`. The base name is the text of
+/// guest string table entry 0x73 with the mission number ([`CAMPAIGN_MISSION`]), formatted with
+/// the pattern at `0x494b17`. Each of the ten slot names ([`SLOT_NAMES`]) that starts with it
+/// and holds a `(` has the number after the `(` read; the highest of them plus one is formatted
+/// with the pattern at `0x494b1e` and appended, and the result is cut to 31 characters and
+/// copied to `dest`.
+#[port(0x46bc36, abi = "eax=dest:u32", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
+pub fn new_save_name(ctx: &mut Ctx, dest: u32) {
+    use crate::crt::string::{atoi, strncmp};
+    ctx.with_stack(0x120, |ctx, name| {
+        let suffix = name + 0x100;
+        let table = crate::misc::util::dword_table_get(ctx, 0x73);
+        let mission = CAMPAIGN_MISSION.get(ctx) as u32;
+        ctx.call(0x48cfbb, crate::port::Regs::default(), &[name, 0x494b17, table, mission]);
+        let mut len = 0;
+        while ctx.rd8(name + len) != 0 {
+            len += 1;
+        }
+        let mut highest: i32 = 0;
+        for slot in 0..SLOT_COUNT as u32 {
+            let slot_name = SLOT_NAMES + slot * SLOT_NAME_STRIDE;
+            if strncmp(ctx, slot_name, name, len) != 0 {
+                continue;
+            }
+            let mut p = slot_name;
+            loop {
+                match ctx.rd8(p) {
+                    b'(' => break,
+                    0 => {
+                        p = 0;
+                        break;
+                    }
+                    _ => p = p.wrapping_add(1),
+                }
+            }
+            if p == 0 {
+                continue;
+            }
+            let number = atoi(ctx, p.wrapping_add(1)) as i32;
+            if number > highest {
+                highest = number;
+            }
+        }
+        let next = highest.wrapping_add(1) as u32;
+        ctx.call(0x48cfbb, crate::port::Regs::default(), &[suffix, 0x494b1e, next]);
+        let mut at = name + len;
+        let mut from = suffix;
+        loop {
+            let c = ctx.rd8(from);
+            ctx.wr8(at, c);
+            if c == 0 {
+                break;
+            }
+            from += 1;
+            at += 1;
+        }
+        ctx.wr8(name + 0x1f, 0);
+        let mut at = dest;
+        let mut from = name;
+        loop {
+            let c = ctx.rd8(from);
+            ctx.wr8(at, c);
+            if c == 0 {
+                break;
+            }
+            from += 1;
+            at = at.wrapping_add(1);
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -111,3 +111,11 @@ pub const TAKEN_UNITS_B: u32 = 0x4e2958;
 /// Ten records of 0x18 bytes of five dwords (hit slot index, x, y, width, height; only the low
 /// words are used) that `0x464f44` registers as hit slots, shifted by the rectangle.
 pub const PANEL_ZONES: u32 = 0x496e90;
+
+/// A word compared with the tick counter's remainder by `0x466dd1` (the period of the trade
+/// count-up). Role *unverified*.
+pub const TIMES: Global<u16> = Global::new(0x496f90);
+/// The panel zone words the barter screen reads (`0x465b8c`): the two words of the zone 8, a
+/// position relative to the rectangle that the open/ratio marker is drawn at.
+pub const MARKER_X: u32 = PANEL_ZONES + 0xdc;
+pub const MARKER_Y: u32 = PANEL_ZONES + 0xe0;

@@ -130,10 +130,86 @@ fn entry(clan: u16, kind: u8) -> StockEntry {
     StockEntry::from_addr(StockEntry::BASE.wrapping_add((clan as u32 * 4 + kind as u32) * StockEntry::STRIDE))
 }
 
+/// Guest `0x467718`: for each of the four stock entries of the list owner, steps the figure shown
+/// ([`StockEntry::shown`]) towards the amount one decimal digit at a time, comparing the
+/// digits of the two numbers: a shown digit below the amount's is raised when its bit in
+/// [`StockEntry::shown_bits`] is set and that bit is cleared, otherwise the bit is set; a digit
+/// above is lowered when the bit is clear and the bit set, otherwise the bit is cleared; an
+/// equal digit clears a set bit. Any change (and a cleared equal bit) raises the default table
+/// dirty flag. The digits are written back as the new shown figure.
+#[port(0x467718, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn step_displays(ctx: &mut Ctx) {
+    use crate::layout::sprites::DEFAULT_TABLE_DIRTY;
+    use crate::layout::units::LIST_OWNER;
+    use crate::misc::bits::{digits_of, digits_value, get_bit, set_bit};
+    ctx.with_stack(0x10, |ctx, esp| {
+        for kind in 0..4u32 {
+            let entry = StockEntry::at(LIST_OWNER.get(ctx) as u32 * 4 + kind);
+            let shown = entry.shown(ctx);
+            digits_of(ctx, esp, shown);
+            let amount = entry.amount(ctx);
+            digits_of(ctx, esp + 4, amount);
+            let bits = entry.addr + 6;
+            for digit in 0..4u32 {
+                let shown_digit = ctx.rd8(esp + digit);
+                let amount_digit = ctx.rd8(esp + 4 + digit);
+                let bit = get_bit(ctx, ctx.rd8(bits), digit as u8);
+                if shown_digit < amount_digit {
+                    DEFAULT_TABLE_DIRTY.set(ctx, 1);
+                    if bit == 1 {
+                        ctx.wr8(esp + digit, shown_digit.wrapping_add(1));
+                        set_bit(ctx, bits, digit as u8, 0);
+                    } else {
+                        set_bit(ctx, bits, digit as u8, 1);
+                    }
+                } else if amount_digit < shown_digit {
+                    DEFAULT_TABLE_DIRTY.set(ctx, 1);
+                    if bit == 0 {
+                        ctx.wr8(esp + digit, shown_digit.wrapping_sub(1));
+                        set_bit(ctx, bits, digit as u8, 1);
+                    } else {
+                        set_bit(ctx, bits, digit as u8, 0);
+                    }
+                } else if bit == 1 {
+                    set_bit(ctx, bits, digit as u8, 0);
+                    DEFAULT_TABLE_DIRTY.set(ctx, 1);
+                }
+            }
+            digits_value(ctx, entry.addr + 4, esp);
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use rl_mem::Flat;
+
+    #[test]
+    fn step_displays_moves_the_shown_figure_a_digit_at_a_time() {
+        let mut b = crate::port::testing::FlatBackend::default();
+        let mut ctx = b.ctx();
+        crate::layout::units::LIST_OWNER.set(&mut ctx, 1);
+        let e = StockEntry::at(4);
+        e.set_amount(&mut ctx, 25);
+        e.set_shown(&mut ctx, 15);
+        step_displays(&mut ctx);
+        // The tens digit is below its target: the first step only sets its bit.
+        assert_eq!((e.shown(&ctx), e.shown_bits(&ctx)), (15, 0b10));
+        assert_eq!(crate::layout::sprites::DEFAULT_TABLE_DIRTY.get(&ctx), 1);
+        step_displays(&mut ctx);
+        assert_eq!((e.shown(&ctx), e.shown_bits(&ctx)), (25, 0));
+        // Reaching the amount leaves everything alone.
+        crate::layout::sprites::DEFAULT_TABLE_DIRTY.set(&mut ctx, 0);
+        step_displays(&mut ctx);
+        assert_eq!((e.shown(&ctx), crate::layout::sprites::DEFAULT_TABLE_DIRTY.get(&ctx)), (25, 0));
+        // A shown figure above the amount counts down once its bit was set.
+        e.set_amount(&mut ctx, 20);
+        step_displays(&mut ctx);
+        assert_eq!((e.shown(&ctx), e.shown_bits(&ctx)), (24, 0b1));
+        step_displays(&mut ctx);
+        assert_eq!((e.shown(&ctx), e.shown_bits(&ctx)), (24, 0));
+    }
 
     #[test]
     fn take_floors_amount_and_theft_floor_separately() {

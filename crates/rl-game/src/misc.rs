@@ -107,6 +107,25 @@ pub fn grid_clear_all(ctx: &mut Ctx) {
     }
 }
 
+/// Guest `0x46b517`: clears the 26 unit type flags of each of the four clans at
+/// [`crate::layout::units::KIND_PAIR_FLAGS`] (a row of 0x1a bytes a clan), then the 22 building
+/// type flags of each clan ([`crate::layout::buildings::BUILDING_TYPE_ENABLED`]), then the
+/// 8 by 5 grid ([`grid_clear_all`]).
+#[port(0x46b517, abi = "", check = 0x03bd_37cf, clobbers = "eax, eflags")]
+pub fn reset_type_flags(ctx: &mut Ctx) {
+    for clan in 0..4u32 {
+        for unit_type in 0..0x1a {
+            ctx.wr8(crate::layout::units::KIND_PAIR_FLAGS + clan * 0x1a + unit_type, 0);
+        }
+    }
+    for clan in 0..4u32 {
+        for building_type in 0..0x16 {
+            crate::layout::buildings::BUILDING_TYPE_ENABLED.set(ctx, clan * 0x16 + building_type, 0);
+        }
+    }
+    grid_clear_all(ctx);
+}
+
 #[cfg(test)]
 mod grid_tests;
 

@@ -50,7 +50,7 @@ addr,size,name,type,notes,source,refs
 0x4e1d88,10,objective_done,u8[10],,re/OBJECTIVES.md,r=3 w=2
 0x4e1d9c,4,objective_gfx,ptr,locked block of objective graphics loaded by 0x45a4c1 and freed by 0x45a5f8; 0 when none,P3-HL-S06,r=1 w=2
 0x4e2948,,trade_value,,gift/trade amount; /5 applied to attitude,re/AI.md,r=5 w=3
-0x4e2ea8,0x80,stockpile,8-byte entries [clan*4+kind],"+0 theft floor w, +2 amount (cap 9999); kind 0 metal scraps, 1 food, 2 stone",re/DEBUG.md re/THIEF.md,r=18 w=7
+0x4e2ea8,0x80,stockpile,8-byte entries [clan*4+kind],"+0 theft floor w, +2 amount (cap 9999), +4 figure shown (stepped to the amount by 0x467718), +6 step bits; kind 0 metal scraps, 1 food, 2 stone",re/DEBUG.md re/THIEF.md,r=18 w=7
 0x4e2f78,1,screen_id,u8,"current screen (0x12 in game, 0x13 end of mission)",re/DEBUG.md,r=4 w=4
 0x507d88,,fog_maps,ptr per clan?,bit 0x10 = not revealed,re/OBJECTIVES.md,r=14 w=1
 0x5080a8,4,players_ptr,ptr,"-> player records 0x14 bytes: +1 controller (0 none, 1 human, 2 AI), +6 ally mask u8 (bit per clan, one-sided), +0xc attitude i16[4]",re/AI.md,r=21 w=1
@@ -404,3 +404,14 @@ addr,size,name,type,notes,source,refs
 0x496fa6,8,trade_ai_drop_b,u16[4],unit types the AI may drop second (0x460341) *unverified role*,P3-031,
 0x4e2958,16,trade_taken_units_b,u16[8],"unit slots taken from a clan's slot buildings (0x4660bb), given back by 0x4661da; 0x4e2948 holds the first list (0x465fa1, 0x46629a) *unverified role*",P3-031,
 0x496e90,240,trade_panel_zones,u32[5][10],"ten hit zones of 0x18 bytes (slot index, x, y, width, height; low words) registered by 0x464f44 *unverified role*",P3-031,
+0x507d5c,4,minimap_buf_shown,ptr,"minimap pixels shown, rows of 0x80 bytes; w*h bytes",P3-032,
+0x507d60,4,minimap_buf_b,ptr,"minimap layer B, same shape",P3-032,
+0x507d64,4,minimap_buf_c,ptr,"minimap layer C, same shape",P3-032,
+0x4e2f44,0x28,list_texts,ptr[10],texts of the lobby list 0x4693e7,P3-032,
+0x4e2f70,4,list_title,ptr,title text of the lobby list,P3-032,
+0x4e2f74,3,list_fonts,u8[3],"fonts of the lobby list: title, entry, highlighted",P3-032,
+0x49a016,4,list_edge,u32,high word is the right edge of the lobby list texts,P3-032,
+0x507e5c,4,session_count,u32,sessions found by the EnumSessions callback 0x46d4df,P3-032,
+0x507e60,4,session_players,u32,players counted by the EnumPlayers callback 0x46d49c,P3-032,
+0x507e18,0x40,session_guids,guid[4],instance ids of the sessions found,P3-032,
+0x507f00,4,hosting,u32,1 when this machine created the session (0x46cb20),P3-032,

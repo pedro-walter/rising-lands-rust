@@ -64,3 +64,51 @@ fn position_size_and_relative_values() {
     assert_eq!((ctx.rd16(0x40_9008), ctx.rd16(0x40_900c)), (50, 40));
     assert_eq!((MINIMAP_REL_X.get(&ctx), MINIMAP_REL_Y.get(&ctx)), (7, 0xfffb));
 }
+
+#[test]
+fn place_adds_the_relative_position_and_floors_negatives() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    MINIMAP_REL_X.set(&mut ctx, 3);
+    MINIMAP_REL_Y.set(&mut ctx, 4);
+    place(&mut ctx, 10, 5);
+    assert_eq!((MINIMAP_X.get(&ctx), MINIMAP_Y.get(&ctx)), (13, 9));
+    place(&mut ctx, 0xfff0, 0xfff0);
+    assert_eq!((MINIMAP_X.get(&ctx), MINIMAP_Y.get(&ctx)), (0, 0));
+}
+
+#[test]
+fn clearing_sets_the_shown_buffer_to_two_and_the_layers_to_zero() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    for (ptr, at) in [(BUF_SHOWN, 0x40_a000u32), (BUF_LAYER_B, 0x40_b000), (BUF_LAYER_C, 0x40_c000)] {
+        ctx.wr32(ptr, at);
+        ctx.wr8(at, 7);
+        ctx.wr8(at + 1999, 7);
+        ctx.wr8(at + 2000, 9);
+    }
+    clear_buffers(&mut ctx);
+    assert_eq!((ctx.rd8(0x40_a000), ctx.rd8(0x40_a000 + 1999), ctx.rd8(0x40_a000 + 2000)), (2, 2, 9));
+    assert_eq!((ctx.rd8(0x40_b000), ctx.rd8(0x40_b000 + 1999), ctx.rd8(0x40_b000 + 2000)), (0, 0, 9));
+    assert_eq!((ctx.rd8(0x40_c000), ctx.rd8(0x40_c000 + 1999)), (0, 0));
+}
+
+#[test]
+fn a_cell_tinted_for_a_clan_goes_to_layer_b_and_the_shown_buffer() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    for (ptr, at) in [(BUF_SHOWN, 0x40_a000u32), (BUF_LAYER_B, 0x40_b000), (BUF_LAYER_C, 0x40_c000)] {
+        ctx.wr32(ptr, at);
+    }
+    ctx.wr8(crate::layout::sprites::TINT_COLOURS + 1, 0x21);
+    // Tile (10, 20) lands on the pixel (5, 10), whose index multiplies the row by the height.
+    paint_tile(&mut ctx, 1, 4, (20 << 8) | 10);
+    assert_eq!((ctx.rd8(0x40_a000 + 405), ctx.rd8(0x40_b000 + 405)), (0x21, 0x21));
+    assert_eq!(ctx.rd8(0x40_a000 + 406), 0, "the cell is one pixel here");
+    // A mode past the table paints nothing.
+    paint_tile(&mut ctx, 1, 9, (20 << 8) | 11);
+    assert_eq!(ctx.rd8(0x40_b000 + 405 + 1), 0);
+}
