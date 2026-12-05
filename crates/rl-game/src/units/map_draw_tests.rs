@@ -201,3 +201,20 @@ fn group_row_for_the_viewing_clan_the_focus_and_the_show_all_flag() {
         SHOW_ALL_ROWS.set(&mut ctx, 0);
     }
 }
+
+#[test]
+fn the_dispatch_draws_by_action_state_without_faulting() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    for state in 0..0x20u8 {
+        for kind in [1u8, 0x10] {
+            for alt in [0u8, 1, 2, 4] {
+                let u = put(&mut ctx, kind);
+                ctx.wr8(u + 2, state);
+                ctx.wr8(u + 0x8a, alt);
+                draw_unit_map(&mut ctx, 300, 300, 3);
+            }
+        }
+    }
+}

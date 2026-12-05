@@ -22,6 +22,12 @@ mod screen;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod exchange_tests;
+
+#[cfg(test)]
+mod screen_tests;
+
 /// The byte offset of `clan`'s row of unit counts in a unit list.
 pub(crate) fn unit_row(clan: u8) -> u32 {
     clan as u32 * UNIT_ROW
