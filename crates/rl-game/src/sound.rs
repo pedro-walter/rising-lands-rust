@@ -627,7 +627,67 @@ pub fn alloc_global(ctx: &mut Ctx, size: u32, text: u32) -> u32 {
 /// Sends the MCI command string at `command` and answers its error code (0: success).
 fn mci(ctx: &mut Ctx, command: u32) -> u32 {
     let command = ctx.host_cstr(command);
-    ctx.host().win32.mci_send_string(&command)
+    ctx.host().win32.mci_send_string(&command, 0).0
+}
+
+/// Sends the MCI command string at `command` with a reply buffer of `size` bytes at `reply`, and
+/// answers its error code. The reply string (when the command gives one) is written at `reply`.
+fn mci_reply(ctx: &mut Ctx, command: u32, reply: u32, size: u32) -> u32 {
+    let command = ctx.host_cstr(command);
+    let (r, bytes) = ctx.host().win32.mci_send_string(&command, size);
+    if !bytes.is_empty() {
+        ctx.host_wr_bytes(reply, &bytes);
+    }
+    r
+}
+
+/// Guest `0x4679d0`: when the CD device is open, the clock time (ms) at which `track` will have
+/// played through: the time format is set to milliseconds, the track's length asked for, the
+/// format set back to `tmsf`, and the length added to `timeGetTime`. 0 when the device is not
+/// open or any command fails.
+#[port(0x4679d0, abi = "eax=track:u32 -> eax", check = 0x3d7d_f1ae, clobbers = "eflags")]
+pub fn cd_play_end(ctx: &mut Ctx, track: u32) -> u32 {
+    if CD_OPEN.get(ctx) == 0 {
+        return 0;
+    }
+    // The frame: 0x50 bytes of locals below three saved registers; the command at +0, the
+    // reply at +0x28.
+    ctx.with_stack(0x5c, |ctx, esp| {
+        let (command, reply) = (esp, esp + 0x28);
+        if mci(ctx, MCI_FORMAT_MS) != 0 {
+            return 0;
+        }
+        ctx.call(0x48cfbb, crate::port::Regs::default(), &[command, MCI_TRACK_LENGTH, track]);
+        if mci_reply(ctx, command, reply, 0x28) != 0 || mci(ctx, MCI_FORMAT_TMSF) != 0 {
+            return 0;
+        }
+        let length = crate::crt::string::atoi(ctx, reply);
+        ctx.host().win32.time_get_time().wrapping_add(length)
+    })
+}
+
+/// Guest `0x467af6`: opens the CD device unless it is open: the `open` command for drive
+/// [`CD_DRIVE`], the number of tracks (stored in [`CD_TRACK_COUNT`]) and the `tmsf` time format.
+/// When all three worked, [`CD_OPEN`] is set and [`CD_PLAYING`] cleared. The original's AL
+/// (whether it opened the device) is read by no caller.
+#[port(0x467af6, abi = "", check = 0xa5cb_5a0b, clobbers = "eax, eflags")]
+pub fn cd_open(ctx: &mut Ctx) {
+    if CD_OPEN.get(ctx) != 0 {
+        return;
+    }
+    // The frame: 0x50 bytes of locals below two saved registers; the command, then the reply,
+    // at +0.
+    ctx.with_stack(0x58, |ctx, buf| {
+        let drive = CD_DRIVE.get(ctx) as i8 as i32 as u32;
+        ctx.call(0x48cfbb, crate::port::Regs::default(), &[buf, MCI_OPEN, drive]);
+        if mci(ctx, buf) != 0 || mci_reply(ctx, MCI_TRACK_COUNT, buf, 0xc) != 0 || mci(ctx, MCI_OPEN_FORMAT_TMSF) != 0 {
+            return;
+        }
+        let count = crate::crt::string::atoi(ctx, buf);
+        CD_OPEN.set(ctx, 1);
+        CD_TRACK_COUNT.set(ctx, count);
+        CD_PLAYING.set(ctx, 0);
+    });
 }
 
 /// Stops the CD track when one plays: clears the playing flag and [`CD_TRACK`], sends the `stop`

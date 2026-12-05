@@ -639,8 +639,45 @@ impl rl_host::win32::Win32 for Recorded<'_> {
         std::array::from_fn(|k| self.u32_at(i, at.wrapping_add(k as u32 * 4)))
     }
 
-    fn mci_send_string(&mut self, _command: &str) -> u32 {
-        self.answer("mciSendStringA", &[])
+    fn mci_send_string(&mut self, _command: &str, reply_size: u32) -> (u32, Vec<u8>) {
+        let Some(i) = self.answer_call("mciSendStringA", &[(2, reply_size)]) else {
+            return (rl_host::win32::INVALID, Vec::new());
+        };
+        let r = self.calls[i].eax.unwrap_or(rl_host::win32::INVALID);
+        let reply = self.calls[i].args.get(1).copied().unwrap_or(0);
+        if r != 0 || reply == 0 || reply_size == 0 {
+            return (r, Vec::new());
+        }
+        // The reply string as the import wrote it, up to its NUL.
+        let mut bytes = self.bytes_at(i, reply, reply_size);
+        if let Some(n) = bytes.iter().position(|&b| b == 0) {
+            bytes.truncate(n + 1);
+        }
+        (r, bytes)
+    }
+
+    fn find_first_file(&mut self, _pattern: &str) -> (u32, Vec<u8>) {
+        let Some(i) = self.answer_call("FindFirstFileA", &[]) else { return (rl_host::win32::INVALID, Vec::new()) };
+        let h = self.calls[i].eax.unwrap_or(rl_host::win32::INVALID);
+        if h == rl_host::win32::INVALID {
+            return (h, Vec::new());
+        }
+        let data = self.calls[i].args.get(1).copied().unwrap_or(0);
+        (h, self.bytes_at(i, data, rl_host::win32::FIND_DATA_SIZE as u32))
+    }
+
+    fn find_next_file(&mut self, handle: u32) -> (u32, Vec<u8>) {
+        let Some(i) = self.answer_call("FindNextFileA", &[(0, handle)]) else { return (0, Vec::new()) };
+        let r = self.calls[i].eax.unwrap_or(0);
+        if r == 0 {
+            return (0, Vec::new());
+        }
+        let data = self.calls[i].args.get(1).copied().unwrap_or(0);
+        (r, self.bytes_at(i, data, rl_host::win32::FIND_DATA_SIZE as u32))
+    }
+
+    fn find_close(&mut self, handle: u32) -> u32 {
+        self.answer("FindClose", &[(0, handle)])
     }
 
     fn load_cursor(&mut self, instance: u32, name: u32) -> u32 {
@@ -1236,7 +1273,7 @@ mod tests {
         assert_eq!(r.global_unlock(1), INVALID);
         assert_eq!(r.global_compact(1), INVALID);
         assert_eq!(r.global_memory_status(), [0; 8]);
-        assert_eq!(r.mci_send_string("close all"), INVALID);
+        assert_eq!(r.mci_send_string("close all", 0), (INVALID, vec![]));
         assert_eq!(r.load_cursor(1, 2), INVALID);
         assert_eq!(r.load_icon(1, 2), INVALID);
         assert_eq!(r.get_stock_object(1), INVALID);
@@ -1297,7 +1334,7 @@ mod tests {
         assert_eq!(r.global_unlock(3), 1);
         assert_eq!(r.global_compact(8), 8);
         assert_eq!(r.global_memory_status()[1], 7);
-        assert_eq!(r.mci_send_string("x"), 0);
+        assert_eq!(r.mci_send_string("x", 0), (0, vec![]));
         assert_eq!(r.load_cursor(0, 1), 0x21);
         assert_eq!(r.load_icon(0, 1), 0x22);
         assert_eq!(r.get_stock_object(4), 0x23);

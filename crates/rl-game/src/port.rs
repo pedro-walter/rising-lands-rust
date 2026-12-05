@@ -455,6 +455,7 @@ pub mod testing {
         pub notices: rl_host::win32::Notices,
         win: rl_host::win32::WindowTable,
         cd: rl_host::audio::Shared,
+        objects: rl_host::win32::Objects,
     }
 
     impl FlatBackend {
@@ -534,6 +535,7 @@ pub mod testing {
                 clock: Box::new(rl_host::win32::FixedClock(0)),
                 win: &mut self.win,
                 cd: &self.cd,
+                objects: &mut self.objects,
             };
             rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
         }
@@ -571,6 +573,7 @@ mod tests {
         notices: rl_host::win32::Notices,
         win: rl_host::win32::WindowTable,
         cd: rl_host::audio::Shared,
+        objects: rl_host::win32::Objects,
         guest_calls: Vec<u32>,
         counted: Vec<u32>,
         fpu: Fpu,
@@ -601,6 +604,7 @@ mod tests {
                 clock: Box::new(rl_host::win32::FixedClock(0)),
                 win: &mut self.win,
                 cd: &self.cd,
+                objects: &mut self.objects,
             };
             rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
         }

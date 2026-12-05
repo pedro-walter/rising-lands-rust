@@ -114,8 +114,18 @@ pub trait Win32 {
     /// `GlobalMemoryStatus(&status)`: the eight dwords of the `MEMORYSTATUS` record
     /// ([`MEMORY_STATUS`]).
     fn global_memory_status(&mut self) -> [u32; 8];
-    /// `mciSendStringA(command, NULL, 0, NULL)`: the error code, 0 on success.
-    fn mci_send_string(&mut self, command: &str) -> u32;
+    /// `mciSendStringA(command, reply, reply_size, NULL)`: the error code (0 on success) and the
+    /// bytes written at `reply`: a NUL-terminated string of at most `reply_size` bytes, or nothing
+    /// (`reply_size` 0, or a command that answers no string).
+    fn mci_send_string(&mut self, command: &str, reply_size: u32) -> (u32, Vec<u8>);
+    /// `FindFirstFileA(pattern, &data)`: a search handle and the [`FIND_DATA_SIZE`] bytes written
+    /// at `data` (a `WIN32_FIND_DATAA`), or [`INVALID`] and nothing (`GetLastError` 2).
+    fn find_first_file(&mut self, pattern: &str) -> (u32, Vec<u8>);
+    /// `FindNextFileA(handle, &data)`: 1 and the next record of the search, or 0 and nothing when
+    /// there is none or no such search (`GetLastError` 18).
+    fn find_next_file(&mut self, handle: u32) -> (u32, Vec<u8>);
+    /// `FindClose(handle)`: ends the search; 1, whatever the handle.
+    fn find_close(&mut self, handle: u32) -> u32;
     /// `LoadCursorA(instance, name)`: a handle ([`STOCK_HANDLE`]).
     fn load_cursor(&mut self, instance: u32, name: u32) -> u32;
     /// `LoadIconA(instance, name)`: a handle ([`STOCK_HANDLE`]).
@@ -165,6 +175,58 @@ pub const SCREEN_SIZE: (u32, u32) = (800, 600);
 /// What `mciSendStringA` answers for a command the host does not know (`MCIERR_UNSUPPORTED_FUNCTION`
 /// in the shims' table).
 pub const MCI_UNSUPPORTED: u32 = 263;
+
+/// The bytes `FindFirstFileA` and `FindNextFileA` write: a `WIN32_FIND_DATAA` record, all zero
+/// but the attributes (+0, `0x10` a directory, `0x80` a file), the low dword of the size (+0x20)
+/// and the name (+0x2c, at most 259 bytes and a NUL).
+pub const FIND_DATA_SIZE: usize = 318;
+/// `ERROR_FILE_NOT_FOUND` and `ERROR_NO_MORE_FILES`, the `GetLastError` of a failed search.
+pub const ERROR_FILE_NOT_FOUND: u32 = 2;
+pub const ERROR_NO_MORE_FILES: u32 = 18;
+/// The first handle [`Objects::new_handle`] gives out; each next one is 4 more.
+pub const HANDLE_BASE: u32 = 0x2000;
+
+/// The kernel objects behind the imports: the handle counter (shared by searches, mutexes and
+/// events), the open file searches, and the state of the MCI CD device.
+pub struct Objects {
+    pub next_handle: u32,
+    pub finds: std::collections::HashMap<u32, crate::vfs::Find>,
+    /// The CD device's time format is `tmsf` (else milliseconds).
+    pub cd_tmsf: bool,
+    /// CD track lengths in ms (`trackNN.raw`/`.flac`/`.ogg` in the disc root; an Ogg track is
+    /// decoded once to measure it).
+    pub cd_lengths: std::collections::HashMap<u32, u64>,
+}
+
+impl Default for Objects {
+    fn default() -> Objects {
+        Objects { next_handle: HANDLE_BASE, finds: Default::default(), cd_tmsf: false, cd_lengths: Default::default() }
+    }
+}
+
+impl Objects {
+    pub fn new_handle(&mut self) -> u32 {
+        let h = self.next_handle;
+        self.next_handle += 4;
+        h
+    }
+}
+
+/// The [`FIND_DATA_SIZE`] bytes of the record of host file `p`.
+pub fn find_data(p: &std::path::Path) -> Vec<u8> {
+    let (attr, size): (u32, u32) = match std::fs::metadata(p) {
+        Ok(m) if m.is_dir() => (0x10, 0),
+        Ok(m) => (0x80, m.len() as u32),
+        Err(_) => (0x80, 0),
+    };
+    let mut b = vec![0u8; FIND_DATA_SIZE];
+    b[..4].copy_from_slice(&attr.to_le_bytes());
+    b[32..36].copy_from_slice(&size.to_le_bytes());
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let (_, name) = c_string(&name, 260);
+    b[44..44 + name.len()].copy_from_slice(&name);
+    b
+}
 
 /// A window of the host: the procedure of its class.
 pub struct Window {
@@ -222,8 +284,10 @@ pub struct Imports<'a> {
     pub clock: Box<dyn Clock + 'a>,
     /// The window classes and windows.
     pub win: &'a mut WindowTable,
-    /// The mixer, whose CD track `mciSendStringA("stop ...")` stops.
+    /// The mixer, whose CD track `mciSendStringA` starts and stops.
     pub cd: &'a crate::audio::Shared,
+    /// Handles, file searches and the CD device.
+    pub objects: &'a mut Objects,
 }
 
 /// `s` as a NUL-terminated string of at most `cap` bytes (truncated, the NUL always written),
@@ -255,6 +319,35 @@ pub fn default_button(style: u32) -> u32 {
         3 | 4 => 6, // MB_YESNOCANCEL, MB_YESNO: IDYES
         5 => 4,     // MB_RETRYCANCEL: IDRETRY
         _ => IDOK,  // MB_OK, MB_OKCANCEL
+    }
+}
+
+impl Imports<'_> {
+    /// The disc root file for CD track `n`: a `.flac`/`.ogg` rip when present, else the raw track.
+    fn cd_track_path(&self, n: u32) -> Option<std::path::PathBuf> {
+        ["flac", "ogg", "raw"].iter().find_map(|ext| self.vfs.resolve(&format!("D:\\track{n:02}.{ext}")))
+    }
+
+    fn cd_open(&self, n: u32) -> Option<crate::audio::CdSource> {
+        use crate::audio::CdSource;
+        let path = self.cd_track_path(n)?;
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        let src = match ext.as_str() {
+            "flac" => CdSource::flac(&path),
+            "ogg" => CdSource::ogg(&path),
+            _ => CdSource::raw(&path),
+        };
+        src.inspect_err(|e| eprintln!("[mci] cannot open track {n} ({}): {e}", path.display())).ok()
+    }
+
+    /// The track's length in ms, cached.
+    fn cd_length_ms(&mut self, n: u32) -> Option<u64> {
+        if let Some(&ms) = self.objects.cd_lengths.get(&n) {
+            return Some(ms);
+        }
+        let ms = self.cd_track_path(n).and_then(|p| crate::audio::CdSource::file_ms(&p).ok())?;
+        self.objects.cd_lengths.insert(n, ms);
+        Some(ms)
     }
 }
 
@@ -463,18 +556,85 @@ impl Win32 for Imports<'_> {
         MEMORY_STATUS
     }
 
-    /// The CD audio commands the game sends with no reply buffer: `stop` stops the track and
-    /// `close` does nothing; any other command is refused (the shims in `rl-hybrid` answer the
-    /// rest of the CD vocabulary).
-    fn mci_send_string(&mut self, command: &str) -> u32 {
-        match command.split_whitespace().next() {
-            Some("stop") => {
+    /// The subset of MCI string commands the game uses for CD audio. Tracks 2 and 3 of the disc
+    /// are CD audio; the extracted `trackNN.raw` files are raw 44.1 kHz stereo 16-bit, and a
+    /// `.flac`/`.ogg` rip of a track is used when present. Tracks stream from the file.
+    fn mci_send_string(&mut self, command: &str, reply_size: u32) -> (u32, Vec<u8>) {
+        let reply = |s: &str| if reply_size > 0 { c_string(s, reply_size as usize).1 } else { Vec::new() };
+        let words: Vec<&str> = command.split_whitespace().collect();
+        match words.as_slice() {
+            ["open", _, "type", "cdaudio", ..] | ["close", ..] => (0, Vec::new()),
+            ["stop", ..] => {
                 self.cd.lock().unwrap().cd = None;
-                0
+                (0, Vec::new())
             }
-            Some("close") => 0,
-            _ => MCI_UNSUPPORTED,
+            ["set", _, "time", "format", fmt, ..] => {
+                self.objects.cd_tmsf = *fmt == "tmsf";
+                (0, Vec::new())
+            }
+            ["status", _, "number", "of", "tracks", ..] => (0, reply("3")),
+            ["status", _, "length", "track", n, ..] => {
+                let n: u32 = n.parse().unwrap_or(0);
+                match self.cd_length_ms(n) {
+                    // Minutes, seconds, frames (75 per second) packed as "mm:ss:ff".
+                    Some(ms) if self.objects.cd_tmsf => {
+                        let (m, s, f) = (ms / 60000, ms / 1000 % 60, ms % 1000 * 75 / 1000);
+                        (0, reply(&format!("{m:02}:{s:02}:{f:02}")))
+                    }
+                    Some(ms) => (0, reply(&ms.to_string())),
+                    None => (MCI_UNSUPPORTED, Vec::new()),
+                }
+            }
+            ["play", _, "from", from, ..] => {
+                // With the tmsf format the low byte of the position is the track number.
+                let v: u32 = from.parse().unwrap_or(0);
+                let track = if self.objects.cd_tmsf { v & 0xff } else { v };
+                match self.cd_open(track) {
+                    Some(src) => {
+                        self.cd.lock().unwrap().cd = Some(src);
+                        (0, Vec::new())
+                    }
+                    None => (MCI_UNSUPPORTED, Vec::new()),
+                }
+            }
+            _ => {
+                eprintln!("[mci] unhandled: {command}");
+                (MCI_UNSUPPORTED, Vec::new())
+            }
         }
+    }
+
+    fn find_first_file(&mut self, pattern: &str) -> (u32, Vec<u8>) {
+        let mut find = self.vfs.find(pattern);
+        let Some(first) = find.entries.first() else {
+            *self.last_error = ERROR_FILE_NOT_FOUND;
+            return (INVALID, Vec::new());
+        };
+        let data = find_data(first);
+        let h = self.objects.new_handle();
+        find.next = 1;
+        self.objects.finds.insert(h, find);
+        (h, data)
+    }
+
+    fn find_next_file(&mut self, handle: u32) -> (u32, Vec<u8>) {
+        let next = self.objects.finds.get_mut(&handle).and_then(|f| {
+            let e = f.entries.get(f.next).cloned();
+            f.next += 1;
+            e
+        });
+        match next {
+            Some(p) => (1, find_data(&p)),
+            None => {
+                *self.last_error = ERROR_NO_MORE_FILES;
+                (0, Vec::new())
+            }
+        }
+    }
+
+    fn find_close(&mut self, handle: u32) -> u32 {
+        self.objects.finds.remove(&handle);
+        1
     }
 
     fn load_cursor(&mut self, _instance: u32, _name: u32) -> u32 {
@@ -538,6 +698,7 @@ mod tests {
         let (mut err, mut notices) = (5, Notices::default());
         let mut ini = crate::ini::IniCache::default();
         let (mut win, cd) = (WindowTable::default(), crate::audio::Shared::default());
+        let mut objects = Objects::default();
         let mut w = Imports {
             vfs: &mut vfs,
             last_error: &mut err,
@@ -546,6 +707,7 @@ mod tests {
             clock: Box::new(FixedClock(7)),
             win: &mut win,
             cd: &cd,
+            objects: &mut objects,
         };
 
         std::fs::write(dir.join("install").join("T.INI"), "[TEXTE]\n0012=Hello\n").unwrap();
@@ -610,8 +772,12 @@ mod tests {
         assert_eq!(w.update_window(WINDOW_BASE), 1);
         cd.lock().unwrap().cd = Some(crate::audio::CdSource::Memory(std::sync::Arc::new(vec![0; 4]), 0));
         assert_eq!(
-            (w.mci_send_string("close cdrud wait"), w.mci_send_string("play cd"), w.mci_send_string("stop cdrud wait")),
-            (0, MCI_UNSUPPORTED, 0)
+            (
+                w.mci_send_string("close cdrud wait", 0),
+                w.mci_send_string("play cd", 0),
+                w.mci_send_string("stop cdrud wait", 0)
+            ),
+            ((0, vec![]), (MCI_UNSUPPORTED, vec![]), (0, vec![]))
         );
         assert!(cd.lock().unwrap().cd.is_none());
 
@@ -622,6 +788,79 @@ mod tests {
         assert_eq!(notices.files_read, ["a.txt", "a.txt"]);
         assert!(!notices.is_empty());
         assert_eq!((win.classes["rising lands"], win.windows[0].proc_, win.windows[1].proc_), (0x4181a1, 0x4181a1, 0));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn imports_over<'a>(
+        vfs: &'a mut Vfs,
+        err: &'a mut u32,
+        rest: &'a mut (Notices, crate::ini::IniCache, WindowTable, crate::audio::Shared, Objects),
+    ) -> Imports<'a> {
+        let (notices, ini, win, cd, objects) = rest;
+        Imports { vfs, last_error: err, notices, ini, clock: Box::new(FixedClock(0)), win, cd, objects }
+    }
+
+    #[test]
+    fn mci_cd_replies() {
+        let dir = std::env::temp_dir().join(format!("rl-host-mci-{}", std::process::id()));
+        let disc = dir.join("disc");
+        std::fs::create_dir_all(&disc).unwrap();
+        // 2.5 s of raw CD audio (176400 bytes a second) as track 2.
+        std::fs::write(disc.join("TRACK02.RAW"), vec![0u8; 441_000]).unwrap();
+        let mut vfs = Vfs::new(dir.join("install"), disc, dir.join("overlay"));
+        let mut err = 0;
+        let mut rest = Default::default();
+        let mut w = imports_over(&mut vfs, &mut err, &mut rest);
+        assert_eq!(w.mci_send_string("open d: type cdaudio alias cdrud wait", 0), (0, vec![]));
+        assert_eq!(w.mci_send_string("status cdrud number of tracks wait", 0xc), (0, b"3\0".to_vec()));
+        assert_eq!(w.mci_send_string("status cdrud number of tracks wait", 0), (0, vec![]));
+        assert_eq!(w.mci_send_string("set cdrud time format ms wait", 0), (0, vec![]));
+        assert_eq!(w.mci_send_string("status cdrud length track 2 wait", 0x28), (0, b"2500\0".to_vec()));
+        assert_eq!(w.mci_send_string("status cdrud length track 2 wait", 3), (0, b"25\0".to_vec()));
+        assert_eq!(w.mci_send_string("status cdrud length track 3 wait", 0x28), (MCI_UNSUPPORTED, vec![]));
+        assert_eq!(w.mci_send_string("set cdrud time format tmsf wait", 0), (0, vec![]));
+        assert_eq!(w.mci_send_string("status cdrud length track 2 wait", 0x28), (0, b"00:02:37\0".to_vec()));
+        assert_eq!(w.mci_send_string("play cdrud from 2 wait", 0), (0, vec![]));
+        assert_eq!(w.mci_send_string("play cdrud from 3 wait", 0), (MCI_UNSUPPORTED, vec![]));
+        assert_eq!(w.mci_send_string("seek cdrud", 0), (MCI_UNSUPPORTED, vec![]));
+        drop(w);
+        assert!(rest.3.lock().unwrap().cd.is_some());
+        assert_eq!(rest.4.cd_lengths.get(&2), Some(&2500));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn file_search() {
+        let dir = std::env::temp_dir().join(format!("rl-host-find-{}", std::process::id()));
+        let (install, overlay) = (dir.join("install"), dir.join("overlay"));
+        std::fs::create_dir_all(install.join("WORLD").join("NET")).unwrap();
+        std::fs::create_dir_all(overlay.join("world").join("net")).unwrap();
+        std::fs::write(install.join("WORLD").join("NET").join("B.NET"), b"12345").unwrap();
+        std::fs::write(install.join("WORLD").join("NET").join("SKIP.TXT"), b"").unwrap();
+        std::fs::write(overlay.join("world").join("net").join("A.NET"), b"").unwrap();
+        let mut vfs = Vfs::new(install, dir.join("disc"), overlay);
+        let mut err = 0;
+        let mut rest = Default::default();
+        let mut w = imports_over(&mut vfs, &mut err, &mut rest);
+        let (h, first) = w.find_first_file("C:\\RISING\\WORLD\\NET\\*.NET");
+        assert_eq!(h, HANDLE_BASE);
+        assert_eq!(first.len(), FIND_DATA_SIZE);
+        // Sorted by host path: the install's entries before the overlay's.
+        assert_eq!(
+            (&first[..4], &first[32..36], &first[44..50]),
+            (&[0x80, 0, 0, 0][..], &[5, 0, 0, 0][..], &b"B.NET\0"[..])
+        );
+        let (r, next) = w.find_next_file(h);
+        assert_eq!((r, &next[32..36], &next[44..50]), (1, &[0u8; 4][..], &b"A.NET\0"[..]));
+        assert_eq!(w.find_next_file(h), (0, vec![]));
+        assert_eq!(w.get_last_error(), ERROR_NO_MORE_FILES);
+        assert_eq!(w.find_close(h), 1);
+        assert_eq!(w.find_next_file(h), (0, vec![]), "closed search");
+        assert_eq!(w.find_close(INVALID), 1);
+        assert_eq!(w.find_first_file("C:\\RISING\\WORLD\\NET\\*.ZZZ"), (INVALID, vec![]));
+        assert_eq!(w.get_last_error(), ERROR_FILE_NOT_FOUND);
+        let (h2, dir_rec) = w.find_first_file("C:\\RISING\\WORLD");
+        assert_eq!((h2, &dir_rec[..4]), (HANDLE_BASE + 4, &[0x10, 0, 0, 0][..]));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

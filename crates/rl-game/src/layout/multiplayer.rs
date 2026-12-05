@@ -62,6 +62,13 @@ pub const PANEL_BACKING: Global<u32> = Global::new(0x4e1778);
 pub const PLAYER_NAMES: u32 = 0x4e39ac;
 /// Names for the cursor list (256 bytes each, from entry 1).
 pub const CURSOR_NAMES: u32 = 0x4e3b14;
+/// The byte size of a [`CURSOR_NAMES`] entry.
+pub const CURSOR_NAME_SLOT: u32 = 0x100;
+/// For each [`CURSOR_NAMES`] entry, the index it had before the list was sorted (a byte each;
+/// `0x46cbc6` joins the session of that index).
+pub const CURSOR_ORDER: u32 = 0x4e5914;
+/// The directory the game runs from (a string; the `\world\net\*.net` saves are under it).
+pub const GAME_DIR: u32 = 0x509494;
 
 /// The name (a string of up to 0x3f bytes in a slot of 0x40) of each remote player, parallel to
 /// [`REMOTE_IDS`] (`0x46ce8c`, `0x46cc70`).

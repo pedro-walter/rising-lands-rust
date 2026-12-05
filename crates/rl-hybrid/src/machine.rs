@@ -110,12 +110,8 @@ pub struct State {
     pub mixer: crate::audio::Shared,
     /// Bank of the sound the game is about to buffer (set by the hook in [`Machine::new`]).
     pub sound_kind: crate::audio::Kind,
-    /// CD track lengths in ms (`trackNN.raw`/`.flac`/`.ogg` in the disc root; an Ogg track is
-    /// decoded once to measure it).
-    pub cd_lengths: HashMap<u32, u64>,
-    pub cd_format_tmsf: bool,
-    pub finds: HashMap<u32, crate::vfs::Find>,
-    pub next_handle: u32,
+    /// Handles, file searches and the MCI CD device of the Win32 imports.
+    pub objects: rl_host::win32::Objects,
     pub cursor: (i32, i32),
     pub keys: [bool; 256],
     /// Minimum host time between two game-loop passes (the original loop was uncapped).
@@ -179,10 +175,7 @@ impl State {
             video: None,
             mixer: Default::default(),
             sound_kind: Default::default(),
-            cd_lengths: HashMap::new(),
-            cd_format_tmsf: false,
-            finds: HashMap::new(),
-            next_handle: 0x2000,
+            objects: Default::default(),
             cursor: (0, 0),
             keys: [false; 256],
             frame_interval: std::time::Duration::from_secs_f64(
@@ -231,6 +224,7 @@ impl State {
             clock: Box::new(MachineClock { lockstep: &mut self.lockstep, start: self.start }),
             win: &mut self.win,
             cd: &self.mixer,
+            objects: &mut self.objects,
         };
         rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
     }
@@ -245,13 +239,12 @@ impl State {
             clock: Box::new(MachineClock { lockstep: &mut self.lockstep, start: self.start }),
             win: &mut self.win,
             cd: &self.mixer,
+            objects: &mut self.objects,
         }
     }
 
     pub fn new_handle(&mut self) -> u32 {
-        let h = self.next_handle;
-        self.next_handle += 4;
-        h
+        self.objects.new_handle()
     }
 }
 

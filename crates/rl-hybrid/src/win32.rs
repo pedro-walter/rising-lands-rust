@@ -136,10 +136,6 @@ pub fn flush_notices(uc: &mut Uc) {
     }
 }
 
-fn set_err(uc: &mut Uc, e: u32) {
-    uc.get_data_mut().last_error = e;
-}
-
 fn ensure_string(uc: &mut Uc, key: &'static str, s: &str) -> u32 {
     if let Some(&a) = uc.get_data().strings.get(key) {
         return a;
@@ -498,38 +494,20 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         "FindFirstFileA" => {
             let pat = rd_cstr(uc, a[0]);
-            let mut find = uc.get_data().vfs.find(&pat);
-            if find.entries.is_empty() {
-                set_err(uc, 2);
-                return Some(u32::MAX);
+            let (h, data) = uc.get_data_mut().win32().find_first_file(&pat);
+            if !data.is_empty() {
+                wr_bytes(uc, a[1], &data);
             }
-            let h = uc.get_data_mut().new_handle();
-            write_find_data(uc, a[1], &find.entries[0]);
-            find.next = 1;
-            uc.get_data_mut().finds.insert(h, find);
             h
         }
         "FindNextFileA" => {
-            let next = uc.get_data_mut().finds.get_mut(&a[0]).and_then(|f| {
-                let e = f.entries.get(f.next).cloned();
-                f.next += 1;
-                e
-            });
-            match next {
-                Some(p) => {
-                    write_find_data(uc, a[1], &p);
-                    1
-                }
-                None => {
-                    set_err(uc, 18);
-                    0
-                }
+            let (r, data) = uc.get_data_mut().win32().find_next_file(a[0]);
+            if !data.is_empty() {
+                wr_bytes(uc, a[1], &data);
             }
+            r
         }
-        "FindClose" => {
-            uc.get_data_mut().finds.remove(&a[0]);
-            1
-        }
+        "FindClose" => uc.get_data_mut().win32().find_close(a[0]),
         // ---- user32: windows and messages ----
         "RegisterClassA" => {
             let proc_ = rd32(uc, a[0] + 4);
@@ -701,7 +679,15 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         "#2" => return crate::dplay::enumerate(uc, a[0], a[1], addr),
         "mciSendStringA" => {
             let cmd = rd_cstr(uc, a[0]);
-            mci_string(uc, &cmd, a[1], a[2])
+            if uc.get_data().log_calls {
+                eprintln!("[mci] {cmd}");
+            }
+            let size = if a[1] == 0 { 0 } else { a[2] };
+            let (r, reply) = uc.get_data_mut().win32().mci_send_string(&cmd, size);
+            if !reply.is_empty() {
+                wr_bytes(uc, a[1], &reply);
+            }
+            r
         }
         "mciSendCommandA" => mci_command(uc, a[0], a[1], a[2], a[3]),
         "MCIWndCreateA" => 0,
@@ -710,20 +696,6 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             0
         }
     })
-}
-
-fn write_find_data(uc: &mut Uc, at: u32, p: &std::path::Path) {
-    let md = std::fs::metadata(p);
-    let (attr, size) = match &md {
-        Ok(m) if m.is_dir() => (0x10u32, 0u32),
-        Ok(m) => (0x80, m.len() as u32),
-        Err(_) => (0x80, 0),
-    };
-    wr_bytes(uc, at, &[0u8; 318]);
-    wr32(uc, at, attr);
-    wr32(uc, at + 32, size);
-    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    wr_cstr(uc, at + 44, &name, 260);
 }
 
 /// Looks a key up in an INI file on the guest's file system (`rl_host::ini`). Parsed files are cached.
@@ -766,100 +738,6 @@ fn pace_frame(uc: &mut Uc) {
             eprintln!("[late] frame {:?} over budget", now - next);
         }
         uc.get_data_mut().next_frame = now + interval;
-    }
-}
-
-/// The disc root file for CD track `n`: a `.flac`/`.ogg` rip when present, else the raw track.
-fn cd_track_path(uc: &Uc, n: u32) -> Option<std::path::PathBuf> {
-    ["flac", "ogg", "raw"].iter().find_map(|ext| uc.get_data().vfs.resolve(&format!("D:\\track{n:02}.{ext}")))
-}
-
-fn cd_open(uc: &Uc, n: u32) -> Option<crate::audio::CdSource> {
-    let path = cd_track_path(uc, n)?;
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    let src = match ext.to_ascii_lowercase().as_str() {
-        "flac" => crate::audio::CdSource::flac,
-        "ogg" => crate::audio::CdSource::ogg,
-        _ => crate::audio::CdSource::raw,
-    }(&path);
-    match src {
-        Ok(src) => Some(src),
-        Err(e) => {
-            eprintln!("[mci] cannot open track {n} ({}): {e}", path.display());
-            None
-        }
-    }
-}
-
-/// The track's length in ms, cached (an Ogg track has to be decoded once to measure it).
-fn cd_length_ms(uc: &mut Uc, n: u32) -> Option<u64> {
-    if let Some(&ms) = uc.get_data().cd_lengths.get(&n) {
-        return Some(ms);
-    }
-    let ms = cd_track_path(uc, n).and_then(|p| crate::audio::CdSource::file_ms(&p).ok());
-    ms.inspect(|&ms| {
-        uc.get_data_mut().cd_lengths.insert(n, ms);
-    })
-}
-
-/// The subset of MCI string commands the game uses for CD audio. Tracks 2 and 3 of the
-/// disc are CD audio; the extracted `trackNN.raw` files are raw 44.1 kHz stereo 16-bit, and a
-/// `.flac`/`.ogg` rip of a track is used when present. Tracks stream from the file rather than
-/// being loaded whole.
-fn mci_string(uc: &mut Uc, cmd: &str, ret: u32, ret_len: u32) -> u32 {
-    let words: Vec<&str> = cmd.split_whitespace().collect();
-    let reply = |uc: &mut Uc, s: &str| {
-        if ret != 0 && ret_len > 0 {
-            wr_cstr(uc, ret, s, ret_len as usize);
-        }
-    };
-    if uc.get_data().log_calls {
-        eprintln!("[mci] {cmd}");
-    }
-    match words.as_slice() {
-        ["open", _, "type", "cdaudio", ..] => 0,
-        ["close", ..] => 0,
-        ["stop", ..] => uc.get_data_mut().win32().mci_send_string(cmd),
-        ["set", _, "time", "format", fmt, ..] => {
-            uc.get_data_mut().cd_format_tmsf = *fmt == "tmsf";
-            0
-        }
-        ["status", _, "number", "of", "tracks", ..] => {
-            reply(uc, "3");
-            0
-        }
-        ["status", _, "length", "track", n, ..] => {
-            let n: u32 = n.parse().unwrap_or(0);
-            match cd_length_ms(uc, n) {
-                Some(ms) => {
-                    if uc.get_data().cd_format_tmsf {
-                        // Minutes, seconds, frames (75 per second) packed as "mm:ss:ff".
-                        let (m, s, f) = (ms / 60000, ms / 1000 % 60, ms % 1000 * 75 / 1000);
-                        reply(uc, &format!("{m:02}:{s:02}:{f:02}"));
-                    } else {
-                        reply(uc, &ms.to_string());
-                    }
-                    0
-                }
-                None => 263,
-            }
-        }
-        ["play", _, "from", from, ..] => {
-            // With the tmsf format the low byte of the position is the track number.
-            let v: u32 = from.parse().unwrap_or(0);
-            let track = if uc.get_data().cd_format_tmsf { v & 0xff } else { v };
-            match cd_open(uc, track) {
-                Some(src) => {
-                    uc.get_data().mixer.lock().unwrap().cd = Some(src);
-                    0
-                }
-                None => 263,
-            }
-        }
-        _ => {
-            eprintln!("[mci] unhandled: {cmd}");
-            263
-        }
     }
 }
 

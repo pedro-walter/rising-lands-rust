@@ -2,7 +2,9 @@
 
 use super::session::{create_local_player, join, leave, receive};
 use super::{copy_session, draw_cursor_list, draw_lobby_names, open_session, send, text_at};
-use crate::layout::multiplayer::{CURSOR_NAMES, LIST_CURSOR, LOBBY_COUNT};
+use crate::layout::multiplayer::{
+    CURSOR_NAME_SLOT, CURSOR_NAMES, CURSOR_ORDER, GAME_DIR, LIST_CURSOR, LIST_LIMIT, LOBBY_COUNT, SESSION_RECORD,
+};
 use crate::layout::sprites::SCREEN_BUFFER;
 use crate::layout::units::LIST_OWNER;
 use crate::players;
@@ -177,4 +179,98 @@ pub fn join_game(ctx: &mut Ctx) -> u8 {
         return 0;
     }
     1
+}
+
+/// The search pattern appended to [`GAME_DIR`]: `\world\net\*.net`.
+const NET_SAVES: u32 = 0x494a3c;
+
+/// Copies the string at `src`, with its NUL, to `dst`, a byte at a time.
+fn copy_str(ctx: &mut Ctx, dst: u32, src: u32) {
+    let mut i = 0u32;
+    loop {
+        let b = ctx.rd8(src.wrapping_add(i));
+        ctx.wr8(dst.wrapping_add(i), b);
+        if b == 0 {
+            return;
+        }
+        i = i.wrapping_add(1);
+    }
+}
+
+/// Guest `0x468018`: fills the lobby's cursor list ([`CURSOR_NAMES`], [`LIST_LIMIT`] entries)
+/// and sorts it. Mode 6 lists the files matching [`GAME_DIR`] plus `\world\net\*.net`; mode 7
+/// enumerates the DirectPlay sessions into [`SESSION_TABLE`] and takes their names; any other
+/// mode keeps the list as it is. Each entry's index is stored in [`CURSOR_ORDER`], then the
+/// names are sorted with `strcmp` (a selection-style exchange of every pair `i < j` that is out
+/// of order), carrying the indexes along.
+///
+/// The file names are copied with no bound: past 30 entries they run into [`CURSOR_ORDER`].
+#[port(0x468018, abi = "eax=mode:u8", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
+pub fn scan_saves_and_sessions(ctx: &mut Ctx, mode: u8) {
+    // The frame: 0x350 bytes of locals below six saved registers. The find record is at +0,
+    // the search pattern at +0x140, the exchange buffer at +0x240.
+    ctx.with_stack(0x368, |ctx, esp| {
+        let (record, pattern, swap) = (esp, esp + 0x140, esp + 0x240);
+        if mode == 6 {
+            copy_str(ctx, pattern, GAME_DIR);
+            let mut end = pattern;
+            while ctx.rd8(end) != 0 {
+                end = end.wrapping_add(1);
+            }
+            copy_str(ctx, end, NET_SAVES);
+            LIST_LIMIT.set(ctx, 0);
+            let pat = ctx.host_cstr(pattern);
+            let (handle, data) = ctx.host().win32.find_first_file(&pat);
+            if !data.is_empty() {
+                ctx.host_wr_bytes(record, &data);
+            }
+            let mut more = 1u8;
+            while handle != rl_host::win32::INVALID && more != 0 {
+                let n = LIST_LIMIT.get(ctx);
+                copy_str(ctx, CURSOR_NAMES.wrapping_add(n << 8), record + 0x2c);
+                let (r, data) = ctx.host().win32.find_next_file(handle);
+                if !data.is_empty() {
+                    ctx.host_wr_bytes(record, &data);
+                }
+                more = r as u8;
+                ctx.wr8(CURSOR_ORDER.wrapping_add(n), n as u8);
+                LIST_LIMIT.set(ctx, n.wrapping_add(1));
+            }
+            ctx.host().win32.find_close(handle);
+        } else if mode == 7 {
+            super::enum_sessions(ctx, SESSION_TABLE, LIST_LIMIT.addr);
+            let mut i: u16 = 0;
+            while (i as i32) < LIST_LIMIT.get(ctx) as i32 {
+                let src = SESSION_TABLE.wrapping_add(i as u32 * SESSION_RECORD);
+                copy_str(ctx, CURSOR_NAMES.wrapping_add((i as u32) << 8), src);
+                ctx.wr8(CURSOR_ORDER + i as u32, i as u8);
+                i = i.wrapping_add(1);
+            }
+        }
+        sort_cursor_list(ctx, swap);
+    });
+}
+
+/// The exchange sort of [`scan_saves_and_sessions`], with `swap` as the buffer of a name.
+fn sort_cursor_list(ctx: &mut Ctx, swap: u32) {
+    let name = |k: u32| CURSOR_NAMES.wrapping_add(k.wrapping_mul(CURSOR_NAME_SLOT));
+    let mut i: u16 = 0;
+    while (i as i32) < LIST_LIMIT.get(ctx) as i32 {
+        let mut j = i as u32 + 1;
+        while ((j & 0xffff) as i32) < LIST_LIMIT.get(ctx) as i32 {
+            let k = j & 0xffff;
+            let (a, b) = (name(i as u32), name(k));
+            if crate::crt::string::strcmp(ctx, a, b) > 0 {
+                copy_str(ctx, swap, a);
+                let order_i = ctx.rd8(CURSOR_ORDER + i as u32);
+                copy_str(ctx, a, b);
+                let order_k = ctx.rd8(CURSOR_ORDER + k);
+                ctx.wr8(CURSOR_ORDER + i as u32, order_k);
+                copy_str(ctx, b, swap);
+                ctx.wr8(CURSOR_ORDER + k, order_i);
+            }
+            j = j.wrapping_add(1);
+        }
+        i = i.wrapping_add(1);
+    }
 }

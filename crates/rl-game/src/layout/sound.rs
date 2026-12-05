@@ -86,8 +86,23 @@ pub const SLOT_UNLOCK: u32 = 0x4c;
 pub const CD_PLAYING: Global<u8> = Global::new(0x4e2f28);
 /// Non-zero while the CD audio device is open (`0x467b85` closes it).
 pub const CD_OPEN: Global<u8> = Global::new(0x4e2f29);
-/// A dword cleared when the track stops (the playing track or its position, *unverified*).
+/// A dword cleared when the track stops; `0x467a8c` stores in it the end time `0x4679d0`
+/// answers (the clock in ms when the track will have played through).
 pub const CD_TRACK: Global<u32> = Global::new(0x4e2f30);
+/// The number of tracks of the disc, as the CD device reported it when opened (`0x467af6`).
+pub const CD_TRACK_COUNT: Global<u32> = Global::new(0x4e2f2c);
+/// The drive letter of the CD (a byte, sign-extended into the `open` command).
+pub const CD_DRIVE: Global<u8> = Global::new(0x509594);
 /// The MCI command strings `stop cdrud wait` and `close cdrud wait`.
 pub const MCI_STOP: u32 = 0x49499c;
 pub const MCI_CLOSE: u32 = 0x494a29;
+/// The MCI commands of `0x4679d0`: set the time format to milliseconds, the length of a track
+/// (a `printf` pattern taking the track number), set the time format back to `tmsf`.
+pub const MCI_FORMAT_MS: u32 = 0x49493c;
+pub const MCI_TRACK_LENGTH: u32 = 0x49495a;
+pub const MCI_FORMAT_TMSF: u32 = 0x49497c;
+/// The MCI commands of `0x467af6`: open the CD device (a `printf` pattern taking the drive
+/// letter), ask for its number of tracks, set the time format to `tmsf`.
+pub const MCI_OPEN: u32 = 0x4949bf;
+pub const MCI_TRACK_COUNT: u32 = 0x4949e6;
+pub const MCI_OPEN_FORMAT_TMSF: u32 = 0x494a09;
