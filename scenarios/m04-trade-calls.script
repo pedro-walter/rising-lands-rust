@@ -1,0 +1,48 @@
+# Mission 4, barter: trade helpers no other scenario reaches, run through the debug console (`call`)
+# with several argument values each (0, 1, small and 0xffff values; the states they see are whatever the
+# barter left, which is what the difftest compares). Clan 1 opens a barter first (as m04-trade does), so
+# the slot and offer tables are not empty: first slot (0x4611e6), add slot (0x461e6e), set side
+# (0x4622a9), take wanted (0x462d89), find slot member (0x4612fe), remove from slots (0x46153a),
+# hand over offered units (0x461ce5), take offers (0x461621), reset partner (0x4663d6).
+args --skip-intro
+ticks 1400
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+255t:dbg:poke 496fe4 4 1
+300t:move:318,528
+305t:click:318,528
+700t:dbg:call 463317 1 0
+800t:dbg:call 4611e6 0
+801t:dbg:call 4611e6 1
+802t:dbg:call 4611e6 2
+803t:dbg:call 4611e6 3
+810t:dbg:call 461e6e 0 0
+811t:dbg:call 461e6e 1 ffff
+812t:dbg:call 461e6e 0 1234
+813t:dbg:call 461e6e 1 0
+820t:dbg:call 4622a9 0 0
+821t:dbg:call 4622a9 0 1
+822t:dbg:call 4622a9 1 0
+823t:dbg:call 4622a9 1 1
+830t:dbg:call 462d89 0 0
+831t:dbg:call 462d89 0 1
+832t:dbg:call 462d89 1 2
+833t:dbg:call 462d89 1 ffff
+840t:dbg:call 4612fe 0 0 0
+841t:dbg:call 4612fe 0 2 1
+842t:dbg:call 4612fe 1 4 0
+843t:dbg:call 4612fe 1 0 ffff
+850t:dbg:call 46153a 0 0
+851t:dbg:call 46153a 1 3
+852t:dbg:call 46153a 0 ffff
+860t:dbg:call 461ce5 0
+861t:dbg:call 461ce5 1
+862t:dbg:call 461ce5 ffff
+870t:dbg:call 461621 0 0
+871t:dbg:call 461621 1 0
+872t:dbg:call 461621 0 1
+873t:dbg:call 461621 1 1
+880t:dbg:call 4663d6 0
+881t:dbg:call 4663d6 1
