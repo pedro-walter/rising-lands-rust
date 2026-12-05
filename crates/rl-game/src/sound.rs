@@ -499,7 +499,13 @@ pub fn release_direct_sound(ctx: &mut Ctx) -> u32 {
 /// `GetStatus` of `buf` into a local 0x10 bytes below the port's entry ESP (where the original
 /// keeps it).
 fn status(ctx: &mut Ctx, buf: u32) -> u32 {
-    ctx.with_stack(0x10, |ctx, local| {
+    status_in(ctx, buf, 0x10)
+}
+
+/// [`status`] for a caller whose own frame is `frame` bytes (the local is that far below the
+/// entry ESP).
+fn status_in(ctx: &mut Ctx, buf: u32, frame: u32) -> u32 {
+    ctx.with_stack(frame, |ctx, local| {
         com(ctx, buf, SLOT_GET_STATUS, &[local]);
         ctx.rd8(local) as u32
     })
@@ -961,4 +967,298 @@ pub fn load_file(ctx: &mut Ctx, name: u32, rec: u32) -> u32 {
         lclose(ctx, file);
         ctx.rd32(esp.wrapping_add(0x10))
     })
+}
+
+/// The text `0x48b5a6` appends to the name of a sound bank.
+const BANK_SUFFIX: u32 = 0x4953a0;
+/// The texts shown when the blocks of a bank cannot be freed.
+const BANK_HEADER_TEXT: u32 = 0x495405;
+const BANK_DATA_TEXT: u32 = 0x495418;
+/// The text shown when the scratch block cannot be had.
+const SCRATCH_TEXT: u32 = 0x4954b0;
+/// The size of the scratch block.
+const SCRATCH_SIZE: u32 = 0x27100;
+
+/// Guest `0x48b5a6`: opens the sound bank `rec` (state at +0) called `name`: the header is loaded
+/// ([`load_file`]) into +0xc, then the file is opened again from the path that was built (the
+/// name and [`BANK_SUFFIX`]) with its handle at +8 and the in-memory data at +0x10 and +0x14
+/// cleared. 0 for an open bank, and when the header or the file cannot be had (the header
+/// block is freed in the second case); else 1.
+#[port(0x48b5a6, abi = "eax=name:u32, edx=rec:u32 -> eax", check = 0xa371_a6d9, clobbers = "edx, eflags")]
+pub fn open_bank(ctx: &mut Ctx, name: u32, rec: u32) -> u32 {
+    if ctx.rd32(rec) == 1 {
+        return 0;
+    }
+    let header = load_file(ctx, name, rec);
+    ctx.wr32(rec.wrapping_add(0xc), header);
+    if header == 0 {
+        return 0;
+    }
+    copy_cstr(ctx, name, SOUND_PATH);
+    let mut end = SOUND_PATH;
+    while ctx.rd8(end) != 0 {
+        end = end.wrapping_add(1);
+    }
+    copy_cstr(ctx, BANK_SUFFIX, end);
+    let file = lopen(ctx, SOUND_PATH, 0);
+    ctx.wr32(rec.wrapping_add(8), file);
+    if file == u32::MAX {
+        crate::crt::io::free_global(ctx, rec.wrapping_add(0xc), BANK_HEADER_TEXT);
+        return 0;
+    }
+    ctx.wr32(rec.wrapping_add(0x14), 0);
+    ctx.wr32(rec.wrapping_add(0x10), 0);
+    ctx.wr32(rec, 1);
+    1
+}
+
+/// Guest `0x48b687`: closes the open sound bank `rec`: frees its in-memory data when it has any
+/// (+0x10 is 1), then its header, and closes the file. Nothing for a bank that is not open.
+#[port(0x48b687, abi = "eax=rec:u32", check = 0xd2b3_5bbd, clobbers = "eax, eflags")]
+pub fn close_bank(ctx: &mut Ctx, rec: u32) {
+    if ctx.rd32(rec) == 0 {
+        return;
+    }
+    if ctx.rd32(rec.wrapping_add(0x10)) == 1 {
+        crate::crt::io::free_global(ctx, rec.wrapping_add(0x14), BANK_DATA_TEXT);
+        ctx.wr32(rec.wrapping_add(0x14), 0);
+        ctx.wr32(rec.wrapping_add(0x10), 0);
+    }
+    crate::crt::io::free_global(ctx, rec.wrapping_add(0xc), BANK_HEADER_TEXT);
+    let file = ctx.rd32(rec.wrapping_add(8));
+    lclose(ctx, file);
+    ctx.wr32(rec, 0);
+}
+
+/// Guest `0x48b7b1`: a secondary buffer for PCM of `channels` channels, `rate` Hz and `bits`
+/// bits, `bytes` long (`CreateSoundBuffer`, flags 0xe0). The buffer, or what the call left in
+/// its output slot when it failed; 0 without DirectSound.
+#[port(
+    0x48b7b1,
+    abi = "eax=channels:u32, edx=rate:u32, ebx=bits:u32, ecx=bytes:u32 -> eax",
+    check = 0x8688_0bce,
+    clobbers = "edx, ebx, ecx, eflags"
+)]
+pub fn create_buffer(ctx: &mut Ctx, channels: u32, rate: u32, bits: u32, bytes: u32) -> u32 {
+    let ds = DIRECT_SOUND.get(ctx);
+    if ds == 0 {
+        return 0;
+    }
+    // Three saved registers and the 0x28 bytes of locals: the description, the format, the
+    // output slot.
+    ctx.with_stack(0x34, |ctx, d| {
+        let align = ((channels.wrapping_mul(bits)) as i32 >> 3) as u16;
+        ctx.wr16(d.wrapping_add(0x16), channels as u16);
+        ctx.wr16(d.wrapping_add(0x20), align);
+        ctx.wr32(d.wrapping_add(0x18), rate);
+        ctx.wr32(d.wrapping_add(0x1c), rate.wrapping_mul(align as u32));
+        ctx.wr16(d.wrapping_add(0x22), bits as u16);
+        ctx.wr16(d.wrapping_add(0x14), 1);
+        crate::crt::string::memset(ctx, d, 0, 0x14);
+        ctx.wr32(d, 0x14);
+        ctx.wr32(d.wrapping_add(4), 0xe0);
+        ctx.wr32(d.wrapping_add(8), bytes);
+        ctx.wr32(d.wrapping_add(0x10), d.wrapping_add(0x14));
+        let out = d.wrapping_add(0x24);
+        com(ctx, ds, SLOT_CREATE_BUFFER, &[d, out, 0]);
+        ctx.rd32(out)
+    })
+}
+
+/// Guest `0x48bd14`: sets the format of the primary buffer: one is created (`CreateSoundBuffer`,
+/// primary flag) and given the format of `channels` channels, `rate` Hz, `align` bytes per
+/// sample frame and `bits` bits (`SetFormat`), then released. 1 when all worked, else 0.
+#[port(
+    0x48bd14,
+    abi = "eax=channels:u16, edx=rate:u16, ebx=align:u16, ecx=bits:u16 -> eax",
+    check = 0xb829_2e59,
+    clobbers = "edx, ebx, ecx, eflags"
+)]
+pub fn set_primary_format(ctx: &mut Ctx, channels: u16, rate: u16, align: u16, bits: u16) -> u32 {
+    let ds = DIRECT_SOUND.get(ctx);
+    if ds == 0 {
+        return 0;
+    }
+    // Two saved registers, the 0x28 bytes of locals and the pushed channel count.
+    ctx.with_stack(0x30, |ctx, d| {
+        let out = d.wrapping_add(0x24);
+        ctx.wr32(out, 0);
+        let fmt = d.wrapping_add(0x14);
+        crate::crt::string::memset(ctx, fmt, 0, 0x10);
+        ctx.wr16(d.wrapping_add(0x16), channels);
+        ctx.wr16(fmt, 1);
+        ctx.wr32(d.wrapping_add(0x18), rate as u32);
+        let avg = (rate as u32).wrapping_mul(align as u32);
+        ctx.wr32(d.wrapping_add(0x1c), avg);
+        ctx.wr16(d.wrapping_add(0x20), align);
+        ctx.wr16(d.wrapping_add(0x22), bits);
+        crate::crt::string::memset(ctx, d, 0, 0x14);
+        ctx.wr32(d, 0x14);
+        ctx.wr32(d.wrapping_add(4), 1);
+        ctx.wr32(d.wrapping_add(8), 0);
+        ctx.wr32(d.wrapping_add(0x10), 0);
+        if com(ctx, ds, SLOT_CREATE_BUFFER, &[d, out, 0]) != 0 {
+            return 0;
+        }
+        let buf = ctx.rd32(out);
+        if buf == 0 || com(ctx, buf, SLOT_SET_FORMAT, &[fmt]) != 0 {
+            return 0;
+        }
+        com(ctx, buf, SLOT_RELEASE, &[]);
+        1
+    })
+}
+
+/// Guest `0x48bef4`: starts the buffer of channel `rec` unless it plays already: rewound, at the
+/// volume of [`volume_db`], looping when the channel's word at +0xc is 1. 1 when it plays
+/// then, 0 when there is no buffer or a call failed.
+#[port(0x48bef4, abi = "eax=rec:u32 -> eax", check = 0x0c62_7af7, clobbers = "eflags")]
+pub fn play_channel(ctx: &mut Ctx, rec: u32) -> u32 {
+    let holder = ctx.rd32(rec.wrapping_add(0x20));
+    let looping = ctx.rd32(rec.wrapping_add(0xc));
+    let buf = ctx.rd32(holder);
+    let volume = volume_db(ctx, rec);
+    if buf == 0 {
+        return 0;
+    }
+    if status_in(ctx, buf, 0x18) & 1 != 0 {
+        return 1;
+    }
+    if com(ctx, buf, SLOT_SET_POSITION, &[0]) != 0
+        || com(ctx, buf, SLOT_SET_VOLUME, &[volume]) != 0
+        || com(ctx, buf, SLOT_PLAY, &[0, 0, (looping == 1) as u32]) != 0
+    {
+        return 0;
+    }
+    1
+}
+
+/// Guest `0x48c070`: reads `n` bytes of `file` into the start of buffer `buf` (`Lock`,
+/// [`hread`], `Unlock`). Nothing without a buffer.
+#[port(0x48c070, abi = "eax=buf:u32, edx=file:u32, ebx=n:u32", check = 0xeff2_2fab, clobbers = "eax, edx, ebx, eflags")]
+pub fn read_into_buffer(ctx: &mut Ctx, buf: u32, file: u32, n: u32) {
+    if buf == 0 {
+        return;
+    }
+    // Three saved registers, then the two locals: the pointer and the byte count of part 1.
+    ctx.with_stack(0x14, |ctx, ptr| {
+        let bytes = ptr.wrapping_add(4);
+        com(ctx, buf, SLOT_LOCK, &[0, n, ptr, bytes, 0, 0, 0]);
+        let dst = ctx.rd32(ptr);
+        hread(ctx, file, dst, n);
+        let (p, b) = (ctx.rd32(ptr), ctx.rd32(bytes));
+        com(ctx, buf, SLOT_UNLOCK, &[p, b, 0, 0]);
+    });
+}
+
+/// Guest `0x48c0bc`: decodes `n` bytes of IMA ADPCM at `src`, in blocks of `block` bytes, into
+/// the start of buffer `buf` (`Lock`, [`decode_adpcm_mono`] for one channel or
+/// [`decode_adpcm_stereo`], `Unlock`). Nothing without a buffer.
+#[port(
+    0x48c0bc,
+    abi = "eax=buf:u32, edx=src:u32, ebx=n:u32, ecx=block:u32, stack0=channels:u32",
+    check = 0x07d6_0889,
+    clobbers = "eax, edx, ebx, ecx, eflags"
+)]
+pub fn decode_into_buffer(ctx: &mut Ctx, buf: u32, src: u32, n: u32, block: u32, channels: u32) {
+    if buf == 0 {
+        return;
+    }
+    // Three saved registers, then the two locals.
+    ctx.with_stack(0x14, |ctx, ptr| {
+        let bytes = ptr.wrapping_add(4);
+        com(ctx, buf, SLOT_LOCK, &[0, n, ptr, bytes, 0, 0, 0]);
+        let dst = ctx.rd32(ptr);
+        if channels == 1 {
+            decode_adpcm_mono(ctx, src, n, dst, block);
+        } else {
+            decode_adpcm_stereo(ctx, src, n, dst, block);
+        }
+        let (p, b) = (ctx.rd32(ptr), ctx.rd32(bytes));
+        com(ctx, buf, SLOT_UNLOCK, &[p, b, 0, 0]);
+    });
+}
+
+/// Guest `0x48c137`: `_llseek(file, offset, 0)`.
+#[port(0x48c137, abi = "eax=file:u32, edx=offset:u32 -> eax", check = 0x654d_4d56, clobbers = "edx, eflags")]
+pub fn seek_start(ctx: &mut Ctx, file: u32, offset: u32) -> u32 {
+    llseek(ctx, file, offset, 0)
+}
+
+/// Guest `0x48c141`: reads `n` bytes of `file` into the scratch block ([`SCRATCH_BLOCK`]);
+/// the block when all were read, else 0 (also without the block).
+#[port(0x48c141, abi = "eax=file:u32, edx=n:u32 -> eax", check = 0x19d2_4e59, clobbers = "edx, eflags")]
+pub fn read_scratch(ctx: &mut Ctx, file: u32, n: u32) -> u32 {
+    let block = SCRATCH_BLOCK.get(ctx);
+    if block == 0 {
+        return 0;
+    }
+    if hread(ctx, file, block, n) != n {
+        return 0;
+    }
+    SCRATCH_BLOCK.get(ctx)
+}
+
+/// Guest `0x48c16c`: allocates the scratch block ([`SCRATCH_BLOCK`], [`SCRATCH_SIZE`] bytes).
+/// 1 when it was had, else 0.
+#[port(0x48c16c, abi = "-> eax", check = 0x9869_3d88, clobbers = "eflags")]
+pub fn alloc_scratch(ctx: &mut Ctx) -> u32 {
+    let block = alloc_global(ctx, SCRATCH_SIZE, SCRATCH_TEXT);
+    SCRATCH_BLOCK.set(ctx, block);
+    (block != 0) as u32
+}
+
+/// Guest `0x48c51d`: the C library's `rand`: the seed in the per-thread record advances by
+/// `seed * 0x41c64e6d + 0x3039` and 15 bits of it (from bit 16) come back. 0 without the record.
+#[port(0x48c51d, abi = "-> eax", check = 0x2e0b_92a9, clobbers = "esi, edi, eflags")]
+pub fn crt_rand(ctx: &mut Ctx) -> u32 {
+    let p = crate::crt::stdio::err_record_field(ctx);
+    if p == 0 {
+        return 0;
+    }
+    let seed = ctx.rd32(p).wrapping_mul(0x41c6_4e6d).wrapping_add(0x3039);
+    ctx.wr32(p, seed);
+    (seed >> 16) & 0x7fff
+}
+
+/// Guest `0x489e35`: lets go of the buffer holder of channel `rec` (its `+0x20`; nothing when it
+/// has none). The buffer is stopped. A channel whose `+0x24` is 1 releases the holder and pops
+/// it off the [`PAIRS_B`] stack, leaving none. Any other releases the buffer and looks for a
+/// pair of [`PAIRS_B`] with the channel's two key dwords: when there is one it takes the
+/// holder's place (the holder moves into it, which points back at the holder) and its own old
+/// holder is popped, and the pair's `+0x24` is cleared; when there is none the holder is
+/// popped off [`PAIRS_A`].
+#[port(0x489e35, abi = "eax=rec:u32", check = 0x2d86_3c89, clobbers = "eax, eflags")]
+pub fn release_holder(ctx: &mut Ctx, rec: u32) {
+    // Four saved registers and the return address of each call.
+    ctx.with_stack(0x14, |ctx, _| release_holder_in(ctx, rec));
+}
+
+fn release_holder_in(ctx: &mut Ctx, rec: u32) {
+    let holder = ctx.rd32(rec.wrapping_add(0x20));
+    if holder == 0 {
+        return;
+    }
+    let buf = ctx.rd32(holder);
+    if is_stopped(ctx, buf) == 0 {
+        let buf = ctx.rd32(holder);
+        stop(ctx, buf);
+    }
+    if ctx.rd32(rec.wrapping_add(0x24)) == 1 {
+        stop_release_pop_b(ctx, holder);
+        ctx.wr32(rec.wrapping_add(0x20), 0);
+        return;
+    }
+    stop_release(ctx, holder);
+    let (a, b) = (ctx.rd32(rec), ctx.rd32(rec.wrapping_add(4)));
+    let pair = find_pair_b(ctx, a, b);
+    if pair == 0 {
+        pop_pair_a(ctx, holder);
+        return;
+    }
+    let old = ctx.rd32(pair.wrapping_add(0x20));
+    take_pair(ctx, holder, pair);
+    ctx.wr32(pair.wrapping_add(0x20), holder);
+    pop_pair_b(ctx, old);
+    ctx.wr32(pair.wrapping_add(0x24), 0);
 }

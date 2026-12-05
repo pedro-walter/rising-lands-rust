@@ -1,8 +1,8 @@
 //! Alliances and attitudes between clans. `docs/re/AI.md` (Grudges).
 
-use crate::layout::players::{ClanState, GrudgeEvent, player};
+use crate::layout::players::{ClanState, GrudgeEvent, PAIR_FLAGS, player};
 use crate::layout::units::LIST_OWNER;
-use crate::port::{Ctx, port};
+use crate::port::{Ctx, Mem, port};
 
 /// Guest `0x46d838`, with the registers it returns: whether clan `al` counts clan `dl` as an
 /// ally (bit `dl` of its [`ally_mask`](crate::layout::players::Player::ally_mask)), in AL. A clan is
@@ -189,6 +189,27 @@ pub fn remove_ally(ctx: &mut Ctx, a: u8, b: u8) {
         if a == LIST_OWNER.get(ctx) {
             crate::messages::push(ctx, MSG_ALLIANCE, 0x192u16.wrapping_add(b as u16));
         }
+    }
+}
+
+/// Guest `0x46dadb`: clan `a` asks clan `b` to change their alliance. When `a` and `b` are the
+/// same or `a` counts `b` as an ally, the alliance goes both ways ([`remove_ally`]). Otherwise a
+/// human `b` (a clan from 4 up counts as AI) who is the list owner gets message 0x25d and a pair
+/// flag of 800 for `(b, a)`, and the slot layout is redone in mode 1; an AI `b` starts a
+/// proposal task ([`crate::ai::control::start_proposal_task`]).
+#[port(0x46dadb, abi = "eax=a:u8, edx=b:u8", check = 0x7c40_fdbd, clobbers = "eax, edx, eflags")]
+pub fn toggle_alliance(ctx: &mut Ctx, a: u8, b: u8) {
+    if allied(ctx, a, b) {
+        remove_ally(ctx, a, b);
+        remove_ally(ctx, b, a);
+    } else if crate::players::controller(ctx, b) == crate::layout::players::CONTROLLER_HUMAN {
+        if b == LIST_OWNER.get(ctx) {
+            crate::messages::push(ctx, 0x21, 0x25d);
+            ctx.wr32(PAIR_FLAGS.wrapping_add((b as u32) << 4).wrapping_add((a as u32) * 4), 800);
+            crate::misc::slots::layout_slots(ctx, 1);
+        }
+    } else {
+        crate::ai::control::start_proposal_task(ctx, a, b);
     }
 }
 

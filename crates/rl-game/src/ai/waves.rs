@@ -419,3 +419,84 @@ pub fn form_squads(ctx: &mut Ctx) {
     ctx.wr32(SQUAD_STATE[1], 0xffff);
     ctx.wr32(SQUAD_STATE[0], 3);
 }
+
+/// The pending-action queue holds 16 records (F04, `docs/FIXES.md`; the original exe said 50).
+const QUEUE_CAP: i32 = 16;
+
+/// Guest `0x47a99a`: files `kind` for the squad `squad` and `tile` in the pending-action queue
+/// ([`MonsterOrder`]). When the queue has an order for the same tile and kind, the squad's units
+/// are added to its counter and every one of them leaves the squad for the order's squad: kind
+/// 0x30 makes them attack what stands on the tile (the occupant's unit slot, or none), any
+/// other kind sends them to the tile; then the squad's zone task ([`AiClanC`] zone) is reset.
+/// Else a new record is made for the squad: kind 0x31 with a timer of 0x1c2, any other with the
+/// id of a task ([`tasks::add`], kind `kind`, keys the squad, `tile` and `extra`) as its timer.
+/// 0 (and nothing done) when the squad does not exist or the queue is full; else 1.
+#[port(
+    0x47a99a,
+    abi = "eax=kind:u32, edx=squad:u32, ebx=tile:u16, ecx=extra:u16 -> al",
+    check = 0x984b_9de0,
+    clobbers = "edx, ebx, ecx, eflags"
+)]
+pub fn queue_order(ctx: &mut Ctx, kind: u32, squad: u32, tile: u16, extra: u16) -> u8 {
+    use crate::layout::ai::Squad;
+    let sq = squad.wrapping_shl(5).wrapping_add(Squad::BASE);
+    if sq == 0 {
+        return 0;
+    }
+    let order = |i: u32| MonsterOrder::BASE.wrapping_add(i << 4);
+    // The record of the same tile and kind.
+    let end = (MONSTER_QUEUE_COUNT.get(ctx) << 4) as i32;
+    let mut found = None;
+    let (mut off, mut i) = (0i32, 0u32);
+    while off < end {
+        let o = order(i);
+        if ctx.rd16(o.wrapping_add(0xc)) == tile && ctx.rd16(o.wrapping_add(0xe)) as u32 == kind {
+            found = Some(i);
+            break;
+        }
+        off += 0x10;
+        i += 1;
+    }
+    if let Some(i) = found {
+        let o = order(i);
+        let units = ctx.rd16(sq.wrapping_add(0x12)) as u32;
+        ctx.wr32(o, ctx.rd32(o).wrapping_add(units));
+        while ctx.rd16(sq.wrapping_add(0x12)) != 0 {
+            let unit = crate::ai::squads::first_unit(ctx, squad) & 0xffff;
+            crate::ai::squads::remove_unit(ctx, squad, unit as u16);
+            let to = ctx.rd32(o.wrapping_add(4));
+            crate::ai::squads::add_unit(ctx, to, unit as u16);
+            if kind == 0x30 {
+                let at = crate::layout::map::TILE_OCCUPANT_PTR.get(ctx).wrapping_add(2 * tile as u32);
+                let target =
+                    if ctx.rd8(at.wrapping_add(1)) & 0x80 != 0 { (ctx.rd16(at) as u32 & 0x7fe0) >> 5 } else { 0xffff };
+                crate::units::orders::start_attack(ctx, unit as u16, 3, target as u16);
+            } else {
+                let to_tile = ctx.rd16(o.wrapping_add(0xc));
+                crate::units::orders::send_to(ctx, unit as u16, to_tile);
+            }
+        }
+        let zone = ctx.rd32(sq.wrapping_add(0xc));
+        crate::ai::control::reset_zone_task(ctx, 4, zone, 1);
+        return 1;
+    }
+    let n = MONSTER_QUEUE_COUNT.get(ctx) as i32;
+    if n >= QUEUE_CAP {
+        return 0;
+    }
+    let timer = if kind == 0x31 {
+        0x1c2
+    } else {
+        let task = crate::ai::tasks::add(ctx, 4, kind as i32, squad, tile as u32, extra as u32, 0, 0, 0);
+        task as u8 as u32
+    };
+    let n = MONSTER_QUEUE_COUNT.get(ctx);
+    let o = order(n);
+    ctx.wr32(o, ctx.rd16(sq.wrapping_add(0x12)) as u32);
+    ctx.wr32(o.wrapping_add(4), squad);
+    ctx.wr32(o.wrapping_add(8), timer);
+    ctx.wr16(o.wrapping_add(0xc), tile);
+    MONSTER_QUEUE_COUNT.set(ctx, n.wrapping_add(1));
+    ctx.wr16(o.wrapping_add(0xe), kind as u16);
+    1
+}

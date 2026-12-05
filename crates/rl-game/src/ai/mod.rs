@@ -10,6 +10,7 @@ use crate::savefile;
 pub mod control;
 pub mod economy;
 pub mod lists;
+pub mod planner;
 pub mod profile;
 pub mod saveload;
 pub mod squads;
