@@ -712,6 +712,23 @@ pub fn fopen_core(ctx: &mut Ctx, path: u32, mode: u32, share: u32) -> u32 {
     })
 }
 
+/// Guest `0x48c71f`: [`fopen_core`] with the share argument 0.
+#[port(0x48c71f, abi = "eax=path:u32, edx=mode:u32 -> eax", check = 0xd1d7_9ff6, clobbers = "edx, eflags")]
+pub fn fopen_plain(ctx: &mut Ctx, path: u32, mode: u32) -> u32 {
+    // The saved register and the return address of the call.
+    ctx.with_stack(8, |ctx, _| fopen_core(ctx, path, mode, 0))
+}
+
+/// Guest `0x48c84a`: closes the stream `f` ([`close_stream`], `close` as given) and then moves
+/// its record to the free list ([`release_stream`]). Returns the result of the close.
+#[port(0x48c84a, abi = "eax=f:u32, edx=close:u32 -> eax", check = 0x3a15_9984, clobbers = "edx, eflags")]
+pub fn close_and_release(ctx: &mut Ctx, f: u32, close: u32) -> u32 {
+    // The saved register and the return address of each call.
+    let r = ctx.with_stack(8, |ctx, _| close_stream(ctx, f, close));
+    ctx.with_stack(8, |ctx, _| release_stream(ctx, f));
+    r
+}
+
 /// Guest `0x48c8d0`: closes the stream `f` (-1 when it has no flags): flushes unwritten data,
 /// puts the file position where the stream's view of it is, closes the file when `close` is
 /// non-zero, frees a `malloc` buffer and deletes a temporary file (the name built from the byte

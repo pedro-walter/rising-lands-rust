@@ -2,11 +2,14 @@
 //! gives the order to the units that are active (and, for some, owned by the clan and of a
 //! given kind) and, the first time and only for the clan being played, plays a unit sound.
 
+use crate::layout::TICK_COUNTER;
 use crate::layout::units::LIST_OWNER;
 use crate::layout::units::{UNITS_PTR, Unit};
 use crate::port::{Ctx, Mem, port};
 use crate::units::events::sound_for_unit;
-use crate::units::ops::{is_active, start_state_12, start_state_14, start_theft};
+use crate::units::kinds::{class_0b_0f, class_10_11};
+use crate::units::ops::{enter_building, is_active, start_state_12, start_state_13, start_state_14, start_theft};
+use crate::units::orders::{send_to, start_attack, start_state_10, start_state_f_building, start_state_f_unit};
 use crate::units::orders::{start_build, start_state_5, start_state_5_below};
 
 const LISTS: u32 = 0x508728;
@@ -109,6 +112,130 @@ pub fn order_build(ctx: &mut Ctx, clan: u8, kind: u8, tile: u16) {
         |_| 0x11,
         |ctx, slot| start_build(ctx, slot, kind, tile as u32),
     );
+}
+
+/// Walks the list of `clan` and runs `f` for each active unit; `f` answers `None` when the unit
+/// does not count for the once-only sound, else the code to play (if any) for the clan being
+/// played. The original sets its flag at the first counted unit even when the clan is not the
+/// one being played or the code is none.
+fn each_active_sound(ctx: &mut Ctx, clan: u8, mut f: impl FnMut(&mut Ctx, u16) -> Option<Option<u16>>) {
+    let mut played = false;
+    let mut i: u16 = 0;
+    while i < ctx.rd16(list(clan)) {
+        let slot = ctx.rd16(list(clan) + 2 + i as u32 * 2);
+        if is_active(ctx, slot)
+            && let Some(code) = f(ctx, slot)
+            && !played
+        {
+            played = true;
+            if let (Some(code), true) = (code, clan == LIST_OWNER.get(ctx)) {
+                sound_for_unit(ctx, slot, code, 0);
+            }
+        }
+        i = i.wrapping_add(1);
+    }
+}
+
+/// Guest `0x473bbc`: with `mode` 1 starts state 0xf towards unit `target` ([`start_state_f_unit`]),
+/// with `mode` 3 towards building `target` ([`start_state_f_building`]), for every active unit of
+/// `clan`; other modes do nothing. The clan being played hears sound 0x13 once.
+#[port(
+    0x473bbc,
+    abi = "eax=clan:u8, edx=mode:u8, ebx=target:u16",
+    check = 0xb054_9a42,
+    clobbers = "eax, edx, ebx, eflags"
+)]
+pub fn order_state_f(ctx: &mut Ctx, clan: u8, mode: u8, target: u16) {
+    match mode {
+        1 => each_unit(ctx, clan, |_, _| true, |_| 0x13, |ctx, slot| start_state_f_unit(ctx, slot, target)),
+        3 => each_unit(ctx, clan, |_, _| true, |_| 0x13, |ctx, slot| start_state_f_building(ctx, slot, target)),
+        _ => {}
+    }
+}
+
+/// Guest `0x473d2c`: as [`order_state_14`] with [`start_state_10`], for the active units whose
+/// owner byte is `clan`; the sound is 0xf.
+#[port(0x473d2c, abi = "eax=clan:u8, edx=tile:u16", check = 0x0b5b_2bf9, clobbers = "eax, edx, eflags")]
+pub fn order_state_10(ctx: &mut Ctx, clan: u8, tile: u16) {
+    each_unit(ctx, clan, |c, s| owner_of(c, s) == clan, |_| 0xf, |ctx, slot| start_state_10(ctx, slot, tile));
+}
+
+/// Guest `0x473dbf`: stamps the tick counter at +0x110 and starts an attack ([`start_attack`], with
+/// `mode` and `target`) for every active unit owned by `clan`; sound 0x17.
+#[port(
+    0x473dbf,
+    abi = "eax=clan:u8, edx=mode:u8, ebx=target:u16",
+    check = 0xb87b_d4e4,
+    clobbers = "eax, edx, ebx, eflags"
+)]
+pub fn order_attack(ctx: &mut Ctx, clan: u8, mode: u8, target: u16) {
+    each_unit(
+        ctx,
+        clan,
+        |c, s| owner_of(c, s) == clan,
+        |_| 0x17,
+        |ctx, slot| {
+            let u = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE);
+            let tick = TICK_COUNTER.get(ctx);
+            ctx.wr32(u.wrapping_add(0x110), tick);
+            start_attack(ctx, slot, mode, target);
+        },
+    );
+}
+
+/// Guest `0x473e6e`: sends every active unit owned by `clan` to `tile` ([`send_to`]) and stamps
+/// the tick counter at +0x110. The clan being played hears sound 0xb once, counting only units
+/// whose type is neither in 0xb-0xf nor 0x10-0x11.
+#[port(0x473e6e, abi = "eax=clan:u8, edx=tile:u16", check = 0x0b5b_2bf9, clobbers = "eax, edx, eflags")]
+pub fn order_send_to(ctx: &mut Ctx, clan: u8, tile: u16) {
+    each_active_sound(ctx, clan, |ctx, slot| {
+        if owner_of(ctx, slot) != clan {
+            return None;
+        }
+        send_to(ctx, slot, tile);
+        let u = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE);
+        let tick = TICK_COUNTER.get(ctx);
+        ctx.wr32(u.wrapping_add(0x110), tick);
+        let kind = kind_of(ctx, slot);
+        if class_0b_0f(ctx, kind as u32) & 0xff != 0 || class_10_11(ctx, kind) != 0 {
+            return None;
+        }
+        Some(Some(0xb))
+    });
+}
+
+/// Guest `0x473f4b`: every active unit of `clan` enters building `building`
+/// ([`enter_building`]). The clan being played hears, once, a sound chosen by the building type
+/// (1, 0xa and 0xd: sound 0xe; 2: sound 0xa unless the unit is type 0xa; 0x10: 0x19 for unit type 9,
+/// 0x24 for type 0xa); other building types are silent.
+#[port(0x473f4b, abi = "eax=clan:u8, edx=building:u16", check = 0x4b6d_8571, clobbers = "eax, edx, eflags")]
+pub fn order_enter_building(ctx: &mut Ctx, clan: u8, building: u16) {
+    let bk = crate::buildings::kind(ctx, building) as u8;
+    each_active_sound(ctx, clan, |ctx, slot| {
+        let uk = kind_of(ctx, slot);
+        enter_building(ctx, slot, building);
+        Some(match bk {
+            1 | 0xa | 0xd => Some(0xe),
+            2 if uk != 0xa => Some(0xa),
+            0x10 if uk == 9 => Some(0x19),
+            0x10 if uk == 0xa => Some(0x24),
+            _ => None,
+        })
+    });
+}
+
+/// Guest `0x4740c2`: starts state 0x13 towards `target` ([`start_state_13`]) for every active
+/// unit owned by `clan`; the clan being played hears sound 0xe once, counting only units whose
+/// type is not 9.
+#[port(0x4740c2, abi = "eax=clan:u8, edx=target:u16", check = 0x0b5b_2bf9, clobbers = "eax, edx, eflags")]
+pub fn order_state_13(ctx: &mut Ctx, clan: u8, target: u16) {
+    each_active_sound(ctx, clan, |ctx, slot| {
+        if owner_of(ctx, slot) != clan {
+            return None;
+        }
+        start_state_13(ctx, slot, target);
+        if kind_of(ctx, slot) == 9 { None } else { Some(Some(0xe)) }
+    });
 }
 
 /// Guest `0x448088`: one tick of the frame counter of unit `slot`: unit types 0x10 and 0x1a and

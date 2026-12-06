@@ -864,6 +864,7 @@ pub mod sites;
 pub mod spawn;
 pub mod status;
 pub mod threats;
+pub mod traffic;
 pub mod training;
 pub mod upkeep;
 pub mod wreck;

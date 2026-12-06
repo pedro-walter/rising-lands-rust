@@ -1489,6 +1489,12 @@ pub fn release_channel_at_jump(ctx: &mut Ctx, index_ptr: u32) {
     release_channel_at(ctx, index_ptr);
 }
 
+/// Guest `0x48aaca`: a jump to [`start_waiting_channels`].
+#[port(0x48aaca, abi = "", check = 0x9510_057a, clobbers = "eax, eflags")]
+pub fn start_waiting_channels_jump(ctx: &mut Ctx) {
+    start_waiting_channels(ctx);
+}
+
 /// Guest `0x48aac5`: a jump to [`release_all_channels`] (the saved registers it leaves on the
 /// stack come from its caller, hence the inputs).
 #[port(0x48aac5, abi = "ebx=ebx:u32, ecx=ecx:u32, edx=edx:u32", check = 0xdf1e_9a03, clobbers = "eax, eflags")]

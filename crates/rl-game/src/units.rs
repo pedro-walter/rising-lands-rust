@@ -21,6 +21,7 @@ pub mod records;
 pub mod request;
 pub mod resume;
 pub mod route;
+pub mod select;
 pub mod squad_orders;
 pub mod state;
 pub mod tables;

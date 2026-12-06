@@ -455,3 +455,4 @@ addr,size,name,type,notes,source,refs
 0x521fc8,28,sound_bank_a,sound bank record,bank of sound id 0x41 (state at +0),P3-044,
 0x521fe4,28,sound_bank_b,sound bank record,bank of sound id 0x42,P3-044,
 0x52201c,,sound_dir,char[],"game directory with a trailing backslash, base of the bank names",P3-044,
+0x4e2968,4,trade_swap_flag,u8[4],per clan: flipped and cleared when a barter ends (0x461bea),P3-047,

@@ -26,6 +26,8 @@ pub const PARTNER: Array<u8> = Array::new(0x496f8c, 4);
 pub const SELF_ONLY: Array<u8> = Array::new(0x4e2928, 4);
 /// Per clan: reset to 1 with the rest of the slot.
 pub const OPEN: Array<u8> = Array::new(0x4e292c, 4);
+/// Per clan: a flag `0x461bea` flips and clears when a barter ends.
+pub const SWAP_FLAG: Array<u8> = Array::new(0x4e2968, 4);
 /// Per clan: a byte reset to 0 with the slot.
 pub const FLAG_4E2E7C: Array<u8> = Array::new(0x4e2e7c, 4);
 /// Per clan: the ratio between the two sides' values in percent, set by `0x466bac`.
