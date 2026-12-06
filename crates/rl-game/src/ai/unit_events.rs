@@ -219,6 +219,14 @@ fn rule_value(ctx: &Ctx, unit: u32, offset: u16, width: u8) -> Option<u32> {
     })
 }
 
+/// Guest `0x47fbfd`: when `kind` is 1, runs [`unit_state_changed`] for the unit `slot`.
+#[port(0x47fbfd, abi = "eax=kind:u8, edx=slot:u16", check = 0x34e7_66cf, clobbers = "eax, edx, eflags")]
+pub fn state_changed_if_kind_1(ctx: &mut Ctx, kind: u8, slot: u16) {
+    if kind == 1 {
+        unit_state_changed(ctx, slot);
+    }
+}
+
 /// Guest `0x483ed7`: when the state (+2) or the byte at +0x89 of unit `slot` differs from what was
 /// last seen (+0x10a, +0x10b), records them and, for a unit of a clan below 4 run by the computer
 /// (controller 2) that belongs to a squad with a pending mask (+0x1c) and a rule table, goes

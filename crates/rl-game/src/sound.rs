@@ -1580,28 +1580,126 @@ pub fn init_direct_sound(ctx: &mut Ctx, hwnd: u32) -> u32 {
     })
 }
 
-/// The byte that says the sound system is set up, the banks it opened, and the second bank
-/// `0x48aa04` closes.
-const SOUND_UP: u32 = 0x0052_1fc4;
-const BANK_P: u32 = 0x0052_2000;
-const BANK_B: u32 = 0x0052_1fe4;
-const BANK_C: u32 = 0x0052_1fc8;
-
 /// Guest `0x48aa04`: when the sound system is up (the byte at `0x521fc4`), frees the music handle,
 /// closes the three banks, frees the scratch block and releases DirectSound, then clears the byte.
 #[port(0x48aa04, abi = "", check = 0x0eda_e4f3, clobbers = "eax, eflags")]
 pub fn shut_down(ctx: &mut Ctx) {
     // One saved register and the return address of each call.
     ctx.with_stack(8, |ctx, _| {
-        if ctx.rd8(SOUND_UP) == 0 {
+        if SOUND_READY.get(ctx) == 0 {
             return;
         }
         free_music_handle(ctx);
-        close_bank(ctx, BANK_P);
-        close_bank(ctx, BANK_B);
         close_bank(ctx, BANK_C);
+        close_bank(ctx, BANK_B);
+        close_bank(ctx, BANK_A);
         crate::crt::io::free_slot_52222c(ctx);
         release_direct_sound(ctx);
-        ctx.wr8(SOUND_UP, 0);
+        SOUND_READY.set(ctx, 0);
     });
+}
+
+/// Guest `0x48ac78`: stacks a (key, entry) pair on [`PAIRS_A`] for the sound record `rec`: the
+/// entry is loaded from the file at `rec + 4` with the record at `rec + 0x1c`. Returns the address
+/// of the pair, or 0 when the stack is full (top 9 or more) or the sound cannot be loaded (the
+/// top still moved up).
+#[port(0x48ac78, abi = "eax=rec:u32 -> eax", check = 0x62f6_f8fd, clobbers = "eflags")]
+pub fn push_pair_a(ctx: &mut Ctx, rec: u32) -> u32 {
+    let top = PAIRS_A_TOP.get(ctx);
+    let index = if top < 9 {
+        PAIRS_A_TOP.set(ctx, top + 1);
+        top + 1
+    } else {
+        -1
+    };
+    if index == -1 {
+        return 0;
+    }
+    let file = ctx.rd32(rec.wrapping_add(4));
+    let info = ctx.rd32(rec.wrapping_add(0x1c));
+    // Four saved registers and the return address of the call.
+    let entry = ctx.with_stack(0x14, |ctx, _| load_entry(ctx, info, file));
+    let at = PAIRS_A.wrapping_add((index as u32) << 3);
+    ctx.wr32(at, entry);
+    if entry == 0 {
+        return 0;
+    }
+    ctx.wr32(at.wrapping_add(4), rec);
+    at
+}
+
+/// Guest `0x48aa79`: starts the sound `key` through [`start_channel`] on the channel index at
+/// `index_ptr`, in the bank that `id` names (0x41, 0x42 or 0x50; any other id does nothing).
+/// Leaves ECX masked to a byte when it started one.
+#[port(
+    0x48aa79,
+    abi = "eax=id:u32, edx=key:u32, ebx=index_ptr:u32, ecx=ecx:u32, stack0=volume:u32 -> ecx",
+    check = 0x02ab_3800,
+    clobbers = "eax, edx, ebx, eflags"
+)]
+pub fn start_in_bank(ctx: &mut Ctx, id: u32, key: u32, index_ptr: u32, ecx: u32, volume: u32) -> u32 {
+    let bank = match id {
+        0x41 => BANK_A,
+        0x42 => BANK_B,
+        0x50 => BANK_C,
+        _ => return ecx,
+    };
+    // The saved ESI, the pushed volume and the return address of the call.
+    ctx.with_stack(0xc, |ctx, _| start_channel(ctx, key, bank, index_ptr, ecx & 0xff, volume));
+    ecx & 0xff
+}
+
+/// The `sprintf` of the C runtime, called through the guest for its variable arguments.
+const SPRINTF: u32 = 0x48cfbb;
+
+/// Guest `0x48a89f`: starts the sound system once: the DirectSound object, the scratch block, the
+/// game directory's path (with a backslash added when it has none) at [`SOUND_DIR`], three sound
+/// banks opened from it ([`BANK_A`], [`BANK_B`], [`BANK_C`]), the music holder, and every channel
+/// record cleared (not in use, no holder, no index, no pending volume). Returns 0xc01 when it did
+/// it; 0 on a failure; the caller's EAX with its low byte cleared when it had been done before.
+/// EBX and EDI are left to the callees' residue, which no caller reads.
+#[port(0x48a89f, abi = "eax=eax:u32 -> eax", check = 0x995e_ba8a, clobbers = "ebx, edi, eflags")]
+pub fn init_sound(ctx: &mut Ctx, eax: u32) -> u32 {
+    // Three saved registers, the 0x100-byte name buffer (above the lowest word) and the return
+    // address of each call.
+    ctx.with_stack(0x110, |ctx, base| {
+        let name = base.wrapping_add(4);
+        if SOUND_READY.get(ctx) != 0 {
+            return eax & !0xff;
+        }
+        let hwnd = MAIN_WINDOW.get(ctx);
+        if init_direct_sound(ctx, hwnd) == 0 || alloc_scratch(ctx) == 0 {
+            return 0;
+        }
+        let cwd = crate::crt::io::getcwd(ctx, 0, 0x3e8);
+        let mut end = cwd;
+        while ctx.rd8(end) != 0 {
+            end = end.wrapping_add(1);
+        }
+        let (fmt, tail) =
+            if ctx.rd8(end.wrapping_sub(1)) == 0x5c { (0x495382, 0x49537c) } else { (0x49538d, 0x495387) };
+        ctx.call(SPRINTF, Regs::default(), &[SOUND_DIR, fmt, cwd, tail]);
+        crate::crt::heap::free(ctx, cwd);
+        ctx.wr32(BANK_A, 0);
+        ctx.wr32(BANK_B, 0);
+        ctx.wr32(BANK_C, 0);
+        for (suffix, bank) in [(0x495399, BANK_A), (0x49539b, BANK_B), (0x49539d, BANK_C)] {
+            ctx.call(SPRINTF, Regs::default(), &[name, 0x495393, SOUND_DIR, suffix]);
+            if open_bank(ctx, name, bank) == 0 {
+                return 0;
+            }
+        }
+        if init_music(ctx) == 0 {
+            return 0;
+        }
+        for i in 0..70 {
+            let rec = channel(i).addr;
+            ctx.wr8(rec.wrapping_add(8), 0);
+            ctx.wr32(rec.wrapping_add(0x20), 0);
+            ctx.wr32(rec.wrapping_add(0x28), 0);
+            ctx.wr32(rec.wrapping_add(0x14), 0);
+        }
+        SOUND_READY.set(ctx, 1);
+        0xc01
+    })
 }

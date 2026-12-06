@@ -13,8 +13,8 @@
 
 use crate::port::{Ctx, Mem, Regs, port};
 
-use super::heap::malloc;
-use super::io::{errno_from_os, is_device, lseek, tell};
+use super::heap::{free, malloc};
+use super::io::{close_os, errno_from_os, is_device, lseek, tell, temp_name};
 use super::string::tolower;
 
 /// Guest function pointers the runtime keeps in globals.
@@ -35,6 +35,8 @@ const ERR_RECORD: u32 = 0x0049_90cc;
 const DEFAULT_MODE: u32 = 0x0049_931d;
 /// The open streams.
 const STREAMS: u32 = 0x0052_224c;
+/// The nodes of closed streams, kept for reuse.
+const FREE_STREAMS: u32 = 0x0052_2248;
 /// The handle table pointer, its initial size and the file flag table pointer.
 const HANDLES: u32 = 0x0052_2254;
 const MIN_HANDLES: u32 = 0x0049_9374;
@@ -45,6 +47,9 @@ const SET_ERRNO: u32 = 0x0048_e788;
 const TELL: u32 = 0x0048_efab;
 const CLOSE: u32 = 0x0048_eb82;
 const STRING_PUTC: u32 = 0x0048_cfa8;
+const SOPEN: u32 = 0x0048_d00f;
+/// Deletes the file named at EAX (a jump to the library's `remove`; not ported).
+const REMOVE: u32 = 0x0048_ebf1;
 
 const PTR: u32 = 0x0;
 const CNT: u32 = 0x4;
@@ -552,6 +557,109 @@ pub fn close(ctx: &mut Ctx, fd: u32) -> u32 {
     unlock(ctx, fd);
     call_ptr(ctx, CLOSE_HOOK, fd);
     r
+}
+
+/// Guest `0x48ea06`: moves the stream record `f` from the list of open streams to the list of free
+/// ones ([`FREE_STREAMS`]) and sets the two low flag bits of its record, when it is in the first
+/// list.
+#[port(0x48ea06, abi = "eax=f:u32", check = 0x1d83_672f, clobbers = "eax, eflags")]
+pub fn release_stream(ctx: &mut Ctx, f: u32) {
+    let mut link = STREAMS;
+    loop {
+        let node = ctx.rd32(link);
+        if node == 0 {
+            return;
+        }
+        if ctx.rd32(node + 4) == f {
+            let flags = ctx.rd8(f + FLAGS) | 3;
+            ctx.wr8(f + FLAGS, flags);
+            let next = ctx.rd32(node);
+            ctx.wr32(link, next);
+            let head = ctx.rd32(FREE_STREAMS);
+            ctx.wr32(FREE_STREAMS, node);
+            ctx.wr32(node, head);
+            return;
+        }
+        link = node;
+    }
+}
+
+/// Guest `0x48c622`: opens the file `path` for the stream record `f`, which takes `flags` (mode
+/// bits at +0xc; 2 write-capable, 0x40 binary, 0x80 append, 1 for a second access bit) and
+/// whose mode character is `mode_char` (`r` reads, anything else creates). `share` is the share
+/// mode for `sopen`. A failure frees the record ([`RELEASE_STREAM`]) and returns 0; else the file
+/// number goes to +0x10, the buffer fields (+4, +8, +0x14) are cleared, an appending stream seeks
+/// to the end, the stream is marked when a device, and `f` comes back.
+#[port(
+    0x48c622,
+    abi = "eax=path:u32, edx=mode_char:u8, ebx=flags:u32, ecx=share:u32, stack0=f:u32 -> eax",
+    check = 0x31a9_6cd6,
+    clobbers = "edx, ebx, ecx, eflags"
+)]
+pub fn open_stream(ctx: &mut Ctx, path: u32, mode_char: u8, flags: u32, share: u32, f: u32) -> u32 {
+    let v = (ctx.rd32(f + FLAGS) & !3) | flags;
+    ctx.wr32(f + FLAGS, v);
+    let (mode, pmode) = if tolower(ctx, mode_char as u32) & 0xff == 0x72 {
+        let mut m = if flags & 2 != 0 { 2 } else { 0 };
+        m |= if flags & 0x40 != 0 { 0x200 } else { 0x100 };
+        (m, 0)
+    } else {
+        let mut m = (flags & 1 != 0) as u32 + 0x21;
+        m |= if flags & 0x80 != 0 { 0x10 } else { 0x40 };
+        m |= if flags & 0x40 != 0 { 0x200 } else { 0x100 };
+        (m, 0x180)
+    };
+    let fd = ctx.call(SOPEN, Regs::default(), &[path, mode, share, pmode]).eax;
+    ctx.wr32(f + FILENO, fd);
+    if ctx.rd32(f + FILENO) == NONE {
+        release_stream(ctx, f);
+        return 0;
+    }
+    ctx.wr32(f + CNT, 0);
+    ctx.wr32(f + BASE, 0);
+    ctx.wr32(f + BUFSIZE, 0);
+    if flags & 0x80 != 0 {
+        fseek(ctx, f, 0, 2);
+    }
+    mark_device(ctx, f);
+    f
+}
+
+/// Guest `0x48c8d0`: closes the stream `f` (-1 when it has no flags): flushes unwritten data,
+/// puts the file position where the stream's view of it is, closes the file when `close` is
+/// non-zero, frees a `malloc` buffer and deletes a temporary file (the name built from the byte
+/// at +0x19). Returns the flush result or-ed with the close result.
+#[port(0x48c8d0, abi = "eax=f:u32, edx=close:u32 -> eax", check = 0xbbcb_d24a, clobbers = "edx, eflags")]
+pub fn close_stream(ctx: &mut Ctx, f: u32, close: u32) -> u32 {
+    // Five saved registers and the 0x10-byte name buffer.
+    ctx.with_stack(0x24, |ctx, name| {
+        if ctx.rd32(f + FLAGS) == 0 {
+            return NONE;
+        }
+        let mut r = 0;
+        if ctx.rd8(f + FLAGS2) & 0x10 != 0 {
+            r = flush(ctx, f);
+        }
+        lock(ctx, ctx.rd32(f + FILENO));
+        let pos = ftell(ctx, f);
+        if pos != NONE {
+            lseek(ctx, ctx.rd32(f + FILENO), pos, 0);
+        }
+        if close != 0 {
+            r |= close_os(ctx, ctx.rd32(f + FILENO));
+        }
+        if ctx.rd8(f + FLAGS) & 8 != 0 {
+            free(ctx, ctx.rd32(f + BASE));
+            ctx.wr32(f + BASE, 0);
+        }
+        if ctx.rd8(f + FLAGS2) & 8 != 0 {
+            temp_name(ctx, name, ctx.rd8(f + 0x19) as u32);
+            call1(ctx, REMOVE, name);
+        }
+        unlock(ctx, ctx.rd32(f + FILENO));
+        call_ptr(ctx, CLOSE_HOOK, ctx.rd32(f + FILENO));
+        r
+    })
 }
 
 /// Guest `0x48ea5d`: marks stream `f` as a device when its file is one (unless already

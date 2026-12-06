@@ -36,6 +36,7 @@ pub fn count_step(ctx: &mut Ctx, key: u32, restart: u8, value: u16) {
     STEP_VALUE.set(ctx, value);
 }
 
+pub mod animation;
 pub mod bits;
 pub mod fx;
 pub mod slots;

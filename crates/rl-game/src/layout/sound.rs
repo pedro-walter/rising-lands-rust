@@ -129,3 +129,13 @@ pub const MCI_FORMAT_TMSF: u32 = 0x49497c;
 pub const MCI_OPEN: u32 = 0x4949bf;
 pub const MCI_TRACK_COUNT: u32 = 0x4949e6;
 pub const MCI_OPEN_FORMAT_TMSF: u32 = 0x494a09;
+
+/// Set to 1 once [`crate::sound::init_sound`] has finished.
+pub const SOUND_READY: Global<u8> = Global::new(0x521fc4);
+/// The three sound bank records (state at +0) opened by [`crate::sound::init_sound`]; the music
+/// bank holds the sounds 0x41, the second 0x42 and the third 0x50.
+pub const BANK_A: u32 = 0x521fc8;
+pub const BANK_B: u32 = 0x521fe4;
+pub const BANK_C: u32 = 0x522000;
+/// The text of the game's directory with a backslash, which the bank names are built on.
+pub const SOUND_DIR: u32 = 0x52201c;

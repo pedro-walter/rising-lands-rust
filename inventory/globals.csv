@@ -451,3 +451,7 @@ addr,size,name,type,notes,source,refs
 0x4dfab8,1,clan_4dfab8,u8,clan byte given to the marker refund of a storage that goes down (0x41c017); also written by 0x41effd (unverified),P3-043,
 0x521f84,4,sound_channel_started,u32,set to 1 when a channel is started or restarted (0x48a218) (unverified),P3-043,
 0x522224,4,direct_sound_state,u32,cleared before DirectSoundCreate (0x48bdf7) (unverified),P3-043,
+0x521fc4,1,sound_ready,u8,"1 once the sound system is set up (0x48a89f), cleared by 0x48aa04",P3-044,
+0x521fc8,28,sound_bank_a,sound bank record,bank of sound id 0x41 (state at +0),P3-044,
+0x521fe4,28,sound_bank_b,sound bank record,bank of sound id 0x42,P3-044,
+0x52201c,,sound_dir,char[],"game directory with a trailing backslash, base of the bank names",P3-044,

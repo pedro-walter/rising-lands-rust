@@ -38,6 +38,36 @@ fn in_wrapper_frame<R>(ctx: &mut Ctx, saved: &[u32], ret: u32, f: impl FnOnce(&m
     ctx.with_stack(4 * (saved.len() as u32 + 1), |ctx, _| f(ctx))
 }
 
+/// Guest `0x45848b`: `fseek` on the open file to `offset` from the start (`whence` 0), the current
+/// position (1) or the end (2). Leaves the original's stack residue like [`read_port`].
+#[port(
+    0x45848b,
+    abi = "eax=offset:u32, edx=whence:u8, ebx=ebx:u32, ecx=ecx:u32",
+    check = 0xae94_147e,
+    clobbers = "eax, edx, eflags"
+)]
+pub fn seek_port(ctx: &mut Ctx, offset: u32, whence: u8, ebx: u32, ecx: u32) {
+    in_wrapper_frame(ctx, &[ebx, ecx], 0x4584a0, |ctx| {
+        let f = OPEN_FILE.get(ctx);
+        stdio::fseek(ctx, f, offset, whence as u32);
+    });
+}
+
+/// Guest `0x4584bc`: the size of the open file: seeks to its end, takes the position, and seeks
+/// back to the start. Leaves the original's stack residue like [`read_port`].
+#[port(0x4584bc, abi = "ebx=ebx:u32, ecx=ecx:u32, edx=edx:u32 -> eax", check = 0x4817_314c, clobbers = "edi, eflags")]
+pub fn size_port(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32) -> u32 {
+    in_wrapper_frame(ctx, &[ebx, ecx, edx], 0x4584e5, |ctx| {
+        let f = OPEN_FILE.get(ctx);
+        stdio::fseek(ctx, f, 0, 2);
+        let f = OPEN_FILE.get(ctx);
+        let size = stdio::ftell(ctx, f);
+        let f = OPEN_FILE.get(ctx);
+        stdio::fseek(ctx, f, 0, 0);
+        size
+    })
+}
+
 /// Guest `0x458461`: reads `n` bytes from the open file into `buf` ([`read`]), leaving the
 /// original's stack residue (its saved EBX and ECX and the return address of its call).
 #[port(
