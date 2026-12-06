@@ -696,6 +696,51 @@ mod tests {
         }
     }
 
+    /// Acceptance test for the DirectPlay callbacks (`docs/HYBRID.md` §2). The native port of
+    /// `enum_sessions` (guest `0x46ca5e`) calls `EnumSessions` through `video::com`, `Ctx::call`
+    /// and `call_guest` into the COM stub, which yields `Action::Call` to run the guest session
+    /// callback. Asserted: the port completes with no nested failure (no `Yielded`), the guest
+    /// callback ran (here a stub at `SESSION_CALLBACK` answering FALSE) and the session count (0:
+    /// no session is found on a private port, so only the DPESC_TIMEDOUT callback is made) is
+    /// stored at `out`. Today the nested call reports `Yielded` and the test fails.
+    #[test]
+    #[ignore = "P-YIELD B4: enabled when DirectPlay callbacks run in the host service"]
+    fn native_enum_sessions_runs_the_guest_callback_without_yielding() {
+        use rl_game::layout::multiplayer::{DPLAY_OBJECT, SESSION_CALLBACK};
+        const DEST: u32 = 0x404000;
+        const OUT: u32 = 0x403008;
+        const CALLED: u32 = 0x403010;
+        let _serial = crate::net::NET_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let seen2 = seen.clone();
+        let mut m = nested_machine(&[0xc3], &["ExitProcess"], move |uc| {
+            let object = crate::com::new_dplay_object(uc);
+            wr32(uc, DPLAY_OBJECT.addr, object);
+            uc.get_data_mut().com.dplay.get_or_insert_with(crate::dplay::Dp::new).net =
+                crate::net::Net::with_port(crate::net::free_port());
+            // inc dword [CALLED]; xor eax, eax; ret 0x10 (BOOL CALLBACK, four arguments)
+            let mut cb = vec![0xff, 0x05];
+            cb.extend(CALLED.to_le_bytes());
+            cb.extend([0x31, 0xc0, 0xc2, 0x10, 0x00]);
+            wr_bytes(uc, SESSION_CALLBACK, &cb);
+            wr32(uc, OUT, 0xffff_ffff);
+            let esp = reg(uc, RegisterX86::ESP);
+            {
+                let mut b = crate::native::UcBackend { uc, touched: false };
+                let mut ctx = rl_game::port::Ctx::new(&mut b, esp);
+                rl_game::multiplayer::enum_sessions(&mut ctx, DEST, OUT);
+            }
+            let failure = uc.get_data_mut().nested_failure.clone();
+            *seen2.borrow_mut() = Some((failure, rd32(uc, CALLED), rd32(uc, OUT)));
+            let _ = uc.emu_stop();
+        });
+        let _ = m.step(0);
+        let (failure, called, out) = seen.borrow_mut().take().expect("the hook ran");
+        assert_eq!(failure, None, "EnumSessions from a native port must not fail the nested call");
+        assert_eq!(called, 1, "the guest session callback ran once (DPESC_TIMEDOUT)");
+        assert_eq!(out, 0, "the session count is stored");
+    }
+
     /// The outer `step` slice can expire while a nested callee runs (only possible in tests: the
     /// game runs `step(0)`). A bare nested `emu_start` then returns Ok in the middle of the
     /// callee; `call_guest` reports it.
