@@ -1873,9 +1873,9 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48d5fd,crt,156,0x48d5fd-0x48d699,52,15,2,0x48cfeb 0x48d1c6 0x48d33d 0x48d377 0x48d74b 0x48e694,,0,,"eax, esi, edi",0,eax,,0x522234,0x522234,,todo,,,,
 0x48d699,crt,36,0x48d699-0x48d6bd,12,2,2,0x48d7f4,,0,,-,0,eax,,0x522234,0x522234 0x522238,,ported,P3-HL-S10,crt_free_single_head,crt::heap::free_single_head,difftest passes (9 fixtures); lockstep coverage not run
 0x48d6bd,crt,65,0x48d6bd-0x48d6fe,23,0,0,,,0,,eax -> eax,0,,no-known-caller,0x499054 0x522234 0x522238,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
-0x48d6fe,crt,77,0x48d6fe-0x48d74b,21,2,5,0x48d78d,,0,,eax -> eax,0,,,0x522234 0x522238,,,wip,P3-050,,,
+0x48d6fe,crt,77,0x48d6fe-0x48d74b,21,2,5,0x48d78d,,0,,eax -> eax,0,,,0x522234 0x522238,,,ported,P3-050,crt_heap_lookup_name,crt::heap::lookup_name,"Looks a name up in the table at 0x522234 via name_matches; returns base 0x522238 plus entry offset, or 0."
 0x48d74b,crt,66,0x48d74b-0x48d78d,21,1,1,0x48d4c0,,0,,-,0,eax,,0x4955ce 0x522234,0x522238,,todo,,,,
-0x48d78d,crt,103,0x48d78d-0x48d7f4,47,1,1,0x48ff83,,0,,"eax, edx -> eax",0,edx,,0x4955db,,,todo,,,,
+0x48d78d,crt,103,0x48d78d-0x48d7f4,47,1,1,0x48ff83,,0,,"eax, edx -> eax",0,edx,,0x4955db,,,ported,P3-050,crt_heap_name_matches,crt::heap::name_matches,strstr of the name plus the fixed suffix string inside a key string.
 0x48d7f4,crt,142,0x48d7f4-0x48d882,28,1,12,0x4900ea,0x48d803:ptr=0x4990e8=0x48e7cc 0x48d876:ptr=0x4990f0=0x48e7cc,0,,eax,0,eax,,0x4990bc 0x4990c0 0x4990c4 0x4990e8 0x4990f0 0x52223c,0x4990c4 0x52223c 0x52225c,,verified,P3-CRT-heap,crt_free,crt::heap::free,"free: finds the owning miniheap (last-freed one first), frees there, updates the rovers"
 0x48d890,crt,49,0x48d890-0x48d8c1,32,1,1,0x48d8c7,,0,,"eax, edx, ecx",0,eax edx ecx,,,,,ported,P3-CRT,crt_fill,crt::string::fill,"memset core: bytes to alignment, dwords, tail"
 0x48d8c7,crt,108,0x48d8c7-0x48d933,57,0,1,,,0,,"eax, edx, ecx -> eax",0,ecx,,,,,ported,P3-CRT,crt_fill_dwords,crt::string::fill_dwords,stores count dwords of a fill value
@@ -1966,7 +1966,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x48ff48,crt,2,0x48ff48-0x48ff4a,11,0,0,,,0,,-> eax,0,edi ebp,no-known-caller stack-untracked,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x48ff4a,crt,53,0x48ff4a-0x48ff7f,28,22,1,0x4914c8,,1,,eax -> eax,0,edi ebp,stack-untracked,,,,verified,P3-CRT-x87,crt_sqrt_checked,crt::x87::sqrt_checked,"ftst ST(0): sqrt in place, AL=0; below 0 or NaN: math error for kind AL, AL=1"
 0x48ff7f,crt,4,0x48ff7f-0x48ff83,9,0,0,,,0,,-> eax,0,,no-known-caller,,,,todo,,,,
-0x48ff83,crt,190,0x48ff83-0x490041,105,0,1,,,0,,"eax, edx -> eax",0,edx,,,,,todo,,,,
+0x48ff83,crt,190,0x48ff83-0x490041,105,0,1,,,0,,"eax, edx -> eax",0,edx,,,,,ported,P3-050,crt_string_strstr,crt::string::strstr,"strstr: first occurrence of needle in haystack, or 0; empty needle returns haystack."
 0x490042,crt,163,0x490042-0x4900e5,56,0,1,,,0,,"eax, edx, ebx, ecx -> eax",0,edx ebx,,,,,verified,P3-CRT-heap,crt_heap_mem_alloc,crt::heap::mem_alloc,"allocates in one miniheap (ebx), first fit from its rover; splits when 12+ bytes remain"
 0x4900ea,crt,272,0x4900e5-0x4901f5,99,0,1,,,0,,"eax, edx, ebx",0,eax edx,,,,,verified,P3-CRT-heap,crt_heap_mem_free,crt::heap::mem_free,"frees a block in one miniheap (ebx): merges with free neighbours, keeps the free list in address order"
 0x4901f5,crt,18,0x4901f5-0x490207,8,6,2,0x49042a,,0,,"-> eax, esi, edi",0,,,0x4955e0,,,todo,,,,

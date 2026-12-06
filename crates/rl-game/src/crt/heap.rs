@@ -340,6 +340,36 @@ pub fn free_single_head(ctx: &mut Ctx) {
     }
 }
 
+/// Guest `0x48d78d`: searches the string `key` for `name` followed by the fixed suffix string at
+/// `0x4955db`; returns the match address or 0.
+#[port(0x48d78d, abi = "eax=key:u32, edx=name:u32 -> eax", check = 0x5a87_10e8, clobbers = "edx, eflags")]
+pub fn name_matches(ctx: &mut Ctx, key: u32, name: u32) -> u32 {
+    let mut needle = super::string::cstr(ctx, name);
+    needle.extend(super::string::cstr(ctx, 0x0049_55db));
+    super::string::find(ctx, key, &needle)
+}
+
+/// Guest `0x48d6fe`: looks `name` up in the table at `0x522234` (pairs of offset, name offset,
+/// ended by an offset of -1). Each entry's name is tested by the guest routine `0x48d78d`; the
+/// first match returns the base at `0x522238` plus the entry's offset. Returns 0 when either
+/// word is 0 or nothing matches.
+#[port(0x48d6fe, abi = "eax=name:u32 -> eax", check = 0x74a7_83bc, clobbers = "eflags")]
+pub fn lookup_name(ctx: &mut Ctx, name: u32) -> u32 {
+    let table = ctx.rd32(SINGLE_HEAD);
+    if table == 0 || ctx.rd32(SINGLE_HEAD_TAIL) == 0 {
+        return 0;
+    }
+    let mut entry = table;
+    while ctx.rd32(entry) != 0xffff_ffff {
+        let key = ctx.rd32(SINGLE_HEAD).wrapping_add(ctx.rd32(entry.wrapping_add(4)));
+        if name_matches(ctx, key, name) != 0 {
+            return ctx.rd32(SINGLE_HEAD_TAIL).wrapping_add(ctx.rd32(entry));
+        }
+        entry = entry.wrapping_add(8);
+    }
+    0
+}
+
 #[port(0x48d7f4, abi = "eax=ptr:u32", check = 0xabdf_8ab6, clobbers = "eax, eflags")]
 pub fn free(ctx: &mut Ctx, ptr: u32) {
     if ptr == 0 {

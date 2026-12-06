@@ -32,6 +32,40 @@ pub fn atoi(ctx: &mut Ctx, s: u32) -> u32 {
     if sign == b'-' { v.wrapping_neg() } else { v }
 }
 
+/// The NUL-terminated string at guest address `p`, without the terminator.
+pub(crate) fn cstr(ctx: &Ctx, p: u32) -> Vec<u8> {
+    let mut v = Vec::new();
+    let mut a = p;
+    loop {
+        let c = ctx.rd8(a);
+        if c == 0 {
+            return v;
+        }
+        v.push(c);
+        a = a.wrapping_add(1);
+    }
+}
+
+/// First occurrence of `needle` in the string at `hay`: its address, or 0. An empty needle
+/// matches at `hay`; the terminator itself is never matched.
+pub(crate) fn find(ctx: &Ctx, hay: u32, needle: &[u8]) -> u32 {
+    if needle.is_empty() {
+        return hay;
+    }
+    let text = cstr(ctx, hay);
+    match text.windows(needle.len()).position(|w| w == needle) {
+        Some(i) => hay.wrapping_add(i as u32),
+        None => 0,
+    }
+}
+
+/// Guest `0x48ff83`: `strstr` (haystack in EAX, needle in EDX).
+#[port(0x48ff83, abi = "eax=hay:u32, edx=needle:u32 -> eax", check = 0xc7cb_e52e, clobbers = "edx, eflags")]
+pub fn strstr(ctx: &mut Ctx, hay: u32, needle: u32) -> u32 {
+    let n = cstr(ctx, needle);
+    find(ctx, hay, &n)
+}
+
 /// Guest `0x48d4c0`: `strcmp`, reading four bytes at a time (it may read past the end of a
 /// string, within the last word). Returns 0, 1 or -1.
 #[port(0x48d4c0, abi = "eax=a:u32, edx=b:u32 -> eax", check = 0xafda_5720, clobbers = "edx, eflags")]
