@@ -1,0 +1,32 @@
+# Mission 1: the P3-045 functions no other scenario reaches. Units are spawned first (`dbg:spawn`) so the
+# unit mood drift (0x447b2f) walks real units; it is called with the first unit indices and small values.
+# Alternate progress (0x41cec4) takes a building index.
+args --skip-intro
+ticks 1300
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+1000t:dbg:spawn 4 13 13
+1001t:dbg:spawn 6 14 13
+1002t:dbg:spawn 7 13 14
+1003t:dbg:spawn 4 15 15
+1010t:dbg:call 447b2f 0
+1011t:dbg:call 447b2f 1
+1012t:dbg:call 447b2f 2
+1013t:dbg:call 447b2f 3
+1014t:dbg:call 41cec4 0
+1015t:dbg:call 41cec4 1
+1016t:dbg:call 41cec4 2
+1017t:dbg:call 41cec4 3
+1024t:dbg:call 447b2f 4
+1025t:dbg:call 447b2f 5
+1026t:dbg:call 447b2f 6
+1027t:dbg:call 447b2f 7
+1028t:dbg:call 4637e0 0
+1029t:dbg:call 4637e0 1
+1030t:dbg:call 469baf 0
+1031t:dbg:call 42c868 0
+1032t:dbg:call 42c868 1
