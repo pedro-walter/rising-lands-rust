@@ -117,6 +117,9 @@ fn apply_hit_body(ctx: &mut Ctx, victim: u16, event: u8, attacker: u16, weapon: 
     if event == 1 && matches!(ctx.rd8(ra + 1), 0..=0xa | 0x19) {
         // The original compares the experience bits plus 10 with 10, which always passes: every
         // kill promotes (the other branch is never taken).
+        // PIN: this always-true experience check is kept on purpose (exact behaviour). Review it
+        // with the owner when the game-rule decisions come up (after the game is validated on the
+        // ported code, as the owner asked); a fix goes behind a `Fix::` id in docs/FIXES.md.
         let xp = ctx.rd8(ra + 0xaf);
         ctx.wr8(ra + 0xaf, xp & 0xe0);
         super::lifecycle::set_rank(ctx, attacker, (xp >> 5).wrapping_add(1));
