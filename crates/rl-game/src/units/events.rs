@@ -55,7 +55,7 @@ pub fn sound_for_unit(ctx: &mut Ctx, slot: u16, code: u16, flag: u32) {
     start_unit_sound(ctx, (code as u32) << 8, u, flag & 0xff, volume, 4);
 }
 
-fn clear_selection(ctx: &mut Ctx) {
+pub(crate) fn clear_selection(ctx: &mut Ctx) {
     SELECTION_FLAG_A.set(ctx, 0);
     SELECTION_VALUE.set(ctx, 0);
     SELECTION_FLAG_B.set(ctx, 0);
@@ -64,7 +64,7 @@ fn clear_selection(ctx: &mut Ctx) {
 
 /// Whether a unit of type `kind` counts for the leader's check of `0x4438d8`: all types but 3,
 /// 0xb to 0x11 and 0x19.
-fn counts_as_follower(kind: u8) -> bool {
+pub(crate) fn counts_as_follower(kind: u8) -> bool {
     !matches!(kind, 3 | 0xb..=0x11 | 0x19)
 }
 

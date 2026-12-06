@@ -19,6 +19,7 @@ mod exchange;
 mod flow;
 mod panel;
 mod screen;
+mod wants;
 
 #[cfg(test)]
 mod tests;

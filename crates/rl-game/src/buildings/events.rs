@@ -64,7 +64,7 @@ pub fn change_sound(ctx: &mut Ctx, id: u16, kind: u16, ebx: u32) {
 /// Whether the group list at `b` + 0xc of building `id` holds what lets it count as occupied:
 /// for a type 0x15 a unit of an ordinary type, for a type 2 the same or else one unit of type 9,
 /// for the others one unit of type 9. `words` is how many words the caller had pushed.
-fn occupied(ctx: &mut Ctx, b: u32, kind: u8, words: u32) -> bool {
+pub(crate) fn occupied(ctx: &mut Ctx, b: u32, kind: u8, words: u32) -> bool {
     let list = b.wrapping_add(0xc);
     ctx.with_stack(4 * (words + 1), |ctx, _| {
         if kind == 0x15 {
