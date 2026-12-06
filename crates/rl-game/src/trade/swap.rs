@@ -1,13 +1,15 @@
 //! Ending a barter between two clans (P3-047): the units each side owes are taken and the
 //! wanted ones made up.
 
-use super::exchange::nth_unit_of_kind;
+use super::exchange::{cannot_afford, give_units_a, give_units_b, nth_unit_of_kind, take_units_a, take_units_b};
 use super::flow::take_offers;
 use super::wants::fill_wants;
+use super::{reset_pair, settle};
 use crate::buildings::spawn::spawn_at_clan_building;
 use crate::buildings::table_addr;
+use crate::diplomacy::nudge_attitude;
 use crate::groups;
-use crate::layout::trade::{OFFER_UNITS, PARTNER, SELF_ONLY, SWAP_FLAG, WANT_UNITS};
+use crate::layout::trade::{OFFER_UNITS, PARTNER, SELF_ONLY, SWAP_FLAG, TAKEN_UNITS_B, TRADE_VALUE, WANT_UNITS};
 use crate::layout::units::LIST_OWNER;
 use crate::players;
 use crate::port::{Ctx, Mem, port};
@@ -85,4 +87,54 @@ pub fn settle_unit(ctx: &mut Ctx, a: u8, kind: u8) -> u8 {
         }
     }
     result
+}
+
+/// Guest `0x466533`: tries to complete the barter of `clan`. The list of the clan in the table
+/// of buildings is reset to 6 slots, each of the 0x1a unit kinds is settled ([`settle_unit`])
+/// and the stock checked ([`cannot_afford`]); only when nothing was missing does it go on. The
+/// partner is the clan itself when it trades alone, else its [`PARTNER`]. A non-zero value in
+/// [`TRADE_VALUE`] moves the attitude between the two sides by a fifth of it; the holding lists
+/// are cleared, the units taken from each side and given to the other, both stock deals settled
+/// ([`settle`]), both slots reset and message 0x25b pushed. When the partner is not the clan
+/// itself, the side played ([`LIST_OWNER`]) stands in for the clan.
+#[port(0x466533, abi = "eax=clan:u8", check = 0xc608_6db5, clobbers = "eax, eflags")]
+pub fn accept(ctx: &mut Ctx, clan: u8) {
+    let list = table_addr(ctx, 8, clan);
+    groups::reset(ctx, list, 6);
+    let mut ok = true;
+    for kind in 0..0x1au8 {
+        if settle_unit(ctx, clan, kind) != 0 {
+            ok = false;
+        }
+    }
+    if cannot_afford(ctx, clan) & 0xff != 0 {
+        ok = false;
+    }
+    if !ok {
+        return;
+    }
+    let c = clan as u32;
+    let p = if SELF_ONLY.get(ctx, c) == 1 { clan } else { PARTNER.get(ctx, c) };
+    // Branch of a clan that is its own partner: it acts for itself; otherwise the side played does.
+    let me = if p == clan { clan } else { LIST_OWNER.get(ctx) };
+    let value = TRADE_VALUE.get(ctx);
+    if value != 0 {
+        let partner = PARTNER.get(ctx, c);
+        nudge_attitude(ctx, partner as u32, me as u32, (value as i32) / 5);
+    }
+    for i in 0..8u32 {
+        ctx.wr16(TRADE_VALUE.addr + i * 2, 0xffff);
+        ctx.wr16(TAKEN_UNITS_B + i * 2, 0xffff);
+    }
+    take_units_a(ctx, me);
+    take_units_b(ctx, PARTNER.get(ctx, c));
+    give_units_b(ctx, me);
+    give_units_a(ctx, PARTNER.get(ctx, c));
+    let partner = PARTNER.get(ctx, c);
+    settle(ctx, me, partner);
+    let partner = PARTNER.get(ctx, c);
+    settle(ctx, partner, LIST_OWNER.get(ctx));
+    let partner = PARTNER.get(ctx, c);
+    reset_pair(ctx, me, partner);
+    crate::messages::push(ctx, 0x21, 0x25b);
 }

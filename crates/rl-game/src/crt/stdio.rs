@@ -729,6 +729,26 @@ pub fn close_and_release(ctx: &mut Ctx, f: u32, close: u32) -> u32 {
     r
 }
 
+/// Guest `0x48c80b`: closes the stream `f` ([`close_and_release`] with the file closed) when it
+/// is in the open list ([`STREAMS`]), under the list lock. Returns the close result, or -1 when
+/// `f` is not an open stream.
+#[port(0x48c80b, abi = "eax=f:u32 -> eax", check = 0x47d4_b6d0, clobbers = "eflags")]
+pub fn fclose(ctx: &mut Ctx, f: u32) -> u32 {
+    // Two saved registers and the return address of each call.
+    ctx.with_stack(0xc, |ctx, _| {
+        call_ptr(ctx, LIST_LOCK, f);
+        let mut node = ctx.rd32(STREAMS);
+        while node != 0 && ctx.rd32(node + 4) != f {
+            node = ctx.rd32(node);
+        }
+        call_ptr(ctx, LIST_UNLOCK, node);
+        if node == 0 {
+            return NONE;
+        }
+        close_and_release(ctx, f, 1)
+    })
+}
+
 /// Guest `0x48c8d0`: closes the stream `f` (-1 when it has no flags): flushes unwritten data,
 /// puts the file position where the stream's view of it is, closes the file when `close` is
 /// non-zero, frees a `malloc` buffer and deletes a temporary file (the name built from the byte

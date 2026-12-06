@@ -859,6 +859,7 @@ pub mod orders;
 pub mod overlay;
 pub mod placement;
 pub mod reset;
+pub mod rise;
 pub mod roster;
 pub mod sites;
 pub mod spawn;

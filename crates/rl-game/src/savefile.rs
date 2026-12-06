@@ -38,6 +38,16 @@ fn in_wrapper_frame<R>(ctx: &mut Ctx, saved: &[u32], ret: u32, f: impl FnOnce(&m
     ctx.with_stack(4 * (saved.len() as u32 + 1), |ctx, _| f(ctx))
 }
 
+/// Guest `0x458420`: opens the file `path` with `mode` ([`stdio::fopen_plain`]) as the open
+/// file. AL is 1 when it opened; the rest of EAX is the handle. Leaves the original's stack
+/// residue like [`read_port`].
+#[port(0x458420, abi = "eax=path:u32, edx=mode:u32 -> eax", check = 0xad33_5c4a, clobbers = "edx, eflags")]
+pub fn open_port(ctx: &mut Ctx, path: u32, mode: u32) -> u32 {
+    let f = in_wrapper_frame(ctx, &[], 0x458425, |ctx| stdio::fopen_plain(ctx, path, mode));
+    OPEN_FILE.set(ctx, f);
+    (f & !0xff) | (f != 0) as u32
+}
+
 /// Guest `0x45848b`: `fseek` on the open file to `offset` from the start (`whence` 0), the current
 /// position (1) or the end (2). Leaves the original's stack residue like [`read_port`].
 #[port(
