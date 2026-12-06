@@ -43,6 +43,10 @@ pub const NOVA_COSTS: Array<u16> = Array::new(0x495bf4, 2);
 /// compared squared by `0x424123`).
 pub const TURRET_RANGE_BUILDINGS: Global<u16> = Global::new(0x495bfe);
 
+/// A clan byte `0x41c017` hands to the marker refund of a building that goes down (`0x41bb8a`);
+/// also written by `0x41effd`. Role *unverified*.
+pub const CLAN_4DFAB8: Global<u8> = Global::new(0x4dfab8);
+
 /// Base of the two-dimensional table whose address is returned by `0x41c734`.
 pub const BUILDING_TABLE_4DD6E8: u32 = 0x4dd6e8;
 

@@ -7,7 +7,7 @@
 //! ([`crate::video::com`]).
 
 use crate::layout::sound::*;
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, Mem, Regs, port};
 use crate::video::com;
 
 #[cfg(test)]
@@ -1403,6 +1403,181 @@ pub fn release_all_channels(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32) {
             }
         }
     });
+}
+
+/// [`set_entry`], called through `Ctx::call` for its stack argument.
+const SET_ENTRY: u32 = 0x48a0f4;
+
+/// Guest `0x48a218`: starts the sound `key` of `table` on the channel whose index lives at
+/// `index_ptr`, with `volume` (`ecx` is passed on to [`set_entry`], which stores it). Returns 1,
+/// or 0 when no channel could be had or the sound has no entry.
+///
+/// * No channel yet (index -1): takes one off the channel stack, sets it up and keeps it (+0x28 the
+///   index pointer, +8 = 2).
+/// * A channel and volume 0 (for a sound whose word +4 is not 0x100): releases it.
+/// * The channel already plays the same key and table: only its volume changes
+///   ([`set_channel_volume`]).
+/// * Another sound: a channel in use as 1 is released and a new one stacked (0 when none is left);
+///   the new sound is then set up on the channel.
+#[port(
+    0x48a218,
+    abi = "eax=key:u32, edx=table:u32, ebx=index_ptr:u32, ecx=ecx:u32, stack0=volume:u32 -> eax",
+    check = 0x04d6_03d0,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn start_channel(ctx: &mut Ctx, key: u32, table: u32, index_ptr: u32, ecx: u32, volume: u32) -> u32 {
+    // Three saved registers, two dwords of locals and the return address of each call.
+    ctx.with_stack(0x18, |ctx, _| {
+        let entry = |ctx: &mut Ctx, rec: u32| {
+            let regs = Regs { eax: rec, edx: key, ebx: table, ecx, ..Regs::default() };
+            ctx.call(SET_ENTRY, regs, &[volume]).eax
+        };
+        let index = ctx.rd32(index_ptr);
+        if index == u32::MAX {
+            let top = push_channel(ctx);
+            if top == u32::MAX {
+                return 0;
+            }
+            let rec = channel(top as i32).addr;
+            if entry(ctx, rec) == 0 {
+                pop_channel(ctx);
+                return 0;
+            }
+            ctx.wr32(index_ptr, top);
+            ctx.wr32(rec.wrapping_add(0x28), index_ptr);
+            ctx.wr8(rec.wrapping_add(8), 2);
+            ctx.wr32(rec.wrapping_add(0x14), 0);
+            CHANNEL_STARTED.set(ctx, 1);
+            return 1;
+        }
+        if volume == 0 {
+            let rec = channel(index as i32).addr;
+            let sound = ctx.rd32(rec.wrapping_add(0x18));
+            if ctx.rd16(sound.wrapping_add(4)) != 0x100 {
+                release_stopped_channel(ctx, rec);
+                return 1;
+            }
+        }
+        let rec = channel(ctx.rd32(index_ptr) as i32).addr;
+        if key == ctx.rd32(rec) && table == ctx.rd32(rec.wrapping_add(4)) {
+            set_channel_volume(ctx, index_ptr, volume);
+            return 1;
+        }
+        let rec = channel(ctx.rd32(index_ptr) as i32).addr;
+        if ctx.rd8(rec.wrapping_add(8)) == 1 {
+            release_stopped_channel(ctx, rec);
+            let top = push_channel(ctx);
+            ctx.wr32(index_ptr, top);
+            if top == u32::MAX {
+                return 0;
+            }
+            CHANNEL_STARTED.set(ctx, 1);
+        }
+        let rec = channel(ctx.rd32(index_ptr) as i32).addr;
+        entry(ctx, rec);
+        let rec = channel(ctx.rd32(index_ptr) as i32).addr;
+        ctx.wr32(rec.wrapping_add(0x28), index_ptr);
+        let rec = channel(ctx.rd32(index_ptr) as i32).addr;
+        ctx.wr8(rec.wrapping_add(8), 2);
+        1
+    })
+}
+
+/// Guest `0x48aac0`: a jump to [`release_channel_at`].
+#[port(0x48aac0, abi = "eax=index_ptr:u32", check = 0xa6f0_1484, clobbers = "eax, eflags")]
+pub fn release_channel_at_jump(ctx: &mut Ctx, index_ptr: u32) {
+    release_channel_at(ctx, index_ptr);
+}
+
+/// Guest `0x48aac5`: a jump to [`release_all_channels`] (the saved registers it leaves on the
+/// stack come from its caller, hence the inputs).
+#[port(0x48aac5, abi = "ebx=ebx:u32, ecx=ecx:u32, edx=edx:u32", check = 0xdf1e_9a03, clobbers = "eax, eflags")]
+pub fn release_all_channels_jump(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32) {
+    release_all_channels(ctx, ebx, ecx, edx);
+}
+
+/// Guest `0x48aacf`: a jump to [`set_channel_volume`].
+#[port(0x48aacf, abi = "eax=index_ptr:u32, edx=volume:u32", check = 0x3a17_5894, clobbers = "eax, edx, eflags")]
+pub fn set_channel_volume_jump(ctx: &mut Ctx, index_ptr: u32, volume: u32) {
+    set_channel_volume(ctx, index_ptr, volume);
+}
+
+/// Guest `0x48aad4`: loads the sound `rec` (+0 offset, +4 bytes, +8 channels, +9 bits, +0xa rate,
+/// +0xc kind, +0xe block size) from the sound file `file` (+8 the file, +0x10 the mode: 0 a file,
+/// 1 held in memory at +0x14) into a new DirectSound buffer. Kind 0 is raw data; kind 4 is IMA
+/// ADPCM, decoded into a buffer four times the bytes. Returns the buffer, or 0 (no buffer, or an
+/// unknown kind).
+#[port(0x48aad4, abi = "eax=rec:u32, edx=file:u32 -> eax", check = 0x48ab_bde9, clobbers = "edx, eflags")]
+pub fn load_entry(ctx: &mut Ctx, rec: u32, file: u32) -> u32 {
+    // Five saved registers and the return address of each call.
+    ctx.with_stack(0x18, |ctx, _| {
+        let at = |off: u32| rec.wrapping_add(off);
+        let handle = ctx.rd32(file.wrapping_add(8));
+        let in_memory = ctx.rd32(file.wrapping_add(0x10)) == 1;
+        if ctx.rd32(file.wrapping_add(0x10)) == 0 {
+            llseek(ctx, handle, 0, 0);
+        }
+        let bytes = ctx.rd32(at(4));
+        let channels = ctx.rd8(at(8)) as u32;
+        let bits = ctx.rd8(at(9)) as u32;
+        let rate = ctx.rd16(at(0xa)) as u32;
+        match ctx.rd8(at(0xc)) {
+            0 => {
+                let buf = create_buffer(ctx, channels, rate, bits, bytes);
+                if buf == 0 {
+                    return 0;
+                }
+                if in_memory {
+                    let src = ctx.rd32(file.wrapping_add(0x14)).wrapping_add(ctx.rd32(rec));
+                    fill_buffer(ctx, buf, src, ctx.rd32(at(4)));
+                } else {
+                    seek_start(ctx, handle, ctx.rd32(rec));
+                    read_into_buffer(ctx, buf, handle, ctx.rd32(at(4)));
+                }
+                buf
+            }
+            4 => {
+                let buf = create_buffer(ctx, channels, rate, bits, bytes << 2);
+                if buf == 0 {
+                    return 0;
+                }
+                let src = if in_memory {
+                    ctx.rd32(file.wrapping_add(0x14)).wrapping_add(ctx.rd32(rec))
+                } else {
+                    seek_start(ctx, handle, ctx.rd32(rec));
+                    read_scratch(ctx, handle, ctx.rd32(at(4)))
+                };
+                let (n, block) = (ctx.rd32(at(4)), ctx.rd16(at(0xe)) as u32);
+                let channels = ctx.rd8(at(8)) as u32;
+                // The channel count is pushed.
+                ctx.with_stack(4, |ctx, _| decode_into_buffer(ctx, buf, src, n, block, channels));
+                buf
+            }
+            _ => 0,
+        }
+    })
+}
+
+/// Guest `0x48bdf7`: creates the DirectSound object unless there is one (returning 0 then, and on a
+/// failure), sets its cooperative level to 2 (priority) for window `hwnd` and the primary buffer
+/// to 22050 Hz, 16 bits, 2 channels ([`set_primary_format`]). Returns 1.
+#[port(0x48bdf7, abi = "eax=hwnd:u32 -> eax", check = 0x62f6_f8fd, clobbers = "eflags")]
+pub fn init_direct_sound(ctx: &mut Ctx, hwnd: u32) -> u32 {
+    // Four saved registers and the return address of each call.
+    ctx.with_stack(0x10, |ctx, _| {
+        if DIRECT_SOUND.get(ctx) != 0 {
+            return 0;
+        }
+        DIRECT_SOUND_STATE.set(ctx, 0);
+        ctx.call(DIRECT_SOUND_CREATE, Regs::default(), &[0, DIRECT_SOUND.addr, 0]);
+        let ds = DIRECT_SOUND.get(ctx);
+        if ds == 0 {
+            return 0;
+        }
+        com(ctx, ds, SLOT_SET_COOPERATIVE_LEVEL, &[hwnd, 2]);
+        ctx.with_stack(4, |ctx, _| set_primary_format(ctx, 2, 0x5622, 4, 0x10));
+        1
+    })
 }
 
 /// The byte that says the sound system is set up, the banks it opened, and the second bank

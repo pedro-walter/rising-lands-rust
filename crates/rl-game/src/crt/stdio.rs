@@ -14,7 +14,7 @@
 use crate::port::{Ctx, Mem, Regs, port};
 
 use super::heap::malloc;
-use super::io::{errno_from_os, is_device, lseek};
+use super::io::{errno_from_os, is_device, lseek, tell};
 use super::string::tolower;
 
 /// Guest function pointers the runtime keeps in globals.
@@ -376,6 +376,84 @@ pub fn seek_in_buffer(ctx: &mut Ctx, n: u32, s: u32) -> u32 {
     ctx.wr32(s + CNT, 0);
     ctx.wr32(s + PTR, base);
     1
+}
+
+/// Guest `0x48cda2`: `fseek(stream, offset, whence)` under the file's lock. A stream that has been
+/// written (flags 6) flushes first (or, with nothing unwritten, drops its buffer; a relative
+/// offset is then made absolute against the buffered bytes) and seeks the file; a read-only one
+/// first tries to stay in its buffer ([`seek_in_buffer`]) and seeks the file only when that does
+/// not do. Returns 0, or -1 (`errno` 9 for a `whence` above 2, and for a failed flush with a
+/// negative offset from the start).
+#[port(
+    0x48cda2,
+    abi = "eax=f:u32, edx=offset:u32, ebx=whence:u32 -> eax",
+    check = 0xa981_1587,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn fseek(ctx: &mut Ctx, f: u32, offset: u32, whence: u32) -> u32 {
+    // Three saved registers and the return address of each call.
+    ctx.with_stack(0x10, |ctx, _| {
+        lock(ctx, ctx.rd32(f + FILENO));
+        // The end of every path: unlock and report.
+        let done = |ctx: &mut Ctx, r: u32| {
+            unlock(ctx, ctx.rd32(f + FILENO));
+            r
+        };
+        // Seeks the file, then reports.
+        let seek = |ctx: &mut Ctx, off: u32| {
+            let r = lseek(ctx, ctx.rd32(f + FILENO), off, whence);
+            done(ctx, if r == NONE { NONE } else { 0 })
+        };
+        let flags = ctx.rd8(f + FLAGS);
+        if flags & 6 != 0 {
+            let mut off = offset;
+            if ctx.rd8(f + FLAGS2) & 0x10 != 0 {
+                if flush(ctx, f) != 0 {
+                    if whence == 0 && (offset as i32) < 0 {
+                        set_errno(ctx, 9);
+                    }
+                    return done(ctx, NONE);
+                }
+            } else {
+                if whence == 1 {
+                    off = off.wrapping_sub(ctx.rd32(f + CNT));
+                }
+                let base = ctx.rd32(f + BASE);
+                ctx.wr32(f + CNT, 0);
+                ctx.wr32(f + PTR, base);
+            }
+            and8(ctx, f + FLAGS, 0xeb);
+            return seek(ctx, off);
+        }
+        match whence {
+            0 => {
+                let pos = tell(ctx, ctx.rd32(f + FILENO));
+                let n = offset.wrapping_sub(pos.wrapping_sub(ctx.rd32(f + CNT)));
+                if seek_in_buffer(ctx, n, f) == 0 {
+                    return done(ctx, 0);
+                }
+                seek(ctx, offset)
+            }
+            1 => {
+                let cnt = ctx.rd32(f + CNT);
+                if seek_in_buffer(ctx, offset, f) == 0 {
+                    return done(ctx, 0);
+                }
+                seek(ctx, offset.wrapping_sub(cnt))
+            }
+            2 => {
+                and8(ctx, f + FLAGS, 0xef);
+                let base = ctx.rd32(f + BASE);
+                ctx.wr32(f + PTR, base);
+                ctx.wr32(f + CNT, 0);
+                seek(ctx, offset)
+            }
+            _ => {
+                set_errno(ctx, 9);
+                done(ctx, NONE)
+            }
+        }
+    })
 }
 
 /// Guest `0x48ce96`: `fgets(buf, n, stream)`: reads up to `n - 1` bytes, ending after a newline,

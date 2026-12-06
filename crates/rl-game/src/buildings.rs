@@ -850,6 +850,7 @@ pub mod construction;
 pub mod draw;
 pub mod eject;
 pub mod founding;
+pub mod lifecycle;
 pub mod orders;
 pub mod overlay;
 pub mod placement;

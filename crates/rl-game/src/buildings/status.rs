@@ -11,7 +11,7 @@ use crate::port::{Ctx, Mem, port};
 /// Sets the fill level of `clan`'s storages from the 16-bit `sum` of food and stone above the
 /// theft floor: `sum / count * 7 / capacity`, the low byte kept (a zero capacity is a divide
 /// error in the original, a panic here).
-fn set_fill(ctx: &mut Ctx, clan: u8, sum: u16) {
+pub(crate) fn set_fill(ctx: &mut Ctx, clan: u8, sum: u16) {
     let s = Storage::at(clan as u32);
     let per_store = sum / s.count(ctx);
     let level = (per_store as u32 * 7) as i32 / s.capacity(ctx) as i32;

@@ -448,3 +448,6 @@ addr,size,name,type,notes,source,refs
 0x50d5b4,1000,zones_b,100 x 10 bytes,"second zone table: +0 u8 200 (unset), +1 0xff, +2 u16 0xffff, +4/+5 0xff, +6 u16 0xffff, +8 0; loaded by 0x47c24d",P3-038,
 0x50d99c,4,zones_b_counter,u32,"dword after zones_b, cleared by 0x47c24d",P3-038,
 0x514904,4,task_in_use,u32,tasks handed out by 0x47d7ec (raised each time),P3-038,
+0x4dfab8,1,clan_4dfab8,u8,clan byte given to the marker refund of a storage that goes down (0x41c017); also written by 0x41effd (unverified),P3-043,
+0x521f84,4,sound_channel_started,u32,set to 1 when a channel is started or restarted (0x48a218) (unverified),P3-043,
+0x522224,4,direct_sound_state,u32,cleared before DirectSoundCreate (0x48bdf7) (unverified),P3-043,

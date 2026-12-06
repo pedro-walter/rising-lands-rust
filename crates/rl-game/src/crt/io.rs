@@ -8,7 +8,7 @@
 
 use crate::port::{Ctx, Mem, Regs, port};
 
-use super::string::stricmp;
+use super::string::{digit_char, stricmp};
 
 /// Returns the current thread's error record (`0x48e7c7` here).
 const ERR_RECORD_FN: u32 = 0x0049_90cc;
@@ -51,6 +51,14 @@ const MAIN_WINDOW: u32 = 0x004e_27e8;
 const GLOBAL_BLOCKS: u32 = 0x0052_2230;
 const NULL_CAPTION: u32 = 0x0049_5532;
 const FREE_FAILED_CAPTION: u32 = 0x0049_553d;
+
+/// The `GetCurrentProcessId` import thunk (the runtime's wrapper at `0x48ea8e` saves `ecx` and
+/// `edx` around it, two words of stack).
+const PROCESS_ID: u32 = 0x0049_39b2;
+/// Console hook of file reads (null in this build).
+const CONSOLE_READ: u32 = 0x0049_9350;
+/// [`sopen`].
+const SOPEN: u32 = 0x0048_d00f;
 
 const NONE: u32 = 0xffff_ffff;
 const ENOMEM: u32 = 5;
@@ -369,6 +377,145 @@ pub fn close_os(ctx: &mut Ctx, fd: u32) -> u32 {
     }
     set_fd_flags(ctx, fd, 0);
     0
+}
+
+/// Guest `0x48cfeb`: `open(path, mode, pmode)`: [`sopen`] with the default share mode (0). The
+/// permissions argument is passed on from the caller's stack.
+#[port(
+    0x48cfeb,
+    abi = "edi=edi:u32, stack0=path:u32, stack1=mode:u32, stack2=pmode:u32 -> eax",
+    pop = 0,
+    check = 0x4037_2cba,
+    clobbers = "eflags"
+)]
+pub fn open(ctx: &mut Ctx, edi: u32, path: u32, mode: u32, pmode: u32) -> u32 {
+    // Two saved registers; `sopen` reads `pmode` from its own stack.
+    ctx.with_stack(8, |ctx, _| ctx.call(SOPEN, Regs { edi, ..Regs::default() }, &[path, mode, 0, pmode]).eax)
+}
+
+/// Guest `0x48c86b`: writes the name `t` + the low 16 bits of the process id as four hex digits +
+/// `_` + the low byte of `n` as two hex digits + `.tmp` to `buf`; returns `buf` (in EDX).
+#[port(0x48c86b, abi = "eax=buf:u32, edx=n:u32 -> edx", check = 0x21e4_6938, clobbers = "eax, eflags")]
+pub fn temp_name(ctx: &mut Ctx, buf: u32, n: u32) -> u32 {
+    // Four saved registers and the return address of each call.
+    ctx.with_stack(0x14, |ctx, _| {
+        let mut pid = ctx.with_stack(8, |ctx, _| ctx.call(PROCESS_ID, Regs::default(), &[]).eax);
+        ctx.wr8(buf, b't');
+        let mut at = buf.wrapping_add(4);
+        loop {
+            let c = digit_char(ctx, pid & 0xf);
+            ctx.wr8(at, c as u8);
+            at = at.wrapping_sub(1);
+            pid >>= 4;
+            if at == buf {
+                break;
+            }
+        }
+        ctx.wr8(buf.wrapping_add(5), b'_');
+        let c = digit_char(ctx, ((n as i32) >> 4) as u32 & 0xf);
+        ctx.wr8(buf.wrapping_add(6), c as u8);
+        let c = digit_char(ctx, n & 0xf);
+        for (i, b) in b".tmp\0".iter().enumerate() {
+            ctx.wr8(buf.wrapping_add(8 + i as u32), *b);
+        }
+        ctx.wr8(buf.wrapping_add(7), c as u8);
+        buf
+    })
+}
+
+/// Guest `0x48d1c6`: `read(fd, buf, n)` with text-mode translation, under the file's lock. Returns
+/// the bytes stored, or -1 (`errno` 4 for a closed file, 6 for one not open for reading), or the
+/// error of a failed read. A console hook, when set and claiming the file, reads instead. A binary
+/// file (flag 0x40) returns what one read gave. A text file drops every carriage return and ends
+/// at a Ctrl-Z (the file position is put just after it); it reads on until `n` bytes are kept,
+/// the file ends or (a device, flag 0x2000) one read is done.
+#[port(0x48d1c6, abi = "eax=fd:u32, edx=buf:u32, ebx=n:u32 -> eax", check = 0x7464_001d, clobbers = "edx, ebx, eflags")]
+pub fn read(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
+    // Four saved registers, 0x10 bytes of locals, the pushed file number and the return address
+    // of each call.
+    ctx.with_stack(0x28, |ctx, _| {
+        let h = os_handle(ctx, fd);
+        let flags = super::stdio::fd_flags(ctx, fd);
+        if flags == 0 {
+            set_errno(ctx, EBADF);
+            return NONE;
+        }
+        lock(ctx, fd);
+        if flags & 1 == 0 {
+            set_errno(ctx, 6);
+            unlock(ctx, fd);
+            return NONE;
+        }
+        // The console hook: the file it claims, and the number it reads into `dst`.
+        let console = |ctx: &mut Ctx, dst: u32, left: u32| -> Option<u32> {
+            let hook = ctx.rd32(CONSOLE_READ);
+            if hook == 0 {
+                return None;
+            }
+            let find = ctx.rd32(CONSOLE_FIND);
+            let c = ctx.call(find, Regs { eax: fd, edx: flags, ebx: left, ..Regs::default() }, &[]).eax;
+            if c == 0 {
+                return None;
+            }
+            Some(ctx.call(hook, Regs { eax: c, edx: dst, ebx: left, ..Regs::default() }, &[]).eax)
+        };
+        if flags & 0x40 != 0 {
+            let got = match console(ctx, buf, n) {
+                Some(got) => got,
+                None => {
+                    let (r, data) = ctx.host().win32.read_file(h, n);
+                    if r == 0 {
+                        unlock(ctx, fd);
+                        return errno_from_os(ctx);
+                    }
+                    ctx.host_wr_bytes(buf, &data);
+                    data.len() as u32
+                }
+            };
+            unlock(ctx, fd);
+            return got;
+        }
+        let (mut left, mut dst, mut total) = (n, buf, 0u32);
+        loop {
+            let data = match console(ctx, dst, left) {
+                Some(got) => (0..got).map(|i| ctx.rd8(dst.wrapping_add(i))).collect::<Vec<u8>>(),
+                None => {
+                    let (r, data) = ctx.host().win32.read_file(h, left);
+                    if r == 0 {
+                        unlock(ctx, fd);
+                        return errno_from_os(ctx);
+                    }
+                    ctx.host_wr_bytes(dst, &data);
+                    data
+                }
+            };
+            if data.is_empty() {
+                break;
+            }
+            let got = data.len() as u32;
+            let mut kept = 0u32;
+            for (i, &c) in data.iter().enumerate() {
+                if c == 0x1a {
+                    let back = (i as u32).wrapping_sub(got).wrapping_add(1);
+                    lseek(ctx, fd, back, 1);
+                    unlock(ctx, fd);
+                    return total;
+                }
+                if c != 0xd {
+                    total = total.wrapping_add(1);
+                    ctx.wr8(dst.wrapping_add(kept), c);
+                    kept += 1;
+                }
+            }
+            left = left.wrapping_sub(kept);
+            dst = dst.wrapping_add(kept);
+            if flags & 0x2000 != 0 || left == 0 {
+                break;
+            }
+        }
+        unlock(ctx, fd);
+        total
+    })
 }
 
 /// Guest `0x48d00f`: `sopen(path, mode, share, pmode)`: opens or creates `path` with the

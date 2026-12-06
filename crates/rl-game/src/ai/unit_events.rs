@@ -3,7 +3,7 @@
 //! target). Roles are *unverified*.
 
 use super::planner::{nearest_building, zone_add_target};
-use super::{tasks, zones};
+use super::{attack, control, planner, tasks, zones};
 use crate::layout::ai::AiClan;
 use crate::layout::units::{UNITS_PTR, Unit};
 use crate::port::{Ctx, Mem, port};
@@ -198,4 +198,164 @@ pub fn squad_target_unit_copy(ctx: &mut Ctx, unit: u32, target: u32) {
 #[port(0x489c36, abi = "eax=unit:u32, edx=building:u32", check = 0x4a4e_1c4f, clobbers = "eax, edx, eflags")]
 pub fn squad_target_building(ctx: &mut Ctx, unit: u32, building: u32) {
     squad_target(ctx, unit, building | 0x8000);
+}
+
+/// The table (indexed by the word at +0x16 of a squad) of pointers to a squad's reaction rules,
+/// 12 bytes each, ended by a first byte of 0xff.
+const REACTION_TABLES: u32 = 0x498b38;
+
+/// Reads the value a reaction rule names: `width` bytes (1, 2 or 4; 0 or another width gives 0)
+/// at `offset` into unit record `unit`. A zero `offset` or `width` names nothing (`None`).
+fn rule_value(ctx: &Ctx, unit: u32, offset: u16, width: u8) -> Option<u32> {
+    if offset == 0 || width == 0 {
+        return None;
+    }
+    let at = (offset as u32).wrapping_add(unit);
+    Some(match width {
+        1 => ctx.rd8(at) as u32,
+        2 => ctx.rd16(at) as u32,
+        4 => ctx.rd32(at),
+        _ => 0,
+    })
+}
+
+/// Guest `0x483ed7`: when the state (+2) or the byte at +0x89 of unit `slot` differs from what was
+/// last seen (+0x10a, +0x10b), records them and, for a unit of a clan below 4 run by the computer
+/// (controller 2) that belongs to a squad with a pending mask (+0x1c) and a rule table, goes
+/// through the rules of the squad's table (12 bytes each): a rule matches the unit's type, state
+/// and (unless 0xff) the byte at +0x89. A match sets bit `rule[4]` in a mask and may fetch a value
+/// (width `rule[5]` at offset `rule[6..8]`) and a building id (`rule[9]` at `rule[10..12]`), and
+/// names a unit event (`rule[3]`) and a building event (`rule[8]`). With a nonzero mask the squad's
+/// pending mask is cleared, its task (+8) is reset with the fetched value when the old mask
+/// shares a bit with the new one (else -1), and the two events are raised unless 0 or 0xff. The
+/// building id is a stack local that the original leaves uninitialised when no rule names one.
+#[port(0x483ed7, abi = "eax=slot:u16", check = 0x1062_8143, clobbers = "eax, eflags")]
+pub fn unit_state_changed(ctx: &mut Ctx, slot: u16) {
+    // Five saved registers, six dwords of locals, the pushed slot and the return address of each
+    // call; `locals` is the pushed slot, the locals follow it.
+    ctx.with_stack(0x34, |ctx, base| {
+        let locals = base + 4;
+        let unit = UNITS_PTR.get(ctx).wrapping_add((slot as u32).wrapping_mul(Unit::STRIDE));
+        if ctx.rd8(unit + 2) == ctx.rd8(unit + 0x10a) && ctx.rd8(unit + 0x89) == ctx.rd8(unit + 0x10b) {
+            return;
+        }
+        let v = ctx.rd8(unit + 2);
+        ctx.wr8(unit + 0x10a, v);
+        let v = ctx.rd8(unit + 0x89);
+        ctx.wr8(unit + 0x10b, v);
+        if ctx.rd8(unit) >= 4 {
+            return;
+        }
+        let owner = ctx.rd8(unit) as u32;
+        if players::controller_reg(ctx, owner) & 0xff != 2 {
+            return;
+        }
+        let squad_index = ctx.rd32(unit + UNIT_SQUAD);
+        if squad_index == u32::MAX {
+            return;
+        }
+        let squad = squad_index.wrapping_shl(5).wrapping_add(SQUADS);
+        if squad == 0 {
+            return;
+        }
+        let pending = ctx.rd32(squad + 0x1c);
+        if pending == 0 {
+            return;
+        }
+        let table = ctx.rd16(squad + 0x16) as u32;
+        if table == 0xffff {
+            return;
+        }
+        let mut rule = ctx.rd32(REACTION_TABLES.wrapping_add(table * 4));
+        if rule == 0 {
+            return;
+        }
+        let mut value = 1u32;
+        let mut mask = 0u32;
+        let (mut unit_event, mut building_event_kind, mut building_id) = (None, None, None);
+        while ctx.rd8(rule) != 0xff {
+            let kind_ok = ctx.rd8(rule) == ctx.rd8(unit + 1) && ctx.rd8(rule + 1) == ctx.rd8(unit + 2);
+            let r2 = ctx.rd8(rule + 2);
+            if kind_ok && (r2 == 0xff || r2 == ctx.rd8(unit + 0x89)) {
+                mask |= 1u32 << (ctx.rd8(rule + 4) & 31);
+                if let Some(v) = rule_value(ctx, unit, ctx.rd16(rule + 6), ctx.rd8(rule + 5)) {
+                    value = v;
+                }
+                unit_event = Some(ctx.rd8(rule + 3));
+                building_event_kind = Some(ctx.rd8(rule + 8));
+                if let Some(v) = rule_value(ctx, unit, ctx.rd16(rule + 0xa), ctx.rd8(rule + 9)) {
+                    building_id = Some(v);
+                }
+            }
+            rule = rule.wrapping_add(0xc);
+        }
+        if mask == 0 {
+            return;
+        }
+        let squad_index =
+            ctx.rd32(UNITS_PTR.get(ctx).wrapping_add((slot as u32).wrapping_mul(Unit::STRIDE)) + UNIT_SQUAD);
+        let squad = squad_index.wrapping_shl(5).wrapping_add(SQUADS);
+        if squad == 0 {
+            return;
+        }
+        // Read before the calls, as the original does: the uninitialised local.
+        let building_id = building_id.unwrap_or_else(|| ctx.rd32(locals + 8));
+        ctx.wr32(squad + 0x1c, 0);
+        let task = ctx.rd32(squad + 8);
+        if task != u32::MAX {
+            let v = if pending & mask != 0 { value } else { u32::MAX };
+            tasks::reset(ctx, task, v);
+        }
+        if let Some(e) = unit_event.filter(|&e| e != 0 && e != 0xff) {
+            planner::unit_event(ctx, slot, e, 0);
+        }
+        if let Some(e) = building_event_kind.filter(|&e| e != 0 && e != 0xff) {
+            building_event(ctx, building_id as u16, e, 0);
+        }
+    });
+}
+
+/// Guest `0x489ca2`: for unit `slot` with a squad record: when the squad has a zone (+0xc), a unit
+/// whose byte +0xb7 is 3 (building target, id +0xb8 with bit 15 set) or 1 (unit target) is taken
+/// out of the zone ([`control::zone_remove_target`]); the zone is then searched for another
+/// target ([`attack::attack_for_zone`]), and when there is none (0xffff, as it is when the squad
+/// has no zone) the unit is sent to its tile at +0x7c and its +0xb8 is set to 0xffff. Returns what
+/// is left in EAX: the unit record without a squad, else the result of the search when it found a
+/// target, else the unit table. No known caller.
+#[port(0x489ca2, abi = "eax=slot:u32 -> eax", check = 0x8e53_0489, clobbers = "edx, eflags")]
+pub fn unit_retarget(ctx: &mut Ctx, slot: u32) -> u32 {
+    // Three saved registers and the return address of each call.
+    ctx.with_stack(0x10, |ctx, _| {
+        let unit = UNITS_PTR.get(ctx).wrapping_add(slot.wrapping_mul(Unit::STRIDE));
+        let squad = ctx.rd32(unit + UNIT_SQUAD).wrapping_shl(5).wrapping_add(SQUADS);
+        if squad == 0 {
+            return unit;
+        }
+        let found = if ctx.rd32(squad + 0xc) == u32::MAX {
+            0xffff
+        } else {
+            let kind = ctx.rd8(unit + 0xb7);
+            if kind == 3 || kind == 1 {
+                let mut id = ctx.rd16(unit + 0xb8) as u32;
+                if kind == 3 {
+                    id |= 0x8000;
+                }
+                let owner = ctx.rd8(unit) as u32;
+                let zone = ctx.rd32(squad + 0xc);
+                control::zone_remove_target(ctx, owner, zone, id);
+            }
+            let zone = ctx.rd32(squad + 0xc);
+            attack::attack_for_zone(ctx, slot, zone) & 0xffff
+        };
+        if found != 0xffff {
+            return found;
+        }
+        let table = UNITS_PTR.get(ctx);
+        let rec = slot.wrapping_mul(Unit::STRIDE);
+        let tile = ctx.rd16(table.wrapping_add(rec).wrapping_add(0x7c));
+        crate::units::orders::send_to(ctx, slot as u16, tile);
+        let table = UNITS_PTR.get(ctx);
+        ctx.wr16(table.wrapping_add(rec).wrapping_add(0xb8), 0xffff);
+        table
+    })
 }

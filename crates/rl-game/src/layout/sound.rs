@@ -59,6 +59,15 @@ pub const VARIANT_COUNTER: Global<u32> = Global::new(0x5221bc);
 
 /// The `IDirectSound` object.
 pub const DIRECT_SOUND: Global<u32> = Global::new(0x522228);
+/// A dword cleared before `DirectSoundCreate` (`0x48bdf7`). Role *unverified*.
+pub const DIRECT_SOUND_STATE: Global<u32> = Global::new(0x522224);
+/// The `DirectSoundCreate` import thunk.
+pub const DIRECT_SOUND_CREATE: u32 = 0x493a00;
+/// `IDirectSound::SetCooperativeLevel`.
+pub const SLOT_SET_COOPERATIVE_LEVEL: u32 = 0x18;
+/// The dword after the channel records, set to 1 when a channel was started or restarted
+/// (`0x48a218`). Role *unverified*.
+pub const CHANNEL_STARTED: Global<u32> = Global::new(0x521f84);
 
 /// IMA ADPCM tables: the index change per nibble (16 `i16`) and the step per index (89 `i16`).
 /// The decoders read them as the high word of the dword two bytes before.
