@@ -15,7 +15,7 @@ use crate::port::{Ctx, Mem, Regs, port};
 
 use super::heap::{free, malloc};
 use super::io::{close_os, errno_from_os, is_device, lseek, tell, temp_name};
-use super::string::tolower;
+use super::string::{memset, tolower};
 
 /// Guest function pointers the runtime keeps in globals.
 const LOCK: u32 = 0x0049_90d0;
@@ -625,8 +625,67 @@ pub fn open_stream(ctx: &mut Ctx, path: u32, mode_char: u8, flags: u32, share: u
     f
 }
 
-/// Guest `0x48e94e`: takes a stream record from the free list or the table (not ported).
-const NEW_STREAM: u32 = 0x0048_e94e;
+/// First and end of the table of static stream records (0x1a bytes each).
+const STATIC_STREAMS: u32 = 0x0049_9114;
+const STATIC_STREAMS_END: u32 = 0x0049_931c;
+
+/// Guest `0x48e94e`: takes a stream record under the stream-list lock: from the free list
+/// ([`FREE_STREAMS`]; its flags keep bits 0x4003 and gain 3), else the first static record whose
+/// two low flag bits are clear (with a `malloc`ed 8-byte list node), else a `malloc`ed 0x22-byte
+/// block (node and record, flags 0x4003). The record is zeroed (0x1a bytes), given its flags, and
+/// its node put at the head of the open list ([`STREAMS`]). Returns the record, or 0 with `errno`
+/// 5 when `malloc` fails.
+#[port(0x48e94e, abi = "-> eax", check = 0xcd64_a93e, clobbers = "eflags")]
+pub fn new_stream(ctx: &mut Ctx) -> u32 {
+    // Five saved registers and the return address of each call.
+    ctx.with_stack(0x18, |ctx, _| {
+        call_ptr(ctx, LIST_LOCK, 0);
+        let node;
+        let rec;
+        let flags;
+        let free = ctx.rd32(FREE_STREAMS);
+        if free != 0 {
+            node = free;
+            rec = ctx.rd32(node + 4);
+            flags = (ctx.rd32(rec + FLAGS) & 0x4003) | 3;
+            let next = ctx.rd32(node);
+            ctx.wr32(FREE_STREAMS, next);
+        } else {
+            let mut found = None;
+            let mut r = STATIC_STREAMS;
+            while r < STATIC_STREAMS_END {
+                if ctx.rd8(r + FLAGS) & 3 == 0 {
+                    found = Some(r);
+                    break;
+                }
+                r += 0x1a;
+            }
+            let (n, r, fl) = match found {
+                Some(r) => (malloc(ctx, 8), r, 3),
+                None => {
+                    let n = malloc(ctx, 0x22);
+                    (n, n.wrapping_add(8), 0x4003)
+                }
+            };
+            if n == 0 {
+                set_errno(ctx, 5);
+                call_ptr(ctx, LIST_UNLOCK, 5);
+                return 0;
+            }
+            node = n;
+            rec = r;
+            flags = fl;
+        }
+        memset(ctx, rec, 0, 0x1a);
+        ctx.wr32(rec + FLAGS, flags);
+        ctx.wr32(node + 4, rec);
+        let head = ctx.rd32(STREAMS);
+        ctx.wr32(STREAMS, node);
+        ctx.wr32(node, head);
+        call_ptr(ctx, LIST_UNLOCK, rec);
+        rec
+    })
+}
 
 /// Guest `0x48c6e6`: the core of `fopen`: parses the mode string `mode` ([`fopen_mode`]; 0 when it
 /// is not valid), takes a stream record (0 when there is none) and opens `path` on it
@@ -644,7 +703,7 @@ pub fn fopen_core(ctx: &mut Ctx, path: u32, mode: u32, share: u32) -> u32 {
         if flags == 0 {
             return 0;
         }
-        let f = ctx.call(NEW_STREAM, Regs::default(), &[]).eax;
+        let f = new_stream(ctx);
         if f == 0 {
             return 0;
         }
