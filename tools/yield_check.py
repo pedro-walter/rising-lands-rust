@@ -14,7 +14,9 @@ DirectPlayEnumerate, see crates/rl-hybrid/src/win32.rs). The inventory's `import
 names; `#N` tokens are DPLAYX ordinals.
 
 Limits: `indirect` call sites are not followed, so a clean result is a lower bound. The report counts
-them. Functions listed in KNOWN_REACHES are known and accepted for now; `--check` exits 1 on anything
+them. DirectPlay COM vtable calls are indirect and invisible to the walk, so the known ones are listed by
+hand in VTABLE_YIELDS (address -> reason) and treated as direct yield roots; they are reported as NEW
+unless also in KNOWN_REACHES (they are not). Functions listed in KNOWN_REACHES are known and accepted for now; `--check` exits 1 on anything
 else, so it can be used as a gate.
 """
 import csv
@@ -32,6 +34,12 @@ KNOWN_REACHES = {
     "0x46006c": "window_create_main calls CreateWindowExA; window-procedure callbacks yield, not reached in replays",
 }
 
+# Functions whose indirect (vtable) call reaches a yielding DPLAYX callback. Treated as yield roots.
+VTABLE_YIELDS = {
+    "0x46ca5e": "enum_sessions calls IDirectPlay::EnumSessions through the COM vtable",
+    "0x46cc70": "create_local_player calls IDirectPlay::EnumPlayers through the COM vtable",
+}
+
 NATIVE = {"ported", "verified"}
 
 
@@ -44,7 +52,10 @@ def load(path):
 
 
 def direct_yield(row):
-    return sorted(t for t in row["imports"].split() if t in YIELDING_IMPORTS)
+    hits = sorted(t for t in row["imports"].split() if t in YIELDING_IMPORTS)
+    if row["addr"].lower() in VTABLE_YIELDS:
+        hits.append("vtable:" + VTABLE_YIELDS[row["addr"].lower()])
+    return hits
 
 
 def path_to_yield(rows, start):
