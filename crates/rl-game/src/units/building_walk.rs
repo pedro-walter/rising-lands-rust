@@ -10,7 +10,7 @@ use crate::port::{Ctx, Mem, port};
 use crate::{buildings, diplomacy, lists, rng, sound};
 
 /// Both fractional offsets (+0x86 and +0x87) are zero.
-fn at_rest(ctx: &Ctx, r: u32) -> bool {
+pub(super) fn at_rest(ctx: &Ctx, r: u32) -> bool {
     ctx.rd8(r + 0x86) == 0 && ctx.rd8(r + 0x87) == 0
 }
 
@@ -21,7 +21,7 @@ fn wall_kind(kind: u8) -> bool {
 
 /// Starts the sound `code` (the high byte of the key's low word) for unit `r` when it has none
 /// running and its tile is audible.
-fn tile_sound(ctx: &mut Ctx, slot: u16, r: u32, code: u32) {
+pub(super) fn tile_sound(ctx: &mut Ctx, slot: u16, r: u32, code: u32) {
     let owner = LIST_OWNER.get(ctx);
     if tiles::plane_low5_clear(ctx, ctx.rd16(r + 8) as u32, owner) & 0xff == 0 {
         return;
@@ -30,7 +30,8 @@ fn tile_sound(ctx: &mut Ctx, slot: u16, r: u32, code: u32) {
     ctx.wr8(r + 0xf9, 0);
     if ctx.rd32(r + 0x104) == 0xffff_ffff {
         let key = (ctx.rd8(r + 1) as u32) << 16 | code;
-        sound::start_in_bank(ctx, 0x50, key, r + 0x104, 0, loudness);
+        // The loudness is pushed as the stack argument.
+        ctx.with_stack(4, |ctx, _| sound::start_in_bank(ctx, 0x50, key, r + 0x104, 0, loudness));
     }
 }
 
@@ -344,6 +345,142 @@ fn builder_done(ctx: &mut Ctx, slot: u16, r: u32) {
     let back = ctx.rd16(r + 0x7c);
     set_tile_7e_and_deselect(ctx, slot, back);
     ctx.wr8(r + 0x88, 0);
+}
+
+/// Guest `0x44b5f5`: a unit of type 6 (tends another unit, +0xc0) or 7 (works on a building, +0xc0)
+/// at its work site. Phase 0 in state 0xf: a type 6 unit follows its patient's tile; next to the
+/// target (and at rest) it starts phase 1 facing the patient's tile or the building's centre,
+/// else it runs [`order_step`]. Phase 1: turns to its heading, then advances its frame (type 6
+/// units draw a random number first while +0xa4 is 2) and finishes when the building is complete
+/// (and has no alternate progress) or the patient has half its maximum (+8 of the stats record)
+/// or more; otherwise the counter (+0x8b) runs down and at 0 with +0xa4 equal to 2 it starts an
+/// effect ahead, raises the patient's value (+0x9a, by 2, capped) or advances the building, and
+/// may start the sound 0x25. Finishing frees the unit (sound 0x15 first, state 7).
+#[port(0x44b5f5, abi = "eax=slot:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn tend_step(ctx: &mut Ctx, slot: u16) {
+    // Six saved registers and one local.
+    ctx.with_stack(0x1c, |ctx, local| tend_body(ctx, slot, local));
+}
+
+fn tend_body(ctx: &mut Ctx, slot: u16, local: u32) {
+    let r = rec(ctx, slot);
+    let kind = ctx.rd8(r + 1);
+    match ctx.rd8(r + 0x89) {
+        0 => tend_start(ctx, slot, r, kind, local),
+        1 => tend_work(ctx, slot, r, kind),
+        _ => {}
+    }
+}
+
+fn tend_start(ctx: &mut Ctx, slot: u16, r: u32, kind: u8, local: u32) {
+    if ctx.rd8(r + 2) != 0xf {
+        return;
+    }
+    if kind == 6 {
+        let tile = ctx.rd16(rec(ctx, ctx.rd16(r + 0xc0)) + 8);
+        if tile != ctx.rd16(r + 0x7e) {
+            ctx.wr16(r + 0x7e, tile);
+            deselect_if_selected(ctx, slot);
+            ctx.wr8(r + 0x88, 0);
+        }
+    }
+    let ready = at_rest(ctx, r)
+        && (kind != 7
+            || buildings::area::touches_footprint(ctx, ctx.rd16(r + 0xc0), ctx.rd16(r + 8) as u32) & 0xff != 0)
+        && (kind != 6 || super::ops::touches_footprint_reg(ctx, slot, ctx.rd16(r + 0xc0)) & 0xff != 0);
+    if !ready {
+        order_step(ctx, slot);
+        return;
+    }
+    ctx.wr8(r + 0x89, 1);
+    ctx.wr8(r + 0x8b, 0x32);
+    // Other types read the stale word of the local.
+    if kind == 6 {
+        let tile = ctx.rd16(rec(ctx, ctx.rd16(r + 0xc0)) + 0x7c);
+        ctx.wr16(local, tile);
+    } else if kind == 7 {
+        let centre = buildings::area::occupied_centre(ctx, ctx.rd16(r + 0xc0)) as u16;
+        ctx.wr16(local, centre);
+    }
+    let goal = ctx.rd16(local);
+    let dir = tiles::direction(ctx, ctx.rd16(r + 8), goal);
+    ctx.wr8(r + 0x90, dir);
+}
+
+fn tend_work(ctx: &mut Ctx, slot: u16, r: u32, kind: u8) {
+    if ctx.rd8(r + 0x90) != ctx.rd8(r + 0x91) {
+        super::state::turn_step_16(ctx, slot);
+        return;
+    }
+    if kind == 6 {
+        let tile = ctx.rd16(rec(ctx, ctx.rd16(r + 0xc0)) + 8);
+        if tile != ctx.rd16(r + 0x7e) {
+            ctx.wr16(r + 0x7e, tile);
+            deselect_if_selected(ctx, slot);
+            ctx.wr8(r + 0x88, 0);
+            ctx.wr8(r + 0x89, 0);
+            return;
+        }
+    }
+    if ctx.rd8(r + 0xa4) != 2 || rng::rand(ctx).is_multiple_of(5) {
+        super::ops::advance_frame_b(ctx, slot);
+    }
+    let done = match kind {
+        7 => {
+            buildings::is_complete_reg(ctx, ctx.rd16(r + 0xc0)) & 0xff != 0
+                && buildings::alternate_progress_reg(ctx, ctx.rd16(r + 0xc0)) as u16 == 0
+        }
+        6 => {
+            let patient = rec(ctx, ctx.rd16(r + 0xc0));
+            let limit = UnitStats::at(ctx.rd8(patient + 1) as u32).unknown_8(ctx);
+            (limit / 2) as u32 <= ctx.rd16(patient + 0x9a) as u32
+        }
+        _ => true,
+    };
+    if done {
+        tend_finish(ctx, slot, r);
+        return;
+    }
+    let n = ctx.rd8(r + 0x8b);
+    if n != 0 {
+        ctx.wr8(r + 0x8b, n - 1);
+    }
+    if ctx.rd8(r + 0x8b) == 0 && ctx.rd8(r + 0xa4) == 2 {
+        let ahead = tiles::step(ctx, ctx.rd16(r + 8) as u32, ctx.rd8(r + 0x91));
+        let code = if rng::rand(ctx) & 1 == 0 { 0xf } else { 0x10 };
+        effect(ctx, code, ahead as u16, 0, [0; 5]);
+        if kind == 6 {
+            let patient = rec(ctx, ctx.rd16(r + 0xc0));
+            let value = ctx.rd16(patient + 0x9a).wrapping_add(2);
+            ctx.wr16(patient + 0x9a, value);
+            let limit = UnitStats::at(ctx.rd8(patient + 1) as u32).unknown_8(ctx);
+            if limit < value {
+                ctx.wr16(patient + 0x9a, limit);
+            }
+        } else if kind == 7 {
+            if buildings::alternate_progress_reg(ctx, ctx.rd16(r + 0xc0)) as u16 != 0 {
+                buildings::events::lower_alternate_progress(ctx, ctx.rd16(r + 0xc0));
+            } else {
+                buildings::events::advance_construction(ctx, ctx.rd16(r + 0xc0) as u32);
+            }
+        }
+        ctx.wr8(r + 0x8b, 0x14);
+    }
+    if LIST_OWNER.get(ctx) == ctx.rd8(r) {
+        tile_sound(ctx, slot, r, 0x2500);
+    }
+}
+
+fn tend_finish(ctx: &mut Ctx, slot: u16, r: u32) {
+    if LIST_OWNER.get(ctx) == ctx.rd8(r) {
+        sound::release_channel_at_jump(ctx, r + 0x104);
+        tile_sound(ctx, slot, r, 0x1500);
+    }
+    ctx.wr8(r + 0xbe, 0xff);
+    ctx.wr16(r + 0xb2, 0xffff);
+    set_state_and_deselect(ctx, slot, r, 7);
+    let back = ctx.rd16(r + 0x7c);
+    set_tile_7e_and_deselect(ctx, slot, back);
 }
 
 /// Advances the animation of unit `slot` by one tick: types 0 to 0xf and 0x12 to 0x19 count the

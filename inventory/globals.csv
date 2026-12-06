@@ -74,6 +74,8 @@ addr,size,name,type,notes,source,refs
 0x522000,,sound_bank_p,struct,unit sounds bank (P),re/EMULATION.md,r=3 w=1
 0x497168,2,map_width,u16,map width in tiles,P3-002,
 0x49716a,2,map_height,u16,map height in tiles,P3-002,
+0x49716e,2,damage_weapon_1e,u16,damage of attack kind 0x1e (low byte read by 0x4502f0); source unverified,P3-058,
+0x49716c,2,damage_weapon_1d,u16,damage of attack kind 0x1d (low byte read by 0x4502f0); source unverified,P3-058,
 0x507d70,4,map_tile_images_ptr,ptr,"-> u16 per tile (terrain image index), tile = y<<8|x",P3-002,
 0x507d74,4,map_tile_class_ptr,ptr,"-> byte per tile (terrain class, 0xfd special)",P3-002,
 0x507da8,4,map_tile_flags_ptr,ptr,-> flag byte per tile,P3-002,

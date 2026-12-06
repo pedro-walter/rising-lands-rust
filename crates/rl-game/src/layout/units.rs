@@ -146,6 +146,13 @@ pub const UNIT_STATS_NAME: u32 = 0xc;
 /// `BONUSCAPITAINE` of the INI section `DIVERS` (read by `0x44188b`).
 pub const CAPTAIN_BONUS: Global<u16> = Global::new(0x4965ac);
 
+/// The damage of the attack kind 0x1d (the low byte of the word at `0x49716c`; the INI source is
+/// *unverified*), read by `0x4502f0`.
+pub const DAMAGE_WEAPON_1D: Global<u8> = Global::new(0x49716c);
+
+/// The damage of the attack kind 0x1e (the low byte of the word at `0x49716e`; *unverified*).
+pub const DAMAGE_WEAPON_1E: Global<u8> = Global::new(0x49716e);
+
 /// Units alive that are not the human player's. `docs/re/OBJECTIVES.md`.
 pub const OTHER_UNITS_ALIVE: Global<u16> = Global::new(0x4e1a38);
 

@@ -33,11 +33,12 @@ fn ring_search(ctx: &mut Ctx, start: u16, dest: u16, facing: u8) -> Option<u16> 
         return Some(dest);
     }
     let width = MAP_WIDTH.get(ctx) as i32;
-    let height = MAP_HEIGHT.get(ctx) as i32;
     let (dx, dy) = ((dest & 0xff) as i32, (dest >> 8) as i32);
-    if dx >= width || dy >= height {
+    // The height is only read when the column is inside the map.
+    if dx >= width || dy >= MAP_HEIGHT.get(ctx) as i32 {
         return None;
     }
+    let height = MAP_HEIGHT.get(ctx) as i32;
     let (sx, sy) = ((start & 0xff) as i32, (start >> 8) as i32);
     let stand = |ctx: &mut Ctx, pos: u16| can_stand_with(ctx, pos as u32, facing, false);
     for r in 1..MAX_RADIUS {
