@@ -1,0 +1,50 @@
+# Mission 1: unit groups under a leader. Units spawned on free tiles (`dbg:spawn`), then the group action
+# (0x4438d8) called on each unit index with both possible mode registers (ebx and edx), so the mode 1 path
+# (a group unit put on a free tile, the leader may be released) and the mode 2 path (markers lifted) run.
+# Unit indices are the first spawned units; other indices are reached by the same calls with no unit.
+args --skip-intro
+ticks 1300
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+1000t:dbg:spawn 4 13 13
+1001t:dbg:spawn 6 14 13
+1002t:dbg:spawn 7 13 14
+1003t:dbg:spawn 4 15 15
+1004t:dbg:spawn 6 16 15
+1005t:dbg:spawn 7 12 16
+1006t:dbg:call 4438d8 0 0 1
+1007t:dbg:call 4438d8 0 1 0
+1008t:dbg:call 4438d8 0 0 2
+1009t:dbg:call 4438d8 0 2 0
+1010t:dbg:call 4438d8 1 0 1
+1011t:dbg:call 4438d8 1 1 0
+1012t:dbg:call 4438d8 1 0 2
+1013t:dbg:call 4438d8 1 2 0
+1014t:dbg:call 4438d8 2 0 1
+1015t:dbg:call 4438d8 2 1 0
+1016t:dbg:call 4438d8 2 0 2
+1017t:dbg:call 4438d8 2 2 0
+1018t:dbg:call 4438d8 3 0 1
+1019t:dbg:call 4438d8 3 1 0
+1020t:dbg:call 4438d8 3 0 2
+1021t:dbg:call 4438d8 3 2 0
+1022t:dbg:call 4438d8 4 0 1
+1023t:dbg:call 4438d8 4 1 0
+1024t:dbg:call 4438d8 4 0 2
+1025t:dbg:call 4438d8 4 2 0
+1026t:dbg:call 4438d8 5 0 1
+1027t:dbg:call 4438d8 5 1 0
+1028t:dbg:call 4438d8 5 0 2
+1029t:dbg:call 4438d8 5 2 0
+1030t:dbg:call 4438d8 6 0 1
+1031t:dbg:call 4438d8 6 1 0
+1032t:dbg:call 4438d8 6 0 2
+1033t:dbg:call 4438d8 6 2 0
+1034t:dbg:call 4438d8 7 0 1
+1035t:dbg:call 4438d8 7 1 0
+1036t:dbg:call 4438d8 7 0 2
+1037t:dbg:call 4438d8 7 2 0
