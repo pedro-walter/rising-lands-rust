@@ -929,3 +929,100 @@ pub fn load_scroll_text(ctx: &mut Ctx, n: u8) {
 pub fn load_ai_script_default(ctx: &mut Ctx) -> u32 {
     ai::saveload::load_script(ctx, 0x494f28, 1)
 }
+
+/// The texts copied into the file-name buffer (`0x496498`) and the directory buffer (`0x4e1820`).
+const OPEN_NAME_INIT: u32 = 0x4947bc;
+const OPEN_DIR_INIT: u32 = 0x4947bd;
+/// File-name buffer, dialog title, directory buffer, the open-dialog record and the dword holding
+/// its instance handle.
+const OPEN_NAME_BUF: u32 = 0x496498;
+const OPEN_TITLE: u32 = 0x496598;
+const OPEN_DIR_BUF: u32 = 0x4e1820;
+const OPEN_DIALOG: u32 = 0x4e17d4;
+const OPEN_INSTANCE: u32 = 0x4e17d0;
+/// Texts the dialog record points at: initial directory, filter, default extension, error text.
+const OPEN_INIT_DIR: u32 = 0x4947be;
+const OPEN_FILTER: u32 = 0x4947c4;
+const OPEN_DEF_EXT: u32 = 0x4947d8;
+const OPEN_ERROR_TEXT: u32 = 0x4947de;
+/// The `GetOpenFileNameA` import thunk, and the import slots of the other imports used here.
+const GET_OPEN_FILE_NAME: u32 = 0x493a2a;
+const IAT_OPEN_FILE: u32 = 0x5231e0;
+const IAT_LCLOSE: u32 = 0x5231f0;
+const IAT_MESSAGE_BOX: u32 = 0x5232b0;
+const IAT_SET_FOCUS: u32 = 0x5232cc;
+const IAT_SHOW_WINDOW: u32 = 0x5232d4;
+
+/// Calls the import whose address is stored in the import slot `slot`; its result.
+fn call_import(ctx: &mut Ctx, slot: u32, stack: &[u32]) -> u32 {
+    let target = ctx.rd32(slot);
+    ctx.call(target, crate::port::Regs::default(), stack).eax
+}
+
+/// Restores and focuses the game window; `SetFocus`'s result.
+fn restore_window(ctx: &mut Ctx) -> u32 {
+    let window = crate::layout::sound::MAIN_WINDOW.get(ctx);
+    call_import(ctx, IAT_SHOW_WINDOW, &[window, 9]);
+    let window = crate::layout::sound::MAIN_WINDOW.get(ctx);
+    call_import(ctx, IAT_SET_FOCUS, &[window])
+}
+
+/// Guest `0x4408c8`: the debug "open map" command: minimises the game window, shows the file
+/// open dialog (starting in the current directory), and when a file is chosen and opens, loads it
+/// with [`load_map_file`] and restores the directory. The window is restored and focused in every
+/// case. Returns the low byte 1 when a map was loaded, 0 otherwise (the rest is `SetFocus`'s
+/// result).
+#[port(0x4408c8, abi = "-> eax", check = 0x46ac_1f3c, clobbers = "eflags")]
+pub fn open_map_dialog(ctx: &mut Ctx) -> u32 {
+    use crate::layout::sound::MAIN_WINDOW;
+    // Six saved registers and 0x184 bytes of locals: the current-directory buffer (0xfa bytes)
+    // at the bottom and an `OFSTRUCT` at +0xfc.
+    ctx.with_stack(0x18 + 0x184, |ctx, local| {
+        let window = MAIN_WINDOW.get(ctx);
+        call_import(ctx, IAT_SHOW_WINDOW, &[window, 6]);
+        let window = MAIN_WINDOW.get(ctx);
+        call_import(ctx, IAT_SET_FOCUS, &[window]);
+        copy_str(ctx, OPEN_NAME_BUF, OPEN_NAME_INIT);
+        copy_str(ctx, OPEN_DIR_BUF, OPEN_DIR_INIT);
+        // The dialog record (`OPENFILENAMEA`).
+        let d = OPEN_DIALOG;
+        let window = MAIN_WINDOW.get(ctx);
+        let instance = ctx.rd32(OPEN_INSTANCE);
+        ctx.wr32(d, 0x4c);
+        ctx.wr32(d + 0x1c, OPEN_NAME_BUF);
+        ctx.wr32(d + 0x20, 0x100);
+        ctx.wr32(d + 0x28, 0x100);
+        ctx.wr32(d + 0x30, OPEN_FILTER);
+        ctx.wr32(d + 0x4, window);
+        ctx.wr32(d + 0xc, OPEN_TITLE);
+        ctx.wr32(d + 0x10, 0);
+        ctx.wr32(d + 0x14, 0);
+        ctx.wr32(d + 0x24, OPEN_DIR_BUF);
+        ctx.wr16(d + 0x38, 0);
+        ctx.wr16(d + 0x3a, 0);
+        ctx.wr32(d + 0x34, 0x1804);
+        ctx.wr32(d + 0x8, instance);
+        ctx.wr32(d + 0x40, 0);
+        ctx.wr32(d + 0x18, 1);
+        ctx.wr32(d + 0x3c, OPEN_DEF_EXT);
+        ctx.wr32(d + 0x2c, OPEN_INIT_DIR);
+        crate::crt::io::getcwd(ctx, local, 0xfa);
+        let chosen = ctx.call(GET_OPEN_FILE_NAME, crate::port::Regs::default(), &[d]).eax;
+        if chosen == 0 {
+            return restore_window(ctx) & !0xff;
+        }
+        let name = ctx.rd32(d + 0x1c);
+        let file = call_import(ctx, IAT_OPEN_FILE, &[name, local + 0xfc, 0]);
+        if file == u32::MAX {
+            let window = MAIN_WINDOW.get(ctx);
+            call_import(ctx, IAT_MESSAGE_BOX, &[window, OPEN_ERROR_TEXT, 0, 0]);
+            crate::crt::io::chdir(ctx, local);
+            return restore_window(ctx) & !0xff;
+        }
+        call_import(ctx, IAT_LCLOSE, &[file]);
+        let name = ctx.rd32(d + 0x1c);
+        load_map_file(ctx, name);
+        crate::crt::io::chdir(ctx, local);
+        (restore_window(ctx) & !0xff) | 1
+    })
+}

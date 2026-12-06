@@ -340,6 +340,68 @@ pub fn free_single_head(ctx: &mut Ctx) {
     }
 }
 
+/// The name looked up in the debug symbol table, and the address its offset is taken from.
+const DEBUG_GET_PC_NAME: u32 = 0x0049_55ce;
+const DEBUG_GET_PC_ADDR: u32 = 0x0048_ff7f;
+
+/// Guest `0x48d74b`: scans the table of (offset, name offset) pairs at the start of the block at
+/// `0x522234` up to the pair whose offset is -1, for the entry named `debugGetPC`, and stores the
+/// difference of that routine's address and the entry's offset at `0x522238` (0 when absent).
+#[port(0x48d74b, abi = "", check = 0x60b7_9f87, clobbers = "eax, eflags")]
+pub fn debug_symbols_locate(ctx: &mut Ctx) {
+    let mut entry = ctx.rd32(SINGLE_HEAD);
+    let mut delta = 0;
+    while ctx.rd32(entry) != u32::MAX {
+        let name = ctx.rd32(SINGLE_HEAD).wrapping_add(ctx.rd32(entry.wrapping_add(4)));
+        if super::string::strcmp(ctx, name, DEBUG_GET_PC_NAME) == 0 {
+            delta = DEBUG_GET_PC_ADDR.wrapping_sub(ctx.rd32(entry));
+            break;
+        }
+        entry = entry.wrapping_add(8);
+    }
+    ctx.wr32(SINGLE_HEAD_TAIL, delta);
+}
+
+/// Guest `0x48d5fd`: loads the data file `path` into the block at `0x522234` once (later calls
+/// return the block): opens it (binary), takes its size from a seek to the end, reads it whole,
+/// inverts every byte and locates the debug symbols ([`debug_symbols_locate`]). Returns the
+/// block, or 0 when the file would not open, is empty or the block could not be allocated
+/// (`edi` is passed on to `open`; `esi` is unused).
+#[port(0x48d5fd, abi = "eax=path:u32, esi=esi:u32, edi=edi:u32 -> eax", check = 0x9356_eab6, clobbers = "eflags")]
+pub fn load_single_head(ctx: &mut Ctx, path: u32, _esi: u32, edi: u32) -> u32 {
+    let head = ctx.rd32(SINGLE_HEAD);
+    if head != 0 {
+        return head;
+    }
+    let fd = super::io::open(ctx, edi, path, 0x200, 0);
+    if (fd as i32) < 0 {
+        return 0;
+    }
+    let size = super::io::lseek(ctx, fd, 0, 2);
+    if size == 0 {
+        super::stdio::close(ctx, fd);
+        return 0;
+    }
+    let block = malloc(ctx, size);
+    ctx.wr32(SINGLE_HEAD, block);
+    if block == 0 {
+        super::stdio::close(ctx, fd);
+        return 0;
+    }
+    super::io::lseek(ctx, fd, 0, 0);
+    let buf = ctx.rd32(SINGLE_HEAD);
+    super::io::read(ctx, fd, buf, size);
+    super::stdio::close(ctx, fd);
+    let buf = ctx.rd32(SINGLE_HEAD);
+    for i in 0..size {
+        let a = buf.wrapping_add(i);
+        let b = ctx.rd8(a);
+        ctx.wr8(a, b ^ 0xff);
+    }
+    debug_symbols_locate(ctx);
+    ctx.rd32(SINGLE_HEAD)
+}
+
 /// Guest `0x48d78d`: searches the string `key` for `name` followed by the fixed suffix string at
 /// `0x4955db`; returns the match address or 0.
 #[port(0x48d78d, abi = "eax=key:u32, edx=name:u32 -> eax", check = 0x5a87_10e8, clobbers = "edx, eflags")]

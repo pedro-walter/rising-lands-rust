@@ -76,3 +76,20 @@ pub fn load_zone_tables(ctx: &mut Ctx) -> u32 {
 pub fn save_clans_tail(ctx: &mut Ctx) {
     savefile::write(ctx, crate::layout::ai::AiClan::BASE.wrapping_add(0x1f0), 0x2a0);
 }
+
+/// Guest `0x47fb15`: sets the AI up with its defaults: seeds the AI generator from the clock,
+/// loads the single-head data file at `0x494f84` (a CRT call; `esi` and `edi` pass through), then
+/// loads the default AI script and, while each step returns 0, the AI hook, phase tables, phase
+/// values and zone tables. When all of them returned 0 the single-head block is freed again.
+#[port(0x47fb15, abi = "esi=esi:u32, edi=edi:u32", check = 0xbe84_6f8c, clobbers = "eax, eflags")]
+pub fn init_defaults(ctx: &mut Ctx, esi: u32, edi: u32) {
+    super::zones::rand(ctx, 0);
+    crate::crt::heap::load_single_head(ctx, 0x494f84, esi, edi);
+    if crate::savegame::load_ai_script_default(ctx) != 0 || super::always_zero(ctx) != 0 {
+        return;
+    }
+    if load_phase_tables(ctx) != 0 || super::init_phase_values(ctx) != 0 || load_zone_tables(ctx) != 0 {
+        return;
+    }
+    crate::crt::heap::free_single_head(ctx);
+}
