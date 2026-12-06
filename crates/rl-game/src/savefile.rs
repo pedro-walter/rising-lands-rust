@@ -48,6 +48,25 @@ pub fn open_port(ctx: &mut Ctx, path: u32, mode: u32) -> u32 {
     (f & !0xff) | (f != 0) as u32
 }
 
+/// Guest `0x458430`: opens the file `path` with the mode at `0x494888` and closes it again.
+/// AL is 1 when it could be opened (the rest of EAX is the close result), 0 otherwise.
+#[port(0x458430, abi = "eax=path:u32 -> eax", check = 0x5e54_71f8, clobbers = "eflags")]
+pub fn exists(ctx: &mut Ctx, path: u32) -> u32 {
+    let f = stdio::fopen_plain(ctx, path, 0x494888);
+    if f == 0 {
+        return 0;
+    }
+    (stdio::fclose(ctx, f) & !0xff) | 1
+}
+
+/// Guest `0x45844c`: closes the open file ([`OPEN_FILE`]) and clears the handle.
+#[port(0x45844c, abi = "", check = 0x092e_36d6, clobbers = "eax, eflags")]
+pub fn close_open(ctx: &mut Ctx) {
+    let f = OPEN_FILE.get(ctx);
+    stdio::fclose(ctx, f);
+    OPEN_FILE.set(ctx, 0);
+}
+
 /// Guest `0x45848b`: `fseek` on the open file to `offset` from the start (`whence` 0), the current
 /// position (1) or the end (2). Leaves the original's stack residue like [`read_port`].
 #[port(

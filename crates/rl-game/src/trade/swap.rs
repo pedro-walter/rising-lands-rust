@@ -9,10 +9,18 @@ use crate::buildings::spawn::spawn_at_clan_building;
 use crate::buildings::table_addr;
 use crate::diplomacy::nudge_attitude;
 use crate::groups;
-use crate::layout::trade::{OFFER_UNITS, PARTNER, SELF_ONLY, SWAP_FLAG, TAKEN_UNITS_B, TRADE_VALUE, WANT_UNITS};
+use crate::layout::TICK_COUNTER;
+use crate::layout::players::CONTROLLER_AI;
+use crate::layout::trade::{
+    FLAG_4E2E7C, OFFER_UNITS, PARTNER, SELF_ONLY, SWAP_FLAG, TAKEN_UNITS_B, TRADE_VALUE, WANT_UNITS, WORD_4E2940,
+};
 use crate::layout::units::LIST_OWNER;
 use crate::players;
 use crate::port::{Ctx, Mem, port};
+use rl_mem::Global;
+
+/// The second word of the trade times (`0x496f90`): the period, in ticks, of the count-up.
+const TIMES_B: Global<u16> = Global::new(0x496f92);
 
 /// Guest `0x461bea`: flips the swap flag of clan `a`; unless the flag of `b` is set or `a` is a
 /// human clan, stops. Otherwise takes the offers ([`take_offers`]), fills the wants
@@ -137,4 +145,60 @@ pub fn accept(ctx: &mut Ctx, clan: u8) {
     let partner = PARTNER.get(ctx, c);
     reset_pair(ctx, me, partner);
     crate::messages::push(ctx, 0x21, 0x25b);
+}
+
+/// `tick % period == 0`; a zero period is a divide error, as in the original.
+fn due(tick: u32, period: u32) -> bool {
+    assert!(period != 0, "divide error");
+    tick.is_multiple_of(period)
+}
+
+/// Guest `0x466e9b`: per-tick step of the barter of `clan` (its partner, or the clan itself when
+/// it trades alone). When the partner's flag is 4: every [`TIMES_B`] ticks its counter
+/// ([`WORD_4E2940`]) goes up, every 8 periods message 0x25a is pushed, and the barter is
+/// attempted for the side played ([`accept`]). Once the counter is above 0x20 the slot members
+/// of both sides are released, the pair is reset, message 0x25c is pushed, and each AI party
+/// dislikes the other (event 0xb, [`crate::diplomacy::grudge`]). With flag 5 only the attempt
+/// for `clan` is made.
+#[port(0x466e9b, abi = "eax=clan:u8", check = 0x8f94_0646, clobbers = "eax, eflags")]
+pub fn tick_step(ctx: &mut Ctx, clan: u8) {
+    let c = clan as u32;
+    let mut p = clan;
+    if SELF_ONLY.get(ctx, c) != 1 {
+        p = PARTNER.get(ctx, c);
+    }
+    let flag = FLAG_4E2E7C.get(ctx, p as u32);
+    if flag == 4 {
+        let period = TIMES_B.get(ctx) as u32;
+        let tick = TICK_COUNTER.get(ctx);
+        if due(tick, period) {
+            let v = WORD_4E2940.get(ctx, p as u32);
+            WORD_4E2940.set(ctx, p as u32, v.wrapping_add(1));
+        }
+        let tick = TICK_COUNTER.get(ctx);
+        if due(tick, (TIMES_B.get(ctx) as u32) << 3) {
+            crate::messages::push(ctx, 0x21, 0x25a);
+        }
+        let owner = LIST_OWNER.get(ctx);
+        accept(ctx, owner);
+        if WORD_4E2940.get(ctx, p as u32) > 0x20 {
+            super::release_slot_members(ctx, c);
+            let partner = PARTNER.get(ctx, c);
+            super::release_slot_members(ctx, partner as u32);
+            let partner = PARTNER.get(ctx, c);
+            reset_pair(ctx, clan, partner);
+            crate::messages::push(ctx, 0x21, 0x25c);
+            let partner = PARTNER.get(ctx, c);
+            if players::controller(ctx, partner) == CONTROLLER_AI {
+                let partner = PARTNER.get(ctx, c);
+                crate::diplomacy::grudge(ctx, partner as u32, c, 0xb);
+            }
+            if players::controller(ctx, clan) == CONTROLLER_AI {
+                let partner = PARTNER.get(ctx, c);
+                crate::diplomacy::grudge(ctx, c, partner as u32, 0xb);
+            }
+        }
+    } else if flag == 5 {
+        accept(ctx, clan);
+    }
 }

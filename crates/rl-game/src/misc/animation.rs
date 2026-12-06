@@ -329,6 +329,43 @@ pub fn load_image(ctx: &mut Ctx, file: u32, dst: u32, pal: u32) -> u32 {
     })
 }
 
+/// Guest `0x45f4f6`: opens the file `path` and loads an image from it into `dst` ([`load_image`]
+/// with the palette `pal`) when its first tag matches and the two words that follow equal the
+/// low words of `width` and `height`. Nothing happens when `dst` is 0. Returns 1 on success.
+/// The stream is closed on every path but a bad first tag (as in the original). The rest of EAX
+/// is whatever the last call left there.
+#[port(
+    0x45f4f6,
+    abi = "eax=path:u32, edx=dst:u32, ebx=width:u32, ecx=height:u32, stack0=pal:u32 -> eax",
+    check = 0x6eac_33e8,
+    clobbers = "edx, ebx, ecx, eflags"
+)]
+pub fn load_image_checked(ctx: &mut Ctx, path: u32, dst: u32, width: u32, height: u32, pal: u32) -> u32 {
+    if dst == 0 {
+        return path & !0xff;
+    }
+    // Three saved registers and the return address, then four dwords of locals: the size words
+    // at +0, the tag at +4.
+    ctx.with_stack(0x20, |ctx, buf| {
+        let f = stdio::fopen_plain(ctx, path, 0x4948d3);
+        if f == 0 {
+            return 0;
+        }
+        stdio::fread(ctx, buf.wrapping_add(4), 4, 1, f);
+        let c = string::strncmp(ctx, buf.wrapping_add(4), 0x4948c4, 4);
+        if c != 0 {
+            return c as u32 & !0xff;
+        }
+        stdio::fread(ctx, buf, 4, 1, f);
+        if width as u16 == ctx.rd16(buf) && height as u16 == ctx.rd16(buf.wrapping_add(2)) {
+            let ok = load_image(ctx, f, dst, pal) & 0xff != 0;
+            let r = stdio::fclose(ctx, f);
+            return if ok { (r & !0xff) | 1 } else { r & !0xff };
+        }
+        stdio::fclose(ctx, f) & !0xff
+    })
+}
+
 /// The drive prefix of the game's CD (a string), used to build the paths of the movies.
 const CD_DRIVE: u32 = 0x509594;
 

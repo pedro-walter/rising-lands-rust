@@ -2,8 +2,10 @@
 //! zone tables, the task pool, the squads and the per-clan state. Roles of the tables read and
 //! skipped as a whole are *unverified*.
 
+use crate::crt::{stdio, string};
 use crate::layout::ai::{CLAN_STATE_TAIL, SQUAD_HEADS, SQUAD_NEXT_FREE, TASK_LISTS};
-use crate::port::{Ctx, Mem, port};
+use crate::memory::{alloc_block_locked, free_locked};
+use crate::port::{Ctx, Mem, Regs, port};
 use crate::savefile::{read, write};
 
 const TASKS: u32 = 0x512320;
@@ -36,6 +38,115 @@ const ZONES_B_COUNTER: u32 = ZONES + 0x1388;
 
 /// Four rows of 100 words, 200 bytes a row.
 const WORD_ROWS: u32 = 0x511ffc;
+
+/// The AI script's nodes (`0x14` bytes each, up to 0x4b0) and the table of command words behind
+/// them.
+const SCRIPT_NODES: u32 = 0x514910;
+const SCRIPT_ENTRY: u32 = 0x51a720;
+/// The count of nodes left once the first four are skipped.
+const SCRIPT_NODE_COUNT: u32 = 0x514900;
+/// The table of (name, value) pairs a node's name is looked up in, ended by a null name.
+const SCRIPT_NAMES: u32 = 0x498454;
+
+/// Guest `0x47e437`: loads the AI script file `path`: a 16-byte header (tag `RULE`, the size of
+/// the string block at +8, the node count at +0xc and the entry count at +0xe), the nodes, the
+/// entry words and the string block. With `resolve` equal to 1 each node whose top bit is set
+/// has its name resolved by the guest routine `0x48d6fe`; otherwise it is looked up in the table
+/// at [`SCRIPT_NAMES`]. A name that is the placeholder is cleared. Returns 0, or an error code:
+/// `0x1a1a0001` bad sizes, `2` unknown name, `3` no memory, `4` cannot open or bad tag, `8` too
+/// many nodes.
+#[port(0x47e437, abi = "eax=path:u32, edx=resolve:u32 -> eax", check = 0xb3cb_c5b2, clobbers = "edx, eflags")]
+pub fn load_script(ctx: &mut Ctx, path: u32, resolve: u32) -> u32 {
+    // Five saved registers, 0x18 bytes of locals and the saved EDX: the header at +4.
+    ctx.with_stack(0x30, |ctx, base| {
+        let f = stdio::fopen_plain(ctx, path, 0x494f63);
+        if f == 0 {
+            return 0x1a1a_0004;
+        }
+        let head = base.wrapping_add(4);
+        if stdio::fread(ctx, head, 1, 0x10, f) != 0x10 || ctx.rd32(head) != 0x454c_5552 {
+            stdio::fclose(ctx, f);
+            return 0x1a1a_0004;
+        }
+        let count = ctx.rd16(base.wrapping_add(0x10)) as u32;
+        if count > 0x4b0 {
+            stdio::fclose(ctx, f);
+            return 0x1a1a_0008;
+        }
+        let n = stdio::fread(ctx, SCRIPT_NODES, 1, count * 0x14, f);
+        if n != count * 0x14 {
+            stdio::fclose(ctx, f);
+            return 0x1a1a_0001;
+        }
+        let entries = ctx.rd16(base.wrapping_add(0x12)) as u32;
+        if entries > 0x40 {
+            stdio::fclose(ctx, f);
+            return 0x1a1a_0001;
+        }
+        let n = stdio::fread(ctx, SCRIPT_ENTRY, 1, entries * 2, f);
+        if n != entries * 2 {
+            stdio::fclose(ctx, f);
+            return 0x1a1a_0001;
+        }
+        let size = ctx.rd32(base.wrapping_add(0xc));
+        let block = alloc_block_locked(ctx, size);
+        ctx.wr32(base.wrapping_add(0x14), block);
+        if block == 0 {
+            stdio::fclose(ctx, f);
+            return 0x1a1a_0003;
+        }
+        let n = stdio::fread(ctx, block, 1, size, f);
+        if n != ctx.rd32(base.wrapping_add(0xc)) {
+            stdio::fclose(ctx, f);
+            free_locked(ctx, block);
+            return 0x1a1a_0001;
+        }
+        stdio::fclose(ctx, f);
+        let nodes = count.wrapping_sub(4);
+        ctx.wr32(SCRIPT_NODE_COUNT, nodes);
+        let mut node = SCRIPT_NODES + 0x50;
+        let mut i = 0i32;
+        while i < nodes as i32 {
+            if ctx.rd8(node + 3) & 0x80 != 0 {
+                let name = (ctx.rd32(node) & 0x7fff_ffff).wrapping_add(block);
+                let mut rc = 0;
+                if string::strcmp(ctx, name, 0x494f4b) == 0 {
+                    ctx.wr32(node, 0);
+                } else if resolve == 1 {
+                    let v = ctx.call(0x48d6fe, Regs { eax: name, ..Regs::default() }, &[]).eax;
+                    ctx.wr32(node, v);
+                    if v == 0 {
+                        rc = 0x1a1a_0002;
+                    }
+                } else {
+                    let mut entry = SCRIPT_NAMES;
+                    rc = 0x1a1a_0002;
+                    loop {
+                        let key = ctx.rd32(entry);
+                        if key == 0 {
+                            break;
+                        }
+                        if string::strcmp(ctx, key, name) == 0 {
+                            let v = ctx.rd32(entry + 4);
+                            ctx.wr32(node, v);
+                            rc = 0;
+                            break;
+                        }
+                        entry = entry.wrapping_add(8);
+                    }
+                }
+                if rc != 0 {
+                    free_locked(ctx, block);
+                    return 0x1a1a_0002;
+                }
+            }
+            node = node.wrapping_add(0x14);
+            i += 1;
+        }
+        free_locked(ctx, block);
+        0
+    })
+}
 
 /// Guest `0x47ac30`: loads the monster wave timers after [`super::waves::load_ini`]: the number
 /// of timers, the size of a record, then each timer (its interval is scaled by 30, its
