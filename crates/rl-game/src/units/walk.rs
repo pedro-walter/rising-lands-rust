@@ -14,22 +14,22 @@ use crate::map::{scan, tiles};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::{buildings, lists, minimap, rng, sound};
 
-fn rec(ctx: &Ctx, slot: u16) -> u32 {
+pub(super) fn rec(ctx: &Ctx, slot: u16) -> u32 {
     UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE)
 }
 
 /// Whether unit `slot` is in a state other than 0 and 4.
-fn active(ctx: &Ctx, r: u32) -> bool {
+pub(super) fn active(ctx: &Ctx, r: u32) -> bool {
     !matches!(ctx.rd8(r + 2), 0 | 4)
 }
 
 /// Guest `0x46e44c` (not ported): the effect started at `tile` with kind `code`.
-fn effect(ctx: &mut Ctx, code: u32, tile: u16, ecx: u32, stack: [u32; 5]) {
+pub(super) fn effect(ctx: &mut Ctx, code: u32, tile: u16, ecx: u32, stack: [u32; 5]) {
     ctx.call(0x46e44c, Regs { eax: code, edx: tile as u32, ebx: tile as u32, ecx, ..Regs::default() }, &stack);
 }
 
 /// Sets the state of unit `slot` (when active) and drops the selection when it is that unit.
-fn set_state_and_deselect(ctx: &mut Ctx, slot: u16, r: u32, state: u8) {
+pub(super) fn set_state_and_deselect(ctx: &mut Ctx, slot: u16, r: u32, state: u8) {
     if active(ctx, r) {
         ctx.wr8(r + 2, state);
         deselect_if_selected(ctx, slot);

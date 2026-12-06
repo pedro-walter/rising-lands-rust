@@ -125,6 +125,8 @@ view! {
         cost_piece: u16 @ 0x4,
         /// Cost in rock (`COUTROCHE`).
         cost_rock: u16 @ 0x6,
+        /// Word read by the building walk of types 0xb-0x19 (role unverified).
+        unknown_8: u16 @ 0x8,
         /// `BLINDAGE` (armour); never read by the game (C01 in `docs/FIXES.md`).
         armour: u8 @ 0xb,
         /// `RAYON`.
