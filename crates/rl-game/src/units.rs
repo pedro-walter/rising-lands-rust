@@ -1,7 +1,9 @@
 //! Units (the table at [`crate::layout::units::UNITS_PTR`]).
 
+pub mod attack_step;
 pub mod building_walk;
 pub mod carrier;
+pub mod census;
 pub mod clan_agent;
 pub mod clan_stats;
 pub mod cursor;
@@ -27,6 +29,7 @@ pub mod route;
 pub mod select;
 pub mod squad_orders;
 pub mod state;
+pub mod strike;
 pub mod tables;
 pub mod targets;
 pub mod walk;

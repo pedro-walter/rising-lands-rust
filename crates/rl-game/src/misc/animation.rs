@@ -5,8 +5,8 @@
 use crate::crt::{io, stdio, string};
 use crate::memory::{alloc_block_locked, alloc_locked, free_locked};
 use crate::misc::util::lz_decompress;
-use crate::port::{Ctx, Mem, port};
-use crate::{memory, messages, sound};
+use crate::port::{Ctx, Mem, Regs, port};
+use crate::{memory, messages, sound, sprites};
 
 /// Guest `0x45a60c`: opens the animation file `path` into a new record. With `mode` 0 the file
 /// is opened and its 0x80-byte header read into the record (a header whose word at +4 is 0xaf12
@@ -461,4 +461,145 @@ pub fn close_movie(ctx: &mut Ctx) {
             sound::start_in_bank(ctx, 0x41, 0x40100, CHANNEL_INDEX, 0, 0x100);
         });
     });
+}
+
+/// The palette routine `0x43ee31` (not ported: it goes through DirectDraw COM calls).
+const SET_PALETTE: u32 = 0x43ee31;
+
+/// Guest `0x458c10`: reads frames of the animation record `rec` until its counter (+0x88) reaches
+/// `target` (signed), stopping after a read that fails. Then, when the palette flag (bit 0 of
+/// +0x8c) is set and no read failed, sets the palette (the dword at +4 of the holder at +0x84) and
+/// clears the flag. Returns 1 when a read failed, else 0.
+#[port(0x458c10, abi = "eax=rec:u32, edx=target:u32 -> eax", check = 0xec4a_58bc, clobbers = "edx, eflags")]
+pub fn read_frames_to(ctx: &mut Ctx, rec: u32, target: u32) -> u32 {
+    // Two saved registers.
+    ctx.with_stack(8, |ctx, _| {
+        let mut failed = 0u32;
+        while (target as i32) > ctx.rd32(rec.wrapping_add(0x88)) as i32 && failed == 0 {
+            if read_frame(ctx, rec) != 0 {
+                failed = 1;
+            }
+        }
+        let flags = ctx.rd8(rec.wrapping_add(0x8c));
+        if flags & 1 != 0 && failed == 0 {
+            let holder = ctx.rd32(rec.wrapping_add(0x84));
+            let palette = ctx.rd32(holder.wrapping_add(4));
+            ctx.call(SET_PALETTE, Regs { eax: palette, ..Regs::default() }, &[]);
+            ctx.wr8(rec.wrapping_add(0x8c), flags & 0xfe);
+        }
+        failed
+    })
+}
+
+/// Guest `0x45abb1` (not ported, it reads the clock): the frames elapsed since the record's time
+/// stamp (+0x90), by the frame time at +0x10.
+const FRAMES_ELAPSED: u32 = 0x45abb1;
+
+/// Half of `v` rounded toward zero (an `sar` after adding the sign).
+fn half(v: i32) -> i32 {
+    (v - (v >> 31)) >> 1
+}
+
+/// Guest `0x4581bc`: one step of the movie opened by [`open_movie`] (nothing unless the byte at
+/// `0x4e1b0e` is set). The picture is centred in the view limits (`0x49a018`, two words). While
+/// the frame counter (word at `0x4e1b0c`, grown by the frames elapsed on the record's clock) is
+/// below the record's length (+6) and the intro flag (`0x4e1b14`) is clear, it starts the
+/// movie's sound the first time (when the channel at `0x496cd0` is free), draws the frame sprite
+/// 0x2b1c, reads the frames up to the counter ([`read_frames_to`]) and copies the picture rows
+/// (+8 wide, +0xa high, from the pixels at the holder +0x84) to the screen; once the counter
+/// reaches the length the flag is set. Otherwise the flag is cleared, the strip below the picture
+/// is filled, and the movie goes on (its sound restarted) or, when finished, is closed (record
+/// freed, bytes at `0x4e1b0e`, `0x4e1b14` cleared, the one at `0x4e05a2` set, a message popped,
+/// sound 0x40100 started). The registers the sound release leaves on the stack are not
+/// reproduced (they hold callee leftovers).
+#[port(0x4581bc, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+pub fn movie_step(ctx: &mut Ctx) {
+    const CHANNEL: u32 = 0x496cd0;
+    const COUNTER: u32 = 0x4e1b0c;
+    const INTRO: u32 = 0x4e1b14;
+    // Six saved registers and one local.
+    ctx.with_stack(0x1c, |ctx, _| {
+        if ctx.rd8(0x4e1b0e) == 0 {
+            return;
+        }
+        let rec = ctx.rd32(0x4e1b10);
+        let (vw, vh) = (ctx.rd16(0x49a018) as i32, ctx.rd16(0x49a01a) as i32);
+        let (w, h) = (ctx.rd16(rec.wrapping_add(8)) as i32, ctx.rd16(rec.wrapping_add(0xa)) as i32);
+        let x = half(vw - w);
+        let y = half(vh - h);
+        let mut dst = (vw as u32).wrapping_mul(y as u32).wrapping_add(x as u32).wrapping_add(ctx.rd32(0x508f70));
+        let holder = ctx.rd32(rec.wrapping_add(0x84));
+        let mut src = ctx.rd32(holder);
+        let mut playing = false;
+        if ctx.rd8(INTRO) == 0 {
+            let elapsed = ctx.call(FRAMES_ELAPSED, Regs { eax: rec, ..Regs::default() }, &[]).eax;
+            let counter = ctx.rd16(COUNTER).wrapping_add(elapsed as u16);
+            ctx.wr16(COUNTER, counter);
+            let rec = ctx.rd32(0x4e1b10);
+            if counter < ctx.rd16(rec.wrapping_add(6)) {
+                playing = true;
+                if ctx.rd32(CHANNEL) != u32::MAX {
+                    ctx.with_stack(4, |ctx, _| {
+                        sound::start_in_bank(ctx, 0x41, 0x40200, 0x496cd4, 1, 0x100);
+                    });
+                }
+                sprites::draw_clipped(ctx, x.wrapping_sub(0x10) as u16, y.wrapping_sub(0x10) as u16, 0x2b1c, 1);
+                let rec = ctx.rd32(0x4e1b10);
+                let counter = ctx.rd16(COUNTER) as u32;
+                read_frames_to(ctx, rec, counter);
+                let mut row = 0u16;
+                loop {
+                    let rec = ctx.rd32(0x4e1b10);
+                    if row >= ctx.rd16(rec.wrapping_add(0xa)) {
+                        break;
+                    }
+                    let n = ctx.rd16(rec.wrapping_add(8)) as u32;
+                    copy_forward(ctx, dst, src, n);
+                    dst = dst.wrapping_add(ctx.rd32(0x4e17a0));
+                    src = src.wrapping_add(ctx.rd16(rec.wrapping_add(8)) as u32);
+                    row = row.wrapping_add(1);
+                }
+                let rec = ctx.rd32(0x4e1b10);
+                if ctx.rd16(COUNTER) >= ctx.rd16(rec.wrapping_add(6)) {
+                    ctx.wr8(INTRO, 1);
+                }
+            }
+        }
+        if playing {
+            return;
+        }
+        ctx.wr8(INTRO, 0);
+        let (x1, y1) = (vw.wrapping_sub(1) as u16, vh.wrapping_sub(0x2a) as u16);
+        ctx.with_stack(4, |ctx, _| sprites::fill_span_clipped_d(ctx, 0, 0, x1, y1, 0));
+        let rec = ctx.rd32(0x4e1b10);
+        let finished = ctx.rd16(COUNTER) >= ctx.rd16(rec.wrapping_add(6));
+        if finished {
+            memory::close_and_free(ctx, rec);
+            ctx.wr8(0x4e1b0e, 0);
+            ctx.wr8(0x4e05a2, 1);
+            ctx.wr8(INTRO, 0);
+            messages::pop(ctx);
+            sound::release_all_channels_jump(ctx, 0x100, 0, 0x40100);
+        } else {
+            sound::release_all_channels_jump(ctx, 0, 0, 0x40000);
+        }
+        let key = if finished { 0x40100 } else { 0x40000 };
+        ctx.with_stack(4, |ctx, _| sound::start_in_bank(ctx, 0x41, key, CHANNEL, 0, 0x100));
+    });
+}
+
+/// `rep movsd` then `rep movsb`: `n` bytes forward, four at a time.
+fn copy_forward(ctx: &mut Ctx, mut dst: u32, mut src: u32, n: u32) {
+    for _ in 0..n / 4 {
+        let d = ctx.rd32(src);
+        ctx.wr32(dst, d);
+        src = src.wrapping_add(4);
+        dst = dst.wrapping_add(4);
+    }
+    for _ in 0..n % 4 {
+        let b = ctx.rd8(src);
+        ctx.wr8(dst, b);
+        src = src.wrapping_add(1);
+        dst = dst.wrapping_add(1);
+    }
 }
