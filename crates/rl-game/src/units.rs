@@ -26,6 +26,7 @@ pub mod squad_orders;
 pub mod state;
 pub mod tables;
 pub mod targets;
+pub mod walk;
 
 use crate::layout::units::{UNITS_PTR, Unit, unit};
 use crate::port::{Ctx, port};
