@@ -849,6 +849,7 @@ pub mod area;
 pub mod construction;
 pub mod draw;
 pub mod eject;
+pub mod events;
 pub mod founding;
 pub mod lifecycle;
 pub mod orders;

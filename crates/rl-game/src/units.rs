@@ -4,6 +4,7 @@ pub mod clan_agent;
 pub mod clan_stats;
 pub mod cursor;
 pub mod draw;
+pub mod events;
 pub mod footprint;
 pub mod init;
 pub mod kinds;

@@ -625,6 +625,34 @@ pub fn open_stream(ctx: &mut Ctx, path: u32, mode_char: u8, flags: u32, share: u
     f
 }
 
+/// Guest `0x48e94e`: takes a stream record from the free list or the table (not ported).
+const NEW_STREAM: u32 = 0x0048_e94e;
+
+/// Guest `0x48c6e6`: the core of `fopen`: parses the mode string `mode` ([`fopen_mode`]; 0 when it
+/// is not valid), takes a stream record (0 when there is none) and opens `path` on it
+/// ([`open_stream`], with the first mode character and `share`). Returns the stream or 0.
+#[port(
+    0x48c6e6,
+    abi = "eax=path:u32, edx=mode:u32, ebx=share:u32 -> eax",
+    check = 0xecca_386d,
+    clobbers = "edx, ebx, eflags"
+)]
+pub fn fopen_core(ctx: &mut Ctx, path: u32, mode: u32, share: u32) -> u32 {
+    // Three saved registers and the return address of each call.
+    ctx.with_stack(0x10, |ctx, _| {
+        let flags = fopen_mode(ctx, mode);
+        if flags == 0 {
+            return 0;
+        }
+        let f = ctx.call(NEW_STREAM, Regs::default(), &[]).eax;
+        if f == 0 {
+            return 0;
+        }
+        let mode_char = ctx.rd8(mode);
+        ctx.with_stack(4, |ctx, _| open_stream(ctx, path, mode_char, flags, share, f))
+    })
+}
+
 /// Guest `0x48c8d0`: closes the stream `f` (-1 when it has no flags): flushes unwritten data,
 /// puts the file position where the stream's view of it is, closes the file when `close` is
 /// non-zero, frees a `malloc` buffer and deletes a temporary file (the name built from the byte

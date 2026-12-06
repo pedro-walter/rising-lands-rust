@@ -6,6 +6,7 @@ use crate::crt::{io, stdio, string};
 use crate::memory::{alloc_block_locked, alloc_locked, free_locked};
 use crate::misc::util::lz_decompress;
 use crate::port::{Ctx, Mem, port};
+use crate::{memory, messages, sound};
 
 /// Guest `0x45a60c`: opens the animation file `path` into a new record. With `mode` 0 the file
 /// is opened and its 0x80-byte header read into the record (a header whose word at +4 is 0xaf12
@@ -326,4 +327,101 @@ pub fn load_image(ctx: &mut Ctx, file: u32, dst: u32, pal: u32) -> u32 {
         free_locked(ctx, block);
         1
     })
+}
+
+/// The drive prefix of the game's CD (a string), used to build the paths of the movies.
+const CD_DRIVE: u32 = 0x509594;
+
+/// Appends the string at `src` (and its end) at `dst`.
+fn put_str(ctx: &mut Ctx, dst: u32, src: u32) {
+    let mut i = 0;
+    loop {
+        let b = ctx.rd8(src.wrapping_add(i));
+        ctx.wr8(dst.wrapping_add(i), b);
+        if b == 0 {
+            return;
+        }
+        i += 1;
+    }
+}
+
+/// The end of the string at `p`.
+fn str_end(ctx: &Ctx, p: u32) -> u32 {
+    let mut end = p;
+    while ctx.rd8(end) != 0 {
+        end = end.wrapping_add(1);
+    }
+    end
+}
+
+/// Guest `0x43ec48`: opens the credits movie: builds the path (CD prefix, the movies folder at
+/// `0x49448c`, the file name at `0x494495`) in a 0x100-byte buffer, opens it as an animation
+/// ([`open_animation`]) into `0x4e1780` and, when that worked, stops the CD music
+/// ([`sound::cd_stop`]) and clears the word at `0x4e1784`.
+#[port(0x43ec48, abi = "", check = 0x66c5_021f, clobbers = "eax, eflags")]
+pub fn open_credits(ctx: &mut Ctx) {
+    // Four saved registers and the 0x100-byte path.
+    ctx.with_stack(0x110, |ctx, path| {
+        put_str(ctx, path, CD_DRIVE);
+        for part in [0x49448c, 0x494495] {
+            let end = str_end(ctx, path);
+            put_str(ctx, end, part);
+        }
+        let stream = ctx.with_stack(4, |ctx, _| open_animation(ctx, path, 0));
+        ctx.wr32(0x4e1780, stream);
+        if stream != 0 {
+            ctx.with_stack(4, |ctx, _| sound::cd_stop(ctx));
+            ctx.wr16(0x4e1784, 0);
+        }
+    });
+}
+
+/// Guest `0x4580d4`: opens the movie `name` once (while the byte at `0x4e1b0e` is 0): builds the
+/// path (CD prefix, the folder at `0x494878`, `name`, the extension at `0x494881`) in the buffer at
+/// `0x4e1b18`, opens it as an animation ([`open_animation`]) into `0x4e1b10` and, when that
+/// worked, stops the CD music ([`sound::cd_stop`]), clears the word at `0x4e1b0c` and sets the
+/// bytes at `0x4e1b0e`, `0x4e05a2` and `0x4e1b14` to 1.
+#[port(0x4580d4, abi = "eax=name:u32", check = 0x16c4_ee6d, clobbers = "eax, eflags")]
+pub fn open_movie(ctx: &mut Ctx, name: u32) {
+    const PATH: u32 = 0x4e1b18;
+    if ctx.rd8(0x4e1b0e) != 0 {
+        return;
+    }
+    put_str(ctx, PATH, CD_DRIVE);
+    for part in [0x494878, name, 0x494881] {
+        let end = str_end(ctx, PATH);
+        put_str(ctx, end, part);
+    }
+    // Four saved registers and the return address of each call.
+    let stream = ctx.with_stack(0x14, |ctx, _| open_animation(ctx, PATH, 0));
+    ctx.wr32(0x4e1b10, stream);
+    if stream != 0 {
+        ctx.with_stack(0x14, |ctx, _| sound::cd_stop(ctx));
+        ctx.wr16(0x4e1b0c, 0);
+        ctx.wr8(0x4e1b0e, 1);
+        ctx.wr8(0x4e05a2, 1);
+        ctx.wr8(0x4e1b14, 1);
+    }
+}
+
+/// Guest `0x458088`: closes the movie opened by [`open_movie`] (frees the record at `0x4e1b10`),
+/// clears the bytes at `0x4e1b0e` and `0x4e1b14`, sets the one at `0x4e05a2`, pops a message,
+/// releases every sound channel and starts the sound 0x40100 of the first bank.
+#[port(0x458088, abi = "", check = 0xd19f_8a9e, clobbers = "eax, eflags")]
+pub fn close_movie(ctx: &mut Ctx) {
+    const CHANNEL_INDEX: u32 = 0x496cd0;
+    // Three saved registers and the return address of each call.
+    ctx.with_stack(0x10, |ctx, _| {
+        let record = ctx.rd32(0x4e1b10);
+        memory::close_and_free(ctx, record);
+        ctx.wr8(0x4e05a2, 1);
+        ctx.wr8(0x4e1b0e, 0);
+        ctx.wr8(0x4e1b14, 0);
+        messages::pop(ctx);
+        // The saved registers it leaves on the stack come from here: EBX, ECX and EDX.
+        sound::release_all_channels_jump(ctx, CHANNEL_INDEX, 0, 1);
+        ctx.with_stack(4, |ctx, _| {
+            sound::start_in_bank(ctx, 0x41, 0x40100, CHANNEL_INDEX, 0, 0x100);
+        });
+    });
 }

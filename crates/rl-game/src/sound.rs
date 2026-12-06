@@ -1649,6 +1649,84 @@ pub fn start_in_bank(ctx: &mut Ctx, id: u32, key: u32, index_ptr: u32, ecx: u32,
     ecx & 0xff
 }
 
+/// Guest `0x48a7f9`: starts the sounds that wait on the channel stack, from the top channel down
+/// to the first fixed one (index 0x13 and below stay). Releases the stopped channels
+/// ([`release_stopped`]) and sends the changed volumes ([`update_volumes`]) first. A channel whose
+/// sound has the word 0x100 at +4 is the music: when none plays it is copied to [`MUSIC_CHANNEL`],
+/// its entry loaded into the holder, played, and the channel freed. Another channel with no
+/// matching pair on the first stack ([`find_pair_a`]) takes a pair of it (+0x24 = 0) when that
+/// stack has room; one with a pair takes one of the second stack (+0x24 = 1), or ends the pass
+/// when both stacks are full. A channel that got its pair is played ([`play_channel`]) and moved to
+/// a fixed channel, setting [`CHANNEL_STARTED`]. A channel without a pair to take, or that fails
+/// to play, only makes the pass report failure (the register the original returns it in is not
+/// read by its caller).
+#[port(0x48a7f9, abi = "", check = 0x30bb_2417, clobbers = "eax, eflags")]
+pub fn start_waiting_channels(ctx: &mut Ctx) {
+    ctx.with_stack(4, |ctx, _| release_stopped(ctx));
+    ctx.with_stack(4, |ctx, _| update_volumes(ctx));
+    // Six saved registers and a local word.
+    ctx.with_stack(0x1c, |ctx, frame| {
+        let mut i = channel_top(ctx) as i32;
+        while i > 0x13 {
+            let rec = channel(i).addr;
+            let sound = ctx.rd32(rec.wrapping_add(0x18));
+            let found = ctx.with_stack(4, |ctx, _| find_pair_a(ctx, ctx.rd32(rec), ctx.rd32(rec.wrapping_add(4))));
+            let music = ctx.rd16(sound.wrapping_add(4)) == 0x100;
+            ctx.wr8(frame, music as u8);
+            let mut play = false;
+            if music {
+                if MUSIC_ON.get(ctx) == 0 {
+                    let m = MUSIC_CHANNEL.addr;
+                    ctx.wr32(m.wrapping_add(0xc), 0);
+                    ctx.wr32(m.wrapping_add(0x18), sound);
+                    let v = ctx.rd32(rec.wrapping_add(4));
+                    ctx.wr32(m.wrapping_add(4), v);
+                    ctx.wr32(m.wrapping_add(0x10), 0x100);
+                    let v = ctx.rd32(rec.wrapping_add(0x28));
+                    ctx.wr32(m.wrapping_add(0x28), v);
+                    let v = ctx.rd32(rec);
+                    ctx.wr32(m, v);
+                    let v = ctx.rd32(rec.wrapping_add(0x1c));
+                    ctx.wr32(m.wrapping_add(0x1c), v);
+                    ctx.wr32(m.wrapping_add(0x14), 1);
+                    let file = ctx.rd32(m.wrapping_add(4));
+                    let entry = ctx.with_stack(4, |ctx, _| load_entry(ctx, v, file));
+                    let holder = ctx.rd32(m.wrapping_add(0x20));
+                    ctx.wr32(holder, entry);
+                    ctx.with_stack(4, |ctx, _| play_channel(ctx, m));
+                    ctx.with_stack(4, |ctx, _| free_channel(ctx, i));
+                    MUSIC_ON.set(ctx, 1);
+                }
+            } else if found == 0 {
+                if ctx.with_stack(4, |ctx, _| pairs_a_full(ctx)) == 0 {
+                    let pair = ctx.with_stack(4, |ctx, _| push_pair_a(ctx, rec));
+                    ctx.wr32(rec.wrapping_add(0x20), pair);
+                    if pair != 0 {
+                        ctx.wr32(rec.wrapping_add(0x24), 0);
+                        play = true;
+                    }
+                }
+            } else if ctx.with_stack(4, |ctx, _| pairs_b_full(ctx)) == 0 {
+                let src = ctx.rd32(found);
+                let pair = ctx.with_stack(4, |ctx, _| push_pair_b(ctx, src, rec));
+                ctx.wr32(rec.wrapping_add(0x20), pair);
+                if pair != 0 {
+                    ctx.wr32(rec.wrapping_add(0x24), 1);
+                    play = true;
+                }
+            } else if ctx.with_stack(4, |ctx, _| pairs_a_full(ctx)) != 0 {
+                return;
+            }
+            if play {
+                ctx.with_stack(4, |ctx, _| play_channel(ctx, rec));
+                ctx.with_stack(4, |ctx, _| move_to_free(ctx, i));
+                CHANNEL_STARTED.set(ctx, 1);
+            }
+            i -= 1;
+        }
+    });
+}
+
 /// The `sprintf` of the C runtime, called through the guest for its variable arguments.
 const SPRINTF: u32 = 0x48cfbb;
 

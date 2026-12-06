@@ -207,6 +207,123 @@ pub fn read_units(ctx: &mut Ctx) {
     }
 }
 
+/// `fseek` on the open file.
+fn seek(ctx: &mut Ctx, offset: u32, whence: u32) {
+    let f = OPEN_FILE.get(ctx);
+    stdio::fseek(ctx, f, offset, whence);
+}
+
+/// The unit type stats ([`crate::layout::units::UnitStats`]) bytes `read_units_resetting` copies.
+const UNIT_STATS: u32 = 0x4965ae;
+
+/// Guest `0x46acbf`: loads the units like [`read_units`] but with the per-unit tail of the saved
+/// game: the same list clearing and [`STEAL_COUNTER`] setting, then per record its slot (a word),
+/// the first 0x8c bytes into the slot, a jump of 0x200 bytes ahead in the file, and the rest
+/// (record size less 0x28c bytes) after the first 0x8c of the slot; the list flag (+0xbd) of the
+/// slot numbered by the loop count (not the slot read) is cleared. A slot in use is then
+/// re-initialised ([`crate::units::init::init_fields`]) and gets: the word at +0x9a = 100, the
+/// bytes at +0xbb and +0xb0 and the word at +0x102 from its type's stats, +0xbc = 0xff, the bytes
+/// at +0xf5 to +0xf8 and +0xdc cleared, the channel (+0x104) and the dword at +0x10c -1, the
+/// dword at +0x110 0, +0x72 cleared in state 0xe, +0xda 10 for type 4 and 0 for types 0xe and
+/// 0x10, owner 0 for type 0x10, and owner 4 for the types that [`crate::units::kinds::class_14_18`]
+/// accepts.
+#[port(0x46acbf, abi = "", check = 0x2d65_87e3, clobbers = "eax, eflags")]
+pub fn read_units_resetting(ctx: &mut Ctx) {
+    // Three saved registers and 0xc bytes of locals.
+    ctx.with_stack(0x18, |ctx, esp| {
+        // A call from here pushes its return address below the locals.
+        ctx.with_stack(4, |ctx, _| crate::lists::clear_lens(ctx));
+        for i in 0..4 {
+            STEAL_COUNTER.set(ctx, i, 0x32);
+        }
+        read(ctx, esp + 4, 2);
+        read(ctx, esp, 2);
+        let mut n: u16 = 0;
+        while n < ctx.rd16(esp + 4) {
+            read(ctx, esp + 8, 2);
+            let slot = ctx.rd16(esp + 8);
+            let at = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
+            read(ctx, at, 0x8c);
+            seek(ctx, 0x200, 1);
+            let at = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
+            let size = ctx.rd16(esp) as u32;
+            read(ctx, at.wrapping_add(0x8c), size.wrapping_sub(0x28c));
+            let counted = UNITS_PTR.get(ctx).wrapping_add(n as u32 * 0x114);
+            ctx.wr8(counted.wrapping_add(0xbd), 0);
+            if crate::units::records::in_use(ctx, slot) != 0 {
+                ctx.with_stack(4, |ctx, _| crate::units::init::init_fields(ctx, slot));
+                let u = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
+                let stats = UNIT_STATS.wrapping_add(ctx.rd8(u.wrapping_add(1)) as u32 * 0x32);
+                ctx.wr16(u.wrapping_add(0x9a), 100);
+                let v = ctx.rd8(stats.wrapping_add(0x2a));
+                ctx.wr8(u.wrapping_add(0xbb), v);
+                let v = ctx.rd8(stats.wrapping_add(0x2c));
+                ctx.wr8(u.wrapping_add(0xb0), v);
+                ctx.wr8(u.wrapping_add(0xbc), 0xff);
+                for o in [0xf5, 0xf7, 0xf8, 0xf6, 0xdc] {
+                    ctx.wr8(u.wrapping_add(o), 0);
+                }
+                ctx.wr32(u.wrapping_add(0x104), 0xffff_ffff);
+                ctx.wr32(u.wrapping_add(0x10c), 0xffff_ffff);
+                ctx.wr32(u.wrapping_add(0x110), 0);
+                if ctx.rd8(u.wrapping_add(2)) == 0xe {
+                    ctx.wr8(u.wrapping_add(0x72), 0);
+                }
+                let v = ctx.rd16(stats.wrapping_add(0x30));
+                ctx.wr16(u.wrapping_add(0x102), v);
+                let kind = ctx.rd8(u.wrapping_add(1));
+                if kind == 4 {
+                    ctx.wr8(u.wrapping_add(0xda), 10);
+                }
+                if kind == 0x10 || kind == 0xe {
+                    ctx.wr8(u.wrapping_add(0xda), 0);
+                }
+                if kind == 0x10 {
+                    ctx.wr8(u, 0);
+                }
+                let k = ctx.with_stack(4, |ctx, _| crate::units::kind(ctx, slot).0 & 0xff);
+                if crate::units::kinds::class_14_18(ctx, k as u8) != 0 {
+                    ctx.wr8(u, 4);
+                }
+            }
+            n = n.wrapping_add(1);
+        }
+    });
+}
+
+/// Guest `0x43e2a3`: reads the map state of a saved game: the tile occupant table (0x20000 bytes),
+/// skipping 0x20000 more bytes of the file when `flag` is 0, the fill table (0x10000), the two
+/// 0x100-byte tables at `0x4e1570` and `0x4e1670`, the route flags (`0x4e0f34`, `0x4e0f35`), the
+/// selected unit (a word at `0x496304`), the selection flags (`0x4e0f36`, `0x4e0f37`), the route
+/// done flag (`0x496302`), the selected unit again, the route start and destination (words) and
+/// target (a dword).
+#[port(0x43e2a3, abi = "eax=flag:u32", check = 0x0460_082c, clobbers = "eax, eflags")]
+pub fn read_route_state(ctx: &mut Ctx, flag: u32) {
+    let p = ctx.rd32(0x4e0f38);
+    read(ctx, p, 0x20000);
+    if flag == 0 {
+        seek(ctx, 0x20000, 1);
+    }
+    let p = ctx.rd32(0x4e156c);
+    read(ctx, p, 0x10000);
+    for (buf, n) in [
+        (0x4e1570u32, 0x100u32),
+        (0x4e1670, 0x100),
+        (0x4e0f34, 1),
+        (0x4e0f35, 1),
+        (0x496304, 2),
+        (0x4e0f36, 1),
+        (0x4e0f37, 1),
+        (0x496302, 1),
+        (0x496304, 2),
+        (0x4e0f44, 2),
+        (0x4e0f46, 2),
+        (0x4e0f4a, 4),
+    ] {
+        read(ctx, buf, n);
+    }
+}
+
 /// Guest `0x46b119`: writes the units to the open file: the number of slots in use
 /// ([`crate::units::records::in_use`]), the record size (0x114), then the slot and record of
 /// each slot in use, then the 0x320 blocks of 0x200 bytes. The mirror of [`read_units`].
