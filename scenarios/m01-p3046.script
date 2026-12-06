@@ -1,0 +1,56 @@
+# Mission 1: the unverified P3-046/P3-047 functions no other scenario enters, called through the debug
+# console with small register values. Units are spawned first so the squad orders (0x473xxx) and the
+# group and wreck paths see real units and buildings. Values stay small: large ones read unmapped memory.
+args --skip-intro
+ticks 1200
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+1000t:dbg:spawn 4 13 13
+1001t:dbg:spawn 6 14 13
+1002t:dbg:spawn 7 13 14
+1003t:dbg:spawn 4 15 15
+1010t:dbg:call 4215fb 0
+1011t:dbg:call 4215fb 1
+1012t:dbg:call 4215fb 2
+1013t:dbg:call 473bbc 0 0
+1014t:dbg:call 473bbc 1 1
+1015t:dbg:call 473bbc 2 3
+1016t:dbg:call 473d2c 0 0
+1017t:dbg:call 473d2c 1 1
+1018t:dbg:call 473d2c 2 3
+1019t:dbg:call 473dbf 0 0
+1020t:dbg:call 473dbf 1 1
+1021t:dbg:call 473dbf 2 3
+1022t:dbg:call 473e6e 0 0
+1023t:dbg:call 473e6e 1 1
+1024t:dbg:call 473e6e 2 3
+1025t:dbg:call 473f4b 0 0
+1026t:dbg:call 473f4b 1 1
+1027t:dbg:call 473f4b 2 3
+1028t:dbg:call 4740c2 0 0
+1029t:dbg:call 4740c2 1 1
+1030t:dbg:call 4740c2 2 3
+1031t:dbg:call 444533 0 0 0
+1032t:dbg:call 444533 1 1 1
+1033t:dbg:call 444533 2 3 4
+1034t:dbg:call 41effd 0
+1035t:dbg:call 41effd 1
+1036t:dbg:call 41effd 2
+1037t:dbg:call 422900 0 0
+1038t:dbg:call 422900 1 1
+1039t:dbg:call 422900 2 3
+1040t:dbg:call 46189a 0 0
+1041t:dbg:call 46189a 1 1
+1042t:dbg:call 46189a 2 3
+1043t:dbg:call 472769 0 0
+1044t:dbg:call 472769 1 1
+1045t:dbg:call 472769 2 3
+1046t:dbg:call 448088 0
+1047t:dbg:call 448088 1
+1048t:dbg:call 448088 2
+1049t:dbg:call 461bea 0 0
+1050t:dbg:call 461bea 1 1

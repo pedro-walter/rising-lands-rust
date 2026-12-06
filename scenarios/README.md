@@ -36,6 +36,7 @@ alters the original's behaviour on purpose (a host fix); a port must never need 
 | `m01-accessors` | 1400 | mission 1: 65 leaf accessors of the units, groups, research, lists, sections, map and misc modules, called through the debug console with small register values (0, 1, 2, 3); none of them was entered by another scenario |
 | `m01-groups` | 1300 | mission 1: six units spawned near building 0, then the group action (`0x4438d8`) called on the first eight unit indices with both mode registers (ebx and edx); reaches the group path that no other scenario enters |
 | `m01-p3045` | 1300 | mission 1: four units spawned, then the unit mood drift (`0x447b2f`) on unit indices 0-7 and the building alternate progress (`0x41cec4`) on indices 0-3; the movie functions are not here (see P3-045 Result) |
+| `m01-p3046` | 1200 | mission 1: four units spawned, then the squad orders (0x473xxx), group command, crew step, trade wants and the other P3-046/P3-047 leaves called with small register values; the wreck (0x41effd) is in it but its difftest fails on fixture 0 |
 | `m22-waves` | 5000 | mission 22 playing on with no input |
 | `save-load` | 2388 | mission 1: place a building, save to slot 1 (Esc, Salvar), move a unit, load slot 1 |
 | `m01-overlay` | 3060 | mission 1: building 0's alternate progress word poked up in steps, then its anchor tile image stepped through the 19 images the map draw dispatches on, so the building overlay (`0x40323c`) draws every kind the caller passes |
