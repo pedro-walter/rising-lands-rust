@@ -93,6 +93,44 @@ pub fn present(ctx: &mut Ctx, second: u8) {
     });
 }
 
+/// Guest `0x43ee31`: builds the 256-entry palette (four bytes each: the three colour bytes from
+/// `colours`, the fourth left as the stack had it) and applies it: with a palette object
+/// ([`DD_FIRST`]) already made, through its `SetEntries` (slot 0x18); otherwise by creating one
+/// (`CreatePalette`, slot 0x14, flags 0x44) and setting it on the primary and then the back
+/// surface, restoring a lost surface and trying again once.
+#[port(0x43ee31, abi = "eax=colours:u32", check = 0xe51a_4d51, clobbers = "eax, eflags")]
+pub fn set_palette(ctx: &mut Ctx, colours: u32) {
+    // The frame: 5 saved registers and the 0x400 bytes of the palette.
+    ctx.with_stack(0x414, |ctx, buf| {
+        for k in 0..3 {
+            ctx.wr8(buf + k, 0);
+            ctx.wr8(buf + 0x3fc + k, 0xff);
+        }
+        for i in 0..0x100u32 {
+            for k in 0..3 {
+                let v = ctx.rd8(colours.wrapping_add(i * 3 + k));
+                ctx.wr8(buf + i * 4 + k, v);
+            }
+        }
+        let palette = DD_FIRST.get(ctx);
+        if palette != 0 {
+            com(ctx, palette, 0x18, &[0, 0, 0x100, buf]);
+            return;
+        }
+        let dd = DD_OBJECT.get(ctx);
+        com(ctx, dd, 0x14, &[0x44, buf, DD_FIRST.addr, 0]);
+        for which in 0..2 {
+            let surface = if which == 0 { PRIMARY_SURFACE.get(ctx) } else { BACK_SURFACE.get(ctx) };
+            let p = DD_FIRST.get(ctx);
+            if com(ctx, surface, 0x7c, &[p]) == DDERR_SURFACELOST {
+                com(ctx, surface, SLOT_RESTORE, &[]);
+                let p = DD_FIRST.get(ctx);
+                com(ctx, surface, 0x7c, &[p]);
+            }
+        }
+    });
+}
+
 /// Guest `0x43f381`: restores the primary surface if it was lost, then calls its `Unlock` with
 /// `arg`. EAX is the `Unlock` result with AL set to whether that was 0.
 #[port(0x43f381, abi = "eax=arg:u32 -> eax", check = 0xfa70_b2ee, clobbers = "eflags")]

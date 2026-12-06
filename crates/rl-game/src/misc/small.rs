@@ -1,8 +1,12 @@
 //! Small flag, counter and table helpers (P3-005). Roles are inferred from the callers.
 
+use crate::layout::misc::PALETTE_ARG;
 use crate::layout::objectives::VICTORY_FLAG;
 use crate::layout::sprites::*;
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, Mem, Regs, port};
+
+/// The palette routine `0x43ee31` (not ported: it goes through DirectDraw COM calls).
+const SET_PALETTE: u32 = 0x43ee31;
 
 /// Guest `0x4581b6`: the byte at [`BYTE_4E1B0E`] in AL.
 #[port(0x4581b6, abi = "-> al", check = 0xc341_359f)]
@@ -107,4 +111,44 @@ pub fn button_at(ctx: &mut Ctx, x: u16, y: u16) -> u32 {
     } else {
         0xffff
     }
+}
+
+/// Guest `0x45f618`: for each of the [`LOG_COUNT`] three-byte entries `(a, b, _)` of
+/// [`LOG_ENTRIES`], rotates the palette colours (three bytes each) of [`PALETTE_ARG`] from
+/// index `a` up to `b` one place down and puts the colour that was at `a` where the run ended
+/// (index `b`, or `a` when `b <= a`), then sets the palette (`0x43ee31`, not ported).
+#[port(0x45f618, abi = "", check = 0x476a_a541, clobbers = "eax, eflags")]
+pub fn rotate_palette(ctx: &mut Ctx) {
+    // The frame: 4 saved registers and 4 bytes of locals (the colour being moved).
+    ctx.with_stack(0x14, |ctx, esp| {
+        let mut i: u16 = 0;
+        while (i as i16 as i32) < LOG_COUNT.get(ctx) as i32 {
+            let e = LOG_ENTRIES + (i as i16 as i32 as u32).wrapping_mul(3);
+            let (a, last) = (ctx.rd8(e) as u32, ctx.rd8(e + 1) as u32);
+            let base = PALETTE_ARG.get(ctx);
+            for k in 0..3 {
+                let v = ctx.rd8(base.wrapping_add(a * 3 + k));
+                ctx.wr8(esp + k, v);
+            }
+            let mut j: u16 = a as u16;
+            while (j as u32) < last {
+                let at = (j as u32) * 3;
+                for k in 0..3 {
+                    let base = PALETTE_ARG.get(ctx);
+                    let v = ctx.rd8(base.wrapping_add(at + 3 + k));
+                    ctx.wr8(base.wrapping_add(at + k), v);
+                }
+                j = j.wrapping_add(1);
+            }
+            let at = (j as u32) * 3;
+            for k in 0..3 {
+                let base = PALETTE_ARG.get(ctx);
+                let v = ctx.rd8(esp + k);
+                ctx.wr8(base.wrapping_add(at + k), v);
+            }
+            i = i.wrapping_add(1);
+        }
+        let eax = PALETTE_ARG.get(ctx);
+        ctx.call(SET_PALETTE, Regs { eax, ..Regs::default() }, &[]);
+    });
 }
