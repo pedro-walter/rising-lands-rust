@@ -6,13 +6,16 @@ use crate::economy::stock;
 use crate::layout::CAMPAIGN_MISSION;
 use crate::layout::buildings::{BUILDING_TYPE_ENABLED, LOOP_FLAGS};
 use crate::layout::map::{
-    MAP_HEIGHT, MAP_WIDTH, MINIMAP_X, MINIMAP_Y, TILE_AUX_PTR, TILE_CLASS_PTR, TILE_FLAGS_PTR, TILE_IMAGES_PTR, VIEW_X,
-    VIEW_Y,
+    MAP_HEIGHT, MAP_WIDTH, MINIMAP_X, MINIMAP_Y, TERRAIN_IMAGE_VALUE, TILE_AUX_PTR, TILE_CLASS_PTR, TILE_FLAGS_PTR,
+    TILE_IMAGE_FLAGS_PTR, TILE_IMAGES_PTR, VIEW_X, VIEW_Y,
 };
-use crate::layout::misc::{SLOT_FILE_PTRS, SLOT_NAMES};
+use crate::layout::misc::{
+    DWORD_TABLE_PTR, SCROLL_LIST_END, SCROLL_LIST_MOVED, SCROLL_LIST_POS, SLOT_FILE_PTRS, SLOT_NAMES,
+};
 use crate::layout::multiplayer::GAME_DIR;
 use crate::layout::objectives::OBJECTIVE_GFX;
 use crate::layout::players::STEAL_COUNTER;
+use crate::layout::sprites::SCREEN_STRIDE;
 use crate::layout::units::{HUMAN_UNITS_ALIVE, KIND_PAIR_FLAGS, LIST_OWNER, OTHER_UNITS_ALIVE};
 use crate::layout::{TICK_COUNTER, sound::CD_DRIVE};
 use crate::port::{Ctx, Mem, port};
@@ -570,4 +573,359 @@ pub fn load_mission_map(ctx: &mut Ctx) {
         ai::planner::init_clans(ctx);
         trade::reset_all(ctx);
     });
+}
+
+/// Guest `0x46c5e3`: loads the map file `path` (a name; the game directory is the base for a
+/// name ending in the mission map extension, else the CD drive) like [`load_mission_map`], but
+/// with the mission set to 0x32, the research state unlocked when the selection byte is set, the
+/// clan records reset first, and the research restored afterwards. A map that will not open
+/// leaves the state cleared.
+#[port(0x46c5e3, abi = "eax=path:u32", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
+pub fn load_map_file(ctx: &mut Ctx, path: u32) {
+    // Six saved registers, the saved path and 0x114 bytes of locals: the file path at +4, the
+    // word buffers at +0x104, +0x108 (building count), +0x10c, +0x110 (id) and +0x114 (size).
+    ctx.with_stack(0x130, |ctx, esp| {
+        let buf = esp + 4;
+        OTHER_UNITS_ALIVE.set(ctx, 0xffff);
+        HUMAN_UNITS_ALIVE.set(ctx, 0xffff);
+        misc::small::reset_default_table(ctx);
+        crate::map::reset_planes(ctx);
+        crate::minimap::clear_buffers(ctx);
+        buildings::reset(ctx);
+        units::records::reset_groups_and_units(ctx);
+        projectiles::clear_active(ctx);
+        crate::messages::clear(ctx);
+        for row in 0..4u32 {
+            for col in 0..PAIR_ROW {
+                ctx.wr8(KIND_PAIR_FLAGS + row * PAIR_ROW + col, 0);
+            }
+        }
+        for row in 0..4u32 {
+            for col in 0..TYPE_ROW {
+                ctx.wr8(BUILDING_TYPE_ENABLED.addr + row * TYPE_ROW + col, 0);
+            }
+        }
+        misc::grid_clear_all(ctx);
+        research::reset_copy(ctx);
+        units::ranking::clear(ctx);
+        CAMPAIGN_MISSION.set(ctx, 0x32);
+        if misc::selection(ctx) != 0 {
+            research::unlock_all(ctx);
+            research::copy_states(ctx);
+        }
+        units::ranking::reset_clan_records(ctx);
+        let mut len = 0;
+        while ctx.rd8(path.wrapping_add(len)) != 0 {
+            len += 1;
+        }
+        let base = if crate::crt::string::stricmp(ctx, path.wrapping_add(len).wrapping_sub(4), 0x494b3e) == 0 {
+            GAME_DIR
+        } else {
+            CD_DRIVE.addr
+        };
+        copy_str(ctx, buf, base);
+        append_str(ctx, buf, 0x494b43);
+        append_str(ctx, buf, path);
+        if !opened(ctx, buf, 0x494b4b) {
+            return;
+        }
+        seek_from_start(ctx, 4);
+        let p = TILE_FLAGS_PTR.get(ctx);
+        read(ctx, p, 0x10000);
+        let p = TILE_IMAGES_PTR.get(ctx);
+        read(ctx, p, 0x20000);
+        let p = TILE_CLASS_PTR.get(ctx);
+        read(ctx, p, 0x10000);
+        let p = TILE_AUX_PTR.get(ctx);
+        read(ctx, p, 0x10000);
+        for i in 0..0x10000u32 {
+            let class = TILE_CLASS_PTR.get(ctx).wrapping_add(i);
+            if ctx.rd8(class) == 0x36 {
+                ctx.wr8(class, 0x42);
+                let aux = TILE_AUX_PTR.get(ctx).wrapping_add(i);
+                ctx.wr8(aux, 1);
+            }
+        }
+        for kind in [1u8, 2, 0] {
+            for clan in 0..4u16 {
+                read(ctx, esp + 0x10c, 2);
+                let amount = ctx.rd16(esp + 0x10c);
+                stock::set(ctx, kind, amount, clan);
+            }
+        }
+        read(ctx, MAP_WIDTH.addr, 2);
+        read(ctx, MAP_HEIGHT.addr, 2);
+        for clan in 0..4u16 {
+            if clan as u32 == LIST_OWNER.get(ctx) as u32 {
+                read(ctx, VIEW_X.addr, 2);
+                read(ctx, VIEW_Y.addr, 2);
+            } else {
+                read(ctx, esp + 0x104, 2);
+                read(ctx, esp + 0x104, 2);
+            }
+        }
+        crate::map::regions::number_regions(ctx);
+        read(ctx, esp + 0x108, 2);
+        read(ctx, esp + 0x114, 2);
+        let mut n: u16 = 0;
+        while n < ctx.rd16(esp + 0x108) {
+            read(ctx, esp + 0x110, 2);
+            let at = 0x49a0c8 + ctx.rd16(esp + 0x110) as u32 * BUILDING_STRIDE;
+            n = n.wrapping_add(1);
+            let size = ctx.rd16(esp + 0x114) as u32;
+            read(ctx, at, size);
+        }
+        savefile::read_units_resetting(ctx);
+        crate::map::footprint::load(ctx);
+        ai::saveload::load_zones_b(ctx);
+        ai::saveload::load_table_v1(ctx);
+        ai::saveload::load_zones(ctx);
+        crate::objectives::load_mission(ctx);
+        ai::saveload::skip_16(ctx);
+        ai::saveload::load_word_rows(ctx);
+        ai::saveload::load_monster_timers(ctx);
+        savefile::close_open(ctx);
+        startup::restore_map_objects(ctx, buf);
+        units::tables::init_all_group_lists(ctx);
+        buildings::refresh_counts(ctx);
+        research::restore_and_apply(ctx);
+        ai::planner::init_clans(ctx);
+        trade::reset_all(ctx);
+    });
+}
+
+/// Guest `0x475302`: reads the 0x2be bytes of tile image flags (the pointer [`TILE_IMAGE_FLAGS_PTR`])
+/// from the file at `0x509394`.
+#[port(0x475302, abi = "", check = 0x45cc_172f, clobbers = "eax, eflags")]
+pub fn load_tile_image_flags(ctx: &mut Ctx) {
+    opened(ctx, 0x509394, 0x494da4);
+    let p = TILE_IMAGE_FLAGS_PTR.get(ctx);
+    read(ctx, p, 0x2be);
+    savefile::close_open(ctx);
+}
+
+/// Guest `0x475620`: reads the 0x2be bytes of terrain image values ([`TERRAIN_IMAGE_VALUE`]) from
+/// the file of the colour map, a name under the game directory.
+#[port(0x475620, abi = "", check = 0x66c5_021f, clobbers = "eax, eflags")]
+pub fn load_terrain_image_values(ctx: &mut Ctx) {
+    // Four saved registers and a 0x100 byte path buffer.
+    ctx.with_stack(0x110, |ctx, buf| {
+        copy_str(ctx, buf, GAME_DIR);
+        append_str(ctx, buf, 0x494daa);
+        opened(ctx, buf, 0x494db7);
+        read(ctx, TERRAIN_IMAGE_VALUE.addr, 0x2be);
+        savefile::close_open(ctx);
+    });
+}
+
+/// Guest `0x479383`: loads the language text for `script`: a table of one 0x100 byte buffer per
+/// line ([`LINE_COUNT`] lines, all emptied), the lines of the language file (when it opens), then
+/// the text script itself ([`load_text_script`]).
+#[port(0x479383, abi = "eax=script:u8", check = 0xce6b_79c6, clobbers = "eax, edi, eflags")]
+pub fn load_text_tables(ctx: &mut Ctx, script: u8) {
+    const LINE_COUNT: Global<u16> = Global::new(0x4973ec);
+    let lines = LINE_COUNT.get(ctx);
+    let table = memory::alloc_locked(ctx, (lines as u32) << 2);
+    DWORD_TABLE_PTR.set(ctx, table);
+    let mut i: u16 = 0;
+    while i < lines {
+        let block = memory::alloc_locked(ctx, 0x100);
+        let table = DWORD_TABLE_PTR.get(ctx);
+        ctx.wr32(table.wrapping_add(i as u32 * 4), block);
+        i = i.wrapping_add(1);
+    }
+    let mut i: u16 = 0;
+    while i < LINE_COUNT.get(ctx) {
+        let table = DWORD_TABLE_PTR.get(ctx);
+        let line = ctx.rd32(table.wrapping_add(i as u32 * 4));
+        ctx.wr8(line, 0);
+        i = i.wrapping_add(1);
+    }
+    if opened(ctx, 0x494df8, 0x494df5) {
+        let ebx = DWORD_TABLE_PTR.get(ctx);
+        crate::text::load_section(ctx, script, ebx);
+        savefile::close_open(ctx);
+    }
+    load_text_script(ctx, script);
+}
+
+/// Guest `0x4798e9`: loads a palette file `path`: the tag `Pie`, 4 bytes skipped, a word count
+/// and that many 3-byte colours into `dst`, each component shifted left by 2 (6-bit to 8-bit);
+/// colour 0 is then set to black. A bad tag leaves the file open.
+#[port(0x4798e9, abi = "eax=path:u32, edx=dst:u32", check = 0xc88d_9ebc, clobbers = "eax, edx, eflags")]
+pub fn load_palette(ctx: &mut Ctx, path: u32, dst: u32) {
+    // Two saved registers and 8 bytes of locals: the count at +0, a tag byte at +4.
+    ctx.with_stack(0x10, |ctx, esp| {
+        if !opened(ctx, path, 0x494e2f) {
+            return;
+        }
+        for tag in [0x50u8, 0x69, 0x65] {
+            read(ctx, esp + 4, 1);
+            if ctx.rd8(esp + 4) != tag {
+                return;
+            }
+        }
+        let f = OPEN_FILE.get(ctx);
+        crate::crt::stdio::fseek(ctx, f, 4, 1);
+        read(ctx, esp, 2);
+        let count = ctx.rd16(esp) as u32;
+        read(ctx, dst, count * 3);
+        savefile::close_open(ctx);
+        let mut i: u16 = 0;
+        while i < ctx.rd16(esp) {
+            let at = dst.wrapping_add(i as u32 * 3);
+            for k in 0..3 {
+                let v = ctx.rd8(at + k);
+                ctx.wr8(at + k, v << 2);
+            }
+            i = i.wrapping_add(1);
+        }
+        ctx.wr8(dst.wrapping_add(2), 0);
+        ctx.wr8(dst.wrapping_add(1), 0);
+        ctx.wr8(dst, 0);
+    });
+}
+
+/// Guest `0x4799c4`: loads the picture file `path` into the 8-bit surface at `dst`. A name with
+/// the bitmap extension goes to the checked loader (800 by 600, no palette). Otherwise the file
+/// is tag `Pie`, three words (width, height, one more), 0x300 bytes of palette skipped, then
+/// run-length packed rows: a token with the top bit clear is followed by that many plus one
+/// literal bytes, one with it set by one byte repeated 1 minus the token (mod 256) times. A row
+/// of `width` bytes is gathered on the stack and copied to the surface (stride
+/// [`SCREEN_STRIDE`] bytes) each time it fills. A bad tag leaves the file open.
+#[port(0x4799c4, abi = "eax=path:u32, edx=dst:u32", check = 0xe2b0_c658, clobbers = "eax, edx, eflags")]
+pub fn load_picture(ctx: &mut Ctx, path: u32, dst: u32) {
+    // Five saved registers and 0x42c bytes of locals: the row buffer at +0, the word fields at
+    // +0x414 (height), +0x418 and +0x41c (width), the run length at +0x420, the run byte at
+    // +0x424 and the token at +0x428.
+    ctx.with_stack(0x440, |ctx, esp| {
+        let mut len = 0;
+        while ctx.rd8(path.wrapping_add(len)) != 0 {
+            len += 1;
+        }
+        if crate::crt::string::stricmp(ctx, path.wrapping_add(len).wrapping_sub(4), 0x494e32) == 0 {
+            misc::animation::load_image_checked(ctx, path, dst, 0x320, 0x258, 0);
+            return;
+        }
+        if !opened(ctx, path, 0x494e37) {
+            return;
+        }
+        for tag in [0x50u8, 0x69, 0x65] {
+            read(ctx, esp + 0x428, 1);
+            if ctx.rd8(esp + 0x428) != tag {
+                return;
+            }
+        }
+        read(ctx, esp + 0x41c, 2);
+        read(ctx, esp + 0x414, 2);
+        read(ctx, esp + 0x418, 2);
+        let f = OPEN_FILE.get(ctx);
+        crate::crt::stdio::fseek(ctx, f, 0x300, 1);
+        let width = ctx.rd16(esp + 0x41c);
+        let total = ctx.rd16(esp + 0x414) as u32 * width as u32;
+        let mut put = esp;
+        let mut row = dst;
+        let mut filled: u32 = 0;
+        let mut done: u32 = 0;
+        while done < total {
+            read(ctx, esp + 0x428, 1);
+            let token = ctx.rd8(esp + 0x428);
+            let n = if token & 0x80 != 0 {
+                let n = 1u8.wrapping_sub(token);
+                ctx.wr8(esp + 0x428, n);
+                ctx.wr8(esp + 0x420, n);
+                read(ctx, esp + 0x424, 1);
+                let b = ctx.rd8(esp + 0x424);
+                crate::crt::string::memset(ctx, put, b, n as u32);
+                n
+            } else {
+                let n = token.wrapping_add(1);
+                ctx.wr8(esp + 0x428, n);
+                read(ctx, put, n as u32);
+                ctx.wr8(esp + 0x420, n);
+                n
+            };
+            put = put.wrapping_add(n as u32);
+            filled = filled.wrapping_add(n as u32);
+            if filled as u16 >= width {
+                let stride = SCREEN_STRIDE.get(ctx);
+                for k in 0..stride {
+                    let b = ctx.rd8(esp.wrapping_add(k));
+                    ctx.wr8(row.wrapping_add(k), b);
+                }
+                row = row.wrapping_add(stride);
+                put = esp;
+                filled = 0;
+            }
+            done = done.wrapping_add(n as u32);
+        }
+        savefile::close_open(ctx);
+    });
+}
+
+/// Guest `0x47c4b7`: loads the text page `n` into the scroll list: the file name is a template
+/// with `n` as two decimal digits, looked up on the CD drive and else under the game directory.
+/// If it opens, 0x3e80 bytes are read, the list is cut at its first zero byte, a carriage
+/// return becomes a zero, and each line feed ends a line and starts the next (the list at
+/// `0x511828` points at the line starts; its count is [`SCROLL_LIST_END`]). The list is then
+/// padded with pointers to an empty string up to a multiple of 0x12. The scroll position is reset.
+#[port(0x47c4b7, abi = "eax=n:u8", check = 0xf91a_6ccd, clobbers = "eax, eflags")]
+pub fn load_scroll_text(ctx: &mut Ctx, n: u8) {
+    const TEXT: u32 = 0x50d9a4;
+    const LIST: u32 = 0x511828;
+    // Five saved registers and 0x114 bytes of locals: the path at +0, the file name at +0x100.
+    ctx.with_stack(0x128, |ctx, esp| {
+        let name = esp + 0x100;
+        for k in 0..19 {
+            let b = ctx.rd8(0x498430 + k);
+            ctx.wr8(name + k, b);
+        }
+        ctx.wr8(name + 0xc, n / 10 + 0x30);
+        ctx.wr8(name + 0xd, n % 10 + 0x30);
+        copy_str(ctx, esp, CD_DRIVE.addr);
+        append_str(ctx, esp, name);
+        if !opened(ctx, esp, 0x494f00) {
+            copy_str(ctx, esp, GAME_DIR);
+            append_str(ctx, esp, name);
+        }
+        SCROLL_LIST_POS.set(ctx, 0);
+        crate::crt::string::memset(ctx, TEXT, 0, 0x3e80);
+        if !opened(ctx, esp, 0x494f03) {
+            return;
+        }
+        read(ctx, TEXT, 0x3e80);
+        savefile::close_open(ctx);
+        SCROLL_LIST_END.set(ctx, 0);
+        SCROLL_LIST_MOVED.set(ctx, 1);
+        ctx.wr32(LIST, TEXT);
+        let mut i: u32 = 0;
+        while i < 0x3e80 {
+            let c = ctx.rd8(TEXT + i) as i8;
+            if c == 0 {
+                break;
+            }
+            if c == 0xd {
+                ctx.wr8(TEXT + i, 0);
+            }
+            if ctx.rd8(TEXT + i) as i8 == 0xa {
+                ctx.wr8(TEXT + i, 0);
+                let end = SCROLL_LIST_END.get(ctx).wrapping_add(1);
+                SCROLL_LIST_END.set(ctx, end);
+                ctx.wr32(LIST + end as u32 * 4, TEXT + i + 1);
+            }
+            i += 1;
+        }
+        while !(SCROLL_LIST_END.get(ctx) as u32).is_multiple_of(0x12) {
+            let end = SCROLL_LIST_END.get(ctx).wrapping_add(1);
+            SCROLL_LIST_END.set(ctx, end);
+            ctx.wr32(LIST + end as u32 * 4, 0x494f06);
+        }
+    });
+}
+
+/// Guest `0x47d1a4`: loads the AI script file at `0x494f28` with names resolved; its result (0 or
+/// an error code, see [`ai::saveload::load_script`]).
+#[port(0x47d1a4, abi = "-> eax", check = 0xf202_df8c, clobbers = "eflags")]
+pub fn load_ai_script_default(ctx: &mut Ctx) -> u32 {
+    ai::saveload::load_script(ctx, 0x494f28, 1)
 }
