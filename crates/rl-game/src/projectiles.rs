@@ -5,7 +5,7 @@ use crate::layout::projectiles::*;
 use crate::port::{Ctx, Mem, port};
 
 mod draw;
-mod save;
+pub(crate) mod save;
 
 /// The record `index` of the table (not range-checked).
 fn record(ctx: &Ctx, index: u32) -> Projectile {
