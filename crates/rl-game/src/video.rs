@@ -333,6 +333,29 @@ pub fn close_credits(ctx: &mut Ctx) {
     }
 }
 
+/// Guest `0x4583bc`: fills [`SHAKE_TABLE`] with a random permutation of 0 to 255 from the C
+/// library's `rand` (a drawn value already taken moves on to the next one, wrapping), and leaves
+/// [`SHAKE_INDEX`] back at 0 after the 256 entries. `rand` leaves ESI and EDI changed.
+#[port(0x4583bc, abi = "", check = 0xdf36_82d5, clobbers = "eax, esi, edi, eflags")]
+pub fn fill_shake_table(ctx: &mut Ctx) {
+    // The original marks the values taken in a 256-byte buffer on its stack.
+    let mut free = [true; 256];
+    SHAKE_INDEX.set(ctx, 0);
+    loop {
+        let mut value = crate::sound::crt_rand(ctx) as u8;
+        while !free[value as usize] {
+            value = value.wrapping_add(1);
+        }
+        free[value as usize] = false;
+        let index = SHAKE_INDEX.get(ctx);
+        SHAKE_TABLE.set(ctx, index as u32, value);
+        SHAKE_INDEX.set(ctx, index.wrapping_add(1));
+        if index.wrapping_add(1) == 0 {
+            break;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

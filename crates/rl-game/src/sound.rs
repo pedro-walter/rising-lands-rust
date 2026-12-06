@@ -1262,3 +1262,171 @@ fn release_holder_in(ctx: &mut Ctx, rec: u32) {
     pop_pair_b(ctx, old);
     ctx.wr32(pair.wrapping_add(0x24), 0);
 }
+
+/// What every release path does with channel record `rec` once its buffer has stopped: lets go of
+/// its holder when it is in use (+8 is 1), then, unless its index slot already holds -1 or it is
+/// not in use, takes it off the channel stack ([`drop_channel`], +8 is 2) or marks it free (index
+/// -1, +8 and the holder cleared).
+fn release_stopped_channel(ctx: &mut Ctx, rec: u32) {
+    if ctx.rd8(rec.wrapping_add(8)) == 1 {
+        release_holder(ctx, rec);
+    }
+    let slot = ctx.rd32(rec.wrapping_add(0x28));
+    if ctx.rd32(slot) == u32::MAX {
+        return;
+    }
+    match ctx.rd8(rec.wrapping_add(8)) {
+        0 => {}
+        2 => {
+            drop_channel(ctx, rec, 1);
+        }
+        _ => {
+            ctx.wr32(slot, u32::MAX);
+            ctx.wr8(rec.wrapping_add(8), 0);
+            ctx.wr32(rec.wrapping_add(0x20), 0);
+        }
+    }
+}
+
+/// The music buffer's handle (a pointer to the pointer) and the slot that holds its channel.
+const MUSIC_BUFFER_PP: u32 = 0x0052_1fc0;
+const MUSIC_RELEASE_PP: u32 = 0x0052_1fb4;
+const MUSIC_INDEX_PP: u32 = 0x0052_1fbc;
+
+fn release_stopped_inner(ctx: &mut Ctx) {
+    for base in [PAIRS_B, PAIRS_A] {
+        for i in 0..10u32 {
+            let at = base.wrapping_add(i * 8);
+            let key = ctx.rd32(at);
+            if key == 0 {
+                continue;
+            }
+            let rec = ctx.rd32(at.wrapping_add(4));
+            if ctx.rd8(rec.wrapping_add(8)) != 1 {
+                continue;
+            }
+            if is_stopped(ctx, key) == 0 {
+                continue;
+            }
+            let rec = ctx.rd32(at.wrapping_add(4));
+            release_stopped_channel(ctx, rec);
+        }
+    }
+    if MUSIC_ON.get(ctx) != 0 {
+        let pp = ctx.rd32(MUSIC_BUFFER_PP);
+        let buf = ctx.rd32(pp);
+        if is_stopped(ctx, buf) != 0 && MUSIC_ON.get(ctx) != 0 {
+            MUSIC_ON.set(ctx, 0);
+            let pp = ctx.rd32(MUSIC_RELEASE_PP);
+            let buf = ctx.rd32(pp);
+            stop(ctx, buf);
+            let pp = ctx.rd32(MUSIC_RELEASE_PP);
+            release(ctx, pp);
+            let index = ctx.rd32(MUSIC_INDEX_PP);
+            ctx.wr32(index, u32::MAX);
+        }
+    }
+}
+
+/// Guest `0x489f96`: frees what has stopped playing: each pair of [`PAIRS_B`] and then of
+/// [`PAIRS_A`] whose channel is in use (+8 is 1) and whose buffer is stopped releases its channel
+/// ([`release_stopped_channel`]); then the music, when it plays and its buffer has stopped, is
+/// stopped and released and its channel index set to -1.
+#[port(0x489f96, abi = "", check = 0x71be_9090, clobbers = "eax, eflags")]
+pub fn release_stopped(ctx: &mut Ctx) {
+    // Three saved registers and the return address of each call.
+    ctx.with_stack(0x10, |ctx, _| release_stopped_inner(ctx));
+}
+
+/// Guest `0x48a14a`: sets the volume of the channel whose index is in the dword at `index_ptr`
+/// (nothing for -1, or for a free channel). A channel whose sound has `0x100` at +4 keeps its
+/// volume (stored all the same). Volume 0 releases the channel ([`release_stopped_channel`]); any
+/// other marks the volume dirty when the channel is in use as 1.
+#[port(0x48a14a, abi = "eax=index_ptr:u32, edx=volume:u32", check = 0xf7fe_84c6, clobbers = "eax, edx, eflags")]
+pub fn set_channel_volume(ctx: &mut Ctx, index_ptr: u32, volume: u32) {
+    // Two saved registers and the return address of each call.
+    ctx.with_stack(0xc, |ctx, _| {
+        let index = ctx.rd32(index_ptr);
+        if index == u32::MAX {
+            return;
+        }
+        let rec = channel(index as i32).addr;
+        if ctx.rd8(rec.wrapping_add(8)) == 0 {
+            return;
+        }
+        ctx.wr32(rec.wrapping_add(0x10), volume);
+        let index = ctx.rd32(index_ptr);
+        let rec = channel(index as i32).addr;
+        let sound = ctx.rd32(rec.wrapping_add(0x18));
+        if ctx.rd16(sound.wrapping_add(4)) == 0x100 {
+            return;
+        }
+        if volume == 0 {
+            release_stopped_channel(ctx, rec);
+        } else if ctx.rd8(rec.wrapping_add(8)) == 1 {
+            VOLUMES_DIRTY.set(ctx, 1);
+            ctx.wr32(rec.wrapping_add(0x14), 1);
+        }
+    });
+}
+
+/// Guest `0x48a438`: releases the channel whose index is in the dword at `index_ptr` (nothing
+/// for -1): [`release_stopped_channel`].
+#[port(0x48a438, abi = "eax=index_ptr:u32", check = 0xe98a_18a2, clobbers = "eax, eflags")]
+pub fn release_channel_at(ctx: &mut Ctx, index_ptr: u32) {
+    // Two saved registers and the return address of each call.
+    ctx.with_stack(0xc, |ctx, _| {
+        let index = ctx.rd32(index_ptr);
+        if index == u32::MAX {
+            return;
+        }
+        let rec = channel(index as i32).addr;
+        release_stopped_channel(ctx, rec);
+    });
+}
+
+/// Guest `0x48a4a8`: releases every channel of the first fifty records that is in use. Leaves the
+/// caller's EBX, ECX and EDX where the original saved them (the code after it reads that stack
+/// residue as uninitialised locals), hence the inputs.
+#[port(0x48a4a8, abi = "ebx=ebx:u32, ecx=ecx:u32, edx=edx:u32", check = 0x3217_bf75, clobbers = "eax, eflags")]
+pub fn release_all_channels(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32) {
+    let sp = ctx.sp();
+    ctx.wr32(sp.wrapping_sub(4), ebx);
+    ctx.wr32(sp.wrapping_sub(8), ecx);
+    ctx.wr32(sp.wrapping_sub(12), edx);
+    // Three saved registers and the return address of each call.
+    ctx.with_stack(0x10, |ctx, _| {
+        for i in 0..50u32 {
+            let rec = channel(i as i32).addr;
+            if ctx.rd8(rec.wrapping_add(8)) != 0 {
+                release_stopped_channel(ctx, rec);
+            }
+        }
+    });
+}
+
+/// The byte that says the sound system is set up, the banks it opened, and the second bank
+/// `0x48aa04` closes.
+const SOUND_UP: u32 = 0x0052_1fc4;
+const BANK_P: u32 = 0x0052_2000;
+const BANK_B: u32 = 0x0052_1fe4;
+const BANK_C: u32 = 0x0052_1fc8;
+
+/// Guest `0x48aa04`: when the sound system is up (the byte at `0x521fc4`), frees the music handle,
+/// closes the three banks, frees the scratch block and releases DirectSound, then clears the byte.
+#[port(0x48aa04, abi = "", check = 0x0eda_e4f3, clobbers = "eax, eflags")]
+pub fn shut_down(ctx: &mut Ctx) {
+    // One saved register and the return address of each call.
+    ctx.with_stack(8, |ctx, _| {
+        if ctx.rd8(SOUND_UP) == 0 {
+            return;
+        }
+        free_music_handle(ctx);
+        close_bank(ctx, BANK_P);
+        close_bank(ctx, BANK_B);
+        close_bank(ctx, BANK_C);
+        crate::crt::io::free_slot_52222c(ctx);
+        release_direct_sound(ctx);
+        ctx.wr8(SOUND_UP, 0);
+    });
+}

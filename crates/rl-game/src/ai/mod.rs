@@ -7,6 +7,7 @@ use crate::layout::players::ClanState;
 use crate::port::{Ctx, Mem, port};
 use crate::savefile;
 
+pub mod attack;
 pub mod control;
 pub mod economy;
 pub mod lists;
@@ -15,6 +16,7 @@ pub mod profile;
 pub mod saveload;
 pub mod squads;
 pub mod tasks;
+pub mod unit_events;
 pub mod waves;
 pub mod zones;
 

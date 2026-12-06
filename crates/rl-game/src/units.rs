@@ -1,5 +1,6 @@
 //! Units (the table at [`crate::layout::units::UNITS_PTR`]).
 
+pub mod clan_agent;
 pub mod clan_stats;
 pub mod cursor;
 pub mod draw;
@@ -10,6 +11,7 @@ pub mod lifecycle;
 pub mod line;
 pub mod make_way;
 pub mod map_draw;
+pub mod occupants;
 pub mod ops;
 pub mod orders;
 pub mod ranking;
