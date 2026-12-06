@@ -4,7 +4,7 @@
 use crate::layout::projectiles::*;
 use crate::port::{Ctx, Mem, port};
 
-mod draw;
+pub(crate) mod draw;
 pub(crate) mod save;
 
 /// The record `index` of the table (not range-checked).

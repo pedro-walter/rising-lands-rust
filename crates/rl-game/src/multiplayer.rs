@@ -299,7 +299,7 @@ pub fn open_session(ctx: &mut Ctx, name: u32) -> u32 {
     })
 }
 
-mod screen;
+pub(crate) mod screen;
 mod session;
 
 #[cfg(test)]

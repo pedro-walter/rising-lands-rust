@@ -1,10 +1,19 @@
 //! The game window and the rectangle kept inside the view. The host draws nothing here: the
 //! window is a handle ([`rl_host::win32::Win32::create_window`]).
 
-use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, VIEW_H, VIEW_W, VIEW_X, VIEW_Y};
+use crate::layout::SCREEN_ID;
+use crate::layout::map::{
+    MAP_HEIGHT, MAP_WIDTH, SCROLL_FLAG, SCROLL_X, SCROLL_Y, VIEW_H, VIEW_LIMIT_0, VIEW_W, VIEW_X, VIEW_Y,
+};
+use crate::layout::misc::{
+    ACTIVE_FLAG, DIGIT_KEY, DRAW_EVERY, GAUGE_BY_MINIMAP, MOUSE_B_FLAG, MOUSE_C_FLAG, MOUSE_VIEW_FLAG,
+    VIEW_OFFSET_SAVED, VIEW_REFILL,
+};
 use crate::layout::sound::MAIN_WINDOW;
+use crate::layout::sprites::DEFAULT_TABLE_DIRTY;
+use crate::layout::trade::CLICK_FLAG;
 use crate::layout::video::*;
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, Mem, Regs, port};
 
 #[cfg(test)]
 mod tests;
@@ -136,4 +145,148 @@ pub fn rect_size(ctx: &mut Ctx, w_out: u32, h_out: u32) {
     ctx.wr16(w_out, w);
     let h = RECT_H.get(ctx);
     ctx.wr16(h_out, h);
+}
+
+/// The import thunks the window procedure calls: `DefWindowProcA`, `BeginPaint`, `EndPaint`,
+/// `PostQuitMessage`.
+const DEF_WINDOW_PROC: u32 = 0x4938e0;
+const BEGIN_PAINT: u32 = 0x4938f2;
+const END_PAINT: u32 = 0x4938ec;
+const POST_QUIT_MESSAGE: u32 = 0x4938e6;
+/// The unported routine `0x43ee21` that the activation key (TAB with ALT) calls.
+const PALETTE_CALL: u32 = 0x43ee21;
+/// The unported routine `0x474beb` that [`activate_if`] asks.
+const ACTIVATE_CHECK: u32 = 0x474beb;
+
+/// Guest `0x418188`: sets [`ACTIVE_FLAG`] to 1 when the unported `0x474beb` answers non-zero.
+#[port(0x418188, abi = "", check = 0x3f97_dd32, clobbers = "eax, eflags")]
+pub fn activate_if(ctx: &mut Ctx) {
+    if ctx.call(ACTIVATE_CHECK, Regs::default(), &[]).eax & 0xff != 0 {
+        ACTIVE_FLAG.set(ctx, 1);
+    }
+}
+
+/// Sets the view rectangle to the scroll byte of [`VIEW_OFFSET_BYTE`] (the frame the large view
+/// keeps) with `map::set_view`.
+fn set_view_to_offset(ctx: &mut Ctx) {
+    let off = (VIEW_OFFSET_BYTE.get(ctx) as i8 as i16 as u16).wrapping_shl(5);
+    let w = VIEW_W.get(ctx).wrapping_shl(5).wrapping_sub(1).wrapping_sub(off);
+    let h = VIEW_H.get(ctx).wrapping_shl(5).wrapping_sub(1).wrapping_sub(off);
+    crate::map::set_view(ctx, off, off, w, h);
+}
+
+/// A key pressed on the game screen: F1-F4 set the draw interval, 1-9 the digit key, the numeric
+/// minus and plus shrink and grow the scroll byte (only in the large view), F11 switches the
+/// mode.
+fn key_down(ctx: &mut Ctx, hwnd: u32, key: u32) {
+    if SCREEN_ID.get(ctx) != 0x12 {
+        return;
+    }
+    match key {
+        0x31..=0x39 => DIGIT_KEY.set(ctx, (key as u8).wrapping_sub(0x30)),
+        0x70 => DRAW_EVERY.set(ctx, 1),
+        0x71 => DRAW_EVERY.set(ctx, 2),
+        0x72 => DRAW_EVERY.set(ctx, 3),
+        0x73 => DRAW_EVERY.set(ctx, 4),
+        0x6b => {
+            if (VIEW_OFFSET_BYTE.get(ctx) as i8 as i32) > 0 && VIEW_LIMIT_0.get(ctx) == 0x320 {
+                let v = VIEW_OFFSET_BYTE.get(ctx).wrapping_sub(1);
+                VIEW_OFFSET_BYTE.set(ctx, v);
+                VIEW_OFFSET_SAVED.set(ctx, v);
+                crate::misc::slots::layout_slots(ctx, 1);
+                set_view_to_offset(ctx);
+            }
+        }
+        0x6d => {
+            if (VIEW_OFFSET_BYTE.get(ctx) as i8 as i32) < 3 && VIEW_LIMIT_0.get(ctx) == 0x320 {
+                let v = VIEW_OFFSET_BYTE.get(ctx).wrapping_add(1);
+                VIEW_REFILL.set(ctx, 1);
+                VIEW_OFFSET_BYTE.set(ctx, v);
+                VIEW_OFFSET_SAVED.set(ctx, v);
+                crate::minimap::clamp(ctx);
+                crate::misc::slots::layout_slots(ctx, 1);
+                set_view_to_offset(ctx);
+            }
+        }
+        0x7a => {
+            let large = (VIEW_LIMIT_0.get(ctx) == 0x280) as u8;
+            crate::screen::switch_mode(ctx, hwnd, large);
+            crate::minimap::clamp(ctx);
+            crate::misc::slots::layout_slots(ctx, 1);
+        }
+        _ => {}
+    }
+}
+
+/// A key released: TAB flips [`GAUGE_BY_MINIMAP`], F5 steps [`NUMBER_VALUE`] (0 to 3) unless the
+/// selection byte is set.
+fn key_up(ctx: &mut Ctx, key: u32) {
+    match key {
+        9 => {
+            let v = (GAUGE_BY_MINIMAP.get(ctx) == 0) as u8;
+            GAUGE_BY_MINIMAP.set(ctx, v);
+            crate::misc::slots::layout_slots(ctx, 1);
+        }
+        0x74 if crate::misc::selection(ctx) == 0 => {
+            let v = (NUMBER_VALUE.get(ctx) as u32 + 1) % 4;
+            NUMBER_VALUE.set(ctx, v as u8);
+        }
+        _ => {}
+    }
+}
+
+/// Guest `0x4181a1`: the window procedure. Destroy posts the quit message; paint begins and ends
+/// the paint; activation stores its flag in [`ACTIVE_FLAG`] and marks the default table dirty; TAB
+/// (key 9, system key up) calls the unported `0x43ee21`; the keys of the game screen are handled
+/// by [`key_down`] and [`key_up`]; the mouse messages set the scroll position, the click and
+/// button flags; every other message goes to `DefWindowProc` and its result is returned.
+#[port(
+    0x4181a1,
+    abi = "stack0=hwnd:u32, stack1=msg:u32, stack2=wparam:u32, stack3=lparam:u32 -> eax",
+    check = 0xafe3_05d4,
+    clobbers = "edx, ecx, eflags"
+)]
+pub fn wnd_proc(ctx: &mut Ctx, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // The frame: 1 saved register and a 0x40 byte paint structure.
+    ctx.with_stack(0x44, |ctx, paint| {
+        match msg {
+            2 => {
+                ctx.call(POST_QUIT_MESSAGE, Regs::default(), &[0]);
+            }
+            0xf => {
+                ctx.call(BEGIN_PAINT, Regs::default(), &[hwnd, paint]);
+                ctx.call(END_PAINT, Regs::default(), &[hwnd, paint]);
+            }
+            0x14 => {}
+            0x1c => {
+                ACTIVE_FLAG.set(ctx, wparam as u8);
+                DEFAULT_TABLE_DIRTY.set(ctx, 1);
+            }
+            0x100 => key_down(ctx, hwnd, wparam),
+            0x101 => key_up(ctx, wparam),
+            0x105 => {
+                if wparam == 9 {
+                    let ecx = ctx.call(PALETTE_CALL, Regs { ecx: lparam & !0xff00, ..Regs::default() }, &[]).ecx;
+                    ACTIVE_FLAG.set(ctx, (ecx >> 8) as u8);
+                }
+            }
+            0x200 => {
+                SCROLL_X.set(ctx, lparam as u16);
+                SCROLL_Y.set(ctx, (lparam >> 16) as u16);
+            }
+            0x201 => SCROLL_FLAG.set(ctx, 1),
+            0x202 => CLICK_FLAG.set(ctx, 1),
+            0x203 => {
+                if (SCROLL_Y.get(ctx) as u32) < (VIEW_H.get(ctx) as u32) << 5 {
+                    MOUSE_VIEW_FLAG.set(ctx, 1);
+                } else {
+                    SCROLL_FLAG.set(ctx, 1);
+                }
+            }
+            0x204 => MOUSE_B_FLAG.set(ctx, 1),
+            0x205 => MOUSE_C_FLAG.set(ctx, 1),
+            _ => return ctx.call(DEF_WINDOW_PROC, Regs::default(), &[hwnd, msg, wparam, lparam]).eax,
+        }
+        0
+    })
 }

@@ -30,6 +30,7 @@ pub mod rng;
 pub mod rules;
 pub mod savefile;
 pub mod savegame;
+pub mod screen;
 pub mod sections;
 pub mod sound;
 pub mod sprites;

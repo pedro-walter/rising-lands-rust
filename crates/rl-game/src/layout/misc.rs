@@ -90,3 +90,77 @@ pub const STEP_BOX_SHOWN: Global<u8> = Global::new(0x49a041);
 /// Nonzero: the progress gauge of the panel is placed by the minimap overlay's position (read by
 /// `0x471830`). Role *unverified*.
 pub const GAUGE_BY_MINIMAP: Global<u8> = Global::new(0x497285);
+
+/// The scroll byte (a signed shake offset, see [`VIEW_OFFSET_BYTE`]) the F8-F9 keys keep for the
+/// next screen switch (`0x40f645` copies it back). Role *unverified*.
+pub const VIEW_OFFSET_SAVED: Global<u8> = Global::new(0x508f91);
+/// Set to 1 when the scroll byte grows (the black bars of the large view are then filled again by
+/// `0x417698`, which clears it).
+pub const VIEW_REFILL: Global<u8> = Global::new(0x508f92);
+/// The palette argument of `0x43ee31` (a dword; role *unverified*).
+pub const PALETTE_ARG: Global<u32> = Global::new(0x4e24b0);
+/// The name of the picture `0x40f645` draws behind the view (a string).
+pub const PICTURE_NAME: u32 = 0x4941b4;
+/// The string `0x417698` centres on screen 0x14.
+pub const SCREEN_TEXT: u32 = 0x4941c1;
+/// The frames `0x417698` waits (on top of one) for between two presents of the game screen; also
+/// set to 1 to 4 by the keys F1-F4 (a byte of the section data at `0x497284`). Role *unverified*.
+pub const DRAW_EVERY: Global<u8> = Global::new(0x497284);
+/// A phase counter of the panel animations (a dword).
+pub const ANIM_TICK: Global<u32> = Global::new(0x508f84);
+/// Panel records (dword values) `0x417698` hands to `0x418590` before it draws the sprites of
+/// the screen: the entries at 0x508f5c, 0x508f64 and 0x508f68 of the 8 by 5 panel grid.
+pub const RECORD_5C: Global<u32> = Global::new(0x508f5c);
+pub const RECORD_64: Global<u32> = Global::new(0x508f64);
+pub const RECORD_68: Global<u32> = Global::new(0x508f68);
+
+/// The pointer sprite: the base of its sprite index and its offset (two words), the second of
+/// the pointer sprites uses a further word at [`POINTER_EXTRA`].
+pub const POINTER_BASE: Global<u16> = Global::new(0x49a010);
+pub const POINTER_OFFSET: Global<u16> = Global::new(0x49a014);
+pub const POINTER_EXTRA: Global<u16> = Global::new(0x4e062c);
+/// 1 while the system cursor is shown (the pointer left the inner map area), else 0.
+pub const CURSOR_SHOWN: Global<u8> = Global::new(0x49a054);
+
+/// The rubber band of a selection in pixels: x0, y0, x1, y1 (words), drawn while
+/// [`SELECTING`] is set.
+pub const SELECTION_X0: Global<u16> = Global::new(0x49a024);
+pub const SELECTION_Y0: Global<u16> = Global::new(0x49a026);
+pub const SELECTION_X1: Global<u16> = Global::new(0x49a028);
+pub const SELECTION_Y1: Global<u16> = Global::new(0x49a02a);
+/// Nonzero while a selection rectangle is being dragged.
+pub const SELECTING: Global<u8> = Global::new(0x4e19b0);
+
+/// A byte `0x417698` clears after it restored the screen under the step box.
+pub const STEP_BOX_DIRTY: Global<u8> = Global::new(0x49a040);
+/// The scroll position as of the last frame (two words).
+pub const SCROLL_X_LAST: Global<u16> = Global::new(0x49a042);
+pub const SCROLL_Y_LAST: Global<u16> = Global::new(0x49a044);
+/// The rectangle of the step box: x, y, width, height (words).
+pub const TEXT_BOX_X: Global<u16> = Global::new(0x49a046);
+pub const TEXT_BOX_Y: Global<u16> = Global::new(0x49a048);
+pub const TEXT_BOX_W: Global<u16> = Global::new(0x49a04a);
+pub const TEXT_BOX_H: Global<u16> = Global::new(0x49a04c);
+
+/// The tile (`y << 8 | x`, 0xffff none) of the arrow that flashes on the map, and its animation
+/// frame (a sprite index, counting 0x1e03 to 0x1e0a).
+pub const ARROW_TILE: Global<u16> = Global::new(0x496204);
+pub const ARROW_FRAME: Global<u16> = Global::new(0x4e05ac);
+/// Nonzero: the info panel is drawn.
+pub const INFO_PANEL_ON: Global<u8> = Global::new(0x4e17ac);
+
+/// A byte the window procedure sets to the low byte of the activation flag (or clears).
+pub const ACTIVE_FLAG: Global<u8> = Global::new(0x49a058);
+/// The digit (1 to 9) of the last digit key pressed on the game screen.
+pub const DIGIT_KEY: Global<u8> = Global::new(0x49a05a);
+/// Mouse button flags set by the window procedure: the left button down inside the view, and the
+/// second and third button.
+pub const MOUSE_VIEW_FLAG: Global<u8> = Global::new(0x5099b0);
+pub const MOUSE_B_FLAG: Global<u8> = Global::new(0x5099b1);
+pub const MOUSE_C_FLAG: Global<u8> = Global::new(0x5099b2);
+
+/// A byte `0x4281c7` clears at its start of every tick (role *unverified*).
+pub const BYTE_4DFB50: Global<u8> = Global::new(0x4dfb50);
+/// A byte `0x4281c7` clears every [`PERIOD_495C02`] ticks (role *unverified*).
+pub const BYTE_4DFB9B: Global<u8> = Global::new(0x4dfb9b);
+pub const PERIOD_495C02: Global<u16> = Global::new(0x495c02);

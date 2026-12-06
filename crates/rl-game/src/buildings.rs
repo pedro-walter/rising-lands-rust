@@ -857,6 +857,7 @@ pub mod founding;
 pub mod lifecycle;
 pub mod orders;
 pub mod overlay;
+pub mod pass;
 pub mod placement;
 pub mod reset;
 pub mod rise;

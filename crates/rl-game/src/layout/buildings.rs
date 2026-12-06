@@ -110,6 +110,9 @@ view! {
         field_104: u8 @ 0x104,
         /// Scaled by 100 and divided by [`BUILD_UNIT`] for a percentage. Role *unverified*.
         amount: u32 @ 0x108,
+        /// One byte per clan: 1 while that clan's fog footprint watch of the building is on
+        /// (`0x4281c7`). Role *unverified*.
+        watch: [u8; 4] @ 0x110,
     }
 }
 
