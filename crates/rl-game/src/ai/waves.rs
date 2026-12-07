@@ -420,6 +420,59 @@ pub fn form_squads(ctx: &mut Ctx) {
     ctx.wr32(SQUAD_STATE[0], 3);
 }
 
+/// Guest `0x47a81d`: a wave of `level` (0xff: none) appears around `tile` (low word), when the
+/// order total is under 0x32 and the lost list under 0x10 and a squad of clan 4 (kind 0x10) can
+/// be allocated. For each unit type 0 to 0x19, [`WAVE_UNITS`]`[level * 26 + type]` times: a
+/// tile where the type may appear ([`find_spawn_tile`]), a new unit of that type there
+/// ([`crate::units::init::spawn`]) given to clan 4, counted in the order total and placed on the
+/// map, an effect on its tile (0x1f or 0x20 by a draw of the RNG) and the unit joins the squad.
+/// A missing tile or slot just skips that unit. The squad is then recorded as lost.
+#[port(0x47a81d, abi = "eax=tile:u32, edx=level:u8", check = 0xbfcb_d896, clobbers = "eax, edx, eflags")]
+pub fn spawn_wave(ctx: &mut Ctx, tile: u32, level: u8) {
+    use crate::ai::squads;
+    use crate::layout::units::UNITS_PTR;
+    // The frame: 5 saved registers and 0x10 bytes of locals (the tile, the count of the current
+    // type, the type and the level).
+    ctx.with_stack(0x24, |ctx, esp| {
+        ctx.wr32(esp, tile);
+        ctx.wr8(esp + 0xc, level);
+        if level == 0xff || (MONSTER_ORDER_TOTAL.get(ctx) as i32) >= 0x32 || MONSTER_LOST_COUNT.get(ctx) >= 0x10 {
+            return;
+        }
+        let squad = squads::alloc(ctx, 4, 0x10);
+        if squad == -1 {
+            return;
+        }
+        let squad = squad as u32;
+        for kind in 0..0x1au32 {
+            ctx.wr32(esp + 8, kind);
+            let count = ctx.rd8(UNITS + level as u32 * 0x1a + kind) as u32;
+            ctx.wr32(esp + 4, count);
+            for _ in 0..count {
+                // With its return address slot: the callee reads the stack below its frame.
+                let at = ctx.with_stack(4, |ctx, _| find_spawn_tile(ctx, tile & 0xffff, kind as u16)) & 0xffff;
+                if at == 0xffff {
+                    continue;
+                }
+                let slot = crate::units::init::spawn(ctx, at, 1, kind as u8, 4) & 0xffff;
+                if slot == 0xffff {
+                    continue;
+                }
+                let slot = slot as u16;
+                MONSTER_ORDER_TOTAL.set(ctx, MONSTER_ORDER_TOTAL.get(ctx).wrapping_add(1));
+                crate::units::ops::set_owner(ctx, slot, 4);
+                crate::units::lifecycle::place_on_map(ctx, slot);
+                let rec = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
+                let effect = if crate::rng::rand(ctx) & 1 == 0 { 0x20 } else { 0x1f };
+                let at = ctx.rd16(rec + 8);
+                crate::projectiles::spawn_pushed(ctx, effect, at, at, 0, [0; 5]);
+                squads::add_unit(ctx, squad, slot);
+            }
+        }
+        push_lost(ctx, squad);
+    });
+}
+
 /// The pending-action queue holds 16 records (F04, `docs/FIXES.md`; the original exe said 50).
 /// PIN: relax this to 50 once `WAVE_UNITS` (0x50af84) is no longer in the guest records' path. Records
 /// 16..50 overlap that table in guest memory, so the cap cannot move before the table does. Owner asked

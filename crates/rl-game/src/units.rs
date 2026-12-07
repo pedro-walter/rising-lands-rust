@@ -27,6 +27,7 @@ pub mod request;
 pub mod resume;
 pub mod route;
 pub mod select;
+pub mod spells;
 pub mod squad_orders;
 pub mod state;
 pub mod strike;

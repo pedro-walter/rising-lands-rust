@@ -18,8 +18,6 @@ use crate::{map, sound};
 
 /// The effect spawner `0x46e44c` ([`crate::projectiles::spawn`]).
 const SPAWN_EFFECT: u32 = 0x46e44c;
-/// `0x473510` (not ported): the unit starts the timer of a section.
-const SECTION_START: u32 = 0x473510;
 
 /// Types 0xc and 0xf (turrets: they turn in 32 steps, the direction at +0xda).
 fn turret(t: u8) -> bool {
@@ -216,8 +214,8 @@ fn attack(ctx: &mut Ctx, base: u32, slot: u16) {
             0 => {}
             1 => fire(ctx, base, slot, dest),
             0x18 => {
-                let (a, b) = (ctx.rd8(r + 0xf4) as u32, ctx.rd16(r + 0xb8) as u32);
-                ctx.call(SECTION_START, Regs { eax: slot as u32, edx: a, ebx: b, ..Regs::default() }, &[]);
+                let (k, target) = (ctx.rd8(r + 0xf4), ctx.rd16(r + 0xb8));
+                super::spells::cast(ctx, slot, k, target);
                 reset_to_state_2(ctx, slot);
             }
             _ => {}

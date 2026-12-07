@@ -360,6 +360,57 @@ pub fn spawn(
     });
 }
 
+/// [`spawn`] as the original calls it: `stack` (attacker, variant, x and y offsets, speed byte)
+/// pushed, then the return address.
+pub(crate) fn spawn_pushed(ctx: &mut Ctx, kind: u8, source: u16, target: u16, hit_kind: u8, stack: [u32; 5]) {
+    ctx.with_stack(0x18, |ctx, base| {
+        for (i, v) in stack.into_iter().enumerate() {
+            ctx.wr32(base.wrapping_add(4 + 4 * i as u32), v);
+        }
+        let [attacker, variant, dx, dy, has_speed] = stack;
+        spawn(
+            ctx,
+            kind,
+            source,
+            target,
+            hit_kind,
+            attacker as u16,
+            variant as u8,
+            dx as u16,
+            dy as u16,
+            has_speed as u8,
+        );
+    });
+}
+
+/// Guest `0x46fc0f`: one game tick of the whole table: the animation counter of all 100 records
+/// ([`step_frame`]), then 30 rounds of: every active record whose byte at +1 is clear gets one
+/// [`update`](update::update), then that byte is cleared in every record (so a record launched
+/// during a round starts moving in the next one).
+#[port(0x46fc0f, abi = "", check = 0x60a5_2691, clobbers = "eax, eflags")]
+pub fn tick_all(ctx: &mut Ctx) {
+    // The frame: 3 saved registers.
+    ctx.with_stack(0xc, |ctx, _| {
+        for i in 0..PROJECTILE_COUNT as u16 {
+            call(ctx, |ctx| step_frame(ctx, i));
+        }
+        for _ in 0..0x1e {
+            for i in 0..PROJECTILE_COUNT {
+                let r = record(ctx, i);
+                if r.active(ctx) != 0 && r.byte_1(ctx) == 0 {
+                    call(ctx, |ctx| update::update(ctx, r.addr));
+                }
+            }
+            for i in 0..PROJECTILE_COUNT {
+                let r = record(ctx, i);
+                if r.byte_1(ctx) != 0 {
+                    r.set_byte_1(ctx, 0);
+                }
+            }
+        }
+    });
+}
+
 /// The eight neighbours of a tile in the order the arrival strikes them, as `(dx, dy)`: a
 /// neighbour off the 256 by 256 grid (x or y 0 going down, 0xff going up) is skipped.
 const NEIGHBOURS: [(i8, i8); 8] = [(-1, 0), (1, 0), (-1, -1), (0, -1), (1, -1), (-1, 1), (0, 1), (1, 1)];
