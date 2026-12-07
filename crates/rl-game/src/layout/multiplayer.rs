@@ -113,3 +113,15 @@ pub const COMPUTER_NAME: u32 = 0x4e04a0;
 /// [`PANEL_BACKING`]), allocated when the lobby is entered and freed when it is left.
 pub const TITLE_BACKING: Global<u32> = Global::new(0x4e1774);
 pub const STRIP_BACKING: Global<u32> = Global::new(0x4e177c);
+
+/// The receive buffer of the command loop `0x45ea7c`: entry 4 of
+/// [`crate::layout::sprites::RECORD_PTRS`] (allocated with the other record blocks), replaced by a
+/// larger block when a message does not fit.
+pub const INCOMING_BUFFER: Global<u32> = Global::new(0x4e2468);
+/// The size of [`INCOMING_BUFFER`]: entry 4 of the record sizes at `RECORD_PTRS + 0x14`.
+pub const INCOMING_SIZE: Global<u32> = Global::new(0x4e247c);
+/// Set to 1 for a clan when `0x45ea7c` received its record block, cleared when its player left.
+pub const RECORD_RECEIVED: Array<u32> = Array::new(0x4e2484, 4);
+/// Set to 1 by `0x45ea7c` once every other lobby player's record block arrived (never cleared
+/// there).
+pub const ALL_RECEIVED: Global<u32> = Global::new(0x4e24ac);

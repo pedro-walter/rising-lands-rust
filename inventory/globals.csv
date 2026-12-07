@@ -490,3 +490,7 @@ addr,size,name,type,notes,source,refs
 0x495c02,2,period_495c02,u16,period of the previous,P3-054,
 0x4941b4,0,picture_name,str,picture painted by 0x40f645,P3-054,
 0x4941c1,0,screen_text,str,text of screen 0x14,P3-054,
+0x4e2468,4,incoming_buffer,ptr,"receive buffer of the command loop 0x45ea7c (record_ptrs entry 4), replaced by a larger block when a message does not fit",P3-C12,
+0x4e247c,4,incoming_size,u32,size of incoming_buffer (record size entry 4),P3-C12,
+0x4e2484,16,record_received,u32[4],per clan: its record block arrived (0x45ea7c); cleared when the player left,P3-C12,
+0x4e24ac,4,all_received,u32,set by 0x45ea7c once every other lobby player's block arrived,P3-C12,

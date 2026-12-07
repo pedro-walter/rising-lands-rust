@@ -16,10 +16,10 @@ use crate::savefile;
 use crate::units;
 
 mod exchange;
-mod flow;
+pub(crate) mod flow;
 pub(crate) mod panel;
 mod screen;
-mod swap;
+pub(crate) mod swap;
 mod wants;
 
 #[cfg(test)]

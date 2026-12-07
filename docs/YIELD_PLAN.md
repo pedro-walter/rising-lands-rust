@@ -33,8 +33,8 @@ identical; CI green. Multiplayer itself is not exercised: no fixtures, no LAN ru
 
 | item | functions | blocker / next step |
 |---|---|---|
-| C1 | `0x45ea7c` (P3-060 receive loop) | Was blocked on `0x4682bb`. `0x4682bb` is still guest code, todo, with its own yield path through `0x46c9ac`, now native. Needs `0x4682bb` ported (or its path confirmed native) first. Single-player replay only. |
-| C2 | `0x45edc0` (P3-060, 40 cases) | Same as C1. Case 0xd (`list_owner`) untested without multiplayer. |
+| C1 | `0x45ea7c` (P3-060 receive loop) | Done (P3-C12): ported as `multiplayer::commands::await_records`, yield check passes. No fixture (single player never calls it), stays `ported`. |
+| C2 | `0x45edc0` (P3-060, 40 cases) | Done (P3-C12): ported as `multiplayer::commands::run_command`, difftest 64/64 (single player calls it too). |
 | C3 | `0x4682bb` (screen dispatch, 858 lines) | Done: ported (P3-C3), yield check passes. C1/C2 are unblocked. |
 | D1 | `0x460170`, `0x47c82c`, `0x42c868`, window procedure of `0x46006c` | Message pumps / GetAsyncKeyState busy loops: yield by design. Port together with the native main loop (P4). Keep their step boundaries. Then drop `0x46006c` from `KNOWN_REACHES`. |
 | D2 | `0x429278` (P3-G03, giant) | GetAsyncKeyState yield; belongs with D1. |
