@@ -7,7 +7,7 @@ use crate::{
     machine::*,
     net::{Event, Net, SessionInfo},
 };
-use rl_host::dplay::DirectPlay;
+use rl_host::dplay::{DirectPlay, Service};
 use std::collections::VecDeque;
 
 const DP_OK: u32 = 0;
@@ -73,6 +73,42 @@ impl Dp {
 
 fn dp<'a>(uc: &'a mut Uc) -> &'a mut Dp {
     uc.get_data_mut().com.dplay.get_or_insert_with(Dp::new)
+}
+
+/// The enumerations over the machine's DirectPlay state (`rl_host::Services::dplay`, and the COM
+/// stubs below): a host address is asked for through the UI's `want_host_address`.
+pub struct DpService<'a> {
+    pub dp: &'a mut Option<Dp>,
+    pub want_host_address: &'a mut bool,
+}
+
+impl DpService<'_> {
+    fn service(&mut self) -> DirectPlay<'_> {
+        let d = self.dp.get_or_insert_with(Dp::new);
+        DirectPlay { net: &d.net, asked_host: &mut d.asked_host }
+    }
+}
+
+impl rl_host::dplay::Service for DpService<'_> {
+    fn providers(&mut self) -> Vec<rl_host::dplay::Provider> {
+        rl_host::dplay::providers()
+    }
+    fn enum_sessions(&mut self, app: [u8; 16]) -> Vec<SessionInfo> {
+        let list = self.service().enum_sessions(app);
+        if list.ask_host_address {
+            // Nobody answered on the LAN: let the user type the host's address.
+            *self.want_host_address = true;
+        }
+        list.sessions
+    }
+    fn enum_players(&mut self, session: Option<&[u8; 16]>) -> Vec<(u32, String)> {
+        self.service().enum_players(session)
+    }
+}
+
+fn service<'a>(uc: &'a mut Uc) -> DpService<'a> {
+    let s = uc.get_data_mut();
+    DpService { dp: &mut s.com.dplay, want_host_address: &mut s.ui.want_host_address }
 }
 
 /// Writes a DPSESSIONDESC2 (80 bytes) followed by the session name; returns the total size.
@@ -154,13 +190,7 @@ pub fn call_method(uc: &mut Uc, name: &str, a: &[u32; 14], resume: u32) -> Optio
         "EnumSessions" => {
             // (this, DPSESSIONDESC2*, timeout, cb, ctx, flags)
             let app = read_guid(uc, if a[1] != 0 { a[1] + 24 } else { 0 });
-            let d = dp(uc);
-            let list = DirectPlay { net: &d.net, asked_host: &mut d.asked_host }.enum_sessions(app);
-            if list.ask_host_address {
-                // Nobody answered on the LAN: let the user type the host's address.
-                uc.get_data_mut().ui.want_host_address = true;
-            }
-            let sessions = list.sessions;
+            let sessions = service(uc).enum_sessions(app);
             let timeout = uc.get_data_mut().alloc(4);
             wr32(uc, timeout, 0);
             let mut calls = Vec::new();
@@ -180,8 +210,7 @@ pub fn call_method(uc: &mut Uc, name: &str, a: &[u32; 14], resume: u32) -> Optio
         "EnumPlayers" => {
             // (this, guid, cb, ctx, flags); flags & 0x80: players of another (discovered) session.
             let session = (a[4] & 0x80 != 0).then(|| read_guid(uc, a[1]));
-            let d = dp(uc);
-            let players = DirectPlay { net: &d.net, asked_host: &mut d.asked_host }.enum_players(session.as_ref());
+            let players = service(uc).enum_players(session.as_ref());
             if players.is_empty() {
                 return Some(DP_OK);
             }

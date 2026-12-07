@@ -16,4 +16,12 @@ pub struct Services<'a> {
     /// The Win32 imports, one method per import; files go through the VFS behind it
     /// ([`win32::Imports`]; a difftest answers from the original's recorded calls instead).
     pub win32: Box<dyn win32::Win32 + 'a>,
+    /// The DirectPlay enumerations, for native code that runs the guest callbacks itself.
+    pub dplay: Box<dyn dplay::Service + 'a>,
+    /// Driver steps native code stood in for (decision 2(i)). The COM stub path runs each guest
+    /// callback in its own `Machine::step` and resumes after the stub in one more; native code
+    /// that calls the callbacks itself adds those steps here, and the lockstep counter takes them
+    /// before its next step, so replayed input keeps its step keys. Backends without a lockstep
+    /// driver just let the count grow.
+    pub skipped_steps: &'a mut u32,
 }

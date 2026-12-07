@@ -143,6 +143,10 @@ pub struct State {
     pub capture: Option<Box<crate::capture::Capture>>,
     /// Lockstep mode: virtual clock, recording, replay, state hashes ([`crate::lockstep`]).
     pub lockstep: Option<Box<crate::lockstep::Lockstep>>,
+    /// Steps native code stood in for (`rl_host::Services::skipped_steps`): the lockstep counter
+    /// adds them before its next step and drops them at the end of a frame
+    /// ([`crate::lockstep::before_step`]).
+    pub skipped_steps: u32,
     /// Executed guest basic blocks (`RL_COVERAGE`, [`crate::coverage`]).
     pub coverage: Option<Box<crate::coverage::Coverage>>,
 }
@@ -201,6 +205,7 @@ impl State {
             idle_frames: 0,
             capture: None,
             lockstep: None,
+            skipped_steps: 0,
             coverage: None,
         }
     }
@@ -226,7 +231,14 @@ impl State {
             cd: &self.mixer,
             objects: &mut self.objects,
         };
-        rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
+        let dplay =
+            crate::dplay::DpService { dp: &mut self.com.dplay, want_host_address: &mut self.ui.want_host_address };
+        rl_host::Services {
+            heap: &mut self.heap,
+            win32: Box::new(win32),
+            dplay: Box::new(dplay),
+            skipped_steps: &mut self.skipped_steps,
+        }
     }
 
     /// The Win32 imports over this machine's state.

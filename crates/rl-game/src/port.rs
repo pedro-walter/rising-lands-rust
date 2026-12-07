@@ -456,6 +456,10 @@ pub mod testing {
         win: rl_host::win32::WindowTable,
         cd: rl_host::audio::Shared,
         objects: rl_host::win32::Objects,
+        /// The DirectPlay enumerations (the real network when not set).
+        pub dplay: Option<Box<dyn rl_host::dplay::Service>>,
+        /// `Services::skipped_steps`.
+        pub skipped_steps: u32,
     }
 
     impl FlatBackend {
@@ -537,7 +541,15 @@ pub mod testing {
                 cd: &self.cd,
                 objects: &mut self.objects,
             };
-            rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
+            let dplay = self
+                .dplay
+                .get_or_insert_with(|| Box::new(rl_host::dplay::Enumerator::<rl_host::dplay::Net>::default()));
+            rl_host::Services {
+                heap: &mut self.heap,
+                win32: Box::new(win32),
+                dplay: Box::new(&mut **dplay),
+                skipped_steps: &mut self.skipped_steps,
+            }
         }
         fn rules(&self) -> Rules {
             Rules::default()
@@ -574,6 +586,8 @@ mod tests {
         win: rl_host::win32::WindowTable,
         cd: rl_host::audio::Shared,
         objects: rl_host::win32::Objects,
+        dplay: rl_host::dplay::Enumerator<rl_host::dplay::Offline>,
+        skipped_steps: u32,
         guest_calls: Vec<u32>,
         counted: Vec<u32>,
         fpu: Fpu,
@@ -606,7 +620,12 @@ mod tests {
                 cd: &self.cd,
                 objects: &mut self.objects,
             };
-            rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
+            rl_host::Services {
+                heap: &mut self.heap,
+                win32: Box::new(win32),
+                dplay: Box::new(&mut self.dplay),
+                skipped_steps: &mut self.skipped_steps,
+            }
         }
         fn rules(&self) -> Rules {
             Rules::default()

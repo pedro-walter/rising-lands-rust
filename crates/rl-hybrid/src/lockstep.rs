@@ -323,7 +323,12 @@ fn apply(uc: &mut Uc, k: &Kind) {
 
 /// Before each [`crate::machine::Machine::step`]: applies the replay events that are due and records
 /// what the frontend changed since the last step.
+///
+/// Steps native code stood in for since the last step (`State::skipped_steps`, guest callbacks
+/// it ran itself where the COM stub path takes a step for each) count first, so the step keys of
+/// replayed input stay those of the stub path.
 pub fn before_step(uc: &mut Uc) {
+    skip_steps(uc);
     let Some(mut ls) = uc.get_data_mut().lockstep.take() else { return };
     if !ls.started {
         ls.started = true;
@@ -372,6 +377,14 @@ pub fn before_step(uc: &mut Uc) {
     uc.get_data_mut().lockstep = Some(ls);
 }
 
+/// Adds the steps native code stood in for to the step counter.
+fn skip_steps(uc: &mut Uc) {
+    let n = std::mem::take(&mut uc.get_data_mut().skipped_steps);
+    if let Some(ls) = uc.get_data_mut().lockstep.as_mut() {
+        ls.step += n;
+    }
+}
+
 /// After each step: remembers the input state the guest has seen.
 pub fn after_step(uc: &mut Uc) {
     if uc.get_data().lockstep.as_ref().is_some_and(|l| l.record.is_some()) {
@@ -382,6 +395,7 @@ pub fn after_step(uc: &mut Uc) {
 
 /// A debug console command is about to run (recorded as an event of the next step).
 pub fn note_command(uc: &mut Uc, line: &str) {
+    skip_steps(uc);
     if let Some(ls) = uc.get_data_mut().lockstep.as_mut()
         && ls.record.is_some()
     {
@@ -505,6 +519,8 @@ pub fn parse_dump(d: &[u8]) -> Result<Vec<(u32, Vec<u8>)>, String> {
 
 /// The guest finished a frame (an empty message poll): advance the clock, hash, dump.
 pub fn end_frame(uc: &mut Uc) {
+    // The step count starts again: steps skipped earlier in this frame no longer matter.
+    uc.get_data_mut().skipped_steps = 0;
     let Some(mut ls) = uc.get_data_mut().lockstep.take() else { return };
     ls.frame += 1;
     ls.step = 0;
@@ -662,6 +678,27 @@ mod tests {
         let first = hashes.lines().zip(c.lines()).position(|(a, b)| a != b);
         assert!(first.is_some());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn skipped_steps_count_before_the_next_step_and_end_with_the_frame() {
+        let mut m = machine_with(&program(), &["ExitProcess", "GetTickCount", "PeekMessageA"], &Selection::none());
+        m.uc.get_data_mut().lockstep = Some(Box::new(Lockstep::new(&Config::default(), vec![]).unwrap()));
+        let step = |m: &crate::machine::Machine| m.uc.get_data().lockstep.as_ref().unwrap().step;
+        m.uc.get_data_mut().skipped_steps = 3;
+        before_step(&mut m.uc);
+        assert_eq!((step(&m), m.uc.get_data().skipped_steps), (4, 0), "3 skipped, then this step");
+        m.uc.get_data_mut().skipped_steps = 2;
+        note_command(&mut m.uc, "noop");
+        assert_eq!(step(&m), 6, "a console command is keyed after the skipped steps");
+        m.uc.get_data_mut().skipped_steps = 5;
+        end_frame(&mut m.uc);
+        assert_eq!((step(&m), m.uc.get_data().skipped_steps), (0, 0), "a new frame counts from 0");
+        // Without lockstep the count is just dropped.
+        m.uc.get_data_mut().lockstep = None;
+        m.uc.get_data_mut().skipped_steps = 2;
+        before_step(&mut m.uc);
+        assert_eq!(m.uc.get_data().skipped_steps, 0);
     }
 
     #[test]

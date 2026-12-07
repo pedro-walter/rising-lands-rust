@@ -44,6 +44,30 @@ pub trait Network {
     fn session_by_guid(&self, guid: &[u8; 16]) -> Option<SessionInfo>;
     /// All known players: (id, name, is local).
     fn players(&self) -> Vec<(u32, String, bool)>;
+    /// How long the first `EnumSessions` waits for a discovery reply.
+    fn discovery_wait(&self) -> Duration {
+        DISCOVERY_WAIT
+    }
+}
+
+/// No network: no sessions, no players, no waiting (a difftest's [`Service`]).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Offline;
+
+impl Network for Offline {
+    fn start_discovery(&self) {}
+    fn sessions(&self) -> Vec<SessionInfo> {
+        Vec::new()
+    }
+    fn session_by_guid(&self, _guid: &[u8; 16]) -> Option<SessionInfo> {
+        None
+    }
+    fn players(&self) -> Vec<(u32, String, bool)> {
+        Vec::new()
+    }
+    fn discovery_wait(&self) -> Duration {
+        Duration::ZERO
+    }
 }
 
 impl Network for Net {
@@ -79,7 +103,7 @@ impl<N: Network> DirectPlay<'_, N> {
     pub fn enum_sessions(&mut self, app: [u8; 16]) -> SessionList {
         self.net.start_discovery();
         let t0 = Instant::now();
-        while self.net.sessions().is_empty() && t0.elapsed() < DISCOVERY_WAIT {
+        while self.net.sessions().is_empty() && t0.elapsed() < self.net.discovery_wait() {
             std::thread::sleep(DISCOVERY_POLL);
         }
         let sessions: Vec<SessionInfo> =
@@ -101,6 +125,55 @@ impl<N: Network> DirectPlay<'_, N> {
             Some(g) => self.net.session_by_guid(g).map(|s| s.players).unwrap_or_default(),
             None => self.net.players().into_iter().map(|(i, n, _)| (i, n)).collect(),
         }
+    }
+}
+
+/// The DirectPlay enumerations as a host service (`Services::dplay`), for native code that runs
+/// the guest callbacks itself. Asking the user for a host address (nobody answered on the LAN) is
+/// the service's business, so the lists are all the caller sees.
+pub trait Service {
+    /// `DirectPlayEnumerate`'s providers, in callback order.
+    fn providers(&mut self) -> Vec<Provider>;
+    /// `EnumSessions`'s sessions of application `app` (all when zero), in callback order.
+    fn enum_sessions(&mut self, app: [u8; 16]) -> Vec<SessionInfo>;
+    /// `EnumPlayers`'s players (id, name) of the discovered session `session`, or of our own
+    /// session when `None`.
+    fn enum_players(&mut self, session: Option<&[u8; 16]>) -> Vec<(u32, String)>;
+}
+
+impl<S: Service + ?Sized> Service for &mut S {
+    fn providers(&mut self) -> Vec<Provider> {
+        (**self).providers()
+    }
+    fn enum_sessions(&mut self, app: [u8; 16]) -> Vec<SessionInfo> {
+        (**self).enum_sessions(app)
+    }
+    fn enum_players(&mut self, session: Option<&[u8; 16]>) -> Vec<(u32, String)> {
+        (**self).enum_players(session)
+    }
+}
+
+/// A [`Service`] that owns its network and flags (test and difftest backends; the machine in
+/// `rl-hybrid` keeps its own). `want_host_address` is set when the user should be asked for a
+/// host's address.
+#[derive(Default)]
+pub struct Enumerator<N: Network = Net> {
+    pub net: N,
+    pub asked_host: bool,
+    pub want_host_address: bool,
+}
+
+impl<N: Network> Service for Enumerator<N> {
+    fn providers(&mut self) -> Vec<Provider> {
+        providers()
+    }
+    fn enum_sessions(&mut self, app: [u8; 16]) -> Vec<SessionInfo> {
+        let l = DirectPlay { net: &self.net, asked_host: &mut self.asked_host }.enum_sessions(app);
+        self.want_host_address |= l.ask_host_address;
+        l.sessions
+    }
+    fn enum_players(&mut self, session: Option<&[u8; 16]>) -> Vec<(u32, String)> {
+        DirectPlay { net: &self.net, asked_host: &mut self.asked_host }.enum_players(session)
     }
 }
 
@@ -198,5 +271,27 @@ mod tests {
         net.players.push((2, "carol".into(), false));
         let dp = DirectPlay { net: &net, asked_host: &mut asked };
         assert_eq!(dp.enum_players(None), [(1, "alice".to_string()), (2, "carol".to_string())]);
+    }
+
+    #[test]
+    fn the_enumerator_service_asks_for_a_host_through_its_flag() {
+        let mut e = Enumerator { net: Offline, ..Default::default() };
+        {
+            let mut s: &mut dyn Service = &mut e;
+            assert_eq!(Service::providers(&mut s), providers());
+            assert!(s.enum_sessions([0; 16]).is_empty());
+            assert!(s.enum_players(None).is_empty() && s.enum_players(Some(&[1; 16])).is_empty());
+        }
+        assert!(e.want_host_address && e.asked_host);
+        e.want_host_address = false;
+        e.enum_sessions([0; 16]);
+        assert!(!e.want_host_address, "asked once per join screen");
+        let mut e = Enumerator {
+            net: Fake { sessions: vec![session(1, 7, &[(5, "bob")])], ..Default::default() },
+            ..Default::default()
+        };
+        assert_eq!(e.enum_sessions([7; 16]).len(), 1);
+        assert_eq!(e.enum_players(Some(&[1; 16])), [(5, "bob".to_string())]);
+        assert!(!e.want_host_address);
     }
 }

@@ -109,6 +109,15 @@ let the driver act on the callee's leftover action and resume it half-run
   call counts as “may yield”.
 * Everything else can be ported top-down through `call_guest`, at ~2.8 µs per guest call.
 
+**DirectPlay enumerations from native code (P-YIELD).** `rl_game::multiplayer::dplay_calls`
+(`enumerate`, `enum_sessions`, `enum_players`) does what the COM stub and the driver do: the list
+comes from `Services::dplay`, the records are allocated and written as the stub writes them, each
+callback is called with `Ctx::call`, the records are freed. The stub path takes one `Machine::step`
+per callback plus one to resume after the stub; decision 2(i) keeps those step numbers: the helper
+adds them to `Services::skipped_steps` (`State::skipped_steps` in the machine), which
+`lockstep::before_step` (and `note_command`) add to the lockstep step counter, and `end_frame`
+drops, as the count starts again there.
+
 ## 3. Watcom conventions in this exe
 
 Static survey: `python3 tools/abi_survey.py "$RL_INSTALL/RISING.EXE" inventory/functions.csv`

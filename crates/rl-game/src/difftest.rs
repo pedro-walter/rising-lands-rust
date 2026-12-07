@@ -347,6 +347,9 @@ struct Replay {
     host_errors: Vec<String>,
     /// The original's write set (values at return).
     last: BTreeMap<u32, u8>,
+    /// No network in a difftest: DirectPlay enumerations find nothing.
+    dplay: rl_host::dplay::Enumerator<rl_host::dplay::Offline>,
+    skipped_steps: u32,
 }
 
 /// The exe's import thunks (`jmp [iat]`, 6 bytes each): a port calls an import through them.
@@ -750,7 +753,12 @@ impl Backend for Replay {
             memory: &self.initial,
             last: &self.last,
         };
-        rl_host::Services { heap: &mut self.heap, win32: Box::new(win32) }
+        rl_host::Services {
+            heap: &mut self.heap,
+            win32: Box::new(win32),
+            dplay: Box::new(&mut self.dplay),
+            skipped_steps: &mut self.skipped_steps,
+        }
     }
 
     fn rules(&self) -> Rules {
@@ -854,6 +862,8 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         host_taken: vec![false; fx.host.len()],
         host_errors: Vec::new(),
         last: bytes_of(&fx.writes).collect(),
+        dplay: Default::default(),
+        skipped_steps: 0,
     };
     let mut regs = fx.entry;
     {
@@ -1134,6 +1144,8 @@ mod tests {
             host,
             host_errors: Vec::new(),
             last: BTreeMap::new(),
+            dplay: Default::default(),
+            skipped_steps: 0,
         };
         let mut regs = Regs::default();
         // Not the next recorded call: a thunk while a COM call is pending, another stub.
