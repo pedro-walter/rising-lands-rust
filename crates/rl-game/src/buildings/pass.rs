@@ -11,15 +11,15 @@ use crate::{ai, diplomacy, trade, units};
 
 use super::area;
 
-/// The unported routines the pass calls: `0x41effd` (a building of state 3), `0x4268d4` (any other
-/// building), and the effect spawner `0x46e44c`.
+/// The routines the pass calls: `0x41effd` (a building of state 3), `0x4268d4` (any other
+/// building), both unported, and the effect spawner `0x46e44c` ([`crate::projectiles::spawn`]).
 const STATE_3_STEP: u32 = 0x41effd;
 const OTHER_STEP: u32 = 0x4268d4;
 const SPAWN_EFFECT: u32 = 0x46e44c;
 
 /// Guest `0x4266e1`: when clan `clan` has a building of its slot ([`CLAN_BUILDING`]) and that
 /// building's byte `+0x104` is 3, spawns an effect (type 0x1e, at the building's tile, `arg`
-/// as its second register) through the unported `0x46e44c`, raises the grudge (event 8) of the
+/// as its second register) through `0x46e44c`, raises the grudge (event 8) of the
 /// clan against itself (which does nothing) and clears the building's queue and byte `+0x104`,
 /// setting its amount to 1.
 #[port(0x4266e1, abi = "eax=clan:u8, edx=arg:u16", check = 0xca5f_b1ee, clobbers = "eax, edx, eflags")]
@@ -189,7 +189,7 @@ const OFFSETS_A: [(i16, i16); 32] = [
 ];
 
 /// Guest `0x425100`: for a building of kind 0xa or 0xb at animation frame `frame` (1 to 32),
-/// spawns an effect through the unported `0x46e44c`: type 0x14 for kind 0xb, 0x15 for kind 0xa, at
+/// spawns an effect through `0x46e44c`: type 0x14 for kind 0xb, 0x15 for kind 0xa, at
 /// `tile`, with `value` as its second register and the offset of the frame (the signed low words of
 /// ESI and EDI when the frame is outside 1 to 32). `source` is passed on to the effect; the last
 /// argument is a flag, set for kind 0xa when `units::kinds::class_10_11` holds for the kind of unit

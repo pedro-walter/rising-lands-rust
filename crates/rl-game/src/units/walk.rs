@@ -23,7 +23,7 @@ pub(super) fn active(ctx: &Ctx, r: u32) -> bool {
     !matches!(ctx.rd8(r + 2), 0 | 4)
 }
 
-/// Guest `0x46e44c` (not ported): the effect started at `tile` with kind `code`.
+/// Guest `0x46e44c` ([`crate::projectiles::spawn`]): the effect started at `tile` with kind `code`.
 pub(super) fn effect(ctx: &mut Ctx, code: u32, tile: u16, ecx: u32, stack: [u32; 5]) {
     ctx.call(0x46e44c, Regs { eax: code, edx: tile as u32, ebx: tile as u32, ecx, ..Regs::default() }, &stack);
 }

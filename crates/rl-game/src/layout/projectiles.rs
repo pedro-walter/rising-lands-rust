@@ -1,6 +1,6 @@
 //! A table of 100 moving records of 0x38 bytes that travel to a target tile in a straight line
 //! (a Bresenham walk) and have a small animation counter. Roles are inferred from the ports in
-//! [`crate::projectiles`] and are *unverified*; `0x46eaf8` (not ported yet) uses the same table.
+//! [`crate::projectiles`] and are *unverified*; the per-tick update is `0x46eaf8`.
 //! Fields set by the launch (`0x46e208`) are named after it.
 
 use rl_mem::{Global, view};
@@ -19,9 +19,10 @@ view! {
         byte_1: u8 @ 0x1,
         /// Set to 0 for every record by `0x46e00a`. Role *unverified*.
         active: u8 @ 0x2,
-        /// Cleared by `0x46e208`. Role *unverified*.
+        /// Cleared by `0x46e208`; counts the ticks of a moving kind in `0x46eaf8`. Role *unverified*.
         byte_3: u8 @ 0x3,
-        /// Set per kind by `0x46e208` (0xf, 0xa, 8, 4 or 2). Role *unverified*.
+        /// Set per kind by `0x46e208` (0xf, 0xa, 8, 4 or 2): the tick count at which `0x46eaf8`
+        /// launches the next kind along the same path. Role *unverified*.
         byte_4: u8 @ 0x4,
         /// The position as `y << 13 | x`, the x in the low 13 bits (a sub-tile grid of 32 per tile).
         pos: u32 @ 0x8,
@@ -39,7 +40,8 @@ view! {
         target: u16 @ 0x16,
         /// The animation counter.
         frame: u8 @ 0x18,
-        /// Set per kind by `0x46e208` (1 or 0). Role *unverified*.
+        /// Set per kind by `0x46e208` (1 or 0): whether the next kind is still to be launched
+        /// (`0x46eaf8` clears it once done). Role *unverified*.
         byte_19: u8 @ 0x19,
         /// Set per kind by `0x46e208` (0xc by default, 5 or 0x14). Role *unverified*.
         word_1a: u16 @ 0x1a,

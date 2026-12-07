@@ -16,7 +16,7 @@ use crate::misc::util::{direction_index, dist_sq};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::{map, sound};
 
-/// The effect spawner `0x46e44c` (not ported).
+/// The effect spawner `0x46e44c` ([`crate::projectiles::spawn`]).
 const SPAWN_EFFECT: u32 = 0x46e44c;
 /// `0x473510` (not ported): the unit starts the timer of a section.
 const SECTION_START: u32 = 0x473510;

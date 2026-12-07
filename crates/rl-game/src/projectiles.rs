@@ -8,6 +8,7 @@ use crate::{map, sections};
 
 pub(crate) mod draw;
 pub(crate) mod save;
+pub(crate) mod update;
 
 /// The record `index` of the table (not range-checked).
 fn record(ctx: &Ctx, index: u32) -> Projectile {
@@ -266,6 +267,96 @@ pub fn launch(
             }
             _ => {}
         }
+    });
+}
+
+/// The first record whose active byte (+2) is 0, or [`PROJECTILE_COUNT`] when all are taken.
+fn first_free(ctx: &Ctx) -> u16 {
+    (0..PROJECTILE_COUNT as u16).find(|&i| record(ctx, i as u32).active(ctx) == 0).unwrap_or(PROJECTILE_COUNT as u16)
+}
+
+/// The arguments of [`spawn`] (and of [`launch`] but the index), as the original reads them.
+#[derive(Clone, Copy)]
+pub(crate) struct Launch {
+    pub kind: u8,
+    pub source: u16,
+    pub target: u16,
+    pub hit_kind: u8,
+    pub attacker: u16,
+    pub variant: u8,
+    pub dx: u16,
+    pub dy: u16,
+    pub has_speed: u8,
+}
+
+impl Launch {
+    /// A thing of `kind` sent from `source` to the target of `r`, with the strike arguments and
+    /// speed byte of `r` and no sub-tile offset.
+    fn from_record(ctx: &Ctx, r: Projectile, kind: u8, source: u16) -> Self {
+        Launch {
+            kind,
+            source,
+            target: r.target(ctx),
+            hit_kind: r.hit_kind(ctx),
+            attacker: r.attacker(ctx),
+            variant: r.variant(ctx),
+            dx: 0,
+            dy: 0,
+            has_speed: r.has_speed(ctx),
+        }
+    }
+}
+
+/// The original's inlined copy of [`spawn`]'s body: launches `a` into the first free record, if
+/// there is one, with the six stack arguments pushed (bytes and the attacker zero-extended, the
+/// offsets sign-extended) under the current frame.
+fn spawn_here(ctx: &mut Ctx, a: Launch) {
+    let index = first_free(ctx);
+    if index as u32 == PROJECTILE_COUNT {
+        return;
+    }
+    ctx.with_stack(0x1c, |ctx, base| {
+        let pushed = [
+            a.hit_kind as u32,
+            a.attacker as u32,
+            a.variant as u32,
+            a.dx as i16 as u32,
+            a.dy as i16 as u32,
+            a.has_speed as u32,
+        ];
+        for (i, v) in pushed.into_iter().enumerate() {
+            ctx.wr32(base.wrapping_add(4 + 4 * i as u32), v);
+        }
+        launch(ctx, index, a.kind, a.source, a.target, a.hit_kind, a.attacker, a.variant, a.dx, a.dy, a.has_speed);
+    });
+}
+
+/// Guest `0x46e44c`: launches a `kind` from `source` to `target` ([`launch`]) into the first
+/// free record of the table; does nothing when all 100 are in use.
+#[port(
+    0x46e44c,
+    abi = "eax=kind:u8, edx=source:u16, ebx=target:u16, ecx=hit_kind:u8, stack0=attacker:u16, \
+           stack1=variant:u8, stack2=dx:u16, stack3=dy:u16, stack4=has_speed:u8",
+    check = 0xc887_22b1,
+    clobbers = "eax, edx, ebx, ecx, eflags"
+)]
+#[allow(clippy::too_many_arguments)]
+pub fn spawn(
+    ctx: &mut Ctx,
+    kind: u8,
+    source: u16,
+    target: u16,
+    hit_kind: u8,
+    attacker: u16,
+    variant: u8,
+    dx: u16,
+    dy: u16,
+    has_speed: u8,
+) {
+    // The frame: 2 saved registers and a 4-byte local holding the kind.
+    ctx.with_stack(0xc, |ctx, base| {
+        ctx.wr8(base, kind);
+        spawn_here(ctx, Launch { kind, source, target, hit_kind, attacker, variant, dx, dy, has_speed });
     });
 }
 

@@ -212,7 +212,11 @@ fn strike_unit(ctx: &mut Ctx, base: u32, tile: u16, kind: u8, attacker: u16, wea
                     FOCUS_TICK.set(ctx, tick);
                     FOCUS_TILE.set(ctx, ctx.rd16(vr + 0x7c));
                     let key = (ctx.rd8(vr + 1) as u32) << 16 | 0x700;
-                    ctx.with_stack(4, |ctx, _| sound::start_in_bank(ctx, 0x50, key, 0x496ac8, 0, 0x100));
+                    // The volume pushed, then the return address.
+                    ctx.with_stack(8, |ctx, base| {
+                        ctx.wr32(base.wrapping_add(4), 0x100);
+                        sound::start_in_bank(ctx, 0x50, key, 0x496ac8, 0, 0x100)
+                    });
                 }
             }
         }
