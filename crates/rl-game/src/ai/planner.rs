@@ -100,7 +100,8 @@ fn plan_clan(ctx: &mut Ctx, c: u32, rec: u32, base: u32) -> u32 {
     // The four words the stock lands in, where the original keeps them in its frame.
     let (food, stone, metal, zero) =
         (base.wrapping_add(0x1c), base.wrapping_add(0x20), base.wrapping_add(0x24), base.wrapping_add(0x28));
-    crate::economy::stock::amounts_into(ctx, food, stone, metal, zero, c as u8);
+    // The clan is pushed, then the return address.
+    ctx.with_stack(8, |ctx, _| crate::economy::stock::amounts_into(ctx, food, stone, metal, zero, c as u8));
     for (field, list) in [
         (0xc, crate::layout::ai::AI_ZONE_TABLE_B + 0x14),
         (0x10, 0x498cec),
@@ -113,21 +114,21 @@ fn plan_clan(ctx: &mut Ctx, c: u32, rec: u32, base: u32) -> u32 {
         }
     }
     // The strength of the first squad of kind 0.
-    let head = squads::head(ctx, c, 0);
+    let head = ctx.direct(|ctx| squads::head(ctx, c, 0));
     let sq = (head as u32).wrapping_shl(5).wrapping_add(Squad::BASE);
     let mut strength = 0u32;
     if sq != 0 && ctx.rd16(sq.wrapping_add(0x12)) != 0 {
-        let mut u = squads::first_unit(ctx, head as u32) & 0xffff;
+        let mut u = ctx.direct(|ctx| squads::first_unit(ctx, head as u32)) & 0xffff;
         while u != 0xffff {
-            if crate::units::ops::is_active_reg(ctx, u as u16) & 0xff != 0 {
+            if ctx.direct(|ctx| crate::units::ops::is_active_reg(ctx, u as u16)) & 0xff != 0 {
                 let kind = ctx.rd8(unit_rec(ctx, u).wrapping_add(1)) as u32;
                 strength = strength.wrapping_add(ctx.rd32(UNIT_VALUES.wrapping_add(kind * 4)));
             }
-            u = squads::next_unit(ctx) & 0xffff;
+            u = ctx.direct(|ctx| squads::next_unit(ctx)) & 0xffff;
         }
     }
     let strength = strength as i32;
-    let level = super::d1c(ctx, c);
+    let level = ctx.direct(|ctx| super::d1c(ctx, c));
     // The clan liked least.
     let mut best = 0u32;
     let mut best_score = 500i32;
@@ -135,8 +136,8 @@ fn plan_clan(ctx: &mut Ctx, c: u32, rec: u32, base: u32) -> u32 {
         if other == c {
             continue;
         }
-        let mut score = crate::diplomacy::attitude_bits(ctx, c as u8, other as u8) as i16 as i32;
-        if crate::diplomacy::allied(ctx, c as u8, other as u8) {
+        let mut score = ctx.direct(|ctx| crate::diplomacy::attitude_bits(ctx, c as u8, other as u8)) as i16 as i32;
+        if ctx.direct(|ctx| crate::diplomacy::allied(ctx, c as u8, other as u8)) {
             score += 0x19;
         }
         if score < best_score {
@@ -145,35 +146,35 @@ fn plan_clan(ctx: &mut Ctx, c: u32, rec: u32, base: u32) -> u32 {
         }
     }
     if level == 3 && strength > ctx.rd32(BIG_ATTACK) as i32 {
-        tasks::add(ctx, c, 0x24, 0, best, 5, 0, 0, 0);
+        ctx.direct_args(&[5, 0, 0, 0], |ctx| tasks::add(ctx, c, 0x24, 0, best, 5, 0, 0, 0));
         return 1;
     }
     if strength > ctx.rd32(SMALL_ATTACK) as i32 {
-        tasks::add(ctx, c, 0x24, 0, best, 6, 0, 0, 0);
+        ctx.direct_args(&[6, 0, 0, 0], |ctx| tasks::add(ctx, c, 0x24, 0, best, 6, 0, 0, 0));
         return 6;
     }
     // The military value of the target's active units of the types in the mask.
     let mut theirs = 0u32;
     for slot in 0..0x320u32 {
-        if crate::units::ops::is_active_reg(ctx, slot as u16) & 0xff == 0 {
+        if ctx.direct(|ctx| crate::units::ops::is_active_reg(ctx, slot as u16)) & 0xff == 0 {
             continue;
         }
-        if crate::units::records::owner_reg(ctx, slot as u16) as u8 as u32 != best {
+        if ctx.direct(|ctx| crate::units::records::owner_reg(ctx, slot as u16)) as u8 as u32 != best {
             continue;
         }
-        let kind = crate::units::kind(ctx, slot as u16).0 as u8;
+        let kind = ctx.direct(|ctx| crate::units::kind(ctx, slot as u16)).0 as u8;
         if (1u32 << (kind & 31)) & 0x03f1_991f != 0 {
             theirs = theirs.wrapping_add(ctx.rd32(UNIT_VALUES.wrapping_add(kind as u32 * 4)));
         }
     }
     if (theirs as i32) < ctx.rd32(MIN_DEFENCE) as i32 {
-        tasks::add(ctx, c, 0x25, 0, best, 3, 0, 0, 0);
+        ctx.direct_args(&[3, 0, 0, 0], |ctx| tasks::add(ctx, c, 0x25, 0, best, 3, 0, 0, 0));
         return 8;
     }
-    if (super::stock_total(ctx, best as u8) as i32) < ctx.rd32(MIN_STOCK) as i32 {
+    if (ctx.direct(|ctx| super::stock_total(ctx, best as u8)) as i32) < ctx.rd32(MIN_STOCK) as i32 {
         return 0;
     }
-    tasks::add(ctx, c, 0x24, 1, best, 2, 0, 0, 0);
+    ctx.direct_args(&[2, 0, 0, 0], |ctx| tasks::add(ctx, c, 0x24, 1, best, 2, 0, 0, 0));
     9
 }
 

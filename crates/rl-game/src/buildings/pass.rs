@@ -54,7 +54,7 @@ pub fn storage_ended(ctx: &mut Ctx, clan: u8, arg: u16) {
 pub fn tick_pass(ctx: &mut Ctx) {
     // The frame: 6 saved registers and 8 bytes of locals.
     ctx.with_stack(0x20, |ctx, _| {
-        trade::clear_slots(ctx);
+        ctx.direct(|ctx| trade::clear_slots(ctx));
         let period = PERIOD_495C02.get(ctx) as u32;
         if TICK_COUNTER.get(ctx) % period == 0 {
             BYTE_4DFB9B.set(ctx, 0);
@@ -77,18 +77,18 @@ pub fn tick_pass(ctx: &mut Ctx) {
                 ctx.call(STATE_3_STEP, Regs { eax: id, ..Regs::default() }, &[]);
                 continue;
             }
-            ai::unit_events::state_changed_if_kind_1(ctx, 3, id as u16);
+            ctx.direct(|ctx| ai::unit_events::state_changed_if_kind_1(ctx, 3, id as u16));
             ctx.call(OTHER_STEP, Regs { eax: id, ..Regs::default() }, &[]);
-            let centre = area::occupied_centre(ctx, id as u16);
+            let centre = ctx.direct(|ctx| area::occupied_centre(ctx, id as u16));
             for plane in 0..4u32 {
                 if b.owner(ctx) as u32 == plane {
                     continue;
                 }
-                if plane_bit10_clear(ctx, centre & 0xffff, plane as u8) & 0xff != 0 {
+                if ctx.direct(|ctx| plane_bit10_clear(ctx, centre & 0xffff, plane as u8)) & 0xff != 0 {
                     continue;
                 }
-                if area::footprint_plane_clear(ctx, id as u16, plane as u8) & 0xff != 0 {
-                    area::clear_footprint_edges(ctx, id as u16, plane as u8);
+                if ctx.direct(|ctx| area::footprint_plane_clear(ctx, id as u16, plane as u8)) & 0xff != 0 {
+                    ctx.direct(|ctx| area::clear_footprint_edges(ctx, id as u16, plane as u8));
                 }
             }
             for plane in 0..4u32 {
@@ -105,10 +105,10 @@ pub fn tick_pass(ctx: &mut Ctx) {
                     != 0;
                 let watching = b.watch(ctx, plane) != 0;
                 if revealed && !watching {
-                    area::watch_footprint(ctx, id as u16, plane as u8, 1);
+                    ctx.direct(|ctx| area::watch_footprint(ctx, id as u16, plane as u8, 1));
                     b.set_watch(ctx, plane, 1);
                 } else if !revealed && watching {
-                    area::watch_footprint(ctx, id as u16, plane as u8, 0);
+                    ctx.direct(|ctx| area::watch_footprint(ctx, id as u16, plane as u8, 0));
                     b.set_watch(ctx, plane, 0);
                 }
             }

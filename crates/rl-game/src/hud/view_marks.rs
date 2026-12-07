@@ -40,7 +40,7 @@ pub fn draw_slot_row(ctx: &mut Ctx) {
         return;
     }
     // Pushed registers plus the 0x28-byte frame; the digits go at its bottom.
-    ctx.with_stack(0x40, |ctx, buf| draw_slots(ctx, buf));
+    ctx.with_stack(0x40, |ctx, buf| ctx.direct(|ctx| draw_slots(ctx, buf)));
 }
 
 fn draw_slots(ctx: &mut Ctx, buf: u32) {
@@ -128,7 +128,7 @@ fn set_slot(ctx: &mut Ctx, i: u32, sprite: u16, mode: u16, value: u16) {
 )]
 pub fn fill_slot_row(ctx: &mut Ctx, list: u32, kind: u8, id: u16) {
     // Four pushed registers and the 0xa0-byte frame; the cost words go at +4, +0x38 and +0x5c.
-    ctx.with_stack(0xb0, |ctx, frame| fill_slots(ctx, frame, list, kind, id));
+    ctx.with_stack(0xb0, |ctx, frame| ctx.direct(|ctx| fill_slots(ctx, frame, list, kind, id)));
 }
 
 fn fill_slots(ctx: &mut Ctx, frame: u32, list: u32, kind: u8, id: u16) {

@@ -469,36 +469,38 @@ pub fn new_miniheap(ctx: &mut Ctx, amt: u32) -> u32 {
     }
     // Five saved registers, then the request (a local the size helper rounds in place).
     ctx.with_stack(0x18, |ctx, local| {
-        ctx.wr32(local, amt);
-        if grow_size(ctx, local) == 0 {
-            return 0;
-        }
-        let size = ctx.rd32(local);
-        let mut host = ctx.host();
-        let heap = &mut *host.heap;
-        let m = host.win32.virtual_alloc(heap, size);
-        drop(host);
-        if m == 0 {
-            return 0;
-        }
-        ctx.host_wr_bytes(m, &vec![0; rl_host::heap::Heap::block_size(size) as usize]);
-        let len = size.wrapping_sub(4);
-        if len > size {
-            return 0;
-        }
-        ctx.wr32(local, len);
-        if len < 0x38 {
-            return 0;
-        }
-        ctx.wr32(m, len);
-        let b = link(ctx, m);
-        let blen = ctx.rd32(b);
-        ctx.wr32(local, blen);
-        ctx.wr32(b, blen | 1);
-        ctx.wr32(m + 0x14, END);
-        bump(ctx, m + 0x18, 1);
-        free(ctx, b + 4);
-        1
+        ctx.direct(|ctx| {
+            ctx.wr32(local, amt);
+            if grow_size(ctx, local) == 0 {
+                return 0;
+            }
+            let size = ctx.rd32(local);
+            let mut host = ctx.host();
+            let heap = &mut *host.heap;
+            let m = host.win32.virtual_alloc(heap, size);
+            drop(host);
+            if m == 0 {
+                return 0;
+            }
+            ctx.host_wr_bytes(m, &vec![0; rl_host::heap::Heap::block_size(size) as usize]);
+            let len = size.wrapping_sub(4);
+            if len > size {
+                return 0;
+            }
+            ctx.wr32(local, len);
+            if len < 0x38 {
+                return 0;
+            }
+            ctx.wr32(m, len);
+            let b = link(ctx, m);
+            let blen = ctx.rd32(b);
+            ctx.wr32(local, blen);
+            ctx.wr32(b, blen | 1);
+            ctx.wr32(m + 0x14, END);
+            bump(ctx, m + 0x18, 1);
+            free(ctx, b + 4);
+            1
+        })
     })
 }
 

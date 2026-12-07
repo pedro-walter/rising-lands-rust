@@ -744,14 +744,15 @@ pub fn engine(ctx: &mut Ctx, s: u32, fmt: u32, ap: u32) -> u32 {
 /// and unget callbacks, the string pointer at +8) built on the stack.
 #[port(0x48c3f5, abi = "eax=s:u32, edx=fmt:u32, ebx=ap:u32 -> eax", check = 0x5ecd_d497, clobbers = "edx, ebx, eflags")]
 pub fn vsscanf(ctx: &mut Ctx, s: u32, fmt: u32, ap: u32) -> u32 {
-    ctx.with_stack(0x14, |ctx, stream| {
+    // Two saved registers above the stream.
+    ctx.with_stack(0x1c, |ctx, stream| {
         ctx.wr32(stream + GET, 0x0048_c3c8);
         ctx.wr32(stream + UNGET, 0x0048_c3f1);
         ctx.wr32(stream + STRING_POS, s);
         // The width and flag fields are left unset by the original; the engine sets them up.
         ctx.wr32(stream + WIDTH, 0);
         ctx.wr8(stream + FLAGS, 0);
-        engine(ctx, stream, fmt, ap)
+        ctx.direct(|ctx| engine(ctx, stream, fmt, ap))
     })
 }
 
@@ -760,9 +761,10 @@ pub fn vsscanf(ctx: &mut Ctx, s: u32, fmt: u32, ap: u32) -> u32 {
 #[port(0x48c41c, abi = "stack0=s:u32, stack1=fmt:u32 -> eax", pop = 0, check = 0x6227_508c, clobbers = "eflags")]
 pub fn sscanf(ctx: &mut Ctx, s: u32, fmt: u32) -> u32 {
     let args = ctx.sp().wrapping_add(0xc);
-    ctx.with_stack(4, |ctx, ap| {
+    // Two saved registers above the argument pointer.
+    ctx.with_stack(0xc, |ctx, ap| {
         ctx.wr32(ap, args);
-        vsscanf(ctx, s, fmt, ap)
+        ctx.direct(|ctx| vsscanf(ctx, s, fmt, ap))
     })
 }
 

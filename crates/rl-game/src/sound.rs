@@ -667,7 +667,7 @@ pub fn cd_play_end(ctx: &mut Ctx, track: u32) -> u32 {
         if mci_reply(ctx, command, reply, 0x28) != 0 || mci(ctx, MCI_FORMAT_TMSF) != 0 {
             return 0;
         }
-        let length = crate::crt::string::atoi(ctx, reply);
+        let length = ctx.direct(|ctx| crate::crt::string::atoi(ctx, reply));
         ctx.host().win32.time_get_time().wrapping_add(length)
     })
 }
@@ -689,7 +689,7 @@ pub fn cd_open(ctx: &mut Ctx) {
         if mci(ctx, buf) != 0 || mci_reply(ctx, MCI_TRACK_COUNT, buf, 0xc) != 0 || mci(ctx, MCI_OPEN_FORMAT_TMSF) != 0 {
             return;
         }
-        let count = crate::crt::string::atoi(ctx, buf);
+        let count = ctx.direct(|ctx| crate::crt::string::atoi(ctx, buf));
         CD_OPEN.set(ctx, 1);
         CD_TRACK_COUNT.set(ctx, count);
         CD_PLAYING.set(ctx, 0);
@@ -1054,7 +1054,7 @@ pub fn create_buffer(ctx: &mut Ctx, channels: u32, rate: u32, bits: u32, bytes: 
         ctx.wr32(d.wrapping_add(0x1c), rate.wrapping_mul(align as u32));
         ctx.wr16(d.wrapping_add(0x22), bits as u16);
         ctx.wr16(d.wrapping_add(0x14), 1);
-        crate::crt::string::memset(ctx, d, 0, 0x14);
+        ctx.direct(|ctx| crate::crt::string::memset(ctx, d, 0, 0x14));
         ctx.wr32(d, 0x14);
         ctx.wr32(d.wrapping_add(4), 0xe0);
         ctx.wr32(d.wrapping_add(8), bytes);
@@ -1079,12 +1079,14 @@ pub fn set_primary_format(ctx: &mut Ctx, channels: u16, rate: u16, align: u16, b
     if ds == 0 {
         return 0;
     }
-    // Two saved registers, the 0x28 bytes of locals and the pushed channel count.
-    ctx.with_stack(0x30, |ctx, d| {
+    // Two saved registers, the 0x28 bytes of locals and the pushed channel count (at `sp`, the
+    // locals at `d`).
+    ctx.with_stack(0x34, |ctx, sp| {
+        let d = sp.wrapping_add(4);
         let out = d.wrapping_add(0x24);
         ctx.wr32(out, 0);
         let fmt = d.wrapping_add(0x14);
-        crate::crt::string::memset(ctx, fmt, 0, 0x10);
+        ctx.direct(|ctx| crate::crt::string::memset(ctx, fmt, 0, 0x10));
         ctx.wr16(d.wrapping_add(0x16), channels);
         ctx.wr16(fmt, 1);
         ctx.wr32(d.wrapping_add(0x18), rate as u32);
@@ -1092,7 +1094,7 @@ pub fn set_primary_format(ctx: &mut Ctx, channels: u16, rate: u16, align: u16, b
         ctx.wr32(d.wrapping_add(0x1c), avg);
         ctx.wr16(d.wrapping_add(0x20), align);
         ctx.wr16(d.wrapping_add(0x22), bits);
-        crate::crt::string::memset(ctx, d, 0, 0x14);
+        ctx.direct(|ctx| crate::crt::string::memset(ctx, d, 0, 0x14));
         ctx.wr32(d, 0x14);
         ctx.wr32(d.wrapping_add(4), 1);
         ctx.wr32(d.wrapping_add(8), 0);

@@ -163,63 +163,65 @@ pub fn draw_progress_gauge(ctx: &mut Ctx) {
     // Six saved registers and 0x20 bytes of locals: the width is at +8, the minimap position
     // at +0xc and +0x14, the height at +4.
     ctx.with_stack(0x38, |ctx, esp| {
-        let selected = GAUGE_BUILDING.get(ctx);
-        let id = if selected != 0xffff {
-            selected
-        } else {
-            let owner = LIST_OWNER.get(ctx);
-            CLAN_BUILDING.get(ctx, owner as u32)
-        };
-        if id == 0xffff {
-            return;
-        }
-        let rec = Building::at(id as u32);
-        if rec.owner(ctx) != LIST_OWNER.get(ctx) {
-            return;
-        }
-        let kind = buildings::kind(ctx, id) as u8;
-        if !matches!(kind, 0x10 | 0x12 | 0x14 | 0xf | 0x1 | 0x2 | 0xd | 0x5 | 0xe | 0x6) {
-            return;
-        }
-        if buildings::roster::has_group_unit(ctx, id) as u8 == 0 {
-            return;
-        }
-        let (mut x, y): (u16, u16);
-        if GAUGE_BY_MINIMAP.get(ctx) != 0 {
-            minimap::position(ctx, esp + 0xc, esp + 0x14);
-            sprites::size(ctx, GAUGE_FRAME, esp + 8, esp + 4);
-            let limit = ctx.rd16(VIEW_LIMITS) as i32 / 2;
-            let offset = ((VIEW_OFFSET_BYTE.get(ctx) as i8 as i16) << 5) as u16;
-            y = offset;
-            x = if ctx.rd16(esp + 0xc) as i32 > limit {
-                offset
+        ctx.direct(|ctx| {
+            let selected = GAUGE_BUILDING.get(ctx);
+            let id = if selected != 0xffff {
+                selected
             } else {
-                let w = ctx.rd32(esp + 8) as u16;
-                ctx.rd16(VIEW_LIMITS).wrapping_sub(w).wrapping_sub(offset)
+                let owner = LIST_OWNER.get(ctx);
+                CLAN_BUILDING.get(ctx, owner as u32)
             };
-        } else {
-            x = 0;
-            y = 0;
-        }
-        if rec.training_active(ctx) != 0 {
-            let step_kind = match rec.kind(ctx) {
-                0x1 | 0x2 | 0x6 | 0xd | 0xf | 0x10 | 0x12 | 0x14 => Some(rec.tag(ctx)),
-                0x5 if buildings::charged_at_7(ctx, id) as u8 == 0 => Some(rec.tag(ctx)),
-                0xe if rec.field_7e(ctx) as i16 == 1 => Some(rec.target2(ctx) as u8),
-                _ => None,
-            };
-            if let Some(k) = step_kind {
-                let steps = upkeep::progress_steps(ctx, id, k) as u16;
-                draw_gauge(ctx, x, y, steps);
+            if id == 0xffff {
+                return;
             }
-        }
-        if rec.kind(ctx) == 0x14 && rec.field_104(ctx) == 1 {
-            let w = ctx.rd32(esp + 8);
-            let corner = ((VIEW_OFFSET_BYTE.get(ctx) as i8 as i32) << 5) as u32;
-            x = if x as u32 == corner { x.wrapping_add(w as u16) } else { x.wrapping_sub(w as u16) };
-            let pct = buildings::amount_percent(ctx, id) as u16;
-            draw_gauge(ctx, x, y, pct);
-        }
+            let rec = Building::at(id as u32);
+            if rec.owner(ctx) != LIST_OWNER.get(ctx) {
+                return;
+            }
+            let kind = buildings::kind(ctx, id) as u8;
+            if !matches!(kind, 0x10 | 0x12 | 0x14 | 0xf | 0x1 | 0x2 | 0xd | 0x5 | 0xe | 0x6) {
+                return;
+            }
+            if buildings::roster::has_group_unit(ctx, id) as u8 == 0 {
+                return;
+            }
+            let (mut x, y): (u16, u16);
+            if GAUGE_BY_MINIMAP.get(ctx) != 0 {
+                minimap::position(ctx, esp + 0xc, esp + 0x14);
+                sprites::size(ctx, GAUGE_FRAME, esp + 8, esp + 4);
+                let limit = ctx.rd16(VIEW_LIMITS) as i32 / 2;
+                let offset = ((VIEW_OFFSET_BYTE.get(ctx) as i8 as i16) << 5) as u16;
+                y = offset;
+                x = if ctx.rd16(esp + 0xc) as i32 > limit {
+                    offset
+                } else {
+                    let w = ctx.rd32(esp + 8) as u16;
+                    ctx.rd16(VIEW_LIMITS).wrapping_sub(w).wrapping_sub(offset)
+                };
+            } else {
+                x = 0;
+                y = 0;
+            }
+            if rec.training_active(ctx) != 0 {
+                let step_kind = match rec.kind(ctx) {
+                    0x1 | 0x2 | 0x6 | 0xd | 0xf | 0x10 | 0x12 | 0x14 => Some(rec.tag(ctx)),
+                    0x5 if buildings::charged_at_7(ctx, id) as u8 == 0 => Some(rec.tag(ctx)),
+                    0xe if rec.field_7e(ctx) as i16 == 1 => Some(rec.target2(ctx) as u8),
+                    _ => None,
+                };
+                if let Some(k) = step_kind {
+                    let steps = upkeep::progress_steps(ctx, id, k) as u16;
+                    draw_gauge(ctx, x, y, steps);
+                }
+            }
+            if rec.kind(ctx) == 0x14 && rec.field_104(ctx) == 1 {
+                let w = ctx.rd32(esp + 8);
+                let corner = ((VIEW_OFFSET_BYTE.get(ctx) as i8 as i32) << 5) as u32;
+                x = if x as u32 == corner { x.wrapping_add(w as u16) } else { x.wrapping_sub(w as u16) };
+                let pct = buildings::amount_percent(ctx, id) as u16;
+                draw_gauge(ctx, x, y, pct);
+            }
+        })
     })
 }
 
@@ -283,77 +285,79 @@ pub fn draw_member_rows(ctx: &mut Ctx, x: u32, y: u32, ebx: u32) {
     }
     // Four saved registers and 0x28 bytes of locals, written as the original does.
     ctx.with_stack(0x38, |ctx, esp| {
-        ctx.wr32(esp + 0x24, ebx);
-        ctx.wr32(esp + 0x14, y);
-        let list = buildings::field_0c_addr(ctx, id);
-        let n = ctx.rd16(list + 2);
-        ctx.wr32(esp + 0xc, (list & 0xffff_0000) | n as u32);
-        let (mut x, mut y) = (x, y);
-        let mut i: u32 = 0;
-        ctx.wr32(esp + 0x1c, i);
-        while (i as u16) < n {
-            if i as u16 == 8 {
-                y = ctx.rd32(esp + 0x14);
-                x = x.wrapping_sub(9);
-            }
-            let k = groups::kind_at(ctx, list, i as u16) as u8;
-            ctx.wr32(esp + 0x20, y.wrapping_add(8));
-            if k == 1 {
-                let tint = rec.owner(ctx);
-                runs::draw_tinted(ctx, x as u16, y as u16, OCCUPIED_MARK, 1, tint);
-            } else {
-                sprites::draw_clipped(ctx, x as u16, y as u16, EMPTY_MARK, 1);
-            }
-            y = ctx.rd32(esp + 0x20);
-            i = i.wrapping_add(1);
+        ctx.direct(|ctx| {
+            ctx.wr32(esp + 0x24, ebx);
+            ctx.wr32(esp + 0x14, y);
+            let list = buildings::field_0c_addr(ctx, id);
+            let n = ctx.rd16(list + 2);
+            ctx.wr32(esp + 0xc, (list & 0xffff_0000) | n as u32);
+            let (mut x, mut y) = (x, y);
+            let mut i: u32 = 0;
             ctx.wr32(esp + 0x1c, i);
-        }
-        let kind = buildings::kind(ctx, id) as u8;
-        let y = y.wrapping_add(0x20);
-        if kind == 3 {
-            let mut x = x.wrapping_add(0x3f);
-            ctx.wr16(esp, y as u16);
-            let mut j: u32 = 0;
-            ctx.wr32(esp + 4, j);
-            while (j as u16 as u32) < 7 {
-                let owner = rec.owner(ctx);
-                let fill = Storage::at(owner as u32).fill(ctx);
-                ctx.wr32(esp + 0x10, x.wrapping_add(8));
-                let row = ctx.rd16(esp);
-                if fill as u32 <= j as u16 as u32 {
-                    sprites::draw_clipped(ctx, x as u16, row, EMPTY_MARK, 1);
-                } else {
-                    runs::draw_tinted(ctx, x as u16, row, KIND_2_MARK, 1, owner);
+            while (i as u16) < n {
+                if i as u16 == 8 {
+                    y = ctx.rd32(esp + 0x14);
+                    x = x.wrapping_sub(9);
                 }
-                x = x.wrapping_add(8);
-                j = j.wrapping_add(1);
-                ctx.wr32(esp + 4, j);
-            }
-        } else if buildings::kind(ctx, id) as u8 == 4 {
-            let mut x = x.wrapping_add(0x20);
-            ctx.wr16(esp + 8, y as u16);
-            let mut j: u32 = 0;
-            ctx.wr32(esp + 0x18, j);
-            loop {
-                let owner = rec.owner(ctx);
-                let used = clan_tables::entry_field(ctx, owner, 2, 9, 0) & 0xffff;
-                let limit = 4i32.wrapping_sub(used as i32);
-                if (j as u16 as i32) >= limit {
-                    break;
-                }
-                let row = ctx.rd16(esp + 8);
-                let link = rec.link(ctx);
-                if (j as u16) < link && link != 0xffff {
+                let k = groups::kind_at(ctx, list, i as u16) as u8;
+                ctx.wr32(esp + 0x20, y.wrapping_add(8));
+                if k == 1 {
                     let tint = rec.owner(ctx);
-                    runs::draw_tinted(ctx, x as u16, row, KIND_2_MARK, 1, tint);
+                    runs::draw_tinted(ctx, x as u16, y as u16, OCCUPIED_MARK, 1, tint);
                 } else {
-                    sprites::draw_clipped(ctx, x as u16, row, EMPTY_MARK, 1);
+                    sprites::draw_clipped(ctx, x as u16, y as u16, EMPTY_MARK, 1);
                 }
-                x = x.wrapping_add(8);
-                j = j.wrapping_add(1);
-                ctx.wr32(esp + 0x18, j);
+                y = ctx.rd32(esp + 0x20);
+                i = i.wrapping_add(1);
+                ctx.wr32(esp + 0x1c, i);
             }
-        }
+            let kind = buildings::kind(ctx, id) as u8;
+            let y = y.wrapping_add(0x20);
+            if kind == 3 {
+                let mut x = x.wrapping_add(0x3f);
+                ctx.wr16(esp, y as u16);
+                let mut j: u32 = 0;
+                ctx.wr32(esp + 4, j);
+                while (j as u16 as u32) < 7 {
+                    let owner = rec.owner(ctx);
+                    let fill = Storage::at(owner as u32).fill(ctx);
+                    ctx.wr32(esp + 0x10, x.wrapping_add(8));
+                    let row = ctx.rd16(esp);
+                    if fill as u32 <= j as u16 as u32 {
+                        sprites::draw_clipped(ctx, x as u16, row, EMPTY_MARK, 1);
+                    } else {
+                        runs::draw_tinted(ctx, x as u16, row, KIND_2_MARK, 1, owner);
+                    }
+                    x = x.wrapping_add(8);
+                    j = j.wrapping_add(1);
+                    ctx.wr32(esp + 4, j);
+                }
+            } else if buildings::kind(ctx, id) as u8 == 4 {
+                let mut x = x.wrapping_add(0x20);
+                ctx.wr16(esp + 8, y as u16);
+                let mut j: u32 = 0;
+                ctx.wr32(esp + 0x18, j);
+                loop {
+                    let owner = rec.owner(ctx);
+                    let used = clan_tables::entry_field(ctx, owner, 2, 9, 0) & 0xffff;
+                    let limit = 4i32.wrapping_sub(used as i32);
+                    if (j as u16 as i32) >= limit {
+                        break;
+                    }
+                    let row = ctx.rd16(esp + 8);
+                    let link = rec.link(ctx);
+                    if (j as u16) < link && link != 0xffff {
+                        let tint = rec.owner(ctx);
+                        runs::draw_tinted(ctx, x as u16, row, KIND_2_MARK, 1, tint);
+                    } else {
+                        sprites::draw_clipped(ctx, x as u16, row, EMPTY_MARK, 1);
+                    }
+                    x = x.wrapping_add(8);
+                    j = j.wrapping_add(1);
+                    ctx.wr32(esp + 0x18, j);
+                }
+            }
+        })
     })
 }
 

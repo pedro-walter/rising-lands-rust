@@ -139,13 +139,13 @@ pub fn draw_map_objects(ctx: &mut Ctx, x0: u16, y0: u16) {
         let (view_w, view_h) = (VIEW_W.get(ctx) as u32, VIEW_H.get(ctx) as u32);
         let mut count: u16 = 0;
         for slot in 0..0x320u16 {
-            if in_use(ctx, slot) == 0 {
+            if ctx.direct(|ctx| in_use(ctx, slot)) == 0 {
                 continue;
             }
             let tile = unit(ctx, slot as u32).tile(ctx);
             let owner = LIST_OWNER.get(ctx);
-            if plane_low5_clear(ctx, tile as u32, owner) & 0xff == 0
-                || fog_revealed(ctx, tile as u32, owner) & 0xff == 0
+            if ctx.direct(|ctx| plane_low5_clear(ctx, tile as u32, owner)) & 0xff == 0
+                || ctx.direct(|ctx| fog_revealed(ctx, tile as u32, owner)) & 0xff == 0
             {
                 continue;
             }
@@ -184,7 +184,7 @@ pub fn draw_map_objects(ctx: &mut Ctx, x0: u16, y0: u16) {
             ctx.wr16(units + 2 * min_idx as u32, a);
             k += 1;
         }
-        let pcount = projectiles::draw::collect_visible(ctx, plist) & 0xffff;
+        let pcount = ctx.direct(|ctx| projectiles::draw::collect_visible(ctx, plist)) & 0xffff;
         let mode_of = |ctx: &Ctx, c: u16| unit(ctx, entry(ctx, units, c) as u32).mode(ctx);
 
         // First pass.
@@ -200,8 +200,8 @@ pub fn draw_map_objects(ctx: &mut Ctx, x0: u16, y0: u16) {
                 let class = ctx.rd8(TILE_CLASS_PTR.get(ctx).wrapping_add(tile));
                 if class != 0 {
                     let owner = LIST_OWNER.get(ctx);
-                    if plane_low5_clear(ctx, tile, owner) & 0xff != 0 {
-                        draw_tile_object(ctx, sx(px), sx(py), tile);
+                    if ctx.direct(|ctx| plane_low5_clear(ctx, tile, owner)) & 0xff != 0 {
+                        ctx.direct(|ctx| draw_tile_object(ctx, sx(px), sx(py), tile));
                     }
                 }
                 let regs = Regs {
@@ -214,7 +214,7 @@ pub fn draw_map_objects(ctx: &mut Ctx, x0: u16, y0: u16) {
                     ..Regs::default()
                 };
                 ctx.call(TILE_HOOK, regs, &[]);
-                map::noop(ctx);
+                ctx.direct(|ctx| map::noop(ctx));
                 while (c as i16 as i32) < count as i32 && mode_of(ctx, c) != 0 {
                     c += 1;
                 }
@@ -225,7 +225,7 @@ pub fn draw_map_objects(ctx: &mut Ctx, x0: u16, y0: u16) {
                         break;
                     }
                     c += 1;
-                    draw_unit_map(ctx, px, py, id);
+                    ctx.direct(|ctx| draw_unit_map(ctx, px, py, id));
                 }
                 t = t.wrapping_add(1);
                 col += 1;
@@ -248,11 +248,11 @@ pub fn draw_map_objects(ctx: &mut Ctx, x0: u16, y0: u16) {
             while (col & 0xffff) < x0 as u32 + view_w + 8 {
                 while (p as i16 as i32) < pcount as i32 {
                     let id = ctx.rd16(plist.wrapping_add(2 * (p as i16 as i32 as u32)));
-                    if projectiles::tile_of(ctx, id) as u16 != t as u16 {
+                    if ctx.direct(|ctx| projectiles::tile_of(ctx, id)) as u16 != t as u16 {
                         break;
                     }
                     p += 1;
-                    projectiles::draw::draw(ctx, id);
+                    ctx.direct(|ctx| projectiles::draw::draw(ctx, id));
                 }
                 while (c as i16 as i32) < count as i32 && mode_of(ctx, c) == 0 {
                     c += 1;
@@ -264,7 +264,7 @@ pub fn draw_map_objects(ctx: &mut Ctx, x0: u16, y0: u16) {
                         break;
                     }
                     c += 1;
-                    draw_unit_map(ctx, px, py, id);
+                    ctx.direct(|ctx| draw_unit_map(ctx, px, py, id));
                 }
                 t = t.wrapping_add(1);
                 col += 1;
@@ -294,11 +294,11 @@ pub fn draw_frame(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32, esi: u32, edi: u3
     // The frame: 6 saved registers and 4 bytes of locals.
     ctx.with_stack(0x1c, |ctx, _| match SCREEN_ID.get(ctx) {
         0 | 1 | 0x13 | 0x18 => {}
-        6 | 7 => multiplayer::screen::draw(ctx),
+        6 | 7 => ctx.direct(|ctx| multiplayer::screen::draw(ctx)),
         0xa => {
             if ctx.call(SCREEN_A_CHECK, Regs { esi, ..Regs::default() }, &[]).eax & 0xff == 0 {
                 let owner = LIST_OWNER.get(ctx);
-                change::set_screen(ctx, owner, 2);
+                ctx.direct(|ctx| change::set_screen(ctx, owner, 2));
             }
         }
         0x11 | 0x17 => research_screen(ctx, ebx, ecx, edx, esi, edi),
@@ -312,47 +312,47 @@ pub fn draw_frame(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32, esi: u32, edi: u3
 /// Unlocks the back surface and presents it with the second pass.
 fn finish(ctx: &mut Ctx) {
     let b = SCREEN_BUFFER.get(ctx);
-    unlock_back(ctx, b);
-    present(ctx, 1);
+    ctx.direct(|ctx| unlock_back(ctx, b));
+    ctx.direct(|ctx| present(ctx, 1));
 }
 
 /// The animated background of the menu screens, with the list on top.
 fn menu_screen(ctx: &mut Ctx) {
-    let b = lock_back(ctx);
+    let b = ctx.direct(|ctx| lock_back(ctx));
     SCREEN_BUFFER.set(ctx, b);
     let r = RECORD_68.get(ctx);
-    map::set_record_field(ctx, r);
+    ctx.direct(|ctx| map::set_record_field(ctx, r));
     let t = ANIM_TICK.get(ctx);
-    draw_clipped(ctx, 0x23, 0x86, (((t >> 1) & 0xf) + 1) as u16, 0);
+    ctx.direct(|ctx| draw_clipped(ctx, 0x23, 0x86, (((t >> 1) & 0xf) + 1) as u16, 0));
     let t = ANIM_TICK.get(ctx);
-    draw_clipped(ctx, 0x2be, 0, (((t >> 1) & 0xf) + 0x11) as u16, 0);
+    ctx.direct(|ctx| draw_clipped(ctx, 0x2be, 0, (((t >> 1) & 0xf) + 0x11) as u16, 0));
     let t = ANIM_TICK.get(ctx);
-    draw_clipped(ctx, 0x210, 0x13b, (((t >> 1) & 7) + 0x21) as u16, 0);
+    ctx.direct(|ctx| draw_clipped(ctx, 0x210, 0x13b, (((t >> 1) & 7) + 0x21) as u16, 0));
     let r = RECORD_5C.get(ctx);
-    map::set_record_field(ctx, r);
-    multiplayer::draw_list(ctx);
+    ctx.direct(|ctx| map::set_record_field(ctx, r));
+    ctx.direct(|ctx| multiplayer::draw_list(ctx));
     finish(ctx);
 }
 
 /// Screen 0x14: the view blanked with colour 2, and the text of [`SCREEN_TEXT`] centred on it.
 fn text_screen(ctx: &mut Ctx) {
-    let b = lock_back(ctx);
+    let b = ctx.direct(|ctx| lock_back(ctx));
     SCREEN_BUFFER.set(ctx, b);
     let (l0, l1) = (VIEW_LIMIT_0.get(ctx), VIEW_LIMIT_1.get(ctx));
-    fill_span_bytes(ctx, 0, 0, l0.wrapping_sub(1), l1.wrapping_sub(1), 2, 1);
-    text::draw_text_centred(ctx, 0, 0, l0, l1, SCREEN_TEXT, 3, 0, 0);
+    ctx.direct_args(&[2, 1], |ctx| fill_span_bytes(ctx, 0, 0, l0.wrapping_sub(1), l1.wrapping_sub(1), 2, 1));
+    ctx.direct_args(&[SCREEN_TEXT, 3, 0, 0], |ctx| text::draw_text_centred(ctx, 0, 0, l0, l1, SCREEN_TEXT, 3, 0, 0));
     finish(ctx);
 }
 
 /// Screen 0x16: the busy frame; back to the game screen when the busy flag is off.
 fn busy_screen(ctx: &mut Ctx) {
-    let b = lock_back(ctx);
+    let b = ctx.direct(|ctx| lock_back(ctx));
     SCREEN_BUFFER.set(ctx, b);
     ctx.call(BUSY_FRAME, Regs::default(), &[]);
     let b = SCREEN_BUFFER.get(ctx);
-    unlock_back(ctx, b);
-    present(ctx, 0);
-    if misc::small::byte_4e1b0e(ctx) == 0 {
+    ctx.direct(|ctx| unlock_back(ctx, b));
+    ctx.direct(|ctx| present(ctx, 0));
+    if ctx.direct(|ctx| misc::small::byte_4e1b0e(ctx)) == 0 {
         SCREEN_ID.set(ctx, 0x12);
         let eax = PALETTE_ARG.get(ctx);
         ctx.call(SET_PALETTE, Regs { eax, ..Regs::default() }, &[]);
@@ -364,13 +364,13 @@ fn busy_screen(ctx: &mut Ctx) {
 fn research_screen(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32, esi: u32, edi: u32) {
     let eax = PALETTE_ARG.get(ctx);
     ctx.call(SET_PALETTE, Regs { eax, ..Regs::default() }, &[]);
-    let b = lock_back(ctx);
+    let b = ctx.direct(|ctx| lock_back(ctx));
     SCREEN_BUFFER.set(ctx, b);
-    misc::util::idle_loop(ctx);
+    ctx.direct(|ctx| misc::util::idle_loop(ctx));
     let r = RECORD_64.get(ctx);
-    map::set_record_field(ctx, r);
+    ctx.direct(|ctx| map::set_record_field(ctx, r));
     let owner = LIST_OWNER.get(ctx);
-    let area = research::area(ctx, owner) as u32;
+    let area = ctx.direct(|ctx| research::area(ctx, owner)) as u32;
     let t = ANIM_TICK.get(ctx) as u16;
     let (mut ebx, mut ecx, mut edx) = (ebx, ecx, edx);
     let sprite = match area {
@@ -381,11 +381,11 @@ fn research_screen(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32, esi: u32, edi: u
         _ => None,
     };
     if let Some((x, y, index)) = sprite {
-        ecx = draw_clipped(ctx, x, y, index, 0);
+        ecx = ctx.direct(|ctx| draw_clipped(ctx, x, y, index, 0));
         (ebx, edx) = (index as u32, y as u32);
     }
     let r = RECORD_5C.get(ctx);
-    map::set_record_field(ctx, r);
+    ctx.direct(|ctx| map::set_record_field(ctx, r));
     // (it places stale words from the return address a real call pushes)
     ctx.with_stack(4, |ctx, ret| {
         ctx.wr32(ret, 0x417795);
@@ -401,8 +401,8 @@ fn research_screen(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32, esi: u32, edi: u
 // (the divisions panic on a zero divisor, as the original's does)
 #[allow(clippy::manual_is_multiple_of)]
 fn game_frame(ctx: &mut Ctx) {
-    count_frame(ctx);
-    let busy = misc::small::byte_4e1b0e(ctx) != 0;
+    ctx.direct(|ctx| count_frame(ctx));
+    let busy = ctx.direct(|ctx| misc::small::byte_4e1b0e(ctx)) != 0;
     if DEFAULT_TABLE_DIRTY.get(ctx) == 0 {
         let every = DRAW_EVERY.get(ctx) as u32;
         if TICK_COUNTER.get(ctx) % every != 0 {
@@ -413,20 +413,20 @@ fn game_frame(ctx: &mut Ctx) {
         VIEW_REFILL.set(ctx, 0);
         let y1 = VIEW_H.get(ctx).wrapping_shl(5).wrapping_sub(1);
         let x1 = VIEW_W.get(ctx).wrapping_shl(5).wrapping_sub(1);
-        let b = lock_primary(ctx);
+        let b = ctx.direct(|ctx| lock_primary(ctx));
         SCREEN_BUFFER.set(ctx, b);
-        fill_span_bytes(ctx, 0, 0, x1, y1, 2, 0);
+        ctx.direct_args(&[2, 0], |ctx| fill_span_bytes(ctx, 0, 0, x1, y1, 2, 0));
         let b = SCREEN_BUFFER.get(ctx);
-        unlock_primary(ctx, b);
-        let b = lock_back(ctx);
+        ctx.direct(|ctx| unlock_primary(ctx, b));
+        let b = ctx.direct(|ctx| lock_back(ctx));
         SCREEN_BUFFER.set(ctx, b);
         let y1 = VIEW_H.get(ctx).wrapping_shl(5).wrapping_sub(1);
         let x1 = VIEW_W.get(ctx).wrapping_shl(5).wrapping_sub(1);
-        fill_span_bytes(ctx, 0, 0, x1, y1, 2, 0);
+        ctx.direct_args(&[2, 0], |ctx| fill_span_bytes(ctx, 0, 0, x1, y1, 2, 0));
         let b = SCREEN_BUFFER.get(ctx);
-        unlock_back(ctx, b);
+        ctx.direct(|ctx| unlock_back(ctx, b));
     }
-    let b = lock_back(ctx);
+    let b = ctx.direct(|ctx| lock_back(ctx));
     SCREEN_BUFFER.set(ctx, b);
     if STEP_BOX_SHOWN.get(ctx) != 0 {
         let (x, y) = (TEXT_BOX_X.get(ctx), TEXT_BOX_Y.get(ctx));
@@ -435,34 +435,34 @@ fn game_frame(ctx: &mut Ctx) {
         if VIEW_LIMIT_0.get(ctx) == 0x280 {
             VIEW_LIMIT_0.set(ctx, 0x320);
             VIEW_LIMIT_1.set(ctx, 0x258);
-            put_rect(ctx, x, y, w, h, buf);
+            ctx.direct_args(&[buf], |ctx| put_rect(ctx, x, y, w, h, buf));
             VIEW_LIMIT_1.set(ctx, 0x1e0);
             VIEW_LIMIT_0.set(ctx, 0x280);
         } else {
-            put_rect(ctx, x, y, w, h, buf);
+            ctx.direct_args(&[buf], |ctx| put_rect(ctx, x, y, w, h, buf));
         }
         STEP_BOX_SHOWN.set(ctx, 0);
         DEFAULT_TABLE_DIRTY.set(ctx, 1);
         STEP_BOX_DIRTY.set(ctx, 0);
     }
     let (x, y) = (VIEW_X.get(ctx), VIEW_Y.get(ctx));
-    map::view::draw_view_tiles(ctx, x, y);
+    ctx.direct(|ctx| map::view::draw_view_tiles(ctx, x, y));
     let (x, y) = (VIEW_X.get(ctx), VIEW_Y.get(ctx));
-    draw_map_objects(ctx, x, y);
+    ctx.direct(|ctx| draw_map_objects(ctx, x, y));
     if SELECTING.get(ctx) != 0 {
         let h32 = (VIEW_H.get(ctx) as i32) << 5;
         let y1 = h32.min(SELECTION_Y1.get(ctx) as i16 as i32);
         let w32 = (VIEW_W.get(ctx) as i32) << 5;
         let x1 = w32.min(SELECTION_X1.get(ctx) as i16 as i32);
         let (x0, y0) = (SELECTION_X0.get(ctx), SELECTION_Y0.get(ctx));
-        outline_rect(ctx, x0, y0, x1 as u16, y1 as u16, 1, 1);
+        ctx.direct_args(&[1, 1], |ctx| outline_rect(ctx, x0, y0, x1 as u16, y1 as u16, 1, 1));
     }
     let owner = LIST_OWNER.get(ctx);
-    hud::draw_stock_counter(ctx, 0x1ec, 0x22d, 0, owner as u16);
-    hud::draw_stock_counter(ctx, 0x21c, 0x22d, 1, owner as u16);
-    hud::draw_stock_counter(ctx, 0x24c, 0x22d, 2, owner as u16);
-    hud::view_marks::draw_slot_row(ctx);
-    buildings::placement::draw_site_preview(ctx);
+    ctx.direct(|ctx| hud::draw_stock_counter(ctx, 0x1ec, 0x22d, 0, owner as u16));
+    ctx.direct(|ctx| hud::draw_stock_counter(ctx, 0x21c, 0x22d, 1, owner as u16));
+    ctx.direct(|ctx| hud::draw_stock_counter(ctx, 0x24c, 0x22d, 2, owner as u16));
+    ctx.direct(|ctx| hud::view_marks::draw_slot_row(ctx));
+    ctx.direct(|ctx| buildings::placement::draw_site_preview(ctx));
     let tile = ARROW_TILE.get(ctx);
     if tile != 0xffff {
         let xs = ((tile & 0xff).wrapping_sub(VIEW_X.get(ctx)) as u32) << 5;
@@ -472,60 +472,62 @@ fn game_frame(ctx: &mut Ctx) {
         }
         let owner = LIST_OWNER.get(ctx);
         let frame = ARROW_FRAME.get(ctx);
-        draw_tinted(ctx, xs.wrapping_add(0xc) as u16, ys.wrapping_add(0xc) as u16, frame, 1, owner);
+        ctx.direct_args(&[owner as u32], |ctx| {
+            draw_tinted(ctx, xs.wrapping_add(0xc) as u16, ys.wrapping_add(0xc) as u16, frame, 1, owner)
+        });
         if ARROW_FRAME.get(ctx) == 0x1e0a {
             ARROW_FRAME.set(ctx, 0x1e03);
             ARROW_TILE.set(ctx, 0xffff);
         }
     }
-    trade::panel::draw(ctx, LIST_OWNER.get(ctx));
+    ctx.direct(|ctx| trade::panel::draw(ctx, LIST_OWNER.get(ctx)));
     if GAUGE_BY_MINIMAP.get(ctx) != 0 {
-        minimap::draw(ctx);
+        ctx.direct(|ctx| minimap::draw(ctx));
     }
-    hud::panels::draw_progress_gauge(ctx);
-    hud::draw_panel_counters(ctx);
+    ctx.direct(|ctx| hud::panels::draw_progress_gauge(ctx));
+    ctx.direct(|ctx| hud::draw_panel_counters(ctx));
     let (sx_, sy_) = (SCROLL_X.get(ctx), SCROLL_Y.get(ctx));
-    hud::info::draw_step_box(ctx, sx_, sy_);
+    ctx.direct(|ctx| hud::info::draw_step_box(ctx, sx_, sy_));
     if INFO_PANEL_ON.get(ctx) != 0 {
-        hud::info::draw_info_panel(ctx);
+        ctx.direct(|ctx| hud::info::draw_info_panel(ctx));
     }
     if busy {
         ctx.call(BUSY_FRAME, Regs::default(), &[]);
     }
-    messages::draw_current(ctx);
-    hud::view_marks::draw_clan_marks(ctx, LIST_OWNER.get(ctx));
+    ctx.direct(|ctx| messages::draw_current(ctx));
+    ctx.direct(|ctx| hud::view_marks::draw_clan_marks(ctx, LIST_OWNER.get(ctx)));
     SCROLL_X_LAST.set(ctx, SCROLL_X.get(ctx));
     SCROLL_Y_LAST.set(ctx, SCROLL_Y.get(ctx));
     if CURSOR_SHOWN.get(ctx) == 0 {
         let index = POINTER_BASE.get(ctx).wrapping_add(POINTER_OFFSET.get(ctx));
-        draw_clipped(ctx, SCROLL_X.get(ctx), SCROLL_Y.get(ctx), index, 1);
+        ctx.direct(|ctx| draw_clipped(ctx, SCROLL_X.get(ctx), SCROLL_Y.get(ctx), index, 1));
         let extra = POINTER_EXTRA.get(ctx);
         if extra != 0 {
             let index = POINTER_BASE.get(ctx).wrapping_add(0x10).wrapping_sub(extra);
-            draw_clipped(ctx, SCROLL_X.get(ctx), SCROLL_Y.get(ctx), index, 1);
+            ctx.direct(|ctx| draw_clipped(ctx, SCROLL_X.get(ctx), SCROLL_Y.get(ctx), index, 1));
         }
     }
     let b = SCREEN_BUFFER.get(ctx);
-    unlock_back(ctx, b);
+    ctx.direct(|ctx| unlock_back(ctx, b));
     // One present, and one more for each unit of the number value.
     let mut i: u32 = 0;
     loop {
         let second = DEFAULT_TABLE_DIRTY.get(ctx);
-        present(ctx, second);
+        ctx.direct(|ctx| present(ctx, second));
         if i >= NUMBER_VALUE.get(ctx) as u32 {
             break;
         }
         i += 1;
     }
-    if misc::small::byte_4e1b0e(ctx) != 0 && DEFAULT_TABLE_DIRTY.get(ctx) != 0 {
-        let b = lock_primary(ctx);
+    if ctx.direct(|ctx| misc::small::byte_4e1b0e(ctx)) != 0 && DEFAULT_TABLE_DIRTY.get(ctx) != 0 {
+        let b = ctx.direct(|ctx| lock_primary(ctx));
         SCREEN_BUFFER.set(ctx, b);
         let y1 = VIEW_LIMIT_1.get(ctx).wrapping_sub(1);
         let x1 = VIEW_LIMIT_0.get(ctx).wrapping_sub(1);
         let y0 = VIEW_H.get(ctx).wrapping_shl(5);
-        fill_span_clipped_d(ctx, 0, y0, x1, y1, 0);
+        ctx.direct_args(&[0], |ctx| fill_span_clipped_d(ctx, 0, y0, x1, y1, 0));
         let b = SCREEN_BUFFER.get(ctx);
-        unlock_primary(ctx, b);
+        ctx.direct(|ctx| unlock_primary(ctx, b));
     }
     // The system cursor is shown when the pointer is outside the inner map area and hidden when it
     // comes back (a strict test for hiding).
@@ -542,12 +544,12 @@ fn game_frame(ctx: &mut Ctx) {
         CURSOR_SHOWN.set(ctx, 0);
     }
     DEFAULT_TABLE_DIRTY.set(ctx, 0);
-    let run = if busy { misc::small::byte_4e1b0e(ctx) == 0 } else { TICK_COUNTER.get(ctx) % 5 == 0 };
+    let run = if busy { ctx.direct(|ctx| misc::small::byte_4e1b0e(ctx)) == 0 } else { TICK_COUNTER.get(ctx) % 5 == 0 };
     if run {
         let ecx = ctx.call(FIFTH_TICK, Regs { ecx: 1, ..Regs::default() }, &[]).ecx;
         DEFAULT_TABLE_DIRTY.set(ctx, ecx as u8);
     }
-    if misc::small::byte_4e1b0e(ctx) != 0 {
+    if ctx.direct(|ctx| misc::small::byte_4e1b0e(ctx)) != 0 {
         SCREEN_ID.set(ctx, 0x16);
     }
 }

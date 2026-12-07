@@ -43,11 +43,13 @@ fn last_slots(ctx: &mut Ctx, slot_7: [u16; 4]) {
 fn rect_slot(ctx: &mut Ctx, index: u16, position: fn(&mut Ctx, u32, u32), size: fn(&mut Ctx, u32, u32)) {
     // The frame: 2 saved registers and 0x18 bytes of locals.
     let s = ctx.with_stack(0x20, |ctx, esp| {
-        position(ctx, esp + 8, esp + 0xc);
-        size(ctx, esp + 4, esp);
-        let (x, y) = (ctx.rd16(esp + 8), ctx.rd16(esp + 0xc));
-        let (w, h) = (ctx.rd16(esp + 4), ctx.rd16(esp));
-        [x, y, x.wrapping_add(w), y.wrapping_add(h)]
+        ctx.direct(|ctx| {
+            position(ctx, esp + 8, esp + 0xc);
+            size(ctx, esp + 4, esp);
+            let (x, y) = (ctx.rd16(esp + 8), ctx.rd16(esp + 0xc));
+            let (w, h) = (ctx.rd16(esp + 4), ctx.rd16(esp));
+            [x, y, x.wrapping_add(w), y.wrapping_add(h)]
+        })
     });
     put(ctx, index, [s[0], s[1], s[2], s[3]]);
 }

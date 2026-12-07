@@ -134,188 +134,190 @@ pub fn await_records(ctx: &mut Ctx, clan: u8, mut edi: u32) {
 pub fn run_command(ctx: &mut Ctx, clan: u8) {
     // The frame: 4 saved registers and one dword local (`clan`).
     ctx.with_stack(0x14, |ctx, esp| {
-        ctx.wr8(esp, clan);
-        // The arguments, read from the block as it is when the case reads them.
-        let b = |ctx: &Ctx, off: u32| ctx.rd8(record(ctx, clan) + off);
-        let w = |ctx: &Ctx, off: u32| ctx.rd16(record(ctx, clan) + off);
-        let fields = |ctx: &mut Ctx| {
-            let (a, bb, c) = (b(ctx, 4), w(ctx, 6), b(ctx, 8));
-            lists::walk::set_fields_all(ctx, clan, a, bb, c);
-        };
-        use units::squad_orders as squad;
-        let command = w(ctx, 0);
-        match command {
-            0x1 => {
-                lists::leave_all_of(ctx, clan);
-                buildings::clear_selected(ctx, clan);
-                let (y, x) = (w(ctx, 4), w(ctx, 2));
-                units::select::select_in_rect(ctx, clan, x, y);
-            }
-            0x2 => {
-                lists::leave_all_of(ctx, clan);
-                buildings::clear_selected(ctx, clan);
-                let id = w(ctx, 2);
-                buildings::events::claim_clan_slot(ctx, id);
-            }
-            0x3 => {
-                lists::leave_all_of(ctx, clan);
-                buildings::clear_selected(ctx, clan);
-            }
-            0x4 => {
-                let (tile, kind) = (w(ctx, 4), b(ctx, 2));
-                squad::order_build(ctx, clan, kind, tile);
-            }
-            0x5 => {
-                let tile = w(ctx, 2);
-                squad::order_send_to(ctx, clan, tile);
-            }
-            0x6 => {
-                let tile = w(ctx, 2);
-                squad::order_state_5_below(ctx, clan, tile);
-                fields(ctx);
-            }
-            0x7 => {
-                let tile = w(ctx, 2);
-                squad::order_state_5(ctx, clan, tile);
-                fields(ctx);
-            }
-            0x8 => {
-                let tile = w(ctx, 2);
-                squad::order_state_12(ctx, clan, tile);
-                fields(ctx);
-            }
-            0x9 => {
-                // The original also passes the byte at `+8` in ECX, which the callee ignores.
-                let (target, mode, slot) = (b(ctx, 6), b(ctx, 4), w(ctx, 2));
-                units::gather::group_command(ctx, slot, mode, target as u16);
-            }
-            0xa => {
-                let id = w(ctx, 2);
-                buildings::lifecycle::collapse(ctx, id, clan);
-            }
-            0xb => {
-                let value = b(ctx, 2);
-                lists::tag_listed_units(ctx, clan, value);
-            }
-            0xc => {
-                buildings::clear_selected(ctx, clan);
-                lists::leave_all_of(ctx, clan);
-                let tag = b(ctx, 2);
-                squad::collect_list(ctx, clan, tag);
-            }
-            0xd => {
-                if clan == LIST_OWNER.get(ctx) {
-                    screen::change::set_screen(ctx, clan, 0x10);
+        ctx.direct(|ctx| {
+            ctx.wr8(esp, clan);
+            // The arguments, read from the block as it is when the case reads them.
+            let b = |ctx: &Ctx, off: u32| ctx.rd8(record(ctx, clan) + off);
+            let w = |ctx: &Ctx, off: u32| ctx.rd16(record(ctx, clan) + off);
+            let fields = |ctx: &mut Ctx| {
+                let (a, bb, c) = (b(ctx, 4), w(ctx, 6), b(ctx, 8));
+                lists::walk::set_fields_all(ctx, clan, a, bb, c);
+            };
+            use units::squad_orders as squad;
+            let command = w(ctx, 0);
+            match command {
+                0x1 => {
+                    lists::leave_all_of(ctx, clan);
+                    buildings::clear_selected(ctx, clan);
+                    let (y, x) = (w(ctx, 4), w(ctx, 2));
+                    units::select::select_in_rect(ctx, clan, x, y);
                 }
-            }
-            0xe => {
-                if buildings::selected(ctx, clan) == 0xffff {
-                    let (target, mode) = (w(ctx, 4), b(ctx, 2));
-                    squad::order_attack(ctx, clan, mode, target);
-                } else {
-                    let (target, tag) = (w(ctx, 4), b(ctx, 2));
-                    buildings::set_target(ctx, clan, tag, target);
+                0x2 => {
+                    lists::leave_all_of(ctx, clan);
+                    buildings::clear_selected(ctx, clan);
+                    let id = w(ctx, 2);
+                    buildings::events::claim_clan_slot(ctx, id);
                 }
-            }
-            0xf => buildings::roster::demote_building(ctx, clan),
-            0x10 => match w(ctx, 2) {
-                1 => {
-                    let target = w(ctx, 4);
-                    squad::order_state_13(ctx, clan, target);
+                0x3 => {
+                    lists::leave_all_of(ctx, clan);
+                    buildings::clear_selected(ctx, clan);
                 }
-                3 => {
-                    let building = w(ctx, 4);
-                    squad::order_enter_building(ctx, clan, building);
+                0x4 => {
+                    let (tile, kind) = (w(ctx, 4), b(ctx, 2));
+                    squad::order_build(ctx, clan, kind, tile);
+                }
+                0x5 => {
+                    let tile = w(ctx, 2);
+                    squad::order_send_to(ctx, clan, tile);
+                }
+                0x6 => {
+                    let tile = w(ctx, 2);
+                    squad::order_state_5_below(ctx, clan, tile);
+                    fields(ctx);
+                }
+                0x7 => {
+                    let tile = w(ctx, 2);
+                    squad::order_state_5(ctx, clan, tile);
+                    fields(ctx);
+                }
+                0x8 => {
+                    let tile = w(ctx, 2);
+                    squad::order_state_12(ctx, clan, tile);
+                    fields(ctx);
+                }
+                0x9 => {
+                    // The original also passes the byte at `+8` in ECX, which the callee ignores.
+                    let (target, mode, slot) = (b(ctx, 6), b(ctx, 4), w(ctx, 2));
+                    units::gather::group_command(ctx, slot, mode, target as u16);
+                }
+                0xa => {
+                    let id = w(ctx, 2);
+                    buildings::lifecycle::collapse(ctx, id, clan);
+                }
+                0xb => {
+                    let value = b(ctx, 2);
+                    lists::tag_listed_units(ctx, clan, value);
+                }
+                0xc => {
+                    buildings::clear_selected(ctx, clan);
+                    lists::leave_all_of(ctx, clan);
+                    let tag = b(ctx, 2);
+                    squad::collect_list(ctx, clan, tag);
+                }
+                0xd => {
+                    if clan == LIST_OWNER.get(ctx) {
+                        screen::change::set_screen(ctx, clan, 0x10);
+                    }
+                }
+                0xe => {
+                    if buildings::selected(ctx, clan) == 0xffff {
+                        let (target, mode) = (w(ctx, 4), b(ctx, 2));
+                        squad::order_attack(ctx, clan, mode, target);
+                    } else {
+                        let (target, tag) = (w(ctx, 4), b(ctx, 2));
+                        buildings::set_target(ctx, clan, tag, target);
+                    }
+                }
+                0xf => buildings::roster::demote_building(ctx, clan),
+                0x10 => match w(ctx, 2) {
+                    1 => {
+                        let target = w(ctx, 4);
+                        squad::order_state_13(ctx, clan, target);
+                    }
+                    3 => {
+                        let building = w(ctx, 4);
+                        squad::order_enter_building(ctx, clan, building);
+                    }
+                    _ => {}
+                },
+                0x11 => {
+                    let kind = b(ctx, 2);
+                    buildings::orders::order_unit(ctx, kind, clan);
+                }
+                0x12 => {
+                    let tile = w(ctx, 2);
+                    squad::order_state_10(ctx, clan, tile);
+                }
+                0x13 => {
+                    let target = w(ctx, 2);
+                    squad::order_state_14(ctx, clan, target);
+                    fields(ctx);
+                }
+                0x14 => {
+                    let (target, mode) = (b(ctx, 4), b(ctx, 2));
+                    squad::order_state_f(ctx, clan, mode, target as u16);
+                }
+                0x15 => {
+                    let building = w(ctx, 2);
+                    lists::walk::enter_changed(ctx, clan, building);
+                }
+                0x16 => {
+                    let (target, mode, value) = (w(ctx, 6), b(ctx, 4), b(ctx, 2));
+                    lists::walk::start_first_type_4(ctx, clan, value, mode, target);
+                }
+                0x17 => {
+                    let other = b(ctx, 2);
+                    trade::swap::finish(ctx, clan, other);
+                }
+                0x18 => trade::reset_partner(ctx, clan),
+                0x19 => trade::hand_over_offered_units(ctx, clan),
+                0x1a => {
+                    let (item, mode) = (b(ctx, 4), b(ctx, 2));
+                    trade::flow::pick_add(ctx, clan, mode, item);
+                }
+                0x1b => {
+                    let n = b(ctx, 2);
+                    trade::take_offered(ctx, clan, n);
+                }
+                0x1c => {
+                    let n = b(ctx, 2);
+                    trade::take_wanted(ctx, clan, n);
+                }
+                0x1d => {
+                    let other = b(ctx, 2);
+                    squad::toggle_ally(ctx, clan, other);
+                }
+                0x1e => misc::bits::noop_4611e5(ctx),
+                0x1f => {
+                    let side = b(ctx, 2);
+                    trade::set_side(ctx, clan, side);
+                }
+                0x20 => {
+                    let tile = w(ctx, 2);
+                    lists::walk::send_type_0e(ctx, clan, tile);
+                }
+                0x21 => {
+                    let id = w(ctx, 2);
+                    buildings::events::remove_building(ctx, id as u32);
+                }
+                0x22 => {
+                    let (kind, building) = (b(ctx, 6), b(ctx, 4));
+                    squad::order_theft(ctx, clan, building as u16, kind);
+                }
+                0x23 => {
+                    let section = b(ctx, 2);
+                    buildings::upkeep::start_section(ctx, clan, section);
+                }
+                0x24 => {
+                    buildings::clear_selected(ctx, clan);
+                    let slot = w(ctx, 2);
+                    lists::walk::add_to_list(ctx, slot, clan);
+                }
+                0x25 => units::lifecycle::flee_clan_workers(ctx, clan),
+                0x26 => {
+                    let (other, first) = (b(ctx, 4), b(ctx, 2));
+                    diplomacy::make_allies(ctx, first, other);
+                }
+                0x27 => {
+                    let arg = w(ctx, 2);
+                    buildings::pass::storage_ended(ctx, clan, arg);
                 }
                 _ => {}
-            },
-            0x11 => {
-                let kind = b(ctx, 2);
-                buildings::orders::order_unit(ctx, kind, clan);
             }
-            0x12 => {
-                let tile = w(ctx, 2);
-                squad::order_state_10(ctx, clan, tile);
+            for k in 0..5 {
+                let block = record(ctx, clan);
+                ctx.wr16(block + k * 2, 0);
             }
-            0x13 => {
-                let target = w(ctx, 2);
-                squad::order_state_14(ctx, clan, target);
-                fields(ctx);
-            }
-            0x14 => {
-                let (target, mode) = (b(ctx, 4), b(ctx, 2));
-                squad::order_state_f(ctx, clan, mode, target as u16);
-            }
-            0x15 => {
-                let building = w(ctx, 2);
-                lists::walk::enter_changed(ctx, clan, building);
-            }
-            0x16 => {
-                let (target, mode, value) = (w(ctx, 6), b(ctx, 4), b(ctx, 2));
-                lists::walk::start_first_type_4(ctx, clan, value, mode, target);
-            }
-            0x17 => {
-                let other = b(ctx, 2);
-                trade::swap::finish(ctx, clan, other);
-            }
-            0x18 => trade::reset_partner(ctx, clan),
-            0x19 => trade::hand_over_offered_units(ctx, clan),
-            0x1a => {
-                let (item, mode) = (b(ctx, 4), b(ctx, 2));
-                trade::flow::pick_add(ctx, clan, mode, item);
-            }
-            0x1b => {
-                let n = b(ctx, 2);
-                trade::take_offered(ctx, clan, n);
-            }
-            0x1c => {
-                let n = b(ctx, 2);
-                trade::take_wanted(ctx, clan, n);
-            }
-            0x1d => {
-                let other = b(ctx, 2);
-                squad::toggle_ally(ctx, clan, other);
-            }
-            0x1e => misc::bits::noop_4611e5(ctx),
-            0x1f => {
-                let side = b(ctx, 2);
-                trade::set_side(ctx, clan, side);
-            }
-            0x20 => {
-                let tile = w(ctx, 2);
-                lists::walk::send_type_0e(ctx, clan, tile);
-            }
-            0x21 => {
-                let id = w(ctx, 2);
-                buildings::events::remove_building(ctx, id as u32);
-            }
-            0x22 => {
-                let (kind, building) = (b(ctx, 6), b(ctx, 4));
-                squad::order_theft(ctx, clan, building as u16, kind);
-            }
-            0x23 => {
-                let section = b(ctx, 2);
-                buildings::upkeep::start_section(ctx, clan, section);
-            }
-            0x24 => {
-                buildings::clear_selected(ctx, clan);
-                let slot = w(ctx, 2);
-                lists::walk::add_to_list(ctx, slot, clan);
-            }
-            0x25 => units::lifecycle::flee_clan_workers(ctx, clan),
-            0x26 => {
-                let (other, first) = (b(ctx, 4), b(ctx, 2));
-                diplomacy::make_allies(ctx, first, other);
-            }
-            0x27 => {
-                let arg = w(ctx, 2);
-                buildings::pass::storage_ended(ctx, clan, arg);
-            }
-            _ => {}
-        }
-        for k in 0..5 {
-            let block = record(ctx, clan);
-            ctx.wr16(block + k * 2, 0);
-        }
+        })
     });
 }

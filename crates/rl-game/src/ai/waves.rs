@@ -439,7 +439,7 @@ pub fn spawn_wave(ctx: &mut Ctx, tile: u32, level: u8) {
         if level == 0xff || (MONSTER_ORDER_TOTAL.get(ctx) as i32) >= 0x32 || MONSTER_LOST_COUNT.get(ctx) >= 0x10 {
             return;
         }
-        let squad = squads::alloc(ctx, 4, 0x10);
+        let squad = ctx.direct(|ctx| squads::alloc(ctx, 4, 0x10));
         if squad == -1 {
             return;
         }
@@ -450,23 +450,23 @@ pub fn spawn_wave(ctx: &mut Ctx, tile: u32, level: u8) {
             ctx.wr32(esp + 4, count);
             for _ in 0..count {
                 // With its return address slot: the callee reads the stack below its frame.
-                let at = ctx.with_stack(4, |ctx, _| find_spawn_tile(ctx, tile & 0xffff, kind as u16)) & 0xffff;
+                let at = ctx.direct(|ctx| find_spawn_tile(ctx, tile & 0xffff, kind as u16)) & 0xffff;
                 if at == 0xffff {
                     continue;
                 }
-                let slot = crate::units::init::spawn(ctx, at, 1, kind as u8, 4) & 0xffff;
+                let slot = ctx.direct(|ctx| crate::units::init::spawn(ctx, at, 1, kind as u8, 4)) & 0xffff;
                 if slot == 0xffff {
                     continue;
                 }
                 let slot = slot as u16;
                 MONSTER_ORDER_TOTAL.set(ctx, MONSTER_ORDER_TOTAL.get(ctx).wrapping_add(1));
-                crate::units::ops::set_owner(ctx, slot, 4);
-                crate::units::lifecycle::place_on_map(ctx, slot);
+                ctx.direct(|ctx| crate::units::ops::set_owner(ctx, slot, 4));
+                ctx.direct(|ctx| crate::units::lifecycle::place_on_map(ctx, slot));
                 let rec = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
-                let effect = if crate::rng::rand(ctx) & 1 == 0 { 0x20 } else { 0x1f };
+                let effect = if ctx.direct(|ctx| crate::rng::rand(ctx)) & 1 == 0 { 0x20 } else { 0x1f };
                 let at = ctx.rd16(rec + 8);
                 crate::projectiles::spawn_pushed(ctx, effect, at, at, 0, [0; 5]);
-                squads::add_unit(ctx, squad, slot);
+                ctx.direct(|ctx| squads::add_unit(ctx, squad, slot));
             }
         }
         push_lost(ctx, squad);

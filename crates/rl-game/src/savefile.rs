@@ -261,7 +261,7 @@ pub fn read_units_resetting(ctx: &mut Ctx) {
     // Three saved registers and 0xc bytes of locals.
     ctx.with_stack(0x18, |ctx, esp| {
         // A call from here pushes its return address below the locals.
-        ctx.with_stack(4, |ctx, _| crate::lists::clear_lens(ctx));
+        ctx.direct(crate::lists::clear_lens);
         for i in 0..4 {
             STEAL_COUNTER.set(ctx, i, 0x32);
         }
@@ -279,8 +279,8 @@ pub fn read_units_resetting(ctx: &mut Ctx) {
             read(ctx, at.wrapping_add(0x8c), size.wrapping_sub(0x28c));
             let counted = UNITS_PTR.get(ctx).wrapping_add(n as u32 * 0x114);
             ctx.wr8(counted.wrapping_add(0xbd), 0);
-            if crate::units::records::in_use(ctx, slot) != 0 {
-                ctx.with_stack(4, |ctx, _| crate::units::init::init_fields(ctx, slot));
+            if ctx.direct(|ctx| crate::units::records::in_use(ctx, slot)) != 0 {
+                ctx.direct(|ctx| crate::units::init::init_fields(ctx, slot));
                 let u = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
                 let stats = UNIT_STATS.wrapping_add(ctx.rd8(u.wrapping_add(1)) as u32 * 0x32);
                 ctx.wr16(u.wrapping_add(0x9a), 100);
@@ -310,8 +310,8 @@ pub fn read_units_resetting(ctx: &mut Ctx) {
                 if kind == 0x10 {
                     ctx.wr8(u, 0);
                 }
-                let k = ctx.with_stack(4, |ctx, _| crate::units::kind(ctx, slot).0 & 0xff);
-                if crate::units::kinds::class_14_18(ctx, k as u8) != 0 {
+                let k = ctx.direct(|ctx| crate::units::kind(ctx, slot).0 & 0xff);
+                if ctx.direct(|ctx| crate::units::kinds::class_14_18(ctx, k as u8)) != 0 {
                     ctx.wr8(u, 4);
                 }
             }

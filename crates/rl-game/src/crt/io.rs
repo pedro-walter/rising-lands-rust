@@ -163,29 +163,31 @@ pub fn free_global(ctx: &mut Ctx, pp: u32, text: u32) {
 pub fn getcwd(ctx: &mut Ctx, buf: u32, size: u32) -> u32 {
     // Four saved registers, then the 0x104-byte buffer the OS fills.
     ctx.with_stack(0x10 + 0x104, |ctx, local| {
-        let (n, bytes) = ctx.host().win32.get_current_directory(0x104);
-        ctx.wr_bytes(local, &bytes);
-        if n == 0 {
-            errno_from_os(ctx);
-            return 0;
-        }
-        let dst = if buf == 0 {
-            let p = super::heap::malloc(ctx, n.wrapping_add(1));
-            if p == 0 {
-                set_errno(ctx, ENOMEM);
+        ctx.direct(|ctx| {
+            let (n, bytes) = ctx.host().win32.get_current_directory(0x104);
+            ctx.wr_bytes(local, &bytes);
+            if n == 0 {
+                errno_from_os(ctx);
                 return 0;
             }
-            p
-        } else if n > size {
-            set_errno(ctx, ERANGE);
-            return 0;
-        } else {
-            buf
-        };
-        let mut tmp = vec![0u8; n.wrapping_add(1) as usize];
-        ctx.rd_bytes(local, &mut tmp);
-        ctx.wr_bytes(dst, &tmp);
-        dst
+            let dst = if buf == 0 {
+                let p = super::heap::malloc(ctx, n.wrapping_add(1));
+                if p == 0 {
+                    set_errno(ctx, ENOMEM);
+                    return 0;
+                }
+                p
+            } else if n > size {
+                set_errno(ctx, ERANGE);
+                return 0;
+            } else {
+                buf
+            };
+            let mut tmp = vec![0u8; n.wrapping_add(1) as usize];
+            ctx.rd_bytes(local, &mut tmp);
+            ctx.wr_bytes(dst, &tmp);
+            dst
+        })
     })
 }
 
@@ -431,18 +433,17 @@ pub fn temp_name(ctx: &mut Ctx, buf: u32, n: u32) -> u32 {
 /// the file ends or (a device, flag 0x2000) one read is done.
 #[port(0x48d1c6, abi = "eax=fd:u32, edx=buf:u32, ebx=n:u32 -> eax", check = 0x7464_001d, clobbers = "edx, ebx, eflags")]
 pub fn read(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
-    // Four saved registers, 0x10 bytes of locals, the pushed file number and the return address
-    // of each call.
-    ctx.with_stack(0x28, |ctx, _| {
+    // Four saved registers, 0x10 bytes of locals and the pushed file number.
+    ctx.with_stack(0x24, |ctx, _| {
         let h = os_handle(ctx, fd);
-        let flags = super::stdio::fd_flags(ctx, fd);
+        let flags = ctx.direct(|ctx| super::stdio::fd_flags(ctx, fd));
         if flags == 0 {
-            set_errno(ctx, EBADF);
+            ctx.direct(|ctx| set_errno(ctx, EBADF));
             return NONE;
         }
         lock(ctx, fd);
         if flags & 1 == 0 {
-            set_errno(ctx, 6);
+            ctx.direct(|ctx| set_errno(ctx, 6));
             unlock(ctx, fd);
             return NONE;
         }
@@ -466,7 +467,7 @@ pub fn read(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
                     let (r, data) = ctx.host().win32.read_file(h, n);
                     if r == 0 {
                         unlock(ctx, fd);
-                        return errno_from_os(ctx);
+                        return ctx.direct(errno_from_os);
                     }
                     ctx.host_wr_bytes(buf, &data);
                     data.len() as u32
@@ -483,7 +484,7 @@ pub fn read(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
                     let (r, data) = ctx.host().win32.read_file(h, left);
                     if r == 0 {
                         unlock(ctx, fd);
-                        return errno_from_os(ctx);
+                        return ctx.direct(errno_from_os);
                     }
                     ctx.host_wr_bytes(dst, &data);
                     data
@@ -497,7 +498,7 @@ pub fn read(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
             for (i, &c) in data.iter().enumerate() {
                 if c == 0x1a {
                     let back = (i as u32).wrapping_sub(got).wrapping_add(1);
-                    lseek(ctx, fd, back, 1);
+                    ctx.direct(|ctx| lseek(ctx, fd, back, 1));
                     unlock(ctx, fd);
                     return total;
                 }
@@ -540,11 +541,11 @@ pub fn sopen(ctx: &mut Ctx, path: u32, mode: u32, share: u32) -> u32 {
     // Six saved registers, then the share mode, the access and the attributes.
     ctx.with_stack(0x24, |ctx, local| {
         let acc = mode & 7;
-        access_mode(ctx, acc, local + 4, local + 8);
-        share_mode(ctx, share, local);
+        ctx.direct(|ctx| access_mode(ctx, acc, local + 4, local + 8));
+        ctx.direct(|ctx| share_mode(ctx, share, local));
         let hook = ctx.rd32(CONSOLE_OPEN);
-        let (fd, dev) = if hook != 0 && stricmp(ctx, path, CON_NAME) == 0 {
-            let id = console_open_count(ctx);
+        let (fd, dev) = if hook != 0 && ctx.direct(|ctx| stricmp(ctx, path, CON_NAME)) == 0 {
+            let id = ctx.direct(|ctx| console_open_count(ctx));
             let fd = call_ptr(ctx, ALLOC_FD_FN, Regs { eax: id, ..Regs::default() }).eax;
             let r = ctx.call(
                 hook,
@@ -581,10 +582,10 @@ pub fn sopen(ctx: &mut Ctx, path: u32, mode: u32, share: u32) -> u32 {
                 h = ctx.host().win32.create_file(&name, access, sh, retry, attrs);
             }
             if h == NONE {
-                return errno_from_os(ctx);
+                return ctx.direct(|ctx| errno_from_os(ctx));
             }
             let fd = call_ptr(ctx, ALLOC_FD_FN, Regs { eax: h, ebx: attrs, ..Regs::default() }).eax;
-            (fd, if is_device(ctx, fd) != 0 { 0x2000 } else { 0 })
+            (fd, if ctx.direct(|ctx| is_device(ctx, fd)) != 0 { 0x2000 } else { 0 })
         };
         let mut flags = dev;
         match acc {
@@ -605,7 +606,7 @@ pub fn sopen(ctx: &mut Ctx, path: u32, mode: u32, share: u32) -> u32 {
         } else if ctx.rd32(DEFAULT_MODE) == 0x200 {
             flags = binary;
         }
-        set_fd_flags(ctx, fd, flags);
+        ctx.direct(|ctx| set_fd_flags(ctx, fd, flags));
         fd
     })
 }

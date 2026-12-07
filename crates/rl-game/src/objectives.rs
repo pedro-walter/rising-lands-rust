@@ -58,7 +58,7 @@ pub fn check(ctx: &mut Ctx, clan: u8) -> u32 {
     // The original's frame (saved registers and locals) is kept clear of the callees' frames, so
     // that its uninitialised local at [esp+8] (the held slot) can be read where it is used.
     let slot_local = ctx.sp().wrapping_sub(0x24);
-    ctx.with_stack(0x2c, |ctx, _| check_in_frame(ctx, clan, slot_local))
+    ctx.with_stack(0x2c, |ctx, _| ctx.direct(|ctx| check_in_frame(ctx, clan, slot_local)))
 }
 
 fn check_in_frame(ctx: &mut Ctx, clan: u8, slot_local: u32) -> u32 {

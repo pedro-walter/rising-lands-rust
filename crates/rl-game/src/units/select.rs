@@ -42,70 +42,72 @@ fn selectable(ctx: &mut Ctx, slot: u16) -> bool {
 /// state 0xb or 0xf, else 8.
 #[port(0x4742dc, abi = "eax=clan:u8, edx=a:u16, ebx=b:u16", check = 0x4797_00b4, clobbers = "eax, edx, ebx, eflags")]
 pub fn select_in_rect(ctx: &mut Ctx, clan: u8, a: u16, b: u16) {
-    // Return address, three saved registers, the 0x1c-byte frame and the stack argument of the
-    // rectangle test.
-    ctx.with_stack(0x30, |ctx, base| {
-        let l = base + 0x10;
-        let (a_hi, a_lo) = (a as u32 / 0x100, a as u32 % 0x100);
-        let (b_hi, b_lo) = (b as u32 / 0x100, b as u32 % 0x100);
-        ctx.wr32(l, a_hi);
-        ctx.wr32(l + 4, b_hi);
-        ctx.wr32(l + 8, a_lo);
-        ctx.wr32(l + 0x10, b_lo);
-        ctx.wr32(l + 0xc, 0);
-        if (ctx.rd16(l + 0x10)) < ctx.rd16(l + 8) {
-            swap_words(ctx, l + 0x10, l + 8);
-        }
-        if ctx.rd16(l) > ctx.rd16(l + 4) {
-            swap_words(ctx, l, l + 4);
-        }
-        let mut played = false;
-        let mut si: u16 = 0;
-        while si < 0x320 {
-            let slot = si;
-            si += 1;
-            if !selectable(ctx, slot) {
-                continue;
+    // Three saved registers and 0x1c bytes of locals; the rectangle test's stack argument goes
+    // where the other calls' return address does.
+    ctx.with_stack(0x28, |ctx, top| {
+        ctx.direct(|ctx| {
+            let l = top + 8;
+            let (a_hi, a_lo) = (a as u32 / 0x100, a as u32 % 0x100);
+            let (b_hi, b_lo) = (b as u32 / 0x100, b as u32 % 0x100);
+            ctx.wr32(l, a_hi);
+            ctx.wr32(l + 4, b_hi);
+            ctx.wr32(l + 8, a_lo);
+            ctx.wr32(l + 0x10, b_lo);
+            ctx.wr32(l + 0xc, 0);
+            if (ctx.rd16(l + 0x10)) < ctx.rd16(l + 8) {
+                swap_words(ctx, l + 0x10, l + 8);
             }
-            if owner(ctx, slot) != clan {
-                continue;
+            if ctx.rd16(l) > ctx.rd16(l + 4) {
+                swap_words(ctx, l, l + 4);
             }
-            let r = rec(ctx, slot);
-            if ctx.rd8(r + 0xbd) != 0 {
-                ctx.wr8(r + 0xbd, 0);
-                let o = owner(ctx, slot);
-                lists::remove(ctx, slot, o);
-            }
-            let (x0, x1, y0, y1) = (ctx.rd16(l + 8), ctx.rd16(l + 0x10), ctx.rd16(l), ctx.rd16(l + 4));
-            ctx.wr32(base + 4, y1 as u32);
-            if in_rect_reg(ctx, slot, x0, x1, y0) & 0xff == 0 {
-                continue;
-            }
-            if selectable(ctx, slot) && owner(ctx, slot) == clan {
+            let mut played = false;
+            let mut si: u16 = 0;
+            while si < 0x320 {
+                let slot = si;
+                si += 1;
+                if !selectable(ctx, slot) {
+                    continue;
+                }
+                if owner(ctx, slot) != clan {
+                    continue;
+                }
                 let r = rec(ctx, slot);
-                if ctx.rd8(r + 0xbd) == 0 {
-                    let list = LISTS + ((clan as u32) << 9);
-                    let n = ctx.rd16(list) as u32;
-                    if n < 0xff {
-                        ctx.wr16(list, (n + 1) as u16);
-                        ctx.wr16(list + (n + 1) * 2, slot);
-                        ctx.wr8(r + 0xbd, 1);
-                    }
+                if ctx.rd8(r + 0xbd) != 0 {
+                    ctx.wr8(r + 0xbd, 0);
+                    let o = owner(ctx, slot);
+                    lists::remove(ctx, slot, o);
                 }
-            }
-            if !played {
-                let kind = ctx.rd8(rec(ctx, slot) + 1);
-                if kind != 0xa && clan == LIST_OWNER.get(ctx) && class_0b_10(ctx, kind as u32) & 0xff == 0 {
-                    played = true;
+                let (x0, x1, y0, y1) = (ctx.rd16(l + 8), ctx.rd16(l + 0x10), ctx.rd16(l), ctx.rd16(l + 4));
+                ctx.wr32(top - 4, y1 as u32);
+                if ctx.with_stack(4, |ctx, _| in_rect_reg(ctx, slot, x0, x1, y0)) & 0xff == 0 {
+                    continue;
+                }
+                if selectable(ctx, slot) && owner(ctx, slot) == clan {
                     let r = rec(ctx, slot);
-                    if kind == 7 && matches!(state_reg(ctx, slot) & 0xff, 0xb | 0xf) {
-                        release_channel_at_jump(ctx, r + 0x104);
-                        sound_for_unit(ctx, slot, 0x16, 0);
-                    } else {
-                        sound_for_unit(ctx, slot, 8, 0);
+                    if ctx.rd8(r + 0xbd) == 0 {
+                        let list = LISTS + ((clan as u32) << 9);
+                        let n = ctx.rd16(list) as u32;
+                        if n < 0xff {
+                            ctx.wr16(list, (n + 1) as u16);
+                            ctx.wr16(list + (n + 1) * 2, slot);
+                            ctx.wr8(r + 0xbd, 1);
+                        }
+                    }
+                }
+                if !played {
+                    let kind = ctx.rd8(rec(ctx, slot) + 1);
+                    if kind != 0xa && clan == LIST_OWNER.get(ctx) && class_0b_10(ctx, kind as u32) & 0xff == 0 {
+                        played = true;
+                        let r = rec(ctx, slot);
+                        if kind == 7 && matches!(state_reg(ctx, slot) & 0xff, 0xb | 0xf) {
+                            release_channel_at_jump(ctx, r + 0x104);
+                            sound_for_unit(ctx, slot, 0x16, 0);
+                        } else {
+                            sound_for_unit(ctx, slot, 8, 0);
+                        }
                     }
                 }
             }
-        }
+        })
     });
 }

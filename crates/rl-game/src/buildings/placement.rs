@@ -319,28 +319,30 @@ pub fn draw_site_preview(ctx: &mut Ctx) {
     }
     // Six saved registers and 0x1c bytes of locals; the type's size is written to +0x14, +0x18.
     ctx.with_stack(0x34, |ctx, esp| {
-        let (w_at, h_at) = (esp + 0x14, esp + 0x18);
-        let kind = PLACING_KIND.get(ctx);
-        crate::buildings::type_dimensions(ctx, w_at, h_at, kind);
-        let (w, h) = (ctx.rd16(w_at) as u32, ctx.rd16(h_at) as u32);
-        let x0 = left.wrapping_sub((w / 2) << 5);
-        let y0 = top.wrapping_sub((h / 2) << 5);
-        let (x1, y1) = (x0.wrapping_add(w << 5), y0.wrapping_add(h << 5));
-        sprites::outline_rect(ctx, x0 as u16, y0 as u16, x1 as u16, y1 as u16, SITE_OUTLINE, 1);
-        sprites::fill_span_clipped_d(ctx, x0 as u16, y0 as u16, x1 as u16, y1 as u16, 1);
-        let mut cell: u16 = 0;
-        for row in 0..h {
-            for col in 0..w {
-                if ctx.rd8(SITE_GRID + cell as u32) == 0 {
-                    let dx = (w / 2).wrapping_sub(col) << 5;
-                    let dy = (h / 2).wrapping_sub(row) << 5;
-                    let (cx, cy) = (left.wrapping_sub(dx), top.wrapping_sub(dy));
-                    let (cx1, cy1) = (cx.wrapping_add(0x20), cy.wrapping_add(0x20));
-                    sprites::outline_rect(ctx, cx as u16, cy as u16, cx1 as u16, cy1 as u16, SITE_UNFIT, 1);
+        ctx.direct(|ctx| {
+            let (w_at, h_at) = (esp + 0x14, esp + 0x18);
+            let kind = PLACING_KIND.get(ctx);
+            crate::buildings::type_dimensions(ctx, w_at, h_at, kind);
+            let (w, h) = (ctx.rd16(w_at) as u32, ctx.rd16(h_at) as u32);
+            let x0 = left.wrapping_sub((w / 2) << 5);
+            let y0 = top.wrapping_sub((h / 2) << 5);
+            let (x1, y1) = (x0.wrapping_add(w << 5), y0.wrapping_add(h << 5));
+            sprites::outline_rect(ctx, x0 as u16, y0 as u16, x1 as u16, y1 as u16, SITE_OUTLINE, 1);
+            sprites::fill_span_clipped_d(ctx, x0 as u16, y0 as u16, x1 as u16, y1 as u16, 1);
+            let mut cell: u16 = 0;
+            for row in 0..h {
+                for col in 0..w {
+                    if ctx.rd8(SITE_GRID + cell as u32) == 0 {
+                        let dx = (w / 2).wrapping_sub(col) << 5;
+                        let dy = (h / 2).wrapping_sub(row) << 5;
+                        let (cx, cy) = (left.wrapping_sub(dx), top.wrapping_sub(dy));
+                        let (cx1, cy1) = (cx.wrapping_add(0x20), cy.wrapping_add(0x20));
+                        sprites::outline_rect(ctx, cx as u16, cy as u16, cx1 as u16, cy1 as u16, SITE_UNFIT, 1);
+                    }
+                    cell = cell.wrapping_add(1);
                 }
-                cell = cell.wrapping_add(1);
             }
-        }
+        })
     })
 }
 

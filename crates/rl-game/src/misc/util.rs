@@ -319,12 +319,12 @@ pub fn redraw_scroll_list(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32, esi: u32,
     for (i, r) in [ebx, ecx, edx, esi, edi].into_iter().enumerate() {
         ctx.wr32(sp.wrapping_sub(4 * (i as u32 + 1)), r);
     }
-    // The calls below go 8 bytes lower than the five saved registers and the return address
-    // put them (the frame of the fill call is still there).
+    // The text calls' frames go below the five saved registers and their return address (the
+    // fill call pops its two arguments).
     {
         crate::map::save_view(ctx);
         // What the original's fill call left in the words the text code reads before it sets them.
-        for off in [0x46u32, 0x42, 0x3a] {
+        for off in [0x42u32, 0x3e, 0x3a] {
             ctx.wr16(sp.wrapping_sub(off), 0);
         }
         crate::map::set_view(ctx, 0x37, 0xd4, 0x136, 0x1e6);
@@ -334,7 +334,7 @@ pub fn redraw_scroll_list(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32, esi: u32,
             let strings = |ctx: &Ctx| 0x511828 + 4 * (line + SCROLL_LIST_POS.get(ctx) as u32);
             if line as u16 <= SCROLL_LIST_END.get(ctx) {
                 let s = ctx.rd32(strings(ctx));
-                let width = ctx.with_stack(0x20, |ctx, ret| {
+                let width = ctx.with_stack(0x18, |ctx, ret| {
                     ctx.wr32(ret, 0x47c79a);
                     crate::text::text_width(ctx, s, 1)
                 }) & 0xffff;
@@ -344,7 +344,7 @@ pub fn redraw_scroll_list(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32, esi: u32,
             let height = ctx.rd16(0x498408 + crate::text::SCRIPT.get(ctx) * 4) as u32;
             let y = (height * line + 0xd4) as u16;
             let s = ctx.rd32(strings(ctx));
-            ctx.with_stack(0x20, |ctx, ret| {
+            ctx.with_stack(0x18, |ctx, ret| {
                 ctx.wr32(ret, 0x47c76a);
                 crate::text::draw_text(ctx, (x + 0x37) & 0xffff, y, s, 1)
             });

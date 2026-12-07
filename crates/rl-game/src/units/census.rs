@@ -48,7 +48,7 @@ pub fn recount(ctx: &mut Ctx) {
                     let at = UNIT_PAIR_WORDS + owner as u32 * 0x34 + kind as u32 * 2;
                     ctx.wr16(at, ctx.rd16(at).wrapping_add(1));
                 }
-                state_changed_if_kind_1(ctx, 1, slot);
+                ctx.direct(|ctx| state_changed_if_kind_1(ctx, 1, slot));
                 if kind != 0x11 {
                     if owner == LIST_OWNER.get(ctx) {
                         HUMAN_UNITS_ALIVE.set(ctx, HUMAN_UNITS_ALIVE.get(ctx).wrapping_add(1));

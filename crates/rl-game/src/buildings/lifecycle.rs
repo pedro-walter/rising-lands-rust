@@ -36,9 +36,10 @@ pub fn count_in(ctx: &mut Ctx, id: u16, clan: u8) {
                 let n = s.count(ctx).wrapping_add(1);
                 s.set_count(ctx, n);
                 if clan < 4 && n != 0 {
-                    // The call pushes the clan and the return address below the locals.
+                    // The call pushes the clan below the locals (the frame's last slot), then
+                    // the return address.
                     let locals = base + 4;
-                    ctx.with_stack(8, |ctx, _| {
+                    ctx.with_stack(4, |ctx, _| {
                         stock::available_into(ctx, locals + 0xc, locals + 8, locals, locals + 4, clan);
                     });
                     let sum = ctx.rd16(locals + 0xc).wrapping_add(ctx.rd16(locals + 8));

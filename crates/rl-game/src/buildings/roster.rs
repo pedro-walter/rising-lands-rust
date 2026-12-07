@@ -41,7 +41,8 @@ pub fn type_enabled(ctx: &mut Ctx, clan: u8, kind: u8) -> u8 {
 /// than the tables declare). An entry that is missing leaves the value `sscanf` found last.
 #[port(0x418b97, abi = "eax=kind:u8", check = 0x9831_5bb1, clobbers = "eax, eflags")]
 pub fn load_damage_table(ctx: &mut Ctx, kind: u8) {
-    ctx.with_stack(0x110, |ctx, buf| {
+    // Five saved registers and 0x104 bytes of locals: the line and, at +0xfc, the value read.
+    ctx.with_stack(0x118, |ctx, buf| {
         let out = buf + 0xfc;
         let section = ctx.host_cstr(SECTION_NAMES.wrapping_add(kind as u32 * 0x34));
         let (key, default, file) = (ctx.host_cstr(INI_KEY), ctx.host_cstr(INI_DEFAULT), ctx.host_cstr(INI_FILE));

@@ -96,7 +96,7 @@ pub fn format(ctx: &mut Ctx, dest: u32, fmt: u32, ap: u32, putc: u32) -> u32 {
                 put(ctx, putc, s, c, ap, p);
                 continue;
             }
-            let q = parse_spec(ctx, p.wrapping_add(1), ap, s);
+            let q = ctx.direct(|ctx| parse_spec(ctx, p.wrapping_add(1), ap, s));
             let conv = ctx.rd8(q);
             p = q.wrapping_add(1);
             ctx.wr8(s + CHAR, conv);
@@ -116,7 +116,7 @@ pub fn format(ctx: &mut Ctx, dest: u32, fmt: u32, ap: u32, putc: u32) -> u32 {
                 }
                 continue;
             }
-            let mut text = convert(ctx, buf, ap, s, empty);
+            let mut text = ctx.direct(|ctx| convert(ctx, buf, ap, s, empty));
             if ctx.rd8(s + FLAGS) & 8 == 0 && ctx.rd8(s + PAD) == b' ' {
                 pad_field(ctx, putc, s, ap, p);
             }

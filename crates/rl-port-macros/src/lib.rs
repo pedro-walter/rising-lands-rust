@@ -369,6 +369,15 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
     let entry = format_ident!("__PORT_{}", ident.to_string().to_uppercase());
     let name = ident.to_string();
     let out_binding = if outputs.is_empty() { quote!(let () =) } else { quote!(let out =) };
+    // Every call, direct or through the hook, reports its entry ESP to `RL_ESP_TRACE`.
+    let mut func = func.clone();
+    if let Some(FnArg::Typed(pt)) = func.sig.inputs.first()
+        && let Pat::Ident(pi) = &*pt.pat
+    {
+        let c = &pi.ident;
+        let stmt: syn::Stmt = syn::parse_quote!(let __esp_trace = ::rl_game::port::esp_trace::enter(#addr, #c.sp()););
+        func.block.stmts.insert(0, stmt);
+    }
     Ok(quote! {
         #func
 

@@ -115,7 +115,8 @@ pub fn load_ini(ctx: &mut Ctx) {
 /// found last.
 #[port(0x441792, abi = "eax=row:u8", check = 0x9831_5bb1, clobbers = "eax, eflags")]
 pub fn load_type_row(ctx: &mut Ctx, row: u8) {
-    ctx.with_stack(0x110, |ctx, buf| {
+    // Five saved registers and 0x104 bytes of locals: the line and, at +0xfc, the value read.
+    ctx.with_stack(0x118, |ctx, buf| {
         let out = buf + 0xfc;
         let (section, key, default) = if (row as u32) < 0x1a {
             (UnitStats::at(row as u32).addr + 0xc, TYPE_KEY, TYPE_DEFAULT)

@@ -341,6 +341,25 @@ impl<'a> Ctx<'a> {
         self.sp = sp0;
         r
     }
+
+    /// A direct call of a Rust port, or of inlined code that calls ports: reserves the return
+    /// address the original's `call` pushes, as [`Ctx::call`] does, so the callee's frame sits
+    /// where the original's does. A port's frame ([`Ctx::with_stack`]) holds its saved registers
+    /// and locals only; every direct call from it goes through this (`docs/PORTING_GUIDE.md` §3).
+    pub fn direct<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.with_stack(4, |ctx, _| f(ctx))
+    }
+
+    /// [`Ctx::direct`] for a callee with stack arguments: `stack` (first one lowest) is pushed
+    /// above the return address, as [`Ctx::call`] does.
+    pub fn direct_args<R>(&mut self, stack: &[u32], f: impl FnOnce(&mut Self) -> R) -> R {
+        self.with_stack(4 * (stack.len() as u32 + 1), |ctx, base| {
+            for (i, v) in stack.iter().enumerate() {
+                ctx.wr32(base.wrapping_add(4 * (i as u32 + 1)), *v);
+            }
+            f(ctx)
+        })
+    }
 }
 
 /// Guest memory, through the backend. Ports bring [`Mem`] into scope (`use crate::port::Mem`).
@@ -433,6 +452,84 @@ impl Selection {
                 Item::Name(n) => n.clone(),
             })
             .collect()
+    }
+}
+
+/// The entry ESP of every call of a ported address, for checking that ports place their callees'
+/// frames where the original does (`RL_ESP_TRACE=1`, `docs/PORTING_GUIDE.md` §3). `#[port]` fns
+/// record their [`Ctx::sp`] on entry, however they are called; `rl-hybrid` records the guest's
+/// ESP at the ports that are not enabled. A run with every port off and one with them on then
+/// give the same set of `(address, ESP)` pairs.
+pub mod esp_trace {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// One call of a traced address, its caller and their entry ESPs.
+    type Call = (u32, u32, u32, u32);
+
+    static ON: AtomicBool = AtomicBool::new(false);
+    static SEEN: Mutex<Option<HashMap<Call, u64>>> = Mutex::new(None);
+    /// The traced calls under way, innermost last: `(address, entry ESP, a Rust fn)`. A Rust fn
+    /// leaves on return; a guest one once a call enters at or above its entry ESP.
+    static RUNNING: Mutex<Vec<(u32, u32, bool)>> = Mutex::new(Vec::new());
+
+    pub fn enable() {
+        *SEEN.lock().unwrap() = Some(HashMap::new());
+        ON.store(true, Ordering::Relaxed);
+    }
+
+    pub fn enabled() -> bool {
+        ON.load(Ordering::Relaxed)
+    }
+
+    fn enter_as(addr: u32, esp: u32, rust: bool) {
+        let mut running = RUNNING.lock().unwrap();
+        while running.last().is_some_and(|&(_, e, r)| !r && e <= esp) {
+            running.pop();
+        }
+        let (pa, pe, _) = running.last().copied().unwrap_or_default();
+        if let Some(m) = SEEN.lock().unwrap().as_mut() {
+            *m.entry((addr, esp, pa, pe)).or_default() += 1;
+        }
+        running.push((addr, esp, rust));
+    }
+
+    /// Records a guest call of `addr` entered with ESP `esp`.
+    pub fn record(addr: u32, esp: u32) {
+        enter_as(addr, esp, false);
+    }
+
+    /// Ends a port's entry on drop.
+    pub struct Entered(bool);
+
+    impl Drop for Entered {
+        fn drop(&mut self) {
+            if self.0 {
+                let mut running = RUNNING.lock().unwrap();
+                while let Some((_, _, rust)) = running.pop()
+                    && !rust
+                {}
+            }
+        }
+    }
+
+    /// What `#[port]` puts first in every port's body.
+    #[doc(hidden)]
+    pub fn enter(addr: u32, esp: u32) -> Entered {
+        if !enabled() {
+            return Entered(false);
+        }
+        enter_as(addr, esp, true);
+        Entered(true)
+    }
+
+    /// `address ESP caller caller-ESP calls` lines, sorted.
+    pub fn dump() -> String {
+        let mut v: Vec<(Call, u64)> =
+            SEEN.lock().unwrap().as_ref().map(|m| m.iter().map(|(k, n)| (*k, *n)).collect()).unwrap_or_default();
+        v.sort_unstable();
+        v.iter().map(|((a, e, pa, pe), n)| format!("{a:#x} {e:#x} {pa:#x} {pe:#x} {n}\n")).collect()
     }
 }
 

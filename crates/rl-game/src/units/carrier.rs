@@ -70,7 +70,7 @@ fn set_phase(ctx: &mut Ctx, r: u32, phase: u8, counter: u8) {
 #[port(0x44e35c, abi = "eax=slot:u16", check = 0x1f99_ed1f, clobbers = "eax, eflags")]
 pub fn supply_step(ctx: &mut Ctx, slot: u16) {
     // Six saved registers, the frame pointer and 0x28 bytes of locals.
-    ctx.with_stack(0x40, |ctx, _| supply_body(ctx, slot));
+    ctx.with_stack(0x40, |ctx, _| ctx.direct(|ctx| supply_body(ctx, slot)));
 }
 
 fn supply_body(ctx: &mut Ctx, slot: u16) {
@@ -113,7 +113,9 @@ fn supply_1(ctx: &mut Ctx, slot: u16, r: u32) {
         if counter == 0 {
             let goods = ctx.rd16(r + 0x84);
             let owner = ctx.rd8(r);
-            if economy::stock::can_afford(ctx, (goods == 1) as u16, (goods == 2) as u16, (goods == 0) as u16, owner) {
+            // The clan is pushed.
+            let (f, s, m) = ((goods == 1) as u16, (goods == 2) as u16, (goods == 0) as u16);
+            if ctx.with_stack(4, |ctx, _| economy::stock::can_afford(ctx, f, s, m, owner)) {
                 economy::storage::spend(ctx, goods as u8, 1, owner);
                 list_push(ctx, r, goods);
                 ctx.wr8(r + 0x8b, 10);
@@ -386,7 +388,7 @@ fn collect_3(ctx: &mut Ctx, slot: u16, r: u32) {
 #[port(0x44f2d4, abi = "eax=slot:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn carrier_step(ctx: &mut Ctx, slot: u16) {
     // Six saved registers and 8 bytes of locals.
-    ctx.with_stack(0x20, |ctx, _| carrier_body(ctx, slot));
+    ctx.with_stack(0x20, |ctx, _| ctx.direct(|ctx| carrier_body(ctx, slot)));
 }
 
 fn carrier_body(ctx: &mut Ctx, slot: u16) {

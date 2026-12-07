@@ -100,48 +100,50 @@ const FS_NAME_SIZE: u32 = 8;
 #[port(0x4584f0, abi = "eax=name:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn find_cd_drive(ctx: &mut Ctx, name: u32) -> u32 {
     ctx.with_stack(0x58, |ctx, esp| {
-        let (label, fs_name, serial, root, drive_at, found_at) =
-            (esp, esp + 0x20, esp + 0x2c, esp + 0x28, esp + 0x38, esp + 0x3c);
-        ctx.wr8(found_at, 0);
-        let template = ctx.rd32(ROOT_TEMPLATE);
-        ctx.wr32(root, template);
-        let mut len = 0u32;
-        while ctx.rd8(name.wrapping_add(len)) != 0 {
-            len += 1;
-        }
-        if len == 0 {
-            return u32::MAX;
-        }
-        let mode = ctx.host().win32.set_error_mode(1);
-        let mut drive: u32 = 3;
-        ctx.wr32(drive_at, drive);
-        let mut found = false;
-        while !found && (drive as i32) < 0x1a {
-            ctx.wr8(root, (drive as u8).wrapping_add(b'a'));
-            let path = ctx.host_cstr(root);
-            if ctx.host().win32.get_drive_type(&path) == DRIVE_CDROM {
-                let v = ctx.host().win32.get_volume_information(&path);
-                if let Some(v) = v {
-                    let (_, b) = c_string(&v.label, LABEL_SIZE as usize);
-                    ctx.wr_bytes(label, &b);
-                    ctx.wr32(serial, v.serial);
-                    ctx.wr32(serial + 4, v.max_component_len);
-                    ctx.wr32(serial + 8, v.flags);
-                    let (_, b) = c_string(&v.fs_name, FS_NAME_SIZE as usize);
-                    ctx.wr_bytes(fs_name, &b);
-                    if strnicmp(ctx, label, name, len) == 0 {
-                        found = true;
-                        ctx.wr8(found_at, 1);
+        ctx.direct(|ctx| {
+            let (label, fs_name, serial, root, drive_at, found_at) =
+                (esp, esp + 0x20, esp + 0x2c, esp + 0x28, esp + 0x38, esp + 0x3c);
+            ctx.wr8(found_at, 0);
+            let template = ctx.rd32(ROOT_TEMPLATE);
+            ctx.wr32(root, template);
+            let mut len = 0u32;
+            while ctx.rd8(name.wrapping_add(len)) != 0 {
+                len += 1;
+            }
+            if len == 0 {
+                return u32::MAX;
+            }
+            let mode = ctx.host().win32.set_error_mode(1);
+            let mut drive: u32 = 3;
+            ctx.wr32(drive_at, drive);
+            let mut found = false;
+            while !found && (drive as i32) < 0x1a {
+                ctx.wr8(root, (drive as u8).wrapping_add(b'a'));
+                let path = ctx.host_cstr(root);
+                if ctx.host().win32.get_drive_type(&path) == DRIVE_CDROM {
+                    let v = ctx.host().win32.get_volume_information(&path);
+                    if let Some(v) = v {
+                        let (_, b) = c_string(&v.label, LABEL_SIZE as usize);
+                        ctx.wr_bytes(label, &b);
+                        ctx.wr32(serial, v.serial);
+                        ctx.wr32(serial + 4, v.max_component_len);
+                        ctx.wr32(serial + 8, v.flags);
+                        let (_, b) = c_string(&v.fs_name, FS_NAME_SIZE as usize);
+                        ctx.wr_bytes(fs_name, &b);
+                        if strnicmp(ctx, label, name, len) == 0 {
+                            found = true;
+                            ctx.wr8(found_at, 1);
+                        }
                     }
                 }
+                if !found {
+                    drive += 1;
+                    ctx.wr32(drive_at, drive);
+                }
             }
-            if !found {
-                drive += 1;
-                ctx.wr32(drive_at, drive);
-            }
-        }
-        ctx.host().win32.set_error_mode(mode);
-        if found { drive } else { u32::MAX }
+            ctx.host().win32.set_error_mode(mode);
+            if found { drive } else { u32::MAX }
+        })
     })
 }
 

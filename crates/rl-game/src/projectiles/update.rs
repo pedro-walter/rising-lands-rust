@@ -1,7 +1,7 @@
 //! The per-tick update of one moving record (`0x46eaf8`): waiting kinds end on a frame count,
 //! moving kinds walk and, on arrival, strike and throw debris (kinds 6 to 8) around.
 
-use super::{Launch, arrive, call, spawn_here, step_walk, strike_pushed};
+use super::{Launch, arrive, spawn_here, step_walk, strike_pushed};
 use crate::layout::projectiles::Projectile;
 use crate::layout::video::SHAKE_AMOUNT;
 use crate::map::{claim_tile, scan::unwatch_disc};
@@ -11,7 +11,7 @@ use crate::{rng, sections};
 
 /// The debris kind a draw of the RNG gives: 6, 7 or 8.
 fn debris_kind(ctx: &mut Ctx) -> u8 {
-    6 + (rng::rand(ctx) % 3) as u8
+    6 + (ctx.direct(rng::rand) % 3) as u8
 }
 
 /// The 3 by 3 block of tiles around `tile`, cut at the grid edges: its first tile's x and y and
@@ -73,13 +73,13 @@ pub fn update(ctx: &mut Ctx, p: u32) {
             0xe..=0x10 => end_at(ctx, r, 0x10),
             0x18 => {
                 if r.frame(ctx) == 0x20 {
-                    call(ctx, |ctx| arrive(ctx, p));
+                    ctx.direct(|ctx| arrive(ctx, p));
                     r.set_active(ctx, 0);
                 }
             }
             0x19 => {
                 if r.frame(ctx) == 0x20 {
-                    call(ctx, |ctx| arrive(ctx, p));
+                    ctx.direct(|ctx| arrive(ctx, p));
                     claim_random(ctx, r);
                     r.set_active(ctx, 0);
                 }
@@ -87,10 +87,10 @@ pub fn update(ctx: &mut Ctx, p: u32) {
             0x1a | 0x1b => end_at(ctx, r, 8),
             0x1c => {
                 let frame = r.frame(ctx) as u16;
-                if frame == call(ctx, |ctx| sections::duration(ctx, 0)) {
-                    let radius = call(ctx, |ctx| sections::radius(ctx, 0)) as u32;
+                if frame == ctx.direct(|ctx| sections::duration(ctx, 0)) {
+                    let radius = ctx.direct(|ctx| sections::radius(ctx, 0)) as u32;
                     let (target, clan) = (r.target(ctx), r.attacker(ctx) as u8);
-                    call(ctx, |ctx| unwatch_disc(ctx, target, radius, clan));
+                    ctx.direct(|ctx| unwatch_disc(ctx, target, radius, clan));
                     r.set_active(ctx, 0);
                 }
             }
@@ -111,9 +111,9 @@ fn end_at(ctx: &mut Ctx, r: Projectile, frame: u8) {
 
 /// Claims the target tile of `r` with a random value from 0x38 to 0x3d.
 fn claim_random(ctx: &mut Ctx, r: Projectile) {
-    let v = (rng::rand(ctx) % 6 + 0x38) as u8;
+    let v = (ctx.direct(rng::rand) % 6 + 0x38) as u8;
     let t = r.target(ctx);
-    call(ctx, |ctx| claim_tile(ctx, t, v));
+    ctx.direct(|ctx| claim_tile(ctx, t, v));
 }
 
 /// Debris: at frame 0x20 the record is freed and its target claimed.
@@ -129,17 +129,17 @@ fn settle(ctx: &mut Ctx, r: Projectile) {
 /// then the record arrives at the new one and is freed.
 fn scatter(ctx: &mut Ctx, r: Projectile) {
     let mut tile = r.target(ctx);
-    if rng::rand(ctx) & 1 == 0 {
+    if ctx.direct(rng::rand) & 1 == 0 {
         let (x0, y0, w, h) = block_3x3(tile);
-        let dy = rng::rand(ctx) % h;
-        let dx = rng::rand(ctx) % w;
+        let dy = ctx.direct(rng::rand) % h;
+        let dx = ctx.direct(rng::rand) % w;
         tile = (((y0 + dy) << 8) + x0 + dx) as u16;
     }
     let kind = debris_kind(ctx);
     let a = Launch::from_record(ctx, r, kind, tile);
     spawn_here(ctx, a);
     r.set_target(ctx, tile);
-    call(ctx, |ctx| arrive(ctx, r.addr));
+    ctx.direct(|ctx| arrive(ctx, r.addr));
     r.set_active(ctx, 0);
 }
 
@@ -163,7 +163,7 @@ fn advance(ctx: &mut Ctx, r: Projectile) {
         r.set_byte_19(ctx, 0);
     }
     if r.steps(ctx) != 0 {
-        call(ctx, |ctx| step_walk(ctx, r.addr));
+        ctx.direct(|ctx| step_walk(ctx, r.addr));
         if r.has_speed(ctx) != 0 {
             r.set_dword_24(ctx, r.dword_24(ctx).wrapping_add(r.speed(ctx) as u16 as u32));
         }
@@ -171,14 +171,14 @@ fn advance(ctx: &mut Ctx, r: Projectile) {
     }
     match r.kind(ctx) {
         1 => {
-            call(ctx, |ctx| arrive(ctx, r.addr));
+            ctx.direct(|ctx| arrive(ctx, r.addr));
             let kind = debris_kind(ctx);
             let a = Launch::from_record(ctx, r, kind, r.target(ctx));
             spawn_here(ctx, a);
         }
-        9 | 0x11 | 0x15 | 0x17..=0x19 => call(ctx, |ctx| arrive(ctx, r.addr)),
+        9 | 0x11 | 0x15 | 0x17..=0x19 => ctx.direct(|ctx| arrive(ctx, r.addr)),
         0x14 | 0x16 | 0x1d => {
-            call(ctx, |ctx| arrive(ctx, r.addr));
+            ctx.direct(|ctx| arrive(ctx, r.addr));
             shower(ctx, r);
         }
         0x1e => explode(ctx, r),

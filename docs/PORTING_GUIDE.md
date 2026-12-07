@@ -79,6 +79,16 @@ pub fn take(ctx: &mut Ctx, kind: u8, amount: u16, clan: u16) { ... }
   Calls to CRT routines (`0x48d3c8` and up) and to functions that are not ported yet go through
   `ctx.call(addr, Regs { .. }, &[stack args])` until they are (there is no `rl_game::crt` yet, P3-CRT).
   Calls to imports (file, sound, screen) go to `ctx.host()` services.
+* **Stack frames.** A port whose frame matters (a local handed to a callee, a stale local read)
+  reserves it with `ctx.with_stack(saved registers + locals, ..)`, never counting a return
+  address. `ctx.call` pushes its own; a direct Rust call does not, so every direct call from
+  inside a frame goes through `ctx.direct(|ctx| callee(ctx, ..))`, or the callee's frame sits 4
+  bytes high per level (P3-062: a DirectSound local 8 bytes off). A callee with stack arguments:
+  `ctx.direct_args(&[args], |ctx| ..)` pushes them above the return address. To check, run a scenario
+  with `RL_ESP_TRACE=1` once with `--native none` and once with `all`: each run writes every
+  ported call's entry ESP and its caller's to `esp_trace.txt` in its user directory
+  (`local/replay/<scenario>/user-run0/`); `tools/esp_trace_diff.py NONE... -- NATIVE...` lists
+  the caller-to-callee distances that differ (many ports still model no frame at all).
 * Never read host time, host RNG or the host filesystem directly. Use `ctx.host()`.
 * Jump tables / switch statements: one `match` per table. Keep case values in hex, as in the disassembly.
 * No assembly or decompiler output in comments. Write what the code does in your own words, and add

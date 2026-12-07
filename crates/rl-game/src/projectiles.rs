@@ -116,12 +116,6 @@ pub fn step_frame(ctx: &mut Ctx, index: u16) {
     }
 }
 
-/// Runs a direct call with its return address slot reserved below the current frame, so the
-/// callee's frame sits where the original's did.
-fn call<R>(ctx: &mut Ctx, f: impl FnOnce(&mut Ctx) -> R) -> R {
-    ctx.with_stack(4, |ctx, _| f(ctx))
-}
-
 /// [`strike`] as the original calls it: the flag pushed, then the return address.
 fn strike_pushed(ctx: &mut Ctx, tile: u16, kind: u8, attacker: u16, weapon: u8, flag: u8) {
     ctx.with_stack(8, |ctx, base| {
@@ -191,7 +185,7 @@ pub fn launch(
                 r.set_byte_1(ctx, 0);
                 r.set_byte_4(ctx, 0xf);
                 r.set_byte_19(ctx, 1);
-                call(ctx, |ctx| start_walk(ctx, p));
+                ctx.direct(|ctx| start_walk(ctx, p));
                 r.set_word_1c(ctx, 0xa);
             }
             0x1..=0x3 => {
@@ -202,31 +196,31 @@ pub fn launch(
                 };
                 r.set_byte_4(ctx, v);
                 r.set_byte_19(ctx, 1);
-                call(ctx, |ctx| start_walk(ctx, p));
+                ctx.direct(|ctx| start_walk(ctx, p));
             }
             0x4 => {
                 r.set_byte_19(ctx, 0);
-                call(ctx, |ctx| start_walk(ctx, p));
+                ctx.direct(|ctx| start_walk(ctx, p));
             }
             0x8 => {
                 r.set_byte_1(ctx, 0);
                 r.set_word_1a(ctx, 5);
                 r.set_byte_4(ctx, 2);
                 r.set_byte_19(ctx, 1);
-                call(ctx, |ctx| start_walk(ctx, p));
+                ctx.direct(|ctx| start_walk(ctx, p));
                 r.set_word_1c(ctx, 5);
             }
             0x9..=0xb => {
                 r.set_word_1a(ctx, 5);
                 r.set_byte_4(ctx, 2);
                 r.set_byte_19(ctx, 1);
-                call(ctx, |ctx| start_walk(ctx, p));
+                ctx.direct(|ctx| start_walk(ctx, p));
             }
             0xc => {
                 r.set_word_1a(ctx, 5);
                 r.set_byte_4(ctx, 2);
                 r.set_byte_19(ctx, 0);
-                call(ctx, |ctx| start_walk(ctx, p));
+                ctx.direct(|ctx| start_walk(ctx, p));
             }
             0xe | 0xf => {
                 if r.has_speed(ctx) != 0 {
@@ -237,14 +231,14 @@ pub fn launch(
                 r.set_byte_1(ctx, 0);
                 r.set_byte_4(ctx, 0xf);
                 r.set_byte_19(ctx, 0);
-                call(ctx, |ctx| start_walk(ctx, p));
+                ctx.direct(|ctx| start_walk(ctx, p));
                 r.set_word_1c(ctx, 0xa);
             }
             0x13..=0x16 => {
                 r.set_byte_1(ctx, 0);
                 r.set_byte_4(ctx, 0xf);
                 r.set_byte_19(ctx, 0);
-                call(ctx, |ctx| start_walk(ctx, p));
+                ctx.direct(|ctx| start_walk(ctx, p));
                 r.set_word_1c(ctx, 0xa);
                 r.set_word_1a(ctx, 0x14);
             }
@@ -254,15 +248,15 @@ pub fn launch(
             }
             0x1b => {
                 let clan = attacker as u8;
-                let rad = call(ctx, |ctx| sections::radius(ctx, 0));
+                let rad = ctx.direct(|ctx| sections::radius(ctx, 0));
                 let far = rad.wrapping_add(2) as u32;
-                call(ctx, |ctx| map::scan::clear_disc(ctx, target, far, clan));
-                let rad = call(ctx, |ctx| sections::radius(ctx, 0)) as u32;
-                call(ctx, |ctx| map::scan::watch_disc(ctx, target, rad, clan));
+                ctx.direct(|ctx| map::scan::clear_disc(ctx, target, far, clan));
+                let rad = ctx.direct(|ctx| sections::radius(ctx, 0)) as u32;
+                ctx.direct(|ctx| map::scan::watch_disc(ctx, target, rad, clan));
             }
             0x1c | 0x1d => {
                 r.set_byte_19(ctx, 0);
-                call(ctx, |ctx| start_walk(ctx, p));
+                ctx.direct(|ctx| start_walk(ctx, p));
                 r.set_word_1a(ctx, 0x14);
             }
             _ => {}
@@ -392,13 +386,13 @@ pub fn tick_all(ctx: &mut Ctx) {
     // The frame: 3 saved registers.
     ctx.with_stack(0xc, |ctx, _| {
         for i in 0..PROJECTILE_COUNT as u16 {
-            call(ctx, |ctx| step_frame(ctx, i));
+            ctx.direct(|ctx| step_frame(ctx, i));
         }
         for _ in 0..0x1e {
             for i in 0..PROJECTILE_COUNT {
                 let r = record(ctx, i);
                 if r.active(ctx) != 0 && r.byte_1(ctx) == 0 {
-                    call(ctx, |ctx| update::update(ctx, r.addr));
+                    ctx.direct(|ctx| update::update(ctx, r.addr));
                 }
             }
             for i in 0..PROJECTILE_COUNT {

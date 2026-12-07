@@ -15,7 +15,7 @@
 //! every `emu_start` is a top-level one.
 
 use crate::machine::{Uc, rd32, reg, set_reg, wr32};
-use rl_game::port::{Backend, Ctx, F80, Fpu, GUARD_LEN, PORTS, Port, Regs, Selection};
+use rl_game::port::{Backend, Ctx, F80, Fpu, GUARD_LEN, PORTS, Port, Regs, Selection, esp_trace};
 use std::collections::HashMap;
 use unicorn_engine::RegisterX86;
 
@@ -150,6 +150,11 @@ impl Natives {
 
 impl Drop for Natives {
     fn drop(&mut self) {
+        if esp_trace::enabled()
+            && let Some(dir) = std::env::var_os("RL_USERDIR")
+        {
+            let _ = std::fs::write(std::path::Path::new(&dir).join("esp_trace.txt"), esp_trace::dump());
+        }
         if let Some(mut calls) = self.calls() {
             calls.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.addr.cmp(&b.0.addr)));
             eprintln!("[native] calls per function:");
@@ -212,6 +217,17 @@ pub fn install(uc: &mut Uc<'_>, sel: &Selection, log: bool) -> Result<Installed,
     uc.get_data_mut().natives = natives;
     for p in list {
         add_native_hook(uc, p.addr, move |uc, _, _| request_port(uc, p))?;
+    }
+    if std::env::var_os("RL_ESP_TRACE").is_some_and(|v| v == "1") {
+        // The enabled ports record themselves; the others are traced in the guest.
+        esp_trace::enable();
+        for p in PORTS.iter().filter(|p| !done.installed.contains(&p.addr)) {
+            let addr = p.addr;
+            uc.add_code_hook(addr.into(), addr.into(), move |uc, _, _| {
+                esp_trace::record(addr, reg(uc, RegisterX86::ESP))
+            })
+            .map_err(|e| format!("code hook at {addr:#x}: {e:?}"))?;
+        }
     }
     if log {
         eprintln!("[native] {} installed, {} skipped (code differs):", done.installed.len(), done.skipped.len());

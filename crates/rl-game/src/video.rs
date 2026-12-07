@@ -170,7 +170,7 @@ pub fn unlock_back(ctx: &mut Ctx, arg: u32) -> u32 {
 /// descriptor sits where the original's is: below `saved` bytes of saved registers.
 fn with_desc<R>(ctx: &mut Ctx, saved: u32, f: impl FnOnce(&mut Ctx, u32) -> R) -> R {
     ctx.with_stack(SURFACE_DESC_BYTES + saved, |ctx, desc| {
-        crate::crt::string::memset(ctx, desc, 0, SURFACE_DESC_BYTES);
+        ctx.direct(|ctx| crate::crt::string::memset(ctx, desc, 0, SURFACE_DESC_BYTES));
         ctx.wr32(desc, SURFACE_DESC_BYTES);
         f(ctx, desc)
     })
@@ -253,7 +253,7 @@ pub fn create_screen(ctx: &mut Ctx, hwnd: u32, large: u8) -> u32 {
         ctx.wr32(desc + 0x68, 0x200);
         let dd = DD_OBJECT.get(ctx);
         com(ctx, dd, SLOT_CREATE_SURFACE, &[desc, PRIMARY_SURFACE.addr, 0]);
-        crate::crt::string::memset(ctx, desc, 0, SURFACE_DESC_BYTES);
+        ctx.direct(|ctx| crate::crt::string::memset(ctx, desc, 0, SURFACE_DESC_BYTES));
         ctx.wr32(desc, SURFACE_DESC_BYTES);
         ctx.wr32(desc + 4, 7);
         ctx.wr32(desc + 8, 0x258);

@@ -29,15 +29,15 @@ pub fn draw_step_box(ctx: &mut Ctx, x: u16, y: u16) {
     ctx.with_stack(0x4c, |ctx, base| {
         let buf = base + 8;
         let buf2 = base + 0x30;
-        let len = crate::misc::util::line_len(ctx, key) as u16;
+        let len = ctx.direct(|ctx| crate::misc::util::line_len(ctx, key)) as u16;
         copy(ctx, key, buf, len as u32 + 1);
         let value = STEP_VALUE.get(ctx);
         if value != 0xffff {
             ctx.with_stack(4, |ctx, _| crate::crt::string::itoa(ctx, value as u32, buf2, 10));
             ctx.wr8(buf + len as u32, b':');
-            let len2 = crate::misc::util::line_len(ctx, buf2);
+            let len2 = ctx.direct(|ctx| crate::misc::util::line_len(ctx, buf2));
             copy(ctx, buf2, buf + len as u32 + 1, len2 & 0xffff);
-            let len3 = crate::misc::util::line_len(ctx, buf2) & 0xffff;
+            let len3 = ctx.direct(|ctx| crate::misc::util::line_len(ctx, buf2)) & 0xffff;
             ctx.wr8(buf + len as u32 + len3 + 1, 0);
         }
         let mut y = y;
@@ -151,15 +151,17 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
         let buf = base + 4;
         let x0 = ((ctx.rd16(VIEW_LIMITS) as i32 - 300) / 2) as u16;
         let y0 = ((ctx.rd16(VIEW_LIMITS + 2) as i32 - 300) / 2) as u16;
-        sprites::outline_rect(ctx, x0, y0, x0.wrapping_add(300), y0.wrapping_add(300), 1, 1);
-        sprites::fill_span_clipped(
-            ctx,
-            x0.wrapping_add(1),
-            y0.wrapping_add(1),
-            x0.wrapping_add(299),
-            y0.wrapping_add(299),
-            1,
-        );
+        // These calls push their stack arguments, then the return address.
+        ctx.with_stack(0xc, |ctx, sp| {
+            ctx.wr32(sp + 4, 1);
+            ctx.wr32(sp + 8, 1);
+            sprites::outline_rect(ctx, x0, y0, x0.wrapping_add(300), y0.wrapping_add(300), 1, 1)
+        });
+        ctx.with_stack(8, |ctx, sp| {
+            ctx.wr32(sp + 4, 1);
+            let (x1, y1) = (x0.wrapping_add(299), y0.wrapping_add(299));
+            sprites::fill_span_clipped(ctx, x0.wrapping_add(1), y0.wrapping_add(1), x1, y1, 1)
+        });
         let (sx, sy) = (x0 as i16 as i32 as u32, y0 as i16 as i32 as u32);
         let (x1, y1) = (x0.wrapping_add(300), y0.wrapping_add(0x14));
         const TITLE: u32 = 0x4944a4;
@@ -202,14 +204,14 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
             if j == owner {
                 continue;
             }
-            if diplomacy::allied(ctx, owner, j) {
+            if ctx.direct(|ctx| diplomacy::allied(ctx, owner, j)) {
                 draw(ctx, x50, y, ALLY_NAMES[j as usize]);
                 step(&mut y);
             }
         }
         let kind = ctx.rd8(rec + 1);
         draw(ctx, xl, y, 0x494561);
-        let name = units::records::stats_field_addr(ctx, kind);
+        let name = ctx.direct(|ctx| units::records::stats_field_addr(ctx, kind));
         draw(ctx, x50, y, name);
         step(&mut y);
         let stat30 = ctx.rd16(UnitStats::BASE + kind as u32 * UnitStats::STRIDE + 0x30) as u32;
@@ -230,7 +232,7 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
         num(ctx, v);
         draw(ctx, x50, y, buf);
         step(&mut y);
-        let v = clan_tables::entry_field(ctx, owner, 0, kind, ecx.get()) & 0xffff;
+        let v = ctx.direct(|ctx| clan_tables::entry_field(ctx, owner, 0, kind, ecx.get())) & 0xffff;
         draw(ctx, xl, y, 0x49459c);
         num(ctx, v);
         draw(ctx, x50, y, buf);
@@ -239,7 +241,7 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
         num(ctx, stat30);
         draw(ctx, x50, y, buf);
         step(&mut y);
-        let v = clan_tables::entry_field(ctx, owner, 3, kind, ecx.get()) & 0xffff;
+        let v = ctx.direct(|ctx| clan_tables::entry_field(ctx, owner, 3, kind, ecx.get())) & 0xffff;
         draw(ctx, xl, y, 0x4945af);
         num(ctx, v);
         draw(ctx, x50, y, buf);
@@ -321,7 +323,7 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
         let v = rd8(ctx, 0xbc);
         field(ctx, &mut y, 0x494753, v, x50);
         step(&mut y);
-        if units::kinds::class_0e_10(ctx, kind) != 0 {
+        if ctx.direct(|ctx| units::kinds::class_0e_10(ctx, kind)) != 0 {
             draw(ctx, xl, y, 0x49475b);
             let v = rd8(ctx, 0xda);
             num(ctx, v);
@@ -330,7 +332,7 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
         }
         if kind == 4 {
             draw(ctx, xl, y, 0x494765);
-            let v = units::ops::byte_da(ctx, id) & 0xff;
+            let v = ctx.direct(|ctx| units::ops::byte_da(ctx, id)) & 0xff;
             num(ctx, v);
             draw(ctx, x50, y, buf);
             step(&mut y);
@@ -343,7 +345,7 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
             (units::orders::flag_dc_bit3, 0x494781, 0xec),
         ];
         for (test, label, off) in dc {
-            if test(ctx, id) != 0 {
+            if ctx.direct(|ctx| test(ctx, id)) != 0 {
                 draw(ctx, xl.wrapping_add(0xa), y, label);
                 let v = ctx.rd32(rec + off);
                 num(ctx, v);

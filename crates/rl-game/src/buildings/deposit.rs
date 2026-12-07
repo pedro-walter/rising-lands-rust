@@ -48,7 +48,8 @@ pub fn deliver(ctx: &mut Ctx, kind: u8, amount: u16, clan: u8, id: u16) {
             left = amount;
         } else {
             let (food, stone) = ctx.with_stack(0x28, |ctx, base| {
-                stock::available_into(ctx, base + 0xc, base + 0x10, base + 4, base, clan);
+                // The clan is pushed, then the return address.
+                ctx.with_stack(8, |ctx, _| stock::available_into(ctx, base + 0xc, base + 0x10, base + 4, base, clan));
                 (ctx.rd16(base + 0xc), ctx.rd16(base + 0x10))
             });
             let have = food.wrapping_add(stone);
@@ -57,7 +58,7 @@ pub fn deliver(ctx: &mut Ctx, kind: u8, amount: u16, clan: u8, id: u16) {
                 left = amount.wrapping_add(have).wrapping_sub(cap as u16);
                 amount = (cap as u16).wrapping_sub(have);
             }
-            ctx.with_stack(0x28, |ctx, _| stock::deposit(ctx, kind, amount, clan as u16));
+            ctx.with_stack(0x2c, |ctx, _| stock::deposit(ctx, kind, amount, clan as u16));
             set_fill(ctx, clan, have.wrapping_add(amount));
         }
     }

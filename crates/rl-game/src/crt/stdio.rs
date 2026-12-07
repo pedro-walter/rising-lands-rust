@@ -396,8 +396,8 @@ pub fn seek_in_buffer(ctx: &mut Ctx, n: u32, s: u32) -> u32 {
     clobbers = "edx, ebx, eflags"
 )]
 pub fn fseek(ctx: &mut Ctx, f: u32, offset: u32, whence: u32) -> u32 {
-    // Three saved registers and the return address of each call.
-    ctx.with_stack(0x10, |ctx, _| {
+    // Three saved registers.
+    ctx.with_stack(0xc, |ctx, _| {
         lock(ctx, ctx.rd32(f + FILENO));
         // The end of every path: unlock and report.
         let done = |ctx: &mut Ctx, r: u32| {
@@ -406,14 +406,14 @@ pub fn fseek(ctx: &mut Ctx, f: u32, offset: u32, whence: u32) -> u32 {
         };
         // Seeks the file, then reports.
         let seek = |ctx: &mut Ctx, off: u32| {
-            let r = lseek(ctx, ctx.rd32(f + FILENO), off, whence);
+            let r = ctx.direct(|ctx| lseek(ctx, ctx.rd32(f + FILENO), off, whence));
             done(ctx, if r == NONE { NONE } else { 0 })
         };
         let flags = ctx.rd8(f + FLAGS);
         if flags & 6 != 0 {
             let mut off = offset;
             if ctx.rd8(f + FLAGS2) & 0x10 != 0 {
-                if flush(ctx, f) != 0 {
+                if ctx.direct(|ctx| flush(ctx, f)) != 0 {
                     if whence == 0 && (offset as i32) < 0 {
                         set_errno(ctx, 9);
                     }
@@ -432,16 +432,16 @@ pub fn fseek(ctx: &mut Ctx, f: u32, offset: u32, whence: u32) -> u32 {
         }
         match whence {
             0 => {
-                let pos = tell(ctx, ctx.rd32(f + FILENO));
+                let pos = ctx.direct(|ctx| tell(ctx, ctx.rd32(f + FILENO)));
                 let n = offset.wrapping_sub(pos.wrapping_sub(ctx.rd32(f + CNT)));
-                if seek_in_buffer(ctx, n, f) == 0 {
+                if ctx.direct(|ctx| seek_in_buffer(ctx, n, f)) == 0 {
                     return done(ctx, 0);
                 }
                 seek(ctx, offset)
             }
             1 => {
                 let cnt = ctx.rd32(f + CNT);
-                if seek_in_buffer(ctx, offset, f) == 0 {
+                if ctx.direct(|ctx| seek_in_buffer(ctx, offset, f)) == 0 {
                     return done(ctx, 0);
                 }
                 seek(ctx, offset.wrapping_sub(cnt))
@@ -480,7 +480,7 @@ pub fn fgets(ctx: &mut Ctx, buf: u32, n: u32, f: u32) -> u32 {
             if (left as i32) <= 0 {
                 break;
             }
-            let c = getc(ctx, f);
+            let c = ctx.direct(|ctx| getc(ctx, f));
             ctx.wr32(slot, c);
             if c == NONE {
                 break;
@@ -637,8 +637,8 @@ const STATIC_STREAMS_END: u32 = 0x0049_931c;
 /// 5 when `malloc` fails.
 #[port(0x48e94e, abi = "-> eax", check = 0xcd64_a93e, clobbers = "eflags")]
 pub fn new_stream(ctx: &mut Ctx) -> u32 {
-    // Five saved registers and the return address of each call.
-    ctx.with_stack(0x18, |ctx, _| {
+    // Five saved registers.
+    ctx.with_stack(0x14, |ctx, _| {
         call_ptr(ctx, LIST_LOCK, 0);
         let node;
         let rec;
@@ -661,9 +661,9 @@ pub fn new_stream(ctx: &mut Ctx) -> u32 {
                 r += 0x1a;
             }
             let (n, r, fl) = match found {
-                Some(r) => (malloc(ctx, 8), r, 3),
+                Some(r) => (ctx.direct(|ctx| malloc(ctx, 8)), r, 3),
                 None => {
-                    let n = malloc(ctx, 0x22);
+                    let n = ctx.direct(|ctx| malloc(ctx, 0x22));
                     (n, n.wrapping_add(8), 0x4003)
                 }
             };
@@ -676,7 +676,7 @@ pub fn new_stream(ctx: &mut Ctx) -> u32 {
             rec = r;
             flags = fl;
         }
-        memset(ctx, rec, 0, 0x1a);
+        ctx.direct(|ctx| memset(ctx, rec, 0, 0x1a));
         ctx.wr32(rec + FLAGS, flags);
         ctx.wr32(node + 4, rec);
         let head = ctx.rd32(STREAMS);
@@ -734,8 +734,8 @@ pub fn close_and_release(ctx: &mut Ctx, f: u32, close: u32) -> u32 {
 /// `f` is not an open stream.
 #[port(0x48c80b, abi = "eax=f:u32 -> eax", check = 0x47d4_b6d0, clobbers = "eflags")]
 pub fn fclose(ctx: &mut Ctx, f: u32) -> u32 {
-    // Two saved registers and the return address of each call.
-    ctx.with_stack(0xc, |ctx, _| {
+    // Two saved registers.
+    ctx.with_stack(8, |ctx, _| {
         call_ptr(ctx, LIST_LOCK, f);
         let mut node = ctx.rd32(STREAMS);
         while node != 0 && ctx.rd32(node + 4) != f {
@@ -745,7 +745,7 @@ pub fn fclose(ctx: &mut Ctx, f: u32) -> u32 {
         if node == 0 {
             return NONE;
         }
-        close_and_release(ctx, f, 1)
+        ctx.direct(|ctx| close_and_release(ctx, f, 1))
     })
 }
 
@@ -762,22 +762,22 @@ pub fn close_stream(ctx: &mut Ctx, f: u32, close: u32) -> u32 {
         }
         let mut r = 0;
         if ctx.rd8(f + FLAGS2) & 0x10 != 0 {
-            r = flush(ctx, f);
+            r = ctx.direct(|ctx| flush(ctx, f));
         }
         lock(ctx, ctx.rd32(f + FILENO));
-        let pos = ftell(ctx, f);
+        let pos = ctx.direct(|ctx| ftell(ctx, f));
         if pos != NONE {
-            lseek(ctx, ctx.rd32(f + FILENO), pos, 0);
+            ctx.direct(|ctx| lseek(ctx, ctx.rd32(f + FILENO), pos, 0));
         }
         if close != 0 {
-            r |= close_os(ctx, ctx.rd32(f + FILENO));
+            r |= ctx.direct(|ctx| close_os(ctx, ctx.rd32(f + FILENO)));
         }
         if ctx.rd8(f + FLAGS) & 8 != 0 {
-            free(ctx, ctx.rd32(f + BASE));
+            ctx.direct(|ctx| free(ctx, ctx.rd32(f + BASE)));
             ctx.wr32(f + BASE, 0);
         }
         if ctx.rd8(f + FLAGS2) & 8 != 0 {
-            temp_name(ctx, name, ctx.rd8(f + 0x19) as u32);
+            ctx.direct(|ctx| temp_name(ctx, name, ctx.rd8(f + 0x19) as u32));
             call1(ctx, REMOVE, name);
         }
         unlock(ctx, ctx.rd32(f + FILENO));

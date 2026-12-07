@@ -161,7 +161,7 @@ pub fn text_width(ctx: &mut Ctx, s: u32, font: u8) -> u32 {
             let set = if font.is_multiple_of(2) { font.wrapping_sub(1) } else { font };
             let base = FONT_SPRITES.get(set.wrapping_sub(1) as usize).copied().unwrap_or(FONT_SPRITES[0]);
             let sprite = if c == 0x20 { base + SPACE_SPRITE } else { base.wrapping_add(c.wrapping_sub(0x20) as u16) };
-            sprites::size(ctx, sprite, w_out, h_out);
+            ctx.direct(|ctx| sprites::size(ctx, sprite, w_out, h_out));
             let h = ctx.rd32(h_out);
             ctx.wr16(esp + 4, h as u16);
             width = width.wrapping_add(ctx.rd32(w_out));
@@ -240,7 +240,7 @@ pub fn draw_text(ctx: &mut Ctx, x: u32, y: u16, s: u32, ecx: u32) -> u32 {
             let c = ctx.rd8(p);
             if c != 0x20 {
                 let index = FONT_SPRITES[0].wrapping_add(c.wrapping_sub(0x20) as u16);
-                sprites::draw_clipped(ctx, x as u16, y, index, clip as u32);
+                ctx.direct(|ctx| sprites::draw_clipped(ctx, x as u16, y, index, clip as u32));
             }
             let c = ctx.rd8(p);
             ecx = esp + 8;
@@ -251,7 +251,7 @@ pub fn draw_text(ctx: &mut Ctx, x: u32, y: u16, s: u32, ecx: u32) -> u32 {
                 ctx.wr32(esp + 0x10, glyph);
                 (FONT_SPRITES[0] as u32).wrapping_add(glyph) as u16
             };
-            sprites::size(ctx, index, w_out, h_out);
+            ctx.direct(|ctx| sprites::size(ctx, index, w_out, h_out));
             let h = ctx.rd32(h_out);
             ctx.wr16(esp + 8, h as u16);
             x = x.wrapping_add(ctx.rd32(w_out));
@@ -294,7 +294,7 @@ pub fn draw_text_centred(ctx: &mut Ctx, x0: u32, y0: u32, x1: u16, y1: u16, s: u
         ctx.wr16(esp + 0x14, y1);
         let set = odd_font(font);
         ctx.wr32(esp, esp + 0x30);
-        sprites::size(ctx, font_base(set).wrapping_add(0x4a), esp + 0x34, esp + 0x24);
+        ctx.direct(|ctx| sprites::size(ctx, font_base(set).wrapping_add(0x4a), esp + 0x34, esp + 0x24));
         let h = ctx.rd16(esp + 0x24);
         ctx.wr16(esp + 0x30, h);
         // The callee reads stack words it never sets: its frame goes where the original's is,
@@ -355,9 +355,11 @@ pub fn draw_text_centred(ctx: &mut Ctx, x0: u32, y0: u32, x1: u16, y1: u16, s: u
                 let base = ctx.rd32(esp + 0x10) as u16;
                 let index = base.wrapping_add(c.wrapping_sub(0x20) as u16);
                 if colour != 0 {
-                    runs::draw_filled(ctx, sx as u16, sy as u16, index, clip, colour);
+                    ctx.direct_args(&[colour as u32], |ctx| {
+                        runs::draw_filled(ctx, sx as u16, sy as u16, index, clip, colour)
+                    });
                 } else {
-                    sprites::draw_clipped(ctx, sx as u16, sy as u16, index, clip as u32);
+                    ctx.direct(|ctx| sprites::draw_clipped(ctx, sx as u16, sy as u16, index, clip as u32));
                 }
             }
             let c = ctx.rd8(p);
@@ -372,7 +374,7 @@ pub fn draw_text_centred(ctx: &mut Ctx, x0: u32, y0: u32, x1: u16, y1: u16, s: u
                 ctx.wr32(esp + 0x28, glyph);
                 (font_base(set) as u32).wrapping_add(glyph) as u16
             };
-            sprites::size(ctx, index, esp + 0x20, esp + 0x38);
+            ctx.direct(|ctx| sprites::size(ctx, index, esp + 0x20, esp + 0x38));
             let h = ctx.rd16(esp + 0x38);
             ctx.wr16(esp + 0x1c, h);
             i = i.wrapping_add(1);
@@ -415,7 +417,7 @@ pub fn draw_text_box(ctx: &mut Ctx, x: u16, y: u16, s: u32, font: u8) {
         });
         let span = width.wrapping_add(2);
         let set = odd_font(font);
-        sprites::size(ctx, font_base(set).wrapping_add(0x4a), esp + 0xc, esp + 0x10);
+        ctx.direct(|ctx| sprites::size(ctx, font_base(set).wrapping_add(0x4a), esp + 0xc, esp + 0x10));
         let h = ctx.rd16(esp + 0x10);
         let limits = crate::layout::sprites::VIEW_LIMITS;
         let mut y = if (y as i16) < 0 { 0 } else { y };
@@ -435,11 +437,23 @@ pub fn draw_text_box(ctx: &mut Ctx, x: u16, y: u16, s: u32, font: u8) {
         let even = (span as u16).is_multiple_of(2);
         let bw = (span as u16).wrapping_add(6).wrapping_sub(even as u16);
         TEXT_BOX_W.set(ctx, bw);
-        sprites::get_rect(ctx, x, y, bw, bh, BLOCK_B.get(ctx));
+        // These calls push their stack arguments, then the return address.
+        let block = BLOCK_B.get(ctx);
+        ctx.with_stack(8, |ctx, sp| {
+            ctx.wr32(sp + 4, block);
+            sprites::get_rect(ctx, x, y, bw, bh, block)
+        });
         let (x1, y1) = (x.wrapping_add(bw).wrapping_sub(1), y.wrapping_add(bh).wrapping_sub(1));
-        sprites::outline_rect(ctx, x, y, x1, y1, 1, 0);
+        ctx.with_stack(0xc, |ctx, sp| {
+            ctx.wr32(sp + 4, 1);
+            ctx.wr32(sp + 8, 0);
+            sprites::outline_rect(ctx, x, y, x1, y1, 1, 0)
+        });
         let (x1, y1) = (x.wrapping_add(bw).wrapping_sub(2), y.wrapping_add(bh).wrapping_sub(2));
-        sprites::fill_span_clipped(ctx, x.wrapping_add(1), y.wrapping_add(1), x1, y1, 0);
+        ctx.with_stack(8, |ctx, sp| {
+            ctx.wr32(sp + 4, 0);
+            sprites::fill_span_clipped(ctx, x.wrapping_add(1), y.wrapping_add(1), x1, y1, 0)
+        });
         let tx = x.wrapping_add(3) as i16 as i32 as u32;
         let ty = y.wrapping_add(1) as i16 as i32 as u32;
         // The callee reads the upper word of a frame dword it never sets (see
@@ -703,51 +717,54 @@ pub fn load_section(ctx: &mut Ctx, section: u8, ebx: u32) {
     };
     // Five saved registers and 0x820 bytes of locals.
     ctx.with_stack(0x834, |ctx, frame| {
-        let buf = frame.wrapping_add(offset);
-        let len = {
-            let mut n = 0;
-            while ctx.rd8(name + n) != 0 {
-                n += 1;
-            }
-            n
-        };
-        loop {
-            if !next_line(ctx, buf, ebx) {
-                continue;
-            }
-            let first = ctx.rd8(buf);
-            if first == 0x2f && ctx.rd8(buf + 1) == 0x2f || first != 0x5b {
-                continue;
-            }
-            if crate::crt::string::strncmp(ctx, name, buf + 1, len) == 0 {
-                break;
-            }
-        }
-        let line = frame.wrapping_add(0x400);
-        let mut count = 0u16;
-        while next_line(ctx, line, ebx) {
-            let first = ctx.rd8(line);
-            if first == 0x5b {
-                break;
-            }
-            if first == 0x2f {
-                continue;
-            }
-            let mut i = 0u32;
+        ctx.direct(|ctx| {
+            let buf = frame.wrapping_add(offset);
+            let len = {
+                let mut n = 0;
+                while ctx.rd8(name + n) != 0 {
+                    n += 1;
+                }
+                n
+            };
             loop {
-                let b = ctx.rd8(line.wrapping_add(i & 0xffff));
-                if b == 0xa {
-                    let dest =
-                        ctx.rd32(crate::layout::misc::DWORD_TABLE_PTR.get(ctx).wrapping_add((count as u32) << 2));
-                    ctx.wr8(dest.wrapping_add(i & 0xffff), 0);
-                    count = count.wrapping_add(1);
+                if !next_line(ctx, buf, ebx) {
+                    continue;
+                }
+                let first = ctx.rd8(buf);
+                if first == 0x2f && ctx.rd8(buf + 1) == 0x2f || first != 0x5b {
+                    continue;
+                }
+                if crate::crt::string::strncmp(ctx, name, buf + 1, len) == 0 {
                     break;
                 }
-                let dest = ctx.rd32(crate::layout::misc::DWORD_TABLE_PTR.get(ctx).wrapping_add((count as u32) << 2));
-                ctx.wr8(dest.wrapping_add(i & 0xffff), b);
-                i = i.wrapping_add(1);
             }
-        }
-        LINE_COUNT.set(ctx, count);
+            let line = frame.wrapping_add(0x400);
+            let mut count = 0u16;
+            while next_line(ctx, line, ebx) {
+                let first = ctx.rd8(line);
+                if first == 0x5b {
+                    break;
+                }
+                if first == 0x2f {
+                    continue;
+                }
+                let mut i = 0u32;
+                loop {
+                    let b = ctx.rd8(line.wrapping_add(i & 0xffff));
+                    if b == 0xa {
+                        let dest =
+                            ctx.rd32(crate::layout::misc::DWORD_TABLE_PTR.get(ctx).wrapping_add((count as u32) << 2));
+                        ctx.wr8(dest.wrapping_add(i & 0xffff), 0);
+                        count = count.wrapping_add(1);
+                        break;
+                    }
+                    let dest =
+                        ctx.rd32(crate::layout::misc::DWORD_TABLE_PTR.get(ctx).wrapping_add((count as u32) << 2));
+                    ctx.wr8(dest.wrapping_add(i & 0xffff), b);
+                    i = i.wrapping_add(1);
+                }
+            }
+            LINE_COUNT.set(ctx, count);
+        })
     });
 }
