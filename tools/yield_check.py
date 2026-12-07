@@ -30,9 +30,7 @@ YIELDING_IMPORTS = {
 
 # Accepted reaches, each with the reason. Owner decision pending (see the PIN in the notes).
 KNOWN_REACHES = {
-    "0x417698": "screen_draw_frame reaches #2 via 0x4682bb; the branch is never taken in the replays",
     "0x46006c": "window_create_main calls CreateWindowExA; window-procedure callbacks yield, not reached in replays",
-    "0x46c9ac": "multiplayer_enum_providers is native (P-YIELD B3): it enumerates through the host dplay service; the inventory imports column still lists guest #2",
 }
 
 # Functions whose indirect (vtable) call reaches a yielding DPLAYX callback. Treated as yield roots.
