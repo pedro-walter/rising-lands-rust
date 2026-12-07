@@ -118,6 +118,8 @@ adds them to `Services::skipped_steps` (`State::skipped_steps` in the machine), 
 `lockstep::before_step` (and `note_command`) add to the lockstep step counter, and `end_frame`
 drops, as the count starts again there.
 
+The full plan, phases and open items: docs/YIELD_PLAN.md.
+
 ## 3. Watcom conventions in this exe
 
 Static survey: `python3 tools/abi_survey.py "$RL_INSTALL/RISING.EXE" inventory/functions.csv`

@@ -1,0 +1,53 @@
+# Yielding paths in native code (P-YIELD)
+
+Why: native Rust may call a guest function only if it cannot reach a yielding import (docs/HYBRID.md
+section 2). The guest DirectPlay and message-pump code does reach one. This file is the plan and its
+status. Mechanics are in docs/HYBRID.md; the checker is `tools/yield_check.py`.
+
+## Decisions (owner, 2026-12-06)
+
+1. Option (b): DirectPlay list-building moves into a host service (`rl_host::dplay`, `Services::dplay`).
+   Native code gets the lists and calls the guest callbacks itself. F08 transport unchanged.
+2. Inlined callbacks advance the lockstep step counter (`Services::skipped_steps`), so existing
+   recordings stay valid. Callbacks + 1 steps per helper call, as the stub path took.
+3. Receive paths are tested by replay only, single player, as already deferred (multiplayer deferred).
+4. A development-only debug command to inject DirectPlay system messages: approved in principle, not
+   built yet (see open items).
+
+## Done
+
+| phase | commit | what |
+|---|---|---|
+| A1 | 58446da | `yield_check.py`: DirectPlay vtable call sites are yield roots (`VTABLE_YIELDS`, later emptied) |
+| A2 | e7c15b4 | acceptance test `native_enum_sessions_runs_the_guest_callback_without_yielding` (was ignored) |
+| B1 | f6437b2 | `rl_host::dplay`: list-building as a host service, `Network` trait, tests |
+| B2 | 7f07fe8 | `rl_game::multiplayer::dplay_calls` helper; `Services::dplay`, `skipped_steps` hook |
+| B3 | 877bf89 | `0x46c9ac` ported as `multiplayer_enum_providers` (DirectPlayEnumerate through the helper) |
+| B4 | 884d51a | `0x46ca5e` and `0x46cc70` use the helper; acceptance test enabled and passing |
+| fix | 2e6eb3e | `yield_check.py` accepts `0x46c9ac` (guest imports column still lists `#2`) |
+
+Verification at 2e6eb3e: workspace tests 760 passed / 0 failed / 5 ignored; `replay all` 25/25
+identical; CI green. Multiplayer itself is not exercised: no fixtures, no LAN run.
+
+## Still open
+
+| item | functions | blocker / next step |
+|---|---|---|
+| C1 | `0x45ea7c` (P3-060 receive loop) | Was blocked on `0x4682bb`. `0x4682bb` is still guest code, todo, with its own yield path through `0x46c9ac`, now native. Needs `0x4682bb` ported (or its path confirmed native) first. Single-player replay only. |
+| C2 | `0x45edc0` (P3-060, 40 cases) | Same as C1. Case 0xd (`list_owner`) untested without multiplayer. |
+| C3 | `0x4682bb` (screen dispatch, 858 lines) | Optional giant port, split by screen id. `menus` covers credits, provider list, single player, load, new game, briefing. |
+| D1 | `0x460170`, `0x47c82c`, `0x42c868`, window procedure of `0x46006c` | Message pumps / GetAsyncKeyState busy loops: yield by design. Port together with the native main loop (P4). Keep their step boundaries. Then drop `0x46006c` from `KNOWN_REACHES`. |
+| D2 | `0x429278` (P3-G03, giant) | GetAsyncKeyState yield; belongs with D1. |
+| D3 | `0x42c3e4` (menu button, P3-055 revert) | Reached the yield in the menus replay; can move once D1 exists or once its path is native. |
+| D4 | `0x46c9d3` (#1 path, P3-007) | Needs its own look; the old note (needs P4) is stale for the host service. |
+| X1 | debug command injecting DirectPlay system messages | Not built. Needed for scripted receive-path tests without a LAN. |
+| X2 | `0x417698` in `KNOWN_REACHES` | Still reaches `#2` through `0x4682bb`; stays known until C3 or D1. |
+
+## Notes for whoever picks this up
+
+- Check a change with `python3 -I tools/yield_check.py inventory/functions.csv --check` (exit 1 on any
+  reach not in `KNOWN_REACHES`). Vtable calls the walk cannot see go into `VTABLE_YIELDS`.
+- Every phase needs `rl-tool replay all` (25/25) and `--native none --twice all` before a commit.
+  Scenarios are single player only.
+- Clobber list of `multiplayer_enum_providers` is `edx, eflags`, not the inventory's
+  `eax edx ebx ecx`; the agent says EBX and ECX are saved and restored. This is not independently verified.
