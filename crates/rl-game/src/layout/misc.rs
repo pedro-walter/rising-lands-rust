@@ -94,6 +94,12 @@ pub const GAUGE_BY_MINIMAP: Global<u8> = Global::new(0x497285);
 /// The scroll byte (a signed shake offset, see [`VIEW_OFFSET_BYTE`]) the F8-F9 keys keep for the
 /// next screen switch (`0x40f645` copies it back). Role *unverified*.
 pub const VIEW_OFFSET_SAVED: Global<u8> = Global::new(0x508f91);
+/// Set to 1 when `0x4682bb` switched to the 800 by 600 mode for the menus (the view limit was
+/// 640); entering the game screen switches back and clears it.
+pub const WIDE_MENUS: Global<u8> = Global::new(0x4e2f79);
+/// The scroll byte (sign-extended to a word) `0x4682bb` keeps while the game screen is left; the
+/// low byte goes back to [`VIEW_OFFSET_BYTE`] when the game screen is entered again.
+pub const SCROLL_KEPT: Global<u16> = Global::new(0x4e2f7a);
 /// Set to 1 when the scroll byte grows (the black bars of the large view are then filled again by
 /// `0x417698`, which clears it).
 pub const VIEW_REFILL: Global<u8> = Global::new(0x508f92);

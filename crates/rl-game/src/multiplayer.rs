@@ -300,7 +300,7 @@ pub fn open_session(ctx: &mut Ctx, name: u32) -> u32 {
 
 pub mod dplay_calls;
 pub(crate) mod screen;
-mod session;
+pub(crate) mod session;
 
 #[cfg(test)]
 mod tests;

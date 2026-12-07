@@ -20,6 +20,8 @@ use crate::units::records::in_use;
 use crate::video::{
     count_frame, create_screen, lock_back, lock_primary, present, release_all, unlock_back, unlock_primary,
 };
+pub mod change;
+
 use crate::{buildings, hud, map, messages, minimap, misc, multiplayer, projectiles, research, savegame, text, trade};
 
 /// The unported palette routine (`0x43ee31`), called with [`PALETTE_ARG`] in EAX.
@@ -27,11 +29,10 @@ const SET_PALETTE: u32 = 0x43ee31;
 /// The unported routine `0x407dd3` that follows the tile object of every map tile.
 const TILE_HOOK: u32 = 0x407dd3;
 /// The unported routines `0x4581bc` (the frame of the busy screen), `0x45f618` (the part of the game
-/// frame that runs every fifth tick), `0x43ed0e` and `0x4682bb` (screen 0xa).
+/// frame that runs every fifth tick) and `0x43ed0e` (screen 0xa).
 const BUSY_FRAME: u32 = 0x4581bc;
 const FIFTH_TICK: u32 = 0x45f618;
 const SCREEN_A_CHECK: u32 = 0x43ed0e;
-const SCREEN_A_STEP: u32 = 0x4682bb;
 /// The `ShowCursor` import thunk.
 const SHOW_CURSOR: u32 = 0x4938f8;
 
@@ -245,7 +246,7 @@ pub fn draw_map_objects(ctx: &mut Ctx, x0: u16, y0: u16) {
 
 /// Guest `0x417698`: draws one frame of the current screen ([`SCREEN_ID`]) on the back surface and
 /// presents it. Screens 0, 1, 0x13 and 0x18 draw nothing; 6 and 7 are the lobby; 0xa asks the
-/// unported `0x43ed0e` and runs `0x4682bb` when it says no; 0x11 and 0x17 are the research
+/// unported `0x43ed0e` and switches to screen 2 ([`change::set_screen`]) when it says no; 0x11 and 0x17 are the research
 /// screen; 0x12 is the game; 0x14 shows a centred text; 0x16 the busy frame, which goes back to
 /// the game screen when the busy flag is off; every other id draws the animated menu background.
 /// The five registers it saves are inputs: the research screen hands them to the scroll list
@@ -263,8 +264,8 @@ pub fn draw_frame(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32, esi: u32, edi: u3
         6 | 7 => multiplayer::screen::draw(ctx),
         0xa => {
             if ctx.call(SCREEN_A_CHECK, Regs { esi, ..Regs::default() }, &[]).eax & 0xff == 0 {
-                let eax = LIST_OWNER.get(ctx) as u32;
-                ctx.call(SCREEN_A_STEP, Regs { eax, edx: 2, ..Regs::default() }, &[]);
+                let owner = LIST_OWNER.get(ctx);
+                change::set_screen(ctx, owner, 2);
             }
         }
         0x11 | 0x17 => research_screen(ctx, ebx, ecx, edx, esi, edi),

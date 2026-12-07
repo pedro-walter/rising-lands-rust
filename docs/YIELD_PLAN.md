@@ -35,13 +35,13 @@ identical; CI green. Multiplayer itself is not exercised: no fixtures, no LAN ru
 |---|---|---|
 | C1 | `0x45ea7c` (P3-060 receive loop) | Was blocked on `0x4682bb`. `0x4682bb` is still guest code, todo, with its own yield path through `0x46c9ac`, now native. Needs `0x4682bb` ported (or its path confirmed native) first. Single-player replay only. |
 | C2 | `0x45edc0` (P3-060, 40 cases) | Same as C1. Case 0xd (`list_owner`) untested without multiplayer. |
-| C3 | `0x4682bb` (screen dispatch, 858 lines) | Optional giant port, split by screen id. `menus` covers credits, provider list, single player, load, new game, briefing. |
+| C3 | `0x4682bb` (screen dispatch, 858 lines) | Done: ported (P3-C3), yield check passes. C1/C2 are unblocked. |
 | D1 | `0x460170`, `0x47c82c`, `0x42c868`, window procedure of `0x46006c` | Message pumps / GetAsyncKeyState busy loops: yield by design. Port together with the native main loop (P4). Keep their step boundaries. Then drop `0x46006c` from `KNOWN_REACHES`. |
 | D2 | `0x429278` (P3-G03, giant) | GetAsyncKeyState yield; belongs with D1. |
 | D3 | `0x42c3e4` (menu button, P3-055 revert) | Reached the yield in the menus replay; can move once D1 exists or once its path is native. |
 | D4 | `0x46c9d3` (#1 path, P3-007) | Needs its own look; the old note (needs P4) is stale for the host service. |
 | X1 | debug command injecting DirectPlay system messages | Not built. Needed for scripted receive-path tests without a LAN. |
-| X2 | `0x417698` in `KNOWN_REACHES` | Still reaches `#2` through `0x4682bb`; stays known until C3 or D1. |
+| X2 | `0x417698` in `KNOWN_REACHES` | Done (3ef6634): dropped once `0x46c9ac` lost its guest `#2`. |
 
 ## Notes for whoever picks this up
 

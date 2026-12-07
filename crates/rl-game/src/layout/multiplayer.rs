@@ -99,3 +99,17 @@ pub const RECV_NO_DATA: u32 = 0xcafe_0007;
 /// The number of entries of the session list `0x46d55c` fills, and its 16 byte instance ids.
 pub const ENUM_COUNT: Global<u32> = Global::new(0x507e58);
 pub const ENUM_GUIDS: u32 = 0x507db8;
+
+/// The DirectPlay provider names `0x46c9ac` fills for the provider list (0x80 bytes each) and
+/// their count (a dword, compared signed).
+pub const PROVIDER_NAMES: u32 = 0x4e2f7c;
+pub const PROVIDER_NAME_SLOT: u32 = 0x80;
+pub const PROVIDER_COUNT: Global<u32> = Global::new(0x4e327c);
+/// The local player's lobby name: `DEFAULT NAME`, replaced by the user name, then the separator
+/// and the computer name ([`COMPUTER_NAME`]) appended (`0x4682bb`, screens 6 and 7).
+pub const PLAYER_NAME: u32 = 0x4e03a0;
+pub const COMPUTER_NAME: u32 = 0x4e04a0;
+/// The backing stores of the lobby title bar and bottom strip (dwords; the name panel's is
+/// [`PANEL_BACKING`]), allocated when the lobby is entered and freed when it is left.
+pub const TITLE_BACKING: Global<u32> = Global::new(0x4e1774);
+pub const STRIP_BACKING: Global<u32> = Global::new(0x4e177c);
