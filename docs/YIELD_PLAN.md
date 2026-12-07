@@ -45,6 +45,9 @@ identical; CI green. Multiplayer itself is not exercised: no fixtures, no LAN ru
 
 ## Notes for whoever picks this up
 
+- Group D is deferred to P4: those rows carry a batch tag (`P3-055`, `P3-060`, `P3-G03`, `P-YIELD-D1`), so
+  `plan_batches.py next` never hands them out. D4 (`0x46c9d3`) is ordinary P3 work now.
+
 - Check a change with `python3 -I tools/yield_check.py inventory/functions.csv --check` (exit 1 on any
   reach not in `KNOWN_REACHES`). Vtable calls the walk cannot see go into `VTABLE_YIELDS`.
 - Every phase needs `rl-tool replay all` (25/25) and `--native none --twice all` before a commit.

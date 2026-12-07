@@ -125,6 +125,9 @@ one-line `notes` in your own words (replace the v0 snippet). Name every global y
    `unverified: <why>`. Reviewers treat those as debt.
 3. **Lockstep**: `target/release/rl-tool replay all` (every port on) must match every scenario's recorded
    state hashes. On a divergence `rl-tool replay --bisect NAME` names the port and the bytes.
+4. **Yield check**: `python3 -I tools/yield_check.py inventory/functions.csv --check` must exit 0 (CI runs
+   it). A ported function must not reach a yielding import (message pumps, GetAsyncKeyState, DirectPlay)
+   through guest code. Functions deferred to P4 (`docs/YIELD_PLAN.md`, group D) are not batch work.
 
 ## 6. Finish
 
