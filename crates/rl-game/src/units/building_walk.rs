@@ -2,7 +2,7 @@
 //! worker routines (P3-057). Roles of some fields are *unverified*.
 
 use super::ops::{deselect_if_selected, set_tile_7e_and_deselect, view_loudness};
-use super::walk::{active, effect, order_step, rec, set_state_and_deselect};
+use super::walk::{active, call, effect, order_step, rec, set_state_and_deselect};
 use crate::layout::TICK_COUNTER;
 use crate::layout::units::{LIST_OWNER, UnitStats};
 use crate::map::tiles;
@@ -20,18 +20,22 @@ fn wall_kind(kind: u8) -> bool {
 }
 
 /// Starts the sound `code` (the high byte of the key's low word) for unit `r` when it has none
-/// running and its tile is audible.
+/// running and its tile is audible. Inlined code of callers whose frames do not count the return
+/// address of their calls: each call reserves it here.
 pub(super) fn tile_sound(ctx: &mut Ctx, slot: u16, r: u32, code: u32) {
     let owner = LIST_OWNER.get(ctx);
-    if tiles::plane_low5_clear(ctx, ctx.rd16(r + 8) as u32, owner) & 0xff == 0 {
+    if call(ctx, |ctx| tiles::plane_low5_clear(ctx, ctx.rd16(r + 8) as u32, owner)) & 0xff == 0 {
         return;
     }
-    let loudness = view_loudness(ctx, slot);
+    let loudness = call(ctx, |ctx| view_loudness(ctx, slot));
     ctx.wr8(r + 0xf9, 0);
     if ctx.rd32(r + 0x104) == 0xffff_ffff {
         let key = (ctx.rd8(r + 1) as u32) << 16 | code;
-        // The loudness is pushed as the stack argument.
-        ctx.with_stack(4, |ctx, _| sound::start_in_bank(ctx, 0x50, key, r + 0x104, 0, loudness));
+        // The loudness is pushed as the stack argument, then the return address.
+        ctx.with_stack(8, |ctx, base| {
+            ctx.wr32(base.wrapping_add(4), loudness);
+            sound::start_in_bank(ctx, 0x50, key, r + 0x104, 0, loudness)
+        });
     }
 }
 

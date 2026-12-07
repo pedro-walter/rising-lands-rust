@@ -23,6 +23,12 @@ pub(super) fn active(ctx: &Ctx, r: u32) -> bool {
     !matches!(ctx.rd8(r + 2), 0 | 4)
 }
 
+/// Runs a direct call from a frame that does not count the return address: reserves that slot,
+/// so the callee's frame (and any stack address it hands on) sits where the original's did.
+pub(super) fn call<R>(ctx: &mut Ctx, f: impl FnOnce(&mut Ctx) -> R) -> R {
+    ctx.with_stack(4, |ctx, _| f(ctx))
+}
+
 /// Guest `0x46e44c` ([`crate::projectiles::spawn`]): the effect started at `tile` with kind `code`.
 pub(super) fn effect(ctx: &mut Ctx, code: u32, tile: u16, ecx: u32, stack: [u32; 5]) {
     ctx.call(0x46e44c, Regs { eax: code, edx: tile as u32, ebx: tile as u32, ecx, ..Regs::default() }, &stack);
