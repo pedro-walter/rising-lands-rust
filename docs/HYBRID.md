@@ -54,7 +54,7 @@ The game always calls `step(0)` (no timeout; stops only on yields), so none of t
 Since this fix, `Machine::step` returns an error for `slice_us != 0` once a native hook is installed
 (`State::native_hooks`). Install every native hook with `native::add_native_hook`, which sets the flag
 (and flushes the translation cache at the address); a hook added with a bare `add_code_hook` would
-leave time slices enabled. Rule for P2-03: never time-slice a machine with native hooks, and write hooks so that a stop right after the hook is harmless (complete the call in the hook).
+leave time slices enabled. Rule for P2-03: never time-slice a machine with native hooks, and write hooks so that a stop right after the hook is harmless (ports now stop the CPU and run outside the hook, §2).
 The same skip can drop an import-stub call under a timeout; the stubs' `last_hooked`/`skip_once`
 guard only covers the stop-after-hook case.
 
@@ -70,6 +70,21 @@ it pushes the arguments and `NESTED_RET` below the current ESP (clobbering the o
 outer `ret` jump to 0), runs the callee, restores ESP, and returns EAX. Measured: native hook → guest
 → `GetVersion` stub → return, 10^6 times, 2,715–2,890 ns/call (`nested_million`); a nested call may
 reach another native hook (`nested_call_can_hit_another_native_hook`).
+
+**Ports run after the CPU stops, not inside the hook (P3-C3).** A nested `emu_start` from inside a
+code hook can fill Unicorn's code buffer (32 MiB). The flush that follows (`tb_gen_code` →
+`tb_flush`) frees every translated block, including the one whose `helper_uc_tracecode` called the
+hook; when the hook returns, the host jumps into freed code and crashes (SIGSEGV, `rip` in zeroed JIT
+code, host stack full of guest data). Seen in `m01-5min` at frame 4330: one flush, from
+`draw_frame` → `game_frame` → `draw_map_objects` → `call_guest`. A bigger buffer only moves the crash.
+So the hook a port installs (`native::request_port`) only records the port in `State::pending_port`
+and calls `emu_stop`, which takes effect before the instruction (`check_exit_request` after the code
+hook). Whoever started the CPU runs it with `native::run_pending_port` and starts again at EIP:
+`Machine::step`, `call_guest` (through `native::emu_run`) and `debug::call_guest`. No translated
+block is live while native code runs, and every `emu_start` is a top-level one, so `MAX_NESTED` now
+only bounds Rust recursion. A raw `emu_start` on a machine with ports must go through `emu_run`, or
+the ports it meets do not run. Hooks added with a bare `add_native_hook` closure (the spikes) still
+run inside the block.
 
 **A bare nested `emu_start` returning Ok does not mean the callee finished.** It also returns Ok when:
 

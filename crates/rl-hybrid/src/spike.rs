@@ -398,7 +398,7 @@ mod tests {
             let esp = reg(&uc, RegisterX86::ESP);
             set_reg(&mut uc, RegisterX86::ESP, esp - 4);
             wr32(&mut uc, esp - 4, 0x401000);
-            uc.emu_start(RNG.into(), 0x401000, 0, 0).unwrap();
+            crate::native::emu_run(&mut uc, RNG, 0x401000).unwrap();
             assert_eq!(reg(&uc, RegisterX86::EIP), 0x401000);
             assert_eq!(reg(&uc, RegisterX86::ESP), esp, "the hook pops the return address");
             assert_eq!(rd32(&uc, SEED), want);

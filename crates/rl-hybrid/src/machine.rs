@@ -92,6 +92,8 @@ pub struct State {
     /// The first `native::call_guest` failure. Sticky: [`Machine::step`] returns it as an error
     /// from then on, even if the hook that saw it carried on or called `emu_stop`.
     pub nested_failure: Option<String>,
+    /// The port whose entry hook stopped the CPU; `native::run_pending_port` runs it.
+    pub pending_port: Option<&'static rl_game::port::Port>,
     pub frames: Vec<Frame>,
     pub vfs: Vfs,
     pub win: rl_host::win32::WindowTable,
@@ -164,6 +166,7 @@ impl State {
             rules: Default::default(),
             nested_depth: 0,
             nested_failure: None,
+            pending_port: None,
             frames: Vec::new(),
             vfs: Vfs::new(install.to_path_buf(), disc.to_path_buf(), userdir.to_path_buf()),
             win: Default::default(),
@@ -678,6 +681,11 @@ impl Machine {
         let mut pc = self.pc;
         let r = loop {
             let r = self.uc.emu_start(pc as u64, 0, slice_us, 0);
+            // A port's entry hook stopped the CPU: run it and carry on within the same step.
+            if r.is_ok() && crate::native::run_pending_port(&mut self.uc) {
+                pc = reg(&self.uc, RegisterX86::EIP);
+                continue;
+            }
             // Capture stopped the CPU to add its memory hooks: carry on within the same step, so
             // that capture does not move the step boundaries replayed input is keyed by.
             if r.is_ok() && self.uc.get_data().pending.is_none() && crate::capture::take_restart(&mut self.uc) {

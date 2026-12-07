@@ -80,8 +80,11 @@ pub fn call_guest(uc: &mut Uc, target: u32, regs: [u32; 4], stack: &[u32]) -> Re
     }
     set_reg(uc, R::ESP, esp);
     let mut res = uc.emu_start(target as u64, CALL_TRAP as u64, 0, 0);
-    // Capture stops the CPU to add or remove its memory hooks: carry on, or the call is cut short.
-    while res.is_ok() && uc.get_data().pending.is_none() && crate::capture::take_restart(uc) {
+    // A port's entry hook, or capture adding or removing its memory hooks, stops the CPU: carry
+    // on, or the call is cut short.
+    while res.is_ok()
+        && (crate::native::run_pending_port(uc) || uc.get_data().pending.is_none() && crate::capture::take_restart(uc))
+    {
         res = uc.emu_start(reg(uc, R::EIP) as u64, CALL_TRAP as u64, 0, 0);
     }
     let eax = reg(uc, R::EAX);

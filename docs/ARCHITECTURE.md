@@ -29,7 +29,8 @@ rl-net, rl-assets`. `rl-game` never depends on Unicorn. After P5, `rl-hybrid` be
 ## How a ported function runs inside the emulator
 
 ```
- emulated caller ── call 0x4704dc ──▶ [code hook at 0x4704dc]
+ emulated caller ── call 0x4704dc ──▶ [code hook at 0x4704dc: stop the CPU]
+                                          │ (after emu_start returns, outside any translated block)
                                           │ read inputs per the function's ABI (EAX, EDX, EBX, ECX, stack)
                                           │ rl_game::rng::rand(&mut ctx, eax)      ← Rust, on guest memory
                                           │ write outputs (EAX, ...), keep all other registers

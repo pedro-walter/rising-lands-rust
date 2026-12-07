@@ -1,10 +1,18 @@
 //! Native replacements of guest functions: installs the `#[port]` registry
 //! (`rl_game::port::PORTS`) as code hooks, and nested guest calls from native code.
 //!
-//! The mechanism is the one P2-01 measured (`docs/HYBRID.md`): a code hook at the entry runs
-//! the Rust function, writes its outputs, pops the return address and `ret N` bytes and sets
-//! EIP, so the call completes inside the hook and a CPU stop right after it is harmless. The
-//! original bytes stay in place. Machines with hooks refuse time slices (§1).
+//! The mechanism is the one P2-01 measured (`docs/HYBRID.md`): a code hook at the entry
+//! stops the CPU before the first instruction and records the port (`State::pending_port`);
+//! whoever started the CPU ([`crate::machine::Machine::step`], [`call_guest`]) then runs the
+//! Rust function with [`run_pending_port`], which writes its outputs, pops the return address
+//! and `ret N` bytes and sets EIP, and starts the CPU again there. The original bytes stay in
+//! place. Machines with hooks refuse time slices (§1).
+//!
+//! Native code never runs inside the hook itself: a nested `emu_start` from there can fill
+//! Unicorn's code buffer, and the flush that follows frees the translated block the hook was
+//! called from, so returning into it jumps into freed code (the P3-C3 crash). With the port
+//! run after the CPU has stopped, no translated block is live while native code runs, and
+//! every `emu_start` is a top-level one.
 
 use crate::machine::{Uc, rd32, reg, set_reg, wr32};
 use rl_game::port::{Backend, Ctx, F80, Fpu, GUARD_LEN, PORTS, Port, Regs, Selection};
@@ -68,7 +76,7 @@ pub fn call_guest(uc: &mut Uc<'_>, target: u32, args: &[u32]) -> Result<u32, Nes
     wr32(uc, esp, NESTED_RET);
     set_reg(uc, RegisterX86::ESP, esp);
     uc.get_data_mut().nested_depth = depth + 1;
-    let r = uc.emu_start(target.into(), NESTED_RET.into(), 0, 0);
+    let r = emu_run(uc, target, NESTED_RET);
     uc.get_data_mut().nested_depth = depth;
     let eip = reg(uc, RegisterX86::EIP);
     if let Err(e) = r {
@@ -203,7 +211,7 @@ pub fn install(uc: &mut Uc<'_>, sel: &Selection, log: bool) -> Result<Installed,
     let list: Vec<&'static Port> = natives.ports.clone();
     uc.get_data_mut().natives = natives;
     for p in list {
-        add_native_hook(uc, p.addr, move |uc, _, _| run_hook(uc, p))?;
+        add_native_hook(uc, p.addr, move |uc, _, _| request_port(uc, p))?;
     }
     if log {
         eprintln!("[native] {} installed, {} skipped (code differs):", done.installed.len(), done.skipped.len());
@@ -287,8 +295,39 @@ pub fn write_fpu(uc: &mut Uc<'_>, f: &Fpu) {
     }
 }
 
-/// The body of every port hook: the whole call, including the return.
-fn run_hook(uc: &mut Uc<'_>, p: &'static Port) {
+/// The code hook of every port: stops the CPU before the first instruction and leaves the call
+/// to [`run_pending_port`] (module doc: native code must not run inside a translated block).
+fn request_port(uc: &mut Uc<'_>, p: &'static Port) {
+    uc.get_data_mut().pending_port = Some(p);
+    let _ = uc.emu_stop();
+}
+
+/// `emu_start(begin, until)` that also runs the ports met on the way ([`run_pending_port`]).
+pub fn emu_run(uc: &mut Uc<'_>, begin: u32, until: u32) -> Result<(), unicorn_engine::uc_error> {
+    let mut pc = begin;
+    loop {
+        let r = uc.emu_start(pc.into(), until.into(), 0, 0);
+        if r.is_ok() && run_pending_port(uc) {
+            pc = reg(uc, RegisterX86::EIP);
+            continue;
+        }
+        return r;
+    }
+}
+
+/// Runs the port the CPU stopped for, if any (call it after every `emu_start` that returned
+/// Ok). Returns true if the caller should start the CPU again at EIP: a port ran and no nested
+/// call failed.
+pub fn run_pending_port(uc: &mut Uc<'_>) -> bool {
+    let Some(p) = uc.get_data_mut().pending_port.take() else {
+        return false;
+    };
+    run_port(uc, p);
+    uc.get_data().nested_failure.is_none()
+}
+
+/// The whole call of a port, including the return.
+fn run_port(uc: &mut Uc<'_>, p: &'static Port) {
     uc.get_data_mut().natives.count(p.addr);
     let entry = read_regs(uc);
     let mut regs = entry;
@@ -301,7 +340,6 @@ fn run_hook(uc: &mut Uc<'_>, p: &'static Port) {
     crate::win32::flush_notices(uc);
     if uc.get_data().nested_failure.is_some() {
         // Fatal (`docs/HYBRID.md` §2): leave the CPU as it is; `Machine::step` reports it.
-        let _ = uc.emu_stop();
         return;
     }
     let ret = rd32(uc, regs.esp);
