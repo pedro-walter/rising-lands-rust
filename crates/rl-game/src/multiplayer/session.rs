@@ -365,3 +365,19 @@ pub fn name_callback(ctx: &mut Ctx, guid: u32, name: u32, context: u32) -> u32 {
     ENUM_COUNT.set(ctx, n);
     ((n as i32) < 6) as u32
 }
+
+/// Guest `0x46c9ac`: lists the DirectPlay service providers. [`ENUM_COUNT`] is cleared, then
+/// `DirectPlayEnumerate` calls [`name_callback`] for each provider with `list` as its context
+/// (a record of 0x80 bytes per name). Answers the DirectPlay result; on success (0) the count
+/// is also stored at `count_out`.
+#[port(0x46c9ac, abi = "eax=list:u32, edx=count_out:u32 -> eax", check = 0xa434_e144, clobbers = "edx, eflags")]
+pub fn enum_providers(ctx: &mut Ctx, list: u32, count_out: u32) -> u32 {
+    ENUM_COUNT.set(ctx, 0);
+    let r = super::dplay_calls::enumerate(ctx, NAME_CALLBACK, list);
+    if r != 0 {
+        return r;
+    }
+    let n = ENUM_COUNT.get(ctx);
+    ctx.wr32(count_out, n);
+    0
+}

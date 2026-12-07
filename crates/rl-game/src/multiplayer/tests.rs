@@ -357,3 +357,21 @@ fn the_enumeration_callbacks_store_players_and_sessions() {
     ENUM_COUNT.set(&mut ctx, 5);
     assert_eq!(name_callback(&mut ctx, 0x52_0000 + 8, 0x50_0100, 0x54_0000), 0);
 }
+
+#[test]
+fn the_provider_list_is_filled_through_directplay_enumerate() {
+    use super::session::enum_providers;
+    let mut b = FlatBackend::default();
+    b.dplay = Some(Box::new(rl_host::dplay::Enumerator { net: rl_host::dplay::Offline, ..Default::default() }));
+    let mut ctx = b.ctx();
+    ENUM_COUNT.set(&mut ctx, 3);
+    ctx.wr32(0x55_0000, 0xdead);
+    assert_eq!(enum_providers(&mut ctx, 0x54_0000, 0x55_0000), 0);
+    assert_eq!((ENUM_COUNT.get(&ctx), ctx.rd32(0x55_0000)), (1, 1), "one provider, counted from 0");
+    assert_eq!(ctx.host_bytes(0x54_0000, 24), b"Internet / LAN (TCP/IP)\0");
+    let mut guid = [0u8; 16];
+    ctx.rd_bytes(ENUM_GUIDS, &mut guid);
+    assert_eq!(guid, rl_host::dplay::GUID_TCPIP);
+    drop(ctx);
+    assert_eq!(b.skipped_steps, 2, "one callback and the resume");
+}

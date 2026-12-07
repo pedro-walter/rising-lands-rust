@@ -45,6 +45,8 @@ pub const APPLICATION_GUID: u32 = 0x495a0c;
 /// The guest callbacks DirectPlay is given: for sessions and for players.
 pub const SESSION_CALLBACK: u32 = 0x46d4df;
 pub const PLAYER_CALLBACK: u32 = 0x46d49c;
+/// The `DirectPlayEnumerate` callback ([`name_callback`](crate::multiplayer::session::name_callback)).
+pub const NAME_CALLBACK: u32 = 0x46d55c;
 
 /// The lobby list text of `0x4693e7`: the number of entries, the pointer of each, the highlighted
 /// one, the title and the fonts of the title, the entries and the highlighted one.
