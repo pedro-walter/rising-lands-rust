@@ -3,6 +3,8 @@
 
 use crate::layout::projectiles::*;
 use crate::port::{Ctx, Mem, port};
+use crate::units::strike::strike;
+use crate::{map, sections};
 
 pub(crate) mod draw;
 pub(crate) mod save;
@@ -111,6 +113,202 @@ pub fn step_frame(ctx: &mut Ctx, index: u16) {
         6..=8 | 14..=16 | 18 | 19 | 24..=28 | 31..=34 => r.set_frame(ctx, r.frame(ctx).wrapping_add(1)),
         _ => {}
     }
+}
+
+/// Runs a direct call with its return address slot reserved below the current frame, so the
+/// callee's frame sits where the original's did.
+fn call<R>(ctx: &mut Ctx, f: impl FnOnce(&mut Ctx) -> R) -> R {
+    ctx.with_stack(4, |ctx, _| f(ctx))
+}
+
+/// [`strike`] as the original calls it: the flag pushed, then the return address.
+fn strike_pushed(ctx: &mut Ctx, tile: u16, kind: u8, attacker: u16, weapon: u8, flag: u8) {
+    ctx.with_stack(8, |ctx, base| {
+        ctx.wr32(base.wrapping_add(4), flag as u32);
+        strike(ctx, tile, kind, attacker, weapon, flag);
+    });
+}
+
+/// Guest `0x46e208`: launches record `index` as a `kind` from tile `source` (at the sub-tile
+/// offset `(dx, dy)`, signed) to tile `target`, with the strike arguments `hit_kind`, `attacker`
+/// and `variant` (the weapon) for its arrival and `has_speed`. The common fields are set first
+/// (frame counter 0, +0x1a = 0xc, +0x1 and +0x2 = 1, the speed dword and word cleared), then per
+/// kind: most moving kinds set their step fields and start the walk ([`start_walk`]); kinds 0xf
+/// and 0x10 with a speed byte get 0x3200 in the dword at +0x24; kind 0x1a strikes the target at
+/// once; kind 0x1c opens the sight of clan `attacker & 0xff` over the disc of section 0's radius
+/// around the target (clearing the plane edges 2 tiles further). Kinds 6 to 8, 0xe, 0x12,
+/// 0x13, 0x18, 0x19, 0x1b and from 0x1f (and 0) only get the common fields.
+#[port(
+    0x46e208,
+    abi = "eax=index:u16, edx=kind:u8, ebx=source:u16, ecx=target:u16, stack0=hit_kind:u8, \
+           stack1=attacker:u16, stack2=variant:u8, stack3=dx:u16, stack4=dy:u16, stack5=has_speed:u8",
+    check = 0x685f_7c21,
+    clobbers = "eax, edx, ebx, ecx, eflags"
+)]
+#[allow(clippy::too_many_arguments)]
+pub fn launch(
+    ctx: &mut Ctx,
+    index: u16,
+    kind: u8,
+    source: u16,
+    target: u16,
+    hit_kind: u8,
+    attacker: u16,
+    variant: u8,
+    dx: u16,
+    dy: u16,
+    has_speed: u8,
+) {
+    // The frame: 2 saved registers and a 4-byte local holding the kind.
+    ctx.with_stack(0xc, |ctx, base| {
+        ctx.wr8(base, kind);
+        let r = record(ctx, index as u32);
+        let p = r.addr;
+        r.set_kind(ctx, kind);
+        r.set_source(ctx, source);
+        r.set_target(ctx, target);
+        r.set_has_speed(ctx, has_speed);
+        r.set_x(ctx, ((source % 0x100) << 5).wrapping_add(dx));
+        r.set_byte_1(ctx, 1);
+        r.set_dword_24(ctx, 0);
+        r.set_speed(ctx, 0);
+        r.set_active(ctx, 1);
+        r.set_frame(ctx, 0);
+        r.set_byte_3(ctx, 0);
+        r.set_word_1a(ctx, 0xc);
+        r.set_y(ctx, ((source / 0x100) << 5).wrapping_add(dy));
+        r.set_offset_x(ctx, dx);
+        r.set_offset_y(ctx, dy);
+        r.set_hit_kind(ctx, hit_kind);
+        r.set_attacker(ctx, attacker);
+        r.set_variant(ctx, variant);
+        r.set_byte_19(ctx, 0);
+        r.set_word_1c(ctx, 0);
+        // The original tests the walk-starting cases through a table on `kind - 1`.
+        match kind.wrapping_sub(1) {
+            0x0 => {
+                r.set_byte_1(ctx, 0);
+                r.set_byte_4(ctx, 0xf);
+                r.set_byte_19(ctx, 1);
+                call(ctx, |ctx| start_walk(ctx, p));
+                r.set_word_1c(ctx, 0xa);
+            }
+            0x1..=0x3 => {
+                let v = match kind {
+                    2 => 0xa,
+                    3 => 8,
+                    _ => 4,
+                };
+                r.set_byte_4(ctx, v);
+                r.set_byte_19(ctx, 1);
+                call(ctx, |ctx| start_walk(ctx, p));
+            }
+            0x4 => {
+                r.set_byte_19(ctx, 0);
+                call(ctx, |ctx| start_walk(ctx, p));
+            }
+            0x8 => {
+                r.set_byte_1(ctx, 0);
+                r.set_word_1a(ctx, 5);
+                r.set_byte_4(ctx, 2);
+                r.set_byte_19(ctx, 1);
+                call(ctx, |ctx| start_walk(ctx, p));
+                r.set_word_1c(ctx, 5);
+            }
+            0x9..=0xb => {
+                r.set_word_1a(ctx, 5);
+                r.set_byte_4(ctx, 2);
+                r.set_byte_19(ctx, 1);
+                call(ctx, |ctx| start_walk(ctx, p));
+            }
+            0xc => {
+                r.set_word_1a(ctx, 5);
+                r.set_byte_4(ctx, 2);
+                r.set_byte_19(ctx, 0);
+                call(ctx, |ctx| start_walk(ctx, p));
+            }
+            0xe | 0xf => {
+                if r.has_speed(ctx) != 0 {
+                    r.set_dword_24(ctx, 0x3200);
+                }
+            }
+            0x10 => {
+                r.set_byte_1(ctx, 0);
+                r.set_byte_4(ctx, 0xf);
+                r.set_byte_19(ctx, 0);
+                call(ctx, |ctx| start_walk(ctx, p));
+                r.set_word_1c(ctx, 0xa);
+            }
+            0x13..=0x16 => {
+                r.set_byte_1(ctx, 0);
+                r.set_byte_4(ctx, 0xf);
+                r.set_byte_19(ctx, 0);
+                call(ctx, |ctx| start_walk(ctx, p));
+                r.set_word_1c(ctx, 0xa);
+                r.set_word_1a(ctx, 0x14);
+            }
+            0x19 => {
+                let (tile, kind, attacker, weapon) = (r.target(ctx), r.hit_kind(ctx), r.attacker(ctx), r.variant(ctx));
+                strike_pushed(ctx, tile, kind, attacker, weapon, 0);
+            }
+            0x1b => {
+                let clan = attacker as u8;
+                let rad = call(ctx, |ctx| sections::radius(ctx, 0));
+                let far = rad.wrapping_add(2) as u32;
+                call(ctx, |ctx| map::scan::clear_disc(ctx, target, far, clan));
+                let rad = call(ctx, |ctx| sections::radius(ctx, 0)) as u32;
+                call(ctx, |ctx| map::scan::watch_disc(ctx, target, rad, clan));
+            }
+            0x1c | 0x1d => {
+                r.set_byte_19(ctx, 0);
+                call(ctx, |ctx| start_walk(ctx, p));
+                r.set_word_1a(ctx, 0x14);
+            }
+            _ => {}
+        }
+    });
+}
+
+/// The eight neighbours of a tile in the order the arrival strikes them, as `(dx, dy)`: a
+/// neighbour off the 256 by 256 grid (x or y 0 going down, 0xff going up) is skipped.
+const NEIGHBOURS: [(i8, i8); 8] = [(-1, 0), (1, 0), (-1, -1), (0, -1), (1, -1), (-1, 1), (0, 1), (1, 1)];
+
+/// Strikes the neighbours of the target of `r` that are on the grid, each with flag 0 and the
+/// kind and weapon `args` gives (the target and the record are read again for each).
+fn strike_neighbours(ctx: &mut Ctx, r: Projectile, args: fn(&Ctx, Projectile) -> (u8, u8)) {
+    for (dx, dy) in NEIGHBOURS {
+        let t = r.target(ctx);
+        let (x, y) = (t % 0x100, t / 0x100);
+        let off_x = (dx < 0 && x == 0) || (dx > 0 && x == 0xff);
+        let off_y = (dy < 0 && y == 0) || (dy > 0 && y == 0xff);
+        if off_x || off_y {
+            continue;
+        }
+        let tile = t.wrapping_add((dy as i16 as u16).wrapping_mul(0x100)).wrapping_add(dx as i16 as u16);
+        let (kind, weapon) = args(ctx, r);
+        let attacker = r.attacker(ctx);
+        strike_pushed(ctx, tile, kind, attacker, weapon, 0);
+    }
+}
+
+/// Guest `0x46e5fe`: the arrival of the record at `p`: strikes its target tile with its hit
+/// kind, attacker, weapon ([`Projectile::variant`]) and flag ([`Projectile::has_speed`]), then
+/// for kinds 0x14 and 0x16 strikes the eight neighbours the same way (flag 0), and for kind 0x1d
+/// strikes them as kind 4 with the record kind as the weapon.
+#[port(0x46e5fe, abi = "eax=p:u32", check = 0xa427_929f, clobbers = "eax, eflags")]
+pub fn arrive(ctx: &mut Ctx, p: u32) {
+    // The frame: 4 saved registers.
+    ctx.with_stack(0x10, |ctx, _| {
+        let r = Projectile::from_addr(p);
+        let (tile, kind, attacker, weapon, flag) =
+            (r.target(ctx), r.hit_kind(ctx), r.attacker(ctx), r.variant(ctx), r.has_speed(ctx));
+        strike_pushed(ctx, tile, kind, attacker, weapon, flag);
+        match r.kind(ctx) {
+            0x14 | 0x16 => strike_neighbours(ctx, r, |ctx, r| (r.hit_kind(ctx), r.variant(ctx))),
+            0x1d => strike_neighbours(ctx, r, |ctx, r| (4, r.kind(ctx))),
+            _ => {}
+        }
+    });
 }
 
 /// Guest `0x46fe9a`: the tile (`y << 8 | x`) that record `index` stands on: its x and y words

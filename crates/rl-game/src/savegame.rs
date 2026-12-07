@@ -46,7 +46,7 @@ const MODE_MAP_READ: u32 = 0x494b3b;
 const FMT_SLOT_NAME: u32 = 0x494b09;
 
 /// Copies the string at `src`, with its NUL, to `dst`.
-fn copy_str(ctx: &mut Ctx, dst: u32, src: u32) {
+pub(crate) fn copy_str(ctx: &mut Ctx, dst: u32, src: u32) {
     let mut i = 0;
     loop {
         let b = ctx.rd8(src.wrapping_add(i));
@@ -59,7 +59,7 @@ fn copy_str(ctx: &mut Ctx, dst: u32, src: u32) {
 }
 
 /// Appends the string at `src` to the string at `dst`.
-fn append_str(ctx: &mut Ctx, dst: u32, src: u32) {
+pub(crate) fn append_str(ctx: &mut Ctx, dst: u32, src: u32) {
     let mut end = dst;
     while ctx.rd8(end) != 0 {
         end = end.wrapping_add(1);

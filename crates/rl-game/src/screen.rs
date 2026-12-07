@@ -5,6 +5,7 @@ use crate::layout::map::{
     SCROLL_X, SCROLL_Y, TILE_CLASS_PTR, VIEW_H, VIEW_LIMIT_0, VIEW_LIMIT_1, VIEW_RECT, VIEW_W, VIEW_X, VIEW_Y,
 };
 use crate::layout::misc::*;
+use crate::layout::multiplayer::GAME_DIR;
 use crate::layout::sprites::{DEFAULT_TABLE_DIRTY, SCREEN_BUFFER};
 use crate::layout::units::{LIST_OWNER, unit};
 use crate::layout::video::{BLOCK_B, NUMBER_VALUE, VIEW_OFFSET_BYTE};
@@ -18,7 +19,7 @@ use crate::sprites::{draw_clipped, fill_span_bytes, fill_span_clipped_d, outline
 use crate::units::map_draw::draw_unit_map;
 use crate::units::records::in_use;
 use crate::video::{
-    count_frame, create_screen, lock_back, lock_primary, present, release_all, unlock_back, unlock_primary,
+    count_frame, create_screen, lock_back, lock_primary, present, release_all, set_palette, unlock_back, unlock_primary,
 };
 pub mod change;
 
@@ -84,6 +85,38 @@ pub fn switch_mode(ctx: &mut Ctx, hwnd: u32, large: u8) {
         VIEW_RECT.set_coord_3(ctx, w.wrapping_sub(off));
         VIEW_RECT.set_coord_1(ctx, h.wrapping_sub(off));
         DEFAULT_TABLE_DIRTY.set(ctx, 1);
+    });
+}
+
+/// The name of the game screen picture, appended to [`GAME_DIR`] by [`reload_game_screen`].
+const PLATGAME_PIE: u32 = 0x494d44;
+
+/// Guest `0x474b08`: paints the game screen again: twice (once before and once after setting the
+/// palette from [`PALETTE_ARG`]) the picture [`GAME_DIR`] + `platgame.pie` is loaded onto the
+/// locked back surface, the view tiles are drawn at ([`VIEW_X`], [`VIEW_Y`]), the surface is
+/// unlocked and the frame presented with its strip.
+#[port(0x474b08, abi = "", check = 0x66c5_021f, clobbers = "eax, eflags")]
+pub fn reload_game_screen(ctx: &mut Ctx) {
+    // The frame: 4 saved registers and the 0x100-byte path, then each call's return address.
+    ctx.with_stack(0x110, |ctx, path| {
+        savegame::copy_str(ctx, path, GAME_DIR);
+        savegame::append_str(ctx, path, PLATGAME_PIE);
+        ctx.with_stack(4, |ctx, _| {
+            for second in [false, true] {
+                if second {
+                    let colours = PALETTE_ARG.get(ctx);
+                    set_palette(ctx, colours);
+                }
+                let b = lock_back(ctx);
+                SCREEN_BUFFER.set(ctx, b);
+                savegame::load_picture(ctx, path, b);
+                let (x, y) = (VIEW_X.get(ctx), VIEW_Y.get(ctx));
+                map::view::draw_view_tiles(ctx, x, y);
+                let b = SCREEN_BUFFER.get(ctx);
+                unlock_back(ctx, b);
+                present(ctx, 1);
+            }
+        });
     });
 }
 

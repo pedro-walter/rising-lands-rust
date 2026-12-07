@@ -83,3 +83,22 @@ fn the_frame_counter_steps_by_kind() {
     clear_active(&mut ctx);
     assert_eq!(ctx.rd8(TABLE + 99 * 0x38 + 2), 0);
 }
+
+#[test]
+fn a_launch_sets_the_common_fields_and_the_speed_dword_of_kind_0x10() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    PROJECTILES_PTR.set(&mut ctx, TABLE);
+    // From tile (2, 3) at offset (-4, 5) to tile (7, 1), kind 0x10 with a speed byte.
+    launch(&mut ctx, 2, 0x10, 0x0302, 0x0107, 3, 0x1234, 6, (-4i16) as u16, 5, 1);
+    let r = record(&ctx, 2);
+    assert_eq!((r.kind(&ctx), r.source(&ctx), r.target(&ctx)), (0x10, 0x0302, 0x0107));
+    assert_eq!((r.x(&ctx), r.y(&ctx)), (2 * 32 - 4, 3 * 32 + 5));
+    assert_eq!((r.offset_x(&ctx), r.offset_y(&ctx)), ((-4i16) as u16, 5));
+    assert_eq!((r.hit_kind(&ctx), r.attacker(&ctx), r.variant(&ctx)), (3, 0x1234, 6));
+    assert_eq!((r.byte_1(&ctx), r.active(&ctx), r.word_1a(&ctx), r.word_1c(&ctx)), (1, 1, 0xc, 0));
+    assert_eq!((r.dword_24(&ctx), r.speed(&ctx)), (0x3200, 0));
+    // Without the speed byte the dword stays cleared.
+    launch(&mut ctx, 2, 0x10, 0x0302, 0x0107, 3, 0x1234, 6, 0, 0, 0);
+    assert_eq!(r.dword_24(&ctx), 0);
+}
