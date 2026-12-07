@@ -7,11 +7,8 @@ use crate::{
     machine::*,
     net::{Event, Net, SessionInfo},
 };
+use rl_host::dplay::DirectPlay;
 use std::collections::VecDeque;
-
-/// DPSPGUID_TCPIP: the only provider we offer.
-const GUID_TCPIP: [u8; 16] =
-    [0xe0, 0x5e, 0xe9, 0x36, 0x77, 0x85, 0xcf, 0x11, 0x96, 0x0c, 0x00, 0x80, 0xc7, 0x53, 0x4e, 0x82];
 
 const DP_OK: u32 = 0;
 const DPERR_BUFFERTOOSMALL: u32 = 0x8877_001e;
@@ -111,21 +108,18 @@ pub fn create(uc: &mut Uc, out: u32) -> u32 {
 
 /// `DirectPlayEnumerate(cb, ctx)`: one provider, TCP/IP.
 pub fn enumerate(uc: &mut Uc, cb: u32, ctx: u32, resume: u32) -> Option<u32> {
-    let guid = uc.get_data_mut().alloc(16);
-    wr_bytes(uc, guid, &GUID_TCPIP);
-    let name = uc.get_data_mut().alloc(48);
-    wr_cstr(uc, name, "Internet / LAN (TCP/IP)", 48);
-    stop_with(
-        uc,
-        Action::Call {
-            target: cb,
-            args: vec![guid, name, 6, 0, ctx],
-            resume,
-            set_eax: Some(DP_OK),
-            rest: Vec::new(),
-            temps: vec![guid, name],
-        },
-    );
+    let mut calls = Vec::new();
+    let mut temps = Vec::new();
+    for p in rl_host::dplay::providers() {
+        let guid = uc.get_data_mut().alloc(16);
+        wr_bytes(uc, guid, &p.guid);
+        let name = uc.get_data_mut().alloc(48);
+        wr_cstr(uc, name, p.name, 48);
+        temps.extend([guid, name]);
+        calls.push((cb, vec![guid, name, p.major, p.minor, ctx]));
+    }
+    let (target, args) = calls.remove(0);
+    stop_with(uc, Action::Call { target, args, resume, set_eax: Some(DP_OK), rest: calls, temps });
     None
 }
 
@@ -161,23 +155,12 @@ pub fn call_method(uc: &mut Uc, name: &str, a: &[u32; 14], resume: u32) -> Optio
             // (this, DPSESSIONDESC2*, timeout, cb, ctx, flags)
             let app = read_guid(uc, if a[1] != 0 { a[1] + 24 } else { 0 });
             let d = dp(uc);
-            d.net.start_discovery();
-            // The first call needs a moment for replies to arrive.
-            let t0 = std::time::Instant::now();
-            while d.net.sessions().is_empty() && t0.elapsed() < std::time::Duration::from_millis(700) {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            let sessions: Vec<SessionInfo> =
-                d.net.sessions().into_iter().filter(|s| app == [0; 16] || s.app_guid == app).collect();
-            if sessions.is_empty() && !d.asked_host {
+            let list = DirectPlay { net: &d.net, asked_host: &mut d.asked_host }.enum_sessions(app);
+            if list.ask_host_address {
                 // Nobody answered on the LAN: let the user type the host's address.
-                d.asked_host = true;
                 uc.get_data_mut().ui.want_host_address = true;
-            } else if !sessions.is_empty() {
-                d.asked_host = false;
             }
-            let d = dp(uc);
-            let _ = d;
+            let sessions = list.sessions;
             let timeout = uc.get_data_mut().alloc(4);
             wr32(uc, timeout, 0);
             let mut calls = Vec::new();
@@ -196,12 +179,9 @@ pub fn call_method(uc: &mut Uc, name: &str, a: &[u32; 14], resume: u32) -> Optio
         }
         "EnumPlayers" => {
             // (this, guid, cb, ctx, flags); flags & 0x80: players of another (discovered) session.
-            let players: Vec<(u32, String)> = if a[4] & 0x80 != 0 {
-                let g = read_guid(uc, a[1]);
-                dp(uc).net.session_by_guid(&g).map(|s| s.players).unwrap_or_default()
-            } else {
-                dp(uc).net.players().into_iter().map(|(i, n, _)| (i, n)).collect()
-            };
+            let session = (a[4] & 0x80 != 0).then(|| read_guid(uc, a[1]));
+            let d = dp(uc);
+            let players = DirectPlay { net: &d.net, asked_host: &mut d.asked_host }.enum_players(session.as_ref());
             if players.is_empty() {
                 return Some(DP_OK);
             }
@@ -391,7 +371,7 @@ mod tests {
         assert!(enumerate(&mut uc, 0x40_1000, 0xc0de, 0x7f00_0100).is_none());
         let (target, args, rest, eax) = take_call(&mut uc);
         assert_eq!((target, args[2], args[4], eax, rest.len()), (0x40_1000, 6, 0xc0de, Some(DP_OK), 0));
-        assert_eq!(rd_bytes(&uc, args[0], 16), GUID_TCPIP);
+        assert_eq!(rd_bytes(&uc, args[0], 16), rl_host::dplay::GUID_TCPIP);
         assert!(rd_cstr(&uc, args[1]).contains("TCP/IP"));
     }
 
