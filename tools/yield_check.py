@@ -35,10 +35,8 @@ KNOWN_REACHES = {
 }
 
 # Functions whose indirect (vtable) call reaches a yielding DPLAYX callback. Treated as yield roots.
-VTABLE_YIELDS = {
-    "0x46ca5e": "enum_sessions calls IDirectPlay::EnumSessions through the COM vtable",
-    "0x46cc70": "create_local_player calls IDirectPlay::EnumPlayers through the COM vtable",
-}
+# 0x46ca5e and 0x46cc70 left it in P-YIELD B4: they call rl_game::multiplayer::dplay_calls.
+VTABLE_YIELDS = {}
 
 NATIVE = {"ported", "verified"}
 

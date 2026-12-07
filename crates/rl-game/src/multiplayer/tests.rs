@@ -86,9 +86,29 @@ mod directplay {
     const VTABLE: u32 = 0x60_1000;
     const METHODS: u32 = 0x70_0000;
 
+    /// The enumerations: `sessions` sessions, session `n` (id `[n; 16]`) with `n + 2` players,
+    /// and 3 players in our own session.
+    struct Lists {
+        sessions: u8,
+    }
+
+    impl rl_host::dplay::Service for Lists {
+        fn providers(&mut self) -> Vec<rl_host::dplay::Provider> {
+            Vec::new()
+        }
+        fn enum_sessions(&mut self, _app: [u8; 16]) -> Vec<rl_host::dplay::SessionInfo> {
+            (1..=self.sessions).map(|n| rl_host::dplay::SessionInfo { guid: [n; 16], ..Default::default() }).collect()
+        }
+        fn enum_players(&mut self, session: Option<&[u8; 16]>) -> Vec<(u32, String)> {
+            let n = session.map_or(3, |g| g[0] as u32 + 2);
+            (0..n).map(|i| (i, format!("p{i}"))).collect()
+        }
+    }
+
     /// A flat backend with a fake DirectPlay object: every method call is recorded (slot and
-    /// stack) and answered by `result`; `EnumSessions` leaves 2 sessions and `EnumPlayers` 3
-    /// players, as the guest callbacks would.
+    /// stack) and answered by `result`. The enumeration callbacks (called by
+    /// [`dplay_calls`](super::super::dplay_calls), recorded by address) count the sessions and
+    /// players as the guest callbacks do.
     struct Guest {
         flat: FlatBackend,
         calls: Vec<(u32, Vec<u32>)>,
@@ -97,7 +117,12 @@ mod directplay {
 
     impl Guest {
         fn new(result: u32) -> Guest {
+            Guest::with_sessions(result, 2)
+        }
+
+        fn with_sessions(result: u32, sessions: u8) -> Guest {
             let mut flat = FlatBackend::default();
+            flat.dplay = Some(Box::new(Lists { sessions }));
             flat.wr32(OBJECT, VTABLE);
             for slot in (0..0x90).step_by(4) {
                 flat.wr32(VTABLE + slot, METHODS + slot);
@@ -127,13 +152,14 @@ mod directplay {
             None
         }
         fn call_guest(&mut self, addr: u32, regs: &mut Regs, stack: &[u32]) -> Result<(), String> {
-            let slot = addr - METHODS;
-            self.calls.push((slot, stack.to_vec()));
-            match slot {
-                0x34 => self.flat.wr32(SESSION_COUNT.addr, 2),
-                0x30 => self.flat.wr32(SESSION_PLAYERS.addr, 3),
+            let bump = |flat: &mut FlatBackend, at: u32| flat.wr32(at, flat.rd32(at) + 1);
+            match addr {
+                SESSION_CALLBACK if stack[0] != 0 => bump(&mut self.flat, SESSION_COUNT.addr),
+                PLAYER_CALLBACK | REMOTE_PLAYER_CALLBACK => bump(&mut self.flat, SESSION_PLAYERS.addr),
                 _ => {}
             }
+            let slot = if addr >= METHODS { addr - METHODS } else { addr };
+            self.calls.push((slot, stack.to_vec()));
             regs.eax = self.result;
             Ok(())
         }
@@ -148,24 +174,31 @@ mod directplay {
     #[test]
     fn enumerating_counts_the_players_of_each_session() {
         let mut g = Guest::new(0);
+        // The session ids the session callback would have stored.
+        g.flat.wr_bytes(SESSION_GUIDS, &[1; 16]);
+        g.flat.wr_bytes(SESSION_GUIDS + 0x10, &[2; 16]);
         let mut ctx = Ctx::new(&mut g, rl_mem::STACK_TOP - 0x1000);
         enum_sessions(&mut ctx, 0x50_0000, 0x50_f000);
         assert_eq!(ctx.rd32(0x50_f000), 2);
-        assert_eq!((ctx.rd32(0x50_0000 + 0x80), ctx.rd32(0x50_0000 + SESSION_RECORD + 0x80)), (3, 3));
+        assert_eq!((ctx.rd32(0x50_0000 + 0x80), ctx.rd32(0x50_0000 + SESSION_RECORD + 0x80)), (3, 4));
         let slots: Vec<u32> = g.calls.iter().map(|c| c.0).collect();
-        assert_eq!(slots, [0x34, 0x30, 0x30]);
-        // The second session is enumerated with its own id and record.
-        assert_eq!(g.calls[2].1[1], SESSION_GUIDS + 0x10);
-        assert_eq!(g.calls[2].1[3], 0x50_0000 + SESSION_RECORD + 0x88);
+        let (s, p) = (SESSION_CALLBACK, PLAYER_CALLBACK);
+        assert_eq!(slots, [s, s, s, p, p, p, p, p, p, p]);
+        // The sessions go to `dest`; the last call is the timed-out one.
+        assert_eq!((g.calls[0].1[3], g.calls[2].1[0], g.calls[2].1[2]), (0x50_0000, 0, 1));
+        // The second session's players go to its own record.
+        assert_eq!(g.calls[3].1[4], 0x50_0000 + 0x88);
+        assert_eq!(g.calls[6].1[4], 0x50_0000 + SESSION_RECORD + 0x88);
     }
 
     #[test]
-    fn a_failing_enumeration_leaves_the_count_alone() {
-        let mut g = Guest::new(0x8877_0001);
+    fn no_session_found_stores_a_zero_count() {
+        let mut g = Guest::with_sessions(0, 0);
         let mut ctx = Ctx::new(&mut g, rl_mem::STACK_TOP - 0x1000);
+        ctx.wr32(0x50_f000, 0xffff_ffff);
         enum_sessions(&mut ctx, 0x50_0000, 0x50_f000);
         assert_eq!(ctx.rd32(0x50_f000), 0);
-        assert_eq!(g.calls.len(), 1);
+        assert_eq!(g.calls.len(), 1, "only the timed-out callback");
     }
 
     #[test]
@@ -286,9 +319,10 @@ mod directplay {
         ctx.rd_bytes(SESSION_BLOCK, &mut name);
         assert_eq!(&name, b"Room\0");
         assert_eq!(create_local_player(&mut ctx, 0x50_1000), 0);
-        assert_eq!(LOCAL_CREATED.get(&ctx), 1);
+        assert_eq!((LOCAL_CREATED.get(&ctx), SESSION_PLAYERS.get(&ctx)), (1, 3));
         let slots: Vec<u32> = g.calls.iter().map(|c| c.0).collect();
-        assert_eq!(slots, [0x60, 0x18, 0x58, 0x30]);
+        let r = REMOTE_PLAYER_CALLBACK;
+        assert_eq!(slots, [0x60, 0x18, 0x58, r, r, r]);
         let mut g = Guest::new(0x8877_0005);
         let mut ctx = Ctx::new(&mut g, rl_mem::STACK_TOP - 0x1000);
         assert_eq!(join(&mut ctx, 0x50_0000, 0), 0x8877_0005);

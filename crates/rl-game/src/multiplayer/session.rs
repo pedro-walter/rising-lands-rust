@@ -52,8 +52,8 @@ pub fn join(ctx: &mut Ctx, table: u32, index: u32) -> u32 {
 /// entry of [`REMOTE_HANDLES`] and [`REMOTE_IDS`]'s handle, and the name goes to the first slot
 /// of [`REMOTE_NAMES`]. Then the session description is read back (`GetSessionDesc`, +0x58) to
 /// get the number of players in [`REMOTE_COUNT`] and the instance id, and the players are listed
-/// (`EnumPlayers`, +0x30, callback [`REMOTE_PLAYER_CALLBACK`]) before [`LOCAL_CREATED`] is set.
-/// The first failing call's error code is answered, else 0.
+/// (`EnumPlayers`, +0x30, callback [`REMOTE_PLAYER_CALLBACK`], through
+/// [`dplay_calls`](super::dplay_calls)) before [`LOCAL_CREATED`] is set. The first failing call's error code is answered, else 0.
 #[port(0x46cc70, abi = "eax=name:u32 -> eax", check = 0xc11b_a7a5)]
 pub fn create_local_player(ctx: &mut Ctx, name: u32) -> u32 {
     // The frame: 5 saved registers and 0xec bytes of locals.
@@ -87,8 +87,7 @@ pub fn create_local_player(ctx: &mut Ctx, name: u32) -> u32 {
         REMOTE_COUNT.set(ctx, players);
         copy_guid(ctx, esp + 8, OWN_SESSION_GUID);
         SESSION_PLAYERS.set(ctx, 0);
-        let object = DPLAY_OBJECT.get(ctx);
-        let r = com(ctx, object, 0x30, &[OWN_SESSION_GUID, REMOTE_PLAYER_CALLBACK, 0, 0]);
+        let r = super::dplay_calls::enum_players(ctx, OWN_SESSION_GUID, REMOTE_PLAYER_CALLBACK, 0, 0);
         if r != 0 {
             return r;
         }

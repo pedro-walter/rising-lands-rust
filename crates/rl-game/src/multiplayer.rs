@@ -226,10 +226,10 @@ pub fn draw_lobby_names(ctx: &mut Ctx) {
 /// `dest`); when that worked, each session found has its players enumerated (+0x30, flags 0x80,
 /// callback [`PLAYER_CALLBACK`], context the record of 0x1a8 bytes from `dest + 0x88`) and the
 /// player count the callback left stored at record +0x80 of `dest`. Stops at the first failing
-/// call, leaving `out` alone.
+/// call, leaving `out` alone. Both enumerations go through [`dplay_calls`] (the callbacks run
+/// without leaving the native call), as the stubs answer them.
 #[port(0x46ca5e, abi = "eax=dest:u32, edx=out:u32", check = 0x77cb_673e, clobbers = "eax, edx, eflags")]
 pub fn enum_sessions(ctx: &mut Ctx, dest: u32, out: u32) {
-    let object = DPLAY_OBJECT.get(ctx);
     let failed = ctx.with_stack(0x54, |ctx, esp| {
         crate::crt::string::memset(ctx, esp, 0, 0x50);
         ctx.wr32(esp, 0x50);
@@ -238,7 +238,7 @@ pub fn enum_sessions(ctx: &mut Ctx, dest: u32, out: u32) {
             ctx.wr32(esp + 0x18 + i * 4, v);
         }
         SESSION_COUNT.set(ctx, 0);
-        crate::video::com(ctx, object, 0x34, &[esp, 0, SESSION_CALLBACK, dest, 1]) != 0
+        dplay_calls::enum_sessions(ctx, esp, SESSION_CALLBACK, dest) != 0
     });
     if failed {
         return;
@@ -251,9 +251,8 @@ pub fn enum_sessions(ctx: &mut Ctx, dest: u32, out: u32) {
             return;
         }
         SESSION_PLAYERS.set(ctx, 0);
-        let object = DPLAY_OBJECT.get(ctx);
         let context = record.wrapping_add(0x88);
-        if crate::video::com(ctx, object, 0x30, &[guid, PLAYER_CALLBACK, context, 0x80]) != 0 {
+        if dplay_calls::enum_players(ctx, guid, PLAYER_CALLBACK, context, 0x80) != 0 {
             return;
         }
         let players = SESSION_PLAYERS.get(ctx);

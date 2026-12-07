@@ -697,14 +697,13 @@ mod tests {
     }
 
     /// Acceptance test for the DirectPlay callbacks (`docs/HYBRID.md` §2). The native port of
-    /// `enum_sessions` (guest `0x46ca5e`) calls `EnumSessions` through `video::com`, `Ctx::call`
-    /// and `call_guest` into the COM stub, which yields `Action::Call` to run the guest session
-    /// callback. Asserted: the port completes with no nested failure (no `Yielded`), the guest
-    /// callback ran (here a stub at `SESSION_CALLBACK` answering FALSE) and the session count (0:
-    /// no session is found on a private port, so only the DPESC_TIMEDOUT callback is made) is
-    /// stored at `out`. Today the nested call reports `Yielded` and the test fails.
+    /// `enum_sessions` (guest `0x46ca5e`) enumerates through `multiplayer::dplay_calls`, which
+    /// calls the guest session callback with `Ctx::call` instead of going through the COM stub
+    /// (that yields `Action::Call`, fatal in a nested call). Asserted: the port completes with no
+    /// nested failure (no `Yielded`), the guest callback ran (here a stub at `SESSION_CALLBACK`
+    /// answering FALSE) and the session count (0: no session is found on a private port, so only
+    /// the DPESC_TIMEDOUT callback is made) is stored at `out`.
     #[test]
-    #[ignore = "P-YIELD B4: enabled when DirectPlay callbacks run in the host service"]
     fn native_enum_sessions_runs_the_guest_callback_without_yielding() {
         use rl_game::layout::multiplayer::{DPLAY_OBJECT, SESSION_CALLBACK};
         const DEST: u32 = 0x404000;
