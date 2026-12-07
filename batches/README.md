@@ -17,10 +17,12 @@ How to publish depends on how many agents are working:
 |---|---|---|
 | claim | push to `master` | push on branch `batch/<id>` |
 | finish | set `status: done`, fast-forward `master` to your work (rebase first if it moved), push; no PR | set `status: review`, open a PR; the merge sets `status: done` |
-| CI | `gh run watch` on the `master` push, fix until green | `gh pr checks --watch`, fix until green |
+| CI | `tools/ci-local.sh` green before the done push; GitHub CI not awaited | `gh pr checks --watch`, fix until green |
 
-No force pushes. A single-agent batch counts as `done` only with CI green: if it cannot be made to pass,
-set `blocked`.
+No force pushes. A single-agent batch counts as `done` once `tools/ci-local.sh` passes (the Linux x86_64
+jobs of `ci.yml`); if it cannot be made to pass, set `blocked`. GitHub CI need not be green for every batch
+(owner, 2026-12-07): it also covers Windows, macOS and ARM, and whoever finds a master run red fixes that
+before marking the next batch done.
 
 Statuses: `open`, `claimed`, `review`, `done`, `blocked` (say why in Result).
 
