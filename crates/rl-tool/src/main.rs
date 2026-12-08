@@ -33,11 +33,12 @@ usage:
                                          first divergent frame and changed bytes; --bisect: halve
                                          the ports to find the one that diverges
   rl-tool validate [--dir DIR] [--clobber-ok REG,...] [-v] [--no-difftest] [--no-replay]
-                  [--no-twice] [NAME...|all]
+                  [--no-twice] [--esp-trace] [NAME...|all]
                                          the batch checks at once: difftest of every port,
                                          replay --native all and replay --native none --twice
                                          of the scenarios, on one pool of -j threads; runs are
-                                         tagged all, none-run0 and none-run1 in --work
+                                         tagged all, none-run0 and none-run1 in --work;
+                                         --esp-trace: RL_ESP_TRACE=1 for all and none-run0
   rl-tool coverage [--native SEL] [NAME...|all]
                                          guest basic blocks run per game function (default SEL none)
   rl-tool slice [--callers] [--asm-only] [--full] [--local DIR] ADDR|NAME...
@@ -259,6 +260,7 @@ fn parse_validate(a: &[String]) -> Res<validate::ValidateArgs> {
         run_difftest: true,
         run_replay: true,
         run_twice: true,
+        esp_trace: false,
     };
     let mut i = 0;
     while i < a.len() {
@@ -274,6 +276,7 @@ fn parse_validate(a: &[String]) -> Res<validate::ValidateArgs> {
             "--no-difftest" => v.run_difftest = false,
             "--no-replay" => v.run_replay = false,
             "--no-twice" => v.run_twice = false,
+            "--esp-trace" => v.esp_trace = true,
             f if f.starts_with('-') => return Err(format!("unknown option `{f}`").into()),
             n => v.which.push(Path::new(n).file_stem().and_then(|s| s.to_str()).unwrap_or(n).to_string()),
         }
@@ -579,6 +582,29 @@ mod tests {
         let d = parse_difftest(&args(&["--dir", "x", "--clobber-ok", "eax,ebx", "-v", "-j", "3", "0x4704dc"])).unwrap();
         assert!(d.verbose && d.opts.clobber_ok.len() == 2 && d.ports == ["0x4704dc"] && d.jobs == 3);
         assert!(parse_difftest(&args(&[])).unwrap().jobs >= 1);
+        let v = parse_validate(&args(&[
+            "--scenarios",
+            "sc",
+            "--work",
+            "w",
+            "-j",
+            "5",
+            "--dir",
+            "fx",
+            "--clobber-ok",
+            "edx",
+            "-v",
+            "--no-difftest",
+            "--no-replay",
+            "--no-twice",
+            "--esp-trace",
+            "dir/m01.rec",
+        ]))
+        .unwrap();
+        assert_eq!((v.opts.jobs, v.opts.work.to_str(), v.difftest.dir.to_str()), (5, Some("w"), Some("fx")));
+        assert!(v.difftest.verbose && v.difftest.opts.clobber_ok == ["edx"] && v.which == ["m01"]);
+        assert!(!v.run_difftest && !v.run_replay && !v.run_twice && v.esp_trace);
+        assert!(parse_validate(&args(&["--wat"])).is_err());
     }
 
     #[test]

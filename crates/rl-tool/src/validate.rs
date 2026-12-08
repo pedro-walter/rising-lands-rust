@@ -7,8 +7,9 @@
 //!
 //! The runs of one scenario share `<work>/<scenario>/`, under their own tags: `all` (every port
 //! on) and `none-run0`, `none-run1` (every port off), so `user-all/esp_trace.txt` and
-//! `user-none-run0/esp_trace.txt` are the pair `tools/esp_trace_diff.py` compares when
-//! `RL_ESP_TRACE=1` is set.
+//! `user-none-run0/esp_trace.txt` are the pair `tools/esp_trace_diff.py` compares with
+//! `--esp-trace`, which turns the trace on for those two runs only (the environment's
+//! `RL_ESP_TRACE` is ignored: it makes a `none` run about five times slower).
 
 use crate::Res;
 use crate::difftest::{Budget, DifftestArgs, FixtureResult, Plan, difftest_fixture};
@@ -25,6 +26,8 @@ pub struct ValidateArgs {
     pub run_difftest: bool,
     pub run_replay: bool,
     pub run_twice: bool,
+    /// `RL_ESP_TRACE=1` for the runs `all` and `none-run0` (the environment's is ignored).
+    pub esp_trace: bool,
 }
 
 /// The checks, in output order.
@@ -66,14 +69,27 @@ pub fn cmd_validate(a: &ValidateArgs) -> Res<bool> {
     let start = Instant::now();
     // Game runs first, longest first; fixtures after them, largest first.
     let cost = |it: &Item| match it {
-        Item::Run(_, n, _, _) => (1 << 62) + scenario_cost(o, n),
+        // Relative to a `none` run: every port on about twice as long (a hook per call), a
+        // `none` run with the ESP trace about five times.
+        Item::Run(_, n, native, tag) => {
+            let k = match (*native, a.esp_trace && *tag == "none-run0") {
+                ("all", _) => 2,
+                (_, true) => 5,
+                _ => 1,
+            };
+            (1 << 62) + scenario_cost(o, n) * k
+        }
         Item::Fixture(_, _, size) => *size,
     };
     let results = par_map_costly_first(&items, o.jobs, cost, |it| {
         let r = match it {
             Item::Run(_, n, native, tag) => {
                 let rec = o.scenarios.join(format!("{n}.rec"));
-                Outcome::Run(replay_run(o, n, &rec, native, tag, &[]).map_err(|e| format!("{n}: {e}")))
+                // The trace makes a `none` run ~5x slower (a hook per port): only the pair the
+                // ESP check compares gets it.
+                let esp = a.esp_trace && *tag != "none-run1";
+                let env = [("RL_ESP_TRACE".to_string(), if esp { "1" } else { "0" }.to_string())];
+                Outcome::Run(replay_run(o, n, &rec, native, tag, &env).map_err(|e| format!("{n}: {e}")))
             }
             Item::Fixture(p, f, size) => {
                 Outcome::Fixture(budget.with(*size, || difftest_fixture(p, f, &a.difftest.opts)))

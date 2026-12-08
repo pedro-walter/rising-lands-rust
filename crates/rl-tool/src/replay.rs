@@ -861,6 +861,7 @@ mod tests {
             run_difftest,
             run_replay: true,
             run_twice: true,
+            esp_trace: run_difftest,
         };
         assert!(crate::validate::cmd_validate(&v(true)).unwrap());
         assert!(o.work.join("s1/user-none-run1").is_dir() && o.work.join("s1/user-all").is_dir());
