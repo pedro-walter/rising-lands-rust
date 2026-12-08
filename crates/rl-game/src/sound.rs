@@ -36,6 +36,11 @@ fn used_addr(i: i32) -> u32 {
 /// master volume, shifted down 20 bits, looked up in [`VOLUME_DB`].
 #[port(0x489dac, abi = "eax=ch:u32 -> eax", check = 0x3433_c568, clobbers = "eflags")]
 pub fn volume_db(ctx: &mut Ctx, ch: u32) -> u32 {
+    volume_db_inline(ctx, ch)
+}
+
+/// The code of [`volume_db`], for the callers that make it inline (no call).
+fn volume_db_inline(ctx: &mut Ctx, ch: u32) -> u32 {
     let ch = Channel::from_addr(ch);
     let mut scale = ctx.rd8(ch.scale(ctx).wrapping_add(0xd)) as u32;
     if scale == 0 {
@@ -52,7 +57,8 @@ pub fn volume_db(ctx: &mut Ctx, ch: u32) -> u32 {
 /// Guest `0x48a517`: when a volume changed ([`VOLUMES_DIRTY`] or [`MASTER_DIRTY`]), sends
 /// `SetVolume` to each fixed channel in use whose index is not -1 and whose buffer exists, if
 /// its own volume changed or the master did; then to the music channel when it plays and the
-/// master changed. Clears both flags.
+/// master changed. Clears both flags. The volume lookup ([`volume_db`]) is inline, as in the
+/// original.
 #[port(0x48a517, abi = "", check = 0x03b3_642c, clobbers = "eax, eflags")]
 pub fn update_volumes(ctx: &mut Ctx) {
     if VOLUMES_DIRTY.get(ctx) != 0 || MASTER_DIRTY.get(ctx) != 0 {
@@ -68,13 +74,13 @@ pub fn update_volumes(ctx: &mut Ctx) {
             if ch.volume_dirty(ctx) != 1 && MASTER_DIRTY.get(ctx) == 0 {
                 continue;
             }
-            let v = volume_db(ctx, ch.addr);
+            let v = volume_db_inline(ctx, ch.addr);
             let buf = ctx.rd32(ch.holder(ctx));
             com(ctx, buf, SLOT_SET_VOLUME, &[v]);
             ch.set_volume_dirty(ctx, 0);
         }
         if MUSIC_ON.get(ctx) != 0 && MASTER_DIRTY.get(ctx) != 0 {
-            let v = volume_db(ctx, MUSIC_CHANNEL.addr);
+            let v = volume_db_inline(ctx, MUSIC_CHANNEL.addr);
             let buf = ctx.rd32(MUSIC_CHANNEL.holder(ctx));
             com(ctx, buf, SLOT_SET_VOLUME, &[v]);
         }
