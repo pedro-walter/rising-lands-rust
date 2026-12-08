@@ -30,6 +30,11 @@ fn head_addr(clan: u32, kind: u32) -> u32 {
 /// Guest `0x482939`: puts unit `slot` at the front of squad `squad`; 0, or [`ERR_NO_SQUAD`].
 #[port(0x482939, abi = "eax=squad:u32, edx=slot:u16 -> eax", check = 0x8730_4212, clobbers = "edx, eflags")]
 pub fn add_unit(ctx: &mut Ctx, squad: u32, slot: u16) -> u32 {
+    add_unit_inline(ctx, squad, slot)
+}
+
+/// The code of [`add_unit`], for the callers that make it inline (no call).
+fn add_unit_inline(ctx: &mut Ctx, squad: u32, slot: u16) -> u32 {
     let u = unit_rec(ctx, slot);
     let a = squad_addr(squad);
     if a == 0 {
@@ -129,6 +134,11 @@ pub fn find_kind(ctx: &mut Ctx, clan: u32, kind: u32) -> u32 {
 /// [`SQUAD_WALK_UNIT`]); its first unit, or 0xffff.
 #[port(0x4837f0, abi = "eax=squad:u32 -> eax", check = 0x22be_2ce2, clobbers = "eflags")]
 pub fn first_unit(ctx: &mut Ctx, squad: u32) -> u32 {
+    first_unit_inline(ctx, squad)
+}
+
+/// The code of [`first_unit`], for the callers that make it inline (no call).
+fn first_unit_inline(ctx: &mut Ctx, squad: u32) -> u32 {
     let a = squad_addr(squad);
     SQUAD_WALK_REC.set(ctx, a);
     if a == 0 {
@@ -151,6 +161,11 @@ pub fn next_unit(ctx: &mut Ctx) -> u32 {
 /// Guest `0x483867`: the first squad of kind `kind` of `clan` ([`SQUAD_HEADS`]), -1 for none.
 #[port(0x483867, abi = "eax=clan:u32, edx=kind:u32 -> eax", check = 0x00db_864a, clobbers = "edx, eflags")]
 pub fn head(ctx: &mut Ctx, clan: u32, kind: u32) -> i32 {
+    head_inline(ctx, clan, kind)
+}
+
+/// The code of [`head`], for the callers that make it inline (no call).
+pub(crate) fn head_inline(ctx: &Ctx, clan: u32, kind: u32) -> i32 {
     ctx.rd32(head_addr(clan, kind)) as i32
 }
 
@@ -322,7 +337,7 @@ pub fn join_kind_squad(ctx: &mut Ctx, slot: u32, fallback: u32) -> u32 {
     while cur != -1 {
         let s = Squad::from_addr(squad_addr(cur as u32));
         if s.b1a(ctx) == kind {
-            add_unit(ctx, cur as u32, slot as u16);
+            add_unit_inline(ctx, cur as u32, slot as u16);
             let task = s.d8(ctx);
             if task != -1 {
                 super::tasks::reset(ctx, task as u32, 1);
@@ -339,14 +354,15 @@ pub fn join_kind_squad(ctx: &mut Ctx, slot: u32, fallback: u32) -> u32 {
         prev = cur;
         cur = s.d4(ctx);
     }
-    add_unit(ctx, fallback, slot as u16);
+    add_unit_inline(ctx, fallback, slot as u16);
     JOINED_FALLBACK
 }
 
 /// Guest `0x483d95`: breaks up the squads of `clan` of kinds 1-19: each squad's units are taken
 /// out one by one and added to the clan's first kind-0 squad (just dropped from the squad when
-/// there is none), then the squad is freed ([`free`]).
-#[port(0x483d95, abi = "eax=clan:u32", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+/// there is none), then the squad is freed ([`free`]). [`first_unit`] and [`add_unit`] are
+/// inline, as in the original.
+#[port(0x483d95, frame = 0x3c, abi = "eax=clan:u32", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn disband(ctx: &mut Ctx, clan: u32) {
     for kind in 1..20 {
         loop {
@@ -357,14 +373,14 @@ pub fn disband(ctx: &mut Ctx, clan: u32) {
             let at = squad_addr(squad as u32);
             if at != 0 {
                 while Squad::from_addr(at).units(ctx) != 0 {
-                    let unit = first_unit(ctx, squad as u32);
+                    let unit = first_unit_inline(ctx, squad as u32);
                     if unit == 0xffff {
                         break;
                     }
                     remove_unit(ctx, squad as u32, unit as u16);
                     let target = ctx.rd32(head_addr(clan, 0)) as i32;
                     if target != -1 {
-                        add_unit(ctx, target as u32, unit as u16);
+                        add_unit_inline(ctx, target as u32, unit as u16);
                     }
                 }
             }

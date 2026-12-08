@@ -304,10 +304,10 @@ pub fn nearest_building(ctx: &mut Ctx, slot: u16) -> u32 {
     found
 }
 
-/// The squad `squads::head(owner, kind)` of unit `slot`'s owner.
+/// The squad `squads::head(owner, kind)` of unit `slot`'s owner (inline, as in the original).
 fn owner_head(ctx: &mut Ctx, slot: u32, kind: u32) -> i32 {
     let owner = ctx.rd8(unit_rec(ctx, slot)) as u32;
-    squads::head(ctx, owner, kind)
+    squads::head_inline(ctx, owner, kind)
 }
 
 /// Puts unit `slot` at the front of the squad `head` (the one it had been taken out of is not
@@ -398,7 +398,7 @@ pub fn unit_event(ctx: &mut Ctx, slot: u16, event: u8, arg: u16) {
                 let u = unit_rec(ctx, s);
                 (ctx.rd8(u) as u32, ctx.rd8(u.wrapping_add(1)) as u32)
             };
-            let mut p = squads::head(ctx, owner, 20);
+            let mut p = squads::head_inline(ctx, owner, 20);
             while p != -1 {
                 let q = (p as u32).wrapping_shl(5).wrapping_add(Squad::BASE);
                 if ctx.rd8(q.wrapping_add(0x1a)) as u32 == ty {
