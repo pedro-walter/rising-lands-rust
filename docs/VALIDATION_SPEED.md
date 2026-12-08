@@ -100,7 +100,7 @@ every scenario that runs it diverge (at frame 308).
 | 2. ESP trace only on request | `none` + ESP trace 129 s (was 500 s) | unchanged (trace off) | `e0da6b1` |
 | 3. Cheaper state hash, read in place | `all` 128 s, `none` 88 s | 394 s (97 CPU-min) | `0933e3f` |
 | 4. `validate --ports`, runs stop at the first divergence | a broken port: 11 s instead of minutes | 394 s when all pass (same work) | `6b40694` |
-| 5. Shorter scenarios, same coverage | longest now `m04-trade` 134 s (`all`, 8 at once) | **358 s (88 CPU-min)** | `speed: scenarios` |
+| 5. Shorter scenarios, same coverage | longest now `m04-trade` 134 s (`all`, 8 at once) | **358 s (88 CPU-min)** | `7f5b9db` |
 
 **1. Fewer hook walks.** Unicorn is vendored in `vendor/unicorn-engine-sys` (x86 target only, so
 the copy is 7 MB) with one patch, described in its `README.rising-lands.md`: when exactly one live
