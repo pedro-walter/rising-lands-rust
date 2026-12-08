@@ -11,7 +11,8 @@
 //! * `RL_RECORD=file` writes the input events (window messages, key and cursor state, game speed,
 //!   edge-scroll switch, debug console commands), the RNG seed at start and the size and hash of
 //!   every file the game opens. `RL_REPLAY=file` feeds such a file back and ends the run at its
-//!   last frame. `RL_HASHES=file` writes one state hash per frame; `RL_STATE_DUMP=frame:file[,..]`
+//!   last frame. `RL_HASHES=file` writes one state hash per frame (`RL_EXPECT_HASHES=file` ends
+//!   the run after the first frame whose hash differs from that file's); `RL_STATE_DUMP=frame:file[,..]`
 //!   writes the hashed bytes at the end of those frames (local data: never commit it).
 //! * The hash covers the writable sections of the image (`.data`, `.bss`) and every live guest heap
 //!   block except DirectDraw surfaces and DirectSound buffers (host-owned, and large). The stack
@@ -143,6 +144,8 @@ pub struct Config {
     pub record: Option<PathBuf>,
     pub replay: Option<PathBuf>,
     pub hashes: Option<PathBuf>,
+    /// `RL_EXPECT_HASHES`: the run stops after the first frame whose hash differs from this file's.
+    pub expect: Option<PathBuf>,
     pub dumps: Vec<(u64, PathBuf)>,
     pub heap: bool,
     pub fps: f64,
@@ -167,6 +170,7 @@ impl Config {
             record: p("RL_RECORD"),
             replay: p("RL_REPLAY"),
             hashes: p("RL_HASHES"),
+            expect: p("RL_EXPECT_HASHES"),
             dumps,
             heap: std::env::var("RL_HASH").map_or(true, |v| v != "image"),
             fps: std::env::var("RL_FPS").ok().and_then(|v| v.parse().ok()).filter(|f: &f64| *f > 0.0).unwrap_or(30.0),
@@ -210,6 +214,8 @@ pub struct Lockstep {
     /// The replay reached its end; the frontend should stop.
     pub finished: bool,
     hashes: Option<BufWriter<std::fs::File>>,
+    /// Hashes to stop at the first divergence from (`Config::expect`).
+    expect: Option<Vec<u64>>,
     dumps: Vec<(u64, PathBuf)>,
     heap: bool,
     /// Writable image sections: `[start, end)`.
@@ -218,6 +224,15 @@ pub struct Lockstep {
     pub warnings: Vec<String>,
     /// The replayed recording ran with `--skip-intro` (`None`: not replaying).
     pub replay_skip_movies: Option<bool>,
+}
+
+/// A hashes file: one hex hash per line.
+fn read_expected(p: &Path) -> Result<Vec<u64>, String> {
+    let t = std::fs::read_to_string(p).map_err(|e| format!("RL_EXPECT_HASHES: {}: {e}", p.display()))?;
+    t.lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| u64::from_str_radix(l.trim(), 16).map_err(|_| format!("RL_EXPECT_HASHES: bad hash `{l}`")))
+        .collect()
 }
 
 fn create(p: &Path) -> Result<BufWriter<std::fs::File>, String> {
@@ -253,6 +268,7 @@ impl Lockstep {
             expect_files: rec.as_ref().map(|r| r.files.iter().cloned().collect()).unwrap_or_default(),
             finished: false,
             hashes: cfg.hashes.as_deref().map(create).transpose()?,
+            expect: cfg.expect.as_deref().map(read_expected).transpose()?,
             dumps: cfg.dumps.clone(),
             heap: cfg.heap,
             image,
@@ -572,7 +588,7 @@ pub fn end_frame(uc: &mut Uc) {
     ls.clock_us += ls.frame_us / uc.get_data().speed.max(0.01);
     let frame = ls.frame;
     let want_dump: Vec<PathBuf> = ls.dumps.iter().filter(|d| d.0 == frame).map(|d| d.1.clone()).collect();
-    let hashing = ls.hashes.is_some();
+    let hashing = ls.hashes.is_some() || ls.expect.is_some();
     uc.get_data_mut().lockstep = Some(ls);
     let h = hashing.then(|| state_hash(uc));
     for p in want_dump {
@@ -589,6 +605,13 @@ pub fn end_frame(uc: &mut Uc) {
     }
     if ls.end.is_some_and(|e| frame >= e) {
         ls.finished = true;
+    }
+    if let (Some(want), Some(h)) = (&ls.expect, h)
+        && want.get(frame as usize - 1) != Some(&h)
+    {
+        ls.warnings.push(format!("frame {frame}: state hash differs from RL_EXPECT_HASHES, stopping"));
+        ls.finished = true;
+        ls.expect = None;
     }
 }
 
@@ -721,6 +744,26 @@ mod tests {
         let c = std::fs::read_to_string(dir.join("c.hashes")).unwrap();
         let first = hashes.lines().zip(c.lines()).position(|(a, b)| a != b);
         assert!(first.is_some());
+
+        // Expecting the first run's hashes: the same input never stops, other input stops at the
+        // first frame that differs.
+        let exp = |hashes: &str| Config {
+            expect: p("a.hashes"),
+            hashes: p(hashes),
+            heap: true,
+            fps: 30.0,
+            ..Default::default()
+        };
+        let (_, _, m) = run(&exp("d.hashes"), &[(3, 7), (3, 5), (9, 100)]);
+        assert!(m.uc.get_data().lockstep.as_ref().unwrap().warnings.is_empty());
+        let (_, _, m) = run(&exp("e.hashes"), &[(3, 8)]);
+        let ls = m.uc.get_data().lockstep.as_ref().unwrap();
+        assert!(ls.finished);
+        assert_eq!(
+            ls.warnings,
+            [format!("frame {}: state hash differs from RL_EXPECT_HASHES, stopping", first.unwrap() + 1)]
+        );
+        drop(m);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

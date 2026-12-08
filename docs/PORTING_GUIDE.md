@@ -141,14 +141,19 @@ one-line `notes` in your own words (replace the v0 snippet). Name every global y
    `unverified: <why>`. Reviewers treat those as debt.
 3. **Lockstep**: `target/release/rl-tool replay all` (every port on) must match every scenario's recorded
    state hashes. On a divergence `rl-tool replay --bisect NAME` names the port and the bytes.
-   While iterating, replay only the scenarios that reach your ports and stop at the first divergence.
-   The final check is one command: `target/release/rl-tool validate all` runs the difftest
-   of every port, `replay all` and `replay --native none --twice all` on one pool of threads (about
-   7.5 min on 16 cores) and prints a pass/FAIL line per check. Build the whole workspace first
+   While iterating, use the quick check: `target/release/rl-tool validate --ports 0x46769d,0x4678f2`
+   runs the difftest of those ports, then `replay --native all` of only the scenarios whose coverage
+   runs one of them (`local/replay/<scenario>/coverage.csv`; run `rl-tool coverage all` once, and
+   again after scenarios change), and stops at the first failure. Every replay stops at its first
+   divergent frame, so a broken port shows up in seconds.
+   The final check is still mandatory before the batch is done, and is one command:
+   `target/release/rl-tool validate all` runs the difftest of every port, `replay all` and
+   `replay --native none --twice all` on one pool of threads (about 6.5 min on 16 threads) and prints
+   a pass/FAIL line per check. Build the whole workspace first
    (`cargo build --release`): the replays run `target/release/rising-lands`, not only `rl-tool`.
-   Stack frames: `rl-tool validate --esp-trace --no-difftest SCENARIO...` with only the scenarios that
-   reach your ports (the trace makes a `--native none` run about five times slower, so tracing every
-   scenario doubles `validate`), then `tools/esp_trace_diff.py` on `user-none-run0/esp_trace.txt` and
+   Stack frames: `rl-tool validate --esp-trace --no-difftest SCENARIO...` with the scenarios that
+   reach your ports (the trace adds about 20% to a `--native none` run; every scenario works too),
+   then `tools/esp_trace_diff.py` on `user-none-run0/esp_trace.txt` and
    `user-all/esp_trace.txt`. It must list nothing for a caller or callee in your batch; with
    `--new-pairs` it also lists calls the original never makes (a helper called directly where the
    original goes through a wrapper, a direct call for a tail `jmp`): none may involve your ports.

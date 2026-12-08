@@ -94,7 +94,8 @@ selective runs.
 | before (`6496953`) | `all` 166 s, `none` 107 s, `none` + ESP trace 500 s | 453 s (112 CPU-min) | |
 | 1. Unicorn without the hook walk | `all` 148 s, `none` 106 s, `none` + ESP trace 129 s | 431 s (108 CPU-min) | `814bf0b` |
 | 2. ESP trace only on request | `none` + ESP trace 129 s (was 500 s) | unchanged (trace off) | `e0da6b1` |
-| 3. Cheaper state hash, read in place | `all` 128 s, `none` 88 s | 394 s (97 CPU-min) | `speed: hash` |
+| 3. Cheaper state hash, read in place | `all` 128 s, `none` 88 s | 394 s (97 CPU-min) | `0933e3f` |
+| 4. `validate --ports`, runs stop at the first divergence | 394 s when all pass (same work) | `speed: select` |
 
 **1. Fewer hook walks.** Unicorn is vendored in `vendor/unicorn-engine-sys` (x86 target only, so
 the copy is 7 MB) with one patch, described in its `README.rising-lands.md`: when exactly one live
@@ -128,11 +129,21 @@ Unicorn has no dirty-page tracking to skip unchanged pages, so instead:
 frame of the new ones, so a stale file fails at frame 1. File hashes in `.rec` (FNV-1a of each
 opened file) are unchanged.
 
+**4. Smarter selection.** `rl-tool validate --ports A,B,..` is the check to run while porting: the
+difftest of those ports only (fixtures first, they fail fastest), then `replay --native all` of only
+the scenarios whose coverage (`<work>/<scenario>/coverage.csv`, from `rl-tool coverage all`) has a
+block holding one of the ports' addresses (a scenario without a coverage file is replayed anyway,
+with a note), no `none` runs (they do not involve ports), and nothing new starts once any item has
+failed. Every game run of `validate`, quick or full, now gets `RL_EXPECT_HASHES` and stops after
+its first frame whose hash differs, so a broken port costs seconds, not the rest of the scenario.
+`docs/PORTING_GUIDE.md` §5 says to iterate with `--ports` and to finish with `validate all`.
+* `--ports 0x41cec4,0x41a65c` (two ports, two scenarios): 124 s, bound by `m04-trade`.
+* `--ports 0x40fd95` (`fog_tile_sprite`, which every scenario runs): 196 s for all 25 `all` runs.
+* The same with the fog mask broken: every scenario that ran stopped at frame 308, 11 s in total.
+Of the 964 ports, 374 are run by every scenario and 196 by none; 161 by exactly one.
+
 ## Next, by gain / effort
 
-4. **Smarter selection (big gain for a batch, low effort).** A batch only needs the difftest of its
-   own ports (already the guide's advice) and the replays whose coverage includes them
-   (`local/replay/coverage-functions.csv`); the full `validate` stays for the final check.
 5. **Split the longest scenarios.** `m01-5min`, `m05-ai-4min`, `m04-trade` bound a parallel pass
    (~170-240 s). Re-recording them as shorter pieces (or snapshot-resume, which the lockstep does
    not support yet) would cut the critical path, at the cost of new recordings.

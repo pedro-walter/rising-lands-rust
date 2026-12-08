@@ -33,12 +33,17 @@ usage:
                                          first divergent frame and changed bytes; --bisect: halve
                                          the ports to find the one that diverges
   rl-tool validate [--dir DIR] [--clobber-ok REG,...] [-v] [--no-difftest] [--no-replay]
-                  [--no-twice] [--esp-trace] [NAME...|all]
+                  [--no-twice] [--esp-trace] [--ports ADDR|NAME,...] [NAME...|all]
                                          the batch checks at once: difftest of every port,
                                          replay --native all and replay --native none --twice
                                          of the scenarios, on one pool of -j threads; runs are
-                                         tagged all, none-run0 and none-run1 in --work;
-                                         --esp-trace: RL_ESP_TRACE=1 for all and none-run0
+                                         tagged all, none-run0 and none-run1 in --work; each run
+                                         stops at its first divergent frame;
+                                         --esp-trace: RL_ESP_TRACE=1 for all and none-run0;
+                                         --ports: quick check while porting: difftest of those
+                                         ports, replay --native all of the scenarios whose
+                                         coverage (rl-tool coverage) runs them, no none runs,
+                                         stop at the first failure
   rl-tool coverage [--native SEL] [NAME...|all]
                                          guest basic blocks run per game function (default SEL none)
   rl-tool slice [--callers] [--asm-only] [--full] [--local DIR] ADDR|NAME...
@@ -261,6 +266,7 @@ fn parse_validate(a: &[String]) -> Res<validate::ValidateArgs> {
         run_replay: true,
         run_twice: true,
         esp_trace: false,
+        ports: Vec::new(),
     };
     let mut i = 0;
     while i < a.len() {
@@ -277,11 +283,13 @@ fn parse_validate(a: &[String]) -> Res<validate::ValidateArgs> {
             "--no-replay" => v.run_replay = false,
             "--no-twice" => v.run_twice = false,
             "--esp-trace" => v.esp_trace = true,
+            "--ports" => v.ports.extend(opt_value(a, &mut i)?.split(',').filter(|p| !p.is_empty()).map(str::to_string)),
             f if f.starts_with('-') => return Err(format!("unknown option `{f}`").into()),
             n => v.which.push(Path::new(n).file_stem().and_then(|s| s.to_str()).unwrap_or(n).to_string()),
         }
         i += 1;
     }
+    v.difftest.ports = v.ports.clone();
     Ok(v)
 }
 

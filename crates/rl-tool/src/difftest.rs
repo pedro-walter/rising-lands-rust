@@ -200,7 +200,7 @@ fn capture_run(a: &CaptureArgs, game: &Path, u: &Unit) -> Res {
 }
 
 /// The port named by `s`: an address or a suffix of its Rust path.
-fn find_port(s: &str) -> Option<&'static Port> {
+pub(crate) fn find_port(s: &str) -> Option<&'static Port> {
     if let Some(a) = s.strip_prefix("0x").and_then(|h| u32::from_str_radix(h, 16).ok()) {
         return rl_game::port::find(a);
     }

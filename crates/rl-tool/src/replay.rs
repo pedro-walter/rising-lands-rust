@@ -848,7 +848,7 @@ mod tests {
         assert!(cmd_replay(&o, &args("none", false, false, true), &globals).unwrap());
         assert!(!cmd_replay(&o, &args("0x4704dc", false, false, false), &globals).unwrap());
         // The three checks at once: an empty fixture directory passes, a changed hash fails.
-        let v = |run_difftest: bool| crate::validate::ValidateArgs {
+        let v = |run_difftest: bool, ports: &[&str]| crate::validate::ValidateArgs {
             opts: o.clone(),
             difftest: crate::difftest::DifftestArgs {
                 dir: d.join("no-fixtures"),
@@ -862,12 +862,24 @@ mod tests {
             run_replay: true,
             run_twice: true,
             esp_trace: run_difftest,
+            ports: ports.iter().map(|p| p.to_string()).collect(),
         };
-        assert!(crate::validate::cmd_validate(&v(true)).unwrap());
+        assert!(crate::validate::cmd_validate(&v(true, &[])).unwrap());
         assert!(o.work.join("s1/user-none-run1").is_dir() && o.work.join("s1/user-all").is_dir());
         std::fs::write(sc.join("s1.hashes"), "1\n5\n3\n").unwrap();
-        assert!(!crate::validate::cmd_validate(&v(false)).unwrap());
+        assert!(!crate::validate::cmd_validate(&v(false, &[])).unwrap());
+        // --ports: only scenarios whose coverage holds a port; none without coverage is skipped.
+        assert_eq!(crate::validate::reaches(&o, "s1", &[0x4704dc]), None);
+        assert!(!crate::validate::cmd_validate(&v(false, &["0x4704dc"])).unwrap(), "no coverage: replayed");
+        std::fs::write(o.work.join("s1/coverage.csv"), "block,size,count\n0x401000,6,3\n").unwrap();
+        assert_eq!(crate::validate::reaches(&o, "s1", &[0x401005]), Some(true));
+        assert!(crate::validate::cmd_validate(&v(false, &["0x4704dc"])).unwrap(), "not reached: not replayed");
+        std::fs::write(o.work.join("s1/coverage.csv"), "block,size,count\n0x4704d0,16,3\n").unwrap();
+        assert!(!crate::validate::cmd_validate(&v(false, &["0x4704dc"])).unwrap(), "reached: diverges");
+        assert!(crate::validate::cmd_validate(&v(true, &["0x4704dc"])).is_ok_and(|ok| !ok), "no fixtures");
         std::fs::write(sc.join("s1.hashes"), "1\n2\n3\n").unwrap();
+        assert!(crate::validate::cmd_validate(&v(false, &["0x4704dc"])).unwrap());
+        assert!(crate::validate::cmd_validate(&v(false, &["nope"])).is_err());
         std::fs::remove_file(sc.join("s1.hashes")).unwrap();
         assert!(cmd_replay(&o, &args("none", false, false, false), &globals).unwrap());
         assert!(cmd_replay(&o, &args("0x46c11a", true, false, false), &globals).unwrap());
