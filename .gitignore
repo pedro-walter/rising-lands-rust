@@ -12,3 +12,4 @@
 *.sav
 *.SAV
 .claude/
+__pycache__/
