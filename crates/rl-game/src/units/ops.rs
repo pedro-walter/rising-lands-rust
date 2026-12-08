@@ -77,8 +77,7 @@ pub fn covers_tile(ctx: &mut Ctx, slot: u16, pos: u16, mode: u8) -> u32 {
 pub fn unit_on_tile_any(ctx: &mut Ctx, pos: u16) -> u16 {
     let mut found = 0xffffu16;
     for slot in 0..0x320u16 {
-        // The state test of `is_active`, made inline (no call).
-        if matches!(ctx.rd8(rec(ctx, slot) + 2), 0 | 4) || ctx.rd8(rec(ctx, slot) + 0x72) == 0 {
+        if !active_state(ctx, slot) || ctx.rd8(rec(ctx, slot) + 0x72) == 0 {
             continue;
         }
         let mode = (ctx.rd8(rec(ctx, slot) + 0xab) != 0) as u8 + 1;
@@ -196,7 +195,7 @@ pub fn unit_on_tile(ctx: &mut Ctx, pos: u16, skip: u16, flag: u8) -> u16 {
     let mode = (flag != 0) as u8 + 1;
     let mut found = 0xffffu16;
     for slot in 0..0x320u16 {
-        if slot == skip || !is_active(ctx, slot) || ctx.rd8(rec(ctx, slot) + 0x72) == 0 {
+        if slot == skip || !active_state(ctx, slot) || ctx.rd8(rec(ctx, slot) + 0x72) == 0 {
             continue;
         }
         if covers_tile(ctx, slot, pos, mode) as u8 == 0 {
@@ -365,7 +364,7 @@ pub fn start_state_14(ctx: &mut Ctx, slot: u16, building: u16) {
 )]
 pub fn start_theft(ctx: &mut Ctx, slot: u16, building: u16, kind: u8) {
     let r = rec(ctx, slot);
-    if is_active(ctx, slot) {
+    if active_state(ctx, slot) {
         ctx.wr8(r + 2, 0x17);
         deselect_if_selected(ctx, slot);
     }
@@ -446,7 +445,7 @@ pub fn enter_building(ctx: &mut Ctx, slot: u16, building: u16) {
         0xd
     };
     ctx.wr16(r + 0xc0, building);
-    if is_active(ctx, slot) {
+    if active_state(ctx, slot) {
         ctx.wr8(r + 2, next);
         deselect_if_selected(ctx, slot);
     }
@@ -484,6 +483,11 @@ pub fn is_active_reg(ctx: &mut Ctx, slot: u16) -> u32 {
 /// Whether unit `slot` is in a state other than 0 and 4 ([`is_active_reg`]).
 pub fn is_active(ctx: &mut Ctx, slot: u16) -> bool {
     is_active_reg(ctx, slot) != 0
+}
+
+/// The state test of [`is_active`] for the callers that make it inline (no call).
+pub(crate) fn active_state(ctx: &mut Ctx, slot: u16) -> bool {
+    !matches!(ctx.rd8(rec(ctx, slot) + 2), 0 | 4)
 }
 
 /// Guest `0x444dad`: sets +0x82 (byte), +0x80 (word) and +0x84 (word, from a byte) of unit `slot`.
@@ -769,16 +773,22 @@ pub fn member_list(ctx: &mut Ctx, slot: u16) -> u32 {
 /// range-checked.
 #[port(0x4474c7, abi = "eax=clan:u8, edx=kind:u8 -> eax", check = 0x33f3_257a, clobbers = "edx, eflags")]
 pub fn group_record(ctx: &mut Ctx, clan: u8, kind: u8) -> u32 {
+    group_record_inline(ctx, clan, kind)
+}
+
+/// The code of [`group_record`], for the callers that make it inline (no call).
+pub(crate) fn group_record_inline(ctx: &mut Ctx, clan: u8, kind: u8) -> u32 {
     let row = GROUP_TABLE.get(ctx).wrapping_add(clan as u32 * 4);
     ctx.rd32(row).wrapping_add(kind as u32 * 0x68)
 }
 
-/// Guest `0x4474f3`: the group record for the owner and type of unit `slot` ([`group_record`]).
+/// Guest `0x4474f3`: the group record for the owner and type of unit `slot` ([`group_record`],
+/// inline).
 #[port(0x4474f3, abi = "eax=slot:u16 -> eax", check = 0x289e_ca9b, clobbers = "eflags")]
 pub fn group_record_of(ctx: &mut Ctx, slot: u16) -> u32 {
     let r = rec(ctx, slot);
     let (owner, kind) = (ctx.rd8(r), ctx.rd8(r + 1));
-    group_record(ctx, owner, kind)
+    group_record_inline(ctx, owner, kind)
 }
 
 #[cfg(test)]

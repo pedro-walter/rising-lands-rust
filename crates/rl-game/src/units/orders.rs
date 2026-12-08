@@ -30,6 +30,11 @@ fn queue_tile(ctx: &mut Ctx, r: u32, tile: u16) {
 /// bound for `tile` (+0x7e and +0xb2), deselecting it and clearing +0x88, +0x89 and +0x82.
 #[port(0x444ebd, frame = 0x10, abi = "eax=slot:u16, edx=tile:u16", check = 0xacd8_f3b5, clobbers = "eax, edx, eflags")]
 pub fn start_state_5(ctx: &mut Ctx, slot: u16, tile: u16) {
+    start_state_5_inline(ctx, slot, tile);
+}
+
+/// The code of [`start_state_5`], for the callers that make it inline (no call).
+fn start_state_5_inline(ctx: &mut Ctx, slot: u16, tile: u16) {
     ops::reset_to_state_2(ctx, slot);
     let r = rec(ctx, slot);
     set_tile_7e_and_deselect(ctx, slot, tile);
@@ -39,10 +44,11 @@ pub fn start_state_5(ctx: &mut Ctx, slot: u16, tile: u16) {
     ctx.wr16(r + 0xb2, tile);
 }
 
-/// Guest `0x444f48`: as [`start_state_5`], bound for the tile one row below `tile`.
-#[port(0x444f48, abi = "eax=slot:u16, edx=tile:u16", check = 0xa5d8_e8b0, clobbers = "eax, edx, eflags")]
+/// Guest `0x444f48`: as [`start_state_5`] (its code inline), bound for the tile one row below
+/// `tile`.
+#[port(0x444f48, frame = 0x10, abi = "eax=slot:u16, edx=tile:u16", check = 0xa5d8_e8b0, clobbers = "eax, edx, eflags")]
 pub fn start_state_5_below(ctx: &mut Ctx, slot: u16, tile: u16) {
-    start_state_5(ctx, slot, tile.wrapping_add(0x100));
+    start_state_5_inline(ctx, slot, tile.wrapping_add(0x100));
 }
 
 /// Guest `0x444fdb`: resets unit `slot` and puts it into state 0xf bound for building `building`

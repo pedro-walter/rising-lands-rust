@@ -54,10 +54,11 @@ pub fn has_room(ctx: &mut Ctx, list: u32, kind: u8, n: u16) -> u32 {
 /// Guest `0x44710b`: empties `list`: counts and the first 30 entries and kinds are zeroed.
 #[port(0x44710b, abi = "eax=list:u32", check = 0x6382_10c0, clobbers = "eax, eflags")]
 pub fn clear(ctx: &mut Ctx, list: u32) {
-    clear_entries(ctx, list);
+    clear_inline(ctx, list);
 }
 
-fn clear_entries(ctx: &mut Ctx, list: u32) {
+/// The code of [`clear`], for the callers that make it inline (no call).
+pub(crate) fn clear_inline(ctx: &mut Ctx, list: u32) {
     ctx.wr16(list, 0);
     ctx.wr16(list + 0x66, 0);
     ctx.wr16(list + 4, 0);
@@ -71,7 +72,12 @@ fn clear_entries(ctx: &mut Ctx, list: u32) {
 /// Guest `0x447148`: like [`clear`], then sets the slot count (+0x2) to `slots`.
 #[port(0x447148, abi = "eax=list:u32, edx=slots:u16", check = 0xba61_d755, clobbers = "eax, edx, eflags")]
 pub fn reset(ctx: &mut Ctx, list: u32, slots: u16) {
-    clear_entries(ctx, list);
+    reset_inline(ctx, list, slots);
+}
+
+/// The code of [`reset`], for the callers that make it inline (no call).
+pub(crate) fn reset_inline(ctx: &mut Ctx, list: u32, slots: u16) {
+    clear_inline(ctx, list);
     ctx.wr16(list + 2, slots);
 }
 
@@ -227,6 +233,11 @@ pub fn remove_at(ctx: &mut Ctx, list: u32, idx: u16) -> u16 {
 /// check), raising the second counter and the count.
 #[port(0x447483, abi = "eax=list:u32, edx=kind:u8, ebx=val:u16", check = 0xbe88_d871, clobbers = "edx, ebx, eflags")]
 pub fn add(ctx: &mut Ctx, list: u32, kind: u8, val: u16) {
+    add_inline(ctx, list, kind, val);
+}
+
+/// The code of [`add`], for the callers that make it inline (no call).
+pub(crate) fn add_inline(ctx: &mut Ctx, list: u32, kind: u8, val: u16) {
     let b = ctx.rd16(list + 0x66).wrapping_add(1);
     ctx.wr16(list + 0x66, b);
     let n = ctx.rd16(list) as u32;

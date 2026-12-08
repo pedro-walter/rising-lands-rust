@@ -7,7 +7,7 @@ use crate::layout::sprites::CLAN_TYPE_BYTES;
 use crate::layout::units::{CAPTAIN_BONUS, GROUP_TABLE, UNIT_BLOCKS_PTR, UNIT_STATS_NAME, UNITS_PTR, UnitStats};
 use crate::memory::{alloc_locked, free_locked};
 use crate::port::{Ctx, Mem, Regs, port};
-use crate::units::ops::group_record;
+use crate::units::ops::group_record_inline;
 
 /// The INI file of the lookups (the path of the main INI, as in `0x418b97`).
 const INI_FILE: u32 = 0x508f94;
@@ -23,28 +23,29 @@ const INI_FORMAT: u32 = 0x494807;
 /// Rows of [`CLAN_TYPE_BYTES`], and values in each.
 const ROWS: u32 = 0x1b;
 
-/// Guest `0x4411e1`: fills three group records of `clan` ([`group_record`]): type 7 gets 0x16 slots
+/// Guest `0x4411e1`: fills three group records of `clan` ([`crate::units::ops::group_record`]): type 7 gets 0x16 slots
 /// and an entry of kind 3 for every building type 0-0x15 except 0x14 that is enabled for the clan
 /// ([`crate::buildings::roster::type_enabled`]); type 0xe gets one slot and the entry (7, 6);
-/// type 8 gets four slots and the entries (2, 0) to (2, 3).
+/// type 8 gets four slots and the entries (2, 0) to (2, 3). The group list code is inline, as in
+/// the original.
 #[port(0x4411e1, frame = 0x24, abi = "eax=clan:u8", check = 0x1862_8ddb, clobbers = "eax, eflags")]
 pub fn init_group_lists(ctx: &mut Ctx, clan: u8) {
-    let list = group_record(ctx, clan, 7);
-    groups::reset(ctx, list, 0x16);
+    let list = group_record_inline(ctx, clan, 7);
+    groups::reset_inline(ctx, list, 0x16);
     for kind in 0..0x16u8 {
         if crate::buildings::roster::type_enabled(ctx, clan, kind) != 0 && kind != 0x14 {
-            let list = group_record(ctx, clan, 7);
-            groups::add(ctx, list, 3, kind as u16);
+            let list = group_record_inline(ctx, clan, 7);
+            groups::add_inline(ctx, list, 3, kind as u16);
         }
     }
-    let list = group_record(ctx, clan, 0xe);
-    groups::reset(ctx, list, 1);
-    groups::add(ctx, list, 7, 6);
-    let list = group_record(ctx, clan, 8);
-    groups::reset(ctx, list, 4);
+    let list = group_record_inline(ctx, clan, 0xe);
+    groups::reset_inline(ctx, list, 1);
+    groups::add_inline(ctx, list, 7, 6);
+    let list = group_record_inline(ctx, clan, 8);
+    groups::reset_inline(ctx, list, 4);
     for v in 0..4 {
-        let list = group_record(ctx, clan, 8);
-        groups::add(ctx, list, 2, v);
+        let list = group_record_inline(ctx, clan, 8);
+        groups::add_inline(ctx, list, 2, v);
     }
 }
 

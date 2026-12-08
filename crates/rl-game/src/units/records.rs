@@ -2,7 +2,7 @@
 //! The `_reg` functions return what the original leaves in EAX (the table pointer's upper bytes
 //! above the loaded field).
 
-use crate::groups::clear as group_clear;
+use crate::groups::clear_inline as group_clear;
 use crate::layout::map::{VIEW_H, VIEW_W};
 use crate::layout::units::*;
 use crate::port::{Ctx, Mem, port};
@@ -157,7 +157,8 @@ pub fn kind_pair_flag(ctx: &mut Ctx, a: u8, b: u8) -> u8 {
 
 /// Guest `0x441659`: empties the member lists of every group record (4 clans x 26 types, via
 /// [`GROUP_TABLE`]), then, for each of the 800 unit slots in use (state not 0), clears the word
-/// at +0x9a, the state and the byte at +0xaf and empties the list embedded at +0xa.
+/// at +0x9a, the state and the byte at +0xaf and empties the list embedded at +0xa. The list
+/// code ([`crate::groups::clear`]) is inline, as in the original.
 #[port(0x441659, check = 0x476a_a541, clobbers = "eax, eflags")]
 pub fn reset_groups_and_units(ctx: &mut Ctx) {
     for clan in 0..4u32 {
