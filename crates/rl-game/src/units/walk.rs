@@ -174,17 +174,27 @@ fn advance_step_body(ctx: &mut Ctx, slot: u16, amount: u8) {
         occupy(ctx, slot as u32, next, 0, 0, 0, 0, 0);
         let (owner, tile) = (ctx.rd8(r), ctx.rd16(r + 8));
         minimap::paint_tile(ctx, owner, 5, tile);
-        let (range, sight) = (ctx.rd8(r + 0xbb) as u32, ctx.rd8(r + 0xf5) as u32);
+        // The range (+0xbb) and sight (+0xf5) are read only for a clan that sees (not 4 or
+        // 0xc8), again before each disc.
+        let radius =
+            |ctx: &mut Ctx, r: u32, extra: u32| (ctx.rd8(r + 0xbb) as u32 + extra + ctx.rd8(r + 0xf5) as u32) & 0xffff;
         if owner != 0xc8 && owner != 4 {
-            scan::unwatch_disc(ctx, tile, (range + sight) & 0xffff, owner);
+            let n = radius(ctx, r, 0);
+            scan::unwatch_disc(ctx, tile, n, owner);
         }
         let tile = ctx.rd16(r + 0x7c);
         ctx.wr16(r + 8, tile);
+        let r = rec(ctx, slot);
+        let tile = ctx.rd16(r + 8);
         let owner = ctx.rd8(r);
         if owner != 0xc8 && owner != 4 {
-            scan::clear_disc(ctx, tile, (range + 2 + sight) & 0xffff, owner);
-            scan::watch_disc(ctx, tile, (range + sight) & 0xffff, owner);
+            let n = radius(ctx, r, 2);
+            scan::clear_disc(ctx, tile, n, owner);
+            let n = radius(ctx, r, 0);
+            let owner = ctx.rd8(r);
+            scan::watch_disc(ctx, tile, n, owner);
         }
+        let owner = ctx.rd8(r);
         minimap::paint_tile(ctx, owner, 4, tile);
         let class = ctx.rd8(TILE_CLASS_PTR.get(ctx).wrapping_add(tile as u32));
         if class == 0x46

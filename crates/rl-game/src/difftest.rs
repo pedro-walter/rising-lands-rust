@@ -722,6 +722,20 @@ impl rl_host::win32::Win32 for Recorded<'_> {
     }
 }
 
+/// Where the replay's own heap (the blocks a port takes through [`rl_host::Services::heap`])
+/// starts: above every heap address the fixture names, so a block never lands on memory the
+/// original used (its guest heap, read or written in the call).
+fn heap_start(fx: &Fixture) -> u32 {
+    use rl_host::heap::{HEAP_BASE, HEAP_SIZE};
+    let runs = fx.reads.iter().chain(&fx.writes).chain(fx.host.iter().flat_map(|h| &h.wrote));
+    let top = runs
+        .map(|(a, v)| a.wrapping_add(v.len() as u32))
+        .filter(|&end| end > HEAP_BASE && end <= HEAP_BASE + HEAP_SIZE)
+        .max()
+        .unwrap_or(HEAP_BASE);
+    (top + 15) & !15
+}
+
 impl Mem for Replay {
     fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
         for (i, b) in out.iter_mut().enumerate() {
@@ -770,6 +784,13 @@ impl Backend for Replay {
     }
 
     fn call_guest(&mut self, addr: u32, regs: &mut Regs, stack: &[u32]) -> Result<(), String> {
+        // The stack arguments and the return address go below ESP, as the machine's guest call
+        // pushes them: a later callee may read that residue as a stale local.
+        let mut esp = regs.esp;
+        for a in stack.iter().rev().chain([&port::RET_SENTINEL]) {
+            esp = esp.wrapping_sub(4);
+            self.wr_bytes(esp, &a.to_le_bytes());
+        }
         if let Some(i) = self.recorded_host_call(addr) {
             self.host_used = true;
             self.host_taken[i] = true;
@@ -857,7 +878,7 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         host_used: false,
         fpu: fx.fpu.map_or_else(Fpu::default, |f| f[0]),
         fpu_set: false,
-        heap: Default::default(),
+        heap: rl_host::heap::Heap { next: heap_start(fx), ..Default::default() },
         host: fx.host.clone(),
         host_taken: vec![false; fx.host.len()],
         host_errors: Vec::new(),
@@ -1152,6 +1173,11 @@ mod tests {
         assert!(m.recorded_host_call(0x493a30).is_none());
         assert!(m.recorded_host_call(0x7f000830).is_none());
         assert!(m.call_guest(0x7f000820, &mut regs, &[0x10, 0x21]).is_ok());
+        // The arguments and the return address are left below ESP, as a guest call pushes them.
+        let mut b = [0u8; 12];
+        m.rd_bytes(0xffff_fff4, &mut b);
+        assert_eq!(b[4..], [0x10, 0, 0, 0, 0x21, 0, 0, 0]);
+        assert_eq!(u32::from_le_bytes([b[0], b[1], b[2], b[3]]), port::RET_SENTINEL);
         assert_eq!((regs.eax, m.initial.get(&0x500)), (0, Some(&7)));
         assert_eq!(m.host_errors.len(), 1, "{:?}", m.host_errors);
         assert!(m.call_guest(0x493a30, &mut regs, &[0, 0x4e1788, 0]).is_ok());
@@ -1160,6 +1186,16 @@ mod tests {
         assert!(m.call_guest(0x493a30, &mut regs, &[]).is_err());
         assert!(m.call_guest(0x401000, &mut regs, &[]).is_err());
         assert_eq!(m.guest_calls, [0x493a30, 0x401000]);
+    }
+
+    #[test]
+    fn replay_heap_starts_above_the_fixture_heap() {
+        let mut f = Fixture::default();
+        assert_eq!(heap_start(&f), rl_host::heap::HEAP_BASE);
+        f.reads.push((0x1000_0008, vec![0; 4]));
+        f.writes.push((0x0f00_0000, vec![0; 4]));
+        f.host.push(HostCall { wrote: vec![(0x1000_0030, vec![0; 3])], ..HostCall::default() });
+        assert_eq!(heap_start(&f), 0x1000_0040);
     }
 
     #[test]

@@ -49,9 +49,9 @@ const LIST_5_TITLE: u32 = 0x494ae3;
 /// The view width that makes the menus switch to the 800 by 600 mode.
 const NARROW: u16 = 0x280;
 
-/// Runs a direct call that the original makes with `n` dwords pushed (stack arguments, or a
-/// `push` made before an earlier call), so the callee's frame sits where the original's did: some
-/// callees read stale stack words.
+/// Runs a direct call that the original makes with `n` dwords pushed that are not its own stack
+/// arguments (a `push` made before an earlier call), so the callee's frame sits where the
+/// original's did: some callees read stale stack words.
 fn args<R>(ctx: &mut Ctx, n: u32, f: impl FnOnce(&mut Ctx) -> R) -> R {
     ctx.with_stack(4 * n, |ctx, _| f(ctx))
 }
@@ -135,46 +135,43 @@ fn widen(ctx: &mut Ctx) {
 /// byte is kept in [`SCROLL_KEPT`] (and cleared), and the frame is presented. Then the menu list
 /// of the new screen is built ([`build_list`]); entering the game screen restores the scroll
 /// byte.
-#[port(0x4682bb, abi = "eax=owner:u8, edx=new:u8", check = 0xf6b0_e5d4, clobbers = "eax, edx, eflags")]
+#[port(0x4682bb, frame = 0x14c, abi = "eax=owner:u8, edx=new:u8", check = 0xf6b0_e5d4, clobbers = "eax, edx, eflags")]
 pub fn set_screen(ctx: &mut Ctx, owner: u8, new: u8) {
     // The frame: 5 saved registers and 0x138 bytes of locals. The path buffer is at +0, the
-    // percentage text at +0x100 and the name size at +0x10c. Below them, the return address of
-    // each call.
-    ctx.with_stack(0x148, |ctx, base| {
-        ctx.with_stack(4, |ctx, _| {
-            if owner != LIST_OWNER.get(ctx) || SCREEN_ID.get(ctx) == new {
-                return;
-            }
-            let old = SCREEN_ID.get(ctx);
-            if old == 6 || old == 7 {
-                free_block(ctx, TITLE_BACKING);
-                free_block(ctx, PANEL_BACKING);
-                free_block(ctx, STRIP_BACKING);
-            }
-            let old = SCREEN_ID.get(ctx);
-            if matches!(old, 0xa | 1 | 0x13 | 0x18) || (old == 0x12 && CURSOR_SHOWN.get(ctx) == 0) {
-                show_cursor(ctx, 1);
-            }
-            show_cursor(ctx, 0);
-            let b = video::lock_back(ctx);
-            SCREEN_BUFFER.set(ctx, b);
-            if new != SCREEN_ID.get(ctx) {
-                enter(ctx, base, owner, new);
-            }
-            SCREEN_ID.set(ctx, new);
-            let scroll = VIEW_OFFSET_BYTE.get(ctx);
-            if scroll != 0 {
-                SCROLL_KEPT.set(ctx, scroll as i8 as i16 as u16);
-                VIEW_OFFSET_BYTE.set(ctx, 0);
-            }
-            let b = SCREEN_BUFFER.get(ctx);
-            video::unlock_back(ctx, b);
-            video::present(ctx, 1);
-            build_list(ctx, new);
-            if new == 0x12 {
-                VIEW_OFFSET_BYTE.set(ctx, SCROLL_KEPT.get(ctx) as u8);
-            }
-        })
+    // percentage text at +0x100 and the name size at +0x10c.
+    ctx.with_stack(0x14c, |ctx, base| {
+        if owner != LIST_OWNER.get(ctx) || SCREEN_ID.get(ctx) == new {
+            return;
+        }
+        let old = SCREEN_ID.get(ctx);
+        if old == 6 || old == 7 {
+            free_block(ctx, TITLE_BACKING);
+            free_block(ctx, PANEL_BACKING);
+            free_block(ctx, STRIP_BACKING);
+        }
+        let old = SCREEN_ID.get(ctx);
+        if matches!(old, 0xa | 1 | 0x13 | 0x18) || (old == 0x12 && CURSOR_SHOWN.get(ctx) == 0) {
+            show_cursor(ctx, 1);
+        }
+        show_cursor(ctx, 0);
+        let b = video::lock_back(ctx);
+        SCREEN_BUFFER.set(ctx, b);
+        if new != SCREEN_ID.get(ctx) {
+            enter(ctx, base, owner, new);
+        }
+        SCREEN_ID.set(ctx, new);
+        let scroll = VIEW_OFFSET_BYTE.get(ctx);
+        if scroll != 0 {
+            SCROLL_KEPT.set(ctx, scroll as i8 as i16 as u16);
+            VIEW_OFFSET_BYTE.set(ctx, 0);
+        }
+        let b = SCREEN_BUFFER.get(ctx);
+        video::unlock_back(ctx, b);
+        video::present(ctx, 1);
+        build_list(ctx, new);
+        if new == 0x12 {
+            VIEW_OFFSET_BYTE.set(ctx, SCROLL_KEPT.get(ctx) as u8);
+        }
     });
 }
 
@@ -192,8 +189,9 @@ fn enter(ctx: &mut Ctx, buf: u32, owner: u8, new: u8) {
         0x13 => {
             widen(ctx);
             picture(ctx, buf, ECRANFIN);
-            let s = dword_table_get(ctx, 0x74);
-            args(ctx, 4, |ctx| text::draw_text_centred(ctx, 0, 0x91, 0x1c2, 0xd7, s, 3, 0, 0));
+            // The last three text arguments are pushed before the text is looked up.
+            let s = args(ctx, 3, |ctx| dword_table_get(ctx, 0x74));
+            text::draw_text_centred(ctx, 0, 0x91, 0x1c2, 0xd7, s, 3, 0, 0);
         }
         1 => {}
         _ => {
@@ -224,7 +222,7 @@ fn enter_game(ctx: &mut Ctx, buf: u32) {
     }
     let x1 = VIEW_LIMIT_0.get(ctx).wrapping_sub(1);
     let y1 = VIEW_LIMIT_1.get(ctx).wrapping_sub(1);
-    args(ctx, 2, |ctx| sprites::fill_span_bytes(ctx, 0, 0, x1, y1, 2, 0));
+    sprites::fill_span_bytes(ctx, 0, 0, x1, y1, 2, 0);
     if WIDE_MENUS.get(ctx) != 0 {
         WIDE_MENUS.set(ctx, 0);
         let hwnd = MAIN_WINDOW.get(ctx);
@@ -272,8 +270,9 @@ fn enter_research(ctx: &mut Ctx, buf: u32, owner: u8, new: u8) {
         let x1 = 0x1be + 0x67 * row;
         let mut k: u16 = 0;
         while k < count && k < 0x14 {
+            // `full` is pushed before the colour is looked up.
             let fill = args(ctx, 1, |ctx| sprites::tint_colour(ctx, owner));
-            args(ctx, 2, |ctx| sprites::fill_span_bytes(ctx, x0, 0x1a9 - 0xf * k, x1, 0x1b3 - 0xf * k, fill, 0));
+            sprites::fill_span_bytes(ctx, x0, 0x1a9 - 0xf * k, x1, 0x1b3 - 0xf * k, fill, 0);
             k += 1;
         }
     }
@@ -287,7 +286,7 @@ fn enter_research(ctx: &mut Ctx, buf: u32, owner: u8, new: u8) {
     let text = buf + 0x100;
     crt::string::itoa(ctx, percent as u16 as u32, text, 10);
     append_str(ctx, text, PERCENT_SUFFIX);
-    args(ctx, 4, |ctx| text::draw_text_centred(ctx, 0x2a8, 0x33, 0x2df, 0x57, text, 1, 0, 0));
+    text::draw_text_centred(ctx, 0x2a8, 0x33, 0x2df, 0x57, text, 1, 0, 0);
 }
 
 /// `fistp dword` of an already truncated value: the integer, or the "indefinite" value
@@ -314,11 +313,11 @@ fn enter_lobby(ctx: &mut Ctx, buf: u32, new: u8) {
     let p = memory::alloc_locked(ctx, 0x55f);
     STRIP_BACKING.set(ctx, p);
     let p = TITLE_BACKING.get(ctx);
-    args(ctx, 1, |ctx| sprites::get_rect(ctx, 0x24, 0x91, 0x12a, 0x14, p));
+    sprites::get_rect(ctx, 0x24, 0x91, 0x12a, 0x14, p);
     let p = PANEL_BACKING.get(ctx);
-    args(ctx, 1, |ctx| sprites::get_rect(ctx, 0x1d, 0x1aa, 0x100, 0x46, p));
+    sprites::get_rect(ctx, 0x1d, 0x1aa, 0x100, 0x46, p);
     let p = STRIP_BACKING.get(ctx);
-    args(ctx, 1, |ctx| sprites::get_rect(ctx, 0x2e, 0x22d, 0x113, 5, p));
+    sprites::get_rect(ctx, 0x2e, 0x22d, 0x113, 5, p);
     LOBBY_COUNT.set(ctx, 0);
     copy_str(ctx, PLAYER_NAME, DEFAULT_NAME);
     let size = buf + 0x10c;
