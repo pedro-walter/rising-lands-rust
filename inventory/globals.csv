@@ -494,3 +494,4 @@ addr,size,name,type,notes,source,refs
 0x4e247c,4,incoming_size,u32,size of incoming_buffer (record size entry 4),P3-C12,
 0x4e2484,16,record_received,u32[4],per clan: its record block arrived (0x45ea7c); cleared when the player left,P3-C12,
 0x4e24ac,4,all_received,u32,set by 0x45ea7c once every other lobby player's block arrived,P3-C12,
+0x5223d4,4,wave_timer_cursor,u32,"wave timer 0x47b283 last picked when it looks for a timer without an interval (wraps at monster_timer_count)",P3-064,

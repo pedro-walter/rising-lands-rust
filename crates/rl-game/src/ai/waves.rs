@@ -557,3 +557,273 @@ pub fn queue_order(ctx: &mut Ctx, kind: u32, squad: u32, tile: u16, extra: u16) 
     ctx.wr16(o.wrapping_add(0xe), kind as u16);
     1
 }
+
+/// The cursor over the wave timers that [`tick`] moves on when it looks for a tile without an
+/// interval (`0x5223d4`).
+const TIMER_CURSOR: u32 = 0x5223d4;
+/// What a lost squad's march timer restarts at.
+const MARCH_TIMER: u32 = 0x1c2;
+/// Tries left for each kind of target of a lost squad.
+const TRIES: u32 = 0x14;
+
+/// One timer of [`TIMERS`]: its tile (+0), level mask (+2), interval (+4), current level (+6)
+/// and last time (+8).
+fn timer(i: u32) -> u32 {
+    TIMERS.wrapping_add(i.wrapping_mul(12))
+}
+
+/// The next level in `mask` after `level` (levels 0..15, wrapping), 0xff when the mask is empty.
+fn next_level(level: u8, mask: u16) -> u8 {
+    let mut l = level;
+    for _ in 0..0x10 {
+        l = l.wrapping_add(1) & 0xf;
+        if (1u32 << l) as u16 & mask != 0 {
+            return l;
+        }
+    }
+    0xff
+}
+
+/// Guest `0x47b283`: the monster waves of a tick. On the first call every wave timer starts at
+/// the current tick ([`WAVE_BYTE`] set). In mission 0x17 the last lost squad (see
+/// [`MONSTER_LOST`]) is only handed to a task (kind 0x12) and dropped when the task is made.
+/// Otherwise: each timer with an interval whose time is up moves to the next level of its mask
+/// and spawns a wave there ([`spawn_wave`]); each march order (kind 0x31) counts down and, at 0,
+/// restarts at 0x1c2 and sends its squad's units to its tile, or is ended and its squad freed
+/// when the squad is empty. Then the last lost squad picks a target clan (1-3 or 0 by the RNG,
+/// never one a human plays when [`INI_FLAG`] is set) and a draw below 100 against the three INI
+/// values, and tries up to 20 tiles of each kind in turn that share the occupant of its first
+/// unit's tile: a monster (type 0x18) first tries tiles of class 0x1c (order 0x31), then by the
+/// draw tiles of timers without an interval (0x2e), buildings of the clan (0x30; the list owner
+/// when the draw is below the first value) and tiles of class 0x1c (0x2f). The squad leaves the
+/// lost list when an order is filed or it has no unit.
+#[port(0x47b283, frame = 0x5c, abi = "", check = 0x1f99_ed1f, clobbers = "eax, eflags")]
+pub fn tick(ctx: &mut Ctx) {
+    // The frame: 6 saved registers and 0x44 bytes of locals ([`Frame`]), kept in guest memory as
+    // the original leaves them: a later callee of the game loop reads them as stale words.
+    ctx.with_stack(0x5c, |ctx, base| {
+        let f = Frame(base);
+        if ctx.rd8(WAVE_BYTE) == 0 {
+            ctx.wr8(WAVE_BYTE, 1);
+            let mut i = 0u32;
+            while (i as i32) < ctx.rd16(TIMER_COUNT) as i32 {
+                let t = TICK_COUNTER.get(ctx);
+                ctx.wr32(timer(i) + 8, t);
+                i += 1;
+            }
+        }
+        if crate::campaign::mission(ctx).0 == 0x17 {
+            let n = MONSTER_LOST_COUNT.get(ctx);
+            if n != 0 {
+                let squad = MONSTER_LOST.get(ctx, n as u32 - 1);
+                if crate::ai::tasks::add(ctx, 4, 0x12, squad, 0, 0, 0, 0, 0) != -1 {
+                    drop_lost(ctx);
+                }
+            }
+            return;
+        }
+        spawn_due(ctx, f);
+        march(ctx, f);
+        if MONSTER_LOST_COUNT.get(ctx) != 0 && retarget_lost(ctx, f) {
+            drop_lost(ctx);
+        }
+    });
+}
+
+/// The locals of [`tick`] at their offsets in its frame (from the lowest address).
+#[derive(Clone, Copy)]
+struct Frame(u32);
+
+impl Frame {
+    /// The order handed to [`end_order`]: an end kind and the entry.
+    const ORDER: u32 = 0;
+    const DRAW: u32 = 0x24;
+    const NOW: u32 = 0x28;
+    const TRIES_BUILDING: u32 = 0x2c;
+    const TIMERS_LEFT: u32 = 0x30;
+    const TRIES_MONSTER: u32 = 0x34;
+    const TRIES_LAST: u32 = 0x38;
+    const TRIES_TIMER: u32 = 0x3c;
+    const CLAN: u32 = 0x40;
+
+    fn at(self, off: u32) -> u32 {
+        self.0 + off
+    }
+}
+
+/// Takes the last squad off the lost list.
+fn drop_lost(ctx: &mut Ctx) {
+    let n = MONSTER_LOST_COUNT.get(ctx);
+    MONSTER_LOST_COUNT.set(ctx, n.wrapping_sub(1));
+}
+
+/// The timers with an interval whose time is up: next level, time reset, wave spawned.
+fn spawn_due(ctx: &mut Ctx, f: Frame) {
+    let now = TICK_COUNTER.get(ctx);
+    ctx.wr32(f.at(Frame::NOW), now);
+    let n = ctx.rd16(TIMER_COUNT) as u32;
+    ctx.wr32(f.at(Frame::TIMERS_LEFT), n);
+    for i in 0..n {
+        let t = timer(i);
+        let interval = ctx.rd16(t + 4) as i32;
+        if interval == 0 || (now.wrapping_sub(ctx.rd32(t + 8)) as i32) < interval {
+            continue;
+        }
+        let level = next_level(ctx.rd8(t + 6), ctx.rd16(t + 2));
+        ctx.wr8(t + 6, level);
+        ctx.wr32(t + 8, now);
+        let (tile, level) = (ctx.rd16(t) as u32, ctx.rd8(t + 6));
+        spawn_wave(ctx, tile, level);
+    }
+    if n != 0 {
+        ctx.wr32(f.at(Frame::TIMERS_LEFT), 0);
+    }
+}
+
+/// The march orders (kind 0x31) of the queue.
+fn march(ctx: &mut Ctx, f: Frame) {
+    use crate::ai::squads;
+    let order = f.at(Frame::ORDER);
+    let mut i = 0u32;
+    while (i as i32) < MONSTER_QUEUE_COUNT.get(ctx) as i32 {
+        let o = MonsterOrder::at(i).addr;
+        if ctx.rd16(o + 0xe) != 0x31 {
+            i = i.wrapping_add(1);
+            continue;
+        }
+        let timer = ctx.rd32(o + 8).wrapping_sub(1);
+        ctx.wr32(o + 8, timer);
+        if timer as i32 > 0 {
+            i = i.wrapping_add(1);
+            continue;
+        }
+        let entry = ctx.rd32(o + 4);
+        ctx.wr32(o + 8, MARCH_TIMER);
+        let mut unit = squads::first_unit(ctx, entry) & 0xffff;
+        if unit == 0xffff {
+            ctx.wr32(order, 0);
+            let entry = ctx.rd32(o + 4);
+            ctx.wr32(order + 4, entry);
+            end_order(ctx, order);
+            let entry = ctx.rd32(order + 4);
+            // The last order took this one's place: look at the same index again.
+            i = i.wrapping_sub(1);
+            squads::free(ctx, 4, entry as i32);
+        }
+        let o = MonsterOrder::at(i).addr;
+        while unit != 0xffff {
+            let tile = ctx.rd16(o + 0xc);
+            crate::units::orders::send_to(ctx, unit as u16, tile);
+            unit = squads::next_unit(ctx) & 0xffff;
+        }
+        i = i.wrapping_add(1);
+    }
+}
+
+/// Up to [`TRIES`] tiles from `pick` (0xffff ends the tries) that share the occupant of `from`;
+/// files order `kind` for `squad` on the first one the queue takes. Whether one did. The count of
+/// failed tries is kept at `count` in the frame.
+fn try_tiles(
+    ctx: &mut Ctx,
+    count: u32,
+    kind: u32,
+    squad: u32,
+    from: u16,
+    mut pick: impl FnMut(&mut Ctx) -> u16,
+) -> bool {
+    ctx.wr32(count, 0);
+    for k in 0..TRIES {
+        let tile = pick(ctx);
+        if tile == 0xffff {
+            return false;
+        }
+        if crate::map::same_occupant(ctx, from as u32, tile as u32) & 0xff != 0
+            && queue_order(ctx, kind, squad, tile, from) != 0
+        {
+            return true;
+        }
+        ctx.wr32(count, k + 1);
+    }
+    false
+}
+
+/// The next timer without an interval (and with a tile) after [`TIMER_CURSOR`], which moves on
+/// to it; 0xffff after as many steps as there are timers.
+fn next_still_timer(ctx: &mut Ctx) -> u16 {
+    let mut k = 0i32;
+    loop {
+        let n = ctx.rd16(TIMER_COUNT) as i32;
+        if k >= n {
+            return 0xffff;
+        }
+        let c = ctx.rd32(TIMER_CURSOR).wrapping_add(1);
+        ctx.wr32(TIMER_CURSOR, c);
+        if n <= c as i32 {
+            ctx.wr32(TIMER_CURSOR, 0);
+        }
+        let t = timer(ctx.rd32(TIMER_CURSOR));
+        if ctx.rd16(t + 4) == 0 {
+            let tile = ctx.rd16(t);
+            if tile != 0xffff {
+                return tile;
+            }
+        }
+        k += 1;
+    }
+}
+
+/// A new target for the last lost squad; whether it leaves the lost list (an order was filed,
+/// or the squad is empty and freed).
+fn retarget_lost(ctx: &mut Ctx, f: Frame) -> bool {
+    use crate::ai::squads;
+    use crate::map::tiles::random_class_1c_tile;
+    let mut clan = loop {
+        let c = (crate::rng::rand(ctx) & 3) + 1;
+        let c = if c as i32 >= 4 { 0 } else { c };
+        ctx.wr32(f.at(Frame::CLAN), c);
+        if ctx.rd8(INI_FLAG) == 0 || crate::players::controller_reg(ctx, c & 0xff) & 0xff != 2 {
+            break c;
+        }
+    };
+    let n = MONSTER_LOST_COUNT.get(ctx);
+    let squad = MONSTER_LOST.get(ctx, n as u32 - 1);
+    let unit = squads::first_unit(ctx, squad) & 0xffff;
+    if unit == 0xffff {
+        squads::free(ctx, 4, squad as i32);
+        return true;
+    }
+    let from = crate::units::records::tile_7c_reg(ctx, unit as u16) as u16;
+    let draw = crate::rng::rand(ctx) % 100;
+    ctx.wr32(f.at(Frame::DRAW), draw);
+    let tile_1c = |ctx: &mut Ctx| random_class_1c_tile(ctx) as u16;
+    if crate::units::kind(ctx, unit as u16).0 & 0xff == 0x18
+        && try_tiles(ctx, f.at(Frame::TRIES_MONSTER), 0x31, squad, from, tile_1c)
+    {
+        return true;
+    }
+    let v0 = ctx.rd32(INI_VALUES);
+    let pick = if (draw as i32) < v0 as i32 {
+        clan = crate::layout::units::LIST_OWNER.get(ctx) as u32;
+        ctx.wr32(f.at(Frame::CLAN), clan);
+        0
+    } else {
+        let sum = v0.wrapping_add(ctx.rd32(INI_VALUES + 4));
+        if sum as i32 > draw as i32 {
+            1
+        } else if sum.wrapping_add(ctx.rd32(INI_VALUES + 8)) as i32 > draw as i32 {
+            2
+        } else {
+            3
+        }
+    };
+    if pick == 2 && try_tiles(ctx, f.at(Frame::TRIES_TIMER), 0x2e, squad, from, next_still_timer) {
+        return true;
+    }
+    if pick <= 2 {
+        let building = |ctx: &mut Ctx| crate::ai::control::random_building_tile(ctx, clan as u8, 3) as u16;
+        if try_tiles(ctx, f.at(Frame::TRIES_BUILDING), 0x30, squad, from, building) {
+            return true;
+        }
+    }
+    try_tiles(ctx, f.at(Frame::TRIES_LAST), 0x2f, squad, from, tile_1c)
+}
