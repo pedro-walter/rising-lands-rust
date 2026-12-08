@@ -213,58 +213,173 @@ pub struct DifftestArgs {
     pub verbose: bool,
     /// Addresses or names; empty: every port.
     pub ports: Vec<String>,
+    /// Threads; each runs one fixture at a time.
+    pub jobs: usize,
 }
 
-/// Returns whether every fixture passed.
-pub fn cmd_difftest(a: &DifftestArgs) -> Res<bool> {
-    let mut ports: Vec<&'static Port> = Vec::new();
-    if a.ports.is_empty() {
-        ports.extend(PORTS.iter());
-        ports.sort_by_key(|p| p.addr);
+/// One fixture's outcome: `Ok(None)` passed, `Ok(Some(report))` failed.
+pub(crate) type FixtureResult = Result<Option<rl_game::difftest::Report>, String>;
+
+/// Limits how many big fixtures are held at once. A fixture takes about three times its file
+/// size in memory while it runs (the file, its runs, the replay's pages); the largest are over
+/// 600 MB, so sixteen threads on the largest first could need tens of gigabytes. Fixtures of
+/// [`Budget::BIG`] bytes or more take their size from the budget and wait for room.
+pub(crate) struct Budget {
+    free: std::sync::Mutex<u64>,
+    room: std::sync::Condvar,
+}
+
+impl Budget {
+    const BIG: u64 = 32 << 20;
+    /// File bytes of big fixtures held at once (about 6 GB of memory).
+    const TOTAL: u64 = 2 << 30;
+
+    pub(crate) fn new() -> Budget {
+        Budget { free: std::sync::Mutex::new(Self::TOTAL), room: std::sync::Condvar::new() }
     }
-    for s in &a.ports {
-        ports.push(find_port(s).ok_or_else(|| format!("no port matches `{s}`"))?);
+
+    /// Runs `f` once `size` fits in the budget (a fixture larger than the budget waits for all
+    /// of it).
+    pub(crate) fn with<R>(&self, size: u64, f: impl FnOnce() -> R) -> R {
+        if size < Self::BIG {
+            return f();
+        }
+        let take = size.min(Self::TOTAL);
+        {
+            let mut free = self.free.lock().expect("budget poisoned");
+            while *free < take {
+                free = self.room.wait(free).expect("budget poisoned");
+            }
+            *free -= take;
+        }
+        let r = f();
+        *self.free.lock().expect("budget poisoned") += take;
+        self.room.notify_all();
+        r
     }
-    let mut ok = true;
-    let mut summary: BTreeMap<u32, String> = BTreeMap::new();
-    for p in ports {
-        let files = fixture_files(&a.dir, p.addr);
-        if files.is_empty() {
-            summary.insert(p.addr, format!("{:#x} {}: no fixtures in {}", p.addr, p.name, a.dir.display()));
-            if !a.ports.is_empty() {
+}
+
+/// Reads `f` and runs it through `p`.
+pub(crate) fn difftest_fixture(p: &Port, f: &Path, opts: &Options) -> FixtureResult {
+    let bytes = std::fs::read(f).map_err(|e| format!("{}: {e}", f.display()))?;
+    let fx = Fixture::from_bytes(&bytes).map_err(|e| format!("{}: {e}", f.display()))?;
+    drop(bytes);
+    if fx.addr != p.addr {
+        return Err(format!("{}: fixture of {:#x}", f.display(), fx.addr));
+    }
+    let r = run(p, &fx, opts);
+    Ok((!r.passed()).then_some(r))
+}
+
+/// The ports a difftest runs and their fixtures.
+pub(crate) struct Plan {
+    ports: Vec<&'static Port>,
+    files: Vec<Vec<PathBuf>>,
+}
+
+impl Plan {
+    pub(crate) fn new(a: &DifftestArgs) -> Res<Plan> {
+        let mut ports: Vec<&'static Port> = Vec::new();
+        if a.ports.is_empty() {
+            ports.extend(PORTS.iter());
+            ports.sort_by_key(|p| p.addr);
+        }
+        for s in &a.ports {
+            ports.push(find_port(s).ok_or_else(|| format!("no port matches `{s}`"))?);
+        }
+        let files = ports.iter().map(|p| fixture_files(&a.dir, p.addr)).collect();
+        Ok(Plan { ports, files })
+    }
+
+    /// Every (port, fixture) in order, with the fixture's size (its cost).
+    pub(crate) fn items(&self) -> Vec<(&'static Port, &Path, u64)> {
+        let mut v = Vec::new();
+        for (p, fs) in self.ports.iter().zip(&self.files) {
+            for f in fs {
+                v.push((*p, f.as_path(), std::fs::metadata(f).map_or(0, |m| m.len())));
+            }
+        }
+        v
+    }
+
+    /// Prints the failures and the summary from the results of [`Plan::items`], in their order.
+    /// Returns whether every fixture passed.
+    pub(crate) fn report(&self, a: &DifftestArgs, results: impl IntoIterator<Item = FixtureResult>) -> Res<bool> {
+        let mut results = results.into_iter();
+        let mut ok = true;
+        let mut summary: BTreeMap<u32, String> = BTreeMap::new();
+        for (p, files) in self.ports.iter().zip(&self.files) {
+            if files.is_empty() {
+                summary.insert(p.addr, format!("{:#x} {}: no fixtures in {}", p.addr, p.name, a.dir.display()));
+                if !a.ports.is_empty() {
+                    ok = false;
+                }
+                continue;
+            }
+            let (mut pass, mut shown) = (0, 0);
+            for f in files {
+                match results.next().ok_or("missing difftest result")?? {
+                    None => pass += 1,
+                    Some(r) if a.verbose || shown < 3 => {
+                        shown += 1;
+                        println!("{r}\n  ({})", f.display());
+                    }
+                    Some(_) => {}
+                }
+            }
+            if pass != files.len() {
                 ok = false;
             }
-            continue;
+            let state = if pass == files.len() { "pass" } else { "FAIL" };
+            summary.insert(p.addr, format!("{:#x} {}: {pass}/{} {state}", p.addr, p.name, files.len()));
         }
-        let (mut pass, mut shown) = (0, 0);
-        for f in &files {
-            let fx = Fixture::from_bytes(&std::fs::read(f)?).map_err(|e| format!("{}: {e}", f.display()))?;
-            if fx.addr != p.addr {
-                return Err(format!("{}: fixture of {:#x}", f.display(), fx.addr).into());
-            }
-            let r = run(p, &fx, &a.opts);
-            if r.passed() {
-                pass += 1;
-            } else if a.verbose || shown < 3 {
-                shown += 1;
-                println!("{r}\n  ({})", f.display());
-            }
+        for s in summary.values() {
+            println!("{s}");
         }
-        if pass != files.len() {
-            ok = false;
-        }
-        let state = if pass == files.len() { "pass" } else { "FAIL" };
-        summary.insert(p.addr, format!("{:#x} {}: {pass}/{} {state}", p.addr, p.name, files.len()));
+        Ok(ok)
     }
-    for s in summary.values() {
-        println!("{s}");
-    }
-    Ok(ok)
+}
+
+/// Returns whether every fixture passed. The fixtures run on `jobs` threads, largest file first
+/// (within a [`Budget`]); the output is the same as one thread's, in port and fixture order.
+pub fn cmd_difftest(a: &DifftestArgs) -> Res<bool> {
+    let plan = Plan::new(a)?;
+    let items = plan.items();
+    let budget = Budget::new();
+    let results = crate::replay::par_map_costly_first(
+        &items,
+        a.jobs,
+        |it| it.2,
+        |&(p, f, size)| budget.with(size, || difftest_fixture(p, f, &a.opts)),
+    );
+    plan.report(a, results)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Big fixtures share the budget, and one larger than all of it still runs.
+    #[test]
+    fn budget_holds_big_fixtures_back() {
+        let b = Budget::new();
+        assert_eq!(b.with(10, || 1), 1);
+        assert_eq!(b.with(Budget::TOTAL * 3, || 2), 2);
+        let peak = std::sync::atomic::AtomicU64::new(0);
+        let held = std::sync::atomic::AtomicU64::new(0);
+        let size = Budget::TOTAL / 3;
+        crate::replay::par_map(&[0; 12], 6, |_| {
+            b.with(size, || {
+                use std::sync::atomic::Ordering::SeqCst;
+                let h = held.fetch_add(size, SeqCst) + size;
+                peak.fetch_max(h, SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                held.fetch_sub(size, SeqCst);
+            })
+        });
+        assert!(peak.into_inner() <= Budget::TOTAL);
+        assert_eq!(*b.free.lock().unwrap(), Budget::TOTAL);
+    }
 
     #[test]
     fn spread_picks_evenly() {
@@ -309,6 +424,7 @@ mod tests {
             opts: Options::default(),
             verbose: false,
             ports: vec![p.into()],
+            jobs: 2,
         };
         assert!(cmd_difftest(&args("0x4704dc")).unwrap());
         let mut bad = fx;
@@ -351,8 +467,13 @@ mod tests {
         let d = dir.join("0x4704dc");
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("0.bin"), b"garbage").unwrap();
-        let a =
-            DifftestArgs { dir: dir.clone(), opts: Options::default(), verbose: true, ports: vec!["0x4704dc".into()] };
+        let a = DifftestArgs {
+            dir: dir.clone(),
+            opts: Options::default(),
+            verbose: true,
+            ports: vec!["0x4704dc".into()],
+            jobs: 2,
+        };
         assert!(cmd_difftest(&a).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -125,6 +125,27 @@ impl Run {
 /// Runs `f` over `items` on up to `jobs` threads, keeping the order. Each thread takes the
 /// next item as soon as it is free.
 pub(crate) fn par_map<T: Sync, R: Send>(items: &[T], jobs: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let order: Vec<usize> = (0..items.len()).collect();
+    par_map_in(items, &order, jobs, f)
+}
+
+/// [`par_map`], starting the items with the largest `cost` first so that a long one does not
+/// start last and keep one thread busy after the others are done. The results stay in `items`'
+/// order.
+pub(crate) fn par_map_costly_first<T: Sync, R: Send>(
+    items: &[T],
+    jobs: usize,
+    cost: impl Fn(&T) -> u64,
+    f: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    // Stable: equal costs keep their order.
+    order.sort_by_key(|&i| std::cmp::Reverse(cost(&items[i])));
+    par_map_in(items, &order, jobs, f)
+}
+
+/// Runs `f` over `items`, starting them in `order` (a permutation of their indices).
+fn par_map_in<T: Sync, R: Send>(items: &[T], order: &[usize], jobs: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
     let next = AtomicUsize::new(0);
@@ -132,16 +153,24 @@ pub(crate) fn par_map<T: Sync, R: Send>(items: &[T], jobs: usize, f: impl Fn(&T)
     std::thread::scope(|s| {
         for _ in 0..jobs.max(1).min(items.len()) {
             s.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(it) = items.get(i) else { break };
-                    let r = f(it);
+                while let Some(&i) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let r = f(&items[i]);
                     out.lock().expect("worker panicked")[i] = Some(r);
                 }
             });
         }
     });
     out.into_inner().expect("worker panicked").into_iter().map(|r| r.expect("item not run")).collect()
+}
+
+/// Parallel runs by default: one per core.
+pub fn default_jobs() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| n.get())
+}
+
+/// What a replay of scenario `name` costs, roughly: its recorded frames (the size of its hashes).
+pub(crate) fn scenario_cost(o: &Opts, name: &str) -> u64 {
+    std::fs::metadata(o.scenarios.join(format!("{name}.hashes"))).map_or(0, |m| m.len())
 }
 
 pub(crate) fn read_hashes(p: &Path) -> Res<Vec<u64>> {
@@ -189,8 +218,31 @@ pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
     Ok(())
 }
 
+/// Prints how run `tag` of scenario `n` (hashes `got`) compares with `n.hashes`; returns
+/// whether it matched (or there was nothing to compare).
+pub(crate) fn check_run(o: &Opts, n: &str, tag: &str, native: &str, got: &[u64]) -> bool {
+    match read_hashes(&o.scenarios.join(format!("{n}.hashes"))).ok() {
+        Some(w) => match first_divergence(&w, got) {
+            None => println!("{n} [{tag}, native {native}]: {} frames identical to {n}.hashes", got.len()),
+            Some(f) => {
+                println!("{n} [{tag}, native {native}]: DIVERGES from {n}.hashes at frame {f}");
+                return false;
+            }
+        },
+        None => println!("{n} [{tag}]: {} frames (no {n}.hashes to compare)", got.len()),
+    }
+    true
+}
+
 /// Replays `rec` with `native`, returning the per-frame hashes.
-fn replay_run(o: &Opts, name: &str, rec: &Path, native: &str, tag: &str, extra: &[(String, String)]) -> Res<Vec<u64>> {
+pub(crate) fn replay_run(
+    o: &Opts,
+    name: &str,
+    rec: &Path,
+    native: &str,
+    tag: &str,
+    extra: &[(String, String)],
+) -> Res<Vec<u64>> {
     let dir = o.work.join(name);
     let hashes = dir.join(format!("{tag}.hashes"));
     let mut env = vec![
@@ -335,22 +387,18 @@ pub fn cmd_replay(o: &Opts, a: &ReplayArgs, globals: &[Global]) -> Res<bool> {
         let rounds = if a.twice { 2 } else { 1 };
         let jobs: Vec<(String, String)> =
             names.iter().flat_map(|n| (0..rounds).map(move |i| (n.clone(), format!("run{i}")))).collect();
-        let got = par_map(&jobs, o.jobs, |(n, t)| {
-            let rec = o.scenarios.join(format!("{n}.rec"));
-            replay_run(o, n, &rec, &a.native, t, &[]).map_err(|e| e.to_string())
-        });
+        let got = par_map_costly_first(
+            &jobs,
+            o.jobs,
+            |(n, _)| scenario_cost(o, n),
+            |(n, t)| {
+                let rec = o.scenarios.join(format!("{n}.rec"));
+                replay_run(o, n, &rec, &a.native, t, &[]).map_err(|e| e.to_string())
+            },
+        );
         for ((n, t), g) in jobs.iter().zip(got) {
             let g = g.map_err(|e| format!("{n}: {e}"))?;
-            match read_hashes(&o.scenarios.join(format!("{n}.hashes"))).ok() {
-                Some(w) => match first_divergence(&w, &g) {
-                    None => println!("{n} [{t}, native {}]: {} frames identical to {n}.hashes", a.native, g.len()),
-                    Some(f) => {
-                        ok = false;
-                        println!("{n} [{t}, native {}]: DIVERGES from {n}.hashes at frame {f}", a.native);
-                    }
-                },
-                None => println!("{n} [{t}]: {} frames (no {n}.hashes to compare)", g.len()),
-            }
+            ok &= check_run(o, n, t, &a.native, &g);
         }
         return Ok(ok);
     }
@@ -501,12 +549,17 @@ pub fn cmd_coverage(o: &Opts, which: &[String], native: &str, functions: &Path) 
     let names = pick(&o.scenarios, "rec", which)?;
     let funcs =
         parse_functions(&std::fs::read_to_string(functions).map_err(|e| format!("{}: {e}", functions.display()))?);
-    let res = par_map(&names, o.jobs, |n| {
-        let csv = o.work.join(n).join("coverage.csv");
-        let rec = o.scenarios.join(format!("{n}.rec"));
-        let extra = [("RL_COVERAGE".to_string(), csv.display().to_string())];
-        replay_run(o, n, &rec, native, "coverage", &extra).map_err(|e| e.to_string()).map(|_| csv)
-    });
+    let res = par_map_costly_first(
+        &names,
+        o.jobs,
+        |n| scenario_cost(o, n),
+        |n| {
+            let csv = o.work.join(n).join("coverage.csv");
+            let rec = o.scenarios.join(format!("{n}.rec"));
+            let extra = [("RL_COVERAGE".to_string(), csv.display().to_string())];
+            replay_run(o, n, &rec, native, "coverage", &extra).map_err(|e| e.to_string()).map(|_| csv)
+        },
+    );
     let mut all: BTreeMap<u32, (u32, u64)> = BTreeMap::new();
     let total: u64 = funcs.iter().map(|f| f.size as u64).sum();
     for (n, r) in names.iter().zip(res) {
@@ -617,6 +670,20 @@ mod tests {
     #[test]
     fn par_map_keeps_order() {
         assert_eq!(par_map(&[1, 2, 3, 4, 5], 2, |x| x * 10), vec![10, 20, 30, 40, 50]);
+        // Started costliest first (one thread: in that order), returned in item order.
+        let started = std::sync::Mutex::new(Vec::new());
+        let r = par_map_costly_first(
+            &[1, 5, 3, 5],
+            1,
+            |&x| x,
+            |&x| {
+                started.lock().unwrap().push(x);
+                x * 10
+            },
+        );
+        assert_eq!(r, vec![10, 50, 30, 50]);
+        assert_eq!(started.into_inner().unwrap(), [5, 5, 3, 1]);
+        assert!(default_jobs() >= 1);
     }
 
     fn tmp(tag: &str) -> PathBuf {
@@ -780,6 +847,26 @@ mod tests {
         };
         assert!(cmd_replay(&o, &args("none", false, false, true), &globals).unwrap());
         assert!(!cmd_replay(&o, &args("0x4704dc", false, false, false), &globals).unwrap());
+        // The three checks at once: an empty fixture directory passes, a changed hash fails.
+        let v = |run_difftest: bool| crate::validate::ValidateArgs {
+            opts: o.clone(),
+            difftest: crate::difftest::DifftestArgs {
+                dir: d.join("no-fixtures"),
+                opts: Default::default(),
+                verbose: false,
+                ports: vec![],
+                jobs: 2,
+            },
+            which: vec![],
+            run_difftest,
+            run_replay: true,
+            run_twice: true,
+        };
+        assert!(crate::validate::cmd_validate(&v(true)).unwrap());
+        assert!(o.work.join("s1/user-none-run1").is_dir() && o.work.join("s1/user-all").is_dir());
+        std::fs::write(sc.join("s1.hashes"), "1\n5\n3\n").unwrap();
+        assert!(!crate::validate::cmd_validate(&v(false)).unwrap());
+        std::fs::write(sc.join("s1.hashes"), "1\n2\n3\n").unwrap();
         std::fs::remove_file(sc.join("s1.hashes")).unwrap();
         assert!(cmd_replay(&o, &args("none", false, false, false), &globals).unwrap());
         assert!(cmd_replay(&o, &args("0x46c11a", true, false, false), &globals).unwrap());

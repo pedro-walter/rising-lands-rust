@@ -36,10 +36,13 @@
 //! still read.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use crate::port::{self, Backend, Ctx, F80, Fpu, Mem, Port, Regs};
+use bytemap::ByteMap;
+
+mod bytemap;
 use crate::rules::Rules;
 
 const MAGIC: &[u8; 4] = b"RLFX";
@@ -85,10 +88,6 @@ pub fn runs(bytes: impl IntoIterator<Item = (u32, u8)>) -> Vec<(u32, Vec<u8>)> {
         }
     }
     out
-}
-
-fn bytes_of(runs: &[(u32, Vec<u8>)]) -> impl Iterator<Item = (u32, u8)> + '_ {
-    runs.iter().flat_map(|(a, v)| v.iter().enumerate().map(move |(i, b)| (a.wrapping_add(i as u32), *b)))
 }
 
 fn regs_array(r: &Regs) -> [u32; 9] {
@@ -332,9 +331,9 @@ impl std::fmt::Display for Report {
 
 /// Memory holding only the read set; logs every access.
 struct Replay {
-    initial: BTreeMap<u32, u8>,
+    initial: ByteMap,
     /// Bytes the port wrote, with their current values.
-    written: BTreeMap<u32, u8>,
+    written: ByteMap,
     stray: RefCell<BTreeSet<u32>>,
     guest_calls: Vec<u32>,
     host_used: bool,
@@ -346,7 +345,7 @@ struct Replay {
     host_taken: Vec<bool>,
     host_errors: Vec<String>,
     /// The original's write set (values at return).
-    last: BTreeMap<u32, u8>,
+    last: ByteMap,
     /// No network in a difftest: DirectPlay enumerations find nothing.
     dplay: rl_host::dplay::Enumerator<rl_host::dplay::Offline>,
     skipped_steps: u32,
@@ -379,10 +378,10 @@ pub struct Recorded<'a> {
     errors: &'a mut Vec<String>,
     /// The memory the replay holds (the read set and what imports wrote), where the strings an
     /// import wrote are looked up.
-    memory: &'a BTreeMap<u32, u8>,
+    memory: &'a ByteMap,
     /// The original's write set, for what an import wrote to memory its caller had written
     /// before in the same call (the capture records the value at return there, not a read).
-    last: &'a BTreeMap<u32, u8>,
+    last: &'a ByteMap,
 }
 
 impl Recorded<'_> {
@@ -751,9 +750,7 @@ impl Mem for Replay {
     }
 
     fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
-        for (i, b) in data.iter().enumerate() {
-            self.written.insert(addr.wrapping_add(i as u32), *b);
-        }
+        self.written.insert_run(addr, data);
     }
 }
 
@@ -871,8 +868,8 @@ fn below_esp(a: u32, esp: u32) -> bool {
 /// Runs `fx` through `port` and compares.
 pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
     let mut m = Replay {
-        initial: bytes_of(&fx.reads).collect(),
-        written: BTreeMap::new(),
+        initial: ByteMap::from_runs(&fx.reads),
+        written: ByteMap::new(),
         stray: RefCell::default(),
         guest_calls: Vec::new(),
         host_used: false,
@@ -882,7 +879,7 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         host: fx.host.clone(),
         host_taken: vec![false; fx.host.len()],
         host_errors: Vec::new(),
-        last: bytes_of(&fx.writes).collect(),
+        last: ByteMap::from_runs(&fx.writes),
         dplay: Default::default(),
         skipped_steps: 0,
     };
@@ -907,9 +904,10 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
     rep.stray_reads = runs(stray.into_iter().map(|a| (a, 0))).into_iter().map(|(a, v)| (a, v.len() as u32)).collect();
 
     // Final memory, byte by byte, over every address either side wrote.
-    let want: BTreeMap<u32, u8> = bytes_of(&fx.writes).collect();
+    let want = &m.last;
     let esp = fx.exit.esp;
-    let addrs: BTreeSet<u32> = want.keys().chain(m.written.keys()).copied().filter(|a| !below_esp(*a, esp)).collect();
+    let addrs = bytemap::union(want.keys(), m.written.keys());
+    let addrs = addrs.into_iter().filter(|a| !below_esp(*a, esp));
     let mut diffs: Vec<(u32, Option<u8>, Option<u8>)> = Vec::new();
     for a in addrs {
         let before = m.initial.get(&a).copied();
@@ -989,12 +987,12 @@ mod tests {
             call("WriteConsoleA", &[1, 0x300, 1, 0x304], Some(1)),
         ];
         let (mut taken, mut errors) = (vec![false; calls.len()], Vec::new());
-        let mut memory = BTreeMap::new();
+        let mut memory = ByteMap::new();
         // Three bytes read (two of them seen by the original), two written.
         for (a, v) in [(0x300, 3u8), (0x200, b'a'), (0x201, b'b'), (0x305, 0)] {
             memory.insert(a, v);
         }
-        let last = BTreeMap::from([(0x304, 2u8)]);
+        let last: ByteMap = [(0x304, 2u8)].into_iter().collect();
         let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors, memory: &memory, last: &last };
         assert_eq!(r.create_file("x", 0x8000_0000, 3, 3, 0x80), 0x110);
         assert_eq!(r.set_file_pointer(0x110, 4, 1), 4);
@@ -1036,7 +1034,7 @@ mod tests {
             call("GetTickCount", &[], 5678, vec![]),
         ];
         let (mut taken, mut errors) = (vec![false; calls.len()], Vec::new());
-        let (memory, last) = (BTreeMap::new(), BTreeMap::new());
+        let (memory, last) = (ByteMap::new(), ByteMap::new());
         let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors, memory: &memory, last: &last };
         let mut heap = rl_host::heap::Heap::default();
         assert_eq!(r.lopen("a", 0), 0x10);
@@ -1153,8 +1151,8 @@ mod tests {
             call("DirectDrawCreate", &[0, 0x4e1788, 0], 5, vec![]),
         ];
         let mut m = Replay {
-            initial: BTreeMap::new(),
-            written: BTreeMap::new(),
+            initial: ByteMap::new(),
+            written: ByteMap::new(),
             stray: RefCell::default(),
             guest_calls: Vec::new(),
             host_used: false,
@@ -1164,7 +1162,7 @@ mod tests {
             host_taken: vec![false; host.len()],
             host,
             host_errors: Vec::new(),
-            last: BTreeMap::new(),
+            last: ByteMap::new(),
             dplay: Default::default(),
             skipped_steps: 0,
         };
@@ -1299,7 +1297,7 @@ mod tests {
         use rl_host::win32::INVALID;
         let calls: Vec<HostCall> = Vec::new();
         let (mut taken, mut errors) = (Vec::new(), Vec::new());
-        let (memory, last) = (BTreeMap::new(), BTreeMap::new());
+        let (memory, last) = (ByteMap::new(), ByteMap::new());
         let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors, memory: &memory, last: &last };
         let mut heap = rl_host::heap::Heap::default();
         assert_eq!(r.virtual_alloc(&mut heap, 16), 0);
@@ -1367,7 +1365,7 @@ mod tests {
             call("GetPrivateProfileStringA", &[0, 0, 0, 0x600, 8], 3),
         ];
         let (mut taken, mut errors) = (vec![false; calls.len()], Vec::new());
-        let (memory, last) = (BTreeMap::new(), BTreeMap::new());
+        let (memory, last) = (ByteMap::new(), ByteMap::new());
         let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors, memory: &memory, last: &last };
         let mut heap = rl_host::heap::Heap::default();
         assert_eq!(r.virtual_alloc(&mut heap, 64), 0x0900_0000);

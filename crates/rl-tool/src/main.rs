@@ -2,6 +2,7 @@ mod difftest;
 mod disc;
 mod replay;
 mod slice;
+mod validate;
 
 use rl_assets::{Palette, cmp::SpriteArchive, eta, lzs, pie};
 use std::{env, error::Error, fs, fs::File, io::BufWriter, path::Path, process::ExitCode};
@@ -21,7 +22,7 @@ usage:
                                          --shards: split the targets over K runs per scenario
                                          (default -j above 64 targets, else 1); --no-check: skip
                                          comparing each run with the recorded state hashes
-  rl-tool difftest [--dir DIR] [--clobber-ok REG,...] [-v] [ADDR|NAME...]
+  rl-tool difftest [--dir DIR] [--clobber-ok REG,...] [-v] [-j N] [ADDR|NAME...]
                                          replay fixtures through the ported functions (default:
                                          every port) and report differences
   rl-tool record [NAME...|all]           play scenarios/NAME.script headless with every port off,
@@ -31,13 +32,20 @@ usage:
                                          against NAME.hashes; --compare: original against SEL,
                                          first divergent frame and changed bytes; --bisect: halve
                                          the ports to find the one that diverges
+  rl-tool validate [--dir DIR] [--clobber-ok REG,...] [-v] [--no-difftest] [--no-replay]
+                  [--no-twice] [NAME...|all]
+                                         the batch checks at once: difftest of every port,
+                                         replay --native all and replay --native none --twice
+                                         of the scenarios, on one pool of -j threads; runs are
+                                         tagged all, none-run0 and none-run1 in --work
   rl-tool coverage [--native SEL] [NAME...|all]
                                          guest basic blocks run per game function (default SEL none)
   rl-tool slice [--callers] [--asm-only] [--full] [--local DIR] ADDR|NAME...
                                          a function's inventory row, Ghidra C and disassembly with
                                          our names (from local/, or RL_LOCAL); --callers: the call
                                          sites in its callers instead
-  common: --scenarios DIR (scenarios), --work DIR (local/replay), -j N (parallel runs, default 4)";
+  common: --scenarios DIR (scenarios), --work DIR (local/replay), -j N (parallel runs or difftest threads,
+          default: one per core; capture: 4)";
 
 type Res<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -51,6 +59,13 @@ fn run(a: &[String]) -> ExitCode {
         Some("capture") => return finish(parse_capture(&a[1..]).and_then(|c| difftest::cmd_capture(&c))),
         Some("difftest") => {
             return match parse_difftest(&a[1..]).and_then(|d| difftest::cmd_difftest(&d)) {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::FAILURE,
+                Err(e) => finish(Err(e)),
+            };
+        }
+        Some("validate") => {
+            return match parse_validate(&a[1..]).and_then(|v| validate::cmd_validate(&v)) {
                 Ok(true) => ExitCode::SUCCESS,
                 Ok(false) => ExitCode::FAILURE,
                 Err(e) => finish(Err(e)),
@@ -180,7 +195,8 @@ struct ReplayCli {
 }
 
 fn parse_replay(a: &[String]) -> Res<(replay::Opts, replay::ReplayArgs, Vec<String>)> {
-    let mut o = replay::Opts { scenarios: "scenarios".into(), work: "local/replay".into(), jobs: 4 };
+    let mut o =
+        replay::Opts { scenarios: "scenarios".into(), work: "local/replay".into(), jobs: replay::default_jobs() };
     let mut c = ReplayCli { native: "all".into(), native_set: false, compare: false, bisect: false, twice: false };
     let mut which = Vec::new();
     let mut i = 0;
@@ -219,6 +235,7 @@ fn parse_difftest(a: &[String]) -> Res<difftest::DifftestArgs> {
         opts: Default::default(),
         verbose: false,
         ports: Vec::new(),
+        jobs: replay::default_jobs(),
     };
     let mut i = 0;
     while i < a.len() {
@@ -226,11 +243,43 @@ fn parse_difftest(a: &[String]) -> Res<difftest::DifftestArgs> {
             "--dir" => d.dir = opt_value(a, &mut i)?.into(),
             "--clobber-ok" => d.opts.clobber_ok = opt_value(a, &mut i)?.split(',').map(str::to_string).collect(),
             "-v" => d.verbose = true,
+            "-j" => d.jobs = opt_value(a, &mut i)?.parse()?,
             p => d.ports.push(p.into()),
         }
         i += 1;
     }
     Ok(d)
+}
+
+fn parse_validate(a: &[String]) -> Res<validate::ValidateArgs> {
+    let mut v = validate::ValidateArgs {
+        opts: replay::Opts { scenarios: "scenarios".into(), work: "local/replay".into(), jobs: replay::default_jobs() },
+        difftest: parse_difftest(&[])?,
+        which: Vec::new(),
+        run_difftest: true,
+        run_replay: true,
+        run_twice: true,
+    };
+    let mut i = 0;
+    while i < a.len() {
+        match a[i].as_str() {
+            "--scenarios" => v.opts.scenarios = opt_value(a, &mut i)?.into(),
+            "--work" => v.opts.work = opt_value(a, &mut i)?.into(),
+            "-j" => v.opts.jobs = opt_value(a, &mut i)?.parse()?,
+            "--dir" => v.difftest.dir = opt_value(a, &mut i)?.into(),
+            "--clobber-ok" => {
+                v.difftest.opts.clobber_ok = opt_value(a, &mut i)?.split(',').map(str::to_string).collect()
+            }
+            "-v" => v.difftest.verbose = true,
+            "--no-difftest" => v.run_difftest = false,
+            "--no-replay" => v.run_replay = false,
+            "--no-twice" => v.run_twice = false,
+            f if f.starts_with('-') => return Err(format!("unknown option `{f}`").into()),
+            n => v.which.push(Path::new(n).file_stem().and_then(|s| s.to_str()).unwrap_or(n).to_string()),
+        }
+        i += 1;
+    }
+    Ok(v)
 }
 
 fn cmd_disc(bin: &Path, out: &Path) -> Res {
@@ -527,8 +576,9 @@ mod tests {
         assert!((r.native.as_str(), r.compare, r.native_set) == ("all", true, false));
         assert!(parse_replay(&args(&["--wat"])).is_err());
 
-        let d = parse_difftest(&args(&["--dir", "x", "--clobber-ok", "eax,ebx", "-v", "0x4704dc"])).unwrap();
-        assert!(d.verbose && d.opts.clobber_ok.len() == 2 && d.ports == ["0x4704dc"]);
+        let d = parse_difftest(&args(&["--dir", "x", "--clobber-ok", "eax,ebx", "-v", "-j", "3", "0x4704dc"])).unwrap();
+        assert!(d.verbose && d.opts.clobber_ok.len() == 2 && d.ports == ["0x4704dc"] && d.jobs == 3);
+        assert!(parse_difftest(&args(&[])).unwrap().jobs >= 1);
     }
 
     #[test]
