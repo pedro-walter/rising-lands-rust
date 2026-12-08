@@ -228,6 +228,9 @@ pub fn install(uc: &mut Uc<'_>, sel: &Selection, log: bool) -> Result<Installed,
             })
             .map_err(|e| format!("code hook at {addr:#x}: {e:?}"))?;
         }
+        // A returned guest call stops being anyone's caller (a `ret` always ends a block).
+        uc.add_block_hook(1, 0, |uc, _, _| esp_trace::block(reg(uc, RegisterX86::ESP)))
+            .map_err(|e| format!("block hook: {e:?}"))?;
     }
     if log {
         eprintln!("[native] {} installed, {} skipped (code differs):", done.installed.len(), done.skipped.len());

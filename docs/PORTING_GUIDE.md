@@ -149,7 +149,9 @@ one-line `notes` in your own words (replace the v0 snippet). Name every global y
    Stack frames: `rl-tool validate --esp-trace --no-difftest SCENARIO...` with only the scenarios that
    reach your ports (the trace makes a `--native none` run about five times slower, so tracing every
    scenario doubles `validate`), then `tools/esp_trace_diff.py` on `user-none-run0/esp_trace.txt` and
-   `user-all/esp_trace.txt`. It must list nothing for a caller or callee in your batch.
+   `user-all/esp_trace.txt`. It must list nothing for a caller or callee in your batch; with
+   `--new-pairs` it also lists calls the original never makes (a helper called directly where the
+   original goes through a wrapper, a direct call for a tail `jmp`): none may involve your ports.
 4. **Yield check**: `python3 -I tools/yield_check.py inventory/functions.csv --check` must exit 0 (CI runs
    it). A ported function must not reach a yielding import (message pumps, GetAsyncKeyState, DirectPlay)
    through guest code. Functions deferred to P4 (`docs/YIELD_PLAN.md`, group D) are not batch work.

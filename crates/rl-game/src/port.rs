@@ -485,12 +485,13 @@ impl Selection {
 /// The entry ESP of every call of a ported address, for checking that ports place their callees'
 /// frames where the original does (`RL_ESP_TRACE=1`, `docs/PORTING_GUIDE.md` §3). `#[port]` fns
 /// record their [`Ctx::sp`] on entry, however they are called; `rl-hybrid` records the guest's
-/// ESP at the ports that are not enabled. A run with every port off and one with them on then
-/// give the same set of `(address, ESP)` pairs.
+/// ESP at the ports that are not enabled, and [`esp_trace::block`] ends a guest call once the guest
+/// runs above its entry ESP (it returned). A run with every port off and one with them on then
+/// give the same set of `(address, ESP, caller, caller ESP)` lines.
 pub mod esp_trace {
     use std::collections::HashMap;
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     /// One call of a traced address, its caller and their entry ESPs.
     type Call = (u32, u32, u32, u32);
@@ -498,8 +499,34 @@ pub mod esp_trace {
     static ON: AtomicBool = AtomicBool::new(false);
     static SEEN: Mutex<Option<HashMap<Call, u64>>> = Mutex::new(None);
     /// The traced calls under way, innermost last: `(address, entry ESP, a Rust fn)`. A Rust fn
-    /// leaves on return; a guest one once a call enters at or above its entry ESP.
+    /// leaves on return; a guest one once the guest runs above its entry ESP ([`block`]) or a
+    /// call enters at or above it.
     static RUNNING: Mutex<Vec<(u32, u32, bool)>> = Mutex::new(Vec::new());
+    /// The entry ESP of the innermost call when it is a guest one, else `u32::MAX`: what
+    /// [`block`] tests without taking the lock.
+    static GUEST_TOP: AtomicU32 = AtomicU32::new(u32::MAX);
+
+    fn set_top(running: &[(u32, u32, bool)]) {
+        let top = match running.last() {
+            Some(&(_, e, false)) => e,
+            _ => u32::MAX,
+        };
+        GUEST_TOP.store(top, Ordering::Relaxed);
+    }
+
+    /// Called at every guest basic block with its ESP: the guest calls entered below `esp`
+    /// have returned. Without it a returned call would stand in as the caller of the next
+    /// traced call made deeper than its entry (stack arguments, an untraced callee's frame).
+    pub fn block(esp: u32) {
+        if esp <= GUEST_TOP.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut running = RUNNING.lock().unwrap();
+        while running.last().is_some_and(|&(_, e, r)| !r && e < esp) {
+            running.pop();
+        }
+        set_top(&running);
+    }
 
     pub fn enable() {
         *SEEN.lock().unwrap() = Some(HashMap::new());
@@ -515,11 +542,13 @@ pub mod esp_trace {
         while running.last().is_some_and(|&(_, e, r)| !r && e <= esp) {
             running.pop();
         }
-        let (pa, pe, _) = running.last().copied().unwrap_or_default();
+        // A port entered by a tail jump of a running one (same ESP) has that one's caller.
+        let (pa, pe, _) = running.iter().rev().find(|&&(_, e, _)| e > esp).copied().unwrap_or_default();
         if let Some(m) = SEEN.lock().unwrap().as_mut() {
             *m.entry((addr, esp, pa, pe)).or_default() += 1;
         }
         running.push((addr, esp, rust));
+        set_top(&running);
     }
 
     /// Records a guest call of `addr` entered with ESP `esp`.
@@ -537,6 +566,7 @@ pub mod esp_trace {
                 while let Some((_, _, rust)) = running.pop()
                     && !rust
                 {}
+                set_top(&running);
             }
         }
     }
