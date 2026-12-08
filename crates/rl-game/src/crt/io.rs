@@ -306,7 +306,7 @@ pub fn set_fd_flags(ctx: &mut Ctx, fd: u32, flags: u32) {
 /// Guest `0x48e7cd`: [`alloc_fd`] (a jump to it; the default of the pointer at `0x4990d8`).
 #[port(0x48e7cd, abi = "eax=h:u32 -> eax", check = 0x0013_0a80, clobbers = "eflags")]
 pub fn alloc_fd_default(ctx: &mut Ctx, h: u32) -> u32 {
-    alloc_fd(ctx, h)
+    __port_entry_alloc_fd(ctx, h)
 }
 
 /// Guest `0x48fb46`: puts OS handle `h` in the first free slot of the handle table, growing the
@@ -341,7 +341,7 @@ pub fn alloc_fd(ctx: &mut Ctx, h: u32) -> u32 {
 /// Guest `0x48e7d2`: [`release_fd`] (a jump to it; the default close hook at `0x4990dc`).
 #[port(0x48e7d2, abi = "eax=fd:u32", check = 0xa251_2e36, clobbers = "eflags")]
 pub fn release_fd_default(ctx: &mut Ctx, fd: u32) {
-    release_fd(ctx, fd);
+    __port_entry_release_fd(ctx, fd);
 }
 
 /// Guest `0x48fc5b`: frees slot `fd` of the handle table (when it is inside the table).
