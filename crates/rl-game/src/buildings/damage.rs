@@ -42,7 +42,7 @@ pub fn hit(ctx: &mut Ctx, id: u16, damage: u32, clan: u8) {
         let score = ctx.with_stack(0x20, |ctx, _| view_distance_score(ctx, id));
         if ctx.rd32(at(0x100)) == u32::MAX {
             let key = (ctx.rd8(at(8)) as u32) << 16 | 0x100;
-            ctx.with_stack(0x24, |ctx, _| sound::start_in_bank(ctx, 0x42, key, at(0x100), 0, score));
+            ctx.with_stack(0x20, |ctx, _| sound::start_in_bank(ctx, 0x42, key, at(0x100), 0, score));
         }
     }
     if LIST_OWNER.get(ctx) == ctx.rd8(at(4)) && ctx.rd8(HIT_HEARD) == 0 {

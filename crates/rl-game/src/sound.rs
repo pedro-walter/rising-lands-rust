@@ -1685,7 +1685,7 @@ pub fn start_in_bank(ctx: &mut Ctx, id: u32, key: u32, index_ptr: u32, ecx: u32,
 /// read by its caller).
 #[port(0x48a7f9, abi = "", check = 0x30bb_2417, clobbers = "eax, eflags")]
 pub fn start_waiting_channels(ctx: &mut Ctx) {
-    ctx.with_stack(0x0, |ctx, _| release_stopped(ctx));
+    release_stopped(ctx);
     update_volumes(ctx);
     // Six saved registers and a local word.
     ctx.with_stack(0x1c, |ctx, frame| {
@@ -1693,7 +1693,7 @@ pub fn start_waiting_channels(ctx: &mut Ctx) {
         while i > 0x13 {
             let rec = channel(i).addr;
             let sound = ctx.rd32(rec.wrapping_add(0x18));
-            let found = ctx.with_stack(4, |ctx, _| find_pair_a(ctx, ctx.rd32(rec), ctx.rd32(rec.wrapping_add(4))));
+            let found = find_pair_a(ctx, ctx.rd32(rec), ctx.rd32(rec.wrapping_add(4)));
             let music = ctx.rd16(sound.wrapping_add(4)) == 0x100;
             ctx.wr8(frame, music as u8);
             let mut play = false;

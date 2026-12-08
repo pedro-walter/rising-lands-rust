@@ -56,8 +56,8 @@ pub fn change_sound(ctx: &mut Ctx, id: u16, kind: u16, ebx: u32) {
         _ => (0, kind),
     };
     let key = (lo as u32) << 8 | (hi as u32) << 16;
-    // Two saved registers, the pushed volume and the return address of the call.
-    ctx.with_stack(0xc, |ctx, _| {
+    // Two saved registers; the call pushes the volume and its return address.
+    ctx.with_stack(0x8, |ctx, _| {
         sound::start_in_bank(ctx, 0x41, key, b.wrapping_add(0x100), ebx & 0xff, 0x100);
     });
 }
@@ -281,7 +281,7 @@ pub fn remove_building(ctx: &mut Ctx, eax: u32) -> u32 {
             let score = ctx.with_stack(4, |ctx, _| view_distance_score(ctx, id));
             if channel_free(ctx, b) {
                 let key = (ctx.rd8(b.wrapping_add(8)) as u32) << 16 | 0x2600;
-                ctx.with_stack(8, |ctx, _| {
+                ctx.with_stack(4, |ctx, _| {
                     sound::start_in_bank(ctx, BANK_B, key, b.wrapping_add(0x100), 0, score);
                 });
             }
