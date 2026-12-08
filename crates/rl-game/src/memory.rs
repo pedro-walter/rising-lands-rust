@@ -61,6 +61,11 @@ pub(crate) fn alloc_block_locked(ctx: &mut Ctx, size: u32) -> u32 {
 /// Guest `0x467ecb`: unlocks and frees the block at `p`.
 #[port(0x467ecb, abi = "eax=p:u32", check = 0x2098_24f8, clobbers = "eax, eflags")]
 pub fn free_locked(ctx: &mut Ctx, p: u32) {
+    free_locked_inline(ctx, p);
+}
+
+/// The code of [`free_locked`], for the callers that make it inline (no call).
+pub(crate) fn free_locked_inline(ctx: &mut Ctx, p: u32) {
     let handle = ctx.host().win32.global_handle(p);
     ctx.host().win32.global_unlock(handle);
     let handle = ctx.host().win32.global_handle(p);
@@ -91,7 +96,7 @@ pub fn close_and_free(ctx: &mut Ctx, p: u32) {
         let handle = ctx.host().win32.global_handle(block);
         free_block(ctx, handle);
     }
-    free_locked(ctx, p);
+    free_locked_inline(ctx, p);
 }
 
 #[cfg(test)]

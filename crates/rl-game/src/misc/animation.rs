@@ -3,7 +3,7 @@
 //! and the loader of a palette plus compressed image. Roles are *unverified*.
 
 use crate::crt::{io, stdio, string};
-use crate::memory::{alloc_block_locked, alloc_locked, free_locked};
+use crate::memory::{alloc_block_locked, alloc_locked, free_locked, free_locked_inline};
 use crate::misc::util::lz_decompress;
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::{memory, messages, sound, sprites};
@@ -258,7 +258,7 @@ pub fn read_frame(ctx: &mut Ctx, rec: u32) -> u32 {
             let block = alloc_block_locked(ctx, len);
             let fd = ctx.rd32(rec.wrapping_add(0x80));
             if (io::read(ctx, fd, block, len) as i32) < 0 {
-                free_locked(ctx, block);
+                free_locked_inline(ctx, block);
                 result = 1;
             } else {
                 let mut chunks = ctx.rd16(block.wrapping_add(2)) as u32;
@@ -282,7 +282,7 @@ pub fn read_frame(ctx: &mut Ctx, rec: u32) -> u32 {
                         _ => p,
                     };
                 }
-                free_locked(ctx, block);
+                free_locked_inline(ctx, block);
             }
         }
         let n = ctx.rd32(rec.wrapping_add(0x88)).wrapping_add(1);

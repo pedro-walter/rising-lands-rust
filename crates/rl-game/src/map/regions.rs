@@ -7,7 +7,7 @@ use crate::layout::map::{
 use crate::layout::units::{SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, unit};
 use crate::layout::waves::SPAWN_TEST;
 use crate::map::tile_flag;
-use crate::memory::{alloc_block_locked, free_locked};
+use crate::memory::{alloc_block_locked, free_locked_inline};
 use crate::port::{Ctx, Mem, port};
 
 /// Tiles in the map arrays (256 by 256).
@@ -110,7 +110,7 @@ pub fn number_regions(ctx: &mut Ctx) {
                 push(ctx, tile.wrapping_add(0x101));
             }
         }
-        free_locked(ctx, bottom);
+        free_locked_inline(ctx, bottom);
     }
     for y in 0..0x100u32 {
         let first = if y < MAP_HEIGHT.get(ctx) as u32 { MAP_WIDTH.get(ctx) as u32 } else { 0 };
@@ -120,7 +120,7 @@ pub fn number_regions(ctx: &mut Ctx) {
             ctx.wr8(flags.wrapping_add(tile), 1);
         }
     }
-    free_locked(ctx, copy);
+    free_locked_inline(ctx, copy);
 }
 
 /// The four step directions of the region updates: facings 1, 5, 9 and 13 of the facing step
