@@ -57,6 +57,9 @@ view! {
     pub ClanState @ 0x51a98c, stride 16, count 4 {
         /// Non-zero once the clan is eliminated: grudges no longer involve it (`0x475118`).
         eliminated: u8 @ 0x4,
+        /// AI ticks in a row with both [`crate::objectives::CLAN_COUNT_A`] and
+        /// [`crate::objectives::CLAN_COUNT_B`] at 0; at 10 the clan is eliminated (`0x47f927`).
+        idle_ticks: u8 @ 0x9,
     }
 }
 

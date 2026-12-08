@@ -4,6 +4,7 @@
 use crate::economy::stock;
 use crate::layout::ai::*;
 use crate::layout::players::ClanState;
+use crate::objectives::{CLAN_COUNT_A, CLAN_COUNT_B};
 use crate::port::{Ctx, Mem, port};
 use crate::savefile;
 
@@ -124,6 +125,53 @@ pub fn always_zero(_ctx: &mut Ctx) -> u32 {
 #[port(0x482936, abi = "-> eax", check = 0x26c0_a38d, clobbers = "eflags")]
 pub fn always_zero_b(_ctx: &mut Ctx) -> u32 {
     0
+}
+
+/// Guest `0x47f927`: one AI tick of `clan`. Clan 4 (the monsters) runs the wave timers
+/// ([`waves::tick`]) and its task list. An eliminated clan does nothing. A clan with both unit
+/// counts at 0 for 10 ticks in a row disbands its squads ([`squads::disband`]) and is marked
+/// eliminated; a count above 0 resets that streak. Otherwise the steps run in turn and the first
+/// non-zero result is returned: [`always_zero_b`], [`economy::queue_builds`],
+/// [`economy::economy_step`], [`planner::plan`], then the clan's task list ([`tasks::run_list`]).
+#[port(0x47f927, frame = 0x10, abi = "eax=clan:u32 -> eax", check = 0xa5d8_e8b0, clobbers = "edx, eflags")]
+pub fn clan_tick(ctx: &mut Ctx, clan: u32) -> u32 {
+    let list = TASK_LISTS.wrapping_add(clan << 4);
+    if clan == 4 {
+        waves::tick(ctx);
+        return tasks::run_list(ctx, list);
+    }
+    let st = ClanState::at(clan);
+    if st.eliminated(ctx) != 0 {
+        return 0;
+    }
+    if CLAN_COUNT_B.get(ctx, clan) == 0 && CLAN_COUNT_A.get(ctx, clan) == 0 {
+        let n = st.idle_ticks(ctx).wrapping_add(1);
+        st.set_idle_ticks(ctx, n);
+        if n == 10 {
+            squads::disband(ctx, clan);
+            st.set_eliminated(ctx, 1);
+            return 0;
+        }
+    } else {
+        st.set_idle_ticks(ctx, 0);
+    }
+    let r = always_zero_b(ctx);
+    if r != 0 {
+        return r;
+    }
+    let r = economy::queue_builds(ctx, clan);
+    if r != 0 {
+        return r;
+    }
+    let r = economy::economy_step(ctx, clan);
+    if r != 0 {
+        return r;
+    }
+    let r = planner::plan(ctx, clan as i32);
+    if r != 0 {
+        return r;
+    }
+    tasks::run_list(ctx, list)
 }
 
 /// Guest `0x47fc54`: returns `default` (what is left of a `GetPrivateProfileInt` call).
