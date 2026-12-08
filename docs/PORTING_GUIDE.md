@@ -133,7 +133,7 @@ one-line `notes` in your own words (replace the v0 snippet). Name every global y
    Capture runs the game headless with every port off (`RL_NATIVE=none`), caches each scenario's run in
    `local/capture/` and writes up to 64 calls per function to `local/fixtures/<addr>/<n>.bin`. Name only
    your batch's functions: a batch-sized capture costs about as much as a plain replay (all eight
-   scenarios, four at a time, `-j 4` by default). Capturing every function needs `--shards` (default `-j`
+   scenarios, one per core by default). Capturing every function needs `--shards` (default `-j`
    above 64 targets). The difftest compares every register except the port's `clobbers`, EIP, the x87
    state and the memory written; stack bytes below the returned ESP are residue and are not compared. It must pass for
    every captured call. A function with no fixture is never called in the standard scenarios: either add
@@ -141,6 +141,12 @@ one-line `notes` in your own words (replace the v0 snippet). Name every global y
    `unverified: <why>`. Reviewers treat those as debt.
 3. **Lockstep**: `target/release/rl-tool replay all` (every port on) must match every scenario's recorded
    state hashes. On a divergence `rl-tool replay --bisect NAME` names the port and the bytes.
+   While iterating, replay only the scenarios that reach your ports and stop at the first divergence.
+   The final check is one command: `target/release/rl-tool validate --esp-trace all` runs the difftest
+   of every port, `replay all` and `replay --native none --twice all` on one pool of threads (about
+   7.5 min on 16 cores) and prints a pass/FAIL line per check. Build the whole workspace first
+   (`cargo build --release`): the replays run `target/release/rising-lands`, not only `rl-tool`.
+   With `--esp-trace`, compare `user-none-run0/esp_trace.txt` with `user-all/esp_trace.txt`.
 4. **Yield check**: `python3 -I tools/yield_check.py inventory/functions.csv --check` must exit 0 (CI runs
    it). A ported function must not reach a yielding import (message pumps, GetAsyncKeyState, DirectPlay)
    through guest code. Functions deferred to P4 (`docs/YIELD_PLAN.md`, group D) are not batch work.
