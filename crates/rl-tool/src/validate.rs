@@ -9,7 +9,7 @@
 //! on) and `none-run0`, `none-run1` (every port off), so `user-all/esp_trace.txt` and
 //! `user-none-run0/esp_trace.txt` are the pair `tools/esp_trace_diff.py` compares with
 //! `--esp-trace`, which turns the trace on for those two runs only (the environment's
-//! `RL_ESP_TRACE` is ignored: it makes a `none` run about five times slower).
+//! `RL_ESP_TRACE` is ignored: it adds a code hook per unported function, ~20% on a `none` run).
 
 use crate::Res;
 use crate::difftest::{Budget, DifftestArgs, FixtureResult, Plan, difftest_fixture};
@@ -69,13 +69,13 @@ pub fn cmd_validate(a: &ValidateArgs) -> Res<bool> {
     let start = Instant::now();
     // Game runs first, longest first; fixtures after them, largest first.
     let cost = |it: &Item| match it {
-        // Relative to a `none` run: every port on about twice as long (a hook per call), a
-        // `none` run with the ESP trace about five times.
+        // In tenths of a `none` run: every port on about 1.4 times as long (a stop and restart
+        // of the emulator per port call), a `none` run with the ESP trace about 1.2 times.
         Item::Run(_, n, native, tag) => {
             let k = match (*native, a.esp_trace && *tag == "none-run0") {
-                ("all", _) => 2,
-                (_, true) => 5,
-                _ => 1,
+                ("all", _) => 14,
+                (_, true) => 12,
+                _ => 10,
             };
             (1 << 62) + scenario_cost(o, n) * k
         }
@@ -85,8 +85,7 @@ pub fn cmd_validate(a: &ValidateArgs) -> Res<bool> {
         let r = match it {
             Item::Run(_, n, native, tag) => {
                 let rec = o.scenarios.join(format!("{n}.rec"));
-                // The trace makes a `none` run ~5x slower (a hook per port): only the pair the
-                // ESP check compares gets it.
+                // The trace costs a hook per port: only the pair the ESP check compares gets it.
                 let esp = a.esp_trace && *tag != "none-run1";
                 let env = [("RL_ESP_TRACE".to_string(), if esp { "1" } else { "0" }.to_string())];
                 Outcome::Run(replay_run(o, n, &rec, native, tag, &env).map_err(|e| format!("{n}: {e}")))

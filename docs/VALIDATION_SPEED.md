@@ -92,7 +92,8 @@ selective runs.
 | step | `m01-5min` alone | `validate all` | commit |
 |---|---|---|---|
 | before (`6496953`) | `all` 166 s, `none` 107 s, `none` + ESP trace 500 s | 453 s (112 CPU-min) | |
-| 1. Unicorn without the hook walk | `all` 148 s, `none` 106 s, `none` + ESP trace 129 s | 431 s (108 CPU-min) | `speed: unicorn` |
+| 1. Unicorn without the hook walk | `all` 148 s, `none` 106 s, `none` + ESP trace 129 s | 431 s (108 CPU-min) | `814bf0b` |
+| 2. ESP trace only on request | `none` + ESP trace 129 s (was 500 s) | unchanged (trace off) | `speed: esp` |
 
 **1. Fewer hook walks.** Unicorn is vendored in `vendor/unicorn-engine-sys` (x86 target only, so
 the copy is 7 MB) with one patch, described in its `README.rising-lands.md`: when exactly one live
@@ -104,10 +105,14 @@ What is left of the port-call overhead is the stop and restart of `emu_start` pe
 walk. `check-no-assets.sh` lets the vendored `setjmp-wrapper-win32.asm` through (Windows builds
 need it).
 
+**2. ESP trace off unless asked for.** Already so: nothing in the repo or the shell profile exports
+`RL_ESP_TRACE`, `replay` and `record` pass on the caller's environment only, and `validate` sets
+`RL_ESP_TRACE=0` for every run unless `--esp-trace` (then `1` for `all` and `none-run0` only). With
+step 1 the trace costs ~20% on a `none` run instead of 5x, so `validate --esp-trace` is now cheap
+too (`m01-calls`: 31 s with or without it). `validate` orders runs by the new relative costs.
+
 ## Next, by gain / effort
 
-2. **Turn `RL_ESP_TRACE` off by default for `none` runs** (it is off unless set; just don't export it
-   globally: 5x on `--native none`).
 3. **Cheaper state hash (medium gain, needs re-recording).** 18% of a run. A hash that can skip
    unchanged pages (dirty tracking, per-page hashes combined) or a faster wide hash would change
    every `scenarios/*.hashes`, so it needs the owner's go-ahead and a re-record.
