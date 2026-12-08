@@ -48,6 +48,28 @@ use crate::rules::Rules;
 const MAGIC: &[u8; 4] = b"RLFX";
 const VERSION: u32 = 3;
 
+/// Host errors (or failed guest calls) after which a run stops: the port has left the original's path (a guest call it
+/// could not make, a recorded call it did not make) and may loop on imports that keep failing,
+/// e.g. a file read that never reaches its end. Enough to show what went wrong.
+pub const MAX_HOST_ERRORS: usize = 64;
+
+/// The unwind payload that stops a run which hit [`MAX_HOST_ERRORS`]; [`run`] catches it.
+struct Runaway;
+
+/// Stops the run (see [`MAX_HOST_ERRORS`]) once `errors` holds that many.
+fn stop_if_runaway(errors: &mut Vec<String>) {
+    if errors.len() >= MAX_HOST_ERRORS {
+        stop_run(errors, "host errors");
+    }
+}
+
+/// Stops the run with a last host error that says why.
+fn stop_run(errors: &mut Vec<String>, what: &str) -> ! {
+    errors.push(format!("stopped after {MAX_HOST_ERRORS} {what}: the port no longer follows the original"));
+    // `resume_unwind` skips the panic hook: no message on stderr.
+    std::panic::resume_unwind(Box::new(Runaway))
+}
+
 /// A host (import) call made during a recorded call.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostCall {
@@ -397,6 +419,7 @@ impl Recorded<'_> {
         let i = (0..self.calls.len()).find(|&i| !self.taken[i] && self.calls[i].name == name);
         let Some(i) = i else {
             self.errors.push(format!("{name}: the original made no (further) call"));
+            stop_if_runaway(self.errors);
             return None;
         };
         self.taken[i] = true;
@@ -409,6 +432,7 @@ impl Recorded<'_> {
                 self.errors.push(format!("{name}: argument {k} is {v:#x}, the original passed {w:#x}"));
             }
         }
+        stop_if_runaway(self.errors);
         Some(i)
     }
 }
@@ -798,6 +822,7 @@ impl Backend for Replay {
                         .push(format!("{}: argument {k} is {got:#x}, the original passed {want:#x}", c.name));
                 }
             }
+            stop_if_runaway(&mut self.host_errors);
             for (a, bytes) in &c.wrote {
                 self.host_wr_bytes(*a, bytes);
             }
@@ -807,6 +832,9 @@ impl Backend for Replay {
             return Ok(());
         }
         self.guest_calls.push(addr);
+        if self.guest_calls.len() >= MAX_HOST_ERRORS {
+            stop_run(&mut self.host_errors, "guest calls");
+        }
         Err(format!("guest call to {addr:#x} in a difftest"))
     }
 
@@ -884,9 +912,14 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         skipped_steps: 0,
     };
     let mut regs = fx.entry;
-    {
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut ctx = Ctx::new(&mut m, fx.entry.esp);
         (port.call)(&mut ctx, &mut regs);
+    }));
+    if let Err(e) = ran
+        && !e.is::<Runaway>()
+    {
+        std::panic::resume_unwind(e);
     }
     // The return, as `rl-hybrid`'s hook does it: pop the return address and `ret N` bytes.
     let ret = {
@@ -1066,6 +1099,20 @@ mod tests {
         (v, 0)
     }
 
+    /// Waits for a clock that a difftest never answers: without the stop it would never return.
+    #[port(0x7008, abi = "")]
+    fn waits_forever(ctx: &mut Ctx) {
+        while ctx.host().win32.time_get_time() != 5 {}
+    }
+
+    /// And one that keeps calling guest code it cannot reach.
+    #[port(0x700c, abi = "")]
+    fn calls_guest_forever(ctx: &mut Ctx) {
+        loop {
+            ctx.call(0x2000, Regs::default(), &[]);
+        }
+    }
+
     /// The fixture capture would write for one RNG call from seed 1 (the original pushes and
     /// pops EBX, ECX and EDX, which leaves residue below ESP).
     fn rng_fixture(addr: u32) -> Fixture {
@@ -1134,6 +1181,19 @@ mod tests {
         // Clobbers declared dead are not reported.
         let r = run(p, &rng_fixture(0x7000), &Options { clobber_ok: vec!["ecx".into()] });
         assert!(r.regs.is_empty());
+    }
+
+    /// A port that left the original's path and loops on failing imports or guest calls is
+    /// stopped after [`MAX_HOST_ERRORS`] of them and fails.
+    #[test]
+    fn a_runaway_port_is_stopped() {
+        let r = run(port::find(0x7008).unwrap(), &rng_fixture(0x7008), &Options::default());
+        assert!(!r.passed());
+        assert_eq!(r.host_errors.len(), MAX_HOST_ERRORS + 1);
+        assert!(r.host_errors[MAX_HOST_ERRORS].starts_with("stopped after 64 host errors"));
+        let r = run(port::find(0x700c).unwrap(), &rng_fixture(0x700c), &Options::default());
+        assert_eq!(r.guest_calls.len(), MAX_HOST_ERRORS);
+        assert!(r.host_errors[0].starts_with("stopped after 64 guest calls"));
     }
 
     /// A port's call of a COM method stub or an import thunk is answered by the next recorded
