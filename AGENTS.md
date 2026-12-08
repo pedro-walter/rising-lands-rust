@@ -1,8 +1,8 @@
 # Agent instructions
 
 You are porting Rising Lands (Microïds 1998, `RISING.EXE`) to Rust, one function at a time, inside an
-emulator that keeps the game playable throughout. Start with `docs/PLAN.md` (2 minutes); after that, read
-only what your batch needs.
+emulator that keeps the game playable throughout. Start with `docs/PLAN.md` (2 minutes), then
+`docs/HANDOFF.md` (where the work stands and what comes next); after that, read only what your batch needs.
 
 ## Picking up work
 0. Work on a new branch from `origin/master`. Batches run one at a time, so use the main checkout unless

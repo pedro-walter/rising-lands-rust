@@ -33,6 +33,10 @@ The game stays playable after every batch, so a regression points at one functio
 Batches live in `batches/` (see its README). P3 batches are cut by `tools/plan_batches.py` from the
 inventory, so they always reflect what is ready.
 
+## Where we are
+
+`docs/HANDOFF.md`: current status, how batches are run and validated now, and the next work in order.
+
 ## Where the detail is
 
 `docs/PLAN_DETAILS.md` holds the full reference, unchanged from the old plan:
