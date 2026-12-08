@@ -87,7 +87,11 @@ Measured on the same machine, otherwise idle. It is an 8-core Ryzen 7 5700G with
 threads), so a game run alone on a core is about twice as fast as one of sixteen at once. A full
 `validate all` is bound by total CPU (~108 CPU-minutes over 16 threads), not by its longest run:
 anything that cuts CPU in every run shows up in it, while splitting long scenarios mostly helps the
-selective runs.
+selective runs. Altogether `validate all` went from 453 s to 358 s (-21%), 112 to 88 CPU-minutes,
+with the same results: every replay identical and the same difftest failures (`0x416864`,
+`0x417698`, `0x418188`, `0x4281c7`, `0x456db5`, `0x474beb`, `0x4829c8`, `0x48aa04`). After each
+step, `fog_tile_sprite` (`0x40fd95`) with its fog byte masked with `0x7` instead of `0xf` still made
+every scenario that runs it diverge (at frame 308).
 
 | step | `m01-5min` alone | `validate all` | commit |
 |---|---|---|---|
@@ -95,7 +99,8 @@ selective runs.
 | 1. Unicorn without the hook walk | `all` 148 s, `none` 106 s, `none` + ESP trace 129 s | 431 s (108 CPU-min) | `814bf0b` |
 | 2. ESP trace only on request | `none` + ESP trace 129 s (was 500 s) | unchanged (trace off) | `e0da6b1` |
 | 3. Cheaper state hash, read in place | `all` 128 s, `none` 88 s | 394 s (97 CPU-min) | `0933e3f` |
-| 4. `validate --ports`, runs stop at the first divergence | 394 s when all pass (same work) | `speed: select` |
+| 4. `validate --ports`, runs stop at the first divergence | a broken port: 11 s instead of minutes | 394 s when all pass (same work) | `6b40694` |
+| 5. Shorter scenarios, same coverage | longest now `m04-trade` 134 s (`all`, 8 at once) | **358 s (88 CPU-min)** | `speed: scenarios` |
 
 **1. Fewer hook walks.** Unicorn is vendored in `vendor/unicorn-engine-sys` (x86 target only, so
 the copy is 7 MB) with one patch, described in its `README.rising-lands.md`: when exactly one live
@@ -142,8 +147,33 @@ its first frame whose hash differs, so a broken port costs seconds, not the rest
 * The same with the fog mask broken: every scenario that ran stopped at frame 308, 11 s in total.
 Of the 964 ports, 374 are run by every scenario and 196 by none; 161 by exactly one.
 
+**5. Shorter scenarios.** There is no snapshot-resume, so every piece of a split scenario has to
+play from the start; a split only pays where the end of a scenario adds nothing. Measured by
+replaying a recording cut at 25-95% of its frames (`end N` in a copy of the `.rec`) under
+`rl-tool coverage` and comparing the union over all scenarios, per function, in covered code bytes:
+* `m01-5min` (6000 frames) reached nothing more than its first 33%; it is now `m01-build`, 2700
+  frames (all its scripted input). `m01-thief` 4000 to 2600 (nothing past 60%), `m03-research` 5000
+  to 3000 (60%), `m04-diplomacy` 4000 to 2600 (40%). Each re-recorded with every port off: the new
+  hashes are exactly the first N of the old ones, the `.rec` files differ only in their `end` line.
+* After: the union of all scenarios reaches the same 17 556 blocks, the same 1294 functions and the
+  same 297 098 code bytes as before (and `rl-tool coverage all` gives the same 1183 functions, 50.8%).
+* `m04-trade`, `m05-ai-4min` and `m22-waves` could not be cut: AI and wave behaviour that only
+  happens late in a mission (the last 5-20% of each) is code no other scenario reaches. Tried: trade 1
+  and trade 2 of `m04-trade` as two recordings (the delivery wait counters `0x4e2940` poked to end
+  trade 2 early) lost 11 AI and pathing functions' bytes; `m05-ai-4min` with its second AI round
+  moved earlier lost the same as a plain cut; `m22-waves` with the wave intervals (`0x50a9d4` + 12n)
+  poked to a quarter brought no wave earlier. These three now set the floor (110-134 s for an `all`
+  run, 8 at once), which only matters for `--ports` runs that select them; a full `validate` is
+  bound by CPU.
+Per-scenario `replay --native all`, 8 at once, before and after: `m01-5min` 146 s / `m01-build` 63 s,
+`m01-thief` 99 / 63, `m03-research` 64 / 60, `m04-diplomacy` 26 / 23; total frames per pass 60 300
+to 52 200.
+
 ## Next, by gain / effort
 
-5. **Split the longest scenarios.** `m01-5min`, `m05-ai-4min`, `m04-trade` bound a parallel pass
-   (~170-240 s). Re-recording them as shorter pieces (or snapshot-resume, which the lockstep does
-   not support yet) would cut the critical path, at the cost of new recordings.
+1. **Port calls without stopping the emulator.** What is left of the `all`/`none` gap (128 vs 88 s
+   on the old `m01-5min`) is the stop and restart of `emu_start` per port call (~24 million calls).
+   Running the port inside the hook (no stop) would need the nested-call and yield paths reworked.
+2. **Snapshot-resume** for the lockstep: start a replay from a saved emulator state, so the long
+   AI scenarios (`m04-trade`, `m05-ai-4min`, `m22-waves`) can be split into pieces that do not
+   replay the start. It needs a state format and recordings keyed to it.

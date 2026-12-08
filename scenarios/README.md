@@ -26,11 +26,11 @@ alters the original's behaviour on purpose (a host fix); a port must never need 
 | scenario | frames | what it does |
 |---|---|---|
 | `menus` | 1182 | credits, multiplayer provider list, single player, load game (empty), new game, briefing, mission 1 start |
-| `m01-5min` | 6000 | mission 1: place a building, send units to the food pile, move units; 3 min 20 s of game time, not 5, to stay under two minutes |
-| `m01-thief` | 4000 | mission 1: a building finished at once (`instant on`), a clan-1 thief spawned and ordered to steal food, then a second one technology |
-| `m03-research` | 5000 | mission 3: one or two technologies of each area researched (`tech`) |
+| `m01-build` | 2700 | mission 1: place a building, send units to the food pile, move units, let the clan work (was `m01-5min`, 6000 frames, which reached nothing more) |
+| `m01-thief` | 2600 | mission 1: a building finished at once (`instant on`), a clan-1 thief spawned and ordered to steal food, then a second one technology |
+| `m03-research` | 3000 | mission 3: one or two technologies of each area researched (`tech`) |
 | `m05-ai-4min` | 6000 | mission 5: AI executor run 20x on clans 1-3 twice (`aiexec`); 3 min 20 s |
-| `m04-diplomacy` | 4000 | mission 4 (the batch asked for mission 6, which has no rival clan buildings): proposals of clan 0 to clans 1 and 2 (`diplo`), their answer scripts (`aiexec`) |
+| `m04-diplomacy` | 2600 | mission 4 (the batch asked for mission 6, which has no rival clan buildings): proposals of clan 0 to clans 1 and 2 (`diplo`), their answer scripts (`aiexec`) |
 | `m04-trade` | 5600 | mission 4: two barters opened by clan 1 (debug-console `call` of `0x463317`), the barter screen opened with its button and its rows clicked; trade 1 (AI wishes poked to 5 food) is settled, trade 2 (AI wants units) runs out after OK |
 | `m04-trade-calls` | 1400 | mission 4: a barter opened by clan 1, then debug-console `call`s of the trade slot, side, wanted, offer, partner and countdown helpers (`0x4611e6`, `0x461e6e`, `0x4622a9`, `0x462d89`, `0x4612fe`, `0x46153a`, `0x461ce5`, `0x461621`, `0x4663d6`) with several argument values, and the partner clicks `0x46361d`, `0x466a09` called directly |
 | `m01-accessors` | 1400 | mission 1: 65 leaf accessors of the units, groups, research, lists, sections, map and misc modules, called through the debug console with small register values (0, 1, 2, 3); none of them was entered by another scenario |

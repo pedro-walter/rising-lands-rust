@@ -219,7 +219,7 @@ fn parse_replay(a: &[String]) -> Res<(replay::Opts, replay::ReplayArgs, Vec<Stri
             "--bisect" => c.bisect = true,
             "--twice" => c.twice = true,
             f if f.starts_with('-') => return Err(format!("unknown option `{f}`").into()),
-            // `m01-5min`, `scenarios/m01-5min.rec` and `m01-5min.script` all name the same scenario.
+            // `m01-build`, `scenarios/m01-build.rec` and `m01-build.script` all name the same scenario.
             n => which.push(Path::new(n).file_stem().and_then(|s| s.to_str()).unwrap_or(n).to_string()),
         }
         i += 1;

@@ -96,5 +96,4 @@ file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
 1220.0 cmd steal 16 1 1
 1800.0 cmd spawn 9 14 15 1
 1810.0 cmd steal 16 0 3
-3000.0 cmd res
-end 4000
+end 2600

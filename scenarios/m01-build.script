@@ -1,8 +1,8 @@
 # Mission 1, economy and building: place a building, send units to the food pile, move units
-# around, then let the clan work. 6000 frames (3 min 20 s of game time), to stay under two
-# minutes headless.
+# around, then let the clan work a little. 2700 frames: the 6000 of the old m01-5min reached no
+# function or code byte that these, with the other scenarios, do not (docs/VALIDATION_SPEED.md).
 args --skip-intro
-ticks 6000
+ticks 2700
 # Main menu: single player, new game; the briefing's OK button.
 150t:move:400,296
 155t:click:400,296

@@ -148,7 +148,7 @@ one-line `notes` in your own words (replace the v0 snippet). Name every global y
    divergent frame, so a broken port shows up in seconds.
    The final check is still mandatory before the batch is done, and is one command:
    `target/release/rl-tool validate all` runs the difftest of every port, `replay all` and
-   `replay --native none --twice all` on one pool of threads (about 6.5 min on 16 threads) and prints
+   `replay --native none --twice all` on one pool of threads (about 6 min on 16 threads) and prints
    a pass/FAIL line per check. Build the whole workspace first
    (`cargo build --release`): the replays run `target/release/rising-lands`, not only `rl-tool`.
    Stack frames: `rl-tool validate --esp-trace --no-difftest SCENARIO...` with the scenarios that

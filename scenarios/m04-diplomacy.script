@@ -1,8 +1,9 @@
 # Mission 4 (the diplomacy tutorial; mission 6 has no rival clan buildings): messengers of clan 0
 # reach the sanctuaries of clans 1 and 2 (debug console diplo) and the AI executor runs their
 # answer scripts.
+# 2600 frames: the old 4000 reached nothing more (docs/VALIDATION_SPEED.md).
 args --skip-intro
-ticks 4000
+ticks 2600
 150t:move:400,296
 155t:click:400,296
 200t:move:400,296

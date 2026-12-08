@@ -1,7 +1,8 @@
 # Mission 3, research: technologies of each area researched through the game's own function
 # (debug console tech) while the clan plays on.
+# 3000 frames: the old 5000 reached nothing more (docs/VALIDATION_SPEED.md).
 args --skip-intro
-ticks 5000
+ticks 3000
 150t:move:400,296
 155t:click:400,296
 200t:move:400,296
