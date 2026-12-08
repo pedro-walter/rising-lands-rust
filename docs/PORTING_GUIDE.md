@@ -142,11 +142,14 @@ one-line `notes` in your own words (replace the v0 snippet). Name every global y
 3. **Lockstep**: `target/release/rl-tool replay all` (every port on) must match every scenario's recorded
    state hashes. On a divergence `rl-tool replay --bisect NAME` names the port and the bytes.
    While iterating, replay only the scenarios that reach your ports and stop at the first divergence.
-   The final check is one command: `target/release/rl-tool validate --esp-trace all` runs the difftest
+   The final check is one command: `target/release/rl-tool validate all` runs the difftest
    of every port, `replay all` and `replay --native none --twice all` on one pool of threads (about
    7.5 min on 16 cores) and prints a pass/FAIL line per check. Build the whole workspace first
    (`cargo build --release`): the replays run `target/release/rising-lands`, not only `rl-tool`.
-   With `--esp-trace`, compare `user-none-run0/esp_trace.txt` with `user-all/esp_trace.txt`.
+   Stack frames: `rl-tool validate --esp-trace --no-difftest SCENARIO...` with only the scenarios that
+   reach your ports (the trace makes a `--native none` run about five times slower, so tracing every
+   scenario doubles `validate`), then `tools/esp_trace_diff.py` on `user-none-run0/esp_trace.txt` and
+   `user-all/esp_trace.txt`. It must list nothing for a caller or callee in your batch.
 4. **Yield check**: `python3 -I tools/yield_check.py inventory/functions.csv --check` must exit 0 (CI runs
    it). A ported function must not reach a yielding import (message pumps, GetAsyncKeyState, DirectPlay)
    through guest code. Functions deferred to P4 (`docs/YIELD_PLAN.md`, group D) are not batch work.
