@@ -81,14 +81,31 @@ On master `bb86c68` the difftest inside `validate` fails exactly the seven ports
 blocked by unported callees or COM calls (`draw_map_objects`, `draw_frame`, `activate_if`,
 `tick_pass`, `recount`, `unit_event`, `sound::shut_down`).
 
+## Round 2 (master after `6496953`)
+
+Measured on the same machine, otherwise idle. It is an 8-core Ryzen 7 5700G with SMT (16
+threads), so a game run alone on a core is about twice as fast as one of sixteen at once. A full
+`validate all` is bound by total CPU (~108 CPU-minutes over 16 threads), not by its longest run:
+anything that cuts CPU in every run shows up in it, while splitting long scenarios mostly helps the
+selective runs.
+
+| step | `m01-5min` alone | `validate all` | commit |
+|---|---|---|---|
+| before (`6496953`) | `all` 166 s, `none` 107 s, `none` + ESP trace 500 s | 453 s (112 CPU-min) | |
+| 1. Unicorn without the hook walk | `all` 148 s, `none` 106 s, `none` + ESP trace 129 s | 431 s (108 CPU-min) | `speed: unicorn` |
+
+**1. Fewer hook walks.** Unicorn is vendored in `vendor/unicorn-engine-sys` (x86 target only, so
+the copy is 7 MB) with one patch, described in its `README.rising-lands.md`: when exactly one live
+code hook covers a hooked instruction, the translated block calls that hook directly, and falls back
+to the walk if any code or block hook was added or deleted since the block was translated. Same
+hooks called in the same order, so the results are identical. `m01-5min` with every port: 166 to
+148 s (-11%); `none` with the ESP trace, where every traced address walked ~560 hooks: 500 to 129 s.
+What is left of the port-call overhead is the stop and restart of `emu_start` per call, not the
+walk. `check-no-assets.sh` lets the vendored `setjmp-wrapper-win32.asm` through (Windows builds
+need it).
+
 ## Next, by gain / effort
 
-1. **Fewer hook walks (big gain, medium effort).** Every port call walks Unicorn's whole code-hook
-   list. Options: (a) install natives hottest-first from a call-count profile (measured −13% on
-   `m01-5min`; needs a committed or adaptive hot list, order does not change behaviour since each
-   address has one native hook); (b) patch `unicorn-engine-sys` so the translator passes the
-   matching hook to `helper_uc_tracecode` instead of the hook index (removes the walk: expect
-   `all` runs to drop from ~1.8x to ~1.1-1.2x of `none`, i.e. 30-40% off every `replay all`).
 2. **Turn `RL_ESP_TRACE` off by default for `none` runs** (it is off unless set; just don't export it
    globally: 5x on `--native none`).
 3. **Cheaper state hash (medium gain, needs re-recording).** 18% of a run. A hash that can skip

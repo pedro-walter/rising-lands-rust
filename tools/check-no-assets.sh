@@ -43,6 +43,8 @@ while IFS= read -r -d '' file; do
     [[ -f $file && ! -L $file ]] || continue
     count=$((count + 1))
     lower=$(printf '%s' "$file" | tr '[:upper:]' '[:lower:]')
+    # Vendored Unicorn's hand-written setjmp wrapper for Windows (vendor/unicorn-engine-sys).
+    [[ $file == vendor/unicorn-engine-sys/qemu/util/setjmp-wrapper-win32.asm ]] && lower=${lower%.asm}.s
     [[ $lower =~ \.($extensions)$ ]] && fail "$file" "forbidden file extension"
     [[ $lower =~ $names ]] && fail "$file" "looks like decompiler or Ghidra output"
     size=$(wc -c <"$file")

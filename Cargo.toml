@@ -14,3 +14,8 @@ unsafe_op_in_unsafe_fn = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# Unicorn with one patch: a code hook at an address is called without walking every code hook
+# (vendor/unicorn-engine-sys/README.rising-lands.md).
+[patch.crates-io]
+unicorn-engine-sys = { path = "vendor/unicorn-engine-sys" }

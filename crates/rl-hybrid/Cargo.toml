@@ -17,7 +17,7 @@ rl-host = { path = "../rl-host" }
 rl-media = { path = "../rl-media" }
 rl-mem = { path = "../rl-mem" }
 rl-net = { path = "../rl-net" }
-unicorn-engine = "2.1"
+unicorn-engine = { version = "2.1", default-features = false, features = ["arch_x86"] }
 
 [dev-dependencies]
 rl-mem = { path = "../rl-mem", features = ["testing"] }
