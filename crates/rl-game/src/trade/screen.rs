@@ -144,12 +144,16 @@ pub fn draw_want_units(ctx: &mut Ctx, clan: u8, y_off: u16) {
 /// locals), the two pushed words (0xff, 0) below it with the return address `ret` of the call
 /// site, and the digits at `buf_at` above the pushed words (0x14 for a unit, 8 for a stock kind).
 fn pick_number(ctx: &mut Ctx, value: u16, x: u16, y: u16, buf_at: u32, ret: u32) {
-    ctx.with_stack(0x48 + 0xc, |ctx, at| {
-        ctx.wr32(at, ret);
-        ctx.wr32(at + 4, 0xff);
-        ctx.wr32(at + 8, 0);
-        let s = crate::crt::string::itoa(ctx, value as u32, at + 4 + buf_at, 10);
-        text::draw_text_box(ctx, x, y, s, 1);
+    ctx.with_stack(0x48 + 8, |ctx, at| {
+        ctx.wr32(at, 0xff);
+        ctx.wr32(at + 4, 0);
+        let s = crate::crt::string::itoa(ctx, value as u32, at + buf_at, 10);
+        // The text box takes the pushed words as its stack arguments: its caller reserves its
+        // return address too.
+        ctx.with_stack(4, |ctx, ra| {
+            ctx.wr32(ra, ret);
+            text::draw_text_box(ctx, x, y, s, 1);
+        });
     });
 }
 
