@@ -176,6 +176,7 @@ pub fn fill_dwords(ctx: &mut Ctx, dst: u32, fill: u32, count: u32) -> u32 {
 /// byte replicated in all four lanes, which makes this a plain `memset`.
 #[port(
     0x48d890,
+    frame = 0x4,
     abi = "eax=dst:u32, edx=fill:u32, ecx=count:u32",
     check = 0x8131_1202,
     clobbers = "eax, edx, ecx, eflags"
@@ -209,7 +210,13 @@ pub fn fill(ctx: &mut Ctx, dst: u32, fill: u32, count: u32) {
 
 /// Guest `0x48c3b0`: `memset(dst, byte, count)`: replicates `byte` into all four lanes and runs
 /// [`fill`].
-#[port(0x48c3b0, abi = "eax=dst:u32, edx=byte:u8, ebx=count:u32", check = 0xeac7_3bdb, clobbers = "edx, eflags")]
+#[port(
+    0x48c3b0,
+    frame = 0x8,
+    abi = "eax=dst:u32, edx=byte:u8, ebx=count:u32",
+    check = 0xeac7_3bdb,
+    clobbers = "edx, eflags"
+)]
 pub fn memset(ctx: &mut Ctx, dst: u32, byte: u8, count: u32) {
     fill(ctx, dst, u32::from(byte) * 0x0101_0101, count);
 }
@@ -251,6 +258,7 @@ pub fn utoa_with(ctx: &mut Ctx, table: u32, value: u32, buf: u32, radix: u32) ->
 /// value in radix 10. Returns `buf`.
 #[port(
     0x48c38b,
+    frame = 0x4,
     abi = "eax=value:u32, edx=buf:u32, ebx=radix:u32 -> eax",
     check = 0x3240_f721,
     clobbers = "edx, ebx, eflags"

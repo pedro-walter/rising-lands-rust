@@ -40,7 +40,7 @@ pub fn draw_slot_row(ctx: &mut Ctx) {
         return;
     }
     // Pushed registers plus the 0x28-byte frame; the digits go at its bottom.
-    ctx.with_stack(0x40, |ctx, buf| ctx.direct(|ctx| draw_slots(ctx, buf)));
+    ctx.with_stack(0x40, |ctx, buf| draw_slots(ctx, buf));
 }
 
 fn draw_slots(ctx: &mut Ctx, buf: u32) {
@@ -128,7 +128,7 @@ fn set_slot(ctx: &mut Ctx, i: u32, sprite: u16, mode: u16, value: u16) {
 )]
 pub fn fill_slot_row(ctx: &mut Ctx, list: u32, kind: u8, id: u16) {
     // Four pushed registers and the 0xa0-byte frame; the cost words go at +4, +0x38 and +0x5c.
-    ctx.with_stack(0xb0, |ctx, frame| ctx.direct(|ctx| fill_slots(ctx, frame, list, kind, id)));
+    ctx.with_stack(0xb0, |ctx, frame| fill_slots(ctx, frame, list, kind, id));
 }
 
 fn fill_slots(ctx: &mut Ctx, frame: u32, list: u32, kind: u8, id: u16) {
@@ -237,7 +237,7 @@ fn can_afford(ctx: &mut Ctx, p_food: u32, p_stone: u32, metal: u16, owner: u8) -
 /// for each clan `clan` counts as an ally, or that has its [`players::pair_flag`] set against it
 /// (blinking: drawn while bit 0 of `tick / 10` is clear). The second mark of a pair animates
 /// with the low 3 bits of [`LOOP_FLAGS`].
-#[port(0x417581, abi = "eax=clan:u8", check = 0x0462_6e5f, clobbers = "eax, eflags")]
+#[port(0x417581, frame = 0x20, abi = "eax=clan:u8", check = 0x0462_6e5f, clobbers = "eax, eflags")]
 pub fn draw_clan_marks(ctx: &mut Ctx, clan: u8) {
     let y0 = VIEW_H.get(ctx).wrapping_sub(1).wrapping_shl(5);
     let mut x0 = VIEW_W.get(ctx).wrapping_sub(1).wrapping_shl(5).wrapping_sub(0x50);
@@ -267,7 +267,7 @@ pub const SLOT_ROW_MODE: Global<u8> = Global::new(0x496d48);
 /// list, the mode is 0 and the row is filled from that group's record (kind 1, its first slot).
 /// Else with a building selected the mode is 1 and the row is filled from the building type's
 /// table (kind 3). Else the mode is 0xff and all ten entries are set empty (`0x29b1`, 1, 0).
-#[port(0x45e944, abi = "", check = 0x0c62_7af7, clobbers = "eax, eflags")]
+#[port(0x45e944, frame = 0x18, abi = "", check = 0x0c62_7af7, clobbers = "eax, eflags")]
 pub fn fill_slot_row_for_owner(ctx: &mut Ctx) {
     let owner = LIST_OWNER.get(ctx);
     if crate::lists::len_reg(ctx, owner) as u16 == 1 {

@@ -70,13 +70,25 @@ fn answer(ctx: &mut Ctx, unit: u32, facing: u32, answer: u32) -> (u32, u32) {
 }
 
 /// Guest `0x42eba4`: [`answer`] with 2 for the allied and flagged cases.
-#[port(0x42eba4, abi = "eax=unit:u32, edx=facing:u32 -> eax, edx", check = 0x0a5b_2a66, clobbers = "eflags")]
+#[port(
+    0x42eba4,
+    frame = 0x18,
+    abi = "eax=unit:u32, edx=facing:u32 -> eax, edx",
+    check = 0x0a5b_2a66,
+    clobbers = "eflags"
+)]
 pub fn command_answer(ctx: &mut Ctx, unit: u32, facing: u32) -> (u32, u32) {
     answer(ctx, unit, facing, 2)
 }
 
 /// Guest `0x42ece0`: [`answer`] with 1 for the allied and flagged cases.
-#[port(0x42ece0, abi = "eax=unit:u32, edx=facing:u32 -> eax, edx", check = 0x0a5b_2a66, clobbers = "eflags")]
+#[port(
+    0x42ece0,
+    frame = 0x18,
+    abi = "eax=unit:u32, edx=facing:u32 -> eax, edx",
+    check = 0x0a5b_2a66,
+    clobbers = "eflags"
+)]
 pub fn command_answer_flag(ctx: &mut Ctx, unit: u32, facing: u32) -> (u32, u32) {
     answer(ctx, unit, facing, 1)
 }

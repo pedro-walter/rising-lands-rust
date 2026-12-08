@@ -1,8 +1,8 @@
 //! Proc-macros that register Rust functions as replacements of guest functions, and the
 //! record views of `rl_mem::view!` (documented there).
 //!
-//! `#[port(0xADDR, abi = "...")]` on a `fn(ctx: &mut Ctx, args...) -> ...` keeps the function as
-//! it is and adds, next to it, a wrapper `fn(&mut Ctx, &mut Regs)` that reads the arguments from
+//! `#[port(0xADDR, abi = "...")]` on a `fn(ctx: &mut Ctx, args...) -> ...` keeps the function
+//! (callable by the same name, see `frame` below) and adds, next to it, a wrapper `fn(&mut Ctx, &mut Regs)` that reads the arguments from
 //! the guest registers and stack, calls it and writes its outputs back, plus an entry in the
 //! link-time registry `rl_game::port::PORTS`. The generated code names everything through
 //! `::rl_game::port`, so the attribute is meant for `rl-game` (and its tests and those of
@@ -38,6 +38,13 @@
 //!
 //! * `pop = N`: bytes of stack arguments the callee removes (`ret N`). Defaults to 4 per
 //!   `stackN` input, which is the Watcom convention; give `pop = 0` for caller-cleanup.
+//! * `frame = N`: bytes of the original's frame (saved registers and locals, not the return
+//!   address); the port's calls go below it (`Ctx::frame`). Default 0.
+//! * The function itself becomes `__port_impl_<name>`; `<name>` is its direct entry, which
+//!   pushes the `stackN` arguments and reserves the return address as a guest `call` does
+//!   (nothing for a port with `pop` above its `stackN` inputs: it reads its stack slots where its
+//!   callers wrote them). `__port_entry_<name>` is the port entered with both already on the
+//!   stack: the hook's wrapper uses it, and so does a port that tail-jumps into this one.
 //! * `check = EXPR`: a `u32` that must equal `rl_game::port::guard` of the first
 //!   `rl_game::port::GUARD_LEN` bytes at the address, or the hook is not installed (a different
 //!   executable, or code patched there).
@@ -66,12 +73,13 @@ struct Args {
     pop: Option<LitInt>,
     check: Option<Expr>,
     clobbers: Option<LitStr>,
+    frame: Option<LitInt>,
 }
 
 impl Parse for Args {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let addr: LitInt = input.parse()?;
-        let mut args = Args { addr, abi: None, pop: None, check: None, clobbers: None };
+        let mut args = Args { addr, abi: None, pop: None, check: None, clobbers: None, frame: None };
         while !input.is_empty() {
             input.parse::<Token![,]>()?;
             if input.is_empty() {
@@ -84,6 +92,7 @@ impl Parse for Args {
                 "pop" => args.pop = Some(input.parse()?),
                 "check" => args.check = Some(input.parse()?),
                 "clobbers" => args.clobbers = Some(input.parse()?),
+                "frame" => args.frame = Some(input.parse()?),
                 k => return Err(syn::Error::new(key.span(), format!("unknown port argument `{k}`"))),
             }
         }
@@ -230,6 +239,8 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
     let mut reads = Vec::new();
     let mut names = Vec::new();
     let mut stack_args = 0u32;
+    // (slot, parameter index) of the stack inputs, which a direct call pushes.
+    let mut stack_slots = Vec::new();
     for (i, (p, inp)) in params.iter().zip(&inputs).enumerate() {
         let FnArg::Typed(pt) = p else { unreachable!() };
         let ty: &Type = &pt.ty;
@@ -254,6 +265,7 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
             }
             In::Stack(n) => {
                 stack_args = stack_args.max(n + 1);
+                stack_slots.push((n, i));
                 let off = 4 + 4 * n;
                 quote!(::rl_game::port::read_stack::<#ty>(&*ctx, regs.esp.wrapping_add(#off)))
             }
@@ -369,17 +381,66 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
     let entry = format_ident!("__PORT_{}", ident.to_string().to_uppercase());
     let name = ident.to_string();
     let out_binding = if outputs.is_empty() { quote!(let () =) } else { quote!(let out =) };
-    // Every call, direct or through the hook, reports its entry ESP to `RL_ESP_TRACE`.
-    let mut func = func.clone();
-    if let Some(FnArg::Typed(pt)) = func.sig.inputs.first()
-        && let Pat::Ident(pi) = &*pt.pat
-    {
-        let c = &pi.ident;
-        let stmt: syn::Stmt = syn::parse_quote!(let __esp_trace = ::rl_game::port::esp_trace::enter(#addr, #c.sp()););
-        func.block.stmts.insert(0, stmt);
-    }
+    let frame: u32 = match &args.frame {
+        Some(f) => f.base10_parse()?,
+        None => 0,
+    };
+    // The function as written becomes `__port_impl_<name>`. `<name>` itself is the direct
+    // entry: it pushes the stack arguments and reserves the return address, as the original's
+    // `call` does; `__port_entry_<name>` (where the hook's wrapper enters too, with both already
+    // on the stack) reports the entry ESP to `RL_ESP_TRACE` and reserves the frame.
+    let impl_ident = format_ident!("__port_impl_{}", ident);
+    let entry_ident = format_ident!("__port_entry_{}", ident);
+    let mut imp = func.clone();
+    imp.sig.ident = impl_ident.clone();
+    imp.vis = syn::Visibility::Inherited;
+    imp.attrs.retain(|a| !a.path().is_ident("doc"));
+    let lint_attrs: Vec<_> = func.attrs.iter().filter(|a| !a.path().is_ident("doc")).collect();
+    let attrs = &func.attrs;
+    let vis = &func.vis;
+    let output = &func.sig.output;
+    let ctx_ty = match func.sig.inputs.first() {
+        Some(FnArg::Typed(pt)) => pt.ty.clone(),
+        _ => unreachable!(),
+    };
+    let pnames: Vec<_> = (0..params.len()).map(|i| format_ident!("__p{}", i)).collect();
+    let ptys: Vec<_> = params
+        .iter()
+        .map(|p| match p {
+            FnArg::Typed(pt) => pt.ty.clone(),
+            _ => unreachable!(),
+        })
+        .collect();
+    let slots = stack_args.max(pop / 4);
+    let pushes = stack_slots.iter().map(|(n, i)| {
+        let v = &pnames[*i];
+        let off = 4 + 4 * n;
+        quote!(::rl_game::port::Mem::wr32(ctx, base.wrapping_add(#off), ::rl_game::port::IntoReg::into_reg(#v));)
+    });
+    // A port that reads stack slots it has no parameter for (`pop` above its `stackN` inputs)
+    // finds them where its Rust callers wrote them, at its own entry ESP: its direct entry
+    // reserves nothing.
+    let reserve = if slots > stack_args { 0 } else { 4 + 4 * slots };
     Ok(quote! {
-        #func
+        #imp
+
+        #(#attrs)*
+        #vis fn #ident(ctx: #ctx_ty, #(#pnames: #ptys),*) #output {
+            ctx.push_call(#reserve, |ctx, base| {
+                let _ = base;
+                #(#pushes)*
+                #entry_ident(ctx, #(#pnames),*)
+            })
+        }
+
+        /// The port entered as by a jump (a tail `jmp` of the original): no return address
+        /// or stack arguments pushed, the caller's are the callee's.
+        #[doc(hidden)]
+        #(#lint_attrs)*
+        #vis fn #entry_ident(ctx: #ctx_ty, #(#pnames: #ptys),*) #output {
+            let __esp_trace = ::rl_game::port::esp_trace::enter(#addr, ctx.sp());
+            ctx.frame(#frame, |ctx| #impl_ident(ctx, #(#pnames),*))
+        }
 
         #[doc(hidden)]
         #[allow(non_snake_case, clippy::unnecessary_cast)]
@@ -387,7 +448,7 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
             #fpu_load
             #(#reads)*
             #fpu_pop
-            #out_binding #ident(ctx, #(#names),*);
+            #out_binding #entry_ident(ctx, #(#names),*);
             #writes
         }
 

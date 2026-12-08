@@ -51,7 +51,13 @@ pub fn set_attitude(ctx: &mut Ctx, a: u8, b: u8, value: i16) {
 /// Then the event's counter goes up; when it reaches the threshold it restarts at 0 and the
 /// event's delta is added to `attitude[a][b]`, or to every ordered pair of clans 0-3 if the
 /// event applies to everyone, each result clamped to -50..=50. `event` is not range-checked.
-#[port(0x475118, abi = "eax=a:u32, edx=b:u32, ebx=event:u32", check = 0x3b63_a662, clobbers = "eax, edx, ebx, eflags")]
+#[port(
+    0x475118,
+    frame = 0x20,
+    abi = "eax=a:u32, edx=b:u32, ebx=event:u32",
+    check = 0x3b63_a662,
+    clobbers = "eax, edx, ebx, eflags"
+)]
 pub fn grudge(ctx: &mut Ctx, a: u32, b: u32, event: u32) {
     if a == b || a >= 4 || b >= 4 || ClanState::at(a).eliminated(ctx) != 0 || ClanState::at(b).eliminated(ctx) != 0 {
         return;
@@ -147,7 +153,13 @@ mod tests {
 
 /// Guest `0x475267`: when both clans are below 4, moves `attitude[a][b]` by `delta` (added to
 /// the sign-extended attitude) and clamps the result to -50..=50 before storing it.
-#[port(0x475267, abi = "eax=a:u32, edx=b:u32, ebx=delta:i32", check = 0x5a42_7cf2, clobbers = "eax, edx, ebx, eflags")]
+#[port(
+    0x475267,
+    frame = 0x8,
+    abi = "eax=a:u32, edx=b:u32, ebx=delta:i32",
+    check = 0x5a42_7cf2,
+    clobbers = "eax, edx, ebx, eflags"
+)]
 pub fn nudge_attitude(ctx: &mut Ctx, a: u32, b: u32, delta: i32) {
     if a < 4 && b < 4 {
         let current = attitude(ctx, a as u8, b as u8) as i32;
@@ -174,7 +186,7 @@ fn set_ally_bit(ctx: &mut Ctx, a: u8, b: u8, notice: u16) {
 /// Guest `0x46d877`: clan `a` starts counting clan `b` as an ally (one-sided): bit `b` is set in
 /// its mask, for different clans below 5. When `a` is the list owner, message 0x18f + `b` is
 /// pushed.
-#[port(0x46d877, abi = "eax=a:u8, edx=b:u8", check = 0x7df7_fe37, clobbers = "eax, edx, eflags")]
+#[port(0x46d877, frame = 0x8, abi = "eax=a:u8, edx=b:u8", check = 0x7df7_fe37, clobbers = "eax, edx, eflags")]
 pub fn add_ally(ctx: &mut Ctx, a: u8, b: u8) {
     set_ally_bit(ctx, a, b, 0x18f);
 }

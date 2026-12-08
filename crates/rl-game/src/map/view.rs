@@ -15,7 +15,7 @@ use crate::sprites;
 /// `0x15d + ((tile >> 8) % 8) * 8 + tile % 8`, every other tile its own image word; the sprite is
 /// then passed through [`map::fog_tile_sprite`], copied to the screen and followed by the tile's
 /// feature ([`decor::draw_tile_feature`]).
-#[port(0x41068e, abi = "eax=x:u16, edx=y:u16", check = 0xb3cb_c5b2, clobbers = "eax, edx, eflags")]
+#[port(0x41068e, frame = 0x2c, abi = "eax=x:u16, edx=y:u16", check = 0xb3cb_c5b2, clobbers = "eax, edx, eflags")]
 pub fn draw_view_tiles(ctx: &mut Ctx, x: u16, y: u16) {
     let off = VIEW_OFFSET_BYTE.get(ctx) as i8 as i32;
     let off16 = off as u16;

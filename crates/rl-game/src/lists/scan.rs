@@ -59,6 +59,7 @@ pub fn all_fit_building(ctx: &mut Ctx, clan: u8, building: u16) -> u8 {
 /// answers 0. A unit that is not of class A answers 0. Mode 5 answers 1 at once.
 #[port(
     0x472355,
+    frame = 0x18,
     abi = "eax=clan:u8, edx=mode:u8, ebx=unit_slot:u16 -> al",
     check = 0x2337_68e1,
     clobbers = "edx, ebx, eflags"
@@ -116,7 +117,7 @@ pub fn all_of_kind(ctx: &mut Ctx, clan: u8, kind: u8) -> u8 {
 /// counts no unit. The answer in AL is 1 when a unit fitted; the rest of EAX is what the scan
 /// leaves there (the units table address after a unit of the three modes, else 0 or 1, or the
 /// caller's own when the list is empty).
-#[port(0x47248f, abi = "eax=eax:u32, edx=mode:u8 -> eax", check = 0x053f_f1da, clobbers = "edx, eflags")]
+#[port(0x47248f, frame = 0xc, abi = "eax=eax:u32, edx=mode:u8 -> eax", check = 0x053f_f1da, clobbers = "edx, eflags")]
 pub fn mode_fit_reg(ctx: &mut Ctx, eax: u32, mode: u8) -> u32 {
     let table = UNITS_PTR.get(ctx);
     let mut reg = eax;

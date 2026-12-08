@@ -126,7 +126,7 @@ fn transfer_states(ctx: &mut Ctx, io: fn(&mut Ctx, u32, u32) -> u32) {
 /// Guest `0x4709f9`: reads the research state from the open save file ([`transfer_states`]), then
 /// the second copy of the states (0x40 bytes after the first): from the file when `version` is 4
 /// or more (signed compare), else copied from the first. Then the clan tables are read.
-#[port(0x4709f9, abi = "eax=version:u32", check = 0x6477_9d10, clobbers = "eax, eflags")]
+#[port(0x4709f9, frame = 0x14, abi = "eax=version:u32", check = 0x6477_9d10, clobbers = "eax, eflags")]
 pub fn load_state(ctx: &mut Ctx, version: u32) {
     transfer_states(ctx, savefile::read);
     let copy = ResearchState::at(0).addr + 0x40;
@@ -143,7 +143,7 @@ pub fn load_state(ctx: &mut Ctx, version: u32) {
 
 /// Guest `0x470aa9`: writes the research state to the open save file ([`load_state`] reads it),
 /// then the second copy of the states and the clan tables.
-#[port(0x470aa9, abi = "", check = 0x85b9_c2b1, clobbers = "eax, eflags")]
+#[port(0x470aa9, frame = 0x14, abi = "", check = 0x85b9_c2b1, clobbers = "eax, eflags")]
 pub fn save_state(ctx: &mut Ctx) {
     transfer_states(ctx, savefile::write);
     savefile::write(ctx, ResearchState::at(0).addr + 0x40, 0x40);
@@ -153,7 +153,7 @@ pub fn save_state(ctx: &mut Ctx) {
 /// Guest `0x470b46`: clears the second copy of the research states of the four clans (the five
 /// bytes at +0 to +4 and the dwords at +8 and +0xc of each record) and the lab discoveries of
 /// this mission, then resets the clan table entries.
-#[port(0x470b46, abi = "", check = 0x13bb_d66d, clobbers = "eax, eflags")]
+#[port(0x470b46, frame = 0xc, abi = "", check = 0x13bb_d66d, clobbers = "eax, eflags")]
 pub fn reset_copy(ctx: &mut Ctx) {
     for clan in 0..4u32 {
         let record = ResearchState::at(clan).addr + 0x40;
@@ -191,6 +191,7 @@ fn item_addr(area: u16, i: u16) -> u32 {
 /// `PARAM2` and `PARAM3` are the entry and the value the last two take.
 #[port(
     0x470f98,
+    frame = 0xc,
     abi = "eax=clan:u8, edx=item:u16, ebx=area:u16, ecx=announce:u8",
     check = 0xc887_22b1,
     clobbers = "eax, edx, ebx, ecx, eflags"
@@ -275,7 +276,7 @@ fn available(ctx: &mut Ctx, rec: u32, off: u32) -> bool {
 /// Guest `0x470b9c`: clears the saved research records of the four clans (the 16 bytes after
 /// each live record, [`copy_states`]) and their discoveries of this mission, resets the clan
 /// tables and reloads the items from the ini.
-#[port(0x470b9c, abi = "", check = 0x13bb_d66d, clobbers = "eax, eflags")]
+#[port(0x470b9c, frame = 0xc, abi = "", check = 0x13bb_d66d, clobbers = "eax, eflags")]
 pub fn reset_saved(ctx: &mut Ctx) {
     for c in 0..4u32 {
         let saved = ResearchState::at(c).addr + 0x40;
@@ -295,7 +296,7 @@ pub fn reset_saved(ctx: &mut Ctx) {
 /// and are cleared; when the item's cost (a dword) is not above the progress, the item is
 /// discovered ([`finish_item_of`]). An undefined item moves the clan on to the next area; an item
 /// of a later mission whose `APPARITION` is not 100 is skipped (level up, progress reset).
-#[port(0x47125c, abi = "", check = 0x1062_8143, clobbers = "eax, eflags")]
+#[port(0x47125c, frame = 0x2c, abi = "", check = 0x1062_8143, clobbers = "eax, eflags")]
 pub fn lab_tick(ctx: &mut Ctx) {
     for c in 0..4u32 {
         if DISCOVERIES_THIS_MISSION.get(ctx, c) >= 2 {
@@ -349,7 +350,7 @@ pub fn finish_item(ctx: &mut Ctx, clan: u8) {
 /// discoveries of this mission and, per area, finishes the items from the clan's level on while
 /// they are defined and their `MISSION` is not above the campaign mission (an item whose
 /// `APPARITION` is above it is only skipped).
-#[port(0x47150f, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x47150f, frame = 0x20, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn restore_and_apply(ctx: &mut Ctx) {
     misc::reset_type_flags(ctx);
     clan_tables::reset_entries(ctx);

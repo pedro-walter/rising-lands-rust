@@ -31,7 +31,7 @@ fn move_aside(ctx: &mut Ctx, tile: u16, found: u16, slot: u16) -> bool {
 
 /// Guest `0x443470`: if a unit of the owner of `slot` stands idle on `tile`, sends it to a free
 /// neighbour tile ([`clears_tile`]; no caller reads the answer it leaves in AL).
-#[port(0x443470, abi = "eax=tile:u16, edx=slot:u16", check = 0xc8c4_0511, clobbers = "eax, edx, eflags")]
+#[port(0x443470, frame = 0x10, abi = "eax=tile:u16, edx=slot:u16", check = 0xc8c4_0511, clobbers = "eax, edx, eflags")]
 pub fn clear_tile(ctx: &mut Ctx, tile: u16, slot: u16) {
     clears_tile(ctx, tile, slot);
 }
@@ -52,7 +52,7 @@ fn turn_back(dir: u8) -> u8 {
 /// direction of its +0x7e tile, two codes to one side and two to the other ([`clear_tile`] on
 /// each, for its own clan). Then clears +0x8b and sets +0x88. Returns 1 when any of the three
 /// held such a unit.
-#[port(0x449176, abi = "eax=slot:u16 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
+#[port(0x449176, frame = 0x28, abi = "eax=slot:u16 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn clear_ahead(ctx: &mut Ctx, slot: u16) -> u32 {
     let u = unit(ctx, slot as u32);
     let mut any = false;

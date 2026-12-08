@@ -90,14 +90,14 @@ pub fn string_ungetc(ctx: &mut Ctx, s: u32) {
 }
 
 /// Guest `0x48d933`: reads the next character through the stream's get callback (-1 at the end).
-#[port(0x48d933, abi = "eax=s:u32 -> eax", check = 0x49ea_a455, clobbers = "eflags")]
+#[port(0x48d933, frame = 0x4, abi = "eax=s:u32 -> eax", check = 0x49ea_a455, clobbers = "eflags")]
 pub fn getc(ctx: &mut Ctx, s: u32) -> u32 {
     let f = ctx.rd32(s + GET);
     ctx.call(f, Regs { eax: s, edx: s, ..Regs::default() }, &[]).eax
 }
 
 /// Guest `0x48d93a`: gives `c` back through the stream's unget callback.
-#[port(0x48d93a, abi = "eax=c:u32, edx=s:u32", check = 0x1bb3_619a, clobbers = "eflags")]
+#[port(0x48d93a, frame = 0x4, abi = "eax=c:u32, edx=s:u32", check = 0x1bb3_619a, clobbers = "eflags")]
 pub fn ungetc(ctx: &mut Ctx, c: u32, s: u32) {
     let f = ctx.rd32(s + UNGET);
     ctx.call(f, Regs { eax: c, ebx: s, edx: s, ..Regs::default() }, &[]);
@@ -105,7 +105,7 @@ pub fn ungetc(ctx: &mut Ctx, c: u32, s: u32) {
 
 /// Guest `0x48e53e`: takes one from the width left, then reads a character, or returns -1 when
 /// the width was already used up or the input has ended.
-#[port(0x48e53e, abi = "eax=s:u32 -> eax", check = 0xe6e8_b69b, clobbers = "eflags")]
+#[port(0x48e53e, frame = 0x8, abi = "eax=s:u32 -> eax", check = 0xe6e8_b69b, clobbers = "eflags")]
 pub fn getc_counted(ctx: &mut Ctx, s: u32) -> u32 {
     let w = ctx.rd32(s + WIDTH);
     ctx.wr32(s + WIDTH, w.wrapping_sub(1));
@@ -544,6 +544,7 @@ pub fn digit_value(ctx: &mut Ctx, c: u32) -> u32 {
 /// the characters taken (white space included), 0 when no digit was read.
 #[port(
     0x48e327,
+    frame = 0x20,
     abi = "eax=s:u32, edx=ap:u32, ebx=base:u32, ecx=signed:u32 -> eax",
     check = 0xf3c2_241f,
     clobbers = "edx, ebx, ecx, eflags"
@@ -653,7 +654,13 @@ pub fn conv_int(ctx: &mut Ctx, s: u32, ap: u32, base: u32, signed: u32) -> u32 {
 /// Guest `0x48d942`: the scanf engine. Reads stream `s` by format `fmt`, storing through the
 /// argument list at `ap`. Returns the number of assignments, or -1 when the input ended before
 /// the first one.
-#[port(0x48d942, abi = "eax=s:u32, edx=fmt:u32, ebx=ap:u32 -> eax", check = 0xdb9f_396a, clobbers = "edx, ebx, eflags")]
+#[port(
+    0x48d942,
+    frame = 0x18,
+    abi = "eax=s:u32, edx=fmt:u32, ebx=ap:u32 -> eax",
+    check = 0xdb9f_396a,
+    clobbers = "edx, ebx, eflags"
+)]
 pub fn engine(ctx: &mut Ctx, s: u32, fmt: u32, ap: u32) -> u32 {
     let f = flags(ctx, s) & !EOF;
     set_flags(ctx, s, f);
@@ -752,7 +759,7 @@ pub fn vsscanf(ctx: &mut Ctx, s: u32, fmt: u32, ap: u32) -> u32 {
         // The width and flag fields are left unset by the original; the engine sets them up.
         ctx.wr32(stream + WIDTH, 0);
         ctx.wr8(stream + FLAGS, 0);
-        ctx.direct(|ctx| engine(ctx, stream, fmt, ap))
+        engine(ctx, stream, fmt, ap)
     })
 }
 
@@ -764,7 +771,7 @@ pub fn sscanf(ctx: &mut Ctx, s: u32, fmt: u32) -> u32 {
     // Two saved registers above the argument pointer.
     ctx.with_stack(0xc, |ctx, ap| {
         ctx.wr32(ap, args);
-        ctx.direct(|ctx| vsscanf(ctx, s, fmt, ap))
+        vsscanf(ctx, s, fmt, ap)
     })
 }
 

@@ -167,7 +167,7 @@ pub fn save_clan_c(ctx: &mut Ctx) {
 
 /// Guest `0x47f8f1`: starts clan `clan`'s AI: its state byte is set to 1 and its phases (A and B)
 /// and its zone parameters are set to 1.
-#[port(0x47f8f1, abi = "eax=clan:u32", check = 0xc386_b5fe, clobbers = "eax, eflags")]
+#[port(0x47f8f1, frame = 0x8, abi = "eax=clan:u32", check = 0xc386_b5fe, clobbers = "eax, eflags")]
 pub fn start_clan(ctx: &mut Ctx, clan: u32) {
     ctx.wr8(0x51a98c_u32.wrapping_add(clan << 4), 1);
     set_phase_a(ctx, clan, 1);
@@ -200,7 +200,7 @@ pub fn finish_research_for_clans(ctx: &mut Ctx) {
 /// Guest `0x484214`: sets the four AI phase values from the profile ([`profile_int_default`],
 /// so their defaults 2000, 2500, 1000 and 1000): the first is [`AI_PHASE_A`], the rest follow it.
 /// Returns 0.
-#[port(0x484214, abi = "-> eax", check = 0x6352_d7b2, clobbers = "eflags")]
+#[port(0x484214, frame = 0x8, abi = "-> eax", check = 0x6352_d7b2, clobbers = "eflags")]
 pub fn init_phase_values(ctx: &mut Ctx) -> u32 {
     for (k, default) in [0x7d0, 0x9c4, 0x3e8, 0x3e8].into_iter().enumerate() {
         let v = profile_int_default(ctx, default);

@@ -183,7 +183,7 @@ pub fn construction_step(ctx: &mut Ctx, id: u16) {
 /// each, and the building goes to state 4 with training on, +0x7a cleared, progress (+0x8c) 1,
 /// the type as tag, +0x7e cleared and (but for type 0x14) +0x80 and +0x82 cleared, and +0x7c
 /// the free tile near its corner ([`free_tile_near_corner`]).
-#[port(0x4283e2, abi = "eax=kind:u8, edx=clan:u8", check = 0xf2b2_a815, clobbers = "eax, edx, eflags")]
+#[port(0x4283e2, frame = 0x54, abi = "eax=kind:u8, edx=clan:u8", check = 0xf2b2_a815, clobbers = "eax, edx, eflags")]
 pub fn order_unit(ctx: &mut Ctx, kind: u8, clan: u8) {
     let id = ctx.rd16(CLAN_BUILDING.addr + clan as u32 * 2);
     let b = Building::at(id as u32);
@@ -209,8 +209,7 @@ pub fn order_unit(ctx: &mut Ctx, kind: u8, clan: u8) {
         ctx.wr16(b.addr + 0x82, 0);
     }
     let id = ctx.rd16(CLAN_BUILDING.addr + clan as u32 * 2);
-    // The call happens below this function's frame (four pushes, 0x44 bytes of locals and the
-    // return address); the callee reads stale words of its own frame.
-    let tile = ctx.with_stack(0x58, |ctx, _| free_tile_near_corner(ctx, id, b.addr, clan as u32 * 6));
+    // The frame is four pushes and 0x44 bytes of locals; the callee reads stale words of its own.
+    let tile = free_tile_near_corner(ctx, id, b.addr, clan as u32 * 6);
     ctx.wr16(b.addr + 0x7c, tile as u16);
 }

@@ -99,7 +99,7 @@ pub fn found(ctx: &mut Ctx, tile: u32, kind: u8, clan: u8) -> u32 {
     // The original's frame (4 saved registers, 0x54 bytes of locals, the pushed tile): the stock
     // words are written to its locals.
     ctx.with_stack(0x68, |ctx, esp| {
-        ctx.direct(|ctx| {
+        {
             let mut i = 0u32;
             while (i as u16 as u32) < SLOTS && Building::at(i as u16 as u32).state(ctx) != 0 {
                 i += 1;
@@ -110,7 +110,7 @@ pub fn found(ctx: &mut Ctx, tile: u32, kind: u8, clan: u8) -> u32 {
             let t = BuildingType::at(kind as u32);
             let (food, stone) = (t.field_08(ctx), t.field_0a(ctx));
             // The clan is pushed.
-            if !ctx.with_stack(4, |ctx, _| can_afford(ctx, food, stone, 0, clan)) {
+            if !can_afford(ctx, food, stone, 0, clan) {
                 return 0xffff;
             }
             spend(ctx, FOOD, food, clan, [esp + 8, esp + 0x18, esp + 4, esp + 0x20]);
@@ -145,7 +145,7 @@ pub fn found(ctx: &mut Ctx, tile: u32, kind: u8, clan: u8) -> u32 {
             let slots = t.extent(ctx);
             groups::reset(ctx, b.addr + 0xc, slots as u16);
             i
-        })
+        }
     })
 }
 

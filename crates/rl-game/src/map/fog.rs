@@ -41,7 +41,7 @@ fn edge_bits(ctx: &mut Ctx, plane: u32, tile: u16, set: bool) {
 /// above, 8 of the one on the right, 4 of the one below; at an edge the tile's own 8, 4, 2 or 1).
 /// When the tile's byte is then not 0 it is painted on the mini-map (mode 1); at the end its bit
 /// 0x10 is cleared.
-#[port(0x47670a, abi = "eax=tile:u16, edx=plane:u8", check = 0x6575_16d6, clobbers = "eax, edx, eflags")]
+#[port(0x47670a, frame = 0x10, abi = "eax=tile:u16, edx=plane:u8", check = 0x6575_16d6, clobbers = "eax, edx, eflags")]
 pub fn clear_edges(ctx: &mut Ctx, tile: u16, plane: u8) {
     let ptr = ctx.rd32(PLANE_PTRS.at(plane as u32));
     edge_bits(ctx, ptr, tile, false);
@@ -57,7 +57,7 @@ pub fn clear_edges(ctx: &mut Ctx, tile: u16, plane: u8) {
 /// 0 the tile was fogged: its edge bits and bit 0x10 in the clan's fog map ([`FOG_MAPS`]) are
 /// cleared as [`clear_edges`] does and the tile is painted (mode 2). Then, except for clan 200
 /// and clan 4, the count is raised unless it is 0xff.
-#[port(0x476968, abi = "eax=tile:u16, edx=clan:u8", check = 0x724f_adc2, clobbers = "eax, edx, eflags")]
+#[port(0x476968, frame = 0x14, abi = "eax=tile:u16, edx=clan:u8", check = 0x724f_adc2, clobbers = "eax, edx, eflags")]
 pub fn watch(ctx: &mut Ctx, tile: u16, clan: u8) {
     let counts = ctx.rd32(FOG_COUNTS.at(clan as u32));
     if ctx.rd8(counts.wrapping_add(tile as u32)) == 0 {
@@ -80,7 +80,7 @@ pub fn watch(ctx: &mut Ctx, tile: u16, clan: u8) {
 /// Guest `0x476adc`: takes a watcher of `clan` off `tile`. When its count byte is exactly 1 the
 /// tile becomes fogged: the edge bits and bit 0x10 are set in the clan's fog map and the tile is
 /// painted (mode 3). Then, except for clan 200 and clan 4, a count that is not 0 is lowered.
-#[port(0x476adc, abi = "eax=tile:u16, edx=clan:u8", check = 0x724f_adc2, clobbers = "eax, edx, eflags")]
+#[port(0x476adc, frame = 0x14, abi = "eax=tile:u16, edx=clan:u8", check = 0x724f_adc2, clobbers = "eax, edx, eflags")]
 pub fn unwatch(ctx: &mut Ctx, tile: u16, clan: u8) {
     let counts = ctx.rd32(FOG_COUNTS.at(clan as u32));
     if ctx.rd8(counts.wrapping_add(tile as u32)) == 1 {

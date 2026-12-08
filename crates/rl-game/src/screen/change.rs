@@ -140,7 +140,7 @@ pub fn set_screen(ctx: &mut Ctx, owner: u8, new: u8) {
     // The frame: 5 saved registers and 0x138 bytes of locals. The path buffer is at +0, the
     // percentage text at +0x100 and the name size at +0x10c. Below them, the return address of
     // each call.
-    ctx.with_stack(0x14c, |ctx, base| {
+    ctx.with_stack(0x148, |ctx, base| {
         ctx.with_stack(4, |ctx, _| {
             if owner != LIST_OWNER.get(ctx) || SCREEN_ID.get(ctx) == new {
                 return;

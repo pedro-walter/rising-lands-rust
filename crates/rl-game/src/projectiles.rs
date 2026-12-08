@@ -116,12 +116,9 @@ pub fn step_frame(ctx: &mut Ctx, index: u16) {
     }
 }
 
-/// [`strike`] as the original calls it: the flag pushed, then the return address.
+/// [`strike`] below the 8 bytes the original pushes around the call.
 fn strike_pushed(ctx: &mut Ctx, tile: u16, kind: u8, attacker: u16, weapon: u8, flag: u8) {
-    ctx.with_stack(8, |ctx, base| {
-        ctx.wr32(base.wrapping_add(4), flag as u32);
-        strike(ctx, tile, kind, attacker, weapon, flag);
-    });
+    ctx.with_stack(8, |ctx, _| strike(ctx, tile, kind, attacker, weapon, flag));
 }
 
 /// Guest `0x46e208`: launches record `index` as a `kind` from tile `source` (at the sub-tile
@@ -185,7 +182,7 @@ pub fn launch(
                 r.set_byte_1(ctx, 0);
                 r.set_byte_4(ctx, 0xf);
                 r.set_byte_19(ctx, 1);
-                ctx.direct(|ctx| start_walk(ctx, p));
+                start_walk(ctx, p);
                 r.set_word_1c(ctx, 0xa);
             }
             0x1..=0x3 => {
@@ -196,31 +193,31 @@ pub fn launch(
                 };
                 r.set_byte_4(ctx, v);
                 r.set_byte_19(ctx, 1);
-                ctx.direct(|ctx| start_walk(ctx, p));
+                start_walk(ctx, p);
             }
             0x4 => {
                 r.set_byte_19(ctx, 0);
-                ctx.direct(|ctx| start_walk(ctx, p));
+                start_walk(ctx, p);
             }
             0x8 => {
                 r.set_byte_1(ctx, 0);
                 r.set_word_1a(ctx, 5);
                 r.set_byte_4(ctx, 2);
                 r.set_byte_19(ctx, 1);
-                ctx.direct(|ctx| start_walk(ctx, p));
+                start_walk(ctx, p);
                 r.set_word_1c(ctx, 5);
             }
             0x9..=0xb => {
                 r.set_word_1a(ctx, 5);
                 r.set_byte_4(ctx, 2);
                 r.set_byte_19(ctx, 1);
-                ctx.direct(|ctx| start_walk(ctx, p));
+                start_walk(ctx, p);
             }
             0xc => {
                 r.set_word_1a(ctx, 5);
                 r.set_byte_4(ctx, 2);
                 r.set_byte_19(ctx, 0);
-                ctx.direct(|ctx| start_walk(ctx, p));
+                start_walk(ctx, p);
             }
             0xe | 0xf => {
                 if r.has_speed(ctx) != 0 {
@@ -231,14 +228,14 @@ pub fn launch(
                 r.set_byte_1(ctx, 0);
                 r.set_byte_4(ctx, 0xf);
                 r.set_byte_19(ctx, 0);
-                ctx.direct(|ctx| start_walk(ctx, p));
+                start_walk(ctx, p);
                 r.set_word_1c(ctx, 0xa);
             }
             0x13..=0x16 => {
                 r.set_byte_1(ctx, 0);
                 r.set_byte_4(ctx, 0xf);
                 r.set_byte_19(ctx, 0);
-                ctx.direct(|ctx| start_walk(ctx, p));
+                start_walk(ctx, p);
                 r.set_word_1c(ctx, 0xa);
                 r.set_word_1a(ctx, 0x14);
             }
@@ -248,15 +245,15 @@ pub fn launch(
             }
             0x1b => {
                 let clan = attacker as u8;
-                let rad = ctx.direct(|ctx| sections::radius(ctx, 0));
+                let rad = sections::radius(ctx, 0);
                 let far = rad.wrapping_add(2) as u32;
-                ctx.direct(|ctx| map::scan::clear_disc(ctx, target, far, clan));
-                let rad = ctx.direct(|ctx| sections::radius(ctx, 0)) as u32;
-                ctx.direct(|ctx| map::scan::watch_disc(ctx, target, rad, clan));
+                map::scan::clear_disc(ctx, target, far, clan);
+                let rad = sections::radius(ctx, 0) as u32;
+                map::scan::watch_disc(ctx, target, rad, clan);
             }
             0x1c | 0x1d => {
                 r.set_byte_19(ctx, 0);
-                ctx.direct(|ctx| start_walk(ctx, p));
+                start_walk(ctx, p);
                 r.set_word_1a(ctx, 0x14);
             }
             _ => {}
@@ -302,27 +299,13 @@ impl Launch {
 }
 
 /// The original's inlined copy of [`spawn`]'s body: launches `a` into the first free record, if
-/// there is one, with the six stack arguments pushed (bytes and the attacker zero-extended, the
-/// offsets sign-extended) under the current frame.
+/// there is one, with the six stack arguments pushed under the current frame.
 fn spawn_here(ctx: &mut Ctx, a: Launch) {
     let index = first_free(ctx);
     if index as u32 == PROJECTILE_COUNT {
         return;
     }
-    ctx.with_stack(0x1c, |ctx, base| {
-        let pushed = [
-            a.hit_kind as u32,
-            a.attacker as u32,
-            a.variant as u32,
-            a.dx as i16 as u32,
-            a.dy as i16 as u32,
-            a.has_speed as u32,
-        ];
-        for (i, v) in pushed.into_iter().enumerate() {
-            ctx.wr32(base.wrapping_add(4 + 4 * i as u32), v);
-        }
-        launch(ctx, index, a.kind, a.source, a.target, a.hit_kind, a.attacker, a.variant, a.dx, a.dy, a.has_speed);
-    });
+    launch(ctx, index, a.kind, a.source, a.target, a.hit_kind, a.attacker, a.variant, a.dx, a.dy, a.has_speed);
 }
 
 /// Guest `0x46e44c`: launches a `kind` from `source` to `target` ([`launch`]) into the first
@@ -354,27 +337,11 @@ pub fn spawn(
     });
 }
 
-/// [`spawn`] as the original calls it: `stack` (attacker, variant, x and y offsets, speed byte)
-/// pushed, then the return address.
+/// [`spawn`] with its five stack arguments (attacker, variant, x and y offsets, speed byte) as
+/// words.
 pub(crate) fn spawn_pushed(ctx: &mut Ctx, kind: u8, source: u16, target: u16, hit_kind: u8, stack: [u32; 5]) {
-    ctx.with_stack(0x18, |ctx, base| {
-        for (i, v) in stack.into_iter().enumerate() {
-            ctx.wr32(base.wrapping_add(4 + 4 * i as u32), v);
-        }
-        let [attacker, variant, dx, dy, has_speed] = stack;
-        spawn(
-            ctx,
-            kind,
-            source,
-            target,
-            hit_kind,
-            attacker as u16,
-            variant as u8,
-            dx as u16,
-            dy as u16,
-            has_speed as u8,
-        );
-    });
+    let [attacker, variant, dx, dy, has_speed] = stack;
+    spawn(ctx, kind, source, target, hit_kind, attacker as u16, variant as u8, dx as u16, dy as u16, has_speed as u8);
 }
 
 /// Guest `0x46fc0f`: one game tick of the whole table: the animation counter of all 100 records
@@ -386,13 +353,13 @@ pub fn tick_all(ctx: &mut Ctx) {
     // The frame: 3 saved registers.
     ctx.with_stack(0xc, |ctx, _| {
         for i in 0..PROJECTILE_COUNT as u16 {
-            ctx.direct(|ctx| step_frame(ctx, i));
+            step_frame(ctx, i);
         }
         for _ in 0..0x1e {
             for i in 0..PROJECTILE_COUNT {
                 let r = record(ctx, i);
                 if r.active(ctx) != 0 && r.byte_1(ctx) == 0 {
-                    ctx.direct(|ctx| update::update(ctx, r.addr));
+                    update::update(ctx, r.addr);
                 }
             }
             for i in 0..PROJECTILE_COUNT {
@@ -434,7 +401,7 @@ fn strike_neighbours(ctx: &mut Ctx, r: Projectile, args: fn(&Ctx, Projectile) ->
 #[port(0x46e5fe, abi = "eax=p:u32", check = 0xa427_929f, clobbers = "eax, eflags")]
 pub fn arrive(ctx: &mut Ctx, p: u32) {
     // The frame: 4 saved registers.
-    ctx.with_stack(0x10, |ctx, _| {
+    ctx.with_stack(0x8, |ctx, _| {
         let r = Projectile::from_addr(p);
         let (tile, kind, attacker, weapon, flag) =
             (r.target(ctx), r.hit_kind(ctx), r.attacker(ctx), r.variant(ctx), r.has_speed(ctx));

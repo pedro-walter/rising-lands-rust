@@ -96,7 +96,7 @@ pub fn thread_record(ctx: &mut Ctx) -> u32 {
 }
 
 /// Guest `0x48e788`: sets `errno` (+4 of the error record) to `code`; returns the record.
-#[port(0x48e788, abi = "eax=code:u32 -> eax", check = 0x10ae_6a29, clobbers = "eflags")]
+#[port(0x48e788, frame = 0x4, abi = "eax=code:u32 -> eax", check = 0x10ae_6a29, clobbers = "eflags")]
 pub fn set_errno(ctx: &mut Ctx, code: u32) -> u32 {
     let rec = call_ptr(ctx, ERR_RECORD_FN, Regs { eax: code, edx: code, ..Regs::default() }).eax;
     ctx.wr32(rec.wrapping_add(4), code);
@@ -104,7 +104,7 @@ pub fn set_errno(ctx: &mut Ctx, code: u32) -> u32 {
 }
 
 /// Guest `0x48e7ad`: stores the OS error `code` (+8 of the error record); returns the record.
-#[port(0x48e7ad, abi = "eax=code:u32 -> eax", check = 0x10ae_6a29, clobbers = "eflags")]
+#[port(0x48e7ad, frame = 0x4, abi = "eax=code:u32 -> eax", check = 0x10ae_6a29, clobbers = "eflags")]
 pub fn set_os_error(ctx: &mut Ctx, code: u32) -> u32 {
     let rec = call_ptr(ctx, ERR_RECORD_FN, Regs { eax: code, edx: code, ..Regs::default() }).eax;
     ctx.wr32(rec.wrapping_add(8), code);
@@ -113,7 +113,7 @@ pub fn set_os_error(ctx: &mut Ctx, code: u32) -> u32 {
 
 /// Guest `0x48e634`: records OS error `err` and sets `errno` from it (0x7b gives 1, 0xce 9,
 /// 0xb7 7, the others the table at `0x4990a8`, codes above 0x13 its last entry). Returns -1.
-#[port(0x48e634, abi = "eax=err:u32 -> eax", check = 0x8f7e_5354, clobbers = "eflags")]
+#[port(0x48e634, frame = 0x4, abi = "eax=err:u32 -> eax", check = 0x8f7e_5354, clobbers = "eflags")]
 pub fn map_os_error(ctx: &mut Ctx, err: u32) -> u32 {
     set_os_error(ctx, err);
     let e = match err {
@@ -127,7 +127,7 @@ pub fn map_os_error(ctx: &mut Ctx, err: u32) -> u32 {
 }
 
 /// Guest `0x48e685`: [`map_os_error`] of `GetLastError()`. Returns -1.
-#[port(0x48e685, abi = "-> eax", check = 0xf021_ae69, clobbers = "eflags")]
+#[port(0x48e685, frame = 0x8, abi = "-> eax", check = 0xf021_ae69, clobbers = "eflags")]
 pub fn errno_from_os(ctx: &mut Ctx) -> u32 {
     let err = ctx.host().win32.get_last_error();
     map_os_error(ctx, err)
@@ -163,31 +163,29 @@ pub fn free_global(ctx: &mut Ctx, pp: u32, text: u32) {
 pub fn getcwd(ctx: &mut Ctx, buf: u32, size: u32) -> u32 {
     // Four saved registers, then the 0x104-byte buffer the OS fills.
     ctx.with_stack(0x10 + 0x104, |ctx, local| {
-        ctx.direct(|ctx| {
-            let (n, bytes) = ctx.host().win32.get_current_directory(0x104);
-            ctx.wr_bytes(local, &bytes);
-            if n == 0 {
-                errno_from_os(ctx);
+        let (n, bytes) = ctx.host().win32.get_current_directory(0x104);
+        ctx.wr_bytes(local, &bytes);
+        if n == 0 {
+            errno_from_os(ctx);
+            return 0;
+        }
+        let dst = if buf == 0 {
+            let p = super::heap::malloc(ctx, n.wrapping_add(1));
+            if p == 0 {
+                set_errno(ctx, ENOMEM);
                 return 0;
             }
-            let dst = if buf == 0 {
-                let p = super::heap::malloc(ctx, n.wrapping_add(1));
-                if p == 0 {
-                    set_errno(ctx, ENOMEM);
-                    return 0;
-                }
-                p
-            } else if n > size {
-                set_errno(ctx, ERANGE);
-                return 0;
-            } else {
-                buf
-            };
-            let mut tmp = vec![0u8; n.wrapping_add(1) as usize];
-            ctx.rd_bytes(local, &mut tmp);
-            ctx.wr_bytes(dst, &tmp);
-            dst
-        })
+            p
+        } else if n > size {
+            set_errno(ctx, ERANGE);
+            return 0;
+        } else {
+            buf
+        };
+        let mut tmp = vec![0u8; n.wrapping_add(1) as usize];
+        ctx.rd_bytes(local, &mut tmp);
+        ctx.wr_bytes(dst, &tmp);
+        dst
     })
 }
 
@@ -202,6 +200,7 @@ pub fn chdir(ctx: &mut Ctx, path: u32) -> u32 {
 /// with `errno` from the OS error.
 #[port(
     0x48d33d,
+    frame = 0x8,
     abi = "eax=fd:u32, edx=offset:u32, ebx=method:u32 -> eax",
     check = 0x7eac_1977,
     clobbers = "edx, ebx, eflags"
@@ -218,7 +217,7 @@ pub fn lseek(ctx: &mut Ctx, fd: u32, offset: u32, method: u32) -> u32 {
 }
 
 /// Guest `0x48efab`: `tell(fd)` under the file's lock: the OS position, or -1 with `errno` set.
-#[port(0x48efab, abi = "eax=fd:u32 -> eax", check = 0x5c73_bd9d, clobbers = "eflags")]
+#[port(0x48efab, frame = 0xc, abi = "eax=fd:u32 -> eax", check = 0x5c73_bd9d, clobbers = "eflags")]
 pub fn tell(ctx: &mut Ctx, fd: u32) -> u32 {
     let h = os_handle(ctx, fd);
     lock(ctx, fd);
@@ -288,7 +287,7 @@ pub fn console_open_count(ctx: &mut Ctx) -> u32 {
 }
 
 /// Guest `0x48fd54`: 1 when file `fd` is a character device (`GetFileType`), else 0.
-#[port(0x48fd54, abi = "eax=fd:u32 -> eax", check = 0x5c73_bd9d, clobbers = "eflags")]
+#[port(0x48fd54, frame = 0xc, abi = "eax=fd:u32 -> eax", check = 0x5c73_bd9d, clobbers = "eflags")]
 pub fn is_device(ctx: &mut Ctx, fd: u32) -> u32 {
     let h = os_handle(ctx, fd);
     lock(ctx, fd);
@@ -312,7 +311,7 @@ pub fn alloc_fd_default(ctx: &mut Ctx, h: u32) -> u32 {
 
 /// Guest `0x48fb46`: puts OS handle `h` in the first free slot of the handle table, growing the
 /// table by one entry (`realloc`) when none is free; returns the slot (the file number).
-#[port(0x48fb46, abi = "eax=h:u32 -> eax", check = 0xc28e_6fda, clobbers = "eflags")]
+#[port(0x48fb46, frame = 0x10, abi = "eax=h:u32 -> eax", check = 0xc28e_6fda, clobbers = "eflags")]
 pub fn alloc_fd(ctx: &mut Ctx, h: u32) -> u32 {
     call_ptr(ctx, TABLE_LOCK, Regs { eax: h, esi: h, ..Regs::default() });
     let n = ctx.rd32(NHANDLES);
@@ -346,7 +345,7 @@ pub fn release_fd_default(ctx: &mut Ctx, fd: u32) {
 }
 
 /// Guest `0x48fc5b`: frees slot `fd` of the handle table (when it is inside the table).
-#[port(0x48fc5b, abi = "eax=fd:u32", check = 0x753c_8680, clobbers = "eflags")]
+#[port(0x48fc5b, frame = 0x4, abi = "eax=fd:u32", check = 0x753c_8680, clobbers = "eflags")]
 pub fn release_fd(ctx: &mut Ctx, fd: u32) {
     let r = call_ptr(ctx, TABLE_LOCK, Regs { eax: fd, edx: fd, ..Regs::default() });
     let mut eax = r.eax;
@@ -360,7 +359,7 @@ pub fn release_fd(ctx: &mut Ctx, fd: u32) {
 
 /// Guest `0x48eb82`: closes the OS handle of file `fd` (`CloseHandle`, or the console hooks when
 /// they are set and claim it) and clears its flags. 0, or -1 with `errno` 4 when the close fails.
-#[port(0x48eb82, abi = "eax=fd:u32 -> eax", check = 0x1e7f_7da3, clobbers = "eflags")]
+#[port(0x48eb82, frame = 0x14, abi = "eax=fd:u32 -> eax", check = 0x1e7f_7da3, clobbers = "eflags")]
 pub fn close_os(ctx: &mut Ctx, fd: u32) -> u32 {
     let h = os_handle(ctx, fd);
     let release = ctx.rd32(CONSOLE_RELEASE);
@@ -385,12 +384,15 @@ pub fn close_os(ctx: &mut Ctx, fd: u32) -> u32 {
 /// permissions argument is passed on from the caller's stack.
 #[port(
     0x48cfeb,
-    abi = "edi=edi:u32, stack0=path:u32, stack1=mode:u32, stack2=pmode:u32 -> eax",
+    abi = "edi=edi:u32, stack0=path:u32, stack1=mode:u32 -> eax",
     pop = 0,
     check = 0x4037_2cba,
     clobbers = "eflags"
 )]
-pub fn open(ctx: &mut Ctx, edi: u32, path: u32, mode: u32, pmode: u32) -> u32 {
+pub fn open(ctx: &mut Ctx, edi: u32, path: u32, mode: u32) -> u32 {
+    // The caller pushes only `path` and `mode`; `pmode`, the word above them, is read only for a
+    // create (0x20), as `sopen` does.
+    let pmode = if mode & 0x20 != 0 { ctx.rd32(ctx.sp().wrapping_add(0xc)) } else { 0 };
     // Two saved registers; `sopen` reads `pmode` from its own stack.
     ctx.with_stack(8, |ctx, _| ctx.call(SOPEN, Regs { edi, ..Regs::default() }, &[path, mode, 0, pmode]).eax)
 }
@@ -436,14 +438,14 @@ pub fn read(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
     // Four saved registers, 0x10 bytes of locals and the pushed file number.
     ctx.with_stack(0x24, |ctx, _| {
         let h = os_handle(ctx, fd);
-        let flags = ctx.direct(|ctx| super::stdio::fd_flags(ctx, fd));
+        let flags = super::stdio::fd_flags(ctx, fd);
         if flags == 0 {
-            ctx.direct(|ctx| set_errno(ctx, EBADF));
+            set_errno(ctx, EBADF);
             return NONE;
         }
         lock(ctx, fd);
         if flags & 1 == 0 {
-            ctx.direct(|ctx| set_errno(ctx, 6));
+            set_errno(ctx, 6);
             unlock(ctx, fd);
             return NONE;
         }
@@ -467,7 +469,7 @@ pub fn read(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
                     let (r, data) = ctx.host().win32.read_file(h, n);
                     if r == 0 {
                         unlock(ctx, fd);
-                        return ctx.direct(errno_from_os);
+                        return errno_from_os(ctx);
                     }
                     ctx.host_wr_bytes(buf, &data);
                     data.len() as u32
@@ -484,7 +486,7 @@ pub fn read(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
                     let (r, data) = ctx.host().win32.read_file(h, left);
                     if r == 0 {
                         unlock(ctx, fd);
-                        return ctx.direct(errno_from_os);
+                        return errno_from_os(ctx);
                     }
                     ctx.host_wr_bytes(dst, &data);
                     data
@@ -498,7 +500,7 @@ pub fn read(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
             for (i, &c) in data.iter().enumerate() {
                 if c == 0x1a {
                     let back = (i as u32).wrapping_sub(got).wrapping_add(1);
-                    ctx.direct(|ctx| lseek(ctx, fd, back, 1));
+                    lseek(ctx, fd, back, 1);
                     unlock(ctx, fd);
                     return total;
                 }
@@ -527,6 +529,7 @@ pub fn read(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
 /// read only with 0x20. A create tries the existing file first (or truncates it), then creates.
 #[port(
     0x48d00f,
+    frame = 0x24,
     abi = "stack0=path:u32, stack1=mode:u32, stack2=share:u32 -> eax",
     pop = 0,
     check = 0x4ab0_a2b6,
@@ -541,11 +544,11 @@ pub fn sopen(ctx: &mut Ctx, path: u32, mode: u32, share: u32) -> u32 {
     // Six saved registers, then the share mode, the access and the attributes.
     ctx.with_stack(0x24, |ctx, local| {
         let acc = mode & 7;
-        ctx.direct(|ctx| access_mode(ctx, acc, local + 4, local + 8));
-        ctx.direct(|ctx| share_mode(ctx, share, local));
+        access_mode(ctx, acc, local + 4, local + 8);
+        share_mode(ctx, share, local);
         let hook = ctx.rd32(CONSOLE_OPEN);
-        let (fd, dev) = if hook != 0 && ctx.direct(|ctx| stricmp(ctx, path, CON_NAME)) == 0 {
-            let id = ctx.direct(|ctx| console_open_count(ctx));
+        let (fd, dev) = if hook != 0 && stricmp(ctx, path, CON_NAME) == 0 {
+            let id = console_open_count(ctx);
             let fd = call_ptr(ctx, ALLOC_FD_FN, Regs { eax: id, ..Regs::default() }).eax;
             let r = ctx.call(
                 hook,
@@ -582,10 +585,10 @@ pub fn sopen(ctx: &mut Ctx, path: u32, mode: u32, share: u32) -> u32 {
                 h = ctx.host().win32.create_file(&name, access, sh, retry, attrs);
             }
             if h == NONE {
-                return ctx.direct(|ctx| errno_from_os(ctx));
+                return errno_from_os(ctx);
             }
             let fd = call_ptr(ctx, ALLOC_FD_FN, Regs { eax: h, ebx: attrs, ..Regs::default() }).eax;
-            (fd, if ctx.direct(|ctx| is_device(ctx, fd)) != 0 { 0x2000 } else { 0 })
+            (fd, if is_device(ctx, fd) != 0 { 0x2000 } else { 0 })
         };
         let mut flags = dev;
         match acc {
@@ -606,7 +609,7 @@ pub fn sopen(ctx: &mut Ctx, path: u32, mode: u32, share: u32) -> u32 {
         } else if ctx.rd32(DEFAULT_MODE) == 0x200 {
             flags = binary;
         }
-        ctx.direct(|ctx| set_fd_flags(ctx, fd, flags));
+        set_fd_flags(ctx, fd, flags);
         fd
     })
 }
@@ -754,7 +757,7 @@ const SLOT_52222C_TEXT: u32 = 0x0049_54e8;
 
 /// Guest `0x48c18d`: if the handle at `0x52222c` is set, frees it with [`free_global`] and the text
 /// at `0x4954e8`.
-#[port(0x48c18d, abi = "", check = 0x693e_fe9b, clobbers = "eax, eflags")]
+#[port(0x48c18d, frame = 0x4, abi = "", check = 0x693e_fe9b, clobbers = "eax, eflags")]
 pub fn free_slot_52222c(ctx: &mut Ctx) {
     if ctx.rd32(SLOT_52222C) != 0 {
         free_global(ctx, SLOT_52222C, SLOT_52222C_TEXT);

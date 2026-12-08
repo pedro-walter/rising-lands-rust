@@ -16,7 +16,7 @@ use crate::port::{Ctx, Mem, port};
 /// of each clan are cleared; each clan gets no storages of capacity 100, fill level 0, and its
 /// per-clan bytes and word ([`RESET_4DFB48`], [`TYPE_18_COUNTS`], [`UNAFFORDED_A`],
 /// [`UNAFFORDED_B`], [`PAID_WORDS`]) are zeroed. Ends by reading the INI ([`roster::load_ini`]).
-#[port(0x418e95, abi = "", check = 0xd9ba_46ed, clobbers = "eax, eflags")]
+#[port(0x418e95, frame = 0x14, abi = "", check = 0xd9ba_46ed, clobbers = "eax, eflags")]
 pub fn reset_all(ctx: &mut Ctx) {
     for i in 0..4 * 22 {
         BUILDING_COUNTS.set(ctx, i, 0);

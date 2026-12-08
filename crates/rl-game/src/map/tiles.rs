@@ -436,7 +436,13 @@ pub fn find_class_near(ctx: &mut Ctx, pos: u32, radius: u16, lo: u8, hi: u8) -> 
 
 /// Guest `0x4781cc`: [`find_class_near`] for the classes 0x1e..=0x35 (the tail jumps into the
 /// retired fragment `0x477ea5`, which calls it).
-#[port(0x4781cc, abi = "eax=pos:u32, edx=radius:u32 -> eax", check = 0x99fe_4034, clobbers = "edx, eflags")]
+#[port(
+    0x4781cc,
+    frame = 0x8,
+    abi = "eax=pos:u32, edx=radius:u32 -> eax",
+    check = 0x99fe_4034,
+    clobbers = "edx, eflags"
+)]
 pub fn find_class_1e_near(ctx: &mut Ctx, pos: u32, radius: u32) -> u32 {
     find_class_near(ctx, pos & 0xffff, radius as u16, 0x1e, 0x35)
 }
@@ -461,7 +467,7 @@ fn image_is_open_ground(ctx: &Ctx, tile: u16) -> bool {
 /// puts a new class marker on the first one that is empty, has bit 0 of its flags clear and a
 /// ground image (see [`image_is_open_ground`]): class 0x1d or 0x29 by the parity of a random
 /// number.
-#[port(0x478319, abi = "eax=tile:u32", check = 0x6289_7a26, clobbers = "eax, eflags")]
+#[port(0x478319, frame = 0x10, abi = "eax=tile:u32", check = 0x6289_7a26, clobbers = "eax, eflags")]
 pub fn spawn_marker_next_to(ctx: &mut Ctx, tile: u32) {
     for (i, delta) in [0xffff_ffffu32, 1, 0xffff_ff00, 0x100].into_iter().enumerate() {
         let n = tile.wrapping_add(delta) as u16;
@@ -529,7 +535,7 @@ pub fn find_tile_for_class(ctx: &mut Ctx, tile: u32, want: u8) -> u32 {
 /// tiles in a stack array whose 201st slot is its own column limit: the 200th tile found
 /// overwrites the limit, which the column step then increments, so a full array can pick that
 /// tile + 1.
-#[port(0x489147, abi = "-> eax", check = 0x091a_85fd, clobbers = "eflags")]
+#[port(0x489147, frame = 0x338, abi = "-> eax", check = 0x091a_85fd, clobbers = "eflags")]
 pub fn random_class_1c_tile(ctx: &mut Ctx) -> u32 {
     // Slots 0..200 of the array and slot 200 as the limit.
     let mut slots = [0u32; 201];

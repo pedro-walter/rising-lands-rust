@@ -186,7 +186,7 @@ fn read_ini_params(ctx: &mut Ctx) {
 /// [`LEVEL_COUNTS`] are cleared; and for each of the 16 levels the line `[level]` (section name
 /// at `0x494ed9` with the level number) is read as a comma separated list of group values, each
 /// turning into a unit type through [`MONSTER_GROUP_KINDS`] and counted for that level.
-#[port(0x47a601, abi = "", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
+#[port(0x47a601, frame = 0x134, abi = "", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
 pub fn load_ini(ctx: &mut Ctx) {
     for i in 0..100u32 {
         let t = TIMERS + 12 * i;
@@ -325,7 +325,7 @@ fn push_lost(ctx: &mut Ctx, squad: u32) {
 /// lost list under 0x10, new squads are filled with the units of each type in the order of the
 /// level's wave table, taken from the first squad ([`SQUAD_STATE`] is then set to 0xffff and 3).
 /// An empty squad is freed, another is recorded as lost.
-#[port(0x47af90, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x47af90, frame = 0x48, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn form_squads(ctx: &mut Ctx) {
     use crate::ai::squads;
     ctx.wr8(WAVE_BYTE, 0);
@@ -439,7 +439,7 @@ pub fn spawn_wave(ctx: &mut Ctx, tile: u32, level: u8) {
         if level == 0xff || (MONSTER_ORDER_TOTAL.get(ctx) as i32) >= 0x32 || MONSTER_LOST_COUNT.get(ctx) >= 0x10 {
             return;
         }
-        let squad = ctx.direct(|ctx| squads::alloc(ctx, 4, 0x10));
+        let squad = squads::alloc(ctx, 4, 0x10);
         if squad == -1 {
             return;
         }
@@ -450,23 +450,23 @@ pub fn spawn_wave(ctx: &mut Ctx, tile: u32, level: u8) {
             ctx.wr32(esp + 4, count);
             for _ in 0..count {
                 // With its return address slot: the callee reads the stack below its frame.
-                let at = ctx.direct(|ctx| find_spawn_tile(ctx, tile & 0xffff, kind as u16)) & 0xffff;
+                let at = find_spawn_tile(ctx, tile & 0xffff, kind as u16) & 0xffff;
                 if at == 0xffff {
                     continue;
                 }
-                let slot = ctx.direct(|ctx| crate::units::init::spawn(ctx, at, 1, kind as u8, 4)) & 0xffff;
+                let slot = crate::units::init::spawn(ctx, at, 1, kind as u8, 4) & 0xffff;
                 if slot == 0xffff {
                     continue;
                 }
                 let slot = slot as u16;
                 MONSTER_ORDER_TOTAL.set(ctx, MONSTER_ORDER_TOTAL.get(ctx).wrapping_add(1));
-                ctx.direct(|ctx| crate::units::ops::set_owner(ctx, slot, 4));
-                ctx.direct(|ctx| crate::units::lifecycle::place_on_map(ctx, slot));
+                crate::units::ops::set_owner(ctx, slot, 4);
+                crate::units::lifecycle::place_on_map(ctx, slot);
                 let rec = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
-                let effect = if ctx.direct(|ctx| crate::rng::rand(ctx)) & 1 == 0 { 0x20 } else { 0x1f };
+                let effect = if crate::rng::rand(ctx) & 1 == 0 { 0x20 } else { 0x1f };
                 let at = ctx.rd16(rec + 8);
                 crate::projectiles::spawn_pushed(ctx, effect, at, at, 0, [0; 5]);
-                ctx.direct(|ctx| squads::add_unit(ctx, squad, slot));
+                squads::add_unit(ctx, squad, slot);
             }
         }
         push_lost(ctx, squad);
@@ -489,6 +489,7 @@ const QUEUE_CAP: i32 = 16;
 /// 0 (and nothing done) when the squad does not exist or the queue is full; else 1.
 #[port(
     0x47a99a,
+    frame = 0x1c,
     abi = "eax=kind:u32, edx=squad:u32, ebx=tile:u16, ecx=extra:u16 -> al",
     check = 0x984b_9de0,
     clobbers = "edx, ebx, ecx, eflags"

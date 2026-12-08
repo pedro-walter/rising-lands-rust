@@ -70,7 +70,7 @@ const TYPE_FIELDS: [&[(u32, u8)]; 26] = [
 /// to 1, +0xf9 to 0 and the word at +0x102 to the low byte of the type's
 /// [`UnitStats::reload`], then the bytes of [`TYPE_FIELDS`]. A type 4 unit's +0xda becomes 10
 /// more than field 0xc of its clan's table entry for the type ([`entry_field`]).
-#[port(0x457350, abi = "eax=slot:u16", check = 0xc7b6_c2f2, clobbers = "eax, eflags")]
+#[port(0x457350, frame = 0xc, abi = "eax=slot:u16", check = 0xc7b6_c2f2, clobbers = "eax, eflags")]
 pub fn init_fields(ctx: &mut Ctx, slot: u16) {
     let u = unit(ctx, slot as u32);
     let kind = u.kind(ctx);
@@ -122,6 +122,7 @@ const RESET_FIELDS: [(u32, u16, u8); 20] = [
 /// the clan's table entry ([`entry_field`]). Returns the address of that list (in ECX).
 #[port(
     0x457b87,
+    frame = 0x14,
     abi = "eax=slot:u16, edx=tile:u16, ebx=b:u8, ecx=kind:u8 -> ecx",
     check = 0x126a_8c58,
     clobbers = "eax, edx, ebx, eflags"
@@ -200,60 +201,58 @@ const NO_OWNER: u8 = 0xc8;
 pub fn spawn(ctx: &mut Ctx, tile: u32, b: u8, kind: u8, owner: u8) -> u32 {
     // Two saved registers and the frame: the tile at +0, `b` at +4.
     ctx.with_stack(0x10, |ctx, esp| {
-        ctx.direct(|ctx| {
-            ctx.wr32(esp, tile);
-            ctx.wr8(esp + 4, b);
-            let table = UNITS_PTR.get(ctx);
-            let mut slot: u32 = 0;
-            while slot < SPAWN_SLOTS && ctx.rd8(table.wrapping_add(slot * 0x114) + 2) != 0 {
-                slot += 1;
-            }
-            if slot == SPAWN_SLOTS {
-                return 0xffff;
-            }
-            let rec = UNITS_PTR.get(ctx).wrapping_add(slot * 0x114);
-            let ownerless = (0xb..=0xf).contains(&kind);
-            ctx.wr8(rec, if ownerless { NO_OWNER } else { owner });
-            init_unit(ctx, slot as u16, tile as u16, b, kind);
-            ctx.wr8(rec + 0xdc, 0);
-            ctx.wr8(rec + 2, 7);
-            ctx.wr16(rec + 0x9a, 0x64);
-            ctx.wr8(rec + 0x72, 0);
-            ctx.wr16(rec + 0x74, 0);
-            ctx.wr16(rec + 0xc0, 0xffff);
-            ctx.wr8(rec + 0xbe, 0xff);
-            ctx.wr8(rec + 0xbc, 0xff);
-            ctx.wr8(rec + 0xbd, 0);
-            ctx.wr8(rec + 0xaf, 0);
-            ctx.wr32(rec + 0x104, 0xffff_ffff);
-            ctx.wr32(rec + 0x10c, 0xffff_ffff);
-            for at in 0xf5..=0xf8 {
-                ctx.wr8(rec + at, 0);
-            }
-            ctx.wr32(rec + 0x110, 0);
-            let w = ctx.rd16(rec + 0x76);
-            ctx.wr8(rec + 0x94, 1);
-            ctx.wr16(rec + 4, w);
-            let mut i: u16 = 0;
-            while i < ctx.rd16(rec + 0xc) {
-                ctx.wr8(rec + 0x4c + i as u32, 0);
-                ctx.wr16(rec + 0x10 + i as u32 * 2, 0);
-                i = i.wrapping_add(1);
-            }
-            crate::units::ops::init_frame(ctx, slot as u16);
-            let off = slot * 0x114;
-            let r = UNITS_PTR.get(ctx).wrapping_add(off);
-            if ctx.rd8(r + 1) == 4 {
-                let v = entry_field(ctx, ctx.rd8(r), 0xc, 4, 0) as u8;
-                let at = UNITS_PTR.get(ctx).wrapping_add(off) + 0xda;
-                ctx.wr8(at, v.wrapping_add(0xa));
-            }
-            let k = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(off) + 1);
-            if k == 0x10 || k == 0xe {
-                ctx.wr8(UNITS_PTR.get(ctx).wrapping_add(off) + 0xda, 0);
-            }
-            slot
-        })
+        ctx.wr32(esp, tile);
+        ctx.wr8(esp + 4, b);
+        let table = UNITS_PTR.get(ctx);
+        let mut slot: u32 = 0;
+        while slot < SPAWN_SLOTS && ctx.rd8(table.wrapping_add(slot * 0x114) + 2) != 0 {
+            slot += 1;
+        }
+        if slot == SPAWN_SLOTS {
+            return 0xffff;
+        }
+        let rec = UNITS_PTR.get(ctx).wrapping_add(slot * 0x114);
+        let ownerless = (0xb..=0xf).contains(&kind);
+        ctx.wr8(rec, if ownerless { NO_OWNER } else { owner });
+        init_unit(ctx, slot as u16, tile as u16, b, kind);
+        ctx.wr8(rec + 0xdc, 0);
+        ctx.wr8(rec + 2, 7);
+        ctx.wr16(rec + 0x9a, 0x64);
+        ctx.wr8(rec + 0x72, 0);
+        ctx.wr16(rec + 0x74, 0);
+        ctx.wr16(rec + 0xc0, 0xffff);
+        ctx.wr8(rec + 0xbe, 0xff);
+        ctx.wr8(rec + 0xbc, 0xff);
+        ctx.wr8(rec + 0xbd, 0);
+        ctx.wr8(rec + 0xaf, 0);
+        ctx.wr32(rec + 0x104, 0xffff_ffff);
+        ctx.wr32(rec + 0x10c, 0xffff_ffff);
+        for at in 0xf5..=0xf8 {
+            ctx.wr8(rec + at, 0);
+        }
+        ctx.wr32(rec + 0x110, 0);
+        let w = ctx.rd16(rec + 0x76);
+        ctx.wr8(rec + 0x94, 1);
+        ctx.wr16(rec + 4, w);
+        let mut i: u16 = 0;
+        while i < ctx.rd16(rec + 0xc) {
+            ctx.wr8(rec + 0x4c + i as u32, 0);
+            ctx.wr16(rec + 0x10 + i as u32 * 2, 0);
+            i = i.wrapping_add(1);
+        }
+        crate::units::ops::init_frame(ctx, slot as u16);
+        let off = slot * 0x114;
+        let r = UNITS_PTR.get(ctx).wrapping_add(off);
+        if ctx.rd8(r + 1) == 4 {
+            let v = entry_field(ctx, ctx.rd8(r), 0xc, 4, 0) as u8;
+            let at = UNITS_PTR.get(ctx).wrapping_add(off) + 0xda;
+            ctx.wr8(at, v.wrapping_add(0xa));
+        }
+        let k = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(off) + 1);
+        if k == 0x10 || k == 0xe {
+            ctx.wr8(UNITS_PTR.get(ctx).wrapping_add(off) + 0xda, 0);
+        }
+        slot
     })
 }
 

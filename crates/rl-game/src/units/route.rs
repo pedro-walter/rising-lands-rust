@@ -391,7 +391,7 @@ fn trace(ctx: &mut Ctx, side: u8, wall0: u32, route: u32) -> u32 {
 /// See the module notes. Writes the result to the buffer at [`SELECTION_VALUE`] (a `u16` count,
 /// then the tiles from the far end back) and sets both flags; [`ROUTE_RESULT`] reports why it
 /// stopped short.
-#[port(0x42f214, check = 0x46ac_1f3c, clobbers = "eax, eflags")]
+#[port(0x42f214, frame = 0x464, check = 0x46ac_1f3c, clobbers = "eax, eflags")]
 pub fn plan_route(ctx: &mut Ctx) {
     if SELECTION_FLAG_A.get(ctx) == 0 || SELECTION_FLAG_B.get(ctx) != 0 || ROUTE_DONE.get(ctx) != 0 {
         return;

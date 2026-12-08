@@ -74,6 +74,7 @@ pub fn frame(piece: &Piece, tick: u16, phase: u16) -> u16 {
 /// read as a word; only its low five bits matter.
 #[port(
     0x40323c,
+    frame = 0x18,
     abi = "eax=x:u16, edx=y:u16, ebx=phase:u16, ecx=id:u16, stack0=kind:u8",
     check = 0x8b6e_85cd,
     clobbers = "eax, edx, ebx, ecx, eflags"

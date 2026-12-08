@@ -114,7 +114,7 @@ fn default_binary(ctx: &Ctx) -> bool {
 /// append, 0x40 binary (from `b`, or from the default mode when the string names neither `b` nor
 /// `t`), a `+` giving read and write. Returns 0 (and sets errno 9) for a first letter other than
 /// `r`, `w`, `a`.
-#[port(0x48c551, abi = "eax=mode:u32 -> eax", check = 0xcf6b_7b59, clobbers = "edi, eflags")]
+#[port(0x48c551, frame = 0x14, abi = "eax=mode:u32 -> eax", check = 0xcf6b_7b59, clobbers = "edi, eflags")]
 pub fn fopen_mode(ctx: &mut Ctx, mode: u32) -> u32 {
     let first = tolower(ctx, u32::from(ctx.rd8(mode))) as u8;
     if !matches!(first, b'r' | b'w' | b'a') {
@@ -149,6 +149,7 @@ pub fn fopen_mode(ctx: &mut Ctx, mode: u32) -> u32 {
 /// worth is wanted; in text mode it goes byte by byte, dropping a CR and stopping at ^Z.
 #[port(
     0x48c97b,
+    frame = 0x1c,
     abi = "eax=buf:u32, edx=size:u32, ebx=n:u32, ecx=f:u32 -> eax",
     check = 0x439a_0fc8,
     clobbers = "edx, ebx, ecx, eflags"
@@ -260,6 +261,7 @@ fn next_byte(ctx: &mut Ctx, f: u32) -> u32 {
 /// when a buffer's worth or more is left; text mode goes byte by byte through the put routine.
 #[port(
     0x48cb7a,
+    frame = 0x20,
     abi = "eax=buf:u32, edx=size:u32, ebx=n:u32, ecx=f:u32 -> eax",
     check = 0xfe46_f594,
     clobbers = "edx, ebx, ecx, eflags"
@@ -406,14 +408,14 @@ pub fn fseek(ctx: &mut Ctx, f: u32, offset: u32, whence: u32) -> u32 {
         };
         // Seeks the file, then reports.
         let seek = |ctx: &mut Ctx, off: u32| {
-            let r = ctx.direct(|ctx| lseek(ctx, ctx.rd32(f + FILENO), off, whence));
+            let r = lseek(ctx, ctx.rd32(f + FILENO), off, whence);
             done(ctx, if r == NONE { NONE } else { 0 })
         };
         let flags = ctx.rd8(f + FLAGS);
         if flags & 6 != 0 {
             let mut off = offset;
             if ctx.rd8(f + FLAGS2) & 0x10 != 0 {
-                if ctx.direct(|ctx| flush(ctx, f)) != 0 {
+                if flush(ctx, f) != 0 {
                     if whence == 0 && (offset as i32) < 0 {
                         set_errno(ctx, 9);
                     }
@@ -432,16 +434,16 @@ pub fn fseek(ctx: &mut Ctx, f: u32, offset: u32, whence: u32) -> u32 {
         }
         match whence {
             0 => {
-                let pos = ctx.direct(|ctx| tell(ctx, ctx.rd32(f + FILENO)));
+                let pos = tell(ctx, ctx.rd32(f + FILENO));
                 let n = offset.wrapping_sub(pos.wrapping_sub(ctx.rd32(f + CNT)));
-                if ctx.direct(|ctx| seek_in_buffer(ctx, n, f)) == 0 {
+                if seek_in_buffer(ctx, n, f) == 0 {
                     return done(ctx, 0);
                 }
                 seek(ctx, offset)
             }
             1 => {
                 let cnt = ctx.rd32(f + CNT);
-                if ctx.direct(|ctx| seek_in_buffer(ctx, offset, f)) == 0 {
+                if seek_in_buffer(ctx, offset, f) == 0 {
                     return done(ctx, 0);
                 }
                 seek(ctx, offset.wrapping_sub(cnt))
@@ -480,7 +482,7 @@ pub fn fgets(ctx: &mut Ctx, buf: u32, n: u32, f: u32) -> u32 {
             if (left as i32) <= 0 {
                 break;
             }
-            let c = ctx.direct(|ctx| getc(ctx, f));
+            let c = getc(ctx, f);
             ctx.wr32(slot, c);
             if c == NONE {
                 break;
@@ -506,7 +508,7 @@ pub fn fgets(ctx: &mut Ctx, buf: u32, n: u32, f: u32) -> u32 {
 
 /// Guest `0x48cf11`: `ftell(stream)`: the OS file position, less the bytes still buffered for
 /// reading or plus those buffered for writing. -1 when the OS position can't be had.
-#[port(0x48cf11, abi = "eax=s:u32 -> eax", check = 0x2586_2ff1, clobbers = "edi, eflags")]
+#[port(0x48cf11, frame = 0x10, abi = "eax=s:u32 -> eax", check = 0x2586_2ff1, clobbers = "edi, eflags")]
 pub fn ftell(ctx: &mut Ctx, s: u32) -> u32 {
     let pos = ctx.call(TELL, Regs { eax: ctx.rd32(s + FILENO), edx: s, ..Regs::default() }, &[]).eax;
     if pos == NONE {
@@ -537,10 +539,18 @@ pub fn string_putc(ctx: &mut Ctx, s: u32, c: u8) {
 /// Guest `0x48cfbb`: `sprintf(buf, fmt, ...)` through the format engine with the string put
 /// callback; the variable arguments follow `fmt` on the caller's stack, which the caller pops.
 /// Terminates the text and returns its length.
-#[port(0x48cfbb, abi = "stack0=buf:u32, stack1=fmt:u32 -> eax", pop = 0, check = 0xe197_a187, clobbers = "eflags")]
+#[port(
+    0x48cfbb,
+    frame = 0xc,
+    abi = "stack0=buf:u32, stack1=fmt:u32 -> eax",
+    pop = 0,
+    check = 0xe197_a187,
+    clobbers = "eflags"
+)]
 pub fn sprintf(ctx: &mut Ctx, buf: u32, fmt: u32) -> u32 {
     let args = ctx.sp().wrapping_add(0xc);
-    let n = ctx.with_stack(4, |ctx, ap| {
+    // The frame (three saved registers), then the pushed argument pointer.
+    let n = ctx.with_stack(0x10, |ctx, ap| {
         ctx.wr32(ap, args);
         super::printf::format(ctx, buf, fmt, ap, STRING_PUTC)
     });
@@ -550,7 +560,7 @@ pub fn sprintf(ctx: &mut Ctx, buf: u32, fmt: u32) -> u32 {
 
 /// Guest `0x48d377`: `close(fd)`: closes file `fd` under its lock ([`super::io::close_os`]),
 /// then runs the close hook (which frees the file number); returns the close result.
-#[port(0x48d377, abi = "eax=fd:u32 -> eax", check = 0xee54_c9f3, clobbers = "eflags")]
+#[port(0x48d377, frame = 0x8, abi = "eax=fd:u32 -> eax", check = 0xee54_c9f3, clobbers = "eflags")]
 pub fn close(ctx: &mut Ctx, fd: u32) -> u32 {
     lock(ctx, fd);
     let r = call1(ctx, CLOSE, fd);
@@ -592,6 +602,7 @@ pub fn release_stream(ctx: &mut Ctx, f: u32) {
 /// to the end, the stream is marked when a device, and `f` comes back.
 #[port(
     0x48c622,
+    frame = 0x4,
     abi = "eax=path:u32, edx=mode_char:u8, ebx=flags:u32, ecx=share:u32, stack0=f:u32 -> eax",
     check = 0x31a9_6cd6,
     clobbers = "edx, ebx, ecx, eflags"
@@ -661,9 +672,9 @@ pub fn new_stream(ctx: &mut Ctx) -> u32 {
                 r += 0x1a;
             }
             let (n, r, fl) = match found {
-                Some(r) => (ctx.direct(|ctx| malloc(ctx, 8)), r, 3),
+                Some(r) => (malloc(ctx, 8), r, 3),
                 None => {
-                    let n = ctx.direct(|ctx| malloc(ctx, 0x22));
+                    let n = malloc(ctx, 0x22);
                     (n, n.wrapping_add(8), 0x4003)
                 }
             };
@@ -676,7 +687,7 @@ pub fn new_stream(ctx: &mut Ctx) -> u32 {
             rec = r;
             flags = fl;
         }
-        ctx.direct(|ctx| memset(ctx, rec, 0, 0x1a));
+        memset(ctx, rec, 0, 0x1a);
         ctx.wr32(rec + FLAGS, flags);
         ctx.wr32(node + 4, rec);
         let head = ctx.rd32(STREAMS);
@@ -698,7 +709,7 @@ pub fn new_stream(ctx: &mut Ctx) -> u32 {
 )]
 pub fn fopen_core(ctx: &mut Ctx, path: u32, mode: u32, share: u32) -> u32 {
     // Three saved registers and the return address of each call.
-    ctx.with_stack(0x10, |ctx, _| {
+    ctx.with_stack(0xc, |ctx, _| {
         let flags = fopen_mode(ctx, mode);
         if flags == 0 {
             return 0;
@@ -708,7 +719,7 @@ pub fn fopen_core(ctx: &mut Ctx, path: u32, mode: u32, share: u32) -> u32 {
             return 0;
         }
         let mode_char = ctx.rd8(mode);
-        ctx.with_stack(4, |ctx, _| open_stream(ctx, path, mode_char, flags, share, f))
+        open_stream(ctx, path, mode_char, flags, share, f)
     })
 }
 
@@ -716,7 +727,7 @@ pub fn fopen_core(ctx: &mut Ctx, path: u32, mode: u32, share: u32) -> u32 {
 #[port(0x48c71f, abi = "eax=path:u32, edx=mode:u32 -> eax", check = 0xd1d7_9ff6, clobbers = "edx, eflags")]
 pub fn fopen_plain(ctx: &mut Ctx, path: u32, mode: u32) -> u32 {
     // The saved register and the return address of the call.
-    ctx.with_stack(8, |ctx, _| fopen_core(ctx, path, mode, 0))
+    ctx.with_stack(4, |ctx, _| fopen_core(ctx, path, mode, 0))
 }
 
 /// Guest `0x48c84a`: closes the stream `f` ([`close_stream`], `close` as given) and then moves
@@ -724,8 +735,8 @@ pub fn fopen_plain(ctx: &mut Ctx, path: u32, mode: u32) -> u32 {
 #[port(0x48c84a, abi = "eax=f:u32, edx=close:u32 -> eax", check = 0x3a15_9984, clobbers = "edx, eflags")]
 pub fn close_and_release(ctx: &mut Ctx, f: u32, close: u32) -> u32 {
     // The saved register and the return address of each call.
-    let r = ctx.with_stack(8, |ctx, _| close_stream(ctx, f, close));
-    ctx.with_stack(8, |ctx, _| release_stream(ctx, f));
+    let r = ctx.with_stack(4, |ctx, _| close_stream(ctx, f, close));
+    ctx.with_stack(4, |ctx, _| release_stream(ctx, f));
     r
 }
 
@@ -745,7 +756,7 @@ pub fn fclose(ctx: &mut Ctx, f: u32) -> u32 {
         if node == 0 {
             return NONE;
         }
-        ctx.direct(|ctx| close_and_release(ctx, f, 1))
+        close_and_release(ctx, f, 1)
     })
 }
 
@@ -762,22 +773,22 @@ pub fn close_stream(ctx: &mut Ctx, f: u32, close: u32) -> u32 {
         }
         let mut r = 0;
         if ctx.rd8(f + FLAGS2) & 0x10 != 0 {
-            r = ctx.direct(|ctx| flush(ctx, f));
+            r = flush(ctx, f);
         }
         lock(ctx, ctx.rd32(f + FILENO));
-        let pos = ctx.direct(|ctx| ftell(ctx, f));
+        let pos = ftell(ctx, f);
         if pos != NONE {
-            ctx.direct(|ctx| lseek(ctx, ctx.rd32(f + FILENO), pos, 0));
+            lseek(ctx, ctx.rd32(f + FILENO), pos, 0);
         }
         if close != 0 {
-            r |= ctx.direct(|ctx| close_os(ctx, ctx.rd32(f + FILENO)));
+            r |= close_os(ctx, ctx.rd32(f + FILENO));
         }
         if ctx.rd8(f + FLAGS) & 8 != 0 {
-            ctx.direct(|ctx| free(ctx, ctx.rd32(f + BASE)));
+            free(ctx, ctx.rd32(f + BASE));
             ctx.wr32(f + BASE, 0);
         }
         if ctx.rd8(f + FLAGS2) & 8 != 0 {
-            ctx.direct(|ctx| temp_name(ctx, name, ctx.rd8(f + 0x19) as u32));
+            temp_name(ctx, name, ctx.rd8(f + 0x19) as u32);
             call1(ctx, REMOVE, name);
         }
         unlock(ctx, ctx.rd32(f + FILENO));
@@ -788,7 +799,7 @@ pub fn close_stream(ctx: &mut Ctx, f: u32, close: u32) -> u32 {
 
 /// Guest `0x48ea5d`: marks stream `f` as a device when its file is one (unless already
 /// marked); a device stream with no buffering mode becomes line-buffered.
-#[port(0x48ea5d, abi = "eax=f:u32", check = 0x8274_5d0f, clobbers = "eax, eflags")]
+#[port(0x48ea5d, frame = 0xc, abi = "eax=f:u32", check = 0x8274_5d0f, clobbers = "eax, eflags")]
 pub fn mark_device(ctx: &mut Ctx, f: u32) {
     if ctx.rd8(f + FLAGS2) & 0x20 != 0 {
         return;
@@ -805,7 +816,7 @@ pub fn mark_device(ctx: &mut Ctx, f: u32) {
 /// Guest `0x48ebf6`: gives stream `f` its buffer: the size defaults to 0x86 bytes when
 /// line-buffered, 1 when unbuffered, else 0x1000; `malloc` failing leaves it unbuffered on its
 /// own one-byte buffer. Empties the buffer.
-#[port(0x48ebf6, abi = "eax=f:u32", check = 0x471f_8f94, clobbers = "eax, eflags")]
+#[port(0x48ebf6, frame = 0x8, abi = "eax=f:u32", check = 0x471f_8f94, clobbers = "eax, eflags")]
 pub fn alloc_buffer(ctx: &mut Ctx, f: u32) {
     mark_device(ctx, f);
     if ctx.rd32(f + BUFSIZE) == 0 {
@@ -843,7 +854,13 @@ fn os_handle(ctx: &Ctx, fd: u32) -> u32 {
 /// Guest `0x48ec6d`: `read(fd, buf, n)` on the OS handle (`ReadFile`), under the file's lock:
 /// the bytes read, or -1 with `errno` from the OS error. A console hook, when set and claiming
 /// the file, reads instead.
-#[port(0x48ec6d, abi = "eax=fd:u32, edx=buf:u32, ebx=n:u32 -> eax", check = 0xfc8d_0c19, clobbers = "edx, eflags")]
+#[port(
+    0x48ec6d,
+    frame = 0xc,
+    abi = "eax=fd:u32, edx=buf:u32, ebx=n:u32 -> eax",
+    check = 0xfc8d_0c19,
+    clobbers = "edx, eflags"
+)]
 pub fn read_os(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
     lock(ctx, fd);
     let hook = ctx.rd32(CONSOLE_READ);
@@ -869,7 +886,7 @@ pub fn read_os(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
 /// byte when unbuffered, else a buffer's worth; the console of file 0 when it is an unbuffered
 /// device. Reading a device stream first flushes every device stream with unwritten data.
 /// Returns the bytes now buffered; 0 sets the end-of-file flag, an error the error flag.
-#[port(0x48eda2, abi = "eax=f:u32 -> eax", check = 0xa287_0cb4, clobbers = "eflags")]
+#[port(0x48eda2, frame = 0x10, abi = "eax=f:u32 -> eax", check = 0xa287_0cb4, clobbers = "eflags")]
 pub fn fill_buffer(ctx: &mut Ctx, f: u32) -> u32 {
     if ctx.rd32(f + BASE) == 0 {
         alloc_buffer(ctx, f);
@@ -908,7 +925,7 @@ pub fn fill_buffer(ctx: &mut Ctx, f: u32) -> u32 {
 
 /// Guest `0x491298`: flushes every open stream whose flags meet `mask` and that holds
 /// unwritten data, under the stream-list lock. Returns the number of streams that met `mask`.
-#[port(0x491298, abi = "eax=mask:u32 -> eax", check = 0xc8a9_5e41, clobbers = "eflags")]
+#[port(0x491298, frame = 0xc, abi = "eax=mask:u32 -> eax", check = 0xc8a9_5e41, clobbers = "eflags")]
 pub fn flush_all(ctx: &mut Ctx, mask: u32) -> u32 {
     call_ptr(ctx, LIST_LOCK, mask);
     let mut node = ctx.rd32(STREAMS);
@@ -931,7 +948,7 @@ pub fn flush_all(ctx: &mut Ctx, mask: u32) -> u32 {
 /// `errno` 0xc when the OS writes nothing), or, for a read stream, moves the file position back
 /// over what is still buffered (not for a device). Empties the buffer. Returns 0, or -1 with
 /// the error flag set.
-#[port(0x48ea98, abi = "eax=f:u32 -> eax", check = 0x3b9a_1933, clobbers = "eflags")]
+#[port(0x48ea98, frame = 0x18, abi = "eax=f:u32 -> eax", check = 0x3b9a_1933, clobbers = "eflags")]
 pub fn flush(ctx: &mut Ctx, f: u32) -> u32 {
     lock(ctx, ctx.rd32(f + FILENO));
     let b = ctx.rd8(f + FLAGS2);
@@ -997,7 +1014,13 @@ pub fn fd_flags(ctx: &mut Ctx, fd: u32) -> u32 {
 /// to its end first), under the file's lock: the bytes written (`errno` 0xc when fewer than
 /// `n`), or -1 with `errno` from the OS error. A console hook, when set and claiming the file,
 /// writes instead.
-#[port(0x48ee4e, abi = "eax=fd:u32, edx=buf:u32, ebx=n:u32 -> eax", check = 0x1381_7c7e, clobbers = "edx, eflags")]
+#[port(
+    0x48ee4e,
+    frame = 0x14,
+    abi = "eax=fd:u32, edx=buf:u32, ebx=n:u32 -> eax",
+    check = 0x1381_7c7e,
+    clobbers = "edx, eflags"
+)]
 pub fn write_os(ctx: &mut Ctx, fd: u32, buf: u32, n: u32) -> u32 {
     let h = os_handle(ctx, fd);
     lock(ctx, fd);
@@ -1090,7 +1113,7 @@ fn take_byte(ctx: &mut Ctx, f: u32) -> u32 {
 /// Guest `0x48ecd5`: `fgetc(f)` under the stream's lock. In text mode a CR is dropped and ^Z
 /// is the end of the file. Returns the byte, or -1 (end of file; not a read stream: `errno` 4
 /// and the error flag).
-#[port(0x48ecd5, abi = "eax=f:u32 -> eax", check = 0x2586_2ff1, clobbers = "eflags")]
+#[port(0x48ecd5, frame = 0x10, abi = "eax=f:u32 -> eax", check = 0x2586_2ff1, clobbers = "eflags")]
 pub fn getc(ctx: &mut Ctx, f: u32) -> u32 {
     lock(ctx, ctx.rd32(f + FILENO));
     let mut c = if ctx.rd8(f + FLAGS) & 1 == 0 {
@@ -1115,7 +1138,7 @@ pub fn getc(ctx: &mut Ctx, f: u32) -> u32 {
 
 /// Guest `0x48ed73`: refills the buffer of stream `f` ([`fill_buffer`]) and takes its first
 /// byte; -1 when nothing could be read.
-#[port(0x48ed73, abi = "eax=f:u32 -> eax", check = 0x9797_77af, clobbers = "eflags")]
+#[port(0x48ed73, frame = 0xc, abi = "eax=f:u32 -> eax", check = 0x9797_77af, clobbers = "eflags")]
 pub fn refill(ctx: &mut Ctx, f: u32) -> u32 {
     if fill_buffer(ctx, f) == 0 {
         return NONE;

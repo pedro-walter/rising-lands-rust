@@ -16,7 +16,7 @@ fn rec(ctx: &Ctx, slot: u32) -> u32 {
 
 /// Guest `0x448270`: field 12 of the clan entry of unit type 4 for `clan`, plus 10 (in AL; the
 /// bits above are those [`entry_field`] returns).
-#[port(0x448270, abi = "eax=clan:u8 -> eax", check = 0x05ae_b66d, clobbers = "eflags")]
+#[port(0x448270, frame = 0x8, abi = "eax=clan:u8 -> eax", check = 0x05ae_b66d, clobbers = "eflags")]
 pub fn type4_cap_reg(ctx: &mut Ctx, clan: u8) -> u32 {
     let v = entry_field(ctx, clan, 0xc, 4, 0);
     (v & !0xff) | (v as u8).wrapping_add(10) as u32
@@ -24,7 +24,7 @@ pub fn type4_cap_reg(ctx: &mut Ctx, clan: u8) -> u32 {
 
 /// Guest `0x4482d3`: adds `delta` to the byte at +0xda of unit `slot` (wrapping), and caps it at
 /// field 12 of its clan entry for its type plus 10.
-#[port(0x4482d3, abi = "eax=slot:u16, edx=delta:u8", check = 0xdae9_5e1d, clobbers = "eax, edx, eflags")]
+#[port(0x4482d3, frame = 0xc, abi = "eax=slot:u16, edx=delta:u8", check = 0xdae9_5e1d, clobbers = "eax, edx, eflags")]
 pub fn add_capped_da(ctx: &mut Ctx, slot: u16, delta: u8) {
     let off = slot as u32 * Unit::STRIDE;
     let r = rec(ctx, slot as u32);
@@ -45,7 +45,7 @@ pub fn add_capped_da(ctx: &mut Ctx, slot: u16, delta: u8) {
 /// Guest `0x4475ef`: for every unit of `clan` in a state other than 0 and 4, sets the slot count
 /// of its member list (the word at +0xc) to field 1 of the clan entry for its type plus
 /// [`kind_code`] of the type.
-#[port(0x4475ef, abi = "eax=clan:u8", check = 0x0c62_7af7, clobbers = "eax, eflags")]
+#[port(0x4475ef, frame = 0x18, abi = "eax=clan:u8", check = 0x0c62_7af7, clobbers = "eax, eflags")]
 pub fn set_list_slots(ctx: &mut Ctx, clan: u8) {
     for slot in 0..SLOTS {
         let r = rec(ctx, slot);

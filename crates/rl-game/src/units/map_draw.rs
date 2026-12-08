@@ -204,10 +204,16 @@ fn shaded(ctx: &mut Ctx, p: Pos, shade: impl Fn(&Ctx) -> i32, index: impl Fn(&Ct
 /// empty), through [`draw::draw_unit`] (type 0x11 through [`draw::draw_type_11`]), and
 /// [`finish`] with the row position the type left (types 0x12, 0x13 and above 0x19 draw
 /// nothing and leave it at 0, 0).
-#[port(0x412390, abi = "eax=x:u16, edx=y:u16, ebx=id:u16", check = 0x3bc6_dffa, clobbers = "eax, edx, ebx, eflags")]
+#[port(
+    0x412390,
+    frame = 0x8,
+    abi = "eax=x:u16, edx=y:u16, ebx=id:u16",
+    check = 0x3bc6_dffa,
+    clobbers = "eax, edx, ebx, eflags"
+)]
 pub fn draw_unit_full(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
     let at = unit(ctx, id as u32).addr;
-    ctx.with_stack(0x40, |ctx, sp| {
+    ctx.with_stack(0x48, |ctx, sp| {
         let mut x = x.wrapping_add(sext(ctx.rd8(at + 0x86)));
         let mut y = y.wrapping_add(sext(ctx.rd8(at + 0x87)));
         ctx.wr32(sp + 0x18, 0);
@@ -319,10 +325,16 @@ pub fn draw_unit_full(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
 /// frames for types 0-4, 8, 0xb, 0xc, 0xe, 0xf, 0x10 (drawn twice, once 0x14 higher), 0x14-0x19;
 /// type 0x11 only moves the row position. The type 4 frame depends on the unit's action state
 /// (1 or 0x18, else it is not drawn). Types 5-7, 9, 0xa, 0xd, 0x12 and 0x13 draw nothing.
-#[port(0x41374c, abi = "eax=x:u16, edx=y:u16, ebx=id:u16", check = 0x93bc_dd26, clobbers = "eax, edx, ebx, eflags")]
+#[port(
+    0x41374c,
+    frame = 0x8,
+    abi = "eax=x:u16, edx=y:u16, ebx=id:u16",
+    check = 0x93bc_dd26,
+    clobbers = "eax, edx, ebx, eflags"
+)]
 pub fn draw_unit_alt(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
     let at = unit(ctx, id as u32).addr;
-    ctx.with_stack(0x44, |ctx, sp| {
+    ctx.with_stack(0x4c, |ctx, sp| {
         let x = x.wrapping_add(sext(ctx.rd8(at + 0x86)));
         let y = y.wrapping_add(sext(ctx.rd8(at + 0x87)));
         ctx.wr32(sp + 0xc, 0);
@@ -398,10 +410,16 @@ pub fn draw_unit_alt(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
 /// type 7 with byte +0xbe equal to 9 the tile list markers. By the byte at +0x89 (0, or 1 for
 /// type 7 / 6), a shadow and a frame indexed by half of `b + 1` times 8 (times 4 for type 6 with
 /// 1), picked by whether the group list at +0xa is empty when the byte is 0.
-#[port(0x414495, abi = "eax=x:u16, edx=y:u16, ebx=id:u16", check = 0x8fca_fa8b, clobbers = "eax, edx, ebx, eflags")]
+#[port(
+    0x414495,
+    frame = 0x8,
+    abi = "eax=x:u16, edx=y:u16, ebx=id:u16",
+    check = 0x8fca_fa8b,
+    clobbers = "eax, edx, ebx, eflags"
+)]
 pub fn draw_unit_group(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
     let at = unit(ctx, id as u32).addr;
-    ctx.with_stack(0x34, |ctx, sp| {
+    ctx.with_stack(0x3c, |ctx, sp| {
         let x = x.wrapping_add(sext(ctx.rd8(at + 0x86)));
         let y = y.wrapping_add(sext(ctx.rd8(at + 0x87)));
         ctx.wr32(sp + 4, 0);
@@ -444,10 +462,16 @@ pub fn draw_unit_group(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
 /// the type and the byte at +0x89 (type 5: 0, 2 and 3 by the group list, 1 its own; type 6: 0
 /// and 1 by the group list, 2 as an occupied list, 3 draws nothing and takes no row; type 7:
 /// 0, 3, 4 and 5 by the group list, 0xc its own, 1 and 2 no row; type 0xd: 0, 2, 3 and 4, or 1).
-#[port(0x414a8a, abi = "eax=x:u16, edx=y:u16, ebx=id:u16", check = 0x1c29_e732, clobbers = "eax, edx, ebx, eflags")]
+#[port(
+    0x414a8a,
+    frame = 0xc,
+    abi = "eax=x:u16, edx=y:u16, ebx=id:u16",
+    check = 0x1c29_e732,
+    clobbers = "eax, edx, ebx, eflags"
+)]
 pub fn draw_unit_target(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
     let at = unit(ctx, id as u32).addr;
-    ctx.with_stack(0x44, |ctx, sp| {
+    ctx.with_stack(0x50, |ctx, sp| {
         let x = x.wrapping_add(sext(ctx.rd8(at + 0x86)));
         let y = y.wrapping_add(sext(ctx.rd8(at + 0x87)));
         ctx.wr32(sp + 0x10, 0);
@@ -529,7 +553,13 @@ enum Draw {
 /// markers for 5, the frames for 4, the alternate draw (by the byte at +0x8a) for states 1 and
 /// 0x18 (unless the unit type is 0x10) and 0x16, and nothing for 0, 0xa, 0xc, 0xe and the states
 /// from 0x19 (except 0x1e).
-#[port(0x41591f, abi = "eax=x:u16, edx=y:u16, ebx=id:u16", check = 0x6796_73f0, clobbers = "eax, edx, ebx, eflags")]
+#[port(
+    0x41591f,
+    frame = 0xc,
+    abi = "eax=x:u16, edx=y:u16, ebx=id:u16",
+    check = 0x6796_73f0,
+    clobbers = "eax, edx, ebx, eflags"
+)]
 pub fn draw_unit_map(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
     let u = unit(ctx, id as u32);
     let state = u.state(ctx);

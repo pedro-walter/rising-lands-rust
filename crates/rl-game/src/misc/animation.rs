@@ -14,7 +14,13 @@ use crate::{memory, messages, sound, sprites};
 /// `mode`, an open or a read that fails frees the record and gives 0. Else the frame counter
 /// (+0x88) is -1, +0x8c is 0, +0x90 the time, and the holder at +0x84 is made of two dwords: the
 /// pixel block (width at +8 times height at +0xa) and a 0x300-byte palette. Returns the record.
-#[port(0x45a60c, abi = "eax=path:u32, edx=mode:u32 -> eax", check = 0x0c3d_22ca, clobbers = "edx, eflags")]
+#[port(
+    0x45a60c,
+    frame = 0x10,
+    abi = "eax=path:u32, edx=mode:u32 -> eax",
+    check = 0x0c3d_22ca,
+    clobbers = "edx, eflags"
+)]
 pub fn open_animation(ctx: &mut Ctx, path: u32, mode: u32) -> u32 {
     let rec = alloc_block_locked(ctx, 0x94);
     if rec == 0 {
@@ -22,7 +28,7 @@ pub fn open_animation(ctx: &mut Ctx, path: u32, mode: u32) -> u32 {
     }
     let mut failed = true;
     if mode == 0 {
-        let fd = io::open(ctx, path, path, 0x200, 0);
+        let fd = io::open(ctx, path, path, 0x200);
         ctx.wr32(rec.wrapping_add(0x80), fd);
         if (fd as i32) >= 0 && (io::read(ctx, fd, rec, 0x80) as i32) >= 0 {
             if ctx.rd16(rec.wrapping_add(4)) == 0xaf12 {
@@ -243,49 +249,47 @@ pub fn read_frame(ctx: &mut Ctx, rec: u32) -> u32 {
     // Six saved registers, four locals and the pushed record: the size read goes to the first
     // local, one dword above the record.
     ctx.with_stack(0x2c, |ctx, locals| {
-        ctx.direct(|ctx| {
+        let fd = ctx.rd32(rec.wrapping_add(0x80));
+        let mut result = 0;
+        if (io::read(ctx, fd, locals.wrapping_add(4), 4) as i32) < 0 {
+            result = 1;
+        } else {
+            let len = ctx.rd32(locals.wrapping_add(4)).wrapping_sub(4);
+            let block = alloc_block_locked(ctx, len);
             let fd = ctx.rd32(rec.wrapping_add(0x80));
-            let mut result = 0;
-            if (io::read(ctx, fd, locals.wrapping_add(4), 4) as i32) < 0 {
+            if (io::read(ctx, fd, block, len) as i32) < 0 {
+                free_locked(ctx, block);
                 result = 1;
             } else {
-                let len = ctx.rd32(locals.wrapping_add(4)).wrapping_sub(4);
-                let block = alloc_block_locked(ctx, len);
-                let fd = ctx.rd32(rec.wrapping_add(0x80));
-                if (io::read(ctx, fd, block, len) as i32) < 0 {
-                    free_locked(ctx, block);
-                    result = 1;
-                } else {
-                    let mut chunks = ctx.rd16(block.wrapping_add(2)) as u32;
-                    let mut p = block.wrapping_add(0xc);
-                    loop {
-                        chunks = chunks.wrapping_sub(1);
-                        if chunks == u32::MAX {
-                            break;
-                        }
-                        let kind = ctx.rd16(p.wrapping_add(4));
-                        p = p.wrapping_add(6);
-                        p = match kind {
-                            4 | 0xb => palette_chunk(ctx, rec, p),
-                            7 => line_chunk(ctx, rec, p),
-                            0xf => run_chunk(ctx, rec, p),
-                            0x10 => raw_chunk(ctx, rec, p),
-                            0x12 => {
-                                let at = p.wrapping_add(6);
-                                at.wrapping_add(ctx.rd32(at))
-                            }
-                            _ => p,
-                        };
+                let mut chunks = ctx.rd16(block.wrapping_add(2)) as u32;
+                let mut p = block.wrapping_add(0xc);
+                loop {
+                    chunks = chunks.wrapping_sub(1);
+                    if chunks == u32::MAX {
+                        break;
                     }
-                    free_locked(ctx, block);
+                    let kind = ctx.rd16(p.wrapping_add(4));
+                    p = p.wrapping_add(6);
+                    p = match kind {
+                        4 | 0xb => palette_chunk(ctx, rec, p),
+                        7 => line_chunk(ctx, rec, p),
+                        0xf => run_chunk(ctx, rec, p),
+                        0x10 => raw_chunk(ctx, rec, p),
+                        0x12 => {
+                            let at = p.wrapping_add(6);
+                            at.wrapping_add(ctx.rd32(at))
+                        }
+                        _ => p,
+                    };
                 }
+                free_locked(ctx, block);
             }
-            let n = ctx.rd32(rec.wrapping_add(0x88)).wrapping_add(1);
-            ctx.wr32(rec.wrapping_add(0x88), n);
-            let now = ctx.host().win32.time_get_time();
-            ctx.wr32(rec.wrapping_add(0x90), now);
-            result
-        })
+        }
+        let n = ctx.rd32(rec.wrapping_add(0x88)).wrapping_add(1);
+        ctx.wr32(rec.wrapping_add(0x88), n);
+        let now = ctx.host().win32.time_get_time();
+        ctx.wr32(rec.wrapping_add(0x90), now);
+        result
     })
 }
 
@@ -302,34 +306,32 @@ pub fn read_frame(ctx: &mut Ctx, rec: u32) -> u32 {
 pub fn load_image(ctx: &mut Ctx, file: u32, dst: u32, pal: u32) -> u32 {
     // Four saved registers and three dwords of locals: the tag, then the size at +8.
     ctx.with_stack(0x1c, |ctx, tag| {
-        ctx.direct(|ctx| {
-            stdio::fread(ctx, tag, 4, 1, file);
-            let c = string::strncmp(ctx, tag, 0x4948c9, 4);
-            if c != 0 {
-                return c as u32 & !0xff;
-            }
-            if pal == 0 {
-                stdio::fseek(ctx, file, 0x300, 1);
-            } else {
-                stdio::fread(ctx, pal, 0x300, 1, file);
-            }
-            stdio::fread(ctx, tag, 4, 1, file);
-            let c = string::strncmp(ctx, tag, 0x4948ce, 4);
-            if c != 0 {
-                return c as u32 & !0xff;
-            }
-            stdio::fread(ctx, tag.wrapping_add(8), 4, 1, file);
-            let size = ctx.rd32(tag.wrapping_add(8));
-            let block = alloc_locked(ctx, size);
-            if block == 0 {
-                return 0;
-            }
-            stdio::fread(ctx, block, size, 1, file);
-            let size = ctx.rd32(tag.wrapping_add(8));
-            lz_decompress(ctx, block, dst, size);
-            free_locked(ctx, block);
-            1
-        })
+        stdio::fread(ctx, tag, 4, 1, file);
+        let c = string::strncmp(ctx, tag, 0x4948c9, 4);
+        if c != 0 {
+            return c as u32 & !0xff;
+        }
+        if pal == 0 {
+            stdio::fseek(ctx, file, 0x300, 1);
+        } else {
+            stdio::fread(ctx, pal, 0x300, 1, file);
+        }
+        stdio::fread(ctx, tag, 4, 1, file);
+        let c = string::strncmp(ctx, tag, 0x4948ce, 4);
+        if c != 0 {
+            return c as u32 & !0xff;
+        }
+        stdio::fread(ctx, tag.wrapping_add(8), 4, 1, file);
+        let size = ctx.rd32(tag.wrapping_add(8));
+        let block = alloc_locked(ctx, size);
+        if block == 0 {
+            return 0;
+        }
+        stdio::fread(ctx, block, size, 1, file);
+        let size = ctx.rd32(tag.wrapping_add(8));
+        lz_decompress(ctx, block, dst, size);
+        free_locked(ctx, block);
+        1
     })
 }
 
@@ -350,7 +352,7 @@ pub fn load_image_checked(ctx: &mut Ctx, path: u32, dst: u32, width: u32, height
     }
     // Three saved registers and the return address, then four dwords of locals: the size words
     // at +0, the tag at +4.
-    ctx.with_stack(0x20, |ctx, buf| {
+    ctx.with_stack(0x1c, |ctx, buf| {
         let f = stdio::fopen_plain(ctx, path, 0x4948d3);
         if f == 0 {
             return 0;
@@ -402,7 +404,7 @@ fn str_end(ctx: &Ctx, p: u32) -> u32 {
 #[port(0x43ec48, abi = "", check = 0x66c5_021f, clobbers = "eax, eflags")]
 pub fn open_credits(ctx: &mut Ctx) {
     // Four saved registers and the 0x100-byte path.
-    ctx.with_stack(0x110, |ctx, path| {
+    ctx.with_stack(0x10c, |ctx, path| {
         put_str(ctx, path, CD_DRIVE);
         for part in [0x49448c, 0x494495] {
             let end = str_end(ctx, path);
@@ -480,7 +482,7 @@ pub fn read_frames_to(ctx: &mut Ctx, rec: u32, target: u32) -> u32 {
     ctx.with_stack(8, |ctx, _| {
         let mut failed = 0u32;
         while (target as i32) > ctx.rd32(rec.wrapping_add(0x88)) as i32 && failed == 0 {
-            if ctx.direct(|ctx| read_frame(ctx, rec)) != 0 {
+            if read_frame(ctx, rec) != 0 {
                 failed = 1;
             }
         }
@@ -574,7 +576,7 @@ pub fn movie_step(ctx: &mut Ctx) {
         }
         ctx.wr8(INTRO, 0);
         let (x1, y1) = (vw.wrapping_sub(1) as u16, vh.wrapping_sub(0x2a) as u16);
-        ctx.with_stack(4, |ctx, _| sprites::fill_span_clipped_d(ctx, 0, 0, x1, y1, 0));
+        sprites::fill_span_clipped_d(ctx, 0, 0, x1, y1, 0);
         let rec = ctx.rd32(0x4e1b10);
         let finished = ctx.rd16(COUNTER) >= ctx.rd16(rec.wrapping_add(6));
         if finished {
@@ -588,7 +590,7 @@ pub fn movie_step(ctx: &mut Ctx) {
             sound::release_all_channels_jump(ctx, 0, 0, 0x40000);
         }
         let key = if finished { 0x40100 } else { 0x40000 };
-        ctx.with_stack(4, |ctx, _| sound::start_in_bank(ctx, 0x41, key, CHANNEL, 0, 0x100));
+        sound::start_in_bank(ctx, 0x41, key, CHANNEL, 0, 0x100);
     });
 }
 

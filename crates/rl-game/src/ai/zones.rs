@@ -116,6 +116,7 @@ pub fn add_zone(ctx: &mut Ctx, clan: u32, tile: u32, radius: u16, squad: u32) ->
 /// `radius` around `tile`, clamped to the map, whose owner is `clan` or 200; 0xffff when none.
 #[port(
     0x487a7b,
+    frame = 0x1c,
     abi = "eax=clan:u32, edx=tile:i32, ebx=radius:i32 -> eax",
     check = 0x3396_c996,
     clobbers = "edx, ebx, eflags"

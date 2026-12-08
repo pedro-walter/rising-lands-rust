@@ -124,6 +124,7 @@ fn can_stand(ctx: &mut Ctx, pos: u32, facing: u8) -> bool {
 /// `dest`, `dest` with bits 8-15 cleared) with AL set to 1.
 #[port(
     0x42d674,
+    frame = 0xc8,
     abi = "eax=start:u32, edx=dest:u32, ebx=buf:u32, ecx=count:u32 -> eax",
     check = 0xe664_a15c,
     clobbers = "edx, ebx, ecx, eflags"
@@ -171,7 +172,7 @@ pub fn walk_line(ctx: &mut Ctx, start: u32, dest: u32, buf: u32, count: u32) -> 
 /// table the original fills in between is never read and is not reproduced.
 ///
 /// Failed attempts still leave the tiles `walk_line` wrote beyond the count.
-#[port(0x42e890, abi = "eax=path:u32", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
+#[port(0x42e890, frame = 0x33c, abi = "eax=path:u32", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
 pub fn smooth_path(ctx: &mut Ctx, path: u32) {
     let tile_at = |ctx: &Ctx, i: u32| ctx.rd16(path.wrapping_add(i.wrapping_mul(2)));
     // Phase 1: drop tiles into a local copy (`kept[0]` holds the count).
@@ -210,7 +211,8 @@ pub fn smooth_path(ctx: &mut Ctx, path: u32) {
         while j > m {
             let count = ctx.rd16(path) as u32;
             let buf = path.wrapping_add(count.wrapping_mul(2)).wrapping_add(2);
-            let walked = ctx.with_stack(4, |ctx, local| {
+            // The count word is pushed below the frame and passed by address.
+            let walked = ctx.with_stack(0x340, |ctx, local| {
                 let ok = walk_line(ctx, kept[m as usize] as u32, kept[j as usize] as u32, buf, local) & 0xff != 0;
                 ok.then(|| ctx.rd32(local))
             });

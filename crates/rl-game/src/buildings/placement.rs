@@ -24,6 +24,7 @@ use rl_mem::Global;
 /// count).
 #[port(
     0x41fb12,
+    frame = 0x20,
     abi = "eax=kind:u8, edx=tile:u32, ebx=slot:u16 -> eax",
     check = 0x6995_8b98,
     clobbers = "edx, ebx, eflags"
@@ -85,6 +86,7 @@ fn reject(ctx: &mut Ctx, row: u32, col: u32, w: u32) {
 /// other than 0xc, `0x100 - width` for 0xc (0 when the height is 0); low byte cleared.
 #[port(
     0x41fc40,
+    frame = 0x34,
     abi = "eax=kind:u8, edx=tile:u16, ebx=slot:u16 -> eax",
     check = 0xd3d2_5c9e,
     clobbers = "edx, ebx, eflags"
@@ -151,7 +153,7 @@ pub fn check_site(ctx: &mut Ctx, kind: u8, tile: u16, slot: u16) -> u32 {
 /// [`Building::tile`], row by row) whose byte in the type's sequence ([`sequence_byte_reg`]) is
 /// nonzero, the occupant goes back to the word saved in the next of its [`Building::slots`]
 /// ([`set_occupant`] in mode 1).
-#[port(0x41b78f, abi = "eax=id:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x41b78f, frame = 0x3c, abi = "eax=id:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn lift_from_map(ctx: &mut Ctx, id: u16) {
     let b = Building::at(id as u32);
     let kind = b.kind(ctx);
@@ -186,6 +188,7 @@ pub fn lift_from_map(ctx: &mut Ctx, id: u16) {
 /// then its [`TILE_CLASS_PTR`] byte is cleared.
 #[port(
     0x41ba49,
+    frame = 0x34,
     abi = "eax=tile:u32, edx=image:u32, ebx=id:u32",
     check = 0xd3d2_5c9e,
     clobbers = "eax, edx, ebx, eflags"
@@ -257,7 +260,7 @@ fn first_image(kind: u8) -> Option<u32> {
 /// second marker) stores its [`terrain_connection_axis`] there and clears +0x86, or does nothing
 /// when the tile has no axis. Both then set the marker as the tile's class, flag 1 and the
 /// building as occupant ([`set_occupant`] in mode 3, saving into its first slot).
-#[port(0x41c4ac, abi = "eax=id:u32, edx=edx:u32", check = 0x6c79_e83f, clobbers = "eax, eflags")]
+#[port(0x41c4ac, frame = 0x14, abi = "eax=id:u32, edx=edx:u32", check = 0x6c79_e83f, clobbers = "eax, eflags")]
 pub fn mark_on_map(ctx: &mut Ctx, id: u32, edx: u32) {
     let id = id & 0xffff;
     let b = Building::at(id);
@@ -319,30 +322,28 @@ pub fn draw_site_preview(ctx: &mut Ctx) {
     }
     // Six saved registers and 0x1c bytes of locals; the type's size is written to +0x14, +0x18.
     ctx.with_stack(0x34, |ctx, esp| {
-        ctx.direct(|ctx| {
-            let (w_at, h_at) = (esp + 0x14, esp + 0x18);
-            let kind = PLACING_KIND.get(ctx);
-            crate::buildings::type_dimensions(ctx, w_at, h_at, kind);
-            let (w, h) = (ctx.rd16(w_at) as u32, ctx.rd16(h_at) as u32);
-            let x0 = left.wrapping_sub((w / 2) << 5);
-            let y0 = top.wrapping_sub((h / 2) << 5);
-            let (x1, y1) = (x0.wrapping_add(w << 5), y0.wrapping_add(h << 5));
-            sprites::outline_rect(ctx, x0 as u16, y0 as u16, x1 as u16, y1 as u16, SITE_OUTLINE, 1);
-            sprites::fill_span_clipped_d(ctx, x0 as u16, y0 as u16, x1 as u16, y1 as u16, 1);
-            let mut cell: u16 = 0;
-            for row in 0..h {
-                for col in 0..w {
-                    if ctx.rd8(SITE_GRID + cell as u32) == 0 {
-                        let dx = (w / 2).wrapping_sub(col) << 5;
-                        let dy = (h / 2).wrapping_sub(row) << 5;
-                        let (cx, cy) = (left.wrapping_sub(dx), top.wrapping_sub(dy));
-                        let (cx1, cy1) = (cx.wrapping_add(0x20), cy.wrapping_add(0x20));
-                        sprites::outline_rect(ctx, cx as u16, cy as u16, cx1 as u16, cy1 as u16, SITE_UNFIT, 1);
-                    }
-                    cell = cell.wrapping_add(1);
+        let (w_at, h_at) = (esp + 0x14, esp + 0x18);
+        let kind = PLACING_KIND.get(ctx);
+        crate::buildings::type_dimensions(ctx, w_at, h_at, kind);
+        let (w, h) = (ctx.rd16(w_at) as u32, ctx.rd16(h_at) as u32);
+        let x0 = left.wrapping_sub((w / 2) << 5);
+        let y0 = top.wrapping_sub((h / 2) << 5);
+        let (x1, y1) = (x0.wrapping_add(w << 5), y0.wrapping_add(h << 5));
+        sprites::outline_rect(ctx, x0 as u16, y0 as u16, x1 as u16, y1 as u16, SITE_OUTLINE, 1);
+        sprites::fill_span_clipped_d(ctx, x0 as u16, y0 as u16, x1 as u16, y1 as u16, 1);
+        let mut cell: u16 = 0;
+        for row in 0..h {
+            for col in 0..w {
+                if ctx.rd8(SITE_GRID + cell as u32) == 0 {
+                    let dx = (w / 2).wrapping_sub(col) << 5;
+                    let dy = (h / 2).wrapping_sub(row) << 5;
+                    let (cx, cy) = (left.wrapping_sub(dx), top.wrapping_sub(dy));
+                    let (cx1, cy1) = (cx.wrapping_add(0x20), cy.wrapping_add(0x20));
+                    sprites::outline_rect(ctx, cx as u16, cy as u16, cx1 as u16, cy1 as u16, SITE_UNFIT, 1);
                 }
+                cell = cell.wrapping_add(1);
             }
-        })
+        }
     })
 }
 

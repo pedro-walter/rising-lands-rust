@@ -12,15 +12,14 @@ use rl_host::win32::c_string;
 /// Guest `0x40f558`: allocates the two locked blocks [`BLOCK_A`] (0x400 bytes) and [`BLOCK_B`]
 /// (0x1770 bytes), then creates the 800x600 screen for window `hwnd` ([`video::create_screen`];
 /// its result is dropped).
-#[port(0x40f558, abi = "eax=hwnd:u32", check = 0xfe11_76d4, clobbers = "eax, eflags")]
+#[port(0x40f558, frame = 0x8, abi = "eax=hwnd:u32", check = 0xfe11_76d4, clobbers = "eax, eflags")]
 pub fn alloc_blocks(ctx: &mut Ctx, hwnd: u32) {
     let a = memory::alloc_locked(ctx, 0x400);
     BLOCK_A.set(ctx, a);
     let b = memory::alloc_locked(ctx, 0x1770);
     BLOCK_B.set(ctx, b);
-    // The original's two saved registers and the return address lie between the frames: the
-    // screen code puts its surface description at the same place in the stack.
-    ctx.with_stack(0xc, |ctx, _| video::create_screen(ctx, hwnd, 1));
+    // The screen code puts its surface description below the original's two saved registers.
+    video::create_screen(ctx, hwnd, 1);
 }
 
 /// Guest `0x40f589`: frees the two locked blocks at [`BLOCK_A`] and [`BLOCK_B`] (clearing each
@@ -56,7 +55,7 @@ pub fn free_map_entries(ctx: &mut Ctx) {
 /// pointers to records, each owning a block at +8. Each owned block, each record, the pointer
 /// table and the table record itself are freed; a null `table` does nothing. (A table of `n`
 /// entries is cleared to 0 before its pointer array goes.)
-#[port(0x418a12, abi = "eax=table:u32", check = 0xd87a_9243, clobbers = "eax, eflags")]
+#[port(0x418a12, frame = 0x14, abi = "eax=table:u32", check = 0xd87a_9243, clobbers = "eax, eflags")]
 pub fn free_table(ctx: &mut Ctx, table: u32) {
     if table == 0 {
         return;
@@ -100,50 +99,48 @@ const FS_NAME_SIZE: u32 = 8;
 #[port(0x4584f0, abi = "eax=name:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn find_cd_drive(ctx: &mut Ctx, name: u32) -> u32 {
     ctx.with_stack(0x58, |ctx, esp| {
-        ctx.direct(|ctx| {
-            let (label, fs_name, serial, root, drive_at, found_at) =
-                (esp, esp + 0x20, esp + 0x2c, esp + 0x28, esp + 0x38, esp + 0x3c);
-            ctx.wr8(found_at, 0);
-            let template = ctx.rd32(ROOT_TEMPLATE);
-            ctx.wr32(root, template);
-            let mut len = 0u32;
-            while ctx.rd8(name.wrapping_add(len)) != 0 {
-                len += 1;
-            }
-            if len == 0 {
-                return u32::MAX;
-            }
-            let mode = ctx.host().win32.set_error_mode(1);
-            let mut drive: u32 = 3;
-            ctx.wr32(drive_at, drive);
-            let mut found = false;
-            while !found && (drive as i32) < 0x1a {
-                ctx.wr8(root, (drive as u8).wrapping_add(b'a'));
-                let path = ctx.host_cstr(root);
-                if ctx.host().win32.get_drive_type(&path) == DRIVE_CDROM {
-                    let v = ctx.host().win32.get_volume_information(&path);
-                    if let Some(v) = v {
-                        let (_, b) = c_string(&v.label, LABEL_SIZE as usize);
-                        ctx.wr_bytes(label, &b);
-                        ctx.wr32(serial, v.serial);
-                        ctx.wr32(serial + 4, v.max_component_len);
-                        ctx.wr32(serial + 8, v.flags);
-                        let (_, b) = c_string(&v.fs_name, FS_NAME_SIZE as usize);
-                        ctx.wr_bytes(fs_name, &b);
-                        if strnicmp(ctx, label, name, len) == 0 {
-                            found = true;
-                            ctx.wr8(found_at, 1);
-                        }
+        let (label, fs_name, serial, root, drive_at, found_at) =
+            (esp, esp + 0x20, esp + 0x2c, esp + 0x28, esp + 0x38, esp + 0x3c);
+        ctx.wr8(found_at, 0);
+        let template = ctx.rd32(ROOT_TEMPLATE);
+        ctx.wr32(root, template);
+        let mut len = 0u32;
+        while ctx.rd8(name.wrapping_add(len)) != 0 {
+            len += 1;
+        }
+        if len == 0 {
+            return u32::MAX;
+        }
+        let mode = ctx.host().win32.set_error_mode(1);
+        let mut drive: u32 = 3;
+        ctx.wr32(drive_at, drive);
+        let mut found = false;
+        while !found && (drive as i32) < 0x1a {
+            ctx.wr8(root, (drive as u8).wrapping_add(b'a'));
+            let path = ctx.host_cstr(root);
+            if ctx.host().win32.get_drive_type(&path) == DRIVE_CDROM {
+                let v = ctx.host().win32.get_volume_information(&path);
+                if let Some(v) = v {
+                    let (_, b) = c_string(&v.label, LABEL_SIZE as usize);
+                    ctx.wr_bytes(label, &b);
+                    ctx.wr32(serial, v.serial);
+                    ctx.wr32(serial + 4, v.max_component_len);
+                    ctx.wr32(serial + 8, v.flags);
+                    let (_, b) = c_string(&v.fs_name, FS_NAME_SIZE as usize);
+                    ctx.wr_bytes(fs_name, &b);
+                    if strnicmp(ctx, label, name, len) == 0 {
+                        found = true;
+                        ctx.wr8(found_at, 1);
                     }
                 }
-                if !found {
-                    drive += 1;
-                    ctx.wr32(drive_at, drive);
-                }
             }
-            ctx.host().win32.set_error_mode(mode);
-            if found { drive } else { u32::MAX }
-        })
+            if !found {
+                drive += 1;
+                ctx.wr32(drive_at, drive);
+            }
+        }
+        ctx.host().win32.set_error_mode(mode);
+        if found { drive } else { u32::MAX }
     })
 }
 
@@ -196,7 +193,8 @@ pub fn free_mission(ctx: &mut Ctx) {
 /// Guest `0x41819c`: a jump to [`free_mission`] (the stub the mission-exit code calls).
 #[port(0x41819c, abi = "", check = 0x5425_7885, clobbers = "eax, eflags")]
 pub fn free_mission_stub(ctx: &mut Ctx) {
-    free_mission(ctx);
+    // A jump: no return address of its own.
+    __port_entry_free_mission(ctx);
 }
 
 /// Guest `0x46c122`: puts a loaded mission's units and buildings back on the map: each of the
@@ -211,7 +209,7 @@ pub fn restore_map_objects(ctx: &mut Ctx, edi: u32) {
     };
     use crate::units::{clan_stats::set_list_slots, lifecycle::place_on_map, ops::byte_72, records::in_use};
     // Two saved registers and the return address of the calls.
-    ctx.with_stack(0xc, |ctx, _| {
+    ctx.with_stack(0x8, |ctx, _| {
         for i in 0..800u16 {
             if in_use(ctx, i) != 0 && byte_72(ctx, i) & 0xff != 0 {
                 place_on_map(ctx, i);

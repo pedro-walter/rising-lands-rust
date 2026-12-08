@@ -115,7 +115,7 @@ fn read_block_record(ctx: &mut Ctx) -> u32 {
 /// table of that many pointers and fills it with block records ([`read_block_record`]), stopping
 /// at the first that fails. Returns the 8-byte header (count at +0, table at +4), 0 when the file
 /// would not open.
-#[port(0x4186ba, abi = "eax=path:u32 -> eax", check = 0xe4fc_0f26, clobbers = "eflags")]
+#[port(0x4186ba, frame = 0x10, abi = "eax=path:u32 -> eax", check = 0xe4fc_0f26, clobbers = "eflags")]
 pub fn load_block_file(ctx: &mut Ctx, path: u32) -> u32 {
     let head = memory::alloc_locked(ctx, 8);
     if !opened(ctx, path, MODE_READ_A) {
@@ -159,52 +159,50 @@ pub fn load_block_files(ctx: &mut Ctx) -> u32 {
     // Six saved registers and 0x130 bytes of locals: path at +0, name table at +0x100, counts
     // at +0x118.
     ctx.with_stack(0x148, |ctx, esp| {
-        ctx.direct(|ctx| {
-            let counts = esp + 0x118;
-            let head = memory::alloc_locked(ctx, 8);
-            ctx.wr16(head, 0);
-            let mut i: u32 = 0;
-            while (i & 0xffff) < 6 {
-                let name = ctx.rd32(BLOCK_FILE_NAMES + (i & 0xffff) * 4);
-                block_file_path(ctx, esp, name);
-                if !opened(ctx, esp, MODE_READ_B) {
-                    return 0;
-                }
-                read(ctx, counts + (i & 0xffff) * 2, 2);
-                let n = ctx.rd16(counts + (i & 0xffff) * 2);
-                let total = ctx.rd16(head).wrapping_add(n);
-                ctx.wr16(head, total);
-                i = i.wrapping_add(1);
-                savefile::close_open(ctx);
+        let counts = esp + 0x118;
+        let head = memory::alloc_locked(ctx, 8);
+        ctx.wr16(head, 0);
+        let mut i: u32 = 0;
+        while (i & 0xffff) < 6 {
+            let name = ctx.rd32(BLOCK_FILE_NAMES + (i & 0xffff) * 4);
+            block_file_path(ctx, esp, name);
+            if !opened(ctx, esp, MODE_READ_B) {
+                return 0;
             }
-            let size = (ctx.rd16(head) as u32) << 2;
-            let table = memory::alloc_locked(ctx, size);
-            ctx.wr32(head + 4, table);
-            let mut file: u32 = 0;
-            let mut idx: u32 = 0;
-            while (file & 0xffff) < 6 {
-                let name = ctx.rd32(BLOCK_FILE_NAMES + (file & 0xffff) * 4);
-                block_file_path(ctx, esp, name);
-                opened(ctx, esp, MODE_READ_C);
-                read(ctx, counts + (file & 0xffff) * 2, 2);
-                let n = ctx.rd16(counts + (file & 0xffff) * 2);
-                let mut k: u32 = 0;
-                while (k as u16) < n {
-                    let rec = read_block_record(ctx);
-                    let table = ctx.rd32(head + 4);
-                    ctx.wr32(table.wrapping_add((idx & 0xffff) * 4), rec);
-                    if ctx.rd32(table.wrapping_add((idx & 0xffff) * 4)) == 0 {
-                        savefile::close_open(ctx);
-                        break;
-                    }
-                    idx = idx.wrapping_add(1);
-                    k = k.wrapping_add(1);
+            read(ctx, counts + (i & 0xffff) * 2, 2);
+            let n = ctx.rd16(counts + (i & 0xffff) * 2);
+            let total = ctx.rd16(head).wrapping_add(n);
+            ctx.wr16(head, total);
+            i = i.wrapping_add(1);
+            savefile::close_open(ctx);
+        }
+        let size = (ctx.rd16(head) as u32) << 2;
+        let table = memory::alloc_locked(ctx, size);
+        ctx.wr32(head + 4, table);
+        let mut file: u32 = 0;
+        let mut idx: u32 = 0;
+        while (file & 0xffff) < 6 {
+            let name = ctx.rd32(BLOCK_FILE_NAMES + (file & 0xffff) * 4);
+            block_file_path(ctx, esp, name);
+            opened(ctx, esp, MODE_READ_C);
+            read(ctx, counts + (file & 0xffff) * 2, 2);
+            let n = ctx.rd16(counts + (file & 0xffff) * 2);
+            let mut k: u32 = 0;
+            while (k as u16) < n {
+                let rec = read_block_record(ctx);
+                let table = ctx.rd32(head + 4);
+                ctx.wr32(table.wrapping_add((idx & 0xffff) * 4), rec);
+                if ctx.rd32(table.wrapping_add((idx & 0xffff) * 4)) == 0 {
+                    savefile::close_open(ctx);
+                    break;
                 }
-                file = file.wrapping_add(1);
-                savefile::close_open(ctx);
+                idx = idx.wrapping_add(1);
+                k = k.wrapping_add(1);
             }
-            head
-        })
+            file = file.wrapping_add(1);
+            savefile::close_open(ctx);
+        }
+        head
     })
 }
 
@@ -255,17 +253,17 @@ fn scan_slot_names(ctx: &mut Ctx, hdr: u32) {
     for slot in 0..10u32 {
         let name = SLOT_NAMES + slot * 0x20;
         let path = ctx.rd32(SLOT_FILE_PTRS + slot * 4);
-        if ctx.direct(|ctx| opened(ctx, path, MODE_SLOT_SCAN)) {
+        if opened(ctx, path, MODE_SLOT_SCAN) {
             read(ctx, hdr, 4);
-            let version = ctx.direct(|ctx| header_version(ctx, hdr));
+            let version = header_version(ctx, hdr);
             if version < 3 {
                 ctx.call(0x48cfbb, crate::port::Regs::default(), &[name, FMT_SLOT_NAME, slot + 1]);
             } else {
                 read(ctx, name, 0x20);
             }
-            ctx.direct(|ctx| savefile::close_open(ctx));
+            savefile::close_open(ctx);
         } else {
-            let src = ctx.direct(|ctx| misc::util::dword_table_get(ctx, 0x72));
+            let src = misc::util::dword_table_get(ctx, 0x72);
             copy_str(ctx, name, src);
         }
     }
@@ -303,75 +301,73 @@ pub fn load_game(ctx: &mut Ctx, slot: u8) {
     // Three saved registers and 0x38 bytes of locals: the name at +0, a size word at +0x24,
     // +0x28 and +0x30, the building id at +0x2c, the header at +0x20, the count at +0x34.
     ctx.with_stack(0x44, |ctx, esp| {
-        ctx.direct(|ctx| {
-            OTHER_UNITS_ALIVE.set(ctx, 0xffff);
-            HUMAN_UNITS_ALIVE.set(ctx, 0xffff);
-            misc::small::reset_default_table(ctx);
-            crate::map::reset_planes(ctx);
-            crate::minimap::clear_buffers(ctx);
-            buildings::reset(ctx);
-            units::records::reset_groups_and_units(ctx);
-            projectiles::clear_active(ctx);
-            crate::messages::clear(ctx);
-            let path = ctx.rd32(SLOT_FILE_PTRS + slot as u32 * 4);
-            savefile::open_port(ctx, path, MODE_SAVE_READ);
-            read(ctx, esp + 0x20, 4);
-            let version = header_version(ctx, esp + 0x20);
-            if version >= 3 {
-                read(ctx, esp, 0x20);
-            }
-            read(ctx, CAMPAIGN_MISSION.addr, 1);
-            read(ctx, TICK_COUNTER.addr, 4);
-            read(ctx, LOOP_FLAGS.addr, 4);
-            read(ctx, SAVE_WORD_508F84, 4);
-            read(ctx, VIEW_X.addr, 2);
-            read(ctx, VIEW_Y.addr, 2);
-            read(ctx, MAP_WIDTH.addr, 2);
-            read(ctx, MAP_HEIGHT.addr, 2);
-            read(ctx, MINIMAP_X.addr, 2);
-            read(ctx, MINIMAP_Y.addr, 2);
-            read(ctx, 0x50d99c, 4);
-            read(ctx, STEAL_COUNTER.addr, 4);
-            ai::saveload::load_zones(ctx);
-            read(ctx, 0x4e2ea8, 0x80);
-            players::load(ctx, version as u32);
-            read_rows(ctx, esp + 0x30, BUILDING_TYPE_ENABLED.addr, TYPE_ROW, 4);
-            read_rows(ctx, esp + 0x28, KIND_PAIR_FLAGS, PAIR_ROW, 4);
-            misc::grid_load(ctx);
-            savefile::read_units(ctx);
-            read(ctx, esp + 0x34, 2);
-            read(ctx, esp + 0x24, 2);
-            let mut n: u16 = 0;
-            while n < ctx.rd16(esp + 0x34) {
-                read(ctx, esp + 0x2c, 2);
-                let at = 0x49a0c8 + ctx.rd16(esp + 0x2c) as u32 * BUILDING_STRIDE;
-                n = n.wrapping_add(1);
-                let size = ctx.rd16(esp + 0x24) as u32;
-                read(ctx, at, size);
-            }
-            projectiles::save::load(ctx);
-            savefile::read_map(ctx);
-            research::load_state(ctx, version as u32);
-            savefile::read_messages(ctx);
-            savefile::read_route_state(ctx, version as u32);
-            crate::objectives::load_state(ctx);
-            ai::saveload::load_ai_state(ctx);
-            if version >= 2 {
-                units::ranking::load_tables(ctx, version as u32);
-            }
-            if version >= 6 {
-                units::ranking::load_clan_records(ctx);
-            } else {
-                units::ranking::reset_clan_records(ctx);
-            }
-            savefile::close_open(ctx);
-            buildings::upkeep::refresh_all(ctx);
-            units::tables::init_all_group_lists(ctx);
-            misc::groups_from_grid_all(ctx);
-            buildings::refresh_counts(ctx);
-            crate::minimap::clamp(ctx);
-            misc::slots::layout_slots(ctx, 1);
-        })
+        OTHER_UNITS_ALIVE.set(ctx, 0xffff);
+        HUMAN_UNITS_ALIVE.set(ctx, 0xffff);
+        misc::small::reset_default_table(ctx);
+        crate::map::reset_planes(ctx);
+        crate::minimap::clear_buffers(ctx);
+        buildings::reset(ctx);
+        units::records::reset_groups_and_units(ctx);
+        projectiles::clear_active(ctx);
+        crate::messages::clear(ctx);
+        let path = ctx.rd32(SLOT_FILE_PTRS + slot as u32 * 4);
+        savefile::open_port(ctx, path, MODE_SAVE_READ);
+        read(ctx, esp + 0x20, 4);
+        let version = header_version(ctx, esp + 0x20);
+        if version >= 3 {
+            read(ctx, esp, 0x20);
+        }
+        read(ctx, CAMPAIGN_MISSION.addr, 1);
+        read(ctx, TICK_COUNTER.addr, 4);
+        read(ctx, LOOP_FLAGS.addr, 4);
+        read(ctx, SAVE_WORD_508F84, 4);
+        read(ctx, VIEW_X.addr, 2);
+        read(ctx, VIEW_Y.addr, 2);
+        read(ctx, MAP_WIDTH.addr, 2);
+        read(ctx, MAP_HEIGHT.addr, 2);
+        read(ctx, MINIMAP_X.addr, 2);
+        read(ctx, MINIMAP_Y.addr, 2);
+        read(ctx, 0x50d99c, 4);
+        read(ctx, STEAL_COUNTER.addr, 4);
+        ai::saveload::load_zones(ctx);
+        read(ctx, 0x4e2ea8, 0x80);
+        players::load(ctx, version as u32);
+        read_rows(ctx, esp + 0x30, BUILDING_TYPE_ENABLED.addr, TYPE_ROW, 4);
+        read_rows(ctx, esp + 0x28, KIND_PAIR_FLAGS, PAIR_ROW, 4);
+        misc::grid_load(ctx);
+        savefile::read_units(ctx);
+        read(ctx, esp + 0x34, 2);
+        read(ctx, esp + 0x24, 2);
+        let mut n: u16 = 0;
+        while n < ctx.rd16(esp + 0x34) {
+            read(ctx, esp + 0x2c, 2);
+            let at = 0x49a0c8 + ctx.rd16(esp + 0x2c) as u32 * BUILDING_STRIDE;
+            n = n.wrapping_add(1);
+            let size = ctx.rd16(esp + 0x24) as u32;
+            read(ctx, at, size);
+        }
+        projectiles::save::load(ctx);
+        savefile::read_map(ctx);
+        research::load_state(ctx, version as u32);
+        savefile::read_messages(ctx);
+        savefile::read_route_state(ctx, version as u32);
+        crate::objectives::load_state(ctx);
+        ai::saveload::load_ai_state(ctx);
+        if version >= 2 {
+            units::ranking::load_tables(ctx, version as u32);
+        }
+        if version >= 6 {
+            units::ranking::load_clan_records(ctx);
+        } else {
+            units::ranking::reset_clan_records(ctx);
+        }
+        savefile::close_open(ctx);
+        buildings::upkeep::refresh_all(ctx);
+        units::tables::init_all_group_lists(ctx);
+        misc::groups_from_grid_all(ctx);
+        buildings::refresh_counts(ctx);
+        crate::minimap::clamp(ctx);
+        misc::slots::layout_slots(ctx, 1);
     });
 }
 
@@ -390,9 +386,9 @@ pub fn save_game(ctx: &mut Ctx, slot: u8) {
         ctx.wr32(frame - 0x20, header_ptr);
         scan_slot_names(ctx, frame - 0x1c);
         let path = ctx.rd32(SLOT_FILE_PTRS + slot as u32 * 4);
-        ctx.direct(|ctx| savefile::open_port(ctx, path, MODE_SAVE_WRITE));
+        savefile::open_port(ctx, path, MODE_SAVE_WRITE);
         write(ctx, frame - 0x20, 4);
-        ctx.direct(|ctx| campaign::new_save_name(ctx, esp));
+        campaign::new_save_name(ctx, esp);
         write(ctx, esp, 0x20);
         write(ctx, CAMPAIGN_MISSION.addr, 1);
         write(ctx, TICK_COUNTER.addr, 4);
@@ -406,9 +402,9 @@ pub fn save_game(ctx: &mut Ctx, slot: u8) {
         write(ctx, MINIMAP_Y.addr, 2);
         write(ctx, 0x50d99c, 4);
         write(ctx, STEAL_COUNTER.addr, 4);
-        ctx.direct(|ctx| ai::saveload::save_zones(ctx));
+        ai::saveload::save_zones(ctx);
         write(ctx, 0x4e2ea8, 0x80);
-        ctx.direct(|ctx| players::save(ctx));
+        players::save(ctx);
         ctx.wr32(frame - 0xc, TYPE_ROW);
         write(ctx, frame - 0xc, 2);
         for i in 0..4 {
@@ -421,13 +417,13 @@ pub fn save_game(ctx: &mut Ctx, slot: u8) {
             let n = ctx.rd16(frame - 8) as u32;
             write(ctx, KIND_PAIR_FLAGS + i * PAIR_ROW, n);
         }
-        ctx.direct(|ctx| misc::grid_save(ctx));
-        ctx.direct(|ctx| savefile::write_units(ctx));
+        misc::grid_save(ctx);
+        savefile::write_units(ctx);
         ctx.wr32(frame - 0x10, 0);
         ctx.wr32(frame - 0x14, 0);
         while (ctx.rd16(frame - 0x10) as u32) < BUILDING_SLOTS {
             let id = ctx.rd16(frame - 0x10);
-            if ctx.direct(|ctx| buildings::is_active(ctx, id)) != 0 {
+            if buildings::is_active(ctx, id) != 0 {
                 let n = ctx.rd32(frame - 0x14);
                 ctx.wr32(frame - 0x14, n.wrapping_add(1));
             }
@@ -440,7 +436,7 @@ pub fn save_game(ctx: &mut Ctx, slot: u8) {
         ctx.wr32(frame - 0x10, 0);
         while (ctx.rd16(frame - 0x10) as u32) < BUILDING_SLOTS {
             let id = ctx.rd16(frame - 0x10);
-            if ctx.direct(|ctx| buildings::is_active(ctx, id)) != 0 {
+            if buildings::is_active(ctx, id) != 0 {
                 write(ctx, frame - 0x10, 2);
                 let id = ctx.rd16(frame - 0x10) as u32;
                 let size = ctx.rd16(frame - 0x18) as u32;
@@ -449,16 +445,16 @@ pub fn save_game(ctx: &mut Ctx, slot: u8) {
             let i = ctx.rd32(frame - 0x10);
             ctx.wr32(frame - 0x10, i.wrapping_add(1));
         }
-        ctx.direct(|ctx| projectiles::save::save(ctx));
-        ctx.direct(|ctx| savefile::write_map(ctx));
-        ctx.direct(|ctx| research::save_state(ctx));
-        ctx.direct(|ctx| savefile::write_messages(ctx));
-        ctx.direct(|ctx| units::route::save_state(ctx));
-        ctx.direct(|ctx| crate::objectives::save_state(ctx));
-        ctx.direct(|ctx| ai::saveload::save_ai_state(ctx));
-        ctx.direct(|ctx| units::ranking::save_tables(ctx));
-        ctx.direct(|ctx| units::ranking::save_clan_records(ctx));
-        ctx.direct(|ctx| savefile::close_open(ctx));
+        projectiles::save::save(ctx);
+        savefile::write_map(ctx);
+        research::save_state(ctx);
+        savefile::write_messages(ctx);
+        units::route::save_state(ctx);
+        crate::objectives::save_state(ctx);
+        ai::saveload::save_ai_state(ctx);
+        units::ranking::save_tables(ctx);
+        units::ranking::save_clan_records(ctx);
+        savefile::close_open(ctx);
     });
 }
 
@@ -498,86 +494,84 @@ pub fn load_mission_map(ctx: &mut Ctx) {
     // the building count at +0x11c, the record size at +0x114, the word buffers at +0x118,
     // +0x120 and +0x124, the mission at +0x128.
     ctx.with_stack(0x140, |ctx, esp| {
-        ctx.direct(|ctx| {
-            let mission = CAMPAIGN_MISSION.get(ctx);
-            mission_map_path(ctx, esp, esp + 0x100, mission);
-            OTHER_UNITS_ALIVE.set(ctx, 0xffff);
-            HUMAN_UNITS_ALIVE.set(ctx, 0xffff);
-            misc::small::reset_default_table(ctx);
-            crate::map::reset_planes(ctx);
-            crate::minimap::clear_buffers(ctx);
-            buildings::reset(ctx);
-            units::records::reset_groups_and_units(ctx);
-            projectiles::clear_active(ctx);
-            crate::messages::clear(ctx);
-            units::ranking::reset_clan_records(ctx);
-            if !opened(ctx, esp, MODE_MAP_READ) {
-                return;
+        let mission = CAMPAIGN_MISSION.get(ctx);
+        mission_map_path(ctx, esp, esp + 0x100, mission);
+        OTHER_UNITS_ALIVE.set(ctx, 0xffff);
+        HUMAN_UNITS_ALIVE.set(ctx, 0xffff);
+        misc::small::reset_default_table(ctx);
+        crate::map::reset_planes(ctx);
+        crate::minimap::clear_buffers(ctx);
+        buildings::reset(ctx);
+        units::records::reset_groups_and_units(ctx);
+        projectiles::clear_active(ctx);
+        crate::messages::clear(ctx);
+        units::ranking::reset_clan_records(ctx);
+        if !opened(ctx, esp, MODE_MAP_READ) {
+            return;
+        }
+        seek_from_start(ctx, 4);
+        let p = TILE_FLAGS_PTR.get(ctx);
+        read(ctx, p, 0x10000);
+        let p = TILE_IMAGES_PTR.get(ctx);
+        read(ctx, p, 0x20000);
+        let p = TILE_CLASS_PTR.get(ctx);
+        read(ctx, p, 0x10000);
+        let p = TILE_AUX_PTR.get(ctx);
+        read(ctx, p, 0x10000);
+        for i in 0..0x10000u32 {
+            let class = TILE_CLASS_PTR.get(ctx).wrapping_add(i);
+            if ctx.rd8(class) == 0x36 {
+                ctx.wr8(class, 0x42);
+                let aux = TILE_AUX_PTR.get(ctx).wrapping_add(i);
+                ctx.wr8(aux, 1);
             }
-            seek_from_start(ctx, 4);
-            let p = TILE_FLAGS_PTR.get(ctx);
-            read(ctx, p, 0x10000);
-            let p = TILE_IMAGES_PTR.get(ctx);
-            read(ctx, p, 0x20000);
-            let p = TILE_CLASS_PTR.get(ctx);
-            read(ctx, p, 0x10000);
-            let p = TILE_AUX_PTR.get(ctx);
-            read(ctx, p, 0x10000);
-            for i in 0..0x10000u32 {
-                let class = TILE_CLASS_PTR.get(ctx).wrapping_add(i);
-                if ctx.rd8(class) == 0x36 {
-                    ctx.wr8(class, 0x42);
-                    let aux = TILE_AUX_PTR.get(ctx).wrapping_add(i);
-                    ctx.wr8(aux, 1);
-                }
-            }
-            for kind in [1u8, 2, 0] {
-                for clan in 0..4u16 {
-                    read(ctx, esp + 0x118, 2);
-                    let amount = ctx.rd16(esp + 0x118);
-                    stock::set(ctx, kind, amount, clan);
-                }
-            }
-            read(ctx, MAP_WIDTH.addr, 2);
-            read(ctx, MAP_HEIGHT.addr, 2);
+        }
+        for kind in [1u8, 2, 0] {
             for clan in 0..4u16 {
-                if clan as u32 == LIST_OWNER.get(ctx) as u32 {
-                    read(ctx, VIEW_X.addr, 2);
-                    read(ctx, VIEW_Y.addr, 2);
-                } else {
-                    read(ctx, esp + 0x124, 2);
-                    read(ctx, esp + 0x124, 2);
-                }
+                read(ctx, esp + 0x118, 2);
+                let amount = ctx.rd16(esp + 0x118);
+                stock::set(ctx, kind, amount, clan);
             }
-            crate::map::regions::number_regions(ctx);
-            read(ctx, esp + 0x11c, 2);
-            read(ctx, esp + 0x114, 2);
-            let mut n: u16 = 0;
-            while n < ctx.rd16(esp + 0x11c) {
-                read(ctx, esp + 0x120, 2);
-                let at = 0x49a0c8 + ctx.rd16(esp + 0x120) as u32 * BUILDING_STRIDE;
-                n = n.wrapping_add(1);
-                let size = ctx.rd16(esp + 0x114) as u32;
-                read(ctx, at, size);
+        }
+        read(ctx, MAP_WIDTH.addr, 2);
+        read(ctx, MAP_HEIGHT.addr, 2);
+        for clan in 0..4u16 {
+            if clan as u32 == LIST_OWNER.get(ctx) as u32 {
+                read(ctx, VIEW_X.addr, 2);
+                read(ctx, VIEW_Y.addr, 2);
+            } else {
+                read(ctx, esp + 0x124, 2);
+                read(ctx, esp + 0x124, 2);
             }
-            savefile::read_units_resetting(ctx);
-            crate::map::footprint::load(ctx);
-            ai::saveload::load_zones_b(ctx);
-            ai::saveload::load_table_v1(ctx);
-            ai::saveload::load_zones(ctx);
-            crate::objectives::load_mission(ctx);
-            ai::saveload::skip_16(ctx);
-            ai::saveload::load_word_rows(ctx);
-            ai::saveload::load_monster_timers(ctx);
-            savefile::close_open(ctx);
-            startup::restore_map_objects(ctx, esp);
-            units::tables::init_all_group_lists(ctx);
-            buildings::refresh_counts(ctx);
-            units::ranking::save(ctx);
-            players::restore_diplomacy(ctx);
-            ai::planner::init_clans(ctx);
-            trade::reset_all(ctx);
-        })
+        }
+        crate::map::regions::number_regions(ctx);
+        read(ctx, esp + 0x11c, 2);
+        read(ctx, esp + 0x114, 2);
+        let mut n: u16 = 0;
+        while n < ctx.rd16(esp + 0x11c) {
+            read(ctx, esp + 0x120, 2);
+            let at = 0x49a0c8 + ctx.rd16(esp + 0x120) as u32 * BUILDING_STRIDE;
+            n = n.wrapping_add(1);
+            let size = ctx.rd16(esp + 0x114) as u32;
+            read(ctx, at, size);
+        }
+        savefile::read_units_resetting(ctx);
+        crate::map::footprint::load(ctx);
+        ai::saveload::load_zones_b(ctx);
+        ai::saveload::load_table_v1(ctx);
+        ai::saveload::load_zones(ctx);
+        crate::objectives::load_mission(ctx);
+        ai::saveload::skip_16(ctx);
+        ai::saveload::load_word_rows(ctx);
+        ai::saveload::load_monster_timers(ctx);
+        savefile::close_open(ctx);
+        startup::restore_map_objects(ctx, esp);
+        units::tables::init_all_group_lists(ctx);
+        buildings::refresh_counts(ctx);
+        units::ranking::save(ctx);
+        players::restore_diplomacy(ctx);
+        ai::planner::init_clans(ctx);
+        trade::reset_all(ctx);
     });
 }
 
@@ -702,7 +696,7 @@ pub fn load_map_file(ctx: &mut Ctx, path: u32) {
 
 /// Guest `0x475302`: reads the 0x2be bytes of tile image flags (the pointer [`TILE_IMAGE_FLAGS_PTR`])
 /// from the file at `0x509394`.
-#[port(0x475302, abi = "", check = 0x45cc_172f, clobbers = "eax, eflags")]
+#[port(0x475302, frame = 0x4, abi = "", check = 0x45cc_172f, clobbers = "eax, eflags")]
 pub fn load_tile_image_flags(ctx: &mut Ctx) {
     opened(ctx, 0x509394, 0x494da4);
     let p = TILE_IMAGE_FLAGS_PTR.get(ctx);
@@ -716,20 +710,18 @@ pub fn load_tile_image_flags(ctx: &mut Ctx) {
 pub fn load_terrain_image_values(ctx: &mut Ctx) {
     // Four saved registers and a 0x100 byte path buffer.
     ctx.with_stack(0x110, |ctx, buf| {
-        ctx.direct(|ctx| {
-            copy_str(ctx, buf, GAME_DIR);
-            append_str(ctx, buf, 0x494daa);
-            opened(ctx, buf, 0x494db7);
-            read(ctx, TERRAIN_IMAGE_VALUE.addr, 0x2be);
-            savefile::close_open(ctx);
-        })
+        copy_str(ctx, buf, GAME_DIR);
+        append_str(ctx, buf, 0x494daa);
+        opened(ctx, buf, 0x494db7);
+        read(ctx, TERRAIN_IMAGE_VALUE.addr, 0x2be);
+        savefile::close_open(ctx);
     });
 }
 
 /// Guest `0x479383`: loads the language text for `script`: a table of one 0x100 byte buffer per
 /// line ([`LINE_COUNT`] lines, all emptied), the lines of the language file (when it opens), then
 /// the text script itself ([`load_text_script`]).
-#[port(0x479383, abi = "eax=script:u8", check = 0xce6b_79c6, clobbers = "eax, edi, eflags")]
+#[port(0x479383, frame = 0x14, abi = "eax=script:u8", check = 0xce6b_79c6, clobbers = "eax, edi, eflags")]
 pub fn load_text_tables(ctx: &mut Ctx, script: u8) {
     const LINE_COUNT: Global<u16> = Global::new(0x4973ec);
     let lines = LINE_COUNT.get(ctx);
@@ -764,35 +756,33 @@ pub fn load_text_tables(ctx: &mut Ctx, script: u8) {
 pub fn load_palette(ctx: &mut Ctx, path: u32, dst: u32) {
     // Two saved registers and 8 bytes of locals: the count at +0, a tag byte at +4.
     ctx.with_stack(0x10, |ctx, esp| {
-        ctx.direct(|ctx| {
-            if !opened(ctx, path, 0x494e2f) {
+        if !opened(ctx, path, 0x494e2f) {
+            return;
+        }
+        for tag in [0x50u8, 0x69, 0x65] {
+            read(ctx, esp + 4, 1);
+            if ctx.rd8(esp + 4) != tag {
                 return;
             }
-            for tag in [0x50u8, 0x69, 0x65] {
-                read(ctx, esp + 4, 1);
-                if ctx.rd8(esp + 4) != tag {
-                    return;
-                }
+        }
+        let f = OPEN_FILE.get(ctx);
+        crate::crt::stdio::fseek(ctx, f, 4, 1);
+        read(ctx, esp, 2);
+        let count = ctx.rd16(esp) as u32;
+        read(ctx, dst, count * 3);
+        savefile::close_open(ctx);
+        let mut i: u16 = 0;
+        while i < ctx.rd16(esp) {
+            let at = dst.wrapping_add(i as u32 * 3);
+            for k in 0..3 {
+                let v = ctx.rd8(at + k);
+                ctx.wr8(at + k, v << 2);
             }
-            let f = OPEN_FILE.get(ctx);
-            crate::crt::stdio::fseek(ctx, f, 4, 1);
-            read(ctx, esp, 2);
-            let count = ctx.rd16(esp) as u32;
-            read(ctx, dst, count * 3);
-            savefile::close_open(ctx);
-            let mut i: u16 = 0;
-            while i < ctx.rd16(esp) {
-                let at = dst.wrapping_add(i as u32 * 3);
-                for k in 0..3 {
-                    let v = ctx.rd8(at + k);
-                    ctx.wr8(at + k, v << 2);
-                }
-                i = i.wrapping_add(1);
-            }
-            ctx.wr8(dst.wrapping_add(2), 0);
-            ctx.wr8(dst.wrapping_add(1), 0);
-            ctx.wr8(dst, 0);
-        })
+            i = i.wrapping_add(1);
+        }
+        ctx.wr8(dst.wrapping_add(2), 0);
+        ctx.wr8(dst.wrapping_add(1), 0);
+        ctx.wr8(dst, 0);
     });
 }
 
@@ -809,69 +799,67 @@ pub fn load_picture(ctx: &mut Ctx, path: u32, dst: u32) {
     // +0x414 (height), +0x418 and +0x41c (width), the run length at +0x420, the run byte at
     // +0x424 and the token at +0x428.
     ctx.with_stack(0x440, |ctx, esp| {
-        ctx.direct(|ctx| {
-            let mut len = 0;
-            while ctx.rd8(path.wrapping_add(len)) != 0 {
-                len += 1;
-            }
-            if crate::crt::string::stricmp(ctx, path.wrapping_add(len).wrapping_sub(4), 0x494e32) == 0 {
-                misc::animation::load_image_checked(ctx, path, dst, 0x320, 0x258, 0);
+        let mut len = 0;
+        while ctx.rd8(path.wrapping_add(len)) != 0 {
+            len += 1;
+        }
+        if crate::crt::string::stricmp(ctx, path.wrapping_add(len).wrapping_sub(4), 0x494e32) == 0 {
+            misc::animation::load_image_checked(ctx, path, dst, 0x320, 0x258, 0);
+            return;
+        }
+        if !opened(ctx, path, 0x494e37) {
+            return;
+        }
+        for tag in [0x50u8, 0x69, 0x65] {
+            read(ctx, esp + 0x428, 1);
+            if ctx.rd8(esp + 0x428) != tag {
                 return;
             }
-            if !opened(ctx, path, 0x494e37) {
-                return;
-            }
-            for tag in [0x50u8, 0x69, 0x65] {
-                read(ctx, esp + 0x428, 1);
-                if ctx.rd8(esp + 0x428) != tag {
-                    return;
+        }
+        read(ctx, esp + 0x41c, 2);
+        read(ctx, esp + 0x414, 2);
+        read(ctx, esp + 0x418, 2);
+        let f = OPEN_FILE.get(ctx);
+        crate::crt::stdio::fseek(ctx, f, 0x300, 1);
+        let width = ctx.rd16(esp + 0x41c);
+        let total = ctx.rd16(esp + 0x414) as u32 * width as u32;
+        let mut put = esp;
+        let mut row = dst;
+        let mut filled: u32 = 0;
+        let mut done: u32 = 0;
+        while done < total {
+            read(ctx, esp + 0x428, 1);
+            let token = ctx.rd8(esp + 0x428);
+            let n = if token & 0x80 != 0 {
+                let n = 1u8.wrapping_sub(token);
+                ctx.wr8(esp + 0x428, n);
+                ctx.wr8(esp + 0x420, n);
+                read(ctx, esp + 0x424, 1);
+                let b = ctx.rd8(esp + 0x424);
+                crate::crt::string::memset(ctx, put, b, n as u32);
+                n
+            } else {
+                let n = token.wrapping_add(1);
+                ctx.wr8(esp + 0x428, n);
+                read(ctx, put, n as u32);
+                ctx.wr8(esp + 0x420, n);
+                n
+            };
+            put = put.wrapping_add(n as u32);
+            filled = filled.wrapping_add(n as u32);
+            if filled as u16 >= width {
+                let stride = SCREEN_STRIDE.get(ctx);
+                for k in 0..stride {
+                    let b = ctx.rd8(esp.wrapping_add(k));
+                    ctx.wr8(row.wrapping_add(k), b);
                 }
+                row = row.wrapping_add(stride);
+                put = esp;
+                filled = 0;
             }
-            read(ctx, esp + 0x41c, 2);
-            read(ctx, esp + 0x414, 2);
-            read(ctx, esp + 0x418, 2);
-            let f = OPEN_FILE.get(ctx);
-            crate::crt::stdio::fseek(ctx, f, 0x300, 1);
-            let width = ctx.rd16(esp + 0x41c);
-            let total = ctx.rd16(esp + 0x414) as u32 * width as u32;
-            let mut put = esp;
-            let mut row = dst;
-            let mut filled: u32 = 0;
-            let mut done: u32 = 0;
-            while done < total {
-                read(ctx, esp + 0x428, 1);
-                let token = ctx.rd8(esp + 0x428);
-                let n = if token & 0x80 != 0 {
-                    let n = 1u8.wrapping_sub(token);
-                    ctx.wr8(esp + 0x428, n);
-                    ctx.wr8(esp + 0x420, n);
-                    read(ctx, esp + 0x424, 1);
-                    let b = ctx.rd8(esp + 0x424);
-                    crate::crt::string::memset(ctx, put, b, n as u32);
-                    n
-                } else {
-                    let n = token.wrapping_add(1);
-                    ctx.wr8(esp + 0x428, n);
-                    read(ctx, put, n as u32);
-                    ctx.wr8(esp + 0x420, n);
-                    n
-                };
-                put = put.wrapping_add(n as u32);
-                filled = filled.wrapping_add(n as u32);
-                if filled as u16 >= width {
-                    let stride = SCREEN_STRIDE.get(ctx);
-                    for k in 0..stride {
-                        let b = ctx.rd8(esp.wrapping_add(k));
-                        ctx.wr8(row.wrapping_add(k), b);
-                    }
-                    row = row.wrapping_add(stride);
-                    put = esp;
-                    filled = 0;
-                }
-                done = done.wrapping_add(n as u32);
-            }
-            savefile::close_open(ctx);
-        })
+            done = done.wrapping_add(n as u32);
+        }
+        savefile::close_open(ctx);
     });
 }
 
@@ -887,59 +875,57 @@ pub fn load_scroll_text(ctx: &mut Ctx, n: u8) {
     const LIST: u32 = 0x511828;
     // Five saved registers and 0x114 bytes of locals: the path at +0, the file name at +0x100.
     ctx.with_stack(0x128, |ctx, esp| {
-        ctx.direct(|ctx| {
-            let name = esp + 0x100;
-            for k in 0..19 {
-                let b = ctx.rd8(0x498430 + k);
-                ctx.wr8(name + k, b);
-            }
-            ctx.wr8(name + 0xc, n / 10 + 0x30);
-            ctx.wr8(name + 0xd, n % 10 + 0x30);
-            copy_str(ctx, esp, CD_DRIVE.addr);
+        let name = esp + 0x100;
+        for k in 0..19 {
+            let b = ctx.rd8(0x498430 + k);
+            ctx.wr8(name + k, b);
+        }
+        ctx.wr8(name + 0xc, n / 10 + 0x30);
+        ctx.wr8(name + 0xd, n % 10 + 0x30);
+        copy_str(ctx, esp, CD_DRIVE.addr);
+        append_str(ctx, esp, name);
+        if !opened(ctx, esp, 0x494f00) {
+            copy_str(ctx, esp, GAME_DIR);
             append_str(ctx, esp, name);
-            if !opened(ctx, esp, 0x494f00) {
-                copy_str(ctx, esp, GAME_DIR);
-                append_str(ctx, esp, name);
+        }
+        SCROLL_LIST_POS.set(ctx, 0);
+        crate::crt::string::memset(ctx, TEXT, 0, 0x3e80);
+        if !opened(ctx, esp, 0x494f03) {
+            return;
+        }
+        read(ctx, TEXT, 0x3e80);
+        savefile::close_open(ctx);
+        SCROLL_LIST_END.set(ctx, 0);
+        SCROLL_LIST_MOVED.set(ctx, 1);
+        ctx.wr32(LIST, TEXT);
+        let mut i: u32 = 0;
+        while i < 0x3e80 {
+            let c = ctx.rd8(TEXT + i) as i8;
+            if c == 0 {
+                break;
             }
-            SCROLL_LIST_POS.set(ctx, 0);
-            crate::crt::string::memset(ctx, TEXT, 0, 0x3e80);
-            if !opened(ctx, esp, 0x494f03) {
-                return;
+            if c == 0xd {
+                ctx.wr8(TEXT + i, 0);
             }
-            read(ctx, TEXT, 0x3e80);
-            savefile::close_open(ctx);
-            SCROLL_LIST_END.set(ctx, 0);
-            SCROLL_LIST_MOVED.set(ctx, 1);
-            ctx.wr32(LIST, TEXT);
-            let mut i: u32 = 0;
-            while i < 0x3e80 {
-                let c = ctx.rd8(TEXT + i) as i8;
-                if c == 0 {
-                    break;
-                }
-                if c == 0xd {
-                    ctx.wr8(TEXT + i, 0);
-                }
-                if ctx.rd8(TEXT + i) as i8 == 0xa {
-                    ctx.wr8(TEXT + i, 0);
-                    let end = SCROLL_LIST_END.get(ctx).wrapping_add(1);
-                    SCROLL_LIST_END.set(ctx, end);
-                    ctx.wr32(LIST + end as u32 * 4, TEXT + i + 1);
-                }
-                i += 1;
-            }
-            while !(SCROLL_LIST_END.get(ctx) as u32).is_multiple_of(0x12) {
+            if ctx.rd8(TEXT + i) as i8 == 0xa {
+                ctx.wr8(TEXT + i, 0);
                 let end = SCROLL_LIST_END.get(ctx).wrapping_add(1);
                 SCROLL_LIST_END.set(ctx, end);
-                ctx.wr32(LIST + end as u32 * 4, 0x494f06);
+                ctx.wr32(LIST + end as u32 * 4, TEXT + i + 1);
             }
-        })
+            i += 1;
+        }
+        while !(SCROLL_LIST_END.get(ctx) as u32).is_multiple_of(0x12) {
+            let end = SCROLL_LIST_END.get(ctx).wrapping_add(1);
+            SCROLL_LIST_END.set(ctx, end);
+            ctx.wr32(LIST + end as u32 * 4, 0x494f06);
+        }
     });
 }
 
 /// Guest `0x47d1a4`: loads the AI script file at `0x494f28` with names resolved; its result (0 or
 /// an error code, see [`ai::saveload::load_script`]).
-#[port(0x47d1a4, abi = "-> eax", check = 0xf202_df8c, clobbers = "eflags")]
+#[port(0x47d1a4, frame = 0x4, abi = "-> eax", check = 0xf202_df8c, clobbers = "eflags")]
 pub fn load_ai_script_default(ctx: &mut Ctx) -> u32 {
     ai::saveload::load_script(ctx, 0x494f28, 1)
 }

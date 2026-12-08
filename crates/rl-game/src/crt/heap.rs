@@ -83,7 +83,7 @@ fn owner(ctx: &Ctx, p: u32) -> u32 {
 /// Guest `0x48e694`: `malloc(amt)`. Tries the miniheaps from the rover (or from the first, when
 /// the request is no larger than the largest block skipped so far), then grows the heap once.
 /// Null for 0 or more than `0xffffffd4` bytes.
-#[port(0x48e694, abi = "eax=amt:u32 -> eax", check = 0xba9e_84c7, clobbers = "eflags")]
+#[port(0x48e694, frame = 0x28, abi = "eax=amt:u32 -> eax", check = 0xba9e_84c7, clobbers = "eflags")]
 pub fn malloc(ctx: &mut Ctx, amt: u32) -> u32 {
     if amt == 0 || amt > 0xffff_ffd4 {
         return 0;
@@ -330,7 +330,7 @@ const SINGLE_HEAD: u32 = 0x0052_2234;
 const SINGLE_HEAD_TAIL: u32 = 0x0052_2238;
 
 /// Guest `0x48d699`: frees the block at `0x522234` (if any) and clears that word and `0x522238`.
-#[port(0x48d699, abi = "", check = 0x4f46_5e7c, clobbers = "eax, eflags")]
+#[port(0x48d699, frame = 0x8, abi = "", check = 0x4f46_5e7c, clobbers = "eax, eflags")]
 pub fn free_single_head(ctx: &mut Ctx) {
     let p = ctx.rd32(SINGLE_HEAD);
     if p != 0 {
@@ -347,7 +347,7 @@ const DEBUG_GET_PC_ADDR: u32 = 0x0048_ff7f;
 /// Guest `0x48d74b`: scans the table of (offset, name offset) pairs at the start of the block at
 /// `0x522234` up to the pair whose offset is -1, for the entry named `debugGetPC`, and stores the
 /// difference of that routine's address and the entry's offset at `0x522238` (0 when absent).
-#[port(0x48d74b, abi = "", check = 0x60b7_9f87, clobbers = "eax, eflags")]
+#[port(0x48d74b, frame = 0xc, abi = "", check = 0x60b7_9f87, clobbers = "eax, eflags")]
 pub fn debug_symbols_locate(ctx: &mut Ctx) {
     let mut entry = ctx.rd32(SINGLE_HEAD);
     let mut delta = 0;
@@ -367,13 +367,19 @@ pub fn debug_symbols_locate(ctx: &mut Ctx) {
 /// inverts every byte and locates the debug symbols ([`debug_symbols_locate`]). Returns the
 /// block, or 0 when the file would not open, is empty or the block could not be allocated
 /// (`edi` is passed on to `open`; `esi` is unused).
-#[port(0x48d5fd, abi = "eax=path:u32, esi=esi:u32, edi=edi:u32 -> eax", check = 0x9356_eab6, clobbers = "eflags")]
+#[port(
+    0x48d5fd,
+    frame = 0x14,
+    abi = "eax=path:u32, esi=esi:u32, edi=edi:u32 -> eax",
+    check = 0x9356_eab6,
+    clobbers = "eflags"
+)]
 pub fn load_single_head(ctx: &mut Ctx, path: u32, _esi: u32, edi: u32) -> u32 {
     let head = ctx.rd32(SINGLE_HEAD);
     if head != 0 {
         return head;
     }
-    let fd = super::io::open(ctx, edi, path, 0x200, 0);
+    let fd = super::io::open(ctx, edi, path, 0x200);
     if (fd as i32) < 0 {
         return 0;
     }
@@ -415,7 +421,7 @@ pub fn name_matches(ctx: &mut Ctx, key: u32, name: u32) -> u32 {
 /// ended by an offset of -1). Each entry's name is tested by the guest routine `0x48d78d`; the
 /// first match returns the base at `0x522238` plus the entry's offset. Returns 0 when either
 /// word is 0 or nothing matches.
-#[port(0x48d6fe, abi = "eax=name:u32 -> eax", check = 0x74a7_83bc, clobbers = "eflags")]
+#[port(0x48d6fe, frame = 0x10, abi = "eax=name:u32 -> eax", check = 0x74a7_83bc, clobbers = "eflags")]
 pub fn lookup_name(ctx: &mut Ctx, name: u32) -> u32 {
     let table = ctx.rd32(SINGLE_HEAD);
     if table == 0 || ctx.rd32(SINGLE_HEAD_TAIL) == 0 {
@@ -432,7 +438,7 @@ pub fn lookup_name(ctx: &mut Ctx, name: u32) -> u32 {
     0
 }
 
-#[port(0x48d7f4, abi = "eax=ptr:u32", check = 0xabdf_8ab6, clobbers = "eax, eflags")]
+#[port(0x48d7f4, frame = 0x14, abi = "eax=ptr:u32", check = 0xabdf_8ab6, clobbers = "eax, eflags")]
 pub fn free(ctx: &mut Ctx, ptr: u32) {
     if ptr == 0 {
         return;
@@ -454,7 +460,7 @@ pub fn free(ctx: &mut Ctx, ptr: u32) {
 
 /// Guest `0x49054b`: grows the heap for a request of `amt` bytes: releases the empty miniheaps,
 /// then adds one. Nonzero on success.
-#[port(0x49054b, abi = "eax=amt:u32 -> eax", check = 0x8b7e_1215, clobbers = "eflags")]
+#[port(0x49054b, frame = 0x4, abi = "eax=amt:u32 -> eax", check = 0x8b7e_1215, clobbers = "eflags")]
 pub fn grow(ctx: &mut Ctx, amt: u32) -> u32 {
     release_empty(ctx);
     new_miniheap(ctx, amt)
@@ -469,38 +475,36 @@ pub fn new_miniheap(ctx: &mut Ctx, amt: u32) -> u32 {
     }
     // Five saved registers, then the request (a local the size helper rounds in place).
     ctx.with_stack(0x18, |ctx, local| {
-        ctx.direct(|ctx| {
-            ctx.wr32(local, amt);
-            if grow_size(ctx, local) == 0 {
-                return 0;
-            }
-            let size = ctx.rd32(local);
-            let mut host = ctx.host();
-            let heap = &mut *host.heap;
-            let m = host.win32.virtual_alloc(heap, size);
-            drop(host);
-            if m == 0 {
-                return 0;
-            }
-            ctx.host_wr_bytes(m, &vec![0; rl_host::heap::Heap::block_size(size) as usize]);
-            let len = size.wrapping_sub(4);
-            if len > size {
-                return 0;
-            }
-            ctx.wr32(local, len);
-            if len < 0x38 {
-                return 0;
-            }
-            ctx.wr32(m, len);
-            let b = link(ctx, m);
-            let blen = ctx.rd32(b);
-            ctx.wr32(local, blen);
-            ctx.wr32(b, blen | 1);
-            ctx.wr32(m + 0x14, END);
-            bump(ctx, m + 0x18, 1);
-            free(ctx, b + 4);
-            1
-        })
+        ctx.wr32(local, amt);
+        if grow_size(ctx, local) == 0 {
+            return 0;
+        }
+        let size = ctx.rd32(local);
+        let mut host = ctx.host();
+        let heap = &mut *host.heap;
+        let m = host.win32.virtual_alloc(heap, size);
+        drop(host);
+        if m == 0 {
+            return 0;
+        }
+        ctx.host_wr_bytes(m, &vec![0; rl_host::heap::Heap::block_size(size) as usize]);
+        let len = size.wrapping_sub(4);
+        if len > size {
+            return 0;
+        }
+        ctx.wr32(local, len);
+        if len < 0x38 {
+            return 0;
+        }
+        ctx.wr32(m, len);
+        let b = link(ctx, m);
+        let blen = ctx.rd32(b);
+        ctx.wr32(local, blen);
+        ctx.wr32(b, blen | 1);
+        ctx.wr32(m + 0x14, END);
+        bump(ctx, m + 0x18, 1);
+        free(ctx, b + 4);
+        1
     })
 }
 
@@ -639,7 +643,7 @@ pub fn msize(ctx: &mut Ctx, ptr: u32) -> u32 {
 
 /// Guest `0x492004`: `_expand(ptr, size)`: resizes the block in place (`0x49203e`); `ptr`, or
 /// null when it could not grow that far.
-#[port(0x492004, abi = "eax=ptr:u32, edx=size:u32 -> eax", check = 0xba61_d755, clobbers = "edx, eflags")]
+#[port(0x492004, frame = 0x10, abi = "eax=ptr:u32, edx=size:u32 -> eax", check = 0xba61_d755, clobbers = "edx, eflags")]
 pub fn expand(ctx: &mut Ctx, ptr: u32, size: u32) -> u32 {
     call_ptr(ctx, LOCK);
     // Three saved registers, then the local the helper stores the missing amount in.
@@ -738,7 +742,7 @@ pub fn expand_in_place(ctx: &mut Ctx, ptr: u32, size: u32, grow: u32, mh: u32) -
 /// Guest `0x49138d`: `realloc(ptr, size)`: `malloc` for a null pointer, `free` for size 0; else
 /// resizes in place (`_expand`), or moves the block (new block, copy of the old size, free), or,
 /// when no memory is left, undoes the growth and returns null.
-#[port(0x49138d, abi = "eax=ptr:u32, edx=size:u32 -> eax", check = 0xe4a4_64b8, clobbers = "edx, eflags")]
+#[port(0x49138d, frame = 0x14, abi = "eax=ptr:u32, edx=size:u32 -> eax", check = 0xe4a4_64b8, clobbers = "edx, eflags")]
 pub fn realloc(ctx: &mut Ctx, ptr: u32, size: u32) -> u32 {
     if ptr == 0 {
         return malloc(ctx, size);

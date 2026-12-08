@@ -24,18 +24,14 @@ fn wall_kind(kind: u8) -> bool {
 /// address of their calls: each call reserves it here.
 pub(super) fn tile_sound(ctx: &mut Ctx, slot: u16, r: u32, code: u32) {
     let owner = LIST_OWNER.get(ctx);
-    if ctx.direct(|ctx| tiles::plane_low5_clear(ctx, ctx.rd16(r + 8) as u32, owner)) & 0xff == 0 {
+    if tiles::plane_low5_clear(ctx, ctx.rd16(r + 8) as u32, owner) & 0xff == 0 {
         return;
     }
-    let loudness = ctx.direct(|ctx| view_loudness(ctx, slot));
+    let loudness = view_loudness(ctx, slot);
     ctx.wr8(r + 0xf9, 0);
     if ctx.rd32(r + 0x104) == 0xffff_ffff {
         let key = (ctx.rd8(r + 1) as u32) << 16 | code;
-        // The loudness is pushed as the stack argument, then the return address.
-        ctx.with_stack(8, |ctx, base| {
-            ctx.wr32(base.wrapping_add(4), loudness);
-            sound::start_in_bank(ctx, 0x50, key, r + 0x104, 0, loudness)
-        });
+        sound::start_in_bank(ctx, 0x50, key, r + 0x104, 0, loudness);
     }
 }
 
@@ -72,7 +68,7 @@ fn pop_waypoint(ctx: &mut Ctx, slot: u16, r: u32, state: u8, clear_building: boo
 #[port(0x44a2ed, abi = "eax=slot:u16", check = 0x0c62_7af7, clobbers = "eax, eflags")]
 pub fn follow_step(ctx: &mut Ctx, slot: u16) {
     // Five saved registers and one local.
-    ctx.with_stack(0x18, |ctx, _| ctx.direct(|ctx| follow_step_body(ctx, slot)));
+    ctx.with_stack(0x18, |ctx, _| follow_step_body(ctx, slot));
 }
 
 fn follow_step_body(ctx: &mut Ctx, slot: u16) {
@@ -212,17 +208,15 @@ fn builder_start(ctx: &mut Ctx, slot: u16, r: u32) {
         0xb => builder_site(ctx, slot, r),
         0xf => {
             if !at_rest(ctx, r)
-                || ctx.direct(|ctx| buildings::area::touches_footprint(ctx, ctx.rd16(r + 0xc0), ctx.rd16(r + 8) as u32))
-                    & 0xff
-                    == 0
+                || buildings::area::touches_footprint(ctx, ctx.rd16(r + 0xc0), ctx.rd16(r + 8) as u32) & 0xff == 0
             {
-                ctx.direct(|ctx| order_step(ctx, slot));
+                order_step(ctx, slot);
                 return;
             }
             ctx.wr8(r + 0x89, 1);
             ctx.wr8(r + 0x8b, 0x32);
-            let centre = ctx.direct(|ctx| buildings::area::occupied_centre(ctx, ctx.rd16(r + 0xc0))) as u16;
-            let dir = ctx.direct(|ctx| tiles::direction(ctx, ctx.rd16(r + 8), centre));
+            let centre = buildings::area::occupied_centre(ctx, ctx.rd16(r + 0xc0)) as u16;
+            let dir = tiles::direction(ctx, ctx.rd16(r + 8), centre);
             ctx.wr8(r + 0x90, dir);
         }
         _ => {}
@@ -232,7 +226,7 @@ fn builder_start(ctx: &mut Ctx, slot: u16, r: u32) {
 fn builder_site(ctx: &mut Ctx, slot: u16, r: u32) {
     let tile = ctx.rd16(r + 8);
     if wall_kind(ctx.rd8(r + 0xbe)) && tile == ctx.rd16(r + 0xb2) && at_rest(ctx, r) {
-        let n = ctx.direct(|ctx| super::footprint::free_neighbour_flag1(ctx, slot, tile)) as u16;
+        let n = super::footprint::free_neighbour_flag1(ctx, slot, tile) as u16;
         if n != 0xffff {
             set_tile_7e_and_deselect(ctx, slot, n);
             ctx.wr8(r + 0x88, 0);
@@ -240,23 +234,23 @@ fn builder_site(ctx: &mut Ctx, slot: u16, r: u32) {
     }
     let wall = wall_kind(ctx.rd8(r + 0xbe));
     if ctx.rd16(r + 0x7e) != ctx.rd16(r + 8) && !wall {
-        ctx.direct(|ctx| order_step(ctx, slot));
+        order_step(ctx, slot);
         return;
     }
     if wall {
         let entry = ctx.rd16(r + 0xb2);
-        if ctx.rd16(r + 8) == entry || ctx.direct(|ctx| super::ops::near_tile_reg(ctx, slot, entry)) & 0xff == 0 {
-            ctx.direct(|ctx| order_step(ctx, slot));
+        if ctx.rd16(r + 8) == entry || super::ops::near_tile_reg(ctx, slot, entry) & 0xff == 0 {
+            order_step(ctx, slot);
             return;
         }
     }
     if !at_rest(ctx, r) {
-        ctx.direct(|ctx| order_step(ctx, slot));
+        order_step(ctx, slot);
         return;
     }
     let kind = ctx.rd8(r + 0xbe);
     let arrived = ctx.rd16(r + 8) == ctx.rd16(r + 0xb2)
-        || (wall_kind(kind) && ctx.direct(|ctx| super::ops::near_tile_reg(ctx, slot, ctx.rd16(r + 0xb2))) & 0xff != 0);
+        || (wall_kind(kind) && super::ops::near_tile_reg(ctx, slot, ctx.rd16(r + 0xb2)) & 0xff != 0);
     if !arrived {
         if kind == 9 && ctx.rd16(r + 0xd8) != 0 {
             pop_waypoint(ctx, slot, r, 0xb, true);
@@ -271,11 +265,11 @@ fn builder_site(ctx: &mut Ctx, slot: u16, r: u32) {
     let at = if wall_kind(kind) {
         ctx.rd16(r + 0xb2)
     } else {
-        ctx.rd16(r + 8).wrapping_add(ctx.direct(|ctx| buildings::type_flags(ctx, kind)) as u16)
+        ctx.rd16(r + 8).wrapping_add(buildings::type_flags(ctx, kind) as u16)
     };
-    if ctx.direct(|ctx| buildings::placement::leaves_room_for(ctx, kind, at as u32, slot)) & 0xff != 0 {
+    if buildings::placement::leaves_room_for(ctx, kind, at as u32, slot) & 0xff != 0 {
         let clan = ctx.rd8(r);
-        let id = ctx.direct(|ctx| buildings::founding::found(ctx, at as u32, kind, clan)) as u16;
+        let id = buildings::founding::found(ctx, at as u32, kind, clan) as u16;
         ctx.wr16(r + 0xc0, id);
         if id != 0xffff {
             ctx.wr8(r + 0x89, 1);
@@ -285,7 +279,7 @@ fn builder_site(ctx: &mut Ctx, slot: u16, r: u32) {
             let dir = if kind == 0x11 {
                 7
             } else if wall_kind(kind) {
-                ctx.direct(|ctx| tiles::direction(ctx, ctx.rd16(r + 8), at))
+                tiles::direction(ctx, ctx.rd16(r + 8), at)
             } else {
                 3
             };
@@ -304,13 +298,13 @@ fn builder_site(ctx: &mut Ctx, slot: u16, r: u32) {
 
 fn builder_work(ctx: &mut Ctx, slot: u16, r: u32) {
     if ctx.rd8(r + 0x90) != ctx.rd8(r + 0x91) {
-        ctx.direct(|ctx| super::state::turn_step_16(ctx, slot));
+        super::state::turn_step_16(ctx, slot);
         return;
     }
-    ctx.direct(|ctx| super::ops::advance_frame_b(ctx, slot));
+    super::ops::advance_frame_b(ctx, slot);
     let id = ctx.rd16(r + 0xc0);
-    if ctx.direct(|ctx| buildings::is_complete_reg(ctx, id)) & 0xff != 0
-        && ctx.direct(|ctx| buildings::alternate_progress_reg(ctx, ctx.rd16(r + 0xc0))) as u16 == 0
+    if buildings::is_complete_reg(ctx, id) & 0xff != 0
+        && buildings::alternate_progress_reg(ctx, ctx.rd16(r + 0xc0)) as u16 == 0
     {
         builder_done(ctx, slot, r);
         return;
@@ -322,14 +316,14 @@ fn builder_work(ctx: &mut Ctx, slot: u16, r: u32) {
     if ctx.rd8(r + 0x8b) != 0 || ctx.rd8(r + 0xa4) != 2 {
         return;
     }
-    let ahead = ctx.direct(|ctx| tiles::step(ctx, ctx.rd16(r + 8) as u32, ctx.rd8(r + 0x91)));
-    let code = if ctx.direct(|ctx| rng::rand(ctx)) & 1 == 0 { 0xf } else { 0x10 };
+    let ahead = tiles::step(ctx, ctx.rd16(r + 8) as u32, ctx.rd8(r + 0x91));
+    let code = if rng::rand(ctx) & 1 == 0 { 0xf } else { 0x10 };
     effect(ctx, code, ahead as u16, 0, [0; 5]);
     let id = ctx.rd16(r + 0xc0);
-    if ctx.direct(|ctx| buildings::alternate_progress_reg(ctx, id)) as u16 != 0 {
-        ctx.direct(|ctx| buildings::events::lower_alternate_progress(ctx, ctx.rd16(r + 0xc0)));
+    if buildings::alternate_progress_reg(ctx, id) as u16 != 0 {
+        buildings::events::lower_alternate_progress(ctx, ctx.rd16(r + 0xc0));
     } else {
-        ctx.direct(|ctx| buildings::events::advance_construction(ctx, ctx.rd16(r + 0xc0) as u32));
+        buildings::events::advance_construction(ctx, ctx.rd16(r + 0xc0) as u32);
     }
     ctx.wr8(r + 0x8b, 0x14);
     if ctx.rd8(r) == LIST_OWNER.get(ctx) {
@@ -392,13 +386,10 @@ fn tend_start(ctx: &mut Ctx, slot: u16, r: u32, kind: u8, local: u32) {
     }
     let ready = at_rest(ctx, r)
         && (kind != 7
-            || ctx.direct(|ctx| buildings::area::touches_footprint(ctx, ctx.rd16(r + 0xc0), ctx.rd16(r + 8) as u32))
-                & 0xff
-                != 0)
-        && (kind != 6
-            || ctx.direct(|ctx| super::ops::touches_footprint_reg(ctx, slot, ctx.rd16(r + 0xc0))) & 0xff != 0);
+            || buildings::area::touches_footprint(ctx, ctx.rd16(r + 0xc0), ctx.rd16(r + 8) as u32) & 0xff != 0)
+        && (kind != 6 || super::ops::touches_footprint_reg(ctx, slot, ctx.rd16(r + 0xc0)) & 0xff != 0);
     if !ready {
-        ctx.direct(|ctx| order_step(ctx, slot));
+        order_step(ctx, slot);
         return;
     }
     ctx.wr8(r + 0x89, 1);
@@ -408,17 +399,17 @@ fn tend_start(ctx: &mut Ctx, slot: u16, r: u32, kind: u8, local: u32) {
         let tile = ctx.rd16(rec(ctx, ctx.rd16(r + 0xc0)) + 0x7c);
         ctx.wr16(local, tile);
     } else if kind == 7 {
-        let centre = ctx.direct(|ctx| buildings::area::occupied_centre(ctx, ctx.rd16(r + 0xc0))) as u16;
+        let centre = buildings::area::occupied_centre(ctx, ctx.rd16(r + 0xc0)) as u16;
         ctx.wr16(local, centre);
     }
     let goal = ctx.rd16(local);
-    let dir = ctx.direct(|ctx| tiles::direction(ctx, ctx.rd16(r + 8), goal));
+    let dir = tiles::direction(ctx, ctx.rd16(r + 8), goal);
     ctx.wr8(r + 0x90, dir);
 }
 
 fn tend_work(ctx: &mut Ctx, slot: u16, r: u32, kind: u8) {
     if ctx.rd8(r + 0x90) != ctx.rd8(r + 0x91) {
-        ctx.direct(|ctx| super::state::turn_step_16(ctx, slot));
+        super::state::turn_step_16(ctx, slot);
         return;
     }
     if kind == 6 {
@@ -431,13 +422,13 @@ fn tend_work(ctx: &mut Ctx, slot: u16, r: u32, kind: u8) {
             return;
         }
     }
-    if ctx.rd8(r + 0xa4) != 2 || ctx.direct(|ctx| rng::rand(ctx)).is_multiple_of(5) {
-        ctx.direct(|ctx| super::ops::advance_frame_b(ctx, slot));
+    if ctx.rd8(r + 0xa4) != 2 || rng::rand(ctx).is_multiple_of(5) {
+        super::ops::advance_frame_b(ctx, slot);
     }
     let done = match kind {
         7 => {
-            ctx.direct(|ctx| buildings::is_complete_reg(ctx, ctx.rd16(r + 0xc0))) & 0xff != 0
-                && ctx.direct(|ctx| buildings::alternate_progress_reg(ctx, ctx.rd16(r + 0xc0))) as u16 == 0
+            buildings::is_complete_reg(ctx, ctx.rd16(r + 0xc0)) & 0xff != 0
+                && buildings::alternate_progress_reg(ctx, ctx.rd16(r + 0xc0)) as u16 == 0
         }
         6 => {
             let patient = rec(ctx, ctx.rd16(r + 0xc0));
@@ -455,8 +446,8 @@ fn tend_work(ctx: &mut Ctx, slot: u16, r: u32, kind: u8) {
         ctx.wr8(r + 0x8b, n - 1);
     }
     if ctx.rd8(r + 0x8b) == 0 && ctx.rd8(r + 0xa4) == 2 {
-        let ahead = ctx.direct(|ctx| tiles::step(ctx, ctx.rd16(r + 8) as u32, ctx.rd8(r + 0x91)));
-        let code = if ctx.direct(|ctx| rng::rand(ctx)) & 1 == 0 { 0xf } else { 0x10 };
+        let ahead = tiles::step(ctx, ctx.rd16(r + 8) as u32, ctx.rd8(r + 0x91));
+        let code = if rng::rand(ctx) & 1 == 0 { 0xf } else { 0x10 };
         effect(ctx, code, ahead as u16, 0, [0; 5]);
         if kind == 6 {
             let patient = rec(ctx, ctx.rd16(r + 0xc0));
@@ -467,10 +458,10 @@ fn tend_work(ctx: &mut Ctx, slot: u16, r: u32, kind: u8) {
                 ctx.wr16(patient + 0x9a, limit);
             }
         } else if kind == 7 {
-            if ctx.direct(|ctx| buildings::alternate_progress_reg(ctx, ctx.rd16(r + 0xc0))) as u16 != 0 {
-                ctx.direct(|ctx| buildings::events::lower_alternate_progress(ctx, ctx.rd16(r + 0xc0)));
+            if buildings::alternate_progress_reg(ctx, ctx.rd16(r + 0xc0)) as u16 != 0 {
+                buildings::events::lower_alternate_progress(ctx, ctx.rd16(r + 0xc0));
             } else {
-                ctx.direct(|ctx| buildings::events::advance_construction(ctx, ctx.rd16(r + 0xc0) as u32));
+                buildings::events::advance_construction(ctx, ctx.rd16(r + 0xc0) as u32);
             }
         }
         ctx.wr8(r + 0x8b, 0x14);
@@ -482,7 +473,7 @@ fn tend_work(ctx: &mut Ctx, slot: u16, r: u32, kind: u8) {
 
 fn tend_finish(ctx: &mut Ctx, slot: u16, r: u32) {
     if LIST_OWNER.get(ctx) == ctx.rd8(r) {
-        ctx.direct(|ctx| sound::release_channel_at_jump(ctx, r + 0x104));
+        sound::release_channel_at_jump(ctx, r + 0x104);
         tile_sound(ctx, slot, r, 0x1500);
     }
     ctx.wr8(r + 0xbe, 0xff);
@@ -533,7 +524,7 @@ fn even_tick(ctx: &Ctx) -> bool {
 #[port(0x449716, abi = "eax=eax:u32", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn building_target_step(ctx: &mut Ctx, eax: u32) {
     // Six saved registers and 0x1c bytes of locals.
-    ctx.with_stack(0x34, |ctx, _| ctx.direct(|ctx| building_target_body(ctx, eax)));
+    ctx.with_stack(0x34, |ctx, _| building_target_body(ctx, eax));
 }
 
 fn building_target_body(ctx: &mut Ctx, edi: u32) {

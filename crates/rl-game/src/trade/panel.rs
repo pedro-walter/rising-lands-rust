@@ -32,7 +32,7 @@ fn clear_lists(ctx: &mut Ctx, clan: u8) {
 /// [`FLAG_4E2E7C`] bytes are 2, both sides 1 and both open, the AI picks its items and message
 /// 0x25d is pushed; else message 0x25e. The two clans then point at each other (`a` self-only,
 /// `b` not) and the overlay slots are laid out.
-#[port(0x463317, abi = "eax=a:u8, edx=b:u8", check = 0xe2a7_c263, clobbers = "eax, edx, eflags")]
+#[port(0x463317, frame = 0xc, abi = "eax=a:u8, edx=b:u8", check = 0xe2a7_c263, clobbers = "eax, edx, eflags")]
 pub fn start(ctx: &mut Ctx, a: u8, b: u8) {
     clear_lists(ctx, a);
     clear_lists(ctx, b);
@@ -66,7 +66,7 @@ pub fn start(ctx: &mut Ctx, a: u8, b: u8) {
 /// 1 and 2 the overlay bar at the bottom of the view (a shaded box and a sprite that cycles with
 /// the tick counter, shifted by the view offset when the first view limit is 0x320); 3 the screen
 /// ([`screen::draw_screen`]); 4 the partner portrait ([`screen::draw_partner_portrait`]).
-#[port(0x46677d, abi = "eax=clan:u8", check = 0xb929_3ec3, clobbers = "eax, eflags")]
+#[port(0x46677d, frame = 0xc, abi = "eax=clan:u8", check = 0xb929_3ec3, clobbers = "eax, eflags")]
 pub fn draw(ctx: &mut Ctx, clan: u8) {
     match FLAG_4E2E7C.get(ctx, clan as u32) {
         1 | 2 => {
@@ -117,7 +117,7 @@ fn scrolled_down(ctx: &mut Ctx, clan: u8, first: u16) -> u16 {
 /// 0x14 switch the partner's panel, and 0x15 opens the clan, then copies the offers to the second
 /// clan's lists and raises the barter flags of both when the ratio is 100 or more. The slots 0xc
 /// to 0x15 are cleared at the end.
-#[port(0x4670a8, abi = "eax=clan:u8", check = 0x1f99_ed1f, clobbers = "eax, eflags")]
+#[port(0x4670a8, frame = 0x30, abi = "eax=clan:u8", check = 0x1f99_ed1f, clobbers = "eax, eflags")]
 pub fn click(ctx: &mut Ctx, clan: u8) {
     let (c, partner) = (clan as u32, PARTNER.get(ctx, clan as u32));
     let (first, second) = if SELF_ONLY.get(ctx, c) == 1 { (clan, partner) } else { (partner, clan) };
@@ -226,7 +226,7 @@ pub fn click(ctx: &mut Ctx, clan: u8) {
 /// for a click on zone 0x1a, which raises the flag of that clan and of `clan` to 3, sets
 /// [`CLICK_RESET_BYTE`] and lays the slots out ([`slots::layout_slots`]); 3 hands over to the
 /// screen's clicks ([`click`]); anything else does nothing.
-#[port(0x467557, abi = "eax=clan:u8", check = 0x5809_a877, clobbers = "eax, eflags")]
+#[port(0x467557, frame = 0xc, abi = "eax=clan:u8", check = 0x5809_a877, clobbers = "eax, eflags")]
 pub fn click_state(ctx: &mut Ctx, clan: u8) {
     let acted = if SELF_ONLY.get(ctx, clan as u32) == 1 { clan } else { PARTNER.get(ctx, clan as u32) };
     match FLAG_4E2E7C.get(ctx, acted as u32) {

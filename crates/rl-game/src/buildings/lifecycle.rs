@@ -28,7 +28,7 @@ fn type_18_list(clan: u8) -> u32 {
 #[port(0x41be88, abi = "eax=id:u16, edx=clan:u8", check = 0x4dd7_001a, clobbers = "eax, edx, eflags")]
 pub fn count_in(ctx: &mut Ctx, id: u16, clan: u8) {
     // Three saved registers, 0x10 bytes of locals and the return address of each call.
-    ctx.with_stack(0x20, |ctx, base| {
+    ctx.with_stack(0x18, |ctx, base| {
         let rec = Building::at(id as u32);
         match rec.kind(ctx) {
             3 => {
@@ -92,7 +92,7 @@ pub fn count_out(ctx: &mut Ctx, id: u16, clan: u8) {
                     // Each call pushes its last argument first.
                     for mode in 0..2u8 {
                         let owner = CLAN_4DFAB8.get(ctx);
-                        ctx.with_stack(4, |ctx, _| take_marker_share(ctx, owner, id, tile, mode, 0));
+                        take_marker_share(ctx, owner, id, tile, mode, 0);
                     }
                 }
             }

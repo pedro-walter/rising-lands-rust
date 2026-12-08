@@ -28,6 +28,7 @@ const UNIT_SQUAD: u32 = 0x10c;
 ///   0x13 keyed by the building starts.
 #[port(
     0x484808,
+    frame = 0x14,
     abi = "eax=id:u16, edx=event:u8, ebx=unit:u16",
     check = 0x3589_01e8,
     clobbers = "eax, edx, ebx, eflags"
@@ -142,13 +143,25 @@ pub fn zone_or_task_1f(ctx: &mut Ctx, first: u32, second: u32) {
 }
 
 /// Guest `0x489957`: [`zone_or_task`] with task 0x1e. No known caller.
-#[port(0x489957, abi = "eax=first:u32, edx=second:u32", check = 0x395b_48d5, clobbers = "eax, edx, eflags")]
+#[port(
+    0x489957,
+    frame = 0x1c,
+    abi = "eax=first:u32, edx=second:u32",
+    check = 0x395b_48d5,
+    clobbers = "eax, edx, eflags"
+)]
 pub fn zone_or_task_1e(ctx: &mut Ctx, first: u32, second: u32) {
     zone_or_task(ctx, first, second, 0x1e);
 }
 
 /// Guest `0x489a0f`: [`zone_or_task`] with task 0x20. No known caller.
-#[port(0x489a0f, abi = "eax=first:u32, edx=second:u32", check = 0x395b_48d5, clobbers = "eax, edx, eflags")]
+#[port(
+    0x489a0f,
+    frame = 0x1c,
+    abi = "eax=first:u32, edx=second:u32",
+    check = 0x395b_48d5,
+    clobbers = "eax, edx, eflags"
+)]
 pub fn zone_or_task_20(ctx: &mut Ctx, first: u32, second: u32) {
     zone_or_task(ctx, first, second, 0x20);
 }
@@ -173,7 +186,7 @@ fn squad_target(ctx: &mut Ctx, unit: u32, target: u32) {
 
 /// Guest `0x489ace`: when unit `other` is of one of the types in the mask `0x3f1991f`,
 /// [`squad_target`] of `unit` with `other` as target. No known caller.
-#[port(0x489ace, abi = "eax=unit:u32, edx=other:u32", check = 0xbf6f_3728, clobbers = "eax, edx, eflags")]
+#[port(0x489ace, frame = 0x10, abi = "eax=unit:u32, edx=other:u32", check = 0xbf6f_3728, clobbers = "eax, edx, eflags")]
 pub fn squad_target_if_type(ctx: &mut Ctx, unit: u32, other: u32) {
     let kind = crate::units::kind(ctx, other as u16).0 & 0xff;
     if (1u32 << (kind & 31)) & 0x03f1_991f != 0 {
@@ -182,13 +195,25 @@ pub fn squad_target_if_type(ctx: &mut Ctx, unit: u32, other: u32) {
 }
 
 /// Guest `0x489b5a`: [`squad_target`] of `unit` with `target`. No known caller.
-#[port(0x489b5a, abi = "eax=unit:u32, edx=target:u32", check = 0x08c7_6586, clobbers = "eax, edx, eflags")]
+#[port(
+    0x489b5a,
+    frame = 0x10,
+    abi = "eax=unit:u32, edx=target:u32",
+    check = 0x08c7_6586,
+    clobbers = "eax, edx, eflags"
+)]
 pub fn squad_target_unit(ctx: &mut Ctx, unit: u32, target: u32) {
     squad_target(ctx, unit, target);
 }
 
 /// Guest `0x489bc8`: a copy of [`squad_target_unit`]. No known caller.
-#[port(0x489bc8, abi = "eax=unit:u32, edx=target:u32", check = 0x08c7_6586, clobbers = "eax, edx, eflags")]
+#[port(
+    0x489bc8,
+    frame = 0x10,
+    abi = "eax=unit:u32, edx=target:u32",
+    check = 0x08c7_6586,
+    clobbers = "eax, edx, eflags"
+)]
 pub fn squad_target_unit_copy(ctx: &mut Ctx, unit: u32, target: u32) {
     squad_target(ctx, unit, target);
 }
@@ -241,7 +266,7 @@ pub fn state_changed_if_kind_1(ctx: &mut Ctx, kind: u8, slot: u16) {
 pub fn unit_state_changed(ctx: &mut Ctx, slot: u16) {
     // Five saved registers, six dwords of locals, the pushed slot and the return address of each
     // call; `locals` is the pushed slot, the locals follow it.
-    ctx.with_stack(0x34, |ctx, base| {
+    ctx.with_stack(0x30, |ctx, base| {
         let locals = base + 4;
         let unit = UNITS_PTR.get(ctx).wrapping_add((slot as u32).wrapping_mul(Unit::STRIDE));
         if ctx.rd8(unit + 2) == ctx.rd8(unit + 0x10a) && ctx.rd8(unit + 0x89) == ctx.rd8(unit + 0x10b) {
@@ -333,7 +358,7 @@ pub fn unit_state_changed(ctx: &mut Ctx, slot: u16) {
 #[port(0x489ca2, abi = "eax=slot:u32 -> eax", check = 0x8e53_0489, clobbers = "edx, eflags")]
 pub fn unit_retarget(ctx: &mut Ctx, slot: u32) -> u32 {
     // Three saved registers and the return address of each call.
-    ctx.with_stack(0x10, |ctx, _| {
+    ctx.with_stack(0xc, |ctx, _| {
         let unit = UNITS_PTR.get(ctx).wrapping_add(slot.wrapping_mul(Unit::STRIDE));
         let squad = ctx.rd32(unit + UNIT_SQUAD).wrapping_shl(5).wrapping_add(SQUADS);
         if squad == 0 {

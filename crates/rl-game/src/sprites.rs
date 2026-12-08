@@ -475,7 +475,7 @@ pub fn free_record_ptrs(ctx: &mut Ctx) {
 
 /// Guest `0x45f32b`: allocates the five record blocks of 0x10 bytes into [`RECORD_PTRS`] and
 /// writes their sizes at `RECORD_PTRS + 0x14`. The counterpart of [`free_record_ptrs`].
-#[port(0x45f32b, abi = "", check = 0x959b_a940, clobbers = "eax, eflags")]
+#[port(0x45f32b, frame = 0x8, abi = "", check = 0x959b_a940, clobbers = "eax, eflags")]
 pub fn alloc_record_ptrs(ctx: &mut Ctx) {
     for k in 0..5 {
         ctx.wr32(RECORD_PTRS + 0x14 + k * 4, 0x10);
@@ -487,7 +487,7 @@ pub fn alloc_record_ptrs(ctx: &mut Ctx) {
 /// Guest `0x45f6e1`: allocates the colour tables. A 0x300-byte block goes to `0x4e24b0`, then
 /// 0x100-byte blocks to [`REMAP_A`], [`REMAP_B`], [`REMAP_C`], `0x4e24c0` and [`REMAP_D`], then
 /// one 0x100-byte block per [`TINT_TABLES`] entry 0 to 4.
-#[port(0x45f6e1, abi = "", check = 0x0493_08e3, clobbers = "eax, eflags")]
+#[port(0x45f6e1, frame = 0x8, abi = "", check = 0x0493_08e3, clobbers = "eax, eflags")]
 pub fn alloc_remap_tables(ctx: &mut Ctx) {
     let block = crate::memory::alloc_locked(ctx, 0x300);
     ctx.wr32(0x4e24b0, block);
@@ -628,7 +628,7 @@ pub fn divided_remap_b(ctx: &mut Ctx, points: u32, divisor: u8) {
 /// `-v` bytes through [`REMAP_A`] to the destination and advances the data by `-v`. Each run also
 /// advances the column count and the destination by its length `|v|`. The destination grows by 1
 /// at the start of each row.
-#[port(0x45c779, abi = "eax=a:u16, edx=b:u16", check = 0xb263_9a3a, clobbers = "eax, edx, eflags")]
+#[port(0x45c779, frame = 0x1c, abi = "eax=a:u16, edx=b:u16", check = 0xb263_9a3a, clobbers = "eax, edx, eflags")]
 pub fn draw_rle_rows(ctx: &mut Ctx, a: u16, b: u16) {
     let fields = crate::layout::map::RECORD_FIELD.get(ctx);
     let dst_rec = ctx.rd32(fields.wrapping_add(a as u32 * 4).wrapping_sub(4));
@@ -686,6 +686,7 @@ pub fn fill_span_clipped_d(ctx: &mut Ctx, x0: u16, y0: u16, x1: u16, y1: u16, fu
 /// for each row instead of the colour table.
 #[port(
     0x45cacd,
+    frame = 0x28,
     abi = "eax=x0:u16, edx=y0:u16, ebx=x1:u16, ecx=y1:u16, stack0=fill:u8, stack1=full:u8",
     pop = 8,
     check = 0x9c16_d749,
@@ -731,6 +732,7 @@ fn clip_span(ctx: &mut Ctx, x0: u16, y0: u16, x1: u16, y1: u16, full: u8, mut op
 /// are set to `fill`. Corners given in the wrong order are swapped first.
 #[port(
     0x45c912,
+    frame = 0x2c,
     abi = "eax=x0:u16, edx=y0:u16, ebx=x1:u16, ecx=y1:u16, stack0=fill:u8, stack1=full:u8",
     pop = 8,
     check = 0x5117_f438,

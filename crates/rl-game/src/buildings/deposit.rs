@@ -21,6 +21,7 @@ use crate::port::{Ctx, Mem, port};
 /// type-specific offset).
 #[port(
     0x42340f,
+    frame = 0x28,
     abi = "eax=kind:u8, edx=amount:u16, ebx=clan:u8, ecx=id:u16",
     check = 0xcc52_62d6,
     clobbers = "eax, edx, ebx, ecx, eflags"
@@ -31,16 +32,16 @@ pub fn deliver(ctx: &mut Ctx, kind: u8, amount: u16, clan: u8, id: u16) {
     let mut left: u16 = 0;
     let mut amount = amount;
     if ctx.rd8(at(8)) == 4 {
-        let room = ctx.with_stack(0x2c, |ctx, _| groups::has_room(ctx, at(0xc), 1, id));
+        let room = groups::has_room(ctx, at(0xc), 1, id);
         if room & 0xff != 0 {
             let n = ctx.rd16(at(0x78));
             if n < 5 {
                 ctx.wr16(at(0x78), n + 1);
             }
         } else {
-            ctx.with_stack(0x2c, |ctx, _| crate::buildings::events::remove_building(ctx, id as u32));
+            crate::buildings::events::remove_building(ctx, id as u32);
             let tile = ctx.rd16(at(2)).wrapping_add(0x200);
-            ctx.with_stack(0x2c, |ctx, _| scan::add_markers(ctx, tile, 1, 1));
+            scan::add_markers(ctx, tile, 1, 1);
         }
     } else {
         let s = Storage::at(clan as u32);
@@ -48,8 +49,7 @@ pub fn deliver(ctx: &mut Ctx, kind: u8, amount: u16, clan: u8, id: u16) {
             left = amount;
         } else {
             let (food, stone) = ctx.with_stack(0x28, |ctx, base| {
-                // The clan is pushed, then the return address.
-                ctx.with_stack(8, |ctx, _| stock::available_into(ctx, base + 0xc, base + 0x10, base + 4, base, clan));
+                stock::available_into(ctx, base + 0xc, base + 0x10, base + 4, base, clan);
                 (ctx.rd16(base + 0xc), ctx.rd16(base + 0x10))
             });
             let have = food.wrapping_add(stone);
@@ -58,7 +58,7 @@ pub fn deliver(ctx: &mut Ctx, kind: u8, amount: u16, clan: u8, id: u16) {
                 left = amount.wrapping_add(have).wrapping_sub(cap as u16);
                 amount = (cap as u16).wrapping_sub(have);
             }
-            ctx.with_stack(0x2c, |ctx, _| stock::deposit(ctx, kind, amount, clan as u16));
+            stock::deposit(ctx, kind, amount, clan as u16);
             set_fill(ctx, clan, have.wrapping_add(amount));
         }
     }

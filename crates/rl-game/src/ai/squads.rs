@@ -225,7 +225,7 @@ pub fn free(ctx: &mut Ctx, clan: u32, squad: i32) {
 
 /// Guest `0x483286`: takes unit `slot` out of the first squad of `clan` (its head in
 /// [`SQUAD_HEADS`]). With no squad (head -1) it returns `0x1a1a0010` and does nothing.
-#[port(0x483286, abi = "eax=clan:u32, edx=slot:u16 -> eax", check = 0x00db_864a, clobbers = "edx, eflags")]
+#[port(0x483286, frame = 0x4, abi = "eax=clan:u32, edx=slot:u16 -> eax", check = 0x00db_864a, clobbers = "edx, eflags")]
 pub fn remove_from_clan_head(ctx: &mut Ctx, clan: u32, slot: u16) -> u32 {
     let head = ctx.rd32(SQUAD_HEADS.addr.wrapping_add(clan.wrapping_mul(0x60)));
     if head as i32 == -1 {
@@ -239,7 +239,7 @@ pub fn remove_from_clan_head(ctx: &mut Ctx, clan: u32, slot: u16) -> u32 {
 /// clan 0-4 that the computer controls (controller 2) the heads (the first 21 entries) are set to
 /// -1 and, but for clan 4, a squad of kind 0 is allocated for it ([`alloc`]) and every active
 /// unit of the clan is put in it, in slot order (each becoming the first unit). Returns 0.
-#[port(0x48270b, abi = "-> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
+#[port(0x48270b, frame = 0x24, abi = "-> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn reset_all(ctx: &mut Ctx) -> u32 {
     for i in 0..100u32 {
         let s = Squad::from_addr(Squad::BASE.wrapping_add(i * 0x20));
@@ -304,7 +304,13 @@ pub const JOINED_FALLBACK: u32 = 0x1a1a_0016;
 /// task (+8) is reset when it has one ([`super::tasks::reset`], value 1), the squad is taken out
 /// of the list (linked through +4) and its byte at +0x1a cleared; the result is [`JOINED_KIND_SQUAD`]. With no such
 /// squad the unit is added to `fallback` instead and the result is [`JOINED_FALLBACK`].
-#[port(0x4838d1, abi = "eax=slot:u32, edx=fallback:u32 -> eax", check = 0xc7cb_e52e, clobbers = "edx, eflags")]
+#[port(
+    0x4838d1,
+    frame = 0x18,
+    abi = "eax=slot:u32, edx=fallback:u32 -> eax",
+    check = 0xc7cb_e52e,
+    clobbers = "edx, eflags"
+)]
 pub fn join_kind_squad(ctx: &mut Ctx, slot: u32, fallback: u32) -> u32 {
     let (owner, kind) = {
         let u = unit_rec(ctx, slot as u16);

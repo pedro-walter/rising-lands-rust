@@ -41,6 +41,7 @@ pub fn add_markers(ctx: &mut Ctx, tile: u16, kind: u8, count: u16) {
 /// column, row by the row counter) are visited.
 #[port(
     0x476851,
+    frame = 0x20,
     abi = "eax=tile:u16, edx=radius:u32, ebx=plane:u8",
     check = 0x1421_ec5c,
     clobbers = "eax, edx, ebx, eflags"
@@ -111,6 +112,7 @@ fn for_disc(ctx: &mut Ctx, tile: u16, radius: u32, mut f: impl FnMut(&mut Ctx, u
 /// to the map.
 #[port(
     0x476cb3,
+    frame = 0x28,
     abi = "eax=tile:u16, edx=radius:u32, ebx=clan:u8",
     check = 0x7b99_9127,
     clobbers = "eax, edx, ebx, eflags"
@@ -123,6 +125,7 @@ pub fn watch_disc(ctx: &mut Ctx, tile: u16, radius: u32, clan: u8) {
 /// `radius` around `tile`, as [`watch_disc`] adds them.
 #[port(
     0x476e82,
+    frame = 0x28,
     abi = "eax=tile:u16, edx=radius:u32, ebx=clan:u8",
     check = 0x7a99_8f94,
     clobbers = "eax, edx, ebx, eflags"
@@ -240,6 +243,7 @@ pub fn find_free_tile(ctx: &mut Ctx, tile: u32, radius: u32, lo: u8, hi: u8, slo
 /// stopping before ring `radius` instead of after it.
 #[port(
     0x477ead,
+    frame = 0x44,
     abi = "eax=tile:u32, edx=radius:u32, ebx=slot:u16 -> eax",
     check = 0x64ef_c2f5,
     clobbers = "edx, ebx, eflags"
@@ -262,7 +266,7 @@ const PERIODIC_FLAG: Global<u8> = Global::new(0x509952);
 /// 0x1d..0x27 and 0x29..0x33 are cleared and spawn a marker beside them, the others
 /// raise their class (one in 5) or spawn a marker beside them. Then the row advances;
 /// past 255 the flag is cleared and the row starts again at 1.
-#[port(0x478806, abi = "", check = 0x9589_8a0f, clobbers = "eax, eflags")]
+#[port(0x478806, frame = 0x10, abi = "", check = 0x9589_8a0f, clobbers = "eax, eflags")]
 pub fn spread_row(ctx: &mut Ctx) {
     if PERIODIC_FLAG.get(ctx) == 0 && SPREAD_ROW.get(ctx) <= 1 {
         return;

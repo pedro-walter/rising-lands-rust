@@ -222,15 +222,18 @@ pub trait Backend: Mem {
 pub struct Ctx<'a> {
     backend: &'a mut dyn Backend,
     /// Where calls made from native code push their frames: the entry ESP of the innermost
-    /// running port.
+    /// running port, below its `#[port(frame = ..)]` and any [`Ctx::with_stack`] reservation.
     sp: u32,
+    /// What [`Ctx::sp`] returns: the entry ESP, or the base of the innermost
+    /// [`Ctx::with_stack`] (a port's `frame` does not move it).
+    top: u32,
     failed: Option<String>,
 }
 
 impl<'a> Ctx<'a> {
     /// A context for a port entered with stack pointer `sp`.
     pub fn new(backend: &'a mut dyn Backend, sp: u32) -> Ctx<'a> {
-        Ctx { backend, sp, failed: None }
+        Ctx { backend, sp, top: sp, failed: None }
     }
 
     pub fn host(&mut self) -> rl_host::Services<'_> {
@@ -271,8 +274,9 @@ impl<'a> Ctx<'a> {
 
     /// The entry ESP of the running port (pointing at the return address). A variadic port finds
     /// its variable arguments above its fixed ones from this.
+    #[allow(clippy::misnamed_getters)] // `sp` is the guest's view; the allocation pointer is apart
     pub fn sp(&self) -> u32 {
-        self.sp
+        self.top
     }
 
     pub fn rules(&self) -> Rules {
@@ -295,7 +299,7 @@ impl<'a> Ctx<'a> {
     /// guest callback (`docs/HYBRID.md` §2). A failed guest call is fatal: it is recorded
     /// ([`Ctx::failed`]), the machine stops, and the registers returned are meaningless.
     pub fn call(&mut self, addr: u32, mut regs: Regs, stack: &[u32]) -> Regs {
-        let sp0 = self.sp;
+        let (sp0, top0) = (self.sp, self.top);
         if let Some(p) = self.backend.native(addr) {
             let mut esp = sp0;
             for a in stack.iter().rev() {
@@ -307,8 +311,10 @@ impl<'a> Ctx<'a> {
             regs.esp = esp;
             self.backend.count(p);
             self.sp = esp;
+            self.top = esp;
             (p.call)(self, &mut regs);
             self.sp = sp0;
+            self.top = top0;
         } else {
             regs.esp = sp0;
             if let Err(e) = self.backend.call_guest(addr, &mut regs, stack) {
@@ -330,35 +336,56 @@ impl<'a> Ctx<'a> {
         self.backend.set_fpu(fpu);
     }
 
-    /// Runs `f` with `bytes` of guest stack reserved below the current port's frame, and gives it
-    /// the lowest reserved address. For a port's locals that guest callees read or write (a buffer
-    /// passed by address): the frames of calls made inside `f` go below the reservation.
+    /// Runs `f` with `bytes` of guest stack reserved below [`Ctx::sp`] (the port's entry ESP, or
+    /// the base of an enclosing reservation), and gives it the lowest reserved address: a port's
+    /// locals at the original's offsets. Calls made inside `f` go below both the reservation and
+    /// the port's `#[port(frame = N)]`; inside, [`Ctx::sp`] is the reservation's base. A direct
+    /// call of another port reserves the callee's stack arguments and return address itself.
     pub fn with_stack<R>(&mut self, bytes: u32, f: impl FnOnce(&mut Self, u32) -> R) -> R {
-        let sp0 = self.sp;
-        self.sp = sp0.wrapping_sub(bytes);
-        let base = self.sp;
+        let (sp0, top0) = (self.sp, self.top);
+        let base = self.top.wrapping_sub(bytes);
+        // The lower of the two (the guest stack is far from address 0).
+        if base < self.sp {
+            self.sp = base;
+        }
+        self.top = base;
         let r = f(self, base);
         self.sp = sp0;
+        self.top = top0;
         r
     }
 
-    /// A direct call of a Rust port, or of inlined code that calls ports: reserves the return
-    /// address the original's `call` pushes, as [`Ctx::call`] does, so the callee's frame sits
-    /// where the original's does. A port's frame ([`Ctx::with_stack`]) holds its saved registers
-    /// and locals only; every direct call from it goes through this (`docs/PORTING_GUIDE.md` §3).
-    pub fn direct<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
-        self.with_stack(4, |ctx, _| f(ctx))
+    /// What a direct call of a port pushes: `bytes` (its stack arguments and the return
+    /// address) below the caller's frame. `f` gets the lowest address, the callee's entry ESP.
+    #[doc(hidden)]
+    pub fn push_call<R>(&mut self, bytes: u32, f: impl FnOnce(&mut Self, u32) -> R) -> R {
+        let (sp0, top0) = (self.sp, self.top);
+        let base = self.sp.wrapping_sub(bytes);
+        self.sp = base;
+        self.top = base;
+        let r = f(self, base);
+        self.sp = sp0;
+        self.top = top0;
+        r
     }
 
-    /// [`Ctx::direct`] for a callee with stack arguments: `stack` (first one lowest) is pushed
-    /// above the return address, as [`Ctx::call`] does.
-    pub fn direct_args<R>(&mut self, stack: &[u32], f: impl FnOnce(&mut Self) -> R) -> R {
-        self.with_stack(4 * (stack.len() as u32 + 1), |ctx, base| {
-            for (i, v) in stack.iter().enumerate() {
-                ctx.wr32(base.wrapping_add(4 * (i as u32 + 1)), *v);
-            }
-            f(ctx)
-        })
+    /// Writes `ret` where the next direct call of a port with `args` stack arguments leaves its
+    /// return address, as the original's `call` does (for a callee that reads the stale word).
+    pub fn call_residue(&mut self, args: u32, ret: u32) {
+        let at = self.sp.wrapping_sub(4 * (args + 1));
+        self.wr32(at, ret);
+    }
+
+    /// A port's frame (`#[port(frame = N)]`): `bytes` of saved registers and locals reserved
+    /// below the entry ESP, under which its calls go. [`Ctx::sp`] stays the entry ESP, so a port
+    /// that reads or writes its frame through it keeps doing so.
+    #[doc(hidden)]
+    pub fn frame<R>(&mut self, bytes: u32, f: impl FnOnce(&mut Self) -> R) -> R {
+        let sp0 = self.sp;
+        self.sp = sp0.wrapping_sub(bytes);
+        let r = f(self);
+        self.sp = sp0;
+        r
     }
 }
 

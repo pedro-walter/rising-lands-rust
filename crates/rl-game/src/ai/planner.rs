@@ -54,7 +54,7 @@ fn pick(ctx: &mut Ctx, clan: u32, list: u32, a: u32, b: u32, c: u32, last: u32) 
 /// task (0x25, 3) when the target's military value is under the threshold, else a task 0x24
 /// with parameter 2 when its stock is high enough. What it did is stored at +0x18 of the
 /// clan's [`AiClanC`] record. Returns 0.
-#[port(0x4866d7, abi = "eax=clan:i32 -> eax", check = 0x6659_fcac, clobbers = "edx, eflags")]
+#[port(0x4866d7, frame = 0x14, abi = "eax=clan:i32 -> eax", check = 0x6659_fcac, clobbers = "edx, eflags")]
 pub fn plan(ctx: &mut Ctx, clan: i32) -> u32 {
     let c = clan as u32;
     let rec = clan_rec(c);
@@ -62,7 +62,8 @@ pub fn plan(ctx: &mut Ctx, clan: i32) -> u32 {
         let share = (ctx.rd32(PERIOD) as i32).wrapping_mul(clan) / 4;
         let period = ctx.rd32(PERIOD);
         if TICK_COUNTER.get(ctx) % period == share as u32 {
-            let kind = if zones::rand(ctx, 3) == 0 {
+            // The original draws 0x2c bytes below its frame (words it has pushed already).
+            let kind = if ctx.with_stack(0x40, |ctx, _| zones::rand(ctx, 3)) == 0 {
                 if super::counter(ctx, c, 0x10) == 0 {
                     return plan_second(ctx, c, rec);
                 }
@@ -101,7 +102,7 @@ fn plan_clan(ctx: &mut Ctx, c: u32, rec: u32, base: u32) -> u32 {
     let (food, stone, metal, zero) =
         (base.wrapping_add(0x1c), base.wrapping_add(0x20), base.wrapping_add(0x24), base.wrapping_add(0x28));
     // The clan is pushed, then the return address.
-    ctx.with_stack(8, |ctx, _| crate::economy::stock::amounts_into(ctx, food, stone, metal, zero, c as u8));
+    crate::economy::stock::amounts_into(ctx, food, stone, metal, zero, c as u8);
     for (field, list) in [
         (0xc, crate::layout::ai::AI_ZONE_TABLE_B + 0x14),
         (0x10, 0x498cec),
@@ -114,21 +115,21 @@ fn plan_clan(ctx: &mut Ctx, c: u32, rec: u32, base: u32) -> u32 {
         }
     }
     // The strength of the first squad of kind 0.
-    let head = ctx.direct(|ctx| squads::head(ctx, c, 0));
+    let head = squads::head(ctx, c, 0);
     let sq = (head as u32).wrapping_shl(5).wrapping_add(Squad::BASE);
     let mut strength = 0u32;
     if sq != 0 && ctx.rd16(sq.wrapping_add(0x12)) != 0 {
-        let mut u = ctx.direct(|ctx| squads::first_unit(ctx, head as u32)) & 0xffff;
+        let mut u = squads::first_unit(ctx, head as u32) & 0xffff;
         while u != 0xffff {
-            if ctx.direct(|ctx| crate::units::ops::is_active_reg(ctx, u as u16)) & 0xff != 0 {
+            if crate::units::ops::is_active_reg(ctx, u as u16) & 0xff != 0 {
                 let kind = ctx.rd8(unit_rec(ctx, u).wrapping_add(1)) as u32;
                 strength = strength.wrapping_add(ctx.rd32(UNIT_VALUES.wrapping_add(kind * 4)));
             }
-            u = ctx.direct(|ctx| squads::next_unit(ctx)) & 0xffff;
+            u = squads::next_unit(ctx) & 0xffff;
         }
     }
     let strength = strength as i32;
-    let level = ctx.direct(|ctx| super::d1c(ctx, c));
+    let level = super::d1c(ctx, c);
     // The clan liked least.
     let mut best = 0u32;
     let mut best_score = 500i32;
@@ -136,8 +137,8 @@ fn plan_clan(ctx: &mut Ctx, c: u32, rec: u32, base: u32) -> u32 {
         if other == c {
             continue;
         }
-        let mut score = ctx.direct(|ctx| crate::diplomacy::attitude_bits(ctx, c as u8, other as u8)) as i16 as i32;
-        if ctx.direct(|ctx| crate::diplomacy::allied(ctx, c as u8, other as u8)) {
+        let mut score = crate::diplomacy::attitude_bits(ctx, c as u8, other as u8) as i16 as i32;
+        if crate::diplomacy::allied(ctx, c as u8, other as u8) {
             score += 0x19;
         }
         if score < best_score {
@@ -146,35 +147,35 @@ fn plan_clan(ctx: &mut Ctx, c: u32, rec: u32, base: u32) -> u32 {
         }
     }
     if level == 3 && strength > ctx.rd32(BIG_ATTACK) as i32 {
-        ctx.direct_args(&[5, 0, 0, 0], |ctx| tasks::add(ctx, c, 0x24, 0, best, 5, 0, 0, 0));
+        tasks::add(ctx, c, 0x24, 0, best, 5, 0, 0, 0);
         return 1;
     }
     if strength > ctx.rd32(SMALL_ATTACK) as i32 {
-        ctx.direct_args(&[6, 0, 0, 0], |ctx| tasks::add(ctx, c, 0x24, 0, best, 6, 0, 0, 0));
+        tasks::add(ctx, c, 0x24, 0, best, 6, 0, 0, 0);
         return 6;
     }
     // The military value of the target's active units of the types in the mask.
     let mut theirs = 0u32;
     for slot in 0..0x320u32 {
-        if ctx.direct(|ctx| crate::units::ops::is_active_reg(ctx, slot as u16)) & 0xff == 0 {
+        if crate::units::ops::is_active_reg(ctx, slot as u16) & 0xff == 0 {
             continue;
         }
-        if ctx.direct(|ctx| crate::units::records::owner_reg(ctx, slot as u16)) as u8 as u32 != best {
+        if crate::units::records::owner_reg(ctx, slot as u16) as u8 as u32 != best {
             continue;
         }
-        let kind = ctx.direct(|ctx| crate::units::kind(ctx, slot as u16)).0 as u8;
+        let kind = crate::units::kind(ctx, slot as u16).0 as u8;
         if (1u32 << (kind & 31)) & 0x03f1_991f != 0 {
             theirs = theirs.wrapping_add(ctx.rd32(UNIT_VALUES.wrapping_add(kind as u32 * 4)));
         }
     }
     if (theirs as i32) < ctx.rd32(MIN_DEFENCE) as i32 {
-        ctx.direct_args(&[3, 0, 0, 0], |ctx| tasks::add(ctx, c, 0x25, 0, best, 3, 0, 0, 0));
+        tasks::add(ctx, c, 0x25, 0, best, 3, 0, 0, 0);
         return 8;
     }
-    if (ctx.direct(|ctx| super::stock_total(ctx, best as u8)) as i32) < ctx.rd32(MIN_STOCK) as i32 {
+    if (super::stock_total(ctx, best as u8) as i32) < ctx.rd32(MIN_STOCK) as i32 {
         return 0;
     }
-    ctx.direct_args(&[2, 0, 0, 0], |ctx| tasks::add(ctx, c, 0x24, 1, best, 2, 0, 0, 0));
+    tasks::add(ctx, c, 0x24, 1, best, 2, 0, 0, 0);
     9
 }
 
@@ -198,6 +199,7 @@ fn target_need(ctx: &Ctx, id: u32) -> i32 {
 /// word that decided the exit otherwise).
 #[port(
     0x487b78,
+    frame = 0x28,
     abi = "eax=clan:u32, edx=zone:u32, ebx=target:u32 -> eax",
     check = 0x7b79_25da,
     clobbers = "edx, ebx, eflags"
@@ -357,6 +359,7 @@ fn join_kind_0(ctx: &mut Ctx, slot: u32) {
 /// task and send the unit to storage.
 #[port(
     0x4829c8,
+    frame = 0x2c,
     abi = "eax=slot:u16, edx=event:u8, ebx=arg:u16",
     check = 0x703c_b06b,
     clobbers = "eax, edx, ebx, eflags"
@@ -501,7 +504,7 @@ fn weight(ctx: &Ctx, p: u32, i: u32) -> i32 {
 /// marked without units (+4 = 1) when it has no unit, else its phases and zone parameters are
 /// reset. Then the task pool, squads, buildings, economy and zones are set up and the waves
 /// form their squads: the first failing step's code, else 0.
-#[port(0x47f36e, abi = "-> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
+#[port(0x47f36e, frame = 0x34, abi = "-> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn init_clans(ctx: &mut Ctx) -> u32 {
     let mut p = CLAN_STATE;
     for clan in 0..4u32 {

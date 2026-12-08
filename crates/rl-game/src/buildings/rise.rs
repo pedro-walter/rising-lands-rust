@@ -17,7 +17,7 @@ use crate::units::squad_orders::tick_frame;
 /// at +0x98 of the unit and the unit ticks its frame counter; otherwise the flag is cleared and
 /// the step moves on to 2. Step 2 needs level 0 and the flag clear: the unit is received into the
 /// building ([`receive_unit`], with `edi` as given) and the task is cleared.
-#[port(0x421387, abi = "eax=id:u16, edi=edi:u32", check = 0x2544_67da, clobbers = "eax, eflags")]
+#[port(0x421387, frame = 0x10, abi = "eax=id:u16, edi=edi:u32", check = 0x2544_67da, clobbers = "eax, eflags")]
 pub fn rise_step(ctx: &mut Ctx, id: u16, edi: u32) {
     let b = Building::at(id as u32);
     let slot = b.target2(ctx);

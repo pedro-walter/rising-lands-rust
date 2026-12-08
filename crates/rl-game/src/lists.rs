@@ -95,7 +95,7 @@ pub fn leave(ctx: &mut Ctx, slot: u16) {
 
 /// Guest `0x47268b`: takes every active unit of owner `owner` that is on a list off it, for the
 /// 800 unit slots in turn ([`leave_list`]).
-#[port(0x47268b, abi = "eax=owner:u8", check = 0x939f_7582, clobbers = "eax, eflags")]
+#[port(0x47268b, frame = 0x10, abi = "eax=owner:u8", check = 0x939f_7582, clobbers = "eax, eflags")]
 pub fn leave_all_of(ctx: &mut Ctx, owner: u8) {
     for slot in 0..0x320u16 {
         if units::ops::is_active(ctx, slot)

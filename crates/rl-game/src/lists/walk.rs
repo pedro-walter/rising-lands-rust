@@ -182,6 +182,7 @@ fn kind_of(ctx: &Ctx, slot: u16) -> u8 {
 /// `id` by its type and owner: see the code. Any other mode answers 0.
 #[port(
     0x472b6c,
+    frame = 0x20,
     abi = "eax=clan:u8, edx=mode:u8, ebx=id:u16 -> al",
     check = 0xdc42_78b9,
     clobbers = "edx, ebx, eflags"

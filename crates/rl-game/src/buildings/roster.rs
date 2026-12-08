@@ -27,7 +27,7 @@ const INI_VALUES: u16 = 0x1b;
 /// Guest `0x418a93`: whether building type `kind` is enabled for `clan` (the byte at
 /// `clan * 22 + kind` of [`BUILDING_TYPE_ENABLED`]), except that types 8 and 0xc count as
 /// disabled while the selection byte is set.
-#[port(0x418a93, abi = "eax=clan:u8, edx=kind:u8 -> eax", check = 0x0708_7b5e, clobbers = "edx, eflags")]
+#[port(0x418a93, frame = 0x4, abi = "eax=clan:u8, edx=kind:u8 -> eax", check = 0x0708_7b5e, clobbers = "edx, eflags")]
 pub fn type_enabled(ctx: &mut Ctx, clan: u8, kind: u8) -> u8 {
     if misc::selection(ctx) != 0 && (kind == 8 || kind == 0xc) {
         return 0;
@@ -66,7 +66,7 @@ pub fn load_damage_table(ctx: &mut Ctx, kind: u8) {
 
 /// Guest `0x41a4c4`: the number of entries of kind 1 and value 9 in the group list at +0xc of
 /// building `id`.
-#[port(0x41a4c4, abi = "eax=id:u16 -> eax", check = 0x289e_ca9b, clobbers = "eflags")]
+#[port(0x41a4c4, frame = 0x8, abi = "eax=id:u16 -> eax", check = 0x289e_ca9b, clobbers = "eflags")]
 pub fn count_group_kind_9(ctx: &mut Ctx, id: u16) -> u32 {
     groups::count_matching(ctx, Building::at(id as u32).addr + 0xc, 1, 9)
 }
@@ -75,7 +75,7 @@ pub fn count_group_kind_9(ctx: &mut Ctx, id: u16) -> u32 {
 /// type 0x15 building any entry that is not of type 3; for type 2 the same, or else an entry of
 /// kind 1 and value 9; for others only the latter. The rest of EAX is that of the last group
 /// routine.
-#[port(0x41a5b8, abi = "eax=id:u16 -> eax", check = 0x289e_ca9b, clobbers = "eflags")]
+#[port(0x41a5b8, frame = 0x8, abi = "eax=id:u16 -> eax", check = 0x289e_ca9b, clobbers = "eflags")]
 pub fn has_group_unit(ctx: &mut Ctx, id: u16) -> u32 {
     let b = Building::at(id as u32);
     let list = b.addr + 0xc;
@@ -121,7 +121,7 @@ fn group_list(clan: u8, kind: u8) -> u32 {
 /// unit type) for each unit type the clan can train (`kind_pair_flag`); type 6 adds value 4
 /// entries for the grid cells (`grid_b` set, `grid_a` clear); types 0xf and 0x14 add one more
 /// entry when the building type is enabled.
-#[port(0x41c76c, abi = "eax=clan:u8, edx=kind:u8", check = 0x734f_af55, clobbers = "eax, edx, eflags")]
+#[port(0x41c76c, frame = 0x14, abi = "eax=clan:u8, edx=kind:u8", check = 0x734f_af55, clobbers = "eax, edx, eflags")]
 pub fn rebuild_group_list(ctx: &mut Ctx, clan: u8, kind: u8) {
     if clan >= 4 {
         return;
@@ -215,7 +215,7 @@ const MISC_INI_INTS: [(u32, u32, u32, u32); 11] = [
 /// its two costs (low words of `GetPrivateProfileInt`) and its display name, read over the
 /// section name in the type record (at most 29 characters, the section name being the default);
 /// then the eleven words of the `DIVERS` section ([`MISC_INI_INTS`]).
-#[port(0x418c70, abi = "", check = 0x9631_588b, clobbers = "eax, eflags")]
+#[port(0x418c70, frame = 0x18, abi = "", check = 0x9631_588b, clobbers = "eax, eflags")]
 pub fn load_ini(ctx: &mut Ctx) {
     load_damage_table(ctx, 0xb);
     load_damage_table(ctx, 0xa);
@@ -249,7 +249,13 @@ pub fn load_ini(ctx: &mut Ctx) {
 ///   while the full count is below [`super::extent`] of the building; any other unit while the
 ///   other count is below [`EXTENT_ADJUST`].
 /// * Other types: room for one more entry ([`groups::has_room`], whose EAX is returned).
-#[port(0x41f552, abi = "eax=id:u16, edx=slot:u16, ebx=n:u16 -> eax", check = 0x5b64_a445, clobbers = "edx, eflags")]
+#[port(
+    0x41f552,
+    frame = 0x24,
+    abi = "eax=id:u16, edx=slot:u16, ebx=n:u16 -> eax",
+    check = 0x5b64_a445,
+    clobbers = "edx, eflags"
+)]
 pub fn admits_unit(ctx: &mut Ctx, id: u16, slot: u16, n: u16) -> u32 {
     let b = Building::at(id as u32);
     let list = b.addr + 0xc;

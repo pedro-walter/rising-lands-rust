@@ -88,7 +88,7 @@ pub fn take_marker_share(ctx: &mut Ctx, clan: u8, id: u16, tile: u16, mode: u8, 
 /// watchers around its centre (the disc cleared is 3 wider than the one watched, by type; a
 /// type above 0x15 uses `edi` as the radius). Types 9, 0xc and 0x11 skip all this. Sets the
 /// word at +0x84 to 200.
-#[port(0x41cc70, abi = "eax=id:u16, edi=edi:u32", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x41cc70, frame = 0x2c, abi = "eax=id:u16, edi=edi:u32", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn refresh(ctx: &mut Ctx, id: u16, edi: u32) {
     let b = Building::at(id as u32);
     roster::rebuild_group_list(ctx, b.owner(ctx), b.kind(ctx));

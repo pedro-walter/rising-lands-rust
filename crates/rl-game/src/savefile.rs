@@ -35,7 +35,8 @@ fn in_wrapper_frame<R>(ctx: &mut Ctx, saved: &[u32], ret: u32, f: impl FnOnce(&m
     for (i, v) in saved.iter().chain([ret].iter()).enumerate() {
         ctx.wr32(s.wrapping_sub(4 * (i as u32 + 1)), *v);
     }
-    ctx.with_stack(4 * (saved.len() as u32 + 1), |ctx, _| f(ctx))
+    // The callee reserves its return address itself.
+    ctx.with_stack(4 * saved.len() as u32, |ctx, _| f(ctx))
 }
 
 /// Guest `0x458420`: opens the file `path` with `mode` ([`stdio::fopen_plain`]) as the open
@@ -50,7 +51,7 @@ pub fn open_port(ctx: &mut Ctx, path: u32, mode: u32) -> u32 {
 
 /// Guest `0x458430`: opens the file `path` with the mode at `0x494888` and closes it again.
 /// AL is 1 when it could be opened (the rest of EAX is the close result), 0 otherwise.
-#[port(0x458430, abi = "eax=path:u32 -> eax", check = 0x5e54_71f8, clobbers = "eflags")]
+#[port(0x458430, frame = 0x4, abi = "eax=path:u32 -> eax", check = 0x5e54_71f8, clobbers = "eflags")]
 pub fn exists(ctx: &mut Ctx, path: u32) -> u32 {
     let f = stdio::fopen_plain(ctx, path, 0x494888);
     if f == 0 {
@@ -60,7 +61,7 @@ pub fn exists(ctx: &mut Ctx, path: u32) -> u32 {
 }
 
 /// Guest `0x45844c`: closes the open file ([`OPEN_FILE`]) and clears the handle.
-#[port(0x45844c, abi = "", check = 0x092e_36d6, clobbers = "eax, eflags")]
+#[port(0x45844c, frame = 0x4, abi = "", check = 0x092e_36d6, clobbers = "eax, eflags")]
 pub fn close_open(ctx: &mut Ctx) {
     let f = OPEN_FILE.get(ctx);
     stdio::fclose(ctx, f);
@@ -207,7 +208,7 @@ const UNIT_BLOCK_BYTES: u32 = 0x200;
 /// the record count and the record size (words), and for each record its slot (a word) and
 /// `size` bytes into that slot of the unit table, clearing the list flag (+0xbd), +0x110 and
 /// setting +0x104 to -1. Finally reads the 0x320 blocks of 0x200 bytes.
-#[port(0x46b01e, abi = "", check = 0x9266_26e2, clobbers = "eax, eflags")]
+#[port(0x46b01e, frame = 0x18, abi = "", check = 0x9266_26e2, clobbers = "eax, eflags")]
 pub fn read_units(ctx: &mut Ctx) {
     crate::lists::clear_lens(ctx);
     for i in 0..4 {
@@ -261,7 +262,7 @@ pub fn read_units_resetting(ctx: &mut Ctx) {
     // Three saved registers and 0xc bytes of locals.
     ctx.with_stack(0x18, |ctx, esp| {
         // A call from here pushes its return address below the locals.
-        ctx.direct(crate::lists::clear_lens);
+        crate::lists::clear_lens(ctx);
         for i in 0..4 {
             STEAL_COUNTER.set(ctx, i, 0x32);
         }
@@ -279,8 +280,8 @@ pub fn read_units_resetting(ctx: &mut Ctx) {
             read(ctx, at.wrapping_add(0x8c), size.wrapping_sub(0x28c));
             let counted = UNITS_PTR.get(ctx).wrapping_add(n as u32 * 0x114);
             ctx.wr8(counted.wrapping_add(0xbd), 0);
-            if ctx.direct(|ctx| crate::units::records::in_use(ctx, slot)) != 0 {
-                ctx.direct(|ctx| crate::units::init::init_fields(ctx, slot));
+            if crate::units::records::in_use(ctx, slot) != 0 {
+                crate::units::init::init_fields(ctx, slot);
                 let u = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
                 let stats = UNIT_STATS.wrapping_add(ctx.rd8(u.wrapping_add(1)) as u32 * 0x32);
                 ctx.wr16(u.wrapping_add(0x9a), 100);
@@ -310,8 +311,8 @@ pub fn read_units_resetting(ctx: &mut Ctx) {
                 if kind == 0x10 {
                     ctx.wr8(u, 0);
                 }
-                let k = ctx.direct(|ctx| crate::units::kind(ctx, slot).0 & 0xff);
-                if ctx.direct(|ctx| crate::units::kinds::class_14_18(ctx, k as u8)) != 0 {
+                let k = crate::units::kind(ctx, slot).0 & 0xff;
+                if crate::units::kinds::class_14_18(ctx, k as u8) != 0 {
                     ctx.wr8(u, 4);
                 }
             }
@@ -358,7 +359,7 @@ pub fn read_route_state(ctx: &mut Ctx, flag: u32) {
 /// each slot in use, then the 0x320 blocks of 0x200 bytes. The mirror of [`read_units`].
 #[port(0x46b119, abi = "", check = 0x3757_0459, clobbers = "eax, eflags")]
 pub fn write_units(ctx: &mut Ctx) {
-    ctx.with_stack(0xc, |ctx, esp| {
+    ctx.with_stack(0x1c, |ctx, esp| {
         let mut count: u32 = 0;
         for i in 0..UNIT_SLOTS {
             if crate::units::records::in_use(ctx, i as u16) != 0 {
@@ -428,7 +429,8 @@ mod tests {
         let mut ctx = b.ctx();
         let sp = ctx.sp();
         let inner = in_wrapper_frame(&mut ctx, &[0x11, 0x22], 0x458473, |ctx| ctx.sp());
-        assert_eq!(inner, sp - 12);
+        // The callee reserves the return address slot itself.
+        assert_eq!(inner, sp - 8);
         assert_eq!((ctx.rd32(sp - 4), ctx.rd32(sp - 8), ctx.rd32(sp - 12)), (0x11, 0x22, 0x458473));
         assert_eq!(ctx.sp(), sp);
     }

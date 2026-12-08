@@ -66,7 +66,7 @@ fn reset_crew(ctx: &mut Ctx, b: u32) {
 ///   crew fields are cleared ([`reset_crew`]) and, but for types 9 and 0xc, the disc it watched
 ///   is dropped; the clan slot is freed, the owner becomes 200 and the footprint is repainted.
 ///   The crew fields are cleared in the end in any case.
-#[port(0x422900, abi = "eax=id:u16, edx=limit:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x422900, frame = 0x30, abi = "eax=id:u16, edx=limit:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn step(ctx: &mut Ctx, id: u16, limit: u16) {
     let b = Building::at(id as u32).addr;
     let at = |o: u32| b.wrapping_add(o);

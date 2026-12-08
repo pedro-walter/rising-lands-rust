@@ -228,7 +228,8 @@ mod tests {
         ctx.wr32(KEY_SCAN, 0x3b);
         assert_eq!(read_key(&mut ctx, 0), 0x3b);
         // Records: the host writes none, so the record left on the stack is read.
-        let rec = ctx.sp() - 0x28;
+        // Below the return address of the direct call.
+        let rec = ctx.sp() - 4 - 0x28;
         ctx.wr16(rec, 1);
         ctx.wr32(rec + 4, 1);
         ctx.wr16(rec + 8, 3);
@@ -257,8 +258,9 @@ mod tests {
         ctx.wr32(CONIN, NONE);
         ctx.wr32(CONOUT, NONE);
         ctx.wr_bytes(CONIN_NAME, b"conin$\0conout$\0");
-        // `getch` reads with_stack(0x14), then `read_key` with_stack(0x28) below it.
-        let rec = ctx.sp() - 0x14 - 0x28;
+        // `getche` calls `getch` (each call reserves its return address), whose 0x14-byte frame
+        // holds the call of `read_key`, whose record is in its 0x28-byte frame.
+        let rec = ctx.sp() - 4 - 4 - 0x14 - 4 - 0x28;
         ctx.wr16(rec, 1);
         ctx.wr32(rec + 4, 1);
         ctx.wr16(rec + 8, 1);

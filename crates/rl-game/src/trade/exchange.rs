@@ -45,7 +45,7 @@ fn shortfall(quad: u32, have: u16) -> i32 {
 /// call in the first list, only the loop in the second), the given flags and counts of types 5
 /// and 7 are dropped when the AI wants more food or stone than it has, and then the stock it
 /// misses (metal, food, stone) is asked for, each capped at what `b` holds.
-#[port(0x460341, abi = "eax=a:u32, edx=b:u32", check = 0xe6b0_cca4, clobbers = "eax, edx, eflags")]
+#[port(0x460341, frame = 0x144, abi = "eax=a:u32, edx=b:u32", check = 0xe6b0_cca4, clobbers = "eax, edx, eflags")]
 pub fn ai_pick_items(ctx: &mut Ctx, a: u32, b: u32) {
     let mut left = rng::rand(ctx) % 3 + 1;
     let d1c = ai::d1c(ctx, a);
@@ -140,7 +140,7 @@ pub fn nth_unit_of_kind(ctx: &mut Ctx, clan: u16, kind: u16, n: u32) -> u32 {
 /// partner of `clan` (itself when its self-only flag is 1) must hold what it offers and the
 /// partner of that one what it asks for. The rest of EAX is the table offset of the last
 /// affordability check, as that call left it.
-#[port(0x464ba2, abi = "eax=clan:u8 -> eax", check = 0xae56_2cae, clobbers = "eflags")]
+#[port(0x464ba2, frame = 0x1c, abi = "eax=clan:u8 -> eax", check = 0xae56_2cae, clobbers = "eflags")]
 pub fn cannot_afford(ctx: &mut Ctx, clan: u8) -> u32 {
     let c = clan as u32;
     let p1 = if SELF_ONLY.get(ctx, c) == 1 { clan } else { PARTNER.get(ctx, c) };
@@ -208,7 +208,7 @@ pub fn take_units_a(ctx: &mut Ctx, clan: u8) {
 }
 
 /// Guest `0x4660bb`: [`take_units`] of `clan` into the second holding list ([`TAKEN_UNITS_B`]).
-#[port(0x4660bb, abi = "eax=clan:u8", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x4660bb, frame = 0x30, abi = "eax=clan:u8", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn take_units_b(ctx: &mut Ctx, clan: u8) {
     take_units(ctx, clan, TAKEN_UNITS_B);
 }

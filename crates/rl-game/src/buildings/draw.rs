@@ -62,34 +62,32 @@ pub fn draw_corners(ctx: &mut Ctx, id: u16, x: u32, y: u32, sprite: u32) {
     // Three saved registers, 0xc bytes of locals and the pushed x: the height at +4, the width
     // at +0xc.
     ctx.with_stack(0x1c, |ctx, esp| {
-        ctx.direct(|ctx| {
-            ctx.wr32(esp, x);
-            sprites::size(ctx, sprite, esp + 0xc, esp + 4);
-            let (x, y) = (x as u16, y as u16);
-            let tint = rec.owner(ctx);
-            let p = pulse(ctx);
-            let left = x.wrapping_add(p).wrapping_sub(0x14);
-            runs::draw_tinted(ctx, left, y.wrapping_add(p), 0x2a79, 1, tint);
-            let h = ctx.rd32(esp + 4) as u16;
-            let tint = rec.owner(ctx);
-            let p = pulse(ctx);
-            let left = x.wrapping_add(p).wrapping_sub(0x14);
-            runs::draw_tinted(ctx, left, h.wrapping_add(y).wrapping_sub(p), 0x2a78, 1, tint);
-            let w = ctx.rd32(esp + 0xc) as u16;
-            let tint = rec.owner(ctx);
-            let x14 = (x as u32).wrapping_add(0x14);
-            ctx.wr32(esp + 8, x14);
-            let p = pulse(ctx);
-            let right = (x14 as u16).wrapping_add(w).wrapping_sub(0x11).wrapping_sub(p);
-            runs::draw_tinted(ctx, right, y.wrapping_add(p), 0x2a7a, 1, tint);
-            let h = ctx.rd32(esp + 4) as u16;
-            let x14 = ctx.rd32(esp + 8) as u16;
-            let tint = rec.owner(ctx);
-            let p = pulse(ctx);
-            let w = ctx.rd32(esp + 0xc) as u16;
-            let right = x14.wrapping_add(w).wrapping_sub(0x11).wrapping_sub(p);
-            runs::draw_tinted(ctx, right, h.wrapping_add(y).wrapping_sub(p), 0x2a77, 1, tint);
-        })
+        ctx.wr32(esp, x);
+        sprites::size(ctx, sprite, esp + 0xc, esp + 4);
+        let (x, y) = (x as u16, y as u16);
+        let tint = rec.owner(ctx);
+        let p = pulse(ctx);
+        let left = x.wrapping_add(p).wrapping_sub(0x14);
+        runs::draw_tinted(ctx, left, y.wrapping_add(p), 0x2a79, 1, tint);
+        let h = ctx.rd32(esp + 4) as u16;
+        let tint = rec.owner(ctx);
+        let p = pulse(ctx);
+        let left = x.wrapping_add(p).wrapping_sub(0x14);
+        runs::draw_tinted(ctx, left, h.wrapping_add(y).wrapping_sub(p), 0x2a78, 1, tint);
+        let w = ctx.rd32(esp + 0xc) as u16;
+        let tint = rec.owner(ctx);
+        let x14 = (x as u32).wrapping_add(0x14);
+        ctx.wr32(esp + 8, x14);
+        let p = pulse(ctx);
+        let right = (x14 as u16).wrapping_add(w).wrapping_sub(0x11).wrapping_sub(p);
+        runs::draw_tinted(ctx, right, y.wrapping_add(p), 0x2a7a, 1, tint);
+        let h = ctx.rd32(esp + 4) as u16;
+        let x14 = ctx.rd32(esp + 8) as u16;
+        let tint = rec.owner(ctx);
+        let p = pulse(ctx);
+        let w = ctx.rd32(esp + 0xc) as u16;
+        let right = x14.wrapping_add(w).wrapping_sub(0x11).wrapping_sub(p);
+        runs::draw_tinted(ctx, right, h.wrapping_add(y).wrapping_sub(p), 0x2a77, 1, tint);
     })
 }
 
@@ -128,53 +126,51 @@ pub fn draw_work_frames(
     // Three saved registers and 0x10 bytes of locals: y at +0, x at +4, the first run's base at
     // +8 and the set at +0xc.
     ctx.with_stack(0x1c, |ctx, esp| {
-        ctx.direct(|ctx| {
-            ctx.wr8(esp + 0xc, set);
-            ctx.wr32(esp + 4, x);
-            ctx.wr32(esp, y);
-            let bases = match set {
-                0xb => Some((0x109a, 0x1062)),
-                0xc => Some((0x1272, 0x1212)),
-                0xd => Some((0x1112, 0x10d2)),
-                0xe => Some((0x1302, 0x12d2)),
-                0xf => Some((0x11b2, 0x1152)),
-                _ => None,
-            };
-            let mut second = edi as u16;
-            if let Some((a, b)) = bases {
-                let mut step = step;
-                if rec.field_7e(ctx) > 1 && bump != 0 {
-                    step = step.wrapping_add(1);
-                }
-                let s = step as u32 * 4;
-                ctx.wr32(esp + 8, s + a);
-                second = (s + b) as u16;
+        ctx.wr8(esp + 0xc, set);
+        ctx.wr32(esp + 4, x);
+        ctx.wr32(esp, y);
+        let bases = match set {
+            0xb => Some((0x109a, 0x1062)),
+            0xc => Some((0x1272, 0x1212)),
+            0xd => Some((0x1112, 0x10d2)),
+            0xe => Some((0x1302, 0x12d2)),
+            0xf => Some((0x11b2, 0x1152)),
+            _ => None,
+        };
+        let mut second = edi as u16;
+        if let Some((a, b)) = bases {
+            let mut step = step;
+            if rec.field_7e(ctx) > 1 && bump != 0 {
+                step = step.wrapping_add(1);
             }
-            let at = |ctx: &Ctx| {
-                let px = (x as u16).wrapping_add(rec.field_80(ctx));
-                let py = (y as u16).wrapping_add(rec.field_82(ctx));
-                (px, py)
-            };
-            let first = ctx.rd16(esp + 8).wrapping_add(phase(ctx));
+            let s = step as u32 * 4;
+            ctx.wr32(esp + 8, s + a);
+            second = (s + b) as u16;
+        }
+        let at = |ctx: &Ctx| {
+            let px = (x as u16).wrapping_add(rec.field_80(ctx));
+            let py = (y as u16).wrapping_add(rec.field_82(ctx));
+            (px, py)
+        };
+        let first = ctx.rd16(esp + 8).wrapping_add(phase(ctx));
+        let (px, py) = at(ctx);
+        runs::shade_a(ctx, px, py, first, 1);
+        let idx = second.wrapping_add(phase(ctx));
+        let (px, py) = at(ctx);
+        runs::draw_tinted(ctx, px, py, idx, 1, tint);
+        if set == 0xc {
             let (px, py) = at(ctx);
-            runs::shade_a(ctx, px, py, first, 1);
+            runs::draw_tinted(ctx, px, py, 0x1245, 1, tint);
+        }
+        if set == 0xf {
+            let (px, py) = at(ctx);
+            runs::draw_tinted(ctx, px, py, 0x1189, 1, tint);
+        }
+        if shade != 0 {
             let idx = second.wrapping_add(phase(ctx));
             let (px, py) = at(ctx);
-            runs::draw_tinted(ctx, px, py, idx, 1, tint);
-            if set == 0xc {
-                let (px, py) = at(ctx);
-                runs::draw_tinted(ctx, px, py, 0x1245, 1, tint);
-            }
-            if set == 0xf {
-                let (px, py) = at(ctx);
-                runs::draw_tinted(ctx, px, py, 0x1189, 1, tint);
-            }
-            if shade != 0 {
-                let idx = second.wrapping_add(phase(ctx));
-                let (px, py) = at(ctx);
-                runs::shade_d(ctx, px, py, idx, 1);
-            }
-        })
+            runs::shade_d(ctx, px, py, idx, 1);
+        }
     })
 }
 
@@ -197,6 +193,7 @@ fn hidden_rows(level: i32, y: u16) -> i32 {
 /// error, as in the original.
 #[port(
     0x402ee9,
+    frame = 0x28,
     abi = "eax=x:u16, edx=y:u16, ebx=phase:u32, ecx=id:u16",
     check = 0x9c16_d749,
     clobbers = "eax, edx, ebx, ecx, eflags"
@@ -268,14 +265,14 @@ pub fn draw_tile_work(ctx: &mut Ctx, x: u32, y: u32, tile: u16) {
     }
     // Four saved registers and 8 bytes of locals: the building at +0, a view edge at +4.
     ctx.with_stack(0x18, |ctx, esp| {
-        let found = ctx.direct(|ctx| buildings::find_at_tile(ctx, tile));
+        let found = buildings::find_at_tile(ctx, tile);
         ctx.wr32(esp, found);
         let id = found as u16;
         if id == 0xffff {
             return;
         }
         let rec = Building::at(id as u32);
-        if rec.kind(ctx) != 5 || ctx.direct(|ctx| buildings::charged_at_7(ctx, id)) as u8 == 0 {
+        if rec.kind(ctx) != 5 || buildings::charged_at_7(ctx, id) as u8 == 0 {
             return;
         }
         let left = (x as u16).wrapping_sub(0x41);
@@ -289,7 +286,7 @@ pub fn draw_tile_work(ctx: &mut Ctx, x: u32, y: u32, tile: u16) {
             let high = (level as i32 as u32) & 0xffff_0000;
             let e = ((high | VIEW_H.get(ctx) as u32) << 5) & 0xffff_0000;
             ctx.wr32(esp + 4, (e | VIEW_W.get(ctx) as u32) << 5);
-            ctx.direct(|ctx| map::set_view(ctx, left, top, right, bottom));
+            map::set_view(ctx, left, top, right, bottom);
         }
         let (dx, dy) = match rec.tag(ctx).wrapping_sub(0xb) {
             0 => (0x2e, 0x20),
@@ -307,14 +304,12 @@ pub fn draw_tile_work(ctx: &mut Ctx, x: u32, y: u32, tile: u16) {
         let sy = py as u16 as i16 as i32 as u32;
         // For a tag outside 0xb-0xf the callee reads its frame: keep it where the original's is,
         // below the pushed arguments and the return address.
-        ctx.with_stack(0x14, |ctx, ret| {
-            for (k, v) in [0x4029a4, id as u32, 0, 1, tint as u32].into_iter().enumerate() {
-                ctx.wr32(ret + k as u32 * 4, v);
-            }
+        {
+            ctx.call_residue(4, 0x4029a4);
             draw_work_frames(ctx, set, sx, sy, 5, py, id, 0, 1, tint);
-        });
+        };
         if rec.field_7e(ctx) == 0 {
-            ctx.direct(|ctx| map::restore_view(ctx));
+            map::restore_view(ctx);
         }
     })
 }
@@ -337,7 +332,7 @@ pub fn draw_charged_work(ctx: &mut Ctx, x: u32, y: u32, ebx: u32, edi: u32) {
     // at +8, the step at +0xc.
     ctx.with_stack(0x1c, |ctx, esp| {
         ctx.wr32(esp, ebx);
-        if ctx.direct(|ctx| buildings::charged_at_7(ctx, id)) as u8 == 0 && rec.field_7e(ctx) == 0 {
+        if buildings::charged_at_7(ctx, id) as u8 == 0 && rec.field_7e(ctx) == 0 {
             return;
         }
         let left = (x as u16).wrapping_sub(0x3d);
@@ -365,19 +360,17 @@ pub fn draw_charged_work(ctx: &mut Ctx, x: u32, y: u32, ebx: u32, edi: u32) {
         }
         let (right, bottom) = view_edges(ctx);
         let left = ctx.rd16(esp + 4);
-        ctx.direct(|ctx| map::set_view(ctx, left, top, right, bottom));
+        map::set_view(ctx, left, top, right, bottom);
         let tint = rec.owner(ctx);
         let px = ctx.rd16(esp + 8) as i16 as i32 as u32;
         let set = rec.tag(ctx);
         let y = py as u16 as i16 as i32 as u32;
         // As in [`draw_tile_work`], the callee's frame goes below its arguments.
-        ctx.with_stack(0x14, |ctx, ret| {
-            for (k, v) in [0x402b0f, id as u32, 0, 0, tint as u32].into_iter().enumerate() {
-                ctx.wr32(ret + k as u32 * 4, v);
-            }
+        {
+            ctx.call_residue(4, 0x402b0f);
             draw_work_frames(ctx, set, px, y, step, py, id, 0, 0, tint);
-        });
-        ctx.direct(|ctx| map::restore_view(ctx));
+        };
+        map::restore_view(ctx);
     })
 }
 
@@ -441,10 +434,11 @@ mod tests {
         Building::at(0).set_kind(&mut ctx, 9);
         LOOP_FLAGS.set(&mut ctx, 0xa);
         draw_corners(&mut ctx, 0, 100, 50, 0x1234);
-        let sp = ctx.sp();
+        // The frame's base, below the return address the direct call reserves.
+        let base = ctx.sp() - 4 - 0x1c;
         // x at the frame's base, x + 0x14 below the width.
-        assert_eq!(ctx.rd32(sp - 0x1c), 100);
-        assert_eq!(ctx.rd32(sp - 0x1c + 8), 0x78);
+        assert_eq!(ctx.rd32(base), 100);
+        assert_eq!(ctx.rd32(base + 8), 0x78);
         // Pulse 2: the left marks at x - 0x12, the right ones at x + w + 1.
         assert_eq!(pixel(&ctx, 82, 52), 0x79);
         assert_eq!(pixel(&ctx, 82, 78), 0x78);
@@ -463,7 +457,8 @@ mod tests {
         setup(&mut ctx, &[]);
         let rec = Building::at(0);
         rec.set_field_7e(&mut ctx, 2);
-        let base = ctx.sp() - 0x1c;
+        // Below the four stack arguments and the return address of the direct call.
+        let base = ctx.sp() - 0x14 - 0x1c;
         for (set, first) in [(0xb, 0x109a), (0xc, 0x1272), (0xd, 0x1112), (0xe, 0x1302), (0xf, 0x11b2)] {
             draw_work_frames(&mut ctx, set, 10, 20, 1, 0, 0, 1, 1, 0);
             assert_eq!(ctx.rd32(base + 8), first + 8);
@@ -577,7 +572,7 @@ mod tests {
         rec.set_field_7e(&mut ctx, 1);
         draw_charged_work(&mut ctx, 300, 100, 0, 0);
         assert_eq!(pixel(&ctx, 300 - 0x4c + 0x20, 100 + 0x40 - 0xe), 0x6a);
-        assert_eq!(ctx.rd32(ctx.sp() - 0x1c + 0xc) as u8, 2);
+        assert_eq!(ctx.rd32(ctx.sp() - 4 - 0x1c + 0xc) as u8, 2);
         // The other tags place the frames elsewhere; an unknown one reads the stack and EDI.
         for tag in [0xc, 0xd, 0xe, 0xf, 0x20] {
             rec.set_tag(&mut ctx, tag);

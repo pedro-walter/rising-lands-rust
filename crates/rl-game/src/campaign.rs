@@ -108,9 +108,10 @@ pub fn free_objective_gfx(ctx: &mut Ctx) {
 #[port(0x46bc36, abi = "eax=dest:u32", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
 pub fn new_save_name(ctx: &mut Ctx, dest: u32) {
     use crate::crt::string::{atoi, strncmp};
-    ctx.with_stack(0x120, |ctx, name| {
+    // The frame: 0x13c bytes; the table lookup runs with the mission already pushed.
+    ctx.with_stack(0x13c, |ctx, name| {
         let suffix = name + 0x100;
-        let table = crate::misc::util::dword_table_get(ctx, 0x73);
+        let table = ctx.with_stack(4, |ctx, _| crate::misc::util::dword_table_get(ctx, 0x73));
         let mission = CAMPAIGN_MISSION.get(ctx) as u32;
         ctx.call(0x48cfbb, crate::port::Regs::default(), &[name, 0x494b17, table, mission]);
         let mut len = 0;

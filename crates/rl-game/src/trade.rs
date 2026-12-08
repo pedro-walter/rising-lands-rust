@@ -224,7 +224,7 @@ pub fn take_wanted(ctx: &mut Ctx, clan: u8, n: u8) {
 /// `b` (and a human-controlled `a` pays it with [`storage::spend`] first); the stock `b` offers
 /// to `a` (the want list of `a`) goes to `a` (a human-controlled `b` pays it). Amounts and theft
 /// floors both rise, with 16-bit wrap.
-#[port(0x4663eb, abi = "eax=a:u8, edx=b:u8", check = 0x4b6d_8571, clobbers = "eax, edx, eflags")]
+#[port(0x4663eb, frame = 0x20, abi = "eax=a:u8, edx=b:u8", check = 0x4b6d_8571, clobbers = "eax, edx, eflags")]
 pub fn settle(ctx: &mut Ctx, a: u8, b: u8) {
     for kind in 0..STOCK_KINDS as u8 {
         let offer_at = OFFER_STOCK + stock_row(a) + kind as u32 * 2;
@@ -281,7 +281,7 @@ fn list_value(ctx: &Ctx, clan: u8, units: u32, stocks: u32) -> i32 {
 /// scaled by the partner's attitude to the clan.
 ///
 /// A scale of zero is a divide error in the original; here it panics.
-#[port(0x466bac, abi = "eax=clan:u8", check = 0x5e9a_fbe3, clobbers = "eax, eflags")]
+#[port(0x466bac, frame = 0x18, abi = "eax=clan:u8", check = 0x5e9a_fbe3, clobbers = "eax, eflags")]
 pub fn value(ctx: &mut Ctx, clan: u8) {
     let offer = list_value(ctx, clan, OFFER_UNITS, OFFER_STOCK);
     let want = list_value(ctx, clan, WANT_UNITS, WANT_STOCK);
@@ -348,7 +348,7 @@ pub fn add_slot(ctx: &mut Ctx, clan: u8, value: u16) -> u8 {
 const TRADE_PARTNER: u32 = 0x496f8c;
 
 /// Guest `0x4663d6`: resets the barter slots of clan `a` and its partner in [`TRADE_PARTNER`].
-#[port(0x4663d6, abi = "eax=a:u8", check = 0x2f00_ca08, clobbers = "eax, eflags")]
+#[port(0x4663d6, frame = 0x4, abi = "eax=a:u8", check = 0x2f00_ca08, clobbers = "eax, eflags")]
 pub fn reset_partner(ctx: &mut Ctx, a: u8) {
     let b = ctx.rd8(TRADE_PARTNER + a as u32);
     reset_pair(ctx, a, b);
@@ -369,7 +369,7 @@ fn slot_building(ctx: &mut Ctx, clan: u32, i: u32) -> u16 {
 /// the first unit of type 9 met over all the buildings is kept, and for any other the list's
 /// second entry is removed and that unit's state set to 0 (as in the original, the entry
 /// checked is not the one removed, and the member count is not updated).
-#[port(0x4610a4, abi = "eax=clan:u32", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x4610a4, frame = 0x20, abi = "eax=clan:u32", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn release_slot_members(ctx: &mut Ctx, clan: u32) {
     if players::controller(ctx, clan as u8) != CONTROLLER_AI {
         return;
@@ -431,7 +431,7 @@ pub fn find_slot_member(ctx: &mut Ctx, clan: u8, kind: u8, out: u32) -> u32 {
 /// Guest `0x46153a`: removes unit `unit` (kind 1 entries) from the member lists of the slot
 /// buildings of the owner of building `id`. The scan goes on after a removal without stepping
 /// back, so the entry moved into its place is skipped, as in the original.
-#[port(0x46153a, abi = "eax=id:u16, edx=unit:u16", check = 0xab50_077d, clobbers = "eax, edx, eflags")]
+#[port(0x46153a, frame = 0x1c, abi = "eax=id:u16, edx=unit:u16", check = 0xab50_077d, clobbers = "eax, edx, eflags")]
 pub fn remove_from_slots(ctx: &mut Ctx, id: u16, unit: u16) {
     for i in 0..SLOT_COUNT {
         let owner = buildings::owner(ctx, id).0 as u8;
@@ -562,7 +562,7 @@ pub fn save_state(ctx: &mut Ctx) {
 /// compared ([`value`]); when that word reaches 0x11 the trade is dropped ([`reset_pair`], message
 /// 0x259) if the ratio is under 100 percent, else both clans' state bytes become 4 (message
 /// 0x25a); the message is pushed with kind 0x21.
-#[port(0x466dd1, abi = "eax=clan:u8", check = 0xfb2a_ab5c, clobbers = "eax, eflags")]
+#[port(0x466dd1, frame = 0x10, abi = "eax=clan:u8", check = 0xfb2a_ab5c, clobbers = "eax, eflags")]
 pub fn countdown(ctx: &mut Ctx, clan: u8) {
     let c = if SELF_ONLY.get(ctx, clan as u32) == 1 { clan } else { PARTNER.get(ctx, clan as u32) };
     if FLAG_4E2E7C.get(ctx, c as u32) != 3 {

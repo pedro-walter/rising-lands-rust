@@ -115,6 +115,7 @@ fn reload_less(ctx: &Ctx, kind: u32, value: u16) -> u16 {
 /// Field numbers above 12 do nothing.
 #[port(
     0x428878,
+    frame = 0x14,
     abi = "eax=clan:u8, edx=field:u8, ebx=idx:u8, ecx=value:u16",
     check = 0xc2cf_cbc9,
     clobbers = "eax, edx, ebx, ecx, eflags"

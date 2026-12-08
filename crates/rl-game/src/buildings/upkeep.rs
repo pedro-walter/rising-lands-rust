@@ -99,7 +99,7 @@ pub fn pay_food_for_unit(ctx: &mut Ctx, id: u16, slot: u16) {
 /// (type 3) of clan 0 to 3 whose clan has storages gets its clan's fill level refreshed
 /// ([`refresh_fill`]); then the group list of the building's owner and type is rebuilt
 /// ([`roster::rebuild_group_list`], which ignores owners above 3).
-#[port(0x41cde0, abi = "", check = 0x1862_8ddb, clobbers = "eax, eflags")]
+#[port(0x41cde0, frame = 0x24, abi = "", check = 0x1862_8ddb, clobbers = "eax, eflags")]
 pub fn refresh_all(ctx: &mut Ctx) {
     for id in 0..1000u32 {
         let b = Building::at(id);
@@ -146,7 +146,7 @@ pub fn start_section(ctx: &mut Ctx, clan: u8, section: u8) {
 /// 6 the learning time of section `k`; for type 0xe the stat word 4 of the unit at +0x88; for
 /// type 0x12 the latter when its queue byte (+0x7a) is set, else the former. Other types and id
 /// 0xffff give 0. A zero length is a divide error in the original; here it panics.
-#[port(0x423f9d, abi = "eax=id:u16, edx=k:u8 -> eax", check = 0xbe92_a6ec, clobbers = "edx, eflags")]
+#[port(0x423f9d, frame = 0x8, abi = "eax=id:u16, edx=k:u8 -> eax", check = 0xbe92_a6ec, clobbers = "edx, eflags")]
 pub fn progress_steps(ctx: &mut Ctx, id: u16, k: u8) -> u32 {
     if id == 0xffff {
         return 0;
@@ -178,7 +178,7 @@ pub fn progress_steps(ctx: &mut Ctx, id: u16, k: u8) -> u32 {
 /// [`TICK_COUNTER`], `v` being byte 9 of entry 4 of the unit's clan table
 /// ([`crate::clan_tables::entry_field`]), or every 0x3c ticks when `v` is 0. A `v` above 600
 /// divides by zero, as in the original. Returns 0xffff.
-#[port(0x4249de, abi = "eax=id:u16 -> eax", check = 0x0462_6e5f, clobbers = "eflags")]
+#[port(0x4249de, frame = 0x20, abi = "eax=id:u16 -> eax", check = 0x0462_6e5f, clobbers = "eflags")]
 pub fn tend_type_4_units(ctx: &mut Ctx, id: u16) -> u32 {
     let tile = Building::at(id as u32).tile(ctx);
     let (bx, by) = (tile % 0x100, tile / 0x100);

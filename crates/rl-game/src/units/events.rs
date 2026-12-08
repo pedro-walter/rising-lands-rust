@@ -36,6 +36,7 @@ fn start_unit_sound(ctx: &mut Ctx, code: u32, u: u32, ecx: u32, volume: u32, wor
 /// distance to the view (0x100 for a code of 0x10).
 #[port(
     0x440d5e,
+    frame = 0xc,
     abi = "eax=slot:u16, edx=code:u16, ebx=flag:u32",
     check = 0x4472_6fcb,
     clobbers = "eax, edx, ebx, eflags"
@@ -47,7 +48,7 @@ pub fn sound_for_unit(ctx: &mut Ctx, slot: u16, code: u16, flag: u32) {
     if tiles::plane_low5_clear(ctx, tile, plane) & 0xff == 0 {
         return;
     }
-    let mut volume = ctx.with_stack(0x10, |ctx, _| view_loudness(ctx, slot));
+    let mut volume = view_loudness(ctx, slot);
     if code == 0x10 {
         volume = 0x100;
     }
@@ -101,7 +102,7 @@ fn rescan_and_paint(ctx: &mut Ctx, u: u32, tile: u16, words: u32) {
 )]
 pub fn group_action(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) {
     // Four saved registers and 0x20 bytes of locals.
-    ctx.with_stack(0x30, |ctx, _| {
+    ctx.with_stack(0x2c, |ctx, _| {
         let u = rec(ctx, slot);
         let list = u.wrapping_add(0xa);
         let tile0 = ctx.rd16(u.wrapping_add(8));
@@ -166,14 +167,14 @@ pub fn group_action(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) {
                 if ctx.rd8(u) == plane {
                     let t = ctx.rd16(cu.wrapping_add(8)) as u32;
                     if tiles::plane_low5_clear(ctx, t, plane) & 0xff != 0 {
-                        let volume = ctx.with_stack(4, |ctx, _| view_loudness(ctx, slot));
+                        let volume = view_loudness(ctx, slot);
                         ctx.wr8(cu.wrapping_add(0xf9), 0);
                         start_unit_sound(ctx, 0x2600, cu, 0, volume, 1);
                     }
                 }
-                ctx.with_stack(4, |ctx, _| reset_to_state_2(ctx, slot));
-                ctx.with_stack(4, |ctx, _| lists::leave(ctx, slot));
-                ctx.with_stack(4, |ctx, _| remove_from_map(ctx, slot));
+                reset_to_state_2(ctx, slot);
+                lists::leave(ctx, slot);
+                remove_from_map(ctx, slot);
                 ctx.wr8(u, 0xc8);
                 let off = (slot as u32).wrapping_mul(Unit::STRIDE);
                 let units = UNITS_PTR.get(ctx);
@@ -232,13 +233,13 @@ pub fn join_leader(ctx: &mut Ctx, a: u16, b: u16) -> u32 {
             if plane == ctx.rd8(ua) {
                 let t = ctx.rd16(ua.wrapping_add(8)) as u32;
                 if tiles::plane_low5_clear(ctx, t, plane) & 0xff != 0 {
-                    let volume = ctx.with_stack(4, |ctx, _| view_loudness(ctx, a));
+                    let volume = view_loudness(ctx, a);
                     ctx.wr8(ua.wrapping_add(0xf9), 0);
                     start_unit_sound(ctx, 0x2700, ua, 0, volume, 1);
                 }
             }
             let kind = ctx.rd8(ua.wrapping_add(1));
-            let code = ctx.with_stack(4, |ctx, _| kind_code(ctx, kind));
+            let code = kind_code(ctx, kind);
             let owner = ctx.rd8(ua);
             let field = clan_tables::entry_field(ctx, owner, 1, kind, code);
             ctx.wr16(ua.wrapping_add(0xc), code.wrapping_add(field) as u16);
@@ -262,7 +263,7 @@ pub fn join_leader(ctx: &mut Ctx, a: u16, b: u16) -> u32 {
 /// A unit that reaches the bottom with both quiet sets the flag, clears +0xa4 and, for the clan
 /// being played with a visible tile and no channel, plays the sound 8; one that reaches 0x32
 /// clears the flag.
-#[port(0x447b2f, abi = "eax=slot:u16", check = 0x5525_3b4e, clobbers = "eax, eflags")]
+#[port(0x447b2f, frame = 0x10, abi = "eax=slot:u16", check = 0x5525_3b4e, clobbers = "eax, eflags")]
 pub fn drift_mood(ctx: &mut Ctx, slot: u16) {
     let b = rec(ctx, slot);
     let at = |o: u32| b.wrapping_add(o);
@@ -317,8 +318,7 @@ pub fn drift_mood(ctx: &mut Ctx, slot: u16) {
         let plane = LIST_OWNER.get(ctx);
         let t = ctx.rd16(at(8)) as u32;
         if tiles::plane_low5_clear(ctx, t, plane) & 0xff != 0 {
-            // Four saved registers and the return address of the call.
-            let volume = ctx.with_stack(0x14, |ctx, _| view_loudness(ctx, slot));
+            let volume = view_loudness(ctx, slot);
             ctx.wr8(at(0xf9), 0);
             start_unit_sound(ctx, 0x800, b, 0, volume, 5);
         }

@@ -183,6 +183,7 @@ fn draw_runs(ctx: &mut Ctx, x: u16, y: u16, index: u16, lim: Limits, mode: Mode)
 /// clipped to the view rectangle (`clip` nonzero) or to the screen ([`VIEW_LIMITS`]).
 #[port(
     0x45b4fd,
+    frame = 0x2c,
     abi = "eax=x:u16, edx=y:u16, ebx=index:u16, ecx=clip:u8, stack0=colour:u8",
     check = 0x5117_f438,
     clobbers = "eax, edx, ebx, ecx, eflags"
@@ -196,6 +197,7 @@ pub fn draw_filled(ctx: &mut Ctx, x: u16, y: u16, index: u16, clip: u8, colour: 
 /// the colour table [`REMAP_A`], clipped like [`draw_filled`].
 #[port(
     0x45b796,
+    frame = 0x30,
     abi = "eax=x:u16, edx=y:u16, ebx=index:u16, ecx=clip:u8",
     check = 0x0d9f_df44,
     clobbers = "eax, edx, ebx, ecx, eflags"
@@ -208,6 +210,7 @@ pub fn shade_a(ctx: &mut Ctx, x: u16, y: u16, index: u16, clip: u8) {
 /// Guest `0x45ba23`: [`shade_a`] through the colour table [`REMAP_B`].
 #[port(
     0x45ba23,
+    frame = 0x30,
     abi = "eax=x:u16, edx=y:u16, ebx=index:u16, ecx=clip:u8",
     check = 0x0d9f_df44,
     clobbers = "eax, edx, ebx, ecx, eflags"
@@ -220,6 +223,7 @@ pub fn shade_b(ctx: &mut Ctx, x: u16, y: u16, index: u16, clip: u8) {
 /// Guest `0x45bcb0`: [`shade_a`] through the colour table [`REMAP_D`].
 #[port(
     0x45bcb0,
+    frame = 0x30,
     abi = "eax=x:u16, edx=y:u16, ebx=index:u16, ecx=clip:u8",
     check = 0x0d9f_df44,
     clobbers = "eax, edx, ebx, ecx, eflags"
@@ -233,6 +237,7 @@ pub fn shade_d(ctx: &mut Ctx, x: u16, y: u16, index: u16, clip: u8) {
 /// the 800 by 600 screen whatever [`VIEW_LIMITS`] says.
 #[port(
     0x45bf3d,
+    frame = 0x30,
     abi = "eax=x:u16, edx=y:u16, ebx=index:u16, ecx=clip:u8",
     check = 0x0d9f_df44,
     clobbers = "eax, edx, ebx, ecx, eflags"
@@ -247,6 +252,7 @@ pub fn shade_c(ctx: &mut Ctx, x: u16, y: u16, index: u16, clip: u8) {
 /// which the callers may read (see [`draw_runs`]).
 #[port(
     0x45c455,
+    frame = 0x30,
     abi = "eax=x:u16, edx=y:u16, ebx=index:u16, ecx=clip:u8, stack0=table:u8 -> ecx",
     check = 0x0d9f_df44,
     clobbers = "eax, edx, ebx, eflags"

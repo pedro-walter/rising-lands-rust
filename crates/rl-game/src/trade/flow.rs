@@ -105,7 +105,13 @@ fn take_offers_in(ctx: &mut Ctx, out: u32, a: u8, b: u8) {
 /// added only while the side holds fewer than 8 units in all (a byte sum). A stock kind is
 /// added without a check when the clan (or its partner, on the want side) is human, else only
 /// while a fifth of what the stock holds exceeds the amount already on the side.
-#[port(0x46249d, abi = "eax=a:u8, edx=mode:u8, ebx=item:u8", check = 0xec9e_e608, clobbers = "eax, edx, ebx, eflags")]
+#[port(
+    0x46249d,
+    frame = 0x34,
+    abi = "eax=a:u8, edx=mode:u8, ebx=item:u8",
+    check = 0xec9e_e608,
+    clobbers = "eax, edx, ebx, eflags"
+)]
 pub fn pick_add(ctx: &mut Ctx, a: u8, mode: u8, item: u8) {
     let (a32, i32_) = (a as u32, item as u32);
     let side = SIDE.get(ctx, a32);
@@ -178,7 +184,7 @@ fn set_pick(ctx: &mut Ctx, side: u8, item: u8, kind: u8) {
 /// but 25 that is outside classes 0x10 to 0x18 and has the pair flag with `a` gets a flag and a
 /// count of 1. Then the given stock words are set: all 1 when [`SELF_ONLY`] is 0 or `a` is
 /// human, else each is 1 when the clan's own figure (`ai::quad_into`) does not exceed its stock.
-#[port(0x462f88, abi = "eax=a:u8", check = 0x7063_1863, clobbers = "eax, eflags")]
+#[port(0x462f88, frame = 0x8c, abi = "eax=a:u8", check = 0x7063_1863, clobbers = "eax, eflags")]
 pub fn reset_given(ctx: &mut Ctx, a: u8) {
     let a32 = a as u32;
     for i in 0..0x1au32 {
@@ -269,7 +275,7 @@ fn click_items(ctx: &mut Ctx, a: u8, owner: u8, y_add: u8, first: impl Fn(&mut C
 /// Guest `0x46348e`: the clicks on the row of clan `a`'s own given items (rows start `y_add`
 /// below the rectangle) and on its stock row: a click on item `i` (30 pixels wide, after the
 /// third box) that [`can_add`] allows calls set_record 0x1a, one on the stock row calls 0x1b.
-#[port(0x46348e, abi = "eax=a:u8, edx=y_add:u8", check = 0x6659_fcac, clobbers = "eax, edx, eflags")]
+#[port(0x46348e, frame = 0x34, abi = "eax=a:u8, edx=y_add:u8", check = 0x6659_fcac, clobbers = "eax, edx, eflags")]
 pub fn click_own(ctx: &mut Ctx, a: u8, y_add: u8) {
     click_items(ctx, a, a, y_add, |c| FIRST_SHOWN_OWN.get(c));
     let rx = RECT_X.get(ctx) as i32;

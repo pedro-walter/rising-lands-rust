@@ -37,7 +37,7 @@ pub(crate) fn place(ctx: &mut Ctx, slot: u16) {
 /// set, the selection is dropped when it is the selected unit, the byte at +0x88 cleared, a
 /// unit in a state other than 0 and 4 is put in state 7 (idle), the target words (+0xb8, +0xc0)
 /// and the bytes at +0x86 and +0x87 are cleared, and the unit is placed on the map ([`place`]).
-#[port(0x445fbc, abi = "eax=slot:u16, edx=tile:u16", check = 0x0a5b_2a66, clobbers = "eax, edx, eflags")]
+#[port(0x445fbc, frame = 0x18, abi = "eax=slot:u16, edx=tile:u16", check = 0x0a5b_2a66, clobbers = "eax, edx, eflags")]
 pub fn teleport(ctx: &mut Ctx, slot: u16, tile: u16) {
     let r = rec(ctx, slot);
     ctx.wr16(r + 0x7e, tile);
@@ -58,7 +58,7 @@ pub fn teleport(ctx: &mut Ctx, slot: u16, tile: u16) {
 }
 
 /// Guest `0x456fa6`: places unit `slot` on the map at its tile ([`place`]).
-#[port(0x456fa6, abi = "eax=slot:u16", check = 0x4147_d7d7, clobbers = "eax, eflags")]
+#[port(0x456fa6, frame = 0x14, abi = "eax=slot:u16", check = 0x4147_d7d7, clobbers = "eax, eflags")]
 pub fn place_on_map(ctx: &mut Ctx, slot: u16) {
     place(ctx, slot);
 }
@@ -67,7 +67,7 @@ pub fn place_on_map(ctx: &mut Ctx, slot: u16) {
 /// and its second tile (+0x7c, when different) vacated, the byte at +0x72 cleared, its tile
 /// painted on the mini-map (mode 5) and, but for owners 200 and 4, the fog watchers of its disc
 /// taken away.
-#[port(0x457058, abi = "eax=slot:u16", check = 0x4284_95e0, clobbers = "eax, eflags")]
+#[port(0x457058, frame = 0x10, abi = "eax=slot:u16", check = 0x4284_95e0, clobbers = "eax, eflags")]
 pub fn remove_from_map(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
     let tile = ctx.rd16(r + 8);

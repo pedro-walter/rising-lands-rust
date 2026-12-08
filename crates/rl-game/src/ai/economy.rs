@@ -44,7 +44,7 @@ fn is_ai(ctx: &Ctx, clan: u32) -> bool {
 /// cleared first) and in total ([`AiClan::d6c`]), registers each type 3 building as a slot
 /// ([`zones::add_slot`]), then takes two squads (kinds 10 and 11) and moves the units of its
 /// first squad of kind 9 that are in state 14 or 7 into them. Returns 0.
-#[port(0x484310, abi = "-> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
+#[port(0x484310, frame = 0x24, abi = "-> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn scan_buildings(ctx: &mut Ctx) -> u32 {
     for clan in 0..4u32 {
         if !is_ai(ctx, clan) {
@@ -113,7 +113,7 @@ pub fn scan_buildings(ctx: &mut Ctx) -> u32 {
 /// task of kind 1 (key: the type) for each type of the clan's build template (its phase) that is
 /// wanted at that level, that the clan has fewer of than the level, and that it may build.
 /// The first task of kind 1 queued ends the function. Returns 0.
-#[port(0x48453c, abi = "eax=clan:u32 -> eax", check = 0x1f99_ed1f, clobbers = "eflags")]
+#[port(0x48453c, frame = 0x28, abi = "eax=clan:u32 -> eax", check = 0x1f99_ed1f, clobbers = "eflags")]
 #[allow(clippy::manual_is_multiple_of)] // a zero period faults in the original; `%` panics
 pub fn queue_builds(ctx: &mut Ctx, clan: u32) -> u32 {
     let rec = AiClan::at(clan).addr;
@@ -164,6 +164,7 @@ pub fn queue_builds(ctx: &mut Ctx, clan: u32) -> u32 {
 /// has its flag byte set to 0xff.
 #[port(
     0x48499d,
+    frame = 0x20,
     abi = "eax=rec:u32, edx=mode:u32, ebx=key:u32",
     check = 0x3b63_a662,
     clobbers = "eax, edx, ebx, eflags"
@@ -209,15 +210,19 @@ pub fn reclaim_tasks(ctx: &mut Ctx, rec: u32, mode: u32, key: u32) {
 /// the two flag bytes at +0x9c. Returns 0, or `0x1a1a000f` when a squad is not available.
 #[port(0x485002, abi = "-> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn init_economy(ctx: &mut Ctx) -> u32 {
+    // Six saved registers and 0x14 bytes of locals; the amounts go to the lowest eight.
+    ctx.with_stack(0x2c, init_economy_body)
+}
+
+fn init_economy_body(ctx: &mut Ctx, esp: u32) -> u32 {
     for clan in 0..4u32 {
         if !is_ai(ctx, clan) {
             continue;
         }
         let r = ECON.wrapping_add(clan * 0xa8);
-        let (a, b, c) = ctx.with_stack(0x40, |ctx, esp| {
-            stock::amounts_into(ctx, esp, esp + 2, esp + 4, esp + 6, clan as u8);
-            (ctx.rd16(esp), ctx.rd16(esp + 2), ctx.rd16(esp + 4))
-        });
+        // The clan is pushed.
+        stock::amounts_into(ctx, esp, esp + 2, esp + 4, esp + 6, clan as u8);
+        let (a, b, c) = (ctx.rd16(esp), ctx.rd16(esp + 2), ctx.rd16(esp + 4));
         ctx.wr32(r, a as u32);
         ctx.wr32(r.wrapping_add(4), b as u32);
         ctx.wr32(r.wrapping_add(8), c as u32);
@@ -266,7 +271,7 @@ pub fn init_economy(ctx: &mut Ctx) -> u32 {
 /// built two key buildings) or the steady plan (farmers, stone, population: tasks of kinds 0xb,
 /// 0x15, 0xa, 8, 4, 6, 3 and 1, set by the amounts against thresholds) and releases the tasks
 /// whose cost is covered. Returns 0.
-#[port(0x485183, abi = "eax=clan:u32 -> eax", check = 0x1f99_ed1f, clobbers = "eflags")]
+#[port(0x485183, frame = 0x50, abi = "eax=clan:u32 -> eax", check = 0x1f99_ed1f, clobbers = "eflags")]
 #[allow(clippy::manual_is_multiple_of)] // a zero interval faults in the original; `%` panics
 pub fn economy_step(ctx: &mut Ctx, clan: u32) -> u32 {
     let r = ECON.wrapping_add(clan.wrapping_mul(0xa8));
@@ -278,7 +283,7 @@ pub fn economy_step(ctx: &mut Ctx, clan: u32) -> u32 {
         let v = ctx.rd32(r.wrapping_add(k * 4));
         ctx.wr32(r.wrapping_add(0x10 + k * 4), v);
     }
-    let (a, b, c) = ctx.with_stack(0x40, |ctx, esp| {
+    let (a, b, c) = ctx.with_stack(0x50, |ctx, esp| {
         stock::amounts_into(ctx, esp, esp + 2, esp + 4, esp + 6, clan as u8);
         (ctx.rd16(esp), ctx.rd16(esp + 2), ctx.rd16(esp + 4))
     });
@@ -370,7 +375,7 @@ pub fn economy_step(ctx: &mut Ctx, clan: u32) -> u32 {
         if counter(ctx, clan, 5) >= 1 && !queued(ctx, clan, 6) {
             add1(ctx, clan, 6, 0);
         }
-        let (food, stone) = ctx.with_stack(0x40, |ctx, esp| {
+        let (food, stone) = ctx.with_stack(0x50, |ctx, esp| {
             stock::available_into(ctx, esp, esp + 4, esp + 8, esp + 12, clan as u8);
             (ctx.rd16(esp) as i32, ctx.rd16(esp + 4) as i32)
         });

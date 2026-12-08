@@ -73,7 +73,7 @@ pub fn covers_tile(ctx: &mut Ctx, slot: u16, pos: u16, mode: u8) -> u32 {
 /// for one that [`covers_tile`] `pos` (query mode 2 for units whose byte at +0xab is set, else
 /// 1). Type 0x10 counts only with +0xab equal to 0x32. Returns the first such unit whose +0xab
 /// is set, else the last one found, else 0xffff.
-#[port(0x446693, abi = "eax=pos:u16 -> eax", check = 0x8056_7088, clobbers = "eflags")]
+#[port(0x446693, frame = 0x18, abi = "eax=pos:u16 -> eax", check = 0x8056_7088, clobbers = "eflags")]
 pub fn unit_on_tile_any(ctx: &mut Ctx, pos: u16) -> u16 {
     let mut found = 0xffffu16;
     for slot in 0..0x320u16 {
@@ -99,7 +99,7 @@ pub fn unit_on_tile_any(ctx: &mut Ctx, pos: u16) -> u16 {
 /// Guest `0x4467a1`: whether unit `slot` [`covers_tile_first`] (mode 1) one of the nine tiles
 /// around `pos` that lie on the 256 by 256 map, row by row from the top left. AL is the result;
 /// on a hit the bits above it are those of that call.
-#[port(0x4467a1, abi = "eax=slot:u16, edx=pos:u16 -> eax", check = 0xb7cb_cbfe, clobbers = "edx, eflags")]
+#[port(0x4467a1, frame = 0x28, abi = "eax=slot:u16, edx=pos:u16 -> eax", check = 0xb7cb_cbfe, clobbers = "edx, eflags")]
 pub fn near_tile_reg(ctx: &mut Ctx, slot: u16, pos: u16) -> u32 {
     let (x, y) = ((pos % 0x100) as i32, (pos / 0x100) as i32);
     for dy in -1i32..=1 {
@@ -126,7 +126,13 @@ pub fn near_tile_reg(ctx: &mut Ctx, slot: u16, pos: u16) -> u32 {
 /// to 0x19; above that the original reads its size from uninitialised stack words, and so does
 /// this. Units whose byte at +0x86 or +0x87 is set never match. Tiles off the right or bottom of
 /// the map are skipped; at the left or top edge the area is one tile shorter. AL is the result.
-#[port(0x4468e4, abi = "eax=slot:u16, edx=other:u16 -> eax", check = 0x6a82_d0f6, clobbers = "edx, eflags")]
+#[port(
+    0x4468e4,
+    frame = 0x28,
+    abi = "eax=slot:u16, edx=other:u16 -> eax",
+    check = 0x6a82_d0f6,
+    clobbers = "edx, eflags"
+)]
 pub fn touches_footprint_reg(ctx: &mut Ctx, slot: u16, other: u16) -> u32 {
     let r = rec(ctx, slot);
     if ctx.rd8(r + 0x86) != 0 || ctx.rd8(r + 0x87) != 0 {
@@ -180,6 +186,7 @@ pub fn touches_footprint_reg(ctx: &mut Ctx, slot: u16, other: u16) -> u32 {
 /// 0xffff.
 #[port(
     0x4465df,
+    frame = 0x18,
     abi = "eax=pos:u16, edx=skip:u16, ebx=flag:u8 -> eax",
     check = 0x6d26_be4e,
     clobbers = "edx, ebx, eflags"
@@ -327,7 +334,13 @@ pub fn reset_to_state_2(ctx: &mut Ctx, slot: u16) {
 /// Guest `0x444dee`: puts unit `slot` into state 0x14 bound for building `building`: clears +0x89,
 /// aims it at the building's occupied centre ([`crate::buildings::area::occupied_centre`], +0xb2
 /// and +0x7e), stores the building at +0xc0, deselects the unit and clears +0x88.
-#[port(0x444dee, abi = "eax=slot:u16, edx=building:u16", check = 0x8504_ef6e, clobbers = "eax, edx, eflags")]
+#[port(
+    0x444dee,
+    frame = 0xc,
+    abi = "eax=slot:u16, edx=building:u16",
+    check = 0x8504_ef6e,
+    clobbers = "eax, edx, eflags"
+)]
 pub fn start_state_14(ctx: &mut Ctx, slot: u16, building: u16) {
     let r = rec(ctx, slot);
     ctx.wr8(r + 2, 0x14);
@@ -344,6 +357,7 @@ pub fn start_state_14(ctx: &mut Ctx, slot: u16, building: u16) {
 /// ([`crate::buildings::area::occupied_centre`]), the unit is deselected and +0x88 cleared.
 #[port(
     0x4456c9,
+    frame = 0x10,
     abi = "eax=slot:u16, ebx=building:u16, ecx=kind:u8",
     check = 0xec4c_20a4,
     clobbers = "eax, edx, ebx, ecx, eflags"
@@ -363,7 +377,7 @@ pub fn start_theft(ctx: &mut Ctx, slot: u16, building: u16, kind: u8) {
 /// Guest `0x440c5d`: a loudness for unit `slot` from its squared distance to the centre of the
 /// view: 0x100 up to 0x91, 0xb4 up to 0x12c, 0x64 below 0x258, else 0; halved unless the unit is
 /// on a list for [`LIST_OWNER`] ([`crate::lists::unit_on_list_reg`]).
-#[port(0x440c5d, abi = "eax=slot:u16 -> eax", check = 0x0c62_7af7, clobbers = "eflags")]
+#[port(0x440c5d, frame = 0x18, abi = "eax=slot:u16 -> eax", check = 0x0c62_7af7, clobbers = "eflags")]
 pub fn view_loudness(ctx: &mut Ctx, slot: u16) -> u32 {
     let tile = ctx.rd16(rec(ctx, slot) + 8);
     let (x, y) = (tile % 0x100, tile / 0x100);
@@ -397,7 +411,13 @@ pub fn view_loudness(ctx: &mut Ctx, slot: u16) -> u32 {
 ///
 /// Each time it deselects the unit, clears +0x88 and stores the building at +0xc0; an active unit
 /// then takes the next state and is deselected again.
-#[port(0x445b10, abi = "eax=slot:u16, edx=building:u16", check = 0xb7cb_cbfe, clobbers = "eax, edx, eflags")]
+#[port(
+    0x445b10,
+    frame = 0x28,
+    abi = "eax=slot:u16, edx=building:u16",
+    check = 0xb7cb_cbfe,
+    clobbers = "eax, edx, eflags"
+)]
 pub fn enter_building(ctx: &mut Ctx, slot: u16, building: u16) {
     let bk = crate::buildings::kind(ctx, building) as u8;
     let r = rec(ctx, slot);

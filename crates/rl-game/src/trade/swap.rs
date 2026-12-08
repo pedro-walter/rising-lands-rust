@@ -25,7 +25,7 @@ const TIMES_B: Global<u16> = Global::new(0x496f92);
 /// Guest `0x461bea`: flips the swap flag of clan `a`; unless the flag of `b` is set or `a` is a
 /// human clan, stops. Otherwise takes the offers ([`take_offers`]), fills the wants
 /// ([`fill_wants`]) and clears both flags.
-#[port(0x461bea, abi = "eax=a:u8, edx=b:u8", check = 0x0287_5ef1, clobbers = "eax, edx, eflags")]
+#[port(0x461bea, frame = 0x8, abi = "eax=a:u8, edx=b:u8", check = 0x0287_5ef1, clobbers = "eax, edx, eflags")]
 pub fn finish(ctx: &mut Ctx, a: u8, b: u8) {
     let was = SWAP_FLAG.get(ctx, a as u32);
     SWAP_FLAG.set(ctx, a as u32, (was == 0) as u8);
@@ -51,7 +51,7 @@ fn row(clan: u8, kind: u8) -> u32 {
 /// want lowered by one. Otherwise the wanted unit is searched in the clan being played and
 /// queued when absent, and the partner's offer (counted with the partner's want count, as the
 /// original does) is spawned, searched and lowered.
-#[port(0x464cfd, abi = "eax=a:u8, edx=kind:u8 -> al", check = 0xb363_9bcd, clobbers = "edx, eflags")]
+#[port(0x464cfd, frame = 0x1c, abi = "eax=a:u8, edx=kind:u8 -> al", check = 0xb363_9bcd, clobbers = "edx, eflags")]
 pub fn settle_unit(ctx: &mut Ctx, a: u8, kind: u8) -> u8 {
     let partner = if SELF_ONLY.get(ctx, a as u32) == 1 { a } else { PARTNER.get(ctx, a as u32) };
     let mut result = 0u8;
@@ -105,7 +105,7 @@ pub fn settle_unit(ctx: &mut Ctx, a: u8, kind: u8) -> u8 {
 /// are cleared, the units taken from each side and given to the other, both stock deals settled
 /// ([`settle`]), both slots reset and message 0x25b pushed. When the partner is not the clan
 /// itself, the side played ([`LIST_OWNER`]) stands in for the clan.
-#[port(0x466533, abi = "eax=clan:u8", check = 0xc608_6db5, clobbers = "eax, eflags")]
+#[port(0x466533, frame = 0x18, abi = "eax=clan:u8", check = 0xc608_6db5, clobbers = "eax, eflags")]
 pub fn accept(ctx: &mut Ctx, clan: u8) {
     let list = table_addr(ctx, 8, clan);
     groups::reset(ctx, list, 6);
@@ -160,7 +160,7 @@ fn due(tick: u32, period: u32) -> bool {
 /// of both sides are released, the pair is reset, message 0x25c is pushed, and each AI party
 /// dislikes the other (event 0xb, [`crate::diplomacy::grudge`]). With flag 5 only the attempt
 /// for `clan` is made.
-#[port(0x466e9b, abi = "eax=clan:u8", check = 0x8f94_0646, clobbers = "eax, eflags")]
+#[port(0x466e9b, frame = 0x10, abi = "eax=clan:u8", check = 0x8f94_0646, clobbers = "eax, eflags")]
 pub fn tick_step(ctx: &mut Ctx, clan: u8) {
     let c = clan as u32;
     let mut p = clan;

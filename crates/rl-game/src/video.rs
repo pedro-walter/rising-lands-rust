@@ -170,7 +170,7 @@ pub fn unlock_back(ctx: &mut Ctx, arg: u32) -> u32 {
 /// descriptor sits where the original's is: below `saved` bytes of saved registers.
 fn with_desc<R>(ctx: &mut Ctx, saved: u32, f: impl FnOnce(&mut Ctx, u32) -> R) -> R {
     ctx.with_stack(SURFACE_DESC_BYTES + saved, |ctx, desc| {
-        ctx.direct(|ctx| crate::crt::string::memset(ctx, desc, 0, SURFACE_DESC_BYTES));
+        crate::crt::string::memset(ctx, desc, 0, SURFACE_DESC_BYTES);
         ctx.wr32(desc, SURFACE_DESC_BYTES);
         f(ctx, desc)
     })
@@ -253,7 +253,7 @@ pub fn create_screen(ctx: &mut Ctx, hwnd: u32, large: u8) -> u32 {
         ctx.wr32(desc + 0x68, 0x200);
         let dd = DD_OBJECT.get(ctx);
         com(ctx, dd, SLOT_CREATE_SURFACE, &[desc, PRIMARY_SURFACE.addr, 0]);
-        ctx.direct(|ctx| crate::crt::string::memset(ctx, desc, 0, SURFACE_DESC_BYTES));
+        crate::crt::string::memset(ctx, desc, 0, SURFACE_DESC_BYTES);
         ctx.wr32(desc, SURFACE_DESC_BYTES);
         ctx.wr32(desc + 4, 7);
         ctx.wr32(desc + 8, 0x258);
@@ -273,7 +273,7 @@ pub fn create_screen(ctx: &mut Ctx, hwnd: u32, large: u8) -> u32 {
 /// once a second has passed since [`FPS_TICK`] it writes the count (at most 99) to [`FPS_TEXT`] as
 /// two digits and restarts it. Then writes [`NUMBER_VALUE`] in decimal to [`NUMBER_TEXT`] and
 /// returns that buffer.
-#[port(0x43f710, abi = "-> eax", check = 0xeb15_2bee, clobbers = "eflags")]
+#[port(0x43f710, frame = 0xc, abi = "-> eax", check = 0xeb15_2bee, clobbers = "eflags")]
 pub fn count_frame(ctx: &mut Ctx) -> u32 {
     FRAME_COUNT.set(ctx, FRAME_COUNT.get(ctx).wrapping_add(1));
     let now = ctx.host().win32.time_get_time();
@@ -362,7 +362,7 @@ pub const CREDITS_STREAM: rl_mem::Global<u32> = rl_mem::Global::new(0x4e1780);
 
 /// Guest `0x43ecf0`: closes and frees the credits stream ([`CREDITS_STREAM`]) if one is open,
 /// and clears the pointer.
-#[port(0x43ecf0, abi = "", check = 0x9a06_46ef, clobbers = "eax, eflags")]
+#[port(0x43ecf0, frame = 0x8, abi = "", check = 0x9a06_46ef, clobbers = "eax, eflags")]
 pub fn close_credits(ctx: &mut Ctx) {
     let p = CREDITS_STREAM.get(ctx);
     if p != 0 {
@@ -374,7 +374,7 @@ pub fn close_credits(ctx: &mut Ctx) {
 /// Guest `0x4583bc`: fills [`SHAKE_TABLE`] with a random permutation of 0 to 255 from the C
 /// library's `rand` (a drawn value already taken moves on to the next one, wrapping), and leaves
 /// [`SHAKE_INDEX`] back at 0 after the 256 entries. `rand` leaves ESI and EDI changed.
-#[port(0x4583bc, abi = "", check = 0xdf36_82d5, clobbers = "eax, esi, edi, eflags")]
+#[port(0x4583bc, frame = 0x10c, abi = "", check = 0xdf36_82d5, clobbers = "eax, esi, edi, eflags")]
 pub fn fill_shake_table(ctx: &mut Ctx) {
     // The original marks the values taken in a 256-byte buffer on its stack.
     let mut free = [true; 256];

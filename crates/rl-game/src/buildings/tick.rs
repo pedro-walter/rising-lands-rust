@@ -93,90 +93,88 @@ fn clear_job(ctx: &mut Ctx, b: u32) {
 pub fn tick_step(ctx: &mut Ctx, id: u16, edi: u32) {
     // Six saved registers and 0x9c bytes of locals.
     ctx.with_stack(0xb4, |ctx, _| {
-        ctx.direct(|ctx| {
-            let b = Building::at(id as u32).addr;
-            let busy = |ctx: &mut Ctx| ctx.rd8(b + 0x74) != 0;
-            match ctx.rd8(b + 8) {
-                1 | 2 | 0xf | 0x10 | 0x14 => {
-                    if advance(ctx, id, b, records::stat_word_0) {
-                        traffic::finish_training(ctx, id, 4);
-                    }
+        let b = Building::at(id as u32).addr;
+        let busy = |ctx: &mut Ctx| ctx.rd8(b + 0x74) != 0;
+        match ctx.rd8(b + 8) {
+            1 | 2 | 0xf | 0x10 | 0x14 => {
+                if advance(ctx, id, b, records::stat_word_0) {
+                    traffic::finish_training(ctx, id, 4);
                 }
-                0xd => {
-                    if advance(ctx, id, b, records::stat_word_0) {
-                        traffic::finish_training(ctx, id, 0xe);
-                    }
-                }
-                5 => {
-                    if advance(ctx, id, b, records::stat_word_0) {
-                        let w = records::stat_word_0(ctx, ctx.rd8(b + 0x7b)) as u32;
-                        if w * 100 <= ctx.rd32(b + 0x8c) {
-                            corner_tile(ctx, id, w, id as u32);
-                            ctx.wr8(b + 0x75, 1);
-                            ctx.wr8(b + 0x74, 1);
-                        }
-                    }
-                    if busy(ctx) {
-                        let level = ctx.rd8(b + 0x76);
-                        if level == 7 && ctx.rd8(b + 0x75) != 0 {
-                            crew::step(ctx, id, level as u16);
-                        }
-                    }
-                }
-                6 => {
-                    if busy(ctx) {
-                        sections::learning(ctx, ctx.rd8(b + 0x7b));
-                        if advance(ctx, id, b, sections::learning) {
-                            let w = sections::learning(ctx, ctx.rd8(b + 0x7b)) as u32;
-                            if w * 100 <= ctx.rd32(b + 0x8c) {
-                                let owner = ctx.rd8(b + 4);
-                                misc::grid_a_set(ctx, owner, ctx.rd8(b + 0x7b) as u16);
-                                misc::groups_from_grid(ctx, owner);
-                                let kind = ctx.rd8(b + 8);
-                                rebuild_group_list(ctx, owner, kind);
-                                clear_job(ctx, b);
-                            }
-                        }
-                    }
-                }
-                8 => {
-                    if busy(ctx) {
-                        if (ctx.rd16(b + 0x7e) as i16) < 0x80 {
-                            rise::rise_step(ctx, id, edi);
-                        } else {
-                            traffic::task_step(ctx, id);
-                        }
-                    }
-                }
-                0xe => {
-                    if busy(ctx) {
-                        training::train_step(ctx, id);
-                    }
-                }
-                0x12 if busy(ctx) && advance(ctx, id, b, records::stat_word_0) => {
-                    let w = records::stat_word_0(ctx, ctx.rd8(b + 0x7b)) as u32;
-                    if w * 100 > ctx.rd32(b + 0x8c) {
-                        return;
-                    }
-                    let r = rng::rand(ctx);
-                    let col = r % MAP_WIDTH.get(ctx) as u32;
-                    let owner = ctx.rd8(b + 4);
-                    let slot = units::init::spawn(ctx, col, 1, 0x10, owner) as u16;
-                    lifecycle::place_on_map(ctx, slot);
-                    units::ops::enter_building(ctx, slot, id);
-                    clear_job(ctx, b);
-                    let owner = ctx.rd8(b + 4);
-                    let count = TYPE_18_COUNTS.get(ctx, owner as u32) as i32;
-                    let pair = state::pair_word(ctx, owner, 0x10) as i32 + 1;
-                    if count > pair {
-                        return;
-                    }
-                    let list = BUILDING_TABLE_4DD6E8 + owner as u32 * 0x8f0 + 0x750;
-                    groups::reset(ctx, list, 1);
-                    groups::remove(ctx, list, 6, 0x10);
-                }
-                _ => {}
             }
-        })
+            0xd => {
+                if advance(ctx, id, b, records::stat_word_0) {
+                    traffic::finish_training(ctx, id, 0xe);
+                }
+            }
+            5 => {
+                if advance(ctx, id, b, records::stat_word_0) {
+                    let w = records::stat_word_0(ctx, ctx.rd8(b + 0x7b)) as u32;
+                    if w * 100 <= ctx.rd32(b + 0x8c) {
+                        corner_tile(ctx, id, w, id as u32);
+                        ctx.wr8(b + 0x75, 1);
+                        ctx.wr8(b + 0x74, 1);
+                    }
+                }
+                if busy(ctx) {
+                    let level = ctx.rd8(b + 0x76);
+                    if level == 7 && ctx.rd8(b + 0x75) != 0 {
+                        crew::step(ctx, id, level as u16);
+                    }
+                }
+            }
+            6 => {
+                if busy(ctx) {
+                    sections::learning(ctx, ctx.rd8(b + 0x7b));
+                    if advance(ctx, id, b, sections::learning) {
+                        let w = sections::learning(ctx, ctx.rd8(b + 0x7b)) as u32;
+                        if w * 100 <= ctx.rd32(b + 0x8c) {
+                            let owner = ctx.rd8(b + 4);
+                            misc::grid_a_set(ctx, owner, ctx.rd8(b + 0x7b) as u16);
+                            misc::groups_from_grid(ctx, owner);
+                            let kind = ctx.rd8(b + 8);
+                            rebuild_group_list(ctx, owner, kind);
+                            clear_job(ctx, b);
+                        }
+                    }
+                }
+            }
+            8 => {
+                if busy(ctx) {
+                    if (ctx.rd16(b + 0x7e) as i16) < 0x80 {
+                        rise::rise_step(ctx, id, edi);
+                    } else {
+                        traffic::task_step(ctx, id);
+                    }
+                }
+            }
+            0xe => {
+                if busy(ctx) {
+                    training::train_step(ctx, id);
+                }
+            }
+            0x12 if busy(ctx) && advance(ctx, id, b, records::stat_word_0) => {
+                let w = records::stat_word_0(ctx, ctx.rd8(b + 0x7b)) as u32;
+                if w * 100 > ctx.rd32(b + 0x8c) {
+                    return;
+                }
+                let r = rng::rand(ctx);
+                let col = r % MAP_WIDTH.get(ctx) as u32;
+                let owner = ctx.rd8(b + 4);
+                let slot = units::init::spawn(ctx, col, 1, 0x10, owner) as u16;
+                lifecycle::place_on_map(ctx, slot);
+                units::ops::enter_building(ctx, slot, id);
+                clear_job(ctx, b);
+                let owner = ctx.rd8(b + 4);
+                let count = TYPE_18_COUNTS.get(ctx, owner as u32) as i32;
+                let pair = state::pair_word(ctx, owner, 0x10) as i32 + 1;
+                if count > pair {
+                    return;
+                }
+                let list = BUILDING_TABLE_4DD6E8 + owner as u32 * 0x8f0 + 0x750;
+                groups::reset(ctx, list, 1);
+                groups::remove(ctx, list, 6, 0x10);
+            }
+            _ => {}
+        }
     });
 }

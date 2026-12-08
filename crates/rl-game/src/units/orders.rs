@@ -28,7 +28,7 @@ fn queue_tile(ctx: &mut Ctx, r: u32, tile: u16) {
 
 /// Guest `0x444ebd`: resets unit `slot` ([`ops::reset_to_state_2`]) and puts it into state 5
 /// bound for `tile` (+0x7e and +0xb2), deselecting it and clearing +0x88, +0x89 and +0x82.
-#[port(0x444ebd, abi = "eax=slot:u16, edx=tile:u16", check = 0xacd8_f3b5, clobbers = "eax, edx, eflags")]
+#[port(0x444ebd, frame = 0x10, abi = "eax=slot:u16, edx=tile:u16", check = 0xacd8_f3b5, clobbers = "eax, edx, eflags")]
 pub fn start_state_5(ctx: &mut Ctx, slot: u16, tile: u16) {
     ops::reset_to_state_2(ctx, slot);
     let r = rec(ctx, slot);
@@ -48,7 +48,13 @@ pub fn start_state_5_below(ctx: &mut Ctx, slot: u16, tile: u16) {
 /// Guest `0x444fdb`: resets unit `slot` and puts it into state 0xf bound for building `building`
 /// (+0xc0), aimed at its occupied centre ([`buildings::area::occupied_centre`], +0x7e and +0xb2);
 /// deselects it and clears +0x88 and +0x89.
-#[port(0x444fdb, abi = "eax=slot:u16, edx=building:u16", check = 0x724f_adc2, clobbers = "eax, edx, eflags")]
+#[port(
+    0x444fdb,
+    frame = 0x14,
+    abi = "eax=slot:u16, edx=building:u16",
+    check = 0x724f_adc2,
+    clobbers = "eax, edx, eflags"
+)]
 pub fn start_state_f_building(ctx: &mut Ctx, slot: u16, building: u16) {
     ops::reset_to_state_2(ctx, slot);
     let c = buildings::area::occupied_centre(ctx, building) as u16;
@@ -62,7 +68,7 @@ pub fn start_state_f_building(ctx: &mut Ctx, slot: u16, building: u16) {
 
 /// Guest `0x445083`: resets unit `slot` and puts it into state 0xf bound for unit `other` (+0xc0),
 /// aimed at that unit's tile +0x7c (+0x7e and +0xb2); deselects it and clears +0x88 and +0x89.
-#[port(0x445083, abi = "eax=slot:u16, edx=other:u16", check = 0xe4a4_64b8, clobbers = "eax, edx, eflags")]
+#[port(0x445083, frame = 0x14, abi = "eax=slot:u16, edx=other:u16", check = 0xe4a4_64b8, clobbers = "eax, edx, eflags")]
 pub fn start_state_f_unit(ctx: &mut Ctx, slot: u16, other: u16) {
     ops::reset_to_state_2(ctx, slot);
     let t = ctx.rd16(rec(ctx, other) + 0x7c);
@@ -77,7 +83,7 @@ pub fn start_state_f_unit(ctx: &mut Ctx, slot: u16, other: u16) {
 /// Guest `0x445307`: a unit already in state 0x16 queues `tile` (up to 10); any other is reset
 /// and put into state 0x16 bound for `tile` with an empty queue, deselected, +0x88 and +0x89
 /// cleared.
-#[port(0x445307, abi = "eax=slot:u16, edx=tile:u16", check = 0x25e4_6f84, clobbers = "eax, edx, eflags")]
+#[port(0x445307, frame = 0x10, abi = "eax=slot:u16, edx=tile:u16", check = 0x25e4_6f84, clobbers = "eax, edx, eflags")]
 pub fn start_state_16(ctx: &mut Ctx, slot: u16, tile: u16) {
     let r = rec(ctx, slot);
     if ctx.rd8(r + 2) == 0x16 {
@@ -100,6 +106,7 @@ pub fn start_state_16(ctx: &mut Ctx, slot: u16, tile: u16) {
 /// at +0x7e and +0xb2, deselected, +0x88 and +0x89 cleared, and for type 9 an empty queue.
 #[port(
     0x4454ce,
+    frame = 0x20,
     abi = "eax=slot:u16, edx=kind:u8, ebx=tile:u32",
     check = 0x3b63_a662,
     clobbers = "eax, edx, ebx, eflags"
@@ -137,7 +144,7 @@ pub fn start_build(ctx: &mut Ctx, slot: u16, kind: u8, tile: u32) {
 /// ([`tiles::tile_is_class_42_or_36`]) is reset again and put into state 5 with +0x89 = 1 bound
 /// for the tile (+0x7e, +0xb2). Any other goes back to state 2 with the tile at +0x7e and
 /// +0xb8, +0xb2, +0xc0 = 0xffff, +0xbe = 0xff.
-#[port(0x4457d3, abi = "eax=slot:u16, edx=tile:u16", check = 0xe4a4_64b8, clobbers = "eax, edx, eflags")]
+#[port(0x4457d3, frame = 0x14, abi = "eax=slot:u16, edx=tile:u16", check = 0xe4a4_64b8, clobbers = "eax, edx, eflags")]
 pub fn send_to(ctx: &mut Ctx, slot: u16, tile: u16) {
     let r = rec(ctx, slot);
     ops::reset_to_state_2(ctx, slot);
@@ -162,7 +169,7 @@ pub fn send_to(ctx: &mut Ctx, slot: u16, tile: u16) {
 
 /// Guest `0x445947`: resets unit `slot` and puts it into state 0x10 bound for `tile` (+0x7e and
 /// +0xb2), deselected, +0x88 and +0x89 cleared.
-#[port(0x445947, abi = "eax=slot:u16, edx=tile:u16", check = 0xacd8_f3b5, clobbers = "eax, edx, eflags")]
+#[port(0x445947, frame = 0x10, abi = "eax=slot:u16, edx=tile:u16", check = 0xacd8_f3b5, clobbers = "eax, edx, eflags")]
 pub fn start_state_10(ctx: &mut Ctx, slot: u16, tile: u16) {
     ops::reset_to_state_2(ctx, slot);
     let r = rec(ctx, slot);
@@ -177,6 +184,7 @@ pub fn start_state_10(ctx: &mut Ctx, slot: u16, tile: u16) {
 /// mode at +0xb7 and `target` at +0xb8.
 #[port(
     0x4459c4,
+    frame = 0xc,
     abi = "eax=slot:u16, edx=value:u8, ebx=mode:u8, ecx=target:u16",
     check = 0xea25_3f60,
     clobbers = "eax, edx, eflags"
@@ -200,7 +208,13 @@ pub fn start_state_18(ctx: &mut Ctx, slot: u16, value: u8, mode: u8, target: u16
 /// happens when it is already in state 1 with the same order. Otherwise the unit is reset; units
 /// of types 5, 6, 7, 9, 0xa and 0xd stop there. Modes 3 and 5, and mode 1 aimed at another unit
 /// than itself, put it into state 1 with +0x8a cleared and the order stored.
-#[port(0x445a36, abi = "eax=slot:u16, edx=mode:u8, ebx=target:u16", check = 0xdf12_eeef, clobbers = "eax, edx, eflags")]
+#[port(
+    0x445a36,
+    frame = 0x8,
+    abi = "eax=slot:u16, edx=mode:u8, ebx=target:u16",
+    check = 0xdf12_eeef,
+    clobbers = "eax, edx, eflags"
+)]
 pub fn start_attack(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) {
     let r = rec(ctx, slot);
     if ctx.rd8(r + 2) == 1 && ctx.rd8(r + 0xb7) == mode && ctx.rd16(r + 0xb8) == target {
@@ -234,6 +248,7 @@ fn can_be_pushed(kind: u8) -> bool {
 /// tile alone; types above 0x19 always may.
 #[port(
     0x442668,
+    frame = 0x34,
     abi = "eax=slot:u16, edx=tile:u32, ebx=mask:u8, ecx=out:u32 -> eax",
     check = 0x2d7a_0829,
     clobbers = "edx, ebx, ecx, eflags"
@@ -323,6 +338,7 @@ fn pushes_aside(ctx: &mut Ctx, slot: u16, other: u16) -> (bool, u32) {
 /// word the original never set.
 #[port(
     0x446cb5,
+    frame = 0x24,
     abi = "eax=slot:u16, edx=mode:u8, ebx=target:u16 -> eax",
     check = 0x7464_001d,
     clobbers = "edx, ebx, eflags"
@@ -372,21 +388,21 @@ fn flags_dc(ctx: &Ctx, slot: u16) -> u8 {
 }
 
 /// Guest `0x44fffe`: bit 2 of the byte at +0xdc of unit `slot` (0 or 1).
-#[port(0x44fffe, abi = "eax=slot:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+#[port(0x44fffe, frame = 0x4, abi = "eax=slot:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
 pub fn flag_dc_bit2(ctx: &mut Ctx, slot: u16) -> u8 {
     let b = flags_dc(ctx, slot);
     misc::bits::get_bit(ctx, b, 2)
 }
 
 /// Guest `0x45002e`: bit 1 of the byte at +0xdc of unit `slot` (0 or 1).
-#[port(0x45002e, abi = "eax=slot:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+#[port(0x45002e, frame = 0x4, abi = "eax=slot:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
 pub fn flag_dc_bit1(ctx: &mut Ctx, slot: u16) -> u8 {
     let b = flags_dc(ctx, slot);
     misc::bits::get_bit(ctx, b, 1)
 }
 
 /// Guest `0x450054`: bit 3 of the byte at +0xdc of unit `slot` (0 or 1).
-#[port(0x450054, abi = "eax=slot:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+#[port(0x450054, frame = 0x4, abi = "eax=slot:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
 pub fn flag_dc_bit3(ctx: &mut Ctx, slot: u16) -> u8 {
     let b = flags_dc(ctx, slot);
     misc::bits::get_bit(ctx, b, 3)

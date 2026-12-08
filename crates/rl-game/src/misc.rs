@@ -113,7 +113,7 @@ pub fn grid_clear_all(ctx: &mut Ctx) {
 /// [`crate::layout::units::KIND_PAIR_FLAGS`] (a row of 0x1a bytes a clan), then the 22 building
 /// type flags of each clan ([`crate::layout::buildings::BUILDING_TYPE_ENABLED`]), then the
 /// 8 by 5 grid ([`grid_clear_all`]).
-#[port(0x46b517, abi = "", check = 0x03bd_37cf, clobbers = "eax, eflags")]
+#[port(0x46b517, frame = 0xc, abi = "", check = 0x03bd_37cf, clobbers = "eax, eflags")]
 pub fn reset_type_flags(ctx: &mut Ctx) {
     for clan in 0..4u32 {
         for unit_type in 0..0x1a {
@@ -193,7 +193,7 @@ pub fn groups_from_grid(ctx: &mut Ctx, clan: u8) {
 }
 
 /// Guest `0x474a95`: [`rebuild_groups`] for each of the four clans.
-#[port(0x474a95, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x474a95, frame = 0x20, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn groups_from_grid_all(ctx: &mut Ctx) {
     for clan in 0..4u8 {
         rebuild_groups(ctx, clan);

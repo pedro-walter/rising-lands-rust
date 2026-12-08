@@ -134,7 +134,7 @@ pub fn await_records(ctx: &mut Ctx, clan: u8, mut edi: u32) {
 pub fn run_command(ctx: &mut Ctx, clan: u8) {
     // The frame: 4 saved registers and one dword local (`clan`).
     ctx.with_stack(0x14, |ctx, esp| {
-        ctx.direct(|ctx| {
+        {
             ctx.wr8(esp, clan);
             // The arguments, read from the block as it is when the case reads them.
             let b = |ctx: &Ctx, off: u32| ctx.rd8(record(ctx, clan) + off);
@@ -318,6 +318,6 @@ pub fn run_command(ctx: &mut Ctx, clan: u8) {
                 let block = record(ctx, clan);
                 ctx.wr16(block + k * 2, 0);
             }
-        })
+        }
     });
 }

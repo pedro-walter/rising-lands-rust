@@ -170,6 +170,7 @@ impl Residue {
 /// rewrites them, which needs the caller's `ebx`, `ecx`, `esi` and `edi` as inputs.
 #[port(
     0x4199f9,
+    frame = 0x2c,
     abi = "eax=id:u16, edx=clan:u8, ebx=ebx:u32, ecx=ecx:u32, esi=esi:u32, edi=edi:u32 -> eax",
     check = 0x138b_425d,
     clobbers = "edx, eflags"
@@ -228,7 +229,7 @@ pub fn ring_revealed(ctx: &mut Ctx, id: u16, clan: u8, ebx: u32, ecx: u32, esi: 
 /// Guest `0x419c4f`: whether `plane_bit10_clear` holds for plane `plane` on any tile of the
 /// footprint of building `id`, in AL. Returns the last result with AL set to 1; when none holds,
 /// the row counter (the footprint height) with AL cleared.
-#[port(0x419c4f, abi = "eax=id:u16, edx=plane:u8 -> eax", check = 0x6b82_d289, clobbers = "edx, eflags")]
+#[port(0x419c4f, frame = 0x28, abi = "eax=id:u16, edx=plane:u8 -> eax", check = 0x6b82_d289, clobbers = "edx, eflags")]
 pub fn footprint_plane_clear(ctx: &mut Ctx, id: u16, plane: u8) -> u32 {
     let (w, h, tile) = shape(ctx, id);
     let (col, row) = ((tile & 0xff) as u32, (tile >> 8) as u32);
@@ -257,7 +258,7 @@ pub fn footprint_plane_clear(ctx: &mut Ctx, id: u16, plane: u8) -> u32 {
 
 /// Guest `0x41a0ab`: a score for the distance between the tile of building `id` and the centre of
 /// the view: 0x100 up to a squared distance of 0x91, 0xb4 up to 0x12c, 0x64 below 0x258, else 0.
-#[port(0x41a0ab, abi = "eax=id:u16 -> eax", check = 0x2e86_f159, clobbers = "eflags")]
+#[port(0x41a0ab, frame = 0x14, abi = "eax=id:u16 -> eax", check = 0x2e86_f159, clobbers = "eflags")]
 pub fn view_distance_score(ctx: &mut Ctx, id: u16) -> u32 {
     let tile = Building::at(id as u32).tile(ctx);
     let cx = (VIEW_W.get(ctx) as u32 / 2).wrapping_add(VIEW_X.get(ctx) as u32) as u16;
@@ -278,7 +279,7 @@ pub fn view_distance_score(ctx: &mut Ctx, id: u16) -> u32 {
 /// (the cells `sequence_byte_reg` reports as set): the footprint's own tile plus half the extent
 /// of the occupied rows and columns added to their minimum. The register keeps the upper half of
 /// the record offset (`id * 0x114`) in its high bits, as the original leaves it.
-#[port(0x41aee2, abi = "eax=id:u16 -> eax", check = 0x1062_8143, clobbers = "eflags")]
+#[port(0x41aee2, frame = 0x2c, abi = "eax=id:u16 -> eax", check = 0x1062_8143, clobbers = "eflags")]
 pub fn occupied_centre(ctx: &mut Ctx, id: u16) -> u32 {
     let b = Building::at(id as u32);
     let kind = b.kind(ctx);
@@ -320,7 +321,7 @@ pub fn occupied_centre(ctx: &mut Ctx, id: u16) -> u32 {
 /// terrain image to `0x15d + x % 8 + (y % 8) * 8`.
 ///
 /// Original quirk kept: the `x` counter is not reset between rows, so it runs on by the width.
-#[port(0x41b888, abi = "eax=id:u16, edx=flag:u8", check = 0xe7cc_178e, clobbers = "eax, edx, eflags")]
+#[port(0x41b888, frame = 0x38, abi = "eax=id:u16, edx=flag:u8", check = 0xe7cc_178e, clobbers = "eax, edx, eflags")]
 pub fn clear_footprint(ctx: &mut Ctx, id: u16, flag: u8) {
     let b = Building::at(id as u32);
     let kind = b.kind(ctx);
@@ -381,7 +382,13 @@ pub fn refresh_neighbour_masks(ctx: &mut Ctx, tile: u16) {
 /// row from uninitialised stack words and the column from `edi`; this does the same.
 ///
 /// The upper half of a found tile is stale stack data, as in the original.
-#[port(0x41d1d0, abi = "eax=id:u16, esi=esi:u32, edi=edi:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
+#[port(
+    0x41d1d0,
+    frame = 0x28,
+    abi = "eax=id:u16, esi=esi:u32, edi=edi:u32 -> eax",
+    check = 0x4ab0_a2b6,
+    clobbers = "eflags"
+)]
 pub fn free_tile_near_corner(ctx: &mut Ctx, id: u16, esi: u32, edi: u32) -> u32 {
     let kind = Building::at(id as u32).kind(ctx);
     // The original's frame: six pushes and 0x10 bytes of locals below the return address.
@@ -533,7 +540,7 @@ fn find_footprint_neighbour(ctx: &mut Ctx, id: u16, tile: u32) -> Option<(i32, i
 /// Guest `0x42381f`: whether `tile` or one of its eight neighbours is a tile of building `id`'s
 /// footprint with a nonzero sequence byte ([`find_footprint_neighbour`]). AL is the answer; on
 /// a match the rest of EAX is that of the sequence routine, otherwise zero.
-#[port(0x42381f, abi = "eax=id:u16, edx=tile:u32 -> eax", check = 0xe7cc_178e, clobbers = "edx, eflags")]
+#[port(0x42381f, frame = 0x40, abi = "eax=id:u16, edx=tile:u32 -> eax", check = 0xe7cc_178e, clobbers = "edx, eflags")]
 pub fn touches_footprint(ctx: &mut Ctx, id: u16, tile: u32) -> u32 {
     match find_footprint_neighbour(ctx, id, tile) {
         Some((_, _, s)) => (s & !0xff) | 1,
@@ -596,7 +603,13 @@ pub fn unit_in_turret_range(ctx: &mut Ctx, id: u16) -> u32 {
 /// lies on the map (x and y each in 0..0x100 from the building's tile), for the building's owner,
 /// in cell mode 6 when `highlight` is not 0 and 7 otherwise ([`crate::minimap::paint_tile`]). The
 /// tile painted is the building's tile plus 0x100 per row and 1 per column, as a word.
-#[port(0x419e97, abi = "eax=id:u16, edx=highlight:u8", check = 0xafcb_bf66, clobbers = "eax, edx, eflags")]
+#[port(
+    0x419e97,
+    frame = 0x30,
+    abi = "eax=id:u16, edx=highlight:u8",
+    check = 0xafcb_bf66,
+    clobbers = "eax, edx, eflags"
+)]
 pub fn paint_footprint(ctx: &mut Ctx, id: u16, highlight: u8) {
     let b = Building::at(id as u32);
     let fp = BuildingFootprint::at(b.kind(ctx) as u32);
@@ -627,6 +640,7 @@ pub fn paint_footprint(ctx: &mut Ctx, id: u16, highlight: u8) {
 /// [`crate::map::fog::unwatch`]), rows first.
 #[port(
     0x419233,
+    frame = 0x28,
     abi = "eax=id:u16, edx=clan:u8, ebx=watch:u8",
     check = 0x3796_e784,
     clobbers = "eax, edx, ebx, eflags"

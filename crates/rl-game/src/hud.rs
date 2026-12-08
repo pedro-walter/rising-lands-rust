@@ -23,6 +23,7 @@ const THOUSAND_MARK: u16 = 0x2a3c;
 /// four) 9 pixels above, 8 pixels apart.
 #[port(
     0x417f38,
+    frame = 0x30,
     abi = "eax=x:u16, edx=y:u16, ebx=kind:u8, ecx=clan:u16",
     check = 0x0d9f_df44,
     clobbers = "eax, edx, ebx, ecx, eflags"
@@ -65,7 +66,13 @@ pub fn draw_stock_counter(ctx: &mut Ctx, x: u16, y: u16, kind: u8, clan: u16) {
 /// Guest `0x4180d8`: draws the number `value` at (`x`, `y`) as up to four digit sprites, 12 pixels
 /// apart. Leading zeros are dropped, the first two places without taking up room, the third as a
 /// blank.
-#[port(0x4180d8, abi = "eax=x:u16, edx=y:u16, ebx=value:u16", check = 0x5c7d_82a7, clobbers = "eax, edx, ebx, eflags")]
+#[port(
+    0x4180d8,
+    frame = 0x18,
+    abi = "eax=x:u16, edx=y:u16, ebx=value:u16",
+    check = 0x5c7d_82a7,
+    clobbers = "eax, edx, ebx, eflags"
+)]
 pub fn draw_number(ctx: &mut Ctx, x: u16, y: u16, value: u16) {
     let digits = ctx.with_stack(8, |ctx, buf| {
         bits::digits_of(ctx, buf, value);
@@ -98,7 +105,7 @@ const PANEL_COUNTER_D: Global<u16> = Global::new(0x4e0618);
 /// 0x2a46) when it is nonzero, and then nothing else; otherwise counter A (icon 0x2a43) when it
 /// is nonzero. The lower line shows counter B (icon 0x2a44), else counter C (icon 0x2a42), when
 /// nonzero.
-#[port(0x40f758, abi = "", check = 0x6c2c_b899, clobbers = "eax, eflags")]
+#[port(0x40f758, frame = 0xc, abi = "", check = 0x6c2c_b899, clobbers = "eax, eflags")]
 pub fn draw_panel_counters(ctx: &mut Ctx) {
     let line = |ctx: &mut Ctx, y: u16, icon: u16, value: u16| {
         sprites::draw_clipped(ctx, 0x12b, y, icon, 0);

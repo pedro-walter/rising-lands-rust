@@ -100,6 +100,7 @@ pub fn order_theft(ctx: &mut Ctx, clan: u8, building: u16, kind: u8) {
 /// active unit of type 7 owned by `clan`; the clan being played hears sound 0x11 once.
 #[port(
     0x473a07,
+    frame = 0x18,
     abi = "eax=clan:u8, edx=kind:u8, ebx=tile:u16",
     check = 0xb87b_d4e4,
     clobbers = "eax, edx, ebx, eflags"
@@ -208,7 +209,13 @@ pub fn order_send_to(ctx: &mut Ctx, clan: u8, tile: u16) {
 /// ([`enter_building`]). The clan being played hears, once, a sound chosen by the building type
 /// (1, 0xa and 0xd: sound 0xe; 2: sound 0xa unless the unit is type 0xa; 0x10: 0x19 for unit type 9,
 /// 0x24 for type 0xa); other building types are silent.
-#[port(0x473f4b, abi = "eax=clan:u8, edx=building:u16", check = 0x4b6d_8571, clobbers = "eax, edx, eflags")]
+#[port(
+    0x473f4b,
+    frame = 0x20,
+    abi = "eax=clan:u8, edx=building:u16",
+    check = 0x4b6d_8571,
+    clobbers = "eax, edx, eflags"
+)]
 pub fn order_enter_building(ctx: &mut Ctx, clan: u8, building: u16) {
     let bk = crate::buildings::kind(ctx, building) as u8;
     each_active_sound(ctx, clan, |ctx, slot| {
@@ -278,7 +285,7 @@ pub fn message_movie(ctx: &mut Ctx) {
 /// Guest `0x4637e0`: toggles the alliance of `clan` with `other`: an ally is removed; otherwise
 /// `other` becomes an ally and, when `clan` is the list owner, the movie of the message is
 /// opened (name 0).
-#[port(0x4637e0, abi = "eax=clan:u8, edx=other:u8", check = 0x4447_08e4, clobbers = "eax, edx, eflags")]
+#[port(0x4637e0, frame = 0x8, abi = "eax=clan:u8, edx=other:u8", check = 0x4447_08e4, clobbers = "eax, edx, eflags")]
 pub fn toggle_ally(ctx: &mut Ctx, clan: u8, other: u8) {
     if crate::diplomacy::allied(ctx, clan, other) {
         crate::diplomacy::remove_ally(ctx, clan, other);
@@ -296,7 +303,7 @@ pub fn toggle_ally(ctx: &mut Ctx, clan: u8, other: u8) {
 /// 0xe is appended to the list (up to 0xff entries) with the flag set. The first such unit of
 /// a clan being played whose type is not 10 or 0xb to 0x10 plays a sound: 0x16 for a type 7
 /// unit in state 0xb or 0xf (after releasing its channel), else 8.
-#[port(0x472769, abi = "eax=clan:u8, edx=tag:u8", check = 0x0b5b_2bf9, clobbers = "eax, edx, eflags")]
+#[port(0x472769, frame = 0x18, abi = "eax=clan:u8, edx=tag:u8", check = 0x0b5b_2bf9, clobbers = "eax, edx, eflags")]
 pub fn collect_list(ctx: &mut Ctx, clan: u8, tag: u8) {
     use crate::units::kinds::class_0b_10;
     use crate::units::records::{owner, state};

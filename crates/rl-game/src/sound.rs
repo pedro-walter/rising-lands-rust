@@ -667,7 +667,7 @@ pub fn cd_play_end(ctx: &mut Ctx, track: u32) -> u32 {
         if mci_reply(ctx, command, reply, 0x28) != 0 || mci(ctx, MCI_FORMAT_TMSF) != 0 {
             return 0;
         }
-        let length = ctx.direct(|ctx| crate::crt::string::atoi(ctx, reply));
+        let length = crate::crt::string::atoi(ctx, reply);
         ctx.host().win32.time_get_time().wrapping_add(length)
     })
 }
@@ -689,7 +689,7 @@ pub fn cd_open(ctx: &mut Ctx) {
         if mci(ctx, buf) != 0 || mci_reply(ctx, MCI_TRACK_COUNT, buf, 0xc) != 0 || mci(ctx, MCI_OPEN_FORMAT_TMSF) != 0 {
             return;
         }
-        let count = ctx.direct(|ctx| crate::crt::string::atoi(ctx, buf));
+        let count = crate::crt::string::atoi(ctx, buf);
         CD_OPEN.set(ctx, 1);
         CD_TRACK_COUNT.set(ctx, count);
         CD_PLAYING.set(ctx, 0);
@@ -731,7 +731,13 @@ fn start_track(ctx: &mut Ctx, track: u32, repeat: u8) -> u32 {
 /// Guest `0x467a8c`: plays CD track `track` ([`start_track`]), asking for it to be repeated when
 /// `repeat` is non-zero. The answer in EAX is 1 on success; nothing happens when the device is
 /// not open.
-#[port(0x467a8c, abi = "eax=track:u32, edx=repeat:u8 -> eax", check = 0x96f9_1416, clobbers = "edx, eflags")]
+#[port(
+    0x467a8c,
+    frame = 0x5c,
+    abi = "eax=track:u32, edx=repeat:u8 -> eax",
+    check = 0x96f9_1416,
+    clobbers = "edx, eflags"
+)]
 pub fn cd_play(ctx: &mut Ctx, track: u32, repeat: u8) -> u32 {
     if CD_OPEN.get(ctx) == 0 {
         return track & !0xff;
@@ -783,7 +789,7 @@ const MUSIC_WORD_521F8C: u32 = 0x0052_1f8c;
 
 /// Guest `0x489f76`: frees the music channel's handle slot, then clears `sound_music_on` and
 /// `0x521f8c`.
-#[port(0x489f76, abi = "", check = 0xa65b_1e31, clobbers = "eax, eflags")]
+#[port(0x489f76, frame = 0x4, abi = "", check = 0xa65b_1e31, clobbers = "eax, eflags")]
 pub fn free_music_handle(ctx: &mut Ctx) {
     crate::crt::io::free_global(ctx, MUSIC_HANDLE_SLOT, MUSIC_HANDLE_TEXT);
     MUSIC_ON.set(ctx, 0);
@@ -793,7 +799,7 @@ pub fn free_music_handle(ctx: &mut Ctx) {
 /// Stops (when it plays) and releases the buffer held at `rec` (its first dword), then clears the
 /// record's second dword.
 fn stop_and_release(ctx: &mut Ctx, rec: u32, saved: u32) {
-    // The original's frame: its saved registers and the return address of each call.
+    // The original's frame: its saved registers.
     ctx.with_stack(saved, |ctx, _| stop_and_release_in(ctx, rec));
 }
 
@@ -810,14 +816,14 @@ fn stop_and_release_in(ctx: &mut Ctx, rec: u32) {
 /// Guest `0x48ac53`: stops and releases the buffer of the record `rec` ([`stop_and_release`]).
 #[port(0x48ac53, abi = "eax=rec:u32", check = 0x01f4_e95e, clobbers = "eax, eflags")]
 pub fn stop_release(ctx: &mut Ctx, rec: u32) {
-    stop_and_release(ctx, rec, 8);
+    stop_and_release(ctx, rec, 4);
 }
 
 /// Guest `0x48adb3`: [`stop_and_release`] on the record `rec`, then takes it off the
 /// [`PAIRS_B`] stack ([`pop_pair`]).
 #[port(0x48adb3, abi = "eax=rec:u32", check = 0x722e_e452, clobbers = "eax, eflags")]
 pub fn stop_release_pop_b(ctx: &mut Ctx, rec: u32) {
-    stop_and_release(ctx, rec, 20);
+    stop_and_release(ctx, rec, 16);
     pop_pair(ctx, PAIRS_B, PAIRS_B_TOP, rec);
 }
 
@@ -832,7 +838,7 @@ pub fn push_pair_b(ctx: &mut Ctx, src: u32, value: u32) -> u32 {
     }
     let top = top.wrapping_add(1);
     PAIRS_B_TOP.set(ctx, top);
-    let dup = ctx.with_stack(16, |ctx, _| duplicate(ctx, src));
+    let dup = ctx.with_stack(0xc, |ctx, _| duplicate(ctx, src));
     let at = PAIRS_B.wrapping_add((top as u32) << 3);
     ctx.wr32(at, dup);
     if dup == 0 {
@@ -848,7 +854,7 @@ const MUSIC_ALLOC_TEXT: u32 = 0x49533c;
 /// Guest `0x489f39`: allocates the 8-byte holder of the music channel ([`MUSIC_CHANNEL`] +0x20
 /// and +0x2c), points its second dword back at the channel, clears [`MUSIC_ON`] and sets the
 /// dword before it. Returns the holder.
-#[port(0x489f39, abi = "-> eax", check = 0xd26f_040a, clobbers = "eflags")]
+#[port(0x489f39, frame = 0x8, abi = "-> eax", check = 0xd26f_040a, clobbers = "eflags")]
 pub fn init_music(ctx: &mut Ctx) -> u32 {
     let holder = alloc_global(ctx, 8, MUSIC_ALLOC_TEXT);
     let m = MUSIC_CHANNEL.addr;
@@ -867,6 +873,7 @@ pub fn init_music(ctx: &mut Ctx) -> u32 {
 /// word `+4` (`alt` unless it is 0x100) and a zero at +0x14. Returns 1, or 0 for no entry.
 #[port(
     0x48a0f4,
+    frame = 0x8,
     abi = "eax=rec:u32, edx=key:u32, ebx=table:u32, ecx=volume:u32 -> eax",
     pop = 4,
     check = 0xb448_ddd6,
@@ -921,7 +928,7 @@ fn copy_cstr(ctx: &mut Ctx, mut src: u32, mut dst: u32) {
 /// word for `rec + 4`), then the data into a block of `GlobalAlloc`. Returns the block, or 0
 /// when the file does not open, has a wrong header, the block cannot be had or the read is
 /// short (the block is freed then).
-#[port(0x48b496, abi = "eax=name:u32, edx=rec:u32 -> eax", check = 0xb3cb_c5b2, clobbers = "edx, eflags")]
+#[port(0x48b496, frame = 0x2c, abi = "eax=name:u32, edx=rec:u32 -> eax", check = 0xb3cb_c5b2, clobbers = "edx, eflags")]
 pub fn load_file(ctx: &mut Ctx, name: u32, rec: u32) -> u32 {
     copy_cstr(ctx, name, SOUND_PATH);
     let mut end = SOUND_PATH;
@@ -934,7 +941,7 @@ pub fn load_file(ctx: &mut Ctx, name: u32, rec: u32) -> u32 {
         return 0;
     }
     // The header at the bottom, then the block pointer and the size.
-    ctx.with_stack(0x30, |ctx, esp| {
+    ctx.with_stack(0x2c, |ctx, esp| {
         hread(ctx, file, esp, 0x10);
         let ok = ctx.rd32(esp) == SOUND_MAGIC;
         if ok {
@@ -984,7 +991,7 @@ const SCRATCH_SIZE: u32 = 0x27100;
 /// name and [`BANK_SUFFIX`]) with its handle at +8 and the in-memory data at +0x10 and +0x14
 /// cleared. 0 for an open bank, and when the header or the file cannot be had (the header
 /// block is freed in the second case); else 1.
-#[port(0x48b5a6, abi = "eax=name:u32, edx=rec:u32 -> eax", check = 0xa371_a6d9, clobbers = "edx, eflags")]
+#[port(0x48b5a6, frame = 0x10, abi = "eax=name:u32, edx=rec:u32 -> eax", check = 0xa371_a6d9, clobbers = "edx, eflags")]
 pub fn open_bank(ctx: &mut Ctx, name: u32, rec: u32) -> u32 {
     if ctx.rd32(rec) == 1 {
         return 0;
@@ -1014,7 +1021,7 @@ pub fn open_bank(ctx: &mut Ctx, name: u32, rec: u32) -> u32 {
 
 /// Guest `0x48b687`: closes the open sound bank `rec`: frees its in-memory data when it has any
 /// (+0x10 is 1), then its header, and closes the file. Nothing for a bank that is not open.
-#[port(0x48b687, abi = "eax=rec:u32", check = 0xd2b3_5bbd, clobbers = "eax, eflags")]
+#[port(0x48b687, frame = 0xc, abi = "eax=rec:u32", check = 0xd2b3_5bbd, clobbers = "eax, eflags")]
 pub fn close_bank(ctx: &mut Ctx, rec: u32) {
     if ctx.rd32(rec) == 0 {
         return;
@@ -1054,7 +1061,7 @@ pub fn create_buffer(ctx: &mut Ctx, channels: u32, rate: u32, bits: u32, bytes: 
         ctx.wr32(d.wrapping_add(0x1c), rate.wrapping_mul(align as u32));
         ctx.wr16(d.wrapping_add(0x22), bits as u16);
         ctx.wr16(d.wrapping_add(0x14), 1);
-        ctx.direct(|ctx| crate::crt::string::memset(ctx, d, 0, 0x14));
+        crate::crt::string::memset(ctx, d, 0, 0x14);
         ctx.wr32(d, 0x14);
         ctx.wr32(d.wrapping_add(4), 0xe0);
         ctx.wr32(d.wrapping_add(8), bytes);
@@ -1086,7 +1093,7 @@ pub fn set_primary_format(ctx: &mut Ctx, channels: u16, rate: u16, align: u16, b
         let out = d.wrapping_add(0x24);
         ctx.wr32(out, 0);
         let fmt = d.wrapping_add(0x14);
-        ctx.direct(|ctx| crate::crt::string::memset(ctx, fmt, 0, 0x10));
+        crate::crt::string::memset(ctx, fmt, 0, 0x10);
         ctx.wr16(d.wrapping_add(0x16), channels);
         ctx.wr16(fmt, 1);
         ctx.wr32(d.wrapping_add(0x18), rate as u32);
@@ -1094,7 +1101,7 @@ pub fn set_primary_format(ctx: &mut Ctx, channels: u16, rate: u16, align: u16, b
         ctx.wr32(d.wrapping_add(0x1c), avg);
         ctx.wr16(d.wrapping_add(0x20), align);
         ctx.wr16(d.wrapping_add(0x22), bits);
-        ctx.direct(|ctx| crate::crt::string::memset(ctx, d, 0, 0x14));
+        crate::crt::string::memset(ctx, d, 0, 0x14);
         ctx.wr32(d, 0x14);
         ctx.wr32(d.wrapping_add(4), 1);
         ctx.wr32(d.wrapping_add(8), 0);
@@ -1114,7 +1121,7 @@ pub fn set_primary_format(ctx: &mut Ctx, channels: u16, rate: u16, align: u16, b
 /// Guest `0x48bef4`: starts the buffer of channel `rec` unless it plays already: rewound, at the
 /// volume of [`volume_db`], looping when the channel's word at +0xc is 1. 1 when it plays
 /// then, 0 when there is no buffer or a call failed.
-#[port(0x48bef4, abi = "eax=rec:u32 -> eax", check = 0x0c62_7af7, clobbers = "eflags")]
+#[port(0x48bef4, frame = 0x18, abi = "eax=rec:u32 -> eax", check = 0x0c62_7af7, clobbers = "eflags")]
 pub fn play_channel(ctx: &mut Ctx, rec: u32) -> u32 {
     let holder = ctx.rd32(rec.wrapping_add(0x20));
     let looping = ctx.rd32(rec.wrapping_add(0xc));
@@ -1166,15 +1173,16 @@ pub fn decode_into_buffer(ctx: &mut Ctx, buf: u32, src: u32, n: u32, block: u32,
     if buf == 0 {
         return;
     }
-    // Three saved registers, then the two locals.
+    // Three saved registers, then the two locals; the decoders' three stack words and return
+    // address go below.
     ctx.with_stack(0x14, |ctx, ptr| {
         let bytes = ptr.wrapping_add(4);
         com(ctx, buf, SLOT_LOCK, &[0, n, ptr, bytes, 0, 0, 0]);
         let dst = ctx.rd32(ptr);
         if channels == 1 {
-            decode_adpcm_mono(ctx, src, n, dst, block);
+            ctx.with_stack(0x10, |ctx, _| decode_adpcm_mono(ctx, src, n, dst, block));
         } else {
-            decode_adpcm_stereo(ctx, src, n, dst, block);
+            ctx.with_stack(0x10, |ctx, _| decode_adpcm_stereo(ctx, src, n, dst, block));
         }
         let (p, b) = (ctx.rd32(ptr), ctx.rd32(bytes));
         com(ctx, buf, SLOT_UNLOCK, &[p, b, 0, 0]);
@@ -1182,14 +1190,20 @@ pub fn decode_into_buffer(ctx: &mut Ctx, buf: u32, src: u32, n: u32, block: u32,
 }
 
 /// Guest `0x48c137`: `_llseek(file, offset, 0)`.
-#[port(0x48c137, abi = "eax=file:u32, edx=offset:u32 -> eax", check = 0x654d_4d56, clobbers = "edx, eflags")]
+#[port(
+    0x48c137,
+    frame = 0x4,
+    abi = "eax=file:u32, edx=offset:u32 -> eax",
+    check = 0x654d_4d56,
+    clobbers = "edx, eflags"
+)]
 pub fn seek_start(ctx: &mut Ctx, file: u32, offset: u32) -> u32 {
     llseek(ctx, file, offset, 0)
 }
 
 /// Guest `0x48c141`: reads `n` bytes of `file` into the scratch block ([`SCRATCH_BLOCK`]);
 /// the block when all were read, else 0 (also without the block).
-#[port(0x48c141, abi = "eax=file:u32, edx=n:u32 -> eax", check = 0x19d2_4e59, clobbers = "edx, eflags")]
+#[port(0x48c141, frame = 0x8, abi = "eax=file:u32, edx=n:u32 -> eax", check = 0x19d2_4e59, clobbers = "edx, eflags")]
 pub fn read_scratch(ctx: &mut Ctx, file: u32, n: u32) -> u32 {
     let block = SCRATCH_BLOCK.get(ctx);
     if block == 0 {
@@ -1203,7 +1217,7 @@ pub fn read_scratch(ctx: &mut Ctx, file: u32, n: u32) -> u32 {
 
 /// Guest `0x48c16c`: allocates the scratch block ([`SCRATCH_BLOCK`], [`SCRATCH_SIZE`] bytes).
 /// 1 when it was had, else 0.
-#[port(0x48c16c, abi = "-> eax", check = 0x9869_3d88, clobbers = "eflags")]
+#[port(0x48c16c, frame = 0x4, abi = "-> eax", check = 0x9869_3d88, clobbers = "eflags")]
 pub fn alloc_scratch(ctx: &mut Ctx) -> u32 {
     let block = alloc_global(ctx, SCRATCH_SIZE, SCRATCH_TEXT);
     SCRATCH_BLOCK.set(ctx, block);
@@ -1212,7 +1226,7 @@ pub fn alloc_scratch(ctx: &mut Ctx) -> u32 {
 
 /// Guest `0x48c51d`: the C library's `rand`: the seed in the per-thread record advances by
 /// `seed * 0x41c64e6d + 0x3039` and 15 bits of it (from bit 16) come back. 0 without the record.
-#[port(0x48c51d, abi = "-> eax", check = 0x2e0b_92a9, clobbers = "esi, edi, eflags")]
+#[port(0x48c51d, frame = 0x4, abi = "-> eax", check = 0x2e0b_92a9, clobbers = "esi, edi, eflags")]
 pub fn crt_rand(ctx: &mut Ctx) -> u32 {
     let p = crate::crt::stdio::err_record_field(ctx);
     if p == 0 {
@@ -1233,7 +1247,7 @@ pub fn crt_rand(ctx: &mut Ctx) -> u32 {
 #[port(0x489e35, abi = "eax=rec:u32", check = 0x2d86_3c89, clobbers = "eax, eflags")]
 pub fn release_holder(ctx: &mut Ctx, rec: u32) {
     // Four saved registers and the return address of each call.
-    ctx.with_stack(0x14, |ctx, _| release_holder_in(ctx, rec));
+    ctx.with_stack(0x10, |ctx, _| release_holder_in(ctx, rec));
 }
 
 fn release_holder_in(ctx: &mut Ctx, rec: u32) {
@@ -1337,7 +1351,7 @@ fn release_stopped_inner(ctx: &mut Ctx) {
 #[port(0x489f96, abi = "", check = 0x71be_9090, clobbers = "eax, eflags")]
 pub fn release_stopped(ctx: &mut Ctx) {
     // Three saved registers and the return address of each call.
-    ctx.with_stack(0x10, |ctx, _| release_stopped_inner(ctx));
+    ctx.with_stack(0xc, |ctx, _| release_stopped_inner(ctx));
 }
 
 /// Guest `0x48a14a`: sets the volume of the channel whose index is in the dword at `index_ptr`
@@ -1377,7 +1391,7 @@ pub fn set_channel_volume(ctx: &mut Ctx, index_ptr: u32, volume: u32) {
 #[port(0x48a438, abi = "eax=index_ptr:u32", check = 0xe98a_18a2, clobbers = "eax, eflags")]
 pub fn release_channel_at(ctx: &mut Ctx, index_ptr: u32) {
     // Two saved registers and the return address of each call.
-    ctx.with_stack(0xc, |ctx, _| {
+    ctx.with_stack(0x8, |ctx, _| {
         let index = ctx.rd32(index_ptr);
         if index == u32::MAX {
             return;
@@ -1429,7 +1443,7 @@ const SET_ENTRY: u32 = 0x48a0f4;
 )]
 pub fn start_channel(ctx: &mut Ctx, key: u32, table: u32, index_ptr: u32, ecx: u32, volume: u32) -> u32 {
     // Three saved registers, two dwords of locals and the return address of each call.
-    ctx.with_stack(0x18, |ctx, _| {
+    ctx.with_stack(0x14, |ctx, _| {
         let entry = |ctx: &mut Ctx, rec: u32| {
             let regs = Regs { eax: rec, edx: key, ebx: table, ecx, ..Regs::default() };
             ctx.call(SET_ENTRY, regs, &[volume]).eax
@@ -1485,29 +1499,30 @@ pub fn start_channel(ctx: &mut Ctx, key: u32, table: u32, index_ptr: u32, ecx: u
     })
 }
 
-/// Guest `0x48aac0`: a jump to [`release_channel_at`].
+/// Guest `0x48aac0`: a jump to [`release_channel_at`] (entered without a return address of
+/// its own).
 #[port(0x48aac0, abi = "eax=index_ptr:u32", check = 0xa6f0_1484, clobbers = "eax, eflags")]
 pub fn release_channel_at_jump(ctx: &mut Ctx, index_ptr: u32) {
-    release_channel_at(ctx, index_ptr);
+    __port_entry_release_channel_at(ctx, index_ptr);
 }
 
 /// Guest `0x48aaca`: a jump to [`start_waiting_channels`].
 #[port(0x48aaca, abi = "", check = 0x9510_057a, clobbers = "eax, eflags")]
 pub fn start_waiting_channels_jump(ctx: &mut Ctx) {
-    start_waiting_channels(ctx);
+    __port_entry_start_waiting_channels(ctx);
 }
 
 /// Guest `0x48aac5`: a jump to [`release_all_channels`] (the saved registers it leaves on the
 /// stack come from its caller, hence the inputs).
 #[port(0x48aac5, abi = "ebx=ebx:u32, ecx=ecx:u32, edx=edx:u32", check = 0xdf1e_9a03, clobbers = "eax, eflags")]
 pub fn release_all_channels_jump(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32) {
-    release_all_channels(ctx, ebx, ecx, edx);
+    __port_entry_release_all_channels(ctx, ebx, ecx, edx);
 }
 
 /// Guest `0x48aacf`: a jump to [`set_channel_volume`].
 #[port(0x48aacf, abi = "eax=index_ptr:u32, edx=volume:u32", check = 0x3a17_5894, clobbers = "eax, edx, eflags")]
 pub fn set_channel_volume_jump(ctx: &mut Ctx, index_ptr: u32, volume: u32) {
-    set_channel_volume(ctx, index_ptr, volume);
+    __port_entry_set_channel_volume(ctx, index_ptr, volume);
 }
 
 /// Guest `0x48aad4`: loads the sound `rec` (+0 offset, +4 bytes, +8 channels, +9 bits, +0xa rate,
@@ -1518,7 +1533,7 @@ pub fn set_channel_volume_jump(ctx: &mut Ctx, index_ptr: u32, volume: u32) {
 #[port(0x48aad4, abi = "eax=rec:u32, edx=file:u32 -> eax", check = 0x48ab_bde9, clobbers = "edx, eflags")]
 pub fn load_entry(ctx: &mut Ctx, rec: u32, file: u32) -> u32 {
     // Five saved registers and the return address of each call.
-    ctx.with_stack(0x18, |ctx, _| {
+    ctx.with_stack(0x14, |ctx, _| {
         let at = |off: u32| rec.wrapping_add(off);
         let handle = ctx.rd32(file.wrapping_add(8));
         let in_memory = ctx.rd32(file.wrapping_add(0x10)) == 1;
@@ -1558,7 +1573,7 @@ pub fn load_entry(ctx: &mut Ctx, rec: u32, file: u32) -> u32 {
                 let (n, block) = (ctx.rd32(at(4)), ctx.rd16(at(0xe)) as u32);
                 let channels = ctx.rd8(at(8)) as u32;
                 // The channel count is pushed.
-                ctx.with_stack(4, |ctx, _| decode_into_buffer(ctx, buf, src, n, block, channels));
+                decode_into_buffer(ctx, buf, src, n, block, channels);
                 buf
             }
             _ => 0,
@@ -1572,7 +1587,7 @@ pub fn load_entry(ctx: &mut Ctx, rec: u32, file: u32) -> u32 {
 #[port(0x48bdf7, abi = "eax=hwnd:u32 -> eax", check = 0x62f6_f8fd, clobbers = "eflags")]
 pub fn init_direct_sound(ctx: &mut Ctx, hwnd: u32) -> u32 {
     // Four saved registers and the return address of each call.
-    ctx.with_stack(0x10, |ctx, _| {
+    ctx.with_stack(0xc, |ctx, _| {
         if DIRECT_SOUND.get(ctx) != 0 {
             return 0;
         }
@@ -1593,7 +1608,7 @@ pub fn init_direct_sound(ctx: &mut Ctx, hwnd: u32) -> u32 {
 #[port(0x48aa04, abi = "", check = 0x0eda_e4f3, clobbers = "eax, eflags")]
 pub fn shut_down(ctx: &mut Ctx) {
     // One saved register and the return address of each call.
-    ctx.with_stack(8, |ctx, _| {
+    ctx.with_stack(0x4, |ctx, _| {
         if SOUND_READY.get(ctx) == 0 {
             return;
         }
@@ -1626,7 +1641,7 @@ pub fn push_pair_a(ctx: &mut Ctx, rec: u32) -> u32 {
     let file = ctx.rd32(rec.wrapping_add(4));
     let info = ctx.rd32(rec.wrapping_add(0x1c));
     // Four saved registers and the return address of the call.
-    let entry = ctx.with_stack(0x14, |ctx, _| load_entry(ctx, info, file));
+    let entry = ctx.with_stack(0x10, |ctx, _| load_entry(ctx, info, file));
     let at = PAIRS_A.wrapping_add((index as u32) << 3);
     ctx.wr32(at, entry);
     if entry == 0 {
@@ -1653,7 +1668,7 @@ pub fn start_in_bank(ctx: &mut Ctx, id: u32, key: u32, index_ptr: u32, ecx: u32,
         _ => return ecx,
     };
     // The saved ESI, the pushed volume and the return address of the call.
-    ctx.with_stack(0xc, |ctx, _| start_channel(ctx, key, bank, index_ptr, ecx & 0xff, volume));
+    ctx.with_stack(4, |ctx, _| start_channel(ctx, key, bank, index_ptr, ecx & 0xff, volume));
     ecx & 0xff
 }
 
@@ -1670,8 +1685,8 @@ pub fn start_in_bank(ctx: &mut Ctx, id: u32, key: u32, index_ptr: u32, ecx: u32,
 /// read by its caller).
 #[port(0x48a7f9, abi = "", check = 0x30bb_2417, clobbers = "eax, eflags")]
 pub fn start_waiting_channels(ctx: &mut Ctx) {
-    ctx.with_stack(4, |ctx, _| release_stopped(ctx));
-    ctx.with_stack(4, |ctx, _| update_volumes(ctx));
+    ctx.with_stack(0x0, |ctx, _| release_stopped(ctx));
+    update_volumes(ctx);
     // Six saved registers and a local word.
     ctx.with_stack(0x1c, |ctx, frame| {
         let mut i = channel_top(ctx) as i32;
@@ -1698,36 +1713,36 @@ pub fn start_waiting_channels(ctx: &mut Ctx) {
                     ctx.wr32(m.wrapping_add(0x1c), v);
                     ctx.wr32(m.wrapping_add(0x14), 1);
                     let file = ctx.rd32(m.wrapping_add(4));
-                    let entry = ctx.with_stack(4, |ctx, _| load_entry(ctx, v, file));
+                    let entry = load_entry(ctx, v, file);
                     let holder = ctx.rd32(m.wrapping_add(0x20));
                     ctx.wr32(holder, entry);
-                    ctx.with_stack(4, |ctx, _| play_channel(ctx, m));
-                    ctx.with_stack(4, |ctx, _| free_channel(ctx, i));
+                    play_channel(ctx, m);
+                    free_channel(ctx, i);
                     MUSIC_ON.set(ctx, 1);
                 }
             } else if found == 0 {
-                if ctx.with_stack(4, |ctx, _| pairs_a_full(ctx)) == 0 {
-                    let pair = ctx.with_stack(4, |ctx, _| push_pair_a(ctx, rec));
+                if pairs_a_full(ctx) == 0 {
+                    let pair = push_pair_a(ctx, rec);
                     ctx.wr32(rec.wrapping_add(0x20), pair);
                     if pair != 0 {
                         ctx.wr32(rec.wrapping_add(0x24), 0);
                         play = true;
                     }
                 }
-            } else if ctx.with_stack(4, |ctx, _| pairs_b_full(ctx)) == 0 {
+            } else if pairs_b_full(ctx) == 0 {
                 let src = ctx.rd32(found);
-                let pair = ctx.with_stack(4, |ctx, _| push_pair_b(ctx, src, rec));
+                let pair = push_pair_b(ctx, src, rec);
                 ctx.wr32(rec.wrapping_add(0x20), pair);
                 if pair != 0 {
                     ctx.wr32(rec.wrapping_add(0x24), 1);
                     play = true;
                 }
-            } else if ctx.with_stack(4, |ctx, _| pairs_a_full(ctx)) != 0 {
+            } else if pairs_a_full(ctx) != 0 {
                 return;
             }
             if play {
-                ctx.with_stack(4, |ctx, _| play_channel(ctx, rec));
-                ctx.with_stack(4, |ctx, _| move_to_free(ctx, i));
+                play_channel(ctx, rec);
+                move_to_free(ctx, i);
                 CHANNEL_STARTED.set(ctx, 1);
             }
             i -= 1;
@@ -1748,7 +1763,7 @@ const SPRINTF: u32 = 0x48cfbb;
 pub fn init_sound(ctx: &mut Ctx, eax: u32) -> u32 {
     // Three saved registers, the 0x100-byte name buffer (above the lowest word) and the return
     // address of each call.
-    ctx.with_stack(0x110, |ctx, base| {
+    ctx.with_stack(0x10c, |ctx, base| {
         let name = base.wrapping_add(4);
         if SOUND_READY.get(ctx) != 0 {
             return eax & !0xff;

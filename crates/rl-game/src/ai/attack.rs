@@ -102,7 +102,13 @@ fn attack_entry(ctx: &mut Ctx, slot: u32, entry: u32, count_at: u32) -> u32 {
 /// less +6) and whose clan type byte is not 0 is attacked, and that byte is added to the word;
 /// when there is none the first target is attacked and the byte added to the zone's word at
 /// +0x12. Returns the id of the target (the upper half is the entry's address).
-#[port(0x48829d, abi = "eax=slot:u32, edx=zone:u32 -> eax", check = 0xe3cc_1142, clobbers = "edx, eflags")]
+#[port(
+    0x48829d,
+    frame = 0x44,
+    abi = "eax=slot:u32, edx=zone:u32 -> eax",
+    check = 0xe3cc_1142,
+    clobbers = "edx, eflags"
+)]
 pub fn attack_for_zone(ctx: &mut Ctx, slot: u32, zone: u32) -> u32 {
     let owner = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(slot.wrapping_mul(Unit::STRIDE))) as u32;
     if slot == 0xffff {

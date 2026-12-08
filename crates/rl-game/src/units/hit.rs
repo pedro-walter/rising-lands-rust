@@ -37,8 +37,7 @@ fn armour_class(kind: u8) -> Option<u16> {
     clobbers = "eax, edx, ebx, ecx, eflags"
 )]
 pub fn apply_hit(ctx: &mut Ctx, victim: u16, event: u8, attacker: u16, weapon: u8) {
-    // Three saved registers and 0x2c bytes of locals; each direct call reserves its return
-    // address ([`Ctx::direct`]).
+    // Three saved registers and 0x2c bytes of locals.
     ctx.with_stack(0x38, |ctx, base| apply_hit_body(ctx, victim, event, attacker, weapon, base));
 }
 
@@ -55,24 +54,22 @@ fn apply_hit_body(ctx: &mut Ctx, victim: u16, event: u8, attacker: u16, weapon: 
             let (vkind, akind) = (ctx.rd8(rv + 1), ctx.rd8(ra + 1));
             let table = ctx.rd32(CLAN_TYPE_BYTES.get(ctx).wrapping_add(akind as u32 * 4));
             let mut d = ctx.rd8(ra + 0xf7).wrapping_add(ctx.rd8(table.wrapping_add(vkind as u32)));
-            let field = ctx.direct(|ctx| clan_tables::entry_field(ctx, ctx.rd8(ra), 5, akind, attacker as u32)) as u8;
+            let field = clan_tables::entry_field(ctx, ctx.rd8(ra), 5, akind, attacker as u32) as u8;
             d = d.wrapping_add(field);
-            let near = ctx.direct(|ctx| super::footprint::clan_unit_near(ctx, ctx.rd8(ra), ctx.rd16(ra + 0x7c), 10))
-                & 0xff
-                != 0;
+            let near = super::footprint::clan_unit_near(ctx, ctx.rd8(ra), ctx.rd16(ra + 0x7c), 10) & 0xff != 0;
             if near {
                 d = d.wrapping_add(ctx.rd8(0x4965ac));
             }
             damage = Some(d);
-            ctx.direct(|ctx| unit_event(ctx, victim, 0x48, attacker));
+            unit_event(ctx, victim, 0x48, attacker);
             who = Some(ctx.rd8(ra));
         }
         3 => {
             let vkind = ctx.rd8(rv + 1);
-            let bkind = ctx.direct(|ctx| buildings::kind(ctx, attacker)) & 0xff;
-            damage = Some(ctx.direct(|ctx| buildings::type_value_reg(ctx, bkind, 1, vkind)) as u8);
-            who = Some(ctx.direct(|ctx| buildings::owner(ctx, attacker)).0 as u8);
-            ctx.direct(|ctx| unit_event(ctx, victim, 0x4c, attacker));
+            let bkind = buildings::kind(ctx, attacker) & 0xff;
+            damage = Some(buildings::type_value_reg(ctx, bkind, 1, vkind) as u8);
+            who = Some(buildings::owner(ctx, attacker).0 as u8);
+            unit_event(ctx, victim, 0x4c, attacker);
         }
         4 => {
             if weapon == 0x1d {
@@ -103,13 +100,13 @@ fn apply_hit_body(ctx: &mut Ctx, victim: u16, event: u8, attacker: u16, weapon: 
         _ => {}
     }
     let mut damage = damage.unwrap_or_else(|| ctx.rd8(base + 0x20)).wrapping_sub(ctx.rd8(rv + 0xf6));
-    let field = ctx.direct(|ctx| clan_tables::entry_field(ctx, ctx.rd8(ra), 6, ctx.rd8(ra + 1), damage as u32)) as u8;
+    let field = clan_tables::entry_field(ctx, ctx.rd8(ra), 6, ctx.rd8(ra + 1), damage as u32) as u8;
     damage = damage.wrapping_sub(field);
     if (damage as i8) < 0 {
         damage = 1;
     }
     tile_sound(ctx, victim, rv, 0x100);
-    if ctx.direct(|ctx| misc::bits::get_bit(ctx, ctx.rd8(rv + 0xdc), 3)) != 0 {
+    if misc::bits::get_bit(ctx, ctx.rd8(rv + 0xdc), 3) != 0 {
         damage = damage.wrapping_sub(1);
     }
     let value = ctx.rd16(rv + 0x9a);
@@ -125,15 +122,15 @@ fn apply_hit_body(ctx: &mut Ctx, victim: u16, event: u8, attacker: u16, weapon: 
         // ported code, as the owner asked); a fix goes behind a `Fix::` id in docs/FIXES.md.
         let xp = ctx.rd8(ra + 0xaf);
         ctx.wr8(ra + 0xaf, xp & 0xe0);
-        ctx.direct(|ctx| super::lifecycle::set_rank(ctx, attacker, (xp >> 5).wrapping_add(1)));
+        super::lifecycle::set_rank(ctx, attacker, (xp >> 5).wrapping_add(1));
     }
     ctx.wr16(rv + 0x9a, 0);
     if ctx.rd8(rv + 1) == 1 {
         effect(ctx, 6, tile, 0, [0; 5]);
     }
-    ctx.direct(|ctx| super::walk::kill(ctx, victim));
+    super::walk::kill(ctx, victim);
     let vkind = ctx.rd8(rv + 1);
     let event = if vkind == 3 || (0xb..=0x11).contains(&vkind) { 1 } else { 0 };
     let who = who.unwrap_or_else(|| ctx.rd8(base + 0x28));
-    ctx.direct(|ctx| diplomacy::grudge(ctx, ctx.rd8(rv) as u32, who as u32, event));
+    diplomacy::grudge(ctx, ctx.rd8(rv) as u32, who as u32, event);
 }

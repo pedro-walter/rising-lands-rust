@@ -96,6 +96,7 @@ fn ring_search(ctx: &mut Ctx, start: u16, dest: u16, facing: u8) -> Option<u16> 
 /// those of the incoming EAX on success (with AH = 1 when the tile is the start).
 #[port(
     0x43b30b,
+    frame = 0x1f8,
     abi = "eax=start:u32, edx=dest:u16, ebx=unit:u16, ecx=mask:u8, stack0=buf:u32, stack1=no_unit:u8, stack2=no_building:u8 -> eax",
     check = 0xd7a8_b9d5,
     clobbers = "edx, ebx, ecx, eflags"

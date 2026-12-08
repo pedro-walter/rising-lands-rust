@@ -137,12 +137,12 @@ fn entry(clan: u16, kind: u8) -> StockEntry {
 /// above is lowered when the bit is clear and the bit set, otherwise the bit is cleared; an
 /// equal digit clears a set bit. Any change (and a cleared equal bit) raises the default table
 /// dirty flag. The digits are written back as the new shown figure.
-#[port(0x467718, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x467718, frame = 0x28, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn step_displays(ctx: &mut Ctx) {
     use crate::layout::sprites::DEFAULT_TABLE_DIRTY;
     use crate::layout::units::LIST_OWNER;
     use crate::misc::bits::{digits_of, digits_value, get_bit, set_bit};
-    ctx.with_stack(0x10, |ctx, esp| {
+    ctx.with_stack(0x28, |ctx, esp| {
         for kind in 0..4u32 {
             let entry = StockEntry::at(LIST_OWNER.get(ctx) as u32 * 4 + kind);
             let shown = entry.shown(ctx);

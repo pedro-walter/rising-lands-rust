@@ -96,7 +96,7 @@ pub fn format(ctx: &mut Ctx, dest: u32, fmt: u32, ap: u32, putc: u32) -> u32 {
                 put(ctx, putc, s, c, ap, p);
                 continue;
             }
-            let q = ctx.direct(|ctx| parse_spec(ctx, p.wrapping_add(1), ap, s));
+            let q = parse_spec(ctx, p.wrapping_add(1), ap, s);
             let conv = ctx.rd8(q);
             p = q.wrapping_add(1);
             ctx.wr8(s + CHAR, conv);
@@ -116,7 +116,7 @@ pub fn format(ctx: &mut Ctx, dest: u32, fmt: u32, ap: u32, putc: u32) -> u32 {
                 }
                 continue;
             }
-            let mut text = ctx.direct(|ctx| convert(ctx, buf, ap, s, empty));
+            let mut text = convert(ctx, buf, ap, s, empty);
             if ctx.rd8(s + FLAGS) & 8 == 0 && ctx.rd8(s + PAD) == b' ' {
                 pad_field(ctx, putc, s, ap, p);
             }
@@ -170,7 +170,13 @@ pub fn format(ctx: &mut Ctx, dest: u32, fmt: u32, ap: u32, putc: u32) -> u32 {
 /// Guest `0x48f2c2`: parses the flags, width (digits or `*`), precision (`.` digits or `.*`;
 /// a negative `*` gives -1) and size letter of a conversion at `p` into record `s`. Returns the
 /// address of the conversion character. A negative `*` width means `-` and its magnitude.
-#[port(0x48f2c2, abi = "eax=p:u32, edx=ap:u32, ebx=s:u32 -> eax", check = 0x2472_1fcc, clobbers = "edx, eflags")]
+#[port(
+    0x48f2c2,
+    frame = 0xc,
+    abi = "eax=p:u32, edx=ap:u32, ebx=s:u32 -> eax",
+    check = 0x2472_1fcc,
+    clobbers = "edx, eflags"
+)]
 pub fn parse_spec(ctx: &mut Ctx, p: u32, ap: u32, s: u32) -> u32 {
     let digit = |c: u8| c.is_ascii_digit();
     ctx.wr8(s + PREFIX, 0);
@@ -269,6 +275,7 @@ fn unsigned_arg(ctx: &mut Ctx, ap: u32, s: u32) -> u32 {
 /// the segment register instead.)
 #[port(
     0x48f600,
+    frame = 0x1c,
     abi = "eax=buf:u32, edx=ap:u32, ebx=s:u32, ecx=empty:u32 -> eax",
     check = 0xebf2_2153,
     clobbers = "ebx, ecx, edx, eflags"

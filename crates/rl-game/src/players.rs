@@ -55,7 +55,7 @@ pub fn stub(_ctx: &mut Ctx) {}
 /// Guest `0x46d629`: every 2000 ticks, for each ordered pair of different clans 0-3 that did no
 /// hostile act since the last time, fires grudge event [`GRUDGE_QUIET`] (clan `a` against `b`);
 /// every counter is reset to 0 on the way.
-#[port(0x46d629, abi = "", check = 0xd565_414c, clobbers = "eax, eflags")]
+#[port(0x46d629, frame = 0x14, abi = "", check = 0xd565_414c, clobbers = "eax, eflags")]
 pub fn quiet_grudges(ctx: &mut Ctx) {
     if !TICK_COUNTER.get(ctx).is_multiple_of(2000) {
         return;

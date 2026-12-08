@@ -81,7 +81,13 @@ fn reset_task(ctx: &mut Ctx, b: u32) {
 /// the original hands on to the refresh when the unit is of type 9.
 /// The upper bytes of EAX are those the original leaves on each path (unverified on the path that
 /// ends in the change sound, where they follow the building address).
-#[port(0x41f76e, abi = "eax=eax:u32, edx=slot:u16, edi=edi:u32 -> eax", check = 0xc7cb_e52e, clobbers = "edx, eflags")]
+#[port(
+    0x41f76e,
+    frame = 0x20,
+    abi = "eax=eax:u32, edx=slot:u16, edi=edi:u32 -> eax",
+    check = 0xc7cb_e52e,
+    clobbers = "edx, eflags"
+)]
 pub fn receive_unit(ctx: &mut Ctx, eax: u32, slot: u16, edi: u32) -> u32 {
     let id = eax as u16;
     let b = bld(id);
@@ -164,7 +170,7 @@ pub fn receive_unit(ctx: &mut Ctx, eax: u32, slot: u16, edi: u32) -> u32 {
 /// 9 and 0xc), its clan is cleared from [`CLAN_BUILDING`] and its owner becomes 200, painting
 /// its footprint. Then the task fields are reset and the AI hears of the unit (0x46) and the
 /// building (3).
-#[port(0x420e4c, abi = "eax=id:u16, edx=side:u8", check = 0xbfcb_d896, clobbers = "eax, edx, eflags")]
+#[port(0x420e4c, frame = 0x24, abi = "eax=id:u16, edx=side:u8", check = 0xbfcb_d896, clobbers = "eax, edx, eflags")]
 pub fn finish_training(ctx: &mut Ctx, id: u16, side: u8) {
     let b = bld(id);
     let need = stat_word_0(ctx, ctx.rd8(b + 0x7b)) as u32 * 100;

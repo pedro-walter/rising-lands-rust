@@ -27,7 +27,7 @@ const RUBBLE_IMAGE: u32 = 0x19d;
 ///   repainted, its fields reset, its slot in `CLAN_BUILDING` freed and its watchers dropped,
 ///   then rubble is scattered over its footprint (a third of the tiles of class 0 get a class
 ///   0xc to 0x16, the others of class 0 a rubble image).
-#[port(0x41effd, abi = "eax=id:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x41effd, frame = 0x34, abi = "eax=id:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn wreck(ctx: &mut Ctx, id: u16) {
     let b = Building::at(id as u32).addr;
     let at = |o: u32| b.wrapping_add(o);
@@ -39,22 +39,21 @@ pub fn wreck(ctx: &mut Ctx, id: u16) {
     if owner != 0xc8 {
         CLAN_4DFAB8.set(ctx, owner);
     }
-    // The original's frame: six saved registers, 0x18 bytes of locals and the pushed EAX (0x34),
-    // then the return address of each call.
+    // The frame: six saved registers, 0x18 bytes of locals and the pushed EAX.
     if ctx.rd8(at(0x90)) != 0 {
-        ctx.with_stack(0x38, |ctx, _| clear_footprint(ctx, id, 1));
+        clear_footprint(ctx, id, 1);
         ctx.wr8(at(0x90), 0);
         if LIST_OWNER.get(ctx) == ctx.rd8(at(4)) {
-            let score = ctx.with_stack(0x38, |ctx, _| view_distance_score(ctx, id));
+            let score = view_distance_score(ctx, id);
             if ctx.rd32(at(0x100)) == u32::MAX {
                 let key = (ctx.rd8(at(8)) as u32) << 16 | 0x500;
-                ctx.with_stack(0x3c, |ctx, _| sound::start_in_bank(ctx, 0x42, key, at(0x100), 0, score));
+                sound::start_in_bank(ctx, 0x42, key, at(0x100), 0, score);
             }
         }
     }
     let kind = ctx.rd8(at(8));
     if occupied(ctx, b, kind, 0xd) {
-        let unit = ctx.with_stack(0x38, |ctx, _| remove_building(ctx, id as u32)) as u16;
+        let unit = remove_building(ctx, id as u32) as u16;
         if unit != 0xffff {
             let w = units::state::word_9a(ctx, unit) as u16;
             let halved = w - w / 2;

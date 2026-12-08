@@ -538,7 +538,7 @@ pub fn kind_value(ctx: &mut Ctx, id: u16) -> u8 {
 
 /// Guest `0x41a61c`: whether a building is hostile to `clan`: it is neither under construction nor
 /// owned by a clan that `clan` regards as an ally.
-#[port(0x41a61c, abi = "eax=id:u16, edx=clan:u8 -> eax", check = 0x48d3_31d9, clobbers = "edx, eflags")]
+#[port(0x41a61c, frame = 0x4, abi = "eax=id:u16, edx=clan:u8 -> eax", check = 0x48d3_31d9, clobbers = "edx, eflags")]
 pub fn is_enemy(ctx: &mut Ctx, id: u16, clan: u8) -> u8 {
     let owner = Building::at(id as u32).owner(ctx);
     (owner != OWNER_UNDER_CONSTRUCTION && !diplomacy::allied(ctx, owner, clan)) as u8

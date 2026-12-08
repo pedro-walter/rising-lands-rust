@@ -129,11 +129,13 @@ fn occupant_word(ctx: &mut Ctx, cell: u16, eax: u32) -> (u16, u32) {
 /// left above AL.
 #[port(0x42d4f8, abi = "eax=a:u32, edx=b:u32 -> eax", check = 0x2a7b_c6aa, clobbers = "edx, eflags")]
 pub fn same_occupant(ctx: &mut Ctx, a: u32, b: u32) -> u32 {
-    let (width, height) = (MAP_WIDTH.get(ctx) as u32, MAP_HEIGHT.get(ctx) as u32);
+    let width = MAP_WIDTH.get(ctx) as u32;
     let (ta, tb) = (a as u16 as u32, b as u16 as u32);
     if (a & 0xff) >= width || (b & 0xff) >= width {
         return a & !0xff;
     }
+    // The height is read only once both columns are inside the map.
+    let height = MAP_HEIGHT.get(ctx) as u32;
     if (ta >> 8) >= height {
         return (ta >> 8) & !0xff;
     }
@@ -280,7 +282,13 @@ fn fog_overlay(v: u8) -> u32 {
 /// three values. A new one replaces entry [`MAP_ENTRY_NEXT`] (which moves round
 /// [`MAP_ENTRY_COUNT`], a divide error when 0): a copy of the sprite with the fog overlay and the
 /// edge overlay drawn over it. The returned sprite number keeps the upper half of `sprite`.
-#[port(0x40fd95, abi = "eax=sprite:u32, edx=tile:u16 -> eax", check = 0xb263_9a3a, clobbers = "edx, eflags")]
+#[port(
+    0x40fd95,
+    frame = 0x1c,
+    abi = "eax=sprite:u32, edx=tile:u16 -> eax",
+    check = 0xb263_9a3a,
+    clobbers = "edx, eflags"
+)]
 pub fn fog_tile_sprite(ctx: &mut Ctx, sprite: u32, tile: u16) -> u32 {
     let clan = LIST_OWNER.get(ctx);
     let t = tile as u32;
@@ -553,7 +561,7 @@ mod port_tests;
 /// ([`FOG_MAPS`] entries 0 to 3) and the planes [`PLANE_PTRS`] 0 to 3 to 0x1f, and the aux byte
 /// to a random value of 0 to 3 (one RNG draw per tile). Then the 20 anchors of [`Footprint`] are
 /// cleared.
-#[port(0x46b315, abi = "", check = 0xd7cd_62ab, clobbers = "eax, eflags")]
+#[port(0x46b315, frame = 0xc, abi = "", check = 0xd7cd_62ab, clobbers = "eax, eflags")]
 pub fn reset_planes(ctx: &mut Ctx) {
     for tile in 0..0x10000u32 {
         let class = TILE_CLASS_PTR.get(ctx);
@@ -617,7 +625,7 @@ pub fn free_507d_ptrs(ctx: &mut Ctx) {
 /// clears the 20 [`Footprint`] anchors. When the images, aux, class and flags tables were all
 /// allocated, the planes are reset ([`reset_planes`]). The original leaves 1 or 0 in AL for
 /// that; its caller ignores it.
-#[port(0x46b38f, abi = "", check = 0x22f6_466b, clobbers = "eax, eflags")]
+#[port(0x46b38f, frame = 0x8, abi = "", check = 0x22f6_466b, clobbers = "eax, eflags")]
 pub fn alloc_tile_tables(ctx: &mut Ctx) {
     let p = crate::memory::alloc_locked(ctx, 0x10000);
     TILE_CLASS_PTR.set(ctx, p);

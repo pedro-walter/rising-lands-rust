@@ -15,7 +15,13 @@ use crate::units::{clan_stats, ops, orders, records};
 /// the owner's colours at (`x + 0x4a`, `y + 0xb8`), piece `0x1332 + b % 4` at (`x`, `y`)); with
 /// it clear they come from the bytes at +0x96 (`0x133d +`) and +0x94 (`0x1336 +`). Last, a
 /// tinted mark animated over 20 ticks at (`x + 0x60`, `y + 0xf`), raised the same way.
-#[port(0x41209d, abi = "eax=id:u16, edx=x:u16, ebx=y:u16", check = 0xd830_1238, clobbers = "eax, edx, ebx, eflags")]
+#[port(
+    0x41209d,
+    frame = 0x18,
+    abi = "eax=id:u16, edx=x:u16, ebx=y:u16",
+    check = 0xd830_1238,
+    clobbers = "eax, edx, ebx, eflags"
+)]
 pub fn draw_type_11(ctx: &mut Ctx, id: u16, x: u16, y: u16) {
     let at = unit(ctx, id as u32).addr;
     let height = |ctx: &Ctx| ctx.rd8(at + 0xab);
@@ -134,71 +140,69 @@ fn body_or_variant(ctx: &mut Ctx, mode: Mode, u: u16, x: u16, y: u16, sprite: u1
 pub fn draw_unit(ctx: &mut Ctx, x: u32, y: u16, sprite: u32, u: u16) {
     // Three saved registers and 0x9c bytes of locals; the callees write their outputs there.
     ctx.with_stack(0xa8, |ctx, esp| {
-        ctx.direct(|ctx| {
-            ctx.wr16(esp + 0x94, y);
-            ctx.wr32(esp + 0x90, sprite);
-            let s = sprite as u16;
-            let owner = records::owner_reg(ctx, u) as u8;
-            ctx.wr8(esp + 0x98, owner);
-            let xs = x as u16;
-            match owner {
-                0 => body_or_variant(ctx, Mode::Plain, u, xs, y, s),
-                0xc8 => {
-                    blit(ctx, Mode::Plain, xs, y, s);
-                    blit(ctx, Mode::ShadeD, xs, y, s);
-                    if let Some(index) = overlay(ctx, u) {
-                        blit(ctx, Mode::Plain, xs, y, index);
-                        let index = overlay(ctx, u).unwrap_or(index);
-                        blit(ctx, Mode::ShadeD, xs, y, index);
-                    }
+        ctx.wr16(esp + 0x94, y);
+        ctx.wr32(esp + 0x90, sprite);
+        let s = sprite as u16;
+        let owner = records::owner_reg(ctx, u) as u8;
+        ctx.wr8(esp + 0x98, owner);
+        let xs = x as u16;
+        match owner {
+            0 => body_or_variant(ctx, Mode::Plain, u, xs, y, s),
+            0xc8 => {
+                blit(ctx, Mode::Plain, xs, y, s);
+                blit(ctx, Mode::ShadeD, xs, y, s);
+                if let Some(index) = overlay(ctx, u) {
+                    blit(ctx, Mode::Plain, xs, y, index);
+                    let index = overlay(ctx, u).unwrap_or(index);
+                    blit(ctx, Mode::ShadeD, xs, y, index);
                 }
-                4 => {
-                    let k = crate::units::kind(ctx, u).0 as u8;
-                    let first = if (0x14..=0x18).contains(&k) { Mode::Plain } else { Mode::Tint(owner) };
-                    body_or_variant(ctx, first, u, xs, y, s);
-                    body_or_variant(ctx, Mode::Tint(owner), u, xs, y, s);
-                }
-                _ => body_or_variant(ctx, Mode::Tint(owner), u, xs, y, s),
             }
-            let mut x = x;
-            if orders::flag_dc_bit3(ctx, u) != 0 {
-                ctx.wr32(esp + 0x84, 0);
-                ctx.wr32(esp + 0x7c, 0);
+            4 => {
                 let k = crate::units::kind(ctx, u).0 as u8;
-                map::subtract_sprite_offset(ctx, k, esp + 0x84, esp + 0x7c);
-                let dy = ctx.rd32(esp + 0x7c) as u16;
-                ctx.wr16(esp + 0x94, ctx.rd16(esp + 0x94).wrapping_sub(dy));
-                records::type_class_out(ctx, u, esp + 0x8c, esp + 0x80);
-                x = x.wrapping_sub(ctx.rd32(esp + 0x84));
-                let y = ctx.rd16(esp + 0x94);
-                let frame = ctx.rd16(TICK_COUNTER.addr) & 0x3f;
-                let (d, base) =
-                    if ctx.rd16(esp + 0x8c) == 2 && ctx.rd16(esp + 0x80) == 2 { (0x2a, 0x2b3d) } else { (0xe, 0x2b7d) };
-                runs::shade_b(ctx, (x as u16).wrapping_sub(d), y.wrapping_sub(d), base + frame, 1);
+                let first = if (0x14..=0x18).contains(&k) { Mode::Plain } else { Mode::Tint(owner) };
+                body_or_variant(ctx, first, u, xs, y, s);
+                body_or_variant(ctx, Mode::Tint(owner), u, xs, y, s);
             }
-            if crate::units::kind(ctx, u).0 as u8 != 4 {
-                return;
-            }
-            let level = ops::byte_da(ctx, u) as u8;
-            let owner = records::owner_reg(ctx, u) as u8;
-            let cap = clan_stats::type4_cap_reg(ctx, owner) as u8;
-            let step = (cap / 5) as u32;
-            if level == 0 {
-                return;
-            }
-            let Some(q) = (level as u32 - 1).checked_div(step) else {
-                panic!("divide error in 0x411147 (type 4 cap below 5)");
-            };
-            let base = (q << 7).wrapping_add(0x2c7d);
-            ctx.wr32(esp + 0x88, base);
-            let px = (x as u16).wrapping_add(0x26);
-            let py = ctx.rd16(esp + 0x94).wrapping_add(8);
-            for ring in 0..4u32 {
-                let frame = (ctx.rd16(TICK_COUNTER.addr) & 0x1f) as u32;
-                let index = base.wrapping_add(ring * 0x20).wrapping_add(frame) as u16;
-                runs::shade_b(ctx, px, py, index, 1);
-            }
-        })
+            _ => body_or_variant(ctx, Mode::Tint(owner), u, xs, y, s),
+        }
+        let mut x = x;
+        if orders::flag_dc_bit3(ctx, u) != 0 {
+            ctx.wr32(esp + 0x84, 0);
+            ctx.wr32(esp + 0x7c, 0);
+            let k = crate::units::kind(ctx, u).0 as u8;
+            map::subtract_sprite_offset(ctx, k, esp + 0x84, esp + 0x7c);
+            let dy = ctx.rd32(esp + 0x7c) as u16;
+            ctx.wr16(esp + 0x94, ctx.rd16(esp + 0x94).wrapping_sub(dy));
+            records::type_class_out(ctx, u, esp + 0x8c, esp + 0x80);
+            x = x.wrapping_sub(ctx.rd32(esp + 0x84));
+            let y = ctx.rd16(esp + 0x94);
+            let frame = ctx.rd16(TICK_COUNTER.addr) & 0x3f;
+            let (d, base) =
+                if ctx.rd16(esp + 0x8c) == 2 && ctx.rd16(esp + 0x80) == 2 { (0x2a, 0x2b3d) } else { (0xe, 0x2b7d) };
+            runs::shade_b(ctx, (x as u16).wrapping_sub(d), y.wrapping_sub(d), base + frame, 1);
+        }
+        if crate::units::kind(ctx, u).0 as u8 != 4 {
+            return;
+        }
+        let level = ops::byte_da(ctx, u) as u8;
+        let owner = records::owner_reg(ctx, u) as u8;
+        let cap = clan_stats::type4_cap_reg(ctx, owner) as u8;
+        let step = (cap / 5) as u32;
+        if level == 0 {
+            return;
+        }
+        let Some(q) = (level as u32 - 1).checked_div(step) else {
+            panic!("divide error in 0x411147 (type 4 cap below 5)");
+        };
+        let base = (q << 7).wrapping_add(0x2c7d);
+        ctx.wr32(esp + 0x88, base);
+        let px = (x as u16).wrapping_add(0x26);
+        let py = ctx.rd16(esp + 0x94).wrapping_add(8);
+        for ring in 0..4u32 {
+            let frame = (ctx.rd16(TICK_COUNTER.addr) & 0x1f) as u32;
+            let index = base.wrapping_add(ring * 0x20).wrapping_add(frame) as u16;
+            runs::shade_b(ctx, px, py, index, 1);
+        }
     })
 }
 
@@ -208,7 +212,13 @@ pub fn draw_unit(ctx: &mut Ctx, x: u32, y: u16, sprite: u32, u: u16) {
 /// 11..=18). The draw width at +0xc2 picks the passes: up to 0x13b it draws the unit sprite
 /// ([`draw_unit`]); from 0x12c to 0x13a and above 0x13b it shades the frames of the work area with
 /// [`runs::shade_a`] (and [`runs::shade_d`] for owner 0xc8), once per step of five over the band.
-#[port(0x41559a, abi = "eax=e0:u32, edx=d0:u32, ebx=b0:u32", check = 0x5c3f_66aa, clobbers = "eax, edx, ebx, eflags")]
+#[port(
+    0x41559a,
+    frame = 0x58,
+    abi = "eax=e0:u32, edx=d0:u32, ebx=b0:u32",
+    check = 0x5c3f_66aa,
+    clobbers = "eax, edx, ebx, eflags"
+)]
 pub fn unit_frames(ctx: &mut Ctx, e0: u32, d0: u32, b0: u32) {
     let slot = b0 & 0xffff;
     let t = slot.wrapping_mul(0x114);

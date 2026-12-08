@@ -37,7 +37,8 @@ fn occupy_and_vacate_mark_and_unmark_the_covered_tiles() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     setup(&mut ctx);
-    let sp = ctx.sp();
+    // The callee's entry ESP: a direct call reserves the return address.
+    let sp = ctx.sp() - 4;
     unit(&ctx, 1).set_kind(&mut ctx, 0);
     occupy(&mut ctx, 1, 0x0505, 0x11, 0x22, 0x33, 0x44, 0x55);
     assert_eq!(ctx.rd8(FLAGS + 0x0505), 1);
@@ -100,7 +101,8 @@ fn ring_search_tries_columns_then_rows() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     setup(&mut ctx);
-    let sp = ctx.sp();
+    // The callee's entry ESP: a direct call reserves the return address.
+    let sp = ctx.sp() - 4;
     ctx.wr16(sp - 0x1e, 0xaaaa);
     ctx.wr16(sp - 0x1a, 0xbbbb);
     assert_eq!(free_in_rings(&mut ctx, 0x0505, 1), 0xaaaa_0404);

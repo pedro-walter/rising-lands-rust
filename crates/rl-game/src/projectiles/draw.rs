@@ -24,7 +24,7 @@ fn tile_key(ctx: &Ctx, r: Projectile) -> u32 {
 /// and lies in the view (from the view origin, signed, to the origin plus the size plus 2 in x and
 /// plus 10 in y), then sorts the list by tile key (`y << 8 | x`, compared as words), ties
 /// going to the later record. Returns how many indexes it holds.
-#[port(0x46fc8b, abi = "eax=list:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
+#[port(0x46fc8b, frame = 0x24, abi = "eax=list:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn collect_visible(ctx: &mut Ctx, list: u32) -> u32 {
     let mut count: u32 = 0;
     for i in 0..PROJECTILE_COUNT {
@@ -93,7 +93,7 @@ enum How {
 /// 0x19 and 0x1b a step of the variant byte): drawn plain, shaded through the first colour table
 /// (kind 0x1f, and a first copy of kinds 0x09 to 0x0d) or through the second (0x1d, 0x1e, 0x20).
 /// The counter, variant and the dword at +0x24 are read only by the kinds that use them.
-#[port(0x46ff70, abi = "eax=id:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x46ff70, frame = 0x20, abi = "eax=id:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn draw(ctx: &mut Ctx, id: u16) {
     let r = record(ctx, id as u32);
     if r.active(ctx) == 0 {

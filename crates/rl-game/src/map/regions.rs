@@ -25,7 +25,7 @@ const STACK_BYTES: u32 = 0x10_0000;
 /// rows inside it, and all the rows below) get occupant 0 and flags 1. The original leaves AL at 1
 /// when fewer than 0x4000 regions were found (0 otherwise, and when the scratch copy cannot be
 /// allocated); nothing reads it.
-#[port(0x42ee1c, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x42ee1c, frame = 0x38, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn number_regions(ctx: &mut Ctx) {
     SELECTION_FLAG_A.set(ctx, 0);
     SELECTION_FLAG_B.set(ctx, 0);
@@ -204,6 +204,7 @@ fn building_occupant(id: u32, part: u8) -> u16 {
 /// caller reads it.
 #[port(
     0x43e138,
+    frame = 0x8,
     abi = "eax=tile:u16, edx=id:u32, ebx=mode:u8, ecx=saved:u32, stack0=part:u8",
     check = 0x47a2_d4f5,
     clobbers = "eax, edx, ebx, eflags"
@@ -244,7 +245,7 @@ pub fn set_occupant(ctx: &mut Ctx, tile: u16, id: u32, mode: u8, saved: u32, par
 /// ([`take_region`]), every neighbour still in the region it was in is refilled with it
 /// ([`crate::map::flood_fill`]), the tile gets it, and the neighbours' old numbers go back to the
 /// free list.
-#[port(0x43e616, abi = "eax=tile:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x43e616, frame = 0x24, abi = "eax=tile:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn join_regions(ctx: &mut Ctx, tile: u16) {
     let old = neighbour_regions(ctx, tile);
     let value = take_region(ctx);
@@ -265,7 +266,7 @@ pub fn join_regions(ctx: &mut Ctx, tile: u16) {
 /// Guest `0x43e8b7`: tile `tile` (if its fill-map byte is set) leaves its region, which may split:
 /// the tile is cleared, and every neighbour still in the region it was in is refilled with a
 /// fresh number ([`take_region`]). The neighbours' old numbers go back to the free list.
-#[port(0x43e8b7, abi = "eax=tile:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x43e8b7, frame = 0x1c, abi = "eax=tile:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn split_regions(ctx: &mut Ctx, tile: u16) {
     if ctx.rd8(FILL_MAP_PTR.get(ctx).wrapping_add(tile as u32)) == 0 {
         return;

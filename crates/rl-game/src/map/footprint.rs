@@ -41,13 +41,13 @@ fn bump_aux(ctx: &mut Ctx, tile: u16, delta: u8) {
 }
 
 /// Guest `0x4754a7`: raises the aux bytes of the footprint of `tile` ([`bump_aux`]).
-#[port(0x4754a7, abi = "eax=tile:u16", check = 0x08f1_7960, clobbers = "eax, eflags")]
+#[port(0x4754a7, frame = 0x4, abi = "eax=tile:u16", check = 0x08f1_7960, clobbers = "eax, eflags")]
 pub fn aux_up(ctx: &mut Ctx, tile: u16) {
     bump_aux(ctx, tile, 1);
 }
 
 /// Guest `0x4754de`: lowers the aux bytes of the footprint of `tile` ([`bump_aux`]).
-#[port(0x4754de, abi = "eax=tile:u16", check = 0xc1f2_9c9b, clobbers = "eax, eflags")]
+#[port(0x4754de, frame = 0x4, abi = "eax=tile:u16", check = 0xc1f2_9c9b, clobbers = "eax, eflags")]
 pub fn aux_down(ctx: &mut Ctx, tile: u16) {
     bump_aux(ctx, tile, 0xff);
 }
@@ -56,7 +56,7 @@ pub fn aux_down(ctx: &mut Ctx, tile: u16) {
 /// 2 or more just drops (answer 1). Otherwise the count becomes 0 and the two tile images at the
 /// anchor become 0x1db and 0x1dc. The answer is 0 when no entry matches; else the count it
 /// found (0 or 1) in the low word of the caller's EBX, which is kept above.
-#[port(0x4755a7, abi = "eax=tile:u16, ebx=ebx:u32 -> eax", check = 0xf92f_e0f2, clobbers = "eflags")]
+#[port(0x4755a7, frame = 0x10, abi = "eax=tile:u16, ebx=ebx:u32 -> eax", check = 0xf92f_e0f2, clobbers = "eflags")]
 pub fn wear_down(ctx: &mut Ctx, tile: u16, ebx: u32) -> u32 {
     let index = find_footprint(ctx, tile) & 0xffff;
     if index == 0xffff {

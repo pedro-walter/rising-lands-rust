@@ -115,7 +115,7 @@ pub fn move_cursor(ctx: &mut Ctx, delta: u8) {
 
 /// Guest `0x45ec9f`: when the selection byte is set, sets word `+0xc` of the record block at
 /// `RECORD_PTRS[index]` to 1 and sends that block with [`send`] (id 0, size 0x10). `index` is AL.
-#[port(0x45ec9f, abi = "eax=index:u8", check = 0xddbb_ed35, clobbers = "eax, eflags")]
+#[port(0x45ec9f, frame = 0x8, abi = "eax=index:u8", check = 0xddbb_ed35, clobbers = "eax, eflags")]
 pub fn send_record_flag(ctx: &mut Ctx, index: u8) {
     if crate::misc::selection(ctx) != 0 {
         let record = ctx.rd32(crate::layout::sprites::RECORD_PTRS + index as u32 * 4);
@@ -130,12 +130,10 @@ pub fn send_record_flag(ctx: &mut Ctx, index: u8) {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn text_at(ctx: &mut Ctx, frame: u32, ret_to: u32, x0: u32, y0: u32, x1: u16, y1: u16, s: u32, font: u8) {
     ctx.with_stack(frame, |ctx, _| {
-        ctx.with_stack(0x14, |ctx, ret| {
-            for (k, v) in [ret_to, s, font as u32, 0, 0].into_iter().enumerate() {
-                ctx.wr32(ret + k as u32 * 4, v);
-            }
-            crate::text::draw_text_centred(ctx, x0, y0, x1, y1, s, font, 0, 0);
-        });
+        // The return address the call leaves below its four stack arguments.
+        let ret = ctx.sp().wrapping_sub(0x14);
+        ctx.wr32(ret, ret_to);
+        crate::text::draw_text_centred(ctx, x0, y0, x1, y1, s, font, 0, 0);
     });
 }
 

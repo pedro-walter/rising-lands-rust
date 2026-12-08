@@ -287,7 +287,7 @@ pub fn has_free_slot(ctx: &mut Ctx) -> u32 {
 
 /// Guest `0x44ff7f`: sets bit `bit` of the byte at +0xdc of unit `slot` and stores the duration
 /// of INI section `bit` ([`crate::sections::duration`]) in the dword at +0xe0 + `bit` * 4.
-#[port(0x44ff7f, abi = "eax=slot:u16, edx=bit:u8", check = 0xdae9_5e1d, clobbers = "eax, edx, eflags")]
+#[port(0x44ff7f, frame = 0xc, abi = "eax=slot:u16, edx=bit:u8", check = 0xdae9_5e1d, clobbers = "eax, edx, eflags")]
 pub fn start_timer(ctx: &mut Ctx, slot: u16, bit: u8) {
     let r = rec(ctx, slot);
     crate::misc::bits::set_bit(ctx, r + 0xdc, bit, 1);

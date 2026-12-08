@@ -28,7 +28,13 @@ fn draw(ctx: &mut Ctx, x: u16, y: u16, index: u16) {
 /// class 0x46 (owned by the viewing clan in that plane) animates with [`TICK_COUNTER`]; those
 /// and class 0x36 are shaded over again while not revealed. Classes 0x1c-0x34 not listed above
 /// draw sprite `0x293c` (revealed) or `0x297c` plus the class.
-#[port(0x410085, abi = "eax=x:u16, edx=y:u16, ebx=tile:u32", check = 0x3396_c996, clobbers = "eax, edx, ebx, eflags")]
+#[port(
+    0x410085,
+    frame = 0x1c,
+    abi = "eax=x:u16, edx=y:u16, ebx=tile:u32",
+    check = 0x3396_c996,
+    clobbers = "eax, edx, ebx, eflags"
+)]
 pub fn draw_tile_feature(ctx: &mut Ctx, x: u16, y: u16, tile: u32) {
     let t = tile as u16;
     let owner = LIST_OWNER.get(ctx);
@@ -175,58 +181,56 @@ pub fn draw_tile_object(ctx: &mut Ctx, x: u32, y: u32, tile: u32) {
     // Four saved registers and 0x10 bytes of locals: x at +0, a sprite at +4, the tile at +8 and
     // the revealed flag at +0xc.
     ctx.with_stack(0x20, |ctx, esp| {
-        ctx.direct(|ctx| {
-            ctx.wr32(esp, x);
-            ctx.wr32(esp + 8, tile);
-            ctx.wr8(esp + 0xc, 0);
-            let owner = LIST_OWNER.get(ctx);
-            if tiles::plane_low5_clear(ctx, t as u32, owner) as u8 == 0 {
-                return;
+        ctx.wr32(esp, x);
+        ctx.wr32(esp + 8, tile);
+        ctx.wr8(esp + 0xc, 0);
+        let owner = LIST_OWNER.get(ctx);
+        if tiles::plane_low5_clear(ctx, t as u32, owner) as u8 == 0 {
+            return;
+        }
+        let owner = LIST_OWNER.get(ctx);
+        let revealed = tiles::fog_revealed(ctx, t as u32, owner) as u8 != 0;
+        if revealed {
+            ctx.wr8(esp + 0xc, 1);
+        }
+        let (x, y) = (x as u16, y as u16);
+        let at = |dx: i16, dy: i16| (x.wrapping_add(dx as u16), y.wrapping_add(dy as u16));
+        let c = class(ctx, t);
+        match c {
+            0x1b | 0x37 => {
+                let shade = if c == 0x1b { runs::shade_b } else { runs::shade_a };
+                let first = (aux(ctx, t) as u32 + 0x23c5) & 0xffff;
+                ctx.wr32(esp + 4, first);
+                let i = SHAKE_INDEX.get(ctx);
+                let parity = SHAKE_TABLE.get(ctx, i as u32) % 2;
+                SHAKE_INDEX.set(ctx, i.wrapping_add(1));
+                let rise = (aux(ctx, t) as u16).wrapping_sub(parity as u16);
+                shade(ctx, x, y.wrapping_sub(rise), first as u16, 1);
+                let second = (aux(ctx, t) as u16 + 3) % 16 + 0x23c5;
+                shade(ctx, x, y, second, 1);
             }
-            let owner = LIST_OWNER.get(ctx);
-            let revealed = tiles::fog_revealed(ctx, t as u32, owner) as u8 != 0;
-            if revealed {
-                ctx.wr8(esp + 0xc, 1);
+            0x38..=0x41 => {
+                for &(dx, dy, base) in frame_pieces(c) {
+                    let (px, py) = at(dx, dy);
+                    draw(ctx, px, py, base + (aux(ctx, t) % 32) as u16);
+                }
             }
-            let (x, y) = (x as u16, y as u16);
-            let at = |dx: i16, dy: i16| (x.wrapping_add(dx as u16), y.wrapping_add(dy as u16));
-            let c = class(ctx, t);
-            match c {
-                0x1b | 0x37 => {
-                    let shade = if c == 0x1b { runs::shade_b } else { runs::shade_a };
-                    let first = (aux(ctx, t) as u32 + 0x23c5) & 0xffff;
-                    ctx.wr32(esp + 4, first);
-                    let i = SHAKE_INDEX.get(ctx);
-                    let parity = SHAKE_TABLE.get(ctx, i as u32) % 2;
-                    SHAKE_INDEX.set(ctx, i.wrapping_add(1));
-                    let rise = (aux(ctx, t) as u16).wrapping_sub(parity as u16);
-                    shade(ctx, x, y.wrapping_sub(rise), first as u16, 1);
-                    let second = (aux(ctx, t) as u16 + 3) % 16 + 0x23c5;
-                    shade(ctx, x, y, second, 1);
-                }
-                0x38..=0x41 => {
-                    for &(dx, dy, base) in frame_pieces(c) {
-                        let (px, py) = at(dx, dy);
-                        draw(ctx, px, py, base + (aux(ctx, t) % 32) as u16);
-                    }
-                }
-                _ => {
-                    for &piece in object_pieces(c) {
-                        match piece {
-                            Piece::Plain(dx, dy, a, b) => {
-                                let (px, py) = at(dx, dy);
-                                let base = if revealed { a } else { b };
-                                draw(ctx, px, py, base + aux(ctx, t) as u16);
-                            }
-                            Piece::Shade(dx, dy, base) => {
-                                let (px, py) = at(dx, dy);
-                                runs::shade_a(ctx, px, py, base + aux(ctx, t) as u16, 1);
-                            }
+            _ => {
+                for &piece in object_pieces(c) {
+                    match piece {
+                        Piece::Plain(dx, dy, a, b) => {
+                            let (px, py) = at(dx, dy);
+                            let base = if revealed { a } else { b };
+                            draw(ctx, px, py, base + aux(ctx, t) as u16);
+                        }
+                        Piece::Shade(dx, dy, base) => {
+                            let (px, py) = at(dx, dy);
+                            runs::shade_a(ctx, px, py, base + aux(ctx, t) as u16, 1);
                         }
                     }
                 }
             }
-        })
+        }
     })
 }
 

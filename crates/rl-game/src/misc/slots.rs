@@ -43,13 +43,11 @@ fn last_slots(ctx: &mut Ctx, slot_7: [u16; 4]) {
 fn rect_slot(ctx: &mut Ctx, index: u16, position: fn(&mut Ctx, u32, u32), size: fn(&mut Ctx, u32, u32)) {
     // The frame: 2 saved registers and 0x18 bytes of locals.
     let s = ctx.with_stack(0x20, |ctx, esp| {
-        ctx.direct(|ctx| {
-            position(ctx, esp + 8, esp + 0xc);
-            size(ctx, esp + 4, esp);
-            let (x, y) = (ctx.rd16(esp + 8), ctx.rd16(esp + 0xc));
-            let (w, h) = (ctx.rd16(esp + 4), ctx.rd16(esp));
-            [x, y, x.wrapping_add(w), y.wrapping_add(h)]
-        })
+        position(ctx, esp + 8, esp + 0xc);
+        size(ctx, esp + 4, esp);
+        let (x, y) = (ctx.rd16(esp + 8), ctx.rd16(esp + 0xc));
+        let (w, h) = (ctx.rd16(esp + 4), ctx.rd16(esp));
+        [x, y, x.wrapping_add(w), y.wrapping_add(h)]
     });
     put(ctx, index, [s[0], s[1], s[2], s[3]]);
 }
@@ -79,7 +77,7 @@ fn trade_flag(ctx: &mut Ctx) -> u8 {
 /// bar (0x1b), one slot per clan that the list owner has a pair flag with (0x1c to 0x1f) and the
 /// slot 0xb. Any other mode does nothing. The slot range is then set (1 to 8; 1 to 0x1f for mode 1;
 /// 1 to the entry count for mode 3).
-#[port(0x471830, abi = "eax=mode:u16", check = 0x1cc3_6644, clobbers = "eax, edx, ebx, ecx, eflags")]
+#[port(0x471830, frame = 0x20, abi = "eax=mode:u16", check = 0x1cc3_6644, clobbers = "eax, edx, ebx, ecx, eflags")]
 pub fn layout_slots(ctx: &mut Ctx, mode: u16) {
     match mode.wrapping_sub(1) {
         3 => {

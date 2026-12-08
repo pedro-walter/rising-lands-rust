@@ -33,14 +33,14 @@ pub fn acos(ctx: &mut Ctx, ax: u32, x: F80) -> (u32, F80) {
     f.set_st(1, ONE.sub(f.st(1), r));
     f.pop();
     ctx.set_fpu(&f);
-    let eax = ctx.with_stack(4, |ctx, _| sqrt_checked(ctx, (ax & !0xff) | DOMAIN as u32));
+    let eax = ctx.with_stack(0x0, |ctx, _| sqrt_checked(ctx, (ax & !0xff) | DOMAIN as u32));
     if eax as u8 == 0 {
         // Stack: root, x. atan2(x, root), then pi/2 minus it.
         let mut f = ctx.fpu();
         f.xch(1);
         let (y, root) = (f.pop(), f.pop());
         ctx.set_fpu(&f);
-        let a = ctx.with_stack(4, |ctx, _| fpatan(ctx, y, root));
+        let a = ctx.with_stack(0x0, |ctx, _| fpatan(ctx, y, root));
         let mut f = ctx.fpu();
         let mut b = [0; 10];
         ctx.rd_bytes(HALF_PI, &mut b);
@@ -78,7 +78,7 @@ pub fn fpatan(ctx: &mut Ctx, y: F80, x: F80) -> F80 {
     f.push(y);
     f.push(x);
     ctx.set_fpu(&f);
-    ctx.with_stack(4, |ctx, _| soft_fpatan(ctx));
+    soft_fpatan(ctx);
     let mut f = ctx.fpu();
     let v = f.pop();
     ctx.set_fpu(&f);

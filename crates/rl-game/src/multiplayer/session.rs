@@ -101,7 +101,7 @@ pub fn create_local_player(ctx: &mut Ctx, name: u32) -> u32 {
 /// is set, each clearing its flag; the error code of a failing call is answered at once. Then the
 /// session block, the own instance id, the local player id and the first four handles are
 /// cleared and 0 is answered.
-#[port(0x46cdd2, abi = "-> eax", check = 0x8ec5_cc8f, clobbers = "eflags")]
+#[port(0x46cdd2, frame = 0xc, abi = "-> eax", check = 0x8ec5_cc8f, clobbers = "eflags")]
 pub fn leave(ctx: &mut Ctx) -> u32 {
     if LOCAL_CREATED.get(ctx) != 0 {
         let (object, local) = (DPLAY_OBJECT.get(ctx), LOCAL_PLAYER_ID.get(ctx));
@@ -129,7 +129,7 @@ pub fn leave(ctx: &mut Ctx) -> u32 {
 /// Guest `0x46ce60`: leaves the session ([`leave`]), then, when entry 4 of [`REMOTE_HANDLES`] is
 /// set (the DirectPlay object exists), releases the object (`Release`, vtable +8) and clears the
 /// object pointer and that entry.
-#[port(0x46ce60, abi = "", check = 0xd3d8_e41a, clobbers = "eax, eflags")]
+#[port(0x46ce60, frame = 0xc, abi = "", check = 0xd3d8_e41a, clobbers = "eax, eflags")]
 pub fn release(ctx: &mut Ctx) {
     leave(ctx);
     if REMOTE_HANDLES.get(ctx, 4) != 0 {
@@ -336,6 +336,7 @@ pub fn session_callback(ctx: &mut Ctx, desc: u32, flags: u32, context: u32) -> u
 /// [`no_error`](crate::multiplayer::no_error) (always 0) were to answer an error.
 #[port(
     0x46d55c,
+    frame = 0x10,
     abi = "stack0=guid:u32, stack1=name:u32, stack4=context:u32 -> eax",
     pop = 20,
     check = 0xd0ee_f20b,
@@ -369,7 +370,13 @@ pub fn name_callback(ctx: &mut Ctx, guid: u32, name: u32, context: u32) -> u32 {
 /// `DirectPlayEnumerate` calls [`name_callback`] for each provider with `list` as its context
 /// (a record of 0x80 bytes per name). Answers the DirectPlay result; on success (0) the count
 /// is also stored at `count_out`.
-#[port(0x46c9ac, abi = "eax=list:u32, edx=count_out:u32 -> eax", check = 0xa434_e144, clobbers = "edx, eflags")]
+#[port(
+    0x46c9ac,
+    frame = 0x14,
+    abi = "eax=list:u32, edx=count_out:u32 -> eax",
+    check = 0xa434_e144,
+    clobbers = "edx, eflags"
+)]
 pub fn enum_providers(ctx: &mut Ctx, list: u32, count_out: u32) -> u32 {
     ENUM_COUNT.set(ctx, 0);
     let r = super::dplay_calls::enumerate(ctx, NAME_CALLBACK, list);

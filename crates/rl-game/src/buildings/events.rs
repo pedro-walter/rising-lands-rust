@@ -24,7 +24,8 @@ fn channel_free(ctx: &Ctx, b: u32) -> bool {
 /// Starts the sound `key` of `bank` for the building record `b` when it has no channel, with the
 /// volume `volume`; `words` is how many words the original had pushed when it made the call.
 fn start_for(ctx: &mut Ctx, bank: u32, key: u32, b: u32, volume: u32, words: u32) {
-    ctx.with_stack(4 * (words + 1), |ctx, _| {
+    // The frame below the pushed volume and the return address.
+    ctx.with_stack(4 * (words - 1), |ctx, _| {
         sound::start_in_bank(ctx, bank, key, b.wrapping_add(0x100), 0, volume);
     });
 }
@@ -43,7 +44,7 @@ fn start_for(ctx: &mut Ctx, bank: u32, key: u32, b: u32, volume: u32, words: u32
 pub fn change_sound(ctx: &mut Ctx, id: u16, kind: u16, ebx: u32) {
     let b = Building::at(id as u32).addr;
     // Two saved registers and the return address of the call.
-    ctx.with_stack(0xc, |ctx, _| sound::release_channel_at_jump(ctx, b.wrapping_add(0x100)));
+    ctx.with_stack(0x8, |ctx, _| sound::release_channel_at_jump(ctx, b.wrapping_add(0x100)));
     let (hi, lo) = match kind {
         0 => (0, 0),
         1 => (1, 3),
@@ -56,7 +57,7 @@ pub fn change_sound(ctx: &mut Ctx, id: u16, kind: u16, ebx: u32) {
     };
     let key = (lo as u32) << 8 | (hi as u32) << 16;
     // Two saved registers, the pushed volume and the return address of the call.
-    ctx.with_stack(0x10, |ctx, _| {
+    ctx.with_stack(0xc, |ctx, _| {
         sound::start_in_bank(ctx, 0x41, key, b.wrapping_add(0x100), ebx & 0xff, 0x100);
     });
 }
@@ -66,7 +67,7 @@ pub fn change_sound(ctx: &mut Ctx, id: u16, kind: u16, ebx: u32) {
 /// for the others one unit of type 9. `words` is how many words the caller had pushed.
 pub(crate) fn occupied(ctx: &mut Ctx, b: u32, kind: u8, words: u32) -> bool {
     let list = b.wrapping_add(0xc);
-    ctx.with_stack(4 * (words + 1), |ctx, _| {
+    ctx.with_stack(4 * words, |ctx, _| {
         if kind == 0x15 {
             return groups::has_plain_unit(ctx, list) & 0xff != 0;
         }
@@ -99,7 +100,7 @@ pub fn claim_clan_slot(ctx: &mut Ctx, id: u16) {
     let owner = ctx.rd8(b.wrapping_add(4));
     CLAN_BUILDING.set(ctx, owner as u32, id);
     if ctx.rd8(b.wrapping_add(4)) == LIST_OWNER.get(ctx) {
-        let score = ctx.with_stack(0x14, |ctx, _| view_distance_score(ctx, id));
+        let score = ctx.with_stack(0x10, |ctx, _| view_distance_score(ctx, id));
         if channel_free(ctx, b) {
             let key = (ctx.rd8(b.wrapping_add(8)) as u32) << 16 | 0x800;
             start_for(ctx, BANK_B, key, b, score, 5);
@@ -113,7 +114,7 @@ pub fn claim_clan_slot(ctx: &mut Ctx, id: u16) {
 fn play_for_owner(ctx: &mut Ctx, id: u16, code: u32, words: u32) {
     let b = Building::at(id as u32).addr;
     if ctx.rd8(b.wrapping_add(4)) == LIST_OWNER.get(ctx) {
-        let score = ctx.with_stack(4 * (words + 1), |ctx, _| view_distance_score(ctx, id));
+        let score = ctx.with_stack(4 * words, |ctx, _| view_distance_score(ctx, id));
         if channel_free(ctx, b) {
             let key = (ctx.rd8(b.wrapping_add(8)) as u32) << 16 | code;
             start_for(ctx, BANK_B, key, b, score, words + 1);
@@ -152,7 +153,7 @@ pub fn advance_construction(ctx: &mut Ctx, eax: u32) {
     let kind = ctx.rd8(b.wrapping_add(8));
     ctx.wr16(b.wrapping_add(0xa), time);
     // Five saved registers and the return address of each call.
-    ctx.with_stack(0x18, |ctx, _| {
+    ctx.with_stack(0x14, |ctx, _| {
         if kind == 0x11 {
             status::refresh(ctx, id, eax);
         } else if kind == 9 {
@@ -190,7 +191,7 @@ fn watch_radius(kind: u8, stale: u16) -> u16 {
 #[port(0x41dde0, abi = "eax=eax:u32 -> eax", check = 0x1062_8143, clobbers = "eflags")]
 pub fn remove_building(ctx: &mut Ctx, eax: u32) -> u32 {
     // Five saved registers, 0x18 bytes of locals and the pushed `eax`.
-    ctx.with_stack(0x30, |ctx, frame| {
+    ctx.with_stack(0x2c, |ctx, frame| {
         let id = eax as u16;
         let b = Building::at(id as u32).addr;
         let mut edi = 0xffffu32;
@@ -240,7 +241,7 @@ pub fn remove_building(ctx: &mut Ctx, eax: u32) -> u32 {
             edi = ctx.with_stack(4, |ctx, _| eject::eject_units(ctx, id, b, edi));
         }
         let kind = ctx.rd8(b.wrapping_add(8));
-        if occupied(ctx, b, kind, 0) {
+        if occupied(ctx, b, kind, 1) {
             return edi;
         }
         let kind = ctx.rd8(b.wrapping_add(8));

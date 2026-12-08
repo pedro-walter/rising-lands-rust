@@ -12,6 +12,7 @@ use crate::port::{Ctx, port};
 /// divide error in the original; here it panics.
 #[port(
     0x4235bd,
+    frame = 0x18,
     abi = "eax=kind:u8, edx=amount:u16, ebx=clan:u8",
     check = 0x6a28_8bcf,
     clobbers = "eax, edx, ebx, eflags"

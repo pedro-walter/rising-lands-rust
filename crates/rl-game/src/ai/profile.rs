@@ -11,7 +11,7 @@ use crate::savefile;
 /// 0x498c4c (4), the quads at 0x498c60 (four dwords at a 16-byte stride: the first of each) and
 /// the eight values at `ai_clan_b + 0x270`. The dword at +0x284 of the last must be 2 to 5, else
 /// it is 5. Returns 0.
-#[port(0x484bc4, abi = "-> eax", check = 0x46f1_d58d, clobbers = "eflags")]
+#[port(0x484bc4, frame = 0x8, abi = "-> eax", check = 0x46f1_d58d, clobbers = "eflags")]
 pub fn load_phase_tables(ctx: &mut Ctx) -> u32 {
     let b = AI_PHASE_B;
     let values_b: [u32; 4] = [0x64, 0x320, 0x64, 0x3e8];
@@ -47,7 +47,7 @@ pub fn load_phase_tables(ctx: &mut Ctx) -> u32 {
 /// (0x2904, 0xdac, 0x5dc, 0x3e8), [`crate::layout::ai::AI_ZONE_TABLE_B`] (5, 3, 0xf, 0xa), the 26
 /// unit values at 0x498cf4 (the profile name is formatted first; the value stays what it was) and
 /// six values at `ai_clan_c + 0x5654` (0xa, 0xa, 0x28, 0xa, 0xa, 0x1770). Returns 0.
-#[port(0x48614c, abi = "-> eax", check = 0x4510_62df, clobbers = "eflags")]
+#[port(0x48614c, frame = 0x30, abi = "-> eax", check = 0x4510_62df, clobbers = "eflags")]
 pub fn load_zone_tables(ctx: &mut Ctx) -> u32 {
     for (k, d) in [0x2904, 0xdac, 0x5dc, 0x3e8].into_iter().enumerate() {
         let v = default(ctx, d);

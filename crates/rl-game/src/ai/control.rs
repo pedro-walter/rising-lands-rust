@@ -22,7 +22,13 @@ fn unit_addr(ctx: &Ctx, slot: u32) -> u32 {
 
 /// Guest `0x47fc1b`: when `recipient` is an AI clan, starts its task of kind 0x28 with
 /// `proposer` as the first key.
-#[port(0x47fc1b, abi = "eax=proposer:u8, edx=recipient:u8", check = 0xbde9_c625, clobbers = "eax, edx, eflags")]
+#[port(
+    0x47fc1b,
+    frame = 0xc,
+    abi = "eax=proposer:u8, edx=recipient:u8",
+    check = 0xbde9_c625,
+    clobbers = "eax, edx, eflags"
+)]
 pub fn start_proposal_task(ctx: &mut Ctx, proposer: u8, recipient: u8) {
     if crate::players::controller(ctx, recipient) == 2 {
         tasks::add(ctx, recipient as u32, 0x28, proposer as u32, 0, 0, 0, 0, 0);
@@ -31,7 +37,13 @@ pub fn start_proposal_task(ctx: &mut Ctx, proposer: u8, recipient: u8) {
 
 /// Guest `0x488cea`: when zone `zone` of `clan` has a task (its dword at +8 is not -1), resets
 /// that task ([`tasks::reset`]) with `value`.
-#[port(0x488cea, abi = "eax=clan:u32, edx=zone:u32, ebx=value:u32", check = 0x3d9a_5a16, clobbers = "eax, edx, eflags")]
+#[port(
+    0x488cea,
+    frame = 0x8,
+    abi = "eax=clan:u32, edx=zone:u32, ebx=value:u32",
+    check = 0x3d9a_5a16,
+    clobbers = "eax, edx, eflags"
+)]
 pub fn reset_zone_task(ctx: &mut Ctx, clan: u32, zone: u32, value: u32) {
     let task = ctx.rd32(ai_zone(clan, zone).addr.wrapping_add(8));
     if task != 0xffff_ffff {
@@ -40,7 +52,7 @@ pub fn reset_zone_task(ctx: &mut Ctx, clan: u32, zone: u32, value: u32) {
 }
 
 /// Guest `0x488dfc`: the squared distance between two tiles (`y << 8 | x`, y read as a word).
-#[port(0x488dfc, abi = "eax=a:u32, edx=b:u32 -> eax", check = 0xd7d8_f5c7, clobbers = "edx, eflags")]
+#[port(0x488dfc, frame = 0x8, abi = "eax=a:u32, edx=b:u32 -> eax", check = 0xd7d8_f5c7, clobbers = "edx, eflags")]
 pub fn tile_dist_sq(ctx: &mut Ctx, a: u32, b: u32) -> u32 {
     dist_sq(ctx, a as u8 as u16, (a >> 8) as u16, b as u8 as u16, (b >> 8) as u16)
 }
@@ -83,7 +95,7 @@ pub fn send_unit_to_tile(ctx: &mut Ctx, slot: u32) -> u32 {
 /// while its first squad of kind 0 has a unit of the type mask 9, moves the unit (taking it off the clan head) in
 /// until their summed values ([`UNIT_VALUES`]) reach `d6c * (+8)`, then marks its 16 zones free.
 /// The 16 zones of the extra record behind the four are marked free too. Returns 0.
-#[port(0x4864c1, abi = "-> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
+#[port(0x4864c1, frame = 0x24, abi = "-> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn init_zones(ctx: &mut Ctx) -> u32 {
     for clan in 0..4u32 {
         if crate::players::controller(ctx, clan as u8) == 2 {
@@ -142,6 +154,7 @@ pub fn init_zones(ctx: &mut Ctx) -> u32 {
 /// them, a task of kind 3 for it is queued and the type is returned. 0xff when none fit.
 #[port(
     0x486e39,
+    frame = 0x3c,
     abi = "eax=clan:u32, edx=list:u32, ebx=a:u32, ecx=b:u32 -> eax",
     pop = 8,
     check = 0x784b_6b80,
@@ -181,7 +194,7 @@ pub fn pick_unit_to_train(ctx: &mut Ctx, clan: u32, list: u32, a: u32, b: u32) -
             p = p.wrapping_add(2);
             continue;
         }
-        let (wa, wb, wc) = ctx.with_stack(24, |ctx, esp| {
+        let (wa, wb, wc) = ctx.with_stack(0x3c, |ctx, esp| {
             records::stat_words_out(ctx, ty as u8, esp, esp + 4, esp + 8);
             (ctx.rd16(esp), ctx.rd16(esp + 4), ctx.rd16(esp + 8))
         });
@@ -221,6 +234,7 @@ fn zone_entries(clan: u32, zone: u32) -> u32 {
 /// +0x10 of the zone, a word `id` each) that holds it is removed and the entries behind it move up.
 #[port(
     0x487e2a,
+    frame = 0x10,
     abi = "eax=clan:u32, edx=zone:u32, ebx=id:u32",
     check = 0xee11_08b6,
     clobbers = "eax, edx, ebx, eflags"
@@ -264,7 +278,7 @@ pub fn zone_remove_target(ctx: &mut Ctx, clan: u32, zone: u32, id: u32) {
 /// Guest `0x48873f`: when unit `unit` (not 0xffff) has a target (its word at +0xb8) in the target
 /// list of zone `zone` of its owner's clan, takes the value of the unit against that target
 /// ([`state::clan_type_byte`]) off the entry's count (word at +2), or clears it when that is more.
-#[port(0x48873f, abi = "eax=unit:u32, edx=zone:u32", check = 0x0c3d_22ca, clobbers = "eax, edx, eflags")]
+#[port(0x48873f, frame = 0x10, abi = "eax=unit:u32, edx=zone:u32", check = 0x0c3d_22ca, clobbers = "eax, edx, eflags")]
 pub fn zone_unit_leaves(ctx: &mut Ctx, unit: u32, zone: u32) {
     if unit == 0xffff {
         return;
@@ -311,7 +325,7 @@ pub fn zone_unit_leaves(ctx: &mut Ctx, unit: u32, zone: u32) {
 /// it (the first pass; the second takes any) get the order to attack ([`orders::start_attack`])
 /// until the value done reaches what the target needs (a building's progress left, a unit's
 /// word at +0x9a). The value done is stored back.
-#[port(0x487eef, abi = "eax=z:u32, edx=idx:u32", check = 0xb7cb_cbfe, clobbers = "eax, edx, eflags")]
+#[port(0x487eef, frame = 0x30, abi = "eax=z:u32, edx=idx:u32", check = 0xb7cb_cbfe, clobbers = "eax, edx, eflags")]
 pub fn zone_attack(ctx: &mut Ctx, z: u32, idx: u32) {
     let squad = ctx.rd32(z);
     let sq = squad.wrapping_shl(5).wrapping_add(crate::layout::ai::Squad::BASE);

@@ -114,7 +114,7 @@ const BUF_LAYER_C: u32 = 0x507d64;
 
 /// Guest `0x469f00`: sets the shown buffer ([`BUF_SHOWN`]) to 2 and the two layers to 0, each
 /// `minimap_w * minimap_h` bytes (the code of the fragment at `0x469f36` runs inline).
-#[port(0x469f00, abi = "", check = 0x9df3_f194, clobbers = "eax, eflags")]
+#[port(0x469f00, frame = 0x8, abi = "", check = 0x9df3_f194, clobbers = "eax, eflags")]
 pub fn clear_buffers(ctx: &mut Ctx) {
     let n = MINIMAP_H.get(ctx) as u32 * MINIMAP_W.get(ctx) as u32;
     let p = ctx.rd32(BUF_SHOWN);
@@ -134,7 +134,7 @@ fn clear_layers(ctx: &mut Ctx) {
 
 /// Guest `0x469f68`: allocates the three mini-map buffers (`w * h` bytes each), then sets the
 /// shown one to 2 and clears the layers.
-#[port(0x469f68, abi = "", check = 0x320c_281a, clobbers = "eax, eflags")]
+#[port(0x469f68, frame = 0x8, abi = "", check = 0x320c_281a, clobbers = "eax, eflags")]
 pub fn alloc_buffers(ctx: &mut Ctx) {
     for buf in [BUF_SHOWN, BUF_LAYER_B, BUF_LAYER_C] {
         let n = MINIMAP_W.get(ctx) as u32 * MINIMAP_H.get(ctx) as u32;
@@ -177,6 +177,7 @@ pub fn place(ctx: &mut Ctx, x: u16, y: u16) {
 /// * 7: layer C cleared; the same as 5 with the layers swapped.
 #[port(
     0x46a388,
+    frame = 0x38,
     abi = "eax=clan:u8, edx=mode:u8, ebx=tile:u16",
     check = 0x9cf0_1b1d,
     clobbers = "eax, edx, ebx, eflags"
@@ -296,7 +297,7 @@ pub fn paint_tile(ctx: &mut Ctx, clan: u8, mode: u8, tile: u16) {
 /// Guest `0x46a70c`: draws the overlay on the screen buffer: its frame (the rectangle one pixel
 /// out on each side, colour 0x14), the shown buffer row by row (0x320 bytes a screen row, from
 /// one pixel in), then the outline (colour 1) of the part of it the view covers.
-#[port(0x46a70c, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x46a70c, frame = 0x34, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn draw(ctx: &mut Ctx) {
     let (mx, my) = (MINIMAP_X.get(ctx), MINIMAP_Y.get(ctx));
     let (w, h) = (MINIMAP_W.get(ctx), MINIMAP_H.get(ctx));

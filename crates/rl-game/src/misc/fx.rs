@@ -7,7 +7,7 @@ use crate::port::{Ctx, Mem, port};
 
 /// Guest `0x45abd0`: gives each of the 120 points a random x below 0x1fe, y below 0x1be and phase
 /// 0-3 (three random draws per point, in that order).
-#[port(0x45abd0, abi = "", check = 0x43d3_1da2, clobbers = "eax, eflags")]
+#[port(0x45abd0, frame = 0x10, abi = "", check = 0x43d3_1da2, clobbers = "eax, eflags")]
 pub fn init_points(ctx: &mut Ctx) {
     for i in 0..POINT_COUNT {
         let e = POINTS + i * 6;

@@ -257,6 +257,7 @@ fn rd_f64(ctx: &Ctx, addr: u32) -> f64 {
 /// truncation, offset by `n - n / 2` and moved to 1..=n. `n` of 0 divides by zero.
 #[port(
     0x4796cb,
+    frame = 0x4c,
     abi = "eax=x1:u16, edx=y1:u16, ebx=x2:u16, ecx=y2:u16, stack0=n:u16 -> eax",
     check = 0xaa74_1e01,
     clobbers = "edx, ebx, eflags"
@@ -307,6 +308,7 @@ pub fn direction_index(ctx: &mut Ctx, x1: u16, y1: u16, x2: u16, y2: u16, n: u16
 /// there.
 #[port(
     0x47c6d3,
+    frame = 0x14,
     abi = "ebx=ebx:u32, ecx=ecx:u32, edx=edx:u32, esi=esi:u32, edi=edi:u32",
     check = 0x64e6_4aa5,
     clobbers = "eax, eflags"
@@ -319,8 +321,8 @@ pub fn redraw_scroll_list(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32, esi: u32,
     for (i, r) in [ebx, ecx, edx, esi, edi].into_iter().enumerate() {
         ctx.wr32(sp.wrapping_sub(4 * (i as u32 + 1)), r);
     }
-    // The text calls' frames go below the five saved registers and their return address (the
-    // fill call pops its two arguments).
+    // The calls go below the five saved registers (the frame); the fill call pops its two
+    // arguments.
     {
         crate::map::save_view(ctx);
         // What the original's fill call left in the words the text code reads before it sets them.
@@ -334,20 +336,20 @@ pub fn redraw_scroll_list(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32, esi: u32,
             let strings = |ctx: &Ctx| 0x511828 + 4 * (line + SCROLL_LIST_POS.get(ctx) as u32);
             if line as u16 <= SCROLL_LIST_END.get(ctx) {
                 let s = ctx.rd32(strings(ctx));
-                let width = ctx.with_stack(0x18, |ctx, ret| {
-                    ctx.wr32(ret, 0x47c79a);
+                let width = {
+                    ctx.call_residue(0, 0x47c79a);
                     crate::text::text_width(ctx, s, 1)
-                }) & 0xffff;
+                } & 0xffff;
                 let half = (0xffu32.wrapping_sub(width) as i32) / 2;
                 x = if half < 0 { 0 } else { half as u32 };
             }
             let height = ctx.rd16(0x498408 + crate::text::SCRIPT.get(ctx) * 4) as u32;
             let y = (height * line + 0xd4) as u16;
             let s = ctx.rd32(strings(ctx));
-            ctx.with_stack(0x18, |ctx, ret| {
-                ctx.wr32(ret, 0x47c76a);
+            {
+                ctx.call_residue(0, 0x47c76a);
                 crate::text::draw_text(ctx, (x + 0x37) & 0xffff, y, s, 1)
-            });
+            };
         }
         crate::map::restore_view(ctx);
     }

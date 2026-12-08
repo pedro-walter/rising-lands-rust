@@ -27,7 +27,7 @@ const ROWS: u32 = 0x1b;
 /// and an entry of kind 3 for every building type 0-0x15 except 0x14 that is enabled for the clan
 /// ([`crate::buildings::roster::type_enabled`]); type 0xe gets one slot and the entry (7, 6);
 /// type 8 gets four slots and the entries (2, 0) to (2, 3).
-#[port(0x4411e1, abi = "eax=clan:u8", check = 0x1862_8ddb, clobbers = "eax, eflags")]
+#[port(0x4411e1, frame = 0x24, abi = "eax=clan:u8", check = 0x1862_8ddb, clobbers = "eax, eflags")]
 pub fn init_group_lists(ctx: &mut Ctx, clan: u8) {
     let list = group_record(ctx, clan, 7);
     groups::reset(ctx, list, 0x16);
@@ -49,7 +49,7 @@ pub fn init_group_lists(ctx: &mut Ctx, clan: u8) {
 }
 
 /// Guest `0x441459`: fills the start group lists of the four clans ([`init_group_lists`]).
-#[port(0x441459, check = 0xc95a_af5e, clobbers = "eax, eflags")]
+#[port(0x441459, frame = 0x4, check = 0xc95a_af5e, clobbers = "eax, eflags")]
 pub fn init_all_group_lists(ctx: &mut Ctx) {
     for clan in 0..4 {
         init_group_lists(ctx, clan);
@@ -80,7 +80,7 @@ const TYPE_INI_INTS: [(u32, u32, u32, u8); 9] = [
 /// integers of [`TYPE_INI_INTS`] from the section named in its stats (low words; `PORTEE` is
 /// stored squared), and its display name, read over the section name (at most 29 characters,
 /// the section name being the default).
-#[port(0x44188b, check = 0x1f99_ed1f, clobbers = "eax, eflags")]
+#[port(0x44188b, frame = 0x1c, check = 0x1f99_ed1f, clobbers = "eax, eflags")]
 pub fn load_ini(ctx: &mut Ctx) {
     let file = ctx.host_cstr(INI_FILE);
     let (section, key) = (ctx.host_cstr(DIVERS_SECTION), ctx.host_cstr(CAPTAIN_KEY));
@@ -146,7 +146,7 @@ pub fn load_type_row(ctx: &mut Ctx, row: u8) {
 /// Guest `0x441ade`: frees the unit tables: the four rows of [`GROUP_TABLE`] and the table, the 27
 /// rows of [`CLAN_TYPE_BYTES`], the 0x320 blocks of [`UNIT_BLOCKS_PTR`] and that table, then
 /// [`CLAN_TYPE_BYTES`] and [`UNITS_PTR`] themselves.
-#[port(0x441ade, abi = "", check = 0x82d8_6dc1, clobbers = "eax, eflags")]
+#[port(0x441ade, frame = 0x8, abi = "", check = 0x82d8_6dc1, clobbers = "eax, eflags")]
 pub fn free_tables(ctx: &mut Ctx) {
     for i in 0..4u32 {
         let p = ctx.rd32(GROUP_TABLE.get(ctx).wrapping_add(i * 4));
@@ -171,7 +171,7 @@ pub fn free_tables(ctx: &mut Ctx) {
 /// rows, [`UNIT_BLOCKS_PTR`] and its 0x320 blocks of 0x200 bytes, [`GROUP_TABLE`] and its four
 /// clan rows of 26 group records), then loads the INI values ([`load_ini`]) and resets the groups
 /// and units.
-#[port(0x441a1b, abi = "", check = 0xca61_2f1e, clobbers = "eax, eflags")]
+#[port(0x441a1b, frame = 0xc, abi = "", check = 0xca61_2f1e, clobbers = "eax, eflags")]
 pub fn alloc_tables(ctx: &mut Ctx) {
     let p = alloc_locked(ctx, 0x35e80);
     UNITS_PTR.set(ctx, p);

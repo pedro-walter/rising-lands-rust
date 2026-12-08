@@ -56,7 +56,7 @@ fn leave_tiles(ctx: &mut Ctx, slot: u16, r: u32) {
 /// 0x1f (only when the byte at +0x72 was set).
 #[port(0x444938, abi = "eax=slot:u16", check = 0x419a_22a5, clobbers = "eax, eflags")]
 pub fn kill(ctx: &mut Ctx, slot: u16) {
-    ctx.with_stack(0x1c, |ctx, _| kill_body(ctx, slot));
+    ctx.with_stack(0x18, |ctx, _| kill_body(ctx, slot));
 }
 
 fn kill_body(ctx: &mut Ctx, slot: u16) {
@@ -138,7 +138,7 @@ fn kind_calls_follow_up(kind: u8) -> bool {
 /// to 10 or 0x19 then runs `0x452cc8`.
 #[port(0x448704, abi = "eax=slot:u16, edx=amount:u8", check = 0xc3cb_dee2, clobbers = "eax, edx, eflags")]
 pub fn advance_step(ctx: &mut Ctx, slot: u16, amount: u8) {
-    ctx.with_stack(0x20, |ctx, _| advance_step_body(ctx, slot, amount));
+    ctx.with_stack(0x1c, |ctx, _| advance_step_body(ctx, slot, amount));
 }
 
 fn advance_step_body(ctx: &mut Ctx, slot: u16, amount: u8) {
@@ -255,7 +255,7 @@ pub fn start_block_step(ctx: &mut Ctx, slot: u16) {
         ctx.wr8(r + 0x8b, 0);
         return;
     }
-    ctx.with_stack(0x2c, |ctx, out| {
+    ctx.with_stack(0x28, |ctx, out| {
         let to = ctx.rd16(block.wrapping_add(n as u32 * 2));
         let dir = tiles::direction(ctx, ctx.rd16(r + 8), to);
         if !take_step(ctx, slot, r, to, out) {
@@ -272,11 +272,13 @@ pub fn start_block_step(ctx: &mut Ctx, slot: u16) {
 /// and, failing that, the two directions to either side, in turn ([`tiles::step`] then
 /// [`take_step`]). A blocked step onto the goal tile itself gives the goal up (+0x7e becomes +0x7c,
 /// deselect, +0x88 cleared); with all three blocked +0x88 is 3 and +0x8b 0.
-#[port(0x448d08, abi = "eax=slot:u16", check = 0x1c62_9427, clobbers = "eax, eflags")]
+#[port(0x448d08, frame = 0x2c, abi = "eax=slot:u16", check = 0x1c62_9427, clobbers = "eax, eflags")]
 pub fn start_goal_step(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
     let mut dir = tiles::direction(ctx, ctx.rd16(r + 8), ctx.rd16(r + 0x7e));
-    ctx.with_stack(0x30, |ctx, base| {
+    // The steps' out word lies 0x2c below the entry ESP.
+    let base = ctx.sp().wrapping_sub(0x30);
+    {
         let out = base + 4;
         for i in 0u8..3 {
             let to = tiles::step(ctx, ctx.rd16(r + 8) as u32, dir);
@@ -309,7 +311,7 @@ pub fn start_goal_step(ctx: &mut Ctx, slot: u16) {
         }
         ctx.wr8(r + 0x88, 3);
         ctx.wr8(r + 0x8b, 0);
-    });
+    }
 }
 
 /// Whether the facing `cur` is at most two places from `want` (both 1-16, as the original takes
@@ -332,7 +334,7 @@ fn facing_close(cur: u8, want: u8) -> bool {
 /// one, runs [`advance_step`] with 0.
 #[port(0x448f50, abi = "eax=slot:u16", check = 0x0074_c10d, clobbers = "eax, eflags")]
 pub fn move_tick(ctx: &mut Ctx, slot: u16) {
-    ctx.with_stack(0x18, |ctx, _| move_tick_body(ctx, slot));
+    ctx.with_stack(0x14, |ctx, _| move_tick_body(ctx, slot));
 }
 
 fn move_tick_body(ctx: &mut Ctx, slot: u16) {
@@ -396,7 +398,7 @@ fn move_tick_body(ctx: &mut Ctx, slot: u16) {
 /// selection is dropped when it is this unit. 6: counts +0x8b to 0x14, then back to 3.
 #[port(0x44930c, abi = "eax=slot:u16", check = 0xfc81_86b4, clobbers = "eax, eflags")]
 pub fn order_step(ctx: &mut Ctx, slot: u16) {
-    ctx.with_stack(0x18, |ctx, _| order_step_body(ctx, slot));
+    ctx.with_stack(0x14, |ctx, _| order_step_body(ctx, slot));
 }
 
 fn order_step_body(ctx: &mut Ctx, slot: u16) {
@@ -532,7 +534,7 @@ fn kind_makes_sound(kind: u8) -> bool {
 /// else lowered by 0x14) and the timer set to half the type's stats word.
 #[port(0x452cc8, abi = "eax=slot:u16", check = 0x0074_c10d, clobbers = "eax, eflags")]
 pub fn tick_timer(ctx: &mut Ctx, slot: u16) {
-    ctx.with_stack(0x18, |ctx, _| tick_timer_body(ctx, slot));
+    ctx.with_stack(0x14, |ctx, _| tick_timer_body(ctx, slot));
 }
 
 fn tick_timer_body(ctx: &mut Ctx, slot: u16) {

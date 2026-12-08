@@ -57,14 +57,14 @@ fn stock_panel(ctx: &mut Ctx, clan: u8, y_off: u16, frame: (u32, u32), pick_side
 }
 
 /// Guest `0x465569`: the stock row panel of the offer side of `clan`, `y_off` below the rectangle.
-#[port(0x465569, abi = "eax=clan:u8, edx=y_off:u16", check = 0xd378_e8e5, clobbers = "eax, edx, eflags")]
+#[port(0x465569, frame = 0x24, abi = "eax=clan:u8, edx=y_off:u16", check = 0xd378_e8e5, clobbers = "eax, edx, eflags")]
 pub fn draw_offer_stock(ctx: &mut Ctx, clan: u8, y_off: u16) {
     stock_panel(ctx, clan, y_off, (OWN_STOCK_X, OWN_STOCK_Y), 0);
 }
 
 /// Guest `0x4656c8`: the stock row panel of the want side of `clan` ([`draw_offer_stock`] with the
 /// partner's frame and the picks on side 1).
-#[port(0x4656c8, abi = "eax=clan:u8, edx=y_off:u16", check = 0xd378_e8e5, clobbers = "eax, edx, eflags")]
+#[port(0x4656c8, frame = 0x24, abi = "eax=clan:u8, edx=y_off:u16", check = 0xd378_e8e5, clobbers = "eax, edx, eflags")]
 pub fn draw_want_stock(ctx: &mut Ctx, clan: u8, y_off: u16) {
     stock_panel(ctx, clan, y_off, (PARTNER_STOCK_X, PARTNER_STOCK_Y), 1);
 }
@@ -127,14 +127,14 @@ fn units_panel(ctx: &mut Ctx, clan: u8, y_off: u16, frame: (u32, u32), first: Gl
 }
 
 /// Guest `0x46447d`: the unit rows of the offer side of `clan`, `y_off` below the rectangle.
-#[port(0x46447d, abi = "eax=clan:u8, edx=y_off:u16", check = 0xe3cc_1142, clobbers = "eax, edx, eflags")]
+#[port(0x46447d, frame = 0x3c, abi = "eax=clan:u8, edx=y_off:u16", check = 0xe3cc_1142, clobbers = "eax, edx, eflags")]
 pub fn draw_offer_units(ctx: &mut Ctx, clan: u8, y_off: u16) {
     units_panel(ctx, clan, y_off, (OWN_UNITS_X, OWN_UNITS_Y), FIRST_SHOWN_OWN, 0);
 }
 
 /// Guest `0x464710`: the unit rows of the want side of `clan`: [`draw_offer_units`] with the
 /// partner's frame, its first shown type and the picks on side 1.
-#[port(0x464710, abi = "eax=clan:u8, edx=y_off:u16", check = 0xe3cc_1142, clobbers = "eax, edx, eflags")]
+#[port(0x464710, frame = 0x3c, abi = "eax=clan:u8, edx=y_off:u16", check = 0xe3cc_1142, clobbers = "eax, edx, eflags")]
 pub fn draw_want_units(ctx: &mut Ctx, clan: u8, y_off: u16) {
     units_panel(ctx, clan, y_off, (PARTNER_UNITS_X, PARTNER_UNITS_Y), FIRST_SHOWN_PARTNER, 1);
 }
@@ -278,6 +278,7 @@ fn item_row(ctx: &mut Ctx, clan: u8, y_off: u16, units_at: u32, stock_at: u32, r
 /// the colour table. The stack argument is not read.
 #[port(
     0x463abb,
+    frame = 0x48,
     abi = "eax=clan:u8, edx=y_off:u16, ebx=units_at:u32, ecx=stock_at:u32",
     pop = 4,
     check = 0x6d02_59f6,
@@ -292,6 +293,7 @@ pub fn draw_offer_row(ctx: &mut Ctx, clan: u8, y_off: u16, units_at: u32, stock_
 /// unit sprites and the hover counts of the want list.
 #[port(
     0x463f96,
+    frame = 0x48,
     abi = "eax=clan:u8, edx=y_off:u16, ebx=units_at:u32, ecx=stock_at:u32",
     pop = 4,
     check = 0x6d02_59f6,
@@ -310,7 +312,7 @@ fn partner_of(ctx: &Ctx, clan: u8) -> u8 {
 /// Guest `0x46590f`: the portrait of the partner of `clan`: a shade box and the portrait sprite
 /// (by the clan's [`WORD_4E2940`]) at a spot that follows the view offset byte, clipped; also
 /// sets the first view limit word to 0x320.
-#[port(0x46590f, abi = "eax=clan:u8", check = 0x4d9f_0750, clobbers = "eax, eflags")]
+#[port(0x46590f, frame = 0x10, abi = "eax=clan:u8", check = 0x4d9f_0750, clobbers = "eax, eflags")]
 pub fn draw_partner_portrait(ctx: &mut Ctx, clan: u8) {
     let p = partner_of(ctx, clan);
     VIEW_LIMIT_0.set(ctx, 0x320);
@@ -324,7 +326,7 @@ pub fn draw_partner_portrait(ctx: &mut Ctx, clan: u8) {
 
 /// Guest `0x465a34`: a flag, tinted by the clan, for each other clan that the partner of `clan`
 /// counts as an ally, in a row of 0x16 pixels a flag from the rectangle's (0x96, 0x96).
-#[port(0x465a34, abi = "eax=clan:u8", check = 0x0462_6e5f, clobbers = "eax, eflags")]
+#[port(0x465a34, frame = 0x20, abi = "eax=clan:u8", check = 0x0462_6e5f, clobbers = "eax, eflags")]
 pub fn draw_ally_flags(ctx: &mut Ctx, clan: u8) {
     let mut col: u8 = 0;
     for k in 0..4u8 {
@@ -361,7 +363,7 @@ pub(super) fn register_zone_slots(ctx: &mut Ctx) {
 /// slots 0xc to 0x14 the pointer is in and for the zones of the frames draws the highlight (the
 /// zones 0xe, 0xf, 0x10 and 0x11 only when their enabled byte is set), then counts a hover step
 /// for the zone's text and clears the slots 0xc to 0x15.
-#[port(0x464f44, abi = "", check = 0x56fb_821b, clobbers = "eax, eflags")]
+#[port(0x464f44, frame = 0x14, abi = "", check = 0x56fb_821b, clobbers = "eax, eflags")]
 pub fn register_zones(ctx: &mut Ctx) {
     register_zone_slots(ctx);
     let at = util::slot_at_scroll(ctx, 0);
@@ -403,7 +405,7 @@ pub fn register_zones(ctx: &mut Ctx) {
 /// rectangle, 0x3d pixels a box from the left, 0x6 apart): a click on a shown kind that
 /// [`crate::trade::can_add`] allows (mode 2) calls set_record 0x1a and ends the loop; then a click
 /// in the stock bar below calls set_record 0x1b with the 30-pixel column.
-#[port(0x4668aa, abi = "eax=clan:u8, edx=y_off:u16", check = 0x6659_fcac, clobbers = "eax, edx, eflags")]
+#[port(0x4668aa, frame = 0x20, abi = "eax=clan:u8, edx=y_off:u16", check = 0x6659_fcac, clobbers = "eax, edx, eflags")]
 pub fn click_stock(ctx: &mut Ctx, clan: u8, y_off: u16) {
     let c = clan as u32;
     let mut j: u16 = 0;
@@ -488,7 +490,7 @@ fn countable_units(ctx: &mut Ctx, clan: u8) -> u16 {
 /// item rows, the partner portrait and ally flags, the open and ratio markers and the ratio bar
 /// (up to 0x54 pixels, coloured by its length), and the zones ([`register_zones`]). Resets the
 /// last pick to none.
-#[port(0x465b8c, abi = "eax=clan:u8", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x465b8c, frame = 0x2c, abi = "eax=clan:u8", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn draw_screen(ctx: &mut Ctx, clan: u8) {
     let p = partner_of(ctx, clan);
     let state = |ctx: &Ctx, c: u8| ctx.rd16(PANEL_STATE.at(c as u32));

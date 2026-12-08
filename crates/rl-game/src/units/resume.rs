@@ -24,7 +24,7 @@ use crate::units::orders::{send_to, start_attack, start_build};
 ///   with the target mode and word (+0xb7, +0xb8) when the mode is 5, or 1 with a target other
 ///   than itself;
 /// * anything else: sent to its tile at +0x7c ([`send_to`]).
-#[port(0x45315f, abi = "eax=slot:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x45315f, frame = 0x40, abi = "eax=slot:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn resume_order(ctx: &mut Ctx, slot: u16) {
     let r = unit(ctx, slot as u32).addr;
     match ctx.rd16(r + 0xa0) {

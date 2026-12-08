@@ -74,7 +74,7 @@ const SCRIPT_ENTRY: u32 = 0x51a720;
 
 /// Guest `0x47d220`: sets up the lists of the 100 tasks (0x60 bytes): the list of free tasks links
 /// every one, the five lists at [`TASK_LISTS`] start empty. Returns 0.
-#[port(0x47d220, abi = "-> eax", check = 0xa375_a9d2, clobbers = "eflags")]
+#[port(0x47d220, frame = 0x14, abi = "-> eax", check = 0xa375_a9d2, clobbers = "eflags")]
 pub fn init_pool(ctx: &mut Ctx) -> u32 {
     super::lists::init(ctx, FREE_HEADER, POOL, 0x64, 0x60, 1);
     for k in 0..5 {
@@ -87,7 +87,7 @@ pub fn init_pool(ctx: &mut Ctx) -> u32 {
 /// nonzero [`SCRIPT_ENTRY`]) and sets it up: the used count rises, the links are -1, the kind is
 /// `cmd`, the entry is stored at +0xc and the rest cleared (+0x5d is 0xff). Returns its index,
 /// or -1 when `cmd` is out of range, has no entry or no task is free.
-#[port(0x47d7ec, abi = "eax=cmd:i32 -> eax", check = 0x5980_719f, clobbers = "eflags")]
+#[port(0x47d7ec, frame = 0x10, abi = "eax=cmd:i32 -> eax", check = 0x5980_719f, clobbers = "eflags")]
 pub fn alloc(ctx: &mut Ctx, cmd: i32) -> i32 {
     if cmd == 0 || cmd >= 0x40 {
         return -1;
@@ -260,9 +260,9 @@ fn run_task(ctx: &mut Ctx, frame: u32, cur: u32, t: u32) -> u32 {
 /// left in use.
 #[port(0x47d314, abi = "eax=list:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn run_list(ctx: &mut Ctx, list: u32) -> u32 {
-    // Six saved registers, 0x3c bytes of locals, the saved EAX and the return address.
-    ctx.with_stack(0x5c, |ctx, _| {
-        let frame = ctx.sp().wrapping_add(4);
+    // Six saved registers, 0x3c bytes of locals and the saved EAX.
+    ctx.with_stack(0x58, |ctx, _| {
+        let frame = ctx.sp();
         let mut cur = ctx.rd32(list);
         while cur as i32 != -1 {
             let t = task_at(cur);
@@ -286,6 +286,7 @@ pub fn run_list(ctx: &mut Ctx, list: u32) -> u32 {
 /// can be allocated ([`alloc`]).
 #[port(
     0x47d920,
+    frame = 0x8,
     abi = "eax=list:u32, edx=cmd:i32, ebx=k0:u32, ecx=k1:u32, stack0=k2:u32, stack1=k3:u32, stack2=k4:u32, stack3=k5:u32 -> eax",
     check = 0xa09a_c076,
     clobbers = "edx, ebx, eflags"

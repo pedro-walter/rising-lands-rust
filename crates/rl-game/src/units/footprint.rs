@@ -77,6 +77,7 @@ fn leave_residue(ctx: &mut Ctx, saved: &Saved, cover: &Cover, tile: u32, ret_occ
 /// stack residue ([`leave_residue`]), which needs the caller's saved registers as inputs.
 #[port(
     0x442cb4,
+    frame = 0x18,
     abi = "eax=slot:u32, edx=tile:u32, ebx=ebx:u32, ecx=ecx:u32, esi=esi:u32, edi=edi:u32, ebp=ebp:u32",
     check = 0xc7cb_e52e,
     clobbers = "eax, edx, eflags"
@@ -113,6 +114,7 @@ pub fn occupy(ctx: &mut Ctx, slot: u32, tile: u32, ebx: u32, ecx: u32, esi: u32,
 /// words). Leaves the original's stack residue like [`occupy`].
 #[port(
     0x442eac,
+    frame = 0x18,
     abi = "eax=slot:u32, edx=tile:u32, ebx=ebx:u32, ecx=ecx:u32, esi=esi:u32, edi=edi:u32, ebp=ebp:u32",
     check = 0xc7cb_e52e,
     clobbers = "eax, edx, eflags"
@@ -165,7 +167,13 @@ fn free_neighbour(ctx: &mut Ctx, slot: u16, tile: u16, mask: u8) -> u32 {
 
 /// Guest `0x44330c`: a tile next to `tile` that unit `slot` may enter ([`free_neighbour`]),
 /// testing flag 2 when the unit's mode byte (+0xab) is set, else flag 1.
-#[port(0x44330c, abi = "eax=tile:u16, edx=slot:u16 -> eax", check = 0x6a82_d0f6, clobbers = "edx, eflags")]
+#[port(
+    0x44330c,
+    frame = 0x28,
+    abi = "eax=tile:u16, edx=slot:u16 -> eax",
+    check = 0x6a82_d0f6,
+    clobbers = "edx, eflags"
+)]
 pub fn free_neighbour_by_mode(ctx: &mut Ctx, tile: u16, slot: u16) -> u32 {
     let mask = if unit(ctx, slot as u32).mode(ctx) != 0 { 2 } else { 1 };
     free_neighbour(ctx, slot, tile, mask)
@@ -173,7 +181,13 @@ pub fn free_neighbour_by_mode(ctx: &mut Ctx, tile: u16, slot: u16) -> u32 {
 
 /// Guest `0x44512e`: a tile next to `tile` that unit `slot` may enter with flag 1
 /// ([`free_neighbour`]).
-#[port(0x44512e, abi = "eax=slot:u16, edx=tile:u16 -> eax", check = 0x635a_2381, clobbers = "edx, eflags")]
+#[port(
+    0x44512e,
+    frame = 0x1c,
+    abi = "eax=slot:u16, edx=tile:u16 -> eax",
+    check = 0x635a_2381,
+    clobbers = "edx, eflags"
+)]
 pub fn free_neighbour_flag1(ctx: &mut Ctx, slot: u16, tile: u16) -> u32 {
     free_neighbour(ctx, slot, tile, 1)
 }
@@ -183,7 +197,13 @@ pub fn free_neighbour_flag1(ctx: &mut Ctx, slot: u16, tile: u16) -> u32 {
 /// left and right columns, then (corners left out) the top and bottom rows, each only when on the
 /// map. Returns the tile, else `0xffff`. The column hits return a dword of the original's frame
 /// whose upper word it never sets: the port reads the same guest stack words.
-#[port(0x4436ab, abi = "eax=tile:u32, edx=slot:u16 -> eax", check = 0xebcc_1dda, clobbers = "edx, eflags")]
+#[port(
+    0x4436ab,
+    frame = 0x3c,
+    abi = "eax=tile:u32, edx=slot:u16 -> eax",
+    check = 0xebcc_1dda,
+    clobbers = "edx, eflags"
+)]
 pub fn free_in_rings(ctx: &mut Ctx, tile: u32, slot: u16) -> u32 {
     // The upper words of the two frame dwords the column hits return (unset by the original).
     let frame_hi = |ctx: &Ctx, off: u32| (ctx.rd16(ctx.sp().wrapping_sub(off)) as u32) << 16;
@@ -229,6 +249,7 @@ pub fn free_in_rings(ctx: &mut Ctx, tile: u32, slot: u16) -> u32 {
 /// row step only.
 #[port(
     0x4500e4,
+    frame = 0x34,
     abi = "edx=owner:u8, ebx=tile:u16, ecx=radius:u32 -> eax",
     check = 0x9d76_e6e2,
     clobbers = "edx, ebx, ecx, eflags"
@@ -291,6 +312,7 @@ pub fn clan_unit_near(ctx: &mut Ctx, owner: u8, tile: u16, radius: u32) -> u32 {
 /// last image test.
 #[port(
     0x4517a2,
+    frame = 0xc,
     abi = "eax=slot:u32, edx=mode:u8, ebx=target:u32, ecx=goal:u32 -> eax",
     check = 0xab7c_22da,
     clobbers = "edx, ebx, eflags"
@@ -335,6 +357,7 @@ fn active_of(ctx: &mut Ctx, id: u16, owner: u8) -> bool {
 /// equals), else `0xffff`.
 #[port(
     0x4538fa,
+    frame = 0x24,
     abi = "eax=tile:u16, edx=range:u16, ebx=kind:u8, ecx=owner:u8 -> eax",
     check = 0x9ad0_4140,
     clobbers = "edx, ebx, ecx, eflags"
@@ -357,7 +380,13 @@ pub fn nearest_building_in_range(ctx: &mut Ctx, tile: u16, range: u16, kind: u8,
 
 /// Guest `0x4539f3`: the active building of clan `owner` nearest to `tile` among those of type
 /// 3, else among those of type 2 (the first of equals), else `0xffff`.
-#[port(0x4539f3, abi = "eax=tile:u16, edx=owner:u8 -> eax", check = 0xb7cb_cbfe, clobbers = "edx, eflags")]
+#[port(
+    0x4539f3,
+    frame = 0x2c,
+    abi = "eax=tile:u16, edx=owner:u8 -> eax",
+    check = 0xb7cb_cbfe,
+    clobbers = "edx, eflags"
+)]
 pub fn nearest_store(ctx: &mut Ctx, tile: u16, owner: u8) -> u32 {
     let mut best = [(u32::MAX, 0xffffu32); 2];
     for id in 0..1000u16 {
@@ -378,7 +407,7 @@ pub fn nearest_store(ctx: &mut Ctx, tile: u16, owner: u8) -> u32 {
 /// use (state neither 0 nor 4) with the byte at +0x72 set, hostile ([`hostile`]), not under
 /// construction (owner 200), not of type 0xa or 0x11 (type 0x10 only for a unit of type 2 or 8),
 /// and within the squared range of `slot`'s byte at +0xbb. Else `0xffff`.
-#[port(0x453da2, abi = "eax=slot:u16 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
+#[port(0x453da2, frame = 0x2c, abi = "eax=slot:u16 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn first_target_in_range(ctx: &mut Ctx, slot: u16) -> u32 {
     let me = unit(ctx, slot as u32);
     let (owner, kind) = (me.owner(ctx), me.kind(ctx));

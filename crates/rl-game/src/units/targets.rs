@@ -25,7 +25,7 @@ fn span(centre: u32, range: u32) -> (u32, u32) {
 /// edges and at 256) for the nearest unit occupant that is not under construction, not an ally of
 /// the unit's clan, not of type 0xa or 0x11 (type 0x10 only for types 2 and 8), within the squared
 /// range. The squared distances are compared as words. Returns its slot, or `0xffff`.
-#[port(0x453f74, abi = "eax=slot:u16 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
+#[port(0x453f74, frame = 0x50, abi = "eax=slot:u16 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn nearest_target(ctx: &mut Ctx, slot: u16) -> u32 {
     let me = unit(ctx, slot as u32);
     let kind = me.kind(ctx);

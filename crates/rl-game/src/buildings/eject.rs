@@ -25,7 +25,7 @@ pub fn eject_units(ctx: &mut Ctx, id: u16, esi: u32, edi: u32) -> u32 {
     let entry_sp = ctx.sp();
     // Six saved registers, 0x14 bytes of locals, the argument word and the return address of each
     // call.
-    ctx.with_stack(0x34, |ctx, _| {
+    ctx.with_stack(0x30, |ctx, _| {
         let b = Building::at(id as u32).addr;
         let list = b.wrapping_add(0xc);
         let kind = ctx.rd8(b.wrapping_add(8));

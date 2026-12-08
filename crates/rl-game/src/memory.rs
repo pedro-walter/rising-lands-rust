@@ -75,7 +75,7 @@ pub fn noop_467ef3(_ctx: &mut Ctx) {}
 /// blocks the record holds: the two pointed to by the block at `p + 0x84` (its second dword
 /// first), that block, and the record itself. Role of the record (a stream of some kind)
 /// *unverified*.
-#[port(0x45aaeb, abi = "eax=p:u32", check = 0x3d9a_1c59, clobbers = "eax, eflags")]
+#[port(0x45aaeb, frame = 0x18, abi = "eax=p:u32", check = 0x3d9a_1c59, clobbers = "eax, eflags")]
 pub fn close_and_free(ctx: &mut Ctx, p: u32) {
     let fd = ctx.rd32(p + 0x80);
     crate::crt::stdio::close(ctx, fd);
