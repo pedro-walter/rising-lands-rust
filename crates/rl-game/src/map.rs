@@ -676,3 +676,72 @@ pub fn free_tile_tables(ctx: &mut Ctx) {
         }
     }
 }
+
+/// Guest `0x477700`: animates the tiles of the view, `VIEW_H` rows of `VIEW_W` tiles from the
+/// tile `x + y * 0x100` (a 16-bit index). Per tile image: 0x5d and 0x94 become 0x95 when the
+/// next shake-table byte is a multiple of 0x40; 0x95-0x9c step up by one on even ticks, and on
+/// reaching 0x9d go back to 0x5d or 0x94 by the parity of the next shake byte; 0x251/0x252 step
+/// up by 4 where the aux byte is set; 0x255/0x256 step down by 4; any other tile draws `rand`
+/// and, on a multiple of 0x400, marks a tile image 0x8b-0x92 or 0x6d with class 0x1b when its
+/// class is 0.
+#[port(0x477700, frame = 0x1c, abi = "eax=x:u32, edx=y:u32", check = 0xc3cb_dee2, clobbers = "eax, edx, eflags")]
+pub fn animate_view_tiles(ctx: &mut Ctx, x: u32, y: u32) {
+    use crate::layout::TICK_COUNTER;
+    use crate::layout::video::{SHAKE_INDEX, SHAKE_TABLE};
+    let images = |ctx: &Ctx, i: u16| TILE_IMAGES_PTR.get(ctx).wrapping_add(i as u32 * 2);
+    let next_shake = |ctx: &mut Ctx| {
+        let c = SHAKE_INDEX.get(ctx);
+        let v = SHAKE_TABLE.get(ctx, c as u32);
+        SHAKE_INDEX.set(ctx, c.wrapping_add(1));
+        v
+    };
+    let mut i = x.wrapping_add(y << 8) as u16;
+    let mut row = 0u16;
+    while row < VIEW_H.get(ctx) {
+        let mut col = 0u16;
+        while col < VIEW_W.get(ctx) {
+            let p = images(ctx, i);
+            let t = ctx.rd16(p);
+            if t == 0x5d || t == 0x94 {
+                if next_shake(ctx) % 0x40 == 0 {
+                    ctx.wr16(images(ctx, i), 0x95);
+                }
+            } else if (0x95..=0x9c).contains(&t) && TICK_COUNTER.get(ctx) & 1 == 0 {
+                ctx.wr16(p, t + 1);
+                let p = images(ctx, i);
+                if ctx.rd16(p) == 0x9d {
+                    let v = if next_shake(ctx) % 2 == 0 { 0x5d } else { 0x94 };
+                    ctx.wr16(p, v);
+                }
+            } else {
+                match ctx.rd16(images(ctx, i)) {
+                    0x251 | 0x252 => {
+                        if ctx.rd8(TILE_AUX_PTR.get(ctx).wrapping_add(i as u32)) != 0 {
+                            let p = images(ctx, i);
+                            ctx.wr16(p, ctx.rd16(p).wrapping_add(4));
+                        }
+                    }
+                    0x255 | 0x256 => {
+                        let p = images(ctx, i);
+                        ctx.wr16(p, ctx.rd16(p).wrapping_sub(4));
+                    }
+                    _ => {
+                        if crate::sound::crt_rand(ctx) as i32 % 0x400 == 0 {
+                            let t = ctx.rd16(images(ctx, i));
+                            if (0x8b..0x93).contains(&t) || ctx.rd16(images(ctx, i)) == 0x6d {
+                                let c = TILE_CLASS_PTR.get(ctx).wrapping_add(i as u32);
+                                if ctx.rd8(c) == 0 {
+                                    ctx.wr8(c, 0x1b);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i = i.wrapping_add(1);
+            col += 1;
+        }
+        i = i.wrapping_add(0x100).wrapping_sub(VIEW_W.get(ctx));
+        row += 1;
+    }
+}

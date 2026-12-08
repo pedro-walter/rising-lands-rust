@@ -155,13 +155,11 @@ const END_PAINT: u32 = 0x4938ec;
 const POST_QUIT_MESSAGE: u32 = 0x4938e6;
 /// The unported routine `0x43ee21` that the activation key (TAB with ALT) calls.
 const PALETTE_CALL: u32 = 0x43ee21;
-/// The unported routine `0x474beb` that [`activate_if`] asks.
-const ACTIVATE_CHECK: u32 = 0x474beb;
-
-/// Guest `0x418188`: sets [`ACTIVE_FLAG`] to 1 when the unported `0x474beb` answers non-zero.
-#[port(0x418188, abi = "", check = 0x3f97_dd32, clobbers = "eax, eflags")]
-pub fn activate_if(ctx: &mut Ctx) {
-    if ctx.call(ACTIVATE_CHECK, Regs::default(), &[]).eax & 0xff != 0 {
+/// Guest `0x418188`: runs the game's start-up ([`crate::startup::init_game`]) for window `hwnd`
+/// and sets [`ACTIVE_FLAG`] to 1 when it answers non-zero in the low byte.
+#[port(0x418188, abi = "eax=hwnd:u32", check = 0x3f97_dd32, clobbers = "eax, eflags")]
+pub fn activate_if(ctx: &mut Ctx, hwnd: u32) {
+    if crate::startup::init_game(ctx, hwnd) & 0xff != 0 {
         ACTIVE_FLAG.set(ctx, 1);
     }
 }
