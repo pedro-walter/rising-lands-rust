@@ -77,7 +77,8 @@ pub fn covers_tile(ctx: &mut Ctx, slot: u16, pos: u16, mode: u8) -> u32 {
 pub fn unit_on_tile_any(ctx: &mut Ctx, pos: u16) -> u16 {
     let mut found = 0xffffu16;
     for slot in 0..0x320u16 {
-        if !is_active(ctx, slot) || ctx.rd8(rec(ctx, slot) + 0x72) == 0 {
+        // The state test of `is_active`, made inline (no call).
+        if matches!(ctx.rd8(rec(ctx, slot) + 2), 0 | 4) || ctx.rd8(rec(ctx, slot) + 0x72) == 0 {
             continue;
         }
         let mode = (ctx.rd8(rec(ctx, slot) + 0xab) != 0) as u8 + 1;
