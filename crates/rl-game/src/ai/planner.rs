@@ -54,7 +54,7 @@ fn pick(ctx: &mut Ctx, clan: u32, list: u32, a: u32, b: u32, c: u32, last: u32) 
 /// task (0x25, 3) when the target's military value is under the threshold, else a task 0x24
 /// with parameter 2 when its stock is high enough. What it did is stored at +0x18 of the
 /// clan's [`AiClanC`] record. Returns 0.
-#[port(0x4866d7, frame = 0x14, abi = "eax=clan:i32 -> eax", check = 0x6659_fcac, clobbers = "edx, eflags")]
+#[port(0x4866d7, frame = 0x40, abi = "eax=clan:i32 -> eax", check = 0x6659_fcac, clobbers = "edx, eflags")]
 pub fn plan(ctx: &mut Ctx, clan: i32) -> u32 {
     let c = clan as u32;
     let rec = clan_rec(c);
@@ -62,8 +62,7 @@ pub fn plan(ctx: &mut Ctx, clan: i32) -> u32 {
         let share = (ctx.rd32(PERIOD) as i32).wrapping_mul(clan) / 4;
         let period = ctx.rd32(PERIOD);
         if TICK_COUNTER.get(ctx) % period == share as u32 {
-            // The original draws 0x2c bytes below its frame (words it has pushed already).
-            let kind = if ctx.with_stack(0x40, |ctx, _| zones::rand(ctx, 3)) == 0 {
+            let kind = if zones::rand(ctx, 3) == 0 {
                 if super::counter(ctx, c, 0x10) == 0 {
                     return plan_second(ctx, c, rec);
                 }
@@ -330,7 +329,9 @@ fn push_unit(ctx: &mut Ctx, slot: u32, head: u32) {
 
 /// A task of kind `cmd` for the owner of unit `slot` with the unit as its first key.
 fn unit_task(ctx: &mut Ctx, slot: u32, cmd: i32) {
-    let owner = crate::units::records::owner_reg(ctx, slot as u16) & 0xff;
+    // The four stack arguments of `add` are pushed below the frame (0x2c, counted from the
+    // entry ESP) before the owner is looked up.
+    let owner = ctx.with_stack(0x2c + 0x10, |ctx, _| crate::units::records::owner_reg(ctx, slot as u16)) & 0xff;
     tasks::add(ctx, owner, cmd, slot, 0, 0, 0, 0, 0);
 }
 
