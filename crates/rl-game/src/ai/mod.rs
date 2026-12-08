@@ -174,6 +174,13 @@ pub fn clan_tick(ctx: &mut Ctx, clan: u32) -> u32 {
     tasks::run_list(ctx, list)
 }
 
+/// Guest `0x47fbea`: runs [`clan_tick`] for clan `clan` (the low byte of EAX) and returns its
+/// result with the low byte set to 1.
+#[port(0x47fbea, abi = "eax=clan:u8 -> eax", check = 0x7945_8eed, clobbers = "edx, eflags")]
+pub fn clan_tick_done(ctx: &mut Ctx, clan: u8) -> u32 {
+    (clan_tick(ctx, clan as u32) & !0xff) | 1
+}
+
 /// Guest `0x47fc54`: returns `default` (what is left of a `GetPrivateProfileInt` call).
 #[port(0x47fc54, abi = "ebx=default:u32 -> eax", check = 0x90ca_d833)]
 pub fn profile_int_default(_ctx: &mut Ctx, default: u32) -> u32 {
