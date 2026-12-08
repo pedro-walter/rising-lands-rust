@@ -93,7 +93,8 @@ selective runs.
 |---|---|---|---|
 | before (`6496953`) | `all` 166 s, `none` 107 s, `none` + ESP trace 500 s | 453 s (112 CPU-min) | |
 | 1. Unicorn without the hook walk | `all` 148 s, `none` 106 s, `none` + ESP trace 129 s | 431 s (108 CPU-min) | `814bf0b` |
-| 2. ESP trace only on request | `none` + ESP trace 129 s (was 500 s) | unchanged (trace off) | `speed: esp` |
+| 2. ESP trace only on request | `none` + ESP trace 129 s (was 500 s) | unchanged (trace off) | `e0da6b1` |
+| 3. Cheaper state hash, read in place | `all` 128 s, `none` 88 s | 394 s (97 CPU-min) | `speed: hash` |
 
 **1. Fewer hook walks.** Unicorn is vendored in `vendor/unicorn-engine-sys` (x86 target only, so
 the copy is 7 MB) with one patch, described in its `README.rising-lands.md`: when exactly one live
@@ -111,11 +112,24 @@ need it).
 step 1 the trace costs ~20% on a `none` run instead of 5x, so `validate --esp-trace` is now cheap
 too (`m01-calls`: 31 s with or without it). `validate` orders runs by the new relative costs.
 
+**3. Cheaper state hash.** Measured first: a frame of `m01-5min` hashes ~16.6 MB in ~25 600 ranges
+(the live heap blocks), 5.2 ms a frame, 31 s of the 110 s run: 1.9 ms copying every range out of
+Unicorn (`mem_read`) and 3.3 ms of FNV-1a, whose one multiply chain does 8 bytes per ~4 cycles.
+Unicorn has no dirty-page tracking to skip unchanged pages, so instead:
+* the image and the 512 MB heap are host memory handed to Unicorn (`mem_map_ptr`,
+  `machine::HostRam`), so the hash reads ranges in place, without the copy;
+* `lockstep::hash_range`: per range, address and length, then the bytes as little-endian words over
+  four independent xor-multiply-rotate lanes, folded together. Each step is a bijection of its lane,
+  so a single changed word always changes the hash; pure integer arithmetic, the same on every OS
+  and CPU (a unit test pins two values, cross-checked with a Python version of it).
+`m01-5min` `none` 106 to 88 s, `all` 148 to 128 s. Every `scenarios/*.hashes` was re-recorded with
+`rl-tool record all` (every port off); the `.rec` files came out byte-identical, and the new
+`m01-5min.hashes` equals an independent `replay --native none` run's. Old hashes do not match any
+frame of the new ones, so a stale file fails at frame 1. File hashes in `.rec` (FNV-1a of each
+opened file) are unchanged.
+
 ## Next, by gain / effort
 
-3. **Cheaper state hash (medium gain, needs re-recording).** 18% of a run. A hash that can skip
-   unchanged pages (dirty tracking, per-page hashes combined) or a faster wide hash would change
-   every `scenarios/*.hashes`, so it needs the owner's go-ahead and a re-record.
 4. **Smarter selection (big gain for a batch, low effort).** A batch only needs the difftest of its
    own ports (already the guide's advice) and the replays whose coverage includes them
    (`local/replay/coverage-functions.csv`); the full `validate` stays for the final check.

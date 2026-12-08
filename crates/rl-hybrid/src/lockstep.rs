@@ -474,15 +474,59 @@ pub fn hash_bytes(mut h: u64, b: &[u8]) -> u64 {
     h
 }
 
-/// The state hash: every range's address, length and bytes.
+/// Multiplier of [`mix`]: odd, so the multiplication is a bijection.
+const MIX_K: u64 = 0x9e37_79b9_7f4a_7c15;
+/// Starting offsets of the four lanes of [`hash_range`].
+const LANES: [u64; 4] = [0x243f_6a88_85a3_08d3, 0x1319_8a2e_0370_7344, 0xa409_3822_299f_31d0, 0x082e_fa98_ec4e_6c89];
+
+/// One step of the state hash. For a fixed `w` it is a bijection of `h` (xor, odd multiply,
+/// rotate), so a word that differs always leaves a different lane behind.
+fn mix(h: u64, w: u64) -> u64 {
+    (h ^ w).wrapping_mul(MIX_K).rotate_left(29)
+}
+
+/// The state hash of one range, continuing from `h`: its address and length, then its bytes as
+/// little-endian words spread over four independent lanes (so the CPU runs four multiplies at
+/// once), folded back into one. Pure integer arithmetic: the same on every host.
+pub fn hash_range(h: u64, lo: u32, bytes: &[u8]) -> u64 {
+    let h = mix(h, lo as u64 | (bytes.len() as u64) << 32);
+    let mut l = LANES.map(|s| h ^ s);
+    let (blocks, rest) = bytes.as_chunks::<32>();
+    for b in blocks {
+        let (w, _) = b.as_chunks::<8>();
+        for i in 0..4 {
+            l[i] = mix(l[i], u64::from_le_bytes(w[i]));
+        }
+    }
+    // Under 32 bytes left: whole words to lanes 0-2, the last 1-7 bytes zero-padded to lane 3
+    // (the length is already in the hash).
+    let (words, tail) = rest.as_chunks::<8>();
+    for (i, w) in words.iter().enumerate() {
+        l[i] = mix(l[i], u64::from_le_bytes(*w));
+    }
+    if !tail.is_empty() {
+        let mut w = [0u8; 8];
+        w[..tail.len()].copy_from_slice(tail);
+        l[3] = mix(l[3], u64::from_le_bytes(w));
+    }
+    l.iter().fold(h, |h, &x| mix(h, x))
+}
+
+/// The state hash: [`hash_range`] over every range in order. Ranges in host-allocated guest
+/// memory are read in place; anything else is copied out.
 pub fn state_hash(uc: &Uc) -> u64 {
     let mut h = FNV_OFFSET;
     let mut buf = Vec::new();
+    let ram = &uc.get_data().ram;
     for (lo, hi) in hashed_ranges(uc) {
-        buf.resize((hi - lo) as usize, 0);
-        let _ = uc.mem_read(lo as u64, &mut buf);
-        h = hash_bytes(h, &[lo.to_le_bytes(), (hi - lo).to_le_bytes()].concat());
-        h = hash_bytes(h, &buf);
+        h = match ram.iter().find_map(|r| r.get(lo, hi)) {
+            Some(b) => hash_range(h, lo, b),
+            None => {
+                buf.resize((hi - lo) as usize, 0);
+                let _ = uc.mem_read(lo as u64, &mut buf);
+                hash_range(h, lo, &buf)
+            }
+        };
     }
     h
 }
@@ -743,5 +787,30 @@ mod tests {
         d.extend_from_slice(b"xyz");
         assert_eq!(parse_dump(&d).unwrap(), vec![(0x400, b"xyz".to_vec())]);
         assert!(parse_dump(&d[..d.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn range_hash_sees_every_byte_address_and_length() {
+        let bytes: Vec<u8> = (0..100u32).map(|i| (i * 7 + 3) as u8).collect();
+        // Every length up to 100, so every split into blocks, words and tail is covered.
+        for n in 0..=100 {
+            let b = &bytes[..n];
+            let a = hash_range(1, 0x400, b);
+            assert_ne!(a, hash_range(1, 0x404, b), "address, {n} bytes");
+            assert_ne!(a, hash_range(2, 0x400, b), "previous hash, {n} bytes");
+            if n > 0 {
+                assert_ne!(a, hash_range(1, 0x400, &b[..n - 1]), "length, {n} bytes");
+            }
+            for i in 0..n {
+                for bit in [0, 7] {
+                    let mut c = b.to_vec();
+                    c[i] ^= 1 << bit;
+                    assert_ne!(a, hash_range(1, 0x400, &c), "byte {i} bit {bit} of {n}");
+                }
+            }
+        }
+        // Fixed values: the hash must be the same on every host (scenarios/*.hashes).
+        assert_eq!(hash_range(0, 0, b""), 0x593e_1cf8_6e04_c9fb);
+        assert_eq!(hash_range(FNV_OFFSET, 0x49_7000, &bytes), 0x6464_e054_ae7d_c03f);
     }
 }

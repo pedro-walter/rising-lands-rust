@@ -341,6 +341,9 @@ counts, equal to the entry-block executions of `RL_COVERAGE` where the entry sta
   headless mixer advances per host tick, so headless replays are exact; a windowed recording may differ
   where the guest polls `GetStatus`/`GetCurrentPosition`, not seen so far). Movies use the wall clock:
   scenarios run with `--skip-intro`.
-* **State hash.** FNV-1a over 8-byte words of the writable image sections and the live heap blocks
+* **State hash.** `lockstep::hash_range` over the writable image sections and the live heap blocks
   except DirectDraw surfaces and DirectSound buffers; the stack is left out (§4 lockstep note).
-  `RL_HASH=image` drops the heap. Hashing adds about 20% to a headless run.
+  Per range: its address and length, then its bytes as little-endian words over four independent
+  multiply-rotate lanes, folded together; the image and the heap are host-allocated
+  (`machine::HostRam`), so the hash reads them in place. `RL_HASH=image` drops the heap. Hashing
+  adds about 10% to a headless run (it was ~25% with FNV-1a and a copy of every range).

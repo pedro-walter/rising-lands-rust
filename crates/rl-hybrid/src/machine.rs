@@ -151,6 +151,58 @@ pub struct State {
     pub skipped_steps: u32,
     /// Executed guest basic blocks (`RL_COVERAGE`, [`crate::coverage`]).
     pub coverage: Option<Box<crate::coverage::Coverage>>,
+    /// Guest memory the host allocated: the image and the heap ([`HostRam`]).
+    pub ram: Vec<HostRam>,
+}
+
+/// Guest memory allocated by the host and handed to Unicorn (`mem_map_ptr`), so that the state
+/// hash can read it in place instead of copying it out every frame. It behaves exactly like
+/// memory Unicorn allocates itself (zeroed, all permissions). Freed after Unicorn is closed:
+/// it lives in [`State`], which the emulator drops last.
+pub struct HostRam {
+    base: u32,
+    ptr: std::ptr::NonNull<u8>,
+    layout: std::alloc::Layout,
+}
+
+// SAFETY: plain memory; the guest touches it only through the Unicorn instance that owns the
+// `State` holding it, on that instance's thread.
+unsafe impl Send for HostRam {}
+
+impl HostRam {
+    /// Allocates `len` zeroed bytes for `[base, base + len)` and maps them into `uc`.
+    pub fn map(uc: &mut Uc, base: u32, len: u32) -> Result<(), String> {
+        let layout = std::alloc::Layout::from_size_align(len as usize, 0x1000).map_err(|e| e.to_string())?;
+        // SAFETY: `len` is non-zero (Unicorn refuses an empty map before the pointer is used).
+        let ptr = std::ptr::NonNull::new(unsafe { std::alloc::alloc_zeroed(layout) })
+            .ok_or_else(|| format!("out of memory for {len:#x} bytes at {base:#x}"))?;
+        let ram = HostRam { base, ptr, layout };
+        // SAFETY: the memory stays allocated until `uc` is closed (see the type's doc).
+        unsafe { uc.mem_map_ptr(base as u64, len as u64, Prot::ALL, ptr.as_ptr().cast()) }
+            .map_err(|e| format!("map {base:#x}: {e:?}"))?;
+        uc.get_data_mut().ram.push(ram);
+        Ok(())
+    }
+
+    /// The guest bytes `[lo, hi)`, if this block holds all of them. Valid while the guest is
+    /// stopped (in a hook or between runs), which is whenever the host has a `&State`.
+    pub fn get(&self, lo: u32, hi: u32) -> Option<&[u8]> {
+        let end = self.base as u64 + self.layout.size() as u64;
+        if lo < self.base || lo > hi || hi as u64 > end {
+            return None;
+        }
+        // SAFETY: inside the allocation; no guest code runs while the slice is borrowed.
+        Some(unsafe {
+            std::slice::from_raw_parts(self.ptr.as_ptr().add((lo - self.base) as usize), (hi - lo) as usize)
+        })
+    }
+}
+
+impl Drop for HostRam {
+    fn drop(&mut self) {
+        // SAFETY: allocated in `map` with this layout.
+        unsafe { std::alloc::dealloc(self.ptr.as_ptr(), self.layout) }
+    }
 }
 
 impl State {
@@ -210,6 +262,7 @@ impl State {
             lockstep: None,
             skipped_steps: 0,
             coverage: None,
+            ram: Vec::new(),
         }
     }
 
@@ -496,7 +549,8 @@ impl Machine {
         let map = |uc: &mut Uc, a: u32, s: u32| {
             uc.mem_map(a as u64, s as u64, Prot::ALL).map_err(|e| format!("map {a:#x}: {e:?}"))
         };
-        map(&mut uc, img.base, (img.size + 0xfff) & !0xfff)?;
+        // The image and the heap are host memory, which the state hash reads in place (`HostRam`).
+        HostRam::map(&mut uc, img.base, (img.size + 0xfff) & !0xfff)?;
         for (a, d) in &img.chunks {
             wr_bytes(&mut uc, *a, d);
         }
@@ -507,7 +561,7 @@ impl Machine {
         let tail = (img.base + img.size + 0xfff) & !0xfff;
         map(&mut uc, tail, IMAGE_END - tail)?;
         map(&mut uc, STACK_TOP - STACK_SIZE, STACK_SIZE)?;
-        map(&mut uc, HEAP_BASE, HEAP_SIZE)?;
+        HostRam::map(&mut uc, HEAP_BASE, HEAP_SIZE)?;
         map(&mut uc, STUB_BASE, STUB_SIZE)?;
         wr_bytes(&mut uc, TRAMP, &[0xc3]);
 
