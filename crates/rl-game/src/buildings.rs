@@ -8,7 +8,7 @@ use crate::layout::buildings::{
 };
 use crate::layout::economy::Storage;
 use crate::layout::map::{SCROLL_X, SCROLL_Y, TERRAIN_MARKERS, TILE_CLASS_PTR, TILE_OCCUPANT_PTR, VIEW_X, VIEW_Y};
-use crate::port::{Ctx, Mem, Regs, port};
+use crate::port::{Ctx, Mem, port};
 use rl_mem::x86::flags;
 
 /// The owner of building `id` ([`Building::owner`]). The original computes the record address
@@ -276,8 +276,9 @@ pub fn at_view_origin(ctx: &mut Ctx, clan: u8) -> u32 {
 /// entry) and continues there with `tag` (AL on entry) in EDX; the result is that function's.
 #[port(0x423f83, abi = "eax=tag:u8, edx=slot:u8 -> eax", check = 0xb4dc_ef88, clobbers = "edx, eflags")]
 pub fn slot_building_value(ctx: &mut Ctx, tag: u8, slot: u8) -> u32 {
-    let id = clan_building(ctx, slot) as u32;
-    ctx.call(0x423f9d, Regs { eax: id, edx: tag as u32, ..Regs::default() }, &[]).eax
+    let id = clan_building(ctx, slot);
+    // Falls into it: entered as by a jump.
+    upkeep::__port_entry_progress_steps(ctx, id, tag)
 }
 
 /// What `0x420698` leaves in the upper half of the register it adds a building's tile into.
