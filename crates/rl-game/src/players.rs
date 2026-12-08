@@ -184,7 +184,7 @@ const PAIR_ROW_BYTES: u32 = 0x10;
 /// Guest `0x46ddfc`: reads the player records, the four rows of [`PAIR_FLAGS`] and, for a save
 /// of `version` 5 or later (signed), the saved copy. For an older save the saved copy is not in
 /// the file: the live ally masks and attitudes are copied into it instead.
-#[port(0x46ddfc, abi = "eax=version:u32", check = 0x9c4d_17b1, clobbers = "eax, eflags")]
+#[port(0x46ddfc, frame = 0x10, abi = "eax=version:u32", check = 0x9c4d_17b1, clobbers = "eax, eflags")]
 pub fn load(ctx: &mut Ctx, version: u32) {
     let live = PLAYERS_PTR.get(ctx);
     crate::savefile::read(ctx, live, RECORDS_BYTES);
@@ -213,7 +213,7 @@ pub fn load(ctx: &mut Ctx, version: u32) {
 
 /// Guest `0x46dea1`: writes what [`load`] reads: the player records, the four rows of
 /// [`PAIR_FLAGS`] and the saved copy.
-#[port(0x46dea1, abi = "", check = 0xe633_cda1, clobbers = "eax, eflags")]
+#[port(0x46dea1, frame = 0x8, abi = "", check = 0xe633_cda1, clobbers = "eax, eflags")]
 pub fn save(ctx: &mut Ctx) {
     let live = PLAYERS_PTR.get(ctx);
     crate::savefile::write(ctx, live, RECORDS_BYTES);

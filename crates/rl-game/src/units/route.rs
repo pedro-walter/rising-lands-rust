@@ -501,7 +501,7 @@ fn finish(ctx: &mut Ctx, steps_a: u32, steps_b: u32) {
 /// Guest `0x43e38f`: writes the route state to the open save file: the tile occupant map
 /// (0x20000 bytes) and the fill map (0x10000), the two region tables, the route flags and
 /// tiles, and the selection (the selected unit twice).
-#[port(0x43e38f, abi = "", check = 0x684b_a1a6, clobbers = "eax, eflags")]
+#[port(0x43e38f, frame = 0x4, abi = "", check = 0x684b_a1a6, clobbers = "eax, eflags")]
 pub fn save_state(ctx: &mut Ctx) {
     let occupants = TILE_OCCUPANT_PTR.get(ctx);
     savefile::write(ctx, occupants, 0x20000);

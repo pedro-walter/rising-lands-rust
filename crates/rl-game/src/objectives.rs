@@ -203,7 +203,7 @@ pub fn load_mission(ctx: &mut Ctx) {
 
 /// Guest `0x458b72`: reads the objective state from the open save file: the slots, the
 /// victory flag, the two unit counts and the done flags.
-#[port(0x458b72, abi = "", check = 0x6312_e5b9, clobbers = "eax, eflags")]
+#[port(0x458b72, frame = 0x4, abi = "", check = 0x6312_e5b9, clobbers = "eax, eflags")]
 pub fn load_state(ctx: &mut Ctx) {
     for (at, n) in STATE_BLOCKS {
         savefile::read(ctx, at, n);
@@ -211,7 +211,7 @@ pub fn load_state(ctx: &mut Ctx) {
 }
 
 /// Guest `0x458bc0`: writes the objective state to the open save file ([`load_state`]).
-#[port(0x458bc0, abi = "", check = 0x6312_e5b9, clobbers = "eax, eflags")]
+#[port(0x458bc0, frame = 0x4, abi = "", check = 0x6312_e5b9, clobbers = "eax, eflags")]
 pub fn save_state(ctx: &mut Ctx) {
     for (at, n) in STATE_BLOCKS {
         savefile::write(ctx, at, n);

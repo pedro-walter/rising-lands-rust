@@ -4,7 +4,7 @@
 
 use crate::crt::{stdio, string};
 use crate::layout::ai::{CLAN_STATE_TAIL, SQUAD_HEADS, SQUAD_NEXT_FREE, TASK_LISTS};
-use crate::memory::{alloc_block_locked, free_locked};
+use crate::memory::{alloc_block_locked, free_locked_inline};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::savefile::{read, write};
 
@@ -98,7 +98,7 @@ pub fn load_script(ctx: &mut Ctx, path: u32, resolve: u32) -> u32 {
         let n = stdio::fread(ctx, block, 1, size, f);
         if n != ctx.rd32(base.wrapping_add(0xc)) {
             stdio::fclose(ctx, f);
-            free_locked(ctx, block);
+            free_locked_inline(ctx, block);
             return 0x1a1a_0001;
         }
         stdio::fclose(ctx, f);
@@ -136,14 +136,14 @@ pub fn load_script(ctx: &mut Ctx, path: u32, resolve: u32) -> u32 {
                     }
                 }
                 if rc != 0 {
-                    free_locked(ctx, block);
+                    free_locked_inline(ctx, block);
                     return 0x1a1a_0002;
                 }
             }
             node = node.wrapping_add(0x14);
             i += 1;
         }
-        free_locked(ctx, block);
+        free_locked_inline(ctx, block);
         0
     })
 }
@@ -233,20 +233,20 @@ fn read_table(ctx: &mut Ctx, bytes: bool) {
 
 /// Guest `0x47bcc7`: reads the record table of a save of the older format: the count, each
 /// record's word and dword; the record bytes are set to 0xff.
-#[port(0x47bcc7, abi = "", check = 0xef76_a015, clobbers = "eax, eflags")]
+#[port(0x47bcc7, frame = 0x10, abi = "", check = 0xef76_a015, clobbers = "eax, eflags")]
 pub fn load_table_v1(ctx: &mut Ctx) {
     read_table(ctx, false);
 }
 
 /// Guest `0x47bd40`: reads the record table of the current format (the count, then each
 /// record's word, dword and byte).
-#[port(0x47bd40, abi = "", check = 0x5dea_8fa6, clobbers = "eax, eflags")]
+#[port(0x47bd40, frame = 0x14, abi = "", check = 0x5dea_8fa6, clobbers = "eax, eflags")]
 pub fn load_table(ctx: &mut Ctx) {
     read_table(ctx, true);
 }
 
 /// Guest `0x47bdb5`: writes the record table as [`load_table`] reads it.
-#[port(0x47bdb5, abi = "", check = 0x5dea_8fa6, clobbers = "eax, eflags")]
+#[port(0x47bdb5, frame = 0x14, abi = "", check = 0x5dea_8fa6, clobbers = "eax, eflags")]
 pub fn save_table(ctx: &mut Ctx) {
     write(ctx, TABLE_COUNT, 2);
     let mut i = 0u32;
@@ -359,7 +359,7 @@ pub fn load_word_rows(ctx: &mut Ctx) {
 
 /// Guest `0x47d1b8`: reads the task list headers (0x70 bytes) and the task pool, then points the
 /// base of each of the five list headers at the pool.
-#[port(0x47d1b8, abi = "", check = 0x9d5e_0e82, clobbers = "eax, eflags")]
+#[port(0x47d1b8, frame = 0x8, abi = "", check = 0x9d5e_0e82, clobbers = "eax, eflags")]
 pub fn load_tasks(ctx: &mut Ctx) {
     read(ctx, TASKS_HEADER, TASKS_HEADER_BYTES);
     read(ctx, TASKS, TASK_BYTES);
@@ -370,26 +370,26 @@ pub fn load_tasks(ctx: &mut Ctx) {
 }
 
 /// Guest `0x47d1fd`: writes the task list headers and the task pool.
-#[port(0x47d1fd, abi = "", check = 0x0e1c_f9ed, clobbers = "eax, eflags")]
+#[port(0x47d1fd, frame = 0x4, abi = "", check = 0x0e1c_f9ed, clobbers = "eax, eflags")]
 pub fn save_tasks(ctx: &mut Ctx) {
     write(ctx, TASKS_HEADER, TASKS_HEADER_BYTES);
     write(ctx, TASKS, TASK_BYTES);
 }
 
 /// Guest `0x48133a`: reads the 20 bytes after the clan state.
-#[port(0x48133a, abi = "", check = 0xaba2_2ead, clobbers = "eax, eflags")]
+#[port(0x48133a, frame = 0x4, abi = "", check = 0xaba2_2ead, clobbers = "eax, eflags")]
 pub fn load_clan_state_tail(ctx: &mut Ctx) {
     read(ctx, CLAN_STATE_TAIL.addr, 0x14);
 }
 
 /// Guest `0x481328`: writes the 20 bytes after the clan state.
-#[port(0x481328, abi = "", check = 0xaba2_2ead, clobbers = "eax, eflags")]
+#[port(0x481328, frame = 0x4, abi = "", check = 0xaba2_2ead, clobbers = "eax, eflags")]
 pub fn save_clan_state_tail(ctx: &mut Ctx) {
     write(ctx, CLAN_STATE_TAIL.addr, 0x14);
 }
 
 /// Guest `0x4826a7`: reads the squads, the next free squad and the squad heads.
-#[port(0x4826a7, abi = "", check = 0x25fa_6b69, clobbers = "eax, eflags")]
+#[port(0x4826a7, frame = 0x4, abi = "", check = 0x25fa_6b69, clobbers = "eax, eflags")]
 pub fn load_squads(ctx: &mut Ctx) {
     read(ctx, SQUADS, SQUADS_BYTES);
     read(ctx, SQUAD_NEXT_FREE.addr, 4);
@@ -397,7 +397,7 @@ pub fn load_squads(ctx: &mut Ctx) {
 }
 
 /// Guest `0x4826d9`: writes the squads, the next free squad and the squad heads.
-#[port(0x4826d9, abi = "", check = 0x25fa_6b69, clobbers = "eax, eflags")]
+#[port(0x4826d9, frame = 0x4, abi = "", check = 0x25fa_6b69, clobbers = "eax, eflags")]
 pub fn save_squads(ctx: &mut Ctx) {
     write(ctx, SQUADS, SQUADS_BYTES);
     write(ctx, SQUAD_NEXT_FREE.addr, 4);

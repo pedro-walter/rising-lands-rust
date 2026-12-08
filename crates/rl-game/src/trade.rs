@@ -541,7 +541,7 @@ const SAVED_STATE: [(u32, u32); 47] = [
 ];
 
 /// Guest `0x460b1c`: reads the trade state ([`SAVED_STATE`]) from the open save file.
-#[port(0x460b1c, abi = "", check = 0xcad9_e769, clobbers = "eax, eflags")]
+#[port(0x460b1c, frame = 0x4, abi = "", check = 0xcad9_e769, clobbers = "eax, eflags")]
 pub fn load_state(ctx: &mut Ctx) {
     for (addr, n) in SAVED_STATE {
         savefile::read(ctx, addr, n);
@@ -549,7 +549,7 @@ pub fn load_state(ctx: &mut Ctx) {
 }
 
 /// Guest `0x460de0`: writes the trade state ([`SAVED_STATE`]) to the open save file.
-#[port(0x460de0, abi = "", check = 0xcad9_e769, clobbers = "eax, eflags")]
+#[port(0x460de0, frame = 0x4, abi = "", check = 0xcad9_e769, clobbers = "eax, eflags")]
 pub fn save_state(ctx: &mut Ctx) {
     for (addr, n) in SAVED_STATE {
         savefile::write(ctx, addr, n);

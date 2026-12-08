@@ -182,33 +182,33 @@ pub fn profile_int_default(_ctx: &mut Ctx, default: u32) -> u32 {
 
 /// Guest `0x48427f`: reads the four [`AiClan`] records (0x1f0 bytes) from the open file, then
 /// returns 0.
-#[port(0x48427f, abi = "", check = 0x10a1_7bb6, clobbers = "eax, eflags")]
+#[port(0x48427f, frame = 0x4, abi = "", check = 0x10a1_7bb6, clobbers = "eax, eflags")]
 pub fn load_clans(ctx: &mut Ctx) {
     savefile::read(ctx, AiClan::BASE, 0x1f0);
 }
 
 /// Guest `0x484293`: writes the four [`AiClan`] records (0x1f0 bytes) to the open file, then
 /// returns 0.
-#[port(0x484293, abi = "", check = 0x10a1_7bb6, clobbers = "eax, eflags")]
+#[port(0x484293, frame = 0x4, abi = "", check = 0x10a1_7bb6, clobbers = "eax, eflags")]
 pub fn save_clans(ctx: &mut Ctx) {
     savefile::write(ctx, AiClan::BASE, 0x1f0);
 }
 
 /// Guest `0x484dd0`: reads the block at `ai_clan + 0x1f0` (0x2a0 bytes) from the open file, then
 /// returns 0.
-#[port(0x484dd0, abi = "", check = 0xcc56_9c33, clobbers = "eax, eflags")]
+#[port(0x484dd0, frame = 0x4, abi = "", check = 0xcc56_9c33, clobbers = "eax, eflags")]
 pub fn load_clans_tail(ctx: &mut Ctx) {
     savefile::read(ctx, AiClan::BASE.wrapping_add(0x1f0), 0x2a0);
 }
 
 /// Guest `0x4862f5`: reads the [`AiClanC`] records (0x5654 bytes) from the open file, then returns 0.
-#[port(0x4862f5, abi = "", check = 0x7497_829b, clobbers = "eax, eflags")]
+#[port(0x4862f5, frame = 0x4, abi = "", check = 0x7497_829b, clobbers = "eax, eflags")]
 pub fn load_clan_c(ctx: &mut Ctx) {
     savefile::read(ctx, AiClanC::BASE, 0x5654);
 }
 
 /// Guest `0x486309`: writes the [`AiClanC`] records (0x5654 bytes) to the open file, then returns 0.
-#[port(0x486309, abi = "", check = 0x7497_829b, clobbers = "eax, eflags")]
+#[port(0x486309, frame = 0x4, abi = "", check = 0x7497_829b, clobbers = "eax, eflags")]
 pub fn save_clan_c(ctx: &mut Ctx) {
     savefile::write(ctx, AiClanC::BASE, 0x5654);
 }

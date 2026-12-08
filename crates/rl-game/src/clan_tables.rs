@@ -194,7 +194,7 @@ const FLAGS_BYTES: u32 = 0x2c;
 
 /// Guest `0x4286a0`: reads the four clans' entries and flags from the open save file, clan by
 /// clan.
-#[port(0x4286a0, abi = "", check = 0x8f4b_2501, clobbers = "eax, eflags")]
+#[port(0x4286a0, frame = 0xc, abi = "", check = 0x8f4b_2501, clobbers = "eax, eflags")]
 pub fn load(ctx: &mut Ctx) {
     for clan in 0..4 {
         savefile::read(ctx, clan_entry(clan, 0).addr, ENTRIES_BYTES);
@@ -204,7 +204,7 @@ pub fn load(ctx: &mut Ctx) {
 
 /// Guest `0x4286dd`: writes the four clans' entries and flags to the open save file ([`load`]
 /// reads them back).
-#[port(0x4286dd, abi = "", check = 0x8f4b_2501, clobbers = "eax, eflags")]
+#[port(0x4286dd, frame = 0xc, abi = "", check = 0x8f4b_2501, clobbers = "eax, eflags")]
 pub fn save(ctx: &mut Ctx) {
     for clan in 0..4 {
         savefile::write(ctx, clan_entry(clan, 0).addr, ENTRIES_BYTES);

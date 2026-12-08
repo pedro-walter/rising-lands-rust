@@ -76,7 +76,7 @@ pub fn reset_clan_records(ctx: &mut Ctx) {
 
 /// Guest `0x4414ad`: reads the rank copy from the open save file, and the rank table too when
 /// the file's `version` is 4 or more (signed).
-#[port(0x4414ad, abi = "eax=version:u32", check = 0x20bf_3c4a, clobbers = "eax, eflags")]
+#[port(0x4414ad, frame = 0x8, abi = "eax=version:u32", check = 0x20bf_3c4a, clobbers = "eax, eflags")]
 pub fn load_tables(ctx: &mut Ctx, version: u32) {
     savefile::read(ctx, RANK_COPY, RANK_BYTES);
     if version as i32 >= 4 {
@@ -85,20 +85,20 @@ pub fn load_tables(ctx: &mut Ctx, version: u32) {
 }
 
 /// Guest `0x4414d7`: writes the rank copy and the rank table to the open save file.
-#[port(0x4414d7, abi = "", check = 0x9ade_de79, clobbers = "eax, eflags")]
+#[port(0x4414d7, frame = 0x4, abi = "", check = 0x9ade_de79, clobbers = "eax, eflags")]
 pub fn save_tables(ctx: &mut Ctx) {
     savefile::write(ctx, RANK_COPY, RANK_BYTES);
     savefile::write(ctx, RANK_TABLE, RANK_BYTES);
 }
 
 /// Guest `0x441fdd`: reads the four [`CLAN_RECORDS`] (0x20 bytes) from the open save file.
-#[port(0x441fdd, abi = "", check = 0x6aed_0ca1, clobbers = "eax, eflags")]
+#[port(0x441fdd, frame = 0x4, abi = "", check = 0x6aed_0ca1, clobbers = "eax, eflags")]
 pub fn load_clan_records(ctx: &mut Ctx) {
     savefile::read(ctx, CLAN_RECORDS, CLANS * 8);
 }
 
 /// Guest `0x441fef`: writes the four [`CLAN_RECORDS`] to the open save file.
-#[port(0x441fef, abi = "", check = 0x6aed_0ca1, clobbers = "eax, eflags")]
+#[port(0x441fef, frame = 0x4, abi = "", check = 0x6aed_0ca1, clobbers = "eax, eflags")]
 pub fn save_clan_records(ctx: &mut Ctx) {
     savefile::write(ctx, CLAN_RECORDS, CLANS * 8);
 }

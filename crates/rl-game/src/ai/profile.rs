@@ -72,7 +72,7 @@ pub fn load_zone_tables(ctx: &mut Ctx) -> u32 {
 
 /// Guest `0x484de4`: writes the block at `ai_clan + 0x1f0` (0x2a0 bytes) to the open file, then
 /// returns 0.
-#[port(0x484de4, abi = "", check = 0xcc56_9c33, clobbers = "eax, eflags")]
+#[port(0x484de4, frame = 0x4, abi = "", check = 0xcc56_9c33, clobbers = "eax, eflags")]
 pub fn save_clans_tail(ctx: &mut Ctx) {
     savefile::write(ctx, crate::layout::ai::AiClan::BASE.wrapping_add(0x1f0), 0x2a0);
 }
@@ -91,5 +91,6 @@ pub fn init_defaults(ctx: &mut Ctx, esi: u32, edi: u32) {
     if load_phase_tables(ctx) != 0 || super::init_phase_values(ctx) != 0 || load_zone_tables(ctx) != 0 {
         return;
     }
-    crate::crt::heap::free_single_head(ctx);
+    // A tail jump.
+    crate::crt::heap::__port_entry_free_single_head(ctx);
 }

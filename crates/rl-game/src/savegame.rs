@@ -19,7 +19,7 @@ use crate::layout::sprites::SCREEN_STRIDE;
 use crate::layout::units::{HUMAN_UNITS_ALIVE, KIND_PAIR_FLAGS, LIST_OWNER, OTHER_UNITS_ALIVE};
 use crate::layout::{TICK_COUNTER, sound::CD_DRIVE};
 use crate::port::{Ctx, Mem, port};
-use crate::savefile::{self, OPEN_FILE, read, write};
+use crate::savefile::{self, read, write};
 use crate::{ai, buildings, campaign, memory, misc, players, projectiles, research, startup, trade, units};
 use rl_mem::Global;
 
@@ -70,23 +70,6 @@ pub(crate) fn append_str(ctx: &mut Ctx, dst: u32, src: u32) {
 /// Whether the open call of the savefile helpers succeeded (its AL).
 fn opened(ctx: &mut Ctx, path: u32, mode: u32) -> bool {
     savefile::open_port(ctx, path, mode) & 0xff != 0
-}
-
-/// `fseek` on the open file from its start.
-fn seek_from_start(ctx: &mut Ctx, offset: u32) {
-    let f = OPEN_FILE.get(ctx);
-    crate::crt::stdio::fseek(ctx, f, offset, 0);
-}
-
-/// Size of the open file, leaving the position at its start.
-fn open_file_size(ctx: &mut Ctx) -> u32 {
-    let f = OPEN_FILE.get(ctx);
-    crate::crt::stdio::fseek(ctx, f, 0, 2);
-    let f = OPEN_FILE.get(ctx);
-    let size = crate::crt::stdio::ftell(ctx, f);
-    let f = OPEN_FILE.get(ctx);
-    crate::crt::stdio::fseek(ctx, f, 0, 0);
-    size
 }
 
 /// Reads one record of a length-prefixed block list entry: a word, a word, a size dword, then
@@ -226,7 +209,7 @@ pub fn load_text_script(ctx: &mut Ctx, script: u8) {
     ctx.with_stack(0x20c, |ctx, buf| {
         ctx.call(0x48cfbb, crate::port::Regs::default(), &[buf, 0x494899, GAME_DIR, name]);
         opened(ctx, buf, 0x4948a8);
-        let size = open_file_size(ctx);
+        let size = savefile::size(ctx);
         let block = memory::alloc_locked(ctx, size);
         read(ctx, block, size);
         savefile::close_open(ctx);
@@ -241,7 +224,7 @@ fn header_version(ctx: &mut Ctx, hdr: u32) -> i32 {
     if ctx.rd8(hdr) == 0x53 && ctx.rd8(hdr + 1) == 0x41 && ctx.rd8(hdr + 2) == 0x56 {
         ctx.rd8(hdr + 3) as i32 - 0x30
     } else {
-        seek_from_start(ctx, 0);
+        savefile::seek(ctx, 0, 0);
         0
     }
 }
@@ -509,7 +492,7 @@ pub fn load_mission_map(ctx: &mut Ctx) {
         if !opened(ctx, esp, MODE_MAP_READ) {
             return;
         }
-        seek_from_start(ctx, 4);
+        savefile::seek(ctx, 4, 0);
         let p = TILE_FLAGS_PTR.get(ctx);
         read(ctx, p, 0x10000);
         let p = TILE_IMAGES_PTR.get(ctx);
@@ -629,7 +612,7 @@ pub fn load_map_file(ctx: &mut Ctx, path: u32) {
         if !opened(ctx, buf, 0x494b4b) {
             return;
         }
-        seek_from_start(ctx, 4);
+        savefile::seek(ctx, 4, 0);
         let p = TILE_FLAGS_PTR.get(ctx);
         read(ctx, p, 0x10000);
         let p = TILE_IMAGES_PTR.get(ctx);
@@ -765,8 +748,7 @@ pub fn load_palette(ctx: &mut Ctx, path: u32, dst: u32) {
                 return;
             }
         }
-        let f = OPEN_FILE.get(ctx);
-        crate::crt::stdio::fseek(ctx, f, 4, 1);
+        savefile::seek(ctx, 4, 1);
         read(ctx, esp, 2);
         let count = ctx.rd16(esp) as u32;
         read(ctx, dst, count * 3);
@@ -819,8 +801,7 @@ pub fn load_picture(ctx: &mut Ctx, path: u32, dst: u32) {
         read(ctx, esp + 0x41c, 2);
         read(ctx, esp + 0x414, 2);
         read(ctx, esp + 0x418, 2);
-        let f = OPEN_FILE.get(ctx);
-        crate::crt::stdio::fseek(ctx, f, 0x300, 1);
+        savefile::seek(ctx, 0x300, 1);
         let width = ctx.rd16(esp + 0x41c);
         let total = ctx.rd16(esp + 0x414) as u32 * width as u32;
         let mut put = esp;

@@ -1,6 +1,7 @@
-//! The open save file (`0x4e1d1c`) and the helpers that move bytes through it. Each helper reads or
-//! writes whole bytes, as the guest wrappers at `0x458461` and `0x458476` do with `size = 1`. The
-//! ports of those wrappers also leave the stack residue of the original's frame.
+//! The open save file (`0x4e1d1c`) and the helpers that move bytes through it. The guest wrappers
+//! at `0x458461` and `0x458476` move one item of `n` bytes (`fread`/`fwrite` with `count = 1`);
+//! their ports leave the stack residue of the original's frame, and the Rust helpers ([`read`],
+//! [`write`], [`seek`], [`size`]) enter them as the original's callers do.
 
 use crate::crt::stdio;
 use crate::layout::map::{
@@ -15,25 +16,49 @@ use rl_mem::Global;
 /// The file handle the save and load code reads and writes; set by the open and close code.
 pub const OPEN_FILE: Global<u32> = Global::new(0x4e1d1c);
 
-/// Reads `n` bytes from the open file into `buf`. Returns the number of bytes read.
+/// Reads `n` bytes from the open file into `buf` through the guest wrapper ([`read_port`]), as
+/// the original's callers do. Returns 1 when all `n` bytes were read, else 0.
 pub fn read(ctx: &mut Ctx, buf: u32, n: u32) -> u32 {
-    let f = OPEN_FILE.get(ctx);
-    stdio::fread(ctx, buf, 1, n, f)
+    from_rust(ctx, 0x458461, |ctx| read_in(ctx, [None; 2], buf, n))
 }
 
-/// Writes `n` bytes from `buf` to the open file. Returns the number of bytes written.
+/// Writes `n` bytes from `buf` to the open file through the guest wrapper ([`write_port`]).
+/// Returns 1 when all `n` bytes were written, else 0.
 pub fn write(ctx: &mut Ctx, buf: u32, n: u32) -> u32 {
-    let f = OPEN_FILE.get(ctx);
-    stdio::fwrite(ctx, buf, 1, n, f)
+    from_rust(ctx, 0x458476, |ctx| write_in(ctx, [None; 2], buf, n))
+}
+
+/// `fseek` on the open file through the guest wrapper ([`seek_port`]), as the original's callers
+/// do: to `offset` from the start (`whence` 0), the current position (1) or the end (2).
+pub fn seek(ctx: &mut Ctx, offset: u32, whence: u8) {
+    from_rust(ctx, 0x45848b, |ctx| seek_in(ctx, [None; 2], offset, whence));
+}
+
+/// The size of the open file through the guest wrapper ([`size_port`]), leaving the position at
+/// its start.
+pub fn size(ctx: &mut Ctx) -> u32 {
+    from_rust(ctx, 0x4584bc, |ctx| size_in(ctx, [None; 3]))
+}
+
+/// Enters the wrapper port at `addr` (running `f`) as a direct call from Rust does: below its
+/// return address. A Rust caller holds no guest registers, so the wrapper's bodies are given
+/// `None` for the registers it saves and leave those stack slots as they are.
+fn from_rust<R>(ctx: &mut Ctx, addr: u32, f: impl FnOnce(&mut Ctx) -> R) -> R {
+    ctx.push_call(4, |ctx, base| {
+        let _trace = crate::port::esp_trace::enter(addr, base);
+        f(ctx)
+    })
 }
 
 /// Runs `f` as the guest wrappers call into the CRT: below the wrapper's saved registers (`saved`,
-/// in push order) and the return address `ret`, which are written to the stack first, as the
-/// original leaves them behind.
-fn in_wrapper_frame<R>(ctx: &mut Ctx, saved: &[u32], ret: u32, f: impl FnOnce(&mut Ctx) -> R) -> R {
+/// in push order) and the return address `ret`, which are written to the stack first (a `None`
+/// register is left as it was), as the original leaves them behind.
+fn in_wrapper_frame<R>(ctx: &mut Ctx, saved: &[Option<u32>], ret: u32, f: impl FnOnce(&mut Ctx) -> R) -> R {
     let s = ctx.sp();
-    for (i, v) in saved.iter().chain([ret].iter()).enumerate() {
-        ctx.wr32(s.wrapping_sub(4 * (i as u32 + 1)), *v);
+    for (i, v) in saved.iter().chain([Some(ret)].iter()).enumerate() {
+        if let Some(v) = v {
+            ctx.wr32(s.wrapping_sub(4 * (i as u32 + 1)), *v);
+        }
     }
     // The callee reserves its return address itself.
     ctx.with_stack(4 * saved.len() as u32, |ctx, _| f(ctx))
@@ -77,7 +102,12 @@ pub fn close_open(ctx: &mut Ctx) {
     clobbers = "eax, edx, eflags"
 )]
 pub fn seek_port(ctx: &mut Ctx, offset: u32, whence: u8, ebx: u32, ecx: u32) {
-    in_wrapper_frame(ctx, &[ebx, ecx], 0x4584a0, |ctx| {
+    seek_in(ctx, [Some(ebx), Some(ecx)], offset, whence);
+}
+
+/// The body of [`seek_port`], with its saved EBX and ECX.
+fn seek_in(ctx: &mut Ctx, saved: [Option<u32>; 2], offset: u32, whence: u8) {
+    in_wrapper_frame(ctx, &saved, 0x4584a0, |ctx| {
         let f = OPEN_FILE.get(ctx);
         stdio::fseek(ctx, f, offset, whence as u32);
     });
@@ -87,7 +117,12 @@ pub fn seek_port(ctx: &mut Ctx, offset: u32, whence: u8, ebx: u32, ecx: u32) {
 /// back to the start. Leaves the original's stack residue like [`read_port`].
 #[port(0x4584bc, abi = "ebx=ebx:u32, ecx=ecx:u32, edx=edx:u32 -> eax", check = 0x4817_314c, clobbers = "edi, eflags")]
 pub fn size_port(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32) -> u32 {
-    in_wrapper_frame(ctx, &[ebx, ecx, edx], 0x4584e5, |ctx| {
+    size_in(ctx, [Some(ebx), Some(ecx), Some(edx)])
+}
+
+/// The body of [`size_port`], with its saved EBX, ECX and EDX.
+fn size_in(ctx: &mut Ctx, saved: [Option<u32>; 3]) -> u32 {
+    in_wrapper_frame(ctx, &saved, 0x4584e5, |ctx| {
         let f = OPEN_FILE.get(ctx);
         stdio::fseek(ctx, f, 0, 2);
         let f = OPEN_FILE.get(ctx);
@@ -102,24 +137,40 @@ pub fn size_port(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32) -> u32 {
 /// original's stack residue (its saved EBX and ECX and the return address of its call).
 #[port(
     0x458461,
-    abi = "eax=buf:u32, edx=n:u32, ebx=ebx:u32, ecx=ecx:u32",
+    abi = "eax=buf:u32, edx=n:u32, ebx=ebx:u32, ecx=ecx:u32 -> eax",
     check = 0x666a_9f44,
-    clobbers = "eax, edx, eflags"
+    clobbers = "edx, eflags"
 )]
-pub fn read_port(ctx: &mut Ctx, buf: u32, n: u32, ebx: u32, ecx: u32) {
-    in_wrapper_frame(ctx, &[ebx, ecx], 0x458473, |ctx| read(ctx, buf, n));
+pub fn read_port(ctx: &mut Ctx, buf: u32, n: u32, ebx: u32, ecx: u32) -> u32 {
+    read_in(ctx, [Some(ebx), Some(ecx)], buf, n)
+}
+
+/// The body of [`read_port`], with its saved EBX and ECX.
+fn read_in(ctx: &mut Ctx, saved: [Option<u32>; 2], buf: u32, n: u32) -> u32 {
+    in_wrapper_frame(ctx, &saved, 0x458473, |ctx| {
+        let f = OPEN_FILE.get(ctx);
+        stdio::fread(ctx, buf, n, 1, f)
+    })
 }
 
 /// Guest `0x458476`: writes `n` bytes from `buf` to the open file ([`write`]), leaving the
 /// original's stack residue like [`read_port`].
 #[port(
     0x458476,
-    abi = "eax=buf:u32, edx=n:u32, ebx=ebx:u32, ecx=ecx:u32",
+    abi = "eax=buf:u32, edx=n:u32, ebx=ebx:u32, ecx=ecx:u32 -> eax",
     check = 0x666a_9f44,
-    clobbers = "eax, edx, eflags"
+    clobbers = "edx, eflags"
 )]
-pub fn write_port(ctx: &mut Ctx, buf: u32, n: u32, ebx: u32, ecx: u32) {
-    in_wrapper_frame(ctx, &[ebx, ecx], 0x458488, |ctx| write(ctx, buf, n));
+pub fn write_port(ctx: &mut Ctx, buf: u32, n: u32, ebx: u32, ecx: u32) -> u32 {
+    write_in(ctx, [Some(ebx), Some(ecx)], buf, n)
+}
+
+/// The body of [`write_port`], with its saved EBX and ECX.
+fn write_in(ctx: &mut Ctx, saved: [Option<u32>; 2], buf: u32, n: u32) -> u32 {
+    in_wrapper_frame(ctx, &saved, 0x458488, |ctx| {
+        let f = OPEN_FILE.get(ctx);
+        stdio::fwrite(ctx, buf, n, 1, f)
+    })
 }
 
 /// Guest `0x4584a3`: reads a line of at most `n - 1` bytes (`n` is a word) from the open file
@@ -128,7 +179,7 @@ pub fn write_port(ctx: &mut Ctx, buf: u32, n: u32, ebx: u32, ecx: u32) {
 #[port(0x4584a3, abi = "eax=buf:u32, edx=n:u32, ebx=ebx:u32 -> eax", check = 0x60ce_10e6, clobbers = "edx, eflags")]
 pub fn read_line(ctx: &mut Ctx, buf: u32, n: u32, ebx: u32) -> u32 {
     let f = OPEN_FILE.get(ctx);
-    let r = in_wrapper_frame(ctx, &[ebx], 0x4584b5, |ctx| stdio::fgets(ctx, buf, n & 0xffff, f));
+    let r = in_wrapper_frame(ctx, &[Some(ebx)], 0x4584b5, |ctx| stdio::fgets(ctx, buf, n & 0xffff, f));
     (r & !0xff) | (r != 0) as u32
 }
 
@@ -138,7 +189,7 @@ const MESSAGES_BYTES: u32 = 0x20600;
 
 /// Guest `0x469e30`: writes the message read index, the write index, the full flag and the
 /// message records to the open file.
-#[port(0x469e30, abi = "", check = 0xf8da_2fd3, clobbers = "eax, eflags")]
+#[port(0x469e30, frame = 0x4, abi = "", check = 0xf8da_2fd3, clobbers = "eax, eflags")]
 pub fn write_messages(ctx: &mut Ctx) {
     write(ctx, MSG_READ.addr, 2);
     write(ctx, MSG_WRITE.addr, 2);
@@ -147,7 +198,7 @@ pub fn write_messages(ctx: &mut Ctx) {
 }
 
 /// Guest `0x469e6f`: reads what [`write_messages`] wrote.
-#[port(0x469e6f, abi = "", check = 0xf8da_2fd3, clobbers = "eax, eflags")]
+#[port(0x469e6f, frame = 0x4, abi = "", check = 0xf8da_2fd3, clobbers = "eax, eflags")]
 pub fn read_messages(ctx: &mut Ctx) {
     read(ctx, MSG_READ.addr, 2);
     read(ctx, MSG_WRITE.addr, 2);
@@ -187,13 +238,13 @@ fn map_tables(ctx: &mut Ctx, io: fn(&mut Ctx, u32, u32) -> u32) {
 }
 
 /// Guest `0x46ab45`: writes the map planes and tables to the open file ([`map_tables`]).
-#[port(0x46ab45, abi = "", check = 0x2ff8_3ba8, clobbers = "eax, eflags")]
+#[port(0x46ab45, frame = 0x10, abi = "", check = 0x2ff8_3ba8, clobbers = "eax, eflags")]
 pub fn write_map(ctx: &mut Ctx) {
     map_tables(ctx, write);
 }
 
 /// Guest `0x46ac02`: reads what [`write_map`] wrote.
-#[port(0x46ac02, abi = "", check = 0x2ff8_3ba8, clobbers = "eax, eflags")]
+#[port(0x46ac02, frame = 0x10, abi = "", check = 0x2ff8_3ba8, clobbers = "eax, eflags")]
 pub fn read_map(ctx: &mut Ctx) {
     map_tables(ctx, read);
 }
@@ -235,12 +286,6 @@ pub fn read_units(ctx: &mut Ctx) {
         let block = ctx.rd32(UNIT_BLOCKS_PTR.get(ctx).wrapping_add(i * 4));
         read(ctx, block, UNIT_BLOCK_BYTES);
     }
-}
-
-/// `fseek` on the open file.
-fn seek(ctx: &mut Ctx, offset: u32, whence: u32) {
-    let f = OPEN_FILE.get(ctx);
-    stdio::fseek(ctx, f, offset, whence);
 }
 
 /// The unit type stats ([`crate::layout::units::UnitStats`]) bytes `read_units_resetting` copies.
@@ -327,7 +372,7 @@ pub fn read_units_resetting(ctx: &mut Ctx) {
 /// selected unit (a word at `0x496304`), the selection flags (`0x4e0f36`, `0x4e0f37`), the route
 /// done flag (`0x496302`), the selected unit again, the route start and destination (words) and
 /// target (a dword).
-#[port(0x43e2a3, abi = "eax=flag:u32", check = 0x0460_082c, clobbers = "eax, eflags")]
+#[port(0x43e2a3, frame = 0x8, abi = "eax=flag:u32", check = 0x0460_082c, clobbers = "eax, eflags")]
 pub fn read_route_state(ctx: &mut Ctx, flag: u32) {
     let p = ctx.rd32(0x4e0f38);
     read(ctx, p, 0x20000);
@@ -357,7 +402,7 @@ pub fn read_route_state(ctx: &mut Ctx, flag: u32) {
 /// Guest `0x46b119`: writes the units to the open file: the number of slots in use
 /// ([`crate::units::records::in_use`]), the record size (0x114), then the slot and record of
 /// each slot in use, then the 0x320 blocks of 0x200 bytes. The mirror of [`read_units`].
-#[port(0x46b119, abi = "", check = 0x3757_0459, clobbers = "eax, eflags")]
+#[port(0x46b119, frame = 0x1c, abi = "", check = 0x3757_0459, clobbers = "eax, eflags")]
 pub fn write_units(ctx: &mut Ctx) {
     ctx.with_stack(0x1c, |ctx, esp| {
         let mut count: u32 = 0;
@@ -428,10 +473,22 @@ mod tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         let sp = ctx.sp();
-        let inner = in_wrapper_frame(&mut ctx, &[0x11, 0x22], 0x458473, |ctx| ctx.sp());
+        let inner = in_wrapper_frame(&mut ctx, &[Some(0x11), Some(0x22)], 0x458473, |ctx| ctx.sp());
         // The callee reserves the return address slot itself.
         assert_eq!(inner, sp - 8);
         assert_eq!((ctx.rd32(sp - 4), ctx.rd32(sp - 8), ctx.rd32(sp - 12)), (0x11, 0x22, 0x458473));
         assert_eq!(ctx.sp(), sp);
+    }
+
+    #[test]
+    fn a_rust_caller_leaves_the_saved_register_slots() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        let sp = ctx.sp();
+        ctx.wr32(sp - 4, 0x33);
+        ctx.wr32(sp - 8, 0x44);
+        let inner = in_wrapper_frame(&mut ctx, &[None, None], 0x458473, |ctx| ctx.sp());
+        assert_eq!(inner, sp - 8);
+        assert_eq!((ctx.rd32(sp - 4), ctx.rd32(sp - 8), ctx.rd32(sp - 12)), (0x33, 0x44, 0x458473));
     }
 }

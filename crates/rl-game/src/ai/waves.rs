@@ -286,7 +286,7 @@ pub fn load_save(ctx: &mut Ctx) {
 
 /// Guest `0x47b8e8`: writes the monster state to the open file, in the order [`load_save`]
 /// reads it.
-#[port(0x47b8e8, abi = "", check = 0x60b1_e32d, clobbers = "eax, eflags")]
+#[port(0x47b8e8, frame = 0x4, abi = "", check = 0x60b1_e32d, clobbers = "eax, eflags")]
 pub fn save(ctx: &mut Ctx) {
     for (buf, n) in save_blocks(TICK_COUNTER.addr) {
         crate::savefile::write(ctx, buf, n);
