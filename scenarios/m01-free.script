@@ -1,0 +1,40 @@
+# Mission 1: first a few calls no input reaches (the building info debug panel 0x401040, the
+# linked unit draw 0x402da2, a scroll offset 0x45da13 moved and back on a word of the shake
+# table, the oldest message dropped 0x469b85, building 0's first group unit sent out 0x41da6f).
+# Then the mission is abandoned from the in-game menu (Esc, Abandonar a missão); on the main menu the
+# mission frees that the exit path would run (startup_free_mission 0x474f8c, which no input
+# reaches: Sair leaves through another path) are called one by one through the debug console,
+# then the CD is closed and the game quit (Sair). 0x474f8c itself is not called: it also
+# releases the DirectDraw objects the menu still draws with.
+args --skip-intro
+ticks 1000
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+400t:dbg:call 401040 0
+401t:dbg:call 401040 1
+402t:dbg:call 402da2 0 0 0
+403t:dbg:call 402da2 0 0 1
+404t:dbg:call 45da13 4e1c18 1
+405t:dbg:call 45da13 4e1c18 ffff
+406t:dbg:call 469b85
+407t:dbg:call 41da6f 0 edi=0
+408t:dbg:call 41da6f 1 edi=0
+600t:key:27
+660t:move:400,370
+665t:click:400,370
+760t:dbg:call 40fa2e
+761t:dbg:call 46dfb0
+762t:dbg:call 469ffd
+763t:dbg:call 42f200
+764t:dbg:call 45f352
+765t:dbg:call 45f760
+766t:dbg:call 46b45c
+767t:dbg:call 46d6c2
+768t:dbg:call 479420
+769t:dbg:call 467b85
+800t:move:400,395
+805t:click:400,395

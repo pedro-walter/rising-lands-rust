@@ -22,9 +22,8 @@ use crate::units::{self, lifecycle, ops, orders, records, state};
 /// the free tile and returned; 0xffff when the list yields none.
 #[port(0x41da6f, abi = "eax=id:u16, edi=edi:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn send_group_unit(ctx: &mut Ctx, id: u16, edi: u32) -> u32 {
-    // Six saved registers, 8 bytes of locals and the return address of the calls.
-    ctx.with_stack(0x24, |ctx, _| {
-        let frame = ctx.sp().wrapping_add(4);
+    // Six saved registers and 8 bytes of locals; the calls push their own return address.
+    ctx.with_stack(0x20, |ctx, frame| {
         let b = Building::at(id as u32);
         let esi = id as u32;
         if b.kind(ctx) == 5 {

@@ -329,8 +329,9 @@ pub fn corner_tile(ctx: &mut Ctx, id: u16, esi: u32, edi: u32) -> u32 {
     let kind = b.kind(ctx);
     let fp = BuildingFootprint::at(kind as u32);
     let (w, h) = (fp.width(ctx) as u32, fp.height(ctx) as u32);
-    let tile = b.tile(ctx) as u32;
     let Some((dw, dh, upper)) = corner_shape(kind) else { return 0 };
+    // Kinds without a corner do not read the tile.
+    let tile = b.tile(ctx) as u32;
     let reg = match upper {
         Upper::Clean => tile,
         Upper::Esi => (esi & 0xffff_0000) | tile,
