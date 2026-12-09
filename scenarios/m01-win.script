@@ -1,0 +1,22 @@
+# Mission 1 won by script: stock set to 100 food and stone (not 9999: the original hangs when a
+# unit unloads into a storage with 9999), a storage (kind 3) founded inside the objective zone
+# (x 0-28, y 0-25) by a spawned builder with `instant on`, claimed by a type 9 unit; the
+# objective check (0x458606) then sees all slots held and the victory message shows; Enter
+# (GetAsyncKeyState 0xd in the input handler) moves on: the next mission's map is checked
+# (0x46c08c), the clan state carried over, and mission 2's briefing loads.
+args --skip-intro
+ticks 900
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+400t:dbg:res all 100
+401t:dbg:instant on
+402t:dbg:spawn 7 20 16
+403t:dbg:call 4454ce 10 3 e14
+404t:dbg:spawn 9 19 18
+500t:dbg:call 445b10 11 1
+650t:key:13
+750t:key:13
