@@ -34,6 +34,7 @@ pub mod strike;
 pub mod tables;
 pub mod targets;
 pub mod walk;
+pub mod work;
 
 use crate::layout::units::{UNITS_PTR, Unit, unit};
 use crate::port::{Ctx, port};
@@ -71,6 +72,9 @@ mod map_draw_tests;
 
 #[cfg(test)]
 mod state_tests;
+
+#[cfg(test)]
+mod work_tests;
 
 #[cfg(test)]
 mod footprint_tests;
