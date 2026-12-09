@@ -576,7 +576,7 @@ mod tests {
             set_reg(uc, RegisterX86::EFLAGS, flags);
             set_reg(uc, RegisterX86::ESP, 0x0f0f_f000);
             wr32(uc, 0x0f0f_f000, CALLER);
-            uc.emu_start(RNG.into(), CALLER.into(), 0, 0).unwrap();
+            crate::native::emu_run(uc, RNG, CALLER).unwrap();
             let mut out: Vec<u32> = regs.iter().map(|r| reg(uc, *r)).collect();
             out.push(reg(uc, RegisterX86::EFLAGS) & 0x8d5);
             out.push(rd32(uc, SEED));
