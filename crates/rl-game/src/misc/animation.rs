@@ -497,9 +497,16 @@ pub fn read_frames_to(ctx: &mut Ctx, rec: u32, target: u32) -> u32 {
     })
 }
 
-/// Guest `0x45abb1` (not ported, it reads the clock): the frames elapsed since the record's time
-/// stamp (+0x90), by the frame time at +0x10.
-const FRAMES_ELAPSED: u32 = 0x45abb1;
+/// Guest `0x45abb1`: the frames elapsed since the record's time stamp (+0x90), by the frame time
+/// at +0x10: `(now - stamp) / frame_time` as unsigned 32-bit values. A zero frame time is a divide
+/// error in the original and a panic here.
+#[port(0x45abb1, abi = "eax=rec:u32 -> eax", check = 0x7111_eb98, clobbers = "eflags")]
+pub fn frames_elapsed(ctx: &mut Ctx, rec: u32) -> u32 {
+    let now = ctx.host().win32.time_get_time();
+    let stamp = ctx.rd32(rec.wrapping_add(0x90));
+    let frame_time = ctx.rd32(rec.wrapping_add(0x10));
+    now.wrapping_sub(stamp) / frame_time
+}
 
 /// Half of `v` rounded toward zero (an `sar` after adding the sign).
 fn half(v: i32) -> i32 {
@@ -538,7 +545,7 @@ pub fn movie_step(ctx: &mut Ctx) {
         let mut src = ctx.rd32(holder);
         let mut playing = false;
         if ctx.rd8(INTRO) == 0 {
-            let elapsed = ctx.call(FRAMES_ELAPSED, Regs { eax: rec, ..Regs::default() }, &[]).eax;
+            let elapsed = frames_elapsed(ctx, rec);
             let counter = ctx.rd16(COUNTER).wrapping_add(elapsed as u16);
             ctx.wr16(COUNTER, counter);
             let rec = ctx.rd32(0x4e1b10);

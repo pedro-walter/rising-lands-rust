@@ -233,8 +233,6 @@ pub fn restore_map_objects(ctx: &mut Ctx, edi: u32) {
 
 /// The `ShowCursor` import thunk (the original calls its import-table slot, `0x5232d0`).
 const SHOW_CURSOR: u32 = 0x4938f8;
-/// The unported INI loader (`0x474785`): reads the settings of `RISING.INI` (P3-008).
-const LOAD_INI_SETTINGS: u32 = 0x474785;
 /// The path buffers the start-up fills, each the game directory followed by a file name.
 const RISING_INI_PATH: u32 = 0x508f94;
 const IA_INI_PATH: u32 = 0x509194;
@@ -311,9 +309,8 @@ pub fn init_game(ctx: &mut Ctx, hwnd: u32) -> u32 {
         copy_pairs(ctx, TABLEAU_PATH, GAME_DIR);
         append_pairs(ctx, TABLEAU_PATH, NAME_TABLEAU);
         copy_pairs(ctx, INI_FILE, GAME_DIR);
-        let esi = append_pairs(ctx, INI_FILE, NAME_EVENTS_INI);
-        let regs = crate::port::Regs { ebx: hwnd, esi, edi: INI_FILE, ..Default::default() };
-        ctx.call(LOAD_INI_SETTINGS, regs, &[]);
+        append_pairs(ctx, INI_FILE, NAME_EVENTS_INI);
+        crate::sections::load_ini(ctx);
         crate::sprites::alloc_remap_tables(ctx);
         copy_pairs(ctx, palette_path, GAME_DIR);
         append_pairs(ctx, palette_path, NAME_PALETTE);

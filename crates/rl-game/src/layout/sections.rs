@@ -1,4 +1,4 @@
-//! The 46-byte records of `RISING.INI` sections, loaded by `0x474785` (not ported yet). Record
+//! The 46-byte records of `RISING.INI` sections, loaded by `0x474785` (`sections::load_ini`). Record
 //! `k` is the section at `0x497170 + 46 * k` (the first is `[VISION]`, its name at +0x10).
 //! Field names are the INI keys the loader reads for each offset. `docs/re/FORMATS.md`.
 
