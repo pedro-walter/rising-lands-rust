@@ -2,17 +2,18 @@
 
 Snapshot of the port's state and the next work, in order, so a new agent can pick up without the chat
 history. Update this file when you finish a piece of work listed here. Last updated 2026-12-08 at the
-speed work (`29cbaed`); development paused by the owner after that.
+speed work (`29cbaed`). Resumed 2026-12-09 for an overnight run (batch A, verification; see the
+log below).
 
 ## State
 
-* `inventory/functions.csv`, game region: 718 verified, 371 ported, 759 retired, 15 todo, 1 n/a;
+* `inventory/functions.csv`, game region: 827 verified, 264 ported, 759 retired, 13 todo, 1 n/a;
   crt region: 59 verified, 43 ported, 44 retired, 125 todo.
   Count with `python3 -I tools/plan_batches.py status`.
 * Last batch: P3-067 (`batches/P3-067.md`). `plan_batches.py next` hands out nothing more: every
   remaining `todo` row carries a batch tag (see the table below), so the planner skips it.
 * Validation: `rl-tool validate all` about 6 min on 16 threads, all replays identical. Expected
-  difftest failures (8): see "Difftest failures" below. Details and timings: `docs/VALIDATION_SPEED.md`.
+  difftest failures (6): see "Difftest failures" below. Details and timings: `docs/VALIDATION_SPEED.md`.
 * GitHub CI green on all four OSes up to `6b40694`; later pushes are watched, not awaited
   (`batches/README.md`, CI rule).
 
@@ -44,24 +45,22 @@ To hand out a tagged row, clear its `batch` column and run `python3 -I tools/pla
 
 | # | what | functions | notes |
 |---|---|---|---|
-| 1 | INI loader | `0x474785` (P3-008 tag) | `GetPrivateProfileIntA/StringA` are rl-host services now. Porting it lets the difftests of `0x474beb` init_game and `0x418188` activate_if run; mark both `verified` when they pass. |
-| 2 | animation clock | `0x45abb1` (P3-005 tag) | the `timeGetTime` service exists (`Win32::time_get_time`, already used in `sound.rs`, `misc/animation.rs`); the inventory note saying it is missing is stale. |
-| 3 | DirectPlay #1 path | `0x46c9d3` (P3-007 tag) | `docs/YIELD_PLAN.md` D4; use the `rl_host::dplay` service like `0x46c9ac`. No multiplayer fixtures: replays only. |
-| 4 | palette COM call | `0x43ee21` (P3-002 tag) | needs a host service for the DirectDraw palette method first (none in `crates/rl-host`). |
+| 1 | INI loader | done 2026-12-09 (`0x474785`, `sections::load_ini`) | `init_game` and `activate_if` difftests pass; both verified. |
+| 2 | animation clock | done 2026-12-09 (`0x45abb1`, `misc::animation::frames_elapsed`) | verified. |
+| 3 | DirectPlay #1 path | `0x46c9d3` (P3-007 tag) | Blocked in practice: its only caller `0x42c3e4` is deferred to P4, so no replay reaches it, and it needs guest COM vtable calls (QueryInterface, Release) that a difftest cannot run. Needs a host service for `DirectPlayCreate` and the object, and a decision on how to verify. Skipped on 2026-12-09. |
+| 4 | palette COM call | `0x43ee21` (P3-002 tag) | same problem as item 3: a guest COM call with no host service and no way to difftest it. Skipped on 2026-12-09. |
 | 5 | giants | `0x407dd3` G01, `0x4268d4` G02, `0x44bc74` G04, `0x45442c` G05 | `batches/P3-G0*.md`; port when their callees are ported. `0x429278` G03 belongs with item 8. |
-| 6 | verify `ported` rows | 371 rows | 53 note missing fixtures (no scenario reaches them, e.g. `units::spells::cast` 0x473510): need a scenario that reaches them, then capture. List with `python3 -I -c` over `functions.csv` (status `ported`, read `notes`). |
+| 6 | verify `ported` rows | done 2026-12-09 for the 105 rows the replays run (`coverage-functions.csv`); 264 `ported` left | the rest have no scenario that reaches them (e.g. `units::spells::cast` 0x473510): need a scenario, then capture. The notes of the verified rows now read `replayed 2026-12-09 (was unverified):`. |
 | 7 | difftest failures | see below | all wait on other work; re-check when that lands. |
 | 8 | yield group (P4) | `0x460170`, `0x47c82c`, `0x42c868`, `0x46006c` wndproc, `0x429278`, `0x42c3e4`, `0x43ed0e`, `0x47500e` | message pumps and GetAsyncKeyState loops; port with the native main loop. `docs/YIELD_PLAN.md` D1-D3. |
 | 9 | C runtime leftovers | 125 `crt` rows `todo` | all `P3-CRT*` batches are done; what is left is mostly internal to ported routines or start-up/handle code to retire at P4. Each `batches/P3-CRT*.md` Result lists its leftovers. `plan_batches.py status` shows the `crt` counts. |
 
-## Difftest failures (expected, 8)
+## Difftest failures (expected, 6)
 
 | addr | name | waits on |
 |---|---|---|
 | `0x416864` | `screen::draw_map_objects` | unported callees |
 | `0x417698` | `screen::draw_frame` | unported callees |
-| `0x418188` | `window::activate_if` | `0x474785` (item 1) |
-| `0x474beb` | `startup::init_game` | `0x474785` (item 1) |
 | `0x4281c7` | `buildings::pass::tick_pass` | unported callees |
 | `0x456db5` | `units::census::recount` | `0x45442c` G05 |
 | `0x4829c8` | `ai::planner::unit_event` (62/64) | unported AI handlers |
@@ -79,3 +78,12 @@ To hand out a tagged row, clear its `batch` column and run `python3 -I tools/pla
 * `docs/YIELD_PLAN.md` X1: debug command to inject DirectPlay system messages, approved, not built.
 * Multiplayer is untested (no LAN runs); report it as untested, do not block on it.
 * `docs/FIXES.md` queue-cap relax (F04, 16 -> 50) waits on wave units leaving the guest records.
+
+## Log of the overnight run (2026-12-09)
+
+* Batch A: `0x474785` INI loader and `0x45abb1` frame clock ported (`0527a1d`); `init_game` and
+  `activate_if` now pass. `validate all`: 6 expected difftest failures, both replays pass, `ci-local` green.
+* Fixed `rl-hybrid` spike test `rng_hook_matches_the_guest_function` (`b389249`): it failed on master since
+  `7085e3c`, because it called `emu_start` where the port hook now needs `native::emu_run`.
+* 105 `ported` rows the replays run were marked `verified` (no code change).
+* Skipped items 3 and 4 (COM calls, no way to verify yet). Next: the giants (item 5).
