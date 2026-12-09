@@ -34,7 +34,7 @@ fn pay(ctx: &mut Ctx, slot: u16, k: u8) {
 /// * 1: timer bit 1 on the target unit and effect 0x1f on its tile.
 /// * 2: a copy of the target unit (same type and clan) on the first free tile in the rings
 ///   around it ([`free_in_rings`]; nothing, not even the cost, when there is none), placed on
-///   the map with timer bit 2 and effect 0x20 (both coordinates the new slot), and the target's
+///   the map with timer bit 2 and effect 0x20 (both ends on the free tile), and the target's
 ///   word +0x9a. For a type of classes 0xb-0xf and A, a type 9 unit is also made there for the
 ///   same clan, joined to the copy, with timer bit 2, the target's word +0x9a and state 0xe.
 /// * 3: timer bit 3 on the target unit.
@@ -108,7 +108,7 @@ fn copy_unit(ctx: &mut Ctx, esp: u32, slot: u16, target: u16) {
         set_state(ctx, second, 0xe);
     }
     start_timer(ctx, new, 2);
-    spawn_pushed(ctx, 0x20, new, new, 0, [0; 5]);
+    spawn_pushed(ctx, 0x20, free as u16, free as u16, 0, [0; 5]);
     pay(ctx, slot, 2);
     let v = word_9a(ctx, target) as u16;
     set_word_9a(ctx, new, v);

@@ -1,8 +1,9 @@
 //! Walks over the unit lists ([`UnitList`]) that start an order on the units of a clan, filter
 //! them by owner and type, or admit one unit, and the compound scan `0x472b6c` (P3-036).
-//! Roles of the conditions are *unverified*: no scenario calls these.
+//! Roles of the conditions are *unverified*; scenario `m01-lists` runs each through the debug
+//! console.
 
-use super::scan::slots;
+use super::scan::Slots;
 use crate::buildings;
 use crate::layout::units::{UNITS_PTR, UnitList, unit};
 use crate::port::{Ctx, Mem, port};
@@ -17,7 +18,8 @@ use crate::units::{self, kinds, ops, orders, records};
     clobbers = "eax, edx, ebx, ecx, eflags"
 )]
 pub fn set_fields_all(ctx: &mut Ctx, clan: u8, a: u8, b: u16, c: u8) {
-    for slot in slots(ctx, clan) {
+    let mut it = Slots::new(clan);
+    while let Some(slot) = it.next(ctx) {
         if ops::is_active(ctx, slot) {
             ops::set_fields_80(ctx, slot, a, b, c);
         }
@@ -28,7 +30,8 @@ pub fn set_fields_all(ctx: &mut Ctx, clan: u8, a: u8, b: u16, c: u8) {
 /// 0xe, starts state 0x16 towards `tile` ([`orders::start_state_16`]).
 #[port(0x47348a, abi = "eax=clan:u8, edx=tile:u16", check = 0xca5f_b1ee, clobbers = "eax, edx, eflags")]
 pub fn send_type_0e(ctx: &mut Ctx, clan: u8, tile: u16) {
-    for slot in slots(ctx, clan) {
+    let mut it = Slots::new(clan);
+    while let Some(slot) = it.next(ctx) {
         if ops::is_active(ctx, slot)
             && unit(ctx, slot as u32).owner(ctx) == clan
             && unit(ctx, slot as u32).kind(ctx) == 0xe
@@ -48,7 +51,8 @@ pub fn send_type_0e(ctx: &mut Ctx, clan: u8, tile: u16) {
     clobbers = "eax, edx, ebx, ecx, eflags"
 )]
 pub fn start_first_type_4(ctx: &mut Ctx, clan: u8, value: u8, mode: u8, target: u16) {
-    for slot in slots(ctx, clan) {
+    let mut it = Slots::new(clan);
+    while let Some(slot) = it.next(ctx) {
         if ops::is_active(ctx, slot)
             && unit(ctx, slot as u32).owner(ctx) == clan
             && unit(ctx, slot as u32).kind(ctx) == 4
@@ -59,12 +63,15 @@ pub fn start_first_type_4(ctx: &mut Ctx, clan: u8, value: u8, mode: u8, target: 
     }
 }
 
-/// Guest `0x4738e0`: whether an active unit of list `clan` that belongs to `clan` and is of type
-/// 0xe has a word at +0xd8 of 10, or at least the byte at +0xda ([`ops::byte_da`]) once one is
-/// added when its state is 0x16 ([`records::state_reg`]). The answer is in AL.
-#[port(0x4738e0, abi = "eax=clan:u8 -> al", check = 0xce6b_79c6)]
-pub fn any_type_0e_ready(ctx: &mut Ctx, clan: u8) -> u8 {
-    for slot in slots(ctx, clan) {
+/// Guest `0x4738e0`: whether an active unit of list `clan` (the low byte of `eax`) that belongs
+/// to `clan` and is of type 0xe has a word at +0xd8 of 10, or at least the byte at +0xda
+/// ([`ops::byte_da`]) once one is added when its state is 0x16 ([`records::state_reg`]). The
+/// answer is in AL; the rest of EAX is 0, or the caller's own for an empty list.
+#[port(0x4738e0, abi = "eax=eax:u32 -> eax", check = 0xce6b_79c6, clobbers = "eflags")]
+pub fn any_type_0e_ready(ctx: &mut Ctx, eax: u32) -> u32 {
+    let clan = eax as u8;
+    let mut it = Slots::new(clan);
+    while let Some(slot) = it.next(ctx) {
         if !ops::is_active(ctx, slot)
             || unit(ctx, slot as u32).owner(ctx) != clan
             || unit(ctx, slot as u32).kind(ctx) != 0xe
@@ -81,48 +88,65 @@ pub fn any_type_0e_ready(ctx: &mut Ctx, clan: u8) -> u8 {
             return 1;
         }
     }
-    0
+    if it.started() { 0 } else { eax & !0xff }
 }
 
-/// Guest `0x473999`: whether an active unit of list `clan` that belongs to `clan` and is of type
-/// 7 has a word at +0xd8 of 10. The answer is in AL.
-#[port(0x473999, abi = "eax=clan:u8 -> al", check = 0x8f94_0646)]
-pub fn any_type_07_ready(ctx: &mut Ctx, clan: u8) -> u8 {
-    for slot in slots(ctx, clan) {
+/// Guest `0x473999`: whether an active unit of list `clan` (the low byte of `eax`) that belongs
+/// to `clan` and is of type 7 has a word at +0xd8 of 10. The answer is in AL; the rest of EAX
+/// is that word's high byte when the last unit got as far as it, else 0, or the caller's own
+/// for an empty list.
+#[port(0x473999, abi = "eax=eax:u32 -> eax", check = 0x8f94_0646, clobbers = "eflags")]
+pub fn any_type_07_ready(ctx: &mut Ctx, eax: u32) -> u32 {
+    let clan = eax as u8;
+    let mut reg = eax;
+    let mut it = Slots::new(clan);
+    while let Some(slot) = it.next(ctx) {
         let rec = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
-        if ops::is_active(ctx, slot) && ctx.rd8(rec) == clan && ctx.rd8(rec + 1) == 7 && ctx.rd16(rec + 0xd8) == 10 {
+        reg = 0;
+        if !ops::is_active(ctx, slot) || ctx.rd8(rec) != clan || ctx.rd8(rec + 1) != 7 {
+            continue;
+        }
+        reg = ctx.rd16(rec + 0xd8) as u32;
+        if reg == 10 {
             return 1;
         }
     }
-    0
+    reg & !0xff
 }
 
 /// Guest `0x474067`: sends every active unit of list `clan` whose word at +0x9a differs
 /// ([`records::word_9a_differs`]) into building `building` ([`ops::enter_building`]).
 #[port(0x474067, abi = "eax=clan:u8, edx=building:u16", check = 0xca5f_b1ee, clobbers = "eax, edx, eflags")]
 pub fn enter_changed(ctx: &mut Ctx, clan: u8, building: u16) {
-    for slot in slots(ctx, clan) {
+    let mut it = Slots::new(clan);
+    while let Some(slot) = it.next(ctx) {
         if ops::is_active(ctx, slot) && records::word_9a_differs(ctx, slot) as u8 != 0 {
             ops::enter_building(ctx, slot, building);
         }
     }
 }
 
-/// Whether unit `slot` may be put on a list: not in state 0xe, not a type 0x10 in state 0xd
-/// unless its mode byte (+0xab) is 0x32, and the byte at +0x72 ([`ops::byte_72`]) set.
-fn listable(ctx: &mut Ctx, slot: u16) -> bool {
+/// Guest `0x474169` with the register it returns: whether unit `slot` may be put on a list (AL):
+/// not in state 0xe, not a type 0x10 in state 0xd unless its mode byte (+0xab) is 0x32, and the
+/// byte at +0x72 ([`ops::byte_72`]) set. The rest of EAX is the unit's record address after the
+/// state test, 0 after the mode test, else what [`ops::byte_72`] leaves.
+#[port(0x474169, abi = "eax=slot:u16 -> eax", check = 0x6559_e3cc, clobbers = "eflags")]
+pub fn listable_reg(ctx: &mut Ctx, slot: u16) -> u32 {
     let u = unit(ctx, slot as u32);
-    let (kind, state) = (u.kind(ctx), u.state(ctx));
-    if state == 0xe || (kind == 0x10 && state == 0xd && u.mode(ctx) != 0x32) {
-        return false;
+    let state = u.state(ctx);
+    if state == 0xe {
+        return UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114) & !0xff;
     }
-    ops::byte_72(ctx, slot) as u8 != 0
+    if u.kind(ctx) == 0x10 && state == 0xd && u.mode(ctx) != 0x32 {
+        return 0;
+    }
+    let r = ops::byte_72(ctx, slot);
+    (r & !0xff) | (r as u8 != 0) as u32
 }
 
-/// Guest `0x474169`: [`listable`] for unit `slot`, in AL.
-#[port(0x474169, abi = "eax=slot:u16 -> al", check = 0x6559_e3cc)]
-pub fn listable_al(ctx: &mut Ctx, slot: u16) -> u8 {
-    listable(ctx, slot) as u8
+/// Whether unit `slot` may be put on a list ([`listable_reg`]).
+fn listable(ctx: &mut Ctx, slot: u16) -> bool {
+    listable_reg(ctx, slot) as u8 != 0
 }
 
 /// Guest `0x4741cd`: puts unit `slot` on the list of `clan` when it is active, [`listable`], owned
@@ -149,7 +173,8 @@ pub fn add_to_list(ctx: &mut Ctx, slot: u16, clan: u8) {
 /// Whether the active units of list `clan` all pass `ok`, with at least one active unit.
 fn all_active(ctx: &mut Ctx, clan: u8, mut ok: impl FnMut(&mut Ctx, u16) -> bool) -> bool {
     let mut any = false;
-    for slot in slots(ctx, clan) {
+    let mut it = Slots::new(clan);
+    while let Some(slot) = it.next(ctx) {
         if ops::is_active(ctx, slot) {
             if !ok(ctx, slot) {
                 return false;
@@ -163,7 +188,8 @@ fn all_active(ctx: &mut Ctx, clan: u8, mut ok: impl FnMut(&mut Ctx, u16) -> bool
 /// How many active units of list `clan` pass `ok`.
 fn count_active(ctx: &mut Ctx, clan: u8, mut ok: impl FnMut(&mut Ctx, u16) -> bool) -> u32 {
     let mut n = 0u32;
-    for slot in slots(ctx, clan) {
+    let mut it = Slots::new(clan);
+    while let Some(slot) = it.next(ctx) {
         if ops::is_active(ctx, slot) && ok(ctx, slot) {
             n += 1;
         }
@@ -188,7 +214,8 @@ fn kind_of(ctx: &Ctx, slot: u16) -> u8 {
     clobbers = "edx, ebx, eflags"
 )]
 pub fn admits(ctx: &mut Ctx, clan: u8, mode: u8, id: u16) -> u8 {
-    for slot in slots(ctx, clan) {
+    let mut it = Slots::new(clan);
+    while let Some(slot) = it.next(ctx) {
         if ops::is_active(ctx, slot) && orders::flag_dc_bit2(ctx, slot) != 0 {
             return 0;
         }

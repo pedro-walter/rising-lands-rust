@@ -140,7 +140,7 @@ struct Ring {
     lo: u8,
     hi: u8,
     /// The unit slot passed to the free test.
-    slot: u16,
+    slot: SlotArg,
     /// Frame offsets of the two stale words (upper halves of the left and right column tiles).
     stale_left: u32,
     stale_right: u32,
@@ -148,12 +148,26 @@ struct Ring {
     below_radius: bool,
 }
 
+/// Where a [`Ring`] search gets its unit slot.
+#[derive(Clone, Copy)]
+enum SlotArg {
+    /// Passed in a register.
+    Reg(u16),
+    /// A stack argument at this address, read only when a tile of the class range is tested.
+    Stack(u32),
+}
+
 impl Ring {
     fn takes(&self, ctx: &mut Ctx, base: u32, delta: i32, tile: u32) -> bool {
         let c = class_at(ctx, base, delta);
-        self.lo <= c
-            && c <= self.hi
-            && crate::units::orders::tile_free_reg(ctx, self.slot, tile & 0xffff, 1, 0) & 0xff != 0
+        if self.lo > c || c > self.hi {
+            return false;
+        }
+        let slot = match self.slot {
+            SlotArg::Reg(s) => s,
+            SlotArg::Stack(at) => ctx.rd16(at),
+        };
+        crate::units::orders::tile_free_reg(ctx, slot, tile & 0xffff, 1, 0) & 0xff != 0
     }
 
     /// The search for a free tile of the class range around `tile32`: the tile, then rings of radius
@@ -222,21 +236,33 @@ impl Ring {
 }
 
 /// Guest `0x477b74`: the nearest tile to `tile` (searched on rings of radius up to `radius`
-/// inclusive) whose class is within `lo..=hi` and which unit `slot` may enter
+/// inclusive) whose class is within `lo..=hi` and which the unit in the stack argument may enter
 /// ([`crate::units::orders::tile_free_reg`]); `0xffff` when there is none. The tile itself comes
-/// first. A tile found on a left or right column carries stale stack words in its upper half; one
-/// found on a top or bottom row carries the upper half of `tile` (plus the row step).
+/// first. The unit slot is read only when a tile of the class range is tested. A tile found on a
+/// left or right column carries stale stack words in its upper half; one found on a top or
+/// bottom row carries the upper half of `tile` (plus the row step).
 #[port(
     0x477b74,
-    abi = "eax=tile:u32, edx=radius:u32, ebx=lo:u8, ecx=hi:u8, stack0=slot:u16 -> eax",
+    abi = "eax=tile:u32, edx=radius:u32, ebx=lo:u8, ecx=hi:u8 -> eax",
+    pop = 4,
     check = 0xe6c4_6fe8,
     clobbers = "edx, ebx, ecx, eflags"
 )]
-pub fn find_free_tile(ctx: &mut Ctx, tile: u32, radius: u32, lo: u8, hi: u8, slot: u16) -> u32 {
+pub fn find_free_tile_port(ctx: &mut Ctx, tile: u32, radius: u32, lo: u8, hi: u8) -> u32 {
     // Three saved registers, 0x28 bytes of locals and two pushed registers below the return address.
     let frame = ctx.sp().wrapping_sub(0x3c);
+    let slot = SlotArg::Stack(ctx.sp().wrapping_add(4));
     let ring = Ring { lo, hi, slot, stale_left: 0x12, stale_right: 0xe, below_radius: false };
     ring.search(ctx, tile, radius, frame)
+}
+
+/// [`find_free_tile_port`] for unit `slot`, called as the original's callers do: the slot pushed
+/// as its stack argument below the caller's frame.
+pub fn find_free_tile(ctx: &mut Ctx, tile: u32, radius: u32, lo: u8, hi: u8, slot: u16) -> u32 {
+    ctx.push_call(8, |ctx, base| {
+        ctx.wr32(base.wrapping_add(4), slot as u32);
+        __port_entry_find_free_tile_port(ctx, tile, radius, lo, hi)
+    })
 }
 
 /// Guest `0x477ead`: as [`find_free_tile`] for the class range `0x1e..=0x35` and unit `slot`,
@@ -251,7 +277,8 @@ pub fn find_free_tile(ctx: &mut Ctx, tile: u32, radius: u32, lo: u8, hi: u8, slo
 pub fn find_free_ground(ctx: &mut Ctx, tile: u32, radius: u32, slot: u16) -> u32 {
     // Four saved registers, 0x28 bytes of locals and three pushed registers.
     let frame = ctx.sp().wrapping_sub(0x44);
-    let ring = Ring { lo: 0x1e, hi: 0x35, slot, stale_left: 0x1a, stale_right: 0x1e, below_radius: true };
+    let ring =
+        Ring { lo: 0x1e, hi: 0x35, slot: SlotArg::Reg(slot), stale_left: 0x1a, stale_right: 0x1e, below_radius: true };
     ring.search(ctx, tile, radius, frame)
 }
 

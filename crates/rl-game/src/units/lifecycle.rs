@@ -95,7 +95,7 @@ fn direction(ctx: &mut Ctx, to: u16, from: u16, n: u16) -> u32 {
 /// target's tile (for the types 0xc and 0xf `edi` stands in for a target type without a tile) in 32 steps for those two unit types, else in 8 steps, doubled less one (and mapped
 /// to 1..=16 for type 3), equals the byte at +0x94 respectively +0x91. The register keeps the
 /// direction index's upper bits.
-#[port(0x451464, abi = "eax=slot:u16, edi=edi:u16 -> eax", check = 0x4ab0_a2b6)]
+#[port(0x451464, abi = "eax=slot:u16, edi=edi:u16 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn faces_target(ctx: &mut Ctx, slot: u16, edi: u16) -> u32 {
     let r = rec(ctx, slot);
     let kind = ctx.rd8(r + 1);

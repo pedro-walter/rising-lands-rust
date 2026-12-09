@@ -66,18 +66,18 @@ pub fn take_marker_share(ctx: &mut Ctx, clan: u8, id: u16, tile: u16, mode: u8, 
         return;
     }
     let (food, stone) = above_floor(ctx, clan);
-    let kind = Building::at(id as u32).kind(ctx) as u32;
-    let types = BuildingType::at(kind);
+    // The building's type is read only for the half cost.
+    let types = |ctx: &Ctx| BuildingType::at(Building::at(id as u32).kind(ctx) as u32);
     if mode == 0 {
         let mut amount = take_share(ctx, clan, 1, food);
         if half_cost != 0 {
-            amount = (amount as u32 + types.field_08(ctx) as u32 / 2) as u16;
+            amount = (amount as u32 + types(ctx).field_08(ctx) as u32 / 2) as u16;
         }
         scan::add_markers(ctx, tile, 1, amount);
     } else {
         let mut amount = take_share(ctx, clan, 2, stone);
         if half_cost != 0 {
-            amount = (amount as u32 + types.field_0a(ctx) as u32 / 2) as u16;
+            amount = (amount as u32 + types(ctx).field_0a(ctx) as u32 / 2) as u16;
         }
         scan::add_markers(ctx, tile, 2, amount >> 1);
     }

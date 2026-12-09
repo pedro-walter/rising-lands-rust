@@ -469,10 +469,11 @@ pub fn pick_clear_tile(ctx: &mut Ctx, id: u16) -> u32 {
 #[port(0x41d057, abi = "eax=id:u16, edx=slot:u16 -> eax", check = 0xf5eb_54b6, clobbers = "edx, eflags")]
 pub fn tile_sprite(ctx: &mut Ctx, id: u16, slot: u16) -> u32 {
     let b = Building::at(id as u32);
-    let tile = b.tile(ctx) as u32;
+    // The tile is read only by the kinds that use it.
     match b.kind(ctx) {
-        0xe => ((id as u32).wrapping_mul(0x114) & 0xffff_0000 | tile).wrapping_add(0x402),
+        0xe => ((id as u32).wrapping_mul(0x114) & 0xffff_0000 | b.tile(ctx) as u32).wrapping_add(0x402),
         8 => {
+            let tile = b.tile(ctx) as u32;
             let kind = crate::units::kind(ctx, slot).0 & 0xff;
             if kind == 3 {
                 return tile + 0x403;

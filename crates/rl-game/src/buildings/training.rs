@@ -331,21 +331,22 @@ pub fn train_step(ctx: &mut Ctx, id: u16) {
     // Six saved registers, 0x98 bytes of locals and the return address of the calls.
     ctx.with_stack(0xb4, |ctx, _| {
         let b = Building::at(id as u32).addr;
-        let phase = ctx.rd16(b + 0x7e);
+        // The phase is read only by the tags that have phases.
+        let phase = |ctx: &Ctx| ctx.rd16(b + 0x7e);
         match ctx.rd8(b + 0x7b).wrapping_sub(0xb) {
-            0 => match phase {
+            0 => match phase(ctx) {
                 0 => phase_charge(ctx, b),
                 1 => phase_progress_simple(ctx, id, b, true, 2),
                 2 => phase_handover(ctx, b, -0xa),
                 _ => {}
             },
-            2 => match phase {
+            2 => match phase(ctx) {
                 0 => phase_charge(ctx, b),
                 1 => phase_progress_simple(ctx, id, b, false, 0u16.wrapping_sub(0xc)),
                 2 => phase_handover(ctx, b, -0xc),
                 _ => {}
             },
-            1 | 3 | 4 => match phase {
+            1 | 3 | 4 => match phase(ctx) {
                 0 => phase_charge(ctx, b),
                 1 => phase_progress_stone(ctx, id, b),
                 2 => phase_handover(ctx, b, 0),

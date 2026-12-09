@@ -82,13 +82,15 @@ pub fn find_threat(ctx: &mut Ctx, id: u16) -> u32 {
 /// replaced by the answer (or the table value with AL cleared for mode 5).
 #[port(
     0x42436c,
+    frame = 0x24,
     abi = "eax=id:u16, edx=mode:u8, ebx=other:u16 -> eax",
     check = 0xb359_d5ee,
     clobbers = "edx, ebx, eflags"
 )]
 pub fn target_in_range(ctx: &mut Ctx, id: u16, mode: u8, other: u16) -> u32 {
+    // The original's locals (calls go below them): modes 0, 2 and 4 read two words of them that
+    // it never wrote, and only those modes read them.
     let frame = ctx.sp().wrapping_sub(0x24);
-    let (stale_y, stale_x) = (ctx.rd16(frame), ctx.rd16(frame + 0xc));
     let b = Building::at(id as u32);
     if b.kind(ctx) != 0xb && b.kind(ctx) != 0xa {
         return 0;
@@ -120,7 +122,7 @@ pub fn target_in_range(ctx: &mut Ctx, id: u16, mode: u8, other: u16) -> u32 {
             (cx, cy)
         }
         5 => return table & !0xff,
-        _ => (stale_x, stale_y),
+        _ => (ctx.rd16(frame + 0xc), ctx.rd16(frame)),
     };
     let d = dist_sq(ctx, x, y, tx, ty);
     let r = reach & 0xffff;
