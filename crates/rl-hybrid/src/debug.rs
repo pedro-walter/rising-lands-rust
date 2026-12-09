@@ -28,7 +28,7 @@ fn set_u16(uc: &mut Uc, addr: u32, v: u16) {
     wr_bytes(uc, addr, &v.to_le_bytes());
 }
 
-pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | snap | diff | help";
+pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | snap | diff | help";
 
 /// Memory snapshot taken by `snap`, for `diff` (region start, bytes).
 static SNAP: std::sync::Mutex<Vec<(u64, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
@@ -436,6 +436,14 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
             wr_bytes(uc, a, &v.to_le_bytes()[..w.clamp(1, 4)]);
             format!("{a:#x} = {v}")
         }
+        // `str <addr> <text>`: writes the text (words joined by one space) and a 0 at `addr`, e.g. a path for `call`.
+        ["str", a, text @ ..] => {
+            let Some(a) = hex(a) else { return "ENDERECO INVALIDO".into() };
+            let mut b = text.join(" ").into_bytes();
+            b.push(0);
+            wr_bytes(uc, a, &b);
+            format!("{a:#x} = {} BYTES", b.len())
+        }
         ["snap"] => {
             let regs = data_regions(uc);
             let snap: Vec<_> =
@@ -556,6 +564,15 @@ mod tests {
         assert_eq!(rd_bytes(&uc, 0x40_1020, 2), [44, 0], "width 1 keeps only the low byte");
         assert_eq!(run(&mut uc, "peek zz"), "ENDERECO INVALIDO");
         assert_eq!(run(&mut uc, "poke 401000 abc"), "ARGUMENTO INVALIDO");
+    }
+
+    #[test]
+    fn str_writes_text_and_nul() {
+        let mut uc = game();
+        wr_bytes(&mut uc, 0x40_1030, &[0xff; 8]);
+        assert_eq!(run(&mut uc, "str 401030 a  b"), "0x401030 = 4 BYTES");
+        assert_eq!(rd_bytes(&uc, 0x40_1030, 5), *b"a b\0\xff");
+        assert_eq!(run(&mut uc, "str zz x"), "ENDERECO INVALIDO");
     }
 
     #[test]

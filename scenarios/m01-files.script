@@ -1,0 +1,31 @@
+# Mission 1: debug-console `call`s of the file paths no input reaches, with paths written into the
+# open-map dialog's name buffer (0x496498) by `str`: the saved diplomacy copy (0x46dee5), a file
+# opened, sized (0x4584bc) and closed, temp file names (0x48c86b), chdir to a missing directory and
+# to the game directory (0x48c4fa), the open-map dialog (0x4408c8, cancelled: the host's
+# GetOpenFileNameA returns 0), then the map loader (0x46c5e3) on a missing map, a multiplayer map
+# from the game directory and mission 1's map from the CD.
+args --skip-intro
+ticks 700
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+400t:dbg:call 46dee5
+401t:dbg:str 496498 RISING.INI
+402t:dbg:call 458420 496498 494b4b
+403t:dbg:call 4584bc
+404t:dbg:call 45844c
+405t:dbg:call 48c86b 4964d8 0
+406t:dbg:call 48c86b 4964d8 1f
+407t:dbg:str 496518 NOPE\NOWHERE
+408t:dbg:call 48c4fa 496518
+409t:dbg:call 48c4fa 509494
+410t:dbg:call 4408c8
+420t:dbg:str 496498 NOPE.NET
+421t:dbg:call 46c5e3 496498
+440t:dbg:str 496498 NET\ALIBABA.NET
+441t:dbg:call 46c5e3 496498
+500t:dbg:str 496498 MONDE01.ETA
+501t:dbg:call 46c5e3 496498
