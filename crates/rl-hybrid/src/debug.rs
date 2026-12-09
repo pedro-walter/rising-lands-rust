@@ -28,7 +28,7 @@ fn set_u16(uc: &mut Uc, addr: u32, v: u16) {
     wr_bytes(uc, addr, &v.to_le_bytes());
 }
 
-pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] | snap | diff | help";
+pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | snap | diff | help";
 
 /// Memory snapshot taken by `snap`, for `diff` (region start, bytes).
 static SNAP: std::sync::Mutex<Vec<(u64, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
@@ -62,6 +62,11 @@ const CALL_TRAP: u32 = 0x40_0010;
 /// return and gives back EAX, leaving the interrupted guest state untouched. Only call this while
 /// the CPU is stopped, e.g. from the window's event loop or a script step.
 pub fn call_guest(uc: &mut Uc, target: u32, regs: [u32; 4], stack: &[u32]) -> Result<u32, String> {
+    call_guest_with(uc, target, regs, &[], stack)
+}
+
+/// `call_guest` that also sets other registers (ESI, EDI) for the call; they are restored after it.
+fn call_guest_with(uc: &mut Uc, target: u32, regs: [u32; 4], extra: &[(R, u32)], stack: &[u32]) -> Result<u32, String> {
     let mut ctx = uc.context_alloc().map_err(|e| format!("{e:?}"))?;
     uc.context_save(&mut ctx).map_err(|e| format!("{e:?}"))?;
     let saved = {
@@ -75,7 +80,7 @@ pub fn call_guest(uc: &mut Uc, target: u32, regs: [u32; 4], stack: &[u32]) -> Re
     }
     esp -= 4;
     wr32(uc, esp, CALL_TRAP);
-    for (r, v) in [R::EAX, R::EDX, R::EBX, R::ECX].into_iter().zip(regs) {
+    for (r, v) in [R::EAX, R::EDX, R::EBX, R::ECX].into_iter().zip(regs).chain(extra.iter().copied()) {
         set_reg(uc, r, v);
     }
     set_reg(uc, R::ESP, esp);
@@ -363,15 +368,29 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
                 Err(e) => e,
             }
         }
-        // `call <addr> [eax edx ebx ecx]`: runs any guest function (hex numbers) and prints EAX, for tests of game logic.
-        ["call", addr, regs @ ..] => {
-            let (Some(a), Some(r)) = (hex(addr), regs.iter().take(4).map(|r| hex(r)).collect::<Option<Vec<u32>>>())
-            else {
-                return "USO: call <endereco> [eax edx ebx ecx]".into();
-            };
+        // `call <addr> [eax edx ebx ecx] [stack...] [esi=v] [edi=v]`: runs any guest function (hex numbers) and
+        // prints EAX, for tests of game logic. Values past the fourth are pushed as stack arguments.
+        ["call", addr, args @ ..] => {
+            let usage = || "USO: call <endereco> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v]".to_string();
+            let Some(a) = hex(addr) else { return usage() };
+            let (mut vals, mut extra) = (Vec::new(), Vec::new());
+            for t in args {
+                let (r, v) = match t.split_once('=') {
+                    Some(("esi", v)) => (Some(R::ESI), v),
+                    Some(("edi", v)) => (Some(R::EDI), v),
+                    Some(_) => return usage(),
+                    None => (None, *t),
+                };
+                let Some(v) = hex(v) else { return usage() };
+                match r {
+                    Some(r) => extra.push((r, v)),
+                    None => vals.push(v),
+                }
+            }
             let mut regs4 = [0u32; 4];
-            regs4[..r.len()].copy_from_slice(&r);
-            match call_guest(uc, a, regs4, &[]) {
+            let n = vals.len().min(4);
+            regs4[..n].copy_from_slice(&vals[..n]);
+            match call_guest_with(uc, a, regs4, &extra, &vals[n..]) {
                 Ok(eax) => format!("EAX = {eax:#x}"),
                 Err(e) => e,
             }
@@ -681,7 +700,21 @@ mod tests {
         // mov eax, edx; ret
         wr_bytes(&mut uc, 0x47fa88, &[0x89, 0xd0, 0xc3]);
         assert_eq!(run(&mut uc, "call 47fa88 1 7"), "EAX = 0x7");
-        assert_eq!(run(&mut uc, "call zz"), "USO: call <endereco> [eax edx ebx ecx]");
+        assert_eq!(run(&mut uc, "call zz"), "USO: call <endereco> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v]");
+        assert_eq!(
+            run(&mut uc, "call 47fa88 1 x=2"),
+            "USO: call <endereco> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v]"
+        );
+    }
+
+    #[test]
+    fn call_passes_stack_values_and_esi_edi_and_restores_them() {
+        let mut uc = game();
+        // mov eax, [esp+4]; add eax, edi; add eax, esi; ret
+        wr_bytes(&mut uc, 0x47fa88, &[0x8b, 0x44, 0x24, 0x04, 0x01, 0xf8, 0x01, 0xf0, 0xc3]);
+        let (esi, edi) = (reg(&uc, R::ESI), reg(&uc, R::EDI));
+        assert_eq!(run(&mut uc, "call 47fa88 0 0 0 0 100 edi=20 esi=3"), "EAX = 0x123");
+        assert_eq!((reg(&uc, R::ESI), reg(&uc, R::EDI)), (esi, edi));
     }
 
     #[test]

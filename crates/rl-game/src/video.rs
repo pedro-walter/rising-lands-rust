@@ -65,7 +65,8 @@ pub fn present(ctx: &mut Ctx, second: u8) {
         let idx = SHAKE_INDEX.get(ctx);
         shake = SHAKE_TABLE.get(ctx, idx as u32) as u32 % amount;
         SHAKE_INDEX.set(ctx, idx.wrapping_add(1));
-        if TICK_COUNTER.get(ctx) & 1 == 0 {
+        // The original tests only the low byte of the counter.
+        if ctx.rd8(TICK_COUNTER.addr) & 1 == 0 {
             SHAKE_AMOUNT.set(ctx, (amount as u8).wrapping_sub(1));
         }
     }
