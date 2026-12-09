@@ -531,6 +531,10 @@ pub fn draw_building_info(ctx: &mut Ctx, id: u16) {
             ctx.call_residue(4, 0x401132);
             crate::text::draw_text_centred(ctx, sx, sy, x1, y1, INFO_TITLE, 1, 1, 1);
         };
+        // As in [`crate::hud::info`]: the upper words of the sprite size the text calls read
+        // before they are set (the original's centred call left them there).
+        ctx.wr16(buf.wrapping_sub(0x2a), 0);
+        ctx.wr16(buf.wrapping_sub(0x1e), 0);
         // The text calls go one return address below the frame, as in the original.
         let draw = |ctx: &mut Ctx, x: u32, y: u16, s: u32| {
             crate::text::draw_text(ctx, x, y, s, 0);
