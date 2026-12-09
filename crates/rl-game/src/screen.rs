@@ -371,7 +371,7 @@ fn research_screen(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32, esi: u32, edi: u
     map::set_record_field(ctx, r);
     let owner = LIST_OWNER.get(ctx);
     let area = research::area(ctx, owner) as u32;
-    let t = ANIM_TICK.get(ctx) as u16;
+    let t = ctx.rd16(ANIM_TICK.addr);
     let (mut ebx, mut ecx, mut edx) = (ebx, ecx, edx);
     let sprite = match area {
         0 => Some((0x18d, 0x1e4, (t & 0xf) + 1)),
