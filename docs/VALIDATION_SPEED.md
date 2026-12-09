@@ -50,7 +50,8 @@ Inside one run (`m01-5min`, 6000 frames, alone on a core):
   240 s: the walk alone is worth tens of seconds per long scenario.
 * **ESP trace in `none` mode** adds a non-stopping hook per port, so every traced call walks all
   ~560 hooks: 5.3x slower. In `all` mode it costs 3%. Only turn it on for the ESP check.
-* **State hashing** (`RL_HASHES`, FNV-1a over every hashed range each frame) is ~18% of a run.
+* **State hashing** (`RL_HASHES`, FNV-1a over every hashed range each frame) is ~18% of a run
+  (since cut, step 3 of round 2; the screen hash adds <1%).
 
 ## What changed (branch `speed/validation`)
 
@@ -168,6 +169,13 @@ replaying a recording cut at 25-95% of its frames (`end N` in a copy of the `.re
 Per-scenario `replay --native all`, 8 at once, before and after: `m01-5min` 146 s / `m01-build` 63 s,
 `m01-thief` 99 / 63, `m03-research` 64 / 60, `m04-diplomacy` 26 / 23; total frames per pass 60 300
 to 52 200.
+
+## Screen hash (P2-06d)
+
+Each frame now also hashes the primary surface (800x600 bytes) and its palette's colours
+(`lockstep::screen_hash`, `hash_range` in place). `m01-build` `none` alone, old against new binary:
+41.8 against 42.0 s over 2700 frames, ~0.06 ms a frame (<1%). `validate all`: 395 s before, 381 s
+after (noise; same results).
 
 ## Next, by gain / effort
 

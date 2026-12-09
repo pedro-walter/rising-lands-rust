@@ -95,10 +95,17 @@ To hand out a tagged row, clear its `batch` column and run `python3 -I tools/pla
   verified, after `occupied_centre` leaves its locals as stack residue. Fixtures and replays reach
   only kinds 1-4: the turrets (0xa, 0xb) and kinds 5-8, 0xc, 0x11-0x14 are checked by reading only.
 * P3-G01: giant `0x407dd3` ported as `buildings::tile_sprites::draw` (verified: difftest 8192/8192 and
-  249835/249835 on denser fixtures, all 25 replays identical, ESP trace clean). Replays do not hash the
-  screen, so only fixtures check its pixels; they reach every picture finished with a unit, not the shake,
+  249835/249835 on denser fixtures, all 25 replays identical, ESP trace clean). Replays did not hash the
+  screen then (they do since P2-06d), so only fixtures checked its pixels; they reach every picture finished with a unit, not the shake,
   marker tiles or most build phases (9509 of 30408 bytes run in replays). `0x416864`
   `draw_map_objects` now passes (64/64) and is verified; `draw_frame` now reads `anim_tick` as a word,
   as the original does (63/64).
 * P3-COVER: scenarios `m01-kinds` and `m01-work` (2600 frames each) raise replay coverage of G02 776 -> 6247, G01 9509 -> 14805, G04 3619 -> 4375, G05 3218 -> 3276 bytes; 13 `ported` rows verified. Their fixtures (`capture --out`) found four bugs, fixed: `step_level` 0x420d3a and `kind_step` kind 0xc read fields the original skips, `frame_effect` 0x425100 read its stack words eagerly, `free_tile_or_base`/`free_tile` 0x41d570/0x41d74f read the stale word at the wrong stack offset (it lands in the upper half of the returned tile). `validate all`: 27 scenarios identical, the 3 expected difftest failures, 375 s (was 346 s).
 * P3-COVER2: 198 `ported` rows verified (86 the replays already ran: the earlier pass misparsed the CSV's quoted names; 97 by new scenario `m01-lists`, 15 by `m01-free`). Fixtures found 18 port errors, fixed: the list scans 0x4721f9-0x474169 (eager list reads, AL-only returns, flags), cast 0x473510 section 2 effect tile, eager reads in tile_sprite, train_step, take_marker_share, target_in_range, find_free_tile (stack argument), corner_tile, present (tick byte), send_group_unit's frame 4 bytes low, faces_target flags. `validate all`: 29 scenarios identical, the 3 expected difftest failures, 394 s (was 375 s).
+* P2-06d: lockstep screen hash. Each `.hashes` line is now `<state> <screen>`; the screen hash covers the
+  primary surface's pixels and its palette's colours (not the entries' flags byte: `set_palette` 0x43ee31
+  leaves it as stack residue, which differs with ports on). `RL_EXPECT_HASHES` and `replay` say which hash
+  diverged; `replay --compare` writes both screens as PPM under `local/replay/NAME/`. All scenarios
+  re-recorded: state columns equal the old hashes, `.rec` unchanged. No drawing-port bug found (all 29
+  replays identical with ports on; a deliberately broken `present` is caught at frame 1). Cost <1% a run;
+  `validate all` 381 s (was 395 s), the 3 expected difftest failures.

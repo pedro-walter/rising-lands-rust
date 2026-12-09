@@ -1,8 +1,8 @@
 //! `rl-tool record`, `replay` and `coverage` (P2-06, `rl_hybrid::lockstep`, `scenarios/README.md`).
 //!
 //! A scenario is `scenarios/<name>.script` (launch flags, length and the scripted input), the
-//! recording made from it (`<name>.rec`: input events by frame, no game data) and the state hash
-//! of every frame (`<name>.hashes`). Each run uses a fresh user directory under the work
+//! recording made from it (`<name>.rec`: input events by frame, no game data) and the state and
+//! screen hashes of every frame (`<name>.hashes`, `<state> <screen>` per line). Each run uses a fresh user directory under the work
 //! directory (`local/replay` by default), so saved games and options of the player never leak in.
 
 use crate::Res;
@@ -104,7 +104,17 @@ impl Run {
         std::fs::create_dir_all(&self.user)?;
         let mut c = Command::new(game_bin()?);
         c.args(&self.args).env("RL_HEADLESS", "1").env("RL_USERDIR", &self.user);
-        for k in ["RL_SCRIPT", "RL_RECORD", "RL_REPLAY", "RL_HASHES", "RL_STATE_DUMP", "RL_COVERAGE", "RL_CAPTURE"] {
+        for k in [
+            "RL_SCRIPT",
+            "RL_RECORD",
+            "RL_REPLAY",
+            "RL_HASHES",
+            "RL_EXPECT_HASHES",
+            "RL_STATE_DUMP",
+            "RL_SCREEN_DUMP",
+            "RL_COVERAGE",
+            "RL_CAPTURE",
+        ] {
             c.env_remove(k);
         }
         for (k, v) in &self.env {
@@ -173,18 +183,41 @@ pub(crate) fn scenario_cost(o: &Opts, name: &str) -> u64 {
     std::fs::metadata(o.scenarios.join(format!("{name}.hashes"))).map_or(0, |m| m.len())
 }
 
-pub(crate) fn read_hashes(p: &Path) -> Res<Vec<u64>> {
+/// One line of a hashes file: the state hash and the screen hash (`rl_hybrid::lockstep::FrameHash`).
+pub type Frame = (u64, u64);
+
+pub(crate) fn read_hashes(p: &Path) -> Res<Vec<Frame>> {
     let t = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
     t.lines()
         .filter(|l| !l.trim().is_empty())
-        .map(|l| u64::from_str_radix(l.trim(), 16).map_err(|_| format!("{}: bad hash `{l}`", p.display()).into()))
+        .map(|l| {
+            let w: Vec<Option<u64>> = l.split_whitespace().map(|w| u64::from_str_radix(w, 16).ok()).collect();
+            match w[..] {
+                [Some(a), Some(b)] => Ok((a, b)),
+                _ => Err(format!("{}: bad hash line `{l}` (want `<state> <screen>`)", p.display()).into()),
+            }
+        })
         .collect()
 }
 
 /// The first frame (1-based) whose hashes differ, or where one list ends early.
-pub fn first_divergence(a: &[u64], b: &[u64]) -> Option<u64> {
+pub fn first_divergence<T: PartialEq>(a: &[T], b: &[T]) -> Option<u64> {
     let i = a.iter().zip(b).position(|(x, y)| x != y).or((a.len() != b.len()).then(|| a.len().min(b.len())))?;
     Some(i as u64 + 1)
+}
+
+/// What differs at frame `f` (1-based): `state`, `screen`, `state and screen`, or `length` when
+/// one run ended earlier.
+pub fn what_differs(a: &[Frame], b: &[Frame], f: u64) -> &'static str {
+    match (a.get(f as usize - 1), b.get(f as usize - 1)) {
+        (Some(x), Some(y)) => match (x.0 != y.0, x.1 != y.1) {
+            (true, true) => "state and screen",
+            (true, false) => "state",
+            (false, true) => "screen",
+            (false, false) => "nothing",
+        },
+        _ => "length",
+    }
 }
 
 /// `rl-tool record NAME...`: plays `scenarios/NAME.script` with every port off and writes
@@ -220,12 +253,13 @@ pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
 
 /// Prints how run `tag` of scenario `n` (hashes `got`) compares with `n.hashes`; returns
 /// whether it matched (or there was nothing to compare).
-pub(crate) fn check_run(o: &Opts, n: &str, tag: &str, native: &str, got: &[u64]) -> bool {
+pub(crate) fn check_run(o: &Opts, n: &str, tag: &str, native: &str, got: &[Frame]) -> bool {
     match read_hashes(&o.scenarios.join(format!("{n}.hashes"))).ok() {
         Some(w) => match first_divergence(&w, got) {
             None => println!("{n} [{tag}, native {native}]: {} frames identical to {n}.hashes", got.len()),
             Some(f) => {
-                println!("{n} [{tag}, native {native}]: DIVERGES from {n}.hashes at frame {f}");
+                let what = what_differs(&w, got, f);
+                println!("{n} [{tag}, native {native}]: DIVERGES from {n}.hashes at frame {f} ({what})");
                 return false;
             }
         },
@@ -242,7 +276,7 @@ pub(crate) fn replay_run(
     native: &str,
     tag: &str,
     extra: &[(String, String)],
-) -> Res<Vec<u64>> {
+) -> Res<Vec<Frame>> {
     let dir = o.work.join(name);
     let hashes = dir.join(format!("{tag}.hashes"));
     let mut env = vec![
@@ -359,6 +393,40 @@ fn read_dump(p: &Path) -> Res<Vec<(u32, Vec<u8>)>> {
     Ok(v)
 }
 
+/// A binary PPM (P6, as `RL_SCREEN_DUMP` writes it): width, height, RGB bytes.
+fn parse_ppm(d: &[u8]) -> Option<(u32, u32, &[u8])> {
+    let mut rest = d.strip_prefix(b"P6\n")?;
+    let mut field = || {
+        let end = rest.iter().position(|c| c.is_ascii_whitespace())?;
+        let v: u32 = std::str::from_utf8(&rest[..end]).ok()?.parse().ok()?;
+        rest = &rest[end + 1..];
+        Some(v)
+    };
+    let (w, h, max) = (field()?, field()?, field()?);
+    (max == 255 && rest.len() == (w * h * 3) as usize).then_some((w, h, rest))
+}
+
+/// How two screens differ: the number of differing pixels and their bounding box.
+pub fn diff_ppm(a: &[u8], b: &[u8]) -> String {
+    let (Some((w, h, x)), Some((w2, h2, y))) = (parse_ppm(a), parse_ppm(b)) else { return "unreadable image".into() };
+    if (w, h) != (w2, h2) {
+        return format!("sizes differ ({w}x{h} -> {w2}x{h2})");
+    }
+    let (mut n, mut lo, mut hi) = (0u64, (u32::MAX, u32::MAX), (0u32, 0u32));
+    for (i, (p, q)) in x.chunks(3).zip(y.chunks(3)).enumerate() {
+        if p != q {
+            let (px, py) = (i as u32 % w, i as u32 / w);
+            n += 1;
+            lo = (lo.0.min(px), lo.1.min(py));
+            hi = (hi.0.max(px), hi.1.max(py));
+        }
+    }
+    if n == 0 {
+        return "same pixels (palette entries differ only where no pixel uses them)".into();
+    }
+    format!("{n} pixels differ in ({},{})-({},{})", lo.0, lo.1, hi.0, hi.1)
+}
+
 /// The ports `native` turns on, by address.
 fn selected_ports(native: &str) -> Res<Vec<u32>> {
     let sel = Selection::parse(native)?;
@@ -407,7 +475,7 @@ pub fn cmd_replay(o: &Opts, a: &ReplayArgs, globals: &[Global]) -> Res<bool> {
         // Original against the selection.
         let pair = [("none".to_string(), "orig"), (a.native.clone(), "native")];
         let got = par_map(&pair, o.jobs, |(sel, tag)| replay_run(o, n, &rec, sel, tag, &[]).map_err(|e| e.to_string()));
-        let [orig, nat]: [Vec<u64>; 2] = got
+        let [orig, nat]: [Vec<Frame>; 2] = got
             .into_iter()
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("{n}: {e}"))?
@@ -418,21 +486,34 @@ pub fn cmd_replay(o: &Opts, a: &ReplayArgs, globals: &[Global]) -> Res<bool> {
             continue;
         };
         ok = false;
-        println!("{n}: native `{}` DIVERGES at frame {f} (of {})", a.native, orig.len());
+        let what = what_differs(&orig, &nat, f);
+        println!("{n}: native `{}` DIVERGES at frame {f} (of {}): {what}", a.native, orig.len());
         if f as usize <= orig.len().min(nat.len()) {
+            // Both runs again, writing the state and the screen at the end of frame f.
             let dumps: Vec<_> = pair
                 .iter()
                 .map(|(sel, tag)| {
-                    let p = o.work.join(n).join(format!("{tag}-frame{f}.dump"));
-                    (sel.clone(), tag.to_string(), p)
+                    let p = o.work.join(n).join(format!("{tag}-frame{f}"));
+                    (sel.clone(), tag.to_string(), p.with_extension("dump"), p.with_extension("ppm"))
                 })
                 .collect();
-            let res = par_map(&dumps, o.jobs, |(sel, tag, p)| {
-                let extra = [("RL_STATE_DUMP".to_string(), format!("{f}:{}", p.display()))];
+            let res = par_map(&dumps, o.jobs, |(sel, tag, dump, ppm)| {
+                let _ = std::fs::remove_file(ppm);
+                let extra = [
+                    ("RL_STATE_DUMP".to_string(), format!("{f}:{}", dump.display())),
+                    ("RL_SCREEN_DUMP".to_string(), format!("{f}:{}", ppm.display())),
+                ];
                 replay_run(o, n, &rec, sel, &format!("{tag}-dump"), &extra).map_err(|e| e.to_string())
             });
             for r in res {
                 r.map_err(|e| format!("{n}: {e}"))?;
+            }
+            if what.contains("screen") {
+                let (pa, pb) = (&dumps[0].3, &dumps[1].3);
+                match (std::fs::read(pa), std::fs::read(pb)) {
+                    (Ok(x), Ok(y)) => println!("  screen: {}; {} -> {}", diff_ppm(&x, &y), pa.display(), pb.display()),
+                    _ => println!("  screen: no image (no primary surface in one run)"),
+                }
             }
             let (da, db) = (read_dump(&dumps[0].2)?, read_dump(&dumps[1].2)?);
             let diffs = diff_dumps(&da, &db);
@@ -710,12 +791,35 @@ mod tests {
     }
 
     #[test]
+    fn screens_diff_by_pixel() {
+        let img = |px: &[u8]| [b"P6\n2 2\n255\n".as_slice(), px].concat();
+        let a = img(&[0; 12]);
+        let mut px = [0u8; 12];
+        assert_eq!(diff_ppm(&a, &a), "same pixels (palette entries differ only where no pixel uses them)");
+        px[3] = 1;
+        px[11] = 1;
+        assert_eq!(diff_ppm(&a, &img(&px)), "2 pixels differ in (1,0)-(1,1)");
+        assert_eq!(diff_ppm(&a, b"P6\n1 1\n255\nabc"), "sizes differ (2x2 -> 1x1)");
+        for bad in [&b"P5\n1 1\n255\nabc"[..], b"P6\n1 1\n255\nab", b"P6\n1 1\n15\nabc", b"P6\nx 1\n255\n"] {
+            assert_eq!(diff_ppm(&a, bad), "unreadable image");
+        }
+    }
+
+    #[test]
     fn hashes_and_dumps_are_read() {
         let d = tmp("read");
-        std::fs::write(d.join("ok.hashes"), "1f\n\n  ABCDEF0123456789 \n").unwrap();
-        assert_eq!(read_hashes(&d.join("ok.hashes")).unwrap(), [0x1f, 0xabcd_ef01_2345_6789]);
-        std::fs::write(d.join("bad.hashes"), "zz\n").unwrap();
-        assert!(read_hashes(&d.join("bad.hashes")).unwrap_err().to_string().contains("bad hash"));
+        std::fs::write(d.join("ok.hashes"), "1f 0\n\n  ABCDEF0123456789  2 \n").unwrap();
+        assert_eq!(read_hashes(&d.join("ok.hashes")).unwrap(), [(0x1f, 0), (0xabcd_ef01_2345_6789, 2)]);
+        for bad in ["zz 1\n", "1f\n", "1 2 3\n"] {
+            std::fs::write(d.join("bad.hashes"), bad).unwrap();
+            assert!(read_hashes(&d.join("bad.hashes")).unwrap_err().to_string().contains("bad hash"), "{bad}");
+        }
+        let (a, b) = ([(1, 1), (2, 2)], [(1, 1), (2, 3)]);
+        assert_eq!((first_divergence(&a, &b), what_differs(&a, &b, 2)), (Some(2), "screen"));
+        assert_eq!(what_differs(&a, &[(1, 1), (3, 3)], 2), "state and screen");
+        assert_eq!(what_differs(&a, &[(1, 1), (3, 2)], 2), "state");
+        assert_eq!(what_differs(&a, &a, 2), "nothing");
+        assert_eq!(what_differs(&a, &a[..1], 2), "length");
         assert!(read_hashes(&d.join("none")).is_err());
 
         let mut dump = b"RLSD1".to_vec();
@@ -752,7 +856,7 @@ mod tests {
         let f = parse_functions("h\n0x1,game,x\n0x2,game,4\n0x3,crt,4\nzz,game,4\n");
         assert!(f.is_empty() || f.iter().all(|x| x.addr != 3));
         assert_eq!(parse_blocks("h\n0x1,2,3\n0x1,x,3\nzz,1,1\n0x2,4\n"), [(1, 2, 3)]);
-        assert_eq!(first_divergence(&[], &[]), None);
+        assert_eq!(first_divergence::<Frame>(&[], &[]), None);
         assert_eq!(first_divergence(&[1], &[]), Some(1));
         assert!(Script::parse("ticks 5\nargs a b\n").unwrap().args == ["a", "b"]);
     }
@@ -777,16 +881,17 @@ mod tests {
         std::fs::write(
             &bin,
             "#!/bin/sh\n\
-             if [ \"$RL_NATIVE\" = none ]; then h='1\n2\n3\n'; else\n\
-               case \"$RL_NATIVE\" in *4704dc*) h='1\n9\n3\n';; *) h='1\n2\n3\n';; esac\n\
+             if [ \"$RL_NATIVE\" = none ]; then h='1 a\n2 a\n3 a\n'; else\n\
+               case \"$RL_NATIVE\" in *4704dc*) h='1 a\n9 a\n3 a\n';; *45abb1*) h='1 a\n2 b\n3 a\n';; *) h='1 a\n2 a\n3 a\n';; esac\n\
              fi\n\
+             if [ \"$RL_NATIVE\" = none ]; then b='\\000'; else b='\\001'; fi\n\
              [ -n \"$RL_HASHES\" ] && printf \"$h\" > \"$RL_HASHES\"\n\
              [ -n \"$RL_RECORD\" ] && printf rec > \"$RL_RECORD\"\n\
              if [ -n \"$RL_STATE_DUMP\" ]; then\n\
-               if [ \"$RL_NATIVE\" = none ]; then b='\\000'; else b='\\001'; fi\n\
                printf 'RLSD1\\140\\161\\111\\000\\004\\000\\000\\000' > \"${RL_STATE_DUMP#*:}\"\n\
                printf \"$b\\000\\000\\000\" >> \"${RL_STATE_DUMP#*:}\"\n\
              fi\n\
+             [ -n \"$RL_SCREEN_DUMP\" ] && printf \"P6\\n2 1\\n255\\n\\000\\000\\000$b\\000\\000\" > \"${RL_SCREEN_DUMP#*:}\"\n\
              [ -n \"$RL_COVERAGE\" ] && printf 'block,size,count\\n0x401000,6,3\\n' > \"$RL_COVERAGE\"\n\
              if [ -n \"$RL_CAPTURE\" ]; then\n\
                for t in $(cat \"${RL_CAPTURE#@}\"); do mkdir -p \"$RL_CAPTURE_DIR/$t\"; printf x > \"$RL_CAPTURE_DIR/$t/0.bin\"; printf y > \"$RL_CAPTURE_DIR/$t/1.bin\"; done\n\
@@ -805,7 +910,7 @@ mod tests {
         std::fs::write(sc.join("s1.script"), "ticks 3\n").unwrap();
         let o = Opts { scenarios: sc.clone(), work: d.join("work"), jobs: 2 };
         cmd_record(&o, &[]).unwrap();
-        assert_eq!(read_hashes(&sc.join("s1.hashes")).unwrap(), [1, 2, 3]);
+        assert_eq!(read_hashes(&sc.join("s1.hashes")).unwrap(), [(1, 0xa), (2, 0xa), (3, 0xa)]);
         // Capture: sharded and unsharded, cached on the second run, forced on the third.
         let inv = d.join("inv.csv");
         std::fs::write(&inv, "addr,region\n0x401000,game\n0x401100,game\n0x402000,crt\n").unwrap();
@@ -829,9 +934,9 @@ mod tests {
         crate::difftest::cmd_capture(&cap(Some(2), true, vec![0x401000, 0x401100, 0x403000], "s1")).unwrap();
         assert!(d.join("fixtures/0x401100/0.bin").exists());
         assert!(crate::difftest::cmd_capture(&cap(None, false, vec![], "nope")).is_err());
-        std::fs::write(sc.join("s1.hashes"), "1\n5\n3\n").unwrap();
+        std::fs::write(sc.join("s1.hashes"), "1 a\n5 a\n3 a\n").unwrap();
         crate::difftest::cmd_capture(&cap(Some(1), true, vec![0x401000], "s1")).unwrap();
-        std::fs::write(sc.join("s1.hashes"), "1\n2\n3\n").unwrap();
+        std::fs::write(sc.join("s1.hashes"), "1 a\n2 a\n3 a\n").unwrap();
         std::fs::write(sc.join("bad.script"), "nothing\n").unwrap();
         assert!(cmd_record(&o, &["bad".into()]).is_err());
         std::fs::remove_file(sc.join("bad.script")).unwrap();
@@ -847,6 +952,7 @@ mod tests {
         };
         assert!(cmd_replay(&o, &args("none", false, false, true), &globals).unwrap());
         assert!(!cmd_replay(&o, &args("0x4704dc", false, false, false), &globals).unwrap());
+        assert!(!cmd_replay(&o, &args("0x45abb1", false, false, false), &globals).unwrap(), "screen only");
         // The three checks at once: an empty fixture directory passes, a changed hash fails.
         let v = |run_difftest: bool, ports: &[&str]| crate::validate::ValidateArgs {
             opts: o.clone(),
@@ -866,7 +972,7 @@ mod tests {
         };
         assert!(crate::validate::cmd_validate(&v(true, &[])).unwrap());
         assert!(o.work.join("s1/user-none-run1").is_dir() && o.work.join("s1/user-all").is_dir());
-        std::fs::write(sc.join("s1.hashes"), "1\n5\n3\n").unwrap();
+        std::fs::write(sc.join("s1.hashes"), "1 a\n5 a\n3 a\n").unwrap();
         assert!(!crate::validate::cmd_validate(&v(false, &[])).unwrap());
         // --ports: only scenarios whose coverage holds a port; none without coverage is skipped.
         assert_eq!(crate::validate::reaches(&o, "s1", &[0x4704dc]), None);
@@ -877,7 +983,7 @@ mod tests {
         std::fs::write(o.work.join("s1/coverage.csv"), "block,size,count\n0x4704d0,16,3\n").unwrap();
         assert!(!crate::validate::cmd_validate(&v(false, &["0x4704dc"])).unwrap(), "reached: diverges");
         assert!(crate::validate::cmd_validate(&v(true, &["0x4704dc"])).is_ok_and(|ok| !ok), "no fixtures");
-        std::fs::write(sc.join("s1.hashes"), "1\n2\n3\n").unwrap();
+        std::fs::write(sc.join("s1.hashes"), "1 a\n2 a\n3 a\n").unwrap();
         assert!(crate::validate::cmd_validate(&v(false, &["0x4704dc"])).unwrap());
         assert!(crate::validate::cmd_validate(&v(false, &["nope"])).is_err());
         std::fs::remove_file(sc.join("s1.hashes")).unwrap();
@@ -885,6 +991,10 @@ mod tests {
         assert!(cmd_replay(&o, &args("0x46c11a", true, false, false), &globals).unwrap());
         assert!(!cmd_replay(&o, &args("0x4704dc,0x46c11a", true, true, false), &globals).unwrap());
         assert!(!cmd_replay(&o, &args("0x46c11a,0x4704dc", true, true, false), &globals).unwrap());
+        // A screen divergence writes both frames as images.
+        assert!(!cmd_replay(&o, &args("0x45abb1,0x46c11a", true, true, false), &globals).unwrap());
+        let ppm = |t: &str| std::fs::read(o.work.join(format!("s1/{t}-frame2.ppm"))).unwrap();
+        assert_eq!(diff_ppm(&ppm("orig"), &ppm("native")), "1 pixels differ in (1,0)-(1,0)");
 
         let funcs = d.join("functions.csv");
         std::fs::write(&funcs, "h\n0x401000,game,16,1,0,0,,,,todo,,f1,,\n0x401100,game,32,1,0,0,,,,todo,,f2,,\n")

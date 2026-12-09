@@ -347,3 +347,10 @@ counts, equal to the entry-block executions of `RL_COVERAGE` where the entry sta
   multiply-rotate lanes, folded together; the image and the heap are host-allocated
   (`machine::HostRam`), so the hash reads them in place. `RL_HASH=image` drops the heap. Hashing
   adds about 10% to a headless run (it was ~25% with FNV-1a and a copy of every range).
+* **Screen hash** (P2-06d). The state hash never sees the surfaces, so each frame also gets a screen
+  hash: `hash_range` over the primary surface's 8-bit pixels (keyed by its size) and the red, green
+  and blue bytes of its palette's 256 entries, read in place; a fixed value before the primary
+  exists. The entries' flags byte is left out: `set_palette` (`0x43ee31`) leaves it as stack residue,
+  which differs with ports on, and it is not drawn. `.hashes` lines are
+  `<state> <screen>`; `RL_EXPECT_HASHES` stops on either and says which; `RL_SCREEN_DUMP=frame:file`
+  writes the screen as a PPM (`replay --compare` uses it).

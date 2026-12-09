@@ -26,11 +26,13 @@ usage:
                                          replay fixtures through the ported functions (default:
                                          every port) and report differences
   rl-tool record [NAME...|all]           play scenarios/NAME.script headless with every port off,
-                                         write NAME.rec (input) and NAME.hashes (state per frame)
+                                         write NAME.rec (input) and NAME.hashes (state and
+                                         screen hash per frame)
   rl-tool replay [--native SEL] [--compare] [--bisect] [--twice] [NAME...|all]
                                          replay recordings (RL_NATIVE selection SEL, default all)
                                          against NAME.hashes; --compare: original against SEL,
-                                         first divergent frame and changed bytes; --bisect: halve
+                                         first divergent frame, changed bytes and, if the screen
+                                         differs, both frames as PPM images; --bisect: halve
                                          the ports to find the one that diverges
   rl-tool validate [--dir DIR] [--clobber-ok REG,...] [-v] [--no-difftest] [--no-replay]
                   [--no-twice] [--esp-trace] [--ports ADDR|NAME,...] [NAME...|all]

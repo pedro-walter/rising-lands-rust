@@ -6,15 +6,18 @@ Each scenario is three files, none of which holds game data:
   `rl-platform` syntax (`<tick>t:<action>`, one per line; `dbg:` lines run debug console commands).
 * `NAME.rec`: the recording made from it (`RL_RECORD`): input events keyed by guest frame and step, the
   RNG seed at start, and the size and FNV hash of each file the game opened (to spot another install).
-* `NAME.hashes`: one state hash per guest frame (`.data`/`.bss` plus the live guest heap blocks except
-  surfaces and sound buffers; `rl_hybrid::lockstep`).
+* `NAME.hashes`: one line per guest frame, `<state hash> <screen hash>` in hex (`rl_hybrid::lockstep`).
+  The state hash covers `.data`/`.bss` plus the live guest heap blocks except surfaces and sound
+  buffers; the screen hash the primary surface's pixels and its palette's colours, so drawing ports are
+  checked too. A replay that diverges says which of the two differs.
 
 ```
 cargo build --release -p rising-lands -p rl-tool
 target/release/rl-tool record NAME          # (re)make NAME.rec and NAME.hashes, every port off
 target/release/rl-tool replay all           # every port on, against the hashes
 target/release/rl-tool replay --native none --twice all
-target/release/rl-tool replay --compare NAME   # original vs ports: first divergent frame, changed bytes
+target/release/rl-tool replay --compare NAME   # original vs ports: first divergent frame, changed bytes,
+                                               # both screens as local/replay/NAME/{orig,native}-frameF.ppm
 target/release/rl-tool replay --bisect NAME    # ... and the port that causes it
 target/release/rl-tool coverage all         # emulated basic blocks per game function
 ```

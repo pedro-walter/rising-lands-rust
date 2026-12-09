@@ -1,5 +1,5 @@
 //! Lockstep replay (P2-06): a virtual clock, input recording and replay, and a hash of the game
-//! state at the end of every guest frame. `docs/HYBRID.md` §6 has the overview.
+//! state and of the screen at the end of every guest frame. `docs/HYBRID.md` §6 has the overview.
 //!
 //! * A **frame** is one pass of the game loop: it ends when the guest polls an empty message
 //!   queue (`PeekMessageA`, see `win32.rs`). A **step** is one [`crate::machine::Machine::step`]
@@ -11,18 +11,25 @@
 //! * `RL_RECORD=file` writes the input events (window messages, key and cursor state, game speed,
 //!   edge-scroll switch, debug console commands), the RNG seed at start and the size and hash of
 //!   every file the game opens. `RL_REPLAY=file` feeds such a file back and ends the run at its
-//!   last frame. `RL_HASHES=file` writes one state hash per frame (`RL_EXPECT_HASHES=file` ends
-//!   the run after the first frame whose hash differs from that file's); `RL_STATE_DUMP=frame:file[,..]`
-//!   writes the hashed bytes at the end of those frames (local data: never commit it).
-//! * The hash covers the writable sections of the image (`.data`, `.bss`) and every live guest heap
-//!   block except DirectDraw surfaces and DirectSound buffers (host-owned, and large). The stack
-//!   is left out: native ports may leave different residue below ESP (`docs/HYBRID.md` §3).
-//!   `RL_HASH=image` hashes the image sections only.
+//!   last frame. `RL_HASHES=file` writes one line per frame, `<state hash> <screen hash>` in hex
+//!   ([`FrameHash`]); `RL_EXPECT_HASHES=file` ends the run after the first frame where either
+//!   differs from that file's (the warning says which). `RL_STATE_DUMP=frame:file[,..]` writes the
+//!   hashed state bytes at the end of those frames, `RL_SCREEN_DUMP=frame:file[,..]` the screen as
+//!   a PPM image (local data: never commit either).
+//! * The **state hash** covers the writable sections of the image (`.data`, `.bss`) and every live
+//!   guest heap block except DirectDraw surfaces and DirectSound buffers (host-owned, and large).
+//!   The stack is left out: native ports may leave different residue below ESP (`docs/HYBRID.md`
+//!   §3). `RL_HASH=image` hashes the image sections only.
+//! * The **screen hash** ([`screen_hash`]) covers the primary surface's size and 8-bit pixels and
+//!   the colours of the palette attached to it (a palette change alters the picture with no pixel
+//!   change); a fixed value while there is no primary surface. Of each 4-byte palette entry only
+//!   the red, green and blue bytes count: the game's `set_palette` (`0x43ee31`) leaves the flags
+//!   byte as stack residue, which native ports may leave differently, and it is not drawn. Drawing ports are checked
+//!   by it; the state hash never sees the surfaces.
 
 use crate::com::Obj;
 use crate::machine::{Msg, Uc, rd32};
 use std::collections::VecDeque;
-use std::fmt::Write as _;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
@@ -147,31 +154,38 @@ pub struct Config {
     /// `RL_EXPECT_HASHES`: the run stops after the first frame whose hash differs from this file's.
     pub expect: Option<PathBuf>,
     pub dumps: Vec<(u64, PathBuf)>,
+    /// `RL_SCREEN_DUMP`: the screen as a PPM image at the end of these frames.
+    pub screen_dumps: Vec<(u64, PathBuf)>,
     pub heap: bool,
     pub fps: f64,
 }
 
+/// `frame:file[,frame:file..]` of `RL_STATE_DUMP` and `RL_SCREEN_DUMP`.
+fn parse_dumps(var: &str, spec: &str) -> Result<Vec<(u64, PathBuf)>, String> {
+    spec.split(',')
+        .map(|d| {
+            let (f, p) = d.split_once(':').ok_or_else(|| format!("{var}: `{d}` is not frame:file"))?;
+            Ok((f.parse().map_err(|_| format!("{var}: bad frame `{f}`"))?, PathBuf::from(p)))
+        })
+        .collect()
+}
+
 impl Config {
-    /// `None` unless one of `RL_RECORD`, `RL_REPLAY`, `RL_HASHES`, `RL_STATE_DUMP` or
-    /// `RL_LOCKSTEP` is set.
+    /// `None` unless one of `RL_RECORD`, `RL_REPLAY`, `RL_HASHES`, `RL_STATE_DUMP`,
+    /// `RL_SCREEN_DUMP` or `RL_LOCKSTEP` is set.
     pub fn from_env() -> Result<Option<Config>, String> {
         let p = |k: &str| std::env::var_os(k).map(PathBuf::from);
-        let dumps = match std::env::var("RL_STATE_DUMP") {
-            Ok(spec) => spec
-                .split(',')
-                .map(|d| {
-                    let (f, p) = d.split_once(':').ok_or_else(|| format!("RL_STATE_DUMP: `{d}` is not frame:file"))?;
-                    Ok((f.parse().map_err(|_| format!("RL_STATE_DUMP: bad frame `{f}`"))?, PathBuf::from(p)))
-                })
-                .collect::<Result<Vec<_>, String>>()?,
-            Err(_) => Vec::new(),
+        let dumps = |var: &str| match std::env::var(var) {
+            Ok(spec) => parse_dumps(var, &spec),
+            Err(_) => Ok(Vec::new()),
         };
         let c = Config {
             record: p("RL_RECORD"),
             replay: p("RL_REPLAY"),
             hashes: p("RL_HASHES"),
             expect: p("RL_EXPECT_HASHES"),
-            dumps,
+            dumps: dumps("RL_STATE_DUMP")?,
+            screen_dumps: dumps("RL_SCREEN_DUMP")?,
             heap: std::env::var("RL_HASH").map_or(true, |v| v != "image"),
             fps: std::env::var("RL_FPS").ok().and_then(|v| v.parse().ok()).filter(|f: &f64| *f > 0.0).unwrap_or(30.0),
         };
@@ -179,6 +193,7 @@ impl Config {
             || c.replay.is_some()
             || c.hashes.is_some()
             || !c.dumps.is_empty()
+            || !c.screen_dumps.is_empty()
             || std::env::var_os("RL_LOCKSTEP").is_some();
         Ok(on.then_some(c))
     }
@@ -215,8 +230,9 @@ pub struct Lockstep {
     pub finished: bool,
     hashes: Option<BufWriter<std::fs::File>>,
     /// Hashes to stop at the first divergence from (`Config::expect`).
-    expect: Option<Vec<u64>>,
+    expect: Option<Vec<FrameHash>>,
     dumps: Vec<(u64, PathBuf)>,
+    screen_dumps: Vec<(u64, PathBuf)>,
     heap: bool,
     /// Writable image sections: `[start, end)`.
     pub image: Vec<(u32, u32)>,
@@ -226,12 +242,49 @@ pub struct Lockstep {
     pub replay_skip_movies: Option<bool>,
 }
 
-/// A hashes file: one hex hash per line.
-fn read_expected(p: &Path) -> Result<Vec<u64>, String> {
+/// The hashes of one frame: one line of a hashes file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameHash {
+    /// Image sections and heap ([`state_hash`]).
+    pub state: u64,
+    /// Primary surface and its palette ([`screen_hash`]).
+    pub screen: u64,
+}
+
+impl FrameHash {
+    /// `<state> <screen>`, each 16 hex digits.
+    pub fn to_line(&self) -> String {
+        format!("{:016x} {:016x}", self.state, self.screen)
+    }
+
+    pub fn parse(line: &str) -> Option<FrameHash> {
+        let mut w = line.split_whitespace();
+        let mut hex = || w.next().and_then(|v| u64::from_str_radix(v, 16).ok());
+        let h = FrameHash { state: hex()?, screen: hex()? };
+        w.next().is_none().then_some(h)
+    }
+
+    /// What differs from `other`: `"state"`, `"screen"`, `"state and screen"`, or `None`.
+    pub fn differs(&self, other: &FrameHash) -> Option<&'static str> {
+        match (self.state != other.state, self.screen != other.screen) {
+            (true, true) => Some("state and screen"),
+            (true, false) => Some("state"),
+            (false, true) => Some("screen"),
+            (false, false) => None,
+        }
+    }
+}
+
+/// A hashes file: one [`FrameHash`] line per frame.
+fn read_expected(p: &Path) -> Result<Vec<FrameHash>, String> {
     let t = std::fs::read_to_string(p).map_err(|e| format!("RL_EXPECT_HASHES: {}: {e}", p.display()))?;
     t.lines()
         .filter(|l| !l.trim().is_empty())
-        .map(|l| u64::from_str_radix(l.trim(), 16).map_err(|_| format!("RL_EXPECT_HASHES: bad hash `{l}`")))
+        .map(|l| {
+            FrameHash::parse(l).ok_or_else(|| {
+                format!("RL_EXPECT_HASHES: bad line `{l}` (want `<state> <screen>` in hex; re-record an old file)")
+            })
+        })
         .collect()
 }
 
@@ -270,6 +323,7 @@ impl Lockstep {
             hashes: cfg.hashes.as_deref().map(create).transpose()?,
             expect: cfg.expect.as_deref().map(read_expected).transpose()?,
             dumps: cfg.dumps.clone(),
+            screen_dumps: cfg.screen_dumps.clone(),
             heap: cfg.heap,
             image,
             warnings: Vec::new(),
@@ -528,23 +582,78 @@ pub fn hash_range(h: u64, lo: u32, bytes: &[u8]) -> u64 {
     l.iter().fold(h, |h, &x| mix(h, x))
 }
 
+/// Calls `f` with the guest bytes `[lo, hi)`: in place if they are in host-allocated guest
+/// memory, else copied out into `buf`.
+fn with_bytes<R>(uc: &Uc, lo: u32, hi: u32, buf: &mut Vec<u8>, f: impl FnOnce(&[u8]) -> R) -> R {
+    match uc.get_data().ram.iter().find_map(|r| r.get(lo, hi)) {
+        Some(b) => f(b),
+        None => {
+            buf.resize((hi - lo) as usize, 0);
+            let _ = uc.mem_read(lo as u64, buf);
+            f(buf)
+        }
+    }
+}
+
 /// The state hash: [`hash_range`] over every range in order. Ranges in host-allocated guest
 /// memory are read in place; anything else is copied out.
 pub fn state_hash(uc: &Uc) -> u64 {
     let mut h = FNV_OFFSET;
     let mut buf = Vec::new();
-    let ram = &uc.get_data().ram;
     for (lo, hi) in hashed_ranges(uc) {
-        h = match ram.iter().find_map(|r| r.get(lo, hi)) {
-            Some(b) => hash_range(h, lo, b),
-            None => {
-                buf.resize((hi - lo) as usize, 0);
-                let _ = uc.mem_read(lo as u64, &mut buf);
-                hash_range(h, lo, &buf)
-            }
-        };
+        h = with_bytes(uc, lo, hi, &mut buf, |b| hash_range(h, lo, b));
     }
     h
+}
+
+/// The screen hash while there is no primary surface.
+pub const NO_SCREEN: u64 = 0x6e6f_2073_6372_6565;
+
+/// The primary surface: its size, pixel memory and palette entries (`None`: no palette attached).
+fn primary<'a>(uc: &'a Uc) -> Option<(u32, u32, u32, Option<&'a [u8; 1024]>)> {
+    let com = &uc.get_data().com;
+    let Some(Obj::Surface(s)) = com.objs.get(&com.primary?) else { return None };
+    let pal = match s.palette.and_then(|p| com.objs.get(&p)) {
+        Some(Obj::Palette(e)) => Some(e),
+        _ => None,
+    };
+    Some((s.w, s.h, s.mem, pal))
+}
+
+/// The screen hash: [`hash_range`] over the primary surface's pixels (keyed by its address and
+/// size) and then its palette's 256 colours (red, green, blue of each entry; the flags byte is
+/// stack residue, see the module doc), or a marker for no palette. The pixels are read in place.
+/// [`NO_SCREEN`] if there is no primary surface yet.
+pub fn screen_hash(uc: &Uc) -> u64 {
+    let Some((w, h, mem, pal)) = primary(uc) else { return NO_SCREEN };
+    let mut buf = Vec::new();
+    let x = mix(FNV_OFFSET, w as u64 | (h as u64) << 32);
+    let x = with_bytes(uc, mem, mem + w * h, &mut buf, |b| hash_range(x, mem, b));
+    match pal {
+        Some(e) => {
+            let mut rgb = [0u8; 768];
+            for (d, s) in rgb.as_chunks_mut::<3>().0.iter_mut().zip(e.as_chunks::<4>().0) {
+                d.copy_from_slice(&s[..3]);
+            }
+            hash_range(x, 0, &rgb)
+        }
+        None => mix(x, NO_SCREEN),
+    }
+}
+
+/// The primary surface as a binary PPM (P6) image, palette applied; `None` without one.
+pub fn screen_ppm(uc: &Uc) -> Option<Vec<u8>> {
+    let (w, h, mem, pal) = primary(uc)?;
+    let pal = pal.copied().unwrap_or([0; 1024]);
+    let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
+    let mut buf = Vec::new();
+    with_bytes(uc, mem, mem + w * h, &mut buf, |b| {
+        out.reserve(b.len() * 3);
+        for &i in b {
+            out.extend_from_slice(&pal[i as usize * 4..i as usize * 4 + 3]);
+        }
+    });
+    Some(out)
 }
 
 /// The hashed bytes as a dump: `RLSD1`, then `addr u32, len u32, bytes` per range.
@@ -587,31 +696,45 @@ pub fn end_frame(uc: &mut Uc) {
     ls.calls_this_frame = 0;
     ls.clock_us += ls.frame_us / uc.get_data().speed.max(0.01);
     let frame = ls.frame;
-    let want_dump: Vec<PathBuf> = ls.dumps.iter().filter(|d| d.0 == frame).map(|d| d.1.clone()).collect();
+    let due =
+        |d: &[(u64, PathBuf)]| -> Vec<PathBuf> { d.iter().filter(|d| d.0 == frame).map(|d| d.1.clone()).collect() };
+    let (state_dumps, screen_dumps) = (due(&ls.dumps), due(&ls.screen_dumps));
     let hashing = ls.hashes.is_some() || ls.expect.is_some();
     uc.get_data_mut().lockstep = Some(ls);
-    let h = hashing.then(|| state_hash(uc));
-    for p in want_dump {
-        let d = state_dump(uc);
-        if let Err(e) = create(&p).and_then(|mut w| w.write_all(&d).map_err(|e| e.to_string())) {
-            eprintln!("RL_STATE_DUMP: {}: {e}", p.display());
+    let h = hashing.then(|| FrameHash { state: state_hash(uc), screen: screen_hash(uc) });
+    let write = |var: &str, p: &Path, d: &[u8]| {
+        if let Err(e) = create(p).and_then(|mut w| w.write_all(d).map_err(|e| e.to_string())) {
+            eprintln!("{var}: {}: {e}", p.display());
+        }
+    };
+    for p in state_dumps {
+        write("RL_STATE_DUMP", &p, &state_dump(uc));
+    }
+    for p in screen_dumps {
+        match screen_ppm(uc) {
+            Some(d) => write("RL_SCREEN_DUMP", &p, &d),
+            None => eprintln!("RL_SCREEN_DUMP: frame {frame}: no primary surface yet"),
         }
     }
     let ls = uc.get_data_mut().lockstep.as_mut().unwrap();
     if let (Some(w), Some(h)) = (&mut ls.hashes, h) {
-        let mut line = String::new();
-        let _ = writeln!(line, "{h:016x}");
+        let mut line = h.to_line();
+        line.push('\n');
         let _ = w.write_all(line.as_bytes());
     }
     if ls.end.is_some_and(|e| frame >= e) {
         ls.finished = true;
     }
-    if let (Some(want), Some(h)) = (&ls.expect, h)
-        && want.get(frame as usize - 1) != Some(&h)
-    {
-        ls.warnings.push(format!("frame {frame}: state hash differs from RL_EXPECT_HASHES, stopping"));
-        ls.finished = true;
-        ls.expect = None;
+    if let (Some(want), Some(h)) = (&ls.expect, h) {
+        let what = match want.get(frame as usize - 1) {
+            Some(w) => w.differs(&h).map(|d| format!("{d} hash differs from RL_EXPECT_HASHES")),
+            None => Some("past the end of RL_EXPECT_HASHES".to_string()),
+        };
+        if let Some(what) = what {
+            ls.warnings.push(format!("frame {frame}: {what}, stopping"));
+            ls.finished = true;
+            ls.expect = None;
+        }
     }
 }
 
@@ -764,6 +887,27 @@ mod tests {
             [format!("frame {}: state hash differs from RL_EXPECT_HASHES, stopping", first.unwrap() + 1)]
         );
         drop(m);
+        // Each line holds both hashes (no screen here: the fixed value); a screen column that
+        // differs stops the run too, and says so.
+        let lines: Vec<FrameHash> = hashes.lines().map(|l| FrameHash::parse(l).unwrap()).collect();
+        assert!(lines.iter().all(|h| h.screen == NO_SCREEN));
+        let mut bent = lines.clone();
+        bent[3].screen ^= 1;
+        let text: String = bent.iter().map(|h| h.to_line() + "\n").collect();
+        std::fs::write(dir.join("f.hashes"), text).unwrap();
+        let cfg = Config { expect: p("f.hashes"), heap: true, fps: 30.0, ..Default::default() };
+        let (_, _, m) = run(&cfg, &[(3, 7), (3, 5), (9, 100)]);
+        let ls = m.uc.get_data().lockstep.as_ref().unwrap();
+        assert_eq!(ls.warnings, ["frame 4: screen hash differs from RL_EXPECT_HASHES, stopping"]);
+        drop(m);
+        // Too few lines: the run stops past their end; an old one-column file is refused.
+        std::fs::write(dir.join("g.hashes"), lines[0].to_line()).unwrap();
+        let (_, _, m) = run(&Config { expect: p("g.hashes"), heap: true, fps: 30.0, ..Default::default() }, &[]);
+        let ls = m.uc.get_data().lockstep.as_ref().unwrap();
+        assert_eq!(ls.warnings, ["frame 2: past the end of RL_EXPECT_HASHES, stopping"]);
+        drop(m);
+        std::fs::write(dir.join("h.hashes"), "1f\n").unwrap();
+        assert!(Lockstep::new(&Config { expect: p("h.hashes"), ..Default::default() }, vec![]).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -830,6 +974,89 @@ mod tests {
         d.extend_from_slice(b"xyz");
         assert_eq!(parse_dump(&d).unwrap(), vec![(0x400, b"xyz".to_vec())]);
         assert!(parse_dump(&d[..d.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn frame_hash_lines_round_trip_and_say_what_differs() {
+        let h = FrameHash { state: 0x1f, screen: 0xabcd_ef01_2345_6789 };
+        assert_eq!(h.to_line(), "000000000000001f abcdef0123456789");
+        assert_eq!(FrameHash::parse(&h.to_line()), Some(h));
+        assert_eq!(FrameHash::parse("  1f   ABCDEF0123456789 "), Some(h));
+        for bad in ["1f", "1f zz", "1f 2 3", ""] {
+            assert_eq!(FrameHash::parse(bad), None, "{bad}");
+        }
+        let d = |state, screen| h.differs(&FrameHash { state, screen });
+        assert_eq!(d(0x1f, h.screen), None);
+        assert_eq!(d(0, h.screen), Some("state"));
+        assert_eq!(d(0x1f, 0), Some("screen"));
+        assert_eq!(d(0, 0), Some("state and screen"));
+    }
+
+    #[test]
+    fn screen_hash_sees_pixels_size_and_palette() {
+        use crate::com::Surface;
+        use crate::machine::{HEAP_BASE, testing::com_uc, wr_bytes};
+        let mut uc = com_uc();
+        assert_eq!(screen_hash(&uc), NO_SCREEN, "no primary surface yet");
+        assert!(screen_ppm(&uc).is_none());
+        let (mem, sid, pid) = (HEAP_BASE + 0x100, 0x10, 0x20);
+        let pixels: Vec<u8> = (0..8).collect();
+        wr_bytes(&mut uc, mem, &pixels);
+        let set = |uc: &mut Uc, w: u32, h: u32, palette: Option<u32>| {
+            let com = &mut uc.get_data_mut().com;
+            com.objs.insert(sid, Obj::Surface(Surface { w, h, mem, palette, back: None, key: None }));
+            com.primary = Some(sid);
+        };
+        set(&mut uc, 4, 2, None);
+        let bare = screen_hash(&uc);
+        assert_ne!(bare, NO_SCREEN);
+        // Every pixel, both ends of the byte.
+        for i in 0..8 {
+            for bit in [0, 7] {
+                wr_bytes(&mut uc, mem + i, &[pixels[i as usize] ^ 1 << bit]);
+                assert_ne!(screen_hash(&uc), bare, "pixel {i} bit {bit}");
+                wr_bytes(&mut uc, mem + i, &[pixels[i as usize]]);
+            }
+        }
+        assert_eq!(screen_hash(&uc), bare);
+        // The same bytes as another shape are another picture.
+        set(&mut uc, 2, 4, None);
+        assert_ne!(screen_hash(&uc), bare);
+        // Bytes past the surface do not count.
+        set(&mut uc, 4, 2, None);
+        wr_bytes(&mut uc, mem + 8, &[0xff]);
+        assert_eq!(screen_hash(&uc), bare);
+        // A palette: attached (even all zero), then each of its colour bytes; not the flags byte.
+        let mut e = [0u8; 1024];
+        uc.get_data_mut().com.objs.insert(pid, Obj::Palette(e));
+        assert_eq!(screen_hash(&uc), bare, "a palette nobody attached");
+        set(&mut uc, 4, 2, Some(pid));
+        let zero = screen_hash(&uc);
+        assert_ne!(zero, bare);
+        for i in [0, 2, 5 * 4 + 1, 1022] {
+            e[i] = 1;
+            uc.get_data_mut().com.objs.insert(pid, Obj::Palette(e));
+            assert_ne!(screen_hash(&uc), zero, "palette byte {i}");
+            e[i] = 0;
+        }
+        for i in [3, 1023] {
+            e[i] = 0xff;
+            uc.get_data_mut().com.objs.insert(pid, Obj::Palette(e));
+            assert_eq!(screen_hash(&uc), zero, "flags byte {i}");
+            e[i] = 0;
+        }
+        uc.get_data_mut().com.objs.insert(pid, Obj::Palette(e));
+        assert_eq!(screen_hash(&uc), zero);
+        // Fixed values: the hash must be the same on every host (scenarios/*.hashes).
+        assert_eq!((bare, zero), (0x902a_d009_287c_8781, 0x5332_4bd6_1fdc_8179));
+        // The PPM: header, then each pixel's colour through the palette.
+        e[5 * 4..5 * 4 + 4].copy_from_slice(&[10, 20, 30, 99]);
+        uc.get_data_mut().com.objs.insert(pid, Obj::Palette(e));
+        let ppm = screen_ppm(&uc).unwrap();
+        let body = ppm.strip_prefix(b"P6\n4 2\n255\n").unwrap();
+        assert_eq!(body.len(), 24);
+        assert_eq!(&body[15..18], &[10, 20, 30], "pixel 5");
+        assert_eq!(&body[..3], &[0, 0, 0]);
     }
 
     #[test]

@@ -20,7 +20,8 @@
 use crate::Res;
 use crate::difftest::{Budget, DifftestArgs, FixtureResult, Plan, difftest_fixture};
 use crate::replay::{
-    Opts, check_run, first_divergence, par_map_costly_first, parse_blocks, pick, read_hashes, replay_run, scenario_cost,
+    Frame, Opts, check_run, first_divergence, par_map_costly_first, parse_blocks, pick, read_hashes, replay_run,
+    scenario_cost,
 };
 use rl_game::port::Port;
 use std::path::Path;
@@ -50,10 +51,10 @@ enum Item<'a> {
 }
 
 /// A game run's scenario, selection, tag and hashes.
-type RunResult<'a> = (&'a str, &'a str, &'a str, Result<Vec<u64>, String>);
+type RunResult<'a> = (&'a str, &'a str, &'a str, Result<Vec<Frame>, String>);
 
 enum Outcome {
-    Run(Result<Vec<u64>, String>),
+    Run(Result<Vec<Frame>, String>),
     Fixture(FixtureResult),
     /// Not started: an earlier item failed (`--ports`).
     Skipped,
