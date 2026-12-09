@@ -9,12 +9,9 @@ use crate::objectives::CLAN_COUNT_B;
 use crate::port::{Ctx, Regs, port};
 use crate::{ai, diplomacy, trade, units};
 
-use super::area;
+use super::{area, kind_step, wreck};
 
-/// The routines the pass calls: `0x41effd` (a building of state 3), `0x4268d4` (any other
-/// building), both unported, and the effect spawner `0x46e44c` ([`crate::projectiles::spawn`]).
-const STATE_3_STEP: u32 = 0x41effd;
-const OTHER_STEP: u32 = 0x4268d4;
+/// The effect spawner `0x46e44c` ([`crate::projectiles::spawn`]).
 const SPAWN_EFFECT: u32 = 0x46e44c;
 
 /// Guest `0x4266e1`: when clan `clan` has a building of its slot ([`CLAN_BUILDING`]) and that
@@ -44,7 +41,7 @@ pub fn storage_ended(ctx: &mut Ctx, clan: u8, arg: u16) {
 /// Guest `0x4281c7`: the pass over the 1000 buildings. Clears the trade slots, [`BYTE_4DFB9B`]
 /// every [`PERIOD_495C02`] ticks and the per-clan counts ([`CLAN_COUNT_B`]); then for each
 /// building that is in use: counts it for its clan unless its kind is 9, 0xc or 0x11, and runs the
-/// unported `0x41effd` when its state is 3. Any other state runs `0x4268d4` and the unit event
+/// [`wreck::wreck`] when its state is 3. Any other state runs [`kind_step::step`] and the unit event
 /// check, then for every plane other than its owner's clears the footprint edges where the
 /// footprint is clear, and sets or clears the building's watch byte of each other clan as its ring
 /// of tiles is revealed (watching the footprint when the byte changes). Ends by clearing
@@ -74,11 +71,11 @@ pub fn tick_pass(ctx: &mut Ctx) {
                 CLAN_COUNT_B.set(ctx, owner, n.wrapping_add(1));
             }
             if b.state(ctx) == 3 {
-                ctx.call(STATE_3_STEP, Regs { eax: id, ..Regs::default() }, &[]);
+                wreck::wreck(ctx, id as u16);
                 continue;
             }
             ai::unit_events::state_changed_if_kind_1(ctx, 3, id as u16);
-            ctx.call(OTHER_STEP, Regs { eax: id, ..Regs::default() }, &[]);
+            kind_step::step(ctx, id);
             let centre = area::occupied_centre(ctx, id as u16);
             for plane in 0..4u32 {
                 if b.owner(ctx) as u32 == plane {

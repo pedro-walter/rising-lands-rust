@@ -147,6 +147,9 @@ view! {
     }
 }
 
+/// The reload periods in ticks of the turrets: [0] the cannon (kind 0xb, `DELAYRECHARGECANON`),
+/// [1] the catapult (kind 0xa, `DELAYRECHARGECATAPULTE`). Read by `0x4268d4`.
+pub const RELOAD_DELAYS: Array<u16> = Array::new(0x495bfa, 2);
 /// The building of each clan slot (`0xffff` none), indexed by a byte; indices are not checked.
 /// Also the last selected building of each clan.
 pub const CLAN_BUILDING: Array<u16> = Array::new(0x495be0, 4);

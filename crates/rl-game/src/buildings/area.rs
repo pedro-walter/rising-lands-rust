@@ -310,6 +310,12 @@ pub fn occupied_centre(ctx: &mut Ctx, id: u16) -> u32 {
         }
         r = r.wrapping_add(1);
     }
+    // The locals as the original leaves them, read later as stale words (the building pass
+    // `0x4281c7` calls `ring_revealed`, which reads the upper half of the height's dword).
+    let f = ctx.sp().wrapping_sub(0x2c);
+    for (off, v) in [(0, min_col), (4, w), (8, base), (0xc, h), (0x10, max_row), (0x14, max_col)] {
+        ctx.wr32(f + off, v);
+    }
     let half_rows = (max_row as u16 as i32 - min_row as u16 as i32) / 2;
     let half_cols = (max_col as u16 as i32 - min_col as u16 as i32) / 2;
     let rows = (half_rows as u32).wrapping_add(min_row) << 8;

@@ -485,7 +485,7 @@ addr,size,name,type,notes,source,refs
 0x5099b0,1,mouse_view_flag,u8,left double click inside the view,P3-054,
 0x5099b1,1,mouse_b_flag,u8,second button flag,P3-054,
 0x5099b2,1,mouse_c_flag,u8,third button flag,P3-054,
-0x4dfb50,1,byte_4dfb50,u8,cleared at the end of the building tick pass,P3-054,
+0x4dfb50,1,byte_4dfb50,u8,set by the first kind 0xc building of the pass that runs the click scan (0x4268d4); cleared at the end of the building tick pass,P3-054,
 0x4dfb9b,1,byte_4dfb9b,u8,cleared every period_495c02 ticks,P3-054,
 0x495c02,2,period_495c02,u16,period of the previous,P3-054,
 0x4941b4,0,picture_name,str,picture painted by 0x40f645,P3-054,

@@ -7,13 +7,13 @@ log below).
 
 ## State
 
-* `inventory/functions.csv`, game region: 830 verified, 263 ported, 759 retired, 11 todo, 1 n/a;
+* `inventory/functions.csv`, game region: 832 verified, 262 ported, 759 retired, 10 todo, 1 n/a;
   crt region: 59 verified, 43 ported, 44 retired, 125 todo.
   Count with `python3 -I tools/plan_batches.py status`.
 * Last batch: P3-067 (`batches/P3-067.md`). `plan_batches.py next` hands out nothing more: every
   remaining `todo` row carries a batch tag (see the table below), so the planner skips it.
 * Validation: `rl-tool validate all` about 6 min on 16 threads, all replays identical. Expected
-  difftest failures (5): see "Difftest failures" below. Details and timings: `docs/VALIDATION_SPEED.md`.
+  difftest failures (4): see "Difftest failures" below. Details and timings: `docs/VALIDATION_SPEED.md`.
 * GitHub CI green on all four OSes up to `6b40694`; later pushes are watched, not awaited
   (`batches/README.md`, CI rule).
 
@@ -49,19 +49,18 @@ To hand out a tagged row, clear its `batch` column and run `python3 -I tools/pla
 | 2 | animation clock | done 2026-12-09 (`0x45abb1`, `misc::animation::frames_elapsed`) | verified. |
 | 3 | DirectPlay #1 path | `0x46c9d3` (P3-007 tag) | Blocked in practice: its only caller `0x42c3e4` is deferred to P4, so no replay reaches it, and it needs guest COM vtable calls (QueryInterface, Release) that a difftest cannot run. Needs a host service for `DirectPlayCreate` and the object, and a decision on how to verify. Skipped on 2026-12-09. |
 | 4 | palette COM call | `0x43ee21` (P3-002 tag) | same problem as item 3: a guest COM call with no host service and no way to difftest it. Skipped on 2026-12-09. |
-| 5 | giants | `0x407dd3` G01, `0x4268d4` G02 (G04, G05 done 2026-12-09) | `batches/P3-G0*.md`; port when their callees are ported. `0x429278` G03 belongs with item 8. |
+| 5 | giants | `0x407dd3` G01 (G02, G04, G05 done 2026-12-09) | `batches/P3-G0*.md`; port when their callees are ported. `0x429278` G03 belongs with item 8. |
 | 6 | verify `ported` rows | done 2026-12-09 for the 105 rows the replays run (`coverage-functions.csv`); 263 `ported` left | the rest have no scenario that reaches them (e.g. `units::spells::cast` 0x473510): need a scenario, then capture. The notes of the verified rows now read `replayed 2026-12-09 (was unverified):`. |
 | 7 | difftest failures | see below | all wait on other work; re-check when that lands. |
 | 8 | yield group (P4) | `0x460170`, `0x47c82c`, `0x42c868`, `0x46006c` wndproc, `0x429278`, `0x42c3e4`, `0x43ed0e`, `0x47500e` | message pumps and GetAsyncKeyState loops; port with the native main loop. `docs/YIELD_PLAN.md` D1-D3. |
 | 9 | C runtime leftovers | 125 `crt` rows `todo` | all `P3-CRT*` batches are done; what is left is mostly internal to ported routines or start-up/handle code to retire at P4. Each `batches/P3-CRT*.md` Result lists its leftovers. `plan_batches.py status` shows the `crt` counts. |
 
-## Difftest failures (expected, 5)
+## Difftest failures (expected, 4)
 
 | addr | name | waits on |
 |---|---|---|
 | `0x416864` | `screen::draw_map_objects` | unported callees |
 | `0x417698` | `screen::draw_frame` | unported callees |
-| `0x4281c7` | `buildings::pass::tick_pass` | unported callees |
 | `0x4829c8` | `ai::planner::unit_event` (62/64) | unported AI handlers |
 | `0x48aa04` | `sound::shut_down` | guest COM calls cannot run in a difftest; replays match |
 
@@ -92,3 +91,7 @@ To hand out a tagged row, clear its `batch` column and run `python3 -I tools/pla
   ESP trace clean); `validate all` shows only the 6 expected difftest failures, `ci-local` green.
 * P3-G05: giant `0x45442c` ported as `units::unit_step::step` (verified: difftest 64/64, all 25 replays
   identical, ESP trace clean); `0x456db5` `census::recount` now passes its difftest (64/64) and is verified.
+* P3-G02: giant `0x4268d4` ported as `buildings::kind_step::step` (verified: difftest 64/64, all 25
+  replays identical, ESP trace clean); `0x4281c7` `tick_pass` now passes its difftest (64/64) and is
+  verified, after `occupied_centre` leaves its locals as stack residue. Fixtures and replays reach
+  only kinds 1-4: the turrets (0xa, 0xb) and kinds 5-8, 0xc, 0x11-0x14 are checked by reading only.
