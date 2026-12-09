@@ -1,26 +1,25 @@
 //! The recount of the units alive (P3-059).
 
+use super::unit_step::step;
 use super::walk::rec;
 use crate::ai::unit_events::state_changed_if_kind_1;
 use crate::layout::sprites::UNIT_PAIR_WORDS;
 use crate::layout::units::{HUMAN_UNITS_ALIVE, LIST_OWNER, OTHER_UNITS_ALIVE};
-use crate::port::{Ctx, Mem, Regs, port};
+use crate::port::{Ctx, Mem, port};
 
 /// Per clan counts of units alive (four words; presumably, *unverified*).
 const CLAN_COUNT_A: u32 = 0x4e1928;
 /// A word cleared next to [`CLAN_COUNT_A`] (role unknown).
 const WORD_4E1930: u32 = 0x4e1930;
-/// The per unit step `0x45442c` (not ported).
-const UNIT_STEP: u32 = 0x45442c;
 
 /// Guest `0x456db5`: recounts the units. Clears the alive counts and the 26 by 26 word table of
 /// each of the four clans, then for every unit slot with a state other than 0: a state other than
 /// 4 counts the unit in the table at `[owner][type]` (owners 200 and 4 excepted), tells the AI
 /// ([`state_changed_if_kind_1`]), counts it as the list owner's or another's unless it is type
 /// 0x11, and in the per clan count unless its owner is 200 or its type 5. Every such slot then runs
-/// its step `0x45442c`.
-#[port(0x456db5, abi = "", check = 0xa812_98d5, clobbers = "eax, eflags")]
-pub fn recount(ctx: &mut Ctx) {
+/// its step ([`step`]); `ebp` only reaches the step as a leftover.
+#[port(0x456db5, abi = "ebp=ebp:u32", check = 0xa812_98d5, clobbers = "eax, eflags")]
+pub fn recount(ctx: &mut Ctx, ebp: u32) {
     // Four saved registers.
     ctx.with_stack(0x10, |ctx, _| {
         OTHER_UNITS_ALIVE.set(ctx, 0);
@@ -61,7 +60,7 @@ pub fn recount(ctx: &mut Ctx) {
                     ctx.wr16(at, ctx.rd16(at).wrapping_add(1));
                 }
             }
-            ctx.call(UNIT_STEP, Regs { eax: slot as u32, ecx, ..Regs::default() }, &[]);
+            step(ctx, slot as u32, ecx, ebp);
         }
     });
 }

@@ -33,6 +33,7 @@ pub mod state;
 pub mod strike;
 pub mod tables;
 pub mod targets;
+pub mod unit_step;
 pub mod walk;
 pub mod work;
 
@@ -78,3 +79,6 @@ mod work_tests;
 
 #[cfg(test)]
 mod footprint_tests;
+
+#[cfg(test)]
+mod unit_step_tests;
