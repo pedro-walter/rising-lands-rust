@@ -26,7 +26,7 @@ use super::area::{
     clear_footprint_edges, count_terrain_run, occupied_centre, unit_in_turret_range, view_distance_score,
 };
 use super::orders::{construction_step, start_training_nine};
-use super::pass::frame_effect;
+use super::pass::frame_effect_args;
 use super::threats::{find_threat, target_near};
 use super::tick::tick_step;
 use super::traffic::receive_unit;
@@ -259,15 +259,17 @@ fn kind_c(ctx: &mut Ctx, b: &B) {
         level = 0;
         b.wr8(ctx, 0x76, 0);
     }
-    let tile = b.rd16(ctx, 2);
-    let mode = match level {
+    // The tile is read only on the two levels that use it.
+    let (tile, mode) = match level {
         0xf => {
+            let tile = b.rd16(ctx, 2);
             tile_flags_clear(ctx, tile as u32, 1);
-            1
+            (tile, 1)
         }
         0 => {
+            let tile = b.rd16(ctx, 2);
             tile_flags_set(ctx, tile, 1);
-            3
+            (tile, 3)
         }
         _ => return,
     };
@@ -374,7 +376,7 @@ const CANNON: Turret = Turret {
 /// dropped and, every 32 ticks (by id), a unit in range ([`unit_in_turret_range`], mode 1 in
 /// +0x7b) or a threatening building ([`find_threat`], mode 3) is taken. With a target the turret
 /// aims (+0x8b = the direction to it, 1 to 32) and, on a reload tick with the aim reached,
-/// fires: +0x78 = 100, +0x76 = 1, an effect ([`frame_effect`]), the footprint edges of the
+/// fires: +0x78 = 100, +0x76 = 1, an effect ([`super::pass::frame_effect`]), the footprint edges of the
 /// target's clan cleared, a sound for the list owner. A target that is gone is dropped. Idle,
 /// one tick in 100 picks a random aim. Every other tick the turret turns +0x8a one step towards
 /// the aim (the short way round 32). The catapult also counts its level (+0x76) up from 1 to 4
@@ -525,7 +527,7 @@ fn fire(ctx: &mut Ctx, b: &B, mode: u8) {
         if mode == 1 { tile_7c_reg(ctx, target) } else { occupied_centre(ctx, target) }
     }) as u16;
     let (frame, kind, tile) = (b.rd8(ctx, 0x8a), b.rd8(ctx, 8), b.rd16(ctx, 2));
-    frame_effect(ctx, frame, kind, tile, value, r, id as u32, target, id);
+    frame_effect_args(ctx, frame, kind, tile, value, r, id as u32, target, id);
     let plane = if mode == 1 { owner_reg(ctx, target) as u8 } else { Building::at(target as u32).owner(ctx) };
     clear_footprint_edges(ctx, id, plane);
     if b.owner(ctx) != LIST_OWNER.get(ctx) {

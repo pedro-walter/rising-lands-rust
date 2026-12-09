@@ -6,7 +6,7 @@ use crate::layout::buildings::{Building, CLAN_BUILDING};
 use crate::layout::misc::{BYTE_4DFB9B, BYTE_4DFB50, PERIOD_495C02};
 use crate::map::tiles::plane_bit10_clear;
 use crate::objectives::CLAN_COUNT_B;
-use crate::port::{Ctx, Regs, port};
+use crate::port::{Ctx, Mem, Regs, port};
 use crate::{ai, diplomacy, trade, units};
 
 use super::{area, kind_step, wreck};
@@ -188,17 +188,25 @@ const OFFSETS_A: [(i16, i16); 32] = [
 /// Guest `0x425100`: for a building of kind 0xa or 0xb at animation frame `frame` (1 to 32),
 /// spawns an effect through `0x46e44c`: type 0x14 for kind 0xb, 0x15 for kind 0xa, at
 /// `tile`, with `value` as its second register and the offset of the frame (the signed low words of
-/// ESI and EDI when the frame is outside 1 to 32). `source` is passed on to the effect; the last
-/// argument is a flag, set for kind 0xa when `units::kinds::class_10_11` holds for the kind of unit
-/// `target`. Any other kind does nothing. Pops its two stack words.
+/// ESI and EDI when the frame is outside 1 to 32). The second stack word (the source) is passed on
+/// to the effect; the last argument is a flag, set for kind 0xa when `units::kinds::class_10_11`
+/// holds for the kind of unit in the first stack word (the target). Any other kind does nothing.
+/// Pops its two stack words, which the original reads only when it uses them.
 #[port(
     0x425100,
-    abi = "eax=frame:u8, edx=kind:u8, ebx=tile:u16, ecx=value:u16, esi=esi:u32, edi=edi:u32, stack0=target:u16, stack1=source:u16",
+    abi = "eax=frame:u8, edx=kind:u8, ebx=tile:u16, ecx=value:u16, esi=esi:u32, edi=edi:u32",
+    pop = 8,
     check = 0x5e0a_20ef,
     clobbers = "eax, edx, ebx, ecx, eflags"
 )]
+pub fn frame_effect(ctx: &mut Ctx, frame: u8, kind: u8, tile: u16, value: u16, esi: u32, edi: u32) {
+    let sp = ctx.sp();
+    spawn_frame_effect(ctx, frame, kind, tile, value, (esi, edi), |c| c.rd16(sp + 4), |c| c.rd16(sp + 8));
+}
+
+/// [`frame_effect`] for a Rust caller: `target` and `source` are the two stack words.
 #[allow(clippy::too_many_arguments)]
-pub fn frame_effect(
+pub fn frame_effect_args(
     ctx: &mut Ctx,
     frame: u8,
     kind: u8,
@@ -208,6 +216,20 @@ pub fn frame_effect(
     edi: u32,
     target: u16,
     source: u16,
+) {
+    spawn_frame_effect(ctx, frame, kind, tile, value, (esi, edi), |_| target, |_| source);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_frame_effect(
+    ctx: &mut Ctx,
+    frame: u8,
+    kind: u8,
+    tile: u16,
+    value: u16,
+    (esi, edi): (u32, u32),
+    target: impl FnOnce(&Ctx) -> u16,
+    source: impl FnOnce(&Ctx) -> u16,
 ) {
     let table = match kind {
         0xb => &OFFSETS_B,
@@ -221,9 +243,10 @@ pub fn frame_effect(
     let (effect, flag) = if kind == 0xb {
         (0x14, 0)
     } else {
-        let (k, _) = units::kind(ctx, target);
+        let (k, _) = units::kind(ctx, target(ctx));
         (0x15, (units::kinds::class_10_11(ctx, k as u8) != 0) as u32)
     };
+    let source = source(ctx);
     let regs = Regs { eax: effect, edx: tile as u32, ebx: value as u32, ecx: 3, ..Regs::default() };
     ctx.call(SPAWN_EFFECT, regs, &[source as u32, 0, dx as i32 as u32, dy as i32 as u32, flag]);
 }

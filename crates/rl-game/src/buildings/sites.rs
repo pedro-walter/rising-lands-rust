@@ -16,10 +16,10 @@ use crate::units::kinds::class_0b_0f;
 /// scan's base value) when none qualifies.
 ///
 /// The window's row offset is read through a stale upper half, and the tile keeps the scan base's
-/// upper bits: both are as the original leaves them (the stale word lives in the frame, 0x30
-/// bytes below the entry ESP).
+/// upper bits: both are as the original leaves them (the stale word is the upper half of the row
+/// offset's dword local, 0x1e bytes below the entry ESP).
 fn scan(ctx: &mut Ctx, id: u16, slot: u16, not_found: Option<u32>) -> u32 {
-    let stale = ctx.rd16(ctx.sp().wrapping_sub(0x30) + 0x1e) as u32;
+    let stale = ctx.rd16(ctx.sp().wrapping_sub(0x1e)) as u32;
     let b = Building::at(id as u32);
     let kind = b.kind(ctx);
     let fp = BuildingFootprint::at(kind as u32);

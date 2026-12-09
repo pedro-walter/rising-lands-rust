@@ -135,12 +135,13 @@ pub fn charged_at_0xf(ctx: &mut Ctx, id: u16) -> u32 {
 #[port(0x420d3a, abi = "eax=id:u16", check = 0x73a9_6b0b, clobbers = "eax, eflags")]
 pub fn step_level(ctx: &mut Ctx, id: u16) {
     let b = Building::at(id as u32);
-    let level = b.level(ctx);
-    let rising = b.level_rising(ctx) != 0;
+    // A held type returns before the original reads the level or the flag.
     let held = matches!(b.kind(ctx), 5 | 8 | 0xe);
     if held && LOOP_FLAGS.get(ctx) & 1 != 0 {
         return;
     }
+    let level = b.level(ctx);
+    let rising = b.level_rising(ctx) != 0;
     if rising {
         if level < 7 {
             b.set_level(ctx, level + 1);
