@@ -1,0 +1,94 @@
+# Mission 1, every building kind stepped (giant 0x4268d4) and drawn (0x407dd3): twelve builders
+# (type 7, slots 16-27) found kinds 5, 3, 6, 7, 0x13, 0xa, 0xb, 0xe, 0x11, 0x12, 8 and 0x14
+# (`call 4454ce`); they rise as construction sites until `instant on` at 1350. A type 9 unit
+# (slots 28-39) is then sent into each (`call 445b10`), which claims and staffs it. A wall (9) and
+# the kind 0xc over it (id 14), a clan 1 catapult (id 13) next to the clan 0 turrets so they aim at
+# a building, the kind 0x12 training flag, the kind 0xc level, the kind 0x14 progress and the type
+# 18 count poked, clan 1 soldiers near the turrets, then six buildings collapse (`call 41eddf`).
+# The storage stands outside mission 1's objective zone (x 0-28, y 0-25), or the mission is won.
+args --skip-intro
+ticks 2600
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+1000t:dbg:res all 9999
+1001t:dbg:spawn 7 26 14
+1002t:dbg:spawn 7 34 14
+1003t:dbg:spawn 7 42 14
+1004t:dbg:spawn 7 50 14
+1005t:dbg:spawn 7 18 26
+1006t:dbg:spawn 7 26 21
+1007t:dbg:spawn 7 34 21
+1008t:dbg:spawn 7 42 21
+1009t:dbg:spawn 7 50 21
+1010t:dbg:spawn 7 58 21
+1011t:dbg:spawn 7 26 28
+1012t:dbg:spawn 7 34 28
+1013t:dbg:spawn 9 28 31
+1014t:dbg:spawn 9 29 31
+1015t:dbg:spawn 9 30 31
+1016t:dbg:spawn 9 31 31
+1017t:dbg:spawn 9 32 31
+1018t:dbg:spawn 9 33 31
+1019t:dbg:spawn 9 34 31
+1020t:dbg:spawn 9 35 31
+1021t:dbg:spawn 9 36 31
+1022t:dbg:spawn 9 37 31
+1023t:dbg:spawn 9 38 31
+1024t:dbg:spawn 9 39 31
+1025t:dbg:spawn 7 31 20 1
+1026t:dbg:spawn 9 30 21 1
+1027t:dbg:res all 9999 1
+1028t:dbg:call 4454ce 10 5 e1c
+1029t:dbg:call 4454ce 11 3 e24
+1030t:dbg:call 4454ce 12 6 e2c
+1031t:dbg:call 4454ce 13 7 e34
+1032t:dbg:call 4454ce 14 13 1a14
+1033t:dbg:call 4454ce 15 a 151c
+1034t:dbg:call 4454ce 16 b 1524
+1035t:dbg:call 4454ce 17 e 152c
+1036t:dbg:call 4454ce 18 11 1534
+1037t:dbg:call 4454ce 19 12 153c
+1038t:dbg:call 4454ce 1a 8 1c1c
+1039t:dbg:call 4454ce 1b 14 1c24
+1350t:dbg:instant on
+1399t:dbg:ents
+1400t:dbg:call 445b10 1c 2
+1401t:dbg:call 445b10 1d 3
+1402t:dbg:call 445b10 1e c
+1403t:dbg:call 445b10 1f 8
+1404t:dbg:call 445b10 20 9
+1405t:dbg:call 445b10 21 4
+1406t:dbg:call 445b10 22 5
+1407t:dbg:call 445b10 23 a
+1408t:dbg:call 445b10 24 1
+1409t:dbg:call 445b10 25 6
+1410t:dbg:call 445b10 26 7
+1411t:dbg:call 445b10 27 b
+1412t:dbg:call 4454ce 10 9 d16
+1560t:dbg:call 4237df 6
+1600t:dbg:call 4454ce 10 c d16
+1601t:dbg:call 4454ce 28 a 1220
+1750t:dbg:call 445b10 29 d
+1800t:dbg:poke 49b056 1 1
+1900t:dbg:poke 49ad26 390 2
+1900t:dbg:poke 4dfb4c 200 1
+2000t:dbg:poke 4dfb4c 0 1
+2000t:dbg:ents
+2050t:dbg:poke 49b056 16 1
+2100t:dbg:poke 5099af 1 1
+2101t:dbg:poke 5099af 0 1
+2150t:dbg:spawn 1 30 24 1
+2151t:dbg:spawn 1 31 24 1
+2152t:dbg:spawn 1 32 24 1
+2153t:dbg:spawn 1 33 24 1
+2400t:dbg:call 41eddf b 0
+2401t:dbg:call 41eddf 4 0
+2402t:dbg:call 41eddf 3 0
+2403t:dbg:call 41eddf e 0
+2404t:dbg:call 41eddf 7 0
+2405t:dbg:call 41eddf d 1
+2599t:dbg:ents
