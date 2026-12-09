@@ -1,0 +1,120 @@
+# Mission 1, more states of the unit step (giant 0x45442c): stock 100 for clans 0 and 1, a clan 0
+# and a clan 1 storage founded (`instant on`), then twelve type 5 units (slots 18-29) with their
+# state and targets poked (+2, +0xb7, +0xb8, +0xc0, +0x80/+0x82; +4 cleared) sent to shelter
+# (`call 453b84`, state 0x13 keeping the old state in +0xa0): the order checks of each old state,
+# the walk and the "enter" blocks. Then units put straight into states 5, 0x12, 0x14 (foreign
+# building), 2, 3, 6, 0x10 and 0x11 at their target tile, a clan 1 unit stealing from building 0
+# (0x17), a dead type 11, and a type 17 (0x11) of clan 1, whose clan word is 0, so it leaves.
+# Type 12 dead faults in the original (0x456a71). Unit records at 0x1225efe0 + slot * 0x114.
+args --skip-intro
+ticks 1100
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+400t:dbg:res all 100
+401t:dbg:res all 100 1
+402t:dbg:instant on
+403t:dbg:spawn 7 34 14
+404t:dbg:spawn 7 31 20 1
+405t:dbg:call 4454ce 10 3 e24
+406t:dbg:call 4454ce 11 3 1c1c
+560t:dbg:ents
+561t:dbg:spawn 5 26 16
+562t:dbg:poke 1226034c 0 2
+563t:dbg:poke 122603ff 1 1
+564t:dbg:poke 12260400 65535 2
+565t:dbg:poke 1226034a 1 1
+566t:dbg:call 453b84 12
+567t:dbg:spawn 5 27 16
+568t:dbg:poke 12260460 0 2
+569t:dbg:poke 12260513 3 1
+570t:dbg:poke 12260514 2 2
+571t:dbg:poke 1226045e 1 1
+572t:dbg:call 453b84 13
+573t:dbg:spawn 5 28 16
+574t:dbg:poke 12260574 0 2
+575t:dbg:poke 12260630 1 2
+576t:dbg:poke 12260572 11 1
+577t:dbg:call 453b84 14
+578t:dbg:spawn 5 29 16
+579t:dbg:poke 12260688 0 2
+580t:dbg:poke 12260744 2 2
+581t:dbg:poke 12260686 13 1
+582t:dbg:call 453b84 15
+583t:dbg:spawn 5 30 16
+584t:dbg:poke 1226079c 0 2
+585t:dbg:poke 12260858 65535 2
+586t:dbg:poke 12260850 0 2
+587t:dbg:poke 1226079a 13 1
+588t:dbg:call 453b84 16
+589t:dbg:spawn 5 31 16
+590t:dbg:poke 122608b0 0 2
+591t:dbg:poke 1226096c 65535 2
+592t:dbg:poke 12260964 17 2
+593t:dbg:poke 122608ae 13 1
+594t:dbg:call 453b84 17
+595t:dbg:spawn 5 26 17
+596t:dbg:poke 122609c4 0 2
+597t:dbg:poke 12260a80 1 2
+598t:dbg:poke 122609c2 15 1
+599t:dbg:call 453b84 18
+600t:dbg:spawn 5 27 17
+601t:dbg:poke 12260ad8 0 2
+602t:dbg:poke 12260b56 2 1
+603t:dbg:poke 12260b54 2 2
+604t:dbg:poke 12260ad6 18 1
+605t:dbg:call 453b84 19
+606t:dbg:spawn 5 28 17
+607t:dbg:poke 12260bec 0 2
+608t:dbg:poke 12260ca8 2 2
+609t:dbg:poke 12260bea 20 1
+610t:dbg:call 453b84 1a
+611t:dbg:spawn 5 29 17
+612t:dbg:poke 12260d00 0 2
+613t:dbg:poke 12260dbc 1 2
+614t:dbg:poke 12260cfe 23 1
+615t:dbg:call 453b84 1b
+616t:dbg:spawn 5 30 17
+617t:dbg:poke 12260e14 0 2
+618t:dbg:poke 12260e92 2 1
+619t:dbg:poke 12260e90 2 2
+620t:dbg:poke 12260e12 5 1
+621t:dbg:call 453b84 1c
+622t:dbg:spawn 5 31 17
+623t:dbg:poke 12260f28 0 2
+624t:dbg:poke 12260fdb 0 1
+625t:dbg:poke 12260f26 24 1
+626t:dbg:call 453b84 1d
+627t:dbg:spawn 5 26 20
+628t:dbg:poke 122610ba 2 1
+629t:dbg:poke 122610b8 2 2
+630t:dbg:poke 1226103a 5 1
+631t:dbg:spawn 5 27 20
+632t:dbg:poke 122611ce 2 1
+633t:dbg:poke 122611cc 2 2
+634t:dbg:poke 1226114e 18 1
+635t:dbg:spawn 5 28 20
+636t:dbg:poke 12261320 2 2
+637t:dbg:poke 12261262 20 1
+638t:dbg:spawn 5 29 20
+639t:dbg:poke 12261376 2 1
+640t:dbg:spawn 5 30 20
+641t:dbg:poke 12261518 3 1
+642t:dbg:poke 1226148a 3 1
+643t:dbg:spawn 5 31 20
+644t:dbg:poke 1226159e 6 1
+645t:dbg:spawn 5 32 20
+646t:dbg:poke 1226172e 5152 2
+647t:dbg:poke 122616b2 16 1
+648t:dbg:spawn 5 33 20
+649t:dbg:poke 12261842 5153 2
+650t:dbg:poke 122617c6 17 1
+651t:dbg:spawn 5 14 15 1
+652t:dbg:poke 12261998 0 2
+653t:dbg:poke 122618da 23 1
+654t:dbg:spawn 11 34 20
+655t:dbg:poke 122619ee 4 1
+656t:dbg:spawn 17 40 20 1

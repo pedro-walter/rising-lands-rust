@@ -1,0 +1,176 @@
+rl-record 1
+fps 30
+seed 0x00000001
+skip-movies 1
+native none
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file textes.txt 1899 409a94109c8620ca
+file C:\RISING\charge.lzs 376866 1464ca0d97c01bbb
+file C:\RISING\Graphics\Blocs.cmp 1426660 2d5b7506f949128d
+file C:\RISING\Graphics\Troops.cmp 3171280 173d00e214585c56
+file C:\RISING\Graphics\Vehicule.cmp 2027609 90fd951f48750e96
+file C:\RISING\Graphics\Creature.cmp 2585477 99c5a8f5a1c79fb9
+file C:\RISING\Graphics\Building.cmp 1272760 d499b835f3907122
+file C:\RISING\Graphics\Others.cmp 2927906 27835dcca9dd4c61
+file C:\RISING\Graphics\Blocs.cmp 1426660 2d5b7506f949128d
+file C:\RISING\Graphics\Troops.cmp 3171280 173d00e214585c56
+file C:\RISING\Graphics\Vehicule.cmp 2027609 90fd951f48750e96
+file C:\RISING\Graphics\Creature.cmp 2585477 99c5a8f5a1c79fb9
+file C:\RISING\Graphics\Building.cmp 1272760 d499b835f3907122
+file C:\RISING\Graphics\Others.cmp 2927906 27835dcca9dd4c61
+file RISING.SBL 51451 7c991e362b9019e8
+file RISING.RUL 26199 8b53d68004115921
+file C:\RISING\Tableau.col 702 d1e06e793e26359e
+file C:\RISING\Couleur.map 609 709b2acdd2b30ed0
+file C:\RISING\SOUND\A.HED 372 3757e4eb9b925962
+file C:\RISING\SOUND\A.SND 525824 639f332427d8be2d
+file C:\RISING\SOUND\B.HED 2872 26cac80cba524458
+file C:\RISING\SOUND\B.SND 1675264 40ac55a2d9a796bf
+file C:\RISING\SOUND\P.HED 10312 3a3c124d7ce66f2b
+file C:\RISING\SOUND\P.SND 10337891 c73fe183a1de435e
+1.0 msg 1000 1c 1 0
+1.0 msg 1000 6 1 0
+1.0 msg 1000 7 0 0
+file D:\events\introfr.avi 55775544 3072d2fdfb21720d
+file C:\RISING\SOUND\A.HED 372 3757e4eb9b925962
+file C:\RISING\SOUND\A.SND 525824 639f332427d8be2d
+file C:\RISING\SOUND\B.HED 2872 26cac80cba524458
+file C:\RISING\SOUND\B.SND 1675264 40ac55a2d9a796bf
+file C:\RISING\SOUND\P.HED 10312 3a3c124d7ce66f2b
+file C:\RISING\SOUND\P.SND 10337891 c73fe183a1de435e
+file C:\RISING\Graphics\menu.cmp 1086250 d597223b91ae2f12
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+150.0 msg 1000 200 0 1280190
+150.0 cur 400 296
+155.0 msg 1000 200 0 1280190
+155.0 msg 1000 201 0 1280190
+155.0 key 1 1
+163.0 msg 1000 202 0 1280190
+163.0 key 1 0
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+200.0 msg 1000 200 0 1280190
+205.0 msg 1000 200 0 1280190
+205.0 msg 1000 201 0 1280190
+205.0 key 1 1
+213.0 msg 1000 202 0 1280190
+213.0 key 1 0
+file D:\World\monde01.TXT 1220 69dfb74be38e5a10
+file D:\World\monde01.TXT 1220 69dfb74be38e5a10
+file C:\RISING\pagemis2.pie 380847 6888c353e01816fc
+file C:\RISING\Graphics\Invente.cmp 637625 dac6752707f78808
+300.0 msg 1000 200 0 210013e
+300.0 cur 318 528
+305.0 msg 1000 200 0 210013e
+305.0 msg 1000 201 0 210013e
+305.0 key 1 1
+file D:\World\Monde01.ETA 1259976 fdfe1cd095bbc92c
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+313.0 msg 1000 202 0 210013e
+313.0 key 1 0
+400.0 cmd res all 100
+401.0 cmd res all 100 1
+402.0 cmd instant on
+403.0 cmd spawn 7 34 14
+404.0 cmd spawn 7 31 20 1
+405.0 cmd call 4454ce 10 3 e24
+406.0 cmd call 4454ce 11 3 1c1c
+560.0 cmd ents
+561.0 cmd spawn 5 26 16
+562.0 cmd poke 1226034c 0 2
+563.0 cmd poke 122603ff 1 1
+564.0 cmd poke 12260400 65535 2
+565.0 cmd poke 1226034a 1 1
+566.0 cmd call 453b84 12
+567.0 cmd spawn 5 27 16
+568.0 cmd poke 12260460 0 2
+569.0 cmd poke 12260513 3 1
+570.0 cmd poke 12260514 2 2
+571.0 cmd poke 1226045e 1 1
+572.0 cmd call 453b84 13
+573.0 cmd spawn 5 28 16
+574.0 cmd poke 12260574 0 2
+575.0 cmd poke 12260630 1 2
+576.0 cmd poke 12260572 11 1
+577.0 cmd call 453b84 14
+578.0 cmd spawn 5 29 16
+579.0 cmd poke 12260688 0 2
+580.0 cmd poke 12260744 2 2
+581.0 cmd poke 12260686 13 1
+582.0 cmd call 453b84 15
+583.0 cmd spawn 5 30 16
+584.0 cmd poke 1226079c 0 2
+585.0 cmd poke 12260858 65535 2
+586.0 cmd poke 12260850 0 2
+587.0 cmd poke 1226079a 13 1
+588.0 cmd call 453b84 16
+589.0 cmd spawn 5 31 16
+590.0 cmd poke 122608b0 0 2
+591.0 cmd poke 1226096c 65535 2
+592.0 cmd poke 12260964 17 2
+593.0 cmd poke 122608ae 13 1
+594.0 cmd call 453b84 17
+595.0 cmd spawn 5 26 17
+596.0 cmd poke 122609c4 0 2
+597.0 cmd poke 12260a80 1 2
+598.0 cmd poke 122609c2 15 1
+599.0 cmd call 453b84 18
+600.0 cmd spawn 5 27 17
+601.0 cmd poke 12260ad8 0 2
+602.0 cmd poke 12260b56 2 1
+603.0 cmd poke 12260b54 2 2
+604.0 cmd poke 12260ad6 18 1
+605.0 cmd call 453b84 19
+606.0 cmd spawn 5 28 17
+607.0 cmd poke 12260bec 0 2
+608.0 cmd poke 12260ca8 2 2
+609.0 cmd poke 12260bea 20 1
+610.0 cmd call 453b84 1a
+611.0 cmd spawn 5 29 17
+612.0 cmd poke 12260d00 0 2
+613.0 cmd poke 12260dbc 1 2
+614.0 cmd poke 12260cfe 23 1
+615.0 cmd call 453b84 1b
+616.0 cmd spawn 5 30 17
+617.0 cmd poke 12260e14 0 2
+618.0 cmd poke 12260e92 2 1
+619.0 cmd poke 12260e90 2 2
+620.0 cmd poke 12260e12 5 1
+621.0 cmd call 453b84 1c
+622.0 cmd spawn 5 31 17
+623.0 cmd poke 12260f28 0 2
+624.0 cmd poke 12260fdb 0 1
+625.0 cmd poke 12260f26 24 1
+626.0 cmd call 453b84 1d
+627.0 cmd spawn 5 26 20
+628.0 cmd poke 122610ba 2 1
+629.0 cmd poke 122610b8 2 2
+630.0 cmd poke 1226103a 5 1
+631.0 cmd spawn 5 27 20
+632.0 cmd poke 122611ce 2 1
+633.0 cmd poke 122611cc 2 2
+634.0 cmd poke 1226114e 18 1
+635.0 cmd spawn 5 28 20
+636.0 cmd poke 12261320 2 2
+637.0 cmd poke 12261262 20 1
+638.0 cmd spawn 5 29 20
+639.0 cmd poke 12261376 2 1
+640.0 cmd spawn 5 30 20
+641.0 cmd poke 12261518 3 1
+642.0 cmd poke 1226148a 3 1
+643.0 cmd spawn 5 31 20
+644.0 cmd poke 1226159e 6 1
+645.0 cmd spawn 5 32 20
+646.0 cmd poke 1226172e 5152 2
+647.0 cmd poke 122616b2 16 1
+648.0 cmd spawn 5 33 20
+649.0 cmd poke 12261842 5153 2
+650.0 cmd poke 122617c6 17 1
+651.0 cmd spawn 5 14 15 1
+652.0 cmd poke 12261998 0 2
+653.0 cmd poke 122618da 23 1
+654.0 cmd spawn 11 34 20
+655.0 cmd poke 122619ee 4 1
+656.0 cmd spawn 17 40 20 1
+end 1100
