@@ -87,3 +87,5 @@ To hand out a tagged row, clear its `batch` column and run `python3 -I tools/pla
   `7085e3c`, because it called `emu_start` where the port hook now needs `native::emu_run`.
 * 105 `ported` rows the replays run were marked `verified` (no code change).
 * Skipped items 3 and 4 (COM calls, no way to verify yet). Next: the giants (item 5).
+* Giants (item 5) not started: `batches/README.md` assigns giants to opus, and the overnight run was on Haiku.
+  Remaining todo rows are all giants (G01-G05), P4 yield functions, or COM calls (items 3 and 4).
