@@ -1,0 +1,611 @@
+rl-record 1
+fps 30
+seed 0x00000001
+skip-movies 1
+native none
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file textes.txt 1899 409a94109c8620ca
+file C:\RISING\charge.lzs 376866 1464ca0d97c01bbb
+file C:\RISING\Graphics\Blocs.cmp 1426660 2d5b7506f949128d
+file C:\RISING\Graphics\Troops.cmp 3171280 173d00e214585c56
+file C:\RISING\Graphics\Vehicule.cmp 2027609 90fd951f48750e96
+file C:\RISING\Graphics\Creature.cmp 2585477 99c5a8f5a1c79fb9
+file C:\RISING\Graphics\Building.cmp 1272760 d499b835f3907122
+file C:\RISING\Graphics\Others.cmp 2927906 27835dcca9dd4c61
+file C:\RISING\Graphics\Blocs.cmp 1426660 2d5b7506f949128d
+file C:\RISING\Graphics\Troops.cmp 3171280 173d00e214585c56
+file C:\RISING\Graphics\Vehicule.cmp 2027609 90fd951f48750e96
+file C:\RISING\Graphics\Creature.cmp 2585477 99c5a8f5a1c79fb9
+file C:\RISING\Graphics\Building.cmp 1272760 d499b835f3907122
+file C:\RISING\Graphics\Others.cmp 2927906 27835dcca9dd4c61
+file RISING.SBL 51451 7c991e362b9019e8
+file RISING.RUL 26199 8b53d68004115921
+file C:\RISING\Tableau.col 702 d1e06e793e26359e
+file C:\RISING\Couleur.map 609 709b2acdd2b30ed0
+file C:\RISING\SOUND\A.HED 372 3757e4eb9b925962
+file C:\RISING\SOUND\A.SND 525824 639f332427d8be2d
+file C:\RISING\SOUND\B.HED 2872 26cac80cba524458
+file C:\RISING\SOUND\B.SND 1675264 40ac55a2d9a796bf
+file C:\RISING\SOUND\P.HED 10312 3a3c124d7ce66f2b
+file C:\RISING\SOUND\P.SND 10337891 c73fe183a1de435e
+1.0 msg 1000 1c 1 0
+1.0 msg 1000 6 1 0
+1.0 msg 1000 7 0 0
+file D:\events\introfr.avi 55775544 3072d2fdfb21720d
+file C:\RISING\SOUND\A.HED 372 3757e4eb9b925962
+file C:\RISING\SOUND\A.SND 525824 639f332427d8be2d
+file C:\RISING\SOUND\B.HED 2872 26cac80cba524458
+file C:\RISING\SOUND\B.SND 1675264 40ac55a2d9a796bf
+file C:\RISING\SOUND\P.HED 10312 3a3c124d7ce66f2b
+file C:\RISING\SOUND\P.SND 10337891 c73fe183a1de435e
+file C:\RISING\Graphics\menu.cmp 1086250 d597223b91ae2f12
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+150.0 msg 1000 200 0 1280190
+150.0 cur 400 296
+155.0 msg 1000 200 0 1280190
+155.0 msg 1000 201 0 1280190
+155.0 key 1 1
+163.0 msg 1000 202 0 1280190
+163.0 key 1 0
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+200.0 msg 1000 200 0 1280190
+205.0 msg 1000 200 0 1280190
+205.0 msg 1000 201 0 1280190
+205.0 key 1 1
+213.0 msg 1000 202 0 1280190
+213.0 key 1 0
+file D:\World\monde01.TXT 1220 69dfb74be38e5a10
+file D:\World\monde01.TXT 1220 69dfb74be38e5a10
+file C:\RISING\pagemis2.pie 380847 6888c353e01816fc
+file C:\RISING\Graphics\Invente.cmp 637625 dac6752707f78808
+255.0 cmd poke 496fe4 5 1
+300.0 msg 1000 200 0 210013e
+300.0 cur 318 528
+305.0 msg 1000 200 0 210013e
+305.0 msg 1000 201 0 210013e
+305.0 key 1 1
+file D:\World\Monde05.ETA 1295828 e329e279c1528f28
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+313.0 msg 1000 202 0 210013e
+313.0 key 1 0
+1000.0 cmd ents
+1001.0 cmd poke 10000000 10938 4
+1002.0 cmd poke 1000001c 1 4
+1003.0 cmd poke 10000020 99 4
+1004.0 cmd poke 10000040 1 4
+1005.0 cmd poke 1000005c 1 4
+1006.0 cmd poke 10000060 99 4
+1007.0 cmd poke 10000080 1 4
+1008.0 cmd poke 10000084 2 4
+1009.0 cmd poke 10000088 12619 4
+1010.0 cmd poke 1000009c 1 4
+1011.0 cmd poke 100000a0 99 4
+1012.0 cmd poke 100000c0 0 4
+1013.0 cmd poke 100000c4 2 4
+1014.0 cmd poke 100000c8 0 4
+1015.0 cmd poke 100000dc 1 4
+1016.0 cmd poke 100000e0 99 4
+1017.0 cmd poke 10000100 2 4
+1018.0 cmd poke 10000104 9 4
+1019.0 cmd poke 10000108 1 4
+1020.0 cmd poke 1000011c 1 4
+1021.0 cmd poke 10000120 99 4
+1022.0 cmd poke 10000140 2 4
+1023.0 cmd poke 1000015c 1 4
+1024.0 cmd poke 10000160 99 4
+1025.0 cmd poke 10000180 3 4
+1026.0 cmd poke 1000019c 2 4
+1027.0 cmd poke 100001a0 99 4
+1028.0 cmd poke 100001c0 2 4
+1029.0 cmd poke 100001c4 10938 4
+1030.0 cmd poke 100001c8 0 4
+1031.0 cmd poke 100001cc 0 4
+1032.0 cmd poke 100001dc 1 4
+1033.0 cmd poke 100001e0 99 4
+1034.0 cmd call 480ace 10000000
+1035.0 cmd call 480ace 10000040
+1036.0 cmd call 480cee 10000080
+1037.0 cmd call 480cee 100000c0
+1038.0 cmd call 480cee 10000100
+1039.0 cmd call 48001e 10000140
+1040.0 cmd call 48001e 10000180
+1041.0 cmd call 47bb5d 0 2
+1042.0 cmd call 47bb5d 0 3
+1043.0 cmd call 47bb5d 1 2
+1044.0 cmd call 47bb5d 5 2
+1045.0 cmd call 47bb5d 1388 1
+1046.0 cmd call 47bb5d 0 21
+1047.0 cmd call 41aff8 0 2aba
+1048.0 cmd call 41aff8 0 2abb
+1049.0 cmd call 41aff8 0 2abc
+1050.0 cmd call 41aff8 0 2abd
+1051.0 cmd call 41aff8 0 2abe
+1052.0 cmd call 41aff8 0 2bba
+1053.0 cmd call 41aff8 0 2bbb
+1054.0 cmd call 41aff8 0 2bbc
+1055.0 cmd call 41aff8 0 2bbd
+1056.0 cmd call 41aff8 0 2bbe
+1057.0 cmd call 41aff8 0 2cba
+1058.0 cmd call 41aff8 0 2cbb
+1059.0 cmd call 41aff8 0 2cbc
+1060.0 cmd call 41aff8 0 2cbd
+1061.0 cmd call 41aff8 0 2cbe
+1062.0 cmd call 41aff8 0 2dba
+1063.0 cmd call 41aff8 0 2dbb
+1064.0 cmd call 41aff8 0 2dbc
+1065.0 cmd call 41aff8 0 2dbd
+1066.0 cmd call 41aff8 0 2dbe
+1067.0 cmd call 41aff8 0 2eba
+1068.0 cmd call 41aff8 0 2ebb
+1069.0 cmd call 41aff8 0 2ebc
+1070.0 cmd call 41aff8 0 2ebd
+1071.0 cmd call 41aff8 0 2ebe
+1072.0 cmd call 41aff8 0 1
+1073.0 cmd call 41aff8 1 314b
+1074.0 cmd call 41aff8 1 314c
+1075.0 cmd call 41aff8 1 314d
+1076.0 cmd call 41aff8 1 314e
+1077.0 cmd call 41aff8 1 314f
+1078.0 cmd call 41aff8 1 324b
+1079.0 cmd call 41aff8 1 324c
+1080.0 cmd call 41aff8 1 324d
+1081.0 cmd call 41aff8 1 324e
+1082.0 cmd call 41aff8 1 324f
+1083.0 cmd call 41aff8 1 334b
+1084.0 cmd call 41aff8 1 334c
+1085.0 cmd call 41aff8 1 334d
+1086.0 cmd call 41aff8 1 334e
+1087.0 cmd call 41aff8 1 334f
+1088.0 cmd call 41aff8 1 344b
+1089.0 cmd call 41aff8 1 344c
+1090.0 cmd call 41aff8 1 344d
+1091.0 cmd call 41aff8 1 344e
+1092.0 cmd call 41aff8 1 344f
+1093.0 cmd call 41aff8 1 354b
+1094.0 cmd call 41aff8 1 354c
+1095.0 cmd call 41aff8 1 354d
+1096.0 cmd call 41aff8 1 354e
+1097.0 cmd call 41aff8 1 354f
+1098.0 cmd call 41aff8 1 1
+1099.0 cmd call 41aff8 4 72b4
+1100.0 cmd call 41aff8 4 72b5
+1101.0 cmd call 41aff8 4 72b6
+1102.0 cmd call 41aff8 4 72b7
+1103.0 cmd call 41aff8 4 72b8
+1104.0 cmd call 41aff8 4 73b4
+1105.0 cmd call 41aff8 4 73b5
+1106.0 cmd call 41aff8 4 73b6
+1107.0 cmd call 41aff8 4 73b7
+1108.0 cmd call 41aff8 4 73b8
+1109.0 cmd call 41aff8 4 74b4
+1110.0 cmd call 41aff8 4 74b5
+1111.0 cmd call 41aff8 4 74b6
+1112.0 cmd call 41aff8 4 74b7
+1113.0 cmd call 41aff8 4 74b8
+1114.0 cmd call 41aff8 4 75b4
+1115.0 cmd call 41aff8 4 75b5
+1116.0 cmd call 41aff8 4 75b6
+1117.0 cmd call 41aff8 4 75b7
+1118.0 cmd call 41aff8 4 75b8
+1119.0 cmd call 41aff8 4 76b4
+1120.0 cmd call 41aff8 4 76b5
+1121.0 cmd call 41aff8 4 76b6
+1122.0 cmd call 41aff8 4 76b7
+1123.0 cmd call 41aff8 4 76b8
+1124.0 cmd call 41aff8 4 1
+1125.0 cmd call 41aff8 3 9826
+1126.0 cmd call 41aff8 3 9827
+1127.0 cmd call 41aff8 3 9828
+1128.0 cmd call 41aff8 3 9829
+1129.0 cmd call 41aff8 3 982a
+1130.0 cmd call 41aff8 3 9926
+1131.0 cmd call 41aff8 3 9927
+1132.0 cmd call 41aff8 3 9928
+1133.0 cmd call 41aff8 3 9929
+1134.0 cmd call 41aff8 3 992a
+1135.0 cmd call 41aff8 3 9a26
+1136.0 cmd call 41aff8 3 9a27
+1137.0 cmd call 41aff8 3 9a28
+1138.0 cmd call 41aff8 3 9a29
+1139.0 cmd call 41aff8 3 9a2a
+1140.0 cmd call 41aff8 3 9b26
+1141.0 cmd call 41aff8 3 9b27
+1142.0 cmd call 41aff8 3 9b28
+1143.0 cmd call 41aff8 3 9b29
+1144.0 cmd call 41aff8 3 9b2a
+1145.0 cmd call 41aff8 3 9c26
+1146.0 cmd call 41aff8 3 9c27
+1147.0 cmd call 41aff8 3 9c28
+1148.0 cmd call 41aff8 3 9c29
+1149.0 cmd call 41aff8 3 9c2a
+1150.0 cmd call 41aff8 3 1
+1151.0 cmd call 470cb0 0 0
+1152.0 cmd call 470e6a 0 0 0
+1153.0 cmd call 470ed8 0 0 0
+1154.0 cmd call 470f1d 0 0 0
+1155.0 cmd call 470cb0 2 0
+1156.0 cmd call 470e6a 0 2 0
+1157.0 cmd call 470ed8 0 2 0
+1158.0 cmd call 470f1d 0 2 0
+1159.0 cmd call 470cb0 4 0
+1160.0 cmd call 470e6a 0 4 0
+1161.0 cmd call 470ed8 0 4 0
+1162.0 cmd call 470f1d 0 4 0
+1163.0 cmd call 470cb0 6 0
+1164.0 cmd call 470e6a 0 6 0
+1165.0 cmd call 470ed8 0 6 0
+1166.0 cmd call 470f1d 0 6 0
+1167.0 cmd call 470cb0 8 0
+1168.0 cmd call 470e6a 0 8 0
+1169.0 cmd call 470ed8 0 8 0
+1170.0 cmd call 470f1d 0 8 0
+1171.0 cmd call 470cb0 a 0
+1172.0 cmd call 470e6a 0 a 0
+1173.0 cmd call 470ed8 0 a 0
+1174.0 cmd call 470f1d 0 a 0
+1175.0 cmd call 470cb0 c 0
+1176.0 cmd call 470e6a 0 c 0
+1177.0 cmd call 470ed8 0 c 0
+1178.0 cmd call 470f1d 0 c 0
+1179.0 cmd call 470cb0 e 0
+1180.0 cmd call 470e6a 0 e 0
+1181.0 cmd call 470ed8 0 e 0
+1182.0 cmd call 470f1d 0 e 0
+1183.0 cmd call 470cb0 10 0
+1184.0 cmd call 470e6a 0 10 0
+1185.0 cmd call 470ed8 0 10 0
+1186.0 cmd call 470f1d 0 10 0
+1187.0 cmd call 470cb0 12 0
+1188.0 cmd call 470e6a 0 12 0
+1189.0 cmd call 470ed8 0 12 0
+1190.0 cmd call 470f1d 0 12 0
+1191.0 cmd call 470cb0 14 0
+1192.0 cmd call 470e6a 0 14 0
+1193.0 cmd call 470ed8 0 14 0
+1194.0 cmd call 470f1d 0 14 0
+1195.0 cmd call 470cb0 16 0
+1196.0 cmd call 470e6a 0 16 0
+1197.0 cmd call 470ed8 0 16 0
+1198.0 cmd call 470f1d 0 16 0
+1199.0 cmd call 470cb0 18 0
+1200.0 cmd call 470e6a 0 18 0
+1201.0 cmd call 470ed8 0 18 0
+1202.0 cmd call 470f1d 0 18 0
+1203.0 cmd call 470cb0 1a 0
+1204.0 cmd call 470e6a 0 1a 0
+1205.0 cmd call 470ed8 0 1a 0
+1206.0 cmd call 470f1d 0 1a 0
+1207.0 cmd call 470cb0 1c 0
+1208.0 cmd call 470e6a 0 1c 0
+1209.0 cmd call 470ed8 0 1c 0
+1210.0 cmd call 470f1d 0 1c 0
+1211.0 cmd call 470cb0 0 1
+1212.0 cmd call 470e6a 0 0 1
+1213.0 cmd call 470ed8 0 0 1
+1214.0 cmd call 470f1d 0 0 1
+1215.0 cmd call 470cb0 2 1
+1216.0 cmd call 470e6a 0 2 1
+1217.0 cmd call 470ed8 0 2 1
+1218.0 cmd call 470f1d 0 2 1
+1219.0 cmd call 470cb0 4 1
+1220.0 cmd call 470e6a 0 4 1
+1221.0 cmd call 470ed8 0 4 1
+1222.0 cmd call 470f1d 0 4 1
+1223.0 cmd call 470cb0 6 1
+1224.0 cmd call 470e6a 0 6 1
+1225.0 cmd call 470ed8 0 6 1
+1226.0 cmd call 470f1d 0 6 1
+1227.0 cmd call 470cb0 8 1
+1228.0 cmd call 470e6a 0 8 1
+1229.0 cmd call 470ed8 0 8 1
+1230.0 cmd call 470f1d 0 8 1
+1231.0 cmd call 470cb0 a 1
+1232.0 cmd call 470e6a 0 a 1
+1233.0 cmd call 470ed8 0 a 1
+1234.0 cmd call 470f1d 0 a 1
+1235.0 cmd call 470cb0 c 1
+1236.0 cmd call 470e6a 0 c 1
+1237.0 cmd call 470ed8 0 c 1
+1238.0 cmd call 470f1d 0 c 1
+1239.0 cmd call 470cb0 e 1
+1240.0 cmd call 470e6a 0 e 1
+1241.0 cmd call 470ed8 0 e 1
+1242.0 cmd call 470f1d 0 e 1
+1243.0 cmd call 470cb0 10 1
+1244.0 cmd call 470e6a 0 10 1
+1245.0 cmd call 470ed8 0 10 1
+1246.0 cmd call 470f1d 0 10 1
+1247.0 cmd call 470cb0 12 1
+1248.0 cmd call 470e6a 0 12 1
+1249.0 cmd call 470ed8 0 12 1
+1250.0 cmd call 470f1d 0 12 1
+1251.0 cmd call 470cb0 14 1
+1252.0 cmd call 470e6a 0 14 1
+1253.0 cmd call 470ed8 0 14 1
+1254.0 cmd call 470f1d 0 14 1
+1255.0 cmd call 470cb0 16 1
+1256.0 cmd call 470e6a 0 16 1
+1257.0 cmd call 470ed8 0 16 1
+1258.0 cmd call 470f1d 0 16 1
+1259.0 cmd call 470cb0 18 1
+1260.0 cmd call 470e6a 0 18 1
+1261.0 cmd call 470ed8 0 18 1
+1262.0 cmd call 470f1d 0 18 1
+1263.0 cmd call 470cb0 1a 1
+1264.0 cmd call 470e6a 0 1a 1
+1265.0 cmd call 470ed8 0 1a 1
+1266.0 cmd call 470f1d 0 1a 1
+1267.0 cmd call 470cb0 1c 1
+1268.0 cmd call 470e6a 0 1c 1
+1269.0 cmd call 470ed8 0 1c 1
+1270.0 cmd call 470f1d 0 1c 1
+1271.0 cmd call 470cb0 0 2
+1272.0 cmd call 470e6a 0 0 2
+1273.0 cmd call 470ed8 0 0 2
+1274.0 cmd call 470f1d 0 0 2
+1275.0 cmd call 470cb0 2 2
+1276.0 cmd call 470e6a 0 2 2
+1277.0 cmd call 470ed8 0 2 2
+1278.0 cmd call 470f1d 0 2 2
+1279.0 cmd call 470cb0 4 2
+1280.0 cmd call 470e6a 0 4 2
+1281.0 cmd call 470ed8 0 4 2
+1282.0 cmd call 470f1d 0 4 2
+1283.0 cmd call 470cb0 6 2
+1284.0 cmd call 470e6a 0 6 2
+1285.0 cmd call 470ed8 0 6 2
+1286.0 cmd call 470f1d 0 6 2
+1287.0 cmd call 470cb0 8 2
+1288.0 cmd call 470e6a 0 8 2
+1289.0 cmd call 470ed8 0 8 2
+1290.0 cmd call 470f1d 0 8 2
+1291.0 cmd call 470cb0 a 2
+1292.0 cmd call 470e6a 0 a 2
+1293.0 cmd call 470ed8 0 a 2
+1294.0 cmd call 470f1d 0 a 2
+1295.0 cmd call 470cb0 c 2
+1296.0 cmd call 470e6a 0 c 2
+1297.0 cmd call 470ed8 0 c 2
+1298.0 cmd call 470f1d 0 c 2
+1299.0 cmd call 470cb0 e 2
+1300.0 cmd call 470e6a 0 e 2
+1301.0 cmd call 470ed8 0 e 2
+1302.0 cmd call 470f1d 0 e 2
+1303.0 cmd call 470cb0 10 2
+1304.0 cmd call 470e6a 0 10 2
+1305.0 cmd call 470ed8 0 10 2
+1306.0 cmd call 470f1d 0 10 2
+1307.0 cmd call 470cb0 12 2
+1308.0 cmd call 470e6a 0 12 2
+1309.0 cmd call 470ed8 0 12 2
+1310.0 cmd call 470f1d 0 12 2
+1311.0 cmd call 470cb0 14 2
+1312.0 cmd call 470e6a 0 14 2
+1313.0 cmd call 470ed8 0 14 2
+1314.0 cmd call 470f1d 0 14 2
+1315.0 cmd call 470cb0 16 2
+1316.0 cmd call 470e6a 0 16 2
+1317.0 cmd call 470ed8 0 16 2
+1318.0 cmd call 470f1d 0 16 2
+1319.0 cmd call 470cb0 18 2
+1320.0 cmd call 470e6a 0 18 2
+1321.0 cmd call 470ed8 0 18 2
+1322.0 cmd call 470f1d 0 18 2
+1323.0 cmd call 470cb0 1a 2
+1324.0 cmd call 470e6a 0 1a 2
+1325.0 cmd call 470ed8 0 1a 2
+1326.0 cmd call 470f1d 0 1a 2
+1327.0 cmd call 470cb0 1c 2
+1328.0 cmd call 470e6a 0 1c 2
+1329.0 cmd call 470ed8 0 1c 2
+1330.0 cmd call 470f1d 0 1c 2
+1331.0 cmd call 470cb0 0 3
+1332.0 cmd call 470e6a 0 0 3
+1333.0 cmd call 470ed8 0 0 3
+1334.0 cmd call 470f1d 0 0 3
+1335.0 cmd call 470cb0 2 3
+1336.0 cmd call 470e6a 0 2 3
+1337.0 cmd call 470ed8 0 2 3
+1338.0 cmd call 470f1d 0 2 3
+1339.0 cmd call 470cb0 4 3
+1340.0 cmd call 470e6a 0 4 3
+1341.0 cmd call 470ed8 0 4 3
+1342.0 cmd call 470f1d 0 4 3
+1343.0 cmd call 470cb0 6 3
+1344.0 cmd call 470e6a 0 6 3
+1345.0 cmd call 470ed8 0 6 3
+1346.0 cmd call 470f1d 0 6 3
+1347.0 cmd call 470cb0 8 3
+1348.0 cmd call 470e6a 0 8 3
+1349.0 cmd call 470ed8 0 8 3
+1350.0 cmd call 470f1d 0 8 3
+1351.0 cmd call 470cb0 a 3
+1352.0 cmd call 470e6a 0 a 3
+1353.0 cmd call 470ed8 0 a 3
+1354.0 cmd call 470f1d 0 a 3
+1355.0 cmd call 470cb0 c 3
+1356.0 cmd call 470e6a 0 c 3
+1357.0 cmd call 470ed8 0 c 3
+1358.0 cmd call 470f1d 0 c 3
+1359.0 cmd call 470cb0 e 3
+1360.0 cmd call 470e6a 0 e 3
+1361.0 cmd call 470ed8 0 e 3
+1362.0 cmd call 470f1d 0 e 3
+1363.0 cmd call 470cb0 10 3
+1364.0 cmd call 470e6a 0 10 3
+1365.0 cmd call 470ed8 0 10 3
+1366.0 cmd call 470f1d 0 10 3
+1367.0 cmd call 470cb0 12 3
+1368.0 cmd call 470e6a 0 12 3
+1369.0 cmd call 470ed8 0 12 3
+1370.0 cmd call 470f1d 0 12 3
+1371.0 cmd call 470cb0 14 3
+1372.0 cmd call 470e6a 0 14 3
+1373.0 cmd call 470ed8 0 14 3
+1374.0 cmd call 470f1d 0 14 3
+1375.0 cmd call 470cb0 16 3
+1376.0 cmd call 470e6a 0 16 3
+1377.0 cmd call 470ed8 0 16 3
+1378.0 cmd call 470f1d 0 16 3
+1379.0 cmd call 470cb0 18 3
+1380.0 cmd call 470e6a 0 18 3
+1381.0 cmd call 470ed8 0 18 3
+1382.0 cmd call 470f1d 0 18 3
+1383.0 cmd call 470cb0 1a 3
+1384.0 cmd call 470e6a 0 1a 3
+1385.0 cmd call 470ed8 0 1a 3
+1386.0 cmd call 470f1d 0 1a 3
+1387.0 cmd call 470cb0 1c 3
+1388.0 cmd call 470e6a 0 1c 3
+1389.0 cmd call 470ed8 0 1c 3
+1390.0 cmd call 470f1d 0 1c 3
+1391.0 cmd poke 508108 0 1
+1392.0 cmd poke 508104 0 1
+1393.0 cmd call 488fa4 1 0 0
+1394.0 cmd poke 508108 0 1
+1395.0 cmd poke 508104 2 1
+1396.0 cmd call 488fa4 1 0 0
+1397.0 cmd poke 508108 0 1
+1398.0 cmd poke 508104 4 1
+1399.0 cmd call 488fa4 1 0 0
+1400.0 cmd poke 508108 0 1
+1401.0 cmd poke 508104 6 1
+1402.0 cmd call 488fa4 1 0 0
+1403.0 cmd poke 508108 0 1
+1404.0 cmd poke 508104 8 1
+1405.0 cmd call 488fa4 1 0 0
+1406.0 cmd poke 508108 0 1
+1407.0 cmd poke 508104 10 1
+1408.0 cmd call 488fa4 1 0 0
+1409.0 cmd poke 508108 0 1
+1410.0 cmd poke 508104 12 1
+1411.0 cmd call 488fa4 1 0 0
+1412.0 cmd poke 508108 0 1
+1413.0 cmd poke 508104 14 1
+1414.0 cmd call 488fa4 1 0 0
+1415.0 cmd poke 508108 0 1
+1416.0 cmd poke 508104 16 1
+1417.0 cmd call 488fa4 1 0 0
+1418.0 cmd poke 508108 0 1
+1419.0 cmd poke 508104 18 1
+1420.0 cmd call 488fa4 1 0 0
+1421.0 cmd poke 508108 0 1
+1422.0 cmd poke 508104 20 1
+1423.0 cmd call 488fa4 1 0 0
+1424.0 cmd poke 508108 0 1
+1425.0 cmd poke 508104 22 1
+1426.0 cmd call 488fa4 1 0 0
+1427.0 cmd poke 508108 1 1
+1428.0 cmd poke 508105 0 1
+1429.0 cmd call 488fa4 1 0 0
+1430.0 cmd poke 508108 1 1
+1431.0 cmd poke 508105 2 1
+1432.0 cmd call 488fa4 1 0 0
+1433.0 cmd poke 508108 1 1
+1434.0 cmd poke 508105 4 1
+1435.0 cmd call 488fa4 1 0 0
+1436.0 cmd poke 508108 1 1
+1437.0 cmd poke 508105 6 1
+1438.0 cmd call 488fa4 1 0 0
+1439.0 cmd poke 508108 1 1
+1440.0 cmd poke 508105 8 1
+1441.0 cmd call 488fa4 1 0 0
+1442.0 cmd poke 508108 1 1
+1443.0 cmd poke 508105 10 1
+1444.0 cmd call 488fa4 1 0 0
+1445.0 cmd poke 508108 1 1
+1446.0 cmd poke 508105 12 1
+1447.0 cmd call 488fa4 1 0 0
+1448.0 cmd poke 508108 1 1
+1449.0 cmd poke 508105 14 1
+1450.0 cmd call 488fa4 1 0 0
+1451.0 cmd poke 508108 1 1
+1452.0 cmd poke 508105 16 1
+1453.0 cmd call 488fa4 1 0 0
+1454.0 cmd poke 508108 1 1
+1455.0 cmd poke 508105 18 1
+1456.0 cmd call 488fa4 1 0 0
+1457.0 cmd poke 508108 1 1
+1458.0 cmd poke 508105 20 1
+1459.0 cmd call 488fa4 1 0 0
+1460.0 cmd poke 508108 1 1
+1461.0 cmd poke 508105 22 1
+1462.0 cmd call 488fa4 1 0 0
+1463.0 cmd poke 508108 2 1
+1464.0 cmd poke 508106 0 1
+1465.0 cmd call 488fa4 1 0 0
+1466.0 cmd poke 508108 2 1
+1467.0 cmd poke 508106 2 1
+1468.0 cmd call 488fa4 1 0 0
+1469.0 cmd poke 508108 2 1
+1470.0 cmd poke 508106 4 1
+1471.0 cmd call 488fa4 1 0 0
+1472.0 cmd poke 508108 2 1
+1473.0 cmd poke 508106 6 1
+1474.0 cmd call 488fa4 1 0 0
+1475.0 cmd poke 508108 2 1
+1476.0 cmd poke 508106 8 1
+1477.0 cmd call 488fa4 1 0 0
+1478.0 cmd poke 508108 2 1
+1479.0 cmd poke 508106 10 1
+1480.0 cmd call 488fa4 1 0 0
+1481.0 cmd poke 508108 2 1
+1482.0 cmd poke 508106 12 1
+1483.0 cmd call 488fa4 1 0 0
+1484.0 cmd poke 508108 2 1
+1485.0 cmd poke 508106 14 1
+1486.0 cmd call 488fa4 1 0 0
+1487.0 cmd poke 508108 2 1
+1488.0 cmd poke 508106 16 1
+1489.0 cmd call 488fa4 1 0 0
+1490.0 cmd poke 508108 2 1
+1491.0 cmd poke 508106 18 1
+1492.0 cmd call 488fa4 1 0 0
+1493.0 cmd poke 508108 2 1
+1494.0 cmd poke 508106 20 1
+1495.0 cmd call 488fa4 1 0 0
+1496.0 cmd poke 508108 2 1
+1497.0 cmd poke 508106 22 1
+1498.0 cmd call 488fa4 1 0 0
+1499.0 cmd poke 508108 3 1
+1500.0 cmd poke 508107 0 1
+1501.0 cmd call 488fa4 1 0 0
+1502.0 cmd poke 508108 3 1
+1503.0 cmd poke 508107 2 1
+1504.0 cmd call 488fa4 1 0 0
+1505.0 cmd poke 508108 3 1
+1506.0 cmd poke 508107 4 1
+1507.0 cmd call 488fa4 1 0 0
+1508.0 cmd poke 508108 3 1
+1509.0 cmd poke 508107 6 1
+1510.0 cmd call 488fa4 1 0 0
+1511.0 cmd poke 508108 3 1
+1512.0 cmd poke 508107 8 1
+1513.0 cmd call 488fa4 1 0 0
+1514.0 cmd poke 508108 3 1
+1515.0 cmd poke 508107 10 1
+1516.0 cmd call 488fa4 1 0 0
+1517.0 cmd poke 508108 3 1
+1518.0 cmd poke 508107 12 1
+1519.0 cmd call 488fa4 1 0 0
+1520.0 cmd poke 508108 3 1
+1521.0 cmd poke 508107 14 1
+1522.0 cmd call 488fa4 1 0 0
+1523.0 cmd poke 508108 3 1
+1524.0 cmd poke 508107 16 1
+1525.0 cmd call 488fa4 1 0 0
+1526.0 cmd poke 508108 3 1
+1527.0 cmd poke 508107 18 1
+1528.0 cmd call 488fa4 1 0 0
+1529.0 cmd poke 508108 3 1
+1530.0 cmd poke 508107 20 1
+1531.0 cmd call 488fa4 1 0 0
+1532.0 cmd poke 508108 3 1
+1533.0 cmd poke 508107 22 1
+1534.0 cmd call 488fa4 1 0 0
+1535.0 cmd call 488fa4 1 3 0
+1536.0 cmd call 488fa4 1 0 7
+1537.0 cmd call 488fa4 2 3 1
+end 1600

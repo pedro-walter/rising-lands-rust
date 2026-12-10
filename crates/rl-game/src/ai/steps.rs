@@ -9,25 +9,25 @@ use crate::layout::units::LIST_OWNER;
 use crate::port::{Ctx, Mem, port};
 use crate::{buildings, campaign, diplomacy, economy, messages, units};
 
-const NO: u32 = u32::MAX;
+pub(super) const NO: u32 = u32::MAX;
 /// What a step that checks a condition returns when it holds.
-const YES: u32 = 1;
+pub(super) const YES: u32 = 1;
 /// A table of bytes by pair of clans (`a + 4 * b`), read both ways: the script's market state
 /// of the pair; its other uses are *unverified*.
 const PAIR_STATE: u32 = 0x4e2918;
 /// The AI's squad records ([`crate::layout::ai::Squad`]), 0x20 bytes each.
 const SQUADS: u32 = 0x51a9e0;
 /// The clan whose script runs: the number of the task list, at +0x1c of the arguments.
-const CLAN: u32 = 0x1c;
+pub(super) const CLAN: u32 = 0x1c;
 /// The task's own index, at +0x20 of the arguments.
-const TASK: u32 = 0x20;
+pub(super) const TASK: u32 = 0x20;
 
 /// The dword `off` bytes into the arguments at `a`.
-fn arg(ctx: &Ctx, a: u32, off: u32) -> u32 {
+pub(super) fn arg(ctx: &Ctx, a: u32, off: u32) -> u32 {
     ctx.rd32(a.wrapping_add(off))
 }
 
-fn bool_step(yes: bool) -> u32 {
+pub(super) fn bool_step(yes: bool) -> u32 {
     if yes { YES } else { NO }
 }
 

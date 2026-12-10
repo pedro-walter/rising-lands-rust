@@ -9,12 +9,15 @@ use crate::port::{Ctx, Mem, port};
 use crate::savefile;
 
 pub mod attack;
+pub mod building_steps;
 pub mod control;
 pub mod economy;
+pub mod ghosts;
 pub mod lists;
 pub mod planner;
 pub mod profile;
 pub mod saveload;
+pub mod scans;
 pub mod squads;
 pub mod steps;
 pub mod tasks;
@@ -23,6 +26,8 @@ pub mod unit_events;
 pub mod waves;
 pub mod zones;
 
+#[cfg(test)]
+mod site_tests;
 #[cfg(test)]
 mod tests;
 
