@@ -1,0 +1,63 @@
+# A multiplayer game of three started in lockstep's offline network: the two other players and
+# everything they send come from `dp` (the X1 debug command). A frame waits for a record of each, so
+# all are queued before the game starts. One leaves, then the other.
+args --skip-intro
+ticks 380
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+155t:dbg:dp join 2 bob
+155t:dbg:dp join 3 eve
+# From here on each frame of the game takes one record of each player still in it.
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 1 0 ffff
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 5 2020
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 3
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 3 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp left 3
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp cmd 2 0
+285t:dbg:dp left 2
+290t:click:312,362

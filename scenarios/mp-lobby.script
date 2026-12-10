@@ -1,0 +1,51 @@
+# The multiplayer screens, in lockstep's offline network: a session opened, messages received in its
+# lobby (`dp`, the X1 debug command), the session left, the closed session joined and its game started.
+args --skip-intro
+ticks 600
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+# The session's map list: one down, one up, then OK.
+145t:move:280,233
+150t:click:280,233
+165t:move:252,233
+170t:click:252,233
+185t:move:312,362
+190t:click:312,362
+# One message is received every 40 frames.
+195t:dbg:dp join 2 bob
+195t:dbg:dp join 3 eve
+195t:dbg:dp left 2
+195t:dbg:dp host
+195t:dbg:dp lost
+# Back to the menu, the object released (Esc on the provider list), then the session list.
+330t:move:97,68
+335t:click:97,68
+355t:move:400,321
+360t:click:400,321
+380t:key:27
+395t:move:400,321
+400t:click:400,321
+430t:move:400,296
+435t:click:400,296
+450t:move:400,321
+455t:click:400,321
+# Joined. A message of some other size, then the host's (0x48 bytes: the map, the players' ids and 1
+# to start), then its record of each frame of the game until it leaves.
+475t:move:312,362
+480t:click:312,362
+485t:dbg:dp msg 1 0 1 2 3
+485t:dbg:dp msg 1 0 4e 45 54 5c 41 4c 49 42 41 42 41 2e 4e 45 54 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0
+485t:dbg:dp cmd 1 0
+485t:dbg:dp cmd 1 0
+485t:dbg:dp cmd 1 0
+485t:dbg:dp cmd 1 0
+485t:dbg:dp cmd 1 0
+485t:dbg:dp cmd 1 0
+485t:dbg:dp cmd 1 0
+485t:dbg:dp cmd 1 0
+485t:dbg:dp cmd 1 0
+485t:dbg:dp cmd 1 0
+485t:dbg:dp left 1

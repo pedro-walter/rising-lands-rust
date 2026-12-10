@@ -1,0 +1,161 @@
+rl-record 1
+fps 30
+seed 0x00000001
+skip-movies 1
+native none
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file textes.txt 1899 409a94109c8620ca
+file C:\RISING\charge.lzs 376866 1464ca0d97c01bbb
+file C:\RISING\Graphics\Blocs.cmp 1426660 2d5b7506f949128d
+file C:\RISING\Graphics\Troops.cmp 3171280 173d00e214585c56
+file C:\RISING\Graphics\Vehicule.cmp 2027609 90fd951f48750e96
+file C:\RISING\Graphics\Creature.cmp 2585477 99c5a8f5a1c79fb9
+file C:\RISING\Graphics\Building.cmp 1272760 d499b835f3907122
+file C:\RISING\Graphics\Others.cmp 2927906 27835dcca9dd4c61
+file C:\RISING\Graphics\Blocs.cmp 1426660 2d5b7506f949128d
+file C:\RISING\Graphics\Troops.cmp 3171280 173d00e214585c56
+file C:\RISING\Graphics\Vehicule.cmp 2027609 90fd951f48750e96
+file C:\RISING\Graphics\Creature.cmp 2585477 99c5a8f5a1c79fb9
+file C:\RISING\Graphics\Building.cmp 1272760 d499b835f3907122
+file C:\RISING\Graphics\Others.cmp 2927906 27835dcca9dd4c61
+file RISING.SBL 51451 7c991e362b9019e8
+file RISING.RUL 26199 8b53d68004115921
+file C:\RISING\Tableau.col 702 d1e06e793e26359e
+file C:\RISING\Couleur.map 609 709b2acdd2b30ed0
+file C:\RISING\SOUND\A.HED 372 3757e4eb9b925962
+file C:\RISING\SOUND\A.SND 525824 639f332427d8be2d
+file C:\RISING\SOUND\B.HED 2872 26cac80cba524458
+file C:\RISING\SOUND\B.SND 1675264 40ac55a2d9a796bf
+file C:\RISING\SOUND\P.HED 10312 3a3c124d7ce66f2b
+file C:\RISING\SOUND\P.SND 10337891 c73fe183a1de435e
+1.0 msg 1000 1c 1 0
+1.0 msg 1000 6 1 0
+1.0 msg 1000 7 0 0
+file D:\events\introfr.avi 55775544 3072d2fdfb21720d
+file C:\RISING\SOUND\A.HED 372 3757e4eb9b925962
+file C:\RISING\SOUND\A.SND 525824 639f332427d8be2d
+file C:\RISING\SOUND\B.HED 2872 26cac80cba524458
+file C:\RISING\SOUND\B.SND 1675264 40ac55a2d9a796bf
+file C:\RISING\SOUND\P.HED 10312 3a3c124d7ce66f2b
+file C:\RISING\SOUND\P.SND 10337891 c73fe183a1de435e
+file C:\RISING\Graphics\menu.cmp 1086250 d597223b91ae2f12
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+40.0 msg 1000 200 0 1410190
+40.0 cur 400 321
+45.0 msg 1000 200 0 1410190
+45.0 msg 1000 201 0 1410190
+45.0 key 1 1
+53.0 msg 1000 202 0 1410190
+53.0 key 1 0
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+75.0 msg 1000 200 0 1280190
+75.0 cur 400 296
+80.0 msg 1000 200 0 1280190
+80.0 msg 1000 201 0 1280190
+80.0 key 1 1
+88.0 msg 1000 202 0 1280190
+88.0 key 1 0
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+115.0 msg 1000 200 0 1280190
+115.0 msg 1000 201 0 1280190
+115.0 key 1 1
+123.0 msg 1000 202 0 1280190
+123.0 key 1 0
+file C:\RISING\pageres.pie 425571 d75203df113c87eb
+145.0 msg 1000 200 0 e90118
+145.0 cur 280 233
+150.0 msg 1000 200 0 e90118
+150.0 msg 1000 201 0 e90118
+150.0 key 1 1
+158.0 msg 1000 202 0 e90118
+158.0 key 1 0
+165.0 msg 1000 200 0 e900fc
+165.0 cur 252 233
+170.0 msg 1000 200 0 e900fc
+170.0 msg 1000 201 0 e900fc
+170.0 key 1 1
+178.0 msg 1000 202 0 e900fc
+178.0 key 1 0
+185.0 msg 1000 200 0 16a0138
+185.0 cur 312 362
+190.0 msg 1000 200 0 16a0138
+190.0 msg 1000 201 0 16a0138
+190.0 key 1 1
+195.0 cmd dp join 2 bob
+195.0 cmd dp join 3 eve
+195.0 cmd dp left 2
+195.0 cmd dp host
+195.0 cmd dp lost
+198.0 msg 1000 202 0 16a0138
+198.0 key 1 0
+330.0 msg 1000 200 0 440061
+330.0 cur 97 68
+335.0 msg 1000 200 0 440061
+335.0 msg 1000 201 0 440061
+335.0 key 1 1
+343.0 msg 1000 202 0 440061
+343.0 key 1 0
+file C:\RISING\Graphics\menu.cmp 1086250 d597223b91ae2f12
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+355.0 msg 1000 200 0 1410190
+355.0 cur 400 321
+360.0 msg 1000 200 0 1410190
+360.0 msg 1000 201 0 1410190
+360.0 key 1 1
+368.0 msg 1000 202 0 1410190
+368.0 key 1 0
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+380.0 msg 1000 100 1b 1
+380.0 msg 1000 102 1b 1
+380.0 key 27 1
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+380.1536 msg 1000 101 1b c0000001
+380.1536 key 27 0
+389.0 msg 1000 200 0 1410190
+394.0 msg 1000 200 0 1410190
+394.0 msg 1000 201 0 1410190
+394.0 key 1 1
+402.0 msg 1000 202 0 1410190
+402.0 key 1 0
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+424.0 msg 1000 200 0 1280190
+424.0 cur 400 296
+429.0 msg 1000 200 0 1280190
+429.0 msg 1000 201 0 1280190
+429.0 key 1 1
+437.0 msg 1000 202 0 1280190
+437.0 key 1 0
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+444.0 msg 1000 200 0 1410190
+444.0 cur 400 321
+449.0 msg 1000 200 0 1410190
+449.0 msg 1000 201 0 1410190
+449.0 key 1 1
+457.0 msg 1000 202 0 1410190
+457.0 key 1 0
+file C:\RISING\pageres.pie 425571 d75203df113c87eb
+469.0 msg 1000 200 0 16a0138
+469.0 cur 312 362
+474.0 msg 1000 200 0 16a0138
+474.0 msg 1000 201 0 16a0138
+474.0 key 1 1
+479.0 cmd dp msg 1 0 1 2 3
+479.0 cmd dp msg 1 0 4e 45 54 5c 41 4c 49 42 41 42 41 2e 4e 45 54 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0
+479.0 cmd dp cmd 1 0
+479.0 cmd dp cmd 1 0
+479.0 cmd dp cmd 1 0
+479.0 cmd dp cmd 1 0
+479.0 cmd dp cmd 1 0
+479.0 cmd dp cmd 1 0
+479.0 cmd dp cmd 1 0
+479.0 cmd dp cmd 1 0
+479.0 cmd dp cmd 1 0
+479.0 cmd dp cmd 1 0
+479.0 cmd dp left 1
+482.0 msg 1000 202 0 16a0138
+482.0 key 1 0
+file C:\RISING\WORLD\NET\ALIBABA.NET 1276246 c16ed749ffc4c304
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+end 594
