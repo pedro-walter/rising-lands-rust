@@ -581,18 +581,19 @@ pub struct Function {
 
 /// The `game` rows of `functions.csv`.
 pub fn parse_functions(text: &str) -> Vec<Function> {
-    let mut v: Vec<Function> = text
-        .lines()
-        .skip(1)
+    let mut lines = text.lines();
+    let header = crate::slice::csv_fields(lines.next().unwrap_or(""));
+    let name_col = header.iter().position(|h| h == "name");
+    let mut v: Vec<Function> = lines
         .filter_map(|l| {
-            let f: Vec<&str> = l.split(',').collect();
-            if f.get(1) != Some(&"game") {
+            let f = crate::slice::csv_fields(l);
+            if f.get(1).map(String::as_str) != Some("game") {
                 return None;
             }
             Some(Function {
                 addr: u32::from_str_radix(f[0].trim_start_matches("0x"), 16).ok()?,
                 size: f.get(2)?.parse().ok()?,
-                name: f.get(11).unwrap_or(&"").to_string(),
+                name: name_col.and_then(|c| f.get(c)).cloned().unwrap_or_default(),
             })
         })
         .collect();
@@ -834,11 +835,18 @@ mod tests {
              0x401000,game,16,1,0,0,,,,todo,,f1,,\n0x401010,game,8,1,0,0,,,,todo,,,,\n0x48d3c8,crt,4,1,0,0,,,,n/a,,,,\n",
         );
         assert_eq!(f.len(), 2);
+        assert_eq!(f[0].name, "f1");
         let blocks: BTreeMap<u32, (u32, u64)> = parse_blocks("block,size,count\n0x401000,6,3\n0x40100c,8,1\n")
             .into_iter()
             .map(|(a, s, c)| (a, (s, c)))
             .collect();
         assert_eq!(roll_up(&f, &blocks), vec![(10, 3), (0, 0)]);
+    }
+
+    #[test]
+    fn parse_functions_reads_name_column_past_quoted_fields() {
+        let f = parse_functions("addr,region,size,abi,name\n0x401000,game,16,\"eax, edx\",units_step\n");
+        assert_eq!(f[0].name, "units_step");
     }
 
     #[test]
@@ -1111,7 +1119,7 @@ mod tests {
         assert_eq!(diff_ppm(&ppm("orig"), &ppm("native")), "1 pixels differ in (1,0)-(1,0)");
 
         let funcs = d.join("functions.csv");
-        std::fs::write(&funcs, "h\n0x401000,game,16,1,0,0,,,,todo,,f1,,\n0x401100,game,32,1,0,0,,,,todo,,f2,,\n")
+        std::fs::write(&funcs, "addr,region,size,lines,level,n_callers,callees,fp,imports,status,batch,name,rust,notes\n0x401000,game,16,1,0,0,,,,todo,,f1,,\n0x401100,game,32,1,0,0,,,,todo,,f2,,\n")
             .unwrap();
         cmd_coverage(&o, &[], "none", &funcs).unwrap();
         let out = std::fs::read_to_string(o.work.join("coverage-functions.csv")).unwrap();
