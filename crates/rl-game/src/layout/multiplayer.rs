@@ -5,6 +5,10 @@ use rl_mem::{Array, Global};
 
 /// The DirectPlay object (`IDirectPlay`); `0x46d0e5` calls its method at vtable offset 0x68.
 pub const DPLAY_OBJECT: Global<u32> = Global::new(0x507db4);
+/// The number of the provider [`DPLAY_OBJECT`] was made for (`0x46c9d3`).
+pub const PROVIDER: Global<u32> = Global::new(0x507e64);
+/// The 16-byte id of the DirectPlay interface `0x46c9d3` asks for.
+pub const INTERFACE_GUID: u32 = 0x49598c;
 /// The id of this machine's player in the session.
 pub const LOCAL_PLAYER_ID: Global<u32> = Global::new(0x507e68);
 /// How many entries [`REMOTE_IDS`] and [`REMOTE_HANDLES`] hold (read as signed).

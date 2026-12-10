@@ -24,8 +24,9 @@ pub struct Services<'a> {
     pub ddraw: Box<dyn ddraw::DirectDraw + 'a>,
     /// The DirectSound calls ([`dsound::Host`]; a difftest as for `ddraw`).
     pub dsound: Box<dyn dsound::DirectSound + 'a>,
-    /// The DirectPlay enumerations, for native code that runs the guest callbacks itself.
-    pub dplay: Box<dyn dplay::Service + 'a>,
+    /// The DirectPlay calls ([`dplay::Host`]; a difftest as for `ddraw`). Native code runs the
+    /// callbacks of an enumeration itself.
+    pub dplay: Box<dyn dplay::DirectPlay + 'a>,
     /// Driver steps native code stood in for (decision 2(i)). The COM stub path runs each guest
     /// callback in its own `Machine::step` and resumes after the stub in one more; native code
     /// that calls the callbacks itself adds those steps here, and the lockstep counter takes them

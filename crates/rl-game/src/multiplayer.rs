@@ -4,7 +4,46 @@
 
 use crate::layout::multiplayer::*;
 use crate::layout::players::{CONTROLLER_HUMAN, player};
-use crate::port::{Ctx, Mem, com, port};
+use crate::port::{Ctx, Mem, port};
+use rl_host::dplay::SessionInfo;
+use rl_mem::Array;
+
+/// `Send`'s flag for a message that must arrive (`DPSEND_GUARANTEED`).
+const SEND_GUARANTEED: u32 = 1;
+
+/// The 16 bytes (a GUID) at `at`, as DirectPlay reads them.
+fn host_guid(ctx: &Ctx, at: u32) -> [u8; 16] {
+    let mut guid = [0; 16];
+    guid.copy_from_slice(&ctx.host_bytes(at, 16));
+    guid
+}
+
+/// The DirectPlay object a method is about to be called on. The original faults on a null one, as
+/// when the session is lost in a game: the menu it goes back to released the object, and it receives
+/// once more ([`commands::await_records`]).
+fn object(ctx: &Ctx) -> u32 {
+    let object = DPLAY_OBJECT.get(ctx);
+    assert!(object != 0, "access violation: no DirectPlay object");
+    object
+}
+
+/// `Open` of the DirectPlay object with the session description at `desc`.
+fn open(ctx: &mut Ctx, object: u32, desc: u32, flags: u32) -> u32 {
+    ctx.push_residue(&[object, desc, flags]);
+    let word = |at: u32| {
+        let b = ctx.host_bytes(desc.wrapping_add(at), 4);
+        u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+    };
+    let session = SessionInfo {
+        guid: host_guid(ctx, desc.wrapping_add(8)),
+        app_guid: host_guid(ctx, desc.wrapping_add(0x18)),
+        name: ctx.host_cstr(word(0x30)),
+        max_players: word(0x28),
+        flags: word(4),
+        ..Default::default()
+    };
+    ctx.host().dplay.open(object, session, flags)
+}
 
 /// Guest `0x46c9a8`: returns 0 (a stub: no error).
 #[port(0x46c9a8, abi = "-> eax", check = 0x20f3_6a03)]
@@ -26,14 +65,13 @@ pub fn copy_session(ctx: &mut Ctx, dest: u32) -> u32 {
     0
 }
 
-/// The index of the first remote player whose id satisfies `matches`, scanning the first
-/// [`REMOTE_COUNT`] entries (the count is signed).
-fn find_remote(ctx: &Ctx, matches: impl Fn(u32, u32) -> bool) -> Option<u32> {
+/// The index of the first of the [`REMOTE_COUNT`] (signed) entries of `table` that is `value`.
+fn find_remote(ctx: &Ctx, table: Array<u32>, value: u32) -> Option<u32> {
     let end = (REMOTE_COUNT.get(ctx) as i32).wrapping_mul(4);
     let mut at = 0i32;
     while at < end {
         let i = at as u32 / 4;
-        if matches(REMOTE_IDS.get(ctx, i), REMOTE_HANDLES.get(ctx, i)) {
+        if table.get(ctx, i) == value {
             return Some(i);
         }
         at += 4;
@@ -41,15 +79,20 @@ fn find_remote(ctx: &Ctx, matches: impl Fn(u32, u32) -> bool) -> Option<u32> {
     None
 }
 
-/// Guest `0x46d0e5`: calls the DirectPlay object's method at vtable offset 0x68 with the local
-/// player id, the handle of the remote player with id `id` (0 for id 0 or an unknown one), 1,
-/// `a` and `b`. The result is ignored.
-#[port(0x46d0e5, abi = "eax=id:u32, edx=a:u32, ebx=b:u32", check = 0x4e2f_dfe7, clobbers = "eax, edx, ebx, eflags")]
-pub fn send(ctx: &mut Ctx, id: u32, a: u32, b: u32) {
-    let handle =
-        if id == 0 { 0 } else { find_remote(ctx, |remote, _| remote == id).map_or(0, |i| REMOTE_HANDLES.get(ctx, i)) };
-    let (local, object) = (LOCAL_PLAYER_ID.get(ctx), DPLAY_OBJECT.get(ctx));
-    com(ctx, object, 0x68, &[local, handle, 1, a, b]);
+/// Guest `0x46d0e5`: sends (`Send`, guaranteed) the `size` bytes at `data` from the local player to
+/// the remote player with id `id`, or to everyone for id 0 or an unknown one. The result is ignored.
+#[port(
+    0x46d0e5,
+    abi = "eax=id:u32, edx=data:u32, ebx=size:u32",
+    check = 0x4e2f_dfe7,
+    clobbers = "eax, edx, ebx, eflags"
+)]
+pub fn send(ctx: &mut Ctx, id: u32, data: u32, size: u32) {
+    let handle = if id == 0 { 0 } else { find_remote(ctx, REMOTE_IDS, id).map_or(0, |i| REMOTE_HANDLES.get(ctx, i)) };
+    let (local, object) = (LOCAL_PLAYER_ID.get(ctx), object(ctx));
+    ctx.push_residue(&[object, local, handle, SEND_GUARANTEED, data, size]);
+    let bytes = ctx.host_bytes(data, size);
+    ctx.host().dplay.send(object, local, handle, SEND_GUARANTEED, &bytes);
 }
 
 /// Guest `0x46d2d5`: the id of the remote player whose handle is the local player id
@@ -57,7 +100,7 @@ pub fn send(ctx: &mut Ctx, id: u32, a: u32, b: u32) {
 #[port(0x46d2d5, abi = "-> eax", check = 0x7546_d777, clobbers = "eflags")]
 pub fn local_remote_id(ctx: &mut Ctx) -> u32 {
     let local = LOCAL_PLAYER_ID.get(ctx);
-    find_remote(ctx, |_, handle| handle == local).map_or(0, |i| REMOTE_IDS.get(ctx, i))
+    find_remote(ctx, REMOTE_HANDLES, local).map_or(0, |i| REMOTE_IDS.get(ctx, i))
 }
 
 /// Guest `0x46d70c`: the first clan 0-3 that is human ([`CONTROLLER_HUMAN`]) and has the player
@@ -267,9 +310,9 @@ pub fn enum_sessions(ctx: &mut Ctx, dest: u32, out: u32) {
 /// instance id is kept at [`OWN_SESSION_GUID`], the session block is cleared and filled with
 /// the name (at most 0x7f bytes) and [`HOSTING`] and the sixth remote handle are set to 1; 0 is
 /// answered.
-#[port(0x46cb20, abi = "eax=name:u32 -> eax", check = 0x4ab0_a2b6)]
+#[port(0x46cb20, abi = "eax=name:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn open_session(ctx: &mut Ctx, name: u32) -> u32 {
-    let object = DPLAY_OBJECT.get(ctx);
+    let object = object(ctx);
     ctx.with_stack(0x50, |ctx, esp| {
         crate::crt::string::memset(ctx, esp, 0, 0x50);
         ctx.wr32(esp, 0x50);
@@ -280,7 +323,7 @@ pub fn open_session(ctx: &mut Ctx, name: u32) -> u32 {
         }
         ctx.wr32(esp + 0x28, 4);
         ctx.wr32(esp + 0x30, name);
-        let r = com(ctx, object, 0x60, &[esp, 2]);
+        let r = open(ctx, object, esp, rl_host::dplay::OPEN_CREATE);
         if r != 0 {
             return r;
         }

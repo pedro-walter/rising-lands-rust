@@ -1,12 +1,13 @@
-//! The guest's side of the DirectX COM objects. DirectDraw is [`rl_host::ddraw`] and DirectSound
-//! [`rl_host::dsound`], which ported code calls directly.
+//! The guest's side of the DirectX COM objects. DirectDraw is [`rl_host::ddraw`], DirectSound
+//! [`rl_host::dsound`] and DirectPlay [`rl_host::dplay`] (its guest side is in [`crate::dplay`]),
+//! which ported code calls directly.
 //!
 //! A COM object in the guest is a pointer to a pointer to a vtable. Each vtable
 //! slot points at a `ret N` stub; the code hook in [`crate::machine`] routes the
 //! call here by stub address.
 
 use crate::machine::*;
-use rl_host::com::{Interface, Table};
+use rl_host::com::Table;
 pub use rl_host::ddraw;
 use rl_host::ddraw::{DirectDraw, NewSurface, Rect};
 use rl_host::dsound::{self, DirectSound, Format, NewBuffer};
@@ -17,7 +18,7 @@ pub struct Com {
     pub table: Table,
     pub ddraw: ddraw::Objects,
     pub dsound: dsound::Objects,
-    pub dplay: Option<crate::dplay::Dp>,
+    pub dplay: rl_host::dplay::Objects,
 }
 
 impl Com {
@@ -27,72 +28,12 @@ impl Com {
     }
 }
 
-static DPLAY: Interface = Interface {
-    name: "IDirectPlay",
-    methods: &[
-        ("QueryInterface", 3),
-        ("AddRef", 1),
-        ("Release", 1),
-        ("AddPlayerToGroup", 3),
-        ("Close", 1),
-        ("CreateGroup", 6),
-        ("CreatePlayer", 7),
-        ("DeletePlayerFromGroup", 3),
-        ("DestroyGroup", 2),
-        ("DestroyPlayer", 2),
-        ("EnumGroupPlayers", 6),
-        ("EnumGroups", 5),
-        ("EnumPlayers", 5),
-        ("EnumSessions", 6),
-        ("GetCaps", 3),
-        ("GetGroupData", 5),
-        ("GetGroupName", 4),
-        ("GetMessageCount", 3),
-        ("GetPlayerAddress", 4),
-        ("GetPlayerCaps", 4),
-        ("GetPlayerData", 5),
-        ("GetPlayerName", 4),
-        ("GetSessionDesc", 3),
-        ("Initialize", 2),
-        ("Open", 3),
-        ("Receive", 6),
-        ("Send", 6),
-        ("SetGroupData", 5),
-        ("SetGroupName", 4),
-        ("SetPlayerData", 5),
-        ("SetPlayerName", 4),
-        ("SetSessionDesc", 3),
-        // IDirectPlay3
-        ("AddGroupToGroup", 3),
-        ("CreateGroupInGroup", 7),
-        ("DeleteGroupFromGroup", 3),
-        ("EnumConnections", 5),
-        ("EnumGroupsInGroup", 6),
-        ("GetGroupConnectionSettings", 5),
-        ("InitializeConnection", 3),
-        ("SecureOpen", 4),
-        ("SendChatMessage", 5),
-        ("SetGroupConnectionSettings", 4),
-        ("StartSession", 4),
-        ("GetGroupFlags", 3),
-        ("GetGroupParent", 3),
-        ("GetPlayerAccount", 5),
-        ("GetPlayerFlags", 3),
-    ],
-};
-
 /// `DirectDrawCreate(guid, &object, NULL)`.
 pub fn direct_draw_create(uc: &mut Uc, out: u32) -> u32 {
     let (mut dd, heap) = uc.get_data_mut().ddraw();
     let (r, o) = dd.create(heap);
     wr32(uc, out, o);
     r
-}
-
-pub fn new_dplay_object(uc: &mut Uc) -> u32 {
-    let st = uc.get_data_mut();
-    let mut mem = GuestRam { ram: &mut st.ram, capture: &mut st.capture };
-    st.com.table.new_object(&mut mem, &mut st.heap, &DPLAY)
 }
 
 /// `DirectSoundCreate(guid, &object, NULL)`.
@@ -295,19 +236,13 @@ pub fn call_method(uc: &mut Uc, addr: u32, a: &[u32; 14]) -> Option<u32> {
     }
     let this = a[0];
     Some(match (iface, name) {
+        ("IDirectPlay", m) if m != "AddRef" => return crate::dplay::call_method(uc, m, a, addr),
         (_, "AddRef") => uc.get_data_mut().com.table.add_ref(this),
         (_, "Release") => {
             let (mut ds, heap) = uc.get_data_mut().dsound();
             ds.release(heap, this)
         }
-        ("IDirectPlay", "QueryInterface") => {
-            // Any interface the game asks for is served by the same object type.
-            let o = new_dplay_object(uc);
-            wr32(uc, a[2], o);
-            0
-        }
         (_, "QueryInterface") => 0x8000_4002,
-        ("IDirectPlay", m) => return crate::dplay::call_method(uc, m, a, addr),
         _ => {
             if let Some(r) = call_ddraw(uc, iface, name, a).or_else(|| call_dsound(uc, iface, name, a)) {
                 return Some(r);

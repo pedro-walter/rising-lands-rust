@@ -401,17 +401,6 @@ impl<'a> Ctx<'a> {
     }
 }
 
-/// Calls method `slot` of the COM object `obj` with `args` after the object pointer, as guest
-/// code does (DirectPlay, until it is a host service too).
-pub(crate) fn com(ctx: &mut Ctx, obj: u32, slot: u32, args: &[u32]) -> u32 {
-    let vtable = ctx.rd32(obj);
-    let method = ctx.rd32(vtable.wrapping_add(slot));
-    let mut stack = Vec::with_capacity(args.len() + 1);
-    stack.push(obj);
-    stack.extend_from_slice(args);
-    ctx.call(method, Regs::default(), &stack).eax
-}
-
 /// Guest memory, through the backend. Ports bring [`Mem`] into scope (`use crate::port::Mem`).
 impl Mem for Ctx<'_> {
     fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
@@ -638,8 +627,10 @@ pub mod testing {
         /// The sound buffers; `cd` is their mixer too.
         pub dsound: rl_host::dsound::Objects,
         com: rl_host::com::Table,
-        /// The DirectPlay enumerations (the real network when not set).
-        pub dplay: Option<Box<dyn rl_host::dplay::Service>>,
+        /// DirectPlay (no network unless set).
+        pub dplay: rl_host::dplay::Objects,
+        /// The service's messages to the player go nowhere.
+        ui: (),
         /// `Services::skipped_steps`.
         pub skipped_steps: u32,
     }
@@ -723,16 +714,17 @@ pub mod testing {
                 cd: &self.cd,
                 objects: &mut self.objects,
             };
-            let dplay = self
-                .dplay
-                .get_or_insert_with(|| Box::new(rl_host::dplay::Enumerator::<rl_host::dplay::Net>::default()));
             let guest = rl_host::com::Guest::new(&mut self.com, &mut self.mem);
             rl_host::Services {
                 heap: &mut self.heap,
                 win32: Box::new(win32),
                 ddraw: Box::new(rl_host::ddraw::Host { objects: &mut self.ddraw, guest: guest.clone() }),
-                dsound: Box::new(rl_host::dsound::Host { objects: &mut self.dsound, mixer: &self.cd, guest }),
-                dplay: Box::new(&mut **dplay),
+                dsound: Box::new(rl_host::dsound::Host {
+                    objects: &mut self.dsound,
+                    mixer: &self.cd,
+                    guest: guest.clone(),
+                }),
+                dplay: Box::new(rl_host::dplay::Host { objects: &mut self.dplay, guest, ui: &mut self.ui }),
                 skipped_steps: &mut self.skipped_steps,
             }
         }
@@ -776,7 +768,8 @@ mod tests {
         com: rl_host::com::Table,
         /// The memory of the DirectDraw surfaces (none is made here).
         flat: rl_mem::Flat,
-        dplay: rl_host::dplay::Enumerator<rl_host::dplay::Offline>,
+        dplay: rl_host::dplay::Objects,
+        ui: (),
         skipped_steps: u32,
         guest_calls: Vec<u32>,
         counted: Vec<u32>,
@@ -815,8 +808,12 @@ mod tests {
                 heap: &mut self.heap,
                 win32: Box::new(win32),
                 ddraw: Box::new(rl_host::ddraw::Host { objects: &mut self.ddraw, guest: guest.clone() }),
-                dsound: Box::new(rl_host::dsound::Host { objects: &mut self.dsound, mixer: &self.cd, guest }),
-                dplay: Box::new(&mut self.dplay),
+                dsound: Box::new(rl_host::dsound::Host {
+                    objects: &mut self.dsound,
+                    mixer: &self.cd,
+                    guest: guest.clone(),
+                }),
+                dplay: Box::new(rl_host::dplay::Host { objects: &mut self.dplay, guest, ui: &mut self.ui }),
                 skipped_steps: &mut self.skipped_steps,
             }
         }

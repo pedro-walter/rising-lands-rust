@@ -2,6 +2,7 @@
 //! Opened with the key left of `1` in the window, or from scripts with `dbg <command>`.
 
 use crate::machine::{Uc, rd_bytes, rd32, reg, set_reg, wr_bytes, wr32};
+use rl_host::dplay::Message;
 use unicorn_engine::RegisterX86 as R;
 
 /// Per-player resource table: 8-byte entries indexed `player * 4 + kind`, current amount at +2 (u16).
@@ -28,7 +29,7 @@ fn set_u16(uc: &mut Uc, addr: u32, v: u16) {
     wr_bytes(uc, addr, &v.to_le_bytes());
 }
 
-pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | snap | diff | help";
+pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | dp <join id [nome] | left id | lost | host | cmd de comando [args...] | msg de para bytes...> | snap | diff | help";
 
 /// Memory snapshot taken by `snap`, for `diff` (region start, bytes).
 static SNAP: std::sync::Mutex<Vec<(u64, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
@@ -130,6 +131,36 @@ pub fn tick(uc: &mut Uc) {
             }
         }
     }
+}
+
+/// The DirectPlay message the arguments of `dp` describe (hex numbers): a player joining or leaving,
+/// the session lost, this machine becoming the host, the game's command record (word 0 the command,
+/// words 1 to 4 its arguments, a "present" dword at +0xc) or any bytes from player `de` (0: the
+/// system). The message goes to this machine's receive queue, as if the network had brought it;
+/// nothing is sent.
+fn dplay_message(uc: &Uc, args: &[&str]) -> Option<Message> {
+    Some(match args {
+        ["join", id, name @ ..] => {
+            let players = uc.get_data().com.dplay.net.players().len() as u32 + 1;
+            Message::player_joined(hex(id)?, &name.join(" "), players)
+        }
+        ["left", id] => Message::player_left(hex(id)?),
+        ["lost"] => Message::session_lost(),
+        ["host"] => Message::now_host(),
+        ["cmd", from, words @ ..] if (1..=5).contains(&words.len()) => {
+            let mut data = vec![0u8; 0x10];
+            for (i, w) in words.iter().enumerate() {
+                data[i * 2..i * 2 + 2].copy_from_slice(&(hex(w)? as u16).to_le_bytes());
+            }
+            data[0xc] = 1;
+            Message { from: hex(from)?, to: 0, data }
+        }
+        ["msg", from, to, bytes @ ..] if !bytes.is_empty() => {
+            let data = bytes.iter().map(|b| u8::from_str_radix(b, 16).ok()).collect::<Option<Vec<u8>>>()?;
+            Message { from: hex(from)?, to: hex(to)?, data }
+        }
+        _ => return None,
+    })
 }
 
 /// Runs one console command; the returned text is shown to the user.
@@ -444,6 +475,14 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
             wr_bytes(uc, a, &b);
             format!("{a:#x} = {} BYTES", b.len())
         }
+        ["dp", args @ ..] => match dplay_message(uc, args) {
+            Some(m) => {
+                let queue = &mut uc.get_data_mut().com.dplay.queue;
+                queue.push_back(m);
+                format!("MENSAGEM NA FILA ({})", queue.len())
+            }
+            None => "USO: dp join <id> [nome] | left <id> | lost | host | cmd <de> <comando> [args...] | msg <de> <para> <bytes...>".into(),
+        },
         ["snap"] => {
             let regs = data_regions(uc);
             let snap: Vec<_> =
@@ -564,6 +603,72 @@ mod tests {
         assert_eq!(rd_bytes(&uc, 0x40_1020, 2), [44, 0], "width 1 keeps only the low byte");
         assert_eq!(run(&mut uc, "peek zz"), "ENDERECO INVALIDO");
         assert_eq!(run(&mut uc, "poke 401000 abc"), "ARGUMENTO INVALIDO");
+    }
+
+    #[test]
+    fn dp_queues_directplay_messages_and_sends_nothing() {
+        use rl_host::dplay::{Network, Objects, SessionInfo};
+        /// A network nothing may be sent on.
+        struct Quiet;
+        impl Network for Quiet {
+            fn sessions(&self) -> Vec<SessionInfo> {
+                panic!("looked for sessions")
+            }
+            fn players(&self) -> Vec<(u32, String, bool)> {
+                vec![(1, "me".into(), true)]
+            }
+            fn start_discovery(&self) {
+                panic!("discovery")
+            }
+            fn host(&self, _: SessionInfo) -> Result<(), String> {
+                panic!("host")
+            }
+            fn join(&self, _: &SessionInfo) -> Result<(), String> {
+                panic!("join")
+            }
+            fn create_player(&self, _: &str) -> Result<u32, String> {
+                panic!("create_player")
+            }
+            fn destroy_player(&self, _: u32) {
+                panic!("destroy_player")
+            }
+            fn send(&self, _: u32, _: u32, _: &[u8]) {
+                panic!("send")
+            }
+            fn close(&self) {
+                panic!("close")
+            }
+        }
+        let mut uc = game();
+        uc.get_data_mut().com.dplay = Objects::new(Quiet);
+        for line in ["dp join 5 bob x", "dp left 5", "dp lost", "dp host", "dp cmd 5 1c 2 ffff", "dp msg 5 1 0a ff"] {
+            assert!(run(&mut uc, line).starts_with("MENSAGEM NA FILA ("), "{line}");
+        }
+        for line in [
+            "dp",
+            "dp join",
+            "dp left zz",
+            "dp cmd 5",
+            "dp cmd 5 1 2 3 4 5 6",
+            "dp cmd zz 1",
+            "dp msg 5 1",
+            "dp msg 5 1 100",
+        ] {
+            assert!(run(&mut uc, line).starts_with("USO: dp"), "{line}");
+        }
+        let queue: Vec<Message> = uc.get_data().com.dplay.queue.iter().cloned().collect();
+        let record = [0x1c, 0, 2, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
+        assert_eq!(
+            queue,
+            [
+                Message::player_joined(5, "bob x", 2),
+                Message::player_left(5),
+                Message::session_lost(),
+                Message::now_host(),
+                Message { from: 5, to: 0, data: record.to_vec() },
+                Message { from: 5, to: 1, data: vec![10, 255] },
+            ]
+        );
     }
 
     #[test]

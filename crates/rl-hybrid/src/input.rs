@@ -39,6 +39,15 @@ impl Ui {
     }
 }
 
+impl rl_host::dplay::Ui for Ui {
+    fn toast(&mut self, text: String) {
+        Ui::toast(self, text);
+    }
+    fn ask_host_address(&mut self) {
+        self.want_host_address = true;
+    }
+}
+
 pub fn post(uc: &mut Uc, message: u32, wparam: u32, lparam: u32) {
     uc.get_data_mut().msgs.push_back(Msg { hwnd: HWND_MAIN, message, wparam, lparam });
 }

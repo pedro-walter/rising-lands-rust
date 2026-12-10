@@ -5,7 +5,7 @@ mod frontend;
 mod options;
 mod overlay;
 
-use rl_hybrid::{audio, com, coverage, debug, dplay, input, lockstep, machine, video};
+use rl_hybrid::{audio, com, coverage, debug, input, lockstep, machine, video};
 use rl_platform::{App, AudioSource, Frame, Input, MouseButton, RgbFrame, ScriptAction, ScriptStep, Window};
 
 use std::{
@@ -287,7 +287,7 @@ impl App for HybridApp {
         if let Some(h) = self.m.uc.get_data_mut().ui.submitted_host.take() {
             let _ = std::fs::create_dir_all(userdir());
             let _ = std::fs::write(userdir().join("lasthost.txt"), &h);
-            self.m.uc.get_data_mut().com.dplay.get_or_insert_with(dplay::Dp::new).net.add_host(&h);
+            self.m.uc.get_data_mut().com.dplay.net.add_host(&h);
         }
 
         const MAX_STEPS_PER_TICK: usize = 256;

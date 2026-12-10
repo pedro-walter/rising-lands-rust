@@ -211,19 +211,13 @@ impl Net {
         Net { port: PORT, core: Arc::new(Mutex::new(core)), tx, rx }
     }
 
-    /// Starts looking for sessions on the LAN and at any `RL_JOIN` addresses.
     /// TCP port this process is hosting on, once `host` has run.
-    #[cfg(any(test, feature = "testing"))]
+    #[cfg(test)]
     pub fn listen_port(&self) -> u16 {
         self.core.lock().unwrap().listen_port
     }
 
-    /// Queues an event as if it had arrived from the network.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn inject(&self, ev: Event) {
-        let _ = self.tx.send(ev);
-    }
-
+    /// Starts looking for sessions on the LAN and at any `RL_JOIN` addresses.
     pub fn start_discovery(&self) {
         {
             let mut c = self.core.lock().unwrap();
@@ -269,7 +263,7 @@ impl Net {
         });
     }
 
-    #[cfg(any(test, feature = "testing"))]
+    #[cfg(test)]
     pub fn stop_discovery(&self) {
         self.core.lock().unwrap().discovering = false;
     }
@@ -679,11 +673,11 @@ fn client_reader(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event
 }
 
 /// Tests that host a session or run LAN discovery take this lock (each also uses its own port).
-#[cfg(any(test, feature = "testing"))]
+#[cfg(test)]
 pub static NET_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 /// A UDP port that is free right now, for tests that host or discover on their own port.
-#[cfg(any(test, feature = "testing"))]
+#[cfg(test)]
 pub fn free_port() -> u16 {
     UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).and_then(|s| s.local_addr()).map_or(PORT + 1, |a| a.port())
 }

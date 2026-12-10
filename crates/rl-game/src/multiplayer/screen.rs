@@ -144,7 +144,7 @@ const HOST_PREFIX: u32 = 0x494ae5;
 /// is clan 0, clan 0 is a human ([`players::init_record`] controller 1) and clans 1 to 3 have no
 /// controller, and the lobby message becomes the host text followed by the name of the list
 /// cursor ([`CURSOR_NAMES`], 0x100 bytes each). Answers 1.
-#[port(0x4694d4, abi = "-> al", check = 0x0220_632a)]
+#[port(0x4694d4, frame = 0x10, abi = "-> al", check = 0x0220_632a)]
 pub fn host_game(ctx: &mut Ctx) -> u8 {
     leave(ctx);
     if open_session(ctx, TITLE_TEXT) != 0 || create_local_player(ctx, TITLE_TEXT) != 0 {
@@ -171,7 +171,7 @@ const CURSOR_SESSION: u32 = 0x4e5911;
 /// Guest `0x469597`: joins a game: leaves the session, joins the session whose index is the
 /// signed top byte of the dword at [`CURSOR_SESSION`] plus the list cursor and creates the local
 /// player (named with the lobby title). 1 in AL, or 0 when either fails.
-#[port(0x469597, abi = "-> al", check = 0x8938_7b03)]
+#[port(0x469597, frame = 4, abi = "-> al", check = 0x8938_7b03, clobbers = "eflags")]
 pub fn join_game(ctx: &mut Ctx) -> u8 {
     leave(ctx);
     let word = ctx.rd32(CURSOR_SESSION.wrapping_add(LIST_CURSOR.get(ctx) as u32));

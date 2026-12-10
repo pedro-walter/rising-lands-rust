@@ -18,37 +18,10 @@
 //! [`REMOTE_PLAYER_CALLBACK`]: crate::layout::multiplayer::REMOTE_PLAYER_CALLBACK
 
 use crate::port::{Ctx, Regs};
-use rl_host::dplay::{Provider, SessionInfo};
-
-pub const DP_OK: u32 = 0;
+use rl_host::dplay::{DP_OK, Provider, player_name, session_desc};
 
 /// `EnumSessions`'s flag for its last callback: the enumeration timed out.
 const DPESC_TIMEDOUT: u32 = 1;
-
-/// A `DPSESSIONDESC2` (80 bytes) for the session `s` written at `at`, followed by its name.
-pub fn session_desc(at: u32, s: &SessionInfo) -> Vec<u8> {
-    let mut b = vec![0u8; 80];
-    b[0..4].copy_from_slice(&80u32.to_le_bytes());
-    b[4..8].copy_from_slice(&s.flags.to_le_bytes());
-    b[8..24].copy_from_slice(&s.guid);
-    b[24..40].copy_from_slice(&s.app_guid);
-    b[40..44].copy_from_slice(&s.max_players.to_le_bytes());
-    b[44..48].copy_from_slice(&(s.players.len() as u32).to_le_bytes());
-    b[48..52].copy_from_slice(&(at + 80).to_le_bytes());
-    b.extend_from_slice(s.name.as_bytes());
-    b.push(0);
-    b
-}
-
-/// A `DPNAME` (16 bytes) written at `at`, the short name following it.
-pub fn player_name(at: u32, name: &str) -> Vec<u8> {
-    let mut b = vec![0u8; 16];
-    b[0..4].copy_from_slice(&16u32.to_le_bytes());
-    b[8..12].copy_from_slice(&(at + 16).to_le_bytes());
-    b.extend_from_slice(name.as_bytes());
-    b.push(0);
-    b
-}
 
 /// A provider name as the stub writes it in its 48-byte buffer: one byte per `char`, at most 47,
 /// then the NUL (written separately).
@@ -106,7 +79,8 @@ pub fn enum_sessions(ctx: &mut Ctx, desc: u32, callback: u32, context: u32) -> u
     if desc != 0 {
         app.copy_from_slice(&ctx.host_bytes(desc + 24, 16));
     }
-    let sessions = ctx.host().dplay.enum_sessions(app);
+    let object = super::object(ctx);
+    let sessions = ctx.host().dplay.enum_sessions(object, app);
     let timeout = alloc(ctx, 4);
     ctx.host_wr_bytes(timeout, &0u32.to_le_bytes());
     let (mut calls, mut temps) = (Vec::new(), vec![timeout]);
@@ -131,7 +105,8 @@ pub fn enum_players(ctx: &mut Ctx, guid: u32, callback: u32, context: u32, flags
         }
         g
     });
-    let players = ctx.host().dplay.enum_players(session.as_ref());
+    let object = super::object(ctx);
+    let players = ctx.host().dplay.enum_players(object, session.as_ref());
     let (mut calls, mut temps) = (Vec::new(), Vec::new());
     for (id, name) in &players {
         let buf = alloc(ctx, 16 + name.len() as u32 + 1);
@@ -148,7 +123,7 @@ mod tests {
     use crate::port::testing::FlatBackend;
     use crate::port::{Backend, Fpu, Mem, Port};
     use crate::rules::Rules;
-    use rl_host::dplay::{Enumerator, Network};
+    use rl_host::dplay::{Network, Objects, SessionInfo};
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -170,12 +145,8 @@ mod tests {
     }
 
     impl Network for Fake {
-        fn start_discovery(&self) {}
         fn sessions(&self) -> Vec<SessionInfo> {
             vec![session(1, 7, &[(5, "bob")]), session(2, 7, &[(5, "bob"), (6, "eve")]), session(3, 8, &[])]
-        }
-        fn session_by_guid(&self, guid: &[u8; 16]) -> Option<SessionInfo> {
-            self.sessions().into_iter().find(|s| &s.guid == guid)
         }
         fn players(&self) -> Vec<(u32, String, bool)> {
             vec![(1, "alice".into(), true)]
@@ -231,7 +202,8 @@ mod tests {
 
     fn guest(ptr_arg: usize, record: usize) -> Guest {
         let mut flat = FlatBackend::default();
-        flat.dplay = Some(Box::new(Enumerator { net: Fake, ..Default::default() }));
+        flat.dplay = Objects::new(Fake);
+        flat.wr32(crate::layout::multiplayer::DPLAY_OBJECT.addr, 1);
         Guest { flat, seen: Rc::default(), ptr_arg, record }
     }
 
@@ -289,7 +261,7 @@ mod tests {
     #[test]
     fn enum_sessions_with_nothing_found_asks_for_a_host() {
         let mut g = guest(0, 0);
-        g.flat.dplay = Some(Box::new(Enumerator { net: rl_host::dplay::Offline, ..Default::default() }));
+        g.flat.dplay = Objects::default();
         let r = enum_sessions(&mut Ctx::new(&mut g, rl_mem::STACK_TOP - 0x100), 0, 0x46d4df, 1);
         assert_eq!(r, DP_OK);
         assert_eq!(g.seen.borrow().len(), 1, "only the timed-out callback");

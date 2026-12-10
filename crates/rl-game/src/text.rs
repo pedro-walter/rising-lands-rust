@@ -382,7 +382,8 @@ pub fn draw_text_centred(ctx: &mut Ctx, x0: u32, y0: u32, x1: u16, y1: u16, s: u
             let h = ctx.rd16(esp + 0x38);
             ctx.wr16(esp + 0x1c, h);
             i = i.wrapping_add(1);
-            x = x.wrapping_add(ctx.rd32(esp + 0x20));
+            // The original adds a dword whose upper word it never sets; only the lower one of `x` is used.
+            x = x.wrapping_add(ctx.rd16(esp + 0x20) as u32);
         }
     })
 }

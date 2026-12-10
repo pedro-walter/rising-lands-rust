@@ -21,7 +21,6 @@ unicorn-engine = { version = "2.1", default-features = false, features = ["arch_
 
 [dev-dependencies]
 rl-mem = { path = "../rl-mem", features = ["testing"] }
-rl-net = { path = "../rl-net", features = ["testing"] }
 
 [lints]
 workspace = true

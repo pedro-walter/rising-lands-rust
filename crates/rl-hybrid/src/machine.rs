@@ -328,12 +328,11 @@ impl State {
             cd: &self.mixer,
             objects: &mut self.objects,
         };
-        let dplay =
-            crate::dplay::DpService { dp: &mut self.com.dplay, want_host_address: &mut self.ui.want_host_address };
         let ram = GuestRam { ram: &mut self.ram, capture: &mut self.capture };
         let guest = rl_host::com::Guest::new(&mut self.com.table, ram);
         let ddraw = rl_host::ddraw::Host { objects: &mut self.com.ddraw, guest: guest.clone() };
-        let dsound = rl_host::dsound::Host { objects: &mut self.com.dsound, mixer: &self.mixer, guest };
+        let dsound = rl_host::dsound::Host { objects: &mut self.com.dsound, mixer: &self.mixer, guest: guest.clone() };
+        let dplay = rl_host::dplay::Host { objects: &mut self.com.dplay, guest, ui: &mut self.ui };
         rl_host::Services {
             heap: &mut self.heap,
             win32: Box::new(win32),
@@ -356,6 +355,13 @@ impl State {
         let ram = GuestRam { ram: &mut self.ram, capture: &mut self.capture };
         let guest = rl_host::com::Guest::new(&mut self.com.table, ram);
         (rl_host::dsound::Host { objects: &mut self.com.dsound, mixer: &self.mixer, guest }, &mut self.heap)
+    }
+
+    /// The DirectPlay service, as [`State::ddraw`].
+    pub fn dplay(&mut self) -> (rl_host::dplay::Host<'_, GuestRam<'_>>, &mut rl_host::heap::Heap) {
+        let ram = GuestRam { ram: &mut self.ram, capture: &mut self.capture };
+        let guest = rl_host::com::Guest::new(&mut self.com.table, ram);
+        (rl_host::dplay::Host { objects: &mut self.com.dplay, guest, ui: &mut self.ui }, &mut self.heap)
     }
 
     /// The Win32 imports over this machine's state.
@@ -764,7 +770,12 @@ impl Machine {
         // Ported functions, before the first `emu_start` (after the patches, so a patched
         // function fails its guard and keeps running the patched guest code).
         crate::native::install(&mut uc, natives, crate::native::log_from_env()).map_err(|e| format!("native: {e}"))?;
-        if let Some(cfg) = crate::lockstep::Config::from_env()? {
+        let config = crate::lockstep::Config::from_env()?;
+        if config.is_none() {
+            // A lockstep run stays off the network, so that it depends on nothing but its recording.
+            uc.get_data_mut().com.dplay = rl_host::dplay::Objects::new(crate::net::Net::new());
+        }
+        if let Some(cfg) = config {
             let ls = crate::lockstep::Lockstep::new(&cfg, crate::lockstep::writable_sections(&bytes))?;
             uc.get_data_mut().lockstep = Some(Box::new(ls));
         }
@@ -978,8 +989,18 @@ fn on_stub(uc: &mut Uc, addr: u32) {
             Some(s) if addr >= STUB_BASE + 16 => s.name.clone(),
             _ => format!("com@{addr:#x}"),
         };
+        // The callbacks of an enumeration, whose records are in `temps`.
+        let callbacks = match &uc.get_data().pending {
+            Some(Action::Call { target, args, rest, temps, .. }) if !temps.is_empty() => {
+                [vec![(*target, args.clone())], rest.clone()].concat()
+            }
+            _ => Vec::new(),
+        };
         if let Some(c) = uc.get_data_mut().capture.as_mut() {
             c.host_call(&name, &args[..4], eax, wrote);
+            for (target, args) in callbacks {
+                c.host_call(&format!("{}{target:#x}", rl_game::difftest::CALLBACK), &args, None, Vec::new());
+            }
         }
     }
 }

@@ -701,7 +701,7 @@ mod tests {
     /// calls the guest session callback with `Ctx::call` instead of going through the COM stub
     /// (that yields `Action::Call`, fatal in a nested call). Asserted: the port completes with no
     /// nested failure (no `Yielded`), the guest callback ran (here a stub at `SESSION_CALLBACK`
-    /// answering FALSE) and the session count (0: no session is found on a private port, so only
+    /// answering FALSE) and the session count (0: there is no network, so only
     /// the DPESC_TIMEDOUT callback is made) is stored at `out`.
     #[test]
     fn native_enum_sessions_runs_the_guest_callback_without_yielding() {
@@ -709,14 +709,10 @@ mod tests {
         const DEST: u32 = 0x404000;
         const OUT: u32 = 0x403008;
         const CALLED: u32 = 0x403010;
-        let _serial = crate::net::NET_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let seen = std::rc::Rc::new(std::cell::RefCell::new(None));
         let seen2 = seen.clone();
         let mut m = nested_machine(&[0xc3], &["ExitProcess"], move |uc| {
-            let object = crate::com::new_dplay_object(uc);
-            wr32(uc, DPLAY_OBJECT.addr, object);
-            uc.get_data_mut().com.dplay.get_or_insert_with(crate::dplay::Dp::new).net =
-                crate::net::Net::with_port(crate::net::free_port());
+            crate::dplay::create(uc, DPLAY_OBJECT.addr);
             // inc dword [CALLED]; xor eax, eax; ret 0x10 (BOOL CALLBACK, four arguments)
             let mut cb = vec![0xff, 0x05];
             cb.extend(CALLED.to_le_bytes());

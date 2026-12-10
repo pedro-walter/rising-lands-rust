@@ -46,6 +46,7 @@ use bytemap::ByteMap;
 mod bytemap;
 use crate::rules::Rules;
 use rl_host::ddraw::{DDRAW, PALETTE, SURFACE};
+use rl_host::dplay::DPLAY;
 use rl_host::dsound::{DSBUFFER, DSOUND};
 
 const MAGIC: &[u8; 4] = b"RLFX";
@@ -84,6 +85,10 @@ pub struct HostCall {
     /// What the import wrote to guest memory, as `(addr, bytes)` in order (version 3 on).
     pub wrote: Vec<(u32, Vec<u8>)>,
 }
+
+/// What the name of a guest callback an import makes starts with, its address following: recorded
+/// as host calls after the import's.
+pub const CALLBACK: &str = "callback@";
 
 /// One recorded call of the guest function at `addr`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -371,8 +376,6 @@ struct Replay {
     host_errors: RefCell<Vec<String>>,
     /// The original's write set (values at return).
     last: ByteMap,
-    /// No network in a difftest: DirectPlay enumerations find nothing.
-    dplay: rl_host::dplay::Enumerator<rl_host::dplay::Offline>,
     skipped_steps: u32,
 }
 
@@ -389,16 +392,16 @@ impl Replay {
         if !thunk && addr < STUB_BASE {
             return None;
         }
-        let i = (0..self.host.len()).find(|&i| !self.host_taken.borrow()[i])?;
+        let i =
+            (0..self.host.len()).find(|&i| !self.host_taken.borrow()[i] && !self.host[i].name.starts_with(CALLBACK))?;
         let name = &self.host[i].name;
         let ok = if thunk { !name.starts_with("com@") } else { *name == format!("com@{addr:#x}") };
         ok.then_some(i)
     }
 }
 
-/// [`rl_host::win32::Win32`], [`rl_host::ddraw::DirectDraw`] and
-/// [`rl_host::dsound::DirectSound`] answered from the original's
-/// recorded host calls.
+/// [`rl_host::win32::Win32`], [`rl_host::ddraw::DirectDraw`], [`rl_host::dsound::DirectSound`] and
+/// [`rl_host::dplay::DirectPlay`] answered from the original's recorded host calls.
 #[derive(Clone, Copy)]
 pub struct Recorded<'a> {
     calls: &'a [HostCall],
@@ -1038,6 +1041,115 @@ impl rl_host::dsound::DirectSound for Recorded<'_> {
     fn loading(&mut self, _bank: u32, _request: u32) {}
 }
 
+impl Recorded<'_> {
+    /// The next recorded enumeration `method` of the DirectPlay object: its index and the arguments
+    /// of each callback the host then made (recorded after it, [`CALLBACK`]).
+    fn enumeration(&mut self, method: &str, object: u32) -> Option<(usize, Vec<Vec<u32>>)> {
+        let i = self.com_call(&DPLAY, method, object, &[])?;
+        let calls = self.calls[i + 1..].iter().take_while(|c| c.name.starts_with(CALLBACK));
+        Some((i, calls.map(|c| c.args.clone()).collect()))
+    }
+
+    /// The string at `addr` as recorded call `i` left it.
+    fn name_at(&self, i: usize, addr: u32) -> String {
+        (0..0x100).map(|k| self.bytes_at(i, addr + k, 1)[0]).take_while(|b| *b != 0).map(char::from).collect()
+    }
+}
+
+impl rl_host::dplay::DirectPlay for Recorded<'_> {
+    fn create(&mut self, _heap: &mut rl_host::heap::Heap) -> (u32, u32) {
+        // `DirectPlayCreate` is imported by ordinal.
+        let i = self.answer_call("#1", &[(2, 0)]);
+        self.made(i, 1)
+    }
+
+    fn providers(&mut self) -> Vec<rl_host::dplay::Provider> {
+        rl_host::dplay::providers()
+    }
+
+    fn query_interface(&mut self, _heap: &mut rl_host::heap::Heap, object: u32) -> (u32, u32) {
+        let i = self.com_call(&DPLAY, "QueryInterface", object, &[]);
+        self.made(i, 2)
+    }
+
+    fn release(&mut self, object: u32) -> u32 {
+        self.com(&DPLAY, "Release", object, &[])
+    }
+
+    fn enum_sessions(&mut self, object: u32, _app: [u8; 16]) -> Vec<rl_host::dplay::SessionInfo> {
+        let Some((i, callbacks)) = self.enumeration("EnumSessions", object) else { return Vec::new() };
+        // The last one only says that the search timed out.
+        let found = callbacks.iter().filter(|a| a[2] & 1 == 0).map(|a| {
+            let word = |at: u32| self.u32_at(i, a[0] + at);
+            let guid = |at: u32| self.bytes_at(i, a[0] + at, 16).try_into().expect("16 bytes");
+            rl_host::dplay::SessionInfo {
+                guid: guid(8),
+                app_guid: guid(24),
+                name: self.name_at(i, word(48)),
+                max_players: word(40),
+                flags: word(4),
+                // Only their number is in the description.
+                players: vec![Default::default(); word(44) as usize],
+                ..Default::default()
+            }
+        });
+        found.collect()
+    }
+
+    fn enum_players(&mut self, object: u32, _session: Option<&[u8; 16]>) -> Vec<(u32, String)> {
+        let Some((i, callbacks)) = self.enumeration("EnumPlayers", object) else { return Vec::new() };
+        callbacks.iter().map(|a| (a[0], self.name_at(i, self.u32_at(i, a[2] + 8)))).collect()
+    }
+
+    fn open(&mut self, object: u32, _session: rl_host::dplay::SessionInfo, flags: u32) -> u32 {
+        self.com(&DPLAY, "Open", object, &[(2, flags)])
+    }
+
+    fn close(&mut self, object: u32) -> u32 {
+        self.com(&DPLAY, "Close", object, &[])
+    }
+
+    fn create_player(&mut self, object: u32, _name: &str) -> (u32, u32) {
+        let i = self.com_call(&DPLAY, "CreatePlayer", object, &[(3, 0)]);
+        self.made(i, 1)
+    }
+
+    fn destroy_player(&mut self, object: u32, id: u32) -> u32 {
+        self.com(&DPLAY, "DestroyPlayer", object, &[(1, id)])
+    }
+
+    fn get_session_desc(&mut self, object: u32, buffer: u32, _size: u32) -> (u32, u32, Vec<u8>) {
+        let Some(i) = self.com_call(&DPLAY, "GetSessionDesc", object, &[(1, buffer)]) else {
+            return (rl_host::win32::INVALID, 0, Vec::new());
+        };
+        let c = &self.calls[i];
+        let r = c.eax.unwrap_or(rl_host::win32::INVALID);
+        let size = c.args.get(2).map_or(0, |&at| self.u32_at(i, at));
+        (r, size, if r == 0 { self.bytes_at(i, buffer, size) } else { Vec::new() })
+    }
+
+    fn send(&mut self, object: u32, from: u32, to: u32, flags: u32, _data: &[u8]) -> u32 {
+        self.com(&DPLAY, "Send", object, &[(1, from), (2, to), (3, flags)])
+    }
+
+    fn receive(&mut self, object: u32, flags: u32, buffer: u32, _size: u32) -> rl_host::dplay::Received {
+        let Some(i) = self.com_call(&DPLAY, "Receive", object, &[(3, flags)]) else {
+            return rl_host::dplay::Received { result: rl_host::win32::INVALID, ..Default::default() };
+        };
+        let c = &self.calls[i];
+        let result = c.eax.unwrap_or(rl_host::win32::INVALID);
+        // Where the size goes is not recorded, but it is what the call writes first.
+        let size = c.wrote.first().and_then(|(_, v)| v.as_slice().try_into().ok()).map(u32::from_le_bytes);
+        let word = |arg: usize| c.args.get(arg).map_or(0, |&at| self.u32_at(i, at));
+        let message = (result == 0).then(|| rl_host::dplay::Message {
+            from: word(1),
+            to: word(2),
+            data: self.bytes_at(i, buffer, size.unwrap_or(0)),
+        });
+        rl_host::dplay::Received { result, size, message }
+    }
+}
+
 /// Where the replay's own heap (the blocks a port takes through [`rl_host::Services::heap`])
 /// starts: above every heap address the fixture names, so a block never lands on memory the
 /// original used (its guest heap, read or written in the call).
@@ -1086,7 +1198,7 @@ impl Backend for Replay {
             win32: Box::new(recorded),
             ddraw: Box::new(recorded),
             dsound: Box::new(recorded),
-            dplay: Box::new(&mut self.dplay),
+            dplay: Box::new(recorded),
             skipped_steps: &mut self.skipped_steps,
         }
     }
@@ -1204,7 +1316,6 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         host_taken: RefCell::new(vec![false; fx.host.len()]),
         host_errors: RefCell::default(),
         last: ByteMap::from_runs(&fx.writes),
-        dplay: Default::default(),
         skipped_steps: 0,
     };
     let mut regs = fx.entry;
@@ -1498,6 +1609,98 @@ mod tests {
         assert_eq!(errors.borrow().len(), 1);
     }
 
+    #[test]
+    fn recorded_directplay_calls_answer_as_the_original_s() {
+        use rl_host::dplay::{DirectPlay, Message, Received};
+        let call = |name: &str, args: &[u32], eax, wrote: Vec<(u32, Vec<u8>)>| HostCall {
+            name: name.into(),
+            args: args.to_vec(),
+            eax: Some(eax),
+            wrote,
+        };
+        let le = |v: u32| v.to_le_bytes().to_vec();
+        // Both objects have the vtable at 0x1000.
+        let (first, dp) = (0x100, 0x200);
+        let room = rl_host::dplay::SessionInfo {
+            guid: [1; 16],
+            app_guid: [2; 16],
+            name: "room".into(),
+            max_players: 4,
+            flags: 0x44,
+            players: vec![Default::default(); 2],
+            ..Default::default()
+        };
+        let room = rl_host::dplay::session_desc(0x900, &room);
+        let names = [(0xa00, "ann"), (0xa80, "bob")].map(|(at, n)| (at, rl_host::dplay::player_name(at, n))).to_vec();
+        let on = |m: &str| format!("com@{:#x}", STUB_BASE + DPLAY.slot(m).unwrap());
+        let calls = vec![
+            call("#1", &[0x600, 0x500, 0], 0, vec![(0x500, le(first))]),
+            call(&on("QueryInterface"), &[first, 0x610, 0x504, 0], 0, vec![(0x504, le(dp))]),
+            call(&on("Release"), &[first, 0, 0, 0], 2, vec![]),
+            call(&on("Open"), &[dp, 0x620, 2, 0], 0, vec![]),
+            call(&on("CreatePlayer"), &[dp, 0x508, 0x630, 0], 0, vec![(0x508, le(7))]),
+            call(&on("CreatePlayer"), &[dp, 0x508, 0x630, 0], 5, vec![]),
+            call(&on("GetSessionDesc"), &[dp, 0x700, 0x50c, 0], 0, vec![(0x50c, le(3)), (0x700, vec![1, 2, 3])]),
+            call(&on("GetSessionDesc"), &[dp, 0x700, 0x50c, 0], 6, vec![(0x50c, le(9))]),
+            call(&on("Send"), &[dp, 7, 0, 1], 0, vec![]),
+            call(&on("Receive"), &[dp, 0x510, 0x514, 0], 0x8877_001e, vec![(0x518, le(2))]),
+            call(
+                &on("Receive"),
+                &[dp, 0x510, 0x514, 0],
+                0,
+                vec![(0x518, le(2)), (0x800, vec![8, 9]), (0x510, le(4)), (0x514, le(7))],
+            ),
+            call(&on("Receive"), &[dp, 0x510, 0x514, 0], 0x8877_00be, vec![]),
+            HostCall { eax: None, ..call(&on("EnumSessions"), &[dp, 0x640, 0, 0x46d4df], 0, vec![(0x900, room)]) },
+            HostCall { eax: None, ..call("callback@0x46d4df", &[0x900, 0x50c, 0, 1], 0, vec![]) },
+            HostCall { eax: None, ..call("callback@0x46d4df", &[0, 0x50c, 1, 1], 0, vec![]) },
+            HostCall { eax: None, ..call(&on("EnumPlayers"), &[dp, 0x650, 0x46d430, 0], 0, names) },
+            HostCall { eax: None, ..call("callback@0x46d430", &[7, 1, 0xa00, 0], 0, vec![]) },
+            HostCall { eax: None, ..call("callback@0x46d430", &[9, 1, 0xa80, 0], 0, vec![]) },
+            call(&on("EnumPlayers"), &[dp, 0x650, 0x46d430, 0], 0, vec![]),
+            call(&on("DestroyPlayer"), &[dp, 7, 0, 0], 0, vec![]),
+            call(&on("Close"), &[dp, 0, 0, 0], 0, vec![]),
+        ];
+        let mut memory = ByteMap::new();
+        for obj in [first, dp] {
+            memory.insert_run(obj, &0x1000u32.to_le_bytes());
+        }
+        (0..DPLAY.methods.len() as u32 * 4)
+            .step_by(4)
+            .for_each(|slot| memory.insert_run(0x1000 + slot, &(STUB_BASE + slot).to_le_bytes()));
+        let (taken, errors) = (RefCell::new(vec![false; calls.len()]), RefCell::default());
+        let last = ByteMap::new();
+        let mut r = Recorded { calls: &calls, taken: &taken, errors: &errors, memory: &memory, last: &last };
+        let mut heap = rl_host::heap::Heap::default();
+        assert_eq!(DirectPlay::create(&mut r, &mut heap), (0, first));
+        assert_eq!(r.query_interface(&mut heap, first), (0, dp));
+        assert_eq!(DirectPlay::release(&mut r, first), 2);
+        assert_eq!(r.open(dp, Default::default(), 2), 0);
+        assert_eq!((r.create_player(dp, "ann"), r.create_player(dp, "bob").0), ((0, 7), 5));
+        assert_eq!(r.get_session_desc(dp, 0x700, 0xd4), (0, 3, vec![1, 2, 3]));
+        assert_eq!(r.get_session_desc(dp, 0x700, 3), (6, 9, vec![]));
+        assert_eq!(r.send(dp, 7, 0, 1, b"x"), 0);
+        let got = |result, size, message| Received { result, size, message };
+        assert_eq!(r.receive(dp, 0, 0x800, 1), got(0x8877_001e, Some(2), None));
+        let m = Message { from: 4, to: 7, data: vec![8, 9] };
+        assert_eq!(r.receive(dp, 0, 0x800, 2), got(0, Some(2), Some(m)));
+        assert_eq!(r.receive(dp, 0, 0x800, 2), got(0x8877_00be, None, None));
+        // The enumerations answer what the callbacks were given.
+        let s = r.enum_sessions(dp, [0; 16]);
+        assert_eq!((s.len(), s[0].guid, s[0].app_guid), (1, [1; 16], [2; 16]));
+        assert_eq!((s[0].name.as_str(), s[0].max_players, s[0].flags, s[0].players.len()), ("room", 4, 0x44, 2));
+        assert_eq!(r.enum_players(dp, None), [(7, "ann".to_string()), (9, "bob".to_string())]);
+        assert!(r.enum_players(dp, None).is_empty());
+        assert_eq!((r.destroy_player(dp, 7), r.close(dp)), (0, 0));
+        assert_eq!(r.providers().len(), 1);
+        assert!(errors.borrow().is_empty(), "{:?}", errors.borrow());
+        // None left.
+        assert_eq!(r.close(dp), rl_host::win32::INVALID);
+        assert_eq!(r.receive(dp, 0, 0x800, 2).result, rl_host::win32::INVALID);
+        assert_eq!(r.get_session_desc(dp, 0x700, 3).0, rl_host::win32::INVALID);
+        assert_eq!(errors.borrow().len(), 3);
+    }
+
     const SEED: u32 = 0x497164;
     const ESP: u32 = 0x0f0f_f000;
     const RET: u32 = 0x0040_2000;
@@ -1638,7 +1841,6 @@ mod tests {
             host,
             host_errors: RefCell::default(),
             last: ByteMap::new(),
-            dplay: Default::default(),
             skipped_steps: 0,
         };
         let mut regs = Regs::default();
