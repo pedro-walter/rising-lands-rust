@@ -2,19 +2,19 @@
 
 Snapshot of the port's state and the next work, in order, so a new agent can pick up without the chat
 history. Update this file when you finish a piece of work listed here. Last updated 2026-12-10 at
-P4-AUDIT. Resumed 2026-12-09 for an overnight run (batch A, verification; see the
+P4-07a. Resumed 2026-12-09 for an overnight run (batch A, verification; see the
 log below).
 
 ## State
 
-* `inventory/functions.csv`, game region: 1065 verified, 37 ported, 568 retired, 193 todo (the 2 of P4-08 and the
-  191 of P4-07a..e), 1 n/a;
+* `inventory/functions.csv`, game region: 1109 verified, 37 ported, 568 retired, 149 todo (the 2 of P4-08 and the
+  147 of P4-07b..e), 1 n/a;
   crt region: 71 verified, 31 ported, 45 retired, 124 todo (all tagged `P4-CRT` or `P3-CRT-cold`).
   Count with `python3 -I tools/plan_batches.py status`.
 * Last batch: P3-067 (`batches/P3-067.md`). `plan_batches.py next` hands out nothing more: every
   remaining `todo` row carries a batch tag (see the table below), so the planner skips it.
 * Validation: `rl-tool validate all` about 6.5 min on 16 threads, all replays identical. Expected
-  difftest failures (1): see "Difftest failures" below. Details and timings: `docs/VALIDATION_SPEED.md`.
+  difftest failures: none (see "Difftest failures" below). Details and timings: `docs/VALIDATION_SPEED.md`.
 * GitHub CI green on all four OSes up to `6b40694`; later pushes are watched, not awaited
   (`batches/README.md`, CI rule).
 
@@ -44,14 +44,14 @@ log below).
 
 ## Next work, in order
 
-**P4 (host cut-over) is under way (P4-01 to P4-07 done; next P4-07a..e, then P4-08)**: `docs/P4_PLAN.md` (owner questions first, batch order,
+**P4 (host cut-over) is under way (P4-01 to P4-07a done; next P4-07b..e, then P4-08)**: `docs/P4_PLAN.md` (owner questions first, batch order,
 risks) and `batches/P4-01.md`..`P4-11.md`. Items 3, 4, 8 and 9 below are covered there. P4-01 (`rl-tool stubs`,
 result in `batches/P4-01.md`) is done; the owner answered the questions (`docs/P4_PLAN.md`, Decisions). Ports that poll are `resumable` since P4-05: `docs/HYBRID.md` §7.
 
 To hand out a tagged row, clear its `batch` column and run `python3 -I tools/plan_batches.py next -n 1
 --write`, or write a `batches/P3-NNN.md` by hand in the same format.
 
-The 191 functions of **P4-07a..e** are the AI script's (`RISING.RUL`), retired by P2-02 by mistake
+The 191 functions of **P4-07a..e** (07a done 2026-12-10) are the AI script's (`RISING.RUL`), retired by P2-02 by mistake
 (`batches/P4-AUDIT.md`). P4-08 is independent of them; they come first because the AI scenarios then run no guest code
 but the main loop, which is P4-08's own check. `rl-tool coverage --native all`: give it `--work
 local/replay-cov-native`, or it overwrites the index `validate --ports` reads.
@@ -68,11 +68,9 @@ local/replay-cov-native`, or it overwrites the index `validate --ports` reads.
 | 8 | yield group (P4) | `0x460170`, `0x46006c` wndproc, `0x47500e` | message pumps; port with the native main loop (P4-08). `0x42c868`, `0x42c3e4`, `0x43ed0e` done in P4-07. `docs/YIELD_PLAN.md` D1-D3. |
 | 9 | C runtime leftovers | triaged 2026-12-09 (P3-CRT-TAIL) | With all ports on, the only `crt` guest code that runs is the start-up path (once per run; `rl-tool coverage --native all`). 124 `todo` rows tagged: **`P4-CRT`** (83): entry `0x48d3c8`, `0x48fdff`, `0x48e7d7`, `0x48e8db`, init `0x48e564`..`0x48e609`, `0x4903a6`, `0x490806`, `0x490c04`, `0x4910bb`, `0x491100`, `0x49119a`, `0x49141c`, `0x4921dc` (FDIV check); exit/fatal error `0x48e921`, `0x4901f5`, `0x4903cd`..`0x49042a`, `0x490851`; signals/console handler `0x4905a9`..`0x4906da`; locks `0x490cba`..`0x490da3`; TLS/threads `0x490dc8`..`0x491050`, `0x491cf0`..`0x491e13`, `0x493549`..`0x4936c9`; stream table close `0x491211`/`0x491222`; `remove` `0x48ebf1`. Retire or replace them with the native entry point. **`P3-CRT-cold`** (41): the float formatter `0x490254` and its callees, strtod `0x490397`/`0x49190f`, `0x490208`, soft arctangent `0x492240`/`0x492c3b`, math-error dispatch `0x492440`.. and its stderr printer: ported routines still call them as guest code, but on paths no scenario runs; port each with a scenario that reaches it. 31 `ported` crt rows left: none runs in any replay (scanf %c/%s/%[/%n/float, fputc, printf helpers, console, heap release, math error, soft fpatan). |
 
-## Difftest failures (expected, 1)
+## Difftest failures (expected, 0)
 
-| addr | name | waits on |
-|---|---|---|
-| `0x4829c8` | `ai::planner::unit_event` (62/64) | nothing: a port bug, found by P4-AUDIT and fixed in P4-07a (event 0x4a loses ECX) |
+None. The last one, `0x4829c8` `ai::planner::unit_event`, was a port bug (event 0x4a lost ECX), fixed in P4-07a.
 
 ## Other open items
 
@@ -132,3 +130,4 @@ local/replay-cov-native`, or it overwrites the index `validate --ports` reads.
 * P4-06: giant `0x429278` (G03, the input handler) ported as `input::handle`, resumable, verified; scenarios `m01-input` and `m01-keys` raise its replay coverage 3673 -> 12332 of 12444 bytes. Guest `GetAsyncKeyState` polls from it 600 991 -> 0. `validate all`: 38 scenarios identical, no old one re-recorded, the 1 expected difftest failure; `ci-local` green.
 * P4-07: `0x43ed0e` (`video::credits_step`), `0x42c3e4` (`menu::choose`) and the game tick `0x42c868` (`tick::run`, resumable) ported, verified; scenarios `m01-screens`, `mp-menus`. The stubs reached are now only the main loop's and the C runtime's start-up. Found: 167 game functions, mostly `retired` AI handlers, still run emulated in the AI scenarios (batch file). `validate all`: 40 scenarios identical, no old one re-recorded, the 1 expected difftest failure; `ci-local` green.
 * P4-AUDIT: of the 759 retired game functions 191 are reachable (140 run in the AI scenarios): the AI script `RISING.RUL` calls functions by name, through the symbol file `RISING.SBL`, so the exe holds no pointer to them. Set back to `todo` as P4-07a..e; `tools/inventory.py` now reads the script (`tools/script_nodes.py`). No code change.
+* P4-07a: 44 AI script steps (arithmetic, clans and alliances, waits, town counters; `ai::steps`, `ai::town`) ported and verified, and the `unit_event` ECX fix (difftest 64/64; 0 expected failures left). New scenario `m05-script-a` (steps called from the debug console with a poked argument block) reaches the 17 that no scenario ran. `validate all`: 41 scenarios identical, no old one re-recorded, 541 s difftest, 9 min in all; ESP trace clean (`m04-trade`, `m05-script-a`). Names: the script's, in English; 31 more unnamed rows named.

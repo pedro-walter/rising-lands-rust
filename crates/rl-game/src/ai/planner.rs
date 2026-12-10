@@ -438,7 +438,7 @@ pub fn unit_event(ctx: &mut Ctx, slot: u16, event: u8, arg: u16) {
                 _ => 0xc,
             };
             if let Some(handler) = handler(ctx, sq, off) {
-                call_handler(ctx, handler, s, arg as u32);
+                call_handler(ctx, handler, sq, s, arg as u32);
             }
         }
         0x4a => {
@@ -446,7 +446,7 @@ pub fn unit_event(ctx: &mut Ctx, slot: u16, event: u8, arg: u16) {
                 return;
             }
             if let Some(handler) = handler(ctx, sq, 4) {
-                sq = call_handler(ctx, handler, s, 0).ecx;
+                sq = call_handler(ctx, handler, sq, s, 0).ecx;
             }
             let zone = ctx.rd32(sq.wrapping_add(0xc));
             if zone != u32::MAX {
@@ -460,7 +460,7 @@ pub fn unit_event(ctx: &mut Ctx, slot: u16, event: u8, arg: u16) {
             if ctx.rd8(sq.wrapping_add(0x1b)) == 0xff {
                 crate::units::lifecycle::flee_to_storage(ctx, slot);
             } else if let Some(handler) = handler(ctx, sq, 0x10) {
-                call_handler(ctx, handler, s, 0);
+                call_handler(ctx, handler, sq, s, 0);
             }
         }
         _ => {}
@@ -482,8 +482,10 @@ fn handler(ctx: &mut Ctx, sq: u32, off: u32) -> Option<u32> {
     (h != 0).then_some(h)
 }
 
-fn call_handler(ctx: &mut Ctx, handler: u32, slot: u32, arg: u32) -> Regs {
-    ctx.call(handler, Regs { eax: slot, edx: arg, ..Regs::default() }, &[])
+/// Calls a squad kind's handler. The original keeps the squad in ECX across the call, so the
+/// handler is entered with it and ECX is read back after it.
+fn call_handler(ctx: &mut Ctx, handler: u32, sq: u32, slot: u32, arg: u32) -> Regs {
+    ctx.call(handler, Regs { eax: slot, edx: arg, ecx: sq, ..Regs::default() }, &[])
 }
 
 /// The clan state byte offsets of [`init_clans`]: 0 and 1 phases, 2 and 3 flags, 4 set when the

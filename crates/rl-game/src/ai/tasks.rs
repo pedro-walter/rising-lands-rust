@@ -123,7 +123,7 @@ const TASK_FAILED: u32 = 0x1a1a_000c;
 const TASK_ENDED: u32 = 0x1a1a_000d;
 const NO_TASKS: u32 = 0x1a1a_000e;
 
-fn task_at(i: u32) -> u32 {
+pub(super) fn task_at(i: u32) -> u32 {
     i.wrapping_mul(0x60).wrapping_add(POOL)
 }
 
@@ -307,4 +307,13 @@ pub fn add(ctx: &mut Ctx, list: u32, cmd: i32, k0: u32, k1: u32, k2: u32, k3: u3
     ctx.wr8(t + 0x5c, list as u8);
     super::lists::push_back(ctx, TASK_LISTS.wrapping_add(list << 4), i);
     i
+}
+
+/// Guest `0x47da39`: puts task `i` to sleep: it waits (+0x5e) with the counter at +0x14 set to
+/// `wait`.
+#[port(0x47da39, abi = "eax=i:u32, edx=wait:u32", check = 0x00db_864a, clobbers = "eax, edx, eflags")]
+pub fn sleep(ctx: &mut Ctx, i: u32, wait: u32) {
+    let t = task_at(i);
+    ctx.wr8(t + 0x5e, 1);
+    ctx.wr32(t + 0x14, wait);
 }
