@@ -800,6 +800,8 @@ pub mod testing {
         win: rl_host::win32::WindowTable,
         pub cd: rl_host::audio::Shared,
         objects: rl_host::win32::Objects,
+        /// The pointer.
+        pub cursor: (i32, i32),
         /// The DirectDraw objects and the guest objects that stand for them.
         pub ddraw: rl_host::ddraw::Objects,
         /// The sound buffers; `cd` is their mixer too.
@@ -901,6 +903,8 @@ pub mod testing {
                 win: &mut self.win,
                 cd: &self.cd,
                 objects: &mut self.objects,
+                cursor: &mut self.cursor,
+                reported_cursor: (-1, -1),
             };
             let guest = rl_host::com::Guest::new(&mut self.com, &mut self.mem);
             rl_host::Services {
@@ -967,6 +971,7 @@ mod tests {
         win: rl_host::win32::WindowTable,
         cd: rl_host::audio::Shared,
         objects: rl_host::win32::Objects,
+        cursor: (i32, i32),
         ddraw: rl_host::ddraw::Objects,
         dsound: rl_host::dsound::Objects,
         com: rl_host::com::Table,
@@ -1006,6 +1011,8 @@ mod tests {
                 win: &mut self.win,
                 cd: &self.cd,
                 objects: &mut self.objects,
+                cursor: &mut self.cursor,
+                reported_cursor: (-1, -1),
             };
             let guest = rl_host::com::Guest::new(&mut self.com, &mut self.flat);
             rl_host::Services {

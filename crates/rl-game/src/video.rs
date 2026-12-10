@@ -5,7 +5,7 @@
 
 use crate::layout::TICK_COUNTER;
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, VIEW_H, VIEW_LIMIT_0, VIEW_LIMIT_1, VIEW_W};
-use crate::layout::sprites::SCREEN_STRIDE;
+use crate::layout::sprites::{SCREEN_BUFFER, SCREEN_STRIDE};
 use crate::layout::video::*;
 use crate::port::{Ctx, Mem, port};
 use rl_host::ddraw::{NewSurface, Rect};
@@ -426,6 +426,54 @@ pub fn close_credits(ctx: &mut Ctx) {
         crate::memory::close_and_free(ctx, p);
         CREDITS_STREAM.set(ctx, 0);
     }
+}
+
+/// The frame of the credits animation being shown.
+pub const CREDITS_FRAME: rl_mem::Global<u16> = rl_mem::Global::new(0x4e1784);
+
+/// Guest `0x43ed0e`: moves the credits animation on by the time passed ([`CREDITS_FRAME`]) and
+/// shows its picture (+8 wide, +0xa high; its pixels are the first dword of the holder at +0x84)
+/// on the back surface, which it presents. AL is 0 once the last frame (+6) is shown, or with no
+/// stream open, else 1; past the end already, nothing is drawn. The rest of EAX is the stream's
+/// address (`eax` with no stream).
+#[port(0x43ed0e, frame = 0x18, abi = "eax=eax:u32 -> eax", check = 0xd39d_f2a9, clobbers = "eflags")]
+pub fn credits_step(ctx: &mut Ctx, eax: u32) -> u32 {
+    let stream = CREDITS_STREAM.get(ctx);
+    if stream == 0 {
+        return eax & !0xff;
+    }
+    let passed = crate::misc::animation::frames_elapsed(ctx, stream) as u16;
+    let frame = CREDITS_FRAME.get(ctx).wrapping_add(passed);
+    let stream = CREDITS_STREAM.get(ctx);
+    CREDITS_FRAME.set(ctx, frame);
+    if frame >= ctx.rd16(stream.wrapping_add(6)) {
+        return (stream & !0xff) | 1;
+    }
+    let back = lock_back(ctx);
+    let stride = SCREEN_STRIDE.get(ctx);
+    SCREEN_BUFFER.set(ctx, back);
+    let mut dst = back.wrapping_add(stride.wrapping_mul(155)).wrapping_add(464);
+    let stream = CREDITS_STREAM.get(ctx);
+    let holder = ctx.rd32(stream.wrapping_add(0x84));
+    let frame = CREDITS_FRAME.get(ctx);
+    let mut src = ctx.rd32(holder);
+    crate::misc::animation::read_frames_to(ctx, stream, frame as u32);
+    let mut row = 0u16;
+    while row < ctx.rd16(stream.wrapping_add(0xa)) {
+        let width = ctx.rd16(stream.wrapping_add(8)) as u32;
+        let mut pixels = vec![0; width as usize];
+        ctx.rd_bytes(src, &mut pixels);
+        ctx.wr_bytes(dst, &pixels);
+        dst = dst.wrapping_add(SCREEN_STRIDE.get(ctx));
+        src = src.wrapping_add(width);
+        row += 1;
+    }
+    let back = SCREEN_BUFFER.get(ctx);
+    unlock_back(ctx, back);
+    present(ctx, 1);
+    let stream = CREDITS_STREAM.get(ctx);
+    let on = CREDITS_FRAME.get(ctx) < ctx.rd16(stream.wrapping_add(6));
+    (stream & !0xff) | on as u32
 }
 
 /// Guest `0x4583bc`: fills [`SHAKE_TABLE`] with a random permutation of 0 to 255 from the C

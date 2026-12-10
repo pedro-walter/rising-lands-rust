@@ -23,7 +23,7 @@ const TITLE_BACKING: u32 = 0x4e1774;
 /// and the player names, the strip at the bottom, and four columns of twenty small filled
 /// spans (colour 0 of the tint table), each span 15 pixels higher than the one before, the
 /// columns 0x67 pixels apart.
-#[port(0x4697bc, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
+#[port(0x4697bc, frame = 0x30, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn draw(ctx: &mut Ctx) {
     let back = video::lock_back(ctx);
     SCREEN_BUFFER.set(ctx, back);

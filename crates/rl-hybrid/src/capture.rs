@@ -126,13 +126,18 @@ struct Active {
     frame: u64,
 }
 
+/// How many calls of a function may be abandoned for spanning a game-loop pass ([`idle`]) before
+/// it is taken to contain the message pump. The game tick `0x42c868` does it only when it plays a
+/// movie.
+const MAX_SPANS: u32 = 8;
+
 #[derive(Default)]
 struct PerFn {
     calls: u64,
     stride: u64,
     kept: Vec<Fixture>,
-    /// A call ran across a game-loop pass (it contains the message pump): never recorded again.
-    spans: bool,
+    /// Calls that ran across a game-loop pass; after [`MAX_SPANS`] it is not recorded again.
+    spans: u32,
 }
 
 /// The capture state of a machine (`State::capture`).
@@ -293,7 +298,7 @@ fn on_entry(uc: &mut Uc<'_>, addr: u32) {
     let f = c.fns.entry(addr).or_default();
     let call = f.calls;
     f.calls += 1;
-    if f.spans || !call.is_multiple_of(f.stride.max(1)) || c.active.iter().any(|a| a.addr == addr) {
+    if f.spans >= MAX_SPANS || !call.is_multiple_of(f.stride.max(1)) || c.active.iter().any(|a| a.addr == addr) {
         return;
     }
     // Read only for a call that is recorded (11 more register reads).
@@ -514,7 +519,7 @@ pub fn idle(uc: &mut Uc<'_>) {
         eprintln!("[capture] {addr:#x}: call {call} spans a game-loop pass ({reads} bytes read so far), not recorded");
         c.active.retain(|a| a.addr != addr);
         if let Some(f) = c.fns.get_mut(&addr) {
-            f.spans = true;
+            f.spans += 1;
         }
     }
     let mut drop: Vec<UcHookId> = Vec::new();
@@ -633,12 +638,12 @@ mod tests {
     }
 
     /// A function that polls an empty message queue (a game-loop pass ends inside it) is not
-    /// recorded, then or later; the memory hooks go away with it.
+    /// recorded; the memory hooks go away with it. After [`MAX_SPANS`] such calls it is not tried.
     #[test]
     fn calls_spanning_a_game_loop_pass_are_dropped() {
         const H: u32 = 0x401100;
         let mut c = Vec::new();
-        for _ in 0..2 {
+        for _ in 0..MAX_SPANS + 1 {
             c.push(0xe8); // call H
             c.extend(H.wrapping_sub(0x401000 + c.len() as u32 + 4).to_le_bytes());
         }
@@ -655,9 +660,10 @@ mod tests {
         install(&mut m.uc, Config { targets: vec![H], n: 8, dir }).unwrap();
         assert!((0..100).any(|_| m.step(0).unwrap().is_some()), "exits");
         let c = m.uc.get_data().capture.as_ref().unwrap();
-        assert_eq!((c.calls(H), c.fixtures(H).len()), (2, 0));
+        assert_eq!((c.calls(H), c.fixtures(H).len()), (MAX_SPANS as u64 + 1, 0));
+        assert_eq!((c.seq, c.fns[&H].spans), (MAX_SPANS, MAX_SPANS), "the last call was not tried");
         assert!(!c.recording() && c.mem_hooks.is_empty());
-        assert_eq!(m.uc.get_data().idle_frames, 2);
+        assert_eq!(m.uc.get_data().idle_frames, u64::from(MAX_SPANS) + 1);
     }
 
     /// H reads VAR, then calls F (which reads and writes it): both recordings see F's accesses,

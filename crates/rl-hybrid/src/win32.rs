@@ -534,14 +534,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             hwnd
         }
         "DefWindowProcA" => uc.get_data_mut().win32().def_window_proc(a[0], a[1], a[2], a[3]),
-        "SetCursorPos" => {
-            // The game re-sets the position it just read every tick; that must not overwrite the real
-            // pointer with the clamped one.
-            if (a[0] as i32, a[1] as i32) != uc.get_data().reported_cursor {
-                uc.get_data_mut().cursor = (a[0] as i32, a[1] as i32);
-            }
-            1
-        }
+        "SetCursorPos" => uc.get_data_mut().win32().set_cursor_pos(a[0], a[1]),
         "UpdateWindow" => uc.get_data_mut().win32().update_window(a[0]),
         "ShowWindow" => uc.get_data_mut().win32().show_window(a[0], a[1]),
         "SetFocus" => uc.get_data_mut().win32().set_focus(a[0]),

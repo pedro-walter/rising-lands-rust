@@ -321,6 +321,8 @@ impl State {
             win: &mut self.win,
             cd: &self.mixer,
             objects: &mut self.objects,
+            cursor: &mut self.cursor,
+            reported_cursor: self.reported_cursor,
         };
         let ram = GuestRam { ram: &mut self.ram, capture: &mut self.capture };
         let guest = rl_host::com::Guest::new(&mut self.com.table, ram);
@@ -369,6 +371,8 @@ impl State {
             win: &mut self.win,
             cd: &self.mixer,
             objects: &mut self.objects,
+            cursor: &mut self.cursor,
+            reported_cursor: self.reported_cursor,
         }
     }
 

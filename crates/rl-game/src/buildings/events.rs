@@ -203,10 +203,10 @@ pub fn remove_building(ctx: &mut Ctx, eax: u32) -> u32 {
         let n = ctx.with_stack(4, |ctx, _| groups::count_matching(ctx, b.wrapping_add(0xc), 1, 9)) & 0xffff;
         if n == 1 {
             let state = ctx.rd8(b.wrapping_add(5));
-            let idle = ctx.rd8(b.wrapping_add(0x76)) == 0 && ctx.rd8(b.wrapping_add(0x75)) == 0;
+            let idle = |ctx: &Ctx| ctx.rd8(b.wrapping_add(0x76)) == 0 && ctx.rd8(b.wrapping_add(0x75)) == 0;
             match kind {
-                5 | 8 if state == 4 || !idle => return 0xffff,
-                0xe if state == 4 || !idle => {
+                5 | 8 if state == 4 || !idle(ctx) => return 0xffff,
+                0xe if state == 4 || !idle(ctx) => {
                     let owner = ctx.rd8(b.wrapping_add(4));
                     UNAFFORDED_A.set(ctx, owner as u32, 1);
                     return 0xffff;

@@ -19,7 +19,8 @@ use crate::sprites::{draw_clipped, fill_span_bytes, fill_span_clipped_d, outline
 use crate::units::map_draw::draw_unit_map;
 use crate::units::records::in_use;
 use crate::video::{
-    count_frame, create_screen, lock_back, lock_primary, present, release_all, set_palette, unlock_back, unlock_primary,
+    count_frame, create_screen, credits_step, lock_back, lock_primary, present, release_all, set_palette, unlock_back,
+    unlock_primary,
 };
 pub mod change;
 
@@ -29,11 +30,10 @@ use crate::{buildings, hud, map, messages, minimap, misc, multiplayer, projectil
 const SET_PALETTE: u32 = 0x43ee31;
 /// The unported routine `0x407dd3` that follows the tile object of every map tile.
 const TILE_HOOK: u32 = 0x407dd3;
-/// The unported routines `0x4581bc` (the frame of the busy screen), `0x45f618` (the part of the game
-/// frame that runs every fifth tick) and `0x43ed0e` (screen 0xa).
+/// The unported routines `0x4581bc` (the frame of the busy screen) and `0x45f618` (the part of the game
+/// frame that runs every fifth tick).
 const BUSY_FRAME: u32 = 0x4581bc;
 const FIFTH_TICK: u32 = 0x45f618;
-const SCREEN_A_CHECK: u32 = 0x43ed0e;
 
 /// A word as the signed 32-bit value a `movsx` or a `sar 16` makes of it.
 fn sx(v: u16) -> u32 {
@@ -276,8 +276,8 @@ pub fn draw_map_objects(ctx: &mut Ctx, x0: u16, y0: u16) {
 }
 
 /// Guest `0x417698`: draws one frame of the current screen ([`SCREEN_ID`]) on the back surface and
-/// presents it. Screens 0, 1, 0x13 and 0x18 draw nothing; 6 and 7 are the lobby; 0xa asks the
-/// unported `0x43ed0e` and switches to screen 2 ([`change::set_screen`]) when it says no; 0x11 and 0x17 are the research
+/// presents it. Screens 0, 1, 0x13 and 0x18 draw nothing; 6 and 7 are the lobby; 0xa shows
+/// the credits ([`credits_step`]) and switches to screen 2 ([`change::set_screen`]) at their end; 0x11 and 0x17 are the research
 /// screen; 0x12 is the game; 0x14 shows a centred text; 0x16 the busy frame, which goes back to
 /// the game screen when the busy flag is off; every other id draws the animated menu background.
 /// The five registers it saves are inputs: the research screen hands them to the scroll list
@@ -290,11 +290,16 @@ pub fn draw_map_objects(ctx: &mut Ctx, x0: u16, y0: u16) {
 )]
 pub fn draw_frame(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32, esi: u32, edi: u32) {
     // The frame: 6 saved registers and 4 bytes of locals.
-    ctx.with_stack(0x1c, |ctx, _| match SCREEN_ID.get(ctx) {
+    ctx.with_stack(0x1c, |ctx, base| match SCREEN_ID.get(ctx) {
         0 | 1 | 0x13 | 0x18 => {}
-        6 | 7 => multiplayer::screen::draw(ctx),
+        6 | 7 => {
+            // The register the lobby's drawing saves first: the next game tick reads it
+            // (`tick::UNSET`).
+            ctx.wr32(base.wrapping_sub(8), ebx);
+            multiplayer::screen::draw(ctx);
+        }
         0xa => {
-            if ctx.call(SCREEN_A_CHECK, Regs { esi, ..Regs::default() }, &[]).eax & 0xff == 0 {
+            if credits_step(ctx, 0) & 0xff == 0 {
                 let owner = LIST_OWNER.get(ctx);
                 change::set_screen(ctx, owner, 2);
             }

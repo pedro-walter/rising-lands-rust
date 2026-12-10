@@ -174,6 +174,9 @@ pub trait Win32 {
     /// `ShowCursor(show)`: 0 (the display count is not kept); the frontend learns the state
     /// through [`Notices::sys_cursor`].
     fn show_cursor(&mut self, show: u32) -> u32;
+    /// `SetCursorPos(x, y)`: 1. The position the game was last told is not set (the game sets it
+    /// again every tick, and the real pointer may be off the screen).
+    fn set_cursor_pos(&mut self, x: u32, y: u32) -> u32;
     /// `DefWindowProcA(window, message, wparam, lparam)`: 0.
     fn def_window_proc(&mut self, window: u32, message: u32, wparam: u32, lparam: u32) -> u32;
     /// `BeginPaint(window, &paint)`: 1; the paint structure is not filled in.
@@ -358,6 +361,10 @@ pub struct Imports<'a> {
     pub cd: &'a crate::audio::Shared,
     /// Handles, file searches and the CD device.
     pub objects: &'a mut Objects,
+    /// The pointer, in screen pixels.
+    pub cursor: &'a mut (i32, i32),
+    /// What the last `GetCursorPos` answered.
+    pub reported_cursor: (i32, i32),
 }
 
 /// `s` as a NUL-terminated string of at most `cap` bytes (truncated, the NUL always written),
@@ -816,6 +823,14 @@ impl Win32 for Imports<'_> {
         0
     }
 
+    fn set_cursor_pos(&mut self, x: u32, y: u32) -> u32 {
+        let at = (x as i32, y as i32);
+        if at != self.reported_cursor {
+            *self.cursor = at;
+        }
+        1
+    }
+
     fn def_window_proc(&mut self, _window: u32, _message: u32, _wparam: u32, _lparam: u32) -> u32 {
         0
     }
@@ -870,6 +885,7 @@ mod tests {
         let mut ini = crate::ini::IniCache::default();
         let (mut win, cd) = (WindowTable::default(), crate::audio::Shared::default());
         let mut objects = Objects::default();
+        let mut cursor = (0, 100);
         let mut w = Imports {
             vfs: &mut vfs,
             last_error: &mut err,
@@ -879,6 +895,8 @@ mod tests {
             win: &mut win,
             cd: &cd,
             objects: &mut objects,
+            cursor: &mut cursor,
+            reported_cursor: (3, 100),
         };
 
         std::fs::write(dir.join("install").join("T.INI"), "[TEXTE]\n0012=Hello\n").unwrap();
@@ -981,10 +999,21 @@ mod tests {
     fn imports_over<'a>(
         vfs: &'a mut Vfs,
         err: &'a mut u32,
-        rest: &'a mut (Notices, crate::ini::IniCache, WindowTable, crate::audio::Shared, Objects),
+        rest: &'a mut (Notices, crate::ini::IniCache, WindowTable, crate::audio::Shared, Objects, (i32, i32)),
     ) -> Imports<'a> {
-        let (notices, ini, win, cd, objects) = rest;
-        Imports { vfs, last_error: err, notices, ini, clock: Box::new(FixedClock(0)), win, cd, objects }
+        let (notices, ini, win, cd, objects, cursor) = rest;
+        Imports {
+            vfs,
+            last_error: err,
+            notices,
+            ini,
+            clock: Box::new(FixedClock(0)),
+            win,
+            cd,
+            objects,
+            cursor,
+            reported_cursor: (-1, -1),
+        }
     }
 
     #[test]

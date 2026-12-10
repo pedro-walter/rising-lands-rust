@@ -795,6 +795,10 @@ impl rl_host::win32::Win32 for Recorded<'_> {
         self.answer("ShowCursor", &[(0, show)])
     }
 
+    fn set_cursor_pos(&mut self, x: u32, y: u32) -> u32 {
+        self.answer("SetCursorPos", &[(0, x), (1, y)])
+    }
+
     fn def_window_proc(&mut self, window: u32, message: u32, wparam: u32, lparam: u32) -> u32 {
         self.answer("DefWindowProcA", &[(0, window), (1, message), (2, wparam), (3, lparam)])
     }

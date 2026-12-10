@@ -28,8 +28,7 @@ fn spend(ctx: &mut Ctx, kind: u32, amount: u16, clan: u8, out: [u32; 4]) {
         return;
     }
     available_into(ctx, out[0], out[1], out[2], out[3], clan);
-    // Two dwords whose upper words are stack residue: only the low word of the sum counts.
-    let sum = ctx.rd32(out[0]).wrapping_add(ctx.rd32(out[1])) as u16;
+    let sum = ctx.rd16(out[0]).wrapping_add(ctx.rd16(out[1]));
     let per_storage = sum / s.count(ctx);
     let fill = (per_storage as u32 * 7).checked_div(s.capacity(ctx) as u32).expect("divide error (as the original)");
     s.set_fill(ctx, fill as u8);

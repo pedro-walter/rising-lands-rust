@@ -67,7 +67,7 @@ fn check_in_frame(ctx: &mut Ctx, clan: u8, slot_local: u32) -> u32 {
     for i in 0..10u32 {
         let o = Objective::at(i);
         let kind = o.kind(ctx);
-        let value = if matches!(kind, 0..=4) { o.value(ctx) } else { 0 };
+        let value = if matches!(kind, 0..=3) { o.value(ctx) } else { 0 };
         match kind {
             0..=3 => {
                 let held = match kind {
@@ -83,7 +83,7 @@ fn check_in_frame(ctx: &mut Ctx, clan: u8, slot_local: u32) -> u32 {
                 for b in 0..BUILDINGS {
                     if buildings::is_active(ctx, b) == 0
                         || buildings::owner(ctx, b).0 as u8 != clan
-                        || buildings::kind(ctx, b) & 0xff != value as u32
+                        || buildings::kind(ctx, b) & 0xff != o.value(ctx) as u32
                     {
                         continue;
                     }
