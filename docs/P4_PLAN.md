@@ -3,7 +3,17 @@
 Goal (`docs/PLAN.md`): ported code calls Rust services directly and the main loop is native. Exit: no
 import stub is reached in the scenario runs. Batches: `batches/P4-01.md` .. `P4-11.md`.
 
-## Open questions for the owner
+## Decisions (owner, 2026-12-09)
+
+The owner accepted the proposed answers: Q1 (a) stackful coroutine; Q2 the original's frame and pacing;
+Q3 existing recordings stay valid through P4 (so the native start-up reproduces the hashed `.data`
+writes exactly), the exe's data sections stay loaded until P5 decides; Q5 port `P3-CRT-cold` in P4-10
+with the synthetic difftest; Q7 one agent at a time, no worktrees, one batch, then wait for the owner.
+Q4 and Q6 had no proposal; defaults until the owner says otherwise: multiplayer rows checked only by X1
+stay `ported` (multiplayer untested until a two-peer run); the audio hash is a local check, not
+committed to `.hashes`.
+
+## Open questions for the owner (as drafted)
 
 1. **How native code yields.** The yield group (message pump, `GetAsyncKeyState` busy loops: 6 `todo` rows)
    must stop for host event processing in mid-function. Options: (a) stackful coroutine on the host
