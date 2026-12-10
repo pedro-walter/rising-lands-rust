@@ -48,6 +48,9 @@ usage:
                                          stop at the first failure
   rl-tool coverage [--native SEL] [NAME...|all]
                                          guest basic blocks run per game function (default SEL none)
+  rl-tool stubs [--native SEL] [NAME...|all]
+                                         import stubs (Win32, COM) reached per caller: guest function
+                                         or native port (default SEL all); writes <work>/stubs.csv
   rl-tool slice [--callers] [--asm-only] [--full] [--local DIR] ADDR|NAME...
                                          a function's inventory row, Ghidra C and disassembly with
                                          our names (from local/, or RL_LOCAL); --callers: the call
@@ -79,12 +82,16 @@ fn run(a: &[String]) -> ExitCode {
                 Err(e) => finish(Err(e)),
             };
         }
-        Some(cmd @ ("record" | "replay" | "coverage")) => {
+        Some(cmd @ ("record" | "replay" | "coverage" | "stubs")) => {
             return match parse_replay(&a[1..]).and_then(|(o, r, rest)| match cmd {
                 "record" => replay::cmd_record(&o, &rest).map(|_| true),
                 "replay" => {
                     let g = fs::read_to_string("inventory/globals.csv").unwrap_or_default();
                     replay::cmd_replay(&o, &r, &replay::parse_globals(&g))
+                }
+                "stubs" => {
+                    let sel = if r.native_set { r.native.as_str() } else { "all" };
+                    replay::cmd_stubs(&o, &rest, sel, Path::new("inventory/functions.csv")).map(|_| true)
                 }
                 _ => {
                     let sel = if r.native_set { r.native.as_str() } else { "none" };
@@ -623,7 +630,7 @@ mod tests {
         let sc = d.join("sc");
         fs::create_dir_all(&sc).unwrap();
         let (sc_s, w) = (sc.to_str().unwrap(), d.join("w"));
-        for cmd in ["record", "replay", "coverage"] {
+        for cmd in ["record", "replay", "coverage", "stubs"] {
             // No scenarios in the directory.
             assert_eq!(run(&args(&[cmd, "--scenarios", sc_s, "--work", w.to_str().unwrap()])), ExitCode::FAILURE);
         }

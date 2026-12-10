@@ -52,9 +52,6 @@ const GLOBAL_BLOCKS: u32 = 0x0052_2230;
 const NULL_CAPTION: u32 = 0x0049_5532;
 const FREE_FAILED_CAPTION: u32 = 0x0049_553d;
 
-/// The `GetCurrentProcessId` import thunk (the runtime's wrapper at `0x48ea8e` saves `ecx` and
-/// `edx` around it, two words of stack).
-const PROCESS_ID: u32 = 0x0049_39b2;
 /// Console hook of file reads (null in this build).
 const CONSOLE_READ: u32 = 0x0049_9350;
 /// [`sopen`].
@@ -403,7 +400,7 @@ pub fn open(ctx: &mut Ctx, edi: u32, path: u32, mode: u32) -> u32 {
 pub fn temp_name(ctx: &mut Ctx, buf: u32, n: u32) -> u32 {
     // Four saved registers and the return address of each call.
     ctx.with_stack(0x14, |ctx, _| {
-        let mut pid = ctx.with_stack(8, |ctx, _| ctx.call(PROCESS_ID, Regs::default(), &[]).eax);
+        let mut pid = ctx.with_stack(8, |ctx, _| ctx.host().win32.get_current_process_id());
         ctx.wr8(buf, b't');
         let mut at = buf.wrapping_add(4);
         loop {

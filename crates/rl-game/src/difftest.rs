@@ -454,6 +454,19 @@ impl Recorded<'_> {
             .collect()
     }
 
+    /// `GetUserNameA` and `GetComputerNameA`: the recorded result, the name up to its NUL and the
+    /// recorded size word.
+    fn name_call(&mut self, name: &str) -> (u32, Vec<u8>, u32) {
+        let Some(i) = self.answer_call(name, &[]) else { return (rl_host::win32::INVALID, Vec::new(), 0) };
+        let args = &self.calls[i].args;
+        let (buf, size) = (args.first().copied().unwrap_or(0), args.get(1).copied().unwrap_or(0));
+        let mut bytes = self.bytes_at(i, buf, 64);
+        if let Some(nul) = bytes.iter().position(|b| *b == 0) {
+            bytes.truncate(nul + 1);
+        }
+        (self.calls[i].eax.unwrap_or(rl_host::win32::INVALID), bytes, self.u32_at(i, size))
+    }
+
     fn u32_at(&self, i: usize, addr: u32) -> u32 {
         let b = self.bytes_at(i, addr, 4);
         u32::from_le_bytes([b[0], b[1], b[2], b[3]])
@@ -742,6 +755,54 @@ impl rl_host::win32::Win32 for Recorded<'_> {
 
     fn update_window(&mut self, window: u32) -> u32 {
         self.answer("UpdateWindow", &[(0, window)])
+    }
+
+    fn show_window(&mut self, window: u32, command: u32) -> u32 {
+        self.answer("ShowWindow", &[(0, window), (1, command)])
+    }
+
+    fn set_focus(&mut self, window: u32) -> u32 {
+        self.answer("SetFocus", &[(0, window)])
+    }
+
+    fn show_cursor(&mut self, show: u32) -> u32 {
+        self.answer("ShowCursor", &[(0, show)])
+    }
+
+    fn def_window_proc(&mut self, window: u32, message: u32, wparam: u32, lparam: u32) -> u32 {
+        self.answer("DefWindowProcA", &[(0, window), (1, message), (2, wparam), (3, lparam)])
+    }
+
+    fn begin_paint(&mut self, window: u32) -> u32 {
+        self.answer("BeginPaint", &[(0, window)])
+    }
+
+    fn end_paint(&mut self, window: u32) -> u32 {
+        self.answer("EndPaint", &[(0, window)])
+    }
+
+    fn post_quit_message(&mut self, code: u32) -> u32 {
+        self.answer("PostQuitMessage", &[(0, code)])
+    }
+
+    fn get_current_process_id(&mut self) -> u32 {
+        self.answer("GetCurrentProcessId", &[])
+    }
+
+    fn get_user_name(&mut self) -> (u32, Vec<u8>, u32) {
+        self.name_call("GetUserNameA")
+    }
+
+    fn get_computer_name(&mut self) -> (u32, Vec<u8>, u32) {
+        self.name_call("GetComputerNameA")
+    }
+
+    fn get_open_file_name(&mut self) -> u32 {
+        self.answer("GetOpenFileNameA", &[])
+    }
+
+    fn open_file(&mut self, _path: &str, flags: u32) -> u32 {
+        self.answer("OpenFile", &[(2, flags)])
     }
 }
 

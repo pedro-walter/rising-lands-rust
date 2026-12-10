@@ -34,8 +34,6 @@ const TILE_HOOK: u32 = 0x407dd3;
 const BUSY_FRAME: u32 = 0x4581bc;
 const FIFTH_TICK: u32 = 0x45f618;
 const SCREEN_A_CHECK: u32 = 0x43ed0e;
-/// The `ShowCursor` import thunk.
-const SHOW_CURSOR: u32 = 0x4938f8;
 
 /// A word as the signed 32-bit value a `movsx` or a `sar 16` makes of it.
 fn sx(v: u16) -> u32 {
@@ -534,11 +532,11 @@ fn game_frame(ctx: &mut Ctx) {
     let (w32, h32) = ((VIEW_W.get(ctx) as i32) << 5, (VIEW_H.get(ctx) as i32) << 5);
     if CURSOR_SHOWN.get(ctx) == 0 {
         if !(px >= lo && px <= w32 - lo && py >= lo && py <= h32 - lo) {
-            ctx.call(SHOW_CURSOR, Regs::default(), &[1]);
+            ctx.host().win32.show_cursor(1);
             CURSOR_SHOWN.set(ctx, 1);
         }
     } else if CURSOR_SHOWN.get(ctx) == 1 && px > lo && px < w32 - lo && py > lo && py < h32 - lo {
-        ctx.call(SHOW_CURSOR, Regs::default(), &[0]);
+        ctx.host().win32.show_cursor(0);
         CURSOR_SHOWN.set(ctx, 0);
     }
     DEFAULT_TABLE_DIRTY.set(ctx, 0);

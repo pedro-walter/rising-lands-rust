@@ -147,12 +147,6 @@ pub fn rect_size(ctx: &mut Ctx, w_out: u32, h_out: u32) {
     ctx.wr16(h_out, h);
 }
 
-/// The import thunks the window procedure calls: `DefWindowProcA`, `BeginPaint`, `EndPaint`,
-/// `PostQuitMessage`.
-const DEF_WINDOW_PROC: u32 = 0x4938e0;
-const BEGIN_PAINT: u32 = 0x4938f2;
-const END_PAINT: u32 = 0x4938ec;
-const POST_QUIT_MESSAGE: u32 = 0x4938e6;
 /// The unported routine `0x43ee21` that the activation key (TAB with ALT) calls.
 const PALETTE_CALL: u32 = 0x43ee21;
 /// Guest `0x418188`: runs the game's start-up ([`crate::startup::init_game`]) for window `hwnd`
@@ -246,14 +240,14 @@ fn key_up(ctx: &mut Ctx, key: u32) {
 )]
 pub fn wnd_proc(ctx: &mut Ctx, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
     // The frame: 1 saved register and a 0x40 byte paint structure.
-    ctx.with_stack(0x44, |ctx, paint| {
+    ctx.with_stack(0x44, |ctx, _paint| {
         match msg {
             2 => {
-                ctx.call(POST_QUIT_MESSAGE, Regs::default(), &[0]);
+                ctx.host().win32.post_quit_message(0);
             }
             0xf => {
-                ctx.call(BEGIN_PAINT, Regs::default(), &[hwnd, paint]);
-                ctx.call(END_PAINT, Regs::default(), &[hwnd, paint]);
+                ctx.host().win32.begin_paint(hwnd);
+                ctx.host().win32.end_paint(hwnd);
             }
             0x14 => {}
             0x1c => {
@@ -283,7 +277,7 @@ pub fn wnd_proc(ctx: &mut Ctx, hwnd: u32, msg: u32, wparam: u32, lparam: u32) ->
             }
             0x204 => MOUSE_B_FLAG.set(ctx, 1),
             0x205 => MOUSE_C_FLAG.set(ctx, 1),
-            _ => return ctx.call(DEF_WINDOW_PROC, Regs::default(), &[hwnd, msg, wparam, lparam]).eax,
+            _ => return ctx.host().win32.def_window_proc(hwnd, msg, wparam, lparam),
         }
         0
     })

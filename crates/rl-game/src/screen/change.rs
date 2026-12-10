@@ -16,16 +16,11 @@ use crate::layout::units::LIST_OWNER;
 use crate::layout::video::{SHAKE_INDEX, SHAKE_TABLE, VIEW_OFFSET_BYTE};
 use crate::misc::slots::layout_slots;
 use crate::misc::util::dword_table_get;
-use crate::port::{Ctx, Mem, Regs, port};
+use crate::port::{Ctx, Mem, port};
 use crate::{
     campaign, crt, memory, misc, multiplayer, players, research, savegame, sound, sprites, startup, text, units, video,
 };
 use rl_mem::Global;
-
-/// The import thunks: `ShowCursor`, `GetUserNameA` and `GetComputerNameA`.
-const SHOW_CURSOR: u32 = 0x4938f8;
-const GET_USER_NAME: u32 = 0x4937f6;
-const GET_COMPUTER_NAME: u32 = 0x4937f0;
 
 /// The file names appended to [`GAME_DIR`]: the game screen picture, the two mission pages (the
 /// second for missions below 7), the inventory graphics, the credits, the lobby page, the end
@@ -56,13 +51,8 @@ fn args<R>(ctx: &mut Ctx, n: u32, f: impl FnOnce(&mut Ctx) -> R) -> R {
     ctx.with_stack(4 * n, |ctx, _| f(ctx))
 }
 
-/// Calls an import through its thunk with stack arguments; its EAX.
-fn import(ctx: &mut Ctx, thunk: u32, args: &[u32]) -> u32 {
-    ctx.call(thunk, Regs::default(), args).eax
-}
-
 fn show_cursor(ctx: &mut Ctx, show: u32) {
-    import(ctx, SHOW_CURSOR, &[show]);
+    ctx.host().win32.show_cursor(show);
 }
 
 /// Copies the string at `src` with its NUL to `dst`.
@@ -322,9 +312,13 @@ fn enter_lobby(ctx: &mut Ctx, buf: u32, new: u8) {
     copy_str(ctx, PLAYER_NAME, DEFAULT_NAME);
     let size = buf + 0x10c;
     ctx.wr32(size, 0xf);
-    import(ctx, GET_USER_NAME, &[PLAYER_NAME, size]);
+    let (_, name, n) = ctx.host().win32.get_user_name();
+    ctx.host_wr_bytes(PLAYER_NAME, &name);
+    ctx.wr32(size, n);
     ctx.wr32(size, 0x10);
-    import(ctx, GET_COMPUTER_NAME, &[COMPUTER_NAME, size]);
+    let (_, name, n) = ctx.host().win32.get_computer_name();
+    ctx.host_wr_bytes(COMPUTER_NAME, &name);
+    ctx.wr32(size, n);
     append_str(ctx, PLAYER_NAME, NAME_SEPARATOR);
     append_str(ctx, PLAYER_NAME, COMPUTER_NAME);
     multiplayer::screen::scan_saves_and_sessions(ctx, new);

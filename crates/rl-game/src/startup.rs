@@ -231,8 +231,6 @@ pub fn restore_map_objects(ctx: &mut Ctx, edi: u32) {
     });
 }
 
-/// The `ShowCursor` import thunk (the original calls its import-table slot, `0x5232d0`).
-const SHOW_CURSOR: u32 = 0x4938f8;
 /// The path buffers the start-up fills, each the game directory followed by a file name.
 const RISING_INI_PATH: u32 = 0x508f94;
 const IA_INI_PATH: u32 = 0x509194;
@@ -294,7 +292,7 @@ pub fn init_game(ctx: &mut Ctx, hwnd: u32) -> u32 {
         memory::probe(ctx);
         crate::rng::bump_seed(ctx, 1);
         video::fill_shake_table(ctx);
-        ctx.call(SHOW_CURSOR, crate::port::Regs::default(), &[0]);
+        ctx.host().win32.show_cursor(0);
         crate::crt::io::getcwd(ctx, GAME_DIR, 0xff);
         copy_pairs(ctx, RISING_INI_PATH, GAME_DIR);
         append_pairs(ctx, RISING_INI_PATH, NAME_RISING_INI);

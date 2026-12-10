@@ -7,6 +7,13 @@
 use crate::machine::*;
 use std::collections::HashMap;
 
+impl Com {
+    /// The interface and method name of the stub at `addr`.
+    pub fn method(&self, addr: u32) -> Option<(&'static str, &'static str)> {
+        self.methods.get(&addr).copied()
+    }
+}
+
 #[derive(Default)]
 pub struct Com {
     pub next_stub: u32,

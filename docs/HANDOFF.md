@@ -26,6 +26,7 @@ log below).
 * While iterating use `rl-tool validate --ports A,B` (only the batch's difftests and the scenarios
   that reach its ports, stops at the first divergence). Run `rl-tool coverage all` once on a fresh
   machine first: `--ports` reads `local/replay/<scenario>/coverage.csv`.
+* `rl-tool stubs all` (2.6 min) lists the import stubs still reached and by whom (`local/replay/stubs.csv`).
 * Stack check only for the scenarios reaching the batch: `rl-tool validate --esp-trace --no-difftest
   SCENARIO...` then `tools/esp_trace_diff.py` (`docs/PORTING_GUIDE.md` §5).
 * Put `timeout` on long commands: a runaway difftest once ran 4 h. The difftest tool now stops a run
@@ -40,9 +41,9 @@ log below).
 
 ## Next work, in order
 
-**P4 (host cut-over) is planned, not started**: `docs/P4_PLAN.md` (owner questions first, batch order,
-risks) and `batches/P4-01.md`..`P4-11.md`. Items 3, 4, 8 and 9 below are covered there. P4-01 can start
-now; P4-05 and later wait on the owner's answers to questions 1-3.
+**P4 (host cut-over) is under way (P4-01 done 2026-12-09; next P4-02)**: `docs/P4_PLAN.md` (owner questions first, batch order,
+risks) and `batches/P4-01.md`..`P4-11.md`. Items 3, 4, 8 and 9 below are covered there. P4-01 (`rl-tool stubs`,
+result in `batches/P4-01.md`) is done; P4-05 and later wait on the owner's answers to questions 1-3.
 
 To hand out a tagged row, clear its `batch` column and run `python3 -I tools/plan_batches.py next -n 1
 --write`, or write a `batches/P3-NNN.md` by hand in the same format.
@@ -117,3 +118,4 @@ To hand out a tagged row, clear its `batch` column and run `python3 -I tools/pla
 * P3-CRT-TAIL: `crt` triage. 1 row retired (`0x48ea8e`, inlined in its verified caller's port), 0 to port (no `todo` crt row runs from guest code with ports on, besides start-up), 83 tagged `P4-CRT`, 41 `P3-CRT-cold`; 12 `ported` crt rows verified (atoi, strcmp, stricmp, strncpy, fill, fill_dwords, tolower, strstr, four heap helpers; fixtures from all scenarios, all pass). `validate all`: 32 scenarios identical, the 3 expected difftest failures, 411 s; `ci-local` green.
 * P4-PLAN: P4 drafted for the owner's review: `docs/P4_PLAN.md` (7 open questions), 11 batch files
   `batches/P4-01.md`..`P4-11.md`, Index rows. Planning only, no code change.
+* P4-01: `rl-tool stubs` census (`RL_STUBS`). Win32 stubs reached from native code: 410 -> 0 (`ShowCursor`, `DefWindowProcA`, `GetCurrentProcessId` and the other thunk calls of ported code now use `ctx.host().win32`). Left: DirectDraw 340 028 and DirectSound 7 126 native COM calls (P4-02/03), guest callers `0x47c82c`, `0x429278`, `0x42c868`, `0x460170`, `0x47500e` and crt start-up. `validate all`: the 3 expected difftest failures, replays identical (no re-record), 404 s; `ci-local` green.

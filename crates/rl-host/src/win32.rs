@@ -155,7 +155,37 @@ pub trait Win32 {
     ) -> (u32, Option<u32>);
     /// `UpdateWindow(window)`: nonzero.
     fn update_window(&mut self, window: u32) -> u32;
+    /// `ShowWindow(window, command)`: 1 (the host draws no windows).
+    fn show_window(&mut self, window: u32, command: u32) -> u32;
+    /// `SetFocus(window)`: 1.
+    fn set_focus(&mut self, window: u32) -> u32;
+    /// `OpenFile(path, &ofstruct, flags)`: a handle, or [`INVALID`]. The `OFSTRUCT` is not
+    /// filled in. Flags: `OF_READ` 0, `OF_WRITE` 1, `OF_READWRITE` 2, `OF_CREATE` 0x1000.
+    fn open_file(&mut self, path: &str, flags: u32) -> u32;
+    /// `GetOpenFileNameA(&dialog)`: 0, the host shows no file dialog (the user cancelled).
+    fn get_open_file_name(&mut self) -> u32;
+    /// `ShowCursor(show)`: 0 (the display count is not kept); the frontend learns the state
+    /// through [`Notices::sys_cursor`].
+    fn show_cursor(&mut self, show: u32) -> u32;
+    /// `DefWindowProcA(window, message, wparam, lparam)`: 0.
+    fn def_window_proc(&mut self, window: u32, message: u32, wparam: u32, lparam: u32) -> u32;
+    /// `BeginPaint(window, &paint)`: 1; the paint structure is not filled in.
+    fn begin_paint(&mut self, window: u32) -> u32;
+    /// `EndPaint(window, &paint)`: 1.
+    fn end_paint(&mut self, window: u32) -> u32;
+    /// `PostQuitMessage(code)`: asks the host to quit ([`Notices::quit`]); 0.
+    fn post_quit_message(&mut self, code: u32) -> u32;
+    /// `GetCurrentProcessId()`: [`PROCESS_ID`].
+    fn get_current_process_id(&mut self) -> u32;
+    /// `GetUserNameA(&buffer, &size)`: the result, the name with its NUL for the buffer and
+    /// the value for `size`.
+    fn get_user_name(&mut self) -> (u32, Vec<u8>, u32);
+    /// `GetComputerNameA(&buffer, &size)`: as [`Win32::get_user_name`] (the size has no NUL).
+    fn get_computer_name(&mut self) -> (u32, Vec<u8>, u32);
 }
+
+/// What `GetCurrentProcessId` answers.
+pub const PROCESS_ID: u32 = 100;
 
 /// What `GlobalCompact` answers.
 pub const GLOBAL_COMPACT: u32 = 0x1000_0000;
@@ -264,11 +294,15 @@ pub struct Notices {
     pub messages: Vec<(String, String)>,
     /// Paths of the files opened for reading, in order.
     pub files_read: Vec<String>,
+    /// The last `ShowCursor` state asked for (the frontend draws the system pointer by it).
+    pub sys_cursor: Option<bool>,
+    /// `PostQuitMessage` was called.
+    pub quit: bool,
 }
 
 impl Notices {
     pub fn is_empty(&self) -> bool {
-        self.messages.is_empty() && self.files_read.is_empty()
+        self.messages.is_empty() && self.files_read.is_empty() && self.sys_cursor.is_none() && !self.quit
     }
 }
 
@@ -681,6 +715,60 @@ impl Win32 for Imports<'_> {
     fn update_window(&mut self, _window: u32) -> u32 {
         1
     }
+
+    fn show_window(&mut self, _window: u32, _command: u32) -> u32 {
+        1
+    }
+
+    fn set_focus(&mut self, _window: u32) -> u32 {
+        1
+    }
+
+    fn get_open_file_name(&mut self) -> u32 {
+        0
+    }
+
+    fn show_cursor(&mut self, show: u32) -> u32 {
+        self.notices.sys_cursor = Some(show != 0);
+        0
+    }
+
+    fn def_window_proc(&mut self, _window: u32, _message: u32, _wparam: u32, _lparam: u32) -> u32 {
+        0
+    }
+
+    fn begin_paint(&mut self, _window: u32) -> u32 {
+        1
+    }
+
+    fn end_paint(&mut self, _window: u32) -> u32 {
+        1
+    }
+
+    fn post_quit_message(&mut self, _code: u32) -> u32 {
+        self.notices.quit = true;
+        0
+    }
+
+    fn get_current_process_id(&mut self) -> u32 {
+        PROCESS_ID
+    }
+
+    fn get_user_name(&mut self) -> (u32, Vec<u8>, u32) {
+        (1, b"player\0".to_vec(), 7)
+    }
+
+    fn get_computer_name(&mut self) -> (u32, Vec<u8>, u32) {
+        (1, b"RISING\0".to_vec(), 6)
+    }
+
+    fn open_file(&mut self, path: &str, flags: u32) -> u32 {
+        let h = self.vfs.open(path, flags & 3 != 0, flags & 0x1000 != 0);
+        if h.is_some() && flags & 0x1003 == 0 {
+            self.notices.files_read.push(path.to_string());
+        }
+        h.unwrap_or(INVALID)
+    }
 }
 
 #[cfg(test)]
@@ -770,6 +858,22 @@ mod tests {
         assert_eq!((hwnd, cs.is_some()), (WINDOW_BASE, true));
         assert_eq!(w.create_window(&mut heap, 0, "other", 0, 1, 1, 0), (WINDOW_BASE + 4, None));
         assert_eq!(w.update_window(WINDOW_BASE), 1);
+        assert_eq!((w.show_window(WINDOW_BASE, 6), w.set_focus(WINDOW_BASE), w.get_open_file_name()), (1, 1, 0));
+        assert_eq!((w.def_window_proc(1, 2, 3, 4), w.begin_paint(1), w.end_paint(1)), (0, 1, 1));
+        assert_eq!(w.get_current_process_id(), PROCESS_ID);
+        assert_eq!(w.get_user_name(), (1, b"player\0".to_vec(), 7));
+        assert_eq!(w.get_computer_name(), (1, b"RISING\0".to_vec(), 6));
+        assert_eq!(w.show_cursor(1), 0);
+        assert_eq!(w.post_quit_message(0), 0);
+        assert_eq!((w.notices.sys_cursor, w.notices.quit), (Some(true), true));
+        w.notices.sys_cursor = None;
+        w.notices.quit = false;
+        let before = w.notices.files_read.len();
+        let h = w.open_file("a.txt", 0);
+        assert_ne!(h, INVALID);
+        assert_eq!(w.lclose(h), 1);
+        assert_eq!(w.open_file("missing.txt", 0), INVALID);
+        assert_eq!(w.notices.files_read.len(), before + 1);
         cd.lock().unwrap().cd = Some(crate::audio::CdSource::Memory(std::sync::Arc::new(vec![0; 4]), 0));
         assert_eq!(
             (
@@ -785,7 +889,7 @@ mod tests {
         assert_eq!((default_button(4), default_button(2), default_button(5), default_button(1)), (6, 3, 4, 1));
         drop(w);
         assert_eq!(notices.messages, [("caption".to_string(), "text".to_string())]);
-        assert_eq!(notices.files_read, ["a.txt", "a.txt"]);
+        assert_eq!(notices.files_read, ["a.txt", "a.txt", "a.txt"]);
         assert!(!notices.is_empty());
         assert_eq!((win.classes["rising lands"], win.windows[0].proc_, win.windows[1].proc_), (0x4181a1, 0x4181a1, 0));
         let _ = std::fs::remove_dir_all(dir);

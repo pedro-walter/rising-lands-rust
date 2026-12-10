@@ -131,6 +131,12 @@ pub fn flush_notices(uc: &mut Uc) {
         eprintln!("[win32] MessageBox: {caption} / {text}");
         uc.get_data_mut().ui.toast(format!("{caption}: {text}"));
     }
+    if let Some(show) = n.sys_cursor {
+        uc.get_data_mut().sys_cursor = show;
+    }
+    if n.quit {
+        uc.get_data_mut().quit = true;
+    }
     for p in n.files_read {
         crate::lockstep::note_file(uc, &p);
     }
@@ -266,7 +272,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         "GetModuleFileNameA" => wr_cstr(uc, a[1], "C:\\RISING\\RISING.EXE", a[2] as usize) as u32,
         "GetModuleHandleA" => 0x0040_0000,
-        "GetCurrentProcessId" => 100,
+        "GetCurrentProcessId" => uc.get_data_mut().win32().get_current_process_id(),
         "GetCurrentThreadId" => 1,
         "GetCurrentThread" => 0xfffffffe,
         "ExitProcess" | "ExitThread" => {
@@ -276,14 +282,16 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         "GetLastError" => uc.get_data_mut().win32().get_last_error(),
         "SetErrorMode" => uc.get_data_mut().win32().set_error_mode(a[0]),
         "GetUserNameA" => {
-            wr_cstr(uc, a[0], "player", 64);
-            wr32(uc, a[1], 7);
-            1
+            let (r, name, size) = uc.get_data_mut().win32().get_user_name();
+            wr_bytes(uc, a[0], &name);
+            wr32(uc, a[1], size);
+            r
         }
         "GetComputerNameA" => {
-            wr_cstr(uc, a[0], "RISING", 64);
-            wr32(uc, a[1], 6);
-            1
+            let (r, name, size) = uc.get_data_mut().win32().get_computer_name();
+            wr_bytes(uc, a[0], &name);
+            wr32(uc, a[1], size);
+            r
         }
         "LoadLibraryA" => {
             let name = rd_cstr(uc, a[0]);
@@ -421,14 +429,8 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             uc.get_data_mut().win32().set_current_directory(&p)
         }
         "OpenFile" => {
-            // OFSTRUCT is ignored; flags: OF_READ=0, OF_WRITE=1, OF_READWRITE=2, OF_CREATE=0x1000.
             let p = rd_cstr(uc, a[0]);
-            let flags = a[2];
-            let h = uc.get_data_mut().vfs.open(&p, flags & 3 != 0, flags & 0x1000 != 0);
-            if h.is_some() && flags & 0x1003 == 0 {
-                crate::lockstep::note_file(uc, &p);
-            }
-            h.unwrap_or(u32::MAX)
+            uc.get_data_mut().win32().open_file(&p, a[2])
         }
         "_lopen" => {
             let p = rd_cstr(uc, a[0]);
@@ -531,7 +533,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             }
             hwnd
         }
-        "DefWindowProcA" => 0,
+        "DefWindowProcA" => uc.get_data_mut().win32().def_window_proc(a[0], a[1], a[2], a[3]),
         "SetCursorPos" => {
             // The game re-sets the position it just read every tick; that must not overwrite the real
             // pointer with the clamped one.
@@ -541,13 +543,12 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             1
         }
         "UpdateWindow" => uc.get_data_mut().win32().update_window(a[0]),
-        "ShowWindow" | "MoveWindow" | "SetFocus" | "MessageBeep" => 1,
+        "ShowWindow" => uc.get_data_mut().win32().show_window(a[0], a[1]),
+        "SetFocus" => uc.get_data_mut().win32().set_focus(a[0]),
+        "MoveWindow" | "MessageBeep" => 1,
         // The game shows the "system" pointer when the cursor leaves the inner map area and hides it
         // when it comes back; its own sprite is only drawn inside. The frontend draws the arrow.
-        "ShowCursor" => {
-            uc.get_data_mut().sys_cursor = a[0] != 0;
-            0
-        }
+        "ShowCursor" => uc.get_data_mut().win32().show_cursor(a[0]),
         "GetActiveWindow" => 0x1000,
         "FindWindowA" => 0,
         "LoadCursorA" => uc.get_data_mut().win32().load_cursor(a[0], a[1]),
@@ -586,11 +587,9 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
                 0
             }
         }
-        "BeginPaint" | "EndPaint" => 1,
-        "PostQuitMessage" => {
-            uc.get_data_mut().quit = true;
-            0
-        }
+        "BeginPaint" => uc.get_data_mut().win32().begin_paint(a[0]),
+        "EndPaint" => uc.get_data_mut().win32().end_paint(a[0]),
+        "PostQuitMessage" => uc.get_data_mut().win32().post_quit_message(a[0]),
         "SendMessageA" => {
             let proc_ =
                 uc.get_data().win.windows.get(((a[0].wrapping_sub(0x1000)) / 4) as usize).map(|w| w.proc_).unwrap_or(0);
@@ -666,7 +665,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             let (text, caption) = (rd_cstr(uc, a[1]), rd_cstr(uc, a[2]));
             uc.get_data_mut().win32().message_box(&text, &caption, a[3])
         }
-        "GetOpenFileNameA" => 0,
+        "GetOpenFileNameA" => uc.get_data_mut().win32().get_open_file_name(),
         "wsprintfA" => {
             let fmt = rd_cstr(uc, a[1]);
             let s = format_printf(uc, &fmt, reg(uc, RegisterX86::ESP) + 12);
@@ -839,7 +838,9 @@ mod tests {
         uc.get_data_mut().stubs.push(Stub { name: name.into() });
         let mut args = [0u32; 14];
         args[..a.len()].copy_from_slice(a);
-        call_import_inner(uc, idx, 0x7f00_0200, &args)
+        let r = call_import_inner(uc, idx, 0x7f00_0200, &args);
+        flush_notices(uc);
+        r
     }
 
     fn call(uc: &mut Uc, name: &str, a: &[u32]) -> u32 {

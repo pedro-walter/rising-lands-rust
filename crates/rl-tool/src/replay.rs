@@ -113,6 +113,7 @@ impl Run {
             "RL_STATE_DUMP",
             "RL_SCREEN_DUMP",
             "RL_COVERAGE",
+            "RL_STUBS",
             "RL_CAPTURE",
         ] {
             c.env_remove(k);
@@ -685,6 +686,98 @@ pub fn cmd_coverage(o: &Opts, which: &[String], native: &str, functions: &Path) 
     Ok(())
 }
 
+/// One row of a stub census: kind, name, caller, return address, count (`rl_hybrid::stubs`).
+type StubRow = (String, String, String, Option<u32>, u64);
+
+/// Parses the rows of a stub census (`kind,name,caller,ret,count`).
+pub fn parse_stub_rows(text: &str) -> Vec<StubRow> {
+    text.lines()
+        .skip(1)
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split(',').collect();
+            let ret = u32::from_str_radix(f.get(3)?.trim_start_matches("0x"), 16).ok();
+            Some((f[0].to_string(), f[1].to_string(), f[2].to_string(), ret, f.get(4)?.parse().ok()?))
+        })
+        .collect()
+}
+
+/// The game function containing `addr` (`funcs` sorted by address), or `?`.
+fn function_at(funcs: &[Function], addr: u32) -> String {
+    let i = funcs.partition_point(|f| f.addr <= addr);
+    match i.checked_sub(1).map(|i| &funcs[i]) {
+        Some(f) if addr < f.addr + f.size => format!("{:#x}", f.addr),
+        _ => "?".to_string(),
+    }
+}
+
+/// Rolls census rows of several scenarios up to (kind, name, who) -> (calls, scenarios), where
+/// who is `native`, `other` or `guest <function>`.
+pub fn roll_up_stubs(
+    funcs: &[Function],
+    per_scenario: &[(String, Vec<StubRow>)],
+) -> BTreeMap<(String, String, String), (u64, Vec<String>)> {
+    let mut out: BTreeMap<(String, String, String), (u64, Vec<String>)> = BTreeMap::new();
+    for (sc, rows) in per_scenario {
+        for (kind, name, caller, ret, n) in rows {
+            let who = match (caller.as_str(), ret) {
+                ("guest", Some(r)) => format!("guest {}", function_at(funcs, *r)),
+                (c, _) => c.to_string(),
+            };
+            let e = out.entry((kind.clone(), name.clone(), who)).or_default();
+            e.0 += n;
+            if !e.1.contains(sc) {
+                e.1.push(sc.clone());
+            }
+        }
+    }
+    out
+}
+
+/// `rl-tool stubs`: replays scenarios with all ports on and `RL_STUBS`, counting every call that
+/// reached an import stub (Win32 or COM) by caller; writes `<work>/stubs.csv`.
+pub fn cmd_stubs(o: &Opts, which: &[String], native: &str, functions: &Path) -> Res {
+    let names = pick(&o.scenarios, "rec", which)?;
+    let funcs =
+        parse_functions(&std::fs::read_to_string(functions).map_err(|e| format!("{}: {e}", functions.display()))?);
+    let res = par_map_costly_first(
+        &names,
+        o.jobs,
+        |n| scenario_cost(o, n),
+        |n| {
+            let csv = o.work.join(n).join("stubs.csv");
+            let rec = o.scenarios.join(format!("{n}.rec"));
+            let extra = [("RL_STUBS".to_string(), csv.display().to_string())];
+            replay_run(o, n, &rec, native, "stubs", &extra).map_err(|e| e.to_string()).map(|_| csv)
+        },
+    );
+    let mut per = Vec::new();
+    for (n, r) in names.iter().zip(res) {
+        let csv = r.map_err(|e| format!("{n}: {e}"))?;
+        per.push((n.clone(), parse_stub_rows(&std::fs::read_to_string(&csv)?)));
+    }
+    let rolled = roll_up_stubs(&funcs, &per);
+    let mut out = String::from("kind,name,caller,calls,scenarios\n");
+    let mut totals: BTreeMap<(String, String), (u64, std::collections::BTreeSet<String>)> = BTreeMap::new();
+    for ((kind, name, who), (n, scs)) in &rolled {
+        out += &format!("{kind},{name},{who},{n},{}\n", scs.join(" "));
+        let class = who.split(' ').next().unwrap_or("").to_string();
+        let t = totals.entry((kind.clone(), class)).or_default();
+        t.0 += n;
+        t.1.insert(name.clone());
+    }
+    let path = o.work.join("stubs.csv");
+    std::fs::create_dir_all(&o.work)?;
+    std::fs::write(&path, out)?;
+    for ((kind, class), (n, set)) in &totals {
+        println!("{kind:12} {class:7} {n:>10} calls, {} distinct", set.len());
+    }
+    if totals.is_empty() {
+        println!("no import stub was reached");
+    }
+    println!("per stub and caller: {}", path.display());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -862,6 +955,26 @@ mod tests {
     }
 
     #[test]
+    fn stub_rows_roll_up_by_caller_function() {
+        let funcs = vec![
+            Function { addr: 0x401000, size: 0x100, name: "a".into() },
+            Function { addr: 0x401200, size: 0x10, name: String::new() },
+        ];
+        let rows = parse_stub_rows(
+            "kind,name,caller,ret,count\nwin32,GetTickCount,guest,0x401010,3\nwin32,GetTickCount,guest,0x401200,1\n\
+             win32,GetTickCount,guest,0x401150,2\nwin32,GetTickCount,native,,4\ndirectdraw,IDirectDraw::Release,other,,1\n",
+        );
+        assert_eq!(rows.len(), 5);
+        let per = vec![("s1".to_string(), rows.clone()), ("s2".to_string(), rows)];
+        let r = roll_up_stubs(&funcs, &per);
+        let k = |kind: &str, who: &str| (kind.to_string(), "GetTickCount".to_string(), who.to_string());
+        assert_eq!(r[&k("win32", "guest 0x401000")].0, 6);
+        assert_eq!(r[&k("win32", "guest 0x401200")].0, 2);
+        assert_eq!(r[&k("win32", "guest ?")].0, 4);
+        assert_eq!(r[&k("win32", "native")], (8, vec!["s1".to_string(), "s2".to_string()]));
+    }
+
+    #[test]
     fn roll_up_clamps_to_function_size() {
         let f = Function { addr: 0x100, size: 8, name: String::new() };
         let blocks = BTreeMap::from([(0x104, (100, 2)), (0x200, (4, 9))]);
@@ -892,6 +1005,7 @@ mod tests {
                printf \"$b\\000\\000\\000\" >> \"${RL_STATE_DUMP#*:}\"\n\
              fi\n\
              [ -n \"$RL_SCREEN_DUMP\" ] && printf \"P6\\n2 1\\n255\\n\\000\\000\\000$b\\000\\000\" > \"${RL_SCREEN_DUMP#*:}\"\n\
+             [ -n \"$RL_STUBS\" ] && printf 'kind,name,caller,ret,count\\nwin32,GetTickCount,native,,2\\n' > \"$RL_STUBS\"\n\
              [ -n \"$RL_COVERAGE\" ] && printf 'block,size,count\\n0x401000,6,3\\n' > \"$RL_COVERAGE\"\n\
              if [ -n \"$RL_CAPTURE\" ]; then\n\
                for t in $(cat \"${RL_CAPTURE#@}\"); do mkdir -p \"$RL_CAPTURE_DIR/$t\"; printf x > \"$RL_CAPTURE_DIR/$t/0.bin\"; printf y > \"$RL_CAPTURE_DIR/$t/1.bin\"; done\n\
@@ -1003,6 +1117,9 @@ mod tests {
         let out = std::fs::read_to_string(o.work.join("coverage-functions.csv")).unwrap();
         assert!(out.contains("0x401000,16,6,3,f1") && out.contains("0x401100,32,0,0,f2"));
         assert!(cmd_coverage(&o, &[], "none", &d.join("missing.csv")).is_err());
+        cmd_stubs(&o, &[], "all", &funcs).unwrap();
+        assert!(std::fs::read_to_string(o.work.join("stubs.csv")).unwrap().contains("win32,GetTickCount,native,2,s1"));
+        assert!(cmd_stubs(&o, &[], "all", &d.join("missing.csv")).is_err());
 
         // A failing game run and a disc without WORLD are reported.
         let fail = d.join("fail-game.sh");

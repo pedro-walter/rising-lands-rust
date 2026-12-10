@@ -11,6 +11,7 @@ pub mod machine;
 pub mod native;
 #[cfg(test)]
 mod spike;
+pub mod stubs;
 pub mod win32;
 
 // The host services, under the module names the emulator code has always used.

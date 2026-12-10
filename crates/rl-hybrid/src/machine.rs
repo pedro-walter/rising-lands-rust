@@ -151,6 +151,8 @@ pub struct State {
     pub skipped_steps: u32,
     /// Executed guest basic blocks (`RL_COVERAGE`, [`crate::coverage`]).
     pub coverage: Option<Box<crate::coverage::Coverage>>,
+    /// Import stub census (`RL_STUBS`, [`crate::stubs`]).
+    pub stub_census: Option<Box<crate::stubs::Census>>,
     /// Guest memory the host allocated: the image and the heap ([`HostRam`]).
     pub ram: Vec<HostRam>,
 }
@@ -262,6 +264,7 @@ impl State {
             lockstep: None,
             skipped_steps: 0,
             coverage: None,
+            stub_census: None,
             ram: Vec::new(),
         }
     }
@@ -709,6 +712,9 @@ impl Machine {
         if let Some(path) = std::env::var_os("RL_COVERAGE") {
             crate::coverage::install(&mut uc, path.into()).map_err(|e| format!("coverage: {e}"))?;
         }
+        if let Some(path) = std::env::var_os("RL_STUBS") {
+            uc.get_data_mut().stub_census = Some(Box::new(crate::stubs::Census::new(path.into())));
+        }
         if let Some(cfg) = crate::capture::Config::from_env()? {
             for a in crate::capture::install(&mut uc, cfg)? {
                 eprintln!("[capture] skipped {a:#x}: a native port runs there (use RL_NATIVE=none)");
@@ -883,6 +889,21 @@ fn on_stub(uc: &mut Uc, addr: u32) {
     let idx = ((addr - STUB_BASE) / 16) as usize;
     if let Some(c) = uc.get_data_mut().capture.as_mut().filter(|c| c.recording()) {
         c.collect_host_writes();
+    }
+    if uc.get_data().stub_census.is_some() {
+        let ret = rd32(uc, esp);
+        let imported = addr >= STUB_BASE + 16 && idx >= 1 && idx - 1 < uc.get_data().stubs.len();
+        let (kind, name) = if imported {
+            let n = uc.get_data().stubs[idx - 1].name.clone();
+            (crate::stubs::kind(None, &n), n)
+        } else if let Some((iface, n)) = uc.get_data().com.method(addr) {
+            (crate::stubs::kind(Some(iface), n), format!("{iface}::{n}"))
+        } else {
+            ("win32", format!("unknown@{addr:#x}"))
+        };
+        if let Some(c) = uc.get_data_mut().stub_census.as_mut() {
+            c.count(kind, &name, ret);
+        }
     }
     let eax = if addr >= STUB_BASE + 16 && idx >= 1 && idx - 1 < uc.get_data().stubs.len() {
         win32::call_import(uc, idx - 1, addr, &args)
