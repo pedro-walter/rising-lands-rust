@@ -52,6 +52,8 @@
 //!   (the inventory's `clobbers` column; `eflags` for the status flags, which no caller reads
 //!   after a call, `docs/HYBRID.md` §3) and that the port does not reproduce. The wrapper leaves
 //!   them as they were at entry and the difftest does not compare them.
+//! * `resumable` (no value): the port may reach a yield point (`docs/HYBRID.md` §7). It takes
+//!   `ctx: &mut Resumable` instead of `&mut Ctx`, and the machine runs it on a coroutine.
 
 use proc_macro::TokenStream;
 use proc_macro2::Span;
@@ -74,18 +76,23 @@ struct Args {
     check: Option<Expr>,
     clobbers: Option<LitStr>,
     frame: Option<LitInt>,
+    resumable: bool,
 }
 
 impl Parse for Args {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let addr: LitInt = input.parse()?;
-        let mut args = Args { addr, abi: None, pop: None, check: None, clobbers: None, frame: None };
+        let mut args = Args { addr, abi: None, pop: None, check: None, clobbers: None, frame: None, resumable: false };
         while !input.is_empty() {
             input.parse::<Token![,]>()?;
             if input.is_empty() {
                 break;
             }
             let key: syn::Ident = input.parse()?;
+            if key == "resumable" {
+                args.resumable = true;
+                continue;
+            }
             input.parse::<Token![=]>()?;
             match key.to_string().as_str() {
                 "abi" => args.abi = Some(input.parse()?),
@@ -421,6 +428,12 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
     // finds them where its Rust callers wrote them, at its own entry ESP: its direct entry
     // reserves nothing.
     let reserve = if slots > stack_args { 0 } else { 4 + 4 * slots };
+    let resumable = args.resumable;
+    let (call_ctx, enter) = if resumable {
+        (quote!(&mut resumable), quote!(let mut resumable = ::rl_game::port::Resumable::enter(ctx);))
+    } else {
+        (quote!(ctx), quote!())
+    };
     Ok(quote! {
         #imp
 
@@ -448,7 +461,8 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
             #fpu_load
             #(#reads)*
             #fpu_pop
-            #out_binding #entry_ident(ctx, #(#names),*);
+            #enter
+            #out_binding #entry_ident(#call_ctx, #(#names),*);
             #writes
         }
 
@@ -462,6 +476,7 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
             pop: #pop,
             check: #check,
             clobbers: &[#(#clobbers),*],
+            resumable: #resumable,
             call: #wrap,
         };
     })

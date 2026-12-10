@@ -876,6 +876,133 @@ mod tests {
         assert_eq!(rd32(&m.uc, COUNTER), 0, "the callee was not resumed");
     }
 
+    // ---- P4-05: stackful coroutines (`corosensei`) and Unicorn ----
+
+    type Co = corosensei::Coroutine<*mut Uc<'static>, (), u32>;
+
+    /// A coroutine that runs the guest function `INNER` to its return, suspending each time the
+    /// guest stops on a yielding import (every `emu_start` has returned by then).
+    fn guest_coroutine() -> Co {
+        Co::new(|y, mut uc| {
+            // SAFETY (here and below): `uc` is the pointer of the last resume, whose caller
+            // does not touch the machine until this coroutine suspends.
+            let esp = unsafe { reg(&*uc, RegisterX86::ESP) };
+            unsafe {
+                wr32(&mut *uc, esp - 4, NESTED_RET);
+                set_reg(&mut *uc, RegisterX86::ESP, esp - 4);
+            }
+            let mut pc = INNER;
+            loop {
+                unsafe { (*uc).emu_start(pc.into(), NESTED_RET.into(), 0, 0) }.unwrap();
+                let Some(Action::Resume { pc: p, set_eax }) = (unsafe { (*uc).get_data_mut().pending.take() }) else {
+                    break;
+                };
+                uc = y.suspend(());
+                let uc = unsafe { &mut *uc };
+                set_reg(uc, RegisterX86::EAX, set_eax.unwrap());
+                uc.get_data_mut().skip_once = Some(p);
+                pc = p;
+            }
+            unsafe { reg(&*uc, RegisterX86::EAX) }
+        })
+    }
+
+    /// `INNER` calls `PeekMessageA` five times and answers the sum of what it returned plus 0x100;
+    /// `LEAF` counts its calls.
+    fn peeking_machine() -> Machine {
+        let mut code = vec![0xc3];
+        at(&mut code, LEAF, &[0xff, 0x05, 0x04, 0x30, 0x40, 0x00, 0xc3]);
+        let mut inner = vec![0x53, 0xbb, 0, 1, 0, 0]; // push ebx; mov ebx, 0x100
+        for _ in 0..5 {
+            for a in [1, 0, 0, 0, RESULT + 0x40] {
+                inner.extend(push(a));
+            }
+            inner.extend(call_slot(0));
+            inner.extend([0x01, 0xc3]); // add ebx, eax
+        }
+        inner.extend([0x89, 0xd8, 0x5b, 0xc3]); // mov eax, ebx; pop ebx; ret
+        at(&mut code, INNER, &inner);
+        machine(&code, &["PeekMessageA", "ExitProcess"])
+    }
+
+    /// A nested guest call that yields can be suspended: between two resumes the driver's own
+    /// stack runs the CPU elsewhere (a debug console call, which saves the registers), changes
+    /// the host state, and even moves the machine.
+    #[test]
+    fn coroutine_suspends_a_nested_guest_call() {
+        let mut m = peeking_machine();
+        let mut co = guest_coroutine();
+        let mut yields = 0;
+        let eax = loop {
+            match co.resume(&raw mut m.uc) {
+                corosensei::CoroutineResult::Return(v) => break v,
+                corosensei::CoroutineResult::Yield(()) => yields += 1,
+            }
+            assert!(crate::debug::call_guest(&mut m.uc, LEAF, [0; 4], &[]).is_ok());
+            if yields == 2 {
+                crate::input::post(&mut m.uc, 0x200, 0, 0);
+            }
+            m = *Box::new(m);
+        };
+        assert_eq!((yields, eax), (5, 0x101), "one message among five polls");
+        assert_eq!(rd32(&m.uc, COUNTER), 5);
+    }
+
+    /// Two coroutines, both inside a nested guest call on one machine's CPU, with the registers
+    /// saved around each turn: Unicorn keeps no state of a run that has stopped.
+    #[test]
+    fn two_coroutines_take_turns_on_one_cpu() {
+        let mut m = peeking_machine();
+        let esp = reg(&m.uc, RegisterX86::ESP);
+        let mut turns: Vec<_> = (0..2u32)
+            .map(|i| {
+                set_reg(&mut m.uc, RegisterX86::ESP, esp - 0x400 * i);
+                let mut regs = m.uc.context_alloc().unwrap();
+                m.uc.context_save(&mut regs).unwrap();
+                (guest_coroutine(), regs, None)
+            })
+            .collect();
+        while turns.iter().any(|t| t.2.is_none()) {
+            for (co, regs, done) in turns.iter_mut().filter(|t| t.2.is_none()) {
+                m.uc.context_restore(regs).unwrap();
+                *done = co.resume(&raw mut m.uc).as_return();
+                m.uc.context_save(regs).unwrap();
+            }
+        }
+        assert!(turns.iter().all(|t| t.2 == Some(0x100)));
+    }
+
+    /// A panic in a coroutine reaches whoever resumed it, and a suspended one that is dropped
+    /// unwinds its stack (its locals are dropped).
+    #[test]
+    fn coroutine_panics_propagate_and_dropping_unwinds() {
+        struct Flag(std::rc::Rc<std::cell::Cell<bool>>);
+        impl Drop for Flag {
+            fn drop(&mut self) {
+                self.0.set(true);
+            }
+        }
+        let mut co = corosensei::Coroutine::<(), (), ()>::new(|y, ()| {
+            y.suspend(());
+            panic!("in the coroutine");
+        });
+        assert!(co.resume(()).as_yield().is_some());
+        let e = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| co.resume(()))).unwrap_err();
+        assert_eq!(e.downcast_ref::<&str>(), Some(&"in the coroutine"));
+        assert!(co.done());
+
+        let dropped = std::rc::Rc::new(std::cell::Cell::new(false));
+        let flag = Flag(dropped.clone());
+        let mut co = corosensei::Coroutine::<(), (), ()>::new(move |y, ()| {
+            let _flag = flag;
+            y.suspend(());
+        });
+        assert!(co.resume(()).as_yield().is_some());
+        assert!(!dropped.get());
+        drop(co);
+        assert!(dropped.get());
+    }
+
     /// Dynamic side of the ABI survey (`docs/HYBRID.md` §3): runs each function of the default
     /// sample of `tools/abi_survey.py` (plus the two ESI-output helpers) on the real executable
     /// twice: with every register and six stack arguments pointing at distinct zeroed heap

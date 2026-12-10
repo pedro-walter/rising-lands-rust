@@ -11,6 +11,7 @@ description = "Unicorn runner that hosts the original executable and the native 
 testing = ["rl-mem/testing"]
 
 [dependencies]
+corosensei = "0.3.4"
 goblin = { version = "0.9", default-features = false, features = ["pe32", "std"] }
 rl-game = { path = "../rl-game" }
 rl-host = { path = "../rl-host" }

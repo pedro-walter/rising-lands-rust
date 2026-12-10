@@ -403,7 +403,7 @@ pub fn before_step(uc: &mut Uc) {
     if !ls.started {
         ls.started = true;
         let seed = rd32(uc, RNG_SEED);
-        let skip = uc.get_data().skip_movies;
+        let skip = uc.get_data().objects.movies.skip;
         let fps = ls.fps;
         ls.header(seed, skip, fps);
         if let Some(want) = ls.expect_seed.filter(|w| *w != seed) {

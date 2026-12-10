@@ -339,7 +339,7 @@ impl App for HybridApp {
     }
 
     fn movie_frame(&mut self) -> Option<RgbFrame<'_>> {
-        let v = self.m.uc.get_data().video.as_ref()?;
+        let v = self.m.uc.get_data().objects.movies.playing.as_ref()?;
         Some(RgbFrame { rgb: &v.dec.rgb, w: v.avi.width as u32, h: v.avi.height as u32 })
     }
 
@@ -472,7 +472,7 @@ fn main() -> ExitCode {
     }
     // A replay runs with the recording's `--skip-intro` setting.
     let replay_skip = m.uc.get_data().lockstep.as_ref().and_then(|l| l.replay_skip_movies);
-    m.uc.get_data_mut().skip_movies = replay_skip.unwrap_or(skip_intro);
+    m.uc.get_data_mut().objects.movies.skip = replay_skip.unwrap_or(skip_intro);
 
     let run_cfg = rl_platform::RunConfig::from_env();
     if run_cfg.headless || env::var_os("RL_TICKS").is_some() {
@@ -546,7 +546,7 @@ fn print_top_calls(m: &machine::Machine) {
 
 fn dump(m: &mut machine::Machine, shot: Option<&str>) {
     let Some(path) = shot.filter(|p| !p.is_empty()) else { return };
-    let video = m.uc.get_data().video.as_ref().map(|v| {
+    let video = m.uc.get_data().objects.movies.playing.as_ref().map(|v| {
         (
             v.avi.width as u32,
             v.avi.height as u32,
@@ -569,7 +569,7 @@ fn dump(m: &mut machine::Machine, shot: Option<&str>) {
 /// Advances the movie that is playing, if any, and ends its audio when it is done.
 fn video_tick(m: &mut machine::Machine) {
     let st = m.uc.get_data_mut();
-    let Some(v) = st.video.as_mut() else { return };
+    let Some(v) = st.objects.movies.playing.as_mut() else { return };
     v.tick();
 }
 
@@ -744,9 +744,9 @@ mod tests {
         let mut m = machine(&[0xeb, 0xfe], &[]);
         video_tick(&mut m);
         let avi = video::Avi::parse(b"RIFF\0\0\0\0AVI ").unwrap();
-        m.uc.get_data_mut().video = Some(video::Player::new(avi));
+        m.uc.get_data_mut().objects.movies.playing = Some(video::Player::new(avi));
         video_tick(&mut m);
-        assert!(!m.uc.get_data().video.as_ref().unwrap().dirty, "no frames to decode");
+        assert!(!m.uc.get_data().objects.movies.playing.as_ref().unwrap().dirty, "no frames to decode");
     }
 
     #[test]

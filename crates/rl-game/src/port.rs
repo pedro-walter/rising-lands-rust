@@ -72,6 +72,8 @@ pub struct Port {
     /// Registers (`"ebx"`, `"eflags"`) the original leaves changed, that no caller reads, and
     /// that this port does not reproduce (`clobbers = "..."` in `#[port]`). The difftest skips them.
     pub clobbers: &'static [&'static str],
+    /// The port may reach a yield point (`resumable` in `#[port]`, [`Resumable`]).
+    pub resumable: bool,
     /// Reads the inputs from `Regs` and the stack, runs the Rust fn, writes the outputs.
     pub call: fn(&mut Ctx<'_>, &mut Regs),
 }
@@ -201,6 +203,22 @@ pub trait Backend: Mem {
     /// `regs.esp`, and leaves the registers it returned with in `regs` (ESP restored). An error
     /// is fatal: the backend must stop the machine (`docs/HYBRID.md` §2).
     fn call_guest(&mut self, addr: u32, regs: &mut Regs, stack: &[u32]) -> Result<(), String>;
+    /// [`Backend::call_guest`] for a callee that may yield: the running coroutine is suspended
+    /// until the callee goes on. Only [`Resumable`] calls it.
+    fn call_guest_resumable(&mut self, addr: u32, regs: &mut Regs, stack: &[u32]) -> Result<(), String> {
+        self.call_guest(addr, regs, stack)
+    }
+    /// An import that gives the host control, with the guest's stack pointer at `esp` meanwhile
+    /// (where the import's frame starts: the host may run guest code below it). Only
+    /// [`Resumable`] calls it.
+    fn poll(&mut self, poll: Poll, _esp: u32) -> u32 {
+        panic!("{poll:?} outside a coroutine (docs/HYBRID.md section 7)");
+    }
+    /// Ends the driver's step here and goes on in the next one, as the stub path does on either
+    /// side of a window procedure; `esp` as in [`Backend::poll`]. Only [`Resumable`] calls it.
+    fn pause(&mut self, _esp: u32) {
+        panic!("pause outside a coroutine (docs/HYBRID.md section 7)");
+    }
     /// A port is about to run (for `RL_NATIVE_LOG`).
     fn count(&mut self, _port: &'static Port) {}
     /// The guest's x87 state.
@@ -218,6 +236,17 @@ pub trait Backend: Mem {
     }
 }
 
+/// The imports that give the host control, and so end a step of the driver ([`Resumable`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Poll {
+    /// `PeekMessageA(msg, NULL, 0, 0, remove)`. An empty poll ends the frame.
+    PeekMessage { msg: u32, remove: bool },
+    /// `GetMessageA(msg, NULL, 0, 0)`. An empty queue ends the frame (and answers an idle message).
+    GetMessage { msg: u32 },
+    /// `GetAsyncKeyState(key)`. Ends the step only when the key is down.
+    AsyncKeyState { key: u32 },
+}
+
 /// The context of a running port.
 pub struct Ctx<'a> {
     backend: &'a mut dyn Backend,
@@ -228,12 +257,20 @@ pub struct Ctx<'a> {
     /// [`Ctx::with_stack`] (a port's `frame` does not move it).
     top: u32,
     failed: Option<String>,
+    /// The resumable port about to be entered may yield: it runs on a coroutine, under nothing
+    /// but resumable ports. [`Resumable::enter`] takes it, so plain ports never see it set.
+    may_yield: bool,
 }
 
 impl<'a> Ctx<'a> {
     /// A context for a port entered with stack pointer `sp`.
     pub fn new(backend: &'a mut dyn Backend, sp: u32) -> Ctx<'a> {
-        Ctx { backend, sp, top: sp, failed: None }
+        Ctx { backend, sp, top: sp, failed: None, may_yield: false }
+    }
+
+    /// [`Ctx::new`] for a resumable port entered where it may yield (on a coroutine).
+    pub fn resumable(backend: &'a mut dyn Backend, sp: u32) -> Ctx<'a> {
+        Ctx { may_yield: true, ..Ctx::new(backend, sp) }
     }
 
     pub fn host(&mut self) -> rl_host::Services<'_> {
@@ -409,6 +446,147 @@ impl Mem for Ctx<'_> {
 
     fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
         self.backend.wr_bytes(addr, data);
+    }
+}
+
+/// The context of a port marked `resumable`, which may reach a yield point: a [`Ctx`] with the
+/// polls that give the host control, and [`Resumable::call`] for callees that reach one
+/// (`docs/HYBRID.md` §7). The machine runs such a port on a coroutine and suspends it there.
+///
+/// A plain port gets a [`Ctx`], so it cannot poll; a resumable port that a plain one calls (by
+/// address, or through guest code) may not yield either, and polling there panics.
+pub struct Resumable<'c, 'a> {
+    ctx: &'c mut Ctx<'a>,
+    may_yield: bool,
+}
+
+impl<'a> std::ops::Deref for Resumable<'_, 'a> {
+    type Target = Ctx<'a>;
+    fn deref(&self) -> &Ctx<'a> {
+        self.ctx
+    }
+}
+
+impl std::ops::DerefMut for Resumable<'_, '_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.ctx
+    }
+}
+
+impl Mem for Resumable<'_, '_> {
+    fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+        self.ctx.rd_bytes(addr, out);
+    }
+
+    fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+        self.ctx.wr_bytes(addr, data);
+    }
+}
+
+impl<'c, 'a> Resumable<'c, 'a> {
+    /// The wrapper of a resumable port, entering it.
+    #[doc(hidden)]
+    pub fn enter(ctx: &'c mut Ctx<'a>) -> Resumable<'c, 'a> {
+        let may_yield = std::mem::take(&mut ctx.may_yield);
+        Resumable { ctx, may_yield }
+    }
+
+    /// [`Ctx::call`] of a function that may yield: guest code, or a resumable port.
+    pub fn call(&mut self, addr: u32, mut regs: Regs, stack: &[u32]) -> Regs {
+        match self.ctx.backend.native(addr) {
+            Some(p) => {
+                self.ctx.may_yield = self.may_yield && p.resumable;
+                self.ctx.call(addr, regs, stack)
+            }
+            None if self.may_yield => {
+                let sp = self.ctx.sp;
+                regs.esp = sp;
+                if let Err(e) = self.ctx.backend.call_guest_resumable(addr, &mut regs, stack) {
+                    self.ctx.failed.get_or_insert(e);
+                }
+                regs.esp = sp;
+                regs
+            }
+            None => self.ctx.call(addr, regs, stack),
+        }
+    }
+
+    /// `PeekMessageA(msg, NULL, 0, 0, remove)`: yields to the host.
+    pub fn peek_message(&mut self, msg: u32, remove: bool) -> u32 {
+        self.poll(Poll::PeekMessage { msg, remove }, &[msg, 0, 0, 0, remove as u32])
+    }
+
+    /// `GetMessageA(msg, NULL, 0, 0)`: yields to the host.
+    pub fn get_message(&mut self, msg: u32) -> u32 {
+        self.poll(Poll::GetMessage { msg }, &[msg, 0, 0, 0])
+    }
+
+    /// `GetAsyncKeyState(key)`: yields to the host when the key is down.
+    pub fn get_async_key_state(&mut self, key: u32) -> u32 {
+        self.poll(Poll::AsyncKeyState { key }, &[key])
+    }
+
+    fn poll(&mut self, poll: Poll, args: &[u32]) -> u32 {
+        assert!(self.may_yield, "{poll:?} under a port that is not resumable (docs/HYBRID.md section 7)");
+        self.ctx.push_residue(args);
+        let esp = self.ctx.sp.wrapping_sub(4 + 4 * args.len() as u32);
+        self.ctx.backend.poll(poll, esp)
+    }
+
+    /// `DispatchMessageA(msg)`: calls the window's procedure in a step of its own, as the stub
+    /// path does. `regs` are the registers it is entered with. Its answer; 0 for no window.
+    pub fn dispatch_message(&mut self, msg: u32, regs: Regs) -> u32 {
+        assert!(self.may_yield, "DispatchMessageA under a port that is not resumable (docs/HYBRID.md section 7)");
+        self.ctx.push_residue(&[msg]);
+        let [window, message, wparam, lparam] = [0, 4, 8, 12].map(|o| self.rd32(msg.wrapping_add(o)));
+        let proc = self.host().win32.window_proc(window);
+        if proc == 0 {
+            return 0;
+        }
+        // The import's frame (its argument and return address) stays while the procedure runs.
+        self.push_call(8, |ctx, esp| {
+            ctx.ctx.backend.pause(esp);
+            let out = ctx.call(proc, Regs { eax: 0, ..regs }, &[window, message, wparam, lparam]);
+            ctx.ctx.backend.pause(esp);
+            out.eax
+        })
+    }
+
+    /// Runs `f` and puts the stack pointers back.
+    fn scoped<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let (sp0, top0) = (self.ctx.sp, self.ctx.top);
+        let r = f(self);
+        (self.ctx.sp, self.ctx.top) = (sp0, top0);
+        r
+    }
+
+    /// [`Ctx::with_stack`], keeping the resumable context.
+    pub fn with_stack<R>(&mut self, bytes: u32, f: impl FnOnce(&mut Self, u32) -> R) -> R {
+        self.scoped(|r| {
+            let base = r.ctx.top.wrapping_sub(bytes);
+            r.ctx.sp = r.ctx.sp.min(base);
+            r.ctx.top = base;
+            f(r, base)
+        })
+    }
+
+    /// [`Ctx::push_call`], keeping the resumable context.
+    #[doc(hidden)]
+    pub fn push_call<R>(&mut self, bytes: u32, f: impl FnOnce(&mut Self, u32) -> R) -> R {
+        self.scoped(|r| {
+            let base = r.ctx.sp.wrapping_sub(bytes);
+            (r.ctx.sp, r.ctx.top) = (base, base);
+            f(r, base)
+        })
+    }
+
+    /// [`Ctx::frame`], keeping the resumable context.
+    #[doc(hidden)]
+    pub fn frame<R>(&mut self, bytes: u32, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.scoped(|r| {
+            r.ctx.sp = r.ctx.sp.wrapping_sub(bytes);
+            f(r)
+        })
     }
 }
 
@@ -633,6 +811,11 @@ pub mod testing {
         ui: (),
         /// `Services::skipped_steps`.
         pub skipped_steps: u32,
+        /// The message queue that resumable ports poll ([`Resumable::peek_message`]): window,
+        /// message, wParam, lParam.
+        pub messages: std::collections::VecDeque<[u32; 4]>,
+        /// Polls allowed; one more panics (a port that never stops polling).
+        pub polls_left: u32,
     }
 
     impl FlatBackend {
@@ -643,6 +826,11 @@ pub mod testing {
         /// A context as if a port had been entered with ESP near the top of the guest stack.
         pub fn ctx(&mut self) -> Ctx<'_> {
             Ctx::new(self, rl_mem::STACK_TOP - 0x100)
+        }
+
+        /// [`FlatBackend::ctx`] for a resumable port ([`Resumable::enter`]).
+        pub fn resumable_ctx(&mut self) -> Ctx<'_> {
+            Ctx::resumable(self, rl_mem::STACK_TOP - 0x100)
         }
     }
 
@@ -737,6 +925,22 @@ pub mod testing {
         fn call_guest(&mut self, addr: u32, _regs: &mut Regs, _stack: &[u32]) -> Result<(), String> {
             Err(format!("no guest code in a FlatBackend ({addr:#x})"))
         }
+        fn poll(&mut self, poll: Poll, _esp: u32) -> u32 {
+            self.polls_left = self.polls_left.checked_sub(1).expect("more polls than the test allows");
+            match poll {
+                Poll::PeekMessage { msg, .. } | Poll::GetMessage { msg } => match self.messages.pop_front() {
+                    Some(m) => {
+                        for (o, v) in (0..).step_by(4).zip(m) {
+                            self.mem.wr32(msg + o, v);
+                        }
+                        1
+                    }
+                    None => 0,
+                },
+                Poll::AsyncKeyState { .. } => 0,
+            }
+        }
+        fn pause(&mut self, _esp: u32) {}
         fn fpu(&self) -> Fpu {
             self.fpu
         }

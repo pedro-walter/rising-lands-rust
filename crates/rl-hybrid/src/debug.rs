@@ -85,12 +85,22 @@ fn call_guest_with(uc: &mut Uc, target: u32, regs: [u32; 4], extra: &[(R, u32)],
         set_reg(uc, r, v);
     }
     set_reg(uc, R::ESP, esp);
+    let depth = uc.get_data().nested_depth;
     let mut res = uc.emu_start(target as u64, CALL_TRAP as u64, 0, 0);
-    // A port's entry hook, or capture adding or removing its memory hooks, stops the CPU: carry
-    // on, or the call is cut short.
-    while res.is_ok()
-        && (crate::native::run_pending_port(uc) || uc.get_data().pending.is_none() && crate::capture::take_restart(uc))
-    {
+    while res.is_ok() {
+        if let Some(p) = uc.get_data_mut().pending_port.take_if(|p| p.resumable) {
+            // One that yields cannot be waited for here: it is dropped, and the call cut short.
+            if !crate::resume::Task::new(p, None).resume(uc, 0) {
+                uc.get_data_mut().nested_depth = depth;
+                break;
+            }
+        } else if !crate::native::run_pending_port(uc)
+            && (uc.get_data().pending.is_some() || !crate::capture::take_restart(uc))
+        {
+            break;
+        }
+        // A port's entry hook, or capture adding or removing its memory hooks, stopped the CPU:
+        // carry on, or the call is cut short.
         res = uc.emu_start(reg(uc, R::EIP) as u64, CALL_TRAP as u64, 0, 0);
     }
     let eax = reg(uc, R::EAX);

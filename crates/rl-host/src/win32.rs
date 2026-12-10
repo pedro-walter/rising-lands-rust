@@ -118,6 +118,13 @@ pub trait Win32 {
     /// bytes written at `reply`: a NUL-terminated string of at most `reply_size` bytes, or nothing
     /// (`reply_size` 0, or a command that answers no string).
     fn mci_send_string(&mut self, command: &str, reply_size: u32) -> (u32, Vec<u8>);
+    /// `mciSendCommandA(device, message, flags, &params)`, which plays the game's movies: the error
+    /// code (0 on success) and the dword it writes at `params + 4` (the device of `MCI_OPEN`, the
+    /// answer of `MCI_STATUS`), if any. `element` is the file name `MCI_OPEN` finds at `params +
+    /// 0xc`, empty for the other messages.
+    fn mci_send_command(&mut self, device: u32, message: u32, flags: u32, element: &str) -> (u32, Option<u32>);
+    /// The procedure of a window, 0 for none: what `DispatchMessageA` calls.
+    fn window_proc(&mut self, window: u32) -> u32;
     /// `FindFirstFileA(pattern, &data)`: a search handle and the [`FIND_DATA_SIZE`] bytes written
     /// at `data` (a `WIN32_FIND_DATAA`), or [`INVALID`] and nothing (`GetLastError` 2).
     fn find_first_file(&mut self, pattern: &str) -> (u32, Vec<u8>);
@@ -216,8 +223,30 @@ pub const ERROR_NO_MORE_FILES: u32 = 18;
 /// The first handle [`Objects::new_handle`] gives out; each next one is 4 more.
 pub const HANDLE_BASE: u32 = 0x2000;
 
+/// `MCI_OPEN`, `MCI_CLOSE`, `MCI_PLAY` and `MCI_STATUS`.
+pub const MCI_OPEN: u32 = 0x803;
+pub const MCI_CLOSE: u32 = 0x804;
+pub const MCI_PLAY: u32 = 0x806;
+pub const MCI_STATUS: u32 = 0x814;
+/// `MCI_MODE_STOP` and `MCI_MODE_PLAY`, the answers to `MCI_STATUS_MODE`.
+pub const MCI_MODE_STOP: u32 = 0x20d;
+pub const MCI_MODE_PLAY: u32 = 0x20e;
+/// The device id `MCI_OPEN` answers.
+const MCI_DEVICE: u32 = 1;
+/// The mixer's voice of a movie's sound.
+const MOVIE_VOICE: u32 = 0xfff0;
+
+/// The movie opened through MCI, and the one playing (the frontend shows its frames).
+#[derive(Default)]
+pub struct Movies {
+    pub open: Option<rl_media::video::Avi>,
+    pub playing: Option<rl_media::video::Player>,
+    /// `--skip-intro`: the game's movies are reported as missing so it moves on at once.
+    pub skip: bool,
+}
+
 /// The kernel objects behind the imports: the handle counter (shared by searches, mutexes and
-/// events), the open file searches, and the state of the MCI CD device.
+/// events), the open file searches, the state of the MCI CD device, and the movies.
 pub struct Objects {
     pub next_handle: u32,
     pub finds: std::collections::HashMap<u32, crate::vfs::Find>,
@@ -226,11 +255,18 @@ pub struct Objects {
     /// CD track lengths in ms (`trackNN.raw`/`.flac`/`.ogg` in the disc root; an Ogg track is
     /// decoded once to measure it).
     pub cd_lengths: std::collections::HashMap<u32, u64>,
+    pub movies: Movies,
 }
 
 impl Default for Objects {
     fn default() -> Objects {
-        Objects { next_handle: HANDLE_BASE, finds: Default::default(), cd_tmsf: false, cd_lengths: Default::default() }
+        Objects {
+            next_handle: HANDLE_BASE,
+            finds: Default::default(),
+            cd_tmsf: false,
+            cd_lengths: Default::default(),
+            movies: Default::default(),
+        }
     }
 }
 
@@ -593,6 +629,53 @@ impl Win32 for Imports<'_> {
     /// The subset of MCI string commands the game uses for CD audio. Tracks 2 and 3 of the disc
     /// are CD audio; the extracted `trackNN.raw` files are raw 44.1 kHz stereo 16-bit, and a
     /// `.flac`/`.ogg` rip of a track is used when present. Tracks stream from the file.
+    fn mci_send_command(&mut self, _device: u32, message: u32, _flags: u32, element: &str) -> (u32, Option<u32>) {
+        let movies = &mut self.objects.movies;
+        match message {
+            MCI_OPEN => {
+                let Some(host) = self.vfs.resolve(element).filter(|_| !movies.skip) else {
+                    // Success all the same: the game carries on without the movie.
+                    eprintln!("[mci] movie not found: {element:?}");
+                    return (0, Some(MCI_DEVICE));
+                };
+                match std::fs::read(&host).map_err(|e| e.to_string()).and_then(|b| rl_media::video::Avi::parse(&b)) {
+                    Ok(avi) => movies.open = Some(avi),
+                    Err(e) => eprintln!("[mci] cannot open {element:?}: {e}"),
+                }
+                (0, Some(MCI_DEVICE))
+            }
+            MCI_PLAY => {
+                // Starts the movie and its sound track.
+                if let Some(avi) = movies.open.take() {
+                    let mut voice = crate::audio::Voice::new(0);
+                    voice.data = avi.audio.iter().flat_map(|s| s.to_le_bytes()).collect();
+                    voice.channels = avi.channels.max(1);
+                    voice.rate = avi.sample_rate;
+                    voice.bits = 16;
+                    voice.playing = !voice.data.is_empty();
+                    self.cd.lock().unwrap().voices.insert(MOVIE_VOICE, voice);
+                    movies.playing = Some(rl_media::video::Player::new(avi));
+                }
+                (0, None)
+            }
+            MCI_STATUS => {
+                let playing = movies.playing.as_ref().is_some_and(|v| !v.finished);
+                (0, Some(if playing { MCI_MODE_PLAY } else { MCI_MODE_STOP }))
+            }
+            MCI_CLOSE => {
+                movies.playing = None;
+                movies.open = None;
+                self.cd.lock().unwrap().voices.remove(&MOVIE_VOICE);
+                (0, None)
+            }
+            _ => (0, None),
+        }
+    }
+
+    fn window_proc(&mut self, window: u32) -> u32 {
+        self.win.windows.get((window.wrapping_sub(WINDOW_BASE) / 4) as usize).map_or(0, |w| w.proc_)
+    }
+
     fn mci_send_string(&mut self, command: &str, reply_size: u32) -> (u32, Vec<u8>) {
         let reply = |s: &str| if reply_size > 0 { c_string(s, reply_size as usize).1 } else { Vec::new() };
         let words: Vec<&str> = command.split_whitespace().collect();

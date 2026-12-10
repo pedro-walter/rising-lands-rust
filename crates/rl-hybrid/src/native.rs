@@ -66,15 +66,7 @@ pub fn call_guest(uc: &mut Uc<'_>, target: u32, args: &[u32]) -> Result<u32, Nes
     if depth >= MAX_NESTED {
         return Err(fail(uc, NestedError::TooDeep { depth }));
     }
-    let esp0 = reg(uc, RegisterX86::ESP);
-    let mut esp = esp0;
-    for a in args.iter().rev() {
-        esp -= 4;
-        wr32(uc, esp, *a);
-    }
-    esp -= 4;
-    wr32(uc, esp, NESTED_RET);
-    set_reg(uc, RegisterX86::ESP, esp);
+    let esp0 = push_call(uc, args);
     uc.get_data_mut().nested_depth = depth + 1;
     let r = emu_run(uc, target, NESTED_RET);
     uc.get_data_mut().nested_depth = depth;
@@ -96,8 +88,22 @@ pub fn call_guest(uc: &mut Uc<'_>, target: u32, args: &[u32]) -> Result<u32, Nes
     Ok(reg(uc, RegisterX86::EAX))
 }
 
+/// Pushes the stack arguments and [`NESTED_RET`] of a guest call. Returns ESP before it.
+pub(crate) fn push_call(uc: &mut Uc<'_>, args: &[u32]) -> u32 {
+    let esp0 = reg(uc, RegisterX86::ESP);
+    let mut esp = esp0;
+    for a in args.iter().rev() {
+        esp -= 4;
+        wr32(uc, esp, *a);
+    }
+    esp -= 4;
+    wr32(uc, esp, NESTED_RET);
+    set_reg(uc, RegisterX86::ESP, esp);
+    esp0
+}
+
 /// Records the first nested-call failure (sticky) and returns the error.
-fn fail(uc: &mut Uc<'_>, e: NestedError) -> NestedError {
+pub(crate) fn fail(uc: &mut Uc<'_>, e: NestedError) -> NestedError {
     let s = &mut uc.get_data_mut().nested_failure;
     if s.is_none() {
         *s = Some(format!("{e:?}"));
@@ -141,7 +147,7 @@ impl Natives {
         self.calls.as_ref().map(|c| self.ports.iter().copied().zip(c.iter().copied()).collect())
     }
 
-    fn count(&mut self, addr: u32) {
+    pub(crate) fn count(&mut self, addr: u32) {
         if let (Some(c), Some(i)) = (&mut self.calls, self.by_addr.get(&addr)) {
             c[*i] += 1;
         }
@@ -345,8 +351,9 @@ pub fn run_pending_port(uc: &mut Uc<'_>) -> bool {
     uc.get_data().nested_failure.is_none()
 }
 
-/// The whole call of a port, including the return.
-fn run_port(uc: &mut Uc<'_>, p: &'static Port) {
+/// The whole call of a port, including the return. On the caller's stack: a resumable port run
+/// this way may not yield ([`crate::resume`] runs it otherwise).
+pub(crate) fn run_port(uc: &mut Uc<'_>, p: &'static Port) {
     uc.get_data_mut().natives.count(p.addr);
     let entry = read_regs(uc);
     let mut regs = entry;
@@ -361,9 +368,15 @@ fn run_port(uc: &mut Uc<'_>, p: &'static Port) {
         // Fatal (`docs/HYBRID.md` §2): leave the CPU as it is; `Machine::step` reports it.
         return;
     }
+    return_from(uc, p, regs, if touched { None } else { Some(&entry) });
+}
+
+/// Returns from port `p` with `regs` (ESP at its return address), writing those that differ from
+/// `old`.
+pub(crate) fn return_from(uc: &mut Uc<'_>, p: &'static Port, mut regs: Regs, old: Option<&Regs>) {
     let ret = rd32(uc, regs.esp);
     regs.esp = regs.esp.wrapping_add(4 + p.pop);
-    write_regs(uc, &regs, if touched { None } else { Some(&entry) });
+    write_regs(uc, &regs, old);
     let _ = uc.set_pc(ret.into());
 }
 

@@ -13,6 +13,10 @@ DirectPlay ordinals `#1` and `#2` (both flagged, because the DLL is not checked 
 DirectPlayEnumerate, see crates/rl-hybrid/src/win32.rs). The inventory's `imports` column gives the
 names; `#N` tokens are DPLAYX ordinals.
 
+A port marked `resumable` in its `#[port(..)]` (docs/HYBRID.md section 7; read from the sources under
+crates/rl-game/src) may reach one: it runs on a coroutine. A plain port may not, not even through a
+resumable one.
+
 Limits: `indirect` call sites are not followed, so a clean result is a lower bound. The report counts
 them. DirectPlay COM vtable calls are indirect and invisible to the walk, so the known ones are listed by
 hand in VTABLE_YIELDS (address -> reason) and treated as direct yield roots; they are reported as NEW
@@ -20,8 +24,13 @@ unless also in KNOWN_REACHES (they are not). Functions listed in KNOWN_REACHES a
 else, so it can be used as a gate.
 """
 import csv
+import pathlib
+import re
 import sys
 from collections import deque
+
+SOURCES = pathlib.Path(__file__).resolve().parent.parent / "crates/rl-game/src"
+PORT = re.compile(r"#\[port\(\s*(0x[0-9a-fA-F_]+)(.*?)\)\]", re.S)
 
 YIELDING_IMPORTS = {
     "PeekMessageA", "GetMessageA", "GetAsyncKeyState", "ExitProcess", "ExitThread",
@@ -38,6 +47,16 @@ KNOWN_REACHES = {
 VTABLE_YIELDS = {}
 
 NATIVE = {"ported", "verified"}
+
+
+def resumable_in(text):
+    """The addresses of the `#[port(0x.., .., resumable, ..)]` functions of a Rust source."""
+    found = set()
+    for m in PORT.finditer(text):
+        # Outside the strings (`abi = "..."`), where the word could be a parameter's name.
+        if re.search(r"\bresumable\b", re.sub(r'"[^"]*"', "", m[2])):
+            found.add(f"0x{int(m[1].replace('_', ''), 16):x}")
+    return found
 
 
 def load(path):
@@ -81,6 +100,10 @@ def main(argv):
     path = args[0] if args else "inventory/functions.csv"
     rows = load(path)
 
+    resumable = set()
+    for f in sorted(SOURCES.rglob("*.rs")):
+        resumable |= resumable_in(f.read_text(encoding="utf-8"))
+
     reaching = []
     indirect = 0
     for addr, row in sorted(rows.items()):
@@ -97,8 +120,10 @@ def main(argv):
         name = rows[addr]["name"]
         status = rows[addr]["status"]
         why = KNOWN_REACHES.get(addr)
-        tag = "known" if why else "NEW"
+        tag = "resumable" if addr in resumable else "known" if why else "NEW"
         print(f"[{tag}] {addr} {name} ({status}): {' -> '.join(chain)} -> {imp}")
+        if addr in resumable:
+            continue
         if why:
             print(f"        {why}")
         else:
@@ -106,7 +131,9 @@ def main(argv):
 
     print()
     print(f"native functions checked: {sum(1 for r in rows.values() if r['status'] in NATIVE)}")
-    print(f"reaching a yielding import: {len(reaching)} ({len(reaching) - len(unknown)} known, {len(unknown)} new)")
+    allowed = sum(1 for addr, _ in reaching if addr in resumable)
+    print(f"reaching a yielding import: {len(reaching)} ({allowed} resumable, "
+          f"{len(reaching) - allowed - len(unknown)} known, {len(unknown)} new)")
     print(f"with indirect call sites (not followed): {indirect}")
 
     if check and unknown:

@@ -51,13 +51,16 @@ rl-net, rl-assets`. `rl-game` never depends on Unicorn. After P5, `rl-hybrid` be
   direct Rust call through the registry. In bottom-up mode the target is always native. Otherwise it is a
   guest call (a nested `emu_start`), which P2-01 showed works unless the callee can reach a yielding
   import or a guest callback (`docs/HYBRID.md` §2).
+* A port that itself polls for messages or keys is marked `resumable`: it runs on a stackful coroutine
+  (the `corosensei` crate), which a poll suspends until the next `Machine::step` (`docs/HYBRID.md` §7).
+  Plain ports do not use it.
 * The first time native code itself needs an import, such as `ReadFile` in the ETA loader, it calls the
   `rl-host` service directly, not the guest stub. That makes P4 a gradual change instead of a big switch.
   Win32 imports are methods of `rl_host::win32::Win32` (`ctx.host().win32`, one method per import,
   the import's own arguments and return value). Its host implementation, `win32::Imports` over the
   VFS, is also what the guest's import shims call, so a port and the original get the same answers;
   message boxes and file reads come back as `Notices` that `rl-hybrid` turns into toasts and lockstep
-  file records. A difftest answers the same trait from the original's recorded host calls.
+  file records. Movies (`mciSendCommandA`) are there too (`win32::Movies`). A difftest answers the same trait from the original's recorded host calls.
 * DirectDraw is `rl_host::ddraw::DirectDraw` (`ctx.host().ddraw`, one method per DirectDraw method) in
   the same way: `ddraw::Host` holds the surfaces and the palette, and the guest's vtable stubs
   (`rl-hybrid/src/com.rs`) call it too. Its objects are still guest heap blocks with a vtable

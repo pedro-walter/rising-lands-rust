@@ -20,6 +20,7 @@ pub mod memory;
 pub mod messages;
 pub mod minimap;
 pub mod misc;
+pub mod movie;
 pub mod multiplayer;
 pub mod objectives;
 pub mod players;

@@ -113,6 +113,7 @@ let the driver act on the callee's leftover action and resume it half-run
 
 **What this means for P3 ordering and the planner:**
 
+* (A `resumable` port is free of this rule: §7.)
 * Native code may call a guest function only if that function **cannot reach a yielding import or a
   guest callback**, directly or through any callee, including indirect calls. That rules out the main
   loop, menus, movie playback, “wait for a key” loops, window and network setup, and anything that
@@ -357,3 +358,56 @@ counts, equal to the entry-block executions of `RL_COVERAGE` where the entry sta
   which differs with ports on, and it is not drawn. `.hashes` lines are
   `<state> <screen>`; `RL_EXPECT_HASHES` stops on either and says which; `RL_SCREEN_DUMP=frame:file`
   writes the screen as a PPM (`replay --compare` uses it).
+
+## 7. Resumable ports (P4-05)
+
+A port that polls for messages or keys must stop in mid-function, let the host work, and go on. Such a
+port is marked `resumable` and runs on a stackful coroutine (`corosensei`; `rl-hybrid/src/resume.rs`).
+Plain ports are untouched: they run on the caller's stack and pay nothing but the test of one flag.
+
+**Writing one** (example: `rl_game::movie::play`, `0x47c82c`):
+
+* `#[port(0x.., frame = .., abi = "..", resumable)]` and `ctx: &mut Resumable` instead of `&mut Ctx`.
+  `Resumable` derefs to `Ctx`, so plain ports and helpers are called as ever; `with_stack` keeps it.
+* The polls are its methods, and only its: `peek_message`, `get_message`, `get_async_key_state`,
+  `dispatch_message`. They push the import's arguments as residue and put the CPU's ESP below them, so
+  that console commands run between steps do not write over the port's frame. `TranslateMessage` and
+  `WaitMessage` do not yield (nor does their stub).
+* A callee that may yield: another resumable port is called directly (`other(ctx, ..)`, with the
+  `Resumable`) or by address; guest code with `ctx.call(addr, ..)`. `Resumable::call` shadows
+  `Ctx::call`; through a plain `&mut Ctx` the callee may not yield.
+* Helpers that yield take `&mut Resumable` too.
+* A loop around a poll keeps the original's shape. Do not add or drop a poll: each is a step.
+
+**Where a step ends** (`Machine::step` returns), the same as on the stub path, so that recordings stay
+valid:
+
+| call | step boundaries |
+|---|---|
+| `peek_message`, `get_message` | one, after it; an empty queue also ends the frame (hash, pacing) before it |
+| `get_async_key_state` | one if the key is down, none if it is up |
+| `dispatch_message` | two, before and after the window procedure (none if the window has none) |
+
+**What happens.** `step` finds the port's entry hook, makes a `resume::Task` and resumes it. A poll does
+the host's work, leaves `Action::Continue` pending and suspends; `step` ends as for a stub, and the next
+one resumes the task instead of starting the CPU. A nested guest call that stops on a yielding stub
+suspends too, with the stub's own action pending: `step` acts on it as for the guest, and the task starts
+the CPU again at the pc that leaves, until the call returns. A resumable port met in such a nested call
+runs on the same coroutine. At exit a suspended task is dropped (unwound) before the CPU.
+
+**Rules.**
+
+* Nothing is suspended inside an `emu_start` or a hook: by the time a coroutine suspends every run has
+  returned, so between steps Unicorn is at rest and may be started from anywhere.
+* A plain port may not yield, on a coroutine or off it. Guest code it calls that does is the fatal
+  `Yielded` of §2; a resumable port it calls panics at its first poll. `tools/yield_check.py` finds both
+  from the call graph (it reads `resumable` off the sources).
+* A failed nested call is fatal as in §2: the coroutine suspends and is never resumed. A panic goes out of
+  `step`, as from a plain port.
+* A coroutine must not keep a `&mut Uc` (or anything borrowed from it) over a suspension; `resume.rs`
+  gets the machine's address again at each resume. Ports only see `Ctx`, so this does not concern them.
+* The debug console cannot wait: a console call of a function that yields is cut short, as before.
+* Difftest: `get_async_key_state` answers from the recorded calls; a call in which a frame ends (any empty
+  message poll) has no fixture, so only replays check it. Capture records nothing inside a resumable port's
+  guest calls (use `--native none`, as it does).
+* `MAX_NESTED` holds on a coroutine too. Its stack is 8 MiB (`resume::STACK_SIZE`) and is used again.

@@ -580,19 +580,12 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             wr32(uc, a[0] + 4, y as u32);
             1
         }
-        "GetAsyncKeyState" => {
-            if uc.get_data().keys.get(a[0] as usize).copied().unwrap_or(false) {
-                0x8001
-            } else {
-                0
-            }
-        }
+        "GetAsyncKeyState" => async_key_state(uc, a[0]),
         "BeginPaint" => uc.get_data_mut().win32().begin_paint(a[0]),
         "EndPaint" => uc.get_data_mut().win32().end_paint(a[0]),
         "PostQuitMessage" => uc.get_data_mut().win32().post_quit_message(a[0]),
         "SendMessageA" => {
-            let proc_ =
-                uc.get_data().win.windows.get(((a[0].wrapping_sub(0x1000)) / 4) as usize).map(|w| w.proc_).unwrap_or(0);
+            let proc_ = uc.get_data_mut().win32().window_proc(a[0]);
             if proc_ != 0 {
                 stop_with(uc, Action::call(proc_, vec![a[0], a[1], a[2], a[3]], addr, None));
             }
@@ -600,61 +593,17 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         "PeekMessageA" | "GetMessageA" => {
             let blocking = name == "GetMessageA";
-            let remove = name == "GetMessageA" || a[4] & 1 != 0;
-            let msg = if remove {
-                uc.get_data_mut().msgs.pop_front()
-            } else {
-                uc.get_data().msgs.front().map(|m| Msg {
-                    hwnd: m.hwnd,
-                    message: m.message,
-                    wparam: m.wparam,
-                    lparam: m.lparam,
-                })
-            };
-            match msg {
-                Some(m) => {
-                    for (i, v) in [m.hwnd, m.message, m.wparam, m.lparam, 0, 0, 0].iter().enumerate() {
-                        wr32(uc, a[0] + i as u32 * 4, *v);
-                    }
-                    1
-                }
-                None if uc.get_data().quit => {
-                    if blocking {
-                        // WM_QUIT
-                        for (i, v) in [0u32, 0x12, 0, 0, 0, 0, 0].iter().enumerate() {
-                            wr32(uc, a[0] + i as u32 * 4, *v);
-                        }
-                        0
-                    } else {
-                        for (i, v) in [0u32, 0x12, 0, 0, 0, 0, 0].iter().enumerate() {
-                            wr32(uc, a[0] + i as u32 * 4, *v);
-                        }
-                        1
-                    }
-                }
-                None => {
-                    uc.get_data_mut().yielded_idle = true;
-                    uc.get_data_mut().idle_frames += 1;
-                    crate::lockstep::end_frame(uc);
-                    if blocking {
-                        // Nothing to wait for in a headless run: idle message.
-                        for (i, v) in [0x1000u32, 0, 0, 0, 0, 0, 0].iter().enumerate() {
-                            wr32(uc, a[0] + i as u32 * 4, *v);
-                        }
-                        1
-                    } else {
-                        pace_frame(uc);
-                        0
-                    }
-                }
+            let (r, msg) = poll_message(uc, blocking, blocking || a[4] & 1 != 0);
+            for (i, v) in msg.iter().flatten().enumerate() {
+                wr32(uc, a[0] + i as u32 * 4, *v);
             }
+            r
         }
         "TranslateMessage" => 0,
         "WaitMessage" => 1,
         "DispatchMessageA" => {
             let hwnd = rd32(uc, a[0]);
-            let proc_ =
-                uc.get_data().win.windows.get(((hwnd.wrapping_sub(0x1000)) / 4) as usize).map(|w| w.proc_).unwrap_or(0);
+            let proc_ = uc.get_data_mut().win32().window_proc(hwnd);
             if proc_ != 0 {
                 let (m, w, l) = (rd32(uc, a[0] + 4), rd32(uc, a[0] + 8), rd32(uc, a[0] + 12));
                 stop_with(uc, Action::call(proc_, vec![hwnd, m, w, l], addr, None));
@@ -745,58 +694,48 @@ fn mci_command(uc: &mut Uc, device: u32, msg: u32, flags: u32, params: u32) -> u
     if uc.get_data().log_calls {
         eprintln!("[mci] command dev={device} msg={msg:#x} flags={flags:#x} params={params:#x}");
     }
-    match msg {
-        0x803 => {
-            // MCI_OPEN: dwStyle/hWnd are ignored; the element name is a path on the guest file system.
-            let name = rd_cstr(uc, rd32(uc, params + 12));
-            if uc.get_data().log_calls {
-                eprintln!("[mci] open movie {name:?}");
-            }
-            let Some(host) = uc.get_data().vfs.resolve(&name).filter(|_| !uc.get_data().skip_movies) else {
-                eprintln!("[mci] movie not found: {name:?}");
-                wr32(uc, params + 4, 1);
-                return 0; // let the game carry on without the movie
-            };
-            match std::fs::read(&host).map_err(|e| e.to_string()).and_then(|b| crate::video::Avi::parse(&b)) {
-                Ok(avi) => uc.get_data_mut().video_open = Some(avi),
-                Err(e) => eprintln!("[mci] cannot open {name:?}: {e}"),
-            }
-            wr32(uc, params + 4, 1);
-            0
-        }
-        0x806 => {
-            // MCI_PLAY: start the movie and its sound track.
-            if let Some(avi) = uc.get_data_mut().video_open.take() {
-                let mut voice = crate::audio::Voice::new(0);
-                voice.data = avi.audio.iter().flat_map(|s| s.to_le_bytes()).collect();
-                voice.channels = avi.channels.max(1);
-                voice.rate = avi.sample_rate;
-                voice.bits = 16;
-                voice.playing = !voice.data.is_empty();
-                uc.get_data().mixer.lock().unwrap().voices.insert(VIDEO_VOICE, voice);
-                uc.get_data_mut().video = Some(crate::video::Player::new(avi));
-            }
-            0
-        }
-        0x814 => {
-            // MCI_STATUS (item = mode): 0x20e playing, 0x20d stopped.
-            let playing = uc.get_data().video.as_ref().is_some_and(|v| !v.finished);
-            wr32(uc, params + 4, if playing { 0x20e } else { 0x20d });
-            0
-        }
-        0x804 => {
-            // MCI_CLOSE
-            uc.get_data_mut().video = None;
-            uc.get_data_mut().video_open = None;
-            uc.get_data().mixer.lock().unwrap().voices.remove(&VIDEO_VOICE);
-            0
-        }
-        0x841 | 0x842 => 0,
-        _ => 0,
+    // The element name of MCI_OPEN is a path on the guest file system.
+    let element = if msg == rl_host::win32::MCI_OPEN { rd_cstr(uc, rd32(uc, params + 12)) } else { String::new() };
+    let (r, out) = uc.get_data_mut().win32().mci_send_command(device, msg, flags, &element);
+    if let Some(v) = out {
+        wr32(uc, params + 4, v);
+    }
+    r
+}
+
+/// `PeekMessageA` and `GetMessageA` (`blocking`): the import's result and the `MSG` it writes, if
+/// any. An empty poll ends the frame: the lockstep hash, then (not `GetMessageA`) the frame's
+/// pacing. The caller yields to the host whatever comes back.
+pub fn poll_message(uc: &mut Uc, blocking: bool, remove: bool) -> (u32, Option<[u32; 7]>) {
+    let s = uc.get_data_mut();
+    let msg = if remove {
+        s.msgs.pop_front().map(|m| [m.hwnd, m.message, m.wparam, m.lparam, 0, 0, 0])
+    } else {
+        s.msgs.front().map(|m| [m.hwnd, m.message, m.wparam, m.lparam, 0, 0, 0])
+    };
+    if msg.is_some() {
+        return (1, msg);
+    }
+    if s.quit {
+        // WM_QUIT: `GetMessageA` returns 0 for it.
+        return (!blocking as u32, Some([0, 0x12, 0, 0, 0, 0, 0]));
+    }
+    s.yielded_idle = true;
+    s.idle_frames += 1;
+    crate::lockstep::end_frame(uc);
+    if blocking {
+        // Nothing to wait for in a headless run: idle message.
+        (1, Some([0x1000, 0, 0, 0, 0, 0, 0]))
+    } else {
+        pace_frame(uc);
+        (0, None)
     }
 }
 
-const VIDEO_VOICE: u32 = 0xfff0;
+/// `GetAsyncKeyState`: the key as the host's input left it.
+pub fn async_key_state(uc: &Uc, key: u32) -> u32 {
+    if uc.get_data().keys.get(key as usize).copied().unwrap_or(false) { 0x8001 } else { 0 }
+}
 
 #[cfg(test)]
 mod tests {
@@ -1261,25 +1200,25 @@ mod tests {
         // Open: the movie is parsed and parked until MCI_PLAY.
         assert_eq!(call(uc, "mciSendCommandA", &[0, 0x803, 0, params]), 0);
         assert_eq!(rd32(uc, params + 4), 1);
-        assert!(uc.get_data().video_open.is_some());
+        assert!(uc.get_data().objects.movies.open.is_some());
         assert_eq!(call(uc, "mciSendCommandA", &[1, 0x806, 0, params]), 0);
-        assert!(uc.get_data().video.is_some() && uc.get_data().video_open.is_none());
+        assert!(uc.get_data().objects.movies.playing.is_some() && uc.get_data().objects.movies.open.is_none());
         call(uc, "mciSendCommandA", &[1, 0x814, 0, params]);
         assert_eq!(rd32(uc, params + 4), 0x20e, "playing");
-        uc.get_data_mut().video.as_mut().unwrap().finished = true;
+        uc.get_data_mut().objects.movies.playing.as_mut().unwrap().finished = true;
         call(uc, "mciSendCommandA", &[1, 0x814, 0, params]);
         assert_eq!(rd32(uc, params + 4), 0x20d, "stopped");
         assert_eq!(call(uc, "mciSendCommandA", &[1, 0x804, 0, params]), 0);
-        assert!(uc.get_data().video.is_none());
+        assert!(uc.get_data().objects.movies.playing.is_none());
         // A missing movie (or --skip-intro) reports success without video, so the game carries on.
         let nope = cstr(uc, "D:\\nope.avi");
         wr32(uc, params + 12, nope);
         assert_eq!(call(uc, "mciSendCommandA", &[0, 0x803, 0, params]), 0);
-        assert!(uc.get_data().video_open.is_none());
-        uc.get_data_mut().skip_movies = true;
+        assert!(uc.get_data().objects.movies.open.is_none());
+        uc.get_data_mut().objects.movies.skip = true;
         wr32(uc, params + 12, name);
         call(uc, "mciSendCommandA", &[0, 0x803, 0, params]);
-        assert!(uc.get_data().video_open.is_none());
+        assert!(uc.get_data().objects.movies.open.is_none());
         assert_eq!(call(uc, "mciSendCommandA", &[0, 0x999, 0, params]), 0);
     }
 

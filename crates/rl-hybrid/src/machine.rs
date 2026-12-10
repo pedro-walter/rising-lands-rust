@@ -47,6 +47,8 @@ pub enum Action {
         set_eax: Option<u32>,
     },
     Exit(u32),
+    /// A resumable port yielded ([`crate::resume`]): the next step resumes it.
+    Continue,
 }
 
 /// A guest callback in progress: what to run next and where to resume afterwards.
@@ -106,11 +108,8 @@ pub struct State {
     pub notices: rl_host::win32::Notices,
     pub com: com::Com,
     pub ui: crate::input::Ui,
-    /// AVI opened through MCI, and the movie currently playing (if any).
-    pub video_open: Option<crate::video::Avi>,
-    pub video: Option<crate::video::Player>,
     pub mixer: crate::audio::Shared,
-    /// Handles, file searches and the MCI CD device of the Win32 imports.
+    /// Handles, file searches, the MCI CD device and the movies of the Win32 imports.
     pub objects: rl_host::win32::Objects,
     pub cursor: (i32, i32),
     pub keys: [bool; 256],
@@ -126,8 +125,6 @@ pub struct State {
     pub sys_cursor: bool,
     /// What the last `GetCursorPos` returned (after clamping).
     pub reported_cursor: (i32, i32),
-    /// `--skip-intro`: the game's movies are reported as missing so it moves on at once.
-    pub skip_movies: bool,
     /// Debug console: finish buildings the moment they are placed.
     pub instant_build: bool,
     pub next_frame: Instant,
@@ -271,8 +268,6 @@ impl State {
             notices: Default::default(),
             com: com::Com::default(),
             ui: Default::default(),
-            video_open: None,
-            video: None,
             mixer: Default::default(),
             objects: Default::default(),
             cursor: (0, 0),
@@ -289,7 +284,6 @@ impl State {
             block_edges: false,
             sys_cursor: false,
             reported_cursor: (-1, -1),
-            skip_movies: false,
             instant_build: false,
             next_frame: Instant::now(),
             log_calls: std::env::var_os("RL_LOG_CALLS").is_some(),
@@ -384,11 +378,15 @@ impl State {
 }
 
 pub struct Machine {
+    /// The resumable port in progress, if any: it has the CPU when the next step starts. Before
+    /// `uc`, so that it is dropped (unwound) first.
+    pub(crate) task: Option<crate::resume::Task>,
+    /// The stack of the last one, to use again.
+    pub(crate) spare_stack: Option<corosensei::stack::DefaultStack>,
     pub uc: Uc<'static>,
     pc: u32,
 }
 
-/// Allocates guest memory and clears it.
 /// `timeGetTime` / `GetTickCount`: the lockstep clock when a lockstep session runs, else the
 /// milliseconds since the machine started.
 struct MachineClock<'a> {
@@ -405,6 +403,7 @@ impl rl_host::win32::Clock for MachineClock<'_> {
     }
 }
 
+/// Allocates guest memory and clears it.
 pub fn zeroed_alloc(uc: &mut Uc, size: u32) -> u32 {
     let a = uc.get_data_mut().alloc(size);
     let n = uc.get_data().heap.size(a).expect("just allocated");
@@ -790,7 +789,7 @@ impl Machine {
                 eprintln!("[capture] skipped {a:#x}: a native port runs there (use RL_NATIVE=none)");
             }
         }
-        Ok(Machine { uc, pc: img.entry })
+        Ok(Machine { task: None, spare_stack: None, uc, pc: img.entry })
     }
 
     /// Runs the guest for up to `slice_us` microseconds of host time (0: until the guest yields).
@@ -810,8 +809,23 @@ impl Machine {
         crate::lockstep::before_step(&mut self.uc);
         let mut pc = self.pc;
         let r = loop {
+            // A resumable port, suspended in an earlier step or just met, runs first.
+            if let Some(mut task) = self.task.take() {
+                if !task.resume(&mut self.uc, pc) {
+                    self.task = Some(task);
+                    break Ok(());
+                }
+                self.spare_stack = task.into_stack();
+                pc = reg(&self.uc, RegisterX86::EIP);
+            }
             let r = self.uc.emu_start(pc as u64, 0, slice_us, 0);
             // A port's entry hook stopped the CPU: run it and carry on within the same step.
+            if r.is_ok()
+                && let Some(p) = self.uc.get_data_mut().pending_port.take_if(|p| p.resumable)
+            {
+                self.task = Some(crate::resume::Task::new(p, self.spare_stack.take()));
+                continue;
+            }
             if r.is_ok() && crate::native::run_pending_port(&mut self.uc) {
                 pc = reg(&self.uc, RegisterX86::EIP);
                 continue;
@@ -888,6 +902,8 @@ impl Machine {
         }
         match self.uc.get_data_mut().pending.take() {
             Some(Action::Exit(code)) => return Ok(Some(code)),
+            // `task` has the CPU next.
+            Some(Action::Continue) => {}
             Some(Action::Resume { pc: p, set_eax }) => {
                 if let Some(v) = set_eax {
                     set_reg(&mut self.uc, RegisterX86::EAX, v);

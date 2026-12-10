@@ -706,6 +706,21 @@ impl rl_host::win32::Win32 for Recorded<'_> {
         (r, bytes)
     }
 
+    fn mci_send_command(&mut self, device: u32, message: u32, flags: u32, _element: &str) -> (u32, Option<u32>) {
+        use rl_host::win32::{MCI_OPEN, MCI_STATUS};
+        let Some(i) = self.answer_call("mciSendCommandA", &[(0, device), (1, message), (2, flags)]) else {
+            return (rl_host::win32::INVALID, None);
+        };
+        let at = self.calls[i].args.get(3).copied().unwrap_or(0).wrapping_add(4);
+        let out = matches!(message, MCI_OPEN | MCI_STATUS).then(|| self.u32_at(i, at));
+        (self.calls[i].eax.unwrap_or(rl_host::win32::INVALID), out)
+    }
+
+    fn window_proc(&mut self, _window: u32) -> u32 {
+        // Only `DispatchMessageA` asks, and a port that calls it has no fixtures (`Resumable`).
+        0
+    }
+
     fn find_first_file(&mut self, _pattern: &str) -> (u32, Vec<u8>) {
         let Some(i) = self.answer_call("FindFirstFileA", &[]) else { return (rl_host::win32::INVALID, Vec::new()) };
         let h = self.calls[i].eax.unwrap_or(rl_host::win32::INVALID);
@@ -1246,6 +1261,23 @@ impl Backend for Replay {
         Err(format!("guest call to {addr:#x} in a difftest"))
     }
 
+    /// A key's state as recorded; one that was down has no EAX, as its poll yielded. The message
+    /// polls end in a panic: a call that makes one has no fixture (an empty poll ends the frame,
+    /// and capture drops calls a frame ends in).
+    fn poll(&mut self, poll: port::Poll, _esp: u32) -> u32 {
+        let port::Poll::AsyncKeyState { key } = poll else { panic!("{poll:?} in a difftest") };
+        self.host_used = true;
+        let mut recorded = Recorded {
+            calls: &self.host,
+            taken: &self.host_taken,
+            errors: &self.host_errors,
+            memory: &self.initial,
+            last: &self.last,
+        };
+        // Not recorded: an error; the key is up, so that a loop waiting for it ends.
+        recorded.answer_call("GetAsyncKeyState", &[(0, key)]).map_or(0, |i| self.host[i].eax.unwrap_or(0x8001))
+    }
+
     fn host_rd_bytes(&self, addr: u32, out: &mut [u8]) {
         for (i, b) in out.iter_mut().enumerate() {
             let a = addr.wrapping_add(i as u32);
@@ -1320,7 +1352,8 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
     };
     let mut regs = fx.entry;
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let mut ctx = Ctx::new(&mut m, fx.entry.esp);
+        let mut ctx =
+            if port.resumable { Ctx::resumable(&mut m, fx.entry.esp) } else { Ctx::new(&mut m, fx.entry.esp) };
         (port.call)(&mut ctx, &mut regs);
     }));
     if let Err(e) = ran
@@ -1401,7 +1434,7 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::port::port;
+    use crate::port::{Resumable, port};
     use rl_host::win32::Win32;
 
     #[test]
@@ -1966,6 +1999,27 @@ mod tests {
     #[test]
     fn runs_group_consecutive_bytes() {
         assert_eq!(runs([(1, 1), (2, 2), (4, 4)]), [(1, vec![1, 2]), (4, vec![4])]);
+    }
+
+    #[port(0x3000, abi = "eax=key:u32 -> eax", resumable)]
+    fn two_keys(ctx: &mut Resumable, key: u32) -> u32 {
+        ctx.get_async_key_state(key) << 16 | ctx.get_async_key_state(key)
+    }
+
+    /// The polls of a resumable port answer as recorded: the call that yielded had the key down.
+    #[test]
+    fn key_polls_answer_from_the_record() {
+        let poll = |eax| HostCall { name: "GetAsyncKeyState".into(), args: vec![0x41], eax, wrote: vec![] };
+        let mut f = rng_fixture(0x3000);
+        f.entry.eax = 0x41;
+        f.exit = Regs { esp: f.entry.esp + 4, eax: 0x8001_0000, ..f.entry };
+        f.writes.clear();
+        f.host = vec![poll(None), poll(Some(0))];
+        let p = port::find(0x3000).unwrap();
+        let r = run(p, &f, &Options::default());
+        assert!(r.passed(), "{r}");
+        f.host.pop();
+        assert!(!run(p, &f, &Options::default()).passed(), "the second poll is not in the record");
     }
 
     /// With nothing recorded every import reports the missing call and answers failure.

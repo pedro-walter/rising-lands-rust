@@ -10,6 +10,7 @@ pub mod input;
 pub mod lockstep;
 pub mod machine;
 pub mod native;
+pub mod resume;
 #[cfg(test)]
 mod spike;
 pub mod stubs;
