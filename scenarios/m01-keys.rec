@@ -1,0 +1,574 @@
+rl-record 1
+fps 30
+seed 0x00000001
+skip-movies 1
+native none
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file textes.txt 1899 409a94109c8620ca
+file C:\RISING\charge.lzs 376866 1464ca0d97c01bbb
+file C:\RISING\Graphics\Blocs.cmp 1426660 2d5b7506f949128d
+file C:\RISING\Graphics\Troops.cmp 3171280 173d00e214585c56
+file C:\RISING\Graphics\Vehicule.cmp 2027609 90fd951f48750e96
+file C:\RISING\Graphics\Creature.cmp 2585477 99c5a8f5a1c79fb9
+file C:\RISING\Graphics\Building.cmp 1272760 d499b835f3907122
+file C:\RISING\Graphics\Others.cmp 2927906 27835dcca9dd4c61
+file C:\RISING\Graphics\Blocs.cmp 1426660 2d5b7506f949128d
+file C:\RISING\Graphics\Troops.cmp 3171280 173d00e214585c56
+file C:\RISING\Graphics\Vehicule.cmp 2027609 90fd951f48750e96
+file C:\RISING\Graphics\Creature.cmp 2585477 99c5a8f5a1c79fb9
+file C:\RISING\Graphics\Building.cmp 1272760 d499b835f3907122
+file C:\RISING\Graphics\Others.cmp 2927906 27835dcca9dd4c61
+file RISING.SBL 51451 7c991e362b9019e8
+file RISING.RUL 26199 8b53d68004115921
+file C:\RISING\Tableau.col 702 d1e06e793e26359e
+file C:\RISING\Couleur.map 609 709b2acdd2b30ed0
+file C:\RISING\SOUND\A.HED 372 3757e4eb9b925962
+file C:\RISING\SOUND\A.SND 525824 639f332427d8be2d
+file C:\RISING\SOUND\B.HED 2872 26cac80cba524458
+file C:\RISING\SOUND\B.SND 1675264 40ac55a2d9a796bf
+file C:\RISING\SOUND\P.HED 10312 3a3c124d7ce66f2b
+file C:\RISING\SOUND\P.SND 10337891 c73fe183a1de435e
+1.0 msg 1000 1c 1 0
+1.0 msg 1000 6 1 0
+1.0 msg 1000 7 0 0
+file D:\events\introfr.avi 55775544 3072d2fdfb21720d
+file C:\RISING\SOUND\A.HED 372 3757e4eb9b925962
+file C:\RISING\SOUND\A.SND 525824 639f332427d8be2d
+file C:\RISING\SOUND\B.HED 2872 26cac80cba524458
+file C:\RISING\SOUND\B.SND 1675264 40ac55a2d9a796bf
+file C:\RISING\SOUND\P.HED 10312 3a3c124d7ce66f2b
+file C:\RISING\SOUND\P.SND 10337891 c73fe183a1de435e
+file C:\RISING\Graphics\menu.cmp 1086250 d597223b91ae2f12
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+150.0 msg 1000 200 0 1280190
+150.0 cur 400 296
+155.0 msg 1000 200 0 1280190
+155.0 msg 1000 201 0 1280190
+155.0 key 1 1
+163.0 msg 1000 202 0 1280190
+163.0 key 1 0
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+200.0 msg 1000 200 0 1280190
+205.0 msg 1000 200 0 1280190
+205.0 msg 1000 201 0 1280190
+205.0 key 1 1
+213.0 msg 1000 202 0 1280190
+213.0 key 1 0
+file D:\World\monde01.TXT 1220 69dfb74be38e5a10
+file D:\World\monde01.TXT 1220 69dfb74be38e5a10
+file C:\RISING\pagemis2.pie 380847 6888c353e01816fc
+file C:\RISING\Graphics\Invente.cmp 637625 dac6752707f78808
+300.0 msg 1000 200 0 210013e
+300.0 cur 318 528
+305.0 msg 1000 200 0 210013e
+305.0 msg 1000 201 0 210013e
+305.0 key 1 1
+file D:\World\Monde01.ETA 1259976 fdfe1cd095bbc92c
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+313.0 msg 1000 202 0 210013e
+313.0 key 1 0
+500.0 cmd spawn 7 20 10
+500.0 cmd spawn 7 24 10
+500.0 cmd spawn 7 15 9
+500.0 cmd spawn 7 10 8
+501.0 cmd call 4454ce 13 5 70c
+501.0 cmd instant on
+527.0 cmd call 47268b 0
+527.0 cmd call 4741cd 10 0
+527.0 msg 1000 100 10 1
+527.0 key 16 1
+528.0 msg 1000 200 0 900210
+528.0 cur 528 144
+529.0 cmd poke 5099ae 1 1
+529.0 cmd poke 5099af 1 1
+530.0 msg 1000 200 0 1500210
+530.0 cur 528 336
+533.0 msg 1000 101 10 c0000001
+533.0 key 16 0
+538.0 cmd call 47268b 0
+538.0 msg 1000 100 2e 1
+538.0 key 46 1
+539.0 msg 1000 200 0 1500210
+541.0 msg 1000 200 0 d00150
+541.0 cur 336 208
+544.0 msg 1000 101 2e c0000001
+544.0 key 46 0
+549.0 cmd call 47268b 0
+549.0 cmd poke 495be0 0 2
+549.0 cmd poke 49a0d0 10 1
+549.0 cmd poke 12260348 1 1
+549.0 msg 1000 100 12 1
+549.0 key 18 1
+550.0 msg 1000 200 0 700170
+550.0 cur 368 112
+551.0 cmd poke 5099ae 1 1
+551.0 cmd poke 5099af 1 1
+552.0 msg 1000 200 0 1500210
+552.0 cur 528 336
+554.0 cmd poke 12260348 0 1
+554.0 cmd poke 49a0d0 2 1
+554.0 cmd poke 495be0 65535 2
+555.0 msg 1000 101 12 c0000001
+555.0 key 18 0
+560.0 cmd spawn 7 18 11
+561.0 cmd call 47268b 0
+561.0 cmd call 4741cd 14 0
+561.0 cmd poke 12260571 7 1
+561.0 cmd poke 1230e726 593 2
+561.0 msg 1000 100 11 1
+561.0 key 17 1
+562.0 msg 1000 200 0 13001f0
+562.0 cur 496 304
+563.0 cmd poke 5099ae 1 1
+563.0 cmd poke 5099af 1 1
+564.0 cmd poke 49a0d0 3 1
+564.0 msg 1000 200 0 d00150
+564.0 cur 336 208
+565.0 cmd poke 5099ae 1 1
+565.0 cmd poke 5099af 1 1
+566.0 cmd poke 49a0d0 2 1
+566.0 cmd poke 1230e726 24 2
+566.0 cmd poke 12260571 7 1
+567.0 msg 1000 101 11 c0000001
+567.0 key 17 0
+572.0 cmd spawn 7 18 12
+573.0 cmd call 47268b 0
+573.0 cmd call 4741cd 15 0
+573.0 cmd poke 12260685 7 1
+573.0 cmd poke 1230e728 593 2
+573.0 msg 1000 100 11 1
+573.0 key 17 1
+574.0 msg 1000 200 0 1300210
+574.0 cur 528 304
+575.0 cmd poke 5099ae 1 1
+575.0 cmd poke 5099af 1 1
+576.0 msg 1000 200 0 19000b0
+576.0 cur 176 400
+577.0 cmd poke 5099ae 1 1
+578.0 cmd poke 1230e728 24 2
+578.0 cmd poke 12260685 7 1
+579.0 msg 1000 101 11 c0000001
+579.0 key 17 0
+584.0 cmd spawn 7 18 13
+585.0 cmd call 47268b 0
+585.0 cmd call 4741cd 16 0
+585.0 cmd poke 12260799 5 1
+585.0 cmd poke 122fd815 29 1
+585.0 msg 1000 100 11 1
+585.0 key 17 1
+586.0 msg 1000 200 0 1300230
+586.0 cur 560 304
+587.0 cmd poke 5099ae 1 1
+587.0 cmd poke 5099af 1 1
+588.0 cmd poke 49a0d0 3 1
+588.0 msg 1000 200 0 d00150
+588.0 cur 336 208
+589.0 cmd poke 5099ae 1 1
+589.0 cmd poke 5099af 1 1
+590.0 cmd poke 49a0d0 2 1
+590.0 cmd poke 122fd815 0 1
+590.0 cmd poke 12260799 7 1
+591.0 msg 1000 101 11 c0000001
+591.0 key 17 0
+596.0 cmd spawn 7 18 14
+597.0 cmd call 47268b 0
+597.0 cmd call 4741cd 17 0
+597.0 cmd poke 122608ad 5 1
+597.0 cmd poke 122fd816 29 1
+597.0 msg 1000 100 11 1
+597.0 key 17 1
+598.0 msg 1000 200 0 1300250
+598.0 cur 592 304
+599.0 cmd poke 5099ae 1 1
+599.0 cmd poke 5099af 1 1
+600.0 msg 1000 200 0 19000f0
+600.0 cur 240 400
+601.0 cmd poke 5099ae 1 1
+601.0 cmd poke 5099af 1 1
+602.0 cmd poke 122fd816 0 1
+602.0 cmd poke 122608ad 7 1
+603.0 msg 1000 101 11 c0000001
+603.0 key 17 0
+608.0 cmd spawn 7 18 15
+609.0 cmd call 47268b 0
+609.0 cmd call 4741cd 18 0
+609.0 cmd poke 122609c1 5 1
+609.0 cmd poke 122fd817 67 1
+609.0 msg 1000 100 11 1
+609.0 key 17 1
+610.0 msg 1000 200 0 1300270
+610.0 cur 624 304
+611.0 cmd poke 5099ae 1 1
+611.0 cmd poke 5099af 1 1
+612.0 msg 1000 200 0 1900110
+612.0 cur 272 400
+613.0 cmd poke 5099ae 1 1
+613.0 cmd poke 5099af 1 1
+614.0 cmd poke 122fd817 0 1
+614.0 cmd poke 122609c1 7 1
+615.0 msg 1000 101 11 c0000001
+615.0 key 17 0
+620.0 cmd spawn 7 18 16
+621.0 cmd call 47268b 0
+621.0 cmd call 4741cd 19 0
+621.0 cmd poke 12260ad5 7 1
+621.0 cmd poke 1230e926 593 2
+621.0 msg 1000 100 11 1
+621.0 key 17 1
+622.0 msg 1000 200 0 15001f0
+622.0 cur 496 336
+623.0 cmd poke 5099ae 1 1
+623.0 cmd poke 5099af 1 1
+624.0 msg 1000 200 0 1900130
+624.0 cur 304 400
+625.0 cmd poke 5099ae 1 1
+625.0 cmd poke 5099af 1 1
+626.0 cmd poke 1230e926 24 2
+626.0 cmd poke 12260ad5 7 1
+627.0 msg 1000 101 11 c0000001
+627.0 key 17 0
+632.0 cmd spawn 7 18 8
+633.0 cmd call 47268b 0
+633.0 cmd call 4741cd 1a 0
+633.0 cmd poke 12260be9 6 1
+633.0 cmd poke 122fd914 66 1
+633.0 msg 1000 100 11 1
+633.0 key 17 1
+634.0 msg 1000 200 0 1500210
+634.0 cur 528 336
+635.0 cmd poke 5099ae 1 1
+635.0 cmd poke 5099af 1 1
+636.0 cmd poke 49a0d0 3 1
+636.0 msg 1000 200 0 d00150
+636.0 cur 336 208
+637.0 cmd poke 5099ae 1 1
+637.0 cmd poke 5099af 1 1
+638.0 cmd poke 49a0d0 2 1
+638.0 cmd poke 122fd914 0 1
+638.0 cmd poke 12260be9 7 1
+639.0 msg 1000 101 11 c0000001
+639.0 key 17 0
+644.0 cmd spawn 7 18 9
+645.0 cmd call 47268b 0
+645.0 cmd call 4741cd 1b 0
+645.0 cmd poke 12260cfd 5 1
+645.0 cmd poke 122fd915 67 1
+645.0 msg 1000 100 11 1
+645.0 key 17 1
+646.0 msg 1000 200 0 1500230
+646.0 cur 560 336
+647.0 cmd poke 5099ae 1 1
+647.0 cmd poke 5099af 1 1
+648.0 cmd poke 49a0d0 3 1
+648.0 msg 1000 200 0 d00150
+648.0 cur 336 208
+649.0 cmd poke 5099ae 1 1
+649.0 cmd poke 5099af 1 1
+650.0 cmd poke 49a0d0 2 1
+650.0 cmd poke 122fd915 0 1
+650.0 cmd poke 12260cfd 7 1
+651.0 msg 1000 101 11 c0000001
+651.0 key 17 0
+656.0 cmd spawn 7 18 10
+657.0 cmd call 47268b 0
+657.0 cmd call 4741cd 1c 0
+657.0 cmd poke 12260e11 7 1
+657.0 msg 1000 100 11 1
+657.0 key 17 1
+658.0 cmd poke 49a0d0 3 1
+658.0 msg 1000 200 0 d00150
+659.0 cmd poke 5099ae 1 1
+659.0 cmd poke 5099af 1 1
+660.0 cmd poke 49a0d0 2 1
+660.0 cmd poke 49a0d0 3 1
+660.0 msg 1000 200 0 d00150
+661.0 cmd poke 5099ae 1 1
+661.0 cmd poke 5099af 1 1
+662.0 cmd poke 49a0d0 2 1
+662.0 cmd poke 12260e11 7 1
+663.0 msg 1000 101 11 c0000001
+663.0 key 17 0
+668.0 cmd spawn 7 18 11
+669.0 cmd call 47268b 0
+669.0 cmd call 4741cd 1d 0
+669.0 cmd poke 12260f25 7 1
+669.0 cmd poke 1230e92e 593 2
+669.0 msg 1000 100 11 1
+669.0 key 17 1
+670.0 msg 1000 200 0 1500270
+670.0 cur 624 336
+671.0 cmd poke 5099ae 1 1
+671.0 cmd poke 5099af 1 1
+672.0 msg 1000 200 0 d00150
+672.0 cur 336 208
+674.0 cmd poke 1230e92e 24 2
+674.0 cmd poke 12260f25 7 1
+675.0 msg 1000 101 11 c0000001
+675.0 key 17 0
+680.0 cmd spawn 7 18 12
+681.0 cmd call 47268b 0
+681.0 cmd call 4741cd 1e 0
+681.0 cmd poke 12261039 7 1
+681.0 cmd poke 122fda13 68 1
+681.0 msg 1000 100 11 1
+681.0 key 17 1
+682.0 msg 1000 200 0 17001f0
+682.0 cur 496 368
+683.0 cmd poke 5099ae 1 1
+683.0 cmd poke 5099af 1 1
+684.0 msg 1000 200 0 900290
+684.0 cur 656 144
+686.0 cmd poke 122fda13 0 1
+686.0 cmd poke 12261039 7 1
+687.0 msg 1000 101 11 c0000001
+687.0 key 17 0
+692.0 cmd spawn 7 18 13
+693.0 cmd call 47268b 0
+693.0 cmd call 4741cd 1f 0
+693.0 cmd poke 1226114d 5 1
+693.0 msg 1000 100 11 1
+693.0 key 17 1
+694.0 cmd poke 49a0d0 3 1
+694.0 msg 1000 200 0 d00150
+694.0 cur 336 208
+695.0 cmd poke 5099ae 1 1
+695.0 cmd poke 5099af 1 1
+696.0 cmd poke 49a0d0 2 1
+696.0 msg 1000 200 0 1b000f0
+696.0 cur 240 432
+697.0 cmd poke 5099ae 1 1
+697.0 cmd poke 5099af 1 1
+698.0 cmd poke 1226114d 7 1
+699.0 msg 1000 101 11 c0000001
+699.0 key 17 0
+704.0 cmd spawn 7 18 14
+705.0 cmd call 47268b 0
+705.0 cmd call 4741cd 20 0
+705.0 cmd poke 12261261 6 1
+705.0 msg 1000 100 11 1
+705.0 key 17 1
+706.0 cmd poke 49a0d0 3 1
+706.0 msg 1000 200 0 d00150
+706.0 cur 336 208
+707.0 cmd poke 5099ae 1 1
+707.0 cmd poke 5099af 1 1
+708.0 cmd poke 49a0d0 2 1
+708.0 msg 1000 200 0 1b00110
+708.0 cur 272 432
+709.0 cmd poke 5099ae 1 1
+709.0 cmd poke 5099af 1 1
+710.0 cmd poke 12261261 7 1
+711.0 msg 1000 101 11 c0000001
+711.0 key 17 0
+716.0 cmd spawn 7 18 15
+717.0 cmd call 47268b 0
+717.0 cmd call 4741cd 21 0
+717.0 cmd poke 12261375 7 1
+717.0 msg 1000 100 11 1
+717.0 key 17 1
+718.0 cmd poke 49a0d0 3 1
+718.0 msg 1000 200 0 d00150
+718.0 cur 336 208
+719.0 cmd poke 5099ae 1 1
+719.0 cmd poke 5099af 1 1
+720.0 cmd poke 49a0d0 2 1
+720.0 msg 1000 200 0 1b00130
+720.0 cur 304 432
+721.0 cmd poke 5099ae 1 1
+721.0 cmd poke 5099af 1 1
+722.0 cmd poke 12261375 7 1
+723.0 msg 1000 101 11 c0000001
+723.0 key 17 0
+728.0 cmd spawn 7 18 16
+729.0 cmd call 47268b 0
+729.0 cmd call 4741cd 22 0
+729.0 cmd poke 12261489 7 1
+729.0 msg 1000 100 11 1
+729.0 key 17 1
+730.0 msg 1000 200 0 900290
+730.0 cur 656 144
+732.0 msg 1000 200 0 1700270
+732.0 cur 624 368
+734.0 cmd poke 12261489 7 1
+735.0 msg 1000 101 11 c0000001
+735.0 key 17 0
+740.0 cmd spawn 7 18 8
+741.0 cmd call 47268b 0
+741.0 cmd call 4741cd 23 0
+741.0 cmd poke 1226159d 7 1
+741.0 msg 1000 100 11 1
+741.0 key 17 1
+742.0 msg 1000 200 0 d00150
+742.0 cur 336 208
+743.0 cmd poke 5099ae 1 1
+743.0 cmd poke 5099af 1 1
+744.0 cmd poke 1226159d 7 1
+747.0 msg 1000 101 11 c0000001
+747.0 key 17 0
+750.0 cmd spawn 7 18 9
+751.0 cmd call 47268b 0
+751.0 cmd call 4741cd 24 0
+751.0 cmd poke 122616b1 7 1
+751.0 msg 1000 100 11 1
+751.0 key 17 1
+752.0 cmd poke 49a0d0 3 1
+752.0 msg 1000 200 0 d00150
+753.0 cmd poke 5099ae 1 1
+753.0 cmd poke 5099af 1 1
+754.0 cmd poke 49a0d0 2 1
+754.0 cmd poke 122616b1 1 1
+754.0 msg 1000 200 0 1900210
+754.0 cur 528 400
+756.0 cmd poke 122616b1 7 1
+756.0 cmd poke 122616b1 7 1
+757.0 msg 1000 101 11 c0000001
+757.0 key 17 0
+762.0 cmd call 47268b 0
+762.0 cmd call 4741cd 24 0
+762.0 msg 1000 100 45 1
+762.0 key 69 1
+763.0 msg 1000 200 0 1900210
+768.0 msg 1000 101 45 c0000001
+768.0 key 69 0
+771.0 cmd call 47268b 0
+771.0 cmd poke 49a1e0 0 1
+771.0 msg 1000 100 2e 1
+771.0 key 46 1
+772.0 msg 1000 200 0 1000d0
+772.0 cur 208 16
+773.0 cmd poke 5099ae 1 1
+773.0 cmd poke 5099af 1 1
+774.0 msg 1000 200 0 1000f0
+774.0 cur 240 16
+775.0 cmd poke 5099ae 1 1
+775.0 cmd poke 5099af 1 1
+776.0 cmd poke 49a1e0 200 1
+777.0 msg 1000 101 2e c0000001
+777.0 key 46 0
+782.0 cmd call 47268b 0
+782.0 cmd call 4741cd 24 0
+782.0 cmd poke 122616b1 1 1
+782.0 cmd poke 12260234 1 1
+782.0 msg 1000 100 12 1
+782.0 key 18 1
+783.0 msg 1000 200 0 900290
+783.0 cur 656 144
+784.0 cmd poke 5099ae 1 1
+784.0 cmd poke 5099af 1 1
+785.0 cmd poke 12260234 0 1
+785.0 cmd poke 122616b1 7 1
+788.0 msg 1000 101 12 c0000001
+788.0 key 18 0
+791.0 cmd call 47268b 0
+791.0 cmd call 4741cd 24 0
+791.0 cmd poke 122616b1 7 1
+791.0 msg 1000 100 12 1
+791.0 key 18 1
+792.0 msg 1000 200 0 900290
+794.0 msg 1000 200 0 1900210
+794.0 cur 528 400
+796.0 cmd poke 122616b1 7 1
+797.0 msg 1000 101 12 c0000001
+797.0 key 18 0
+802.0 cmd call 47268b 0
+802.0 msg 1000 100 12 1
+802.0 key 18 1
+803.0 msg 1000 200 0 1900210
+808.0 msg 1000 101 12 c0000001
+808.0 key 18 0
+811.0 msg 1000 100 20 1
+811.0 key 32 1
+817.0 msg 1000 101 20 c0000001
+817.0 key 32 0
+819.0 msg 1000 100 25 1
+819.0 key 37 1
+825.0 msg 1000 101 25 c0000001
+825.0 key 37 0
+827.0 msg 1000 100 26 1
+827.0 key 38 1
+833.0 msg 1000 101 26 c0000001
+833.0 key 38 0
+835.0 msg 1000 100 27 1
+835.0 key 39 1
+841.0 msg 1000 101 27 c0000001
+841.0 key 39 0
+843.0 msg 1000 100 28 1
+843.0 key 40 1
+849.0 msg 1000 101 28 c0000001
+849.0 key 40 0
+851.0 msg 1000 100 d 1
+851.0 msg 1000 102 d 1
+851.0 key 13 1
+857.0 msg 1000 101 d c0000001
+857.0 key 13 0
+859.0 msg 1000 100 58 1
+859.0 key 88 1
+865.0 msg 1000 101 58 c0000001
+865.0 key 88 0
+867.0 cmd call 47268b 0
+867.0 cmd call 4741cd 24 0
+867.0 msg 1000 100 11 1
+867.0 msg 1000 100 31 1
+867.0 key 17 1
+867.0 key 49 1
+873.0 msg 1000 101 11 c0000001
+873.0 msg 1000 101 31 c0000001
+873.0 key 17 0
+873.0 key 49 0
+875.0 cmd spawn 7 60 60
+875.0 cmd spawn 7 2 2
+876.0 cmd call 47268b 0
+876.0 cmd call 4741cd 25 0
+876.0 msg 1000 100 11 1
+876.0 msg 1000 100 32 1
+876.0 key 17 1
+876.0 key 50 1
+882.0 msg 1000 101 11 c0000001
+882.0 msg 1000 101 32 c0000001
+882.0 key 17 0
+882.0 key 50 0
+884.0 cmd call 47268b 0
+884.0 cmd call 4741cd 26 0
+884.0 msg 1000 100 11 1
+884.0 msg 1000 100 33 1
+884.0 key 17 1
+884.0 key 51 1
+890.0 msg 1000 101 11 c0000001
+890.0 msg 1000 101 33 c0000001
+890.0 key 17 0
+890.0 key 51 0
+892.0 cmd call 47268b 0
+892.0 msg 1000 100 32 1
+892.0 key 50 1
+898.0 msg 1000 101 32 c0000001
+898.0 key 50 0
+900.0 msg 1000 100 10 1
+900.0 msg 1000 100 31 1
+900.0 key 16 1
+900.0 key 49 1
+906.0 msg 1000 101 10 c0000001
+906.0 msg 1000 101 31 c0000001
+906.0 key 16 0
+906.0 key 49 0
+908.0 msg 1000 100 10 1
+908.0 msg 1000 100 32 1
+908.0 key 16 1
+908.0 key 50 1
+914.0 msg 1000 101 10 c0000001
+914.0 msg 1000 101 32 c0000001
+914.0 key 16 0
+914.0 key 50 0
+916.0 msg 1000 100 10 1
+916.0 msg 1000 100 33 1
+916.0 key 16 1
+916.0 key 51 1
+922.0 msg 1000 101 10 c0000001
+922.0 msg 1000 101 33 c0000001
+922.0 key 16 0
+922.0 key 51 0
+924.0 cmd poke 508720 4 2
+924.0 cmd poke 508722 6 2
+924.0 cmd call 47268b 0
+end 934

@@ -1,0 +1,339 @@
+# Mission 1, the keys of the input handler (0x429278): Shift over a unit, Delete over buildings, Alt
+# (forced attack), and Ctrl with gatherers (a click where to gather, a second where to bring it) for
+# each kind of place, each with a fresh unit whose type is poked while the key is held; then E, Space,
+# the arrows, Enter, X, and the groups (Ctrl, Shift or nothing with a digit).
+args --skip-intro
+ticks 934
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+500t:dbg:spawn 7 20 10
+500t:dbg:spawn 7 24 10
+500t:dbg:spawn 7 15 9
+500t:dbg:spawn 7 10 8
+501t:dbg:call 4454ce 13 5 70c
+501t:dbg:instant on
+527t:dbg:call 47268b 0
+527t:dbg:call 4741cd 10 0
+527t:key:16
+528t:move:528,144
+529t:dbg:poke 5099ae 1 1
+529t:dbg:poke 5099af 1 1
+530t:move:528,336
+538t:dbg:call 47268b 0
+538t:key:46
+539t:move:528,336
+541t:move:336,208
+549t:dbg:call 47268b 0
+549t:key:18
+549t:dbg:poke 495be0 0 2
+549t:dbg:poke 49a0d0 10 1
+549t:dbg:poke 12260348 1 1
+550t:move:368,112
+551t:dbg:poke 5099ae 1 1
+551t:dbg:poke 5099af 1 1
+552t:move:528,336
+554t:dbg:poke 12260348 0 1
+554t:dbg:poke 49a0d0 2 1
+554t:dbg:poke 495be0 65535 2
+560t:dbg:spawn 7 18 11
+561t:dbg:call 47268b 0
+561t:dbg:call 4741cd 14 0
+561t:key:17
+561t:dbg:poke 12260571 7 1
+561t:dbg:poke 1230e726 593 2
+562t:move:496,304
+563t:dbg:poke 5099ae 1 1
+563t:dbg:poke 5099af 1 1
+564t:move:336,208
+564t:dbg:poke 49a0d0 3 1
+565t:dbg:poke 5099ae 1 1
+565t:dbg:poke 5099af 1 1
+566t:dbg:poke 49a0d0 2 1
+566t:dbg:poke 1230e726 24 2
+566t:dbg:poke 12260571 7 1
+572t:dbg:spawn 7 18 12
+573t:dbg:call 47268b 0
+573t:dbg:call 4741cd 15 0
+573t:key:17
+573t:dbg:poke 12260685 7 1
+573t:dbg:poke 1230e728 593 2
+574t:move:528,304
+575t:dbg:poke 5099ae 1 1
+575t:dbg:poke 5099af 1 1
+576t:move:176,400
+577t:dbg:poke 5099ae 1 1
+578t:dbg:poke 1230e728 24 2
+578t:dbg:poke 12260685 7 1
+584t:dbg:spawn 7 18 13
+585t:dbg:call 47268b 0
+585t:dbg:call 4741cd 16 0
+585t:key:17
+585t:dbg:poke 12260799 5 1
+585t:dbg:poke 122fd815 29 1
+586t:move:560,304
+587t:dbg:poke 5099ae 1 1
+587t:dbg:poke 5099af 1 1
+588t:move:336,208
+588t:dbg:poke 49a0d0 3 1
+589t:dbg:poke 5099ae 1 1
+589t:dbg:poke 5099af 1 1
+590t:dbg:poke 49a0d0 2 1
+590t:dbg:poke 122fd815 0 1
+590t:dbg:poke 12260799 7 1
+596t:dbg:spawn 7 18 14
+597t:dbg:call 47268b 0
+597t:dbg:call 4741cd 17 0
+597t:key:17
+597t:dbg:poke 122608ad 5 1
+597t:dbg:poke 122fd816 29 1
+598t:move:592,304
+599t:dbg:poke 5099ae 1 1
+599t:dbg:poke 5099af 1 1
+600t:move:240,400
+601t:dbg:poke 5099ae 1 1
+601t:dbg:poke 5099af 1 1
+602t:dbg:poke 122fd816 0 1
+602t:dbg:poke 122608ad 7 1
+608t:dbg:spawn 7 18 15
+609t:dbg:call 47268b 0
+609t:dbg:call 4741cd 18 0
+609t:key:17
+609t:dbg:poke 122609c1 5 1
+609t:dbg:poke 122fd817 67 1
+610t:move:624,304
+611t:dbg:poke 5099ae 1 1
+611t:dbg:poke 5099af 1 1
+612t:move:272,400
+613t:dbg:poke 5099ae 1 1
+613t:dbg:poke 5099af 1 1
+614t:dbg:poke 122fd817 0 1
+614t:dbg:poke 122609c1 7 1
+620t:dbg:spawn 7 18 16
+621t:dbg:call 47268b 0
+621t:dbg:call 4741cd 19 0
+621t:key:17
+621t:dbg:poke 12260ad5 7 1
+621t:dbg:poke 1230e926 593 2
+622t:move:496,336
+623t:dbg:poke 5099ae 1 1
+623t:dbg:poke 5099af 1 1
+624t:move:304,400
+625t:dbg:poke 5099ae 1 1
+625t:dbg:poke 5099af 1 1
+626t:dbg:poke 1230e926 24 2
+626t:dbg:poke 12260ad5 7 1
+632t:dbg:spawn 7 18 8
+633t:dbg:call 47268b 0
+633t:dbg:call 4741cd 1a 0
+633t:key:17
+633t:dbg:poke 12260be9 6 1
+633t:dbg:poke 122fd914 66 1
+634t:move:528,336
+635t:dbg:poke 5099ae 1 1
+635t:dbg:poke 5099af 1 1
+636t:move:336,208
+636t:dbg:poke 49a0d0 3 1
+637t:dbg:poke 5099ae 1 1
+637t:dbg:poke 5099af 1 1
+638t:dbg:poke 49a0d0 2 1
+638t:dbg:poke 122fd914 0 1
+638t:dbg:poke 12260be9 7 1
+644t:dbg:spawn 7 18 9
+645t:dbg:call 47268b 0
+645t:dbg:call 4741cd 1b 0
+645t:key:17
+645t:dbg:poke 12260cfd 5 1
+645t:dbg:poke 122fd915 67 1
+646t:move:560,336
+647t:dbg:poke 5099ae 1 1
+647t:dbg:poke 5099af 1 1
+648t:move:336,208
+648t:dbg:poke 49a0d0 3 1
+649t:dbg:poke 5099ae 1 1
+649t:dbg:poke 5099af 1 1
+650t:dbg:poke 49a0d0 2 1
+650t:dbg:poke 122fd915 0 1
+650t:dbg:poke 12260cfd 7 1
+656t:dbg:spawn 7 18 10
+657t:dbg:call 47268b 0
+657t:dbg:call 4741cd 1c 0
+657t:key:17
+657t:dbg:poke 12260e11 7 1
+658t:move:336,208
+658t:dbg:poke 49a0d0 3 1
+659t:dbg:poke 5099ae 1 1
+659t:dbg:poke 5099af 1 1
+660t:dbg:poke 49a0d0 2 1
+660t:move:336,208
+660t:dbg:poke 49a0d0 3 1
+661t:dbg:poke 5099ae 1 1
+661t:dbg:poke 5099af 1 1
+662t:dbg:poke 49a0d0 2 1
+662t:dbg:poke 12260e11 7 1
+668t:dbg:spawn 7 18 11
+669t:dbg:call 47268b 0
+669t:dbg:call 4741cd 1d 0
+669t:key:17
+669t:dbg:poke 12260f25 7 1
+669t:dbg:poke 1230e92e 593 2
+670t:move:624,336
+671t:dbg:poke 5099ae 1 1
+671t:dbg:poke 5099af 1 1
+672t:move:336,208
+674t:dbg:poke 1230e92e 24 2
+674t:dbg:poke 12260f25 7 1
+680t:dbg:spawn 7 18 12
+681t:dbg:call 47268b 0
+681t:dbg:call 4741cd 1e 0
+681t:key:17
+681t:dbg:poke 12261039 7 1
+681t:dbg:poke 122fda13 68 1
+682t:move:496,368
+683t:dbg:poke 5099ae 1 1
+683t:dbg:poke 5099af 1 1
+684t:move:656,144
+686t:dbg:poke 122fda13 0 1
+686t:dbg:poke 12261039 7 1
+692t:dbg:spawn 7 18 13
+693t:dbg:call 47268b 0
+693t:dbg:call 4741cd 1f 0
+693t:key:17
+693t:dbg:poke 1226114d 5 1
+694t:move:336,208
+694t:dbg:poke 49a0d0 3 1
+695t:dbg:poke 5099ae 1 1
+695t:dbg:poke 5099af 1 1
+696t:dbg:poke 49a0d0 2 1
+696t:move:240,432
+697t:dbg:poke 5099ae 1 1
+697t:dbg:poke 5099af 1 1
+698t:dbg:poke 1226114d 7 1
+704t:dbg:spawn 7 18 14
+705t:dbg:call 47268b 0
+705t:dbg:call 4741cd 20 0
+705t:key:17
+705t:dbg:poke 12261261 6 1
+706t:move:336,208
+706t:dbg:poke 49a0d0 3 1
+707t:dbg:poke 5099ae 1 1
+707t:dbg:poke 5099af 1 1
+708t:dbg:poke 49a0d0 2 1
+708t:move:272,432
+709t:dbg:poke 5099ae 1 1
+709t:dbg:poke 5099af 1 1
+710t:dbg:poke 12261261 7 1
+716t:dbg:spawn 7 18 15
+717t:dbg:call 47268b 0
+717t:dbg:call 4741cd 21 0
+717t:key:17
+717t:dbg:poke 12261375 7 1
+718t:move:336,208
+718t:dbg:poke 49a0d0 3 1
+719t:dbg:poke 5099ae 1 1
+719t:dbg:poke 5099af 1 1
+720t:dbg:poke 49a0d0 2 1
+720t:move:304,432
+721t:dbg:poke 5099ae 1 1
+721t:dbg:poke 5099af 1 1
+722t:dbg:poke 12261375 7 1
+728t:dbg:spawn 7 18 16
+729t:dbg:call 47268b 0
+729t:dbg:call 4741cd 22 0
+729t:key:17
+729t:dbg:poke 12261489 7 1
+730t:move:656,144
+732t:move:624,368
+734t:dbg:poke 12261489 7 1
+740t:dbg:spawn 7 18 8
+741t:dbg:call 47268b 0
+741t:dbg:call 4741cd 23 0
+741t:key:17
+741t:dbg:poke 1226159d 7 1
+742t:move:336,208
+743t:dbg:poke 5099ae 1 1
+743t:dbg:poke 5099af 1 1
+744t:dbg:poke 1226159d 7 1
+750t:dbg:spawn 7 18 9
+751t:dbg:call 47268b 0
+751t:dbg:call 4741cd 24 0
+751t:key:17
+751t:dbg:poke 122616b1 7 1
+752t:move:336,208
+752t:dbg:poke 49a0d0 3 1
+753t:dbg:poke 5099ae 1 1
+753t:dbg:poke 5099af 1 1
+754t:dbg:poke 49a0d0 2 1
+754t:move:528,400
+754t:dbg:poke 122616b1 1 1
+756t:dbg:poke 122616b1 7 1
+756t:dbg:poke 122616b1 7 1
+762t:dbg:call 47268b 0
+762t:dbg:call 4741cd 24 0
+762t:key:69
+763t:move:528,400
+771t:dbg:call 47268b 0
+771t:key:46
+771t:dbg:poke 49a1e0 0 1
+772t:move:208,16
+773t:dbg:poke 5099ae 1 1
+773t:dbg:poke 5099af 1 1
+774t:move:240,16
+775t:dbg:poke 5099ae 1 1
+775t:dbg:poke 5099af 1 1
+776t:dbg:poke 49a1e0 200 1
+782t:dbg:call 47268b 0
+782t:dbg:call 4741cd 24 0
+782t:key:18
+782t:dbg:poke 122616b1 1 1
+782t:dbg:poke 12260234 1 1
+783t:move:656,144
+784t:dbg:poke 5099ae 1 1
+784t:dbg:poke 5099af 1 1
+785t:dbg:poke 12260234 0 1
+785t:dbg:poke 122616b1 7 1
+791t:dbg:call 47268b 0
+791t:dbg:call 4741cd 24 0
+791t:key:18
+791t:dbg:poke 122616b1 7 1
+792t:move:656,144
+794t:move:528,400
+796t:dbg:poke 122616b1 7 1
+802t:dbg:call 47268b 0
+802t:key:18
+803t:move:528,400
+811t:key:32
+819t:key:37
+827t:key:38
+835t:key:39
+843t:key:40
+851t:key:13
+859t:key:88
+867t:dbg:call 47268b 0
+867t:dbg:call 4741cd 24 0
+867t:key:17
+867t:key:49
+875t:dbg:spawn 7 60 60
+875t:dbg:spawn 7 2 2
+876t:dbg:call 47268b 0
+876t:dbg:call 4741cd 25 0
+876t:key:17
+876t:key:50
+884t:dbg:call 47268b 0
+884t:dbg:call 4741cd 26 0
+884t:key:17
+884t:key:51
+892t:dbg:call 47268b 0
+892t:key:50
+900t:key:16
+900t:key:49
+908t:key:16
+908t:key:50
+916t:key:16
+916t:key:51
+924t:dbg:poke 508720 4 2
+924t:dbg:poke 508722 6 2
+924t:dbg:call 47268b 0

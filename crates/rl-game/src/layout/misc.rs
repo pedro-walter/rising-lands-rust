@@ -1,6 +1,6 @@
 //! Globals that belong to no larger record yet. Roles are *unverified* unless stated.
 
-use rl_mem::{Global, view};
+use rl_mem::{Array, Global, view};
 
 /// A byte read and written by `0x42c3b0` / `0x42c3b6`.
 pub const SELECTION_BYTE: Global<u8> = Global::new(0x4e0730);
@@ -170,3 +170,31 @@ pub const BYTE_4DFB50: Global<u8> = Global::new(0x4dfb50);
 /// A byte `0x4281c7` clears every [`PERIOD_495C02`] ticks (role *unverified*).
 pub const BYTE_4DFB9B: Global<u8> = Global::new(0x4dfb9b);
 pub const PERIOD_495C02: Global<u16> = Global::new(0x495c02);
+
+/// The zone of the game screen under the pointer, as the input handler `0x429278` found it: 0 the
+/// map, 1 to 8 the screen edges, 0xa the minimap, 0xb the slot row, 0x1a the trade window.
+pub const POINTER_ZONE: Global<u16> = Global::new(0x5099ac);
+/// The minimap (then the trade window) is being dragged with the right button.
+pub const MINIMAP_DRAG: Global<u8> = Global::new(0x4e05a8);
+pub const WINDOW_DRAG: Global<u8> = Global::new(0x4e05a9);
+/// A byte that makes the right button act on the trade window (role *unverified*).
+pub const BYTE_4E05AA: Global<u8> = Global::new(0x4e05aa);
+/// A byte the right button clears (role *unverified*).
+pub const BYTE_4E05AB: Global<u8> = Global::new(0x4e05ab);
+/// The spell section being cast (cursor mode 5) and what the thief is to steal (mode 0xb: a resource 0 to 2, 3
+/// technology; `docs/re/THIEF.md`).
+pub const CAST_SECTION: Global<u8> = Global::new(0x496208);
+pub const STEAL_KIND: Global<u8> = Global::new(0x496209);
+/// The first click of a gathering order (cursor mode 8), kept for the second (mode 9): what was
+/// clicked (0 a footprint, 1 a food tile, 2 another tile, 3 a storage), its tile or building, and
+/// the kind of the gatherers (0 type 6, 1 type 5, 2 type 7).
+pub const GATHER_FROM_KIND: Global<u16> = Global::new(0x4e05b0);
+pub const GATHER_FROM: Global<u16> = Global::new(0x4e05b2);
+pub const GATHER_KIND: Global<u8> = Global::new(0x4e05b4);
+/// The first slot of the clan's unit list, as the input handler last read it.
+pub const LEAD_SLOT: Global<u16> = Global::new(0x4e0628);
+/// The tiles of the two corners of a dragged selection.
+pub const DRAG_FROM: Global<u16> = Global::new(0x4e19b2);
+pub const DRAG_TO: Global<u16> = Global::new(0x4e19b4);
+/// Four counters of the panel drawn by `0x40f758` (cost preview; three resources and mana).
+pub const PANEL_COUNTERS: Array<u16> = Array::new(0x4e0612, 4);

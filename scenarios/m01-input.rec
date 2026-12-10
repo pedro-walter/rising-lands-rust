@@ -1,0 +1,2587 @@
+rl-record 1
+fps 30
+seed 0x00000001
+skip-movies 1
+native none
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file textes.txt 1899 409a94109c8620ca
+file C:\RISING\charge.lzs 376866 1464ca0d97c01bbb
+file C:\RISING\Graphics\Blocs.cmp 1426660 2d5b7506f949128d
+file C:\RISING\Graphics\Troops.cmp 3171280 173d00e214585c56
+file C:\RISING\Graphics\Vehicule.cmp 2027609 90fd951f48750e96
+file C:\RISING\Graphics\Creature.cmp 2585477 99c5a8f5a1c79fb9
+file C:\RISING\Graphics\Building.cmp 1272760 d499b835f3907122
+file C:\RISING\Graphics\Others.cmp 2927906 27835dcca9dd4c61
+file C:\RISING\Graphics\Blocs.cmp 1426660 2d5b7506f949128d
+file C:\RISING\Graphics\Troops.cmp 3171280 173d00e214585c56
+file C:\RISING\Graphics\Vehicule.cmp 2027609 90fd951f48750e96
+file C:\RISING\Graphics\Creature.cmp 2585477 99c5a8f5a1c79fb9
+file C:\RISING\Graphics\Building.cmp 1272760 d499b835f3907122
+file C:\RISING\Graphics\Others.cmp 2927906 27835dcca9dd4c61
+file RISING.SBL 51451 7c991e362b9019e8
+file RISING.RUL 26199 8b53d68004115921
+file C:\RISING\Tableau.col 702 d1e06e793e26359e
+file C:\RISING\Couleur.map 609 709b2acdd2b30ed0
+file C:\RISING\SOUND\A.HED 372 3757e4eb9b925962
+file C:\RISING\SOUND\A.SND 525824 639f332427d8be2d
+file C:\RISING\SOUND\B.HED 2872 26cac80cba524458
+file C:\RISING\SOUND\B.SND 1675264 40ac55a2d9a796bf
+file C:\RISING\SOUND\P.HED 10312 3a3c124d7ce66f2b
+file C:\RISING\SOUND\P.SND 10337891 c73fe183a1de435e
+1.0 msg 1000 1c 1 0
+1.0 msg 1000 6 1 0
+1.0 msg 1000 7 0 0
+file D:\events\introfr.avi 55775544 3072d2fdfb21720d
+file C:\RISING\SOUND\A.HED 372 3757e4eb9b925962
+file C:\RISING\SOUND\A.SND 525824 639f332427d8be2d
+file C:\RISING\SOUND\B.HED 2872 26cac80cba524458
+file C:\RISING\SOUND\B.SND 1675264 40ac55a2d9a796bf
+file C:\RISING\SOUND\P.HED 10312 3a3c124d7ce66f2b
+file C:\RISING\SOUND\P.SND 10337891 c73fe183a1de435e
+file C:\RISING\Graphics\menu.cmp 1086250 d597223b91ae2f12
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+150.0 msg 1000 200 0 1280190
+150.0 cur 400 296
+155.0 msg 1000 200 0 1280190
+155.0 msg 1000 201 0 1280190
+155.0 key 1 1
+163.0 msg 1000 202 0 1280190
+163.0 key 1 0
+file C:\RISING\titre.pie 391263 45a084b219ff9bf6
+200.0 msg 1000 200 0 1280190
+205.0 msg 1000 200 0 1280190
+205.0 msg 1000 201 0 1280190
+205.0 key 1 1
+213.0 msg 1000 202 0 1280190
+213.0 key 1 0
+file D:\World\monde01.TXT 1220 69dfb74be38e5a10
+file D:\World\monde01.TXT 1220 69dfb74be38e5a10
+file C:\RISING\pagemis2.pie 380847 6888c353e01816fc
+file C:\RISING\Graphics\Invente.cmp 637625 dac6752707f78808
+300.0 msg 1000 200 0 210013e
+300.0 cur 318 528
+305.0 msg 1000 200 0 210013e
+305.0 msg 1000 201 0 210013e
+305.0 key 1 1
+file D:\World\Monde01.ETA 1259976 fdfe1cd095bbc92c
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
+313.0 msg 1000 202 0 210013e
+313.0 key 1 0
+500.0 cmd spawn 7 20 10
+500.0 cmd spawn 7 24 10
+500.0 cmd spawn 7 15 9
+500.0 cmd spawn 7 10 8
+501.0 cmd call 4454ce 13 5 70c
+501.0 cmd instant on
+503.0 cmd call 47268b 0
+503.0 cmd poke 5099a8 336 2
+503.0 cmd poke 5099aa 208 2
+503.0 cmd poke 5099ae 1 1
+503.0 cmd call 429278 0
+503.0 cmd poke 5099ae 0 1
+503.0 cmd poke 4e19b0 0 1
+503.0 cmd poke 12457df0 0 2
+504.0 cmd call 47268b 0
+504.0 cmd poke 5099a8 336 2
+504.0 cmd poke 5099aa 208 2
+504.0 cmd poke 5099b0 1 1
+504.0 cmd poke 495be0 0 2
+504.0 cmd call 429278 0
+504.0 cmd poke 495be0 65535 2
+504.0 cmd poke 5099b0 0 1
+504.0 cmd poke 12457df0 0 2
+505.0 cmd call 47268b 0
+505.0 cmd poke 5099a8 336 2
+505.0 cmd poke 5099aa 208 2
+505.0 cmd poke 5099ae 1 1
+505.0 cmd poke 5099af 1 1
+505.0 cmd poke 495be0 0 2
+505.0 cmd poke 49a0cc 1 1
+505.0 cmd call 429278 0
+505.0 cmd poke 49a0cc 0 1
+505.0 cmd poke 495be0 65535 2
+505.0 cmd poke 5099ae 0 1
+505.0 cmd poke 5099af 0 1
+505.0 cmd poke 4e19b0 0 1
+505.0 cmd poke 12457df0 0 2
+506.0 cmd call 47268b 0
+506.0 cmd poke 5099a8 368 2
+506.0 cmd poke 5099aa 112 2
+506.0 cmd poke 5099ae 1 1
+506.0 cmd poke 5099af 1 1
+506.0 cmd poke 495be0 0 2
+506.0 cmd poke 49a0d0 10 1
+506.0 cmd poke 12260348 1 1
+506.0 cmd call 429278 0
+506.0 cmd poke 12260348 0 1
+506.0 cmd poke 49a0d0 2 1
+506.0 cmd poke 495be0 65535 2
+506.0 cmd poke 5099ae 0 1
+506.0 cmd poke 5099af 0 1
+506.0 cmd poke 4e19b0 0 1
+506.0 cmd poke 12457df0 0 2
+507.0 cmd call 47268b 0
+507.0 cmd poke 5099a8 656 2
+507.0 cmd poke 5099aa 144 2
+507.0 cmd poke 495be0 0 2
+507.0 cmd poke 49a0d0 10 1
+507.0 cmd poke 12260234 1 1
+507.0 cmd call 429278 0
+507.0 cmd poke 12260234 0 1
+507.0 cmd poke 49a0d0 2 1
+507.0 cmd poke 495be0 65535 2
+507.0 cmd poke 12457df0 0 2
+508.0 cmd call 47268b 0
+508.0 cmd poke 5099a8 336 2
+508.0 cmd poke 5099aa 208 2
+508.0 cmd poke 5099ae 1 1
+508.0 cmd poke 5099af 1 1
+508.0 cmd poke 4e19b0 1 1
+508.0 cmd poke 4e19b2 3086 2
+508.0 cmd poke 4e19b4 3086 2
+508.0 cmd poke 49a024 10 2
+508.0 cmd call 429278 0
+508.0 cmd poke 49a024 0 2
+508.0 cmd poke 4e19b4 0 2
+508.0 cmd poke 4e19b2 0 2
+508.0 cmd poke 4e19b0 0 1
+508.0 cmd poke 5099ae 0 1
+508.0 cmd poke 5099af 0 1
+508.0 cmd poke 4e19b0 0 1
+508.0 cmd poke 12457df0 0 2
+509.0 cmd call 47268b 0
+509.0 cmd poke 5099a8 336 2
+509.0 cmd poke 5099aa 208 2
+509.0 cmd poke 5099ae 1 1
+509.0 cmd poke 5099af 1 1
+509.0 cmd poke 49a0d0 16 1
+509.0 cmd poke 4e19b0 1 1
+509.0 cmd poke 4e19b2 3086 2
+509.0 cmd poke 4e19b4 3086 2
+509.0 cmd poke 49a024 10 2
+509.0 cmd call 429278 0
+509.0 cmd poke 49a024 0 2
+509.0 cmd poke 4e19b4 0 2
+509.0 cmd poke 4e19b2 0 2
+509.0 cmd poke 4e19b0 0 1
+509.0 cmd poke 49a0d0 2 1
+509.0 cmd poke 5099ae 0 1
+509.0 cmd poke 5099af 0 1
+509.0 cmd poke 4e19b0 0 1
+509.0 cmd poke 12457df0 0 2
+510.0 cmd call 47268b 0
+510.0 cmd poke 5099a8 810 2
+510.0 cmd poke 5099aa 560 2
+510.0 cmd poke 5099ae 1 1
+510.0 cmd poke 4e19b0 1 1
+510.0 cmd poke 4e19b2 12336 2
+510.0 cmd call 429278 0
+510.0 cmd poke 4e19b2 0 2
+510.0 cmd poke 4e19b0 0 1
+510.0 cmd poke 5099ae 0 1
+510.0 cmd poke 4e19b0 0 1
+510.0 cmd poke 12457df0 0 2
+511.0 cmd call 47268b 0
+511.0 cmd poke 5099a8 528 2
+511.0 cmd poke 5099aa 336 2
+511.0 cmd poke 5099ae 1 1
+511.0 cmd poke 5099af 1 1
+511.0 cmd poke 4e19b0 1 1
+511.0 cmd poke 4e19b2 12336 2
+511.0 cmd call 429278 0
+511.0 cmd poke 4e19b2 0 2
+511.0 cmd poke 4e19b0 0 1
+511.0 cmd poke 5099ae 0 1
+511.0 cmd poke 5099af 0 1
+511.0 cmd poke 4e19b0 0 1
+511.0 cmd poke 12457df0 0 2
+512.0 cmd call 47268b 0
+512.0 cmd call 4741cd 10 0
+512.0 cmd poke 5099a8 528 2
+512.0 cmd poke 5099aa 336 2
+512.0 cmd poke 5099ae 1 1
+512.0 cmd poke 5099af 1 1
+512.0 cmd poke 1236dbd4 16 1
+512.0 cmd call 429278 0
+512.0 cmd poke 1236dbd4 0 1
+512.0 cmd poke 5099ae 0 1
+512.0 cmd poke 5099af 0 1
+512.0 cmd poke 4e19b0 0 1
+512.0 cmd poke 12457df0 0 2
+513.0 cmd call 47268b 0
+513.0 cmd call 4741cd 10 0
+513.0 cmd poke 5099a8 528 2
+513.0 cmd poke 5099aa 336 2
+513.0 cmd poke 5099ae 1 1
+513.0 cmd poke 5099af 1 1
+513.0 cmd poke 4e05ae 1 2
+513.0 cmd poke 1236dbd4 16 1
+513.0 cmd call 429278 0
+513.0 cmd poke 1236dbd4 0 1
+513.0 cmd poke 5099ae 0 1
+513.0 cmd poke 5099af 0 1
+513.0 cmd poke 4e05ae 0 2
+513.0 cmd poke 4e19b0 0 1
+513.0 cmd poke 12457df0 0 2
+514.0 cmd call 47268b 0
+514.0 cmd poke 5099a8 528 2
+514.0 cmd poke 5099aa 336 2
+514.0 cmd poke 5099ae 1 1
+514.0 cmd poke 5099af 1 1
+514.0 cmd poke 1236dbd4 16 1
+514.0 cmd call 429278 0
+514.0 cmd poke 1236dbd4 0 1
+514.0 cmd poke 5099ae 0 1
+514.0 cmd poke 5099af 0 1
+514.0 cmd poke 4e19b0 0 1
+514.0 cmd poke 12457df0 0 2
+515.0 cmd call 47268b 0
+515.0 cmd call 4741cd 10 0
+515.0 cmd poke 5099a8 528 2
+515.0 cmd poke 5099aa 336 2
+515.0 cmd poke 5099ae 1 1
+515.0 cmd poke 5099af 1 1
+515.0 cmd poke 12260121 5 1
+515.0 cmd poke 122fd914 29 1
+515.0 cmd call 429278 0
+515.0 cmd poke 122fd914 0 1
+515.0 cmd poke 12260121 7 1
+515.0 cmd poke 5099ae 0 1
+515.0 cmd poke 5099af 0 1
+515.0 cmd poke 4e19b0 0 1
+515.0 cmd poke 12457df0 0 2
+516.0 cmd call 47268b 0
+516.0 cmd call 4741cd 10 0
+516.0 cmd poke 5099a8 528 2
+516.0 cmd poke 5099aa 336 2
+516.0 cmd poke 5099ae 1 1
+516.0 cmd poke 5099af 1 1
+516.0 cmd poke 12260121 6 1
+516.0 cmd poke 122fd914 29 1
+516.0 cmd call 429278 0
+516.0 cmd poke 122fd914 0 1
+516.0 cmd poke 12260121 7 1
+516.0 cmd poke 5099ae 0 1
+516.0 cmd poke 5099af 0 1
+516.0 cmd poke 4e19b0 0 1
+516.0 cmd poke 12457df0 0 2
+517.0 cmd call 47268b 0
+517.0 cmd call 4741cd 10 0
+517.0 cmd poke 5099a8 528 2
+517.0 cmd poke 5099aa 336 2
+517.0 cmd poke 5099ae 1 1
+517.0 cmd poke 5099af 1 1
+517.0 cmd poke 12260121 7 1
+517.0 cmd poke 122fd914 29 1
+517.0 cmd call 429278 0
+517.0 cmd poke 122fd914 0 1
+517.0 cmd poke 12260121 7 1
+517.0 cmd poke 5099ae 0 1
+517.0 cmd poke 5099af 0 1
+517.0 cmd poke 4e19b0 0 1
+517.0 cmd poke 12457df0 0 2
+518.0 cmd call 47268b 0
+518.0 cmd call 4741cd 10 0
+518.0 cmd poke 5099a8 528 2
+518.0 cmd poke 5099aa 336 2
+518.0 cmd poke 5099ae 1 1
+518.0 cmd poke 5099af 1 1
+518.0 cmd poke 12260121 5 1
+518.0 cmd poke 122fd914 66 1
+518.0 cmd call 429278 0
+518.0 cmd poke 122fd914 0 1
+518.0 cmd poke 12260121 7 1
+518.0 cmd poke 5099ae 0 1
+518.0 cmd poke 5099af 0 1
+518.0 cmd poke 4e19b0 0 1
+518.0 cmd poke 12457df0 0 2
+519.0 cmd call 47268b 0
+519.0 cmd call 4741cd 10 0
+519.0 cmd poke 5099a8 528 2
+519.0 cmd poke 5099aa 336 2
+519.0 cmd poke 5099ae 1 1
+519.0 cmd poke 5099af 1 1
+519.0 cmd poke 12260121 6 1
+519.0 cmd poke 122fd914 66 1
+519.0 cmd call 429278 0
+519.0 cmd poke 122fd914 0 1
+519.0 cmd poke 12260121 7 1
+519.0 cmd poke 5099ae 0 1
+519.0 cmd poke 5099af 0 1
+519.0 cmd poke 4e19b0 0 1
+519.0 cmd poke 12457df0 0 2
+520.0 cmd call 47268b 0
+520.0 cmd call 4741cd 10 0
+520.0 cmd poke 5099a8 528 2
+520.0 cmd poke 5099aa 336 2
+520.0 cmd poke 5099ae 1 1
+520.0 cmd poke 5099af 1 1
+520.0 cmd poke 12260121 7 1
+520.0 cmd poke 122fd914 66 1
+520.0 cmd call 429278 0
+520.0 cmd poke 122fd914 0 1
+520.0 cmd poke 12260121 7 1
+520.0 cmd poke 5099ae 0 1
+520.0 cmd poke 5099af 0 1
+520.0 cmd poke 4e19b0 0 1
+520.0 cmd poke 12457df0 0 2
+521.0 cmd call 47268b 0
+521.0 cmd call 4741cd 10 0
+521.0 cmd poke 5099a8 528 2
+521.0 cmd poke 5099aa 336 2
+521.0 cmd poke 5099ae 1 1
+521.0 cmd poke 5099af 1 1
+521.0 cmd poke 12260121 5 1
+521.0 cmd poke 122fd914 67 1
+521.0 cmd call 429278 0
+521.0 cmd poke 122fd914 0 1
+521.0 cmd poke 12260121 7 1
+521.0 cmd poke 5099ae 0 1
+521.0 cmd poke 5099af 0 1
+521.0 cmd poke 4e19b0 0 1
+521.0 cmd poke 12457df0 0 2
+522.0 cmd call 47268b 0
+522.0 cmd call 4741cd 10 0
+522.0 cmd poke 5099a8 528 2
+522.0 cmd poke 5099aa 336 2
+522.0 cmd poke 5099ae 1 1
+522.0 cmd poke 5099af 1 1
+522.0 cmd poke 12260121 6 1
+522.0 cmd poke 122fd914 67 1
+522.0 cmd call 429278 0
+522.0 cmd poke 122fd914 0 1
+522.0 cmd poke 12260121 7 1
+522.0 cmd poke 5099ae 0 1
+522.0 cmd poke 5099af 0 1
+522.0 cmd poke 4e19b0 0 1
+522.0 cmd poke 12457df0 0 2
+523.0 cmd call 47268b 0
+523.0 cmd call 4741cd 10 0
+523.0 cmd poke 5099a8 528 2
+523.0 cmd poke 5099aa 336 2
+523.0 cmd poke 5099ae 1 1
+523.0 cmd poke 5099af 1 1
+523.0 cmd poke 12260121 7 1
+523.0 cmd poke 122fd914 67 1
+523.0 cmd call 429278 0
+523.0 cmd poke 122fd914 0 1
+523.0 cmd poke 12260121 7 1
+523.0 cmd poke 5099ae 0 1
+523.0 cmd poke 5099af 0 1
+523.0 cmd poke 4e19b0 0 1
+523.0 cmd poke 12457df0 0 2
+524.0 cmd call 47268b 0
+524.0 cmd call 4741cd 10 0
+524.0 cmd poke 5099a8 528 2
+524.0 cmd poke 5099aa 336 2
+524.0 cmd poke 5099ae 1 1
+524.0 cmd poke 5099af 1 1
+524.0 cmd poke 12260121 5 1
+524.0 cmd poke 122fd914 68 1
+524.0 cmd call 429278 0
+524.0 cmd poke 122fd914 0 1
+524.0 cmd poke 12260121 7 1
+524.0 cmd poke 5099ae 0 1
+524.0 cmd poke 5099af 0 1
+524.0 cmd poke 4e19b0 0 1
+524.0 cmd poke 12457df0 0 2
+525.0 cmd call 47268b 0
+525.0 cmd call 4741cd 10 0
+525.0 cmd poke 5099a8 528 2
+525.0 cmd poke 5099aa 336 2
+525.0 cmd poke 5099ae 1 1
+525.0 cmd poke 5099af 1 1
+525.0 cmd poke 12260121 6 1
+525.0 cmd poke 122fd914 68 1
+525.0 cmd call 429278 0
+525.0 cmd poke 122fd914 0 1
+525.0 cmd poke 12260121 7 1
+525.0 cmd poke 5099ae 0 1
+525.0 cmd poke 5099af 0 1
+525.0 cmd poke 4e19b0 0 1
+525.0 cmd poke 12457df0 0 2
+526.0 cmd call 47268b 0
+526.0 cmd call 4741cd 10 0
+526.0 cmd poke 5099a8 528 2
+526.0 cmd poke 5099aa 336 2
+526.0 cmd poke 5099ae 1 1
+526.0 cmd poke 5099af 1 1
+526.0 cmd poke 12260121 7 1
+526.0 cmd poke 122fd914 68 1
+526.0 cmd call 429278 0
+526.0 cmd poke 122fd914 0 1
+526.0 cmd poke 12260121 7 1
+526.0 cmd poke 5099ae 0 1
+526.0 cmd poke 5099af 0 1
+526.0 cmd poke 4e19b0 0 1
+526.0 cmd poke 12457df0 0 2
+527.0 cmd call 47268b 0
+527.0 cmd call 4741cd 10 0
+527.0 cmd poke 5099a8 528 2
+527.0 cmd poke 5099aa 336 2
+527.0 cmd poke 5099ae 1 1
+527.0 cmd poke 5099af 1 1
+527.0 cmd poke 12260121 5 1
+527.0 cmd poke 1230e928 593 2
+527.0 cmd call 429278 0
+527.0 cmd poke 1230e928 24 2
+527.0 cmd poke 12260121 7 1
+527.0 cmd poke 5099ae 0 1
+527.0 cmd poke 5099af 0 1
+527.0 cmd poke 4e19b0 0 1
+527.0 cmd poke 12457df0 0 2
+528.0 cmd call 47268b 0
+528.0 cmd call 4741cd 10 0
+528.0 cmd poke 5099a8 528 2
+528.0 cmd poke 5099aa 336 2
+528.0 cmd poke 5099ae 1 1
+528.0 cmd poke 5099af 1 1
+528.0 cmd poke 12260121 7 1
+528.0 cmd poke 1230e928 593 2
+528.0 cmd call 429278 0
+528.0 cmd poke 1230e928 24 2
+528.0 cmd poke 12260121 7 1
+528.0 cmd poke 5099ae 0 1
+528.0 cmd poke 5099af 0 1
+528.0 cmd poke 4e19b0 0 1
+528.0 cmd poke 12457df0 0 2
+529.0 cmd call 47268b 0
+529.0 cmd call 4741cd 10 0
+529.0 cmd poke 5099a8 528 2
+529.0 cmd poke 5099aa 336 2
+529.0 cmd poke 5099ae 1 1
+529.0 cmd poke 5099af 1 1
+529.0 cmd poke 122fd914 70 1
+529.0 cmd call 429278 0
+529.0 cmd poke 122fd914 0 1
+529.0 cmd poke 5099ae 0 1
+529.0 cmd poke 5099af 0 1
+529.0 cmd poke 4e19b0 0 1
+529.0 cmd poke 12457df0 0 2
+530.0 cmd call 47268b 0
+530.0 cmd call 4741cd 10 0
+530.0 cmd poke 5099a8 528 2
+530.0 cmd poke 5099aa 336 2
+530.0 cmd poke 5099ae 1 1
+530.0 cmd poke 5099af 1 1
+530.0 cmd poke 1232d914 1 1
+530.0 cmd call 429278 0
+530.0 cmd poke 1232d914 0 1
+530.0 cmd poke 5099ae 0 1
+530.0 cmd poke 5099af 0 1
+530.0 cmd poke 4e19b0 0 1
+530.0 cmd poke 12457df0 0 2
+531.0 cmd call 47268b 0
+531.0 cmd call 4741cd 10 0
+531.0 cmd poke 5099a8 784 2
+531.0 cmd poke 5099aa 464 2
+531.0 cmd poke 5099ae 1 1
+531.0 cmd poke 5099af 1 1
+531.0 cmd poke 496208 0 1
+531.0 cmd poke 122fdd1c 1 1
+531.0 cmd call 429278 0
+531.0 cmd poke 122fdd1c 0 1
+531.0 cmd poke 496208 255 1
+531.0 cmd poke 5099ae 0 1
+531.0 cmd poke 5099af 0 1
+531.0 cmd poke 4e19b0 0 1
+531.0 cmd poke 12457df0 0 2
+532.0 cmd call 47268b 0
+532.0 cmd call 4741cd 10 0
+532.0 cmd poke 5099a8 528 2
+532.0 cmd poke 5099aa 336 2
+532.0 cmd poke 5099ae 1 1
+532.0 cmd poke 5099af 1 1
+532.0 cmd call 429278 0
+532.0 cmd poke 5099ae 0 1
+532.0 cmd poke 5099af 0 1
+532.0 cmd poke 4e19b0 0 1
+532.0 cmd poke 12457df0 0 2
+533.0 cmd call 47268b 0
+533.0 cmd call 4741cd 10 0
+533.0 cmd poke 5099a8 528 2
+533.0 cmd poke 5099aa 336 2
+533.0 cmd poke 5099ae 1 1
+533.0 cmd poke 5099af 1 1
+533.0 cmd poke 4e05ae 1 2
+533.0 cmd call 429278 0
+533.0 cmd poke 5099ae 0 1
+533.0 cmd poke 5099af 0 1
+533.0 cmd poke 4e05ae 0 2
+533.0 cmd poke 4e19b0 0 1
+533.0 cmd poke 12457df0 0 2
+534.0 cmd call 47268b 0
+534.0 cmd call 4741cd 10 0
+534.0 cmd poke 5099a8 528 2
+534.0 cmd poke 5099aa 144 2
+534.0 cmd poke 5099b0 1 1
+534.0 cmd poke 12260121 7 1
+534.0 cmd call 429278 0
+534.0 cmd poke 12260121 7 1
+534.0 cmd poke 5099b0 0 1
+534.0 cmd poke 12457df0 0 2
+535.0 cmd call 47268b 0
+535.0 cmd call 4741cd 10 0
+535.0 cmd poke 5099a8 528 2
+535.0 cmd poke 5099aa 144 2
+535.0 cmd poke 5099b0 1 1
+535.0 cmd poke 12260121 5 1
+535.0 cmd call 429278 0
+535.0 cmd poke 12260121 7 1
+535.0 cmd poke 5099b0 0 1
+535.0 cmd poke 12457df0 0 2
+536.0 cmd call 47268b 0
+536.0 cmd call 4741cd 10 0
+536.0 cmd poke 5099a8 528 2
+536.0 cmd poke 5099aa 144 2
+536.0 cmd poke 5099b0 1 1
+536.0 cmd poke 12260121 6 1
+536.0 cmd call 429278 0
+536.0 cmd poke 12260121 7 1
+536.0 cmd poke 5099b0 0 1
+536.0 cmd poke 12457df0 0 2
+537.0 cmd call 47268b 0
+537.0 cmd call 4741cd 10 0
+537.0 cmd poke 5099a8 528 2
+537.0 cmd poke 5099aa 144 2
+537.0 cmd poke 5099b0 1 1
+537.0 cmd poke 12260121 13 1
+537.0 cmd call 429278 0
+537.0 cmd poke 12260121 7 1
+537.0 cmd poke 5099b0 0 1
+537.0 cmd poke 12457df0 0 2
+538.0 cmd call 47268b 0
+538.0 cmd call 4741cd 10 0
+538.0 cmd poke 5099a8 528 2
+538.0 cmd poke 5099aa 144 2
+538.0 cmd poke 5099b0 1 1
+538.0 cmd poke 12260121 11 1
+538.0 cmd call 429278 0
+538.0 cmd poke 12260121 7 1
+538.0 cmd poke 5099b0 0 1
+538.0 cmd poke 12457df0 0 2
+539.0 cmd call 47268b 0
+539.0 cmd call 4741cd 10 0
+539.0 cmd poke 5099a8 528 2
+539.0 cmd poke 5099aa 144 2
+539.0 cmd poke 5099b0 1 1
+539.0 cmd poke 12260121 1 1
+539.0 cmd call 429278 0
+539.0 cmd poke 12260121 7 1
+539.0 cmd poke 5099b0 0 1
+539.0 cmd poke 12457df0 0 2
+540.0 cmd call 47268b 0
+540.0 cmd call 4741cd 10 0
+540.0 cmd poke 5099a8 656 2
+540.0 cmd poke 5099aa 144 2
+540.0 cmd poke 5099ae 1 1
+540.0 cmd poke 5099af 1 1
+540.0 cmd poke 12260121 1 1
+540.0 cmd poke 12260234 1 1
+540.0 cmd call 429278 0
+540.0 cmd poke 12260234 0 1
+540.0 cmd poke 12260121 7 1
+540.0 cmd poke 5099ae 0 1
+540.0 cmd poke 5099af 0 1
+540.0 cmd poke 4e19b0 0 1
+540.0 cmd poke 12457df0 0 2
+541.0 cmd call 47268b 0
+541.0 cmd call 4741cd 10 0
+541.0 cmd poke 5099a8 656 2
+541.0 cmd poke 5099aa 144 2
+541.0 cmd poke 5099ae 1 1
+541.0 cmd poke 5099af 1 1
+541.0 cmd poke 12260121 1 1
+541.0 cmd poke 12260234 200 1
+541.0 cmd call 429278 0
+541.0 cmd poke 12260234 0 1
+541.0 cmd poke 12260121 7 1
+541.0 cmd poke 5099ae 0 1
+541.0 cmd poke 5099af 0 1
+541.0 cmd poke 4e19b0 0 1
+541.0 cmd poke 12457df0 0 2
+542.0 cmd call 47268b 0
+542.0 cmd call 4741cd 10 0
+542.0 cmd poke 5099a8 656 2
+542.0 cmd poke 5099aa 144 2
+542.0 cmd poke 5099ae 1 1
+542.0 cmd poke 5099af 1 1
+542.0 cmd poke 12260121 6 1
+542.0 cmd poke 12260235 11 1
+542.0 cmd poke 122602ce 0 2
+542.0 cmd call 429278 0
+542.0 cmd poke 122602ce 100 2
+542.0 cmd poke 12260235 7 1
+542.0 cmd poke 12260121 7 1
+542.0 cmd poke 5099ae 0 1
+542.0 cmd poke 5099af 0 1
+542.0 cmd poke 4e19b0 0 1
+542.0 cmd poke 12457df0 0 2
+543.0 cmd call 47268b 0
+543.0 cmd call 4741cd 10 0
+543.0 cmd poke 5099a8 656 2
+543.0 cmd poke 5099aa 144 2
+543.0 cmd poke 5099ae 1 1
+543.0 cmd poke 5099af 1 1
+543.0 cmd poke 12260121 6 1
+543.0 cmd poke 12260235 11 1
+543.0 cmd poke 122602ce 9000 2
+543.0 cmd call 429278 0
+543.0 cmd poke 122602ce 100 2
+543.0 cmd poke 12260235 7 1
+543.0 cmd poke 12260121 7 1
+543.0 cmd poke 5099ae 0 1
+543.0 cmd poke 5099af 0 1
+543.0 cmd poke 4e19b0 0 1
+543.0 cmd poke 12457df0 0 2
+544.0 cmd call 47268b 0
+544.0 cmd call 4741cd 10 0
+544.0 cmd poke 5099a8 656 2
+544.0 cmd poke 5099aa 144 2
+544.0 cmd poke 5099ae 1 1
+544.0 cmd poke 5099af 1 1
+544.0 cmd poke 12260235 11 1
+544.0 cmd call 429278 0
+544.0 cmd poke 12260235 7 1
+544.0 cmd poke 5099ae 0 1
+544.0 cmd poke 5099af 0 1
+544.0 cmd poke 4e19b0 0 1
+544.0 cmd poke 12457df0 0 2
+545.0 cmd call 47268b 0
+545.0 cmd call 4741cd 10 0
+545.0 cmd poke 5099a8 336 2
+545.0 cmd poke 5099aa 208 2
+545.0 cmd poke 5099ae 1 1
+545.0 cmd poke 5099af 1 1
+545.0 cmd poke 12260121 1 1
+545.0 cmd poke 49a0cc 1 1
+545.0 cmd call 429278 0
+545.0 cmd poke 49a0cc 0 1
+545.0 cmd poke 12260121 7 1
+545.0 cmd poke 5099ae 0 1
+545.0 cmd poke 5099af 0 1
+545.0 cmd poke 4e19b0 0 1
+545.0 cmd poke 12457df0 0 2
+546.0 cmd call 47268b 0
+546.0 cmd call 4741cd 10 0
+546.0 cmd poke 5099a8 336 2
+546.0 cmd poke 5099aa 208 2
+546.0 cmd poke 5099ae 1 1
+546.0 cmd poke 5099af 1 1
+546.0 cmd poke 12260121 7 1
+546.0 cmd poke 49a0cc 1 1
+546.0 cmd call 429278 0
+546.0 cmd poke 49a0cc 0 1
+546.0 cmd poke 12260121 7 1
+546.0 cmd poke 5099ae 0 1
+546.0 cmd poke 5099af 0 1
+546.0 cmd poke 4e19b0 0 1
+546.0 cmd poke 12457df0 0 2
+547.0 cmd call 47268b 0
+547.0 cmd call 4741cd 10 0
+547.0 cmd poke 5099a8 336 2
+547.0 cmd poke 5099aa 208 2
+547.0 cmd poke 5099ae 1 1
+547.0 cmd poke 5099af 1 1
+547.0 cmd poke 12260121 10 1
+547.0 cmd poke 49a0cc 1 1
+547.0 cmd call 429278 0
+547.0 cmd poke 49a0cc 0 1
+547.0 cmd poke 12260121 7 1
+547.0 cmd poke 5099ae 0 1
+547.0 cmd poke 5099af 0 1
+547.0 cmd poke 4e19b0 0 1
+547.0 cmd poke 12457df0 0 2
+548.0 cmd call 47268b 0
+548.0 cmd call 4741cd 10 0
+548.0 cmd poke 5099a8 336 2
+548.0 cmd poke 5099aa 208 2
+548.0 cmd poke 5099ae 1 1
+548.0 cmd poke 5099af 1 1
+548.0 cmd poke 49a0d2 5 2
+548.0 cmd call 429278 0
+548.0 cmd poke 49a0d2 600 2
+548.0 cmd poke 5099ae 0 1
+548.0 cmd poke 5099af 0 1
+548.0 cmd poke 4e19b0 0 1
+548.0 cmd poke 12457df0 0 2
+549.0 cmd call 47268b 0
+549.0 cmd call 4741cd 10 0
+549.0 cmd poke 5099a8 336 2
+549.0 cmd poke 5099aa 208 2
+549.0 cmd poke 5099ae 1 1
+549.0 cmd poke 5099af 1 1
+549.0 cmd poke 49a0ce 1 2
+549.0 cmd call 429278 0
+549.0 cmd poke 49a0ce 0 2
+549.0 cmd poke 5099ae 0 1
+549.0 cmd poke 5099af 0 1
+549.0 cmd poke 4e19b0 0 1
+549.0 cmd poke 12457df0 0 2
+550.0 cmd call 47268b 0
+550.0 cmd call 4741cd 10 0
+550.0 cmd poke 5099a8 336 2
+550.0 cmd poke 5099aa 208 2
+550.0 cmd poke 5099ae 1 1
+550.0 cmd poke 5099af 1 1
+550.0 cmd poke 12260121 1 1
+550.0 cmd poke 49a0d0 19 1
+550.0 cmd poke 122601ba 50 2
+550.0 cmd poke 49616c 600 2
+550.0 cmd call 429278 0
+550.0 cmd poke 49616c 300 2
+550.0 cmd poke 122601ba 100 2
+550.0 cmd poke 49a0d0 2 1
+550.0 cmd poke 12260121 7 1
+550.0 cmd poke 5099ae 0 1
+550.0 cmd poke 5099af 0 1
+550.0 cmd poke 4e19b0 0 1
+550.0 cmd poke 12457df0 0 2
+551.0 cmd call 47268b 0
+551.0 cmd call 4741cd 10 0
+551.0 cmd poke 5099a8 336 2
+551.0 cmd poke 5099aa 208 2
+551.0 cmd poke 5099ae 1 1
+551.0 cmd poke 5099af 1 1
+551.0 cmd poke 12260121 1 1
+551.0 cmd poke 49a0d0 19 1
+551.0 cmd poke 122601ba 50 2
+551.0 cmd poke 49a0d2 5 2
+551.0 cmd call 429278 0
+551.0 cmd poke 49a0d2 600 2
+551.0 cmd poke 122601ba 100 2
+551.0 cmd poke 49a0d0 2 1
+551.0 cmd poke 12260121 7 1
+551.0 cmd poke 5099ae 0 1
+551.0 cmd poke 5099af 0 1
+551.0 cmd poke 4e19b0 0 1
+551.0 cmd poke 12457df0 0 2
+552.0 cmd call 47268b 0
+552.0 cmd call 4741cd 10 0
+552.0 cmd poke 5099a8 336 2
+552.0 cmd poke 5099aa 208 2
+552.0 cmd poke 5099ae 1 1
+552.0 cmd poke 5099af 1 1
+552.0 cmd poke 12260121 11 1
+552.0 cmd poke 49a0d0 14 1
+552.0 cmd poke 122601ba 50 2
+552.0 cmd poke 496068 600 2
+552.0 cmd call 429278 0
+552.0 cmd poke 496068 350 2
+552.0 cmd poke 122601ba 100 2
+552.0 cmd poke 49a0d0 2 1
+552.0 cmd poke 12260121 7 1
+552.0 cmd poke 5099ae 0 1
+552.0 cmd poke 5099af 0 1
+552.0 cmd poke 4e19b0 0 1
+552.0 cmd poke 12457df0 0 2
+553.0 cmd call 47268b 0
+553.0 cmd call 4741cd 10 0
+553.0 cmd poke 5099a8 336 2
+553.0 cmd poke 5099aa 208 2
+553.0 cmd poke 5099ae 1 1
+553.0 cmd poke 5099af 1 1
+553.0 cmd call 429278 0
+553.0 cmd poke 5099ae 0 1
+553.0 cmd poke 5099af 0 1
+553.0 cmd poke 4e19b0 0 1
+553.0 cmd poke 12457df0 0 2
+554.0 cmd call 47268b 0
+554.0 cmd call 4741cd 10 0
+554.0 cmd poke 5099a8 336 2
+554.0 cmd poke 5099aa 208 2
+554.0 cmd poke 5099ae 1 1
+554.0 cmd poke 5099af 1 1
+554.0 cmd poke 12260121 1 1
+554.0 cmd call 429278 0
+554.0 cmd poke 12260121 7 1
+554.0 cmd poke 5099ae 0 1
+554.0 cmd poke 5099af 0 1
+554.0 cmd poke 4e19b0 0 1
+554.0 cmd poke 12457df0 0 2
+555.0 cmd call 47268b 0
+555.0 cmd call 4741cd 10 0
+555.0 cmd poke 5099a8 336 2
+555.0 cmd poke 5099aa 208 2
+555.0 cmd poke 5099ae 1 1
+555.0 cmd poke 5099af 1 1
+555.0 cmd poke 12260121 1 1
+555.0 cmd poke 49a0d0 21 1
+555.0 cmd poke 4961d4 600 2
+555.0 cmd call 429278 0
+555.0 cmd poke 4961d4 300 2
+555.0 cmd poke 49a0d0 2 1
+555.0 cmd poke 12260121 7 1
+555.0 cmd poke 5099ae 0 1
+555.0 cmd poke 5099af 0 1
+555.0 cmd poke 4e19b0 0 1
+555.0 cmd poke 12457df0 0 2
+556.0 cmd call 47268b 0
+556.0 cmd call 4741cd 10 0
+556.0 cmd poke 5099a8 336 2
+556.0 cmd poke 5099aa 208 2
+556.0 cmd poke 5099ae 1 1
+556.0 cmd poke 5099af 1 1
+556.0 cmd poke 12260121 1 1
+556.0 cmd poke 49a0d2 5 2
+556.0 cmd call 429278 0
+556.0 cmd poke 49a0d2 600 2
+556.0 cmd poke 12260121 7 1
+556.0 cmd poke 5099ae 0 1
+556.0 cmd poke 5099af 0 1
+556.0 cmd poke 4e19b0 0 1
+556.0 cmd poke 12457df0 0 2
+557.0 cmd call 47268b 0
+557.0 cmd call 4741cd 10 0
+557.0 cmd poke 5099a8 336 2
+557.0 cmd poke 5099aa 208 2
+557.0 cmd poke 5099ae 1 1
+557.0 cmd poke 5099af 1 1
+557.0 cmd poke 12260121 3 1
+557.0 cmd poke 49a0d0 4 1
+557.0 cmd call 429278 0
+557.0 cmd poke 49a0d0 2 1
+557.0 cmd poke 12260121 7 1
+557.0 cmd poke 5099ae 0 1
+557.0 cmd poke 5099af 0 1
+557.0 cmd poke 4e19b0 0 1
+557.0 cmd poke 12457df0 0 2
+558.0 cmd call 47268b 0
+558.0 cmd call 4741cd 10 0
+558.0 cmd poke 5099a8 528 2
+558.0 cmd poke 5099aa 336 2
+558.0 cmd poke 5099ae 1 1
+558.0 cmd poke 5099af 1 1
+558.0 cmd poke 4e05ae 3 2
+558.0 cmd poke 12260121 5 1
+558.0 cmd call 429278 0
+558.0 cmd poke 12260121 7 1
+558.0 cmd poke 5099ae 0 1
+558.0 cmd poke 5099af 0 1
+558.0 cmd poke 4e05ae 0 2
+558.0 cmd poke 4e19b0 0 1
+558.0 cmd poke 12457df0 0 2
+559.0 cmd call 47268b 0
+559.0 cmd call 4741cd 10 0
+559.0 cmd poke 5099a8 528 2
+559.0 cmd poke 5099aa 336 2
+559.0 cmd poke 5099ae 1 1
+559.0 cmd poke 5099af 1 1
+559.0 cmd poke 4e05ae 3 2
+559.0 cmd poke 496207 9 1
+559.0 cmd poke 122601f8 10 2
+559.0 cmd call 429278 0
+559.0 cmd poke 122601f8 0 2
+559.0 cmd poke 496207 255 1
+559.0 cmd poke 5099ae 0 1
+559.0 cmd poke 5099af 0 1
+559.0 cmd poke 4e05ae 0 2
+559.0 cmd poke 4e19b0 0 1
+559.0 cmd poke 12457df0 0 2
+560.0 cmd call 47268b 0
+560.0 cmd poke 5099a8 528 2
+560.0 cmd poke 5099aa 336 2
+560.0 cmd poke 5099ae 1 1
+560.0 cmd poke 5099af 1 1
+560.0 cmd poke 4e05ae 3 2
+560.0 cmd call 429278 0
+560.0 cmd poke 5099ae 0 1
+560.0 cmd poke 5099af 0 1
+560.0 cmd poke 4e05ae 0 2
+560.0 cmd poke 4e19b0 0 1
+560.0 cmd poke 12457df0 0 2
+561.0 cmd call 47268b 0
+561.0 cmd poke 5099a8 528 2
+561.0 cmd poke 5099aa 336 2
+561.0 cmd poke 5099ae 1 1
+561.0 cmd poke 5099af 1 1
+561.0 cmd poke 4e05ae 13 2
+561.0 cmd poke 495be0 0 2
+561.0 cmd call 429278 0
+561.0 cmd poke 495be0 65535 2
+561.0 cmd poke 5099ae 0 1
+561.0 cmd poke 5099af 0 1
+561.0 cmd poke 4e05ae 0 2
+561.0 cmd poke 4e19b0 0 1
+561.0 cmd poke 12457df0 0 2
+562.0 cmd call 47268b 0
+562.0 cmd poke 5099a8 528 2
+562.0 cmd poke 5099aa 336 2
+562.0 cmd poke 5099af 1 1
+562.0 cmd poke 4e05ae 13 2
+562.0 cmd poke 495be0 0 2
+562.0 cmd call 429278 0
+562.0 cmd poke 495be0 65535 2
+562.0 cmd poke 5099af 0 1
+562.0 cmd poke 4e05ae 0 2
+562.0 cmd poke 12457df0 0 2
+563.0 cmd call 47268b 0
+563.0 cmd call 4741cd 10 0
+563.0 cmd poke 5099a8 528 2
+563.0 cmd poke 5099aa 336 2
+563.0 cmd poke 5099ae 1 1
+563.0 cmd poke 5099af 1 1
+563.0 cmd poke 4e05ae 5 2
+563.0 cmd poke 12260121 4 1
+563.0 cmd poke 122601fa 200 1
+563.0 cmd poke 496208 0 1
+563.0 cmd call 429278 0
+563.0 cmd poke 496208 255 1
+563.0 cmd poke 122601fa 1 1
+563.0 cmd poke 12260121 7 1
+563.0 cmd poke 5099ae 0 1
+563.0 cmd poke 5099af 0 1
+563.0 cmd poke 4e05ae 0 2
+563.0 cmd poke 4e19b0 0 1
+563.0 cmd poke 12457df0 0 2
+564.0 cmd call 47268b 0
+564.0 cmd call 4741cd 10 0
+564.0 cmd poke 5099a8 656 2
+564.0 cmd poke 5099aa 144 2
+564.0 cmd poke 5099ae 1 1
+564.0 cmd poke 5099af 1 1
+564.0 cmd poke 4e05ae 5 2
+564.0 cmd poke 12260121 4 1
+564.0 cmd poke 122601fa 200 1
+564.0 cmd poke 496208 0 1
+564.0 cmd call 429278 0
+564.0 cmd poke 496208 255 1
+564.0 cmd poke 122601fa 1 1
+564.0 cmd poke 12260121 7 1
+564.0 cmd poke 5099ae 0 1
+564.0 cmd poke 5099af 0 1
+564.0 cmd poke 4e05ae 0 2
+564.0 cmd poke 4e19b0 0 1
+564.0 cmd poke 12457df0 0 2
+565.0 cmd call 47268b 0
+565.0 cmd call 4741cd 10 0
+565.0 cmd poke 5099a8 656 2
+565.0 cmd poke 5099aa 144 2
+565.0 cmd poke 5099ae 1 1
+565.0 cmd poke 5099af 1 1
+565.0 cmd poke 4e05ae 5 2
+565.0 cmd poke 12260121 4 1
+565.0 cmd poke 122601fa 200 1
+565.0 cmd poke 496208 0 1
+565.0 cmd poke 12260235 16 1
+565.0 cmd call 429278 0
+565.0 cmd poke 12260235 7 1
+565.0 cmd poke 496208 255 1
+565.0 cmd poke 122601fa 1 1
+565.0 cmd poke 12260121 7 1
+565.0 cmd poke 5099ae 0 1
+565.0 cmd poke 5099af 0 1
+565.0 cmd poke 4e05ae 0 2
+565.0 cmd poke 4e19b0 0 1
+565.0 cmd poke 12457df0 0 2
+566.0 cmd call 47268b 0
+566.0 cmd call 4741cd 10 0
+566.0 cmd poke 5099a8 656 2
+566.0 cmd poke 5099aa 144 2
+566.0 cmd poke 5099ae 1 1
+566.0 cmd poke 5099af 1 1
+566.0 cmd poke 4e05ae 5 2
+566.0 cmd poke 12260121 4 1
+566.0 cmd poke 122601fa 200 1
+566.0 cmd poke 496208 0 1
+566.0 cmd poke 12260235 1 1
+566.0 cmd call 429278 0
+566.0 cmd poke 12260235 7 1
+566.0 cmd poke 496208 255 1
+566.0 cmd poke 122601fa 1 1
+566.0 cmd poke 12260121 7 1
+566.0 cmd poke 5099ae 0 1
+566.0 cmd poke 5099af 0 1
+566.0 cmd poke 4e05ae 0 2
+566.0 cmd poke 4e19b0 0 1
+566.0 cmd poke 12457df0 0 2
+567.0 cmd call 47268b 0
+567.0 cmd call 4741cd 10 0
+567.0 cmd poke 5099a8 528 2
+567.0 cmd poke 5099aa 144 2
+567.0 cmd poke 5099ae 1 1
+567.0 cmd poke 5099af 1 1
+567.0 cmd poke 4e05ae 5 2
+567.0 cmd poke 12260121 4 1
+567.0 cmd poke 122601fa 200 1
+567.0 cmd poke 496208 0 1
+567.0 cmd call 429278 0
+567.0 cmd poke 496208 255 1
+567.0 cmd poke 122601fa 1 1
+567.0 cmd poke 12260121 7 1
+567.0 cmd poke 5099ae 0 1
+567.0 cmd poke 5099af 0 1
+567.0 cmd poke 4e05ae 0 2
+567.0 cmd poke 4e19b0 0 1
+567.0 cmd poke 12457df0 0 2
+568.0 cmd call 47268b 0
+568.0 cmd call 4741cd 10 0
+568.0 cmd poke 5099a8 528 2
+568.0 cmd poke 5099aa 336 2
+568.0 cmd poke 5099ae 1 1
+568.0 cmd poke 5099af 1 1
+568.0 cmd poke 4e05ae 5 2
+568.0 cmd poke 12260121 4 1
+568.0 cmd poke 122601fa 200 1
+568.0 cmd poke 496208 1 1
+568.0 cmd call 429278 0
+568.0 cmd poke 496208 255 1
+568.0 cmd poke 122601fa 1 1
+568.0 cmd poke 12260121 7 1
+568.0 cmd poke 5099ae 0 1
+568.0 cmd poke 5099af 0 1
+568.0 cmd poke 4e05ae 0 2
+568.0 cmd poke 4e19b0 0 1
+568.0 cmd poke 12457df0 0 2
+569.0 cmd call 47268b 0
+569.0 cmd call 4741cd 10 0
+569.0 cmd poke 5099a8 656 2
+569.0 cmd poke 5099aa 144 2
+569.0 cmd poke 5099ae 1 1
+569.0 cmd poke 5099af 1 1
+569.0 cmd poke 4e05ae 5 2
+569.0 cmd poke 12260121 4 1
+569.0 cmd poke 122601fa 200 1
+569.0 cmd poke 496208 1 1
+569.0 cmd call 429278 0
+569.0 cmd poke 496208 255 1
+569.0 cmd poke 122601fa 1 1
+569.0 cmd poke 12260121 7 1
+569.0 cmd poke 5099ae 0 1
+569.0 cmd poke 5099af 0 1
+569.0 cmd poke 4e05ae 0 2
+569.0 cmd poke 4e19b0 0 1
+569.0 cmd poke 12457df0 0 2
+570.0 cmd call 47268b 0
+570.0 cmd call 4741cd 10 0
+570.0 cmd poke 5099a8 656 2
+570.0 cmd poke 5099aa 144 2
+570.0 cmd poke 5099ae 1 1
+570.0 cmd poke 5099af 1 1
+570.0 cmd poke 4e05ae 5 2
+570.0 cmd poke 12260121 4 1
+570.0 cmd poke 122601fa 200 1
+570.0 cmd poke 496208 1 1
+570.0 cmd poke 12260235 16 1
+570.0 cmd call 429278 0
+570.0 cmd poke 12260235 7 1
+570.0 cmd poke 496208 255 1
+570.0 cmd poke 122601fa 1 1
+570.0 cmd poke 12260121 7 1
+570.0 cmd poke 5099ae 0 1
+570.0 cmd poke 5099af 0 1
+570.0 cmd poke 4e05ae 0 2
+570.0 cmd poke 4e19b0 0 1
+570.0 cmd poke 12457df0 0 2
+571.0 cmd call 47268b 0
+571.0 cmd call 4741cd 10 0
+571.0 cmd poke 5099a8 656 2
+571.0 cmd poke 5099aa 144 2
+571.0 cmd poke 5099ae 1 1
+571.0 cmd poke 5099af 1 1
+571.0 cmd poke 4e05ae 5 2
+571.0 cmd poke 12260121 4 1
+571.0 cmd poke 122601fa 200 1
+571.0 cmd poke 496208 1 1
+571.0 cmd poke 12260235 1 1
+571.0 cmd call 429278 0
+571.0 cmd poke 12260235 7 1
+571.0 cmd poke 496208 255 1
+571.0 cmd poke 122601fa 1 1
+571.0 cmd poke 12260121 7 1
+571.0 cmd poke 5099ae 0 1
+571.0 cmd poke 5099af 0 1
+571.0 cmd poke 4e05ae 0 2
+571.0 cmd poke 4e19b0 0 1
+571.0 cmd poke 12457df0 0 2
+572.0 cmd call 47268b 0
+572.0 cmd call 4741cd 10 0
+572.0 cmd poke 5099a8 528 2
+572.0 cmd poke 5099aa 144 2
+572.0 cmd poke 5099ae 1 1
+572.0 cmd poke 5099af 1 1
+572.0 cmd poke 4e05ae 5 2
+572.0 cmd poke 12260121 4 1
+572.0 cmd poke 122601fa 200 1
+572.0 cmd poke 496208 1 1
+572.0 cmd call 429278 0
+572.0 cmd poke 496208 255 1
+572.0 cmd poke 122601fa 1 1
+572.0 cmd poke 12260121 7 1
+572.0 cmd poke 5099ae 0 1
+572.0 cmd poke 5099af 0 1
+572.0 cmd poke 4e05ae 0 2
+572.0 cmd poke 4e19b0 0 1
+572.0 cmd poke 12457df0 0 2
+573.0 cmd call 47268b 0
+573.0 cmd call 4741cd 10 0
+573.0 cmd poke 5099a8 528 2
+573.0 cmd poke 5099aa 336 2
+573.0 cmd poke 5099ae 1 1
+573.0 cmd poke 5099af 1 1
+573.0 cmd poke 4e05ae 5 2
+573.0 cmd poke 12260121 4 1
+573.0 cmd poke 122601fa 200 1
+573.0 cmd poke 496208 2 1
+573.0 cmd call 429278 0
+573.0 cmd poke 496208 255 1
+573.0 cmd poke 122601fa 1 1
+573.0 cmd poke 12260121 7 1
+573.0 cmd poke 5099ae 0 1
+573.0 cmd poke 5099af 0 1
+573.0 cmd poke 4e05ae 0 2
+573.0 cmd poke 4e19b0 0 1
+573.0 cmd poke 12457df0 0 2
+574.0 cmd call 47268b 0
+574.0 cmd call 4741cd 10 0
+574.0 cmd poke 5099a8 656 2
+574.0 cmd poke 5099aa 144 2
+574.0 cmd poke 5099ae 1 1
+574.0 cmd poke 5099af 1 1
+574.0 cmd poke 4e05ae 5 2
+574.0 cmd poke 12260121 4 1
+574.0 cmd poke 122601fa 200 1
+574.0 cmd poke 496208 2 1
+574.0 cmd call 429278 0
+574.0 cmd poke 496208 255 1
+574.0 cmd poke 122601fa 1 1
+574.0 cmd poke 12260121 7 1
+574.0 cmd poke 5099ae 0 1
+574.0 cmd poke 5099af 0 1
+574.0 cmd poke 4e05ae 0 2
+574.0 cmd poke 4e19b0 0 1
+574.0 cmd poke 12457df0 0 2
+575.0 cmd call 47268b 0
+575.0 cmd call 4741cd 10 0
+575.0 cmd poke 5099a8 656 2
+575.0 cmd poke 5099aa 144 2
+575.0 cmd poke 5099ae 1 1
+575.0 cmd poke 5099af 1 1
+575.0 cmd poke 4e05ae 5 2
+575.0 cmd poke 12260121 4 1
+575.0 cmd poke 122601fa 200 1
+575.0 cmd poke 496208 2 1
+575.0 cmd poke 12260235 16 1
+575.0 cmd call 429278 0
+575.0 cmd poke 12260235 7 1
+575.0 cmd poke 496208 255 1
+575.0 cmd poke 122601fa 1 1
+575.0 cmd poke 12260121 7 1
+575.0 cmd poke 5099ae 0 1
+575.0 cmd poke 5099af 0 1
+575.0 cmd poke 4e05ae 0 2
+575.0 cmd poke 4e19b0 0 1
+575.0 cmd poke 12457df0 0 2
+576.0 cmd call 47268b 0
+576.0 cmd call 4741cd 10 0
+576.0 cmd poke 5099a8 656 2
+576.0 cmd poke 5099aa 144 2
+576.0 cmd poke 5099ae 1 1
+576.0 cmd poke 5099af 1 1
+576.0 cmd poke 4e05ae 5 2
+576.0 cmd poke 12260121 4 1
+576.0 cmd poke 122601fa 200 1
+576.0 cmd poke 496208 2 1
+576.0 cmd poke 12260235 1 1
+576.0 cmd call 429278 0
+576.0 cmd poke 12260235 7 1
+576.0 cmd poke 496208 255 1
+576.0 cmd poke 122601fa 1 1
+576.0 cmd poke 12260121 7 1
+576.0 cmd poke 5099ae 0 1
+576.0 cmd poke 5099af 0 1
+576.0 cmd poke 4e05ae 0 2
+576.0 cmd poke 4e19b0 0 1
+576.0 cmd poke 12457df0 0 2
+577.0 cmd call 47268b 0
+577.0 cmd call 4741cd 10 0
+577.0 cmd poke 5099a8 528 2
+577.0 cmd poke 5099aa 144 2
+577.0 cmd poke 5099ae 1 1
+577.0 cmd poke 5099af 1 1
+577.0 cmd poke 4e05ae 5 2
+577.0 cmd poke 12260121 4 1
+577.0 cmd poke 122601fa 200 1
+577.0 cmd poke 496208 2 1
+577.0 cmd call 429278 0
+577.0 cmd poke 496208 255 1
+577.0 cmd poke 122601fa 1 1
+577.0 cmd poke 12260121 7 1
+577.0 cmd poke 5099ae 0 1
+577.0 cmd poke 5099af 0 1
+577.0 cmd poke 4e05ae 0 2
+577.0 cmd poke 4e19b0 0 1
+577.0 cmd poke 12457df0 0 2
+578.0 cmd call 47268b 0
+578.0 cmd call 4741cd 10 0
+578.0 cmd poke 5099a8 528 2
+578.0 cmd poke 5099aa 336 2
+578.0 cmd poke 5099ae 1 1
+578.0 cmd poke 5099af 1 1
+578.0 cmd poke 4e05ae 5 2
+578.0 cmd poke 12260121 4 1
+578.0 cmd poke 122601fa 200 1
+578.0 cmd poke 496208 3 1
+578.0 cmd call 429278 0
+578.0 cmd poke 496208 255 1
+578.0 cmd poke 122601fa 1 1
+578.0 cmd poke 12260121 7 1
+578.0 cmd poke 5099ae 0 1
+578.0 cmd poke 5099af 0 1
+578.0 cmd poke 4e05ae 0 2
+578.0 cmd poke 4e19b0 0 1
+578.0 cmd poke 12457df0 0 2
+579.0 cmd call 47268b 0
+579.0 cmd call 4741cd 10 0
+579.0 cmd poke 5099a8 656 2
+579.0 cmd poke 5099aa 144 2
+579.0 cmd poke 5099ae 1 1
+579.0 cmd poke 5099af 1 1
+579.0 cmd poke 4e05ae 5 2
+579.0 cmd poke 12260121 4 1
+579.0 cmd poke 122601fa 200 1
+579.0 cmd poke 496208 3 1
+579.0 cmd call 429278 0
+579.0 cmd poke 496208 255 1
+579.0 cmd poke 122601fa 1 1
+579.0 cmd poke 12260121 7 1
+579.0 cmd poke 5099ae 0 1
+579.0 cmd poke 5099af 0 1
+579.0 cmd poke 4e05ae 0 2
+579.0 cmd poke 4e19b0 0 1
+579.0 cmd poke 12457df0 0 2
+580.0 cmd call 47268b 0
+580.0 cmd call 4741cd 10 0
+580.0 cmd poke 5099a8 656 2
+580.0 cmd poke 5099aa 144 2
+580.0 cmd poke 5099ae 1 1
+580.0 cmd poke 5099af 1 1
+580.0 cmd poke 4e05ae 5 2
+580.0 cmd poke 12260121 4 1
+580.0 cmd poke 122601fa 200 1
+580.0 cmd poke 496208 3 1
+580.0 cmd poke 12260235 16 1
+580.0 cmd call 429278 0
+580.0 cmd poke 12260235 7 1
+580.0 cmd poke 496208 255 1
+580.0 cmd poke 122601fa 1 1
+580.0 cmd poke 12260121 7 1
+580.0 cmd poke 5099ae 0 1
+580.0 cmd poke 5099af 0 1
+580.0 cmd poke 4e05ae 0 2
+580.0 cmd poke 4e19b0 0 1
+580.0 cmd poke 12457df0 0 2
+581.0 cmd call 47268b 0
+581.0 cmd call 4741cd 10 0
+581.0 cmd poke 5099a8 656 2
+581.0 cmd poke 5099aa 144 2
+581.0 cmd poke 5099ae 1 1
+581.0 cmd poke 5099af 1 1
+581.0 cmd poke 4e05ae 5 2
+581.0 cmd poke 12260121 4 1
+581.0 cmd poke 122601fa 200 1
+581.0 cmd poke 496208 3 1
+581.0 cmd poke 12260235 1 1
+581.0 cmd call 429278 0
+581.0 cmd poke 12260235 7 1
+581.0 cmd poke 496208 255 1
+581.0 cmd poke 122601fa 1 1
+581.0 cmd poke 12260121 7 1
+581.0 cmd poke 5099ae 0 1
+581.0 cmd poke 5099af 0 1
+581.0 cmd poke 4e05ae 0 2
+581.0 cmd poke 4e19b0 0 1
+581.0 cmd poke 12457df0 0 2
+582.0 cmd call 47268b 0
+582.0 cmd call 4741cd 10 0
+582.0 cmd poke 5099a8 528 2
+582.0 cmd poke 5099aa 144 2
+582.0 cmd poke 5099ae 1 1
+582.0 cmd poke 5099af 1 1
+582.0 cmd poke 4e05ae 5 2
+582.0 cmd poke 12260121 4 1
+582.0 cmd poke 122601fa 200 1
+582.0 cmd poke 496208 3 1
+582.0 cmd call 429278 0
+582.0 cmd poke 496208 255 1
+582.0 cmd poke 122601fa 1 1
+582.0 cmd poke 12260121 7 1
+582.0 cmd poke 5099ae 0 1
+582.0 cmd poke 5099af 0 1
+582.0 cmd poke 4e05ae 0 2
+582.0 cmd poke 4e19b0 0 1
+582.0 cmd poke 12457df0 0 2
+583.0 cmd call 47268b 0
+583.0 cmd call 4741cd 10 0
+583.0 cmd poke 5099a8 528 2
+583.0 cmd poke 5099aa 336 2
+583.0 cmd poke 5099ae 1 1
+583.0 cmd poke 5099af 1 1
+583.0 cmd poke 4e05ae 5 2
+583.0 cmd poke 12260121 4 1
+583.0 cmd poke 122601fa 200 1
+583.0 cmd poke 496208 4 1
+583.0 cmd call 429278 0
+583.0 cmd poke 496208 255 1
+583.0 cmd poke 122601fa 1 1
+583.0 cmd poke 12260121 7 1
+583.0 cmd poke 5099ae 0 1
+583.0 cmd poke 5099af 0 1
+583.0 cmd poke 4e05ae 0 2
+583.0 cmd poke 4e19b0 0 1
+583.0 cmd poke 12457df0 0 2
+584.0 cmd call 47268b 0
+584.0 cmd call 4741cd 10 0
+584.0 cmd poke 5099a8 656 2
+584.0 cmd poke 5099aa 144 2
+584.0 cmd poke 5099ae 1 1
+584.0 cmd poke 5099af 1 1
+584.0 cmd poke 4e05ae 5 2
+584.0 cmd poke 12260121 4 1
+584.0 cmd poke 122601fa 200 1
+584.0 cmd poke 496208 4 1
+584.0 cmd call 429278 0
+584.0 cmd poke 496208 255 1
+584.0 cmd poke 122601fa 1 1
+584.0 cmd poke 12260121 7 1
+584.0 cmd poke 5099ae 0 1
+584.0 cmd poke 5099af 0 1
+584.0 cmd poke 4e05ae 0 2
+584.0 cmd poke 4e19b0 0 1
+584.0 cmd poke 12457df0 0 2
+585.0 cmd call 47268b 0
+585.0 cmd call 4741cd 10 0
+585.0 cmd poke 5099a8 656 2
+585.0 cmd poke 5099aa 144 2
+585.0 cmd poke 5099ae 1 1
+585.0 cmd poke 5099af 1 1
+585.0 cmd poke 4e05ae 5 2
+585.0 cmd poke 12260121 4 1
+585.0 cmd poke 122601fa 200 1
+585.0 cmd poke 496208 4 1
+585.0 cmd poke 12260235 16 1
+585.0 cmd call 429278 0
+585.0 cmd poke 12260235 7 1
+585.0 cmd poke 496208 255 1
+585.0 cmd poke 122601fa 1 1
+585.0 cmd poke 12260121 7 1
+585.0 cmd poke 5099ae 0 1
+585.0 cmd poke 5099af 0 1
+585.0 cmd poke 4e05ae 0 2
+585.0 cmd poke 4e19b0 0 1
+585.0 cmd poke 12457df0 0 2
+586.0 cmd call 47268b 0
+586.0 cmd call 4741cd 10 0
+586.0 cmd poke 5099a8 656 2
+586.0 cmd poke 5099aa 144 2
+586.0 cmd poke 5099ae 1 1
+586.0 cmd poke 5099af 1 1
+586.0 cmd poke 4e05ae 5 2
+586.0 cmd poke 12260121 4 1
+586.0 cmd poke 122601fa 200 1
+586.0 cmd poke 496208 4 1
+586.0 cmd poke 12260235 1 1
+586.0 cmd call 429278 0
+586.0 cmd poke 12260235 7 1
+586.0 cmd poke 496208 255 1
+586.0 cmd poke 122601fa 1 1
+586.0 cmd poke 12260121 7 1
+586.0 cmd poke 5099ae 0 1
+586.0 cmd poke 5099af 0 1
+586.0 cmd poke 4e05ae 0 2
+586.0 cmd poke 4e19b0 0 1
+586.0 cmd poke 12457df0 0 2
+587.0 cmd call 47268b 0
+587.0 cmd call 4741cd 10 0
+587.0 cmd poke 5099a8 528 2
+587.0 cmd poke 5099aa 144 2
+587.0 cmd poke 5099ae 1 1
+587.0 cmd poke 5099af 1 1
+587.0 cmd poke 4e05ae 5 2
+587.0 cmd poke 12260121 4 1
+587.0 cmd poke 122601fa 200 1
+587.0 cmd poke 496208 4 1
+587.0 cmd call 429278 0
+587.0 cmd poke 496208 255 1
+587.0 cmd poke 122601fa 1 1
+587.0 cmd poke 12260121 7 1
+587.0 cmd poke 5099ae 0 1
+587.0 cmd poke 5099af 0 1
+587.0 cmd poke 4e05ae 0 2
+587.0 cmd poke 4e19b0 0 1
+587.0 cmd poke 12457df0 0 2
+588.0 cmd call 47268b 0
+588.0 cmd call 4741cd 10 0
+588.0 cmd poke 5099a8 528 2
+588.0 cmd poke 5099aa 336 2
+588.0 cmd poke 5099ae 1 1
+588.0 cmd poke 5099af 1 1
+588.0 cmd poke 4e05ae 5 2
+588.0 cmd poke 12260121 4 1
+588.0 cmd poke 122601fa 200 1
+588.0 cmd poke 496208 5 1
+588.0 cmd call 429278 0
+588.0 cmd poke 496208 255 1
+588.0 cmd poke 122601fa 1 1
+588.0 cmd poke 12260121 7 1
+588.0 cmd poke 5099ae 0 1
+588.0 cmd poke 5099af 0 1
+588.0 cmd poke 4e05ae 0 2
+588.0 cmd poke 4e19b0 0 1
+588.0 cmd poke 12457df0 0 2
+589.0 cmd call 47268b 0
+589.0 cmd call 4741cd 10 0
+589.0 cmd poke 5099a8 656 2
+589.0 cmd poke 5099aa 144 2
+589.0 cmd poke 5099ae 1 1
+589.0 cmd poke 5099af 1 1
+589.0 cmd poke 4e05ae 5 2
+589.0 cmd poke 12260121 4 1
+589.0 cmd poke 122601fa 200 1
+589.0 cmd poke 496208 5 1
+589.0 cmd call 429278 0
+589.0 cmd poke 496208 255 1
+589.0 cmd poke 122601fa 1 1
+589.0 cmd poke 12260121 7 1
+589.0 cmd poke 5099ae 0 1
+589.0 cmd poke 5099af 0 1
+589.0 cmd poke 4e05ae 0 2
+589.0 cmd poke 4e19b0 0 1
+589.0 cmd poke 12457df0 0 2
+590.0 cmd call 47268b 0
+590.0 cmd call 4741cd 10 0
+590.0 cmd poke 5099a8 656 2
+590.0 cmd poke 5099aa 144 2
+590.0 cmd poke 5099ae 1 1
+590.0 cmd poke 5099af 1 1
+590.0 cmd poke 4e05ae 5 2
+590.0 cmd poke 12260121 4 1
+590.0 cmd poke 122601fa 200 1
+590.0 cmd poke 496208 5 1
+590.0 cmd poke 12260235 16 1
+590.0 cmd call 429278 0
+590.0 cmd poke 12260235 7 1
+590.0 cmd poke 496208 255 1
+590.0 cmd poke 122601fa 1 1
+590.0 cmd poke 12260121 7 1
+590.0 cmd poke 5099ae 0 1
+590.0 cmd poke 5099af 0 1
+590.0 cmd poke 4e05ae 0 2
+590.0 cmd poke 4e19b0 0 1
+590.0 cmd poke 12457df0 0 2
+591.0 cmd call 47268b 0
+591.0 cmd call 4741cd 10 0
+591.0 cmd poke 5099a8 656 2
+591.0 cmd poke 5099aa 144 2
+591.0 cmd poke 5099ae 1 1
+591.0 cmd poke 5099af 1 1
+591.0 cmd poke 4e05ae 5 2
+591.0 cmd poke 12260121 4 1
+591.0 cmd poke 122601fa 200 1
+591.0 cmd poke 496208 5 1
+591.0 cmd poke 12260235 1 1
+591.0 cmd call 429278 0
+591.0 cmd poke 12260235 7 1
+591.0 cmd poke 496208 255 1
+591.0 cmd poke 122601fa 1 1
+591.0 cmd poke 12260121 7 1
+591.0 cmd poke 5099ae 0 1
+591.0 cmd poke 5099af 0 1
+591.0 cmd poke 4e05ae 0 2
+591.0 cmd poke 4e19b0 0 1
+591.0 cmd poke 12457df0 0 2
+592.0 cmd call 47268b 0
+592.0 cmd call 4741cd 10 0
+592.0 cmd poke 5099a8 528 2
+592.0 cmd poke 5099aa 144 2
+592.0 cmd poke 5099ae 1 1
+592.0 cmd poke 5099af 1 1
+592.0 cmd poke 4e05ae 5 2
+592.0 cmd poke 12260121 4 1
+592.0 cmd poke 122601fa 200 1
+592.0 cmd poke 496208 5 1
+592.0 cmd call 429278 0
+592.0 cmd poke 496208 255 1
+592.0 cmd poke 122601fa 1 1
+592.0 cmd poke 12260121 7 1
+592.0 cmd poke 5099ae 0 1
+592.0 cmd poke 5099af 0 1
+592.0 cmd poke 4e05ae 0 2
+592.0 cmd poke 4e19b0 0 1
+592.0 cmd poke 12457df0 0 2
+593.0 cmd call 47268b 0
+593.0 cmd call 4741cd 10 0
+593.0 cmd poke 5099a8 528 2
+593.0 cmd poke 5099aa 336 2
+593.0 cmd poke 5099ae 1 1
+593.0 cmd poke 5099af 1 1
+593.0 cmd poke 4e05ae 5 2
+593.0 cmd call 429278 0
+593.0 cmd poke 5099ae 0 1
+593.0 cmd poke 5099af 0 1
+593.0 cmd poke 4e05ae 0 2
+593.0 cmd poke 4e19b0 0 1
+593.0 cmd poke 12457df0 0 2
+594.0 cmd call 47268b 0
+594.0 cmd poke 5099a8 528 2
+594.0 cmd poke 5099aa 336 2
+594.0 cmd poke 5099ae 1 1
+594.0 cmd poke 5099af 1 1
+594.0 cmd poke 4e05ae 5 2
+594.0 cmd call 429278 0
+594.0 cmd poke 5099ae 0 1
+594.0 cmd poke 5099af 0 1
+594.0 cmd poke 4e05ae 0 2
+594.0 cmd poke 4e19b0 0 1
+594.0 cmd poke 12457df0 0 2
+595.0 cmd call 47268b 0
+595.0 cmd call 4741cd 10 0
+595.0 cmd poke 5099a8 528 2
+595.0 cmd poke 5099aa 336 2
+595.0 cmd poke 5099ae 1 1
+595.0 cmd poke 5099af 1 1
+595.0 cmd poke 4e05ae 10 2
+595.0 cmd poke 12260121 14 1
+595.0 cmd poke 122601fa 50 1
+595.0 cmd call 429278 0
+595.0 cmd poke 122601fa 1 1
+595.0 cmd poke 12260121 7 1
+595.0 cmd poke 5099ae 0 1
+595.0 cmd poke 5099af 0 1
+595.0 cmd poke 4e05ae 0 2
+595.0 cmd poke 4e19b0 0 1
+595.0 cmd poke 12457df0 0 2
+596.0 cmd call 47268b 0
+596.0 cmd call 4741cd 10 0
+596.0 cmd poke 5099a8 528 2
+596.0 cmd poke 5099aa 336 2
+596.0 cmd poke 5099ae 1 1
+596.0 cmd poke 5099af 1 1
+596.0 cmd poke 4e05ae 10 2
+596.0 cmd poke 12260121 14 1
+596.0 cmd poke 122601fa 50 1
+596.0 cmd poke 122601f8 10 2
+596.0 cmd call 429278 0
+596.0 cmd poke 122601f8 0 2
+596.0 cmd poke 122601fa 1 1
+596.0 cmd poke 12260121 7 1
+596.0 cmd poke 5099ae 0 1
+596.0 cmd poke 5099af 0 1
+596.0 cmd poke 4e05ae 0 2
+596.0 cmd poke 4e19b0 0 1
+596.0 cmd poke 12457df0 0 2
+597.0 cmd call 47268b 0
+597.0 cmd call 4741cd 10 0
+597.0 cmd poke 5099a8 528 2
+597.0 cmd poke 5099aa 336 2
+597.0 cmd poke 5099ae 1 1
+597.0 cmd poke 5099af 1 1
+597.0 cmd poke 4e05ae 10 2
+597.0 cmd call 429278 0
+597.0 cmd poke 5099ae 0 1
+597.0 cmd poke 5099af 0 1
+597.0 cmd poke 4e05ae 0 2
+597.0 cmd poke 4e19b0 0 1
+597.0 cmd poke 12457df0 0 2
+598.0 cmd call 47268b 0
+598.0 cmd call 4741cd 10 0
+598.0 cmd poke 5099a8 336 2
+598.0 cmd poke 5099aa 208 2
+598.0 cmd poke 5099ae 1 1
+598.0 cmd poke 5099af 1 1
+598.0 cmd poke 4e05ae 11 2
+598.0 cmd poke 12260121 8 1
+598.0 cmd poke 49a0d0 3 1
+598.0 cmd poke 496209 1 1
+598.0 cmd call 429278 0
+598.0 cmd poke 496209 255 1
+598.0 cmd poke 49a0d0 2 1
+598.0 cmd poke 12260121 7 1
+598.0 cmd poke 5099ae 0 1
+598.0 cmd poke 5099af 0 1
+598.0 cmd poke 4e05ae 0 2
+598.0 cmd poke 4e19b0 0 1
+598.0 cmd poke 12457df0 0 2
+599.0 cmd call 47268b 0
+599.0 cmd call 4741cd 10 0
+599.0 cmd poke 5099a8 336 2
+599.0 cmd poke 5099aa 208 2
+599.0 cmd poke 5099ae 1 1
+599.0 cmd poke 5099af 1 1
+599.0 cmd poke 4e05ae 11 2
+599.0 cmd poke 12260121 8 1
+599.0 cmd poke 49a0d0 3 1
+599.0 cmd poke 496209 3 1
+599.0 cmd call 429278 0
+599.0 cmd poke 496209 255 1
+599.0 cmd poke 49a0d0 2 1
+599.0 cmd poke 12260121 7 1
+599.0 cmd poke 5099ae 0 1
+599.0 cmd poke 5099af 0 1
+599.0 cmd poke 4e05ae 0 2
+599.0 cmd poke 4e19b0 0 1
+599.0 cmd poke 12457df0 0 2
+600.0 cmd call 47268b 0
+600.0 cmd call 4741cd 10 0
+600.0 cmd poke 5099a8 336 2
+600.0 cmd poke 5099aa 208 2
+600.0 cmd poke 5099ae 1 1
+600.0 cmd poke 5099af 1 1
+600.0 cmd poke 4e05ae 11 2
+600.0 cmd poke 12260121 8 1
+600.0 cmd poke 49a0d0 7 1
+600.0 cmd poke 496209 3 1
+600.0 cmd call 429278 0
+600.0 cmd poke 496209 255 1
+600.0 cmd poke 49a0d0 2 1
+600.0 cmd poke 12260121 7 1
+600.0 cmd poke 5099ae 0 1
+600.0 cmd poke 5099af 0 1
+600.0 cmd poke 4e05ae 0 2
+600.0 cmd poke 4e19b0 0 1
+600.0 cmd poke 12457df0 0 2
+601.0 cmd call 47268b 0
+601.0 cmd call 4741cd 10 0
+601.0 cmd poke 5099a8 336 2
+601.0 cmd poke 5099aa 208 2
+601.0 cmd poke 5099ae 1 1
+601.0 cmd poke 5099af 1 1
+601.0 cmd poke 4e05ae 11 2
+601.0 cmd poke 12260121 8 1
+601.0 cmd poke 49a0d0 7 1
+601.0 cmd poke 496209 1 1
+601.0 cmd call 429278 0
+601.0 cmd poke 496209 255 1
+601.0 cmd poke 49a0d0 2 1
+601.0 cmd poke 12260121 7 1
+601.0 cmd poke 5099ae 0 1
+601.0 cmd poke 5099af 0 1
+601.0 cmd poke 4e05ae 0 2
+601.0 cmd poke 4e19b0 0 1
+601.0 cmd poke 12457df0 0 2
+602.0 cmd call 47268b 0
+602.0 cmd call 4741cd 10 0
+602.0 cmd poke 5099a8 336 2
+602.0 cmd poke 5099aa 208 2
+602.0 cmd poke 5099ae 1 1
+602.0 cmd poke 5099af 1 1
+602.0 cmd poke 4e05ae 11 2
+602.0 cmd poke 12260121 8 1
+602.0 cmd poke 49a0d0 2 1
+602.0 cmd poke 496209 1 1
+602.0 cmd call 429278 0
+602.0 cmd poke 496209 255 1
+602.0 cmd poke 49a0d0 2 1
+602.0 cmd poke 12260121 7 1
+602.0 cmd poke 5099ae 0 1
+602.0 cmd poke 5099af 0 1
+602.0 cmd poke 4e05ae 0 2
+602.0 cmd poke 4e19b0 0 1
+602.0 cmd poke 12457df0 0 2
+603.0 cmd call 47268b 0
+603.0 cmd call 4741cd 10 0
+603.0 cmd poke 5099a8 528 2
+603.0 cmd poke 5099aa 336 2
+603.0 cmd poke 5099ae 1 1
+603.0 cmd poke 5099af 1 1
+603.0 cmd poke 4e05ae 11 2
+603.0 cmd call 429278 0
+603.0 cmd poke 5099ae 0 1
+603.0 cmd poke 5099af 0 1
+603.0 cmd poke 4e05ae 0 2
+603.0 cmd poke 4e19b0 0 1
+603.0 cmd poke 12457df0 0 2
+604.0 cmd call 47268b 0
+604.0 cmd poke 5099a8 528 2
+604.0 cmd poke 5099aa 336 2
+604.0 cmd poke 5099ae 1 1
+604.0 cmd poke 5099af 1 1
+604.0 cmd poke 4e05ae 11 2
+604.0 cmd call 429278 0
+604.0 cmd poke 5099ae 0 1
+604.0 cmd poke 5099af 0 1
+604.0 cmd poke 4e05ae 0 2
+604.0 cmd poke 4e19b0 0 1
+604.0 cmd poke 12457df0 0 2
+605.0 cmd call 47268b 0
+605.0 cmd poke 5099a8 0 2
+605.0 cmd poke 5099aa 300 2
+605.0 cmd call 429278 0
+605.0 cmd poke 12457df0 0 2
+606.0 cmd call 47268b 0
+606.0 cmd poke 5099a8 0 2
+606.0 cmd poke 5099aa 300 2
+606.0 cmd poke 5099ae 1 1
+606.0 cmd call 429278 0
+606.0 cmd poke 5099ae 0 1
+606.0 cmd poke 4e19b0 0 1
+606.0 cmd poke 12457df0 0 2
+607.0 cmd call 47268b 0
+607.0 cmd call 4741cd 10 0
+607.0 cmd poke 5099a8 60 2
+607.0 cmd poke 5099aa 60 2
+607.0 cmd poke 5099ae 1 1
+607.0 cmd poke 5099af 1 1
+607.0 cmd call 429278 0
+607.0 cmd poke 5099ae 0 1
+607.0 cmd poke 5099af 0 1
+607.0 cmd poke 4e19b0 0 1
+607.0 cmd poke 12457df0 0 2
+608.0 cmd call 47268b 0
+608.0 cmd poke 5099a8 60 2
+608.0 cmd poke 5099aa 60 2
+608.0 cmd poke 5099ae 1 1
+608.0 cmd call 429278 0
+608.0 cmd poke 5099ae 0 1
+608.0 cmd poke 4e19b0 0 1
+608.0 cmd poke 12457df0 0 2
+609.0 cmd call 47268b 0
+609.0 cmd poke 5099a8 60 2
+609.0 cmd poke 5099aa 60 2
+609.0 cmd poke 4e05a8 1 1
+609.0 cmd call 429278 0
+609.0 cmd poke 4e05a8 0 1
+609.0 cmd poke 12457df0 0 2
+610.0 cmd call 47268b 0
+610.0 cmd poke 5099a8 60 2
+610.0 cmd poke 5099aa 60 2
+610.0 cmd poke 5099b1 1 1
+610.0 cmd poke 4e05a8 1 1
+610.0 cmd call 429278 0
+610.0 cmd poke 4e05a8 0 1
+610.0 cmd poke 5099b1 0 1
+610.0 cmd poke 12457df0 0 2
+611.0 cmd call 47268b 0
+611.0 cmd poke 5099a8 528 2
+611.0 cmd poke 5099aa 336 2
+611.0 cmd poke 5099b1 1 1
+611.0 cmd poke 4e062c 8 2
+611.0 cmd call 429278 0
+611.0 cmd poke 4e062c 0 2
+611.0 cmd poke 5099b1 0 1
+611.0 cmd poke 12457df0 0 2
+612.0 cmd call 47268b 0
+612.0 cmd poke 5099a8 60 2
+612.0 cmd poke 5099aa 60 2
+612.0 cmd poke 5099b1 1 1
+612.0 cmd call 429278 0
+612.0 cmd poke 5099b1 0 1
+612.0 cmd poke 12457df0 0 2
+613.0 cmd call 47268b 0
+613.0 cmd poke 5099a8 64 2
+613.0 cmd poke 5099aa 64 2
+613.0 cmd poke 5099b1 1 1
+613.0 cmd call 429278 0
+613.0 cmd poke 5099b1 0 1
+613.0 cmd poke 12457df0 0 2
+614.0 cmd call 47268b 0
+614.0 cmd poke 5099a8 300 2
+614.0 cmd poke 5099aa 300 2
+614.0 cmd call 429278 0
+614.0 cmd poke 12457df0 0 2
+615.0 cmd call 47268b 0
+615.0 cmd poke 5099a8 300 2
+615.0 cmd poke 5099aa 300 2
+615.0 cmd poke 5099b1 1 1
+615.0 cmd poke 50a9b4 26 2
+615.0 cmd poke 509b5c 800 4
+615.0 cmd poke 509b60 600 4
+615.0 cmd poke 4e05aa 1 1
+615.0 cmd call 429278 0
+615.0 cmd poke 4e05aa 0 1
+615.0 cmd poke 509b60 1 4
+615.0 cmd poke 509b5c 1 4
+615.0 cmd poke 50a9b4 1 2
+615.0 cmd poke 5099b1 0 1
+615.0 cmd poke 12457df0 0 2
+616.0 cmd call 47268b 0
+616.0 cmd poke 5099a8 300 2
+616.0 cmd poke 5099aa 300 2
+616.0 cmd poke 5099b1 1 1
+616.0 cmd poke 50a9b4 26 2
+616.0 cmd poke 509b5c 800 4
+616.0 cmd poke 509b60 600 4
+616.0 cmd poke 4e05aa 1 1
+616.0 cmd call 429278 0
+616.0 cmd poke 4e05aa 0 1
+616.0 cmd poke 509b60 1 4
+616.0 cmd poke 509b5c 1 4
+616.0 cmd poke 50a9b4 1 2
+616.0 cmd poke 5099b1 0 1
+616.0 cmd poke 12457df0 0 2
+617.0 cmd call 47268b 0
+617.0 cmd poke 5099a8 300 2
+617.0 cmd poke 5099aa 300 2
+617.0 cmd poke 50a9b4 26 2
+617.0 cmd poke 509b5c 800 4
+617.0 cmd poke 509b60 600 4
+617.0 cmd poke 4e05aa 1 1
+617.0 cmd call 429278 0
+617.0 cmd poke 4e05aa 0 1
+617.0 cmd poke 509b60 1 4
+617.0 cmd poke 509b5c 1 4
+617.0 cmd poke 50a9b4 1 2
+617.0 cmd poke 12457df0 0 2
+618.0 cmd call 47268b 0
+618.0 cmd poke 5099a8 300 2
+618.0 cmd poke 5099aa 300 2
+618.0 cmd poke 5099ae 1 1
+618.0 cmd poke 5099af 1 1
+618.0 cmd poke 50a9b4 28 2
+618.0 cmd poke 509b7c 800 4
+618.0 cmd poke 509b80 600 4
+618.0 cmd call 429278 0
+618.0 cmd poke 509b80 1 4
+618.0 cmd poke 509b7c 1 4
+618.0 cmd poke 50a9b4 1 2
+618.0 cmd poke 5099ae 0 1
+618.0 cmd poke 5099af 0 1
+618.0 cmd poke 4e19b0 0 1
+618.0 cmd poke 12457df0 0 2
+619.0 cmd call 47268b 0
+619.0 cmd poke 5099a8 300 2
+619.0 cmd poke 5099aa 300 2
+619.0 cmd poke 5099ae 1 1
+619.0 cmd poke 50a9b4 31 2
+619.0 cmd poke 509bac 800 4
+619.0 cmd poke 509bb0 600 4
+619.0 cmd call 429278 0
+619.0 cmd poke 509bb0 1 4
+619.0 cmd poke 509bac 1 4
+619.0 cmd poke 50a9b4 1 2
+619.0 cmd poke 5099ae 0 1
+619.0 cmd poke 4e19b0 0 1
+619.0 cmd poke 12457df0 0 2
+620.0 cmd call 47268b 0
+620.0 cmd poke 5099a8 300 2
+620.0 cmd poke 5099aa 300 2
+620.0 cmd poke 5099ae 1 1
+620.0 cmd poke 5099af 1 1
+620.0 cmd poke 50a9b4 9 2
+620.0 cmd poke 509a4c 800 4
+620.0 cmd poke 509a50 600 4
+620.0 cmd call 429278 0
+620.0 cmd poke 509a50 1 4
+620.0 cmd poke 509a4c 1 4
+620.0 cmd poke 50a9b4 1 2
+620.0 cmd poke 5099ae 0 1
+620.0 cmd poke 5099af 0 1
+620.0 cmd poke 4e19b0 0 1
+620.0 cmd poke 12457df0 0 2
+621.0 cmd call 47268b 0
+621.0 cmd poke 5099a8 300 2
+621.0 cmd poke 5099aa 300 2
+621.0 cmd poke 5099ae 1 1
+621.0 cmd poke 5099af 1 1
+621.0 cmd poke 50a9b4 12 2
+621.0 cmd poke 509a7c 800 4
+621.0 cmd poke 509a80 600 4
+621.0 cmd call 429278 0
+621.0 cmd poke 509a80 1 4
+621.0 cmd poke 509a7c 1 4
+621.0 cmd poke 50a9b4 1 2
+621.0 cmd poke 5099ae 0 1
+621.0 cmd poke 5099af 0 1
+621.0 cmd poke 4e19b0 0 1
+621.0 cmd poke 12457df0 0 2
+622.0 cmd call 47268b 0
+622.0 cmd poke 5099a8 300 2
+622.0 cmd poke 5099aa 300 2
+622.0 cmd poke 5099ae 1 1
+622.0 cmd poke 5099af 1 1
+622.0 cmd poke 50a9b4 32 2
+622.0 cmd poke 509bbc 800 4
+622.0 cmd poke 509bc0 600 4
+622.0 cmd poke 50a9b6 32 2
+622.0 cmd call 429278 0
+622.0 cmd poke 50a9b6 31 2
+622.0 cmd poke 509bc0 1 4
+622.0 cmd poke 509bbc 1 4
+622.0 cmd poke 50a9b4 1 2
+622.0 cmd poke 5099ae 0 1
+622.0 cmd poke 5099af 0 1
+622.0 cmd poke 4e19b0 0 1
+622.0 cmd poke 12457df0 0 2
+623.0 cmd call 47268b 0
+623.0 cmd poke 5099a8 300 2
+623.0 cmd poke 5099aa 300 2
+623.0 cmd poke 5099ae 1 1
+623.0 cmd poke 5099af 1 1
+623.0 cmd poke 50a9b4 29 2
+623.0 cmd call 429278 0
+623.0 cmd poke 50a9b4 1 2
+623.0 cmd poke 5099ae 0 1
+623.0 cmd poke 5099af 0 1
+623.0 cmd poke 4e19b0 0 1
+623.0 cmd poke 12457df0 0 2
+624.0 cmd call 47268b 0
+624.0 cmd poke 5099a8 300 2
+624.0 cmd poke 5099aa 300 2
+624.0 cmd poke 5099ae 1 1
+624.0 cmd poke 5099af 1 1
+624.0 cmd poke 50a9b4 27 2
+624.0 cmd poke 509b6c 800 4
+624.0 cmd poke 509b70 600 4
+624.0 cmd call 429278 0
+624.0 cmd poke 509b70 1 4
+624.0 cmd poke 509b6c 1 4
+624.0 cmd poke 50a9b4 1 2
+624.0 cmd poke 5099ae 0 1
+624.0 cmd poke 5099af 0 1
+624.0 cmd poke 4e19b0 0 1
+624.0 cmd poke 12457df0 0 2
+625.0 cmd call 47268b 0
+625.0 cmd poke 5099a8 15 2
+625.0 cmd poke 5099aa 570 2
+625.0 cmd poke 495be0 0 2
+625.0 cmd call 429278 0
+625.0 cmd poke 495be0 65535 2
+625.0 cmd poke 12457df0 0 2
+626.0 cmd call 47268b 0
+626.0 cmd poke 5099a8 15 2
+626.0 cmd poke 5099aa 570 2
+626.0 cmd poke 5099ae 1 1
+626.0 cmd poke 5099af 1 1
+626.0 cmd poke 495be0 0 2
+626.0 cmd call 429278 0
+626.0 cmd poke 495be0 65535 2
+626.0 cmd poke 5099ae 0 1
+626.0 cmd poke 5099af 0 1
+626.0 cmd poke 4e19b0 0 1
+626.0 cmd poke 12457df0 0 2
+627.0 cmd call 47268b 0
+627.0 cmd poke 5099a8 280 2
+627.0 cmd poke 5099aa 570 2
+627.0 cmd poke 495be0 0 2
+627.0 cmd call 429278 0
+627.0 cmd poke 495be0 65535 2
+627.0 cmd poke 12457df0 0 2
+628.0 cmd call 47268b 0
+628.0 cmd poke 5099a8 280 2
+628.0 cmd poke 5099aa 570 2
+628.0 cmd poke 5099ae 1 1
+628.0 cmd poke 5099af 1 1
+628.0 cmd poke 495be0 0 2
+628.0 cmd call 429278 0
+628.0 cmd poke 495be0 65535 2
+628.0 cmd poke 5099ae 0 1
+628.0 cmd poke 5099af 0 1
+628.0 cmd poke 4e19b0 0 1
+628.0 cmd poke 12457df0 0 2
+629.0 cmd call 47268b 0
+629.0 cmd poke 5099a8 400 2
+629.0 cmd poke 5099aa 570 2
+629.0 cmd poke 495be0 0 2
+629.0 cmd call 429278 0
+629.0 cmd poke 495be0 65535 2
+629.0 cmd poke 12457df0 0 2
+630.0 cmd call 47268b 0
+630.0 cmd poke 5099a8 400 2
+630.0 cmd poke 5099aa 570 2
+630.0 cmd poke 5099ae 1 1
+630.0 cmd poke 5099af 1 1
+630.0 cmd poke 495be0 0 2
+630.0 cmd call 429278 0
+630.0 cmd poke 495be0 65535 2
+630.0 cmd poke 5099ae 0 1
+630.0 cmd poke 5099af 0 1
+630.0 cmd poke 4e19b0 0 1
+630.0 cmd poke 12457df0 0 2
+631.0 cmd call 47268b 0
+631.0 cmd poke 5099a8 120 2
+631.0 cmd poke 5099aa 570 2
+631.0 cmd poke 495be0 0 2
+631.0 cmd call 429278 0
+631.0 cmd poke 495be0 65535 2
+631.0 cmd poke 12457df0 0 2
+632.0 cmd call 47268b 0
+632.0 cmd poke 5099a8 120 2
+632.0 cmd poke 5099aa 570 2
+632.0 cmd poke 5099ae 1 1
+632.0 cmd poke 5099af 1 1
+632.0 cmd poke 495be0 0 2
+632.0 cmd call 429278 0
+632.0 cmd poke 495be0 65535 2
+632.0 cmd poke 5099ae 0 1
+632.0 cmd poke 5099af 0 1
+632.0 cmd poke 4e19b0 0 1
+632.0 cmd poke 12457df0 0 2
+633.0 cmd call 47268b 0
+633.0 cmd poke 5099a8 60 2
+633.0 cmd poke 5099aa 570 2
+633.0 cmd poke 495be0 0 2
+633.0 cmd poke 4e2eaa 500 2
+633.0 cmd poke 4e2eb2 500 2
+633.0 cmd poke 4e2eba 500 2
+633.0 cmd poke 4dd7fa 2 1
+633.0 cmd poke 4dd7be 1 2
+633.0 cmd call 429278 0
+633.0 cmd poke 4dd7be 5 2
+633.0 cmd poke 4dd7fa 6 1
+633.0 cmd poke 4e2eba 30 2
+633.0 cmd poke 4e2eb2 30 2
+633.0 cmd poke 4e2eaa 0 2
+633.0 cmd poke 495be0 65535 2
+633.0 cmd poke 12457df0 0 2
+634.0 cmd call 47268b 0
+634.0 cmd poke 5099a8 60 2
+634.0 cmd poke 5099aa 570 2
+634.0 cmd poke 5099ae 1 1
+634.0 cmd poke 5099af 1 1
+634.0 cmd poke 495be0 0 2
+634.0 cmd poke 4e2eaa 500 2
+634.0 cmd poke 4e2eb2 500 2
+634.0 cmd poke 4e2eba 500 2
+634.0 cmd poke 4dd7fa 2 1
+634.0 cmd poke 4dd7be 1 2
+634.0 cmd call 429278 0
+634.0 cmd poke 4dd7be 5 2
+634.0 cmd poke 4dd7fa 6 1
+634.0 cmd poke 4e2eba 30 2
+634.0 cmd poke 4e2eb2 30 2
+634.0 cmd poke 4e2eaa 0 2
+634.0 cmd poke 495be0 65535 2
+634.0 cmd poke 5099ae 0 1
+634.0 cmd poke 5099af 0 1
+634.0 cmd poke 4e19b0 0 1
+634.0 cmd poke 12457df0 0 2
+635.0 cmd call 47268b 0
+635.0 cmd poke 5099a8 60 2
+635.0 cmd poke 5099aa 570 2
+635.0 cmd poke 5099ae 1 1
+635.0 cmd poke 5099af 1 1
+635.0 cmd poke 495be0 0 2
+635.0 cmd poke 4dd7fa 2 1
+635.0 cmd poke 4dd7be 1 2
+635.0 cmd call 429278 0
+635.0 cmd poke 4dd7be 5 2
+635.0 cmd poke 4dd7fa 6 1
+635.0 cmd poke 495be0 65535 2
+635.0 cmd poke 5099ae 0 1
+635.0 cmd poke 5099af 0 1
+635.0 cmd poke 4e19b0 0 1
+635.0 cmd poke 12457df0 0 2
+636.0 cmd call 47268b 0
+636.0 cmd poke 5099a8 60 2
+636.0 cmd poke 5099aa 570 2
+636.0 cmd poke 495be0 0 2
+636.0 cmd poke 4e2eaa 500 2
+636.0 cmd poke 4e2eb2 500 2
+636.0 cmd poke 4e2eba 500 2
+636.0 cmd poke 4dd7fa 3 1
+636.0 cmd poke 4dd7be 3 2
+636.0 cmd call 429278 0
+636.0 cmd poke 4dd7be 5 2
+636.0 cmd poke 4dd7fa 6 1
+636.0 cmd poke 4e2eba 30 2
+636.0 cmd poke 4e2eb2 30 2
+636.0 cmd poke 4e2eaa 0 2
+636.0 cmd poke 495be0 65535 2
+636.0 cmd poke 12457df0 0 2
+637.0 cmd call 47268b 0
+637.0 cmd poke 5099a8 60 2
+637.0 cmd poke 5099aa 570 2
+637.0 cmd poke 5099ae 1 1
+637.0 cmd poke 5099af 1 1
+637.0 cmd poke 495be0 0 2
+637.0 cmd poke 4e2eaa 500 2
+637.0 cmd poke 4e2eb2 500 2
+637.0 cmd poke 4e2eba 500 2
+637.0 cmd poke 4dd7fa 3 1
+637.0 cmd poke 4dd7be 3 2
+637.0 cmd call 429278 0
+637.0 cmd poke 4dd7be 5 2
+637.0 cmd poke 4dd7fa 6 1
+637.0 cmd poke 4e2eba 30 2
+637.0 cmd poke 4e2eb2 30 2
+637.0 cmd poke 4e2eaa 0 2
+637.0 cmd poke 495be0 65535 2
+637.0 cmd poke 5099ae 0 1
+637.0 cmd poke 5099af 0 1
+637.0 cmd poke 4e19b0 0 1
+637.0 cmd poke 12457df0 0 2
+638.0 cmd call 47268b 0
+638.0 cmd poke 5099a8 60 2
+638.0 cmd poke 5099aa 570 2
+638.0 cmd poke 5099ae 1 1
+638.0 cmd poke 5099af 1 1
+638.0 cmd poke 495be0 0 2
+638.0 cmd poke 4dd7fa 3 1
+638.0 cmd poke 4dd7be 3 2
+638.0 cmd call 429278 0
+638.0 cmd poke 4dd7be 5 2
+638.0 cmd poke 4dd7fa 6 1
+638.0 cmd poke 495be0 65535 2
+638.0 cmd poke 5099ae 0 1
+638.0 cmd poke 5099af 0 1
+638.0 cmd poke 4e19b0 0 1
+638.0 cmd poke 12457df0 0 2
+639.0 cmd call 47268b 0
+639.0 cmd poke 5099a8 60 2
+639.0 cmd poke 5099aa 570 2
+639.0 cmd poke 495be0 0 2
+639.0 cmd poke 4e2eaa 500 2
+639.0 cmd poke 4e2eb2 500 2
+639.0 cmd poke 4e2eba 500 2
+639.0 cmd poke 4dd7fa 3 1
+639.0 cmd poke 4dd7be 20 2
+639.0 cmd call 429278 0
+639.0 cmd poke 4dd7be 5 2
+639.0 cmd poke 4dd7fa 6 1
+639.0 cmd poke 4e2eba 30 2
+639.0 cmd poke 4e2eb2 30 2
+639.0 cmd poke 4e2eaa 0 2
+639.0 cmd poke 495be0 65535 2
+639.0 cmd poke 12457df0 0 2
+640.0 cmd call 47268b 0
+640.0 cmd poke 5099a8 60 2
+640.0 cmd poke 5099aa 570 2
+640.0 cmd poke 5099ae 1 1
+640.0 cmd poke 5099af 1 1
+640.0 cmd poke 495be0 0 2
+640.0 cmd poke 4e2eaa 500 2
+640.0 cmd poke 4e2eb2 500 2
+640.0 cmd poke 4e2eba 500 2
+640.0 cmd poke 4dd7fa 3 1
+640.0 cmd poke 4dd7be 20 2
+640.0 cmd call 429278 0
+640.0 cmd poke 4dd7be 5 2
+640.0 cmd poke 4dd7fa 6 1
+640.0 cmd poke 4e2eba 30 2
+640.0 cmd poke 4e2eb2 30 2
+640.0 cmd poke 4e2eaa 0 2
+640.0 cmd poke 495be0 65535 2
+640.0 cmd poke 5099ae 0 1
+640.0 cmd poke 5099af 0 1
+640.0 cmd poke 4e19b0 0 1
+640.0 cmd poke 12457df0 0 2
+641.0 cmd call 47268b 0
+641.0 cmd poke 5099a8 60 2
+641.0 cmd poke 5099aa 570 2
+641.0 cmd poke 5099ae 1 1
+641.0 cmd poke 5099af 1 1
+641.0 cmd poke 495be0 0 2
+641.0 cmd poke 4dd7fa 3 1
+641.0 cmd poke 4dd7be 20 2
+641.0 cmd call 429278 0
+641.0 cmd poke 4dd7be 5 2
+641.0 cmd poke 4dd7fa 6 1
+641.0 cmd poke 495be0 65535 2
+641.0 cmd poke 5099ae 0 1
+641.0 cmd poke 5099af 0 1
+641.0 cmd poke 4e19b0 0 1
+641.0 cmd poke 12457df0 0 2
+642.0 cmd call 47268b 0
+642.0 cmd poke 5099a8 60 2
+642.0 cmd poke 5099aa 570 2
+642.0 cmd poke 495be0 0 2
+642.0 cmd poke 4e2eaa 500 2
+642.0 cmd poke 4e2eb2 500 2
+642.0 cmd poke 4e2eba 500 2
+642.0 cmd poke 4dd7fa 4 1
+642.0 cmd poke 4dd7be 1 2
+642.0 cmd call 429278 0
+642.0 cmd poke 4dd7be 5 2
+642.0 cmd poke 4dd7fa 6 1
+642.0 cmd poke 4e2eba 30 2
+642.0 cmd poke 4e2eb2 30 2
+642.0 cmd poke 4e2eaa 0 2
+642.0 cmd poke 495be0 65535 2
+642.0 cmd poke 12457df0 0 2
+643.0 cmd call 47268b 0
+643.0 cmd poke 5099a8 60 2
+643.0 cmd poke 5099aa 570 2
+643.0 cmd poke 5099ae 1 1
+643.0 cmd poke 5099af 1 1
+643.0 cmd poke 495be0 0 2
+643.0 cmd poke 4e2eaa 500 2
+643.0 cmd poke 4e2eb2 500 2
+643.0 cmd poke 4e2eba 500 2
+643.0 cmd poke 4dd7fa 4 1
+643.0 cmd poke 4dd7be 1 2
+643.0 cmd call 429278 0
+643.0 cmd poke 4dd7be 5 2
+643.0 cmd poke 4dd7fa 6 1
+643.0 cmd poke 4e2eba 30 2
+643.0 cmd poke 4e2eb2 30 2
+643.0 cmd poke 4e2eaa 0 2
+643.0 cmd poke 495be0 65535 2
+643.0 cmd poke 5099ae 0 1
+643.0 cmd poke 5099af 0 1
+643.0 cmd poke 4e19b0 0 1
+643.0 cmd poke 12457df0 0 2
+644.0 cmd call 47268b 0
+644.0 cmd poke 5099a8 60 2
+644.0 cmd poke 5099aa 570 2
+644.0 cmd poke 5099ae 1 1
+644.0 cmd poke 5099af 1 1
+644.0 cmd poke 495be0 0 2
+644.0 cmd poke 4dd7fa 4 1
+644.0 cmd poke 4dd7be 1 2
+644.0 cmd call 429278 0
+644.0 cmd poke 4dd7be 5 2
+644.0 cmd poke 4dd7fa 6 1
+644.0 cmd poke 495be0 65535 2
+644.0 cmd poke 5099ae 0 1
+644.0 cmd poke 5099af 0 1
+644.0 cmd poke 4e19b0 0 1
+644.0 cmd poke 12457df0 0 2
+645.0 cmd call 47268b 0
+645.0 cmd poke 5099a8 60 2
+645.0 cmd poke 5099aa 570 2
+645.0 cmd poke 495be0 0 2
+645.0 cmd poke 4e2eaa 500 2
+645.0 cmd poke 4e2eb2 500 2
+645.0 cmd poke 4e2eba 500 2
+645.0 cmd poke 4dd7fa 5 1
+645.0 cmd poke 4dd7be 0 2
+645.0 cmd call 429278 0
+645.0 cmd poke 4dd7be 5 2
+645.0 cmd poke 4dd7fa 6 1
+645.0 cmd poke 4e2eba 30 2
+645.0 cmd poke 4e2eb2 30 2
+645.0 cmd poke 4e2eaa 0 2
+645.0 cmd poke 495be0 65535 2
+645.0 cmd poke 12457df0 0 2
+646.0 cmd call 47268b 0
+646.0 cmd poke 5099a8 60 2
+646.0 cmd poke 5099aa 570 2
+646.0 cmd poke 5099ae 1 1
+646.0 cmd poke 5099af 1 1
+646.0 cmd poke 495be0 0 2
+646.0 cmd poke 4e2eaa 500 2
+646.0 cmd poke 4e2eb2 500 2
+646.0 cmd poke 4e2eba 500 2
+646.0 cmd poke 4dd7fa 5 1
+646.0 cmd poke 4dd7be 0 2
+646.0 cmd call 429278 0
+646.0 cmd poke 4dd7be 5 2
+646.0 cmd poke 4dd7fa 6 1
+646.0 cmd poke 4e2eba 30 2
+646.0 cmd poke 4e2eb2 30 2
+646.0 cmd poke 4e2eaa 0 2
+646.0 cmd poke 495be0 65535 2
+646.0 cmd poke 5099ae 0 1
+646.0 cmd poke 5099af 0 1
+646.0 cmd poke 4e19b0 0 1
+646.0 cmd poke 12457df0 0 2
+647.0 cmd call 47268b 0
+647.0 cmd poke 5099a8 60 2
+647.0 cmd poke 5099aa 570 2
+647.0 cmd poke 5099ae 1 1
+647.0 cmd poke 5099af 1 1
+647.0 cmd poke 495be0 0 2
+647.0 cmd poke 4dd7fa 5 1
+647.0 cmd poke 4dd7be 0 2
+647.0 cmd call 429278 0
+647.0 cmd poke 4dd7be 5 2
+647.0 cmd poke 4dd7fa 6 1
+647.0 cmd poke 495be0 65535 2
+647.0 cmd poke 5099ae 0 1
+647.0 cmd poke 5099af 0 1
+647.0 cmd poke 4e19b0 0 1
+647.0 cmd poke 12457df0 0 2
+648.0 cmd call 47268b 0
+648.0 cmd poke 5099a8 60 2
+648.0 cmd poke 5099aa 570 2
+648.0 cmd poke 495be0 0 2
+648.0 cmd poke 4e2eaa 500 2
+648.0 cmd poke 4e2eb2 500 2
+648.0 cmd poke 4e2eba 500 2
+648.0 cmd poke 4dd7fa 6 1
+648.0 cmd poke 4dd7be 5 2
+648.0 cmd call 429278 0
+648.0 cmd poke 4dd7be 5 2
+648.0 cmd poke 4dd7fa 6 1
+648.0 cmd poke 4e2eba 30 2
+648.0 cmd poke 4e2eb2 30 2
+648.0 cmd poke 4e2eaa 0 2
+648.0 cmd poke 495be0 65535 2
+648.0 cmd poke 12457df0 0 2
+649.0 cmd call 47268b 0
+649.0 cmd poke 5099a8 60 2
+649.0 cmd poke 5099aa 570 2
+649.0 cmd poke 5099ae 1 1
+649.0 cmd poke 5099af 1 1
+649.0 cmd poke 495be0 0 2
+649.0 cmd poke 4e2eaa 500 2
+649.0 cmd poke 4e2eb2 500 2
+649.0 cmd poke 4e2eba 500 2
+649.0 cmd poke 4dd7fa 6 1
+649.0 cmd poke 4dd7be 5 2
+649.0 cmd call 429278 0
+649.0 cmd poke 4dd7be 5 2
+649.0 cmd poke 4dd7fa 6 1
+649.0 cmd poke 4e2eba 30 2
+649.0 cmd poke 4e2eb2 30 2
+649.0 cmd poke 4e2eaa 0 2
+649.0 cmd poke 495be0 65535 2
+649.0 cmd poke 5099ae 0 1
+649.0 cmd poke 5099af 0 1
+649.0 cmd poke 4e19b0 0 1
+649.0 cmd poke 12457df0 0 2
+650.0 cmd call 47268b 0
+650.0 cmd poke 5099a8 60 2
+650.0 cmd poke 5099aa 570 2
+650.0 cmd poke 5099ae 1 1
+650.0 cmd poke 5099af 1 1
+650.0 cmd poke 495be0 0 2
+650.0 cmd poke 4dd7fa 6 1
+650.0 cmd poke 4dd7be 5 2
+650.0 cmd call 429278 0
+650.0 cmd poke 4dd7be 5 2
+650.0 cmd poke 4dd7fa 6 1
+650.0 cmd poke 495be0 65535 2
+650.0 cmd poke 5099ae 0 1
+650.0 cmd poke 5099af 0 1
+650.0 cmd poke 4e19b0 0 1
+650.0 cmd poke 12457df0 0 2
+651.0 cmd call 47268b 0
+651.0 cmd poke 5099a8 60 2
+651.0 cmd poke 5099aa 570 2
+651.0 cmd poke 495be0 0 2
+651.0 cmd poke 4e2eaa 500 2
+651.0 cmd poke 4e2eb2 500 2
+651.0 cmd poke 4e2eba 500 2
+651.0 cmd poke 4dd7fa 7 1
+651.0 cmd poke 4dd7be 2 2
+651.0 cmd call 429278 0
+651.0 cmd poke 4dd7be 5 2
+651.0 cmd poke 4dd7fa 6 1
+651.0 cmd poke 4e2eba 30 2
+651.0 cmd poke 4e2eb2 30 2
+651.0 cmd poke 4e2eaa 0 2
+651.0 cmd poke 495be0 65535 2
+651.0 cmd poke 12457df0 0 2
+652.0 cmd call 47268b 0
+652.0 cmd poke 5099a8 60 2
+652.0 cmd poke 5099aa 570 2
+652.0 cmd poke 5099ae 1 1
+652.0 cmd poke 5099af 1 1
+652.0 cmd poke 495be0 0 2
+652.0 cmd poke 4e2eaa 500 2
+652.0 cmd poke 4e2eb2 500 2
+652.0 cmd poke 4e2eba 500 2
+652.0 cmd poke 4dd7fa 7 1
+652.0 cmd poke 4dd7be 2 2
+652.0 cmd call 429278 0
+652.0 cmd poke 4dd7be 5 2
+652.0 cmd poke 4dd7fa 6 1
+652.0 cmd poke 4e2eba 30 2
+652.0 cmd poke 4e2eb2 30 2
+652.0 cmd poke 4e2eaa 0 2
+652.0 cmd poke 495be0 65535 2
+652.0 cmd poke 5099ae 0 1
+652.0 cmd poke 5099af 0 1
+652.0 cmd poke 4e19b0 0 1
+652.0 cmd poke 12457df0 0 2
+653.0 cmd call 47268b 0
+653.0 cmd poke 5099a8 60 2
+653.0 cmd poke 5099aa 570 2
+653.0 cmd poke 5099ae 1 1
+653.0 cmd poke 5099af 1 1
+653.0 cmd poke 495be0 0 2
+653.0 cmd poke 4dd7fa 7 1
+653.0 cmd poke 4dd7be 2 2
+653.0 cmd call 429278 0
+653.0 cmd poke 4dd7be 5 2
+653.0 cmd poke 4dd7fa 6 1
+653.0 cmd poke 495be0 65535 2
+653.0 cmd poke 5099ae 0 1
+653.0 cmd poke 5099af 0 1
+653.0 cmd poke 4e19b0 0 1
+653.0 cmd poke 12457df0 0 2
+654.0 cmd call 47268b 0
+654.0 cmd poke 5099a8 60 2
+654.0 cmd poke 5099aa 570 2
+654.0 cmd poke 495be0 0 2
+654.0 cmd poke 4e2eaa 500 2
+654.0 cmd poke 4e2eb2 500 2
+654.0 cmd poke 4e2eba 500 2
+654.0 cmd poke 4dd7fa 9 1
+654.0 cmd poke 4dd7be 1 2
+654.0 cmd call 429278 0
+654.0 cmd poke 4dd7be 5 2
+654.0 cmd poke 4dd7fa 6 1
+654.0 cmd poke 4e2eba 30 2
+654.0 cmd poke 4e2eb2 30 2
+654.0 cmd poke 4e2eaa 0 2
+654.0 cmd poke 495be0 65535 2
+654.0 cmd poke 12457df0 0 2
+655.0 cmd call 47268b 0
+655.0 cmd poke 5099a8 60 2
+655.0 cmd poke 5099aa 570 2
+655.0 cmd poke 5099ae 1 1
+655.0 cmd poke 5099af 1 1
+655.0 cmd poke 495be0 0 2
+655.0 cmd poke 4e2eaa 500 2
+655.0 cmd poke 4e2eb2 500 2
+655.0 cmd poke 4e2eba 500 2
+655.0 cmd poke 4dd7fa 9 1
+655.0 cmd poke 4dd7be 1 2
+655.0 cmd call 429278 0
+655.0 cmd poke 4dd7be 5 2
+655.0 cmd poke 4dd7fa 6 1
+655.0 cmd poke 4e2eba 30 2
+655.0 cmd poke 4e2eb2 30 2
+655.0 cmd poke 4e2eaa 0 2
+655.0 cmd poke 495be0 65535 2
+655.0 cmd poke 5099ae 0 1
+655.0 cmd poke 5099af 0 1
+655.0 cmd poke 4e19b0 0 1
+655.0 cmd poke 12457df0 0 2
+656.0 cmd call 47268b 0
+656.0 cmd poke 5099a8 60 2
+656.0 cmd poke 5099aa 570 2
+656.0 cmd poke 5099ae 1 1
+656.0 cmd poke 5099af 1 1
+656.0 cmd poke 495be0 0 2
+656.0 cmd poke 4dd7fa 9 1
+656.0 cmd poke 4dd7be 1 2
+656.0 cmd call 429278 0
+656.0 cmd poke 4dd7be 5 2
+656.0 cmd poke 4dd7fa 6 1
+656.0 cmd poke 495be0 65535 2
+656.0 cmd poke 5099ae 0 1
+656.0 cmd poke 5099af 0 1
+656.0 cmd poke 4e19b0 0 1
+656.0 cmd poke 12457df0 0 2
+657.0 cmd call 47268b 0
+657.0 cmd poke 5099a8 60 2
+657.0 cmd poke 5099aa 570 2
+657.0 cmd poke 5099ae 1 1
+657.0 cmd poke 5099af 1 1
+657.0 cmd poke 495be0 0 2
+657.0 cmd poke 49a0d0 20 1
+657.0 cmd poke 49a1cc 0 1
+657.0 cmd poke 4ddf4a 4 1
+657.0 cmd poke 4ddf0e 1 2
+657.0 cmd call 429278 0
+657.0 cmd poke 4ddf0e 0 2
+657.0 cmd poke 4ddf4a 0 1
+657.0 cmd poke 49a1cc 0 1
+657.0 cmd poke 49a0d0 2 1
+657.0 cmd poke 495be0 65535 2
+657.0 cmd poke 5099ae 0 1
+657.0 cmd poke 5099af 0 1
+657.0 cmd poke 4e19b0 0 1
+657.0 cmd poke 12457df0 0 2
+658.0 cmd call 47268b 0
+658.0 cmd poke 5099a8 60 2
+658.0 cmd poke 5099aa 570 2
+658.0 cmd poke 5099ae 1 1
+658.0 cmd poke 5099af 1 1
+658.0 cmd poke 495be0 0 2
+658.0 cmd poke 49a0d0 20 1
+658.0 cmd poke 49a1cc 3 1
+658.0 cmd poke 4ddf4a 4 1
+658.0 cmd poke 4ddf0e 1 2
+658.0 cmd call 429278 0
+658.0 cmd poke 4ddf0e 0 2
+658.0 cmd poke 4ddf4a 0 1
+658.0 cmd poke 49a1cc 0 1
+658.0 cmd poke 49a0d0 2 1
+658.0 cmd poke 495be0 65535 2
+658.0 cmd poke 5099ae 0 1
+658.0 cmd poke 5099af 0 1
+658.0 cmd poke 4e19b0 0 1
+658.0 cmd poke 12457df0 0 2
+661.0 cmd call 47268b 0
+661.0 cmd poke 5099a8 60 2
+661.0 cmd poke 5099aa 570 2
+661.0 cmd poke 5099ae 1 1
+661.0 cmd poke 5099af 1 1
+661.0 cmd call 429278 0
+661.0 cmd poke 5099ae 0 1
+661.0 cmd poke 5099af 0 1
+661.0 cmd poke 4e19b0 0 1
+661.0 cmd poke 12457df0 0 2
+662.0 cmd call 47268b 0
+662.0 cmd call 4741cd 10 0
+662.0 cmd poke 5099a8 60 2
+662.0 cmd poke 5099aa 570 2
+662.0 cmd poke 5099af 1 1
+662.0 cmd call 429278 0
+662.0 cmd poke 5099af 0 1
+662.0 cmd poke 12457df0 0 2
+663.0 cmd call 47268b 0
+663.0 cmd call 4741cd 10 0
+663.0 cmd poke 5099a8 60 2
+663.0 cmd poke 5099aa 570 2
+663.0 cmd poke 5099ae 1 1
+663.0 cmd poke 5099af 1 1
+663.0 cmd poke 12260121 4 1
+663.0 cmd poke 122601fa 0 1
+663.0 cmd poke 122fa0a2 4 1
+663.0 cmd poke 122fa066 1 2
+663.0 cmd call 429278 0
+663.0 cmd poke 122fa066 0 2
+663.0 cmd poke 122fa0a2 0 1
+663.0 cmd poke 122601fa 1 1
+663.0 cmd poke 12260121 7 1
+663.0 cmd poke 5099ae 0 1
+663.0 cmd poke 5099af 0 1
+663.0 cmd poke 4e19b0 0 1
+663.0 cmd poke 12457df0 0 2
+664.0 cmd call 47268b 0
+664.0 cmd call 4741cd 10 0
+664.0 cmd poke 5099a8 60 2
+664.0 cmd poke 5099aa 570 2
+664.0 cmd poke 5099ae 1 1
+664.0 cmd poke 5099af 1 1
+664.0 cmd poke 12260121 4 1
+664.0 cmd poke 122601fa 200 1
+664.0 cmd poke 122fa0a2 4 1
+664.0 cmd poke 122fa066 1 2
+664.0 cmd call 429278 0
+664.0 cmd poke 122fa066 0 2
+664.0 cmd poke 122fa0a2 0 1
+664.0 cmd poke 122601fa 1 1
+664.0 cmd poke 12260121 7 1
+664.0 cmd poke 5099ae 0 1
+664.0 cmd poke 5099af 0 1
+664.0 cmd poke 4e19b0 0 1
+664.0 cmd poke 12457df0 0 2
+665.0 cmd call 47268b 0
+665.0 cmd call 4741cd 10 0
+665.0 cmd call 4741cd 11 0
+665.0 cmd poke 5099a8 60 2
+665.0 cmd poke 5099aa 570 2
+665.0 cmd poke 5099ae 1 1
+665.0 cmd poke 5099af 1 1
+665.0 cmd call 429278 0
+665.0 cmd poke 5099ae 0 1
+665.0 cmd poke 5099af 0 1
+665.0 cmd poke 4e19b0 0 1
+665.0 cmd poke 12457df0 0 2
+666.0 cmd call 47268b 0
+666.0 cmd poke 5099a8 272 2
+666.0 cmd poke 5099aa 48 2
+666.0 cmd poke 5099ae 1 1
+666.0 cmd poke 5099af 1 1
+666.0 cmd poke 495be0 0 2
+666.0 cmd poke 49a0d0 10 1
+666.0 cmd poke 49a1e0 1 1
+666.0 cmd call 429278 0
+666.0 cmd poke 49a1e0 200 1
+666.0 cmd poke 49a0d0 2 1
+666.0 cmd poke 495be0 65535 2
+666.0 cmd poke 5099ae 0 1
+666.0 cmd poke 5099af 0 1
+666.0 cmd poke 4e19b0 0 1
+666.0 cmd poke 12457df0 0 2
+667.0 cmd call 47268b 0
+667.0 cmd poke 5099a8 272 2
+667.0 cmd poke 5099aa 48 2
+667.0 cmd poke 495be0 0 2
+667.0 cmd poke 49a0d0 10 1
+667.0 cmd poke 49a1e0 1 1
+667.0 cmd call 429278 0
+667.0 cmd poke 49a1e0 200 1
+667.0 cmd poke 49a0d0 2 1
+667.0 cmd poke 495be0 65535 2
+667.0 cmd poke 12457df0 0 2
+668.0 cmd call 47268b 0
+end 678

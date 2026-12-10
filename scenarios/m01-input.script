@@ -1,0 +1,2528 @@
+# Mission 1, the input handler (0x429278) case by case: each tick pokes the pointer position, the
+# mouse flags (0x5099ae-0x5099b1), the cursor mode (0x4e05ae) and whatever the case needs (the type
+# of unit 16, the owner, kind or progress of building 0, a tile's class or image, an entry of the
+# slot row, a rectangle of the zone table), calls the handler, then puts everything back and drops
+# the order it queued (clan 0's record). Covers what needs no key down; the keys are in m01-keys.
+args --skip-intro
+ticks 678
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+500t:dbg:spawn 7 20 10
+500t:dbg:spawn 7 24 10
+500t:dbg:spawn 7 15 9
+500t:dbg:spawn 7 10 8
+501t:dbg:call 4454ce 13 5 70c
+501t:dbg:instant on
+503t:dbg:call 47268b 0
+503t:dbg:poke 5099a8 336 2
+503t:dbg:poke 5099aa 208 2
+503t:dbg:poke 5099ae 1 1
+503t:dbg:call 429278 0
+503t:dbg:poke 5099ae 0 1
+503t:dbg:poke 4e19b0 0 1
+503t:dbg:poke 12457df0 0 2
+504t:dbg:call 47268b 0
+504t:dbg:poke 5099a8 336 2
+504t:dbg:poke 5099aa 208 2
+504t:dbg:poke 5099b0 1 1
+504t:dbg:poke 495be0 0 2
+504t:dbg:call 429278 0
+504t:dbg:poke 495be0 65535 2
+504t:dbg:poke 5099b0 0 1
+504t:dbg:poke 12457df0 0 2
+505t:dbg:call 47268b 0
+505t:dbg:poke 5099a8 336 2
+505t:dbg:poke 5099aa 208 2
+505t:dbg:poke 5099ae 1 1
+505t:dbg:poke 5099af 1 1
+505t:dbg:poke 495be0 0 2
+505t:dbg:poke 49a0cc 1 1
+505t:dbg:call 429278 0
+505t:dbg:poke 49a0cc 0 1
+505t:dbg:poke 495be0 65535 2
+505t:dbg:poke 5099ae 0 1
+505t:dbg:poke 5099af 0 1
+505t:dbg:poke 4e19b0 0 1
+505t:dbg:poke 12457df0 0 2
+506t:dbg:call 47268b 0
+506t:dbg:poke 5099a8 368 2
+506t:dbg:poke 5099aa 112 2
+506t:dbg:poke 5099ae 1 1
+506t:dbg:poke 5099af 1 1
+506t:dbg:poke 495be0 0 2
+506t:dbg:poke 49a0d0 10 1
+506t:dbg:poke 12260348 1 1
+506t:dbg:call 429278 0
+506t:dbg:poke 12260348 0 1
+506t:dbg:poke 49a0d0 2 1
+506t:dbg:poke 495be0 65535 2
+506t:dbg:poke 5099ae 0 1
+506t:dbg:poke 5099af 0 1
+506t:dbg:poke 4e19b0 0 1
+506t:dbg:poke 12457df0 0 2
+507t:dbg:call 47268b 0
+507t:dbg:poke 5099a8 656 2
+507t:dbg:poke 5099aa 144 2
+507t:dbg:poke 495be0 0 2
+507t:dbg:poke 49a0d0 10 1
+507t:dbg:poke 12260234 1 1
+507t:dbg:call 429278 0
+507t:dbg:poke 12260234 0 1
+507t:dbg:poke 49a0d0 2 1
+507t:dbg:poke 495be0 65535 2
+507t:dbg:poke 12457df0 0 2
+508t:dbg:call 47268b 0
+508t:dbg:poke 5099a8 336 2
+508t:dbg:poke 5099aa 208 2
+508t:dbg:poke 5099ae 1 1
+508t:dbg:poke 5099af 1 1
+508t:dbg:poke 4e19b0 1 1
+508t:dbg:poke 4e19b2 3086 2
+508t:dbg:poke 4e19b4 3086 2
+508t:dbg:poke 49a024 10 2
+508t:dbg:call 429278 0
+508t:dbg:poke 49a024 0 2
+508t:dbg:poke 4e19b4 0 2
+508t:dbg:poke 4e19b2 0 2
+508t:dbg:poke 4e19b0 0 1
+508t:dbg:poke 5099ae 0 1
+508t:dbg:poke 5099af 0 1
+508t:dbg:poke 4e19b0 0 1
+508t:dbg:poke 12457df0 0 2
+509t:dbg:call 47268b 0
+509t:dbg:poke 5099a8 336 2
+509t:dbg:poke 5099aa 208 2
+509t:dbg:poke 5099ae 1 1
+509t:dbg:poke 5099af 1 1
+509t:dbg:poke 49a0d0 16 1
+509t:dbg:poke 4e19b0 1 1
+509t:dbg:poke 4e19b2 3086 2
+509t:dbg:poke 4e19b4 3086 2
+509t:dbg:poke 49a024 10 2
+509t:dbg:call 429278 0
+509t:dbg:poke 49a024 0 2
+509t:dbg:poke 4e19b4 0 2
+509t:dbg:poke 4e19b2 0 2
+509t:dbg:poke 4e19b0 0 1
+509t:dbg:poke 49a0d0 2 1
+509t:dbg:poke 5099ae 0 1
+509t:dbg:poke 5099af 0 1
+509t:dbg:poke 4e19b0 0 1
+509t:dbg:poke 12457df0 0 2
+510t:dbg:call 47268b 0
+510t:dbg:poke 5099a8 810 2
+510t:dbg:poke 5099aa 560 2
+510t:dbg:poke 5099ae 1 1
+510t:dbg:poke 4e19b0 1 1
+510t:dbg:poke 4e19b2 12336 2
+510t:dbg:call 429278 0
+510t:dbg:poke 4e19b2 0 2
+510t:dbg:poke 4e19b0 0 1
+510t:dbg:poke 5099ae 0 1
+510t:dbg:poke 4e19b0 0 1
+510t:dbg:poke 12457df0 0 2
+511t:dbg:call 47268b 0
+511t:dbg:poke 5099a8 528 2
+511t:dbg:poke 5099aa 336 2
+511t:dbg:poke 5099ae 1 1
+511t:dbg:poke 5099af 1 1
+511t:dbg:poke 4e19b0 1 1
+511t:dbg:poke 4e19b2 12336 2
+511t:dbg:call 429278 0
+511t:dbg:poke 4e19b2 0 2
+511t:dbg:poke 4e19b0 0 1
+511t:dbg:poke 5099ae 0 1
+511t:dbg:poke 5099af 0 1
+511t:dbg:poke 4e19b0 0 1
+511t:dbg:poke 12457df0 0 2
+512t:dbg:call 47268b 0
+512t:dbg:call 4741cd 10 0
+512t:dbg:poke 5099a8 528 2
+512t:dbg:poke 5099aa 336 2
+512t:dbg:poke 5099ae 1 1
+512t:dbg:poke 5099af 1 1
+512t:dbg:poke 1236dbd4 16 1
+512t:dbg:call 429278 0
+512t:dbg:poke 1236dbd4 0 1
+512t:dbg:poke 5099ae 0 1
+512t:dbg:poke 5099af 0 1
+512t:dbg:poke 4e19b0 0 1
+512t:dbg:poke 12457df0 0 2
+513t:dbg:call 47268b 0
+513t:dbg:call 4741cd 10 0
+513t:dbg:poke 5099a8 528 2
+513t:dbg:poke 5099aa 336 2
+513t:dbg:poke 5099ae 1 1
+513t:dbg:poke 5099af 1 1
+513t:dbg:poke 4e05ae 1 2
+513t:dbg:poke 1236dbd4 16 1
+513t:dbg:call 429278 0
+513t:dbg:poke 1236dbd4 0 1
+513t:dbg:poke 5099ae 0 1
+513t:dbg:poke 5099af 0 1
+513t:dbg:poke 4e05ae 0 2
+513t:dbg:poke 4e19b0 0 1
+513t:dbg:poke 12457df0 0 2
+514t:dbg:call 47268b 0
+514t:dbg:poke 5099a8 528 2
+514t:dbg:poke 5099aa 336 2
+514t:dbg:poke 5099ae 1 1
+514t:dbg:poke 5099af 1 1
+514t:dbg:poke 1236dbd4 16 1
+514t:dbg:call 429278 0
+514t:dbg:poke 1236dbd4 0 1
+514t:dbg:poke 5099ae 0 1
+514t:dbg:poke 5099af 0 1
+514t:dbg:poke 4e19b0 0 1
+514t:dbg:poke 12457df0 0 2
+515t:dbg:call 47268b 0
+515t:dbg:call 4741cd 10 0
+515t:dbg:poke 5099a8 528 2
+515t:dbg:poke 5099aa 336 2
+515t:dbg:poke 5099ae 1 1
+515t:dbg:poke 5099af 1 1
+515t:dbg:poke 12260121 5 1
+515t:dbg:poke 122fd914 29 1
+515t:dbg:call 429278 0
+515t:dbg:poke 122fd914 0 1
+515t:dbg:poke 12260121 7 1
+515t:dbg:poke 5099ae 0 1
+515t:dbg:poke 5099af 0 1
+515t:dbg:poke 4e19b0 0 1
+515t:dbg:poke 12457df0 0 2
+516t:dbg:call 47268b 0
+516t:dbg:call 4741cd 10 0
+516t:dbg:poke 5099a8 528 2
+516t:dbg:poke 5099aa 336 2
+516t:dbg:poke 5099ae 1 1
+516t:dbg:poke 5099af 1 1
+516t:dbg:poke 12260121 6 1
+516t:dbg:poke 122fd914 29 1
+516t:dbg:call 429278 0
+516t:dbg:poke 122fd914 0 1
+516t:dbg:poke 12260121 7 1
+516t:dbg:poke 5099ae 0 1
+516t:dbg:poke 5099af 0 1
+516t:dbg:poke 4e19b0 0 1
+516t:dbg:poke 12457df0 0 2
+517t:dbg:call 47268b 0
+517t:dbg:call 4741cd 10 0
+517t:dbg:poke 5099a8 528 2
+517t:dbg:poke 5099aa 336 2
+517t:dbg:poke 5099ae 1 1
+517t:dbg:poke 5099af 1 1
+517t:dbg:poke 12260121 7 1
+517t:dbg:poke 122fd914 29 1
+517t:dbg:call 429278 0
+517t:dbg:poke 122fd914 0 1
+517t:dbg:poke 12260121 7 1
+517t:dbg:poke 5099ae 0 1
+517t:dbg:poke 5099af 0 1
+517t:dbg:poke 4e19b0 0 1
+517t:dbg:poke 12457df0 0 2
+518t:dbg:call 47268b 0
+518t:dbg:call 4741cd 10 0
+518t:dbg:poke 5099a8 528 2
+518t:dbg:poke 5099aa 336 2
+518t:dbg:poke 5099ae 1 1
+518t:dbg:poke 5099af 1 1
+518t:dbg:poke 12260121 5 1
+518t:dbg:poke 122fd914 66 1
+518t:dbg:call 429278 0
+518t:dbg:poke 122fd914 0 1
+518t:dbg:poke 12260121 7 1
+518t:dbg:poke 5099ae 0 1
+518t:dbg:poke 5099af 0 1
+518t:dbg:poke 4e19b0 0 1
+518t:dbg:poke 12457df0 0 2
+519t:dbg:call 47268b 0
+519t:dbg:call 4741cd 10 0
+519t:dbg:poke 5099a8 528 2
+519t:dbg:poke 5099aa 336 2
+519t:dbg:poke 5099ae 1 1
+519t:dbg:poke 5099af 1 1
+519t:dbg:poke 12260121 6 1
+519t:dbg:poke 122fd914 66 1
+519t:dbg:call 429278 0
+519t:dbg:poke 122fd914 0 1
+519t:dbg:poke 12260121 7 1
+519t:dbg:poke 5099ae 0 1
+519t:dbg:poke 5099af 0 1
+519t:dbg:poke 4e19b0 0 1
+519t:dbg:poke 12457df0 0 2
+520t:dbg:call 47268b 0
+520t:dbg:call 4741cd 10 0
+520t:dbg:poke 5099a8 528 2
+520t:dbg:poke 5099aa 336 2
+520t:dbg:poke 5099ae 1 1
+520t:dbg:poke 5099af 1 1
+520t:dbg:poke 12260121 7 1
+520t:dbg:poke 122fd914 66 1
+520t:dbg:call 429278 0
+520t:dbg:poke 122fd914 0 1
+520t:dbg:poke 12260121 7 1
+520t:dbg:poke 5099ae 0 1
+520t:dbg:poke 5099af 0 1
+520t:dbg:poke 4e19b0 0 1
+520t:dbg:poke 12457df0 0 2
+521t:dbg:call 47268b 0
+521t:dbg:call 4741cd 10 0
+521t:dbg:poke 5099a8 528 2
+521t:dbg:poke 5099aa 336 2
+521t:dbg:poke 5099ae 1 1
+521t:dbg:poke 5099af 1 1
+521t:dbg:poke 12260121 5 1
+521t:dbg:poke 122fd914 67 1
+521t:dbg:call 429278 0
+521t:dbg:poke 122fd914 0 1
+521t:dbg:poke 12260121 7 1
+521t:dbg:poke 5099ae 0 1
+521t:dbg:poke 5099af 0 1
+521t:dbg:poke 4e19b0 0 1
+521t:dbg:poke 12457df0 0 2
+522t:dbg:call 47268b 0
+522t:dbg:call 4741cd 10 0
+522t:dbg:poke 5099a8 528 2
+522t:dbg:poke 5099aa 336 2
+522t:dbg:poke 5099ae 1 1
+522t:dbg:poke 5099af 1 1
+522t:dbg:poke 12260121 6 1
+522t:dbg:poke 122fd914 67 1
+522t:dbg:call 429278 0
+522t:dbg:poke 122fd914 0 1
+522t:dbg:poke 12260121 7 1
+522t:dbg:poke 5099ae 0 1
+522t:dbg:poke 5099af 0 1
+522t:dbg:poke 4e19b0 0 1
+522t:dbg:poke 12457df0 0 2
+523t:dbg:call 47268b 0
+523t:dbg:call 4741cd 10 0
+523t:dbg:poke 5099a8 528 2
+523t:dbg:poke 5099aa 336 2
+523t:dbg:poke 5099ae 1 1
+523t:dbg:poke 5099af 1 1
+523t:dbg:poke 12260121 7 1
+523t:dbg:poke 122fd914 67 1
+523t:dbg:call 429278 0
+523t:dbg:poke 122fd914 0 1
+523t:dbg:poke 12260121 7 1
+523t:dbg:poke 5099ae 0 1
+523t:dbg:poke 5099af 0 1
+523t:dbg:poke 4e19b0 0 1
+523t:dbg:poke 12457df0 0 2
+524t:dbg:call 47268b 0
+524t:dbg:call 4741cd 10 0
+524t:dbg:poke 5099a8 528 2
+524t:dbg:poke 5099aa 336 2
+524t:dbg:poke 5099ae 1 1
+524t:dbg:poke 5099af 1 1
+524t:dbg:poke 12260121 5 1
+524t:dbg:poke 122fd914 68 1
+524t:dbg:call 429278 0
+524t:dbg:poke 122fd914 0 1
+524t:dbg:poke 12260121 7 1
+524t:dbg:poke 5099ae 0 1
+524t:dbg:poke 5099af 0 1
+524t:dbg:poke 4e19b0 0 1
+524t:dbg:poke 12457df0 0 2
+525t:dbg:call 47268b 0
+525t:dbg:call 4741cd 10 0
+525t:dbg:poke 5099a8 528 2
+525t:dbg:poke 5099aa 336 2
+525t:dbg:poke 5099ae 1 1
+525t:dbg:poke 5099af 1 1
+525t:dbg:poke 12260121 6 1
+525t:dbg:poke 122fd914 68 1
+525t:dbg:call 429278 0
+525t:dbg:poke 122fd914 0 1
+525t:dbg:poke 12260121 7 1
+525t:dbg:poke 5099ae 0 1
+525t:dbg:poke 5099af 0 1
+525t:dbg:poke 4e19b0 0 1
+525t:dbg:poke 12457df0 0 2
+526t:dbg:call 47268b 0
+526t:dbg:call 4741cd 10 0
+526t:dbg:poke 5099a8 528 2
+526t:dbg:poke 5099aa 336 2
+526t:dbg:poke 5099ae 1 1
+526t:dbg:poke 5099af 1 1
+526t:dbg:poke 12260121 7 1
+526t:dbg:poke 122fd914 68 1
+526t:dbg:call 429278 0
+526t:dbg:poke 122fd914 0 1
+526t:dbg:poke 12260121 7 1
+526t:dbg:poke 5099ae 0 1
+526t:dbg:poke 5099af 0 1
+526t:dbg:poke 4e19b0 0 1
+526t:dbg:poke 12457df0 0 2
+527t:dbg:call 47268b 0
+527t:dbg:call 4741cd 10 0
+527t:dbg:poke 5099a8 528 2
+527t:dbg:poke 5099aa 336 2
+527t:dbg:poke 5099ae 1 1
+527t:dbg:poke 5099af 1 1
+527t:dbg:poke 12260121 5 1
+527t:dbg:poke 1230e928 593 2
+527t:dbg:call 429278 0
+527t:dbg:poke 1230e928 24 2
+527t:dbg:poke 12260121 7 1
+527t:dbg:poke 5099ae 0 1
+527t:dbg:poke 5099af 0 1
+527t:dbg:poke 4e19b0 0 1
+527t:dbg:poke 12457df0 0 2
+528t:dbg:call 47268b 0
+528t:dbg:call 4741cd 10 0
+528t:dbg:poke 5099a8 528 2
+528t:dbg:poke 5099aa 336 2
+528t:dbg:poke 5099ae 1 1
+528t:dbg:poke 5099af 1 1
+528t:dbg:poke 12260121 7 1
+528t:dbg:poke 1230e928 593 2
+528t:dbg:call 429278 0
+528t:dbg:poke 1230e928 24 2
+528t:dbg:poke 12260121 7 1
+528t:dbg:poke 5099ae 0 1
+528t:dbg:poke 5099af 0 1
+528t:dbg:poke 4e19b0 0 1
+528t:dbg:poke 12457df0 0 2
+529t:dbg:call 47268b 0
+529t:dbg:call 4741cd 10 0
+529t:dbg:poke 5099a8 528 2
+529t:dbg:poke 5099aa 336 2
+529t:dbg:poke 5099ae 1 1
+529t:dbg:poke 5099af 1 1
+529t:dbg:poke 122fd914 70 1
+529t:dbg:call 429278 0
+529t:dbg:poke 122fd914 0 1
+529t:dbg:poke 5099ae 0 1
+529t:dbg:poke 5099af 0 1
+529t:dbg:poke 4e19b0 0 1
+529t:dbg:poke 12457df0 0 2
+530t:dbg:call 47268b 0
+530t:dbg:call 4741cd 10 0
+530t:dbg:poke 5099a8 528 2
+530t:dbg:poke 5099aa 336 2
+530t:dbg:poke 5099ae 1 1
+530t:dbg:poke 5099af 1 1
+530t:dbg:poke 1232d914 1 1
+530t:dbg:call 429278 0
+530t:dbg:poke 1232d914 0 1
+530t:dbg:poke 5099ae 0 1
+530t:dbg:poke 5099af 0 1
+530t:dbg:poke 4e19b0 0 1
+530t:dbg:poke 12457df0 0 2
+531t:dbg:call 47268b 0
+531t:dbg:call 4741cd 10 0
+531t:dbg:poke 5099a8 784 2
+531t:dbg:poke 5099aa 464 2
+531t:dbg:poke 5099ae 1 1
+531t:dbg:poke 5099af 1 1
+531t:dbg:poke 496208 0 1
+531t:dbg:poke 122fdd1c 1 1
+531t:dbg:call 429278 0
+531t:dbg:poke 122fdd1c 0 1
+531t:dbg:poke 496208 255 1
+531t:dbg:poke 5099ae 0 1
+531t:dbg:poke 5099af 0 1
+531t:dbg:poke 4e19b0 0 1
+531t:dbg:poke 12457df0 0 2
+532t:dbg:call 47268b 0
+532t:dbg:call 4741cd 10 0
+532t:dbg:poke 5099a8 528 2
+532t:dbg:poke 5099aa 336 2
+532t:dbg:poke 5099ae 1 1
+532t:dbg:poke 5099af 1 1
+532t:dbg:call 429278 0
+532t:dbg:poke 5099ae 0 1
+532t:dbg:poke 5099af 0 1
+532t:dbg:poke 4e19b0 0 1
+532t:dbg:poke 12457df0 0 2
+533t:dbg:call 47268b 0
+533t:dbg:call 4741cd 10 0
+533t:dbg:poke 5099a8 528 2
+533t:dbg:poke 5099aa 336 2
+533t:dbg:poke 5099ae 1 1
+533t:dbg:poke 5099af 1 1
+533t:dbg:poke 4e05ae 1 2
+533t:dbg:call 429278 0
+533t:dbg:poke 5099ae 0 1
+533t:dbg:poke 5099af 0 1
+533t:dbg:poke 4e05ae 0 2
+533t:dbg:poke 4e19b0 0 1
+533t:dbg:poke 12457df0 0 2
+534t:dbg:call 47268b 0
+534t:dbg:call 4741cd 10 0
+534t:dbg:poke 5099a8 528 2
+534t:dbg:poke 5099aa 144 2
+534t:dbg:poke 5099b0 1 1
+534t:dbg:poke 12260121 7 1
+534t:dbg:call 429278 0
+534t:dbg:poke 12260121 7 1
+534t:dbg:poke 5099b0 0 1
+534t:dbg:poke 12457df0 0 2
+535t:dbg:call 47268b 0
+535t:dbg:call 4741cd 10 0
+535t:dbg:poke 5099a8 528 2
+535t:dbg:poke 5099aa 144 2
+535t:dbg:poke 5099b0 1 1
+535t:dbg:poke 12260121 5 1
+535t:dbg:call 429278 0
+535t:dbg:poke 12260121 7 1
+535t:dbg:poke 5099b0 0 1
+535t:dbg:poke 12457df0 0 2
+536t:dbg:call 47268b 0
+536t:dbg:call 4741cd 10 0
+536t:dbg:poke 5099a8 528 2
+536t:dbg:poke 5099aa 144 2
+536t:dbg:poke 5099b0 1 1
+536t:dbg:poke 12260121 6 1
+536t:dbg:call 429278 0
+536t:dbg:poke 12260121 7 1
+536t:dbg:poke 5099b0 0 1
+536t:dbg:poke 12457df0 0 2
+537t:dbg:call 47268b 0
+537t:dbg:call 4741cd 10 0
+537t:dbg:poke 5099a8 528 2
+537t:dbg:poke 5099aa 144 2
+537t:dbg:poke 5099b0 1 1
+537t:dbg:poke 12260121 13 1
+537t:dbg:call 429278 0
+537t:dbg:poke 12260121 7 1
+537t:dbg:poke 5099b0 0 1
+537t:dbg:poke 12457df0 0 2
+538t:dbg:call 47268b 0
+538t:dbg:call 4741cd 10 0
+538t:dbg:poke 5099a8 528 2
+538t:dbg:poke 5099aa 144 2
+538t:dbg:poke 5099b0 1 1
+538t:dbg:poke 12260121 11 1
+538t:dbg:call 429278 0
+538t:dbg:poke 12260121 7 1
+538t:dbg:poke 5099b0 0 1
+538t:dbg:poke 12457df0 0 2
+539t:dbg:call 47268b 0
+539t:dbg:call 4741cd 10 0
+539t:dbg:poke 5099a8 528 2
+539t:dbg:poke 5099aa 144 2
+539t:dbg:poke 5099b0 1 1
+539t:dbg:poke 12260121 1 1
+539t:dbg:call 429278 0
+539t:dbg:poke 12260121 7 1
+539t:dbg:poke 5099b0 0 1
+539t:dbg:poke 12457df0 0 2
+540t:dbg:call 47268b 0
+540t:dbg:call 4741cd 10 0
+540t:dbg:poke 5099a8 656 2
+540t:dbg:poke 5099aa 144 2
+540t:dbg:poke 5099ae 1 1
+540t:dbg:poke 5099af 1 1
+540t:dbg:poke 12260121 1 1
+540t:dbg:poke 12260234 1 1
+540t:dbg:call 429278 0
+540t:dbg:poke 12260234 0 1
+540t:dbg:poke 12260121 7 1
+540t:dbg:poke 5099ae 0 1
+540t:dbg:poke 5099af 0 1
+540t:dbg:poke 4e19b0 0 1
+540t:dbg:poke 12457df0 0 2
+541t:dbg:call 47268b 0
+541t:dbg:call 4741cd 10 0
+541t:dbg:poke 5099a8 656 2
+541t:dbg:poke 5099aa 144 2
+541t:dbg:poke 5099ae 1 1
+541t:dbg:poke 5099af 1 1
+541t:dbg:poke 12260121 1 1
+541t:dbg:poke 12260234 200 1
+541t:dbg:call 429278 0
+541t:dbg:poke 12260234 0 1
+541t:dbg:poke 12260121 7 1
+541t:dbg:poke 5099ae 0 1
+541t:dbg:poke 5099af 0 1
+541t:dbg:poke 4e19b0 0 1
+541t:dbg:poke 12457df0 0 2
+542t:dbg:call 47268b 0
+542t:dbg:call 4741cd 10 0
+542t:dbg:poke 5099a8 656 2
+542t:dbg:poke 5099aa 144 2
+542t:dbg:poke 5099ae 1 1
+542t:dbg:poke 5099af 1 1
+542t:dbg:poke 12260121 6 1
+542t:dbg:poke 12260235 11 1
+542t:dbg:poke 122602ce 0 2
+542t:dbg:call 429278 0
+542t:dbg:poke 122602ce 100 2
+542t:dbg:poke 12260235 7 1
+542t:dbg:poke 12260121 7 1
+542t:dbg:poke 5099ae 0 1
+542t:dbg:poke 5099af 0 1
+542t:dbg:poke 4e19b0 0 1
+542t:dbg:poke 12457df0 0 2
+543t:dbg:call 47268b 0
+543t:dbg:call 4741cd 10 0
+543t:dbg:poke 5099a8 656 2
+543t:dbg:poke 5099aa 144 2
+543t:dbg:poke 5099ae 1 1
+543t:dbg:poke 5099af 1 1
+543t:dbg:poke 12260121 6 1
+543t:dbg:poke 12260235 11 1
+543t:dbg:poke 122602ce 9000 2
+543t:dbg:call 429278 0
+543t:dbg:poke 122602ce 100 2
+543t:dbg:poke 12260235 7 1
+543t:dbg:poke 12260121 7 1
+543t:dbg:poke 5099ae 0 1
+543t:dbg:poke 5099af 0 1
+543t:dbg:poke 4e19b0 0 1
+543t:dbg:poke 12457df0 0 2
+544t:dbg:call 47268b 0
+544t:dbg:call 4741cd 10 0
+544t:dbg:poke 5099a8 656 2
+544t:dbg:poke 5099aa 144 2
+544t:dbg:poke 5099ae 1 1
+544t:dbg:poke 5099af 1 1
+544t:dbg:poke 12260235 11 1
+544t:dbg:call 429278 0
+544t:dbg:poke 12260235 7 1
+544t:dbg:poke 5099ae 0 1
+544t:dbg:poke 5099af 0 1
+544t:dbg:poke 4e19b0 0 1
+544t:dbg:poke 12457df0 0 2
+545t:dbg:call 47268b 0
+545t:dbg:call 4741cd 10 0
+545t:dbg:poke 5099a8 336 2
+545t:dbg:poke 5099aa 208 2
+545t:dbg:poke 5099ae 1 1
+545t:dbg:poke 5099af 1 1
+545t:dbg:poke 12260121 1 1
+545t:dbg:poke 49a0cc 1 1
+545t:dbg:call 429278 0
+545t:dbg:poke 49a0cc 0 1
+545t:dbg:poke 12260121 7 1
+545t:dbg:poke 5099ae 0 1
+545t:dbg:poke 5099af 0 1
+545t:dbg:poke 4e19b0 0 1
+545t:dbg:poke 12457df0 0 2
+546t:dbg:call 47268b 0
+546t:dbg:call 4741cd 10 0
+546t:dbg:poke 5099a8 336 2
+546t:dbg:poke 5099aa 208 2
+546t:dbg:poke 5099ae 1 1
+546t:dbg:poke 5099af 1 1
+546t:dbg:poke 12260121 7 1
+546t:dbg:poke 49a0cc 1 1
+546t:dbg:call 429278 0
+546t:dbg:poke 49a0cc 0 1
+546t:dbg:poke 12260121 7 1
+546t:dbg:poke 5099ae 0 1
+546t:dbg:poke 5099af 0 1
+546t:dbg:poke 4e19b0 0 1
+546t:dbg:poke 12457df0 0 2
+547t:dbg:call 47268b 0
+547t:dbg:call 4741cd 10 0
+547t:dbg:poke 5099a8 336 2
+547t:dbg:poke 5099aa 208 2
+547t:dbg:poke 5099ae 1 1
+547t:dbg:poke 5099af 1 1
+547t:dbg:poke 12260121 10 1
+547t:dbg:poke 49a0cc 1 1
+547t:dbg:call 429278 0
+547t:dbg:poke 49a0cc 0 1
+547t:dbg:poke 12260121 7 1
+547t:dbg:poke 5099ae 0 1
+547t:dbg:poke 5099af 0 1
+547t:dbg:poke 4e19b0 0 1
+547t:dbg:poke 12457df0 0 2
+548t:dbg:call 47268b 0
+548t:dbg:call 4741cd 10 0
+548t:dbg:poke 5099a8 336 2
+548t:dbg:poke 5099aa 208 2
+548t:dbg:poke 5099ae 1 1
+548t:dbg:poke 5099af 1 1
+548t:dbg:poke 49a0d2 5 2
+548t:dbg:call 429278 0
+548t:dbg:poke 49a0d2 600 2
+548t:dbg:poke 5099ae 0 1
+548t:dbg:poke 5099af 0 1
+548t:dbg:poke 4e19b0 0 1
+548t:dbg:poke 12457df0 0 2
+549t:dbg:call 47268b 0
+549t:dbg:call 4741cd 10 0
+549t:dbg:poke 5099a8 336 2
+549t:dbg:poke 5099aa 208 2
+549t:dbg:poke 5099ae 1 1
+549t:dbg:poke 5099af 1 1
+549t:dbg:poke 49a0ce 1 2
+549t:dbg:call 429278 0
+549t:dbg:poke 49a0ce 0 2
+549t:dbg:poke 5099ae 0 1
+549t:dbg:poke 5099af 0 1
+549t:dbg:poke 4e19b0 0 1
+549t:dbg:poke 12457df0 0 2
+550t:dbg:call 47268b 0
+550t:dbg:call 4741cd 10 0
+550t:dbg:poke 5099a8 336 2
+550t:dbg:poke 5099aa 208 2
+550t:dbg:poke 5099ae 1 1
+550t:dbg:poke 5099af 1 1
+550t:dbg:poke 12260121 1 1
+550t:dbg:poke 49a0d0 19 1
+550t:dbg:poke 122601ba 50 2
+550t:dbg:poke 49616c 600 2
+550t:dbg:call 429278 0
+550t:dbg:poke 49616c 300 2
+550t:dbg:poke 122601ba 100 2
+550t:dbg:poke 49a0d0 2 1
+550t:dbg:poke 12260121 7 1
+550t:dbg:poke 5099ae 0 1
+550t:dbg:poke 5099af 0 1
+550t:dbg:poke 4e19b0 0 1
+550t:dbg:poke 12457df0 0 2
+551t:dbg:call 47268b 0
+551t:dbg:call 4741cd 10 0
+551t:dbg:poke 5099a8 336 2
+551t:dbg:poke 5099aa 208 2
+551t:dbg:poke 5099ae 1 1
+551t:dbg:poke 5099af 1 1
+551t:dbg:poke 12260121 1 1
+551t:dbg:poke 49a0d0 19 1
+551t:dbg:poke 122601ba 50 2
+551t:dbg:poke 49a0d2 5 2
+551t:dbg:call 429278 0
+551t:dbg:poke 49a0d2 600 2
+551t:dbg:poke 122601ba 100 2
+551t:dbg:poke 49a0d0 2 1
+551t:dbg:poke 12260121 7 1
+551t:dbg:poke 5099ae 0 1
+551t:dbg:poke 5099af 0 1
+551t:dbg:poke 4e19b0 0 1
+551t:dbg:poke 12457df0 0 2
+552t:dbg:call 47268b 0
+552t:dbg:call 4741cd 10 0
+552t:dbg:poke 5099a8 336 2
+552t:dbg:poke 5099aa 208 2
+552t:dbg:poke 5099ae 1 1
+552t:dbg:poke 5099af 1 1
+552t:dbg:poke 12260121 11 1
+552t:dbg:poke 49a0d0 14 1
+552t:dbg:poke 122601ba 50 2
+552t:dbg:poke 496068 600 2
+552t:dbg:call 429278 0
+552t:dbg:poke 496068 350 2
+552t:dbg:poke 122601ba 100 2
+552t:dbg:poke 49a0d0 2 1
+552t:dbg:poke 12260121 7 1
+552t:dbg:poke 5099ae 0 1
+552t:dbg:poke 5099af 0 1
+552t:dbg:poke 4e19b0 0 1
+552t:dbg:poke 12457df0 0 2
+553t:dbg:call 47268b 0
+553t:dbg:call 4741cd 10 0
+553t:dbg:poke 5099a8 336 2
+553t:dbg:poke 5099aa 208 2
+553t:dbg:poke 5099ae 1 1
+553t:dbg:poke 5099af 1 1
+553t:dbg:call 429278 0
+553t:dbg:poke 5099ae 0 1
+553t:dbg:poke 5099af 0 1
+553t:dbg:poke 4e19b0 0 1
+553t:dbg:poke 12457df0 0 2
+554t:dbg:call 47268b 0
+554t:dbg:call 4741cd 10 0
+554t:dbg:poke 5099a8 336 2
+554t:dbg:poke 5099aa 208 2
+554t:dbg:poke 5099ae 1 1
+554t:dbg:poke 5099af 1 1
+554t:dbg:poke 12260121 1 1
+554t:dbg:call 429278 0
+554t:dbg:poke 12260121 7 1
+554t:dbg:poke 5099ae 0 1
+554t:dbg:poke 5099af 0 1
+554t:dbg:poke 4e19b0 0 1
+554t:dbg:poke 12457df0 0 2
+555t:dbg:call 47268b 0
+555t:dbg:call 4741cd 10 0
+555t:dbg:poke 5099a8 336 2
+555t:dbg:poke 5099aa 208 2
+555t:dbg:poke 5099ae 1 1
+555t:dbg:poke 5099af 1 1
+555t:dbg:poke 12260121 1 1
+555t:dbg:poke 49a0d0 21 1
+555t:dbg:poke 4961d4 600 2
+555t:dbg:call 429278 0
+555t:dbg:poke 4961d4 300 2
+555t:dbg:poke 49a0d0 2 1
+555t:dbg:poke 12260121 7 1
+555t:dbg:poke 5099ae 0 1
+555t:dbg:poke 5099af 0 1
+555t:dbg:poke 4e19b0 0 1
+555t:dbg:poke 12457df0 0 2
+556t:dbg:call 47268b 0
+556t:dbg:call 4741cd 10 0
+556t:dbg:poke 5099a8 336 2
+556t:dbg:poke 5099aa 208 2
+556t:dbg:poke 5099ae 1 1
+556t:dbg:poke 5099af 1 1
+556t:dbg:poke 12260121 1 1
+556t:dbg:poke 49a0d2 5 2
+556t:dbg:call 429278 0
+556t:dbg:poke 49a0d2 600 2
+556t:dbg:poke 12260121 7 1
+556t:dbg:poke 5099ae 0 1
+556t:dbg:poke 5099af 0 1
+556t:dbg:poke 4e19b0 0 1
+556t:dbg:poke 12457df0 0 2
+557t:dbg:call 47268b 0
+557t:dbg:call 4741cd 10 0
+557t:dbg:poke 5099a8 336 2
+557t:dbg:poke 5099aa 208 2
+557t:dbg:poke 5099ae 1 1
+557t:dbg:poke 5099af 1 1
+557t:dbg:poke 12260121 3 1
+557t:dbg:poke 49a0d0 4 1
+557t:dbg:call 429278 0
+557t:dbg:poke 49a0d0 2 1
+557t:dbg:poke 12260121 7 1
+557t:dbg:poke 5099ae 0 1
+557t:dbg:poke 5099af 0 1
+557t:dbg:poke 4e19b0 0 1
+557t:dbg:poke 12457df0 0 2
+558t:dbg:call 47268b 0
+558t:dbg:call 4741cd 10 0
+558t:dbg:poke 5099a8 528 2
+558t:dbg:poke 5099aa 336 2
+558t:dbg:poke 5099ae 1 1
+558t:dbg:poke 5099af 1 1
+558t:dbg:poke 4e05ae 3 2
+558t:dbg:poke 12260121 5 1
+558t:dbg:call 429278 0
+558t:dbg:poke 12260121 7 1
+558t:dbg:poke 5099ae 0 1
+558t:dbg:poke 5099af 0 1
+558t:dbg:poke 4e05ae 0 2
+558t:dbg:poke 4e19b0 0 1
+558t:dbg:poke 12457df0 0 2
+559t:dbg:call 47268b 0
+559t:dbg:call 4741cd 10 0
+559t:dbg:poke 5099a8 528 2
+559t:dbg:poke 5099aa 336 2
+559t:dbg:poke 5099ae 1 1
+559t:dbg:poke 5099af 1 1
+559t:dbg:poke 4e05ae 3 2
+559t:dbg:poke 496207 9 1
+559t:dbg:poke 122601f8 10 2
+559t:dbg:call 429278 0
+559t:dbg:poke 122601f8 0 2
+559t:dbg:poke 496207 255 1
+559t:dbg:poke 5099ae 0 1
+559t:dbg:poke 5099af 0 1
+559t:dbg:poke 4e05ae 0 2
+559t:dbg:poke 4e19b0 0 1
+559t:dbg:poke 12457df0 0 2
+560t:dbg:call 47268b 0
+560t:dbg:poke 5099a8 528 2
+560t:dbg:poke 5099aa 336 2
+560t:dbg:poke 5099ae 1 1
+560t:dbg:poke 5099af 1 1
+560t:dbg:poke 4e05ae 3 2
+560t:dbg:call 429278 0
+560t:dbg:poke 5099ae 0 1
+560t:dbg:poke 5099af 0 1
+560t:dbg:poke 4e05ae 0 2
+560t:dbg:poke 4e19b0 0 1
+560t:dbg:poke 12457df0 0 2
+561t:dbg:call 47268b 0
+561t:dbg:poke 5099a8 528 2
+561t:dbg:poke 5099aa 336 2
+561t:dbg:poke 5099ae 1 1
+561t:dbg:poke 5099af 1 1
+561t:dbg:poke 4e05ae 13 2
+561t:dbg:poke 495be0 0 2
+561t:dbg:call 429278 0
+561t:dbg:poke 495be0 65535 2
+561t:dbg:poke 5099ae 0 1
+561t:dbg:poke 5099af 0 1
+561t:dbg:poke 4e05ae 0 2
+561t:dbg:poke 4e19b0 0 1
+561t:dbg:poke 12457df0 0 2
+562t:dbg:call 47268b 0
+562t:dbg:poke 5099a8 528 2
+562t:dbg:poke 5099aa 336 2
+562t:dbg:poke 5099af 1 1
+562t:dbg:poke 4e05ae 13 2
+562t:dbg:poke 495be0 0 2
+562t:dbg:call 429278 0
+562t:dbg:poke 495be0 65535 2
+562t:dbg:poke 5099af 0 1
+562t:dbg:poke 4e05ae 0 2
+562t:dbg:poke 12457df0 0 2
+563t:dbg:call 47268b 0
+563t:dbg:call 4741cd 10 0
+563t:dbg:poke 5099a8 528 2
+563t:dbg:poke 5099aa 336 2
+563t:dbg:poke 5099ae 1 1
+563t:dbg:poke 5099af 1 1
+563t:dbg:poke 4e05ae 5 2
+563t:dbg:poke 12260121 4 1
+563t:dbg:poke 122601fa 200 1
+563t:dbg:poke 496208 0 1
+563t:dbg:call 429278 0
+563t:dbg:poke 496208 255 1
+563t:dbg:poke 122601fa 1 1
+563t:dbg:poke 12260121 7 1
+563t:dbg:poke 5099ae 0 1
+563t:dbg:poke 5099af 0 1
+563t:dbg:poke 4e05ae 0 2
+563t:dbg:poke 4e19b0 0 1
+563t:dbg:poke 12457df0 0 2
+564t:dbg:call 47268b 0
+564t:dbg:call 4741cd 10 0
+564t:dbg:poke 5099a8 656 2
+564t:dbg:poke 5099aa 144 2
+564t:dbg:poke 5099ae 1 1
+564t:dbg:poke 5099af 1 1
+564t:dbg:poke 4e05ae 5 2
+564t:dbg:poke 12260121 4 1
+564t:dbg:poke 122601fa 200 1
+564t:dbg:poke 496208 0 1
+564t:dbg:call 429278 0
+564t:dbg:poke 496208 255 1
+564t:dbg:poke 122601fa 1 1
+564t:dbg:poke 12260121 7 1
+564t:dbg:poke 5099ae 0 1
+564t:dbg:poke 5099af 0 1
+564t:dbg:poke 4e05ae 0 2
+564t:dbg:poke 4e19b0 0 1
+564t:dbg:poke 12457df0 0 2
+565t:dbg:call 47268b 0
+565t:dbg:call 4741cd 10 0
+565t:dbg:poke 5099a8 656 2
+565t:dbg:poke 5099aa 144 2
+565t:dbg:poke 5099ae 1 1
+565t:dbg:poke 5099af 1 1
+565t:dbg:poke 4e05ae 5 2
+565t:dbg:poke 12260121 4 1
+565t:dbg:poke 122601fa 200 1
+565t:dbg:poke 496208 0 1
+565t:dbg:poke 12260235 16 1
+565t:dbg:call 429278 0
+565t:dbg:poke 12260235 7 1
+565t:dbg:poke 496208 255 1
+565t:dbg:poke 122601fa 1 1
+565t:dbg:poke 12260121 7 1
+565t:dbg:poke 5099ae 0 1
+565t:dbg:poke 5099af 0 1
+565t:dbg:poke 4e05ae 0 2
+565t:dbg:poke 4e19b0 0 1
+565t:dbg:poke 12457df0 0 2
+566t:dbg:call 47268b 0
+566t:dbg:call 4741cd 10 0
+566t:dbg:poke 5099a8 656 2
+566t:dbg:poke 5099aa 144 2
+566t:dbg:poke 5099ae 1 1
+566t:dbg:poke 5099af 1 1
+566t:dbg:poke 4e05ae 5 2
+566t:dbg:poke 12260121 4 1
+566t:dbg:poke 122601fa 200 1
+566t:dbg:poke 496208 0 1
+566t:dbg:poke 12260235 1 1
+566t:dbg:call 429278 0
+566t:dbg:poke 12260235 7 1
+566t:dbg:poke 496208 255 1
+566t:dbg:poke 122601fa 1 1
+566t:dbg:poke 12260121 7 1
+566t:dbg:poke 5099ae 0 1
+566t:dbg:poke 5099af 0 1
+566t:dbg:poke 4e05ae 0 2
+566t:dbg:poke 4e19b0 0 1
+566t:dbg:poke 12457df0 0 2
+567t:dbg:call 47268b 0
+567t:dbg:call 4741cd 10 0
+567t:dbg:poke 5099a8 528 2
+567t:dbg:poke 5099aa 144 2
+567t:dbg:poke 5099ae 1 1
+567t:dbg:poke 5099af 1 1
+567t:dbg:poke 4e05ae 5 2
+567t:dbg:poke 12260121 4 1
+567t:dbg:poke 122601fa 200 1
+567t:dbg:poke 496208 0 1
+567t:dbg:call 429278 0
+567t:dbg:poke 496208 255 1
+567t:dbg:poke 122601fa 1 1
+567t:dbg:poke 12260121 7 1
+567t:dbg:poke 5099ae 0 1
+567t:dbg:poke 5099af 0 1
+567t:dbg:poke 4e05ae 0 2
+567t:dbg:poke 4e19b0 0 1
+567t:dbg:poke 12457df0 0 2
+568t:dbg:call 47268b 0
+568t:dbg:call 4741cd 10 0
+568t:dbg:poke 5099a8 528 2
+568t:dbg:poke 5099aa 336 2
+568t:dbg:poke 5099ae 1 1
+568t:dbg:poke 5099af 1 1
+568t:dbg:poke 4e05ae 5 2
+568t:dbg:poke 12260121 4 1
+568t:dbg:poke 122601fa 200 1
+568t:dbg:poke 496208 1 1
+568t:dbg:call 429278 0
+568t:dbg:poke 496208 255 1
+568t:dbg:poke 122601fa 1 1
+568t:dbg:poke 12260121 7 1
+568t:dbg:poke 5099ae 0 1
+568t:dbg:poke 5099af 0 1
+568t:dbg:poke 4e05ae 0 2
+568t:dbg:poke 4e19b0 0 1
+568t:dbg:poke 12457df0 0 2
+569t:dbg:call 47268b 0
+569t:dbg:call 4741cd 10 0
+569t:dbg:poke 5099a8 656 2
+569t:dbg:poke 5099aa 144 2
+569t:dbg:poke 5099ae 1 1
+569t:dbg:poke 5099af 1 1
+569t:dbg:poke 4e05ae 5 2
+569t:dbg:poke 12260121 4 1
+569t:dbg:poke 122601fa 200 1
+569t:dbg:poke 496208 1 1
+569t:dbg:call 429278 0
+569t:dbg:poke 496208 255 1
+569t:dbg:poke 122601fa 1 1
+569t:dbg:poke 12260121 7 1
+569t:dbg:poke 5099ae 0 1
+569t:dbg:poke 5099af 0 1
+569t:dbg:poke 4e05ae 0 2
+569t:dbg:poke 4e19b0 0 1
+569t:dbg:poke 12457df0 0 2
+570t:dbg:call 47268b 0
+570t:dbg:call 4741cd 10 0
+570t:dbg:poke 5099a8 656 2
+570t:dbg:poke 5099aa 144 2
+570t:dbg:poke 5099ae 1 1
+570t:dbg:poke 5099af 1 1
+570t:dbg:poke 4e05ae 5 2
+570t:dbg:poke 12260121 4 1
+570t:dbg:poke 122601fa 200 1
+570t:dbg:poke 496208 1 1
+570t:dbg:poke 12260235 16 1
+570t:dbg:call 429278 0
+570t:dbg:poke 12260235 7 1
+570t:dbg:poke 496208 255 1
+570t:dbg:poke 122601fa 1 1
+570t:dbg:poke 12260121 7 1
+570t:dbg:poke 5099ae 0 1
+570t:dbg:poke 5099af 0 1
+570t:dbg:poke 4e05ae 0 2
+570t:dbg:poke 4e19b0 0 1
+570t:dbg:poke 12457df0 0 2
+571t:dbg:call 47268b 0
+571t:dbg:call 4741cd 10 0
+571t:dbg:poke 5099a8 656 2
+571t:dbg:poke 5099aa 144 2
+571t:dbg:poke 5099ae 1 1
+571t:dbg:poke 5099af 1 1
+571t:dbg:poke 4e05ae 5 2
+571t:dbg:poke 12260121 4 1
+571t:dbg:poke 122601fa 200 1
+571t:dbg:poke 496208 1 1
+571t:dbg:poke 12260235 1 1
+571t:dbg:call 429278 0
+571t:dbg:poke 12260235 7 1
+571t:dbg:poke 496208 255 1
+571t:dbg:poke 122601fa 1 1
+571t:dbg:poke 12260121 7 1
+571t:dbg:poke 5099ae 0 1
+571t:dbg:poke 5099af 0 1
+571t:dbg:poke 4e05ae 0 2
+571t:dbg:poke 4e19b0 0 1
+571t:dbg:poke 12457df0 0 2
+572t:dbg:call 47268b 0
+572t:dbg:call 4741cd 10 0
+572t:dbg:poke 5099a8 528 2
+572t:dbg:poke 5099aa 144 2
+572t:dbg:poke 5099ae 1 1
+572t:dbg:poke 5099af 1 1
+572t:dbg:poke 4e05ae 5 2
+572t:dbg:poke 12260121 4 1
+572t:dbg:poke 122601fa 200 1
+572t:dbg:poke 496208 1 1
+572t:dbg:call 429278 0
+572t:dbg:poke 496208 255 1
+572t:dbg:poke 122601fa 1 1
+572t:dbg:poke 12260121 7 1
+572t:dbg:poke 5099ae 0 1
+572t:dbg:poke 5099af 0 1
+572t:dbg:poke 4e05ae 0 2
+572t:dbg:poke 4e19b0 0 1
+572t:dbg:poke 12457df0 0 2
+573t:dbg:call 47268b 0
+573t:dbg:call 4741cd 10 0
+573t:dbg:poke 5099a8 528 2
+573t:dbg:poke 5099aa 336 2
+573t:dbg:poke 5099ae 1 1
+573t:dbg:poke 5099af 1 1
+573t:dbg:poke 4e05ae 5 2
+573t:dbg:poke 12260121 4 1
+573t:dbg:poke 122601fa 200 1
+573t:dbg:poke 496208 2 1
+573t:dbg:call 429278 0
+573t:dbg:poke 496208 255 1
+573t:dbg:poke 122601fa 1 1
+573t:dbg:poke 12260121 7 1
+573t:dbg:poke 5099ae 0 1
+573t:dbg:poke 5099af 0 1
+573t:dbg:poke 4e05ae 0 2
+573t:dbg:poke 4e19b0 0 1
+573t:dbg:poke 12457df0 0 2
+574t:dbg:call 47268b 0
+574t:dbg:call 4741cd 10 0
+574t:dbg:poke 5099a8 656 2
+574t:dbg:poke 5099aa 144 2
+574t:dbg:poke 5099ae 1 1
+574t:dbg:poke 5099af 1 1
+574t:dbg:poke 4e05ae 5 2
+574t:dbg:poke 12260121 4 1
+574t:dbg:poke 122601fa 200 1
+574t:dbg:poke 496208 2 1
+574t:dbg:call 429278 0
+574t:dbg:poke 496208 255 1
+574t:dbg:poke 122601fa 1 1
+574t:dbg:poke 12260121 7 1
+574t:dbg:poke 5099ae 0 1
+574t:dbg:poke 5099af 0 1
+574t:dbg:poke 4e05ae 0 2
+574t:dbg:poke 4e19b0 0 1
+574t:dbg:poke 12457df0 0 2
+575t:dbg:call 47268b 0
+575t:dbg:call 4741cd 10 0
+575t:dbg:poke 5099a8 656 2
+575t:dbg:poke 5099aa 144 2
+575t:dbg:poke 5099ae 1 1
+575t:dbg:poke 5099af 1 1
+575t:dbg:poke 4e05ae 5 2
+575t:dbg:poke 12260121 4 1
+575t:dbg:poke 122601fa 200 1
+575t:dbg:poke 496208 2 1
+575t:dbg:poke 12260235 16 1
+575t:dbg:call 429278 0
+575t:dbg:poke 12260235 7 1
+575t:dbg:poke 496208 255 1
+575t:dbg:poke 122601fa 1 1
+575t:dbg:poke 12260121 7 1
+575t:dbg:poke 5099ae 0 1
+575t:dbg:poke 5099af 0 1
+575t:dbg:poke 4e05ae 0 2
+575t:dbg:poke 4e19b0 0 1
+575t:dbg:poke 12457df0 0 2
+576t:dbg:call 47268b 0
+576t:dbg:call 4741cd 10 0
+576t:dbg:poke 5099a8 656 2
+576t:dbg:poke 5099aa 144 2
+576t:dbg:poke 5099ae 1 1
+576t:dbg:poke 5099af 1 1
+576t:dbg:poke 4e05ae 5 2
+576t:dbg:poke 12260121 4 1
+576t:dbg:poke 122601fa 200 1
+576t:dbg:poke 496208 2 1
+576t:dbg:poke 12260235 1 1
+576t:dbg:call 429278 0
+576t:dbg:poke 12260235 7 1
+576t:dbg:poke 496208 255 1
+576t:dbg:poke 122601fa 1 1
+576t:dbg:poke 12260121 7 1
+576t:dbg:poke 5099ae 0 1
+576t:dbg:poke 5099af 0 1
+576t:dbg:poke 4e05ae 0 2
+576t:dbg:poke 4e19b0 0 1
+576t:dbg:poke 12457df0 0 2
+577t:dbg:call 47268b 0
+577t:dbg:call 4741cd 10 0
+577t:dbg:poke 5099a8 528 2
+577t:dbg:poke 5099aa 144 2
+577t:dbg:poke 5099ae 1 1
+577t:dbg:poke 5099af 1 1
+577t:dbg:poke 4e05ae 5 2
+577t:dbg:poke 12260121 4 1
+577t:dbg:poke 122601fa 200 1
+577t:dbg:poke 496208 2 1
+577t:dbg:call 429278 0
+577t:dbg:poke 496208 255 1
+577t:dbg:poke 122601fa 1 1
+577t:dbg:poke 12260121 7 1
+577t:dbg:poke 5099ae 0 1
+577t:dbg:poke 5099af 0 1
+577t:dbg:poke 4e05ae 0 2
+577t:dbg:poke 4e19b0 0 1
+577t:dbg:poke 12457df0 0 2
+578t:dbg:call 47268b 0
+578t:dbg:call 4741cd 10 0
+578t:dbg:poke 5099a8 528 2
+578t:dbg:poke 5099aa 336 2
+578t:dbg:poke 5099ae 1 1
+578t:dbg:poke 5099af 1 1
+578t:dbg:poke 4e05ae 5 2
+578t:dbg:poke 12260121 4 1
+578t:dbg:poke 122601fa 200 1
+578t:dbg:poke 496208 3 1
+578t:dbg:call 429278 0
+578t:dbg:poke 496208 255 1
+578t:dbg:poke 122601fa 1 1
+578t:dbg:poke 12260121 7 1
+578t:dbg:poke 5099ae 0 1
+578t:dbg:poke 5099af 0 1
+578t:dbg:poke 4e05ae 0 2
+578t:dbg:poke 4e19b0 0 1
+578t:dbg:poke 12457df0 0 2
+579t:dbg:call 47268b 0
+579t:dbg:call 4741cd 10 0
+579t:dbg:poke 5099a8 656 2
+579t:dbg:poke 5099aa 144 2
+579t:dbg:poke 5099ae 1 1
+579t:dbg:poke 5099af 1 1
+579t:dbg:poke 4e05ae 5 2
+579t:dbg:poke 12260121 4 1
+579t:dbg:poke 122601fa 200 1
+579t:dbg:poke 496208 3 1
+579t:dbg:call 429278 0
+579t:dbg:poke 496208 255 1
+579t:dbg:poke 122601fa 1 1
+579t:dbg:poke 12260121 7 1
+579t:dbg:poke 5099ae 0 1
+579t:dbg:poke 5099af 0 1
+579t:dbg:poke 4e05ae 0 2
+579t:dbg:poke 4e19b0 0 1
+579t:dbg:poke 12457df0 0 2
+580t:dbg:call 47268b 0
+580t:dbg:call 4741cd 10 0
+580t:dbg:poke 5099a8 656 2
+580t:dbg:poke 5099aa 144 2
+580t:dbg:poke 5099ae 1 1
+580t:dbg:poke 5099af 1 1
+580t:dbg:poke 4e05ae 5 2
+580t:dbg:poke 12260121 4 1
+580t:dbg:poke 122601fa 200 1
+580t:dbg:poke 496208 3 1
+580t:dbg:poke 12260235 16 1
+580t:dbg:call 429278 0
+580t:dbg:poke 12260235 7 1
+580t:dbg:poke 496208 255 1
+580t:dbg:poke 122601fa 1 1
+580t:dbg:poke 12260121 7 1
+580t:dbg:poke 5099ae 0 1
+580t:dbg:poke 5099af 0 1
+580t:dbg:poke 4e05ae 0 2
+580t:dbg:poke 4e19b0 0 1
+580t:dbg:poke 12457df0 0 2
+581t:dbg:call 47268b 0
+581t:dbg:call 4741cd 10 0
+581t:dbg:poke 5099a8 656 2
+581t:dbg:poke 5099aa 144 2
+581t:dbg:poke 5099ae 1 1
+581t:dbg:poke 5099af 1 1
+581t:dbg:poke 4e05ae 5 2
+581t:dbg:poke 12260121 4 1
+581t:dbg:poke 122601fa 200 1
+581t:dbg:poke 496208 3 1
+581t:dbg:poke 12260235 1 1
+581t:dbg:call 429278 0
+581t:dbg:poke 12260235 7 1
+581t:dbg:poke 496208 255 1
+581t:dbg:poke 122601fa 1 1
+581t:dbg:poke 12260121 7 1
+581t:dbg:poke 5099ae 0 1
+581t:dbg:poke 5099af 0 1
+581t:dbg:poke 4e05ae 0 2
+581t:dbg:poke 4e19b0 0 1
+581t:dbg:poke 12457df0 0 2
+582t:dbg:call 47268b 0
+582t:dbg:call 4741cd 10 0
+582t:dbg:poke 5099a8 528 2
+582t:dbg:poke 5099aa 144 2
+582t:dbg:poke 5099ae 1 1
+582t:dbg:poke 5099af 1 1
+582t:dbg:poke 4e05ae 5 2
+582t:dbg:poke 12260121 4 1
+582t:dbg:poke 122601fa 200 1
+582t:dbg:poke 496208 3 1
+582t:dbg:call 429278 0
+582t:dbg:poke 496208 255 1
+582t:dbg:poke 122601fa 1 1
+582t:dbg:poke 12260121 7 1
+582t:dbg:poke 5099ae 0 1
+582t:dbg:poke 5099af 0 1
+582t:dbg:poke 4e05ae 0 2
+582t:dbg:poke 4e19b0 0 1
+582t:dbg:poke 12457df0 0 2
+583t:dbg:call 47268b 0
+583t:dbg:call 4741cd 10 0
+583t:dbg:poke 5099a8 528 2
+583t:dbg:poke 5099aa 336 2
+583t:dbg:poke 5099ae 1 1
+583t:dbg:poke 5099af 1 1
+583t:dbg:poke 4e05ae 5 2
+583t:dbg:poke 12260121 4 1
+583t:dbg:poke 122601fa 200 1
+583t:dbg:poke 496208 4 1
+583t:dbg:call 429278 0
+583t:dbg:poke 496208 255 1
+583t:dbg:poke 122601fa 1 1
+583t:dbg:poke 12260121 7 1
+583t:dbg:poke 5099ae 0 1
+583t:dbg:poke 5099af 0 1
+583t:dbg:poke 4e05ae 0 2
+583t:dbg:poke 4e19b0 0 1
+583t:dbg:poke 12457df0 0 2
+584t:dbg:call 47268b 0
+584t:dbg:call 4741cd 10 0
+584t:dbg:poke 5099a8 656 2
+584t:dbg:poke 5099aa 144 2
+584t:dbg:poke 5099ae 1 1
+584t:dbg:poke 5099af 1 1
+584t:dbg:poke 4e05ae 5 2
+584t:dbg:poke 12260121 4 1
+584t:dbg:poke 122601fa 200 1
+584t:dbg:poke 496208 4 1
+584t:dbg:call 429278 0
+584t:dbg:poke 496208 255 1
+584t:dbg:poke 122601fa 1 1
+584t:dbg:poke 12260121 7 1
+584t:dbg:poke 5099ae 0 1
+584t:dbg:poke 5099af 0 1
+584t:dbg:poke 4e05ae 0 2
+584t:dbg:poke 4e19b0 0 1
+584t:dbg:poke 12457df0 0 2
+585t:dbg:call 47268b 0
+585t:dbg:call 4741cd 10 0
+585t:dbg:poke 5099a8 656 2
+585t:dbg:poke 5099aa 144 2
+585t:dbg:poke 5099ae 1 1
+585t:dbg:poke 5099af 1 1
+585t:dbg:poke 4e05ae 5 2
+585t:dbg:poke 12260121 4 1
+585t:dbg:poke 122601fa 200 1
+585t:dbg:poke 496208 4 1
+585t:dbg:poke 12260235 16 1
+585t:dbg:call 429278 0
+585t:dbg:poke 12260235 7 1
+585t:dbg:poke 496208 255 1
+585t:dbg:poke 122601fa 1 1
+585t:dbg:poke 12260121 7 1
+585t:dbg:poke 5099ae 0 1
+585t:dbg:poke 5099af 0 1
+585t:dbg:poke 4e05ae 0 2
+585t:dbg:poke 4e19b0 0 1
+585t:dbg:poke 12457df0 0 2
+586t:dbg:call 47268b 0
+586t:dbg:call 4741cd 10 0
+586t:dbg:poke 5099a8 656 2
+586t:dbg:poke 5099aa 144 2
+586t:dbg:poke 5099ae 1 1
+586t:dbg:poke 5099af 1 1
+586t:dbg:poke 4e05ae 5 2
+586t:dbg:poke 12260121 4 1
+586t:dbg:poke 122601fa 200 1
+586t:dbg:poke 496208 4 1
+586t:dbg:poke 12260235 1 1
+586t:dbg:call 429278 0
+586t:dbg:poke 12260235 7 1
+586t:dbg:poke 496208 255 1
+586t:dbg:poke 122601fa 1 1
+586t:dbg:poke 12260121 7 1
+586t:dbg:poke 5099ae 0 1
+586t:dbg:poke 5099af 0 1
+586t:dbg:poke 4e05ae 0 2
+586t:dbg:poke 4e19b0 0 1
+586t:dbg:poke 12457df0 0 2
+587t:dbg:call 47268b 0
+587t:dbg:call 4741cd 10 0
+587t:dbg:poke 5099a8 528 2
+587t:dbg:poke 5099aa 144 2
+587t:dbg:poke 5099ae 1 1
+587t:dbg:poke 5099af 1 1
+587t:dbg:poke 4e05ae 5 2
+587t:dbg:poke 12260121 4 1
+587t:dbg:poke 122601fa 200 1
+587t:dbg:poke 496208 4 1
+587t:dbg:call 429278 0
+587t:dbg:poke 496208 255 1
+587t:dbg:poke 122601fa 1 1
+587t:dbg:poke 12260121 7 1
+587t:dbg:poke 5099ae 0 1
+587t:dbg:poke 5099af 0 1
+587t:dbg:poke 4e05ae 0 2
+587t:dbg:poke 4e19b0 0 1
+587t:dbg:poke 12457df0 0 2
+588t:dbg:call 47268b 0
+588t:dbg:call 4741cd 10 0
+588t:dbg:poke 5099a8 528 2
+588t:dbg:poke 5099aa 336 2
+588t:dbg:poke 5099ae 1 1
+588t:dbg:poke 5099af 1 1
+588t:dbg:poke 4e05ae 5 2
+588t:dbg:poke 12260121 4 1
+588t:dbg:poke 122601fa 200 1
+588t:dbg:poke 496208 5 1
+588t:dbg:call 429278 0
+588t:dbg:poke 496208 255 1
+588t:dbg:poke 122601fa 1 1
+588t:dbg:poke 12260121 7 1
+588t:dbg:poke 5099ae 0 1
+588t:dbg:poke 5099af 0 1
+588t:dbg:poke 4e05ae 0 2
+588t:dbg:poke 4e19b0 0 1
+588t:dbg:poke 12457df0 0 2
+589t:dbg:call 47268b 0
+589t:dbg:call 4741cd 10 0
+589t:dbg:poke 5099a8 656 2
+589t:dbg:poke 5099aa 144 2
+589t:dbg:poke 5099ae 1 1
+589t:dbg:poke 5099af 1 1
+589t:dbg:poke 4e05ae 5 2
+589t:dbg:poke 12260121 4 1
+589t:dbg:poke 122601fa 200 1
+589t:dbg:poke 496208 5 1
+589t:dbg:call 429278 0
+589t:dbg:poke 496208 255 1
+589t:dbg:poke 122601fa 1 1
+589t:dbg:poke 12260121 7 1
+589t:dbg:poke 5099ae 0 1
+589t:dbg:poke 5099af 0 1
+589t:dbg:poke 4e05ae 0 2
+589t:dbg:poke 4e19b0 0 1
+589t:dbg:poke 12457df0 0 2
+590t:dbg:call 47268b 0
+590t:dbg:call 4741cd 10 0
+590t:dbg:poke 5099a8 656 2
+590t:dbg:poke 5099aa 144 2
+590t:dbg:poke 5099ae 1 1
+590t:dbg:poke 5099af 1 1
+590t:dbg:poke 4e05ae 5 2
+590t:dbg:poke 12260121 4 1
+590t:dbg:poke 122601fa 200 1
+590t:dbg:poke 496208 5 1
+590t:dbg:poke 12260235 16 1
+590t:dbg:call 429278 0
+590t:dbg:poke 12260235 7 1
+590t:dbg:poke 496208 255 1
+590t:dbg:poke 122601fa 1 1
+590t:dbg:poke 12260121 7 1
+590t:dbg:poke 5099ae 0 1
+590t:dbg:poke 5099af 0 1
+590t:dbg:poke 4e05ae 0 2
+590t:dbg:poke 4e19b0 0 1
+590t:dbg:poke 12457df0 0 2
+591t:dbg:call 47268b 0
+591t:dbg:call 4741cd 10 0
+591t:dbg:poke 5099a8 656 2
+591t:dbg:poke 5099aa 144 2
+591t:dbg:poke 5099ae 1 1
+591t:dbg:poke 5099af 1 1
+591t:dbg:poke 4e05ae 5 2
+591t:dbg:poke 12260121 4 1
+591t:dbg:poke 122601fa 200 1
+591t:dbg:poke 496208 5 1
+591t:dbg:poke 12260235 1 1
+591t:dbg:call 429278 0
+591t:dbg:poke 12260235 7 1
+591t:dbg:poke 496208 255 1
+591t:dbg:poke 122601fa 1 1
+591t:dbg:poke 12260121 7 1
+591t:dbg:poke 5099ae 0 1
+591t:dbg:poke 5099af 0 1
+591t:dbg:poke 4e05ae 0 2
+591t:dbg:poke 4e19b0 0 1
+591t:dbg:poke 12457df0 0 2
+592t:dbg:call 47268b 0
+592t:dbg:call 4741cd 10 0
+592t:dbg:poke 5099a8 528 2
+592t:dbg:poke 5099aa 144 2
+592t:dbg:poke 5099ae 1 1
+592t:dbg:poke 5099af 1 1
+592t:dbg:poke 4e05ae 5 2
+592t:dbg:poke 12260121 4 1
+592t:dbg:poke 122601fa 200 1
+592t:dbg:poke 496208 5 1
+592t:dbg:call 429278 0
+592t:dbg:poke 496208 255 1
+592t:dbg:poke 122601fa 1 1
+592t:dbg:poke 12260121 7 1
+592t:dbg:poke 5099ae 0 1
+592t:dbg:poke 5099af 0 1
+592t:dbg:poke 4e05ae 0 2
+592t:dbg:poke 4e19b0 0 1
+592t:dbg:poke 12457df0 0 2
+593t:dbg:call 47268b 0
+593t:dbg:call 4741cd 10 0
+593t:dbg:poke 5099a8 528 2
+593t:dbg:poke 5099aa 336 2
+593t:dbg:poke 5099ae 1 1
+593t:dbg:poke 5099af 1 1
+593t:dbg:poke 4e05ae 5 2
+593t:dbg:call 429278 0
+593t:dbg:poke 5099ae 0 1
+593t:dbg:poke 5099af 0 1
+593t:dbg:poke 4e05ae 0 2
+593t:dbg:poke 4e19b0 0 1
+593t:dbg:poke 12457df0 0 2
+594t:dbg:call 47268b 0
+594t:dbg:poke 5099a8 528 2
+594t:dbg:poke 5099aa 336 2
+594t:dbg:poke 5099ae 1 1
+594t:dbg:poke 5099af 1 1
+594t:dbg:poke 4e05ae 5 2
+594t:dbg:call 429278 0
+594t:dbg:poke 5099ae 0 1
+594t:dbg:poke 5099af 0 1
+594t:dbg:poke 4e05ae 0 2
+594t:dbg:poke 4e19b0 0 1
+594t:dbg:poke 12457df0 0 2
+595t:dbg:call 47268b 0
+595t:dbg:call 4741cd 10 0
+595t:dbg:poke 5099a8 528 2
+595t:dbg:poke 5099aa 336 2
+595t:dbg:poke 5099ae 1 1
+595t:dbg:poke 5099af 1 1
+595t:dbg:poke 4e05ae 10 2
+595t:dbg:poke 12260121 14 1
+595t:dbg:poke 122601fa 50 1
+595t:dbg:call 429278 0
+595t:dbg:poke 122601fa 1 1
+595t:dbg:poke 12260121 7 1
+595t:dbg:poke 5099ae 0 1
+595t:dbg:poke 5099af 0 1
+595t:dbg:poke 4e05ae 0 2
+595t:dbg:poke 4e19b0 0 1
+595t:dbg:poke 12457df0 0 2
+596t:dbg:call 47268b 0
+596t:dbg:call 4741cd 10 0
+596t:dbg:poke 5099a8 528 2
+596t:dbg:poke 5099aa 336 2
+596t:dbg:poke 5099ae 1 1
+596t:dbg:poke 5099af 1 1
+596t:dbg:poke 4e05ae 10 2
+596t:dbg:poke 12260121 14 1
+596t:dbg:poke 122601fa 50 1
+596t:dbg:poke 122601f8 10 2
+596t:dbg:call 429278 0
+596t:dbg:poke 122601f8 0 2
+596t:dbg:poke 122601fa 1 1
+596t:dbg:poke 12260121 7 1
+596t:dbg:poke 5099ae 0 1
+596t:dbg:poke 5099af 0 1
+596t:dbg:poke 4e05ae 0 2
+596t:dbg:poke 4e19b0 0 1
+596t:dbg:poke 12457df0 0 2
+597t:dbg:call 47268b 0
+597t:dbg:call 4741cd 10 0
+597t:dbg:poke 5099a8 528 2
+597t:dbg:poke 5099aa 336 2
+597t:dbg:poke 5099ae 1 1
+597t:dbg:poke 5099af 1 1
+597t:dbg:poke 4e05ae 10 2
+597t:dbg:call 429278 0
+597t:dbg:poke 5099ae 0 1
+597t:dbg:poke 5099af 0 1
+597t:dbg:poke 4e05ae 0 2
+597t:dbg:poke 4e19b0 0 1
+597t:dbg:poke 12457df0 0 2
+598t:dbg:call 47268b 0
+598t:dbg:call 4741cd 10 0
+598t:dbg:poke 5099a8 336 2
+598t:dbg:poke 5099aa 208 2
+598t:dbg:poke 5099ae 1 1
+598t:dbg:poke 5099af 1 1
+598t:dbg:poke 4e05ae 11 2
+598t:dbg:poke 12260121 8 1
+598t:dbg:poke 49a0d0 3 1
+598t:dbg:poke 496209 1 1
+598t:dbg:call 429278 0
+598t:dbg:poke 496209 255 1
+598t:dbg:poke 49a0d0 2 1
+598t:dbg:poke 12260121 7 1
+598t:dbg:poke 5099ae 0 1
+598t:dbg:poke 5099af 0 1
+598t:dbg:poke 4e05ae 0 2
+598t:dbg:poke 4e19b0 0 1
+598t:dbg:poke 12457df0 0 2
+599t:dbg:call 47268b 0
+599t:dbg:call 4741cd 10 0
+599t:dbg:poke 5099a8 336 2
+599t:dbg:poke 5099aa 208 2
+599t:dbg:poke 5099ae 1 1
+599t:dbg:poke 5099af 1 1
+599t:dbg:poke 4e05ae 11 2
+599t:dbg:poke 12260121 8 1
+599t:dbg:poke 49a0d0 3 1
+599t:dbg:poke 496209 3 1
+599t:dbg:call 429278 0
+599t:dbg:poke 496209 255 1
+599t:dbg:poke 49a0d0 2 1
+599t:dbg:poke 12260121 7 1
+599t:dbg:poke 5099ae 0 1
+599t:dbg:poke 5099af 0 1
+599t:dbg:poke 4e05ae 0 2
+599t:dbg:poke 4e19b0 0 1
+599t:dbg:poke 12457df0 0 2
+600t:dbg:call 47268b 0
+600t:dbg:call 4741cd 10 0
+600t:dbg:poke 5099a8 336 2
+600t:dbg:poke 5099aa 208 2
+600t:dbg:poke 5099ae 1 1
+600t:dbg:poke 5099af 1 1
+600t:dbg:poke 4e05ae 11 2
+600t:dbg:poke 12260121 8 1
+600t:dbg:poke 49a0d0 7 1
+600t:dbg:poke 496209 3 1
+600t:dbg:call 429278 0
+600t:dbg:poke 496209 255 1
+600t:dbg:poke 49a0d0 2 1
+600t:dbg:poke 12260121 7 1
+600t:dbg:poke 5099ae 0 1
+600t:dbg:poke 5099af 0 1
+600t:dbg:poke 4e05ae 0 2
+600t:dbg:poke 4e19b0 0 1
+600t:dbg:poke 12457df0 0 2
+601t:dbg:call 47268b 0
+601t:dbg:call 4741cd 10 0
+601t:dbg:poke 5099a8 336 2
+601t:dbg:poke 5099aa 208 2
+601t:dbg:poke 5099ae 1 1
+601t:dbg:poke 5099af 1 1
+601t:dbg:poke 4e05ae 11 2
+601t:dbg:poke 12260121 8 1
+601t:dbg:poke 49a0d0 7 1
+601t:dbg:poke 496209 1 1
+601t:dbg:call 429278 0
+601t:dbg:poke 496209 255 1
+601t:dbg:poke 49a0d0 2 1
+601t:dbg:poke 12260121 7 1
+601t:dbg:poke 5099ae 0 1
+601t:dbg:poke 5099af 0 1
+601t:dbg:poke 4e05ae 0 2
+601t:dbg:poke 4e19b0 0 1
+601t:dbg:poke 12457df0 0 2
+602t:dbg:call 47268b 0
+602t:dbg:call 4741cd 10 0
+602t:dbg:poke 5099a8 336 2
+602t:dbg:poke 5099aa 208 2
+602t:dbg:poke 5099ae 1 1
+602t:dbg:poke 5099af 1 1
+602t:dbg:poke 4e05ae 11 2
+602t:dbg:poke 12260121 8 1
+602t:dbg:poke 49a0d0 2 1
+602t:dbg:poke 496209 1 1
+602t:dbg:call 429278 0
+602t:dbg:poke 496209 255 1
+602t:dbg:poke 49a0d0 2 1
+602t:dbg:poke 12260121 7 1
+602t:dbg:poke 5099ae 0 1
+602t:dbg:poke 5099af 0 1
+602t:dbg:poke 4e05ae 0 2
+602t:dbg:poke 4e19b0 0 1
+602t:dbg:poke 12457df0 0 2
+603t:dbg:call 47268b 0
+603t:dbg:call 4741cd 10 0
+603t:dbg:poke 5099a8 528 2
+603t:dbg:poke 5099aa 336 2
+603t:dbg:poke 5099ae 1 1
+603t:dbg:poke 5099af 1 1
+603t:dbg:poke 4e05ae 11 2
+603t:dbg:call 429278 0
+603t:dbg:poke 5099ae 0 1
+603t:dbg:poke 5099af 0 1
+603t:dbg:poke 4e05ae 0 2
+603t:dbg:poke 4e19b0 0 1
+603t:dbg:poke 12457df0 0 2
+604t:dbg:call 47268b 0
+604t:dbg:poke 5099a8 528 2
+604t:dbg:poke 5099aa 336 2
+604t:dbg:poke 5099ae 1 1
+604t:dbg:poke 5099af 1 1
+604t:dbg:poke 4e05ae 11 2
+604t:dbg:call 429278 0
+604t:dbg:poke 5099ae 0 1
+604t:dbg:poke 5099af 0 1
+604t:dbg:poke 4e05ae 0 2
+604t:dbg:poke 4e19b0 0 1
+604t:dbg:poke 12457df0 0 2
+605t:dbg:call 47268b 0
+605t:dbg:poke 5099a8 0 2
+605t:dbg:poke 5099aa 300 2
+605t:dbg:call 429278 0
+605t:dbg:poke 12457df0 0 2
+606t:dbg:call 47268b 0
+606t:dbg:poke 5099a8 0 2
+606t:dbg:poke 5099aa 300 2
+606t:dbg:poke 5099ae 1 1
+606t:dbg:call 429278 0
+606t:dbg:poke 5099ae 0 1
+606t:dbg:poke 4e19b0 0 1
+606t:dbg:poke 12457df0 0 2
+607t:dbg:call 47268b 0
+607t:dbg:call 4741cd 10 0
+607t:dbg:poke 5099a8 60 2
+607t:dbg:poke 5099aa 60 2
+607t:dbg:poke 5099ae 1 1
+607t:dbg:poke 5099af 1 1
+607t:dbg:call 429278 0
+607t:dbg:poke 5099ae 0 1
+607t:dbg:poke 5099af 0 1
+607t:dbg:poke 4e19b0 0 1
+607t:dbg:poke 12457df0 0 2
+608t:dbg:call 47268b 0
+608t:dbg:poke 5099a8 60 2
+608t:dbg:poke 5099aa 60 2
+608t:dbg:poke 5099ae 1 1
+608t:dbg:call 429278 0
+608t:dbg:poke 5099ae 0 1
+608t:dbg:poke 4e19b0 0 1
+608t:dbg:poke 12457df0 0 2
+609t:dbg:call 47268b 0
+609t:dbg:poke 5099a8 60 2
+609t:dbg:poke 5099aa 60 2
+609t:dbg:poke 4e05a8 1 1
+609t:dbg:call 429278 0
+609t:dbg:poke 4e05a8 0 1
+609t:dbg:poke 12457df0 0 2
+610t:dbg:call 47268b 0
+610t:dbg:poke 5099a8 60 2
+610t:dbg:poke 5099aa 60 2
+610t:dbg:poke 5099b1 1 1
+610t:dbg:poke 4e05a8 1 1
+610t:dbg:call 429278 0
+610t:dbg:poke 4e05a8 0 1
+610t:dbg:poke 5099b1 0 1
+610t:dbg:poke 12457df0 0 2
+611t:dbg:call 47268b 0
+611t:dbg:poke 5099a8 528 2
+611t:dbg:poke 5099aa 336 2
+611t:dbg:poke 5099b1 1 1
+611t:dbg:poke 4e062c 8 2
+611t:dbg:call 429278 0
+611t:dbg:poke 4e062c 0 2
+611t:dbg:poke 5099b1 0 1
+611t:dbg:poke 12457df0 0 2
+612t:dbg:call 47268b 0
+612t:dbg:poke 5099a8 60 2
+612t:dbg:poke 5099aa 60 2
+612t:dbg:poke 5099b1 1 1
+612t:dbg:call 429278 0
+612t:dbg:poke 5099b1 0 1
+612t:dbg:poke 12457df0 0 2
+613t:dbg:call 47268b 0
+613t:dbg:poke 5099a8 64 2
+613t:dbg:poke 5099aa 64 2
+613t:dbg:poke 5099b1 1 1
+613t:dbg:call 429278 0
+613t:dbg:poke 5099b1 0 1
+613t:dbg:poke 12457df0 0 2
+614t:dbg:call 47268b 0
+614t:dbg:poke 5099a8 300 2
+614t:dbg:poke 5099aa 300 2
+614t:dbg:call 429278 0
+614t:dbg:poke 12457df0 0 2
+615t:dbg:call 47268b 0
+615t:dbg:poke 5099a8 300 2
+615t:dbg:poke 5099aa 300 2
+615t:dbg:poke 5099b1 1 1
+615t:dbg:poke 50a9b4 26 2
+615t:dbg:poke 509b5c 800 4
+615t:dbg:poke 509b60 600 4
+615t:dbg:poke 4e05aa 1 1
+615t:dbg:call 429278 0
+615t:dbg:poke 4e05aa 0 1
+615t:dbg:poke 509b60 1 4
+615t:dbg:poke 509b5c 1 4
+615t:dbg:poke 50a9b4 1 2
+615t:dbg:poke 5099b1 0 1
+615t:dbg:poke 12457df0 0 2
+616t:dbg:call 47268b 0
+616t:dbg:poke 5099a8 300 2
+616t:dbg:poke 5099aa 300 2
+616t:dbg:poke 5099b1 1 1
+616t:dbg:poke 50a9b4 26 2
+616t:dbg:poke 509b5c 800 4
+616t:dbg:poke 509b60 600 4
+616t:dbg:poke 4e05aa 1 1
+616t:dbg:call 429278 0
+616t:dbg:poke 4e05aa 0 1
+616t:dbg:poke 509b60 1 4
+616t:dbg:poke 509b5c 1 4
+616t:dbg:poke 50a9b4 1 2
+616t:dbg:poke 5099b1 0 1
+616t:dbg:poke 12457df0 0 2
+617t:dbg:call 47268b 0
+617t:dbg:poke 5099a8 300 2
+617t:dbg:poke 5099aa 300 2
+617t:dbg:poke 50a9b4 26 2
+617t:dbg:poke 509b5c 800 4
+617t:dbg:poke 509b60 600 4
+617t:dbg:poke 4e05aa 1 1
+617t:dbg:call 429278 0
+617t:dbg:poke 4e05aa 0 1
+617t:dbg:poke 509b60 1 4
+617t:dbg:poke 509b5c 1 4
+617t:dbg:poke 50a9b4 1 2
+617t:dbg:poke 12457df0 0 2
+618t:dbg:call 47268b 0
+618t:dbg:poke 5099a8 300 2
+618t:dbg:poke 5099aa 300 2
+618t:dbg:poke 5099ae 1 1
+618t:dbg:poke 5099af 1 1
+618t:dbg:poke 50a9b4 28 2
+618t:dbg:poke 509b7c 800 4
+618t:dbg:poke 509b80 600 4
+618t:dbg:call 429278 0
+618t:dbg:poke 509b80 1 4
+618t:dbg:poke 509b7c 1 4
+618t:dbg:poke 50a9b4 1 2
+618t:dbg:poke 5099ae 0 1
+618t:dbg:poke 5099af 0 1
+618t:dbg:poke 4e19b0 0 1
+618t:dbg:poke 12457df0 0 2
+619t:dbg:call 47268b 0
+619t:dbg:poke 5099a8 300 2
+619t:dbg:poke 5099aa 300 2
+619t:dbg:poke 5099ae 1 1
+619t:dbg:poke 50a9b4 31 2
+619t:dbg:poke 509bac 800 4
+619t:dbg:poke 509bb0 600 4
+619t:dbg:call 429278 0
+619t:dbg:poke 509bb0 1 4
+619t:dbg:poke 509bac 1 4
+619t:dbg:poke 50a9b4 1 2
+619t:dbg:poke 5099ae 0 1
+619t:dbg:poke 4e19b0 0 1
+619t:dbg:poke 12457df0 0 2
+620t:dbg:call 47268b 0
+620t:dbg:poke 5099a8 300 2
+620t:dbg:poke 5099aa 300 2
+620t:dbg:poke 5099ae 1 1
+620t:dbg:poke 5099af 1 1
+620t:dbg:poke 50a9b4 9 2
+620t:dbg:poke 509a4c 800 4
+620t:dbg:poke 509a50 600 4
+620t:dbg:call 429278 0
+620t:dbg:poke 509a50 1 4
+620t:dbg:poke 509a4c 1 4
+620t:dbg:poke 50a9b4 1 2
+620t:dbg:poke 5099ae 0 1
+620t:dbg:poke 5099af 0 1
+620t:dbg:poke 4e19b0 0 1
+620t:dbg:poke 12457df0 0 2
+621t:dbg:call 47268b 0
+621t:dbg:poke 5099a8 300 2
+621t:dbg:poke 5099aa 300 2
+621t:dbg:poke 5099ae 1 1
+621t:dbg:poke 5099af 1 1
+621t:dbg:poke 50a9b4 12 2
+621t:dbg:poke 509a7c 800 4
+621t:dbg:poke 509a80 600 4
+621t:dbg:call 429278 0
+621t:dbg:poke 509a80 1 4
+621t:dbg:poke 509a7c 1 4
+621t:dbg:poke 50a9b4 1 2
+621t:dbg:poke 5099ae 0 1
+621t:dbg:poke 5099af 0 1
+621t:dbg:poke 4e19b0 0 1
+621t:dbg:poke 12457df0 0 2
+622t:dbg:call 47268b 0
+622t:dbg:poke 5099a8 300 2
+622t:dbg:poke 5099aa 300 2
+622t:dbg:poke 5099ae 1 1
+622t:dbg:poke 5099af 1 1
+622t:dbg:poke 50a9b4 32 2
+622t:dbg:poke 509bbc 800 4
+622t:dbg:poke 509bc0 600 4
+622t:dbg:poke 50a9b6 32 2
+622t:dbg:call 429278 0
+622t:dbg:poke 50a9b6 31 2
+622t:dbg:poke 509bc0 1 4
+622t:dbg:poke 509bbc 1 4
+622t:dbg:poke 50a9b4 1 2
+622t:dbg:poke 5099ae 0 1
+622t:dbg:poke 5099af 0 1
+622t:dbg:poke 4e19b0 0 1
+622t:dbg:poke 12457df0 0 2
+623t:dbg:call 47268b 0
+623t:dbg:poke 5099a8 300 2
+623t:dbg:poke 5099aa 300 2
+623t:dbg:poke 5099ae 1 1
+623t:dbg:poke 5099af 1 1
+623t:dbg:poke 50a9b4 29 2
+623t:dbg:call 429278 0
+623t:dbg:poke 50a9b4 1 2
+623t:dbg:poke 5099ae 0 1
+623t:dbg:poke 5099af 0 1
+623t:dbg:poke 4e19b0 0 1
+623t:dbg:poke 12457df0 0 2
+624t:dbg:call 47268b 0
+624t:dbg:poke 5099a8 300 2
+624t:dbg:poke 5099aa 300 2
+624t:dbg:poke 5099ae 1 1
+624t:dbg:poke 5099af 1 1
+624t:dbg:poke 50a9b4 27 2
+624t:dbg:poke 509b6c 800 4
+624t:dbg:poke 509b70 600 4
+624t:dbg:call 429278 0
+624t:dbg:poke 509b70 1 4
+624t:dbg:poke 509b6c 1 4
+624t:dbg:poke 50a9b4 1 2
+624t:dbg:poke 5099ae 0 1
+624t:dbg:poke 5099af 0 1
+624t:dbg:poke 4e19b0 0 1
+624t:dbg:poke 12457df0 0 2
+625t:dbg:call 47268b 0
+625t:dbg:poke 5099a8 15 2
+625t:dbg:poke 5099aa 570 2
+625t:dbg:poke 495be0 0 2
+625t:dbg:call 429278 0
+625t:dbg:poke 495be0 65535 2
+625t:dbg:poke 12457df0 0 2
+626t:dbg:call 47268b 0
+626t:dbg:poke 5099a8 15 2
+626t:dbg:poke 5099aa 570 2
+626t:dbg:poke 5099ae 1 1
+626t:dbg:poke 5099af 1 1
+626t:dbg:poke 495be0 0 2
+626t:dbg:call 429278 0
+626t:dbg:poke 495be0 65535 2
+626t:dbg:poke 5099ae 0 1
+626t:dbg:poke 5099af 0 1
+626t:dbg:poke 4e19b0 0 1
+626t:dbg:poke 12457df0 0 2
+627t:dbg:call 47268b 0
+627t:dbg:poke 5099a8 280 2
+627t:dbg:poke 5099aa 570 2
+627t:dbg:poke 495be0 0 2
+627t:dbg:call 429278 0
+627t:dbg:poke 495be0 65535 2
+627t:dbg:poke 12457df0 0 2
+628t:dbg:call 47268b 0
+628t:dbg:poke 5099a8 280 2
+628t:dbg:poke 5099aa 570 2
+628t:dbg:poke 5099ae 1 1
+628t:dbg:poke 5099af 1 1
+628t:dbg:poke 495be0 0 2
+628t:dbg:call 429278 0
+628t:dbg:poke 495be0 65535 2
+628t:dbg:poke 5099ae 0 1
+628t:dbg:poke 5099af 0 1
+628t:dbg:poke 4e19b0 0 1
+628t:dbg:poke 12457df0 0 2
+629t:dbg:call 47268b 0
+629t:dbg:poke 5099a8 400 2
+629t:dbg:poke 5099aa 570 2
+629t:dbg:poke 495be0 0 2
+629t:dbg:call 429278 0
+629t:dbg:poke 495be0 65535 2
+629t:dbg:poke 12457df0 0 2
+630t:dbg:call 47268b 0
+630t:dbg:poke 5099a8 400 2
+630t:dbg:poke 5099aa 570 2
+630t:dbg:poke 5099ae 1 1
+630t:dbg:poke 5099af 1 1
+630t:dbg:poke 495be0 0 2
+630t:dbg:call 429278 0
+630t:dbg:poke 495be0 65535 2
+630t:dbg:poke 5099ae 0 1
+630t:dbg:poke 5099af 0 1
+630t:dbg:poke 4e19b0 0 1
+630t:dbg:poke 12457df0 0 2
+631t:dbg:call 47268b 0
+631t:dbg:poke 5099a8 120 2
+631t:dbg:poke 5099aa 570 2
+631t:dbg:poke 495be0 0 2
+631t:dbg:call 429278 0
+631t:dbg:poke 495be0 65535 2
+631t:dbg:poke 12457df0 0 2
+632t:dbg:call 47268b 0
+632t:dbg:poke 5099a8 120 2
+632t:dbg:poke 5099aa 570 2
+632t:dbg:poke 5099ae 1 1
+632t:dbg:poke 5099af 1 1
+632t:dbg:poke 495be0 0 2
+632t:dbg:call 429278 0
+632t:dbg:poke 495be0 65535 2
+632t:dbg:poke 5099ae 0 1
+632t:dbg:poke 5099af 0 1
+632t:dbg:poke 4e19b0 0 1
+632t:dbg:poke 12457df0 0 2
+633t:dbg:call 47268b 0
+633t:dbg:poke 5099a8 60 2
+633t:dbg:poke 5099aa 570 2
+633t:dbg:poke 495be0 0 2
+633t:dbg:poke 4e2eaa 500 2
+633t:dbg:poke 4e2eb2 500 2
+633t:dbg:poke 4e2eba 500 2
+633t:dbg:poke 4dd7fa 2 1
+633t:dbg:poke 4dd7be 1 2
+633t:dbg:call 429278 0
+633t:dbg:poke 4dd7be 5 2
+633t:dbg:poke 4dd7fa 6 1
+633t:dbg:poke 4e2eba 30 2
+633t:dbg:poke 4e2eb2 30 2
+633t:dbg:poke 4e2eaa 0 2
+633t:dbg:poke 495be0 65535 2
+633t:dbg:poke 12457df0 0 2
+634t:dbg:call 47268b 0
+634t:dbg:poke 5099a8 60 2
+634t:dbg:poke 5099aa 570 2
+634t:dbg:poke 5099ae 1 1
+634t:dbg:poke 5099af 1 1
+634t:dbg:poke 495be0 0 2
+634t:dbg:poke 4e2eaa 500 2
+634t:dbg:poke 4e2eb2 500 2
+634t:dbg:poke 4e2eba 500 2
+634t:dbg:poke 4dd7fa 2 1
+634t:dbg:poke 4dd7be 1 2
+634t:dbg:call 429278 0
+634t:dbg:poke 4dd7be 5 2
+634t:dbg:poke 4dd7fa 6 1
+634t:dbg:poke 4e2eba 30 2
+634t:dbg:poke 4e2eb2 30 2
+634t:dbg:poke 4e2eaa 0 2
+634t:dbg:poke 495be0 65535 2
+634t:dbg:poke 5099ae 0 1
+634t:dbg:poke 5099af 0 1
+634t:dbg:poke 4e19b0 0 1
+634t:dbg:poke 12457df0 0 2
+635t:dbg:call 47268b 0
+635t:dbg:poke 5099a8 60 2
+635t:dbg:poke 5099aa 570 2
+635t:dbg:poke 5099ae 1 1
+635t:dbg:poke 5099af 1 1
+635t:dbg:poke 495be0 0 2
+635t:dbg:poke 4dd7fa 2 1
+635t:dbg:poke 4dd7be 1 2
+635t:dbg:call 429278 0
+635t:dbg:poke 4dd7be 5 2
+635t:dbg:poke 4dd7fa 6 1
+635t:dbg:poke 495be0 65535 2
+635t:dbg:poke 5099ae 0 1
+635t:dbg:poke 5099af 0 1
+635t:dbg:poke 4e19b0 0 1
+635t:dbg:poke 12457df0 0 2
+636t:dbg:call 47268b 0
+636t:dbg:poke 5099a8 60 2
+636t:dbg:poke 5099aa 570 2
+636t:dbg:poke 495be0 0 2
+636t:dbg:poke 4e2eaa 500 2
+636t:dbg:poke 4e2eb2 500 2
+636t:dbg:poke 4e2eba 500 2
+636t:dbg:poke 4dd7fa 3 1
+636t:dbg:poke 4dd7be 3 2
+636t:dbg:call 429278 0
+636t:dbg:poke 4dd7be 5 2
+636t:dbg:poke 4dd7fa 6 1
+636t:dbg:poke 4e2eba 30 2
+636t:dbg:poke 4e2eb2 30 2
+636t:dbg:poke 4e2eaa 0 2
+636t:dbg:poke 495be0 65535 2
+636t:dbg:poke 12457df0 0 2
+637t:dbg:call 47268b 0
+637t:dbg:poke 5099a8 60 2
+637t:dbg:poke 5099aa 570 2
+637t:dbg:poke 5099ae 1 1
+637t:dbg:poke 5099af 1 1
+637t:dbg:poke 495be0 0 2
+637t:dbg:poke 4e2eaa 500 2
+637t:dbg:poke 4e2eb2 500 2
+637t:dbg:poke 4e2eba 500 2
+637t:dbg:poke 4dd7fa 3 1
+637t:dbg:poke 4dd7be 3 2
+637t:dbg:call 429278 0
+637t:dbg:poke 4dd7be 5 2
+637t:dbg:poke 4dd7fa 6 1
+637t:dbg:poke 4e2eba 30 2
+637t:dbg:poke 4e2eb2 30 2
+637t:dbg:poke 4e2eaa 0 2
+637t:dbg:poke 495be0 65535 2
+637t:dbg:poke 5099ae 0 1
+637t:dbg:poke 5099af 0 1
+637t:dbg:poke 4e19b0 0 1
+637t:dbg:poke 12457df0 0 2
+638t:dbg:call 47268b 0
+638t:dbg:poke 5099a8 60 2
+638t:dbg:poke 5099aa 570 2
+638t:dbg:poke 5099ae 1 1
+638t:dbg:poke 5099af 1 1
+638t:dbg:poke 495be0 0 2
+638t:dbg:poke 4dd7fa 3 1
+638t:dbg:poke 4dd7be 3 2
+638t:dbg:call 429278 0
+638t:dbg:poke 4dd7be 5 2
+638t:dbg:poke 4dd7fa 6 1
+638t:dbg:poke 495be0 65535 2
+638t:dbg:poke 5099ae 0 1
+638t:dbg:poke 5099af 0 1
+638t:dbg:poke 4e19b0 0 1
+638t:dbg:poke 12457df0 0 2
+639t:dbg:call 47268b 0
+639t:dbg:poke 5099a8 60 2
+639t:dbg:poke 5099aa 570 2
+639t:dbg:poke 495be0 0 2
+639t:dbg:poke 4e2eaa 500 2
+639t:dbg:poke 4e2eb2 500 2
+639t:dbg:poke 4e2eba 500 2
+639t:dbg:poke 4dd7fa 3 1
+639t:dbg:poke 4dd7be 20 2
+639t:dbg:call 429278 0
+639t:dbg:poke 4dd7be 5 2
+639t:dbg:poke 4dd7fa 6 1
+639t:dbg:poke 4e2eba 30 2
+639t:dbg:poke 4e2eb2 30 2
+639t:dbg:poke 4e2eaa 0 2
+639t:dbg:poke 495be0 65535 2
+639t:dbg:poke 12457df0 0 2
+640t:dbg:call 47268b 0
+640t:dbg:poke 5099a8 60 2
+640t:dbg:poke 5099aa 570 2
+640t:dbg:poke 5099ae 1 1
+640t:dbg:poke 5099af 1 1
+640t:dbg:poke 495be0 0 2
+640t:dbg:poke 4e2eaa 500 2
+640t:dbg:poke 4e2eb2 500 2
+640t:dbg:poke 4e2eba 500 2
+640t:dbg:poke 4dd7fa 3 1
+640t:dbg:poke 4dd7be 20 2
+640t:dbg:call 429278 0
+640t:dbg:poke 4dd7be 5 2
+640t:dbg:poke 4dd7fa 6 1
+640t:dbg:poke 4e2eba 30 2
+640t:dbg:poke 4e2eb2 30 2
+640t:dbg:poke 4e2eaa 0 2
+640t:dbg:poke 495be0 65535 2
+640t:dbg:poke 5099ae 0 1
+640t:dbg:poke 5099af 0 1
+640t:dbg:poke 4e19b0 0 1
+640t:dbg:poke 12457df0 0 2
+641t:dbg:call 47268b 0
+641t:dbg:poke 5099a8 60 2
+641t:dbg:poke 5099aa 570 2
+641t:dbg:poke 5099ae 1 1
+641t:dbg:poke 5099af 1 1
+641t:dbg:poke 495be0 0 2
+641t:dbg:poke 4dd7fa 3 1
+641t:dbg:poke 4dd7be 20 2
+641t:dbg:call 429278 0
+641t:dbg:poke 4dd7be 5 2
+641t:dbg:poke 4dd7fa 6 1
+641t:dbg:poke 495be0 65535 2
+641t:dbg:poke 5099ae 0 1
+641t:dbg:poke 5099af 0 1
+641t:dbg:poke 4e19b0 0 1
+641t:dbg:poke 12457df0 0 2
+642t:dbg:call 47268b 0
+642t:dbg:poke 5099a8 60 2
+642t:dbg:poke 5099aa 570 2
+642t:dbg:poke 495be0 0 2
+642t:dbg:poke 4e2eaa 500 2
+642t:dbg:poke 4e2eb2 500 2
+642t:dbg:poke 4e2eba 500 2
+642t:dbg:poke 4dd7fa 4 1
+642t:dbg:poke 4dd7be 1 2
+642t:dbg:call 429278 0
+642t:dbg:poke 4dd7be 5 2
+642t:dbg:poke 4dd7fa 6 1
+642t:dbg:poke 4e2eba 30 2
+642t:dbg:poke 4e2eb2 30 2
+642t:dbg:poke 4e2eaa 0 2
+642t:dbg:poke 495be0 65535 2
+642t:dbg:poke 12457df0 0 2
+643t:dbg:call 47268b 0
+643t:dbg:poke 5099a8 60 2
+643t:dbg:poke 5099aa 570 2
+643t:dbg:poke 5099ae 1 1
+643t:dbg:poke 5099af 1 1
+643t:dbg:poke 495be0 0 2
+643t:dbg:poke 4e2eaa 500 2
+643t:dbg:poke 4e2eb2 500 2
+643t:dbg:poke 4e2eba 500 2
+643t:dbg:poke 4dd7fa 4 1
+643t:dbg:poke 4dd7be 1 2
+643t:dbg:call 429278 0
+643t:dbg:poke 4dd7be 5 2
+643t:dbg:poke 4dd7fa 6 1
+643t:dbg:poke 4e2eba 30 2
+643t:dbg:poke 4e2eb2 30 2
+643t:dbg:poke 4e2eaa 0 2
+643t:dbg:poke 495be0 65535 2
+643t:dbg:poke 5099ae 0 1
+643t:dbg:poke 5099af 0 1
+643t:dbg:poke 4e19b0 0 1
+643t:dbg:poke 12457df0 0 2
+644t:dbg:call 47268b 0
+644t:dbg:poke 5099a8 60 2
+644t:dbg:poke 5099aa 570 2
+644t:dbg:poke 5099ae 1 1
+644t:dbg:poke 5099af 1 1
+644t:dbg:poke 495be0 0 2
+644t:dbg:poke 4dd7fa 4 1
+644t:dbg:poke 4dd7be 1 2
+644t:dbg:call 429278 0
+644t:dbg:poke 4dd7be 5 2
+644t:dbg:poke 4dd7fa 6 1
+644t:dbg:poke 495be0 65535 2
+644t:dbg:poke 5099ae 0 1
+644t:dbg:poke 5099af 0 1
+644t:dbg:poke 4e19b0 0 1
+644t:dbg:poke 12457df0 0 2
+645t:dbg:call 47268b 0
+645t:dbg:poke 5099a8 60 2
+645t:dbg:poke 5099aa 570 2
+645t:dbg:poke 495be0 0 2
+645t:dbg:poke 4e2eaa 500 2
+645t:dbg:poke 4e2eb2 500 2
+645t:dbg:poke 4e2eba 500 2
+645t:dbg:poke 4dd7fa 5 1
+645t:dbg:poke 4dd7be 0 2
+645t:dbg:call 429278 0
+645t:dbg:poke 4dd7be 5 2
+645t:dbg:poke 4dd7fa 6 1
+645t:dbg:poke 4e2eba 30 2
+645t:dbg:poke 4e2eb2 30 2
+645t:dbg:poke 4e2eaa 0 2
+645t:dbg:poke 495be0 65535 2
+645t:dbg:poke 12457df0 0 2
+646t:dbg:call 47268b 0
+646t:dbg:poke 5099a8 60 2
+646t:dbg:poke 5099aa 570 2
+646t:dbg:poke 5099ae 1 1
+646t:dbg:poke 5099af 1 1
+646t:dbg:poke 495be0 0 2
+646t:dbg:poke 4e2eaa 500 2
+646t:dbg:poke 4e2eb2 500 2
+646t:dbg:poke 4e2eba 500 2
+646t:dbg:poke 4dd7fa 5 1
+646t:dbg:poke 4dd7be 0 2
+646t:dbg:call 429278 0
+646t:dbg:poke 4dd7be 5 2
+646t:dbg:poke 4dd7fa 6 1
+646t:dbg:poke 4e2eba 30 2
+646t:dbg:poke 4e2eb2 30 2
+646t:dbg:poke 4e2eaa 0 2
+646t:dbg:poke 495be0 65535 2
+646t:dbg:poke 5099ae 0 1
+646t:dbg:poke 5099af 0 1
+646t:dbg:poke 4e19b0 0 1
+646t:dbg:poke 12457df0 0 2
+647t:dbg:call 47268b 0
+647t:dbg:poke 5099a8 60 2
+647t:dbg:poke 5099aa 570 2
+647t:dbg:poke 5099ae 1 1
+647t:dbg:poke 5099af 1 1
+647t:dbg:poke 495be0 0 2
+647t:dbg:poke 4dd7fa 5 1
+647t:dbg:poke 4dd7be 0 2
+647t:dbg:call 429278 0
+647t:dbg:poke 4dd7be 5 2
+647t:dbg:poke 4dd7fa 6 1
+647t:dbg:poke 495be0 65535 2
+647t:dbg:poke 5099ae 0 1
+647t:dbg:poke 5099af 0 1
+647t:dbg:poke 4e19b0 0 1
+647t:dbg:poke 12457df0 0 2
+648t:dbg:call 47268b 0
+648t:dbg:poke 5099a8 60 2
+648t:dbg:poke 5099aa 570 2
+648t:dbg:poke 495be0 0 2
+648t:dbg:poke 4e2eaa 500 2
+648t:dbg:poke 4e2eb2 500 2
+648t:dbg:poke 4e2eba 500 2
+648t:dbg:poke 4dd7fa 6 1
+648t:dbg:poke 4dd7be 5 2
+648t:dbg:call 429278 0
+648t:dbg:poke 4dd7be 5 2
+648t:dbg:poke 4dd7fa 6 1
+648t:dbg:poke 4e2eba 30 2
+648t:dbg:poke 4e2eb2 30 2
+648t:dbg:poke 4e2eaa 0 2
+648t:dbg:poke 495be0 65535 2
+648t:dbg:poke 12457df0 0 2
+649t:dbg:call 47268b 0
+649t:dbg:poke 5099a8 60 2
+649t:dbg:poke 5099aa 570 2
+649t:dbg:poke 5099ae 1 1
+649t:dbg:poke 5099af 1 1
+649t:dbg:poke 495be0 0 2
+649t:dbg:poke 4e2eaa 500 2
+649t:dbg:poke 4e2eb2 500 2
+649t:dbg:poke 4e2eba 500 2
+649t:dbg:poke 4dd7fa 6 1
+649t:dbg:poke 4dd7be 5 2
+649t:dbg:call 429278 0
+649t:dbg:poke 4dd7be 5 2
+649t:dbg:poke 4dd7fa 6 1
+649t:dbg:poke 4e2eba 30 2
+649t:dbg:poke 4e2eb2 30 2
+649t:dbg:poke 4e2eaa 0 2
+649t:dbg:poke 495be0 65535 2
+649t:dbg:poke 5099ae 0 1
+649t:dbg:poke 5099af 0 1
+649t:dbg:poke 4e19b0 0 1
+649t:dbg:poke 12457df0 0 2
+650t:dbg:call 47268b 0
+650t:dbg:poke 5099a8 60 2
+650t:dbg:poke 5099aa 570 2
+650t:dbg:poke 5099ae 1 1
+650t:dbg:poke 5099af 1 1
+650t:dbg:poke 495be0 0 2
+650t:dbg:poke 4dd7fa 6 1
+650t:dbg:poke 4dd7be 5 2
+650t:dbg:call 429278 0
+650t:dbg:poke 4dd7be 5 2
+650t:dbg:poke 4dd7fa 6 1
+650t:dbg:poke 495be0 65535 2
+650t:dbg:poke 5099ae 0 1
+650t:dbg:poke 5099af 0 1
+650t:dbg:poke 4e19b0 0 1
+650t:dbg:poke 12457df0 0 2
+651t:dbg:call 47268b 0
+651t:dbg:poke 5099a8 60 2
+651t:dbg:poke 5099aa 570 2
+651t:dbg:poke 495be0 0 2
+651t:dbg:poke 4e2eaa 500 2
+651t:dbg:poke 4e2eb2 500 2
+651t:dbg:poke 4e2eba 500 2
+651t:dbg:poke 4dd7fa 7 1
+651t:dbg:poke 4dd7be 2 2
+651t:dbg:call 429278 0
+651t:dbg:poke 4dd7be 5 2
+651t:dbg:poke 4dd7fa 6 1
+651t:dbg:poke 4e2eba 30 2
+651t:dbg:poke 4e2eb2 30 2
+651t:dbg:poke 4e2eaa 0 2
+651t:dbg:poke 495be0 65535 2
+651t:dbg:poke 12457df0 0 2
+652t:dbg:call 47268b 0
+652t:dbg:poke 5099a8 60 2
+652t:dbg:poke 5099aa 570 2
+652t:dbg:poke 5099ae 1 1
+652t:dbg:poke 5099af 1 1
+652t:dbg:poke 495be0 0 2
+652t:dbg:poke 4e2eaa 500 2
+652t:dbg:poke 4e2eb2 500 2
+652t:dbg:poke 4e2eba 500 2
+652t:dbg:poke 4dd7fa 7 1
+652t:dbg:poke 4dd7be 2 2
+652t:dbg:call 429278 0
+652t:dbg:poke 4dd7be 5 2
+652t:dbg:poke 4dd7fa 6 1
+652t:dbg:poke 4e2eba 30 2
+652t:dbg:poke 4e2eb2 30 2
+652t:dbg:poke 4e2eaa 0 2
+652t:dbg:poke 495be0 65535 2
+652t:dbg:poke 5099ae 0 1
+652t:dbg:poke 5099af 0 1
+652t:dbg:poke 4e19b0 0 1
+652t:dbg:poke 12457df0 0 2
+653t:dbg:call 47268b 0
+653t:dbg:poke 5099a8 60 2
+653t:dbg:poke 5099aa 570 2
+653t:dbg:poke 5099ae 1 1
+653t:dbg:poke 5099af 1 1
+653t:dbg:poke 495be0 0 2
+653t:dbg:poke 4dd7fa 7 1
+653t:dbg:poke 4dd7be 2 2
+653t:dbg:call 429278 0
+653t:dbg:poke 4dd7be 5 2
+653t:dbg:poke 4dd7fa 6 1
+653t:dbg:poke 495be0 65535 2
+653t:dbg:poke 5099ae 0 1
+653t:dbg:poke 5099af 0 1
+653t:dbg:poke 4e19b0 0 1
+653t:dbg:poke 12457df0 0 2
+654t:dbg:call 47268b 0
+654t:dbg:poke 5099a8 60 2
+654t:dbg:poke 5099aa 570 2
+654t:dbg:poke 495be0 0 2
+654t:dbg:poke 4e2eaa 500 2
+654t:dbg:poke 4e2eb2 500 2
+654t:dbg:poke 4e2eba 500 2
+654t:dbg:poke 4dd7fa 9 1
+654t:dbg:poke 4dd7be 1 2
+654t:dbg:call 429278 0
+654t:dbg:poke 4dd7be 5 2
+654t:dbg:poke 4dd7fa 6 1
+654t:dbg:poke 4e2eba 30 2
+654t:dbg:poke 4e2eb2 30 2
+654t:dbg:poke 4e2eaa 0 2
+654t:dbg:poke 495be0 65535 2
+654t:dbg:poke 12457df0 0 2
+655t:dbg:call 47268b 0
+655t:dbg:poke 5099a8 60 2
+655t:dbg:poke 5099aa 570 2
+655t:dbg:poke 5099ae 1 1
+655t:dbg:poke 5099af 1 1
+655t:dbg:poke 495be0 0 2
+655t:dbg:poke 4e2eaa 500 2
+655t:dbg:poke 4e2eb2 500 2
+655t:dbg:poke 4e2eba 500 2
+655t:dbg:poke 4dd7fa 9 1
+655t:dbg:poke 4dd7be 1 2
+655t:dbg:call 429278 0
+655t:dbg:poke 4dd7be 5 2
+655t:dbg:poke 4dd7fa 6 1
+655t:dbg:poke 4e2eba 30 2
+655t:dbg:poke 4e2eb2 30 2
+655t:dbg:poke 4e2eaa 0 2
+655t:dbg:poke 495be0 65535 2
+655t:dbg:poke 5099ae 0 1
+655t:dbg:poke 5099af 0 1
+655t:dbg:poke 4e19b0 0 1
+655t:dbg:poke 12457df0 0 2
+656t:dbg:call 47268b 0
+656t:dbg:poke 5099a8 60 2
+656t:dbg:poke 5099aa 570 2
+656t:dbg:poke 5099ae 1 1
+656t:dbg:poke 5099af 1 1
+656t:dbg:poke 495be0 0 2
+656t:dbg:poke 4dd7fa 9 1
+656t:dbg:poke 4dd7be 1 2
+656t:dbg:call 429278 0
+656t:dbg:poke 4dd7be 5 2
+656t:dbg:poke 4dd7fa 6 1
+656t:dbg:poke 495be0 65535 2
+656t:dbg:poke 5099ae 0 1
+656t:dbg:poke 5099af 0 1
+656t:dbg:poke 4e19b0 0 1
+656t:dbg:poke 12457df0 0 2
+657t:dbg:call 47268b 0
+657t:dbg:poke 5099a8 60 2
+657t:dbg:poke 5099aa 570 2
+657t:dbg:poke 5099ae 1 1
+657t:dbg:poke 5099af 1 1
+657t:dbg:poke 495be0 0 2
+657t:dbg:poke 49a0d0 20 1
+657t:dbg:poke 49a1cc 0 1
+657t:dbg:poke 4ddf4a 4 1
+657t:dbg:poke 4ddf0e 1 2
+657t:dbg:call 429278 0
+657t:dbg:poke 4ddf0e 0 2
+657t:dbg:poke 4ddf4a 0 1
+657t:dbg:poke 49a1cc 0 1
+657t:dbg:poke 49a0d0 2 1
+657t:dbg:poke 495be0 65535 2
+657t:dbg:poke 5099ae 0 1
+657t:dbg:poke 5099af 0 1
+657t:dbg:poke 4e19b0 0 1
+657t:dbg:poke 12457df0 0 2
+658t:dbg:call 47268b 0
+658t:dbg:poke 5099a8 60 2
+658t:dbg:poke 5099aa 570 2
+658t:dbg:poke 5099ae 1 1
+658t:dbg:poke 5099af 1 1
+658t:dbg:poke 495be0 0 2
+658t:dbg:poke 49a0d0 20 1
+658t:dbg:poke 49a1cc 3 1
+658t:dbg:poke 4ddf4a 4 1
+658t:dbg:poke 4ddf0e 1 2
+658t:dbg:call 429278 0
+658t:dbg:poke 4ddf0e 0 2
+658t:dbg:poke 4ddf4a 0 1
+658t:dbg:poke 49a1cc 0 1
+658t:dbg:poke 49a0d0 2 1
+658t:dbg:poke 495be0 65535 2
+658t:dbg:poke 5099ae 0 1
+658t:dbg:poke 5099af 0 1
+658t:dbg:poke 4e19b0 0 1
+658t:dbg:poke 12457df0 0 2
+661t:dbg:call 47268b 0
+661t:dbg:poke 5099a8 60 2
+661t:dbg:poke 5099aa 570 2
+661t:dbg:poke 5099ae 1 1
+661t:dbg:poke 5099af 1 1
+661t:dbg:call 429278 0
+661t:dbg:poke 5099ae 0 1
+661t:dbg:poke 5099af 0 1
+661t:dbg:poke 4e19b0 0 1
+661t:dbg:poke 12457df0 0 2
+662t:dbg:call 47268b 0
+662t:dbg:call 4741cd 10 0
+662t:dbg:poke 5099a8 60 2
+662t:dbg:poke 5099aa 570 2
+662t:dbg:poke 5099af 1 1
+662t:dbg:call 429278 0
+662t:dbg:poke 5099af 0 1
+662t:dbg:poke 12457df0 0 2
+663t:dbg:call 47268b 0
+663t:dbg:call 4741cd 10 0
+663t:dbg:poke 5099a8 60 2
+663t:dbg:poke 5099aa 570 2
+663t:dbg:poke 5099ae 1 1
+663t:dbg:poke 5099af 1 1
+663t:dbg:poke 12260121 4 1
+663t:dbg:poke 122601fa 0 1
+663t:dbg:poke 122fa0a2 4 1
+663t:dbg:poke 122fa066 1 2
+663t:dbg:call 429278 0
+663t:dbg:poke 122fa066 0 2
+663t:dbg:poke 122fa0a2 0 1
+663t:dbg:poke 122601fa 1 1
+663t:dbg:poke 12260121 7 1
+663t:dbg:poke 5099ae 0 1
+663t:dbg:poke 5099af 0 1
+663t:dbg:poke 4e19b0 0 1
+663t:dbg:poke 12457df0 0 2
+664t:dbg:call 47268b 0
+664t:dbg:call 4741cd 10 0
+664t:dbg:poke 5099a8 60 2
+664t:dbg:poke 5099aa 570 2
+664t:dbg:poke 5099ae 1 1
+664t:dbg:poke 5099af 1 1
+664t:dbg:poke 12260121 4 1
+664t:dbg:poke 122601fa 200 1
+664t:dbg:poke 122fa0a2 4 1
+664t:dbg:poke 122fa066 1 2
+664t:dbg:call 429278 0
+664t:dbg:poke 122fa066 0 2
+664t:dbg:poke 122fa0a2 0 1
+664t:dbg:poke 122601fa 1 1
+664t:dbg:poke 12260121 7 1
+664t:dbg:poke 5099ae 0 1
+664t:dbg:poke 5099af 0 1
+664t:dbg:poke 4e19b0 0 1
+664t:dbg:poke 12457df0 0 2
+665t:dbg:call 47268b 0
+665t:dbg:call 4741cd 10 0
+665t:dbg:call 4741cd 11 0
+665t:dbg:poke 5099a8 60 2
+665t:dbg:poke 5099aa 570 2
+665t:dbg:poke 5099ae 1 1
+665t:dbg:poke 5099af 1 1
+665t:dbg:call 429278 0
+665t:dbg:poke 5099ae 0 1
+665t:dbg:poke 5099af 0 1
+665t:dbg:poke 4e19b0 0 1
+665t:dbg:poke 12457df0 0 2
+666t:dbg:call 47268b 0
+666t:dbg:poke 5099a8 272 2
+666t:dbg:poke 5099aa 48 2
+666t:dbg:poke 5099ae 1 1
+666t:dbg:poke 5099af 1 1
+666t:dbg:poke 495be0 0 2
+666t:dbg:poke 49a0d0 10 1
+666t:dbg:poke 49a1e0 1 1
+666t:dbg:call 429278 0
+666t:dbg:poke 49a1e0 200 1
+666t:dbg:poke 49a0d0 2 1
+666t:dbg:poke 495be0 65535 2
+666t:dbg:poke 5099ae 0 1
+666t:dbg:poke 5099af 0 1
+666t:dbg:poke 4e19b0 0 1
+666t:dbg:poke 12457df0 0 2
+667t:dbg:call 47268b 0
+667t:dbg:poke 5099a8 272 2
+667t:dbg:poke 5099aa 48 2
+667t:dbg:poke 495be0 0 2
+667t:dbg:poke 49a0d0 10 1
+667t:dbg:poke 49a1e0 1 1
+667t:dbg:call 429278 0
+667t:dbg:poke 49a1e0 200 1
+667t:dbg:poke 49a0d0 2 1
+667t:dbg:poke 495be0 65535 2
+667t:dbg:poke 12457df0 0 2
+668t:dbg:call 47268b 0
