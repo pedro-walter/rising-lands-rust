@@ -56,7 +56,7 @@ fn show_cursor(ctx: &mut Ctx, show: u32) {
 }
 
 /// Copies the string at `src` with its NUL to `dst`.
-fn copy_str(ctx: &mut Ctx, dst: u32, src: u32) {
+pub(crate) fn copy_str(ctx: &mut Ctx, dst: u32, src: u32) {
     let mut i = 0u32;
     loop {
         let b = ctx.rd8(src.wrapping_add(i));
@@ -69,7 +69,7 @@ fn copy_str(ctx: &mut Ctx, dst: u32, src: u32) {
 }
 
 /// Appends the string at `src` to the one at `dst`.
-fn append_str(ctx: &mut Ctx, dst: u32, src: u32) {
+pub(crate) fn append_str(ctx: &mut Ctx, dst: u32, src: u32) {
     let mut end = dst;
     while ctx.rd8(end) != 0 {
         end = end.wrapping_add(1);

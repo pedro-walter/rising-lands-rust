@@ -1,0 +1,117 @@
+# The screens of the game tick (0x42c868) and the buttons of the menus (0x42c3e4), each reached by hand
+# where that is possible, else by poking the screen's number (0x4e2f78): what the other scenarios
+# leave out.
+args --skip-intro
+ticks 1510
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+# The pause menu: the arrows, Escape back and again, then save in the first slot.
+400t:key:27
+420t:key:40
+430t:key:38
+440t:key:27
+460t:key:27
+475t:move:400,321
+480t:click:400,321
+495t:key:27
+510t:move:400,321
+515t:click:400,321
+530t:move:400,296
+535t:click:400,296
+# Its third entry, the research page to read: the text up and down, its button, then Return.
+560t:key:27
+575t:move:400,346
+580t:click:400,346
+595t:move:279,170
+600t:click:279,170
+611t:click:279,170
+625t:move:304,170
+630t:click:304,170
+641t:click:304,170
+655t:move:96,66
+660t:click:96,66
+680t:move:400,346
+685t:click:400,346
+700t:move:304,526
+705t:click:304,526
+720t:move:400,346
+725t:click:400,346
+745t:key:13
+# The text screen (0x14) left with Space; the busy screen (0x16) with nothing to show; a track of the CD.
+765t:key:27
+766t:key:27
+800t:dbg:poke 4e2f78 20 1
+806t:key:32
+830t:dbg:poke 4e2f78 22 1
+840t:dbg:poke 4e2f28 0 1
+# A frame as clan 1, which the AI runs; one of mission 6, won.
+850t:dbg:poke 508041 1 1
+851t:dbg:poke 508041 0 1
+860t:dbg:poke 4e061c 0 4
+860t:dbg:poke 496fe4 6 1
+860t:dbg:poke 50c614 20 2
+860t:dbg:poke 50c616 10 2
+862t:dbg:poke 496fe4 1 1
+# The research of mission 7: its four areas, the text, its button.
+869t:dbg:poke 496fe4 7 1
+870t:key:27
+885t:move:400,396
+890t:click:400,396
+905t:move:440,516
+910t:click:440,516
+923t:move:540,500
+928t:click:540,500
+941t:move:650,510
+946t:click:650,510
+959t:move:750,500
+964t:click:750,500
+977t:move:279,170
+982t:click:279,170
+993t:click:279,170
+1003t:move:304,170
+1008t:click:304,170
+1017t:click:304,170
+1030t:dbg:poke 496fe4 1 1
+1035t:move:96,66
+1040t:click:96,66
+# The saved game from the menu, the main menu again, the intro, then the credits left with a click.
+1070t:move:400,296
+1075t:click:400,296
+1090t:move:400,321
+1095t:click:400,321
+1110t:move:400,296
+1115t:click:400,296
+1150t:key:27
+1165t:move:400,371
+1170t:click:400,371
+1190t:move:400,346
+1195t:click:400,346
+1230t:move:400,371
+1235t:click:400,371
+1255t:click:400,371
+# The map dialog (cancelled), the end of a lost mission and the ending, with and without their files.
+1290t:dbg:poke 4e2f78 15 1
+1310t:dbg:poke 4e1d84 0 1
+1310t:dbg:poke 4e2f78 19 1
+1330t:dbg:poke 4e2f78 24 1
+1350t:dbg:poke 509594 81 1
+1350t:dbg:poke 4e1d84 0 1
+1350t:dbg:poke 4e2f78 19 1
+1360t:dbg:poke 4e2f78 24 1
+1370t:dbg:poke 509594 68 1
+# A new campaign's research page, left with Return; the mission won and no next one, left with
+# a click.
+1380t:move:400,296
+1385t:click:400,296
+1400t:move:400,296
+1405t:click:400,296
+1440t:key:13
+1480t:dbg:poke 4e1d84 1 1
+1480t:dbg:poke 496fe4 99 1
+1480t:dbg:poke 4e2f78 19 1
+1477t:move:400,300
+1482t:click:400,300

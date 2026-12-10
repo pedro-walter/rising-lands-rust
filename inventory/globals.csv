@@ -509,3 +509,6 @@ addr,size,name,type,notes,source,refs
 0x4e0628,2,lead_slot,u16,first slot of the clan's unit list as the input handler last read it,P4-06,
 0x4e19b2,2,drag_from,u16,tile where a selection rectangle started,P4-06,
 0x4e19b4,2,drag_to,u16,tile where it ends,P4-06,
+0x4e1784,2,credits_frame,u16,frame of the credits animation being shown (0x43ed0e),P4-07,
+0x4e2480,1,command_owner,u8,the list owner as the game tick copies it before it runs the clans' commands; role unverified,P4-07,
+0x4e05a0,1,objectives_met,u8,answer of the last objectives check of the game tick (0x458606),P4-07,

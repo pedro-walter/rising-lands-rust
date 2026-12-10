@@ -1,0 +1,36 @@
+# The menus of a multiplayer game, in lockstep's offline network: Escape on the list of providers, a
+# session joined when there is none, then one hosted with another player (`dp`, the X1 debug command),
+# who leaves at once; the pause menu while the game goes on, whose first entry does nothing.
+args --skip-intro
+ticks 520
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+110t:key:27
+140t:move:400,296
+145t:click:400,296
+175t:move:400,321
+180t:click:400,321
+205t:move:310,235
+210t:click:310,235
+225t:move:312,362
+230t:click:312,362
+250t:move:97,68
+255t:click:97,68
+285t:move:400,321
+290t:click:400,321
+310t:move:400,296
+315t:click:400,296
+335t:click:400,296
+355t:move:312,362
+360t:click:312,362
+365t:dbg:dp join 2 bob
+425t:dbg:dp cmd 2 0
+425t:dbg:dp cmd 2 0
+425t:dbg:dp left 2
+430t:click:312,362
+460t:key:27
+475t:move:400,296
+480t:click:400,296
+500t:key:27
