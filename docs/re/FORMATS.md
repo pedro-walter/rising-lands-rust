@@ -60,4 +60,7 @@ name getter `0x441775`, so it is dead data. Damage is `DEGAT[attacker][target ty
 `BONUSCAPITAINE` (`[DIVERS]`, 2) is added when `FUN_004500e4` (`0x4500e4`) finds a unit with the **same owner byte**
 (+0) within 10 tiles (circle) of the attacker's tile (+0x7c). It does **not** test the unit type (the EAX=2 the caller
 passes, probably "captain", is never used) and does not skip the attacker, so it looks like +2 for every hit (`AGRICULTURE0..18`, `MILITAIRE0..`). Parsed by `rl_assets::ini`.
-`RISING.RUL` / `RISING.SBL` are binary and still TBD.
+`RISING.RUL` (the AI's script) starts with `RULE`, then at +8 the size of the strings, at +0xc u16 counts of nodes and of
+commands; nodes of 0x14 bytes (the first four unused), a u16 first node per command, the strings. `RISING.SBL` (the
+exe's symbol names) has every byte inverted: pairs of u32 (offset from `0x401000`, offset of the name in the file), ended
+by -1. `tools/script_nodes.py` reads both.

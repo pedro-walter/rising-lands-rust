@@ -53,6 +53,7 @@ committed to `.hashes`.
 | P4-05 | resumable native ports (yield points); pilot `0x47c82c` | P4-01, Q1, Q2 | opus | replays with old recordings, `--native none --twice`, yield check |
 | P4-06 | giant `0x429278` (G03) | P4-05 | opus | difftest (non-yielding), replays, ESP trace |
 | P4-07 | `0x42c868` game tick, `0x42c3e4`, `0x43ed0e` | P4-05, P4-04 | opus | difftest, replays, ESP trace, yield check |
+| P4-07a..e | the AI script's 191 functions (P4-AUDIT) | P4-07, in order | sonnet (a, b, d), opus (c, e) | difftest, replays, new scenarios for the 51 no scenario runs |
 | P4-08 | native WinMain `0x460170` + `0x47500e`, pump service, shutdown scenario | P4-06, P4-07 | opus | replays, no guest game code runs, census, hand play |
 | P4-09 | native entry point; 83 `P4-CRT` rows | P4-08, Q3 | opus | frame-0 state hash, zero guest instructions |
 | P4-10 | 41 `P3-CRT-cold` rows + 31 unverified crt rows | P4-01, Q5 | opus | synthetic difftest |
@@ -60,6 +61,9 @@ committed to `.hashes`.
 
 Parallel (if Q7 allows): after P4-01, the chain P4-02 → 03 → 04 (shared files: `com.rs`, `Services`),
 P4-05 → 06, and P4-10 are independent. P4-07 joins the first two chains.
+
+P4-AUDIT (2026-12-10) added P4-07a..e, independent of P4-08: P2-02 had retired the functions that only the AI script
+(`RISING.RUL`) calls.
 
 ## Risks
 

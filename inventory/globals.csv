@@ -70,7 +70,7 @@ addr,size,name,type,notes,source,refs
 0x50c614,4000,zones,400 x 10 bytes,"u16 x1, y1, x2, y2, spare",re/OBJECTIVES.md,r=5 w=3
 0x514910,,ai_script_nodes,0x14-byte records,behaviour-tree interpreter (0x47d314),re/AI.md,r=6 w=0
 0x51a720,,ai_script_entry,u16 per command,filled at startup (indirect dispatch),re/AI.md,r=5 w=2
-0x51a98c,64,clan_state,16 bytes per clan,+4 eliminated u8 (0x475118, set by 0x47f927); +5..+8 cumulative research weights; +9 idle_ticks u8 (0x47f927),re/AI.md,r=16 w=9
+0x51a98c,64,clan_state,16 bytes per clan,"+4 eliminated u8 (0x475118, set by 0x47f927); +5..+8 cumulative research weights; +9 idle_ticks u8 (0x47f927)",re/AI.md,r=16 w=9
 0x522000,,sound_bank_p,struct,unit sounds bank (P),re/EMULATION.md,r=3 w=1
 0x497168,2,map_width,u16,map width in tiles,P3-002,
 0x49716a,2,map_height,u16,map height in tiles,P3-002,

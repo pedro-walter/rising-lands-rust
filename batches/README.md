@@ -58,8 +58,14 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P4-05 | Resumable native ports (yield points); `0x47c82c` | P4-01 | opus |
 | P4-06 | Giant `0x429278` (G03) | P4-05 | opus |
 | P4-07 | Game tick `0x42c868`, `0x42c3e4`, `0x43ed0e` | P4-05, P4-04 | opus |
+| P4-AUDIT | Wrongly retired functions: the AI script's | P4-07 | opus |
+| P4-07a | AI script: basics (44 functions) | P4-07 | sonnet |
+| P4-07b | AI script: sites, buildings, research (51) | P4-07a | sonnet |
+| P4-07c | AI script: squads (39) | P4-07a | opus |
+| P4-07d | AI script: resources (34) | P4-07c | sonnet |
+| P4-07e | AI script: war (23) | P4-07a, P4-07b, P4-07c | opus |
 | P4-08 | Native main loop `0x460170`, `0x47500e`; pump service | P4-06, P4-07 | opus |
 | P4-09 | Native entry point; `P4-CRT` rows | P4-08 | opus |
 | P4-10 | `P3-CRT-cold` rows; synthetic difftest | P4-01 | opus |
-| P4-11 | P4 exit check; write P5 batches | P4-01..P4-10 | sonnet |
+| P4-11 | P4 exit check; write P5 batches | P4-01..P4-10, P4-07a..e | sonnet |
 | P5-* | de-emulation (written at the end of P4) | P4 | |

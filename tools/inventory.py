@@ -28,7 +28,7 @@ How it works (details in inventory/README.md):
   not a use. inputs = entry values used; clobbers = registers that do not hold their entry value at
   some `ret`; outputs = clobbered registers whose post-call value some caller uses.
 """
-import bisect, collections, csv, glob, json, os, re, struct, sys
+import bisect, collections, csv, glob, importlib.util, json, os, re, struct, sys
 
 try:
     import capstone
@@ -1224,6 +1224,7 @@ def main():
             break
     abi = ABI(inv)
     resolve_indirect(inv, abi, own)
+    resolve_script(inv, abi, pos[0])
     say(f'abi: {abi.solve()} function analyses')
     extra = sorted(e for e in inv.entries if e not in gfun)
     if 'extra' in opt:
@@ -1336,6 +1337,24 @@ def resolve_indirect(inv, abi, own):
             if f_ind is None:
                 f.resolved = f_ind = {}
             f_ind[s] = (how, tg)
+
+
+def resolve_script(inv, abi, exe):
+    """The functions the AI script calls: named in RISING.RUL, addressed by RISING.SBL, nowhere in the
+    exe (P4-AUDIT: without this P2-02 took them and what they call for dead code)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'script_nodes.py')
+    spec = importlib.util.spec_from_file_location('script_nodes', path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    steps = sorted(mod.steps(exe))
+    missing = [hx(t) for t in steps if t not in inv.funcs]
+    if missing:
+        sys.exit(f'AI script functions that are no inventory entry: {" ".join(missing)}')
+    f = next(f for f in inv.funcs.values() if mod.CALL_SITE in f.ins)
+    if not hasattr(f, 'resolved'):
+        f.resolved = {}
+    f.resolved[mod.CALL_SITE] = ('script', steps)
+    abi.table_of[mod.CALL_SITE] = steps
 
 
 def write_outputs(pe, inv, abi, gfun, gaps, own, extra, opt, say):
@@ -1523,7 +1542,7 @@ def write_outputs(pe, inv, abi, gfun, gaps, own, extra, opt, say):
         if e not in reach and reg != 'thunk' and status == 'todo':
             status = 'retired'
             if 'unreachable' not in note:
-                note = ('unreachable (P2-02: no call, jump or stored address reaches it); ' + note).strip('; ')
+                note = ('unreachable (P2-02: no call, jump, stored address or AI script node reaches it); ' + note).strip('; ')
         name = k.get('name') or ('' if not gf or gf['name'].startswith(('FUN_', 'thunk_', 'switch'))
                                  else gf['name'])
         rows.append({

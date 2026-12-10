@@ -151,7 +151,7 @@ has 15. Roam markers (terrain byte 0x1c) go from 3 in mission 1 to about 250 in 
 ## Attack targets (the 0x24 command)
 
 `FUN_0047d314` is a small script interpreter (a behaviour tree: records of 0x14 bytes at `0x514910`, entry point per
-command in the `u16` table at `0x51a720`, filled at startup). The planner's modes are not "styles" but a **building
+command in the `u16` table at `0x51a720`, read from `RISING.RUL` at startup; see "The script" below). The planner's modes are not "styles" but a **building
 priority list**: `FUN_00480aed` takes mode -> list of groups (`0x498468`, 0x18 bytes per mode) -> list of building
 types (`0x4984f8`), picks the first group the target clan has, then the nearest building of it.
 
@@ -166,6 +166,14 @@ types (`0x4984f8`), picks the first group the target clan has, then the nearest 
 9 wall, 10/11 catapult/cannon tower, 12 portcullis, 13 circus, 14 garage, 15 monastery, 16 market, 17 crystal,
 18 heliport, 19 hospital, 20 fusion monastery, from the list in `RISING.INI`; type 21 has no name there.) The
 sanctuary, storage and homes are not in any list: the AI raids support buildings first.
+
+## The script
+
+`RISING.RUL` holds 1157 nodes for 42 commands. A node is: what to do (+0), how (+4: bits 0-3 the task value that takes the
+result, 4-7 the argument count, then four bits per argument: a task value, or 0 for the constant at +0x10), the next
+node (+8), and the next node if the result was -1 (+0xc). Next 1 ends the task well, 2 badly, 0 and 3 are errors. What to
+do is a command below 0x40 (a sub-task) or a function: 136 in all, given by name; `0x48d6fe` finds the address in
+`RISING.SBL`, so the exe holds no pointer to them. `tools/script_nodes.py RISING.EXE --nodes` prints the whole script.
 
 ## Alliances and victory
 
