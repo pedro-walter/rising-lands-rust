@@ -18,6 +18,8 @@ pub mod planner;
 pub mod profile;
 pub mod saveload;
 pub mod scans;
+pub mod squad_moves;
+pub mod squad_steps;
 pub mod squads;
 pub mod steps;
 pub mod tasks;
@@ -28,6 +30,8 @@ pub mod zones;
 
 #[cfg(test)]
 mod site_tests;
+#[cfg(test)]
+mod squad_tests;
 #[cfg(test)]
 mod tests;
 

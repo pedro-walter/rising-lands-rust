@@ -14,16 +14,16 @@ pub const ERR_NO_SQUAD: u32 = 0x1a1a_0010;
 pub const ERR_NOT_MEMBER: u32 = 0x1a1a_0012;
 
 /// The address of squad `i`, as the original computes it (it may wrap).
-fn squad_addr(i: u32) -> u32 {
+pub(super) fn squad_addr(i: u32) -> u32 {
     (i << 5).wrapping_add(Squad::BASE)
 }
 
-fn unit_rec(ctx: &Ctx, slot: u16) -> Unit {
+pub(super) fn unit_rec(ctx: &Ctx, slot: u16) -> Unit {
     Unit::from_addr(UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE))
 }
 
 /// The head of squad kind `kind` of `clan` in [`SQUAD_HEADS`].
-fn head_addr(clan: u32, kind: u32) -> u32 {
+pub(super) fn head_addr(clan: u32, kind: u32) -> u32 {
     SQUAD_HEADS.addr.wrapping_add(clan.wrapping_mul(SQUAD_KINDS * 4)).wrapping_add(kind.wrapping_mul(4))
 }
 
@@ -34,7 +34,7 @@ pub fn add_unit(ctx: &mut Ctx, squad: u32, slot: u16) -> u32 {
 }
 
 /// The code of [`add_unit`], for the callers that make it inline (no call).
-fn add_unit_inline(ctx: &mut Ctx, squad: u32, slot: u16) -> u32 {
+pub(super) fn add_unit_inline(ctx: &mut Ctx, squad: u32, slot: u16) -> u32 {
     let u = unit_rec(ctx, slot);
     let a = squad_addr(squad);
     if a == 0 {
@@ -138,7 +138,7 @@ pub fn first_unit(ctx: &mut Ctx, squad: u32) -> u32 {
 }
 
 /// The code of [`first_unit`], for the callers that make it inline (no call).
-fn first_unit_inline(ctx: &mut Ctx, squad: u32) -> u32 {
+pub(super) fn first_unit_inline(ctx: &mut Ctx, squad: u32) -> u32 {
     let a = squad_addr(squad);
     SQUAD_WALK_REC.set(ctx, a);
     if a == 0 {

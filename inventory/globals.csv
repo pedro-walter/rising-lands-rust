@@ -13,8 +13,9 @@ addr,size,name,type,notes,source,refs
 0x498464,4,research_item_counts,u8[4],"19, 20, 24, 18 per area",re/AI.md,r=3 w=0
 0x498468,,ai_attack_modes,0x18 bytes per mode,mode -> list of building groups,re/AI.md,r=1 w=0
 0x4984f8,,ai_building_groups,,group -> building types,re/AI.md,r=1 w=0
+0x4988c0,0x130,ai_squad_sources,0x10 bytes per squad kind,"+0 count u32, +4 entries ptr: where a squad of the kind takes units from besides the pool (0x483358): 4-byte entries: squad kind, unit type, units it must have more than (i8); +8/+0xc a second list, unread by it",P4-07c,
 0x498c24,,ai_build_templates,ptr[personality],build template tables,re/AI.md,r=2 w=0
-0x498cf4,,ai_unit_values,u16 per unit type,army strength values (ValeurUniteType),re/AI.md,r=16 w=0
+0x498cf4,,ai_unit_values,u32 per unit type,army strength values (ValeurUniteType),re/AI.md,r=16 w=0
 0x4990cc,4,crt_err_record_fn,fn ptr,returns the per-thread error record (errno at +4); 0x48e7c7 or 0x490dc8,P3-012,
 0x4990d0,4,crt_lock_fn,fn ptr,"stream/handle lock, file number in eax; a bare ret here",P3-012,
 0x4990d4,4,crt_unlock_fn,fn ptr,"stream/handle unlock, same convention",P3-012,

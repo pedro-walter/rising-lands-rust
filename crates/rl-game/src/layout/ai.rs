@@ -42,22 +42,28 @@ view! {
     pub Squad @ 0x51a9e0, stride 0x20, count 100 {
         /// The next squad of the same clan and kind, -1 at the end.
         next: i32 @ 0x0,
+        /// The next squad of the clan's kind-20 list (those waiting for a unit), -1 at the end.
         d4: i32 @ 0x4,
+        /// The task that waits for the squad, -1 for none.
         d8: i32 @ 0x8,
         dc: i32 @ 0xc,
         /// The first unit (linked by `Unit::squad_next`), 0xffff when empty.
         first_unit: u16 @ 0x10,
         /// The number of units.
         units: u16 @ 0x12,
+        /// The most units it is to have, 0x7fff from the start ([`crate::ai::squad_moves::set_limit`]).
         w14: u16 @ 0x14,
+        /// Which event handlers it uses ([`crate::ai::squad_moves::set_handlers`]), 0xffff for none.
         w16: u16 @ 0x16,
         /// Nonzero while allocated.
         used: u8 @ 0x18,
         /// The kind it was allocated for.
         kind: u8 @ 0x19,
+        /// The unit type it waits for, 0xff for none.
         b1a: u8 @ 0x1a,
         /// From [`SQUAD_KIND_BYTE`] at allocation.
         b1b: u8 @ 0x1b,
+        /// The messages its task waits for ([`crate::ai::squad_moves::wait_message`]).
         d1c: u32 @ 0x1c,
     }
 }

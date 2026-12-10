@@ -2,13 +2,13 @@
 
 Snapshot of the port's state and the next work, in order, so a new agent can pick up without the chat
 history. Update this file when you finish a piece of work listed here. Last updated 2026-12-10 at
-P4-07b. Resumed 2026-12-09 for an overnight run (batch A, verification; see the
+P4-07c. Resumed 2026-12-09 for an overnight run (batch A, verification; see the
 log below).
 
 ## State
 
-* `inventory/functions.csv`, game region: 1160 verified, 37 ported, 568 retired, 98 todo (the 2 of P4-08 and the
-  96 of P4-07c..e), 1 n/a;
+* `inventory/functions.csv`, game region: 1199 verified, 37 ported, 568 retired, 59 todo (the 2 of P4-08 and the
+  57 of P4-07d, e), 1 n/a;
   crt region: 71 verified, 31 ported, 45 retired, 124 todo (all tagged `P4-CRT` or `P3-CRT-cold`).
   Count with `python3 -I tools/plan_batches.py status`.
 * Last batch: P3-067 (`batches/P3-067.md`). `plan_batches.py next` hands out nothing more: every
@@ -44,14 +44,14 @@ log below).
 
 ## Next work, in order
 
-**P4 (host cut-over) is under way (P4-01 to P4-07b done; next P4-07c..e, then P4-08)**: `docs/P4_PLAN.md` (owner questions first, batch order,
+**P4 (host cut-over) is under way (P4-01 to P4-07c done; next P4-07d, e, then P4-08)**: `docs/P4_PLAN.md` (owner questions first, batch order,
 risks) and `batches/P4-01.md`..`P4-11.md`. Items 3, 4, 8 and 9 below are covered there. P4-01 (`rl-tool stubs`,
 result in `batches/P4-01.md`) is done; the owner answered the questions (`docs/P4_PLAN.md`, Decisions). Ports that poll are `resumable` since P4-05: `docs/HYBRID.md` §7.
 
 To hand out a tagged row, clear its `batch` column and run `python3 -I tools/plan_batches.py next -n 1
 --write`, or write a `batches/P3-NNN.md` by hand in the same format.
 
-The 191 functions of **P4-07a..e** (07a, 07b done 2026-12-10) are the AI script's (`RISING.RUL`), retired by P2-02 by mistake
+The 191 functions of **P4-07a..e** (07a, 07b, 07c done 2026-12-10) are the AI script's (`RISING.RUL`), retired by P2-02 by mistake
 (`batches/P4-AUDIT.md`). P4-08 is independent of them; they come first because the AI scenarios then run no guest code
 but the main loop, which is P4-08's own check. `rl-tool coverage --native all`: give it `--work
 local/replay-cov-native`, or it overwrites the index `validate --ports` reads.
@@ -132,3 +132,4 @@ None. The last one, `0x4829c8` `ai::planner::unit_event`, was a port bug (event 
 * P4-AUDIT: of the 759 retired game functions 191 are reachable (140 run in the AI scenarios): the AI script `RISING.RUL` calls functions by name, through the symbol file `RISING.SBL`, so the exe holds no pointer to them. Set back to `todo` as P4-07a..e; `tools/inventory.py` now reads the script (`tools/script_nodes.py`). No code change.
 * P4-07a: 44 AI script steps (arithmetic, clans and alliances, waits, town counters; `ai::steps`, `ai::town`) ported and verified, and the `unit_event` ECX fix (difftest 64/64; 0 expected failures left). New scenario `m05-script-a` (steps called from the debug console with a poked argument block) reaches the 17 that no scenario ran. `validate all`: 41 scenarios identical, no old one re-recorded, 541 s difftest, 9 min in all; ESP trace clean (`m04-trade`, `m05-script-a`). Names: the script's, in English; 31 more unnamed rows named.
 * P4-07b: 51 AI script functions (building sites, buildings, research; `ai::ghosts`, `ai::scans`, `ai::building_steps`) ported and verified. New scenario `m05-script-b` (steps and helpers called from the debug console) reaches the 10 that no scenario ran. `validate all`: 42 scenarios identical, no old one re-recorded, 532 s, 0 difftest failures; ESP trace clean (`m04-trade`, `m05-script-b`). Quirk kept: `will_know_building` always answers -1 (original).
+* P4-07c: 39 AI script functions (squads; `ai::squad_moves`, `ai::squad_steps`) ported and verified. New scenario `m05-script-c` reaches the 5 that no scenario ran. `validate all`: 43 scenarios identical, no old one re-recorded, 556 s, 0 difftest failures; ESP trace clean (`m04-trade`, `m05-ai-4min`, `m05-script-c`).
