@@ -115,6 +115,7 @@ impl Run {
             "RL_COVERAGE",
             "RL_STUBS",
             "RL_CAPTURE",
+            "RL_AUDIO_HASH",
         ] {
             c.env_remove(k);
         }
@@ -734,6 +735,59 @@ pub fn roll_up_stubs(
     out
 }
 
+/// An audio hash file (`RL_AUDIO_HASH`): the hash and the peak sample of each tick.
+pub fn parse_audio(text: &str) -> Vec<Frame> {
+    text.lines()
+        .filter_map(|l| {
+            let (h, peak) = l.split_once(' ')?;
+            Some((u64::from_str_radix(h, 16).ok()?, peak.parse().ok()?))
+        })
+        .collect()
+}
+
+/// `rl-tool audio-hash NAME...`: replays each scenario with every port off and with `native`, and
+/// compares what the mixer played, tick by tick (`RL_AUDIO_HASH`). Returns whether all agree.
+pub fn cmd_audio_hash(o: &Opts, which: &[String], native: &str) -> Res<bool> {
+    let names = pick(&o.scenarios, "rec", which)?;
+    let runs: Vec<(&String, &str, &str)> =
+        names.iter().flat_map(|n| [(n, "none", "audio-none"), (n, native, "audio-native")]).collect();
+    let res = par_map_costly_first(
+        &runs,
+        o.jobs,
+        |(n, ..)| scenario_cost(o, n),
+        |(n, native, tag)| {
+            let out = std::path::absolute(o.work.join(n).join(format!("{tag}.txt"))).map_err(|e| e.to_string())?;
+            let rec = o.scenarios.join(format!("{n}.rec"));
+            let extra = [("RL_AUDIO_HASH".to_string(), out.display().to_string())];
+            replay_run(o, n, &rec, native, tag, &extra).map_err(|e| e.to_string())?;
+            std::fs::read_to_string(&out).map(|t| parse_audio(&t)).map_err(|e| format!("{}: {e}", out.display()))
+        },
+    );
+    let mut same = true;
+    let mut heard = 0;
+    for (n, pair) in names.iter().zip(res.chunks(2)) {
+        let [a, b] = pair else { unreachable!("two runs a scenario") };
+        let (a, b) = match (a, b) {
+            (Ok(a), Ok(b)) if !a.is_empty() => (a, b),
+            (Ok(_), Ok(_)) => return Err(format!("{n}: no audio hash written").into()),
+            (Err(e), _) | (_, Err(e)) => return Err(format!("{n}: {e}").into()),
+        };
+        let sound = a.iter().filter(|f| f.1 > 0).count();
+        heard += (sound > 0) as usize;
+        match first_divergence(a, b) {
+            None => println!("{n}: {} ticks identical, {sound} with sound", a.len()),
+            Some(t) => {
+                same = false;
+                let differ = a.iter().zip(b).filter(|(x, y)| x != y).count();
+                let (a, b) = (a.len(), b.len());
+                println!("{n}: audio DIVERGES at tick {t} ({differ} ticks differ, {a} and {b} ticks)");
+            }
+        }
+    }
+    println!("{heard} of {} scenarios with sound: {}", names.len(), if same { "identical" } else { "DIVERGENT" });
+    Ok(same)
+}
+
 /// `rl-tool stubs`: replays scenarios with all ports on and `RL_STUBS`, counting every call that
 /// reached an import stub (Win32 or COM) by caller; writes `<work>/stubs.csv`.
 pub fn cmd_stubs(o: &Opts, which: &[String], native: &str, functions: &Path) -> Res {
@@ -792,6 +846,12 @@ mod tests {
         );
         assert!(Script::parse("150t:move:1,2").is_err());
         assert!(Script::parse("ticks x").is_err());
+    }
+
+    #[test]
+    fn audio_hashes_parse() {
+        let v = parse_audio("00000000000000ff 12\n0000000000000001 0\nbad\n");
+        assert_eq!(v, [(0xff, 12), (1, 0)]);
     }
 
     #[test]

@@ -7,7 +7,9 @@
 
 use crate::heap::Heap;
 use rl_mem::Mem;
+use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 /// A method's name and the number of its arguments (the object included).
 pub type Method = (&'static str, u32);
@@ -83,6 +85,39 @@ impl Table {
     }
 }
 
+/// The guest's memory and COM objects, which the host services of one
+/// [`Services`](crate::Services) share: each holds a clone.
+pub struct Guest<'a, M: Mem>(Rc<RefCell<Inner<'a, M>>>);
+
+/// What a [`Guest`] shares.
+pub struct Inner<'a, M: Mem> {
+    pub table: &'a mut Table,
+    pub mem: M,
+}
+
+impl<'a, M: Mem> Guest<'a, M> {
+    pub fn new(table: &'a mut Table, mem: M) -> Guest<'a, M> {
+        Guest(Rc::new(RefCell::new(Inner { table, mem })))
+    }
+
+    /// Access for the length of one method: a service never calls another.
+    pub fn get(&self) -> RefMut<'_, Inner<'a, M>> {
+        self.0.borrow_mut()
+    }
+
+    /// [`Table::new_object`].
+    pub fn new_object(&self, heap: &mut Heap, iface: &'static Interface) -> u32 {
+        let Inner { table, mem } = &mut *self.get();
+        table.new_object(mem, heap, iface)
+    }
+}
+
+impl<M: Mem> Clone for Guest<'_, M> {
+    fn clone(&self) -> Self {
+        Guest(self.0.clone())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +140,19 @@ mod tests {
         assert_eq!((t.method(1), THING.slot("Undo")), (None, None));
         assert_eq!((t.add_ref(a), t.release(a), t.release(a), t.release(a)), (2, 1, 0, 0));
         assert_eq!(t.release(b), 0);
+    }
+
+    #[test]
+    fn services_share_one_table_and_memory() {
+        let (mut mem, mut heap) = (Flat::new(), Heap::default());
+        let mut t = Table { next_stub: rl_mem::IMAGE_BASE, ..Table::default() };
+        let g = Guest::new(&mut t, &mut mem);
+        let h = g.clone();
+        let (a, b) = (g.new_object(&mut heap, &THING), h.new_object(&mut heap, &THING));
+        // One borrow at a time.
+        let vtable = g.get().mem.rd32(b);
+        assert_eq!(vtable, h.get().mem.rd32(a), "one vtable");
+        assert_eq!(g.get().table.add_ref(a), 2);
+        assert_eq!(h.get().table.release(a), 1);
     }
 }

@@ -1,5 +1,5 @@
-//! The guest's side of the DirectX COM objects. DirectDraw is [`rl_host::ddraw`], which ported code
-//! calls directly; DirectSound is still here.
+//! The guest's side of the DirectX COM objects. DirectDraw is [`rl_host::ddraw`] and DirectSound
+//! [`rl_host::dsound`], which ported code calls directly.
 //!
 //! A COM object in the guest is a pointer to a pointer to a vtable. Each vtable
 //! slot points at a `ret N` stub; the code hook in [`crate::machine`] routes the
@@ -9,15 +9,14 @@ use crate::machine::*;
 use rl_host::com::{Interface, Table};
 pub use rl_host::ddraw;
 use rl_host::ddraw::{DirectDraw, NewSurface, Rect};
-use std::collections::HashMap;
+use rl_host::dsound::{self, DirectSound, Format, NewBuffer};
 
 #[derive(Default)]
 pub struct Com {
     /// Vtables, method stubs and reference counts.
     pub table: Table,
     pub ddraw: ddraw::Objects,
-    /// The DirectSound and DirectPlay objects.
-    pub objs: HashMap<u32, Obj>,
+    pub dsound: dsound::Objects,
     pub dplay: Option<crate::dplay::Dp>,
 }
 
@@ -26,12 +25,6 @@ impl Com {
     pub fn method(&self, addr: u32) -> Option<(&'static str, &'static str)> {
         self.table.method(addr)
     }
-}
-
-pub enum Obj {
-    DSound,
-    DsBuffer { mem: u32, size: u32, primary: bool },
-    DPlay,
 }
 
 static DPLAY: Interface = Interface {
@@ -88,58 +81,6 @@ static DPLAY: Interface = Interface {
     ],
 };
 
-static DSOUND: Interface = Interface {
-    name: "IDirectSound",
-    methods: &[
-        ("QueryInterface", 3),
-        ("AddRef", 1),
-        ("Release", 1),
-        ("CreateSoundBuffer", 4),
-        ("GetCaps", 2),
-        ("DuplicateSoundBuffer", 3),
-        ("SetCooperativeLevel", 3),
-        ("Compact", 1),
-        ("GetSpeakerConfig", 2),
-        ("SetSpeakerConfig", 2),
-        ("Initialize", 2),
-    ],
-};
-
-static DSBUFFER: Interface = Interface {
-    name: "IDirectSoundBuffer",
-    methods: &[
-        ("QueryInterface", 3),
-        ("AddRef", 1),
-        ("Release", 1),
-        ("GetCaps", 2),
-        ("GetCurrentPosition", 3),
-        ("GetFormat", 4),
-        ("GetVolume", 2),
-        ("GetPan", 2),
-        ("GetFrequency", 2),
-        ("GetStatus", 2),
-        ("Initialize", 3),
-        ("Lock", 8),
-        ("Play", 4),
-        ("SetCurrentPosition", 2),
-        ("SetFormat", 2),
-        ("SetVolume", 2),
-        ("SetPan", 2),
-        ("SetFrequency", 2),
-        ("Stop", 1),
-        ("Unlock", 5),
-        ("Restore", 1),
-    ],
-};
-
-fn new_object(uc: &mut Uc, iface: &'static Interface, obj: Obj) -> u32 {
-    let st = uc.get_data_mut();
-    let mut mem = GuestRam { ram: &mut st.ram, capture: &mut st.capture };
-    let p = st.com.table.new_object(&mut mem, &mut st.heap, iface);
-    st.com.objs.insert(p, obj);
-    p
-}
-
 /// `DirectDrawCreate(guid, &object, NULL)`.
 pub fn direct_draw_create(uc: &mut Uc, out: u32) -> u32 {
     let (mut dd, heap) = uc.get_data_mut().ddraw();
@@ -149,13 +90,17 @@ pub fn direct_draw_create(uc: &mut Uc, out: u32) -> u32 {
 }
 
 pub fn new_dplay_object(uc: &mut Uc) -> u32 {
-    new_object(uc, &DPLAY, Obj::DPlay)
+    let st = uc.get_data_mut();
+    let mut mem = GuestRam { ram: &mut st.ram, capture: &mut st.capture };
+    st.com.table.new_object(&mut mem, &mut st.heap, &DPLAY)
 }
 
+/// `DirectSoundCreate(guid, &object, NULL)`.
 pub fn direct_sound_create(uc: &mut Uc, out: u32) -> u32 {
-    let o = new_object(uc, &DSOUND, Obj::DSound);
+    let (mut ds, heap) = uc.get_data_mut().dsound();
+    let (r, o) = ds.create(heap);
     wr32(uc, out, o);
-    0
+    r
 }
 
 const DDERR_UNSUPPORTED: u32 = 0x8876_020c;
@@ -260,74 +205,36 @@ fn call_ddraw(uc: &mut Uc, iface: &str, name: &str, a: &[u32; 14]) -> Option<u32
     })
 }
 
-pub fn call_method(uc: &mut Uc, addr: u32, a: &[u32; 14]) -> Option<u32> {
-    let (iface, name) = uc.get_data().com.method(addr)?;
-    if uc.get_data().log_calls {
-        eprintln!("[com] {iface}::{name}({:#x}, {:#x}, {:#x}, {:#x}, {:#x})", a[0], a[1], a[2], a[3], a[4]);
-    }
+/// The `WAVEFORMATEX` at `p`, or `None` for NULL.
+fn format_at(uc: &Uc, p: u32) -> Option<Format> {
+    (p != 0).then(|| Format::parse(rd_bytes(uc, p, 16).as_slice().try_into().expect("16 bytes")))
+}
+
+/// [`call_ddraw`] for DirectSound ([`rl_host::dsound`]).
+fn call_dsound(uc: &mut Uc, iface: &str, name: &str, a: &[u32; 14]) -> Option<u32> {
     let this = a[0];
+    macro_rules! ds {
+        () => {
+            uc.get_data_mut().dsound().0
+        };
+    }
     Some(match (iface, name) {
-        (_, "AddRef") => uc.get_data_mut().com.table.add_ref(this),
-        (_, "Release") => {
-            let n = uc.get_data_mut().com.table.release(this);
-            if n == 0 {
-                // Stop and forget sound buffers so they don't keep playing or mixing.
-                uc.get_data().mixer.lock().unwrap().voices.remove(&this);
-                // Give back the buffer's sample memory (duplicates share it, so only when the last one goes).
-                if let Some(Obj::DsBuffer { mem, .. }) = uc.get_data().com.objs.get(&this) {
-                    let mem = *mem;
-                    let com = &mut uc.get_data_mut().com;
-                    com.objs.remove(&this);
-                    let shared = com.objs.values().any(|o| matches!(o, Obj::DsBuffer { mem: m, .. } if *m == mem));
-                    if !shared {
-                        uc.get_data_mut().free(mem);
-                    }
-                }
-            }
-            n
-        }
-        ("IDirectPlay", "QueryInterface") => {
-            // Any interface the game asks for is served by the same object type.
-            let o = new_dplay_object(uc);
-            wr32(uc, a[2], o);
-            0
-        }
-        (_, "QueryInterface") => 0x8000_4002,
-        ("IDirectPlay", m) => return crate::dplay::call_method(uc, m, a, addr),
+        ("IDirectSound", "SetCooperativeLevel") => ds!().set_cooperative_level(this, a[1], a[2]),
         ("IDirectSound", "CreateSoundBuffer") => {
-            let desc = a[1];
-            let flags = rd32(uc, desc + 4);
-            let primary = flags & 1 != 0;
-            let size = if primary { 0 } else { rd32(uc, desc + 8) };
-            let mem = zeroed_alloc(uc, size.max(16));
-            let b = new_object(uc, &DSBUFFER, Obj::DsBuffer { mem, size, primary });
-            if !primary {
-                let mut v = crate::audio::Voice::new(size as usize);
-                // The sound loader's hook says which bank the sound being started comes from.
-                v.kind = std::mem::take(&mut uc.get_data_mut().sound_kind);
-                apply_format(uc, rd32(uc, desc + 16), &mut v);
-                uc.get_data().mixer.lock().unwrap().voices.insert(b, v);
-            }
+            let [flags, bytes, format] = [4, 8, 16].map(|o| rd32(uc, a[1] + o));
+            let desc = NewBuffer { flags, bytes, format: format_at(uc, format) };
+            let (mut ds, heap) = uc.get_data_mut().dsound();
+            let (r, b) = ds.create_sound_buffer(heap, this, &desc);
             wr32(uc, a[2], b);
-            0
+            r
         }
         ("IDirectSound", "DuplicateSoundBuffer") => {
-            let Some(Obj::DsBuffer { mem, size, primary }) = uc.get_data().com.objs.get(&a[1]).map(|o| match o {
-                Obj::DsBuffer { mem, size, primary } => Obj::DsBuffer { mem: *mem, size: *size, primary: *primary },
-                _ => Obj::DSound,
-            }) else {
-                return Some(0x8878_0000 + 0x32);
-            };
-            let nb = new_object(uc, &DSBUFFER, Obj::DsBuffer { mem, size, primary });
-            sync_voice(uc, a[1]);
-            let src = uc.get_data().mixer.lock().unwrap().voices.get(&a[1]).cloned();
-            if let Some(mut v) = src {
-                v.playing = false;
-                v.pos = 0.0;
-                uc.get_data().mixer.lock().unwrap().voices.insert(nb, v);
+            let (mut ds, heap) = uc.get_data_mut().dsound();
+            let (r, b) = ds.duplicate_sound_buffer(heap, this, a[1]);
+            if r == dsound::DS_OK {
+                wr32(uc, a[2], b);
             }
-            wr32(uc, a[2], nb);
-            0
+            r
         }
         ("IDirectSound", "GetCaps") => {
             // DSCAPS: report a plain stereo 16-bit card with software buffers.
@@ -339,167 +246,76 @@ pub fn call_method(uc: &mut Uc, addr: u32, a: &[u32; 14]) -> Option<u32> {
             wr32(uc, a[1] + 12, 48000);
             0
         }
-        ("IDirectSound", _) => 0,
         ("IDirectSoundBuffer", "Lock") => {
-            let (mem, size) = match uc.get_data().com.objs.get(&this) {
-                Some(Obj::DsBuffer { mem, size, .. }) => (*mem, *size),
-                _ => return Some(0x8878_0000 + 0x32),
-            };
-            let (off, mut bytes) = (a[1].min(size), a[2]);
-            if a[7] & 2 != 0 {
-                bytes = size; // DSBLOCK_ENTIREBUFFER
-            }
-            let first = bytes.min(size - off);
-            if uc.get_data().log_calls {
-                eprintln!(
-                    "[com]   lock mem={mem:#x} size={size:#x} off={off:#x} bytes={bytes:#x} first={first:#x} args={:x?}",
-                    &a[..8]
-                );
-            }
-            wr32(uc, a[3], mem + off);
-            wr32(uc, a[4], first);
-            if a[5] != 0 {
-                // Wrapped part, if any.
-                let rest = bytes - first;
-                wr32(uc, a[5], if rest > 0 { mem } else { 0 });
-                wr32(uc, a[6], rest.min(size));
-            }
-            0
-        }
-        ("IDirectSoundBuffer", "Unlock") => {
-            // Copy what the guest wrote into the mixer's private copy.
-            let mem = match uc.get_data().com.objs.get(&this) {
-                Some(Obj::DsBuffer { mem, .. }) => *mem,
-                _ => return Some(0),
-            };
-            for (p, n) in [(a[1], a[2]), (a[3], a[4])] {
-                if p != 0 && n != 0 {
-                    let bytes = rd_bytes(uc, p, n as usize);
-                    let off = (p - mem) as usize;
-                    if let Some(v) = uc.get_data().mixer.lock().unwrap().voices.get_mut(&this) {
-                        let end = (off + bytes.len()).min(v.data.len());
-                        v.data[off..end].copy_from_slice(&bytes[..end - off]);
-                    }
+            let (r, parts) = ds!().lock(this, a[1], a[2], a[7]);
+            if let Some([(p1, n1), (p2, n2)]) = parts {
+                wr32(uc, a[3], p1);
+                wr32(uc, a[4], n1);
+                if a[5] != 0 {
+                    wr32(uc, a[5], p2);
+                    wr32(uc, a[6], n2);
                 }
             }
-            0
+            r
         }
-        ("IDirectSoundBuffer", "Play") => {
-            sync_voice(uc, this);
-            if let Some(v) = uc.get_data().mixer.lock().unwrap().voices.get_mut(&this) {
-                v.playing = true;
-                v.looping = a[3] & 1 != 0;
-            }
-            0
-        }
-        ("IDirectSoundBuffer", "Stop") => {
-            if let Some(v) = uc.get_data().mixer.lock().unwrap().voices.get_mut(&this) {
-                v.playing = false;
-            }
-            0
-        }
-        ("IDirectSoundBuffer", "SetCurrentPosition") => {
-            if let Some(v) = uc.get_data().mixer.lock().unwrap().voices.get_mut(&this) {
-                v.pos = (a[1] as usize / (v.channels as usize * v.bits as usize / 8).max(1)) as f64;
-            }
-            0
-        }
-        ("IDirectSoundBuffer", "SetVolume") => {
-            if let Some(v) = uc.get_data().mixer.lock().unwrap().voices.get_mut(&this) {
-                v.volume = a[1] as i32;
-            }
-            0
-        }
-        ("IDirectSoundBuffer", "SetPan") => {
-            if let Some(v) = uc.get_data().mixer.lock().unwrap().voices.get_mut(&this) {
-                v.pan = a[1] as i32;
-            }
-            0
-        }
-        ("IDirectSoundBuffer", "SetFrequency") => {
-            if let Some(v) = uc.get_data().mixer.lock().unwrap().voices.get_mut(&this) {
-                v.freq = if a[1] == 0 { None } else { Some(a[1]) };
-            }
-            0
-        }
-        ("IDirectSoundBuffer", "SetFormat") => {
-            if let Some(Obj::DsBuffer { primary: false, .. }) = uc.get_data().com.objs.get(&this) {
-                let mut v = uc.get_data().mixer.lock().unwrap().voices.get(&this).cloned();
-                if let Some(v) = v.as_mut() {
-                    apply_format(uc, a[1], v);
-                }
-                if let Some(v) = v {
-                    uc.get_data().mixer.lock().unwrap().voices.insert(this, v);
-                }
-            }
-            0
-        }
+        ("IDirectSoundBuffer", "Unlock") => ds!().unlock(this, [(a[1], a[2]), (a[3], a[4])]),
+        ("IDirectSoundBuffer", "Play") => ds!().play(this, a[3]),
+        ("IDirectSoundBuffer", "Stop") => ds!().stop(this),
+        ("IDirectSoundBuffer", "SetCurrentPosition") => ds!().set_current_position(this, a[1]),
+        ("IDirectSoundBuffer", "SetVolume") => ds!().set_volume(this, a[1]),
+        ("IDirectSoundBuffer", "SetPan") => ds!().set_pan(this, a[1]),
+        ("IDirectSoundBuffer", "SetFrequency") => ds!().set_frequency(this, a[1]),
+        ("IDirectSoundBuffer", "SetFormat") => match format_at(uc, a[1]) {
+            Some(f) => ds!().set_format(this, &f),
+            None => 0,
+        },
         ("IDirectSoundBuffer", "GetStatus") => {
-            sync_voice(uc, this);
-            let st = match uc.get_data().mixer.lock().unwrap().voices.get(&this) {
-                Some(v) if v.playing => 1 | if v.looping { 4 } else { 0 },
-                _ => 0,
-            };
-            wr32(uc, a[1], st);
-            0
+            let (r, status) = ds!().get_status(this);
+            wr32(uc, a[1], status);
+            r
         }
         ("IDirectSoundBuffer", "GetCurrentPosition") => {
-            sync_voice(uc, this);
-            let pos = uc
-                .get_data()
-                .mixer
-                .lock()
-                .unwrap()
-                .voices
-                .get(&this)
-                .map_or(0, |v| v.pos as u32 * (v.channels as u32 * v.bits as u32 / 8));
-            if a[1] != 0 {
-                wr32(uc, a[1], pos);
+            let (r, pos) = ds!().current_position(this);
+            for p in [a[1], a[2]] {
+                if p != 0 {
+                    wr32(uc, p, pos);
+                }
             }
-            if a[2] != 0 {
-                wr32(uc, a[2], pos);
-            }
+            r
+        }
+        ("IDirectSound" | "IDirectSoundBuffer", _) => 0,
+        _ => return None,
+    })
+}
+
+pub fn call_method(uc: &mut Uc, addr: u32, a: &[u32; 14]) -> Option<u32> {
+    let (iface, name) = uc.get_data().com.method(addr)?;
+    if uc.get_data().log_calls {
+        eprintln!("[com] {iface}::{name}({:#x}, {:#x}, {:#x}, {:#x}, {:#x})", a[0], a[1], a[2], a[3], a[4]);
+    }
+    let this = a[0];
+    Some(match (iface, name) {
+        (_, "AddRef") => uc.get_data_mut().com.table.add_ref(this),
+        (_, "Release") => {
+            let (mut ds, heap) = uc.get_data_mut().dsound();
+            ds.release(heap, this)
+        }
+        ("IDirectPlay", "QueryInterface") => {
+            // Any interface the game asks for is served by the same object type.
+            let o = new_dplay_object(uc);
+            wr32(uc, a[2], o);
             0
         }
-        ("IDirectSoundBuffer", _) => 0,
+        (_, "QueryInterface") => 0x8000_4002,
+        ("IDirectPlay", m) => return crate::dplay::call_method(uc, m, a, addr),
         _ => {
-            if let Some(r) = call_ddraw(uc, iface, name, a) {
+            if let Some(r) = call_ddraw(uc, iface, name, a).or_else(|| call_dsound(uc, iface, name, a)) {
                 return Some(r);
             }
             eprintln!("[com] UNIMPLEMENTED {iface}::{name}({:#x}, {:#x}, {:#x}, {:#x})", a[0], a[1], a[2], a[3]);
             0x8876_0000 + 0x0b0
         }
     })
-}
-
-/// Copies a secondary buffer's guest memory into the mixer's copy. The game fills its buffers by
-/// writing straight into the memory it got from `Lock` (also after `Unlock`), so `Unlock` alone
-/// sees only part of the sound and speech was cut short.
-fn sync_voice(uc: &mut Uc, buf: u32) {
-    let (mem, size) = match uc.get_data().com.objs.get(&buf) {
-        Some(Obj::DsBuffer { mem, size, primary: false }) => (*mem, *size),
-        _ => return,
-    };
-    let bytes = rd_bytes(uc, mem, size as usize);
-    if let Some(v) = uc.get_data().mixer.lock().unwrap().voices.get_mut(&buf)
-        && v.data.len() == bytes.len()
-    {
-        v.data = bytes;
-    }
-}
-
-/// Reads a WAVEFORMATEX at `fmt` into a voice.
-fn apply_format(uc: &Uc, fmt: u32, v: &mut crate::audio::Voice) {
-    if fmt == 0 {
-        return;
-    }
-    let b = rd_bytes(uc, fmt, 16);
-    v.channels = u16::from_le_bytes([b[2], b[3]]).max(1);
-    v.rate = u32::from_le_bytes([b[4], b[5], b[6], b[7]]).max(1);
-    v.bits = u16::from_le_bytes([b[14], b[15]]);
-    if v.bits != 16 {
-        v.bits = 8;
-    }
 }
 
 /// 8-bit indexed primary surface pixels and RGB palette returned by [`snapshot_indexed`].
@@ -762,9 +578,9 @@ mod tests {
         let ds = dsound(&mut uc);
         let fmt = wave_format(&mut uc, 1, 22050, 8);
         let plain = dsound_buffer(&mut uc, ds, 16, fmt);
-        uc.get_data_mut().sound_kind = Kind::Hammer;
+        uc.get_data_mut().com.dsound.next_kind = Kind::Hammer;
         let hammer = dsound_buffer(&mut uc, ds, 16, fmt);
-        assert_eq!(uc.get_data().sound_kind, Kind::Effect, "the hook's kind is used up by one buffer");
+        assert_eq!(uc.get_data().com.dsound.next_kind, Kind::Effect, "the hook's kind is used up by one buffer");
         let again = dsound_buffer(&mut uc, ds, 16, fmt);
         let out = scratch(&mut uc, 4);
         assert_eq!(call(&mut uc, ds, "DuplicateSoundBuffer", &[hammer, out]), 0);

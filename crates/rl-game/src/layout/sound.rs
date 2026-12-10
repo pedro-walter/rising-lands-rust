@@ -61,10 +61,6 @@ pub const VARIANT_COUNTER: Global<u32> = Global::new(0x5221bc);
 pub const DIRECT_SOUND: Global<u32> = Global::new(0x522228);
 /// A dword cleared before `DirectSoundCreate` (`0x48bdf7`). Role *unverified*.
 pub const DIRECT_SOUND_STATE: Global<u32> = Global::new(0x522224);
-/// The `DirectSoundCreate` import thunk.
-pub const DIRECT_SOUND_CREATE: u32 = 0x493a00;
-/// `IDirectSound::SetCooperativeLevel`.
-pub const SLOT_SET_COOPERATIVE_LEVEL: u32 = 0x18;
 /// The dword after the channel records, set to 1 when a channel was started or restarted
 /// (`0x48a218`). Role *unverified*.
 pub const CHANNEL_STARTED: Global<u32> = Global::new(0x521f84);
@@ -80,19 +76,6 @@ pub const ALLOC_CAPTION: u32 = 0x495530;
 pub const MAIN_WINDOW: Global<u32> = Global::new(0x4e27e8);
 /// Global blocks held ([`crate::crt::io::free_global`] counts them off).
 pub const GLOBAL_BLOCKS: Global<u32> = Global::new(0x522230);
-
-/// `IDirectSound` / `IDirectSoundBuffer` method slots (byte offsets in the vtable).
-pub const SLOT_RELEASE: u32 = 0x8;
-pub const SLOT_CREATE_BUFFER: u32 = 0xc;
-pub const SLOT_DUPLICATE: u32 = 0x14;
-pub const SLOT_GET_STATUS: u32 = 0x24;
-pub const SLOT_LOCK: u32 = 0x2c;
-pub const SLOT_PLAY: u32 = 0x30;
-pub const SLOT_SET_POSITION: u32 = 0x34;
-pub const SLOT_SET_FORMAT: u32 = 0x38;
-pub const SLOT_SET_VOLUME: u32 = 0x3c;
-pub const SLOT_STOP: u32 = 0x48;
-pub const SLOT_UNLOCK: u32 = 0x4c;
 
 /// The scratch block (0x27100 bytes) `0x48c16c` allocates, where `0x48c141` reads sound data.
 pub const SCRATCH_BLOCK: Global<u32> = Global::new(0x52222c);

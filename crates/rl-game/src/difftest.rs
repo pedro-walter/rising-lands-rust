@@ -20,7 +20,8 @@
 //!
 //! Ports run with the `original` rules profile. Ports they call run natively; a call into
 //! guest code cannot run here and is reported. The heap and the INI cache start empty. The
-//! [`rl_host::win32::Win32`] imports and [`rl_host::ddraw::DirectDraw`] methods answer from the original's recorded host calls
+//! [`rl_host::win32::Win32`] imports and the [`rl_host::ddraw::DirectDraw`] and
+//! [`rl_host::dsound::DirectSound`] methods answer from the original's recorded host calls
 //! ([`Recorded`]): each call takes the next recorded call of that import, its scalar arguments
 //! must match, and its EAX is the answer (`GetCurrentDirectoryA` answers `C:\RISING`, and the
 //! recorded length must match); what an import wrote (its buffer, a count) comes from the
@@ -45,6 +46,7 @@ use bytemap::ByteMap;
 mod bytemap;
 use crate::rules::Rules;
 use rl_host::ddraw::{DDRAW, PALETTE, SURFACE};
+use rl_host::dsound::{DSBUFFER, DSOUND};
 
 const MAGIC: &[u8; 4] = b"RLFX";
 const VERSION: u32 = 3;
@@ -394,7 +396,8 @@ impl Replay {
     }
 }
 
-/// [`rl_host::win32::Win32`] and [`rl_host::ddraw::DirectDraw`] answered from the original's
+/// [`rl_host::win32::Win32`], [`rl_host::ddraw::DirectDraw`] and
+/// [`rl_host::dsound::DirectSound`] answered from the original's
 /// recorded host calls.
 #[derive(Clone, Copy)]
 pub struct Recorded<'a> {
@@ -956,6 +959,85 @@ impl rl_host::ddraw::DirectDraw for Recorded<'_> {
     }
 }
 
+impl rl_host::dsound::DirectSound for Recorded<'_> {
+    fn create(&mut self, _heap: &mut rl_host::heap::Heap) -> (u32, u32) {
+        let i = self.answer_call("DirectSoundCreate", &[(0, 0), (2, 0)]);
+        self.made(i, 1)
+    }
+
+    fn set_cooperative_level(&mut self, ds: u32, window: u32, level: u32) -> u32 {
+        self.com(&DSOUND, "SetCooperativeLevel", ds, &[(1, window), (2, level)])
+    }
+
+    fn create_sound_buffer(
+        &mut self,
+        _heap: &mut rl_host::heap::Heap,
+        ds: u32,
+        _desc: &rl_host::dsound::NewBuffer,
+    ) -> (u32, u32) {
+        let i = self.com_call(&DSOUND, "CreateSoundBuffer", ds, &[(3, 0)]);
+        self.made(i, 2)
+    }
+
+    fn duplicate_sound_buffer(&mut self, _heap: &mut rl_host::heap::Heap, ds: u32, source: u32) -> (u32, u32) {
+        let i = self.com_call(&DSOUND, "DuplicateSoundBuffer", ds, &[(1, source)]);
+        self.made(i, 2)
+    }
+
+    fn set_format(&mut self, buffer: u32, _format: &rl_host::dsound::Format) -> u32 {
+        self.com(&DSBUFFER, "SetFormat", buffer, &[])
+    }
+
+    fn lock(&mut self, buffer: u32, offset: u32, bytes: u32, _flags: u32) -> (u32, Option<[rl_host::dsound::Part; 2]>) {
+        let Some(i) = self.com_call(&DSBUFFER, "Lock", buffer, &[(1, offset), (2, bytes)]) else {
+            return (rl_host::win32::INVALID, None);
+        };
+        let c = &self.calls[i];
+        let r = c.eax.unwrap_or(rl_host::win32::INVALID);
+        if r != 0 {
+            return (r, None);
+        }
+        // Where the address goes is the last argument recorded; the size is written next.
+        let at = c.args.get(3).copied().unwrap_or(0);
+        let size = c.wrote.iter().skip_while(|(a, _)| *a != at).nth(1).and_then(|(_, v)| v.as_slice().try_into().ok());
+        (r, Some([(self.u32_at(i, at), size.map_or(bytes, u32::from_le_bytes)), (0, 0)]))
+    }
+
+    fn unlock(&mut self, buffer: u32, parts: [rl_host::dsound::Part; 2]) -> u32 {
+        let [(p1, n1), (p2, _)] = parts;
+        self.com(&DSBUFFER, "Unlock", buffer, &[(1, p1), (2, n1), (3, p2)])
+    }
+
+    fn play(&mut self, buffer: u32, flags: u32) -> u32 {
+        self.com(&DSBUFFER, "Play", buffer, &[(1, 0), (2, 0), (3, flags)])
+    }
+
+    fn stop(&mut self, buffer: u32) -> u32 {
+        self.com(&DSBUFFER, "Stop", buffer, &[])
+    }
+
+    fn set_current_position(&mut self, buffer: u32, position: u32) -> u32 {
+        self.com(&DSBUFFER, "SetCurrentPosition", buffer, &[(1, position)])
+    }
+
+    fn set_volume(&mut self, buffer: u32, volume: u32) -> u32 {
+        self.com(&DSBUFFER, "SetVolume", buffer, &[(1, volume)])
+    }
+
+    fn get_status(&mut self, buffer: u32) -> (u32, u32) {
+        let i = self.com_call(&DSBUFFER, "GetStatus", buffer, &[]);
+        self.made(i, 1)
+    }
+
+    fn release(&mut self, _heap: &mut rl_host::heap::Heap, object: u32) -> u32 {
+        // Every interface has it in the same slot.
+        self.com(&DSOUND, "Release", object, &[])
+    }
+
+    /// The original has no such call.
+    fn loading(&mut self, _bank: u32, _request: u32) {}
+}
+
 /// Where the replay's own heap (the blocks a port takes through [`rl_host::Services::heap`])
 /// starts: above every heap address the fixture names, so a block never lands on memory the
 /// original used (its guest heap, read or written in the call).
@@ -1003,6 +1085,7 @@ impl Backend for Replay {
             heap: &mut self.heap,
             win32: Box::new(recorded),
             ddraw: Box::new(recorded),
+            dsound: Box::new(recorded),
             dplay: Box::new(&mut self.dplay),
             skipped_steps: &mut self.skipped_steps,
         }
@@ -1356,6 +1439,63 @@ mod tests {
         let e = errors.borrow();
         assert_eq!(e.len(), 3, "{e:?}");
         assert!(e[0].starts_with("com@0x7f") && e[1].starts_with("IDirectDrawSurface::Unlock"), "{e:?}");
+    }
+
+    #[test]
+    fn recorded_directsound_calls_answer_as_the_original_s() {
+        use rl_host::dsound::{DirectSound, Format, NewBuffer};
+        let call = |name: &str, args: &[u32], eax, wrote: Vec<(u32, Vec<u8>)>| HostCall {
+            name: name.into(),
+            args: args.to_vec(),
+            eax: Some(eax),
+            wrote,
+        };
+        let le = |v: u32| v.to_le_bytes().to_vec();
+        // The object's vtable is at 0x1000 and a buffer's at 0x2000.
+        let (ds, b, dup) = (0x100, 0x200, 0x300);
+        let stub = |vt: u32, slot: u32| STUB_BASE + vt + slot;
+        let on = |m: &str| format!("com@{:#x}", stub(0x1000, DSOUND.slot(m).unwrap()));
+        let buf = |m: &str| format!("com@{:#x}", stub(0x2000, DSBUFFER.slot(m).unwrap()));
+        let calls = vec![
+            call("DirectSoundCreate", &[0, 0x500, 0], 0, vec![(0x500, le(ds))]),
+            call(&on("SetCooperativeLevel"), &[ds, 7, 2, 0], 0, vec![]),
+            call(&on("CreateSoundBuffer"), &[ds, 0x600, 0x504, 0], 0, vec![(0x504, le(b))]),
+            call(&on("DuplicateSoundBuffer"), &[ds, b, 0x508, 0], 0, vec![(0x508, le(dup))]),
+            call(&buf("SetFormat"), &[b, 0x600, 0, 0], 0, vec![]),
+            call(&buf("Lock"), &[b, 0, 64, 0x510], 0, vec![(0x510, le(0x7000)), (0x514, le(60))]),
+            call(&buf("Unlock"), &[b, 0x7000, 60, 0], 0, vec![]),
+            call(&buf("Lock"), &[b, 0, 64, 0x510], 5, vec![]),
+            call(&buf("SetCurrentPosition"), &[b, 0, 0, 0], 0, vec![]),
+            call(&buf("SetVolume"), &[b, 9, 0, 0], 0, vec![]),
+            call(&buf("Play"), &[b, 0, 0, 1], 0, vec![]),
+            call(&buf("GetStatus"), &[b, 0x520, 0, 0], 0, vec![(0x520, le(5))]),
+            call(&buf("Stop"), &[b, 0, 0, 0], 0, vec![]),
+            call(&buf("Release"), &[b, 0, 0, 0], 0, vec![]),
+        ];
+        let mut memory = ByteMap::new();
+        for (obj, vt, n) in [(ds, 0x1000u32, 11), (b, 0x2000, 21)] {
+            memory.insert_run(obj, &vt.to_le_bytes());
+            (0..n).for_each(|i| memory.insert_run(vt + i * 4, &stub(vt, i * 4).to_le_bytes()));
+        }
+        let (taken, errors) = (RefCell::new(vec![false; calls.len()]), RefCell::default());
+        let last = ByteMap::new();
+        let mut r = Recorded { calls: &calls, taken: &taken, errors: &errors, memory: &memory, last: &last };
+        let mut heap = rl_host::heap::Heap::default();
+        assert_eq!(r.create(&mut heap), (0, ds));
+        assert_eq!(r.set_cooperative_level(ds, 7, 2), 0);
+        assert_eq!(r.create_sound_buffer(&mut heap, ds, &NewBuffer::default()), (0, b));
+        assert_eq!(r.duplicate_sound_buffer(&mut heap, ds, b), (0, dup));
+        assert_eq!(r.set_format(b, &Format::default()), 0);
+        assert_eq!(r.lock(b, 0, 64, 0), (0, Some([(0x7000, 60), (0, 0)])));
+        assert_eq!(r.unlock(b, [(0x7000, 60), (0, 0)]), 0);
+        assert_eq!(r.lock(b, 0, 64, 0), (5, None));
+        assert_eq!((r.set_current_position(b, 0), r.set_volume(b, 9), r.play(b, 1)), (0, 0, 0));
+        assert_eq!((r.get_status(b), r.stop(b), r.release(&mut heap, b)), ((0, 5), 0, 0));
+        r.loading(0x522000, 0);
+        assert!(errors.borrow().is_empty(), "{:?}", errors.borrow());
+        // None left.
+        assert_eq!(r.lock(b, 0, 64, 0), (rl_host::win32::INVALID, None));
+        assert_eq!(errors.borrow().len(), 1);
     }
 
     const SEED: u32 = 0x497164;

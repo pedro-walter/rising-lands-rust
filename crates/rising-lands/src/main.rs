@@ -125,7 +125,11 @@ fn cp1252(c: char) -> Option<u8> {
     }
 }
 
-struct MixerAudio(audio::Shared);
+struct MixerAudio {
+    mixer: audio::Shared,
+    /// `RL_AUDIO_HASH` (headless runs only).
+    hash: Option<rl_hybrid::audio_hash::AudioHash>,
+}
 
 impl AudioSource for MixerAudio {
     fn sample_rate(&self) -> u32 {
@@ -133,9 +137,12 @@ impl AudioSource for MixerAudio {
     }
 
     fn mix_i16(&mut self, out: &mut [i16]) {
-        match self.0.lock() {
+        match self.mixer.lock() {
             Ok(mut m) => m.mix(out),
             Err(_) => out.fill(0),
+        }
+        if let Some(h) = self.hash.as_mut() {
+            h.note(out);
         }
     }
 }
@@ -474,8 +481,16 @@ fn main() -> ExitCode {
         let auto = if new_game { new_game_script(mission, run_cfg.headless_config.fps) } else { VecDeque::new() };
         let mixer = m.uc.get_data().mixer.clone();
         let has_limit = run_cfg.headless_config.max_ticks.is_some();
+        let hash = match rl_hybrid::audio_hash::AudioHash::from_env() {
+            Ok(h) => h,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
         let mut app = HybridApp::new(m, auto);
-        let _res = rl_platform::run_headless(&mut app, run_cfg.headless_config, Some(Box::new(MixerAudio(mixer))));
+        let audio = MixerAudio { mixer, hash };
+        let _res = rl_platform::run_headless(&mut app, run_cfg.headless_config, Some(Box::new(audio)));
         if has_limit && !app.guest_exited && !app.failed {
             print_top_calls(&app.m);
         }
@@ -500,7 +515,13 @@ fn main() -> ExitCode {
         .and_then(|v| v.parse::<f64>().ok())
         .filter(|s| s.is_finite() && *s >= 0.0)
         .map(|s| std::time::Instant::now() + std::time::Duration::from_secs_f64(s));
-    let res = rl_platform::run_windowed(&mut app, run_cfg.window, fps, None, Some(Box::new(MixerAudio(mixer))));
+    let res = rl_platform::run_windowed(
+        &mut app,
+        run_cfg.window,
+        fps,
+        None,
+        Some(Box::new(MixerAudio { mixer, hash: None })),
+    );
     lockstep::finish(&mut app.m.uc);
     coverage::finish(&app.m.uc);
     if let Err(e) = res {

@@ -19,6 +19,7 @@ target/release/rl-tool replay --native none --twice all
 target/release/rl-tool replay --compare NAME   # original vs ports: first divergent frame, changed bytes,
                                                # both screens as local/replay/NAME/{orig,native}-frameF.ppm
 target/release/rl-tool replay --bisect NAME    # ... and the port that causes it
+target/release/rl-tool audio-hash all       # does the mixer play the same with ports on as off (local check)
 target/release/rl-tool coverage all         # emulated basic blocks per game function
 ```
 
@@ -63,3 +64,4 @@ briefing shows; the game then loads that mission's map. `mp-2p-lan` (two headles
 not done: DirectPlay messages are not recorded yet.
 | `m01-p3048` | 1200 | mission 1: four units spawned, then the building rise step (`0x421387`), barter accept (`0x466533`) and stream close (`0x48c80b`) called through the debug console with small register values |
 | `menu-alt-tab` | 60 | main menu: the window procedure (`0x4181a1`) called with ALT+TAB (`WM_SYSKEYUP`, TAB), which no host input event sends; reaches `0x43ee21` |
+| `menu-sound` | 120 | main menu: bank P's only raw sound (key `0xf0500`) requested through debug-console `call`s of `0x48aa79`, with two duplicates stopped while they play (`0x48c070`, `0x48adb3`); then bank P poked to be held in memory (`0x48c1a8`) and the sound's record poked to stereo ADPCM (`0x48ba96`), paths no sound of the game takes |

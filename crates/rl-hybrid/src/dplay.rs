@@ -396,7 +396,8 @@ mod tests {
         let mut uc = com_uc();
         let out = scratch(&mut uc, 4);
         assert_eq!(create(&mut uc, out), DP_OK);
-        assert!(matches!(uc.get_data().com.objs[&rd32(&uc, out)], crate::com::Obj::DPlay));
+        let stub = rd32(&uc, rd32(&uc, rd32(&uc, out)));
+        assert_eq!(uc.get_data().com.method(stub), Some(("IDirectPlay", "QueryInterface")));
         assert!(enumerate(&mut uc, 0x40_1000, 0xc0de, 0x7f00_0100).is_none());
         let (target, args, rest, eax) = take_call(&mut uc);
         assert_eq!((target, args[2], args[4], eax, rest.len()), (0x40_1000, 6, 0xc0de, Some(DP_OK), 0));

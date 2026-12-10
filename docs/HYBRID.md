@@ -341,6 +341,8 @@ counts, equal to the entry-block executions of `RL_COVERAGE` where the entry sta
   headless mixer advances per host tick, so headless replays are exact; a windowed recording may differ
   where the guest polls `GetStatus`/`GetCurrentPosition`, not seen so far). Movies use the wall clock:
   scenarios run with `--skip-intro`.
+* **Audio hash** (local check, P4-03). `RL_AUDIO_HASH=file` writes a hash of each tick's mixer output in a
+  headless run; `rl-tool audio-hash` compares ports off and on. It is not in `.hashes`.
 * **State hash.** `lockstep::hash_range` over the writable image sections and the live heap blocks
   except DirectDraw surfaces and DirectSound buffers; the stack is left out (§4 lockstep note).
   Per range: its address and length, then its bytes as little-endian words over four independent

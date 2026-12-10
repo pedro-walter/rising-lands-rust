@@ -20,7 +20,7 @@ Every import slot points at a 16-byte stub in `0x7f000000` that is `ret N` (stdc
 (cdecl). A code hook on that region runs the host function with the arguments read from the guest
 stack; because the stub then executes its own `ret N`, stack cleanup is done by the guest. COM
 objects (DirectDraw, DirectSound, DirectPlay) are pointers to vtables whose slots are more stubs;
-`com.rs` looks the method up by stub address (DirectDraw itself is `rl_host::ddraw`). **Argument counts must be exact** (a wrong `ret N`
+`com.rs` looks the method up by stub address (DirectDraw itself is `rl_host::ddraw`, DirectSound `rl_host::dsound`). **Argument counts must be exact** (a wrong `ret N`
 corrupts the guest stack: DirectSound `Lock` is 8 words including `this`).
 
 Control transfers (calling a window procedure or an enumeration callback, exiting) are not done
@@ -53,7 +53,7 @@ until the next frame deadline (`RL_FPS`, default 30), which is what fixes the un
 * Sound volumes (F10, `options.rs`): the game has three sound banks in `INSTALHD\SOUND`: `P` (unit sounds, keyed by
   unit type and class), `B` (building noises) and `A` (the rest). Its sound loader (`0x48aad4`, EDX = bank struct, `P` at
   `0x522000`, EBX = the channel record, which starts with the request key `type << 16 | class << 8`) runs right before it
-  creates the DirectSound buffer, so a code hook tags the next buffer (`audio::Kind`) and the mixer scales each kind.
+  creates the DirectSound buffer, so a code hook (or, with ports on, their call of `dsound.loading`) tags the next buffer (`audio::Kind`) and the mixer scales each kind.
   Speech = bank `P`; the builder's hammer = `P` type 7 class `0x25` (found with `RL_AUDIO_LOG`); everything else is
   an effect. The CD music has its own volume. `RL_AUDIO_LOG=1` logs each new request (once per bank and key, on
   stderr; `RL_AUDIO_LOG=2` adds the per-buffer mixer lines), which is how to tell more sounds apart.

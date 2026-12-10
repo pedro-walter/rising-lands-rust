@@ -110,8 +110,6 @@ pub struct State {
     pub video_open: Option<crate::video::Avi>,
     pub video: Option<crate::video::Player>,
     pub mixer: crate::audio::Shared,
-    /// Bank of the sound the game is about to buffer (set by the hook in [`Machine::new`]).
-    pub sound_kind: crate::audio::Kind,
     /// Handles, file searches and the MCI CD device of the Win32 imports.
     pub objects: rl_host::win32::Objects,
     pub cursor: (i32, i32),
@@ -212,7 +210,7 @@ impl HostRam {
 }
 
 /// The [`HostRam`] blocks as guest memory, for host services that work on the guest's memory (the
-/// DirectDraw surfaces) while the rest of [`State`] is borrowed too. Only for data: a write here
+/// DirectDraw surfaces, the sound buffers) while the rest of [`State`] is borrowed too. Only for data: a write here
 /// does not drop Unicorn's translation of code already run. What is outside the blocks (the
 /// stack) reads 0 and is not written.
 pub struct GuestRam<'a> {
@@ -276,7 +274,6 @@ impl State {
             video_open: None,
             video: None,
             mixer: Default::default(),
-            sound_kind: Default::default(),
             objects: Default::default(),
             cursor: (0, 0),
             keys: [false; 256],
@@ -333,15 +330,15 @@ impl State {
         };
         let dplay =
             crate::dplay::DpService { dp: &mut self.com.dplay, want_host_address: &mut self.ui.want_host_address };
-        let ddraw = rl_host::ddraw::Host {
-            objects: &mut self.com.ddraw,
-            com: &mut self.com.table,
-            mem: GuestRam { ram: &mut self.ram, capture: &mut self.capture },
-        };
+        let ram = GuestRam { ram: &mut self.ram, capture: &mut self.capture };
+        let guest = rl_host::com::Guest::new(&mut self.com.table, ram);
+        let ddraw = rl_host::ddraw::Host { objects: &mut self.com.ddraw, guest: guest.clone() };
+        let dsound = rl_host::dsound::Host { objects: &mut self.com.dsound, mixer: &self.mixer, guest };
         rl_host::Services {
             heap: &mut self.heap,
             win32: Box::new(win32),
             ddraw: Box::new(ddraw),
+            dsound: Box::new(dsound),
             dplay: Box::new(dplay),
             skipped_steps: &mut self.skipped_steps,
         }
@@ -349,12 +346,16 @@ impl State {
 
     /// The DirectDraw service over this machine's state, and the guest heap its objects go on.
     pub fn ddraw(&mut self) -> (rl_host::ddraw::Host<'_, GuestRam<'_>>, &mut rl_host::heap::Heap) {
-        let host = rl_host::ddraw::Host {
-            objects: &mut self.com.ddraw,
-            com: &mut self.com.table,
-            mem: GuestRam { ram: &mut self.ram, capture: &mut self.capture },
-        };
-        (host, &mut self.heap)
+        let ram = GuestRam { ram: &mut self.ram, capture: &mut self.capture };
+        let guest = rl_host::com::Guest::new(&mut self.com.table, ram);
+        (rl_host::ddraw::Host { objects: &mut self.com.ddraw, guest }, &mut self.heap)
+    }
+
+    /// The DirectSound service, as [`State::ddraw`].
+    pub fn dsound(&mut self) -> (rl_host::dsound::Host<'_, GuestRam<'_>>, &mut rl_host::heap::Heap) {
+        let ram = GuestRam { ram: &mut self.ram, capture: &mut self.capture };
+        let guest = rl_host::com::Guest::new(&mut self.com.table, ram);
+        (rl_host::dsound::Host { objects: &mut self.com.dsound, mixer: &self.mixer, guest }, &mut self.heap)
     }
 
     /// The Win32 imports over this machine's state.
@@ -686,7 +687,7 @@ impl Machine {
             let key =
                 if uc.mem_read(reg(uc, RegisterX86::EBX) as u64, &mut k).is_ok() { u32::from_le_bytes(k) } else { 0 };
             let kind = crate::audio::Kind::of_sound(reg(uc, RegisterX86::EDX), key);
-            uc.get_data_mut().sound_kind = kind;
+            uc.get_data_mut().com.dsound.next_kind = kind;
         })
         .map_err(|e| format!("sound hook: {e:?}"))?;
         // RL_AUDIO_LOG also logs each new kind of sound request, once (`FUN_0048aa79`: EAX = bank letter, EDX = type << 16 | class << 8).

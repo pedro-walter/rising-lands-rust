@@ -64,6 +64,11 @@ rl-net, rl-assets`. `rl-game` never depends on Unicorn. After P5, `rl-hybrid` be
   (`rl_host::com::Table`), because the heap is hashed. A method's results come back as values and the
   port writes them to guest memory. Capture records these calls under their stub's address; the difftest
   finds that in the vtable the original read, so fixtures from before the service still work.
+* DirectSound is `rl_host::dsound::DirectSound` (`ctx.host().dsound`), the same over the mixer: samples
+  in guest memory, plus the mixer's copy (`audio::Voice`). `loading`, its one method that is not
+  DirectSound's, names the sound about to be loaded, for the volume options (F16). The services of one
+  `Services` share the COM table and guest memory through `rl_host::com::Guest`. The state hash leaves
+  sound buffers out, so `rl-tool audio-hash` (`RL_AUDIO_HASH`) checks what the mixer plays.
 
 ## Memory and typed views
 

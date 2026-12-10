@@ -1,0 +1,30 @@
+# The main menu, whose loop starts the sounds that wait (0x48a7f9): the sound paths no other scenario
+# reaches. Bank P's only raw sound (key 0xf0500, record at 0x124ac6b8) is requested on three channel
+# indices kept in unused memory (17f0000): read from its file into a buffer (0x48c070), the other two
+# being duplicates, stopped while they play (0x48adb3: off the stack's middle, then its top). Then
+# the bank is poked to be held in memory (the exe's code stands for its data, a path the game
+# never takes): raw data copied into a buffer (0x48c1a8), and the record made stereo ADPCM
+# (0x48ba96), which no sound of the game is.
+args --skip-intro
+ticks 120
+20t:dbg:poke 17f0000 4294967295 4
+20t:dbg:poke 17f0004 4294967295 4
+20t:dbg:poke 17f0008 4294967295 4
+22t:dbg:call 48aa79 50 f0500 17f0000 0 100
+34t:dbg:call 48aa79 50 f0500 17f0004 0 100
+38t:dbg:call 48aa79 50 f0500 17f0008 0 100
+46t:dbg:call 48aac0 17f0004
+50t:dbg:call 48aac0 17f0008
+56t:dbg:call 48aac0 17f0000
+60t:dbg:poke 522010 1 4
+60t:dbg:poke 124ac6b8 4198400 4
+60t:dbg:poke 124ac6bc 30000 4
+62t:dbg:call 48aa79 50 f0500 17f0000 0 100
+86t:dbg:call 48aac0 17f0000
+88t:dbg:poke 124ac6b8 4219884 4
+88t:dbg:poke 124ac6bc 4608 4
+88t:dbg:poke 124ac6c0 2 1
+88t:dbg:poke 124ac6c4 4 1
+88t:dbg:poke 124ac6c6 512 2
+90t:dbg:call 48aa79 50 f0500 17f0000 0 100
+115t:dbg:poke 522010 0 4

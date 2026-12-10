@@ -7,7 +7,7 @@
 //! writes through a pointer argument (a new object, a surface description) is returned, and the
 //! caller writes it to guest memory.
 
-use crate::com::{Interface, Table};
+use crate::com::{Guest, Interface};
 use crate::heap::Heap;
 use rl_mem::Mem;
 use std::collections::HashMap;
@@ -259,9 +259,7 @@ impl Objects {
 /// [`DirectDraw`] on the host, over guest memory.
 pub struct Host<'a, M: Mem> {
     pub objects: &'a mut Objects,
-    /// The guest's COM objects, where new ones are entered.
-    pub com: &'a mut Table,
-    pub mem: M,
+    pub guest: Guest<'a, M>,
 }
 
 /// `(x, y, w, h)` of `rect` clipped to a `w` by `h` surface.
@@ -275,7 +273,7 @@ fn clip(rect: Option<Rect>, w: u32, h: u32) -> (u32, u32, u32, u32) {
 impl<M: Mem> Host<'_, M> {
     fn new_surface(&mut self, heap: &mut Heap, w: u32, h: u32, caps: u32) -> u32 {
         let mem = heap.alloc(w * h);
-        let s = self.com.new_object(&mut self.mem, heap, &SURFACE);
+        let s = self.guest.new_object(heap, &SURFACE);
         self.objects.objs.insert(s, Obj::Surface(Surface { w, h, mem, palette: None, back: None, key: None }));
         if std::env::var_os("RL_LOG_SURF").is_some() {
             eprintln!("[surf] {w}x{h} caps={caps:#x} mem={mem:#x}");
@@ -290,18 +288,19 @@ impl<M: Mem> Host<'_, M> {
         let w = w.min(dst.w.saturating_sub(at.0)) as usize;
         let h = h.min(dst.h.saturating_sub(at.1));
         let (mut line, mut under) = (vec![0u8; w], vec![0u8; w]);
+        let mem = &mut self.guest.get().mem;
         for row in 0..h {
-            self.mem.rd_bytes(src.mem + (sy + row) * src.w + sx, &mut line);
+            mem.rd_bytes(src.mem + (sy + row) * src.w + sx, &mut line);
             let to = dst.mem + (at.1 + row) * dst.w + at.0;
             if let Some(key) = key {
-                self.mem.rd_bytes(to, &mut under);
+                mem.rd_bytes(to, &mut under);
                 for (s, d) in line.iter_mut().zip(&under) {
                     if *s as u32 == key {
                         *s = *d;
                     }
                 }
             }
-            self.mem.wr_bytes(to, &line);
+            mem.wr_bytes(to, &line);
         }
     }
 
@@ -334,8 +333,9 @@ impl<M: Mem> Host<'_, M> {
         let Some(&dst) = self.objects.surface(surface) else { return NOT_A_SURFACE };
         let (x, y, w, h) = clip(rect, dst.w, dst.h);
         let line = vec![colour; w as usize];
+        let mem = &mut self.guest.get().mem;
         for row in 0..h {
-            self.mem.wr_bytes(dst.mem + (y + row) * dst.w + x, &line);
+            mem.wr_bytes(dst.mem + (y + row) * dst.w + x, &line);
         }
         self.objects.note_present(surface);
         DD_OK
@@ -370,7 +370,7 @@ impl<M: Mem> Host<'_, M> {
 
 impl<M: Mem> DirectDraw for Host<'_, M> {
     fn create(&mut self, heap: &mut Heap) -> (u32, u32) {
-        let dd = self.com.new_object(&mut self.mem, heap, &DDRAW);
+        let dd = self.guest.new_object(heap, &DDRAW);
         self.objects.objs.insert(dd, Obj::DDraw);
         (DD_OK, dd)
     }
@@ -409,7 +409,7 @@ impl<M: Mem> DirectDraw for Host<'_, M> {
     }
 
     fn create_palette(&mut self, heap: &mut Heap, _dd: u32, _flags: u32, entries: &[u8; 1024]) -> (u32, u32) {
-        let p = self.com.new_object(&mut self.mem, heap, &PALETTE);
+        let p = self.guest.new_object(heap, &PALETTE);
         self.objects.objs.insert(p, Obj::Palette(*entries));
         (DD_OK, p)
     }
@@ -458,13 +458,14 @@ impl<M: Mem> DirectDraw for Host<'_, M> {
     }
 
     fn release(&mut self, object: u32) -> u32 {
-        self.com.release(object)
+        self.guest.get().table.release(object)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::com::Table;
     use rl_mem::Flat;
 
     /// A machine's worth of DirectDraw: run `f` on a host and its heap.
@@ -481,7 +482,8 @@ mod tests {
         }
 
         fn run<R>(&mut self, f: impl FnOnce(&mut Host<'_, &mut Flat>, &mut Heap) -> R) -> R {
-            let mut h = Host { objects: &mut self.objects, com: &mut self.com, mem: &mut self.mem };
+            let guest = Guest::new(&mut self.com, &mut self.mem);
+            let mut h = Host { objects: &mut self.objects, guest };
             f(&mut h, &mut self.heap)
         }
 
@@ -541,7 +543,8 @@ mod tests {
         // Drawing on the back buffer is not a frame; the flip is.
         r.run(|h, _| assert_eq!((h.fill(back, None, 5), h.flip(prim)), (DD_OK, DD_OK)));
         assert_eq!((r.row(prim, 1), r.objects.frames_presented), (vec![5; 4], 1));
-        r.run(|h, _| assert_eq!((h.com.add_ref(prim), h.release(prim), h.release(prim)), (2, 1, 0)));
+        assert_eq!(r.com.add_ref(prim), 2);
+        r.run(|h, _| assert_eq!((h.release(prim), h.release(prim)), (1, 0)));
     }
 
     #[test]

@@ -259,6 +259,86 @@ fn volumes_entries_and_variants() {
 }
 
 #[test]
+fn sounds_play_through_the_mixer() {
+    let mut b = FlatBackend::default();
+    let mixer = b.cd.clone();
+    let mut ctx = b.ctx();
+    assert_eq!(create_buffer(&mut ctx, 1, 22050, 16, 8), 0, "no DirectSound yet");
+    assert_eq!((init_direct_sound(&mut ctx, 1), init_direct_sound(&mut ctx, 1)), (1, 0));
+    assert!(mixer.lock().unwrap().voices.is_empty(), "the primary buffer plays nothing");
+    let buf = create_buffer(&mut ctx, 2, 11025, 16, 8);
+    ctx.wr_bytes(SRC, &[1, 2, 3, 4, 5, 6]);
+    fill_buffer(&mut ctx, buf, SRC, 6);
+    {
+        let m = mixer.lock().unwrap();
+        let v = &m.voices[&buf];
+        assert_eq!((v.channels, v.rate, v.bits, v.data.as_slice()), (2, 11025, 16, &[1, 2, 3, 4, 5, 6, 0, 0][..]));
+    }
+    // A channel for it: looping, at volume 8 of the table.
+    let ch = Channel::at(1);
+    setup_channel(&mut ctx, 1, 1);
+    let holder = ch.holder(&ctx);
+    ctx.wr32(holder, buf);
+    ctx.wr32(ch.addr + 0xc, 1);
+    ch.set_scale(&mut ctx, 0x60_0000);
+    ch.set_sound(&mut ctx, 0x60_0010);
+    ch.set_volume(&mut ctx, 0x80);
+    MASTER_VOLUME.set(&mut ctx, 0x100);
+    ctx.wr32(VOLUME_DB + 8 * 4, -700i32 as u32);
+    assert_eq!((is_playing(&mut ctx, buf), is_stopped(&mut ctx, buf)), (0, 1));
+    assert_eq!(play_channel(&mut ctx, ch.addr), 1);
+    assert_eq!((is_playing(&mut ctx, buf), is_stopped(&mut ctx, buf)), (1, 0));
+    {
+        let m = mixer.lock().unwrap();
+        let v = &m.voices[&buf];
+        assert_eq!((v.playing, v.looping, v.volume), (true, true, -700));
+    }
+    assert_eq!(play_channel(&mut ctx, ch.addr), 1, "playing already");
+    // A changed volume is sent on.
+    ch.set_used(&mut ctx, 1);
+    ch.set_volume_dirty(&mut ctx, 1);
+    ctx.wr32(VOLUME_DB + 8 * 4, -900i32 as u32);
+    VOLUMES_DIRTY.set(&mut ctx, 1);
+    update_volumes(&mut ctx);
+    assert_eq!((mixer.lock().unwrap().voices[&buf].volume, ch.volume_dirty(&ctx)), (-900, 0));
+    let dup = duplicate(&mut ctx, buf);
+    assert!(dup != 0 && !mixer.lock().unwrap().voices[&dup].playing);
+    assert_eq!((stop(&mut ctx, buf), is_stopped(&mut ctx, buf)), (1, 1));
+    release(&mut ctx, holder);
+    assert_eq!(ctx.rd32(holder), 0);
+    assert_eq!(mixer.lock().unwrap().voices.keys().copied().collect::<Vec<_>>(), [dup]);
+    assert_eq!((release_direct_sound(&mut ctx), DIRECT_SOUND.get(&ctx)), (1, 0));
+}
+
+/// The volume options tell the sounds apart by bank and key (`docs/FIXES.md` F16).
+#[test]
+fn a_loaded_sound_keeps_its_kind() {
+    use rl_host::audio::Kind;
+    const REC: u32 = 0x60_0000;
+    const INFO: u32 = 0x60_0100;
+    let mut b = FlatBackend::default();
+    let mixer = b.cd.clone();
+    let mut ctx = b.ctx();
+    assert_eq!(init_direct_sound(&mut ctx, 1), 1);
+    PAIRS_A_TOP.set(&mut ctx, -1);
+    // A bank held in memory at SRC, and a raw sound of 4 bytes in it.
+    for (bank, key, kind) in
+        [(BANK_C, 0x7_2500, Kind::Hammer), (BANK_C, 0x7_2600, Kind::Speech), (BANK_B, 0x7_2500, Kind::Effect)]
+    {
+        ctx.wr32(bank + 0x10, 1);
+        ctx.wr32(bank + 0x14, SRC);
+        ctx.wr32(INFO + 4, 4);
+        ctx.wr_bytes(INFO + 8, &[1, 16]);
+        ctx.wr32(REC, key);
+        ctx.wr32(REC + 4, bank);
+        ctx.wr32(REC + 0x1c, INFO);
+        let pair = push_pair_a(&mut ctx, REC);
+        let buf = ctx.rd32(pair);
+        assert_eq!(mixer.lock().unwrap().voices[&buf].kind, kind);
+    }
+}
+
+#[test]
 fn buffer_wrappers_without_objects() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();

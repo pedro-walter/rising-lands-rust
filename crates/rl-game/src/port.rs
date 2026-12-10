@@ -402,7 +402,7 @@ impl<'a> Ctx<'a> {
 }
 
 /// Calls method `slot` of the COM object `obj` with `args` after the object pointer, as guest
-/// code does (DirectSound and DirectPlay, until they are host services too).
+/// code does (DirectPlay, until it is a host service too).
 pub(crate) fn com(ctx: &mut Ctx, obj: u32, slot: u32, args: &[u32]) -> u32 {
     let vtable = ctx.rd32(obj);
     let method = ctx.rd32(vtable.wrapping_add(slot));
@@ -631,10 +631,12 @@ pub mod testing {
         /// Message boxes shown and files read through [`rl_host::win32::Imports`].
         pub notices: rl_host::win32::Notices,
         win: rl_host::win32::WindowTable,
-        cd: rl_host::audio::Shared,
+        pub cd: rl_host::audio::Shared,
         objects: rl_host::win32::Objects,
         /// The DirectDraw objects and the guest objects that stand for them.
         pub ddraw: rl_host::ddraw::Objects,
+        /// The sound buffers; `cd` is their mixer too.
+        pub dsound: rl_host::dsound::Objects,
         com: rl_host::com::Table,
         /// The DirectPlay enumerations (the real network when not set).
         pub dplay: Option<Box<dyn rl_host::dplay::Service>>,
@@ -724,14 +726,12 @@ pub mod testing {
             let dplay = self
                 .dplay
                 .get_or_insert_with(|| Box::new(rl_host::dplay::Enumerator::<rl_host::dplay::Net>::default()));
+            let guest = rl_host::com::Guest::new(&mut self.com, &mut self.mem);
             rl_host::Services {
                 heap: &mut self.heap,
                 win32: Box::new(win32),
-                ddraw: Box::new(rl_host::ddraw::Host {
-                    objects: &mut self.ddraw,
-                    com: &mut self.com,
-                    mem: &mut self.mem,
-                }),
+                ddraw: Box::new(rl_host::ddraw::Host { objects: &mut self.ddraw, guest: guest.clone() }),
+                dsound: Box::new(rl_host::dsound::Host { objects: &mut self.dsound, mixer: &self.cd, guest }),
                 dplay: Box::new(&mut **dplay),
                 skipped_steps: &mut self.skipped_steps,
             }
@@ -772,6 +772,7 @@ mod tests {
         cd: rl_host::audio::Shared,
         objects: rl_host::win32::Objects,
         ddraw: rl_host::ddraw::Objects,
+        dsound: rl_host::dsound::Objects,
         com: rl_host::com::Table,
         /// The memory of the DirectDraw surfaces (none is made here).
         flat: rl_mem::Flat,
@@ -809,14 +810,12 @@ mod tests {
                 cd: &self.cd,
                 objects: &mut self.objects,
             };
+            let guest = rl_host::com::Guest::new(&mut self.com, &mut self.flat);
             rl_host::Services {
                 heap: &mut self.heap,
                 win32: Box::new(win32),
-                ddraw: Box::new(rl_host::ddraw::Host {
-                    objects: &mut self.ddraw,
-                    com: &mut self.com,
-                    mem: &mut self.flat,
-                }),
+                ddraw: Box::new(rl_host::ddraw::Host { objects: &mut self.ddraw, guest: guest.clone() }),
+                dsound: Box::new(rl_host::dsound::Host { objects: &mut self.dsound, mixer: &self.cd, guest }),
                 dplay: Box::new(&mut self.dplay),
                 skipped_steps: &mut self.skipped_steps,
             }

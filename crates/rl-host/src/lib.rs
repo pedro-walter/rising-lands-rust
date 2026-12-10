@@ -5,6 +5,7 @@ pub mod audio;
 pub mod com;
 pub mod ddraw;
 pub mod dplay;
+pub mod dsound;
 pub mod heap;
 pub mod ini;
 pub mod vfs;
@@ -21,6 +22,8 @@ pub struct Services<'a> {
     /// The DirectDraw calls ([`ddraw::Host`]; a difftest answers from the original's recorded calls
     /// instead).
     pub ddraw: Box<dyn ddraw::DirectDraw + 'a>,
+    /// The DirectSound calls ([`dsound::Host`]; a difftest as for `ddraw`).
+    pub dsound: Box<dyn dsound::DirectSound + 'a>,
     /// The DirectPlay enumerations, for native code that runs the guest callbacks itself.
     pub dplay: Box<dyn dplay::Service + 'a>,
     /// Driver steps native code stood in for (decision 2(i)). The COM stub path runs each guest

@@ -3,14 +3,64 @@
 //! `IDirectSoundBuffer` wrappers and the Win16 file and `GlobalAlloc` wrappers the sound loader
 //! uses.
 //!
-//! COM calls go through the object's vtable in guest memory and `Ctx::call`, as the original does
-//! ([`crate::video::com`]).
+//! The DirectSound calls go to the host ([`rl_host::dsound`]); each leaves below the frame what the
+//! original's call pushes ([`Ctx::push_residue`]).
 
 use crate::layout::sound::*;
-use crate::port::{Ctx, Mem, Regs, com, port};
+use crate::port::{Ctx, Mem, Regs, port};
+use rl_host::dsound::{Format, NewBuffer};
 
 #[cfg(test)]
 mod tests;
+
+/// `Release` of a DirectSound object: the references left.
+fn release_object(ctx: &mut Ctx, object: u32) -> u32 {
+    ctx.push_residue(&[object]);
+    let mut host = ctx.host();
+    let heap = &mut *host.heap;
+    host.dsound.release(heap, object)
+}
+
+/// `SetVolume` of `buffer`.
+fn set_volume(ctx: &mut Ctx, buffer: u32, volume: u32) -> u32 {
+    ctx.push_residue(&[buffer, volume]);
+    ctx.host().dsound.set_volume(buffer, volume)
+}
+
+/// `SetCurrentPosition` of `buffer` to its start.
+fn rewind(ctx: &mut Ctx, buffer: u32) -> u32 {
+    ctx.push_residue(&[buffer, 0]);
+    ctx.host().dsound.set_current_position(buffer, 0)
+}
+
+/// `CreateSoundBuffer` with `desc`, which the original's frame holds at `at`: the result; the
+/// buffer is written at `out`.
+fn create_sound_buffer(ctx: &mut Ctx, ds: u32, at: u32, out: u32, desc: &NewBuffer) -> u32 {
+    ctx.push_residue(&[ds, at, out, 0]);
+    let mut host = ctx.host();
+    let heap = &mut *host.heap;
+    let (r, buffer) = host.dsound.create_sound_buffer(heap, ds, desc);
+    drop(host);
+    ctx.host_wr_bytes(out, &buffer.to_le_bytes());
+    r
+}
+
+/// Locks `n` bytes at the start of `buffer` (the result is not checked), runs `f` on their address
+/// and unlocks them. The original's two locals, the address and the size, are at `local`.
+fn with_locked(ctx: &mut Ctx, buffer: u32, n: u32, local: u32, f: impl FnOnce(&mut Ctx, u32)) {
+    let size = local.wrapping_add(4);
+    ctx.push_residue(&[buffer, 0, n, local, size, 0, 0, 0]);
+    let (_, parts) = ctx.host().dsound.lock(buffer, 0, n, 0);
+    if let Some([(p, bytes), _]) = parts {
+        ctx.host_wr_bytes(local, &p.to_le_bytes());
+        ctx.host_wr_bytes(size, &bytes.to_le_bytes());
+    }
+    let to = ctx.rd32(local);
+    f(ctx, to);
+    let (p, bytes) = (ctx.rd32(local), ctx.rd32(size));
+    ctx.push_residue(&[buffer, p, bytes, 0, 0]);
+    ctx.host().dsound.unlock(buffer, [(p, bytes), (0, 0)]);
+}
 
 /// Copies channel record `src` over `dst`, a dword at a time from the start (`rep movsd`).
 fn copy_channel(ctx: &mut Ctx, src: u32, dst: u32) {
@@ -75,13 +125,13 @@ pub fn update_volumes(ctx: &mut Ctx) {
             }
             let v = volume_db_inline(ctx, ch.addr);
             let buf = ctx.rd32(ch.holder(ctx));
-            com(ctx, buf, SLOT_SET_VOLUME, &[v]);
+            set_volume(ctx, buf, v);
             ch.set_volume_dirty(ctx, 0);
         }
         if MUSIC_ON.get(ctx) != 0 && MASTER_DIRTY.get(ctx) != 0 {
             let v = volume_db_inline(ctx, MUSIC_CHANNEL.addr);
             let buf = ctx.rd32(MUSIC_CHANNEL.holder(ctx));
-            com(ctx, buf, SLOT_SET_VOLUME, &[v]);
+            set_volume(ctx, buf, v);
         }
         VOLUMES_DIRTY.set(ctx, 0);
     }
@@ -345,7 +395,7 @@ pub fn pick_variant(ctx: &mut Ctx, a: u32, b: u32) -> u32 {
 pub fn release(ctx: &mut Ctx, pp: u32) {
     let obj = ctx.rd32(pp);
     if obj != 0 {
-        com(ctx, obj, SLOT_RELEASE, &[]);
+        release_object(ctx, obj);
         ctx.wr32(pp, 0);
     }
 }
@@ -494,7 +544,7 @@ pub fn decode_adpcm_stereo(ctx: &mut Ctx, src: u32, len: u32, dst: u32, block: u
 #[port(0x48be56, abi = "-> eax", check = 0x3b3c_6d06, clobbers = "eflags")]
 pub fn release_direct_sound(ctx: &mut Ctx) -> u32 {
     let ds = DIRECT_SOUND.get(ctx);
-    if ds == 0 || com(ctx, ds, SLOT_RELEASE, &[]) != 0 {
+    if ds == 0 || release_object(ctx, ds) != 0 {
         return 0;
     }
     DIRECT_SOUND.set(ctx, 0);
@@ -511,7 +561,9 @@ fn status(ctx: &mut Ctx, buf: u32) -> u32 {
 /// entry ESP).
 fn status_in(ctx: &mut Ctx, buf: u32, frame: u32) -> u32 {
     ctx.with_stack(frame, |ctx, local| {
-        com(ctx, buf, SLOT_GET_STATUS, &[local]);
+        ctx.push_residue(&[buf, local]);
+        let (_, status) = ctx.host().dsound.get_status(buf);
+        ctx.host_wr_bytes(local, &status.to_le_bytes());
         ctx.rd8(local) as u32
     })
 }
@@ -540,7 +592,8 @@ pub fn stop(ctx: &mut Ctx, buf: u32) -> u32 {
     if buf == 0 || status(ctx, buf) & 5 == 0 {
         return 1;
     }
-    (com(ctx, buf, SLOT_STOP, &[]) == 0) as u32
+    ctx.push_residue(&[buf]);
+    (ctx.host().dsound.stop(buf) == 0) as u32
 }
 
 /// Guest `0x48bfb9`: a duplicate of buffer `src` (`DuplicateSoundBuffer`), rewound to 0; 0 when
@@ -552,14 +605,20 @@ pub fn duplicate(ctx: &mut Ctx, src: u32) -> u32 {
         return 0;
     }
     ctx.with_stack(0x10, |ctx, local| {
-        if com(ctx, ds, SLOT_DUPLICATE, &[src, local]) != 0 {
+        ctx.push_residue(&[ds, src, local]);
+        let mut host = ctx.host();
+        let heap = &mut *host.heap;
+        let (r, made) = host.dsound.duplicate_sound_buffer(heap, ds, src);
+        drop(host);
+        if r != 0 {
             return 0;
         }
+        ctx.host_wr_bytes(local, &made.to_le_bytes());
         let dup = ctx.rd32(local);
         if dup == 0 {
             return 0;
         }
-        com(ctx, dup, SLOT_SET_POSITION, &[0]);
+        rewind(ctx, dup);
         ctx.rd32(local)
     })
 }
@@ -573,14 +632,11 @@ pub fn fill_buffer(ctx: &mut Ctx, buf: u32, src: u32, n: u32) {
     }
     // Four saved registers, then the two locals: the pointer and the byte count of part 1.
     ctx.with_stack(0x18, |ctx, ptr| {
-        let bytes = ptr.wrapping_add(4);
-        com(ctx, buf, SLOT_LOCK, &[0, n, ptr, bytes, 0, 0, 0]);
-        let dst = ctx.rd32(ptr);
-        let mut data = vec![0u8; n as usize];
-        ctx.rd_bytes(src, &mut data);
-        ctx.wr_bytes(dst, &data);
-        let (p, b) = (ctx.rd32(ptr), ctx.rd32(bytes));
-        com(ctx, buf, SLOT_UNLOCK, &[p, b, 0, 0]);
+        with_locked(ctx, buf, n, ptr, |ctx, dst| {
+            let mut data = vec![0u8; n as usize];
+            ctx.rd_bytes(src, &mut data);
+            ctx.wr_bytes(dst, &data);
+        });
     });
 }
 
@@ -1072,7 +1128,8 @@ pub fn create_buffer(ctx: &mut Ctx, channels: u32, rate: u32, bits: u32, bytes: 
         ctx.wr32(d.wrapping_add(8), bytes);
         ctx.wr32(d.wrapping_add(0x10), d.wrapping_add(0x14));
         let out = d.wrapping_add(0x24);
-        com(ctx, ds, SLOT_CREATE_BUFFER, &[d, out, 0]);
+        let format = Format { channels: channels as u16, rate, bits: bits as u16 };
+        create_sound_buffer(ctx, ds, d, out, &NewBuffer { flags: 0xe0, bytes, format: Some(format) });
         ctx.rd32(out)
     })
 }
@@ -1111,14 +1168,18 @@ pub fn set_primary_format(ctx: &mut Ctx, channels: u16, rate: u16, align: u16, b
         ctx.wr32(d.wrapping_add(4), 1);
         ctx.wr32(d.wrapping_add(8), 0);
         ctx.wr32(d.wrapping_add(0x10), 0);
-        if com(ctx, ds, SLOT_CREATE_BUFFER, &[d, out, 0]) != 0 {
+        if create_sound_buffer(ctx, ds, d, out, &NewBuffer { flags: 1, ..NewBuffer::default() }) != 0 {
             return 0;
         }
         let buf = ctx.rd32(out);
-        if buf == 0 || com(ctx, buf, SLOT_SET_FORMAT, &[fmt]) != 0 {
+        if buf == 0 {
             return 0;
         }
-        com(ctx, buf, SLOT_RELEASE, &[]);
+        ctx.push_residue(&[buf, fmt]);
+        if ctx.host().dsound.set_format(buf, &Format { channels, rate: rate as u32, bits }) != 0 {
+            return 0;
+        }
+        release_object(ctx, buf);
         1
     })
 }
@@ -1138,13 +1199,12 @@ pub fn play_channel(ctx: &mut Ctx, rec: u32) -> u32 {
     if status_in(ctx, buf, 0x18) & 1 != 0 {
         return 1;
     }
-    if com(ctx, buf, SLOT_SET_POSITION, &[0]) != 0
-        || com(ctx, buf, SLOT_SET_VOLUME, &[volume]) != 0
-        || com(ctx, buf, SLOT_PLAY, &[0, 0, (looping == 1) as u32]) != 0
-    {
+    if rewind(ctx, buf) != 0 || set_volume(ctx, buf, volume) != 0 {
         return 0;
     }
-    1
+    let flags = (looping == 1) as u32;
+    ctx.push_residue(&[buf, 0, 0, flags]);
+    (ctx.host().dsound.play(buf, flags) == 0) as u32
 }
 
 /// Guest `0x48c070`: reads `n` bytes of `file` into the start of buffer `buf` (`Lock`,
@@ -1156,12 +1216,9 @@ pub fn read_into_buffer(ctx: &mut Ctx, buf: u32, file: u32, n: u32) {
     }
     // Three saved registers, then the two locals: the pointer and the byte count of part 1.
     ctx.with_stack(0x14, |ctx, ptr| {
-        let bytes = ptr.wrapping_add(4);
-        com(ctx, buf, SLOT_LOCK, &[0, n, ptr, bytes, 0, 0, 0]);
-        let dst = ctx.rd32(ptr);
-        hread(ctx, file, dst, n);
-        let (p, b) = (ctx.rd32(ptr), ctx.rd32(bytes));
-        com(ctx, buf, SLOT_UNLOCK, &[p, b, 0, 0]);
+        with_locked(ctx, buf, n, ptr, |ctx, dst| {
+            hread(ctx, file, dst, n);
+        });
     });
 }
 
@@ -1181,16 +1238,13 @@ pub fn decode_into_buffer(ctx: &mut Ctx, buf: u32, src: u32, n: u32, block: u32,
     // Three saved registers, then the two locals; the decoders' three stack words and return
     // address go below.
     ctx.with_stack(0x14, |ctx, ptr| {
-        let bytes = ptr.wrapping_add(4);
-        com(ctx, buf, SLOT_LOCK, &[0, n, ptr, bytes, 0, 0, 0]);
-        let dst = ctx.rd32(ptr);
-        if channels == 1 {
-            ctx.with_stack(0x10, |ctx, _| decode_adpcm_mono(ctx, src, n, dst, block));
-        } else {
-            ctx.with_stack(0x10, |ctx, _| decode_adpcm_stereo(ctx, src, n, dst, block));
-        }
-        let (p, b) = (ctx.rd32(ptr), ctx.rd32(bytes));
-        com(ctx, buf, SLOT_UNLOCK, &[p, b, 0, 0]);
+        with_locked(ctx, buf, n, ptr, |ctx, dst| {
+            if channels == 1 {
+                ctx.with_stack(0x10, |ctx, _| decode_adpcm_mono(ctx, src, n, dst, block));
+            } else {
+                ctx.with_stack(0x10, |ctx, _| decode_adpcm_stereo(ctx, src, n, dst, block));
+            }
+        });
     });
 }
 
@@ -1597,12 +1651,18 @@ pub fn init_direct_sound(ctx: &mut Ctx, hwnd: u32) -> u32 {
             return 0;
         }
         DIRECT_SOUND_STATE.set(ctx, 0);
-        ctx.call(DIRECT_SOUND_CREATE, Regs::default(), &[0, DIRECT_SOUND.addr, 0]);
+        ctx.push_residue(&[0, DIRECT_SOUND.addr, 0]);
+        let mut host = ctx.host();
+        let heap = &mut *host.heap;
+        let (_, made) = host.dsound.create(heap);
+        drop(host);
+        ctx.host_wr_bytes(DIRECT_SOUND.addr, &made.to_le_bytes());
         let ds = DIRECT_SOUND.get(ctx);
         if ds == 0 {
             return 0;
         }
-        com(ctx, ds, SLOT_SET_COOPERATIVE_LEVEL, &[hwnd, 2]);
+        ctx.push_residue(&[ds, hwnd, 2]);
+        ctx.host().dsound.set_cooperative_level(ds, hwnd, 2);
         ctx.with_stack(4, |ctx, _| set_primary_format(ctx, 2, 0x5622, 4, 0x10));
         1
     })
@@ -1645,6 +1705,7 @@ pub fn push_pair_a(ctx: &mut Ctx, rec: u32) -> u32 {
     }
     let file = ctx.rd32(rec.wrapping_add(4));
     let info = ctx.rd32(rec.wrapping_add(0x1c));
+    ctx.host().dsound.loading(file, rec);
     // Four saved registers and the return address of the call.
     let entry = ctx.with_stack(0x10, |ctx, _| load_entry(ctx, info, file));
     let at = PAIRS_A.wrapping_add((index as u32) << 3);
@@ -1718,6 +1779,7 @@ pub fn start_waiting_channels(ctx: &mut Ctx) {
                     ctx.wr32(m.wrapping_add(0x1c), v);
                     ctx.wr32(m.wrapping_add(0x14), 1);
                     let file = ctx.rd32(m.wrapping_add(4));
+                    ctx.host().dsound.loading(file, 0);
                     let entry = load_entry(ctx, v, file);
                     let holder = ctx.rd32(m.wrapping_add(0x20));
                     ctx.wr32(holder, entry);

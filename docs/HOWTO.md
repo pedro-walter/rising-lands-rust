@@ -127,6 +127,7 @@ WASD scrolling, the key left of `1` the debug console (`docs/re/DEBUG.md`). F11 
 | `RL_SECS` | stop after this many seconds. Headless: `RL_SECS` x `RL_FPS` ticks (`RL_TICKS` wins). On its own: a windowed run timed by the wall clock |
 | `RL_SHOT` | PNG written when the run stops; implies headless |
 | `RL_WAV` | write the audio to this WAV file; implies headless |
+| `RL_AUDIO_HASH` | headless runs: write a line per tick to this file, `<hash> <peak>` of the mixer's output (peak 0: silence). Off unless set, and never part of `.hashes`; `rl-tool audio-hash` uses it to compare ports with the original |
 | `RL_REALTIME` | pace a headless run at `RL_FPS` ticks per second |
 
 A script time is in seconds (`1.5`) or ticks (`45t`). Commands: `move x,y`, `click x,y`, `rclick x,y`,

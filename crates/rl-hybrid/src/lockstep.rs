@@ -27,7 +27,6 @@
 //!   byte as stack residue, which native ports may leave differently, and it is not drawn. Drawing ports are checked
 //!   by it; the state hash never sees the surfaces.
 
-use crate::com::Obj;
 use crate::machine::{Msg, Uc, rd32};
 use rl_host::ddraw;
 use std::collections::VecDeque;
@@ -513,12 +512,10 @@ pub fn hashed_ranges(uc: &Uc) -> Vec<(u32, u32)> {
     if ls.heap {
         let mut skip: Vec<u32> = s
             .com
-            .objs
+            .dsound
+            .buffers
             .values()
-            .filter_map(|o| match o {
-                Obj::DsBuffer { mem, .. } => Some(*mem),
-                _ => None,
-            })
+            .map(|b| b.mem)
             .chain(s.com.ddraw.objs.values().filter_map(|o| match o {
                 ddraw::Obj::Surface(sf) => Some(sf.mem),
                 _ => None,

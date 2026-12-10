@@ -2,7 +2,7 @@
 //! a `.flac`/`.ogg` rip of one); the output device lives in the binary.
 
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
     fs::File,
     io::{BufReader, Read},
     path::Path,
@@ -363,7 +363,8 @@ impl CdSource {
 
 #[derive(Default)]
 pub struct Mixer {
-    pub voices: HashMap<u32, Voice>,
+    /// In key order, so that the mix (a sum of floats) is the same in every run.
+    pub voices: BTreeMap<u32, Voice>,
     pub cd: Option<CdSource>,
     pub cd_volume: f32,
     pub volumes: Volumes,
