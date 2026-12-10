@@ -64,6 +64,7 @@ Decide with the project owner before changing any of these. Rule fixes go in the
 | C12 | text | PT-BR translation errors: `[VOLEUR]` thief named `ARQUEIRO`, `DELL'ORSO`, untranslated `FOURMI`/`ARAIGNEE`, ... **Review with the project owner** | `re/TRANSLATION_NOTES.md` |
 | C13 | UI | The one-sided ally toggle (command 0x1d) skips the two-allies rule; check whether the interface reaches it | `re/AI.md` |
 | C14 | host | Build-click lag (frames overran 160-370 ms in emulated code). No longer reproduces in rl-emu; recheck in the native build | memory notes |
+| C15 | host (crash) | **Session lost during a multiplayer game crashes the exe**: it releases the DirectPlay object, then receives from it again (access violation at `0x46ceaa`). Reproduced with all ports off by the debug command `dp lost`; that the host leaving triggers it in real play is inferred. Owner (2026-12-10): fix later, when multiplayer is tested | `batches/P4-04.md` Result |
 
 ## Features planned for P6 (not fixes)
 
