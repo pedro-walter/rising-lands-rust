@@ -40,6 +40,10 @@ log below).
 
 ## Next work, in order
 
+**P4 (host cut-over) is planned, not started**: `docs/P4_PLAN.md` (owner questions first, batch order,
+risks) and `batches/P4-01.md`..`P4-11.md`. Items 3, 4, 8 and 9 below are covered there. P4-01 can start
+now; P4-05 and later wait on the owner's answers to questions 1-3.
+
 To hand out a tagged row, clear its `batch` column and run `python3 -I tools/plan_batches.py next -n 1
 --write`, or write a `batches/P3-NNN.md` by hand in the same format.
 
@@ -111,3 +115,5 @@ To hand out a tagged row, clear its `batch` column and run `python3 -I tools/pla
   `validate all` 381 s (was 395 s), the 3 expected difftest failures.
 * P3-COVER3: 8 `ported` rows verified. `draw_building_info` 0x401040 fixed (stale size words under its text calls, as `hud_unit_info`); `open_map_dialog` 0x4408c8 called its imports through the stub read from the import slot, now through the thunks (a difftest answers those). New debug command `str`. Scenarios `m01-files` (file paths, 700 frames), `m01-win` (mission 1 won, 894), `m01-flee` (unit step states, 1100; G05 replay coverage 3480 -> 6476 bytes). `validate all`: 32 scenarios identical, the 3 expected difftest failures, 407 s (was 381 s); `ci-local` green.
 * P3-CRT-TAIL: `crt` triage. 1 row retired (`0x48ea8e`, inlined in its verified caller's port), 0 to port (no `todo` crt row runs from guest code with ports on, besides start-up), 83 tagged `P4-CRT`, 41 `P3-CRT-cold`; 12 `ported` crt rows verified (atoi, strcmp, stricmp, strncpy, fill, fill_dwords, tolower, strstr, four heap helpers; fixtures from all scenarios, all pass). `validate all`: 32 scenarios identical, the 3 expected difftest failures, 411 s; `ci-local` green.
+* P4-PLAN: P4 drafted for the owner's review: `docs/P4_PLAN.md` (7 open questions), 11 batch files
+  `batches/P4-01.md`..`P4-11.md`, Index rows. Planning only, no code change.

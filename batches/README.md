@@ -51,5 +51,15 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P2-07 | Agent tooling (`slice`, name import) + first ported function + first P3 wave | P2-02, P2-05 | opus |
 | P3-*  | generated porting batches | P2-07 | sonnet (leaves), opus (AI, pathfinding, giants) |
 | P3-CRT | C runtime equivalents | P2-07 | sonnet |
-| P4-* | host cut-over (written at the end of P3) | P3 | |
+| P4-01 | Stub census; Win32 thunk calls in ported code to the host trait | P3 | sonnet |
+| P4-02 | DirectDraw host service; `0x43ee21` | P4-01 | opus |
+| P4-03 | DirectSound host service; audio hash | P4-02 | opus |
+| P4-04 | DirectPlay object host service; `0x46c9d3`; X1 message injection | P4-03 | opus |
+| P4-05 | Resumable native ports (yield points); `0x47c82c` | P4-01 | opus |
+| P4-06 | Giant `0x429278` (G03) | P4-05 | opus |
+| P4-07 | Game tick `0x42c868`, `0x42c3e4`, `0x43ed0e` | P4-05, P4-04 | opus |
+| P4-08 | Native main loop `0x460170`, `0x47500e`; pump service | P4-06, P4-07 | opus |
+| P4-09 | Native entry point; `P4-CRT` rows | P4-08 | opus |
+| P4-10 | `P3-CRT-cold` rows; synthetic difftest | P4-01 | opus |
+| P4-11 | P4 exit check; write P5 batches | P4-01..P4-10 | sonnet |
 | P5-* | de-emulation (written at the end of P4) | P4 | |
