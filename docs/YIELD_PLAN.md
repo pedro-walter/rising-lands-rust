@@ -36,9 +36,9 @@ identical; CI green. Multiplayer itself is not exercised: no fixtures, no LAN ru
 | C1 | `0x45ea7c` (P3-060 receive loop) | Done (P3-C12): ported as `multiplayer::commands::await_records`, yield check passes. No fixture (single player never calls it), stays `ported`. |
 | C2 | `0x45edc0` (P3-060, 40 cases) | Done (P3-C12): ported as `multiplayer::commands::run_command`, difftest 64/64 (single player calls it too). |
 | C3 | `0x4682bb` (screen dispatch, 858 lines) | Done: ported (P3-C3), yield check passes. C1/C2 are unblocked. |
-| D1 | `0x460170`, `0x42c868`, window procedure of `0x46006c` (`0x47c82c` done, P4-05: resumable ports, `docs/HYBRID.md` §7) | Message pumps / GetAsyncKeyState busy loops: yield by design. Port together with the native main loop (P4). Keep their step boundaries. Then drop `0x46006c` from `KNOWN_REACHES`. |
-| D2 | `0x429278` (P3-G03, giant) | GetAsyncKeyState yield; belongs with D1. |
-| D3 | `0x42c3e4` (menu button, P3-055 revert) | Reached the yield in the menus replay; can move once D1 exists or once its path is native. |
+| D1 | `0x460170`, window procedure of `0x46006c` (done: `0x47c82c` P4-05, `0x42c868` P4-07, as resumable ports, `docs/HYBRID.md` §7) | Message pumps / GetAsyncKeyState busy loops: yield by design. Port together with the native main loop (P4). Keep their step boundaries. Then drop `0x46006c` from `KNOWN_REACHES`. |
+| D2 | `0x429278` (P3-G03, giant) | Done (P4-06): `input::handle`, resumable. |
+| D3 | `0x42c3e4` (menu button, P3-055 revert) | Done (P4-07): `menu::choose`, a plain port: all its callees are native, the yield check passes. |
 | D4 | `0x46c9d3` (#1 path, P3-007) | Done (P4-04): ported as `multiplayer::session::create_object`, verified. |
 | X1 | debug command injecting DirectPlay system messages | Done (P4-04): `dp` (`docs/re/DEBUG.md`), scenarios `mp-lobby` and `mp-game`. |
 | X2 | `0x417698` in `KNOWN_REACHES` | Done (3ef6634): dropped once `0x46c9ac` lost its guest `#2`. |
