@@ -262,7 +262,7 @@ impl App for HybridApp {
             return false;
         }
         if !self.auto.is_empty() {
-            if self.auto_t0_tick.is_none() && self.m.uc.get_data().com.frames_presented > 60 {
+            if self.auto_t0_tick.is_none() && self.m.uc.get_data().com.ddraw.frames_presented > 60 {
                 self.auto_t0_tick = Some(self.tick_count);
             }
             if let Some(t0) = self.auto_t0_tick {
@@ -315,7 +315,7 @@ impl App for HybridApp {
     }
 
     fn frame(&mut self) -> Option<Frame<'_>> {
-        let n = self.m.uc.get_data().com.frames_presented;
+        let n = self.m.uc.get_data().com.ddraw.frames_presented;
         if self.frame_buf.is_none() || n != self.frame_seq {
             self.frame_buf = com::snapshot_indexed(&mut self.m.uc);
             self.frame_seq = n;
@@ -511,7 +511,7 @@ fn main() -> ExitCode {
 }
 
 fn log_shot(m: &machine::Machine, path: &Path, w: u32, h: u32) {
-    let n = m.uc.get_data().com.frames_presented;
+    let n = m.uc.get_data().com.ddraw.frames_presented;
     eprintln!("wrote {} ({w}x{h}), {n} frames presented", path.display());
 }
 
@@ -706,11 +706,11 @@ mod tests {
         let uc = &mut m.uc;
         let mem = uc.get_data_mut().alloc(2);
         machine::wr_bytes(uc, mem, &[0, 0]);
-        uc.get_data_mut()
-            .com
-            .objs
-            .insert(0x100, com::Obj::Surface(com::Surface { w: 2, h: 1, mem, palette: None, back: None, key: None }));
-        uc.get_data_mut().com.primary = Some(0x100);
+        uc.get_data_mut().com.ddraw.objs.insert(
+            0x100,
+            com::ddraw::Obj::Surface(com::ddraw::Surface { w: 2, h: 1, mem, palette: None, back: None, key: None }),
+        );
+        uc.get_data_mut().com.ddraw.primary = Some(0x100);
         dump(&mut m, Some(png_path.to_str().unwrap()));
         let dec = png::Decoder::new(std::fs::File::open(&png_path).unwrap());
         let r = dec.read_info().unwrap();

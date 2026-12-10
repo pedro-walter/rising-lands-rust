@@ -29,6 +29,7 @@
 
 use crate::com::Obj;
 use crate::machine::{Msg, Uc, rd32};
+use rl_host::ddraw;
 use std::collections::VecDeque;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -515,10 +516,13 @@ pub fn hashed_ranges(uc: &Uc) -> Vec<(u32, u32)> {
             .objs
             .values()
             .filter_map(|o| match o {
-                Obj::Surface(sf) => Some(sf.mem),
                 Obj::DsBuffer { mem, .. } => Some(*mem),
                 _ => None,
             })
+            .chain(s.com.ddraw.objs.values().filter_map(|o| match o {
+                ddraw::Obj::Surface(sf) => Some(sf.mem),
+                _ => None,
+            }))
             .collect();
         skip.sort_unstable();
         let mut blocks: Vec<(u32, u32)> =
@@ -611,12 +615,7 @@ pub const NO_SCREEN: u64 = 0x6e6f_2073_6372_6565;
 
 /// The primary surface: its size, pixel memory and palette entries (`None`: no palette attached).
 fn primary<'a>(uc: &'a Uc) -> Option<(u32, u32, u32, Option<&'a [u8; 1024]>)> {
-    let com = &uc.get_data().com;
-    let Some(Obj::Surface(s)) = com.objs.get(&com.primary?) else { return None };
-    let pal = match s.palette.and_then(|p| com.objs.get(&p)) {
-        Some(Obj::Palette(e)) => Some(e),
-        _ => None,
-    };
+    let (s, pal) = uc.get_data().com.ddraw.screen()?;
     Some((s.w, s.h, s.mem, pal))
 }
 
@@ -994,8 +993,8 @@ mod tests {
 
     #[test]
     fn screen_hash_sees_pixels_size_and_palette() {
-        use crate::com::Surface;
         use crate::machine::{HEAP_BASE, testing::com_uc, wr_bytes};
+        use rl_host::ddraw::{Obj, Surface};
         let mut uc = com_uc();
         assert_eq!(screen_hash(&uc), NO_SCREEN, "no primary surface yet");
         assert!(screen_ppm(&uc).is_none());
@@ -1003,7 +1002,7 @@ mod tests {
         let pixels: Vec<u8> = (0..8).collect();
         wr_bytes(&mut uc, mem, &pixels);
         let set = |uc: &mut Uc, w: u32, h: u32, palette: Option<u32>| {
-            let com = &mut uc.get_data_mut().com;
+            let com = &mut uc.get_data_mut().com.ddraw;
             com.objs.insert(sid, Obj::Surface(Surface { w, h, mem, palette, back: None, key: None }));
             com.primary = Some(sid);
         };
@@ -1028,30 +1027,30 @@ mod tests {
         assert_eq!(screen_hash(&uc), bare);
         // A palette: attached (even all zero), then each of its colour bytes; not the flags byte.
         let mut e = [0u8; 1024];
-        uc.get_data_mut().com.objs.insert(pid, Obj::Palette(e));
+        uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
         assert_eq!(screen_hash(&uc), bare, "a palette nobody attached");
         set(&mut uc, 4, 2, Some(pid));
         let zero = screen_hash(&uc);
         assert_ne!(zero, bare);
         for i in [0, 2, 5 * 4 + 1, 1022] {
             e[i] = 1;
-            uc.get_data_mut().com.objs.insert(pid, Obj::Palette(e));
+            uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
             assert_ne!(screen_hash(&uc), zero, "palette byte {i}");
             e[i] = 0;
         }
         for i in [3, 1023] {
             e[i] = 0xff;
-            uc.get_data_mut().com.objs.insert(pid, Obj::Palette(e));
+            uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
             assert_eq!(screen_hash(&uc), zero, "flags byte {i}");
             e[i] = 0;
         }
-        uc.get_data_mut().com.objs.insert(pid, Obj::Palette(e));
+        uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
         assert_eq!(screen_hash(&uc), zero);
         // Fixed values: the hash must be the same on every host (scenarios/*.hashes).
         assert_eq!((bare, zero), (0x902a_d009_287c_8781, 0x5332_4bd6_1fdc_8179));
         // The PPM: header, then each pixel's colour through the palette.
         e[5 * 4..5 * 4 + 4].copy_from_slice(&[10, 20, 30, 99]);
-        uc.get_data_mut().com.objs.insert(pid, Obj::Palette(e));
+        uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
         let ppm = screen_ppm(&uc).unwrap();
         let body = ppm.strip_prefix(b"P6\n4 2\n255\n").unwrap();
         assert_eq!(body.len(), 24);

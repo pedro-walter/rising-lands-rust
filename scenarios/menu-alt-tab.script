@@ -1,0 +1,7 @@
+# The main menu left with ALT+TAB: the window procedure (0x4181a1) called with the release of TAB as a
+# system key, which no input event of the host sends, so it flips to the system's surface (0x43ee21)
+# and clears the active flag (0x49a058); the flag is set back in the same tick.
+args --skip-intro
+ticks 60
+50t:dbg:call 4181a1 0 0 0 0 1000 105 9 0
+50t:dbg:poke 49a058 1 1

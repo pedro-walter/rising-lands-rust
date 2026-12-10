@@ -2,6 +2,8 @@
 //! callers in `rl-hybrid` read the guest's arguments and hand plain Rust values over.
 
 pub mod audio;
+pub mod com;
+pub mod ddraw;
 pub mod dplay;
 pub mod heap;
 pub mod ini;
@@ -16,6 +18,9 @@ pub struct Services<'a> {
     /// The Win32 imports, one method per import; files go through the VFS behind it
     /// ([`win32::Imports`]; a difftest answers from the original's recorded calls instead).
     pub win32: Box<dyn win32::Win32 + 'a>,
+    /// The DirectDraw calls ([`ddraw::Host`]; a difftest answers from the original's recorded calls
+    /// instead).
+    pub ddraw: Box<dyn ddraw::DirectDraw + 'a>,
     /// The DirectPlay enumerations, for native code that runs the guest callbacks itself.
     pub dplay: Box<dyn dplay::Service + 'a>,
     /// Driver steps native code stood in for (decision 2(i)). The COM stub path runs each guest

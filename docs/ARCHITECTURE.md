@@ -58,6 +58,12 @@ rl-net, rl-assets`. `rl-game` never depends on Unicorn. After P5, `rl-hybrid` be
   VFS, is also what the guest's import shims call, so a port and the original get the same answers;
   message boxes and file reads come back as `Notices` that `rl-hybrid` turns into toasts and lockstep
   file records. A difftest answers the same trait from the original's recorded host calls.
+* DirectDraw is `rl_host::ddraw::DirectDraw` (`ctx.host().ddraw`, one method per DirectDraw method) in
+  the same way: `ddraw::Host` holds the surfaces and the palette, and the guest's vtable stubs
+  (`rl-hybrid/src/com.rs`) call it too. Its objects are still guest heap blocks with a vtable
+  (`rl_host::com::Table`), because the heap is hashed. A method's results come back as values and the
+  port writes them to guest memory. Capture records these calls under their stub's address; the difftest
+  finds that in the vtable the original read, so fixtures from before the service still work.
 
 ## Memory and typed views
 

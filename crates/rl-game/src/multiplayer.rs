@@ -4,7 +4,7 @@
 
 use crate::layout::multiplayer::*;
 use crate::layout::players::{CONTROLLER_HUMAN, player};
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, Mem, com, port};
 
 /// Guest `0x46c9a8`: returns 0 (a stub: no error).
 #[port(0x46c9a8, abi = "-> eax", check = 0x20f3_6a03)]
@@ -49,7 +49,7 @@ pub fn send(ctx: &mut Ctx, id: u32, a: u32, b: u32) {
     let handle =
         if id == 0 { 0 } else { find_remote(ctx, |remote, _| remote == id).map_or(0, |i| REMOTE_HANDLES.get(ctx, i)) };
     let (local, object) = (LOCAL_PLAYER_ID.get(ctx), DPLAY_OBJECT.get(ctx));
-    crate::video::com(ctx, object, 0x68, &[local, handle, 1, a, b]);
+    com(ctx, object, 0x68, &[local, handle, 1, a, b]);
 }
 
 /// Guest `0x46d2d5`: the id of the remote player whose handle is the local player id
@@ -280,7 +280,7 @@ pub fn open_session(ctx: &mut Ctx, name: u32) -> u32 {
         }
         ctx.wr32(esp + 0x28, 4);
         ctx.wr32(esp + 0x30, name);
-        let r = crate::video::com(ctx, object, 0x60, &[esp, 2]);
+        let r = com(ctx, object, 0x60, &[esp, 2]);
         if r != 0 {
             return r;
         }

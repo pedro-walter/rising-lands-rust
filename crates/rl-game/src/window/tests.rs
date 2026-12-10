@@ -82,3 +82,15 @@ fn the_main_window_is_created_and_registered() {
     create_main_window(&mut ctx, 0x40_0000, 1);
     assert_eq!(MAIN_WINDOW.get(&ctx), rl_host::win32::WINDOW_BASE + 4);
 }
+
+#[test]
+fn alt_tab_clears_the_active_flag() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    ACTIVE_FLAG.set(&mut ctx, 1);
+    // Another system key released: nothing.
+    assert_eq!(wnd_proc(&mut ctx, 1, 0x105, 8, 0xffff_ffff), 0);
+    assert_eq!(ACTIVE_FLAG.get(&ctx), 1);
+    assert_eq!(wnd_proc(&mut ctx, 1, 0x105, 9, 0xffff_ffff), 0);
+    assert_eq!(ACTIVE_FLAG.get(&ctx), 0);
+}

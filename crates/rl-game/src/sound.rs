@@ -7,8 +7,7 @@
 //! ([`crate::video::com`]).
 
 use crate::layout::sound::*;
-use crate::port::{Ctx, Mem, Regs, port};
-use crate::video::com;
+use crate::port::{Ctx, Mem, Regs, com, port};
 
 #[cfg(test)]
 mod tests;

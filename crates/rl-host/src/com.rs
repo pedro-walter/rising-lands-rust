@@ -1,0 +1,109 @@
+//! COM objects as the guest sees them: a pointer to a vtable whose slots point at `ret N` stubs.
+//! The emulator's hook routes a call by its stub's address ([`Table::method`]); ported code goes
+//! straight to the host service and needs only the object's address.
+//!
+//! Objects and vtables are guest heap blocks, so when each one is made is part of the exact
+//! behaviour: whoever creates an object, ported or emulated, does it through [`Table::new_object`].
+
+use crate::heap::Heap;
+use rl_mem::Mem;
+use std::collections::HashMap;
+
+/// A method's name and the number of its arguments (the object included).
+pub type Method = (&'static str, u32);
+
+/// A COM interface: its name and its methods in vtable order.
+pub struct Interface {
+    pub name: &'static str,
+    pub methods: &'static [Method],
+}
+
+impl Interface {
+    /// The byte offset of `method` in the vtable.
+    pub fn slot(&self, method: &str) -> Option<u32> {
+        self.methods.iter().position(|m| m.0 == method).map(|i| i as u32 * 4)
+    }
+}
+
+/// The vtables built so far and the reference counts of the objects.
+#[derive(Default)]
+pub struct Table {
+    /// Where the next method stub goes.
+    pub next_stub: u32,
+    methods: HashMap<u32, (&'static str, &'static str)>,
+    vtables: HashMap<&'static str, u32>,
+    refs: HashMap<u32, u32>,
+}
+
+impl Table {
+    /// The interface and method name of the stub at `addr`.
+    pub fn method(&self, addr: u32) -> Option<(&'static str, &'static str)> {
+        self.methods.get(&addr).copied()
+    }
+
+    /// The guest vtable of `iface`, built (stubs included) on first use.
+    fn vtable(&mut self, mem: &mut impl Mem, heap: &mut Heap, iface: &'static Interface) -> u32 {
+        if let Some(&v) = self.vtables.get(iface.name) {
+            return v;
+        }
+        let vt = heap.alloc(iface.methods.len() as u32 * 4);
+        for (i, (name, nargs)) in iface.methods.iter().enumerate() {
+            let stub = self.next_stub;
+            self.next_stub += 16;
+            let bytes = nargs * 4;
+            mem.wr_bytes(stub, &[0xc2, bytes as u8, (bytes >> 8) as u8]);
+            self.methods.insert(stub, (iface.name, name));
+            mem.wr32(vt + i as u32 * 4, stub);
+        }
+        self.vtables.insert(iface.name, vt);
+        vt
+    }
+
+    /// Makes a guest object of `iface` with one reference; its address.
+    pub fn new_object(&mut self, mem: &mut impl Mem, heap: &mut Heap, iface: &'static Interface) -> u32 {
+        let vt = self.vtable(mem, heap, iface);
+        let p = heap.alloc(16);
+        mem.wr32(p, vt);
+        self.refs.insert(p, 1);
+        p
+    }
+
+    /// `AddRef`: the new count.
+    pub fn add_ref(&mut self, obj: u32) -> u32 {
+        let r = self.refs.entry(obj).or_insert(0);
+        *r += 1;
+        *r
+    }
+
+    /// `Release`: the new count (never below 0). The object's memory is not given back.
+    pub fn release(&mut self, obj: u32) -> u32 {
+        let r = self.refs.entry(obj).or_insert(1);
+        *r = r.saturating_sub(1);
+        *r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rl_mem::Flat;
+
+    static THING: Interface = Interface { name: "IThing", methods: &[("Release", 1), ("Do", 3)] };
+
+    #[test]
+    fn objects_share_one_vtable_and_count_references() {
+        let (mut mem, mut heap) = (Flat::new(), Heap::default());
+        let mut t = Table { next_stub: rl_mem::IMAGE_BASE, ..Table::default() };
+        let a = t.new_object(&mut mem, &mut heap, &THING);
+        let b = t.new_object(&mut mem, &mut heap, &THING);
+        let vt = mem.rd32(a);
+        assert_eq!((vt, a, b), (rl_mem::HEAP_BASE, vt + 16, vt + 32), "vtable first, then the objects");
+        assert_eq!(mem.rd32(b), vt);
+        let stub = mem.rd32(vt + THING.slot("Do").unwrap());
+        assert_eq!(t.method(stub), Some(("IThing", "Do")));
+        assert_eq!((mem.rd8(stub), mem.rd16(stub + 1)), (0xc2, 12), "ret 12");
+        assert_eq!((t.method(1), THING.slot("Undo")), (None, None));
+        assert_eq!((t.add_ref(a), t.release(a), t.release(a), t.release(a)), (2, 1, 0, 0));
+        assert_eq!(t.release(b), 0);
+    }
+}

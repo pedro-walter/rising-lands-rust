@@ -5,8 +5,7 @@
 
 use crate::crt::string::{memset, strncpy};
 use crate::layout::multiplayer::*;
-use crate::port::{Ctx, Mem, port};
-use crate::video::com;
+use crate::port::{Ctx, Mem, com, port};
 
 /// Copies the 16 bytes (a GUID) at `from` to `to`.
 fn copy_guid(ctx: &mut Ctx, from: u32, to: u32) {

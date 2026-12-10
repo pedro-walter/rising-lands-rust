@@ -376,6 +376,18 @@ impl<'a> Ctx<'a> {
         self.wr32(at, ret);
     }
 
+    /// What a guest call made here would push below the frame: `stack`, the first argument lowest,
+    /// and a return address under it. For calls of the original that are host services in a port:
+    /// a later callee may read that residue as a stale local.
+    pub fn push_residue(&mut self, stack: &[u32]) {
+        let mut b = Vec::with_capacity(4 * stack.len() + 4);
+        for v in [RET_SENTINEL].iter().chain(stack) {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        let at = self.sp.wrapping_sub(b.len() as u32);
+        self.wr_bytes(at, &b);
+    }
+
     /// A port's frame (`#[port(frame = N)]`): `bytes` of saved registers and locals reserved
     /// below the entry ESP, under which its calls go. [`Ctx::sp`] stays the entry ESP, so a port
     /// that reads or writes its frame through it keeps doing so.
@@ -387,6 +399,17 @@ impl<'a> Ctx<'a> {
         self.sp = sp0;
         r
     }
+}
+
+/// Calls method `slot` of the COM object `obj` with `args` after the object pointer, as guest
+/// code does (DirectSound and DirectPlay, until they are host services too).
+pub(crate) fn com(ctx: &mut Ctx, obj: u32, slot: u32, args: &[u32]) -> u32 {
+    let vtable = ctx.rd32(obj);
+    let method = ctx.rd32(vtable.wrapping_add(slot));
+    let mut stack = Vec::with_capacity(args.len() + 1);
+    stack.push(obj);
+    stack.extend_from_slice(args);
+    ctx.call(method, Regs::default(), &stack).eax
 }
 
 /// Guest memory, through the backend. Ports bring [`Mem`] into scope (`use crate::port::Mem`).
@@ -610,6 +633,9 @@ pub mod testing {
         win: rl_host::win32::WindowTable,
         cd: rl_host::audio::Shared,
         objects: rl_host::win32::Objects,
+        /// The DirectDraw objects and the guest objects that stand for them.
+        pub ddraw: rl_host::ddraw::Objects,
+        com: rl_host::com::Table,
         /// The DirectPlay enumerations (the real network when not set).
         pub dplay: Option<Box<dyn rl_host::dplay::Service>>,
         /// `Services::skipped_steps`.
@@ -701,6 +727,11 @@ pub mod testing {
             rl_host::Services {
                 heap: &mut self.heap,
                 win32: Box::new(win32),
+                ddraw: Box::new(rl_host::ddraw::Host {
+                    objects: &mut self.ddraw,
+                    com: &mut self.com,
+                    mem: &mut self.mem,
+                }),
                 dplay: Box::new(&mut **dplay),
                 skipped_steps: &mut self.skipped_steps,
             }
@@ -740,6 +771,10 @@ mod tests {
         win: rl_host::win32::WindowTable,
         cd: rl_host::audio::Shared,
         objects: rl_host::win32::Objects,
+        ddraw: rl_host::ddraw::Objects,
+        com: rl_host::com::Table,
+        /// The memory of the DirectDraw surfaces (none is made here).
+        flat: rl_mem::Flat,
         dplay: rl_host::dplay::Enumerator<rl_host::dplay::Offline>,
         skipped_steps: u32,
         guest_calls: Vec<u32>,
@@ -777,6 +812,11 @@ mod tests {
             rl_host::Services {
                 heap: &mut self.heap,
                 win32: Box::new(win32),
+                ddraw: Box::new(rl_host::ddraw::Host {
+                    objects: &mut self.ddraw,
+                    com: &mut self.com,
+                    mem: &mut self.flat,
+                }),
                 dplay: Box::new(&mut self.dplay),
                 skipped_steps: &mut self.skipped_steps,
             }
@@ -894,6 +934,14 @@ mod tests {
         drop(ctx);
         assert_eq!(m.counted, [OUTER, SUM]);
         assert_eq!(m.guest_calls, [0x2000]);
+    }
+
+    #[test]
+    fn residue_lies_below_the_frame() {
+        let mut m = Mock::default();
+        let mut ctx = Ctx::new(&mut m, 0x8000);
+        ctx.frame(0x10, |ctx| ctx.push_residue(&[7, 8]));
+        assert_eq!((ctx.rd32(0x7fec), ctx.rd32(0x7fe8), ctx.rd32(0x7fe4)), (8, 7, RET_SENTINEL));
     }
 
     #[test]

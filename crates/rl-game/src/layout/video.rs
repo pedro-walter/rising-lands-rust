@@ -1,5 +1,5 @@
 //! The DirectDraw objects and the screen-shake state of the game view. Roles are inferred from
-//! the ports in [`crate::video`]; the COM method slots follow the `IDirectDrawSurface` vtable.
+//! the ports in [`crate::video`].
 
 use rl_mem::{Array, Global};
 
@@ -50,29 +50,9 @@ pub const NUMBER_VALUE: Global<u8> = Global::new(0x49a05b);
 /// The text buffer of [`NUMBER_VALUE`].
 pub const NUMBER_TEXT: u32 = 0x4963b4;
 
-/// The `DirectDrawCreate` import thunk.
-pub const DIRECT_DRAW_CREATE: u32 = 0x493a30;
-/// `IDirectDraw::CreateSurface`.
-pub const SLOT_CREATE_SURFACE: u32 = 0x18;
-/// `IDirectDraw::SetCooperativeLevel`.
-pub const SLOT_SET_COOPERATIVE_LEVEL: u32 = 0x50;
-/// `IDirectDraw::SetDisplayMode`.
-pub const SLOT_SET_DISPLAY_MODE: u32 = 0x54;
-/// `IDirectDrawSurface::Lock`.
-pub const SLOT_LOCK: u32 = 0x64;
 /// Bytes of a `DDSURFACEDESC`.
 pub const SURFACE_DESC_BYTES: u32 = 0x6c;
 
-/// `IDirectDrawSurface::BltFast`.
-pub const SLOT_BLT_FAST: u32 = 0x1c;
-/// `IDirectDrawSurface::IsLost`.
-pub const SLOT_IS_LOST: u32 = 0x60;
-/// `IDirectDrawSurface::Restore`.
-pub const SLOT_RESTORE: u32 = 0x6c;
-/// `IDirectDrawSurface::Unlock`.
-pub const SLOT_UNLOCK: u32 = 0x80;
-/// `IUnknown::Release`.
-pub const SLOT_RELEASE: u32 = 0x8;
 /// `DDERR_SURFACELOST`.
 pub const DDERR_SURFACELOST: u32 = 0x8876_01c2;
 /// `DDERR_WASSTILLDRAWING`.

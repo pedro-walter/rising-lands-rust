@@ -409,11 +409,7 @@ impl Frontend {
 
 /// The size of the game's primary surface (800x600 until it has one).
 fn frame_size(uc: &Uc) -> (usize, usize) {
-    let st = uc.get_data();
-    match st.com.primary.and_then(|p| st.com.objs.get(&p)) {
-        Some(crate::com::Obj::Surface(s)) => (s.w as usize, s.h as usize),
-        _ => (800, 600),
-    }
+    uc.get_data().com.ddraw.screen().map_or((800, 600), |(s, _)| (s.w as usize, s.h as usize))
 }
 
 /// The in-game screen has a grey stone bar along the bottom (rows 545..600 of an 800x600 frame).

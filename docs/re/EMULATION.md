@@ -20,7 +20,7 @@ Every import slot points at a 16-byte stub in `0x7f000000` that is `ret N` (stdc
 (cdecl). A code hook on that region runs the host function with the arguments read from the guest
 stack; because the stub then executes its own `ret N`, stack cleanup is done by the guest. COM
 objects (DirectDraw, DirectSound, DirectPlay) are pointers to vtables whose slots are more stubs;
-`com.rs` looks the method up by stub address. **Argument counts must be exact** (a wrong `ret N`
+`com.rs` looks the method up by stub address (DirectDraw itself is `rl_host::ddraw`). **Argument counts must be exact** (a wrong `ret N`
 corrupts the guest stack: DirectSound `Lock` is 8 words including `this`).
 
 Control transfers (calling a window procedure or an enumeration callback, exiting) are not done

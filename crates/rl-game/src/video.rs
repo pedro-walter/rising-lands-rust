@@ -1,27 +1,32 @@
 //! The game view's DirectDraw surfaces (blits, locks, release) and the view centring.
 //!
-//! COM calls go through the object's vtable in guest memory and `Ctx::call`, as the original does.
+//! The DirectDraw calls go to the host ([`rl_host::ddraw`]); each leaves below the frame what the
+//! original's call pushes ([`Ctx::push_residue`]).
 
 use crate::layout::TICK_COUNTER;
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, VIEW_H, VIEW_LIMIT_0, VIEW_LIMIT_1, VIEW_W};
 use crate::layout::sprites::SCREEN_STRIDE;
 use crate::layout::video::*;
-use crate::port::{Ctx, Mem, Regs, port};
+use crate::port::{Ctx, Mem, port};
+use rl_host::ddraw::{NewSurface, Rect};
 
-/// Calls method `slot` of the COM object `obj` with `args` after the object pointer.
-pub(crate) fn com(ctx: &mut Ctx, obj: u32, slot: u32, args: &[u32]) -> u32 {
-    let vtable = ctx.rd32(obj);
-    let method = ctx.rd32(vtable.wrapping_add(slot));
-    let mut stack = Vec::with_capacity(args.len() + 1);
-    stack.push(obj);
-    stack.extend_from_slice(args);
-    ctx.call(method, Regs::default(), &stack).eax
+/// `Restore` of `surface`.
+fn restore(ctx: &mut Ctx, surface: u32) -> u32 {
+    ctx.push_residue(&[surface]);
+    ctx.host().ddraw.restore(surface)
+}
+
+/// `Release` of `object`.
+fn release(ctx: &mut Ctx, object: u32) {
+    ctx.push_residue(&[object]);
+    ctx.host().ddraw.release(object);
 }
 
 /// `IsLost`, then `Restore` when the surface was lost (the result of `Restore` is ignored).
 fn restore_if_lost(ctx: &mut Ctx, surface: u32) {
-    if com(ctx, surface, SLOT_IS_LOST, &[]) == DDERR_SURFACELOST {
-        com(ctx, surface, SLOT_RESTORE, &[]);
+    ctx.push_residue(&[surface]);
+    if ctx.host().ddraw.is_lost(surface) == DDERR_SURFACELOST {
+        restore(ctx, surface);
     }
 }
 
@@ -30,20 +35,25 @@ fn view_offset(ctx: &Ctx) -> u32 {
     (((ctx.rd32(VIEW_OFFSET_DWORD) as i32) >> 24) as u32) << 5
 }
 
-/// Blits `rect` of the back surface to the primary surface at `(x, y)`: again while DirectDraw
-/// says it is still drawing, after a `Restore` when the surface is lost (which does not retry).
-fn blit_primary(ctx: &mut Ctx, x: impl Fn(&Ctx) -> u32, y: impl Fn(&Ctx) -> u32, rect: u32) {
+/// Blits `rect` (on the stack at `at`) of the back surface to the primary surface at `(x, y)`:
+/// again while DirectDraw says it is still drawing, after a `Restore` when the surface is lost
+/// (which does not retry).
+fn blit_primary(ctx: &mut Ctx, x: impl Fn(&Ctx) -> u32, y: impl Fn(&Ctx) -> u32, rect: Rect, at: u32) {
+    for (i, v) in rect.iter().enumerate() {
+        ctx.wr32(at + 4 * i as u32, *v as u32);
+    }
     loop {
         let dst = PRIMARY_SURFACE.get(ctx);
         let src = BACK_SURFACE.get(ctx);
         let (x, y) = (x(ctx), y(ctx));
-        let r = com(ctx, dst, SLOT_BLT_FAST, &[x, y, src, rect, 0x10]);
+        ctx.push_residue(&[dst, x, y, src, at, 0x10]);
+        let r = ctx.host().ddraw.blt_fast(dst, x, y, src, Some(rect), 0x10);
         if r == 0 {
             return;
         }
         if r == DDERR_SURFACELOST {
             let p = PRIMARY_SURFACE.get(ctx);
-            if com(ctx, p, SLOT_RESTORE, &[]) != 0 {
+            if restore(ctx, p) != 0 {
                 return;
             }
         } else if r == DDERR_WASSTILLDRAWING {
@@ -80,18 +90,31 @@ pub fn present(ctx: &mut Ctx, second: u8) {
         [0, shake, view_w, view_h]
     };
     ctx.with_stack(0x20, |ctx, base| {
-        for (i, v) in rect.iter().enumerate() {
-            ctx.wr32(base + 4 * i as u32, *v);
-        }
-        blit_primary(ctx, view_offset, view_offset, base);
+        blit_primary(ctx, view_offset, view_offset, rect.map(|v| v as i32), base);
         if second != 0 {
             let rect = if large { [0, 0x220, 0x320, 0x258] } else { [0, 0x220, 0x280, 0x258] };
-            for (i, v) in rect.iter().enumerate() {
-                ctx.wr32(base + 4 * i as u32, *v);
-            }
-            blit_primary(ctx, |_| 0, |ctx| (VIEW_H.get(ctx) as u32) << 5, base);
+            blit_primary(ctx, |_| 0, |ctx| (VIEW_H.get(ctx) as u32) << 5, rect, base);
         }
     });
+}
+
+/// `DDPCAPS_8BIT | DDPCAPS_ALLOW256`.
+const PALETTE_FLAGS: u32 = 0x44;
+
+/// `SetPalette` of `surface` to the palette object.
+fn attach_palette(ctx: &mut Ctx, surface: u32) -> u32 {
+    let p = DD_FIRST.get(ctx);
+    ctx.push_residue(&[surface, p]);
+    ctx.host().ddraw.set_palette(surface, p)
+}
+
+/// Guest `0x43ee21`: shows the surface the system draws on (`FlipToGDISurface` of
+/// [`DD_OBJECT`]). EAX is its result.
+#[port(0x43ee21, frame = 0x8, abi = "-> eax", check = 0xca31_da1e, clobbers = "eflags")]
+pub fn flip_to_gdi(ctx: &mut Ctx) -> u32 {
+    let dd = DD_OBJECT.get(ctx);
+    ctx.push_residue(&[dd]);
+    ctx.host().ddraw.flip_to_gdi_surface(dd)
 }
 
 /// Guest `0x43ee31`: builds the 256-entry palette (four bytes each: the three colour bytes from
@@ -115,18 +138,23 @@ pub fn set_palette(ctx: &mut Ctx, colours: u32) {
         }
         let palette = DD_FIRST.get(ctx);
         if palette != 0 {
-            com(ctx, palette, 0x18, &[0, 0, 0x100, buf]);
+            ctx.push_residue(&[palette, 0, 0, 0x100, buf]);
+            let entries = ctx.host_bytes(buf, 0x400);
+            ctx.host().ddraw.set_entries(palette, 0, &entries);
             return;
         }
         let dd = DD_OBJECT.get(ctx);
-        com(ctx, dd, 0x14, &[0x44, buf, DD_FIRST.addr, 0]);
+        ctx.push_residue(&[dd, PALETTE_FLAGS, buf, DD_FIRST.addr, 0]);
+        let entries = ctx.host_bytes(buf, 0x400).try_into().expect("0x400 bytes");
+        let mut host = ctx.host();
+        let (_, made) = host.ddraw.create_palette(host.heap, dd, PALETTE_FLAGS, &entries);
+        drop(host);
+        ctx.host_wr_bytes(DD_FIRST.addr, &made.to_le_bytes());
         for which in 0..2 {
             let surface = if which == 0 { PRIMARY_SURFACE.get(ctx) } else { BACK_SURFACE.get(ctx) };
-            let p = DD_FIRST.get(ctx);
-            if com(ctx, surface, 0x7c, &[p]) == DDERR_SURFACELOST {
-                com(ctx, surface, SLOT_RESTORE, &[]);
-                let p = DD_FIRST.get(ctx);
-                com(ctx, surface, 0x7c, &[p]);
+            if attach_palette(ctx, surface) == DDERR_SURFACELOST {
+                restore(ctx, surface);
+                attach_palette(ctx, surface);
             }
         }
     });
@@ -138,7 +166,8 @@ pub fn set_palette(ctx: &mut Ctx, colours: u32) {
 pub fn unlock_primary(ctx: &mut Ctx, arg: u32) -> u32 {
     let s = PRIMARY_SURFACE.get(ctx);
     restore_if_lost(ctx, s);
-    let r = com(ctx, s, SLOT_UNLOCK, &[arg]);
+    ctx.push_residue(&[s, arg]);
+    let r = ctx.host().ddraw.unlock(s, arg);
     (r & !0xff) | (r == 0) as u32
 }
 
@@ -159,7 +188,8 @@ pub fn unlock_back(ctx: &mut Ctx, arg: u32) -> u32 {
     }
     let s = BACK_SURFACE.get(ctx);
     restore_if_lost(ctx, s);
-    let r = com(ctx, s, SLOT_UNLOCK, &[arg]);
+    ctx.push_residue(&[s, arg]);
+    let r = ctx.host().ddraw.unlock(s, arg);
     if r != 0 {
         return r & !0xff;
     }
@@ -177,15 +207,23 @@ fn with_desc<R>(ctx: &mut Ctx, saved: u32, f: impl FnOnce(&mut Ctx, u32) -> R) -
     })
 }
 
+/// `DDLOCK_WAIT`.
+const DDLOCK_WAIT: u32 = 1;
+
 /// Locks `surface` (restored first if lost) with `DDLOCK_WAIT`: the pitch and the pixel address on
 /// success, `None` when `Lock` fails. `saved` as in [`with_desc`].
 fn lock_surface(ctx: &mut Ctx, surface: u32, saved: u32) -> Option<(u32, u32)> {
     restore_if_lost(ctx, surface);
     with_desc(ctx, saved, |ctx, desc| {
-        if com(ctx, surface, SLOT_LOCK, &[0, desc, 1, 0]) != 0 {
-            return None;
+        ctx.push_residue(&[surface, 0, desc, DDLOCK_WAIT, 0]);
+        let (r, locked) = ctx.host().ddraw.lock(surface, DDLOCK_WAIT);
+        for (offset, v) in locked.iter().flat_map(|l| l.fields()) {
+            ctx.host_wr_bytes(desc + offset, &v.to_le_bytes());
         }
-        Some((ctx.rd32(desc + 0x10), ctx.rd32(desc + 0x24)))
+        match locked {
+            Some(l) if r == 0 => Some((l.pitch, l.pixels)),
+            _ => None,
+        }
     })
 }
 
@@ -220,6 +258,20 @@ pub fn lock_back(ctx: &mut Ctx) -> u32 {
     BACK_LOCKED.get(ctx)
 }
 
+/// `CreateSurface` from the `DDSURFACEDESC` at `desc`; the surface goes to `out`.
+fn create_surface(ctx: &mut Ctx, desc: u32, out: rl_mem::Global<u32>) -> u32 {
+    let dd = DD_OBJECT.get(ctx);
+    ctx.push_residue(&[dd, desc, out.addr, 0]);
+    let [flags, height, width, caps] = [4, 8, 0xc, 0x68].map(|o| ctx.rd32(desc + o));
+    let mut host = ctx.host();
+    let (r, surface) = host.ddraw.create_surface(host.heap, dd, &NewSurface { flags, height, width, caps });
+    drop(host);
+    if r == 0 {
+        ctx.host_wr_bytes(out.addr, &surface.to_le_bytes());
+    }
+    r
+}
+
 /// Guest `0x43f50b`: sets the screen mode (800x600 when `large`, else 640x480; the view limits,
 /// [`VIEW_W`] = width / 32 and [`VIEW_H`] 0x11 or 0xd; [`SCREEN_STRIDE`] 0x320) and creates the
 /// DirectDraw object, exclusive full screen for window `hwnd`, the 8-bit display mode, the
@@ -234,34 +286,38 @@ pub fn create_screen(ctx: &mut Ctx, hwnd: u32, large: u8) -> u32 {
     VIEW_H.set(ctx, view_h);
     VIEW_W.set(ctx, VIEW_LIMIT_0.get(ctx) / 32);
     SCREEN_STRIDE.set(ctx, 0x320);
-    let r = ctx.call(DIRECT_DRAW_CREATE, Regs::default(), &[0, DD_OBJECT.addr, 0]).eax;
+    ctx.push_residue(&[0, DD_OBJECT.addr, 0]);
+    let mut host = ctx.host();
+    let (r, dd) = host.ddraw.create(host.heap);
+    drop(host);
     if r != 0 {
         return r & !0xff;
     }
+    ctx.host_wr_bytes(DD_OBJECT.addr, &dd.to_le_bytes());
     let dd = DD_OBJECT.get(ctx);
-    let r = com(ctx, dd, SLOT_SET_COOPERATIVE_LEVEL, &[hwnd, 0x13]);
+    ctx.push_residue(&[dd, hwnd, 0x13]);
+    let r = ctx.host().ddraw.set_cooperative_level(dd, hwnd, 0x13);
     if r != 0 {
         return r & !0xff;
     }
     let (w, h) = (VIEW_LIMIT_0.get(ctx) as u32, VIEW_LIMIT_1.get(ctx) as u32);
     let dd = DD_OBJECT.get(ctx);
-    let r = com(ctx, dd, SLOT_SET_DISPLAY_MODE, &[w, h, 8]);
+    ctx.push_residue(&[dd, w, h, 8]);
+    let r = ctx.host().ddraw.set_display_mode(dd, w, h, 8);
     if r != 0 {
         return r & !0xff;
     }
     let r = with_desc(ctx, 20, |ctx, desc| {
         ctx.wr32(desc + 4, 1);
         ctx.wr32(desc + 0x68, 0x200);
-        let dd = DD_OBJECT.get(ctx);
-        com(ctx, dd, SLOT_CREATE_SURFACE, &[desc, PRIMARY_SURFACE.addr, 0]);
+        create_surface(ctx, desc, PRIMARY_SURFACE);
         crate::crt::string::memset(ctx, desc, 0, SURFACE_DESC_BYTES);
         ctx.wr32(desc, SURFACE_DESC_BYTES);
         ctx.wr32(desc + 4, 7);
         ctx.wr32(desc + 8, 0x258);
         ctx.wr32(desc + 0xc, 0x320);
         ctx.wr32(desc + 0x68, 0x840);
-        let dd = DD_OBJECT.get(ctx);
-        com(ctx, dd, SLOT_CREATE_SURFACE, &[desc, BACK_SURFACE.addr, 0])
+        create_surface(ctx, desc, BACK_SURFACE)
     });
     if r != 0 {
         return r & !0xff;
@@ -298,7 +354,7 @@ pub fn count_frame(ctx: &mut Ctx) -> u32 {
 fn release_global(ctx: &mut Ctx, g: rl_mem::Global<u32>) {
     let obj = g.get(ctx);
     if obj != 0 {
-        com(ctx, obj, SLOT_RELEASE, &[]);
+        release(ctx, obj);
         g.set(ctx, 0);
     }
 }
@@ -310,7 +366,7 @@ fn release_global(ctx: &mut Ctx, g: rl_mem::Global<u32>) {
 pub fn release_all(ctx: &mut Ctx) {
     let first = DD_FIRST.get(ctx);
     if first != 0 {
-        com(ctx, first, SLOT_RELEASE, &[]);
+        release(ctx, first);
     }
     if DD_OBJECT.get(ctx) == 0 {
         return;
@@ -319,7 +375,7 @@ pub fn release_all(ctx: &mut Ctx) {
     release_global(ctx, BACK_SURFACE);
     release_global(ctx, DD_EXTRA);
     let dd = DD_OBJECT.get(ctx);
-    com(ctx, dd, SLOT_RELEASE, &[]);
+    release(ctx, dd);
     DD_OBJECT.set(ctx, 0);
 }
 
@@ -401,34 +457,88 @@ mod tests {
     use crate::port::testing::FlatBackend;
     use crate::port::{Backend, Fpu, Port};
     use crate::rules::Rules;
+    use rl_host::ddraw::{DirectDraw, SurfaceDesc};
+    use rl_host::heap::Heap;
 
-    /// Guest code address of COM slot `s` in the fake vtable.
-    const METHODS: u32 = 0x0063_0000;
-    const VTABLE: u32 = 0x0062_0000;
+    /// The object each call of [`Fake`] that makes one answers.
+    const MADE: u32 = 0x0060_0800;
 
-    type Answer = Box<dyn FnMut(u32, &[u32]) -> u32>;
+    type Answer = Box<dyn FnMut(&str, &[u32]) -> u32>;
 
-    /// A flat backend whose guest calls (the COM methods) are answered by a closure from the slot.
-    struct Guest {
-        flat: FlatBackend,
-        slots: Vec<u32>,
-        rects: Vec<[u32; 4]>,
+    /// A DirectDraw that logs its calls and answers them by a closure from the method's name and
+    /// its arguments, the object first.
+    struct Fake {
+        calls: Vec<&'static str>,
+        rects: Vec<Rect>,
         answer: Answer,
     }
 
-    impl Guest {
-        fn new(answer: impl FnMut(u32, &[u32]) -> u32 + 'static) -> Guest {
-            let mut flat = FlatBackend::default();
-            for slot in (0..0x90).step_by(4) {
-                flat.wr32(VTABLE + slot, METHODS + slot);
-            }
-            Guest { flat, slots: vec![], rects: vec![], answer: Box::new(answer) }
+    impl Fake {
+        fn call(&mut self, name: &'static str, args: &[u32]) -> u32 {
+            self.calls.push(name);
+            (self.answer)(name, args)
         }
+    }
 
-        /// Makes `obj` a COM object using the fake vtable.
-        fn object(&mut self, obj: u32) -> u32 {
-            self.flat.wr32(obj, VTABLE);
-            obj
+    impl DirectDraw for &mut Fake {
+        fn create(&mut self, _heap: &mut Heap) -> (u32, u32) {
+            (self.call("DirectDrawCreate", &[]), MADE)
+        }
+        fn set_cooperative_level(&mut self, dd: u32, window: u32, flags: u32) -> u32 {
+            self.call("SetCooperativeLevel", &[dd, window, flags])
+        }
+        fn set_display_mode(&mut self, dd: u32, width: u32, height: u32, bits: u32) -> u32 {
+            self.call("SetDisplayMode", &[dd, width, height, bits])
+        }
+        fn get_display_mode(&mut self, dd: u32) -> (u32, (u32, u32)) {
+            (self.call("GetDisplayMode", &[dd]), (0, 0))
+        }
+        fn flip_to_gdi_surface(&mut self, dd: u32) -> u32 {
+            self.call("FlipToGDISurface", &[dd])
+        }
+        fn create_surface(&mut self, _heap: &mut Heap, dd: u32, d: &NewSurface) -> (u32, u32) {
+            (self.call("CreateSurface", &[dd, d.flags, d.width, d.height, d.caps]), MADE + d.caps)
+        }
+        fn create_palette(&mut self, _heap: &mut Heap, dd: u32, flags: u32, e: &[u8; 1024]) -> (u32, u32) {
+            (self.call("CreatePalette", &[dd, flags, e[4].into(), e[1022].into()]), MADE)
+        }
+        fn is_lost(&mut self, s: u32) -> u32 {
+            self.call("IsLost", &[s])
+        }
+        fn restore(&mut self, s: u32) -> u32 {
+            self.call("Restore", &[s])
+        }
+        fn lock(&mut self, s: u32, flags: u32) -> (u32, Option<SurfaceDesc>) {
+            let r = self.call("Lock", &[s, flags]);
+            (r, (r == 0).then_some(SurfaceDesc { width: 0x280, height: 2, pitch: 0x280, pixels: 0x0070_0000 }))
+        }
+        fn unlock(&mut self, s: u32, pixels: u32) -> u32 {
+            self.call("Unlock", &[s, pixels])
+        }
+        fn blt_fast(&mut self, s: u32, x: u32, y: u32, source: u32, rect: Option<Rect>, flags: u32) -> u32 {
+            self.rects.extend(rect);
+            self.call("BltFast", &[s, x, y, source, flags])
+        }
+        fn set_palette(&mut self, s: u32, palette: u32) -> u32 {
+            self.call("SetPalette", &[s, palette])
+        }
+        fn set_entries(&mut self, palette: u32, start: u32, entries: &[u8]) -> u32 {
+            self.call("SetEntries", &[palette, start, entries.len() as u32, entries[4].into()])
+        }
+        fn release(&mut self, object: u32) -> u32 {
+            self.call("Release", &[object])
+        }
+    }
+
+    /// A flat backend with a [`Fake`] DirectDraw.
+    struct Guest {
+        flat: FlatBackend,
+        dd: Fake,
+    }
+
+    impl Guest {
+        fn new(answer: impl FnMut(&str, &[u32]) -> u32 + 'static) -> Guest {
+            Guest { flat: FlatBackend::default(), dd: Fake { calls: vec![], rects: vec![], answer: Box::new(answer) } }
         }
     }
 
@@ -443,7 +553,7 @@ mod tests {
 
     impl Backend for Guest {
         fn host(&mut self) -> rl_host::Services<'_> {
-            self.flat.host()
+            rl_host::Services { ddraw: Box::new(&mut self.dd), ..self.flat.host() }
         }
         fn rules(&self) -> Rules {
             Rules::default()
@@ -451,20 +561,8 @@ mod tests {
         fn native(&self, _addr: u32) -> Option<&'static Port> {
             None
         }
-        fn call_guest(&mut self, addr: u32, regs: &mut crate::port::Regs, stack: &[u32]) -> Result<(), String> {
-            let slot = addr - METHODS;
-            self.slots.push(slot);
-            if slot == SLOT_BLT_FAST {
-                let r = stack[4];
-                self.rects.push([0, 4, 8, 12].map(|o| self.flat.rd32(r + o)));
-            }
-            if slot == SLOT_LOCK && self.flat.rd32(stack[2]) == SURFACE_DESC_BYTES {
-                // A lock fills in the pitch and the pixel address of the descriptor.
-                self.flat.wr32(stack[2] + 0x10, 0x280);
-                self.flat.wr32(stack[2] + 0x24, 0x0070_0000);
-            }
-            regs.eax = (self.answer)(slot, stack);
-            Ok(())
+        fn call_guest(&mut self, addr: u32, _regs: &mut crate::port::Regs, _stack: &[u32]) -> Result<(), String> {
+            Err(format!("a guest call to {addr:#x}"))
         }
         fn fpu(&self) -> Fpu {
             self.flat.fpu()
@@ -496,43 +594,98 @@ mod tests {
     }
 
     #[test]
-    fn com_passes_the_object_first() {
-        let mut g = Guest::new(|slot, stack| {
-            assert_eq!((slot, stack), (SLOT_RESTORE, &[0x600000, 7, 9][..]));
+    fn flip_to_gdi_asks_the_directdraw_object() {
+        let mut g = Guest::new(|name, args| {
+            assert_eq!((name, args), ("FlipToGDISurface", &[0x600000][..]));
             42
         });
-        let obj = g.object(0x600000);
+        DD_OBJECT.set(&mut g, 0x600000);
         let mut ctx = Ctx::new(&mut g, SP);
-        assert_eq!(com(&mut ctx, obj, SLOT_RESTORE, &[7, 9]), 42);
+        assert_eq!(flip_to_gdi(&mut ctx), 42);
+        // What the original's call pushes, below the return address and two saved registers.
+        assert_eq!(ctx.rd32(SP - 0x10), 0x600000);
+    }
+
+    #[test]
+    fn create_screen_makes_the_surfaces_or_gives_up() {
+        for fail in ["", "DirectDrawCreate", "SetCooperativeLevel", "SetDisplayMode", "CreateSurface"] {
+            let mut g = Guest::new(move |name, args| {
+                match name {
+                    "SetCooperativeLevel" => assert_eq!(args, [MADE, 7, 0x13]),
+                    "SetDisplayMode" => assert_eq!(args, [MADE, 0x320, 0x258, 8]),
+                    "CreateSurface" if args[4] == 0x200 => assert_eq!(args, [MADE, 1, 0, 0, 0x200]),
+                    "CreateSurface" => assert_eq!(args, [MADE, 7, 0x320, 0x258, 0x840]),
+                    _ => {}
+                }
+                if name == fail { 0x1234 } else { 0 }
+            });
+            DD_FIRST.set(&mut g, 9);
+            let mut ctx = Ctx::new(&mut g, SP);
+            let r = create_screen(&mut ctx, 7, 1);
+            if fail.is_empty() {
+                assert_eq!((r, DD_OBJECT.get(&ctx), DD_FIRST.get(&ctx)), (1, MADE, 0));
+                assert_eq!((PRIMARY_SURFACE.get(&ctx), BACK_SURFACE.get(&ctx)), (MADE + 0x200, MADE + 0x840));
+                assert_eq!((VIEW_W.get(&ctx), VIEW_H.get(&ctx), SCREEN_STRIDE.get(&ctx)), (25, 0x11, 0x320));
+            } else {
+                assert_eq!((r, DD_FIRST.get(&ctx)), (0x1200, 9), "{fail}");
+            }
+        }
+    }
+
+    #[test]
+    fn set_palette_makes_the_palette_once() {
+        let mut lost = true;
+        let mut g = Guest::new(move |name, args| match name {
+            "CreatePalette" => {
+                assert_eq!(args, [0x600000, 0x44, 0x55, 0x66]);
+                0
+            }
+            // The first surface is lost once.
+            "SetPalette" if std::mem::take(&mut lost) => DDERR_SURFACELOST,
+            "SetEntries" => {
+                assert_eq!(args, [MADE, 0, 0x400, 0x55]);
+                0
+            }
+            _ => 0,
+        });
+        DD_OBJECT.set(&mut g, 0x600000);
+        // Colour 1's red, and the last colour's blue.
+        g.flat.wr8(0x610003, 0x55);
+        g.flat.wr8(0x610000 + 0x2ff, 0x66);
+        let mut ctx = Ctx::new(&mut g, SP);
+        set_palette(&mut ctx, 0x610000);
+        assert_eq!(DD_FIRST.get(&ctx), MADE);
+        set_palette(&mut ctx, 0x610000);
+        assert_eq!(g.dd.calls, ["CreatePalette", "SetPalette", "Restore", "SetPalette", "SetPalette", "SetEntries"]);
     }
 
     #[test]
     fn unlock_primary_restores_a_lost_surface() {
-        let mut g = Guest::new(|slot, _| match slot {
-            SLOT_IS_LOST => DDERR_SURFACELOST,
+        let mut g = Guest::new(|name, _| match name {
+            "IsLost" => DDERR_SURFACELOST,
             _ => 0,
         });
-        let s = g.object(0x600000);
+        let s = 0x600000;
         PRIMARY_SURFACE.set(&mut g, s);
         let mut ctx = Ctx::new(&mut g, SP);
         assert_eq!(unlock_primary(&mut ctx, 5), 1);
-        assert_eq!(g.slots, [SLOT_IS_LOST, SLOT_RESTORE, SLOT_UNLOCK]);
+        assert_eq!(g.dd.calls, ["IsLost", "Restore", "Unlock"]);
     }
 
     #[test]
     fn unlock_primary_keeps_a_failure() {
-        let mut g = Guest::new(|slot, _| if slot == SLOT_UNLOCK { 0x1234_5678 } else { 0 });
-        let s = g.object(0x600000);
+        let mut g = Guest::new(|name, _| if name == "Unlock" { 0x1234_5678 } else { 0 });
+        let s = 0x600000;
         PRIMARY_SURFACE.set(&mut g, s);
         let mut ctx = Ctx::new(&mut g, SP);
         assert_eq!(unlock_primary(&mut ctx, 5), 0x1234_5600);
-        assert_eq!(g.slots, [SLOT_IS_LOST, SLOT_UNLOCK]);
+        assert_eq!(g.dd.calls, ["IsLost", "Unlock"]);
     }
 
     #[test]
     fn unlock_back_counts_down_to_the_last_lock() {
         let mut g = Guest::new(|_, _| 0);
-        let s = g.object(0x600000);
+        let s = 0x600000;
         BACK_SURFACE.set(&mut g, s);
         let mut ctx = Ctx::new(&mut g, SP);
         // Nothing locked, or a count that is not positive.
@@ -546,13 +699,13 @@ mod tests {
         assert_eq!(BACK_LOCK_COUNT.get(&ctx), 1);
         assert_eq!(unlock_back(&mut ctx, 0x1234), 1);
         assert_eq!((BACK_LOCK_COUNT.get(&ctx), BACK_LOCKED.get(&ctx)), (0, 0));
-        assert_eq!(g.slots, [SLOT_IS_LOST, SLOT_UNLOCK]);
+        assert_eq!(g.dd.calls, ["IsLost", "Unlock"]);
     }
 
     #[test]
     fn unlock_back_keeps_the_lock_when_unlock_fails() {
-        let mut g = Guest::new(|slot, _| if slot == SLOT_UNLOCK { 0xabcd } else { 0 });
-        let s = g.object(0x600000);
+        let mut g = Guest::new(|name, _| if name == "Unlock" { 0xabcd } else { 0 });
+        let s = 0x600000;
         BACK_SURFACE.set(&mut g, s);
         let mut ctx = Ctx::new(&mut g, SP);
         BACK_LOCKED.set(&mut ctx, 1);
@@ -564,7 +717,7 @@ mod tests {
     #[test]
     fn lock_back_locks_once_and_counts_further_locks() {
         let mut g = Guest::new(|_, _| 0);
-        let s = g.object(0x600000);
+        let s = 0x600000;
         BACK_SURFACE.set(&mut g, s);
         let mut ctx = Ctx::new(&mut g, SP);
         assert_eq!(lock_back(&mut ctx), 0x0070_0000);
@@ -574,33 +727,30 @@ mod tests {
         );
         assert_eq!(lock_back(&mut ctx), 0x0070_0000);
         assert_eq!(BACK_LOCK_COUNT.get(&ctx), 2);
-        assert_eq!(g.slots, [SLOT_IS_LOST, SLOT_LOCK]);
+        assert_eq!(g.dd.calls, ["IsLost", "Lock"]);
     }
 
     #[test]
     fn lock_primary_stores_the_pitch_or_returns_0() {
         let mut g = Guest::new(|_, _| 0);
-        let s = g.object(0x600000);
+        let s = 0x600000;
         PRIMARY_SURFACE.set(&mut g, s);
         let mut ctx = Ctx::new(&mut g, SP);
         assert_eq!(lock_primary(&mut ctx), 0x0070_0000);
         assert_eq!(SCREEN_STRIDE.get(&ctx), 0x280);
-        let mut g = Guest::new(|slot, _| if slot == SLOT_LOCK { 1 } else { DDERR_SURFACELOST });
-        let s = g.object(0x600000);
+        let mut g = Guest::new(|name, _| if name == "Lock" { 1 } else { DDERR_SURFACELOST });
+        let s = 0x600000;
         PRIMARY_SURFACE.set(&mut g, s);
         let mut ctx = Ctx::new(&mut g, SP);
         assert_eq!(lock_primary(&mut ctx), 0);
         assert_eq!(SCREEN_STRIDE.get(&ctx), 0);
-        assert_eq!(g.slots, [SLOT_IS_LOST, SLOT_RESTORE, SLOT_LOCK]);
+        assert_eq!(g.dd.calls, ["IsLost", "Restore", "Lock"]);
     }
 
     #[test]
     fn release_all_releases_in_order_and_clears() {
         let mut g = Guest::new(|_, _| 0);
         let objs = [0x600000, 0x600100, 0x600200, 0x600300, 0x600400];
-        for o in objs {
-            g.object(o);
-        }
         let mut ctx = Ctx::new(&mut g, SP);
         // Without the DirectDraw object only the first is released, and its global stays.
         DD_FIRST.set(&mut ctx, objs[0]);
@@ -615,7 +765,7 @@ mod tests {
             [DD_OBJECT.get(&ctx), PRIMARY_SURFACE.get(&ctx), DD_EXTRA.get(&ctx), DD_FIRST.get(&ctx)],
             [0, 0, 0, objs[0]]
         );
-        assert_eq!(g.slots, [SLOT_RELEASE; 5]);
+        assert_eq!(g.dd.calls, ["Release"; 5]);
     }
 
     #[test]
@@ -660,8 +810,8 @@ mod tests {
     #[test]
     fn present_blits_the_view_and_the_strip() {
         let mut g = Guest::new(|_, _| 0);
-        let p = g.object(0x600000);
-        let b = g.object(0x600100);
+        let p = 0x600000;
+        let b = 0x600100;
         PRIMARY_SURFACE.set(&mut g, p);
         BACK_SURFACE.set(&mut g, b);
         VIEW_W.set(&mut g, 20);
@@ -669,21 +819,21 @@ mod tests {
         VIEW_LIMIT_0.set(&mut g, 0x280);
         let mut ctx = Ctx::new(&mut g, SP);
         present(&mut ctx, 1);
-        assert_eq!(g.rects, [[0, 0, 640, 544], [0, 0x220, 0x280, 0x258]]);
+        assert_eq!(g.dd.rects, [[0, 0, 640, 544], [0, 0x220, 0x280, 0x258]]);
         // The large mode shifts the view by the signed top byte of the offset dword.
-        g.rects.clear();
+        g.dd.rects.clear();
         g.flat.wr32(VIEW_OFFSET_DWORD, 0x0300_0000);
         VIEW_LIMIT_0.set(&mut g, 0x320);
         let mut ctx = Ctx::new(&mut g, SP);
         present(&mut ctx, 0);
-        assert_eq!(g.rects, [[96, 96, 640 - 96, 544 - 96]]);
+        assert_eq!(g.dd.rects, [[96, 96, 640 - 96, 544 - 96]]);
     }
 
     #[test]
     fn present_shakes_and_ages_the_amount() {
         let mut g = Guest::new(|_, _| 0);
-        let p = g.object(0x600000);
-        let b = g.object(0x600100);
+        let p = 0x600000;
+        let b = 0x600100;
         PRIMARY_SURFACE.set(&mut g, p);
         BACK_SURFACE.set(&mut g, b);
         VIEW_W.set(&mut g, 20);
@@ -698,14 +848,14 @@ mod tests {
         TICK_COUNTER.set(&mut ctx, 5);
         present(&mut ctx, 0);
         assert_eq!((SHAKE_INDEX.get(&ctx), SHAKE_AMOUNT.get(&ctx)), (2, 4));
-        assert_eq!(g.rects, [[0, 3, 640, 544], [0, 2, 640, 544]]);
+        assert_eq!(g.dd.rects, [[0, 3, 640, 544], [0, 2, 640, 544]]);
     }
 
     #[test]
     fn present_retries_while_drawing_and_restores_when_lost() {
         let mut blits = 0;
-        let mut g = Guest::new(move |slot, _| match slot {
-            SLOT_BLT_FAST => {
+        let mut g = Guest::new(move |name, _| match name {
+            "BltFast" => {
                 blits += 1;
                 match blits {
                     1 => DDERR_WASSTILLDRAWING,
@@ -716,34 +866,34 @@ mod tests {
             }
             _ => 0,
         });
-        let p = g.object(0x600000);
-        let b = g.object(0x600100);
+        let p = 0x600000;
+        let b = 0x600100;
         PRIMARY_SURFACE.set(&mut g, p);
         BACK_SURFACE.set(&mut g, b);
         let mut ctx = Ctx::new(&mut g, SP);
         // Busy once, then lost: the restore succeeds and the blit is not retried.
         present(&mut ctx, 0);
-        assert_eq!(g.slots, [SLOT_BLT_FAST, SLOT_BLT_FAST, SLOT_RESTORE]);
+        assert_eq!(g.dd.calls, ["BltFast", "BltFast", "Restore"]);
         // Any other error is dropped.
-        g.slots.clear();
+        g.dd.calls.clear();
         let mut ctx = Ctx::new(&mut g, SP);
         present(&mut ctx, 0);
-        assert_eq!(g.slots, [SLOT_BLT_FAST]);
+        assert_eq!(g.dd.calls, ["BltFast"]);
     }
 
     #[test]
     fn present_gives_up_when_restore_fails() {
-        let mut g = Guest::new(|slot, _| match slot {
-            SLOT_BLT_FAST => DDERR_SURFACELOST,
+        let mut g = Guest::new(|name, _| match name {
+            "BltFast" => DDERR_SURFACELOST,
             _ => 1,
         });
-        let p = g.object(0x600000);
-        let b = g.object(0x600100);
+        let p = 0x600000;
+        let b = 0x600100;
         PRIMARY_SURFACE.set(&mut g, p);
         BACK_SURFACE.set(&mut g, b);
         let mut ctx = Ctx::new(&mut g, SP);
         present(&mut ctx, 1);
         // The second blit follows the first even though the first failed.
-        assert_eq!(g.slots, [SLOT_BLT_FAST, SLOT_RESTORE, SLOT_BLT_FAST, SLOT_RESTORE]);
+        assert_eq!(g.dd.calls, ["BltFast", "Restore", "BltFast", "Restore"]);
     }
 }

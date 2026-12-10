@@ -13,7 +13,7 @@ use crate::layout::sound::MAIN_WINDOW;
 use crate::layout::sprites::DEFAULT_TABLE_DIRTY;
 use crate::layout::trade::CLICK_FLAG;
 use crate::layout::video::*;
-use crate::port::{Ctx, Mem, Regs, port};
+use crate::port::{Ctx, Mem, port};
 
 #[cfg(test)]
 mod tests;
@@ -147,8 +147,6 @@ pub fn rect_size(ctx: &mut Ctx, w_out: u32, h_out: u32) {
     ctx.wr16(h_out, h);
 }
 
-/// The unported routine `0x43ee21` that the activation key (TAB with ALT) calls.
-const PALETTE_CALL: u32 = 0x43ee21;
 /// Guest `0x418188`: runs the game's start-up ([`crate::startup::init_game`]) for window `hwnd`
 /// and sets [`ACTIVE_FLAG`] to 1 when it answers non-zero in the low byte.
 #[port(0x418188, abi = "eax=hwnd:u32", check = 0x3f97_dd32, clobbers = "eax, eflags")]
@@ -229,7 +227,8 @@ fn key_up(ctx: &mut Ctx, key: u32) {
 
 /// Guest `0x4181a1`: the window procedure. Destroy posts the quit message; paint begins and ends
 /// the paint; activation stores its flag in [`ACTIVE_FLAG`] and marks the default table dirty; TAB
-/// (key 9, system key up) calls the unported `0x43ee21`; the keys of the game screen are handled
+/// (key 9, system key up: the player leaves with ALT+TAB) shows the system's surface and clears
+/// [`ACTIVE_FLAG`]; the keys of the game screen are handled
 /// by [`key_down`] and [`key_up`]; the mouse messages set the scroll position, the click and
 /// button flags; every other message goes to `DefWindowProc` and its result is returned.
 #[port(
@@ -258,8 +257,8 @@ pub fn wnd_proc(ctx: &mut Ctx, hwnd: u32, msg: u32, wparam: u32, lparam: u32) ->
             0x101 => key_up(ctx, wparam),
             0x105 => {
                 if wparam == 9 {
-                    let ecx = ctx.call(PALETTE_CALL, Regs { ecx: lparam & !0xff00, ..Regs::default() }, &[]).ecx;
-                    ACTIVE_FLAG.set(ctx, (ecx >> 8) as u8);
+                    crate::video::flip_to_gdi(ctx);
+                    ACTIVE_FLAG.set(ctx, 0);
                 }
             }
             0x200 => {

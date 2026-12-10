@@ -162,9 +162,15 @@ pub fn text_width(ctx: &mut Ctx, s: u32, font: u8) -> u32 {
             let base = FONT_SPRITES.get(set.wrapping_sub(1) as usize).copied().unwrap_or(FONT_SPRITES[0]);
             let sprite = if c == 0x20 { base + SPACE_SPRITE } else { base.wrapping_add(c.wrapping_sub(0x20) as u16) };
             sprites::size(ctx, sprite, w_out, h_out);
-            let h = ctx.rd32(h_out);
-            ctx.wr16(esp + 4, h as u16);
-            width = width.wrapping_add(ctx.rd32(w_out));
+            let h = ctx.rd16(h_out);
+            ctx.wr16(esp + 4, h);
+            // The unset upper word holds what an earlier callee left there, often one of another
+            // port, which does not write it. The drawing callers use only the lower word of the
+            // total, so it is read as an import reads: a difftest does not ask where it came
+            // from, but still sees what comes of it.
+            let unset = ctx.host_bytes(w_out + 2, 2);
+            let w = ctx.rd16(w_out) as u32 | (u16::from_le_bytes([unset[0], unset[1]]) as u32) << 16;
+            width = width.wrapping_add(w);
             i = i.wrapping_add(1);
         }
     })

@@ -1,332 +1,275 @@
-//! DirectDraw and DirectSound COM objects, implemented on the host.
+//! The guest's side of the DirectX COM objects. DirectDraw is [`rl_host::ddraw`], which ported code
+//! calls directly; DirectSound is still here.
 //!
 //! A COM object in the guest is a pointer to a pointer to a vtable. Each vtable
 //! slot points at a `ret N` stub; the code hook in [`crate::machine`] routes the
 //! call here by stub address.
 
 use crate::machine::*;
+use rl_host::com::{Interface, Table};
+pub use rl_host::ddraw;
+use rl_host::ddraw::{DirectDraw, NewSurface, Rect};
 use std::collections::HashMap;
+
+#[derive(Default)]
+pub struct Com {
+    /// Vtables, method stubs and reference counts.
+    pub table: Table,
+    pub ddraw: ddraw::Objects,
+    /// The DirectSound and DirectPlay objects.
+    pub objs: HashMap<u32, Obj>,
+    pub dplay: Option<crate::dplay::Dp>,
+}
 
 impl Com {
     /// The interface and method name of the stub at `addr`.
     pub fn method(&self, addr: u32) -> Option<(&'static str, &'static str)> {
-        self.methods.get(&addr).copied()
+        self.table.method(addr)
     }
 }
 
-#[derive(Default)]
-pub struct Com {
-    pub next_stub: u32,
-    methods: HashMap<u32, (&'static str, &'static str)>,
-    vtables: HashMap<&'static str, u32>,
-    pub objs: HashMap<u32, Obj>,
-    pub refs: HashMap<u32, u32>,
-    pub display: (u32, u32),
-    pub primary: Option<u32>,
-    pub frames_presented: u64,
-    pub dplay: Option<crate::dplay::Dp>,
-}
-
-#[allow(clippy::large_enum_variant)] // few objects exist, and palettes are written in place
 pub enum Obj {
-    DDraw,
-    Surface(Surface),
-    Palette([u8; 1024]),
     DSound,
     DsBuffer { mem: u32, size: u32, primary: bool },
     DPlay,
 }
 
-pub struct Surface {
-    pub w: u32,
-    pub h: u32,
-    pub mem: u32,
-    pub palette: Option<u32>,
-    pub back: Option<u32>,
-    pub key: Option<u32>,
-}
+static DPLAY: Interface = Interface {
+    name: "IDirectPlay",
+    methods: &[
+        ("QueryInterface", 3),
+        ("AddRef", 1),
+        ("Release", 1),
+        ("AddPlayerToGroup", 3),
+        ("Close", 1),
+        ("CreateGroup", 6),
+        ("CreatePlayer", 7),
+        ("DeletePlayerFromGroup", 3),
+        ("DestroyGroup", 2),
+        ("DestroyPlayer", 2),
+        ("EnumGroupPlayers", 6),
+        ("EnumGroups", 5),
+        ("EnumPlayers", 5),
+        ("EnumSessions", 6),
+        ("GetCaps", 3),
+        ("GetGroupData", 5),
+        ("GetGroupName", 4),
+        ("GetMessageCount", 3),
+        ("GetPlayerAddress", 4),
+        ("GetPlayerCaps", 4),
+        ("GetPlayerData", 5),
+        ("GetPlayerName", 4),
+        ("GetSessionDesc", 3),
+        ("Initialize", 2),
+        ("Open", 3),
+        ("Receive", 6),
+        ("Send", 6),
+        ("SetGroupData", 5),
+        ("SetGroupName", 4),
+        ("SetPlayerData", 5),
+        ("SetPlayerName", 4),
+        ("SetSessionDesc", 3),
+        // IDirectPlay3
+        ("AddGroupToGroup", 3),
+        ("CreateGroupInGroup", 7),
+        ("DeleteGroupFromGroup", 3),
+        ("EnumConnections", 5),
+        ("EnumGroupsInGroup", 6),
+        ("GetGroupConnectionSettings", 5),
+        ("InitializeConnection", 3),
+        ("SecureOpen", 4),
+        ("SendChatMessage", 5),
+        ("SetGroupConnectionSettings", 4),
+        ("StartSession", 4),
+        ("GetGroupFlags", 3),
+        ("GetGroupParent", 3),
+        ("GetPlayerAccount", 5),
+        ("GetPlayerFlags", 3),
+    ],
+};
 
-type Method = (&'static str, u32);
+static DSOUND: Interface = Interface {
+    name: "IDirectSound",
+    methods: &[
+        ("QueryInterface", 3),
+        ("AddRef", 1),
+        ("Release", 1),
+        ("CreateSoundBuffer", 4),
+        ("GetCaps", 2),
+        ("DuplicateSoundBuffer", 3),
+        ("SetCooperativeLevel", 3),
+        ("Compact", 1),
+        ("GetSpeakerConfig", 2),
+        ("SetSpeakerConfig", 2),
+        ("Initialize", 2),
+    ],
+};
 
-const DDRAW: &[Method] = &[
-    ("QueryInterface", 3),
-    ("AddRef", 1),
-    ("Release", 1),
-    ("Compact", 1),
-    ("CreateClipper", 4),
-    ("CreatePalette", 5),
-    ("CreateSurface", 4),
-    ("DuplicateSurface", 3),
-    ("EnumDisplayModes", 5),
-    ("EnumSurfaces", 5),
-    ("FlipToGDISurface", 1),
-    ("GetCaps", 3),
-    ("GetDisplayMode", 2),
-    ("GetFourCCCodes", 3),
-    ("GetGDISurface", 2),
-    ("GetMonitorFrequency", 2),
-    ("GetScanLine", 2),
-    ("GetVerticalBlankStatus", 2),
-    ("Initialize", 2),
-    ("RestoreDisplayMode", 1),
-    ("SetCooperativeLevel", 3),
-    ("SetDisplayMode", 4),
-    ("WaitForVerticalBlank", 3),
-];
+static DSBUFFER: Interface = Interface {
+    name: "IDirectSoundBuffer",
+    methods: &[
+        ("QueryInterface", 3),
+        ("AddRef", 1),
+        ("Release", 1),
+        ("GetCaps", 2),
+        ("GetCurrentPosition", 3),
+        ("GetFormat", 4),
+        ("GetVolume", 2),
+        ("GetPan", 2),
+        ("GetFrequency", 2),
+        ("GetStatus", 2),
+        ("Initialize", 3),
+        ("Lock", 8),
+        ("Play", 4),
+        ("SetCurrentPosition", 2),
+        ("SetFormat", 2),
+        ("SetVolume", 2),
+        ("SetPan", 2),
+        ("SetFrequency", 2),
+        ("Stop", 1),
+        ("Unlock", 5),
+        ("Restore", 1),
+    ],
+};
 
-const SURFACE: &[Method] = &[
-    ("QueryInterface", 3),
-    ("AddRef", 1),
-    ("Release", 1),
-    ("AddAttachedSurface", 2),
-    ("AddOverlayDirtyRect", 2),
-    ("Blt", 6),
-    ("BltBatch", 4),
-    ("BltFast", 6),
-    ("DeleteAttachedSurface", 3),
-    ("EnumAttachedSurfaces", 3),
-    ("EnumOverlayZOrders", 4),
-    ("Flip", 3),
-    ("GetAttachedSurface", 3),
-    ("GetBltStatus", 2),
-    ("GetCaps", 2),
-    ("GetClipper", 2),
-    ("GetColorKey", 3),
-    ("GetDC", 2),
-    ("GetFlipStatus", 2),
-    ("GetOverlayPosition", 3),
-    ("GetPalette", 2),
-    ("GetPixelFormat", 2),
-    ("GetSurfaceDesc", 2),
-    ("Initialize", 3),
-    ("IsLost", 1),
-    ("Lock", 5),
-    ("ReleaseDC", 2),
-    ("Restore", 1),
-    ("SetClipper", 2),
-    ("SetColorKey", 3),
-    ("SetOverlayPosition", 3),
-    ("SetPalette", 2),
-    ("Unlock", 2),
-    ("UpdateOverlay", 6),
-    ("UpdateOverlayDisplay", 2),
-    ("UpdateOverlayZOrder", 3),
-    ("GetDDInterface", 2),
-    ("PageLock", 2),
-    ("PageUnlock", 2),
-];
-
-const PALETTE: &[Method] = &[
-    ("QueryInterface", 3),
-    ("AddRef", 1),
-    ("Release", 1),
-    ("GetCaps", 2),
-    ("GetEntries", 5),
-    ("Initialize", 4),
-    ("SetEntries", 5),
-];
-
-const DPLAY: &[Method] = &[
-    ("QueryInterface", 3),
-    ("AddRef", 1),
-    ("Release", 1),
-    ("AddPlayerToGroup", 3),
-    ("Close", 1),
-    ("CreateGroup", 6),
-    ("CreatePlayer", 7),
-    ("DeletePlayerFromGroup", 3),
-    ("DestroyGroup", 2),
-    ("DestroyPlayer", 2),
-    ("EnumGroupPlayers", 6),
-    ("EnumGroups", 5),
-    ("EnumPlayers", 5),
-    ("EnumSessions", 6),
-    ("GetCaps", 3),
-    ("GetGroupData", 5),
-    ("GetGroupName", 4),
-    ("GetMessageCount", 3),
-    ("GetPlayerAddress", 4),
-    ("GetPlayerCaps", 4),
-    ("GetPlayerData", 5),
-    ("GetPlayerName", 4),
-    ("GetSessionDesc", 3),
-    ("Initialize", 2),
-    ("Open", 3),
-    ("Receive", 6),
-    ("Send", 6),
-    ("SetGroupData", 5),
-    ("SetGroupName", 4),
-    ("SetPlayerData", 5),
-    ("SetPlayerName", 4),
-    ("SetSessionDesc", 3),
-    // IDirectPlay3
-    ("AddGroupToGroup", 3),
-    ("CreateGroupInGroup", 7),
-    ("DeleteGroupFromGroup", 3),
-    ("EnumConnections", 5),
-    ("EnumGroupsInGroup", 6),
-    ("GetGroupConnectionSettings", 5),
-    ("InitializeConnection", 3),
-    ("SecureOpen", 4),
-    ("SendChatMessage", 5),
-    ("SetGroupConnectionSettings", 4),
-    ("StartSession", 4),
-    ("GetGroupFlags", 3),
-    ("GetGroupParent", 3),
-    ("GetPlayerAccount", 5),
-    ("GetPlayerFlags", 3),
-];
-
-const DSOUND: &[Method] = &[
-    ("QueryInterface", 3),
-    ("AddRef", 1),
-    ("Release", 1),
-    ("CreateSoundBuffer", 4),
-    ("GetCaps", 2),
-    ("DuplicateSoundBuffer", 3),
-    ("SetCooperativeLevel", 3),
-    ("Compact", 1),
-    ("GetSpeakerConfig", 2),
-    ("SetSpeakerConfig", 2),
-    ("Initialize", 2),
-];
-
-const DSBUFFER: &[Method] = &[
-    ("QueryInterface", 3),
-    ("AddRef", 1),
-    ("Release", 1),
-    ("GetCaps", 2),
-    ("GetCurrentPosition", 3),
-    ("GetFormat", 4),
-    ("GetVolume", 2),
-    ("GetPan", 2),
-    ("GetFrequency", 2),
-    ("GetStatus", 2),
-    ("Initialize", 3),
-    ("Lock", 8),
-    ("Play", 4),
-    ("SetCurrentPosition", 2),
-    ("SetFormat", 2),
-    ("SetVolume", 2),
-    ("SetPan", 2),
-    ("SetFrequency", 2),
-    ("Stop", 1),
-    ("Unlock", 5),
-    ("Restore", 1),
-];
-
-fn vtable(uc: &mut Uc, iface: &'static str, list: &'static [Method]) -> u32 {
-    if let Some(&v) = uc.get_data().com.vtables.get(iface) {
-        return v;
-    }
-    let vt = uc.get_data_mut().alloc(list.len() as u32 * 4);
-    for (i, (name, nargs)) in list.iter().enumerate() {
-        let stub = uc.get_data().com.next_stub;
-        uc.get_data_mut().com.next_stub += 16;
-        let bytes = nargs * 4;
-        wr_bytes(uc, stub, &[0xc2, bytes as u8, (bytes >> 8) as u8]);
-        uc.get_data_mut().com.methods.insert(stub, (iface, name));
-        wr32(uc, vt + i as u32 * 4, stub);
-    }
-    uc.get_data_mut().com.vtables.insert(iface, vt);
-    vt
-}
-
-fn new_object(uc: &mut Uc, iface: &'static str, list: &'static [Method], obj: Obj) -> u32 {
-    let vt = vtable(uc, iface, list);
-    let p = uc.get_data_mut().alloc(16);
-    wr32(uc, p, vt);
-    uc.get_data_mut().com.objs.insert(p, obj);
-    uc.get_data_mut().com.refs.insert(p, 1);
+fn new_object(uc: &mut Uc, iface: &'static Interface, obj: Obj) -> u32 {
+    let st = uc.get_data_mut();
+    let mut mem = GuestRam { ram: &mut st.ram, capture: &mut st.capture };
+    let p = st.com.table.new_object(&mut mem, &mut st.heap, iface);
+    st.com.objs.insert(p, obj);
     p
 }
 
+/// `DirectDrawCreate(guid, &object, NULL)`.
 pub fn direct_draw_create(uc: &mut Uc, out: u32) -> u32 {
-    let o = new_object(uc, "IDirectDraw", DDRAW, Obj::DDraw);
+    let (mut dd, heap) = uc.get_data_mut().ddraw();
+    let (r, o) = dd.create(heap);
     wr32(uc, out, o);
-    0
+    r
 }
 
 pub fn new_dplay_object(uc: &mut Uc) -> u32 {
-    new_object(uc, "IDirectPlay", DPLAY, Obj::DPlay)
+    new_object(uc, &DPLAY, Obj::DPlay)
 }
 
 pub fn direct_sound_create(uc: &mut Uc, out: u32) -> u32 {
-    let o = new_object(uc, "IDirectSound", DSOUND, Obj::DSound);
+    let o = new_object(uc, &DSOUND, Obj::DSound);
     wr32(uc, out, o);
     0
 }
 
-fn new_surface(uc: &mut Uc, w: u32, h: u32) -> u32 {
-    let mem = uc.get_data_mut().alloc(w * h);
-    new_object(
-        uc,
-        "IDirectDrawSurface",
-        SURFACE,
-        Obj::Surface(Surface { w, h, mem, palette: None, back: None, key: None }),
-    )
-}
-
 const DDERR_UNSUPPORTED: u32 = 0x8876_020c;
+/// `DDBLT_COLORFILL` and `DDBLT_KEYSRC`.
+const DDBLT_COLORFILL: u32 = 0x400;
+const DDBLT_KEYSRC: u32 = 0x8000;
 
-/// (x, y, w, h) clipped to a surface; `rect` points at a RECT or is NULL.
-fn rect_of(uc: &Uc, rect: u32, w: u32, h: u32) -> (u32, u32, u32, u32) {
-    if rect == 0 {
-        return (0, 0, w, h);
-    }
-    let (l, t, r, b) =
-        (rd32(uc, rect) as i32, rd32(uc, rect + 4) as i32, rd32(uc, rect + 8) as i32, rd32(uc, rect + 12) as i32);
-    let (l, t) = (l.clamp(0, w as i32) as u32, t.clamp(0, h as i32) as u32);
-    let (r, b) = (r.clamp(l as i32, w as i32) as u32, b.clamp(t as i32, h as i32) as u32);
-    (l, t, r - l, b - t)
+/// The RECT at `p`, or `None` for NULL.
+fn rect_at(uc: &Uc, p: u32) -> Option<Rect> {
+    (p != 0).then(|| [0, 4, 8, 12].map(|o| rd32(uc, p + o) as i32))
 }
 
-fn surf_info(uc: &Uc, obj: u32) -> Option<(u32, u32, u32, Option<u32>)> {
-    match uc.get_data().com.objs.get(&obj)? {
-        Obj::Surface(s) => Some((s.w, s.h, s.mem, s.key)),
-        _ => None,
+/// A DirectDraw method called from guest code: reads what its arguments point at, calls the host
+/// service ported code uses ([`rl_host::ddraw`]), and writes what it answers.
+fn call_ddraw(uc: &mut Uc, iface: &str, name: &str, a: &[u32; 14]) -> Option<u32> {
+    let this = a[0];
+    macro_rules! dd {
+        () => {
+            uc.get_data_mut().ddraw().0
+        };
     }
-}
-
-fn blit(uc: &mut Uc, dst: u32, dpos: (u32, u32), src: u32, srect: (u32, u32, u32, u32), key: Option<u32>) {
-    let (Some((dw, dh, dmem, _)), Some((sw, _sh, smem, _))) = (surf_info(uc, dst), surf_info(uc, src)) else { return };
-    let (sx, sy, w, h) = srect;
-    let w = w.min(dw.saturating_sub(dpos.0));
-    let h = h.min(dh.saturating_sub(dpos.1));
-    for row in 0..h {
-        let line = rd_bytes(uc, smem + (sy + row) * sw + sx, w as usize);
-        let da = dmem + (dpos.1 + row) * dw + dpos.0;
-        match key {
-            None => wr_bytes(uc, da, &line),
-            Some(k) => {
-                let mut cur = rd_bytes(uc, da, w as usize);
-                for (d, s) in cur.iter_mut().zip(&line) {
-                    if *s as u32 != k {
-                        *d = *s;
-                    }
-                }
-                wr_bytes(uc, da, &cur);
+    Some(match (iface, name) {
+        ("IDirectDraw", "SetCooperativeLevel") => dd!().set_cooperative_level(this, a[1], a[2]),
+        ("IDirectDraw", "SetDisplayMode") => dd!().set_display_mode(this, a[1], a[2], a[3]),
+        ("IDirectDraw", "FlipToGDISurface") => dd!().flip_to_gdi_surface(this),
+        ("IDirectDraw", "RestoreDisplayMode" | "WaitForVerticalBlank" | "GetCaps") => 0,
+        ("IDirectDraw", "GetDisplayMode") => {
+            let (r, (w, h)) = dd!().get_display_mode(this);
+            wr32(uc, a[1] + 4, 0x2 | 0x4 | 0x1000 | 0x8000); // HEIGHT|WIDTH|PIXELFORMAT|REFRESH-ish
+            wr32(uc, a[1] + 8, h);
+            wr32(uc, a[1] + 12, w);
+            wr32(uc, a[1] + 16, w);
+            wr32(uc, a[1] + 72, 32);
+            wr32(uc, a[1] + 76, 0x20);
+            wr32(uc, a[1] + 84, 8);
+            r
+        }
+        ("IDirectDraw", "CreatePalette") => {
+            let mut e = [0u8; 1024];
+            if a[2] != 0 {
+                e.copy_from_slice(&rd_bytes(uc, a[2], 1024));
+            }
+            let (mut dd, heap) = uc.get_data_mut().ddraw();
+            let (r, p) = dd.create_palette(heap, this, a[1], &e);
+            wr32(uc, a[3], p);
+            r
+        }
+        ("IDirectDraw", "CreateSurface") => {
+            let [flags, height, width, caps] = [4, 8, 12, 104].map(|o| rd32(uc, a[1] + o));
+            let (mut dd, heap) = uc.get_data_mut().ddraw();
+            let (r, s) = dd.create_surface(heap, this, &NewSurface { flags, height, width, caps });
+            wr32(uc, a[2], s);
+            r
+        }
+        ("IDirectDrawSurface", "GetAttachedSurface") => {
+            let (r, back) = dd!().attached_surface(this);
+            if let Some(b) = back {
+                wr32(uc, a[2], b);
+            }
+            r
+        }
+        ("IDirectDrawSurface", "Lock" | "GetSurfaceDesc") => {
+            let lock = name == "Lock";
+            let (r, desc) = if lock { dd!().lock(this, a[3]) } else { dd!().surface_desc(this) };
+            let at = if lock { a[2] } else { a[1] };
+            for (o, v) in desc.iter().flat_map(|d| d.fields()) {
+                wr32(uc, at + o, v);
+            }
+            r
+        }
+        ("IDirectDrawSurface", "Unlock") => dd!().unlock(this, a[1]),
+        ("IDirectDrawSurface", "SetPalette") => dd!().set_palette(this, a[1]),
+        ("IDirectDrawSurface", "SetColorKey") => {
+            // DDCOLORKEY: low, high; the game only uses single-colour keys.
+            let key = (a[2] != 0).then(|| rd32(uc, a[2]));
+            dd!().set_color_key(this, key)
+        }
+        ("IDirectDrawSurface", "IsLost") => dd!().is_lost(this),
+        ("IDirectDrawSurface", "Restore") => dd!().restore(this),
+        ("IDirectDrawSurface", "Blt") => {
+            let to = rect_at(uc, a[1]);
+            if a[4] & DDBLT_COLORFILL != 0 {
+                let colour = rd32(uc, a[5] + 80) as u8;
+                dd!().fill(this, to, colour)
+            } else {
+                let from = rect_at(uc, a[3]);
+                dd!().blt(this, to, a[2], from, a[4] & DDBLT_KEYSRC != 0)
             }
         }
-    }
+        ("IDirectDrawSurface", "BltFast") => {
+            let rect = rect_at(uc, a[4]);
+            dd!().blt_fast(this, a[1], a[2], a[3], rect, a[5])
+        }
+        ("IDirectDrawSurface", "Flip") => dd!().flip(this),
+        ("IDirectDrawSurface", "GetDC" | "ReleaseDC") => DDERR_UNSUPPORTED,
+        ("IDirectDrawPalette", "SetEntries") => {
+            let data = rd_bytes(uc, a[4], a[3] as usize * 4);
+            dd!().set_entries(this, a[2], &data)
+        }
+        ("IDirectDrawPalette", "GetEntries") => 0,
+        _ => return None,
+    })
 }
 
 pub fn call_method(uc: &mut Uc, addr: u32, a: &[u32; 14]) -> Option<u32> {
-    let (iface, name) = *uc.get_data().com.methods.get(&addr)?;
+    let (iface, name) = uc.get_data().com.method(addr)?;
     if uc.get_data().log_calls {
         eprintln!("[com] {iface}::{name}({:#x}, {:#x}, {:#x}, {:#x}, {:#x})", a[0], a[1], a[2], a[3], a[4]);
     }
     let this = a[0];
     Some(match (iface, name) {
-        (_, "AddRef") => {
-            let r = uc.get_data_mut().com.refs.entry(this).or_insert(0);
-            *r += 1;
-            *r
-        }
+        (_, "AddRef") => uc.get_data_mut().com.table.add_ref(this),
         (_, "Release") => {
-            let r = uc.get_data_mut().com.refs.entry(this).or_insert(1);
-            *r = r.saturating_sub(1);
-            let n = *r;
+            let n = uc.get_data_mut().com.table.release(this);
             if n == 0 {
                 // Stop and forget sound buffers so they don't keep playing or mixing.
                 uc.get_data().mixer.lock().unwrap().voices.remove(&this);
@@ -350,140 +293,6 @@ pub fn call_method(uc: &mut Uc, addr: u32, a: &[u32; 14]) -> Option<u32> {
             0
         }
         (_, "QueryInterface") => 0x8000_4002,
-        ("IDirectDraw", "SetCooperativeLevel") => 0,
-        ("IDirectDraw", "SetDisplayMode") => {
-            uc.get_data_mut().com.display = (a[1], a[2]);
-            0
-        }
-        ("IDirectDraw", "RestoreDisplayMode") | ("IDirectDraw", "FlipToGDISurface") => 0,
-        ("IDirectDraw", "WaitForVerticalBlank") => 0,
-        ("IDirectDraw", "GetCaps") => 0,
-        ("IDirectDraw", "GetDisplayMode") => {
-            let (w, h) = uc.get_data().com.display;
-            wr32(uc, a[1] + 4, 0x2 | 0x4 | 0x1000 | 0x8000); // HEIGHT|WIDTH|PIXELFORMAT|REFRESH-ish
-            wr32(uc, a[1] + 8, h);
-            wr32(uc, a[1] + 12, w);
-            wr32(uc, a[1] + 16, w);
-            wr32(uc, a[1] + 72, 32);
-            wr32(uc, a[1] + 76, 0x20);
-            wr32(uc, a[1] + 84, 8);
-            0
-        }
-        ("IDirectDraw", "CreatePalette") => {
-            let mut e = [0u8; 1024];
-            if a[2] != 0 {
-                e.copy_from_slice(&rd_bytes(uc, a[2], 1024));
-            }
-            let p = new_object(uc, "IDirectDrawPalette", PALETTE, Obj::Palette(e));
-            wr32(uc, a[3], p);
-            0
-        }
-        ("IDirectDraw", "CreateSurface") => {
-            let desc = a[1];
-            let (flags, h, w, caps) =
-                (rd32(uc, desc + 4), rd32(uc, desc + 8), rd32(uc, desc + 12), rd32(uc, desc + 104));
-            let (w, h) = if caps & 0x200 != 0 { uc.get_data().com.display } else { (w, h) };
-            let s = new_surface(uc, w, h);
-            if caps & 0x200 != 0 {
-                uc.get_data_mut().com.primary = Some(s);
-                if flags & 0x20 != 0 {
-                    let back = new_surface(uc, w, h);
-                    if let Some(Obj::Surface(p)) = uc.get_data_mut().com.objs.get_mut(&s) {
-                        p.back = Some(back);
-                    }
-                }
-            }
-            if std::env::var_os("RL_LOG_SURF").is_some()
-                && let Some(Obj::Surface(sf)) = uc.get_data().com.objs.get(&s)
-            {
-                eprintln!("[surf] {w}x{h} caps={caps:#x} mem={:#x}", sf.mem);
-            }
-            wr32(uc, a[2], s);
-            0
-        }
-        ("IDirectDrawSurface", "GetAttachedSurface") => match uc.get_data().com.objs.get(&this) {
-            Some(Obj::Surface(Surface { back: Some(b), .. })) => {
-                wr32(uc, a[2], *b);
-                0
-            }
-            _ => 0x8876_0000 + 0x16a,
-        },
-        ("IDirectDrawSurface", "Lock") | ("IDirectDrawSurface", "GetSurfaceDesc") => {
-            let Some((w, h, mem, _)) = surf_info(uc, this) else { return Some(0x8876_0000 + 0x91) };
-            let desc = if name == "Lock" { a[2] } else { a[1] };
-            wr32(uc, desc + 4, 0x1000f | 0x8); // CAPS|HEIGHT|WIDTH|PITCH|PIXELFORMAT, LPSURFACE below
-            wr32(uc, desc + 8, h);
-            wr32(uc, desc + 12, w);
-            wr32(uc, desc + 16, w);
-            wr32(uc, desc + 36, mem);
-            // DDPIXELFORMAT: 8-bit palettized.
-            wr32(uc, desc + 72, 32);
-            wr32(uc, desc + 76, 0x20);
-            wr32(uc, desc + 84, 8);
-            0
-        }
-        ("IDirectDrawSurface", "Unlock") => 0,
-        ("IDirectDrawSurface", "SetPalette") => {
-            if let Some(Obj::Surface(s)) = uc.get_data_mut().com.objs.get_mut(&this) {
-                s.palette = Some(a[1]);
-            }
-            0
-        }
-        ("IDirectDrawSurface", "SetColorKey") => {
-            // DDCOLORKEY: low, high; the game only uses single-colour keys.
-            let k = if a[2] != 0 { Some(rd32(uc, a[2])) } else { None };
-            if let Some(Obj::Surface(s)) = uc.get_data_mut().com.objs.get_mut(&this) {
-                s.key = k;
-            }
-            0
-        }
-        ("IDirectDrawSurface", "IsLost") | ("IDirectDrawSurface", "Restore") => 0,
-        ("IDirectDrawSurface", "Blt") => {
-            let (flags, fx) = (a[4], a[5]);
-            let Some((dw, dh, dmem, _)) = surf_info(uc, this) else { return Some(0x8876_0000 + 0x91) };
-            let drect = rect_of(uc, a[1], dw, dh);
-            if flags & 0x400 != 0 {
-                // DDBLT_COLORFILL
-                let color = rd32(uc, fx + 80) as u8;
-                for row in 0..drect.3 {
-                    wr_bytes(uc, dmem + (drect.1 + row) * dw + drect.0, &vec![color; drect.2 as usize]);
-                }
-            } else if a[2] != 0 {
-                let Some((sw, sh, _, skey)) = surf_info(uc, a[2]) else { return Some(0x8876_0000 + 0x91) };
-                let srect = rect_of(uc, a[3], sw, sh);
-                let key = if flags & 0x8000 != 0 { skey } else { None };
-                blit(uc, this, (drect.0, drect.1), a[2], srect, key);
-            }
-            note_present(uc, this);
-            0
-        }
-        ("IDirectDrawSurface", "BltFast") => {
-            let Some((sw, sh, _, skey)) = surf_info(uc, a[3]) else { return Some(0x8876_0000 + 0x91) };
-            let srect = rect_of(uc, a[4], sw, sh);
-            let key = if a[5] & 1 != 0 { skey } else { None };
-            blit(uc, this, (a[1], a[2]), a[3], srect, key);
-            note_present(uc, this);
-            0
-        }
-        ("IDirectDrawSurface", "Flip") => {
-            if let Some(Obj::Surface(Surface { back: Some(b), w, h, .. })) = uc.get_data().com.objs.get(&this) {
-                let (b, w, h) = (*b, *w, *h);
-                blit(uc, this, (0, 0), b, (0, 0, w, h), None);
-            }
-            note_present(uc, this);
-            0
-        }
-        ("IDirectDrawSurface", "GetDC") | ("IDirectDrawSurface", "ReleaseDC") => DDERR_UNSUPPORTED,
-        ("IDirectDrawPalette", "SetEntries") => {
-            let (start, count, src) = (a[2] as usize, a[3] as usize, a[4]);
-            let data = rd_bytes(uc, src, count * 4);
-            if let Some(Obj::Palette(e)) = uc.get_data_mut().com.objs.get_mut(&this) {
-                let n = count.min(256usize.saturating_sub(start));
-                e[start * 4..(start + n) * 4].copy_from_slice(&data[..n * 4]);
-            }
-            0
-        }
-        ("IDirectDrawPalette", "GetEntries") => 0,
         ("IDirectPlay", m) => return crate::dplay::call_method(uc, m, a, addr),
         ("IDirectSound", "CreateSoundBuffer") => {
             let desc = a[1];
@@ -491,7 +300,7 @@ pub fn call_method(uc: &mut Uc, addr: u32, a: &[u32; 14]) -> Option<u32> {
             let primary = flags & 1 != 0;
             let size = if primary { 0 } else { rd32(uc, desc + 8) };
             let mem = zeroed_alloc(uc, size.max(16));
-            let b = new_object(uc, "IDirectSoundBuffer", DSBUFFER, Obj::DsBuffer { mem, size, primary });
+            let b = new_object(uc, &DSBUFFER, Obj::DsBuffer { mem, size, primary });
             if !primary {
                 let mut v = crate::audio::Voice::new(size as usize);
                 // The sound loader's hook says which bank the sound being started comes from.
@@ -509,7 +318,7 @@ pub fn call_method(uc: &mut Uc, addr: u32, a: &[u32; 14]) -> Option<u32> {
             }) else {
                 return Some(0x8878_0000 + 0x32);
             };
-            let nb = new_object(uc, "IDirectSoundBuffer", DSBUFFER, Obj::DsBuffer { mem, size, primary });
+            let nb = new_object(uc, &DSBUFFER, Obj::DsBuffer { mem, size, primary });
             sync_voice(uc, a[1]);
             let src = uc.get_data().mixer.lock().unwrap().voices.get(&a[1]).cloned();
             if let Some(mut v) = src {
@@ -654,6 +463,9 @@ pub fn call_method(uc: &mut Uc, addr: u32, a: &[u32; 14]) -> Option<u32> {
         }
         ("IDirectSoundBuffer", _) => 0,
         _ => {
+            if let Some(r) = call_ddraw(uc, iface, name, a) {
+                return Some(r);
+            }
             eprintln!("[com] UNIMPLEMENTED {iface}::{name}({:#x}, {:#x}, {:#x}, {:#x})", a[0], a[1], a[2], a[3]);
             0x8876_0000 + 0x0b0
         }
@@ -690,12 +502,6 @@ fn apply_format(uc: &Uc, fmt: u32, v: &mut crate::audio::Voice) {
     }
 }
 
-fn note_present(uc: &mut Uc, surface: u32) {
-    if uc.get_data().com.primary == Some(surface) {
-        uc.get_data_mut().com.frames_presented += 1;
-    }
-}
-
 /// 8-bit indexed primary surface pixels and RGB palette returned by [`snapshot_indexed`].
 pub struct IndexedSnapshot {
     pub w: u32,
@@ -706,15 +512,9 @@ pub struct IndexedSnapshot {
 
 /// The primary surface as 8-bit indexed pixels and a 256-entry RGB palette, if one exists.
 pub fn snapshot_indexed(uc: &mut Uc) -> Option<IndexedSnapshot> {
-    let p = uc.get_data().com.primary?;
-    let (w, h, mem, pal) = match uc.get_data().com.objs.get(&p)? {
-        Obj::Surface(s) => (s.w, s.h, s.mem, s.palette),
-        _ => return None,
-    };
-    let entries = match pal.and_then(|p| uc.get_data().com.objs.get(&p)) {
-        Some(Obj::Palette(e)) => *e,
-        _ => [0u8; 1024],
-    };
+    let (s, entries) = uc.get_data().com.ddraw.screen()?;
+    let (w, h, mem) = (s.w, s.h, s.mem);
+    let entries = entries.copied().unwrap_or([0u8; 1024]);
     let pixels = rd_bytes(uc, mem, (w * h) as usize);
     let mut palette = [[0u8; 3]; 256];
     let (chunks, _) = entries.as_chunks::<4>();
@@ -745,7 +545,7 @@ mod tests {
         let vt = rd32(uc, obj);
         let stub = (0..70)
             .map(|i| rd32(uc, vt + i * 4))
-            .find(|s| uc.get_data().com.methods.get(s).is_some_and(|m| m.1 == name))
+            .find(|s| uc.get_data().com.method(*s).is_some_and(|m| m.1 == name))
             .unwrap_or_else(|| panic!("no method {name}"));
         let mut a = [0u32; 14];
         a[0] = obj;
@@ -780,10 +580,7 @@ mod tests {
     }
 
     fn mem_of(uc: &Uc, s: u32) -> u32 {
-        match &uc.get_data().com.objs[&s] {
-            Obj::Surface(s) => s.mem,
-            _ => panic!("not a surface"),
-        }
+        uc.get_data().com.ddraw.surface(s).expect("a surface").mem
     }
 
     #[test]
@@ -793,10 +590,8 @@ mod tests {
         assert_ne!(a, b);
         assert_eq!(rd32(&uc, a), rd32(&uc, b), "objects of one interface share a vtable");
         let stub = rd32(&uc, rd32(&uc, a) + 3 * 4);
-        assert_eq!(uc.get_data().com.methods[&stub], ("IDirectDraw", "Compact"));
+        assert_eq!(uc.get_data().com.method(stub), Some(("IDirectDraw", "Compact")));
         assert_eq!(rd_bytes(&uc, stub, 3), [0xc2, 4, 0], "ret 4: Compact takes only `this`");
-        let blt = uc.get_data().com.methods.iter().find(|(_, m)| m.1 == "Blt").map(|(s, _)| *s);
-        assert!(blt.is_none(), "surface vtable not built yet");
         assert!(call_method(&mut uc, 0x1234, &[0; 14]).is_none(), "unknown stub address");
     }
 
@@ -820,7 +615,7 @@ mod tests {
         let d = scratch(&mut uc, 108);
         assert_eq!(call(&mut uc, dd, "GetDisplayMode", &[d]), 0);
         assert_eq!((rd32(&uc, d + 12), rd32(&uc, d + 8), rd32(&uc, d + 84)), (800, 600, 8));
-        assert_eq!(uc.get_data().com.display, (800, 600));
+        assert_eq!(uc.get_data().com.ddraw.display, (800, 600));
     }
 
     #[test]
@@ -837,7 +632,7 @@ mod tests {
         let (d, out) = (desc(&mut uc, 0x20, 0, 0, 0x200), scratch(&mut uc, 4));
         assert_eq!(call(&mut uc, dd, "CreateSurface", &[d, out, 0]), 0);
         let prim = rd32(&uc, out);
-        assert_eq!(uc.get_data().com.primary, Some(prim));
+        assert_eq!(uc.get_data().com.ddraw.primary, Some(prim));
         assert!(snapshot(&mut uc).is_some_and(|(w, h, _)| (w, h) == (4, 2)));
         let back_out = scratch(&mut uc, 4);
         assert_eq!(call(&mut uc, prim, "GetAttachedSurface", &[0, back_out]), 0);
@@ -849,7 +644,7 @@ mod tests {
         wr32(&mut uc, fx + 80, 5);
         assert_eq!(call(&mut uc, back, "Blt", &[0, 0, 0, 0x400, fx]), 0);
         assert_eq!(call(&mut uc, prim, "Flip", &[0, 0]), 0);
-        assert_eq!(uc.get_data().com.frames_presented, 1);
+        assert_eq!(uc.get_data().com.ddraw.frames_presented, 1);
         let (w, h, rgba) = snapshot(&mut uc).unwrap();
         assert_eq!((w, h, rgba.len()), (4, 2, 32));
         assert_eq!(&rgba[..4], &[10, 20, 30, 255]);
@@ -919,8 +714,8 @@ mod tests {
         let src = scratch(&mut uc, 40);
         wr_bytes(&mut uc, src, &[1; 40]);
         assert_eq!(call(&mut uc, pal, "SetEntries", &[0, 250, 10, src]), 0);
-        match &uc.get_data().com.objs[&pal] {
-            Obj::Palette(e) => assert_eq!((e[250 * 4], e[255 * 4], e[0]), (1, 1, 0)),
+        match &uc.get_data().com.ddraw.objs[&pal] {
+            ddraw::Obj::Palette(e) => assert_eq!((e[250 * 4], e[255 * 4], e[0]), (1, 1, 0)),
             _ => panic!(),
         }
         assert_eq!(call(&mut uc, s, "GetDC", &[0]), DDERR_UNSUPPORTED);
@@ -933,7 +728,7 @@ mod tests {
         let mut uc = com_uc();
         let dd = ddraw(&mut uc);
         let s = surface(&mut uc, dd, 4, 4);
-        uc.get_data_mut().com.objs.remove(&s);
+        uc.get_data_mut().com.ddraw.objs.remove(&s);
         let d = scratch(&mut uc, 108);
         assert_eq!(call(&mut uc, s, "Lock", &[0, d, 0, 0]), 0x8876_0091);
     }

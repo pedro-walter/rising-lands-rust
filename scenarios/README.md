@@ -62,3 +62,4 @@ Missions other than 1 are loaded by setting the campaign counter (`0x496fe4`) wh
 briefing shows; the game then loads that mission's map. `mp-2p-lan` (two headless peers on loopback) is
 not done: DirectPlay messages are not recorded yet.
 | `m01-p3048` | 1200 | mission 1: four units spawned, then the building rise step (`0x421387`), barter accept (`0x466533`) and stream close (`0x48c80b`) called through the debug console with small register values |
+| `menu-alt-tab` | 60 | main menu: the window procedure (`0x4181a1`) called with ALT+TAB (`WM_SYSKEYUP`, TAB), which no host input event sends; reaches `0x43ee21` |

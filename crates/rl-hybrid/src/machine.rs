@@ -153,7 +153,7 @@ pub struct State {
     pub coverage: Option<Box<crate::coverage::Coverage>>,
     /// Import stub census (`RL_STUBS`, [`crate::stubs`]).
     pub stub_census: Option<Box<crate::stubs::Census>>,
-    /// Guest memory the host allocated: the image and the heap ([`HostRam`]).
+    /// Guest memory the host allocated: the image, the heap and the stubs ([`HostRam`]).
     pub ram: Vec<HostRam>,
 }
 
@@ -197,6 +197,47 @@ impl HostRam {
         Some(unsafe {
             std::slice::from_raw_parts(self.ptr.as_ptr().add((lo - self.base) as usize), (hi - lo) as usize)
         })
+    }
+}
+
+impl HostRam {
+    /// [`HostRam::get`], writable.
+    fn get_mut(&mut self, lo: u32, hi: u32) -> Option<&mut [u8]> {
+        self.get(lo, hi)?;
+        // SAFETY: as in `get`, and `&mut self` keeps every other host reference away.
+        Some(unsafe {
+            std::slice::from_raw_parts_mut(self.ptr.as_ptr().add((lo - self.base) as usize), (hi - lo) as usize)
+        })
+    }
+}
+
+/// The [`HostRam`] blocks as guest memory, for host services that work on the guest's memory (the
+/// DirectDraw surfaces) while the rest of [`State`] is borrowed too. Only for data: a write here
+/// does not drop Unicorn's translation of code already run. What is outside the blocks (the
+/// stack) reads 0 and is not written.
+pub struct GuestRam<'a> {
+    pub ram: &'a mut [HostRam],
+    /// Told of the writes, as of an import's ([`note_host_write`]).
+    pub capture: &'a mut Option<Box<crate::capture::Capture>>,
+}
+
+impl rl_mem::Mem for GuestRam<'_> {
+    fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+        let hi = addr.wrapping_add(out.len() as u32);
+        match self.ram.iter().find_map(|r| r.get(addr, hi)) {
+            Some(b) => out.copy_from_slice(b),
+            None => out.fill(0),
+        }
+    }
+
+    fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+        let hi = addr.wrapping_add(data.len() as u32);
+        if let Some(b) = self.ram.iter_mut().find_map(|r| r.get_mut(addr, hi)) {
+            b.copy_from_slice(data);
+        }
+        if let Some(c) = self.capture.as_mut() {
+            c.host_write(addr, data);
+        }
     }
 }
 
@@ -292,12 +333,28 @@ impl State {
         };
         let dplay =
             crate::dplay::DpService { dp: &mut self.com.dplay, want_host_address: &mut self.ui.want_host_address };
+        let ddraw = rl_host::ddraw::Host {
+            objects: &mut self.com.ddraw,
+            com: &mut self.com.table,
+            mem: GuestRam { ram: &mut self.ram, capture: &mut self.capture },
+        };
         rl_host::Services {
             heap: &mut self.heap,
             win32: Box::new(win32),
+            ddraw: Box::new(ddraw),
             dplay: Box::new(dplay),
             skipped_steps: &mut self.skipped_steps,
         }
+    }
+
+    /// The DirectDraw service over this machine's state, and the guest heap its objects go on.
+    pub fn ddraw(&mut self) -> (rl_host::ddraw::Host<'_, GuestRam<'_>>, &mut rl_host::heap::Heap) {
+        let host = rl_host::ddraw::Host {
+            objects: &mut self.com.ddraw,
+            com: &mut self.com.table,
+            mem: GuestRam { ram: &mut self.ram, capture: &mut self.capture },
+        };
+        (host, &mut self.heap)
     }
 
     /// The Win32 imports over this machine's state.
@@ -552,7 +609,8 @@ impl Machine {
         let map = |uc: &mut Uc, a: u32, s: u32| {
             uc.mem_map(a as u64, s as u64, Prot::ALL).map_err(|e| format!("map {a:#x}: {e:?}"))
         };
-        // The image and the heap are host memory, which the state hash reads in place (`HostRam`).
+        // The image and the heap are host memory, which the state hash reads in place (`HostRam`);
+        // the stubs too, as a host service adds an interface's (`rl_host::com`).
         HostRam::map(&mut uc, img.base, (img.size + 0xfff) & !0xfff)?;
         for (a, d) in &img.chunks {
             wr_bytes(&mut uc, *a, d);
@@ -565,7 +623,7 @@ impl Machine {
         map(&mut uc, tail, IMAGE_END - tail)?;
         map(&mut uc, STACK_TOP - STACK_SIZE, STACK_SIZE)?;
         HostRam::map(&mut uc, HEAP_BASE, HEAP_SIZE)?;
-        map(&mut uc, STUB_BASE, STUB_SIZE)?;
+        HostRam::map(&mut uc, STUB_BASE, STUB_SIZE)?;
         wr_bytes(&mut uc, TRAMP, &[0xc3]);
 
         // One stub per import; `ret N` pops the stdcall arguments.
@@ -580,7 +638,7 @@ impl Machine {
             assert_eq!(idx as u32 * 16 + STUB_BASE + 16, next);
             next += 16;
         }
-        uc.get_data_mut().com.next_stub = next;
+        uc.get_data_mut().com.table.next_stub = next;
         // Flat GDT so guest code that saves and restores segment registers works.
         const GDT: u32 = 0x7e00_0000;
         const TEB: u32 = GDT + 0x2000;
@@ -991,9 +1049,9 @@ pub mod testing {
     }
 
     pub fn with_heap(mut uc: Uc<'static>) -> Uc<'static> {
-        uc.mem_map(HEAP_BASE as u64, 0x80_0000, Prot::ALL).unwrap();
-        uc.mem_map(STUB_BASE as u64, 0x1_0000, Prot::ALL).unwrap();
-        uc.get_data_mut().com.next_stub = STUB_BASE + 0x100;
+        HostRam::map(&mut uc, HEAP_BASE, 0x80_0000).unwrap();
+        HostRam::map(&mut uc, STUB_BASE, 0x1_0000).unwrap();
+        uc.get_data_mut().com.table.next_stub = STUB_BASE + 0x100;
         uc
     }
 }

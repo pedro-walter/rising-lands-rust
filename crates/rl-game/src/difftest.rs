@@ -20,7 +20,7 @@
 //!
 //! Ports run with the `original` rules profile. Ports they call run natively; a call into
 //! guest code cannot run here and is reported. The heap and the INI cache start empty. The
-//! [`rl_host::win32::Win32`] imports answer from the original's recorded host calls
+//! [`rl_host::win32::Win32`] imports and [`rl_host::ddraw::DirectDraw`] methods answer from the original's recorded host calls
 //! ([`Recorded`]): each call takes the next recorded call of that import, its scalar arguments
 //! must match, and its EAX is the answer (`GetCurrentDirectoryA` answers `C:\RISING`, and the
 //! recorded length must match); what an import wrote (its buffer, a count) comes from the
@@ -44,6 +44,7 @@ use bytemap::ByteMap;
 
 mod bytemap;
 use crate::rules::Rules;
+use rl_host::ddraw::{DDRAW, PALETTE, SURFACE};
 
 const MAGIC: &[u8; 4] = b"RLFX";
 const VERSION: u32 = 3;
@@ -364,8 +365,8 @@ struct Replay {
     heap: rl_host::heap::Heap,
     host: Vec<HostCall>,
     /// The original's host calls answered so far.
-    host_taken: Vec<bool>,
-    host_errors: Vec<String>,
+    host_taken: RefCell<Vec<bool>>,
+    host_errors: RefCell<Vec<String>>,
     /// The original's write set (values at return).
     last: ByteMap,
     /// No network in a difftest: DirectPlay enumerations find nothing.
@@ -386,18 +387,20 @@ impl Replay {
         if !thunk && addr < STUB_BASE {
             return None;
         }
-        let i = (0..self.host.len()).find(|&i| !self.host_taken[i])?;
+        let i = (0..self.host.len()).find(|&i| !self.host_taken.borrow()[i])?;
         let name = &self.host[i].name;
         let ok = if thunk { !name.starts_with("com@") } else { *name == format!("com@{addr:#x}") };
         ok.then_some(i)
     }
 }
 
-/// [`rl_host::win32::Win32`] answered from the original's recorded host calls.
+/// [`rl_host::win32::Win32`] and [`rl_host::ddraw::DirectDraw`] answered from the original's
+/// recorded host calls.
+#[derive(Clone, Copy)]
 pub struct Recorded<'a> {
     calls: &'a [HostCall],
-    taken: &'a mut [bool],
-    errors: &'a mut Vec<String>,
+    taken: &'a RefCell<Vec<bool>>,
+    errors: &'a RefCell<Vec<String>>,
     /// The memory the replay holds (the read set and what imports wrote), where the strings an
     /// import wrote are looked up.
     memory: &'a ByteMap,
@@ -416,23 +419,24 @@ impl Recorded<'_> {
 
     /// As [`Recorded::answer`], but the index of the recorded call (`None`: there is none left).
     fn answer_call(&mut self, name: &str, args: &[(usize, u32)]) -> Option<usize> {
-        let i = (0..self.calls.len()).find(|&i| !self.taken[i] && self.calls[i].name == name);
+        let mut errors = self.errors.borrow_mut();
+        let i = (0..self.calls.len()).find(|&i| !self.taken.borrow()[i] && self.calls[i].name == name);
         let Some(i) = i else {
-            self.errors.push(format!("{name}: the original made no (further) call"));
-            stop_if_runaway(self.errors);
+            errors.push(format!("{name}: the original made no (further) call"));
+            stop_if_runaway(&mut errors);
             return None;
         };
-        self.taken[i] = true;
+        self.taken.borrow_mut()[i] = true;
         let c = &self.calls[i];
         // Only the first arguments are recorded; the others are not checked.
         for &(k, v) in args {
             if let Some(&w) = c.args.get(k)
                 && w != v
             {
-                self.errors.push(format!("{name}: argument {k} is {v:#x}, the original passed {w:#x}"));
+                errors.push(format!("{name}: argument {k} is {v:#x}, the original passed {w:#x}"));
             }
         }
-        stop_if_runaway(self.errors);
+        stop_if_runaway(&mut errors);
         Some(i)
     }
 }
@@ -482,7 +486,7 @@ impl rl_host::win32::Win32 for Recorded<'_> {
         let (n, bytes) = rl_host::win32::c_string("C:\\RISING", size as usize);
         let want = self.answer("GetCurrentDirectoryA", &[(0, size)]);
         if want != n {
-            self.errors.push(format!("GetCurrentDirectoryA: the original returned {want}, not {n}"));
+            self.errors.borrow_mut().push(format!("GetCurrentDirectoryA: the original returned {want}, not {n}"));
         }
         (want, bytes)
     }
@@ -644,8 +648,9 @@ impl rl_host::win32::Win32 for Recorded<'_> {
 
     fn time_get_time(&mut self) -> u32 {
         // The host serves `GetTickCount` and `timeGetTime` alike; take whichever comes next.
-        let next = (0..self.calls.len())
-            .find(|&i| !self.taken[i] && matches!(self.calls[i].name.as_str(), "GetTickCount" | "timeGetTime"));
+        let next = (0..self.calls.len()).find(|&i| {
+            !self.taken.borrow()[i] && matches!(self.calls[i].name.as_str(), "GetTickCount" | "timeGetTime")
+        });
         let name = next.map_or("timeGetTime", |i| {
             if self.calls[i].name == "GetTickCount" { "GetTickCount" } else { "timeGetTime" }
         });
@@ -806,6 +811,151 @@ impl rl_host::win32::Win32 for Recorded<'_> {
     }
 }
 
+impl Recorded<'_> {
+    /// The dword the original read at `addr` (a vtable, which no port reads).
+    fn pointer(&self, addr: u32) -> Option<u32> {
+        let byte = |k| {
+            let a = addr.wrapping_add(k);
+            self.memory.get(&a).or(self.last.get(&a)).copied()
+        };
+        Some(u32::from_le_bytes([byte(0)?, byte(1)?, byte(2)?, byte(3)?]))
+    }
+
+    /// The next recorded call of a method of the COM object `object`, recorded under its stub's
+    /// address: the one in the vtable the original read. `args` follow the object.
+    fn com_call(
+        &mut self,
+        iface: &rl_host::com::Interface,
+        method: &str,
+        object: u32,
+        args: &[(usize, u32)],
+    ) -> Option<usize> {
+        let slot = iface.slot(method).expect("a method of the interface");
+        let stub = self.pointer(object).and_then(|vtable| self.pointer(vtable.wrapping_add(slot)));
+        let name = match stub {
+            Some(stub) => format!("com@{stub:#x}"),
+            None => format!("{}::{method}", iface.name),
+        };
+        let mut all = vec![(0, object)];
+        all.extend_from_slice(args);
+        self.answer_call(&name, &all)
+    }
+
+    /// As [`Recorded::com_call`], but its EAX.
+    fn com(&mut self, iface: &rl_host::com::Interface, method: &str, object: u32, args: &[(usize, u32)]) -> u32 {
+        self.com_call(iface, method, object, args).and_then(|i| self.calls[i].eax).unwrap_or(rl_host::win32::INVALID)
+    }
+
+    /// The EAX of recorded call `i` and the object it wrote where its argument `arg` points.
+    fn made(&self, i: Option<usize>, arg: usize) -> (u32, u32) {
+        let Some(i) = i else { return (rl_host::win32::INVALID, 0) };
+        let c = &self.calls[i];
+        (c.eax.unwrap_or(rl_host::win32::INVALID), c.args.get(arg).map_or(0, |&out| self.u32_at(i, out)))
+    }
+}
+
+impl rl_host::ddraw::DirectDraw for Recorded<'_> {
+    fn create(&mut self, _heap: &mut rl_host::heap::Heap) -> (u32, u32) {
+        let i = self.answer_call("DirectDrawCreate", &[(0, 0), (2, 0)]);
+        self.made(i, 1)
+    }
+
+    fn set_cooperative_level(&mut self, dd: u32, window: u32, flags: u32) -> u32 {
+        self.com(&DDRAW, "SetCooperativeLevel", dd, &[(1, window), (2, flags)])
+    }
+
+    fn set_display_mode(&mut self, dd: u32, width: u32, height: u32, bits: u32) -> u32 {
+        self.com(&DDRAW, "SetDisplayMode", dd, &[(1, width), (2, height), (3, bits)])
+    }
+
+    fn get_display_mode(&mut self, dd: u32) -> (u32, (u32, u32)) {
+        let Some(i) = self.com_call(&DDRAW, "GetDisplayMode", dd, &[]) else {
+            return (rl_host::win32::INVALID, (0, 0));
+        };
+        let c = &self.calls[i];
+        let at = c.args.get(1).copied().unwrap_or(0);
+        (c.eax.unwrap_or(rl_host::win32::INVALID), (self.u32_at(i, at + 12), self.u32_at(i, at + 8)))
+    }
+
+    fn flip_to_gdi_surface(&mut self, dd: u32) -> u32 {
+        self.com(&DDRAW, "FlipToGDISurface", dd, &[])
+    }
+
+    fn create_surface(
+        &mut self,
+        _heap: &mut rl_host::heap::Heap,
+        dd: u32,
+        _desc: &rl_host::ddraw::NewSurface,
+    ) -> (u32, u32) {
+        let i = self.com_call(&DDRAW, "CreateSurface", dd, &[(3, 0)]);
+        self.made(i, 2)
+    }
+
+    fn create_palette(
+        &mut self,
+        _heap: &mut rl_host::heap::Heap,
+        dd: u32,
+        flags: u32,
+        _entries: &[u8; 1024],
+    ) -> (u32, u32) {
+        let i = self.com_call(&DDRAW, "CreatePalette", dd, &[(1, flags)]);
+        self.made(i, 3)
+    }
+
+    fn is_lost(&mut self, surface: u32) -> u32 {
+        self.com(&SURFACE, "IsLost", surface, &[])
+    }
+
+    fn restore(&mut self, surface: u32) -> u32 {
+        self.com(&SURFACE, "Restore", surface, &[])
+    }
+
+    fn lock(&mut self, surface: u32, flags: u32) -> (u32, Option<rl_host::ddraw::SurfaceDesc>) {
+        let Some(i) = self.com_call(&SURFACE, "Lock", surface, &[(1, 0), (3, flags)]) else {
+            return (rl_host::win32::INVALID, None);
+        };
+        let c = &self.calls[i];
+        let r = c.eax.unwrap_or(rl_host::win32::INVALID);
+        let at = c.args.get(2).copied().unwrap_or(0);
+        let desc = (r == 0).then(|| rl_host::ddraw::SurfaceDesc {
+            height: self.u32_at(i, at + 8),
+            width: self.u32_at(i, at + 12),
+            pitch: self.u32_at(i, at + 16),
+            pixels: self.u32_at(i, at + 36),
+        });
+        (r, desc)
+    }
+
+    fn unlock(&mut self, surface: u32, pixels: u32) -> u32 {
+        self.com(&SURFACE, "Unlock", surface, &[(1, pixels)])
+    }
+
+    fn blt_fast(
+        &mut self,
+        surface: u32,
+        x: u32,
+        y: u32,
+        source: u32,
+        _rect: Option<rl_host::ddraw::Rect>,
+        _flags: u32,
+    ) -> u32 {
+        self.com(&SURFACE, "BltFast", surface, &[(1, x), (2, y), (3, source)])
+    }
+
+    fn set_palette(&mut self, surface: u32, palette: u32) -> u32 {
+        self.com(&SURFACE, "SetPalette", surface, &[(1, palette)])
+    }
+
+    fn set_entries(&mut self, palette: u32, start: u32, entries: &[u8]) -> u32 {
+        self.com(&PALETTE, "SetEntries", palette, &[(1, 0), (2, start), (3, entries.len() as u32 / 4)])
+    }
+
+    fn release(&mut self, object: u32) -> u32 {
+        // Every interface has it in the same slot.
+        self.com(&DDRAW, "Release", object, &[])
+    }
+}
+
 /// Where the replay's own heap (the blocks a port takes through [`rl_host::Services::heap`])
 /// starts: above every heap address the fixture names, so a block never lands on memory the
 /// original used (its guest heap, read or written in the call).
@@ -842,16 +992,17 @@ impl Mem for Replay {
 impl Backend for Replay {
     fn host(&mut self) -> rl_host::Services<'_> {
         self.host_used = true;
-        let win32 = Recorded {
+        let recorded = Recorded {
             calls: &self.host,
-            taken: &mut self.host_taken,
-            errors: &mut self.host_errors,
+            taken: &self.host_taken,
+            errors: &self.host_errors,
             memory: &self.initial,
             last: &self.last,
         };
         rl_host::Services {
             heap: &mut self.heap,
-            win32: Box::new(win32),
+            win32: Box::new(recorded),
+            ddraw: Box::new(recorded),
             dplay: Box::new(&mut self.dplay),
             skipped_steps: &mut self.skipped_steps,
         }
@@ -875,15 +1026,16 @@ impl Backend for Replay {
         }
         if let Some(i) = self.recorded_host_call(addr) {
             self.host_used = true;
-            self.host_taken[i] = true;
+            self.host_taken.get_mut()[i] = true;
             let c = self.host[i].clone();
             for (k, (&want, &got)) in c.args.iter().zip(stack).enumerate() {
                 if want != got {
                     self.host_errors
+                        .get_mut()
                         .push(format!("{}: argument {k} is {got:#x}, the original passed {want:#x}", c.name));
                 }
             }
-            stop_if_runaway(&mut self.host_errors);
+            stop_if_runaway(self.host_errors.get_mut());
             for (a, bytes) in &c.wrote {
                 self.host_wr_bytes(*a, bytes);
             }
@@ -894,7 +1046,7 @@ impl Backend for Replay {
         }
         self.guest_calls.push(addr);
         if self.guest_calls.len() >= MAX_HOST_ERRORS {
-            stop_run(&mut self.host_errors, "guest calls");
+            stop_run(self.host_errors.get_mut(), "guest calls");
         }
         Err(format!("guest call to {addr:#x} in a difftest"))
     }
@@ -966,8 +1118,8 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         fpu_set: false,
         heap: rl_host::heap::Heap { next: heap_start(fx), ..Default::default() },
         host: fx.host.clone(),
-        host_taken: vec![false; fx.host.len()],
-        host_errors: Vec::new(),
+        host_taken: RefCell::new(vec![false; fx.host.len()]),
+        host_errors: RefCell::default(),
         last: ByteMap::from_runs(&fx.writes),
         dplay: Default::default(),
         skipped_steps: 0,
@@ -1044,7 +1196,7 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         None => {}
     }
     rep.guest_calls = m.guest_calls;
-    rep.host_errors = m.host_errors;
+    rep.host_errors = m.host_errors.into_inner();
     rep.host_used = m.host_used;
     if rep.host_used {
         rep.host = fx.host.clone();
@@ -1080,14 +1232,14 @@ mod tests {
             call("ReadConsoleInputA", &[1, 0x300, 1, 0x304], Some(1)),
             call("WriteConsoleA", &[1, 0x300, 1, 0x304], Some(1)),
         ];
-        let (mut taken, mut errors) = (vec![false; calls.len()], Vec::new());
+        let (taken, errors) = (RefCell::new(vec![false; calls.len()]), RefCell::default());
         let mut memory = ByteMap::new();
         // Three bytes read (two of them seen by the original), two written.
         for (a, v) in [(0x300, 3u8), (0x200, b'a'), (0x201, b'b'), (0x305, 0)] {
             memory.insert(a, v);
         }
         let last: ByteMap = [(0x304, 2u8)].into_iter().collect();
-        let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors, memory: &memory, last: &last };
+        let mut r = Recorded { calls: &calls, taken: &taken, errors: &errors, memory: &memory, last: &last };
         assert_eq!(r.create_file("x", 0x8000_0000, 3, 3, 0x80), 0x110);
         assert_eq!(r.set_file_pointer(0x110, 4, 1), 4);
         assert_eq!(r.get_current_directory(0x104), (9, b"C:\\RISING\0".to_vec()));
@@ -1103,10 +1255,10 @@ mod tests {
         assert_eq!((r.set_console_mode(1, 0), r.read_console_input(1, 1).0, r.write_console(1, b"x").0), (1, 1, 1));
         assert_eq!(r.write_file(0x110, b"xy"), (0, 0));
         assert_eq!(r.read_file(0x110, 4), (0, vec![]));
-        assert_eq!(errors.len(), 7, "{errors:?}");
-        assert!(errors[5].contains("WriteFile: the original made no"), "{errors:?}");
-        assert!(errors[0].contains("SetFilePointer: argument 3 is 0x1"), "{errors:?}");
-        assert!(!taken[0], "GlobalFree is not a Win32 method");
+        assert_eq!(errors.borrow().len(), 7, "{errors:?}");
+        assert!(errors.borrow()[5].contains("WriteFile: the original made no"), "{errors:?}");
+        assert!(errors.borrow()[0].contains("SetFilePointer: argument 3 is 0x1"), "{errors:?}");
+        assert!(!taken.borrow()[0], "GlobalFree is not a Win32 method");
     }
 
     #[test]
@@ -1127,9 +1279,9 @@ mod tests {
             call("timeGetTime", &[], 1234, vec![]),
             call("GetTickCount", &[], 5678, vec![]),
         ];
-        let (mut taken, mut errors) = (vec![false; calls.len()], Vec::new());
+        let (taken, errors) = (RefCell::new(vec![false; calls.len()]), RefCell::default());
         let (memory, last) = (ByteMap::new(), ByteMap::new());
-        let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors, memory: &memory, last: &last };
+        let mut r = Recorded { calls: &calls, taken: &taken, errors: &errors, memory: &memory, last: &last };
         let mut heap = rl_host::heap::Heap::default();
         assert_eq!(r.lopen("a", 0), 0x10);
         assert_eq!(r.llseek(0x10, 4, 0), 4);
@@ -1141,7 +1293,69 @@ mod tests {
         assert_eq!(r.time_get_time(), 5678);
         assert_eq!(r.hread(0x10, 8), (u32::MAX, vec![]));
         assert_eq!(r.global_alloc(&mut heap, 0, 0x40), 0);
-        assert_eq!(errors.len(), 2, "{errors:?}");
+        assert_eq!(errors.borrow().len(), 2, "{errors:?}");
+    }
+
+    #[test]
+    fn recorded_directdraw_calls_are_found_by_the_stub_in_the_vtable() {
+        use rl_host::ddraw::DirectDraw;
+        let call = |name: &str, args: &[u32], eax, wrote: Vec<(u32, Vec<u8>)>| HostCall {
+            name: name.into(),
+            args: args.to_vec(),
+            eax: Some(eax),
+            wrote,
+        };
+        let le = |v: u32| v.to_le_bytes().to_vec();
+        let (dd, s, desc) = (0x100, 0x200, 0x800);
+        let (dd_vt, s_vt) = (0x1000, 0x2000);
+        let stub = |vt: u32, slot: u32| STUB_BASE + vt + slot * 4;
+        let com = |iface: &rl_host::com::Interface, vt, m: &str| format!("com@{:#x}", stub(vt, iface.slot(m).unwrap()));
+        let calls = vec![
+            call("DirectDrawCreate", &[0, 0x500, 0], 0, vec![(0x500, le(dd))]),
+            call(&com(&DDRAW, dd_vt, "SetDisplayMode"), &[dd, 640, 480, 8], 0, vec![]),
+            call(&com(&DDRAW, dd_vt, "CreateSurface"), &[dd, desc, 0x504, 0], 0, vec![(0x504, le(s))]),
+            call(
+                &com(&SURFACE, s_vt, "Lock"),
+                &[s, 0, desc, 1],
+                0,
+                vec![(desc + 8, le(480)), (desc + 12, le(640)), (desc + 16, le(640)), (desc + 36, le(0x7000))],
+            ),
+            call(&com(&SURFACE, s_vt, "Lock"), &[s, 0, desc, 1], 0x8876_01c2, vec![]),
+            call(&com(&SURFACE, s_vt, "BltFast"), &[s, 1, 2, s], 0, vec![]),
+            call(&com(&SURFACE, s_vt, "Release"), &[s], 3, vec![]),
+        ];
+        // The vtables, as the original's calls read them; not `Unlock`'s entry.
+        let mut memory = ByteMap::new();
+        let mut put = |a: u32, v: u32| {
+            for (i, b) in v.to_le_bytes().into_iter().enumerate() {
+                memory.insert(a + i as u32, b);
+            }
+        };
+        put(dd, dd_vt);
+        put(s, s_vt);
+        for (vt, n) in [(dd_vt, 23), (s_vt, 32)] {
+            (0..n).for_each(|i| put(vt + i * 4, stub(vt, i * 4)));
+        }
+        let (taken, errors) = (RefCell::new(vec![false; calls.len()]), RefCell::default());
+        let last = ByteMap::new();
+        let mut r = Recorded { calls: &calls, taken: &taken, errors: &errors, memory: &memory, last: &last };
+        let mut heap = rl_host::heap::Heap::default();
+        assert_eq!(r.create(&mut heap), (0, dd));
+        assert_eq!(r.set_display_mode(dd, 640, 480, 8), 0);
+        assert_eq!(r.create_surface(&mut heap, dd, &Default::default()), (0, s));
+        let d = rl_host::ddraw::SurfaceDesc { width: 640, height: 480, pitch: 640, pixels: 0x7000 };
+        assert_eq!(r.lock(s, 1), (0, Some(d)));
+        assert_eq!(r.lock(s, 1), (0x8876_01c2, None));
+        assert_eq!(r.blt_fast(s, 1, 2, s, None, 0x10), 0);
+        assert_eq!(r.release(s), 3);
+        assert!(errors.borrow().is_empty(), "{:?}", errors.borrow());
+        // No call left; a method whose vtable entry the original never read; no such object.
+        assert_eq!(r.is_lost(s), rl_host::win32::INVALID);
+        assert_eq!(r.unlock(s, 0), rl_host::win32::INVALID);
+        assert_eq!(r.flip_to_gdi_surface(0x300), rl_host::win32::INVALID);
+        let e = errors.borrow();
+        assert_eq!(e.len(), 3, "{e:?}");
+        assert!(e[0].starts_with("com@0x7f") && e[1].starts_with("IDirectDrawSurface::Unlock"), "{e:?}");
     }
 
     const SEED: u32 = 0x497164;
@@ -1280,9 +1494,9 @@ mod tests {
             fpu: Fpu::default(),
             fpu_set: false,
             heap: Default::default(),
-            host_taken: vec![false; host.len()],
+            host_taken: RefCell::new(vec![false; host.len()]),
             host,
-            host_errors: Vec::new(),
+            host_errors: RefCell::default(),
             last: ByteMap::new(),
             dplay: Default::default(),
             skipped_steps: 0,
@@ -1298,7 +1512,7 @@ mod tests {
         assert_eq!(b[4..], [0x10, 0, 0, 0, 0x21, 0, 0, 0]);
         assert_eq!(u32::from_le_bytes([b[0], b[1], b[2], b[3]]), port::RET_SENTINEL);
         assert_eq!((regs.eax, m.initial.get(&0x500)), (0, Some(&7)));
-        assert_eq!(m.host_errors.len(), 1, "{:?}", m.host_errors);
+        assert_eq!(m.host_errors.borrow().len(), 1, "{:?}", m.host_errors);
         assert!(m.call_guest(0x493a30, &mut regs, &[0, 0x4e1788, 0]).is_ok());
         assert_eq!(regs.eax, 5);
         // Nothing left, and plain guest code is never answered.
@@ -1417,9 +1631,9 @@ mod tests {
     fn unrecorded_imports_fail_and_are_reported() {
         use rl_host::win32::INVALID;
         let calls: Vec<HostCall> = Vec::new();
-        let (mut taken, mut errors) = (Vec::new(), Vec::new());
+        let (taken, errors) = (RefCell::new(Vec::new()), RefCell::default());
         let (memory, last) = (ByteMap::new(), ByteMap::new());
-        let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors, memory: &memory, last: &last };
+        let mut r = Recorded { calls: &calls, taken: &taken, errors: &errors, memory: &memory, last: &last };
         let mut heap = rl_host::heap::Heap::default();
         assert_eq!(r.virtual_alloc(&mut heap, 16), 0);
         assert_eq!(r.get_private_profile_string("a", "k", "d", 8, "f"), (0, vec![0]));
@@ -1448,7 +1662,7 @@ mod tests {
         assert_eq!(r.register_class(0, "c"), INVALID);
         assert_eq!(r.create_window(&mut heap, 0, "c", 0, 1, 1, 0), (INVALID, None));
         assert_eq!(r.update_window(1), INVALID);
-        assert_eq!(errors.len(), 27, "{errors:?}");
+        assert_eq!(errors.borrow().len(), 27, "{errors:?}");
     }
 
     /// The same imports with their calls recorded: answers come back, wrong arguments are noted.
@@ -1485,9 +1699,9 @@ mod tests {
             call("UpdateWindow", &[0x30], 1),
             call("GetPrivateProfileStringA", &[0, 0, 0, 0x600, 8], 3),
         ];
-        let (mut taken, mut errors) = (vec![false; calls.len()], Vec::new());
+        let (taken, errors) = (RefCell::new(vec![false; calls.len()]), RefCell::default());
         let (memory, last) = (ByteMap::new(), ByteMap::new());
-        let mut r = Recorded { calls: &calls, taken: &mut taken, errors: &mut errors, memory: &memory, last: &last };
+        let mut r = Recorded { calls: &calls, taken: &taken, errors: &errors, memory: &memory, last: &last };
         let mut heap = rl_host::heap::Heap::default();
         assert_eq!(r.virtual_alloc(&mut heap, 64), 0x0900_0000);
         assert_eq!(r.get_private_profile_int("a", "k", 5, "f"), 9);
@@ -1511,6 +1725,6 @@ mod tests {
         assert_eq!(r.update_window(0x30), 1);
         let (n, bytes) = r.get_private_profile_string("a", "k", "d", 8, "f");
         assert_eq!((n, bytes.len()), (3, 4));
-        assert!(errors.is_empty(), "{errors:?}");
+        assert!(errors.borrow().is_empty(), "{errors:?}");
     }
 }
