@@ -69,6 +69,10 @@ rl-net, rl-assets`. `rl-game` never depends on Unicorn. After P5, `rl-hybrid` be
   DirectSound's, names the sound about to be loaded, for the volume options (F16). The services of one
   `Services` share the COM table and guest memory through `rl_host::com::Guest`. The state hash leaves
   sound buffers out, so `rl-tool audio-hash` (`RL_AUDIO_HASH`) checks what the mixer plays.
+* DirectPlay is `rl_host::dplay::DirectPlay` (`ctx.host().dplay`), the same over a `Network`: `Net` (F08,
+  `rl-net`) in normal play, `Offline` in every lockstep run (`RL_RECORD`, `RL_REPLAY`, `RL_HASHES`,
+  `RL_LOCKSTEP`), which opens no socket. `Offline` hosts a session and lists it again once closed, so it
+  can be joined. Sends to other players go nowhere; what is received comes from the `dp` debug command.
 
 ## Memory and typed views
 

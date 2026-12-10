@@ -22,6 +22,8 @@ mission 1 briefing shows, and the game loads that map; checked for missions 3, 5
 | `purge [clan]` | removes every unit of that clan (default 4, the black clan) like a spent thief (`FUN_00457058`, state 0) and resets the wave bookkeeping; clears the monster flood of a save made before the queue fix (`docs/AI.md`) |
 | `steal <unit slot> <building slot> <0-3>` | orders that unit to steal from that building as the thief command does (0-2 resource metal/food/stone, 3 technology); the unit walks over and rolls on its own. See `docs/THIEF.md` |
 | `aiexec <clan> [n]` | run the AI command executor on that clan's task list `n` times (the clans 1-3 only reach it after minutes) |
+| `dp join <id> [name]`, `dp left <id>`, `dp lost`, `dp host` | puts a DirectPlay system message (player created, player destroyed, session lost, now host) at the end of the local receive queue, as if received; never sends anything. Recorded by lockstep like every command. Numbers in hex |
+| `dp cmd <from> <command> [args...]`, `dp msg <from> <to> <bytes...>` | the same for a player's message: a clan's one-command record of a frame, or any bytes |
 | `snap`, `diff`, `diff up` | memory snapshot and what changed since (`up`: u16 words that grew, re-arms itself) |
 
 Env vars: `RL_LOG_SLOW` (host calls > 5 ms, late frames), `RL_LOG_INI=<section substring>` (INI reads with the

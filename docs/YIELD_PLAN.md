@@ -39,14 +39,14 @@ identical; CI green. Multiplayer itself is not exercised: no fixtures, no LAN ru
 | D1 | `0x460170`, `0x47c82c`, `0x42c868`, window procedure of `0x46006c` | Message pumps / GetAsyncKeyState busy loops: yield by design. Port together with the native main loop (P4). Keep their step boundaries. Then drop `0x46006c` from `KNOWN_REACHES`. |
 | D2 | `0x429278` (P3-G03, giant) | GetAsyncKeyState yield; belongs with D1. |
 | D3 | `0x42c3e4` (menu button, P3-055 revert) | Reached the yield in the menus replay; can move once D1 exists or once its path is native. |
-| D4 | `0x46c9d3` (#1 path, P3-007) | Needs its own look; the old note (needs P4) is stale for the host service. |
-| X1 | debug command injecting DirectPlay system messages | Not built. Needed for scripted receive-path tests without a LAN. |
+| D4 | `0x46c9d3` (#1 path, P3-007) | Done (P4-04): ported as `multiplayer::session::create_object`, verified. |
+| X1 | debug command injecting DirectPlay system messages | Done (P4-04): `dp` (`docs/re/DEBUG.md`), scenarios `mp-lobby` and `mp-game`. |
 | X2 | `0x417698` in `KNOWN_REACHES` | Done (3ef6634): dropped once `0x46c9ac` lost its guest `#2`. |
 
 ## Notes for whoever picks this up
 
 - Group D is deferred to P4: those rows carry a batch tag (`P3-055`, `P3-060`, `P3-G03`, `P-YIELD-D1`), so
-  `plan_batches.py next` never hands them out. D4 (`0x46c9d3`) is ordinary P3 work now.
+  `plan_batches.py next` never hands them out.
 
 - Check a change with `python3 -I tools/yield_check.py inventory/functions.csv --check` (exit 1 on any
   reach not in `KNOWN_REACHES`). Vtable calls the walk cannot see go into `VTABLE_YIELDS`.

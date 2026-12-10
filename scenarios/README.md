@@ -61,7 +61,9 @@ alters the original's behaviour on purpose (a host fix); a port must never need 
 
 Missions other than 1 are loaded by setting the campaign counter (`0x496fe4`) while the mission 1
 briefing shows; the game then loads that mission's map. `mp-2p-lan` (two headless peers on loopback) is
-not done: DirectPlay messages are not recorded yet.
+not done: a lockstep run has no network.
 | `m01-p3048` | 1200 | mission 1: four units spawned, then the building rise step (`0x421387`), barter accept (`0x466533`) and stream close (`0x48c80b`) called through the debug console with small register values |
+| `mp-lobby` | 594 | multiplayer screens on the offline network: a session opened, the map list, messages received in its lobby (`dp`), left; the closed session listed and joined, and its game started by the host's message |
+| `mp-game` | 380 | multiplayer game on the offline network: a session opened, two players join (`dp`), the game starts on ALIBABA.NET and runs on queued records of each player until they leave |
 | `menu-alt-tab` | 60 | main menu: the window procedure (`0x4181a1`) called with ALT+TAB (`WM_SYSKEYUP`, TAB), which no host input event sends; reaches `0x43ee21` |
 | `menu-sound` | 120 | main menu: bank P's only raw sound (key `0xf0500`) requested through debug-console `call`s of `0x48aa79`, with two duplicates stopped while they play (`0x48c070`, `0x48adb3`); then bank P poked to be held in memory (`0x48c1a8`) and the sound's record poked to stereo ADPCM (`0x48ba96`), paths no sound of the game takes |

@@ -2,12 +2,12 @@
 
 Snapshot of the port's state and the next work, in order, so a new agent can pick up without the chat
 history. Update this file when you finish a piece of work listed here. Last updated 2026-12-10 at
-P4-03. Resumed 2026-12-09 for an overnight run (batch A, verification; see the
+P4-04. Resumed 2026-12-09 for an overnight run (batch A, verification; see the
 log below).
 
 ## State
 
-* `inventory/functions.csv`, game region: 1059 verified, 37 ported, 759 retired, 8 todo, 1 n/a;
+* `inventory/functions.csv`, game region: 1060 verified, 37 ported, 759 retired, 7 todo, 1 n/a;
   crt region: 71 verified, 31 ported, 45 retired, 124 todo (all tagged `P4-CRT` or `P3-CRT-cold`).
   Count with `python3 -I tools/plan_batches.py status`.
 * Last batch: P3-067 (`batches/P3-067.md`). `plan_batches.py next` hands out nothing more: every
@@ -43,7 +43,7 @@ log below).
 
 ## Next work, in order
 
-**P4 (host cut-over) is under way (P4-01 to P4-03 done; next P4-04)**: `docs/P4_PLAN.md` (owner questions first, batch order,
+**P4 (host cut-over) is under way (P4-01 to P4-04 done; next P4-05)**: `docs/P4_PLAN.md` (owner questions first, batch order,
 risks) and `batches/P4-01.md`..`P4-11.md`. Items 3, 4, 8 and 9 below are covered there. P4-01 (`rl-tool stubs`,
 result in `batches/P4-01.md`) is done; P4-05 and later wait on the owner's answers to questions 1-3.
 
@@ -54,10 +54,10 @@ To hand out a tagged row, clear its `batch` column and run `python3 -I tools/pla
 |---|---|---|---|
 | 1 | INI loader | done 2026-12-09 (`0x474785`, `sections::load_ini`) | `init_game` and `activate_if` difftests pass; both verified. |
 | 2 | animation clock | done 2026-12-09 (`0x45abb1`, `misc::animation::frames_elapsed`) | verified. |
-| 3 | DirectPlay #1 path | `0x46c9d3` (P3-007 tag) | Blocked in practice: its only caller `0x42c3e4` is deferred to P4, so no replay reaches it, and it needs guest COM vtable calls (QueryInterface, Release) that a difftest cannot run. Needs a host service for `DirectPlayCreate` and the object, and a decision on how to verify. Skipped on 2026-12-09. |
+| 3 | DirectPlay #1 path | done 2026-12-10 (P4-04: `0x46c9d3`, `multiplayer::session::create_object`) | verified. X1 (`dp` debug command) built. |
 | 4 | palette COM call | done 2026-12-09 (P4-02: `0x43ee21`, `video::flip_to_gdi`) | verified. |
 | 5 | giants | done 2026-12-09 (G01, G02, G04, G05) | `0x429278` G03 belongs with item 8. Replays now reach G02 `0x4268d4` 6247 of 6388 bytes and G01 `0x407dd3` 14805 of 30408 (`m01-kinds`: every building kind, sites rising, collapses), G04 `0x44bc74` 4375 of 9956 (`m01-work`: gatherer types 5, 6, 7), G05 `0x45442c` 6476 of 10260 (`m01-flee`, P3-COVER3). Still unreached: type 0xd work states (a vehicle: spawned in mission 1 the original faults in its sound; needs a mission with vehicles), G01 marker tiles. |
-| 6 | verify `ported` rows | done 2026-12-09 for 105 + 13 (P3-COVER), then 198 more (P3-COVER2: 86 the replays already ran, 97 by `m01-lists`, 15 by `m01-free`), then 8 more (P3-COVER3: `0x401040` fixed, six file paths by `m01-files`, `0x46c08c` by `m01-win`), then 5 sound rows (P4-03, `menu-sound`); 37 `ported` left | left: 19 multiplayer/DirectPlay rows (no LAN); the shutdown path `0x474f8c`, `0x41819c`, `0x40f589`, `0x43f68c` (only the main loop's exit runs it, and Sair leaves through another path; calling it frees the DirectDraw objects the menu still uses); movies `0x4580d4`, `0x458088`, `0x4581bc`, `0x469b85`-callers (no movie plays); Korean/Japanese glyphs (no such font); `0x40f645` video mode switch. `call` takes stack values and `esi=`/`edi=`; `str <addr> <text>` writes a path for it. Mission 1 is won by script in `m01-win` (storage in the zone, stock 100, Enter). |
+| 6 | verify `ported` rows | done 2026-12-09 for 105 + 13 (P3-COVER), then 198 more (P3-COVER2: 86 the replays already ran, 97 by `m01-lists`, 15 by `m01-free`), then 8 more (P3-COVER3: `0x401040` fixed, six file paths by `m01-files`, `0x46c08c` by `m01-win`), then 5 sound rows (P4-03, `menu-sound`); 37 `ported` left | left: 20 multiplayer/DirectPlay rows (all run offline by `mp-lobby` and `mp-game` since P4-04; 16 have fixtures and pass their difftest; they stay `ported` until two real peers are tried); the shutdown path `0x474f8c`, `0x41819c`, `0x40f589`, `0x43f68c` (only the main loop's exit runs it, and Sair leaves through another path; calling it frees the DirectDraw objects the menu still uses); movies `0x4580d4`, `0x458088`, `0x4581bc`, `0x469b85`-callers (no movie plays); Korean/Japanese glyphs (no such font); `0x40f645` video mode switch. `call` takes stack values and `esi=`/`edi=`; `str <addr> <text>` writes a path for it. Mission 1 is won by script in `m01-win` (storage in the zone, stock 100, Enter). |
 | 7 | difftest failures | see below | all wait on other work; re-check when that lands. |
 | 8 | yield group (P4) | `0x460170`, `0x47c82c`, `0x42c868`, `0x46006c` wndproc, `0x429278`, `0x42c3e4`, `0x43ed0e`, `0x47500e` | message pumps and GetAsyncKeyState loops; port with the native main loop. `docs/YIELD_PLAN.md` D1-D3. |
 | 9 | C runtime leftovers | triaged 2026-12-09 (P3-CRT-TAIL) | With all ports on, the only `crt` guest code that runs is the start-up path (once per run; `rl-tool coverage --native all`). 124 `todo` rows tagged: **`P4-CRT`** (83): entry `0x48d3c8`, `0x48fdff`, `0x48e7d7`, `0x48e8db`, init `0x48e564`..`0x48e609`, `0x4903a6`, `0x490806`, `0x490c04`, `0x4910bb`, `0x491100`, `0x49119a`, `0x49141c`, `0x4921dc` (FDIV check); exit/fatal error `0x48e921`, `0x4901f5`, `0x4903cd`..`0x49042a`, `0x490851`; signals/console handler `0x4905a9`..`0x4906da`; locks `0x490cba`..`0x490da3`; TLS/threads `0x490dc8`..`0x491050`, `0x491cf0`..`0x491e13`, `0x493549`..`0x4936c9`; stream table close `0x491211`/`0x491222`; `remove` `0x48ebf1`. Retire or replace them with the native entry point. **`P3-CRT-cold`** (41): the float formatter `0x490254` and its callees, strtod `0x490397`/`0x49190f`, `0x490208`, soft arctangent `0x492240`/`0x492c3b`, math-error dispatch `0x492440`.. and its stderr printer: ported routines still call them as guest code, but on paths no scenario runs; port each with a scenario that reaches it. 31 `ported` crt rows left: none runs in any replay (scanf %c/%s/%[/%n/float, fputc, printf helpers, console, heap release, math error, soft fpatan). |
@@ -121,3 +121,4 @@ To hand out a tagged row, clear its `batch` column and run `python3 -I tools/pla
 * P4-01: `rl-tool stubs` census (`RL_STUBS`). Win32 stubs reached from native code: 410 -> 0 (`ShowCursor`, `DefWindowProcA`, `GetCurrentProcessId` and the other thunk calls of ported code now use `ctx.host().win32`). Left: DirectDraw 340 028 and DirectSound 7 126 native COM calls (P4-02/03), guest callers `0x47c82c`, `0x429278`, `0x42c868`, `0x460170`, `0x47500e` and crt start-up. `validate all`: the 3 expected difftest failures, replays identical (no re-record), 404 s; `ci-local` green.
 * P4-02: DirectDraw is a host service (`rl_host::ddraw`, `ctx.host().ddraw`); DirectDraw calls from native code 340 028 -> 0. `0x43ee21` ported (ALT+TAB's `FlipToGDISurface`) with scenario `menu-alt-tab`. `draw_frame` 0x417698 passes (its stray reads were stack residue read by `text_width`, not COM). `validate all`: 33 scenarios identical, 2 expected difftest failures, 410 s (was 413 s); `ci-local` green.
 * P4-03: DirectSound is a host service (`rl_host::dsound`, `ctx.host().dsound`); DirectSound calls from native code 7 126 -> 0. `sound::shut_down` passes; 5 sound rows verified (scenario `menu-sound`). `rl-tool audio-hash` (`RL_AUDIO_HASH`): the mixer plays the same with ports on as off in all 34 scenarios. Fixed: with ports on the hammer and speech volume sliders (F16) did nothing. `validate all`: 34 scenarios identical, 1 expected difftest failure, 405 s (was 410 s); `ci-local` green.
+* P4-04: DirectPlay is a host service (`rl_host::dplay`, `ctx.host().dplay`); `port::com` is gone. `0x46c9d3` verified. X1: `dp` debug command. Scenarios `mp-lobby`, `mp-game` (36 in all); lockstep runs open no socket. Two-peer play untested. Known original crash, not fixed: the session lost during a multiplayer game (`batches/P4-04.md`).

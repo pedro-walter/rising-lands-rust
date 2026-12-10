@@ -337,7 +337,8 @@ counts, equal to the entry-block executions of `RL_COVERAGE` where the entry sta
 * **What is recorded.** Messages appended to the queue, key and cursor state, game speed, the edge-scroll
   switch and debug console commands (diffed against the state after the previous step, so every
   frontend is covered), plus the RNG seed at start and size + FNV hash of each file opened for reading.
-  Not recorded: DirectPlay traffic (multiplayer), and the sound mixer's progress in a window (the
+  Not recorded: the network (a lockstep run has none, `rl_host::dplay::Offline`; the `dp` debug command
+  supplies received messages), and the sound mixer's progress in a window (the
   headless mixer advances per host tick, so headless replays are exact; a windowed recording may differ
   where the guest polls `GetStatus`/`GetCurrentPosition`, not seen so far). Movies use the wall clock:
   scenarios run with `--skip-intro`.
