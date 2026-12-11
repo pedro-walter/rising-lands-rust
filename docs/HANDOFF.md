@@ -3,6 +3,15 @@
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
 the git log. Last updated 2026-12-11, after P4-11.
 
+## PIN: oracle archive
+
+**`local/oracle-archive/` (P5-01, fixtures archive, gitignored): delete it once we are sure things work; ask the owner first.**
+
+## Owner decisions of 2026-12-11
+
+D1 = keep the emulator behind the `emu` feature (off by default) until P6 moves the first subsystem, then delete (P5-09 waits for that); D4 = port the two
+functions `m01-marks` calls (P5-02 unblocked); D6 = archive in `local/oracle-archive/`; D3 (multiplayer first) still open; D2, D5, D7 as recommended.
+
 ## State
 
 * Phase P4 (host cut-over, `docs/P4_PLAN.md`) is done: P3, P4-01 to P4-11. P4's exit check (P4-11): 0 import stubs reached; guest code in 1

@@ -46,7 +46,13 @@ driver's logic, `rl-platform`, `rl-host`, the savegame ports (game saves are gue
 the repo) with its manifest; (3) the git tags `emu-pre-p5` (P5-01) and `emu-final` (P5-09), from which the emulator and its tools build
 again; (4) `docs/ORACLE.md` with the thin spots. Before removal also: owner decision D3 (multiplayer), the cross-platform check (D5).
 
-## Owner decisions (not decided here)
+## Owner decisions (2026-12-11: D1, D4, D6 decided; D3 open; D2, D5, D7 recommended defaults, no objection)
+
+* **D1 = (b)**: the emulator stays behind the `emu` feature, off by default, until P6 moves the first subsystem; then it is deleted. P5-09 waits for that.
+* **D4 = (a)**: port the two functions `m01-marks` calls (P5-02 is unblocked).
+* **D6**: the fixture archive goes in `local/oracle-archive/` (gitignored, inside the repo). PIN: delete it once we are sure things work; ask the owner first.
+* **D3** (multiplayer first): still open.
+
 
 | id | question | options | recommendation |
 |---|---|---|---|
