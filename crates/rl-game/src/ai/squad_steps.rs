@@ -13,7 +13,7 @@ use crate::units::{gather, init, lifecycle, ops, orders, records, state};
 use crate::{buildings, groups, map};
 
 /// Calls `f` for each unit of squad `squad`, in its order ([`squads::first_unit`]).
-fn each_unit(ctx: &mut Ctx, squad: u32, mut f: impl FnMut(&mut Ctx, u16)) {
+pub(super) fn each_unit(ctx: &mut Ctx, squad: u32, mut f: impl FnMut(&mut Ctx, u16)) {
     let mut slot = squads::first_unit(ctx, squad) as u16;
     while slot != 0xffff {
         f(ctx, slot);
@@ -22,7 +22,7 @@ fn each_unit(ctx: &mut Ctx, squad: u32, mut f: impl FnMut(&mut Ctx, u16)) {
 }
 
 /// [`each_unit`], only the active ones.
-fn each_active(ctx: &mut Ctx, squad: u32, mut f: impl FnMut(&mut Ctx, u16)) {
+pub(super) fn each_active(ctx: &mut Ctx, squad: u32, mut f: impl FnMut(&mut Ctx, u16)) {
     each_unit(ctx, squad, |ctx, slot| {
         if ops::is_active(ctx, slot) {
             f(ctx, slot);

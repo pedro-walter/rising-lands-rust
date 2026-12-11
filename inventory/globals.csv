@@ -267,6 +267,7 @@ addr,size,name,type,notes,source,refs
 0x4989f8,104,unit_type_masks,u32[26],per unit type bit mask tested by 0x483685,P3-010,
 0x51b84c,496,ai_clan,4 x 0x7c bytes,"per-clan AI record: +0 u16 counters by building type (built), +0x2c u16 counters by type (under way), +0x58 phase value, +0x64 phase i32, +0x68 head of the building-wait task list (-1 empty), +0x6c dword (total built)",P3-010,
 0x51ba6c,672,ai_clan_b,4 x 0xa8 bytes,"second per-clan AI record: +0 four dwords, +0x10, +0x18 from phase tables, +0x1c dword",P3-010,
+0x51bcdc,32,ai_resource_params,u32[8],"set by 0x484bc4: field search radius (100), mine radius (100), scrap radius (100), field value radius (5), field value limit (0x50; also the divisor of field_worker_limit), field slots (2-5), stone weight b (3), stone weight a (2); inside ai_clan_b record 3",P4-07d,
 0x498c10,4,ai_phase_a,u32 per phase,phase table read by 0x4846a7,P3-010,
 0x498c38,4,ai_phase_b,u32 per phase,phase table read by 0x48569a,P3-010,
 0x498c4c,4,ai_phase_c,u32 per phase,phase table read by 0x48569a,P3-010,

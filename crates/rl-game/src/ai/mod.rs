@@ -16,6 +16,7 @@ pub mod ghosts;
 pub mod lists;
 pub mod planner;
 pub mod profile;
+pub mod resource_steps;
 pub mod saveload;
 pub mod scans;
 pub mod squad_moves;
@@ -28,6 +29,8 @@ pub mod unit_events;
 pub mod waves;
 pub mod zones;
 
+#[cfg(test)]
+mod resource_tests;
 #[cfg(test)]
 mod site_tests;
 #[cfg(test)]

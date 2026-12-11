@@ -22,6 +22,7 @@ use crate::units::orders::send_to;
 /// Other modes do nothing.
 #[port(
     0x444533,
+    frame = 0x14,
     abi = "eax=slot:u16, edx=mode:u8, ebx=target:u16",
     check = 0x06d6_06f6,
     clobbers = "eax, edx, ebx, ecx, eflags"

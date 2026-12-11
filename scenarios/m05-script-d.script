@@ -1,0 +1,382 @@
+# Mission 5: the AI script's resource steps (fields, mines, scrap: P4-07d) that no other scenario reaches, and
+# branches of the others, called from the debug console as in m05-script-a (steps with an argument block poked
+# into memory: arguments from +0, the running clan at +0x1c). At the start of mission 5 no clan owns a storage
+# (buildings 4 and 5 are sites of clan 200), so buildings 4 and 5 are given to clans 2 and 3 for the calls and
+# handed back at the end. Squads 0 and 3 are clan 1's (its pool and its workers).
+args --skip-intro
+ticks 1052
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+# Load mission 5 instead of 1: set the campaign counter while the briefing shows.
+255t:dbg:poke 496fe4 5 1
+300t:move:318,528
+305t:click:318,528
+1000t:dbg:ents
+801t:dbg:poke 1000001c 2 4
+801t:dbg:poke 1000005c 3 4
+801t:dbg:poke 1000009c 1 4
+802t:dbg:poke 100000dc 0 4
+802t:dbg:poke 10000100 24747 4
+802t:dbg:poke 10000104 7 4
+803t:dbg:poke 1000011c 2 4
+803t:dbg:poke 10000140 24747 4
+803t:dbg:poke 10000144 7 4
+804t:dbg:poke 1000015c 2 4
+804t:dbg:poke 1000019c 2 4
+804t:dbg:poke 100001c0 24491 4
+805t:dbg:poke 100001c4 8 4
+805t:dbg:poke 100001dc 2 4
+805t:dbg:poke 10000200 25003 4
+806t:dbg:poke 10000204 9 4
+806t:dbg:poke 1000021c 2 4
+806t:dbg:poke 10000240 24746 4
+807t:dbg:poke 10000244 10 4
+807t:dbg:poke 1000025c 2 4
+807t:dbg:poke 10000280 24748 4
+808t:dbg:poke 10000284 11 4
+808t:dbg:poke 1000029c 2 4
+808t:dbg:poke 100002c0 24749 4
+809t:dbg:poke 100002c4 12 4
+809t:dbg:poke 100002dc 2 4
+809t:dbg:poke 1000031c 2 4
+810t:dbg:poke 1000035c 3 4
+810t:dbg:poke 1000039c 2 4
+810t:dbg:poke 100003c0 7 4
+811t:dbg:poke 100003dc 2 4
+811t:dbg:poke 10000400 8 4
+811t:dbg:poke 1000041c 2 4
+812t:dbg:poke 10000440 99 4
+812t:dbg:poke 1000045c 2 4
+812t:dbg:poke 10000480 7 4
+813t:dbg:poke 1000049c 3 4
+813t:dbg:poke 100004c0 24747 4
+813t:dbg:poke 100004dc 2 4
+814t:dbg:poke 10000500 25003 4
+814t:dbg:poke 1000051c 2 4
+814t:dbg:poke 10000540 12345 4
+815t:dbg:poke 1000055c 2 4
+815t:dbg:poke 1000059c 2 4
+815t:dbg:poke 100005c0 65535 4
+816t:dbg:poke 100005c4 13 4
+816t:dbg:poke 100005dc 2 4
+816t:dbg:poke 10000600 13 4
+817t:dbg:poke 1000061c 2 4
+817t:dbg:poke 10000640 65535 4
+817t:dbg:poke 1000065c 2 4
+818t:dbg:poke 1000069c 2 4
+818t:dbg:poke 100006dc 2 4
+818t:dbg:poke 1000071c 3 4
+819t:dbg:poke 1000075c 2 4
+819t:dbg:poke 10000780 24747 4
+819t:dbg:poke 1000079c 2 4
+820t:dbg:poke 100007c0 25700 4
+820t:dbg:poke 100007dc 2 4
+820t:dbg:poke 1000081c 2 4
+821t:dbg:poke 10000840 65535 4
+821t:dbg:poke 1000085c 2 4
+821t:dbg:poke 10000880 400 4
+822t:dbg:poke 1000089c 1 4
+822t:dbg:poke 100008dc 1 4
+822t:dbg:poke 10000900 4294967289 4
+823t:dbg:poke 1000091c 1 4
+823t:dbg:poke 10000940 81 4
+823t:dbg:poke 1000095c 2 4
+824t:dbg:poke 10000980 24491 4
+824t:dbg:poke 1000099c 2 4
+824t:dbg:poke 100009c0 24746 4
+825t:dbg:poke 100009dc 2 4
+825t:dbg:poke 10000a00 24748 4
+825t:dbg:poke 10000a1c 2 4
+826t:dbg:poke 10000a40 24749 4
+826t:dbg:poke 10000a5c 2 4
+826t:dbg:poke 10000a80 24747 4
+827t:dbg:poke 10000a9c 2 4
+827t:dbg:poke 10000adc 2 4
+827t:dbg:poke 10000b1c 3 4
+828t:dbg:poke 10000b5c 1 4
+828t:dbg:poke 10000b80 24503 4
+828t:dbg:poke 10000b9c 2 4
+829t:dbg:poke 10000bdc 2 4
+829t:dbg:poke 10000c00 24503 4
+829t:dbg:poke 10000c1c 2 4
+830t:dbg:poke 10000c5c 2 4
+830t:dbg:poke 10000c9c 2 4
+830t:dbg:poke 10000cdc 2 4
+831t:dbg:poke 10000d00 24503 4
+831t:dbg:poke 10000d1c 2 4
+831t:dbg:poke 10000d40 24760 4
+832t:dbg:poke 10000d5c 2 4
+832t:dbg:poke 10000d9c 2 4
+832t:dbg:poke 10000dc0 24503 4
+833t:dbg:poke 10000dc4 7 4
+833t:dbg:poke 10000ddc 2 4
+833t:dbg:poke 10000e00 7 4
+834t:dbg:poke 10000e1c 2 4
+834t:dbg:poke 10000e40 8 4
+834t:dbg:poke 10000e5c 2 4
+835t:dbg:poke 10000e80 7 4
+835t:dbg:poke 10000e9c 1 4
+835t:dbg:poke 10000edc 2 4
+836t:dbg:poke 10000f1c 3 4
+836t:dbg:poke 10000f5c 1 4
+836t:dbg:poke 10000f9c 2 4
+837t:dbg:poke 10000fdc 2 4
+837t:dbg:poke 10001000 30652 4
+837t:dbg:poke 1000101c 2 4
+838t:dbg:poke 10001040 30652 4
+838t:dbg:poke 1000105c 2 4
+838t:dbg:poke 1000109c 2 4
+839t:dbg:poke 100010dc 2 4
+839t:dbg:poke 10001100 8203 4
+839t:dbg:poke 1000111c 2 4
+840t:dbg:poke 10001140 30652 4
+840t:dbg:poke 1000115c 2 4
+840t:dbg:poke 10001180 32282 4
+841t:dbg:poke 1000119c 3 4
+841t:dbg:poke 100011c0 30652 4
+841t:dbg:poke 100011dc 1 4
+842t:dbg:poke 1000121c 2 4
+842t:dbg:poke 1000125c 1 4
+842t:dbg:poke 1000129c 1 4
+843t:dbg:poke 100012dc 1 4
+843t:dbg:poke 1000131c 1 4
+843t:dbg:poke 1000135c 2 4
+844t:dbg:poke 1000139c 2 4
+844t:dbg:poke 100013dc 2 4
+844t:dbg:poke 1000141c 2 4
+845t:dbg:poke 1000145c 3 4
+845t:dbg:poke 1000149c 3 4
+845t:dbg:poke 100014dc 3 4
+846t:dbg:poke 1000151c 3 4
+846t:dbg:poke 1000155c 2 4
+846t:dbg:poke 1000159c 1 4
+847t:dbg:poke 100015dc 2 4
+847t:dbg:poke 1000161c 2 4
+847t:dbg:poke 10001640 11450 4
+848t:dbg:poke 10001644 5 4
+848t:dbg:poke 1000165c 1 4
+848t:dbg:poke 10001680 11450 4
+849t:dbg:poke 10001684 5 4
+849t:dbg:poke 1000169c 1 4
+849t:dbg:poke 100016c0 11450 4
+850t:dbg:poke 100016c4 5 4
+850t:dbg:poke 100016c8 3 4
+850t:dbg:poke 100016dc 1 4
+851t:dbg:poke 10001700 11450 4
+851t:dbg:poke 10001704 5 4
+851t:dbg:poke 10001708 3 4
+852t:dbg:poke 1000171c 1 4
+852t:dbg:poke 10001740 11450 4
+852t:dbg:poke 10001744 5 4
+853t:dbg:poke 10001748 15 4
+853t:dbg:poke 1000175c 1 4
+853t:dbg:poke 10001780 11450 4
+854t:dbg:poke 10001784 5 4
+854t:dbg:poke 10001788 15 4
+854t:dbg:poke 1000179c 1 4
+855t:dbg:poke 100017c0 11450 4
+855t:dbg:poke 100017c4 5 4
+855t:dbg:poke 100017c8 9 4
+856t:dbg:poke 100017dc 1 4
+856t:dbg:poke 10001800 11450 4
+856t:dbg:poke 10001804 5 4
+857t:dbg:poke 10001808 9 4
+857t:dbg:poke 1000181c 1 4
+857t:dbg:poke 10001840 11449 4
+858t:dbg:poke 10001844 6 4
+858t:dbg:poke 1000185c 1 4
+858t:dbg:poke 10001880 11449 4
+859t:dbg:poke 10001884 6 4
+859t:dbg:poke 10001888 3 4
+859t:dbg:poke 1000189c 1 4
+860t:dbg:poke 100018c4 7 4
+860t:dbg:poke 100018dc 1 4
+860t:dbg:poke 10001900 2 4
+861t:dbg:poke 10001904 7 4
+861t:dbg:poke 10001908 3 4
+861t:dbg:poke 1000191c 1 4
+862t:dbg:poke 10001944 7 4
+862t:dbg:poke 10001948 9 4
+862t:dbg:poke 1000195c 1 4
+863t:dbg:poke 10001980 11448 4
+863t:dbg:poke 10001984 3 4
+863t:dbg:poke 1000199c 1 4
+864t:dbg:poke 100019c0 11448 4
+864t:dbg:poke 100019c4 3 4
+864t:dbg:poke 100019c8 15 4
+865t:dbg:poke 100019dc 1 4
+865t:dbg:poke 10001a00 11448 4
+865t:dbg:poke 10001a04 3 4
+866t:dbg:poke 10001a08 10 4
+866t:dbg:poke 10001a1c 1 4
+866t:dbg:poke 10001a40 30652 4
+867t:dbg:poke 10001a44 4 4
+867t:dbg:poke 10001a5c 1 4
+867t:dbg:poke 10001a80 30652 4
+868t:dbg:poke 10001a84 4 4
+868t:dbg:poke 10001a88 3 4
+868t:dbg:poke 10001a9c 1 4
+869t:dbg:poke 10001ac0 30652 4
+869t:dbg:poke 10001ac4 4 4
+869t:dbg:poke 10001ac8 9 4
+870t:dbg:poke 10001adc 1 4
+870t:dbg:poke 10001b1c 1 4
+870t:dbg:poke 10001b40 3 4
+871t:dbg:poke 10001b5c 1 4
+871t:dbg:poke 10001b80 9 4
+871t:dbg:poke 10001b9c 1 4
+872t:dbg:poke 10001bc0 30652 4
+872t:dbg:poke 10001bdc 1 4
+872t:dbg:poke 10001c00 30652 4
+873t:dbg:poke 10001c04 3 4
+873t:dbg:poke 10001c1c 1 4
+873t:dbg:poke 10001c40 30652 4
+874t:dbg:poke 10001c44 9 4
+874t:dbg:poke 10001c5c 1 4
+1001t:dbg:poke 49a51c 2 1
+1001t:dbg:poke 49a630 3 1
+1001t:dbg:call 481426 10000000
+1002t:dbg:call 481426 10000040
+1002t:dbg:call 481426 10000080
+1002t:dbg:call 481426 100000c0
+1003t:dbg:call 485d7b 10000100
+1003t:dbg:call 485d7b 10000140
+1003t:dbg:call 481426 10000180
+1004t:dbg:call 485d7b 100001c0
+1004t:dbg:call 485d7b 10000200
+1004t:dbg:call 485d7b 10000240
+1005t:dbg:call 485d7b 10000280
+1005t:dbg:call 485d7b 100002c0
+1005t:dbg:call 485ef3 10000300
+1006t:dbg:call 485ef3 10000340
+1006t:dbg:call 481426 10000380
+1006t:dbg:call 48181a 100003c0
+1007t:dbg:call 48181a 10000400
+1007t:dbg:call 48181a 10000440
+1007t:dbg:call 48181a 10000480
+1008t:dbg:call 485dfc 100004c0
+1008t:dbg:call 485dfc 10000500
+1008t:dbg:call 485dfc 10000540
+1009t:dbg:call 485ef3 10000580
+1009t:dbg:call 485d7b 100005c0
+1009t:dbg:call 48181a 10000600
+1010t:dbg:call 485dfc 10000640
+1010t:dbg:call 481426 10000680
+1010t:dbg:poke 51bcdc 1 4
+1011t:dbg:call 481426 100006c0
+1011t:dbg:call 481426 10000700
+1011t:dbg:poke 51bcdc 100 4
+1012t:dbg:poke 51bcec 65535 4
+1012t:dbg:call 481426 10000740
+1012t:dbg:poke 51bcec 80 4
+1013t:dbg:call 4817f2 10000780
+1013t:dbg:call 4817f2 100007c0
+1013t:dbg:call 4817f2 10000800
+1014t:dbg:call 4817f2 10000840
+1014t:dbg:call 481806 10000880
+1014t:dbg:call 481806 100008c0
+1015t:dbg:call 481806 10000900
+1015t:dbg:call 481806 10000940
+1015t:dbg:call 485b72 1 6e
+1016t:dbg:call 485b72 2 60ab
+1016t:dbg:call 485ba9 2 7
+1016t:dbg:call 485ba9 2 63
+1017t:dbg:call 485dfc 10000980
+1017t:dbg:call 485dfc 100009c0
+1017t:dbg:call 485dfc 10000a00
+1018t:dbg:call 485dfc 10000a40
+1018t:dbg:call 485dfc 10000a80
+1018t:dbg:call 489034 60ab 5 3
+1019t:dbg:call 489034 0 2 2
+1019t:dbg:call 489034 ffff 4 1
+1019t:dbg:call 481833 10000ac0
+1020t:dbg:call 481833 10000b00
+1020t:dbg:call 481833 10000b40
+1020t:dbg:call 481be8 10000b80
+1021t:dbg:call 481833 10000bc0
+1021t:dbg:call 481c03 10000c00
+1021t:dbg:call 481833 10000c40
+1022t:dbg:poke 50995a 0 2
+1022t:dbg:call 481833 10000c80
+1022t:dbg:poke 50995a 150 2
+1023t:dbg:poke 51bce0 1 4
+1023t:dbg:call 481833 10000cc0
+1023t:dbg:poke 51bce0 100 4
+1024t:dbg:call 481bcf 10000d00
+1024t:dbg:call 481bcf 10000d40
+1024t:dbg:call 481bcf 10000d80
+1025t:dbg:call 485e98 10000dc0
+1025t:dbg:call 485ec2 10000e00
+1025t:dbg:call 485ec2 10000e40
+1026t:dbg:call 485ec2 10000e80
+1026t:dbg:call 4890fa 5fb7
+1026t:dbg:call 4890fa 60b7
+1027t:dbg:call 4890fa 60b8
+1027t:dbg:call 4890fa 60b9
+1027t:dbg:call 4890fa 0
+1028t:dbg:call 4890fa 5fb8
+1028t:dbg:call 4819d7 10000ec0
+1028t:dbg:call 4819d7 10000f00
+1029t:dbg:call 4819d7 10000f40
+1029t:dbg:poke 123040bc 67 1
+1029t:dbg:call 4819d7 10000f80
+1030t:dbg:poke 123040bc 66 1
+1030t:dbg:poke 51bce4 1 4
+1030t:dbg:call 4819d7 10000fc0
+1031t:dbg:poke 51bce4 100 4
+1031t:dbg:call 481b9e 10001000
+1031t:dbg:call 481bb1 10001040
+1032t:dbg:call 481b9e 10001080
+1032t:dbg:call 481bb1 100010c0
+1032t:dbg:call 481bb1 10001100
+1033t:dbg:call 481b46 10001140
+1033t:dbg:call 481b46 10001180
+1033t:dbg:call 481b46 100011c0
+1034t:dbg:call 481b46 10001200
+1034t:dbg:call 485e53 10001240
+1034t:dbg:call 485e7c 10001280
+1035t:dbg:call 485e66 100012c0
+1035t:dbg:call 485e7c 10001300
+1035t:dbg:call 485e53 10001340
+1036t:dbg:call 485e7c 10001380
+1036t:dbg:call 485e66 100013c0
+1036t:dbg:call 485e7c 10001400
+1037t:dbg:call 485e53 10001440
+1037t:dbg:call 485e7c 10001480
+1037t:dbg:call 485e66 100014c0
+1038t:dbg:call 485e7c 10001500
+1038t:dbg:call 485e53 10001540
+1038t:dbg:call 485f20 10001580
+1039t:dbg:call 485f20 100015c0
+1039t:dbg:poke 4dfb38 40 2
+1039t:dbg:call 485f20 10001600
+1040t:dbg:poke 4dfb38 0 2
+1040t:dbg:call 482020 10001640
+1040t:dbg:call 482020 10001680
+1041t:dbg:call 482020 100016c0
+1041t:dbg:call 482020 10001700
+1041t:dbg:call 482020 10001740
+1042t:dbg:call 482020 10001780
+1042t:dbg:call 482020 100017c0
+1042t:dbg:call 482020 10001800
+1043t:dbg:call 482085 10001840
+1043t:dbg:call 482085 10001880
+1043t:dbg:call 4820e7 100018c0
+1044t:dbg:call 4820e7 10001900
+1044t:dbg:call 4820e7 10001940
+1044t:dbg:call 48213c 10001980
+1045t:dbg:call 48213c 100019c0
+1045t:dbg:call 48213c 10001a00
+1045t:dbg:call 4821f0 10001a40
+1046t:dbg:call 4821f0 10001a80
+1046t:dbg:call 4821f0 10001ac0
+1046t:dbg:call 482265 10001b00
+1047t:dbg:call 482265 10001b40
+1047t:dbg:call 482265 10001b80
+1047t:dbg:call 4822ab 10001bc0
+1048t:dbg:call 4822ab 10001c00
+1048t:dbg:call 4822ab 10001c40
+1048t:dbg:poke 49a51c 200 1
+1049t:dbg:poke 49a630 200 1
