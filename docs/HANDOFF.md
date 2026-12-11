@@ -1,18 +1,18 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-11, after P4-09.
+the git log. Last updated 2026-12-11, after P4-10.
 
 ## State
 
-* Phase P4 (host cut-over, `docs/P4_PLAN.md`). Done: P3, and P4-01 to P4-09. **Next: P4-10**, when the owner says go.
+* Phase P4 (host cut-over, `docs/P4_PLAN.md`). Done: P3, and P4-01 to P4-10. **Next: P4-11**, when the owner says go.
   The owner did P4-08's window check on 2026-12-11: all checks pass.
 * No guest code runs in the scenarios any more, start-up and exit included, but for what the debug console calls by hand in `m01-marks`
   (retired drawing code). No import stub is reached. The whole run is one coroutine, from the entry point (`crt::startup::entry`).
-  Ported code still calls the 41 `P3-CRT-cold` rows as guest code, on paths no scenario takes.
+  The cold C runtime is ported too (P4-10): no `todo` row is left.
 * The guest's exit ends a frame, so a scenario that quits (`menu-quit`, `m01-quit`) compares what the shutdown left.
-* `inventory/functions.csv` (`python3 -I tools/plan_batches.py status`): game region 1264 verified, 31 ported, 568 retired, 1 n/a; crt region 92 verified,
-  30 ported, 108 retired, 41 todo (`P3-CRT-cold`). `plan_batches.py next` hands out nothing: every `todo` row is tagged.
+* `inventory/functions.csv` (`python3 -I tools/plan_batches.py status`): game region 1264 verified, 31 ported, 568 retired, 1 n/a; crt region 162 verified,
+  109 retired. No row is `todo`.
 * 48 scenarios. `rl-tool validate all`: all replays identical, **0 difftest failures expected**, about 10 min on 12 threads
   (6.5 on 16). `rl-tool audio-hash all` identical.
 
@@ -42,6 +42,12 @@ the git log. Last updated 2026-12-11, after P4-09.
   `cargo build --release --workspace` before any replay: replays run `target/release/rising-lands`.
 * Fixtures: `rl-tool capture --scenario NAME --out DIR ADDR...`, `rl-tool difftest --dir DIR`, then copy them into `local/fixtures`.
   Into `local/fixtures` itself, give every address in one call: a capture of one address wipes it.
+* Synthetic difftest, for a function no scenario runs: `rl-tool difftest --synthetic N [--seed S] [-j N] ADDR...|all` runs the original
+  (in Unicorn, from the memory the start-up leaves) and the port on N made-up calls, and compares them as fixtures are. The same seed
+  gives the same calls; `--only K` runs call K alone, `-v` shows it whole. Besides failures it prints the original's faults and hangs
+  (not compared), and its instructions never run and jumps that went one way only: an input class the generator lacks.
+  A row needs a generator: `crates/rl-tool/src/synthetic/generate.rs` (70 crt rows have one, seconds for `1000 all`). It needs the exe, so CI does not run it.
+  Known: about 1 call in 100,000 of `0x4925ba`/`0x4925ff` fails by 1 ulp, the emulator's (host libm) rounding; see P4-10's Result.
 * `rl-tool validate --ports A,B`: quick check while iterating (reads `local/replay/*/coverage.csv`, made by `rl-tool coverage`).
   `rl-tool coverage --native all` needs a `--work` of its own (say `local/replay-cov-native`), or it overwrites that index.
 * Stack check: `rl-tool validate --esp-trace --no-difftest SCENARIO...`, then `tools/esp_trace_diff.py --new-pairs` (`docs/PORTING_GUIDE.md` §5).
@@ -53,14 +59,7 @@ the git log. Last updated 2026-12-11, after P4-09.
 
 | batch | what | depends on |
 |---|---|---|
-| **P4-10** | the 41 `P3-CRT-cold` rows and the 30 `ported` crt rows, by a synthetic difftest | P4-01 (done) |
-| P4-11 | P4 exit check, writes the P5 batches | all |
-
-The crt rows (P3-CRT-TAIL's triage), for P4-10:
-
-* **`P3-CRT-cold`** (41): the float formatter `0x490254` and its callees, strtod `0x490397`/`0x49190f`, `0x490208`, soft arctangent `0x492240`/`0x492c3b`,
-  math-error dispatch `0x492440`.. and its stderr printer: ported routines call them as guest code, on paths no scenario runs.
-* 30 `ported` crt rows, none run by a replay: scanf %c/%s/%[/%n/float, fputc, printf helpers, console, heap release, math error, soft fpatan.
+| **P4-11** | P4 exit check, writes the P5 batches | all |
 
 ## Other open items
 

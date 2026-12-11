@@ -1,6 +1,6 @@
 # P4 plan: host cut-over (2026-12-09)
 
-Progress (2026-12-11): P4-01 to P4-09 done; P4-10 is next, on the owner's go-ahead.
+Progress (2026-12-11): P4-01 to P4-10 done; P4-11 is next, on the owner's go-ahead.
 
 Goal (`docs/PLAN.md`): ported code calls Rust services directly and the main loop is native. Exit: no
 import stub is reached in the scenario runs. Batches: `batches/P4-01.md` .. `P4-11.md`.
@@ -58,7 +58,7 @@ committed to `.hashes`.
 | P4-07a..e (done) | the AI script's 191 functions (P4-AUDIT) | P4-07, in order | sonnet (a, b, d), opus (c, e) | difftest, replays, new scenarios for the 51 no scenario runs |
 | P4-08 (done) | native WinMain `0x460170` + `0x47500e`, pump service, shutdown scenario | P4-06, P4-07 | opus | replays, no guest game code runs, census, hand play |
 | P4-09 | native entry point; 83 `P4-CRT` rows | P4-08, Q3 | opus | frame-0 state hash, zero guest instructions |
-| P4-10 | 41 `P3-CRT-cold` rows + 31 unverified crt rows | P4-01, Q5 | opus | synthetic difftest |
+| P4-10 (done) | 41 `P3-CRT-cold` rows + 30 unverified crt rows | P4-01, Q5 | opus | synthetic difftest |
 | P4-11 | exit check; write P5 batches | all | sonnet | zero stubs, zero guest code |
 
 Parallel (if Q7 allows): after P4-01, the chain P4-02 → 03 → 04 (shared files: `com.rs`, `Services`),
