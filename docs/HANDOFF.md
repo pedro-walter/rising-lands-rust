@@ -1,7 +1,7 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-11, after P4-11.
+the git log. Last updated 2026-12-11, after P5-01.
 
 ## PIN: oracle archive
 
@@ -15,8 +15,7 @@ functions `m01-marks` calls (P5-02 unblocked); D6 = archive in `local/oracle-arc
 ## State
 
 * Phase P4 (host cut-over, `docs/P4_PLAN.md`) is done: P3, P4-01 to P4-11. P4's exit check (P4-11): 0 import stubs reached; guest code in 1
-  of 48 scenarios only. **Next: P5 (`docs/P5_PLAN.md`), `batches/P5-01.md`, when the owner says go**, and the owner's decisions D1 to D7 there
-  (P5-02 needs D4; P5-09 needs D1 and D3).
+  of 48 scenarios only. P5-01 (keep the oracle) is done: tag `emu-pre-p5`, `docs/ORACLE.md`, `tools/oracle-archive.sh`, archive verified. **Next: P5-02 (`batches/P5-02.md`, D4 = port them), when the owner says go**; P5-09 waits for P6 (D1) and D3.
   The owner did P4-08's window check on 2026-12-11: all checks pass.
 * No guest code runs in 47 of 48 scenarios, start-up and exit included. `m01-marks` still runs 3 functions: its debug console calls the retired
   `0x402738` and `0x402c98` by hand (and 7 bytes of `0x4020ec`); P5-02 settles it (D4). No import stub is reached. The whole run is one coroutine, from the entry point (`crt::startup::entry`).
@@ -51,6 +50,7 @@ functions `m01-marks` calls (P5-02 unblocked); D6 = archive in `local/oracle-arc
 
 * Env: `RL_INSTALL=$HOME/development/rising-lands-re/original/INSTALHD`, `RL_DISC=$HOME/development/rising-lands-re/original`.
   `cargo build --release --workspace` before any replay: replays run `target/release/rising-lands`.
+* Oracle (tag, archive, thin spots): `docs/ORACLE.md`. `local/fixtures` now has 1151 function directories.
 * Fixtures: `rl-tool capture --scenario NAME --out DIR ADDR...`, `rl-tool difftest --dir DIR`, then copy them into `local/fixtures`.
   Into `local/fixtures` itself, give every address in one call: a capture of one address wipes it.
 * Synthetic difftest, for a function no scenario runs: `rl-tool difftest --synthetic N [--seed S] [-j N] ADDR...|all` runs the original
@@ -58,7 +58,7 @@ functions `m01-marks` calls (P5-02 unblocked); D6 = archive in `local/oracle-arc
   gives the same calls; `--only K` runs call K alone, `-v` shows it whole. Besides failures it prints the original's faults and hangs
   (not compared), and its instructions never run and jumps that went one way only: an input class the generator lacks.
   A row needs a generator: `crates/rl-tool/src/synthetic/generate.rs` (70 crt rows have one, seconds for `1000 all`). It needs the exe, so CI does not run it.
-  Known: about 1 call in 100,000 of `0x4925ba`/`0x4925ff` fails by 1 ulp, the emulator's (host libm) rounding; see P4-10's Result.
+  Known: about 2 to 3 calls in 100,000 of `0x4925ba`/`0x4925ff` fails by 1 ulp, the emulator's (host libm) rounding; see P4-10's Result.
 * `rl-tool validate --ports A,B`: quick check while iterating (reads `local/replay/*/coverage.csv`, made by `rl-tool coverage`).
   `rl-tool coverage --native all` needs a `--work` of its own (say `local/replay-cov-native`), or it overwrites that index.
 * Stack check: `rl-tool validate --esp-trace --no-difftest SCENARIO...`, then `tools/esp_trace_diff.py --new-pairs` (`docs/PORTING_GUIDE.md` §5).
@@ -68,7 +68,7 @@ functions `m01-marks` calls (P5-02 unblocked); D6 = archive in `local/oracle-arc
 
 ## Next work, in order
 
-P5, one batch at a time (`docs/P5_PLAN.md`): P5-01 keep the oracle (sonnet), P5-02 `m01-marks` (sonnet, D4), P5-03 prove no guest code can run (opus),
+P5, one batch at a time (`docs/P5_PLAN.md`): P5-01 done; P5-02 `m01-marks` (sonnet, D4), P5-03 prove no guest code can run (opus),
 P5-04 host state without `Uc` (opus), P5-05 flat machine (opus), P5-06 frontend/console/audio on it (opus), P5-07 own `atan2` (opus; independent),
 P5-08 `emu` feature, flat by default (sonnet), P5-09 remove Unicorn (sonnet; gated on D1 and D3).
 

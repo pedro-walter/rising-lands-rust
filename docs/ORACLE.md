@@ -1,0 +1,91 @@
+# The oracle: what the original exe gave us, and how to get it back
+
+Everything the port is checked against was made by the original `RISING.EXE` running in the emulator. Once
+Unicorn is removed (P5-08/P5-09, `docs/P5_PLAN.md`) no new answer can be had, so this page says what exists
+and how to rebuild the rest. Written in P5-01, 2026-12-11.
+
+## What there is
+
+1. **Recordings in git**: `scenarios/*.rec` and `*.hashes` (48 scenarios): inputs and per-frame state, screen and
+   audio hashes of the original. `rl-tool replay all` compares the port to them. Valid as long as memory stays at
+   the original's layout (until P6 moves a subsystem).
+2. **Fixtures** (local, never committed, derived from the exe): `local/fixtures`, one directory per function
+   address, up to 64 recorded calls each (`rl-tool difftest`). 1151 directories (828 at the start of P5-01, 323 added
+   by P5-01's extra capture), 39,852 files, 9.8 GB. Other local capture directories `local/fixtures-*` hold
+   174 more functions' fixtures that were never merged.
+3. **Archive**: `local/oracle-archive/` (gitignored, inside the repo; decision D6): one `NAME.tar.zst` per function
+   directory plus `MANIFEST.tsv` (commit, date, file count, sha256 of the tar stream and of the archive per
+   directory). The first fixture set sits at the top level, every other set under `extra/<set>/` (the
+   `local/fixtures-*` directories and `fixtures-p501`, P5-01's capture). About 0.8 GB packed (9.8 GB of fixtures compress well).
+   **PIN: delete `local/oracle-archive` once we are sure things work; ask the owner first.**
+4. **Tags**: `emu-pre-p5` (the last state with the whole emulator and its tools; P5-01), `emu-final` (P5-09).
+5. This page.
+
+## Make and check the archive
+
+```
+tools/oracle-archive.sh                         # packs local/fixtures into local/oracle-archive
+tools/oracle-archive.sh --src local/fixtures-X --out local/oracle-archive/extra/fixtures-X
+tools/oracle-archive.sh --verify                # decompresses everything and compares with the manifests
+```
+
+Unpack one function: `tar --zstd -xf local/oracle-archive/0x4xxxxx.tar.zst -C DIR`. The pack never modifies its
+source. `--verify` reads every archive back (archive sha256, sha256 of the decompressed tar stream, file count).
+
+## Rebuild the oracle (any time later)
+
+```
+git checkout emu-pre-p5            # or emu-final
+export RL_INSTALL=<the INSTALHD folder> RL_DISC=<the extracted disc root>
+cargo build --release --workspace
+target/release/rl-tool capture --scenario all -n 16 --out local/fixtures-new ADDR...   # all addresses in ONE call
+target/release/rl-tool difftest --dir local/fixtures-new ADDR...
+target/release/rl-tool difftest --synthetic N --seed S all                              # crt rows with a generator
+target/release/rl-tool replay --native none --twice all                                 # original beside the recordings
+```
+
+Rules: give every address in one `capture` call and write to a separate `--out` (a one-address capture into a
+directory wipes it); copy into `local/fixtures` only after the difftest passes. Needs the local exe and disc.
+
+## Thin spots (2026-12-11, after P5-01)
+
+Ported or verified rows (1457). A "call" is one recorded fixture call; fixtures counted over `local/fixtures`
+and the other `local/fixtures-*` sets.
+
+| rows | state |
+|---|---|
+| 890 | 8 or more fixture calls |
+| 407 | game, 1 to 7 calls: every scenario reaches them, but they are called so rarely that the 48 scenarios give no more |
+| 71 | crt, 0 calls, a synthetic generator (`rl-tool difftest --synthetic`) covers them |
+| 54 | crt, 0 calls, no generator (the cold C runtime the start-up and shutdown run; checked only by the replays) |
+| 20 | crt, 1 to 7 calls, no generator |
+| 9 | game, 0 calls, never reached by a scenario: `0x40f645` `0x458088` `0x4580d4` and six in `0x47cd08..0x47cebe` (video switch, movies, Korean/Japanese glyphs) |
+| 6 | game, 0 calls, reached but cannot be captured: `0x460170` (window main), four multiplayer enumeration callbacks (`0x46d430` `0x46d49c` `0x46d4df` `0x46d55c`), `0x47c82c` (movie play, resumable) |
+
+Before P5-01, `local/fixtures` alone had 535 rows at 8+ calls; 485 game rows reached by scenarios had none (their
+fixtures sat in side sets or were never captured). P5-01 captured all that were missing: 330 addresses in one
+call, 16 calls each: 324 produced fixtures and all of them pass `rl-tool difftest`.
+
+The 54 crt rows with no generator (addresses): 
+`0x48d3c8 0x48d5ce 0x48d7f4 0x48d933 0x48d93a 0x48d942 0x48db89 0x48e327 0x48e517 0x48e53e 0x48e634 0x48e694 0x48e788
+0x48e7ad 0x48e7c7 0x48e7cd 0x48e7d2 0x48ea5d 0x48ea98 0x48eb82 0x48ebf6 0x48ec6d 0x48ecd5 0x48ed73 0x48eda2 0x48ee4e
+0x48efab 0x48f2c2 0x48f400 0x48f45f 0x48f600 0x48fb01 0x48fb46 0x48fc5b 0x48fcf9 0x48fd25 0x48fd54 0x48fd95 0x48fdea
+0x48fdff 0x48fee7 0x48ff4a 0x490042 0x4900ea 0x490447 0x49054b 0x49055c 0x491298 0x49138d 0x491457 0x491b23 0x491ffb
+0x492004 0x49203e`. A generator for them is the way to thin these out, while the emulator exists.
+
+## Synthetic runs and the ports-off check
+
+* `rl-tool difftest --synthetic 1000000 --seed S -j 12 all`, seeds 1, 2, 3 (71 crt rows with a generator; about 22 minutes
+  a seed on 12 threads). 69 rows pass every call. Only `0x4925ba` and `0x4925ff` fail, by 1 ulp in the low bits of the
+  result (seed 1: 32 and 30 calls in 1,000,000; seed 2: 26 and 24; seed 3: 23 and 24): the known failure of the
+  emulator's host libm (`docs/HANDOFF.md`), the port is right. Left failing on purpose. Two rows (`0x48f5f9`,
+  `0x490254`) have about 0.5% of calls that hang in the original (not compared), and six rows have original faults (not
+  compared), identical in all three seeds.
+* `rl-tool replay --native none --twice all`, the last time the original runs beside the recordings: 48 scenarios,
+  2 runs each, all 96 identical to their `.hashes`; 5 min 27 s on 12 threads.
+
+## Not available once the emulator is gone
+
+New fixtures, synthetic calls, `--native none` replays, guest coverage and the stub census (see
+`docs/P5_PLAN.md`). Changes to a port are then checked by `rl-tool replay all` against the committed hashes and by the
+difftest of the archived fixtures.
