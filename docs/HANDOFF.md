@@ -1,16 +1,18 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-10, after P4-07e.
+the git log. Last updated 2026-12-11, after P4-08.
 
 ## State
 
-* Phase P4 (host cut-over, `docs/P4_PLAN.md`). Done: P3, and P4-01 to P4-07e. **Next: P4-08**, when the owner says go.
-* The main loop (`0x460170`, `0x47500e`) is the only game code that still runs emulated (besides the C runtime's start-up); the
-  stubs still reached are theirs.
-* `inventory/functions.csv` (`python3 -I tools/plan_batches.py status`): game region 1258 verified, 35 ported, 568 retired, 2 todo (P4-08), 1 n/a; crt region 71 verified,
+* Phase P4 (host cut-over, `docs/P4_PLAN.md`). Done: P3, and P4-01 to P4-08. **Next: P4-09**, when the owner says go.
+  P4-08's window check by the owner is still to do (steps in `batches/P4-08.md`).
+* No game code runs emulated any more: the main loop is native and the whole game runs on one coroutine (`main_loop::win_main`). What is
+  left is the C runtime's start-up and exit; the 8 stubs still reached are theirs.
+* The guest's exit ends a frame, so a scenario that quits (`menu-quit`, `m01-quit`) compares what the shutdown left.
+* `inventory/functions.csv` (`python3 -I tools/plan_batches.py status`): game region 1264 verified, 31 ported, 568 retired, 1 n/a; crt region 71 verified,
   31 ported, 45 retired, 124 todo (83 tagged `P4-CRT`, 41 `P3-CRT-cold`). `plan_batches.py next` hands out nothing: every `todo` row is tagged.
-* 45 scenarios. `rl-tool validate all`: all replays identical, **0 difftest failures expected**, about 9 min on 12 threads
+* 47 scenarios. `rl-tool validate all`: all replays identical, **0 difftest failures expected**, about 10 min on 12 threads
   (6.5 on 16). `rl-tool audio-hash all` identical.
 
 ## How to work (the owner's standing rules)
@@ -50,8 +52,7 @@ the git log. Last updated 2026-12-10, after P4-07e.
 
 | batch | what | depends on |
 |---|---|---|
-| **P4-08** | native main loop `0x460170` + `0x47500e`, message pump service, shutdown scenario; its file holds all that is known | done ones |
-| P4-09 | native entry point, the 83 `P4-CRT` rows | P4-08 |
+| **P4-09** | native entry point, the 83 `P4-CRT` rows; the start-up rows that run are in its file, the exit ones in P4-08's Result | P4-08 (done) |
 | P4-10 | the 41 `P3-CRT-cold` rows and the 31 `ported` crt rows, by a synthetic difftest | P4-01 (done) |
 | P4-11 | P4 exit check, writes the P5 batches | all |
 
@@ -60,14 +61,14 @@ The crt rows (P3-CRT-TAIL's triage), for P4-09 and P4-10:
 * **`P4-CRT`** (83): entry `0x48d3c8`, `0x48fdff`, `0x48e7d7`, `0x48e8db`, init `0x48e564`..`0x48e609`, `0x4903a6`, `0x490806`, `0x490c04`,
   `0x4910bb`, `0x491100`, `0x49119a`, `0x49141c`, `0x4921dc` (FDIV check); exit and fatal error `0x48e921`, `0x4901f5`, `0x4903cd`..`0x49042a`,
   `0x490851`; signals and console handler `0x4905a9`..`0x4906da`; locks `0x490cba`..`0x490da3`; TLS and threads `0x490dc8`..`0x491050`,
-  `0x491cf0`..`0x491e13`, `0x493549`..`0x4936c9`; stream table close `0x491211`/`0x491222`; `remove` `0x48ebf1`. Only the start-up path runs, once a run.
+  `0x491cf0`..`0x491e13`, `0x493549`..`0x4936c9`; stream table close `0x491211`/`0x491222`; `remove` `0x48ebf1`. Only the start-up path runs, once a run, and the exit in the two quit scenarios.
 * **`P3-CRT-cold`** (41): the float formatter `0x490254` and its callees, strtod `0x490397`/`0x49190f`, `0x490208`, soft arctangent `0x492240`/`0x492c3b`,
   math-error dispatch `0x492440`.. and its stderr printer: ported routines call them as guest code, on paths no scenario runs.
 * 31 `ported` crt rows, none run by a replay: scanf %c/%s/%[/%n/float, fputc, printf helpers, console, heap release, math error, soft fpatan.
 
 ## Other open items
 
-* Game rows still `ported` (35): 20 multiplayer (above); the shutdown path `0x474f8c`, `0x41819c`, `0x40f589`, `0x43f68c` (P4-08); movies
+* Game rows still `ported` (31): 20 multiplayer (above); movies
   `0x4580d4`, `0x458088`, `0x4581bc` (none plays in a scenario); the Korean and Japanese glyphs (six, no such font); `0x40f645`
   video mode switch; `0x4181a1` window procedure (the host calls it, no fixture).
 * Giants' code no replay reaches: the type 0xd work states (a vehicle; needs a mission with one), the marker tiles of `0x407dd3`, about half of `0x44bc74`
