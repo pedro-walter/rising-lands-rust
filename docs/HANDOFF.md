@@ -1,7 +1,7 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-11, after P5-01.
+the git log. Last updated 2026-12-11, after P5-01 and the multiplayer plan.
 
 ## PIN: oracle archive
 
@@ -10,12 +10,15 @@ the git log. Last updated 2026-12-11, after P5-01.
 ## Owner decisions of 2026-12-11
 
 D1 = keep the emulator behind the `emu` feature (off by default) until P6 moves the first subsystem, then delete (P5-09 waits for that); D4 = port the two
-functions `m01-marks` calls (P5-02 unblocked); D6 = archive in `local/oracle-archive/`; D3 (multiplayer first) still open; D2, D5, D7 as recommended.
+functions `m01-marks` calls (P5-02 unblocked); D6 = archive in `local/oracle-archive/`; D2, D5, D7 as recommended.
+D3 answered the same day: multiplayer is tested before the emulator goes, by two copies of the game on this machine; plus optional computer
+clans run by the host only, and desync avoidance/resync. Plan and findings: `docs/MULTIPLAYER_PLAN.md`; batches MP-01, MP-02, MP-03.
 
 ## State
 
 * Phase P4 (host cut-over, `docs/P4_PLAN.md`) is done: P3, P4-01 to P4-11. P4's exit check (P4-11): 0 import stubs reached; guest code in 1
-  of 48 scenarios only. P5-01 (keep the oracle) is done: tag `emu-pre-p5`, `docs/ORACLE.md`, `tools/oracle-archive.sh`, archive verified. **Next: P5-02 (`batches/P5-02.md`, D4 = port them), when the owner says go**; P5-09 waits for P6 (D1) and D3.
+  of 48 scenarios only. P5-01 (keep the oracle) is done: tag `emu-pre-p5`, `docs/ORACLE.md`, `tools/oracle-archive.sh`, archive verified. **Next: P5-02 (`batches/P5-02.md`, D4 = port them) or MP-01 (`batches/MP-01.md`), whichever the owner starts; no batch is approved
+  yet.** The main thread recommended MP-01 first, while the emulator is the default. P5-09 waits for P6 (D1) and MP-01 .. MP-03 (D3).
   The owner did P4-08's window check on 2026-12-11: all checks pass.
 * No guest code runs in 47 of 48 scenarios, start-up and exit included. `m01-marks` still runs 3 functions: its debug console calls the retired
   `0x402738` and `0x402c98` by hand (and 7 bytes of `0x4020ec`); P5-02 settles it (D4). No import stub is reached. The whole run is one coroutine, from the entry point (`crt::startup::entry`).
@@ -28,7 +31,7 @@ functions `m01-marks` calls (P5-02 unblocked); D6 = archive in `local/oracle-arc
 
 ## How to work (the owner's standing rules)
 
-* **One P4 batch at a time, by one agent, then wait for the owner's go-ahead** before the next one. Claim, work and finish as
+* **One batch at a time, by one agent, then wait for the owner's go-ahead** before the next one. Claim, work and finish as
   `batches/README.md` says: straight to `master`, no PR, no worktree, no force push, no bare `git stash`.
 * Push progress as you go and keep the batch file current, so that another agent can take over at any point.
 * Done means `tools/ci-local.sh` green and `rl-tool validate all` clean. GitHub CI is not awaited; a red run is looked at
@@ -41,8 +44,9 @@ functions `m01-marks` calls (P5-02 unblocked); D6 = archive in `local/oracle-arc
   No change of rules or of anything a player notices without asking.
 * Names from the game's symbol file `RISING.SBL` may be used if they are sensible English (translate French ones); the file, a dump of it or
   its raw list of names are never committed. Nor is any game data, fixture, disassembly or decompiled C: the repo is public.
-* Multiplayer: its rows ran only on the offline network, so they stay `ported`; report it as untested, do not wait for it.
-  The crash when the session is lost (C15 in `docs/FIXES.md`) is left for when multiplayer is tested.
+* Multiplayer: its rows ran only on the offline network, so they stay `ported` until MP-01's two-copy runs; outside the MP batches report it as
+  untested. C15 (crash when the session is lost) is fixed in MP-01. Scenarios, unit tests and `validate` open no sockets; only the MP harness
+  does, on loopback, never UPnP (`RL_NO_UPNP=1`).
 * Fix a reported mismatch right away unless it needs more ports. Unit tests for a port come after it is verified working.
 * If a command is refused, do without it and say so.
 
@@ -70,7 +74,10 @@ functions `m01-marks` calls (P5-02 unblocked); D6 = archive in `local/oracle-arc
 
 P5, one batch at a time (`docs/P5_PLAN.md`): P5-01 done; P5-02 `m01-marks` (sonnet, D4), P5-03 prove no guest code can run (opus),
 P5-04 host state without `Uc` (opus), P5-05 flat machine (opus), P5-06 frontend/console/audio on it (opus), P5-07 own `atan2` (opus; independent),
-P5-08 `emu` feature, flat by default (sonnet), P5-09 remove Unicorn (sonnet; gated on D1 and D3).
+P5-08 `emu` feature, flat by default (sonnet), P5-09 remove Unicorn (sonnet; gated on D1 and on MP-01..03).
+
+Multiplayer (`docs/MULTIPLAYER_PLAN.md`), before P5-09, order against P5-02..08 for the owner to choose: MP-01 two-copy harness, drift report,
+20 rows verified, C15 (opus); MP-02 handshake, desync detection, resync (opus); MP-03 optional computer clans run by the host (opus).
 
 ## Other open items
 

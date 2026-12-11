@@ -37,6 +37,7 @@ inventory, so they always reflect what is ready.
 
 `docs/HANDOFF.md`: current status, how batches are run and validated now, and the next work in order.
 `docs/P5_PLAN.md`: what still depends on Unicorn, what is lost without it, the P5 batches and the owner's open decisions.
+Multiplayer is tested and extended before Unicorn is removed (owner, 2026-12-11): `docs/MULTIPLAYER_PLAN.md`, batches MP-01 .. MP-03.
 P5's loop keeps the original's frame and pacing (P4 decision Q2), not `rl-platform`'s fixed tick that older text mentions.
 
 ## Where the detail is

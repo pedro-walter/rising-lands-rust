@@ -68,7 +68,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P4-09 | Native entry point; `P4-CRT` rows (done) | P4-08 | opus |
 | P4-10 | `P3-CRT-cold` rows; synthetic difftest (done) | P4-01 | opus |
 | P4-11 | P4 exit check; write P5 batches (done) | P4-01..P4-10, P4-07a..e | sonnet |
-| P5-01 | Keep the oracle: tag, fixture archive, thin spots | P4-11 | sonnet |
+| P5-01 | Keep the oracle: tag, fixture archive, thin spots (done) | P4-11 | sonnet |
 | P5-02 | `m01-marks` (owner decision D4) | P5-01 | sonnet |
 | P5-03 | Prove no guest code can run; delete guest-address patches and hooks | P5-02 | opus |
 | P5-04 | Host state without `Uc` | P5-03 | opus |
@@ -77,3 +77,6 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P5-07 | Own `atan2` (platform-independent `fpatan`) | P5-01 | opus |
 | P5-08 | `emu` feature, flat by default | P5-06, P5-07 | sonnet |
 | P5-09 | Remove Unicorn (gated on owner decisions D1, D3) | P5-08 | sonnet |
+| MP-01 | Multiplayer: two copies on loopback, drift report, 20 rows verified, C15 (`docs/MULTIPLAYER_PLAN.md`) | P5-01 | opus |
+| MP-02 | Multiplayer: handshake, desync detection, resync | MP-01 | opus |
+| MP-03 | Multiplayer: optional computer clans, AI run by the host | MP-02 | opus |

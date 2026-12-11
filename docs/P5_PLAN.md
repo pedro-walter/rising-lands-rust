@@ -46,12 +46,13 @@ driver's logic, `rl-platform`, `rl-host`, the savegame ports (game saves are gue
 the repo) with its manifest; (3) the git tags `emu-pre-p5` (P5-01) and `emu-final` (P5-09), from which the emulator and its tools build
 again; (4) `docs/ORACLE.md` with the thin spots. Before removal also: owner decision D3 (multiplayer), the cross-platform check (D5).
 
-## Owner decisions (2026-12-11: D1, D4, D6 decided; D3 open; D2, D5, D7 recommended defaults, no objection)
+## Owner decisions (2026-12-11: D1, D3, D4, D6 decided; D2, D5, D7 recommended defaults, no objection)
 
 * **D1 = (b)**: the emulator stays behind the `emu` feature, off by default, until P6 moves the first subsystem; then it is deleted. P5-09 waits for that.
 * **D4 = (a)**: port the two functions `m01-marks` calls (P5-02 is unblocked).
 * **D6**: the fixture archive goes in `local/oracle-archive/` (gitignored, inside the repo). PIN: delete it once we are sure things work; ask the owner first.
-* **D3** (multiplayer first): still open.
+* **D3** (multiplayer first): answered 2026-12-11: yes, before P5-09, by two copies of the game on this machine (MP-01), plus desync
+  detection and resync (MP-02) and optional computer clans run by the host (MP-03). `docs/MULTIPLAYER_PLAN.md`.
 
 
 | id | question | options | recommendation |
@@ -76,7 +77,7 @@ again; (4) `docs/ORACLE.md` with the thin spots. Before removal also: owner deci
 | P5-06 | frontend, debug console, audio on the flat machine | P5-05 | opus |
 | P5-07 | own `atan2` (platform-independent `fpatan`) | P5-01 | opus |
 | P5-08 | `emu` feature, flat by default, CI both ways | P5-06, P5-07 | sonnet |
-| P5-09 | remove Unicorn (gated on D1, D3) | P5-08 | sonnet |
+| P5-09 | remove Unicorn (gated on D1, D3 = MP-01..03) | P5-08, MP-03 | sonnet |
 
 ## Docs outdated by this plan
 
