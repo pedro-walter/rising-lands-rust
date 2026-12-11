@@ -465,7 +465,7 @@ pub mod runs;
 mod tests;
 
 /// Guest `0x45f352`: frees the five record blocks in [`RECORD_PTRS`].
-#[port(0x45f352, abi = "", check = 0xc7bf_d553, clobbers = "eax, eflags")]
+#[port(0x45f352, frame = 0x4, abi = "", check = 0xc7bf_d553, clobbers = "eax, eflags")]
 pub fn free_record_ptrs(ctx: &mut Ctx) {
     for i in 0..5 {
         let p = ctx.rd32(RECORD_PTRS + i * 4);
@@ -509,7 +509,7 @@ pub fn alloc_remap_tables(ctx: &mut Ctx) {
 
 /// Guest `0x45f760`: frees what [`alloc_remap_tables`] allocated, in the reverse order: the five
 /// tint tables, then [`REMAP_D`], `0x4e24c0`, [`REMAP_C`], [`REMAP_B`], [`REMAP_A`] and `0x4e24b0`.
-#[port(0x45f760, abi = "", check = 0xbc77_0f10, clobbers = "eax, eflags")]
+#[port(0x45f760, frame = 0x4, abi = "", check = 0xbc77_0f10, clobbers = "eax, eflags")]
 pub fn free_remap_tables(ctx: &mut Ctx) {
     for i in 0..5 {
         let block = ctx.rd32(TINT_TABLES + i * 4);

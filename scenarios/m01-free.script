@@ -2,8 +2,8 @@
 # linked unit draw 0x402da2, a scroll offset 0x45da13 moved and back on a word of the shake
 # table, the oldest message dropped 0x469b85, building 0's first group unit sent out 0x41da6f).
 # Then the mission is abandoned from the in-game menu (Esc, Abandonar a missão); on the main menu the
-# mission frees that the exit path would run (startup_free_mission 0x474f8c, which no input
-# reaches: Sair leaves through another path) are called one by one through the debug console,
+# mission frees that the exit path would run (startup_free_mission 0x474f8c, which this recording
+# ends just before; menu-quit and m01-quit run it) are called one by one through the debug console,
 # then the CD is closed and the game quit (Sair). 0x474f8c itself is not called: it also
 # releases the DirectDraw objects the menu still draws with.
 args --skip-intro

@@ -436,5 +436,6 @@ pub fn alloc_table(ctx: &mut Ctx) {
 #[port(0x46dfb0, abi = "", check = 0x2120_1fef, clobbers = "eax, eflags")]
 pub fn free_table(ctx: &mut Ctx) {
     let p = PROJECTILES_PTR.get(ctx);
-    crate::memory::free_locked(ctx, p);
+    // A jump: no return address of its own.
+    crate::memory::__port_entry_free_locked(ctx, p);
 }

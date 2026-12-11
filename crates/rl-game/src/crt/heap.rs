@@ -311,7 +311,7 @@ const FREE_LIST_HEAD: u32 = 0x0052_2248;
 
 /// Guest `0x48ea3f`: frees every block on the list at `0x522248`, reading each block's link before
 /// freeing it.
-#[port(0x48ea3f, abi = "", check = 0x4b3e_88d8, clobbers = "eax, eflags")]
+#[port(0x48ea3f, frame = 0x4, abi = "", check = 0x4b3e_88d8, clobbers = "eax, eflags")]
 pub fn free_list(ctx: &mut Ctx) {
     loop {
         let head = ctx.rd32(FREE_LIST_HEAD);

@@ -220,7 +220,7 @@ const DWORD_TABLE_ENTRIES: u32 = 0x12c;
 /// with `memory::free_locked` and cleared when set), then the table itself, and clears the
 /// pointer; then frees the objective graphics block. Nothing of the table is touched when the
 /// pointer is 0.
-#[port(0x479420, abi = "", check = 0xc8bb_aee6, clobbers = "eax, eflags")]
+#[port(0x479420, frame = 0xc, abi = "", check = 0xc8bb_aee6, clobbers = "eax, eflags")]
 pub fn free_dword_table(ctx: &mut Ctx) {
     if DWORD_TABLE_PTR.get(ctx) != 0 {
         for i in 0..DWORD_TABLE_ENTRIES {

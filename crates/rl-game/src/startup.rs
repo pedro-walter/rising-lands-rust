@@ -24,7 +24,7 @@ pub fn alloc_blocks(ctx: &mut Ctx, hwnd: u32) {
 
 /// Guest `0x40f589`: frees the two locked blocks at [`BLOCK_A`] and [`BLOCK_B`] (clearing each
 /// pointer) and releases the DirectDraw objects.
-#[port(0x40f589, check = 0x05f1_f0cd, clobbers = "eax, eflags")]
+#[port(0x40f589, frame = 0x10, check = 0x05f1_f0cd, clobbers = "eax, eflags")]
 pub fn release_blocks(ctx: &mut Ctx) {
     for block in [BLOCK_A, BLOCK_B] {
         let p = block.get(ctx);
@@ -48,7 +48,8 @@ pub fn alloc_map_entries(ctx: &mut Ctx) {
 #[port(0x40fa2e, check = 0xf8d2_cebb, clobbers = "eax, eflags")]
 pub fn free_map_entries(ctx: &mut Ctx) {
     let p = MAP_ENTRIES_PTR.get(ctx);
-    memory::free_locked(ctx, p);
+    // A jump: no return address of its own.
+    memory::__port_entry_free_locked(ctx, p);
 }
 
 /// Guest `0x418a12`: frees a table record: a word count at +0 and a pointer at +4 to that many
@@ -187,7 +188,8 @@ pub fn free_mission(ctx: &mut Ctx) {
         free_table(ctx, table);
     }
     crate::memory::noop_467ef3(ctx);
-    release_blocks(ctx);
+    // A jump: no return address of its own.
+    __port_entry_release_blocks(ctx);
 }
 
 /// Guest `0x41819c`: a jump to [`free_mission`] (the stub the mission-exit code calls).

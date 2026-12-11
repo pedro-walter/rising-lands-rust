@@ -328,7 +328,8 @@ counts, equal to the entry-block executions of `RL_COVERAGE` where the entry sta
 
 `rl-hybrid/src/lockstep.rs`, `rl-tool record|replay|coverage`, `scenarios/README.md`.
 
-* **Frames and steps.** A frame ends at an empty message poll (`PeekMessageA`/`GetMessageA`), the point
+* **Frames and steps.** A frame ends at an empty message poll (`PeekMessageA`/`GetMessageA`) and, since P4-08,
+  at the guest's exit (a recording that quits thus hashes what the shutdown left; older ones stop before it). The poll is the point
   where the guest yields to the host. Frontends only inject input between `Machine::step` calls, so an
   event is keyed by (frame, step within the frame). The 256-step cap per host tick and the window/headless
   difference do not matter.

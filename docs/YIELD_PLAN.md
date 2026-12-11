@@ -36,7 +36,7 @@ identical; CI green. Multiplayer itself is not exercised: no fixtures, no LAN ru
 | C1 | `0x45ea7c` (P3-060 receive loop) | Done (P3-C12): ported as `multiplayer::commands::await_records`, yield check passes. No fixture (single player never calls it), stays `ported`. |
 | C2 | `0x45edc0` (P3-060, 40 cases) | Done (P3-C12): ported as `multiplayer::commands::run_command`, difftest 64/64 (single player calls it too). |
 | C3 | `0x4682bb` (screen dispatch, 858 lines) | Done: ported (P3-C3), yield check passes. C1/C2 are unblocked. |
-| D1 | `0x460170`, window procedure of `0x46006c` (done: `0x47c82c` P4-05, `0x42c868` P4-07, as resumable ports, `docs/HYBRID.md` §7) | Message pumps / GetAsyncKeyState busy loops: yield by design. Port together with the native main loop (P4). Keep their step boundaries. Then drop `0x46006c` from `KNOWN_REACHES`. |
+| D1 | `0x460170` (P4-08), `0x47c82c` (P4-05), `0x42c868` (P4-07), as resumable ports (`docs/HYBRID.md` §7) | Done. `0x46006c` left `KNOWN_REACHES`, now empty: its port creates the window through the host, which does not call the window procedure, so its stale `CreateWindowExA` went from the inventory. |
 | D2 | `0x429278` (P3-G03, giant) | Done (P4-06): `input::handle`, resumable. |
 | D3 | `0x42c3e4` (menu button, P3-055 revert) | Done (P4-07): `menu::choose`, a plain port: all its callees are native, the yield check passes. |
 | D4 | `0x46c9d3` (#1 path, P3-007) | Done (P4-04): ported as `multiplayer::session::create_object`, verified. |

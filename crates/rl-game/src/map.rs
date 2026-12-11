@@ -660,7 +660,7 @@ pub fn alloc_tile_tables(ctx: &mut Ctx) {
 /// Guest `0x46b45c`: frees the per-tile tables of [`alloc_tile_tables`] that are set: for each
 /// of four rounds the planes 0 to 3, the fog map and the plane 8 to 11 of the round, then the
 /// image flags, the flags, the images, the class and the aux table.
-#[port(0x46b45c, abi = "", check = 0x1dc3_952e, clobbers = "eax, eflags")]
+#[port(0x46b45c, frame = 0x18, abi = "", check = 0x1dc3_952e, clobbers = "eax, eflags")]
 pub fn free_tile_tables(ctx: &mut Ctx) {
     for k in 0..4 {
         for p in [PLANE_PTRS.get(ctx, k), FOG_MAPS.get(ctx, k), PLANE_PTRS.get(ctx, 8 + k)] {
