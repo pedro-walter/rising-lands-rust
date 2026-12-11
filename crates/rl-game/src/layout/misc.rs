@@ -157,6 +157,8 @@ pub const INFO_PANEL_ON: Global<u8> = Global::new(0x4e17ac);
 
 /// A byte the window procedure sets to the low byte of the activation flag (or clears).
 pub const ACTIVE_FLAG: Global<u8> = Global::new(0x49a058);
+/// Set, ends the main loop (nothing in the game sets it).
+pub const QUIT_FLAG: Global<u8> = Global::new(0x49a059);
 /// The digit (1 to 9) of the last digit key pressed on the game screen.
 pub const DIGIT_KEY: Global<u8> = Global::new(0x49a05a);
 /// Mouse button flags set by the window procedure: the left button down inside the view, and the

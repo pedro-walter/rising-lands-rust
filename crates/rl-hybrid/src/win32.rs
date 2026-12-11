@@ -516,7 +516,10 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             let cls = rd_cstr(uc, rd32(uc, a[0] + 36));
             uc.get_data_mut().win32().register_class(proc_, &cls)
         }
-        "UnregisterClassA" => 1,
+        "UnregisterClassA" => {
+            let cls = rd_cstr(uc, a[0]);
+            uc.get_data_mut().win32().unregister_class(&cls, a[1])
+        }
         "CreateWindowExA" => {
             let cls = rd_cstr(uc, a[1]);
             let (hwnd, cs) = {
@@ -543,7 +546,10 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         // when it comes back; its own sprite is only drawn inside. The frontend draws the arrow.
         "ShowCursor" => uc.get_data_mut().win32().show_cursor(a[0]),
         "GetActiveWindow" => 0x1000,
-        "FindWindowA" => 0,
+        "FindWindowA" => {
+            let (cls, title) = (rd_cstr(uc, a[0]), rd_cstr(uc, a[1]));
+            uc.get_data_mut().win32().find_window(&cls, &title)
+        }
         "LoadCursorA" => uc.get_data_mut().win32().load_cursor(a[0], a[1]),
         "LoadIconA" => uc.get_data_mut().win32().load_icon(a[0], a[1]),
         "GetStockObject" => uc.get_data_mut().win32().get_stock_object(a[0]),
@@ -555,23 +561,10 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         "GetSystemMetrics" => uc.get_data_mut().win32().get_system_metrics(a[0]),
         "GetCursorPos" => {
-            // The game's scroll zones (hit-rect table at 0x5099b4, regions 1-8) are x 0-2 (left), 798-799,
-            // y 0-1 and 598-599.
-            const EDGE_BAND: i32 = 2;
-            // Always inside the 800x600 screen: the original indexed tables with the raw cursor
-            // position and crashed when it came back from outside the window (archer bug).
-            let (x, y) = uc.get_data().cursor;
-            let (x, y) = (x.clamp(0, 799), y.clamp(0, 599));
-            // With edge scrolling off, the game never sees the pointer in the band it scrolls from.
-            let (x, y) = if uc.get_data().block_edges {
-                (x.clamp(EDGE_BAND + 1, 799 - EDGE_BAND), y.clamp(EDGE_BAND, 599 - EDGE_BAND))
-            } else {
-                (x, y)
-            };
-            uc.get_data_mut().reported_cursor = (x, y);
-            wr32(uc, a[0], x as u32);
-            wr32(uc, a[0] + 4, y as u32);
-            1
+            let (r, (x, y)) = uc.get_data_mut().win32().get_cursor_pos();
+            wr32(uc, a[0], x);
+            wr32(uc, a[0] + 4, y);
+            r
         }
         "GetAsyncKeyState" => async_key_state(uc, a[0]),
         "BeginPaint" => uc.get_data_mut().win32().begin_paint(a[0]),
@@ -592,8 +585,8 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             }
             r
         }
-        "TranslateMessage" => 0,
-        "WaitMessage" => 1,
+        "TranslateMessage" => uc.get_data_mut().win32().translate_message(),
+        "WaitMessage" => uc.get_data_mut().win32().wait_message(),
         "DispatchMessageA" => {
             let hwnd = rd32(uc, a[0]);
             let proc_ = uc.get_data_mut().win32().window_proc(hwnd);

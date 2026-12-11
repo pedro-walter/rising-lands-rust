@@ -799,6 +799,29 @@ impl rl_host::win32::Win32 for Recorded<'_> {
         self.answer("SetCursorPos", &[(0, x), (1, y)])
     }
 
+    fn get_cursor_pos(&mut self) -> (u32, (u32, u32)) {
+        let Some(i) = self.answer_call("GetCursorPos", &[]) else { return (0, (0, 0)) };
+        let at = self.calls[i].args.first().copied().unwrap_or(0);
+        let point = (self.u32_at(i, at), self.u32_at(i, at.wrapping_add(4)));
+        (self.calls[i].eax.unwrap_or(0), point)
+    }
+
+    fn find_window(&mut self, _class_name: &str, _title: &str) -> u32 {
+        self.answer("FindWindowA", &[])
+    }
+
+    fn unregister_class(&mut self, _class_name: &str, instance: u32) -> u32 {
+        self.answer("UnregisterClassA", &[(1, instance)])
+    }
+
+    fn wait_message(&mut self) -> u32 {
+        self.answer("WaitMessage", &[])
+    }
+
+    fn translate_message(&mut self) -> u32 {
+        self.answer("TranslateMessage", &[])
+    }
+
     fn def_window_proc(&mut self, window: u32, message: u32, wparam: u32, lparam: u32) -> u32 {
         self.answer("DefWindowProcA", &[(0, window), (1, message), (2, wparam), (3, lparam)])
     }

@@ -1,0 +1,6 @@
+# The main menu left with Sair (quit): the tick of the quit screen posts WM_QUIT, the main loop
+# ends on it, and the shutdown runs to the program's exit (the last frame of the recording).
+args --skip-intro
+ticks 300
+150t:move:400,395
+155t:click:400,395

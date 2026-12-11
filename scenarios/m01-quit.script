@@ -1,0 +1,14 @@
+# Mission 1, quit from the middle of the game by the main loop's quit byte (0x49a059), with the
+# error flag (0x4e28ec) set and a caption poked (0x4e27ec), so that the shutdown frees a loaded
+# mission and ends with the error box. The exit is the last frame of the recording.
+args --skip-intro
+ticks 600
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+450t:dbg:str 4e27ec P4-08
+450t:dbg:poke 4e28ec 1 1
+450t:dbg:poke 49a059 1 1

@@ -16,6 +16,7 @@ pub mod hud;
 pub mod input;
 pub mod layout;
 pub mod lists;
+pub mod main_loop;
 pub mod map;
 pub mod memory;
 pub mod menu;

@@ -236,6 +236,8 @@ impl Backend for CoBackend<'_, '_> {
         let (value, msg) = self.run.with(|uc| {
             // Before the host's work: an empty poll paces the frame, and may run guest code.
             set_reg(uc, RegisterX86::ESP, esp);
+            // `PostQuitMessage` since the last one: the poll answers it.
+            crate::win32::flush_notices(uc);
             match poll {
                 Poll::PeekMessage { msg, remove } => {
                     let (r, m) = crate::win32::poll_message(uc, false, remove);

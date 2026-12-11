@@ -322,7 +322,8 @@ impl State {
             cd: &self.mixer,
             objects: &mut self.objects,
             cursor: &mut self.cursor,
-            reported_cursor: self.reported_cursor,
+            reported_cursor: &mut self.reported_cursor,
+            block_edges: self.block_edges,
         };
         let ram = GuestRam { ram: &mut self.ram, capture: &mut self.capture };
         let guest = rl_host::com::Guest::new(&mut self.com.table, ram);
@@ -372,7 +373,8 @@ impl State {
             cd: &self.mixer,
             objects: &mut self.objects,
             cursor: &mut self.cursor,
-            reported_cursor: self.reported_cursor,
+            reported_cursor: &mut self.reported_cursor,
+            block_edges: self.block_edges,
         }
     }
 
@@ -905,7 +907,11 @@ impl Machine {
             .into());
         }
         match self.uc.get_data_mut().pending.take() {
-            Some(Action::Exit(code)) => return Ok(Some(code)),
+            Some(Action::Exit(code)) => {
+                // What the shutdown left counts as a last frame, so that replays compare it.
+                crate::lockstep::end_frame(&mut self.uc);
+                return Ok(Some(code));
+            }
             // `task` has the CPU next.
             Some(Action::Continue) => {}
             Some(Action::Resume { pc: p, set_eax }) => {

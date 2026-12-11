@@ -177,6 +177,16 @@ pub trait Win32 {
     /// `SetCursorPos(x, y)`: 1. The position the game was last told is not set (the game sets it
     /// again every tick, and the real pointer may be off the screen).
     fn set_cursor_pos(&mut self, x: u32, y: u32) -> u32;
+    /// `GetCursorPos(&point)`: 1 and the pointer's position, always on the 800 by 600 screen.
+    fn get_cursor_pos(&mut self) -> (u32, (u32, u32));
+    /// `FindWindowA(class, title)`: 0, no other copy of the game runs.
+    fn find_window(&mut self, class_name: &str, title: &str) -> u32;
+    /// `UnregisterClassA(class, instance)`: 1. The class stays (the game only exits after this).
+    fn unregister_class(&mut self, class_name: &str, instance: u32) -> u32;
+    /// `WaitMessage()`: 1, at once: the host gets control at the next poll.
+    fn wait_message(&mut self) -> u32;
+    /// `TranslateMessage(&msg)`: 0 (the host posts `WM_CHAR` itself).
+    fn translate_message(&mut self) -> u32;
     /// `DefWindowProcA(window, message, wparam, lparam)`: 0.
     fn def_window_proc(&mut self, window: u32, message: u32, wparam: u32, lparam: u32) -> u32;
     /// `BeginPaint(window, &paint)`: 1; the paint structure is not filled in.
@@ -212,6 +222,9 @@ pub const CREATE_STRUCT_SIZE: u32 = 48;
 pub const WINDOW_BASE: u32 = 0x1000;
 /// The screen size `GetSystemMetrics` reports.
 pub const SCREEN_SIZE: (u32, u32) = (800, 600);
+/// The edges of the screen that scroll the view (hit zones 1 to 8 at `0x5099b4`): x 0-2 and 798-799,
+/// y 0-1 and 598-599.
+const EDGE_BAND: i32 = 2;
 /// What `mciSendStringA` answers for a command the host does not know (`MCIERR_UNSUPPORTED_FUNCTION`
 /// in the shims' table).
 pub const MCI_UNSUPPORTED: u32 = 263;
@@ -364,7 +377,9 @@ pub struct Imports<'a> {
     /// The pointer, in screen pixels.
     pub cursor: &'a mut (i32, i32),
     /// What the last `GetCursorPos` answered.
-    pub reported_cursor: (i32, i32),
+    pub reported_cursor: &'a mut (i32, i32),
+    /// Edge scrolling is off: `GetCursorPos` keeps the pointer out of the [`EDGE_BAND`].
+    pub block_edges: bool,
 }
 
 /// `s` as a NUL-terminated string of at most `cap` bytes (truncated, the NUL always written),
@@ -825,10 +840,40 @@ impl Win32 for Imports<'_> {
 
     fn set_cursor_pos(&mut self, x: u32, y: u32) -> u32 {
         let at = (x as i32, y as i32);
-        if at != self.reported_cursor {
+        if at != *self.reported_cursor {
             *self.cursor = at;
         }
         1
+    }
+
+    fn get_cursor_pos(&mut self) -> (u32, (u32, u32)) {
+        // Always on the screen: the original indexed tables with the raw position and crashed when
+        // the pointer came back from outside the window (archer bug).
+        let (w, h) = (SCREEN_SIZE.0 as i32, SCREEN_SIZE.1 as i32);
+        let (x, y) = (self.cursor.0.clamp(0, w - 1), self.cursor.1.clamp(0, h - 1));
+        let (x, y) = if self.block_edges {
+            (x.clamp(EDGE_BAND + 1, w - 1 - EDGE_BAND), y.clamp(EDGE_BAND, h - 1 - EDGE_BAND))
+        } else {
+            (x, y)
+        };
+        *self.reported_cursor = (x, y);
+        (1, (x as u32, y as u32))
+    }
+
+    fn find_window(&mut self, _class_name: &str, _title: &str) -> u32 {
+        0
+    }
+
+    fn unregister_class(&mut self, _class_name: &str, _instance: u32) -> u32 {
+        1
+    }
+
+    fn wait_message(&mut self) -> u32 {
+        1
+    }
+
+    fn translate_message(&mut self) -> u32 {
+        0
     }
 
     fn def_window_proc(&mut self, _window: u32, _message: u32, _wparam: u32, _lparam: u32) -> u32 {
@@ -896,7 +941,8 @@ mod tests {
             cd: &cd,
             objects: &mut objects,
             cursor: &mut cursor,
-            reported_cursor: (3, 100),
+            reported_cursor: &mut (3, 100),
+            block_edges: false,
         };
 
         std::fs::write(dir.join("install").join("T.INI"), "[TEXTE]\n0012=Hello\n").unwrap();
@@ -961,6 +1007,8 @@ mod tests {
         assert_eq!(w.update_window(WINDOW_BASE), 1);
         assert_eq!((w.show_window(WINDOW_BASE, 6), w.set_focus(WINDOW_BASE), w.get_open_file_name()), (1, 1, 0));
         assert_eq!((w.def_window_proc(1, 2, 3, 4), w.begin_paint(1), w.end_paint(1)), (0, 1, 1));
+        assert_eq!((w.find_window("RISING LANDS", "Rising Lands"), w.unregister_class("RISING LANDS", 0)), (0, 1));
+        assert_eq!((w.wait_message(), w.translate_message()), (1, 0));
         assert_eq!(w.get_current_process_id(), PROCESS_ID);
         assert_eq!(w.get_user_name(), (1, b"player\0".to_vec(), 7));
         assert_eq!(w.get_computer_name(), (1, b"RISING\0".to_vec(), 6));
@@ -999,9 +1047,9 @@ mod tests {
     fn imports_over<'a>(
         vfs: &'a mut Vfs,
         err: &'a mut u32,
-        rest: &'a mut (Notices, crate::ini::IniCache, WindowTable, crate::audio::Shared, Objects, (i32, i32)),
+        rest: &'a mut (Notices, crate::ini::IniCache, WindowTable, crate::audio::Shared, Objects, [(i32, i32); 2]),
     ) -> Imports<'a> {
-        let (notices, ini, win, cd, objects, cursor) = rest;
+        let (notices, ini, win, cd, objects, [cursor, reported]) = rest;
         Imports {
             vfs,
             last_error: err,
@@ -1012,8 +1060,28 @@ mod tests {
             cd,
             objects,
             cursor,
-            reported_cursor: (-1, -1),
+            reported_cursor: reported,
+            block_edges: false,
         }
+    }
+
+    #[test]
+    fn the_pointer_stays_on_the_screen_and_off_the_edges_when_asked() {
+        let dir = std::env::temp_dir();
+        let mut vfs = Vfs::new(dir.clone(), dir.clone(), dir);
+        let (mut err, mut rest) = (0, Default::default());
+        let mut w = imports_over(&mut vfs, &mut err, &mut rest);
+        *w.cursor = (-5, 700);
+        assert_eq!(w.get_cursor_pos(), (1, (0, 599)));
+        // The game puts the pointer where it was told it is: the real one stays outside.
+        w.set_cursor_pos(0, 599);
+        assert_eq!((*w.reported_cursor, *w.cursor), ((0, 599), (-5, 700)));
+        w.block_edges = true;
+        assert_eq!(w.get_cursor_pos(), (1, (3, 597)));
+        *w.cursor = (900, -1);
+        assert_eq!(w.get_cursor_pos(), (1, (797, 2)));
+        *w.cursor = (400, 300);
+        assert_eq!(w.get_cursor_pos(), (1, (400, 300)));
     }
 
     #[test]

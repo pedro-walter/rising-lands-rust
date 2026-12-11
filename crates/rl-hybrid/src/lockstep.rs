@@ -2,7 +2,7 @@
 //! state and of the screen at the end of every guest frame. `docs/HYBRID.md` §6 has the overview.
 //!
 //! * A **frame** is one pass of the game loop: it ends when the guest polls an empty message
-//!   queue (`PeekMessageA`, see `win32.rs`). A **step** is one [`crate::machine::Machine::step`]
+//!   queue (`PeekMessageA`, see `win32.rs`), or when the guest exits. A **step** is one [`crate::machine::Machine::step`]
 //!   call; frontends inject input only between steps. Events are keyed by `(frame, step within
 //!   the frame)`, so a recording made in the window replays the same way headless.
 //! * In lockstep mode `GetTickCount`/`timeGetTime` return a virtual clock that advances by one
@@ -682,7 +682,7 @@ pub fn parse_dump(d: &[u8]) -> Result<Vec<(u32, Vec<u8>)>, String> {
     Ok(v)
 }
 
-/// The guest finished a frame (an empty message poll): advance the clock, hash, dump.
+/// The guest finished a frame (an empty message poll, or its exit): advance the clock, hash, dump.
 pub fn end_frame(uc: &mut Uc) {
     // The step count starts again: steps skipped earlier in this frame no longer matter.
     uc.get_data_mut().skipped_steps = 0;
@@ -846,10 +846,10 @@ mod tests {
         assert_eq!(tick, 333, "virtual clock: the 10th empty poll ends frame 10, 10 x 33.3 ms");
         let text = std::fs::read_to_string(dir.join("a.rec")).unwrap();
         let r = Recording::parse(&text).unwrap();
-        assert_eq!((r.fps, r.end, r.events.len()), (30.0, Some(10), 3));
+        assert_eq!((r.fps, r.end, r.events.len()), (30.0, Some(11), 3));
         assert!(matches!(r.events[0].kind, Kind::Msg(_, 0x200, 0, 7)));
         let hashes = std::fs::read_to_string(dir.join("a.hashes")).unwrap();
-        assert_eq!(hashes.lines().count(), 10);
+        assert_eq!(hashes.lines().count(), 11, "the exit ends a frame too");
 
         let rep = Config { replay: p("a.rec"), hashes: p("b.hashes"), heap: true, fps: 30.0, ..Default::default() };
         let (sum2, tick2, m) = run(&rep, &[]);
