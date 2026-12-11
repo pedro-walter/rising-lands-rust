@@ -1,14 +1,16 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-11, after P4-10.
+the git log. Last updated 2026-12-11, after P4-11.
 
 ## State
 
-* Phase P4 (host cut-over, `docs/P4_PLAN.md`). Done: P3, and P4-01 to P4-10. **Next: P4-11**, when the owner says go.
+* Phase P4 (host cut-over, `docs/P4_PLAN.md`) is done: P3, P4-01 to P4-11. P4's exit check (P4-11): 0 import stubs reached; guest code in 1
+  of 48 scenarios only. **Next: P5 (`docs/P5_PLAN.md`), `batches/P5-01.md`, when the owner says go**, and the owner's decisions D1 to D7 there
+  (P5-02 needs D4; P5-09 needs D1 and D3).
   The owner did P4-08's window check on 2026-12-11: all checks pass.
-* No guest code runs in the scenarios any more, start-up and exit included, but for what the debug console calls by hand in `m01-marks`
-  (retired drawing code). No import stub is reached. The whole run is one coroutine, from the entry point (`crt::startup::entry`).
+* No guest code runs in 47 of 48 scenarios, start-up and exit included. `m01-marks` still runs 3 functions: its debug console calls the retired
+  `0x402738` and `0x402c98` by hand (and 7 bytes of `0x4020ec`); P5-02 settles it (D4). No import stub is reached. The whole run is one coroutine, from the entry point (`crt::startup::entry`).
   The cold C runtime is ported too (P4-10): no `todo` row is left.
 * The guest's exit ends a frame, so a scenario that quits (`menu-quit`, `m01-quit`) compares what the shutdown left.
 * `inventory/functions.csv` (`python3 -I tools/plan_batches.py status`): game region 1264 verified, 31 ported, 568 retired, 1 n/a; crt region 162 verified,
@@ -57,18 +59,23 @@ the git log. Last updated 2026-12-11, after P4-10.
 
 ## Next work, in order
 
-| batch | what | depends on |
-|---|---|---|
-| **P4-11** | P4 exit check, writes the P5 batches | all |
+P5, one batch at a time (`docs/P5_PLAN.md`): P5-01 keep the oracle (sonnet), P5-02 `m01-marks` (sonnet, D4), P5-03 prove no guest code can run (opus),
+P5-04 host state without `Uc` (opus), P5-05 flat machine (opus), P5-06 frontend/console/audio on it (opus), P5-07 own `atan2` (opus; independent),
+P5-08 `emu` feature, flat by default (sonnet), P5-09 remove Unicorn (sonnet; gated on D1 and D3).
 
 ## Other open items
 
-* Game rows still `ported` (31): 20 multiplayer (above); movies
+* Game rows still `ported` (31, listed in `batches/P4-11.md`): 20 multiplayer (above); movies
   `0x4580d4`, `0x458088`, `0x4581bc` (none plays in a scenario); the Korean and Japanese glyphs (six, no such font); `0x40f645`
   video mode switch; `0x4181a1` window procedure (the host calls it, no fixture).
 * Giants' code no replay reaches: the type 0xd work states (a vehicle; needs a mission with one), the marker tiles of `0x407dd3`, about half of `0x44bc74`
   and a third of `0x45442c`.
 * Speed: `docs/VALIDATION_SPEED.md`, "Next".
 * Windows, unchecked: that the 512 MB guest heap (`alloc_zeroed`, `machine::HostRam`) is not committed and zeroed up front.
+* Known: the synthetic difftest of `0x4925ff` (and `0x4925ba`) fails by 1 ulp in about 1 call of 100,000 (seed 2, call 72169): the emulator's host
+  libm misrounds a `log10`; the port is right. Left failing on purpose. `fpatan` uses the platform's `f64::atan2` (P5-07).
+* `inventory/functions.csv`: 177 rows had an unquoted comma in their notes (fixed 2026-12-11, P4-11); keep notes quoted
+  (`python3 -I tools/plan_batches.py status` and a `csv.DictWriter` round trip give the same bytes). Check with `csv.reader`: every row has 23 fields.
+* CI cannot replay (no game data); macOS jobs sometimes never get a runner.
 * Vendored Unicorn: `vendor/unicorn-engine-sys` (patched hook dispatch); its `README.rising-lands.md` says how to redo the patch.
 * F04's queue cap relax (16 -> 50) waits on wave units leaving the guest records (`docs/FIXES.md`).

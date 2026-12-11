@@ -1,6 +1,6 @@
 # P4 plan: host cut-over (2026-12-09)
 
-Progress (2026-12-11): P4-01 to P4-10 done; P4-11 is next, on the owner's go-ahead.
+Progress (2026-12-11): P4-01 to P4-11 done. P5 is planned in `docs/P5_PLAN.md`.
 
 Goal (`docs/PLAN.md`): ported code calls Rust services directly and the main loop is native. Exit: no
 import stub is reached in the scenario runs. Batches: `batches/P4-01.md` .. `P4-11.md`.

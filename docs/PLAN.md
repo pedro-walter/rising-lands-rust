@@ -26,8 +26,8 @@ The game stays playable after every batch, so a regression points at one functio
 | P1 | New platform layer (winit + wgpu + cpal), SDL2 removed | parity checklist in `FIXES.md` §Host passes | 4 |
 | P2 | Porting infrastructure: exact inventory, `#[port]` hooks, memory views, difftest, lockstep replay, agent tooling | one real function (the RNG `0x4704dc`) ported, difftested and replay-verified | 7 |
 | P3 | Port the game code, bottom-up, in generated batches | every `game` row in `functions.csv` is `ported` | ~45-55 |
-| P4 | Host cut-over: ported code calls Rust services directly; native main loop | no import stub is reached in the scenario runs | ~5 |
-| P5 | De-emulation: flat memory backend, Unicorn optional then removed | `cargo run` plays all scenarios with `--no-default-features` | ~4 |
+| P4 | Host cut-over: ported code calls Rust services directly; native main loop (done 2026-12-11) | no import stub is reached in the scenario runs | 11 + AI script |
+| P5 | De-emulation: flat memory backend, Unicorn optional then removed (plan: `docs/P5_PLAN.md`) | `cargo run` plays all scenarios on the flat machine, default build without Unicorn; replays identical | 9 |
 | P6 | Idiomatic refactor, opt-in rule fixes, mods, features | ongoing | open |
 
 Batches live in `batches/` (see its README). P3 batches are cut by `tools/plan_batches.py` from the
@@ -36,6 +36,8 @@ inventory, so they always reflect what is ready.
 ## Where we are
 
 `docs/HANDOFF.md`: current status, how batches are run and validated now, and the next work in order.
+`docs/P5_PLAN.md`: what still depends on Unicorn, what is lost without it, the P5 batches and the owner's open decisions.
+P5's loop keeps the original's frame and pacing (P4 decision Q2), not `rl-platform`'s fixed tick that older text mentions.
 
 ## Where the detail is
 
