@@ -64,8 +64,8 @@ const STREAM_SIZE: u32 = 0x1a;
 const STREAM_FLAGS: u32 = 0xc;
 const STREAMS: u32 = 0x0052_224c;
 const FREE_STREAMS: u32 = 0x0052_2248;
-/// The second standard stream's flags, whose buffering mode is set.
-const STDOUT_MODE: u32 = 0x0049_9155;
+/// The buffering mode in the flags of the third standard stream, the one for errors: none.
+const STDERR_MODE: u32 = 0x0049_9155;
 
 /// The character classes, one byte per character from -1 on; bit 1: white space.
 const CLASSES: u32 = 0x0049_5a24;
@@ -363,8 +363,8 @@ pub fn check_division(ctx: &mut Ctx) {
 /// original ends the program with a message.)
 #[port(0x49119a, frame = 0xc, abi = "", check = 0x755b_f185, clobbers = "eax, eflags")]
 pub fn open_std_streams(ctx: &mut Ctx) {
-    let mode = ctx.rd8(STDOUT_MODE) & 0xf8;
-    ctx.wr8(STDOUT_MODE, mode | 4);
+    let mode = ctx.rd8(STDERR_MODE) & 0xf8;
+    ctx.wr8(STDERR_MODE, mode | 4);
     let mut stream = STD_STREAMS;
     while ctx.rd32(stream + STREAM_FLAGS) != 0 {
         let node = malloc(ctx, 8);
@@ -426,5 +426,159 @@ pub fn free_thread_records(ctx: &mut Ctx) {
         }
         free(ctx, node);
         node = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crt::heap::tests::enable;
+    use crate::port::testing::FlatBackend;
+
+    const TEXT: u32 = 0x0055_0000;
+
+    /// The character classes: a space and a tab are white space.
+    fn classes(ctx: &mut Ctx) {
+        for c in [b' ', b'\t'] {
+            ctx.wr8(CLASSES + c as u32 + 1, SPACE);
+        }
+    }
+
+    /// Records (state, priority, routine) at the start of a routine table.
+    fn table(ctx: &mut Ctx, at: u32, records: &[(u8, u8, u32)]) {
+        for (e, (state, priority, f)) in (at..).step_by(6).zip(records) {
+            ctx.wr8(e, *state);
+            ctx.wr8(e + 1, *priority);
+            ctx.wr32(e + 2, *f);
+        }
+    }
+
+    fn states(ctx: &Ctx, at: std::ops::Range<u32>) -> Vec<u8> {
+        at.step_by(6).map(|e| ctx.rd8(e)).collect()
+    }
+
+    /// Three routines whose order shows: 0x49144b sets `_amblksiz`, 0x48e564 the float pointers,
+    /// 0x491dd2 frees what is on the threads' list.
+    #[test]
+    fn initialisers_run_once_up_to_the_limit() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        table(&mut ctx, INITIALISERS.start, &[(0, 0x20, 0x48e564), (0, 1, 0), (2, 0, 0x49144b), (0, 0x40, 0x49144b)]);
+        ctx.wr8(INITIALISERS.start + 24, DONE);
+        run_initialisers(&mut ctx, 1);
+        assert_eq!(states(&ctx, INITIALISERS), [0, 2, 2, 0, 2], "only the one of priority 1");
+        assert_eq!((ctx.rd32(FLOAT_PRINT_PTR), ctx.rd32(0x499478)), (0, 0), "one marked as run stays so");
+        run_initialisers(&mut ctx, 0x20);
+        assert_eq!((ctx.rd32(FLOAT_PRINT_PTR), ctx.rd32(0x499478)), (FLOAT_PRINT, 0));
+        run_initialisers(&mut ctx, 0xff);
+        assert_eq!((ctx.rd32(0x499478), states(&ctx, INITIALISERS)), (0x8000, vec![2; 5]));
+    }
+
+    #[test]
+    fn finalisers_above_the_limit_are_skipped() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        table(&mut ctx, FINALISERS.start, &[(0, 0x30, 0x48e564), (0, 0x10, 0x49144b)]);
+        run_finalisers(&mut ctx, 0x10, 0x20);
+        assert_eq!((ctx.rd32(FLOAT_PRINT_PTR), ctx.rd32(0x499478)), (0, 0x8000));
+        assert_eq!(states(&ctx, FINALISERS), [2, 2], "marked as run all the same");
+        table(&mut ctx, FINALISERS.start, &[(0, 0x30, 0x48e564), (0, 0x10, 0)]);
+        run_finalisers(&mut ctx, 0x20, 0xff);
+        assert_eq!(ctx.rd32(FLOAT_PRINT_PTR), FLOAT_PRINT);
+        assert_eq!(states(&ctx, FINALISERS), [2, 0], "one below the least is left");
+    }
+
+    #[test]
+    fn the_program_is_skipped_in_the_command_line() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        classes(&mut ctx);
+        for (line, at) in [(&b"GAME.EXE\0"[..], 8), (b"GAME.EXE \t -x y\0", 11), (b"\0", 0), (b" a\0", 1)] {
+            ctx.wr_bytes(TEXT, line);
+            assert_eq!(skip_program(&ctx, TEXT), TEXT + at);
+        }
+    }
+
+    #[test]
+    fn the_process_is_prepared() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        enable(&mut ctx);
+        classes(&mut ctx);
+        for p in [0x499100, 0x499104] {
+            ctx.wr32(p, 0x48e7cc);
+        }
+        assert_eq!(init_process(&mut ctx, 0, TEXT), 1);
+        assert_eq!(
+            (ctx.rd32(THREAD_RECORD), ctx.rd32(TEXT + RECORD_FLAG), ctx.rd32(TEXT + RECORD_THREAD)),
+            (TEXT, 1, 1)
+        );
+        let handles = ctx.rd32(HANDLES);
+        let handles: Vec<u32> = (0..ctx.rd32(NHANDLES)).map(|i| ctx.rd32(handles + 4 * i)).collect();
+        assert_eq!(handles, STD_HANDLES);
+        assert_eq!(ctx.host_cstr(ctx.rd32(PROGRAM)), "C:\\RISING\\RISING.EXE");
+        assert_eq!(ctx.host_cstr(ctx.rd32(ARGUMENTS)), "", "no arguments");
+        assert_eq!(ctx.rd8(ctx.rd32(ARGUMENTS) - 1), b'E');
+        assert_ne!(ctx.rd32(ENVIRONMENT), 0);
+        assert_eq!((ctx.rd16(VERSION), ctx.rd8(VERSION_HIGH), ctx.rd8(VERSION_BUILD)), (0x0a04, 0xc0, 0));
+    }
+
+    #[test]
+    fn the_fpu_is_found_once() {
+        let mut b = FlatBackend::default();
+        b.fpu.cw = 0;
+        let mut ctx = b.ctx();
+        ctx.wr16(CONTROL_WORD, 0x127f);
+        let limit = 1e-9f64.to_bits();
+        ctx.wr32(DIVISION_LIMIT, limit as u32);
+        ctx.wr32(DIVISION_LIMIT + 4, (limit >> 32) as u32);
+        assert_eq!(find_fpu(&mut ctx, 0x1234_5678), 0x103);
+        assert_eq!((ctx.rd8(FPU_FOUND), ctx.rd8(FPU_USED), ctx.rd32(FPU_SAVE_PTR)), (3, 3, 0));
+        assert_eq!(ctx.fpu(), Fpu { cw: 0x127f, ..Fpu::default() });
+        assert_eq!(find_fpu(&mut ctx, 0x1234_5678), 0x1234_0378);
+        check_division(&mut ctx);
+        assert_eq!(ctx.rd8(FPU_FLAWS), 0);
+        reset_fpu(&mut ctx);
+        assert_eq!((ctx.rd32(FPU_SAVE_PTR), ctx.rd32(FPU_LOAD_PTR)), (FPU_SAVE, FPU_LOAD));
+    }
+
+    #[test]
+    fn the_standard_streams_are_listed_and_closed() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        enable(&mut ctx);
+        for i in 0..3 {
+            ctx.wr32(STD_STREAMS + i * STREAM_SIZE + STREAM_FLAGS, 1);
+        }
+        ctx.wr8(STDERR_MODE, 2);
+        open_std_streams(&mut ctx);
+        assert_eq!(ctx.rd8(STDERR_MODE), 4);
+        let nodes: Vec<u32> =
+            std::iter::successors(Some(ctx.rd32(STREAMS)), |n| Some(ctx.rd32(*n))).take_while(|n| *n != 0).collect();
+        let streams: Vec<u32> = nodes.iter().map(|n| ctx.rd32(n + 4)).collect();
+        assert_eq!(streams, [2, 1, 0].map(|i| STD_STREAMS + i * STREAM_SIZE), "the last one first");
+        // Closed already (no flags), so only the lists change.
+        for s in &streams {
+            ctx.wr32(s + STREAM_FLAGS, 0);
+        }
+        assert_eq!(close_streams(&mut ctx, 1), 2, "the first one is kept");
+        assert_eq!((ctx.rd32(STREAMS), ctx.rd32(nodes[2])), (nodes[2], 0));
+        assert_eq!((ctx.rd32(FREE_STREAMS), ctx.rd32(nodes[1])), (nodes[1], nodes[0]));
+    }
+
+    #[test]
+    fn thread_records_are_freed() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        enable(&mut ctx);
+        let (record, node) = (malloc(&mut ctx, 0x20), malloc(&mut ctx, 0x10));
+        ctx.wr32(node, 0);
+        ctx.wr32(node + 8, record);
+        ctx.wr32(node + 0xc, 1);
+        ctx.wr32(THREADS, node);
+        end_threads(&mut ctx);
+        // Freed blocks lose the low bit of their length.
+        assert_eq!(ctx.rd32(record - 4) & 1, 0);
+        assert_eq!(malloc(&mut ctx, 0x20), record);
     }
 }

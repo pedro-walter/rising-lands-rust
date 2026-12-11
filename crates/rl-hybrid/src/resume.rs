@@ -316,6 +316,7 @@ mod tests {
     const DEEP: u32 = 0x401740;
     const KEY: u32 = 0x401780;
     const PUMP: u32 = 0x4017c0;
+    const EXITS: u32 = 0x401f00;
 
     /// The guard of a port whose original is `mark` and `nop`s.
     const fn tag(mark: u8) -> u32 {
@@ -416,6 +417,15 @@ mod tests {
         ctx.call(GUEST_QUIT, Regs::default(), &[]).eax
     }
 
+    /// Ends the program itself, after a poll.
+    #[port(0x401f00, abi = "", check = tag(10), resumable)]
+    fn exits(ctx: &mut Resumable) {
+        let _dropped = Flag::new();
+        ctx.peek_message(MSG, true);
+        ctx.host().win32.post_quit_message(0);
+        ctx.exit_process(9)
+    }
+
     /// Takes over half the coroutine's stack, and polls there.
     #[port(0x401740, abi = "-> eax", check = tag(7), resumable)]
     fn deep(ctx: &mut Resumable) -> u32 {
@@ -501,6 +511,7 @@ mod tests {
             (DEEP, &stub(7)),
             (KEY, &stub(8)),
             (PUMP, &stub(9)),
+            (EXITS, &stub(10)),
         ] {
             let o = (at - 0x401000) as usize;
             c.resize(c.len().max(o + code.len()), 0x90);
@@ -675,6 +686,14 @@ mod tests {
 
         let mut m = boot(&[QUIT], "0x4016c0");
         assert_eq!(m.step(0).unwrap(), Some(7));
+        assert_eq!(LIVE.get(), 1);
+        drop(m);
+        assert_eq!(LIVE.get(), 0);
+
+        let mut m = boot(&[EXITS], "0x401f00");
+        assert_eq!((m.step(0).unwrap(), m.uc.get_data().quit), (None, false));
+        assert_eq!(m.step(0).unwrap(), Some(9));
+        assert!(m.uc.get_data().quit, "what the host was told before the exit is not lost");
         assert_eq!(LIVE.get(), 1);
         drop(m);
         assert_eq!(LIVE.get(), 0);

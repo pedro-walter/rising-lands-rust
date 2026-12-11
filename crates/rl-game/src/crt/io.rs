@@ -673,6 +673,19 @@ mod tests {
     }
 
     #[test]
+    fn remove_deletes_a_file_once() {
+        let mut b = backend(3);
+        b.last_error = 2;
+        let mut ctx = b.ctx();
+        ctx.wr_bytes(NAME, format!("rl-remove-test-{}.tmp\0", std::process::id()).as_bytes());
+        let fd = sopen(&mut ctx, NAME, 0x222, 0x40);
+        assert_eq!((fd, close_os(&mut ctx, fd)), (3, 0));
+        assert_eq!(remove(&mut ctx, NAME), 0);
+        assert_eq!(remove(&mut ctx, NAME), NONE);
+        assert_eq!(errno(&ctx).0, 1);
+    }
+
+    #[test]
     fn open_seek_tell_close() {
         let name = format!("rl-io-test-{}.tmp\0", std::process::id());
         let mut b = backend(3);

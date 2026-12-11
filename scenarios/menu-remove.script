@@ -1,0 +1,12 @@
+# The main menu: the runtime's `remove` (0x48ebf1), which the game only uses for temporary files,
+# through debug-console `call`s: a file made there (opened with 0x48d00f, closed with 0x48eb82) and
+# deleted, again when it is gone, and one of the game's own, which the host keeps.
+args --skip-intro
+ticks 260
+200t:dbg:str 496498 REMOVEME.TMP
+201t:dbg:call 48d00f 0 0 0 0 496498 222 40 1b6
+205t:dbg:call 48eb82 3
+206t:dbg:call 48ebf1 496498
+207t:dbg:call 48ebf1 496498
+208t:dbg:str 496498 RISING.INI
+209t:dbg:call 48ebf1 496498

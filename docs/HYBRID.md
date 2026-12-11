@@ -388,6 +388,7 @@ valid:
 | `peek_message`, `get_message` | one, after it; an empty queue also ends the frame (hash, pacing) before it |
 | `get_async_key_state` | one if the key is down, none if it is up |
 | `dispatch_message` | two, before and after the window procedure (none if the window has none) |
+| `exit_process` | the last one: the frame ends (hash) and the coroutine is never resumed |
 
 **What happens.** `step` finds the port's entry hook, makes a `resume::Task` and resumes it. A poll does
 the host's work, leaves `Action::Continue` pending and suspends; `step` ends as for a stub, and the next
