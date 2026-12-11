@@ -84,6 +84,8 @@ pub struct HostCall {
     pub eax: Option<u32>,
     /// What the import wrote to guest memory, as `(addr, bytes)` in order (version 3 on).
     pub wrote: Vec<(u32, Vec<u8>)>,
+    /// The bytes it was given to write to a file or the console. Not in fixture files.
+    pub sent: Vec<u8>,
 }
 
 /// What the name of a guest callback an import makes starts with, its address following: recorded
@@ -254,7 +256,7 @@ impl Fixture {
             let has = r.u8()? != 0;
             let eax = r.u32()?;
             let wrote = if v >= 3 { r.runs()? } else { Vec::new() };
-            f.host.push(HostCall { name, args, eax: has.then_some(eax), wrote });
+            f.host.push(HostCall { name, args, eax: has.then_some(eax), wrote, sent: Vec::new() });
         }
         if r.at != b.len() {
             return Err("trailing bytes after the fixture".into());
@@ -269,6 +271,8 @@ pub struct Options {
     /// Registers (`"edx"`, `"eflags"`, ...) a port may leave different from the original:
     /// clobbers that `docs/HYBRID.md` §3 shows dead in every caller.
     pub clobber_ok: Vec<String>,
+    /// A host call of the original's that the port does not make is a failure.
+    pub all_host_calls: bool,
 }
 
 /// What a difftest found for one fixture. Empty lists mean it passed.
@@ -477,6 +481,20 @@ impl Recorded<'_> {
         (self.calls[i].eax.unwrap_or(rl_host::win32::INVALID), bytes, self.u32_at(i, size))
     }
 
+    /// The dword recorded call `i` wrote through its argument `k`, if it did.
+    fn out(&self, i: usize, k: usize) -> Option<u32> {
+        let at = *self.calls[i].args.get(k)?;
+        self.calls[i].wrote.iter().any(|w| w.0 == at && w.1.len() == 4).then(|| self.u32_at(i, at))
+    }
+
+    /// Compares the bytes the port writes with those of recorded call `i`, if the fixture has them.
+    fn check_sent(&self, i: usize, data: &[u8]) {
+        let HostCall { name, sent, .. } = &self.calls[i];
+        if !sent.is_empty() && sent != data {
+            self.errors.borrow_mut().push(format!("{name}: the port writes {data:x?}, the original wrote {sent:x?}"));
+        }
+    }
+
     fn u32_at(&self, i: usize, addr: u32) -> u32 {
         let b = self.bytes_at(i, addr, 4);
         u32::from_le_bytes([b[0], b[1], b[2], b[3]])
@@ -526,11 +544,13 @@ impl rl_host::win32::Win32 for Recorded<'_> {
 
     fn write_file(&mut self, handle: u32, data: &[u8]) -> (u32, u32) {
         let Some(i) = self.answer_call("WriteFile", &[(0, handle), (2, data.len() as u32)]) else { return (0, 0) };
+        self.check_sent(i, data);
         (self.calls[i].eax.unwrap_or(0), self.u32_at(i, self.calls[i].args.get(3).copied().unwrap_or(0)))
     }
 
     fn get_console_mode(&mut self, handle: u32) -> (u32, Option<u32>) {
-        (self.answer("GetConsoleMode", &[(0, handle)]), None)
+        let Some(i) = self.answer_call("GetConsoleMode", &[(0, handle)]) else { return (0, None) };
+        (self.calls[i].eax.unwrap_or(0), self.out(i, 1))
     }
 
     fn set_console_mode(&mut self, handle: u32, mode: u32) -> u32 {
@@ -538,11 +558,19 @@ impl rl_host::win32::Win32 for Recorded<'_> {
     }
 
     fn read_console_input(&mut self, handle: u32, n: u32) -> (u32, Vec<u8>, Option<u32>) {
-        (self.answer("ReadConsoleInputA", &[(0, handle), (2, n)]), Vec::new(), None)
+        let Some(i) = self.answer_call("ReadConsoleInputA", &[(0, handle), (2, n)]) else {
+            return (0, Vec::new(), None);
+        };
+        let record = self.calls[i].wrote.iter().find(|w| Some(&w.0) == self.calls[i].args.get(1));
+        (self.calls[i].eax.unwrap_or(0), record.map_or_else(Vec::new, |w| w.1.clone()), self.out(i, 3))
     }
 
     fn write_console(&mut self, handle: u32, data: &[u8]) -> (u32, Option<u32>) {
-        (self.answer("WriteConsoleA", &[(0, handle), (2, data.len() as u32)]), None)
+        let Some(i) = self.answer_call("WriteConsoleA", &[(0, handle), (2, data.len() as u32)]) else {
+            return (0, None);
+        };
+        self.check_sent(i, data);
+        (self.calls[i].eax.unwrap_or(0), self.out(i, 3))
     }
 
     fn get_file_type(&mut self, handle: u32) -> u32 {
@@ -1401,6 +1429,9 @@ fn below_esp(a: u32, esp: u32) -> bool {
 
 /// Runs `fx` through `port` and compares.
 pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
+    let is_free = |h: &&HostCall| h.name == "VirtualFree";
+    let frees = fx.host.iter().filter(is_free).map(|h| (h.args.first().copied().unwrap_or(0), h.eax.unwrap_or(0)));
+    let frees = rl_host::heap::RecordedFrees { left: frees.collect(), errors: Vec::new() };
     let mut m = Replay {
         initial: ByteMap::from_runs(&fx.reads),
         written: ByteMap::new(),
@@ -1409,7 +1440,7 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         host_used: false,
         fpu: fx.fpu.map_or_else(Fpu::default, |f| f[0]),
         fpu_set: false,
-        heap: rl_host::heap::Heap { next: heap_start(fx), ..Default::default() },
+        heap: rl_host::heap::Heap { next: heap_start(fx), recorded: Some(frees), ..Default::default() },
         host: fx.host.clone(),
         host_taken: RefCell::new(vec![false; fx.host.len()]),
         host_errors: RefCell::default(),
@@ -1490,6 +1521,14 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
     }
     rep.guest_calls = m.guest_calls;
     rep.host_errors = m.host_errors.into_inner();
+    let frees = m.heap.recorded.take().unwrap_or_default();
+    rep.host_errors.extend(frees.errors);
+    if opts.all_host_calls {
+        rep.host_errors.extend(frees.left.iter().map(|f| format!("VirtualFree({:#x}): not made by the port", f.0)));
+        let taken = m.host_taken.into_inner();
+        let missed = fx.host.iter().zip(taken).filter(|(h, t)| !t && !is_free(h));
+        rep.host_errors.extend(missed.map(|(h, _)| format!("{}: not made by the port", h.name)));
+    }
     rep.host_used = m.host_used;
     if rep.host_used {
         rep.host = fx.host.clone();
@@ -1561,6 +1600,7 @@ mod tests {
             args: args.to_vec(),
             eax: Some(eax),
             wrote,
+            sent: Vec::new(),
         };
         let calls = vec![
             call("_lopen", &[0x100, 0], 0x10, vec![]),
@@ -1597,6 +1637,7 @@ mod tests {
             args: args.to_vec(),
             eax: Some(eax),
             wrote,
+            sent: Vec::new(),
         };
         let le = |v: u32| v.to_le_bytes().to_vec();
         let (dd, s, desc) = (0x100, 0x200, 0x800);
@@ -1659,6 +1700,7 @@ mod tests {
             args: args.to_vec(),
             eax: Some(eax),
             wrote,
+            sent: Vec::new(),
         };
         let le = |v: u32| v.to_le_bytes().to_vec();
         // The object's vtable is at 0x1000 and a buffer's at 0x2000.
@@ -1716,6 +1758,7 @@ mod tests {
             args: args.to_vec(),
             eax: Some(eax),
             wrote,
+            sent: Vec::new(),
         };
         let le = |v: u32| v.to_le_bytes().to_vec();
         // Both objects have the vtable at 0x1000.
@@ -1830,6 +1873,42 @@ mod tests {
         }
     }
 
+    /// Writes two bytes to a file and frees a block.
+    #[port(0x7010, abi = "-> eax")]
+    fn writes_and_frees(ctx: &mut Ctx) -> u32 {
+        ctx.host().win32.write_file(5, b"ab");
+        ctx.host().heap.virtual_free(0x1234)
+    }
+
+    #[test]
+    fn what_is_written_and_freed_must_be_the_originals() {
+        let p = port::find(0x7010).unwrap();
+        let write = |sent: &[u8]| HostCall {
+            name: "WriteFile".into(),
+            args: vec![5, 0x9000, 2, 0x9100],
+            eax: Some(1),
+            sent: sent.to_vec(),
+            ..HostCall::default()
+        };
+        let free =
+            |block| HostCall { name: "VirtualFree".into(), args: vec![block], eax: Some(1), ..HostCall::default() };
+        let check = |host: Vec<HostCall>| {
+            let mut f = rng_fixture(0x7010);
+            (f.reads, f.writes, f.host) = (vec![(ESP, RET.to_le_bytes().to_vec())], Vec::new(), host);
+            f.exit = Regs { eax: 1, esp: ESP + 4, ..f.entry };
+            run(p, &f, &Options { all_host_calls: true, ..Options::default() })
+        };
+        let r = check(vec![write(b"ab"), free(0x1234)]);
+        assert!(r.passed(), "{r}");
+        assert!(!check(vec![write(b"ax"), free(0x1234)]).passed(), "other bytes");
+        assert!(!check(vec![write(b"ab"), free(0x1235)]).passed(), "another block");
+        assert!(!check(vec![write(b"ab")]).passed(), "no block freed");
+        assert!(!check(vec![write(b"ab"), free(0x1234), free(0x1235)]).passed(), "two blocks freed");
+        assert!(!check(vec![write(b"ab"), free(0x1234), write(b"cd")]).passed(), "more written");
+        // An older fixture has not the bytes.
+        assert!(check(vec![write(b""), free(0x1234)]).passed());
+    }
+
     /// The fixture capture would write for one RNG call from seed 1 (the original pushes and
     /// pops EBX, ECX and EDX, which leaves residue below ESP).
     fn rng_fixture(addr: u32) -> Fixture {
@@ -1862,8 +1941,9 @@ mod tests {
             args: vec![1, 2, 3],
             eax: Some(1),
             wrote: vec![(2, vec![7, 8])],
+            sent: Vec::new(),
         });
-        f.host.push(HostCall { name: "GetMessageA".into(), args: vec![], eax: None, wrote: vec![] });
+        f.host.push(HostCall { name: "GetMessageA".into(), args: vec![], eax: None, ..HostCall::default() });
         let b = f.to_bytes();
         assert_eq!(Fixture::from_bytes(&b).unwrap(), f);
         assert!(Fixture::from_bytes(&b[..b.len() - 1]).is_err());
@@ -1896,7 +1976,7 @@ mod tests {
   ecx    original 0x00000007  port 0x00000000  (xor 0x7)"
         );
         // Clobbers declared dead are not reported.
-        let r = run(p, &rng_fixture(0x7000), &Options { clobber_ok: vec!["ecx".into()] });
+        let r = run(p, &rng_fixture(0x7000), &Options { clobber_ok: vec!["ecx".into()], ..Options::default() });
         assert!(r.regs.is_empty());
     }
 
@@ -1922,6 +2002,7 @@ mod tests {
             args: args.to_vec(),
             eax: Some(eax),
             wrote,
+            sent: Vec::new(),
         };
         let host = vec![
             call("com@0x7f000820", &[0x10, 0x20], 0, vec![(0x500, vec![7])]),
@@ -2075,7 +2156,7 @@ mod tests {
     /// The polls of a resumable port answer as recorded: the call that yielded had the key down.
     #[test]
     fn key_polls_answer_from_the_record() {
-        let poll = |eax| HostCall { name: "GetAsyncKeyState".into(), args: vec![0x41], eax, wrote: vec![] };
+        let poll = |eax| HostCall { name: "GetAsyncKeyState".into(), args: vec![0x41], eax, ..HostCall::default() };
         let mut f = rng_fixture(0x3000);
         f.entry.eax = 0x41;
         f.exit = Regs { esp: f.entry.esp + 4, eax: 0x8001_0000, ..f.entry };
@@ -2134,7 +2215,7 @@ mod tests {
             name: name.into(),
             args: args.to_vec(),
             eax: Some(eax),
-            wrote: vec![],
+            ..HostCall::default()
         };
         let mut status = call("GlobalMemoryStatus", &[0x500], 0);
         status.wrote = vec![(0x504, 7u32.to_le_bytes().to_vec())];

@@ -1964,6 +1964,7 @@ dependencies = [
  "png",
  "rl-assets",
  "rl-game",
+ "rl-hybrid",
  "rl-mem",
  "rl-platform",
 ]

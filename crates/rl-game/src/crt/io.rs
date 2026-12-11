@@ -13,7 +13,7 @@ use super::string::{digit_char, stricmp};
 /// Returns the current thread's error record (`0x48e7c7` here).
 const ERR_RECORD_FN: u32 = 0x0049_90cc;
 /// The error record of the single thread.
-const THREAD_RECORD: u32 = 0x0052_2244;
+pub(super) const THREAD_RECORD: u32 = 0x0052_2244;
 const LOCK: u32 = 0x0049_90d0;
 const UNLOCK: u32 = 0x0049_90d4;
 /// Lock and unlock of the handle table.
@@ -90,6 +90,18 @@ pub fn no_lock(_ctx: &mut Ctx) {}
 #[port(0x48e7c7, abi = "-> eax", check = 0xec3f_9908, clobbers = "eflags")]
 pub fn thread_record(ctx: &mut Ctx) -> u32 {
     ctx.rd32(THREAD_RECORD)
+}
+
+/// Guest `0x48e783`: `errno` = 0xd (an argument out of a function's domain); returns the record.
+#[port(0x48e783, abi = "-> eax", check = 0xe19b_ffa3, clobbers = "eflags")]
+pub fn set_edom(ctx: &mut Ctx) -> u32 {
+    __port_entry_set_errno(ctx, 0xd)
+}
+
+/// Guest `0x48e796`: `errno` = 0xe (a result out of range); returns the record.
+#[port(0x48e796, abi = "-> eax", check = 0xe2fa_c38d, clobbers = "eflags")]
+pub fn set_erange(ctx: &mut Ctx) -> u32 {
+    __port_entry_set_errno(ctx, 0xe)
 }
 
 /// Guest `0x48e788`: sets `errno` (+4 of the error record) to `code`; returns the record.

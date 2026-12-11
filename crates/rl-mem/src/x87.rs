@@ -30,6 +30,9 @@ pub mod cc {
     pub const C3: u16 = 0x4000;
 }
 
+/// Status word: division by zero.
+const ZE: u16 = 0x0004;
+
 /// The FPU state a port can see: control word, status word (TOP in bits 11-13), which physical
 /// registers are empty, and the eight physical registers (`regs[i]` is R*i*, ST(*k*) is
 /// `regs[(TOP + k) & 7]`).
@@ -102,6 +105,17 @@ impl Fpu {
     /// Sets C3, C2 and C0 (a compare result, [`Rel::cc`]); C1 is kept, as `fcom` and `ftst` do here.
     pub fn set_cc(&mut self, bits: u16) {
         self.sw = (self.sw & !(cc::C3 | cc::C2 | cc::C0)) | bits;
+    }
+
+    /// `fdiv`: ST(`to`) = `a` / `b`; dividing by zero (even zero) sets the status word's flag.
+    pub fn divide(&mut self, to: usize, a: F80, b: F80) {
+        if b.is_zero() {
+            self.sw |= ZE;
+            if self.sw & !self.cw & 0x3f != 0 {
+                self.sw |= 0x8080; // busy, error summary
+            }
+        }
+        self.set_st(to, a.div(b, self.round()));
     }
 
     /// Rounding of arithmetic results under the current control word.
@@ -395,6 +409,64 @@ impl F80 {
         F80::norm_round(neg, ae + be - 16383 + 1, sig, r)
     }
 
+    /// `fdiv`: `self / b`.
+    pub fn div(self, b: F80, r: Round) -> F80 {
+        let a = self;
+        if a.invalid_encoding() || b.invalid_encoding() {
+            return DEFAULT_NAN;
+        }
+        if a.is_nan() || b.is_nan() {
+            return F80::pick_nan(a, b);
+        }
+        let neg = a.neg() != b.neg();
+        match (a.is_inf(), b.is_inf()) {
+            (true, true) => return DEFAULT_NAN,
+            (true, _) => return F80::inf(neg),
+            (_, true) => return F80::zero(neg),
+            _ => {}
+        }
+        match (a.mant, b.mant) {
+            (0, 0) => return DEFAULT_NAN,
+            (0, _) => return F80::zero(neg),
+            (_, 0) => return F80::inf(neg),
+            _ => {}
+        }
+        let normal = |x: F80| {
+            let (e, m) = x.unpacked();
+            let lz = m.leading_zeros();
+            (e - lz as i32, u128::from(m << lz))
+        };
+        let ((ae, am), (be, bm)) = (normal(a), normal(b));
+        // 127 bits of quotient after the point, the last one sticky.
+        let (high, rest) = ((am << 63) / bm, (am << 63) % bm);
+        let (low, rest) = ((rest << 64) / bm, (rest << 64) % bm);
+        F80::norm_round(neg, ae - be + 16383, (high << 64) | low | u128::from(rest != 0), r)
+    }
+
+    /// `fabs`.
+    pub fn abs(self) -> F80 {
+        F80 { se: self.se & 0x7fff, ..self }
+    }
+
+    /// `fchs`.
+    pub fn negated(self) -> F80 {
+        F80 { se: self.se ^ 0x8000, ..self }
+    }
+
+    /// `fistp dword` under rounding mode `mode`: what does not fit gives `0x80000000`.
+    pub fn to_i32(self, mode: Mode) -> i32 {
+        let v = self.round_to_int(mode).to_f64();
+        if (-2147483648.0..2147483648.0).contains(&v) { v as i32 } else { i32::MIN }
+    }
+
+    /// `fyl2x`: `y` times the binary logarithm of `self`, `None` when that is not above 0 (the
+    /// instruction then does nothing but set C2). Like the reference machine, on both values
+    /// rounded to double (in `mode`) and with natural logarithms; the logarithm is [`ln`]'s.
+    pub fn log2_times(self, y: F80, mode: Mode) -> Option<F80> {
+        let x = self.to_f64_mode(mode);
+        (x > 0.0).then(|| F80::from_f64(ln(x) / std::f64::consts::LN_2 * y.to_f64_mode(mode)))
+    }
+
     /// `fsqrt`.
     pub fn sqrt(self, r: Round) -> F80 {
         let a = self;
@@ -525,6 +597,80 @@ impl F80 {
     }
 }
 
+/// Fraction bits of [`ln`]'s fixed-point numbers.
+const LN_BITS: u32 = 116;
+
+/// The natural logarithm of `x` (above 0), to the nearest double: the same on every host, which
+/// the host's own need not be.
+pub fn ln(x: f64) -> f64 {
+    if !x.is_finite() {
+        return x;
+    }
+    // x = m / 2^52 * 2^e, m / 2^52 from 1 to 2.
+    let (mut e, mut m) = ((x.to_bits() >> 52) as i32 - 1023, x.to_bits() & ((1 << 52) - 1));
+    if e == -1023 {
+        let shift = m.leading_zeros() - 11;
+        m <<= shift;
+        e = -1022 - shift as i32;
+    } else {
+        m |= 1 << 52;
+    }
+    // Nearer to 1: from 1/sqrt(2) to sqrt(2). m / one is the number.
+    let mut one = 1u64 << 52;
+    if m > 0x16_a09e_667f_3bcc {
+        one <<= 1;
+        e += 1;
+    }
+    // ln m = 2 atanh t = 2 (t + t^3/3 + t^5/5 ...), t = (m - 1) / (m + 1). When it is the whole
+    // result (e = 0), t is taken 2^up times larger, so that a small one has as many digits.
+    let n = m.abs_diff(one);
+    if e == 0 && n == 0 {
+        return 0.0;
+    }
+    let up = if e == 0 { n.leading_zeros() - 11 } else { 0 };
+    let (n, d) = (u128::from(n << up) << 70, u128::from(m + one));
+    let t = ((n / d) << (LN_BITS - 70)) | (((n % d) << (LN_BITS - 70)) / d);
+    let t2 = mul_fixed(t, t) >> (2 * up);
+    let (mut power, mut sum, mut k) = (t, t, 1);
+    while power != 0 {
+        power = mul_fixed(power, t2);
+        k += 2;
+        sum += power / k;
+    }
+    // ln 2 = 2 atanh 1/3.
+    let (mut power, mut ln2, mut k) = ((2u128 << LN_BITS) / 3, 0u128, 1);
+    while power != 0 {
+        ln2 += power / k;
+        power /= 9;
+        k += 2;
+    }
+    let small = if m < one { -2 * sum as i128 } else { 2 * sum as i128 };
+    let total = i128::from(e) * ln2 as i128 + small;
+    // To the nearest double, ties to even (which do not happen).
+    let v = total.unsigned_abs();
+    let drop = 128 - 53 - v.leading_zeros() as i32;
+    let (mut kept, rest) = match drop {
+        ..=0 => (v << -drop, 0),
+        _ => (v >> drop, v << (128 - drop)),
+    };
+    if rest > 1 << 127 || (rest == 1 << 127 && kept & 1 == 1) {
+        kept += 1;
+    }
+    let scale = f64::from_bits(((1023 + drop - (LN_BITS + up) as i32) as u64) << 52);
+    let r = kept as u64 as f64 * scale;
+    if total < 0 { -r } else { r }
+}
+
+/// The product of two fixed-point numbers below 2 with [`LN_BITS`] fraction bits.
+fn mul_fixed(a: u128, b: u128) -> u128 {
+    let low = |x: u128| x & u128::from(u64::MAX);
+    let (ah, al, bh, bl) = (a >> 64, low(a), b >> 64, low(b));
+    let cross = ((al * bl) >> 64) + low(ah * bl) + low(al * bh);
+    let high = ah * bh + ((ah * bl) >> 64) + ((al * bh) >> 64) + (cross >> 64);
+    // `high` is the product from bit 128 up, `cross` the 64 bits below.
+    (high << (128 - LN_BITS)) | (low(cross) >> (LN_BITS - 64))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -556,6 +702,9 @@ mod tests {
             let (a, b) = (w[0], w[1]);
             assert_eq!(f(a).mul(f(b), DOUBLE), f(a * b), "{a} * {b}");
             assert_eq!(f(a).sub(f(b), DOUBLE), f(a - b), "{a} - {b}");
+            if (a / b).is_normal() {
+                assert_eq!(f(a).div(f(b), DOUBLE), f(a / b), "{a} / {b}");
+            }
             assert_eq!(f(a).add(f(b), DOUBLE), f(a + b), "{a} + {b}");
             assert_eq!(f(a.abs()).sqrt(DOUBLE), f(a.abs().sqrt()), "sqrt {a}");
             let want = match a.partial_cmp(&b).unwrap() {
@@ -605,6 +754,57 @@ mod tests {
         assert_eq!(third.mul(f(3.0), e), ONE);
         assert_eq!(third.mul(f(3.0), Round { mode: Mode::Zero, bits: 64 }), ONE);
         assert_eq!(third.mul(third, Round { mode: Mode::Nearest, bits: 24 }).mant & 0xff_ffff_ffff, 0);
+    }
+
+    #[test]
+    fn logarithms() {
+        // Values of the mathematical function, rounded.
+        for (x, want) in [
+            (2.0, std::f64::consts::LN_2),
+            (10.0, std::f64::consts::LN_10),
+            (std::f64::consts::E, 1.0),
+            (1.0, 0.0),
+            (f64::MAX, 709.782712893384),
+            (f64::from_bits(1), -744.4400719213812),
+            (1.0 + f64::EPSILON, f64::EPSILON * (1.0 - f64::EPSILON / 2.0)),
+            // Just past half way between two doubles.
+            (1.0 - f64::EPSILON, -f64::EPSILON * (1.0 + f64::EPSILON)),
+            (1.0 - f64::EPSILON / 2.0, -f64::EPSILON / 2.0),
+            (f64::INFINITY, f64::INFINITY),
+        ] {
+            assert_eq!(ln(x), want, "ln {x:e}");
+        }
+        // Never more than one unit in the last place from the host's.
+        for x in samples().into_iter().map(f64::abs) {
+            let (a, b) = (ln(x), x.ln());
+            assert!(a.to_bits().abs_diff(b.to_bits()) <= 1, "ln {x:e}: {a:e}, {b:e}");
+        }
+        let log = |x: f64| f(x).log2_times(f(3.0), Mode::Nearest).map(F80::to_f64);
+        assert_eq!((log(8.0), log(0.0), log(-1.0), log(f64::NAN)), (Some(9.0), None, None, None));
+    }
+
+    #[test]
+    fn division_by_zero_and_whole_numbers() {
+        let e = Round::EXTENDED;
+        let inf = F80::inf(false);
+        assert_eq!(ONE.div(f(3.0), e), F80 { mant: 0xaaaa_aaaa_aaaa_aaab, se: 0x3ffd });
+        assert_eq!(ONE.div(f(-0.0), e), F80::inf(true));
+        assert_eq!((ZERO.div(ZERO, e), inf.div(inf, e)), (DEFAULT_NAN, DEFAULT_NAN));
+        assert_eq!((ONE.div(inf, e), inf.div(f(-2.0), e)), (ZERO, F80::inf(true)));
+        let tiny = F80 { mant: 1, se: 0 };
+        assert_eq!((tiny.div(tiny, e), tiny.div(f(2.0), e)), (ONE, ZERO));
+        let mut fpu = Fpu::default();
+        fpu.push(ONE);
+        fpu.divide(0, ONE, f(4.0));
+        assert_eq!((fpu.st(0), fpu.sw & 0x80ff), (f(0.25), 0));
+        fpu.divide(0, ONE, ZERO);
+        assert_eq!((fpu.st(0), fpu.sw & 0x80ff), (inf, 0x04));
+        fpu.cw = 0x037b;
+        fpu.divide(0, ONE, ZERO);
+        assert_eq!(fpu.sw & 0x80ff, 0x8084);
+        assert_eq!((f(2.5).to_i32(Mode::Nearest), f(-2.5).to_i32(Mode::Down)), (2, -3));
+        assert_eq!((inf.to_i32(Mode::Zero), f(2147483647.5).to_i32(Mode::Nearest)), (i32::MIN, i32::MIN));
+        assert_eq!((f(-2.0).abs(), f(2.0).negated()), (f(2.0), f(-2.0)));
     }
 
     #[test]

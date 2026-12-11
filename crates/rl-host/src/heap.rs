@@ -16,6 +16,29 @@ pub struct Heap {
     /// freeing it, which Windows 9x tolerated.
     pub quarantine: VecDeque<(u32, u32)>,
     pub quarantine_bytes: u64,
+    /// In a difftest, what `VirtualFree` answers instead of freeing.
+    pub recorded: Option<RecordedFrees>,
+}
+
+/// The original's `VirtualFree` calls, which a port's are to follow in order.
+#[derive(Default)]
+pub struct RecordedFrees {
+    /// The calls not followed yet: the block and the result.
+    pub left: VecDeque<(u32, u32)>,
+    /// The port's calls that are not the original's.
+    pub errors: Vec<String>,
+}
+
+impl RecordedFrees {
+    fn answer(&mut self, addr: u32) -> u32 {
+        match self.left.pop_front_if(|f| f.0 == addr) {
+            Some((_, r)) => r,
+            None => {
+                self.errors.push(format!("VirtualFree({addr:#x}): not the original's next call"));
+                0
+            }
+        }
+    }
 }
 
 impl Default for Heap {
@@ -26,6 +49,7 @@ impl Default for Heap {
             free_blocks: BTreeMap::new(),
             quarantine: VecDeque::new(),
             quarantine_bytes: 0,
+            recorded: None,
         }
     }
 }
@@ -70,6 +94,9 @@ impl Heap {
 
     /// `VirtualFree(addr, 0, MEM_RELEASE)`: frees the block; always nonzero, success.
     pub fn virtual_free(&mut self, addr: u32) -> u32 {
+        if let Some(r) = self.recorded.as_mut() {
+            return r.answer(addr);
+        }
         self.free(addr);
         1
     }

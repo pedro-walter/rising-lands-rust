@@ -28,13 +28,13 @@
 //! Several recordings can be active at once (a recorded function calling another one). The
 //! targets must run as guest code: one with a native port installed is skipped (`RL_NATIVE=none`).
 
-use crate::machine::{Uc, rd32};
+use crate::machine::{Uc, rd32, reg};
 use crate::native::{read_fpu, read_regs};
 use rl_game::difftest::{Fixture, HostCall, runs};
 use rl_game::port::{Fpu, Regs};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
-use unicorn_engine::{HookType, UcHookId};
+use unicorn_engine::{HookType, RegisterX86, UcHookId};
 
 /// What to capture.
 #[derive(Clone, Debug)]
@@ -176,9 +176,15 @@ impl Capture {
     }
 
     /// An import call made now (from `on_stub`), with what it wrote to guest memory.
-    pub fn host_call(&mut self, name: &str, args: &[u32], eax: Option<u32>, wrote: Vec<(u32, Vec<u8>)>) {
+    pub fn host_call(&mut self, name: &str, args: &[u32], eax: Option<u32>, wrote: Vec<(u32, Vec<u8>)>, sent: &[u8]) {
         for a in &mut self.active {
-            a.host.push(HostCall { name: name.to_string(), args: args.to_vec(), eax, wrote: wrote.clone() });
+            a.host.push(HostCall {
+                name: name.to_string(),
+                args: args.to_vec(),
+                eax,
+                wrote: wrote.clone(),
+                sent: sent.to_vec(),
+            });
         }
     }
 
@@ -400,6 +406,11 @@ fn on_read(uc: &mut Uc<'_>, addr: u32, size: usize) {
     }
 }
 
+/// An import is about to read guest memory.
+pub(crate) fn host_read(uc: &mut Uc<'_>, addr: u32, size: usize) {
+    on_read(uc, addr, size);
+}
+
 fn on_write(uc: &mut Uc<'_>, addr: u32, size: usize) {
     let Some(c) = uc.get_data_mut().capture.as_mut() else {
         return;
@@ -420,6 +431,83 @@ fn on_write(uc: &mut Uc<'_>, addr: u32, size: usize) {
     }
 }
 
+/// Starts recording a call of `addr` that its caller makes itself, with the CPU set up at the
+/// entry and not running ([`crate::synthetic`]). [`end`] finishes the recording. The memory hooks
+/// stay on from the first one to the last.
+pub fn begin(uc: &mut Uc<'_>, addr: u32) -> Result<(), String> {
+    let entry = read_regs(uc);
+    let entry_fpu = read_fpu(uc);
+    let ret = rd32(uc, entry.esp);
+    if uc.get_data().capture.as_ref().is_some_and(|c| c.mem_hooks.is_empty()) {
+        let hooks = [
+            uc.add_mem_hook(HookType::MEM_READ, 1, 0, |uc, _, a, size, _| {
+                on_read(uc, a as u32, size);
+                true
+            }),
+            uc.add_mem_hook(HookType::MEM_WRITE, 1, 0, |uc, _, a, size, _| {
+                on_write(uc, a as u32, size);
+                true
+            }),
+        ];
+        for h in hooks {
+            let id = h.map_err(|e| format!("memory hook: {e:?}"))?;
+            if let Some(c) = uc.get_data_mut().capture.as_mut() {
+                c.mem_hooks.push(id);
+            }
+        }
+        uc.ctl_flush_tb().map_err(|e| format!("flush: {e:?}"))?;
+        uc.ctl_flush_tlb().map_err(|e| format!("flush: {e:?}"))?;
+    }
+    let c = uc.get_data_mut().capture.as_mut().ok_or("capture is not installed")?;
+    c.seq += 1;
+    let call = c.seq.into();
+    c.active.push(Active {
+        addr,
+        call,
+        seq: c.seq,
+        entry,
+        entry_fpu,
+        ret,
+        first: (0..4).map(|i| (entry.esp + i, ret.to_le_bytes()[i as usize])).collect(),
+        written: BTreeSet::new(),
+        host: Vec::new(),
+        frame: 0,
+    });
+    Ok(())
+}
+
+/// Ends the recording [`begin`] started: the fixture, if the call returned to its caller.
+pub fn end(uc: &mut Uc<'_>) -> Option<Fixture> {
+    let exit = read_regs(uc);
+    let eip = reg(uc, RegisterX86::EIP);
+    let a = uc.get_data_mut().capture.as_mut()?.active.pop()?;
+    (eip == a.ret && exit.esp > a.entry.esp).then(|| fixture(uc, a, exit, eip))
+}
+
+/// The fixture of a recording whose call has just returned to `at`.
+fn fixture(uc: &Uc<'_>, a: Active, exit: Regs, at: u32) -> Fixture {
+    let exit_fpu = read_fpu(uc);
+    let mut writes = Vec::with_capacity(a.written.len());
+    for x in &a.written {
+        let mut b = [0u8];
+        let _ = uc.mem_read((*x).into(), &mut b);
+        writes.push((*x, b[0]));
+    }
+    let mut reads: Vec<(u32, u8)> = a.first.into_iter().collect();
+    reads.sort_unstable();
+    Fixture {
+        addr: a.addr,
+        call: a.call,
+        entry: a.entry,
+        exit,
+        exit_eip: at,
+        fpu: Some([a.entry_fpu, exit_fpu]),
+        reads: runs(reads),
+        writes: runs(writes),
+        host: a.host,
+    }
+}
+
 /// The CPU stopped at `at`, a return address no instruction runs at (the trap of
 /// [`crate::debug::call_guest`]): ends the recordings returning there, as their `ret` hook would.
 pub fn returned(uc: &mut Uc<'_>, at: u32) {
@@ -433,7 +521,9 @@ fn on_ret(uc: &mut Uc<'_>, at: u32) {
     let Some(c) = uc.get_data().capture.as_ref() else {
         return;
     };
-    let exit_fpu = if c.active.iter().any(ends) { read_fpu(uc) } else { Fpu::default() };
+    if !c.active.iter().any(ends) {
+        return;
+    }
     // Every recording returning here, innermost first: two share a return when one is entered
     // by a jump or a fall-through from the other (`0x467ecb` runs into the bare `ret` at
     // `0x467ef3`, a target of its own), and both end at this `ret`. Any recording inside one
@@ -448,25 +538,7 @@ fn on_ret(uc: &mut Uc<'_>, at: u32) {
         };
         let mut done: Vec<Active> = c.active.drain(i..).collect();
         let a = done.swap_remove(0);
-        let mut writes = Vec::with_capacity(a.written.len());
-        for x in &a.written {
-            let mut b = [0u8];
-            let _ = uc.mem_read((*x).into(), &mut b);
-            writes.push((*x, b[0]));
-        }
-        let mut reads: Vec<(u32, u8)> = a.first.into_iter().collect();
-        reads.sort_unstable();
-        let fx = Fixture {
-            addr: a.addr,
-            call: a.call,
-            entry: a.entry,
-            exit,
-            exit_eip: at,
-            fpu: Some([a.entry_fpu, exit_fpu]),
-            reads: runs(reads),
-            writes: runs(writes),
-            host: a.host,
-        };
+        let fx = fixture(uc, a, exit, at);
         if let Some(c) = uc.get_data_mut().capture.as_mut() {
             c.keep(fx);
         }

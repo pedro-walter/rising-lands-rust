@@ -147,6 +147,8 @@ pub struct State {
     pub coverage: Option<Box<crate::coverage::Coverage>>,
     /// Import stub census (`RL_STUBS`, [`crate::stubs`]).
     pub stub_census: Option<Box<crate::stubs::Census>>,
+    /// What the next imports answer instead of the host ([`crate::synthetic`]).
+    pub scripted: VecDeque<crate::synthetic::Answer>,
     /// Guest memory the host allocated: the image, the heap and the stubs ([`HostRam`]).
     pub ram: Vec<HostRam>,
 }
@@ -295,6 +297,7 @@ impl State {
             skipped_steps: 0,
             coverage: None,
             stub_census: None,
+            scripted: VecDeque::new(),
             ram: Vec::new(),
         }
     }
@@ -1000,7 +1003,10 @@ fn on_stub(uc: &mut Uc, addr: u32) {
         }
     }
     let eax = if addr >= STUB_BASE + 16 && idx >= 1 && idx - 1 < uc.get_data().stubs.len() {
-        win32::call_import(uc, idx - 1, addr, &args)
+        match crate::synthetic::answer(uc, idx - 1, &args) {
+            None => win32::call_import(uc, idx - 1, addr, &args),
+            eax => eax,
+        }
     } else {
         com::call_method(uc, addr, &args)
     };
@@ -1020,10 +1026,15 @@ fn on_stub(uc: &mut Uc, addr: u32) {
             }
             _ => Vec::new(),
         };
+        let mut sent = Vec::new();
+        if matches!(name.as_str(), "WriteFile" | "WriteConsoleA") {
+            sent = rd_bytes(uc, args[1], args[2] as usize);
+            crate::capture::host_read(uc, args[1], sent.len());
+        }
         if let Some(c) = uc.get_data_mut().capture.as_mut() {
-            c.host_call(&name, &args[..4], eax, wrote);
+            c.host_call(&name, &args[..4], eax, wrote, &sent);
             for (target, args) in callbacks {
-                c.host_call(&format!("{}{target:#x}", rl_game::difftest::CALLBACK), &args, None, Vec::new());
+                c.host_call(&format!("{}{target:#x}", rl_game::difftest::CALLBACK), &args, None, Vec::new(), &[]);
             }
         }
     }

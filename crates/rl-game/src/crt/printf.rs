@@ -307,7 +307,7 @@ pub fn convert(ctx: &mut Ctx, buf: u32, ap: u32, s: u32, empty: u32) -> u32 {
     };
     match conv {
         b'e' | b'E' | b'g' | b'G' => {
-            text = float_hook(ctx, buf, ap, s);
+            text = float_hook(ctx, buf, ap, s).0;
             len = strnlen(ctx, text, NONE);
         }
         b'f' | b'F' => {
@@ -316,7 +316,7 @@ pub fn convert(ctx: &mut Ctx, buf: u32, ap: u32, s: u32, empty: u32) -> u32 {
                 let v = ctx.rd32(at);
                 fixed(ctx, buf, v, s);
             } else {
-                text = float_hook(ctx, buf, ap, s);
+                text = float_hook(ctx, buf, ap, s).0;
             }
             len = strnlen(ctx, text, NONE);
         }
@@ -469,11 +469,12 @@ pub fn convert(ctx: &mut Ctx, buf: u32, ap: u32, s: u32, empty: u32) -> u32 {
 }
 
 /// Guest `0x48f5f9`: the floating-point conversion, through the formatter hook at `0x4993cc`
-/// (guest code). Returns the text's address.
-#[port(0x48f5f9, abi = "eax=buf:u32, edx=ap:u32, ebx=s:u32 -> eax", check = 0xa569_38b4, clobbers = "esi, edi, eflags")]
-pub fn float_hook(ctx: &mut Ctx, buf: u32, ap: u32, s: u32) -> u32 {
+/// (`0x490254`). Returns the text's address and its segment (which the original's caller loads).
+#[port(0x48f5f9, abi = "eax=buf:u32, edx=ap:u32, ebx=s:u32 -> eax, edx", check = 0xa569_38b4, clobbers = "ebx, eflags")]
+pub fn float_hook(ctx: &mut Ctx, buf: u32, ap: u32, s: u32) -> (u32, u32) {
     let f = ctx.rd32(FLOAT_HOOK);
-    ctx.call(f, Regs { eax: buf, edx: ap, ebx: s, ..Regs::default() }, &[]).eax
+    let r = ctx.call(f, Regs { eax: buf, edx: ap, ebx: s, ..Regs::default() }, &[]);
+    (r.eax, r.edx)
 }
 
 /// Guest `0x48f45f`: the length of the string at `s`, at most `max` (compared for equality,

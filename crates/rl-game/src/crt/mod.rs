@@ -4,12 +4,17 @@
 //! (`heap`: `malloc`, `free`, `realloc`), handle I/O,
 //! `errno` and the current directory (`io`), the stream routines on the game's file records
 //! with their buffers (`stdio`), the printf engine (`printf`), the console (`console`) and
-//! `acos` with its x87 helpers (`x87`), and the program's entry point and exit (`startup`). What is
-//! not ported is listed in `inventory/functions.csv` (`P3-CRT-cold`, or `retired`).
+//! `acos` and the logarithms with their x87 helpers (`x87`), division and the arctangent in
+//! software (`fdiv`), the errors of mathematics (`matherr`), floating-point numbers to and from
+//! text (`number`), and the program's entry point and exit (`startup`). What is not ported is
+//! `retired` in `inventory/functions.csv`.
 
 pub mod console;
+pub mod fdiv;
 pub mod heap;
 pub mod io;
+pub mod matherr;
+pub mod number;
 pub mod printf;
 pub mod scanf;
 pub mod startup;

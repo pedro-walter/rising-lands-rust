@@ -2,6 +2,7 @@ mod difftest;
 mod disc;
 mod replay;
 mod slice;
+mod synthetic;
 mod validate;
 
 use rl_assets::{Palette, cmp::SpriteArchive, eta, lzs, pie};
@@ -25,6 +26,11 @@ usage:
   rl-tool difftest [--dir DIR] [--clobber-ok REG,...] [-v] [-j N] [ADDR|NAME...]
                                          replay fixtures through the ported functions (default:
                                          every port) and report differences
+  rl-tool difftest --synthetic N [--seed S] [--only K] [-j N] ADDR|NAME...|all
+                                         the same on N calls per function made up from seed S
+                                         (default 1) instead of fixtures, for functions no
+                                         scenario runs (needs RL_INSTALL and RL_DISC; all: every
+                                         function with a generator); --only: call K alone
   rl-tool record [NAME...|all]           play scenarios/NAME.script headless with every port off,
                                          write NAME.rec (input) and NAME.hashes (state and
                                          screen hash per frame)
@@ -72,7 +78,10 @@ fn run(a: &[String]) -> ExitCode {
         Some("slice") => return finish(parse_slice(&a[1..]).and_then(|s| slice::cmd_slice(&s))),
         Some("capture") => return finish(parse_capture(&a[1..]).and_then(|c| difftest::cmd_capture(&c))),
         Some("difftest") => {
-            return match parse_difftest(&a[1..]).and_then(|d| difftest::cmd_difftest(&d)) {
+            return match parse_difftest(&a[1..]).and_then(|(d, s)| match s {
+                Some(s) => synthetic::cmd_synthetic(&s, &d.ports, &d.opts, d.jobs),
+                None => difftest::cmd_difftest(&d),
+            }) {
                 Ok(true) => ExitCode::SUCCESS,
                 Ok(false) => ExitCode::FAILURE,
                 Err(e) => finish(Err(e)),
@@ -248,7 +257,17 @@ fn parse_replay(a: &[String]) -> Res<(replay::Opts, replay::ReplayArgs, Vec<Stri
     Ok((o, r, which))
 }
 
-fn parse_difftest(a: &[String]) -> Res<difftest::DifftestArgs> {
+fn parse_difftest(a: &[String]) -> Res<(difftest::DifftestArgs, Option<synthetic::SyntheticArgs>)> {
+    let dir = |var| env::var_os(var).map(Into::into).unwrap_or_default();
+    let mut s = synthetic::SyntheticArgs {
+        calls: 0,
+        seed: 1,
+        only: None,
+        install: dir("RL_INSTALL"),
+        disc: dir("RL_DISC"),
+        local: env::var_os("RL_LOCAL").map_or_else(|| "local".into(), Into::into),
+        inventory: "inventory/functions.csv".into(),
+    };
     let mut d = difftest::DifftestArgs {
         dir: "local/fixtures".into(),
         opts: Default::default(),
@@ -263,17 +282,21 @@ fn parse_difftest(a: &[String]) -> Res<difftest::DifftestArgs> {
             "--clobber-ok" => d.opts.clobber_ok = opt_value(a, &mut i)?.split(',').map(str::to_string).collect(),
             "-v" => d.verbose = true,
             "-j" => d.jobs = opt_value(a, &mut i)?.parse()?,
+            "--synthetic" => s.calls = opt_value(a, &mut i)?.parse()?,
+            "--seed" => s.seed = opt_value(a, &mut i)?.parse()?,
+            "--only" => s.only = Some(opt_value(a, &mut i)?.parse()?),
             p => d.ports.push(p.into()),
         }
         i += 1;
     }
-    Ok(d)
+    let synthetic = s.calls > 0 || s.only.is_some();
+    Ok((d, synthetic.then_some(s)))
 }
 
 fn parse_validate(a: &[String]) -> Res<validate::ValidateArgs> {
     let mut v = validate::ValidateArgs {
         opts: replay::Opts { scenarios: "scenarios".into(), work: "local/replay".into(), jobs: replay::default_jobs() },
-        difftest: parse_difftest(&[])?,
+        difftest: parse_difftest(&[])?.0,
         which: Vec::new(),
         run_difftest: true,
         run_replay: true,
@@ -600,9 +623,16 @@ mod tests {
         assert!((r.native.as_str(), r.compare, r.native_set) == ("all", true, false));
         assert!(parse_replay(&args(&["--wat"])).is_err());
 
-        let d = parse_difftest(&args(&["--dir", "x", "--clobber-ok", "eax,ebx", "-v", "-j", "3", "0x4704dc"])).unwrap();
+        let d =
+            parse_difftest(&args(&["--dir", "x", "--clobber-ok", "eax,ebx", "-v", "-j", "3", "0x4704dc"])).unwrap().0;
         assert!(d.verbose && d.opts.clobber_ok.len() == 2 && d.ports == ["0x4704dc"] && d.jobs == 3);
-        assert!(parse_difftest(&args(&[])).unwrap().jobs >= 1);
+        assert!(parse_difftest(&args(&["0x4704dc"])).unwrap().1.is_none());
+        let (d, s) = parse_difftest(&args(&["--synthetic", "50", "--seed", "7", "0x490254"])).unwrap();
+        let s = s.unwrap();
+        assert_eq!((s.calls, s.seed, s.only, d.ports), (50, 7, None, vec!["0x490254".to_string()]));
+        let s = parse_difftest(&args(&["--only", "3", "0x490254"])).unwrap().1.unwrap();
+        assert_eq!((s.only, s.seed), (Some(3), 1));
+        assert!(parse_difftest(&args(&[])).unwrap().0.jobs >= 1);
         let v = parse_validate(&args(&[
             "--scenarios",
             "sc",

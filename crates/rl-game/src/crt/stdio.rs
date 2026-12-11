@@ -923,6 +923,57 @@ pub fn fill_buffer(ctx: &mut Ctx, f: u32) -> u32 {
     ctx.rd32(f + CNT)
 }
 
+/// Guest `0x4936f9`: the standard stream `n` (0 input, 1 output, 2 error, 3 auxiliary), null for
+/// another number.
+#[port(0x4936f9, abi = "eax=n:u32 -> eax", check = 0x0b66_dc64, clobbers = "eflags")]
+pub fn standard_stream(_ctx: &mut Ctx, n: u32) -> u32 {
+    if n > 3 { 0 } else { STATIC_STREAMS + n * 0x1a }
+}
+
+/// Guest `0x493718`: `fputs(text, f)`, without the newline. An unbuffered stream (flag 4 at
+/// +0xd) is line-buffered meanwhile, and flushed at the end. Returns the length, or -1.
+#[port(0x493718, frame = 0x14, abi = "eax=text:u32, edx=f:u32 -> eax", check = 0x889f_56b6, clobbers = "edx, eflags")]
+pub fn fputs(ctx: &mut Ctx, text: u32, f: u32) -> u32 {
+    let fd = ctx.rd32(f + FILENO);
+    lock(ctx, fd);
+    if ctx.rd32(f + BASE) == 0 {
+        alloc_buffer(ctx, f);
+    }
+    let unbuffered = ctx.rd8(f + FLAGS2) & 4 != 0;
+    let rebuffer = |ctx: &mut Ctx, mode: u8| {
+        let v = ctx.rd8(f + FLAGS2) & 0xf9 | mode;
+        ctx.wr8(f + FLAGS2, v);
+    };
+    if unbuffered {
+        rebuffer(ctx, 2);
+    }
+    let mut end = text;
+    let mut r = 0;
+    loop {
+        let c = ctx.rd8(end);
+        if c == 0 {
+            break;
+        }
+        end = end.wrapping_add(1);
+        if fputc(ctx, c.into(), f) == NONE {
+            r = NONE;
+            break;
+        }
+    }
+    if unbuffered {
+        rebuffer(ctx, 4);
+        if r == 0 {
+            r = flush(ctx, f);
+        }
+    }
+    if r == 0 {
+        r = end.wrapping_sub(text);
+    }
+    let fd = ctx.rd32(f + FILENO);
+    unlock(ctx, fd);
+    r
+}
+
 /// Guest `0x491298`: flushes every open stream whose flags meet `mask` and that holds
 /// unwritten data, under the stream-list lock. Returns the number of streams that met `mask`.
 #[port(0x491298, frame = 0xc, abi = "eax=mask:u32 -> eax", check = 0xc8a9_5e41, clobbers = "eflags")]
