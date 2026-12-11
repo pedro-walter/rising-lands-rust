@@ -308,6 +308,7 @@ mod tests {
     const GUEST_QUIT: u32 = 0x401700;
     const DEEP: u32 = 0x401740;
     const KEY: u32 = 0x401780;
+    const PUMP: u32 = 0x4017c0;
 
     /// The guard of a port whose original is `mark` and `nop`s.
     const fn tag(mark: u8) -> u32 {
@@ -430,6 +431,16 @@ mod tests {
         (1..).find(|_| ctx.get_async_key_state(0x41) == 0).unwrap()
     }
 
+    /// Gets a message after an empty queue, then asks to quit and polls as the game's main loop does.
+    #[port(0x4017c0, abi = "-> eax", check = tag(9), resumable)]
+    fn pump(ctx: &mut Resumable) -> u32 {
+        let idle = ctx.get_message(MSG);
+        ctx.host().win32.post_quit_message(0);
+        let seen = ctx.peek_message(MSG, false);
+        let quit = ctx.rd32(MSG + 4);
+        idle | seen << 4 | ctx.get_message(MSG) << 8 | quit << 16
+    }
+
     thread_local! {
         static LIVE: Cell<i32> = const { Cell::new(0) };
         static AFTER_FAULT: Cell<u32> = const { Cell::new(0) };
@@ -482,6 +493,7 @@ mod tests {
             (GUEST_QUIT, &quit),
             (DEEP, &stub(7)),
             (KEY, &stub(8)),
+            (PUMP, &stub(9)),
         ] {
             let o = (at - 0x401000) as usize;
             c.resize(c.len().max(o + code.len()), 0x90);
@@ -562,6 +574,19 @@ mod tests {
         m.uc.get_data_mut().keys[0x41] = false;
         assert_eq!(m.step(0).unwrap(), Some(0));
         assert_eq!(rd32(&m.uc, OUT), 4);
+    }
+
+    /// `GetMessageA` answers 0 for the quit message, and the poll right after `PostQuitMessage` sees it.
+    #[test]
+    fn the_quit_message_is_seen_at_the_next_poll() {
+        let mut m = boot(&[PUMP], "0x4017c0");
+        let seen = run(&mut m, &[], false);
+        assert_eq!(seen.iter().map(|s| s.1).collect::<Vec<_>>(), [true, false, false, false], "one empty queue");
+        assert_eq!(rd32(&m.uc, OUT), 0x12_0011);
+        // A message already in the queue comes first.
+        let mut m = boot(&[PUMP], "0x4017c0");
+        run(&mut m, &[(0, 1), (0, 2)], false);
+        assert_eq!(rd32(&m.uc, OUT), 0x200_0111);
     }
 
     #[test]

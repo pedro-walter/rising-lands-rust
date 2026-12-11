@@ -37,10 +37,9 @@ YIELDING_IMPORTS = {
     "DispatchMessageA", "SendMessageA", "CreateWindowExA", "#1", "#2",
 }
 
-# Accepted reaches, each with the reason. Owner decision pending (see the PIN in the notes).
-KNOWN_REACHES = {
-    "0x46006c": "window_create_main calls CreateWindowExA; window-procedure callbacks yield, not reached in replays",
-}
+# Accepted reaches, each with the reason (none now: 0x46006c left in P4-08, its CreateWindowExA is a host
+# service that does not call the window procedure).
+KNOWN_REACHES = {}
 
 # Functions whose indirect (vtable) call reaches a yielding DPLAYX callback. Treated as yield roots.
 # 0x46ca5e and 0x46cc70 left it in P-YIELD B4: they call rl_game::multiplayer::dplay_calls.

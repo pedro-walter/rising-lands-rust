@@ -129,3 +129,53 @@ pub fn program_iteration(ctx: &mut Resumable, ecx: u32, esi: u32, edi: u32, ebp:
         MOUSE_C_FLAG.set(ctx, 0);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::SCREEN_ID;
+    use crate::layout::objectives::VICTORY_FLAG;
+    use crate::port::testing::FlatBackend;
+
+    /// A pass of a screen that only polls a key and draws nothing (a mission won).
+    fn pass(b: &mut FlatBackend) {
+        b.polls_left = 1;
+        SCREEN_ID.set(&mut b.mem, 0x13);
+        VICTORY_FLAG.set(&mut b.mem, 1);
+        let mut ctx = b.resumable_ctx();
+        program_iteration(&mut Resumable::enter(&mut ctx), 0, 0, 0, 0);
+        assert_eq!(b.polls_left, 0);
+    }
+
+    #[test]
+    fn a_pass_counts_and_reads_the_pointer() {
+        let mut b = FlatBackend::new(Default::default());
+        b.cursor = (321, 1000);
+        // The count of every second pass is a whole dword.
+        b.mem.wr32(LOOP_FLAGS.addr, 0xff);
+        for _ in 0..6 {
+            pass(&mut b);
+        }
+        assert_eq!((TICK_COUNTER.get(&b.mem), ANIM_TICK.get(&b.mem)), (6, 2));
+        assert_eq!(b.mem.rd32(LOOP_FLAGS.addr), 0x102);
+        assert_eq!((SCROLL_X.get(&b.mem), SCROLL_Y.get(&b.mem)), (321, 599));
+    }
+
+    #[test]
+    fn a_button_let_go_is_up_after_the_pass() {
+        let flags = |b: &FlatBackend| [SCROLL_FLAG, CLICK_FLAG, MOUSE_B_FLAG, MOUSE_C_FLAG].map(|f| f.get(&b.mem));
+        let mut b = FlatBackend::new(Default::default());
+        SCROLL_FLAG.set(&mut b.mem, 1);
+        MOUSE_B_FLAG.set(&mut b.mem, 1);
+        pass(&mut b);
+        assert_eq!(flags(&b), [1, 0, 1, 0], "both still down");
+        MOUSE_C_FLAG.set(&mut b.mem, 1);
+        pass(&mut b);
+        assert_eq!(flags(&b), [1, 0, 0, 0]);
+        CLICK_FLAG.set(&mut b.mem, 1);
+        // The click would leave the screen.
+        SCROLL_FLAG.set(&mut b.mem, 0);
+        pass(&mut b);
+        assert_eq!(flags(&b), [0, 0, 0, 0]);
+    }
+}
