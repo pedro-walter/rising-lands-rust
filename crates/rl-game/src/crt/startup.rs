@@ -67,6 +67,9 @@ const FREE_STREAMS: u32 = 0x0052_2248;
 /// The buffering mode in the flags of the third standard stream, the one for errors: none.
 const STDERR_MODE: u32 = 0x0049_9155;
 
+/// The message of a start-up without memory.
+const NO_MEMORY: u32 = 0x0049_57e0;
+
 /// The character classes, one byte per character from -1 on; bit 1: white space.
 const CLASSES: u32 = 0x0049_5a24;
 const SPACE: u8 = 2;
@@ -134,8 +137,22 @@ pub fn start(ctx: &mut Resumable, esi: u32, edi: u32) {
 /// nothing, and one that is never set.)
 #[port(0x491457, frame = 0xc, abi = "eax=code:u32", check = 0x8fc7_4e31, resumable)]
 pub fn exit(ctx: &mut Resumable, code: u32) {
+    end_program(ctx, code)
+}
+
+fn end_program(ctx: &mut Resumable, code: u32) -> ! {
     run_finalisers(ctx, 0, 0xff);
     ctx.exit_process(code)
+}
+
+/// Ends the program with `code` after writing the message to the standard error stream. Nothing
+/// gets here: it would take a host without memory.
+fn fatal_error(ctx: &mut Resumable, message: u32, code: u32) -> ! {
+    let text = ctx.host_cstr(message);
+    let handles = ctx.rd32(HANDLES);
+    let stderr = ctx.rd32(handles.wrapping_add(8));
+    ctx.host().win32.write_file(stderr, text.as_bytes());
+    end_program(ctx, code)
 }
 
 /// The command line (`GetCommandLineA`).
@@ -170,18 +187,22 @@ fn skip_program(ctx: &Ctx, mut p: u32) -> u32 {
 
 /// Guest `0x48e7d7`: prepares the thread's record and the standard handles, and learns about the
 /// process: its environment, its path, its arguments and the version of Windows. `dll` is 0: the
-/// rest of the original is for a DLL. Returns 1.
+/// rest of the original is for a DLL. Returns 1. (Without a record the program ends.)
 #[port(
     0x48e7d7,
     frame = 0x10c,
     abi = "eax=dll:u32, edx=record:u32 -> eax",
     check = 0x53a6_811c,
-    clobbers = "ebx, edx, eflags"
+    clobbers = "ebx, edx, eflags",
+    resumable
 )]
-pub fn init_process(ctx: &mut Ctx, dll: u32, record: u32) -> u32 {
+pub fn init_process(ctx: &mut Resumable, dll: u32, record: u32) -> u32 {
     ctx.wr32(DLL, dll);
     let record = init_thread(ctx, record);
     ctx.wr32(THREAD_RECORD, record);
+    if record == 0 {
+        ctx.exit_process(1);
+    }
     open_std_handles(ctx);
     let mut host = ctx.host();
     let heap = &mut *host.heap;
@@ -205,10 +226,13 @@ pub fn init_process(ctx: &mut Ctx, dll: u32, record: u32) -> u32 {
     1
 }
 
-/// Guest `0x490de8`: prepares the thread's record at `record`. Returns it. (The original allocates
-/// one when given none; its callers in a program without threads always give one.)
+/// Guest `0x490de8`: prepares the thread's record at `record`. Returns it, or 0 for none. (The
+/// original then allocates one; its callers in a program without threads always give one.)
 #[port(0x490de8, frame = 0xc, abi = "eax=record:u32 -> eax", check = 0x6211_a7c3, clobbers = "eflags")]
 pub fn init_thread(ctx: &mut Ctx, record: u32) -> u32 {
+    if record == 0 {
+        return 0;
+    }
     ctx.wr32(record.wrapping_add(RECORD_FLAG), 1);
     let thread = ctx.host().win32.get_current_thread_id();
     ctx.wr32(record.wrapping_add(RECORD_THREAD), thread);
@@ -246,8 +270,8 @@ pub fn strdup(ctx: &mut Ctx, s: u32) -> u32 {
 
 /// Guest `0x491100`: runs the start-up routines not run yet, up to priority `limit`: the lowest
 /// first, the last one of several.
-#[port(0x491100, frame = 0x14, abi = "eax=limit:u8", check = 0x44c7_7112, clobbers = "eax, ecx, eflags")]
-pub fn run_initialisers(ctx: &mut Ctx, limit: u8) {
+#[port(0x491100, frame = 0x14, abi = "eax=limit:u8", check = 0x44c7_7112, clobbers = "eax, ecx, eflags", resumable)]
+pub fn run_initialisers(ctx: &mut Resumable, limit: u8) {
     loop {
         let (mut best, mut least) = (None, limit);
         for e in INITIALISERS.step_by(6) {
@@ -259,7 +283,11 @@ pub fn run_initialisers(ctx: &mut Ctx, limit: u8) {
             }
         }
         let Some(e) = best else { return };
-        run_routine(ctx, e);
+        let f = ctx.rd32(e + 2);
+        if f != 0 {
+            // EDX, below the registers saved at the entry.
+            ctx.frame(4, |ctx| ctx.call(f, Regs { eax: f, ..Regs::default() }, &[]));
+        }
         ctx.wr8(e, DONE);
     }
 }
@@ -279,19 +307,12 @@ pub fn run_finalisers(ctx: &mut Ctx, min: u8, max: u8) {
             }
         }
         let Some(e) = best else { return };
-        if most <= max {
-            run_routine(ctx, e);
+        let f = ctx.rd32(e + 2);
+        if most <= max && f != 0 {
+            // EDX, below the registers saved at the entry.
+            ctx.frame(4, |ctx| ctx.call(f, Regs { eax: f, ..Regs::default() }, &[]));
         }
         ctx.wr8(e, DONE);
-    }
-}
-
-/// Calls the routine of the record `e`, if any, with EDX saved on the stack.
-fn run_routine(ctx: &mut Ctx, e: u32) {
-    let f = ctx.rd32(e + 2);
-    if f != 0 {
-        // EDX, below the registers saved at the entry.
-        ctx.frame(4, |ctx| ctx.call(f, Regs { eax: f, ..Regs::default() }, &[]));
     }
 }
 
@@ -359,15 +380,21 @@ pub fn check_division(ctx: &mut Ctx) {
     }
 }
 
-/// Guest `0x49119a`: puts the standard streams on the list of open ones. (Without memory the
-/// original ends the program with a message.)
-#[port(0x49119a, frame = 0xc, abi = "", check = 0x755b_f185, clobbers = "eax, eflags")]
-pub fn open_std_streams(ctx: &mut Ctx) {
+/// Guest `0x49119a`: puts the standard streams on the list of open ones. Without memory for a node,
+/// tries once more and then ends the program with a message.
+#[port(0x49119a, frame = 0xc, abi = "", check = 0x755b_f185, clobbers = "eax, eflags", resumable)]
+pub fn open_std_streams(ctx: &mut Resumable) {
     let mode = ctx.rd8(STDERR_MODE) & 0xf8;
     ctx.wr8(STDERR_MODE, mode | 4);
     let mut stream = STD_STREAMS;
     while ctx.rd32(stream + STREAM_FLAGS) != 0 {
-        let node = malloc(ctx, 8);
+        let mut node = malloc(ctx, 8);
+        if node == 0 {
+            node = malloc(ctx, 8);
+        }
+        if node == 0 {
+            fatal_error(ctx, NO_MEMORY, 1);
+        }
         let next = ctx.rd32(STREAMS);
         ctx.wr32(node.wrapping_add(4), stream);
         ctx.wr32(STREAMS, node);
@@ -462,7 +489,8 @@ mod tests {
     #[test]
     fn initialisers_run_once_up_to_the_limit() {
         let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
+        let mut ctx = b.resumable_ctx();
+        let mut ctx = Resumable::enter(&mut ctx);
         table(&mut ctx, INITIALISERS.start, &[(0, 0x20, 0x48e564), (0, 1, 0), (2, 0, 0x49144b), (0, 0x40, 0x49144b)]);
         ctx.wr8(INITIALISERS.start + 24, DONE);
         run_initialisers(&mut ctx, 1);
@@ -502,7 +530,8 @@ mod tests {
     #[test]
     fn the_process_is_prepared() {
         let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
+        let mut ctx = b.resumable_ctx();
+        let mut ctx = Resumable::enter(&mut ctx);
         enable(&mut ctx);
         classes(&mut ctx);
         for p in [0x499100, 0x499104] {
@@ -545,7 +574,8 @@ mod tests {
     #[test]
     fn the_standard_streams_are_listed_and_closed() {
         let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
+        let mut ctx = b.resumable_ctx();
+        let mut ctx = Resumable::enter(&mut ctx);
         enable(&mut ctx);
         for i in 0..3 {
             ctx.wr32(STD_STREAMS + i * STREAM_SIZE + STREAM_FLAGS, 1);
