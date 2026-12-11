@@ -1,4 +1,6 @@
-# P4 plan: host cut-over (draft for the owner, 2026-12-09)
+# P4 plan: host cut-over (2026-12-09)
+
+Progress (2026-12-10): P4-01 to P4-07e done; P4-08 is next, on the owner's go-ahead.
 
 Goal (`docs/PLAN.md`): ported code calls Rust services directly and the main loop is native. Exit: no
 import stub is reached in the scenario runs. Batches: `batches/P4-01.md` .. `P4-11.md`.
@@ -13,7 +15,7 @@ Q4 and Q6 had no proposal; defaults until the owner says otherwise: multiplayer 
 stay `ported` (multiplayer untested until a two-peer run); the audio hash is a local check, not
 committed to `.hashes`.
 
-## Open questions for the owner (as drafted)
+## Questions for the owner (as drafted; answered above)
 
 1. **How native code yields.** The yield group (message pump, `GetAsyncKeyState` busy loops: 6 `todo` rows)
    must stop for host event processing in mid-function. Options: (a) stackful coroutine on the host
@@ -46,14 +48,14 @@ committed to `.hashes`.
 
 | id | scope | depends on | model | verification |
 |---|---|---|---|---|
-| P4-01 | stub census tool; Win32 thunk/slot calls in ported code to `ctx.host().win32` | | sonnet | census, difftest, replays |
-| P4-02 | DirectDraw host service; `0x43ee21` | P4-01 | opus | difftest (`draw_frame` passes), replays + screen hash, census |
-| P4-03 | DirectSound host service; audio hash | P4-02 | opus | difftest (`shut_down` passes), replays, audio hash |
-| P4-04 | DirectPlay object host service; `0x46c9d3`; X1 injection | P4-03 | opus | unit tests, X1 scenarios, census; LAN untested |
-| P4-05 | resumable native ports (yield points); pilot `0x47c82c` | P4-01, Q1, Q2 | opus | replays with old recordings, `--native none --twice`, yield check |
-| P4-06 | giant `0x429278` (G03) | P4-05 | opus | difftest (non-yielding), replays, ESP trace |
-| P4-07 | `0x42c868` game tick, `0x42c3e4`, `0x43ed0e` | P4-05, P4-04 | opus | difftest, replays, ESP trace, yield check |
-| P4-07a..e | the AI script's 191 functions (P4-AUDIT) | P4-07, in order | sonnet (a, b, d), opus (c, e) | difftest, replays, new scenarios for the 51 no scenario runs |
+| P4-01 (done) | stub census tool; Win32 thunk/slot calls in ported code to `ctx.host().win32` | | sonnet | census, difftest, replays |
+| P4-02 (done) | DirectDraw host service; `0x43ee21` | P4-01 | opus | difftest (`draw_frame` passes), replays + screen hash, census |
+| P4-03 (done) | DirectSound host service; audio hash | P4-02 | opus | difftest (`shut_down` passes), replays, audio hash |
+| P4-04 (done) | DirectPlay object host service; `0x46c9d3`; X1 injection | P4-03 | opus | unit tests, X1 scenarios, census; LAN untested |
+| P4-05 (done) | resumable native ports (yield points); pilot `0x47c82c` | P4-01, Q1, Q2 | opus | replays with old recordings, `--native none --twice`, yield check |
+| P4-06 (done) | giant `0x429278` (G03) | P4-05 | opus | difftest (non-yielding), replays, ESP trace |
+| P4-07 (done) | `0x42c868` game tick, `0x42c3e4`, `0x43ed0e` | P4-05, P4-04 | opus | difftest, replays, ESP trace, yield check |
+| P4-07a..e (done) | the AI script's 191 functions (P4-AUDIT) | P4-07, in order | sonnet (a, b, d), opus (c, e) | difftest, replays, new scenarios for the 51 no scenario runs |
 | P4-08 | native WinMain `0x460170` + `0x47500e`, pump service, shutdown scenario | P4-06, P4-07 | opus | replays, no guest game code runs, census, hand play |
 | P4-09 | native entry point; 83 `P4-CRT` rows | P4-08, Q3 | opus | frame-0 state hash, zero guest instructions |
 | P4-10 | 41 `P3-CRT-cold` rows + 31 unverified crt rows | P4-01, Q5 | opus | synthetic difftest |
@@ -62,7 +64,7 @@ committed to `.hashes`.
 Parallel (if Q7 allows): after P4-01, the chain P4-02 → 03 → 04 (shared files: `com.rs`, `Services`),
 P4-05 → 06, and P4-10 are independent. P4-07 joins the first two chains.
 
-P4-AUDIT (2026-12-10) added P4-07a..e, independent of P4-08: P2-02 had retired the functions that only the AI script
+P4-AUDIT (2026-12-10) added P4-07a..e: P2-02 had retired the functions that only the AI script
 (`RISING.RUL`) calls.
 
 ## Risks

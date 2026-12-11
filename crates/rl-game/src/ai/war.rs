@@ -156,7 +156,7 @@ fn is_enemy_unit(ctx: &mut Ctx, slot: u16, tile: u32, clan: u8) -> bool {
 }
 
 /// Guest `0x487797`: the value ([`unit_value`]) of `clan`'s enemies in the square of `radius`
-/// around `tile`: its units, and its buildings that are finished (counted at their centre).
+/// around `tile`: its units, and its buildings that are not collapsing (counted at their centre).
 #[port(
     0x487797,
     frame = 0x24,
@@ -231,7 +231,7 @@ pub fn enemy_unit(ctx: &mut Ctx, clan: u32, tile: u32, radius: u32) -> u32 {
     .unwrap_or(NONE)
 }
 
-/// Guest `0x4889e6`: the first finished enemy building of `clan` on a tile of the square of `radius`
+/// Guest `0x4889e6`: the first standing enemy building of `clan` on a tile of the square of `radius`
 /// around `tile` that is a danger ([`DANGEROUS_BUILDINGS`]), or [`NONE`].
 #[port(
     0x4889e6,
@@ -281,7 +281,7 @@ fn flag_trainable(ctx: &mut Ctx, clan: u32, list: u32) -> u32 {
 }
 
 /// A new worker (type 9) in the first building of `clan` that trains units of type `kind` and is
-/// not in state 3, for the clan's kind-10 squad; nothing when there is no such building, no free unit
+/// not collapsing, for the clan's kind-10 squad; nothing when there is no such building, no free unit
 /// slot or no room in it. `other` is the building type for the unit types that need none.
 fn add_worker(ctx: &mut Ctx, clan: u32, kind: u32, other: u8) {
     let ty = scans::type_for_unit(ctx, kind & 0xff, other) as u8;

@@ -177,7 +177,7 @@ do is a command below 0x40 (a sub-task) or a function: 136 in all, given by name
 
 **Battles** (P4-07e, `ai::war`). A clan has up to 16, the zones of its `ai_clan_c` record: a tile, a radius, the leading
 squad and the task waiting for the end (+8). A squad's field at +0xc is the number of its battle. Danger to a squad is an
-enemy unit of type 0-4, 8, 0xb, 0xc, 0xf, 0x10 or 0x14-0x19, or an enemy tower (types 10, 11) that is not in state 3. To
+enemy unit of type 0-4, 8, 0xb, 0xc, 0xf, 0x10 or 0x14-0x19, or an enemy tower (types 10, 11) that is not collapsing. To
 order a defence (`0x487089`) the AI goes through three lists of unit types (0x19 3; 2 8 1 0; 0xf 0xb 0xc), picks at random one
 that it may train in each, until the strength asked for is reached, and starts a training task (command 3) for it.
 
