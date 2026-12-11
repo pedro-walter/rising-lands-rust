@@ -5,8 +5,8 @@ the git log. Last updated 2026-12-11, after P4-08.
 
 ## State
 
-* Phase P4 (host cut-over, `docs/P4_PLAN.md`). Done: P3, and P4-01 to P4-08. **Next: P4-09**, when the owner says go.
-  P4-08's window check by the owner is still to do (steps in `batches/P4-08.md`).
+* Phase P4 (host cut-over, `docs/P4_PLAN.md`). Done: P3, and P4-01 to P4-08. **P4-09 is under way** (`batches/P4-09.md`).
+  The owner did P4-08's window check on 2026-12-11: all checks pass.
 * No game code runs emulated any more: the main loop is native and the whole game runs on one coroutine (`main_loop::win_main`). What is
   left is the C runtime's start-up and exit; the 8 stubs still reached are theirs.
 * The guest's exit ends a frame, so a scenario that quits (`menu-quit`, `m01-quit`) compares what the shutdown left.
