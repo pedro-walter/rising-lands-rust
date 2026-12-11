@@ -202,7 +202,37 @@ pub trait Win32 {
     fn get_user_name(&mut self) -> (u32, Vec<u8>, u32);
     /// `GetComputerNameA(&buffer, &size)`: as [`Win32::get_user_name`] (the size has no NUL).
     fn get_computer_name(&mut self) -> (u32, Vec<u8>, u32);
+    /// `GetVersion()`: [`WINDOWS_VERSION`].
+    fn get_version(&mut self) -> u32;
+    /// `GetModuleHandleA(NULL)`: the address of the exe ([`MODULE_HANDLE`]).
+    fn get_module_handle(&mut self) -> u32;
+    /// `GetModuleFileNameA(module, buffer, size)`: the length and the bytes written at `buffer`:
+    /// [`PROGRAM_PATH`].
+    fn get_module_file_name(&mut self, size: u32) -> (u32, Vec<u8>);
+    /// `GetCommandLineA()`: the address of the command line ([`PROGRAM_PATH`]), in a block of `heap`
+    /// made by the first call, and the bytes the caller writes there.
+    fn get_command_line(&mut self, heap: &mut Heap) -> (u32, Vec<u8>);
+    /// `GetEnvironmentStrings()`: an empty environment, [`ENVIRONMENT_SIZE`] zero bytes that the caller
+    /// writes at the address answered (a new block of `heap`).
+    fn get_environment_strings(&mut self, heap: &mut Heap) -> u32;
+    /// `GetCurrentThreadId()`: [`THREAD_ID`].
+    fn get_current_thread_id(&mut self) -> u32;
+    /// `GetStdHandle(id)`: the id itself, as a handle.
+    fn get_std_handle(&mut self, id: u32) -> u32;
+    /// `DeleteFileA(path)`: nonzero when the file is gone; only one the game made can be deleted.
+    fn delete_file(&mut self, path: &str) -> u32;
 }
+
+/// What `GetVersion` answers: Windows 95 (bit 31), version 4.10.
+pub const WINDOWS_VERSION: u32 = 0xc000_0a04;
+/// What `GetModuleHandleA` answers: where the exe is loaded.
+pub const MODULE_HANDLE: u32 = 0x0040_0000;
+/// The program's path, and its whole command line.
+pub const PROGRAM_PATH: &str = "C:\\RISING\\RISING.EXE";
+/// The size of the empty environment.
+pub const ENVIRONMENT_SIZE: usize = 8;
+/// What `GetCurrentThreadId` answers.
+pub const THREAD_ID: u32 = 1;
 
 /// What `GetCurrentProcessId` answers.
 pub const PROCESS_ID: u32 = 100;
@@ -272,6 +302,8 @@ pub struct Objects {
     /// decoded once to measure it).
     pub cd_lengths: std::collections::HashMap<u32, u64>,
     pub movies: Movies,
+    /// The block `GetCommandLineA` answers, once made.
+    pub command_line: Option<u32>,
 }
 
 impl Default for Objects {
@@ -282,6 +314,7 @@ impl Default for Objects {
             cd_tmsf: false,
             cd_lengths: Default::default(),
             movies: Default::default(),
+            command_line: None,
         }
     }
 }
@@ -905,6 +938,44 @@ impl Win32 for Imports<'_> {
         (1, b"RISING\0".to_vec(), 6)
     }
 
+    fn get_version(&mut self) -> u32 {
+        WINDOWS_VERSION
+    }
+
+    fn get_module_handle(&mut self) -> u32 {
+        MODULE_HANDLE
+    }
+
+    fn get_module_file_name(&mut self, size: u32) -> (u32, Vec<u8>) {
+        c_string(PROGRAM_PATH, size as usize)
+    }
+
+    fn get_command_line(&mut self, heap: &mut Heap) -> (u32, Vec<u8>) {
+        let (_, text) = c_string(PROGRAM_PATH, usize::MAX);
+        let at = *self.objects.command_line.get_or_insert_with(|| heap.alloc(text.len() as u32));
+        (at, text)
+    }
+
+    fn get_environment_strings(&mut self, heap: &mut Heap) -> u32 {
+        heap.alloc(ENVIRONMENT_SIZE as u32)
+    }
+
+    fn get_current_thread_id(&mut self) -> u32 {
+        THREAD_ID
+    }
+
+    fn get_std_handle(&mut self, id: u32) -> u32 {
+        id
+    }
+
+    fn delete_file(&mut self, path: &str) -> u32 {
+        // Installed files stay: the game's own are in the overlay.
+        match self.vfs.resolve(path) {
+            Some(p) if p.starts_with(&self.vfs.overlay) => std::fs::remove_file(p).is_ok() as u32,
+            _ => 0,
+        }
+    }
+
     fn open_file(&mut self, path: &str, flags: u32) -> u32 {
         let h = self.vfs.open(path, flags & 3 != 0, flags & 0x1000 != 0);
         if h.is_some() && flags & 0x1003 == 0 {
@@ -956,6 +1027,14 @@ mod tests {
         assert_eq!(heap.size(crate::heap::HEAP_BASE), Some(Heap::block_size(0x1000)));
         assert_eq!(heap.virtual_free(crate::heap::HEAP_BASE), 1);
         assert_eq!(w.get_current_directory(4), (3, b"C:\\\0".to_vec()));
+        let (at, line) = w.get_command_line(&mut heap);
+        assert_eq!(line, b"C:\\RISING\\RISING.EXE\0");
+        assert_eq!(w.get_command_line(&mut heap).0, at, "the same block each time");
+        assert_eq!(heap.size(at), Some(32));
+        assert_ne!(w.get_environment_strings(&mut heap), at);
+        assert_eq!(w.get_module_file_name(4), (3, b"C:\\\0".to_vec()));
+        std::fs::write(dir.join("overlay").join("MINE.TMP"), b"x").unwrap();
+        assert_eq!((w.delete_file("MINE.TMP"), w.delete_file("MINE.TMP"), w.delete_file("A.TXT")), (1, 0, 0));
         assert_eq!(w.set_current_directory("C:\\RISING\\MAPS"), 1);
         assert_eq!(w.set_current_directory("C:\\NOWHERE"), 0);
         assert_eq!(w.get_current_directory(64).0, 14);

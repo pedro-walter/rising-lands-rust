@@ -142,16 +142,6 @@ pub fn flush_notices(uc: &mut Uc) {
     }
 }
 
-fn ensure_string(uc: &mut Uc, key: &'static str, s: &str) -> u32 {
-    if let Some(&a) = uc.get_data().strings.get(key) {
-        return a;
-    }
-    let a = uc.get_data_mut().alloc(s.len() as u32 + 1);
-    wr_cstr(uc, a, s, s.len() + 1);
-    uc.get_data_mut().strings.insert(key, a);
-    a
-}
-
 /// Formats `wsprintfA`-style output using a cdecl argument list on the guest stack.
 fn format_printf(uc: &Uc, fmt: &str, mut argp: u32) -> String {
     let mut out = String::new();
@@ -263,17 +253,29 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
     *uc.get_data_mut().api_counts.entry(name.clone()).or_insert(0) += 1;
     Some(match name.as_str() {
         // ---- process / environment ----
-        "GetVersion" => 0xc000_0a04,
-        "GetCommandLineA" => ensure_string(uc, "cmdline", "C:\\RISING\\RISING.EXE"),
-        "GetEnvironmentStrings" => {
-            let p = uc.get_data_mut().alloc(8);
-            wr_bytes(uc, p, &[0; 8]);
+        "GetVersion" => uc.get_data_mut().win32().get_version(),
+        "GetCommandLineA" => {
+            let mut s = uc.get_data_mut().services();
+            let (p, text) = s.win32.get_command_line(s.heap);
+            drop(s);
+            wr_bytes(uc, p, &text);
             p
         }
-        "GetModuleFileNameA" => wr_cstr(uc, a[1], "C:\\RISING\\RISING.EXE", a[2] as usize) as u32,
-        "GetModuleHandleA" => 0x0040_0000,
+        "GetEnvironmentStrings" => {
+            let mut s = uc.get_data_mut().services();
+            let p = s.win32.get_environment_strings(s.heap);
+            drop(s);
+            wr_bytes(uc, p, &[0; rl_host::win32::ENVIRONMENT_SIZE]);
+            p
+        }
+        "GetModuleFileNameA" => {
+            let (n, path) = uc.get_data_mut().win32().get_module_file_name(a[2]);
+            wr_bytes(uc, a[1], &path);
+            n
+        }
+        "GetModuleHandleA" => uc.get_data_mut().win32().get_module_handle(),
         "GetCurrentProcessId" => uc.get_data_mut().win32().get_current_process_id(),
-        "GetCurrentThreadId" => 1,
+        "GetCurrentThreadId" => uc.get_data_mut().win32().get_current_thread_id(),
         "GetCurrentThread" => 0xfffffffe,
         "ExitProcess" | "ExitThread" => {
             stop_with(uc, Action::Exit(a[0]));
@@ -319,7 +321,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             0
         }
         // ---- console (Watcom CRT start-up) ----
-        "GetStdHandle" => a[0],
+        "GetStdHandle" => uc.get_data_mut().win32().get_std_handle(a[0]),
         "GetFileType" => uc.get_data_mut().win32().get_file_type(a[0]),
         "GetConsoleMode" => {
             let (r, mode) = uc.get_data_mut().win32().get_console_mode(a[0]);
@@ -488,11 +490,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         "CloseHandle" => uc.get_data_mut().win32().close_handle(a[0]),
         "DeleteFileA" => {
             let p = rd_cstr(uc, a[0]);
-            // Only files the game itself created (in the overlay) can be deleted.
-            match uc.get_data().vfs.resolve(&p) {
-                Some(h) if h.starts_with(&uc.get_data().vfs.overlay) => std::fs::remove_file(h).is_ok() as u32,
-                _ => 0,
-            }
+            uc.get_data_mut().win32().delete_file(&p)
         }
         "FindFirstFileA" => {
             let pat = rd_cstr(uc, a[0]);

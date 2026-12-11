@@ -850,6 +850,45 @@ impl rl_host::win32::Win32 for Recorded<'_> {
         self.name_call("GetComputerNameA")
     }
 
+    fn get_version(&mut self) -> u32 {
+        self.answer("GetVersion", &[])
+    }
+
+    fn get_module_handle(&mut self) -> u32 {
+        self.answer("GetModuleHandleA", &[])
+    }
+
+    fn get_module_file_name(&mut self, size: u32) -> (u32, Vec<u8>) {
+        let Some(i) = self.answer_call("GetModuleFileNameA", &[(2, size)]) else { return (0, vec![0]) };
+        let c = &self.calls[i];
+        let n = c.eax.unwrap_or(0);
+        (n, self.bytes_at(i, c.args.get(1).copied().unwrap_or(0), n + 1))
+    }
+
+    fn get_command_line(&mut self, _heap: &mut rl_host::heap::Heap) -> (u32, Vec<u8>) {
+        let Some(i) = self.answer_call("GetCommandLineA", &[]) else { return (0, Vec::new()) };
+        let at = self.calls[i].eax.unwrap_or(0);
+        let mut text = self.bytes_at(i, at, 64);
+        text.truncate(text.iter().position(|b| *b == 0).map_or(64, |n| n + 1));
+        (at, text)
+    }
+
+    fn get_environment_strings(&mut self, _heap: &mut rl_host::heap::Heap) -> u32 {
+        self.answer("GetEnvironmentStrings", &[])
+    }
+
+    fn get_current_thread_id(&mut self) -> u32 {
+        self.answer("GetCurrentThreadId", &[])
+    }
+
+    fn get_std_handle(&mut self, id: u32) -> u32 {
+        self.answer("GetStdHandle", &[(0, id)])
+    }
+
+    fn delete_file(&mut self, _path: &str) -> u32 {
+        self.answer("DeleteFileA", &[])
+    }
+
     fn get_open_file_name(&mut self) -> u32 {
         self.answer("GetOpenFileNameA", &[])
     }

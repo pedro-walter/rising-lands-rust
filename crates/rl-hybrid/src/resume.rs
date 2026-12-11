@@ -265,6 +265,13 @@ impl Backend for CoBackend<'_, '_> {
         self.stop(Action::Continue, esp);
     }
 
+    fn exit(&mut self, code: u32, esp: u32) -> ! {
+        self.run.check();
+        self.stop(Action::Exit(code), esp);
+        // The driver does not go on after an exit.
+        self.run.fail()
+    }
+
     fn count(&mut self, p: &'static Port) {
         self.with(|b| b.count(p));
     }

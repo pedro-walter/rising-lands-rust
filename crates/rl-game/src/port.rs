@@ -219,6 +219,11 @@ pub trait Backend: Mem {
     fn pause(&mut self, _esp: u32) {
         panic!("pause outside a coroutine (docs/HYBRID.md section 7)");
     }
+    /// `ExitProcess(code)`: ends the driver's step, the last one; `esp` as in [`Backend::poll`].
+    /// Only [`Resumable`] calls it.
+    fn exit(&mut self, code: u32, _esp: u32) -> ! {
+        panic!("exit with {code} outside a coroutine (docs/HYBRID.md section 7)");
+    }
     /// A port is about to run (for `RL_NATIVE_LOG`).
     fn count(&mut self, _port: &'static Port) {}
     /// The guest's x87 state.
@@ -531,6 +536,14 @@ impl<'c, 'a> Resumable<'c, 'a> {
         self.ctx.push_residue(args);
         let esp = self.ctx.sp.wrapping_sub(4 + 4 * args.len() as u32);
         self.ctx.backend.poll(poll, esp)
+    }
+
+    /// `ExitProcess(code)`: ends the program.
+    pub fn exit_process(&mut self, code: u32) -> ! {
+        assert!(self.may_yield, "ExitProcess under a port that is not resumable (docs/HYBRID.md section 7)");
+        self.ctx.push_residue(&[code]);
+        let esp = self.ctx.sp.wrapping_sub(8);
+        self.ctx.backend.exit(code, esp)
     }
 
     /// `DispatchMessageA(msg)`: calls the window's procedure in a step of its own, as the stub

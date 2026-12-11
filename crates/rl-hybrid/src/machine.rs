@@ -129,7 +129,6 @@ pub struct State {
     pub instant_build: bool,
     pub next_frame: Instant,
     pub log_calls: bool,
-    pub strings: HashMap<&'static str, u32>,
     pub api_counts: HashMap<String, u64>,
     pub ini: rl_host::ini::IniCache,
     /// Set when the guest yielded on an empty message pump (`PeekMessageA` / `GetMessageA`).
@@ -287,7 +286,6 @@ impl State {
             instant_build: false,
             next_frame: Instant::now(),
             log_calls: std::env::var_os("RL_LOG_CALLS").is_some(),
-            strings: HashMap::new(),
             api_counts: HashMap::new(),
             ini: Default::default(),
             yielded_idle: false,

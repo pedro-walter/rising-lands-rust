@@ -48,7 +48,7 @@ const TELL: u32 = 0x0048_efab;
 const CLOSE: u32 = 0x0048_eb82;
 const STRING_PUTC: u32 = 0x0048_cfa8;
 const SOPEN: u32 = 0x0048_d00f;
-/// Deletes the file named at EAX (a jump to the library's `remove`; not ported).
+/// Deletes the file named at EAX ([`super::io::remove`]).
 const REMOVE: u32 = 0x0048_ebf1;
 
 const PTR: u32 = 0x0;

@@ -130,6 +130,13 @@ pub fn errno_from_os(ctx: &mut Ctx) -> u32 {
     map_os_error(ctx, err)
 }
 
+/// Guest `0x48ebf1` (`remove`): deletes the file `path`. Returns 0, or -1 with `errno` set.
+#[port(0x48ebf1, frame = 0x8, abi = "eax=path:u32 -> eax", check = 0xc0ff_5a18, clobbers = "eflags")]
+pub fn remove(ctx: &mut Ctx, path: u32) -> u32 {
+    let name = ctx.host_cstr(path);
+    if ctx.host().win32.delete_file(&name) != 0 { 0 } else { errno_from_os(ctx) }
+}
+
 /// Guest `0x48c27f`: frees the global block whose handle `*pp` holds (`GlobalFree`), counts it
 /// off and clears `*pp`. A null handle shows the message `text` (caption "Ptr NULL") and is not
 /// counted; a failed free shows `text` too. Both boxes are `MB_OK` under the game's window.

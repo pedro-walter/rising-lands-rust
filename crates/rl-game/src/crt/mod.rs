@@ -4,15 +4,15 @@
 //! (`heap`: `malloc`, `free`, `realloc`), handle I/O,
 //! `errno` and the current directory (`io`), the stream routines on the game's file records
 //! with their buffers (`stdio`), the printf engine (`printf`), the console (`console`) and
-//! `acos` with its x87 helpers (`x87`). The rest of the region is start-up and
-//! file-buffer code that goes away with the native entry point (P4); `batches/P3-CRT.md` lists
-//! what was left and why.
+//! `acos` with its x87 helpers (`x87`), and the program's entry point and exit (`startup`). What is
+//! not ported is listed in `inventory/functions.csv` (`P3-CRT-cold`, or `retired`).
 
 pub mod console;
 pub mod heap;
 pub mod io;
 pub mod printf;
 pub mod scanf;
+pub mod startup;
 pub mod stdio;
 pub mod string;
 pub mod x87;
