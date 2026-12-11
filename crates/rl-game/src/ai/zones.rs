@@ -8,7 +8,7 @@ use crate::layout::map::TILE_OCCUPANT_PTR;
 use crate::port::{Ctx, Mem, port};
 
 /// `tile` split as the original does with `idiv 256`: (x, y), each rounded toward zero.
-fn split(tile: i32) -> (i32, i32) {
+pub(super) fn split(tile: i32) -> (i32, i32) {
     (tile.wrapping_rem(0x100), tile.wrapping_div(0x100))
 }
 

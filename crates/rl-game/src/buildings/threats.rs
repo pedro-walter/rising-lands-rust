@@ -48,7 +48,7 @@ fn kind_range(kind: u8) -> Option<u16> {
 /// ([`has_group_units`]), is in use, belongs to a clan that is neither the neutral 200 nor an ally
 /// of building `id`'s owner, is not of type 0x11 and whose occupied centre lies within the
 /// turret range ([`TURRET_RANGE_BUILDINGS`]) of building `id`'s tile; `0xffff` for none.
-#[port(0x424123, abi = "eax=id:u16 -> eax", check = 0x1862_8ddb, clobbers = "eflags")]
+#[port(0x424123, frame = 0x24, abi = "eax=id:u16 -> eax", check = 0x1862_8ddb, clobbers = "eflags")]
 pub fn find_threat(ctx: &mut Ctx, id: u16) -> u32 {
     let me = Building::at(id as u32);
     let owner = me.owner(ctx);

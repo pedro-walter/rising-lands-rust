@@ -175,6 +175,12 @@ node (+8), and the next node if the result was -1 (+0xc). Next 1 ends the task w
 do is a command below 0x40 (a sub-task) or a function: 136 in all, given by name; `0x48d6fe` finds the address in
 `RISING.SBL`, so the exe holds no pointer to them. `tools/script_nodes.py RISING.EXE --nodes` prints the whole script.
 
+**Battles** (P4-07e, `ai::war`). A clan has up to 16, the zones of its `ai_clan_c` record: a tile, a radius, the leading
+squad and the task waiting for the end (+8). A squad's field at +0xc is the number of its battle. Danger to a squad is an
+enemy unit of type 0-4, 8, 0xb, 0xc, 0xf, 0x10 or 0x14-0x19, or an enemy tower (types 10, 11) that is not in state 3. To
+order a defence (`0x487089`) the AI goes through three lists of unit types (0x19 3; 2 8 1 0; 0xf 0xb 0xc), picks at random one
+that it may train in each, until the strength asked for is reached, and starts a training task (command 3) for it.
+
 ## Alliances and victory
 
 * `allied(a, b)` (`FUN_0046d838`) reads a bit in **a's own** mask (`record + 6`), so it is one-sided. Every clan has its

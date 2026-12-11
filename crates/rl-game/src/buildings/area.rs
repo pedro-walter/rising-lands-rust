@@ -576,7 +576,7 @@ pub fn footprint_neighbour(ctx: &mut Ctx, id: u16, tile: u32) -> u32 {
 /// at: active, an enemy of the building's owner, not in state 0xe, not of type 0x11 or 0xa (nor
 /// of a `class_10_11` type when the building is of type 0xb), whose tile (+0x7c) lies within
 /// [`TURRET_RANGE_UNITS`] of the building's tile (squared distance). `0xffff` when none.
-#[port(0x423fb9, abi = "eax=id:u16 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
+#[port(0x423fb9, frame = 0x28, abi = "eax=id:u16 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn unit_in_turret_range(ctx: &mut Ctx, id: u16) -> u32 {
     let b = Building::at(id as u32);
     let clan = b.owner(ctx);

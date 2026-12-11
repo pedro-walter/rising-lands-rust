@@ -26,6 +26,8 @@ pub mod steps;
 pub mod tasks;
 pub mod town;
 pub mod unit_events;
+pub mod war;
+pub mod war_steps;
 pub mod waves;
 pub mod zones;
 
@@ -37,6 +39,8 @@ mod site_tests;
 mod squad_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod war_tests;
 
 /// Guest `0x4846a7`: sets `clan`'s phase ([`AiClan::phase`]) and the value [`AI_PHASE_A`] holds
 /// for it.

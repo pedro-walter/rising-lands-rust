@@ -613,7 +613,7 @@ pub fn footprint_contains(ctx: &mut Ctx, slot: u16, tile: u16) -> u32 {
 /// Guest `0x446fbf`: whether clan `clan` is an enemy of the owner of unit `slot` (1 or 0).
 /// Clan 4 against anyone else is an enemy; clan 200 and equal clans are not; otherwise the
 /// negation of [`diplomacy::allied_reg`] for `clan` and the owner.
-#[port(0x446fbf, abi = "eax=slot:u16, edx=clan:u8 -> eax", check = 0x5ea8_f031, clobbers = "edx, eflags")]
+#[port(0x446fbf, frame = 4, abi = "eax=slot:u16, edx=clan:u8 -> eax", check = 0x5ea8_f031, clobbers = "edx, eflags")]
 pub fn is_enemy_of(ctx: &mut Ctx, slot: u16, clan: u8) -> u32 {
     let owner = ctx.rd8(rec(ctx, slot));
     if clan != owner {

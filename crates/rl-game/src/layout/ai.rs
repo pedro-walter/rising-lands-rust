@@ -131,6 +131,8 @@ view! {
         squad: u32 @ 0x0,
         /// The centre tile (`y << 8 | x`), -1 when the zone is free.
         tile: u32 @ 0x4,
+        /// The task that waits for the battle there, -1 for none ([`crate::ai::war::set_wait`]).
+        task: u32 @ 0x8,
         /// The half width of the square.
         radius: u16 @ 0xc,
         /// Cleared when the zone is taken.

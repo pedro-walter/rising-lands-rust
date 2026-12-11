@@ -275,6 +275,8 @@ addr,size,name,type,notes,source,refs
 0x51bcfc,17680,ai_clan_c,4 x 0x1144 bytes,"per-clan AI zones: +0 +8 dwords from tables; +0x28 16 zones of 0x110 (+0 squad, +4 centre tile or -1, +0xc radius u16, +0xe word); clan 3 of ai_clan_b overlaps record 0 (unverified)",P3-011,
 0x498cb0,20,ai_zone_table_a,u32[5],copied to ai_clan_c +0 by 0x486ca7 (signed byte index),P3-011,
 0x498cc4,20,ai_zone_table_b,u32[5],copied to ai_clan_c +8 by 0x486ca7,P3-011,
+0x498cd8,28,ai_order_lists,u8 pairs,"three lists of (unit type, counter) pairs ended by 0xff, at 0x498cd8, 0x498ce0 and 0x498cec: what the AI may train (0x486e39, 0x487089)",P4-07e,
+0x498d5c,,ai_building_values,u32 per building type,what an enemy building counts for in a zone's strength: 10 for type 10 and 15 for 11,P4-07e,
 0x498db4,4,ai_rng_seed,u32,seed of the AI Park-Miller RNG (0x489728),P3-011,
 0x52137c,3080,sound_channels,70 x 0x2c bytes,"sound channel records: +8 used u8, +0x10 volume, +0x14 volume dirty, +0x18 sound ptr, +0x1c scale ptr (byte +0xd), +0x20 buffer holder ptr, +0x28 index ptr; 0..19 fixed, above a stack",P3-011,
 0x498f68,4,sound_channel_top,i32,"top index of the channel stack (0x13 = none stacked, at most 0x46)",P3-011,
