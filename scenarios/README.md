@@ -74,5 +74,6 @@ not done: a lockstep run has no network.
 | `mp-game` | 380 | multiplayer game on the offline network: a session opened, two players join (`dp`), the game starts on ALIBABA.NET and runs on queued records of each player until they leave |
 | `menu-quit` | 166 | main menu: the game quit (Sair): the quit message ends the main loop and the shutdown runs to the exit, which is the last frame |
 | `m01-quit` | 451 | mission 1 quit by the main loop's quit byte (`0x49a059` poked), with the error flag set: the shutdown frees a loaded mission and shows the error box; ends like `menu-quit` |
+| `menu-remove` | 260 | main menu: the runtime's `remove` (`0x48ebf1`) through debug-console `call`s: a file made there and deleted, again when it is gone, and an installed file, which the host keeps |
 | `menu-alt-tab` | 60 | main menu: the window procedure (`0x4181a1`) called with ALT+TAB (`WM_SYSKEYUP`, TAB), which no host input event sends; reaches `0x43ee21` |
 | `menu-sound` | 120 | main menu: bank P's only raw sound (key `0xf0500`) requested through debug-console `call`s of `0x48aa79`, with two duplicates stopped while they play (`0x48c070`, `0x48adb3`); then bank P poked to be held in memory (`0x48c1a8`) and the sound's record poked to stereo ADPCM (`0x48ba96`), paths no sound of the game takes |

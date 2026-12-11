@@ -65,7 +65,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P4-07d | AI script: resources (34) | P4-07c | sonnet |
 | P4-07e | AI script: war (23) | P4-07a, P4-07b, P4-07c | opus |
 | P4-08 | Native main loop `0x460170`, `0x47500e`; host services; quit scenarios (done) | P4-06, P4-07 | opus |
-| P4-09 | Native entry point; `P4-CRT` rows | P4-08 | opus |
+| P4-09 | Native entry point; `P4-CRT` rows (done) | P4-08 | opus |
 | P4-10 | `P3-CRT-cold` rows; synthetic difftest | P4-01 | opus |
 | P4-11 | P4 exit check; write P5 batches | P4-01..P4-10, P4-07a..e | sonnet |
 | P5-* | de-emulation (written at the end of P4) | P4 | |

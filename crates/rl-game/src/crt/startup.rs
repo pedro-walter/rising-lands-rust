@@ -466,7 +466,7 @@ mod tests {
 
     /// The character classes: a space and a tab are white space.
     fn classes(ctx: &mut Ctx) {
-        for c in [b' ', b'\t'] {
+        for c in *b" \t" {
             ctx.wr8(CLASSES + c as u32 + 1, SPACE);
         }
     }
