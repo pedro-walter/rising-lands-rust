@@ -5,6 +5,7 @@ mod frontend;
 mod options;
 mod overlay;
 
+use rl_hybrid::core::AsCore;
 use rl_hybrid::{audio, com, coverage, debug, input, lockstep, machine, video};
 use rl_platform::{App, AudioSource, Frame, Input, MouseButton, RgbFrame, ScriptAction, ScriptStep, Window};
 
@@ -87,25 +88,25 @@ fn apply_script_action(m: &mut machine::Machine, action: &ScriptAction) -> bool 
             if env::var_os("RL_LOG_MOVE").is_some() {
                 eprintln!("[move] {x},{y}");
             }
-            input::inject_mouse(uc, *x, *y, None);
+            input::inject_mouse(uc.core_mut(), *x, *y, None);
         }
         ScriptAction::Click(x, y) => {
-            input::inject_mouse(uc, *x, *y, None);
-            input::inject_mouse_msg(uc, *x, *y, Some((false, true)), false);
+            input::inject_mouse(uc.core_mut(), *x, *y, None);
+            input::inject_mouse_msg(uc.core_mut(), *x, *y, Some((false, true)), false);
         }
         ScriptAction::RightClick(x, y) => {
-            input::inject_mouse(uc, *x, *y, None);
-            input::inject_mouse_msg(uc, *x, *y, Some((true, true)), false);
+            input::inject_mouse(uc.core_mut(), *x, *y, None);
+            input::inject_mouse_msg(uc.core_mut(), *x, *y, Some((true, true)), false);
         }
         ScriptAction::DoubleClick(x, y) => {
-            input::inject_mouse(uc, *x, *y, None);
-            input::inject_mouse_msg(uc, *x, *y, Some((false, true)), true);
+            input::inject_mouse(uc.core_mut(), *x, *y, None);
+            input::inject_mouse_msg(uc.core_mut(), *x, *y, Some((false, true)), true);
         }
         ScriptAction::MouseUp { right, x, y } => {
-            input::inject_mouse(uc, *x, *y, Some((*right, false)));
+            input::inject_mouse(uc.core_mut(), *x, *y, Some((*right, false)));
         }
-        ScriptAction::Key(vk) => input::inject_key(uc, *vk, true),
-        ScriptAction::KeyUp(vk) => input::inject_key(uc, *vk, false),
+        ScriptAction::Key(vk) => input::inject_key(uc.core_mut(), *vk, true),
+        ScriptAction::KeyUp(vk) => input::inject_key(uc.core_mut(), *vk, false),
         ScriptAction::Shot(path) => dump(m, Some(&path.to_string_lossy())),
         ScriptAction::Quit => return false,
         ScriptAction::Custom { cmd, arg } => return run_custom_command(m, cmd, arg),
@@ -197,15 +198,15 @@ impl HybridApp {
         let uc = &mut self.m.uc;
         if !self.activated && !uc.get_data().win.windows.is_empty() {
             self.activated = true;
-            input::activate(uc);
+            input::activate(uc.core_mut());
         }
         if input.focus_gained {
-            input::post(uc, input::WM_SETFOCUS, 0, 0);
+            input::post(uc.core_mut(), input::WM_SETFOCUS, 0, 0);
         }
         if input.mouse_moved && input.mouse_events.is_empty() {
             uc.get_data_mut().cursor = input.mouse;
             let lp = ((input.mouse.1 as u32) << 16) | (input.mouse.0 as u32 & 0xffff);
-            input::post(uc, input::WM_MOUSEMOVE, 0, lp);
+            input::post(uc.core_mut(), input::WM_MOUSEMOVE, 0, lp);
         }
         for ev in &input.mouse_events {
             uc.get_data_mut().cursor = (ev.x, ev.y);
@@ -219,7 +220,7 @@ impl HybridApp {
                 (MouseButton::Middle, true, _) => input::WM_MBUTTONDOWN,
                 (MouseButton::Middle, false, _) => input::WM_MBUTTONUP,
             };
-            input::post(uc, msg, 0, lp);
+            input::post(uc.core_mut(), msg, 0, lp);
         }
         for (idx, btn) in [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().enumerate() {
             if input.mouse_buttons[idx] != self.prev_buttons[idx] {
@@ -232,14 +233,14 @@ impl HybridApp {
                 uc.get_data_mut().keys[vk as usize] = ev.down;
                 if !(ev.repeat && !ev.down) {
                     input::post(
-                        uc,
+                        uc.core_mut(),
                         if ev.down { input::WM_KEYDOWN } else { input::WM_KEYUP },
                         vk as u32,
                         if ev.down { 1 } else { 0xc000_0001 },
                     );
                 }
                 if ev.down && matches!(vk, 0x0d | 0x1b | 0x08 | 0x09) {
-                    input::post(uc, input::WM_CHAR, vk as u32, 1);
+                    input::post(uc.core_mut(), input::WM_CHAR, vk as u32, 1);
                 }
             }
         }
@@ -250,14 +251,14 @@ impl HybridApp {
             }
         }
         for c in input.text.chars().filter_map(cp1252) {
-            input::post(uc, input::WM_CHAR, c.into(), 1);
+            input::post(uc.core_mut(), input::WM_CHAR, c.into(), 1);
         }
     }
 }
 
 impl App for HybridApp {
     fn tick(&mut self, input: &Input, win: &mut Window) -> bool {
-        let replaying = lockstep::replaying(&self.m.uc);
+        let replaying = lockstep::replaying(self.m.core());
         if let Some(fe) = self.fe.as_mut() {
             if !replaying {
                 let filtered = fe.filter(&mut self.m.uc, input, win);
@@ -308,7 +309,7 @@ impl App for HybridApp {
                     return false;
                 }
                 Ok(None) => {
-                    if lockstep::finished(&self.m.uc) {
+                    if lockstep::finished(self.m.core()) {
                         self.exit_code = ExitCode::SUCCESS;
                         return false;
                     }
@@ -394,7 +395,7 @@ impl HybridApp {
     /// Whether the script's wait holds this tick (a step clock moves on when it does not).
     fn hold_now(&mut self) -> bool {
         let Some(w) = self.wait.as_mut() else { return false };
-        let held = w.holds(&self.m.uc);
+        let held = w.holds(self.m.core());
         if !held && !matches!(w, rl_hybrid::mp::Wait::Steps(_)) {
             eprintln!("[wait] {:?} met at tick {}", self.wait.take().unwrap(), self.tick_count);
         }
@@ -537,7 +538,7 @@ fn main() -> ExitCode {
         if has_limit && !app.guest_exited && !app.failed {
             print_top_calls(&app.m);
         }
-        lockstep::finish(&mut app.m.uc);
+        lockstep::finish(app.m.core_mut());
         coverage::finish(&app.m.uc);
         return app.exit_code;
     }
@@ -565,7 +566,7 @@ fn main() -> ExitCode {
         None,
         Some(Box::new(MixerAudio { mixer, hash: None })),
     );
-    lockstep::finish(&mut app.m.uc);
+    lockstep::finish(app.m.core_mut());
     coverage::finish(&app.m.uc);
     if let Err(e) = res {
         eprintln!("error: cannot open a window ({e}); set RL_HEADLESS=1 to run without one");

@@ -940,7 +940,7 @@ mod tests {
             }
             assert!(crate::debug::call_guest(&mut m.uc, LEAF, [0; 4], &[]).is_ok());
             if yields == 2 {
-                crate::input::post(&mut m.uc, 0x200, 0, 0);
+                crate::input::post(crate::core::AsCore::core_mut(&mut m.uc), 0x200, 0, 0);
             }
             m = *Box::new(m);
         };

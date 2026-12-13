@@ -3,6 +3,7 @@
 pub mod audio_hash;
 pub mod capture;
 pub mod com;
+pub mod core;
 pub mod coverage;
 pub mod debug;
 pub mod dplay;

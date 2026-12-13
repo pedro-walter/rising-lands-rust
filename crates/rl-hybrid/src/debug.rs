@@ -1,7 +1,7 @@
 //! Debug console: commands that poke the running game's memory (stockpile, cheats, ...).
 //! Opened with the key left of `1` in the window, or from scripts with `dbg <command>`.
 
-use crate::machine::{Uc, rd_bytes, rd32, reg, set_reg, wr_bytes, wr32};
+use crate::machine::{AsCore, Core, Uc, rd_bytes, rd32, reg, set_reg, wr_bytes, wr32};
 use rl_host::dplay::Message;
 use unicorn_engine::RegisterX86 as R;
 
@@ -25,8 +25,8 @@ fn kind_of(s: &str) -> Option<u32> {
     }
 }
 
-fn set_u16(uc: &mut Uc, addr: u32, v: u16) {
-    wr_bytes(uc, addr, &v.to_le_bytes());
+fn set_u16(m: &mut (impl AsCore + ?Sized), addr: u32, v: u16) {
+    wr_bytes(m, addr, &v.to_le_bytes());
 }
 
 pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | dp <join id [nome] | left id | lost | host | cmd de comando [args...] | msg de para bytes...> | snap | diff | help";
@@ -132,16 +132,16 @@ const TECH_TOTAL: u32 = 0x50871c;
 const AREAS: [&str; 4] = ["agricultura", "militar", "civil", "religiao"];
 
 /// Called once per frame: applies the toggles that need to keep acting.
-pub fn tick(uc: &mut Uc) {
-    if uc.get_data().instant_build {
-        let mem = rd_bytes(uc, BLD_TABLE, (BLD_SLOTS * BLD_SIZE) as usize);
+pub fn tick(c: &mut Core) {
+    if c.instant_build {
+        let mem = rd_bytes(c, BLD_TABLE, (BLD_SLOTS * BLD_SIZE) as usize);
         for i in 0..BLD_SLOTS {
             let o = (i * BLD_SIZE) as usize;
             if mem[o + 5] == 2 {
-                let max = u16::from_le_bytes(rd_bytes(uc, BLD_TIME + mem[o + 8] as u32 * 0x34, 2).try_into().unwrap());
+                let max = u16::from_le_bytes(rd_bytes(c, BLD_TIME + mem[o + 8] as u32 * 0x34, 2).try_into().unwrap());
                 if u16::from_le_bytes([mem[o + 0xa], mem[o + 0xb]]) <= max {
                     // One step past the end: the builder's next tick sees it as done.
-                    set_u16(uc, BLD_TABLE + i * BLD_SIZE + 0xa, max + 4);
+                    set_u16(c, BLD_TABLE + i * BLD_SIZE + 0xa, max + 4);
                 }
             }
         }
@@ -180,7 +180,7 @@ fn dplay_message(uc: &Uc, args: &[&str]) -> Option<Message> {
 
 /// Runs one console command; the returned text is shown to the user.
 pub fn run(uc: &mut Uc, line: &str) -> String {
-    crate::lockstep::note_command(uc, line);
+    crate::lockstep::note_command(uc.core_mut(), line);
     let w: Vec<&str> = line.split_whitespace().collect();
     match w.as_slice() {
         ["res", what, n, rest @ ..] => {
@@ -205,7 +205,6 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
                     )
                 })
                 .collect();
-            let _ = rd32;
             v.join(", ")
         }
         ["tech"] => {
@@ -724,12 +723,12 @@ mod tests {
         wr_bytes(&mut uc, BLD_TIME + 0x34, &10u16.to_le_bytes());
         // A finished building must be left alone.
         wr_bytes(&mut uc, BLD_TABLE + 5, &[5]);
-        tick(&mut uc);
+        tick(uc.core_mut());
         assert_eq!(rd_bytes(&uc, slot + 0xa, 2), 14u16.to_le_bytes());
         assert_eq!(rd_bytes(&uc, BLD_TABLE + 0xa, 2), [0, 0]);
         assert_eq!(run(&mut uc, "instant off"), "CONSTRUCAO INSTANTANEA DESLIGADA");
         wr_bytes(&mut uc, slot + 0xa, &[0, 0]);
-        tick(&mut uc);
+        tick(uc.core_mut());
         assert_eq!(rd_bytes(&uc, slot + 0xa, 2), [0, 0]);
     }
 

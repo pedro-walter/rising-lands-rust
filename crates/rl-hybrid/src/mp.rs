@@ -15,7 +15,7 @@
 //! Needs lockstep mode (`RL_LOCKSTEP`). Local data: never commit it.
 
 use crate::lockstep::{hash_range, hashed_ranges, screen_hash, screen_ppm, state_dump, state_hash};
-use crate::machine::{Uc, rd32};
+use crate::machine::{Core, rd32};
 use rl_game::layout::multiplayer::{LOCAL_HEAP, LOCAL_STATE, LocalHeap};
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
@@ -88,7 +88,7 @@ pub fn local_image_ranges() -> Vec<(u32, u32)> {
 }
 
 /// The local heap ranges (`LOCAL_HEAP`) as they are now, `[lo, hi)`: of the live `blocks`.
-pub fn local_heap_ranges(uc: &Uc, blocks: &[(u32, u32)]) -> Vec<(u32, u32)> {
+pub fn local_heap_ranges(c: &Core, blocks: &[(u32, u32)]) -> Vec<(u32, u32)> {
     let block_of = |p: u32| {
         let i = blocks.partition_point(|b| b.0 <= p);
         (i > 0 && p < blocks[i - 1].1).then(|| blocks[i - 1])
@@ -96,22 +96,22 @@ pub fn local_heap_ranges(uc: &Uc, blocks: &[(u32, u32)]) -> Vec<(u32, u32)> {
     let mut out = Vec::new();
     for h in LOCAL_HEAP {
         match *h {
-            LocalHeap::Block(at, _) => out.extend(block_of(rd32(uc, at))),
+            LocalHeap::Block(at, _) => out.extend(block_of(rd32(c, at))),
             LocalHeap::Table(at, _) => {
-                let Some((lo, hi)) = block_of(rd32(uc, at)) else { continue };
+                let Some((lo, hi)) = block_of(rd32(c, at)) else { continue };
                 out.push((lo, hi));
                 for e in (lo..hi.saturating_sub(3)).step_by(4) {
-                    if let Some(r) = block_of(rd32(uc, e)) {
+                    if let Some(r) = block_of(rd32(c, e)) {
                         out.push(r);
-                        out.extend(block_of(rd32(uc, rd32(uc, e).wrapping_add(8))));
+                        out.extend(block_of(rd32(c, rd32(c, e).wrapping_add(8))));
                     }
                 }
             }
             LocalHeap::Pointed { at, count, stride, .. } => {
-                out.extend((0..count).filter_map(|i| block_of(rd32(uc, at + i * stride))));
+                out.extend((0..count).filter_map(|i| block_of(rd32(c, at + i * stride))));
             }
             LocalHeap::Records { at, size, off, len, .. } => {
-                if let Some((lo, hi)) = block_of(rd32(uc, at)) {
+                if let Some((lo, hi)) = block_of(rd32(c, at)) {
                     let mut r = lo;
                     while r + off + len <= hi {
                         out.push((r + off, r + off + len));
@@ -121,7 +121,7 @@ pub fn local_heap_ranges(uc: &Uc, blocks: &[(u32, u32)]) -> Vec<(u32, u32)> {
             }
             LocalHeap::Field { at, count, off, len, .. } => {
                 for i in 0..count {
-                    let p = rd32(uc, at + i * 4).wrapping_add(off);
+                    let p = rd32(c, at + i * 4).wrapping_add(off);
                     if block_of(p).is_some() {
                         out.push((p, p + len));
                     }
@@ -133,14 +133,14 @@ pub fn local_heap_ranges(uc: &Uc, blocks: &[(u32, u32)]) -> Vec<(u32, u32)> {
 }
 
 /// Every local range now, sorted and merged.
-pub fn local_ranges(uc: &Uc, hashed: &[(u32, u32)]) -> Vec<(u32, u32)> {
+pub fn local_ranges(c: &Core, hashed: &[(u32, u32)]) -> Vec<(u32, u32)> {
     let mut blocks: Vec<(u32, u32)> = hashed.iter().copied().filter(|r| r.0 >= rl_mem::HEAP_BASE).collect();
     blocks.sort_unstable();
     let mut v = local_image_ranges();
-    v.extend(local_heap_ranges(uc, &blocks));
+    v.extend(local_heap_ranges(c, &blocks));
     // The host's COM objects (16 bytes each, never freed): sound buffers are made as sounds play,
     // which differs by peer.
-    v.extend(uc.get_data().com.table.objects().map(|o| (o, o + 16)));
+    v.extend(c.com.table.objects().map(|o| (o, o + 16)));
     v.sort_unstable();
     let mut merged: Vec<(u32, u32)> = Vec::new();
     for (lo, hi) in v {
@@ -153,58 +153,58 @@ pub fn local_ranges(uc: &Uc, hashed: &[(u32, u32)]) -> Vec<(u32, u32)> {
 }
 
 /// The state hash without the local ranges.
-pub fn shared_hash(uc: &Uc) -> u64 {
-    hash_ranges(uc, &shared_ranges(uc, &hashed_ranges(uc)))
+pub fn shared_hash(c: &Core) -> u64 {
+    hash_ranges(c, &shared_ranges(c, &hashed_ranges(c)))
 }
 
 /// `all` (the game's memory, [`crate::lockstep::game_ranges`]) less what is local now.
-pub fn shared_ranges(uc: &Uc, all: &[(u32, u32)]) -> Vec<(u32, u32)> {
-    cut(all, &local_ranges(uc, all))
+pub fn shared_ranges(c: &Core, all: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    cut(all, &local_ranges(c, all))
 }
 
 /// The hash of the memory in `ranges` (with their addresses).
-pub fn hash_ranges(uc: &Uc, ranges: &[(u32, u32)]) -> u64 {
+pub fn hash_ranges(c: &Core, ranges: &[(u32, u32)]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325;
     let mut buf = Vec::new();
     for &(lo, hi) in ranges {
         buf.resize((hi - lo) as usize, 0);
-        let _ = uc.mem_read(lo as u64, &mut buf);
+        let _ = c.read(lo, &mut buf);
         h = hash_range(h, lo, &buf);
     }
     h
 }
 
 /// The end of a frame: a line, and the dumps, if the game stepped in it.
-pub fn end_frame(uc: &mut Uc) {
-    let Some(mut t) = uc.get_data_mut().mp_trace.take() else { return };
+pub fn end_frame(c: &mut Core) {
+    let Some(mut t) = c.mp_trace.take() else { return };
     t.frame += 1;
-    let counter = rd32(uc, STEP_COUNTER);
+    let counter = rd32(c, STEP_COUNTER);
     if t.last.is_some_and(|l| l != counter) {
         t.step += 1;
         let line = format!(
             "{} {} {counter:x} {:016x} {:016x} {:016x}\n",
             t.step,
             t.frame,
-            state_hash(uc),
-            shared_hash(uc),
-            screen_hash(uc)
+            state_hash(c),
+            shared_hash(c),
+            screen_hash(c)
         );
         let _ = t.out.write_all(line.as_bytes());
         if t.dumps.contains(&t.step) {
-            let _ = std::fs::write(t.dir.join(format!("state-{}.bin", t.step)), state_dump(uc));
-            let hashed = hashed_ranges(uc);
+            let _ = std::fs::write(t.dir.join(format!("state-{}.bin", t.step)), state_dump(c));
+            let hashed = hashed_ranges(c);
             let local: String =
-                local_ranges(uc, &hashed).iter().map(|(lo, hi)| format!("{lo:08x} {hi:08x}\n")).collect();
+                local_ranges(c, &hashed).iter().map(|(lo, hi)| format!("{lo:08x} {hi:08x}\n")).collect();
             let _ = std::fs::write(t.dir.join(format!("local-{}.txt", t.step)), local);
-            if let Some(p) = screen_ppm(uc) {
+            if let Some(p) = screen_ppm(c) {
                 let _ = std::fs::write(t.dir.join(format!("screen-{}.ppm", t.step)), p);
             }
         }
         if t.keep.contains(&t.step) {
-            let hashed = hashed_ranges(uc);
+            let hashed = hashed_ranges(c);
             let local: String =
-                local_ranges(uc, &hashed).iter().map(|(lo, hi)| format!("{lo:08x} {hi:08x}\n")).collect();
-            t.kept.push((t.step, state_dump(uc), local));
+                local_ranges(c, &hashed).iter().map(|(lo, hi)| format!("{lo:08x} {hi:08x}\n")).collect();
+            t.kept.push((t.step, state_dump(c), local));
         }
         if t.keep.iter().max().is_some_and(|m| t.step == m + 30) {
             for (step, dump, local) in std::mem::take(&mut t.kept) {
@@ -215,7 +215,7 @@ pub fn end_frame(uc: &mut Uc) {
         let _ = t.out.flush();
     }
     t.last = Some(counter);
-    uc.get_data_mut().mp_trace = Some(t);
+    c.mp_trace = Some(t);
 }
 
 /// A headless script's `wait:` (the harness's way to line two peers up): holds the script until
@@ -256,23 +256,23 @@ impl Wait {
     }
 
     /// Whether the script still waits.
-    pub fn holds(&mut self, uc: &Uc) -> bool {
-        let net = &uc.get_data().com.dplay.net;
+    pub fn holds(&mut self, c: &Core) -> bool {
+        let net = &c.com.dplay.net;
         match *self {
             Wait::Steps(ref mut next) => {
-                let c = rd32(uc, STEP_COUNTER);
-                if c < *next {
+                let n = rd32(c, STEP_COUNTER);
+                if n < *next {
                     return true;
                 }
-                if c > *next {
-                    eprintln!("[wait] steps: late, the script is at step {next} and the game at {c}");
+                if n > *next {
+                    eprintln!("[wait] steps: late, the script is at step {next} and the game at {n}");
                 }
                 *next += 1;
                 false
             }
             Wait::Players(n) => net.players().len() < n,
             Wait::Sessions(n) => net.sessions().len() < n,
-            Wait::Screen(x) => crate::machine::rd_bytes(uc, 0x4e2f78, 1)[0] != x,
+            Wait::Screen(x) => crate::machine::rd_bytes(c, 0x4e2f78, 1)[0] != x,
         }
     }
 }

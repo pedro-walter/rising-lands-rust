@@ -27,7 +27,8 @@
 //!   byte as stack residue, which native ports may leave differently, and it is not drawn. Drawing ports are checked
 //!   by it; the state hash never sees the surfaces.
 
-use crate::machine::{Msg, Uc, rd32};
+use crate::core::{Backend, Core};
+use crate::machine::{Msg, rd32};
 use rl_host::ddraw;
 use std::collections::VecDeque;
 use std::io::{BufWriter, Write};
@@ -369,13 +370,12 @@ impl Drop for Lockstep {
     }
 }
 
-fn snap(uc: &Uc) -> Snap {
-    let s = uc.get_data();
+fn snap(s: &Core) -> Snap {
     Snap { msgs: s.msgs.len(), keys: s.keys, cursor: s.cursor, speed: s.speed, block_edges: s.block_edges }
 }
 
-fn apply(uc: &mut Uc, k: &Kind) {
-    let s = uc.get_data_mut();
+fn apply(m: &mut dyn Backend, k: &Kind) {
+    let s = m.core_mut();
     match k {
         Kind::Msg(hwnd, message, wparam, lparam) => {
             s.msgs.push_back(Msg { hwnd: *hwnd, message: *message, wparam: *wparam, lparam: *lparam })
@@ -385,7 +385,7 @@ fn apply(uc: &mut Uc, k: &Kind) {
         Kind::Speed(v) => s.speed = *v,
         Kind::BlockEdges(b) => s.block_edges = *b,
         Kind::Cmd(c) => {
-            let out = crate::debug::run(uc, c);
+            let out = m.console(c);
             eprintln!("[replay] {c}: {out}");
         }
     }
@@ -397,13 +397,13 @@ fn apply(uc: &mut Uc, k: &Kind) {
 /// Steps native code stood in for since the last step (`State::skipped_steps`, guest callbacks
 /// it ran itself where the COM stub path takes a step for each) count first, so the step keys of
 /// replayed input stay those of the stub path.
-pub fn before_step(uc: &mut Uc) {
-    skip_steps(uc);
-    let Some(mut ls) = uc.get_data_mut().lockstep.take() else { return };
+pub fn before_step(m: &mut dyn Backend) {
+    skip_steps(m.core_mut());
+    let Some(mut ls) = m.core_mut().lockstep.take() else { return };
     if !ls.started {
         ls.started = true;
-        let seed = rd32(uc, RNG_SEED);
-        let skip = uc.get_data().objects.movies.skip;
+        let seed = rd32(m.core(), RNG_SEED);
+        let skip = m.core().objects.movies.skip;
         let fps = ls.fps;
         ls.header(seed, skip, fps);
         if let Some(want) = ls.expect_seed.filter(|w| *w != seed) {
@@ -413,14 +413,14 @@ pub fn before_step(uc: &mut Uc) {
     let at = (ls.frame, ls.step);
     while ls.replay.front().is_some_and(|e| (e.frame, e.step) <= at) {
         let e = ls.replay.pop_front().unwrap();
-        uc.get_data_mut().lockstep = Some(ls);
-        apply(uc, &e.kind);
-        ls = uc.get_data_mut().lockstep.take().unwrap();
+        m.core_mut().lockstep = Some(ls);
+        apply(m, &e.kind);
+        ls = m.core_mut().lockstep.take().unwrap();
     }
     if ls.record.is_some()
         && let Some(old) = ls.snap.take()
     {
-        let s = uc.get_data();
+        let s = m.core();
         let mut ev = Vec::new();
         for m in s.msgs.iter().skip(old.msgs) {
             ev.push(Kind::Msg(m.hwnd, m.message, m.wparam, m.lparam));
@@ -444,29 +444,29 @@ pub fn before_step(uc: &mut Uc) {
         }
     }
     ls.step += 1;
-    uc.get_data_mut().lockstep = Some(ls);
+    m.core_mut().lockstep = Some(ls);
 }
 
 /// Adds the steps native code stood in for to the step counter.
-fn skip_steps(uc: &mut Uc) {
-    let n = std::mem::take(&mut uc.get_data_mut().skipped_steps);
-    if let Some(ls) = uc.get_data_mut().lockstep.as_mut() {
+fn skip_steps(c: &mut Core) {
+    let n = std::mem::take(&mut c.skipped_steps);
+    if let Some(ls) = c.lockstep.as_mut() {
         ls.step += n;
     }
 }
 
 /// After each step: remembers the input state the guest has seen.
-pub fn after_step(uc: &mut Uc) {
-    if uc.get_data().lockstep.as_ref().is_some_and(|l| l.record.is_some()) {
-        let s = snap(uc);
-        uc.get_data_mut().lockstep.as_mut().unwrap().snap = Some(s);
+pub fn after_step(c: &mut Core) {
+    if c.lockstep.as_ref().is_some_and(|l| l.record.is_some()) {
+        let s = snap(c);
+        c.lockstep.as_mut().unwrap().snap = Some(s);
     }
 }
 
 /// A debug console command is about to run (recorded as an event of the next step).
-pub fn note_command(uc: &mut Uc, line: &str) {
-    skip_steps(uc);
-    if let Some(ls) = uc.get_data_mut().lockstep.as_mut()
+pub fn note_command(c: &mut Core, line: &str) {
+    skip_steps(c);
+    if let Some(ls) = c.lockstep.as_mut()
         && ls.record.is_some()
     {
         ls.emit(Kind::Cmd(line.to_string()));
@@ -486,15 +486,15 @@ impl Lockstep {
 }
 
 /// The game opened a file for reading: record its size and hash, or check them on replay.
-pub fn note_file(uc: &mut Uc, name: &str) {
-    if uc.get_data().lockstep.as_ref().is_none_or(|l| l.record.is_none() && l.expect_files.is_empty()) {
+pub fn note_file(c: &mut Core, name: &str) {
+    if c.lockstep.as_ref().is_none_or(|l| l.record.is_none() && l.expect_files.is_empty()) {
         return;
     }
-    let p = uc.get_data().vfs.resolve(name);
+    let p = c.vfs.resolve(name);
     let bytes = p.and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
     let (size, h) = (bytes.len() as u64, hash_bytes(FNV_OFFSET, &bytes));
     let name = name.replace(' ', "_");
-    let ls = uc.get_data_mut().lockstep.as_mut().unwrap();
+    let ls = c.lockstep.as_mut().unwrap();
     ls.write_record(&format!("file {name} {size} {h:016x}"));
     if let Some(pos) = ls.expect_files.iter().position(|f| f.0.eq_ignore_ascii_case(&name)) {
         let (_, s, eh) = ls.expect_files.remove(pos).unwrap();
@@ -505,15 +505,14 @@ pub fn note_file(uc: &mut Uc, name: &str) {
 }
 
 /// The ranges the state hash covers, in address order.
-pub fn hashed_ranges(uc: &Uc) -> Vec<(u32, u32)> {
-    let Some(ls) = uc.get_data().lockstep.as_ref() else { return Vec::new() };
-    game_ranges(uc, &ls.image, ls.heap)
+pub fn hashed_ranges(c: &Core) -> Vec<(u32, u32)> {
+    let Some(ls) = c.lockstep.as_ref() else { return Vec::new() };
+    game_ranges(c, &ls.image, ls.heap)
 }
 
 /// The exe's writable sections `image`, then (`heap`) every guest heap block but DirectDraw surfaces
 /// and DirectSound buffers, in address order: the game's memory.
-pub fn game_ranges(uc: &Uc, image: &[(u32, u32)], heap: bool) -> Vec<(u32, u32)> {
-    let s = uc.get_data();
+pub fn game_ranges(s: &Core, image: &[(u32, u32)], heap: bool) -> Vec<(u32, u32)> {
     let mut v = image.to_vec();
     if heap {
         let mut skip: Vec<u32> = s
@@ -591,12 +590,12 @@ pub fn hash_range(h: u64, lo: u32, bytes: &[u8]) -> u64 {
 
 /// Calls `f` with the guest bytes `[lo, hi)`: in place if they are in host-allocated guest
 /// memory, else copied out into `buf`.
-fn with_bytes<R>(uc: &Uc, lo: u32, hi: u32, buf: &mut Vec<u8>, f: impl FnOnce(&[u8]) -> R) -> R {
-    match uc.get_data().ram.iter().find_map(|r| r.get(lo, hi)) {
+fn with_bytes<R>(c: &Core, lo: u32, hi: u32, buf: &mut Vec<u8>, f: impl FnOnce(&[u8]) -> R) -> R {
+    match c.slice(lo, hi) {
         Some(b) => f(b),
         None => {
             buf.resize((hi - lo) as usize, 0);
-            let _ = uc.mem_read(lo as u64, buf);
+            let _ = c.read(lo, buf);
             f(buf)
         }
     }
@@ -604,11 +603,11 @@ fn with_bytes<R>(uc: &Uc, lo: u32, hi: u32, buf: &mut Vec<u8>, f: impl FnOnce(&[
 
 /// The state hash: [`hash_range`] over every range in order. Ranges in host-allocated guest
 /// memory are read in place; anything else is copied out.
-pub fn state_hash(uc: &Uc) -> u64 {
+pub fn state_hash(c: &Core) -> u64 {
     let mut h = FNV_OFFSET;
     let mut buf = Vec::new();
-    for (lo, hi) in hashed_ranges(uc) {
-        h = with_bytes(uc, lo, hi, &mut buf, |b| hash_range(h, lo, b));
+    for (lo, hi) in hashed_ranges(c) {
+        h = with_bytes(c, lo, hi, &mut buf, |b| hash_range(h, lo, b));
     }
     h
 }
@@ -617,8 +616,8 @@ pub fn state_hash(uc: &Uc) -> u64 {
 pub const NO_SCREEN: u64 = 0x6e6f_2073_6372_6565;
 
 /// The primary surface: its size, pixel memory and palette entries (`None`: no palette attached).
-fn primary<'a>(uc: &'a Uc) -> Option<(u32, u32, u32, Option<&'a [u8; 1024]>)> {
-    let (s, pal) = uc.get_data().com.ddraw.screen()?;
+fn primary(c: &Core) -> Option<(u32, u32, u32, Option<&[u8; 1024]>)> {
+    let (s, pal) = c.com.ddraw.screen()?;
     Some((s.w, s.h, s.mem, pal))
 }
 
@@ -626,11 +625,11 @@ fn primary<'a>(uc: &'a Uc) -> Option<(u32, u32, u32, Option<&'a [u8; 1024]>)> {
 /// size) and then its palette's 256 colours (red, green, blue of each entry; the flags byte is
 /// stack residue, see the module doc), or a marker for no palette. The pixels are read in place.
 /// [`NO_SCREEN`] if there is no primary surface yet.
-pub fn screen_hash(uc: &Uc) -> u64 {
-    let Some((w, h, mem, pal)) = primary(uc) else { return NO_SCREEN };
+pub fn screen_hash(c: &Core) -> u64 {
+    let Some((w, h, mem, pal)) = primary(c) else { return NO_SCREEN };
     let mut buf = Vec::new();
     let x = mix(FNV_OFFSET, w as u64 | (h as u64) << 32);
-    let x = with_bytes(uc, mem, mem + w * h, &mut buf, |b| hash_range(x, mem, b));
+    let x = with_bytes(c, mem, mem + w * h, &mut buf, |b| hash_range(x, mem, b));
     match pal {
         Some(e) => {
             let mut rgb = [0u8; 768];
@@ -644,12 +643,12 @@ pub fn screen_hash(uc: &Uc) -> u64 {
 }
 
 /// The primary surface as a binary PPM (P6) image, palette applied; `None` without one.
-pub fn screen_ppm(uc: &Uc) -> Option<Vec<u8>> {
-    let (w, h, mem, pal) = primary(uc)?;
+pub fn screen_ppm(c: &Core) -> Option<Vec<u8>> {
+    let (w, h, mem, pal) = primary(c)?;
     let pal = pal.copied().unwrap_or([0; 1024]);
     let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
     let mut buf = Vec::new();
-    with_bytes(uc, mem, mem + w * h, &mut buf, |b| {
+    with_bytes(c, mem, mem + w * h, &mut buf, |b| {
         out.reserve(b.len() * 3);
         for &i in b {
             out.extend_from_slice(&pal[i as usize * 4..i as usize * 4 + 3]);
@@ -659,11 +658,11 @@ pub fn screen_ppm(uc: &Uc) -> Option<Vec<u8>> {
 }
 
 /// The hashed bytes as a dump: `RLSD1`, then `addr u32, len u32, bytes` per range.
-pub fn state_dump(uc: &Uc) -> Vec<u8> {
+pub fn state_dump(c: &Core) -> Vec<u8> {
     let mut out = b"RLSD1".to_vec();
-    for (lo, hi) in hashed_ranges(uc) {
+    for (lo, hi) in hashed_ranges(c) {
         let mut buf = vec![0u8; (hi - lo) as usize];
-        let _ = uc.mem_read(lo as u64, &mut buf);
+        let _ = c.read(lo, &mut buf);
         out.extend_from_slice(&lo.to_le_bytes());
         out.extend_from_slice(&(hi - lo).to_le_bytes());
         out.extend_from_slice(&buf);
@@ -689,39 +688,39 @@ pub fn parse_dump(d: &[u8]) -> Result<Vec<(u32, Vec<u8>)>, String> {
 }
 
 /// The guest finished a frame (an empty message poll, or its exit): advance the clock, hash, dump.
-pub fn end_frame(uc: &mut Uc) {
+pub fn end_frame(c: &mut Core) {
     // Network peers compare and repair their state first, so that the hashes below see it repaired.
-    crate::netsync::end_frame(uc);
+    crate::netsync::end_frame(c);
     // The step count starts again: steps skipped earlier in this frame no longer matter.
-    uc.get_data_mut().skipped_steps = 0;
-    let Some(mut ls) = uc.get_data_mut().lockstep.take() else { return };
+    c.skipped_steps = 0;
+    let Some(mut ls) = c.lockstep.take() else { return };
     ls.frame += 1;
     ls.step = 0;
     ls.calls_this_frame = 0;
-    ls.clock_us += ls.frame_us / uc.get_data().speed.max(0.01);
+    ls.clock_us += ls.frame_us / c.speed.max(0.01);
     let frame = ls.frame;
     let due =
         |d: &[(u64, PathBuf)]| -> Vec<PathBuf> { d.iter().filter(|d| d.0 == frame).map(|d| d.1.clone()).collect() };
     let (state_dumps, screen_dumps) = (due(&ls.dumps), due(&ls.screen_dumps));
     let hashing = ls.hashes.is_some() || ls.expect.is_some();
-    uc.get_data_mut().lockstep = Some(ls);
-    let h = hashing.then(|| FrameHash { state: state_hash(uc), screen: screen_hash(uc) });
+    c.lockstep = Some(ls);
+    let h = hashing.then(|| FrameHash { state: state_hash(c), screen: screen_hash(c) });
     let write = |var: &str, p: &Path, d: &[u8]| {
         if let Err(e) = create(p).and_then(|mut w| w.write_all(d).map_err(|e| e.to_string())) {
             eprintln!("{var}: {}: {e}", p.display());
         }
     };
     for p in state_dumps {
-        write("RL_STATE_DUMP", &p, &state_dump(uc));
+        write("RL_STATE_DUMP", &p, &state_dump(c));
     }
     for p in screen_dumps {
-        match screen_ppm(uc) {
+        match screen_ppm(c) {
             Some(d) => write("RL_SCREEN_DUMP", &p, &d),
             None => eprintln!("RL_SCREEN_DUMP: frame {frame}: no primary surface yet"),
         }
     }
-    crate::mp::end_frame(uc);
-    let ls = uc.get_data_mut().lockstep.as_mut().unwrap();
+    crate::mp::end_frame(c);
+    let ls = c.lockstep.as_mut().unwrap();
     if let (Some(w), Some(h)) = (&mut ls.hashes, h) {
         let mut line = h.to_line();
         line.push('\n');
@@ -745,18 +744,18 @@ pub fn end_frame(uc: &mut Uc) {
 
 /// A recording is being replayed: frontends must not add input of their own (not even the
 /// window activation, which the recording already holds).
-pub fn replaying(uc: &Uc) -> bool {
-    uc.get_data().lockstep.as_ref().is_some_and(|l| l.replay_skip_movies.is_some())
+pub fn replaying(c: &Core) -> bool {
+    c.lockstep.as_ref().is_some_and(|l| l.replay_skip_movies.is_some())
 }
 
 /// The replay has reached its last frame.
-pub fn finished(uc: &Uc) -> bool {
-    uc.get_data().lockstep.as_ref().is_some_and(|l| l.finished)
+pub fn finished(c: &Core) -> bool {
+    c.lockstep.as_ref().is_some_and(|l| l.finished)
 }
 
 /// Flushes the files and prints replay warnings.
-pub fn finish(uc: &mut Uc) {
-    if let Some(ls) = uc.get_data_mut().lockstep.as_mut() {
+pub fn finish(c: &mut Core) {
+    if let Some(ls) = c.lockstep.as_mut() {
         ls.finish();
         for w in &ls.warnings {
             eprintln!("[replay] warning: {w}");
@@ -783,6 +782,7 @@ pub fn writable_sections(exe: &[u8]) -> Vec<(u32, u32)> {
 mod tests {
     use super::*;
     use crate::machine::testing::machine_with;
+    use crate::machine::{AsCore, Uc};
     use crate::pe::testing::slot;
     use rl_game::port::Selection;
 
@@ -832,10 +832,10 @@ mod tests {
         m.uc.get_data_mut().lockstep = Some(Box::new(Lockstep::new(cfg, vec![(0x403020, 0x403030)]).unwrap()));
         for i in 0..1000 {
             for (_, lp) in post.iter().filter(|p| p.0 == i) {
-                crate::input::post(&mut m.uc, 0x200, 0, *lp);
+                crate::input::post(m.uc.core_mut(), 0x200, 0, *lp);
             }
             if m.step(0).unwrap().is_some() {
-                finish(&mut m.uc);
+                finish(m.uc.core_mut());
                 let r = |a| rd32(&m.uc, a);
                 let (sum, tick) = (r(SUM), r(TICK));
                 return (sum, tick, m);
@@ -925,10 +925,10 @@ mod tests {
         before_step(&mut m.uc);
         assert_eq!((step(&m), m.uc.get_data().skipped_steps), (4, 0), "3 skipped, then this step");
         m.uc.get_data_mut().skipped_steps = 2;
-        note_command(&mut m.uc, "noop");
+        note_command(m.uc.core_mut(), "noop");
         assert_eq!(step(&m), 6, "a console command is keyed after the skipped steps");
         m.uc.get_data_mut().skipped_steps = 5;
-        end_frame(&mut m.uc);
+        end_frame(m.uc.core_mut());
         assert_eq!((step(&m), m.uc.get_data().skipped_steps), (0, 0), "a new frame counts from 0");
         // Without lockstep the count is just dropped.
         m.uc.get_data_mut().lockstep = None;
@@ -1002,8 +1002,8 @@ mod tests {
         use crate::machine::{HEAP_BASE, testing::com_uc, wr_bytes};
         use rl_host::ddraw::{Obj, Surface};
         let mut uc = com_uc();
-        assert_eq!(screen_hash(&uc), NO_SCREEN, "no primary surface yet");
-        assert!(screen_ppm(&uc).is_none());
+        assert_eq!(screen_hash(uc.core()), NO_SCREEN, "no primary surface yet");
+        assert!(screen_ppm(uc.core()).is_none());
         let (mem, sid, pid) = (HEAP_BASE + 0x100, 0x10, 0x20);
         let pixels: Vec<u8> = (0..8).collect();
         wr_bytes(&mut uc, mem, &pixels);
@@ -1013,51 +1013,51 @@ mod tests {
             com.primary = Some(sid);
         };
         set(&mut uc, 4, 2, None);
-        let bare = screen_hash(&uc);
+        let bare = screen_hash(uc.core());
         assert_ne!(bare, NO_SCREEN);
         // Every pixel, both ends of the byte.
         for i in 0..8 {
             for bit in [0, 7] {
                 wr_bytes(&mut uc, mem + i, &[pixels[i as usize] ^ 1 << bit]);
-                assert_ne!(screen_hash(&uc), bare, "pixel {i} bit {bit}");
+                assert_ne!(screen_hash(uc.core()), bare, "pixel {i} bit {bit}");
                 wr_bytes(&mut uc, mem + i, &[pixels[i as usize]]);
             }
         }
-        assert_eq!(screen_hash(&uc), bare);
+        assert_eq!(screen_hash(uc.core()), bare);
         // The same bytes as another shape are another picture.
         set(&mut uc, 2, 4, None);
-        assert_ne!(screen_hash(&uc), bare);
+        assert_ne!(screen_hash(uc.core()), bare);
         // Bytes past the surface do not count.
         set(&mut uc, 4, 2, None);
         wr_bytes(&mut uc, mem + 8, &[0xff]);
-        assert_eq!(screen_hash(&uc), bare);
+        assert_eq!(screen_hash(uc.core()), bare);
         // A palette: attached (even all zero), then each of its colour bytes; not the flags byte.
         let mut e = [0u8; 1024];
         uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
-        assert_eq!(screen_hash(&uc), bare, "a palette nobody attached");
+        assert_eq!(screen_hash(uc.core()), bare, "a palette nobody attached");
         set(&mut uc, 4, 2, Some(pid));
-        let zero = screen_hash(&uc);
+        let zero = screen_hash(uc.core());
         assert_ne!(zero, bare);
         for i in [0, 2, 5 * 4 + 1, 1022] {
             e[i] = 1;
             uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
-            assert_ne!(screen_hash(&uc), zero, "palette byte {i}");
+            assert_ne!(screen_hash(uc.core()), zero, "palette byte {i}");
             e[i] = 0;
         }
         for i in [3, 1023] {
             e[i] = 0xff;
             uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
-            assert_eq!(screen_hash(&uc), zero, "flags byte {i}");
+            assert_eq!(screen_hash(uc.core()), zero, "flags byte {i}");
             e[i] = 0;
         }
         uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
-        assert_eq!(screen_hash(&uc), zero);
+        assert_eq!(screen_hash(uc.core()), zero);
         // Fixed values: the hash must be the same on every host (scenarios/*.hashes).
         assert_eq!((bare, zero), (0x902a_d009_287c_8781, 0x5332_4bd6_1fdc_8179));
         // The PPM: header, then each pixel's colour through the palette.
         e[5 * 4..5 * 4 + 4].copy_from_slice(&[10, 20, 30, 99]);
         uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
-        let ppm = screen_ppm(&uc).unwrap();
+        let ppm = screen_ppm(uc.core()).unwrap();
         let body = ppm.strip_prefix(b"P6\n4 2\n255\n").unwrap();
         assert_eq!(body.len(), 24);
         assert_eq!(&body[15..18], &[10, 20, 30], "pixel 5");

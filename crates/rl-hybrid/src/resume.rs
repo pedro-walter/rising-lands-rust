@@ -16,7 +16,7 @@
 //! suspended: each resume hands it the machine's address ([`Resume::uc`]), and every use
 //! borrows it anew for a call that cannot suspend ([`Running::with`]).
 
-use crate::machine::{Action, Uc, reg, set_reg};
+use crate::machine::{Action, AsCore, Uc, reg, set_reg};
 use crate::native::{self, MAX_NESTED, NESTED_RET, NestedError, UcBackend, read_regs, write_regs};
 use corosensei::stack::DefaultStack;
 use corosensei::{Coroutine, CoroutineResult, Yielder};
@@ -120,7 +120,7 @@ impl Running<'_> {
         });
         let esp = regs.esp;
         (p.call)(&mut Ctx::resumable(&mut CoBackend { run: self }, esp), &mut regs);
-        self.with(crate::win32::flush_notices);
+        self.with(|uc| crate::win32::flush_notices(uc.core_mut()));
         self.check();
         self.with(|uc| native::return_from(uc, p, regs, None));
     }
@@ -187,7 +187,7 @@ impl CoBackend<'_, '_> {
     fn stop(&mut self, action: Action, esp: u32) {
         self.run.with(|uc| {
             set_reg(uc, RegisterX86::ESP, esp);
-            crate::win32::flush_notices(uc);
+            crate::win32::flush_notices(uc.core_mut());
             uc.get_data_mut().pending = Some(action);
         });
         self.run.suspend();
@@ -228,7 +228,7 @@ impl Backend for CoBackend<'_, '_> {
     }
 
     fn call_guest_resumable(&mut self, addr: u32, regs: &mut Regs, stack: &[u32]) -> Result<(), String> {
-        self.run.with(crate::netsync::guest_ran);
+        self.run.with(|uc| crate::netsync::guest_ran(uc.core_mut()));
         self.run.with(|uc| write_regs(uc, regs, None));
         self.run.call_guest(addr, stack);
         *regs = self.run.with(|uc| read_regs(uc));
@@ -241,17 +241,17 @@ impl Backend for CoBackend<'_, '_> {
             // Before the host's work: an empty poll paces the frame, and may run guest code.
             set_reg(uc, RegisterX86::ESP, esp);
             // `PostQuitMessage` since the last one: the poll answers it.
-            crate::win32::flush_notices(uc);
+            crate::win32::flush_notices(uc.core_mut());
             match poll {
                 Poll::PeekMessage { msg, remove } => {
-                    let (r, m) = crate::win32::poll_message(uc, false, remove);
+                    let (r, m) = crate::win32::poll_message(uc.core_mut(), false, remove);
                     (r, m.map(|m| (msg, m)))
                 }
                 Poll::GetMessage { msg } => {
-                    let (r, m) = crate::win32::poll_message(uc, true, true);
+                    let (r, m) = crate::win32::poll_message(uc.core_mut(), true, true);
                     (r, m.map(|m| (msg, m)))
                 }
-                Poll::AsyncKeyState { key } => (crate::win32::async_key_state(uc, key), None),
+                Poll::AsyncKeyState { key } => (crate::win32::async_key_state(uc.core(), key), None),
             }
         });
         if let Some((at, m)) = msg {
@@ -562,7 +562,7 @@ mod tests {
         let mut seen = Vec::new();
         for i in 0..200 {
             for (_, lparam) in post.iter().filter(|p| p.0 == i) {
-                crate::input::post(&mut m.uc, 0x200, 0, *lparam);
+                crate::input::post(m.uc.core_mut(), 0x200, 0, *lparam);
             }
             m.uc.get_data_mut().yielded_idle = false;
             let code = m.step(0).unwrap();
@@ -756,7 +756,7 @@ mod tests {
         let mut m = boot(&[NEST], "0x4014c0");
         let done: Rc<RefCell<Option<u32>>> = Rc::default();
         for i in 0..10 {
-            crate::input::post(&mut m.uc, 0x200, 0, i);
+            crate::input::post(m.uc.core_mut(), 0x200, 0, i);
         }
         while done.borrow().is_none() {
             let mut moved = Box::new(m);

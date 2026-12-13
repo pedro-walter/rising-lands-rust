@@ -122,23 +122,23 @@ fn log_unknown(uc: &Uc, name: &str, a: &[u32]) {
 /// Shows the message boxes and records the file reads the Win32 imports queued
 /// ([`rl_host::win32::Notices`]): a message box is logged and shown as a toast (the game goes on
 /// at once, as if OK was pressed), a file opened for reading goes into the lockstep record.
-pub fn flush_notices(uc: &mut Uc) {
-    if uc.get_data().notices.is_empty() {
+pub fn flush_notices(c: &mut Core) {
+    if c.notices.is_empty() {
         return;
     }
-    let n = std::mem::take(&mut uc.get_data_mut().notices);
+    let n = std::mem::take(&mut c.notices);
     for (caption, text) in n.messages {
         eprintln!("[win32] MessageBox: {caption} / {text}");
-        uc.get_data_mut().ui.toast(format!("{caption}: {text}"));
+        c.ui.toast(format!("{caption}: {text}"));
     }
     if let Some(show) = n.sys_cursor {
-        uc.get_data_mut().sys_cursor = show;
+        c.sys_cursor = show;
     }
     if n.quit {
-        uc.get_data_mut().quit = true;
+        c.quit = true;
     }
     for p in n.files_read {
-        crate::lockstep::note_file(uc, &p);
+        crate::lockstep::note_file(c, &p);
     }
 }
 
@@ -226,7 +226,7 @@ fn format_printf(uc: &Uc, fmt: &str, mut argp: u32) -> String {
 pub fn call_import(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Option<u32> {
     let t0 = std::time::Instant::now();
     let r = call_import_inner(uc, idx, addr, a);
-    flush_notices(uc);
+    flush_notices(uc.core_mut());
     if t0.elapsed().as_millis() >= 5 && std::env::var_os("RL_LOG_SLOW").is_some() {
         eprintln!("[slow] {} took {:?} (a0={:#x})", uc.get_data().stubs[idx].name, t0.elapsed(), a[0]);
     }
@@ -387,7 +387,11 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             let (app, key, file) = (rd_cstr(uc, a[0]), rd_cstr(uc, a[1]), rd_cstr(uc, a[3]));
             if std::env::var("RL_LOG_INI").is_ok_and(|p| app.contains(&p)) {
                 let esp = uc.reg_read(unicorn_engine::RegisterX86::ESP).unwrap_or(0) as u32;
-                eprintln!("[ini] {app}.{key} = {:?} (from {:#x})", profile_value(uc, &file, &app, &key), rd32(uc, esp));
+                eprintln!(
+                    "[ini] {app}.{key} = {:?} (from {:#x})",
+                    profile_value(uc.core_mut(), &file, &app, &key),
+                    rd32(uc, esp)
+                );
             }
             uc.get_data_mut().win32().get_private_profile_int(&app, &key, a[2], &file)
         }
@@ -564,7 +568,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
             wr32(uc, a[0] + 4, y);
             r
         }
-        "GetAsyncKeyState" => async_key_state(uc, a[0]),
+        "GetAsyncKeyState" => async_key_state(uc.core(), a[0]),
         "BeginPaint" => uc.get_data_mut().win32().begin_paint(a[0]),
         "EndPaint" => uc.get_data_mut().win32().end_paint(a[0]),
         "PostQuitMessage" => uc.get_data_mut().win32().post_quit_message(a[0]),
@@ -577,7 +581,7 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
         }
         "PeekMessageA" | "GetMessageA" => {
             let blocking = name == "GetMessageA";
-            let (r, msg) = poll_message(uc, blocking, blocking || a[4] & 1 != 0);
+            let (r, msg) = poll_message(uc.core_mut(), blocking, blocking || a[4] & 1 != 0);
             for (i, v) in msg.iter().flatten().enumerate() {
                 wr32(uc, a[0] + i as u32 * 4, *v);
             }
@@ -631,45 +635,44 @@ fn call_import_inner(uc: &mut Uc, idx: usize, addr: u32, a: &[u32; 14]) -> Optio
 }
 
 /// Looks a key up in an INI file on the guest's file system (`rl_host::ini`). Parsed files are cached.
-pub fn profile_value(uc: &mut Uc, file: &str, app: &str, key: &str) -> Option<String> {
-    let st = uc.get_data_mut();
-    st.ini.value(&st.vfs, file, app, key)
+pub fn profile_value(c: &mut Core, file: &str, app: &str, key: &str) -> Option<String> {
+    c.ini.value(&c.vfs, file, app, key)
 }
 
 /// Mission text / info screens (ids 0x11, 0x17): the scroll arrows act only on frames where the
 /// frame counter (0x508f7c) is a multiple of 10 while the click flag (0x5099ae) is set, so a short
 /// click scrolled only some of the time. When the flag first appears, line the counter up so the
 /// next frame scrolls once (holding still repeats every 10 frames).
-fn scroll_click_assist(uc: &mut Uc) {
-    let down = rd_bytes(uc, 0x5099ae, 1)[0] != 0;
-    let armed = uc.get_data().click_aligned;
+fn scroll_click_assist(c: &mut Core) {
+    let down = rd_bytes(c, 0x5099ae, 1)[0] != 0;
+    let armed = c.click_aligned;
     if !down {
-        uc.get_data_mut().click_aligned = false;
+        c.click_aligned = false;
     } else if !armed {
-        uc.get_data_mut().click_aligned = true;
-        if matches!(rd_bytes(uc, 0x4e2f78, 1)[0], 0x11 | 0x17) {
-            let n = rd32(uc, 0x508f7c);
-            wr32(uc, 0x508f7c, n - n % 10 + 9);
+        c.click_aligned = true;
+        if matches!(rd_bytes(c, 0x4e2f78, 1)[0], 0x11 | 0x17) {
+            let n = rd32(c, 0x508f7c);
+            wr32(c, 0x508f7c, n - n % 10 + 9);
         }
     }
 }
 
 /// The game loop polls for messages once per pass; hold it to the frame budget so the
 /// game runs at the intended speed instead of as fast as the host allows.
-fn pace_frame(uc: &mut Uc) {
-    scroll_click_assist(uc);
-    crate::debug::tick(uc);
+fn pace_frame(c: &mut Core) {
+    scroll_click_assist(c);
+    crate::debug::tick(c);
     let now = std::time::Instant::now();
-    let (next, interval) = (uc.get_data().next_frame, uc.get_data().frame_interval.div_f64(uc.get_data().speed));
+    let (next, interval) = (c.next_frame, c.frame_interval.div_f64(c.speed));
     if next > now {
         std::thread::sleep(next - now);
-        uc.get_data_mut().next_frame = next + interval;
+        c.next_frame = next + interval;
     } else {
         // Fell behind (or first call): don't try to catch up with a burst of frames.
         if std::env::var_os("RL_LOG_SLOW").is_some() && now - next > std::time::Duration::from_millis(60) {
             eprintln!("[late] frame {:?} over budget", now - next);
         }
-        uc.get_data_mut().next_frame = now + interval;
+        c.next_frame = now + interval;
     }
 }
 
@@ -690,35 +693,34 @@ fn mci_command(uc: &mut Uc, device: u32, msg: u32, flags: u32, params: u32) -> u
 /// `PeekMessageA` and `GetMessageA` (`blocking`): the import's result and the `MSG` it writes, if
 /// any. An empty poll ends the frame: the lockstep hash, then (not `GetMessageA`) the frame's
 /// pacing. The caller yields to the host whatever comes back.
-pub fn poll_message(uc: &mut Uc, blocking: bool, remove: bool) -> (u32, Option<[u32; 7]>) {
-    let s = uc.get_data_mut();
+pub fn poll_message(c: &mut Core, blocking: bool, remove: bool) -> (u32, Option<[u32; 7]>) {
     let msg = if remove {
-        s.msgs.pop_front().map(|m| [m.hwnd, m.message, m.wparam, m.lparam, 0, 0, 0])
+        c.msgs.pop_front().map(|m| [m.hwnd, m.message, m.wparam, m.lparam, 0, 0, 0])
     } else {
-        s.msgs.front().map(|m| [m.hwnd, m.message, m.wparam, m.lparam, 0, 0, 0])
+        c.msgs.front().map(|m| [m.hwnd, m.message, m.wparam, m.lparam, 0, 0, 0])
     };
     if msg.is_some() {
         return (1, msg);
     }
-    if s.quit {
+    if c.quit {
         // WM_QUIT: `GetMessageA` returns 0 for it.
         return (!blocking as u32, Some([0, 0x12, 0, 0, 0, 0, 0]));
     }
-    s.yielded_idle = true;
-    s.idle_frames += 1;
-    crate::lockstep::end_frame(uc);
+    c.yielded_idle = true;
+    c.idle_frames += 1;
+    crate::lockstep::end_frame(c);
     if blocking {
         // Nothing to wait for in a headless run: idle message.
         (1, Some([0x1000, 0, 0, 0, 0, 0, 0]))
     } else {
-        pace_frame(uc);
+        pace_frame(c);
         (0, None)
     }
 }
 
 /// `GetAsyncKeyState`: the key as the host's input left it.
-pub fn async_key_state(uc: &Uc, key: u32) -> u32 {
-    if uc.get_data().keys.get(key as usize).copied().unwrap_or(false) { 0x8001 } else { 0 }
+pub fn async_key_state(c: &Core, key: u32) -> u32 {
+    if c.keys.get(key as usize).copied().unwrap_or(false) { 0x8001 } else { 0 }
 }
 
 #[cfg(test)]
@@ -762,7 +764,7 @@ mod tests {
         let mut args = [0u32; 14];
         args[..a.len()].copy_from_slice(a);
         let r = call_import_inner(uc, idx, 0x7f00_0200, &args);
-        flush_notices(uc);
+        flush_notices(uc.core_mut());
         r
     }
 
@@ -1110,19 +1112,19 @@ mod tests {
         let uc = &mut e.uc;
         wr_bytes(uc, 0x4e2f78, &[0x11]);
         wr32(uc, 0x508f7c, 123);
-        scroll_click_assist(uc);
+        scroll_click_assist(uc.core_mut());
         assert_eq!(rd32(uc, 0x508f7c), 123, "no click: untouched");
         wr_bytes(uc, 0x5099ae, &[1]);
-        scroll_click_assist(uc);
+        scroll_click_assist(uc.core_mut());
         assert_eq!(rd32(uc, 0x508f7c), 129);
         wr32(uc, 0x508f7c, 140);
-        scroll_click_assist(uc);
+        scroll_click_assist(uc.core_mut());
         assert_eq!(rd32(uc, 0x508f7c), 140, "same click: not realigned");
         wr_bytes(uc, 0x5099ae, &[0]);
-        scroll_click_assist(uc);
+        scroll_click_assist(uc.core_mut());
         wr_bytes(uc, 0x4e2f78, &[0x05]);
         wr_bytes(uc, 0x5099ae, &[1]);
-        scroll_click_assist(uc);
+        scroll_click_assist(uc.core_mut());
         assert_eq!(rd32(uc, 0x508f7c), 140, "only on the mission text screens");
     }
 
@@ -1131,15 +1133,15 @@ mod tests {
         let mut e = env("pace");
         let uc = &mut e.uc;
         uc.get_data_mut().frame_interval = std::time::Duration::from_millis(40);
-        pace_frame(uc); // first call only sets the deadline
+        pace_frame(uc.core_mut()); // first call only sets the deadline
         let t0 = std::time::Instant::now();
-        pace_frame(uc);
+        pace_frame(uc.core_mut());
         assert!(t0.elapsed() >= std::time::Duration::from_millis(25), "{:?}", t0.elapsed());
         // At 4x speed the budget shrinks to a quarter.
         // Checked on the next deadline rather than the wall clock: sleeps on a busy CI runner overshoot.
         uc.get_data_mut().speed = 4.0;
-        pace_frame(uc);
-        pace_frame(uc);
+        pace_frame(uc.core_mut());
+        pace_frame(uc.core_mut());
         let ahead = uc.get_data().next_frame.saturating_duration_since(std::time::Instant::now());
         assert!(ahead <= std::time::Duration::from_millis(10), "{ahead:?}");
     }

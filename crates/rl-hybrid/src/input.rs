@@ -1,7 +1,8 @@
 //! Input for the guest as window messages, and the requests the host side has for the user.
 //! The window is `rl-platform`'s; the `rising-lands` binary turns its input into these messages.
 
-use crate::machine::{Msg, Uc};
+use crate::core::Core;
+use crate::machine::Msg;
 use std::time::Instant;
 
 pub const HWND_MAIN: u32 = 0x1000;
@@ -48,23 +49,23 @@ impl rl_host::dplay::Ui for Ui {
     }
 }
 
-pub fn post(uc: &mut Uc, message: u32, wparam: u32, lparam: u32) {
-    uc.get_data_mut().msgs.push_back(Msg { hwnd: HWND_MAIN, message, wparam, lparam });
+pub fn post(c: &mut Core, message: u32, wparam: u32, lparam: u32) {
+    c.msgs.push_back(Msg { hwnd: HWND_MAIN, message, wparam, lparam });
 }
 
 /// Synthesises input for scripted (headless) runs.
-pub fn inject_mouse(uc: &mut Uc, x: i32, y: i32, button: Option<(bool, bool)>) {
-    inject_mouse_msg(uc, x, y, button, false)
+pub fn inject_mouse(c: &mut Core, x: i32, y: i32, button: Option<(bool, bool)>) {
+    inject_mouse_msg(c, x, y, button, false)
 }
 
 /// `dbl` turns a left press into the double-click message.
-pub fn inject_mouse_msg(uc: &mut Uc, x: i32, y: i32, button: Option<(bool, bool)>, dbl: bool) {
-    uc.get_data_mut().cursor = (x, y);
+pub fn inject_mouse_msg(c: &mut Core, x: i32, y: i32, button: Option<(bool, bool)>, dbl: bool) {
+    c.cursor = (x, y);
     let lp = ((y as u32) << 16) | (x as u32 & 0xffff);
     match button {
-        None => post(uc, WM_MOUSEMOVE, 0, lp),
+        None => post(c, WM_MOUSEMOVE, 0, lp),
         Some((right, down)) => {
-            uc.get_data_mut().keys[if right { 2 } else { 1 }] = down;
+            c.keys[if right { 2 } else { 1 }] = down;
             let m = match (right, down) {
                 (false, true) if dbl => WM_LBUTTONDBLCLK,
                 (false, true) => WM_LBUTTONDOWN,
@@ -72,48 +73,49 @@ pub fn inject_mouse_msg(uc: &mut Uc, x: i32, y: i32, button: Option<(bool, bool)
                 (true, true) => WM_RBUTTONDOWN,
                 (true, false) => WM_RBUTTONUP,
             };
-            post(uc, m, 0, lp);
+            post(c, m, 0, lp);
         }
     }
 }
 
-pub fn inject_key(uc: &mut Uc, vk: u8, down: bool) {
-    uc.get_data_mut().keys[vk as usize] = down;
-    post(uc, if down { WM_KEYDOWN } else { WM_KEYUP }, vk as u32, if down { 1 } else { 0xc000_0001 });
+pub fn inject_key(c: &mut Core, vk: u8, down: bool) {
+    c.keys[vk as usize] = down;
+    post(c, if down { WM_KEYDOWN } else { WM_KEYUP }, vk as u32, if down { 1 } else { 0xc000_0001 });
     if down && matches!(vk, 0x0d | 0x1b | 0x08 | 0x09) {
-        post(uc, WM_CHAR, vk as u32, 1);
+        post(c, WM_CHAR, vk as u32, 1);
     }
 }
 
 /// Tells the guest its window is active (done once the window exists).
-pub fn activate(uc: &mut Uc) {
-    post(uc, WM_ACTIVATEAPP, 1, 0);
-    post(uc, WM_ACTIVATE, 1, 0);
-    post(uc, WM_SETFOCUS, 0, 0);
+pub fn activate(c: &mut Core) {
+    post(c, WM_ACTIVATEAPP, 1, 0);
+    post(c, WM_ACTIVATE, 1, 0);
+    post(c, WM_SETFOCUS, 0, 0);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::machine::testing::bare_uc;
 
-    fn msgs(uc: &mut Uc) -> Vec<(u32, u32, u32)> {
-        uc.get_data_mut().msgs.drain(..).map(|m| (m.message, m.wparam, m.lparam)).collect()
+    fn msgs(c: &mut Core) -> Vec<(u32, u32, u32)> {
+        c.msgs.drain(..).map(|m| (m.message, m.wparam, m.lparam)).collect()
     }
 
     #[test]
     fn injected_input_becomes_window_messages() {
-        let mut uc = bare_uc();
-        inject_mouse(&mut uc, 10, 20, None);
-        assert_eq!(uc.get_data().cursor, (10, 20));
-        inject_mouse(&mut uc, 5, 6, Some((false, true)));
-        inject_mouse(&mut uc, 5, 6, Some((false, false)));
-        inject_mouse(&mut uc, 5, 6, Some((true, true)));
-        inject_mouse(&mut uc, 5, 6, Some((true, false)));
-        inject_mouse_msg(&mut uc, 7, 8, Some((false, true)), true);
+        // No CPU: input is the core's alone.
+        let d = std::env::temp_dir();
+        let mut c = Core::new(&d, &d, &d);
+        inject_mouse(&mut c, 10, 20, None);
+        assert_eq!(c.cursor, (10, 20));
+        inject_mouse(&mut c, 5, 6, Some((false, true)));
+        inject_mouse(&mut c, 5, 6, Some((false, false)));
+        inject_mouse(&mut c, 5, 6, Some((true, true)));
+        inject_mouse(&mut c, 5, 6, Some((true, false)));
+        inject_mouse_msg(&mut c, 7, 8, Some((false, true)), true);
         let lp = |x: u32, y: u32| (y << 16) | x;
         assert_eq!(
-            msgs(&mut uc),
+            msgs(&mut c),
             [
                 (WM_MOUSEMOVE, 0, lp(10, 20)),
                 (WM_LBUTTONDOWN, 0, lp(5, 6)),
@@ -123,16 +125,16 @@ mod tests {
                 (WM_LBUTTONDBLCLK, 0, lp(7, 8))
             ]
         );
-        assert!(uc.get_data().keys[1] && !uc.get_data().keys[2]);
-        inject_key(&mut uc, 0x41, true);
-        inject_key(&mut uc, 0x41, false);
-        inject_key(&mut uc, 0x0d, true);
+        assert!(c.keys[1] && !c.keys[2]);
+        inject_key(&mut c, 0x41, true);
+        inject_key(&mut c, 0x41, false);
+        inject_key(&mut c, 0x0d, true);
         assert_eq!(
-            msgs(&mut uc),
+            msgs(&mut c),
             [(WM_KEYDOWN, 0x41, 1), (WM_KEYUP, 0x41, 0xc000_0001), (WM_KEYDOWN, 0x0d, 1), (WM_CHAR, 0x0d, 1)]
         );
-        activate(&mut uc);
-        assert_eq!(msgs(&mut uc), [(WM_ACTIVATEAPP, 1, 0), (WM_ACTIVATE, 1, 0), (WM_SETFOCUS, 0, 0)]);
+        activate(&mut c);
+        assert_eq!(msgs(&mut c), [(WM_ACTIVATEAPP, 1, 0), (WM_ACTIVATE, 1, 0), (WM_SETFOCUS, 0, 0)]);
     }
 
     #[test]

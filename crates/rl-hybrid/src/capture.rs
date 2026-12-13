@@ -156,8 +156,6 @@ pub struct Capture {
     /// Recordings started so far.
     seq: u32,
     epochs: Epochs,
-    /// What the running import wrote so far (`None`: not collecting).
-    host_writes: Option<Vec<(u32, Vec<u8>)>>,
 }
 
 impl Capture {
@@ -186,24 +184,6 @@ impl Capture {
                 sent: sent.to_vec(),
             });
         }
-    }
-
-    /// Starts collecting what an import writes ([`Capture::host_write`]); `on_stub` calls it
-    /// before the import while recording, [`Capture::host_writes`] ends it.
-    pub fn collect_host_writes(&mut self) {
-        self.host_writes = Some(Vec::new());
-    }
-
-    /// An import's write to guest memory (from the machine's write helpers).
-    pub fn host_write(&mut self, addr: u32, bytes: &[u8]) {
-        if let Some(w) = self.host_writes.as_mut() {
-            w.push((addr, bytes.to_vec()));
-        }
-    }
-
-    /// The writes collected since [`Capture::collect_host_writes`]; stops collecting.
-    pub fn host_writes(&mut self) -> Vec<(u32, Vec<u8>)> {
-        self.host_writes.take().unwrap_or_default()
     }
 
     fn keep(&mut self, fx: Fixture) {
@@ -282,7 +262,6 @@ pub fn install(uc: &mut Uc<'_>, cfg: Config) -> Result<Vec<u32>, String> {
         resumed: None,
         seq: 0,
         epochs: Epochs::new(),
-        host_writes: None,
     }));
     Ok(skipped)
 }
@@ -698,15 +677,15 @@ mod tests {
     #[test]
     fn import_writes_are_collected_only_while_asked() {
         let mut m = captured(64);
-        let c = m.uc.get_data_mut().capture.as_mut().unwrap();
-        c.host_write(0x10, &[1]);
-        assert!(c.host_writes().is_empty());
+        let c = &mut m.uc.get_data_mut().core;
+        c.note_host_write(0x10, &[1]);
+        assert!(c.take_host_writes().is_empty());
         c.collect_host_writes();
-        c.host_write(0x10, &[1, 2]);
+        c.note_host_write(0x10, &[1, 2]);
         crate::machine::wr32(&mut m.uc, VAR, 7);
-        let c = m.uc.get_data_mut().capture.as_mut().unwrap();
-        assert_eq!(c.host_writes(), [(0x10, vec![1, 2]), (VAR, 7u32.to_le_bytes().to_vec())]);
-        assert!(c.host_writes().is_empty());
+        let c = &mut m.uc.get_data_mut().core;
+        assert_eq!(c.take_host_writes(), [(0x10, vec![1, 2]), (VAR, 7u32.to_le_bytes().to_vec())]);
+        assert!(c.take_host_writes().is_empty());
     }
 
     /// A function that polls an empty message queue (a game-loop pass ends inside it) is not

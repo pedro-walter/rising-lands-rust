@@ -27,7 +27,7 @@
 //! is over and the next one has not begun, on every peer alike. A peer that waits blocks there (a
 //! pause, short on a LAN). Nothing here runs outside a session: replays and scenarios are offline.
 
-use crate::machine::{Uc, rd_bytes, rd_cstr, rd32, wr32};
+use crate::machine::{Core, rd_bytes, rd_cstr, rd32, wr32};
 use crate::mp::{STEP_COUNTER, cut, hash_ranges, shared_ranges};
 use rl_game::layout::players::CONTROLLER_HUMAN;
 use rl_game::layout::players::{CONTROLLER_AI, CONTROLLER_NONE, PLAYERS_PTR};
@@ -116,8 +116,8 @@ struct HeapMark {
     quarantine: usize,
 }
 
-fn heap_mark(uc: &Uc) -> HeapMark {
-    let h = &uc.get_data().heap;
+fn heap_mark(core: &Core) -> HeapMark {
+    let h = &core.heap;
     HeapMark { next: h.next, blocks: h.sizes.len(), free: h.free_blocks.len(), quarantine: h.quarantine.len() }
 }
 
@@ -198,32 +198,31 @@ fn u64_at(d: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_le_bytes(d.get(at..at + 8)?.try_into().ok()?))
 }
 
-fn in_session(uc: &Uc) -> bool {
-    !uc.get_data().com.dplay.net.players().is_empty()
+fn in_session(core: &Core) -> bool {
+    !core.com.dplay.net.players().is_empty()
 }
 
-fn hosting(uc: &Uc) -> bool {
-    uc.get_data().com.dplay.net.hosting()
+fn hosting(core: &Core) -> bool {
+    core.com.dplay.net.hosting()
 }
 
-fn send(uc: &Uc, data: &[u8]) {
-    uc.get_data().com.dplay.net.send_sync(data);
+fn send(core: &Core, data: &[u8]) {
+    core.com.dplay.net.send_sync(data);
 }
 
-fn ns<'a>(uc: &'a mut Uc) -> &'a mut Netsync {
-    &mut uc.get_data_mut().netsync
+fn ns(core: &mut Core) -> &mut Netsync {
+    &mut core.netsync
 }
 
 /// The hash of the map file the lobby message names, as this copy would read it (0: none). The
 /// path is made as `load_map_file` makes it: a name with the extension at `0x494b3e` is in the game
 /// directory (`0x509494`), any other on the CD (`0x509594`), under the folder at `0x494b43`.
-fn map_hash(uc: &Uc) -> (String, u64) {
-    let name = rd_cstr(uc, LOBBY_MESSAGE);
-    let ext = rd_cstr(uc, 0x494b3e);
+fn map_hash(core: &Core) -> (String, u64) {
+    let name = rd_cstr(core, LOBBY_MESSAGE);
+    let ext = rd_cstr(core, 0x494b3e);
     let own = name.len() >= 4 && name.as_bytes()[name.len() - 4..].eq_ignore_ascii_case(ext.as_bytes());
-    let path = format!("{}{}{name}", rd_cstr(uc, if own { 0x509494 } else { 0x509594 }), rd_cstr(uc, 0x494b43));
-    let h = uc
-        .get_data()
+    let path = format!("{}{}{name}", rd_cstr(core, if own { 0x509494 } else { 0x509594 }), rd_cstr(core, 0x494b43));
+    let h = core
         .vfs
         .resolve(&path)
         .and_then(|p| std::fs::read(p).ok())
@@ -232,46 +231,46 @@ fn map_hash(uc: &Uc) -> (String, u64) {
 }
 
 /// Every frame's end, before the lockstep's ([`crate::lockstep::end_frame`]).
-pub fn end_frame(uc: &mut Uc) {
-    if !ns(uc).enabled {
+pub fn end_frame(core: &mut Core) {
+    if !ns(core).enabled {
         return;
     }
-    if !in_session(uc) {
-        let n = ns(uc);
+    if !in_session(core) {
+        let n = ns(core);
         if n.last_counter.is_some() || n.desyncs != 0 || n.resyncs != 0 || n.start.is_some() || n.ai_clans != 0 {
             let (config, image, ai_option) = (n.config, std::mem::take(&mut n.image), n.ai_option);
             *n = Netsync { enabled: true, config, image, ai_option, ..Netsync::default() };
         }
-        ns(uc).prev_screen = rd_bytes(uc, SCREEN, 1)[0];
+        ns(core).prev_screen = rd_bytes(core, SCREEN, 1)[0];
         return;
     }
-    take_inbox(uc);
-    let host = hosting(uc);
-    let screen = rd_bytes(uc, SCREEN, 1)[0];
-    let network = rd_bytes(uc, NETWORK, 1)[0] != 0;
-    let prev = std::mem::replace(&mut ns(uc).prev_screen, screen);
+    take_inbox(core);
+    let host = hosting(core);
+    let screen = rd_bytes(core, SCREEN, 1)[0];
+    let network = rd_bytes(core, NETWORK, 1)[0] != 0;
+    let prev = std::mem::replace(&mut ns(core).prev_screen, screen);
     if network && matches!(prev, 6 | 7) && screen == 0 {
-        game_start(uc, host);
+        game_start(core, host);
     }
-    let counter = rd32(uc, STEP_COUNTER);
-    let last = ns(uc).last_counter.replace(counter);
+    let counter = rd32(core, STEP_COUNTER);
+    let last = ns(core).last_counter.replace(counter);
     if !network || last.is_none_or(|l| l == counter) {
         return;
     }
     // A game step has ended.
-    let n = ns(uc);
+    let n = ns(core);
     if n.resync_at.is_some_and(|r| r <= counter) {
         let at = n.resync_at.take().unwrap();
         if at < counter {
             eprintln!("[mp] resync at step {at} missed (now {counter})");
         } else {
-            resync(uc, host, counter);
+            resync(core, host, counter);
         }
     } else if n.config.every != 0 && counter.is_multiple_of(n.config.every) {
-        let all = crate::lockstep::game_ranges(uc, &uc.get_data().netsync.image, true);
-        let h = hash_ranges(uc, &shared_ranges(uc, &all));
+        let all = crate::lockstep::game_ranges(core, &core.netsync.image, true);
+        let h = hash_ranges(core, &shared_ranges(core, &all));
         if host {
-            let n = ns(uc);
+            let n = ns(core);
             n.own.insert(counter, h);
             while n.own.len() > 64 {
                 n.own.pop_first();
@@ -280,20 +279,20 @@ pub fn end_frame(uc: &mut Uc) {
             let mut f = vec![CHECK];
             f.extend_from_slice(&counter.to_le_bytes());
             f.extend_from_slice(&h.to_le_bytes());
-            send(uc, &f);
+            send(core, &f);
         }
     }
     if host {
-        compare(uc, counter);
+        compare(core, counter);
     }
 }
 
 /// Moves the sync channel's frames into the state (what arrived for the game goes to its queue).
-fn take_inbox(uc: &mut Uc) {
-    uc.get_data_mut().com.dplay.pump();
-    let frames: Vec<(u32, Vec<u8>)> = uc.get_data_mut().com.dplay.sync.drain(..).collect();
+fn take_inbox(core: &mut Core) {
+    core.com.dplay.pump();
+    let frames: Vec<(u32, Vec<u8>)> = core.com.dplay.sync.drain(..).collect();
     for (from, f) in frames {
-        let n = ns(uc);
+        let n = ns(core);
         match f.first() {
             Some(&CHECK) => {
                 if let (Some(step), Some(h)) = (u32_at(&f, 1), u64_at(&f, 5))
@@ -330,18 +329,18 @@ fn take_inbox(uc: &mut Uc) {
 }
 
 /// Waits (pumping the network) until `done` holds, the session ends or [`WAIT`] passes.
-fn wait_for(uc: &mut Uc, what: &str, done: impl Fn(&Netsync) -> bool) -> bool {
+fn wait_for(core: &mut Core, what: &str, done: impl Fn(&Netsync) -> bool) -> bool {
     let t0 = Instant::now();
     loop {
-        take_inbox(uc);
-        if done(&uc.get_data().netsync) {
+        take_inbox(core);
+        if done(&core.netsync) {
             let ms = t0.elapsed().as_millis();
             if ms >= 100 {
                 eprintln!("[mp] waited {ms} ms for {what}");
             }
             return true;
         }
-        if !in_session(uc) || t0.elapsed() > WAIT {
+        if !in_session(core) || t0.elapsed() > WAIT {
             eprintln!("[mp] no {what} from the host");
             return false;
         }
@@ -350,112 +349,112 @@ fn wait_for(uc: &mut Uc, what: &str, done: impl Fn(&Netsync) -> bool) -> bool {
 }
 
 /// The lobby has given way to the game: the host sends its seeds and map hash, a peer takes them.
-fn game_start(uc: &mut Uc, host: bool) {
-    let (path, map) = map_hash(uc);
-    let (game_seed, ai_seed) = (rd32(uc, GAME_SEED), rd32(uc, AI_SEED));
+fn game_start(core: &mut Core, host: bool) {
+    let (path, map) = map_hash(core);
+    let (game_seed, ai_seed) = (rd32(core, GAME_SEED), rd32(core, AI_SEED));
     if host {
-        let n = ns(uc);
-        let ai = if n.config.ai || n.ai_option { empty_clans(uc) } else { 0 };
+        let n = ns(core);
+        let ai = if n.config.ai || n.ai_option { empty_clans(core) } else { 0 };
         let mut f = vec![START];
         f.extend_from_slice(&game_seed.to_le_bytes());
         f.extend_from_slice(&ai_seed.to_le_bytes());
         f.extend_from_slice(&map.to_le_bytes());
         f.push(ai);
-        send(uc, &f);
+        send(core, &f);
         eprintln!(
             "[mp] game start (host): seeds {game_seed:#x} {ai_seed:#x}, map {path} {map:016x}, computer clans {ai:#x}"
         );
-        set_computer_clans(uc, ai);
+        set_computer_clans(core, ai);
         return;
     }
-    if !wait_for(uc, "game start", |n| n.start.is_some()) {
+    if !wait_for(core, "game start", |n| n.start.is_some()) {
         return;
     }
-    let s = ns(uc).start.take().unwrap();
+    let s = ns(core).start.take().unwrap();
     eprintln!(
         "[mp] game start: the host's seeds {:#x} {:#x} (ours {game_seed:#x} {ai_seed:#x}), map {path} {}",
         s.game_seed,
         s.ai_seed,
         if s.map == map { "the same".to_string() } else { format!("DIFFERS (host {:016x}, ours {map:016x})", s.map) }
     );
-    if ns(uc).config.seeds {
-        wr32(uc, GAME_SEED, s.game_seed);
-        wr32(uc, AI_SEED, s.ai_seed);
+    if ns(core).config.seeds {
+        wr32(core, GAME_SEED, s.game_seed);
+        wr32(core, AI_SEED, s.ai_seed);
     }
     if s.ai != 0 {
         eprintln!("[mp] computer clans {:#x}, run by the host", s.ai);
     }
-    set_computer_clans(uc, s.ai);
+    set_computer_clans(core, s.ai);
 }
 
 /// The address of clan `clan`'s controller byte (`Player::controller`).
-fn controller_at(uc: &Uc, clan: u8) -> u32 {
-    rd32(uc, PLAYERS_PTR.addr) + clan as u32 * 0x14 + 1
+fn controller_at(core: &Core, clan: u8) -> u32 {
+    rd32(core, PLAYERS_PTR.addr) + clan as u32 * 0x14 + 1
 }
 
 /// The clans 0 to 3 that nobody plays (no controller): a mask.
-fn empty_clans(uc: &Uc) -> u8 {
-    (0..4u8).filter(|&c| rd_bytes(uc, controller_at(uc, c), 1)[0] == CONTROLLER_NONE).fold(0, |m, c| m | 1 << c)
+fn empty_clans(core: &Core) -> u8 {
+    (0..4u8).filter(|&c| rd_bytes(core, controller_at(core, c), 1)[0] == CONTROLLER_NONE).fold(0, |m, c| m | 1 << c)
 }
 
 /// Fix C20 at the game's start, on every peer alike (the mission loads next): the clans in `mask`
 /// become the computer's, and only the host will run them.
-fn set_computer_clans(uc: &mut Uc, mask: u8) {
-    ns(uc).ai_clans = mask;
+fn set_computer_clans(core: &mut Core, mask: u8) {
+    ns(core).ai_clans = mask;
     if mask == 0 {
         return;
     }
     for c in (0..4u8).filter(|c| mask & 1 << c != 0) {
-        let at = controller_at(uc, c);
-        crate::machine::wr_bytes(uc, at, &[CONTROLLER_AI]);
+        let at = controller_at(core, c);
+        crate::machine::wr_bytes(core, at, &[CONTROLLER_AI]);
     }
     let n = mask.count_ones();
-    uc.get_data_mut().ui.toast(format!("CLAS DO COMPUTADOR: {n} (CALCULADOS PELO ANFITRIAO)"));
+    core.ui.toast(format!("CLAS DO COMPUTADOR: {n} (CALCULADOS PELO ANFITRIAO)"));
 }
 
 /// Whether computer clan `clan`'s tick is the host's to run and send (fix C20).
 /// Fix C17: whether this is a network game the sync is watching (it is on, a session is open and
 /// the game's network flag is set).
-pub fn network_game(uc: &Uc) -> bool {
-    uc.get_data().netsync.enabled && in_session(uc) && rd_bytes(uc, NETWORK, 1)[0] != 0
+pub fn network_game(core: &Core) -> bool {
+    core.netsync.enabled && in_session(core) && rd_bytes(core, NETWORK, 1)[0] != 0
 }
 
-fn host_runs(uc: &Uc, clan: u8) -> bool {
-    let n = &uc.get_data().netsync;
-    n.enabled && clan < 4 && n.ai_clans & 1 << clan != 0 && in_session(uc) && rd_bytes(uc, NETWORK, 1)[0] != 0
+fn host_runs(core: &Core, clan: u8) -> bool {
+    let n = &core.netsync;
+    n.enabled && clan < 4 && n.ai_clans & 1 << clan != 0 && in_session(core) && rd_bytes(core, NETWORK, 1)[0] != 0
 }
 
 /// The shared memory now: its ranges, and their bytes one after the other.
-fn shared_now(uc: &Uc) -> (Vec<(u32, u32)>, Vec<u8>) {
-    memory_now(uc, true)
+fn shared_now(core: &Core) -> (Vec<(u32, u32)>, Vec<u8>) {
+    memory_now(core, true)
 }
 
 /// The game's memory now (less the local ranges with `shared`), sorted: its ranges, and their bytes
 /// one after the other.
-fn memory_now(uc: &Uc, shared: bool) -> (Vec<(u32, u32)>, Vec<u8>) {
-    let mut all = crate::lockstep::game_ranges(uc, &uc.get_data().netsync.image, true);
+fn memory_now(core: &Core, shared: bool) -> (Vec<(u32, u32)>, Vec<u8>) {
+    let mut all = crate::lockstep::game_ranges(core, &core.netsync.image, true);
     all.sort_unstable();
-    let ranges = if shared { shared_ranges(uc, &all) } else { all };
+    let ranges = if shared { shared_ranges(core, &all) } else { all };
     let mut bytes = Vec::with_capacity(ranges.iter().map(|(lo, hi)| (hi - lo) as usize).sum());
     for &(lo, hi) in &ranges {
         let at = bytes.len();
         bytes.resize(at + (hi - lo) as usize, 0);
-        let _ = uc.mem_read(lo as u64, &mut bytes[at..]);
+        let _ = core.read(lo, &mut bytes[at..]);
     }
     (ranges, bytes)
 }
 
 /// [`rl_game::port::Backend::ai_tick_begin`]: the host takes a copy of the shared memory and runs
 /// the tick; a peer waits for the host's delta of this step and clan and writes it.
-pub fn ai_tick_begin(uc: &mut Uc, clan: u8) -> AiTick {
-    if !host_runs(uc, clan) {
+pub fn ai_tick_begin(core: &mut Core, clan: u8) -> AiTick {
+    if !host_runs(core, clan) {
         return AiTick::Run;
     }
     let t0 = Instant::now();
-    if hosting(uc) {
-        let full = std::env::var("RL_MP_AI_CHECK").is_ok_and(|v| v == "1").then(|| memory_now(uc, false));
-        let heap = heap_mark(uc);
-        let n = ns(uc);
+    if hosting(core) {
+        let full = std::env::var("RL_MP_AI_CHECK").is_ok_and(|v| v == "1").then(|| memory_now(core, false));
+        let heap = heap_mark(core);
+        let n = ns(core);
         n.ai_snapshot = Some(AiSnapshot { clan, heap, full });
         n.ai_writes = Some(Vec::with_capacity(4096));
         n.ai_notices_out.clear();
@@ -463,14 +462,14 @@ pub fn ai_tick_begin(uc: &mut Uc, clan: u8) -> AiTick {
         n.ai_stats.micros += t0.elapsed().as_micros() as u64;
         return AiTick::Record;
     }
-    let step = rd32(uc, STEP_COUNTER);
+    let step = rd32(core, STEP_COUNTER);
     let found = |n: &Netsync| n.ai_deltas.iter().any(|d| d.0 == step && d.1 == clan);
-    if !wait_for(uc, "computer clan's tick", found) {
+    if !wait_for(core, "computer clan's tick", found) {
         // The host is gone: running it here keeps the game going (the peers may drift).
-        ns(uc).ai_stats.ran_here += 1;
+        ns(core).ai_stats.ran_here += 1;
         return AiTick::Run;
     }
-    let n = ns(uc);
+    let n = ns(core);
     let i = n.ai_deltas.iter().position(|d| d.0 == step && d.1 == clan).unwrap();
     let (_, _, f) = n.ai_deltas.remove(i);
     // Older ones are of steps gone by (a resync, a late start): not written.
@@ -487,13 +486,13 @@ pub fn ai_tick_begin(uc: &mut Uc, clan: u8) -> AiTick {
                     if n.slots { ", slots" } else { "" }
                 );
             }
-            ns(uc).ai_notices_in = notices;
+            ns(core).ai_notices_in = notices;
             let mut bytes = 0u64;
             for (lo, data) in &spans {
-                crate::machine::wr_bytes(uc, *lo, data);
+                crate::machine::wr_bytes(core, *lo, data);
                 bytes += data.len() as u64;
             }
-            let s = &mut ns(uc).ai_stats;
+            let s = &mut ns(core).ai_stats;
             s.ticks += 1;
             s.bytes += bytes;
             s.spans += spans.len() as u64;
@@ -512,34 +511,34 @@ pub fn ai_tick_begin(uc: &mut Uc, clan: u8) -> AiTick {
 
 /// [`rl_game::port::Backend::ai_tick_end`]: the host sends what the tick changed in the shared
 /// memory.
-pub fn ai_tick_end(uc: &mut Uc, clan: u8) {
+pub fn ai_tick_end(core: &mut Core, clan: u8) {
     let t0 = Instant::now();
-    let writes = ns(uc).ai_writes.take().unwrap_or_default();
-    let Some(before) = ns(uc).ai_snapshot.take().filter(|s| s.clan == clan) else { return };
-    let guest = std::mem::take(&mut ns(uc).ai_guest);
-    let heap_now = heap_mark(uc);
+    let writes = ns(core).ai_writes.take().unwrap_or_default();
+    let Some(before) = ns(core).ai_snapshot.take().filter(|s| s.clan == clan) else { return };
+    let guest = std::mem::take(&mut ns(core).ai_guest);
+    let heap_now = heap_mark(core);
     let heap_changed = heap_now != before.heap;
-    let step = rd32(uc, STEP_COUNTER);
+    let step = rd32(core, STEP_COUNTER);
     // What the tick wrote, in the shared memory as it is now.
     // The game's ranges and the local ones, as of this step and heap (computing them is most of
     // the cost; the clans of one step share them).
     let key = (step, heap_now);
-    if ns(uc).ai_ranges.as_ref().is_none_or(|r| r.0 != key) {
-        let mut all = crate::lockstep::game_ranges(uc, &uc.get_data().netsync.image, true);
-        let local = crate::mp::local_ranges(uc, &all);
+    if ns(core).ai_ranges.as_ref().is_none_or(|r| r.0 != key) {
+        let mut all = crate::lockstep::game_ranges(core, &core.netsync.image, true);
+        let local = crate::mp::local_ranges(core, &all);
         all.sort_unstable();
-        ns(uc).ai_ranges = Some((key, all, local));
+        ns(core).ai_ranges = Some((key, all, local));
     }
-    let (_, all, local) = ns(uc).ai_ranges.as_ref().unwrap();
+    let (_, all, local) = ns(core).ai_ranges.as_ref().unwrap();
     let spans: Vec<(u32, Vec<u8>)> = cut(&intersect(&merge_writes(writes), all), local)
         .into_iter()
-        .map(|(lo, hi)| (lo, rd_bytes(uc, lo, (hi - lo) as usize)))
+        .map(|(lo, hi)| (lo, rd_bytes(core, lo, (hi - lo) as usize)))
         .collect();
     if let Some((old, was)) = &before.full {
-        let (ranges, now) = shared_now(uc);
+        let (ranges, now) = shared_now(core);
         let missed = cut(&changed(old, was, &ranges, &now), &spans_ranges(&spans));
         if !missed.is_empty() {
-            ns(uc).ai_stats.missed += 1;
+            ns(core).ai_stats.missed += 1;
             eprintln!(
                 "[mp] step {step}: clan {clan}'s write log missed {} spans, first {:x?}",
                 missed.len(),
@@ -551,7 +550,7 @@ pub fn ai_tick_end(uc: &mut Uc, clan: u8) {
         let list: Vec<String> = spans.iter().take(8).map(|(lo, d)| format!("{lo:#x}+{}", d.len())).collect();
         eprintln!("[mp] step {step} clan {clan}: {} spans {}", spans.len(), list.join(" "));
     }
-    let notices = std::mem::take(&mut ns(uc).ai_notices_out);
+    let notices = std::mem::take(&mut ns(core).ai_notices_out);
     for n in &notices {
         eprintln!(
             "[mp] step {step}: computer clan {clan} tells clan {} on its peer: message {:#x} {:#x}",
@@ -559,8 +558,8 @@ pub fn ai_tick_end(uc: &mut Uc, clan: u8) {
         );
     }
     let f = ai_delta_frame(step, clan, &notices, &spans);
-    send(uc, &f);
-    let s = &mut ns(uc).ai_stats;
+    send(core, &f);
+    let s = &mut ns(core).ai_stats;
     s.ticks += 1;
     s.bytes += spans.iter().map(|(_, d)| d.len() as u64).sum::<u64>();
     s.spans += spans.len() as u64;
@@ -600,8 +599,8 @@ fn log_ai_stats(who: &str, s: &AiStats) {
 
 /// Guest code is about to run: noted while the host records a computer clan's tick (its writes
 /// do not pass the backend's `wr_bytes`).
-pub fn guest_ran(uc: &mut Uc) {
-    let n = ns(uc);
+pub fn guest_ran(core: &mut Core) {
+    let n = ns(core);
     if n.ai_writes.is_some() {
         n.ai_guest = true;
     }
@@ -609,11 +608,11 @@ pub fn guest_ran(uc: &mut Uc) {
 
 /// [`rl_game::port::Backend::ai_notice_for`]: during a computer clan's tick on the host, `clan` is
 /// a human played on another peer.
-pub fn ai_notice_for(uc: &mut Uc, clan: u8) -> bool {
-    ns(uc).ai_writes.is_some()
+pub fn ai_notice_for(core: &mut Core, clan: u8) -> bool {
+    ns(core).ai_writes.is_some()
         && clan < 4
-        && clan != rd_bytes(uc, LIST_OWNER.addr, 1)[0]
-        && rd_bytes(uc, controller_at(uc, clan), 1)[0] == CONTROLLER_HUMAN
+        && clan != rd_bytes(core, LIST_OWNER.addr, 1)[0]
+        && rd_bytes(core, controller_at(core, clan), 1)[0] == CONTROLLER_HUMAN
 }
 
 /// Write log entries (address, length) as sorted, merged ranges `[lo, hi)`.
@@ -725,8 +724,8 @@ fn parse_ai_delta(f: &[u8]) -> Option<AiDelta> {
 }
 
 /// The host: the peers' hashes against its own; a mismatch asks for a resync.
-fn compare(uc: &mut Uc, counter: u32) {
-    let n = ns(uc);
+fn compare(core: &mut Core, counter: u32) {
+    let n = ns(core);
     let (mut bad, mut keep) = (Vec::new(), Vec::new());
     for (from, step, h) in std::mem::take(&mut n.theirs) {
         match n.own.get(&step) {
@@ -747,21 +746,21 @@ fn compare(uc: &mut Uc, counter: u32) {
             eprintln!("[mp] resync at step {at}");
             let mut f = vec![RESYNC_AT];
             f.extend_from_slice(&at.to_le_bytes());
-            send(uc, &f);
+            send(core, &f);
             return;
         }
     }
 }
 
 /// The end of the step named for a resync: the host sends its shared memory, a peer loads it.
-fn resync(uc: &mut Uc, host: bool, step: u32) {
+fn resync(core: &mut Core, host: bool, step: u32) {
     let t0 = Instant::now();
-    let all = crate::lockstep::game_ranges(uc, &uc.get_data().netsync.image, true);
-    let ranges = shared_ranges(uc, &all);
+    let all = crate::lockstep::game_ranges(core, &core.netsync.image, true);
+    let ranges = shared_ranges(core, &all);
     if host {
         let mut raw = Vec::new();
         for &(lo, hi) in &ranges {
-            raw.extend_from_slice(&rd_bytes(uc, lo, (hi - lo) as usize));
+            raw.extend_from_slice(&rd_bytes(core, lo, (hi - lo) as usize));
         }
         let packed = miniz_oxide::deflate::compress_to_vec(&raw, 1);
         let mut f = vec![SNAPSHOT];
@@ -773,8 +772,8 @@ fn resync(uc: &mut Uc, host: bool, step: u32) {
         }
         f.extend_from_slice(&(raw.len() as u32).to_le_bytes());
         f.extend_from_slice(&packed);
-        send(uc, &f);
-        let n = ns(uc);
+        send(core, &f);
+        let n = ns(core);
         n.resyncs += 1;
         n.last_resync = step;
         n.own.retain(|s, _| *s > step);
@@ -788,17 +787,17 @@ fn resync(uc: &mut Uc, host: bool, step: u32) {
         );
         return;
     }
-    if !wait_for(uc, "snapshot", |n| n.snapshot.as_ref().is_some_and(|s| s.0 >= step)) {
+    if !wait_for(core, "snapshot", |n| n.snapshot.as_ref().is_some_and(|s| s.0 >= step)) {
         return;
     }
-    let (at, f) = ns(uc).snapshot.take().unwrap();
+    let (at, f) = ns(core).snapshot.take().unwrap();
     if at != step {
         eprintln!("[mp] the host's snapshot is of step {at}, not {step}: not loaded");
         return;
     }
-    match load(uc, &f, &ranges) {
+    match load(core, &f, &ranges) {
         Ok((bytes, spans)) => {
-            let n = ns(uc);
+            let n = ns(core);
             n.resyncs += 1;
             n.last_resync = step;
             eprintln!(
@@ -816,7 +815,7 @@ fn resync(uc: &mut Uc, host: bool, step: u32) {
 
 /// Writes a snapshot frame over our memory if it covers our `ranges`: the bytes that differed and
 /// their spans (ends `[lo, hi)`, merged when less than 16 bytes apart).
-fn load(uc: &mut Uc, f: &[u8], ranges: &[(u32, u32)]) -> Result<(usize, Vec<(u32, u32)>), String> {
+fn load(core: &mut Core, f: &[u8], ranges: &[(u32, u32)]) -> Result<(usize, Vec<(u32, u32)>), String> {
     let (theirs, raw) = parse_snapshot(f).ok_or("a bad snapshot frame")?;
     if theirs != ranges {
         return Err(format!(
@@ -831,7 +830,7 @@ fn load(uc: &mut Uc, f: &[u8], ranges: &[(u32, u32)]) -> Result<(usize, Vec<(u32
         let n = (hi - lo) as usize;
         let want = &raw[at..at + n];
         at += n;
-        let have = rd_bytes(uc, lo, n);
+        let have = rd_bytes(core, lo, n);
         if have == want {
             continue;
         }
@@ -846,7 +845,7 @@ fn load(uc: &mut Uc, f: &[u8], ranges: &[(u32, u32)]) -> Result<(usize, Vec<(u32
                 _ => spans.push((x, x + 1)),
             }
         }
-        crate::machine::wr_bytes(uc, lo, want);
+        crate::machine::wr_bytes(core, lo, want);
     }
     Ok((bytes, spans))
 }
@@ -907,6 +906,7 @@ mod tests {
     use super::*;
     use crate::machine::testing::bare_uc;
     use crate::machine::wr_bytes;
+    use crate::machine::{AsCore, Uc};
     use rl_host::dplay::{Event, Network, Objects, SessionInfo};
     use std::cell::RefCell;
     use std::collections::VecDeque;
@@ -954,7 +954,7 @@ mod tests {
     }
 
     fn shared(uc: &Uc) -> u64 {
-        hash_ranges(uc, &shared_ranges(uc, &uc.get_data().netsync.image))
+        hash_ranges(uc.core(), &shared_ranges(uc.core(), &uc.get_data().netsync.image))
     }
 
     fn step(host: &mut Uc<'static>, peer: &mut Uc<'static>, counter: u32) {
@@ -962,8 +962,8 @@ mod tests {
             wr32(uc, STEP_COUNTER, counter);
         }
         // The host ends a step first: a peer that waits for it would wait alone here.
-        end_frame(host);
-        end_frame(peer);
+        end_frame(host.core_mut());
+        end_frame(peer.core_mut());
     }
 
     /// Two copies in memory: the peer takes the host's seeds at the start; a byte poked on the peer is
@@ -972,14 +972,14 @@ mod tests {
     fn seeds_are_shared_and_a_drift_is_found_and_repaired() {
         let (a, b): (Queue, Queue) = Default::default();
         let (mut host, mut peer) = (copy(true, &a, &b), copy(false, &b, &a));
-        end_frame(&mut host);
-        end_frame(&mut peer);
+        end_frame(host.core_mut());
+        end_frame(peer.core_mut());
         wr32(&mut host, GAME_SEED, 0x1234);
         wr32(&mut host, AI_SEED, 0x55);
         wr32(&mut peer, GAME_SEED, 0x999);
         for uc in [&mut host, &mut peer] {
             wr_bytes(uc, SCREEN, &[0]);
-            end_frame(uc);
+            end_frame(uc.core_mut());
         }
         assert_eq!((rd32(&peer, GAME_SEED), rd32(&peer, AI_SEED)), (0x1234, 0x55));
         step(&mut host, &mut peer, 11);
@@ -1013,9 +1013,9 @@ mod tests {
         let mut uc = copy(false, &a, &b);
         uc.get_data_mut().netsync.enabled = false;
         wr_bytes(&mut uc, SCREEN, &[0]);
-        end_frame(&mut uc);
+        end_frame(uc.core_mut().core_mut());
         wr32(&mut uc, STEP_COUNTER, 11);
-        end_frame(&mut uc);
+        end_frame(uc.core_mut().core_mut());
         assert!(b.borrow().is_empty(), "nothing sent");
         assert_eq!(uc.get_data().netsync.last_counter, None);
     }
@@ -1041,19 +1041,19 @@ mod tests {
             wr32(uc, PLAYERS_PTR.addr, 0x497800);
             wr_bytes(uc, 0x497801, &[1]);
             wr_bytes(uc, 0x497801 + 0x14, &[1]);
-            end_frame(uc);
+            end_frame(uc.core_mut());
         }
         host.get_data_mut().netsync.config.ai = true;
         for uc in [&mut host, &mut peer] {
             wr_bytes(uc, SCREEN, &[0]);
-            end_frame(uc);
+            end_frame(uc.core_mut());
         }
         for uc in [&host, &peer] {
             assert_eq!(controllers(uc), [1, 1, 2, 2]);
             assert_eq!(uc.get_data().netsync.ai_clans, 0xc);
         }
-        assert_eq!(ai_tick_begin(&mut host, 1), AiTick::Run, "a human's clan");
-        assert_eq!(ai_tick_begin(&mut host, 2), AiTick::Record);
+        assert_eq!(ai_tick_begin(host.core_mut(), 1), AiTick::Run, "a human's clan");
+        assert_eq!(ai_tick_begin(host.core_mut(), 2), AiTick::Record);
         {
             let mut be = UcBackend { uc: &mut host, touched: false };
             be.wr_bytes(0x497000, &[1, 2, 3, 4]);
@@ -1063,14 +1063,18 @@ mod tests {
             be.wr_bytes(0x4f0000, &[7]);
         }
         // The host's own player (clan 0) is told by the game itself; clan 1, a human, is on the peer.
-        assert!(!ai_notice_for(&mut host, 0) && !ai_notice_for(&mut host, 2) && ai_notice_for(&mut host, 1));
+        assert!(
+            !ai_notice_for(host.core_mut(), 0)
+                && !ai_notice_for(host.core_mut(), 2)
+                && ai_notice_for(host.core_mut(), 1)
+        );
         let told = AiNotice { clan: 1, kind: 0xa, value: 0x18f, slots: false };
         host.get_data_mut().netsync.ai_notices_out.push(told);
-        ai_tick_end(&mut host, 2);
+        ai_tick_end(host.core_mut(), 2);
         assert_eq!(host.get_data().netsync.ai_writes, None);
-        assert_eq!(ai_tick_begin(&mut peer, 2), AiTick::Applied);
+        assert_eq!(ai_tick_begin(peer.core_mut(), 2), AiTick::Applied);
         assert_eq!(peer.get_data().netsync.ai_notices_in, [told]);
-        assert!(!ai_notice_for(&mut host, 1), "only during a tick");
+        assert!(!ai_notice_for(host.core_mut(), 1), "only during a tick");
         assert_eq!((rd32(&peer, 0x497000), rd32(&peer, 0x497010)), (0x0403_0201, 0x55));
         assert_eq!((rd_bytes(&peer, 0x498f14, 1)[0], rd_bytes(&peer, 0x4f0000, 1)[0]), (0, 0));
         assert_eq!(shared(&host), shared(&peer));
@@ -1087,13 +1091,13 @@ mod tests {
         for uc in [&mut host, &mut peer] {
             wr32(uc, PLAYERS_PTR.addr, 0x497800);
             wr_bytes(uc, 0x497801, &[1]);
-            end_frame(uc);
+            end_frame(uc.core_mut());
         }
         for uc in [&mut host, &mut peer] {
             wr_bytes(uc, SCREEN, &[0]);
-            end_frame(uc);
+            end_frame(uc.core_mut());
             assert_eq!(controllers(uc), [1, 0, 0, 0]);
-            assert_eq!(ai_tick_begin(uc, 2), AiTick::Run);
+            assert_eq!(ai_tick_begin(uc.core_mut(), 2), AiTick::Run);
         }
     }
 

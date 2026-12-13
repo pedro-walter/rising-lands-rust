@@ -14,7 +14,7 @@
 //! run after the CPU has stopped, no translated block is live while native code runs, and
 //! every `emu_start` is a top-level one.
 
-use crate::machine::{Uc, rd32, reg, set_reg, wr32};
+use crate::machine::{AsCore, Uc, rd32, reg, set_reg, wr32};
 use rl_game::port::{Backend, Ctx, F80, Fpu, GUARD_LEN, PORTS, Port, Regs, Selection, esp_trace};
 use std::collections::HashMap;
 use unicorn_engine::RegisterX86;
@@ -385,7 +385,7 @@ pub(crate) fn run_port(uc: &mut Uc<'_>, p: &'static Port) {
         (p.call)(&mut ctx, &mut regs);
         b.touched
     };
-    crate::win32::flush_notices(uc);
+    crate::win32::flush_notices(uc.core_mut());
     if uc.get_data().nested_failure.is_some() {
         // Fatal (`docs/HYBRID.md` §2): leave the CPU as it is; `Machine::step` reports it.
         return;
@@ -452,7 +452,7 @@ impl Backend for UcBackend<'_, '_> {
 
     fn call_guest(&mut self, addr: u32, regs: &mut Regs, stack: &[u32]) -> Result<(), String> {
         self.touched = true;
-        crate::netsync::guest_ran(self.uc);
+        crate::netsync::guest_ran(self.uc.core_mut());
         write_regs(self.uc, regs, None);
         let r = call_guest(self.uc, addr, stack);
         *regs = read_regs(self.uc);
@@ -464,19 +464,19 @@ impl Backend for UcBackend<'_, '_> {
     }
 
     fn ai_tick_begin(&mut self, clan: u8) -> rl_game::port::AiTick {
-        crate::netsync::ai_tick_begin(self.uc, clan)
+        crate::netsync::ai_tick_begin(self.uc.core_mut(), clan)
     }
 
     fn deselect_by_command(&mut self) -> bool {
-        crate::netsync::network_game(self.uc)
+        crate::netsync::network_game(self.uc.core())
     }
 
     fn ai_tick_end(&mut self, clan: u8) {
-        crate::netsync::ai_tick_end(self.uc, clan)
+        crate::netsync::ai_tick_end(self.uc.core_mut(), clan)
     }
 
     fn ai_notice_for(&mut self, clan: u8) -> bool {
-        crate::netsync::ai_notice_for(self.uc, clan)
+        crate::netsync::ai_notice_for(self.uc.core_mut(), clan)
     }
 
     fn ai_notice(&mut self, notice: rl_game::port::AiNotice) {
