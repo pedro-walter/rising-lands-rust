@@ -1,0 +1,27 @@
+# Right click deselect (C17, MP-04): both copies select their units with the mouse, then right click the map. The right click must reach the other copy.
+# ALIBABA.NET (clan 0), waits for the other, starts. A click's release comes 8 ticks after it: a
+# wait must come after the release.
+args --skip-intro
+ticks 6000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+230t:move:312,362
+235t:click:312,362
+# From here the script's clock is the step counter: 250t runs once it is 40 (counter = tick - 210).
+# Select and move with the mouse; build, attack, trade and train put into the own record
+# block (0x12457df0, clan 0) before a step, as the input handler would (word 0 the command,
+# then its arguments). Both copies spawn the same four units at counter 120 (debug console).
+250t:wait:steps 40
+251t:shot:$OUT/host-start.png
+260t:move:270,85
+265t:click:270,85
+300t:move:350,250
+301t:rclick:350,250
+340t:shot:$OUT/host-end.png
+380t:quit

@@ -215,6 +215,7 @@ pub enum LocalHeap {
 pub const LOCAL_HEAP: &[LocalHeap] = &[
     LocalHeap::Block(0x49a050, "fog-shaded tile sprite cache"),
     LocalHeap::Block(0x507d5c, "minimap pixels shown"),
+    LocalHeap::Block(0x49a03c, "screen bytes saved under the text box"),
     LocalHeap::Table(0x508f6c, "sprite cache (loaded as drawn)"),
     LocalHeap::Field { at: 0x4e2458, count: 4, off: 0xc, len: 4, what: "record blocks: present flag" },
     // Clan 4's block: the local input puts a selection there too; no network game runs it.

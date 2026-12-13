@@ -287,8 +287,14 @@ fn mode_keys(ctx: &mut Resumable, clan: u8) {
         CURSOR_MODE.set(ctx, 0);
     }
     if MOUSE_B_FLAG.get(ctx) != 0 && POINTER_ZONE.get(ctx) != 0xb {
-        lists::leave_all_of(ctx, clan);
-        buildings::clear_selected(ctx, clan);
+        if ctx.deselect_by_command() {
+            // C17: the selection is part of the shared state, so every copy deselects through
+            // command 0x3 when it comes round (the local copy included), not at once.
+            order(ctx, clan, 0x3, 0, 0, 0, 0);
+        } else {
+            lists::leave_all_of(ctx, clan);
+            buildings::clear_selected(ctx, clan);
+        }
         BYTE_4E05AB.set(ctx, 0);
         reset_cursor(ctx);
     }

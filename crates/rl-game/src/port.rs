@@ -245,6 +245,11 @@ pub trait Backend: Mem {
     fn ai_tick_begin(&mut self, _clan: u8) -> AiTick {
         AiTick::Run
     }
+    /// Fix C17: whether a right click deselects through command 0x3 (so every copy of a network
+    /// game does it alike) instead of at once on the local copy. Never in single player or a replay.
+    fn deselect_by_command(&mut self) -> bool {
+        false
+    }
     /// The end of a tick begun with [`AiTick::Record`].
     fn ai_tick_end(&mut self, _clan: u8) {}
     /// Fix C20: whether the computer clan's tick the host is running should tell human clan `clan`,
@@ -370,6 +375,11 @@ impl<'a> Ctx<'a> {
     /// [`Backend::ai_tick_begin`].
     pub fn ai_tick_begin(&mut self, clan: u8) -> AiTick {
         self.backend.ai_tick_begin(clan)
+    }
+
+    /// [`Backend::deselect_by_command`].
+    pub fn deselect_by_command(&mut self) -> bool {
+        self.backend.deselect_by_command()
     }
 
     /// [`Backend::ai_tick_end`].

@@ -1,6 +1,6 @@
-# Multiplayer plan (MP-01 .. MP-03)
+# Multiplayer plan (MP-01 .. MP-04)
 
-Written 2026-12-11 by the main thread, from the owner's answers to D3 (`docs/P5_PLAN.md`) and a read of the code. **MP-01 .. MP-03
+Written 2026-12-11 by the main thread, from the owner's answers to D3 (`docs/P5_PLAN.md`) and a read of the code. **MP-01 .. MP-04
 are done (2026-12-13)**: what was confirmed is marked below; details in the batches' Results.
 
 ## What the owner asked for (2026-12-11)
@@ -42,7 +42,7 @@ this plan: multiplayer is tested before the emulator is removed (P5-09). The ord
 3. **Code that depends on the local player** (`LIST_OWNER`, the view, the cursor): e.g. `load_map_file` reads view positions only for
    the local clan; tile ageing has a network-game branch (`age_all_tiles` instead of `age_view_tiles`), so the original authors
    knew this class of bug. Whether any such branch reaches shared state is for MP-01 to measure. **MP-01**: none seen in `idle`
-   and `cmds`; but a right click deselects on one peer only (unit lists, unit `+0xbd`), C17. The local memory is listed in
+   and `cmds`; but a right click deselected on one peer only (unit lists, unit `+0xbd`), C17 (fixed in MP-04). The local memory is listed in
    `layout/multiplayer.rs` (`LOCAL_STATE`, `LOCAL_HEAP`).
 4. **Clock reads** in `misc/animation.rs`, `video.rs`, `sound.rs`: check that none feeds shared state.
 5. **Host floating point**: `fpatan` uses the platform's `f64::atan2` (P5-07 removes that); peers on different OSes could differ.
@@ -101,5 +101,6 @@ carry what the tick tells a human on another peer. No heap change was seen in an
 | MP-01 | two-copy harness on loopback, drift report, 20 rows verified, C15 | P5-01 | opus |
 | MP-02 | handshake, desync detection, resync snapshot | MP-01 | opus |
 | MP-03 | optional computer clans, AI on the host, write deltas | MP-02 | opus |
+| MP-04 | right-click deselect sent as command 0x3 (C17) | MP-03 | sonnet |
 
 All three before P5-09 (D3). One at a time, each with the owner's go-ahead.

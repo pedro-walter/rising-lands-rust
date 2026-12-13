@@ -445,6 +445,10 @@ impl Backend for UcBackend<'_, '_> {
         crate::netsync::ai_tick_begin(self.uc, clan)
     }
 
+    fn deselect_by_command(&mut self) -> bool {
+        crate::netsync::network_game(self.uc)
+    }
+
     fn ai_tick_end(&mut self, clan: u8) {
         crate::netsync::ai_tick_end(self.uc, clan)
     }

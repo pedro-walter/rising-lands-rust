@@ -414,6 +414,12 @@ fn set_computer_clans(uc: &mut Uc, mask: u8) {
 }
 
 /// Whether computer clan `clan`'s tick is the host's to run and send (fix C20).
+/// Fix C17: whether this is a network game the sync is watching (it is on, a session is open and
+/// the game's network flag is set).
+pub fn network_game(uc: &Uc) -> bool {
+    uc.get_data().netsync.enabled && in_session(uc) && rd_bytes(uc, NETWORK, 1)[0] != 0
+}
+
 fn host_runs(uc: &Uc, clan: u8) -> bool {
     let n = &uc.get_data().netsync;
     n.enabled && clan < 4 && n.ai_clans & 1 << clan != 0 && in_session(uc) && rd_bytes(uc, NETWORK, 1)[0] != 0

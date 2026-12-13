@@ -1,0 +1,25 @@
+# rclick with the repair off (RL_MP_RESYNC=0): shows the drift a right click causes, ports none (before the fix); with ports all it must show none.
+args --skip-intro
+env RL_MP_RESYNC=0
+ticks 6000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+# From here the script's clock is the step counter: 220t runs once it is 40 (counter = tick - 180).
+# Select and move with the mouse; build, attack, trade and train put into the own record
+# block (0x12457e00, clan 1) before a step, as the input handler would (word 0 the command,
+# then its arguments). Both copies spawn the same four units at counter 120 (debug console).
+220t:wait:steps 40
+221t:shot:$OUT/join-start.png
+230t:move:558,20
+235t:click:558,20
+270t:move:450,250
+271t:rclick:450,250
+310t:shot:$OUT/join-end.png
+350t:quit

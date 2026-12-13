@@ -281,6 +281,10 @@ impl Backend for CoBackend<'_, '_> {
         self.with(|b| b.ai_tick_begin(clan))
     }
 
+    fn deselect_by_command(&mut self) -> bool {
+        self.with(|b| b.deselect_by_command())
+    }
+
     fn ai_tick_end(&mut self, clan: u8) {
         self.with(|b| b.ai_tick_end(clan));
     }
