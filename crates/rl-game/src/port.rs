@@ -239,6 +239,48 @@ pub trait Backend: Mem {
     fn host_wr_bytes(&mut self, addr: u32, data: &[u8]) {
         self.wr_bytes(addr, data);
     }
+    /// Fix C20 (computer clans in a network game, run by the host): where the tick of computer
+    /// clan `clan` is about to run. [`AiTick::Run`] but in a network game whose host gave the
+    /// empty clans to the computer.
+    fn ai_tick_begin(&mut self, _clan: u8) -> AiTick {
+        AiTick::Run
+    }
+    /// The end of a tick begun with [`AiTick::Record`].
+    fn ai_tick_end(&mut self, _clan: u8) {}
+    /// Fix C20: whether the computer clan's tick the host is running should tell human clan `clan`,
+    /// played on another peer, what it would tell the local player ([`AiNotice`]).
+    fn ai_notice_for(&mut self, _clan: u8) -> bool {
+        false
+    }
+    /// Sends `notice` with the tick's changes ([`Backend::ai_notice_for`] said yes).
+    fn ai_notice(&mut self, _notice: AiNotice) {}
+    /// A peer, after [`AiTick::Applied`]: the notices that came with the host's changes.
+    fn ai_notices(&mut self) -> Vec<AiNotice> {
+        Vec::new()
+    }
+}
+
+/// Fix C20: what a computer clan's tick shows the player of human clan `clan` alone: message
+/// `kind`/`value` ([`crate::messages::push`]), then, with `slots`, the slot row laid out again in
+/// mode 1 (an alliance asked for). The host's tick does this for its own player; a peer whose
+/// player it is does it when it writes the host's changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AiNotice {
+    pub clan: u8,
+    pub kind: u8,
+    pub value: u16,
+    pub slots: bool,
+}
+
+/// What [`Backend::ai_tick_begin`] wants done with a computer clan's tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AiTick {
+    /// Run it (single player, and every network game the original knows).
+    Run,
+    /// Run it, then call [`Backend::ai_tick_end`]: the host, which sends what it changed.
+    Record,
+    /// Do not run it: the host's changes were written instead (a joining peer).
+    Applied,
 }
 
 /// The imports that give the host control, and so end a step of the driver ([`Resumable`]).
@@ -323,6 +365,31 @@ impl<'a> Ctx<'a> {
 
     pub fn rules(&self) -> Rules {
         self.backend.rules()
+    }
+
+    /// [`Backend::ai_tick_begin`].
+    pub fn ai_tick_begin(&mut self, clan: u8) -> AiTick {
+        self.backend.ai_tick_begin(clan)
+    }
+
+    /// [`Backend::ai_tick_end`].
+    pub fn ai_tick_end(&mut self, clan: u8) {
+        self.backend.ai_tick_end(clan)
+    }
+
+    /// [`Backend::ai_notice_for`].
+    pub fn ai_notice_for(&mut self, clan: u8) -> bool {
+        self.backend.ai_notice_for(clan)
+    }
+
+    /// [`Backend::ai_notice`].
+    pub fn ai_notice(&mut self, notice: AiNotice) {
+        self.backend.ai_notice(notice)
+    }
+
+    /// [`Backend::ai_notices`].
+    pub fn ai_notices(&mut self) -> Vec<AiNotice> {
+        self.backend.ai_notices()
     }
 
     /// The first failed guest call made through this context. The machine is stopped then, and

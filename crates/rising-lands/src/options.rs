@@ -1,13 +1,20 @@
-//! The options menu (F10): one volume slider each for the music, the builder's hammer, the sound effects and the unit voices, then two on/off rows
-//! (scrolling the map at the screen edges, full screen). Drawn over the game with the bitmap font in `overlay`; the volumes themselves live in
+//! The options menu (F10): one volume slider each for the music, the builder's hammer, the sound effects and the unit voices, then three on/off rows
+//! (scrolling the map at the screen edges, full screen, computer clans in a network game the player hosts: fix C20). Drawn over the game with the bitmap font in `overlay`; the volumes themselves live in
 //! `audio::Volumes` and the switches in `Prefs`.
 
 use crate::{audio::Volumes, overlay};
 
 /// File in the user directory holding the volumes and the switches.
 pub const FILE: &str = "options.txt";
-pub const LABELS: [&str; 6] =
-    ["MUSICA", "MARTELO DO CONSTRUTOR", "EFEITOS SONOROS", "VOZES", "ROLAR MAPA NAS BORDAS", "TELA CHEIA"];
+pub const LABELS: [&str; 7] = [
+    "MUSICA",
+    "MARTELO DO CONSTRUTOR",
+    "EFEITOS SONOROS",
+    "VOZES",
+    "ROLAR MAPA NAS BORDAS",
+    "TELA CHEIA",
+    "CLAS DO COMPUTADOR EM REDE",
+];
 /// The first `SLIDERS` rows are volume sliders, the rest are on/off switches.
 pub const SLIDERS: usize = 4;
 const TITLE: &str = "OPCOES";
@@ -26,11 +33,14 @@ pub struct Prefs {
     /// The map scrolls when the pointer touches the screen edge (the original behaviour).
     pub edge_scroll: bool,
     pub fullscreen: bool,
+    /// Fix C20: a network game this copy hosts gives the clans nobody plays to the computer (off:
+    /// the original, which has no computer clans in a network game).
+    pub net_ai: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Prefs {
-        Prefs { edge_scroll: true, fullscreen: false }
+        Prefs { edge_scroll: true, fullscreen: false, net_ai: false }
     }
 }
 
@@ -47,6 +57,7 @@ impl Prefs {
             match k.trim() {
                 "edge_scroll" => p.edge_scroll = on,
                 "fullscreen" => p.fullscreen = on,
+                "net_ai" => p.net_ai = on,
                 _ => {}
             }
         }
@@ -54,12 +65,19 @@ impl Prefs {
     }
 
     pub fn to_text(self) -> String {
-        format!("edge_scroll={}\nfullscreen={}\n", self.edge_scroll as u8, self.fullscreen as u8)
+        format!(
+            "edge_scroll={}\nfullscreen={}\nnet_ai={}\n",
+            self.edge_scroll as u8, self.fullscreen as u8, self.net_ai as u8
+        )
     }
 
     /// The switch behind menu row `i` (`SLIDERS..`).
     pub fn slot(&mut self, i: usize) -> &mut bool {
-        if i == SLIDERS { &mut self.edge_scroll } else { &mut self.fullscreen }
+        match i - SLIDERS {
+            0 => &mut self.edge_scroll,
+            1 => &mut self.fullscreen,
+            _ => &mut self.net_ai,
+        }
     }
 }
 
@@ -175,7 +193,7 @@ impl Options {
             let color = if i == self.sel { [255, 255, 255, 255] } else { text };
             overlay::draw_text(rgba, w, l.x + 20, by, label, SCALE, color);
             if i >= SLIDERS {
-                let on = if i == SLIDERS { prefs.edge_scroll } else { prefs.fullscreen };
+                let on = *prefs.clone().slot(i);
                 overlay::draw_text(rgba, w, l.bar_x, by, if on { "SIM" } else { "NAO" }, SCALE, color);
                 continue;
             }
@@ -205,7 +223,7 @@ mod tests {
     fn selection_wraps_and_volumes_step_within_bounds() {
         let mut o = Options::default();
         o.select(-1);
-        assert_eq!(o.sel, 5);
+        assert_eq!(o.sel, 6);
         o.select(1);
         assert_eq!(o.sel, 0);
         let mut v = Volumes::default();
@@ -229,14 +247,20 @@ mod tests {
         o.sel = 5;
         o.adjust(&mut v, &mut p, 1);
         assert!(p.fullscreen);
+        o.sel = 6;
+        o.adjust(&mut v, &mut p, 1);
+        assert!(p.net_ai);
     }
 
     #[test]
     fn prefs_round_trip_and_default_to_the_original_behaviour() {
-        assert_eq!(Prefs::parse(""), Prefs { edge_scroll: true, fullscreen: false });
-        let p = Prefs { edge_scroll: false, fullscreen: true };
+        assert_eq!(Prefs::parse(""), Prefs { edge_scroll: true, fullscreen: false, net_ai: false });
+        let p = Prefs { edge_scroll: false, fullscreen: true, net_ai: true };
         assert_eq!(Prefs::parse(&p.to_text()), p);
-        assert_eq!(Prefs::parse("edge_scroll=maybe\nfullscreen=1"), Prefs { edge_scroll: true, fullscreen: true });
+        assert_eq!(
+            Prefs::parse("edge_scroll=maybe\nfullscreen=1"),
+            Prefs { edge_scroll: true, fullscreen: true, net_ai: false }
+        );
     }
 
     #[test]

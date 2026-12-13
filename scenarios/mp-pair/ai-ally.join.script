@@ -1,0 +1,22 @@
+# The other copy of `ai-ally.host.script` (its own option is off: the host's counts).
+args --skip-intro
+ticks 30000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+221t:shot:$OUT/join-1.png
+280t:dbg:res all 3000 2
+281t:dbg:res all 3000 3
+282t:dbg:instant on
+283t:dbg:diplo 1 2
+6210t:dbg:clas
+6215t:dbg:ents
+6220t:shot:$OUT/join-6000.png
+6221t:quit

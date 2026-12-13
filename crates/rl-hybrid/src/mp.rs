@@ -59,12 +59,14 @@ impl Trace {
     }
 }
 
-/// `ranges` with the `local` ranges cut out (both `[lo, hi)`, `local` sorted).
+/// `ranges` with the `local` ranges cut out (both `[lo, hi)`, `local` sorted and disjoint).
 pub fn cut(ranges: &[(u32, u32)], local: &[(u32, u32)]) -> Vec<(u32, u32)> {
     let mut out = Vec::new();
     for &(lo, hi) in ranges {
         let mut at = lo;
-        for &(l, h) in local.iter().filter(|(l, h)| *l < hi && *h > lo) {
+        // The first local range that ends after `lo`; the ones after it start in order.
+        let first = local.partition_point(|l| l.1 <= lo);
+        for &(l, h) in local[first..].iter().take_while(|(l, _)| *l < hi) {
             if l > at {
                 out.push((at, l));
             }

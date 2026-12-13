@@ -179,7 +179,17 @@ fn set_ally_bit(ctx: &mut Ctx, a: u8, b: u8, notice: u16) {
         p.set_ally_mask(ctx, p.ally_mask(ctx) | (1u8 << b));
         if a == LIST_OWNER.get(ctx) {
             crate::messages::push(ctx, MSG_ALLIANCE, notice.wrapping_add(b as u16));
+        } else {
+            tell_remote(ctx, a, MSG_ALLIANCE, notice.wrapping_add(b as u16), false);
         }
+    }
+}
+
+/// Fix C20: in a computer clan's tick run by the host, what the list owner would be told goes to
+/// human clan `clan` on its own peer (nothing anywhere else).
+fn tell_remote(ctx: &mut Ctx, clan: u8, kind: u8, value: u16, slots: bool) {
+    if ctx.ai_notice_for(clan) {
+        ctx.ai_notice(crate::port::AiNotice { clan, kind, value, slots });
     }
 }
 
@@ -200,6 +210,8 @@ pub fn remove_ally(ctx: &mut Ctx, a: u8, b: u8) {
         p.set_ally_mask(ctx, p.ally_mask(ctx) & !(1u8 << b));
         if a == LIST_OWNER.get(ctx) {
             crate::messages::push(ctx, MSG_ALLIANCE, 0x192u16.wrapping_add(b as u16));
+        } else {
+            tell_remote(ctx, a, MSG_ALLIANCE, 0x192u16.wrapping_add(b as u16), false);
         }
     }
 }
@@ -219,6 +231,10 @@ pub fn toggle_alliance(ctx: &mut Ctx, a: u8, b: u8) {
             crate::messages::push(ctx, 0x21, 0x25d);
             ctx.wr32(PAIR_FLAGS.wrapping_add((b as u32) << 4).wrapping_add((a as u32) * 4), 800);
             crate::misc::slots::layout_slots(ctx, 1);
+        } else if ctx.ai_notice_for(b) {
+            // Fix C20: a computer clan asks a human on another peer; the pair flag is shared.
+            ctx.wr32(PAIR_FLAGS.wrapping_add((b as u32) << 4).wrapping_add((a as u32) * 4), 800);
+            ctx.ai_notice(crate::port::AiNotice { clan: b, kind: 0x21, value: 0x25d, slots: true });
         }
     } else {
         crate::ai::control::start_proposal_task(ctx, a, b);

@@ -1,7 +1,7 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-13, after MP-02.
+the git log. Last updated 2026-12-13, after MP-03.
 
 ## PIN: oracle archive
 
@@ -17,8 +17,9 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 ## State
 
 * Phase P4 (host cut-over, `docs/P4_PLAN.md`) is done: P3, P4-01 to P4-11. P4's exit check (P4-11): 0 import stubs reached; guest code in 1
-  of 48 scenarios only. P5-01 (keep the oracle) is done: tag `emu-pre-p5`, `docs/ORACLE.md`, `tools/oracle-archive.sh`, archive verified. MP-01 (two copies on loopback, `rl-tool mp-pair`) and MP-02 (handshake, desync check, resync) are done. **Next: P5-02
-  (`batches/P5-02.md`) or MP-03, whichever the owner starts; no batch is approved yet.** P5-09 waits for P6 (D1) and MP-01 .. MP-03 (D3).
+  of 48 scenarios only. P5-01 (keep the oracle) is done: tag `emu-pre-p5`, `docs/ORACLE.md`, `tools/oracle-archive.sh`, archive verified. MP-01 (two copies on loopback, `rl-tool mp-pair`), MP-02 (handshake, desync check, resync) and MP-03 (optional computer
+  clans run by the host, C20) are done. **Next: P5-02 (`batches/P5-02.md`), awaiting the owner's go-ahead.** P5-09 waits for P6 (D1); D3's
+  MP-01 .. MP-03 are done.
   The owner did P4-08's window check on 2026-12-11: all checks pass.
 * No guest code runs in 47 of 48 scenarios, start-up and exit included. `m01-marks` still runs 3 functions: its debug console calls the retired
   `0x402738` and `0x402c98` by hand (and 7 bytes of `0x4020ec`); P5-02 settles it (D4). No import stub is reached. The whole run is one coroutine, from the entry point (`crt::startup::entry`).
@@ -51,6 +52,9 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
   start) and C19 (hash check every 30 steps, resync from the host's memory) in `rl-hybrid/src/netsync.rs`, both on: the owner
   is to confirm those defaults and the refusal toast. Pairs `drift`, `build`, `map` show them working. Scenarios, unit tests and
   `validate` open no sockets; only `rl-tool mp-pair` does, on loopback, never UPnP (`RL_NO_UPNP=1`).
+  MP-03 (`batches/MP-03.md` Result): C20, computer clans in a network game, off by default (host's F10 row "CLAS DO COMPUTADOR EM
+  REDE", `RL_MP_AI=1`): only the host runs them and sends what their ticks wrote; peers write it. Pairs `ai`, `ai-ally`, `ai-long`.
+  For the owner: the option row, the toast text, and whether one human may start alone (the lobby still needs two).
 * Fix a reported mismatch right away unless it needs more ports. Unit tests for a port come after it is verified working.
 * If a command is refused, do without it and say so.
 
@@ -80,7 +84,7 @@ P5, one batch at a time (`docs/P5_PLAN.md`): P5-01 done; P5-02 `m01-marks` (sonn
 P5-04 host state without `Uc` (opus), P5-05 flat machine (opus), P5-06 frontend/console/audio on it (opus), P5-07 own `atan2` (opus; independent),
 P5-08 `emu` feature, flat by default (sonnet), P5-09 remove Unicorn (sonnet; gated on D1 and on MP-01..03).
 
-Multiplayer (`docs/MULTIPLAYER_PLAN.md`), before P5-09, order against P5-02..08 for the owner to choose: MP-01 and MP-02 done; MP-03 optional computer clans run by the host (opus).
+Multiplayer (`docs/MULTIPLAYER_PLAN.md`), before P5-09, order against P5-02..08 for the owner to choose: MP-01, MP-02 and MP-03 done.
 
 ## Other open items
 

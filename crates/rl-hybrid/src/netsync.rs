@@ -15,12 +15,24 @@
 //!   at the end of that step sends its shared memory, compressed; every peer waits for it there and
 //!   writes it over its own. Each logs the ranges that differed.
 //!
+//! * runs **computer clans on the host only** (fix C20, off by default: `RL_MP_AI=1` or the host's
+//!   options panel): when the game starts the host gives the clans nobody plays to the computer and
+//!   says so in its start frame, so that every peer does the same before the mission loads. Where
+//!   the tick loop runs such a clan ([`ai_tick_begin`]) the host runs it and sends what it changed in
+//!   the shared memory (a delta of byte spans, compressed); every other peer waits there for it and
+//!   writes it instead of running the AI. The game and AI seeds are in it, so the AI's draws stay
+//!   one machine's.
+//!
 //! The end of a game step is the first empty message poll after the step counter changed: the tick
 //! is over and the next one has not begun, on every peer alike. A peer that waits blocks there (a
 //! pause, short on a LAN). Nothing here runs outside a session: replays and scenarios are offline.
 
 use crate::machine::{Uc, rd_bytes, rd_cstr, rd32, wr32};
-use crate::mp::{STEP_COUNTER, hash_ranges, shared_ranges};
+use crate::mp::{STEP_COUNTER, cut, hash_ranges, shared_ranges};
+use rl_game::layout::players::CONTROLLER_HUMAN;
+use rl_game::layout::players::{CONTROLLER_AI, CONTROLLER_NONE, PLAYERS_PTR};
+use rl_game::layout::units::LIST_OWNER;
+use rl_game::port::{AiNotice, AiTick};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -39,6 +51,7 @@ const CHECK: u8 = 1;
 const START: u8 = 2;
 const RESYNC_AT: u8 = 3;
 const SNAPSHOT: u8 = 4;
+const AI_DELTA: u8 = 5;
 
 /// How long a peer waits for the host's start or snapshot.
 const WAIT: Duration = Duration::from_secs(20);
@@ -53,11 +66,13 @@ pub struct Config {
     pub resync: bool,
     /// Compare every this many steps (0: never).
     pub every: u32,
+    /// Fix C20 (`RL_MP_AI=1`, the host's): the empty clans are the computer's, run by the host.
+    pub ai: bool,
 }
 
 impl Default for Config {
     fn default() -> Config {
-        Config { seeds: true, resync: true, every: 30 }
+        Config { seeds: true, resync: true, every: 30, ai: false }
     }
 }
 
@@ -69,6 +84,7 @@ impl Config {
             seeds: !off("RL_MP_SEEDS"),
             resync: !off("RL_MP_RESYNC"),
             every: std::env::var("RL_MP_CHECK_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(d.every),
+            ai: std::env::var("RL_MP_AI").is_ok_and(|v| v == "1"),
         }
     }
 }
@@ -79,6 +95,53 @@ struct Start {
     game_seed: u32,
     ai_seed: u32,
     map: u64,
+    /// Bit `c`: clan `c` is the computer's (fix C20).
+    ai: u8,
+}
+
+/// The host, at the start of a computer clan's tick.
+struct AiSnapshot {
+    clan: u8,
+    heap: HeapMark,
+    /// `RL_MP_AI_CHECK=1`: the whole game memory as well, to check the write log against.
+    full: Option<(Ranges, Vec<u8>)>,
+}
+
+/// What tells whether the guest heap changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HeapMark {
+    next: u32,
+    blocks: usize,
+    free: usize,
+    quarantine: usize,
+}
+
+fn heap_mark(uc: &Uc) -> HeapMark {
+    let h = &uc.get_data().heap;
+    HeapMark { next: h.next, blocks: h.sizes.len(), free: h.free_blocks.len(), quarantine: h.quarantine.len() }
+}
+
+/// The computer clans' deltas, counted for the log (fix C20).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AiStats {
+    /// Ticks sent (the host) or written (a peer).
+    pub ticks: u32,
+    /// Changed bytes, spans and frame bytes (compressed, with the header), in all.
+    pub bytes: u64,
+    pub spans: u64,
+    pub sent: u64,
+    /// The largest frame.
+    pub max: u32,
+    /// Ticks that changed the heap's layout (allocated or freed).
+    pub heap: u32,
+    /// Ticks in which guest code ran (its writes are not in the log).
+    pub guest: u32,
+    /// `RL_MP_AI_CHECK=1`: ticks whose changes the write log missed.
+    pub missed: u32,
+    /// A peer: ticks it ran itself because the host's delta did not come.
+    pub ran_here: u32,
+    /// Time spent on the deltas, in microseconds.
+    pub micros: u64,
 }
 
 #[derive(Default)]
@@ -105,6 +168,26 @@ pub struct Netsync {
     /// Mismatches seen (the host) and resyncs done, this session.
     pub desyncs: u32,
     pub resyncs: u32,
+    /// Fix C20 from the host's options panel (with [`Config::ai`]: either turns it on).
+    pub ai_option: bool,
+    /// Bit `c`: clan `c` is the computer's in this game (fix C20).
+    pub ai_clans: u8,
+    /// The host: the memory before the running computer clan's tick.
+    ai_snapshot: Option<AiSnapshot>,
+    /// A peer: the host's deltas not written yet: (step, clan, frame).
+    ai_deltas: Vec<(u32, u8, Vec<u8>)>,
+    /// The host, during a computer clan's tick: where native code wrote (address, length); the
+    /// backend's `wr_bytes` adds to it.
+    pub ai_writes: Option<Vec<(u32, u32)>>,
+    /// Guest code ran during it.
+    ai_guest: bool,
+    /// The host: the notices of the running tick for humans on other peers.
+    pub ai_notices_out: Vec<AiNotice>,
+    /// A peer: the notices of the tick last written, for the game to show.
+    pub ai_notices_in: Vec<AiNotice>,
+    /// The host: the game's ranges (sorted) and the local ones, of a step and heap.
+    ai_ranges: Option<((u32, HeapMark), Ranges, Ranges)>,
+    pub ai_stats: AiStats,
 }
 
 fn u32_at(d: &[u8], at: usize) -> Option<u32> {
@@ -155,9 +238,9 @@ pub fn end_frame(uc: &mut Uc) {
     }
     if !in_session(uc) {
         let n = ns(uc);
-        if n.last_counter.is_some() || n.desyncs != 0 || n.resyncs != 0 || n.start.is_some() {
-            let (config, image) = (n.config, std::mem::take(&mut n.image));
-            *n = Netsync { enabled: true, config, image, ..Netsync::default() };
+        if n.last_counter.is_some() || n.desyncs != 0 || n.resyncs != 0 || n.start.is_some() || n.ai_clans != 0 {
+            let (config, image, ai_option) = (n.config, std::mem::take(&mut n.image), n.ai_option);
+            *n = Netsync { enabled: true, config, image, ai_option, ..Netsync::default() };
         }
         ns(uc).prev_screen = rd_bytes(uc, SCREEN, 1)[0];
         return;
@@ -221,7 +304,8 @@ fn take_inbox(uc: &mut Uc) {
             }
             Some(&START) => {
                 if let (Some(game_seed), Some(ai_seed), Some(map)) = (u32_at(&f, 1), u32_at(&f, 5), u64_at(&f, 9)) {
-                    n.start = Some(Start { game_seed, ai_seed, map });
+                    let ai = f.get(17).copied().unwrap_or(0);
+                    n.start = Some(Start { game_seed, ai_seed, map, ai });
                 }
             }
             Some(&RESYNC_AT) => {
@@ -233,6 +317,11 @@ fn take_inbox(uc: &mut Uc) {
             Some(&SNAPSHOT) => {
                 if let Some(step) = u32_at(&f, 1) {
                     n.snapshot = Some((step, f));
+                }
+            }
+            Some(&AI_DELTA) => {
+                if let (Some(step), Some(&clan)) = (u32_at(&f, 1), f.get(5)) {
+                    n.ai_deltas.push((step, clan, f));
                 }
             }
             _ => {}
@@ -265,12 +354,18 @@ fn game_start(uc: &mut Uc, host: bool) {
     let (path, map) = map_hash(uc);
     let (game_seed, ai_seed) = (rd32(uc, GAME_SEED), rd32(uc, AI_SEED));
     if host {
+        let n = ns(uc);
+        let ai = if n.config.ai || n.ai_option { empty_clans(uc) } else { 0 };
         let mut f = vec![START];
         f.extend_from_slice(&game_seed.to_le_bytes());
         f.extend_from_slice(&ai_seed.to_le_bytes());
         f.extend_from_slice(&map.to_le_bytes());
+        f.push(ai);
         send(uc, &f);
-        eprintln!("[mp] game start (host): seeds {game_seed:#x} {ai_seed:#x}, map {path} {map:016x}");
+        eprintln!(
+            "[mp] game start (host): seeds {game_seed:#x} {ai_seed:#x}, map {path} {map:016x}, computer clans {ai:#x}"
+        );
+        set_computer_clans(uc, ai);
         return;
     }
     if !wait_for(uc, "game start", |n| n.start.is_some()) {
@@ -287,6 +382,340 @@ fn game_start(uc: &mut Uc, host: bool) {
         wr32(uc, GAME_SEED, s.game_seed);
         wr32(uc, AI_SEED, s.ai_seed);
     }
+    if s.ai != 0 {
+        eprintln!("[mp] computer clans {:#x}, run by the host", s.ai);
+    }
+    set_computer_clans(uc, s.ai);
+}
+
+/// The address of clan `clan`'s controller byte (`Player::controller`).
+fn controller_at(uc: &Uc, clan: u8) -> u32 {
+    rd32(uc, PLAYERS_PTR.addr) + clan as u32 * 0x14 + 1
+}
+
+/// The clans 0 to 3 that nobody plays (no controller): a mask.
+fn empty_clans(uc: &Uc) -> u8 {
+    (0..4u8).filter(|&c| rd_bytes(uc, controller_at(uc, c), 1)[0] == CONTROLLER_NONE).fold(0, |m, c| m | 1 << c)
+}
+
+/// Fix C20 at the game's start, on every peer alike (the mission loads next): the clans in `mask`
+/// become the computer's, and only the host will run them.
+fn set_computer_clans(uc: &mut Uc, mask: u8) {
+    ns(uc).ai_clans = mask;
+    if mask == 0 {
+        return;
+    }
+    for c in (0..4u8).filter(|c| mask & 1 << c != 0) {
+        let at = controller_at(uc, c);
+        crate::machine::wr_bytes(uc, at, &[CONTROLLER_AI]);
+    }
+    let n = mask.count_ones();
+    uc.get_data_mut().ui.toast(format!("CLAS DO COMPUTADOR: {n} (CALCULADOS PELO ANFITRIAO)"));
+}
+
+/// Whether computer clan `clan`'s tick is the host's to run and send (fix C20).
+fn host_runs(uc: &Uc, clan: u8) -> bool {
+    let n = &uc.get_data().netsync;
+    n.enabled && clan < 4 && n.ai_clans & 1 << clan != 0 && in_session(uc) && rd_bytes(uc, NETWORK, 1)[0] != 0
+}
+
+/// The shared memory now: its ranges, and their bytes one after the other.
+fn shared_now(uc: &Uc) -> (Vec<(u32, u32)>, Vec<u8>) {
+    memory_now(uc, true)
+}
+
+/// The game's memory now (less the local ranges with `shared`), sorted: its ranges, and their bytes
+/// one after the other.
+fn memory_now(uc: &Uc, shared: bool) -> (Vec<(u32, u32)>, Vec<u8>) {
+    let mut all = crate::lockstep::game_ranges(uc, &uc.get_data().netsync.image, true);
+    all.sort_unstable();
+    let ranges = if shared { shared_ranges(uc, &all) } else { all };
+    let mut bytes = Vec::with_capacity(ranges.iter().map(|(lo, hi)| (hi - lo) as usize).sum());
+    for &(lo, hi) in &ranges {
+        let at = bytes.len();
+        bytes.resize(at + (hi - lo) as usize, 0);
+        let _ = uc.mem_read(lo as u64, &mut bytes[at..]);
+    }
+    (ranges, bytes)
+}
+
+/// [`rl_game::port::Backend::ai_tick_begin`]: the host takes a copy of the shared memory and runs
+/// the tick; a peer waits for the host's delta of this step and clan and writes it.
+pub fn ai_tick_begin(uc: &mut Uc, clan: u8) -> AiTick {
+    if !host_runs(uc, clan) {
+        return AiTick::Run;
+    }
+    let t0 = Instant::now();
+    if hosting(uc) {
+        let full = std::env::var("RL_MP_AI_CHECK").is_ok_and(|v| v == "1").then(|| memory_now(uc, false));
+        let heap = heap_mark(uc);
+        let n = ns(uc);
+        n.ai_snapshot = Some(AiSnapshot { clan, heap, full });
+        n.ai_writes = Some(Vec::with_capacity(4096));
+        n.ai_notices_out.clear();
+        n.ai_guest = false;
+        n.ai_stats.micros += t0.elapsed().as_micros() as u64;
+        return AiTick::Record;
+    }
+    let step = rd32(uc, STEP_COUNTER);
+    let found = |n: &Netsync| n.ai_deltas.iter().any(|d| d.0 == step && d.1 == clan);
+    if !wait_for(uc, "computer clan's tick", found) {
+        // The host is gone: running it here keeps the game going (the peers may drift).
+        ns(uc).ai_stats.ran_here += 1;
+        return AiTick::Run;
+    }
+    let n = ns(uc);
+    let i = n.ai_deltas.iter().position(|d| d.0 == step && d.1 == clan).unwrap();
+    let (_, _, f) = n.ai_deltas.remove(i);
+    // Older ones are of steps gone by (a resync, a late start): not written.
+    n.ai_deltas.retain(|d| d.0 >= step);
+    let t1 = Instant::now();
+    match parse_ai_delta(&f) {
+        Some((notices, spans)) => {
+            for n in &notices {
+                eprintln!(
+                    "[mp] step {step}: computer clan {clan} tells clan {}: message {:#x} {:#x}{}",
+                    n.clan,
+                    n.kind,
+                    n.value,
+                    if n.slots { ", slots" } else { "" }
+                );
+            }
+            ns(uc).ai_notices_in = notices;
+            let mut bytes = 0u64;
+            for (lo, data) in &spans {
+                crate::machine::wr_bytes(uc, *lo, data);
+                bytes += data.len() as u64;
+            }
+            let s = &mut ns(uc).ai_stats;
+            s.ticks += 1;
+            s.bytes += bytes;
+            s.spans += spans.len() as u64;
+            s.sent += f.len() as u64;
+            s.max = s.max.max(f.len() as u32);
+            s.micros += t1.elapsed().as_micros() as u64;
+            let s = *s;
+            if s.ticks.is_multiple_of(300) {
+                log_ai_stats("peer", &s);
+            }
+        }
+        None => eprintln!("[mp] a bad computer clan frame (step {step}, clan {clan})"),
+    }
+    AiTick::Applied
+}
+
+/// [`rl_game::port::Backend::ai_tick_end`]: the host sends what the tick changed in the shared
+/// memory.
+pub fn ai_tick_end(uc: &mut Uc, clan: u8) {
+    let t0 = Instant::now();
+    let writes = ns(uc).ai_writes.take().unwrap_or_default();
+    let Some(before) = ns(uc).ai_snapshot.take().filter(|s| s.clan == clan) else { return };
+    let guest = std::mem::take(&mut ns(uc).ai_guest);
+    let heap_now = heap_mark(uc);
+    let heap_changed = heap_now != before.heap;
+    let step = rd32(uc, STEP_COUNTER);
+    // What the tick wrote, in the shared memory as it is now.
+    // The game's ranges and the local ones, as of this step and heap (computing them is most of
+    // the cost; the clans of one step share them).
+    let key = (step, heap_now);
+    if ns(uc).ai_ranges.as_ref().is_none_or(|r| r.0 != key) {
+        let mut all = crate::lockstep::game_ranges(uc, &uc.get_data().netsync.image, true);
+        let local = crate::mp::local_ranges(uc, &all);
+        all.sort_unstable();
+        ns(uc).ai_ranges = Some((key, all, local));
+    }
+    let (_, all, local) = ns(uc).ai_ranges.as_ref().unwrap();
+    let spans: Vec<(u32, Vec<u8>)> = cut(&intersect(&merge_writes(writes), all), local)
+        .into_iter()
+        .map(|(lo, hi)| (lo, rd_bytes(uc, lo, (hi - lo) as usize)))
+        .collect();
+    if let Some((old, was)) = &before.full {
+        let (ranges, now) = shared_now(uc);
+        let missed = cut(&changed(old, was, &ranges, &now), &spans_ranges(&spans));
+        if !missed.is_empty() {
+            ns(uc).ai_stats.missed += 1;
+            eprintln!(
+                "[mp] step {step}: clan {clan}'s write log missed {} spans, first {:x?}",
+                missed.len(),
+                &missed[..missed.len().min(4)]
+            );
+        }
+    }
+    if std::env::var_os("RL_MP_AI_LOG").is_some() {
+        let list: Vec<String> = spans.iter().take(8).map(|(lo, d)| format!("{lo:#x}+{}", d.len())).collect();
+        eprintln!("[mp] step {step} clan {clan}: {} spans {}", spans.len(), list.join(" "));
+    }
+    let notices = std::mem::take(&mut ns(uc).ai_notices_out);
+    for n in &notices {
+        eprintln!(
+            "[mp] step {step}: computer clan {clan} tells clan {} on its peer: message {:#x} {:#x}",
+            n.clan, n.kind, n.value
+        );
+    }
+    let f = ai_delta_frame(step, clan, &notices, &spans);
+    send(uc, &f);
+    let s = &mut ns(uc).ai_stats;
+    s.ticks += 1;
+    s.bytes += spans.iter().map(|(_, d)| d.len() as u64).sum::<u64>();
+    s.spans += spans.len() as u64;
+    s.sent += f.len() as u64;
+    s.max = s.max.max(f.len() as u32);
+    s.micros += t0.elapsed().as_micros() as u64;
+    if guest {
+        s.guest += 1;
+        eprintln!("[mp] step {step}: guest code ran in computer clan {clan}'s tick (its writes are not sent)");
+    }
+    if heap_changed {
+        s.heap += 1;
+        eprintln!("[mp] step {step}: computer clan {clan}'s tick changed the heap ({:?} -> {heap_now:?})", before.heap);
+    }
+    let s = *s;
+    if s.ticks.is_multiple_of(300) {
+        log_ai_stats("host", &s);
+    }
+}
+
+fn log_ai_stats(who: &str, s: &AiStats) {
+    let t = s.ticks.max(1) as u64;
+    eprintln!(
+        "[mp] computer clans ({who}): {} ticks, per tick {} bytes in {} spans, {} bytes sent (max {}), {} us; heap changed in {}, guest code in {}, missed {}, run here {}",
+        s.ticks,
+        s.bytes / t,
+        s.spans / t,
+        s.sent / t,
+        s.max,
+        s.micros / t,
+        s.heap,
+        s.guest,
+        s.missed,
+        s.ran_here
+    );
+}
+
+/// Guest code is about to run: noted while the host records a computer clan's tick (its writes
+/// do not pass the backend's `wr_bytes`).
+pub fn guest_ran(uc: &mut Uc) {
+    let n = ns(uc);
+    if n.ai_writes.is_some() {
+        n.ai_guest = true;
+    }
+}
+
+/// [`rl_game::port::Backend::ai_notice_for`]: during a computer clan's tick on the host, `clan` is
+/// a human played on another peer.
+pub fn ai_notice_for(uc: &mut Uc, clan: u8) -> bool {
+    ns(uc).ai_writes.is_some()
+        && clan < 4
+        && clan != rd_bytes(uc, LIST_OWNER.addr, 1)[0]
+        && rd_bytes(uc, controller_at(uc, clan), 1)[0] == CONTROLLER_HUMAN
+}
+
+/// Write log entries (address, length) as sorted, merged ranges `[lo, hi)`.
+fn merge_writes(mut w: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
+    w.sort_unstable();
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    for (lo, n) in w {
+        let hi = lo.saturating_add(n);
+        match out.last_mut() {
+            Some(last) if lo <= last.1 => last.1 = last.1.max(hi),
+            _ => out.push((lo, hi)),
+        }
+    }
+    out
+}
+
+/// The parts of `a` inside `b` (both sorted, disjoint `[lo, hi)`).
+fn intersect(a: &[(u32, u32)], b: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let (mut i, mut j, mut out) = (0, 0, Vec::new());
+    while i < a.len() && j < b.len() {
+        let (lo, hi) = (a[i].0.max(b[j].0), a[i].1.min(b[j].1));
+        if lo < hi {
+            out.push((lo, hi));
+        }
+        if a[i].1 < b[j].1 { i += 1 } else { j += 1 }
+    }
+    out
+}
+
+fn spans_ranges(spans: &[(u32, Vec<u8>)]) -> Vec<(u32, u32)> {
+    spans.iter().map(|(lo, d)| (*lo, lo + d.len() as u32)).collect()
+}
+
+/// The bytes of `after` (over `ranges`) that differ from `before` (over `old`, which may cut them
+/// up differently) or that `old` lacks: ranges `[lo, hi)`, sorted.
+fn changed(old: &[(u32, u32)], before: &[u8], ranges: &[(u32, u32)], after: &[u8]) -> Vec<(u32, u32)> {
+    let mut starts = Vec::with_capacity(old.len());
+    let mut at = 0usize;
+    for &(lo, hi) in old {
+        starts.push(at);
+        at += (hi - lo) as usize;
+    }
+    let was = |x: u32| {
+        let i = old.partition_point(|r| r.0 <= x);
+        (i > 0 && x < old[i - 1].1).then(|| before[starts[i - 1] + (x - old[i - 1].0) as usize])
+    };
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    let mut at = 0usize;
+    for &(lo, hi) in ranges {
+        for x in lo..hi {
+            if was(x) != Some(after[at + (x - lo) as usize]) {
+                match out.last_mut() {
+                    Some(l) if l.1 == x => l.1 = x + 1,
+                    _ => out.push((x, x + 1)),
+                }
+            }
+        }
+        at += (hi - lo) as usize;
+    }
+    out
+}
+
+/// A computer clan frame: `AI_DELTA`, step, clan, the notices (a count, then clan, kind, value and
+/// slots each), the raw length, then the spans (address, length, bytes) deflated.
+fn ai_delta_frame(step: u32, clan: u8, notices: &[AiNotice], spans: &[(u32, Vec<u8>)]) -> Vec<u8> {
+    let mut raw = Vec::new();
+    for (lo, d) in spans {
+        raw.extend_from_slice(&lo.to_le_bytes());
+        raw.extend_from_slice(&(d.len() as u32).to_le_bytes());
+        raw.extend_from_slice(d);
+    }
+    let mut f = vec![AI_DELTA];
+    f.extend_from_slice(&step.to_le_bytes());
+    f.push(clan);
+    f.push(notices.len().min(255) as u8);
+    for n in notices.iter().take(255) {
+        f.extend_from_slice(&[n.clan, n.kind]);
+        f.extend_from_slice(&n.value.to_le_bytes());
+        f.push(n.slots as u8);
+    }
+    f.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+    f.extend_from_slice(&miniz_oxide::deflate::compress_to_vec(&raw, 1));
+    f
+}
+
+/// The notices and spans of a computer clan frame.
+type AiDelta = (Vec<AiNotice>, Vec<(u32, Vec<u8>)>);
+fn parse_ai_delta(f: &[u8]) -> Option<AiDelta> {
+    let count = *f.get(6)? as usize;
+    let mut notices = Vec::with_capacity(count);
+    for i in 0..count {
+        let n = f.get(7 + i * 5..12 + i * 5)?;
+        notices.push(AiNotice { clan: n[0], kind: n[1], value: u16::from_le_bytes([n[2], n[3]]), slots: n[4] != 0 });
+    }
+    let at = 7 + count * 5;
+    let len = u32_at(f, at)? as usize;
+    let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(f.get(at + 4..)?, len).ok()?;
+    if raw.len() != len {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut p = 0;
+    while p < raw.len() {
+        let (lo, n) = (u32_at(&raw, p)?, u32_at(&raw, p + 4)? as usize);
+        out.push((lo, raw.get(p + 8..p + 8 + n)?.to_vec()));
+        p += 8 + n;
+    }
+    Some((notices, out))
 }
 
 /// The host: the peers' hashes against its own; a mismatch asks for a resync.
@@ -510,7 +939,7 @@ mod tests {
         let s = uc.get_data_mut();
         s.com.dplay = Objects::new(Link { hosting, inbox: inbox.clone(), other: other.clone() });
         s.netsync.enabled = true;
-        s.netsync.config = Config { seeds: true, resync: true, every: 1 };
+        s.netsync.config = Config { seeds: true, resync: true, every: 1, ai: false };
         s.netsync.image = vec![(0x496000, 0x4a0000)];
         wr_bytes(&mut uc, NETWORK, &[1]);
         wr_bytes(&mut uc, SCREEN, &[if hosting { 6 } else { 7 }]);
@@ -587,7 +1016,105 @@ mod tests {
 
     #[test]
     fn config_reads_switches_and_defaults_to_on_every_30() {
-        assert_eq!(Config::default(), Config { seeds: true, resync: true, every: 30 });
+        assert_eq!(Config::default(), Config { seeds: true, resync: true, every: 30, ai: false });
+    }
+
+    fn controllers(uc: &Uc) -> Vec<u8> {
+        (0..4).map(|c| rd_bytes(uc, 0x497801 + c * 0x14, 1)[0]).collect()
+    }
+
+    /// Fix C20 in two copies: the host's option gives the empty clans to the computer on both; the
+    /// host runs their ticks and the peer writes what they changed, less local and non-game memory.
+    #[test]
+    fn computer_clans_run_on_the_host_and_their_writes_reach_the_peer() {
+        use crate::native::UcBackend;
+        use rl_game::port::Mem;
+        let (a, b): (Queue, Queue) = Default::default();
+        let (mut host, mut peer) = (copy(true, &a, &b), copy(false, &b, &a));
+        for uc in [&mut host, &mut peer] {
+            wr32(uc, PLAYERS_PTR.addr, 0x497800);
+            wr_bytes(uc, 0x497801, &[1]);
+            wr_bytes(uc, 0x497801 + 0x14, &[1]);
+            end_frame(uc);
+        }
+        host.get_data_mut().netsync.config.ai = true;
+        for uc in [&mut host, &mut peer] {
+            wr_bytes(uc, SCREEN, &[0]);
+            end_frame(uc);
+        }
+        for uc in [&host, &peer] {
+            assert_eq!(controllers(uc), [1, 1, 2, 2]);
+            assert_eq!(uc.get_data().netsync.ai_clans, 0xc);
+        }
+        assert_eq!(ai_tick_begin(&mut host, 1), AiTick::Run, "a human's clan");
+        assert_eq!(ai_tick_begin(&mut host, 2), AiTick::Record);
+        {
+            let mut be = UcBackend { uc: &mut host, touched: false };
+            be.wr_bytes(0x497000, &[1, 2, 3, 4]);
+            be.wr32(0x497010, 0x55);
+            // Local (sound volumes) and outside the game's memory (a stack, say): not sent.
+            be.wr_bytes(0x498f14, &[9]);
+            be.wr_bytes(0x4f0000, &[7]);
+        }
+        // The host's own player (clan 0) is told by the game itself; clan 1, a human, is on the peer.
+        assert!(!ai_notice_for(&mut host, 0) && !ai_notice_for(&mut host, 2) && ai_notice_for(&mut host, 1));
+        let told = AiNotice { clan: 1, kind: 0xa, value: 0x18f, slots: false };
+        host.get_data_mut().netsync.ai_notices_out.push(told);
+        ai_tick_end(&mut host, 2);
+        assert_eq!(host.get_data().netsync.ai_writes, None);
+        assert_eq!(ai_tick_begin(&mut peer, 2), AiTick::Applied);
+        assert_eq!(peer.get_data().netsync.ai_notices_in, [told]);
+        assert!(!ai_notice_for(&mut host, 1), "only during a tick");
+        assert_eq!((rd32(&peer, 0x497000), rd32(&peer, 0x497010)), (0x0403_0201, 0x55));
+        assert_eq!((rd_bytes(&peer, 0x498f14, 1)[0], rd_bytes(&peer, 0x4f0000, 1)[0]), (0, 0));
+        assert_eq!(shared(&host), shared(&peer));
+        let (h, p) = (host.get_data().netsync.ai_stats, peer.get_data().netsync.ai_stats);
+        assert_eq!((h.ticks, h.bytes, h.spans), (1, 8, 2));
+        assert_eq!((p.ticks, p.bytes, p.spans, p.sent), (1, 8, 2, h.sent));
+    }
+
+    /// With the option off nothing changes: no clan is the computer's and every tick runs.
+    #[test]
+    fn without_the_option_the_empty_clans_stay_empty() {
+        let (a, b): (Queue, Queue) = Default::default();
+        let (mut host, mut peer) = (copy(true, &a, &b), copy(false, &b, &a));
+        for uc in [&mut host, &mut peer] {
+            wr32(uc, PLAYERS_PTR.addr, 0x497800);
+            wr_bytes(uc, 0x497801, &[1]);
+            end_frame(uc);
+        }
+        for uc in [&mut host, &mut peer] {
+            wr_bytes(uc, SCREEN, &[0]);
+            end_frame(uc);
+            assert_eq!(controllers(uc), [1, 0, 0, 0]);
+            assert_eq!(ai_tick_begin(uc, 2), AiTick::Run);
+        }
+    }
+
+    #[test]
+    fn write_logs_merge_and_meet_the_shared_ranges() {
+        assert_eq!(merge_writes(vec![(0x20, 4), (0x10, 4), (0x14, 2), (0x22, 8)]), [(0x10, 0x16), (0x20, 0x2a)]);
+        assert_eq!(
+            intersect(&[(0x10, 0x30), (0x40, 0x50)], &[(0x0, 0x18), (0x28, 0x44)]),
+            [(0x10, 0x18), (0x28, 0x30), (0x40, 0x44)]
+        );
+        let old = [(0x100, 0x110), (0x200, 0x204)];
+        let before = [0u8; 20];
+        let mut after = [0u8; 20 + 8];
+        after[1] = 1;
+        after[5] = 2;
+        after[15] = 3;
+        // Cut up differently after (0x100..0x104 and 0x104..0x110): compared by address. The range at
+        // 0x300 is new: changed whole.
+        let ranges = [(0x100, 0x104), (0x104, 0x110), (0x200, 0x204), (0x300, 0x308)];
+        let want = [(0x101, 0x102), (0x105, 0x106), (0x10f, 0x110), (0x300, 0x308)];
+        assert_eq!(changed(&old, &before, &ranges, &after), want);
+        let spans = vec![(0x101, vec![1, 0, 0, 0, 2]), (0x10f, vec![3])];
+        let notices = [AiNotice { clan: 1, kind: 0x21, value: 0x25d, slots: true }];
+        let f = ai_delta_frame(7, 3, &notices, &spans);
+        assert_eq!((u32_at(&f, 1), f[5]), (Some(7), 3));
+        assert_eq!(parse_ai_delta(&f), Some((notices.to_vec(), spans)));
+        assert_eq!(parse_ai_delta(&f[..f.len() - 1]), None);
     }
 
     #[test]

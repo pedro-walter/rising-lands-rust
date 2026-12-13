@@ -1,7 +1,7 @@
 # Multiplayer plan (MP-01 .. MP-03)
 
-Written 2026-12-11 by the main thread, from the owner's answers to D3 (`docs/P5_PLAN.md`) and a read of the code. **MP-01 has run
-it (2026-12-13)**: what was confirmed is marked below; details in `batches/MP-01.md` Result.
+Written 2026-12-11 by the main thread, from the owner's answers to D3 (`docs/P5_PLAN.md`) and a read of the code. **MP-01 .. MP-03
+are done (2026-12-13)**: what was confirmed is marked below; details in the batches' Results.
 
 ## What the owner asked for (2026-12-11)
 
@@ -33,6 +33,7 @@ this plan: multiplayer is tested before the emulator is removed (P5-09). The ord
 
 1. **The AI's generator is seeded from the clock** (`ai::profile::init_defaults`, `0x47fb15`, calls `zones::rand(ctx, 0)` which
    reads `timeGetTime`). AI run on two peers would differ at once. With host-only AI (MP-03) this does not matter.
+   **MP-03**: C18 sends this seed too, and the host's deltas carry its later values; only the host draws from it.
 2. **The game RNG (`0x497164`) is seeded once, at start-up** (`startup::init_game` calls `rng::bump_seed(1)`), not when a network game
    starts. Anything that drew from it before (a single-player game played first, menu effects) leaves peers with different seeds.
    The seed is not in save files either (C11). Likely fix: the host sends its seed (and the AI seed) with the start message.
@@ -78,6 +79,11 @@ details in `batches/MP-02.md` Result. As designed below, except: no pause messag
 * Anything a player notices (a pause, a refusal) is a fix behind a `Fix::*` id in `docs/FIXES.md`; ask the owner for its default.
 
 ### MP-03: optional computer clans, run by the host
+
+**Done (MP-03, 2026-12-13)**: fix C20, `crates/rl-hybrid/src/netsync.rs` (`ai_tick_begin`/`ai_tick_end`), the pairs `ai`,
+`ai-ally`, `ai-long`; details in `batches/MP-03.md` Result. As designed below, except: the option is an F10 options row of the
+host (the lobby screen is the original's), the host logs the tick's native writes instead of diffing all memory, and notices
+carry what the tick tells a human on another peer. No heap change was seen in an AI tick (detected and logged if one happens).
 
 * A lobby option (off by default; a `Fix::*`/feature id, owner-approved 2026-12-11) gives empty clans to the computer.
 * **Only the host runs `ai::clan_tick`.** The AI changes game memory directly (units, buildings, lists, diplomacy, trade, the shared

@@ -79,4 +79,4 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P5-09 | Remove Unicorn (gated on owner decisions D1, D3) | P5-08 | sonnet |
 | MP-01 | Multiplayer: two copies on loopback, drift report, 20 rows verified, C15 (`docs/MULTIPLAYER_PLAN.md`) (done) | P5-01 | opus |
 | MP-02 | Multiplayer: handshake, desync detection, resync (done) | MP-01 | opus |
-| MP-03 | Multiplayer: optional computer clans, AI run by the host (claimed) | MP-02 | opus |
+| MP-03 | Multiplayer: optional computer clans, AI run by the host (done) | MP-02 | opus |

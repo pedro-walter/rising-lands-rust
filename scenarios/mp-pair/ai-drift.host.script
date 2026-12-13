@@ -1,0 +1,22 @@
+# MP-03: `drift` with computer clans (fix C20, clans 2 and 3 run by the host): the joiner pokes its game
+# seed at counter 120; the host must find it and both resync two steps later, the computer clans' deltas
+# going on around the resync.
+expect resync
+env RL_MP_AI=1
+args --skip-intro
+ticks 6000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+200t:dbg:poke 498db4 123456789 4
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+251t:shot:$OUT/host-1.png
+450t:shot:$OUT/host-200.png
+451t:quit

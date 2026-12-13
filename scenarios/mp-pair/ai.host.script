@@ -1,0 +1,26 @@
+# MP-03: computer clans run by the host (fix C20). As `idle`, with the host's option on (`RL_MP_AI=1`):
+# clans 2 and 3, which nobody plays, are the computer's. Only the host runs them; the joiner writes
+# the host's delta of each of their ticks. 6000 steps (over 3 minutes: the AI's planner periods are
+# 1000 to 10500 ticks) with no input; the clans and buildings are listed at the end on both.
+env RL_MP_AI=1
+args --skip-intro
+ticks 30000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+# The AI's own seed: the lockstep clock starts at 0, which leaves its generator stuck (Park-Miller on 0);
+# a player's clock would not. The host's seed goes to the joiner at the start (C18).
+200t:dbg:poke 498db4 123456789 4
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+251t:shot:$OUT/host-1.png
+6240t:dbg:clas
+6245t:dbg:ents
+6250t:shot:$OUT/host-6000.png
+6251t:quit

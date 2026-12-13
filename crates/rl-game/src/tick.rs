@@ -16,7 +16,7 @@ use crate::layout::video::{SHAKE_INDEX, SHAKE_TABLE};
 use crate::layout::{SCREEN_ID, TICK_COUNTER};
 use crate::misc::{animation, bits, fx, slots, small, util};
 use crate::multiplayer::{commands, screen as lobby};
-use crate::port::{Ctx, Mem, Resumable, port};
+use crate::port::{AiTick, Ctx, Mem, Resumable, port};
 use crate::screen::change::{append_str, copy_str, set_screen};
 use crate::units::{census, ranking};
 use crate::{
@@ -469,7 +469,27 @@ fn game(ctx: &mut Resumable, entry: &Entry) -> bool {
             }
             2 => {
                 campaign::mission(ctx);
-                ai::clan_tick_done(ctx, clan);
+                // Fix C20: in a network game with computer clans only the host runs them; the
+                // other peers write what the host's tick changed.
+                match ctx.ai_tick_begin(clan) {
+                    AiTick::Run => {
+                        ai::clan_tick_done(ctx, clan);
+                    }
+                    AiTick::Record => {
+                        ai::clan_tick_done(ctx, clan);
+                        ctx.ai_tick_end(clan);
+                    }
+                    AiTick::Applied => {
+                        for n in ctx.ai_notices() {
+                            if n.clan == LIST_OWNER.get(ctx) {
+                                messages::push(ctx, n.kind, n.value);
+                                if n.slots {
+                                    misc::slots::layout_slots(ctx, 1);
+                                }
+                            }
+                        }
+                    }
+                }
                 if clan == LIST_OWNER.get(ctx) {
                     input::handle(ctx, clan);
                 }

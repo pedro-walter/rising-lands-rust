@@ -105,6 +105,10 @@ pub fn refuse_alliance(ctx: &mut Ctx, args: u32) -> u32 {
     if LIST_OWNER.get(ctx) as u32 == a {
         let v = ctx.rd16(args.wrapping_add(CLAN)).wrapping_add(0x195);
         messages::push(ctx, 0xa, v);
+    } else if a < 4 && ctx.ai_notice_for(a as u8) {
+        // Fix C20: the human refused is played on another peer.
+        let value = ctx.rd16(args.wrapping_add(CLAN)).wrapping_add(0x195);
+        ctx.ai_notice(crate::port::AiNotice { clan: a as u8, kind: 0xa, value, slots: false });
     }
     YES
 }

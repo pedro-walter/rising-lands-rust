@@ -100,6 +100,8 @@ impl Frontend {
             self.prompt = Some(uc.get_data().ui.last_host.clone());
         }
         uc.get_data_mut().block_edges = !self.prefs.edge_scroll && self.ingame;
+        // Fix C20: only the host's setting counts (its start frame tells the others).
+        uc.get_data_mut().netsync.ai_option = self.prefs.net_ai;
         // Alt+Tab away: the Alt release went to another window, so start again from what the
         // tracker holds now.
         if input.focus_gained {
@@ -664,10 +666,15 @@ mod tests {
         assert!(r.fe.options.is_none(), "F10 toggles it closed again");
         // The switches: edge scroll off blocks the edges in game; full screen follows its row.
         r.fe.ingame = true;
-        r.press(&[Key::F10, Key::Up, Key::Up, Key::Left, Key::Down, Key::Right, Key::Escape]);
+        r.press(&[Key::F10, Key::Up, Key::Up, Key::Up, Key::Left, Key::Down, Key::Right, Key::Escape]);
         assert!(!r.fe.prefs.edge_scroll && r.fe.prefs.fullscreen && r.win.is_fullscreen());
         r.tick();
         assert!(r.uc.get_data().block_edges, "the game no longer sees the pointer at the edges");
+        // Fix C20: the last row, computer clans in a network game this copy hosts.
+        assert!(!r.fe.prefs.net_ai && !r.uc.get_data().netsync.ai_option);
+        r.press(&[Key::F10, Key::Up, Key::Right, Key::Escape]);
+        r.tick();
+        assert!(r.fe.prefs.net_ai && r.uc.get_data().netsync.ai_option);
         let saved = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
         assert_eq!(Prefs::parse(&saved), r.fe.prefs);
         std::fs::remove_dir_all(&dir).ok();

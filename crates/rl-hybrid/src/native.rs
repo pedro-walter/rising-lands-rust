@@ -403,6 +403,10 @@ impl rl_mem::Mem for UcBackend<'_, '_> {
     }
 
     fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+        // Fix C20: the host notes where a computer clan's tick writes.
+        if let Some(log) = self.uc.get_data_mut().netsync.ai_writes.as_mut() {
+            log.push((addr, data.len() as u32));
+        }
         if self.uc.mem_write(addr.into(), data).is_err() {
             for (i, b) in data.iter().enumerate() {
                 let _ = self.uc.mem_write(addr.wrapping_add(i as u32).into(), &[*b]);
@@ -426,6 +430,7 @@ impl Backend for UcBackend<'_, '_> {
 
     fn call_guest(&mut self, addr: u32, regs: &mut Regs, stack: &[u32]) -> Result<(), String> {
         self.touched = true;
+        crate::netsync::guest_ran(self.uc);
         write_regs(self.uc, regs, None);
         let r = call_guest(self.uc, addr, stack);
         *regs = read_regs(self.uc);
@@ -434,6 +439,26 @@ impl Backend for UcBackend<'_, '_> {
 
     fn count(&mut self, p: &'static Port) {
         self.uc.get_data_mut().natives.count(p.addr);
+    }
+
+    fn ai_tick_begin(&mut self, clan: u8) -> rl_game::port::AiTick {
+        crate::netsync::ai_tick_begin(self.uc, clan)
+    }
+
+    fn ai_tick_end(&mut self, clan: u8) {
+        crate::netsync::ai_tick_end(self.uc, clan)
+    }
+
+    fn ai_notice_for(&mut self, clan: u8) -> bool {
+        crate::netsync::ai_notice_for(self.uc, clan)
+    }
+
+    fn ai_notice(&mut self, notice: rl_game::port::AiNotice) {
+        self.uc.get_data_mut().netsync.ai_notices_out.push(notice);
+    }
+
+    fn ai_notices(&mut self) -> Vec<rl_game::port::AiNotice> {
+        std::mem::take(&mut self.uc.get_data_mut().netsync.ai_notices_in)
     }
 
     fn fpu(&self) -> Fpu {

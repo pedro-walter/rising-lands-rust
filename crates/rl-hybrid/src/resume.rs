@@ -225,6 +225,7 @@ impl Backend for CoBackend<'_, '_> {
     }
 
     fn call_guest_resumable(&mut self, addr: u32, regs: &mut Regs, stack: &[u32]) -> Result<(), String> {
+        self.run.with(crate::netsync::guest_ran);
         self.run.with(|uc| write_regs(uc, regs, None));
         self.run.call_guest(addr, stack);
         *regs = self.run.with(|uc| read_regs(uc));
@@ -274,6 +275,26 @@ impl Backend for CoBackend<'_, '_> {
 
     fn count(&mut self, p: &'static Port) {
         self.with(|b| b.count(p));
+    }
+
+    fn ai_tick_begin(&mut self, clan: u8) -> rl_game::port::AiTick {
+        self.with(|b| b.ai_tick_begin(clan))
+    }
+
+    fn ai_tick_end(&mut self, clan: u8) {
+        self.with(|b| b.ai_tick_end(clan));
+    }
+
+    fn ai_notice_for(&mut self, clan: u8) -> bool {
+        self.with(|b| b.ai_notice_for(clan))
+    }
+
+    fn ai_notice(&mut self, notice: rl_game::port::AiNotice) {
+        self.with(|b| b.ai_notice(notice));
+    }
+
+    fn ai_notices(&mut self) -> Vec<rl_game::port::AiNotice> {
+        self.with(|b| b.ai_notices())
     }
 
     fn fpu(&self) -> Fpu {
