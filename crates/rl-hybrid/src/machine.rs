@@ -16,7 +16,7 @@ pub const STUB_SIZE: u32 = 0x10000;
 /// Return address pushed for guest callbacks; hitting it resumes the interrupted stub.
 pub const TRAMP: u32 = STUB_BASE;
 pub use rl_host::heap::{HEAP_BASE, HEAP_SIZE};
-use rl_mem::{IMAGE_END, STACK_SIZE, STACK_TOP};
+use rl_mem::{STACK_SIZE, STACK_TOP};
 
 pub type Uc<'a> = Unicorn<'a, State>;
 
@@ -196,6 +196,22 @@ impl AsCore for Machine {
     }
 }
 
+impl Backend for Machine {
+    fn console(&mut self, line: &str) -> String {
+        crate::debug::run(&mut self.uc, line)
+    }
+}
+
+impl crate::core::Driver for Machine {
+    fn step(&mut self) -> Result<Option<u32>, Box<dyn Error>> {
+        Machine::step(self, 0)
+    }
+
+    fn finish(&mut self) {
+        crate::coverage::finish(&self.uc);
+    }
+}
+
 /// Allocates guest memory and clears it.
 pub fn zeroed_alloc(m: &mut (impl AsCore + ?Sized), size: u32) -> u32 {
     let a = m.core_mut().alloc(size);
@@ -291,37 +307,19 @@ impl Machine {
     ) -> Result<Machine, Box<dyn Error>> {
         let bytes = std::fs::read(exe)?;
         let img = pe::load(&bytes)?;
-        let state = State::new(install, disc, userdir);
-        let mut uc = Unicorn::new_with_data(Arch::X86, Mode::MODE_32, state).map_err(|e| format!("unicorn: {e:?}"))?;
+        let mut state = State::new(install, disc, userdir);
         // All guest memory is host memory (`HostRam`, in the core): the host reads and writes it
         // without Unicorn, the state hash in place, a host service adds an interface's stubs.
-        map_ram(&mut uc, img.base, (img.size + 0xfff) & !0xfff)?;
-        for (a, d) in &img.chunks {
-            wr_bytes(&mut uc, *a, d);
+        let names = state.core.map_guest(&img)?;
+        state.stubs = names.into_iter().map(|name| Stub { name }).collect();
+        let mut uc = Unicorn::new_with_data(Arch::X86, Mode::MODE_32, state).map_err(|e| format!("unicorn: {e:?}"))?;
+        let blocks: Vec<(u32, u32, *mut u8)> =
+            uc.get_data_mut().ram.iter_mut().map(|r| (r.base(), r.len(), r.as_mut_ptr())).collect();
+        for (base, len, ptr) in blocks {
+            // SAFETY: the memory stays allocated until `uc` is closed (see `HostRam`'s doc).
+            unsafe { uc.mem_map_ptr(base as u64, len as u64, Prot::ALL, ptr.cast()) }
+                .map_err(|e| format!("map {base:#x}: {e:?}"))?;
         }
-        // F03 (docs/FIXES.md): the building table (0x49a0c8, stride 0x114) is indexed by 16-bit ids that may be 0xffff
-        // ("none") with no range check in dozens of accessors; zeroed pages up to the end of what
-        // such an index can reach turn those reads into harmless zeros instead of a fault.
-        let tail = (img.base + img.size + 0xfff) & !0xfff;
-        map_ram(&mut uc, tail, IMAGE_END - tail)?;
-        map_ram(&mut uc, STACK_TOP - STACK_SIZE, STACK_SIZE)?;
-        map_ram(&mut uc, HEAP_BASE, HEAP_SIZE)?;
-        map_ram(&mut uc, STUB_BASE, STUB_SIZE)?;
-        wr_bytes(&mut uc, TRAMP, &[0xc3]);
-
-        // One stub per import; `ret N` pops the stdcall arguments.
-        let mut next = STUB_BASE + 16;
-        for imp in &img.imports {
-            let (bytes, cdecl) = win32::arg_bytes(&imp.dll, &imp.name);
-            let code: Vec<u8> = if cdecl { vec![0xc3] } else { vec![0xc2, bytes as u8, (bytes >> 8) as u8] };
-            wr_bytes(&mut uc, next, &code);
-            wr32(&mut uc, imp.slot, next);
-            let idx = uc.get_data().stubs.len();
-            uc.get_data_mut().stubs.push(Stub { name: imp.name.clone() });
-            assert_eq!(idx as u32 * 16 + STUB_BASE + 16, next);
-            next += 16;
-        }
-        uc.get_data_mut().com.table.next_stub = next;
         // Flat GDT so guest code that saves and restores segment registers works.
         const GDT: u32 = 0x7e00_0000;
         const TEB: u32 = GDT + 0x2000;
@@ -417,27 +415,7 @@ impl Machine {
         }
         // Ported functions, before the first `emu_start`.
         crate::native::install(&mut uc, natives, crate::native::log_from_env()).map_err(|e| format!("native: {e}"))?;
-        let config = crate::lockstep::Config::from_env()?;
-        // A lockstep run stays off the network, so that it depends on nothing but its recording;
-        // `RL_MP_NET` (the two-copy harness, `rl-tool mp-pair`) keeps it on.
-        if config.is_none() || std::env::var_os("RL_MP_NET").is_some() {
-            let net = crate::net::Net::new();
-            net.set_identity(crate::net::Identity {
-                build: crate::netsync::build_id(),
-                rules: format!("{:?}", uc.get_data().rules.profile).to_ascii_lowercase(),
-                content: crate::netsync::content_hash(&uc.get_data().vfs, &bytes),
-            });
-            let s = uc.get_data_mut();
-            s.com.dplay = rl_host::dplay::Objects::new(net);
-            s.netsync.enabled = true;
-            s.netsync.config = crate::netsync::Config::from_env();
-            s.netsync.image = crate::lockstep::writable_sections(&bytes);
-        }
-        uc.get_data_mut().mp_trace = crate::mp::Trace::from_env()?.map(Box::new);
-        if let Some(cfg) = config {
-            let ls = crate::lockstep::Lockstep::new(&cfg, crate::lockstep::writable_sections(&bytes))?;
-            uc.get_data_mut().lockstep = Some(Box::new(ls));
-        }
+        uc.get_data_mut().core.configure(&bytes)?;
         if let Some(path) = std::env::var_os("RL_COVERAGE") {
             crate::coverage::install(&mut uc, path.into()).map_err(|e| format!("coverage: {e}"))?;
         }

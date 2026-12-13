@@ -1,6 +1,7 @@
 //! Debug console: commands that poke the running game's memory (stockpile, cheats, ...).
 //! Opened with the key left of `1` in the window, or from scripts with `dbg <command>`.
 
+use crate::core::{CALL_TRAP, Console};
 use crate::machine::{AsCore, Core, Uc, rd_bytes, rd32, reg, set_reg, wr_bytes, wr32};
 use rl_host::dplay::Message;
 use unicorn_engine::RegisterX86 as R;
@@ -38,14 +39,15 @@ fn hex(s: &str) -> Option<u32> {
     u32::from_str_radix(s.trim_start_matches("0x"), 16).ok()
 }
 
-/// Writable guest regions worth diffing (the game's data and its heap, not the stack or the screen).
-fn data_regions(uc: &Uc) -> Vec<(u64, usize)> {
-    uc.mem_regions()
-        .unwrap_or_default()
-        .iter()
-        .filter(|r| r.perms & 2 != 0 && r.end - r.begin < 0x400_0000)
-        .map(|r| (r.begin, (r.end - r.begin + 1) as usize))
-        .collect()
+/// Guest regions worth diffing (the game's data, not the 512 MB heap window).
+fn data_regions(c: &Core) -> Vec<(u64, usize)> {
+    c.ram.iter().filter(|r| r.len() < 0x400_0000).map(|r| (r.base() as u64, r.len() as usize)).collect()
+}
+
+/// The guest bytes `[b, b + n)`, if they are all mapped.
+fn read_vec(c: &Core, b: u64, n: usize) -> Option<Vec<u8>> {
+    let mut v = vec![0; n];
+    c.read(b as u32, &mut v).then_some(v)
 }
 
 /// Slots of the building table (0x114 bytes each, 1000 of them). Byte +5 is the state (2 = under
@@ -55,9 +57,6 @@ const BLD_TABLE: u32 = 0x49a0c8;
 const BLD_TIME: u32 = 0x495d90;
 const BLD_SLOTS: u32 = 1000;
 const BLD_SIZE: u32 = 0x114;
-
-/// Where a called guest function returns to: inside the PE header, never executed.
-const CALL_TRAP: u32 = 0x40_0010;
 
 /// Runs a guest function (Watcom register convention: EAX, EDX, EBX, ECX, then the stack) to its
 /// return and gives back EAX, leaving the interrupted guest state untouched. Only call this while
@@ -125,6 +124,21 @@ fn call_guest_with(uc: &mut Uc, target: u32, regs: [u32; 4], extra: &[(R, u32)],
     }
 }
 
+impl Console for Uc<'_> {
+    fn console_call(
+        &mut self,
+        target: u32,
+        regs: [u32; 4],
+        esi: Option<u32>,
+        edi: Option<u32>,
+        stack: &[u32],
+    ) -> Result<u32, String> {
+        let extra: Vec<(R, u32)> =
+            [(R::ESI, esi), (R::EDI, edi)].into_iter().filter_map(|(r, v)| Some((r, v?))).collect();
+        call_guest_with(self, target, regs, &extra, stack)
+    }
+}
+
 /// Techs: research items per area (0..4), 30 per area. `TECH_DONE` holds, per player (16 bytes) and
 /// area, how many items are done; `TECH_TOTAL` is the per-player grand total.
 const TECH_DONE: u32 = 0x5080f4;
@@ -153,10 +167,10 @@ pub fn tick(c: &mut Core) {
 /// words 1 to 4 its arguments, a "present" dword at +0xc) or any bytes from player `de` (0: the
 /// system). The message goes to this machine's receive queue, as if the network had brought it;
 /// nothing is sent.
-fn dplay_message(uc: &Uc, args: &[&str]) -> Option<Message> {
+fn dplay_message(c: &Core, args: &[&str]) -> Option<Message> {
     Some(match args {
         ["join", id, name @ ..] => {
-            let players = uc.get_data().com.dplay.net.players().len() as u32 + 1;
+            let players = c.com.dplay.net.players().len() as u32 + 1;
             Message::player_joined(hex(id)?, &name.join(" "), players)
         }
         ["left", id] => Message::player_left(hex(id)?),
@@ -179,7 +193,7 @@ fn dplay_message(uc: &Uc, args: &[&str]) -> Option<Message> {
 }
 
 /// Runs one console command; the returned text is shown to the user.
-pub fn run(uc: &mut Uc, line: &str) -> String {
+pub fn run(uc: &mut (impl Console + ?Sized), line: &str) -> String {
     crate::lockstep::note_command(uc.core_mut(), line);
     let w: Vec<&str> = line.split_whitespace().collect();
     match w.as_slice() {
@@ -208,8 +222,8 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
             v.join(", ")
         }
         ["tech"] => {
-            let t = |uc: &Uc, a| rd_bytes(uc, TECH_DONE + a, 1)[0];
-            (0..4).map(|a| format!("{} {}", AREAS[a as usize], t(uc, a))).collect::<Vec<_>>().join(", ")
+            let t = |c: &Core, a| rd_bytes(c, TECH_DONE + a, 1)[0];
+            (0..4).map(|a| format!("{} {}", AREAS[a as usize], t(uc.core(), a))).collect::<Vec<_>>().join(", ")
         }
         ["tech", area, n, rest @ ..] => {
             let Some(a) = AREAS.iter().position(|x| x == area).or_else(|| area.parse().ok().filter(|a| *a < 4)) else {
@@ -223,7 +237,7 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
             let slot = TECH_DONE + player * 16 + a as u32;
             let cur = rd_bytes(uc, slot, 1)[0] as u32;
             for idx in cur..n {
-                if let Err(e) = call_guest(uc, 0x470f98, [player, idx, a as u32, 1], &[]) {
+                if let Err(e) = uc.console_call(0x470f98, [player, idx, a as u32, 1], None, None, &[]) {
                     return e;
                 }
             }
@@ -288,7 +302,7 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
                 (0x44fe42, [slot, tile, 0, 0]),
                 (0x445fbc, [slot, tile, 0, 0]),
             ] {
-                let r = call_guest(uc, f, regs, &[]);
+                let r = uc.console_call(f, regs, None, None, &[]);
                 if let Err(e) = r {
                     return format!("ERRO EM {f:#x}: {e}");
                 }
@@ -327,7 +341,7 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
                 let rec = base + slot * 0x114;
                 let b = rd_bytes(uc, rec, 3);
                 if b[0] == owner && b[2] != 0 {
-                    let _ = call_guest(uc, 0x457058, [slot, 0, 0, 0], &[]);
+                    let _ = uc.console_call(0x457058, [slot, 0, 0, 0], None, None, &[]);
                     wr_bytes(uc, rec + 2, &[0]);
                     n += 1;
                 }
@@ -398,7 +412,7 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
             let (Ok(a), Ok(b), Ok(e)) = (a.parse::<u32>(), b.parse::<u32>(), e.parse::<u32>()) else {
                 return "USO: grudge <vitima> <ofensor> <evento>".into();
             };
-            match call_guest(uc, 0x475118, [a, b, e, 0], &[]) {
+            match uc.console_call(0x475118, [a, b, e, 0], None, None, &[]) {
                 Ok(_) => "EVENTO APLICADO".into(),
                 Err(e) => e,
             }
@@ -408,7 +422,7 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
             let (Ok(u), Ok(b), Ok(k)) = (u.parse::<u32>(), b.parse::<u32>(), k.parse::<u32>()) else {
                 return "USO: steal <unidade> <predio> <0-3>".into();
             };
-            match call_guest(uc, 0x4456c9, [u, 3, b, k], &[]) {
+            match uc.console_call(0x4456c9, [u, 3, b, k], None, None, &[]) {
                 Ok(_) => "ORDEM DE ROUBO DADA".into(),
                 Err(e) => e,
             }
@@ -418,24 +432,24 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
         ["call", addr, args @ ..] => {
             let usage = || "USO: call <endereco> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v]".to_string();
             let Some(a) = hex(addr) else { return usage() };
-            let (mut vals, mut extra) = (Vec::new(), Vec::new());
+            let (mut vals, mut esi, mut edi) = (Vec::new(), None, None);
             for t in args {
                 let (r, v) = match t.split_once('=') {
-                    Some(("esi", v)) => (Some(R::ESI), v),
-                    Some(("edi", v)) => (Some(R::EDI), v),
+                    Some(("esi", v)) => (Some(&mut esi), v),
+                    Some(("edi", v)) => (Some(&mut edi), v),
                     Some(_) => return usage(),
                     None => (None, *t),
                 };
                 let Some(v) = hex(v) else { return usage() };
                 match r {
-                    Some(r) => extra.push((r, v)),
+                    Some(r) => *r = Some(v),
                     None => vals.push(v),
                 }
             }
             let mut regs4 = [0u32; 4];
             let n = vals.len().min(4);
             regs4[..n].copy_from_slice(&vals[..n]);
-            match call_guest_with(uc, a, regs4, &extra, &vals[n..]) {
+            match uc.console_call(a, regs4, esi, edi, &vals[n..]) {
                 Ok(eax) => format!("EAX = {eax:#x}"),
                 Err(e) => e,
             }
@@ -446,7 +460,7 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
             let Ok(p) = p.parse::<u32>() else { return "USO: aiexec <jogador> [n]".into() };
             let n: u32 = rest.first().and_then(|n| n.parse().ok()).unwrap_or(1);
             for _ in 0..n {
-                if let Err(e) = call_guest(uc, 0x47d314, [0x5148b0 + p.min(4) * 16, 0, 0, 0], &[]) {
+                if let Err(e) = uc.console_call(0x47d314, [0x5148b0 + p.min(4) * 16, 0, 0, 0], None, None, &[]) {
                     return e;
                 }
             }
@@ -457,14 +471,14 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
             let (Ok(a), Ok(b)) = (a.parse::<u32>(), b.parse::<u32>()) else {
                 return "USO: diplo <proponente> <ia>".into();
             };
-            match call_guest(uc, 0x47fc1b, [a, b, 0, 0], &[0, 0, 0, 0]) {
+            match uc.console_call(0x47fc1b, [a, b, 0, 0], None, None, &[0, 0, 0, 0]) {
                 Ok(_) => "PROPOSTA ENVIADA".into(),
                 Err(e) => e,
             }
         }
         ["instant", rest @ ..] => {
             let on = !matches!(rest.first(), Some(&"off"));
-            uc.get_data_mut().instant_build = on;
+            uc.core_mut().instant_build = on;
             format!("CONSTRUCAO INSTANTANEA {}", if on { "LIGADA" } else { "DESLIGADA" })
         }
         ["peek", a, rest @ ..] => {
@@ -489,18 +503,18 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
             wr_bytes(uc, a, &b);
             format!("{a:#x} = {} BYTES", b.len())
         }
-        ["dp", args @ ..] => match dplay_message(uc, args) {
+        ["dp", args @ ..] => match dplay_message(uc.core(), args) {
             Some(m) => {
-                let queue = &mut uc.get_data_mut().com.dplay.queue;
+                let queue = &mut uc.core_mut().com.dplay.queue;
                 queue.push_back(m);
                 format!("MENSAGEM NA FILA ({})", queue.len())
             }
             None => "USO: dp join <id> [nome] | left <id> | lost | host | cmd <de> <comando> [args...] | msg <de> <para> <bytes...>".into(),
         },
         ["snap"] => {
-            let regs = data_regions(uc);
+            let regs = data_regions(uc.core());
             let snap: Vec<_> =
-                regs.iter().filter_map(|&(b, n)| uc.mem_read_as_vec(b, n).ok().map(|d| (b, d))).collect();
+                regs.iter().filter_map(|&(b, n)| read_vec(uc.core(), b, n).map(|d| (b, d))).collect();
             let total: usize = snap.iter().map(|s| s.1.len()).sum();
             *SNAP.lock().unwrap() = snap;
             format!("SNAP: {} KB", total / 1024)
@@ -510,7 +524,7 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
             let mut snap = SNAP.lock().unwrap();
             let mut n = 0;
             for (b, old) in snap.iter_mut() {
-                let Ok(new) = uc.mem_read_as_vec(*b, old.len()) else { continue };
+                let Some(new) = read_vec(uc.core(), *b, old.len()) else { continue };
                 for i in (0..old.len().saturating_sub(1)).step_by(2) {
                     let (o, v) = (u16::from_le_bytes([old[i], old[i + 1]]), u16::from_le_bytes([new[i], new[i + 1]]));
                     if v > o && v - o <= 200 && *b < 0xf00_0000 {
@@ -526,7 +540,7 @@ pub fn run(uc: &mut Uc, line: &str) -> String {
             let snap = SNAP.lock().unwrap();
             let mut n = 0;
             for (b, old) in snap.iter() {
-                let Ok(new) = uc.mem_read_as_vec(*b, old.len()) else { continue };
+                let Some(new) = read_vec(uc.core(), *b, old.len()) else { continue };
                 let mut i = 0;
                 while i + 2 <= old.len() {
                     if old[i..i + 2] != new[i..i + 2] {

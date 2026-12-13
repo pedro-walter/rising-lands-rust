@@ -79,6 +79,25 @@ pub struct Opts {
     pub scenarios: PathBuf,
     pub work: PathBuf,
     pub jobs: usize,
+    /// `--backend`: the machine runs with every port on use (`emu` or `flat`, P5-05). Runs with
+    /// ports off, or some of them, need guest code: they always use the emulator.
+    pub backend: String,
+}
+
+impl Opts {
+    pub fn new(scenarios: PathBuf, work: PathBuf, jobs: usize) -> Opts {
+        Opts { scenarios, work, jobs, backend: "emu".into() }
+    }
+
+    /// Whether every run with every port on uses the flat machine.
+    pub fn flat(&self) -> bool {
+        self.backend == "flat"
+    }
+
+    /// The backend of a run with the `RL_NATIVE` selection `native`.
+    pub fn backend_for(&self, native: &str) -> &str {
+        if native == "all" { &self.backend } else { "emu" }
+    }
 }
 
 /// One headless run of the game.
@@ -105,6 +124,7 @@ impl Run {
         let mut c = Command::new(game_bin()?);
         c.args(&self.args).env("RL_HEADLESS", "1").env("RL_USERDIR", &self.user);
         for k in [
+            "RL_BACKEND",
             "RL_SCRIPT",
             "RL_RECORD",
             "RL_REPLAY",
@@ -142,6 +162,14 @@ impl Run {
         }
         Ok(())
     }
+}
+
+/// An error for a command that watches guest code (or records the original) on `--backend flat`.
+fn emu_only(o: &Opts, cmd: &str) -> Res {
+    if o.flat() {
+        return Err(format!("{cmd} runs the original's code: it needs --backend emu").into());
+    }
+    Ok(())
 }
 
 /// Runs `f` over `items` on up to `jobs` threads, keeping the order. Each thread takes the
@@ -235,6 +263,7 @@ pub fn what_differs(a: &[Frame], b: &[Frame], f: u64) -> &'static str {
 /// `rl-tool record NAME...`: plays `scenarios/NAME.script` with every port off and writes
 /// `NAME.rec` and `NAME.hashes` next to it.
 pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
+    emu_only(o, "record")?;
     let names = pick(&o.scenarios, "script", which)?;
     let runs: Vec<(String, Run)> = names
         .iter()
@@ -292,6 +321,7 @@ pub(crate) fn replay_run(
     let dir = o.work.join(name);
     let hashes = dir.join(format!("{tag}.hashes"));
     let mut env = vec![
+        ("RL_BACKEND".into(), o.backend_for(native).to_string()),
         ("RL_NATIVE".into(), native.to_string()),
         ("RL_REPLAY".into(), rec.display().to_string()),
         ("RL_HASHES".into(), hashes.display().to_string()),
@@ -640,6 +670,7 @@ pub fn roll_up(funcs: &[Function], blocks: &BTreeMap<u32, (u32, u64)>) -> Vec<(u
 
 /// `rl-tool coverage`: replays scenarios with `RL_COVERAGE` and rolls the blocks up per function.
 pub fn cmd_coverage(o: &Opts, which: &[String], native: &str, functions: &Path) -> Res {
+    emu_only(o, "coverage")?;
     let names = pick(&o.scenarios, "rec", which)?;
     let funcs =
         parse_functions(&std::fs::read_to_string(functions).map_err(|e| format!("{}: {e}", functions.display()))?);
@@ -801,6 +832,7 @@ pub fn cmd_audio_hash(o: &Opts, which: &[String], native: &str) -> Res<bool> {
 /// `rl-tool stubs`: replays scenarios with all ports on and `RL_STUBS`, counting every call that
 /// reached an import stub (Win32 or COM) by caller; writes `<work>/stubs.csv`.
 pub fn cmd_stubs(o: &Opts, which: &[String], native: &str, functions: &Path) -> Res {
+    emu_only(o, "stubs")?;
     let names = pick(&o.scenarios, "rec", which)?;
     let funcs =
         parse_functions(&std::fs::read_to_string(functions).map_err(|e| format!("{}: {e}", functions.display()))?);
@@ -1100,7 +1132,7 @@ mod tests {
         let sc = d.join("scenarios");
         std::fs::create_dir_all(&sc).unwrap();
         std::fs::write(sc.join("s1.script"), "ticks 3\n").unwrap();
-        let o = Opts { scenarios: sc.clone(), work: d.join("work"), jobs: 2 };
+        let o = Opts::new(sc.clone(), d.join("work"), 2);
         cmd_record(&o, &[]).unwrap();
         assert_eq!(read_hashes(&sc.join("s1.hashes")).unwrap(), [(1, 0xa), (2, 0xa), (3, 0xa)]);
         // Capture: sharded and unsharded, cached on the second run, forced on the third.

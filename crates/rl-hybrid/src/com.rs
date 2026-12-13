@@ -262,11 +262,11 @@ pub struct IndexedSnapshot {
 }
 
 /// The primary surface as 8-bit indexed pixels and a 256-entry RGB palette, if one exists.
-pub fn snapshot_indexed(uc: &mut Uc) -> Option<IndexedSnapshot> {
-    let (s, entries) = uc.get_data().com.ddraw.screen()?;
+pub fn snapshot_indexed(c: &Core) -> Option<IndexedSnapshot> {
+    let (s, entries) = c.com.ddraw.screen()?;
     let (w, h, mem) = (s.w, s.h, s.mem);
     let entries = entries.copied().unwrap_or([0u8; 1024]);
-    let pixels = rd_bytes(uc, mem, (w * h) as usize);
+    let pixels = rd_bytes(c, mem, (w * h) as usize);
     let mut palette = [[0u8; 3]; 256];
     let (chunks, _) = entries.as_chunks::<4>();
     for (dst, &[r, g, b, _]) in palette.iter_mut().zip(chunks) {
@@ -276,8 +276,8 @@ pub fn snapshot_indexed(uc: &mut Uc) -> Option<IndexedSnapshot> {
 }
 
 /// The primary surface as RGBA, if one exists.
-pub fn snapshot(uc: &mut Uc) -> Option<(u32, u32, Vec<u8>)> {
-    let s = snapshot_indexed(uc)?;
+pub fn snapshot(c: &Core) -> Option<(u32, u32, Vec<u8>)> {
+    let s = snapshot_indexed(c)?;
     let mut out = Vec::with_capacity(s.pixels.len() * 4);
     for i in s.pixels {
         let [r, g, b] = s.palette[i as usize];
@@ -384,7 +384,7 @@ mod tests {
         assert_eq!(call(&mut uc, dd, "CreateSurface", &[d, out, 0]), 0);
         let prim = rd32(&uc, out);
         assert_eq!(uc.get_data().com.ddraw.primary, Some(prim));
-        assert!(snapshot(&mut uc).is_some_and(|(w, h, _)| (w, h) == (4, 2)));
+        assert!(snapshot(uc.core()).is_some_and(|(w, h, _)| (w, h) == (4, 2)));
         let back_out = scratch(&mut uc, 4);
         assert_eq!(call(&mut uc, prim, "GetAttachedSurface", &[0, back_out]), 0);
         let back = rd32(&uc, back_out);
@@ -396,7 +396,7 @@ mod tests {
         assert_eq!(call(&mut uc, back, "Blt", &[0, 0, 0, 0x400, fx]), 0);
         assert_eq!(call(&mut uc, prim, "Flip", &[0, 0]), 0);
         assert_eq!(uc.get_data().com.ddraw.frames_presented, 1);
-        let (w, h, rgba) = snapshot(&mut uc).unwrap();
+        let (w, h, rgba) = snapshot(uc.core()).unwrap();
         assert_eq!((w, h, rgba.len()), (4, 2, 32));
         assert_eq!(&rgba[..4], &[10, 20, 30, 255]);
         assert!(call(&mut uc, prim, "IsLost", &[]) == 0 && call(&mut uc, prim, "Restore", &[]) == 0);

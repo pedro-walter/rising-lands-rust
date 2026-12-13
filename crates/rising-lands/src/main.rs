@@ -5,8 +5,8 @@ mod frontend;
 mod options;
 mod overlay;
 
-use rl_hybrid::core::AsCore;
-use rl_hybrid::{audio, com, coverage, debug, input, lockstep, machine, video};
+use rl_hybrid::core::{Core, Driver};
+use rl_hybrid::{audio, com, flat, input, lockstep, machine, video};
 use rl_platform::{App, AudioSource, Frame, Input, MouseButton, RgbFrame, ScriptAction, ScriptStep, Window};
 
 use std::{
@@ -21,22 +21,22 @@ fn xy(arg: &str) -> (i32, i32) {
     (x.trim().parse().unwrap_or(0), y.trim().parse().unwrap_or(0))
 }
 
-fn run_custom_command(m: &mut machine::Machine, cmd: &str, arg: &str) -> bool {
-    let uc = &mut m.uc;
+fn run_custom_command(m: &mut dyn Driver, cmd: &str, arg: &str) -> bool {
     match cmd {
         // Debug: hex dump of guest memory, arg `addr:len` (hex).
         "mem" => {
             if let Some((a, l)) = arg.split_once(':') {
                 let (a, l) = (u32::from_str_radix(a, 16).unwrap_or(0), usize::from_str_radix(l, 16).unwrap_or(0));
-                eprintln!("[mem {a:x}] {:02x?}", machine::rd_bytes(uc, a, l));
+                eprintln!("[mem {a:x}] {:02x?}", machine::rd_bytes(m.core(), a, l));
             }
         }
         // Debug: list the building table (index, +1, +2, +8, +0x72, +0x7c, +0xab).
         "bld" => {
-            let base = machine::rd32(uc, 0x4e19a0);
-            eprintln!("[bld] base={base:#x} blds={:#x}", machine::rd32(uc, 0x4e19a4));
+            let c = m.core();
+            let base = machine::rd32(c, 0x4e19a0);
+            eprintln!("[bld] base={base:#x} blds={:#x}", machine::rd32(c, 0x4e19a4));
             for i in 0..800u32 {
-                let b = machine::rd_bytes(uc, base + i * 0x114, 0x114);
+                let b = machine::rd_bytes(c, base + i * 0x114, 0x114);
                 if b[2] != 0 {
                     if i == 0 {
                         eprintln!("[bld0] {:02x?}", b);
@@ -62,8 +62,8 @@ fn run_custom_command(m: &mut machine::Machine, cmd: &str, arg: &str) -> bool {
         // Debug: `find a,b` lists guest addresses holding the u16/u32 value `a` with `b` within the next 16 bytes (decimal).
         "find" => {
             let (a, b) = xy(arg);
-            for (lo, hi) in uc.mem_regions().unwrap_or_default().iter().map(|r| (r.begin, r.end)) {
-                let Ok(buf) = uc.mem_read_as_vec(lo, (hi - lo + 1) as usize) else { continue };
+            for r in &m.core().ram {
+                let (lo, buf) = (r.base() as u64, machine::rd_bytes(m.core(), r.base(), r.len() as usize));
                 for w in [2usize, 4] {
                     let g = |i: usize| (0..w).fold(0i64, |v, k| v | (buf[i + k] as i64) << (8 * k));
                     for i in (0..buf.len().saturating_sub(24)).step_by(w) {
@@ -75,39 +75,38 @@ fn run_custom_command(m: &mut machine::Machine, cmd: &str, arg: &str) -> bool {
             }
         }
         // Debug console command (see debug.rs).
-        "dbg" => eprintln!("[dbg] {}", debug::run(uc, arg)),
+        "dbg" => eprintln!("[dbg] {}", m.console(arg)),
         other => eprintln!("script: unknown command {other}"),
     }
     true
 }
 
-fn apply_script_action(m: &mut machine::Machine, action: &ScriptAction) -> bool {
-    let uc = &mut m.uc;
+fn apply_script_action(m: &mut dyn Driver, action: &ScriptAction) -> bool {
     match action {
         ScriptAction::Move(x, y) => {
             if env::var_os("RL_LOG_MOVE").is_some() {
                 eprintln!("[move] {x},{y}");
             }
-            input::inject_mouse(uc.core_mut(), *x, *y, None);
+            input::inject_mouse(m.core_mut(), *x, *y, None);
         }
         ScriptAction::Click(x, y) => {
-            input::inject_mouse(uc.core_mut(), *x, *y, None);
-            input::inject_mouse_msg(uc.core_mut(), *x, *y, Some((false, true)), false);
+            input::inject_mouse(m.core_mut(), *x, *y, None);
+            input::inject_mouse_msg(m.core_mut(), *x, *y, Some((false, true)), false);
         }
         ScriptAction::RightClick(x, y) => {
-            input::inject_mouse(uc.core_mut(), *x, *y, None);
-            input::inject_mouse_msg(uc.core_mut(), *x, *y, Some((true, true)), false);
+            input::inject_mouse(m.core_mut(), *x, *y, None);
+            input::inject_mouse_msg(m.core_mut(), *x, *y, Some((true, true)), false);
         }
         ScriptAction::DoubleClick(x, y) => {
-            input::inject_mouse(uc.core_mut(), *x, *y, None);
-            input::inject_mouse_msg(uc.core_mut(), *x, *y, Some((false, true)), true);
+            input::inject_mouse(m.core_mut(), *x, *y, None);
+            input::inject_mouse_msg(m.core_mut(), *x, *y, Some((false, true)), true);
         }
         ScriptAction::MouseUp { right, x, y } => {
-            input::inject_mouse(uc.core_mut(), *x, *y, Some((*right, false)));
+            input::inject_mouse(m.core_mut(), *x, *y, Some((*right, false)));
         }
-        ScriptAction::Key(vk) => input::inject_key(uc.core_mut(), *vk, true),
-        ScriptAction::KeyUp(vk) => input::inject_key(uc.core_mut(), *vk, false),
-        ScriptAction::Shot(path) => dump(m, Some(&path.to_string_lossy())),
+        ScriptAction::Key(vk) => input::inject_key(m.core_mut(), *vk, true),
+        ScriptAction::KeyUp(vk) => input::inject_key(m.core_mut(), *vk, false),
+        ScriptAction::Shot(path) => dump(m.core(), Some(&path.to_string_lossy())),
         ScriptAction::Quit => return false,
         ScriptAction::Custom { cmd, arg } => return run_custom_command(m, cmd, arg),
     }
@@ -149,7 +148,7 @@ impl AudioSource for MixerAudio {
 }
 
 struct HybridApp {
-    m: machine::Machine,
+    m: Box<dyn Driver>,
     tick_count: u64,
     auto: VecDeque<ScriptStep>,
     auto_t0_tick: Option<u64>,
@@ -173,7 +172,7 @@ struct HybridApp {
 }
 
 impl HybridApp {
-    fn new(m: machine::Machine, auto: VecDeque<ScriptStep>) -> HybridApp {
+    fn new(m: Box<dyn Driver>, auto: VecDeque<ScriptStep>) -> HybridApp {
         HybridApp {
             m,
             tick_count: 0,
@@ -195,21 +194,21 @@ impl HybridApp {
     }
 
     fn feed_input(&mut self, input: &Input) {
-        let uc = &mut self.m.uc;
-        if !self.activated && !uc.get_data().win.windows.is_empty() {
+        let c = self.m.core_mut();
+        if !self.activated && !c.win.windows.is_empty() {
             self.activated = true;
-            input::activate(uc.core_mut());
+            input::activate(c);
         }
         if input.focus_gained {
-            input::post(uc.core_mut(), input::WM_SETFOCUS, 0, 0);
+            input::post(c, input::WM_SETFOCUS, 0, 0);
         }
         if input.mouse_moved && input.mouse_events.is_empty() {
-            uc.get_data_mut().cursor = input.mouse;
+            c.cursor = input.mouse;
             let lp = ((input.mouse.1 as u32) << 16) | (input.mouse.0 as u32 & 0xffff);
-            input::post(uc.core_mut(), input::WM_MOUSEMOVE, 0, lp);
+            input::post(c, input::WM_MOUSEMOVE, 0, lp);
         }
         for ev in &input.mouse_events {
-            uc.get_data_mut().cursor = (ev.x, ev.y);
+            c.cursor = (ev.x, ev.y);
             let lp = ((ev.y as u32) << 16) | (ev.x as u32 & 0xffff);
             let msg = match (ev.button, ev.down, ev.double_click) {
                 (MouseButton::Left, true, true) => input::WM_LBUTTONDBLCLK,
@@ -220,38 +219,38 @@ impl HybridApp {
                 (MouseButton::Middle, true, _) => input::WM_MBUTTONDOWN,
                 (MouseButton::Middle, false, _) => input::WM_MBUTTONUP,
             };
-            input::post(uc.core_mut(), msg, 0, lp);
+            input::post(c, msg, 0, lp);
         }
         for (idx, btn) in [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().enumerate() {
             if input.mouse_buttons[idx] != self.prev_buttons[idx] {
-                uc.get_data_mut().keys[btn.vk() as usize] = input.mouse_buttons[idx];
+                c.keys[btn.vk() as usize] = input.mouse_buttons[idx];
                 self.prev_buttons[idx] = input.mouse_buttons[idx];
             }
         }
         for ev in &input.key_events {
             if let Some(vk) = ev.vk {
-                uc.get_data_mut().keys[vk as usize] = ev.down;
+                c.keys[vk as usize] = ev.down;
                 if !(ev.repeat && !ev.down) {
                     input::post(
-                        uc.core_mut(),
+                        c,
                         if ev.down { input::WM_KEYDOWN } else { input::WM_KEYUP },
                         vk as u32,
                         if ev.down { 1 } else { 0xc000_0001 },
                     );
                 }
                 if ev.down && matches!(vk, 0x0d | 0x1b | 0x08 | 0x09) {
-                    input::post(uc.core_mut(), input::WM_CHAR, vk as u32, 1);
+                    input::post(c, input::WM_CHAR, vk as u32, 1);
                 }
             }
         }
         for vk in 0..256 {
             if input.keys[vk] != self.prev_keys[vk] {
-                uc.get_data_mut().keys[vk] = input.keys[vk];
+                c.keys[vk] = input.keys[vk];
                 self.prev_keys[vk] = input.keys[vk];
             }
         }
-        for c in input.text.chars().filter_map(cp1252) {
-            input::post(uc.core_mut(), input::WM_CHAR, c.into(), 1);
+        for ch in input.text.chars().filter_map(cp1252) {
+            input::post(c, input::WM_CHAR, ch.into(), 1);
         }
     }
 }
@@ -261,10 +260,10 @@ impl App for HybridApp {
         let replaying = lockstep::replaying(self.m.core());
         if let Some(fe) = self.fe.as_mut() {
             if !replaying {
-                let filtered = fe.filter(&mut self.m.uc, input, win);
+                let filtered = fe.filter(self.m.as_mut(), input, win);
                 self.feed_input(&filtered);
             }
-            win.set_speed(self.m.uc.get_data().speed);
+            win.set_speed(self.m.core().speed);
         } else if !replaying {
             self.feed_input(input);
         }
@@ -273,35 +272,35 @@ impl App for HybridApp {
             return false;
         }
         if self.deadline.is_some_and(|d| std::time::Instant::now() >= d) {
-            print_top_calls(&self.m);
+            print_top_calls(self.m.core());
             return false;
         }
         if !self.auto.is_empty() {
-            if self.auto_t0_tick.is_none() && self.m.uc.get_data().com.ddraw.frames_presented > 60 {
+            if self.auto_t0_tick.is_none() && self.m.core().com.ddraw.frames_presented > 60 {
                 self.auto_t0_tick = Some(self.tick_count);
             }
             if let Some(t0) = self.auto_t0_tick {
                 let elapsed = self.tick_count - t0;
                 while self.auto.front().is_some_and(|s| s.tick <= elapsed) {
                     let st = self.auto.pop_front().unwrap();
-                    if !apply_script_action(&mut self.m, &st.action) {
+                    if !apply_script_action(self.m.as_mut(), &st.action) {
                         win.request_quit();
                         return false;
                     }
                 }
             }
         }
-        video_tick(&mut self.m);
-        if let Some(h) = self.m.uc.get_data_mut().ui.submitted_host.take() {
+        video_tick(self.m.core_mut());
+        if let Some(h) = self.m.core_mut().ui.submitted_host.take() {
             let _ = std::fs::create_dir_all(userdir());
             let _ = std::fs::write(userdir().join("lasthost.txt"), &h);
-            self.m.uc.get_data_mut().com.dplay.net.add_host(&h);
+            self.m.core_mut().com.dplay.net.add_host(&h);
         }
 
         const MAX_STEPS_PER_TICK: usize = 256;
         for _ in 0..MAX_STEPS_PER_TICK {
-            self.m.uc.get_data_mut().yielded_idle = false;
-            match self.m.step(0) {
+            self.m.core_mut().yielded_idle = false;
+            match self.m.step() {
                 Ok(Some(code)) => {
                     eprintln!("guest exited with {code}");
                     self.guest_exited = true;
@@ -313,7 +312,7 @@ impl App for HybridApp {
                         self.exit_code = ExitCode::SUCCESS;
                         return false;
                     }
-                    if self.m.uc.get_data().yielded_idle {
+                    if self.m.core().yielded_idle {
                         break;
                     }
                 }
@@ -330,16 +329,16 @@ impl App for HybridApp {
     }
 
     fn frame(&mut self) -> Option<Frame<'_>> {
-        let n = self.m.uc.get_data().com.ddraw.frames_presented;
+        let n = self.m.core().com.ddraw.frames_presented;
         if self.frame_buf.is_none() || n != self.frame_seq {
-            self.frame_buf = com::snapshot_indexed(&mut self.m.uc);
+            self.frame_buf = com::snapshot_indexed(self.m.core());
             self.frame_seq = n;
         }
         let s = self.frame_buf.as_ref()?;
         let cursor = match self.fe.as_mut() {
             Some(fe) => {
                 fe.ingame = frontend::looks_ingame(s.w, s.h, &s.pixels, &s.palette);
-                fe.overlay(&self.m.uc, s.w, s.h)
+                fe.overlay(self.m.as_ref(), s.w, s.h)
             }
             None => None,
         };
@@ -347,19 +346,19 @@ impl App for HybridApp {
     }
 
     fn movie_frame(&mut self) -> Option<RgbFrame<'_>> {
-        let v = self.m.uc.get_data().objects.movies.playing.as_ref()?;
+        let v = self.m.core().objects.movies.playing.as_ref()?;
         Some(RgbFrame { rgb: &v.dec.rgb, w: v.avi.width as u32, h: v.avi.height as u32 })
     }
 
     /// Scripted input goes straight to the guest's message queue: each action in script order, a
     /// `WM_MOUSEMOVE` before every button press, and double clicks only for `dclick`.
     fn script_input(&mut self, action: &ScriptAction) -> bool {
-        apply_script_action(&mut self.m, action);
+        apply_script_action(self.m.as_mut(), action);
         true
     }
 
     fn shot_written(&mut self, path: &Path, w: u32, h: u32) {
-        log_shot(&self.m, path, w, h);
+        log_shot(self.m.core(), path, w, h);
     }
 
     fn custom_command(&mut self, cmd: &str, arg: &str) -> bool {
@@ -376,7 +375,7 @@ impl App for HybridApp {
             }
             return true;
         }
-        run_custom_command(&mut self.m, cmd, arg)
+        run_custom_command(self.m.as_mut(), cmd, arg)
     }
 
     fn script_hold(&mut self) -> bool {
@@ -481,6 +480,14 @@ fn main() -> ExitCode {
     if let Some(i) = args.iter().position(|a| a == "--mission" || a == "--map") {
         args.drain(i..(i + 2).min(args.len()));
     }
+    // `--backend emu|flat` (default `RL_BACKEND`, else emu): the machine the game runs on.
+    let mut backend = env::var("RL_BACKEND").ok().filter(|b| !b.is_empty()).unwrap_or_else(|| "emu".into());
+    if let Some(i) = args.iter().position(|a| a == "--backend") {
+        if let Some(b) = args.get(i + 1) {
+            backend = b.clone();
+        }
+        args.drain(i..(i + 2).min(args.len()));
+    }
     args.retain(|a| !a.starts_with("--") || a == "--avi");
     if args.first().map(String::as_str) == Some("--avi") && args.len() >= 5 {
         return dump_avi(&args);
@@ -501,7 +508,13 @@ fn main() -> ExitCode {
         );
         return ExitCode::from(2);
     }
-    let mut m = match machine::Machine::new(&install.join("RISING.EXE"), &install, &disc, &userdir()) {
+    let exe = install.join("RISING.EXE");
+    let made: Result<Box<dyn Driver>, Box<dyn std::error::Error>> = match backend.as_str() {
+        "emu" => machine::Machine::new(&exe, &install, &disc, &userdir()).map(|m| Box::new(m) as Box<dyn Driver>),
+        "flat" => flat::FlatMachine::new(&exe, &install, &disc, &userdir()).map(|m| Box::new(m) as Box<dyn Driver>),
+        other => Err(format!("unknown backend `{other}` (emu or flat)").into()),
+    };
+    let mut m = match made {
         Ok(m) => m,
         Err(e) => {
             eprintln!("error: {e}");
@@ -509,21 +522,21 @@ fn main() -> ExitCode {
         }
     };
     if let Ok(h) = std::fs::read_to_string(userdir().join("lasthost.txt")) {
-        m.uc.get_data_mut().ui.last_host = h.trim().to_string();
+        m.core_mut().ui.last_host = h.trim().to_string();
     }
     if let Ok(t) = std::fs::read_to_string(userdir().join(options::FILE)) {
-        m.uc.get_data().mixer.lock().unwrap().volumes = audio::Volumes::parse(&t);
+        m.core().mixer.lock().unwrap().volumes = audio::Volumes::parse(&t);
     }
     // A replay runs with the recording's `--skip-intro` setting.
-    let replay_skip = m.uc.get_data().lockstep.as_ref().and_then(|l| l.replay_skip_movies);
-    m.uc.get_data_mut().objects.movies.skip = replay_skip.unwrap_or(skip_intro);
+    let replay_skip = m.core().lockstep.as_ref().and_then(|l| l.replay_skip_movies);
+    m.core_mut().objects.movies.skip = replay_skip.unwrap_or(skip_intro);
 
     let run_cfg = rl_platform::RunConfig::from_env();
     if run_cfg.headless || env::var_os("RL_TICKS").is_some() {
         // Headless runs use rl-platform's fixed-tick loop rather than win32::pace_frame sleeps.
-        m.uc.get_data_mut().frame_interval = std::time::Duration::ZERO;
+        m.core_mut().frame_interval = std::time::Duration::ZERO;
         let auto = if new_game { new_game_script(mission, run_cfg.headless_config.fps) } else { VecDeque::new() };
-        let mixer = m.uc.get_data().mixer.clone();
+        let mixer = m.core().mixer.clone();
         let has_limit = run_cfg.headless_config.max_ticks.is_some();
         let hash = match rl_hybrid::audio_hash::AudioHash::from_env() {
             Ok(h) => h,
@@ -536,21 +549,21 @@ fn main() -> ExitCode {
         let audio = MixerAudio { mixer, hash };
         let _res = rl_platform::run_headless(&mut app, run_cfg.headless_config, Some(Box::new(audio)));
         if has_limit && !app.guest_exited && !app.failed {
-            print_top_calls(&app.m);
+            print_top_calls(app.m.core());
         }
         lockstep::finish(app.m.core_mut());
-        coverage::finish(&app.m.uc);
+        app.m.finish();
         return app.exit_code;
     }
 
     // Windowed: rl-platform's winit loop paces the ticks (`RL_FPS`, F1-F3, Ctrl +/-), the mixer
     // plays through its cpal device, and the frontend handles the host keys and overlays.
-    m.uc.get_data_mut().frame_interval = std::time::Duration::ZERO;
+    m.core_mut().frame_interval = std::time::Duration::ZERO;
     let fps = run_cfg.headless_config.fps;
     let auto = if new_game { new_game_script(mission, fps) } else { VecDeque::new() };
     let prefs =
         std::fs::read_to_string(userdir().join(options::FILE)).map(|t| options::Prefs::parse(&t)).unwrap_or_default();
-    let mixer = m.uc.get_data().mixer.clone();
+    let mixer = m.core().mixer.clone();
     let mut app = HybridApp::new(m, auto);
     app.fe = Some(frontend::Frontend::new(mixer.clone(), prefs));
     // `RL_SECS` on its own ends a windowed run after that many wall-clock seconds.
@@ -567,7 +580,7 @@ fn main() -> ExitCode {
         Some(Box::new(MixerAudio { mixer, hash: None })),
     );
     lockstep::finish(app.m.core_mut());
-    coverage::finish(&app.m.uc);
+    app.m.finish();
     if let Err(e) = res {
         eprintln!("error: cannot open a window ({e}); set RL_HEADLESS=1 to run without one");
         return ExitCode::FAILURE;
@@ -575,51 +588,51 @@ fn main() -> ExitCode {
     app.exit_code
 }
 
-fn log_shot(m: &machine::Machine, path: &Path, w: u32, h: u32) {
-    let n = m.uc.get_data().com.ddraw.frames_presented;
+fn log_shot(c: &Core, path: &Path, w: u32, h: u32) {
+    let n = c.com.ddraw.frames_presented;
     eprintln!("wrote {} ({w}x{h}), {n} frames presented", path.display());
 }
 
 /// The most frequent Windows API calls, printed when a timed run ends.
-fn print_top_calls(m: &machine::Machine) {
-    let mut c: Vec<_> = m.uc.get_data().api_counts.iter().map(|(k, v)| (*v, k.clone())).collect();
+fn print_top_calls(core: &Core) {
+    let mut c: Vec<_> = core.api_counts.iter().map(|(k, v)| (*v, k.clone())).collect();
     c.sort();
     c.reverse();
     eprintln!("top calls: {:?}", &c[..c.len().min(12)]);
 }
 
-fn dump(m: &mut machine::Machine, shot: Option<&str>) {
+fn dump(c: &Core, shot: Option<&str>) {
     let Some(path) = shot.filter(|p| !p.is_empty()) else { return };
-    let video = m.uc.get_data().objects.movies.playing.as_ref().map(|v| {
+    let video = c.objects.movies.playing.as_ref().map(|v| {
         (
             v.avi.width as u32,
             v.avi.height as u32,
             v.dec.rgb.chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect::<Vec<u8>>(),
         )
     });
-    match video.or_else(|| com::snapshot(&mut m.uc)) {
+    match video.or_else(|| com::snapshot(c)) {
         Some((w, h, rgba)) => {
             let f = std::fs::File::create(path).expect("create png");
             let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w, h);
             enc.set_color(png::ColorType::Rgba);
             enc.set_depth(png::BitDepth::Eight);
             enc.write_header().and_then(|mut w| w.write_image_data(&rgba)).expect("write png");
-            log_shot(m, Path::new(path), w, h);
+            log_shot(c, Path::new(path), w, h);
         }
         None => eprintln!("no primary surface to dump"),
     }
 }
 
 /// Advances the movie that is playing, if any, and ends its audio when it is done.
-fn video_tick(m: &mut machine::Machine) {
-    let st = m.uc.get_data_mut();
-    let Some(v) = st.objects.movies.playing.as_mut() else { return };
+fn video_tick(c: &mut Core) {
+    let Some(v) = c.objects.movies.playing.as_mut() else { return };
     v.tick();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rl_hybrid::core::AsCore;
     use rl_hybrid::machine::testing::machine;
 
     #[test]
@@ -678,7 +691,7 @@ mod tests {
         .concat();
         let mut m = machine(&code, &["PeekMessageA"]);
         m.uc.get_data_mut().frame_interval = std::time::Duration::ZERO;
-        let mut app = HybridApp::new(m, VecDeque::new());
+        let mut app = HybridApp::new(Box::new(m), VecDeque::new());
         let cfg = rl_platform::HeadlessConfig {
             fps: 30.0,
             max_ticks: Some(2),
@@ -687,8 +700,8 @@ mod tests {
         };
         let res = rl_platform::run_headless(&mut app, cfg, None);
         assert_eq!(res.ticks, 2);
-        assert_eq!(app.m.uc.get_data().cursor, (12, 34));
-        assert_eq!(machine::rd_bytes(&app.m.uc, 0x40_3000, 1), [9]);
+        assert_eq!(app.m.core().cursor, (12, 34));
+        assert_eq!(machine::rd_bytes(app.m.core(), 0x40_3000, 1), [9]);
     }
 
     #[test]
@@ -703,7 +716,7 @@ mod tests {
         .concat();
         let mut m = machine(&code, &["PeekMessageA"]);
         m.uc.get_data_mut().frame_interval = std::time::Duration::ZERO;
-        let mut app = HybridApp::new(m, VecDeque::new());
+        let mut app = HybridApp::new(Box::new(m), VecDeque::new());
         // Two quick clicks on one spot, a move sharing a tick with a release, and an explicit double click.
         let cfg = rl_platform::HeadlessConfig {
             max_ticks: Some(5),
@@ -715,7 +728,7 @@ mod tests {
         };
         rl_platform::run_headless(&mut app, cfg, None);
         let lp = |x: u32, y: u32| (y << 16) | x;
-        let msgs: Vec<_> = app.m.uc.get_data().msgs.iter().map(|x| (x.message, x.lparam)).collect();
+        let msgs: Vec<_> = app.m.core().msgs.iter().map(|x| (x.message, x.lparam)).collect();
         assert_eq!(
             msgs,
             [
@@ -740,10 +753,10 @@ mod tests {
         assert_eq!(cp1252('\u{178}'), Some(0x9f));
         assert_eq!(cp1252('\u{81}'), None);
         assert_eq!(cp1252('\u{fffd}'), None);
-        let mut app = HybridApp::new(machine(&[0xeb, 0xfe], &[]), VecDeque::new());
+        let mut app = HybridApp::new(Box::new(machine(&[0xeb, 0xfe], &[])), VecDeque::new());
         // U+0141 and U+4E2D have no CP1252 byte and are dropped rather than truncated.
         app.feed_input(&Input { text: "a\u{141}\u{2019}\u{4e2d}".into(), ..Default::default() });
-        let msgs: Vec<_> = app.m.uc.get_data().msgs.iter().map(|x| (x.message, x.wparam)).collect();
+        let msgs: Vec<_> = app.m.core().msgs.iter().map(|x| (x.message, x.wparam)).collect();
         assert_eq!(msgs, [(0x102, 0x61), (0x102, 0x92)]);
     }
 
@@ -764,8 +777,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rl-shot-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let png_path = dir.join("shot.png");
-        dump(&mut m, None);
-        dump(&mut m, Some(png_path.to_str().unwrap()));
+        dump(m.core(), None);
+        dump(m.core(), Some(png_path.to_str().unwrap()));
         assert!(!png_path.exists(), "no surface yet");
         // A 2x1 primary surface with a palette.
         let uc = &mut m.uc;
@@ -776,7 +789,7 @@ mod tests {
             com::ddraw::Obj::Surface(com::ddraw::Surface { w: 2, h: 1, mem, palette: None, back: None, key: None }),
         );
         uc.get_data_mut().com.ddraw.primary = Some(0x100);
-        dump(&mut m, Some(png_path.to_str().unwrap()));
+        dump(m.core(), Some(png_path.to_str().unwrap()));
         let dec = png::Decoder::new(std::fs::File::open(&png_path).unwrap());
         let r = dec.read_info().unwrap();
         assert_eq!((r.info().width, r.info().height), (2, 1));
@@ -786,10 +799,10 @@ mod tests {
     #[test]
     fn video_tick_advances_only_when_a_movie_plays() {
         let mut m = machine(&[0xeb, 0xfe], &[]);
-        video_tick(&mut m);
+        video_tick(m.core_mut());
         let avi = video::Avi::parse(b"RIFF\0\0\0\0AVI ").unwrap();
         m.uc.get_data_mut().objects.movies.playing = Some(video::Player::new(avi));
-        video_tick(&mut m);
+        video_tick(m.core_mut());
         assert!(!m.uc.get_data().objects.movies.playing.as_ref().unwrap().dirty, "no frames to decode");
     }
 

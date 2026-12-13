@@ -35,13 +35,13 @@ usage:
   rl-tool record [NAME...|all]           play scenarios/NAME.script headless with every port off,
                                          write NAME.rec (input) and NAME.hashes (state and
                                          screen hash per frame)
-  rl-tool replay [--native SEL] [--compare] [--bisect] [--twice] [NAME...|all]
+  rl-tool replay [--backend emu|flat] [--native SEL] [--compare] [--bisect] [--twice] [NAME...|all]
                                          replay recordings (RL_NATIVE selection SEL, default all)
                                          against NAME.hashes; --compare: original against SEL,
                                          first divergent frame, changed bytes and, if the screen
                                          differs, both frames as PPM images; --bisect: halve
                                          the ports to find the one that diverges
-  rl-tool validate [--dir DIR] [--clobber-ok REG,...] [-v] [--no-difftest] [--no-replay]
+  rl-tool validate [--backend emu|flat] [--dir DIR] [--clobber-ok REG,...] [-v] [--no-difftest] [--no-replay]
                   [--no-twice] [--esp-trace] [--ports ADDR|NAME,...] [NAME...|all]
                                          the batch checks at once: difftest of every port,
                                          replay --native all and replay --native none --twice
@@ -52,7 +52,9 @@ usage:
                                          --ports: quick check while porting: difftest of those
                                          ports, replay --native all of the scenarios whose
                                          coverage (rl-tool coverage) runs them, no none runs,
-                                         stop at the first failure
+                                         stop at the first failure; --backend flat: the runs
+                                         with every port on use the flat machine, and the second
+                                         check is a second such run (all-run1) instead of none
   rl-tool mp-pair [--native SEL] [--dumps STEP,...] [--timeout S] [--work DIR] NAME...
                                          two copies on loopback (sockets on 127.0.0.1, no UPnP):
                                          scenarios/mp-pair/NAME.host.script hosts, NAME.join.script
@@ -70,7 +72,7 @@ usage:
   rl-tool stubs [--native SEL] [NAME...|all]
                                          import stubs (Win32, COM) reached per caller: guest function
                                          or native port (default SEL all); writes <work>/stubs.csv
-  rl-tool audio-hash [--native SEL] [NAME...|all]
+  rl-tool audio-hash [--backend emu|flat] [--native SEL] [NAME...|all]
                                         is what the mixer plays the same with ports (default SEL
                                         all) as without (RL_AUDIO_HASH)
   rl-tool slice [--callers] [--asm-only] [--full] [--local DIR] ADDR|NAME...
@@ -78,7 +80,9 @@ usage:
                                          our names (from local/, or RL_LOCAL); --callers: the call
                                          sites in its callers instead
   common: --scenarios DIR (scenarios), --work DIR (local/replay), -j N (parallel runs or difftest threads,
-          default: one per core; capture: 4)";
+          default: one per core; capture: 4); --backend emu|flat (default emu): the machine of the runs
+          with every port on (RL_BACKEND); runs with ports off always use the emulator, and record,
+          coverage and stubs need it";
 
 type Res<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -289,9 +293,16 @@ fn parse_mp_pair(a: &[String]) -> Res<(mp::PairOpts, Vec<String>)> {
     Ok((o, names))
 }
 
+/// A `--backend` value.
+fn backend(v: &str) -> Res<String> {
+    match v {
+        "emu" | "flat" => Ok(v.into()),
+        _ => Err(format!("--backend: `{v}` is neither emu nor flat").into()),
+    }
+}
+
 fn parse_replay(a: &[String]) -> Res<(replay::Opts, replay::ReplayArgs, Vec<String>)> {
-    let mut o =
-        replay::Opts { scenarios: "scenarios".into(), work: "local/replay".into(), jobs: replay::default_jobs() };
+    let mut o = replay::Opts::new("scenarios".into(), "local/replay".into(), replay::default_jobs());
     let mut c = ReplayCli { native: "all".into(), native_set: false, compare: false, bisect: false, twice: false };
     let mut which = Vec::new();
     let mut i = 0;
@@ -300,6 +311,7 @@ fn parse_replay(a: &[String]) -> Res<(replay::Opts, replay::ReplayArgs, Vec<Stri
             "--scenarios" => o.scenarios = opt_value(a, &mut i)?.into(),
             "--work" => o.work = opt_value(a, &mut i)?.into(),
             "-j" => o.jobs = opt_value(a, &mut i)?.parse()?,
+            "--backend" => o.backend = backend(opt_value(a, &mut i)?)?,
             "--native" => {
                 c.native = opt_value(a, &mut i)?.into();
                 c.native_set = true;
@@ -362,7 +374,7 @@ fn parse_difftest(a: &[String]) -> Res<(difftest::DifftestArgs, Option<synthetic
 
 fn parse_validate(a: &[String]) -> Res<validate::ValidateArgs> {
     let mut v = validate::ValidateArgs {
-        opts: replay::Opts { scenarios: "scenarios".into(), work: "local/replay".into(), jobs: replay::default_jobs() },
+        opts: replay::Opts::new("scenarios".into(), "local/replay".into(), replay::default_jobs()),
         difftest: parse_difftest(&[])?.0,
         which: Vec::new(),
         run_difftest: true,
@@ -377,6 +389,7 @@ fn parse_validate(a: &[String]) -> Res<validate::ValidateArgs> {
             "--scenarios" => v.opts.scenarios = opt_value(a, &mut i)?.into(),
             "--work" => v.opts.work = opt_value(a, &mut i)?.into(),
             "-j" => v.opts.jobs = opt_value(a, &mut i)?.parse()?,
+            "--backend" => v.opts.backend = backend(opt_value(a, &mut i)?)?,
             "--dir" => v.difftest.dir = opt_value(a, &mut i)?.into(),
             "--clobber-ok" => {
                 v.difftest.opts.clobber_ok = opt_value(a, &mut i)?.split(',').map(str::to_string).collect()

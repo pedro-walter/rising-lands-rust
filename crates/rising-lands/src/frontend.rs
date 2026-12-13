@@ -6,10 +6,10 @@
 //! handled here. [`Frontend::overlay`] draws the host layer as the frame's cursor sprite.
 
 use crate::{
-    machine::Uc,
     options::{Options, Prefs},
     overlay,
 };
+use rl_hybrid::core::Backend;
 use rl_platform::{Input, Key, KeyEvent, MouseButton, Sprite, Window};
 
 const VK_LEFT: usize = 0x25;
@@ -84,7 +84,7 @@ impl Frontend {
     }
 
     /// Handles the host side of one tick of input and returns the input the guest gets.
-    pub fn filter(&mut self, uc: &mut Uc, input: &Input, win: &mut Window) -> Input {
+    pub fn filter(&mut self, m: &mut dyn Backend, input: &Input, win: &mut Window) -> Input {
         if !self.started {
             self.started = true;
             // The game draws its own pointer; grabbing is opt-in (`RL_GRAB`).
@@ -94,14 +94,14 @@ impl Frontend {
                 win.set_fullscreen(true);
             }
         }
-        if uc.get_data().ui.want_host_address && self.prompt.is_none() {
+        if m.core().ui.want_host_address && self.prompt.is_none() {
             self.console = false;
-            uc.get_data_mut().ui.want_host_address = false;
-            self.prompt = Some(uc.get_data().ui.last_host.clone());
+            m.core_mut().ui.want_host_address = false;
+            self.prompt = Some(m.core().ui.last_host.clone());
         }
-        uc.get_data_mut().block_edges = !self.prefs.edge_scroll && self.ingame;
+        m.core_mut().block_edges = !self.prefs.edge_scroll && self.ingame;
         // Fix C20: only the host's setting counts (its start frame tells the others).
-        uc.get_data_mut().netsync.ai_option = self.prefs.net_ai;
+        m.core_mut().netsync.ai_option = self.prefs.net_ai;
         // Alt+Tab away: the Alt release went to another window, so start again from what the
         // tracker holds now.
         if input.focus_gained {
@@ -131,7 +131,7 @@ impl Frontend {
         let mut hidden = self.held_back;
         for ev in &input.key_events {
             self.track_modifiers(ev);
-            let host = self.host_key(uc, win, ev);
+            let host = self.host_key(m, win, ev);
             if let Some(vk) = ev.vk.map(usize::from) {
                 if !ev.down {
                     self.held_back[vk] = false;
@@ -145,7 +145,7 @@ impl Frontend {
             }
         }
         if modal_before || self.modal() {
-            self.modal_mouse(uc, input, win, &mut hidden);
+            self.modal_mouse(m, input, win, &mut hidden);
         } else {
             out.mouse_moved = input.mouse_moved;
             out.mouse_events = input.mouse_events.clone();
@@ -182,18 +182,18 @@ impl Frontend {
     }
 
     /// Handles the keys the host owns.
-    fn host_key(&mut self, uc: &mut Uc, win: &mut Window, ev: &KeyEvent) -> Host {
+    fn host_key(&mut self, m: &mut dyn Backend, win: &mut Window, ev: &KeyEvent) -> Host {
         let Some(key) = ev.key else { return Host::Pass };
         let press = ev.down && !ev.repeat;
         if self.prompt.is_some() {
             if ev.down {
-                self.prompt_key(uc, key, press);
+                self.prompt_key(m, key, press);
             }
             return Host::HoldBack;
         }
         if self.options.is_some() {
             if ev.down {
-                self.options_key(uc, win, key);
+                self.options_key(m, win, key);
             }
             return Host::HoldBack;
         }
@@ -209,7 +209,7 @@ impl Frontend {
                 let up = matches!(key, Key::Equal | Key::NumpadAdd);
                 let fps = (win.fps().round() as i32 + if up { 5 } else { -5 }).clamp(5, 120);
                 win.set_fps(fps as f64);
-                uc.get_data_mut().ui.toast(format!("VELOCIDADE: {fps} QUADROS POR SEGUNDO"));
+                m.core_mut().ui.toast(format!("VELOCIDADE: {fps} QUADROS POR SEGUNDO"));
             }
             // F1-F3: 1x, 1.5x, 2x. The original skipped frames to go faster; here the pace scales
             // instead. F4 is the game's own frame-skip toggle; it is swallowed.
@@ -221,7 +221,7 @@ impl Frontend {
                     _ => None,
                 };
                 if let (true, Some((speed, label))) = (press, speed) {
-                    let st = uc.get_data_mut();
+                    let st = m.core_mut();
                     st.speed = speed;
                     st.ui.toast(format!("VELOCIDADE: {label}"));
                 }
@@ -230,11 +230,11 @@ impl Frontend {
                 let fs = !win.is_fullscreen();
                 self.prefs.fullscreen = fs;
                 win.set_fullscreen(fs);
-                self.save_options(uc);
+                self.save_options(m);
             }
             Key::W if alt && press => {
                 self.wasd = !self.wasd;
-                uc.get_data_mut().ui.toast(if self.wasd { "WASD ROLA O MAPA" } else { "WASD DESLIGADO" });
+                m.core_mut().ui.toast(if self.wasd { "WASD ROLA O MAPA" } else { "WASD DESLIGADO" });
             }
             Key::W | Key::A | Key::S | Key::D if self.wasd => return Host::Drop,
             _ => return Host::Pass,
@@ -242,7 +242,7 @@ impl Frontend {
         Host::HoldBack
     }
 
-    fn prompt_key(&mut self, uc: &mut Uc, key: Key, press: bool) {
+    fn prompt_key(&mut self, m: &mut dyn Backend, key: Key, press: bool) {
         let Some(text) = self.prompt.as_mut() else { return };
         match key {
             Key::Backquote if self.console && press => self.prompt = None,
@@ -253,11 +253,11 @@ impl Frontend {
                 let t = text.trim().to_string();
                 self.prompt = None;
                 if self.console {
-                    let r = crate::debug::run(uc, &t);
-                    uc.get_data_mut().ui.toast(r);
+                    let r = m.console(&t);
+                    m.core_mut().ui.toast(r);
                 } else if !t.is_empty() {
-                    uc.get_data_mut().ui.last_host = t.clone();
-                    uc.get_data_mut().ui.submitted_host = Some(t);
+                    m.core_mut().ui.last_host = t.clone();
+                    m.core_mut().ui.submitted_host = Some(t);
                 }
             }
             Key::Escape => self.prompt = None,
@@ -286,7 +286,7 @@ impl Frontend {
         }
     }
 
-    fn options_key(&mut self, uc: &mut Uc, win: &mut Window, key: Key) {
+    fn options_key(&mut self, m: &mut dyn Backend, win: &mut Window, key: Key) {
         let Some(o) = self.options.as_mut() else { return };
         let mut vol = self.mixer.lock().map(|m| m.volumes).unwrap_or_default();
         let before = (vol, self.prefs);
@@ -304,13 +304,13 @@ impl Frontend {
         self.options_changed(vol, before, win);
         if close {
             self.options = None;
-            self.save_options(uc);
+            self.save_options(m);
         }
     }
 
     /// Mouse input while a prompt or the options menu is open: the options take it, the game gets
     /// none (buttons pressed now stay hidden from it until released).
-    fn modal_mouse(&mut self, uc: &mut Uc, input: &Input, win: &mut Window, hidden: &mut [bool; 256]) {
+    fn modal_mouse(&mut self, m: &mut dyn Backend, input: &Input, win: &mut Window, hidden: &mut [bool; 256]) {
         for ev in input.mouse_events.iter().filter(|e| e.down) {
             self.held_back[ev.button.vk() as usize] = true;
             hidden[ev.button.vk() as usize] = true;
@@ -318,7 +318,7 @@ impl Frontend {
         if self.options.is_none() {
             return;
         }
-        let (w, h) = frame_size(uc);
+        let (w, h) = frame_size(m);
         let mut vol = self.volumes();
         let before = (vol, self.prefs);
         let Some(o) = self.options.as_mut() else { return };
@@ -334,7 +334,7 @@ impl Frontend {
         }
         if input.mouse_moved {
             let (x, y) = input.mouse;
-            uc.get_data_mut().cursor = (x, y);
+            m.core_mut().cursor = (x, y);
             if o.drag.is_some() {
                 o.pointer(&mut vol, &mut self.prefs, w, h, x, y, false);
             }
@@ -342,25 +342,25 @@ impl Frontend {
         self.options_changed(vol, before, win);
     }
 
-    fn save_options(&self, uc: &Uc) {
+    fn save_options(&self, m: &dyn Backend) {
         let text = self.volumes().to_text() + &self.prefs.to_text();
-        let _ = std::fs::write(uc.get_data().vfs.overlay.join(crate::options::FILE), text);
+        let _ = std::fs::write(m.core().vfs.overlay.join(crate::options::FILE), text);
     }
 
     /// The game draws its pointer only over the map; elsewhere (menus, bottom bar) the host draws one.
-    fn host_cursor(&self, uc: &Uc) -> Option<(i32, i32)> {
-        let (x, y) = uc.get_data().cursor;
+    fn host_cursor(&self, m: &dyn Backend) -> Option<(i32, i32)> {
+        let (x, y) = m.core().cursor;
         if self.options.is_some() {
             return Some((x, y));
         }
-        (!(self.ingame && y < 545) || uc.get_data().sys_cursor).then_some((x, y))
+        (!(self.ingame && y < 545) || m.core().sys_cursor).then_some((x, y))
     }
 
     /// The host layer over a `w` x `h` frame: the arrow alone as a small sprite, or the whole frame
     /// when a prompt, the options or a toast is shown.
-    pub fn overlay(&mut self, uc: &Uc, w: u32, h: u32) -> Option<Sprite<'_>> {
-        let cursor = self.host_cursor(uc);
-        let toast = uc.get_data().ui.toast.as_ref().filter(|(_, t)| t.elapsed().as_secs() < 8).map(|(s, _)| s.clone());
+    pub fn overlay(&mut self, m: &dyn Backend, w: u32, h: u32) -> Option<Sprite<'_>> {
+        let cursor = self.host_cursor(m);
+        let toast = m.core().ui.toast.as_ref().filter(|(_, t)| t.elapsed().as_secs() < 8).map(|(s, _)| s.clone());
         if self.prompt.is_none() && self.options.is_none() && toast.is_none() {
             let (x, y) = cursor?;
             self.layer.clear();
@@ -410,8 +410,8 @@ impl Frontend {
 }
 
 /// The size of the game's primary surface (800x600 until it has one).
-fn frame_size(uc: &Uc) -> (usize, usize) {
-    uc.get_data().com.ddraw.screen().map_or((800, 600), |(s, _)| (s.w as usize, s.h as usize))
+fn frame_size(m: &dyn Backend) -> (usize, usize) {
+    m.core().com.ddraw.screen().map_or((800, 600), |(s, _)| (s.w as usize, s.h as usize))
 }
 
 /// The in-game screen has a grey stone bar along the bottom (rows 545..600 of an 800x600 frame).
@@ -430,7 +430,7 @@ pub fn looks_ingame(w: u32, h: u32, pixels: &[u8], palette: &[[u8; 3]; 256]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rl_hybrid::machine::testing::com_uc;
+    use rl_hybrid::machine::{Uc, testing::com_uc};
     use rl_platform::InputTracker;
     use std::time::Duration;
 

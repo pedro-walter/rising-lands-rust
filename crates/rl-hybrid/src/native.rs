@@ -15,8 +15,8 @@
 //! every `emu_start` is a top-level one.
 
 use crate::machine::{AsCore, Uc, rd32, reg, set_reg, wr32};
+pub use crate::natives::{Installed, Natives, log_from_env, selection_from_env};
 use rl_game::port::{Backend, Ctx, F80, Fpu, GUARD_LEN, PORTS, Port, Regs, Selection, esp_trace};
-use std::collections::HashMap;
 use unicorn_engine::RegisterX86;
 
 /// Return address pushed for [`call_guest`]. It is in the zero-filled pages after the image
@@ -143,102 +143,14 @@ where
     Ok(())
 }
 
-/// The ports installed on a machine (`State::natives`).
-#[derive(Default)]
-pub struct Natives {
-    ports: Vec<&'static Port>,
-    by_addr: HashMap<u32, usize>,
-    /// Calls per port, when `RL_NATIVE_LOG=1`; printed when the machine is dropped.
-    calls: Option<Vec<u64>>,
-}
-
-impl Natives {
-    pub fn ports(&self) -> &[&'static Port] {
-        &self.ports
-    }
-
-    pub fn get(&self, addr: u32) -> Option<&'static Port> {
-        self.by_addr.get(&addr).map(|i| self.ports[*i])
-    }
-
-    /// Calls counted per installed port (with `RL_NATIVE_LOG=1`).
-    pub fn calls(&self) -> Option<Vec<(&'static Port, u64)>> {
-        self.calls.as_ref().map(|c| self.ports.iter().copied().zip(c.iter().copied()).collect())
-    }
-
-    pub(crate) fn count(&mut self, addr: u32) {
-        if let (Some(c), Some(i)) = (&mut self.calls, self.by_addr.get(&addr)) {
-            c[*i] += 1;
-        }
-    }
-}
-
-impl Drop for Natives {
-    fn drop(&mut self) {
-        if esp_trace::enabled()
-            && let Some(dir) = std::env::var_os("RL_USERDIR")
-        {
-            let _ = std::fs::write(std::path::Path::new(&dir).join("esp_trace.txt"), esp_trace::dump());
-        }
-        if let Some(mut calls) = self.calls() {
-            calls.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.addr.cmp(&b.0.addr)));
-            eprintln!("[native] calls per function:");
-            for (p, n) in calls {
-                eprintln!("[native] {:#x} {n:>12} {}", p.addr, p.name);
-            }
-        }
-    }
-}
-
-/// What [`install`] did.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Installed {
-    pub installed: Vec<u32>,
-    /// Enabled ports whose [`Port::check`] did not match the code at their address.
-    pub skipped: Vec<u32>,
-}
-
-/// `RL_NATIVE` (default `all`); unknown entries are an error.
-pub fn selection_from_env() -> Result<Selection, String> {
-    let s = std::env::var("RL_NATIVE").unwrap_or_default();
-    let sel = Selection::parse(&s).map_err(|e| format!("RL_NATIVE: {e}"))?;
-    let bad = sel.unmatched(&PORTS);
-    if !bad.is_empty() {
-        return Err(format!("RL_NATIVE: no ported function matches {}", bad.join(", ")));
-    }
-    Ok(sel)
-}
-
-/// Whether `RL_NATIVE_LOG=1` asks for per-function call counts.
-pub fn log_from_env() -> bool {
-    std::env::var_os("RL_NATIVE_LOG").is_some_and(|v| v == "1")
-}
-
 /// Installs a hook for every port that `sel` enables and whose guard matches the code at its
 /// address. Call it once, before the first `emu_start`; it replaces `State::natives`.
 pub fn install(uc: &mut Uc<'_>, sel: &Selection, log: bool) -> Result<Installed, String> {
-    let mut ports: Vec<&'static Port> = PORTS.iter().collect();
-    ports.sort_by_key(|p| p.addr);
-    if let Some(w) = ports.windows(2).find(|w| w[0].addr == w[1].addr) {
-        return Err(format!("two ports at {:#x}: {} and {}", w[0].addr, w[0].name, w[1].name));
-    }
-    let mut done = Installed::default();
-    let mut natives = Natives::default();
-    for p in ports.into_iter().filter(|p| sel.enabled(p)) {
+    let (natives, done) = crate::natives::select(sel, log, |a| {
         let mut code = [0u8; GUARD_LEN];
-        let readable = uc.mem_read(p.addr.into(), &mut code).is_ok();
-        if p.check.is_some_and(|c| !readable || rl_game::port::guard(&code) != c) {
-            done.skipped.push(p.addr);
-            continue;
-        }
-        natives.by_addr.insert(p.addr, natives.ports.len());
-        natives.ports.push(p);
-        done.installed.push(p.addr);
-    }
-    if log {
-        natives.calls = Some(vec![0; natives.ports.len()]);
-    }
-    let list: Vec<&'static Port> = natives.ports.clone();
+        uc.mem_read(a.into(), &mut code).is_ok().then_some(code)
+    })?;
+    let list: Vec<&'static Port> = natives.ports().to_vec();
     uc.get_data_mut().natives = natives;
     for p in list {
         add_native_hook(uc, p.addr, move |uc, _, _| request_port(uc, p))?;
@@ -256,12 +168,6 @@ pub fn install(uc: &mut Uc<'_>, sel: &Selection, log: bool) -> Result<Installed,
         // A returned guest call stops being anyone's caller (a `ret` always ends a block).
         uc.add_block_hook(1, 0, |uc, _, _| esp_trace::block(reg(uc, RegisterX86::ESP)))
             .map_err(|e| format!("block hook: {e:?}"))?;
-    }
-    if log {
-        eprintln!("[native] {} installed, {} skipped (code differs):", done.installed.len(), done.skipped.len());
-        for a in &done.skipped {
-            eprintln!("[native] skipped {a:#x} {}", rl_game::port::find(*a).map_or("", |p| p.name));
-        }
     }
     Ok(done)
 }

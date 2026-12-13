@@ -7,11 +7,13 @@ pub mod core;
 pub mod coverage;
 pub mod debug;
 pub mod dplay;
+pub mod flat;
 pub mod input;
 pub mod lockstep;
 pub mod machine;
 pub mod mp;
 pub mod native;
+pub mod natives;
 pub mod netsync;
 pub mod resume;
 #[cfg(test)]

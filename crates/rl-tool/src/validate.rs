@@ -43,6 +43,9 @@ pub struct ValidateArgs {
 
 /// The checks, in output order.
 const CHECKS: [&str; 3] = ["difftest", "replay --native all", "replay --native none --twice"];
+/// The checks with `--backend flat`: no run with ports off (no guest code); a second run with every
+/// port on instead (determinism).
+const FLAT_CHECKS: [&str; 3] = ["difftest", "replay --backend flat", "replay --backend flat, again"];
 
 enum Item<'a> {
     /// Check 1 or 2: a scenario, the `RL_NATIVE` selection, the run's tag.
@@ -70,6 +73,10 @@ pub(crate) fn reaches(o: &Opts, name: &str, addrs: &[u32]) -> Option<bool> {
 /// Returns whether every check passed.
 pub fn cmd_validate(a: &ValidateArgs) -> Res<bool> {
     let o = &a.opts;
+    let checks = if o.flat() { FLAT_CHECKS } else { CHECKS };
+    if o.flat() && a.esp_trace {
+        return Err("--esp-trace needs the emulator (--backend emu)".into());
+    }
     let quick = !a.ports.is_empty();
     let mut names = if a.run_replay || a.run_twice { pick(&o.scenarios, "rec", &a.which)? } else { Vec::new() };
     let plan = if a.run_difftest { Some(Plan::new(&a.difftest)?) } else { None };
@@ -102,8 +109,12 @@ pub fn cmd_validate(a: &ValidateArgs) -> Res<bool> {
             items.push(Item::Run(1, n, "all", "all"));
         }
         if a.run_twice && !quick {
-            items.push(Item::Run(2, n, "none", "none-run0"));
-            items.push(Item::Run(2, n, "none", "none-run1"));
+            if o.flat() {
+                items.push(Item::Run(2, n, "all", "all-run1"));
+            } else {
+                items.push(Item::Run(2, n, "none", "none-run0"));
+                items.push(Item::Run(2, n, "none", "none-run1"));
+            }
         }
     }
     if let Some(p) = &plan {
@@ -189,14 +200,14 @@ pub fn cmd_validate(a: &ValidateArgs) -> Res<bool> {
     }
     let mut state: [Option<Result<bool, String>>; 3] = Default::default();
     if let Some(p) = &plan {
-        println!("== {}", CHECKS[0]);
+        println!("== {}", checks[0]);
         state[0] = Some(p.report(&a.difftest, fixtures).map_err(|e| e.to_string()));
     }
     for k in 1..3 {
         if runs[k].is_empty() {
             continue;
         }
-        println!("== {}", CHECKS[k]);
+        println!("== {}", checks[k]);
         let mut ok = Ok(true);
         for (n, native, tag, g) in &runs[k] {
             match g {
@@ -226,7 +237,7 @@ pub fn cmd_validate(a: &ValidateArgs) -> Res<bool> {
             Err(e) => format!("ERROR: {e}"),
         };
         all &= matches!(s, Ok(true));
-        println!("{:>6.0} s  {}: {verdict}", wall[k].as_secs_f64(), CHECKS[k]);
+        println!("{:>6.0} s  {}: {verdict}", wall[k].as_secs_f64(), checks[k]);
     }
     Ok(all)
 }

@@ -293,11 +293,103 @@ impl AsCore for Core {
     }
 }
 
-/// What the host side asks of the machine a [`Core`] is in (Unicorn's now, the flat one after
-/// P5-05): the core, and the debug console, whose `call` runs guest code.
+/// What the host side asks of the machine a [`Core`] is in (the emulator's or the flat one): the
+/// core, and the debug console.
 pub trait Backend: AsCore {
     /// Runs a debug console command (`crate::debug::run`); the text is what it answers.
     fn console(&mut self, line: &str) -> String;
+}
+
+/// The debug console's way into the game's code (`crate::debug`).
+pub trait Console: AsCore {
+    /// Calls the function at `target` with EAX, EDX, EBX, ECX = `regs` (ESI and EDI too, if given)
+    /// and `stack` pushed below the stopped guest's stack pointer (less 0x100), and answers EAX.
+    /// The registers and the x87 state are put back afterwards. A call that would yield to the
+    /// host is cut short (an error).
+    fn console_call(
+        &mut self,
+        target: u32,
+        regs: [u32; 4],
+        esi: Option<u32>,
+        edi: Option<u32>,
+        stack: &[u32],
+    ) -> Result<u32, String>;
+}
+
+/// A whole machine as the game's driver (`rising-lands`) runs it, one step at a time.
+pub trait Driver: Backend {
+    /// Runs the game to its next stop: a poll of the message queue (an empty one ends the frame) or
+    /// the exit, whose code it answers. An error is fatal.
+    fn step(&mut self) -> Result<Option<u32>, Box<dyn std::error::Error>>;
+
+    /// The run is over: writes what the machine collected (the emulator's coverage).
+    fn finish(&mut self) {}
+}
+
+/// Where the debug console's calls return to: inside the PE header, never executed.
+pub const CALL_TRAP: u32 = 0x40_0010;
+
+impl Core {
+    /// Guest memory as the original's process has it, in [`Core::ram`]: the image (`img`, every
+    /// section as loaded), the zero pages up to [`rl_mem::IMAGE_END`] (F03), the stack, the heap and
+    /// the import stubs, one `ret N` per import (its address in the import's slot). Answers the
+    /// imports' names, in stub order.
+    pub fn map_guest(&mut self, img: &rl_mem::pe::Image) -> Result<Vec<String>, String> {
+        use crate::machine::{HEAP_BASE, HEAP_SIZE, STUB_BASE, STUB_SIZE, TRAMP};
+        use rl_mem::{IMAGE_END, STACK_SIZE, STACK_TOP};
+        self.ram.push(HostRam::new(img.base, (img.size + 0xfff) & !0xfff)?);
+        for (a, d) in &img.chunks {
+            assert!(self.write(*a, d), "section at {a:#x} outside the image");
+        }
+        // F03 (docs/FIXES.md): the building table (0x49a0c8, stride 0x114) is indexed by 16-bit ids that may be 0xffff
+        // ("none") with no range check in dozens of accessors; zeroed pages up to the end of what
+        // such an index can reach turn those reads into harmless zeros instead of a fault.
+        let tail = (img.base + img.size + 0xfff) & !0xfff;
+        for (base, len) in [(tail, IMAGE_END - tail), (STACK_TOP - STACK_SIZE, STACK_SIZE), (HEAP_BASE, HEAP_SIZE)] {
+            self.ram.push(HostRam::new(base, len)?);
+        }
+        self.ram.push(HostRam::new(STUB_BASE, STUB_SIZE)?);
+        self.write(TRAMP, &[0xc3]);
+        // One stub per import; `ret N` pops the stdcall arguments.
+        let mut next = STUB_BASE + 16;
+        let mut names = Vec::new();
+        for imp in &img.imports {
+            let (bytes, cdecl) = crate::win32::arg_bytes(&imp.dll, &imp.name);
+            let code: Vec<u8> = if cdecl { vec![0xc3] } else { vec![0xc2, bytes as u8, (bytes >> 8) as u8] };
+            self.write(next, &code);
+            self.write(imp.slot, &next.to_le_bytes());
+            names.push(imp.name.clone());
+            next += 16;
+        }
+        self.com.table.next_stub = next;
+        Ok(names)
+    }
+
+    /// The host's set-up from the environment, for the executable `exe`: the network (off in a
+    /// lockstep run unless `RL_MP_NET`), network sync, the multiplayer trace and the lockstep session.
+    pub fn configure(&mut self, exe: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+        let config = crate::lockstep::Config::from_env()?;
+        // A lockstep run stays off the network, so that it depends on nothing but its recording;
+        // `RL_MP_NET` (the two-copy harness, `rl-tool mp-pair`) keeps it on.
+        if config.is_none() || std::env::var_os("RL_MP_NET").is_some() {
+            let net = crate::net::Net::new();
+            net.set_identity(crate::net::Identity {
+                build: crate::netsync::build_id(),
+                rules: format!("{:?}", self.rules.profile).to_ascii_lowercase(),
+                content: crate::netsync::content_hash(&self.vfs, exe),
+            });
+            self.com.dplay = rl_host::dplay::Objects::new(net);
+            self.netsync.enabled = true;
+            self.netsync.config = crate::netsync::Config::from_env();
+            self.netsync.image = crate::lockstep::writable_sections(exe);
+        }
+        self.mp_trace = crate::mp::Trace::from_env()?.map(Box::new);
+        if let Some(cfg) = config {
+            let ls = crate::lockstep::Lockstep::new(&cfg, crate::lockstep::writable_sections(exe))?;
+            self.lockstep = Some(Box::new(ls));
+        }
+        Ok(())
+    }
 }
 
 /// `timeGetTime` / `GetTickCount`: the lockstep clock when a lockstep session runs, else the
