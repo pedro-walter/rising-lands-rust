@@ -78,7 +78,13 @@ pub struct FlatState {
     pub failure: Option<FlatError>,
     /// What the last suspension asked.
     stop: Option<Stop>,
+    /// `RL_FLAT_ZERO_CODE=1`: the zeroed code sections, and the reads of them seen so far (each
+    /// address logged once).
+    code_reads: Option<CodeReads>,
 }
+
+/// The zeroed code sections and the addresses read in them so far.
+type CodeReads = (Vec<(u32, u32)>, std::collections::BTreeSet<u32>);
 
 impl AsCore for FlatState {
     fn core(&self) -> &Core {
@@ -114,7 +120,7 @@ impl FlatMachine {
     /// A machine with the ported functions that `RL_NATIVE` selects (default: all).
     pub fn new(exe: &Path, install: &Path, disc: &Path, userdir: &Path) -> Result<FlatMachine, Box<dyn Error>> {
         for v in ["RL_COVERAGE", "RL_STUBS", "RL_CAPTURE", "RL_TRACE", "RL_WATCH", "RL_ESP_TRACE"] {
-            if std::env::var_os(v).is_some_and(|v| !v.is_empty()) {
+            if std::env::var_os(v).is_some_and(|v| !v.is_empty() && v != "0") {
                 return Err(format!("{v} needs the emulator (--backend emu)").into());
             }
         }
@@ -146,13 +152,17 @@ impl FlatMachine {
         }
         // The experiment of P5-05 (does the game read its own code?): the code sections zeroed once
         // the ports' guards have been checked.
+        let mut code_reads = None;
         if std::env::var_os("RL_FLAT_ZERO_CODE").is_some_and(|v| v == "1") {
-            for (lo, hi) in code_sections(&bytes) {
+            let code = code_sections(&bytes);
+            for &(lo, hi) in &code {
                 core.write(lo, &vec![0; (hi - lo) as usize]);
             }
+            code_reads = Some((code, Default::default()));
         }
         core.configure(&bytes)?;
-        let st = FlatState { core, natives, regs: RESET_REGS, fpu: reset_fpu(), failure: None, stop: None };
+        let (regs, fpu) = (RESET_REGS, reset_fpu());
+        let st = FlatState { core, natives, regs, fpu, failure: None, stop: None, code_reads };
         Ok(FlatMachine { game: None, entry, st })
     }
 
@@ -278,7 +288,13 @@ impl Console for FlatMachine {
 
 /// Reads guest memory with `rl_mem`'s per-byte policy (unmapped bytes read 0), as the emulator's
 /// backend does.
-fn mem_read(st: &FlatState, addr: u32, out: &mut [u8]) {
+fn mem_read(st: &mut FlatState, addr: u32, out: &mut [u8]) {
+    if let Some((code, seen)) = st.code_reads.as_mut()
+        && code.iter().any(|&(lo, hi)| addr < hi && addr.wrapping_add(out.len() as u32) > lo)
+        && seen.insert(addr)
+    {
+        eprintln!("[flat] code read at {addr:#x} +{}", out.len());
+    }
     if !st.core.read(addr, out) {
         for (i, b) in out.iter_mut().enumerate() {
             let mut one = [0];

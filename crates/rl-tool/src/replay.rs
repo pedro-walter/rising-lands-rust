@@ -295,16 +295,23 @@ pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
 /// Prints how run `tag` of scenario `n` (hashes `got`) compares with `n.hashes`; returns
 /// whether it matched (or there was nothing to compare).
 pub(crate) fn check_run(o: &Opts, n: &str, tag: &str, native: &str, got: &[Frame]) -> bool {
+    check_run_timed(o, n, tag, native, got, None)
+}
+
+/// [`check_run`], with the run's wall time (seconds) at the end of the line.
+pub(crate) fn check_run_timed(o: &Opts, n: &str, tag: &str, native: &str, got: &[Frame], secs: Option<f64>) -> bool {
+    let time = secs.map_or(String::new(), |s| format!(" ({s:.1} s)"));
+    let run = format!("{n} [{tag}, native {native}, {}]", o.backend_for(native));
     match read_hashes(&o.scenarios.join(format!("{n}.hashes"))).ok() {
         Some(w) => match first_divergence(&w, got) {
-            None => println!("{n} [{tag}, native {native}]: {} frames identical to {n}.hashes", got.len()),
+            None => println!("{run}: {} frames identical to {n}.hashes{time}", got.len()),
             Some(f) => {
                 let what = what_differs(&w, got, f);
-                println!("{n} [{tag}, native {native}]: DIVERGES from {n}.hashes at frame {f} ({what})");
+                println!("{run}: DIVERGES from {n}.hashes at frame {f} ({what}){time}");
                 return false;
             }
         },
-        None => println!("{n} [{tag}]: {} frames (no {n}.hashes to compare)", got.len()),
+        None => println!("{n} [{tag}]: {} frames (no {n}.hashes to compare){time}", got.len()),
     }
     true
 }
@@ -503,12 +510,14 @@ pub fn cmd_replay(o: &Opts, a: &ReplayArgs, globals: &[Global]) -> Res<bool> {
             |(n, _)| scenario_cost(o, n),
             |(n, t)| {
                 let rec = o.scenarios.join(format!("{n}.rec"));
-                replay_run(o, n, &rec, &a.native, t, &[]).map_err(|e| e.to_string())
+                let start = std::time::Instant::now();
+                let r = replay_run(o, n, &rec, &a.native, t, &[]).map_err(|e| e.to_string());
+                r.map(|g| (g, start.elapsed().as_secs_f64()))
             },
         );
         for ((n, t), g) in jobs.iter().zip(got) {
-            let g = g.map_err(|e| format!("{n}: {e}"))?;
-            ok &= check_run(o, n, t, &a.native, &g);
+            let (g, secs) = g.map_err(|e| format!("{n}: {e}"))?;
+            ok &= check_run_timed(o, n, t, &a.native, &g, Some(secs));
         }
         return Ok(ok);
     }

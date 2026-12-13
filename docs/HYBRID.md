@@ -413,3 +413,17 @@ runs on the same coroutine. At exit a suspended task is dropped (unwound) before
   message poll) has no fixture, so only replays check it. Capture records nothing inside a resumable port's
   guest calls (use `--native none`, as it does).
 * `MAX_NESTED` holds on a coroutine too. Its stack is 8 MiB (`resume::STACK_SIZE`) and is used again.
+
+## 8. The flat machine (P5-05)
+
+`rl-hybrid/src/flat.rs` `FlatMachine`: the game with no CPU (`rising-lands --backend flat`, `RL_BACKEND=flat`;
+`rl-tool replay|validate|audio-hash --backend flat`). Guest memory is the core's, laid out by `Core::map_guest`
+exactly as the emulator's (image, F03 zero tail, stack, heap, import stubs with their `.idata` slots); there is no
+GDT or TEB. The entry point (`crt::startup::entry`) runs on one coroutine from the first step; the polls of §7 end
+steps as they do on the emulator, an exit ends the last one. Ports call ports (`Backend::native`); a call of
+anything else (`call_guest`) is fatal: there is no guest code. Registers exist only as far as anyone sees them:
+the entry gets Unicorn's reset values (`flat::RESET_REGS`, `flat::reset_fpu`), a stop keeps the poll's ESP, and
+the debug console's `call` (trait `core::Console`) runs a port below that ESP as the emulator does, a resumable
+one on a coroutine of its own that is dropped if it yields, and puts registers and x87 state back. `RL_COVERAGE`,
+`RL_STUBS`, `RL_CAPTURE`, `RL_TRACE`, `RL_WATCH` and `RL_ESP_TRACE` need the emulator, and an `RL_NATIVE` selection
+other than `all` stops at the first call of a port it leaves out (`rl-tool` runs those on the emulator). `RL_FLAT_ZERO_CODE=1` zeroes the exe's code sections once the ports' guards are checked (P5-05's D2 test).
