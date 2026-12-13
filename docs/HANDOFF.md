@@ -18,10 +18,10 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 
 * Phase P4 (host cut-over, `docs/P4_PLAN.md`) is done: P3, P4-01 to P4-11. P4's exit check (P4-11): 0 import stubs reached; guest code in 1
   of 48 scenarios only. P5-01 (keep the oracle) is done: tag `emu-pre-p5`, `docs/ORACLE.md`, `tools/oracle-archive.sh`, archive verified. Owner decisions of 2026-12-13: C18 and C19 stay on (resync, no message); the refusal toast and C20's texts are confirmed; C20 stays off by
-  default and the lobby keeps needing two humans (a single-player skirmish against computer clans is a P6 feature); C16: play no movie (MP-05).
+  default and the lobby keeps needing two humans (a single-player skirmish against computer clans is a P6 feature); C16: no movie on an alliance, done in MP-05.
   MP-01 (two copies on loopback, `rl-tool mp-pair`), MP-02 (handshake, desync check, resync) and MP-03 (optional computer
   clans run by the host, C20) and MP-04 (C17, right click sends command 0x3) are done. P5-02 is done (`m01-marks` runs no guest code: the two console routines are `hud::panels` ports). **Next: P5-03 (prove no guest code can run), awaiting the owner's go-ahead.** P5-09 waits for P6 (D1); D3's
-  MP-01 .. MP-04 are done. MP-05 (C16 fix, owner approved) awaits the owner's go-ahead.
+  MP-01 .. MP-05 are done.
   The owner did P4-08's window check on 2026-12-11: all checks pass.
 * No guest code runs in any of the 48 scenarios (`coverage --native all`: 0 of 1864 game functions), start-up and exit included. No import stub is reached. The whole run is one coroutine, from the entry point (`crt::startup::entry`).
   The cold C runtime is ported too (P4-10): no `todo` row is left.
@@ -48,7 +48,7 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
   its raw list of names are never committed. Nor is any game data, fixture, disassembly or decompiled C: the repo is public.
 * Multiplayer: two copies on one machine (MP-01, `batches/MP-01.md` Result): shared state equal host/joiner and ports on/off per step
   for `idle` and `cmds`; the 20 rows are `verified`. Not tested: two machines, 3-4 players, a non-host leaving. C15 is fixed (ports on);
-  C16 (ally faults the exe ports off; fix in MP-05) and C17 (right-click deselect: fixed in MP-04, ports on, network games only; the owner approved), `docs/FIXES.md`.
+  C16 (ally faults the exe ports off; fixed in MP-05, ports on, network games only) and C17 (right-click deselect: fixed in MP-04, ports on, network games only; the owner approved), `docs/FIXES.md`.
   MP-02 (`batches/MP-02.md` Result): protocol 2 refuses another build, rules profile or game files; C18 (host's seeds at the
   start) and C19 (hash check every 30 steps, resync from the host's memory) in `rl-hybrid/src/netsync.rs`, both on (owner confirmed 2026-12-13, as is the refusal toast). Pairs `drift`, `build`, `map` show them working. Scenarios, unit tests and
   `validate` open no sockets; only `rl-tool mp-pair` does, on loopback, never UPnP (`RL_NO_UPNP=1`).

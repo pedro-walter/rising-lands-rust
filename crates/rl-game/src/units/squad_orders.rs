@@ -284,14 +284,16 @@ pub fn message_movie(ctx: &mut Ctx) {
 
 /// Guest `0x4637e0`: toggles the alliance of `clan` with `other`: an ally is removed; otherwise
 /// `other` becomes an ally and, when `clan` is the list owner, the movie of the message is
-/// opened (name 0).
+/// opened (name 0), except in a network game (C16).
 #[port(0x4637e0, frame = 0x8, abi = "eax=clan:u8, edx=other:u8", check = 0x4447_08e4, clobbers = "eax, edx, eflags")]
 pub fn toggle_ally(ctx: &mut Ctx, clan: u8, other: u8) {
     if crate::diplomacy::allied(ctx, clan, other) {
         crate::diplomacy::remove_ally(ctx, clan, other);
     } else {
         crate::diplomacy::add_ally(ctx, clan, other);
-        if clan == LIST_OWNER.get(ctx) {
+        // Fix C16: the movie has no name, so a network game (where `deselect_by_command` is on) plays
+        // none instead of reading address 0; single player and the `original` profile open it as before.
+        if clan == LIST_OWNER.get(ctx) && !ctx.deselect_by_command() {
             crate::misc::animation::open_movie(ctx, 0);
         }
     }
