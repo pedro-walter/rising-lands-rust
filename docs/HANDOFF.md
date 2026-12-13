@@ -1,7 +1,7 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-13, after P5-03.
+the git log. Last updated 2026-12-13, after P5-04.
 
 ## PIN: oracle archive
 
@@ -20,7 +20,7 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
   of 48 scenarios only. P5-01 (keep the oracle) is done: tag `emu-pre-p5`, `docs/ORACLE.md`, `tools/oracle-archive.sh`, archive verified. Owner decisions of 2026-12-13: C18 and C19 stay on (resync, no message); the refusal toast and C20's texts are confirmed; C20 stays off by
   default and the lobby keeps needing two humans (a single-player skirmish against computer clans is a P6 feature); C16: no movie on an alliance, done in MP-05.
   MP-01 (two copies on loopback, `rl-tool mp-pair`), MP-02 (handshake, desync check, resync) and MP-03 (optional computer
-  clans run by the host, C20) and MP-04 (C17, right click sends command 0x3) are done. P5-02 is done (`m01-marks` runs no guest code: the two console routines are `hud::panels` ports). P5-03 is done: `RL_NO_GUEST=1` makes any guest instruction fatal, a test checks every literal call target is a port, the guest-byte patches and hooks are gone; F05 and F06 were missing from their ports and went in (owner to confirm, `batches/P5-03.md`). **Next: P5-04 (host state without `Uc`), awaiting the owner's go-ahead.** P5-09 waits for P6 (D1); D3's
+  clans run by the host, C20) and MP-04 (C17, right click sends command 0x3) are done. P5-02 is done (`m01-marks` runs no guest code: the two console routines are `hud::panels` ports). P5-03 is done: `RL_NO_GUEST=1` makes any guest instruction fatal, a test checks every literal call target is a port, the guest-byte patches and hooks are gone; F05 and F06 were missing from their ports and went in (owner to confirm, `batches/P5-03.md`). P5-04 is done: `rl-hybrid/src/core.rs` `Core` (host state and all guest memory, no `Uc`); pump, clock, lockstep, hashes, input, netsync take `&mut Core` (`batches/P5-04.md`). **Next: P5-05 (flat machine), awaiting the owner's go-ahead.** P5-09 waits for P6 (D1); D3's
   MP-01 .. MP-05 are done.
   The owner did P4-08's window check on 2026-12-11: all checks pass.
 * No guest code runs in any of the 48 scenarios (`coverage --native all`: 0 of 1864 game functions), start-up and exit included. No import stub is reached. The whole run is one coroutine, from the entry point (`crt::startup::entry`).
@@ -81,8 +81,8 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 
 ## Next work, in order
 
-P5, one batch at a time (`docs/P5_PLAN.md`): P5-01, P5-02, P5-03 done;
-P5-04 host state without `Uc` (opus), P5-05 flat machine (opus), P5-06 frontend/console/audio on it (opus), P5-07 own `atan2` (opus; independent),
+P5, one batch at a time (`docs/P5_PLAN.md`): P5-01 .. P5-04 done;
+P5-05 flat machine (opus), P5-06 frontend/console/audio on it (opus), P5-07 own `atan2` (opus; independent),
 P5-08 `emu` feature, flat by default (sonnet), P5-09 remove Unicorn (sonnet; gated on D1 and on MP-01..03).
 
 Multiplayer (`docs/MULTIPLAYER_PLAN.md`), before P5-09, order against P5-02..08 for the owner to choose: MP-01, MP-02 and MP-03 done.
@@ -95,7 +95,7 @@ Multiplayer (`docs/MULTIPLAYER_PLAN.md`), before P5-09, order against P5-02..08 
 * Giants' code no replay reaches: the type 0xd work states (a vehicle; needs a mission with one), the marker tiles of `0x407dd3`, about half of `0x44bc74`
   and a third of `0x45442c`.
 * Speed: `docs/VALIDATION_SPEED.md`, "Next".
-* Windows, unchecked: that the 512 MB guest heap (`alloc_zeroed`, `machine::HostRam`) is not committed and zeroed up front.
+* Windows, unchecked: that the 512 MB guest heap (`alloc_zeroed`, `core::HostRam`; since P5-04 also the stack and the 19 MB F03 tail) is not committed and zeroed up front.
 * Known: the synthetic difftest of `0x4925ff` (and `0x4925ba`) fails by 1 ulp in about 1 call of 100,000 (seed 2, call 72169): the emulator's host
   libm misrounds a `log10`; the port is right. Left failing on purpose. `fpatan` uses the platform's `f64::atan2` (P5-07).
 * `inventory/functions.csv`: 177 rows had an unquoted comma in their notes (fixed 2026-12-11, P4-11); keep notes quoted

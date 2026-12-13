@@ -350,7 +350,7 @@ counts, equal to the entry-block executions of `RL_COVERAGE` where the entry sta
   except DirectDraw surfaces and DirectSound buffers; the stack is left out (§4 lockstep note).
   Per range: its address and length, then its bytes as little-endian words over four independent
   multiply-rotate lanes, folded together; the image and the heap are host-allocated
-  (`machine::HostRam`), so the hash reads them in place. `RL_HASH=image` drops the heap. Hashing
+  (`core::HostRam`; since P5-04 all guest memory is, and the host reads it without Unicorn), so the hash reads them in place. `RL_HASH=image` drops the heap. Hashing
   adds about 10% to a headless run (it was ~25% with FNV-1a and a copy of every range).
 * **Screen hash** (P2-06d). The state hash never sees the surfaces, so each frame also gets a screen
   hash: `hash_range` over the primary surface's 8-bit pixels (keyed by its size) and the red, green
