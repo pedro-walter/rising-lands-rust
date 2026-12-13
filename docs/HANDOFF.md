@@ -5,7 +5,7 @@ the git log. Last updated 2026-12-13, after MP-04.
 
 ## PIN: oracle archive
 
-**`local/oracle-archive/` (P5-01, fixtures archive, gitignored): delete it once we are sure things work; ask the owner first.**
+**`local/oracle-archive/` (P5-01, fixtures archive, gitignored): keep it (owner, 2026-12-13); remind the owner again once P5 is done (P5-09), and delete only when they say so.**
 
 ## Owner decisions of 2026-12-11
 
@@ -17,9 +17,11 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 ## State
 
 * Phase P4 (host cut-over, `docs/P4_PLAN.md`) is done: P3, P4-01 to P4-11. P4's exit check (P4-11): 0 import stubs reached; guest code in 1
-  of 48 scenarios only. P5-01 (keep the oracle) is done: tag `emu-pre-p5`, `docs/ORACLE.md`, `tools/oracle-archive.sh`, archive verified. MP-01 (two copies on loopback, `rl-tool mp-pair`), MP-02 (handshake, desync check, resync) and MP-03 (optional computer
+  of 48 scenarios only. P5-01 (keep the oracle) is done: tag `emu-pre-p5`, `docs/ORACLE.md`, `tools/oracle-archive.sh`, archive verified. Owner decisions of 2026-12-13: C18 and C19 stay on (resync, no message); the refusal toast and C20's texts are confirmed; C20 stays off by
+  default and the lobby keeps needing two humans (a single-player skirmish against computer clans is a P6 feature); C16: play no movie (MP-05).
+  MP-01 (two copies on loopback, `rl-tool mp-pair`), MP-02 (handshake, desync check, resync) and MP-03 (optional computer
   clans run by the host, C20) and MP-04 (C17, right click sends command 0x3) are done. **Next: P5-02 (`batches/P5-02.md`), awaiting the owner's go-ahead.** P5-09 waits for P6 (D1); D3's
-  MP-01 .. MP-04 are done.
+  MP-01 .. MP-04 are done. MP-05 (C16 fix, owner approved) comes after P5-02, on the owner's go-ahead.
   The owner did P4-08's window check on 2026-12-11: all checks pass.
 * No guest code runs in 47 of 48 scenarios, start-up and exit included. `m01-marks` still runs 3 functions: its debug console calls the retired
   `0x402738` and `0x402c98` by hand (and 7 bytes of `0x4020ec`); P5-02 settles it (D4). No import stub is reached. The whole run is one coroutine, from the entry point (`crt::startup::entry`).
@@ -47,14 +49,13 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
   its raw list of names are never committed. Nor is any game data, fixture, disassembly or decompiled C: the repo is public.
 * Multiplayer: two copies on one machine (MP-01, `batches/MP-01.md` Result): shared state equal host/joiner and ports on/off per step
   for `idle` and `cmds`; the 20 rows are `verified`. Not tested: two machines, 3-4 players, a non-host leaving. C15 is fixed (ports on);
-  for the owner: C16 (ally faults the exe ports off) and C17 (right-click deselect: fixed in MP-04, ports on, network games only; the owner approved), `docs/FIXES.md`.
+  C16 (ally faults the exe ports off; fix in MP-05) and C17 (right-click deselect: fixed in MP-04, ports on, network games only; the owner approved), `docs/FIXES.md`.
   MP-02 (`batches/MP-02.md` Result): protocol 2 refuses another build, rules profile or game files; C18 (host's seeds at the
-  start) and C19 (hash check every 30 steps, resync from the host's memory) in `rl-hybrid/src/netsync.rs`, both on: the owner
-  is to confirm those defaults and the refusal toast. Pairs `drift`, `build`, `map` show them working. Scenarios, unit tests and
+  start) and C19 (hash check every 30 steps, resync from the host's memory) in `rl-hybrid/src/netsync.rs`, both on (owner confirmed 2026-12-13, as is the refusal toast). Pairs `drift`, `build`, `map` show them working. Scenarios, unit tests and
   `validate` open no sockets; only `rl-tool mp-pair` does, on loopback, never UPnP (`RL_NO_UPNP=1`).
   MP-03 (`batches/MP-03.md` Result): C20, computer clans in a network game, off by default (host's F10 row "CLAS DO COMPUTADOR EM
   REDE", `RL_MP_AI=1`): only the host runs them and sends what their ticks wrote; peers write it. Pairs `ai`, `ai-ally`, `ai-long`.
-  For the owner: the option row, the toast text, and whether one human may start alone (the lobby still needs two).
+  Texts and default confirmed; one human may not start alone (owner, 2026-12-13).
 * Fix a reported mismatch right away unless it needs more ports. Unit tests for a port come after it is verified working.
 * If a command is refused, do without it and say so.
 

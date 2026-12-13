@@ -81,3 +81,4 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | MP-02 | Multiplayer: handshake, desync detection, resync (done) | MP-01 | opus |
 | MP-03 | Multiplayer: optional computer clans, AI run by the host (done) | MP-02 | opus |
 | MP-04 | Multiplayer: right-click deselect sent as a command (C17) (done) | MP-03 | sonnet |
+| MP-05 | Multiplayer: no movie on an alliance with no name (C16); AI seed in real games | MP-04 | sonnet |
