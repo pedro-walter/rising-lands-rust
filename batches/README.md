@@ -69,7 +69,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P4-10 | `P3-CRT-cold` rows; synthetic difftest (done) | P4-01 | opus |
 | P4-11 | P4 exit check; write P5 batches (done) | P4-01..P4-10, P4-07a..e | sonnet |
 | P5-01 | Keep the oracle: tag, fixture archive, thin spots (done) | P4-11 | sonnet |
-| P5-02 | `m01-marks` (owner decision D4) | P5-01 | sonnet |
+| P5-02 | `m01-marks` (owner decision D4) (done) | P5-01 | sonnet |
 | P5-03 | Prove no guest code can run; delete guest-address patches and hooks | P5-02 | opus |
 | P5-04 | Host state without `Uc` | P5-03 | opus |
 | P5-05 | Flat machine, `--backend flat` | P5-03, P5-04 | opus |

@@ -39,6 +39,19 @@ fn slot_checks_use_the_clan_building() {
 }
 
 #[test]
+fn idle_at_0_needs_level_0_and_no_rising() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    let r = rec(2);
+    assert_eq!(idle_at_0(&mut ctx, 2), (r.addr & !0xff) | 1);
+    r.set_level_rising(&mut ctx, 1);
+    assert_eq!(idle_at_0(&mut ctx, 2), r.addr & !0xff);
+    r.set_level_rising(&mut ctx, 0);
+    r.set_level(&mut ctx, 3);
+    assert_eq!(idle_at_0(&mut ctx, 2), r.addr & !0xff);
+}
+
+#[test]
 fn level_ramps_and_checks() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();

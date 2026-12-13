@@ -1,7 +1,7 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-13, after MP-04.
+the git log. Last updated 2026-12-13, after P5-02.
 
 ## PIN: oracle archive
 
@@ -20,11 +20,10 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
   of 48 scenarios only. P5-01 (keep the oracle) is done: tag `emu-pre-p5`, `docs/ORACLE.md`, `tools/oracle-archive.sh`, archive verified. Owner decisions of 2026-12-13: C18 and C19 stay on (resync, no message); the refusal toast and C20's texts are confirmed; C20 stays off by
   default and the lobby keeps needing two humans (a single-player skirmish against computer clans is a P6 feature); C16: play no movie (MP-05).
   MP-01 (two copies on loopback, `rl-tool mp-pair`), MP-02 (handshake, desync check, resync) and MP-03 (optional computer
-  clans run by the host, C20) and MP-04 (C17, right click sends command 0x3) are done. **Next: P5-02 (`batches/P5-02.md`), awaiting the owner's go-ahead.** P5-09 waits for P6 (D1); D3's
-  MP-01 .. MP-04 are done. MP-05 (C16 fix, owner approved) comes after P5-02, on the owner's go-ahead.
+  clans run by the host, C20) and MP-04 (C17, right click sends command 0x3) are done. P5-02 is done (`m01-marks` runs no guest code: the two console routines are `hud::panels` ports). **Next: P5-03 (prove no guest code can run), awaiting the owner's go-ahead.** P5-09 waits for P6 (D1); D3's
+  MP-01 .. MP-04 are done. MP-05 (C16 fix, owner approved) awaits the owner's go-ahead.
   The owner did P4-08's window check on 2026-12-11: all checks pass.
-* No guest code runs in 47 of 48 scenarios, start-up and exit included. `m01-marks` still runs 3 functions: its debug console calls the retired
-  `0x402738` and `0x402c98` by hand (and 7 bytes of `0x4020ec`); P5-02 settles it (D4). No import stub is reached. The whole run is one coroutine, from the entry point (`crt::startup::entry`).
+* No guest code runs in any of the 48 scenarios (`coverage --native all`: 0 of 1864 game functions), start-up and exit included. No import stub is reached. The whole run is one coroutine, from the entry point (`crt::startup::entry`).
   The cold C runtime is ported too (P4-10): no `todo` row is left.
 * The guest's exit ends a frame, so a scenario that quits (`menu-quit`, `m01-quit`) compares what the shutdown left.
 * `inventory/functions.csv` (`python3 -I tools/plan_batches.py status`): game region 1264 verified, 31 ported, 568 retired, 1 n/a; crt region 162 verified,
@@ -81,7 +80,7 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 
 ## Next work, in order
 
-P5, one batch at a time (`docs/P5_PLAN.md`): P5-01 done; P5-02 `m01-marks` (sonnet, D4), P5-03 prove no guest code can run (opus),
+P5, one batch at a time (`docs/P5_PLAN.md`): P5-01 done; P5-02 done, P5-03 prove no guest code can run (opus),
 P5-04 host state without `Uc` (opus), P5-05 flat machine (opus), P5-06 frontend/console/audio on it (opus), P5-07 own `atan2` (opus; independent),
 P5-08 `emu` feature, flat by default (sonnet), P5-09 remove Unicorn (sonnet; gated on D1 and on MP-01..03).
 

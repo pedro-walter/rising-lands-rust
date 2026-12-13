@@ -591,6 +591,86 @@ pub fn draw_building_info(ctx: &mut Ctx, id: u16) {
     })
 }
 
+/// Guest `0x402738`: the work frames of building `id` drawn with the bump on and step 5, for the
+/// debug console only (nothing in the game calls it). They go at an offset from (`x`, `y`) by the
+/// building's frame set (its tag, 0xb-0xf); any other tag draws set 0xb like the first. The
+/// building's owner tints them and the second run is not shaded again.
+#[port(
+    0x402738,
+    frame = 0xc,
+    abi = "eax=x:u32, edx=y:u32, ebx=ebx:u32",
+    check = 0x6796_73f0,
+    clobbers = "eax, edx, ebx, eflags"
+)]
+pub fn draw_work_marks(ctx: &mut Ctx, x: u32, y: u32, ebx: u32) {
+    let id = ebx as u16;
+    let rec = Building::at(id as u32);
+    let (set, dx, dy) = match rec.tag(ctx).wrapping_sub(0xb) {
+        1 => (0xc, 0x14, 0x14),
+        2 => (0xd, 0x23, 0x23),
+        3 => (0xe, 0x2d, 0),
+        4 => (0xf, 5, 5),
+        _ => (0xb, 0x26, 0x23),
+    };
+    let tint = rec.owner(ctx);
+    let px = x.wrapping_add(dx) as u16 as i16 as i32 as u32;
+    let py = y.wrapping_add(dy) as u16 as i16 as i32 as u32;
+    ctx.call_residue(4, 0x40279e);
+    buildings::draw::draw_work_frames(ctx, set, px, py, 5, ebx, id, 0, 1, tint);
+}
+
+/// Guest `0x402c98`: the work frames of building `id` drawn at (`x`, `y`) when it is
+/// [`buildings::charged_at_7`] or its word at +0x7e is not 0, for the debug console only. The
+/// frames go at an offset from the corner (`x - 0x40`, `y + 0x40`) by the frame set (the tag),
+/// with step 2 (6 once that word reaches 2) and no bump; a building rising at level 0
+/// ([`buildings::idle_at_0`]) with that word at 1 draws nothing. For a tag outside 0xb-0xf the
+/// x comes from `edi` and the y from the frame, as left over in the original.
+#[port(
+    0x402c98,
+    frame = 0x18,
+    abi = "eax=x:u32, edx=y:u32, ebx=id:u16, edi=edi:u32",
+    check = 0x5c7d_82a7,
+    clobbers = "eax, edx, ebx, ecx, eflags"
+)]
+pub fn draw_work_marks_charged(ctx: &mut Ctx, x: u32, y: u32, id: u16, edi: u32) {
+    let rec = Building::at(id as u32);
+    // Three saved registers and 12 bytes of locals: y + 6 at +0, the y of the frames at +4, the
+    // step at +8.
+    ctx.with_stack(0x18, |ctx, esp| {
+        if buildings::charged_at_7(ctx, id) as u8 == 0 && rec.field_7e(ctx) == 0 {
+            return;
+        }
+        ctx.wr16(esp, y.wrapping_add(6) as u16);
+        let left = x.wrapping_sub(0x40);
+        let top = y.wrapping_add(0x40);
+        let level = rec.field_7e(ctx) as i16;
+        let step = if level < 2 { 2 } else { 6 };
+        ctx.wr8(esp + 8, step);
+        let mut edi = edi;
+        let adjust = match rec.tag(ctx).wrapping_sub(0xb) {
+            0 => Some((0x2, 0x2)),
+            1 => Some((-0x14, -0x18)),
+            2 => Some((-0x20, 0)),
+            3 => Some((-0x3, -0x2e)),
+            4 => Some((-0x13, -0x28)),
+            _ => None,
+        };
+        if let Some((dx, dy)) = adjust {
+            edi = left.wrapping_add(dx as u32);
+            ctx.wr16(esp + 4, top.wrapping_add(dy as u32) as u16);
+        }
+        if level == 1 && buildings::idle_at_0(ctx, id) as u8 != 0 {
+            return;
+        }
+        let tint = rec.owner(ctx);
+        let set = rec.tag(ctx);
+        let px = edi as u16 as i16 as i32 as u32;
+        let py = ctx.rd16(esp + 4) as i16 as i32 as u32;
+        ctx.call_residue(4, 0x402d73);
+        buildings::draw::draw_work_frames(ctx, set, px, py, step, edi, id, 0, 0, tint);
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

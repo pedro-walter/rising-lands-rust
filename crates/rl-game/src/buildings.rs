@@ -122,6 +122,14 @@ pub fn charged_at_7(ctx: &mut Ctx, id: u16) -> u32 {
     (b.addr & !0xff) | (b.level(ctx) == 7 && b.level_rising(ctx) != 0) as u32
 }
 
+/// Guest `0x420c4b`: whether building `id` is at level 0 with the rising flag clear. The record
+/// address stays above AL.
+#[port(0x420c4b, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
+pub fn idle_at_0(ctx: &mut Ctx, id: u16) -> u32 {
+    let b = Building::at(id as u32);
+    (b.addr & !0xff) | (b.level(ctx) == 0 && b.level_rising(ctx) == 0) as u32
+}
+
 /// Guest `0x420c7c`: like [`charged_at_7`] for level 0xf (which the ramp of [`step_level`]
 /// never reaches).
 #[port(0x420c7c, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
