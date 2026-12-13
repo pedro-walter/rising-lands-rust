@@ -77,8 +77,11 @@ struct Core {
 }
 
 pub struct Net {
-    /// Discovery (UDP) and preferred hosting (TCP) port; `PORT` unless a test chose another.
+    /// Discovery (UDP) and preferred hosting (TCP) port; `PORT` unless a test or `RL_NET_PORT` chose another.
     port: u16,
+    /// `RL_NET_LOOPBACK`: every socket on 127.0.0.1, no LAN broadcast, a fixed session id (the
+    /// two-copy test harness, `rl-tool mp-pair`).
+    loopback: bool,
     core: Arc<Mutex<Core>>,
     tx: Sender<Event>,
     pub rx: Receiver<Event>,
@@ -208,7 +211,27 @@ impl Net {
             upnp: None,
             responder: None,
         };
-        Net { port: PORT, core: Arc::new(Mutex::new(core)), tx, rx }
+        let port = std::env::var("RL_NET_PORT").ok().and_then(|p| p.parse().ok()).filter(|p| *p != 0).unwrap_or(PORT);
+        let loopback = std::env::var_os("RL_NET_LOOPBACK").is_some();
+        Net { port, loopback, core: Arc::new(Mutex::new(core)), tx, rx }
+    }
+
+    /// A `Net` on loopback only (as with `RL_NET_LOOPBACK`) on `port`.
+    pub fn loopback_on(port: u16) -> Net {
+        let mut n = Net::new();
+        n.port = port;
+        n.loopback = true;
+        n
+    }
+
+    /// The address every socket binds to: 127.0.0.1 on loopback, else all interfaces.
+    fn bind_ip(&self) -> Ipv4Addr {
+        if self.loopback { Ipv4Addr::LOCALHOST } else { Ipv4Addr::UNSPECIFIED }
+    }
+
+    /// The address other players reach us at: [`Net::local_ip`], or 127.0.0.1 on loopback.
+    pub fn reachable_ip(&self) -> Option<std::net::IpAddr> {
+        if self.loopback { Some(Ipv4Addr::LOCALHOST.into()) } else { Net::local_ip() }
     }
 
     /// TCP port this process is hosting on, once `host` has run.
@@ -227,10 +250,10 @@ impl Net {
             c.discovering = true;
         }
         let core = self.core.clone();
-        let port = self.port;
+        let (port, loopback, ip) = (self.port, self.loopback, self.bind_ip());
         thread::spawn(move || {
-            let Ok(sock) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) else { return };
-            let _ = sock.set_broadcast(true);
+            let Ok(sock) = UdpSocket::bind((ip, 0)) else { return };
+            let _ = sock.set_broadcast(!loopback);
             let _ = sock.set_read_timeout(Some(Duration::from_millis(250)));
             let mut last_send = Instant::now() - Duration::from_secs(10);
             let mut buf = [0u8; 2048];
@@ -241,7 +264,9 @@ impl Net {
                 if last_send.elapsed() > Duration::from_millis(1000) {
                     last_send = Instant::now();
                     let targets: Vec<String> = core.lock().unwrap().extra_hosts.clone();
-                    let _ = sock.send_to(MAGIC_REQ, (Ipv4Addr::BROADCAST, port));
+                    if !loopback {
+                        let _ = sock.send_to(MAGIC_REQ, (Ipv4Addr::BROADCAST, port));
+                    }
                     let _ = sock.send_to(MAGIC_REQ, (Ipv4Addr::LOCALHOST, port));
                     for t in targets {
                         let t = if t.contains(':') { t } else { format!("{t}:{port}") };
@@ -300,12 +325,15 @@ impl Net {
 
     /// Creates a session: listens for players and answers discovery requests.
     pub fn host(&self, mut info: SessionInfo) -> Result<(), String> {
-        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, self.port))
-            .or_else(|_| TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)))
+        let listener = TcpListener::bind((self.bind_ip(), self.port))
+            .or_else(|_| TcpListener::bind((self.bind_ip(), 0)))
             .map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         // The guest picked guidInstance; make sure it is unique per hosting run.
-        if info.guid == [0; 16] {
+        if info.guid == [0; 16] && self.loopback {
+            // Two copies on one machine compare their memory: no clock in it.
+            info.guid = *b"rl loopback sess";
+        } else if info.guid == [0; 16] {
             let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos());
             info.guid = t.to_le_bytes();
         }
@@ -318,6 +346,7 @@ impl Net {
         eprintln!("[net] hosting on TCP port {port}");
         // Ask the router to forward the port (in the background; it can take a few seconds).
         if std::env::var_os("RL_NO_UPNP").is_none()
+            && !self.loopback
             && let Some(ip) = Net::local_ip()
         {
             let core = self.core.clone();
@@ -334,7 +363,7 @@ impl Net {
         }
         // Session answers for discovery.
         self.stop_responder();
-        if let Ok(udp) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, self.port)) {
+        if let Ok(udp) = UdpSocket::bind((self.bind_ip(), self.port)) {
             let core = self.core.clone();
             let stop = Arc::new(AtomicBool::new(false));
             let stop_flag = stop.clone();
@@ -791,6 +820,39 @@ mod tests {
         assert!(matches!(ev, Event::Data { ref data, .. } if data == b"world"), "{ev:?}");
         host.close();
         client.close();
+    }
+
+    /// On loopback: the session is found on 127.0.0.1 with no broadcast and no `RL_JOIN`, its id is
+    /// fixed, and the host listens on 127.0.0.1 only.
+    #[test]
+    fn loopback_hosts_and_discovers_on_127_0_0_1_only() {
+        let _serial = NET_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: as in the tests above.
+        unsafe { std::env::set_var("RL_NO_UPNP", "1") };
+        let port = free_port();
+        let host = Net::loopback_on(port);
+        host.host(SessionInfo { name: "pair".into(), max_players: 2, ..Default::default() }).unwrap();
+        assert_eq!(host.session().guid, *b"rl loopback sess");
+        assert_eq!(host.reachable_ip(), Some(Ipv4Addr::LOCALHOST.into()));
+        let tcp = host.listen_port();
+        assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, tcp)).is_ok());
+        if let Some(ip) = Net::local_ip().filter(|ip| !ip.is_loopback()) {
+            assert!(
+                TcpStream::connect_timeout(&SocketAddr::new(ip, tcp), Duration::from_millis(300)).is_err(),
+                "listening on {ip} too"
+            );
+        }
+        let client = Net::loopback_on(port);
+        client.start_discovery();
+        wait_for("the loopback session", || !client.sessions().is_empty());
+        let found = client.sessions().remove(0);
+        assert_eq!(found.addr, Some(SocketAddr::new(Ipv4Addr::LOCALHOST.into(), tcp)));
+        client.join(&found).unwrap();
+        let bob = client.create_player("bob").unwrap();
+        wait_for("bob on the host", || host.players().iter().any(|(id, _, _)| *id == bob));
+        client.stop_discovery();
+        client.close();
+        host.close();
     }
 
     /// Waits for `f` to hold, up to a few seconds.

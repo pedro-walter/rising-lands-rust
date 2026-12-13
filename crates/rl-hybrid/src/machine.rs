@@ -147,6 +147,8 @@ pub struct State {
     pub coverage: Option<Box<crate::coverage::Coverage>>,
     /// Import stub census (`RL_STUBS`, [`crate::stubs`]).
     pub stub_census: Option<Box<crate::stubs::Census>>,
+    /// The two-copy multiplayer trace (`RL_MP_TRACE`, [`crate::mp`]).
+    pub mp_trace: Option<Box<crate::mp::Trace>>,
     /// What the next imports answer instead of the host ([`crate::synthetic`]).
     pub scripted: VecDeque<crate::synthetic::Answer>,
     /// Guest memory the host allocated: the image, the heap and the stubs ([`HostRam`]).
@@ -297,6 +299,7 @@ impl State {
             skipped_steps: 0,
             coverage: None,
             stub_census: None,
+            mp_trace: None,
             scripted: VecDeque::new(),
             ram: Vec::new(),
         }
@@ -777,10 +780,12 @@ impl Machine {
         // function fails its guard and keeps running the patched guest code).
         crate::native::install(&mut uc, natives, crate::native::log_from_env()).map_err(|e| format!("native: {e}"))?;
         let config = crate::lockstep::Config::from_env()?;
-        if config.is_none() {
-            // A lockstep run stays off the network, so that it depends on nothing but its recording.
+        // A lockstep run stays off the network, so that it depends on nothing but its recording;
+        // `RL_MP_NET` (the two-copy harness, `rl-tool mp-pair`) keeps it on.
+        if config.is_none() || std::env::var_os("RL_MP_NET").is_some() {
             uc.get_data_mut().com.dplay = rl_host::dplay::Objects::new(crate::net::Net::new());
         }
+        uc.get_data_mut().mp_trace = crate::mp::Trace::from_env()?.map(Box::new);
         if let Some(cfg) = config {
             let ls = crate::lockstep::Lockstep::new(&cfg, crate::lockstep::writable_sections(&bytes))?;
             uc.get_data_mut().lockstep = Some(Box::new(ls));

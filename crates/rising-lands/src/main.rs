@@ -164,6 +164,8 @@ struct HybridApp {
     fe: Option<frontend::Frontend>,
     /// `RL_SECS` in a windowed run: when to stop, by the wall clock.
     deadline: Option<std::time::Instant>,
+    /// A headless script's `wait:` ([`rl_hybrid::mp::Wait`]), until it is met.
+    wait: Option<rl_hybrid::mp::Wait>,
 }
 
 impl HybridApp {
@@ -183,6 +185,7 @@ impl HybridApp {
             failed: false,
             fe: None,
             deadline: None,
+            wait: None,
         }
     }
 
@@ -355,7 +358,26 @@ impl App for HybridApp {
     }
 
     fn custom_command(&mut self, cmd: &str, arg: &str) -> bool {
+        if cmd == "wait" {
+            match rl_hybrid::mp::Wait::parse(arg) {
+                Ok(w) => self.wait = Some(w),
+                Err(e) => {
+                    eprintln!("{e}");
+                    return false;
+                }
+            }
+            return true;
+        }
         run_custom_command(&mut self.m, cmd, arg)
+    }
+
+    fn script_hold(&mut self) -> bool {
+        let Some(w) = self.wait.as_mut() else { return false };
+        let held = w.holds(&self.m.uc);
+        if !held && !matches!(w, rl_hybrid::mp::Wait::Steps(_)) {
+            eprintln!("[wait] {:?} met at tick {}", self.wait.take().unwrap(), self.tick_count);
+        }
+        held
     }
 }
 

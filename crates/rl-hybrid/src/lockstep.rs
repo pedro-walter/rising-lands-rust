@@ -712,6 +712,7 @@ pub fn end_frame(uc: &mut Uc) {
             None => eprintln!("RL_SCREEN_DUMP: frame {frame}: no primary surface yet"),
         }
     }
+    crate::mp::end_frame(uc);
     let ls = uc.get_data_mut().lockstep.as_mut().unwrap();
     if let (Some(w), Some(h)) = (&mut ls.hashes, h) {
         let mut line = h.to_line();

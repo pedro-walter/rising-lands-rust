@@ -9,6 +9,7 @@ pub mod dplay;
 pub mod input;
 pub mod lockstep;
 pub mod machine;
+pub mod mp;
 pub mod native;
 pub mod resume;
 #[cfg(test)]

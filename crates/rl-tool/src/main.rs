@@ -1,5 +1,6 @@
 mod difftest;
 mod disc;
+mod mp;
 mod replay;
 mod slice;
 mod synthetic;
@@ -52,6 +53,15 @@ usage:
                                          ports, replay --native all of the scenarios whose
                                          coverage (rl-tool coverage) runs them, no none runs,
                                          stop at the first failure
+  rl-tool mp-pair [--native SEL] [--dumps STEP,...] [--timeout S] [--work DIR] NAME...
+                                         two copies on loopback (sockets on 127.0.0.1, no UPnP):
+                                         scenarios/mp-pair/NAME.host.script hosts, NAME.join.script
+                                         joins; per game step the shared-state hash of each, the
+                                         first drift, and the bytes that differ at the dumps
+                                         (default SEL all, work local/mp; MP-01, local only)
+  rl-tool mp-compare DIR DIR             two runs of a pair (say --native none and all): shared
+                                         state of host against host, join against join, by step
+  rl-tool mp-diff A.bin B.bin            the bytes two state dumps differ in, named
   rl-tool coverage [--native SEL] [NAME...|all]
                                          guest basic blocks run per game function (default SEL none)
   rl-tool stubs [--native SEL] [NAME...|all]
@@ -93,6 +103,31 @@ fn run(a: &[String]) -> ExitCode {
                 Ok(false) => ExitCode::FAILURE,
                 Err(e) => finish(Err(e)),
             };
+        }
+        Some("mp-pair") => {
+            return match parse_mp_pair(&a[1..]).and_then(|(o, names)| {
+                let g = replay::parse_globals(&fs::read_to_string("inventory/globals.csv").unwrap_or_default());
+                let mut all = true;
+                for n in names {
+                    all &= mp::cmd_mp_pair(&mp::PairOpts { name: n, ..o.clone() }, &g)?;
+                }
+                Ok(all)
+            }) {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::FAILURE,
+                Err(e) => finish(Err(e)),
+            };
+        }
+        Some("mp-compare") if a.len() == 3 => {
+            return match mp::cmd_mp_compare(a[1].as_ref(), a[2].as_ref()) {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::FAILURE,
+                Err(e) => finish(Err(e)),
+            };
+        }
+        Some("mp-diff") if a.len() == 3 => {
+            let g = replay::parse_globals(&fs::read_to_string("inventory/globals.csv").unwrap_or_default());
+            return finish(mp::diff_files(a[1].as_ref(), a[2].as_ref(), &g, usize::MAX).map(|_| ()));
         }
         Some(cmd @ ("record" | "replay" | "coverage" | "stubs" | "audio-hash")) => {
             return match parse_replay(&a[1..]).and_then(|(o, r, rest)| match cmd {
@@ -220,6 +255,35 @@ struct ReplayCli {
     compare: bool,
     bisect: bool,
     twice: bool,
+}
+
+fn parse_mp_pair(a: &[String]) -> Res<(mp::PairOpts, Vec<String>)> {
+    let mut o = mp::PairOpts {
+        scenarios: "scenarios/mp-pair".into(),
+        work: "local/mp".into(),
+        native: "all".into(),
+        dumps: String::new(),
+        timeout: 900,
+        name: String::new(),
+    };
+    let mut names = Vec::new();
+    let mut i = 0;
+    while i < a.len() {
+        match a[i].as_str() {
+            "--scenarios" => o.scenarios = opt_value(a, &mut i)?.into(),
+            "--work" => o.work = opt_value(a, &mut i)?.into(),
+            "--native" => o.native = opt_value(a, &mut i)?.into(),
+            "--dumps" => o.dumps = opt_value(a, &mut i)?.into(),
+            "--timeout" => o.timeout = opt_value(a, &mut i)?.parse()?,
+            f if f.starts_with('-') => return Err(format!("unknown option `{f}`").into()),
+            n => names.push(n.to_string()),
+        }
+        i += 1;
+    }
+    if names.is_empty() {
+        return Err("mp-pair: name a pair (scenarios/mp-pair/NAME.host.script and NAME.join.script)".into());
+    }
+    Ok((o, names))
 }
 
 fn parse_replay(a: &[String]) -> Res<(replay::Opts, replay::ReplayArgs, Vec<String>)> {

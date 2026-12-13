@@ -249,6 +249,8 @@ pub fn run_headless(
     let mut pacer = TickPacer::new(Instant::now());
     let mut res = HeadlessResult::default();
     let mut tick: u64 = 0;
+    // The script's clock: `tick`, less the ticks the app held it ([`App::script_hold`]).
+    let mut script_tick: u64 = 0;
 
     loop {
         if cfg.max_ticks.is_some_and(|limit| tick >= limit) {
@@ -258,7 +260,8 @@ pub fn run_headless(
         let sim_time = dt.mul_f64(tick as f64);
 
         let mut quit_script = false;
-        while script.peek().is_some_and(|s| s.tick <= tick) {
+        let mut held = app.script_hold();
+        while !held && script.peek().is_some_and(|s| s.tick <= script_tick) {
             let step = script.next().unwrap();
             let is_input =
                 !matches!(step.action, ScriptAction::Shot(_) | ScriptAction::Quit | ScriptAction::Custom { .. });
@@ -300,6 +303,8 @@ pub fn run_headless(
                     if !app.custom_command(&cmd, &arg) {
                         quit_script = true;
                     }
+                    // A wait started: the steps of the same tick after it wait too.
+                    held = app.script_hold();
                 }
             }
         }
@@ -325,6 +330,9 @@ pub fn run_headless(
         }
 
         tick += 1;
+        if !held {
+            script_tick += 1;
+        }
         if cfg.pace_realtime {
             let interval = win.tick_interval();
             let now = Instant::now();
@@ -369,6 +377,10 @@ mod tests {
         customs: Vec<(String, String)>,
         switch_res_at_tick: Option<u64>,
         tick_count: u64,
+        /// `wait:N` holds the script until `tick_count` reaches N.
+        hold_until: u64,
+        /// The tick (`tick_count`) at which each custom command ran.
+        custom_ticks: Vec<u64>,
     }
 
     impl TestApp {
@@ -385,6 +397,8 @@ mod tests {
                 customs: Vec::new(),
                 switch_res_at_tick: None,
                 tick_count: 0,
+                hold_until: 0,
+                custom_ticks: Vec::new(),
             }
         }
     }
@@ -429,8 +443,32 @@ mod tests {
 
         fn custom_command(&mut self, cmd: &str, arg: &str) -> bool {
             self.customs.push((cmd.to_string(), arg.to_string()));
+            self.custom_ticks.push(self.tick_count);
+            if cmd == "wait" {
+                self.hold_until = arg.parse().unwrap();
+            }
             true
         }
+
+        fn script_hold(&mut self) -> bool {
+            self.tick_count < self.hold_until
+        }
+    }
+
+    /// A wait holds the script's clock, not the simulation: what follows keeps its distance from
+    /// the end of the wait, the steps of the wait's own tick included.
+    #[test]
+    fn a_held_script_shifts_the_steps_after_the_wait() {
+        let cfg = HeadlessConfig {
+            max_ticks: Some(30),
+            script: parse_script("1t:dbg:a; 2t:wait:10; 2t:dbg:b; 5t:dbg:c; 7t:quit", 30.0),
+            ..HeadlessConfig::default()
+        };
+        let mut app = TestApp::new();
+        let res = run_headless(&mut app, cfg, None);
+        // `b` runs once the app has ticked 10 times, `c` three ticks later, quit two after that.
+        assert_eq!(app.custom_ticks, vec![1, 2, 10, 13]);
+        assert_eq!(res.ticks, 15);
     }
 
     #[test]

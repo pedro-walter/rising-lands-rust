@@ -1,0 +1,20 @@
+# Two copies on loopback (rl-tool mp-pair, MP-01): this copy hosts ALIBABA.NET, waits for the other,
+# starts, and both let the game run 300 steps with no input. A click's release comes 8 ticks after
+# it: a wait must come after the release.
+args --skip-intro
+ticks 6000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+230t:move:312,362
+235t:click:312,362
+# From here the script's clock is the step counter: 250t is counter 40 (game step 39).
+250t:wait:steps 40
+251t:shot:$OUT/host-1.png
+550t:shot:$OUT/host-300.png
+551t:quit

@@ -278,7 +278,7 @@ impl Network for Net {
         self.rx.try_recv().ok()
     }
     fn local_address(&self) -> Option<String> {
-        Net::local_ip().map(|ip| ip.to_string())
+        Net::reachable_ip(self).map(|ip| ip.to_string())
     }
     fn public_address(&self) -> Option<String> {
         Net::public_address(self)

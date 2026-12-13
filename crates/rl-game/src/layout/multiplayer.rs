@@ -129,3 +129,60 @@ pub const RECORD_RECEIVED: Array<u32> = Array::new(0x4e2484, 4);
 /// Set to 1 by `0x45ea7c` once every other lobby player's record block arrived (never cleared
 /// there).
 pub const ALL_RECEIVED: Global<u32> = Global::new(0x4e24ac);
+
+/// Memory of the image that is local to each peer of a network game by design: `len` bytes at
+/// `addr`, then at `addr + stride`, ... `count` times. Left out of the shared-state hash of the
+/// two-copy harness (`rl_hybrid::mp`, MP-01), and to be left out of a resync (MP-02). Found by
+/// comparing the memory of a host and a joiner step by step (`batches/MP-01.md`, Result).
+#[derive(Clone, Copy, Debug)]
+pub struct Local {
+    pub addr: u32,
+    pub len: u32,
+    pub stride: u32,
+    pub count: u32,
+    pub what: &'static str,
+}
+
+const fn one(addr: u32, len: u32, what: &'static str) -> Local {
+    Local { addr, len, stride: 0, count: 1, what }
+}
+
+pub const LOCAL_STATE: &[Local] = &[
+    one(0x496394, 4, "fps text (clock)"),
+    one(0x49a04e, 2, "fog-shaded tile sprite cache: next entry"),
+    one(0x4e17ae, 0xa, "frame count, fps and last tick (clock)"),
+    one(0x4e2480, 1, "command owner (the list owner)"),
+    one(0x4e2484, 0x10, "record received, per clan (the own clan's never is)"),
+    // Stockpile entries [clan * 4 + kind]: +4 the figure shown, +6 its step bits.
+    Local { addr: 0x4e2eac, len: 4, stride: 8, count: 16, what: "stockpile: figure shown and step bits" },
+    one(0x4e2f30, 4, "CD track"),
+    one(0x4e2f6c, 2, "menu list highlight"),
+    one(0x4e3280, 0x6a0, "lobby: sessions found (joiner)"),
+    one(0x4e3920, 4, "lobby: list limit"),
+    one(0x4e39a8, 4, "session copy: 1 on the host"),
+    one(0x4e3ac0, 4, "lobby ids [5]: 1 on the host"),
+    one(0x4e3b14, 0x1e20, "lobby: cursor names, order and cursor"),
+    one(0x507e18, 0x64, "DirectPlay: session ids, counts, provider, own player id, own session"),
+    one(0x507f00, 4, "DirectPlay: hosting"),
+    one(0x508004, 0x40, "DirectPlay: remote ids, indexes, handles; the list owner (0x508041)"),
+    one(0x508720, 4, "view x, y"),
+];
+
+/// Heap blocks local to each peer, found from a pointer in the image (see [`LOCAL_STATE`]).
+#[derive(Clone, Copy, Debug)]
+pub enum LocalHeap {
+    /// The block the dword at `.0` points into.
+    Block(u32, &'static str),
+    /// The block the dword at `.0` points into is a table of pointers to records, each with a
+    /// pointer at +8 (sprites): the table, the records and what they point at.
+    Table(u32, &'static str),
+    /// For each of `count` dwords from `at`: `len` bytes at the pointer plus `off`.
+    Field { at: u32, count: u32, off: u32, len: u32, what: &'static str },
+}
+
+pub const LOCAL_HEAP: &[LocalHeap] = &[
+    LocalHeap::Block(0x49a050, "fog-shaded tile sprite cache"),
+    LocalHeap::Block(0x507d5c, "minimap pixels shown"),
+    LocalHeap::Table(0x508f6c, "sprite cache (loaded as drawn)"),
+    LocalHeap::Field { at: 0x4e2458, count: 4, off: 0xc, len: 4, what: "record blocks: present flag" },
+];

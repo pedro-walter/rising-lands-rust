@@ -60,6 +60,14 @@ pub trait App {
     fn custom_command(&mut self, _cmd: &str, _arg: &str) -> bool {
         true
     }
+
+    /// Asked before each headless tick, and after a custom command: `true` holds the script's
+    /// clock for that tick (no step runs, the clock does not advance), so the steps after a wait
+    /// (a custom command that starts one) keep their distance from the moment it ended. The
+    /// simulation goes on while held. The default never holds.
+    fn script_hold(&mut self) -> bool {
+        false
+    }
 }
 
 /// Configuration for [`run_with`].
