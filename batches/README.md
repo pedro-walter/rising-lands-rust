@@ -80,4 +80,4 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | MP-01 | Multiplayer: two copies on loopback, drift report, 20 rows verified, C15 (`docs/MULTIPLAYER_PLAN.md`) (done) | P5-01 | opus |
 | MP-02 | Multiplayer: handshake, desync detection, resync (done) | MP-01 | opus |
 | MP-03 | Multiplayer: optional computer clans, AI run by the host (done) | MP-02 | opus |
-| MP-04 | Multiplayer: right-click deselect sent as a command (C17) | MP-03 | sonnet |
+| MP-04 | Multiplayer: right-click deselect sent as a command (C17) (claimed) | MP-03 | sonnet |
