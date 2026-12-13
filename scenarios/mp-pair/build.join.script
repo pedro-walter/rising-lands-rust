@@ -1,0 +1,15 @@
+# The other copy of `build.host.script`: another build; its join is refused.
+env RL_NET_BUILD=rising-lands other
+args --skip-intro
+ticks 6000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+300t:shot:$OUT/join-refused.png
+301t:quit

@@ -149,6 +149,8 @@ pub struct State {
     pub stub_census: Option<Box<crate::stubs::Census>>,
     /// The two-copy multiplayer trace (`RL_MP_TRACE`, [`crate::mp`]).
     pub mp_trace: Option<Box<crate::mp::Trace>>,
+    /// Keeping network peers in step (MP-02, [`crate::netsync`]).
+    pub netsync: crate::netsync::Netsync,
     /// What the next imports answer instead of the host ([`crate::synthetic`]).
     pub scripted: VecDeque<crate::synthetic::Answer>,
     /// Guest memory the host allocated: the image, the heap and the stubs ([`HostRam`]).
@@ -300,6 +302,7 @@ impl State {
             coverage: None,
             stub_census: None,
             mp_trace: None,
+            netsync: Default::default(),
             scripted: VecDeque::new(),
             ram: Vec::new(),
         }
@@ -783,7 +786,17 @@ impl Machine {
         // A lockstep run stays off the network, so that it depends on nothing but its recording;
         // `RL_MP_NET` (the two-copy harness, `rl-tool mp-pair`) keeps it on.
         if config.is_none() || std::env::var_os("RL_MP_NET").is_some() {
-            uc.get_data_mut().com.dplay = rl_host::dplay::Objects::new(crate::net::Net::new());
+            let net = crate::net::Net::new();
+            net.set_identity(crate::net::Identity {
+                build: crate::netsync::build_id(),
+                rules: format!("{:?}", uc.get_data().rules.profile).to_ascii_lowercase(),
+                content: crate::netsync::content_hash(&uc.get_data().vfs, &bytes),
+            });
+            let s = uc.get_data_mut();
+            s.com.dplay = rl_host::dplay::Objects::new(net);
+            s.netsync.enabled = true;
+            s.netsync.config = crate::netsync::Config::from_env();
+            s.netsync.image = crate::lockstep::writable_sections(&bytes);
         }
         uc.get_data_mut().mp_trace = crate::mp::Trace::from_env()?.map(Box::new);
         if let Some(cfg) = config {

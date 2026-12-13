@@ -1,0 +1,614 @@
+//! Keeping the peers of a network game in step (MP-02, `docs/MULTIPLAYER_PLAN.md`).
+//!
+//! Every peer simulates the whole game; nothing in the original checks that they agree. On the
+//! host's sync channel ([`rl_net::net::Net::send_sync`], apart from the game's own messages) this:
+//!
+//! * **avoids** drift at the start: when the game starts (the lobby, screen 6 or 7, gives way to
+//!   screen 0 in a session) the host sends its game and AI seeds and the hash of the map file; every
+//!   peer waits for them and takes the seeds (`RL_MP_SEEDS=0`: not, fix C18). The build, rules profile
+//!   and game files are checked when a peer connects ([`rl_net::net::Identity`]).
+//! * **detects** drift: at the end of every `RL_MP_CHECK_EVERY`-th game step (30 by default, 0: never)
+//!   each peer sends the host the hash of its shared memory (the game's memory less what is local by
+//!   design, [`crate::mp::shared_ranges`]); the host compares it with its own and logs a mismatch.
+//! * **repairs** it (`RL_MP_RESYNC=0`: not, fix C19): the host names a step two ahead of its own (no
+//!   peer can be past it: a step needs the host's record of that step, which is sent after this), and
+//!   at the end of that step sends its shared memory, compressed; every peer waits for it there and
+//!   writes it over its own. Each logs the ranges that differed.
+//!
+//! The end of a game step is the first empty message poll after the step counter changed: the tick
+//! is over and the next one has not begun, on every peer alike. A peer that waits blocks there (a
+//! pause, short on a LAN). Nothing here runs outside a session: replays and scenarios are offline.
+
+use crate::machine::{Uc, rd_bytes, rd_cstr, rd32, wr32};
+use crate::mp::{STEP_COUNTER, hash_ranges, shared_ranges};
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+/// The screen id.
+const SCREEN: u32 = 0x4e2f78;
+/// Non-zero in a network game (`SELECTION_BYTE`).
+const NETWORK: u32 = 0x4e0730;
+/// The game's random seed (`RNG_SEED`) and the AI's (`AI_RNG_SEED`).
+const GAME_SEED: u32 = 0x497164;
+const AI_SEED: u32 = 0x498db4;
+/// The lobby message: the map's path first (`load_map_file` reads it).
+const LOBBY_MESSAGE: u32 = 0x4e3acc;
+
+/// Sync channel frames (the first byte).
+const CHECK: u8 = 1;
+const START: u8 = 2;
+const RESYNC_AT: u8 = 3;
+const SNAPSHOT: u8 = 4;
+
+/// How long a peer waits for the host's start or snapshot.
+const WAIT: Duration = Duration::from_secs(20);
+/// A step this far ahead of the host's own is where it resyncs (see the module doc).
+const RESYNC_AHEAD: u32 = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Config {
+    /// Fix C18: peers take the host's seeds when the game starts.
+    pub seeds: bool,
+    /// Fix C19: a mismatch is repaired from the host's memory.
+    pub resync: bool,
+    /// Compare every this many steps (0: never).
+    pub every: u32,
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        Config { seeds: true, resync: true, every: 30 }
+    }
+}
+
+impl Config {
+    pub fn from_env() -> Config {
+        let off = |k: &str| std::env::var(k).is_ok_and(|v| v == "0");
+        let d = Config::default();
+        Config {
+            seeds: !off("RL_MP_SEEDS"),
+            resync: !off("RL_MP_RESYNC"),
+            every: std::env::var("RL_MP_CHECK_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(d.every),
+        }
+    }
+}
+
+/// What the host sends when the game starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Start {
+    game_seed: u32,
+    ai_seed: u32,
+    map: u64,
+}
+
+#[derive(Default)]
+pub struct Netsync {
+    /// On a real network (not `Offline`: replays and scenarios never get here).
+    pub enabled: bool,
+    pub config: Config,
+    /// The exe's writable sections.
+    pub image: Vec<(u32, u32)>,
+    prev_screen: u8,
+    last_counter: Option<u32>,
+    /// A peer: the host's start, not used yet.
+    start: Option<Start>,
+    /// The host: its own hashes by step.
+    own: BTreeMap<u32, u64>,
+    /// The host: the peers' hashes not compared yet: (connection, step, hash).
+    theirs: Vec<(u32, u32, u64)>,
+    /// The step at whose end both resync.
+    resync_at: Option<u32>,
+    /// The last step resynced: hashes of steps up to it are stale.
+    last_resync: u32,
+    /// A peer: the host's snapshot (step, frame).
+    snapshot: Option<(u32, Vec<u8>)>,
+    /// Mismatches seen (the host) and resyncs done, this session.
+    pub desyncs: u32,
+    pub resyncs: u32,
+}
+
+fn u32_at(d: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(d.get(at..at + 4)?.try_into().ok()?))
+}
+
+fn u64_at(d: &[u8], at: usize) -> Option<u64> {
+    Some(u64::from_le_bytes(d.get(at..at + 8)?.try_into().ok()?))
+}
+
+fn in_session(uc: &Uc) -> bool {
+    !uc.get_data().com.dplay.net.players().is_empty()
+}
+
+fn hosting(uc: &Uc) -> bool {
+    uc.get_data().com.dplay.net.hosting()
+}
+
+fn send(uc: &Uc, data: &[u8]) {
+    uc.get_data().com.dplay.net.send_sync(data);
+}
+
+fn ns<'a>(uc: &'a mut Uc) -> &'a mut Netsync {
+    &mut uc.get_data_mut().netsync
+}
+
+/// The hash of the map file the lobby message names, as this copy would read it (0: none). The
+/// path is made as `load_map_file` makes it: a name with the extension at `0x494b3e` is in the game
+/// directory (`0x509494`), any other on the CD (`0x509594`), under the folder at `0x494b43`.
+fn map_hash(uc: &Uc) -> (String, u64) {
+    let name = rd_cstr(uc, LOBBY_MESSAGE);
+    let ext = rd_cstr(uc, 0x494b3e);
+    let own = name.len() >= 4 && name.as_bytes()[name.len() - 4..].eq_ignore_ascii_case(ext.as_bytes());
+    let path = format!("{}{}{name}", rd_cstr(uc, if own { 0x509494 } else { 0x509594 }), rd_cstr(uc, 0x494b43));
+    let h = uc
+        .get_data()
+        .vfs
+        .resolve(&path)
+        .and_then(|p| std::fs::read(p).ok())
+        .map_or(0, |d| crate::lockstep::hash_bytes(d.len() as u64, &d));
+    (path, h)
+}
+
+/// Every frame's end, before the lockstep's ([`crate::lockstep::end_frame`]).
+pub fn end_frame(uc: &mut Uc) {
+    if !ns(uc).enabled {
+        return;
+    }
+    if !in_session(uc) {
+        let n = ns(uc);
+        if n.last_counter.is_some() || n.desyncs != 0 || n.resyncs != 0 || n.start.is_some() {
+            let (config, image) = (n.config, std::mem::take(&mut n.image));
+            *n = Netsync { enabled: true, config, image, ..Netsync::default() };
+        }
+        ns(uc).prev_screen = rd_bytes(uc, SCREEN, 1)[0];
+        return;
+    }
+    take_inbox(uc);
+    let host = hosting(uc);
+    let screen = rd_bytes(uc, SCREEN, 1)[0];
+    let network = rd_bytes(uc, NETWORK, 1)[0] != 0;
+    let prev = std::mem::replace(&mut ns(uc).prev_screen, screen);
+    if network && matches!(prev, 6 | 7) && screen == 0 {
+        game_start(uc, host);
+    }
+    let counter = rd32(uc, STEP_COUNTER);
+    let last = ns(uc).last_counter.replace(counter);
+    if !network || last.is_none_or(|l| l == counter) {
+        return;
+    }
+    // A game step has ended.
+    let n = ns(uc);
+    if n.resync_at.is_some_and(|r| r <= counter) {
+        let at = n.resync_at.take().unwrap();
+        if at < counter {
+            eprintln!("[mp] resync at step {at} missed (now {counter})");
+        } else {
+            resync(uc, host, counter);
+        }
+    } else if n.config.every != 0 && counter.is_multiple_of(n.config.every) {
+        let all = crate::lockstep::game_ranges(uc, &uc.get_data().netsync.image, true);
+        let h = hash_ranges(uc, &shared_ranges(uc, &all));
+        if host {
+            let n = ns(uc);
+            n.own.insert(counter, h);
+            while n.own.len() > 64 {
+                n.own.pop_first();
+            }
+        } else {
+            let mut f = vec![CHECK];
+            f.extend_from_slice(&counter.to_le_bytes());
+            f.extend_from_slice(&h.to_le_bytes());
+            send(uc, &f);
+        }
+    }
+    if host {
+        compare(uc, counter);
+    }
+}
+
+/// Moves the sync channel's frames into the state (what arrived for the game goes to its queue).
+fn take_inbox(uc: &mut Uc) {
+    uc.get_data_mut().com.dplay.pump();
+    let frames: Vec<(u32, Vec<u8>)> = uc.get_data_mut().com.dplay.sync.drain(..).collect();
+    for (from, f) in frames {
+        let n = ns(uc);
+        match f.first() {
+            Some(&CHECK) => {
+                if let (Some(step), Some(h)) = (u32_at(&f, 1), u64_at(&f, 5))
+                    && step > n.last_resync
+                {
+                    n.theirs.push((from, step, h));
+                }
+            }
+            Some(&START) => {
+                if let (Some(game_seed), Some(ai_seed), Some(map)) = (u32_at(&f, 1), u32_at(&f, 5), u64_at(&f, 9)) {
+                    n.start = Some(Start { game_seed, ai_seed, map });
+                }
+            }
+            Some(&RESYNC_AT) => {
+                if let Some(step) = u32_at(&f, 1) {
+                    eprintln!("[mp] the host asks for a resync at step {step}");
+                    n.resync_at = Some(step);
+                }
+            }
+            Some(&SNAPSHOT) => {
+                if let Some(step) = u32_at(&f, 1) {
+                    n.snapshot = Some((step, f));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Waits (pumping the network) until `done` holds, the session ends or [`WAIT`] passes.
+fn wait_for(uc: &mut Uc, what: &str, done: impl Fn(&Netsync) -> bool) -> bool {
+    let t0 = Instant::now();
+    loop {
+        take_inbox(uc);
+        if done(&uc.get_data().netsync) {
+            let ms = t0.elapsed().as_millis();
+            if ms >= 100 {
+                eprintln!("[mp] waited {ms} ms for {what}");
+            }
+            return true;
+        }
+        if !in_session(uc) || t0.elapsed() > WAIT {
+            eprintln!("[mp] no {what} from the host");
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// The lobby has given way to the game: the host sends its seeds and map hash, a peer takes them.
+fn game_start(uc: &mut Uc, host: bool) {
+    let (path, map) = map_hash(uc);
+    let (game_seed, ai_seed) = (rd32(uc, GAME_SEED), rd32(uc, AI_SEED));
+    if host {
+        let mut f = vec![START];
+        f.extend_from_slice(&game_seed.to_le_bytes());
+        f.extend_from_slice(&ai_seed.to_le_bytes());
+        f.extend_from_slice(&map.to_le_bytes());
+        send(uc, &f);
+        eprintln!("[mp] game start (host): seeds {game_seed:#x} {ai_seed:#x}, map {path} {map:016x}");
+        return;
+    }
+    if !wait_for(uc, "game start", |n| n.start.is_some()) {
+        return;
+    }
+    let s = ns(uc).start.take().unwrap();
+    eprintln!(
+        "[mp] game start: the host's seeds {:#x} {:#x} (ours {game_seed:#x} {ai_seed:#x}), map {path} {}",
+        s.game_seed,
+        s.ai_seed,
+        if s.map == map { "the same".to_string() } else { format!("DIFFERS (host {:016x}, ours {map:016x})", s.map) }
+    );
+    if ns(uc).config.seeds {
+        wr32(uc, GAME_SEED, s.game_seed);
+        wr32(uc, AI_SEED, s.ai_seed);
+    }
+}
+
+/// The host: the peers' hashes against its own; a mismatch asks for a resync.
+fn compare(uc: &mut Uc, counter: u32) {
+    let n = ns(uc);
+    let (mut bad, mut keep) = (Vec::new(), Vec::new());
+    for (from, step, h) in std::mem::take(&mut n.theirs) {
+        match n.own.get(&step) {
+            Some(&ours) if ours != h => bad.push((from, step, ours, h)),
+            Some(_) => {}
+            // Not hashed here yet (a peer can be a step ahead), or long gone.
+            None if step > counter => keep.push((from, step, h)),
+            None => {}
+        }
+    }
+    n.theirs = keep;
+    for (from, step, ours, theirs) in bad {
+        n.desyncs += 1;
+        eprintln!("[mp] DESYNC at step {step}: host {ours:016x}, peer (connection {from}) {theirs:016x}");
+        if n.config.resync && n.resync_at.is_none() {
+            let at = counter + RESYNC_AHEAD;
+            n.resync_at = Some(at);
+            eprintln!("[mp] resync at step {at}");
+            let mut f = vec![RESYNC_AT];
+            f.extend_from_slice(&at.to_le_bytes());
+            send(uc, &f);
+            return;
+        }
+    }
+}
+
+/// The end of the step named for a resync: the host sends its shared memory, a peer loads it.
+fn resync(uc: &mut Uc, host: bool, step: u32) {
+    let t0 = Instant::now();
+    let all = crate::lockstep::game_ranges(uc, &uc.get_data().netsync.image, true);
+    let ranges = shared_ranges(uc, &all);
+    if host {
+        let mut raw = Vec::new();
+        for &(lo, hi) in &ranges {
+            raw.extend_from_slice(&rd_bytes(uc, lo, (hi - lo) as usize));
+        }
+        let packed = miniz_oxide::deflate::compress_to_vec(&raw, 1);
+        let mut f = vec![SNAPSHOT];
+        f.extend_from_slice(&step.to_le_bytes());
+        f.extend_from_slice(&(ranges.len() as u32).to_le_bytes());
+        for &(lo, hi) in &ranges {
+            f.extend_from_slice(&lo.to_le_bytes());
+            f.extend_from_slice(&hi.to_le_bytes());
+        }
+        f.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+        f.extend_from_slice(&packed);
+        send(uc, &f);
+        let n = ns(uc);
+        n.resyncs += 1;
+        n.last_resync = step;
+        n.own.retain(|s, _| *s > step);
+        n.theirs.retain(|t| t.1 > step);
+        eprintln!(
+            "[mp] resync at step {step}: sent {} bytes in {} ranges ({} compressed) in {} ms",
+            raw.len(),
+            ranges.len(),
+            packed.len(),
+            t0.elapsed().as_millis()
+        );
+        return;
+    }
+    if !wait_for(uc, "snapshot", |n| n.snapshot.as_ref().is_some_and(|s| s.0 >= step)) {
+        return;
+    }
+    let (at, f) = ns(uc).snapshot.take().unwrap();
+    if at != step {
+        eprintln!("[mp] the host's snapshot is of step {at}, not {step}: not loaded");
+        return;
+    }
+    match load(uc, &f, &ranges) {
+        Ok((bytes, spans)) => {
+            let n = ns(uc);
+            n.resyncs += 1;
+            n.last_resync = step;
+            eprintln!(
+                "[mp] resynced at step {step}: {bytes} bytes differed in {} spans, loaded in {} ms",
+                spans.len(),
+                t0.elapsed().as_millis()
+            );
+            for (lo, hi) in spans.iter().take(12) {
+                eprintln!("[mp]   {lo:#010x} +{}", hi - lo);
+            }
+        }
+        Err(e) => eprintln!("[mp] resync at step {step} failed: {e}"),
+    }
+}
+
+/// Writes a snapshot frame over our memory if it covers our `ranges`: the bytes that differed and
+/// their spans (ends `[lo, hi)`, merged when less than 16 bytes apart).
+fn load(uc: &mut Uc, f: &[u8], ranges: &[(u32, u32)]) -> Result<(usize, Vec<(u32, u32)>), String> {
+    let (theirs, raw) = parse_snapshot(f).ok_or("a bad snapshot frame")?;
+    if theirs != ranges {
+        return Err(format!(
+            "the memory layout differs ({} shared ranges here, {} on the host; the heap is not the same)",
+            ranges.len(),
+            theirs.len()
+        ));
+    }
+    let mut spans: Vec<(u32, u32)> = Vec::new();
+    let (mut at, mut bytes) = (0usize, 0usize);
+    for &(lo, hi) in ranges {
+        let n = (hi - lo) as usize;
+        let want = &raw[at..at + n];
+        at += n;
+        let have = rd_bytes(uc, lo, n);
+        if have == want {
+            continue;
+        }
+        for (i, (a, b)) in have.iter().zip(want).enumerate() {
+            if a == b {
+                continue;
+            }
+            bytes += 1;
+            let x = lo + i as u32;
+            match spans.last_mut() {
+                Some(s) if s.1 > lo && x - s.1 < 16 => s.1 = x + 1,
+                _ => spans.push((x, x + 1)),
+            }
+        }
+        crate::machine::wr_bytes(uc, lo, want);
+    }
+    Ok((bytes, spans))
+}
+
+/// Memory ranges `[lo, hi)`, in address order.
+type Ranges = Vec<(u32, u32)>;
+
+/// A snapshot frame's ranges and memory.
+fn parse_snapshot(f: &[u8]) -> Option<(Ranges, Vec<u8>)> {
+    let count = u32_at(f, 5)? as usize;
+    let mut p = 9;
+    let mut ranges = Vec::with_capacity(count.min(1 << 16));
+    for _ in 0..count {
+        ranges.push((u32_at(f, p)?, u32_at(f, p + 4)?));
+        p += 8;
+    }
+    let len = u32_at(f, p)? as usize;
+    let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(f.get(p + 4..)?, len).ok()?;
+    let total: usize = ranges.iter().map(|(lo, hi)| hi.saturating_sub(*lo) as usize).sum();
+    (raw.len() == len && total == len).then_some((ranges, raw))
+}
+
+/// A hash of the game files the simulation reads, as this copy reads them: the exe `exe`, its rule
+/// files and the network maps (the peers' [`rl_net::net::Identity`]).
+pub fn content_hash(vfs: &rl_host::vfs::Vfs, exe: &[u8]) -> u64 {
+    use crate::lockstep::hash_bytes;
+    let mut h = hash_bytes(exe.len() as u64, exe);
+    let mut files: Vec<(String, std::path::PathBuf)> = ["RISING.INI", "RISING.RUL", "MONSTRE.INI"]
+        .iter()
+        .filter_map(|n| Some((n.to_string(), vfs.resolve(&format!("C:\\{n}"))?)))
+        .collect();
+    let mut maps: Vec<(String, std::path::PathBuf)> = vfs
+        .find("C:\\WORLD\\NET\\*.NET")
+        .entries
+        .into_iter()
+        .filter_map(|p| Some((p.file_name()?.to_string_lossy().to_ascii_uppercase(), p)))
+        .collect();
+    maps.sort();
+    files.extend(maps);
+    for (name, path) in files {
+        h = hash_bytes(h, name.as_bytes());
+        let d = std::fs::read(path).unwrap_or_default();
+        h = hash_bytes(h ^ d.len() as u64, &d);
+    }
+    h
+}
+
+/// This program's build, for [`rl_net::net::Identity`]: `RL_BUILD_ID` when it was built, else the
+/// package version.
+pub fn build_id() -> String {
+    let id = option_env!("RL_BUILD_ID").unwrap_or(env!("CARGO_PKG_VERSION"));
+    // A test of the refusal sets another at run time.
+    std::env::var("RL_NET_BUILD").unwrap_or_else(|_| format!("rising-lands {id}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::machine::testing::bare_uc;
+    use crate::machine::wr_bytes;
+    use rl_host::dplay::{Event, Network, Objects, SessionInfo};
+    use std::cell::RefCell;
+    use std::collections::VecDeque;
+    use std::rc::Rc;
+
+    type Queue = Rc<RefCell<VecDeque<Event>>>;
+
+    /// One end of a two-copy session in memory: what it sends on the sync channel arrives at the other.
+    struct Link {
+        hosting: bool,
+        inbox: Queue,
+        other: Queue,
+    }
+
+    impl Network for Link {
+        fn sessions(&self) -> Vec<SessionInfo> {
+            Vec::new()
+        }
+        fn players(&self) -> Vec<(u32, String, bool)> {
+            vec![(1, "host".into(), self.hosting), (2, "peer".into(), !self.hosting)]
+        }
+        fn next_event(&self) -> Option<Event> {
+            self.inbox.borrow_mut().pop_front()
+        }
+        fn hosting(&self) -> bool {
+            self.hosting
+        }
+        fn send_sync(&self, data: &[u8]) {
+            let from = if self.hosting { 0 } else { 1 };
+            self.other.borrow_mut().push_back(Event::Sync { from, data: data.to_vec() });
+        }
+    }
+
+    fn copy(hosting: bool, inbox: &Queue, other: &Queue) -> Uc<'static> {
+        let mut uc = bare_uc();
+        let s = uc.get_data_mut();
+        s.com.dplay = Objects::new(Link { hosting, inbox: inbox.clone(), other: other.clone() });
+        s.netsync.enabled = true;
+        s.netsync.config = Config { seeds: true, resync: true, every: 1 };
+        s.netsync.image = vec![(0x496000, 0x4a0000)];
+        wr_bytes(&mut uc, NETWORK, &[1]);
+        wr_bytes(&mut uc, SCREEN, &[if hosting { 6 } else { 7 }]);
+        wr32(&mut uc, STEP_COUNTER, 10);
+        uc
+    }
+
+    fn shared(uc: &Uc) -> u64 {
+        hash_ranges(uc, &shared_ranges(uc, &uc.get_data().netsync.image))
+    }
+
+    fn step(host: &mut Uc<'static>, peer: &mut Uc<'static>, counter: u32) {
+        for uc in [&mut *host, &mut *peer] {
+            wr32(uc, STEP_COUNTER, counter);
+        }
+        // The host ends a step first: a peer that waits for it would wait alone here.
+        end_frame(host);
+        end_frame(peer);
+    }
+
+    /// Two copies in memory: the peer takes the host's seeds at the start; a byte poked on the peer is
+    /// found at the next check and repaired two steps later, by the host's memory.
+    #[test]
+    fn seeds_are_shared_and_a_drift_is_found_and_repaired() {
+        let (a, b): (Queue, Queue) = Default::default();
+        let (mut host, mut peer) = (copy(true, &a, &b), copy(false, &b, &a));
+        end_frame(&mut host);
+        end_frame(&mut peer);
+        wr32(&mut host, GAME_SEED, 0x1234);
+        wr32(&mut host, AI_SEED, 0x55);
+        wr32(&mut peer, GAME_SEED, 0x999);
+        for uc in [&mut host, &mut peer] {
+            wr_bytes(uc, SCREEN, &[0]);
+            end_frame(uc);
+        }
+        assert_eq!((rd32(&peer, GAME_SEED), rd32(&peer, AI_SEED)), (0x1234, 0x55));
+        step(&mut host, &mut peer, 11);
+        assert_eq!(shared(&host), shared(&peer));
+        assert_eq!(host.get_data().netsync.desyncs, 0);
+        wr32(&mut peer, 0x497000, 0xdead);
+        // The host ends each step first, so it compares the peer's check of step 12 at step 13.
+        step(&mut host, &mut peer, 12);
+        assert_eq!(host.get_data().netsync.desyncs, 0);
+        step(&mut host, &mut peer, 13);
+        assert_eq!(host.get_data().netsync.desyncs, 1);
+        assert_eq!(peer.get_data().netsync.resync_at, Some(15));
+        step(&mut host, &mut peer, 14);
+        assert_eq!(host.get_data().netsync.desyncs, 2, "step 13 differs too");
+        assert_ne!(shared(&host), shared(&peer));
+        step(&mut host, &mut peer, 15);
+        assert_eq!(shared(&host), shared(&peer));
+        assert_eq!(rd32(&peer, 0x497000), 0);
+        assert_eq!((host.get_data().netsync.resyncs, peer.get_data().netsync.resyncs), (1, 1));
+        // The peer's check of step 14, from before the resync, does not start another.
+        step(&mut host, &mut peer, 16);
+        step(&mut host, &mut peer, 17);
+        assert_eq!(host.get_data().netsync.desyncs, 2);
+        assert_eq!(host.get_data().netsync.resync_at, None);
+    }
+
+    /// Without a network nothing happens, not even in a session of `Offline`.
+    #[test]
+    fn nothing_runs_when_not_enabled() {
+        let (a, b): (Queue, Queue) = Default::default();
+        let mut uc = copy(false, &a, &b);
+        uc.get_data_mut().netsync.enabled = false;
+        wr_bytes(&mut uc, SCREEN, &[0]);
+        end_frame(&mut uc);
+        wr32(&mut uc, STEP_COUNTER, 11);
+        end_frame(&mut uc);
+        assert!(b.borrow().is_empty(), "nothing sent");
+        assert_eq!(uc.get_data().netsync.last_counter, None);
+    }
+
+    #[test]
+    fn config_reads_switches_and_defaults_to_on_every_30() {
+        assert_eq!(Config::default(), Config { seeds: true, resync: true, every: 30 });
+    }
+
+    #[test]
+    fn snapshot_frames_parse_and_refuse_a_bad_length() {
+        let raw: Vec<u8> = (0..24u8).collect();
+        let packed = miniz_oxide::deflate::compress_to_vec(&raw, 1);
+        let mut f = vec![SNAPSHOT];
+        f.extend_from_slice(&7u32.to_le_bytes());
+        f.extend_from_slice(&2u32.to_le_bytes());
+        for v in [0x1000u32, 0x1010, 0x2000, 0x2008] {
+            f.extend_from_slice(&v.to_le_bytes());
+        }
+        f.extend_from_slice(&24u32.to_le_bytes());
+        let mut good = f.clone();
+        good.extend_from_slice(&packed);
+        assert_eq!(parse_snapshot(&good), Some((vec![(0x1000, 0x1010), (0x2000, 0x2008)], raw.clone())));
+        // The ranges say 24 bytes; 23 do not do.
+        let mut short = f.clone();
+        short[f.len() - 4] = 23;
+        short.extend_from_slice(&miniz_oxide::deflate::compress_to_vec(&raw[..23], 1));
+        assert_eq!(parse_snapshot(&short), None);
+        assert_eq!(parse_snapshot(&good[..10]), None);
+    }
+}

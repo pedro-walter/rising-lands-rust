@@ -506,10 +506,16 @@ pub fn note_file(uc: &mut Uc, name: &str) {
 
 /// The ranges the state hash covers, in address order.
 pub fn hashed_ranges(uc: &Uc) -> Vec<(u32, u32)> {
+    let Some(ls) = uc.get_data().lockstep.as_ref() else { return Vec::new() };
+    game_ranges(uc, &ls.image, ls.heap)
+}
+
+/// The exe's writable sections `image`, then (`heap`) every guest heap block but DirectDraw surfaces
+/// and DirectSound buffers, in address order: the game's memory.
+pub fn game_ranges(uc: &Uc, image: &[(u32, u32)], heap: bool) -> Vec<(u32, u32)> {
     let s = uc.get_data();
-    let Some(ls) = s.lockstep.as_ref() else { return Vec::new() };
-    let mut v = ls.image.clone();
-    if ls.heap {
+    let mut v = image.to_vec();
+    if heap {
         let mut skip: Vec<u32> = s
             .com
             .dsound
@@ -684,6 +690,8 @@ pub fn parse_dump(d: &[u8]) -> Result<Vec<(u32, Vec<u8>)>, String> {
 
 /// The guest finished a frame (an empty message poll, or its exit): advance the clock, hash, dump.
 pub fn end_frame(uc: &mut Uc) {
+    // Network peers compare and repair their state first, so that the hashes below see it repaired.
+    crate::netsync::end_frame(uc);
     // The step count starts again: steps skipped earlier in this frame no longer matter.
     uc.get_data_mut().skipped_steps = 0;
     let Some(mut ls) = uc.get_data_mut().lockstep.take() else { return };

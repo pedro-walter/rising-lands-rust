@@ -170,6 +170,12 @@ pub trait Network {
     fn public_address(&self) -> Option<String> {
         None
     }
+    /// Whether we host the session.
+    fn hosting(&self) -> bool {
+        false
+    }
+    /// A frame of the host's sync channel (MP-02): a peer's to the host, the host's to every peer.
+    fn send_sync(&self, _data: &[u8]) {}
 }
 
 /// No network, and no sockets: nothing arrives, but a session can be opened here, and stays listed
@@ -282,6 +288,12 @@ impl Network for Net {
     }
     fn public_address(&self) -> Option<String> {
         Net::public_address(self)
+    }
+    fn hosting(&self) -> bool {
+        Net::hosting(self)
+    }
+    fn send_sync(&self, data: &[u8]) {
+        Net::send_sync(self, data)
     }
 }
 
@@ -430,21 +442,34 @@ pub struct Objects {
     pub asked_host: bool,
     /// The public address was already announced to the user.
     pub announced_public: bool,
+    /// What arrived on the sync channel (MP-02), in order, for the host's netsync: (from, data).
+    pub sync: VecDeque<(u32, Vec<u8>)>,
 }
 
 impl Objects {
     pub fn new(net: impl Network + 'static) -> Objects {
-        Objects { net: Box::new(net), queue: VecDeque::new(), asked_host: false, announced_public: false }
+        Objects {
+            net: Box::new(net),
+            queue: VecDeque::new(),
+            asked_host: false,
+            announced_public: false,
+            sync: VecDeque::new(),
+        }
     }
 
-    /// Moves what arrived from the network to the receive queue.
-    fn pump(&mut self) {
+    /// Moves what arrived from the network to the receive queue, and the sync channel's frames to
+    /// [`Objects::sync`]: everything the game receives later than a sync frame was sent later.
+    pub fn pump(&mut self) {
         while let Some(event) = self.net.next_event() {
             let m = match event {
                 Event::PlayerAdd { id, name } => Message::player_joined(id, &name, self.net.players().len() as u32),
                 Event::PlayerDel { id } => Message::player_left(id),
                 Event::Data { from, to, data } => Message { from, to, data },
                 Event::SessionLost => Message::session_lost(),
+                Event::Sync { from, data } => {
+                    self.sync.push_back((from, data));
+                    continue;
+                }
             };
             self.queue.push_back(m);
         }
@@ -540,6 +565,10 @@ impl<M: Mem> DirectPlay for Host<'_, M> {
             Some(Ok(())) => DP_OK,
             Some(Err(e)) => {
                 eprintln!("[net] cannot join: {e}");
+                // MP-02: the host refused us (another build, rules profile or game files).
+                if e.starts_with(rl_net::net::REFUSED) {
+                    self.ui.toast("O ANFITRIAO RECUSOU: VERSAO OU ARQUIVOS DO JOGO DIFERENTES".to_string());
+                }
                 DPERR_GENERIC
             }
             None => DPERR_GENERIC,
@@ -873,6 +902,7 @@ mod tests {
         r.net.0.borrow_mut().events = VecDeque::from([
             Event::PlayerAdd { id: 5, name: "bob".into() },
             Event::Data { from: 5, to: 6, data: b"payload".to_vec() },
+            Event::Sync { from: 0, data: b"sync".to_vec() },
             Event::PlayerDel { id: 5 },
             Event::SessionLost,
         ]);
@@ -903,6 +933,9 @@ mod tests {
         let m = recv(0, 256).message.unwrap();
         assert_eq!((m.data.len(), m.data[0]), (8, 0x31));
         assert_eq!(recv(0, 256), Received { result: DPERR_NOMESSAGES, size: None, message: None });
+        drop(dp);
+        // The sync channel's frame is kept apart, never received by the game.
+        assert_eq!(r.objects.sync, [(0, b"sync".to_vec())]);
     }
 
     #[test]

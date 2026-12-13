@@ -11,6 +11,7 @@ pub mod lockstep;
 pub mod machine;
 pub mod mp;
 pub mod native;
+pub mod netsync;
 pub mod resume;
 #[cfg(test)]
 mod spike;

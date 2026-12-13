@@ -9,7 +9,10 @@
 //! The state hash is the lockstep one ([`crate::lockstep::state_hash`]); the shared hash leaves out
 //! what is local to a peer by design ([`LOCAL_STATE`], [`LOCAL_HEAP`]). `RL_MP_DUMPS=
 //! step[,step..]` also writes, at the end of those steps, `dir/state-<step>.bin` (the lockstep state
-//! dump), `dir/local-<step>.txt` (the local ranges then, `lo hi` in hex) and `dir/screen-<step>.ppm`. Needs lockstep mode (`RL_LOCKSTEP`). Local data: never commit it.
+//! dump), `dir/local-<step>.txt` (the local ranges then, `lo hi` in hex) and `dir/screen-<step>.ppm`.
+//! `RL_MP_KEEP=step[,step..]` takes the state and local dumps in memory and writes them 30 steps
+//! after the last (the writing does not slow those steps, MP-02).
+//! Needs lockstep mode (`RL_LOCKSTEP`). Local data: never commit it.
 
 use crate::lockstep::{hash_range, hashed_ranges, screen_hash, screen_ppm, state_dump, state_hash};
 use crate::machine::{Uc, rd32};
@@ -24,6 +27,10 @@ pub struct Trace {
     dir: PathBuf,
     out: BufWriter<std::fs::File>,
     dumps: Vec<u64>,
+    /// `RL_MP_KEEP=step[,step..]`: dumps taken in memory at those steps and written 30 steps after
+    /// the last, so that the writing does not slow the early steps (MP-02).
+    keep: Vec<u64>,
+    kept: Vec<(u64, Vec<u8>, String)>,
     last: Option<u32>,
     /// Game steps seen so far.
     pub step: u64,
@@ -37,15 +44,18 @@ impl Trace {
         std::fs::create_dir_all(&dir).map_err(|e| format!("RL_MP_TRACE: {}: {e}", dir.display()))?;
         let p = dir.join("trace.txt");
         let out = std::fs::File::create(&p).map(BufWriter::new).map_err(|e| format!("{}: {e}", p.display()))?;
-        let dumps = match std::env::var("RL_MP_DUMPS") {
-            Ok(v) => v
-                .split(',')
-                .filter(|s| !s.trim().is_empty())
-                .map(|s| s.trim().parse().map_err(|_| format!("RL_MP_DUMPS: bad step `{s}`")))
-                .collect::<Result<_, _>>()?,
-            Err(_) => Vec::new(),
+        let steps = |var: &str| -> Result<Vec<u64>, String> {
+            match std::env::var(var) {
+                Ok(v) => v
+                    .split(',')
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| s.trim().parse().map_err(|_| format!("{var}: bad step `{s}`")))
+                    .collect(),
+                Err(_) => Ok(Vec::new()),
+            }
         };
-        Ok(Some(Trace { dir, out, dumps, last: None, step: 0, frame: 0 }))
+        let (dumps, keep) = (steps("RL_MP_DUMPS")?, steps("RL_MP_KEEP")?);
+        Ok(Some(Trace { dir, out, dumps, keep, kept: Vec::new(), last: None, step: 0, frame: 0 }))
     }
 }
 
@@ -142,11 +152,19 @@ pub fn local_ranges(uc: &Uc, hashed: &[(u32, u32)]) -> Vec<(u32, u32)> {
 
 /// The state hash without the local ranges.
 pub fn shared_hash(uc: &Uc) -> u64 {
-    let hashed = hashed_ranges(uc);
-    let ranges = cut(&hashed, &local_ranges(uc, &hashed));
+    hash_ranges(uc, &shared_ranges(uc, &hashed_ranges(uc)))
+}
+
+/// `all` (the game's memory, [`crate::lockstep::game_ranges`]) less what is local now.
+pub fn shared_ranges(uc: &Uc, all: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    cut(all, &local_ranges(uc, all))
+}
+
+/// The hash of the memory in `ranges` (with their addresses).
+pub fn hash_ranges(uc: &Uc, ranges: &[(u32, u32)]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325;
     let mut buf = Vec::new();
-    for (lo, hi) in ranges {
+    for &(lo, hi) in ranges {
         buf.resize((hi - lo) as usize, 0);
         let _ = uc.mem_read(lo as u64, &mut buf);
         h = hash_range(h, lo, &buf);
@@ -178,6 +196,18 @@ pub fn end_frame(uc: &mut Uc) {
             let _ = std::fs::write(t.dir.join(format!("local-{}.txt", t.step)), local);
             if let Some(p) = screen_ppm(uc) {
                 let _ = std::fs::write(t.dir.join(format!("screen-{}.ppm", t.step)), p);
+            }
+        }
+        if t.keep.contains(&t.step) {
+            let hashed = hashed_ranges(uc);
+            let local: String =
+                local_ranges(uc, &hashed).iter().map(|(lo, hi)| format!("{lo:08x} {hi:08x}\n")).collect();
+            t.kept.push((t.step, state_dump(uc), local));
+        }
+        if t.keep.iter().max().is_some_and(|m| t.step == m + 30) {
+            for (step, dump, local) in std::mem::take(&mut t.kept) {
+                let _ = std::fs::write(t.dir.join(format!("state-{step}.bin")), dump);
+                let _ = std::fs::write(t.dir.join(format!("local-{step}.txt")), local);
             }
         }
         let _ = t.out.flush();

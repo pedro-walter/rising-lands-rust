@@ -12,6 +12,7 @@ testing = ["rl-mem/testing"]
 
 [dependencies]
 corosensei = "0.3.4"
+miniz_oxide = "0.8"
 goblin = { version = "0.9", default-features = false, features = ["pe32", "std"] }
 rl-game = { path = "../rl-game" }
 rl-host = { path = "../rl-host" }

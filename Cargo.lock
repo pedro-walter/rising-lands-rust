@@ -1913,6 +1913,7 @@ version = "0.1.0"
 dependencies = [
  "corosensei",
  "goblin",
+ "miniz_oxide 0.8.9",
  "rl-game",
  "rl-host",
  "rl-media",

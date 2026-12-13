@@ -20,7 +20,13 @@ use std::{
 };
 
 pub const PORT: u16 = 47624;
-const PROTOCOL: u8 = 1;
+/// The version of this protocol (F08, MP-02). A host refuses a peer of another version: 2 added the
+/// peer's identity to `HELLO`, the host's answer (`WELCOME` or `REFUSE`) and `SYNC` frames.
+pub const PROTOCOL: u8 = 2;
+/// How a refused join's error starts ([`Net::join`]).
+pub const REFUSED: &str = "refused by the host: ";
+/// The largest frame accepted (a resync snapshot is the largest; MP-02).
+const MAX_FRAME: usize = 64 << 20;
 const MAGIC_REQ: &[u8] = b"RLD1?";
 const MAGIC_REPLY: &[u8] = b"RLD1!";
 
@@ -38,10 +44,68 @@ pub struct SessionInfo {
 
 #[derive(Debug)]
 pub enum Event {
-    PlayerAdd { id: u32, name: String },
-    PlayerDel { id: u32 },
-    Data { from: u32, to: u32, data: Vec<u8> },
+    PlayerAdd {
+        id: u32,
+        name: String,
+    },
+    PlayerDel {
+        id: u32,
+    },
+    Data {
+        from: u32,
+        to: u32,
+        data: Vec<u8>,
+    },
     SessionLost,
+    /// A frame of the host's own sync channel ([`Net::send_sync`], MP-02), never shown to the game.
+    /// `from`: on the host, the connection it came on (a peer); on a peer, 0 (the host).
+    Sync {
+        from: u32,
+        data: Vec<u8>,
+    },
+}
+
+/// What a peer must share with the host to play with it (MP-02): checked when it connects.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Identity {
+    /// The program's build.
+    pub build: String,
+    /// The rules profile (`docs/FIXES.md`).
+    pub rules: String,
+    /// A hash of the game files the simulation reads (the exe, its rule files, the network maps).
+    pub content: u64,
+}
+
+impl Identity {
+    fn encode(&self, out: &mut Vec<u8>) {
+        put_str(out, &self.build);
+        put_str(out, &self.rules);
+        out.extend_from_slice(&self.content.to_le_bytes());
+    }
+
+    fn decode(d: &[u8], p: &mut usize) -> Identity {
+        let build = get_str(d, p);
+        let rules = get_str(d, p);
+        let content = d.get(*p..*p + 8).map_or(0, |b| u64::from_le_bytes(b.try_into().unwrap()));
+        *p += 8;
+        Identity { build, rules, content }
+    }
+
+    /// Why a peer with `theirs` may not join a host with `self`, if it may not.
+    pub fn refusal(&self, theirs: &Identity) -> Option<String> {
+        if self.build != theirs.build {
+            Some(format!("another build (host {}, player {})", self.build, theirs.build))
+        } else if self.rules != theirs.rules {
+            Some(format!("another rules profile (host {}, player {})", self.rules, theirs.rules))
+        } else if self.content != theirs.content {
+            Some(format!(
+                "other game files: the exe, its rule files or the network maps (host {:016x}, player {:016x})",
+                self.content, theirs.content
+            ))
+        } else {
+            None
+        }
+    }
 }
 
 struct Conn {
@@ -74,6 +138,8 @@ struct Core {
     upnp: Option<crate::upnp::Mapping>,
     /// The discovery answer thread: stop flag, UDP port it listens on, join handle.
     responder: Option<(Arc<AtomicBool>, u16, JoinHandle<()>)>,
+    /// What this copy tells a host, or checks a joining peer against.
+    identity: Identity,
 }
 
 pub struct Net {
@@ -156,7 +222,7 @@ fn read_frame(s: &mut TcpStream) -> Option<Vec<u8>> {
     let mut len = [0u8; 4];
     s.read_exact(&mut len).ok()?;
     let n = u32::from_le_bytes(len) as usize;
-    if n > 1 << 20 {
+    if n > MAX_FRAME {
         return None;
     }
     let mut buf = vec![0u8; n];
@@ -172,6 +238,12 @@ const PLAYER_DEL: u8 = 4;
 const DATA: u8 = 5;
 const REQ_PLAYER: u8 = 6;
 const PLAYER_ASSIGN: u8 = 7;
+/// The host's answer to `HELLO`: the peer may join (then `SESSION` follows).
+const WELCOME: u8 = 8;
+/// The host's answer to `HELLO`: the peer may not join, and why (then the host closes).
+const REFUSE: u8 = 9;
+/// The sync channel: a peer to the host, or the host to every peer.
+const SYNC: u8 = 10;
 
 impl Default for Net {
     fn default() -> Self {
@@ -210,6 +282,7 @@ impl Net {
             initial_sync: false,
             upnp: None,
             responder: None,
+            identity: Identity::default(),
         };
         let port = std::env::var("RL_NET_PORT").ok().and_then(|p| p.parse().ok()).filter(|p| *p != 0).unwrap_or(PORT);
         let loopback = std::env::var_os("RL_NET_LOOPBACK").is_some();
@@ -232,6 +305,29 @@ impl Net {
     /// The address other players reach us at: [`Net::local_ip`], or 127.0.0.1 on loopback.
     pub fn reachable_ip(&self) -> Option<std::net::IpAddr> {
         if self.loopback { Some(Ipv4Addr::LOCALHOST.into()) } else { Net::local_ip() }
+    }
+
+    /// What this copy tells a host when it joins, and checks joining peers against when it hosts.
+    pub fn set_identity(&self, identity: Identity) {
+        self.core.lock().unwrap().identity = identity;
+    }
+
+    /// Whether this copy hosts a session.
+    pub fn hosting(&self) -> bool {
+        self.core.lock().unwrap().hosting
+    }
+
+    /// Sends a frame of the sync channel: a peer's goes to the host, the host's to every peer.
+    pub fn send_sync(&self, data: &[u8]) {
+        let mut f = Vec::with_capacity(data.len() + 1);
+        f.push(SYNC);
+        f.extend_from_slice(data);
+        let mut c = self.core.lock().unwrap();
+        if c.hosting {
+            broadcast(&mut c, &f, None);
+        } else if let Some(s) = c.host_stream.as_mut() {
+            write_frame(s, &f);
+        }
     }
 
     /// TCP port this process is hosting on, once `host` has run.
@@ -405,15 +501,27 @@ impl Net {
         Ok(())
     }
 
-    /// Joins a discovered session.
+    /// Joins a discovered session. A host that refuses us (another protocol, build, rules profile or
+    /// game files) makes it fail with [`REFUSED`] and the host's reason.
     pub fn join(&self, info: &SessionInfo) -> Result<(), String> {
         let addr = info.addr.ok_or("session has no address")?;
         let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| e.to_string())?;
         let _ = stream.set_nodelay(true);
         let mut hello = vec![HELLO, PROTOCOL];
         put_str(&mut hello, "player");
+        self.core.lock().unwrap().identity.encode(&mut hello);
         if !write_frame(&mut stream, &hello) {
             return Err("cannot talk to host".into());
+        }
+        // The host's verdict comes first. A host of protocol 1 sends `SESSION` instead.
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let answer = read_frame(&mut stream);
+        let _ = stream.set_read_timeout(None);
+        match answer.as_deref().and_then(|a| a.split_first()) {
+            Some((&WELCOME, _)) => {}
+            Some((&REFUSE, why)) => return Err(format!("{REFUSED}{}", get_str(why, &mut 0))),
+            Some(_) => return Err(format!("{REFUSED}the host runs an older protocol (this is {PROTOCOL})")),
+            None => return Err("the host did not answer".into()),
         }
         let reader = stream.try_clone().map_err(|e| e.to_string())?;
         {
@@ -558,9 +666,29 @@ fn broadcast(c: &mut Core, frame: &[u8], skip: Option<u32>) {
     }
 }
 
+/// Why the host refuses a peer's `HELLO`, if it does.
+fn hello_refusal(hello: &[u8], ours: &Identity) -> Option<String> {
+    if hello.first() != Some(&HELLO) {
+        return Some("not a hello".into());
+    }
+    match hello.get(1) {
+        Some(&PROTOCOL) => {}
+        v => return Some(format!("protocol {} (the host's is {PROTOCOL})", v.copied().unwrap_or(0))),
+    }
+    let mut p = 2;
+    let _name = get_str(hello, &mut p);
+    ours.refusal(&Identity::decode(hello, &mut p))
+}
+
 fn serve_client(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>) {
     let Some(hello) = read_frame(&mut stream) else { return };
-    if hello.first() != Some(&HELLO) || hello.get(1) != Some(&PROTOCOL) {
+    let ours = core.lock().unwrap().identity.clone();
+    if let Some(why) = hello_refusal(&hello, &ours) {
+        eprintln!("[net] refused a player: {why}");
+        let mut f = vec![REFUSE];
+        put_str(&mut f, &why);
+        write_frame(&mut stream, &f);
+        let _ = stream.shutdown(std::net::Shutdown::Both);
         return;
     }
     let conn_id = {
@@ -568,8 +696,9 @@ fn serve_client(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>
         let id = c.next_conn;
         c.next_conn += 1;
         let Ok(writer) = stream.try_clone() else { return };
-        // Tell the newcomer about the session and who is already in it.
+        // Tell the newcomer it may join, the session and who is already in it.
         let mut w = writer.try_clone().unwrap();
+        write_frame(&mut w, &[WELCOME]);
         let mut s = c.session.clone();
         s.players = c.players.iter().map(|(i, n, _)| (*i, n.clone())).collect();
         let mut f = vec![SESSION];
@@ -610,6 +739,9 @@ fn serve_client(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>
                 let mut p = 0;
                 let id = get_u32(body, &mut p);
                 remove_player(&mut c, &tx, id, Some(conn_id));
+            }
+            SYNC => {
+                let _ = tx.send(Event::Sync { from: conn_id, data: body.to_vec() });
             }
             DATA => {
                 let mut p = 0;
@@ -694,6 +826,9 @@ fn client_reader(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event
                 let (from, to) = (get_u32(body, &mut p), get_u32(body, &mut p));
                 let _ = tx.send(Event::Data { from, to, data: body[p.min(body.len())..].to_vec() });
             }
+            SYNC => {
+                let _ = tx.send(Event::Sync { from: 0, data: body.to_vec() });
+            }
             _ => {}
         }
     }
@@ -763,7 +898,7 @@ mod tests {
         assert_eq!(read_frame(&mut b), Some(b"hello".to_vec()));
         assert_eq!(read_frame(&mut b), Some(Vec::new()));
         // An absurd length is refused rather than allocated.
-        a.write_all(&(2u32 << 20).to_le_bytes()).unwrap();
+        a.write_all(&((MAX_FRAME as u32) + 1).to_le_bytes()).unwrap();
         assert_eq!(read_frame(&mut b), None);
         // A closed peer ends the stream.
         drop(a);
@@ -852,6 +987,77 @@ mod tests {
         wait_for("bob on the host", || host.players().iter().any(|(id, _, _)| *id == bob));
         client.stop_discovery();
         client.close();
+        host.close();
+    }
+
+    fn ident(build: &str, content: u64) -> Identity {
+        Identity { build: build.into(), rules: "original".into(), content }
+    }
+
+    #[test]
+    fn identities_refuse_with_the_first_difference() {
+        let a = ident("1", 7);
+        assert_eq!(a.refusal(&a.clone()), None);
+        assert!(a.refusal(&ident("2", 7)).unwrap().starts_with("another build (host 1, player 2)"));
+        let other_rules = Identity { rules: "fixed".into(), ..a.clone() };
+        assert!(a.refusal(&other_rules).unwrap().contains("rules profile"));
+        assert!(a.refusal(&ident("1", 8)).unwrap().contains("other game files"));
+        let mut hello = vec![HELLO, PROTOCOL];
+        put_str(&mut hello, "player");
+        a.encode(&mut hello);
+        assert_eq!(hello_refusal(&hello, &a), None);
+        hello[1] = 1;
+        assert_eq!(hello_refusal(&hello, &a).unwrap(), format!("protocol 1 (the host's is {PROTOCOL})"));
+        assert!(hello_refusal(&[PLAYER_ADD], &a).is_some());
+    }
+
+    /// A peer whose identity differs is refused when it joins, with the host's reason; one that
+    /// matches joins, and the sync channel carries frames both ways, apart from the game's data.
+    #[test]
+    fn a_host_refuses_another_build_and_syncs_with_the_same() {
+        let _serial = NET_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: as in the tests above.
+        unsafe { std::env::set_var("RL_NO_UPNP", "1") };
+        let port = free_port();
+        let host = Net::loopback_on(port);
+        host.set_identity(ident("b1", 5));
+        host.host(SessionInfo { name: "sync".into(), max_players: 2, ..Default::default() }).unwrap();
+        let alice = host.create_player("alice").unwrap();
+        assert!(host.hosting());
+        let info = SessionInfo {
+            guid: host.session().guid,
+            addr: Some(SocketAddr::new(Ipv4Addr::LOCALHOST.into(), host.listen_port())),
+            ..Default::default()
+        };
+        let stranger = Net::loopback_on(port);
+        stranger.set_identity(ident("b2", 5));
+        let e = stranger.join(&info).unwrap_err();
+        assert!(e.starts_with(REFUSED) && e.contains("another build"), "{e}");
+        assert!(host.players().iter().all(|(id, _, _)| *id == alice), "a refused peer adds no player");
+
+        let peer = Net::loopback_on(port);
+        peer.set_identity(ident("b1", 5));
+        peer.join(&info).unwrap();
+        assert!(!peer.hosting());
+        let bob = peer.create_player("bob").unwrap();
+        wait_for("bob", || host.players().iter().any(|(id, _, _)| *id == bob));
+        peer.send_sync(b"check");
+        let got = (0..200)
+            .find_map(|_| match host.rx.recv_timeout(Duration::from_millis(30)) {
+                Ok(Event::Sync { from, data }) => Some((from, data)),
+                _ => None,
+            })
+            .expect("the peer's sync frame");
+        assert_ne!(got.0, 0, "the host is told the connection");
+        assert_eq!(got.1, b"check");
+        host.send_sync(b"snapshot");
+        let got = (0..200).find_map(|_| match peer.rx.recv_timeout(Duration::from_millis(30)) {
+            Ok(Event::Sync { from, data }) => Some((from, data)),
+            _ => None,
+        });
+        assert_eq!(got, Some((0, b"snapshot".to_vec())));
+        peer.close();
+        stranger.close();
         host.close();
     }
 

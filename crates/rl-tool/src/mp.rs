@@ -13,6 +13,14 @@
 //! with the other peer with `wait:` (`players N`, `sessions N`, `screen X`, and `steps`, after which
 //! its clock counts game steps: input then reaches the same game step on every run). See
 //! `rl_hybrid::mp`.
+//!
+//! MP-02 adds three lines a pair's scripts may have ([`Extra`]): `env KEY=VALUE` (an `RL_MP_*` or
+//! `RL_NET_BUILD` setting for that copy), `user-copy PATH` (the installed file `PATH` copied into
+//! that copy's user directory with its last byte changed: other game files), and, in the host's
+//! script, `expect resync` (a drift is caused on purpose: it must be repaired) or `expect refused`
+//! (the joiner must be refused). A pair passes when both copies end normally, and: by default, no
+//! drift at any common step and no desync in the logs; `resync`, a resync, and no drift from the
+//! last resync to the end; `refused`, the refusal in the joiner's log and no game.
 
 use crate::Res;
 use crate::difftest::game_bin;
@@ -81,27 +89,101 @@ fn free_port() -> Res<u16> {
     Err("no free port on 127.0.0.1".into())
 }
 
-/// The script's steps, `$OUT` replaced by `out`.
-fn load_script(p: &Path, out: &Path) -> Res<Script> {
+/// What a pair's script says besides the scenario format (MP-02, see the module doc).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Extra {
+    pub env: Vec<(String, String)>,
+    pub user_copies: Vec<String>,
+    pub expect: Expect,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Expect {
+    #[default]
+    Same,
+    Resync,
+    Refused,
+}
+
+/// Takes the [`Extra`] lines out of a script's text.
+pub fn split_extra(text: &str) -> Res<(String, Extra)> {
+    let mut x = Extra::default();
+    let mut rest = String::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if let Some(kv) = t.strip_prefix("env ") {
+            let (k, v) = kv.trim().split_once('=').ok_or_else(|| format!("`{t}`: env KEY=VALUE"))?;
+            if !(k.starts_with("RL_MP_") || k == "RL_NET_BUILD") {
+                return Err(format!("`{t}`: only RL_MP_* and RL_NET_BUILD may be set").into());
+            }
+            x.env.push((k.to_string(), v.to_string()));
+        } else if let Some(p) = t.strip_prefix("user-copy ") {
+            let p = p.trim();
+            if p.is_empty() || p.contains("..") || p.starts_with('/') {
+                return Err(format!("`{t}`: a path under the install").into());
+            }
+            x.user_copies.push(p.to_string());
+        } else if let Some(e) = t.strip_prefix("expect ") {
+            x.expect = match e.trim() {
+                "resync" => Expect::Resync,
+                "refused" => Expect::Refused,
+                _ => return Err(format!("`{t}`: expect resync or refused").into()),
+            };
+        } else {
+            rest.push_str(line);
+            rest.push('\n');
+        }
+    }
+    Ok((rest, x))
+}
+
+/// The script's steps, `$OUT` replaced by `out`, and its [`Extra`] lines.
+fn load_script(p: &Path, out: &Path) -> Res<(Script, Extra)> {
     let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let (text, extra) = split_extra(&text).map_err(|e| format!("{}: {e}", p.display()))?;
     let mut s = Script::parse(&text)?;
     s.steps = s.steps.replace("$OUT", &out.display().to_string());
-    Ok(s)
+    Ok((s, extra))
+}
+
+/// `user-copy`: the installed file at `rel` into `user`, its last byte changed.
+fn user_copy(rel: &str, user: &Path) -> Res<()> {
+    let install = std::env::var_os("RL_INSTALL").map(PathBuf::from).ok_or("user-copy needs RL_INSTALL")?;
+    let src = install.join(rel);
+    let mut d = std::fs::read(&src).map_err(|e| format!("{}: {e}", src.display()))?;
+    if let Some(b) = d.last_mut() {
+        *b ^= 0xff;
+    }
+    let dst = user.join(rel);
+    std::fs::create_dir_all(dst.parent().unwrap_or(user))?;
+    std::fs::write(&dst, d)?;
+    Ok(())
 }
 
 /// Starts one copy. Its log goes to `dir.log`.
-fn spawn(s: &Script, dir: &Path, port: u16, o: &PairOpts) -> Res<Child> {
+fn spawn((s, x): &(Script, Extra), dir: &Path, port: u16, o: &PairOpts) -> Res<Child> {
     let disc = std::env::var_os("RL_DISC").map_or_else(|| PathBuf::from("original"), PathBuf::from);
     if !["WORLD", "World", "world"].iter().any(|w| disc.join(w).is_dir()) {
         return Err(format!("no WORLD folder in the disc root {}: set RL_DISC", disc.display()).into());
     }
     let user = dir.join("user");
     std::fs::create_dir_all(&user)?;
+    for rel in &x.user_copies {
+        user_copy(rel, &user)?;
+    }
     let log = std::fs::File::create(dir.with_extension("log"))?;
     let mut c = Command::new(game_bin()?);
     c.args(&s.args);
     for k in ["RL_RECORD", "RL_REPLAY", "RL_HASHES", "RL_EXPECT_HASHES", "RL_STATE_DUMP", "RL_SCREEN_DUMP", "RL_JOIN"] {
         c.env_remove(k);
+    }
+    for k in ["RL_MP_SEEDS", "RL_MP_RESYNC", "RL_MP_CHECK_EVERY", "RL_NET_BUILD"] {
+        c.env_remove(k);
+    }
+    // Every step is compared in a pair, unless the script says otherwise.
+    c.env("RL_MP_CHECK_EVERY", "1");
+    for (k, v) in &x.env {
+        c.env(k, v);
     }
     c.env("RL_HEADLESS", "1")
         .env("RL_USERDIR", &user)
@@ -170,8 +252,29 @@ pub fn cmd_mp_pair(o: &PairOpts, globals: &[Global]) -> Res<bool> {
     let ok_h = wait_or_stop(&mut host, deadline, "host")?;
     let ok_j = wait_or_stop(&mut join, deadline, "join")?;
     println!("  ran {:.0} s; host {}, join {}", t0.elapsed().as_secs_f64(), ok(ok_h), ok(ok_j));
-    let same = report_peers(&hd, &jd, globals)?;
+    let same = report_peers(&hd, &jd, globals, hs.1.expect, &dir)?;
     Ok(ok_h && ok_j && same)
+}
+
+/// What the copies' logs say about keeping in step (`rl_hybrid::netsync`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SyncLog {
+    /// Mismatches the host found, by step.
+    pub desyncs: Vec<u64>,
+    /// Resyncs the joiner did (by counter value).
+    pub resynced: Vec<u64>,
+    pub refused: bool,
+}
+
+pub fn parse_sync_log(host: &str, join: &str) -> SyncLog {
+    let num = |l: &str, key: &str| {
+        l.split(key).nth(1).and_then(|r| r.trim_start().split(|c: char| !c.is_ascii_digit()).next()?.parse().ok())
+    };
+    SyncLog {
+        desyncs: host.lines().filter_map(|l| num(l, "[mp] DESYNC at step")).collect(),
+        resynced: join.lines().filter_map(|l| num(l, "[mp] resynced at step")).collect(),
+        refused: join.contains(rl_hybrid::net::REFUSED),
+    }
 }
 
 fn ok(b: bool) -> &'static str {
@@ -193,9 +296,15 @@ pub fn first_drift(a: &[Step], b: &[Step]) -> (Option<u64>, usize) {
     (None, both)
 }
 
-/// Host against joiner: steps in common, the first drift of the shared state, and at the dumps
-/// the bytes that differ (local ranges marked).
-fn report_peers(hd: &Path, jd: &Path, globals: &[Global]) -> Res<bool> {
+/// The common steps (by counter) at which `a` and `b` differ.
+pub fn drifting(a: &[Step], b: &[Step]) -> Vec<(u64, u32)> {
+    let bm: BTreeMap<u64, &Step> = b.iter().map(|s| (s.step, s)).collect();
+    a.iter().filter(|s| bm.get(&s.step).is_some_and(|t| t.shared != s.shared)).map(|s| (s.step, s.counter)).collect()
+}
+
+/// Host against joiner: steps in common, the first drift of the shared state, what the logs say
+/// about desyncs and resyncs, and at the dumps the bytes that differ (local ranges marked).
+fn report_peers(hd: &Path, jd: &Path, globals: &[Global], expect: Expect, dir: &Path) -> Res<bool> {
     let (h, j) = (read_trace(hd)?, read_trace(jd)?);
     let (drift, both) = first_drift(&h, &j);
     println!("  steps: host {}, join {}, in common {both}", h.len(), j.len());
@@ -204,6 +313,49 @@ fn report_peers(hd: &Path, jd: &Path, globals: &[Global]) -> Res<bool> {
         None => println!("  NO COMMON STEP: the game did not start on both"),
         Some(s) => println!("  FIRST DRIFT at step {s}"),
     }
+    let read = |side: &str| std::fs::read_to_string(dir.join(format!("{side}.log"))).unwrap_or_default();
+    let log = parse_sync_log(&read("host"), &read("join"));
+    let bad = drifting(&h, &j);
+    println!(
+        "  netsync: {} desync(s) found by the host (counters {:?}), {} resync(s) by the joiner (counters {:?}){}",
+        log.desyncs.len(),
+        log.desyncs,
+        log.resynced.len(),
+        log.resynced,
+        if log.refused { ", the joiner was REFUSED" } else { "" }
+    );
+    if !bad.is_empty() {
+        let (first, last) = (bad[0], bad[bad.len() - 1]);
+        println!(
+            "  {} drifting step(s): steps {}..={} (counters {:#x}..={:#x})",
+            bad.len(),
+            first.0,
+            last.0,
+            first.1,
+            last.1
+        );
+    }
+    let verdict = match expect {
+        Expect::Same => both > 0 && drift.is_none() && log.desyncs.is_empty(),
+        Expect::Resync => {
+            let last = log.resynced.last().copied();
+            let after: Vec<&Step> = h.iter().filter(|s| last.is_some_and(|r| s.counter as u64 >= r)).collect();
+            let clean = bad.iter().all(|b| last.is_some_and(|r| (b.1 as u64) < r));
+            println!(
+                "  expected a repaired drift: {}",
+                if last.is_some() && clean && !after.is_empty() && !bad.is_empty() {
+                    format!("drift from step {} repaired, identical for the {} steps after", bad[0].0, after.len())
+                } else {
+                    "NOT SEEN".to_string()
+                }
+            );
+            last.is_some() && clean && !after.is_empty() && !bad.is_empty()
+        }
+        Expect::Refused => {
+            println!("  expected a refusal: {}", if log.refused && both == 0 { "seen" } else { "NOT SEEN" });
+            log.refused && both == 0
+        }
+    };
     for step in dumped_steps(hd) {
         let (a, b) = (hd.join(format!("state-{step}.bin")), jd.join(format!("state-{step}.bin")));
         if b.exists() {
@@ -211,7 +363,7 @@ fn report_peers(hd: &Path, jd: &Path, globals: &[Global]) -> Res<bool> {
             diff_files(&a, &b, globals, 40)?;
         }
     }
-    Ok(both > 0 && drift.is_none())
+    Ok(verdict)
 }
 
 fn dumped_steps(dir: &Path) -> Vec<u64> {
@@ -332,6 +484,30 @@ mod tests {
 
     fn st(step: u64, shared: u64) -> Step {
         Step { step, frame: step + 100, counter: step as u32 + 1, state: 0, shared, screen: 0 }
+    }
+
+    #[test]
+    fn extra_lines_are_taken_out_of_a_script() {
+        let (rest, x) = split_extra(
+            "args --skip-intro\nenv RL_MP_RESYNC=0\nuser-copy WORLD/NET/A.NET\nexpect resync\nticks 9\n1t:quit\n",
+        )
+        .unwrap();
+        assert_eq!(rest, "args --skip-intro\nticks 9\n1t:quit\n");
+        assert_eq!(x.env, [("RL_MP_RESYNC".to_string(), "0".to_string())]);
+        assert_eq!((x.user_copies, x.expect), (vec!["WORLD/NET/A.NET".to_string()], Expect::Resync));
+        assert!(split_extra("env PATH=/x").is_err(), "only the game's multiplayer settings");
+        assert!(split_extra("user-copy ../x").is_err());
+        assert!(split_extra("expect nothing").is_err());
+    }
+
+    #[test]
+    fn sync_logs_give_desyncs_resyncs_and_refusals() {
+        let host = "[mp] DESYNC at step 140: host 1, peer (connection 1) 2\n[mp] resync at step 142\n";
+        let join = "x\n[mp] resynced at step 142: 3 bytes differed in 1 spans, loaded in 2 ms\n";
+        assert_eq!(parse_sync_log(host, join), SyncLog { desyncs: vec![140], resynced: vec![142], refused: false });
+        let join = "[net] cannot join: refused by the host: another build";
+        assert!(parse_sync_log("", join).refused);
+        assert_eq!(drifting(&[st(1, 5), st(2, 6), st(3, 7)], &[st(1, 5), st(2, 9), st(3, 8)]), [(2, 3), (3, 4)]);
     }
 
     #[test]

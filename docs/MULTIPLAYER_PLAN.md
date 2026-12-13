@@ -37,6 +37,7 @@ this plan: multiplayer is tested before the emulator is removed (P5-09). The ord
    starts. Anything that drew from it before (a single-player game played first, menu effects) leaves peers with different seeds.
    The seed is not in save files either (C11). Likely fix: the host sends its seed (and the AI seed) with the start message.
    **Confirmed by MP-01** (`seed` pair: a different seed before the game drifts at step 1, ports on and off).
+   **Fixed by MP-02** (C18): the host's seeds go to every peer at the start; the `seed` pair is identical.
 3. **Code that depends on the local player** (`LIST_OWNER`, the view, the cursor): e.g. `load_map_file` reads view positions only for
    the local clan; tile ageing has a network-game branch (`age_all_tiles` instead of `age_view_tiles`), so the original authors
    knew this class of bug. Whether any such branch reaches shared state is for MP-01 to measure. **MP-01**: none seen in `idle`
@@ -45,6 +46,7 @@ this plan: multiplayer is tested before the emulator is removed (P5-09). The ord
 4. **Clock reads** in `misc/animation.rs`, `video.rs`, `sound.rs`: check that none feeds shared state.
 5. **Host floating point**: `fpatan` uses the platform's `f64::atan2` (P5-07 removes that); peers on different OSes could differ.
 6. **Different versions or data**: nothing checks that both peers run the same build, rules profile and map file.
+   **MP-02**: checked when a peer connects (protocol 2, F08); the `build` and `map` pairs are refused.
 
 ## Design
 
@@ -64,6 +66,9 @@ this plan: multiplayer is tested before the emulator is removed (P5-09). The ord
   never UPnP.
 
 ### MP-02: detect and resync
+
+**Done (MP-02, 2026-12-13)**: `crates/rl-hybrid/src/netsync.rs`, fixes C18 and C19, the pairs `drift`, `build`, `map`;
+details in `batches/MP-02.md` Result. As designed below, except: no pause message, and the heap layout is checked, not sent.
 
 * **Avoid**: at game start the host sends seeds (game and AI), rules profile, build id and map hash; a joiner that differs refuses with
   a message. Fix whatever MP-01 found.

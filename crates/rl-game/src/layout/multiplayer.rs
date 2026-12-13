@@ -174,6 +174,9 @@ pub const LOCAL_STATE: &[Local] = &[
     one(0x4e2410, 0x3c, "slot row of the bottom panel"),
     one(0x4e2480, 1, "command owner (the list owner)"),
     one(0x4e2484, 0x10, "record received, per clan (the own clan's never is)"),
+    // MP-02: set by the first empty receive after every record arrived, so by step 2 or 3 as the
+    // messages come in (the intermittent step-2 drift of MP-01); only the waiting reads it.
+    one(0x4e24ac, 4, "all records received once (when: message timing)"),
     // Stockpile entries [clan * 4 + kind]: +4 the figure shown, +6 its step bits.
     Local { addr: 0x4e2eac, len: 4, stride: 8, count: 16, what: "stockpile: figure shown and step bits" },
     one(0x4e2f30, 4, "CD track"),

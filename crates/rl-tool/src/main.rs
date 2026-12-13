@@ -58,7 +58,10 @@ usage:
                                          scenarios/mp-pair/NAME.host.script hosts, NAME.join.script
                                          joins; per game step the shared-state hash of each, the
                                          first drift, and the bytes that differ at the dumps
-                                         (default SEL all, work local/mp; MP-01, local only)
+                                         (default SEL all, work local/mp; MP-01, local only);
+                                         every step is checked (RL_MP_CHECK_EVERY=1), scripts may
+                                         add `env`, `user-copy` and `expect resync|refused` (MP-02);
+                                         RL_MP_KEEP=STEP,... keeps early dumps in memory
   rl-tool mp-compare DIR DIR             two runs of a pair (say --native none and all): shared
                                          state of host against host, join against join, by step
   rl-tool mp-diff A.bin B.bin            the bytes two state dumps differ in, named
