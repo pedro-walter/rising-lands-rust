@@ -326,3 +326,26 @@ fn random_class_1c_tile() {
     ctx.wr8(CLASS + 0x0305, 0x1c);
     assert_eq!(crate::map::tiles::random_class_1c_tile(&mut ctx), 0x0305);
 }
+
+#[test]
+fn wave_units_are_rebuilt_from_monstre_ini() {
+    // Fix F05: the table a save brought is made again from the INI (it was the emulator's hook).
+    let dir = std::env::temp_dir().join(format!("rl-waves-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("MONSTRE.INI"), "[GENERAL]\nGROUPE00 = 1, 2,1\nGROUPE03=2\nGROUPE04=x,1\n").unwrap();
+    let mut b = FlatBackend::default().with_files(&dir);
+    let mut ctx = b.ctx();
+    ctx.wr_bytes(MONSTER_GROUP_KINDS.addr, &[0, 3, 30]); // group value 1 is unit type 3; 2 is out of range
+    ctx.wr_bytes(WAVE_UNITS.addr, &[0xee; 16 * 26]);
+    ctx.wr_bytes(0x50b124, &[0xee; 16]);
+    waves::rebuild_units(&mut ctx);
+    let (mut units, mut sizes) = ([0u8; 16 * 26], [0u8; 16]);
+    ctx.rd_bytes(WAVE_UNITS.addr, &mut units);
+    ctx.rd_bytes(0x50b124, &mut sizes);
+    let mut want = [0u8; 16 * 26];
+    want[3] = 2;
+    want[4 * 26 + 3] = 1;
+    assert_eq!(units, want);
+    assert_eq!(sizes, [2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

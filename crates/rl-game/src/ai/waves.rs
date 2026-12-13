@@ -265,7 +265,10 @@ pub fn load_ini(ctx: &mut Ctx) {
 /// then from the open file the tick counter of the save, the byte at [`WAVE_BYTE`], the queue
 /// count, the order total, the timer count, the lost count, the queue (0x40 bytes), the timers
 /// (0x4b0), the lost list (0x40) and the unit counts (0x1a0). The third dword of each of the
-/// saved number of timers is moved by the ticks that passed since the save.
+/// saved number of timers is moved by the ticks that passed since the save. Fix F05
+/// (`docs/FIXES.md`, both profiles): the unit counts and [`LEVEL_COUNTS`] are then made again from
+/// `MONSTRE.INI` ([`rebuild_units`]), as saves of the original may hold a table the queue
+/// overflow (F04) wrote over.
 #[port(0x47b796, abi = "", check = 0x9a12_9bba, clobbers = "eax, eflags")]
 pub fn load_save(ctx: &mut Ctx) {
     read_ini_params(ctx);
@@ -274,6 +277,7 @@ pub fn load_save(ctx: &mut Ctx) {
         for (buf, n) in save_blocks(saved) {
             crate::savefile::read(ctx, buf, n);
         }
+        rebuild_units(ctx);
         let diff = TICK_COUNTER.get(ctx).wrapping_sub(ctx.rd32(saved));
         let count = ctx.rd16(TIMER_COUNT) as i32;
         for i in 0..count {
@@ -282,6 +286,36 @@ pub fn load_save(ctx: &mut Ctx) {
             ctx.wr32(a, v.wrapping_add(diff));
         }
     });
+}
+
+/// Fix F05 (`docs/FIXES.md`): the unit counts ([`UNITS`], 16 levels of 26 unit types) and
+/// [`LEVEL_COUNTS`] from the lines `GROUPE00` .. `GROUPE15` of `[GENERAL]` in `MONSTRE.INI`: each
+/// comma separated number is a group value, turned into a unit type through
+/// [`MONSTER_GROUP_KINDS`] (types of 26 and above are left out). A missing line leaves its level
+/// empty; a host without game files (the difftest) leaves both tables as they are.
+pub fn rebuild_units(ctx: &mut Ctx) {
+    let mut lines = Vec::with_capacity(16);
+    for level in 0..16 {
+        let key = format!("GROUPE{level:02}");
+        let Some(line) = ctx.host().win32.fix_profile_value(".\\monstre.ini", "GENERAL", &key) else {
+            return;
+        };
+        lines.push(line);
+    }
+    let mut units = [0u8; 16 * 26];
+    let mut sizes = [0u8; 16];
+    for (level, line) in lines.iter().enumerate() {
+        let Some(line) = line else { continue };
+        for value in line.split(',').filter_map(|t| t.trim().parse::<u8>().ok()) {
+            let kind = ctx.rd8(MONSTER_GROUP_KINDS.addr.wrapping_add(value as u32)) as usize;
+            if kind < 26 {
+                units[level * 26 + kind] = units[level * 26 + kind].wrapping_add(1);
+                sizes[level] = sizes[level].wrapping_add(1);
+            }
+        }
+    }
+    ctx.wr_bytes(UNITS, &units);
+    ctx.wr_bytes(LEVEL_COUNTS, &sizes);
 }
 
 /// Guest `0x47b8e8`: writes the monster state to the open file, in the order [`load_save`]

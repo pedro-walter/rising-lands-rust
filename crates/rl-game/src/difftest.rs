@@ -605,6 +605,11 @@ impl rl_host::win32::Win32 for Recorded<'_> {
         (n, bytes)
     }
 
+    fn fix_profile_value(&mut self, _file: &str, _app: &str, _key: &str) -> Option<Option<String>> {
+        // The fixture holds no files: the fix is left out (its writes are the original's then).
+        None
+    }
+
     fn get_private_profile_int(&mut self, _app: &str, _key: &str, default: u32, _file: &str) -> u32 {
         self.answer("GetPrivateProfileIntA", &[(2, default)])
     }

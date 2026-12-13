@@ -68,6 +68,7 @@ pub fn call_guest(uc: &mut Uc, target: u32, regs: [u32; 4], stack: &[u32]) -> Re
 
 /// `call_guest` that also sets other registers (ESI, EDI) for the call; they are restored after it.
 fn call_guest_with(uc: &mut Uc, target: u32, regs: [u32; 4], extra: &[(R, u32)], stack: &[u32]) -> Result<u32, String> {
+    crate::native::check_start(uc, target, CALL_TRAP)?;
     let mut ctx = uc.context_alloc().map_err(|e| format!("{e:?}"))?;
     uc.context_save(&mut ctx).map_err(|e| format!("{e:?}"))?;
     let saved = {
@@ -101,6 +102,10 @@ fn call_guest_with(uc: &mut Uc, target: u32, regs: [u32; 4], extra: &[(R, u32)],
         }
         // A port's entry hook, or capture adding or removing its memory hooks, stopped the CPU:
         // carry on, or the call is cut short.
+        if let Err(e) = crate::native::check_start(uc, reg(uc, R::EIP), CALL_TRAP) {
+            let _ = uc.context_restore(&ctx);
+            return Err(e);
+        }
         res = uc.emu_start(reg(uc, R::EIP) as u64, CALL_TRAP as u64, 0, 0);
     }
     let eax = reg(uc, R::EAX);

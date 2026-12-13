@@ -817,7 +817,7 @@ fn walk(ctx: &mut Ctx, s: &S) {
 /// State 0x17 (`0x455fe2`), the theft (`docs/re/THIEF.md`): building +0xc0 must be a live
 /// building of another clan than 0xc8 and the thief's (else [`S::drop_c0`]); the thief walks
 /// until it touches its footprint, then rolls once against the clan's steal counter and leaves
-/// the map either way.
+/// the map either way. A technology theft with nothing to steal tells the player (fix F06).
 fn steal(ctx: &mut Ctx, s: &S, base: u32) {
     let r = s.r;
     let b = ctx.rd16(r + 0xc0);
@@ -874,6 +874,9 @@ fn steal(ctx: &mut Ctx, s: &S, base: u32) {
             }
             research::finish_item(ctx, clan);
             stolen = true;
+        } else if clan == LIST_OWNER.get(ctx) {
+            // Fix F06 (`docs/FIXES.md`): nothing to steal, and the player is told (message 503).
+            messages::push(ctx, 0xa, 0x1f7);
         }
     }
     if stolen {

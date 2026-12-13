@@ -47,6 +47,22 @@ pub enum NestedError {
     /// A nested call inside this one failed earlier (`State::nested_failure`), even if the
     /// hook that saw the error carried on.
     Poisoned { first: String },
+    /// `RL_NO_GUEST=1` ([`State::no_guest`](crate::machine::State::no_guest)): no guest code may run.
+    NoGuest { target: u32 },
+}
+
+/// With `RL_NO_GUEST=1` ([`State::no_guest`](crate::machine::State::no_guest)), an error unless starting
+/// the CPU at `pc` runs no guest instruction: `pc` is an installed port (its entry hook stops the CPU
+/// first) or `until` (where the CPU stops at once). The dry run of the flat machine's `call_guest`.
+/// The error is fatal: it is recorded in `State::nested_failure`, which stops the machine.
+pub fn check_start(uc: &mut Uc<'_>, pc: u32, until: u32) -> Result<(), String> {
+    let s = uc.get_data_mut();
+    if !s.no_guest || pc == until || s.natives.get(pc).is_some() {
+        return Ok(());
+    }
+    let e = format!("RL_NO_GUEST: guest code would run at {pc:#x}");
+    s.nested_failure.get_or_insert_with(|| e.clone());
+    Err(e)
 }
 
 /// Calls the guest function `target` from inside a code hook (a nested `emu_start`) with the
@@ -61,6 +77,9 @@ pub enum NestedError {
 pub fn call_guest(uc: &mut Uc<'_>, target: u32, args: &[u32]) -> Result<u32, NestedError> {
     if let Some(first) = &uc.get_data().nested_failure {
         return Err(NestedError::Poisoned { first: first.clone() });
+    }
+    if uc.get_data().no_guest {
+        return Err(fail(uc, NestedError::NoGuest { target }));
     }
     let depth = uc.get_data().nested_depth;
     if depth >= MAX_NESTED {
@@ -331,6 +350,9 @@ fn request_port(uc: &mut Uc<'_>, p: &'static Port) {
 pub fn emu_run(uc: &mut Uc<'_>, begin: u32, until: u32) -> Result<(), unicorn_engine::uc_error> {
     let mut pc = begin;
     loop {
+        if check_start(uc, pc, until).is_err() {
+            return Ok(());
+        }
         let r = uc.emu_start(pc.into(), until.into(), 0, 0);
         if r.is_ok() && run_pending_port(uc) {
             pc = reg(uc, RegisterX86::EIP);

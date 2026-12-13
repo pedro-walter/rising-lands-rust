@@ -21,7 +21,7 @@ default and the reference until P5-08, and the flat machine is checked against t
 | coroutine stack handling (`resume.rs`, `Machine::spare_stack`, the nested `emu_start` rules) | `resume.rs`, `machine.rs` | `corosensei` stays (the pump yields inside ports); the nested-run rules and spare stack go (P5-05) |
 | guest-ABI shims: import stubs (`ret N` at `STUB_BASE`), `win32::call_import` (1.2 kloc), `com.rs`, `dplay.rs` guest side | `rl-hybrid` | emu-only; census says zero reach; the import slots in `.idata` keep their addresses (hashed) (P5-05, P5-08) |
 | host state in Unicorn's user data (`State`); `&mut Uc` in the pump, clock, lockstep, audio hash, input, frontend | `machine.rs`, `lockstep.rs`, `win32.rs`, `input.rs`, `frontend.rs` | `Core` without `Uc` (P5-04) |
-| patches and hooks on guest bytes: F03, F04, F06 (`apply_patches`), F05 (`0x47b8b1`), F16 (`0x48aad4`) | `machine.rs` | dead with ports on; verified and deleted (P5-03) |
+| patches and hooks on guest bytes: F03, F04, F06 (`apply_patches`), F05 (`0x47b8b1`), F16 (`0x48aad4`) | `machine.rs` | deleted (P5-03); F05 and F06 were missing from their ports and went in there |
 | debug console `call` and commands that call guest functions | `debug.rs` (`call_guest`) | `Ctx::call` into ports (P5-06) |
 | fixtures capture, ports-off `record`, `coverage`, `stubs` census, `RL_TRACE`/`RL_WATCH`, `--native none` | `capture.rs`, `coverage.rs`, `stubs.rs`, `rl-tool` | emu-only (P5-08), removed in P5-09 |
 | synthetic difftest | `synthetic.rs`, `rl-tool/src/synthetic*` | emu-only, same |

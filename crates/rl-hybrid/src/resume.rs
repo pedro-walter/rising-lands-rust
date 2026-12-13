@@ -128,6 +128,9 @@ impl Running<'_> {
     /// [`native::call_guest`] of a callee that may yield.
     fn call_guest(&self, target: u32, args: &[u32]) {
         self.check();
+        if self.with(|uc| uc.get_data().no_guest) {
+            self.fail_with(NestedError::NoGuest { target });
+        }
         let depth = self.with(|uc| uc.get_data().nested_depth);
         if depth >= MAX_NESTED {
             self.fail_with(NestedError::TooDeep { depth });

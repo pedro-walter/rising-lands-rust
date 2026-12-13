@@ -916,6 +916,13 @@ pub mod testing {
             FlatBackend { mem, ..Default::default() }
         }
 
+        /// With the guest's `C:`, `D:` and the user overlay on `dir` (default: the temp directory).
+        pub fn with_files(mut self, dir: &std::path::Path) -> FlatBackend {
+            let d = dir.to_path_buf();
+            self.vfs = Some(rl_host::vfs::Vfs::new(d.clone(), d.clone(), d));
+            self
+        }
+
         /// A context as if a port had been entered with ESP near the top of the guest stack.
         pub fn ctx(&mut self) -> Ctx<'_> {
             Ctx::new(self, rl_mem::STACK_TOP - 0x100)

@@ -19,11 +19,8 @@ pub const STUB_BASE: u32 = 0x7f00_0000;
 pub const STUB_SIZE: u32 = 0x10000;
 /// Return address pushed for guest callbacks; hitting it resumes the interrupted stub.
 pub const TRAMP: u32 = STUB_BASE;
-use rl_mem::{IMAGE_END, STACK_SIZE, STACK_TOP};
-/// Guest addresses in the original code: where a sound is loaded into a buffer, and where one is requested.
-const SOUND_LOAD: u32 = 0x48aad4;
-const SOUND_REQUEST: u32 = 0x48aa79;
 pub use rl_host::heap::{HEAP_BASE, HEAP_SIZE};
+use rl_mem::{IMAGE_END, STACK_SIZE, STACK_TOP};
 
 pub type Uc<'a> = Unicorn<'a, State>;
 
@@ -155,6 +152,9 @@ pub struct State {
     pub scripted: VecDeque<crate::synthetic::Answer>,
     /// Guest memory the host allocated: the image, the heap and the stubs ([`HostRam`]).
     pub ram: Vec<HostRam>,
+    /// `RL_NO_GUEST=1` (P5-03): running a guest instruction is a fatal error
+    /// ([`crate::native::check_start`]), as it is on the flat machine.
+    pub no_guest: bool,
 }
 
 /// Guest memory allocated by the host and handed to Unicorn (`mem_map_ptr`), so that the state
@@ -305,6 +305,7 @@ impl State {
             netsync: Default::default(),
             scripted: VecDeque::new(),
             ram: Vec::new(),
+            no_guest: std::env::var_os("RL_NO_GUEST").is_some_and(|v| v == "1"),
         }
     }
 
@@ -491,121 +492,6 @@ pub fn wr_cstr(uc: &mut Uc, addr: u32, s: &str, cap: usize) -> usize {
     bytes.len()
 }
 
-/// Fixes to the game's own code. Each one is only applied when the original bytes are there.
-/// `docs/FIXES.md`: F03 (building accessor), F06 (silent tech theft), F04 (action queue cap).
-fn apply_patches(uc: &mut Uc) {
-    // F03 (docs/FIXES.md): `FUN_0041a4f4(building)` returns `buildings[building].kind` (stride 0x114 at 0x49a0c8) with
-    // no range check. The "building under the cursor" word is 0xffff when nothing is there, so
-    // the thief's steal action read far outside the table and crashed when the pointer moved over
-    // anything that is not a building. Out of range now answers 0xff, which no caller matches.
-    const ORIG: [u8; 8] = [0x52, 0x31, 0xd2, 0x66, 0x89, 0xc2, 0x89, 0xd0];
-    const NEW: [u8; 31] = [
-        0x0f, 0xb7, 0xc0, // movzx eax, ax
-        0x3d, 0xe8, 0x03, 0x00, 0x00, // cmp eax, 1000
-        0x73, 0x0d, // jae bad
-        0x69, 0xc0, 0x14, 0x01, 0x00, 0x00, // imul eax, eax, 0x114
-        0x8a, 0x80, 0xd0, 0xa0, 0x49, 0x00, // mov al, [eax+0x49a0d0]
-        0xc3, // ret
-        0xb0, 0xff, // bad: mov al, 0xff
-        0xc3, // ret
-        0x90, 0x90, 0x90, 0x90, 0x90,
-    ];
-    let mut cur = [0u8; 8];
-    if uc.mem_read(0x41a4f4, &mut cur).is_ok() && cur == ORIG {
-        wr_bytes(uc, 0x41a4f4, &NEW);
-    } else {
-        eprintln!("warning: building accessor patch not applied (different RISING.EXE?)");
-    }
-    patch_silent_tech_theft(uc);
-    patch_action_queue_cap(uc);
-}
-
-/// F04 (docs/FIXES.md). The black clan's pending-action queue (`0x50ae80` count, 16-byte records from `0x50ae84`, see
-/// `docs/AI.md`) accepts up to 50 records, but the wave table (`0x50af84`) starts at record 16. Once more than
-/// 16 squads are active the records overwrite the table, and the next waves spawn whatever bytes they find
-/// there: hundreds of bunkers, druids and helicopters, clogging the pathfinder. Both capacity checks
-/// (`cmp edi, 0x32` at 0x47aad2 and `cmp [0x50ae80], 0x32` at 0x47ab1a) now stop at 16.
-fn patch_action_queue_cap(uc: &mut Uc) {
-    const SITES: [(u32, &[u8]); 2] =
-        [(0x47aad2, &[0x83, 0xff, 0x32]), (0x47ab1a, &[0x83, 0x3d, 0x80, 0xae, 0x50, 0x00, 0x32])];
-    for (addr, orig) in SITES {
-        let mut cur = vec![0u8; orig.len()];
-        if uc.mem_read(addr as u64, &mut cur).is_ok() && cur == orig {
-            wr_bytes(uc, addr + orig.len() as u32 - 1, &[16]);
-        } else {
-            eprintln!("warning: action queue cap patch not applied at {addr:#x} (different RISING.EXE?)");
-        }
-    }
-}
-
-/// F05 (docs/FIXES.md). Rebuilds the wave table (`0x50af84`: 16 groups x 26 unit types of counts, `0x50b124`: units per group) from
-/// `MONSTRE.INI` the way `FUN_0047a601` does. Saved games store the table as it was in memory, so saves made
-/// after the queue overflow above carry a corrupted one; this runs right after the loader read it.
-pub fn rebuild_wave_table(uc: &mut Uc) {
-    const TABLE: u32 = 0x50af84;
-    const SIZES: u32 = 0x50b124;
-    const KINDS: u32 = 0x498400; // group value -> unit type
-    let mut table = [0u8; 16 * 26];
-    let mut sizes = [0u8; 16];
-    for g in 0..16usize {
-        let Some(list) = win32::profile_value(uc, ".\\monstre.ini", "GENERAL", &format!("GROUPE{g:02}")) else {
-            continue;
-        };
-        for v in list.split(',').filter_map(|t| t.trim().parse::<u8>().ok()) {
-            let kind = rd_bytes(uc, KINDS + v as u32, 1)[0] as usize;
-            if kind < 26 {
-                table[g * 26 + kind] = table[g * 26 + kind].wrapping_add(1);
-                sizes[g] = sizes[g].wrapping_add(1);
-            }
-        }
-    }
-    wr_bytes(uc, TABLE, &table);
-    wr_bytes(uc, SIZES, &sizes);
-}
-
-/// F06 (docs/FIXES.md). A technology theft whose roll succeeds only does something when the thief's clan has fewer
-/// items than the victim in the victim's current area (`docs/THIEF.md`); otherwise the thief is
-/// spent and the player gets no message at all. The `cmp si, ax; jae` at 0x4562f3 that skips the
-/// success message now goes through a stub in the zero padding at the end of the code that shows
-/// message 503 ("nothing to steal", added to EVENTS.INI by `Vfs::TEXT_FIXES`) to the thief's owner.
-fn patch_silent_tech_theft(uc: &mut Uc) {
-    const SITE: u32 = 0x4562f3;
-    const FALL: u32 = 0x4562f8; // the success path
-    const SKIP: u32 = 0x456324; // after the theft
-    const CAVE: u32 = 0x493a40;
-    const SHOW: u32 = 0x46994b;
-    let rel = |from: u32, to: u32| to.wrapping_sub(from).to_le_bytes();
-    let mut cur = [0u8; 5];
-    let mut pad = [0xffu8; 48];
-    let ok = uc.mem_read(SITE as u64, &mut cur).is_ok()
-        && cur == [0x66, 0x39, 0xc6, 0x73, 0x2c]
-        && uc.mem_read(CAVE as u64, &mut pad).is_ok()
-        && pad.iter().all(|&b| b == 0);
-    if !ok {
-        eprintln!("warning: silent tech theft patch not applied (different RISING.EXE?)");
-        return;
-    }
-    let mut stub = vec![
-        0x66, 0x39, 0xc6, // cmp si, ax
-        0x72, 0x20, // jb fall: the thief's clan is behind, steal as before
-        0x8a, 0x44, 0x24, 0x5c, // mov al, [esp+0x5c]   thief's clan
-        0x3a, 0x05, 0x41, 0x80, 0x50, 0x00, // cmp al, [0x508041]   local player?
-        0x75, 0x0f, // jne skip
-        0xba, 0xf7, 0x01, 0x00, 0x00, // mov edx, 503
-        0xb8, 0x0a, 0x00, 0x00, 0x00, // mov eax, 10
-        0xe8, // call show_message
-    ];
-    stub.extend(rel(CAVE + stub.len() as u32 + 4, SHOW));
-    stub.push(0xe9); // skip: jmp SKIP
-    stub.extend(rel(CAVE + stub.len() as u32 + 4, SKIP));
-    stub.push(0xe9); // fall: jmp FALL
-    stub.extend(rel(CAVE + stub.len() as u32 + 4, FALL));
-    wr_bytes(uc, CAVE, &stub);
-    let mut jmp = vec![0xe9];
-    jmp.extend(rel(SITE + 5, CAVE));
-    wr_bytes(uc, SITE, &jmp);
-}
-
 impl Machine {
     /// A machine with the ported functions that `RL_NATIVE` selects (default: all).
     pub fn new(exe: &Path, install: &Path, disc: &Path, userdir: &Path) -> Result<Machine, Box<dyn Error>> {
@@ -634,7 +520,6 @@ impl Machine {
         for (a, d) in &img.chunks {
             wr_bytes(&mut uc, *a, d);
         }
-        apply_patches(&mut uc);
         // F03 (docs/FIXES.md): the building table (0x49a0c8, stride 0x114) is indexed by 16-bit ids that may be 0xffff
         // ("none") with no range check in dozens of accessors; zeroed pages up to the end of what
         // such an index can reach turn those reads into harmless zeros instead of a fault.
@@ -697,36 +582,8 @@ impl Machine {
 
         uc.add_code_hook(STUB_BASE as u64, (STUB_BASE + STUB_SIZE) as u64, |uc, addr, _| on_stub(uc, addr as u32))
             .map_err(|e| format!("hook: {e:?}"))?;
-        // F16 (docs/FIXES.md): the game's sound loader (`FUN_0048aad4`, EDX = the bank, EBX = the channel record that starts with the
-        // request key) runs right before it creates the buffer.
-        uc.add_code_hook(SOUND_LOAD as u64, SOUND_LOAD as u64, |uc, _, _| {
-            // Some callers arrive with a small non-pointer in EBX (seen: 1); treat those as an unknown key.
-            let mut k = [0u8; 4];
-            let key =
-                if uc.mem_read(reg(uc, RegisterX86::EBX) as u64, &mut k).is_ok() { u32::from_le_bytes(k) } else { 0 };
-            let kind = crate::audio::Kind::of_sound(reg(uc, RegisterX86::EDX), key);
-            uc.get_data_mut().com.dsound.next_kind = kind;
-        })
-        .map_err(|e| format!("sound hook: {e:?}"))?;
-        // RL_AUDIO_LOG also logs each new kind of sound request, once (`FUN_0048aa79`: EAX = bank letter, EDX = type << 16 | class << 8).
-        if std::env::var_os("RL_AUDIO_LOG").is_some() {
-            let mut seen = std::collections::HashSet::new();
-            uc.add_code_hook(SOUND_REQUEST as u64, SOUND_REQUEST as u64, move |uc, _, _| {
-                let (bank, key) = (reg(uc, RegisterX86::EAX) as u8 as char, reg(uc, RegisterX86::EDX));
-                if seen.insert((bank, key)) {
-                    eprintln!(
-                        "audio: new sound request bank {bank} type {} class {:#x} (key {key:#x})",
-                        key >> 16,
-                        key >> 8 & 0xff
-                    );
-                }
-            })
-            .map_err(|e| format!("sound hook: {e:?}"))?;
-        }
-        // F05 (docs/FIXES.md): the saved-game loader has just read the wave table (`call 0x458461` at 0x47b8ac): rebuild it from the INI.
-        uc.add_code_hook(0x47b8b1, 0x47b8b1, |uc, _, _| rebuild_wave_table(uc))
-            .map_err(|e| format!("wave hook: {e:?}"))?;
-        // RL_TRACE=<hex addr>[,<hex addr>...] logs the registers each time the guest reaches an address.
+        // RL_TRACE=<hex addr>[,<hex addr>...] logs the registers each time the guest reaches an address
+        // (emulator only: no guest code runs with the ports on).
         if let Ok(spec) = std::env::var("RL_TRACE") {
             for a in spec.split(',').filter_map(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()) {
                 uc.add_code_hook(a as u64, a as u64, move |uc, addr, _| {
@@ -779,8 +636,7 @@ impl Machine {
                 .map_err(|e| format!("watch: {e:?}"))?;
             }
         }
-        // Ported functions, before the first `emu_start` (after the patches, so a patched
-        // function fails its guard and keeps running the patched guest code).
+        // Ported functions, before the first `emu_start`.
         crate::native::install(&mut uc, natives, crate::native::log_from_env()).map_err(|e| format!("native: {e}"))?;
         let config = crate::lockstep::Config::from_env()?;
         // A lockstep run stays off the network, so that it depends on nothing but its recording;
@@ -843,6 +699,7 @@ impl Machine {
                 self.spare_stack = task.into_stack();
                 pc = reg(&self.uc, RegisterX86::EIP);
             }
+            crate::native::check_start(&mut self.uc, pc, 0)?;
             let r = self.uc.emu_start(pc as u64, 0, slice_us, 0);
             // A port's entry hook stopped the CPU: run it and carry on within the same step.
             if r.is_ok()
@@ -1188,70 +1045,6 @@ mod tests {
     }
 
     #[test]
-    fn building_accessor_patch_applies_only_to_the_original_bytes() {
-        let mut uc = bare_uc();
-        apply_patches(&mut uc);
-        assert_eq!(rd_bytes(&uc, 0x41a4f4, 1), [0], "unknown code is left alone");
-        wr_bytes(&mut uc, 0x41a4f4, &[0x52, 0x31, 0xd2, 0x66, 0x89, 0xc2, 0x89, 0xd0]);
-        apply_patches(&mut uc);
-        assert_eq!(rd_bytes(&uc, 0x41a4f4, 3), [0x0f, 0xb7, 0xc0]);
-    }
-
-    #[test]
-    fn action_queue_cap_patch_applies_only_to_the_original_bytes() {
-        let mut uc = bare_uc();
-        patch_action_queue_cap(&mut uc);
-        assert_eq!(rd_bytes(&uc, 0x47aad4, 1), [0], "unknown code is left alone");
-        wr_bytes(&mut uc, 0x47aad2, &[0x83, 0xff, 0x32]);
-        wr_bytes(&mut uc, 0x47ab1a, &[0x83, 0x3d, 0x80, 0xae, 0x50, 0x00, 0x32]);
-        patch_action_queue_cap(&mut uc);
-        assert_eq!(rd_bytes(&uc, 0x47aad2, 3), [0x83, 0xff, 16]);
-        assert_eq!(rd_bytes(&uc, 0x47ab20, 1), [16]);
-    }
-
-    #[test]
-    fn silent_tech_theft_patch_needs_the_original_bytes_and_free_padding() {
-        let mut uc = bare_uc();
-        wr_bytes(&mut uc, 0x4562f3, &[0x66, 0x39, 0xc6, 0x73, 0x2c]);
-        wr_bytes(&mut uc, 0x493a40 + 47, &[1]);
-        patch_silent_tech_theft(&mut uc);
-        assert_eq!(rd_bytes(&uc, 0x4562f3, 1), [0x66], "the padding is in use: left alone");
-        wr_bytes(&mut uc, 0x493a40 + 47, &[0]);
-        patch_silent_tech_theft(&mut uc);
-        let jmp = rd_bytes(&uc, 0x4562f3, 5);
-        assert_eq!(jmp[0], 0xe9);
-        let target = (0x4562f3u32 + 5).wrapping_add(u32::from_le_bytes(jmp[1..5].try_into().unwrap()));
-        assert_eq!(target, 0x493a40, "the site jumps to the stub");
-        assert_eq!(rd_bytes(&uc, 0x493a40, 5), [0x66, 0x39, 0xc6, 0x72, 0x20], "the stub redoes the compare");
-        // The stub ends with the jump past the theft (message shown) and the one back to the success path.
-        let jump_end = |end: u32| end.wrapping_add(u32::from_le_bytes(rd_bytes(&uc, end - 4, 4).try_into().unwrap()));
-        assert_eq!(jump_end(0x493a40 + 37), 0x456324);
-        assert_eq!(jump_end(0x493a40 + 42), 0x4562f8);
-    }
-
-    #[test]
-    fn wave_table_is_rebuilt_from_monstre_ini() {
-        let dir = std::env::temp_dir().join(format!("rl-waves-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("MONSTRE.INI"), "[GENERAL]\nGROUPE00 = 1, 2,1\nGROUPE03=2\nGROUPE04=x,1\n").unwrap();
-        let mut uc = testing::uc_in(&dir, &dir, &dir);
-        wr_bytes(&mut uc, 0x498400, &[0, 3, 30]); // group value 1 is unit type 3; 2 is out of range
-        wr_bytes(&mut uc, 0x50af84, &[0xee; 16 * 26]);
-        wr_bytes(&mut uc, 0x50b124, &[0xee; 16]);
-        rebuild_wave_table(&mut uc);
-        let table = rd_bytes(&uc, 0x50af84, 16 * 26);
-        let mut want = vec![0u8; 16 * 26];
-        want[3] = 2;
-        want[4 * 26 + 3] = 1;
-        assert_eq!(table, want);
-        let mut sizes = [0u8; 16];
-        sizes[0] = 2;
-        sizes[4] = 1;
-        assert_eq!(rd_bytes(&uc, 0x50b124, 16), sizes);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
     fn err_name_is_debug_text() {
         assert_eq!(err_name(uc_error::NOMEM), format!("{:?}", uc_error::NOMEM));
     }
@@ -1328,6 +1121,20 @@ mod machine_tests {
         let e = run_to_exit(&mut m).unwrap_err();
         assert!(e.starts_with("guest fault"), "{e}");
         assert!(e.contains("READ_UNMAPPED") && e.contains("eip=0x4010"), "{e}");
+    }
+
+    #[test]
+    fn no_guest_refuses_to_run_guest_code() {
+        let mut m = machine(&[0x90, 0xeb, 0xfe], &[]); // nop; jmp $
+        m.uc.get_data_mut().no_guest = true;
+        let e = m.step(0).unwrap_err().to_string();
+        assert!(e.contains("RL_NO_GUEST: guest code would run at 0x401000"), "{e}");
+        assert!(m.step(0).is_err(), "fatal: the machine stays stopped");
+        let mut m = machine(&[0x90, 0xeb, 0xfe], &[]);
+        m.uc.get_data_mut().no_guest = true;
+        let e = crate::native::call_guest(&mut m.uc, 0x40_1000, &[]).unwrap_err();
+        assert_eq!(e, crate::native::NestedError::NoGuest { target: 0x40_1000 });
+        assert!(m.uc.get_data().nested_failure.is_some());
     }
 
     #[test]

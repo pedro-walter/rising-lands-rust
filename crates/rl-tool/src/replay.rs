@@ -128,6 +128,10 @@ impl Run {
         for (k, v) in &self.env {
             c.env(k, v);
         }
+        // `RL_NO_GUEST` (P5-03) holds for runs with every port on; the others run guest code.
+        if self.env.iter().any(|(k, v)| k == "RL_NATIVE" && v != "all") {
+            c.env_remove("RL_NO_GUEST");
+        }
         let out = c.output()?;
         // The game's log (debug console answers, replay warnings) next to the user directory.
         std::fs::write(self.user.with_extension("log"), &out.stderr)?;

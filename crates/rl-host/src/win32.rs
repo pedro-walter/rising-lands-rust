@@ -69,6 +69,10 @@ pub trait Win32 {
         size: u32,
         file: &str,
     ) -> (u32, Vec<u8>);
+    /// Not a Win32 call: the value of `key` in section `app` of `file`, read for a fix of the host
+    /// (`docs/FIXES.md` F05) with no import of the game's. `None` where the host has no game files
+    /// (the difftest's recorded host): the fix is then left out. `Some(None)`: no such key.
+    fn fix_profile_value(&mut self, file: &str, app: &str, key: &str) -> Option<Option<String>>;
     /// `GetPrivateProfileIntA(app, key, default, file)`: the leading integer of the value of `key`
     /// in section `app` of `file` ([`crate::ini::parse_int_prefix`]), or `default` when there is
     /// none or it does not start with a number.
@@ -581,6 +585,10 @@ impl Win32 for Imports<'_> {
     ) -> (u32, Vec<u8>) {
         let v = self.ini.value(self.vfs, file, app, key).unwrap_or_else(|| default.to_string());
         c_string(&v, size as usize)
+    }
+
+    fn fix_profile_value(&mut self, file: &str, app: &str, key: &str) -> Option<Option<String>> {
+        Some(self.ini.value(self.vfs, file, app, key))
     }
 
     fn get_private_profile_int(&mut self, app: &str, key: &str, default: u32, file: &str) -> u32 {
