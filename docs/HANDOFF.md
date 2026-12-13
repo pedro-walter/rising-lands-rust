@@ -1,7 +1,7 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-11, after P5-01 and the multiplayer plan.
+the git log. Last updated 2026-12-13, after MP-01.
 
 ## PIN: oracle archive
 
@@ -17,8 +17,8 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 ## State
 
 * Phase P4 (host cut-over, `docs/P4_PLAN.md`) is done: P3, P4-01 to P4-11. P4's exit check (P4-11): 0 import stubs reached; guest code in 1
-  of 48 scenarios only. P5-01 (keep the oracle) is done: tag `emu-pre-p5`, `docs/ORACLE.md`, `tools/oracle-archive.sh`, archive verified. **Next: P5-02 (`batches/P5-02.md`, D4 = port them) or MP-01 (`batches/MP-01.md`), whichever the owner starts; no batch is approved
-  yet.** The main thread recommended MP-01 first, while the emulator is the default. P5-09 waits for P6 (D1) and MP-01 .. MP-03 (D3).
+  of 48 scenarios only. P5-01 (keep the oracle) is done: tag `emu-pre-p5`, `docs/ORACLE.md`, `tools/oracle-archive.sh`, archive verified. MP-01 (two copies on loopback, `rl-tool mp-pair`) is done. **Next: P5-02 (`batches/P5-02.md`) or MP-02, whichever the owner
+  starts; no batch is approved yet.** P5-09 waits for P6 (D1) and MP-01 .. MP-03 (D3).
   The owner did P4-08's window check on 2026-12-11: all checks pass.
 * No guest code runs in 47 of 48 scenarios, start-up and exit included. `m01-marks` still runs 3 functions: its debug console calls the retired
   `0x402738` and `0x402c98` by hand (and 7 bytes of `0x4020ec`); P5-02 settles it (D4). No import stub is reached. The whole run is one coroutine, from the entry point (`crt::startup::entry`).
@@ -44,9 +44,10 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
   No change of rules or of anything a player notices without asking.
 * Names from the game's symbol file `RISING.SBL` may be used if they are sensible English (translate French ones); the file, a dump of it or
   its raw list of names are never committed. Nor is any game data, fixture, disassembly or decompiled C: the repo is public.
-* Multiplayer: its rows ran only on the offline network, so they stay `ported` until MP-01's two-copy runs; outside the MP batches report it as
-  untested. C15 (crash when the session is lost) is fixed in MP-01. Scenarios, unit tests and `validate` open no sockets; only the MP harness
-  does, on loopback, never UPnP (`RL_NO_UPNP=1`).
+* Multiplayer: two copies on one machine (MP-01, `batches/MP-01.md` Result): shared state equal host/joiner and ports on/off per step
+  for `idle` and `cmds`; the 20 rows are `verified`. Not tested: two machines, 3-4 players, a non-host leaving. C15 is fixed (ports on);
+  for the owner: C16 (ally faults the exe ports off) and C17 (right-click deselect drifts), `docs/FIXES.md`. Scenarios, unit tests and
+  `validate` open no sockets; only `rl-tool mp-pair` does, on loopback, never UPnP (`RL_NO_UPNP=1`).
 * Fix a reported mismatch right away unless it needs more ports. Unit tests for a port come after it is verified working.
 * If a command is refused, do without it and say so.
 
@@ -76,12 +77,11 @@ P5, one batch at a time (`docs/P5_PLAN.md`): P5-01 done; P5-02 `m01-marks` (sonn
 P5-04 host state without `Uc` (opus), P5-05 flat machine (opus), P5-06 frontend/console/audio on it (opus), P5-07 own `atan2` (opus; independent),
 P5-08 `emu` feature, flat by default (sonnet), P5-09 remove Unicorn (sonnet; gated on D1 and on MP-01..03).
 
-Multiplayer (`docs/MULTIPLAYER_PLAN.md`), before P5-09, order against P5-02..08 for the owner to choose: MP-01 two-copy harness, drift report,
-20 rows verified, C15 (opus); MP-02 handshake, desync detection, resync (opus); MP-03 optional computer clans run by the host (opus).
+Multiplayer (`docs/MULTIPLAYER_PLAN.md`), before P5-09, order against P5-02..08 for the owner to choose: MP-01 done; MP-02 handshake, desync detection, resync (opus); MP-03 optional computer clans run by the host (opus).
 
 ## Other open items
 
-* Game rows still `ported` (31, listed in `batches/P4-11.md`): 20 multiplayer (above); movies
+* Game rows still `ported` (11, listed in `batches/P4-11.md`; the 20 multiplayer ones are verified since MP-01): movies
   `0x4580d4`, `0x458088`, `0x4581bc` (none plays in a scenario); the Korean and Japanese glyphs (six, no such font); `0x40f645`
   video mode switch; `0x4181a1` window procedure (the host calls it, no fixture).
 * Giants' code no replay reaches: the type 0xd work states (a vehicle; needs a mission with one), the marker tiles of `0x407dd3`, about half of `0x44bc74`

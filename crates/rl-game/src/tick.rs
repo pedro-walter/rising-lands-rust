@@ -458,7 +458,15 @@ fn game(ctx: &mut Resumable, entry: &Entry) -> bool {
                 input::handle(ctx, clan);
                 multiplayer::send_record_flag(ctx, clan);
             }
-            1 => commands::await_records(ctx, clan, entry.edi),
+            1 => {
+                let screen = SCREEN_ID.get(ctx);
+                commands::await_records(ctx, clan, entry.edi);
+                // Fix C15: the session was lost and the screen left the game (the players are
+                // reset): the rest of the tick has no game to run.
+                if SCREEN_ID.get(ctx) != screen {
+                    return true;
+                }
+            }
             2 => {
                 campaign::mission(ctx);
                 ai::clan_tick_done(ctx, clan);

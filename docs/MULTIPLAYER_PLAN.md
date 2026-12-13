@@ -1,7 +1,7 @@
 # Multiplayer plan (MP-01 .. MP-03)
 
-Written 2026-12-11 by the main thread, from the owner's answers to D3 (`docs/P5_PLAN.md`) and a read of the code. **Nothing here has
-been run yet**: the findings below are read from the code and are what MP-01 must confirm or refute first.
+Written 2026-12-11 by the main thread, from the owner's answers to D3 (`docs/P5_PLAN.md`) and a read of the code. **MP-01 has run
+it (2026-12-13)**: what was confirmed is marked below; details in `batches/MP-01.md` Result.
 
 ## What the owner asked for (2026-12-11)
 
@@ -11,7 +11,7 @@ been run yet**: the findings below are read from the code and are what MP-01 mus
    sends the result to the others.
 3. **Find ways to avoid desync, and to resync when it happens anyway.**
 
-The 20 multiplayer rows stay `ported` until MP-01 checks them with two peers (`batches/P4-11.md` lists them). D3 is answered by
+The 20 multiplayer rows are `verified` since MP-01 (two copies, ports on and off, `batches/P4-11.md` lists them). D3 is answered by
 this plan: multiplayer is tested before the emulator is removed (P5-09). The order relative to P5-02 .. P5-08 is the owner's call
 (recommended: MP-01 next, while the emulator is still the default and a ports-off pair can serve as the reference).
 
@@ -36,9 +36,12 @@ this plan: multiplayer is tested before the emulator is removed (P5-09). The ord
 2. **The game RNG (`0x497164`) is seeded once, at start-up** (`startup::init_game` calls `rng::bump_seed(1)`), not when a network game
    starts. Anything that drew from it before (a single-player game played first, menu effects) leaves peers with different seeds.
    The seed is not in save files either (C11). Likely fix: the host sends its seed (and the AI seed) with the start message.
+   **Confirmed by MP-01** (`seed` pair: a different seed before the game drifts at step 1, ports on and off).
 3. **Code that depends on the local player** (`LIST_OWNER`, the view, the cursor): e.g. `load_map_file` reads view positions only for
    the local clan; tile ageing has a network-game branch (`age_all_tiles` instead of `age_view_tiles`), so the original authors
-   knew this class of bug. Whether any such branch reaches shared state is for MP-01 to measure.
+   knew this class of bug. Whether any such branch reaches shared state is for MP-01 to measure. **MP-01**: none seen in `idle`
+   and `cmds`; but a right click deselects on one peer only (unit lists, unit `+0xbd`), C17. The local memory is listed in
+   `layout/multiplayer.rs` (`LOCAL_STATE`, `LOCAL_HEAP`).
 4. **Clock reads** in `misc/animation.rs`, `video.rs`, `sound.rs`: check that none feeds shared state.
 5. **Host floating point**: `fpatan` uses the platform's `f64::atan2` (P5-07 removes that); peers on different OSes could differ.
 6. **Different versions or data**: nothing checks that both peers run the same build, rules profile and map file.
@@ -55,7 +58,8 @@ this plan: multiplayer is tested before the emulator is removed (P5-09). The ord
   (view, cursor, selection UI, sound state and `LIST_OWNER` are local); start from the whole hash and narrow it down.
 * With the emulator still present, run the pair **ports on** and **ports off**: the original exe in two copies is the reference for the
   20 multiplayer rows, which can then be `verified`.
-* Reproduce C15 (the host leaves mid-game: the joiner crashes at `0x46ceaa`) and fix it under its id.
+* Reproduce C15 (the host leaves mid-game: the joiner crashes at `0x46ceaa`) and fix it under its id. **Done**: the joiner in fact
+  waited forever (the original switches clan 0's screen); fixed ports on, the joiner goes back to the menu.
 * This is the one place where tests open sockets: an opt-in local tool, not part of `validate`, `ci-local` or GitHub CI. Loopback only;
   never UPnP.
 

@@ -148,9 +148,30 @@ const fn one(addr: u32, len: u32, what: &'static str) -> Local {
 }
 
 pub const LOCAL_STATE: &[Local] = &[
+    one(0x496204, 0xa, "input: map arrow, site kind, spell section, theft kind, key repeat cap and value"),
     one(0x496394, 4, "fps text (clock)"),
-    one(0x49a04e, 2, "fog-shaded tile sprite cache: next entry"),
-    one(0x4e17ae, 0xa, "frame count, fps and last tick (clock)"),
+    one(0x4963c0, 2, "info panel unit"),
+    one(0x496ac2, 4, "view: group row drawn, panel gauge building"),
+    one(0x496acc, 2, "view: focus tile"),
+    one(0x496d48, 4, "slot row mode and highlight"),
+    one(0x498f14, 0x58, "sound: volumes, pair stack tops, channel top"),
+    one(
+        0x49a010,
+        0x4c,
+        "pointer, view rectangles, rubber band, text box, last scroll, fog sprite cache, cursor, digit key",
+    ),
+    Local { addr: 0x49a1c8, len: 4, stride: 0x114, count: 1000, what: "buildings: sound channel (+0x100)" },
+    one(0x4e05a2, 1, "slot row: dirty"),
+    one(0x4e05a8, 8, "input: minimap and window drags, map arrow frame, cursor mode"),
+    one(0x4e060c, 6, "input: key repeat key and count"),
+    one(0x4e17ae, 0xb, "frame count, fps and last tick (clock); info panel mode"),
+    one(0x4e19b0, 6, "input: rubber band dragged, from and to tiles"),
+    one(
+        0x4e1b0c,
+        0x10c,
+        "movie of a message: counter, playing, record, flag, path (the local player's only; the game does not step while it plays)",
+    ),
+    one(0x4e2410, 0x3c, "slot row of the bottom panel"),
     one(0x4e2480, 1, "command owner (the list owner)"),
     one(0x4e2484, 0x10, "record received, per clan (the own clan's never is)"),
     // Stockpile entries [clan * 4 + kind]: +4 the figure shown, +6 its step bits.
@@ -162,10 +183,14 @@ pub const LOCAL_STATE: &[Local] = &[
     one(0x4e39a8, 4, "session copy: 1 on the host"),
     one(0x4e3ac0, 4, "lobby ids [5]: 1 on the host"),
     one(0x4e3b14, 0x1e20, "lobby: cursor names, order and cursor"),
+    one(0x4e7754, 0x20604, "message queue and its write index: texts from the local player's view"),
     one(0x507e18, 0x64, "DirectPlay: session ids, counts, provider, own player id, own session"),
     one(0x507f00, 4, "DirectPlay: hosting"),
     one(0x508004, 0x40, "DirectPlay: remote ids, indexes, handles; the list owner (0x508041)"),
     one(0x508720, 4, "view x, y"),
+    one(0x5099a8, 0xb, "input: scroll, pointer zone, button flags"),
+    one(0x5099b4, 0x1006, "screen click zones (slot table) and the last one used"),
+    one(0x52137c, 0xeb4, "sound: channels, music, banks, pair stacks, variant counter, DirectSound, scratch block"),
 ];
 
 /// Heap blocks local to each peer, found from a pointer in the image (see [`LOCAL_STATE`]).
@@ -178,6 +203,10 @@ pub enum LocalHeap {
     Table(u32, &'static str),
     /// For each of `count` dwords from `at`: `len` bytes at the pointer plus `off`.
     Field { at: u32, count: u32, off: u32, len: u32, what: &'static str },
+    /// The blocks the dwords at `at`, `at + stride`, ... (`count` of them) point into.
+    Pointed { at: u32, count: u32, stride: u32, what: &'static str },
+    /// The block the dword at `at` points into holds `size`-byte records: `len` bytes at `off` of each.
+    Records { at: u32, size: u32, off: u32, len: u32, what: &'static str },
 }
 
 pub const LOCAL_HEAP: &[LocalHeap] = &[
@@ -185,4 +214,9 @@ pub const LOCAL_HEAP: &[LocalHeap] = &[
     LocalHeap::Block(0x507d5c, "minimap pixels shown"),
     LocalHeap::Table(0x508f6c, "sprite cache (loaded as drawn)"),
     LocalHeap::Field { at: 0x4e2458, count: 4, off: 0xc, len: 4, what: "record blocks: present flag" },
+    // Clan 4's block: the local input puts a selection there too; no network game runs it.
+    LocalHeap::Field { at: 0x4e2468, count: 1, off: 0, len: 0x10, what: "record block of clan 4" },
+    LocalHeap::Block(0x52222c, "sound: scratch block"),
+    LocalHeap::Pointed { at: 0x52211c, count: 40, stride: 4, what: "sound: pair stack entries" },
+    LocalHeap::Records { at: 0x4e19a0, size: 0x114, off: 0x104, len: 4, what: "units: sound channel" },
 ];

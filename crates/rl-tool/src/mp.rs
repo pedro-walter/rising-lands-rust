@@ -258,11 +258,42 @@ fn local_heap_of(dump: &Path) -> Vec<(u32, u32)> {
 /// Prints the differing ranges of two state dumps, shared ones first, at most `max` lines of each.
 /// Local: the image's `LOCAL_STATE`, and the heap ranges either run listed as local at that dump.
 pub fn diff_files(a: &Path, b: &Path, globals: &[Global], max: usize) -> Res<usize> {
-    let d = diff_dumps(&read_dump(a)?, &read_dump(b)?);
-    let mut heap = local_heap_of(a);
-    heap.extend(local_heap_of(b));
-    let is_local = |addr: u32| local_name(addr).is_some() || heap.iter().any(|(lo, hi)| (*lo..*hi).contains(&addr));
-    let (local, shared): (Vec<_>, Vec<_>) = d.iter().partition(|(addr, _, _)| is_local(*addr));
+    let (da, db) = (read_dump(a)?, read_dump(b)?);
+    let d = diff_dumps(&da, &db);
+    let mut local_ranges = local_heap_of(a);
+    local_ranges.extend(local_heap_of(b));
+    for l in rl_game::layout::multiplayer::LOCAL_STATE {
+        local_ranges.extend((0..l.count).map(|i| (l.addr + i * l.stride, l.addr + i * l.stride + l.len)));
+    }
+    local_ranges.sort_unstable();
+    let is_local = |x: u32| {
+        let i = local_ranges.partition_point(|r| r.0 <= x);
+        local_ranges[..i].iter().rev().take(64).any(|r| x < r.1)
+    };
+    // The differing bytes that are not local, merged as `diff_dumps` merges.
+    let bm: std::collections::HashMap<u32, &Vec<u8>> = db.iter().map(|(k, v)| (*k, v)).collect();
+    let mut shared: Vec<(u32, u32, u32)> = Vec::new();
+    for (start, x) in &da {
+        let Some(y) = bm.get(start) else { continue };
+        for i in 0..x.len().max(y.len()) {
+            let at = start + i as u32;
+            if x.get(i) == y.get(i) || is_local(at) {
+                continue;
+            }
+            match shared.last_mut() {
+                Some(r) if r.2 == *start && at - (r.0 + r.1) <= 16 => r.1 = at - r.0 + 1,
+                _ => shared.push((at, 1, *start)),
+            }
+        }
+    }
+    // Blocks of one side only are reported whole, unless local.
+    shared.extend(d.iter().filter(|(addr, len, range)| {
+        addr == range
+            && !is_local(*addr)
+            && (!bm.contains_key(range) || !da.iter().any(|(k, _)| k == range))
+            && *len > 0
+    }));
+    let local: Vec<_> = d.iter().filter(|(addr, _, _)| is_local(*addr)).collect();
     println!("    {} differing ranges: {} shared, {} local", d.len(), shared.len(), local.len());
     for (addr, len, range) in shared.iter().take(max) {
         println!("    {addr:#010x} +{len:<5} {}", annotate(globals, *addr, *range));

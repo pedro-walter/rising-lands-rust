@@ -1,0 +1,20 @@
+# Ally in a network game (MP-01): each side allies with the other through its record block (command
+# 0x1d). With every port off the exe faults at 0x45813d: the ally opens a movie with no name (C16).
+args --skip-intro
+ticks 6000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+251t:shot:$OUT/host-start.png
+270t:dbg:poke 12457df0 65565 4
+290t:dbg:clas
+291t:shot:$OUT/host-ally.png
+300t:quit

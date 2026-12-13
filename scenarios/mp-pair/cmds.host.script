@@ -1,0 +1,48 @@
+# Two copies on loopback (rl-tool mp-pair, MP-01), commands given on each side: this copy hosts
+# ALIBABA.NET (clan 0), waits for the other, starts. A click's release comes 8 ticks after it: a
+# wait must come after the release.
+args --skip-intro
+ticks 6000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+230t:move:312,362
+235t:click:312,362
+# From here the script's clock is the step counter: 250t runs once it is 40 (counter = tick - 210).
+# Select and move with the mouse; build, attack, trade and train put into the own record
+# block (0x12457df0, clan 0) before a step, as the input handler would (word 0 the command,
+# then its arguments). Both copies spawn the same four units at counter 120 (debug console).
+250t:wait:steps 40
+251t:shot:$OUT/host-start.png
+260t:move:270,85
+265t:click:270,85
+290t:move:350,250
+295t:click:350,250
+320t:shot:$OUT/host-moved.png
+321t:dbg:ents
+322t:dbg:clas
+330t:dbg:spawn 7 120 124 0
+330t:dbg:spawn 2 122 124 0
+330t:dbg:spawn 7 133 126 1
+330t:dbg:spawn 2 131 126 1
+336t:dbg:poke 12457df0 1769508 4
+340t:dbg:poke 12457df0 196612 4
+340t:dbg:poke 12457df4 31352 2
+356t:dbg:poke 12457df0 1835044 4
+360t:dbg:poke 12457df0 65550 4
+360t:dbg:poke 12457df4 25 2
+380t:dbg:poke 12457df0 65567 4
+390t:dbg:poke 12457df0 131098 4
+390t:dbg:poke 12457df4 1 2
+400t:dbg:poke 12457df0 24 4
+420t:dbg:poke 12457df0 2 4
+422t:dbg:poke 12457df0 589841 4
+430t:dbg:clas
+431t:dbg:ents
+440t:shot:$OUT/host-end.png
+470t:quit

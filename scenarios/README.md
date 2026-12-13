@@ -67,8 +67,12 @@ alters the original's behaviour on purpose (a host fix); a port must never need 
 | `m01-keys` | 934 | mission 1: the keys of the input handler (`0x429278`): Shift, Ctrl, Alt, Delete held over units, buildings and the ground (the two clicks of every gathering order), E, Space, the arrows, Enter, X, the group digits |
 
 Missions other than 1 are loaded by setting the campaign counter (`0x496fe4`) while the mission 1
-briefing shows; the game then loads that mission's map. `mp-2p-lan` (two headless peers on loopback) is
-not done: a lockstep run has no network.
+briefing shows; the game then loads that mission's map.
+
+`mp-pair/` (MP-01) holds pairs of scripts, `NAME.host.script` and `NAME.join.script`, for `rl-tool mp-pair`: two
+headless copies on loopback (the only runs that open sockets; not part of `validate`), compared step by step on
+the shared state. `idle` (300 steps, no input), `cmds` (select, move, build, attack, trade, train, both ways),
+`ally` (faults ports off, C16), `hostquit` (C15), `seed` (drift source 2). They have no `.rec` or `.hashes`.
 | `m01-p3048` | 1200 | mission 1: four units spawned, then the building rise step (`0x421387`), barter accept (`0x466533`) and stream close (`0x48c80b`) called through the debug console with small register values |
 | `mp-lobby` | 594 | multiplayer screens on the offline network: a session opened, the map list, messages received in its lobby (`dp`), left; the closed session listed and joined, and its game started by the host's message |
 | `mp-game` | 380 | multiplayer game on the offline network: a session opened, two players join (`dp`), the game starts on ALIBABA.NET and runs on queued records of each player until they leave |

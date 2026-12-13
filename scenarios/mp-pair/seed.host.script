@@ -1,0 +1,18 @@
+# Drift source 2 (MP-01): the host's RNG seed (0x497164) differs from the joiner's before the game, as
+# after a single-player game played first (the seed is set once at start-up, never by the network game).
+args --skip-intro
+ticks 6000
+39t:dbg:poke 497164 12345 4
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+350t:shot:$OUT/host-100.png
+351t:quit

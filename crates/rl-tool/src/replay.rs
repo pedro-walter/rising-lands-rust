@@ -116,6 +116,12 @@ impl Run {
             "RL_STUBS",
             "RL_CAPTURE",
             "RL_AUDIO_HASH",
+            // The two-copy harness (MP-01): a replay never opens a socket.
+            "RL_MP_NET",
+            "RL_MP_TRACE",
+            "RL_MP_DUMPS",
+            "RL_NET_LOOPBACK",
+            "RL_NET_PORT",
         ] {
             c.env_remove(k);
         }

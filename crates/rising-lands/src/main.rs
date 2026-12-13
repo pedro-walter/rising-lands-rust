@@ -166,6 +166,9 @@ struct HybridApp {
     deadline: Option<std::time::Instant>,
     /// A headless script's `wait:` ([`rl_hybrid::mp::Wait`]), until it is met.
     wait: Option<rl_hybrid::mp::Wait>,
+    /// The answer of `script_hold` for a tick (`tick_count`): asked again after each custom
+    /// command of the tick, it must not move a step clock on.
+    hold_of_tick: Option<(u64, bool)>,
 }
 
 impl HybridApp {
@@ -186,6 +189,7 @@ impl HybridApp {
             fe: None,
             deadline: None,
             wait: None,
+            hold_of_tick: None,
         }
     }
 
@@ -360,7 +364,10 @@ impl App for HybridApp {
     fn custom_command(&mut self, cmd: &str, arg: &str) -> bool {
         if cmd == "wait" {
             match rl_hybrid::mp::Wait::parse(arg) {
-                Ok(w) => self.wait = Some(w),
+                Ok(w) => {
+                    self.wait = Some(w);
+                    self.hold_of_tick = None;
+                }
                 Err(e) => {
                     eprintln!("{e}");
                     return false;
@@ -372,6 +379,20 @@ impl App for HybridApp {
     }
 
     fn script_hold(&mut self) -> bool {
+        if let Some((t, held)) = self.hold_of_tick
+            && t == self.tick_count
+        {
+            return held;
+        }
+        let held = self.hold_now();
+        self.hold_of_tick = Some((self.tick_count, held));
+        held
+    }
+}
+
+impl HybridApp {
+    /// Whether the script's wait holds this tick (a step clock moves on when it does not).
+    fn hold_now(&mut self) -> bool {
         let Some(w) = self.wait.as_mut() else { return false };
         let held = w.holds(&self.m.uc);
         if !held && !matches!(w, rl_hybrid::mp::Wait::Steps(_)) {

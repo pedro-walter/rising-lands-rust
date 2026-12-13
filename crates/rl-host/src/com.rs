@@ -77,6 +77,11 @@ impl Table {
         *r
     }
 
+    /// Every object made, released or not (its 16 bytes stay allocated), in no order.
+    pub fn objects(&self) -> impl Iterator<Item = u32> + '_ {
+        self.refs.keys().copied()
+    }
+
     /// `Release`: the new count (never below 0). The object's memory is not given back.
     pub fn release(&mut self, obj: u32) -> u32 {
         let r = self.refs.entry(obj).or_insert(1);

@@ -1,0 +1,43 @@
+# The other copy of `cmds.host.script` (clan 1): the session list, the session joined.
+args --skip-intro
+ticks 6000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+# From here the script's clock is the step counter: 220t runs once it is 40 (counter = tick - 180).
+# Select and move with the mouse; build, attack, trade and train put into the own record
+# block (0x12457e00, clan 1) before a step, as the input handler would (word 0 the command,
+# then its arguments). Both copies spawn the same four units at counter 120 (debug console).
+220t:wait:steps 40
+221t:shot:$OUT/join-start.png
+240t:move:558,20
+245t:click:558,20
+270t:move:450,250
+275t:click:450,250
+290t:shot:$OUT/join-moved.png
+292t:dbg:clas
+300t:dbg:spawn 7 120 124 0
+300t:dbg:spawn 2 122 124 0
+300t:dbg:spawn 7 133 126 1
+300t:dbg:spawn 2 131 126 1
+311t:dbg:poke 12457e00 1900580 4
+315t:dbg:poke 12457e00 196612 4
+315t:dbg:poke 12457e04 31370 2
+331t:dbg:poke 12457e00 1966116 4
+335t:dbg:poke 12457e00 65550 4
+335t:dbg:poke 12457e04 26 2
+355t:dbg:poke 12457e00 65567 4
+365t:dbg:poke 12457e00 131098 4
+365t:dbg:poke 12457e04 1 2
+395t:dbg:poke 12457e00 65538 4
+397t:dbg:poke 12457e00 589841 4
+400t:dbg:clas
+401t:dbg:ents
+410t:shot:$OUT/join-end.png
+440t:quit

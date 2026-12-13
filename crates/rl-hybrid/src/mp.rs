@@ -50,7 +50,7 @@ impl Trace {
 }
 
 /// `ranges` with the `local` ranges cut out (both `[lo, hi)`, `local` sorted).
-fn cut(ranges: &[(u32, u32)], local: &[(u32, u32)]) -> Vec<(u32, u32)> {
+pub fn cut(ranges: &[(u32, u32)], local: &[(u32, u32)]) -> Vec<(u32, u32)> {
     let mut out = Vec::new();
     for &(lo, hi) in ranges {
         let mut at = lo;
@@ -95,6 +95,18 @@ pub fn local_heap_ranges(uc: &Uc, blocks: &[(u32, u32)]) -> Vec<(u32, u32)> {
                     }
                 }
             }
+            LocalHeap::Pointed { at, count, stride, .. } => {
+                out.extend((0..count).filter_map(|i| block_of(rd32(uc, at + i * stride))));
+            }
+            LocalHeap::Records { at, size, off, len, .. } => {
+                if let Some((lo, hi)) = block_of(rd32(uc, at)) {
+                    let mut r = lo;
+                    while r + off + len <= hi {
+                        out.push((r + off, r + off + len));
+                        r += size;
+                    }
+                }
+            }
             LocalHeap::Field { at, count, off, len, .. } => {
                 for i in 0..count {
                     let p = rd32(uc, at + i * 4).wrapping_add(off);
@@ -114,6 +126,9 @@ pub fn local_ranges(uc: &Uc, hashed: &[(u32, u32)]) -> Vec<(u32, u32)> {
     blocks.sort_unstable();
     let mut v = local_image_ranges();
     v.extend(local_heap_ranges(uc, &blocks));
+    // The host's COM objects (16 bytes each, never freed): sound buffers are made as sounds play,
+    // which differs by peer.
+    v.extend(uc.get_data().com.table.objects().map(|o| (o, o + 16)));
     v.sort_unstable();
     let mut merged: Vec<(u32, u32)> = Vec::new();
     for (lo, hi) in v {

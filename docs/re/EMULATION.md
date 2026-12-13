@@ -64,3 +64,8 @@ DirectPlay is replaced by `net.rs`: TCP star topology with `TCP_NODELAY`, UDP di
 47624 (LAN broadcast, `RL_JOIN` addresses). `dplay.rs` implements the IDirectPlay2/3 methods the
 game uses (EnumSessions, EnumPlayers, Open, CreatePlayer, GetSessionDesc, Receive, Send, ...), and
 turns joins and leaves into `DPMSG_CREATEPLAYERORGROUP` / `DPMSG_DESTROYPLAYERORGROUP` messages.
+
+Two copies on one machine (MP-01, `rl-tool mp-pair`): `RL_NET_LOOPBACK=1` binds 127.0.0.1 only, sends no
+broadcast and uses a fixed session guid; `RL_NET_PORT` sets the TCP/UDP port; `RL_MP_NET=1` keeps the real
+network under `RL_LOCKSTEP`; `RL_MP_TRACE=dir` writes per-step hashes of the whole and of the shared state
+(`LOCAL_STATE`/`LOCAL_HEAP` in `layout/multiplayer.rs` left out), `RL_MP_DUMPS=steps` the memory there.

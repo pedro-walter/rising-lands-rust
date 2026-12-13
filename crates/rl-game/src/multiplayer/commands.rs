@@ -9,8 +9,8 @@
 use super::copy_session;
 use super::session::receive;
 use crate::layout::multiplayer::{
-    ALL_RECEIVED, INCOMING_BUFFER, INCOMING_SIZE, LOBBY_COUNT, RECORD_RECEIVED, RECV_LEFT, RECV_LOST, RECV_NO_DATA,
-    RECV_UNKNOWN,
+    ALL_RECEIVED, DPLAY_OBJECT, INCOMING_BUFFER, INCOMING_SIZE, LOBBY_COUNT, RECORD_RECEIVED, RECV_LEFT, RECV_LOST,
+    RECV_NO_DATA, RECV_UNKNOWN,
 };
 use crate::layout::sprites::RECORD_PTRS;
 use crate::layout::units::LIST_OWNER;
@@ -35,7 +35,8 @@ fn copy_forward(ctx: &mut Ctx, from: u32, to: u32, n: u32) {
     }
 }
 
-/// Guest `0x45ea7c`: in a multiplayer game ([`misc::selection`] set), reads `timeGetTime`
+/// Guest `0x45ea7c`: in a multiplayer game ([`misc::selection`] set; with fix C15 also a
+/// DirectPlay object, which a lost session earlier in the tick released), reads `timeGetTime`
 /// (unused) and then receives messages into [`INCOMING_BUFFER`] until the record block of `clan`
 /// is present (its `+0xc` dword not 0) and the last message did not ask to go on. By the result
 /// of [`receive`]:
@@ -46,7 +47,8 @@ fn copy_forward(ctx: &mut Ctx, from: u32, to: u32, n: u32) {
 /// * [`RECV_LEFT`]: copies the session, then the first free human clan
 ///   ([`super::first_free_human`]) gets a fresh player record (no controller), its received
 ///   mark cleared, its command words cleared and its flag set to 2;
-/// * [`RECV_LOST`]: back to screen 2 ([`screen::change::set_screen`]);
+/// * [`RECV_LOST`]: back to screen 2 ([`screen::change::set_screen`]); with fix C15 for the
+///   local player, and the wait ends (the original asks for clan 0 and goes on receiving);
 /// * [`RECV_NO_DATA`]: the buffer is replaced by one of the size the receive left (the old
 ///   contents, at their old size, copied in even when the new one is smaller) and goes on.
 ///
@@ -59,6 +61,10 @@ pub fn await_records(ctx: &mut Ctx, clan: u8, mut edi: u32) {
     ctx.with_stack(0x28, |ctx, esp| {
         ctx.wr8(esp + 8, clan);
         if misc::selection(ctx) == 0 {
+            return;
+        }
+        // Fix C15: the session was lost earlier in this tick (no DirectPlay object left).
+        if DPLAY_OBJECT.get(ctx) == 0 {
             return;
         }
         let _ = ctx.host().win32.time_get_time();
@@ -102,7 +108,15 @@ pub fn await_records(ctx: &mut Ctx, clan: u8, mut edi: u32) {
                     let block = record(ctx, free);
                     ctx.wr32(block + 0xc, 2);
                 }
-                RECV_LOST => screen::change::set_screen(ctx, 0, 2),
+                RECV_LOST => {
+                    // Fix C15 (host, docs/FIXES.md): the original switches clan 0's screen (the
+                    // joiner's stays) and waits on: the host then receives from the object the
+                    // switch released (fault at 0x46ceaa), the joiner waits forever. Here the
+                    // local player goes back to screen 2 and the wait ends.
+                    let owner = LIST_OWNER.get(ctx);
+                    screen::change::set_screen(ctx, owner, 2);
+                    return;
+                }
                 RECV_NO_DATA => {
                     let new_size = ctx.rd32(esp + 4);
                     let block = memory::alloc_locked(ctx, new_size);

@@ -1,0 +1,15 @@
+# The other copy of `seed.host.script`: an unchanged seed.
+args --skip-intro
+ticks 6000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+320t:shot:$OUT/join-100.png
+321t:quit
