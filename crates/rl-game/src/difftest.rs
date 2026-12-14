@@ -2104,7 +2104,7 @@ mod tests {
         fin.push(F80::from_f64(0.6));
         let mut fout = fin;
         fout.pop();
-        fout.set_st(0, F80::from_f64(0.6f64.atan2(0.8)));
+        fout.set_st(0, F80::from_f64(rl_mem::x87::atan2(0.6, 0.8)));
         Fixture {
             addr: 0x48fee7,
             call: 0,

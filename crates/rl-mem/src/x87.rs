@@ -630,10 +630,10 @@ pub fn ln(x: f64) -> f64 {
     let up = if e == 0 { n.leading_zeros() - 11 } else { 0 };
     let (n, d) = (u128::from(n << up) << 70, u128::from(m + one));
     let t = ((n / d) << (LN_BITS - 70)) | (((n % d) << (LN_BITS - 70)) / d);
-    let t2 = mul_fixed(t, t) >> (2 * up);
+    let t2 = mul_fixed(t, t, LN_BITS) >> (2 * up);
     let (mut power, mut sum, mut k) = (t, t, 1);
     while power != 0 {
-        power = mul_fixed(power, t2);
+        power = mul_fixed(power, t2, LN_BITS);
         k += 2;
         sum += power / k;
     }
@@ -661,15 +661,135 @@ pub fn ln(x: f64) -> f64 {
     if total < 0 { -r } else { r }
 }
 
-/// The product of two fixed-point numbers below 2 with [`LN_BITS`] fraction bits.
-fn mul_fixed(a: u128, b: u128) -> u128 {
+/// The product of two fixed-point numbers below 2 with `bits` (64 to 127) fraction bits, rounded down.
+fn mul_fixed(a: u128, b: u128, bits: u32) -> u128 {
     let low = |x: u128| x & u128::from(u64::MAX);
     let (ah, al, bh, bl) = (a >> 64, low(a), b >> 64, low(b));
     let cross = ((al * bl) >> 64) + low(ah * bl) + low(al * bh);
     let high = ah * bh + ((ah * bl) >> 64) + ((al * bh) >> 64) + (cross >> 64);
     // `high` is the product from bit 128 up, `cross` the 64 bits below.
-    (high << (128 - LN_BITS)) | (low(cross) >> (LN_BITS - 64))
+    (high << (128 - bits)) | (low(cross) >> (bits - 64))
 }
+
+/// Fraction bits of [`atan2`]'s fixed-point angles.
+const ATAN_BITS: u32 = 120;
+/// pi (rounded down) with [`ATAN_BITS`] fraction bits.
+const PI: u128 = 0x0324_3f6a_8885_a308_d313_198a_2e03_7073;
+
+/// `floor(a * 2^s / b)` for `s >= 0` and a quotient that fits; for `s < 0`, `floor(a / b / 2^-s)`.
+fn scaled_div(a: u128, b: u128, s: i32) -> u128 {
+    let (mut q, mut r) = (a / b, a % b);
+    if s < 0 {
+        return q.checked_shr(s.unsigned_abs()).unwrap_or(0);
+    }
+    for _ in 0..s {
+        r <<= 1;
+        q <<= 1;
+        if r >= b {
+            r -= b;
+            q |= 1;
+        }
+    }
+    q
+}
+
+/// `atan(s)` for `0 <= s <= 1/2`, with [`ATAN_BITS`] fraction bits: the alternating series.
+fn atan_series(s: u128) -> u128 {
+    let s2 = mul_fixed(s, s, ATAN_BITS);
+    let (mut power, mut sum, mut k) = (s, 0i128, 0u128);
+    while power != 0 {
+        let term = (power / (2 * k + 1)) as i128;
+        sum += if k % 2 == 0 { term } else { -term };
+        power = mul_fixed(power, s2, ATAN_BITS);
+        k += 1;
+    }
+    sum as u128
+}
+
+/// `atan(t)` for `0 <= t <= 1`, with [`ATAN_BITS`] fraction bits: from `pi/4 - atan((1 - t) / (1 + t))`
+/// above one half, so that the series has `s < 1/3`.
+fn atan_fixed(t: u128) -> u128 {
+    let one = 1u128 << ATAN_BITS;
+    if 2 * t > one {
+        return PI / 4 - atan_series(scaled_div(one - t, one + t, ATAN_BITS as i32));
+    }
+    atan_series(t)
+}
+
+/// The mantissa and exponent of a finite, nonzero double's magnitude: `m * 2^e`.
+fn decompose(v: f64) -> (u128, i32) {
+    let bits = v.abs().to_bits();
+    let (e, m) = ((bits >> 52) as i32, bits & ((1 << 52) - 1));
+    if e == 0 { (u128::from(m), -1074) } else { (u128::from(m | 1 << 52), e - 1075) }
+}
+
+/// `|a| / |b|` (with `|a| <= |b|`) in fixed point, rounded down.
+fn ratio_fixed(a: f64, b: f64) -> u128 {
+    let ((ma, ea), (mb, eb)) = (decompose(a), decompose(b));
+    scaled_div(ma, mb, ATAN_BITS as i32 + ea - eb)
+}
+
+/// The fixed-point value `v / 2^frac` (`v > 0`) rounded to the nearest double, ties to even.
+fn fixed_to_double(v: u128, frac: u32) -> f64 {
+    let bits = 128 - v.leading_zeros() as i32;
+    let drop = bits - 53;
+    let (mut kept, rest, half) =
+        if drop <= 0 { (v << -drop, 0, 0) } else { (v >> drop, v & ((1 << drop) - 1), 1 << (drop - 1)) };
+    if rest > half || (rest == half && rest != 0 && kept & 1 == 1) {
+        kept += 1;
+    }
+    let e = drop - frac as i32;
+    kept as f64 * f64::from_bits(((1023 + e) as u64) << 52)
+}
+
+/// The angle of the point `(x, y)`, the arctangent of `y / x` in `[-pi, pi]`, to the nearest double:
+/// the same on every host, which the host's `atan2` need not be. The special values are C99's, as glibc
+/// gives them.
+///
+/// The angle is the arctangent of the smaller magnitude over the larger one, in fixed point with
+/// [`ATAN_BITS`] fraction bits (absolute error below 2^-110), then mirrored into the right quadrant.
+/// Where x > 0 and the ratio is below 2^-40, the angle is the ratio itself, and IEEE division rounds it correctly.
+pub fn atan2(y: f64, x: f64) -> f64 {
+    if y.is_nan() || x.is_nan() {
+        return x + y;
+    }
+    let angle = |a: u128| fixed_to_double(a, ATAN_BITS);
+    let (pi, pi_2, pi_4) = (angle(PI), angle(PI / 2), angle(PI / 4));
+    if y == 0.0 || x == 0.0 {
+        return match (x.is_sign_negative(), y == 0.0) {
+            (false, true) => y,
+            (true, true) => f64::copysign(pi, y),
+            (_, false) => f64::copysign(pi_2, y),
+        };
+    }
+    if x.is_infinite() || y.is_infinite() {
+        let mag = match (x.is_infinite(), y.is_infinite(), x > 0.0) {
+            (true, true, true) => pi_4,
+            (true, true, false) => angle(3 * PI / 4),
+            (false, true, _) => pi_2,
+            (true, false, true) => return f64::copysign(0.0, y),
+            (true, false, false) => pi,
+            (false, false, _) => unreachable!("both finite"),
+        };
+        return f64::copysign(mag, y);
+    }
+    let (ax, ay) = (x.abs(), y.abs());
+    if ax >= ay {
+        if x > 0.0 && ay / ax < TINY_RATIO {
+            return y / x;
+        }
+        let a = atan_fixed(ratio_fixed(ay, ax));
+        let a = if x < 0.0 { PI - a } else { a };
+        f64::copysign(angle(a), y)
+    } else {
+        let a = PI / 2 - atan_fixed(ratio_fixed(ax, ay));
+        let a = if x < 0.0 { PI - a } else { a };
+        f64::copysign(angle(a), y)
+    }
+}
+
+/// Below this ratio the arctangent is the ratio, to the last bit: `2^-40`.
+const TINY_RATIO: f64 = 1.0 / 1_099_511_627_776.0;
 
 #[cfg(test)]
 mod tests {
@@ -893,5 +1013,69 @@ mod tests {
         assert_eq!(Round::from_cw(0x0b7f), Round { mode: Mode::Up, bits: 64 });
         assert_eq!(Rel::Greater.cc(), 0);
         assert_eq!(Rel::Equal.cc(), cc::C3);
+    }
+
+    /// Golden values from an independent 90-digit reference (Decimal, Taylor series), rounded to double.
+    /// The first seven are operand pairs where glibc's `atan2` is one ulp off the correctly rounded result.
+    #[test]
+    fn atan2_is_the_correctly_rounded_angle() {
+        let golden: [(f64, f64, f64); 21] = [
+            (-1879.0, 677.0, -1.2249769337522813),
+            (551.0, -1641.0, 2.8176499214844513),
+            (1983.0, -1669.0, 2.270425143461145),
+            (556.0, 1873.0, 0.28856436210874614),
+            (-306.0, -1163.0, -2.884311263077984),
+            (-1484.0, 610.0, -1.1807994938832245),
+            (160.0, 1380.0, 0.11542666036692471),
+            (3.0, 4.0, 0.6435011087932844),
+            (-3.0, 4.0, -0.6435011087932844),
+            (1.0, 1.0, std::f64::consts::FRAC_PI_4),
+            (-1.0, -1.0, -2.356194490192345),
+            (1.0, -1.0, 2.356194490192345),
+            (0.5, 2.0, 0.24497866312686414),
+            (1e-300, 1.0, 1e-300),
+            (1.0, -1e-300, std::f64::consts::FRAC_PI_2),
+            (7.0, -2.0, 1.849095985800008),
+            (-2.0, -7.0, -2.8632929945846817),
+            (1000.0, 1.0, 1.5697963271282298),
+            (-1.0, 1000.0, -0.0009999996666668666),
+            (123456.0, 789.0, 1.5644054729015402),
+            (-0.3, 0.2, -0.982793723247329),
+        ];
+        for (y, x, want) in golden {
+            assert_eq!(atan2(y, x).to_bits(), want.to_bits(), "atan2({y}, {x})");
+        }
+    }
+
+    #[test]
+    fn atan2_special_values_are_c99s() {
+        let pi = std::f64::consts::PI;
+        let inf = f64::INFINITY;
+        assert_eq!(atan2(0.0, 1.0).to_bits(), 0.0f64.to_bits());
+        assert_eq!(atan2(-0.0, 1.0).to_bits(), (-0.0f64).to_bits());
+        assert_eq!(atan2(0.0, -1.0), pi);
+        assert_eq!(atan2(-0.0, -1.0), -pi);
+        assert_eq!(atan2(0.0, 0.0).to_bits(), 0.0f64.to_bits());
+        assert_eq!(atan2(-0.0, -0.0), -pi);
+        assert_eq!(atan2(1.0, 0.0), pi / 2.0);
+        assert_eq!(atan2(-1.0, -0.0), -pi / 2.0);
+        assert_eq!(atan2(inf, 1.0), pi / 2.0);
+        assert_eq!(atan2(-inf, -1.0), -pi / 2.0);
+        assert_eq!(atan2(1.0, inf).to_bits(), 0.0f64.to_bits());
+        assert_eq!(atan2(-1.0, -inf), -pi);
+        assert_eq!(atan2(inf, inf), pi / 4.0);
+        assert_eq!(atan2(inf, -inf), 3.0 * pi / 4.0);
+        assert!(atan2(f64::NAN, 1.0).is_nan() && atan2(1.0, f64::NAN).is_nan());
+    }
+
+    #[test]
+    fn atan2_is_odd_in_y_and_mirrors_across_the_y_axis() {
+        let pi = std::f64::consts::PI;
+        for (y, x) in [(0.3, 0.7), (5.0, -2.0), (1e-9, 3.0), (2.0, 1e-9), (1e200, 1e-200), (3e-310, 1.0)] {
+            assert_eq!(atan2(-y, x), -atan2(y, x), "odd in y at ({y}, {x})");
+            // For y > 0, the angles of (x, y) and (-x, y) are supplementary: they sum to pi to within an ulp or two.
+            let sum = atan2(y, x) + atan2(y, -x);
+            assert!((sum - pi).abs() <= 4.0 * f64::EPSILON * pi, "supplementary at ({y}, {x}): {sum}");
+        }
     }
 }

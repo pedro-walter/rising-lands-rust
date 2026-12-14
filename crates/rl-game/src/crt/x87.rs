@@ -64,8 +64,8 @@ pub fn chop(_ctx: &mut Ctx, x: F80) -> F80 {
 }
 
 /// Guest `0x48fee7`: arctangent of ST(0)/ST(1) (`fpatan` after an exchange), both popped, the
-/// result pushed. The FPU does it as Unicorn does, with the host's double `atan2` on the two
-/// values rounded to double; with [`SOFT_FPATAN_FLAG`] bit 0 set, [`soft_fpatan`] does it.
+/// result pushed. The FPU does it as Unicorn does, with a double `atan2` (`rl_mem::x87::atan2`, the same
+/// on every host) on the two values rounded to double; with [`SOFT_FPATAN_FLAG`] bit 0 set, [`soft_fpatan`] does it.
 #[port(0x48fee7, abi = "st0=y:F80, st1=x:F80 -> st0", check = 0xb069_891b, clobbers = "eflags")]
 pub fn fpatan(ctx: &mut Ctx, y: F80, x: F80) -> F80 {
     if ctx.rd8(SOFT_FPATAN_FLAG) & 1 == 0 {
@@ -85,7 +85,7 @@ pub fn fpatan(ctx: &mut Ctx, y: F80, x: F80) -> F80 {
 
 /// The instruction: the arctangent of `y` / `x`, as Unicorn does it.
 pub(super) fn hardware_fpatan(y: F80, x: F80, mode: Mode) -> F80 {
-    F80::from_f64(y.to_f64_mode(mode).atan2(x.to_f64_mode(mode)))
+    F80::from_f64(rl_mem::x87::atan2(y.to_f64_mode(mode), x.to_f64_mode(mode)))
 }
 
 /// Guest `0x48ff4a`: tests ST(0) against 0. Not below 0: ST(0) replaced by its square root, EAX
@@ -372,7 +372,7 @@ mod tests {
             let mut b = backend(&[x, 7.0]);
             let mut regs = Regs { eax: 0x1234_5601, ..Regs::default() };
             run(&mut b, 0x48d5ce, &mut regs);
-            let want = std::f64::consts::FRAC_PI_2 - x.atan2((1.0 - x * x).sqrt());
+            let want = std::f64::consts::FRAC_PI_2 - rl_mem::x87::atan2(x, (1.0 - x * x).sqrt());
             assert_eq!(b.fpu.st(0).to_f64(), want, "acos {x}");
             assert_eq!((b.fpu.top(), b.fpu.st(1).to_f64()), (6, 7.0), "the stack below is kept");
             assert_eq!(regs.eax & 0xffff_00ff, 0x1234_0000);
@@ -421,7 +421,7 @@ mod tests {
     fn fpatan_in_hardware_and_in_software() {
         let mut b = backend(&[1.0, -1.0]);
         run(&mut b, 0x48fee7, &mut Regs::default());
-        assert_eq!((b.fpu.top(), b.fpu.st(0).to_f64()), (7, 1.0f64.atan2(-1.0)));
+        assert_eq!((b.fpu.top(), b.fpu.st(0).to_f64()), (7, rl_mem::x87::atan2(1.0, -1.0)));
         // In software: the FPU is saved, and restored with the result in place of y. (y = 0 is
         // left to the instruction.)
         let mut b = backend(&[0.0, -2.0]);
@@ -498,6 +498,44 @@ mod tests {
             let e = ctx.rd32(WHOLE) as i32;
             assert!(x == 0.0 || (0.5..1.0).contains(&m.abs()));
             assert_eq!(m * 2f64.powi(e), x, "frexp {x}");
+        }
+    }
+
+    /// The game's arithmetic must not call the host's transcendental functions: their last bits differ between
+    /// platforms (glibc's `atan2` is not even correctly rounded). Checks the code before the tests of each file,
+    /// in this crate and in `rl-mem`. Method calls only, so that the free function `rl_mem::x87::ln` is not seen.
+    #[test]
+    fn no_host_transcendental_calls_in_the_ported_math() {
+        const NAMES: [&str; 17] = [
+            "atan2", "atan", "asin", "acos", "sin", "cos", "tan", "sinh", "cosh", "tanh", "ln", "ln_1p", "log",
+            "log10", "log2", "powf", "cbrt",
+        ];
+        let roots =
+            [concat!(env!("CARGO_MANIFEST_DIR"), "/src"), concat!(env!("CARGO_MANIFEST_DIR"), "/../rl-mem/src")];
+        let mut files = Vec::new();
+        for root in roots {
+            let mut todo = vec![std::path::PathBuf::from(root)];
+            while let Some(dir) = todo.pop() {
+                for entry in std::fs::read_dir(&dir).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() {
+                        todo.push(path);
+                    } else if path.extension().is_some_and(|e| e == "rs") {
+                        files.push(path);
+                    }
+                }
+            }
+        }
+        assert!(files.len() > 20, "the sources were found");
+        let calls: Vec<String> = NAMES.iter().map(|n| format!(".{n}(")).collect();
+        for path in files {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let code = text.split("#[cfg(test)]").next().unwrap();
+            for (n, line) in code.lines().enumerate() {
+                if calls.iter().any(|c| line.contains(c.as_str())) {
+                    panic!("{}:{}: a host transcendental call: {}", path.display(), n + 1, line.trim());
+                }
+            }
         }
     }
 }

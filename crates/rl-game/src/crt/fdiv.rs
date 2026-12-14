@@ -360,7 +360,7 @@ mod tests {
             for y in [1.0, -1.0, 0.7, -0.01, 12.0] {
                 let mut b = backend(&[f(x), f(y)]);
                 soft_atan(&mut b.ctx());
-                let (got, want) = (b.fpu.st(0).to_f64(), f64::atan2(y, x));
+                let (got, want) = (b.fpu.st(0).to_f64(), rl_mem::x87::atan2(y, x));
                 assert!((got - want).abs() <= want.abs() * 1e-15, "{y} / {x}: {got}, not {want}");
                 assert_eq!((b.fpu.cw, b.fpu.top()), (CW, 7));
             }
