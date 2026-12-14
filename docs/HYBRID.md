@@ -1,5 +1,10 @@
 # Hybrid function replacement (P2-01)
 
+> **History.** The hybrid (ports hooked into an emulator that ran the rest of the exe) ended with P5-09,
+> which removed the emulator; its last state is the tag `emu-final`. §1, §2, §4 and §5 are kept as the
+> record of how it worked, and the files they name are gone. §3 (the exe's calling conventions), §6
+> (lockstep replay), §7 (resumable ports) and §8 (the flat machine) describe what still runs.
+
 Evidence for the design in `docs/ARCHITECTURE.md` §“How a ported function runs”. Reference PT-BR
 `RISING.EXE`, Unicorn 2.1.5. The experiments live in `crates/rl-hybrid/src/spike.rs` and run against
 the tiny PE built by `machine::testing::machine` (no game data) unless marked “real exe”, which need
@@ -326,11 +331,11 @@ counts, equal to the entry-block executions of `RL_COVERAGE` where the entry sta
 
 ## 6. Lockstep replay (P2-06)
 
-`rl-hybrid/src/lockstep.rs`, `rl-tool record|replay|coverage`, `scenarios/README.md`.
+`rl-hybrid/src/lockstep.rs`, `rl-tool record|replay`, `scenarios/README.md`.
 
 * **Frames and steps.** A frame ends at an empty message poll (`PeekMessageA`/`GetMessageA`) and, since P4-08,
   at the guest's exit (a recording that quits thus hashes what the shutdown left; older ones stop before it). The poll is the point
-  where the guest yields to the host. Frontends only inject input between `Machine::step` calls, so an
+  where the game yields to the host. Frontends only inject input between `Driver::step` calls, so an
   event is keyed by (frame, step within the frame). The 256-step cap per host tick and the window/headless
   difference do not matter.
 * **Virtual clock.** In lockstep mode `GetTickCount`/`timeGetTime` return frames × 1000/`RL_FPS` ms
@@ -345,43 +350,44 @@ counts, equal to the entry-block executions of `RL_COVERAGE` where the entry sta
   where the guest polls `GetStatus`/`GetCurrentPosition`, not seen so far). Movies use the wall clock:
   scenarios run with `--skip-intro`.
 * **Audio hash** (local check, P4-03). `RL_AUDIO_HASH=file` writes a hash of each tick's mixer output in a
-  headless run; `rl-tool audio-hash` compares ports off and on. It is not in `.hashes`.
+  headless run; `rl-tool audio-hash` compares two runs (up to P5-09 it compared ports off and on). It is not in
+  `.hashes`.
 * **State hash.** `lockstep::hash_range` over the writable image sections and the live heap blocks
   except DirectDraw surfaces and DirectSound buffers; the stack is left out (§4 lockstep note).
   Per range: its address and length, then its bytes as little-endian words over four independent
   multiply-rotate lanes, folded together; the image and the heap are host-allocated
-  (`core::HostRam`; since P5-04 all guest memory is, and the host reads it without Unicorn), so the hash reads them in place. `RL_HASH=image` drops the heap. Hashing
+  (`core::HostRam`, like all guest memory), so the hash reads them in place. `RL_HASH=image` drops the heap. Hashing
   adds about 10% to a headless run (it was ~25% with FNV-1a and a copy of every range).
 * **Screen hash** (P2-06d). The state hash never sees the surfaces, so each frame also gets a screen
   hash: `hash_range` over the primary surface's 8-bit pixels (keyed by its size) and the red, green
   and blue bytes of its palette's 256 entries, read in place; a fixed value before the primary
   exists. The entries' flags byte is left out: `set_palette` (`0x43ee31`) leaves it as stack residue,
-  which differs with ports on, and it is not drawn. `.hashes` lines are
+  which the port need not reproduce, and it is not drawn. `.hashes` lines are
   `<state> <screen>`; `RL_EXPECT_HASHES` stops on either and says which; `RL_SCREEN_DUMP=frame:file`
-  writes the screen as a PPM (`replay --compare` uses it).
+  writes the screen as a PPM.
 
 ## 7. Resumable ports (P4-05)
 
 A port that polls for messages or keys must stop in mid-function, let the host work, and go on. Such a
-port is marked `resumable` and runs on a stackful coroutine (`corosensei`; `rl-hybrid/src/resume.rs`).
-Plain ports are untouched: they run on the caller's stack and pay nothing but the test of one flag.
+port is marked `resumable`. The whole game runs on a coroutine (`corosensei`, `rl-hybrid/src/flat.rs`), and a
+poll suspends it.
 
 **Writing one** (example: `rl_game::movie::play`, `0x47c82c`):
 
 * `#[port(0x.., frame = .., abi = "..", resumable)]` and `ctx: &mut Resumable` instead of `&mut Ctx`.
   `Resumable` derefs to `Ctx`, so plain ports and helpers are called as ever; `with_stack` keeps it.
 * The polls are its methods, and only its: `peek_message`, `get_message`, `get_async_key_state`,
-  `dispatch_message`. They push the import's arguments as residue and put the CPU's ESP below them, so
+  `dispatch_message`. They push the import's arguments as residue and leave the stack pointer below them, so
   that console commands run between steps do not write over the port's frame. `TranslateMessage` and
-  `WaitMessage` do not yield (nor does their stub).
-* A callee that may yield: another resumable port is called directly (`other(ctx, ..)`, with the
-  `Resumable`) or by address; guest code with `ctx.call(addr, ..)`. `Resumable::call` shadows
-  `Ctx::call`; through a plain `&mut Ctx` the callee may not yield.
+  `WaitMessage` do not yield.
+* A callee that may yield is another resumable port, called directly (`other(ctx, ..)`, with the
+  `Resumable`) or by address with `ctx.call(addr, ..)`. `Resumable::call` shadows `Ctx::call`; through a
+  plain `&mut Ctx` the callee may not yield.
 * Helpers that yield take `&mut Resumable` too.
-* A loop around a poll keeps the original's shape. Do not add or drop a poll: each is a step.
+* A loop around a poll keeps the original's shape. Do not add or drop a poll: each is a step, and the
+  recordings are keyed by step.
 
-**Where a step ends** (`Machine::step` returns), the same as on the stub path, so that recordings stay
-valid:
+**Where a step ends** (`Driver::step` returns):
 
 | call | step boundaries |
 |---|---|
@@ -390,40 +396,21 @@ valid:
 | `dispatch_message` | two, before and after the window procedure (none if the window has none) |
 | `exit_process` | the last one: the frame ends (hash) and the coroutine is never resumed |
 
-**What happens.** `step` finds the port's entry hook, makes a `resume::Task` and resumes it. A poll does
-the host's work, leaves `Action::Continue` pending and suspends; `step` ends as for a stub, and the next
-one resumes the task instead of starting the CPU. A nested guest call that stops on a yielding stub
-suspends too, with the stub's own action pending: `step` acts on it as for the guest, and the task starts
-the CPU again at the pc that leaves, until the call returns. A resumable port met in such a nested call
-runs on the same coroutine. At exit a suspended task is dropped (unwound) before the CPU.
-
 **Rules.**
 
-* Nothing is suspended inside an `emu_start` or a hook: by the time a coroutine suspends every run has
-  returned, so between steps Unicorn is at rest and may be started from anywhere.
-* A plain port may not yield, on a coroutine or off it. Guest code it calls that does is the fatal
-  `Yielded` of §2; a resumable port it calls panics at its first poll. `tools/yield_check.py` finds both
-  from the call graph (it reads `resumable` off the sources).
-* A failed nested call is fatal as in §2: the coroutine suspends and is never resumed. A panic goes out of
-  `step`, as from a plain port.
-* A coroutine must not keep a `&mut Uc` (or anything borrowed from it) over a suspension; `resume.rs`
-  gets the machine's address again at each resume. Ports only see `Ctx`, so this does not concern them.
-* The debug console cannot wait: a console call of a function that yields is cut short, as before.
-* Difftest: `get_async_key_state` answers from the recorded calls; a call in which a frame ends (any empty
-  message poll) has no fixture, so only replays check it. Capture records nothing inside a resumable port's
-  guest calls (use `--native none`, as it does).
-* `MAX_NESTED` holds on a coroutine too. Its stack is 8 MiB (`resume::STACK_SIZE`) and is used again.
+* A plain port may not yield; a resumable port it calls panics at its first poll. `tools/yield_check.py`
+  finds it from the call graph (it reads `resumable` off the sources).
+* The debug console cannot wait: a console call of a function that yields is cut short.
+* A panic goes out of `step`. At exit a suspended coroutine is dropped (unwound).
 
 ## 8. The flat machine (P5-05)
 
-`rl-hybrid/src/flat.rs` `FlatMachine`: the game with no CPU (`rising-lands --backend flat`, `RL_BACKEND=flat`;
-`rl-tool replay|validate|audio-hash --backend flat`). Guest memory is the core's, laid out by `Core::map_guest`
-exactly as the emulator's (image, F03 zero tail, stack, heap, import stubs with their `.idata` slots); there is no
-GDT or TEB. The entry point (`crt::startup::entry`) runs on one coroutine from the first step; the polls of §7 end
-steps as they do on the emulator, an exit ends the last one. Ports call ports (`Backend::native`); a call of
-anything else (`call_guest`) is fatal: there is no guest code. Registers exist only as far as anyone sees them:
-the entry gets Unicorn's reset values (`flat::RESET_REGS`, `flat::reset_fpu`), a stop keeps the poll's ESP, and
-the debug console's `call` (trait `core::Console`) runs a port below that ESP as the emulator does, a resumable
-one on a coroutine of its own that is dropped if it yields, and puts registers and x87 state back. `RL_COVERAGE`,
-`RL_STUBS`, `RL_CAPTURE`, `RL_TRACE`, `RL_WATCH` and `RL_ESP_TRACE` need the emulator, and an `RL_NATIVE` selection
-other than `all` stops at the first call of a port it leaves out (`rl-tool` runs those on the emulator). `RL_FLAT_ZERO_CODE=1` zeroes the exe's code sections once the ports' guards are checked (P5-05's D2 test).
+`rl-hybrid/src/flat.rs` `FlatMachine`: the game with no CPU. Guest memory is the core's, laid out by
+`Core::map_guest` as the emulator laid it out (image, F03 zero tail, stack, heap, import stubs with their
+`.idata` slots; no GDT or TEB). The entry point (`crt::startup::entry`) runs on one coroutine from the
+first step. Ports call ports (`Backend::native`); a call of anything else (`call_guest`) is fatal: there is
+no guest code. Registers exist only as far as anyone sees them: the entry gets the values Unicorn's reset
+gave (`flat::RESET_REGS`, `flat::reset_fpu`), a stop keeps the poll's ESP, and the debug console's `call`
+(trait `core::Console`) runs a port below that ESP, a resumable one on a coroutine of its own that is
+dropped if it yields, and puts registers and x87 state back. `RL_FLAT_ZERO_CODE=1` zeroes the exe's code
+sections once the ports' guards are checked.

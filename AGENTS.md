@@ -1,7 +1,7 @@
 # Agent instructions
 
-You are porting Rising Lands (Microïds 1998, `RISING.EXE`) to Rust, one function at a time, inside an
-emulator that keeps the game playable throughout. Start with `docs/PLAN.md` (2 minutes), then
+You are porting Rising Lands (Microïds 1998, `RISING.EXE`) to Rust. Its functions were ported one at a
+time inside an emulator; since P5-09 the game runs as Rust only, on the exe's memory layout. Start with `docs/PLAN.md` (2 minutes), then
 `docs/HANDOFF.md` (where the work stands and what comes next); after that, read only what your batch needs.
 
 ## Picking up work
@@ -27,11 +27,11 @@ emulator that keeps the game playable throughout. Start with `docs/PLAN.md` (2 m
 * **Never commit game data or derived code**: no exe, disc files, converted assets, Ghidra output,
   disassembly listings, memory dumps or fixtures (`docs/ASSETS_AND_LEGAL.md`). `local/` is gitignored for
   this. No decompiled C in comments.
-* **Exact behaviour.** The `original` rules profile must stay bit-identical to the exe (difftest +
-  lockstep replay). Fixes go behind `Fix::*` ids listed in `docs/FIXES.md`.
+* **Exact behaviour.** The `original` rules profile must stay bit-identical to the exe (difftest of the
+  stored fixtures + lockstep replay against its recordings; `docs/ORACLE.md`). Fixes go behind `Fix::*` ids listed in `docs/FIXES.md`.
 * No host time, randomness or file access inside `rl-game`: use `ctx.host()`.
-* `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test --workspace` before every PR, the last two also
-  with `--features emu` (the emulator is behind it, off by default; `tools/ci-local.sh` does both).
+* `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test --workspace` before every PR
+  (`tools/ci-local.sh` does them all).
 * Every commit message names the batch (`P3-007: economy stockpile (14 functions)`).
 * Ask the project owner before changing game rules, translations (`docs/FIXES.md` C12) or anything a
   player would notice.

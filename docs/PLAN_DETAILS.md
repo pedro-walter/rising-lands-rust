@@ -1,5 +1,8 @@
 # Rising Lands in Rust: plan details
 
+> The plan as written before the port. P0 to P5 are done and the emulator is gone (P5-09): what it says
+> about Unicorn, hooks and emulated code is history. `ARCHITECTURE.md` describes the code as it is.
+
 Reference for `docs/PLAN.md`: the full strategy, P3 ordering, decisions, risks and effort notes. Read
 the section you need, not the whole file.
 

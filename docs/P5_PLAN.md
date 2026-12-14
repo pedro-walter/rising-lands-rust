@@ -1,5 +1,8 @@
 # P5 plan: de-emulation (written 2026-12-11, from the code after P4-10)
 
+> Done (P5-01 to P5-09). Unicorn is removed; the last state with it is the tag `emu-final`. What checks
+> the port now: `ORACLE.md`.
+
 Goal (`docs/PLAN.md`): `cargo run` plays all scenarios on flat memory, no Unicorn. Batches `batches/P5-01.md` .. `P5-09.md`, one agent
 each, in order, one at a time. The game stays playable and every replay bit-identical after each: the Unicorn build stays the
 default and the reference until P5-08, and the flat machine is checked against the same recordings.

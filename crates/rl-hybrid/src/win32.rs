@@ -1,14 +1,7 @@
-//! Host implementations of the Win32 imports used by RISING.EXE.
-//!
-//! The imports as guest code calls them (`shim`) need the emulator (feature `emu`); the message
-//! pump, frame pacing and notices here are what the flat machine uses too.
+//! The message pump, frame pacing and notices of the Win32 imports used by RISING.EXE (the imports
+//! themselves are [`rl_host::win32`]), and each import's argument size.
 
 use crate::core::{Core, rd_bytes, rd32, wr32};
-
-#[cfg(feature = "emu")]
-mod shim;
-#[cfg(feature = "emu")]
-pub use shim::*;
 
 /// stdcall argument bytes (or cdecl) for an import.
 pub fn arg_bytes(_dll: &str, name: &str) -> (u16, bool) {
@@ -137,11 +130,6 @@ pub fn flush_notices(c: &mut Core) {
     }
 }
 
-/// Looks a key up in an INI file on the guest's file system (`rl_host::ini`). Parsed files are cached.
-pub fn profile_value(c: &mut Core, file: &str, app: &str, key: &str) -> Option<String> {
-    c.ini.value(&c.vfs, file, app, key)
-}
-
 /// Mission text / info screens (ids 0x11, 0x17): the scroll arrows act only on frames where the
 /// frame counter (0x508f7c) is a multiple of 10 while the click flag (0x5099ae) is set, so a short
 /// click scrolled only some of the time. When the flag first appears, line the counter up so the
@@ -210,4 +198,101 @@ pub fn poll_message(c: &mut Core, blocking: bool, remove: bool) -> (u32, Option<
 /// `GetAsyncKeyState`: the key as the host's input left it.
 pub fn async_key_state(c: &Core, key: u32) -> u32 {
     if c.keys.get(key as usize).copied().unwrap_or(false) { 0x8001 } else { 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::{Msg, wr_bytes};
+    use crate::testing::com_core;
+    use std::time::Duration;
+
+    #[test]
+    fn argument_sizes_are_in_bytes() {
+        for (name, bytes) in [
+            ("GetTickCount", 0),
+            ("DispatchMessageA", 4),
+            ("ShowWindow", 8),
+            ("OpenFile", 12),
+            ("PeekMessageA", 20),
+            ("CreateFileA", 28),
+            ("CreateWindowExA", 48),
+            ("#1", 12),
+            ("NotAnImport", 0),
+        ] {
+            assert_eq!(arg_bytes("x.dll", name), (bytes, false), "{name}");
+        }
+        assert!(arg_bytes("user32.dll", "wsprintfA").1 && arg_bytes("msvfw32.dll", "MCIWndCreateA").1);
+    }
+
+    #[test]
+    fn notices_reach_the_toast_the_pointer_the_quit_flag_and_the_record() {
+        let mut c = com_core();
+        flush_notices(&mut c);
+        assert!(!c.quit && !c.sys_cursor);
+        c.notices.messages.push(("Erro".into(), "disco".into()));
+        c.notices.sys_cursor = Some(true);
+        c.notices.quit = true;
+        c.notices.files_read.push("nowhere.dat".into());
+        flush_notices(&mut c);
+        assert!(c.quit && c.sys_cursor && c.notices.is_empty());
+    }
+
+    #[test]
+    fn a_waiting_message_is_peeked_or_taken() {
+        let mut c = com_core();
+        c.msgs.push_back(Msg { hwnd: 1, message: 2, wparam: 3, lparam: 4 });
+        let msg = Some([1, 2, 3, 4, 0, 0, 0]);
+        assert_eq!(poll_message(&mut c, false, false), (1, msg));
+        assert_eq!(c.msgs.len(), 1);
+        assert_eq!(poll_message(&mut c, true, true), (1, msg));
+        assert!(c.msgs.is_empty() && c.idle_frames == 0, "a message does not end the frame");
+    }
+
+    #[test]
+    fn an_empty_queue_ends_the_frame_and_quit_ends_the_loop() {
+        let mut c = com_core();
+        c.frame_interval = Duration::from_millis(1);
+        assert_eq!(poll_message(&mut c, false, true), (0, None));
+        assert_eq!((c.idle_frames, c.yielded_idle), (1, true));
+        assert_eq!(poll_message(&mut c, true, true), (1, Some([0x1000, 0, 0, 0, 0, 0, 0])));
+        assert_eq!(c.idle_frames, 2);
+        // Behind the budget: the next frame is counted from now.
+        c.next_frame = std::time::Instant::now() - Duration::from_secs(1);
+        poll_message(&mut c, false, true);
+        assert!(c.next_frame > std::time::Instant::now() - Duration::from_millis(500));
+        c.quit = true;
+        assert_eq!(poll_message(&mut c, false, true), (1, Some([0, 0x12, 0, 0, 0, 0, 0])));
+        assert_eq!(poll_message(&mut c, true, true), (0, Some([0, 0x12, 0, 0, 0, 0, 0])));
+        assert_eq!(c.idle_frames, 3, "no frame ends once quitting");
+    }
+
+    #[test]
+    fn a_click_on_a_text_screen_lines_up_the_next_scroll() {
+        let mut c = com_core();
+        wr_bytes(&mut c, 0x4e2f78, &[0x11]);
+        wr32(&mut c, 0x508f7c, 1234);
+        scroll_click_assist(&mut c);
+        assert_eq!(rd32(&c, 0x508f7c), 1234, "button up");
+        wr_bytes(&mut c, 0x5099ae, &[1]);
+        scroll_click_assist(&mut c);
+        assert_eq!(rd32(&c, 0x508f7c), 1239);
+        wr32(&mut c, 0x508f7c, 1241);
+        scroll_click_assist(&mut c);
+        assert_eq!(rd32(&c, 0x508f7c), 1241, "held: only the first frame");
+        wr_bytes(&mut c, 0x5099ae, &[0]);
+        scroll_click_assist(&mut c);
+        wr_bytes(&mut c, 0x5099ae, &[1]);
+        wr_bytes(&mut c, 0x4e2f78, &[2]);
+        scroll_click_assist(&mut c);
+        assert_eq!(rd32(&c, 0x508f7c), 1241, "another screen");
+    }
+
+    #[test]
+    fn async_key_state_follows_the_held_keys() {
+        let mut c = com_core();
+        assert_eq!(async_key_state(&c, 13), 0);
+        c.keys[13] = true;
+        assert_eq!((async_key_state(&c, 13), async_key_state(&c, 0x1000)), (0x8001, 0));
+    }
 }

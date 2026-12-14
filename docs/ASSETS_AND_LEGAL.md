@@ -52,7 +52,7 @@ needed to play. `rl-tool convert` exists for modders and for speed:
 | sound banks `*.SND/*.HED` (format TBD in P3) | WAV | modding |
 | `trackNN.raw` CD audio (44.1 kHz stereo PCM) | FLAC or Ogg Vorbis | smaller installs; the game plays both |
 | `*.AVI` (Cinepak + MS ADPCM) | kept as is (own decoder) | |
-| exe data tables (`.data`, read in P5) | `tables.bin` in the user dir, produced at first run from the player's exe | pure mode without the exe after setup |
+| exe data tables (`.data`) | none yet: the game reads them from the player's `RISING.EXE` at each start; a `tables.bin` cache in the user dir is an idea | playing without the exe after setup |
 
 A mod file in `mods/` may be either the original format or the converted one, matched by name
 (`GRAPHICS/BLOCS.CMP` or `GRAPHICS/BLOCS/0123.png`). Converted formats must round-trip to the original's

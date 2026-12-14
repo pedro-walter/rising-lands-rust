@@ -1,13 +1,12 @@
 //! Rising Lands: the ported functions of RISING.EXE on a flat machine (`rl-hybrid`) with host-provided
-//! Windows and DirectX. With the feature `emu`, `--backend emu` runs the original's code on a software
-//! x86 CPU instead.
+//! Windows and DirectX.
 
 mod frontend;
 mod options;
 mod overlay;
 
 use rl_hybrid::core::{Core, Driver, rd_bytes, rd32};
-use rl_hybrid::{audio, com, input, lockstep, video};
+use rl_hybrid::{audio, com, flat::FlatMachine, input, lockstep, video};
 use rl_platform::{App, AudioSource, Frame, Input, MouseButton, RgbFrame, ScriptAction, ScriptStep, Window};
 
 use std::{
@@ -273,7 +272,6 @@ impl App for HybridApp {
             return false;
         }
         if self.deadline.is_some_and(|d| std::time::Instant::now() >= d) {
-            print_top_calls(self.m.core());
             return false;
         }
         if !self.auto.is_empty() {
@@ -481,15 +479,6 @@ fn main() -> ExitCode {
     if let Some(i) = args.iter().position(|a| a == "--mission" || a == "--map") {
         args.drain(i..(i + 2).min(args.len()));
     }
-    // `--backend flat|emu` (default `RL_BACKEND`, else flat): the machine the game runs on; `emu`
-    // needs the feature of that name.
-    let mut backend = env::var("RL_BACKEND").ok().filter(|b| !b.is_empty()).unwrap_or_else(|| "flat".into());
-    if let Some(i) = args.iter().position(|a| a == "--backend") {
-        if let Some(b) = args.get(i + 1) {
-            backend = b.clone();
-        }
-        args.drain(i..(i + 2).min(args.len()));
-    }
     args.retain(|a| !a.starts_with("--") || a == "--avi");
     if args.first().map(String::as_str) == Some("--avi") && args.len() >= 5 {
         return dump_avi(&args);
@@ -511,8 +500,8 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let exe = install.join("RISING.EXE");
-    let mut m = match rl_hybrid::open(&backend, &exe, &install, &disc, &userdir()) {
-        Ok(m) => m,
+    let mut m: Box<dyn Driver> = match FlatMachine::new(&exe, &install, &disc, &userdir()) {
+        Ok(m) => Box::new(m),
         Err(e) => {
             eprintln!("error: {e}");
             return ExitCode::FAILURE;
@@ -534,7 +523,6 @@ fn main() -> ExitCode {
         m.core_mut().frame_interval = std::time::Duration::ZERO;
         let auto = if new_game { new_game_script(mission, run_cfg.headless_config.fps) } else { VecDeque::new() };
         let mixer = m.core().mixer.clone();
-        let has_limit = run_cfg.headless_config.max_ticks.is_some();
         let hash = match rl_hybrid::audio_hash::AudioHash::from_env() {
             Ok(h) => h,
             Err(e) => {
@@ -545,11 +533,7 @@ fn main() -> ExitCode {
         let mut app = HybridApp::new(m, auto);
         let audio = MixerAudio { mixer, hash };
         let _res = rl_platform::run_headless(&mut app, run_cfg.headless_config, Some(Box::new(audio)));
-        if has_limit && !app.guest_exited && !app.failed {
-            print_top_calls(app.m.core());
-        }
         lockstep::finish(app.m.core_mut());
-        app.m.finish();
         return app.exit_code;
     }
 
@@ -577,7 +561,6 @@ fn main() -> ExitCode {
         Some(Box::new(MixerAudio { mixer, hash: None })),
     );
     lockstep::finish(app.m.core_mut());
-    app.m.finish();
     if let Err(e) = res {
         eprintln!("error: cannot open a window ({e}); set RL_HEADLESS=1 to run without one");
         return ExitCode::FAILURE;
@@ -588,14 +571,6 @@ fn main() -> ExitCode {
 fn log_shot(c: &Core, path: &Path, w: u32, h: u32) {
     let n = c.com.ddraw.frames_presented;
     eprintln!("wrote {} ({w}x{h}), {n} frames presented", path.display());
-}
-
-/// The most frequent Windows API calls, printed when a timed run ends.
-fn print_top_calls(core: &Core) {
-    let mut c: Vec<_> = core.api_counts.iter().map(|(k, v)| (*v, k.clone())).collect();
-    c.sort();
-    c.reverse();
-    eprintln!("top calls: {:?}", &c[..c.len().min(12)]);
 }
 
 fn dump(c: &Core, shot: Option<&str>) {
@@ -629,11 +604,15 @@ fn video_tick(c: &mut Core) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature = "emu")]
     use rl_hybrid::{
-        core::AsCore,
-        machine::{self, testing::machine},
+        core::{AsCore, HEAP_BASE, rd_bytes, wr_bytes, wr32},
+        testing::{Idle, com_core},
     };
+
+    /// A machine without code, with the guest's image and heap.
+    fn machine() -> Idle {
+        Idle::new(com_core())
+    }
 
     #[test]
     fn coordinate_parsing_is_forgiving() {
@@ -643,56 +622,45 @@ mod tests {
         assert_eq!(xy("-5,7"), (-5, 7));
     }
 
-    #[cfg(feature = "emu")]
     #[test]
     fn script_actions_drive_the_guest_input_queue() {
-        let mut m = machine(&[0xeb, 0xfe], &[]);
+        let mut m = machine();
         assert!(apply_script_action(&mut m, &ScriptAction::Move(10, 20)));
-        assert_eq!(m.uc.get_data().cursor, (10, 20));
+        assert_eq!(m.core.cursor, (10, 20));
         assert!(apply_script_action(&mut m, &ScriptAction::Click(30, 40)));
-        let msgs: Vec<_> = m.uc.get_data().msgs.iter().map(|x| x.message).collect();
+        let msgs: Vec<_> = m.core.msgs.iter().map(|x| x.message).collect();
         assert_eq!(msgs, [0x200, 0x200, 0x201]);
-        assert!(m.uc.get_data().keys[1]);
+        assert!(m.core.keys[1]);
         assert!(apply_script_action(&mut m, &ScriptAction::MouseUp { right: false, x: 30, y: 40 }));
-        assert!(!m.uc.get_data().keys[1]);
+        assert!(!m.core.keys[1]);
         assert!(apply_script_action(&mut m, &ScriptAction::RightClick(1, 1)));
-        assert!(m.uc.get_data().keys[2]);
+        assert!(m.core.keys[2]);
         assert!(apply_script_action(&mut m, &ScriptAction::MouseUp { right: true, x: 1, y: 1 }));
-        assert!(!m.uc.get_data().keys[2]);
+        assert!(!m.core.keys[2]);
         assert!(apply_script_action(&mut m, &ScriptAction::DoubleClick(1, 1)));
-        assert_eq!(m.uc.get_data().msgs.back().unwrap().message, 0x203);
-        m.uc.get_data_mut().msgs.clear();
+        assert_eq!(m.core.msgs.back().unwrap().message, 0x203);
+        m.core.msgs.clear();
         assert!(apply_script_action(&mut m, &ScriptAction::Key(27)));
         assert!(apply_script_action(&mut m, &ScriptAction::KeyUp(27)));
-        let msgs: Vec<_> = m.uc.get_data().msgs.iter().map(|x| (x.message, x.wparam)).collect();
+        let msgs: Vec<_> = m.core.msgs.iter().map(|x| (x.message, x.wparam)).collect();
         assert_eq!(msgs, [(0x100, 27), (0x102, 27), (0x101, 27)]);
-        assert!(!m.uc.get_data().keys[27]);
+        assert!(!m.core.keys[27]);
         // Diagnostics and the debug console run against guest memory.
-        machine::wr_bytes(&mut m.uc, 0x40_3000, &[1, 2, 3, 4]);
+        wr_bytes(&mut m, 0x40_3000, &[1, 2, 3, 4]);
         assert!(run_custom_command(&mut m, "mem", "403000:4"));
-        machine::wr32(&mut m.uc, 0x4e19a0, 0x60_0000);
-        machine::wr_bytes(&mut m.uc, 0x60_0000 + 0x114 * 3 + 2, &[7]);
+        wr32(&mut m, 0x4e19a0, HEAP_BASE);
+        wr_bytes(&mut m, HEAP_BASE + 0x114 * 3 + 2, &[7]);
         assert!(run_custom_command(&mut m, "bld", ""));
         assert!(run_custom_command(&mut m, "dbg", "poke 403010 77 1"));
-        assert_eq!(machine::rd_bytes(&m.uc, 0x40_3010, 1), [77]);
+        assert_eq!(rd_bytes(&m, 0x40_3010, 1), [77]);
         assert!(apply_script_action(&mut m, &ScriptAction::Shot(PathBuf::new())));
         assert!(run_custom_command(&mut m, "frobnicate", ""));
         assert!(!apply_script_action(&mut m, &ScriptAction::Quit));
     }
 
-    #[cfg(feature = "emu")]
     #[test]
     fn hybrid_app_runs_headless_with_rl_platform() {
-        // Poll PeekMessageA in a loop (like the game's message pump) so each tick yields cleanly.
-        let slot = 0x40_2100u32.to_le_bytes();
-        let code = [
-            &[0x6a, 0x01, 0x6a, 0x00, 0x6a, 0x00, 0x6a, 0x00, 0x68, 0x00, 0x31, 0x40, 0x00, 0xff, 0x15][..],
-            &slot,
-            &[0xeb, 0xeb],
-        ]
-        .concat();
-        let mut m = machine(&code, &["PeekMessageA"]);
-        m.uc.get_data_mut().frame_interval = std::time::Duration::ZERO;
+        let m = machine();
         let mut app = HybridApp::new(Box::new(m), VecDeque::new());
         let cfg = rl_platform::HeadlessConfig {
             fps: 30.0,
@@ -703,22 +671,13 @@ mod tests {
         let res = rl_platform::run_headless(&mut app, cfg, None);
         assert_eq!(res.ticks, 2);
         assert_eq!(app.m.core().cursor, (12, 34));
-        assert_eq!(machine::rd_bytes(app.m.core(), 0x40_3000, 1), [9]);
+        assert_eq!(rd_bytes(app.m.core(), 0x40_3000, 1), [9]);
     }
 
-    #[cfg(feature = "emu")]
     #[test]
     fn headless_scripted_clicks_send_the_original_message_sequence() {
-        // Poll PeekMessageA with PM_NOREMOVE, so the posted messages stay queued for inspection.
-        let slot = 0x40_2100u32.to_le_bytes();
-        let code = [
-            &[0x6a, 0x00, 0x6a, 0x00, 0x6a, 0x00, 0x6a, 0x00, 0x68, 0x00, 0x31, 0x40, 0x00, 0xff, 0x15][..],
-            &slot,
-            &[0xeb, 0xeb],
-        ]
-        .concat();
-        let mut m = machine(&code, &["PeekMessageA"]);
-        m.uc.get_data_mut().frame_interval = std::time::Duration::ZERO;
+        // The stand-in takes no message out of the queue, so they all stay there for inspection.
+        let m = machine();
         let mut app = HybridApp::new(Box::new(m), VecDeque::new());
         // Two quick clicks on one spot, a move sharing a tick with a release, and an explicit double click.
         let cfg = rl_platform::HeadlessConfig {
@@ -748,7 +707,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "emu")]
     #[test]
     fn typed_text_reaches_the_guest_as_cp1252() {
         assert_eq!(cp1252('A'), Some(b'A'));
@@ -757,7 +715,7 @@ mod tests {
         assert_eq!(cp1252('\u{178}'), Some(0x9f));
         assert_eq!(cp1252('\u{81}'), None);
         assert_eq!(cp1252('\u{fffd}'), None);
-        let mut app = HybridApp::new(Box::new(machine(&[0xeb, 0xfe], &[])), VecDeque::new());
+        let mut app = HybridApp::new(Box::new(machine()), VecDeque::new());
         // U+0141 and U+4E2D have no CP1252 byte and are dropped rather than truncated.
         app.feed_input(&Input { text: "a\u{141}\u{2019}\u{4e2d}".into(), ..Default::default() });
         let msgs: Vec<_> = app.m.core().msgs.iter().map(|x| (x.message, x.wparam)).collect();
@@ -775,10 +733,9 @@ mod tests {
         assert!(userdir().ends_with("rising-lands"));
     }
 
-    #[cfg(feature = "emu")]
     #[test]
     fn screenshot_of_the_primary_surface_is_a_png() {
-        let mut m = machine(&[0xeb, 0xfe], &[]);
+        let mut m = machine();
         let dir = std::env::temp_dir().join(format!("rl-shot-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let png_path = dir.join("shot.png");
@@ -786,14 +743,13 @@ mod tests {
         dump(m.core(), Some(png_path.to_str().unwrap()));
         assert!(!png_path.exists(), "no surface yet");
         // A 2x1 primary surface with a palette.
-        let uc = &mut m.uc;
-        let mem = uc.get_data_mut().alloc(2);
-        machine::wr_bytes(uc, mem, &[0, 0]);
-        uc.get_data_mut().com.ddraw.objs.insert(
+        let mem = m.core.alloc(2);
+        wr_bytes(&mut m, mem, &[0, 0]);
+        m.core.com.ddraw.objs.insert(
             0x100,
             com::ddraw::Obj::Surface(com::ddraw::Surface { w: 2, h: 1, mem, palette: None, back: None, key: None }),
         );
-        uc.get_data_mut().com.ddraw.primary = Some(0x100);
+        m.core.com.ddraw.primary = Some(0x100);
         dump(m.core(), Some(png_path.to_str().unwrap()));
         let dec = png::Decoder::new(std::fs::File::open(&png_path).unwrap());
         let r = dec.read_info().unwrap();
@@ -801,15 +757,14 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[cfg(feature = "emu")]
     #[test]
     fn video_tick_advances_only_when_a_movie_plays() {
-        let mut m = machine(&[0xeb, 0xfe], &[]);
+        let mut m = machine();
         video_tick(m.core_mut());
         let avi = video::Avi::parse(b"RIFF\0\0\0\0AVI ").unwrap();
-        m.uc.get_data_mut().objects.movies.playing = Some(video::Player::new(avi));
+        m.core.objects.movies.playing = Some(video::Player::new(avi));
         video_tick(m.core_mut());
-        assert!(!m.uc.get_data().objects.movies.playing.as_ref().unwrap().dirty, "no frames to decode");
+        assert!(!m.core.objects.movies.playing.as_ref().unwrap().dirty, "no frames to decode");
     }
 
     #[test]

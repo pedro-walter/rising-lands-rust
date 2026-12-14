@@ -1,20 +1,19 @@
 //! The flat machine (P5-05): the game without a CPU. Guest memory is the core's ([`Core::ram`],
-//! laid out as the emulator lays it out), the native entry point (`crt::startup::entry`) runs on a
+//! laid out as [`Core::map_guest`] does), the native entry point (`crt::startup::entry`) runs on a
 //! coroutine, ports call ports ([`Backend::native`]), imports are host services. A call of
 //! anything that is not a port is fatal ([`FlatError`]): there is no guest code to run.
 //!
-//! The steps are those of the emulator ([`crate::machine::Machine::step`]): a step ends where the
-//! game polls the message queue (an empty poll ends the frame too), pauses around a window
-//! procedure, or exits (the last step). Between steps the coroutine is suspended and the host may
-//! use the machine: input, the lockstep replay, the debug console ([`Console`]).
+//! A step ends where the game polls the message queue (an empty poll ends the frame too), pauses
+//! around a window procedure, or exits (the last step). Between steps the coroutine is suspended
+//! and the host may use the machine: input, the lockstep replay, the debug console ([`Console`]).
 //!
 //! The guest's registers are kept only as far as anyone sees them: the entry point is entered with
-//! the emulator's reset values, and a stop leaves the stack pointer of the poll there (where the
+//! the CPU's reset values, and a stop leaves the stack pointer of the poll there (where the
 //! console's calls go below). The x87 state is a [`Fpu`] the ports read and write.
 //!
 //! # Aliasing
 //!
-//! As in [`crate::resume`]: the coroutine keeps no reference to the machine while suspended; each
+//! The coroutine keeps no reference to the machine while suspended; each
 //! resume hands it the address of the machine's state, and every use borrows it anew for a call
 //! that cannot suspend ([`Link::with`]).
 
@@ -22,20 +21,20 @@ use crate::core::{AsCore, Backend as HostBackend, CALL_TRAP, Console, Core, Driv
 use crate::natives::Natives;
 use corosensei::stack::DefaultStack;
 use corosensei::{Coroutine, CoroutineResult, Yielder};
-use rl_game::port::{AiNotice, AiTick, Backend, Ctx, F80, Fpu, GUARD_LEN, Poll, Port, Regs, Selection};
+use rl_game::port::{AiNotice, AiTick, Backend, Ctx, F80, Fpu, GUARD_LEN, Poll, Port, Regs};
 use rl_mem::STACK_TOP;
 use std::cell::Cell;
 use std::error::Error;
 use std::path::Path;
 
-/// Stack of the game's coroutine: as a Linux main thread's (as [`crate::resume`]'s).
+/// Stack of the game's coroutine: as a Linux main thread's.
 const STACK_SIZE: usize = 8 << 20;
 
-/// The registers the emulator starts with (Unicorn's reset, ESP set by `Machine::new`).
+/// The registers the game starts with (the CPU's reset values, ESP below the top of the stack).
 pub const RESET_REGS: Regs =
     Regs { eax: 0, ebx: 0, ecx: 0, edx: 0, esi: 0, edi: 0, ebp: 0, esp: STACK_TOP - 0x100, eflags: 2 };
 
-/// The x87 state the emulator starts with (Unicorn's reset: all zero, no register tagged empty).
+/// The x87 state the game starts with (all zero, no register tagged empty).
 pub fn reset_fpu() -> Fpu {
     Fpu { cw: 0, sw: 0, empty: 0, regs: [F80::default(); 8] }
 }
@@ -117,30 +116,14 @@ impl AsCore for FlatMachine {
 }
 
 impl FlatMachine {
-    /// A machine with the ported functions that `RL_NATIVE` selects (default: all).
+    /// A machine running the executable `exe`, with the ported functions whose guards match its
+    /// code.
     pub fn new(exe: &Path, install: &Path, disc: &Path, userdir: &Path) -> Result<FlatMachine, Box<dyn Error>> {
-        for v in ["RL_COVERAGE", "RL_STUBS", "RL_CAPTURE", "RL_TRACE", "RL_WATCH", "RL_ESP_TRACE"] {
-            if std::env::var_os(v).is_some_and(|v| !v.is_empty() && v != "0") {
-                return Err(format!("{v} needs the emulator (--backend emu)").into());
-            }
-        }
-        let sel = crate::natives::selection_from_env()?;
-        FlatMachine::with_natives(exe, install, disc, userdir, &sel)
-    }
-
-    /// A machine with the ported functions in `natives` (whose guards match the exe's code).
-    pub fn with_natives(
-        exe: &Path,
-        install: &Path,
-        disc: &Path,
-        userdir: &Path,
-        natives: &Selection,
-    ) -> Result<FlatMachine, Box<dyn Error>> {
         let bytes = std::fs::read(exe)?;
         let img = rl_mem::pe::load(&bytes)?;
         let mut core = Core::new(install, disc, userdir);
         core.map_guest(&img)?;
-        let (natives, _) = crate::natives::select(natives, crate::natives::log_from_env(), |a| {
+        let natives = crate::natives::select(crate::natives::log_from_env(), |a| {
             let mut code = [0u8; GUARD_LEN];
             core.read(a, &mut code).then_some(code)
         })?;
@@ -230,8 +213,7 @@ impl Driver for FlatMachine {
 }
 
 impl Console for FlatMachine {
-    /// As the emulator's console call (`debug::call_guest`): the arguments and [`CALL_TRAP`] go
-    /// below the stopped guest's ESP less 0x100, the port runs (a resumable one on a coroutine of its
+    /// The arguments and [`CALL_TRAP`] go below the stopped guest's ESP less 0x100, the port runs (a resumable one on a coroutine of its
     /// own, dropped if it yields), and the registers and x87 state are put back.
     fn console_call(
         &mut self,
@@ -245,16 +227,16 @@ impl Console for FlatMachine {
             return Err(format!("flat machine stopped: {f}"));
         }
         let Some(p) = self.st.natives.get(target) else {
-            return Err(format!("RL_NO_GUEST: guest code would run at {target:#x}"));
+            return Err(format!("no port at {target:#x}: there is no guest code to run"));
         };
         let (saved_regs, saved_fpu) = (self.st.regs, self.st.fpu);
         let mut esp = saved_regs.esp.wrapping_sub(0x100);
         for a in stack.iter().rev() {
             esp = esp.wrapping_sub(4);
-            mem_write(&mut self.st, esp, &a.to_le_bytes());
+            mem_write(&mut self.st.core, esp, &a.to_le_bytes());
         }
         esp = esp.wrapping_sub(4);
-        mem_write(&mut self.st, esp, &CALL_TRAP.to_le_bytes());
+        mem_write(&mut self.st.core, esp, &CALL_TRAP.to_le_bytes());
         let [eax, edx, ebx, ecx] = regs;
         let mut r = Regs { eax, edx, ebx, ecx, esp, ..saved_regs };
         r.esi = esi.unwrap_or(r.esi);
@@ -286,8 +268,7 @@ impl Console for FlatMachine {
     }
 }
 
-/// Reads guest memory with `rl_mem`'s per-byte policy (unmapped bytes read 0), as the emulator's
-/// backend does.
+/// Reads guest memory with `rl_mem`'s per-byte policy (unmapped bytes read 0).
 fn mem_read(st: &mut FlatState, addr: u32, out: &mut [u8]) {
     if let Some((code, seen)) = st.code_reads.as_mut()
         && code.iter().any(|&(lo, hi)| addr < hi && addr.wrapping_add(out.len() as u32) > lo)
@@ -304,14 +285,14 @@ fn mem_read(st: &mut FlatState, addr: u32, out: &mut [u8]) {
 }
 
 /// Writes guest memory with `rl_mem`'s per-byte policy (writes to unmapped bytes are dropped).
-fn mem_write(st: &mut FlatState, addr: u32, data: &[u8]) {
+pub(crate) fn mem_write(core: &mut Core, addr: u32, data: &[u8]) {
     // Fix C20: the host notes where a computer clan's tick writes.
-    if let Some(log) = st.core.netsync.ai_writes.as_mut() {
+    if let Some(log) = core.netsync.ai_writes.as_mut() {
         log.push((addr, data.len() as u32));
     }
-    if !st.core.write(addr, data) {
+    if !core.write(addr, data) {
         for (i, b) in data.iter().enumerate() {
-            st.core.write(addr.wrapping_add(i as u32), &[*b]);
+            core.write(addr.wrapping_add(i as u32), &[*b]);
         }
     }
 }
@@ -401,7 +382,7 @@ impl rl_mem::Mem for FlatBackend<'_, '_> {
     }
 
     fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
-        self.link.with(|st| mem_write(st, addr, data));
+        self.link.with(|st| mem_write(&mut st.core, addr, data));
     }
 }
 
@@ -513,7 +494,7 @@ impl Backend for FlatBackend<'_, '_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::core::rd32;
     use rl_game::port::{Mem, Resumable, guard, port};
@@ -522,6 +503,10 @@ mod tests {
     const MSG: u32 = 0x403200;
     const SUM: u32 = 0x403240;
     const SEEN: u32 = 0x403244;
+    // Program 4 (the lockstep tests'): the clock at the last empty poll, and the frames so far.
+    pub(crate) const PUMP_SUM: u32 = SUM;
+    pub(crate) const PUMP_TICK: u32 = 0x403248;
+    pub(crate) const PUMP_FRAMES: u32 = 0x40324c;
 
     // The ports, each over a body nobody runs.
     const MAIN: u32 = 0x401000;
@@ -541,7 +526,8 @@ mod tests {
     }
 
     thread_local! {
-        /// What [`main`] does: 0 pump, 1 call guest code, 2 return, 3 the x87 state.
+        /// What [`main`] does: 0 pump, 1 call guest code, 2 return, 3 the x87 state, 4 pump for ten
+        /// frames.
         static PROGRAM: Cell<u8> = const { Cell::new(0) };
         static LIVE: Cell<i32> = const { Cell::new(0) };
         static AFTER_FAILURE: Cell<u32> = const { Cell::new(0) };
@@ -585,6 +571,21 @@ mod tests {
                 AFTER_FAILURE.set(AFTER_FAILURE.get() + 1);
             }
             2 => {}
+            // Adds up every message's lParam into [`SUM`], then notes the clock and counts the
+            // frame at each empty poll; exits after ten.
+            4 => loop {
+                while ctx.peek_message(MSG, true) != 0 {
+                    let sum = ctx.rd32(SUM) + ctx.rd32(MSG + 12);
+                    ctx.wr32(SUM, sum);
+                }
+                let now = ctx.host().win32.time_get_time();
+                ctx.wr32(PUMP_TICK, now);
+                let frames = ctx.rd32(PUMP_FRAMES) + 1;
+                ctx.wr32(PUMP_FRAMES, frames);
+                if frames == 10 {
+                    ctx.exit_process(0)
+                }
+            },
             _ => {
                 let mut f = ctx.fpu();
                 ctx.wr32(SEEN, u32::from(f.cw) | u32::from(f.empty) << 16);
@@ -646,10 +647,10 @@ mod tests {
         d
     }
 
-    fn flat(program: u8) -> FlatMachine {
+    pub(crate) fn flat(program: u8) -> FlatMachine {
         PROGRAM.set(program);
         let d = dir();
-        let mut m = FlatMachine::with_natives(&d.join("TEST.EXE"), &d, &d, &d, &Selection::all()).unwrap();
+        let mut m = FlatMachine::new(&d.join("TEST.EXE"), &d, &d, &d).unwrap();
         m.st.core.win.windows.push(rl_host::win32::Window { proc_: WND_PROC });
         m.st.core.frame_interval = std::time::Duration::ZERO;
         m
@@ -659,7 +660,7 @@ mod tests {
     fn the_x87_state_is_kept_between_steps() {
         let mut m = flat(3);
         assert_eq!(m.step().unwrap(), None);
-        assert_eq!(rd32(m.core(), SEEN), 0, "Unicorn's reset state");
+        assert_eq!(rd32(m.core(), SEEN), 0, "the reset state");
         assert_eq!(m.step().unwrap(), Some(2 + 0x27f));
     }
 
@@ -701,7 +702,7 @@ mod tests {
         // The console's commands, through it.
         assert_eq!(m.console("call 401020 1 2 0 0 3 esi=4"), "EAX = 0xa");
         let e = m.console_call(GUEST, [0; 4], None, None, &[]).unwrap_err();
-        assert!(e.contains("guest code would run at 0x401f80"), "{e}");
+        assert!(e.contains("no port at 0x401f80"), "{e}");
         assert!(m.st.failure.is_none(), "the console's error is not fatal");
         // One that yields is cut short (and unwound), and the game goes on.
         let live = LIVE.get();
@@ -715,109 +716,9 @@ mod tests {
     }
 
     #[test]
-    fn tools_that_need_the_emulator_are_refused() {
-        // SAFETY: no other test of this crate reads `RL_STUBS`.
-        unsafe { std::env::set_var("RL_STUBS", "/nonexistent") };
-        let d = dir();
-        let e = FlatMachine::new(&d.join("TEST.EXE"), &d, &d, &d).err().unwrap().to_string();
-        // SAFETY: as above.
-        unsafe { std::env::remove_var("RL_STUBS") };
-        assert!(e.contains("RL_STUBS needs the emulator"), "{e}");
-    }
-
-    #[test]
     fn code_sections_are_the_executable_ones() {
         assert_eq!(code_sections(b"not an exe"), []);
         // The test exe marks no section executable.
         assert_eq!(code_sections(&exe()), []);
-    }
-
-    /// The comparisons with the emulator.
-    #[cfg(feature = "emu")]
-    mod emu {
-        use super::*;
-        use crate::core::wr32;
-        use crate::machine::Machine;
-
-        /// One step as the frontend sees it: what it returned, whether the frame ended, [`SUM`].
-        type Seen = (Option<u32>, bool, u32);
-
-        /// Steps to the exit, posting a mouse move of lParam `.1` before step `.0` and asking to quit
-        /// before step `quit`.
-        fn run(m: &mut dyn Driver, post: &[(usize, u32)], quit: usize) -> Vec<Seen> {
-            let mut seen = Vec::new();
-            for i in 0..100 {
-                for (_, lparam) in post.iter().filter(|p| p.0 == i) {
-                    crate::input::post(m.core_mut(), 0x200, 0, *lparam);
-                }
-                m.core_mut().quit |= i == quit;
-                m.core_mut().yielded_idle = false;
-                let code = m.step().unwrap();
-                seen.push((code, m.core().yielded_idle, rd32(m.core(), SUM)));
-                if code.is_some() {
-                    return seen;
-                }
-            }
-            panic!("did not exit");
-        }
-
-        fn emu(program: u8) -> Machine {
-            PROGRAM.set(program);
-            let d = dir();
-            let mut m = Machine::with_natives(&d.join("TEST.EXE"), &d, &d, &d, &Selection::all()).unwrap();
-            m.core_mut().win.windows.push(rl_host::win32::Window { proc_: WND_PROC });
-            m.core_mut().frame_interval = std::time::Duration::ZERO;
-            m
-        }
-
-        #[test]
-        fn it_starts_where_the_emulator_starts() {
-            let m = emu(0);
-            assert_eq!(crate::native::read_regs(&m.uc), RESET_REGS);
-            assert_eq!(crate::native::read_fpu(&m.uc), reset_fpu());
-        }
-
-        #[test]
-        fn memory_is_laid_out_as_the_emulator_lays_it_out() {
-            let (f, e) = (flat(0), emu(0));
-            let blocks = |c: &Core| c.ram.iter().map(|r| (r.base(), r.len())).collect::<Vec<_>>();
-            let emu_blocks = blocks(e.core());
-            assert_eq!(blocks(f.core()), emu_blocks[..emu_blocks.len() - 1], "all but the emulator's GDT");
-            for (base, len) in blocks(f.core()) {
-                let a = crate::machine::rd_bytes(f.core(), base, len as usize);
-                assert!(a == crate::machine::rd_bytes(e.core(), base, len as usize), "{base:#x}");
-            }
-            assert_eq!(rd32(f.core(), crate::pe::testing::slot(0)), crate::machine::STUB_BASE + 16);
-            assert_eq!(f.core().com.table.next_stub, e.core().com.table.next_stub);
-        }
-
-        /// The flat machine takes the steps the emulator takes, with the same host state at each.
-        #[test]
-        fn steps_are_those_of_the_emulator() {
-            let post = [(0, 7), (0, 5), (2, 100), (4, 1)];
-            let want = run(&mut emu(0), &post, 6);
-            assert!(want.len() > 8, "{want:?}");
-            assert_eq!(want.last().unwrap().0, Some(113));
-            let mut m = flat(0);
-            assert_eq!(run(&mut m, &post, 6), want);
-            assert_eq!(LIVE.get(), 1, "suspended in the exit");
-            drop(m);
-            assert_eq!(LIVE.get(), 0);
-        }
-
-        #[test]
-        fn the_emulator_and_the_flat_machine_answer_the_console_alike() {
-            let mut e = emu(0);
-            assert_eq!(e.step(0).unwrap(), None);
-            let mut f = flat(0);
-            assert_eq!(f.step().unwrap(), None);
-            for line in ["call 401020 1 2 0 0 3 esi=4", "poke 403100 77 1", "peek 403100 4"] {
-                assert_eq!(e.console(line), f.console(line), "{line}");
-            }
-            assert_eq!(rd32(e.core(), SEEN), rd32(f.core(), SEEN));
-            let esp = f.st.regs.esp - 0x100 - 8;
-            assert_eq!(rd32(e.core(), esp), rd32(f.core(), esp));
-            wr32(f.core_mut(), SUM, 0);
-        }
     }
 }

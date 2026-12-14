@@ -19,35 +19,32 @@ pub const OPEN_FILE: Global<u32> = Global::new(0x4e1d1c);
 /// Reads `n` bytes from the open file into `buf` through the guest wrapper ([`read_port`]), as
 /// the original's callers do. Returns 1 when all `n` bytes were read, else 0.
 pub fn read(ctx: &mut Ctx, buf: u32, n: u32) -> u32 {
-    from_rust(ctx, 0x458461, |ctx| read_in(ctx, [None; 2], buf, n))
+    from_rust(ctx, |ctx| read_in(ctx, [None; 2], buf, n))
 }
 
 /// Writes `n` bytes from `buf` to the open file through the guest wrapper ([`write_port`]).
 /// Returns 1 when all `n` bytes were written, else 0.
 pub fn write(ctx: &mut Ctx, buf: u32, n: u32) -> u32 {
-    from_rust(ctx, 0x458476, |ctx| write_in(ctx, [None; 2], buf, n))
+    from_rust(ctx, |ctx| write_in(ctx, [None; 2], buf, n))
 }
 
 /// `fseek` on the open file through the guest wrapper ([`seek_port`]), as the original's callers
 /// do: to `offset` from the start (`whence` 0), the current position (1) or the end (2).
 pub fn seek(ctx: &mut Ctx, offset: u32, whence: u8) {
-    from_rust(ctx, 0x45848b, |ctx| seek_in(ctx, [None; 2], offset, whence));
+    from_rust(ctx, |ctx| seek_in(ctx, [None; 2], offset, whence));
 }
 
 /// The size of the open file through the guest wrapper ([`size_port`]), leaving the position at
 /// its start.
 pub fn size(ctx: &mut Ctx) -> u32 {
-    from_rust(ctx, 0x4584bc, |ctx| size_in(ctx, [None; 3]))
+    from_rust(ctx, |ctx| size_in(ctx, [None; 3]))
 }
 
-/// Enters the wrapper port at `addr` (running `f`) as a direct call from Rust does: below its
+/// Runs `f`, the body of a wrapper port, as a direct call from Rust does: below its
 /// return address. A Rust caller holds no guest registers, so the wrapper's bodies are given
 /// `None` for the registers it saves and leave those stack slots as they are.
-fn from_rust<R>(ctx: &mut Ctx, addr: u32, f: impl FnOnce(&mut Ctx) -> R) -> R {
-    ctx.push_call(4, |ctx, base| {
-        let _trace = crate::port::esp_trace::enter(addr, base);
-        f(ctx)
-    })
+fn from_rust<R>(ctx: &mut Ctx, f: impl FnOnce(&mut Ctx) -> R) -> R {
+    ctx.push_call(4, |ctx, _| f(ctx))
 }
 
 /// Runs `f` as the guest wrappers call into the CRT: below the wrapper's saved registers (`saved`,

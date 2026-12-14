@@ -57,8 +57,8 @@ takes its own return address), `noreturn`, `no-known-caller`.
 
 `retired` with the note `unreachable (P2-02 ...)`: no call, jump or stored address reaches the function
 from the program entry, nor the AI script (`RISING.RUL`, whose functions are named, not stored as addresses:
-`tools/script_nodes.py`; P2-02 missed them, P4-AUDIT set 191 rows back to `todo`). Watcom links whole object files, so unused functions are common. The emulator
-still runs them if that is ever wrong; `RL_COVERAGE` (P2-06) shows it.
+`tools/script_nodes.py`; P2-02 missed them, P4-AUDIT set 191 rows back to `todo`). Watcom links whole object files, so unused functions are common. If that is ever wrong, a call of
+one stops the game, naming its address.
 
 ## coverage.csv
 Every `.text` byte that is in no function body, as `start,end,size,kind,detail`. Kinds: `padding`

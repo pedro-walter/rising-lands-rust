@@ -5,8 +5,8 @@ still the property of its rights holders (Microïds). Check that you may use a c
 neither ships nor hosts the game.
 
 The `rising-lands` binary plays the game with the ported Rust code: it reads your `RISING.EXE` for its data, and
-runs none of its code (see `PLAN.md`). No C toolchain is needed. The emulator that runs the original code is a
-development tool, off by default: `--features emu` (needs cmake and a C compiler), then `--backend emu`.
+runs none of its code (see `PLAN.md`). No C toolchain is needed. The emulator that ran the original code during
+the port is gone since P5-09; `ORACLE.md` says how to get it back.
 
 ## 1. Get the disc image
 
@@ -38,8 +38,7 @@ no audio tracks and is not the raw 2352-byte layout `rl-tool` reads.
 ## 2. Install the build requirements
 
 **Rust** through <https://rustup.rs>. The version is pinned in `rust-toolchain.toml` and rustup installs it
-on first use. The game binary also needs **CMake** and a C compiler (the Unicorn CPU emulator is built from
-source, until P5). Sound output (cpal) needs **ALSA** on Linux: `libasound2-dev`. On Windows (WASAPI) and
+on first use. Sound output (cpal) needs **ALSA** on Linux: `libasound2-dev`. On Windows (WASAPI) and
 macOS (CoreAudio) no extra library is needed. The window, input and graphics (winit, wgpu, softbuffer) need
 no system library to build.
 `rl-tool` needs none of these.
@@ -128,7 +127,7 @@ WASD scrolling, the key left of `1` the debug console (`docs/re/DEBUG.md`). F11 
 | `RL_SECS` | stop after this many seconds. Headless: `RL_SECS` x `RL_FPS` ticks (`RL_TICKS` wins). On its own: a windowed run timed by the wall clock |
 | `RL_SHOT` | PNG written when the run stops; implies headless |
 | `RL_WAV` | write the audio to this WAV file; implies headless |
-| `RL_AUDIO_HASH` | headless runs: write a line per tick to this file, `<hash> <peak>` of the mixer's output (peak 0: silence). Off unless set, and never part of `.hashes`; `rl-tool audio-hash` uses it to compare ports with the original |
+| `RL_AUDIO_HASH` | headless runs: write a line per tick to this file, `<hash> <peak>` of the mixer's output (peak 0: silence). Off unless set, and never part of `.hashes`; `rl-tool audio-hash` uses it to check that the mixer plays the same in two runs |
 | `RL_REALTIME` | pace a headless run at `RL_FPS` ticks per second |
 
 A script time is in seconds (`1.5`) or ticks (`45t`). Commands: `move x,y`, `click x,y`, `rclick x,y`,

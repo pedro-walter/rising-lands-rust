@@ -415,7 +415,7 @@ impl Mixer {
     }
 }
 
-/// The mixer shared between the emulator (which fills the voices) and the audio output callback.
+/// The mixer shared between the game (which fills the voices) and the audio output callback.
 pub type Shared = Arc<Mutex<Mixer>>;
 
 #[cfg(test)]

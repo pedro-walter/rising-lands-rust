@@ -1,9 +1,9 @@
 //! COM objects as the guest sees them: a pointer to a vtable whose slots point at `ret N` stubs.
-//! The emulator's hook routes a call by its stub's address ([`Table::method`]); ported code goes
-//! straight to the host service and needs only the object's address.
+//! Ported code goes straight to the host service and needs only the object's address; the stubs
+//! stay because the original's memory held them.
 //!
 //! Objects and vtables are guest heap blocks, so when each one is made is part of the exact
-//! behaviour: whoever creates an object, ported or emulated, does it through [`Table::new_object`].
+//! behaviour: whoever creates an object does it through [`Table::new_object`].
 
 use crate::heap::Heap;
 use rl_mem::Mem;

@@ -1,13 +1,13 @@
 # The oracle: what the original exe gave us, and how to get it back
 
-Everything the port is checked against was made by the original `RISING.EXE` running in the emulator. Once
-Unicorn is removed (P5-08/P5-09, `docs/P5_PLAN.md`) no new answer can be had, so this page says what exists
-and how to rebuild the rest. Written in P5-01, 2026-12-11.
+Everything the port is checked against was made by the original `RISING.EXE` running in the emulator, which
+P5-09 removed. No new answer of the original can be had without getting the emulator back, so this page says
+what exists and how to do that. Written in P5-01 (2026-12-11), updated in P5-09.
 
 ## What there is
 
-1. **Recordings in git**: `scenarios/*.rec` and `*.hashes` (48 scenarios): inputs and per-frame state, screen and
-   audio hashes of the original. `rl-tool replay all` compares the port to them. Valid as long as memory stays at
+1. **Recordings in git**: `scenarios/*.rec` and `*.hashes` (48 scenarios): inputs and per-frame state and screen
+   hashes of the original. `rl-tool replay all` compares the port to them. Valid as long as memory stays at
    the original's layout (until P6 moves a subsystem).
 2. **Fixtures** (local, never committed, derived from the exe): `local/fixtures`, one directory per function
    address, up to 64 recorded calls each (`rl-tool difftest`). 1151 directories (828 at the start of P5-01, 323 added
@@ -18,7 +18,8 @@ and how to rebuild the rest. Written in P5-01, 2026-12-11.
    directory). The first fixture set sits at the top level, every other set under `extra/<set>/` (the
    `local/fixtures-*` directories and `fixtures-p501`, P5-01's capture). About 0.8 GB packed (9.8 GB of fixtures compress well).
    **PIN: delete `local/oracle-archive` once we are sure things work; ask the owner first.**
-4. **Tags**: `emu-pre-p5` (the last state with the whole emulator and its tools; P5-01), `emu-final` (P5-09).
+4. **Tags**: `emu-pre-p5` (P5-01: the whole emulator and its tools, always built), `emu-final` (P5-09: the last
+   state with the emulator, behind `--features emu`).
 5. This page.
 
 ## Make and check the archive
@@ -34,10 +35,13 @@ source. `--verify` reads every archive back (archive sha256, sha256 of the decom
 
 ## Rebuild the oracle (any time later)
 
+Use a separate checkout, so that the current one stays as it is:
+
 ```
-git checkout emu-pre-p5            # or emu-final
+git worktree add ../rl-emu-final emu-final
+cd ../rl-emu-final
 export RL_INSTALL=<the INSTALHD folder> RL_DISC=<the extracted disc root>
-cargo build --release --workspace --features emu   # P5-08 put the emulator behind this feature
+cargo build --release --workspace --features emu   # needs cmake and a C compiler
 target/release/rl-tool capture --scenario all -n 16 --out local/fixtures-new ADDR...   # all addresses in ONE call
 target/release/rl-tool difftest --dir local/fixtures-new ADDR...
 target/release/rl-tool difftest --synthetic N --seed S all                              # crt rows with a generator
@@ -84,8 +88,9 @@ The 54 crt rows with no generator (addresses):
 * `rl-tool replay --native none --twice all`, the last time the original runs beside the recordings: 48 scenarios,
   2 runs each, all 96 identical to their `.hashes`; 5 min 27 s on 12 threads.
 
-## Not available once the emulator is gone
+## What the current tree cannot do
 
-New fixtures, synthetic calls, `--native none` replays, guest coverage and the stub census (see
-`docs/P5_PLAN.md`). Changes to a port are then checked by `rl-tool replay all` against the committed hashes and by the
-difftest of the archived fixtures.
+No new fixtures, synthetic calls, ports-off runs, guest coverage or stub census (`docs/P5_PLAN.md`). A change
+to a port is checked by `rl-tool validate all`: the difftest of the local fixtures and every replay, twice,
+against the committed hashes. `rl-tool record` writes a new scenario from what the ports do, and refuses to
+write over an existing `.rec` or `.hashes`. `rl-tool audio-hash` only checks that two runs sound the same.

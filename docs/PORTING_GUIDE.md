@@ -1,5 +1,9 @@
 # Porting guide (one P3 batch)
 
+Every `game` function is ported (P3, P4), and since P5-09 the original no longer runs here: there is no new
+fixture to capture and no ports-off run (`ORACLE.md`). This guide is for changing a port, or porting a
+function that was missed.
+
 Read this, `AGENTS.md` and your batch file. You do **not** need the full decompilation, the other RE
 docs or the other batches unless your batch notes say so. The reference batch done by hand with this
 guide is P2-07 (`crates/rl-game/src/economy/`, `diplomacy.rs`, `players.rs`): copy its patterns.
@@ -8,7 +12,8 @@ guide is P2-07 (`crates/rl-game/src/economy/`, `diplomacy.rs`, `players.rs`): co
 
 You need the player's `RISING.EXE` and extracted disc. Run `tools/setup-re.sh` (see `HOWTO.md`,
 section 10), which writes everything derived from the exe to `local/` (gitignored): the Ghidra project,
-`local/decomp.c`, `local/disasm.txt` and `local/decomp.json`; capture adds `local/fixtures/`. Paths come
+`local/decomp.c`, `local/disasm.txt` and `local/decomp.json`. The stored fixtures are in `local/fixtures/`
+(`ORACLE.md`). Paths come
 from `RL_INSTALL` (the `INSTALHD` folder) and `RL_DISC` (the extracted disc root). In a worktree under a
 hidden directory (`.claude/worktrees/...`) Ghidra refuses `local/`: set `RL_LOCAL` to a folder outside it
 (or to the main checkout's `local/`); `rl-tool slice` reads `RL_LOCAL` too. Keep `RL_INSTALL` set: the
@@ -91,10 +96,6 @@ pub fn take(ctx: &mut Ctx, kind: u8, amount: u16, clan: u16) { ... }
   `n` counts from the entry ESP even in a framed port, so locals of the frame need `n` = the
   frame. A callee whose `pop` is larger than its named stack arguments pushes nothing: its
   caller reserves the arguments and the return address (`with_stack(4 + pop, ..)`).
-  To check, run the scenarios with `RL_ESP_TRACE=1` once with `--native none` and once with
-  `all`: each run writes every ported call's entry ESP and its caller's to `esp_trace.txt` in its
-  user directory (`local/replay/<scenario>/user-run0/`); `tools/esp_trace_diff.py NONE... --
-  NATIVE...` lists the caller-to-callee distances that differ.
 * Never read host time, host RNG or the host filesystem directly. Use `ctx.host()`.
 * Jump tables / switch statements: one `match` per table. Keep case values in hex, as in the disassembly.
 * No assembly or decompiler output in comments. Write what the code does in your own words, and add
@@ -106,11 +107,10 @@ pub fn take(ctx: &mut Ctx, kind: u8, amount: u16, clan: u16) { ... }
   arguments) read and write the whole state with `ctx.fpu()` / `ctx.set_fpu()` (`rl_mem::x87::Fpu`).
   Do the arithmetic with `rl_mem::x87` (`F80::mul`, `sub`, `sqrt`, `compare`, `to_f64_mode`),
   rounded with `fpu.round()` from the guest's control word: the game runs at 53-bit precision, but
-  a constant loaded with `fld tbyte` or a sum of three terms is not an `f64` computation. Unicorn's
-  `fpatan` (and `fsin`, `fcos`, `f2xm1`...) go through the host's `f64` libm: use the same `f64`
-  function on the operands rounded to double. The difftest compares the control word, the status
-  word (TOP and C0-C3), the tags and every valid register; refresh old fixtures with a capture
-  (version 1 fixtures have no FPU state). Example: `crt/x87.rs`.
+  a constant loaded with `fld tbyte` or a sum of three terms is not an `f64` computation. The emulator the port was checked in
+  did `fpatan` (and `fsin`, `fcos`, `f2xm1`...) through an `f64` libm: do the same, on the operands rounded
+  to double. The difftest compares the control word, the status
+  word (TOP and C0-C3), the tags and every valid register (version 1 fixtures have no FPU state). Example: `crt/x87.rs`.
 
 ## 4. Name things
 
@@ -126,48 +126,29 @@ one-line `notes` in your own words (replace the v0 snippet). Name every global y
    (`economy/storage.rs`, `diplomacy.rs`).
 2. **Difftest** every function (needs the local exe and fixtures):
    ```
-   cargo build --release -p rising-lands -p rl-tool --features emu   # capture and the checks against the original
-   target/release/rl-tool capture --scenario all 0x46769d 0x4678f2   # once, if no fixtures exist (needs --features emu)
+   cargo build --release -p rl-tool
    target/release/rl-tool difftest 0x46769d 0x4678f2 ...
    ```
-   Capture runs the game headless with every port off (`RL_NATIVE=none`), caches each scenario's run in
-   `local/capture/` and writes up to 64 calls per function to `local/fixtures/<addr>/<n>.bin`. Name only
-   your batch's functions: a batch-sized capture costs about as much as a plain replay (all eight
-   scenarios, one per core by default). Capturing every function needs `--shards` (default `-j`
-   above 64 targets). The difftest compares every register except the port's `clobbers`, EIP, the x87
-   state and the memory written; stack bytes below the returned ESP are residue and are not compared. It must pass for
-   every captured call. A function with no fixture is never called in the standard scenarios: either add
-   a scenario (`scenarios/*.script`) that reaches it, or mark the row `ported` with note
-   `unverified: <why>`. Reviewers treat those as debt.
-3. **Lockstep**: `target/release/rl-tool replay all` (every port on) must match every scenario's recorded
-   state hashes. On a divergence `rl-tool replay --bisect NAME` names the port and the bytes.
-   While iterating, use the quick check: `target/release/rl-tool validate --ports 0x46769d,0x4678f2`
-   runs the difftest of those ports, then `replay --native all` of only the scenarios whose coverage
-   runs one of them (`local/replay/<scenario>/coverage.csv`; run `rl-tool coverage all` once, and
-   again after scenarios change), and stops at the first failure. Every replay stops at its first
-   divergent frame, so a broken port shows up in seconds.
-   The final check is still mandatory before the batch is done, and is one command:
-   `target/release/rl-tool validate all` runs the difftest of every port and `replay all` twice (the flat machine);
-   `validate --backend emu all` (build with `--features emu`) runs `replay all` on the emulator and
-   `replay --native none --twice all` instead, on one pool of threads (about 6 min on 16 threads) and prints
-   a pass/FAIL line per check. Build the whole workspace first
-   (`cargo build --release`, plus `--features emu` for the checks against the original): the replays run `target/release/rising-lands`, not only `rl-tool`.
-   Stack frames: `rl-tool validate --esp-trace --no-difftest SCENARIO...` with the scenarios that
-   reach your ports (the trace adds about 20% to a `--native none` run; every scenario works too),
-   then `tools/esp_trace_diff.py` on `user-none-run0/esp_trace.txt` and
-   `user-all/esp_trace.txt`. It must list nothing for a caller or callee in your batch; with
-   `--new-pairs` it also lists calls the original never makes (a helper called directly where the
-   original goes through a wrapper, a direct call for a tail `jmp`): none may involve your ports.
+   It compares every register except the port's `clobbers`, EIP, the x87 state and the memory written;
+   stack bytes below the returned ESP are residue and are not compared. It must pass for every stored
+   call. A function with no fixture is checked only by the replays that run it: if none does, mark the row
+   `ported` with note `unverified: <why>`. Reviewers treat those as debt.
+3. **Lockstep**: `target/release/rl-tool replay all` must match every scenario's recorded state and screen
+   hashes. While iterating, `target/release/rl-tool validate --ports 0x46769d,0x4678f2` runs the difftest of
+   those ports, then one replay of each scenario, and stops at the first failure. Every replay stops at its
+   first divergent frame, so a broken port shows up in seconds. To find where, dump the state of one frame
+   (`RL_STATE_DUMP`) before and after the change.
+   The final check is one command: `target/release/rl-tool validate all` runs the difftest of every port and
+   every replay twice, and prints a pass/FAIL line per check. Build the whole workspace first
+   (`cargo build --release`): the replays run `target/release/rising-lands`, not only `rl-tool`.
 4. **Yield check**: `python3 -I tools/yield_check.py inventory/functions.csv --check` must exit 0 (CI runs
    it). A ported function not marked `resumable` (`docs/HYBRID.md` §7) must not reach a yielding import (message pumps, GetAsyncKeyState, DirectPlay)
-   through guest code. Functions deferred to P4 (`docs/YIELD_PLAN.md`, group D) are not batch work.
+   through a plain call.
 
 ## 6. Finish
 
 * CSV rows → `ported` when the difftest passes. They become `verified` when a lockstep scenario that runs
-  them passes (by hand for now: `target/release/rl-tool coverage all` writes
-  `local/replay/coverage-functions.csv` with the scenarios that run each function; there is no
-  `--mark-verified` yet). A function no scenario runs stays `ported`.
+  them passes. A function no scenario runs stays `ported`.
 * Fill in the batch file's **Result** section in a few lines: names, globals, surprises, anything the next
   wave should know, unverified functions.
 * If you learned something about game rules, add it to the right `docs/re/*.md`. Keep it short and

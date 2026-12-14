@@ -394,8 +394,8 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
     };
     // The function as written becomes `__port_impl_<name>`. `<name>` itself is the direct
     // entry: it pushes the stack arguments and reserves the return address, as the original's
-    // `call` does; `__port_entry_<name>` (where the hook's wrapper enters too, with both already
-    // on the stack) reports the entry ESP to `RL_ESP_TRACE` and reserves the frame.
+    // `call` does; `__port_entry_<name>` (where the registry's wrapper enters too, with both already
+    // on the stack) reserves the frame.
     let impl_ident = format_ident!("__port_impl_{}", ident);
     let entry_ident = format_ident!("__port_entry_{}", ident);
     let mut imp = func.clone();
@@ -451,7 +451,6 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
         #[doc(hidden)]
         #(#lint_attrs)*
         #vis fn #entry_ident(ctx: #ctx_ty, #(#pnames: #ptys),*) #output {
-            let __esp_trace = ::rl_game::port::esp_trace::enter(#addr, ctx.sp());
             ctx.frame(#frame, |ctx| #impl_ident(ctx, #(#pnames),*))
         }
 

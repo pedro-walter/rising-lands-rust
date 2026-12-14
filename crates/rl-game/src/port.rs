@@ -3,12 +3,12 @@
 //! A ported function is a plain Rust fn with `#[port(0xADDR, abi = "...")]` (the attribute's
 //! grammar is in `rl-port-macros`). The attribute adds a [`Port`] to [`PORTS`]: the guest
 //! address, a wrapper that moves arguments and results between [`Regs`] and Rust values, and
-//! the stack bytes the original pops. `rl-hybrid` installs one code hook per enabled entry
-//! (`RL_NATIVE`, [`Selection`]); later the native main loop calls the Rust fns directly.
+//! the stack bytes the original pops. `rl-hybrid`'s machine calls a port where the original would
+//! call its address; ported code mostly calls the Rust fns directly.
 //!
 //! Everything a port touches goes through [`Ctx`]: guest memory, host services
 //! ([`Ctx::host`]), the rules profile ([`Ctx::rules`]) and calls to other functions
-//! ([`Ctx::call`]), so the same code runs on Unicorn and, after P5, on flat memory.
+//! ([`Ctx::call`]), so the same code runs on the machine's flat memory and in a difftest.
 
 pub use linkme;
 pub use rl_mem::Mem;
@@ -191,7 +191,7 @@ impl IntoReg64 for i64 {
     }
 }
 
-/// What a [`Ctx`] runs on: the Unicorn machine in `rl-hybrid`, later flat memory. Guest
+/// What a [`Ctx`] runs on: the flat machine of `rl-hybrid`, or a difftest's memory. Guest
 /// memory is the [`Mem`] supertrait, with its out-of-range policy (unmapped bytes read 0,
 /// writes there are dropped).
 pub trait Backend: Mem {
@@ -680,196 +680,6 @@ impl<'c, 'a> Resumable<'c, 'a> {
     }
 }
 
-/// Which ports are enabled: `RL_NATIVE` = `all` | `none` | a comma-separated list of addresses
-/// (`0x4704dc`) or names (`rng::rand_with_flags`, a suffix of [`Port::name`]), each optionally
-/// prefixed with `-` to exclude it (`all,-0x45442c`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Selection {
-    all: bool,
-    include: Vec<Item>,
-    exclude: Vec<Item>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Item {
-    Addr(u32),
-    Name(String),
-}
-
-impl Item {
-    fn parse(s: &str) -> Result<Item, String> {
-        if let Some(h) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-            return u32::from_str_radix(h, 16).map(Item::Addr).map_err(|_| format!("bad address `{s}`"));
-        }
-        if s.is_empty() || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':') {
-            return Err(format!("bad entry `{s}` (expected all, none, 0xADDR or a function name)"));
-        }
-        Ok(Item::Name(s.to_string()))
-    }
-
-    fn matches(&self, p: &Port) -> bool {
-        match self {
-            Item::Addr(a) => p.addr == *a,
-            Item::Name(n) => p.name == n || p.name.strip_suffix(n.as_str()).is_some_and(|r| r.ends_with("::")),
-        }
-    }
-}
-
-impl Selection {
-    pub fn all() -> Selection {
-        Selection { all: true, ..Default::default() }
-    }
-
-    pub fn none() -> Selection {
-        Selection::default()
-    }
-
-    /// Parses an `RL_NATIVE` value. An empty string means `all`.
-    pub fn parse(s: &str) -> Result<Selection, String> {
-        let mut sel = Selection::none();
-        let s = s.trim();
-        if s.is_empty() {
-            return Ok(Selection::all());
-        }
-        for t in s.split(',').map(str::trim).filter(|t| !t.is_empty()) {
-            match t {
-                "all" => sel.all = true,
-                "none" => sel.all = false,
-                _ => match t.strip_prefix('-') {
-                    Some(x) => sel.exclude.push(Item::parse(x.trim())?),
-                    None => sel.include.push(Item::parse(t)?),
-                },
-            }
-        }
-        Ok(sel)
-    }
-
-    pub fn enabled(&self, p: &Port) -> bool {
-        !self.exclude.iter().any(|i| i.matches(p)) && (self.all || self.include.iter().any(|i| i.matches(p)))
-    }
-
-    /// Entries that name no port in `ports` (typos in `RL_NATIVE`).
-    pub fn unmatched(&self, ports: &[Port]) -> Vec<String> {
-        self.include
-            .iter()
-            .chain(&self.exclude)
-            .filter(|i| !ports.iter().any(|p| i.matches(p)))
-            .map(|i| match i {
-                Item::Addr(a) => format!("{a:#x}"),
-                Item::Name(n) => n.clone(),
-            })
-            .collect()
-    }
-}
-
-/// The entry ESP of every call of a ported address, for checking that ports place their callees'
-/// frames where the original does (`RL_ESP_TRACE=1`, `docs/PORTING_GUIDE.md` §3). `#[port]` fns
-/// record their [`Ctx::sp`] on entry, however they are called; `rl-hybrid` records the guest's
-/// ESP at the ports that are not enabled, and [`esp_trace::block`] ends a guest call once the guest
-/// runs above its entry ESP (it returned). A run with every port off and one with them on then
-/// give the same set of `(address, ESP, caller, caller ESP)` lines.
-pub mod esp_trace {
-    use std::collections::HashMap;
-    use std::sync::Mutex;
-    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-
-    /// One call of a traced address, its caller and their entry ESPs.
-    type Call = (u32, u32, u32, u32);
-
-    static ON: AtomicBool = AtomicBool::new(false);
-    static SEEN: Mutex<Option<HashMap<Call, u64>>> = Mutex::new(None);
-    /// The traced calls under way, innermost last: `(address, entry ESP, a Rust fn)`. A Rust fn
-    /// leaves on return; a guest one once the guest runs above its entry ESP ([`block`]) or a
-    /// call enters at or above it.
-    static RUNNING: Mutex<Vec<(u32, u32, bool)>> = Mutex::new(Vec::new());
-    /// The entry ESP of the innermost call when it is a guest one, else `u32::MAX`: what
-    /// [`block`] tests without taking the lock.
-    static GUEST_TOP: AtomicU32 = AtomicU32::new(u32::MAX);
-
-    fn set_top(running: &[(u32, u32, bool)]) {
-        let top = match running.last() {
-            Some(&(_, e, false)) => e,
-            _ => u32::MAX,
-        };
-        GUEST_TOP.store(top, Ordering::Relaxed);
-    }
-
-    /// Called at every guest basic block with its ESP: the guest calls entered below `esp`
-    /// have returned. Without it a returned call would stand in as the caller of the next
-    /// traced call made deeper than its entry (stack arguments, an untraced callee's frame).
-    pub fn block(esp: u32) {
-        if esp <= GUEST_TOP.load(Ordering::Relaxed) {
-            return;
-        }
-        let mut running = RUNNING.lock().unwrap();
-        while running.last().is_some_and(|&(_, e, r)| !r && e < esp) {
-            running.pop();
-        }
-        set_top(&running);
-    }
-
-    pub fn enable() {
-        *SEEN.lock().unwrap() = Some(HashMap::new());
-        ON.store(true, Ordering::Relaxed);
-    }
-
-    pub fn enabled() -> bool {
-        ON.load(Ordering::Relaxed)
-    }
-
-    fn enter_as(addr: u32, esp: u32, rust: bool) {
-        let mut running = RUNNING.lock().unwrap();
-        while running.last().is_some_and(|&(_, e, r)| !r && e <= esp) {
-            running.pop();
-        }
-        // A port entered by a tail jump of a running one (same ESP) has that one's caller.
-        let (pa, pe, _) = running.iter().rev().find(|&&(_, e, _)| e > esp).copied().unwrap_or_default();
-        if let Some(m) = SEEN.lock().unwrap().as_mut() {
-            *m.entry((addr, esp, pa, pe)).or_default() += 1;
-        }
-        running.push((addr, esp, rust));
-        set_top(&running);
-    }
-
-    /// Records a guest call of `addr` entered with ESP `esp`.
-    pub fn record(addr: u32, esp: u32) {
-        enter_as(addr, esp, false);
-    }
-
-    /// Ends a port's entry on drop.
-    pub struct Entered(bool);
-
-    impl Drop for Entered {
-        fn drop(&mut self) {
-            if self.0 {
-                let mut running = RUNNING.lock().unwrap();
-                while let Some((_, _, rust)) = running.pop()
-                    && !rust
-                {}
-                set_top(&running);
-            }
-        }
-    }
-
-    /// What `#[port]` puts first in every port's body.
-    #[doc(hidden)]
-    pub fn enter(addr: u32, esp: u32) -> Entered {
-        if !enabled() {
-            return Entered(false);
-        }
-        enter_as(addr, esp, true);
-        Entered(true)
-    }
-
-    /// `address ESP caller caller-ESP calls` lines, sorted.
-    pub fn dump() -> String {
-        let mut v: Vec<(Call, u64)> =
-            SEEN.lock().unwrap().as_ref().map(|m| m.iter().map(|(k, n)| (*k, *n)).collect()).unwrap_or_default();
-        v.sort_unstable();
-        v.iter().map(|((a, e, pa, pe), n)| format!("{a:#x} {e:#x} {pa:#x} {pe:#x} {n}\n")).collect()
-    }
-}
-
 /// A [`Backend`] over [`rl_mem::Flat`] for unit tests of ports: every port is native, guest
 /// calls fail, the host services work on an empty temporary directory.
 pub mod testing {
@@ -1264,27 +1074,6 @@ mod tests {
     fn guard_is_fnv1a() {
         assert_eq!(guard(b""), 0x811c_9dc5);
         assert_eq!(guard(b"a"), 0xe40c_292c);
-    }
-
-    #[test]
-    fn selection_parses_rl_native() {
-        let p = find(SUM).unwrap();
-        let q = find(BYTE).unwrap();
-        let on = |s: &str| {
-            let sel = Selection::parse(s).unwrap();
-            (sel.enabled(p), sel.enabled(q))
-        };
-        assert_eq!(on("all"), (true, true));
-        assert_eq!(on(""), (true, true));
-        assert_eq!(on("none"), (false, false));
-        assert_eq!(on("0x1000"), (true, false));
-        assert_eq!(on("all,-0x1000"), (false, true));
-        assert_eq!(on("tests::byte, 0X1000"), (true, true));
-        assert_eq!(on("byte"), (false, true));
-        assert_eq!(on("yte"), (false, false), "a name matches whole path segments");
-        assert!(Selection::parse("0xzz").is_err());
-        assert!(Selection::parse("a b").is_err());
-        assert_eq!(Selection::parse("0x1000,-nothing,0x7").unwrap().unmatched(&PORTS), ["0x7", "nothing"]);
     }
 
     #[test]

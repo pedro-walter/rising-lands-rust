@@ -1,7 +1,7 @@
 //! Guest memory trait, backends and typed record views.
 //!
-//! * [`Mem`]: byte-addressed little-endian guest memory. Backends: [`Flat`] (here) and the Unicorn
-//!   one in `rl-hybrid` (`native::UcBackend`). `rl_game::port::Ctx` is a `Mem` too.
+//! * [`Mem`]: byte-addressed little-endian guest memory. Backends: [`Flat`] (here) and the machine's
+//!   host-allocated blocks in `rl-hybrid` (`core`). `rl_game::port::Ctx` is a `Mem` too.
 //! * Out-of-range policy, the same for every backend: reading memory that is not mapped gives
 //!   zeros and writing there is dropped, byte by byte. An access that straddles the end of a
 //!   mapped range keeps the mapped bytes. This is what `rl-emu`'s zero pages after the image make

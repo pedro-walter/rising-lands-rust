@@ -2,11 +2,7 @@
 //! Opened with the key left of `1` in the window, or from scripts with `dbg <command>`.
 
 use crate::core::{AsCore, Console, Core, rd_bytes, rd32, wr_bytes, wr32};
-#[cfg(feature = "emu")]
-use crate::{core::CALL_TRAP, machine::Uc, machine::reg, machine::set_reg};
 use rl_host::dplay::Message;
-#[cfg(feature = "emu")]
-use unicorn_engine::RegisterX86 as R;
 
 /// Per-player resource table: 8-byte entries indexed `player * 4 + kind`, current amount at +2 (u16).
 const RES_TABLE: u32 = 0x4e2ea8;
@@ -59,90 +55,6 @@ const BLD_TABLE: u32 = 0x49a0c8;
 const BLD_TIME: u32 = 0x495d90;
 const BLD_SLOTS: u32 = 1000;
 const BLD_SIZE: u32 = 0x114;
-
-#[cfg(feature = "emu")]
-/// Runs a guest function (Watcom register convention: EAX, EDX, EBX, ECX, then the stack) to its
-/// return and gives back EAX, leaving the interrupted guest state untouched. Only call this while
-/// the CPU is stopped, e.g. from the window's event loop or a script step.
-pub fn call_guest(uc: &mut Uc, target: u32, regs: [u32; 4], stack: &[u32]) -> Result<u32, String> {
-    call_guest_with(uc, target, regs, &[], stack)
-}
-
-#[cfg(feature = "emu")]
-/// `call_guest` that also sets other registers (ESI, EDI) for the call; they are restored after it.
-fn call_guest_with(uc: &mut Uc, target: u32, regs: [u32; 4], extra: &[(R, u32)], stack: &[u32]) -> Result<u32, String> {
-    crate::native::check_start(uc, target, CALL_TRAP)?;
-    let mut ctx = uc.context_alloc().map_err(|e| format!("{e:?}"))?;
-    uc.context_save(&mut ctx).map_err(|e| format!("{e:?}"))?;
-    let saved = {
-        let d = uc.get_data();
-        (d.skip_once, d.last_hooked)
-    };
-    let mut esp = reg(uc, R::ESP) - 0x100;
-    for a in stack.iter().rev() {
-        esp -= 4;
-        wr32(uc, esp, *a);
-    }
-    esp -= 4;
-    wr32(uc, esp, CALL_TRAP);
-    for (r, v) in [R::EAX, R::EDX, R::EBX, R::ECX].into_iter().zip(regs).chain(extra.iter().copied()) {
-        set_reg(uc, r, v);
-    }
-    set_reg(uc, R::ESP, esp);
-    let depth = uc.get_data().nested_depth;
-    let mut res = uc.emu_start(target as u64, CALL_TRAP as u64, 0, 0);
-    while res.is_ok() {
-        if let Some(p) = uc.get_data_mut().pending_port.take_if(|p| p.resumable) {
-            // One that yields cannot be waited for here: it is dropped, and the call cut short.
-            if !crate::resume::Task::new(p, None).resume(uc, 0) {
-                uc.get_data_mut().nested_depth = depth;
-                break;
-            }
-        } else if !crate::native::run_pending_port(uc)
-            && (uc.get_data().pending.is_some() || !crate::capture::take_restart(uc))
-        {
-            break;
-        }
-        // A port's entry hook, or capture adding or removing its memory hooks, stopped the CPU:
-        // carry on, or the call is cut short.
-        if let Err(e) = crate::native::check_start(uc, reg(uc, R::EIP), CALL_TRAP) {
-            let _ = uc.context_restore(&ctx);
-            return Err(e);
-        }
-        res = uc.emu_start(reg(uc, R::EIP) as u64, CALL_TRAP as u64, 0, 0);
-    }
-    let eax = reg(uc, R::EAX);
-    let eip = reg(uc, R::EIP);
-    let stopped_early = uc.get_data_mut().pending.take().is_some();
-    if res.is_ok() && !stopped_early && eip == CALL_TRAP {
-        // The trap is never executed, so its return hook does not fire: a recorded call ends here.
-        crate::capture::returned(uc, CALL_TRAP);
-    }
-    let _ = uc.context_restore(&ctx);
-    let d = uc.get_data_mut();
-    (d.skip_once, d.last_hooked) = saved;
-    match res {
-        Ok(()) if !stopped_early => Ok(eax),
-        Ok(()) => Err("a funcao do jogo pediu para ceder o controle".into()),
-        Err(e) => Err(format!("falha no jogo em {eip:#x}: {e:?}")),
-    }
-}
-
-#[cfg(feature = "emu")]
-impl Console for Uc<'_> {
-    fn console_call(
-        &mut self,
-        target: u32,
-        regs: [u32; 4],
-        esi: Option<u32>,
-        edi: Option<u32>,
-        stack: &[u32],
-    ) -> Result<u32, String> {
-        let extra: Vec<(R, u32)> =
-            [(R::ESI, esi), (R::EDI, edi)].into_iter().filter_map(|(r, v)| Some((r, v?))).collect();
-        call_guest_with(self, target, regs, &extra, stack)
-    }
-}
 
 /// Techs: research items per area (0..4), 30 per area. `TECH_DONE` holds, per player (16 bytes) and
 /// area, how many items are done; `TECH_TOTAL` is the per-player grand total.
@@ -589,16 +501,16 @@ mod port_tests {
     }
 }
 
-#[cfg(all(test, feature = "emu"))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::machine::testing::bare_uc;
+    use crate::testing::{Call, Idle, bare_core};
 
     /// Guest with player records at 0x590000 and the resource table zeroed.
-    fn game() -> Uc<'static> {
-        let mut uc = bare_uc();
-        wr32(&mut uc, PLAYERS, 0x59_0000);
-        uc
+    fn game() -> Idle {
+        let mut m = Idle::new(bare_core());
+        wr32(&mut m, PLAYERS, 0x59_0000);
+        m
     }
 
     #[test]
@@ -614,48 +526,29 @@ mod tests {
     }
 
     #[test]
-    fn call_guest_passes_registers_and_stack_and_restores_state() {
-        let mut uc = game();
-        // add eax, edx ; add eax, [esp+4] ; ret
-        wr_bytes(&mut uc, 0x40_1000, &[0x01, 0xd0, 0x03, 0x44, 0x24, 0x04, 0xc3]);
-        let esp = reg(&uc, R::ESP);
-        assert_eq!(call_guest(&mut uc, 0x40_1000, [1, 20, 0, 0], &[300]), Ok(321));
-        assert_eq!(reg(&uc, R::ESP), esp);
-    }
-
-    #[test]
-    fn call_guest_reports_the_faulting_address() {
-        let mut uc = game();
-        // mov eax, [0x12345678] ; ret
-        wr_bytes(&mut uc, 0x40_1000, &[0xa1, 0x78, 0x56, 0x34, 0x12, 0xc3]);
-        let e = call_guest(&mut uc, 0x40_1000, [0; 4], &[]).unwrap_err();
-        assert!(e.starts_with("falha no jogo em 0x401000"), "{e}");
-    }
-
-    #[test]
     fn res_sets_and_reads_stock() {
-        let mut uc = game();
-        assert_eq!(run(&mut uc, "res comida 50"), "comida = 50");
-        assert_eq!(rd_bytes(&uc, res_addr(1, 0), 2), 50u16.to_le_bytes());
-        assert_eq!(run(&mut uc, "res pedra 99999 1"), "QUANTIDADE INVALIDA");
-        run(&mut uc, "res pedra 20000 1");
-        assert_eq!(rd_bytes(&uc, res_addr(2, 1), 2), 9999u16.to_le_bytes(), "capped at 9999");
-        assert_eq!(run(&mut uc, "res all 7"), "TODOS = 7");
-        assert_eq!(run(&mut uc, "res"), "metal 7, comida 7, pedra 7, extra 7");
-        assert_eq!(run(&mut uc, "res ouro 1"), "RECURSO DESCONHECIDO: ouro");
+        let mut m = game();
+        assert_eq!(run(&mut m, "res comida 50"), "comida = 50");
+        assert_eq!(rd_bytes(&m, res_addr(1, 0), 2), 50u16.to_le_bytes());
+        assert_eq!(run(&mut m, "res pedra 99999 1"), "QUANTIDADE INVALIDA");
+        run(&mut m, "res pedra 20000 1");
+        assert_eq!(rd_bytes(&m, res_addr(2, 1), 2), 9999u16.to_le_bytes(), "capped at 9999");
+        assert_eq!(run(&mut m, "res all 7"), "TODOS = 7");
+        assert_eq!(run(&mut m, "res"), "metal 7, comida 7, pedra 7, extra 7");
+        assert_eq!(run(&mut m, "res ouro 1"), "RECURSO DESCONHECIDO: ouro");
     }
 
     #[test]
     fn peek_and_poke() {
-        let mut uc = game();
-        assert_eq!(run(&mut uc, "poke 401000 258 2"), "0x401000 = 258");
-        assert_eq!(run(&mut uc, "peek 0x401000 4"), "02 01 00 00");
-        run(&mut uc, "poke 401010 65537 4");
-        assert_eq!(rd32(&uc, 0x40_1010), 65537);
-        run(&mut uc, "poke 401020 300 1");
-        assert_eq!(rd_bytes(&uc, 0x40_1020, 2), [44, 0], "width 1 keeps only the low byte");
-        assert_eq!(run(&mut uc, "peek zz"), "ENDERECO INVALIDO");
-        assert_eq!(run(&mut uc, "poke 401000 abc"), "ARGUMENTO INVALIDO");
+        let mut m = game();
+        assert_eq!(run(&mut m, "poke 401000 258 2"), "0x401000 = 258");
+        assert_eq!(run(&mut m, "peek 0x401000 4"), "02 01 00 00");
+        run(&mut m, "poke 401010 65537 4");
+        assert_eq!(rd32(&m, 0x40_1010), 65537);
+        run(&mut m, "poke 401020 300 1");
+        assert_eq!(rd_bytes(&m, 0x40_1020, 2), [44, 0], "width 1 keeps only the low byte");
+        assert_eq!(run(&mut m, "peek zz"), "ENDERECO INVALIDO");
+        assert_eq!(run(&mut m, "poke 401000 abc"), "ARGUMENTO INVALIDO");
     }
 
     #[test]
@@ -692,10 +585,10 @@ mod tests {
                 panic!("close")
             }
         }
-        let mut uc = game();
-        uc.get_data_mut().com.dplay = Objects::new(Quiet);
+        let mut m = game();
+        m.core.com.dplay = Objects::new(Quiet);
         for line in ["dp join 5 bob x", "dp left 5", "dp lost", "dp host", "dp cmd 5 1c 2 ffff", "dp msg 5 1 0a ff"] {
-            assert!(run(&mut uc, line).starts_with("MENSAGEM NA FILA ("), "{line}");
+            assert!(run(&mut m, line).starts_with("MENSAGEM NA FILA ("), "{line}");
         }
         for line in [
             "dp",
@@ -707,9 +600,9 @@ mod tests {
             "dp msg 5 1",
             "dp msg 5 1 100",
         ] {
-            assert!(run(&mut uc, line).starts_with("USO: dp"), "{line}");
+            assert!(run(&mut m, line).starts_with("USO: dp"), "{line}");
         }
-        let queue: Vec<Message> = uc.get_data().com.dplay.queue.iter().cloned().collect();
+        let queue: Vec<Message> = m.core.com.dplay.queue.iter().cloned().collect();
         let record = [0x1c, 0, 2, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
         assert_eq!(
             queue,
@@ -726,248 +619,208 @@ mod tests {
 
     #[test]
     fn str_writes_text_and_nul() {
-        let mut uc = game();
-        wr_bytes(&mut uc, 0x40_1030, &[0xff; 8]);
-        assert_eq!(run(&mut uc, "str 401030 a  b"), "0x401030 = 4 BYTES");
-        assert_eq!(rd_bytes(&uc, 0x40_1030, 5), *b"a b\0\xff");
-        assert_eq!(run(&mut uc, "str zz x"), "ENDERECO INVALIDO");
+        let mut m = game();
+        wr_bytes(&mut m, 0x40_1030, &[0xff; 8]);
+        assert_eq!(run(&mut m, "str 401030 a  b"), "0x401030 = 4 BYTES");
+        assert_eq!(rd_bytes(&m, 0x40_1030, 5), *b"a b\0\xff");
+        assert_eq!(run(&mut m, "str zz x"), "ENDERECO INVALIDO");
     }
 
     #[test]
     fn attitude_and_alliance_bits() {
-        let mut uc = game();
-        assert_eq!(run(&mut uc, "att 1 2 -30"), "atitude[1][2] = -30");
-        assert_eq!(run(&mut uc, "att 1 2"), "atitude[1][2] = -30");
-        assert_eq!(rd_bytes(&uc, 0x59_0000 + 0x14 + 0xc + 4, 2), (-30i16).to_le_bytes());
-        assert_eq!(run(&mut uc, "ally 0 2 1"), "0 aliado de 2: 1");
-        assert_eq!(run(&mut uc, "ally 0 3 1"), "0 aliado de 3: 1");
-        assert_eq!(rd_bytes(&uc, 0x59_0006, 1), [0b1100]);
-        assert_eq!(run(&mut uc, "ally 0 2 0"), "0 aliado de 2: 0");
-        assert_eq!(run(&mut uc, "ally 0 3"), "0 aliado de 3: 1");
-        assert_eq!(run(&mut uc, "att 4 0"), "CLA 0-3");
-        assert_eq!(run(&mut uc, "ally 0 9"), "CLA 0-3");
-        assert_eq!(run(&mut uc, "att x y"), "USO: att <a> <b> [valor]");
-        assert_eq!(run(&mut uc, "clas"), "OK");
+        let mut m = game();
+        assert_eq!(run(&mut m, "att 1 2 -30"), "atitude[1][2] = -30");
+        assert_eq!(run(&mut m, "att 1 2"), "atitude[1][2] = -30");
+        assert_eq!(rd_bytes(&m, 0x59_0000 + 0x14 + 0xc + 4, 2), (-30i16).to_le_bytes());
+        assert_eq!(run(&mut m, "ally 0 2 1"), "0 aliado de 2: 1");
+        assert_eq!(run(&mut m, "ally 0 3 1"), "0 aliado de 3: 1");
+        assert_eq!(rd_bytes(&m, 0x59_0006, 1), [0b1100]);
+        assert_eq!(run(&mut m, "ally 0 2 0"), "0 aliado de 2: 0");
+        assert_eq!(run(&mut m, "ally 0 3"), "0 aliado de 3: 1");
+        assert_eq!(run(&mut m, "att 4 0"), "CLA 0-3");
+        assert_eq!(run(&mut m, "ally 0 9"), "CLA 0-3");
+        assert_eq!(run(&mut m, "att x y"), "USO: att <a> <b> [valor]");
+        assert_eq!(run(&mut m, "clas"), "OK");
     }
 
     #[test]
     fn instant_toggle_and_tick_finishes_buildings() {
-        let mut uc = game();
-        assert_eq!(run(&mut uc, "instant"), "CONSTRUCAO INSTANTANEA LIGADA");
-        assert!(uc.get_data().instant_build);
+        let mut m = game();
+        assert_eq!(run(&mut m, "instant"), "CONSTRUCAO INSTANTANEA LIGADA");
+        assert!(m.core.instant_build);
         // Slot 3 under construction (state 2, type 1, progress 0, build time 10).
         let slot = BLD_TABLE + 3 * BLD_SIZE;
-        wr_bytes(&mut uc, slot + 5, &[2]);
-        wr_bytes(&mut uc, slot + 8, &[1]);
-        wr_bytes(&mut uc, BLD_TIME + 0x34, &10u16.to_le_bytes());
+        wr_bytes(&mut m, slot + 5, &[2]);
+        wr_bytes(&mut m, slot + 8, &[1]);
+        wr_bytes(&mut m, BLD_TIME + 0x34, &10u16.to_le_bytes());
         // A finished building must be left alone.
-        wr_bytes(&mut uc, BLD_TABLE + 5, &[5]);
-        tick(uc.core_mut());
-        assert_eq!(rd_bytes(&uc, slot + 0xa, 2), 14u16.to_le_bytes());
-        assert_eq!(rd_bytes(&uc, BLD_TABLE + 0xa, 2), [0, 0]);
-        assert_eq!(run(&mut uc, "instant off"), "CONSTRUCAO INSTANTANEA DESLIGADA");
-        wr_bytes(&mut uc, slot + 0xa, &[0, 0]);
-        tick(uc.core_mut());
-        assert_eq!(rd_bytes(&uc, slot + 0xa, 2), [0, 0]);
+        wr_bytes(&mut m, BLD_TABLE + 5, &[5]);
+        tick(m.core_mut());
+        assert_eq!(rd_bytes(&m, slot + 0xa, 2), 14u16.to_le_bytes());
+        assert_eq!(rd_bytes(&m, BLD_TABLE + 0xa, 2), [0, 0]);
+        assert_eq!(run(&mut m, "instant off"), "CONSTRUCAO INSTANTANEA DESLIGADA");
+        wr_bytes(&mut m, slot + 0xa, &[0, 0]);
+        tick(m.core_mut());
+        assert_eq!(rd_bytes(&m, slot + 0xa, 2), [0, 0]);
     }
 
     #[test]
     fn snapshot_and_diff_count_changed_words() {
-        let mut uc = game();
-        run(&mut uc, "snap");
-        wr_bytes(&mut uc, 0x40_2000, &5u16.to_le_bytes());
-        wr_bytes(&mut uc, 0x40_2100, &[1, 0, 2, 0]);
-        assert_eq!(run(&mut uc, "diff up"), "UP: 3 PALAVRAS");
-        assert_eq!(run(&mut uc, "diff up"), "UP: 0 PALAVRAS", "snapshot is renewed");
-        run(&mut uc, "snap");
-        wr_bytes(&mut uc, 0x40_2000, &9u16.to_le_bytes());
-        assert_eq!(run(&mut uc, "diff"), "DIFF: 1 PALAVRAS");
+        let mut m = game();
+        run(&mut m, "snap");
+        wr_bytes(&mut m, 0x40_2000, &5u16.to_le_bytes());
+        wr_bytes(&mut m, 0x40_2100, &[1, 0, 2, 0]);
+        assert_eq!(run(&mut m, "diff up"), "UP: 3 PALAVRAS");
+        assert_eq!(run(&mut m, "diff up"), "UP: 0 PALAVRAS", "snapshot is renewed");
+        run(&mut m, "snap");
+        wr_bytes(&mut m, 0x40_2000, &9u16.to_le_bytes());
+        assert_eq!(run(&mut m, "diff"), "DIFF: 1 PALAVRAS");
     }
 
     #[test]
     fn tab_lists_non_empty_records() {
-        let mut uc = game();
-        wr_bytes(&mut uc, 0x40_3008, &[7]);
-        assert_eq!(run(&mut uc, "tab 403000 8 4"), "1 REGISTROS EM 0x403000");
-        wr32(&mut uc, 0x40_3100, 0x40_3000);
-        assert_eq!(run(&mut uc, "tab 403100 8 4 deref"), "1 REGISTROS EM 0x403000");
-        assert_eq!(run(&mut uc, "tab zz 8 4"), "USO: tab <addr> <tamanho> <n> [deref]");
+        let mut m = game();
+        wr_bytes(&mut m, 0x40_3008, &[7]);
+        assert_eq!(run(&mut m, "tab 403000 8 4"), "1 REGISTROS EM 0x403000");
+        wr32(&mut m, 0x40_3100, 0x40_3000);
+        assert_eq!(run(&mut m, "tab 403100 8 4 deref"), "1 REGISTROS EM 0x403000");
+        assert_eq!(run(&mut m, "tab zz 8 4"), "USO: tab <addr> <tamanho> <n> [deref]");
     }
 
     #[test]
     fn owner_moves_walls_between_clans() {
-        let mut uc = game();
+        let mut m = game();
         for (i, (own, ty)) in [(3u8, 9u8), (3, 9), (3, 6), (1, 9)].into_iter().enumerate() {
-            wr_bytes(&mut uc, BLD_TABLE + i as u32 * BLD_SIZE + 4, &[own, 5]);
-            wr_bytes(&mut uc, BLD_TABLE + i as u32 * BLD_SIZE + 8, &[ty]);
+            wr_bytes(&mut m, BLD_TABLE + i as u32 * BLD_SIZE + 4, &[own, 5]);
+            wr_bytes(&mut m, BLD_TABLE + i as u32 * BLD_SIZE + 8, &[ty]);
         }
-        assert_eq!(run(&mut uc, "owner 3 2 9"), "2 construcoes: dono 3 -> 2");
-        assert_eq!(rd_bytes(&uc, BLD_TABLE + 2 * BLD_SIZE + 4, 1), [3], "other types untouched");
-        assert_eq!(rd_bytes(&uc, BLD_TABLE + 4, 1), [2]);
-        assert_eq!(run(&mut uc, "owner x 2"), "USO: owner <de> <para> [tipo]");
+        assert_eq!(run(&mut m, "owner 3 2 9"), "2 construcoes: dono 3 -> 2");
+        assert_eq!(rd_bytes(&m, BLD_TABLE + 2 * BLD_SIZE + 4, 1), [3], "other types untouched");
+        assert_eq!(rd_bytes(&m, BLD_TABLE + 4, 1), [2]);
+        assert_eq!(run(&mut m, "owner x 2"), "USO: owner <de> <para> [tipo]");
     }
 
     #[test]
     fn ents_reports_used_slots_and_first_free() {
-        let mut uc = game();
-        wr_bytes(&mut uc, BLD_TABLE + 5, &[5]);
-        assert_eq!(run(&mut uc, "ents"), "1 ENTIDADES, PRIMEIRO LIVRE: Some(1)");
+        let mut m = game();
+        wr_bytes(&mut m, BLD_TABLE + 5, &[5]);
+        assert_eq!(run(&mut m, "ents"), "1 ENTIDADES, PRIMEIRO LIVRE: Some(1)");
     }
 
     #[test]
     fn usage_errors_and_unknown_commands() {
-        let mut uc = game();
-        assert_eq!(run(&mut uc, ""), "");
-        assert!(run(&mut uc, "nada").starts_with("COMANDOS: res "));
-        assert_eq!(run(&mut uc, "spawn 99"), "USO: spawn <tipo 0-25> [x y] [jogador]");
-        assert_eq!(run(&mut uc, "grudge a b c"), "USO: grudge <vitima> <ofensor> <evento>");
-        assert_eq!(run(&mut uc, "aiexec x"), "USO: aiexec <jogador> [n]");
-        assert_eq!(run(&mut uc, "diplo a b"), "USO: diplo <proponente> <ia>");
-        assert!(run(&mut uc, "tech nope 3").starts_with("AREA: "));
-        assert_eq!(run(&mut uc, "tech agricultura x"), "QUANTIDADE INVALIDA");
-        assert_eq!(run(&mut uc, "tech"), "agricultura 0, militar 0, civil 0, religiao 0");
+        let mut m = game();
+        assert_eq!(run(&mut m, ""), "");
+        assert!(run(&mut m, "nada").starts_with("COMANDOS: res "));
+        assert_eq!(run(&mut m, "spawn 99"), "USO: spawn <tipo 0-25> [x y] [jogador]");
+        assert_eq!(run(&mut m, "grudge a b c"), "USO: grudge <vitima> <ofensor> <evento>");
+        assert_eq!(run(&mut m, "aiexec x"), "USO: aiexec <jogador> [n]");
+        assert_eq!(run(&mut m, "diplo a b"), "USO: diplo <proponente> <ia>");
+        assert!(run(&mut m, "tech nope 3").starts_with("AREA: "));
+        assert_eq!(run(&mut m, "tech agricultura x"), "QUANTIDADE INVALIDA");
+        assert_eq!(run(&mut m, "tech"), "agricultura 0, militar 0, civil 0, religiao 0");
     }
 
-    /// Replaces the game functions the console calls with `mov eax, N ; ret`, to check the wiring and arguments.
-    fn stub_game_functions(uc: &mut Uc) {
-        for addr in
-            [0x470f98u32, 0x4456c9, 0x475118, 0x47fc1b, 0x47d314, 0x457b87, 0x457122, 0x4530fd, 0x44fe42, 0x445fbc]
-        {
-            // Records the register arguments it was called with at 0x403000 + (addr & 0xff) * 16.
-            let log = 0x40_3000 + (addr & 0xff) * 16;
-            let mut code = vec![0xa3];
-            code.extend_from_slice(&log.to_le_bytes()); // mov [log], eax
-            code.extend_from_slice(&[0x89, 0x15]);
-            code.extend_from_slice(&(log + 4).to_le_bytes()); // mov [log+4], edx
-            code.extend_from_slice(&[0x89, 0x1d]);
-            code.extend_from_slice(&(log + 8).to_le_bytes()); // mov [log+8], ebx
-            code.extend_from_slice(&[0x89, 0x0d]);
-            code.extend_from_slice(&(log + 12).to_le_bytes()); // mov [log+12], ecx
-            code.extend_from_slice(&[0xb8, 1, 0, 0, 0, 0xc3]); // mov eax, 1 ; ret
-            wr_bytes(uc, addr, &code);
-        }
-    }
-
-    fn args_of(uc: &Uc, addr: u32) -> [u32; 4] {
-        let log = 0x40_3000 + (addr & 0xff) * 16;
-        [rd32(uc, log), rd32(uc, log + 4), rd32(uc, log + 8), rd32(uc, log + 12)]
+    /// The registers of the last console call of `target`.
+    fn args_of(m: &Idle, target: u32) -> [u32; 4] {
+        m.calls.iter().rev().find(|c| c.target == target).unwrap_or_else(|| panic!("no call of {target:#x}")).regs
     }
 
     #[test]
     fn grudge_diplo_and_aiexec_call_the_game_with_the_right_arguments() {
-        let mut uc = game();
-        stub_game_functions(&mut uc);
-        assert_eq!(run(&mut uc, "grudge 1 2 9"), "EVENTO APLICADO");
-        assert_eq!(args_of(&uc, 0x475118), [1, 2, 9, 0]);
-        assert_eq!(run(&mut uc, "diplo 0 2"), "PROPOSTA ENVIADA");
-        assert_eq!(&args_of(&uc, 0x47fc1b)[..2], [0, 2]);
-        assert_eq!(run(&mut uc, "steal 16 0 3"), "ORDEM DE ROUBO DADA");
-        assert_eq!(args_of(&uc, 0x4456c9), [16, 3, 0, 3], "unit, (unused), building, kind");
-        assert_eq!(run(&mut uc, "aiexec 2 3"), "EXECUTOR RODOU 3x");
-        assert_eq!(args_of(&uc, 0x47d314)[0], 0x5148b0 + 2 * 16);
-        run(&mut uc, "aiexec 9");
-        assert_eq!(args_of(&uc, 0x47d314)[0], 0x5148b0 + 4 * 16, "the clan index is capped at 4");
+        let mut m = game();
+        assert_eq!(run(&mut m, "grudge 1 2 9"), "EVENTO APLICADO");
+        assert_eq!(args_of(&m, 0x475118), [1, 2, 9, 0]);
+        assert_eq!(run(&mut m, "diplo 0 2"), "PROPOSTA ENVIADA");
+        assert_eq!(&args_of(&m, 0x47fc1b)[..2], [0, 2]);
+        assert_eq!(run(&mut m, "steal 16 0 3"), "ORDEM DE ROUBO DADA");
+        assert_eq!(args_of(&m, 0x4456c9), [16, 3, 0, 3], "unit, (unused), building, kind");
+        assert_eq!(run(&mut m, "aiexec 2 3"), "EXECUTOR RODOU 3x");
+        assert_eq!(args_of(&m, 0x47d314)[0], 0x5148b0 + 2 * 16);
+        run(&mut m, "aiexec 9");
+        assert_eq!(args_of(&m, 0x47d314)[0], 0x5148b0 + 4 * 16, "the clan index is capped at 4");
     }
 
     #[test]
-    fn call_runs_a_guest_function_with_registers() {
-        let mut uc = game();
-        // mov eax, edx; ret
-        wr_bytes(&mut uc, 0x47fa88, &[0x89, 0xd0, 0xc3]);
-        assert_eq!(run(&mut uc, "call 47fa88 1 7"), "EAX = 0x7");
-        assert_eq!(run(&mut uc, "call zz"), "USO: call <endereco> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v]");
-        assert_eq!(
-            run(&mut uc, "call 47fa88 1 x=2"),
-            "USO: call <endereco> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v]"
-        );
-    }
-
-    #[test]
-    fn call_passes_stack_values_and_esi_edi_and_restores_them() {
-        let mut uc = game();
-        // mov eax, [esp+4]; add eax, edi; add eax, esi; ret
-        wr_bytes(&mut uc, 0x47fa88, &[0x8b, 0x44, 0x24, 0x04, 0x01, 0xf8, 0x01, 0xf0, 0xc3]);
-        let (esi, edi) = (reg(&uc, R::ESI), reg(&uc, R::EDI));
-        assert_eq!(run(&mut uc, "call 47fa88 0 0 0 0 100 edi=20 esi=3"), "EAX = 0x123");
-        assert_eq!((reg(&uc, R::ESI), reg(&uc, R::EDI)), (esi, edi));
+    fn call_parses_registers_stack_and_esi_edi() {
+        let mut m = game();
+        assert_eq!(run(&mut m, "call 47fa88 0 7 0 0 100 edi=20 esi=3"), "EAX = 0x1");
+        let call = Call { target: 0x47fa88, regs: [0, 7, 0, 0], esi: Some(3), edi: Some(0x20), stack: vec![0x100] };
+        assert_eq!(m.calls, [call]);
+        let usage = "USO: call <endereco> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v]";
+        assert_eq!(run(&mut m, "call zz"), usage);
+        assert_eq!(run(&mut m, "call 47fa88 1 x=2"), usage);
+        assert_eq!(m.calls.len(), 1);
     }
 
     #[test]
     fn game_faults_are_reported_not_fatal() {
-        let mut uc = game();
-        // Nothing but zero bytes at the target: `add [eax], al` through eax=a faults or runs on; either way a text answer comes back.
-        wr_bytes(&mut uc, 0x475118, &[0xa1, 0x78, 0x56, 0x34, 0x12, 0xc3]);
-        assert!(run(&mut uc, "grudge 0 1 2").starts_with("falha no jogo em"));
-        wr_bytes(&mut uc, 0x47fc1b, &[0xa1, 0x78, 0x56, 0x34, 0x12, 0xc3]);
-        assert!(run(&mut uc, "diplo 0 1").starts_with("falha no jogo"));
-        wr_bytes(&mut uc, 0x47d314, &[0xa1, 0x78, 0x56, 0x34, 0x12, 0xc3]);
-        assert!(run(&mut uc, "aiexec 1").starts_with("falha no jogo"));
-        wr_bytes(&mut uc, 0x470f98, &[0xa1, 0x78, 0x56, 0x34, 0x12, 0xc3]);
-        assert!(run(&mut uc, "tech militar 3").starts_with("falha no jogo"));
+        let mut m = game();
+        for (target, line) in
+            [(0x475118, "grudge 0 1 2"), (0x47fc1b, "diplo 0 1"), (0x47d314, "aiexec 1"), (0x470f98, "tech militar 3")]
+        {
+            m.fail_at = Some(target);
+            assert!(run(&mut m, line).starts_with("falha no jogo"), "{line}");
+        }
     }
 
     #[test]
     fn tech_researches_missing_items_and_updates_the_totals() {
-        let mut uc = game();
-        stub_game_functions(&mut uc);
-        wr_bytes(&mut uc, TECH_DONE + 16 + 1, &[2]); // player 1, area "militar": 2 done
-        wr_bytes(&mut uc, TECH_TOTAL + 1, &[10]);
-        assert_eq!(run(&mut uc, "tech militar 5 1"), "militar: 5 DESCOBERTAS");
-        assert_eq!(rd_bytes(&uc, TECH_DONE + 16 + 1, 1), [5]);
-        assert_eq!(rd_bytes(&uc, TECH_TOTAL + 1, 1), [13]);
-        assert_eq!(args_of(&uc, 0x470f98), [1, 4, 1, 1], "the last call researches item 4 of area 1 for player 1");
+        let mut m = game();
+        wr_bytes(&mut m, TECH_DONE + 16 + 1, &[2]); // player 1, area "militar": 2 done
+        wr_bytes(&mut m, TECH_TOTAL + 1, &[10]);
+        assert_eq!(run(&mut m, "tech militar 5 1"), "militar: 5 DESCOBERTAS");
+        assert_eq!(rd_bytes(&m, TECH_DONE + 16 + 1, 1), [5]);
+        assert_eq!(rd_bytes(&m, TECH_TOTAL + 1, 1), [13]);
+        assert_eq!(args_of(&m, 0x470f98), [1, 4, 1, 1], "the last call researches item 4 of area 1 for player 1");
         // Asking for fewer than already known changes nothing; the count is capped at 30.
-        run(&mut uc, "tech 1 3 1");
-        assert_eq!(rd_bytes(&uc, TECH_DONE + 16 + 1, 1), [5]);
-        run(&mut uc, "tech civil 99");
-        assert_eq!(rd_bytes(&uc, TECH_DONE + 2, 1), [30]);
-        assert_eq!(run(&mut uc, "tech"), "agricultura 0, militar 0, civil 30, religiao 0");
+        run(&mut m, "tech 1 3 1");
+        assert_eq!(rd_bytes(&m, TECH_DONE + 16 + 1, 1), [5]);
+        run(&mut m, "tech civil 99");
+        assert_eq!(rd_bytes(&m, TECH_DONE + 2, 1), [30]);
+        assert_eq!(run(&mut m, "tech"), "agricultura 0, militar 0, civil 30, religiao 0");
     }
 
     #[test]
     fn purge_removes_the_units_of_one_clan() {
-        let mut uc = game();
-        stub_game_functions(&mut uc);
+        let mut m = game();
         let table = 0x50_0000u32;
-        wr32(&mut uc, 0x4e19a0, table);
+        wr32(&mut m, 0x4e19a0, table);
         for (slot, owner) in [(1u32, 4u8), (2, 0), (3, 4)] {
-            wr_bytes(&mut uc, table + slot * 0x114, &[owner]);
-            wr_bytes(&mut uc, table + slot * 0x114 + 2, &[7]);
+            wr_bytes(&mut m, table + slot * 0x114, &[owner]);
+            wr_bytes(&mut m, table + slot * 0x114 + 2, &[7]);
         }
-        wr32(&mut uc, 0x50b178, 99);
-        assert_eq!(run(&mut uc, "purge"), "2 unidades removidas (jogador 4)");
-        assert_eq!(rd_bytes(&uc, table + 0x114 + 2, 1), [0]);
-        assert_eq!(rd_bytes(&uc, table + 0x114 * 2 + 2, 1), [7], "other clans stay");
-        assert_eq!(rd32(&uc, 0x50b178), 0);
+        wr32(&mut m, 0x50b178, 99);
+        assert_eq!(run(&mut m, "purge"), "2 unidades removidas (jogador 4)");
+        assert_eq!(rd_bytes(&m, table + 0x114 + 2, 1), [0]);
+        assert_eq!(rd_bytes(&m, table + 0x114 * 2 + 2, 1), [7], "other clans stay");
+        assert_eq!(rd32(&m, 0x50b178), 0);
     }
 
     #[test]
     fn spawn_creates_a_unit_in_the_first_free_slot() {
-        let mut uc = game();
-        stub_game_functions(&mut uc);
+        let mut m = game();
         let table = 0x50_0000u32;
-        wr32(&mut uc, 0x4e19a0, table);
-        wr_bytes(&mut uc, table + 0x114 + 2, &[7]); // slot 1 is taken
-        assert_eq!(run(&mut uc, "spawn 4 10 12 2"), "UNIDADE 4 CRIADA NO SLOT 2 EM (10,12)");
-        assert_eq!(rd_bytes(&uc, table + 0x114 * 2, 1), [2], "owner");
-        assert_eq!(rd_bytes(&uc, table + 0x114 * 2 + 2, 1), [7], "state");
-        assert_eq!(args_of(&uc, 0x457b87), [2, (12 << 8) | 10, 0, 4]);
-        assert_eq!(args_of(&uc, 0x445fbc)[..2], [2, (12 << 8) | 10]);
+        wr32(&mut m, 0x4e19a0, table);
+        wr_bytes(&mut m, table + 0x114 + 2, &[7]); // slot 1 is taken
+        assert_eq!(run(&mut m, "spawn 4 10 12 2"), "UNIDADE 4 CRIADA NO SLOT 2 EM (10,12)");
+        assert_eq!(rd_bytes(&m, table + 0x114 * 2, 1), [2], "owner");
+        assert_eq!(rd_bytes(&m, table + 0x114 * 2 + 2, 1), [7], "state");
+        assert_eq!(args_of(&m, 0x457b87), [2, (12 << 8) | 10, 0, 4]);
+        assert_eq!(args_of(&m, 0x445fbc)[..2], [2, (12 << 8) | 10]);
         // Without coordinates it goes next to the first building (tile in the entity table, +2 columns, +4 rows).
-        wr_bytes(&mut uc, BLD_TABLE + 2, &(5u16 << 8 | 3).to_le_bytes());
-        assert!(run(&mut uc, "spawn 1").contains("EM (5,9)"));
+        wr_bytes(&mut m, BLD_TABLE + 2, &(5u16 << 8 | 3).to_le_bytes());
+        assert!(run(&mut m, "spawn 1").contains("EM (5,9)"));
         // A full table answers politely.
         for i in 1..800u32 {
-            wr_bytes(&mut uc, table + i * 0x114 + 2, &[7]);
+            wr_bytes(&mut m, table + i * 0x114 + 2, &[7]);
         }
-        assert_eq!(run(&mut uc, "spawn 1 1 1"), "SEM ESPACO NA TABELA");
-        // A game function that faults aborts the spawn with its address (fresh guest: Unicorn may keep
-        // translated copies of code that was already executed and then overwritten).
-        let mut uc = game();
-        stub_game_functions(&mut uc);
-        wr32(&mut uc, 0x4e19a0, table);
-        wr_bytes(&mut uc, 0x445fbc, &[0xa1, 0x78, 0x56, 0x34, 0x12, 0xc3]);
-        let r = run(&mut uc, "spawn 1 1 1");
+        assert_eq!(run(&mut m, "spawn 1 1 1"), "SEM ESPACO NA TABELA");
+        // A game function that fails aborts the spawn with its address.
+        let mut m = game();
+        wr32(&mut m, 0x4e19a0, table);
+        m.fail_at = Some(0x445fbc);
+        let r = run(&mut m, "spawn 1 1 1");
         assert!(r.starts_with("ERRO EM 0x445fbc"), "{r}");
     }
 }

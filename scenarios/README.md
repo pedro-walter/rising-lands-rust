@@ -12,20 +12,20 @@ Each scenario is three files, none of which holds game data:
   checked too. A replay that diverges says which of the two differs.
 
 ```
-cargo build --release -p rising-lands -p rl-tool --features emu   # without emu: only replay all, validate, audio-hash
-target/release/rl-tool record NAME          # (re)make NAME.rec and NAME.hashes, every port off
-target/release/rl-tool replay all           # every port on, against the hashes
-target/release/rl-tool replay --native none --twice all
-target/release/rl-tool replay --compare NAME   # original vs ports: first divergent frame, changed bytes,
-                                               # both screens as local/replay/NAME/{orig,native}-frameF.ppm
-target/release/rl-tool replay --bisect NAME    # ... and the port that causes it
-target/release/rl-tool audio-hash all       # does the mixer play the same with ports on as off (local check)
-target/release/rl-tool coverage all         # emulated basic blocks per game function
+cargo build --release -p rising-lands -p rl-tool
+target/release/rl-tool replay all           # every scenario against its hashes
+target/release/rl-tool validate all         # the difftest of the fixtures, and every replay twice
+target/release/rl-tool audio-hash all       # does the mixer play the same in two runs (local check)
+target/release/rl-tool record NAME          # NAME.rec and NAME.hashes of a new scenario
 ```
 
 `RL_INSTALL`/`RL_DISC` must point at the PT-BR release. Runs use fresh user directories under
-`local/replay/` (logs there too). Re-record a scenario after changing its script, or after a change that
-alters the original's behaviour on purpose (a host fix); a port must never need it.
+`local/replay/` (logs there too).
+
+The `.rec` and `.hashes` files up to P5-09 were made by the original exe in the emulator, ports off
+(git tag `emu-final`, `docs/ORACLE.md`): they are what a port has to match, and `record` does not write
+over them. A scenario recorded since holds what the ports did when it was made, so it only shows that
+behaviour has not changed. Re-recording one of the original's needs the owner's go-ahead.
 
 | scenario | frames | what it does |
 |---|---|---|
@@ -72,7 +72,7 @@ briefing shows; the game then loads that mission's map.
 `mp-pair/` (MP-01) holds pairs of scripts, `NAME.host.script` and `NAME.join.script`, for `rl-tool mp-pair`: two
 headless copies on loopback (the only runs that open sockets; not part of `validate`), compared step by step on
 the shared state. `idle` (300 steps, no input), `cmds` (select, move, build, attack, trade, train, both ways),
-`ally` (faults ports off, C16), `hostquit` (C15), `seed` (drift source 2). They have no `.rec` or `.hashes`.
+`ally` (C16), `hostquit` (C15), `seed` (drift source 2). They have no `.rec` or `.hashes`.
 | `m01-p3048` | 1200 | mission 1: four units spawned, then the building rise step (`0x421387`), barter accept (`0x466533`) and stream close (`0x48c80b`) called through the debug console with small register values |
 | `mp-lobby` | 594 | multiplayer screens on the offline network: a session opened, the map list, messages received in its lobby (`dp`), left; the closed session listed and joined, and its game started by the host's message |
 | `mp-game` | 380 | multiplayer game on the offline network: a session opened, two players join (`dp`), the game starts on ALIBABA.NET and runs on queued records of each player until they leave |

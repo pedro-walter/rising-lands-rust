@@ -1,5 +1,8 @@
 # Validation speed (P-SPEED)
 
+> History: measured with the emulator, which P5-09 removed (tag `emu-final`). Today `rl-tool validate all` is the
+> difftest and two replays of each scenario on the flat machine.
+
 How long the three batch checks take, where the time goes, and what was changed. Measured on the
 16-core / 30 GB machine while another agent was porting a batch on the same CPU (load average 5-11),
 so absolute numbers are noisy. The `validate` numbers were taken on master `bb86c68` with the machine

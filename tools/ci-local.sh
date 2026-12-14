@@ -30,10 +30,8 @@ step "fmt" cargo fmt --all --check
 step "yield check" python3 -I tools/yield_check.py inventory/functions.csv --check
 step "clippy" cargo clippy --locked --workspace --all-targets -- -D warnings
 step "test" cargo test --locked --workspace
-step "clippy (emu)" cargo clippy --locked --workspace --all-targets --features emu -- -D warnings
-step "test (emu)" cargo test --locked --workspace --features emu
 if [ "$coverage" = 1 ]; then
-  step "coverage" bash -c 'cargo llvm-cov --locked --workspace --features emu --lcov --output-path target/lcov.info && cargo llvm-cov report --summary-only'
+  step "coverage" bash -c 'cargo llvm-cov --locked --workspace --lcov --output-path target/lcov.info && cargo llvm-cov report --summary-only'
 fi
 
 echo "== all passed"

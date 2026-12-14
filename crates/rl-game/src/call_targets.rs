@@ -5,13 +5,13 @@
 //! source, as a literal or a `const`, must be an installed port whose inventory row is `ported` or
 //! `verified`. A target read from guest memory (a pointer) cannot be checked here: every such call
 //! is listed in [`POINTER_FED`] with what stores the pointer, and a new one fails until it is
-//! listed. `RL_NO_GUEST=1` replays are the evidence for those.
+//! listed. The replays are the evidence for those: the machine stops on a call of no port.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Calls whose target is read from guest memory: (file under `src/`, the argument as written,
-/// what stores the pointer). The targets the scenarios reach are ports (`RL_NO_GUEST=1`).
+/// what stores the pointer). The targets the scenarios reach are ports.
 const POINTER_FED: &[(&str, &str, &str)] = &[
     ("ai/planner.rs", "handler", "the squad kind's handler, from the exe's handler table"),
     ("ai/tasks.rs", "cmd", "the AI task's command routine, from the exe's command table"),

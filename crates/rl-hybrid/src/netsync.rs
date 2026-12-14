@@ -134,8 +134,6 @@ pub struct AiStats {
     pub max: u32,
     /// Ticks that changed the heap's layout (allocated or freed).
     pub heap: u32,
-    /// Ticks in which guest code ran (its writes are not in the log).
-    pub guest: u32,
     /// `RL_MP_AI_CHECK=1`: ticks whose changes the write log missed.
     pub missed: u32,
     /// A peer: ticks it ran itself because the host's delta did not come.
@@ -179,8 +177,6 @@ pub struct Netsync {
     /// The host, during a computer clan's tick: where native code wrote (address, length); the
     /// backend's `wr_bytes` adds to it.
     pub ai_writes: Option<Vec<(u32, u32)>>,
-    /// Guest code ran during it.
-    ai_guest: bool,
     /// The host: the notices of the running tick for humans on other peers.
     pub ai_notices_out: Vec<AiNotice>,
     /// A peer: the notices of the tick last written, for the game to show.
@@ -458,7 +454,6 @@ pub fn ai_tick_begin(core: &mut Core, clan: u8) -> AiTick {
         n.ai_snapshot = Some(AiSnapshot { clan, heap, full });
         n.ai_writes = Some(Vec::with_capacity(4096));
         n.ai_notices_out.clear();
-        n.ai_guest = false;
         n.ai_stats.micros += t0.elapsed().as_micros() as u64;
         return AiTick::Record;
     }
@@ -515,7 +510,6 @@ pub fn ai_tick_end(core: &mut Core, clan: u8) {
     let t0 = Instant::now();
     let writes = ns(core).ai_writes.take().unwrap_or_default();
     let Some(before) = ns(core).ai_snapshot.take().filter(|s| s.clan == clan) else { return };
-    let guest = std::mem::take(&mut ns(core).ai_guest);
     let heap_now = heap_mark(core);
     let heap_changed = heap_now != before.heap;
     let step = rd32(core, STEP_COUNTER);
@@ -566,10 +560,6 @@ pub fn ai_tick_end(core: &mut Core, clan: u8) {
     s.sent += f.len() as u64;
     s.max = s.max.max(f.len() as u32);
     s.micros += t0.elapsed().as_micros() as u64;
-    if guest {
-        s.guest += 1;
-        eprintln!("[mp] step {step}: guest code ran in computer clan {clan}'s tick (its writes are not sent)");
-    }
     if heap_changed {
         s.heap += 1;
         eprintln!("[mp] step {step}: computer clan {clan}'s tick changed the heap ({:?} -> {heap_now:?})", before.heap);
@@ -583,7 +573,7 @@ pub fn ai_tick_end(core: &mut Core, clan: u8) {
 fn log_ai_stats(who: &str, s: &AiStats) {
     let t = s.ticks.max(1) as u64;
     eprintln!(
-        "[mp] computer clans ({who}): {} ticks, per tick {} bytes in {} spans, {} bytes sent (max {}), {} us; heap changed in {}, guest code in {}, missed {}, run here {}",
+        "[mp] computer clans ({who}): {} ticks, per tick {} bytes in {} spans, {} bytes sent (max {}), {} us; heap changed in {}, missed {}, run here {}",
         s.ticks,
         s.bytes / t,
         s.spans / t,
@@ -591,19 +581,9 @@ fn log_ai_stats(who: &str, s: &AiStats) {
         s.max,
         s.micros / t,
         s.heap,
-        s.guest,
         s.missed,
         s.ran_here
     );
-}
-
-/// Guest code is about to run: noted while the host records a computer clan's tick (its writes
-/// do not pass the backend's `wr_bytes`).
-pub fn guest_ran(core: &mut Core) {
-    let n = ns(core);
-    if n.ai_writes.is_some() {
-        n.ai_guest = true;
-    }
 }
 
 /// [`rl_game::port::Backend::ai_notice_for`]: during a computer clan's tick on the host, `clan` is
@@ -904,25 +884,15 @@ pub fn build_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature = "emu")]
-    use crate::machine::testing::bare_uc;
-    #[cfg(feature = "emu")]
-    use crate::machine::wr_bytes;
-    #[cfg(feature = "emu")]
-    use crate::machine::{AsCore, Uc};
-    #[cfg(feature = "emu")]
+    use crate::core::{wr_bytes, wr32};
+    use crate::testing::bare_core;
     use rl_host::dplay::{Event, Network, Objects, SessionInfo};
-    #[cfg(feature = "emu")]
     use std::cell::RefCell;
-    #[cfg(feature = "emu")]
     use std::collections::VecDeque;
-    #[cfg(feature = "emu")]
     use std::rc::Rc;
 
-    #[cfg(feature = "emu")]
     type Queue = Rc<RefCell<VecDeque<Event>>>;
 
-    #[cfg(feature = "emu")]
     /// One end of a two-copy session in memory: what it sends on the sync channel arrives at the other.
     struct Link {
         hosting: bool,
@@ -930,7 +900,6 @@ mod tests {
         other: Queue,
     }
 
-    #[cfg(feature = "emu")]
     impl Network for Link {
         fn sessions(&self) -> Vec<SessionInfo> {
             Vec::new()
@@ -950,10 +919,9 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "emu")]
-    fn copy(hosting: bool, inbox: &Queue, other: &Queue) -> Uc<'static> {
-        let mut uc = bare_uc();
-        let s = uc.get_data_mut();
+    fn copy(hosting: bool, inbox: &Queue, other: &Queue) -> Core {
+        let mut uc = bare_core();
+        let s = &mut uc;
         s.com.dplay = Objects::new(Link { hosting, inbox: inbox.clone(), other: other.clone() });
         s.netsync.enabled = true;
         s.netsync.config = Config { seeds: true, resync: true, every: 1, ai: false };
@@ -964,75 +932,71 @@ mod tests {
         uc
     }
 
-    #[cfg(feature = "emu")]
-    fn shared(uc: &Uc) -> u64 {
-        hash_ranges(uc.core(), &shared_ranges(uc.core(), &uc.get_data().netsync.image))
+    fn shared(uc: &Core) -> u64 {
+        hash_ranges(uc, &shared_ranges(uc, &uc.netsync.image))
     }
 
-    #[cfg(feature = "emu")]
-    fn step(host: &mut Uc<'static>, peer: &mut Uc<'static>, counter: u32) {
+    fn step(host: &mut Core, peer: &mut Core, counter: u32) {
         for uc in [&mut *host, &mut *peer] {
             wr32(uc, STEP_COUNTER, counter);
         }
         // The host ends a step first: a peer that waits for it would wait alone here.
-        end_frame(host.core_mut());
-        end_frame(peer.core_mut());
+        end_frame(host);
+        end_frame(peer);
     }
 
-    #[cfg(feature = "emu")]
     /// Two copies in memory: the peer takes the host's seeds at the start; a byte poked on the peer is
     /// found at the next check and repaired two steps later, by the host's memory.
     #[test]
     fn seeds_are_shared_and_a_drift_is_found_and_repaired() {
         let (a, b): (Queue, Queue) = Default::default();
         let (mut host, mut peer) = (copy(true, &a, &b), copy(false, &b, &a));
-        end_frame(host.core_mut());
-        end_frame(peer.core_mut());
+        end_frame(&mut host);
+        end_frame(&mut peer);
         wr32(&mut host, GAME_SEED, 0x1234);
         wr32(&mut host, AI_SEED, 0x55);
         wr32(&mut peer, GAME_SEED, 0x999);
         for uc in [&mut host, &mut peer] {
             wr_bytes(uc, SCREEN, &[0]);
-            end_frame(uc.core_mut());
+            end_frame(uc);
         }
         assert_eq!((rd32(&peer, GAME_SEED), rd32(&peer, AI_SEED)), (0x1234, 0x55));
         step(&mut host, &mut peer, 11);
         assert_eq!(shared(&host), shared(&peer));
-        assert_eq!(host.get_data().netsync.desyncs, 0);
+        assert_eq!(host.netsync.desyncs, 0);
         wr32(&mut peer, 0x497000, 0xdead);
         // The host ends each step first, so it compares the peer's check of step 12 at step 13.
         step(&mut host, &mut peer, 12);
-        assert_eq!(host.get_data().netsync.desyncs, 0);
+        assert_eq!(host.netsync.desyncs, 0);
         step(&mut host, &mut peer, 13);
-        assert_eq!(host.get_data().netsync.desyncs, 1);
-        assert_eq!(peer.get_data().netsync.resync_at, Some(15));
+        assert_eq!(host.netsync.desyncs, 1);
+        assert_eq!(peer.netsync.resync_at, Some(15));
         step(&mut host, &mut peer, 14);
-        assert_eq!(host.get_data().netsync.desyncs, 2, "step 13 differs too");
+        assert_eq!(host.netsync.desyncs, 2, "step 13 differs too");
         assert_ne!(shared(&host), shared(&peer));
         step(&mut host, &mut peer, 15);
         assert_eq!(shared(&host), shared(&peer));
         assert_eq!(rd32(&peer, 0x497000), 0);
-        assert_eq!((host.get_data().netsync.resyncs, peer.get_data().netsync.resyncs), (1, 1));
+        assert_eq!((host.netsync.resyncs, peer.netsync.resyncs), (1, 1));
         // The peer's check of step 14, from before the resync, does not start another.
         step(&mut host, &mut peer, 16);
         step(&mut host, &mut peer, 17);
-        assert_eq!(host.get_data().netsync.desyncs, 2);
-        assert_eq!(host.get_data().netsync.resync_at, None);
+        assert_eq!(host.netsync.desyncs, 2);
+        assert_eq!(host.netsync.resync_at, None);
     }
 
-    #[cfg(feature = "emu")]
     /// Without a network nothing happens, not even in a session of `Offline`.
     #[test]
     fn nothing_runs_when_not_enabled() {
         let (a, b): (Queue, Queue) = Default::default();
         let mut uc = copy(false, &a, &b);
-        uc.get_data_mut().netsync.enabled = false;
+        uc.netsync.enabled = false;
         wr_bytes(&mut uc, SCREEN, &[0]);
-        end_frame(uc.core_mut().core_mut());
+        end_frame(&mut uc);
         wr32(&mut uc, STEP_COUNTER, 11);
-        end_frame(uc.core_mut().core_mut());
+        end_frame(&mut uc);
         assert!(b.borrow().is_empty(), "nothing sent");
-        assert_eq!(uc.get_data().netsync.last_counter, None);
+        assert_eq!(uc.netsync.last_counter, None);
     }
 
     #[test]
@@ -1040,67 +1004,59 @@ mod tests {
         assert_eq!(Config::default(), Config { seeds: true, resync: true, every: 30, ai: false });
     }
 
-    #[cfg(feature = "emu")]
-    fn controllers(uc: &Uc) -> Vec<u8> {
+    fn controllers(uc: &Core) -> Vec<u8> {
         (0..4).map(|c| rd_bytes(uc, 0x497801 + c * 0x14, 1)[0]).collect()
     }
 
-    #[cfg(feature = "emu")]
     /// Fix C20 in two copies: the host's option gives the empty clans to the computer on both; the
     /// host runs their ticks and the peer writes what they changed, less local and non-game memory.
     #[test]
     fn computer_clans_run_on_the_host_and_their_writes_reach_the_peer() {
-        use crate::native::UcBackend;
-        use rl_game::port::Mem;
         let (a, b): (Queue, Queue) = Default::default();
         let (mut host, mut peer) = (copy(true, &a, &b), copy(false, &b, &a));
         for uc in [&mut host, &mut peer] {
             wr32(uc, PLAYERS_PTR.addr, 0x497800);
             wr_bytes(uc, 0x497801, &[1]);
             wr_bytes(uc, 0x497801 + 0x14, &[1]);
-            end_frame(uc.core_mut());
+            end_frame(uc);
         }
-        host.get_data_mut().netsync.config.ai = true;
+        host.netsync.config.ai = true;
         for uc in [&mut host, &mut peer] {
             wr_bytes(uc, SCREEN, &[0]);
-            end_frame(uc.core_mut());
+            end_frame(uc);
         }
         for uc in [&host, &peer] {
             assert_eq!(controllers(uc), [1, 1, 2, 2]);
-            assert_eq!(uc.get_data().netsync.ai_clans, 0xc);
+            assert_eq!(uc.netsync.ai_clans, 0xc);
         }
-        assert_eq!(ai_tick_begin(host.core_mut(), 1), AiTick::Run, "a human's clan");
-        assert_eq!(ai_tick_begin(host.core_mut(), 2), AiTick::Record);
-        {
-            let mut be = UcBackend { uc: &mut host, touched: false };
-            be.wr_bytes(0x497000, &[1, 2, 3, 4]);
-            be.wr32(0x497010, 0x55);
+        assert_eq!(ai_tick_begin(&mut host, 1), AiTick::Run, "a human's clan");
+        assert_eq!(ai_tick_begin(&mut host, 2), AiTick::Record);
+        for (addr, bytes) in [
+            (0x497000, &[1, 2, 3, 4][..]),
+            (0x497010, &0x55u32.to_le_bytes()),
             // Local (sound volumes) and outside the game's memory (a stack, say): not sent.
-            be.wr_bytes(0x498f14, &[9]);
-            be.wr_bytes(0x4f0000, &[7]);
+            (0x498f14, &[9]),
+            (0x4f0000, &[7]),
+        ] {
+            crate::flat::mem_write(&mut host, addr, bytes);
         }
         // The host's own player (clan 0) is told by the game itself; clan 1, a human, is on the peer.
-        assert!(
-            !ai_notice_for(host.core_mut(), 0)
-                && !ai_notice_for(host.core_mut(), 2)
-                && ai_notice_for(host.core_mut(), 1)
-        );
+        assert!(!ai_notice_for(&mut host, 0) && !ai_notice_for(&mut host, 2) && ai_notice_for(&mut host, 1));
         let told = AiNotice { clan: 1, kind: 0xa, value: 0x18f, slots: false };
-        host.get_data_mut().netsync.ai_notices_out.push(told);
-        ai_tick_end(host.core_mut(), 2);
-        assert_eq!(host.get_data().netsync.ai_writes, None);
-        assert_eq!(ai_tick_begin(peer.core_mut(), 2), AiTick::Applied);
-        assert_eq!(peer.get_data().netsync.ai_notices_in, [told]);
-        assert!(!ai_notice_for(host.core_mut(), 1), "only during a tick");
+        host.netsync.ai_notices_out.push(told);
+        ai_tick_end(&mut host, 2);
+        assert_eq!(host.netsync.ai_writes, None);
+        assert_eq!(ai_tick_begin(&mut peer, 2), AiTick::Applied);
+        assert_eq!(peer.netsync.ai_notices_in, [told]);
+        assert!(!ai_notice_for(&mut host, 1), "only during a tick");
         assert_eq!((rd32(&peer, 0x497000), rd32(&peer, 0x497010)), (0x0403_0201, 0x55));
         assert_eq!((rd_bytes(&peer, 0x498f14, 1)[0], rd_bytes(&peer, 0x4f0000, 1)[0]), (0, 0));
         assert_eq!(shared(&host), shared(&peer));
-        let (h, p) = (host.get_data().netsync.ai_stats, peer.get_data().netsync.ai_stats);
+        let (h, p) = (host.netsync.ai_stats, peer.netsync.ai_stats);
         assert_eq!((h.ticks, h.bytes, h.spans), (1, 8, 2));
         assert_eq!((p.ticks, p.bytes, p.spans, p.sent), (1, 8, 2, h.sent));
     }
 
-    #[cfg(feature = "emu")]
     /// With the option off nothing changes: no clan is the computer's and every tick runs.
     #[test]
     fn without_the_option_the_empty_clans_stay_empty() {
@@ -1109,13 +1065,13 @@ mod tests {
         for uc in [&mut host, &mut peer] {
             wr32(uc, PLAYERS_PTR.addr, 0x497800);
             wr_bytes(uc, 0x497801, &[1]);
-            end_frame(uc.core_mut());
+            end_frame(uc);
         }
         for uc in [&mut host, &mut peer] {
             wr_bytes(uc, SCREEN, &[0]);
-            end_frame(uc.core_mut());
+            end_frame(uc);
             assert_eq!(controllers(uc), [1, 0, 0, 0]);
-            assert_eq!(ai_tick_begin(uc.core_mut(), 2), AiTick::Run);
+            assert_eq!(ai_tick_begin(uc, 2), AiTick::Run);
         }
     }
 

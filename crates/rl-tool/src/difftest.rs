@@ -1,41 +1,11 @@
-//! `rl-tool capture` and `rl-tool difftest` (`rl_game::difftest`, `rl_hybrid::capture`).
-//!
-//! Capture replays the scenarios' recordings (`scenarios/*.rec`) with the game binary
-//! (`rising-lands`, next to this one or `RL_GAME_BIN`) headless with every port off and
-//! `RL_CAPTURE` set, and checks each run's state hashes against the recording's (not with
-//! `--no-check`). Up to `-j` runs go at once. With `--shards K` (default: `-j` when there are
-//! more than 64 targets, else 1) the targets are split into K interleaved sets, each captured by
-//! its own run of every scenario: a hooked call costs time in proportion to the number of entry
-//! hooks (Unicorn walks the whole list), so K shards cut that cost per run by K² (`docs/HYBRID.md`
-//! §5). Each run's fixtures are cached in `local/capture/<scenario>/` (`<scenario>@<k>of<K>/`
-//! with shards); a run is repeated only when its targets or `-n` change (or with `--force`). The
-//! cached runs are then merged into `<out>/<addr>/<n>.bin`, up to `n` per function, spread evenly
-//! over the scenarios' fixtures.
+//! `rl-tool difftest` (`rl_game::difftest`): fixtures, recorded calls of the original's functions,
+//! through the ports. The fixtures were captured in the emulator (git tag `emu-final`).
 
 use crate::Res;
 use rl_game::difftest::{Fixture, Options, run};
 use rl_game::port::{PORTS, Port};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-
-fn hex_addr(s: &str) -> Option<u32> {
-    u32::from_str_radix(s.strip_prefix("0x").unwrap_or(s), 16).ok()
-}
-
-/// Every `game` function of `inventory/functions.csv`.
-fn game_functions(inventory: &Path) -> Res<Vec<u32>> {
-    let text = std::fs::read_to_string(inventory).map_err(|e| format!("{}: {e}", inventory.display()))?;
-    Ok(text
-        .lines()
-        .skip(1)
-        .filter_map(|l| {
-            let mut f = l.split(',');
-            let a = hex_addr(f.next()?)?;
-            (f.next()? == "game").then_some(a)
-        })
-        .collect())
-}
 
 pub(crate) fn game_bin() -> Res<PathBuf> {
     if let Some(p) = std::env::var_os("RL_GAME_BIN") {
@@ -65,139 +35,6 @@ fn fixture_files(dir: &Path, addr: u32) -> Vec<PathBuf> {
         .collect();
     v.sort();
     v.into_iter().map(|x| x.1).collect()
-}
-
-/// Up to `n` of `items`, evenly spread.
-fn spread<T: Clone>(items: &[T], n: usize) -> Vec<T> {
-    if items.len() <= n {
-        return items.to_vec();
-    }
-    (0..n).map(|i| items[i * items.len() / n].clone()).collect()
-}
-
-pub struct CaptureArgs {
-    pub scenario: String,
-    /// Where the scenarios' recordings are (`scenarios/`).
-    pub scenarios: PathBuf,
-    pub n: usize,
-    pub force: bool,
-    pub out: PathBuf,
-    pub cache: PathBuf,
-    pub inventory: PathBuf,
-    pub targets: Vec<u32>,
-    /// Game runs at once.
-    pub jobs: usize,
-    /// Target sets (`None`: `jobs` above 64 targets, else 1).
-    pub shards: Option<usize>,
-    /// Check each run's state hashes against the recording's (costs the hashing, ~20-40%).
-    pub check: bool,
-}
-
-/// One game run: a scenario and the targets of one shard.
-struct Unit {
-    scenario: String,
-    dir: PathBuf,
-    targets: Vec<u32>,
-}
-
-pub fn cmd_capture(a: &CaptureArgs) -> Res {
-    let targets = if a.targets.is_empty() { game_functions(&a.inventory)? } else { a.targets.clone() };
-    let which = if a.scenario == "all" { Vec::new() } else { vec![a.scenario.clone()] };
-    let scenarios = crate::replay::pick(&a.scenarios, "rec", &which)?;
-    let k = a.shards.unwrap_or(if targets.len() > 64 { a.jobs } else { 1 }).clamp(1, targets.len().max(1));
-    let mut units = Vec::new();
-    for s in &scenarios {
-        for i in 0..k {
-            let dir = if k == 1 { a.cache.join(s) } else { a.cache.join(format!("{s}@{}of{k}", i + 1)) };
-            let targets = targets.iter().skip(i).step_by(k).copied().collect();
-            units.push(Unit { scenario: s.clone(), dir, targets });
-        }
-    }
-    let game = game_bin()?;
-    let res = crate::replay::par_map(&units, a.jobs, |u| capture_run(a, &game, u).map_err(|e| e.to_string()));
-    for (u, r) in units.iter().zip(res) {
-        r.map_err(|e| format!("scenario {}: {e}", u.scenario))?;
-    }
-    // Merge.
-    let mut total = 0;
-    for t in &targets {
-        let mut all: Vec<PathBuf> = Vec::new();
-        for u in &units {
-            all.extend(fixture_files(&u.dir.join("fixtures"), *t));
-        }
-        let d = a.out.join(format!("{t:#x}"));
-        for old in fixture_files(&a.out, *t) {
-            std::fs::remove_file(old)?;
-        }
-        if all.is_empty() {
-            continue;
-        }
-        std::fs::create_dir_all(&d)?;
-        for (i, p) in spread(&all, a.n).iter().enumerate() {
-            std::fs::copy(p, d.join(format!("{i}.bin")))?;
-            total += 1;
-        }
-        println!("{t:#x}: {} fixtures", all.len().min(a.n));
-    }
-    println!("{total} fixtures in {}", a.out.display());
-    Ok(())
-}
-
-/// Runs the game for one unit unless its cached run is current.
-fn capture_run(a: &CaptureArgs, game: &Path, u: &Unit) -> Res {
-    let (s, dir) = (&u.scenario, &u.dir);
-    let list: String = u.targets.iter().map(|t| format!("{t:#x}\n")).collect();
-    let stamp = format!("n={}\n{list}", a.n);
-    let stamp_file = dir.join("stamp.txt");
-    if !a.force && std::fs::read_to_string(&stamp_file).is_ok_and(|t| t == stamp) {
-        eprintln!("capture: {s} cached ({})", dir.display());
-        return Ok(());
-    }
-    if dir.exists() {
-        std::fs::remove_dir_all(dir)?;
-    }
-    std::fs::create_dir_all(dir.join("user"))?;
-    let tfile = dir.join("targets.txt");
-    std::fs::write(&tfile, &list)?;
-    eprintln!("capture: replaying {s} ({} functions, {})", u.targets.len(), dir.display());
-    {
-        let log = std::fs::File::create(dir.join("game.log"))?;
-        let mut cmd = Command::new(game);
-        if a.check {
-            cmd.env("RL_HASHES", dir.join("run.hashes"));
-        } else {
-            cmd.env_remove("RL_HASHES");
-        }
-        let st = cmd
-            .env("RL_HEADLESS", "1")
-            .env("RL_BACKEND", "emu")
-            .env("RL_NATIVE", "none")
-            .env("RL_TICKS", "1000000")
-            .env("RL_REPLAY", a.scenarios.join(format!("{s}.rec")))
-            .env_remove("RL_SCRIPT")
-            .env("RL_USERDIR", dir.join("user"))
-            .env("RL_CAPTURE", format!("@{}", tfile.display()))
-            .env("RL_CAPTURE_N", a.n.to_string())
-            .env("RL_CAPTURE_DIR", dir.join("fixtures"))
-            .stderr(log)
-            .status()?;
-        if !st.success() {
-            return Err(format!("game run failed ({st}), see {}", dir.join("game.log").display()).into());
-        }
-    }
-    // Capture must not change the session: check it against the recording's state hashes.
-    if a.check {
-        let want = crate::replay::read_hashes(&a.scenarios.join(format!("{s}.hashes")))?;
-        let got = crate::replay::read_hashes(&dir.join("run.hashes"))?;
-        if let Some(f) = crate::replay::first_divergence(&want, &got) {
-            eprintln!(
-                "capture: WARNING {s} diverged from {s}.hashes at frame {f}: the fixtures are real calls, but not of the recorded session"
-            );
-        }
-    }
-    std::fs::write(&stamp_file, &stamp)?;
-    eprintln!("capture: {s} done ({})", dir.display());
-    Ok(())
 }
 
 /// The port named by `s`: an address or a suffix of its Rust path.
@@ -383,12 +220,6 @@ mod tests {
     }
 
     #[test]
-    fn spread_picks_evenly() {
-        assert_eq!(spread(&[1, 2, 3], 5), [1, 2, 3]);
-        assert_eq!(spread(&(0..10).collect::<Vec<_>>(), 5), [0, 2, 4, 6, 8]);
-    }
-
-    #[test]
     fn ports_are_found_by_address_and_name() {
         assert_eq!(find_port("0x4704dc").unwrap().name, "rl_game::rng::rand_with_flags");
         assert_eq!(find_port("rng::rand_with_flags").unwrap().addr, 0x4704dc);
@@ -438,19 +269,10 @@ mod tests {
     }
 
     #[test]
-    fn hex_and_inventory_parsing() {
-        assert_eq!(hex_addr("0x4704dc"), Some(0x4704dc));
-        assert_eq!(hex_addr("4704DC"), Some(0x4704dc));
-        assert_eq!(hex_addr("zz"), None);
-        let dir = std::env::temp_dir().join(format!("rl-tool-difftest-inv-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let csv = dir.join("functions.csv");
-        std::fs::write(&csv, "addr,region\n0x401000,game\n0x402000,crt\nzz,game\n0x403000,game\n0x404000\n").unwrap();
-        assert_eq!(game_functions(&csv).unwrap(), [0x401000, 0x403000]);
-        assert!(game_functions(&dir.join("missing.csv")).is_err());
-        for (n, f) in [(2, "2.bin"), (10, "10.bin"), (0, "0.bin"), (0, "x.bin"), (0, "3.txt")] {
-            let _ = n;
-            std::fs::create_dir_all(dir.join("0x401000")).unwrap();
+    fn fixture_files_are_in_index_order() {
+        let dir = std::env::temp_dir().join(format!("rl-tool-difftest-order-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("0x401000")).unwrap();
+        for f in ["2.bin", "10.bin", "0.bin", "x.bin", "3.txt"] {
             std::fs::write(dir.join("0x401000").join(f), "").unwrap();
         }
         let names: Vec<String> = fixture_files(&dir, 0x401000)

@@ -1,19 +1,14 @@
-//! The host side of the machine without a CPU (P5-04): the host's state ([`Core`]) and the guest
-//! memory it owns ([`HostRam`]). The message pump and clock (`win32.rs`), lockstep replay and the
-//! frame hashes (`lockstep.rs`), input, network sync and the multiplayer trace work on a [`Core`];
-//! only the guest-ABI shims (import stubs, COM methods, nested guest calls), the stub census and
-//! fixture capture need the emulator (`machine.rs`), whose [`crate::machine::State`] holds a `Core`.
+//! The host side of the machine (P5-04): the host's state ([`Core`]) and the guest memory it owns
+//! ([`HostRam`]). The message pump and clock (`win32.rs`), lockstep replay and the frame hashes
+//! (`lockstep.rs`), input, network sync and the multiplayer trace work on a [`Core`].
 
 use crate::{com, vfs::Vfs};
-use std::{
-    collections::{HashMap, VecDeque},
-    path::Path,
-    time::Instant,
-};
+use std::{collections::VecDeque, path::Path, time::Instant};
 
 pub const STUB_BASE: u32 = 0x7f00_0000;
 pub const STUB_SIZE: u32 = 0x10000;
-/// Return address pushed for guest callbacks; hitting it resumes the interrupted stub.
+/// The `ret` at the start of the stubs, which the original's memory held; the import slots point at
+/// the stubs after it.
 pub const TRAMP: u32 = STUB_BASE;
 pub use rl_host::heap::{HEAP_BASE, HEAP_SIZE};
 
@@ -25,14 +20,6 @@ pub struct Msg {
 }
 
 pub use rl_host::win32::Window;
-
-/// Allocates guest memory and clears it.
-pub fn zeroed_alloc(m: &mut (impl AsCore + ?Sized), size: u32) -> u32 {
-    let a = m.core_mut().alloc(size);
-    let n = m.core().heap.size(a).expect("just allocated");
-    wr_bytes(m, a, &vec![0u8; n as usize]);
-    a
-}
 
 pub fn rd32(m: &(impl AsCore + ?Sized), addr: u32) -> u32 {
     let mut b = [0u8; 4];
@@ -46,13 +33,6 @@ pub fn wr32(m: &mut (impl AsCore + ?Sized), addr: u32, v: u32) {
     wr_bytes(m, addr, &v.to_le_bytes());
 }
 
-#[cfg(any(test, feature = "testing"))]
-pub fn wr16(m: &mut (impl AsCore + ?Sized), addr: u32, v: u16) {
-    if !m.core_mut().write(addr, &v.to_le_bytes()) {
-        panic!("write16 {addr:#x}: unmapped");
-    }
-}
-
 pub fn rd_bytes(m: &(impl AsCore + ?Sized), addr: u32, n: usize) -> Vec<u8> {
     let mut b = vec![0u8; n];
     if !m.core().read(addr, &mut b) {
@@ -61,13 +41,11 @@ pub fn rd_bytes(m: &(impl AsCore + ?Sized), addr: u32, n: usize) -> Vec<u8> {
     b
 }
 
-/// Writes guest memory, as an import does: a capture collecting the import's writes sees it.
+/// Writes guest memory; panics if it is not all mapped.
 pub fn wr_bytes(m: &mut (impl AsCore + ?Sized), addr: u32, b: &[u8]) {
-    let c = m.core_mut();
-    if !c.write(addr, b) {
+    if !m.core_mut().write(addr, b) {
         panic!("write {addr:#x}+{}: unmapped", b.len());
     }
-    c.note_host_write(addr, b);
 }
 
 pub fn rd_cstr(m: &(impl AsCore + ?Sized), addr: u32) -> String {
@@ -86,14 +64,6 @@ pub fn rd_cstr(m: &(impl AsCore + ?Sized), addr: u32) -> String {
         a += 1;
     }
     out.iter().map(|&c| c as char).collect()
-}
-
-/// Writes a NUL-terminated string into a guest buffer of `cap` bytes.
-pub fn wr_cstr(m: &mut (impl AsCore + ?Sized), addr: u32, s: &str, cap: usize) -> usize {
-    let bytes: Vec<u8> = s.chars().map(|c| c as u32 as u8).take(cap.saturating_sub(1)).collect();
-    wr_bytes(m, addr, &bytes);
-    wr_bytes(m, addr + bytes.len() as u32, &[0]);
-    bytes.len()
 }
 
 /// The host's state: everything the host services, the pump, the clock and the replay keep,
@@ -133,8 +103,6 @@ pub struct Core {
     /// Debug console: finish buildings the moment they are placed.
     pub instant_build: bool,
     pub next_frame: Instant,
-    pub log_calls: bool,
-    pub api_counts: HashMap<String, u64>,
     pub ini: rl_host::ini::IniCache,
     /// Set when the guest yielded on an empty message pump (`PeekMessageA` / `GetMessageA`).
     pub yielded_idle: bool,
@@ -152,9 +120,6 @@ pub struct Core {
     pub netsync: crate::netsync::Netsync,
     /// Guest memory, all of it host-allocated ([`HostRam`]): the image, the stack, the heap, the stubs.
     pub ram: Vec<HostRam>,
-    /// The host's writes to guest memory while an import runs, if someone collects them (the
-    /// hook fixture capture uses: `crate::capture::Capture::collect_host_writes`).
-    pub host_writes: Option<Vec<(u32, Vec<u8>)>>,
 }
 
 impl Core {
@@ -190,8 +155,6 @@ impl Core {
             reported_cursor: (-1, -1),
             instant_build: false,
             next_frame: Instant::now(),
-            log_calls: std::env::var_os("RL_LOG_CALLS").is_some(),
-            api_counts: HashMap::new(),
             ini: Default::default(),
             yielded_idle: false,
             idle_frames: 0,
@@ -200,7 +163,6 @@ impl Core {
             mp_trace: None,
             netsync: Default::default(),
             ram: Vec::new(),
-            host_writes: None,
         }
     }
 
@@ -218,7 +180,7 @@ impl Core {
         self.objects.new_handle()
     }
 
-    /// The host services over this state (ports and import shims share them).
+    /// The host services over this state.
     pub fn services(&mut self) -> rl_host::Services<'_> {
         let win32 = rl_host::win32::Imports {
             vfs: &mut self.vfs,
@@ -233,7 +195,7 @@ impl Core {
             reported_cursor: &mut self.reported_cursor,
             block_edges: self.block_edges,
         };
-        let ram = GuestRam { ram: &mut self.ram, host_writes: &mut self.host_writes };
+        let ram = GuestRam { ram: &mut self.ram };
         let guest = rl_host::com::Guest::new(&mut self.com.table, ram);
         let ddraw = rl_host::ddraw::Host { objects: &mut self.com.ddraw, guest: guest.clone() };
         let dsound = rl_host::dsound::Host { objects: &mut self.com.dsound, mixer: &self.mixer, guest: guest.clone() };
@@ -248,51 +210,13 @@ impl Core {
         }
     }
 
-    /// The DirectDraw service over this state, and the guest heap its objects go on.
-    pub fn ddraw(&mut self) -> (rl_host::ddraw::Host<'_, GuestRam<'_>>, &mut rl_host::heap::Heap) {
-        let ram = GuestRam { ram: &mut self.ram, host_writes: &mut self.host_writes };
-        let guest = rl_host::com::Guest::new(&mut self.com.table, ram);
-        (rl_host::ddraw::Host { objects: &mut self.com.ddraw, guest }, &mut self.heap)
-    }
-
-    /// The DirectSound service, as [`Core::ddraw`].
-    pub fn dsound(&mut self) -> (rl_host::dsound::Host<'_, GuestRam<'_>>, &mut rl_host::heap::Heap) {
-        let ram = GuestRam { ram: &mut self.ram, host_writes: &mut self.host_writes };
-        let guest = rl_host::com::Guest::new(&mut self.com.table, ram);
-        (rl_host::dsound::Host { objects: &mut self.com.dsound, mixer: &self.mixer, guest }, &mut self.heap)
-    }
-
-    /// The DirectPlay service, as [`Core::ddraw`].
-    pub fn dplay(&mut self) -> (rl_host::dplay::Host<'_, GuestRam<'_>>, &mut rl_host::heap::Heap) {
-        let ram = GuestRam { ram: &mut self.ram, host_writes: &mut self.host_writes };
-        let guest = rl_host::com::Guest::new(&mut self.com.table, ram);
-        (rl_host::dplay::Host { objects: &mut self.com.dplay, guest, ui: &mut self.ui }, &mut self.heap)
-    }
-
-    /// The Win32 imports over this state.
-    pub fn win32(&mut self) -> rl_host::win32::Imports<'_> {
-        rl_host::win32::Imports {
-            vfs: &mut self.vfs,
-            last_error: &mut self.last_error,
-            notices: &mut self.notices,
-            ini: &mut self.ini,
-            clock: Box::new(Clock { lockstep: &mut self.lockstep, start: self.start }),
-            win: &mut self.win,
-            cd: &self.mixer,
-            objects: &mut self.objects,
-            cursor: &mut self.cursor,
-            reported_cursor: &mut self.reported_cursor,
-            block_edges: self.block_edges,
-        }
-    }
-
     /// The guest bytes `[lo, hi)` in place, if one block holds all of them.
     pub fn slice(&self, lo: u32, hi: u32) -> Option<&[u8]> {
         self.ram.iter().find_map(|r| r.get(lo, hi))
     }
 
-    /// Reads guest memory into `out`, across adjacent blocks. False if a byte is not mapped (as
-    /// Unicorn's `mem_read` fails then; what was read so far is in `out`).
+    /// Reads guest memory into `out`, across adjacent blocks. False if a byte is not mapped (what
+    /// was read so far is in `out`).
     pub fn read(&self, addr: u32, out: &mut [u8]) -> bool {
         let mut at = addr as u64;
         let mut done = 0;
@@ -307,8 +231,7 @@ impl Core {
     }
 
     /// Writes guest memory, across adjacent blocks. False if a byte is not mapped (nothing is
-    /// written then, as with Unicorn's `mem_write`). The write is not reported to
-    /// [`Core::host_writes`]; the helpers of `machine.rs` do that.
+    /// written then).
     pub fn write(&mut self, addr: u32, data: &[u8]) -> bool {
         let mut at = addr as u64;
         let end = at + data.len() as u64;
@@ -329,28 +252,10 @@ impl Core {
         }
         true
     }
-
-    /// Starts collecting the host's writes to guest memory ([`Core::host_writes`]): fixture
-    /// capture's `on_stub` does before an import while recording; [`Core::take_host_writes`] ends it.
-    pub fn collect_host_writes(&mut self) {
-        self.host_writes = Some(Vec::new());
-    }
-
-    /// The writes collected since [`Core::collect_host_writes`]; stops collecting.
-    pub fn take_host_writes(&mut self) -> Vec<(u32, Vec<u8>)> {
-        self.host_writes.take().unwrap_or_default()
-    }
-
-    /// Tells whoever collects the host's writes ([`Core::host_writes`]) about this one.
-    pub fn note_host_write(&mut self, addr: u32, b: &[u8]) {
-        if let Some(w) = self.host_writes.as_mut() {
-            w.push((addr, b.to_vec()));
-        }
-    }
 }
 
 /// `rl_mem`'s per-byte policy over all of guest memory: unmapped bytes read 0, writes there are
-/// dropped. A write is reported as the import's ([`Core::note_host_write`]).
+/// dropped.
 impl rl_mem::Mem for Core {
     fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
         GuestRam::read(&self.ram, addr, out);
@@ -358,11 +263,10 @@ impl rl_mem::Mem for Core {
 
     fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
         GuestRam::write(&mut self.ram, addr, data);
-        self.note_host_write(addr, data);
     }
 }
 
-/// Anything that has a [`Core`]: the core itself, the emulator's state and the emulator.
+/// Anything that has a [`Core`]: the core itself and the machine around it.
 pub trait AsCore {
     fn core(&self) -> &Core;
     fn core_mut(&mut self) -> &mut Core;
@@ -378,8 +282,7 @@ impl AsCore for Core {
     }
 }
 
-/// What the host side asks of the machine a [`Core`] is in (the emulator's or the flat one): the
-/// core, and the debug console.
+/// What the host side asks of the machine a [`Core`] is in: the core, and the debug console.
 pub trait Backend: AsCore {
     /// Runs a debug console command (`crate::debug::run`); the text is what it answers.
     fn console(&mut self, line: &str) -> String;
@@ -406,9 +309,6 @@ pub trait Driver: Backend {
     /// Runs the game to its next stop: a poll of the message queue (an empty one ends the frame) or
     /// the exit, whose code it answers. An error is fatal.
     fn step(&mut self) -> Result<Option<u32>, Box<dyn std::error::Error>>;
-
-    /// The run is over: writes what the machine collected (the emulator's coverage).
-    fn finish(&mut self) {}
 }
 
 /// Where the debug console's calls return to: inside the PE header, never executed.
@@ -492,19 +392,15 @@ impl rl_host::win32::Clock for Clock<'_> {
     }
 }
 
-/// Guest memory allocated by the host: all of it is (`Core::ram`). The emulator maps it into
-/// Unicorn (`mem_map_ptr`, [`crate::machine::map_ram`]), so that the host reads and writes it in
-/// place and the state hash needs no copy. It behaves exactly like memory Unicorn allocates
-/// itself (zeroed, all permissions). Freed after Unicorn is closed: it lives in the state, which
-/// the emulator drops last.
+/// Guest memory: all of it is allocated by the host (`Core::ram`), zeroed, so that the host reads
+/// and writes it in place and the state hash needs no copy.
 pub struct HostRam {
     base: u32,
     ptr: std::ptr::NonNull<u8>,
     layout: std::alloc::Layout,
 }
 
-// SAFETY: plain memory; the guest touches it only through the Unicorn instance that owns the
-// state holding it, on that instance's thread.
+// SAFETY: plain memory, owned by this block alone.
 unsafe impl Send for HostRam {}
 
 impl HostRam {
@@ -532,11 +428,6 @@ impl HostRam {
         self.layout.size() == 0
     }
 
-    /// The memory, for the emulator to map.
-    pub fn as_mut_ptr(&mut self) -> *mut u8 {
-        self.ptr.as_ptr()
-    }
-
     fn end(&self) -> u64 {
         self.base as u64 + self.layout.size() as u64
     }
@@ -547,8 +438,7 @@ impl HostRam {
 
     /// `n` bytes at `a`, which the caller has checked are inside.
     fn bytes(&self, a: u32, n: usize) -> &[u8] {
-        // SAFETY: inside the allocation (checked by the caller); no guest code runs while the
-        // slice is borrowed.
+        // SAFETY: inside the allocation (checked by the caller).
         unsafe { std::slice::from_raw_parts(self.ptr.as_ptr().add((a - self.base) as usize), n) }
     }
 
@@ -557,8 +447,7 @@ impl HostRam {
         unsafe { std::slice::from_raw_parts_mut(self.ptr.as_ptr().add((a - self.base) as usize), n) }
     }
 
-    /// The guest bytes `[lo, hi)`, if this block holds all of them. Valid while the guest is
-    /// stopped (in a hook or between runs), which is whenever the host has a `&Core`.
+    /// The guest bytes `[lo, hi)`, if this block holds all of them.
     pub fn get(&self, lo: u32, hi: u32) -> Option<&[u8]> {
         if lo < self.base || lo > hi || hi as u64 > self.end() {
             return None;
@@ -582,12 +471,10 @@ impl Drop for HostRam {
 
 /// The [`HostRam`] blocks as guest memory, for host services that work on the guest's memory (the
 /// DirectDraw surfaces, the sound buffers) while the rest of [`Core`] is borrowed too. Only for
-/// data: a write here does not drop Unicorn's translation of code already run. An access must
+/// data: an access must
 /// lie in one block: what is not (nothing the services touch) reads 0 and is not written.
 pub struct GuestRam<'a> {
     pub ram: &'a mut [HostRam],
-    /// Told of the writes, as of an import's ([`Core::host_writes`]).
-    pub host_writes: &'a mut Option<Vec<(u32, Vec<u8>)>>,
 }
 
 impl GuestRam<'_> {
@@ -614,9 +501,6 @@ impl rl_mem::Mem for GuestRam<'_> {
 
     fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
         GuestRam::write(self.ram, addr, data);
-        if let Some(w) = self.host_writes.as_mut() {
-            w.push((addr, data.to_vec()));
-        }
     }
 }
 
@@ -667,17 +551,15 @@ mod tests {
     }
 
     #[test]
-    fn mem_policy_reads_zero_outside_and_reports_writes() {
+    fn mem_policy_reads_zero_outside_and_drops_writes() {
         use rl_mem::Mem;
         let mut c = core();
         c.ram.push(HostRam::new(0x1000, 0x1000).unwrap());
         let mut b = [0xffu8; 2];
         c.rd_bytes(0x0fff, &mut b);
         assert_eq!(b, [0, 0], "a range not in one block reads 0");
-        c.host_writes = Some(Vec::new());
         c.wr_bytes(0x1010, &[7]);
         c.wr_bytes(0x5000, &[8]);
-        assert_eq!(c.host_writes.take().unwrap(), vec![(0x1010, vec![7]), (0x5000, vec![8])]);
         c.rd_bytes(0x1010, &mut b[..1]);
         assert_eq!(b[0], 7);
         assert!(HostRam::new(0, 0).is_err());

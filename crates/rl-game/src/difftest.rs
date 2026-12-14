@@ -1,7 +1,7 @@
 //! Difftest: replays a recorded call of a guest function ([`Fixture`]) through its port and
 //! compares what the port did with what the original did.
 //!
-//! A fixture is made by `rl-hybrid`'s capture (`rl-tool capture`): the registers at entry and
+//! A fixture was captured from the original in the emulator (git tag `emu-final`): the registers at entry and
 //! at return, every byte the call read before writing it (the *read set*, with its values), every
 //! byte it wrote (the *write set*, with final values) and the host calls made meanwhile. [`run`]
 //! builds memory holding only the read set, runs the port's wrapper with the entry registers,

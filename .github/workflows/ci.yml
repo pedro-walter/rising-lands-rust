@@ -46,18 +46,6 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
 
-  # The default build above has no emulator; this one has it (Unicorn, built from vendor/ with cmake).
-  emu:
-    name: clippy + test (--features emu)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install
-      - name: ALSA
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
-      - run: cargo clippy --locked --workspace --all-targets --features emu -- -D warnings
-      - run: cargo test --locked --workspace --features emu
-
   coverage:
     runs-on: ubuntu-latest
     steps:
@@ -72,7 +60,7 @@ jobs:
       - name: Test coverage (no game data needed)
         run: |
           # Report only: 85% line coverage is a target, not a gate (owner decision).
-          cargo llvm-cov --locked --workspace --features emu --lcov --output-path lcov.info
+          cargo llvm-cov --locked --workspace --lcov --output-path lcov.info
           cargo llvm-cov report --summary-only
       - uses: actions/upload-artifact@v7
         with:

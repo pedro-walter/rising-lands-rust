@@ -6,10 +6,6 @@ license.workspace = true
 repository.workspace = true
 description = "The game binary: options, launch flags and the debug console"
 
-[features]
-# `--backend emu`: the original's code on a software CPU (`rl-hybrid/emu`).
-emu = ["rl-hybrid/emu"]
-
 [dependencies]
 png = "0.17"
 rl-game = { path = "../rl-game" }

@@ -36,7 +36,6 @@ use std::time::{Duration, Instant};
 pub struct PairOpts {
     pub scenarios: PathBuf,
     pub work: PathBuf,
-    pub native: String,
     /// Game steps to dump state and screen at (`RL_MP_DUMPS`).
     pub dumps: String,
     /// Seconds before both copies are stopped.
@@ -189,8 +188,6 @@ fn spawn((s, x): &(Script, Extra), dir: &Path, port: u16, o: &PairOpts) -> Res<C
         .env("RL_USERDIR", &user)
         .env("RL_SCRIPT", &s.steps)
         .env("RL_TICKS", s.ticks.to_string())
-        .env("RL_NATIVE", &o.native)
-        .env("RL_BACKEND", if o.native == "all" { "flat" } else { "emu" })
         .env("RL_LOCKSTEP", "1")
         .env("RL_MP_NET", "1")
         .env("RL_NET_LOOPBACK", "1")
@@ -224,9 +221,9 @@ fn wait_or_stop(child: &mut Child, deadline: Instant, what: &str) -> Res<bool> {
 }
 
 /// Runs the pair `o.name` and compares the two peers. The run's directory is
-/// `<work>/<name>-<native>`, with `host/` and `join/` (trace, dumps, user directory) and their logs.
+/// `<work>/<name>`, with `host/` and `join/` (trace, dumps, user directory) and their logs.
 pub fn cmd_mp_pair(o: &PairOpts, globals: &[Global]) -> Res<bool> {
-    let dir = o.work.join(format!("{}-{}", o.name, o.native.replace(',', "+")));
+    let dir = o.work.join(&o.name);
     if dir.exists() {
         std::fs::remove_dir_all(&dir)?;
     }
@@ -236,7 +233,7 @@ pub fn cmd_mp_pair(o: &PairOpts, globals: &[Global]) -> Res<bool> {
     let hs = load_script(&o.scenarios.join(format!("{}.host.script", o.name)), &dir)?;
     let js = load_script(&o.scenarios.join(format!("{}.join.script", o.name)), &dir)?;
     let port = free_port()?;
-    println!("{}: port {port}, ports {}, in {}", o.name, o.native, dir.display());
+    println!("{}: port {port}, in {}", o.name, dir.display());
     let t0 = Instant::now();
     let deadline = t0 + Duration::from_secs(o.timeout);
     let mut host = spawn(&hs, &hd, port, o)?;
@@ -460,7 +457,7 @@ pub fn diff_files(a: &Path, b: &Path, globals: &[Global], max: usize) -> Res<usi
     Ok(shared.len())
 }
 
-/// `mp-compare A B`: two runs of the same pair (say ports off and ports on): the host's shared
+/// `mp-compare A B`: two runs of the same pair (say two builds): the host's shared
 /// hashes against the host's, the joiner's against the joiner's, step by step.
 pub fn cmd_mp_compare(a: &Path, b: &Path) -> Res<bool> {
     let mut same = true;

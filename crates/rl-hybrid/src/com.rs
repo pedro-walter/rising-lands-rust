@@ -1,11 +1,5 @@
-//! The guest's side of the DirectX COM objects. DirectDraw is [`rl_host::ddraw`], DirectSound
-//! [`rl_host::dsound`] and DirectPlay [`rl_host::dplay`] (its guest side is in [`crate::dplay`]),
-//! which ported code calls directly.
-//!
-//! A COM object in the guest is a pointer to a pointer to a vtable. Each vtable
-//! slot points at a `ret N` stub; the code hook in [`crate::machine`] routes the
-//! call here by stub address. That guest side (`shim`) needs the emulator (feature `emu`); here are
-//! the host state and the screen snapshots.
+//! The host state of the DirectX COM objects ([`rl_host::ddraw`], [`rl_host::dsound`],
+//! [`rl_host::dplay`], which ported code calls directly), and the screen snapshots.
 
 use crate::core::{Core, rd_bytes};
 use rl_host::com::Table;
@@ -20,18 +14,6 @@ pub struct Com {
     pub dsound: dsound::Objects,
     pub dplay: rl_host::dplay::Objects,
 }
-
-impl Com {
-    /// The interface and method name of the stub at `addr`.
-    pub fn method(&self, addr: u32) -> Option<(&'static str, &'static str)> {
-        self.table.method(addr)
-    }
-}
-
-#[cfg(feature = "emu")]
-mod shim;
-#[cfg(feature = "emu")]
-pub use shim::*;
 
 /// 8-bit indexed primary surface pixels and RGB palette returned by [`snapshot_indexed`].
 pub struct IndexedSnapshot {

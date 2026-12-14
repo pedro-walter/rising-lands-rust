@@ -2,7 +2,7 @@
 //! state and of the screen at the end of every guest frame. `docs/HYBRID.md` §6 has the overview.
 //!
 //! * A **frame** is one pass of the game loop: it ends when the guest polls an empty message
-//!   queue (`PeekMessageA`, see `win32.rs`), or when the guest exits. A **step** is one [`crate::machine::Machine::step`]
+//!   queue (`PeekMessageA`, see `win32.rs`), or when the guest exits. A **step** is one [`crate::core::Driver::step`]
 //!   call; frontends inject input only between steps. Events are keyed by `(frame, step within
 //!   the frame)`, so a recording made in the window replays the same way headless.
 //! * In lockstep mode `GetTickCount`/`timeGetTime` return a virtual clock that advances by one
@@ -103,8 +103,6 @@ pub struct Recording {
     pub fps: f64,
     pub seed: Option<u32>,
     pub skip_movies: bool,
-    /// The `RL_NATIVE` selection it was recorded with (information only).
-    pub native: String,
     /// Files the game opened: name, size, hash.
     pub files: Vec<(String, u64, u64)>,
     pub events: Vec<Event>,
@@ -130,7 +128,8 @@ impl Recording {
                 "fps" => r.fps = v.parse().map_err(|_| bad())?,
                 "seed" => r.seed = Some(u32::from_str_radix(v.trim_start_matches("0x"), 16).map_err(|_| bad())?),
                 "skip-movies" => r.skip_movies = v == "1",
-                "native" => r.native = v.into(),
+                // The port selection it was recorded with; only the emulator had one.
+                "native" => {}
                 "file" => {
                     let mut p = v.rsplitn(3, ' ');
                     let (h, s, name) = (p.next(), p.next(), p.next());
@@ -346,8 +345,7 @@ impl Lockstep {
     }
 
     fn header(&mut self, seed: u32, skip_movies: bool, fps: f64) {
-        let native = std::env::var("RL_NATIVE").unwrap_or_else(|_| "all".into());
-        let h = format!("{FORMAT}\nfps {fps}\nseed {seed:#010x}\nskip-movies {}\nnative {native}", skip_movies as u8);
+        let h = format!("{FORMAT}\nfps {fps}\nseed {seed:#010x}\nskip-movies {}", skip_movies as u8);
         self.write_record(&h);
     }
 
@@ -391,10 +389,10 @@ fn apply(m: &mut dyn Backend, k: &Kind) {
     }
 }
 
-/// Before each [`crate::machine::Machine::step`]: applies the replay events that are due and records
+/// Before each [`crate::core::Driver::step`]: applies the replay events that are due and records
 /// what the frontend changed since the last step.
 ///
-/// Steps native code stood in for since the last step (`State::skipped_steps`, guest callbacks
+/// Steps native code stood in for since the last step ([`Core::skipped_steps`], guest callbacks
 /// it ran itself where the COM stub path takes a step for each) count first, so the step keys of
 /// replayed input stay those of the stub path.
 pub fn before_step(m: &mut dyn Backend) {
@@ -781,80 +779,32 @@ pub fn writable_sections(exe: &[u8]) -> Vec<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature = "emu")]
-    use crate::machine::testing::machine_with;
-    #[cfg(feature = "emu")]
-    use crate::machine::{AsCore, Uc};
-    #[cfg(feature = "emu")]
-    use crate::pe::testing::slot;
-    #[cfg(feature = "emu")]
-    use rl_game::port::Selection;
+    use crate::core::AsCore;
+    use crate::flat::FlatMachine;
+    use crate::flat::tests::{PUMP_FRAMES, PUMP_SUM, PUMP_TICK, flat};
+    use crate::testing::com_core;
 
-    #[cfg(feature = "emu")]
-    const MSG: u32 = 0x403000;
-    #[cfg(feature = "emu")]
-    const SUM: u32 = 0x403020;
-    #[cfg(feature = "emu")]
-    const TICK: u32 = 0x403024;
-    #[cfg(feature = "emu")]
-    const FRAMES: u32 = 0x403028;
-
-    #[cfg(feature = "emu")]
-    /// A game loop: drain the message queue adding up the lParams into SUM, then on an empty poll
-    /// store GetTickCount in TICK and count the frame; exit after 10 frames.
-    fn program() -> Vec<u8> {
-        let mut c = Vec::new();
-        let top = c.len();
-        c.extend([0x6a, 0x01, 0x6a, 0x00, 0x6a, 0x00, 0x6a, 0x00, 0x68]); // push 1, 0, 0, 0, MSG
-        c.extend(MSG.to_le_bytes());
-        c.extend([0xff, 0x15]); // call [PeekMessageA]
-        c.extend(slot(2).to_le_bytes());
-        c.extend([0x85, 0xc0, 0x74, 0x10]); // test eax, eax; jz idle (16 bytes on)
-        c.extend([0xa1]); // mov eax, [MSG + 12]
-        c.extend((MSG + 12).to_le_bytes());
-        c.extend([0x01, 0x05]); // add [SUM], eax
-        c.extend(SUM.to_le_bytes());
-        c.push(0xe9); // jmp top
-        let rel = top as i32 - (c.len() as i32 + 4);
-        c.extend(rel.to_le_bytes());
-        // idle:
-        c.extend([0xff, 0x15]); // call [GetTickCount]
-        c.extend(slot(1).to_le_bytes());
-        c.push(0xa3); // mov [TICK], eax
-        c.extend(TICK.to_le_bytes());
-        c.extend([0xff, 0x05]); // inc dword [FRAMES]
-        c.extend(FRAMES.to_le_bytes());
-        c.extend([0x83, 0x3d]); // cmp dword [FRAMES], 10
-        c.extend(FRAMES.to_le_bytes());
-        c.push(10);
-        c.push(0x0f); // jne top
-        c.push(0x85);
-        let rel = top as i32 - (c.len() as i32 + 4);
-        c.extend(rel.to_le_bytes());
-        c.extend([0x6a, 0x00, 0xff, 0x15]); // push 0; call [ExitProcess]
-        c.extend(slot(0).to_le_bytes());
-        c
+    /// The flat tests' pump (program 4): ten frames of adding up the messages' lParams.
+    fn pump() -> FlatMachine {
+        flat(4)
     }
 
-    #[cfg(feature = "emu")]
-    fn run(cfg: &Config, post: &[(usize, u32)]) -> (u32, u32, crate::machine::Machine) {
-        let mut m = machine_with(&program(), &["ExitProcess", "GetTickCount", "PeekMessageA"], &Selection::none());
-        m.uc.get_data_mut().lockstep = Some(Box::new(Lockstep::new(cfg, vec![(0x403020, 0x403030)]).unwrap()));
+    fn run(cfg: &Config, post: &[(usize, u32)]) -> (u32, u32, FlatMachine) {
+        let mut m = pump();
+        m.core_mut().lockstep = Some(Box::new(Lockstep::new(cfg, vec![(PUMP_SUM, PUMP_FRAMES + 4)]).unwrap()));
         for i in 0..1000 {
             for (_, lp) in post.iter().filter(|p| p.0 == i) {
-                crate::input::post(m.uc.core_mut(), 0x200, 0, *lp);
+                crate::input::post(m.core_mut(), 0x200, 0, *lp);
             }
-            if m.step(0).unwrap().is_some() {
-                finish(m.uc.core_mut());
-                let r = |a| rd32(&m.uc, a);
-                let (sum, tick) = (r(SUM), r(TICK));
+            if m.step().unwrap().is_some() {
+                finish(m.core_mut());
+                let (sum, tick) = (rd32(m.core(), PUMP_SUM), rd32(m.core(), PUMP_TICK));
                 return (sum, tick, m);
             }
         }
         panic!("did not exit");
     }
 
-    #[cfg(feature = "emu")]
     #[test]
     fn a_recording_replays_to_the_same_state_hashes() {
         let dir = std::env::temp_dir().join(format!("rl-lockstep-{}", std::process::id()));
@@ -874,7 +824,7 @@ mod tests {
         let rep = Config { replay: p("a.rec"), hashes: p("b.hashes"), heap: true, fps: 30.0, ..Default::default() };
         let (sum2, tick2, m) = run(&rep, &[]);
         assert_eq!((sum2, tick2), (sum, tick));
-        assert!(m.uc.get_data().lockstep.as_ref().unwrap().warnings.is_empty());
+        assert!(m.core().lockstep.as_ref().unwrap().warnings.is_empty());
         assert_eq!(std::fs::read_to_string(dir.join("b.hashes")).unwrap(), hashes);
 
         // Different input: the hashes differ from the frame the message lands in.
@@ -894,9 +844,9 @@ mod tests {
             ..Default::default()
         };
         let (_, _, m) = run(&exp("d.hashes"), &[(3, 7), (3, 5), (9, 100)]);
-        assert!(m.uc.get_data().lockstep.as_ref().unwrap().warnings.is_empty());
+        assert!(m.core().lockstep.as_ref().unwrap().warnings.is_empty());
         let (_, _, m) = run(&exp("e.hashes"), &[(3, 8)]);
-        let ls = m.uc.get_data().lockstep.as_ref().unwrap();
+        let ls = m.core().lockstep.as_ref().unwrap();
         assert!(ls.finished);
         assert_eq!(
             ls.warnings,
@@ -913,13 +863,13 @@ mod tests {
         std::fs::write(dir.join("f.hashes"), text).unwrap();
         let cfg = Config { expect: p("f.hashes"), heap: true, fps: 30.0, ..Default::default() };
         let (_, _, m) = run(&cfg, &[(3, 7), (3, 5), (9, 100)]);
-        let ls = m.uc.get_data().lockstep.as_ref().unwrap();
+        let ls = m.core().lockstep.as_ref().unwrap();
         assert_eq!(ls.warnings, ["frame 4: screen hash differs from RL_EXPECT_HASHES, stopping"]);
         drop(m);
         // Too few lines: the run stops past their end; an old one-column file is refused.
         std::fs::write(dir.join("g.hashes"), lines[0].to_line()).unwrap();
         let (_, _, m) = run(&Config { expect: p("g.hashes"), heap: true, fps: 30.0, ..Default::default() }, &[]);
-        let ls = m.uc.get_data().lockstep.as_ref().unwrap();
+        let ls = m.core().lockstep.as_ref().unwrap();
         assert_eq!(ls.warnings, ["frame 2: past the end of RL_EXPECT_HASHES, stopping"]);
         drop(m);
         std::fs::write(dir.join("h.hashes"), "1f\n").unwrap();
@@ -927,26 +877,25 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[cfg(feature = "emu")]
     #[test]
     fn skipped_steps_count_before_the_next_step_and_end_with_the_frame() {
-        let mut m = machine_with(&program(), &["ExitProcess", "GetTickCount", "PeekMessageA"], &Selection::none());
-        m.uc.get_data_mut().lockstep = Some(Box::new(Lockstep::new(&Config::default(), vec![]).unwrap()));
-        let step = |m: &crate::machine::Machine| m.uc.get_data().lockstep.as_ref().unwrap().step;
-        m.uc.get_data_mut().skipped_steps = 3;
-        before_step(&mut m.uc);
-        assert_eq!((step(&m), m.uc.get_data().skipped_steps), (4, 0), "3 skipped, then this step");
-        m.uc.get_data_mut().skipped_steps = 2;
-        note_command(m.uc.core_mut(), "noop");
+        let mut m = pump();
+        m.core_mut().lockstep = Some(Box::new(Lockstep::new(&Config::default(), vec![]).unwrap()));
+        let step = |m: &FlatMachine| m.core().lockstep.as_ref().unwrap().step;
+        m.core_mut().skipped_steps = 3;
+        before_step(&mut m);
+        assert_eq!((step(&m), m.core().skipped_steps), (4, 0), "3 skipped, then this step");
+        m.core_mut().skipped_steps = 2;
+        note_command(m.core_mut(), "noop");
         assert_eq!(step(&m), 6, "a console command is keyed after the skipped steps");
-        m.uc.get_data_mut().skipped_steps = 5;
-        end_frame(m.uc.core_mut());
-        assert_eq!((step(&m), m.uc.get_data().skipped_steps), (0, 0), "a new frame counts from 0");
+        m.core_mut().skipped_steps = 5;
+        end_frame(m.core_mut());
+        assert_eq!((step(&m), m.core().skipped_steps), (0, 0), "a new frame counts from 0");
         // Without lockstep the count is just dropped.
-        m.uc.get_data_mut().lockstep = None;
-        m.uc.get_data_mut().skipped_steps = 2;
-        before_step(&mut m.uc);
-        assert_eq!(m.uc.get_data().skipped_steps, 0);
+        m.core_mut().lockstep = None;
+        m.core_mut().skipped_steps = 2;
+        before_step(&mut m);
+        assert_eq!(m.core().skipped_steps, 0);
     }
 
     #[test]
@@ -1009,68 +958,67 @@ mod tests {
         assert_eq!(d(0, 0), Some("state and screen"));
     }
 
-    #[cfg(feature = "emu")]
     #[test]
     fn screen_hash_sees_pixels_size_and_palette() {
-        use crate::machine::{HEAP_BASE, testing::com_uc, wr_bytes};
+        use crate::core::{HEAP_BASE, wr_bytes};
         use rl_host::ddraw::{Obj, Surface};
-        let mut uc = com_uc();
-        assert_eq!(screen_hash(uc.core()), NO_SCREEN, "no primary surface yet");
-        assert!(screen_ppm(uc.core()).is_none());
+        let mut c = com_core();
+        assert_eq!(screen_hash(&c), NO_SCREEN, "no primary surface yet");
+        assert!(screen_ppm(&c).is_none());
         let (mem, sid, pid) = (HEAP_BASE + 0x100, 0x10, 0x20);
         let pixels: Vec<u8> = (0..8).collect();
-        wr_bytes(&mut uc, mem, &pixels);
-        let set = |uc: &mut Uc, w: u32, h: u32, palette: Option<u32>| {
-            let com = &mut uc.get_data_mut().com.ddraw;
+        wr_bytes(&mut c, mem, &pixels);
+        let set = |c: &mut Core, w: u32, h: u32, palette: Option<u32>| {
+            let com = &mut c.com.ddraw;
             com.objs.insert(sid, Obj::Surface(Surface { w, h, mem, palette, back: None, key: None }));
             com.primary = Some(sid);
         };
-        set(&mut uc, 4, 2, None);
-        let bare = screen_hash(uc.core());
+        set(&mut c, 4, 2, None);
+        let bare = screen_hash(&c);
         assert_ne!(bare, NO_SCREEN);
         // Every pixel, both ends of the byte.
         for i in 0..8 {
             for bit in [0, 7] {
-                wr_bytes(&mut uc, mem + i, &[pixels[i as usize] ^ 1 << bit]);
-                assert_ne!(screen_hash(uc.core()), bare, "pixel {i} bit {bit}");
-                wr_bytes(&mut uc, mem + i, &[pixels[i as usize]]);
+                wr_bytes(&mut c, mem + i, &[pixels[i as usize] ^ 1 << bit]);
+                assert_ne!(screen_hash(&c), bare, "pixel {i} bit {bit}");
+                wr_bytes(&mut c, mem + i, &[pixels[i as usize]]);
             }
         }
-        assert_eq!(screen_hash(uc.core()), bare);
+        assert_eq!(screen_hash(&c), bare);
         // The same bytes as another shape are another picture.
-        set(&mut uc, 2, 4, None);
-        assert_ne!(screen_hash(uc.core()), bare);
+        set(&mut c, 2, 4, None);
+        assert_ne!(screen_hash(&c), bare);
         // Bytes past the surface do not count.
-        set(&mut uc, 4, 2, None);
-        wr_bytes(&mut uc, mem + 8, &[0xff]);
-        assert_eq!(screen_hash(uc.core()), bare);
+        set(&mut c, 4, 2, None);
+        wr_bytes(&mut c, mem + 8, &[0xff]);
+        assert_eq!(screen_hash(&c), bare);
         // A palette: attached (even all zero), then each of its colour bytes; not the flags byte.
         let mut e = [0u8; 1024];
-        uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
-        assert_eq!(screen_hash(uc.core()), bare, "a palette nobody attached");
-        set(&mut uc, 4, 2, Some(pid));
-        let zero = screen_hash(uc.core());
+        c.com.ddraw.objs.insert(pid, Obj::Palette(e));
+        assert_eq!(screen_hash(&c), bare, "a palette nobody attached");
+        set(&mut c, 4, 2, Some(pid));
+        let zero = screen_hash(&c);
         assert_ne!(zero, bare);
         for i in [0, 2, 5 * 4 + 1, 1022] {
             e[i] = 1;
-            uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
-            assert_ne!(screen_hash(uc.core()), zero, "palette byte {i}");
+            c.com.ddraw.objs.insert(pid, Obj::Palette(e));
+            assert_ne!(screen_hash(&c), zero, "palette byte {i}");
             e[i] = 0;
         }
         for i in [3, 1023] {
             e[i] = 0xff;
-            uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
-            assert_eq!(screen_hash(uc.core()), zero, "flags byte {i}");
+            c.com.ddraw.objs.insert(pid, Obj::Palette(e));
+            assert_eq!(screen_hash(&c), zero, "flags byte {i}");
             e[i] = 0;
         }
-        uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
-        assert_eq!(screen_hash(uc.core()), zero);
+        c.com.ddraw.objs.insert(pid, Obj::Palette(e));
+        assert_eq!(screen_hash(&c), zero);
         // Fixed values: the hash must be the same on every host (scenarios/*.hashes).
         assert_eq!((bare, zero), (0x902a_d009_287c_8781, 0x5332_4bd6_1fdc_8179));
         // The PPM: header, then each pixel's colour through the palette.
         e[5 * 4..5 * 4 + 4].copy_from_slice(&[10, 20, 30, 99]);
-        uc.get_data_mut().com.ddraw.objs.insert(pid, Obj::Palette(e));
-        let ppm = screen_ppm(uc.core()).unwrap();
+        c.com.ddraw.objs.insert(pid, Obj::Palette(e));
+        let ppm = screen_ppm(&c).unwrap();
         let body = ppm.strip_prefix(b"P6\n4 2\n255\n").unwrap();
         assert_eq!(body.len(), 24);
         assert_eq!(&body[15..18], &[10, 20, 30], "pixel 5");
