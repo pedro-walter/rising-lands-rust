@@ -6,6 +6,11 @@ license.workspace = true
 repository.workspace = true
 description = "Disc extraction, asset dumping, fixture capture and difftest for Rising Lands"
 
+[features]
+# The commands that need the emulator: capture, record, `difftest --synthetic`, coverage, stubs, runs
+# with ports off.
+emu = ["rl-hybrid/emu"]
+
 [dependencies]
 rl-assets = { path = "../rl-assets" }
 png = "0.17"

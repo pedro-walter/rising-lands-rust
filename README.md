@@ -7,8 +7,8 @@ function by function while it keeps running. It targets Linux, Windows and macOS
 
 Status: bootstrapping (not playable yet). Start with [`docs/PLAN.md`](docs/PLAN.md). Contributors and agents: [`AGENTS.md`](AGENTS.md).
 
-To build: Rust (rustup), plus a C compiler and CMake for the Unicorn CPU emulator; on Linux also ALSA's
-headers (`libasound2-dev`). Details: [`docs/HOWTO.md`](docs/HOWTO.md).
+To build: Rust (rustup); on Linux also ALSA's headers (`libasound2-dev`). The Unicorn CPU emulator, a
+development tool behind `--features emu`, needs a C compiler and CMake too. Details: [`docs/HOWTO.md`](docs/HOWTO.md).
 
 | doc | what |
 |---|---|
@@ -23,5 +23,5 @@ headers (`libasound2-dev`). Details: [`docs/HOWTO.md`](docs/HOWTO.md).
 | [`inventory/`](inventory/README.md) | every function and known global of `RISING.EXE`, with porting status |
 | [`docs/re/`](docs/re/) | reverse-engineering notes (AI, thief, objectives, formats, memory map) |
 
-Based on rising-lands-re (asset decoders and the Unicorn-based emulator that runs the
+Based on rising-lands-re (asset decoders and the Unicorn-based emulator that ran the
 original game). License: MIT. Rising Lands is the property of its rights holders.

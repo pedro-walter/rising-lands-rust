@@ -430,14 +430,53 @@ pub fn looks_ingame(w: u32, h: u32, pixels: &[u8], palette: &[[u8; 3]; 256]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rl_hybrid::machine::{Uc, testing::com_uc};
+    use rl_hybrid::core::{AsCore, Console, Core, HostRam, rd_bytes};
     use rl_platform::InputTracker;
     use std::time::Duration;
+
+    /// A machine without code: the core, with memory where the tests' console commands poke.
+    struct Idle(Core);
+
+    impl AsCore for Idle {
+        fn core(&self) -> &Core {
+            &self.0
+        }
+
+        fn core_mut(&mut self) -> &mut Core {
+            &mut self.0
+        }
+    }
+
+    impl Console for Idle {
+        fn console_call(
+            &mut self,
+            _: u32,
+            _: [u32; 4],
+            _: Option<u32>,
+            _: Option<u32>,
+            _: &[u32],
+        ) -> Result<u32, String> {
+            Err("no code".into())
+        }
+    }
+
+    impl Backend for Idle {
+        fn console(&mut self, line: &str) -> String {
+            rl_hybrid::debug::run(self, line)
+        }
+    }
+
+    fn idle() -> Idle {
+        let d = std::env::temp_dir().join("rl-frontend");
+        let mut core = Core::new(&d, &d, &d);
+        core.ram.push(HostRam::new(0x40_0000, 0x20_0000).unwrap());
+        Idle(core)
+    }
 
     /// One tick: host events in, filtered input out.
     struct Rig {
         fe: Frontend,
-        uc: Uc<'static>,
+        m: Idle,
         win: Window,
         tr: InputTracker,
         t: Duration,
@@ -446,7 +485,7 @@ mod tests {
     impl Rig {
         fn new() -> Rig {
             let fe = Frontend::new(Default::default(), Prefs::default());
-            Rig { fe, uc: com_uc(), win: Window::default(), tr: InputTracker::default(), t: Duration::ZERO }
+            Rig { fe, m: idle(), win: Window::default(), tr: InputTracker::default(), t: Duration::ZERO }
         }
 
         fn keys(&mut self, keys: &[(Key, bool)]) -> Input {
@@ -468,7 +507,7 @@ mod tests {
 
         fn tick(&mut self) -> Input {
             let input = self.tr.finish_tick();
-            self.fe.filter(&mut self.uc, &input, &mut self.win)
+            self.fe.filter(&mut self.m, &input, &mut self.win)
         }
     }
 
@@ -512,17 +551,17 @@ mod tests {
         // F1-F4 never reach the game; F1-F3 set the speed.
         let i = r.press(&[Key::F3]);
         assert!(i.key_events.is_empty() && !i.keys[0x72]);
-        assert_eq!(r.uc.get_data().speed, 2.0);
-        assert!(r.uc.get_data().ui.toast.as_ref().is_some_and(|t| t.0.contains("2X")));
+        assert_eq!(r.m.0.speed, 2.0);
+        assert!(r.m.0.ui.toast.as_ref().is_some_and(|t| t.0.contains("2X")));
         r.press(&[Key::F2]);
-        assert_eq!(r.uc.get_data().speed, 1.5);
+        assert_eq!(r.m.0.speed, 1.5);
         let i = r.keys(&[(Key::F4, true)]);
         assert!(i.key_events.is_empty() && !i.keys[0x73], "held F4 stays hidden");
         let i = r.keys(&[(Key::F4, true)]);
         assert!(!i.keys[0x73]);
         r.keys(&[(Key::F4, false)]);
         r.press(&[Key::F1]);
-        assert_eq!(r.uc.get_data().speed, 1.0);
+        assert_eq!(r.m.0.speed, 1.0);
         // F11 is the game's own resolution key.
         assert_eq!(vks(&r.press(&[Key::F11])), [(Some(0x7a), true), (Some(0x7a), false)]);
     }
@@ -541,7 +580,7 @@ mod tests {
             r.keys(&[(Key::RCtrl, true), (Key::Equal, true), (Key::Equal, false)]);
         }
         assert_eq!(r.win.fps(), 120.0, "capped");
-        assert!(r.uc.get_data().ui.toast.as_ref().is_some_and(|t| t.0.contains("120")));
+        assert!(r.m.0.ui.toast.as_ref().is_some_and(|t| t.0.contains("120")));
     }
 
     #[test]
@@ -549,7 +588,7 @@ mod tests {
         let mut r = Rig::new();
         let dir = std::env::temp_dir().join(format!("rl-fe-fs-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        r.uc.get_data_mut().vfs.overlay = dir.clone();
+        r.m.0.vfs.overlay = dir.clone();
         let i = r.keys(&[(Key::RAlt, true), (Key::Enter, true)]);
         assert!(r.win.is_fullscreen() && r.fe.prefs.fullscreen);
         assert!(!i.keys[0x0d] && vks(&i) == [(Some(0x12), true)], "Enter is swallowed");
@@ -598,7 +637,7 @@ mod tests {
         assert!(!i.keys[b'A' as usize] && !i.mouse_buttons[0] && !i.keys[1]);
         r.click(MouseButton::Left, false, 5, 5);
         r.press(&[Key::Enter]);
-        assert_eq!(crate::machine::rd_bytes(&r.uc, 0x40_1000, 1), [9]);
+        assert_eq!(rd_bytes(&r.m, 0x40_1000, 1), [9]);
         assert!(r.fe.prompt.is_none());
         // The console key also closes it.
         r.press(&[Key::Backquote]);
@@ -606,21 +645,21 @@ mod tests {
         assert!(r.fe.prompt.is_none());
 
         // The host-address prompt: asked for by the join screen, Backspace edits, Enter submits.
-        r.uc.get_data_mut().ui.want_host_address = true;
-        r.uc.get_data_mut().ui.last_host = "10.0.0.1".into();
+        r.m.0.ui.want_host_address = true;
+        r.m.0.ui.last_host = "10.0.0.1".into();
         r.press(&[Key::Backspace]);
         r.tr.push_text("5 !");
         r.press(&[Key::Enter]);
-        assert_eq!(r.uc.get_data().ui.submitted_host.as_deref(), Some("10.0.0.5"));
+        assert_eq!(r.m.0.ui.submitted_host.as_deref(), Some("10.0.0.5"));
         // Escape cancels; an empty answer submits nothing.
-        r.uc.get_data_mut().ui.want_host_address = true;
+        r.m.0.ui.want_host_address = true;
         r.press(&[Key::Escape]);
         assert!(r.fe.prompt.is_none());
-        r.uc.get_data_mut().ui.want_host_address = true;
-        r.uc.get_data_mut().ui.submitted_host = None;
-        r.uc.get_data_mut().ui.last_host.clear();
+        r.m.0.ui.want_host_address = true;
+        r.m.0.ui.submitted_host = None;
+        r.m.0.ui.last_host.clear();
         r.press(&[Key::Enter]);
-        assert!(r.uc.get_data().ui.submitted_host.is_none());
+        assert!(r.m.0.ui.submitted_host.is_none());
         // Typed text reaches the game when nothing is open.
         r.tr.push_text("hi");
         assert_eq!(r.tick().text, "hi");
@@ -652,11 +691,11 @@ mod tests {
         r.tr.push_mouse_move(bx + 190, by);
         r.tick();
         assert_eq!(vols(&r).music, 20, "a released drag stops following the mouse");
-        assert_eq!(r.uc.get_data().cursor, (bx + 190, by));
+        assert_eq!(r.m.0.cursor, (bx + 190, by));
         // Escape closes and saves.
         let dir = std::env::temp_dir().join(format!("rl-fe-opt-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        r.uc.get_data_mut().vfs.overlay = dir.clone();
+        r.m.0.vfs.overlay = dir.clone();
         r.press(&[Key::Escape]);
         assert!(r.fe.options.is_none());
         let saved = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
@@ -669,12 +708,12 @@ mod tests {
         r.press(&[Key::F10, Key::Up, Key::Up, Key::Up, Key::Left, Key::Down, Key::Right, Key::Escape]);
         assert!(!r.fe.prefs.edge_scroll && r.fe.prefs.fullscreen && r.win.is_fullscreen());
         r.tick();
-        assert!(r.uc.get_data().block_edges, "the game no longer sees the pointer at the edges");
+        assert!(r.m.0.block_edges, "the game no longer sees the pointer at the edges");
         // Fix C20: the last row, computer clans in a network game this copy hosts.
-        assert!(!r.fe.prefs.net_ai && !r.uc.get_data().netsync.ai_option);
+        assert!(!r.fe.prefs.net_ai && !r.m.0.netsync.ai_option);
         r.press(&[Key::F10, Key::Up, Key::Right, Key::Escape]);
         r.tick();
-        assert!(r.fe.prefs.net_ai && r.uc.get_data().netsync.ai_option);
+        assert!(r.fe.prefs.net_ai && r.m.0.netsync.ai_option);
         let saved = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
         assert_eq!(Prefs::parse(&saved), r.fe.prefs);
         std::fs::remove_dir_all(&dir).ok();
@@ -683,19 +722,19 @@ mod tests {
     #[test]
     fn overlay_draws_the_arrow_alone_or_a_full_layer() {
         let mut r = Rig::new();
-        r.uc.get_data_mut().cursor = (30, 40);
-        let s = r.fe.overlay(&r.uc, 800, 600).unwrap();
+        r.m.0.cursor = (30, 40);
+        let s = r.fe.overlay(&r.m, 800, 600).unwrap();
         assert_eq!((s.w, s.h, s.x, s.y), (ARROW, ARROW, 30, 40));
         assert_eq!(&s.rgba[..4], &[0x10, 0x10, 0x10, 255], "tip pixel");
         // In game, the map (above the bar) has the game's own pointer.
         r.fe.ingame = true;
-        assert!(r.fe.overlay(&r.uc, 800, 600).is_none());
-        r.uc.get_data_mut().cursor = (30, 560);
-        assert!(r.fe.overlay(&r.uc, 800, 600).is_some(), "the bottom bar gets the host arrow");
+        assert!(r.fe.overlay(&r.m, 800, 600).is_none());
+        r.m.0.cursor = (30, 560);
+        assert!(r.fe.overlay(&r.m, 800, 600).is_some(), "the bottom bar gets the host arrow");
         // A toast or a prompt: one opaque layer over the whole frame.
-        r.uc.get_data_mut().ui.toast("hello");
+        r.m.0.ui.toast("hello");
         r.fe.prompt = Some("abc".into());
-        let s = r.fe.overlay(&r.uc, 640, 480).unwrap();
+        let s = r.fe.overlay(&r.m, 640, 480).unwrap();
         assert_eq!((s.w, s.h, s.x, s.y), (640, 480, 0, 0));
         let px = |x: usize, y: usize| &s.rgba[(y * 640 + x) * 4..(y * 640 + x) * 4 + 4];
         assert_eq!(px(8, 8), [20, 12, 8, 255], "toast background, made opaque");
@@ -703,7 +742,7 @@ mod tests {
         r.fe.prompt = None;
         r.fe.console = true;
         r.fe.options = Some(Options::default());
-        let s = r.fe.overlay(&r.uc, 800, 600).unwrap();
+        let s = r.fe.overlay(&r.m, 800, 600).unwrap();
         assert_eq!((s.w, s.h), (800, 600));
     }
 }

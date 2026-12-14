@@ -75,7 +75,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P5-05 | Flat machine, `--backend flat` | P5-03, P5-04 | opus |
 | P5-06 | Frontend, debug console, audio on the flat machine | P5-05 | opus |
 | P5-07 | Own `atan2` (platform-independent `fpatan`) | P5-01 | opus |
-| P5-08 | `emu` feature, flat by default | P5-06, P5-07 | sonnet |
+| P5-08 | `emu` feature, flat by default (done) | P5-06, P5-07 | sonnet |
 | P5-09 | Remove Unicorn (gated on owner decisions D1, D3) | P5-08 | sonnet |
 | MP-01 | Multiplayer: two copies on loopback, drift report, 20 rows verified, C15 (`docs/MULTIPLAYER_PLAN.md`) (done) | P5-01 | opus |
 | MP-02 | Multiplayer: handshake, desync detection, resync (done) | MP-01 | opus |

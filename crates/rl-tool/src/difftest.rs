@@ -170,6 +170,7 @@ fn capture_run(a: &CaptureArgs, game: &Path, u: &Unit) -> Res {
         }
         let st = cmd
             .env("RL_HEADLESS", "1")
+            .env("RL_BACKEND", "emu")
             .env("RL_NATIVE", "none")
             .env("RL_TICKS", "1000000")
             .env("RL_REPLAY", a.scenarios.join(format!("{s}.rec")))

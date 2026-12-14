@@ -1,11 +1,13 @@
 //! Runs the `rising-lands` binary against a tiny generated executable: argument handling, headless
-//! scripting, exit codes and error reporting, without needing the game files.
+//! scripting, exit codes and error reporting, without needing the game files. The tests that run
+//! the executable's code need the emulator (`--features emu`).
 
 use std::{
     path::{Path, PathBuf},
     process::{Command, Output},
 };
 
+#[cfg(feature = "emu")]
 /// A PE32 with `code` at 0x401000 and the named imports from `KERNEL32.dll` (IAT slot `i` is at
 /// 0x402100 + 4 * i). Mirrors the generator used by the unit tests.
 fn exe(code: &[u8], imports: &[&str]) -> Vec<u8> {
@@ -44,14 +46,17 @@ fn exe(code: &[u8], imports: &[&str]) -> Vec<u8> {
     d
 }
 
+#[cfg(feature = "emu")]
 fn call_slot(i: u32) -> Vec<u8> {
     [&[0xffu8, 0x15][..], &(0x40_2100 + 4 * i).to_le_bytes()].concat()
 }
 
+#[cfg(feature = "emu")]
 fn push(v: u32) -> Vec<u8> {
     [&[0x68u8][..], &v.to_le_bytes()].concat()
 }
 
+#[cfg(feature = "emu")]
 /// A guest that polls the message queue forever, like the game's main loop (each poll hands control to the host).
 fn idle_exe() -> Vec<u8> {
     let slot = 0x40_2100u32.to_le_bytes();
@@ -94,6 +99,8 @@ impl Sandbox {
             .arg(&self.root)
             .env("RL_USERDIR", self.path("user"))
             .env("RL_HEADLESS", "1")
+            // The generated executables are guest code, which only the emulator runs.
+            .env("RL_BACKEND", if cfg!(feature = "emu") { "emu" } else { "flat" })
             .env_remove("RL_SCRIPT")
             .env_remove("RL_SECS")
             .env_remove("RL_SHOT")
@@ -132,6 +139,7 @@ fn an_invalid_executable_is_reported_as_an_error() {
     assert!(stderr(&o).contains("error:"), "{}", stderr(&o));
 }
 
+#[cfg(feature = "emu")]
 #[test]
 fn guest_exit_code_ends_the_run_successfully() {
     let code = [push(3), call_slot(0)].concat();
@@ -141,6 +149,7 @@ fn guest_exit_code_ends_the_run_successfully() {
     assert!(stderr(&o).contains("guest exited with 3"), "{}", stderr(&o));
 }
 
+#[cfg(feature = "emu")]
 #[test]
 fn guest_faults_fail_the_run_and_name_the_address() {
     let s = Sandbox::new("fault").with_exe(&exe(&[0xa1, 0x78, 0x56, 0x34, 0x12], &[]));
@@ -149,6 +158,7 @@ fn guest_faults_fail_the_run_and_name_the_address() {
     assert!(stderr(&o).contains("guest fault READ_UNMAPPED"), "{}", stderr(&o));
 }
 
+#[cfg(feature = "emu")]
 #[test]
 fn scripts_run_and_quit_ends_the_session() {
     let s = Sandbox::new("script").with_exe(&idle_exe());
@@ -161,6 +171,7 @@ fn scripts_run_and_quit_ends_the_session() {
     assert!(err.contains("[mem 403000] [05, 00]"), "{err}");
 }
 
+#[cfg(feature = "emu")]
 #[test]
 fn timed_runs_finish_and_report_the_busiest_calls() {
     let s = Sandbox::new("timed").with_exe(&idle_exe());
@@ -172,6 +183,7 @@ fn timed_runs_finish_and_report_the_busiest_calls() {
     assert!(err.contains("top calls:"), "{err}");
 }
 
+#[cfg(feature = "emu")]
 #[test]
 fn rl_secs_alone_times_a_windowed_run() {
     // Opens a real window for 0.3 s, so it runs only when asked: `RL_TEST_WINDOW=1 cargo test`.
@@ -185,6 +197,7 @@ fn rl_secs_alone_times_a_windowed_run() {
         .args([s.path("install"), s.root.clone()])
         .env("RL_USERDIR", s.path("user"))
         .env("RL_RENDER", "cpu")
+        .env("RL_BACKEND", "emu")
         .env("RL_SECS", "0.3")
         .env_remove("RL_HEADLESS")
         .env_remove("RL_SCRIPT")
@@ -203,6 +216,7 @@ fn rl_secs_alone_times_a_windowed_run() {
     assert!(stderr(&o).contains("top calls:"), "{}", stderr(&o));
 }
 
+#[cfg(feature = "emu")]
 #[test]
 fn launch_flags_are_accepted_and_the_last_host_is_loaded() {
     let s = Sandbox::new("flags").with_exe(&idle_exe());
@@ -228,6 +242,7 @@ fn avi_dump_mode_writes_nothing_for_an_empty_movie() {
     assert!(!Path::new(&format!("{}0000.png", out.display())).exists());
 }
 
+#[cfg(feature = "emu")]
 #[test]
 fn headless_tick_scripts_and_wav_output_work_without_a_window() {
     let s = Sandbox::new("wav").with_exe(&idle_exe());
@@ -245,4 +260,13 @@ fn headless_tick_scripts_and_wav_output_work_without_a_window() {
     let wav_bytes = std::fs::read(&wav).unwrap();
     assert_eq!(&wav_bytes[0..4], b"RIFF");
     assert_eq!(wav_bytes.len(), 44 + 1470 * 5 * 4);
+}
+
+#[cfg(not(feature = "emu"))]
+#[test]
+fn the_emulator_is_asked_for_by_a_build_without_it() {
+    let s = Sandbox::new("noemu").with_exe(b"MZ");
+    let o = s.run(&["--backend", "emu"], &[]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stderr(&o).contains("build with --features emu"), "{}", stderr(&o));
 }

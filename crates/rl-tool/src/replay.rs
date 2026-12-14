@@ -79,14 +79,15 @@ pub struct Opts {
     pub scenarios: PathBuf,
     pub work: PathBuf,
     pub jobs: usize,
-    /// `--backend`: the machine runs with every port on use (`emu` or `flat`, P5-05). Runs with
-    /// ports off, or some of them, need guest code: they always use the emulator.
+    /// `--backend`: the machine runs with every port on use (`flat`, the default, or `emu`). Runs
+    /// with ports off, or some of them, need guest code: they always use the emulator, which the
+    /// game binary has only if built with `--features emu`.
     pub backend: String,
 }
 
 impl Opts {
     pub fn new(scenarios: PathBuf, work: PathBuf, jobs: usize) -> Opts {
-        Opts { scenarios, work, jobs, backend: "emu".into() }
+        Opts { scenarios, work, jobs, backend: "flat".into() }
     }
 
     /// Whether every run with every port on uses the flat machine.
@@ -162,14 +163,6 @@ impl Run {
         }
         Ok(())
     }
-}
-
-/// An error for a command that watches guest code (or records the original) on `--backend flat`.
-fn emu_only(o: &Opts, cmd: &str) -> Res {
-    if o.flat() {
-        return Err(format!("{cmd} runs the original's code: it needs --backend emu").into());
-    }
-    Ok(())
 }
 
 /// Runs `f` over `items` on up to `jobs` threads, keeping the order. Each thread takes the
@@ -263,7 +256,6 @@ pub fn what_differs(a: &[Frame], b: &[Frame], f: u64) -> &'static str {
 /// `rl-tool record NAME...`: plays `scenarios/NAME.script` with every port off and writes
 /// `NAME.rec` and `NAME.hashes` next to it.
 pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
-    emu_only(o, "record")?;
     let names = pick(&o.scenarios, "script", which)?;
     let runs: Vec<(String, Run)> = names
         .iter()
@@ -271,6 +263,7 @@ pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
             let s = Script::parse(&std::fs::read_to_string(o.scenarios.join(format!("{n}.script")))?)
                 .map_err(|e| format!("{n}.script: {e}"))?;
             let env = vec![
+                ("RL_BACKEND".into(), "emu".into()),
                 ("RL_NATIVE".into(), "none".into()),
                 ("RL_TICKS".into(), s.ticks.to_string()),
                 ("RL_SCRIPT".into(), s.steps.clone()),
@@ -679,7 +672,8 @@ pub fn roll_up(funcs: &[Function], blocks: &BTreeMap<u32, (u32, u64)>) -> Vec<(u
 
 /// `rl-tool coverage`: replays scenarios with `RL_COVERAGE` and rolls the blocks up per function.
 pub fn cmd_coverage(o: &Opts, which: &[String], native: &str, functions: &Path) -> Res {
-    emu_only(o, "coverage")?;
+    // The blocks are guest code.
+    let o = &Opts { backend: "emu".into(), ..o.clone() };
     let names = pick(&o.scenarios, "rec", which)?;
     let funcs =
         parse_functions(&std::fs::read_to_string(functions).map_err(|e| format!("{}: {e}", functions.display()))?);
@@ -799,8 +793,18 @@ pub fn parse_audio(text: &str) -> Vec<Frame> {
 /// compares what the mixer played, tick by tick (`RL_AUDIO_HASH`). Returns whether all agree.
 pub fn cmd_audio_hash(o: &Opts, which: &[String], native: &str) -> Res<bool> {
     let names = pick(&o.scenarios, "rec", which)?;
+    // The reference is the original's code, which needs the emulator: without it, a second run with
+    // the ports on only shows that the sound does not change from one run to the next.
+    let reference = if rl_hybrid::EMU {
+        ("none", "audio-none")
+    } else {
+        eprintln!(
+            "audio-hash: no emulator in this build (--features emu): two ports-on runs, not compared with the original"
+        );
+        (native, "audio-ref")
+    };
     let runs: Vec<(&String, &str, &str)> =
-        names.iter().flat_map(|n| [(n, "none", "audio-none"), (n, native, "audio-native")]).collect();
+        names.iter().flat_map(|n| [(n, reference.0, reference.1), (n, native, "audio-native")]).collect();
     let res = par_map_costly_first(
         &runs,
         o.jobs,
@@ -841,7 +845,8 @@ pub fn cmd_audio_hash(o: &Opts, which: &[String], native: &str) -> Res<bool> {
 /// `rl-tool stubs`: replays scenarios with all ports on and `RL_STUBS`, counting every call that
 /// reached an import stub (Win32 or COM) by caller; writes `<work>/stubs.csv`.
 pub fn cmd_stubs(o: &Opts, which: &[String], native: &str, functions: &Path) -> Res {
-    emu_only(o, "stubs")?;
+    // The stubs are the emulator's.
+    let o = &Opts { backend: "emu".into(), ..o.clone() };
     let names = pick(&o.scenarios, "rec", which)?;
     let funcs =
         parse_functions(&std::fs::read_to_string(functions).map_err(|e| format!("{}: {e}", functions.display()))?);
@@ -1141,7 +1146,8 @@ mod tests {
         let sc = d.join("scenarios");
         std::fs::create_dir_all(&sc).unwrap();
         std::fs::write(sc.join("s1.script"), "ticks 3\n").unwrap();
-        let o = Opts::new(sc.clone(), d.join("work"), 2);
+        // The checks against ports-off runs (the stand-in needs no emulator for them).
+        let o = Opts { backend: "emu".into(), ..Opts::new(sc.clone(), d.join("work"), 2) };
         cmd_record(&o, &[]).unwrap();
         assert_eq!(read_hashes(&sc.join("s1.hashes")).unwrap(), [(1, 0xa), (2, 0xa), (3, 0xa)]);
         // Capture: sharded and unsharded, cached on the second run, forced on the third.

@@ -6,17 +6,16 @@
 //! recorded as a [`Action`], the CPU is stopped, and the driver in [`Machine::run`]
 //! performs it and resumes.
 
-pub use crate::core::{AsCore, Backend, Core, GuestRam, HostRam};
+#[cfg(any(test, feature = "testing"))]
+pub use crate::core::wr16;
+pub use crate::core::{
+    AsCore, Backend, Core, GuestRam, HEAP_BASE, HEAP_SIZE, HostRam, Msg, STUB_BASE, STUB_SIZE, TRAMP, Window, rd_bytes,
+    rd_cstr, rd32, wr_bytes, wr_cstr, wr32, zeroed_alloc,
+};
 use crate::{com, pe, win32};
+use rl_mem::{STACK_SIZE, STACK_TOP};
 use std::{collections::VecDeque, error::Error, path::Path};
 use unicorn_engine::{Arch, HookType, Mode, Prot, RegisterX86, Unicorn, uc_error};
-
-pub const STUB_BASE: u32 = 0x7f00_0000;
-pub const STUB_SIZE: u32 = 0x10000;
-/// Return address pushed for guest callbacks; hitting it resumes the interrupted stub.
-pub const TRAMP: u32 = STUB_BASE;
-pub use rl_host::heap::{HEAP_BASE, HEAP_SIZE};
-use rl_mem::{STACK_SIZE, STACK_TOP};
 
 pub type Uc<'a> = Unicorn<'a, State>;
 
@@ -59,15 +58,6 @@ impl Action {
         Action::Call { target, args, resume, set_eax, rest: Vec::new(), temps: Vec::new() }
     }
 }
-
-pub struct Msg {
-    pub hwnd: u32,
-    pub message: u32,
-    pub wparam: u32,
-    pub lparam: u32,
-}
-
-pub use rl_host::win32::Window;
 
 /// The emulator's state, in Unicorn's user data: the host's [`Core`] (which it derefs to) and
 /// what only the emulator needs (import stubs, callbacks, nested guest calls, port hooks,
@@ -212,82 +202,12 @@ impl crate::core::Driver for Machine {
     }
 }
 
-/// Allocates guest memory and clears it.
-pub fn zeroed_alloc(m: &mut (impl AsCore + ?Sized), size: u32) -> u32 {
-    let a = m.core_mut().alloc(size);
-    let n = m.core().heap.size(a).expect("just allocated");
-    wr_bytes(m, a, &vec![0u8; n as usize]);
-    a
-}
-
-pub fn rd32(m: &(impl AsCore + ?Sized), addr: u32) -> u32 {
-    let mut b = [0u8; 4];
-    if !m.core().read(addr, &mut b) {
-        panic!("read32 {addr:#x}: unmapped");
-    }
-    u32::from_le_bytes(b)
-}
-
-pub fn wr32(m: &mut (impl AsCore + ?Sized), addr: u32, v: u32) {
-    wr_bytes(m, addr, &v.to_le_bytes());
-}
-
-#[cfg(any(test, feature = "testing"))]
-pub fn wr16(m: &mut (impl AsCore + ?Sized), addr: u32, v: u16) {
-    if !m.core_mut().write(addr, &v.to_le_bytes()) {
-        panic!("write16 {addr:#x}: unmapped");
-    }
-}
-
-pub fn rd_bytes(m: &(impl AsCore + ?Sized), addr: u32, n: usize) -> Vec<u8> {
-    let mut b = vec![0u8; n];
-    if !m.core().read(addr, &mut b) {
-        panic!("read {addr:#x}+{n}: unmapped");
-    }
-    b
-}
-
-/// Writes guest memory, as an import does: a capture collecting the import's writes sees it.
-pub fn wr_bytes(m: &mut (impl AsCore + ?Sized), addr: u32, b: &[u8]) {
-    let c = m.core_mut();
-    if !c.write(addr, b) {
-        panic!("write {addr:#x}+{}: unmapped", b.len());
-    }
-    c.note_host_write(addr, b);
-}
-
-pub fn rd_cstr(m: &(impl AsCore + ?Sized), addr: u32) -> String {
-    if addr == 0 {
-        return String::new();
-    }
-    let c = m.core();
-    let mut out = Vec::new();
-    let mut a = addr;
-    loop {
-        let mut b = [0u8; 1];
-        if !c.read(a, &mut b) || b[0] == 0 || out.len() > 4096 {
-            break;
-        }
-        out.push(b[0]);
-        a += 1;
-    }
-    out.iter().map(|&c| c as char).collect()
-}
-
 pub fn reg(uc: &Uc, r: RegisterX86) -> u32 {
     uc.reg_read(r).unwrap() as u32
 }
 
 pub fn set_reg(uc: &mut Uc, r: RegisterX86, v: u32) {
     uc.reg_write(r, v as u64).unwrap();
-}
-
-/// Writes a NUL-terminated string into a guest buffer of `cap` bytes.
-pub fn wr_cstr(m: &mut (impl AsCore + ?Sized), addr: u32, s: &str, cap: usize) -> usize {
-    let bytes: Vec<u8> = s.chars().map(|c| c as u32 as u8).take(cap.saturating_sub(1)).collect();
-    wr_bytes(m, addr, &bytes);
-    wr_bytes(m, addr + bytes.len() as u32, &[0]);
-    bytes.len()
 }
 
 impl Machine {

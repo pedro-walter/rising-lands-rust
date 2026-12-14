@@ -126,8 +126,8 @@ one-line `notes` in your own words (replace the v0 snippet). Name every global y
    (`economy/storage.rs`, `diplomacy.rs`).
 2. **Difftest** every function (needs the local exe and fixtures):
    ```
-   cargo build --release -p rising-lands -p rl-tool
-   target/release/rl-tool capture --scenario all 0x46769d 0x4678f2   # once, if no fixtures exist
+   cargo build --release -p rising-lands -p rl-tool --features emu   # capture and the checks against the original
+   target/release/rl-tool capture --scenario all 0x46769d 0x4678f2   # once, if no fixtures exist (needs --features emu)
    target/release/rl-tool difftest 0x46769d 0x4678f2 ...
    ```
    Capture runs the game headless with every port off (`RL_NATIVE=none`), caches each scenario's run in
@@ -147,10 +147,11 @@ one-line `notes` in your own words (replace the v0 snippet). Name every global y
    again after scenarios change), and stops at the first failure. Every replay stops at its first
    divergent frame, so a broken port shows up in seconds.
    The final check is still mandatory before the batch is done, and is one command:
-   `target/release/rl-tool validate all` runs the difftest of every port, `replay all` and
-   `replay --native none --twice all` on one pool of threads (about 6 min on 16 threads) and prints
+   `target/release/rl-tool validate all` runs the difftest of every port and `replay all` twice (the flat machine);
+   `validate --backend emu all` (build with `--features emu`) runs `replay all` on the emulator and
+   `replay --native none --twice all` instead, on one pool of threads (about 6 min on 16 threads) and prints
    a pass/FAIL line per check. Build the whole workspace first
-   (`cargo build --release`): the replays run `target/release/rising-lands`, not only `rl-tool`.
+   (`cargo build --release`, plus `--features emu` for the checks against the original): the replays run `target/release/rising-lands`, not only `rl-tool`.
    Stack frames: `rl-tool validate --esp-trace --no-difftest SCENARIO...` with the scenarios that
    reach your ports (the trace adds about 20% to a `--native none` run; every scenario works too),
    then `tools/esp_trace_diff.py` on `user-none-run0/esp_trace.txt` and

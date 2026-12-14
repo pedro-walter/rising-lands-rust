@@ -27,7 +27,7 @@
 //! is over and the next one has not begun, on every peer alike. A peer that waits blocks there (a
 //! pause, short on a LAN). Nothing here runs outside a session: replays and scenarios are offline.
 
-use crate::machine::{Core, rd_bytes, rd_cstr, rd32, wr32};
+use crate::core::{Core, rd_bytes, rd_cstr, rd32, wr32};
 use crate::mp::{STEP_COUNTER, cut, hash_ranges, shared_ranges};
 use rl_game::layout::players::CONTROLLER_HUMAN;
 use rl_game::layout::players::{CONTROLLER_AI, CONTROLLER_NONE, PLAYERS_PTR};
@@ -406,7 +406,7 @@ fn set_computer_clans(core: &mut Core, mask: u8) {
     }
     for c in (0..4u8).filter(|c| mask & 1 << c != 0) {
         let at = controller_at(core, c);
-        crate::machine::wr_bytes(core, at, &[CONTROLLER_AI]);
+        crate::core::wr_bytes(core, at, &[CONTROLLER_AI]);
     }
     let n = mask.count_ones();
     core.ui.toast(format!("CLAS DO COMPUTADOR: {n} (CALCULADOS PELO ANFITRIAO)"));
@@ -489,7 +489,7 @@ pub fn ai_tick_begin(core: &mut Core, clan: u8) -> AiTick {
             ns(core).ai_notices_in = notices;
             let mut bytes = 0u64;
             for (lo, data) in &spans {
-                crate::machine::wr_bytes(core, *lo, data);
+                crate::core::wr_bytes(core, *lo, data);
                 bytes += data.len() as u64;
             }
             let s = &mut ns(core).ai_stats;
@@ -845,7 +845,7 @@ fn load(core: &mut Core, f: &[u8], ranges: &[(u32, u32)]) -> Result<(usize, Vec<
                 _ => spans.push((x, x + 1)),
             }
         }
-        crate::machine::wr_bytes(core, lo, want);
+        crate::core::wr_bytes(core, lo, want);
     }
     Ok((bytes, spans))
 }
@@ -904,16 +904,25 @@ pub fn build_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "emu")]
     use crate::machine::testing::bare_uc;
+    #[cfg(feature = "emu")]
     use crate::machine::wr_bytes;
+    #[cfg(feature = "emu")]
     use crate::machine::{AsCore, Uc};
+    #[cfg(feature = "emu")]
     use rl_host::dplay::{Event, Network, Objects, SessionInfo};
+    #[cfg(feature = "emu")]
     use std::cell::RefCell;
+    #[cfg(feature = "emu")]
     use std::collections::VecDeque;
+    #[cfg(feature = "emu")]
     use std::rc::Rc;
 
+    #[cfg(feature = "emu")]
     type Queue = Rc<RefCell<VecDeque<Event>>>;
 
+    #[cfg(feature = "emu")]
     /// One end of a two-copy session in memory: what it sends on the sync channel arrives at the other.
     struct Link {
         hosting: bool,
@@ -921,6 +930,7 @@ mod tests {
         other: Queue,
     }
 
+    #[cfg(feature = "emu")]
     impl Network for Link {
         fn sessions(&self) -> Vec<SessionInfo> {
             Vec::new()
@@ -940,6 +950,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "emu")]
     fn copy(hosting: bool, inbox: &Queue, other: &Queue) -> Uc<'static> {
         let mut uc = bare_uc();
         let s = uc.get_data_mut();
@@ -953,10 +964,12 @@ mod tests {
         uc
     }
 
+    #[cfg(feature = "emu")]
     fn shared(uc: &Uc) -> u64 {
         hash_ranges(uc.core(), &shared_ranges(uc.core(), &uc.get_data().netsync.image))
     }
 
+    #[cfg(feature = "emu")]
     fn step(host: &mut Uc<'static>, peer: &mut Uc<'static>, counter: u32) {
         for uc in [&mut *host, &mut *peer] {
             wr32(uc, STEP_COUNTER, counter);
@@ -966,6 +979,7 @@ mod tests {
         end_frame(peer.core_mut());
     }
 
+    #[cfg(feature = "emu")]
     /// Two copies in memory: the peer takes the host's seeds at the start; a byte poked on the peer is
     /// found at the next check and repaired two steps later, by the host's memory.
     #[test]
@@ -1006,6 +1020,7 @@ mod tests {
         assert_eq!(host.get_data().netsync.resync_at, None);
     }
 
+    #[cfg(feature = "emu")]
     /// Without a network nothing happens, not even in a session of `Offline`.
     #[test]
     fn nothing_runs_when_not_enabled() {
@@ -1025,10 +1040,12 @@ mod tests {
         assert_eq!(Config::default(), Config { seeds: true, resync: true, every: 30, ai: false });
     }
 
+    #[cfg(feature = "emu")]
     fn controllers(uc: &Uc) -> Vec<u8> {
         (0..4).map(|c| rd_bytes(uc, 0x497801 + c * 0x14, 1)[0]).collect()
     }
 
+    #[cfg(feature = "emu")]
     /// Fix C20 in two copies: the host's option gives the empty clans to the computer on both; the
     /// host runs their ticks and the peer writes what they changed, less local and non-game memory.
     #[test]
@@ -1083,6 +1100,7 @@ mod tests {
         assert_eq!((p.ticks, p.bytes, p.spans, p.sent), (1, 8, 2, h.sent));
     }
 
+    #[cfg(feature = "emu")]
     /// With the option off nothing changes: no clan is the computer's and every tick runs.
     #[test]
     fn without_the_option_the_empty_clans_stay_empty() {

@@ -28,7 +28,7 @@
 //!   by it; the state hash never sees the surfaces.
 
 use crate::core::{Backend, Core};
-use crate::machine::{Msg, rd32};
+use crate::core::{Msg, rd32};
 use rl_host::ddraw;
 use std::collections::VecDeque;
 use std::io::{BufWriter, Write};
@@ -781,16 +781,25 @@ pub fn writable_sections(exe: &[u8]) -> Vec<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "emu")]
     use crate::machine::testing::machine_with;
+    #[cfg(feature = "emu")]
     use crate::machine::{AsCore, Uc};
+    #[cfg(feature = "emu")]
     use crate::pe::testing::slot;
+    #[cfg(feature = "emu")]
     use rl_game::port::Selection;
 
+    #[cfg(feature = "emu")]
     const MSG: u32 = 0x403000;
+    #[cfg(feature = "emu")]
     const SUM: u32 = 0x403020;
+    #[cfg(feature = "emu")]
     const TICK: u32 = 0x403024;
+    #[cfg(feature = "emu")]
     const FRAMES: u32 = 0x403028;
 
+    #[cfg(feature = "emu")]
     /// A game loop: drain the message queue adding up the lParams into SUM, then on an empty poll
     /// store GetTickCount in TICK and count the frame; exit after 10 frames.
     fn program() -> Vec<u8> {
@@ -827,6 +836,7 @@ mod tests {
         c
     }
 
+    #[cfg(feature = "emu")]
     fn run(cfg: &Config, post: &[(usize, u32)]) -> (u32, u32, crate::machine::Machine) {
         let mut m = machine_with(&program(), &["ExitProcess", "GetTickCount", "PeekMessageA"], &Selection::none());
         m.uc.get_data_mut().lockstep = Some(Box::new(Lockstep::new(cfg, vec![(0x403020, 0x403030)]).unwrap()));
@@ -844,6 +854,7 @@ mod tests {
         panic!("did not exit");
     }
 
+    #[cfg(feature = "emu")]
     #[test]
     fn a_recording_replays_to_the_same_state_hashes() {
         let dir = std::env::temp_dir().join(format!("rl-lockstep-{}", std::process::id()));
@@ -916,6 +927,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(feature = "emu")]
     #[test]
     fn skipped_steps_count_before_the_next_step_and_end_with_the_frame() {
         let mut m = machine_with(&program(), &["ExitProcess", "GetTickCount", "PeekMessageA"], &Selection::none());
@@ -997,6 +1009,7 @@ mod tests {
         assert_eq!(d(0, 0), Some("state and screen"));
     }
 
+    #[cfg(feature = "emu")]
     #[test]
     fn screen_hash_sees_pixels_size_and_palette() {
         use crate::machine::{HEAP_BASE, testing::com_uc, wr_bytes};

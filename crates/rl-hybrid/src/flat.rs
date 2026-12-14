@@ -515,7 +515,7 @@ impl Backend for FlatBackend<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::machine::{Machine, rd32, wr32};
+    use crate::core::rd32;
     use rl_game::port::{Mem, Resumable, guard, port};
 
     // Guest memory of the test program.
@@ -655,72 +655,6 @@ mod tests {
         m
     }
 
-    fn emu(program: u8) -> Machine {
-        PROGRAM.set(program);
-        let d = dir();
-        let mut m = Machine::with_natives(&d.join("TEST.EXE"), &d, &d, &d, &Selection::all()).unwrap();
-        m.core_mut().win.windows.push(rl_host::win32::Window { proc_: WND_PROC });
-        m.core_mut().frame_interval = std::time::Duration::ZERO;
-        m
-    }
-
-    /// One step as the frontend sees it: what it returned, whether the frame ended, [`SUM`].
-    type Seen = (Option<u32>, bool, u32);
-
-    /// Steps to the exit, posting a mouse move of lParam `.1` before step `.0` and asking to quit
-    /// before step `quit`.
-    fn run(m: &mut dyn Driver, post: &[(usize, u32)], quit: usize) -> Vec<Seen> {
-        let mut seen = Vec::new();
-        for i in 0..100 {
-            for (_, lparam) in post.iter().filter(|p| p.0 == i) {
-                crate::input::post(m.core_mut(), 0x200, 0, *lparam);
-            }
-            m.core_mut().quit |= i == quit;
-            m.core_mut().yielded_idle = false;
-            let code = m.step().unwrap();
-            seen.push((code, m.core().yielded_idle, rd32(m.core(), SUM)));
-            if code.is_some() {
-                return seen;
-            }
-        }
-        panic!("did not exit");
-    }
-
-    #[test]
-    fn it_starts_where_the_emulator_starts() {
-        let m = emu(0);
-        assert_eq!(crate::native::read_regs(&m.uc), RESET_REGS);
-        assert_eq!(crate::native::read_fpu(&m.uc), reset_fpu());
-    }
-
-    #[test]
-    fn memory_is_laid_out_as_the_emulator_lays_it_out() {
-        let (f, e) = (flat(0), emu(0));
-        let blocks = |c: &Core| c.ram.iter().map(|r| (r.base(), r.len())).collect::<Vec<_>>();
-        let emu_blocks = blocks(e.core());
-        assert_eq!(blocks(f.core()), emu_blocks[..emu_blocks.len() - 1], "all but the emulator's GDT");
-        for (base, len) in blocks(f.core()) {
-            let a = crate::machine::rd_bytes(f.core(), base, len as usize);
-            assert!(a == crate::machine::rd_bytes(e.core(), base, len as usize), "{base:#x}");
-        }
-        assert_eq!(rd32(f.core(), crate::pe::testing::slot(0)), crate::machine::STUB_BASE + 16);
-        assert_eq!(f.core().com.table.next_stub, e.core().com.table.next_stub);
-    }
-
-    /// The flat machine takes the steps the emulator takes, with the same host state at each.
-    #[test]
-    fn steps_are_those_of_the_emulator() {
-        let post = [(0, 7), (0, 5), (2, 100), (4, 1)];
-        let want = run(&mut emu(0), &post, 6);
-        assert!(want.len() > 8, "{want:?}");
-        assert_eq!(want.last().unwrap().0, Some(113));
-        let mut m = flat(0);
-        assert_eq!(run(&mut m, &post, 6), want);
-        assert_eq!(LIVE.get(), 1, "suspended in the exit");
-        drop(m);
-        assert_eq!(LIVE.get(), 0);
-    }
-
     #[test]
     fn the_x87_state_is_kept_between_steps() {
         let mut m = flat(3);
@@ -781,21 +715,6 @@ mod tests {
     }
 
     #[test]
-    fn the_emulator_and_the_flat_machine_answer_the_console_alike() {
-        let mut e = emu(0);
-        assert_eq!(e.step(0).unwrap(), None);
-        let mut f = flat(0);
-        assert_eq!(f.step().unwrap(), None);
-        for line in ["call 401020 1 2 0 0 3 esi=4", "poke 403100 77 1", "peek 403100 4"] {
-            assert_eq!(e.console(line), f.console(line), "{line}");
-        }
-        assert_eq!(rd32(e.core(), SEEN), rd32(f.core(), SEEN));
-        let esp = f.st.regs.esp - 0x100 - 8;
-        assert_eq!(rd32(e.core(), esp), rd32(f.core(), esp));
-        wr32(f.core_mut(), SUM, 0);
-    }
-
-    #[test]
     fn tools_that_need_the_emulator_are_refused() {
         // SAFETY: no other test of this crate reads `RL_STUBS`.
         unsafe { std::env::set_var("RL_STUBS", "/nonexistent") };
@@ -811,5 +730,94 @@ mod tests {
         assert_eq!(code_sections(b"not an exe"), []);
         // The test exe marks no section executable.
         assert_eq!(code_sections(&exe()), []);
+    }
+
+    /// The comparisons with the emulator.
+    #[cfg(feature = "emu")]
+    mod emu {
+        use super::*;
+        use crate::core::wr32;
+        use crate::machine::Machine;
+
+        /// One step as the frontend sees it: what it returned, whether the frame ended, [`SUM`].
+        type Seen = (Option<u32>, bool, u32);
+
+        /// Steps to the exit, posting a mouse move of lParam `.1` before step `.0` and asking to quit
+        /// before step `quit`.
+        fn run(m: &mut dyn Driver, post: &[(usize, u32)], quit: usize) -> Vec<Seen> {
+            let mut seen = Vec::new();
+            for i in 0..100 {
+                for (_, lparam) in post.iter().filter(|p| p.0 == i) {
+                    crate::input::post(m.core_mut(), 0x200, 0, *lparam);
+                }
+                m.core_mut().quit |= i == quit;
+                m.core_mut().yielded_idle = false;
+                let code = m.step().unwrap();
+                seen.push((code, m.core().yielded_idle, rd32(m.core(), SUM)));
+                if code.is_some() {
+                    return seen;
+                }
+            }
+            panic!("did not exit");
+        }
+
+        fn emu(program: u8) -> Machine {
+            PROGRAM.set(program);
+            let d = dir();
+            let mut m = Machine::with_natives(&d.join("TEST.EXE"), &d, &d, &d, &Selection::all()).unwrap();
+            m.core_mut().win.windows.push(rl_host::win32::Window { proc_: WND_PROC });
+            m.core_mut().frame_interval = std::time::Duration::ZERO;
+            m
+        }
+
+        #[test]
+        fn it_starts_where_the_emulator_starts() {
+            let m = emu(0);
+            assert_eq!(crate::native::read_regs(&m.uc), RESET_REGS);
+            assert_eq!(crate::native::read_fpu(&m.uc), reset_fpu());
+        }
+
+        #[test]
+        fn memory_is_laid_out_as_the_emulator_lays_it_out() {
+            let (f, e) = (flat(0), emu(0));
+            let blocks = |c: &Core| c.ram.iter().map(|r| (r.base(), r.len())).collect::<Vec<_>>();
+            let emu_blocks = blocks(e.core());
+            assert_eq!(blocks(f.core()), emu_blocks[..emu_blocks.len() - 1], "all but the emulator's GDT");
+            for (base, len) in blocks(f.core()) {
+                let a = crate::machine::rd_bytes(f.core(), base, len as usize);
+                assert!(a == crate::machine::rd_bytes(e.core(), base, len as usize), "{base:#x}");
+            }
+            assert_eq!(rd32(f.core(), crate::pe::testing::slot(0)), crate::machine::STUB_BASE + 16);
+            assert_eq!(f.core().com.table.next_stub, e.core().com.table.next_stub);
+        }
+
+        /// The flat machine takes the steps the emulator takes, with the same host state at each.
+        #[test]
+        fn steps_are_those_of_the_emulator() {
+            let post = [(0, 7), (0, 5), (2, 100), (4, 1)];
+            let want = run(&mut emu(0), &post, 6);
+            assert!(want.len() > 8, "{want:?}");
+            assert_eq!(want.last().unwrap().0, Some(113));
+            let mut m = flat(0);
+            assert_eq!(run(&mut m, &post, 6), want);
+            assert_eq!(LIVE.get(), 1, "suspended in the exit");
+            drop(m);
+            assert_eq!(LIVE.get(), 0);
+        }
+
+        #[test]
+        fn the_emulator_and_the_flat_machine_answer_the_console_alike() {
+            let mut e = emu(0);
+            assert_eq!(e.step(0).unwrap(), None);
+            let mut f = flat(0);
+            assert_eq!(f.step().unwrap(), None);
+            for line in ["call 401020 1 2 0 0 3 esi=4", "poke 403100 77 1", "peek 403100 4"] {
+                assert_eq!(e.console(line), f.console(line), "{line}");
+            }
+            assert_eq!(rd32(e.core(), SEEN), rd32(f.core(), SEEN));
+            let esp = f.st.regs.esp - 0x100 - 8;
+            assert_eq!(rd32(e.core(), esp), rd32(f.core(), esp));
+            wr32(f.core_mut(), SUM, 0);
+        }
     }
 }

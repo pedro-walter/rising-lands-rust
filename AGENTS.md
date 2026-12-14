@@ -30,7 +30,8 @@ emulator that keeps the game playable throughout. Start with `docs/PLAN.md` (2 m
 * **Exact behaviour.** The `original` rules profile must stay bit-identical to the exe (difftest +
   lockstep replay). Fixes go behind `Fix::*` ids listed in `docs/FIXES.md`.
 * No host time, randomness or file access inside `rl-game`: use `ctx.host()`.
-* `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test --workspace` before every PR.
+* `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test --workspace` before every PR, the last two also
+  with `--features emu` (the emulator is behind it, off by default; `tools/ci-local.sh` does both).
 * Every commit message names the batch (`P3-007: economy stockpile (14 functions)`).
 * Ask the project owner before changing game rules, translations (`docs/FIXES.md` C12) or anything a
   player would notice.

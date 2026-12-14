@@ -4,12 +4,97 @@
 //! only the guest-ABI shims (import stubs, COM methods, nested guest calls), the stub census and
 //! fixture capture need the emulator (`machine.rs`), whose [`crate::machine::State`] holds a `Core`.
 
-use crate::{com, machine::Msg, vfs::Vfs};
+use crate::{com, vfs::Vfs};
 use std::{
     collections::{HashMap, VecDeque},
     path::Path,
     time::Instant,
 };
+
+pub const STUB_BASE: u32 = 0x7f00_0000;
+pub const STUB_SIZE: u32 = 0x10000;
+/// Return address pushed for guest callbacks; hitting it resumes the interrupted stub.
+pub const TRAMP: u32 = STUB_BASE;
+pub use rl_host::heap::{HEAP_BASE, HEAP_SIZE};
+
+pub struct Msg {
+    pub hwnd: u32,
+    pub message: u32,
+    pub wparam: u32,
+    pub lparam: u32,
+}
+
+pub use rl_host::win32::Window;
+
+/// Allocates guest memory and clears it.
+pub fn zeroed_alloc(m: &mut (impl AsCore + ?Sized), size: u32) -> u32 {
+    let a = m.core_mut().alloc(size);
+    let n = m.core().heap.size(a).expect("just allocated");
+    wr_bytes(m, a, &vec![0u8; n as usize]);
+    a
+}
+
+pub fn rd32(m: &(impl AsCore + ?Sized), addr: u32) -> u32 {
+    let mut b = [0u8; 4];
+    if !m.core().read(addr, &mut b) {
+        panic!("read32 {addr:#x}: unmapped");
+    }
+    u32::from_le_bytes(b)
+}
+
+pub fn wr32(m: &mut (impl AsCore + ?Sized), addr: u32, v: u32) {
+    wr_bytes(m, addr, &v.to_le_bytes());
+}
+
+#[cfg(any(test, feature = "testing"))]
+pub fn wr16(m: &mut (impl AsCore + ?Sized), addr: u32, v: u16) {
+    if !m.core_mut().write(addr, &v.to_le_bytes()) {
+        panic!("write16 {addr:#x}: unmapped");
+    }
+}
+
+pub fn rd_bytes(m: &(impl AsCore + ?Sized), addr: u32, n: usize) -> Vec<u8> {
+    let mut b = vec![0u8; n];
+    if !m.core().read(addr, &mut b) {
+        panic!("read {addr:#x}+{n}: unmapped");
+    }
+    b
+}
+
+/// Writes guest memory, as an import does: a capture collecting the import's writes sees it.
+pub fn wr_bytes(m: &mut (impl AsCore + ?Sized), addr: u32, b: &[u8]) {
+    let c = m.core_mut();
+    if !c.write(addr, b) {
+        panic!("write {addr:#x}+{}: unmapped", b.len());
+    }
+    c.note_host_write(addr, b);
+}
+
+pub fn rd_cstr(m: &(impl AsCore + ?Sized), addr: u32) -> String {
+    if addr == 0 {
+        return String::new();
+    }
+    let c = m.core();
+    let mut out = Vec::new();
+    let mut a = addr;
+    loop {
+        let mut b = [0u8; 1];
+        if !c.read(a, &mut b) || b[0] == 0 || out.len() > 4096 {
+            break;
+        }
+        out.push(b[0]);
+        a += 1;
+    }
+    out.iter().map(|&c| c as char).collect()
+}
+
+/// Writes a NUL-terminated string into a guest buffer of `cap` bytes.
+pub fn wr_cstr(m: &mut (impl AsCore + ?Sized), addr: u32, s: &str, cap: usize) -> usize {
+    let bytes: Vec<u8> = s.chars().map(|c| c as u32 as u8).take(cap.saturating_sub(1)).collect();
+    wr_bytes(m, addr, &bytes);
+    wr_bytes(m, addr + bytes.len() as u32, &[0]);
+    bytes.len()
+}
 
 /// The host's state: everything the host services, the pump, the clock and the replay keep,
 /// and every byte of guest memory ([`Core::ram`]).
@@ -120,7 +205,7 @@ impl Core {
     }
 
     /// First-fit allocation from the guest heap (the memory may be dirty; see
-    /// [`crate::machine::zeroed_alloc`]).
+    /// [`zeroed_alloc`]).
     pub fn alloc(&mut self, size: u32) -> u32 {
         self.heap.alloc(size)
     }
@@ -335,7 +420,6 @@ impl Core {
     /// the import stubs, one `ret N` per import (its address in the import's slot). Answers the
     /// imports' names, in stub order.
     pub fn map_guest(&mut self, img: &rl_mem::pe::Image) -> Result<Vec<String>, String> {
-        use crate::machine::{HEAP_BASE, HEAP_SIZE, STUB_BASE, STUB_SIZE, TRAMP};
         use rl_mem::{IMAGE_END, STACK_SIZE, STACK_TOP};
         self.ram.push(HostRam::new(img.base, (img.size + 0xfff) & !0xfff)?);
         for (a, d) in &img.chunks {
@@ -550,7 +634,7 @@ mod tests {
         // The allocator itself is tested in `rl_host::heap`.
         let mut c = core();
         let a = c.alloc(1);
-        assert_eq!(a, crate::machine::HEAP_BASE);
+        assert_eq!(a, HEAP_BASE);
         c.free(a);
         assert_eq!(c.heap.quarantine.len(), 1);
     }

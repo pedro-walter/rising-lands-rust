@@ -1,9 +1,11 @@
 //! Debug console: commands that poke the running game's memory (stockpile, cheats, ...).
 //! Opened with the key left of `1` in the window, or from scripts with `dbg <command>`.
 
-use crate::core::{CALL_TRAP, Console};
-use crate::machine::{AsCore, Core, Uc, rd_bytes, rd32, reg, set_reg, wr_bytes, wr32};
+use crate::core::{AsCore, Console, Core, rd_bytes, rd32, wr_bytes, wr32};
+#[cfg(feature = "emu")]
+use crate::{core::CALL_TRAP, machine::Uc, machine::reg, machine::set_reg};
 use rl_host::dplay::Message;
+#[cfg(feature = "emu")]
 use unicorn_engine::RegisterX86 as R;
 
 /// Per-player resource table: 8-byte entries indexed `player * 4 + kind`, current amount at +2 (u16).
@@ -58,6 +60,7 @@ const BLD_TIME: u32 = 0x495d90;
 const BLD_SLOTS: u32 = 1000;
 const BLD_SIZE: u32 = 0x114;
 
+#[cfg(feature = "emu")]
 /// Runs a guest function (Watcom register convention: EAX, EDX, EBX, ECX, then the stack) to its
 /// return and gives back EAX, leaving the interrupted guest state untouched. Only call this while
 /// the CPU is stopped, e.g. from the window's event loop or a script step.
@@ -65,6 +68,7 @@ pub fn call_guest(uc: &mut Uc, target: u32, regs: [u32; 4], stack: &[u32]) -> Re
     call_guest_with(uc, target, regs, &[], stack)
 }
 
+#[cfg(feature = "emu")]
 /// `call_guest` that also sets other registers (ESI, EDI) for the call; they are restored after it.
 fn call_guest_with(uc: &mut Uc, target: u32, regs: [u32; 4], extra: &[(R, u32)], stack: &[u32]) -> Result<u32, String> {
     crate::native::check_start(uc, target, CALL_TRAP)?;
@@ -124,6 +128,7 @@ fn call_guest_with(uc: &mut Uc, target: u32, regs: [u32; 4], extra: &[(R, u32)],
     }
 }
 
+#[cfg(feature = "emu")]
 impl Console for Uc<'_> {
     fn console_call(
         &mut self,
@@ -565,10 +570,7 @@ pub fn run(uc: &mut (impl Console + ?Sized), line: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::machine::testing::bare_uc;
-
+mod port_tests {
     /// The flat machine has no guest code: every game function a console command calls must be a port.
     #[test]
     fn the_commands_call_only_ports() {
@@ -585,6 +587,12 @@ mod tests {
             assert!(rl_game::port::find(addr).is_some(), "{addr:#x} is called by the console but is no port");
         }
     }
+}
+
+#[cfg(all(test, feature = "emu"))]
+mod tests {
+    use super::*;
+    use crate::machine::testing::bare_uc;
 
     /// Guest with player records at 0x590000 and the resource table zeroed.
     fn game() -> Uc<'static> {

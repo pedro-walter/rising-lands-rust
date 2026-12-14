@@ -15,16 +15,17 @@ crates/
   rl-port-macros `#[port(...)]` proc-macro: registers a Rust fn as the replacement of a guest function
   rl-game        the ported game code, one module per subsystem (economy, research, units, buildings, ai,
                  monsters, objectives, pathfind, ui, net_commands, save, crt, ...)
-  rl-hybrid      Unicorn runner (from rl-emu machine.rs, pe.rs, win32.rs, com.rs): PE loading, import stubs,
-                 Win32/COM shims on top of rl-host, native-replacement hooks, capture, coverage, debug console
+  rl-hybrid      the flat machine that runs the ports (host state, lockstep, net sync, debug console); with
+                 the feature `emu`, the Unicorn runner (from rl-emu machine.rs, pe.rs, win32.rs, com.rs): import
+                 stubs, Win32/COM shims, native-replacement hooks, capture, coverage
   rising-lands   the binary: options, launch flags, debug console UI, picks hybrid or pure mode; its
                  frontend maps rl-platform input to host keys, prompts and the host-drawn pointer
   rl-tool        disc extraction, asset conversion, `slice` (per-function decomp/disasm for agents), difftest, replay
 ```
 
 Dependencies point downwards: `rising-lands → rl-hybrid → rl-game → rl-host, rl-mem → rl-platform, rl-media,
-rl-net, rl-assets`. `rl-game` never depends on Unicorn. After P5, `rl-hybrid` becomes an optional feature
-(`emu`) and is deleted once nothing needs it.
+rl-net, rl-assets`. `rl-game` never depends on Unicorn. Since P5-08 the emulator is an optional feature
+(`emu`, off by default) of `rl-hybrid`, and is deleted once nothing needs it.
 
 ## How a ported function runs inside the emulator
 

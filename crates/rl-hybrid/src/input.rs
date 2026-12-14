@@ -2,7 +2,7 @@
 //! The window is `rl-platform`'s; the `rising-lands` binary turns its input into these messages.
 
 use crate::core::Core;
-use crate::machine::Msg;
+use crate::core::Msg;
 use std::time::Instant;
 
 pub const HWND_MAIN: u32 = 0x1000;

@@ -190,6 +190,7 @@ fn spawn((s, x): &(Script, Extra), dir: &Path, port: u16, o: &PairOpts) -> Res<C
         .env("RL_SCRIPT", &s.steps)
         .env("RL_TICKS", s.ticks.to_string())
         .env("RL_NATIVE", &o.native)
+        .env("RL_BACKEND", if o.native == "all" { "flat" } else { "emu" })
         .env("RL_LOCKSTEP", "1")
         .env("RL_MP_NET", "1")
         .env("RL_NET_LOOPBACK", "1")

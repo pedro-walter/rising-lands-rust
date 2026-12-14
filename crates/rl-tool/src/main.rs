@@ -3,11 +3,20 @@ mod disc;
 mod mp;
 mod replay;
 mod slice;
+#[cfg(feature = "emu")]
 mod synthetic;
 mod validate;
 
 use rl_assets::{Palette, cmp::SpriteArchive, eta, lzs, pie};
-use std::{env, error::Error, fs, fs::File, io::BufWriter, path::Path, process::ExitCode};
+use std::{
+    env,
+    error::Error,
+    fs,
+    fs::File,
+    io::BufWriter,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 const USAGE: &str = "\
 usage:
@@ -35,13 +44,13 @@ usage:
   rl-tool record [NAME...|all]           play scenarios/NAME.script headless with every port off,
                                          write NAME.rec (input) and NAME.hashes (state and
                                          screen hash per frame)
-  rl-tool replay [--backend emu|flat] [--native SEL] [--compare] [--bisect] [--twice] [NAME...|all]
+  rl-tool replay [--backend flat|emu] [--native SEL] [--compare] [--bisect] [--twice] [NAME...|all]
                                          replay recordings (RL_NATIVE selection SEL, default all)
                                          against NAME.hashes; --compare: original against SEL,
                                          first divergent frame, changed bytes and, if the screen
                                          differs, both frames as PPM images; --bisect: halve
                                          the ports to find the one that diverges
-  rl-tool validate [--backend emu|flat] [--dir DIR] [--clobber-ok REG,...] [-v] [--no-difftest] [--no-replay]
+  rl-tool validate [--backend flat|emu] [--dir DIR] [--clobber-ok REG,...] [-v] [--no-difftest] [--no-replay]
                   [--no-twice] [--esp-trace] [--ports ADDR|NAME,...] [NAME...|all]
                                          the batch checks at once: difftest of every port,
                                          replay --native all and replay --native none --twice
@@ -72,7 +81,7 @@ usage:
   rl-tool stubs [--native SEL] [NAME...|all]
                                          import stubs (Win32, COM) reached per caller: guest function
                                          or native port (default SEL all); writes <work>/stubs.csv
-  rl-tool audio-hash [--backend emu|flat] [--native SEL] [NAME...|all]
+  rl-tool audio-hash [--backend flat|emu] [--native SEL] [NAME...|all]
                                         is what the mixer plays the same with ports (default SEL
                                         all) as without (RL_AUDIO_HASH)
   rl-tool slice [--callers] [--asm-only] [--full] [--local DIR] ADDR|NAME...
@@ -80,11 +89,39 @@ usage:
                                          our names (from local/, or RL_LOCAL); --callers: the call
                                          sites in its callers instead
   common: --scenarios DIR (scenarios), --work DIR (local/replay), -j N (parallel runs or difftest threads,
-          default: one per core; capture: 4); --backend emu|flat (default emu): the machine of the runs
-          with every port on (RL_BACKEND); runs with ports off always use the emulator, and record,
-          coverage and stubs need it";
+          default: one per core; capture: 4); --backend flat|emu (default flat): the machine of the runs
+          with every port on (RL_BACKEND); runs with ports off always use the emulator.
+  The emulator is behind the feature `emu` (cargo build --release --workspace --features emu):
+  capture, record, difftest --synthetic, coverage, stubs, replay with ports off (--compare,
+  --bisect, --native) and --backend emu need it.";
 
 type Res<T = ()> = Result<T, Box<dyn Error>>;
+
+/// The options of `difftest --synthetic`.
+pub struct SyntheticArgs {
+    pub calls: u64,
+    pub seed: u64,
+    /// This call only.
+    pub only: Option<u64>,
+    pub install: PathBuf,
+    pub disc: PathBuf,
+    /// `local/` (the disassembly).
+    pub local: PathBuf,
+    pub inventory: PathBuf,
+}
+
+#[cfg(feature = "emu")]
+use synthetic::cmd_synthetic;
+
+#[cfg(not(feature = "emu"))]
+fn cmd_synthetic(_: &SyntheticArgs, _: &[String], _: &rl_game::difftest::Options, _: usize) -> Res<bool> {
+    Err(format!("difftest --synthetic {}", rl_hybrid::NEEDS_EMU).into())
+}
+
+/// An error for `what`, which runs the original's code, in a build without the emulator.
+fn need_emu(what: &str) -> Res {
+    if rl_hybrid::EMU { Ok(()) } else { Err(format!("{what} {}", rl_hybrid::NEEDS_EMU).into()) }
+}
 
 fn main() -> ExitCode {
     run(&env::args().skip(1).collect::<Vec<_>>())
@@ -93,10 +130,14 @@ fn main() -> ExitCode {
 fn run(a: &[String]) -> ExitCode {
     match a.first().map(String::as_str) {
         Some("slice") => return finish(parse_slice(&a[1..]).and_then(|s| slice::cmd_slice(&s))),
-        Some("capture") => return finish(parse_capture(&a[1..]).and_then(|c| difftest::cmd_capture(&c))),
+        Some("capture") => {
+            return finish(
+                need_emu("capture").and_then(|_| parse_capture(&a[1..])).and_then(|c| difftest::cmd_capture(&c)),
+            );
+        }
         Some("difftest") => {
             return match parse_difftest(&a[1..]).and_then(|(d, s)| match s {
-                Some(s) => synthetic::cmd_synthetic(&s, &d.ports, &d.opts, d.jobs),
+                Some(s) => cmd_synthetic(&s, &d.ports, &d.opts, d.jobs),
                 None => difftest::cmd_difftest(&d),
             }) {
                 Ok(true) => ExitCode::SUCCESS,
@@ -105,7 +146,12 @@ fn run(a: &[String]) -> ExitCode {
             };
         }
         Some("validate") => {
-            return match parse_validate(&a[1..]).and_then(|v| validate::cmd_validate(&v)) {
+            return match parse_validate(&a[1..]).and_then(|v| {
+                if !v.opts.flat() {
+                    need_emu("validate --backend emu")?;
+                }
+                validate::cmd_validate(&v)
+            }) {
                 Ok(true) => ExitCode::SUCCESS,
                 Ok(false) => ExitCode::FAILURE,
                 Err(e) => finish(Err(e)),
@@ -137,20 +183,27 @@ fn run(a: &[String]) -> ExitCode {
             return finish(mp::diff_files(a[1].as_ref(), a[2].as_ref(), &g, usize::MAX).map(|_| ()));
         }
         Some(cmd @ ("record" | "replay" | "coverage" | "stubs" | "audio-hash")) => {
-            return match parse_replay(&a[1..]).and_then(|(o, r, rest)| match cmd {
-                "record" => replay::cmd_record(&o, &rest).map(|_| true),
-                "replay" => {
-                    let g = fs::read_to_string("inventory/globals.csv").unwrap_or_default();
-                    replay::cmd_replay(&o, &r, &replay::parse_globals(&g))
+            return match parse_replay(&a[1..]).and_then(|(o, r, rest)| {
+                if matches!(cmd, "record" | "coverage" | "stubs") {
+                    need_emu(cmd)?;
+                } else if cmd == "replay" && (r.compare || r.native != "all" || !o.flat()) {
+                    need_emu("replay with ports off, or --backend emu,")?;
                 }
-                "audio-hash" => replay::cmd_audio_hash(&o, &rest, &r.native),
-                "stubs" => {
-                    let sel = if r.native_set { r.native.as_str() } else { "all" };
-                    replay::cmd_stubs(&o, &rest, sel, Path::new("inventory/functions.csv")).map(|_| true)
-                }
-                _ => {
-                    let sel = if r.native_set { r.native.as_str() } else { "none" };
-                    replay::cmd_coverage(&o, &rest, sel, Path::new("inventory/functions.csv")).map(|_| true)
+                match cmd {
+                    "record" => replay::cmd_record(&o, &rest).map(|_| true),
+                    "replay" => {
+                        let g = fs::read_to_string("inventory/globals.csv").unwrap_or_default();
+                        replay::cmd_replay(&o, &r, &replay::parse_globals(&g))
+                    }
+                    "audio-hash" => replay::cmd_audio_hash(&o, &rest, &r.native),
+                    "stubs" => {
+                        let sel = if r.native_set { r.native.as_str() } else { "all" };
+                        replay::cmd_stubs(&o, &rest, sel, Path::new("inventory/functions.csv")).map(|_| true)
+                    }
+                    _ => {
+                        let sel = if r.native_set { r.native.as_str() } else { "none" };
+                        replay::cmd_coverage(&o, &rest, sel, Path::new("inventory/functions.csv")).map(|_| true)
+                    }
                 }
             }) {
                 Ok(true) => ExitCode::SUCCESS,
@@ -336,9 +389,9 @@ fn parse_replay(a: &[String]) -> Res<(replay::Opts, replay::ReplayArgs, Vec<Stri
     Ok((o, r, which))
 }
 
-fn parse_difftest(a: &[String]) -> Res<(difftest::DifftestArgs, Option<synthetic::SyntheticArgs>)> {
+fn parse_difftest(a: &[String]) -> Res<(difftest::DifftestArgs, Option<SyntheticArgs>)> {
     let dir = |var| env::var_os(var).map(Into::into).unwrap_or_default();
-    let mut s = synthetic::SyntheticArgs {
+    let mut s = SyntheticArgs {
         calls: 0,
         seed: 1,
         only: None,

@@ -37,7 +37,7 @@ source. `--verify` reads every archive back (archive sha256, sha256 of the decom
 ```
 git checkout emu-pre-p5            # or emu-final
 export RL_INSTALL=<the INSTALHD folder> RL_DISC=<the extracted disc root>
-cargo build --release --workspace
+cargo build --release --workspace --features emu   # P5-08 put the emulator behind this feature
 target/release/rl-tool capture --scenario all -n 16 --out local/fixtures-new ADDR...   # all addresses in ONE call
 target/release/rl-tool difftest --dir local/fixtures-new ADDR...
 target/release/rl-tool difftest --synthetic N --seed S all                              # crt rows with a generator

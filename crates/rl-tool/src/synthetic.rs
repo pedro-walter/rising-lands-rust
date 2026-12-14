@@ -8,26 +8,14 @@
 //! much of the function the calls ran: its instructions never run, and its conditional jumps that
 //! always went the same way.
 
-use crate::Res;
+use crate::{Res, SyntheticArgs};
 use rl_game::difftest::{Options, run};
 use rl_game::port::Port;
 use rl_hybrid::synthetic::{NoFixture, Runner};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 mod generate;
-
-pub struct SyntheticArgs {
-    pub calls: u64,
-    pub seed: u64,
-    /// This call only.
-    pub only: Option<u64>,
-    pub install: PathBuf,
-    pub disc: PathBuf,
-    /// `local/` (the disassembly).
-    pub local: PathBuf,
-    pub inventory: PathBuf,
-}
 
 /// What became of one function's calls.
 #[derive(Default)]

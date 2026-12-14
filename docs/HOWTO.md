@@ -4,8 +4,9 @@ This repository contains **no game data**. You supply the disc image; `rl-tool` 
 still the property of its rights holders (Microïds). Check that you may use a copy where you live; the project
 neither ships nor hosts the game.
 
-The `rising-lands` binary plays the game by running the original `RISING.EXE` in an emulator (`rl-hybrid`);
-ported Rust functions replace the original ones as the port advances (see `PLAN.md`).
+The `rising-lands` binary plays the game with the ported Rust code: it reads your `RISING.EXE` for its data, and
+runs none of its code (see `PLAN.md`). No C toolchain is needed. The emulator that runs the original code is a
+development tool, off by default: `--features emu` (needs cmake and a C compiler), then `--backend emu`.
 
 ## 1. Get the disc image
 

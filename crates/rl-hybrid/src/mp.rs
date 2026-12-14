@@ -14,8 +14,8 @@
 //! after the last (the writing does not slow those steps, MP-02).
 //! Needs lockstep mode (`RL_LOCKSTEP`). Local data: never commit it.
 
+use crate::core::{Core, rd32};
 use crate::lockstep::{hash_range, hashed_ranges, screen_hash, screen_ppm, state_dump, state_hash};
-use crate::machine::{Core, rd32};
 use rl_game::layout::multiplayer::{LOCAL_HEAP, LOCAL_STATE, LocalHeap};
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
@@ -272,7 +272,7 @@ impl Wait {
             }
             Wait::Players(n) => net.players().len() < n,
             Wait::Sessions(n) => net.sessions().len() < n,
-            Wait::Screen(x) => crate::machine::rd_bytes(c, 0x4e2f78, 1)[0] != x,
+            Wait::Screen(x) => crate::core::rd_bytes(c, 0x4e2f78, 1)[0] != x,
         }
     }
 }

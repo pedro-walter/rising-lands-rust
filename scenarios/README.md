@@ -12,7 +12,7 @@ Each scenario is three files, none of which holds game data:
   checked too. A replay that diverges says which of the two differs.
 
 ```
-cargo build --release -p rising-lands -p rl-tool
+cargo build --release -p rising-lands -p rl-tool --features emu   # without emu: only replay all, validate, audio-hash
 target/release/rl-tool record NAME          # (re)make NAME.rec and NAME.hashes, every port off
 target/release/rl-tool replay all           # every port on, against the hashes
 target/release/rl-tool replay --native none --twice all

@@ -4,9 +4,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Unicorn runner that hosts the original executable and the native replacements"
+description = "The machine that runs the ported game, with an optional Unicorn runner for the original executable"
 
 [features]
+# The emulator (Unicorn): runs the original executable's code, for the development tools that need it
+# (fixture capture, ports-off runs, synthetic difftest, coverage, stub census). The game itself does not.
+emu = ["dep:unicorn-engine"]
 # Test helpers (`machine::testing`, `pe::testing`) for the tests of the `rising-lands` binary.
 testing = ["rl-mem/testing"]
 
@@ -19,7 +22,7 @@ rl-host = { path = "../rl-host" }
 rl-media = { path = "../rl-media" }
 rl-mem = { path = "../rl-mem" }
 rl-net = { path = "../rl-net" }
-unicorn-engine = { version = "2.1", default-features = false, features = ["arch_x86"] }
+unicorn-engine = { version = "2.1", default-features = false, features = ["arch_x86"], optional = true }
 
 [dev-dependencies]
 rl-mem = { path = "../rl-mem", features = ["testing"] }

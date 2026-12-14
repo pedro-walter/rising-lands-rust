@@ -1,12 +1,13 @@
-//! Rising Lands. For now this runs RISING.EXE on a software x86 CPU (`rl-hybrid`) with host-provided
-//! Windows and DirectX; ported functions replace the original ones as the port advances.
+//! Rising Lands: the ported functions of RISING.EXE on a flat machine (`rl-hybrid`) with host-provided
+//! Windows and DirectX. With the feature `emu`, `--backend emu` runs the original's code on a software
+//! x86 CPU instead.
 
 mod frontend;
 mod options;
 mod overlay;
 
-use rl_hybrid::core::{Core, Driver};
-use rl_hybrid::{audio, com, flat, input, lockstep, machine, video};
+use rl_hybrid::core::{Core, Driver, rd_bytes, rd32};
+use rl_hybrid::{audio, com, input, lockstep, video};
 use rl_platform::{App, AudioSource, Frame, Input, MouseButton, RgbFrame, ScriptAction, ScriptStep, Window};
 
 use std::{
@@ -27,16 +28,16 @@ fn run_custom_command(m: &mut dyn Driver, cmd: &str, arg: &str) -> bool {
         "mem" => {
             if let Some((a, l)) = arg.split_once(':') {
                 let (a, l) = (u32::from_str_radix(a, 16).unwrap_or(0), usize::from_str_radix(l, 16).unwrap_or(0));
-                eprintln!("[mem {a:x}] {:02x?}", machine::rd_bytes(m.core(), a, l));
+                eprintln!("[mem {a:x}] {:02x?}", rd_bytes(m.core(), a, l));
             }
         }
         // Debug: list the building table (index, +1, +2, +8, +0x72, +0x7c, +0xab).
         "bld" => {
             let c = m.core();
-            let base = machine::rd32(c, 0x4e19a0);
-            eprintln!("[bld] base={base:#x} blds={:#x}", machine::rd32(c, 0x4e19a4));
+            let base = rd32(c, 0x4e19a0);
+            eprintln!("[bld] base={base:#x} blds={:#x}", rd32(c, 0x4e19a4));
             for i in 0..800u32 {
-                let b = machine::rd_bytes(c, base + i * 0x114, 0x114);
+                let b = rd_bytes(c, base + i * 0x114, 0x114);
                 if b[2] != 0 {
                     if i == 0 {
                         eprintln!("[bld0] {:02x?}", b);
@@ -63,7 +64,7 @@ fn run_custom_command(m: &mut dyn Driver, cmd: &str, arg: &str) -> bool {
         "find" => {
             let (a, b) = xy(arg);
             for r in &m.core().ram {
-                let (lo, buf) = (r.base() as u64, machine::rd_bytes(m.core(), r.base(), r.len() as usize));
+                let (lo, buf) = (r.base() as u64, rd_bytes(m.core(), r.base(), r.len() as usize));
                 for w in [2usize, 4] {
                     let g = |i: usize| (0..w).fold(0i64, |v, k| v | (buf[i + k] as i64) << (8 * k));
                     for i in (0..buf.len().saturating_sub(24)).step_by(w) {
@@ -480,8 +481,9 @@ fn main() -> ExitCode {
     if let Some(i) = args.iter().position(|a| a == "--mission" || a == "--map") {
         args.drain(i..(i + 2).min(args.len()));
     }
-    // `--backend emu|flat` (default `RL_BACKEND`, else emu): the machine the game runs on.
-    let mut backend = env::var("RL_BACKEND").ok().filter(|b| !b.is_empty()).unwrap_or_else(|| "emu".into());
+    // `--backend flat|emu` (default `RL_BACKEND`, else flat): the machine the game runs on; `emu`
+    // needs the feature of that name.
+    let mut backend = env::var("RL_BACKEND").ok().filter(|b| !b.is_empty()).unwrap_or_else(|| "flat".into());
     if let Some(i) = args.iter().position(|a| a == "--backend") {
         if let Some(b) = args.get(i + 1) {
             backend = b.clone();
@@ -509,12 +511,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let exe = install.join("RISING.EXE");
-    let made: Result<Box<dyn Driver>, Box<dyn std::error::Error>> = match backend.as_str() {
-        "emu" => machine::Machine::new(&exe, &install, &disc, &userdir()).map(|m| Box::new(m) as Box<dyn Driver>),
-        "flat" => flat::FlatMachine::new(&exe, &install, &disc, &userdir()).map(|m| Box::new(m) as Box<dyn Driver>),
-        other => Err(format!("unknown backend `{other}` (emu or flat)").into()),
-    };
-    let mut m = match made {
+    let mut m = match rl_hybrid::open(&backend, &exe, &install, &disc, &userdir()) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("error: {e}");
@@ -632,8 +629,11 @@ fn video_tick(c: &mut Core) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rl_hybrid::core::AsCore;
-    use rl_hybrid::machine::testing::machine;
+    #[cfg(feature = "emu")]
+    use rl_hybrid::{
+        core::AsCore,
+        machine::{self, testing::machine},
+    };
 
     #[test]
     fn coordinate_parsing_is_forgiving() {
@@ -643,6 +643,7 @@ mod tests {
         assert_eq!(xy("-5,7"), (-5, 7));
     }
 
+    #[cfg(feature = "emu")]
     #[test]
     fn script_actions_drive_the_guest_input_queue() {
         let mut m = machine(&[0xeb, 0xfe], &[]);
@@ -679,6 +680,7 @@ mod tests {
         assert!(!apply_script_action(&mut m, &ScriptAction::Quit));
     }
 
+    #[cfg(feature = "emu")]
     #[test]
     fn hybrid_app_runs_headless_with_rl_platform() {
         // Poll PeekMessageA in a loop (like the game's message pump) so each tick yields cleanly.
@@ -704,6 +706,7 @@ mod tests {
         assert_eq!(machine::rd_bytes(app.m.core(), 0x40_3000, 1), [9]);
     }
 
+    #[cfg(feature = "emu")]
     #[test]
     fn headless_scripted_clicks_send_the_original_message_sequence() {
         // Poll PeekMessageA with PM_NOREMOVE, so the posted messages stay queued for inspection.
@@ -745,6 +748,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "emu")]
     #[test]
     fn typed_text_reaches_the_guest_as_cp1252() {
         assert_eq!(cp1252('A'), Some(b'A'));
@@ -771,6 +775,7 @@ mod tests {
         assert!(userdir().ends_with("rising-lands"));
     }
 
+    #[cfg(feature = "emu")]
     #[test]
     fn screenshot_of_the_primary_surface_is_a_png() {
         let mut m = machine(&[0xeb, 0xfe], &[]);
@@ -796,6 +801,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(feature = "emu")]
     #[test]
     fn video_tick_advances_only_when_a_movie_plays() {
         let mut m = machine(&[0xeb, 0xfe], &[]);

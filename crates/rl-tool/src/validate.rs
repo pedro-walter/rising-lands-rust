@@ -75,7 +75,7 @@ pub fn cmd_validate(a: &ValidateArgs) -> Res<bool> {
     let o = &a.opts;
     let checks = if o.flat() { FLAT_CHECKS } else { CHECKS };
     if o.flat() && a.esp_trace {
-        return Err("--esp-trace needs the emulator (--backend emu)".into());
+        return Err("--esp-trace needs the emulator (--backend emu, built with --features emu)".into());
     }
     let quick = !a.ports.is_empty();
     let mut names = if a.run_replay || a.run_twice { pick(&o.scenarios, "rec", &a.which)? } else { Vec::new() };
