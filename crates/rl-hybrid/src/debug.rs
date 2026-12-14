@@ -569,6 +569,23 @@ mod tests {
     use super::*;
     use crate::machine::testing::bare_uc;
 
+    /// The flat machine has no guest code: every game function a console command calls must be a port.
+    #[test]
+    fn the_commands_call_only_ports() {
+        let called = [
+            0x470f98, // tech
+            0x457058, // purge
+            0x475118, // grudge
+            0x4456c9, // steal
+            0x47d314, // aiexec
+            0x47fc1b, // diplo
+            0x457b87, 0x457122, 0x4530fd, 0x44fe42, 0x445fbc, // spawn
+        ];
+        for addr in called {
+            assert!(rl_game::port::find(addr).is_some(), "{addr:#x} is called by the console but is no port");
+        }
+    }
+
     /// Guest with player records at 0x590000 and the resource table zeroed.
     fn game() -> Uc<'static> {
         let mut uc = bare_uc();
