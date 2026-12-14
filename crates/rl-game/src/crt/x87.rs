@@ -503,12 +503,13 @@ mod tests {
 
     /// The game's arithmetic must not call the host's transcendental functions: their last bits differ between
     /// platforms (glibc's `atan2` is not even correctly rounded). Checks the code before the tests of each file,
-    /// in this crate and in `rl-mem`. Method calls only, so that the free function `rl_mem::x87::ln` is not seen.
+    /// in this crate and in `rl-mem`. Method calls (`.sin(`) and `f64::`/`f32::` paths, so that the own free
+    /// functions (`rl_mem::x87::ln`, `atan2`) are not seen; `exp` as a path only (`F80::exp` is the exponent field).
     #[test]
     fn no_host_transcendental_calls_in_the_ported_math() {
-        const NAMES: [&str; 17] = [
-            "atan2", "atan", "asin", "acos", "sin", "cos", "tan", "sinh", "cosh", "tanh", "ln", "ln_1p", "log",
-            "log10", "log2", "powf", "cbrt",
+        const NAMES: [&str; 26] = [
+            "atan2", "atan", "asin", "acos", "sin", "cos", "tan", "sin_cos", "sinh", "cosh", "tanh", "asinh", "acosh",
+            "atanh", "ln", "ln_1p", "log", "log10", "log2", "exp2", "exp_m1", "powf", "powi", "cbrt", "hypot", "gamma",
         ];
         let roots =
             [concat!(env!("CARGO_MANIFEST_DIR"), "/src"), concat!(env!("CARGO_MANIFEST_DIR"), "/../rl-mem/src")];
@@ -527,7 +528,9 @@ mod tests {
             }
         }
         assert!(files.len() > 20, "the sources were found");
-        let calls: Vec<String> = NAMES.iter().map(|n| format!(".{n}(")).collect();
+        let calls: Vec<String> =
+            NAMES.iter().flat_map(|n| [format!(".{n}("), format!("f64::{n}("), format!("f32::{n}(")]).collect();
+        let calls = [calls, vec!["f64::exp(".into(), "f32::exp(".into()]].concat();
         for path in files {
             let text = std::fs::read_to_string(&path).unwrap();
             let code = text.split("#[cfg(test)]").next().unwrap();
