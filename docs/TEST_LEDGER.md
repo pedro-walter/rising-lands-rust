@@ -5,7 +5,7 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-860 tests.
+888 tests.
 
 ## By model
 
@@ -14,6 +14,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | Opus 5.5 | 427 |
 | Haiku 5.5 | 238 |
 | Sonnet 5.5 | 188 |
+| Opus 4.5 | 28 |
 | CCode | 6 |
 | kilo/kilo-auto/free | 1 |
 
@@ -104,6 +105,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | P5-09 | 10 |
 | UT-01 | 1 |
 | UT-16 | 42 |
+| UT-17 | 28 |
 | speed | 1 |
 | tests | 56 |
 | - | 34 |
@@ -173,7 +175,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (567)
+### rl_game (595)
 
 | test | batch | model |
 |---|---|---|
@@ -309,11 +311,23 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::crt::heap::small_remainders_are_taken_whole_and_big_requests_get_a_new_miniheap` | P3-CRT-heap | Opus 5.5 |
 | `rl_game::crt::heap::realloc_expands_in_place_moves_and_shrinks` | P3-CRT-heap | Opus 5.5 |
 | `rl_game::crt::heap::grow_size_rounds_to_pages_and_refuses_overflow` | P3-CRT-heap | Opus 5.5 |
+| `rl_game::crt::heap::free_lists_and_single_head_are_freed` | UT-17 | Opus 4.5 |
+| `rl_game::crt::heap::debug_symbols_and_name_lookup` | UT-17 | Opus 4.5 |
+| `rl_game::crt::heap::link_inserts_between_miniheaps_and_load_returns_the_existing_head` | UT-17 | Opus 4.5 |
+| `rl_game::crt::heap::successors_come_from_rover_ends_scan_and_fallback` | UT-17 | Opus 4.5 |
+| `rl_game::crt::heap::expand_overflow_and_whole_free_block` | UT-17 | Opus 4.5 |
 | `rl_game::crt::io::os_errors_map_to_errno` | P3-012 | Opus 5.5 |
 | `rl_game::crt::io::remove_deletes_a_file_once` | P4-09 | Opus 5.5 |
 | `rl_game::crt::io::open_seek_tell_close` | P3-012 | Opus 5.5 |
 | `rl_game::crt::io::table_full_and_mode_helpers` | P3-012 | Opus 5.5 |
 | `rl_game::crt::io::directories_and_free` | P3-012 | Opus 5.5 |
+| `rl_game::crt::io::temp_names_have_the_process_id_and_byte` | UT-17 | Opus 4.5 |
+| `rl_game::crt::io::getcwd_allocates_or_reports_errors` | UT-17 | Opus 4.5 |
+| `rl_game::crt::io::tell_and_handles_full_edge_cases` | UT-17 | Opus 4.5 |
+| `rl_game::crt::io::sopen_modes_create_truncate_append_and_default_binary` | UT-17 | Opus 4.5 |
+| `rl_game::crt::io::sopen_console_hook_claims_con` | UT-17 | Opus 4.5 |
+| `rl_game::crt::io::read_handles_text_binary_errors_and_console_hook` | UT-17 | Opus 4.5 |
+| `rl_game::crt::io::free_slot_52222c_frees_a_set_block_only` | UT-17 | Opus 4.5 |
 | `rl_game::crt::matherr::the_code_says_the_type_and_the_result` | P4-10 | Opus 5.5 |
 | `rl_game::crt::matherr::the_message_goes_to_the_error_stream` | P4-10 | Opus 5.5 |
 | `rl_game::crt::number::numbers_as_text` | P4-10 | Opus 5.5 |
@@ -338,6 +352,10 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::crt::startup::the_process_is_prepared` | P4-09 | Opus 5.5 |
 | `rl_game::crt::startup::the_fpu_is_found_once` | P4-09 | Opus 5.5 |
 | `rl_game::crt::startup::the_standard_streams_are_listed_and_closed` | P4-09 | Opus 5.5 |
+| `rl_game::crt::startup::start_prepares_and_ends_the_program` | UT-17 | Opus 4.5 |
+| `rl_game::crt::startup::a_missing_thread_record_ends_the_program` | UT-17 | Opus 4.5 |
+| `rl_game::crt::startup::standard_streams_without_memory_end_the_program` | UT-17 | Opus 4.5 |
+| `rl_game::crt::startup::close_all_closes_the_lists_and_division_check_sets_the_flaw` | UT-17 | Opus 4.5 |
 | `rl_game::crt::startup::thread_records_are_freed` | P4-09 | Opus 5.5 |
 | `rl_game::crt::stdio::mode_strings` | P3-012 | Haiku 5.5 |
 | `rl_game::crt::stdio::buffer_seek_and_string_put` | P3-012 | Haiku 5.5 |
@@ -346,6 +364,11 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::crt::stdio::fwrite_fputc_and_flush` | P3-CRT-stdio | Opus 5.5 |
 | `rl_game::crt::stdio::fgets_getc_and_buffers` | P3-CRT-stdio | Opus 5.5 |
 | `rl_game::crt::stdio::sprintf_conversions` | P3-CRT-stdio | Opus 5.5 |
+| `rl_game::crt::stdio::fread_large_buffers_allocations_and_text_edges` | UT-17 | Opus 4.5 |
+| `rl_game::crt::stdio::ftell_and_fseek_move_inside_and_outside_buffers` | UT-17 | Opus 4.5 |
+| `rl_game::crt::stdio::open_stream_close_release_and_fclose` | UT-17 | Opus 4.5 |
+| `rl_game::crt::stdio::new_stream_and_fopen_paths` | UT-17 | Opus 4.5 |
+| `rl_game::crt::stdio::alloc_buffer_sizes_and_write_error_paths` | UT-17 | Opus 4.5 |
 | `rl_game::crt::string::atoi_cases` | P3-CRT | Haiku 5.5 |
 | `rl_game::crt::string::strcmp_orders_like_bytes` | P3-CRT | Haiku 5.5 |
 | `rl_game::crt::string::stricmp_and_strncpy` | P3-CRT | Haiku 5.5 |
@@ -382,6 +405,13 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::difftest::key_polls_answer_from_the_record` | P4-05 | Opus 5.5 |
 | `rl_game::difftest::unrecorded_imports_fail_and_are_reported` | tests | Haiku 5.5 |
 | `rl_game::difftest::recorded_misc_imports_answer` | tests | Haiku 5.5 |
+| `rl_game::difftest::fixtures_reject_bad_version_and_trailing_bytes` | UT-17 | Opus 4.5 |
+| `rl_game::difftest::report_lists_every_difference_kind` | UT-17 | Opus 4.5 |
+| `rl_game::difftest::recorded_names_volumes_dialogs_and_files` | UT-17 | Opus 4.5 |
+| `rl_game::difftest::recorded_mci_calls_answer` | UT-17 | Opus 4.5 |
+| `rl_game::difftest::recorded_directdraw_extra_methods` | UT-17 | Opus 4.5 |
+| `rl_game::difftest::replay_backend_rules_and_host_reads` | UT-17 | Opus 4.5 |
+| `rl_game::difftest::a_panicking_port_propagates_out_of_run` | UT-17 | Opus 4.5 |
 | `rl_game::diplomacy::grudges_count_to_the_threshold_and_clamp` | P2-07 | Opus 5.5 |
 | `rl_game::diplomacy::an_everyone_event_hits_all_twelve_pairs` | P2-07 | Opus 5.5 |
 | `rl_game::diplomacy::nudges_clamp_and_only_clans_below_four_count` | UT-16 | Haiku 5.5 |
