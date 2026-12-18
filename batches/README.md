@@ -83,3 +83,4 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | MP-03 | Multiplayer: optional computer clans, AI run by the host (done) | MP-02 | opus |
 | MP-04 | Multiplayer: right-click deselect sent as a command (C17) (done) | MP-03 | sonnet |
 | MP-05 | Multiplayer: no movie on an alliance with no name (C16); AI seed in real games | MP-04 | sonnet |
+| P6-01 | Replay coverage of the giants' unreached code | P5-10 | sonnet |
