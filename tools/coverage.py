@@ -15,7 +15,8 @@ for f in data["files"]:
     rows.append((name, s["count"], s["count"] - s["covered"]))
 
 def match(name):
-    return not paths or any(name == p.rstrip("/") or name.startswith(p.rstrip("/") + "/") or name.startswith(p) for p in paths)
+    # A file, or a directory and everything under it (`rl-game/src/ai` must not match `ai_tests.rs`).
+    return not paths or any(name == p.rstrip("/") or name.startswith(p.rstrip("/") + "/") for p in paths)
 
 sel = sorted((r for r in rows if match(r[0])), key=lambda r: (-r[2], r[0]))
 pct = lambda n, u: 100.0 * (n - u) / n if n else 100.0
