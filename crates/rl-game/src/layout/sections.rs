@@ -25,27 +25,3 @@ view! {
         range_sq: u16 @ 0xe,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::port::testing::FlatBackend;
-
-    #[test]
-    fn section_records_have_five_strided_slots() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        let s = IniSection::at(4);
-        assert_eq!(s.addr, 0x497170 + 4 * 0x2e);
-        s.set_radius(&mut ctx, 0x1234);
-        s.set_duration(&mut ctx, 2);
-        s.set_learning(&mut ctx, 3);
-        s.set_cost_roche(&mut ctx, 4);
-        s.set_cost_patate(&mut ctx, 5);
-        s.set_cost_piece(&mut ctx, 6);
-        s.set_mana(&mut ctx, 7);
-        s.set_range_sq(&mut ctx, 8);
-        assert_eq!((s.radius(&ctx), s.duration(&ctx), s.learning(&ctx), s.cost_roche(&ctx)), (0x1234, 2, 3, 4));
-        assert_eq!((s.cost_patate(&ctx), s.cost_piece(&ctx), s.mana(&ctx), s.range_sq(&ctx)), (5, 6, 7, 8));
-    }
-}

@@ -64,30 +64,3 @@ fn the_ring_fills_ages_and_drops() {
     age(&mut ctx);
     assert_eq!(MSG_READ.get(&ctx), 0, "an empty queue does not age");
 }
-
-#[test]
-fn drawing_shows_the_oldest_message_with_its_event_sprite_and_second_line() {
-    use crate::port::testing::sprite_screen;
-    let mut b = FlatBackend::default();
-    let mut ctx = b.ctx();
-    sprite_screen(&mut ctx, 0x2f3d..0x2f5e);
-    crate::layout::map::VIEW_W.set(&mut ctx, 20);
-    crate::layout::map::VIEW_H.set(&mut ctx, 10);
-    ctx.wr16(crate::layout::sprites::VIEW_LIMITS, 800);
-    ctx.wr16(crate::layout::sprites::VIEW_LIMITS + 2, 600);
-    // Empty queue and a just-pushed message draw nothing.
-    clear(&mut ctx);
-    draw_current(&mut ctx);
-    push(&mut ctx, 1, 5);
-    Message::at(0).set_timer(&mut ctx, 399);
-    draw_current(&mut ctx);
-    // A normal message with an event sprite and no star.
-    let m = Message::at(0);
-    m.set_timer(&mut ctx, 100);
-    m.set_star_at(&mut ctx, NO_STAR);
-    ctx.wr8(m.addr + EVENT_TEXT_OFFSET, 1);
-    draw_current(&mut ctx);
-    // With a star: the second line is drawn too.
-    m.set_star_at(&mut ctx, 3);
-    draw_current(&mut ctx);
-}

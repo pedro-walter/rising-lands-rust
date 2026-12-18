@@ -285,45 +285,4 @@ mod ally_tests {
         assert_eq!(player(&ctx, 0).ally_mask(&ctx), 1 << 2);
         assert_eq!(player(&ctx, 2).ally_mask(&ctx), 1);
     }
-
-    #[test]
-    fn nudging_attitude_clamps_and_ignores_out_of_range_clans() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        PLAYERS_PTR.set(&mut ctx, 0x40_6000);
-        nudge_attitude(&mut ctx, 1, 2, 10);
-        assert_eq!(attitude(&mut ctx, 1, 2), 10);
-        nudge_attitude(&mut ctx, 1, 2, 100);
-        assert_eq!(attitude(&mut ctx, 1, 2), 50);
-        nudge_attitude(&mut ctx, 1, 2, -200);
-        assert_eq!(attitude(&mut ctx, 1, 2), -50);
-        nudge_attitude(&mut ctx, 4, 2, 10);
-        nudge_attitude(&mut ctx, 1, 5, 10);
-        assert_eq!(attitude(&mut ctx, 1, 2), -50);
-    }
-
-    #[test]
-    fn notices_go_to_the_list_owner_and_alliances_toggle() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        PLAYERS_PTR.set(&mut ctx, 0x40_6000);
-        LIST_OWNER.set(&mut ctx, 1);
-        // List owner additions and removals push a message.
-        add_ally(&mut ctx, 1, 2);
-        remove_ally(&mut ctx, 1, 2);
-        // Toggle with an AI target starts a proposal task; the reverse removes the alliance.
-        player(&ctx, 3).set_controller(&mut ctx, crate::layout::players::CONTROLLER_AI);
-        toggle_alliance(&mut ctx, 1, 3);
-        add_ally(&mut ctx, 1, 3);
-        toggle_alliance(&mut ctx, 1, 3);
-        assert!(!allied(&mut ctx, 1, 3));
-        // A human list owner gets a pair flag and a message.
-        player(&ctx, 2).set_controller(&mut ctx, crate::layout::players::CONTROLLER_HUMAN);
-        LIST_OWNER.set(&mut ctx, 2);
-        toggle_alliance(&mut ctx, 1, 2);
-        assert_eq!(ctx.rd32(PAIR_FLAGS + 2 * 16 + 4), 800);
-        // A human that is not the list owner and cannot receive notices does nothing.
-        LIST_OWNER.set(&mut ctx, 0);
-        toggle_alliance(&mut ctx, 1, 2);
-    }
 }

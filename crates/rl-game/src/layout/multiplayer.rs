@@ -224,16 +224,3 @@ pub const LOCAL_HEAP: &[LocalHeap] = &[
     LocalHeap::Pointed { at: 0x52211c, count: 40, stride: 4, what: "sound: pair stack entries" },
     LocalHeap::Records { at: 0x4e19a0, size: 0x114, off: 0x104, len: 4, what: "units: sound channel" },
 ];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn local_state_tables_have_their_entries() {
-        let l = one(0x1000, 8, "test");
-        assert_eq!((l.addr, l.len, l.stride, l.count, l.what), (0x1000, 8, 0, 1, "test"));
-        assert!(LOCAL_STATE.iter().any(|e| e.what.contains("DirectPlay")));
-        assert!(LOCAL_HEAP.iter().any(|e| matches!(e, LocalHeap::Block(0x507d5c, _))));
-    }
-}

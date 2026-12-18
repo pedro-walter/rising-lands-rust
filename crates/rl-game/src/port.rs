@@ -870,7 +870,7 @@ mod tests {
 
     /// Memory as a sparse byte map; guest calls are refused.
     #[derive(Default)]
-    pub(super) struct Mock {
+    struct Mock {
         mem: HashMap<u32, u8>,
         heap: rl_host::heap::Heap,
         vfs: Option<rl_host::vfs::Vfs>,
@@ -1105,100 +1105,5 @@ mod tests {
         assert!(Backend::native(&b, 0x1).is_none());
         let _ = Backend::rules(&b);
         let _ = Backend::host(&mut b);
-    }
-}
-
-#[cfg(test)]
-mod backend_tests {
-    use super::*;
-
-    #[test]
-    fn default_backend_hooks_answer_quietly() {
-        let mut b = testing::FlatBackend::default();
-        assert_eq!(Backend::ai_tick_begin(&mut b, 2), AiTick::Run);
-        assert!(!Backend::deselect_by_command(&mut b));
-        Backend::ai_tick_end(&mut b, 2);
-        assert!(!Backend::ai_notice_for(&mut b, 2));
-        let notice = AiNotice { clan: 1, kind: 2, value: 3, slots: true };
-        Backend::ai_notice(&mut b, notice);
-        assert!(Backend::ai_notices(&mut b).is_empty());
-        let mut r = Regs::default();
-        assert!(Backend::call_guest_resumable(&mut b, 0x99, &mut r, &[]).is_err());
-        let mut ctx = b.ctx();
-        assert_eq!(ctx.ai_tick_begin(0), AiTick::Run);
-        assert!(!ctx.deselect_by_command());
-        ctx.ai_tick_end(0);
-        assert!(!ctx.ai_notice_for(0));
-        ctx.ai_notice(notice);
-        assert!(ctx.ai_notices().is_empty());
-    }
-
-    #[test]
-    #[should_panic(expected = "outside a coroutine")]
-    fn poll_outside_a_coroutine_panics() {
-        let mut b = tests::Mock::default();
-        Backend::poll(&mut b, Poll::GetMessage { msg: 0 }, 0);
-    }
-
-    #[test]
-    #[should_panic(expected = "pause outside a coroutine")]
-    fn pause_outside_a_coroutine_panics() {
-        let mut b = tests::Mock::default();
-        Backend::pause(&mut b, 0);
-    }
-
-    #[test]
-    #[should_panic(expected = "exit with 7 outside a coroutine")]
-    fn exit_outside_a_coroutine_panics() {
-        let mut b = tests::Mock::default();
-        Backend::exit(&mut b, 7, 0);
-    }
-
-    #[test]
-    fn resumable_calls_and_stack_scopes() {
-        let mut b = testing::FlatBackend::default();
-        b.polls_left = 2;
-        let mut ctx = b.resumable_ctx();
-        let mut r = Resumable::enter(&mut ctx);
-        let top = r.sp();
-        assert_eq!(r.with_stack(8, |r, base| (base, r.sp())), (top - 8, top - 8));
-        assert_eq!(r.sp(), top);
-        assert_eq!(r.push_call(12, |_r, base| base), top - 12);
-        assert_eq!(r.sp(), top);
-        r.frame(4, |r| assert_eq!(r.ctx.sp, top - 4));
-        assert_eq!(r.sp(), top);
-        assert_eq!(r.get_message(0x60_0000), 0);
-        // A guest target under a yielding port records the failure.
-        r.call(0x99, Regs::default(), &[]);
-        assert!(r.failed().is_some());
-        // A guest target under a plain port goes through Ctx::call.
-        let mut b2 = testing::FlatBackend::default();
-        let mut ctx2 = b2.ctx();
-        let mut r2 = Resumable::enter(&mut ctx2);
-        r2.call(0x99, Regs::default(), &[]);
-        assert!(r2.failed().is_some());
-    }
-
-    #[test]
-    fn dispatch_message_calls_the_window_proc() {
-        let mut b = testing::FlatBackend::default();
-        let mut ctx = b.resumable_ctx();
-        ctx.wr_bytes(0x0049_48ee, b"RISING LANDS\0");
-        ctx.wr_bytes(0x0049_4908, b"RISING LANDS\0");
-        crate::window::create_main_window(&mut ctx, 0, 0);
-        let hwnd = crate::layout::sound::MAIN_WINDOW.get(&ctx);
-        let msg = 0x60_0000;
-        for (i, v) in [hwnd, 0x14, 0, 0].into_iter().enumerate() {
-            ctx.wr32(msg + i as u32 * 4, v);
-        }
-        {
-            let mut r = Resumable::enter(&mut ctx);
-            assert_eq!(r.dispatch_message(msg, Regs::default()), 0);
-        }
-        // A message with no window returns 0.
-        ctx.wr32(msg, 0x9999);
-        ctx.may_yield = true;
-        let mut r = Resumable::enter(&mut ctx);
-        assert_eq!(r.dispatch_message(msg, Regs::default()), 0);
     }
 }

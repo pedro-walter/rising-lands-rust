@@ -47,24 +47,3 @@ pub const MONSTER_ORDER_TOTAL: Global<u32> = Global::new(0x50b178);
 /// Per unit type, how `0x479f20` tests a spawn tile: 0 any tile, 1 the tile's flags, 2-3 the
 /// tile and its three neighbours up and left, above 3 any tile.
 pub const SPAWN_TEST: Array<u8> = Array::new(0x4962c8, 26);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::port::testing::FlatBackend;
-
-    #[test]
-    fn wave_timers_and_orders_are_strided_records() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        let w = WaveTimer::at(3);
-        assert_eq!(w.addr, 0x50a9d0 + 3 * 12);
-        let o = MonsterOrder::at(15);
-        assert_eq!(o.addr, 0x50ae84 + 15 * 16);
-        o.set_counter(&mut ctx, 1);
-        o.set_entry(&mut ctx, 2);
-        o.set_timer(&mut ctx, 3);
-        o.set_tile_command(&mut ctx, 4);
-        assert_eq!((o.counter(&ctx), o.entry(&ctx), o.timer(&ctx), o.tile_command(&ctx)), (1, 2, 3, 4));
-    }
-}

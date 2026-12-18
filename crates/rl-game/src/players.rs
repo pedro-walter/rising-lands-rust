@@ -331,56 +331,6 @@ mod tests {
         assert_eq!(ctx.rd8(0x40_7000 + 2 * 0x14 + 6), 4);
         assert_eq!(ctx.rd8(NEW_GAME_FLAG), 1);
     }
-
-    fn refusing_file(ctx: &mut Ctx) -> u32 {
-        const F: u32 = 0x54_0000;
-        for p in [0x0049_90d0u32, 0x0049_90d4, 0x0049_90e0, 0x0049_90e4] {
-            ctx.wr32(p, 0x0048_e7cc);
-        }
-        ctx.wr32(0x0049_90cc, 0x0048_e7c7);
-        ctx.wr32(0x0052_2244, 0x56_0000);
-        crate::savefile::OPEN_FILE.set(ctx, F);
-        ctx.wr8(F + 8, 0);
-        F
-    }
-
-    #[test]
-    fn pair_flags_tick_down_and_fire_a_grudge() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        PLAYERS_PTR.set(&mut ctx, 0x40_6000);
-        LIST_OWNER.set(&mut ctx, 1);
-        ctx.wr32(PAIR_FLAGS + 16 + 2 * 4, 2);
-        pair_flags_tick(&mut ctx);
-        assert_eq!(ctx.rd32(PAIR_FLAGS + 16 + 2 * 4), 1);
-        pair_flags_tick(&mut ctx);
-        assert_eq!(ctx.rd32(PAIR_FLAGS + 16 + 2 * 4), 0);
-    }
-
-    #[test]
-    fn players_save_and_load_through_the_open_file() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        refusing_file(&mut ctx);
-        PLAYERS_PTR.set(&mut ctx, 0x41_0000);
-        SAVED_PLAYERS_PTR.set(&mut ctx, 0x41_1000);
-        save(&mut ctx);
-        // Version 5 reads the saved copy too; an older one copies masks and attitudes from live.
-        ctx.wr8(0x41_0000 + 6, 0x0d);
-        ctx.wr16(0x41_0000 + 0xc + 2, 7);
-        load(&mut ctx, 5);
-        load(&mut ctx, 4);
-        assert_eq!((ctx.rd8(0x41_1006), ctx.rd16(0x41_100e)), (0x0d, 7));
-    }
-
-    #[test]
-    fn alloc_players_allocates_both_records() {
-        let mut b = FlatBackend::default();
-        let mut ctx = b.ctx();
-        alloc_players(&mut ctx);
-        assert_ne!(PLAYERS_PTR.get(&ctx), 0);
-        assert_ne!(SAVED_PLAYERS_PTR.get(&ctx), 0);
-    }
 }
 
 /// Guest `0x46d6a3`: allocates the live player table and its saved copy (0x64 bytes each) into

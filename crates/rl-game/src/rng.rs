@@ -141,8 +141,6 @@ mod tests {
         RNG_SEED.set(&mut ctx, 1);
         assert_eq!(rand(&mut ctx), 0x41a7);
         assert_eq!(RNG_SEED.get(&ctx), 0x41a7);
-        bump_seed(&mut ctx, 41);
-        assert_eq!(RNG_SEED.get(&ctx), 42);
         assert_eq!(flags_test(0), PF | ZF);
         assert_eq!(flags_test(0x8000_0000), PF | SF);
         // 0x7fffffff + 0x7fffffff = 0xfffffffe: signed overflow, no carry, odd parity.

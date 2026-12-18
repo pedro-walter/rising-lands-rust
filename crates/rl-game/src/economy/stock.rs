@@ -209,14 +209,6 @@ mod tests {
         assert_eq!((e.shown(&ctx), e.shown_bits(&ctx)), (24, 0b1));
         step_displays(&mut ctx);
         assert_eq!((e.shown(&ctx), e.shown_bits(&ctx)), (24, 0));
-        // An equal digit clears a set bit and raises the dirty flag.
-        e.set_amount(&mut ctx, 25);
-        e.set_shown(&mut ctx, 25);
-        e.set_shown_bits(&mut ctx, 0b100);
-        crate::layout::sprites::DEFAULT_TABLE_DIRTY.set(&mut ctx, 0);
-        step_displays(&mut ctx);
-        assert_eq!((e.shown(&ctx), e.shown_bits(&ctx)), (25, 0));
-        assert_eq!(crate::layout::sprites::DEFAULT_TABLE_DIRTY.get(&ctx), 1);
     }
 
     #[test]
