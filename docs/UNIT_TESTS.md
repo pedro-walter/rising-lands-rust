@@ -41,6 +41,8 @@ answer here.
 * every file in its table is at 90% or more, or Result says why not (file, lines, reason);
 * `tools/ci-local.sh` is green (and `validate all` if non-test game code changed);
 * Result lists: coverage before/after for the batch's files, tests added, anything that looked wrong in the port.
+* `python3 -I tools/test_ledger.py` rerun after the batch's commit, and `docs/TEST_LEDGER.md` committed (which batch
+  and model wrote each test).
 
 ## Batches and models
 
