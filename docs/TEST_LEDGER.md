@@ -13,10 +13,9 @@ model come from the commit that last changed the test's `fn` line: the subject's
 |---|---|
 | Opus 5.5 | 427 |
 | Haiku 5.5 | 238 |
-| Sonnet 5.5 | 187 |
+| Sonnet 5.5 | 188 |
 | CCode | 6 |
 | kilo/kilo-auto/free | 1 |
-| uncommitted | 1 |
 
 ## By batch
 
@@ -103,10 +102,10 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | P5-06 | 1 |
 | P5-07 | 4 |
 | P5-09 | 10 |
+| UT-01 | 1 |
 | UT-16 | 42 |
 | speed | 1 |
 | tests | 56 |
-| uncommitted | 1 |
 | - | 34 |
 
 ## Tests
@@ -709,7 +708,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::units::state_tests::record_words_and_the_free_slot_scan` | P3-005 | Haiku 5.5 |
 | `rl_game::units::state_tests::word_9a_is_capped_by_the_type_limit` | P3-005 | Haiku 5.5 |
 | `rl_game::units::state_tests::init_type_9_presets_the_record` | P3-005 | Haiku 5.5 |
-| `rl_game::units::tables::free_tables_releases_every_table_row_and_block` | uncommitted | uncommitted |
+| `rl_game::units::tables::free_tables_releases_every_table_row_and_block` | UT-01 | Sonnet 5.5 |
 | `rl_game::units::targets::the_nearest_hostile_unit_in_the_square_is_the_target` | P3-023 | Haiku 5.5 |
 | `rl_game::units::targets::the_square_is_clipped_at_zero` | P3-023 | Haiku 5.5 |
 | `rl_game::units::unit_step_tests::an_empty_slot_is_left_alone` | P3-G05 | Opus 5.5 |
