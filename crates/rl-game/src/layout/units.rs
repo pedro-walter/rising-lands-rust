@@ -60,6 +60,8 @@ view! {
         kind: u8 @ 0x1,
         /// Action state ([`STATE_IDLE`]; the thief case is 0x17, `docs/re/THIEF.md`).
         state: u8 @ 0x2,
+        /// Slot count of the unit's member list, set by `units::clan_stats::set_list_slots`.
+        list_slots: u16 @ 0xc,
         /// Tile, `y << 8 | x` (also at +0x7c and +0x7e).
         tile: u16 @ 0x8,
         /// Second tile copy (role *unverified*).

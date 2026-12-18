@@ -247,15 +247,32 @@ mod tests {
         put_str(&mut ctx, SLOT_NAMES + 4 * SLOT_NAME_STRIDE, "Autre(9)");
         new_save_name(&mut ctx, 0x40_a000);
         assert_eq!(ctx.host_cstr(0x40_a000), "Partie");
+        // With a number pattern: one above the highest number of the mission's names (7), and
+        // "Autre(9)" does not count. `%d` takes its digits from a table the game loads from the
+        // exe, and reading the numbers needs the digit class of the character table; synthetic
+        // memory has neither, so the test writes them.
+        use crate::crt::string::{CTYPE, DIGIT, UTOA_DIGITS};
+        ctx.wr_bytes(UTOA_DIGITS, b"0123456789abcdefghijklmnopqrstuvwxyz");
+        for c in b'0'..=b'9' {
+            ctx.wr8(CTYPE + c as u32 + 1, DIGIT);
+        }
+        put_str(&mut ctx, 0x494b1e, "(%d)");
+        new_save_name(&mut ctx, 0x40_a000);
+        assert_eq!(ctx.host_cstr(0x40_a000), "Partie(8)");
     }
 
     #[test]
     fn the_objective_graphics_are_freed_when_loaded() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        free_objective_gfx(&mut ctx);
+        // Nothing loaded: the block stays live.
         let p = crate::memory::alloc_locked(&mut ctx, 64);
+        free_objective_gfx(&mut ctx);
+        assert_eq!(ctx.host().heap.size(p), Some(64));
+        // Loaded: its block is freed (the pointer itself is left as it was, as in the original).
         OBJECTIVE_GFX.set(&mut ctx, p);
         free_objective_gfx(&mut ctx);
+        assert_eq!(ctx.host().heap.size(p), None);
+        assert_eq!(OBJECTIVE_GFX.get(&ctx), p);
     }
 }

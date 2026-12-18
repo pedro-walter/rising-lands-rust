@@ -78,8 +78,22 @@ fn a_loaded_mission_is_freed_and_its_stub_jumps_to_it() {
 }
 
 #[test]
-fn an_empty_map_has_no_objects_to_restore() {
+fn restoring_the_map_resets_list_slots_of_the_clans_units_only() {
+    use crate::layout::units::{UNITS_PTR, unit};
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
+    UNITS_PTR.set(&mut ctx, 0x0080_0000);
+    // Unit 5 of clan 1 is active (state 1) but not on the map (+0x72 clear); unit 6 is in
+    // state 4, which the slot reset skips. No building is active.
+    for (slot, state) in [(5u32, 1u8), (6, 4)] {
+        let u = unit(&ctx, slot);
+        u.set_owner(&mut ctx, 1);
+        u.set_kind(&mut ctx, 3);
+        u.set_state(&mut ctx, state);
+        u.set_list_slots(&mut ctx, 0xffff);
+    }
     restore_map_objects(&mut ctx, 0);
+    // Field 1 of the clan entry and the kind code are 0 in zeroed tables.
+    assert_eq!(unit(&ctx, 5).list_slots(&ctx), 0);
+    assert_eq!(unit(&ctx, 6).list_slots(&ctx), 0xffff);
 }

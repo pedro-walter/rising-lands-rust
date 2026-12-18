@@ -734,6 +734,19 @@ mod tests {
         ctx.rd8(SCREEN + y * STRIDE + x)
     }
 
+    /// Every pixel that is not 0, as (x, y, value).
+    fn drawn(ctx: &Ctx) -> Vec<(u32, u32, u8)> {
+        (0..STRIDE * 600)
+            .filter_map(|i| Some((i % STRIDE, i / STRIDE, ctx.rd8(SCREEN + i))).filter(|p| p.2 != 0))
+            .collect()
+    }
+
+    fn clear(ctx: &mut Ctx) {
+        for i in 0..STRIDE * 600 {
+            ctx.wr8(SCREEN + i, 0);
+        }
+    }
+
     /// Building 0 owned by clan 1 with members `units` in its list.
     fn building(ctx: &mut Ctx, units: &[u16]) {
         let rec = Building::at(0);
@@ -865,28 +878,45 @@ mod tests {
         let mut ctx = b.ctx();
         setup(&mut ctx);
         divisors(&mut ctx);
+        sprite_screen(&mut ctx, GAUGE_FILL..GAUGE_FRAME as u32 + 1);
         ctx.wr16(VIEW_LIMITS, 800);
         ctx.wr16(VIEW_LIMITS + 2, 600);
         building(&mut ctx, &[0]);
         LIST_OWNER.set(&mut ctx, 1);
         GAUGE_BUILDING.set(&mut ctx, 0);
-        // Every kind that produces, with and without training, on both sides of the screen.
+        // Every kind that produces, with and without training, on both sides of the screen. The
+        // one-pixel sprites draw the fill sprite of an empty gauge (its low byte, 0x4b) at the
+        // gauge's corner: (0, 0) at the corner, the right edge (800 - width 1) by the minimap,
+        // whose position is 0, left of the middle.
         for by_minimap in [0u8, 1] {
             GAUGE_BY_MINIMAP.set(&mut ctx, by_minimap);
+            let x = if by_minimap != 0 { 799 } else { 0 };
             for kind in [0x1u8, 0x2, 0x5, 0xd, 0xe, 0x14, 0x10, 0x0] {
                 for (training, mode, extra) in [(0u8, 0u16, 0u8), (1, 0, 0), (1, 1, 1), (1, 2, 0), (1, 0, 1)] {
+                    clear(&mut ctx);
                     let rec = Building::at(0);
                     rec.set_kind(&mut ctx, kind);
                     rec.set_training_active(&mut ctx, training);
                     rec.set_field_7e(&mut ctx, mode);
                     rec.set_field_104(&mut ctx, extra);
                     draw_progress_gauge(&mut ctx);
+                    // Kind 0 never; the steps only while training, kind 0xe only at mode 1.
+                    let steps = kind != 0 && training != 0 && (kind != 0xe || mode == 1);
+                    let mut want = if steps { vec![(x, 0, 0x4b)] } else { vec![] };
+                    // Kind 0x14 with +0x104 at 1 adds its amount one gauge width over: towards the
+                    // middle by the minimap; at the corner the width is a stale 0, so it overlaps.
+                    if kind == 0x14 && extra == 1 && by_minimap != 0 {
+                        want.insert(0, (798, 0, 0x4b));
+                    }
+                    assert_eq!(drawn(&ctx), want, "minimap {by_minimap} kind {kind:#x} {training} {mode} {extra}");
                 }
             }
         }
         // Another clan's building: nothing drawn, whatever the kind.
+        clear(&mut ctx);
         Building::at(0).set_owner(&mut ctx, 2);
         draw_progress_gauge(&mut ctx);
+        assert_eq!(drawn(&ctx), []);
     }
 
     #[test]
@@ -895,6 +925,7 @@ mod tests {
         let mut ctx = b.ctx();
         setup(&mut ctx);
         divisors(&mut ctx);
+        sprite_screen(&mut ctx, GAUGE_FILL..GAUGE_FRAME as u32 + 1);
         ctx.wr16(VIEW_LIMITS, 800);
         ctx.wr16(VIEW_LIMITS + 2, 600);
         building(&mut ctx, &[0]);
@@ -904,10 +935,12 @@ mod tests {
         Building::at(0).set_kind(&mut ctx, 0x5);
         Building::at(0).set_training_active(&mut ctx, 1);
         draw_progress_gauge(&mut ctx);
-        Building::at(0).set_kind(&mut ctx, 0x5);
-        Building::at(0).set_training_active(&mut ctx, 1);
-        // Kind 5 is charged at 7: not drawn then, only the steps.
+        assert_eq!(drawn(&ctx), [(0, 0, 0x4b)]);
+        // The viewing clan has no slot building either: nothing.
+        clear(&mut ctx);
+        CLAN_BUILDING.set(&mut ctx, 1, 0xffff);
         draw_progress_gauge(&mut ctx);
+        assert_eq!(drawn(&ctx), []);
     }
 
     #[test]
@@ -937,23 +970,43 @@ mod tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         setup(&mut ctx);
+        sprite_screen(&mut ctx, 0x1000..0x1400);
         building(&mut ctx, &[]);
-        for tag in [0xbu8, 0xc, 0xd, 0xe, 0xf, 0x10] {
+        // Step 5 of each set, at the set's offset from (100, 100). The one-pixel sprites draw
+        // their index's low byte: the second run's sprite (base + 5 * 4), drawn over the first;
+        // sets 0xc and 0xf end with their extra sprite (0x1245, 0x1189). Tag 0x10 draws set 0xb.
+        for (tag, at, value) in [
+            (0xbu8, (100 + 0x26, 100 + 0x23), 0x76u8),
+            (0xc, (100 + 0x14, 100 + 0x14), 0x45),
+            (0xd, (100 + 0x23, 100 + 0x23), 0xe6),
+            (0xe, (100 + 0x2d, 100), 0xe6),
+            (0xf, (100 + 5, 100 + 5), 0x89),
+            (0x10, (100 + 0x26, 100 + 0x23), 0x76),
+        ] {
+            clear(&mut ctx);
             Building::at(0).set_tag(&mut ctx, tag);
             draw_work_marks(&mut ctx, 100, 100, 0);
+            assert_eq!(drawn(&ctx), [(at.0, at.1, value)], "tag {tag:#x}");
         }
-        for (tag, training, mode, idle) in
-            [(0xbu8, 1u8, 0u16, 0u8), (0xc, 1, 1, 0), (0xd, 1, 2, 0), (0xe, 1, 1, 1), (0xf, 0, 1, 0), (0x13, 0, 0, 0)]
-        {
+        // Charged marks: neither charged nor at a level draws nothing, level 1 of a building
+        // rising at level 0 neither; level 2 draws at step 6 (0x10d2 + 6 * 4 for set 0xd) at the
+        // set's offset from the corner (300 - 0x40, 300 + 0x40).
+        for (tag, training, mode, state, want) in [
+            (0xbu8, 1u8, 0u16, 0u8, None),
+            (0xc, 1, 1, 0, None),
+            (0xd, 1, 2, 0, Some((300 - 0x40 - 0x20, 300 + 0x40, 0xea))),
+            (0xe, 1, 1, 1, None),
+            (0xf, 0, 1, 0, None),
+            (0x13, 0, 0, 0, None),
+        ] {
+            clear(&mut ctx);
             Building::at(0).set_tag(&mut ctx, tag);
             Building::at(0).set_training_active(&mut ctx, training);
             Building::at(0).set_field_7e(&mut ctx, mode);
-            Building::at(0).set_state(&mut ctx, idle);
+            Building::at(0).set_state(&mut ctx, state);
             draw_work_marks_charged(&mut ctx, 300, 300, 0, 0);
+            assert_eq!(drawn(&ctx), want.into_iter().collect::<Vec<_>>(), "tag {tag:#x} mode {mode}");
         }
-        // No charge and no mode: nothing.
-        Building::at(0).set_field_7e(&mut ctx, 0);
-        draw_work_marks_charged(&mut ctx, 300, 300, 0, 0);
     }
 
     #[test]

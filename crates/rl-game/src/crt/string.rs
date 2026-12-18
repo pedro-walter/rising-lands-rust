@@ -221,6 +221,9 @@ pub fn memset(ctx: &mut Ctx, dst: u32, byte: u8, count: u32) {
     fill(ctx, dst, u32::from(byte) * 0x0101_0101, count);
 }
 
+/// The digit table of [`utoa`] (36 bytes, `0-9a-z`; in BEGTEXT, read from the exe at start-up).
+pub(crate) const UTOA_DIGITS: u32 = 0x0048_c31c;
+
 /// Guest `0x48c341`: writes `value` in `radix` (digits `0-9a-z`, from a table in the code
 /// segment) to `buf`, terminated by a zero byte. Returns `buf`. A radix of 0 is a divide error.
 #[port(
@@ -230,7 +233,7 @@ pub fn memset(ctx: &mut Ctx, dst: u32, byte: u8, count: u32) {
     clobbers = "edx, ebx, eflags"
 )]
 pub fn utoa(ctx: &mut Ctx, value: u32, buf: u32, radix: u32) -> u32 {
-    utoa_with(ctx, 0x0048_c31c, value, buf, radix)
+    utoa_with(ctx, UTOA_DIGITS, value, buf, radix)
 }
 
 /// [`utoa`] with the digit table at `table` (the runtime has two copies of the routine, each

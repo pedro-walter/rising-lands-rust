@@ -72,11 +72,17 @@ fn the_current_message_is_drawn_unless_it_is_new_or_absent() {
     crate::port::testing::sprite_screen(&mut ctx, 0x2f00..0x2f40);
     crate::layout::map::VIEW_W.set(&mut ctx, 20);
     crate::layout::map::VIEW_H.set(&mut ctx, 15);
+    use crate::port::testing::SCREEN;
+    let drawn = |ctx: &Ctx| -> Vec<(u32, u32, u8)> {
+        (0..800 * 600u32).filter_map(|i| Some((i % 800, i / 800, ctx.rd8(SCREEN + i))).filter(|p| p.2 != 0)).collect()
+    };
     // An empty queue draws nothing.
     draw_current(&mut ctx);
+    assert_eq!(drawn(&ctx), []);
     push(&mut ctx, 1, 0);
     // Just pushed (timer 399): not yet.
     draw_current(&mut ctx);
+    assert_eq!(drawn(&ctx), []);
     let m = Message::at(0);
     put_str(&mut ctx, m.addr + TEXT_OFFSET, "Hi*Yo");
     m.set_star_at(&mut ctx, 3);
@@ -84,7 +90,13 @@ fn the_current_message_is_drawn_unless_it_is_new_or_absent() {
     // An event text with a first byte draws its sprite too; the text is drawn, then the part after the star.
     put_str(&mut ctx, m.addr + EVENT_TEXT_OFFSET, "\u{1}");
     draw_current(&mut ctx);
-    // Without a star, only the text.
+    // The event sprite (0x2f3d at loop phase 0) goes at the left edge, two tiles above the
+    // bottom of the view; no font is loaded, so the text adds no pixels.
+    assert_eq!(drawn(&ctx), [(0, (15 - 2) << 5, 0x3d)]);
+    // Without a star and without an event text: no sprite.
+    ctx.wr8(SCREEN + ((15 - 2) << 5) * 800, 0);
     m.set_star_at(&mut ctx, NO_STAR);
+    ctx.wr8(m.addr + EVENT_TEXT_OFFSET, 0);
     draw_current(&mut ctx);
+    assert_eq!(drawn(&ctx), []);
 }
