@@ -641,6 +641,11 @@ mod tests {
     const BUF: u32 = 0x55_3000;
     const NAME: u32 = 0x55_4000;
 
+    #[port(0x71a0, abi = "eax=x:u32, ebx=y:u32, edx=z:u32 -> eax, ebx, edx", pop = 0)]
+    fn fake_console_open(_ctx: &mut Ctx, x: u32, y: u32, z: u32) -> (u32, u32, u32) {
+        (x, y, z)
+    }
+
     /// The runtime's pointers as in this build, a 20-entry handle table with the first `used`
     /// slots taken, and the OS-error table.
     fn backend(used: u32) -> FlatBackend {
@@ -777,6 +782,167 @@ mod tests {
         free_global(&mut ctx, BUF, NAME);
         assert_eq!(ctx.rd32(GLOBAL_BLOCKS), 4);
         assert_eq!(b.notices.messages, [("Ptr NULL".to_string(), "free".to_string())]);
+    }
+
+    #[test]
+    fn temp_names_have_the_process_id_and_byte() {
+        let mut b = backend(0);
+        let mut ctx = b.ctx();
+        let pid = ctx.host().win32.get_current_process_id();
+        assert_eq!(temp_name(&mut ctx, BUF, 0xab), BUF);
+        let want = format!("t{:04x}_{:x}{:x}.tmp", pid & 0xffff, (0xabu32 >> 4) & 0xf, 0xab & 0xf);
+        assert_eq!(ctx.host_cstr(BUF), want);
+    }
+
+    #[test]
+    fn getcwd_allocates_or_reports_errors() {
+        let mut b = backend(0);
+        let mut ctx = b.ctx();
+        crate::crt::heap::tests::enable(&mut ctx);
+        let p = getcwd(&mut ctx, 0, 0);
+        assert_ne!(p, 0);
+        assert_eq!(ctx.host_cstr(p), "C:\\RISING");
+        assert_eq!(p % 4, 0);
+        let mut b = backend(0);
+        let mut ctx = b.ctx();
+        assert_eq!(getcwd(&mut ctx, 0, 64), 0);
+        assert_eq!(errno(&ctx).0, ENOMEM);
+    }
+
+    #[test]
+    fn tell_and_handles_full_edge_cases() {
+        let mut b = backend(0);
+        b.last_error = 2;
+        let mut ctx = b.ctx();
+        assert_eq!(tell(&mut ctx, 0), NONE);
+        assert_eq!(errno(&ctx), (1, 2));
+        ctx.wr32(NHANDLES, 10);
+        assert_eq!(handles_full(&mut ctx), 0);
+    }
+
+    #[test]
+    fn sopen_modes_create_truncate_append_and_default_binary() {
+        let name = format!("rl-io-sopen-{}.tmp", std::process::id());
+        let mut b = backend(0);
+        b.last_error = 2;
+        let mut ctx = b.ctx();
+        ctx.wr_bytes(NAME, format!("{name}\0").as_bytes());
+        let set_pmode = |ctx: &mut Ctx, p| ctx.wr32(ctx.sp().wrapping_add(16), p);
+        // Create (3, 4) with a read-only-looking pmode sets attributes to read-only (1).
+        set_pmode(&mut ctx, 0x100);
+        let fd = sopen(&mut ctx, NAME, 0x22, 0);
+        assert_eq!((fd, ctx.rd32(FLAGS_TABLE)), (0, 0x4000 | 0x2000 | 3));
+        // Create + truncate (5, 2) on the file now there.
+        set_pmode(&mut ctx, 0x180);
+        let fd = sopen(&mut ctx, NAME, 0x62, 0);
+        assert_eq!((fd, ctx.rd32(FLAGS_TABLE + 4)), (1, 0x4000 | 0x2000 | 3));
+        // Truncate without create (5, 0).
+        let fd = sopen(&mut ctx, NAME, 0x42, 0);
+        assert_eq!(fd, 2);
+        // Exclusive create (1, 1) of a new file.
+        set_pmode(&mut ctx, 0x180);
+        ctx.wr_bytes(BUF, format!("rl-io-sopen-x-{}.tmp\0", std::process::id()).as_bytes());
+        let fd = sopen(&mut ctx, BUF, 0x422, 0);
+        assert_eq!(fd, 3);
+        let _ = std::fs::remove_file(std::env::temp_dir().join(format!("rl-io-sopen-x-{}.tmp", std::process::id())));
+        // Write-only (acc 1) binary, append (0x10) and default binary mode.
+        let fd = sopen(&mut ctx, NAME, 0x201, 0);
+        assert_eq!(ctx.rd32(FLAGS_TABLE + 4 * fd), 0x4000 | 0x2000 | 0x40 | 2);
+        let fd = sopen(&mut ctx, NAME, 0x212, 0);
+        assert_eq!(ctx.rd32(FLAGS_TABLE + 4 * fd), 0x4000 | 0x2000 | 0x40 | 0x80 | 3);
+        ctx.wr32(DEFAULT_MODE, 0x200);
+        let fd = sopen(&mut ctx, NAME, 0x2, 0);
+        assert_eq!(ctx.rd32(FLAGS_TABLE + 4 * fd), 0x4000 | 0x2000 | 0x40 | 3);
+        ctx.wr32(DEFAULT_MODE, 0);
+        for fd in 0..=2 {
+            close_os(&mut ctx, fd);
+        }
+        let _ = std::fs::remove_file(std::env::temp_dir().join(&name));
+    }
+
+    #[test]
+    fn sopen_console_hook_claims_con() {
+        let mut b = backend(0);
+        let mut ctx = b.ctx();
+        ctx.wr32(CONSOLE_OPEN, 0x71a0);
+        ctx.wr_bytes(CON_NAME, b"con\0");
+        ctx.wr_bytes(NAME, b"CON\0");
+        let fd = sopen(&mut ctx, NAME, 0x100, 0);
+        assert_eq!(fd, 0);
+        assert_eq!(ctx.rd32(FLAGS_TABLE), 0x4000 | 0x2000 | 1);
+        assert_eq!(ctx.rd32(CONSOLE_COUNT), 1);
+    }
+
+    #[test]
+    fn read_handles_text_binary_errors_and_console_hook() {
+        let tag = std::process::id();
+        let (name, name2) = (format!("rl-io-read-{tag}.tmp"), format!("rl-io-read2-{tag}.tmp"));
+        let (path, path2) = (std::env::temp_dir().join(&name), std::env::temp_dir().join(&name2));
+        std::fs::write(&path, b"a\r\nb\x1acd").unwrap();
+        std::fs::write(&path2, b"a\r\rb").unwrap();
+        let mut b = backend(0);
+        b.last_error = 2;
+        let mut ctx = b.ctx();
+        ctx.wr_bytes(NAME, format!("{name}\0").as_bytes());
+        // Closed file: errno 4.
+        assert_eq!(read(&mut ctx, 10, BUF, 4), NONE);
+        assert_eq!(errno(&ctx).0, EBADF);
+        // Write-only file: errno 6.
+        let fd = sopen(&mut ctx, NAME, 0x201, 0);
+        assert_eq!(fd, 0);
+        assert_eq!(read(&mut ctx, fd, BUF, 4), NONE);
+        assert_eq!(errno(&ctx).0, 6);
+        // Binary read: the bytes as they are.
+        let fd = sopen(&mut ctx, NAME, 0x200, 0);
+        set_fd_flags(&mut ctx, fd, 1 | 0x40);
+        assert_eq!(read(&mut ctx, fd, BUF, 20), 7);
+        let mut got = [0u8; 7];
+        ctx.rd_bytes(BUF, &mut got);
+        assert_eq!(&got, b"a\r\nb\x1acd");
+        // Text read: CR dropped, Ctrl-Z ends the file just after it.
+        let fd = sopen(&mut ctx, NAME, 0x100, 0);
+        set_fd_flags(&mut ctx, fd, 1);
+        assert_eq!(read(&mut ctx, fd, BUF, 20), 3);
+        let mut s = [0u8; 3];
+        ctx.rd_bytes(BUF, &mut s);
+        assert_eq!(&s, b"a\nb");
+        assert_eq!(tell(&mut ctx, fd), 5);
+        // Text read across a short read: carriage returns kept out, loop reads again.
+        ctx.wr_bytes(NAME, format!("{name2}\0").as_bytes());
+        let fd2 = sopen(&mut ctx, NAME, 0x100, 0);
+        set_fd_flags(&mut ctx, fd2, 1);
+        assert_eq!(read(&mut ctx, fd2, BUF, 3), 2);
+        ctx.rd_bytes(BUF, &mut s[..2]);
+        assert_eq!(&s[..2], b"ab");
+        // Missing OS handles fail with the OS error mapped to errno.
+        ctx.wr32(TABLE + 4, 0x7777);
+        assert_eq!(read(&mut ctx, 1, BUF, 4), NONE);
+        assert_eq!(errno(&ctx).0, 1);
+        ctx.wr32(TABLE + 8, 0x7777);
+        assert_eq!(read(&mut ctx, 2, BUF, 4), NONE);
+        assert_eq!(errno(&ctx).0, 1);
+        // A console hook that claims the binary file answers the read itself.
+        ctx.wr32(CONSOLE_FIND, 0x48e7c7);
+        ctx.wr32(CONSOLE_READ, 0x48c85f);
+        assert_eq!(read(&mut ctx, 1, BUF, 4), 0x55_2057);
+        ctx.wr32(CONSOLE_FIND, 0);
+        ctx.wr32(CONSOLE_READ, 0);
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(path2);
+    }
+
+    #[test]
+    fn free_slot_52222c_frees_a_set_block_only() {
+        let mut b = backend(0);
+        let mut ctx = b.ctx();
+        ctx.wr32(GLOBAL_BLOCKS, 2);
+        ctx.wr32(SLOT_52222C, 0);
+        free_slot_52222c(&mut ctx);
+        assert_eq!(ctx.rd32(GLOBAL_BLOCKS), 2);
+        ctx.wr32(SLOT_52222C, 0x1234);
+        ctx.wr_bytes(SLOT_52222C_TEXT, b"msg\0");
+        free_slot_52222c(&mut ctx);
+        assert_eq!((ctx.rd32(SLOT_52222C), ctx.rd32(GLOBAL_BLOCKS)), (0, 1));
     }
 }
 

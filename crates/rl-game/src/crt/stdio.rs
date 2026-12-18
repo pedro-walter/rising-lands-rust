@@ -1263,10 +1263,13 @@ mod tests {
     /// The runtime state the stream routines need: lock routines (the bare `ret`), the error
     /// record, a handle table and a file flag table.
     fn runtime(ctx: &mut Ctx) {
-        for p in [LOCK, UNLOCK, LIST_LOCK, LIST_UNLOCK] {
+        for p in [LOCK, UNLOCK, LIST_LOCK, LIST_UNLOCK, 0x0049_9100, 0x0049_9104] {
             ctx.wr32(p, 0x0048_e7cc);
         }
         ctx.wr32(ERR_RECORD, 0x0048_e7c7);
+        ctx.wr32(0x0049_90d8, 0x0048_e7cd);
+        ctx.wr8(0x0049_90a8 + 2, 1);
+        ctx.wr8(0x0049_90a8 + 0x13, 0xff);
         ctx.wr32(0x0052_2244, 0x56_0000);
         ctx.wr32(HANDLES, 0x55_0000);
         ctx.wr32(0x0052_2250, 20);
@@ -1474,5 +1477,354 @@ mod tests {
         ctx.wr32(0x54_7d00, 0xffff_ffff);
         assert_eq!(sprintf_str(&mut ctx, "ab%hncd%n", &[0x54_7d00, 0x54_7d04]), "abcd");
         assert_eq!((ctx.rd32(0x54_7d00), ctx.rd32(0x54_7d04)), (0xffff_0002, 4));
+    }
+
+    #[test]
+    fn fread_large_buffers_allocations_and_text_edges() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        runtime(&mut ctx);
+        crate::crt::heap::tests::enable(&mut ctx);
+        let data: Vec<u8> = (0..0x300).map(|i| i as u8).collect();
+        let path = host_file(&mut ctx, "big", 3, &data);
+        // Binary with a small buffer and more than 512 bytes wanted: reads 512 at a time.
+        stream(&mut ctx, 0x41, 0, 3, 4);
+        let out = 0x54_2000;
+        assert_eq!(fread(&mut ctx, out, 1, 0x300, F), 0x300);
+        assert_eq!(ctx.rd8(out), 0);
+        assert_eq!(ctx.rd8(out + 0x22), 0x22);
+        // A stream without a buffer allocates one first.
+        let h = ctx.rd32(0x55_0000 + 12);
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 0, 0), 0);
+        stream(&mut ctx, 0x41, 0x20, 3, 4);
+        ctx.wr32(F + BASE, 0);
+        ctx.wr32(F + BUFSIZE, 4);
+        assert_eq!(fread(&mut ctx, out, 1, 1, F), 1);
+        assert_ne!(ctx.rd32(F + BASE), 0);
+        // Text fread stops when the destination is full.
+        let path2 = host_file(&mut ctx, "two", 4, b"ab");
+        stream(&mut ctx, 0x01, 0, 4, 4);
+        assert_eq!(fread(&mut ctx, out, 1, 2, F), 2);
+        assert_eq!((ctx.rd8(out), ctx.rd8(out + 1)), (b'a', b'b'));
+        // At end of file the text loop breaks without a byte.
+        let h = ctx.rd32(0x55_0000 + 16);
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 0, 2), 2);
+        stream(&mut ctx, 0x01, 0, 4, 4);
+        assert_eq!(fread(&mut ctx, out, 1, 4, F), 0);
+        // A CR as the last buffered byte with the file ended breaks the text loop.
+        stream(&mut ctx, 0x01, 0, 4, 4);
+        ctx.wr32(F + PTR, BUF);
+        ctx.wr32(F + CNT, 1);
+        ctx.wr8(BUF, 0x0d);
+        assert_eq!(fread(&mut ctx, out, 1, 2, F), 0);
+        // fwrite on an unbuffered stream allocates its buffer first.
+        stream(&mut ctx, 0x42, 0x20, 3, 4);
+        ctx.wr32(F + BASE, 0);
+        ctx.wr32(F + BUFSIZE, 4);
+        put(&mut ctx, out, b"z");
+        assert_eq!(fwrite(&mut ctx, out, 1, 1, F), 1);
+        assert_ne!(ctx.rd32(F + BASE), 0);
+        // Text fwrite stops when fputc fails and marks the error.
+        ctx.wr32(0x55_0000 + 4 * 4, 0x7777);
+        stream(&mut ctx, 0x02, 0, 4, 1);
+        put(&mut ctx, out, b"ab");
+        assert_eq!(fwrite(&mut ctx, out, 1, 2, F), 0);
+        assert_eq!(ctx.rd8(F + FLAGS) & 0x20, 0x20);
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(path2);
+    }
+
+    #[test]
+    fn ftell_and_fseek_move_inside_and_outside_buffers() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        runtime(&mut ctx);
+        crate::crt::heap::tests::enable(&mut ctx);
+        let path = host_file(&mut ctx, "seek", 3, b"abcdefghijklmnop");
+        let h = ctx.rd32(0x55_0000 + 12);
+        // ftell adds the buffered bytes for a dirty write stream and subtracts them for read.
+        stream(&mut ctx, 0x02, 0x10, 3, 4);
+        ctx.wr32(F + CNT, 2);
+        assert_eq!(ftell(&mut ctx, F), 2);
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 5, 0), 5);
+        stream(&mut ctx, 0x01, 0, 3, 4);
+        ctx.wr32(F + CNT, 2);
+        assert_eq!(ftell(&mut ctx, F), 3);
+        ctx.wr32(0x55_0000 + 12, 0x7777);
+        assert_eq!(ftell(&mut ctx, F), NONE);
+        ctx.wr32(0x55_0000 + 12, h);
+        // A write stream flushes its dirty buffer and seeks.
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 0, 0), 0);
+        stream(&mut ctx, 0x02, 0x10, 3, 4);
+        put(&mut ctx, BUF, b"ab");
+        ctx.wr32(F + PTR, BUF + 2);
+        ctx.wr32(F + CNT, 2);
+        assert_eq!(fseek(&mut ctx, F, 0, 0), 0);
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 0, 1), 0);
+        // A failed flush on a negative offset from the start also sets errno 9.
+        stream(&mut ctx, 0x02, 0x10, 4, 4);
+        ctx.wr32(0x55_0000 + 16, 0x7777);
+        ctx.wr32(F + PTR, BUF + 2);
+        ctx.wr32(F + CNT, 2);
+        assert_eq!(fseek(&mut ctx, F, (-4i32) as u32, 0), NONE);
+        assert_eq!(ctx.rd32(0x56_0004), 9);
+        // A clean write stream drops its buffer and adjusts a relative offset.
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 0, 0), 0);
+        stream(&mut ctx, 0x02, 0, 3, 4);
+        ctx.wr32(F + CNT, 2);
+        assert_eq!(fseek(&mut ctx, F, 5, 1), 0);
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 0, 1), 3);
+        // Read stream: in-buffer seeks for whence 0 and 1, then fall back to lseek.
+        stream(&mut ctx, 0x01, 0, 3, 4);
+        ctx.wr32(F + PTR, BUF + 2);
+        ctx.wr32(F + CNT, 2);
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 4, 0), 4);
+        assert_eq!(fseek(&mut ctx, F, 4, 0), 0);
+        assert_eq!((ctx.rd32(F + PTR), ctx.rd32(F + CNT)), (BUF + 4, 0));
+        ctx.wr32(F + PTR, BUF + 2);
+        ctx.wr32(F + CNT, 1);
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 4, 0), 4);
+        assert_eq!(fseek(&mut ctx, F, 10, 0), 0);
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 0, 1), 10);
+        ctx.wr32(F + PTR, BUF + 2);
+        ctx.wr32(F + CNT, 2);
+        assert_eq!(fseek(&mut ctx, F, 1, 1), 0);
+        ctx.wr32(F + PTR, BUF + 2);
+        ctx.wr32(F + CNT, 2);
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 0, 0), 0);
+        assert_eq!(fseek(&mut ctx, F, 5, 1), 0);
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 0, 1), 3);
+        // whence 2 seeks from the end and empties the buffer; any other whence fails.
+        ctx.wr32(F + PTR, BUF + 2);
+        ctx.wr32(F + CNT, 2);
+        assert_eq!(fseek(&mut ctx, F, 0, 2), 0);
+        assert_eq!((ctx.rd32(F + PTR), ctx.rd32(F + CNT)), (BUF, 0));
+        assert_eq!(fseek(&mut ctx, F, 0, 3), NONE);
+        assert_eq!(ctx.rd32(0x56_0004), 9);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn open_stream_close_release_and_fclose() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        runtime(&mut ctx);
+        crate::crt::heap::tests::enable(&mut ctx);
+        ctx.wr32(CLOSE_HOOK, 0x48e7cc);
+        // release_stream walks the open list and moves the matching node to the free list.
+        ctx.wr32(STREAMS, 0x54_8000);
+        ctx.wr32(0x54_8000, 0x54_8010);
+        ctx.wr32(0x54_8010, 0);
+        ctx.wr32(0x54_8014, F);
+        ctx.wr8(F + FLAGS, 0x40);
+        ctx.wr32(FREE_STREAMS, 0x54_9000);
+        ctx.wr32(0x54_9000, 0);
+        release_stream(&mut ctx, F);
+        assert_eq!((ctx.rd8(F + FLAGS), ctx.rd32(STREAMS), ctx.rd32(FREE_STREAMS)), (0x43, 0x54_8000, 0x54_8010));
+        assert_eq!(ctx.rd32(0x54_8010), 0x54_9000);
+        // A record not in the list changes nothing.
+        ctx.wr32(0x54_8004, 0);
+        release_stream(&mut ctx, 0xdead);
+        assert_eq!(ctx.rd32(FREE_STREAMS), 0x54_8010);
+        // close calls the file close and the close hook.
+        let path = host_file(&mut ctx, "close", 3, b"x");
+        assert_eq!(close(&mut ctx, 3), 0);
+        assert_eq!(ctx.rd32(0x55_1000 + 12), 0x4000);
+        // open_stream creates a file for a write stream and marks the device.
+        let name = format!("rl-stdio-open-{}.tmp", std::process::id());
+        ctx.wr_bytes(BUF, format!("{name}\0").as_bytes());
+        ctx.wr_bytes(F + 0x1a, &[0; 4]);
+        assert_eq!(open_stream(&mut ctx, BUF, b'w', 0x42, 0, F), F);
+        assert_eq!((ctx.rd32(F + CNT), ctx.rd32(F + BASE), ctx.rd32(F + BUFSIZE)), (0, 0, 0));
+        assert_eq!(ctx.rd8(F + FLAGS2), 0x22);
+        // Reading and appending: the append seeks to the end.
+        let f2 = 0x54_8200;
+        ctx.wr32(f2 + FLAGS, 0);
+        assert_eq!(open_stream(&mut ctx, BUF, b'r', 0x41, 0, f2), f2);
+        assert_ne!(ctx.rd32(f2 + FILENO), NONE);
+        let f3 = 0x54_8300;
+        ctx.wr32(f3 + FLAGS, 0);
+        assert_eq!(open_stream(&mut ctx, BUF, b'a', 0x82, 0, f3), f3);
+        assert_ne!(ctx.rd32(f3 + FILENO), NONE);
+        // A failed open releases the record (after setting its low flag bits).
+        let f4 = 0x54_8400;
+        ctx.wr32(STREAMS, 0x54_8500);
+        ctx.wr32(0x54_8500, 0);
+        ctx.wr32(0x54_8504, f4);
+        ctx.wr32(f4 + FLAGS, 0);
+        let _ = std::fs::remove_file(std::env::temp_dir().join("rl-stdio-missing-file.tmp"));
+        ctx.wr_bytes(BUF, b"rl-stdio-missing-file.tmp\0");
+        assert_eq!(open_stream(&mut ctx, BUF, b'r', 0x01, 0, f4), 0);
+        assert_eq!(ctx.rd8(f4 + FLAGS) & 3, 3);
+        // close_stream closes, frees a malloc buffer and removes a temp name.
+        let path3 = host_file(&mut ctx, "close2", 4, b"");
+        crate::crt::io::set_fd_flags(&mut ctx, 4, 2);
+        let buf = crate::crt::heap::malloc(&mut ctx, 16);
+        put(&mut ctx, buf, b"ab");
+        ctx.wr32(F + PTR, buf + 2);
+        ctx.wr32(F + CNT, 2);
+        ctx.wr32(F + BASE, buf);
+        ctx.wr32(F + FILENO, 4);
+        ctx.wr8(F + FLAGS, 0x0a);
+        ctx.wr8(F + FLAGS2, 0x18);
+        ctx.wr8(F + 0x19, 0x5a);
+        assert_eq!(close_stream(&mut ctx, F, 1), 0);
+        assert_eq!((ctx.rd32(F + BASE), ctx.rd32(buf - 4) & 1), (0, 0));
+        // A record without flags is not closed.
+        ctx.wr32(F + FLAGS, 0);
+        assert_eq!(close_stream(&mut ctx, F, 0), NONE);
+        // fclose rejects a stream not in the list and closes one that is.
+        ctx.wr32(STREAMS, 0x54_8600);
+        ctx.wr32(0x54_8600, 0);
+        ctx.wr32(0x54_8604, 0x1234);
+        assert_eq!(fclose(&mut ctx, 0x9999), NONE);
+        let f5 = 0x54_8700;
+        ctx.wr32(f5 + FLAGS, 0);
+        assert_eq!(open_stream(&mut ctx, BUF, b'w', 0x42, 0, f5), f5);
+        ctx.wr32(0x54_8900, 0x54_8600);
+        ctx.wr32(0x54_8904, f5);
+        ctx.wr32(STREAMS, 0x54_8900);
+        assert_eq!(fclose(&mut ctx, f5), 0);
+        assert_eq!(ctx.rd8(f5 + FLAGS) & 3, 3);
+        let _ = std::fs::remove_file(path);
+        let _ = std::fs::remove_file(path3);
+        let _ = std::fs::remove_file(std::env::temp_dir().join(format!("rl-stdio-open-{}.tmp", std::process::id())));
+        let _ = std::fs::remove_file(std::env::temp_dir().join("rl-stdio-missing-file.tmp"));
+    }
+
+    #[test]
+    fn new_stream_and_fopen_paths() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        runtime(&mut ctx);
+        crate::crt::heap::tests::enable(&mut ctx);
+        // From the free list.
+        let node = 0x54_9200;
+        let rec = 0x54_9300;
+        ctx.wr32(FREE_STREAMS, node);
+        ctx.wr32(node, 0);
+        ctx.wr32(node + 4, rec);
+        ctx.wr32(rec + FLAGS, 0x4009);
+        ctx.wr32(STREAMS, 0);
+        assert_eq!(new_stream(&mut ctx), rec);
+        assert_eq!((ctx.rd32(rec + FLAGS), ctx.rd32(FREE_STREAMS), ctx.rd32(STREAMS)), (0x4003, 0, node));
+        assert_eq!((ctx.rd32(node + 4), ctx.rd32(node)), (rec, 0));
+        // From the first free static record.
+        ctx.wr32(FREE_STREAMS, 0);
+        let rec = new_stream(&mut ctx);
+        assert_eq!(rec, STATIC_STREAMS);
+        assert_eq!(ctx.rd32(rec + FLAGS), 3);
+        let n = ctx.rd32(STREAMS);
+        assert_eq!((ctx.rd32(n + 4), ctx.rd32(n)), (rec, node));
+        // No static record for free: a malloc block of node plus record.
+        let mut r = STATIC_STREAMS;
+        while r < STATIC_STREAMS_END {
+            ctx.wr8(r + FLAGS, 3);
+            r += 0x1a;
+        }
+        ctx.wr32(FREE_STREAMS, 0);
+        let rec = new_stream(&mut ctx);
+        let n = ctx.rd32(STREAMS);
+        assert_eq!((rec, rec - n, ctx.rd32(rec + FLAGS)), (n + 8, 8, 0x4003));
+        // fopen invalid mode.
+        put(&mut ctx, BUF, b"x\0");
+        assert_eq!(fopen_core(&mut ctx, BUF, BUF, 0), 0);
+        // fopen_plain creates a file and returns a stream at the list head.
+        let name = format!("rl-stdio-fopen-{}.tmp", std::process::id());
+        ctx.wr_bytes(BUF, format!("{name}\0").as_bytes());
+        put(&mut ctx, BUF + 0x100, b"w\0");
+        let f = fopen_plain(&mut ctx, BUF, BUF + 0x100);
+        assert_ne!(f, 0);
+        assert_eq!(ctx.rd32(f + FILENO), 0);
+        // new_stream with no heap and no static record fails with errno 5.
+        let mut b2 = FlatBackend::default();
+        let mut ctx2 = b2.ctx();
+        runtime(&mut ctx2);
+        ctx2.wr32(0x4990e8, 0x48e7cc);
+        ctx2.wr32(0x4990f0, 0x48e7cc);
+        let mut r = STATIC_STREAMS;
+        while r < STATIC_STREAMS_END {
+            ctx2.wr8(r + FLAGS, 3);
+            r += 0x1a;
+        }
+        ctx2.wr32(FREE_STREAMS, 0);
+        assert_eq!(new_stream(&mut ctx2), 0);
+        assert_eq!(ctx2.rd32(0x56_0004), 5);
+        let _ = std::fs::remove_file(std::env::temp_dir().join(&name));
+    }
+
+    #[test]
+    fn alloc_buffer_sizes_and_write_error_paths() {
+        let mut b = backend();
+        let mut ctx = b.ctx();
+        runtime(&mut ctx);
+        crate::crt::heap::tests::enable(&mut ctx);
+        let path = host_file(&mut ctx, "buf", 3, b"");
+        // Device stream with no buffering mode becomes line-buffered (0x86 bytes).
+        stream(&mut ctx, 0x01, 0, 3, 0);
+        ctx.wr32(F + BASE, 0);
+        ctx.wr8(F + FLAGS2, 0);
+        alloc_buffer(&mut ctx, F);
+        assert_eq!((ctx.rd32(F + BUFSIZE), ctx.rd8(F + FLAGS2), ctx.rd8(F + FLAGS) & 8), (0x86, 0x22, 8));
+        assert_ne!(ctx.rd32(F + BASE), 0);
+        assert_eq!((ctx.rd32(F + PTR), ctx.rd32(F + CNT)), (ctx.rd32(F + BASE), 0));
+        // Unbuffered default size 1; already-device other default 0x1000.
+        stream(&mut ctx, 0x01, 0x24, 3, 0);
+        ctx.wr32(F + BASE, 0);
+        alloc_buffer(&mut ctx, F);
+        assert_eq!(ctx.rd32(F + BUFSIZE), 1);
+        stream(&mut ctx, 0x01, 0x20, 3, 0);
+        ctx.wr32(F + BASE, 0);
+        alloc_buffer(&mut ctx, F);
+        assert_eq!(ctx.rd32(F + BUFSIZE), 0x1000);
+        // fputs on a normal and on an unbuffered stream.
+        let h = ctx.rd32(0x55_0000 + 12);
+        assert_eq!(ctx.host().win32.set_file_pointer(h, 0, 0), 0);
+        stream(&mut ctx, 0x02, 0, 3, 4);
+        put(&mut ctx, 0x54_4000, b"hi\0");
+        assert_eq!(fputs(&mut ctx, 0x54_4000, F), 2);
+        stream(&mut ctx, 0x02, 4, 3, 4);
+        assert_eq!(fputs(&mut ctx, 0x54_4000, F), 2);
+        assert_eq!(ctx.rd8(F + FLAGS2) & 4, 4);
+        // Not a write stream: fputs fails with -1.
+        stream(&mut ctx, 0x01, 4, 3, 4);
+        assert_eq!(fputs(&mut ctx, 0x54_4000, F), NONE);
+        // flush: write failure (zero bytes written) and read-stream seek failure.
+        stream(&mut ctx, 0x02, 0x10, 4, 4);
+        ctx.wr32(0x55_0000 + 16, 0x7777);
+        ctx.wr32(F + BASE, BUF);
+        ctx.wr32(F + PTR, BUF + 2);
+        ctx.wr32(F + CNT, 2);
+        assert_eq!(flush(&mut ctx, F), NONE);
+        assert_eq!((ctx.rd32(0x56_0004), ctx.rd8(F + FLAGS) & 0x20), (0xc, 0x20));
+        stream(&mut ctx, 0x01, 0, 4, 4);
+        ctx.wr8(F + FLAGS2, 0);
+        ctx.wr32(0x55_0000 + 16, 0x7777);
+        ctx.wr32(F + BASE, BUF);
+        ctx.wr32(F + PTR, BUF + 2);
+        ctx.wr32(F + CNT, 2);
+        assert_eq!(flush(&mut ctx, F), NONE);
+        assert_eq!(ctx.rd8(F + FLAGS) & 0x20, 0x20);
+        // fputc: allocates a missing buffer; newline CR LF and general flush errors.
+        stream(&mut ctx, 0x02, 0x20, 3, 4);
+        ctx.wr32(F + BASE, 0);
+        assert_eq!(fputc(&mut ctx, b'a' as u32, F), b'a' as u32);
+        assert_ne!(ctx.rd32(F + BASE), 0);
+        stream(&mut ctx, 0x02, 0, 4, 1);
+        ctx.wr32(0x55_0000 + 16, 0x7777);
+        assert_eq!(fputc(&mut ctx, b'\n' as u32, F), NONE);
+        assert_eq!(ctx.rd8(F + FLAGS) & 0x20, 0x20);
+        stream(&mut ctx, 0x02, 0, 4, 1);
+        ctx.wr32(0x55_0000 + 16, 0x7777);
+        assert_eq!(fputc(&mut ctx, b'a' as u32, F), NONE);
+        // getc drops a CR and treats ^Z as the end of a text stream.
+        stream(&mut ctx, 0x01, 0, 3, 4);
+        ctx.wr32(F + PTR, BUF);
+        ctx.wr32(F + CNT, 2);
+        ctx.wr8(BUF, 0x0d);
+        ctx.wr8(BUF + 1, 0x1a);
+        assert_eq!(getc(&mut ctx, F), NONE);
+        assert_eq!(ctx.rd8(F + FLAGS) & 0x10, 0x10);
+        let _ = std::fs::remove_file(path);
     }
 }

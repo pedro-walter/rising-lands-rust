@@ -2275,4 +2275,260 @@ mod tests {
         assert_eq!((n, bytes.len()), (3, 4));
         assert!(errors.borrow().is_empty(), "{errors:?}");
     }
+
+    #[test]
+    fn fixtures_reject_bad_version_and_trailing_bytes() {
+        let f = rng_fixture(0x4704dc);
+        let mut b = f.to_bytes();
+        b[4] = 9;
+        assert_eq!(Fixture::from_bytes(&b).unwrap_err(), "fixture version 9, expected 1 to 3");
+        let mut b = f.to_bytes();
+        b.push(0);
+        assert_eq!(Fixture::from_bytes(&b).unwrap_err(), "trailing bytes after the fixture");
+    }
+
+    #[test]
+    fn report_lists_every_difference_kind() {
+        let mut r = Report {
+            addr: 0x1234,
+            call: 2,
+            guest_calls: vec![0x4567],
+            host_errors: vec!["Missing: no call".into()],
+            host_used: true,
+            host: vec![HostCall { name: "Foo".into(), args: vec![1, 2], eax: Some(3), ..HostCall::default() }],
+            ..Report::default()
+        };
+        let text = r.to_string();
+        assert!(text.contains("calls guest code at 0x4567"), "{text}");
+        assert!(text.contains("host call not as recorded: Missing: no call"), "{text}");
+        assert!(text.contains("the original made 1 host calls"), "{text}");
+        assert!(text.contains("Foo(0x1, 0x2) -> Some(3)"), "{text}");
+        r.host_used = false;
+        assert!(!r.to_string().contains("used host services"));
+    }
+
+    #[test]
+    fn recorded_names_volumes_dialogs_and_files() {
+        use rl_host::win32::INVALID;
+        let call = |name: &str, args: &[u32], eax: Option<u32>, wrote: Vec<(u32, Vec<u8>)>| HostCall {
+            name: name.into(),
+            args: args.to_vec(),
+            eax,
+            wrote,
+            sent: Vec::new(),
+        };
+        let le = |v: u32| v.to_le_bytes().to_vec();
+        let calls = vec![
+            call("GetUserNameA", &[0x300, 0x320], Some(1), vec![(0x300, b"ann\0".to_vec()), (0x320, le(4))]),
+            call("GetComputerNameA", &[0x300, 0x320], Some(1), vec![(0x300, b"host\0".to_vec()), (0x320, le(5))]),
+            call("GetCurrentDirectoryA", &[0x104, 0], Some(5), vec![]),
+            call("GetDriveTypeA", &[0], Some(3), vec![]),
+            call(
+                "GetVolumeInformationA",
+                &[0, 0x340, 0x10, 0x350],
+                Some(1),
+                vec![
+                    (0x340, b"DISC\0".to_vec()),
+                    (0x350, le(0x1234_5678)),
+                    (0x354, le(255)),
+                    (0x358, le(7)),
+                    (0x35c, b"CDFS\0".to_vec()),
+                ],
+            ),
+            call("GetVolumeInformationA", &[0, 0x340, 0x10, 0x350], Some(0), vec![]),
+            call("FindFirstFileA", &[0, 0x400], Some(0x55), vec![(0x400, vec![1, 2])]),
+            call("FindFirstFileA", &[0, 0x400], Some(INVALID), vec![]),
+            call("FindNextFileA", &[0x55, 0x400], Some(1), vec![(0x400, vec![3])]),
+            call("FindNextFileA", &[0x55, 0x400], Some(0), vec![]),
+            call("FindClose", &[0x55], Some(1), vec![]),
+            call("ShowWindow", &[1, 2], Some(1), vec![]),
+            call("SetFocus", &[1], Some(1), vec![]),
+            call("ShowCursor", &[1], Some(0), vec![]),
+            call("SetCursorPos", &[3, 4], Some(1), vec![]),
+            call("GetCursorPos", &[0x500], Some(1), vec![(0x500, le(3)), (0x504, le(4))]),
+            call("FindWindowA", &[], Some(0), vec![]),
+            call("UnregisterClassA", &[0, 0x11], Some(1), vec![]),
+            call("WaitMessage", &[], Some(1), vec![]),
+            call("TranslateMessage", &[], Some(0), vec![]),
+            call("DefWindowProcA", &[1, 2, 3, 4], Some(5), vec![]),
+            call("BeginPaint", &[1], Some(1), vec![]),
+            call("EndPaint", &[1], Some(1), vec![]),
+            call("PostQuitMessage", &[0], Some(0), vec![]),
+            call("GetCurrentProcessId", &[], Some(0x1234), vec![]),
+            call("GetVersion", &[], Some(0x0a04), vec![]),
+            call("GetModuleHandleA", &[], Some(0x4000), vec![]),
+            call("GetModuleFileNameA", &[0, 0x600, 0x20], Some(5), vec![(0x600, b"a.exe\0".to_vec())]),
+            call("GetCommandLineA", &[], Some(0x700), vec![(0x700, b"a.exe x\0".to_vec())]),
+            call("GetEnvironmentStrings", &[], Some(0x800), vec![]),
+            call("GetCurrentThreadId", &[], Some(7), vec![]),
+            call("GetStdHandle", &[0], Some(0xffff_fff6), vec![]),
+            call("DeleteFileA", &[], Some(1), vec![]),
+            call("GetOpenFileNameA", &[], Some(1), vec![]),
+            call("OpenFile", &[0, 0, 0x40], Some(9), vec![]),
+            call("DirectPlayCreate", &[], None, vec![]),
+        ];
+        let (taken, errors) = (RefCell::new(vec![false; calls.len()]), RefCell::default());
+        let (memory, last) = (ByteMap::new(), ByteMap::new());
+        let mut r = Recorded { calls: &calls, taken: &taken, errors: &errors, memory: &memory, last: &last };
+        assert_eq!(r.get_user_name(), (1, b"ann\0".to_vec(), 4));
+        assert_eq!(r.get_computer_name(), (1, b"host\0".to_vec(), 5));
+        assert_eq!(r.get_current_directory(0x104).0, 5);
+        assert_eq!(r.get_drive_type("C:\\"), 3);
+        let v = r.get_volume_information("D:\\").unwrap();
+        assert_eq!(
+            (v.label.as_str(), v.serial, v.max_component_len, v.flags, v.fs_name.as_str()),
+            ("DISC", 0x1234_5678, 255, 7, "CDFS")
+        );
+        assert_eq!(r.get_volume_information("D:\\"), None);
+        assert_eq!(r.fix_profile_value("f", "a", "k"), None);
+        assert_eq!((r.find_first_file("x").0, r.find_next_file(0x55).0), (0x55, 1));
+        assert_eq!(r.find_close(0x55), 1);
+        assert_eq!(r.find_first_file("x"), (INVALID, vec![]));
+        assert_eq!(r.find_next_file(0x55), (0, vec![]));
+        assert_eq!((r.show_window(1, 2), r.set_focus(1), r.show_cursor(1)), (1, 1, 0));
+        assert_eq!((r.set_cursor_pos(3, 4), r.get_cursor_pos()), (1, (1, (3, 4))));
+        assert_eq!(r.find_window("c", "t"), 0);
+        assert_eq!((r.unregister_class("c", 0x11), r.wait_message(), r.translate_message()), (1, 1, 0));
+        assert_eq!(r.def_window_proc(1, 2, 3, 4), 5);
+        assert_eq!((r.begin_paint(1), r.end_paint(1), r.post_quit_message(0)), (1, 1, 0));
+        assert_eq!((r.get_current_process_id(), r.get_version(), r.get_module_handle()), (0x1234, 0x0a04, 0x4000));
+        assert_eq!(r.get_module_file_name(0x20), (5, b"a.exe\0".to_vec()));
+        let mut heap = rl_host::heap::Heap::default();
+        let (at, text) = r.get_command_line(&mut heap);
+        assert_eq!((at, text), (0x700, b"a.exe x\0".to_vec()));
+        assert_eq!(r.get_environment_strings(&mut heap), 0x800);
+        assert_eq!((r.get_current_thread_id(), r.get_std_handle(0)), (7, 0xffff_fff6));
+        assert_eq!((r.delete_file("x"), r.get_open_file_name(), r.open_file("x", 0x40)), (1, 1, 9));
+        assert_eq!(r.window_proc(1), 0);
+        // Missing calls answer failure.
+        assert_eq!(r.get_user_name(), (INVALID, vec![], 0));
+        assert_eq!(r.get_computer_name(), (INVALID, vec![], 0));
+        assert_eq!(r.get_volume_information("D:\\"), None);
+        assert_eq!(r.find_first_file("x"), (INVALID, vec![]));
+        assert_eq!(r.find_next_file(0x55), (0, vec![]));
+        assert_eq!(r.find_close(0x55), INVALID);
+        assert_eq!(r.get_cursor_pos(), (0, (0, 0)));
+        assert_eq!(r.get_module_file_name(0x20), (0, vec![0]));
+        assert_eq!(r.get_command_line(&mut heap), (0, vec![]));
+        assert_eq!(r.read_console_input(1, 1), (0, vec![], None));
+        assert_eq!(r.write_console(1, b"x"), (0, None));
+        assert_eq!(r.mci_send_string("x", 0), (INVALID, vec![]));
+        assert_eq!(r.mci_send_command(0, 0, 0, "x"), (INVALID, None));
+        eprintln!("errors: {errors:?}");
+    }
+
+    #[test]
+    fn recorded_mci_calls_answer() {
+        let call = |name: &str, args: &[u32], eax: u32, wrote: Vec<(u32, Vec<u8>)>| HostCall {
+            name: name.into(),
+            args: args.to_vec(),
+            eax: Some(eax),
+            wrote,
+            sent: Vec::new(),
+        };
+        let calls = vec![
+            call("mciSendStringA", &[0, 0x300, 0x10, 0], 0, vec![(0x300, b"abc\0".to_vec())]),
+            call("mciSendStringA", &[0, 0x300, 0, 0], 0, vec![]),
+            call("mciSendCommandA", &[1, 0x803, 0, 0x310], 0, vec![(0x314, 0x1234u32.to_le_bytes().to_vec())]),
+            call("mciSendCommandA", &[1, 0x999, 0, 0x310], 0, vec![]),
+        ];
+        let (taken, errors) = (RefCell::new(vec![false; calls.len()]), RefCell::default());
+        let (memory, last) = (ByteMap::new(), ByteMap::new());
+        let mut r = Recorded { calls: &calls, taken: &taken, errors: &errors, memory: &memory, last: &last };
+        assert_eq!(r.mci_send_string("open", 0x10), (0, b"abc\0".to_vec()));
+        assert_eq!(r.mci_send_string("x", 0), (0, vec![]));
+        use rl_host::win32::MCI_OPEN;
+        assert_eq!(r.mci_send_command(1, MCI_OPEN, 0, "x"), (0, Some(0x1234)));
+        assert_eq!(r.mci_send_command(1, 0x999, 0, "x"), (0, None));
+        assert!(errors.borrow().is_empty(), "{:?}", errors.borrow());
+    }
+
+    #[test]
+    fn recorded_directdraw_extra_methods() {
+        use rl_host::ddraw::{DirectDraw, PALETTE};
+        let call = |name: &str, args: &[u32], eax, wrote: Vec<(u32, Vec<u8>)>| HostCall {
+            name: name.into(),
+            args: args.to_vec(),
+            eax: Some(eax),
+            wrote,
+            sent: Vec::new(),
+        };
+        let le = |v: u32| v.to_le_bytes().to_vec();
+        let (dd, pal) = (0x100, 0x200);
+        let (dd_vt, pal_vt) = (0x1000, 0x2000);
+        let stub = |vt: u32, slot: u32| STUB_BASE + vt + slot * 4;
+        let com = |iface: &rl_host::com::Interface, vt, m: &str| format!("com@{:#x}", stub(vt, iface.slot(m).unwrap()));
+        let calls = vec![
+            call(&com(&DDRAW, dd_vt, "SetCooperativeLevel"), &[dd, 7, 2], 0, vec![]),
+            call(&com(&DDRAW, dd_vt, "GetDisplayMode"), &[dd, 0x800], 0, vec![(0x808, le(480)), (0x80c, le(640))]),
+            call(&com(&DDRAW, dd_vt, "CreatePalette"), &[dd, 0, 0, 0x814], 0, vec![(0x814, le(pal))]),
+            call(&com(&rl_host::ddraw::SURFACE, 0x3000, "Restore"), &[0x300, 0], 0, vec![]),
+            call(&com(&rl_host::ddraw::SURFACE, 0x3000, "SetPalette"), &[0x300, pal], 0, vec![]),
+            call(&com(&PALETTE, pal_vt, "SetEntries"), &[pal, 0, 2, 3], 0, vec![]),
+        ];
+        let mut memory = ByteMap::new();
+        for (obj, vt, n) in [
+            (dd, dd_vt, DDRAW.methods.len() as u32),
+            (pal, pal_vt, PALETTE.methods.len() as u32),
+            (0x300, 0x3000u32, rl_host::ddraw::SURFACE.methods.len() as u32),
+        ] {
+            memory.insert_run(obj, &vt.to_le_bytes());
+            (0..n * 4).step_by(4).for_each(|slot| {
+                memory.insert_run(vt + slot, &stub(vt, slot).to_le_bytes());
+            });
+        }
+        let (taken, errors) = (RefCell::new(vec![false; calls.len()]), RefCell::default());
+        let last = ByteMap::new();
+        let mut r = Recorded { calls: &calls, taken: &taken, errors: &errors, memory: &memory, last: &last };
+        let mut heap = rl_host::heap::Heap::default();
+        assert_eq!(r.set_cooperative_level(dd, 7, 2), 0);
+        assert_eq!(r.get_display_mode(dd), (0, (640, 480)));
+        assert_eq!(r.create_palette(&mut heap, dd, 0, &[0; 1024]), (0, pal));
+        assert_eq!(r.restore(0x300), 0);
+        assert_eq!(r.set_palette(0x300, pal), 0);
+        assert_eq!(r.set_entries(pal, 2, &[0; 12]), 0);
+        assert!(errors.borrow().is_empty(), "{:?}", errors.borrow());
+        // No call left: failure results.
+        assert_eq!(r.get_display_mode(dd), (rl_host::win32::INVALID, (0, 0)));
+        assert_eq!(r.lock(0x300, 0), (rl_host::win32::INVALID, None));
+        assert_eq!(r.set_cooperative_level(dd, 7, 2), rl_host::win32::INVALID);
+    }
+
+    #[test]
+    fn replay_backend_rules_and_host_reads() {
+        let mut m = Replay {
+            initial: ByteMap::new(),
+            written: ByteMap::new(),
+            stray: RefCell::default(),
+            guest_calls: Vec::new(),
+            host_used: false,
+            fpu: Fpu::default(),
+            fpu_set: false,
+            heap: Default::default(),
+            host: Vec::new(),
+            host_taken: RefCell::default(),
+            host_errors: RefCell::default(),
+            last: ByteMap::new(),
+            skipped_steps: 0,
+        };
+        m.initial.insert(0x100, 7);
+        m.written.insert(0x101, 8);
+        let mut out = [0u8; 3];
+        m.host_rd_bytes(0x100, &mut out);
+        assert_eq!(out, [7, 8, 0]);
+        assert_eq!(m.rules(), Rules::default());
+    }
+
+    #[port(0x7014, abi = "-> eax")]
+    fn panics_in_a_fixture(_ctx: &mut Ctx) -> u32 {
+        panic!("boom");
+    }
+
+    #[test]
+    fn a_panicking_port_propagates_out_of_run() {
+        let p = port::find(0x7014).unwrap();
+        let f = rng_fixture(0x7014);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(p, &f, &Options::default())));
+        assert!(r.is_err());
+    }
 }

@@ -597,6 +597,81 @@ mod tests {
     }
 
     #[test]
+    fn start_prepares_and_ends_the_program() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.resumable_ctx();
+        enable(&mut ctx);
+        classes(&mut ctx);
+        for p in [0x4990d0, 0x4990d4, 0x499100, 0x499104] {
+            ctx.wr32(p, 0x48e7cc);
+        }
+        // No port at this address: WinMain returns 0 and start exits with it.
+        ctx.wr32(WIN_MAIN_PTR, 0x7a00_0000);
+        let r = {
+            let mut res = Resumable::enter(&mut ctx);
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| start(&mut res, 1, 2)))
+        };
+        let e = r.unwrap_err();
+        let msg = e.downcast_ref::<String>().map(String::as_str).unwrap_or("");
+        assert!(msg.contains("exit with 0"), "{msg}");
+        assert_eq!(ctx.rd32(WIN_MAIN_PTR), 0x7a00_0000);
+        assert_eq!(ctx.rd32(STACK_LOW), ctx.sp() + 4);
+    }
+
+    #[test]
+    fn a_missing_thread_record_ends_the_program() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.resumable_ctx();
+        let r = {
+            let mut res = Resumable::enter(&mut ctx);
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| init_process(&mut res, 0, 0)))
+        };
+        let e = r.unwrap_err();
+        let msg = e.downcast_ref::<String>().map(String::as_str).unwrap_or("");
+        assert!(msg.contains("exit with 1"), "{msg}");
+        assert_eq!(ctx.rd32(THREAD_RECORD), 0);
+        assert_eq!(init_thread(&mut ctx, 0), 0);
+    }
+
+    #[test]
+    fn standard_streams_without_memory_end_the_program() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.resumable_ctx();
+        ctx.wr32(0x4990e8, 0x48e7cc);
+        ctx.wr32(0x4990f0, 0x48e7cc);
+        ctx.wr32(HANDLES, TEXT + 0x100);
+        ctx.wr32(STD_STREAMS + STREAM_FLAGS, 1);
+        ctx.wr_bytes(NO_MEMORY, b"no memory\0");
+        let r = {
+            let mut res = Resumable::enter(&mut ctx);
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| open_std_streams(&mut res)))
+        };
+        let e = r.unwrap_err();
+        let msg = e.downcast_ref::<String>().map(String::as_str).unwrap_or("");
+        assert!(msg.contains("exit with 1"), "{msg}");
+        assert_eq!(ctx.rd32(STREAMS), 0);
+    }
+
+    #[test]
+    fn close_all_closes_the_lists_and_division_check_sets_the_flaw() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        ctx.wr32(STREAMS, 0);
+        ctx.wr32(FREE_STREAMS, 0);
+        close_all_streams(&mut ctx);
+        assert_eq!((ctx.rd32(STREAMS), ctx.rd32(FREE_STREAMS)), (0, 0));
+        ctx.wr8(FPU_USED, 0);
+        check_division(&mut ctx);
+        assert_eq!(ctx.rd8(FPU_FLAWS), 0);
+        ctx.wr8(FPU_USED, 3);
+        let limit = (-1.0f64).to_bits();
+        ctx.wr32(DIVISION_LIMIT, limit as u32);
+        ctx.wr32(DIVISION_LIMIT + 4, (limit >> 32) as u32);
+        check_division(&mut ctx);
+        assert_eq!(ctx.rd8(FPU_FLAWS), 1);
+    }
+
+    #[test]
     fn thread_records_are_freed() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();

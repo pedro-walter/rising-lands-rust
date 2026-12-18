@@ -926,4 +926,167 @@ pub(crate) mod tests {
         ctx.wr32(GROW_DENY, 0xffff_fffe);
         assert_eq!(new_miniheap(&mut ctx, 8), 0);
     }
+
+    #[test]
+    fn free_lists_and_single_head_are_freed() {
+        let mut fb = FlatBackend::default();
+        let mut ctx = fb.ctx();
+        enable(&mut ctx);
+        let (a, b) = (malloc(&mut ctx, 8), malloc(&mut ctx, 8));
+        ctx.wr32(a, b);
+        ctx.wr32(b, 0);
+        ctx.wr32(FREE_LIST_HEAD, a);
+        super::free_list(&mut ctx);
+        assert_eq!((ctx.rd32(FREE_LIST_HEAD), free_list(&ctx, HEAP_BASE)[0]), (0, (a - 4, 0xffd0)));
+        // Single head empty stays empty; set frees the block and clears both words.
+        ctx.wr32(SINGLE_HEAD, 0);
+        ctx.wr32(SINGLE_HEAD_TAIL, 7);
+        free_single_head(&mut ctx);
+        assert_eq!((ctx.rd32(SINGLE_HEAD), ctx.rd32(SINGLE_HEAD_TAIL)), (0, 7));
+        let c = malloc(&mut ctx, 8);
+        ctx.wr32(SINGLE_HEAD, c);
+        ctx.wr32(SINGLE_HEAD_TAIL, 0x1234);
+        free_single_head(&mut ctx);
+        assert_eq!((ctx.rd32(SINGLE_HEAD), ctx.rd32(SINGLE_HEAD_TAIL), ctx.rd32(c - 4) & 1), (0, 0, 0));
+        assert_eq!(mem_alloc(&mut ctx, 0, HEAP_BASE), 0);
+    }
+
+    #[test]
+    fn debug_symbols_and_name_lookup() {
+        let mut fb = FlatBackend::default();
+        let mut ctx = fb.ctx();
+        let base = 0x80_0000u32;
+        let table = base + 0x100;
+        ctx.wr32(SINGLE_HEAD, table);
+        ctx.wr_bytes(table + 0x40, b"other\0");
+        ctx.wr_bytes(table + 0x50, b"debugGetPC\0");
+        ctx.wr32(table, 0x111);
+        ctx.wr32(table + 4, 0x40);
+        ctx.wr32(table + 8, 0x222);
+        ctx.wr32(table + 12, 0x50);
+        ctx.wr32(table + 16, 0xffff_ffff);
+        ctx.wr_bytes(DEBUG_GET_PC_NAME, b"debugGetPC\0");
+        debug_symbols_locate(&mut ctx);
+        assert_eq!(ctx.rd32(SINGLE_HEAD_TAIL), DEBUG_GET_PC_ADDR.wrapping_sub(0x222));
+        ctx.wr32(table, 0xffff_ffff);
+        debug_symbols_locate(&mut ctx);
+        assert_eq!(ctx.rd32(SINGLE_HEAD_TAIL), 0, "no matching entry");
+        // name_matches: the name followed by the suffix at 0x4955db.
+        ctx.wr_bytes(0x0049_55db, b"(x)\0");
+        ctx.wr_bytes(base + 0x40, b"foo debugGetPC(x) bar\0");
+        ctx.wr_bytes(base + 0x60, b"debugGetPC\0");
+        ctx.wr_bytes(base + 0x70, b"missing\0");
+        assert_eq!(name_matches(&mut ctx, base + 0x40, base + 0x60), base + 0x44);
+        assert_eq!(name_matches(&mut ctx, base + 0x40, base + 0x70), 0);
+        // lookup_name returns base plus the entry offset.
+        let tail = table;
+        ctx.wr32(SINGLE_HEAD, tail);
+        ctx.wr32(SINGLE_HEAD_TAIL, 0x1000);
+        ctx.wr_bytes(tail + 0x40, b"debugGetPC(x)\0");
+        ctx.wr32(tail, 0x40);
+        ctx.wr32(tail + 4, 0x40);
+        ctx.wr32(tail + 8, 0xffff_ffff);
+        assert_eq!(lookup_name(&mut ctx, base + 0x60), 0x1040);
+        ctx.wr32(tail, 0xffff_ffff);
+        assert_eq!(lookup_name(&mut ctx, base + 0x60), 0);
+        ctx.wr32(SINGLE_HEAD, 0);
+        assert_eq!(lookup_name(&mut ctx, base + 0x60), 0);
+    }
+
+    #[test]
+    fn link_inserts_between_miniheaps_and_load_returns_the_existing_head() {
+        let mut fb = FlatBackend::default();
+        let mut ctx = fb.ctx();
+        enable(&mut ctx);
+        let (low, high) = (0x70_0000u32, 0x80_0000u32);
+        ctx.wr32(low, 0x1000);
+        ctx.wr32(high, 0x1000);
+        ctx.wr32(HEAP_FIRST, high);
+        let b = link(&mut ctx, low);
+        assert_eq!((ctx.rd32(HEAP_FIRST), ctx.rd32(low + 8), ctx.rd32(high + 4)), (low, high, low));
+        assert_eq!((b, ctx.rd32(low + 0xc), ctx.rd32(b)), (low + HEADER, low + FREE_HEAD, 0x1000 - HEADER));
+        // load_single_head returns an existing block at once.
+        ctx.wr32(SINGLE_HEAD, 0x1234);
+        assert_eq!(load_single_head(&mut ctx, 0, 0, 0), 0x1234);
+        ctx.wr32(SINGLE_HEAD, 0);
+        // release moves the rovers off the released miniheap.
+        let (m1, m2) = (0x90_0000u32, 0x91_0000u32);
+        ctx.wr32(m1 + 8, m2);
+        ctx.wr32(m2 + 8, 0);
+        ctx.wr32(HEAP_FIRST, m1);
+        ctx.wr32(HEAP_ROVER, m1);
+        ctx.wr32(FREE_ROVER, m1);
+        assert_eq!(unlink_release(&mut ctx, m1), 0);
+        assert_eq!(ctx.rd32(HEAP_FIRST), m2);
+        assert_eq!((ctx.rd32(HEAP_ROVER), ctx.rd32(FREE_ROVER)), (m2, 0));
+    }
+
+    #[test]
+    fn successors_come_from_rover_ends_scan_and_fallback() {
+        let mut fb = FlatBackend::default();
+        let mut ctx = fb.ctx();
+        let mh = 0x60_0000u32;
+        let head = mh + FREE_HEAD;
+        let (r, p, f, n, l) = (mh + 0x200, mh + 0x100, mh + 0x40, mh + 0x280, mh + 0x150);
+        // b below the rover but above its predecessor -> the rover.
+        ctx.wr32(mh + 0xc, r);
+        ctx.wr32(r + 4, p);
+        assert_eq!(find_successor(&mut ctx, mh, p + 8), r);
+        // b before the first free block -> the first one.
+        ctx.wr32(head + 8, f);
+        assert_eq!(find_successor(&mut ctx, mh, mh + 0x30), f);
+        // b at or above the rover: the next free block if b is below it.
+        ctx.wr32(r + 8, n);
+        assert_eq!(find_successor(&mut ctx, mh, r + 4), n);
+        // past the last free block -> the head.
+        ctx.wr32(head + 4, l);
+        assert_eq!(find_successor(&mut ctx, mh, n + 4), head);
+        // Complex: walk over allocated blocks from b to the next free one.
+        ctx.wr32(mh + 0xc, mh + 0x180);
+        ctx.wr32(mh + 0x184, mh + 0x200);
+        ctx.wr32(head + 8, mh + 0x40);
+        ctx.wr32(mh + 0x60, 0x10);
+        ctx.wr32(mh + 0x70, 0x11);
+        ctx.wr32(mh + 0x80, 0x20);
+        ctx.wr32(mh + 0x18, 11);
+        ctx.wr32(mh + 0x1c, 3);
+        assert_eq!(find_successor(&mut ctx, mh, mh + 0x60), mh + 0x80);
+        // Walk hits END, then the free-list scan finds the next free block.
+        ctx.wr32(mh + 0x70, END);
+        ctx.wr32(mh + 0x40 + 8, mh + 0x100);
+        assert_eq!(find_successor(&mut ctx, mh, mh + 0x60), mh + 0x100);
+        // Walk uses its step budget, then the list scan finds a later free block.
+        ctx.wr32(mh + 0x70, 0x11);
+        for i in 2..=4u32 {
+            ctx.wr32(mh + 0x60 + i * 0x10, 0x11);
+        }
+        ctx.wr32(mh + 0xb0, 0x20);
+        ctx.wr32(mh + 0x40 + 8, mh + 0x90);
+        ctx.wr32(mh + 0x18, 11);
+        ctx.wr32(mh + 0x1c, 3);
+        assert_eq!(find_successor(&mut ctx, mh, mh + 0x60), mh + 0x90);
+    }
+
+    #[test]
+    fn expand_overflow_and_whole_free_block() {
+        let mut fb = FlatBackend::default();
+        let mut ctx = fb.ctx();
+        enable(&mut ctx);
+        let a = malloc(&mut ctx, 8);
+        let b = malloc(&mut ctx, 8);
+        let _c = malloc(&mut ctx, 8);
+        let grow = 0x85_0000u32;
+        // A size whose rounding overflows takes the largest request and stops at the block.
+        assert_eq!(expand_in_place(&mut ctx, a, 0xffff_fffa, grow, a), 1);
+        assert_eq!(ctx.rd32(grow), 0xffff_ffff - 12);
+        // Free b (12 bytes), then expand a by exactly those 12 bytes: taken whole.
+        free(&mut ctx, b);
+        assert_eq!(expand_in_place(&mut ctx, a, 18, grow, a), 0);
+        assert_eq!(msize(&mut ctx, a), 20);
+        // mem_free ignores null and unallocated blocks.
+        let before = free_list(&ctx, HEAP_BASE);
+        mem_free(&mut ctx, 0, HEAP_BASE);
+        mem_free(&mut ctx, b, HEAP_BASE);
+        assert_eq!(free_list(&ctx, HEAP_BASE), before);
+    }
 }
