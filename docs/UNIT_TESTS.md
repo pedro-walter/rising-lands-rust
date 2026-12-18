@@ -68,6 +68,7 @@ small leftover files and libc behaviour, escalating to sonnet if a file resists 
 
 | batch | model | lines | uncovered | % on 2026-12-18 | after |
 |---|---|---|---|---|---|
+| UT-01 Coverage tool, baseline, test conventions (no files of its own; every other batch depends on it) | sonnet | | | | |
 | UT-02 Units: walking and routes | opus | 1592 | 1500 | 5.8 | |
 | UT-03 Units: unit step and work step (the giants) | opus | 1210 | 1068 | 11.7 | |
 | UT-04 Units: combat and projectiles | opus | 1239 | 971 | 21.6 | |
@@ -82,10 +83,11 @@ small leftover files and libc behaviour, escalating to sonnet if a file resists 
 | UT-13 Trade and multiplayer commands | sonnet | 2748 | 1223 | 55.5 | |
 | UT-14 Map, lists, animation, misc | sonnet | 3469 | 1714 | 50.6 | |
 | UT-15 Sound, sprites, text, video | sonnet | 3363 | 1068 | 68.2 | |
-| UT-16 HUD, startup, window and the small game files | haiku | 4468 | 934 | 79.1 | |
+| UT-16 HUD, startup, window and the small game files | haiku | 4468 | 934 | 79.1 | 97.8 |
 | UT-17 C runtime and difftest | haiku | 7786 | 1017 | 86.9 | |
 | UT-18 Host side: rl-hybrid, rl-host, rl-net, rl-platform | sonnet | 10456 | 1155 | 89.0 | |
 | UT-19 Binaries and tools: rising-lands, rl-tool; already-high crates | sonnet | 6745 | 708 | 89.5 | |
+| UT-20 Close: 90% gate in ci-local, report (tops up whatever is short) | sonnet | | | | |
 | **workspace** | | 62698 | 23652 | 62.3 | |
 
 The already-high crates (`rl-mem`, `rl-assets`, `rl-media`, `rl-port-macros`, 93-100%) are in UT-19 only for a top-up.
