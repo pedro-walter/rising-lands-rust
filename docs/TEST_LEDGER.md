@@ -5,7 +5,7 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-859 tests.
+860 tests.
 
 ## By model
 
@@ -16,6 +16,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | Sonnet 5.5 | 187 |
 | CCode | 6 |
 | kilo/kilo-auto/free | 1 |
+| uncommitted | 1 |
 
 ## By batch
 
@@ -105,6 +106,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | UT-16 | 42 |
 | speed | 1 |
 | tests | 56 |
+| uncommitted | 1 |
 | - | 34 |
 
 ## Tests
@@ -172,7 +174,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (566)
+### rl_game (567)
 
 | test | batch | model |
 |---|---|---|
@@ -707,6 +709,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::units::state_tests::record_words_and_the_free_slot_scan` | P3-005 | Haiku 5.5 |
 | `rl_game::units::state_tests::word_9a_is_capped_by_the_type_limit` | P3-005 | Haiku 5.5 |
 | `rl_game::units::state_tests::init_type_9_presets_the_record` | P3-005 | Haiku 5.5 |
+| `rl_game::units::tables::free_tables_releases_every_table_row_and_block` | uncommitted | uncommitted |
 | `rl_game::units::targets::the_nearest_hostile_unit_in_the_square_is_the_target` | P3-023 | Haiku 5.5 |
 | `rl_game::units::targets::the_square_is_clipped_at_zero` | P3-023 | Haiku 5.5 |
 | `rl_game::units::unit_step_tests::an_empty_slot_is_left_alone` | P3-G05 | Opus 5.5 |

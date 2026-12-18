@@ -200,3 +200,46 @@ pub fn alloc_tables(ctx: &mut Ctx) {
     load_ini(ctx);
     crate::units::records::reset_groups_and_units(ctx);
 }
+
+#[cfg(test)]
+mod tests {
+    //! The model test of `docs/UNIT_TESTS.md`: synthetic memory, accessors only, one behaviour per test.
+    use super::*;
+    use crate::port::testing::FlatBackend;
+
+    /// Allocates a table of `rows` pointers, each to a block of `row_size` bytes; returns the table
+    /// and its rows.
+    fn table_with_rows(ctx: &mut Ctx, rows: u32, row_size: u32) -> (u32, Vec<u32>) {
+        let table = alloc_locked(ctx, rows * 4);
+        let blocks: Vec<u32> = (0..rows).map(|_| alloc_locked(ctx, row_size)).collect();
+        for (i, &b) in blocks.iter().enumerate() {
+            ctx.wr32(table + i as u32 * 4, b);
+        }
+        (table, blocks)
+    }
+
+    #[test]
+    fn free_tables_releases_every_table_row_and_block() {
+        let mut backend = FlatBackend::default();
+        let mut ctx = backend.ctx();
+        let units = alloc_locked(&mut ctx, 0x40);
+        UNITS_PTR.set(&mut ctx, units);
+        let (groups, group_rows) = table_with_rows(&mut ctx, 4, 0x20);
+        GROUP_TABLE.set(&mut ctx, groups);
+        let (type_bytes, type_rows) = table_with_rows(&mut ctx, ROWS, 0x1b);
+        CLAN_TYPE_BYTES.set(&mut ctx, type_bytes);
+        let (blocks, block_rows) = table_with_rows(&mut ctx, 0x320, 0x10);
+        UNIT_BLOCKS_PTR.set(&mut ctx, blocks);
+        let everything: Vec<u32> =
+            [vec![units, groups, type_bytes, blocks], group_rows, type_rows, block_rows].concat();
+        for &p in &everything {
+            assert!(ctx.host().heap.size(p).is_some(), "{p:#x} is allocated before the call");
+        }
+
+        free_tables(&mut ctx);
+
+        for &p in &everything {
+            assert_eq!(ctx.host().heap.size(p), None, "{p:#x} is freed");
+        }
+    }
+}

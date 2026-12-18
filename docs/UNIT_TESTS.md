@@ -1,7 +1,7 @@
 # Unit test coverage (UT batches)
 
 Goal (owner, 2026-12-18): **workspace line coverage over 90%** (`cargo llvm-cov --workspace`) before P6 is planned.
-Baseline on 2026-12-18: 62.3% (39,046 of 62,698 lines), 817 tests. Batches `UT-01` .. `UT-20`, one at a time, as
+Baseline on 2026-12-18: 62.3% by hand (39,046 of 62,698 lines), 817 tests; 65.0% (63,144 lines, 22,077 uncovered) as `tools/coverage.sh` measured it after UT-16, the figures in the table below. Batches `UT-01` .. `UT-20`, one at a time, as
 `batches/README.md` says. The replays and the difftest stay the oracle of the game's behaviour; these tests are
 what survives when P6 moves a subsystem off the original memory layout.
 
@@ -47,9 +47,22 @@ what survives when P6 moves a subsystem off the original memory layout.
 
 ## Measuring
 
-`tools/coverage.sh [PATH ...]` (UT-01) prints the per-file table for the given paths and the workspace total.
-Run it niced as `docs/HANDOFF.md` says. Whether llvm-cov counts `#[cfg(test)]` lines in the totals: UT-01 writes the
-answer here.
+`tools/coverage.sh [--no-run] [PATH ...]` runs `cargo llvm-cov --workspace` (niced, `-j 12`, `timeout 1500`; JSON
+and lcov under `target/coverage/`) and prints the per-file table (lines, uncovered, %, sorted by uncovered; paths
+relative to `crates/`, e.g. `rl-game/src/crt`, a directory or a file prefix), the total of the filtered files,
+the workspace total, and the workspace figure with inline test modules dropped. `--no-run` re-filters the last
+run without rerunning the tests (seconds). A full run takes under a minute with a warm build, ~10 minutes cold.
+
+**Test code in the totals.** Separate test files (`tests.rs`, `*_tests.rs`, `tests/`) are not in llvm-cov's report at
+all. Inline `#[cfg(test)] mod tests { .. }` blocks in a source file are counted, and are almost fully covered, so
+they raise the percentages (2026-12-18: 61,454 lcov lines of which 11,038 are inline test code; dropping them
+the workspace is 57.7% instead of 65.0%; the two sets of line counts differ a little, lcov vs JSON). The tool
+prints that second figure (it takes the trailing `mod` that follows a `#[cfg(test)]` as test code). The 90% goal
+is measured as llvm-cov reports it (the first figure, no exclusions), but a batch should not lean on its inline
+tests to reach 90%: keep the real code at 90% on its own, and prefer a sibling `tests.rs` for large test modules.
+
+The model test: `crates/rl-game/src/units/tables.rs`, `free_tables_releases_every_table_row_and_block` (synthetic
+`FlatBackend`, named globals, a helper to build the tables, asserts on the heap). Copy its shape.
 
 ## A batch is done when
 
@@ -71,25 +84,25 @@ small leftover files and libc behaviour, escalating to sonnet if a file resists 
 | UT-01 Coverage tool, baseline, test conventions (no files of its own; every other batch depends on it) | sonnet | | | | |
 | UT-02 Units: walking and routes | opus | 1592 | 1500 | 5.8 | |
 | UT-03 Units: unit step and work step (the giants) | opus | 1210 | 1068 | 11.7 | |
-| UT-04 Units: combat and projectiles | opus | 1239 | 971 | 21.6 | |
-| UT-05 Units: lifecycle, orders, carriers, selection | sonnet | 4749 | 1875 | 60.5 | |
-| UT-06 AI: planner, economy, control | opus | 1199 | 1196 | 0.3 | |
-| UT-07 AI: waves, ghosts, save/load | opus | 1146 | 971 | 15.3 | |
-| UT-08 AI: script steps, tasks, squads | sonnet | 3289 | 1551 | 52.8 | |
+| UT-04 Units: combat and projectiles | opus | 1239 | 963 | 22.3 | |
+| UT-05 Units: lifecycle, orders, carriers, selection | sonnet | 4749 | 1772 | 62.7 | |
+| UT-06 AI: planner, economy, control | opus | 1199 | 1185 | 1.2 | |
+| UT-07 AI: waves, ghosts, save/load | opus | 1146 | 963 | 16.0 | |
+| UT-08 AI: script steps, tasks, squads | sonnet | 3289 | 1549 | 52.9 | |
 | UT-09 Buildings: per-kind step, training, traffic, construction | sonnet | 1737 | 1717 | 1.2 | |
-| UT-10 Buildings: tile sprites, placement, orders and the small ones | sonnet | 3744 | 1756 | 53.1 | |
+| UT-10 Buildings: tile sprites, placement, orders and the small ones | sonnet | 3744 | 1736 | 53.6 | |
 | UT-11 Input, screens, menu | sonnet | 1930 | 1673 | 13.3 | |
-| UT-12 Save game, research, game tick | opus | 1828 | 1555 | 14.9 | |
+| UT-12 Save game, research, game tick | opus | 1828 | 1361 | 25.5 | |
 | UT-13 Trade and multiplayer commands | sonnet | 2748 | 1223 | 55.5 | |
-| UT-14 Map, lists, animation, misc | sonnet | 3469 | 1714 | 50.6 | |
-| UT-15 Sound, sprites, text, video | sonnet | 3363 | 1068 | 68.2 | |
-| UT-16 HUD, startup, window and the small game files | haiku | 4468 | 934 | 79.1 | 97.8 |
-| UT-17 C runtime and difftest | haiku | 7786 | 1017 | 86.9 | |
+| UT-14 Map, lists, animation, misc | sonnet | 3469 | 1600 | 53.9 | |
+| UT-15 Sound, sprites, text, video | sonnet | 3363 | 840 | 75.0 | |
+| UT-16 HUD, startup, window and the small game files | haiku | 4468 | 934 | 79.1 | 97.9 |
+| UT-17 C runtime and difftest | haiku | 7786 | 960 | 87.7 | |
 | UT-18 Host side: rl-hybrid, rl-host, rl-net, rl-platform | sonnet | 10456 | 1155 | 89.0 | |
 | UT-19 Binaries and tools: rising-lands, rl-tool; already-high crates | sonnet | 6745 | 708 | 89.5 | |
 | UT-20 Close: 90% gate in ci-local, report (tops up whatever is short) | sonnet | | | | |
-| **workspace** | | 62698 | 23652 | 62.3 | |
+| **workspace** | | 63144 | 22077 | 65.0 | |
 
 The already-high crates (`rl-mem`, `rl-assets`, `rl-media`, `rl-port-macros`, 93-100%) are in UT-19 only for a top-up.
-Covering about three quarters of today's 23,652 uncovered lines reaches 90%; each batch aiming at 90% of its own
+Covering about three quarters of today's 22,077 uncovered lines reaches 90%; each batch aiming at 90% of its own
 files gets there with a margin, UT-20 closes any gap and turns the line into a gate.
