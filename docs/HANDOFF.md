@@ -5,7 +5,7 @@ the git log. Last updated 2026-12-14, after P5-09.
 
 ## PIN: oracle archive
 
-**`local/oracle-archive/` (P5-01, fixtures archive, gitignored): keep it (owner, 2026-12-13); remind the owner again once P5 is done (P5-09), and delete only when they say so.**
+**`local/oracle-archive/` (P5-01, fixtures archive, gitignored): keep it indefinitely (owner, 2026-12-13 and again after P5-09). Delete it only if it becomes fully obsolete and the owner says so. No reminders.**
 
 ## Owner decisions of 2026-12-11
 
@@ -20,7 +20,7 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
   of 48 scenarios only. P5-01 (keep the oracle) is done: tag `emu-pre-p5`, `docs/ORACLE.md`, `tools/oracle-archive.sh`, archive verified. Owner decisions of 2026-12-13: C18 and C19 stay on (resync, no message); the refusal toast and C20's texts are confirmed; C20 stays off by
   default and the lobby keeps needing two humans (a single-player skirmish against computer clans is a P6 feature); C16: no movie on an alliance, done in MP-05.
   MP-01 (two copies on loopback, `rl-tool mp-pair`), MP-02 (handshake, desync check, resync) and MP-03 (optional computer
-  clans run by the host, C20) and MP-04 (C17, right click sends command 0x3) are done. P5-02 is done (`m01-marks` runs no guest code: the two console routines are `hud::panels` ports). P5-03 is done: `RL_NO_GUEST=1` makes any guest instruction fatal, a test checks every literal call target is a port, the guest-byte patches and hooks are gone; F05 and F06 were missing from their ports and went in (owner to confirm, `batches/P5-03.md`). P5-04 is done: `rl-hybrid/src/core.rs` `Core` (host state and all guest memory, no `Uc`); pump, clock, lockstep, hashes, input, netsync take `&mut Core` (`batches/P5-04.md`). P5-05 is done: `rl-hybrid/src/flat.rs` `FlatMachine`, `--backend flat` in `rising-lands` and `rl-tool` (48/48 replays, audio identical, 2.2x faster; D2: only the 36-byte digit table at `0x48c31c` is read from BEGTEXT; `batches/P5-05.md`). P5-06 is done (frontend, console and audio on the flat machine; flat validate, audio and ci-local green; `batches/P5-06.md`). The owner's window check of `rising-lands --backend flat` (2026-12-13) passed. Open: the window's maximized state is not kept between runs (not handled yet; owner: fix later). The rest of the checklist (menus, sound, F10/F11, save/load, quit, debug console) also passed. P5-07 is done: `fpatan` uses an own correctly rounded `atan2` (`rl_mem::x87::atan2`); glibc differs by one ulp on rare operands, accepted by the owner as C21 (`docs/FIXES.md`); validate all passed. P5-08 is done: the flat machine is the default and the emulator is behind the `emu` feature, off by default (`batches/P5-08.md`; the owner's window check of the default build is pending). P5-09 is done: the emulator, the `emu` feature, `vendor/` and the emulator-only tools are removed; the
+  clans run by the host, C20) and MP-04 (C17, right click sends command 0x3) are done. P5-02 is done (`m01-marks` runs no guest code: the two console routines are `hud::panels` ports). P5-03 is done: `RL_NO_GUEST=1` makes any guest instruction fatal, a test checks every literal call target is a port, the guest-byte patches and hooks are gone; F05 and F06 were missing from their ports and went in (owner to confirm, `batches/P5-03.md`). P5-04 is done: `rl-hybrid/src/core.rs` `Core` (host state and all guest memory, no `Uc`); pump, clock, lockstep, hashes, input, netsync take `&mut Core` (`batches/P5-04.md`). P5-05 is done: `rl-hybrid/src/flat.rs` `FlatMachine`, `--backend flat` in `rising-lands` and `rl-tool` (48/48 replays, audio identical, 2.2x faster; D2: only the 36-byte digit table at `0x48c31c` is read from BEGTEXT; `batches/P5-05.md`). P5-06 is done (frontend, console and audio on the flat machine; flat validate, audio and ci-local green; `batches/P5-06.md`). The owner's window check of `rising-lands --backend flat` (2026-12-13) passed. Open: the window's maximized state is not kept between runs (not handled yet; owner: fix later). The rest of the checklist (menus, sound, F10/F11, save/load, quit, debug console) also passed. P5-07 is done: `fpatan` uses an own correctly rounded `atan2` (`rl_mem::x87::atan2`); glibc differs by one ulp on rare operands, accepted by the owner as C21 (`docs/FIXES.md`); validate all passed. P5-08 is done: the flat machine is the default and the emulator is behind the `emu` feature, off by default (`batches/P5-08.md`; the owner's window check of the default build passed on 2026-12-18). P5-09 is done: the emulator, the `emu` feature, `vendor/` and the emulator-only tools are removed; the
   last state with them is the tag `emu-final` (`batches/P5-09.md`). **P5 is finished; next is P6, not planned yet.**
   The owner did P4-08's window check on 2026-12-11: all checks pass.
 * There is no guest code: a call of an address that is no port stops the game. The whole run is one coroutine, from the entry point (`crt::startup::entry`).
@@ -72,7 +72,7 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 ## Next work, in order
 
 P5 is done (P5-01 .. P5-09). P6 (`docs/PLAN.md`): the idiomatic refactor, opt-in rule fixes, features; no batches cut yet.
-The owner's window check of the default build (P5-08) is still pending; it is also the check of P5-09's game binary.
+The owner's window check of the default build (P5-08) passed (2026-12-18, a full playthrough to mission 10 with the new code, no issues); it also covers P5-09's game binary.
 
 ## Other open items
 
@@ -82,7 +82,7 @@ The owner's window check of the default build (P5-08) is still pending; it is al
 * Giants' code no replay reaches: the type 0xd work states (a vehicle; needs a mission with one), the marker tiles of `0x407dd3`, about half of `0x44bc74`
   and a third of `0x45442c`.
 * Speed: `docs/VALIDATION_SPEED.md`, "Next".
-* Windows, unchecked: that the 512 MB guest heap (`alloc_zeroed`, `core::HostRam`; since P5-04 also the stack and the 19 MB F03 tail) is not committed and zeroed up front.
+* Windows, unchecked (owner will check it personally; no reminders): that the 512 MB guest heap (`alloc_zeroed`, `core::HostRam`; since P5-04 also the stack and the 19 MB F03 tail) is not committed and zeroed up front.
 * `fpatan` uses the own `atan2` since P5-07 (C21).
 * `inventory/functions.csv`: 177 rows had an unquoted comma in their notes (fixed 2026-12-11, P4-11); keep notes quoted
   (`python3 -I tools/plan_batches.py status` and a `csv.DictWriter` round trip give the same bytes). Check with `csv.reader`: every row has 23 fields.

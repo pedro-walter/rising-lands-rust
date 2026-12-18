@@ -17,7 +17,7 @@ what exists and how to do that. Written in P5-01 (2026-12-11), updated in P5-09.
    directory plus `MANIFEST.tsv` (commit, date, file count, sha256 of the tar stream and of the archive per
    directory). The first fixture set sits at the top level, every other set under `extra/<set>/` (the
    `local/fixtures-*` directories and `fixtures-p501`, P5-01's capture). About 0.8 GB packed (9.8 GB of fixtures compress well).
-   **PIN: delete `local/oracle-archive` once we are sure things work; ask the owner first.**
+   **Owner (2026-12-18): keep it indefinitely, unless it becomes fully obsolete; no reminders.**
 4. **Tags**: `emu-pre-p5` (P5-01: the whole emulator and its tools, always built), `emu-final` (P5-09: the last
    state with the emulator, behind `--features emu`).
 5. This page.
