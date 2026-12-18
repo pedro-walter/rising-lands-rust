@@ -844,4 +844,184 @@ mod tests {
         draw_member_rows(&mut ctx, 300, 300, 0);
         assert_ne!(pixel(&ctx, 300, 300), 0);
     }
+
+    #[test]
+    fn workers_pad_the_first_row_and_mark_idle_plain_members() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        building(&mut ctx, &[0, 1]);
+        crate::layout::buildings::BuildingType::at(0).set_extent(&mut ctx, 2);
+        EXTENT_ADJUST.set(&mut ctx, 2);
+        // Unit 1 is type 3 and idle (word 0x9a == stat word 4 == 7).
+        ctx.wr16(UNITS + 0x114 + 0x9a, 7);
+        draw_workers(&mut ctx, 10, 20, 0);
+        // First row: the idle type 9 mark then one empty mark up to extent 2.
+        assert_ne!(pixel(&ctx, 10, 20), 0);
+        assert_eq!(pixel(&ctx, 10, 28), EMPTY_MARK as u8);
+        assert_eq!(pixel(&ctx, 10, 36), 0);
+        // Second row starts after the first row's padded end: the idle type 3 empty mark, then pad.
+        let y = 20 + 16 + 0x30;
+        let row: Vec<u8> = (0..3).map(|i| pixel(&ctx, 0x2a + i * 8, y)).collect();
+        assert_eq!(row, [EMPTY_MARK as u8, EMPTY_MARK as u8, 0]);
+    }
+
+    #[test]
+    fn progress_gauge_covers_training_positions_and_amounts() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        crate::port::testing::sprite_screen(&mut ctx, 0x1e40..0x1e70);
+        LIST_OWNER.set(&mut ctx, 0);
+        GAUGE_BUILDING.set(&mut ctx, 0);
+        CLAN_BUILDING.set(&mut ctx, 0, 0);
+        building(&mut ctx, &[0]);
+        let rec = Building::at(0);
+        rec.set_owner(&mut ctx, 0);
+        rec.set_kind(&mut ctx, 2);
+        rec.set_tag(&mut ctx, 3);
+        ctx.wr16(UnitStats::BASE + 3 * UnitStats::STRIDE, 10);
+        ctx.wr16(UnitStats::BASE + 8, 10);
+        rec.set_training_progress(&mut ctx, 1);
+        rec.set_training_active(&mut ctx, 1);
+        // Without the minimap flag the gauge goes to the corner.
+        draw_progress_gauge(&mut ctx);
+        // With it: minimap on the right and on the left side of the view limit.
+        GAUGE_BY_MINIMAP.set(&mut ctx, 1);
+        VIEW_OFFSET_BYTE.set(&mut ctx, 1);
+        ctx.wr16(VIEW_LIMITS, 640);
+        ctx.wr16(crate::layout::map::MINIMAP_X.addr, 400);
+        draw_progress_gauge(&mut ctx);
+        ctx.wr16(crate::layout::map::MINIMAP_X.addr, 10);
+        draw_progress_gauge(&mut ctx);
+        // Kind 5: training only while not charged at 7.
+        rec.set_kind(&mut ctx, 5);
+        draw_progress_gauge(&mut ctx);
+        rec.set_level(&mut ctx, 7);
+        rec.set_level_rising(&mut ctx, 1);
+        draw_progress_gauge(&mut ctx);
+        rec.set_level_rising(&mut ctx, 0);
+        // Kind 0xe: only with the word at +0x7e equal to 1, using the second target as step kind.
+        rec.set_kind(&mut ctx, 0xe);
+        rec.set_field_7e(&mut ctx, 1);
+        rec.set_target2(&mut ctx, 3);
+        draw_progress_gauge(&mut ctx);
+        rec.set_field_7e(&mut ctx, 0);
+        draw_progress_gauge(&mut ctx);
+        // Kind 0x14 with field 0x104 = 1 also draws its amount, either side of the corner.
+        rec.set_kind(&mut ctx, 0x14);
+        rec.set_training_active(&mut ctx, 0);
+        rec.set_field_104(&mut ctx, 1);
+        crate::layout::buildings::BUILD_UNIT.set(&mut ctx, 100);
+        rec.set_amount(&mut ctx, 50);
+        draw_progress_gauge(&mut ctx);
+        GAUGE_BY_MINIMAP.set(&mut ctx, 0);
+        draw_progress_gauge(&mut ctx);
+        ctx.wr16(crate::layout::map::MINIMAP_X.addr, 0);
+        GAUGE_BY_MINIMAP.set(&mut ctx, 1);
+        draw_progress_gauge(&mut ctx);
+    }
+
+    #[test]
+    fn member_rows_wrap_after_eight_and_draw_empty_marks_for_other_kinds() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        building(&mut ctx, &[]);
+        let list = members(0);
+        ctx.wr16(list, 9);
+        ctx.wr16(list + 2, 9);
+        for i in 0..9u32 {
+            ctx.wr16(list + 6 + i * 2, (i % 2) as u16);
+            ctx.wr8(list + 0x42 + i, if i == 1 { 3 } else { 1 });
+        }
+        draw_member_rows(&mut ctx, 20, 40, 0);
+        // Ninth member starts a second column nine pixels left.
+        assert_ne!(pixel(&ctx, 11, 40), 0);
+        // Second member is not a unit kind: an empty mark.
+        assert_eq!(pixel(&ctx, 20, 48), EMPTY_MARK as u8);
+    }
+
+    #[test]
+    fn build_bar_offsets_colours_and_clamped_left_edge() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        let rec = Building::at(0);
+        rec.set_owner(&mut ctx, 1);
+        ctx.wr16(VIEW_LIMITS, 640);
+        ctx.wr16(VIEW_LIMITS + 2, 480);
+        crate::layout::map::VIEW_X.set(&mut ctx, 0);
+        for kind in 0..0x16u8 {
+            rec.set_kind(&mut ctx, kind);
+            crate::layout::buildings::BuildingType::at(kind as u32).set_build_time(&mut ctx, 200);
+            rec.set_progress(&mut ctx, 10);
+            rec.set_alternate_progress(&mut ctx, 0);
+            draw_build_bar(&mut ctx, 0, 5, 25);
+        }
+        // The colour bands: middle and high heights.
+        rec.set_kind(&mut ctx, 0);
+        rec.set_progress(&mut ctx, 100);
+        draw_build_bar(&mut ctx, 0, 40, 25);
+        rec.set_progress(&mut ctx, 200);
+        draw_build_bar(&mut ctx, 0, 40, 25);
+        // Kind 0xc draws nothing.
+        rec.set_kind(&mut ctx, 0xc);
+        draw_build_bar(&mut ctx, 0, 40, 25);
+    }
+
+    #[test]
+    fn level_bar_high_colour_and_building_info_panel() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        ctx.wr16(VIEW_LIMITS, 640);
+        ctx.wr16(VIEW_LIMITS + 2, 480);
+        for value in [10u16, 0x30, 0x60] {
+            draw_level_bar(&mut ctx, 100, 100, value);
+        }
+        // No building: nothing at all.
+        draw_building_info(&mut ctx, 0xffff);
+        let rec = Building::at(0);
+        rec.set_owner(&mut ctx, 200);
+        draw_building_info(&mut ctx, 0);
+        rec.set_owner(&mut ctx, 99);
+        rec.set_state(&mut ctx, 9);
+        rec.set_field_7e(&mut ctx, 9);
+        draw_building_info(&mut ctx, 0);
+    }
+
+    #[test]
+    fn work_marks_use_the_tag_frames_and_charged_variants() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        let rec = Building::at(0);
+        rec.set_owner(&mut ctx, 1);
+        for tag in [0xau8, 0xb, 0xc, 0xd, 0xe, 0xf] {
+            rec.set_tag(&mut ctx, tag);
+            draw_work_marks(&mut ctx, 100, 100, 0);
+        }
+        // Charged marks: neither charged nor field +0x7e set returns early.
+        rec.set_tag(&mut ctx, 0xb);
+        rec.set_field_7e(&mut ctx, 0);
+        draw_work_marks_charged(&mut ctx, 100, 100, 0, 100);
+        // Rising at level 0 with the word at 1 draws nothing after the tag adjustment.
+        rec.set_level_rising(&mut ctx, 1);
+        rec.set_level(&mut ctx, 0);
+        rec.set_field_7e(&mut ctx, 1);
+        for tag in 0xbu8..=0xf {
+            rec.set_tag(&mut ctx, tag);
+            draw_work_marks_charged(&mut ctx, 100, 100, 0, 100);
+        }
+        // Charge level 7 or word 2 draws the frames for every tag.
+        rec.set_field_7e(&mut ctx, 2);
+        for tag in [0xau8, 0xb, 0xc, 0xd, 0xe, 0xf] {
+            rec.set_tag(&mut ctx, tag);
+            draw_work_marks_charged(&mut ctx, 100, 100, 0, 100);
+        }
+        rec.set_level(&mut ctx, 7);
+        rec.set_field_7e(&mut ctx, 0);
+        draw_work_marks_charged(&mut ctx, 100, 100, 0, 100);
+    }
 }

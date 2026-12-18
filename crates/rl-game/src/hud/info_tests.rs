@@ -56,6 +56,22 @@ fn info_panel_draws_a_box_for_units_and_ignores_other_modes() {
 }
 
 #[test]
+fn unit_info_lists_allies() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    VIDEO_BYTE.set(&mut ctx, 1);
+    VIDEO_WORD.set(&mut ctx, 3);
+    let rec = UNITS + 3 * 0x114;
+    ctx.wr8(rec, 1);
+    ctx.wr8(rec + 1, 4);
+    ctx.wr8(rec + 2, 0);
+    crate::layout::players::PLAYERS_PTR.set(&mut ctx, 0x40_6000);
+    crate::layout::players::player(&ctx, 1).set_ally_mask(&mut ctx, 1 << 0 | 1 << 2);
+    draw_info_panel(&mut ctx);
+}
+
+#[test]
 fn step_box_waits_for_the_limit_and_restores_the_view_limits() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();

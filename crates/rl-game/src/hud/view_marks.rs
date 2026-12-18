@@ -357,4 +357,117 @@ mod tests {
         draw_clan_marks(&mut ctx, 0);
         assert_eq!([mark(&ctx, 2), mark(&ctx, 3)], [0x14, 0]);
     }
+
+    #[test]
+    fn slot_row_caps_follow_the_highlight_and_the_mode_is_ignored_when_unknown() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        sprite_screen(&mut ctx, 0x2900..0x2a50);
+        let set = |ctx: &mut Ctx, i: u32, w: [u16; 3]| {
+            for (k, v) in w.into_iter().enumerate() {
+                ctx.wr16(DEFAULT_TABLE + i * 6 + k as u32 * 2, v);
+            }
+        };
+        for i in 0..10 {
+            set(&mut ctx, i, [EMPTY_SLOT, 1, 0]);
+        }
+        DEFAULT_TABLE_DIRTY.set(&mut ctx, 1);
+        // Both end caps are empty even when highlighted.
+        SLOT_HIGHLIGHT.set(&mut ctx, 8);
+        draw_slot_row(&mut ctx);
+        assert_eq!(pixel(&ctx, 8, 0x223), 0xb5);
+        assert_eq!(pixel(&ctx, 0x110, 0x223), 0xb6);
+        // Highlighted full caps, then a full but unhighlighted forward cap.
+        set(&mut ctx, 8, [0x2903, 1, 0]);
+        set(&mut ctx, 9, [0x2904, 1, 0]);
+        SLOT_HIGHLIGHT.set(&mut ctx, 9);
+        draw_slot_row(&mut ctx);
+        assert_eq!((pixel(&ctx, 8, 0x223), pixel(&ctx, 0x110, 0x223)), (0x37, 0x3a));
+        SLOT_HIGHLIGHT.set(&mut ctx, 1);
+        draw_slot_row(&mut ctx);
+        assert_eq!(pixel(&ctx, 0x110, 0x223), 0x38);
+        // A full slot with an unknown mode still draws its sprite but no gauge or digits.
+        set(&mut ctx, 0, [0x2901, 1, 0]);
+        draw_slot_row(&mut ctx);
+        assert_eq!(pixel(&ctx, 0x21, 0x225), 0x01);
+    }
+
+    fn put_list(ctx: &mut Ctx, at: u32, first: u16, end: u16, items: &[(u8, u16)]) {
+        ctx.wr16(at, items.len() as u16);
+        ctx.wr16(at + 2, end);
+        ctx.wr16(at + 4, first);
+        for (i, &(kind, item)) in items.iter().enumerate() {
+            ctx.wr16(at + 6 + i as u32 * 2, item);
+            ctx.wr8(at + 0x42 + i as u32, kind);
+        }
+    }
+
+    #[test]
+    fn slot_row_fills_every_action_kind_for_a_plain_selection() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        LIST_OWNER.set(&mut ctx, 0);
+        let list = 0x0060_0000;
+        put_list(&mut ctx, list, 0, 5, &[(0, 0), (2, 3), (3, 7), (4, 12), (7, 3), (9, 1)]);
+        // Kind 0: kind 3 costs, kind 4 skipped, kind 7 idle, kind 9 ignored; the fifth entry stops.
+        fill_slot_row(&mut ctx, list, 0, 0);
+        assert_eq!((ctx.rd16(DEFAULT_TABLE + 8 * 6), ctx.rd16(DEFAULT_TABLE + 9 * 6)), (0x29b1, 0x29cf));
+        assert_eq!(ctx.rd16(DEFAULT_TABLE + 2 * 6), 7 + 0x29b9);
+        // Kind 4 with a unit selection: the gaps filled, the mana check, kind 6 item 0x19 and kind 7.
+        setup_plain_kind1(&mut ctx);
+        put_list(&mut ctx, list, 0, 3, &[(6, 0x19), (4, 1), (7, 3)]);
+        fill_slot_row(&mut ctx, list, 1, 2);
+        assert_eq!((ctx.rd16(DEFAULT_TABLE + 8 * 6), ctx.rd16(DEFAULT_TABLE + 9 * 6)), (0x29b1, 0x29b1));
+        assert_eq!(ctx.rd16(DEFAULT_TABLE), 0x12 + 0x29cf);
+        assert_eq!(ctx.rd16(DEFAULT_TABLE + 6), 1 + 0x29ea);
+        // A later first entry sets both arrows; entries after the end are filled empty.
+        put_list(&mut ctx, list, 2, 3, &[(0, 0), (0, 0), (2, 5), (0, 0), (0, 0)]);
+        ctx.wr16(list, 8);
+        fill_slot_row(&mut ctx, list, 0, 0);
+        assert_eq!((ctx.rd16(DEFAULT_TABLE + 8 * 6), ctx.rd16(DEFAULT_TABLE + 9 * 6)), (0x29cf, 0x29cf));
+        assert_eq!(ctx.rd16(DEFAULT_TABLE), 5 + 0x29f0);
+        assert_eq!(ctx.rd16(DEFAULT_TABLE + 6), EMPTY_SLOT);
+        // Four entries left after the first: no forward arrow.
+        put_list(&mut ctx, list, 0, 1, &[(0, 0), (0, 0), (0, 0), (0, 0)]);
+        fill_slot_row(&mut ctx, list, 0, 0);
+        assert_eq!(ctx.rd16(DEFAULT_TABLE + 9 * 6), 0x29b1);
+        assert_eq!(ctx.rd16(DEFAULT_TABLE + 6), EMPTY_SLOT);
+    }
+
+    fn setup_plain_kind1(ctx: &mut Ctx) {
+        let units = 0x0080_0000;
+        crate::layout::units::UNITS_PTR.set(ctx, units);
+        ctx.wr8(units + 2 * 0x114, 1);
+        ctx.wr8(units + 2 * 0x114 + 1, 0xe);
+    }
+
+    #[test]
+    fn slot_row_fills_building_actions_with_tag_training_and_costs() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        let list = 0x0060_0000;
+        let b = crate::layout::buildings::Building::at(0);
+        LIST_OWNER.set(&mut ctx, 0);
+        crate::layout::buildings::CLAN_BUILDING.set(&mut ctx, 0, 0);
+        b.set_tag(&mut ctx, 21);
+        put_list(&mut ctx, list, 0, 2, &[(4, 21), (6, 22)]);
+        fill_slot_row(&mut ctx, list, 3, 0xffff);
+        assert_eq!(ctx.rd16(DEFAULT_TABLE), 21 + 0x29ea);
+        assert_eq!(ctx.rd16(DEFAULT_TABLE + 6), 22 + 0x29cf);
+        // Training in progress: kind 3 shows its training sprite, kind 4 and 6 are busy.
+        b.set_training_progress(&mut ctx, 1);
+        put_list(&mut ctx, list, 0, 3, &[(3, 7), (4, 5), (6, 6)]);
+        fill_slot_row(&mut ctx, list, 3, 0);
+        assert_eq!(ctx.rd16(DEFAULT_TABLE + 2), 0);
+        assert_eq!(ctx.rd16(DEFAULT_TABLE + 6), 5 + 0x29ea);
+        assert_eq!(ctx.rd16(DEFAULT_TABLE + 12), 6 + 0x29cf);
+        // Idle building with no matching tag: costs are checked for each kind.
+        b.set_training_progress(&mut ctx, 0);
+        b.set_tag(&mut ctx, 0xff);
+        put_list(&mut ctx, list, 0, 3, &[(3, 2), (4, 3), (6, 4)]);
+        fill_slot_row(&mut ctx, list, 3, 0);
+        assert_eq!(ctx.rd16(DEFAULT_TABLE), 2 + 0x29b9);
+        assert_eq!(ctx.rd16(DEFAULT_TABLE + 6), 3 + 0x29ea);
+        assert_eq!(ctx.rd16(DEFAULT_TABLE + 12), 4 + 0x29cf);
+    }
 }

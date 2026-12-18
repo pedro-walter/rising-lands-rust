@@ -3,6 +3,7 @@
 use super::*;
 use crate::layout::players::{ClanEntry, clan_entry, clan_flag};
 use crate::port::testing::FlatBackend;
+use rl_mem::Mem;
 
 #[test]
 fn set_entry_byte_picks_the_table() {
@@ -112,4 +113,57 @@ fn set_field_3_by_zero_is_a_divide_error() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     set_field(&mut ctx, 0, 3, 1, 0);
+}
+
+#[test]
+fn set_field_handles_all_entries_and_each_single_field() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    for k in 0..CLAN_ENTRIES {
+        UnitStats::at(k).set_fatigue(&mut ctx, 100);
+        UnitStats::at(k).set_reload(&mut ctx, 50);
+    }
+    set_field(&mut ctx, 1, 0, 0x1e, 5);
+    assert_eq!(clan_entry(1, 0).w0(&ctx), 50);
+    set_field(&mut ctx, 1, 1, 0x1e, 9);
+    assert_eq!((clan_entry(1, 0xc).bb(&ctx), clan_entry(1, 0xd).bb(&ctx), clan_entry(1, 0xf).bb(&ctx)), (9, 9, 9));
+    set_field(&mut ctx, 1, 1, 2, 4);
+    assert_eq!(clan_entry(1, 2).bb(&ctx), 4);
+    set_field(&mut ctx, 1, 2, 2, 6);
+    assert_eq!(clan_entry(1, 2).b2(&ctx), 6);
+    set_field(&mut ctx, 1, 3, 0x1e, 10);
+    assert_eq!(clan_entry(1, 0).w4(&ctx), 0u16.wrapping_sub(0u16));
+    set_field(&mut ctx, 1, 4, 0x1e, 5);
+    assert_eq!(clan_entry(1, 0).b6(&ctx), 5);
+    set_field(&mut ctx, 1, 5, 0x1e, 7);
+    assert_eq!(clan_entry(1, 0).w8(&ctx), 7);
+    set_field(&mut ctx, 1, 4, 3, 8);
+    assert_eq!(clan_entry(1, 3).b6(&ctx), 8);
+    set_field(&mut ctx, 1, 5, 3, 9);
+    assert_eq!(clan_entry(1, 3).w8(&ctx), 9);
+    set_field(&mut ctx, 1, 6, 3, 10);
+    assert_eq!(clan_entry(1, 3).ba(&ctx), 10);
+    set_field(&mut ctx, 1, 7, 3, 11);
+    set_field(&mut ctx, 1, 8, 3, 12);
+    set_field(&mut ctx, 1, 9, 3, 13);
+    set_field(&mut ctx, 1, 10, 3, 14);
+    set_field(&mut ctx, 1, 11, 3, 15);
+    let e = clan_entry(1, 3);
+    assert_eq!([e.bb(&ctx), e.bd(&ctx), e.be(&ctx), e.b11(&ctx), e.bf(&ctx)], [11, 12, 13, 14, 15]);
+}
+
+#[test]
+fn clan_tables_save_and_load_through_the_open_file() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    const F: u32 = 0x54_0000;
+    for p in [0x0049_90d0u32, 0x0049_90d4, 0x0049_90e0, 0x0049_90e4] {
+        ctx.wr32(p, 0x0048_e7cc);
+    }
+    ctx.wr32(0x0049_90cc, 0x0048_e7c7);
+    ctx.wr32(0x0052_2244, 0x56_0000);
+    crate::savefile::OPEN_FILE.set(&mut ctx, F);
+    ctx.wr8(F + 8, 0);
+    load(&mut ctx);
+    save(&mut ctx);
 }

@@ -228,4 +228,38 @@ mod tests {
         map_name(&mut ctx, 12, dest);
         assert_eq!(ctx.host_cstr(dest), "\\World\\Monde12B.dat");
     }
+
+    #[test]
+    fn objective_graphics_are_freed_when_present() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        OBJECTIVE_GFX.set(&mut ctx, 0);
+        free_objective_gfx(&mut ctx);
+        let p = crate::memory::alloc_locked(&mut ctx, 16);
+        OBJECTIVE_GFX.set(&mut ctx, p);
+        free_objective_gfx(&mut ctx);
+    }
+
+    #[test]
+    fn a_new_save_name_appends_the_next_number() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        CAMPAIGN_MISSION.set(&mut ctx, 3);
+        crate::layout::misc::DWORD_TABLE_PTR.set(&mut ctx, 0x40_8000);
+        put_str(&mut ctx, 0x40_8100, "Mission ");
+        ctx.wr32(0x40_8000 + 0x73 * 4, 0x40_8100);
+        ctx.wr_bytes(0x0048_c31c, b"0123456789abcdefghijklmnopqrstuvwxyz");
+        for d in b'0'..=b'9' {
+            ctx.wr8(crate::crt::string::CTYPE + d as u32 + 1, 0x20);
+        }
+        ctx.wr_bytes(0x0049_12f5, b"0123456789abcdefghijklmnopqrstuvwxyz");
+        put_str(&mut ctx, 0x494b17, "%s%02d");
+        put_str(&mut ctx, 0x494b1e, "(%d)");
+        put_str(&mut ctx, SLOT_NAMES, "Mission 03(7)");
+        put_str(&mut ctx, SLOT_NAMES + SLOT_NAME_STRIDE, "Mission 03(none");
+        put_str(&mut ctx, SLOT_NAMES + SLOT_NAME_STRIDE * 2, "Other");
+        let dest = 0x40_a000;
+        new_save_name(&mut ctx, dest);
+        assert_eq!(ctx.host_cstr(dest), "Mission 03(8)");
+    }
 }

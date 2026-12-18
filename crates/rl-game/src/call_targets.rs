@@ -321,3 +321,47 @@ fn the_parser_sees_through_comments_strings_and_tests() {
     let args = call_args(&without_tests(&code_only(src)));
     assert_eq!(args, ["0x3", "f(x, y)", "SET"]);
 }
+
+#[cfg(test)]
+mod parser_tests {
+    use super::*;
+
+    #[test]
+    fn code_only_blanks_nested_comments_raw_strings_and_char_literals() {
+        let src = "a /* x /* y */ z */ b\nlet s = r\"raw \\\"q\\\"\";\nlet t = r##\"x\"#y\"##;\nfn r#type() {}\nlet c = '\\''; let d = 'x'; let l: &'a u8;\n";
+        let c = code_only(src);
+        assert!(c.starts_with("a ") && c.contains(" b\n"), "{c:?}");
+        assert!(!c.contains('x') || c.contains("fn r#"));
+        assert!(c.contains("fn r#type"), "raw string keeps the code after r##");
+    }
+
+    #[test]
+    fn without_tests_keeps_other_cfg_items() {
+        let src = "#[cfg(unix)]\nfn kept() {}\n#[cfg(test)]\nmod t { fn x() {} }\nfn last() {}";
+        let out = without_tests(src);
+        assert!(out.contains("fn kept()") && out.contains("fn last()"));
+        assert!(!out.contains("mod t"));
+    }
+
+    #[test]
+    fn call_args_reads_nested_and_empty_arguments() {
+        let src =
+            "fn f() { ctx.call(  , r, &[]); ctx.call(a[1, 2], r, &[]); call1(ctx, 0x5, 1); xcall1(ctx, 0x6, 1); }";
+        let args = call_args(&code_only(src));
+        assert_eq!(args, ["", "a[1, 2]", "0x5"]);
+    }
+
+    #[test]
+    fn consts_and_inventory_parse_the_tables() {
+        let mut code = BTreeMap::new();
+        code.insert(
+            "a.rs".to_string(),
+            "const FOO: u32 = 0x10; const bar: u32 = 0x20; const FOO: u32 = 0x30;".to_string(),
+        );
+        let c = consts(&code);
+        assert_eq!(c["FOO"], BTreeSet::from([0x10, 0x30]));
+        assert!(!c.contains_key("bar"));
+        let inv = inventory();
+        assert!(!inv.is_empty());
+    }
+}
