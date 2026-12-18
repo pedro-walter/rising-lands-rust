@@ -49,7 +49,7 @@ what survives when P6 moves a subsystem off the original memory layout.
 
 `tools/coverage.sh [--no-run] [PATH ...]` runs `cargo llvm-cov --workspace` (niced, `-j 12`, `timeout 1500`; JSON
 and lcov under `target/coverage/`) and prints the per-file table (lines, uncovered, %, sorted by uncovered; paths
-relative to `crates/`, e.g. `rl-game/src/crt`, a directory or a file prefix), the total of the filtered files,
+relative to `crates/`, e.g. `rl-game/src/crt`, a file or a whole directory), the total of the filtered files,
 the workspace total, and the workspace figure with inline test modules dropped. `--no-run` re-filters the last
 run without rerunning the tests (seconds). A full run takes under a minute with a warm build, ~10 minutes cold.
 
@@ -58,8 +58,8 @@ all. Inline `#[cfg(test)] mod tests { .. }` blocks in a source file are counted,
 they raise the percentages (2026-12-18: 61,454 lcov lines of which 11,038 are inline test code; dropping them
 the workspace is 57.7% instead of 65.0%; the two sets of line counts differ a little, lcov vs JSON). The tool
 prints that second figure (it takes the trailing `mod` that follows a `#[cfg(test)]` as test code). The 90% goal
-is measured as llvm-cov reports it (the first figure, no exclusions), but a batch should not lean on its inline
-tests to reach 90%: keep the real code at 90% on its own, and prefer a sibling `tests.rs` for large test modules.
+is measured as llvm-cov reports it: the first figure, inline tests included, no exclusions (owner decision,
+2026-12-18). The second figure is for information only.
 
 The model test: `crates/rl-game/src/units/tables.rs`, `free_tables_releases_every_table_row_and_block` (synthetic
 `FlatBackend`, named globals, a helper to build the tables, asserts on the heap). Copy its shape.
