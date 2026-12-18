@@ -1,0 +1,60 @@
+# Mission 1, the gatherers' work step (giant 0x44bc74), part 5 (P6-01): as m01-work, but the two type 5 units are
+# type 13 (a vehicle: its work, carry and unload states), run for 4000 ticks more with a second round of
+# gatherers (all four types, again with the store mode 1 and 2 setups) so the loads fill, unload and come back.
+args --skip-intro
+ticks 5200
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+1000t:dbg:res all 100
+1000t:dbg:instant on
+1001t:dbg:spawn 7 34 14
+1002t:dbg:call 4454ce 10 3 e24
+1003t:dbg:spawn 9 33 18
+1100t:dbg:call 445b10 11 1
+1349t:dbg:ents
+1350t:dbg:spawn 7 40 10
+1351t:dbg:call 444ebd 12 92b
+1352t:dbg:poke 122603ca 2 1
+1353t:dbg:poke 122603c8 1 2
+1354t:dbg:spawn 6 27 9
+1355t:dbg:call 4457d3 13 81c
+1356t:dbg:spawn 13 24 31
+1357t:dbg:call 444ebd 14 2318
+1358t:dbg:poke 122605f2 2 1
+1359t:dbg:poke 122605f0 1 2
+1360t:dbg:spawn 7 8 58
+1361t:dbg:call 444ebd 15 3c06
+1362t:dbg:poke 12260706 1 1
+1363t:dbg:poke 12260704 15882 2
+1364t:dbg:spawn 13 18 36
+1365t:dbg:call 444ebd 16 2512
+1366t:dbg:poke 1226081a 1 1
+1367t:dbg:poke 12260818 7960 2
+1368t:dbg:spawn 6 30 43
+1369t:dbg:call 4457d3 17 2b1f
+2700t:dbg:spawn 7 34 14
+2701t:dbg:call 444ebd 18 92b
+2702t:dbg:poke 12260a42 1 1
+2702t:dbg:poke 12260a40 1 2
+2705t:dbg:spawn 6 27 9
+2706t:dbg:call 4457d3 19 81c
+2710t:dbg:spawn 13 24 31
+2711t:dbg:call 444ebd 1a 2318
+2712t:dbg:poke 12260c6a 1 1
+2712t:dbg:poke 12260c68 1 2
+2715t:dbg:spawn 5 18 36
+2716t:dbg:call 444ebd 1b 2512
+2717t:dbg:poke 12260d7e 2 1
+2717t:dbg:poke 12260d7c 1 2
+2720t:dbg:spawn 13 20 33
+2721t:dbg:call 444ebd 1c 2b1f
+2722t:dbg:poke 12260e92 1 1
+2722t:dbg:poke 12260e90 1 2
+2725t:dbg:spawn 5 30 30
+2726t:dbg:call 444ebd 1d 3c06
+2727t:dbg:poke 12260fa6 2 1
+2727t:dbg:poke 12260fa4 1 2

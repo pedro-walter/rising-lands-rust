@@ -78,8 +78,9 @@ The owner's window check of the default build (P5-08) passed (2026-12-18, a full
 
 * Game rows still `ported`: the six Korean and Japanese glyph rows, no such font in the PT-BR release; the owner accepted them as
   unit-tested (2026-12-18, `batches/P5-10.md`).
-* Giants' code no replay reaches: the type 0xd work states (a vehicle; needs a mission with one), the marker tiles of `0x407dd3`, about half of `0x44bc74`
-  and a third of `0x45442c`.
+* Giants' code no replay reaches (P6-01 cut it from about 55% to 24% of `0x44bc74` and from 34% to 23% of `0x45442c`):
+  what is left needs real map situations (`batches/P6-01.md`), and `0x407dd3`'s marker tiles (no replay hashes pixels).
+  P6-01 also left one unexplained divergence, `gen_step.py 140 0x7004 4` in `emu-final`: `tick::run` (`batches/P6-01.md`).
 * Speed: `docs/VALIDATION_SPEED.md`, "Next".
 * Windows, unchecked (owner will check it personally; no reminders): that the 512 MB guest heap (`alloc_zeroed`, `core::HostRam`; since P5-04 also the stack and the 19 MB F03 tail) is not committed and zeroed up front.
 * `fpatan` uses the own `atan2` since P5-07 (C21).
