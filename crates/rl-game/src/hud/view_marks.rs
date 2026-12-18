@@ -296,6 +296,7 @@ pub fn fill_slot_row_for_owner(ctx: &mut Ctx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::buildings::{Building, CLAN_BUILDING};
     use crate::port::testing::{FlatBackend, pixel, sprite_screen};
 
     #[test]
@@ -356,5 +357,79 @@ mod tests {
         TICK_COUNTER.set(&mut ctx, 10);
         draw_clan_marks(&mut ctx, 0);
         assert_eq!([mark(&ctx, 2), mark(&ctx, 3)], [0x14, 0]);
+    }
+
+    #[test]
+    fn slot_row_caps_follow_the_highlight_and_the_empty_entries() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        sprite_screen(&mut ctx, 0x2900..0x2a50);
+        let set = |ctx: &mut Ctx, i: u32, w: [u16; 3]| {
+            for (k, v) in w.into_iter().enumerate() {
+                ctx.wr16(DEFAULT_TABLE + i * 6 + k as u32 * 2, v);
+            }
+        };
+        for i in 0..10 {
+            set(&mut ctx, i, [EMPTY_SLOT, 1, 0]);
+        }
+        // Full scroll entries, slot 0 with a mode that draws nothing in the row.
+        set(&mut ctx, 0, [0x2901, 1, 0]);
+        set(&mut ctx, 8, [0x2903, 1, 0]);
+        set(&mut ctx, 9, [0x2904, 1, 0]);
+        DEFAULT_TABLE_DIRTY.set(&mut ctx, 1);
+        SLOT_HIGHLIGHT.set(&mut ctx, 8);
+        draw_slot_row(&mut ctx);
+        assert_eq!((pixel(&ctx, 8, 0x223), pixel(&ctx, 0x110, 0x223)), (0x39, 0x38));
+        SLOT_HIGHLIGHT.set(&mut ctx, 9);
+        DEFAULT_TABLE_DIRTY.set(&mut ctx, 1);
+        draw_slot_row(&mut ctx);
+        assert_eq!((pixel(&ctx, 8, 0x223), pixel(&ctx, 0x110, 0x223)), (0x37, 0x3a));
+    }
+
+    #[test]
+    fn the_slot_row_takes_the_action_list_items_in_order() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        sprite_screen(&mut ctx, 0x2900..0x2a50);
+        let list = 0x00b0_0000;
+        CLAN_BUILDING.set(&mut ctx, 0, 0);
+        LIST_OWNER.set(&mut ctx, 0);
+        // Item kinds: 0 empty, 1 and 5 untouched, 2 sprite, 3 and 4 by costs, 6 by stat words, 7 a
+        // flag; item 0x19 shows the sprite of 0x12. The building of clan 0 has its tag and training
+        // set in turn, so each branch that asks for them runs both ways.
+        let patterns: [[u8; 4]; 4] =
+            [[0x2, 0x3, 0x4, 0x6], [0x7, 0x0, 0x1, 0x5], [0x6, 0x4, 0x3, 0x7], [0x4, 0x6, 0x0, 0x2]];
+        for kinds in patterns {
+            for (n, k) in kinds.iter().enumerate() {
+                ctx.wr8(list + 0x42 + n as u32, *k);
+                ctx.wr8(list + 6 + n as u32 * 2, 0x10 + n as u8);
+            }
+            ctx.wr8(list + 6 + 2 * 3, 0x19);
+            for (count, end, first) in [(6u16, 6u16, 0u16), (6, 4, 0), (6, 3, 2)] {
+                ctx.wr16(list, count);
+                ctx.wr16(list + 2, end);
+                ctx.wr16(list + 4, first);
+                for tag in [0u8, 0x10, 0x11, 0x12, 0x13, 0x19] {
+                    for training in [0u32, 3] {
+                        Building::at(0).set_tag(&mut ctx, tag);
+                        Building::at(0).set_training_progress(&mut ctx, training);
+                        for (kind, id) in [(1u8, 0u16), (3, 0xffff)] {
+                            fill_slot_row(&mut ctx, list, kind, id);
+                        }
+                    }
+                }
+            }
+        }
+        // The last fill had its first item at 2 and its end at 3: entries 1 and 2 were filled, the
+        // rest set empty.
+        assert_eq!(slot(&ctx, 3, 0), EMPTY_SLOT);
+        // Entry 0 is the sprite of the item at 0 (0x10) plus 0x29f0 for kind 2.
+        Building::at(0).set_training_progress(&mut ctx, 0);
+        ctx.wr16(list, 6);
+        ctx.wr16(list + 2, 6);
+        ctx.wr16(list + 4, 0);
+        ctx.wr8(list + 0x42, 0x2);
+        fill_slot_row(&mut ctx, list, 3, 0xffff);
+        assert_eq!(slot(&ctx, 0, 0), 0x2a00);
     }
 }

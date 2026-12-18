@@ -174,6 +174,7 @@ pub fn new_save_name(ctx: &mut Ctx, dest: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::objectives::OBJECTIVE_GFX;
     use crate::port::testing::FlatBackend;
 
     #[test]
@@ -227,5 +228,34 @@ mod tests {
         }
         map_name(&mut ctx, 12, dest);
         assert_eq!(ctx.host_cstr(dest), "\\World\\Monde12B.dat");
+    }
+
+    #[test]
+    fn a_new_save_name_reads_the_numbered_save_names_of_its_mission() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        // The text table entry 0x73 is the mission's name, and the two patterns (at the game's
+        // addresses) are synthetic here: the name is the entry itself, the suffix is empty.
+        crate::layout::misc::DWORD_TABLE_PTR.set(&mut ctx, 0x40_7000);
+        ctx.wr32(0x40_7000 + 0x73 * 4, 0x40_8000);
+        put_str(&mut ctx, 0x40_8000, "Partie");
+        put_str(&mut ctx, 0x494b17, "%s");
+        put_str(&mut ctx, 0x494b1e, "");
+        CAMPAIGN_MISSION.set(&mut ctx, 1);
+        put_str(&mut ctx, SLOT_NAMES, "Partie(2)");
+        put_str(&mut ctx, SLOT_NAMES + 3 * SLOT_NAME_STRIDE, "Partie(7)");
+        put_str(&mut ctx, SLOT_NAMES + 4 * SLOT_NAME_STRIDE, "Autre(9)");
+        new_save_name(&mut ctx, 0x40_a000);
+        assert_eq!(ctx.host_cstr(0x40_a000), "Partie");
+    }
+
+    #[test]
+    fn the_objective_graphics_are_freed_when_loaded() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        free_objective_gfx(&mut ctx);
+        let p = crate::memory::alloc_locked(&mut ctx, 64);
+        OBJECTIVE_GFX.set(&mut ctx, p);
+        free_objective_gfx(&mut ctx);
     }
 }

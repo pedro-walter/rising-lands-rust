@@ -25,3 +25,14 @@ view! {
         range_sq: u16 @ 0xe,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sections_are_46_bytes_apart_from_the_vision_record() {
+        assert_eq!(IniSection::at(0).addr, 0x497170);
+        assert_eq!(IniSection::at(4).addr, 0x497170 + 4 * 0x2e);
+    }
+}

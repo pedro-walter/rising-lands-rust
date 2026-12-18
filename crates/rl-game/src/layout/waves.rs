@@ -47,3 +47,13 @@ pub const MONSTER_ORDER_TOTAL: Global<u32> = Global::new(0x50b178);
 /// Per unit type, how `0x479f20` tests a spawn tile: 0 any tile, 1 the tile's flags, 2-3 the
 /// tile and its three neighbours up and left, above 3 any tile.
 pub const SPAWN_TEST: Array<u8> = Array::new(0x4962c8, 26);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wave_timers_are_twelve_bytes_apart() {
+        assert_eq!(WaveTimer::at(7).addr, WaveTimer::at(0).addr + 7 * 12);
+    }
+}

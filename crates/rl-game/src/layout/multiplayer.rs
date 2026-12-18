@@ -224,3 +224,14 @@ pub const LOCAL_HEAP: &[LocalHeap] = &[
     LocalHeap::Pointed { at: 0x52211c, count: 40, stride: 4, what: "sound: pair stack entries" },
     LocalHeap::Records { at: 0x4e19a0, size: 0x114, off: 0x104, len: 4, what: "units: sound channel" },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_single_local_state_entry_is_one_record() {
+        let l = one(0x1000, 4, "x");
+        assert_eq!((l.addr, l.len, l.stride, l.count, l.what), (0x1000, 4, 0, 1, "x"));
+    }
+}

@@ -146,3 +146,45 @@ fn drawing_copies_the_shown_buffer_below_and_right_of_the_frame() {
     assert_eq!(ctx.rd8(screen + 4 * 800 + 5), 0x55);
     assert_eq!(ctx.rd8(screen + (4 + 39) * 800 + 5 + 49), 0x55);
 }
+
+#[test]
+fn every_paint_mode_reads_the_layers_and_the_fog_its_own_way() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    for (ptr, at) in [(BUF_SHOWN, 0x40_a000u32), (BUF_LAYER_B, 0x40_b000), (BUF_LAYER_C, 0x40_c000)] {
+        ctx.wr32(ptr, at);
+    }
+    crate::layout::units::LIST_OWNER.set(&mut ctx, 0);
+    ctx.wr8(crate::layout::sprites::TINT_COLOURS + 1, 0x21);
+    let tile: u32 = (20 << 8) | 10;
+    let cell = 405u32;
+    FOG_MAPS.set(&mut ctx, 0, 0x40_d000);
+    PLANE_PTRS.set(&mut ctx, 0, 0x40_e000);
+    // Every mode, for the list owner and another clan, with the fog and the plane of the owner
+    // clear or not, and the layers empty or set.
+    for mode in 1..=7u8 {
+        for clan in [0u8, 1] {
+            for (fog, plane) in [(0u8, 0u8), (0x1f, 0), (0, 0x1f), (0x1f, 0x1f)] {
+                let fog_at = 0x40_d000 + tile;
+                let plane_at = 0x40_e000 + tile;
+                ctx.wr8(fog_at, fog);
+                ctx.wr8(plane_at, plane);
+                for layer in [0u8, 5] {
+                    ctx.wr8(0x40_b000 + cell, layer);
+                    ctx.wr8(0x40_c000 + cell, layer ^ 3);
+                    paint_tile(&mut ctx, clan, mode, tile as u16);
+                }
+            }
+        }
+    }
+    // Mode 2 for the owner shows its layer B.
+    ctx.wr8(0x40_b000 + cell, 5);
+    ctx.wr8(0x40_a000 + cell, 0);
+    paint_tile(&mut ctx, 0, 2, tile as u16);
+    assert_eq!(ctx.rd8(0x40_a000 + cell), 5);
+    // For another clan the same mode paints nothing.
+    ctx.wr8(0x40_a000 + cell, 0);
+    paint_tile(&mut ctx, 1, 2, tile as u16);
+    assert_eq!(ctx.rd8(0x40_a000 + cell), 0);
+}

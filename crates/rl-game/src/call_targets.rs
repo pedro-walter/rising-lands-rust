@@ -261,24 +261,14 @@ fn inventory() -> BTreeMap<u32, String> {
     rows[1..].iter().filter_map(|r| Some((hex(r.get(addr)?)?, r.get(status)?.clone()))).collect()
 }
 
-#[test]
-fn every_call_target_written_in_the_source_is_a_port() {
-    let mut files = Vec::new();
-    sources(&src_dir(), &mut files);
-    let code: BTreeMap<String, String> = files
-        .iter()
-        .map(|p| {
-            let rel = p.strip_prefix(src_dir()).unwrap().to_string_lossy().replace('\\', "/");
-            (rel, without_tests(&code_only(&std::fs::read_to_string(p).unwrap())))
-        })
-        .filter(|(rel, _)| !rel.ends_with("tests.rs") && !rel.ends_with("_tests.rs") && rel != "call_targets.rs")
-        .collect();
-    let consts = consts(&code);
-    let inventory = inventory();
+/// The problems with the call targets written in `code` (file -> code without its tests), against
+/// the installed ports and `inventory`, and the distinct targets found.
+fn audit(code: &BTreeMap<String, String>, inventory: &BTreeMap<u32, String>) -> (Vec<String>, BTreeSet<u32>) {
+    let consts = consts(code);
     let mut problems = Vec::new();
     let mut targets = BTreeSet::new();
     let mut fed = BTreeSet::new();
-    for (file, c) in &code {
+    for (file, c) in code {
         for arg in call_args(c) {
             let values = if let Some(v) = hex(&arg) {
                 BTreeSet::from([v])
@@ -311,8 +301,38 @@ fn every_call_target_written_in_the_source_is_a_port() {
     for f in listed.difference(&fed) {
         problems.push(format!("POINTER_FED lists {} `{}`, which no longer calls", f.0, f.1));
     }
+    (problems, targets)
+}
+
+#[test]
+fn every_call_target_written_in_the_source_is_a_port() {
+    let mut files = Vec::new();
+    sources(&src_dir(), &mut files);
+    let code: BTreeMap<String, String> = files
+        .iter()
+        .map(|p| {
+            let rel = p.strip_prefix(src_dir()).unwrap().to_string_lossy().replace('\\', "/");
+            (rel, without_tests(&code_only(&std::fs::read_to_string(p).unwrap())))
+        })
+        .filter(|(rel, _)| !rel.ends_with("tests.rs") && !rel.ends_with("_tests.rs") && rel != "call_targets.rs")
+        .collect();
+    let (problems, targets) = audit(&code, &inventory());
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     assert!(targets.len() >= 15, "the parser found too few targets: {targets:x?}");
+}
+
+#[test]
+fn the_audit_reports_a_target_that_is_no_port_and_an_unlisted_pointer() {
+    let mut code = BTreeMap::new();
+    code.insert(
+        "zz.rs".to_string(),
+        "fn a(ctx: &mut Ctx) { ctx.call(0x1234, r, &[]); ctx.call(mystery, r, &[]); }".to_string(),
+    );
+    let (problems, targets) = audit(&code, &BTreeMap::new());
+    assert!(problems.iter().any(|p| p.contains("call to 0x1234")), "{problems:?}");
+    assert!(problems.iter().any(|p| p.contains("call through `mystery` is not in POINTER_FED")), "{problems:?}");
+    assert!(problems.iter().any(|p| p.starts_with("POINTER_FED lists")), "{problems:?}");
+    assert_eq!(targets, BTreeSet::from([0x1234]));
 }
 
 #[test]
@@ -320,4 +340,11 @@ fn the_parser_sees_through_comments_strings_and_tests() {
     let src = "fn a(ctx: &mut Ctx) {\n    // ctx.call(0x1, ..)\n    let s = \"ctx.call(0x2, \";\n    let c = '{';\n    ctx.call(0x3, Regs::default(), &[]);\n    ctx.call(f(x, y), r, &[]);\n}\n#[cfg(test)]\nmod tests {\n    fn b() { ctx.call(0x4, r, &[]); }\n}\nfn c() { call1(ctx, SET, 1); }\n";
     let args = call_args(&without_tests(&code_only(src)));
     assert_eq!(args, ["0x3", "f(x, y)", "SET"]);
+}
+
+#[test]
+fn the_parser_skips_nested_comments_raw_strings_and_lifetimes() {
+    let src = r##"/* a /* b */ ctx.call(0x5, r, &[]); */ fn f<'a>(x: &'a u8) { let r = r#"ctx.call(0x6, "#; let c = '\n'; xcall1(ctx, 1); ctx.call(0x7, r, &[]); }"##;
+    let args = call_args(&without_tests(&code_only(src)));
+    assert_eq!(args, ["0x7"]);
 }

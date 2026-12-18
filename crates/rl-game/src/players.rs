@@ -313,6 +313,44 @@ mod tests {
     }
 
     #[test]
+    fn pair_flags_count_down_and_the_list_owners_last_one_raises_a_grudge() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        PLAYERS_PTR.set(&mut ctx, 0x40_6000);
+        crate::layout::units::LIST_OWNER.set(&mut ctx, 0);
+        ctx.wr32(PAIR_FLAGS + 4, 1);
+        ctx.wr32(PAIR_FLAGS + 2 * 4, 2);
+        ctx.wr32(PAIR_FLAGS + 16 + 4, 3);
+        pair_flags_tick(&mut ctx);
+        // The list owner's pair reached 0 (and was the grudge's), the others counted down once.
+        assert_eq!([ctx.rd32(PAIR_FLAGS + 4), ctx.rd32(PAIR_FLAGS + 8), ctx.rd32(PAIR_FLAGS + 16 + 4)], [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_save_file_loads_the_masks_again_when_it_is_old() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        PLAYERS_PTR.set(&mut ctx, 0x40_6000);
+        SAVED_PLAYERS_PTR.set(&mut ctx, 0x40_7000);
+        player(&ctx, 1).set_ally_mask(&mut ctx, 5);
+        // Version 4: no saved copy in the file, so the live masks are copied into it.
+        load(&mut ctx, 4);
+        assert_eq!(Player::from_addr(0x40_7000).offset(1).ally_mask(&ctx), 5);
+        // A save file with no open file reads nothing; the version 5 path does not copy.
+        load(&mut ctx, 5);
+        save(&mut ctx);
+    }
+
+    #[test]
+    fn the_player_tables_are_allocated() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        alloc_players(&mut ctx);
+        assert_ne!(PLAYERS_PTR.get(&ctx), 0);
+        assert_ne!(SAVED_PLAYERS_PTR.get(&ctx), 0);
+    }
+
+    #[test]
     fn a_new_game_sets_up_four_clans() {
         use crate::layout::players::{CONTROLLER_AI, SAVED_PLAYERS_PTR};
         let mut b = FlatBackend::default();

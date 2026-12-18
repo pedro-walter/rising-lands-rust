@@ -1097,6 +1097,53 @@ mod tests {
     }
 
     #[test]
+    fn the_backend_defaults_answer_outside_a_coroutine() {
+        let mut m = Mock::default();
+        let mut regs = Regs::default();
+        assert!(m.call_guest_resumable(0x1234, &mut regs, &[]).is_err());
+        assert!(matches!(m.ai_tick_begin(0), AiTick::Run));
+        assert!(!m.deselect_by_command());
+        m.ai_tick_end(0);
+        assert!(!m.ai_notice_for(1));
+        m.ai_notice(AiNotice { clan: 1, kind: 2, value: 3, slots: false });
+        assert!(m.ai_notices().is_empty());
+        m.host_wr_bytes(0x1000, &[7]);
+        let mut out = [0u8];
+        m.host_rd_bytes(0x1000, &mut out);
+        assert_eq!(out, [7]);
+    }
+
+    #[test]
+    fn the_context_passes_the_ai_hooks_to_the_backend() {
+        let mut b = crate::port::testing::FlatBackend::default();
+        let mut ctx = b.ctx();
+        assert_eq!(ctx.ai_tick_begin(0), AiTick::Run);
+        assert!(!ctx.deselect_by_command());
+        ctx.ai_tick_end(0);
+        assert!(!ctx.ai_notice_for(1));
+        ctx.ai_notice(AiNotice { clan: 1, kind: 2, value: 3, slots: true });
+        assert!(ctx.ai_notices().is_empty());
+    }
+
+    #[test]
+    fn a_resumable_call_of_no_port_goes_to_the_backend_and_fails_there() {
+        let mut b = crate::port::testing::FlatBackend::default();
+        let mut ctx = b.resumable_ctx();
+        Resumable::enter(&mut ctx).call(0x9999, Regs::default(), &[]);
+        assert!(ctx.failed.is_some());
+    }
+
+    #[test]
+    fn exiting_the_process_ends_the_step_through_the_backend() {
+        let mut b = crate::port::testing::FlatBackend::default();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut ctx = b.resumable_ctx();
+            Resumable::enter(&mut ctx).exit_process(3);
+        }));
+        assert!(r.is_err(), "the default exit does not return");
+    }
+
+    #[test]
     fn flat_backend_refuses_guest_calls_and_has_default_rules() {
         let mut b = testing::FlatBackend::default();
         let mut regs = Regs::default();

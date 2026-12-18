@@ -307,4 +307,52 @@ mod tests {
         Building::at(0).set_owner(&mut ctx, 2);
         assert_eq!(check(&mut ctx, 0), 0x0100);
     }
+
+    #[test]
+    fn metal_and_lab_objectives_and_the_revealed_origin_of_mission_six() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        empty(&mut ctx);
+        // Metal (type 2) and a lab discovery count of 0 (always reached).
+        slot(&mut ctx, 0, 2, 3, [0xff; 3]);
+        slot(&mut ctx, 1, 3, 0, [0xff; 3]);
+        check(&mut ctx, 0);
+        assert_eq!((OBJECTIVE_DONE.get(&ctx, 0), OBJECTIVE_DONE.get(&ctx, 1)), (0, 1));
+        // Mission 6 answers with whether the origin of zone 0 is revealed to the clan.
+        CAMPAIGN_MISSION.set(&mut ctx, 6);
+        slot(&mut ctx, 0, 8, 0, [0xff; 3]);
+        slot(&mut ctx, 1, 8, 0, [0xff; 3]);
+        check(&mut ctx, 0);
+    }
+
+    #[test]
+    fn rivals_outside_the_objective_type_or_zone_are_not_counted() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        empty(&mut ctx);
+        slot(&mut ctx, 0, 0xff, 0, [0xff; 3]);
+        slot(&mut ctx, 1, 4, 3, [0xff; 3]);
+        for (id, owner, kind) in [(0u32, 0u8, 3u8), (1, 1, 3), (2, 2, 4)] {
+            let bd = Building::at(id);
+            bd.set_kind(&mut ctx, kind);
+            bd.set_state(&mut ctx, 4);
+            bd.set_owner(&mut ctx, owner);
+        }
+        CAMPAIGN_MISSION.set(&mut ctx, 8);
+        OBJECTIVE_DONE.set(&mut ctx, 1, 1);
+        // Clan 2's building is of another type: only clan 1 counts.
+        count_rivals(&mut ctx, 0, 1);
+        assert_eq!(RIVALS_IN_ZONE.get(&ctx), 1);
+    }
+
+    #[test]
+    fn the_mission_and_the_save_state_are_read_and_written_through_the_save_file() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        empty(&mut ctx);
+        load_mission(&mut ctx);
+        assert_eq!(Objective::at(9).kind(&ctx), 0xff);
+        load_state(&mut ctx);
+        save_state(&mut ctx);
+    }
 }

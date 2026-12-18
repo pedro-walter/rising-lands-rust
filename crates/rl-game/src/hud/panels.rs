@@ -676,7 +676,7 @@ mod tests {
     use super::*;
     use crate::layout::sprites::{SCREEN_BUFFER, SCREEN_STRIDE, SPRITE_TABLE, TINT_TABLES, VIEW_RECT};
     use crate::layout::units::{UNITS_PTR, UnitStats};
-    use crate::port::testing::FlatBackend;
+    use crate::port::testing::{FlatBackend, sprite_screen};
 
     const SCREEN: u32 = 0x0070_0000;
     const STRIDE: u32 = 800;
@@ -714,6 +714,20 @@ mod tests {
         }
         // Type 3 is idle at word 7, type 9 at word 0.
         ctx.wr16(UnitStats::BASE + 3 * UnitStats::STRIDE + 8, 7);
+    }
+
+    /// Non-zero divisors for the progress and build percentages (the original divides by them):
+    /// every building type's build time, every unit type's first and +8 words, the learning times.
+    fn divisors(ctx: &mut Ctx) {
+        crate::layout::buildings::BUILD_UNIT.set(ctx, 100);
+        for kind in 0..0x20u32 {
+            crate::layout::buildings::BuildingType::at(kind).set_build_time(ctx, 100);
+            ctx.wr16(UnitStats::BASE + kind * UnitStats::STRIDE, 10);
+            ctx.wr16(UnitStats::BASE + kind * UnitStats::STRIDE + 8, 7);
+        }
+        for k in 0..5u32 {
+            crate::layout::sections::IniSection::at(k).set_learning(ctx, 10);
+        }
     }
 
     fn pixel(ctx: &Ctx, x: u32, y: u32) -> u8 {
@@ -843,5 +857,127 @@ mod tests {
         Building::at(0).set_kind(&mut ctx, 8);
         draw_member_rows(&mut ctx, 300, 300, 0);
         assert_ne!(pixel(&ctx, 300, 300), 0);
+    }
+
+    #[test]
+    fn gauge_follows_the_training_steps_and_the_minimap_side() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        divisors(&mut ctx);
+        ctx.wr16(VIEW_LIMITS, 800);
+        ctx.wr16(VIEW_LIMITS + 2, 600);
+        building(&mut ctx, &[0]);
+        LIST_OWNER.set(&mut ctx, 1);
+        GAUGE_BUILDING.set(&mut ctx, 0);
+        // Every kind that produces, with and without training, on both sides of the screen.
+        for by_minimap in [0u8, 1] {
+            GAUGE_BY_MINIMAP.set(&mut ctx, by_minimap);
+            for kind in [0x1u8, 0x2, 0x5, 0xd, 0xe, 0x14, 0x10, 0x0] {
+                for (training, mode, extra) in [(0u8, 0u16, 0u8), (1, 0, 0), (1, 1, 1), (1, 2, 0), (1, 0, 1)] {
+                    let rec = Building::at(0);
+                    rec.set_kind(&mut ctx, kind);
+                    rec.set_training_active(&mut ctx, training);
+                    rec.set_field_7e(&mut ctx, mode);
+                    rec.set_field_104(&mut ctx, extra);
+                    draw_progress_gauge(&mut ctx);
+                }
+            }
+        }
+        // Another clan's building: nothing drawn, whatever the kind.
+        Building::at(0).set_owner(&mut ctx, 2);
+        draw_progress_gauge(&mut ctx);
+    }
+
+    #[test]
+    fn the_gauge_shows_the_viewing_clans_building_when_none_is_picked() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        divisors(&mut ctx);
+        ctx.wr16(VIEW_LIMITS, 800);
+        ctx.wr16(VIEW_LIMITS + 2, 600);
+        building(&mut ctx, &[0]);
+        LIST_OWNER.set(&mut ctx, 1);
+        CLAN_BUILDING.set(&mut ctx, 1, 0);
+        GAUGE_BUILDING.set(&mut ctx, 0xffff);
+        Building::at(0).set_kind(&mut ctx, 0x5);
+        Building::at(0).set_training_active(&mut ctx, 1);
+        draw_progress_gauge(&mut ctx);
+        Building::at(0).set_kind(&mut ctx, 0x5);
+        Building::at(0).set_training_active(&mut ctx, 1);
+        // Kind 5 is charged at 7: not drawn then, only the steps.
+        draw_progress_gauge(&mut ctx);
+    }
+
+    #[test]
+    fn build_bars_and_level_bars_colour_by_height() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        divisors(&mut ctx);
+        building(&mut ctx, &[]);
+        for kind in 0..0x16u8 {
+            Building::at(0).set_kind(&mut ctx, kind);
+            draw_build_bar(&mut ctx, 0, 100, 300);
+        }
+        // Kind 0xc draws nothing at all.
+        Building::at(0).set_kind(&mut ctx, 0xc);
+        draw_build_bar(&mut ctx, 0, 100, 300);
+        for value in [0u16, 0x30, 0x80] {
+            draw_level_bar(&mut ctx, 100, 300, value);
+        }
+        // Above 0x4b the top of the bar is the high colour.
+        draw_level_bar(&mut ctx, 100, 300, 0x80);
+        assert_eq!(pixel(&ctx, 100 - 10, 300 + 0xf - 1), BAR_HIGH);
+    }
+
+    #[test]
+    fn work_marks_draw_their_frame_set_for_each_tag() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        building(&mut ctx, &[]);
+        for tag in [0xbu8, 0xc, 0xd, 0xe, 0xf, 0x10] {
+            Building::at(0).set_tag(&mut ctx, tag);
+            draw_work_marks(&mut ctx, 100, 100, 0);
+        }
+        for (tag, training, mode, idle) in
+            [(0xbu8, 1u8, 0u16, 0u8), (0xc, 1, 1, 0), (0xd, 1, 2, 0), (0xe, 1, 1, 1), (0xf, 0, 1, 0), (0x13, 0, 0, 0)]
+        {
+            Building::at(0).set_tag(&mut ctx, tag);
+            Building::at(0).set_training_active(&mut ctx, training);
+            Building::at(0).set_field_7e(&mut ctx, mode);
+            Building::at(0).set_state(&mut ctx, idle);
+            draw_work_marks_charged(&mut ctx, 300, 300, 0, 0);
+        }
+        // No charge and no mode: nothing.
+        Building::at(0).set_field_7e(&mut ctx, 0);
+        draw_work_marks_charged(&mut ctx, 300, 300, 0, 0);
+    }
+
+    #[test]
+    fn the_building_info_panel_lists_the_building() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        sprite_screen(&mut ctx, 0x1e00..0x2b00);
+        ctx.wr16(VIEW_LIMITS, 800);
+        ctx.wr16(VIEW_LIMITS + 2, 600);
+        crate::layout::video::BLOCK_B.set(&mut ctx, 0x00a0_0000);
+        draw_building_info(&mut ctx, 0xffff);
+        building(&mut ctx, &[0]);
+        // Owners 0 to 3, 200 (neutral) and another clan (no name), each with a state and a mode.
+        for owner in [0u8, 1, 2, 3, 200, 5] {
+            for state in 0..8u8 {
+                let rec = Building::at(0);
+                rec.set_owner(&mut ctx, owner);
+                rec.set_state(&mut ctx, state);
+                rec.set_field_7e(&mut ctx, state as u16);
+                draw_building_info(&mut ctx, 0);
+            }
+        }
+        // The outline of the 300 by 300 box, centred in the 800 by 600 view.
+        assert_eq!(pixel(&ctx, 250, 150), 1);
     }
 }

@@ -178,4 +178,28 @@ mod tests {
         pass(&mut b);
         assert_eq!(flags(&b), [0, 0, 0, 0]);
     }
+
+    /// The program ends at once when the quit flag is set, and no error box shows (`WinMain` clears
+    /// the error flag first, and nothing else in the port sets it).
+    #[test]
+    fn win_main_with_quit_set_shuts_down_at_once() {
+        let mut b = FlatBackend::new(Default::default());
+        QUIT_FLAG.set(&mut b.mem, 1);
+        let mut ctx = b.resumable_ctx();
+        win_main(&mut Resumable::enter(&mut ctx), 0, 0, 0, 0, 0, 0);
+        assert_eq!(b.notices.messages.len(), 0);
+    }
+
+    /// Messages are taken and dispatched until `GetMessage` finds the queue empty. Window 0 has no
+    /// procedure, so the dispatch does nothing; the return value is the last message's wParam.
+    #[test]
+    fn win_main_takes_messages_until_the_queue_runs_dry() {
+        let mut b = FlatBackend::new(Default::default());
+        b.messages = [[0, 0x0010, 0, 0], [0, 0x0100, 0x41, 0], [0, 0x0012, 0x41, 0]].into();
+        // peek, GetMessage, peek, GetMessage (empty: the loop ends).
+        b.polls_left = 4;
+        let mut ctx = b.resumable_ctx();
+        let r = win_main(&mut Resumable::enter(&mut ctx), 0, 0, 0, 0, 0, 0);
+        assert_eq!((r, b.messages.len(), b.polls_left), (0x41, 0, 0));
+    }
 }

@@ -138,6 +138,67 @@ mod tests {
     }
 
     #[test]
+    fn nudges_clamp_and_only_clans_below_four_count() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        set_attitude(&mut ctx, 1, 2, 45);
+        nudge_attitude(&mut ctx, 1, 2, 20);
+        assert_eq!(attitude(&mut ctx, 1, 2), 50, "clamped above");
+        nudge_attitude(&mut ctx, 1, 2, -120);
+        assert_eq!(attitude(&mut ctx, 1, 2), -50, "clamped below");
+        nudge_attitude(&mut ctx, 4, 2, 10);
+        assert_eq!(attitude(&mut ctx, 1, 2), -50, "clan 4 is nobody's");
+    }
+
+    #[test]
+    fn alliances_are_made_and_broken_and_the_list_owner_is_told() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        LIST_OWNER.set(&mut ctx, 0);
+        add_ally(&mut ctx, 0, 2);
+        assert!(allied(&mut ctx, 0, 2));
+        // Clan 1 is not the list owner: no peer to tell here, the mask still changes.
+        add_ally(&mut ctx, 1, 2);
+        assert!(allied(&mut ctx, 1, 2));
+        remove_ally(&mut ctx, 0, 2);
+        remove_ally(&mut ctx, 1, 2);
+        assert!(!allied(&mut ctx, 0, 2) && !allied(&mut ctx, 1, 2));
+        // Out of range or the same clan: nothing.
+        add_ally(&mut ctx, 5, 1);
+        add_ally(&mut ctx, 1, 1);
+        assert_eq!(player(&ctx, 1).ally_mask(&ctx), 0, "a clan does not ally itself");
+        make_allies(&mut ctx, 2, 3);
+        assert!(allied(&mut ctx, 2, 3) && allied(&mut ctx, 3, 2));
+    }
+
+    #[test]
+    fn an_alliance_request_breaks_an_alliance_or_asks_the_player() {
+        use crate::layout::players::{CONTROLLER_HUMAN, PAIR_FLAGS};
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        LIST_OWNER.set(&mut ctx, 0);
+        // Allies already: both ways removed.
+        player(&ctx, 0).set_ally_mask(&mut ctx, 1 << 1);
+        player(&ctx, 1).set_ally_mask(&mut ctx, 1 << 0);
+        toggle_alliance(&mut ctx, 0, 1);
+        assert!(!allied(&mut ctx, 0, 1) && !allied(&mut ctx, 1, 0));
+        // A human list owner is asked: the message and the pair flag of (owner, asker).
+        player(&ctx, 0).set_controller(&mut ctx, CONTROLLER_HUMAN);
+        toggle_alliance(&mut ctx, 1, 0);
+        assert_eq!(ctx.rd32(PAIR_FLAGS + 4), 800);
+        // Another human clan (no peer to ask): nothing happens.
+        player(&ctx, 3).set_controller(&mut ctx, CONTROLLER_HUMAN);
+        toggle_alliance(&mut ctx, 1, 3);
+        assert!(!allied(&mut ctx, 1, 3));
+        // A computer clan is asked through the proposal task.
+        player(&ctx, 2).set_controller(&mut ctx, crate::layout::players::CONTROLLER_AI);
+        toggle_alliance(&mut ctx, 1, 2);
+    }
+
+    #[test]
     fn alliance_registers() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();

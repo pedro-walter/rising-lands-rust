@@ -64,3 +64,27 @@ fn the_ring_fills_ages_and_drops() {
     age(&mut ctx);
     assert_eq!(MSG_READ.get(&ctx), 0, "an empty queue does not age");
 }
+
+#[test]
+fn the_current_message_is_drawn_unless_it_is_new_or_absent() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    crate::port::testing::sprite_screen(&mut ctx, 0x2f00..0x2f40);
+    crate::layout::map::VIEW_W.set(&mut ctx, 20);
+    crate::layout::map::VIEW_H.set(&mut ctx, 15);
+    // An empty queue draws nothing.
+    draw_current(&mut ctx);
+    push(&mut ctx, 1, 0);
+    // Just pushed (timer 399): not yet.
+    draw_current(&mut ctx);
+    let m = Message::at(0);
+    put_str(&mut ctx, m.addr + TEXT_OFFSET, "Hi*Yo");
+    m.set_star_at(&mut ctx, 3);
+    m.set_timer(&mut ctx, 10);
+    // An event text with a first byte draws its sprite too; the text is drawn, then the part after the star.
+    put_str(&mut ctx, m.addr + EVENT_TEXT_OFFSET, "\u{1}");
+    draw_current(&mut ctx);
+    // Without a star, only the text.
+    m.set_star_at(&mut ctx, NO_STAR);
+    draw_current(&mut ctx);
+}

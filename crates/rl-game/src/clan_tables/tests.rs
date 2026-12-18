@@ -113,3 +113,71 @@ fn set_field_3_by_zero_is_a_divide_error() {
     let mut ctx = b.ctx();
     set_field(&mut ctx, 0, 3, 1, 0);
 }
+
+#[test]
+fn set_field_on_every_entry_or_one_entry_by_field() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    for k in 0..CLAN_ENTRIES {
+        UnitStats::at(k).set_fatigue(&mut ctx, 100);
+        UnitStats::at(k).set_reload(&mut ctx, 50);
+    }
+    // Field 0 on all: tenths of each type's fatigue.
+    set_field(&mut ctx, 1, 0, 0x1e, 5);
+    assert!((0..CLAN_ENTRIES).all(|k| clan_entry(1, k).w0(&ctx) == 50));
+    // Field 1 on all: only types 0xc, 0xd and 0xf.
+    set_field(&mut ctx, 1, 1, 0x1e, 9);
+    assert_eq!([clan_entry(1, 0xc).bb(&ctx), clan_entry(1, 0xd).bb(&ctx), clan_entry(1, 0xf).bb(&ctx)], [9, 9, 9]);
+    assert_eq!(clan_entry(1, 0).bb(&ctx), 0);
+    // Field 3 on class A: 50 less 500 / 5, wrapping; the other types are left alone.
+    set_field(&mut ctx, 1, 3, 0x1e, 5);
+    assert_eq!((clan_entry(1, 0).w4(&ctx), clan_entry(1, 4).w4(&ctx)), (50u16.wrapping_sub(100), 0));
+    // Fields 4 and 5 on class A.
+    set_field(&mut ctx, 1, 4, 0x1e, 7);
+    set_field(&mut ctx, 1, 5, 0x1e, 0x1234);
+    assert_eq!(
+        (clan_entry(1, 0).b6(&ctx), clan_entry(1, 0).w8(&ctx), clan_entry(1, 4).b6(&ctx), clan_entry(1, 4).w8(&ctx)),
+        (7, 0x1234, 0, 0)
+    );
+    // Field 6 on all.
+    set_field(&mut ctx, 1, 6, 0x1e, 3);
+    assert!((0..CLAN_ENTRIES).all(|k| clan_entry(1, k).ba(&ctx) == 3));
+    // Fields 2 and 4 to 11 of one entry.
+    let e = clan_entry(1, 6);
+    set_field(&mut ctx, 1, 2, 6, 0x21);
+    set_field(&mut ctx, 1, 4, 6, 0x22);
+    set_field(&mut ctx, 1, 5, 6, 0x2345);
+    set_field(&mut ctx, 1, 6, 6, 0x23);
+    set_field(&mut ctx, 1, 7, 6, 0x24);
+    set_field(&mut ctx, 1, 8, 6, 0x25);
+    set_field(&mut ctx, 1, 9, 6, 0x26);
+    set_field(&mut ctx, 1, 10, 6, 0x27);
+    set_field(&mut ctx, 1, 11, 6, 0x28);
+    assert_eq!(
+        [
+            e.b2(&ctx) as u32,
+            e.b6(&ctx) as u32,
+            e.w8(&ctx) as u32,
+            e.ba(&ctx) as u32,
+            e.bb(&ctx) as u32,
+            e.bd(&ctx) as u32,
+            e.be(&ctx) as u32,
+            e.b11(&ctx) as u32,
+            e.bf(&ctx) as u32
+        ],
+        [0x21, 0x22, 0x2345, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28]
+    );
+    // Field 13 and up change nothing.
+    set_field(&mut ctx, 1, 13, 6, 0x99);
+    assert_eq!(e.b2(&ctx), 0x21);
+}
+
+#[test]
+fn the_clan_tables_are_loaded_and_saved_through_the_save_file() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    clan_entry(0, 1).set_w0(&mut ctx, 0x77);
+    save(&mut ctx);
+    load(&mut ctx);
+    assert_eq!(clan_entry(0, 1).w0(&ctx), 0x77);
+}

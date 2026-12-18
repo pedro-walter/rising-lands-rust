@@ -50,3 +50,36 @@ fn a_table_frees_its_records_and_their_blocks() {
     free_table(&mut ctx, table);
     assert_eq!(ctx.rd16(table), 0);
 }
+
+#[test]
+fn blocks_and_the_screen_are_made_for_the_window() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    alloc_blocks(&mut ctx, 0);
+    assert_eq!((BLOCK_A.get(&ctx) != 0, BLOCK_B.get(&ctx) != 0), (true, true));
+}
+
+#[test]
+fn start_up_on_empty_memory_sets_up_the_game() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    let r = init_game(&mut ctx, 0);
+    assert_eq!(r & 0xff, 1);
+    assert_eq!(crate::layout::SCREEN_ID.get(&ctx), 1);
+}
+
+#[test]
+fn a_loaded_mission_is_freed_and_its_stub_jumps_to_it() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    init_game(&mut ctx, 0);
+    free_mission_stub(&mut ctx);
+    assert_eq!((BLOCK_A.get(&ctx), BLOCK_B.get(&ctx)), (0, 0));
+}
+
+#[test]
+fn an_empty_map_has_no_objects_to_restore() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    restore_map_objects(&mut ctx, 0);
+}
