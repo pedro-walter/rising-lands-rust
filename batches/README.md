@@ -77,7 +77,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P5-07 | Own `atan2` (platform-independent `fpatan`) | P5-01 | opus |
 | P5-08 | `emu` feature, flat by default (done) | P5-06, P5-07 | sonnet |
 | P5-09 | Remove Unicorn (done) | P5-08 | sonnet |
-| P5-10 | Verify the last ported game rows | P5-09 | opus |
+| P5-10 | Verify the last ported game rows (done) | P5-09 | opus |
 | MP-01 | Multiplayer: two copies on loopback, drift report, 20 rows verified, C15 (`docs/MULTIPLAYER_PLAN.md`) (done) | P5-01 | opus |
 | MP-02 | Multiplayer: handshake, desync detection, resync (done) | MP-01 | opus |
 | MP-03 | Multiplayer: optional computer clans, AI run by the host (done) | MP-02 | opus |

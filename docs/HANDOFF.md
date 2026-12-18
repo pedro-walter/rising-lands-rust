@@ -1,7 +1,7 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-14, after P5-09.
+the git log. Last updated 2026-12-18, after P5-10.
 
 ## PIN: oracle archive
 
@@ -21,14 +21,14 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
   default and the lobby keeps needing two humans (a single-player skirmish against computer clans is a P6 feature); C16: no movie on an alliance, done in MP-05.
   MP-01 (two copies on loopback, `rl-tool mp-pair`), MP-02 (handshake, desync check, resync) and MP-03 (optional computer
   clans run by the host, C20) and MP-04 (C17, right click sends command 0x3) are done. P5-02 is done (`m01-marks` runs no guest code: the two console routines are `hud::panels` ports). P5-03 is done: `RL_NO_GUEST=1` makes any guest instruction fatal, a test checks every literal call target is a port, the guest-byte patches and hooks are gone; F05 and F06 were missing from their ports and went in (owner to confirm, `batches/P5-03.md`). P5-04 is done: `rl-hybrid/src/core.rs` `Core` (host state and all guest memory, no `Uc`); pump, clock, lockstep, hashes, input, netsync take `&mut Core` (`batches/P5-04.md`). P5-05 is done: `rl-hybrid/src/flat.rs` `FlatMachine`, `--backend flat` in `rising-lands` and `rl-tool` (48/48 replays, audio identical, 2.2x faster; D2: only the 36-byte digit table at `0x48c31c` is read from BEGTEXT; `batches/P5-05.md`). P5-06 is done (frontend, console and audio on the flat machine; flat validate, audio and ci-local green; `batches/P5-06.md`). The owner's window check of `rising-lands --backend flat` (2026-12-13) passed. Open: the window's maximized state is not kept between runs (not handled yet; owner: fix later). The rest of the checklist (menus, sound, F10/F11, save/load, quit, debug console) also passed. P5-07 is done: `fpatan` uses an own correctly rounded `atan2` (`rl_mem::x87::atan2`); glibc differs by one ulp on rare operands, accepted by the owner as C21 (`docs/FIXES.md`); validate all passed. P5-08 is done: the flat machine is the default and the emulator is behind the `emu` feature, off by default (`batches/P5-08.md`; the owner's window check of the default build passed on 2026-12-18). P5-09 is done: the emulator, the `emu` feature, `vendor/` and the emulator-only tools are removed; the
-  last state with them is the tag `emu-final` (`batches/P5-09.md`). **P5 is finished; next is P6, not planned yet.**
+  last state with them is the tag `emu-final` (`batches/P5-09.md`). P5-10 is done: the last unverified game rows verified by `m01-movie-mode`, recorded by the original in an `emu-final` checkout (`batches/P5-10.md`). **P5 is finished; next is P6, not planned yet.**
   The owner did P4-08's window check on 2026-12-11: all checks pass.
 * There is no guest code: a call of an address that is no port stops the game. The whole run is one coroutine, from the entry point (`crt::startup::entry`).
   The cold C runtime is ported too (P4-10): no `todo` row is left.
 * The guest's exit ends a frame, so a scenario that quits (`menu-quit`, `m01-quit`) compares what the shutdown left.
-* `inventory/functions.csv` (`python3 -I tools/plan_batches.py status`): game region 1264 verified, 31 ported, 568 retired, 1 n/a; crt region 162 verified,
+* `inventory/functions.csv` (`python3 -I tools/plan_batches.py status`): game region 1292 verified, 6 ported (the Korean and Japanese glyphs), 565 retired, 1 n/a; crt region 162 verified,
   109 retired. No row is `todo`.
-* 48 scenarios. `rl-tool validate all`: all replays identical, **0 difftest failures expected** (times below). `rl-tool audio-hash all` identical.
+* 49 scenarios. `rl-tool validate all`: all replays identical, **0 difftest failures expected** (times below). `rl-tool audio-hash all` identical.
 
 ## How to work (the owner's standing rules)
 
@@ -76,9 +76,8 @@ The owner's window check of the default build (P5-08) passed (2026-12-18, a full
 
 ## Other open items
 
-* Game rows still `ported` (11, listed in `batches/P4-11.md`; the 20 multiplayer ones are verified since MP-01): movies
-  `0x4580d4`, `0x458088`, `0x4581bc` (none plays in a scenario); the Korean and Japanese glyphs (six, no such font); `0x40f645`
-  video mode switch; `0x4181a1` window procedure (the host calls it, no fixture).
+* Game rows still `ported`: the six Korean and Japanese glyph rows, no such font in the PT-BR release; the owner accepted them as
+  unit-tested (2026-12-18, `batches/P5-10.md`).
 * Giants' code no replay reaches: the type 0xd work states (a vehicle; needs a mission with one), the marker tiles of `0x407dd3`, about half of `0x44bc74`
   and a third of `0x45442c`.
 * Speed: `docs/VALIDATION_SPEED.md`, "Next".

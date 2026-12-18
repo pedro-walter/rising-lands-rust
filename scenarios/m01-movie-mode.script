@@ -1,0 +1,23 @@
+# Mission 1: rows no other scenario reaches (P5-10). F11 twice (the mode switch 0x40f645 through the window
+# procedure 0x4181a1, there and back); building 0-2 idle checks (0x420c4b); an event movie opened from the debug
+# console (0x4580d4, the name poked at 0x10000000) and played to its end (0x4581bc per frame), then a second
+# one opened and cut short by a click (0x458088).
+args --skip-intro
+ticks 2400
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+1000t:key:122
+1100t:key:122
+1200t:dbg:call 420c4b 0
+1201t:dbg:call 420c4b 1
+1202t:dbg:call 420c4b 2
+1300t:dbg:str 10000000 INCEND
+1301t:dbg:call 4580d4 10000000
+2000t:dbg:str 10000000 LABO1
+2001t:dbg:call 4580d4 10000000
+2100t:move:400,296
+2105t:click:400,296

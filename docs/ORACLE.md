@@ -6,7 +6,7 @@ what exists and how to do that. Written in P5-01 (2026-12-11), updated in P5-09.
 
 ## What there is
 
-1. **Recordings in git**: `scenarios/*.rec` and `*.hashes` (48 scenarios): inputs and per-frame state and screen
+1. **Recordings in git**: `scenarios/*.rec` and `*.hashes` (49 scenarios; `m01-movie-mode` recorded from an `emu-final` checkout in P5-10): inputs and per-frame state and screen
    hashes of the original. `rl-tool replay all` compares the port to them. Valid as long as memory stays at
    the original's layout (until P6 moves a subsystem).
 2. **Fixtures** (local, never committed, derived from the exe): `local/fixtures`, one directory per function
