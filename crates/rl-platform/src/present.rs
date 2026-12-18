@@ -64,11 +64,66 @@ pub struct WindowConfig {
     pub size: (u32, u32),
     /// Start in borderless full screen (`RL_FULLSCREEN`).
     pub fullscreen: bool,
+    /// Where the window was last time (the user config); wins over `size` when set.
+    pub geometry: Option<WindowGeometry>,
 }
 
 impl Default for WindowConfig {
     fn default() -> WindowConfig {
-        WindowConfig { scale: ScaleMode::default(), render: RenderMode::default(), size: (800, 600), fullscreen: false }
+        WindowConfig {
+            scale: ScaleMode::default(),
+            render: RenderMode::default(),
+            size: (800, 600),
+            fullscreen: false,
+            geometry: None,
+        }
+    }
+}
+
+/// The window's size, position and maximized state, kept in the user config between runs.
+///
+/// `size` and `pos` are physical pixels: the inner size and the outer top-left corner of the window
+/// when it was neither maximized nor full screen (what it returns to when un-maximized).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WindowGeometry {
+    pub size: Option<(u32, u32)>,
+    pub pos: Option<(i32, i32)>,
+    pub maximized: bool,
+}
+
+impl WindowGeometry {
+    /// Reads `width`, `height`, `x`, `y` and `maximized` lines (`key=value`); anything else, or a
+    /// value that does not parse, is ignored. A size needs both `width` and `height`, a position both
+    /// `x` and `y`; sizes under 320x240 (the window minimum) are dropped.
+    pub fn parse(text: &str) -> WindowGeometry {
+        let (mut w, mut h, mut x, mut y) = (None, None, None, None);
+        let mut g = WindowGeometry::default();
+        for line in text.lines() {
+            let Some((k, v)) = line.split_once('=') else { continue };
+            let v = v.trim();
+            match k.trim() {
+                "width" => w = v.parse::<u32>().ok(),
+                "height" => h = v.parse::<u32>().ok(),
+                "x" => x = v.parse::<i32>().ok(),
+                "y" => y = v.parse::<i32>().ok(),
+                "maximized" => g.maximized = v == "1",
+                _ => {}
+            }
+        }
+        g.size = w.zip(h).filter(|&(w, h)| w >= 320 && h >= 240);
+        g.pos = x.zip(y);
+        g
+    }
+
+    pub fn to_text(self) -> String {
+        let mut t = String::new();
+        if let Some((w, h)) = self.size {
+            t += &format!("width={w}\nheight={h}\n");
+        }
+        if let Some((x, y)) = self.pos {
+            t += &format!("x={x}\ny={y}\n");
+        }
+        t + &format!("maximized={}\n", self.maximized as u8)
     }
 }
 
@@ -223,6 +278,18 @@ pub fn blit_xrgb(rgba: &[u8], src_w: u32, src_h: u32, dst: &mut [u32], dst_w: u3
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn geometry_round_trips_and_ignores_junk() {
+        let g = WindowGeometry { size: Some((1024, 768)), pos: Some((-20, 40)), maximized: true };
+        assert_eq!(WindowGeometry::parse(&g.to_text()), g);
+        assert_eq!(WindowGeometry::parse(""), WindowGeometry::default());
+        let g = WindowGeometry::parse("width=100\nheight=700\nx=5\nfoo\nmaximized=2\n");
+        assert_eq!(g, WindowGeometry { size: None, pos: None, maximized: false });
+        let g = WindowGeometry::parse("width=640\nheight=480\nx=5\ny=oops\n");
+        assert_eq!(g, WindowGeometry { size: Some((640, 480)), pos: None, maximized: false });
+        assert_eq!(WindowGeometry { size: None, pos: None, maximized: false }.to_text(), "maximized=0\n");
+    }
+
     use super::*;
     use crate::frame::Sprite;
 

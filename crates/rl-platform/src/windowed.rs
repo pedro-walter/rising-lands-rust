@@ -16,11 +16,13 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalSize, PhysicalSize};
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, Ime, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::{CursorGrabMode, Fullscreen, WindowId};
+
+use crate::present::WindowGeometry;
 
 type WinitWindow = winit::window::Window;
 
@@ -93,6 +95,8 @@ struct Handler<'a, A: App> {
     occluded: bool,
     closing: bool,
     error: Option<String>,
+    /// The last size and position seen while neither maximized nor full screen.
+    geometry: WindowGeometry,
 }
 
 impl<'a, A: App> Handler<'a, A> {
@@ -116,6 +120,25 @@ impl<'a, A: App> Handler<'a, A> {
             occluded: false,
             closing: false,
             error: None,
+            geometry: WindowGeometry::default(),
+        }
+    }
+
+    /// Remembers the window's size and position, unless it is maximized, full screen or minimized
+    /// (those sizes are not the one to come back to).
+    fn track_geometry(&mut self) {
+        let Some(w) = &self.window else { return };
+        self.geometry.maximized = w.is_maximized();
+        if self.geometry.maximized || w.fullscreen().is_some() || w.is_minimized() == Some(true) {
+            return;
+        }
+        let s = w.inner_size();
+        if s.width > 0 && s.height > 0 {
+            self.geometry.size = Some((s.width, s.height));
+        }
+        // No position on Wayland: the compositor places the window.
+        if let Ok(p) = w.outer_position() {
+            self.geometry.pos = Some((p.x, p.y));
         }
     }
 }
@@ -123,10 +146,27 @@ impl<'a, A: App> Handler<'a, A> {
 impl<A: App> Handler<'_, A> {
     fn create_window(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
         let (w, h) = self.cfg.size;
-        let attrs = WinitWindow::default_attributes()
+        let mut attrs = WinitWindow::default_attributes()
             .with_title(self.win.title())
             .with_inner_size(LogicalSize::new(w, h))
             .with_min_inner_size(LogicalSize::new(320, 240));
+        if let Some(g) = self.cfg.geometry {
+            self.geometry = g;
+            if let Some((w, h)) = g.size {
+                attrs = attrs.with_inner_size(PhysicalSize::new(w, h));
+            }
+            // A saved position on a monitor that is gone would open the window out of reach.
+            let on_screen = |(x, y): (i32, i32)| {
+                el.available_monitors().any(|m| {
+                    let (p, s) = (m.position(), m.size());
+                    x >= p.x && y >= p.y && x < p.x + s.width as i32 && y < p.y + s.height as i32
+                })
+            };
+            if let Some((x, y)) = g.pos.filter(|&p| on_screen(p)) {
+                attrs = attrs.with_position(PhysicalPosition::new(x, y));
+            }
+            attrs = attrs.with_maximized(g.maximized);
+        }
         let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
         window.set_ime_allowed(true);
         self.win.set_scale_factor(window.scale_factor());
@@ -157,7 +197,9 @@ impl<A: App> Handler<'_, A> {
                 self.tracker.push_quit();
                 self.closing = true;
             }
+            WindowEvent::Moved(_) => self.track_geometry(),
             WindowEvent::Resized(size) => {
+                self.track_geometry();
                 if let Some(Presenter::Gpu(p)) = &mut self.presenter {
                     p.resize(size.width, size.height);
                 }
@@ -407,6 +449,7 @@ pub fn run_windowed(
         return Err(e);
     }
     drop(device);
+    handler.res.geometry = Some(handler.geometry);
     Ok(handler.res)
 }
 

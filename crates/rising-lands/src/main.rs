@@ -402,6 +402,9 @@ impl HybridApp {
 }
 
 /// Where saved games and other writable files live.
+/// The window's size, position and maximized state, in the user directory.
+const WINDOW_FILE: &str = "window.txt";
+
 fn userdir() -> PathBuf {
     if let Some(d) = env::var_os("RL_USERDIR") {
         return PathBuf::from(d);
@@ -553,14 +556,17 @@ fn main() -> ExitCode {
         .and_then(|v| v.parse::<f64>().ok())
         .filter(|s| s.is_finite() && *s >= 0.0)
         .map(|s| std::time::Instant::now() + std::time::Duration::from_secs_f64(s));
-    let res = rl_platform::run_windowed(
-        &mut app,
-        run_cfg.window,
-        fps,
-        None,
-        Some(Box::new(MixerAudio { mixer, hash: None })),
-    );
+    // The window comes back where it was (size, position, maximized) unless `RL_USERDIR` has none.
+    let geometry_file = userdir().join(WINDOW_FILE);
+    let mut window_cfg = run_cfg.window;
+    window_cfg.geometry = std::fs::read_to_string(&geometry_file).ok().map(|t| rl_platform::WindowGeometry::parse(&t));
+    let res =
+        rl_platform::run_windowed(&mut app, window_cfg, fps, None, Some(Box::new(MixerAudio { mixer, hash: None })));
     lockstep::finish(app.m.core_mut());
+    if let Some(g) = res.as_ref().ok().and_then(|r| r.geometry) {
+        let _ = std::fs::create_dir_all(userdir());
+        let _ = std::fs::write(&geometry_file, g.to_text());
+    }
     if let Err(e) = res {
         eprintln!("error: cannot open a window ({e}); set RL_HEADLESS=1 to run without one");
         return ExitCode::FAILURE;

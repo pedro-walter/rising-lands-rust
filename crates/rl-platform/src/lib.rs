@@ -21,7 +21,7 @@ pub use audio::{AudioDevice, AudioFn, AudioOutput, AudioSink, AudioSource, DEFAU
 pub use frame::{Frame, RgbFrame, Sprite, write_png_rgb, write_png_rgba};
 pub use headless::{HeadlessConfig, HeadlessResult, ScriptAction, ScriptStep, parse_script, run_headless};
 pub use input::{Input, InputTracker, Key, KeyEvent, Modifiers, MouseButton, MouseEvent, vk_of};
-pub use present::{RenderMode, ScaleMode, WindowConfig};
+pub use present::{RenderMode, ScaleMode, WindowConfig, WindowGeometry};
 pub use window::{DEFAULT_FPS, TickPacer, Window};
 pub use windowed::run_windowed;
 

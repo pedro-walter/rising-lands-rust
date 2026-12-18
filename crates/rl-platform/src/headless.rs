@@ -208,6 +208,8 @@ pub struct HeadlessResult {
     pub audio_frames: u64,
     /// Whether `final_shot` failed to find any frame to dump.
     pub missing_final_frame: bool,
+    /// The window's geometry when a windowed run ended (`None` headless).
+    pub geometry: Option<crate::present::WindowGeometry>,
 }
 
 fn save_app_shot(app: &mut impl App, path: &std::path::Path) -> Result<bool, std::io::Error> {
