@@ -1,0 +1,75 @@
+# Unit test coverage (UT batches)
+
+Goal (owner, 2026-12-18): **workspace line coverage over 90%** (`cargo llvm-cov --workspace`) before P6 is planned.
+Baseline on 2026-12-18: 62.3% (39,046 of 62,698 lines), 817 tests. Batches `UT-01` .. `UT-20`, one at a time, as
+`batches/README.md` says. The replays and the difftest stay the oracle of the game's behaviour; these tests are
+what survives when P6 moves a subsystem off the original memory layout.
+
+## How to write the tests
+
+* **Synthetic memory only.** `rl_game::port::testing::FlatBackend` (`::default()` or `::new(flat)`) gives a `Ctx` over a
+  `Flat`. No game data, fixture or exe in a test: CI has none and the repo is public.
+* **Through the named accessors, never raw addresses.** Use `crate::layout::*` globals and the record views
+  (`StockEntry::at(..)`, unit and building records). When P6 moves a subsystem, only the accessors change and
+  the tests keep checking the same behaviour. If no accessor exists for a field you need, add one next to its
+  siblings in `layout/` (a test-only change, no behaviour change).
+* **Name tests by behaviour** (`take_floors_amount_and_theft_floor_separately`), one test per branch group, with a
+  short comment where the reason for an expected value is not obvious. The test module sits at the end of the file
+  (`#[cfg(test)] mod tests`); a large one may go in a sibling `tests.rs` of the module.
+* **Expected values come from what the port does and the `docs/re/` notes**: the port is verified against the original
+  (difftest and replays). If a test disagrees with the port, do not change the port: check it with
+  `rl-tool validate --ports <addr>` (needs `local/fixtures`). If the port passes, the test is wrong. If you believe
+  the port is wrong anyway, write it in Result and leave the test out.
+* **No change of game behaviour.** In `rl-game`, only test code, accessors and visibility (`pub(crate)`) change. If any
+  non-test `rl-game` line changes, run `rl-tool validate all` before the done push. Host crates (`rl-platform`,
+  `rl-net`, `rl-tool`, ...) may get small refactors that pull logic away from a window, socket or process, so it
+  can be tested; nothing a player notices, and `validate all` if the game binary's code path changed.
+* **No coverage exclusions** (`--ignore-filename-regex`, attributes, `cfg` tricks) without asking the owner.
+  Code that truly cannot run (a defensive branch the callers never reach) is listed in Result with a reason.
+* **Tests that guard rules**: where a test pins one of the original's bugs (`docs/FIXES.md` C-items) or a `Fix::*`,
+  name it (`c02_captain_bonus_applies_to_any_unit_nearby`) and test both profiles when a fix id switches it.
+* Keep tests fast: the whole `cargo test --workspace` should stay well under a minute.
+
+## Measuring
+
+`tools/coverage.sh [PATH ...]` (UT-01) prints the per-file table for the given paths and the workspace total.
+Run it niced as `docs/HANDOFF.md` says. Whether llvm-cov counts `#[cfg(test)]` lines in the totals: UT-01 writes the
+answer here.
+
+## A batch is done when
+
+* every file in its table is at 90% or more, or Result says why not (file, lines, reason);
+* `tools/ci-local.sh` is green (and `validate all` if non-test game code changed);
+* Result lists: coverage before/after for the batch's files, tests added, anything that looked wrong in the port.
+
+## Batches and models
+
+Tiers: **opus** where the expected values need reasoning about a state machine or a rule (units' walk and the two
+giants, combat, AI decisions and waves, save format and tick); **sonnet** for wide but shallow code; **haiku** for
+small leftover files and libc behaviour, escalating to sonnet if a file resists (say so in Result).
+
+| batch | model | lines | uncovered | % on 2026-12-18 | after |
+|---|---|---|---|---|---|
+| UT-02 Units: walking and routes | opus | 1592 | 1500 | 5.8 | |
+| UT-03 Units: unit step and work step (the giants) | opus | 1210 | 1068 | 11.7 | |
+| UT-04 Units: combat and projectiles | opus | 1239 | 971 | 21.6 | |
+| UT-05 Units: lifecycle, orders, carriers, selection | sonnet | 4749 | 1875 | 60.5 | |
+| UT-06 AI: planner, economy, control | opus | 1199 | 1196 | 0.3 | |
+| UT-07 AI: waves, ghosts, save/load | opus | 1146 | 971 | 15.3 | |
+| UT-08 AI: script steps, tasks, squads | sonnet | 3289 | 1551 | 52.8 | |
+| UT-09 Buildings: per-kind step, training, traffic, construction | sonnet | 1737 | 1717 | 1.2 | |
+| UT-10 Buildings: tile sprites, placement, orders and the small ones | sonnet | 3744 | 1756 | 53.1 | |
+| UT-11 Input, screens, menu | sonnet | 1930 | 1673 | 13.3 | |
+| UT-12 Save game, research, game tick | opus | 1828 | 1555 | 14.9 | |
+| UT-13 Trade and multiplayer commands | sonnet | 2748 | 1223 | 55.5 | |
+| UT-14 Map, lists, animation, misc | sonnet | 3469 | 1714 | 50.6 | |
+| UT-15 Sound, sprites, text, video | sonnet | 3363 | 1068 | 68.2 | |
+| UT-16 HUD, startup, window and the small game files | haiku | 4468 | 934 | 79.1 | |
+| UT-17 C runtime and difftest | haiku | 7786 | 1017 | 86.9 | |
+| UT-18 Host side: rl-hybrid, rl-host, rl-net, rl-platform | sonnet | 10456 | 1155 | 89.0 | |
+| UT-19 Binaries and tools: rising-lands, rl-tool; already-high crates | sonnet | 6745 | 708 | 89.5 | |
+| **workspace** | | 62698 | 23652 | 62.3 | |
+
+The already-high crates (`rl-mem`, `rl-assets`, `rl-media`, `rl-port-macros`, 93-100%) are in UT-19 only for a top-up.
+Covering about three quarters of today's 23,652 uncovered lines reaches 90%; each batch aiming at 90% of its own
+files gets there with a margin, UT-20 closes any gap and turns the line into a gate.

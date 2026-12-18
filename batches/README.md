@@ -84,3 +84,23 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | MP-04 | Multiplayer: right-click deselect sent as a command (C17) (done) | MP-03 | sonnet |
 | MP-05 | Multiplayer: no movie on an alliance with no name (C16); AI seed in real games | MP-04 | sonnet |
 | P6-01 | Replay coverage of the giants' unreached code (done) | P5-10 | sonnet |
+| UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
+| UT-02 | Units: walking and routes | UT-01 | opus |
+| UT-03 | Units: unit step and work step (the giants) | UT-01 | opus |
+| UT-04 | Units: combat and projectiles | UT-01 | opus |
+| UT-05 | Units: lifecycle, orders, carriers, selection | UT-01 | sonnet |
+| UT-06 | AI: planner, economy, control | UT-01 | opus |
+| UT-07 | AI: waves, ghosts, save/load | UT-01 | opus |
+| UT-08 | AI: script steps, tasks, squads | UT-01 | sonnet |
+| UT-09 | Buildings: per-kind step, training, traffic, construction | UT-01 | sonnet |
+| UT-10 | Buildings: tile sprites, placement, orders and the small ones | UT-01 | sonnet |
+| UT-11 | Input, screens, menu | UT-01 | sonnet |
+| UT-12 | Save game, research, game tick | UT-01 | opus |
+| UT-13 | Trade and multiplayer commands | UT-01 | sonnet |
+| UT-14 | Map, lists, animation, misc | UT-01 | sonnet |
+| UT-15 | Sound, sprites, text, video | UT-01 | sonnet |
+| UT-16 | HUD, startup, window and the small game files | UT-01 | haiku |
+| UT-17 | C runtime and difftest | UT-01 | haiku |
+| UT-18 | Host side: rl-hybrid, rl-host, rl-net, rl-platform | UT-01 | sonnet |
+| UT-19 | Binaries and tools: rising-lands, rl-tool; already-high crates | UT-01 | sonnet |
+| UT-20 | Close: 90% gate in ci-local, report | UT-01..UT-19 | sonnet |
