@@ -1564,6 +1564,7 @@ file C:\RISING\platgame.pie 50177 5c9de1c5ac617f38
 1478.0 cmd poke 12260e8e 596 2
 1478.0 cmd poke 12260e8c 65535 2
 1478.0 cmd poke 12260eb0 4 1
+1478.0 cmd poke 12260ec7 3 1
 1478.0 cmd poke 12260eaa 0 2
 1478.0 cmd poke 12260eb4 1 1
 1478.0 cmd poke 12260eeb 1 1

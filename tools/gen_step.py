@@ -4,8 +4,8 @@
 targets (+0xb7, +0xb8, +0xc0), flags, counters and tiles, so states and branches that the game does not reach
 in a few minutes run. Same arguments, same file:
 `python3 -I tools/gen_step.py N SEED NAME > scenarios/m01-stepNAME.script` (the script string must stay under 128 KB).
-`--v1` leaves out the attack guard below (added after m01-step2 was recorded: it needs it to come out the same;
-m01-step1 was re-recorded with the guard)."""
+`--v1` leaves out the attack guard below (added after m01-step1 and m01-step2 were first recorded; both were
+re-recorded with it, so no committed scenario needs the flag)."""
 import random
 import sys
 
