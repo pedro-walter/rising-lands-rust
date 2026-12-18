@@ -72,10 +72,7 @@ fn the_current_message_is_drawn_unless_it_is_new_or_absent() {
     crate::port::testing::sprite_screen(&mut ctx, 0x2f00..0x2f40);
     crate::layout::map::VIEW_W.set(&mut ctx, 20);
     crate::layout::map::VIEW_H.set(&mut ctx, 15);
-    use crate::port::testing::SCREEN;
-    let drawn = |ctx: &Ctx| -> Vec<(u32, u32, u8)> {
-        (0..800 * 600u32).filter_map(|i| Some((i % 800, i / 800, ctx.rd8(SCREEN + i))).filter(|p| p.2 != 0)).collect()
-    };
+    use crate::port::testing::{SCREEN, drawn};
     // An empty queue draws nothing.
     draw_current(&mut ctx);
     assert_eq!(drawn(&ctx), []);

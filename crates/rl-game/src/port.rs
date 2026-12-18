@@ -789,6 +789,18 @@ pub mod testing {
         ctx.rd8(SCREEN + y * 800 + x)
     }
 
+    /// Every pixel of the 800x600 test screen ([`sprite_screen`]) that is not 0, as (x, y, value).
+    pub fn drawn(ctx: &Ctx) -> Vec<(u32, u32, u8)> {
+        (0..800 * 600).filter_map(|i| Some((i % 800, i / 800, ctx.rd8(SCREEN + i))).filter(|p| p.2 != 0)).collect()
+    }
+
+    /// Clears the 800x600 test screen.
+    pub fn clear_screen(ctx: &mut Ctx) {
+        for i in 0..800 * 600 {
+            ctx.wr8(SCREEN + i, 0);
+        }
+    }
+
     impl Mem for FlatBackend {
         fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
             self.mem.rd_bytes(addr, out);

@@ -565,6 +565,7 @@ mod tests {
     fn opening_a_device_without_one_is_not_an_error() {
         // Best-effort: with no audio hardware this returns `None`; with a device it opens and
         // plays a moment of silence. Either way it must not panic.
+        // no-assert: the result depends on the machine's audio hardware.
         let _ = AudioDevice::open(Box::new(AudioFn::new(44_100, |out| out.fill(0))));
     }
 }

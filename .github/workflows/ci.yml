@@ -27,6 +27,8 @@ jobs:
       - run: cargo fmt --all --check
       - name: yield check (docs/YIELD_PLAN.md)
         run: python3 -I tools/yield_check.py inventory/functions.csv --check
+      - name: test lint (docs/UNIT_TESTS.md)
+        run: python3 -I tools/test_lint.py
 
   test:
     name: clippy + test (${{ matrix.os }})

@@ -310,6 +310,8 @@ mod tests {
         PLAYERS_PTR.set(&mut ctx, live);
         SAVED_PLAYERS_PTR.set(&mut ctx, saved);
         free_players(&mut ctx);
+        assert_eq!(ctx.host().heap.size(live), None);
+        assert_eq!(ctx.host().heap.size(saved), None);
     }
 
     #[test]

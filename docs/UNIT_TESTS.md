@@ -13,6 +13,21 @@ what survives when P6 moves a subsystem off the original memory layout.
   (`StockEntry::at(..)`, unit and building records). When P6 moves a subsystem, only the accessors change and
   the tests keep checking the same behaviour. If no accessor exists for a field you need, add one next to its
   siblings in `layout/` (a test-only change, no behaviour change).
+* **Every test asserts something.** Running code only to raise the coverage counts as no test: check the result
+  (memory through accessors, pixels with `port::testing::drawn`, a freed block with `ctx.host().heap.size(p)`,
+  a return value). For drawing code, set up the one-pixel sprites of `port::testing::sprite_screen` and compare
+  `drawn(&ctx)` with the pixels you expect, including `[]` for the cases that draw nothing. A test that truly can
+  only check that nothing panics (a sweep for arithmetic panics in debug builds, behaviour that depends on the
+  machine) says so in its body: `// no-assert: <reason>`. `tools/test_lint.py` (in `tools/ci-local.sh`) fails on
+  any test without an assertion or that comment.
+* **Tables the game loads from the exe are zero in synthetic memory**: the character classes (`crt::string::CTYPE`),
+  the digit tables of `utoa` and `printf` (`crt::string::UTOA_DIGITS`, `0x4912f5`), the sprite table, text tables.
+  Code that reads them silently does something else (a `%d` prints nothing, `atoi` reads 0). Write the part the
+  test needs (see `campaign`'s `a_new_save_name_reads_the_numbered_save_names_of_its_mission`) instead of
+  dropping the case.
+* **Raw writes to game data are reported**: `tools/test_lint.py` warns about new `wr8/wr16/wr32` with a literal
+  address in the exe's data range (`0x48_0000`-`0x53_ffff`); use or add the accessor. Synthetic scratch memory
+  elsewhere (`0x40_0000 + ...`, `0x60_0000 + ...`) is fine.
 * **Name tests by behaviour** (`take_floors_amount_and_theft_floor_separately`), one test per branch group, with a
   short comment where the reason for an expected value is not obvious. The test module sits at the end of the file
   (`#[cfg(test)] mod tests`); a large one may go in a sibling `tests.rs` of the module.
@@ -39,7 +54,8 @@ answer here.
 ## A batch is done when
 
 * every file in its table is at 90% or more, or Result says why not (file, lines, reason);
-* `tools/ci-local.sh` is green (and `validate all` if non-test game code changed);
+* `tools/ci-local.sh` is green, its test lint included (and `validate all` if non-test game code changed), and
+  `python3 -I tools/test_lint.py` prints no raw-write warning for the batch's lines, or Result says why;
 * Result lists: coverage before/after for the batch's files, tests added, anything that looked wrong in the port.
 * `python3 -I tools/test_ledger.py` rerun after the batch's commit, and `docs/TEST_LEDGER.md` committed (which batch
   and model wrote each test).

@@ -676,7 +676,7 @@ mod tests {
     use super::*;
     use crate::layout::sprites::{SCREEN_BUFFER, SCREEN_STRIDE, SPRITE_TABLE, TINT_TABLES, VIEW_RECT};
     use crate::layout::units::{UNITS_PTR, UnitStats};
-    use crate::port::testing::{FlatBackend, sprite_screen};
+    use crate::port::testing::{FlatBackend, clear_screen as clear, drawn, sprite_screen};
 
     const SCREEN: u32 = 0x0070_0000;
     const STRIDE: u32 = 800;
@@ -732,19 +732,6 @@ mod tests {
 
     fn pixel(ctx: &Ctx, x: u32, y: u32) -> u8 {
         ctx.rd8(SCREEN + y * STRIDE + x)
-    }
-
-    /// Every pixel that is not 0, as (x, y, value).
-    fn drawn(ctx: &Ctx) -> Vec<(u32, u32, u8)> {
-        (0..STRIDE * 600)
-            .filter_map(|i| Some((i % STRIDE, i / STRIDE, ctx.rd8(SCREEN + i))).filter(|p| p.2 != 0))
-            .collect()
-    }
-
-    fn clear(ctx: &mut Ctx) {
-        for i in 0..STRIDE * 600 {
-            ctx.wr8(SCREEN + i, 0);
-        }
     }
 
     /// Building 0 owned by clan 1 with members `units` in its list.

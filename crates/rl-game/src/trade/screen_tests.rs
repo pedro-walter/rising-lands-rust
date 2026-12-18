@@ -17,7 +17,10 @@ fn stock_panels_draw_only_in_state_two_and_mark_the_pick() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     setup(&mut ctx);
+    use crate::port::testing::drawn;
+    // Outside state 2 the panel draws nothing.
     draw_offer_stock(&mut ctx, 1, 5);
+    assert_eq!(drawn(&ctx).len(), 0);
     PANEL_STATE.set(&mut ctx, 1, 2);
     SIDE.set(&mut ctx, 1, 0);
     ctx.wr16(GIVEN_STOCK + 6, 4);
@@ -26,9 +29,12 @@ fn stock_panels_draw_only_in_state_two_and_mark_the_pick() {
     PICK_INDEX.set(&mut ctx, 0);
     PICK_SIDE.set(&mut ctx, 0);
     draw_offer_stock(&mut ctx, 1, 5);
+    // In state 2 the offered stock is drawn (one-pixel sprites: two pixels), then the wanted one.
+    assert_eq!(drawn(&ctx).len(), 2);
     SIDE.set(&mut ctx, 1, 1);
     PICK_SIDE.set(&mut ctx, 1);
     draw_want_stock(&mut ctx, 1, 5);
+    assert_eq!(drawn(&ctx).len(), 4);
 }
 
 #[test]
@@ -36,7 +42,10 @@ fn unit_panels_walk_the_given_types_from_the_first_shown() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     setup(&mut ctx);
+    use crate::port::testing::drawn;
+    // State 0: nothing.
     draw_offer_units(&mut ctx, 0, 5);
+    assert_eq!(drawn(&ctx).len(), 0);
     PANEL_STATE.set(&mut ctx, 0, 1);
     for t in [0u32, 2, 0x19] {
         ctx.wr16(GIVEN_UNITS + t * 2, 3);
@@ -48,9 +57,12 @@ fn unit_panels_walk_the_given_types_from_the_first_shown() {
     SCROLL_X.set(&mut ctx, 10 + 0x3e + 0x30);
     SCROLL_Y.set(&mut ctx, 20 + 5 + 4);
     draw_offer_units(&mut ctx, 0, 5);
+    let offered = drawn(&ctx).len();
+    assert_eq!(offered, 5);
     FIRST_SHOWN_PARTNER.set(&mut ctx, 1);
     PICK_SIDE.set(&mut ctx, 1);
     draw_want_units(&mut ctx, 0, 5);
+    assert!(drawn(&ctx).len() > offered);
 }
 
 #[test]

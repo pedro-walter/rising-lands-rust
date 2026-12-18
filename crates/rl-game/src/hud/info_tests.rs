@@ -137,8 +137,17 @@ fn view_tiles_copy_the_sprite_of_each_tile() {
         let rec = 0x00b0_0000 + s * 0x10;
         ctx.wr32(0x00a0_0000 + s * 4, rec);
         ctx.wr32(rec + 8, 0x00c0_0000 + s * 0x400);
+        for i in 0..0x400 {
+            ctx.wr8(0x00c0_0000 + s * 0x400 + i, 0x10 + s as u8);
+        }
     }
     crate::map::view::draw_view_tiles(&mut ctx, 0, 0);
+    // A 4 by 3 tile view: every one of its 32 by 32 pixels is copied from a tile sprite (the
+    // sprites' pixels are 0x10-0x13), and nothing outside it.
+    let d = crate::port::testing::drawn(&ctx);
+    assert_eq!(d.len(), 4 * 3 * 32 * 32);
+    assert!(d.iter().all(|&(x, y, v)| x < 4 * 32 && y < 3 * 32 && (0x10..=0x13).contains(&v)));
+    crate::port::testing::clear_screen(&mut ctx);
     VIEW_OFFSET_BYTE.set(&mut ctx, 1);
     crate::map::view::draw_view_tiles(&mut ctx, 5, 7);
     LIST_OWNER.set(&mut ctx, 0);

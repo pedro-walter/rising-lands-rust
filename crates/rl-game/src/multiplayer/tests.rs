@@ -465,6 +465,8 @@ mod directplay {
 
 #[test]
 fn the_lobby_lists_draw_without_touching_empty_lists() {
+    // no-assert: the lists draw text, and no font is loaded in synthetic memory; this runs their loops
+    // over blank strings for arithmetic panics in debug builds.
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     // An empty list draws nothing, not even its title.

@@ -44,6 +44,7 @@ const DRAWS: [Draw; 4] = [draw_unit_full, draw_unit_alt, draw_unit_group, draw_u
 
 #[test]
 fn every_type_and_mode_draws_without_faulting() {
+    // no-assert: a sweep over every type and mode for arithmetic panics (overflow, division) in debug builds; positions are checked by the tests below.
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     setup(&mut ctx);
@@ -178,32 +179,46 @@ fn health_and_rank_markers_of_other_clans_units() {
 
 #[test]
 fn group_row_for_the_viewing_clan_the_focus_and_the_show_all_flag() {
+    use crate::port::testing::{clear_screen, drawn};
+    // The group row is a block of pixels of value 2 (the one-pixel sprites of `setup`) beside the unit.
+    let row = |ctx: &Ctx| drawn(ctx).iter().filter(|p| p.2 == 2).count() >= 16;
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     setup(&mut ctx);
     for (n, draw) in DRAWS.into_iter().enumerate() {
+        // The full and alternate draws give the row; the group and target draws never do.
+        let rows = n < 2;
         // Own unit in a list: the row, so no health marker even when hurt.
         let u = put(&mut ctx, 0);
         ctx.wr8(u + 0xbd, 1);
         ctx.wr16(u + 4, 9);
         ctx.wr16(u + 0x76, 9);
         ctx.wr16(u + 0x74, 10);
+        clear_screen(&mut ctx);
         draw(&mut ctx, 100, 100 + 50 * n as u16, 3);
-        // The focused unit and the show-all flag also get the row.
+        assert_eq!(row(&ctx), rows, "draw {n}: own unit in a list");
+        assert!(!drawn(&ctx).is_empty(), "draw {n}");
+        // The focused unit of another clan, not in a list.
         let u = put(&mut ctx, 0);
         ctx.wr8(u, 2);
         UNIT_ALWAYS_ROW.set(&mut ctx, 3);
+        clear_screen(&mut ctx);
         draw(&mut ctx, 100, 100, 3);
+        assert!(!row(&ctx), "draw {n}: focused unit of another clan");
+        // The show-all flag gives the row to the viewing clan's unit outside a list.
         UNIT_ALWAYS_ROW.set(&mut ctx, 0xffff);
         SHOW_ALL_ROWS.set(&mut ctx, 1);
         ctx.wr8(u, 1);
+        clear_screen(&mut ctx);
         draw(&mut ctx, 100, 100, 3);
+        assert_eq!(row(&ctx), rows, "draw {n}: show-all flag");
         SHOW_ALL_ROWS.set(&mut ctx, 0);
     }
 }
 
 #[test]
 fn the_dispatch_draws_by_action_state_without_faulting() {
+    // no-assert: a sweep over every action state for arithmetic panics in debug builds.
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     setup(&mut ctx);
