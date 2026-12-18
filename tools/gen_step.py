@@ -3,10 +3,14 @@
 (0x45442c) called by hand (`call 45442c <slot>`) after poking the unit's type, owner, state (+2), order (+0xa0),
 targets (+0xb7, +0xb8, +0xc0), flags, counters and tiles, so states and branches that the game does not reach
 in a few minutes run. Same arguments, same file:
-`python3 -I tools/gen_step.py N SEED NAME > scenarios/m01-stepNAME.script` (the script string must stay under 128 KB)."""
+`python3 -I tools/gen_step.py N SEED NAME > scenarios/m01-stepNAME.script` (the script string must stay under 128 KB).
+`--v1` leaves out the attack guard below (added after m01-step1 and m01-step2 were recorded: they need it to come out
+the same; m01-step1 has one attack with no target mode, at 1497t, that happens to replay the same)."""
 import random
 import sys
 
+V1 = "--v1" in sys.argv
+sys.argv = [a for a in sys.argv if a != "--v1"]
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 350
 SEED = int(sys.argv[2], 0) if len(sys.argv) > 2 else 0x7001
 NAME = sys.argv[3] if len(sys.argv) > 3 else "1"
@@ -95,6 +99,12 @@ for i in range(N):
         (0x49a1e0, rng.choice([0, 0, 1, 2]), 1),
         (0x508f7c, rng.choice([0, 32, 64, 96, 128, 1, 7, 200, 1024]) + (slot & 31) * rng.choice([0, 1]), 4),
     ]
+    if st in (1, 0x18) and not V1:
+        # States 1 and 0x18 (the attack) need a target mode of 1, 3 or 5, as the game's start_attack sets it:
+        # with another mode the reach test 0x446cb5 reads a stack word the original never set (the goal), so a
+        # port diverges from it. Always poked, as the game may have changed it since. The draws stay the same.
+        p = [(a, 5 if a == b + 0xb7 and v == 0 else v, s) for a, v, s in p]
+        last.pop(b + 0xb7, None)
     for a, v, s in p:
         if last.get(a) == v:
             continue

@@ -28,7 +28,7 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 * The guest's exit ends a frame, so a scenario that quits (`menu-quit`, `m01-quit`) compares what the shutdown left.
 * `inventory/functions.csv` (`python3 -I tools/plan_batches.py status`): game region 1292 verified, 6 ported (the Korean and Japanese glyphs), 565 retired, 1 n/a; crt region 162 verified,
   109 retired. No row is `todo`.
-* 49 scenarios. `rl-tool validate all`: all replays identical, **0 difftest failures expected** (times below). `rl-tool audio-hash all` identical.
+* 57 scenarios. `rl-tool validate all`: all replays identical, **0 difftest failures expected** (times below). `rl-tool audio-hash all` identical.
 
 ## How to work (the owner's standing rules)
 
@@ -80,7 +80,9 @@ The owner's window check of the default build (P5-08) passed (2026-12-18, a full
   unit-tested (2026-12-18, `batches/P5-10.md`).
 * Giants' code no replay reaches (P6-01 cut it from about 55% to 24% of `0x44bc74` and from 34% to 23% of `0x45442c`):
   what is left needs real map situations (`batches/P6-01.md`), and `0x407dd3`'s marker tiles (no replay hashes pixels).
-  P6-01 also left one unexplained divergence, `gen_step.py 140 0x7004 4` in `emu-final`: `tick::run` (`batches/P6-01.md`).
+  P6-01's fuzz divergence (`gen_step.py 140 0x7004 4`) is explained: an attack (state 1/0x18) poked with no target mode
+  makes the reach test `0x446cb5` read a goal word the original never set (stack garbage); the generator now gives
+  those a mode, and the guarded `m01-step4` is recorded (`batches/P6-01.md`).
 * Speed: `docs/VALIDATION_SPEED.md`, "Next".
 * Windows, unchecked (owner will check it personally; no reminders): that the 512 MB guest heap (`alloc_zeroed`, `core::HostRam`; since P5-04 also the stack and the 19 MB F03 tail) is not committed and zeroed up front.
 * `fpatan` uses the own `atan2` since P5-07 (C21).
