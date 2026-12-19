@@ -30,8 +30,8 @@ const LARGEST_BEFORE_ROVER: u32 = 0x0049_90c4;
 /// The miniheap of the last `free`.
 const FREE_ROVER: u32 = 0x0052_223c;
 /// Heap lock and unlock.
-const LOCK: u32 = 0x0049_90e8;
-const UNLOCK: u32 = 0x0049_90f0;
+pub(crate) const LOCK: u32 = 0x0049_90e8;
+pub(crate) const UNLOCK: u32 = 0x0049_90f0;
 /// Cleared by every `malloc` and `free` (the heap is no longer "clean"), and by `_expand`.
 const HEAP_CLEAN: u32 = 0x0052_225c;
 const EXPAND_CLEAN: u32 = 0x0052_225d;

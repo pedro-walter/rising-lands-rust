@@ -17,11 +17,11 @@ pub(super) const THREAD_RECORD: u32 = 0x0052_2244;
 const LOCK: u32 = 0x0049_90d0;
 const UNLOCK: u32 = 0x0049_90d4;
 /// Lock and unlock of the handle table.
-const TABLE_LOCK: u32 = 0x0049_9100;
-const TABLE_UNLOCK: u32 = 0x0049_9104;
+pub(crate) const TABLE_LOCK: u32 = 0x0049_9100;
+pub(crate) const TABLE_UNLOCK: u32 = 0x0049_9104;
 /// The handle table pointer and its length.
 const HANDLES: u32 = 0x0052_2254;
-const NHANDLES: u32 = 0x0052_2250;
+pub(crate) const NHANDLES: u32 = 0x0052_2250;
 /// Entries the table starts with (20): below that many, `open` does not look for a free one.
 const MIN_HANDLES: u32 = 0x0049_9374;
 /// Pointer to the file flag table.
@@ -31,7 +31,7 @@ const UMASK: u32 = 0x0049_9370;
 /// Counter of console opens.
 const CONSOLE_COUNT: u32 = 0x0049_936c;
 /// Allocates a file number for an OS handle (`0x48e7cd` here).
-const ALLOC_FD_FN: u32 = 0x0049_90d8;
+pub(crate) const ALLOC_FD_FN: u32 = 0x0049_90d8;
 /// Console hooks: open (called for the name `con`), and the close test, close and release; all
 /// null in this build (no code stores them).
 const CONSOLE_OPEN: u32 = 0x0049_9330;
@@ -41,7 +41,7 @@ const CONSOLE_RELEASE: u32 = 0x0049_9334;
 /// `"con"`.
 const CON_NAME: u32 = 0x0049_55b8;
 /// `errno` for OS errors 0..=0x13, signed bytes (larger codes use the last entry).
-const ERRNO_OF_OS: u32 = 0x0049_90a8;
+pub(crate) const ERRNO_OF_OS: u32 = 0x0049_90a8;
 /// The text-or-binary default of `fopen`/`open` (0x200: binary).
 const DEFAULT_MODE: u32 = 0x0049_931d;
 

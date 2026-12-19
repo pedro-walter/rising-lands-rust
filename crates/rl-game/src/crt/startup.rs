@@ -637,8 +637,8 @@ mod tests {
     fn standard_streams_without_memory_end_the_program() {
         let mut b = FlatBackend::default();
         let mut ctx = b.resumable_ctx();
-        ctx.wr32(0x4990e8, 0x48e7cc);
-        ctx.wr32(0x4990f0, 0x48e7cc);
+        ctx.wr32(crate::crt::heap::LOCK, 0x48e7cc);
+        ctx.wr32(crate::crt::heap::UNLOCK, 0x48e7cc);
         ctx.wr32(HANDLES, TEXT + 0x100);
         ctx.wr32(STD_STREAMS + STREAM_FLAGS, 1);
         ctx.wr_bytes(NO_MEMORY, b"no memory\0");

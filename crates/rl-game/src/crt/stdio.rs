@@ -1204,6 +1204,8 @@ pub fn refill(ctx: &mut Ctx, f: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::crt::heap::{LOCK as HEAP_LOCK, UNLOCK as HEAP_UNLOCK};
+    use crate::crt::io::{ALLOC_FD_FN, ERRNO_OF_OS, NHANDLES, TABLE_LOCK, TABLE_UNLOCK};
     use crate::port::testing::FlatBackend;
     use rl_mem::Flat;
 
@@ -1263,16 +1265,16 @@ mod tests {
     /// The runtime state the stream routines need: lock routines (the bare `ret`), the error
     /// record, a handle table and a file flag table.
     fn runtime(ctx: &mut Ctx) {
-        for p in [LOCK, UNLOCK, LIST_LOCK, LIST_UNLOCK, 0x0049_9100, 0x0049_9104] {
+        for p in [LOCK, UNLOCK, LIST_LOCK, LIST_UNLOCK, TABLE_LOCK, TABLE_UNLOCK] {
             ctx.wr32(p, 0x0048_e7cc);
         }
         ctx.wr32(ERR_RECORD, 0x0048_e7c7);
-        ctx.wr32(0x0049_90d8, 0x0048_e7cd);
-        ctx.wr8(0x0049_90a8 + 2, 1);
-        ctx.wr8(0x0049_90a8 + 0x13, 0xff);
+        ctx.wr32(ALLOC_FD_FN, 0x0048_e7cd);
+        ctx.wr8(ERRNO_OF_OS + 2, 1);
+        ctx.wr8(ERRNO_OF_OS + 0x13, 0xff);
         ctx.wr32(0x0052_2244, 0x56_0000);
         ctx.wr32(HANDLES, 0x55_0000);
-        ctx.wr32(0x0052_2250, 20);
+        ctx.wr32(NHANDLES, 20);
         ctx.wr32(FD_FLAGS, 0x55_1000);
         ctx.wr32(MIN_HANDLES, 20);
     }
@@ -1740,8 +1742,8 @@ mod tests {
         let mut b2 = FlatBackend::default();
         let mut ctx2 = b2.ctx();
         runtime(&mut ctx2);
-        ctx2.wr32(0x4990e8, 0x48e7cc);
-        ctx2.wr32(0x4990f0, 0x48e7cc);
+        ctx2.wr32(HEAP_LOCK, 0x48e7cc);
+        ctx2.wr32(HEAP_UNLOCK, 0x48e7cc);
         let mut r = STATIC_STREAMS;
         while r < STATIC_STREAMS_END {
             ctx2.wr8(r + FLAGS, 3);
