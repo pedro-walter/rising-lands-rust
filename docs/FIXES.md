@@ -41,6 +41,7 @@ Two kinds of change:
 | F21 | dev | Diagnostics: `RL_LOG_SLOW`, `RL_NETLOG`, `RL_NATIVE_LOG` (calls per port). The emulator's own (`RL_LOG_CALLS`, `RL_TRACE`, `RL_WATCH`, `RL_DUMP`, `RL_STACKDUMP`) went with it (P5-09) | various | keep what still makes sense in the hybrid. In Rust code, use `tracing` targets instead |
 | F22 | host | Small host overlay (5x7 font) for network prompts and toasts | `overlay.rs` | reuse; later draw with the game font (`FONTE.FNT`) |
 | F23 | text | **Mission 11 briefing** summary says "cruzar os pântanos", but no objective checks the swamps (1 discovery and 50 food only). The bullet is removed | `Vfs::TEXT_FIXES` (`monde11.txt`) | text-fix table in `rl-host` VFS (the install is never modified) |
+| F24 | text | **Mission 12 briefing** summary says "penetrar no bloco inimigo", which no objective checks. The bullet is removed | `Vfs::TEXT_FIXES` (`monde12.txt`) | same table as F23 |
 
 Emulator-only workarounds that disappear with native code (no need to port): yielding at the message pump
 instead of CPU timeouts, `GetAsyncKeyState` yield (the Enter hang), heap quarantine, stub
