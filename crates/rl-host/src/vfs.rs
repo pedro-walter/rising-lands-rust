@@ -136,6 +136,12 @@ impl Vfs {
             b"- Cruzar os p\xe2ntanos.\r\n",
             b"",
         ),
+        // Research 103 ends "...o SCORCHER está pronto para blaze!" (English "blaze" left in the text).
+        (
+            "events.ini",
+            b"pronto para blaze!",
+            b"pronto pra queimar!",
+        ),
         // A technology theft that rolls well but finds nothing to steal showed no message (see
         // `patch_silent_tech_theft` in machine.rs); message 503 is that case.
         (
@@ -375,6 +381,14 @@ mod tests {
         std::io::Read::read_to_end(d.vfs.file(h).unwrap(), &mut s).unwrap();
         assert_eq!(s, b"Resumo:\r\n- Produzir 50 sacos de comida.\r\n- Desenvolver uma tecnologia.\r\n");
         assert_eq!(fs::read(d.root.join("install/MONDE11.TXT")).unwrap(), m11);
+        // Research 103 in EVENTS.INI: the English word is replaced, the rest of the line is kept.
+        let events = b"103 = O fogo tornou-se nossa melhor arma: *O SCORCHER est\xe1 pronto para blaze!\r\n";
+        fs::write(d.root.join("install/EVENTS.INI"), events).unwrap();
+        let h = d.vfs.open("events.ini", false, false).unwrap();
+        let mut s = Vec::new();
+        std::io::Read::read_to_end(d.vfs.file(h).unwrap(), &mut s).unwrap();
+        assert!(s.windows(b"pronto pra queimar!".len()).any(|w| w == b"pronto pra queimar!"), "{s:?}");
+        assert_eq!(fs::read(d.root.join("install/EVENTS.INI")).unwrap(), events);
         // A file with no matching text is read straight from the install.
         fs::write(d.root.join("install/monde02.txt"), b"nothing to fix").unwrap();
         assert_eq!(d.vfs.patched(d.root.join("install/monde02.txt")), d.root.join("install/monde02.txt"));
