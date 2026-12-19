@@ -130,6 +130,12 @@ impl Vfs {
             b"- Proteja uma caverna.\r\n- Estoque 50 sacos de comida e\r\n50 sacos de pedras na caverna.",
             b"- Construa um armaz\xe9m.\r\n- Estoque 50 sacos de comida e\r\n50 sacos de pedras no armaz\xe9m.",
         ),
+        // Mission 11 asks for 50 food and a technology; no objective checks the swamps, so the bullet goes.
+        (
+            "monde11.txt",
+            b"- Cruzar os p\xe2ntanos.\r\n",
+            b"",
+        ),
         // A technology theft that rolls well but finds nothing to steal showed no message (see
         // `patch_silent_tech_theft` in machine.rs); message 503 is that case.
         (
@@ -361,6 +367,14 @@ mod tests {
         assert!(s.contains("Construa um armaz"), "{s}");
         assert!(!s.contains("caverna"));
         assert_eq!(fs::read(d.root.join("install/MONDE01.TXT")).unwrap(), original);
+        // Mission 11: the swamp bullet is removed, the other two bullets stay.
+        let m11 = b"Resumo:\r\n- Cruzar os p\xe2ntanos.\r\n- Produzir 50 sacos de comida.\r\n- Desenvolver uma tecnologia.\r\n";
+        fs::write(d.root.join("install/MONDE11.TXT"), m11).unwrap();
+        let h = d.vfs.open("monde11.txt", false, false).unwrap();
+        let mut s = Vec::new();
+        std::io::Read::read_to_end(d.vfs.file(h).unwrap(), &mut s).unwrap();
+        assert_eq!(s, b"Resumo:\r\n- Produzir 50 sacos de comida.\r\n- Desenvolver uma tecnologia.\r\n");
+        assert_eq!(fs::read(d.root.join("install/MONDE11.TXT")).unwrap(), m11);
         // A file with no matching text is read straight from the install.
         fs::write(d.root.join("install/monde02.txt"), b"nothing to fix").unwrap();
         assert_eq!(d.vfs.patched(d.root.join("install/monde02.txt")), d.root.join("install/monde02.txt"));
