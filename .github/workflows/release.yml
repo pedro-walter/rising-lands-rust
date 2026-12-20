@@ -61,12 +61,14 @@ jobs:
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Rising Lands $GITHUB_REF_NAME" --notes-file - <<'NOTES'
+        run: |
+          cat > notes.md <<'NOTES'
           One-click installers. They contain no game data: the installer downloads the Portuguese (Brazil) disc image
           from MyAbandonware, sets it up in your user folder and adds start-menu shortcuts.
 
-          * **Windows:** download the `.exe` and run it. (SmartScreen may warn about an unknown publisher; the program is unsigned.)
-          * **Linux:** `tar xzf rising-lands-installer-linux-x86_64.tar.gz && ./rising-lands-installer`
+          * Windows: download the .exe and run it. SmartScreen may warn about an unknown publisher, because the program is unsigned.
+          * Linux: `tar xzf rising-lands-installer-linux-x86_64.tar.gz && ./rising-lands-installer`
 
           See docs/INSTALLER.md.
           NOTES
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Rising Lands $GITHUB_REF_NAME" --notes-file notes.md
