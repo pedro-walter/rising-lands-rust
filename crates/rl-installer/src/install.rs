@@ -96,7 +96,9 @@ pub fn unzip_disc(
             }
             out.write_all(&buf[..n])?;
             done += n as u64;
-            progress(done, total);
+            if done % (16 << 20) < n as u64 || done == total {
+                progress(done, total); // about every 16 MB
+            }
         }
     }
     Ok((dir.join("disc.BIN"), dir.join("disc.CUE")))
