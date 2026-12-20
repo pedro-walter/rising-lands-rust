@@ -142,6 +142,12 @@ impl Vfs {
             b"- Penetrar no bloco inimigo.\r\n",
             b"",
         ),
+        // Mission 14 asks for 50 stone too; no objective checks it (food >= 100 only), so the stone goes.
+        (
+            "monde14.txt",
+            b"- Produzir 50 blocos de pedras e\r\n100 sacos de comida.",
+            b"- Produzir 100 sacos de comida.",
+        ),
         // Research 103 ends "...o SCORCHER está pronto para blaze!" (English "blaze" left in the text).
         (
             "events.ini",
@@ -398,6 +404,15 @@ mod tests {
             b"Resumo:\r\n- Construir um santu\xe1rio no Nordeste.\r\n- Destruir todos os cl\xe3s inimigos.\r\n"
         );
         assert_eq!(fs::read(d.root.join("install/MONDE12.TXT")).unwrap(), m12);
+        // Mission 14: the stone bullet (two lines in the file) is removed, the food bullet stays.
+        let m14 =
+            b"Resumo:\r\n- Resistir \xe0s criaturas.\r\n- Produzir 50 blocos de pedras e\r\n100 sacos de comida.\r\n";
+        fs::write(d.root.join("install/MONDE14.TXT"), m14).unwrap();
+        let h = d.vfs.open("monde14.txt", false, false).unwrap();
+        let mut s = Vec::new();
+        std::io::Read::read_to_end(d.vfs.file(h).unwrap(), &mut s).unwrap();
+        assert_eq!(s, b"Resumo:\r\n- Resistir \xe0s criaturas.\r\n- Produzir 100 sacos de comida.\r\n");
+        assert_eq!(fs::read(d.root.join("install/MONDE14.TXT")).unwrap(), m14);
         // Research 103 in EVENTS.INI: the English word is replaced, the rest of the line is kept.
         let events = b"103 = O fogo tornou-se nossa melhor arma: *O SCORCHER est\xe1 pronto para blaze!\r\n";
         fs::write(d.root.join("install/EVENTS.INI"), events).unwrap();
