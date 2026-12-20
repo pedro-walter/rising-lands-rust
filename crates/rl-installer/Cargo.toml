@@ -1,0 +1,24 @@
+[package]
+name = "rl-installer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "One-click installer: downloads the disc image, sets the game up in the user's folder, adds start-menu shortcuts"
+
+[[bin]]
+name = "rising-lands-installer"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "webp"] }
+sha1 = { version = "0.11.0", default-features = false }
+ureq = { version = "3.6.0", features = ["cookies"] }
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
+
+[target."cfg(windows)".dependencies]
+mslnk = "0.1.8"

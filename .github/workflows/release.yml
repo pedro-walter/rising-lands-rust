@@ -1,0 +1,72 @@
+name: release
+
+# Builds the one-file installers (the game is built into them) and attaches them to a GitHub release.
+# Push a tag like `v0.1.0`, or run it by hand to get the files as workflow artifacts only.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: installer (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # An older Ubuntu keeps the glibc requirement low.
+          - { os: ubuntu-22.04, name: linux-x86_64, exe: rising-lands, setup: rising-lands-installer }
+          - { os: windows-latest, name: windows-x86_64, exe: rising-lands.exe, setup: rising-lands-installer.exe }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - name: ALSA (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - run: cargo build --locked --release -p rising-lands
+      - name: installer with the game built in
+        run: RL_GAME_BIN="$PWD/target/release/${{ matrix.exe }}" cargo build --locked --release -p rl-installer
+      - name: package
+        run: |
+          mkdir dist
+          if [ "$RUNNER_OS" = Linux ]; then
+            tar -C target/release -czf dist/rising-lands-installer-${{ matrix.name }}.tar.gz ${{ matrix.setup }}
+          else
+            cp target/release/${{ matrix.setup }} dist/rising-lands-installer-${{ matrix.name }}.exe
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.name }}
+          path: dist/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Rising Lands $GITHUB_REF_NAME" --notes-file - <<'NOTES'
+          One-click installers. They contain no game data: the installer downloads the Portuguese (Brazil) disc image
+          from MyAbandonware, sets it up in your user folder and adds start-menu shortcuts.
+
+          * **Windows:** download the `.exe` and run it. (SmartScreen may warn about an unknown publisher; the program is unsigned.)
+          * **Linux:** `tar xzf rising-lands-installer-linux-x86_64.tar.gz && ./rising-lands-installer`
+
+          See docs/INSTALLER.md.
+          NOTES
