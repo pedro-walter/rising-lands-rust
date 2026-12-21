@@ -27,8 +27,15 @@ mission 1 briefing shows, and the game loads that map; checked for missions 3, 5
 | `snap`, `diff`, `diff up` | memory snapshot and what changed since (`up`: u16 words that grew, re-arms itself) |
 
 Env vars: `RL_LOG_SLOW` (host calls > 5 ms, late frames), `RL_LOG_INI=<section substring>` (INI reads with the
-caller), `RL_WATCH=addr:len` + `RL_WATCH_MOD=stride:offset` (logs guest writes with a short call stack).
+caller); `RL_WATCH=addr:len` + `RL_WATCH_MOD=stride:offset` logged guest writes with a short call stack (emulator only, see below).
 Script commands: `dbg`, `find a,b`, `mem addr:len`, `bld`.
+
+Caveats found on 2026-12-21:
+* Loading a save with `call 46b88d <slot>` in a running mission is **not** the same as a load from the menu: the
+  "Missão 15 (9)" save came back without green's sanctuary and most of its units. To look at a save headless, click
+  through the menu (`400,296` main menu, `400,320` "Carregar jogo", then the slot's line, 25 px apart from `y=296`).
+* `RL_WATCH` / `RL_WATCH_MOD` went with the emulator: the flat machine ignores them. `RL_NATIVE_LOG=1` counts only the
+  calls made by address, so a port that other ports call directly in Rust can show 0 calls while it runs.
 
 ## Memory map found so far (guest addresses)
 

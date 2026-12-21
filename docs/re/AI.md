@@ -181,6 +181,17 @@ enemy unit of type 0-4, 8, 0xb, 0xc, 0xf, 0x10 or 0x14-0x19, or an enemy tower (
 order a defence (`0x487089`) the AI goes through three lists of unit types (0x19 3; 2 8 1 0; 0xf 0xb 0xc), picks at random one
 that it may train in each, until the strength asked for is reached, and starts a training task (command 3) for it.
 
+**Free colonists** (command 0xa, "get a colonist"). The script's step `V_TricheColon` (`0x482579`,
+`ai::squad_steps::grant_workers`; *triche* = cheat) creates a colonist (type 9) inside the clan's sanctuary at no
+cost: it checks only for a free unit slot and room in the building, never food. Command 0xa: if a sanctuary already
+holds a colonist, it sends that one out (`V_BatimentSortColon`). Otherwise, with a farm (type 4), a kind-7 squad
+passing `I_AiJeUniteDansGroupe(squad, 5)` and the production flag on (`B_TesteProductionColons`, clan state +1), it
+waits for normal production. Otherwise, if it has a sanctuary, it cheats a colonist in and sends it out. The meaning of
+the `5` is *unverified*. Observed (2026-12-21, the owner's save "Missão 15 (9)", loaded through the menu, run
+headless): green's sanctuary trained nothing and its food stayed at 2, yet `V_TricheColon` made 1,136 colonists in
+18,000 ticks, one every 8 to 17 ticks. The owner's units at the sanctuary door killed each one as it came out, so the
+stream never stopped. This is the original's behaviour and is kept: no fix (owner, 2026-12-21).
+
 ## Alliances and victory
 
 * `allied(a, b)` (`FUN_0046d838`) reads a bit in **a's own** mask (`record + 6`), so it is one-sided. Every clan has its
