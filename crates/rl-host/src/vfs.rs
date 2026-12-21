@@ -148,6 +148,12 @@ impl Vfs {
             b"- Produzir 50 blocos de pedras e\r\n100 sacos de comida.",
             b"- Produzir 100 sacos de comida.",
         ),
+        // Mission 15 is won by one discovery and the elimination; nothing checks the clan's size.
+        (
+            "monde15.txt",
+            b"- Expandir seu Cl\xe3.",
+            b"- Desenvolver uma tecnologia.",
+        ),
         // Research 103 ends "...o SCORCHER está pronto para blaze!" (English "blaze" left in the text).
         (
             "events.ini",

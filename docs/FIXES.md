@@ -43,6 +43,7 @@ Two kinds of change:
 | F23 | text | **Mission 11 briefing** summary says "cruzar os pântanos", but no objective checks the swamps (1 discovery and 50 food only). The bullet is removed | `Vfs::TEXT_FIXES` (`monde11.txt`) | text-fix table in `rl-host` VFS (the install is never modified) |
 | F24 | text | **Mission 12 briefing** summary says "penetrar no bloco inimigo", which no objective checks. The bullet is removed | `Vfs::TEXT_FIXES` (`monde12.txt`) | same table as F23 |
 | F25 | text | **Mission 14 briefing** summary says "50 blocos de pedras", which no objective checks (food >= 100 only). The stone is removed from the bullet | `Vfs::TEXT_FIXES` (`monde14.txt`) | same table as F23 |
+| F26 | text | **Mission 15 briefing** summary says "expandir seu Clã", but no objective checks the clan's size (1 discovery and elimination only). The bullet now says "desenvolver uma tecnologia" | `Vfs::TEXT_FIXES` (`monde15.txt`) | same table as F23 |
 
 Emulator-only workarounds that disappear with native code (no need to port): yielding at the message pump
 instead of CPU timeouts, `GetAsyncKeyState` yield (the Enter hang), heap quarantine, stub
