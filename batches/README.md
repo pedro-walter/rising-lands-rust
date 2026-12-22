@@ -85,6 +85,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | MP-05 | Multiplayer: no movie on an alliance with no name (C16); AI seed in real games | MP-04 | sonnet |
 | P6-01 | Replay coverage of the giants' unreached code (done) | P5-10 | sonnet |
 | P6-02 | Rule fixes of the computer clans (C22 to C25), `RL_RULES` (done) | P5-10, UT-06 | opus |
+| P6-03 | The remaining suspected bugs of the original, `fixed` profile | P6-02, UT-12 | opus |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |
 | UT-03 | Units: unit step and work step (the giants) | UT-01 | opus |
