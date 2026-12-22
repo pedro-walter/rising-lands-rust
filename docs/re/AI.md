@@ -109,6 +109,9 @@ Configured by `MONSTRE.INI` (`.\monstre.ini`) and by per-map data.
   tile. A record with interval 0 is an **ambush point** (see below). The starting level is random per game
   (`rand & 15` in `FUN_0047a601`), the first wave comes one interval after the map starts, and the squad waits in a
   queue of up to 16. Maps 8, 13 and 23 have no table: no waves.
+* **Limit**: no wave comes while the count at `0x50b178` is 50 or more. It goes up with each monster (types 0x14 to 0x18 of the
+  map at the start, every unit of a wave later) and down only when an order ends with its squad dead, by the squad's size
+  when the order was made, so dead ones stay in it. Fix C40 (`fixed` profile) compares the living instead.
 * **Groups** (`MONSTRE.INI` `GROUPE00..15`): value -> unit via `0x498400` = `0:soldier, 1:firekeeper, 2:thief,
   3:mastaar, 4:lizard, 5:boar, 6:footman, 7:turtle`. `GROUPE08 = soldier+firekeeper`, `GROUPE09 = soldier+thief`,
   `10 = 2 lizards`, `11 = lizard+footman`, `12 = lizard+boar+footman`, `13 = mastaar+lizard+boar+footman`, `14 = all`.
