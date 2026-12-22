@@ -4,6 +4,7 @@ mod digest;
 mod disc;
 mod mp;
 mod observe;
+mod reach;
 mod replay;
 mod slice;
 mod validate;
@@ -34,6 +35,10 @@ usage:
                                          run stops at its first divergent frame; --ports: quick
                                          check while porting: difftest of those ports, one replay
                                          of each scenario, stop at the first failure
+  rl-tool validate --reach SPEC,... [--map FILE]
+                                         short check while iterating (docs/REACH.md): one replay of
+                                         the scenarios that reach SPEC (0xADDR, function, source
+                                         file or `changed`) or a changed function; not the gate
   rl-tool mp-pair [--dumps STEP,...] [--timeout S] [--work DIR] NAME...
                                          two copies on loopback (sockets on 127.0.0.1, no UPnP):
                                          scenarios/mp-pair/NAME.host.script hosts, NAME.join.script
@@ -78,6 +83,7 @@ fn run(a: &[String]) -> ExitCode {
         Some("difftest") => {
             return verdict(parse_difftest(&a[1..]).and_then(|d| difftest::cmd_difftest(&d)));
         }
+        Some("validate") if a.iter().any(|x| x == "--reach") => return verdict(reach::cmd(&a[1..])),
         Some("validate") => {
             return verdict(parse_validate(&a[1..]).and_then(|v| validate::cmd_validate(&v)));
         }
