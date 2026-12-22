@@ -44,7 +44,7 @@ pub enum Fix {
     /// A store that is given up leaves its stone next to its food
     /// ([`crate::buildings::status::take_marker_share`]).
     C33,
-    /// The player hears it when a building of his is left
+    /// The player hears it when a building of his is left, also while the building makes a sound
     /// ([`crate::buildings::events::remove_building`]).
     C34,
     /// Every unit of a map file starts on no list ([`crate::savefile::read_units_resetting`]).

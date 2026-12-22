@@ -138,7 +138,7 @@ fn the_rest_of_the_image_is_what_is_known_to_be_unused() {
     let mem = Flat::new();
     let rest = Memory::new(&mem, &[]).rest(&IMAGE);
     let total: u32 = rest.iter().map(|r| r.1 - r.0).sum();
-    assert_eq!((rest.len(), total), (37, 9612), "{rest:x?}");
+    assert_eq!((rest.len(), total), (37, 9596), "{rest:x?}");
 }
 
 #[test]
