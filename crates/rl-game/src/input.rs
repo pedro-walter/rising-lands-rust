@@ -255,7 +255,9 @@ fn digit(ctx: &mut Resumable, clan: u8) {
         let digit = DIGIT_KEY.get(ctx);
         order(ctx, clan, 0xc, digit as u16, 0, 0, 0);
         // P6-42: the second press of a double press moves the view too.
-        let tick = TICK_COUNTER.get(ctx);
+        // Read as the host does: the original reads no counter here, and the difftest counts reads.
+        let tick = ctx.host_bytes(TICK_COUNTER.addr, 4);
+        let tick = u32::from_le_bytes([tick[0], tick[1], tick[2], tick[3]]);
         let double = ctx.group_key(if shift { GroupKey::Modified } else { GroupKey::Plain { digit, tick } });
         if shift || double {
             let digit = DIGIT_KEY.get(ctx);
