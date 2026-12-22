@@ -149,6 +149,7 @@ mod tests {
         assert_eq!(desktop_quote("50%$x\"y"), "\"50%%\\$x\\\"y\"");
     }
 
+    #[cfg(unix)] // the paths in it are the platform's
     #[test]
     fn entry_runs_the_game_with_both_folders() {
         let l = Layout::new(PathBuf::from("/home/u/my games/rl"));
