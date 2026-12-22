@@ -5,13 +5,13 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-2253 tests.
+2380 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
-| Sonnet 5.6 | 750 |
+| Sonnet 5.6 | 877 |
 | Opus 5.6 | 610 |
 | Opus 5.5 | 420 |
 | Haiku 5.5 | 238 |
@@ -116,9 +116,11 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | UT-07 | 71 |
 | UT-08 | 107 |
 | UT-09 | 169 |
+| UT-10 | 86 |
 | UT-11 | 118 |
 | UT-12 | 81 |
 | UT-14 | 110 |
+| UT-15 | 41 |
 | UT-16 | 42 |
 | UT-17 | 28 |
 | UT-18 | 97 |
@@ -217,7 +219,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (1810)
+### rl_game (1937)
 
 | test | batch | model |
 |---|---|---|
@@ -606,6 +608,9 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::buildings::draw::scaffold_of_a_kind_without_build_time` | P3-025 | Haiku 5.5 |
 | `rl_game::buildings::draw::tile_work_needs_the_kind_5_image_and_a_charged_building` | P3-026 | Opus 5.5 |
 | `rl_game::buildings::draw::charged_work_restores_the_view` | P3-026 | Opus 5.5 |
+| `rl_game::buildings::draw_tests::the_linked_unit_is_drawn_at_the_buildings_sprite_tile_and_offset` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::draw_tests::an_unseen_or_missing_linked_unit_is_not_drawn` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::draw_tests::each_type_frames_its_corner_marks_with_its_own_sprite` | UT-10 | Sonnet 5.6 |
 | `rl_game::buildings::events_tests::each_change_has_its_own_sound_in_the_first_bank` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::events_tests::a_new_change_releases_the_channel_of_the_old_one` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::events_tests::occupied_counts_like_the_group_tests` | UT-09 | Sonnet 5.6 |
@@ -702,11 +707,61 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::buildings::lifecycle_tests::collapse_marks_the_building_and_refunds_half_the_costs` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::lifecycle_tests::collapse_of_walls_does_not_shake_and_type_14_gets_its_countdown` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::lifecycle_tests::collapse_of_another_clans_building_does_nothing` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::damage_past_the_progress_brings_the_building_down` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::the_damage_word_wraps` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::the_player_hears_the_first_hit_and_the_collapse` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::another_clans_collapse_is_heard_only_if_watched` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::a_storage_that_ended_launches_an_effect_and_is_cleared` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::the_frame_effects_of_the_turrets_follow_their_tables` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::the_pass_counts_the_buildings_and_clears_its_flags` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::the_pass_wrecks_the_buildings_that_are_coming_down` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::the_pass_keeps_the_watches_of_the_other_clans_up_to_date` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::the_pass_clears_the_fog_edges_of_a_building_partly_seen` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::a_unit_appears_at_the_first_building_of_the_clan` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::nothing_appears_for_a_clan_without_buildings` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::a_rise_step_waits_for_the_level_then_counts_down` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::the_rise_counts_further_down_for_the_big_units` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::the_last_rise_step_takes_the_unit_in_once_the_level_is_gone` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::a_rise_without_a_unit_does_nothing` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::a_type_8_sends_every_unit_out` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::other_types_send_the_first_leader_to_a_tile_beside_them` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::without_a_leader_nothing_leaves` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::refreshing_watches_as_far_as_the_type_sees` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::walls_gates_and_type_0x11_are_refreshed_without_watching` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::a_type_beyond_the_table_watches_as_far_as_edi_says` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::a_refreshed_storage_gets_its_fill_level` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::a_fallen_storage_leaves_half_a_store_as_markers` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::c33_goods_that_the_tile_does_not_take_go_beside_it` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::a_type_4_counts_up_to_five_deliveries_while_it_has_room` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::a_full_type_4_is_removed_and_leaves_a_marker_below_it` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::without_storages_a_delivery_becomes_markers_beside_the_building` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::orders_tests::training_nine_takes_the_first_unit_that_is_not_nine_or_follows_one` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::orders_tests::training_nine_needs_units_a_free_clan_and_no_target` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::orders_tests::training_takes_the_unit_while_there_is_room_and_nothing_else_going_on` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::orders_tests::building_a_unit_starts_from_its_health` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::orders_tests::a_site_pays_every_period_until_it_has_the_amount` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::orders_tests::a_finished_site_is_queued_once` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::orders_tests::an_order_is_paid_and_starts_the_training` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::orders_tests::an_order_needs_a_training_building_and_all_three_costs` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::orders_tests::a_section_is_paid_in_food_and_stone_and_keeps_the_building_busy` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::orders_tests::progress_counts_in_lengths_of_what_is_made` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::orders_tests::refresh_all_fills_the_storages_and_rebuilds_the_lists` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::orders_tests::type_4_units_nearby_are_tended_every_period` | UT-10 | Sonnet 5.6 |
 | `rl_game::buildings::overlay::shared_and_empty_kinds` | P3-013 | Opus 5.5 |
 | `rl_game::buildings::overlay::thresholds_rise` | P3-013 | Opus 5.5 |
 | `rl_game::buildings::overlay::draws_the_stages_passed` | P3-013 | Opus 5.5 |
 | `rl_game::buildings::overlay::frame_wraps_in_its_set` | P3-013 | Opus 5.5 |
 | `rl_game::buildings::placement::marker_types_take_their_marker_and_the_occupant` | P3-023 | Haiku 5.5 |
+| `rl_game::buildings::placement_tests::a_footprint_leaves_room_when_every_blocked_tile_holds_the_unit` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::placement_tests::a_gate_needs_a_wall_tile_with_a_building_of_the_units_clan` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::placement_tests::every_tile_of_a_site_needs_buildable_free_ground` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::placement_tests::a_site_over_the_edge_of_the_map_is_refused` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::placement_tests::a_gate_site_needs_a_stretch_of_wall` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::placement_tests::each_type_is_stamped_with_its_terrain_images` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::placement_tests::lifting_a_building_gives_the_tiles_back_their_occupants` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::placement_tests::the_preview_outlines_the_footprint_around_the_tile_under_the_cursor` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::placement_tests::unfit_cells_get_their_own_outline` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::placement_tests::the_preview_needs_the_placing_mode_and_the_cursor_over_the_view` | UT-10 | Sonnet 5.6 |
 | `rl_game::buildings::reset::reset_all_puts_every_table_in_its_unused_state` | tests | Haiku 5.5 |
 | `rl_game::buildings::roster_tests::enabled_types_follow_the_table_and_the_selection` | P3-014 | Sonnet 5.5 |
 | `rl_game::buildings::roster_tests::group_checks_of_a_building` | P3-014 | Sonnet 5.5 |
@@ -757,6 +812,30 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::buildings::tile_sprites::rise_truncates_toward_zero` | P3-G01 | Opus 5.5 |
 | `rl_game::buildings::tile_sprites::floor_and_frames` | P3-G01 | Opus 5.5 |
 | `rl_game::buildings::tile_sprites::pictures_are_sorted_and_unique` | P3-G01 | Opus 5.5 |
+| `rl_game::buildings::tile_sprites_tests::below_100_percent_the_scaffold_rises_from_the_ground` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::from_100_percent_the_scaffold_stays_above_the_rising_line` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::a_rising_picture_is_darkened_until_it_holds_a_unit` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::a_finished_building_with_a_unit_is_animated_in_its_colours` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::a_finished_building_without_a_unit_is_darkened` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::a_damaged_building_gets_the_overlay_of_its_picture` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::a_collapsing_building_shakes_and_sinks` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::the_shake_clips_the_top_and_bottom_of_the_picture` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::the_storage_shows_fill_level_and_work` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::the_flag_waves_when_working_or_by_chance` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::flickering_pieces_hold_still_most_of_the_time` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::a_working_building_cycles_its_last_piece` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::a_working_building_in_state_4_shows_its_work_frames_first` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::a_kind_0x14_building_also_draws_its_scaffold` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::a_building_being_built_below_100_needs_no_unit` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::the_level_and_set_pick_the_frames_of_the_two_set_pictures` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::the_four_gauges_switch_frames_above_their_thresholds` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::a_hidden_building_is_not_drawn` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::tiles_without_a_picture_or_a_building_draw_nothing_and_keep_the_view` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::the_view_is_restored_after_a_picture` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::a_marker_tile_shows_the_rising_piece_of_its_building` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::a_marker_tile_without_a_building_draws_nothing` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::the_selected_building_of_the_shown_clan_gets_marks_and_a_bar` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::a_type_0x11_building_shows_its_bar_without_a_unit` | UT-10 | Sonnet 5.6 |
 | `rl_game::buildings::traffic_tests::a_unit_of_the_clan_is_taken_into_the_group_list` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::traffic_tests::an_occupied_building_admits_its_own_clan_only` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::traffic_tests::a_full_building_takes_nobody` | UT-09 | Sonnet 5.6 |
@@ -804,6 +883,15 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::buildings::training_tests::phase_2_clears_the_unit_tile_while_it_cannot_hand_over` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::training_tests::tag_0x10_trains_with_food_then_pays_stone_every_25_ticks` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::training_tests::other_tags_and_phases_do_nothing` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::wreck_tests::walls_lose_the_countdown_and_the_last_owner_is_remembered` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::wreck_tests::a_flagged_building_has_its_footprint_freed_and_crashes_for_its_owner` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::wreck_tests::an_unflagged_building_keeps_its_tiles` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::wreck_tests::an_occupied_building_is_removed_and_the_unit_that_came_out_halved` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::wreck_tests::the_countdown_drops_by_the_roll_or_runs_out` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::wreck_tests::a_wiped_building_leaves_rubble_over_its_footprint` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::wreck_tests::a_wiped_building_loses_its_record_and_its_slot` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::wreck_tests::a_wiped_building_leaves_another_slot_alone` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::wreck_tests::rubble_only_lands_on_clear_tiles` | UT-10 | Sonnet 5.6 |
 | `rl_game::call_targets::every_call_target_written_in_the_source_is_a_port` | P5-03 | Opus 5.5 |
 | `rl_game::call_targets::the_audit_reports_a_target_that_is_no_port_and_an_unlisted_pointer` | UT-16 | Haiku 5.5 |
 | `rl_game::call_targets::the_parser_sees_through_comments_strings_and_tests` | P5-03 | Opus 5.5 |
@@ -1456,6 +1544,34 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::sections::tests::the_ini_gives_the_values_of_each_section` | UT-12 | Opus 5.6 |
 | `rl_game::sections::tests::what_the_ini_does_not_give_stays` | UT-12 | Opus 5.6 |
 | `rl_game::sections::tests::the_mana_is_a_byte_read_and_a_word_written` | UT-12 | Opus 5.6 |
+| `rl_game::sound::play_tests::a_new_sound_is_stacked_then_played_on_a_fixed_channel` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::a_sound_that_plays_already_is_duplicated_on_the_second_stack` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::a_channel_without_room_for_a_pair_waits_or_ends_the_pass` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::a_pair_that_cannot_be_made_is_not_played` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::the_music_is_copied_to_its_own_channel` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::finished_sounds_give_their_channel_and_buffer_back` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::releasing_the_original_moves_a_duplicate_into_its_place` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::releasing_a_channel_by_index_does_nothing_for_stopped_or_free_ones` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::release_all_releases_every_channel_and_leaves_the_registers_on_the_stack` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::a_master_volume_change_resends_a_channel_whose_own_volume_did_not` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::volume_zero_with_another_sound_releases_and_starts_nothing` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::changing_a_volume` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::the_musics_volume_is_stored_but_never_releases_it` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::another_sound_takes_over_a_channel` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::set_entry_takes_the_alternate_volume_unless_the_sound_fixes_it` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::start_in_bank_picks_the_bank_by_id` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::a_sound_file_is_loaded_into_a_block` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::a_bank_is_opened_once_and_closed` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::a_sound_is_read_or_decoded_from_the_file` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::a_stereo_adpcm_sound_is_decoded_from_memory` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::scratch_reads_need_the_block_and_the_whole_count` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::the_crt_rand_advances_the_seed_of_the_thread` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::the_cd_is_opened_played_and_repeated` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::a_failing_cd_command_stops_there` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::the_sound_system_starts_once_and_shuts_down` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::the_music_handle_is_freed_with_its_flags` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::the_wrappers_stop_and_release_a_record` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::failed_directsound_calls_are_reported` | UT-15 | Sonnet 5.6 |
 | `rl_game::sound::tests::adpcm_mono_matches_the_reference` | P3-011 | Opus 5.5 |
 | `rl_game::sound::tests::adpcm_stereo_matches_the_reference` | P3-011 | Opus 5.5 |
 | `rl_game::sound::tests::pair_stacks` | P3-011 | Opus 5.5 |
@@ -1478,6 +1594,10 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::sprites::tests::a_sprite_can_be_drawn_into_another` | P3-005 | Haiku 5.5 |
 | `rl_game::sprites::tests::tint_tables_are_built_and_used` | P3-006 | Sonnet 5.5 |
 | `rl_game::sprites::tests::remap_d_follows_the_brightness` | P3-006 | Sonnet 5.5 |
+| `rl_game::sprites::tests::rows_above_the_clip_rectangle_are_skipped` | UT-15 | Sonnet 5.6 |
+| `rl_game::sprites::tests::rle_rows_remap_the_literals_into_a_record` | UT-15 | Sonnet 5.6 |
+| `rl_game::sprites::tests::outline_corners_in_the_wrong_order_are_swapped` | UT-15 | Sonnet 5.6 |
+| `rl_game::sprites::tests::a_divided_palette_saturates` | UT-15 | Sonnet 5.6 |
 | `rl_game::startup::tests::map_entries_are_allocated_and_freed` | P3-014 | Sonnet 5.5 |
 | `rl_game::startup::tests::blocks_are_freed_and_cleared` | P3-014 | Sonnet 5.5 |
 | `rl_game::startup::tests::a_table_frees_its_records_and_their_blocks` | P3-014 | Sonnet 5.5 |
@@ -1486,6 +1606,12 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::startup::tests::a_loaded_mission_is_freed_and_its_stub_jumps_to_it` | UT-16 | Haiku 5.5 |
 | `rl_game::startup::tests::restoring_the_map_resets_list_slots_of_the_clans_units_only` | UT-16 | Opus 5.5 |
 | `rl_game::startup::the_disc_is_found_by_its_label` | P3-023 | Haiku 5.5 |
+| `rl_game::text::dbcs_tests::glyph_drawers_write_the_set_bits` | UT-15 | Sonnet 5.6 |
+| `rl_game::text::dbcs_tests::the_width_of_double_byte_lines` | UT-15 | Sonnet 5.6 |
+| `rl_game::text::dbcs_tests::a_double_byte_line_is_drawn` | UT-15 | Sonnet 5.6 |
+| `rl_game::text::dbcs_tests::a_double_byte_line_is_centred_in_a_colour_of_its_font` | UT-15 | Sonnet 5.6 |
+| `rl_game::text::dbcs_tests::a_section_code_without_a_name_reads_nothing` | UT-15 | Sonnet 5.6 |
+| `rl_game::text::dbcs_tests::a_section_is_copied_line_by_line_without_its_comments` | UT-15 | Sonnet 5.6 |
 | `rl_game::text::line_width_adds_the_sprite_widths` | P3-023 | Haiku 5.5 |
 | `rl_game::text::double_byte_codes` | P3-023 | Haiku 5.5 |
 | `rl_game::text::glyph_tables` | P3-010 | Opus 5.5 |
@@ -2021,6 +2147,9 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::video::present_shakes_and_ages_the_amount` | tests | Haiku 5.5 |
 | `rl_game::video::present_retries_while_drawing_and_restores_when_lost` | tests | Haiku 5.5 |
 | `rl_game::video::present_gives_up_when_restore_fails` | tests | Haiku 5.5 |
+| `rl_game::video::a_failed_lock_leaves_the_back_surface_unlocked` | UT-15 | Sonnet 5.6 |
+| `rl_game::video::count_frame_writes_the_rate_once_a_second` | UT-15 | Sonnet 5.6 |
+| `rl_game::video::credits_step_copies_the_picture_to_the_back_surface` | UT-15 | Sonnet 5.6 |
 | `rl_game::window::tests::the_rectangle_is_kept_inside_the_view` | P3-006 | Sonnet 5.5 |
 | `rl_game::window::tests::the_view_is_pulled_back_from_the_map_edge` | P3-006 | Sonnet 5.5 |
 | `rl_game::window::tests::rectangle_accessors` | P3-006 | Sonnet 5.5 |
