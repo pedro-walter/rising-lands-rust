@@ -6,7 +6,8 @@ what exists and how to do that. Written in P5-01 (2026-12-11), updated in P5-09.
 
 ## What there is
 
-1. **Recordings in git**: `scenarios/*.rec` and `*.hashes` (49 scenarios; `m01-movie-mode` recorded from an `emu-final` checkout in P5-10): inputs and per-frame state and screen
+1. **Recordings in git**: `scenarios/*.rec` and `*.hashes` (57 scenarios, listed in `scenarios/BASELINES`; those of P5-10 and P6-01 were
+   recorded from an `emu-final` checkout): inputs and per-frame state and screen
    hashes of the original. `rl-tool replay all` compares the port to them. Valid as long as memory stays at
    the original's layout (until P6 moves a subsystem).
 2. **Fixtures** (local, never committed, derived from the exe): `local/fixtures`, one directory per function
@@ -20,7 +21,36 @@ what exists and how to do that. Written in P5-01 (2026-12-11), updated in P5-09.
    **Owner (2026-12-18): keep it indefinitely, unless it becomes fully obsolete; no reminders.**
 4. **Tags**: `emu-pre-p5` (P5-01: the whole emulator and its tools, always built), `emu-final` (P5-09: the last
    state with the emulator, behind `--features emu`).
-5. This page.
+5. **Frozen build** (P6-10): tag `p6-base`, and its release binaries in `local/oracle-archive/p6-base/` (below).
+6. This page.
+
+## The frozen build and the guard of the baselines (P6-10)
+
+Every later P6 slice is compared with tag `p6-base`. `local/oracle-archive/p6-base/` of the main checkout holds its
+`rising-lands` and `rl-tool` (Linux x86-64, read-only, never rebuilt over) and `MANIFEST` (commit, toolchain, sha256).
+It answers what the original no longer can, as "what the ports did at `p6-base`", not as "what the original does".
+
+```
+P6=<main checkout>/local/oracle-archive/p6-base           # RL_INSTALL and RL_DISC set, run from the repo root
+(cd $P6 && sha256sum -c <(sed '1,/^sha256:/d' MANIFEST))  # the binaries are the frozen ones
+$P6/rl-tool replay --work local/replay-p6 all             # rl-tool runs the rising-lands beside it
+$P6/rl-tool record --work local/replay-p6 NAME            # a new baseline from scenarios/NAME.script
+python3 -I tools/baselines.py --add --origin ports        # list it in scenarios/BASELINES
+```
+
+To compare two builds beyond the committed hashes, run the same scenario with both (`--work` apart) and compare what they
+leave there (`audio-hash`, `mp-compare`, screen dumps). The frozen `rl-tool` knows only what existed at `p6-base`: a script
+with a newer debug command needs a newer build. If the binaries are lost, `git worktree add <dir> p6-base` and
+`cargo build --release --locked --workspace` there give the same behaviour (not the same bytes).
+
+**Guard** (`tools/baselines.py`, step "baselines" of `ci-local.sh` and `ci.yml`). It fails when a file of
+`scenarios/BASELINES` is changed or gone, when a `.rec`/`.hashes` under `scenarios/` is not listed, and when a baseline
+differs from what git holds at `p6-base`, or at the merge base with `origin/master` (on master itself: HEAD and HEAD^1; in
+CI also the commit before the push), even if its line in the list was changed with it. A baseline added after `p6-base`
+may be recorded again only on the branch that adds it. Without the tag or the history (a shallow clone) it fails with
+"cannot check": `git fetch origin tag p6-base`, or `fetch-depth: 0`. A new kind of baseline file must be added to
+`SUFFIXES` in the script. A change the owner approves to a baseline means changing the guard in the same commit, in
+the open: there is no switch.
 
 ## Make and check the archive
 
