@@ -3,6 +3,7 @@
 //! out ([`super::eject`]) and the markers and refresh of [`super::status`].
 
 use super::damage::hit;
+use super::deposit::deliver;
 use super::eject::eject_units;
 use super::pass::{frame_effect_args, storage_ended, tick_pass};
 use super::rise::rise_step;
@@ -74,22 +75,28 @@ fn the_damage_word_wraps() {
     assert_eq!(h.alternate_progress(ctx), 2);
 }
 
+// The original passes 1 as the id of the change sounds: they take the channel of building 1,
+// not of the building hit.
 #[test]
 fn the_player_hears_the_first_hit_and_the_collapse() {
     let mut b = town();
     let ctx = &mut b.ctx();
     add_hit_sound(ctx, 1);
+    let first = house(ctx, 1, HUMAN, 1, 0x3030);
     let h = target(ctx, HUMAN, 1, 0, 50);
+    let keys = |ctx: &Ctx| [h, first].map(|b| building_sound(ctx, b).map(|s| s.0));
     hit(ctx, ID, 1, AI);
-    // The hit sound takes the channel, the first hit's change sound replaces it.
-    assert_eq!(building_sound(ctx, h).map(|s| s.0), Some(0x1_0000));
+    assert_eq!(keys(ctx), [Some(0x1_0100), Some(0x1_0000)]);
     assert_eq!(ctx.rd8(BYTE_4DFB9B.addr), 1);
-    crate::sound::release_channel_at_jump(ctx, h.addr + 0x100);
-    h.set_sound(ctx, NO_SOUND);
+    for r in [h, first] {
+        crate::sound::release_channel_at_jump(ctx, r.addr + 0x100);
+        r.set_sound(ctx, NO_SOUND);
+    }
+    // The first hit's change sound is not heard again.
     hit(ctx, ID, 1, AI);
-    assert_eq!(building_sound(ctx, h).map(|s| s.0), Some(0x1_0100));
+    assert_eq!(keys(ctx), [Some(0x1_0100), None]);
     hit(ctx, ID, 100, AI);
-    assert_eq!(building_sound(ctx, h).map(|s| s.0), Some(0x1_0300));
+    assert_eq!(keys(ctx), [Some(0x1_0100), Some(0x1_0300)]);
 }
 
 #[test]
@@ -97,10 +104,11 @@ fn another_clans_collapse_is_heard_only_if_watched() {
     for (watched, sound) in [(0, None), (1, Some(0x1_0100))] {
         let mut b = town();
         let ctx = &mut b.ctx();
+        let first = house(ctx, 1, HUMAN, 1, 0x3030);
         let h = target(ctx, OTHER, 1, 0, 50);
         h.set_watch(ctx, HUMAN as u32, watched);
         hit(ctx, ID, 100, AI);
-        assert_eq!(building_sound(ctx, h).map(|s| s.0), sound);
+        assert_eq!(building_sound(ctx, first).map(|s| s.0), sound);
     }
 }
 
@@ -241,12 +249,11 @@ fn a_unit_appears_at_the_first_building_of_the_clan() {
         assert_eq!(n, 1, "kind {kind:#x}");
         let u = unit(ctx, value as u32);
         assert_eq!((u.kind(ctx), u.state(ctx)), (kind, 0xe));
+        // A unit that joins its leader takes the leader's owner.
+        assert_eq!(u.owner(ctx), OTHER, "kind {kind:#x}");
         if leader {
-            assert_eq!(u.owner(ctx), NOBODY);
             let l = (0..8).map(|i| unit(ctx, i)).find(|l| l.kind(ctx) == 9 && l.owner(ctx) == OTHER).unwrap();
             assert_eq!(l.state(ctx), 0xe);
-        } else {
-            assert_eq!(u.owner(ctx), OTHER);
         }
     }
 }
@@ -371,7 +378,7 @@ fn other_types_send_the_first_leader_to_a_tile_beside_them() {
         assert_eq!(eject_units(ctx, ID, 0, 0) & 0xffff, 2);
         assert_eq!(entries(ctx, list(h)), [(1, 1), (1, 3)], "kind {kind}");
         assert_ne!(unit(ctx, 2).tile(ctx), 0x3030);
-        assert_eq!(unit(ctx, 2).dest(ctx), h.field_7c(ctx));
+        assert_eq!(unit(ctx, 2).tile_7e(ctx), h.field_7c(ctx));
         assert_ne!(h.field_7c(ctx), 0);
     }
 }
@@ -442,17 +449,20 @@ fn walls_gates_and_type_0x11_are_refreshed_without_watching() {
 fn a_type_beyond_the_table_watches_as_far_as_edi_says() {
     let mut b = town();
     let ctx = &mut b.ctx();
-    house(ctx, ID, HUMAN, 0x16, 0x2020);
+    // A type past the table has no solid tiles, which puts its centre 0x80 rows below its tile.
+    let h = house(ctx, ID, HUMAN, 0x16, 0xa020);
     let fp = crate::layout::buildings::BuildingFootprint::at(0x16);
     fp.set_width(ctx, 1);
     fp.set_height(ctx, 1);
     refresh(ctx, ID, 3);
-    assert_eq!(row(ctx, 0x2020).iter().filter(|&&c| c != 0).count(), {
-        let mut expected = town();
-        let ctx2 = &mut expected.ctx();
-        watch_disc(ctx2, 0x2020, 3, HUMAN);
-        row(ctx2, 0x2020).iter().filter(|&&c| c != 0).count()
-    });
+    let centre = crate::buildings::area::occupied_centre(ctx, ID) as u16;
+    let mut expected = town();
+    let ctx2 = &mut expected.ctx();
+    watch_disc(ctx2, centre, 3, HUMAN);
+    assert_eq!(centre, 0x2020);
+    assert_eq!(row(ctx, centre), row(ctx2, centre));
+    assert!(row(ctx, centre).iter().any(|&c| c != 0));
+    assert_eq!(h.field_84(ctx), 200);
 }
 
 #[test]
@@ -528,4 +538,49 @@ fn c33_goods_that_the_tile_does_not_take_go_beside_it() {
     assert_eq!((original.0, original.1, original.2), ((10, 0), 1, wood));
     let fixed = markers(true, 1, (20, 0), 0, 0, Some(wood));
     assert_eq!((fixed.0, fixed.1, fixed.2), ((10, 0), 11, wood));
+}
+
+#[test]
+fn a_type_4_counts_up_to_five_deliveries_while_it_has_room() {
+    let mut b = town();
+    let ctx = &mut b.ctx();
+    let h = house(ctx, ID, HUMAN, 4, AT);
+    let word_78 = |ctx: &Ctx| ctx.rd16(h.addr + 0x78);
+    ctx.wr16(h.addr + 0x78, 4);
+    deliver(ctx, 1, 10, HUMAN, ID);
+    assert_eq!(word_78(ctx), 5);
+    deliver(ctx, 1, 10, HUMAN, ID);
+    assert_eq!((word_78(ctx), h.state(ctx)), (5, 4));
+}
+
+#[test]
+fn a_full_type_4_is_removed_and_leaves_a_marker_below_it() {
+    let mut b = town();
+    let ctx = &mut b.ctx();
+    let h = house(ctx, ID, HUMAN, 4, AT);
+    for slot in 1..=8 {
+        member(ctx, h, slot, 1, AT);
+    }
+    deliver(ctx, 1, 10, HUMAN, ID);
+    // Removed: nobody owns it any more.
+    assert_eq!(h.owner(ctx), NOBODY);
+    assert_eq!(class(ctx, AT + 0x200), (0x43, 1));
+}
+
+#[test]
+fn without_storages_a_delivery_becomes_markers_beside_the_building() {
+    // (type, resource, where the markers go)
+    let cases = [(3, 1, Some(AT + 0x202)), (3, 2, Some(AT + 3)), (2, 1, Some(AT + 0x303)), (1, 1, None)];
+    for (kind, resource, at) in cases {
+        let mut b = town();
+        let ctx = &mut b.ctx();
+        house(ctx, ID, HUMAN, kind, AT);
+        Storage::at(HUMAN as u32).set_count(ctx, 0);
+        deliver(ctx, resource, 7, HUMAN, ID);
+        let marked: Vec<u16> = [AT + 0x202, AT + 3, AT + 0x303].into_iter().filter(|&t| class(ctx, t).1 != 0).collect();
+        assert_eq!(marked, at.into_iter().collect::<Vec<_>>(), "type {kind}");
+        if let Some(t) = at {
+            assert_eq!(class(ctx, t), (0x42 + resource, 7), "type {kind}");
+        }
+    }
 }

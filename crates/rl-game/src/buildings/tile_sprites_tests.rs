@@ -355,6 +355,11 @@ fn a_rising_picture_is_darkened_until_it_holds_a_unit() {
             if c.image == 0x390 {
                 want = all(How::P, c.rising);
             }
+            if c.image == 0x406 {
+                // Its piece lies 6 pixels left of the corner, outside the clip of the rising
+                // picture, which starts at the corner.
+                want.clear();
+            }
             if c.image == 0x30d && !held {
                 // The level piece is darkened three rows higher than it is drawn.
                 want.retain(|p| p.2 != 0x1bd1);
@@ -532,10 +537,11 @@ fn a_collapsing_building_shakes_and_sinks() {
         paint(ctx);
         let (x, y) = corner(c);
         let down = if c.image == 0x3ce { 0x4b } else { 0 };
-        let first = read(ctx, (x + 1, y + down));
+        // The picture moves to the clip's new top, 14 rows above where it stood.
+        let first = read(ctx, (x + 1, y - 14 + down));
         let mut want = empty(c.image);
-        // Rows outside the clip window are cut off.
-        want.retain(|p| p.1 + down >= -14 && p.1 + down <= c.low + 1);
+        // Rows outside the clip window are cut off: it ends 1 + the height below the old corner.
+        want.retain(|p| p.1 + down >= 0 && p.1 + down <= c.low + 15);
         if c.image == 0x390 {
             want = all(How::P, &[(0, 0, 0x1c71)]);
         }
@@ -650,6 +656,8 @@ fn a_working_building_in_state_4_shows_its_work_frames_first() {
     let ctx = &mut plain.ctx();
     rec().set_field_7e(ctx, 1);
     rec().set_tag(ctx, 0xb);
+    // The frames are moved right into their clip, which starts 0x3d left of the tile.
+    rec().set_field_80(ctx, 0x20);
     man(ctx);
     let edi = Y - 0x2f;
     parts::draw_charged_work(ctx, X as u32, Y, ID as u32, edi);
@@ -659,6 +667,7 @@ fn a_working_building_in_state_4_shows_its_work_frames_first() {
     let full = &mut full.ctx();
     rec().set_field_7e(full, 1);
     rec().set_tag(full, 0xb);
+    rec().set_field_80(full, 0x20);
     man(full);
     paint(full);
     let seen = drawn(full);
@@ -673,16 +682,19 @@ fn a_working_building_in_state_4_shows_its_work_frames_first() {
 #[test]
 fn a_kind_0x14_building_also_draws_its_scaffold() {
     let c = &CASES[12];
-    let mut b = case_world(c, 5, 200);
-    let ctx = &mut b.ctx();
-    man(ctx);
-    rec().set_kind(ctx, 0x14);
-    rec().set_field_82(ctx, 200);
-    paint(ctx);
-    // At level 200 with a unit: the scaffold tinted and its top animated, at (0xa, -0x29).
-    let seen = read(ctx, corner(c));
-    assert!(seen.contains(&(0xa, -0x29, 0x1c97, How::T)), "{seen:x?}");
-    assert!(seen.iter().any(|p| (p.0, p.1) == (0xa, -0x29) || p.2 >> 4 == 0x1ca), "{seen:x?}");
+    let scaffold = |kind: u8| {
+        let mut b = case_world(c, 5, 200);
+        let ctx = &mut b.ctx();
+        man(ctx);
+        rec().set_kind(ctx, kind);
+        rec().set_field_82(ctx, 200);
+        paint(ctx);
+        read(ctx, corner(c)).into_iter().filter(|p| (p.0, p.1) == (0xa, -0x29)).collect::<Vec<_>>()
+    };
+    // At level 200 with a unit the top piece, over the tinted scaffold, is animated by the tick
+    // and the tile: (0x13 + 0x305) & 7 = 0.
+    assert_eq!(scaffold(0x14), [(0xa, -0x29, 0x1ca0, How::P)]);
+    assert_eq!(scaffold(0xf), []);
 }
 
 #[test]
@@ -733,6 +745,8 @@ fn a_hidden_building_is_not_drawn() {
         let ctx = &mut b.ctx();
         rec().set_owner(ctx, owner);
         rec().set_watch(ctx, 0, seen);
+        // A collapsing building at full height: at 0 it has sunk below its clip.
+        rec().set_field_84(ctx, 0xc8);
         ctx.wr8(PLANE + TILE as u32, fog);
         paint(ctx);
         !drawn(ctx).is_empty()

@@ -156,8 +156,8 @@ fn a_site_pays_every_period_until_it_has_the_amount() {
     assert_eq!(site(9, 10, 100).1, 10);
     assert_eq!(site(10, 11, 100), (2, 10, (100, 100, 0), 0));
     assert_eq!(site(11, 10, 100).0, 2);
-    // The fill follows the payments: 570 + 560 over 1000 is 7.9 sevenths.
-    assert_eq!(site(3, 10, 600).3, 7);
+    // The fill follows the payments: 570 food + 60 stone over 1000 is 4.4 sevenths.
+    assert_eq!(site(3, 10, 600).3, 4);
 }
 
 #[test]

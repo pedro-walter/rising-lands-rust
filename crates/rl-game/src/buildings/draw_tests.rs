@@ -65,6 +65,8 @@ fn the_linked_unit_is_drawn_at_the_buildings_sprite_tile_and_offset() {
         let ctx = &mut b.ctx();
         setup(ctx, vx, vy);
         let before = [0, 1, 2, 3].map(|i| ctx.rd16(VIEW_RECT + 2 * i));
+        // The building draw that calls it has saved the view; the unit draw restores that.
+        crate::map::save_view(ctx);
         draw_linked_unit(ctx, 0);
         let (xs, ys) = ((col - vx) as i32, (row - vy) as i32);
         let window = (((xs - 1) * 32 - 2).max(0) as u16, ((ys - 2) * 32 - 0x13).max(0) as u16);
@@ -126,7 +128,8 @@ fn each_type_frames_its_corner_marks_with_its_own_sprite() {
         ctx.wr16(0x0068_0000 + sprite as u32 * 0x10 + 2, 10 + i);
     }
     for (kind, sprite) in frames {
-        let i = frames.iter().position(|f| f.1 == sprite).unwrap() as u32;
+        // Types 0xf and 0x14 share a sprite: the size written last is the one it has.
+        let i = frames.iter().rposition(|f| f.1 == sprite).unwrap() as u32;
         clear_screen(ctx);
         Building::at(0).set_kind(ctx, kind);
         draw_corners(ctx, 0, 100, 100, 0x1234);
