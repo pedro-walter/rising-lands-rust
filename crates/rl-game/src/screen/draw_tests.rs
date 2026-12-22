@@ -707,3 +707,44 @@ fn the_minimap_and_the_info_panel_show_when_they_are_on() {
     INFO_PANEL_ON.set(c, 1);
     assert_ne!(extra(&mut s, &base), []);
 }
+
+/// The columns of the pixels that are not blank, between the columns `x0` and `x1` in the rows
+/// `y0` to `y1`.
+fn columns(ctx: &mut Ctx, (x0, y0): (u32, u32), (x1, y1): (u32, u32)) -> Vec<u32> {
+    let found = drawn(ctx);
+    let mut at: Vec<u32> =
+        found.iter().filter(|p| (x0..=x1).contains(&p.0) && (y0..=y1).contains(&p.1)).map(|p| p.0).collect();
+    at.sort_unstable();
+    at.dedup();
+    at
+}
+
+#[test]
+fn the_end_of_the_campaign_and_the_research_page_write_their_texts_centred() {
+    let mut s = stage("end-text", GAME);
+    let c = &mut s.ctx();
+    // Text 0x74 of the table, three one-pixel letters.
+    put_str(c, 0x87_5000, "ABC");
+    c.wr32(crate::savegame::tests::TEXTS + 0x74 * 4, 0x87_5000);
+    wipe(c);
+    change::set_screen(c, HUMAN, 0x13);
+    // Centred on columns 0 to 0x1c2; the letters are one column each.
+    let at = columns(c, (0, 0x91), (0x1c2, 0xd7));
+    assert_eq!(at.first(), Some(&((0x1c2 - 3) / 2)), "{at:?}");
+
+    let mut s = stage("percent-text", 0x10);
+    let c = &mut s.ctx();
+    for (i, d) in (0..).zip(b"0123456789") {
+        c.wr8(crate::crt::string::UTOA_DIGITS + i, *d);
+    }
+    for area in 0..4 {
+        for i in 0..30 {
+            crate::layout::research::item(area, i).set_cost(c, 200);
+        }
+    }
+    wipe(c);
+    change::set_screen(c, HUMAN, 0x17);
+    // One letter, "0", centred on columns 0x2a8 to 0x2df.
+    let at = columns(c, (0x2a8, 0x33), (0x2df, 0x57));
+    assert_eq!(at.first(), Some(&((0x2df - 0x2a8 - 1) / 2 + 0x2a8)), "{at:?}");
+}

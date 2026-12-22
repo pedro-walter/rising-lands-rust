@@ -91,7 +91,7 @@ small leftover files and libc behaviour, escalating to sonnet if a file resists 
 | UT-08 AI: script steps, tasks, squads | sonnet | 3289 | 1549 | 52.9 | 98.6 |
 | UT-09 Buildings: per-kind step, training, traffic, construction | sonnet | 1737 | 1717 | 1.2 | 99.0 |
 | UT-10 Buildings: tile sprites, placement, orders and the small ones | sonnet | 3744 | 1736 | 53.6 | |
-| UT-11 Input, screens, menu | sonnet | 1930 | 1673 | 13.3 | |
+| UT-11 Input, screens, menu | sonnet | 1930 | 1673 | 13.3 | 99.2 |
 | UT-12 Save game, research, game tick | opus | 1828 | 1361 | 25.5 | 98.7 |
 | UT-13 Trade and multiplayer commands | sonnet | 2748 | 1223 | 55.5 | |
 | UT-14 Map, lists, animation, misc | sonnet | 3469 | 1600 | 53.9 | |
