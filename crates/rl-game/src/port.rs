@@ -728,6 +728,8 @@ pub mod testing {
         pub ai_tick: Option<AiTick>,
         pub ai_ended: Vec<u8>,
         pub ai_notices: Vec<AiNotice>,
+        /// What [`Backend::deselect_by_command`] answers (fix C17, on in a network game).
+        pub deselect_by_command: bool,
     }
 
     impl FlatBackend {
@@ -852,6 +854,9 @@ pub mod testing {
         }
         fn rules(&self) -> Rules {
             self.rules
+        }
+        fn deselect_by_command(&mut self) -> bool {
+            self.deselect_by_command
         }
         fn native(&self, addr: u32) -> Option<&'static Port> {
             find(addr)

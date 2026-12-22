@@ -405,6 +405,11 @@ fn window_zone(ctx: &mut Ctx, clan: u8) {
 }
 
 #[cfg(test)]
+mod map_tests;
+#[cfg(test)]
+mod zone_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::port::testing::FlatBackend;
