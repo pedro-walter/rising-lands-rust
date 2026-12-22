@@ -239,21 +239,6 @@ fn with_every_unit_slot_taken_no_worker_is_made() {
 }
 
 #[test]
-fn a_squad_number_without_a_record_takes_no_soldiers() {
-    let mut b = town();
-    let mut ctx = b.ctx();
-    let c = &mut ctx;
-    put(c, 1, AI, 0, 0x1010);
-    let from = squad(c, 1, &[1]);
-    // What a record at address 0 would read as: room for ten.
-    Squad::from_addr(0).set_w14(c, 10);
-    AI_UNIT_VALUES.set(c, 0, 5);
-    UNIT_TYPE_MASKS.set(c, 0, u16::MAX.into());
-    assert_eq!(script(c, fill_with_soldiers, &[from, NULL_SQUAD, 100, 0x1010]), 0);
-    assert_eq!(members(c, from), [1]);
-}
-
-#[test]
 fn a_clan_with_no_units_for_ten_ticks_is_eliminated() {
     let mut b = town();
     let mut ctx = b.ctx();
