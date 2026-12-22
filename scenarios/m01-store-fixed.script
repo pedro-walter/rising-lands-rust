@@ -1,0 +1,43 @@
+# Mission 1 (P6-14), fixed rules: the gatherers of m01-work with food and stone far over what the store holds,
+# then the store taken down (the clan that last lost a building poked to another one). Under the original rules
+# this input hangs the game (docs/FIXES.md C38, C26), so there is no original twin.
+rules fixed
+args --skip-intro
+ticks 2000
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+300t:move:318,528
+305t:click:318,528
+1000t:dbg:res all 100
+1000t:dbg:instant on
+1001t:dbg:spawn 7 34 14
+1002t:dbg:call 4454ce 10 3 e24
+1003t:dbg:spawn 9 33 18
+1100t:dbg:call 445b10 11 1
+1349t:dbg:ents
+1350t:dbg:spawn 7 40 10
+1351t:dbg:call 444ebd 12 92b
+1352t:dbg:poke 122603ca 2 1
+1353t:dbg:poke 122603c8 1 2
+1354t:dbg:spawn 6 27 9
+1355t:dbg:call 4457d3 13 81c
+1356t:dbg:spawn 5 24 31
+1357t:dbg:call 444ebd 14 2318
+1358t:dbg:poke 122605f2 2 1
+1359t:dbg:poke 122605f0 1 2
+1360t:dbg:spawn 7 8 58
+1361t:dbg:call 444ebd 15 3c06
+1362t:dbg:poke 12260706 1 1
+1363t:dbg:poke 12260704 15882 2
+1364t:dbg:spawn 5 18 36
+1365t:dbg:call 444ebd 16 2512
+1366t:dbg:poke 1226081a 1 1
+1367t:dbg:poke 12260818 7960 2
+1368t:dbg:spawn 6 30 43
+1369t:dbg:call 4457d3 17 2b1f
+1420t:dbg:res comida 9999
+1420t:dbg:res pedra 9999
+1800t:dbg:poke 4dfab8 1 1
+1810t:dbg:call 41dde0 1

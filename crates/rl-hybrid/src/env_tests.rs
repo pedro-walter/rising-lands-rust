@@ -76,11 +76,19 @@ mod tests {
                 ("RL_NET_BUILD", "other build"),
             ],
         );
-        let rec = dir.join("x.rec");
-        in_child(
-            "env_tests::tests::child_recording_with_other_rules",
-            &[("UT_DIR", d), ("RL_RECORD", rec.to_str().unwrap()), ("RL_RULES", "fixed")],
-        );
+        // A recording of the `fixed` rules replays under them only, and the other way round.
+        for (name, header) in [("fixed.rec", "rules fixed\n"), ("original.rec", "")] {
+            std::fs::write(dir.join(name), format!("rl-record 1\nfps 30\n{header}end 0\n")).unwrap();
+        }
+        let [fixed, original] = ["fixed.rec", "original.rec"].map(|n| dir.join(n).to_str().unwrap().to_string());
+        for (rec, rules, ok) in
+            [(&fixed, "fixed", "1"), (&fixed, "original", "0"), (&original, "original", "1"), (&original, "fixed", "0")]
+        {
+            in_child(
+                "env_tests::tests::child_replay_rules",
+                &[("UT_DIR", d), ("RL_REPLAY", rec), ("RL_RULES", rules), ("UT_OK", ok)],
+            );
+        }
         in_child("env_tests::tests::child_bad_rules", &[("UT_DIR", d), ("RL_RULES", "nope")]);
         for (var, value) in
             [("RL_STATE_DUMP", "5"), ("RL_STATE_DUMP", "x:a"), ("RL_SCREEN_DUMP", "1:a,2"), ("RL_EXPECT_HASHES", "/no")]
@@ -135,9 +143,14 @@ mod tests {
 
     #[test]
     #[ignore = "run by a_core_is_configured_from_the_environment"]
-    fn child_recording_with_other_rules() {
-        let e = configure().1.unwrap_err();
-        assert!(e.contains("original rules only"), "{e}");
+    fn child_replay_rules() {
+        let r = configure().1;
+        if std::env::var("UT_OK").unwrap() == "1" {
+            r.unwrap();
+        } else {
+            let e = r.unwrap_err();
+            assert!(e.contains("was made with the `"), "{e}");
+        }
     }
 
     #[test]

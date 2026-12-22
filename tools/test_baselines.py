@@ -69,6 +69,15 @@ class Guard(unittest.TestCase):
     def test_unchanged(self):
         self.assertIn("2 files of tag p6-base", self.passes())
 
+    def test_fixed_rules_have_their_own_origin(self):
+        self.write("b.rec", "rl-record 1\nrules fixed\n")
+        self.write("b.hashes", "x\n")
+        self.assertIn("added scenarios/b.hashes (fixed)", self.guard("--add", "--origin", "ports").stdout)
+        self.passes()
+        listed = self.root / "scenarios" / "BASELINES"
+        listed.write_text(listed.read_text().replace("\tfixed\t", "\tports\t"))
+        self.fails("scenarios/b.rec has the origin ports")
+
     def test_changed_file(self):
         self.write("a.rec", "other\n")
         self.fails("changed: scenarios/a.rec", "recorded again or edited: scenarios/a.rec")

@@ -28,6 +28,12 @@ target/release/rl-tool record NAME          # NAME.rec, .hashes, .audio, .pixels
 `RL_INSTALL`/`RL_DISC` must point at the PT-BR release. Runs use fresh user directories under
 `local/replay/` (logs there too).
 
+**Rules profile** (P6-14). A script with a `rules fixed` line is recorded with `RL_RULES=fixed`, and the recording
+says `rules fixed` in its header; a recording without the line is of the `original` profile, as all older ones are.
+`rl-tool` sets `RL_RULES` from the recording, and the game refuses a replay under the other profile. A `fixed`
+baseline shows that behaviour is **unchanged**, not that it is the original's: its origin in `BASELINES` is `fixed`
+and every match says so. Record one only where the profiles differ.
+
 The `.rec` and `.hashes` files up to P5-09, and those of `m01-movie-mode` (P5-10) and of P6-01, were made by the original exe in
 the emulator, ports off (git tag `emu-final`, `docs/ORACLE.md`): they are what a port has to match, and `record` does not write
 over them. A scenario recorded since holds what the ports did when it was made, so it only shows that
@@ -80,6 +86,12 @@ fails on a changed, missing or unlisted one (`docs/ORACLE.md`). After `record`: 
 | `m01-flee` | 1100 | mission 1: units with poked states and targets sent to shelter (`call 453b84`, state 0x13) and put straight into states 2-6, 0x10-0x14, 0x17, dead and leaving; raises replay coverage of the unit step `0x45442c` from 3480 to 6476 of 10260 bytes |
 | `m01-input` | 678 | mission 1: the input handler (`0x429278`) called from the debug console with the pointer, mouse flags, cursor mode and the thing under the pointer poked, one case a tick: tiles, units, buildings, cursor modes, spells, zones, the slot row. With it, `m01-keys` and the other scenarios the replays reach 12332 of the handler's 12444 bytes |
 | `m01-keys` | 934 | mission 1: the keys of the input handler (`0x429278`): Shift, Ctrl, Alt, Delete held over units, buildings and the ground (the two clicks of every gathering order), E, Space, the arrows, Enter, X, the group digits |
+
+| `m02-run`, `m06-run` .. `m21-run`, `m23-run` .. `m25-run` | 1000 each | P6-14: each mission no other scenario plays loaded, the computer clans' executor run once on clans 1-3, then left alone |
+| `m06-fixed` `m18-fixed` `m24-fixed` | 1000 each | as the `-run` of that mission, `fixed` rules: the wave timers of the map (C29) |
+| `m12-fixed` | 1000 | as `m12-run`, `fixed` rules: the order of the computer clans' targets (C25) |
+| `m01-store-fixed` | 2000 | mission 1, `fixed` rules: gatherers deliver with the stock far over what the store holds (C38), then the store is taken down (C33, C34, C37). Under `original` this input hangs the game (C38, C26), so it has no twin |
+| `m01-thefts-fixed` | 2438 | `save-load` under the `fixed` rules with the thefts left poked before the save (C28) |
 
 Missions other than 1 are loaded by setting the campaign counter (`0x496fe4`) while the mission 1
 briefing shows; the game then loads that mission's map.

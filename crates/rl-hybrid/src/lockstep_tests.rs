@@ -211,3 +211,27 @@ fn recordings_reject_bad_header_lines() {
         assert_eq!(e, format!("line 3: cannot parse `{bad}`"));
     }
 }
+
+#[test]
+fn the_rules_profile_is_part_of_the_recording() {
+    let dir = temp_dir("rules");
+    for profile in [Profile::Original, Profile::Fixed] {
+        let rec = dir.join(format!("{}.rec", profile.name()));
+        let mut m = idle(&Config { record: Some(rec.clone()), ..Default::default() });
+        m.core.lockstep.as_mut().unwrap().set_rules(profile).unwrap();
+        before_step(&mut m);
+        finish(&mut m.core);
+        let text = std::fs::read_to_string(&rec).unwrap();
+        // The default profile adds no line: its recordings are the ones of before.
+        assert_eq!(text.contains("\nrules "), profile == Profile::Fixed, "{text}");
+        assert_eq!(Recording::parse(&text).unwrap().rules, profile);
+        let mut p = idle(&Config { replay: Some(rec), ..Default::default() });
+        let ls = p.core.lockstep.as_mut().unwrap();
+        ls.set_rules(profile).unwrap();
+        let other = if profile == Profile::Fixed { Profile::Original } else { Profile::Fixed };
+        let e = ls.set_rules(other).unwrap_err();
+        assert!(e.contains(&format!("made with the `{}` rules", profile.name())), "{e}");
+    }
+    assert!(Recording::parse("rl-record 1\nrules nope").is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

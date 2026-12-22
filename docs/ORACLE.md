@@ -170,3 +170,9 @@ No new fixtures, synthetic calls, ports-off runs, guest coverage or stub census 
 to a port is checked by `rl-tool validate all`: the difftest of the local fixtures and every replay, twice,
 against the committed hashes, state, screen and audio. `rl-tool record` writes a new scenario from what the ports
 do, and refuses to write over an existing `.rec`, `.hashes` or `.audio`.
+
+## Baselines of the `fixed` profile (P6-14)
+
+A recording with `rules fixed` in its header replays only with `RL_RULES=fixed`, and one without only with the
+original rules. The original cannot answer for these and neither can the frozen build (it refuses them), so they
+show only that the ports' `fixed` behaviour has not changed; `tools/baselines.py` gives them the origin `fixed`.
