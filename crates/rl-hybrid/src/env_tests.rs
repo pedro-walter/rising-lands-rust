@@ -1,0 +1,188 @@
+//! Tests of what this crate reads from the environment. The environment cannot be changed safely
+//! inside the test process, so each case runs an ignored test of this binary in a child process.
+
+/// Runs the test `name` of this binary in a child process whose only `RL_*` variables are `vars`.
+pub(crate) fn in_child(name: &str, vars: &[(&str, &str)]) {
+    let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+    cmd.args(["--exact", name, "--ignored", "--nocapture"]);
+    for (k, _) in std::env::vars_os() {
+        if k.to_str().is_some_and(|k| k.starts_with("RL_")) {
+            cmd.env_remove(k);
+        }
+    }
+    cmd.envs(vars.iter().copied());
+    let out = cmd.output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && text.contains("1 passed"),
+        "{name}: {text}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// A directory for the test, named by the variable the parent sets.
+pub(crate) fn child_dir() -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::var_os("UT_DIR").expect("set by the parent test"))
+}
+
+pub(crate) fn temp_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("rl-hybrid-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::Core;
+    use crate::netsync::Config;
+    use rl_game::rules::Profile;
+
+    fn exe() -> Vec<u8> {
+        crate::pe::testing::exe(&[0xc3], &["ExitProcess"])
+    }
+
+    /// Configures a core over [`child_dir`].
+    fn configure() -> (Core, Result<(), String>) {
+        let d = child_dir();
+        let mut c = Core::new(&d, &d, &d);
+        let r = c.configure(&exe()).map_err(|e| e.to_string());
+        (c, r)
+    }
+
+    #[test]
+    fn a_core_is_configured_from_the_environment() {
+        let dir = temp_dir("configure");
+        let d = dir.to_str().unwrap();
+        let loopback = ("RL_NET_LOOPBACK", "1");
+        in_child("env_tests::tests::child_plain_run", &[("UT_DIR", d), loopback]);
+        in_child(
+            "env_tests::tests::child_lockstep_run",
+            &[("UT_DIR", d), ("RL_LOCKSTEP", "1"), ("RL_FPS", "20"), ("RL_HASH", "image")],
+        );
+        in_child(
+            "env_tests::tests::child_two_copy_run",
+            &[
+                ("UT_DIR", d),
+                ("RL_LOCKSTEP", "1"),
+                loopback,
+                ("RL_MP_NET", "1"),
+                ("RL_RULES", "fixed"),
+                ("RL_MP_SEEDS", "0"),
+                ("RL_MP_RESYNC", "0"),
+                ("RL_MP_CHECK_EVERY", "7"),
+                ("RL_MP_AI", "1"),
+                ("RL_NET_BUILD", "other build"),
+            ],
+        );
+        let rec = dir.join("x.rec");
+        in_child(
+            "env_tests::tests::child_recording_with_other_rules",
+            &[("UT_DIR", d), ("RL_RECORD", rec.to_str().unwrap()), ("RL_RULES", "fixed")],
+        );
+        in_child("env_tests::tests::child_bad_rules", &[("UT_DIR", d), ("RL_RULES", "nope")]);
+        for (var, value) in
+            [("RL_STATE_DUMP", "5"), ("RL_STATE_DUMP", "x:a"), ("RL_SCREEN_DUMP", "1:a,2"), ("RL_EXPECT_HASHES", "/no")]
+        {
+            in_child(
+                "env_tests::tests::child_bad_lockstep_variable",
+                &[("UT_DIR", d), ("RL_LOCKSTEP", "1"), (var, value)],
+            );
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "run by a_core_is_configured_from_the_environment"]
+    fn child_plain_run() {
+        let (c, r) = configure();
+        r.unwrap();
+        assert!(c.lockstep.is_none() && c.mp_trace.is_none());
+        assert!(c.netsync.enabled);
+        assert_eq!(c.netsync.config, Config::default());
+        assert_eq!(c.netsync.image, crate::lockstep::writable_sections(&exe()));
+        assert_eq!(c.rules.profile, Profile::default());
+        assert_eq!(crate::netsync::build_id(), format!("rising-lands {}", env!("CARGO_PKG_VERSION")));
+    }
+
+    #[test]
+    #[ignore = "run by a_core_is_configured_from_the_environment"]
+    fn child_lockstep_run() {
+        let (mut c, r) = configure();
+        r.unwrap();
+        // A lockstep run stays off the network.
+        assert!(!c.netsync.enabled);
+        let ls = c.lockstep.as_mut().expect("lockstep");
+        assert_eq!(ls.image, crate::lockstep::writable_sections(&exe()));
+        // 20 fps: the 65th clock call of a frame adds a millisecond.
+        let ticks: Vec<u32> = (0..66).map(|_| ls.tick()).collect();
+        assert_eq!((ticks[63], ticks[64], ticks[65]), (0, 1, 2));
+        crate::lockstep::end_frame(&mut c);
+        assert_eq!(c.lockstep.as_mut().unwrap().tick(), 52, "50 ms of frame and 2 of the calls");
+    }
+
+    #[test]
+    #[ignore = "run by a_core_is_configured_from_the_environment"]
+    fn child_two_copy_run() {
+        let (c, r) = configure();
+        r.unwrap();
+        assert!(c.netsync.enabled && c.lockstep.is_some());
+        assert_eq!(c.netsync.config, Config { seeds: false, resync: false, every: 7, ai: true });
+        assert_eq!(c.rules.profile, Profile::Fixed);
+        assert_eq!(crate::netsync::build_id(), "other build");
+    }
+
+    #[test]
+    #[ignore = "run by a_core_is_configured_from_the_environment"]
+    fn child_recording_with_other_rules() {
+        let e = configure().1.unwrap_err();
+        assert!(e.contains("original rules only"), "{e}");
+    }
+
+    #[test]
+    #[ignore = "run by a_core_is_configured_from_the_environment"]
+    fn child_bad_rules() {
+        let e = configure().1.unwrap_err();
+        assert!(e.contains("`nope`"), "{e}");
+    }
+
+    #[test]
+    #[ignore = "run by a_core_is_configured_from_the_environment"]
+    fn child_bad_lockstep_variable() {
+        let e = configure().1.unwrap_err();
+        assert!(["RL_STATE_DUMP", "RL_SCREEN_DUMP", "RL_EXPECT_HASHES"].iter().any(|v| e.starts_with(v)), "{e}");
+    }
+
+    #[test]
+    fn the_audio_hash_file_is_named_by_the_environment() {
+        let dir = temp_dir("audio-env");
+        let file = dir.join("a.hash");
+        let d = dir.to_str().unwrap();
+        in_child("env_tests::tests::child_no_audio_hash", &[]);
+        in_child("env_tests::tests::child_audio_hash", &[("UT_DIR", d), ("RL_AUDIO_HASH", file.to_str().unwrap())]);
+        assert_eq!(std::fs::read_to_string(&file).unwrap().lines().count(), 1);
+        in_child("env_tests::tests::child_bad_audio_hash", &[("RL_AUDIO_HASH", d)]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "run by the_audio_hash_file_is_named_by_the_environment"]
+    fn child_no_audio_hash() {
+        assert!(crate::audio_hash::AudioHash::from_env().unwrap().is_none());
+    }
+
+    #[test]
+    #[ignore = "run by the_audio_hash_file_is_named_by_the_environment"]
+    fn child_audio_hash() {
+        // no-assert: the parent test reads the file written here.
+        crate::audio_hash::AudioHash::from_env().unwrap().unwrap().note(&[1, 2]);
+    }
+
+    #[test]
+    #[ignore = "run by the_audio_hash_file_is_named_by_the_environment"]
+    fn child_bad_audio_hash() {
+        let e = crate::audio_hash::AudioHash::from_env().err().unwrap();
+        assert!(e.starts_with("RL_AUDIO_HASH"), "{e}");
+    }
+}

@@ -1,0 +1,126 @@
+# Phase 6 plan: owned Rust state, fixes, features
+
+Status: **draft for the owner, 2026-12-22**. No batch of it is approved. It rests on three read-only surveys of the code at `7a6c719`;
+nothing was prototyped, so sizes, costs and the bridge design are estimates until `P6-10` to `P6-15` prove them.
+Done before this plan, at the owner's request: P6-01 to P6-03. P6-04 is under way.
+
+## What P6 is
+
+The game is Rust, but its state still lies in a byte array at the original's addresses. P6 moves it, one subsystem at a time, into
+ordinary structs with ordinary function signatures, while the `original` rules stay bit-identical. Features and `fixed` rules
+go on beside it where they do not touch the same files.
+
+## The main problem: the checks look at addresses
+
+* The state hash covers the original data sections and every live heap block, addresses and lengths included.
+* The 57 recordings hold about 28,000 `poke` and 4,000 `call` commands at raw addresses.
+* The fixtures compare raw memory and registers.
+
+So the first moved subsystem would break all three. `docs/P5_PLAN.md` expected to lose the state hashes at that point and go on with
+screen and audio only. That is not necessary:
+
+**The bridge.** An owned struct can write itself back to its original addresses (`export`) and read itself from them (`import`).
+The original memory blocks stay allocated, in the same order, as a shadow. Export runs before a hash, dump, save, resync or
+console command; import after a poke, a console call or a load. The committed `.hashes` then stay valid. In normal play only
+saves and multiplayer pay for it.
+
+Known weak spot: a field that `export` forgets leaves the old value in the shadow, which passes if the scenarios never change it.
+A check mode fills moved fields in the shadow with a pattern after `import`, so that a forgotten field shows.
+
+## Rules for every slice
+
+1. Before: list the slice's globals, fields, heap blocks, functions and outside users; all checks pass on the parent commit; break one field by hand and see a check fail.
+2. After: committed `.hashes` identical through the bridge; subsystem digests, audio, pixels and saves identical; fixtures pass through an adapter, or are retired with a line in a ledger (reason, unit test that replaces them); the pattern check passes.
+3. An existing `.rec` or `.hashes` is never recorded again. New baselines come from the frozen build of `P6-10`, are labelled "recorded from the ports", and are fixed once a slice that uses them has started. CI rejects a changed baseline file.
+4. One owner at a time for each `layout/` file, `savegame.rs`, `savefile.rs` and `netsync.rs`.
+5. One full `validate` per merge, not per commit.
+
+## Batches
+
+Sizes in agent sessions: S = 1, M = 2-3, L = 4 or more.
+
+### A. Checks first (no change to the game)
+
+| id | what | after | size |
+|---|---|---|---|
+| P6-10 | Freeze today's build: tag, archived binaries, list of baselines, CI guard against changed ones | UT-20, P6-04 | S |
+| P6-11 | Sound: committed audio hashes, compared in `validate` and the queue. Today two runs of one build are compared only with each other. The 48 older recordings in `local/oracle-archive/p6-rescue-2026-12-22` probably come from the original: confirm | P6-10 | S |
+| P6-12 | Hashes of pixels without addresses, and of written save files | P6-10 | S |
+| P6-13 | Digest per subsystem, so that a difference names its subsystem | P6-10 | M |
+| P6-14 | Replays under the `fixed` rules, and short runs of the missions no scenario plays (only 1, 3, 4, 5 and 22 are) | P6-10 | M |
+| P6-15 | The bridge, with the pattern check, proven on the random seed | P6-13 | M |
+| P6-16 | Fixtures through the bridge; ledger of retired ones | P6-15 | M |
+| P6-17 | Multiplayer through the bridge: resync and host-run computer clans send raw memory, and writes to owned structs would bypass the log of the AI's changes without a warning | P6-15 | M |
+| P6-18 | Which scenarios reach which function, for short checks while working | P6-10 | S |
+
+P6-11 to P6-14 and P6-18 run in parallel.
+
+### B. Preparation inside the old layout (behaviour unchanged; no bridge needed)
+
+| id | what | size |
+|---|---|---|
+| P6-20 a-d | Units: about 1,180 raw offsets become named fields, split by file | 4 × S |
+| P6-21 a-b | Buildings: the same, about 250 | 2 × S |
+| P6-22 a-b | AI: the same, about 240; the script steps and squad handlers, called through addresses, become a table | 2 × S |
+| P6-23 | Interface, input and misc: 73 loose globals get names and groups | M |
+| P6-24 | Direct calls and plain signatures in text, sprites, video, screen | M |
+| P6-25 | Delete ports nobody calls (200-400 lines). Check recordings, tests and the exe's tables first: the AI script steps look unused and are not | S |
+
+These can start after P6-10, all in parallel, except P6-25 (last).
+
+### C. Moving the state
+
+| step | what | order |
+|---|---|---|
+| P6-30 | Projectiles; messages and minimap; research; sound channels | after P6-16, in parallel |
+| P6-31 | Economy, then players and diplomacy | one after the other |
+| P6-32 | Objectives, campaign, map sections | in parallel with P6-31 |
+| P6-33 | Map planes, lists and groups, units, buildings, trade | in this order; one state struct, since they call each other in circles |
+| P6-34 | AI: economy, zones, squads, tasks, then monster waves | after P6-33 |
+| P6-35 | New save and network format, if wanted; then drop the shadow memory, the C runtime, COM objects and guest heap (about 10,000 lines) | last |
+
+C is cut into batch files only once P6-15 and P6-16 have shown that the bridge works.
+
+### D. Waiting list of `docs/FIXES.md`
+
+| item | when |
+|---|---|
+| All 16 monster orders in a save | with the save extension (P6-41), or with P6-34 |
+| Monsters past 16 squads; queue cap 16 → 50 (F04) | after P6-34: the two tables overlap in memory |
+| Files left open | when the C file layer goes (P6-35) |
+| Slot row 0xff | with P6-23, behind a `Fix`; nothing visible |
+
+### E. Features (each needs the owner's yes)
+
+| id | what | when | size |
+|---|---|---|---|
+| P6-40 | Options rows for the features below, and one for the rules profile (`RL_RULES` is the only way now) | now | S |
+| P6-41 | Save extension: a tagged block after the original data, written only when a feature needs it. Holds orders 5-16, the random seed (C11), rally points, queues. That the original ignores it is assumed | now | S-M |
+| P6-42 | Control groups: double press centres the view (Shift + number does it already) | after P6-40 | S |
+| P6-43 | Research progress shown | after P6-40 | S |
+| P6-44 | Autosave, single player | after P6-40 | S-M |
+| P6-45 | Mod folder for loose files in the game's own formats; PNG and WAV later | now | S-M |
+| P6-46 | Replay files for players | now | M |
+| P6-47 | Skirmish, trial only: the five network maps and some campaign maps against computer clans. The clans built nothing in 18,000 steps on one map (MP-03), so the maps are the risk | now | S |
+| P6-48 | Skirmish, the feature | after P6-47 | M-L |
+| P6-49 | Rally points, then production queues | after P6-41, not beside P6-21 or P6-33 | M + L |
+| P6-50 | Multiplayer through a relay server | any time | L |
+| later | Higher resolution (after the interface moves); web build (after the main loop loses its coroutine) | | L each |
+
+## Decisions for the owner
+
+| | question | recommended |
+|---|---|---|
+| Q1 | Keep the original hashes valid through the bridge, rather than go on with screen and sound only | yes |
+| Q2 | Accept new baselines recorded from today's ports, labelled as such, for what the original can no longer answer | yes |
+| Q3 | Allow replays under `fixed`; they show "unchanged", not "as the original" | yes |
+| Q4 | Start A and B | yes, once the UT batches and P6-04 are merged |
+| Q5 | When may saves stop being byte-identical to the original's | not before P6-35; the extension of P6-41 only when a feature needs it |
+| Q6 | Which features, in which order | P6-40, 42, 43, 44, 45 and the trial P6-47 |
+| Q7 | Details per feature (texts, defaults, intervals, where things are shown) | asked in each batch before work starts |
+
+## Open points
+
+* Writes through the "no building" index 0xffff would land behind the program image: to be looked for in P6-21.
+* Whether original saves hold heap addresses (`ARCHITECTURE.md` says so, the survey saw none): P6-12.
+* The window's maximized state seems to be saved since commit `636be60`; HANDOFF still lists it as open. Needs the owner's look.
