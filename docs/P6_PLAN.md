@@ -1,6 +1,6 @@
 # Phase 6 plan: owned Rust state, fixes, features
 
-Status: **waves 1 and 2 approved by the owner, 2026-12-22** (Q1, Q2, Q3 yes); the rest waits for the bridge and for Q5 to Q7. It rests on three read-only surveys of the code at `7a6c719`;
+Status: **waves 1 to 3 approved by the owner, 2026-12-22**; the rest waits for the bridge (P6-15). It rests on three read-only surveys of the code at `7a6c719`;
 nothing was prototyped, so sizes, costs and the bridge design are estimates until `P6-10` to `P6-15` prove them.
 Done before this plan, at the owner's request: P6-01 to P6-04.
 
@@ -121,7 +121,8 @@ C is cut into batch files only once P6-15 and P6-16 have shown that the bridge w
 
 ## Decisions for the owner
 
-Q1, Q2 and Q3: **yes** (owner, 2026-12-22). Q4: A is approved, B comes in wave 4. Q5 to Q7 are open. The monster-wave count is to
+Q1, Q2 and Q3: **yes** (owner, 2026-12-22). Q4: A is approved, B comes in wave 4. Q6: **P6-40, 42, 43, 44, 45 and the trial P6-47**, so
+wave 3 is approved (owner, same day). Q5 is open; Q7 is answered in the batch files. The monster-wave count is to
 be fixed under `fixed` (C40, P6-06; owner, 2026-12-22).
 
 | | question | recommended |
