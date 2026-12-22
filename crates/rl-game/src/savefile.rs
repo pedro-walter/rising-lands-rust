@@ -429,6 +429,9 @@ pub fn write_units(ctx: &mut Ctx) {
 }
 
 #[cfg(test)]
+pub(crate) mod file_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::port::testing::FlatBackend;

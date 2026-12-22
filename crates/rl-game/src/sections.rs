@@ -138,3 +138,6 @@ pub fn duration(ctx: &mut Ctx, k: u8) -> u16 {
 pub fn learning(ctx: &mut Ctx, k: u8) -> u16 {
     IniSection::at(k as u32).learning(ctx)
 }
+
+#[cfg(test)]
+mod tests;

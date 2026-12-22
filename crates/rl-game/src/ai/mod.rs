@@ -46,7 +46,7 @@ mod profile_tests;
 #[cfg(test)]
 mod resource_tests;
 #[cfg(test)]
-mod saveload_tests;
+pub(crate) mod saveload_tests;
 #[cfg(test)]
 mod site_tests;
 #[cfg(test)]

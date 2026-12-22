@@ -23,7 +23,7 @@ fn open(ctx: &mut Ctx, count: u32, flags: u32) {
     for lock in [0x49_90d0, 0x49_90d4] {
         ctx.wr32(lock, 0x48_e7cc);
     }
-    for (field, v) in [(0, TAPE), (4, count), (8, TAPE), (0xc, 0x40 | flags), (0x14, 0x8_0000)] {
+    for (field, v) in [(0, TAPE), (4, count), (8, TAPE), (0xc, 0x40 | flags), (0x14, 0x60_0000)] {
         ctx.wr32(FILE + field, v);
     }
     savefile::OPEN_FILE.set(ctx, FILE);
@@ -46,18 +46,18 @@ pub fn play(ctx: &mut Ctx, bytes: &[u8], load: impl Fn(&mut Ctx)) {
     assert_eq!((ctx.rd32(FILE + 4), ctx.rd32(FILE)), (0, TAPE + bytes.len() as u32), "bytes left");
 }
 
-fn words(all: &[u16]) -> Vec<u8> {
+pub fn words(all: &[u16]) -> Vec<u8> {
     all.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
-fn bytes_at(ctx: &Ctx, at: u32, n: u32) -> Vec<u8> {
+pub fn bytes_at(ctx: &Ctx, at: u32, n: u32) -> Vec<u8> {
     let mut found = vec![0; n as usize];
     ctx.rd_bytes(at, &mut found);
     found
 }
 
 /// Fills memory with bytes that differ from place to place.
-fn scribble(ctx: &mut Ctx, at: u32, n: u32) {
+pub fn scribble(ctx: &mut Ctx, at: u32, n: u32) {
     for i in 0..n {
         ctx.wr8(at + i, ((at + i).wrapping_mul(0x9e37_79b1) >> 24) as u8);
     }

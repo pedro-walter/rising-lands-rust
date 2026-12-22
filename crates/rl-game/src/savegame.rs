@@ -994,3 +994,6 @@ pub fn open_map_dialog(ctx: &mut Ctx) -> u32 {
         (restore_window(ctx) & !0xff) | 1
     })
 }
+
+#[cfg(test)]
+mod tests;

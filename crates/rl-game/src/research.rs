@@ -404,3 +404,6 @@ pub fn unlock_all(ctx: &mut Ctx) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
