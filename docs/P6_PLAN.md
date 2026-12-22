@@ -1,8 +1,8 @@
 # Phase 6 plan: owned Rust state, fixes, features
 
-Status: **draft for the owner, 2026-12-22**. No batch of it is approved. It rests on three read-only surveys of the code at `7a6c719`;
+Status: **waves 1 and 2 approved by the owner, 2026-12-22** (Q1, Q2, Q3 yes); the rest waits for the bridge and for Q5 to Q7. It rests on three read-only surveys of the code at `7a6c719`;
 nothing was prototyped, so sizes, costs and the bridge design are estimates until `P6-10` to `P6-15` prove them.
-Done before this plan, at the owner's request: P6-01 to P6-03. P6-04 is under way.
+Done before this plan, at the owner's request: P6-01 to P6-04.
 
 ## What P6 is
 
@@ -35,6 +35,17 @@ A check mode fills moved fields in the shadow with a pattern after `import`, so 
 4. One owner at a time for each `layout/` file, `savegame.rs`, `savefile.rs` and `netsync.rs`.
 5. One full `validate` per merge, not per commit.
 
+## Order (2026-12-22)
+
+| wave | batches | notes |
+|---|---|---|
+| 1 | P6-10 | alone; everything else depends on it |
+| 2 | P6-11, P6-12, P6-13, P6-14, then P6-18 | parallel; checks only |
+| 3 | P6-15, and the features the owner picks | the bridge decides whether part C works |
+| 4 | P6-16, P6-17; P6-20 to P6-24; P6-25 last | part B only after the fixes from the owner's playtest are in: they touch the same files |
+| 5 | P6-30 to P6-34 | batch files written once the bridge is proven |
+| 6 | P6-35 | |
+
 ## Batches
 
 Sizes in agent sessions: S = 1, M = 2-3, L = 4 or more.
@@ -66,7 +77,8 @@ P6-11 to P6-14 and P6-18 run in parallel.
 | P6-24 | Direct calls and plain signatures in text, sprites, video, screen | M |
 | P6-25 | Delete ports nobody calls (200-400 lines). Check recordings, tests and the exe's tables first: the AI script steps look unused and are not | S |
 
-These can start after P6-10, all in parallel, except P6-25 (last).
+These start in wave 4, in parallel except P6-25 (last). Batches that share a `layout/` file (P6-20 a-d: `layout/units.rs`) need one of them to name
+the fields first.
 
 ### C. Moving the state
 
@@ -108,6 +120,9 @@ C is cut into batch files only once P6-15 and P6-16 have shown that the bridge w
 | later | Higher resolution (after the interface moves); web build (after the main loop loses its coroutine) | | L each |
 
 ## Decisions for the owner
+
+Q1, Q2 and Q3: **yes** (owner, 2026-12-22). Q4: A is approved, B comes in wave 4. Q5 to Q7 are open, as is the monster-wave count
+(`MONSTER_ORDER_TOTAL`, `batches/P6-04.md`): fix it under `fixed` or not.
 
 | | question | recommended |
 |---|---|---|

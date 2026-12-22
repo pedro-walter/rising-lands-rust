@@ -87,6 +87,12 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-02 | Rule fixes of the computer clans (C22 to C25), `RL_RULES` (done) | P5-10, UT-06 | opus |
 | P6-03 | The remaining suspected bugs of the original, `fixed` profile (done) | P6-02, UT-12 | opus |
 | P6-04 | The store bugs C37 and C38, `fixed` profile (done) | P6-03 | opus |
+| P6-10 | Freeze today's build and the baselines (`docs/P6_PLAN.md`) | P6-04, UT-20 | sonnet |
+| P6-11 | Committed audio hashes | P6-10 | sonnet |
+| P6-12 | Hashes of pixels and of save files | P6-10 | sonnet |
+| P6-13 | Digest per subsystem | P6-10 | opus |
+| P6-14 | Replays under `fixed`; the missions no scenario plays | P6-10 | sonnet |
+| P6-18 | Which scenarios reach which function | P6-10 | sonnet |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |
 | UT-03 | Units: unit step and work step (the giants) | UT-01 | opus |
