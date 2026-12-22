@@ -50,6 +50,16 @@ Emulator-only workarounds that disappear with native code (no need to port): yie
 instead of CPU timeouts, `GetAsyncKeyState` yield (the Enter hang), heap quarantine, stub
 `last_hooked`/`skip_once`, `PM_NOREMOVE` handling.
 
+## Host features added in P6
+
+On only while a player plays (in a window, outside recordings and replays), because they move the view or draw on the map, which the state and screen
+hashes cover; `RL_PLAYER_FEATURES=1` turns them on in a headless run, `0` off.
+
+| ID | kind | what | how |
+|---|---|---|---|
+| F27 | host/UI | **Double press of a control group's digit** takes the view to the group, as Shift + digit does (owner, 2026-12-22). The presses are at most 15 game loop passes apart (half a second at normal speed); a held key's repeats count once; a press with Ctrl or Shift is no half of a pair. Nothing more is sent in a network game | `input::group_press`, `Backend::group_key` (P6-42) |
+| F28 | host/UI | **Research progress in the laboratory's panel**: with the player's laboratory selected, the percentage of the research page stands in a small box above the build bar (owner, 2026-12-22). No number while the lab is built, when nothing is being researched (two discoveries made this mission, no item, an item of a later mission), and where the original shows no panel (no unit in the building). Drawing only | `research::shown_percent`, `hud::panels`, `Backend::research_in_panel` (P6-43) |
+
 ## Candidates: found in RE
 
 Not fixed unless the row says so. Decide with the project owner before changing any of these. Rule fixes go in the `fixed` profile only.
