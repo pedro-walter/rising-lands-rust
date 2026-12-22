@@ -15,7 +15,7 @@ tools/rlq.sh status                    # jobs, what runs where, cloud cost so fa
 
 A command waits for its job and exits 0 only if every part passed. `--detach` returns at once; `wait JOB` picks it up
 again. The files are copied when the job is submitted, so the tree may be edited and rebuilt while it runs. The queue's
-service starts by itself with the first job and ends after 15 idle minutes.
+service starts by itself with the first job, always from the main checkout's files, and ends after 15 idle minutes.
 
 ## What counts as a pass
 

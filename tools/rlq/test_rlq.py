@@ -174,6 +174,17 @@ class Blobs(unittest.TestCase):
         self.assertTrue(all(p["size"] <= 300 or len(p["ports"]) == 1 for p in packs))
 
 
+class Service(unittest.TestCase):
+    def test_it_runs_from_the_main_checkout_not_from_the_callers_worktree(self):
+        main = pathlib.Path(TMP.name) / "main"
+        self.assertEqual(R.service_script(main), R.HERE / "rlq.py")
+        d = main / "tools" / "rlq"
+        d.mkdir(parents=True)
+        for f in ("rlq.py", "worker.py"):
+            (d / f).write_text("")
+        self.assertEqual(R.service_script(main), d / "rlq.py")
+
+
 class Top(unittest.TestCase):
     def setUp(self):
         self.t = R.load("top")

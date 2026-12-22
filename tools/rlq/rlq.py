@@ -948,6 +948,13 @@ def cloud_image(c, cfg):
 
 # ------------------------------------------------------------------------------------------------ commands
 
+def service_script(main=MAIN):
+    """The rlq.py the service runs: the main checkout's, since the worktree a job comes from may be removed while the
+    service still needs its files. This one only if the main checkout has none (an old commit)."""
+    p = main / "tools" / "rlq" / "rlq.py"
+    return p if p.is_file() and (p.parent / "worker.py").is_file() else HERE / "rlq.py"
+
+
 def ensure_daemon():
     Q.mkdir(parents=True, exist_ok=True)
     f = open(Q / "daemon.lock", "a+")
@@ -957,7 +964,7 @@ def ensure_daemon():
         return
     f.close()
     log = open(Q / "daemon.log", "a")
-    subprocess.Popen([sys.executable, "-I", str(HERE / "rlq.py"), "daemon"], stdin=subprocess.DEVNULL, stdout=log,
+    subprocess.Popen([sys.executable, "-I", str(service_script()), "daemon"], stdin=subprocess.DEVNULL, stdout=log,
                      stderr=log, start_new_session=True, cwd=str(MAIN))
 
 
