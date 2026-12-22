@@ -6,6 +6,7 @@ pub mod audio_hash;
 pub mod com;
 pub mod core;
 pub mod debug;
+pub mod digest;
 #[cfg(test)]
 mod env_tests;
 pub mod flat;

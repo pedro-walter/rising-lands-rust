@@ -92,6 +92,8 @@ impl Opts {
 /// One headless run of the game.
 #[derive(Clone, Debug, Default)]
 struct Run {
+    /// The game to run; `None`: the one of this build.
+    bin: Option<PathBuf>,
     args: Vec<String>,
     env: Vec<(String, String)>,
     user: PathBuf,
@@ -110,7 +112,10 @@ impl Run {
             std::fs::remove_dir_all(&self.user)?;
         }
         std::fs::create_dir_all(&self.user)?;
-        let mut c = Command::new(game_bin()?);
+        let mut c = Command::new(match &self.bin {
+            Some(b) => b.clone(),
+            None => game_bin()?,
+        });
         c.args(&self.args).env("RL_HEADLESS", "1").env("RL_USERDIR", &self.user);
         for k in [
             "RL_SCRIPT",
@@ -121,6 +126,7 @@ impl Run {
             "RL_STATE_DUMP",
             "RL_SCREEN_DUMP",
             "RL_AUDIO_HASH",
+            "RL_DIGEST",
             // The two-copy harness (MP-01): a replay never opens a socket.
             "RL_MP_NET",
             "RL_MP_TRACE",
@@ -255,7 +261,7 @@ pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
                 ("RL_RECORD".into(), rec.display().to_string()),
                 ("RL_HASHES".into(), hashes.display().to_string()),
             ];
-            Ok((n.clone(), Run { args: s.args, env, user: o.work.join(n).join("record") }))
+            Ok((n.clone(), Run { bin: None, args: s.args, env, user: o.work.join(n).join("record") }))
         })
         .collect::<Res<Vec<_>>>()?;
     let res = par_map(&runs, o.jobs, |(n, r)| {
@@ -295,6 +301,18 @@ pub(crate) fn check_run_timed(o: &Opts, n: &str, tag: &str, got: &[Frame], secs:
 
 /// Replays `rec`, returning the per-frame hashes.
 pub(crate) fn replay_run(o: &Opts, name: &str, rec: &Path, tag: &str, extra: &[(String, String)]) -> Res<Vec<Frame>> {
+    replay_with(None, o, name, rec, tag, extra)
+}
+
+/// [`replay_run`] with the game binary `bin` (`None`: this build's).
+pub(crate) fn replay_with(
+    bin: Option<&Path>,
+    o: &Opts,
+    name: &str,
+    rec: &Path,
+    tag: &str,
+    extra: &[(String, String)],
+) -> Res<Vec<Frame>> {
     let dir = o.work.join(name);
     let hashes = dir.join(format!("{tag}.hashes"));
     let mut env = vec![
@@ -304,7 +322,8 @@ pub(crate) fn replay_run(o: &Opts, name: &str, rec: &Path, tag: &str, extra: &[(
         ("RL_TICKS".into(), "1000000".into()),
     ];
     env.extend(extra.iter().cloned());
-    Run { args: Vec::new(), env, user: dir.join(format!("user-{tag}")) }.exec()?;
+    let bin = bin.map(Path::to_path_buf);
+    Run { bin, args: Vec::new(), env, user: dir.join(format!("user-{tag}")) }.exec()?;
     read_hashes(&hashes)
 }
 
