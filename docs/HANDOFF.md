@@ -97,7 +97,8 @@ the waves of a long game (mission 22 after about 24 minutes, mission 24 after ab
 
 **P6's plan is `docs/P6_PLAN.md`: waves 1 and 2 (P6-10 to P6-14, P6-18) are approved (owner, 2026-12-22), batch files written; the rest waits.**
 P6-10 is done: tag `p6-base`, frozen binaries in `local/oracle-archive/p6-base/`, `scenarios/BASELINES` and its guard `tools/baselines.py` (`docs/ORACLE.md`).
-P6-11 is done: `replay`, `validate` and the queue also compare the sound with `scenarios/*.audio` (48 of 57 from the original's code); a new scenario needs `.rec`, `.hashes` and `.audio`.
+P6-11 is done: `replay`, `validate` and the queue also compare the sound with `scenarios/*.audio` (48 of 57 from the original's code); `rl-tool record` writes all a new scenario needs.
+P6-12 is done: `.pixels` (the picture without addresses) and `.saves` (written save files) are compared as well; saves of the original format hold no heap addresses (`docs/ORACLE.md`).
 Until 2026-12-23 13:00 batches run in parallel, on branches in worktrees (owner); after that one at a time again.
 The queue's cloud is off on the owner's word.
 
@@ -109,7 +110,7 @@ The queue's cloud is off on the owner's word.
 * Game rows still `ported`: the six Korean and Japanese glyph rows, no such font in the PT-BR release; the owner accepted them as
   unit-tested (2026-12-18, `batches/P5-10.md`).
 * Giants' code no replay reaches (P6-01 cut it from about 55% to 24% of `0x44bc74` and from 34% to 23% of `0x45442c`):
-  what is left needs real map situations (`batches/P6-01.md`), and `0x407dd3`'s marker tiles (no replay hashes pixels).
+  what is left needs real map situations (`batches/P6-01.md`), and `0x407dd3`'s marker tiles (replays hash the picture, but none shows them).
   P6-01's fuzz divergence (`gen_step.py 140 0x7004 4`) is explained: an attack (state 1/0x18) poked with no target mode
   makes the reach test `0x446cb5` read a goal word the original never set (stack garbage); the generator now gives
   those a mode, and the guarded `m01-step4` is recorded (`batches/P6-01.md`).
