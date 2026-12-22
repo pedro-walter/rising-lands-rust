@@ -554,3 +554,8 @@ fn game_frame(ctx: &mut Ctx) {
         SCREEN_ID.set(ctx, 0x16);
     }
 }
+
+#[cfg(test)]
+mod change_tests;
+#[cfg(test)]
+mod draw_tests;

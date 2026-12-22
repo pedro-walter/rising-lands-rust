@@ -63,15 +63,15 @@ const CD_COMMANDS: [(u32, &str); 5] = [
     (MCI_TRACK_LENGTH, "status cd length track %d"),
 ];
 
-struct Stage {
-    d: Disk,
+pub(crate) struct Stage {
+    pub(crate) d: Disk,
     /// The keys down in the next tick, and for how many polls.
     keys: Vec<(u32, u32)>,
 }
 
 impl Stage {
     /// The game on `screen`, its players all without a controller, in tick 1.
-    fn new(tag: &str, screen: u8) -> Stage {
+    pub(crate) fn new(tag: &str, screen: u8) -> Stage {
         let mut d = game_disk(&format!("tick-{tag}"));
         for name in ["World", "net"] {
             std::fs::create_dir(d.dir.join(name)).unwrap();
@@ -123,7 +123,7 @@ impl Stage {
         Stage { d, keys: vec![] }
     }
 
-    fn ctx(&mut self) -> Ctx<'_> {
+    pub(crate) fn ctx(&mut self) -> Ctx<'_> {
         self.d.b.ctx()
     }
 
@@ -168,7 +168,7 @@ impl Stage {
     }
 
     /// The object for network games.
-    fn online(&mut self) {
+    pub(crate) fn online(&mut self) {
         let c = &mut self.ctx();
         session::enum_providers(c, PROVIDER_NAMES, PROVIDER_COUNT.addr);
         assert_eq!(session::create_object(c, 0), 0);

@@ -558,7 +558,7 @@ fn step(ctx: &mut Ctx, entry: &Entry) {
 }
 
 #[cfg(test)]
-mod screen_tests;
+pub(crate) mod screen_tests;
 
 #[cfg(test)]
 mod tests {
