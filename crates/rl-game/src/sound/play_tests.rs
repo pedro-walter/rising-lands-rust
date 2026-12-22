@@ -302,6 +302,10 @@ fn an_extra_index_is_free_until_its_channel_plays_and_after_it_stopped() {
     let at = free_extra_index(c).unwrap();
     assert_eq!(start_channel(c, 0x7777, BANK, at, 0, 0x80), 0);
     assert_eq!((c.rd32(at), free_extra_index(c)), (u32::MAX, Some(at)));
+    // Nor does a channel hold it that is not in use, whatever its record still says.
+    c.wr32(at, 1);
+    Channel::at(1).set_index_ptr(c, at);
+    assert_eq!((Channel::at(1).used(c), free_extra_index(c)), (0, Some(at)));
     // All four play: none is left.
     for i in 0..4 {
         let at = free_extra_index(c).unwrap();
