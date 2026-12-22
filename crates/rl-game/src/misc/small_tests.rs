@@ -121,3 +121,26 @@ fn points_start_in_range_and_drift() {
     drift_points(&mut ctx);
     assert_eq!(ctx.rd16(POINTS + 6), snapshot);
 }
+
+#[test]
+fn the_palette_runs_rotate_down_and_are_set() {
+    use crate::layout::misc::PALETTE_ARG;
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    let pal = 0x60_0000;
+    PALETTE_ARG.set(&mut ctx, pal);
+    for i in 0..30u32 {
+        ctx.wr8(pal + i, i as u8);
+    }
+    // Colours 1 to 3 rotate; a run from 6 to 5 leaves colour 6 where it is.
+    log_append(&mut ctx, 1, 3, 0);
+    log_append(&mut ctx, 6, 5, 0);
+    rotate_palette(&mut ctx);
+    let colour = |ctx: &crate::port::Ctx, i: u32| [0, 1, 2].map(|k| ctx.rd8(pal + i * 3 + k));
+    assert_eq!(
+        [0, 1, 2, 3, 4, 6].map(|i| colour(&ctx, i)),
+        [[0, 1, 2], [6, 7, 8], [9, 10, 11], [3, 4, 5], [12, 13, 14], [18, 19, 20]]
+    );
+    // The palette was set: the first time makes the DirectDraw palette.
+    assert_ne!(crate::layout::video::DD_FIRST.get(&ctx), 0);
+}

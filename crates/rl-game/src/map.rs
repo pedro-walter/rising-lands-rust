@@ -394,6 +394,15 @@ mod tests;
 #[cfg(test)]
 mod helper_tests;
 
+#[cfg(test)]
+mod fog_tests;
+
+#[cfg(test)]
+mod draw_tests;
+
+#[cfg(test)]
+mod search_tests;
+
 /// Guest `0x4717e4`: clears [`SCROLL_FLAG`] and sets the scroll to half of each view limit.
 #[port(0x4717e4, abi = "", check = 0x741b_a5f4, clobbers = "eax, eflags")]
 pub fn scroll_from_limits(ctx: &mut Ctx) {

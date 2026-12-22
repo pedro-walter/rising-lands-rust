@@ -632,6 +632,7 @@ mod tests {
 
         assert!(cmd_replay(&o, &[], true).unwrap());
         assert!(cmd_audio_hash(&o, &[]).unwrap());
+        crate::validate::tests::with_fake_game(&d);
         // The three checks at once: an empty fixture directory passes, a changed hash fails.
         let v = |run_difftest: bool, ports: &[&str]| crate::validate::ValidateArgs {
             opts: o.clone(),

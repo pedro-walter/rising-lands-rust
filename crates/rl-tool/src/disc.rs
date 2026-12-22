@@ -139,7 +139,7 @@ impl Disc {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn tmp(name: &str) -> std::path::PathBuf {
@@ -162,7 +162,7 @@ mod tests {
 
     /// Mode 2 image, 45 sectors: ISO at the start, audio tracks at sectors 40..42 and 42..45.
     /// Root (2 sectors, 18-19): `.`, `..`, README.TXT;1, NOEXT.;1, SUB/, DIRECTX/ (second sector).
-    fn image() -> Vec<u8> {
+    pub(crate) fn image() -> Vec<u8> {
         let mut img = vec![0u8; 45 * RAW];
         let mut put = |lba: usize, data: &[u8]| {
             img[lba * RAW + USER_OFFSET..lba * RAW + USER_OFFSET + data.len()].copy_from_slice(data)

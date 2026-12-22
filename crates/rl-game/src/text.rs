@@ -539,6 +539,9 @@ pub fn draw_glyph_japanese(ctx: &mut Ctx, x: u32, y: u32, colour: u8, code: u32,
 }
 
 #[cfg(test)]
+mod dbcs_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::port::testing::FlatBackend;
@@ -629,7 +632,8 @@ mod tests {
         crate::layout::sprites::SPRITE_TABLE.set(&mut ctx, table);
         crate::layout::sprites::SCREEN_BUFFER.set(&mut ctx, 0x70_0000);
         crate::layout::sprites::SCREEN_STRIDE.set(&mut ctx, 0x40);
-        for (index, w) in [(0x23d5u32 + 0x21, 2u16), (0x23d5 + 0x4c, 3)] {
+        // The space has a picture too (the first of the font), which is not drawn.
+        for (index, w) in [(0x23d5u32 + 0x21, 2u16), (0x23d5 + 0x4c, 3), (0x23d5, 3)] {
             let rec = 0x58_0000 + index * 0x10;
             ctx.wr32(table + index * 4 - 4, rec);
             ctx.wr16(rec, w);

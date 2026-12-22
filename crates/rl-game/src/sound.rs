@@ -13,6 +13,9 @@ use rl_host::dsound::{Format, NewBuffer};
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod play_tests;
+
 /// `Release` of a DirectSound object: the references left.
 fn release_object(ctx: &mut Ctx, object: u32) -> u32 {
     ctx.push_residue(&[object]);

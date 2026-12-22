@@ -66,6 +66,9 @@ fn rectangles_are_clipped_to_the_view_limits() {
     get_rect(&mut ctx, 0xffff, 7, 3, 2, 0x65_0000);
     let back: Vec<u8> = (0..6).map(|i| ctx.rd8(0x65_0000 + i)).collect();
     assert_eq!(back, [0, 2, 3, 0, 0, 0]);
+    // The last column of the view is drawn, the one past it is not.
+    put_rect(&mut ctx, 14, 0, 3, 1, 0x64_0000);
+    assert_eq!((&row(&ctx, 0)[14..], row(&ctx, 1)[0]), (&[1, 2][..], 0));
 }
 
 #[test]
@@ -146,6 +149,8 @@ fn clipped_sprite_blit_and_its_returns() {
     // The right edge clips the last pixels of a run.
     draw_clipped(&mut ctx, 14, 1, 1, 1);
     assert_eq!(&row(&ctx, 1)[12..], &[0, 0, 0, 2]);
+    // Nothing spills into the next rows.
+    assert_eq!((&row(&ctx, 2)[..2], &row(&ctx, 3)[..2]), (&[0, 0][..], &[0, 0][..]));
     // Without the clip flag the 800 by 600 limits apply and the return is 0x257 when far below.
     assert_eq!(draw_clipped(&mut ctx, 0, 0x300, 1, 0), 0x257);
 }
@@ -203,4 +208,81 @@ fn remap_d_follows_the_brightness() {
     }
     build_remap_d(&mut ctx, 0x0062_0000);
     assert_eq!((ctx.rd8(0x0060_0000), ctx.rd8(0x0060_0080), ctx.rd8(0x0060_00ff)), (0x2f, 0x2f - 16, 0x2f - 31));
+}
+
+#[test]
+fn rows_above_the_clip_rectangle_are_skipped() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    ctx.wr16(VIEW_RECT, 3);
+    // 4 by 4: a skip and a literal run in each of the two hidden rows, then two shown.
+    let data = [1u8, 0xfd, 2, 3, 4, 0xfc, 5, 6, 7, 8, 0xfc, 9, 10, 11, 12, 2, 0xfe, 13, 14];
+    put_sprite(&mut ctx, 1, 4, 4, &data);
+    assert_eq!(draw_clipped(&mut ctx, 2, 1, 1, 1), 0x0062_0020);
+    assert_eq!(&row(&ctx, 1)[..8], &[0; 8]);
+    assert_eq!(&row(&ctx, 2)[..8], &[0; 8]);
+    assert_eq!(&row(&ctx, 3)[..8], &[0, 0, 9, 10, 11, 12, 0, 0]);
+    assert_eq!(&row(&ctx, 4)[..8], &[0, 0, 0, 0, 13, 14, 0, 0]);
+    // Entirely above the rectangle: the record, and nothing drawn.
+    ctx.wr16(VIEW_RECT, 7);
+    assert_eq!(draw_clipped(&mut ctx, 2, 0, 1, 1), 0x0062_0020);
+    assert_eq!(&row(&ctx, 3)[..8], &[0, 0, 9, 10, 11, 12, 0, 0]);
+    assert_eq!(&row(&ctx, 0)[..8], &[0; 8]);
+}
+
+#[test]
+fn rle_rows_remap_the_literals_into_a_record() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    const FIELDS: u32 = 0x0063_0000;
+    const OUT: u32 = 0x0064_0000;
+    const DATA: u32 = 0x0065_0000;
+    crate::layout::map::RECORD_FIELD.set(&mut ctx, FIELDS);
+    for (i, rec) in [0x0066_0000u32, 0x0066_0100].into_iter().enumerate() {
+        ctx.wr32(FIELDS + i as u32 * 4, rec);
+    }
+    ctx.wr32(0x0066_0000 + 8, OUT);
+    ctx.wr16(0x0066_0100, 4);
+    ctx.wr16(0x0066_0102, 2);
+    ctx.wr32(0x0066_0100 + 8, DATA);
+    // Row 0: skip 1, map two bytes, skip 1; row 1: map four.
+    ctx.wr_bytes(DATA, &[1, 0xfe, 9, 9, 1, 0xfc, 9, 9, 9, 9]);
+    REMAP_A.set(&mut ctx, 0x0067_0000);
+    for v in 0..=255u8 {
+        ctx.wr8(0x0067_0000 + v as u32, v.wrapping_add(1));
+    }
+    for i in 0..12 {
+        ctx.wr8(OUT + i, 10 + i as u8);
+    }
+    draw_rle_rows(&mut ctx, 1, 2);
+    let out: Vec<u8> = (0..11).map(|i| ctx.rd8(OUT + i)).collect();
+    // The destination is one byte on at the start of each row: offsets 2 and 3, then 6 to 9.
+    assert_eq!(out, [10, 11, 13, 14, 14, 15, 17, 18, 19, 20, 20]);
+}
+
+#[test]
+fn outline_corners_in_the_wrong_order_are_swapped() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    outline_rect(&mut ctx, 4, 3, 1, 1, 7, 0);
+    assert_eq!(&row(&ctx, 1)[..6], &[0, 7, 7, 7, 7, 0]);
+    assert_eq!(&row(&ctx, 2)[..6], &[0, 7, 0, 0, 7, 0]);
+    assert_eq!(&row(&ctx, 3)[..6], &[0, 7, 7, 7, 7, 0]);
+    assert_eq!(&row(&ctx, 4)[..6], &[0; 6]);
+}
+
+#[test]
+fn a_divided_palette_saturates() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    const POINTS: u32 = 0x0064_0000;
+    REMAP_B.set(&mut ctx, 0x0067_0000);
+    LOG_COUNT.set(&mut ctx, 0);
+    // Entry 1 is white, entry 2 mid grey, the rest black.
+    ctx.wr_bytes(POINTS + 3, &[0xff, 0xff, 0xff, 100, 100, 100]);
+    divided_remap_b(&mut ctx, POINTS, 10);
+    // 100 * 100 / 10 is over 0xff: white. Black becomes 0x1e, nearest to black.
+    assert_eq!((ctx.rd8(0x0067_0002), ctx.rd8(0x0067_0001), ctx.rd8(0x0067_0000)), (1, 1, 0));
 }

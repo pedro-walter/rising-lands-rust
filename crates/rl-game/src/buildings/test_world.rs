@@ -41,6 +41,7 @@ pub fn town() -> FlatBackend {
         let fp = BuildingFootprint::at(kind as u32);
         fp.set_width(c, side);
         fp.set_height(c, side);
+        fp.set_mask(c, MASKS[kind as usize]);
         for i in 0..(side * side) as u32 {
             c.wr8(MASKS[kind as usize] + i, 1);
         }
