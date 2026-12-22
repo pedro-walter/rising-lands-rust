@@ -333,6 +333,31 @@ fn release_all_releases_every_channel_and_leaves_the_registers_on_the_stack() {
 }
 
 #[test]
+fn a_master_volume_change_resends_a_channel_whose_own_volume_did_not() {
+    let mut b = FlatBackend::default();
+    let mixer = b.cd.clone();
+    let mut ctx = b.ctx();
+    mixer_setup(&mut ctx);
+    let ip = play_new(&mut ctx, 0, K1, 0x80);
+    let buf = buffer_of(&ctx, ip);
+    channel_of(&ctx, ip).set_volume_dirty(&mut ctx, 0);
+    MASTER_VOLUME.set(&mut ctx, 0x80);
+    MASTER_DIRTY.set(&mut ctx, 1);
+    update_volumes(&mut ctx);
+    assert_eq!(mixer.lock().unwrap().voices[&buf].volume, -4);
+}
+
+#[test]
+fn volume_zero_with_another_sound_releases_and_starts_nothing() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    mixer_setup(&mut ctx);
+    let ip = play_new(&mut ctx, 0, K1, 0x80);
+    assert_eq!(start_channel(&mut ctx, K2, BANK, ip, 0, 0), 1);
+    assert_eq!((ctx.rd32(ip), CHANNEL_TOP.get(&ctx)), (u32::MAX, CHANNEL_TOP_EMPTY));
+}
+
+#[test]
 fn changing_a_volume() {
     let mut b = FlatBackend::default();
     let mixer = b.cd.clone();

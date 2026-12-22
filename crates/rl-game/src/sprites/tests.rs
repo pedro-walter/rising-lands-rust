@@ -66,6 +66,9 @@ fn rectangles_are_clipped_to_the_view_limits() {
     get_rect(&mut ctx, 0xffff, 7, 3, 2, 0x65_0000);
     let back: Vec<u8> = (0..6).map(|i| ctx.rd8(0x65_0000 + i)).collect();
     assert_eq!(back, [0, 2, 3, 0, 0, 0]);
+    // The last column of the view is drawn, the one past it is not.
+    put_rect(&mut ctx, 14, 0, 3, 1, 0x64_0000);
+    assert_eq!((&row(&ctx, 0)[14..], row(&ctx, 1)[0]), (&[1, 2][..], 0));
 }
 
 #[test]
@@ -146,6 +149,8 @@ fn clipped_sprite_blit_and_its_returns() {
     // The right edge clips the last pixels of a run.
     draw_clipped(&mut ctx, 14, 1, 1, 1);
     assert_eq!(&row(&ctx, 1)[12..], &[0, 0, 0, 2]);
+    // Nothing spills into the next rows.
+    assert_eq!((&row(&ctx, 2)[..2], &row(&ctx, 3)[..2]), (&[0, 0][..], &[0, 0][..]));
     // Without the clip flag the 800 by 600 limits apply and the return is 0x257 when far below.
     assert_eq!(draw_clipped(&mut ctx, 0, 0x300, 1, 0), 0x257);
 }

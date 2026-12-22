@@ -111,3 +111,36 @@ fn a_section_code_without_a_name_reads_nothing() {
     }
     assert_eq!(LINE_COUNT.get(&ctx), 7);
 }
+
+/// An open binary file for reading whose bytes are `bytes`.
+fn open_text(ctx: &mut Ctx, bytes: &[u8]) {
+    const FILE: u32 = 0x54_0000;
+    const TAPE: u32 = 0x66_0000;
+    // The file's lock routines are bare returns.
+    for lock in [0x49_90d0, 0x49_90d4] {
+        ctx.wr32(lock, 0x48_e7cc);
+    }
+    ctx.wr_bytes(TAPE, bytes);
+    for (field, v) in [(0, TAPE), (4, bytes.len() as u32), (8, TAPE), (0xc, 0x41), (0x14, 0x60_0000)] {
+        ctx.wr32(FILE + field, v);
+    }
+    crate::savefile::OPEN_FILE.set(ctx, FILE);
+}
+
+#[test]
+fn a_section_is_copied_line_by_line_without_its_comments() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    const TABLE: u32 = 0x67_0000;
+    // Section 1's name.
+    ctx.wr_bytes(SECTION_NAMES[1].1, b"XY\0");
+    crate::layout::misc::DWORD_TABLE_PTR.set(&mut ctx, TABLE);
+    for i in 0..3 {
+        ctx.wr32(TABLE + i * 4, TABLE + 0x100 + i * 0x20);
+    }
+    open_text(&mut ctx, b"junk\n//[XY]\n[XY]\n/skip\nhello\nbye\n[NEXT]\nmore\n");
+    load_section(&mut ctx, SECTION_NAMES[1].0, 0);
+    assert_eq!(LINE_COUNT.get(&ctx), 2);
+    let line = |ctx: &Ctx, i: u32| ctx.host_cstr(TABLE + 0x100 + i * 0x20);
+    assert_eq!((line(&ctx, 0).as_str(), line(&ctx, 1).as_str()), ("hello", "bye"));
+}

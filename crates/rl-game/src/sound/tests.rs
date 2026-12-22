@@ -120,6 +120,13 @@ fn pair_stacks() {
     assert_eq!(find_pair_a(&mut ctx, 1, 2), PAIRS_A);
     assert_eq!(find_pair_a(&mut ctx, 1, 3), 0);
     assert_eq!(pairs_a_full(&mut ctx), 0);
+    // Ten pairs (top index 9) are full, nine are not.
+    for (top, full) in [(8, 0), (9, 1)] {
+        PAIRS_A_TOP.set(&mut ctx, top);
+        PAIRS_B_TOP.set(&mut ctx, top);
+        assert_eq!((pairs_a_full(&mut ctx), pairs_b_full(&mut ctx)), (full, full));
+    }
+    PAIRS_A_TOP.set(&mut ctx, 0);
     assert_eq!(pop_pair_a(&mut ctx, P), 1);
     assert_eq!((ctx.rd32(P), ctx.rd32(P + 4), ctx.rd32(E + 0x20)), (0x77, E, P));
     assert_eq!((ctx.rd32(PAIRS_A), ctx.rd32(PAIRS_A + 4), PAIRS_A_TOP.get(&ctx)), (0, 0, -1));

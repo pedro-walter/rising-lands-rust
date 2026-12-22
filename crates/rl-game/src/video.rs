@@ -968,7 +968,7 @@ mod tests {
         let text = count_frame(&mut ctx);
         assert_eq!((text, ctx.host_cstr(text).as_str()), (NUMBER_TEXT, "205"));
         assert_eq!((FRAME_COUNT.get(&ctx), LAST_TICK.get(&ctx), ctx.rd8(FPS_TEXT)), (42, 0, 0));
-        for (count, want) in [(41, "42"), (6, "07"), (150, "99")] {
+        for (count, want) in [(41, "42"), (6, "07"), (99, "99"), (150, "99")] {
             FPS_TICK.set(&mut ctx, 0u32.wrapping_sub(1000));
             FRAME_COUNT.set(&mut ctx, count);
             count_frame(&mut ctx);
