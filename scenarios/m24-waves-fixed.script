@@ -1,0 +1,15 @@
+# Mission 24 (P6-06), fixed rules: the count of the monsters' orders poked to 50, with 5 monsters alive, and one spawn
+# point sending a big wave every 60 ticks. Waves come until 50 are alive (docs/FIXES.md C40); without the fix none does.
+rules fixed
+args --skip-intro
+ticks 1300
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+255t:dbg:poke 496fe4 24 1
+300t:move:318,528
+305t:click:318,528
+500t:dbg:poke 50b178 50 4
+600t:dbg:poke 50a9d4 60 2
+600t:dbg:poke 50a9d2 24576 2

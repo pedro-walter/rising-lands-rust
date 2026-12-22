@@ -7,6 +7,7 @@ use super::{corner_tile, sites};
 use crate::layout::buildings::{Building, BuildingType, CLAN_BUILDING, UNAFFORDED_A};
 use crate::layout::economy::Storage;
 use crate::layout::map::{TERRAIN_MARKERS, TILE_OCCUPANT_PTR, VIEW_H, VIEW_W, VIEW_X};
+use crate::layout::sound::{CHANNEL_TOP, CHANNEL_TOP_EMPTY, Channel, EXTRA_INDEXES};
 use crate::layout::units::{LIST_OWNER, unit};
 use crate::map::scan::watch_disc;
 use crate::minimap::BUF_SHOWN;
@@ -383,6 +384,75 @@ fn c34_the_clan_that_leaves_a_building_hears_it() {
         let heard = is_fixed && listener == HUMAN;
         assert_eq!(building_sound(c, h), heard.then_some((key(BARRACKS, 0x2600), 0x100)), "{is_fixed} {listener}");
         assert_eq!(h.owner(c), NOBODY);
+    }
+}
+
+/// The keys of the sounds that play beside the one of their building.
+fn beside(ctx: &Ctx) -> Vec<u32> {
+    let playing = |at: u32| {
+        let ch = Channel::at(ctx.rd32(at));
+        (ch.addr < Channel::at(Channel::COUNT).addr && ch.used(ctx) != 0 && ch.index_ptr(ctx) == at)
+            .then(|| ctx.rd32(ch.addr))
+    };
+    (0..EXTRA_INDEXES.len).filter_map(|i| playing(EXTRA_INDEXES.at(i))).collect()
+}
+
+/// The click of a double click starts the building's own sound; the building is left while it plays.
+#[test]
+fn c34_leaving_is_heard_beside_the_sound_of_the_click() {
+    const CLICKED: u32 = 0x1_0000;
+    const COMING_DOWN: u8 = 3;
+    for (is_fixed, listener, state, heard) in [
+        (true, HUMAN, 5, true),
+        (true, OTHER, 5, false),
+        (true, HUMAN, COMING_DOWN, false),
+        (false, HUMAN, 5, false),
+        (false, NOBODY, 5, false),
+    ] {
+        let mut b = if is_fixed { fixed(town()) } else { town() };
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        LIST_OWNER.set(c, listener);
+        for v in [VIEW_W, VIEW_H, VIEW_X] {
+            v.set(c, 0);
+        }
+        let h = house(c, 1, HUMAN, BARRACKS, NEAR);
+        h.set_state(c, state);
+        change_sound(c, 1, 3, 0);
+        remove_building(c, 1);
+        let what = format!("{is_fixed} {listener} {state}");
+        assert_eq!(h.owner(c), NOBODY);
+        assert_eq!(building_sound(c, h), Some((CLICKED, 0x100)), "the sound of the click goes on: {what}");
+        assert_eq!(beside(c), if heard { vec![key(BARRACKS, 0x2600)] } else { vec![] }, "{what}");
+        if !is_fixed {
+            assert_eq!([0, 1, 2, 3].map(|i| EXTRA_INDEXES.get(c, i)), [0; 4], "never written: {what}");
+        }
+    }
+}
+
+/// Four such sounds at once, a fifth is not heard; when all channels are released (the menu does it,
+/// and so every save and load) nothing stays behind, however often it happens.
+#[test]
+fn c34_no_channel_is_left_over() {
+    let mut b = fixed(town());
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    LIST_OWNER.set(c, HUMAN);
+    for round in 0..30 {
+        for id in 1..=5 {
+            house(c, id, HUMAN, BARRACKS, NEAR);
+            change_sound(c, id, 3, 0);
+            remove_building(c, id as u32);
+            assert_eq!(beside(c).len(), id.min(4) as usize, "round {round}");
+        }
+        assert_eq!(CHANNEL_TOP.get(c), CHANNEL_TOP_EMPTY + 5 + 4);
+        crate::sound::release_all_channels(c, 0, 0, 0);
+        // The release skips a waiting sound whose record another one moved into, as the original's does.
+        while CHANNEL_TOP.get(c) != CHANNEL_TOP_EMPTY {
+            crate::sound::release_all_channels(c, 0, 0, 0);
+        }
+        assert_eq!(beside(c), []);
+        assert_eq!([0, 1, 2, 3].map(|i| EXTRA_INDEXES.get(c, i)), [u32::MAX; 4]);
     }
 }
 

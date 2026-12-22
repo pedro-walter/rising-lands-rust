@@ -1,0 +1,33 @@
+# Mission 7 (P6-05), fixed rules: the farm, the market and the store are left with a click and a double click, one after
+# the other, and each is heard beside the sound of the click (docs/FIXES.md C34). The first two overlap; the menu
+# is opened while the store's still plays. Under the original rules only the clicks are heard.
+rules fixed
+args --skip-intro
+ticks 900
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+255t:dbg:poke 496fe4 7 1
+300t:move:318,528
+305t:click:318,528
+500t:dbg:poke 508720 78 2
+500t:dbg:poke 508722 42 2
+520t:move:312,235
+522t:click:312,235
+525t:up:312,235
+530t:dclick:312,235
+533t:up:312,235
+540t:move:590,270
+542t:click:590,270
+545t:up:590,270
+550t:dclick:590,270
+553t:up:590,270
+780t:dbg:poke 508720 77 2
+780t:dbg:poke 508722 54 2
+790t:move:285,219
+792t:click:285,219
+795t:up:285,219
+800t:dclick:285,219
+803t:up:285,219
+840t:key:27
