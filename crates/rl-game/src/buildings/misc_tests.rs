@@ -237,10 +237,10 @@ fn a_unit_appears_at_the_first_building_of_the_clan() {
         let mut b = town();
         let ctx = &mut b.ctx();
         for i in 0..40u32 {
-            ctx.wr16(0x4e296c + i * 2, 0xffff);
+            ctx.wr16(crate::layout::trade::SLOTS + i * 2, 0xffff);
         }
         let h = house(ctx, ID, OTHER, 1, AT);
-        ctx.wr16(0x4e296c + 0x14 + 4, ID);
+        ctx.wr16(crate::layout::trade::SLOTS + 0x14 + 4, ID);
         spawn_at_clan_building(ctx, kind, OTHER);
         let (n, value) = {
             let e = entries(ctx, list(h));
@@ -263,7 +263,7 @@ fn nothing_appears_for_a_clan_without_buildings() {
     let mut b = town();
     let ctx = &mut b.ctx();
     for i in 0..40u32 {
-        ctx.wr16(0x4e296c + i * 2, 0xffff);
+        ctx.wr16(crate::layout::trade::SLOTS + i * 2, 0xffff);
     }
     spawn_at_clan_building(ctx, 1, OTHER);
     assert_eq!(unit(ctx, 0).state(ctx), 0);
