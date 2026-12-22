@@ -920,3 +920,5 @@ mod threats_tests;
 mod construction_tests;
 #[cfg(test)]
 mod events_tests;
+#[cfg(test)]
+mod traffic_tests;
