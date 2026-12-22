@@ -73,9 +73,8 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 
 **Unit tests first (owner, 2026-12-18): workspace line coverage over 90% before P6 is even planned.** Baseline 62.3%.
 Batches UT-01 .. UT-20, one at a time; procedure, conventions and the per-batch table in `docs/UNIT_TESTS.md`, the model
-for each batch in `batches/README.md`. Done: UT-01 to UT-04, UT-06, UT-07, UT-08, UT-09, UT-11, UT-12, UT-16, UT-17.
-Next: the other sonnet ones, hardest first (the owner's instruction): UT-05, UT-13, UT-10, UT-18, UT-15, UT-19;
-UT-14 (Sonnet too: the owner's decision of 2026-12-22), UT-20 closes. The synthetic maps `units/test_world.rs` (`battlefield` for
+for each batch in `batches/README.md`. Done: UT-01 to UT-09, UT-11, UT-12, UT-16, UT-17, UT-18.
+Under way: UT-10, UT-13, UT-14, UT-15, UT-19; UT-20 closes. The synthetic maps `units/test_world.rs` (`battlefield` for
 fights) and `ai/test_world.rs` (`ai_world`, a computer player on it) `tick/screen_tests.rs` (`Stage`, a tick of any screen) and
 `buildings/test_world.rs` (`town`, buildings on the AI's map) are there for the other batches.
 
@@ -88,9 +87,16 @@ The owner is to playtest them.
 
 **P6-03 is done (2026-12-22)**: the other suspected bugs of the original, C26 to C36 and C39, and more of C22 and C23, on with `RL_RULES=fixed` only
 (owner: fix all but what P6 rewrites anyway). `docs/FIXES.md` has a list "Waiting for P6": **planning P6 has to pick it up**.
-Found in this batch and approved by the owner, **open as `batches/P6-04.md`**: C37 (a store given up may leave another clan's goods) and
-C38 (a delivery to an overfull store). The owner playtests P6-02 and P6-03 meanwhile (`local/playtest/rising-lands`, a copy of the build
-of 2026-12-22, started with `RL_RULES=fixed`); nobody has played them yet. No batch is running; start the next on the owner's word.
+The owner playtests P6-02 and P6-03 meanwhile (`local/playtest/rising-lands`, a copy of the build of 2026-12-22, started with
+`RL_RULES=fixed`); nobody has played them yet.
+
+**P6-04 is done (2026-12-22)**: C37 (a store given up leaves its own clan's goods) and C38 (a delivery to an overfull store leaves the
+stock alone), on with `RL_RULES=fixed` only. Confirmed, not fixed, for the owner: dead monsters stay in `MONSTER_ORDER_TOTAL` and stop
+the waves of a long game (mission 22 after about 24 minutes, mission 24 after about 42; a fix makes late missions harder);
+`feed_group_units` skips one unit for one turn (2.5 s) when another leaves healed.
+
+**P6 has a draft plan, `docs/P6_PLAN.md`, waiting for the owner's decisions.** The UT batches run several at a time on 2026-12-22/23
+(branches `batch/<id>`, worktrees in `.claude/worktrees`); the queue's cloud is off on the owner's word.
 
 ## Other open items
 

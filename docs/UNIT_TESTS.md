@@ -85,7 +85,7 @@ small leftover files and libc behaviour, escalating to sonnet if a file resists 
 | UT-02 Units: walking and routes | opus | 1592 | 1500 | 5.8 | 99.0 |
 | UT-03 Units: unit step and work step (the giants) | opus | 1210 | 1068 | 11.7 | 99.5 |
 | UT-04 Units: combat and projectiles | opus | 1239 | 963 | 22.3 | 99.3 |
-| UT-05 Units: lifecycle, orders, carriers, selection | sonnet | 4749 | 1772 | 62.7 | |
+| UT-05 Units: lifecycle, orders, carriers, selection | sonnet | 4749 | 1772 | 62.7 | 99.1 |
 | UT-06 AI: planner, economy, control | opus | 1199 | 1185 | 1.2 | 99.4 |
 | UT-07 AI: waves, ghosts, save/load | opus | 1146 | 963 | 16.0 | 99.7 |
 | UT-08 AI: script steps, tasks, squads | sonnet | 3289 | 1549 | 52.9 | 98.6 |
