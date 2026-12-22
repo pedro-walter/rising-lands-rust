@@ -78,6 +78,9 @@ mod state_tests;
 mod test_world;
 
 #[cfg(test)]
+mod walk_tests;
+
+#[cfg(test)]
 mod work_tests;
 
 #[cfg(test)]

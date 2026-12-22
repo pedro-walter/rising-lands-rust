@@ -132,6 +132,11 @@ view! {
         facing: u8 @ 0x91,
         /// Ticks per turning step.
         turn_delay: u8 @ 0x93,
+        /// Ticks since the last turning step.
+        turn_ticks: u8 @ 0x92,
+        /// How far the unit is on its way to the next tile (of 32), and what one tick adds.
+        progress: u8 @ 0x97,
+        speed: u8 @ 0x98,
         /// The order a walk (state 0x13) interrupted, a state number.
         order: u16 @ 0xa0,
         /// The tile that order was heading for.
@@ -149,6 +154,16 @@ view! {
         target_mode: u8 @ 0xb7,
         /// The target of an attack, or the unit followed (0xffff none).
         target: u16 @ 0xb8,
+        /// The type of the building a builder is to found (0xff none).
+        site_kind: u8 @ 0xbe,
+        /// The tiles queued after [`Unit::work_tile`] (a builder's wall, a type 0xe's round), and
+        /// how many there are. They start at the byte of [`Unit::steal_kind`].
+        waypoints: [u16; 10] @ 0xc4,
+        waypoint_count: u16 @ 0xd8,
+        /// Added to [`Unit::range`] for the fog the unit clears.
+        sight_bonus: u8 @ 0xf5,
+        /// Added to the type's fatigue time.
+        hunger_bonus: u8 @ 0xf8,
         /// The building (or unit) of the current order; the same word as [`Unit::steal_target`].
         order_target: u16 @ 0xc0,
         /// The store a hungry unit walks to (0xffff: a tile), then the ticks since the death.

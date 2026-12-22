@@ -52,8 +52,8 @@ const ROUTE_B: u32 = 0x4e136a;
 const OWN_OCCUPANT: Global<u16> = Global::new(0x4e1772);
 /// Twelve tiles around a 2x2 footprint, `(i32 dx, i32 dy)` each, and per facing pair the ring
 /// index that points towards the target.
-const RING_STEPS: u32 = 0x496228;
-const RING_TOWARDS: u32 = 0x496288;
+pub(super) const RING_STEPS: u32 = 0x496228;
+pub(super) const RING_TOWARDS: u32 = 0x496288;
 
 fn occupant(ctx: &Ctx, tile: u32) -> u16 {
     ctx.rd16(TILE_OCCUPANT_PTR.get(ctx).wrapping_add((tile & 0xffff) * 2))
@@ -526,24 +526,5 @@ pub fn save_state(ctx: &mut Ctx) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn turn_distance_wraps() {
-        assert_eq!(turn_distance(1, 15, 16), 2);
-        assert_eq!(turn_distance(15, 1, 16), 2);
-        assert_eq!(turn_distance(0, 8, 16), 8);
-        assert_eq!(turn_distance(11, 0, 12), 1);
-        assert_eq!(turn_distance(3, 9, 12), 6);
-    }
-
-    #[test]
-    fn footprint_tiles_skip_the_map_edge() {
-        assert_eq!(footprint_tiles(0x0505, true), vec![0x0505]);
-        assert_eq!(footprint_tiles(0x0505, false), vec![0x0505, 0x0504, 0x0405, 0x0404]);
-        assert_eq!(footprint_tiles(0x0500, false), vec![0x0500, 0x0400]);
-        assert_eq!(footprint_tiles(0x0005, false), vec![0x0005, 0x0004]);
-        assert_eq!(footprint_tiles(0x0100, false), vec![0x0100, 0x0000]);
-    }
-}
+#[path = "route_tests.rs"]
+mod tests;

@@ -1,7 +1,9 @@
 //! A small synthetic map for the tests of the per-unit steps ([`super::unit_step`],
-//! [`super::work`]): 64 by 64 tiles of open ground, every tile visible, three clans (0 human and
-//! the list owner, 1 human, 2 AI), a mini-map of one pixel per tile, and a sound bank that knows
-//! every unit sound, so that a started sound can be read back with [`sound_of`].
+//! [`super::work`], [`super::walk`], [`super::building_walk`]) and of the routes
+//! ([`super::route`]): 64 by 64 tiles of open ground, every tile visible, three clans (0 human and
+//! the list owner, 1 human, 2 AI), a mini-map of one pixel per tile, the direction tables of the
+//! route search, a table of effects ([`effects`]), and a sound bank that knows every unit sound,
+//! so that a started sound can be read back with [`sound_of`].
 
 use crate::ai::planner::HANDLER_TABLES;
 use crate::layout::ai::Squad;
@@ -10,12 +12,16 @@ use crate::layout::economy::{Storage, stock};
 use crate::layout::map::*;
 use crate::layout::messages::{MSG_WRITE, Message};
 use crate::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, PLAYERS_PTR, player};
+use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
 use crate::layout::sound::{BANK_C, CHANNEL_TOP, CHANNEL_TOP_EMPTY, Channel};
 use crate::layout::units::{LIST_OWNER, SELECTED_UNIT, UNIT_BLOCKS_PTR, UNITS_PTR, Unit, UnitStats, unit};
+use crate::layout::waves::SPAWN_TEST;
 use crate::layout::{RNG_SEED, TICK_COUNTER};
 use crate::minimap::{BUF_LAYER_B, BUF_LAYER_C, BUF_SHOWN};
 use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, Mem};
+use crate::units::line::{FACING_DIAGONAL, STEP_DX};
+use crate::units::route::{RING_STEPS, RING_TOWARDS};
 
 pub const NONE: u16 = 0xffff;
 pub const NO_SOUND: u32 = 0xffff_ffff;
@@ -33,6 +39,11 @@ const SOUNDS: u32 = 0x60_0000;
 const PLAYERS: u32 = 0x61_0000;
 const BLOCKS: u32 = 0x62_0000;
 const HANDLERS: u32 = 0x63_0000;
+/// The walk paths of the first [`PATH_SLOTS`] units, 0x200 bytes each.
+const PATHS: u32 = 0x68_0000;
+const PATH_SLOTS: u32 = 16;
+const EFFECTS: u32 = 0x69_0000;
+const EFFECT_COUNT: u32 = 100;
 
 fn plane(i: u32) -> u32 {
     PLANES + i * 0x2_0000
@@ -56,10 +67,20 @@ pub fn world() -> FlatBackend {
     for buf in [BUF_SHOWN, BUF_LAYER_B, BUF_LAYER_C] {
         c.wr32(buf, fresh());
     }
+    FILL_MAP_PTR.set(c, fresh());
+    for i in 0..0x100 {
+        REGION_IDENTITY.set(c, i, if i == 0 { 0xff } else { i as u8 });
+        c.wr8(REGION_ONES + i, 1);
+    }
     MINIMAP_W.set(c, 64);
     MINIMAP_H.set(c, 64);
     UNITS_PTR.set(c, UNITS);
     UNIT_BLOCKS_PTR.set(c, BLOCKS);
+    for slot in 0..PATH_SLOTS {
+        c.wr32(BLOCKS + slot * 4, PATHS + slot * 0x200);
+    }
+    PROJECTILES_PTR.set(c, EFFECTS);
+    direction_tables(c);
     SELECTED_UNIT.set(c, NONE);
     PLAYERS_PTR.set(c, PLAYERS);
     for (clan, controller) in [(HUMAN, CONTROLLER_HUMAN), (OTHER, CONTROLLER_HUMAN), (AI, CONTROLLER_AI)] {
@@ -74,7 +95,7 @@ pub fn world() -> FlatBackend {
     }
     CHANNEL_TOP.set(c, CHANNEL_TOP_EMPTY);
     // The unit bank: a count at +4, at +0xc the 12-byte entries (the key first).
-    let extras = [0, 0x500, 0x800, 0xc00, 0x1000];
+    let extras = [0, 0x500, 0x800, 0xc00, 0x1000, 0x1200, 0x1500, 0x2300, 0x2500];
     let mut n = 0;
     for kind in 0..UnitStats::COUNT {
         for extra in extras {
@@ -85,6 +106,81 @@ pub fn world() -> FlatBackend {
     c.wr16(BANK_C + 4, n as u16);
     c.wr32(BANK_C + 0xc, SOUNDS);
     b
+}
+
+/// The eight directions as the route search counts them: facing `2 * i + 1` is `(dx, dy)`, from
+/// the left clockwise.
+pub const DIRECTIONS: [(i32, i32); 8] = [(-1, 0), (-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1)];
+
+/// The tables of the route search ([`super::line`], [`super::route`]) and the tiles each unit
+/// type takes there (1: one, 2 or 3: two by two, the unit's tile at the bottom right).
+fn direction_tables(ctx: &mut Ctx) {
+    let pair = |ctx: &mut Ctx, at: u32, (dx, dy): (i32, i32)| {
+        ctx.wr32(at, dx as u32);
+        ctx.wr32(at + 4, dy as u32);
+    };
+    for (i, d) in (0..).zip(DIRECTIONS) {
+        pair(ctx, STEP_DX + (2 * i + 1) * 8, d);
+    }
+    // The facing by the signs of (dx, dy), as (dx > 0) + 2 * (dy > 0): both differ, same column,
+    // same row.
+    for (i, facing) in (0..).zip([3, 7, 15, 11, 5, 5, 13, 13, 1, 9, 1, 9]) {
+        ctx.wr8(FACING_DIAGONAL + i, facing);
+    }
+    // The twelve places next to a two by two unit, clockwise from the lowest on the left, and
+    // for each direction the place that lies that way.
+    let left = (-2..=1).rev().map(|y| (-2, y));
+    let top = (-1..=1).map(|x| (x, -2));
+    let right = (-1..=1).map(|y| (1, y));
+    let ring: Vec<_> = left.chain(top).chain(right).chain([(0, 1), (-1, 1)]).collect();
+    for (i, &d) in (0..).zip(&ring) {
+        pair(ctx, RING_STEPS + i * 8, d);
+    }
+    for (i, place) in (0..).zip([1, 3, 5, 7, 8, 9, 10, 11]) {
+        ctx.wr8(RING_TOWARDS + i, place);
+    }
+    for kind in 0..UnitStats::COUNT {
+        let tiles = match kind {
+            0xb..=0xf => 2,
+            3 | 0x10 | 0x18 | 0x19 => 3,
+            _ => 1,
+        };
+        SPAWN_TEST.set(ctx, kind, tiles);
+    }
+}
+
+/// Gives the unit the tiles still to walk, the next one last.
+pub fn set_path(ctx: &mut Ctx, slot: u16, tiles: &[u16]) {
+    let at = PATHS + slot as u32 * 0x200;
+    ctx.wr16(at, tiles.len() as u16);
+    for (i, &t) in (1..).zip(tiles) {
+        ctx.wr16(at + i * 2, t);
+    }
+}
+
+/// The tiles the unit still has to walk, the next one last.
+pub fn path(ctx: &Ctx, slot: u16) -> Vec<u16> {
+    let at = PATHS + slot as u32 * 0x200;
+    (1..=ctx.rd16(at) as u32).map(|i| ctx.rd16(at + i * 2)).collect()
+}
+
+/// The effects started since the last call, as (kind, tile).
+pub fn effects(ctx: &mut Ctx) -> Vec<(u8, u16)> {
+    effects_at(ctx).into_iter().map(|(kind, tile, _)| (kind, tile)).collect()
+}
+
+/// [`effects`] with the offset of each from the corner of its tile.
+pub fn effects_at(ctx: &mut Ctx) -> Vec<(u8, u16, (i16, i16))> {
+    let mut found = vec![];
+    for i in 0..EFFECT_COUNT {
+        let p = Projectile::from_addr(EFFECTS + i * Projectile::STRIDE);
+        if p.active(ctx) != 0 {
+            assert_eq!(p.source(ctx), p.target(ctx), "an effect that stays on its tile");
+            found.push((p.kind(ctx), p.target(ctx), (p.offset_x(ctx) as i16, p.offset_y(ctx) as i16)));
+            p.set_active(ctx, 0);
+        }
+    }
+    found
 }
 
 /// A unit standing at `tile`, on the map, idle (state 7), fed, with room for four pieces and no
@@ -165,12 +261,43 @@ pub fn build(ctx: &mut Ctx, id: u16, owner: u8, kind: u8, tile: u16) -> Building
         2 => 0x495c30,
         3 => 0x495c50,
         4 => 0x495cec,
+        8 => 0x495cf8,
+        0xe => 0x495ca4,
         0x10 => 0x495cd4,
+        0x12 => 0x495d48,
+        0x13 => 0x495cbc,
+        0x15 => 0x495cc8,
         _ => panic!("no footprint mask for building type {kind:#x}"),
     };
     for i in 0..4 {
         ctx.wr8(mask + i, 1);
     }
+    b
+}
+
+/// The building types of one tile that make up a wall: the wall itself and the gate in it.
+pub const WALL: u8 = 9;
+pub const GATE: u8 = 0xc;
+
+/// Makes [`WALL`] and [`GATE`] one tile large and gives them their terrain classes.
+pub fn wall_types(ctx: &mut Ctx) {
+    for (i, (kind, class, mask)) in (0..).zip([(WALL, 0xfe, 0x495d8a), (GATE, 0xfd, 0x495d8b)]) {
+        let fp = BuildingFootprint::at(kind as u32);
+        fp.set_width(ctx, 1);
+        fp.set_height(ctx, 1);
+        ctx.wr8(mask, 1);
+        TERRAIN_MARKERS.set(ctx, i, class);
+    }
+}
+
+/// A finished piece of wall on the map (after [`wall_types`]).
+pub fn wall(ctx: &mut Ctx, id: u16, owner: u8, tile: u16) -> Building {
+    let b = Building::at(id as u32);
+    b.set_owner(ctx, owner);
+    b.set_kind(ctx, WALL);
+    b.set_tile(ctx, tile);
+    b.set_state(ctx, 4);
+    crate::buildings::placement::mark_on_map(ctx, id as u32, 0);
     b
 }
 

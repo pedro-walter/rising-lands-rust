@@ -13,11 +13,11 @@ pub(crate) const PATH_MASK: Global<u8> = Global::new(0x4e0f42);
 pub(crate) const PATH_FOOTPRINT: Global<u8> = Global::new(0x4e0f48);
 
 /// Step offsets per facing: `i32` dx at `+0`, `i32` dy at `+4`, 8 bytes per facing.
-const STEP_DX: u32 = 0x496308;
+pub(super) const STEP_DX: u32 = 0x496308;
 const STEP_DY: u32 = 0x49630c;
 /// Facing tables indexed by the sign pair (bit 0 dx > 0, bit 1 dy > 0): both axes differ,
 /// dx == 0, dy == 0. Facings run 0-15, the odd ones being the eight neighbours.
-const FACING_DIAGONAL: u32 = 0x496388;
+pub(super) const FACING_DIAGONAL: u32 = 0x496388;
 const FACING_DX_ZERO: u32 = 0x49638c;
 const FACING_DY_ZERO: u32 = 0x496390;
 
@@ -233,3 +233,7 @@ pub fn smooth_path(ctx: &mut Ctx, path: u32) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "line_tests.rs"]
+mod tests;
