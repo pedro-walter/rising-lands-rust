@@ -5,15 +5,15 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-2214 tests.
+2253 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
-| Sonnet 5.6 | 710 |
+| Sonnet 5.6 | 750 |
 | Opus 5.6 | 610 |
-| Opus 5.5 | 421 |
+| Opus 5.5 | 420 |
 | Haiku 5.5 | 238 |
 | Sonnet 5.5 | 201 |
 | Opus 4.5 | 28 |
@@ -29,7 +29,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | MP-03 | 3 |
 | P-SPEED | 3 |
 | P0-01 | 30 |
-| P0-02 | 82 |
+| P0-02 | 81 |
 | P1-01 | 18 |
 | P1-02 | 11 |
 | P1-03 | 5 |
@@ -122,13 +122,14 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | UT-16 | 42 |
 | UT-17 | 28 |
 | UT-18 | 97 |
+| UT-19 | 40 |
 | speed | 1 |
 | tests | 56 |
 | - | 49 |
 
 ## Tests
 
-### rising_lands (31)
+### rising_lands (56)
 
 | test | batch | model |
 |---|---|---|
@@ -146,10 +147,35 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rising_lands::hybrid_app_runs_headless_with_rl_platform` | P1-01 | Sonnet 5.5 |
 | `rising_lands::headless_scripted_clicks_send_the_original_message_sequence` | P1-01 | Sonnet 5.5 |
 | `rising_lands::typed_text_reaches_the_guest_as_cp1252` | P1-01 | Sonnet 5.5 |
-| `rising_lands::user_directory_prefers_the_override` | P0-02 | Opus 5.5 |
 | `rising_lands::screenshot_of_the_primary_surface_is_a_png` | P0-02 | Opus 5.5 |
 | `rising_lands::video_tick_advances_only_when_a_movie_plays` | P0-02 | Opus 5.5 |
 | `rising_lands::avi_dump_helper_writes_requested_frames` | P0-02 | Opus 5.5 |
+| `rising_lands::main_tests::flags_are_read_and_the_folders_left` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::folders_come_from_the_command_line_then_the_environment` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::the_user_directory_follows_xdg` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::the_new_game_script_clicks_through_the_menus` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::start_reports_what_is_missing` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_headless_run_takes_the_user_settings_and_ends_at_the_tick_limit` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::rl_ticks_runs_headless_and_no_new_game_clicks_nothing` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_windowed_run_restores_and_saves_the_window` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::no_display_is_a_failure_and_bad_rl_secs_no_deadline` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_poisoned_mixer_plays_silence` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::the_first_window_is_activated_once` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::mouse_input_becomes_messages_and_button_keys` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::key_input_becomes_messages_and_key_state` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_tick_ends_on_a_quit_request_or_the_deadline` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_tick_runs_the_guest_until_it_is_idle_exits_or_fails` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_replay_takes_no_host_input_and_ends_the_run` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::the_window_follows_the_game_speed` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_submitted_host_address_is_remembered` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_scripted_quit_ends_the_tick_at_its_time` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::the_script_waits_for_sixty_frames` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_frame_is_snapshotted_when_the_guest_presents_one` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_playing_movie_is_shown_and_dumped` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::the_avi_dump_writes_the_frames_asked_for` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_step_wait_holds_the_script_until_the_game_reaches_it` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_met_wait_is_over` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::other_custom_commands_reach_the_debug_commands` | UT-19 | Sonnet 5.6 |
 | `rising_lands::options::selection_wraps_and_volumes_step_within_bounds` | P0-02 | Opus 5.5 |
 | `rising_lands::options::prefs_round_trip_and_default_to_the_original_behaviour` | P0-02 | Opus 5.5 |
 | `rising_lands::options::clicking_a_switch_row_flips_it` | P0-02 | Opus 5.5 |
@@ -2366,7 +2392,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_port_macros::register_and_stack_forms_parse_as_before` | P3-CRT-x87 | Opus 5.5 |
 | `rl_port_macros::x87_stack_values` | P3-CRT-x87 | Opus 5.5 |
 
-### rl_tool (31)
+### rl_tool (45)
 
 | test | batch | model |
 |---|---|---|
@@ -2383,11 +2409,25 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_tool::map_renders_tiles_and_clips_the_window` | P0-01 | Sonnet 5.5 |
 | `rl_tool::command_line_dispatch` | P0-01 | Sonnet 5.5 |
 | `rl_tool::disc_command_extracts_files_and_audio_next_to_the_cue` | P0-01 | Sonnet 5.5 |
+| `rl_tool::disc_command_extracts_the_image_and_the_cue_tracks` | UT-19 | Sonnet 5.6 |
+| `rl_tool::checks_that_pass_fail_or_cannot_run_set_the_exit_code` | UT-19 | Sonnet 5.6 |
+| `rl_tool::mp_pair_options_name_the_pairs` | UT-19 | Sonnet 5.6 |
 | `rl_tool::option_parsers_read_flags_values_and_targets` | tests | Haiku 5.5 |
 | `rl_tool::replay_family_commands_report_errors_through_the_exit_code` | tests | Haiku 5.5 |
 | `rl_tool::mp::extra_lines_are_taken_out_of_a_script` | MP-02 | Opus 5.5 |
 | `rl_tool::mp::sync_logs_give_desyncs_resyncs_and_refusals` | MP-02 | Opus 5.5 |
 | `rl_tool::mp::traces_parse_and_drift_is_found_by_step` | MP-01 | Opus 5.5 |
+| `rl_tool::mp_tests::copies_that_agree_pass` | UT-19 | Sonnet 5.6 |
+| `rl_tool::mp_tests::copies_that_drift_or_fail_do_not_pass` | UT-19 | Sonnet 5.6 |
+| `rl_tool::mp_tests::a_copy_that_does_not_end_is_stopped_at_the_timeout` | UT-19 | Sonnet 5.6 |
+| `rl_tool::mp_tests::an_expected_resync_must_repair_a_drift` | UT-19 | Sonnet 5.6 |
+| `rl_tool::mp_tests::an_expected_refusal_needs_the_message_and_no_game` | UT-19 | Sonnet 5.6 |
+| `rl_tool::mp_tests::user_copies_are_the_installed_files_with_the_last_byte_changed` | UT-19 | Sonnet 5.6 |
+| `rl_tool::mp_tests::a_pair_needs_its_scripts_and_the_disc` | UT-19 | Sonnet 5.6 |
+| `rl_tool::mp_tests::a_copy_gets_a_private_loopback_network_and_its_own_settings` | UT-19 | Sonnet 5.6 |
+| `rl_tool::mp_tests::a_port_is_free_for_tcp_and_udp` | UT-19 | Sonnet 5.6 |
+| `rl_tool::mp_tests::dumps_differ_in_shared_and_local_bytes` | UT-19 | Sonnet 5.6 |
+| `rl_tool::mp_tests::two_runs_are_compared_side_by_side` | UT-19 | Sonnet 5.6 |
 | `rl_tool::replay::scripts_parse_flags_length_and_steps` | P2-06 | Opus 5.5 |
 | `rl_tool::replay::audio_hashes_parse` | P4-03 | Opus 5.5 |
 | `rl_tool::replay::divergence_is_the_first_differing_frame` | P2-06 | Opus 5.5 |
