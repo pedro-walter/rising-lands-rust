@@ -362,6 +362,11 @@ pub fn block(ctx: &mut Ctx, tile: u16) {
     crate::map::tiles::tile_flags_set(ctx, tile, 1);
 }
 
+/// Whether something on the ground takes the tile.
+pub fn is_blocked(ctx: &Ctx, tile: u16) -> bool {
+    ctx.rd8(TILE_FLAGS_PTR.get(ctx) + tile as u32) & 1 != 0
+}
+
 /// Hides the tile from the list owner.
 pub fn hide(ctx: &mut Ctx, tile: u16) {
     ctx.wr8(PLANE_PTRS.get(ctx, HUMAN as u32) + tile as u32, 0x10);
