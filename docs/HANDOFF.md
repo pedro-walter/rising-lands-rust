@@ -73,7 +73,8 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 
 **Unit tests first (owner, 2026-12-18): workspace line coverage over 90% before P6 is even planned.** Baseline 62.3%.
 Batches UT-01 .. UT-20, one at a time; procedure, conventions and the per-batch table in `docs/UNIT_TESTS.md`, the model
-for each batch in `batches/README.md`. Next: UT-01.
+for each batch in `batches/README.md`. Done: UT-01, UT-03, UT-16, UT-17. Next: UT-02 (UT-03 went first, hardest first; its synthetic
+map `units/test_world.rs` is there for the other unit batches).
 
 P5 is done (P5-01 .. P5-09). P6 (`docs/PLAN.md`): the idiomatic refactor, opt-in rule fixes, features; not planned until the UT batches are done.
 The owner's window check of the default build (P5-08) passed (2026-12-18, a full playthrough to mission 10 with the new code, no issues); it also covers P5-09's game binary.

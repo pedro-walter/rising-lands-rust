@@ -352,9 +352,12 @@ fn a_miner_leaves_the_mine_once_its_tile_is_free() {
     assert!(stopped(&ctx, u));
 }
 
+/// The phase and the counter a carrier arrives with.
+type Arrival = (u8, u8);
+
 /// Where a carrier (type, phase) starts to unload: phase and counter after its arrival at a
 /// building and at a tile.
-const CARRIERS: [(u8, u8, (u8, u8), (u8, u8)); 2] = [(MINER, 3, (4, 0x32), (4, 10)), (FARMER, 2, (3, 20), (3, 10))];
+const CARRIERS: [(u8, u8, Arrival, Arrival); 2] = [(MINER, 3, (4, 0x32), (4, 10)), (FARMER, 2, (3, 20), (3, 10))];
 
 #[test]
 fn a_carrier_unloads_once_it_touches_its_building() {
