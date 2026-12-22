@@ -1,4 +1,4 @@
-#![cfg_attr(windows, allow(dead_code))] // the Linux launcher is not built into the Windows target
+#![cfg_attr(any(windows, target_os = "macos"), allow(dead_code))] // the Linux launcher is only built in on Linux
 
 //! Start-menu shortcuts: a `.desktop` file on Linux, `.lnk` files in the Start Menu on Windows. Both start the
 //! game with its two data folders as arguments, and offer an uninstall entry.

@@ -1,5 +1,7 @@
 use super::*;
-use crate::kit::{Tmp, system};
+use crate::kit::Tmp;
+#[cfg(all(unix, not(target_os = "macos")))]
+use crate::kit::system;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 #[test]

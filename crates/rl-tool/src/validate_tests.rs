@@ -1,5 +1,7 @@
 //! `validate` with game runs. The stand-in game is named by the environment, which only one test
 //! sets: `replay`'s `commands_run_against_a_fake_game` calls [`with_fake_game`].
+//! The game is a shell script, so only on Unix.
+#![cfg_attr(not(unix), allow(dead_code))]
 
 use super::*;
 use crate::difftest::tests::rng_fixture;
