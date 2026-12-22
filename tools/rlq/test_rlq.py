@@ -174,5 +174,35 @@ class Blobs(unittest.TestCase):
         self.assertTrue(all(p["size"] <= 300 or len(p["ports"]) == 1 for p in packs))
 
 
+class Service(unittest.TestCase):
+    def test_it_runs_from_the_main_checkout_not_from_the_callers_worktree(self):
+        main = pathlib.Path(TMP.name) / "main"
+        self.assertEqual(R.service_script(main), R.HERE / "rlq.py")
+        d = main / "tools" / "rlq"
+        d.mkdir(parents=True)
+        for f in ("rlq.py", "worker.py"):
+            (d / f).write_text("")
+        self.assertEqual(R.service_script(main), d / "rlq.py")
+
+
+class Top(unittest.TestCase):
+    def setUp(self):
+        self.t = R.load("top")
+
+    def test_the_load_is_the_share_between_two_samples(self):
+        load = self.t.Load()
+        mem = "MemTotal: 2097152 kB\nMemFree: 5 kB\nMemAvailable: 1048576 kB\n"
+        load.feed("cpu 10 0 0 90 0 0 0 0\ncpu0 1 1 1 1 1 1 1 1\n" + mem)
+        self.assertIsNone(load.cpu)
+        load.feed("cpu 40 0 0 150 10 0 0 0\n" + mem)
+        self.assertAlmostEqual(load.cpu, 0.3)
+        self.assertEqual(load.mem, (1.0, 2.0))
+
+    def test_a_line_is_cut_by_what_shows_and_keeps_its_colour_codes(self):
+        line = "ab" + self.t.paint("cdef", "31") + "g"
+        self.assertEqual(self.t.clip(line, 4), "ab\x1b[31mcd\x1b[0m")
+        self.assertEqual(self.t.plain(line), "abcdefg")
+
+
 if __name__ == "__main__":
     unittest.main()
