@@ -87,6 +87,8 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-02 | Rule fixes of the computer clans (C22 to C25), `RL_RULES` (done) | P5-10, UT-06 | opus |
 | P6-03 | The remaining suspected bugs of the original, `fixed` profile (done) | P6-02, UT-12 | opus |
 | P6-04 | The store bugs C37 and C38, `fixed` profile (done) | P6-03 | opus |
+| P6-05 | C34: the sound of a building that is left, made audible | P6-14 | opus |
+| P6-06 | C40: only living monsters hold the waves back | P6-14 | opus |
 | P6-10 | Freeze today's build and the baselines (done) (`docs/P6_PLAN.md`) | P6-04, UT-20 | sonnet |
 | P6-11 | Committed audio hashes (done) | P6-10 | sonnet |
 | P6-12 | Hashes of pixels and of save files (done) | P6-10 | sonnet |

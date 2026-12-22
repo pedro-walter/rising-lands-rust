@@ -90,7 +90,7 @@ The owner is to playtest them.
 The owner playtests P6-02 to P6-04 meanwhile (`local/playtest/rising-lands`, with P6-04 since the evening of 2026-12-22, started with
 `RL_RULES=fixed`); nobody has played them yet.
 
-**Playtest saves**: `local/playtest/play-saves.sh SET [fixed|original]`, 18 saves in three sets, what to do and what to expect in `local/playtest/saves/README.md` (local only; made by the scripts in `saves/make/`). Open: C34 is not heard in normal play (`docs/FIXES.md`); a "CACHE BLOC TRAME" placeholder picture was seen once beside the crater after loading line 1 of set 3 under `fixed`, not looked into.
+**Playtest saves**: `local/playtest/play-saves.sh SET [fixed|original]`, 18 saves in three sets, what to do and what to expect in `local/playtest/saves/README.md` (local only; made by the scripts in `saves/make/`). C34 is not heard in normal play: approved for fixing, `batches/P6-05.md`. The monster-wave count: approved as C40, `batches/P6-06.md`. Open: a "CACHE BLOC TRAME" placeholder picture was seen once beside the crater after loading line 1 of set 3 under `fixed`, not looked into.
 
 **P6-04 is done (2026-12-22)**: C37 (a store given up leaves its own clan's goods) and C38 (a delivery to an overfull store leaves the
 stock alone), on with `RL_RULES=fixed` only. Confirmed, not fixed, for the owner: dead monsters stay in `MONSTER_ORDER_TOTAL` and stop

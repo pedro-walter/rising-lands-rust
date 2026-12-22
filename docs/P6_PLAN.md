@@ -106,7 +106,7 @@ C is cut into batch files only once P6-15 and P6-16 have shown that the bridge w
 
 | id | what | when | size |
 |---|---|---|---|
-| P6-40 | Options rows for the features below, and one for the rules profile (`RL_RULES` is the only way now) | now | S |
+| P6-40 | Options rows for the features below, one for the rules profile (`RL_RULES` is the only way now), and one to switch C40 (monster waves) off by itself (owner, 2026-12-22) | now | S |
 | P6-41 | Save extension: a tagged block after the original data, written only when a feature needs it. Holds orders 5-16, the random seed (C11), rally points, queues. That the original ignores it is assumed | now | S-M |
 | P6-42 | Control groups: double press centres the view (Shift + number does it already) | after P6-40 | S |
 | P6-43 | Research progress shown | after P6-40 | S |
@@ -121,8 +121,8 @@ C is cut into batch files only once P6-15 and P6-16 have shown that the bridge w
 
 ## Decisions for the owner
 
-Q1, Q2 and Q3: **yes** (owner, 2026-12-22). Q4: A is approved, B comes in wave 4. Q5 to Q7 are open, as is the monster-wave count
-(`MONSTER_ORDER_TOTAL`, `batches/P6-04.md`): fix it under `fixed` or not.
+Q1, Q2 and Q3: **yes** (owner, 2026-12-22). Q4: A is approved, B comes in wave 4. Q5 to Q7 are open. The monster-wave count is to
+be fixed under `fixed` (C40, P6-06; owner, 2026-12-22).
 
 | | question | recommended |
 |---|---|---|
