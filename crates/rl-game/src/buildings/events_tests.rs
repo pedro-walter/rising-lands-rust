@@ -66,7 +66,12 @@ fn a_type_0xc_takes_the_clan_slot_without_checks() {
     h.set_state(&mut ctx, 0);
     claim_clan_slot(&mut ctx, 7);
     assert_eq!(CLAN_BUILDING.get(&ctx, OTHER as u32), 7);
-    assert_eq!(building_sound(&ctx, h), None);
+    // Manned and of the clan being played, it still makes no sound.
+    let h2 = house(&mut ctx, 8, HUMAN, 0xc, NEAR);
+    member(&mut ctx, h2, 1, 9, NEAR);
+    claim_clan_slot(&mut ctx, 8);
+    assert_eq!(CLAN_BUILDING.get(&ctx, HUMAN as u32), 8);
+    assert_eq!((building_sound(&ctx, h), building_sound(&ctx, h2)), (None, None));
 }
 
 #[test]

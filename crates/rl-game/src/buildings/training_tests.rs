@@ -316,9 +316,9 @@ fn phase_2_counts_up_to_the_limit_of_the_tag_then_puts_the_unit_out() {
     for (tag, limit) in [(0xb, -0xa), (0xc, 0), (0xd, -0xc), (0xe, 0), (0xf, 0)] {
         let mut b = town();
         let mut ctx = b.ctx();
-        let (h, u) = handing(&mut ctx, tag, limit - 4);
+        let (h, u) = handing(&mut ctx, tag, limit - 2);
         train_step(&mut ctx, 1);
-        assert_eq!((h.field_82(&ctx) as i16, h.tag(&ctx)), (limit, tag), "tag {tag:#x}");
+        assert_eq!((h.field_82(&ctx) as i16, h.tag(&ctx)), (limit + 2, tag), "tag {tag:#x}");
         train_step(&mut ctx, 1);
         assert_eq!(u.tile(&ctx), AT + 0x402);
         assert_eq!((h.tag(&ctx), h.level_rising(&ctx), h.training_active(&ctx), h.state(&ctx)), (0xff, 0, 0, 5));

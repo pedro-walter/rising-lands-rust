@@ -5,10 +5,11 @@ use super::corner_tile;
 use crate::trade;
 use crate::layout::buildings::{Building, CLAN_BUILDING, TYPE_8_LIMIT};
 use crate::layout::economy::Storage;
+use crate::layout::ranking::RANK_COPY;
 use crate::layout::trade::FLAG_4E2E7C;
 use crate::layout::units::{LIST_OWNER, UnitStats, unit};
 use crate::map::scan::watch_disc;
-use crate::port::Ctx;
+use crate::port::{Ctx, Mem};
 use crate::units::lifecycle::remove_from_map;
 
 const AT: u16 = 0x1010;
@@ -119,7 +120,7 @@ fn a_trader_at_a_market_of_another_clan_starts_a_barter() {
     for clan in [HUMAN, OTHER] {
         trade::clear_slots(&mut ctx);
         trade::add_slot(&mut ctx, clan, 5);
-        assert_eq!(arrive(&mut ctx, 1, 1), 0, "only one side has a slot");
+        assert_eq!(receive_unit(&mut ctx, 1, 1, 0), 0xff00, "only one side has a slot");
         assert_eq!(FLAG_4E2E7C.get(&ctx, 0), 0);
     }
     trade::add_slot(&mut ctx, HUMAN, 6);
@@ -211,6 +212,34 @@ fn the_stock_the_worker_carried_is_paid_in_and_a_second_worker_keeps_the_buildin
 }
 
 #[test]
+fn the_trained_unit_takes_the_next_rank_and_is_heard() {
+    let mut b = town();
+    let mut ctx = b.ctx();
+    let h = trained(&mut ctx, BARRACKS);
+    member(&mut ctx, h, 1, 9, 0x2020);
+    // The first entry of the clan's rank copy: unit type 2, rank 0x40.
+    ctx.wr8(RANK_COPY, 2);
+    ctx.wr8(RANK_COPY + 1, 0x40);
+    finish_training(&mut ctx, 1, 4);
+    let u = unit(&ctx, 1);
+    assert_eq!(u.rank_value(&ctx), 0x40);
+    assert_eq!(sound_of(&ctx, u).map(|s| s.0), Some(0x600));
+}
+
+#[test]
+fn the_computers_trained_unit_moves_to_its_new_squad() {
+    let mut b = town();
+    let mut ctx = b.ctx();
+    let h = trained(&mut ctx, BARRACKS);
+    h.set_owner(&mut ctx, AI);
+    member(&mut ctx, h, 1, 9, 0x2020);
+    let workers = squad(&mut ctx, 10, &[1]);
+    finish_training(&mut ctx, 1, 4);
+    assert_eq!(members(&ctx, workers), []);
+    assert_eq!(members(&ctx, POOL), [1]);
+}
+
+#[test]
 fn a_type_0x14_keeps_its_counters_after_a_job() {
     let mut b = town();
     let mut ctx = b.ctx();
@@ -276,6 +305,18 @@ fn step_0x81_counts_up_by_the_units_speed_then_puts_it_on_the_tile() {
     assert_eq!((h.field_7e(&ctx), h.level_rising(&ctx)), (0x82, 0));
     assert_eq!(entries(&mut ctx, list(h)), []);
     assert_eq!(u.tile(&ctx), tile);
+}
+
+#[test]
+fn step_0x81_is_done_counting_at_zero() {
+    let mut b = town();
+    let mut ctx = b.ctx();
+    let h = busy(&mut ctx, 0x81);
+    unit(&ctx, 1).set_speed(&mut ctx, 3);
+    h.set_level(&mut ctx, 7);
+    h.set_level_rising(&mut ctx, 1);
+    task_step(&mut ctx, 1);
+    assert_eq!((h.field_82(&ctx), h.field_7e(&ctx)), (0, 0x82));
 }
 
 #[test]

@@ -164,7 +164,7 @@ fn a_busy_type_8_runs_the_rise_below_step_0x80_and_the_task_from_it() {
     h.set_field_7e(&mut ctx, 0x80);
     tick_step(&mut ctx, 1, 0);
     assert_eq!(h.field_7e(&ctx), 0x81, "task step 0x80");
-    // Compared as a signed word.
+    // A step neither of them knows.
     h.set_field_7e(&mut ctx, 0xffff);
     h.set_level_rising(&mut ctx, 0);
     tick_step(&mut ctx, 1, 0);

@@ -28,6 +28,17 @@ fn a_storage_is_counted_in_and_its_fill_shared_over_the_storages() {
 }
 
 #[test]
+fn the_last_of_the_four_clans_gets_a_fill_level_too() {
+    let mut b = town();
+    let mut ctx = b.ctx();
+    house(&mut ctx, 1, 3, 3, TILE);
+    stock_up(&mut ctx, 3, 600, 400, 0);
+    Storage::at(3).set_capacity(&mut ctx, 1000);
+    count_in(&mut ctx, 1, 3);
+    assert_eq!(Storage::at(3).fill(&ctx), 3);
+}
+
+#[test]
 fn a_storage_of_a_fifth_clan_is_counted_without_a_fill_level() {
     let mut b = town();
     let mut ctx = b.ctx();

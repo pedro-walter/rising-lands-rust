@@ -333,6 +333,7 @@ fn a_type_0x11_tends_the_type_4_units_near_it() {
     let h = manned(&mut ctx, 0x11, 0);
     put(&mut ctx, 5, HUMAN, 4, AT + 4);
     TICK_COUNTER.set(&mut ctx, 60);
+    h.set_target(&mut ctx, 5);
     run(&mut ctx);
     assert_eq!((h.target(&ctx), unit(&ctx, 5).byte_da(&ctx)), (0xffff, 1));
 }
@@ -394,7 +395,7 @@ fn a_type_0x12_ticks_or_trains_and_keeps_its_offer_by_the_count() {
 fn nova(ctx: &mut Ctx) -> Building {
     NOVA_FRAMES.set(ctx, 1000);
     BUILD_UNIT.set(ctx, 100);
-    BuildingType::at(0x14).set_build_time(ctx, 30);
+    BuildingType::at(0x14).set_build_time(ctx, 0x28);
     manned(ctx, 0x14, 1)
 }
 
@@ -490,7 +491,8 @@ fn a_turret_without_a_near_target_looks_for_one_every_32_ticks() {
         h.set_training_active(&mut ctx, 1);
         h.set_link(&mut ctx, 5);
         enemy(&mut ctx, AT + 4);
-        TICK_COUNTER.set(&mut ctx, 30);
+        // Tick 15 and building 1: only 16 of the 32.
+        TICK_COUNTER.set(&mut ctx, 15);
         run(&mut ctx);
         assert_eq!((h.target(&ctx), h.level(&ctx), h.training_active(&ctx), h.link(&ctx)), (NONE, 0, 0, 0));
         // Tick 31 and building 1.
@@ -546,7 +548,7 @@ fn the_catapults_arm_rises_one_step_every_5_ticks() {
     h.set_target(&mut ctx, 3);
     h.set_tag(&mut ctx, 1);
     h.set_field_8a(&mut ctx, 9);
-    for (tick, level, after) in [(9, 1, 1), (15, 1, 2), (15, 2, 3), (15, 3, 0), (15, 0, 0), (15, 5, 5)] {
+    for (tick, level, after) in [(9, 1, 1), (15, 1, 2), (15, 2, 3), (15, 3, 0), (15, 0, 0), (15, 4, 0), (15, 5, 5)] {
         TICK_COUNTER.set(&mut ctx, tick);
         h.set_level(&mut ctx, level);
         run(&mut ctx);

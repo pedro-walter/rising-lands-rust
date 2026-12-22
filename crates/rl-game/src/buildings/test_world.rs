@@ -6,8 +6,8 @@ pub use crate::ai::test_world::*;
 use crate::buildings::tick::{SCALE_OTHER, SCALE_TYPE_E};
 use crate::groups;
 use crate::layout::buildings::{Building, BuildingFootprint};
-use crate::layout::sound::{BANK_A, BANK_B, Channel};
-use crate::layout::units::{GROUP_TABLE, Unit};
+use crate::layout::sound::{BANK_A, BANK_B, BANK_C, Channel};
+use crate::layout::units::{GROUP_TABLE, Unit, UnitStats};
 use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, Mem};
 
@@ -50,6 +50,13 @@ pub fn town() -> FlatBackend {
         .flat_map(|kind| [0x500, 0x800, 0x2300, 0x2500, 0x2600, 0x2700].map(|code| kind << 16 | code))
         .collect();
     bank(c, BANK_B, SOUNDS_B, &keys);
+    // The unit bank also gets the sound 6 of each type (a unit trained).
+    let n = c.rd16(BANK_C + 4) as u32;
+    let at = c.rd32(BANK_C + 0xc);
+    for kind in 0..UnitStats::COUNT {
+        c.wr32(at + (n + kind) * 12, kind << 16 | 0x600);
+    }
+    c.wr16(BANK_C + 4, (n + UnitStats::COUNT) as u16);
     // The two factors of the progress gain: for the other types and for type 0xe.
     for (at, v) in [(SCALE_OTHER, 100.0f64), (SCALE_TYPE_E, 10.0)] {
         c.wr_bytes(at, &v.to_bits().to_le_bytes());
