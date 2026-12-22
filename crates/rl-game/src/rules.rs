@@ -52,6 +52,8 @@ pub enum Fix {
     /// The monsters' orders that a saved game does not hold are made again after a load
     /// ([`crate::ai::waves::load_save`]).
     C36,
+    /// What a dying unit carries finds a place on the whole map ([`crate::units::walk::kill`]).
+    C39,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -104,7 +106,8 @@ impl Rules {
             | Fix::C33
             | Fix::C34
             | Fix::C35
-            | Fix::C36 => self.profile == Profile::Fixed,
+            | Fix::C36
+            | Fix::C39 => self.profile == Profile::Fixed,
         }
     }
 }
@@ -127,7 +130,7 @@ mod tests {
     #[test]
     fn the_fixes_are_on_in_the_fixed_profile_only() {
         let from_c26 = [Fix::C26, Fix::C27, Fix::C28, Fix::C29, Fix::C30, Fix::C31];
-        let from_c32 = [Fix::C32, Fix::C33, Fix::C34, Fix::C35, Fix::C36];
+        let from_c32 = [Fix::C32, Fix::C33, Fix::C34, Fix::C35, Fix::C36, Fix::C39];
         for fix in [Fix::C22, Fix::C23, Fix::C24, Fix::C25].into_iter().chain(from_c26).chain(from_c32) {
             assert!(!Rules::default().has(fix), "{fix:?}");
             assert!(Rules { profile: Profile::Fixed }.has(fix), "{fix:?}");

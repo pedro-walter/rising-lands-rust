@@ -15,7 +15,7 @@ use super::carrier::{carrier_step, supply_step};
 use super::events::{drift_mood, group_action};
 use super::footprint::{occupy, vacate};
 use super::lifecycle::{flee_to_storage, remove_from_map};
-use super::occupants::take_out;
+use super::occupants::take_out_all;
 use super::ops::{deselect_if_selected, init_frame, set_tile_7e_and_deselect, view_loudness};
 use super::orders::{send_to, start_attack};
 use super::resume::resume_order;
@@ -521,7 +521,7 @@ fn unit_target_alive(ctx: &mut Ctx, s: &S) -> bool {
 /// their tile (unless timed, flag 2 of +0xdc), empty their list and leave at once. Others play
 /// out their death frames first (+0xa4 up to +0xdb - 1, after taking themselves off the list and
 /// their tiles at frame 0), and leave once +0xc2 reaches 0x14a. Leaving: the list emptied
-/// ([`take_out`]), off the map, +0x9a and the state cleared.
+/// ([`take_out_all`]), off the map, +0x9a and the state cleared.
 fn dead(ctx: &mut Ctx, s: &S, left: Left) {
     let r = s.r;
     if s.kind(ctx).wrapping_sub(0xb) <= 6 {
@@ -564,9 +564,7 @@ fn dead(ctx: &mut Ctx, s: &S, left: Left) {
 fn leave(ctx: &mut Ctx, s: &S) {
     let r = s.r;
     lists::leave(ctx, s.slot);
-    while ctx.rd16(r + 0xa) != 0 {
-        take_out(ctx, s.slot, 0);
-    }
+    take_out_all(ctx, s.slot);
     remove_from_map(ctx, s.edi as u16);
     ctx.wr16(r + 0x9a, 0);
     ctx.wr8(r + 2, 0);

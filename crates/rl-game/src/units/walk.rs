@@ -79,9 +79,7 @@ fn kill_body(ctx: &mut Ctx, slot: u16) {
             }
         }
         set_state_and_deselect(ctx, slot, r, 4);
-        while ctx.rd16(r + 0xa) != 0 {
-            super::occupants::take_out(ctx, slot, 0);
-        }
+        super::occupants::take_out_all(ctx, slot);
         set_state_and_deselect(ctx, slot, r, 4);
         ctx.wr8(r + 0xa4, 0);
         ctx.wr16(r + 0xc2, 0);

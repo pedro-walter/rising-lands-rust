@@ -1068,3 +1068,91 @@ fn the_player_hears_his_units_complain_of_hunger() {
     tick_timer(&mut ctx, SLOT);
     assert_eq!(sound_of(&ctx, u), None);
 }
+
+// Fix C39: what a dying unit carries finds a place on the whole map.
+
+use crate::ai::test_world::fixed;
+
+/// Goods of class 0x43 (food), the only ones used here, and a class that takes none.
+const FOOD: u16 = 1;
+const ROCK: u8 = 0x1c;
+
+/// The truck at [`HERE`], with nothing on the map that is free for a unit but `free`.
+fn hemmed_in_truck(ctx: &mut Ctx, free: Option<u16>) -> Unit {
+    let u = put(ctx, SLOT, HUMAN, TRUCK, HERE);
+    for t in 0..=0xffffu16 {
+        if Some(t) != free {
+            block(ctx, t);
+        }
+    }
+    u
+}
+
+/// Puts the unit `slot` into the load of `u`.
+fn board(ctx: &mut Ctx, u: Unit, slot: u16) -> Unit {
+    let mate = put(ctx, slot, HUMAN, SOLDIER, HERE);
+    crate::groups::add_inline(ctx, u.load_len_addr(), 1, slot);
+    mate
+}
+
+#[test]
+fn c39_the_load_of_a_dead_truck_goes_to_the_nearest_tile_with_room() {
+    let mut b = fixed(world());
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    fill_class(c, ROCK);
+    set_class(c, FAR, 0, 0);
+    let u = walker(c, TRUCK);
+    give(c, u, FOOD, 2);
+    kill(c, SLOT);
+    assert_eq!((load(c, u), class(c, FAR), u.state(c)), (vec![], (0x43, 2), 4));
+}
+
+#[test]
+fn c39_a_load_that_fits_nowhere_is_lost() {
+    let mut b = fixed(world());
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    fill_class(c, ROCK);
+    let u = walker(c, TRUCK);
+    give(c, u, FOOD, 2);
+    kill(c, SLOT);
+    assert_eq!((load(c, u), u.state(c)), (vec![], 4));
+    assert!((0..=0xffffu16).all(|t| class(c, t).0 == ROCK));
+}
+
+#[test]
+fn c39_a_passenger_gets_out_where_there_is_a_free_tile() {
+    let mut b = fixed(world());
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let u = hemmed_in_truck(c, Some(FAR));
+    let mate = board(c, u, MATE);
+    kill(c, SLOT);
+    assert_eq!((load(c, u), mate.tile(c), occupant(c, FAR)), (vec![], FAR, Some(MATE)));
+    assert_ne!(mate.state(c), 4);
+}
+
+#[test]
+fn c39_a_passenger_without_any_free_tile_dies_too() {
+    let mut b = fixed(world());
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let u = hemmed_in_truck(c, None);
+    let mate = board(c, u, MATE);
+    kill(c, SLOT);
+    assert_eq!((load(c, u), mate.state(c), u.state(c)), (vec![], 4, 4));
+}
+
+#[test]
+fn c39_unloading_by_order_still_looks_near_by_only() {
+    let mut b = fixed(world());
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    fill_class(c, ROCK);
+    set_class(c, FAR, 0, 0);
+    let u = walker(c, TRUCK);
+    give(c, u, FOOD, 1);
+    crate::units::occupants::take_out(c, SLOT, 0);
+    assert_eq!((load(c, u), class(c, FAR)), (vec![(2, FOOD)], (0, 0)));
+}

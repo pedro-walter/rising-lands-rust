@@ -8,6 +8,7 @@ use crate::groups;
 use crate::layout::units::{UNITS_PTR, Unit};
 use crate::map::tiles;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 
 /// Whether an occupant of type `kind` keeps its holder (a unit of types 0xb to 0x11) alive: not
 /// types 3, 0xb to 0x11 and 0x19.
@@ -30,15 +31,51 @@ fn keeps_holder(kind: u8) -> bool {
 /// ([`keeps_holder`]) is reset, leaves its list and the map and is placed again as owner 200.
 #[port(0x443dfc, abi = "eax=slot:u16, edx=idx:u16", check = 0xebcc_1dda, clobbers = "eax, edx, eflags")]
 pub fn take_out(ctx: &mut Ctx, slot: u16, idx: u16) {
+    take_out_within(ctx, slot, idx, false);
+}
+
+/// Empties the list of unit `slot`, which dies or leaves for good, entry by entry ([`take_out`]).
+/// An entry that finds no place near by stays in the list, and the original tries it for ever.
+/// With fix C39 it goes to the nearest tile of the map that takes it; when there is none, goods
+/// are lost and a unit dies with its holder.
+pub(super) fn take_out_all(ctx: &mut Ctx, slot: u16) {
+    let list = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE).wrapping_add(0xa);
+    loop {
+        let left = ctx.rd16(list);
+        if left == 0 {
+            return;
+        }
+        take_out(ctx, slot, 0);
+        if !ctx.rules().has(Fix::C39) || ctx.rd16(list) != left {
+            continue;
+        }
+        take_out_within(ctx, slot, 0, true);
+        if ctx.rd16(list) == left {
+            let unit = ctx.rd8(list.wrapping_add(0x42)) == 1;
+            let entry = groups::remove_at(ctx, list, 0);
+            if unit {
+                super::walk::kill(ctx, entry);
+            }
+        }
+    }
+}
+
+/// The body of [`take_out`]; with `far` on the nearest tile of the whole map.
+fn take_out_within(ctx: &mut Ctx, slot: u16, idx: u16, far: bool) {
     let holder = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE);
     let list = holder.wrapping_add(0xa);
     let tile = ctx.rd16(holder.wrapping_add(8));
     let entry = ctx.rd16(list.wrapping_add(idx as u32 * 2 + 6));
     match ctx.rd8(list.wrapping_add(0x42 + idx as u32)) {
         0 => return,
-        1 => take_out_unit(ctx, slot, list, idx, tile, entry),
+        1 => take_out_unit(ctx, slot, list, idx, tile, entry, far),
         2 => {
-            let found = tiles::find_tile_for_class(ctx, tile as u32, (entry as u8).wrapping_add(0x42)) & 0xffff;
+            let want = (entry as u8).wrapping_add(0x42);
+            let found = if far {
+                tiles::tile_with_room(ctx, tile, want).map_or(0xffff, |t| t as u32)
+            } else {
+                tiles::find_tile_for_class(ctx, tile as u32, want) & 0xffff
+            };
             if found != 0xffff {
                 let removed = groups::remove_at(ctx, list, idx);
                 tiles::add_marker(ctx, found as u16, removed as u8);
@@ -70,8 +107,12 @@ pub fn take_out(ctx: &mut Ctx, slot: u16, idx: u16) {
     place(ctx, slot);
 }
 
-fn take_out_unit(ctx: &mut Ctx, slot: u16, list: u32, idx: u16, tile: u16, entry: u16) {
-    let free = super::footprint::free_in_rings(ctx, tile as u32, entry) & 0xffff;
+fn take_out_unit(ctx: &mut Ctx, slot: u16, list: u32, idx: u16, tile: u16, entry: u16, far: bool) {
+    let free = if far {
+        super::footprint::nearest_free(ctx, tile, entry).map_or(0xffff, |t| t as u32)
+    } else {
+        super::footprint::free_in_rings(ctx, tile as u32, entry) & 0xffff
+    };
     if free == 0xffff {
         return;
     }

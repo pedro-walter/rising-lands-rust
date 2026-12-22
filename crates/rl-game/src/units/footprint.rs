@@ -242,6 +242,21 @@ pub fn free_in_rings(ctx: &mut Ctx, tile: u32, slot: u16) -> u32 {
     0xffff
 }
 
+/// The first tile of the nearest ring around `tile` that unit `slot` may enter with flag 1, on
+/// the whole map (fix C39; [`free_in_rings`] looks 5 tiles far).
+pub(super) fn nearest_free(ctx: &mut Ctx, tile: u16, slot: u16) -> Option<u16> {
+    let (w, h) = (MAP_WIDTH.get(ctx) as i32, MAP_HEIGHT.get(ctx) as i32);
+    let (x, y) = ((tile & 0xff) as i32, (tile >> 8) as i32);
+    (1..0x100).find_map(|r: i32| {
+        (-r..=r)
+            .flat_map(|k| [(k, -r), (k, r), (-r, k), (r, k)])
+            .map(|(dx, dy)| (x + dx, y + dy))
+            .filter(|(x, y)| (0..w).contains(x) && (0..h).contains(y))
+            .map(|(x, y)| (y << 8 | x) as u16)
+            .find(|&t| tile_free_reg(ctx, slot, t as u32, 1, 0) & 0xff != 0)
+    })
+}
+
 /// Guest `0x4500e4`: whether a unit of clan `owner` stands within `radius` (squared distance at
 /// most `radius²`, compared as words) of `tile`, scanning the square of side `2 * radius + 1`
 /// around it clipped to the top and left map edges, in AL (the rest of EAX: the distance on a hit,
