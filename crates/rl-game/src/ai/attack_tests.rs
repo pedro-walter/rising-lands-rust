@@ -134,10 +134,11 @@ fn the_square_ends_at_the_edge_of_the_map() {
     let c = &mut ctx;
     on_duty(c);
     // Without the cut the square of the first corner would go round to the end of the row above,
-    // that of the other to the start of the row below.
-    for (centre, corner, beyond) in [(0x0101, 0x0000, 0x00ff), (0xfefe, 0xffff, 0xff00)] {
+    // that of the other to the start of the row below, and both to the other end of the map.
+    for (centre, corner, beyond, end) in [(0x0101, 0x0000, 0x00ff, 0xfe01), (0xfefe, 0xffff, 0xff00, 0x00fd)] {
         ai_zone(CLAN, ZONE).set_tile(c, centre);
         fighter(c, 3, OTHER, DEAR, beyond);
+        house(c, 5, OTHER, end);
         fighter(c, 2, OTHER, CHEAP, corner);
         assert_eq!(look_again(c), 2);
     }

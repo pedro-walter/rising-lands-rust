@@ -260,10 +260,12 @@ fn the_three_lists_share_the_stock() {
 
 const ZONE: u32 = 3;
 const TARGET: u16 = 9;
+/// The health and the value of a unit.
+type Enemy = (u16, u8);
 
 /// Enemies in slots 1, 2, .. with this health and value as the zone's targets, and [`TARGET`], not
 /// yet listed. The type of a unit is its value.
-fn listed(ctx: &mut Ctx, all: &[(u16, u8)], target: (u16, u8)) {
+fn listed(ctx: &mut Ctx, all: &[Enemy], target: Enemy) {
     for kind in 0..26 {
         AI_UNIT_VALUES.set(ctx, kind, kind);
     }
@@ -285,7 +287,7 @@ fn order(ctx: &Ctx) -> Vec<u16> {
 
 #[test]
 fn targets_are_kept_in_order_of_their_value() {
-    let cases: [(&[(u16, u8)], u8, &[u16]); 4] = [
+    let cases: [(&[Enemy], u8, &[u16]); 4] = [
         (&[], 5, &[TARGET]),
         (&[(50, 6), (50, 4), (50, 2)], 5, &[1, TARGET, 2, 3]),
         (&[(50, 6), (50, 4)], 7, &[TARGET, 1, 2]),
@@ -305,7 +307,7 @@ fn targets_are_kept_in_order_of_their_value() {
 
 #[test]
 fn of_equal_value_the_weaker_goes_first_if_a_lesser_one_follows() {
-    let cases: [(&[(u16, u8)], &[u16]); 4] = [
+    let cases: [(&[Enemy], &[u16]); 4] = [
         (&[(50, 5), (80, 5), (10, 2)], &[1, TARGET, 2, 3]),
         // The last of those that are stronger, not the first.
         (&[(70, 5), (80, 5), (10, 2)], &[1, TARGET, 2, 3]),
@@ -405,7 +407,7 @@ fn the_nearest_of_the_clans_stores() {
     assert_eq!(nearest_building(c, 1), 6, "by the unit's second tile");
     // 32 tiles away is too far.
     u.set_tile_7c(c, 0x3010);
-    Building::at(6).set_tile(c, 0x3031);
+    Building::at(6).set_tile(c, 0x3030);
     assert_eq!(nearest_building(c, 1), 0xffff);
     Building::at(6).set_tile(c, 0x302f);
     assert_eq!(nearest_building(c, 1), 6);

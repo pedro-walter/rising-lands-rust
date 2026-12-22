@@ -131,6 +131,23 @@ fn soldiers_all_leave_when_they_are_worth_too_little() {
 }
 
 #[test]
+fn soldiers_worth_just_enough_are_enough() {
+    let mut b = ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    UNIT_TYPE_MASKS.set(c, 1, SOLDIERS);
+    AI_UNIT_VALUES.set(c, 1, 5);
+    for slot in 1..=3 {
+        put(c, slot, AI, 1, 0x1010 + slot);
+    }
+    enlist(c, POOL, &[1, 2, 3]);
+    AiClan::at(CLAN).set_d6c(c, 2);
+    REC.set_d8(c, 5);
+    init_zones(c);
+    assert_eq!((members(c, 1), members(c, POOL)), (vec![2, 1], vec![3]));
+}
+
+#[test]
 fn the_squad_number_0_gets_no_soldiers() {
     let mut b = ai_world();
     let mut ctx = b.ctx();
@@ -265,7 +282,7 @@ fn a_target_is_struck_off_the_list() {
     let house = BUILDING | 1;
     let all = [(1, 10, 9), (house, 11, 8), (3, 12, 7), (1, 13, 6)];
     set_targets(c, ZONE, &all);
-    for (id, left) in [(4, vec![0, 1, 2, 3]), (house, vec![0, 2, 3]), (1, vec![2, 3]), (1, vec![2]), (3, vec![])] {
+    for (id, left) in [(4, vec![0, 1, 2, 3]), (house, vec![0, 2, 3]), (1, vec![2, 3]), (3, vec![3]), (1, vec![])] {
         zone_remove_target(c, CLAN, ZONE, id as u32);
         assert_eq!(targets(c, ZONE), left.iter().map(|&i: &usize| all[i]).collect::<Vec<_>>());
     }
@@ -346,8 +363,8 @@ fn those_in_reach_attack_first() {
     let mut b = ai_world();
     let mut ctx = b.ctx();
     let c = &mut ctx;
-    assault(c, &[FAR, 0x1010, FAR + 1, 0x1011], 20);
-    assert_eq!(attack(c), [2, 4]);
+    assault(c, &[FAR, 0x1010, FAR + 1, 0x1011, 0x1012], 20);
+    assert_eq!(attack(c), [2, 4], "the damage of two is enough");
     assert_eq!((attacking(c, 2), targets(c, ZONE)), (AT_IT, vec![(9, 1, 1), (ENEMY, 20, 1)]));
     assert_eq!(attack(c), [2, 4], "enough are on their way");
 }
