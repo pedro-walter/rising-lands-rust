@@ -5,7 +5,7 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-1635 tests.
+1742 tests.
 
 ## By model
 
@@ -13,9 +13,9 @@ model come from the commit that last changed the test's `fn` line: the subject's
 |---|---|
 | Opus 5.6 | 570 |
 | Opus 5.5 | 422 |
+| Sonnet 5.6 | 276 |
 | Haiku 5.5 | 238 |
 | Sonnet 5.5 | 201 |
-| Sonnet 5.6 | 169 |
 | Opus 4.5 | 28 |
 | CCode | 6 |
 | kilo/kilo-auto/free | 1 |
@@ -111,6 +111,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | UT-04 | 93 |
 | UT-06 | 93 |
 | UT-07 | 71 |
+| UT-08 | 107 |
 | UT-09 | 169 |
 | UT-12 | 81 |
 | UT-16 | 42 |
@@ -184,7 +185,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (1326)
+### rl_game (1433)
 
 | test | batch | model |
 |---|---|---|
@@ -196,6 +197,27 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::attack_tests::a_target_the_unit_cannot_hurt_is_passed_over` | UT-06 | Opus 5.6 |
 | `rl_game::ai::attack_tests::a_target_that_needs_no_more_is_still_attacked_when_it_is_the_only_one` | UT-06 | Opus 5.6 |
 | `rl_game::ai::attack_tests::a_building_in_reach_needs_what_is_left_of_it` | UT-06 | Opus 5.6 |
+| `rl_game::ai::building_step_tests::what_a_clan_knows_is_looked_up_by_its_own_flags` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::the_free_site_nearest_to_the_tile_is_taken` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::a_taken_site_is_one_with_a_strangers_building_on_it` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::a_free_tile_is_looked_for_in_growing_boxes` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::a_tile_near_a_site_is_free_for_the_clans_worker` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::a_building_that_is_not_collapsing_is_found_by_type_and_clan` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::the_state_of_a_building_is_matched_against_the_named_list` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::workers_in_a_building_are_counted_against_a_minimum` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::a_gate_is_not_removed_by_a_worker_leaving` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::a_training_order_is_given_and_the_selection_dropped` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::the_building_the_script_prefers_is_the_first_listed_type_with_enough_workers` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::the_building_with_room_is_the_one_with_the_fewest_foot_soldiers` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::building_tile_and_building_at_a_tile` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::a_site_is_claimed_and_released_by_the_middle_of_its_building` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::the_town_is_the_first_hall_else_the_first_unmarked_site` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::the_nearest_building_holding_the_same_ground_is_picked` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::a_clans_building_nearest_to_a_tile_is_the_trading_one` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::a_target_is_a_building_of_the_first_group_the_enemy_has` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::the_last_stores_are_spared_while_there_is_something_else` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::a_type_that_takes_no_workers` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::the_building_after_a_collapsing_one_counts` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::control_tests::only_a_computer_clan_thinks_about_a_proposal` | UT-06 | Opus 5.6 |
 | `rl_game::ai::control_tests::the_task_of_a_zone_is_woken` | UT-06 | Opus 5.6 |
 | `rl_game::ai::control_tests::the_distance_of_two_tiles_is_squared` | UT-06 | Opus 5.6 |
@@ -310,6 +332,20 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::profile_tests::the_economy_records_are_saved_whole` | UT-06 | Opus 5.6 |
 | `rl_game::ai::profile_tests::starting_up_loads_the_script_and_every_table` | UT-06 | Opus 5.6 |
 | `rl_game::ai::profile_tests::without_a_script_no_table_is_set` | UT-06 | Opus 5.6 |
+| `rl_game::ai::resource_step_tests::fields_are_claimed_up_to_the_number_of_slots` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::resource_step_tests::a_fields_value_is_the_food_around_it` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::resource_step_tests::a_free_field_near_a_storage_is_found` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::resource_step_tests::a_clan_without_hall_or_storage_on_its_ground_has_no_field` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::resource_step_tests::the_storages_are_searched_in_the_originals_order` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::resource_step_tests::the_storage_nearest_to_the_work_is_chosen` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::resource_step_tests::a_mine_near_a_storage_is_found_unless_barred` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::resource_step_tests::a_scrap_pile_of_the_first_marker_near_a_storage_is_found` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::resource_step_tests::the_production_switch_is_the_clans_own` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::resource_step_tests::the_mine_is_remembered_with_its_squad` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::resource_step_tests::stone_above_the_clans_share_of_its_stores_is_too_much` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::resource_step_tests::workers_are_sent_to_a_field_with_its_storage` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::resource_step_tests::every_living_unit_shuttles_to_a_building` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::resource_step_tests::scrap_is_worked_taken_and_dropped` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::resource_tests::claim_release_and_limit` | P4-07d | Sonnet 5.5 |
 | `rl_game::ai::resource_tests::mine_claim_and_workers` | P4-07d | Sonnet 5.5 |
 | `rl_game::ai::resource_tests::field_values_and_footprints` | P4-07d | Sonnet 5.5 |
@@ -340,6 +376,17 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::site_tests::state_lists_match_the_building_state` | P4-07b | Sonnet 5.5 |
 | `rl_game::ai::site_tests::research_items_are_read_at_twelve_bytes_each` | P4-07b | Sonnet 5.5 |
 | `rl_game::ai::site_tests::the_next_research_item_needs_an_effect_and_code_and_type_zero` | P4-07b | Sonnet 5.5 |
+| `rl_game::ai::squad_step_tests::workers_are_sent_to_build` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::squad_step_tests::a_unit_on_the_map_in_state_five_is_not_placed_again` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::squad_step_tests::the_squad_repairs_a_building` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::squad_step_tests::a_squad_goes_into_a_building` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::squad_step_tests::a_squad_gets_into_a_vehicle` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::squad_step_tests::the_fed_vehicle_lets_its_followers_out` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::squad_step_tests::a_squad_is_moved_except_those_that_are_attacking` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::squad_step_tests::idle_units_on_the_map_go_to_their_tiles` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::squad_step_tests::the_squad_attacks_a_building` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::squad_step_tests::a_new_worker_is_born_into_a_building_and_the_busy_squad` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::squad_step_tests::a_full_building_gets_no_worker` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::squad_tests::a_transfer_takes_from_the_pool_then_from_the_sources` | P4-07c | Opus 5.5 |
 | `rl_game::ai::squad_tests::a_squad_fills_to_its_limit_and_sends_back_what_is_above_it` | P4-07c | Opus 5.5 |
 | `rl_game::ai::squad_tests::a_released_squad_tops_up_the_reserve_first` | P4-07c | Opus 5.5 |
@@ -348,12 +395,38 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::squad_tests::the_fastest_accepted_unit_moves` | P4-07c | Opus 5.5 |
 | `rl_game::ai::squad_tests::squads_are_fed_and_looked_up` | P4-07c | Opus 5.5 |
 | `rl_game::ai::squad_tests::no_worker_when_the_unit_table_is_full` | P4-07c | Opus 5.5 |
+| `rl_game::ai::squad_tests::the_reserve_takes_no_more_than_it_needs_and_a_full_squad_nothing` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::the_market_state_of_a_pair_is_read_both_ways` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::a_wait_sleeps_the_running_task` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::the_owner_of_a_building_and_the_enemy_at_a_tile` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::an_alliance_is_made_both_ways_with_its_grudge_and_dissolved` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::a_refused_alliance_is_told_to_the_player_only` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::allies_are_counted_without_the_clan_itself` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::war_is_declared_from_both_sides` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::the_most_and_least_liked_clans_skip_the_clan_itself` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::the_best_liked_clan_that_is_no_ally_is_found` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::a_unit_is_typed_and_moved` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::costs_of_units_and_buildings_by_resource_number` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::stock_is_compared_with_the_amount_asked_for` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::a_task_waits_for_a_building_event_of_a_kind` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::a_building_under_way_is_given_up_with_its_waits` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::the_most_liked_clan_is_found_among_disliked_ones` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::steps::arithmetic` | P4-07a | Sonnet 5.5 |
 | `rl_game::ai::steps::wait_sets_the_task_counter` | P4-07a | Sonnet 5.5 |
 | `rl_game::ai::steps::behaviour_byte_and_the_zero_squad` | P4-07a | Sonnet 5.5 |
 | `rl_game::ai::steps::town_counters` | P4-07a | Sonnet 5.5 |
 | `rl_game::ai::steps::resource_waits_link_up_and_sleep` | P4-07a | Sonnet 5.5 |
 | `rl_game::ai::steps::abort_waits_unlinks_the_matching_tasks` | P4-07a | Sonnet 5.5 |
+| `rl_game::ai::task_tests::a_task_runs_its_steps_until_it_ends_and_is_given_back` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::task_tests::every_end_of_a_script_frees_its_task` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::task_tests::a_waiting_task_counts_down_and_goes_on_with_yes` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::task_tests::a_task_asleep_without_a_count_stays` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::task_tests::a_reset_task_takes_the_other_way_on_no` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::task_tests::a_sub_task_gets_the_arguments_and_tells_the_parent_how_it_ended` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::task_tests::a_parent_of_a_sub_task_that_gave_up_takes_the_last_result` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::task_tests::a_sub_task_that_cannot_start_ends_its_parent` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::task_tests::only_commands_with_a_script_start` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::task_tests::a_task_is_found_by_its_kind_and_first_keys` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::tests::index_lists` | P3-010 | Opus 5.5 |
 | `rl_game::ai::tests::task_find_and_reset` | P3-010 | Opus 5.5 |
 | `rl_game::ai::tests::squads_alloc_members_free` | P3-010 | Opus 5.5 |
@@ -367,12 +440,47 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::tests::building_near_a_tile` | P3-011 | Opus 5.5 |
 | `rl_game::ai::tests::random_class_1c_tile` | P3-011 | Opus 5.5 |
 | `rl_game::ai::tests::wave_units_are_rebuilt_from_monstre_ini` | P5-03 | Opus 5.5 |
+| `rl_game::ai::unit_event_tests::a_new_building_wakes_the_tasks_waiting_for_its_type` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::a_lost_building_is_counted_out_and_the_waits_for_it_end` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::a_change_wakes_the_tasks_waiting_for_the_building` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::a_unit_seen_near_a_building_becomes_a_target_or_a_task` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::only_the_computers_own_buildings_report` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::a_fleeing_unit_goes_into_the_nearest_building` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::with_no_building_to_flee_to_the_unit_is_fed` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::an_attack_on_a_unit_marks_the_zone_it_is_in` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::an_attack_outside_any_zone_starts_a_task` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::an_attack_near_an_own_building_is_reported_for_it` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::a_target_seen_by_a_unit_goes_to_its_squads_zone` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::a_building_seen_by_a_unit_is_a_target_too` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::only_dangerous_types_are_made_a_target` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::a_squad_without_a_zone_takes_no_target` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::a_change_of_state_answers_the_waiting_task_with_the_rules_value` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::a_message_that_was_not_waited_for_answers_no` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::a_change_of_phase_alone_is_a_change` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::nothing_answers_without_a_wait_or_a_matching_rule` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::a_rule_can_raise_events_for_the_unit_and_a_building` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::a_unit_that_lost_its_target_goes_home` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::a_unit_turns_to_the_next_target_of_its_squads_zone` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::unit_event_tests::a_building_target_is_taken_off_by_its_number` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::war_tests::a_battle_from_start_to_end` | P4-07e | Opus 5.5 |
 | `rl_game::ai::war_tests::only_sixteen_battles` | P4-07e | Opus 5.5 |
 | `rl_game::ai::war_tests::the_nearest_soldiers_go_first` | P4-07e | Opus 5.5 |
 | `rl_game::ai::war_tests::enemies_around` | P4-07e | Opus 5.5 |
 | `rl_game::ai::war_tests::nothing_to_find` | P4-07e | Opus 5.5 |
 | `rl_game::ai::war_tests::a_defence_is_ordered_once_per_type` | P4-07e | Opus 5.5 |
+| `rl_game::ai::war_world_tests::enemy_buildings_count_at_their_centre` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::war_world_tests::a_building_in_the_zone_that_is_not_the_clans_is_found` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::war_world_tests::a_waypoint_is_the_first_good_tile_from_the_far_end` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::war_world_tests::filling_a_squad_without_both_squads_or_a_taker_does_nothing` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::war_world_tests::an_order_puts_a_new_worker_in_the_training_building` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::war_world_tests::without_a_usable_building_only_the_task_is_started` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::war_world_tests::a_squad_without_a_record_waits_for_nothing` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::war_world_tests::disbanding_gathers_the_units_in_the_first_squad` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::war_world_tests::a_unit_joins_the_squad_that_waits_for_its_type` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::war_world_tests::a_reset_gives_each_computer_clan_a_squad_of_its_units` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::war_world_tests::a_type_with_an_empty_counter_cannot_be_ordered` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::war_world_tests::with_every_unit_slot_taken_no_worker_is_made` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::war_world_tests::a_clan_with_no_units_for_ten_ticks_is_eliminated` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::wave_tests::a_map_starts_with_the_waves_of_the_ini` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::the_chances_of_the_targets_come_from_the_ini` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::f05_a_saved_game_does_not_bring_its_wave_table` | UT-07 | Opus 5.6 |
