@@ -69,6 +69,7 @@ fn the_frame_counter_steps_by_kind() {
         (15, 0xff, 0),
         (17, 6, 1),
         (20, 6, 1),
+        (23, 2, 5),
         (30, 11, 12),
         (30, 12, 13),
         (30, 0x13, 12),
@@ -256,6 +257,16 @@ fn heavy_shots_strike_the_tiles_around_as_well() {
     // Cut at the edges of the grid.
     assert_eq!(struck(&mut ctx, 0x14, 1, 0, 0), [0, 1, 0x100, 0x101]);
     assert_eq!(struck(&mut ctx, 0x14, 1, 0, 0xffff), [0xfefe, 0xfeff, 0xfffe, 0xffff]);
+    // Nothing goes over to the other side.
+    for (target, wrapped) in [(0x20ff, [0x2000, 0x2100, 0x2200]), (0x2000, [0x1eff, 0x1fff, 0x20ff])] {
+        launch(&mut ctx, 0, 0x14, HERE, target, 1, ATTACKER, 0, 0, 0, 0);
+        let p = record(&ctx, 0).addr;
+        for tile in wrapped {
+            let v = victim(&mut ctx, tile);
+            arrive(&mut ctx, p);
+            assert_eq!(v.word_9a(&ctx), 100, "{tile:#x} from {target:#x}");
+        }
+    }
 }
 
 #[test]

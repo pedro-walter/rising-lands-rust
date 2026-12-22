@@ -527,7 +527,7 @@ fn guns_hit_at_once() {
         assert_eq!(e.word_9a(&ctx), if hits { HEALTH - 20 } else { HEALTH }, "type {kind:#x}");
         let all = shots(&mut ctx);
         let seen: Vec<_> = all.iter().filter(|s| s.kind != 0xe).collect();
-        assert!(seen.iter().all(|s| (s.hit.0, s.hit.1, s.hit.3) == (1, SLOT, 0)), "type {kind:#x}");
+        assert!(seen.iter().all(|s| (s.offset, s.hit.0, s.hit.1, s.hit.3) == ((0, 0), 1, SLOT, 0)), "type {kind:#x}");
         let seen: Vec<_> = seen.iter().map(|s| (s.kind, s.from, s.to, s.hit.2)).collect();
         assert_eq!(seen, want, "type {kind:#x}");
     }
