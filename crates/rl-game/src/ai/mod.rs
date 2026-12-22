@@ -56,6 +56,8 @@ mod site_tests;
 #[cfg(test)]
 mod squad_tests;
 #[cfg(test)]
+mod step_tests;
+#[cfg(test)]
 pub(crate) mod test_world;
 #[cfg(test)]
 mod tests;
