@@ -197,7 +197,8 @@ fn an_unknown_way_of_command_0x10_does_nothing() {
 
 #[test]
 fn command_0xe_attacks_or_retargets_the_selected_building() {
-    plain([0xe, 1, 41, 0, 0], |c| squad::order_attack(c, HUMAN, 1, 41));
+    let none = |c: &mut Ctx| crate::layout::buildings::CLAN_BUILDING.set(c, HUMAN as u32, 0xffff);
+    same_as_after(none, [0xe, 1, 41, 0, 0], |c| squad::order_attack(c, HUMAN, 1, 41));
     same_as_after(|c| select_building(c, 1), [0xe, 3, THEIRS, 0, 0], |c| buildings::set_target(c, HUMAN, 3, THEIRS));
 }
 
@@ -216,8 +217,20 @@ fn building_commands() {
         buildings::events::remove_building(c, STORE as u32);
     });
     plain([0x23, 2, 0, 0, 0], |c| buildings::upkeep::start_section(c, HUMAN, 2));
-    plain([0x27, STORE, 0, 0, 0], |c| buildings::pass::storage_ended(c, HUMAN, STORE));
-    plain([0x25, 0, 0, 0, 0], |c| units::lifecycle::flee_clan_workers(c, HUMAN));
+    // Only a selected building with field 0x104 at 3 has a storage to end.
+    let storing = |c: &mut Ctx| {
+        select_building(c, 1);
+        crate::layout::buildings::Building::at(MINE as u32).set_field_104(c, 3);
+    };
+    same_as_after(storing, [0x27, STORE, 0, 0, 0], |c| buildings::pass::storage_ended(c, HUMAN, STORE));
+    let listed = |c: &mut Ctx| {
+        let list = crate::layout::units::UnitList::at(HUMAN as u32);
+        list.set_len(c, 1);
+        c.wr16(list.addr + 2, 10);
+        // Only a hungry unit flees.
+        unit(c, 10).set_rations(c, 0);
+    };
+    same_as_after(listed, [0x25, 0, 0, 0, 0], |c| units::lifecycle::flee_clan_workers(c, HUMAN));
 }
 
 #[test]

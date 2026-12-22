@@ -259,14 +259,15 @@ fn a_clan_trading_alone_acts_for_itself() {
     assert_eq!(crate::diplomacy::attitude(c, OTHER, HUMAN), 11);
 }
 
-/// Clan 0 trades with clan 1 (which must pay food it does not have, so no barter is accepted).
+/// The player trades with a computer clan that cannot pay, so no barter is accepted.
 fn waiting(c: &mut Ctx) {
     PARTNER.set(c, 0, AI);
     PARTNER.set(c, AI as u32, HUMAN);
     SELF_ONLY.set(c, 0, 1);
     FLAG_4E2E7C.set(c, 0, 4);
     c.wr16(PERIOD, 10);
-    c.wr16(OFFER_STOCK + AI as u32 * STOCK_ROW + FOOD * 2, 4);
+    // The player wants food the partner does not have.
+    c.wr16(WANT_STOCK + HUMAN as u32 * STOCK_ROW + FOOD * 2, 4);
 }
 
 #[test]
