@@ -7,6 +7,7 @@ use crate::layout::ai::{AI_ZONES, AiClanC, ai_zone};
 use crate::layout::units::UNITS_PTR;
 use crate::misc::util::dist_sq;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use crate::units::{orders, records, state};
 
 const UNITS_STRIDE: u32 = 0x114;
@@ -151,7 +152,8 @@ pub fn init_zones(ctx: &mut Ctx) -> u32 {
 /// picked (0xff). Else the flagged types are tried from the list's start (the same entry again
 /// each time one does not fit, as many times as there are flagged types) until one whose three
 /// stat words fit under the budgets at `a` (first, strictly), `b` and `c`: it is subtracted from
-/// them, a task of kind 3 for it is queued and the type is returned. 0xff when none fit.
+/// them, a task of kind 3 for it is queued and the type is returned. 0xff when none fit. With fix
+/// C24 each flagged type of the list is tried once, in order, instead of the first again and again.
 #[port(
     0x486e39,
     frame = 0x3c,
@@ -186,9 +188,10 @@ pub fn pick_unit_to_train(ctx: &mut Ctx, clan: u32, list: u32, a: u32, b: u32) -
     if count <= 0 {
         return 0xff;
     }
+    let c24 = ctx.rules().has(Fix::C24);
     let mut p = list;
     let mut i = 0;
-    while i < count {
+    while if c24 { ctx.rd8(p) != 0xff } else { i < count } {
         let ty = ctx.rd8(p) as u32;
         if ctx.rd8(base.wrapping_add(ty)) == 0 {
             p = p.wrapping_add(2);
@@ -200,11 +203,17 @@ pub fn pick_unit_to_train(ctx: &mut Ctx, clan: u32, list: u32, a: u32, b: u32) -
         });
         if wa >= ctx.rd16(a) || wb > ctx.rd16(b) {
             i += 1;
+            if c24 {
+                p = p.wrapping_add(2);
+            }
             continue;
         }
         let c = ctx.rd32(sp.wrapping_add(4));
         if wc > ctx.rd16(c) {
             i += 1;
+            if c24 {
+                p = p.wrapping_add(2);
+            }
             continue;
         }
         let sq = (squad9 as u32).wrapping_shl(5).wrapping_add(crate::layout::ai::Squad::BASE);

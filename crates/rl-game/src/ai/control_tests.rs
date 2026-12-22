@@ -255,6 +255,44 @@ fn when_the_first_type_is_too_dear_the_next_is_not_tried() {
 }
 
 #[test]
+fn c24_when_a_type_is_too_dear_the_next_are_tried_in_turn() {
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    trainer(c, &[(7, 3), (8, 3), (9, 3), (10, 3)]);
+    c.wr8(KIND_PAIR_FLAGS + CLAN * 26 + 8, 0);
+    // Too dear in food (some must be left) or stone, then in metal, which is looked at by itself.
+    for dear in [(9, 0, 0), (0, 10, 0), (0, 0, 10)] {
+        cost(c, 7, dear.0, dear.1, dear.2);
+        cost(c, 9, 1, 2, 3);
+        assert_eq!(pick(c, [9; 3], 0xff), (9, [8, 7, 6]), "8 is not allowed");
+        assert_eq!(take_tasks(c, CLAN), [(TRAIN, [9, 0, 0])]);
+        cost(c, 9, dear.0, dear.1, dear.2);
+        assert_eq!(pick(c, [9; 3], 0xff), (10, [9; 3]));
+        cost(c, 10, dear.0, dear.1, dear.2);
+        take_tasks(c, CLAN);
+        assert_eq!(pick(c, [9; 3], 0xff), (NOTHING, [9; 3]), "all too dear");
+        assert_eq!(take_tasks(c, CLAN), []);
+        cost(c, 10, 0, 0, 0);
+    }
+    // The first that can be paid still comes first.
+    cost(c, 7, 1, 1, 1);
+    assert_eq!(pick(c, [9; 3], 0xff), (7, [8; 3]));
+}
+
+#[test]
+fn c24_a_type_listed_twice_does_not_lead_past_the_end_of_the_list() {
+    // Counted for its first entry, struck off by the second: more counted than there are to try.
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    trainer(c, &[(7, 3), (7, 4)]);
+    AiClan::at(CLAN).set_words(c, 4, 0);
+    c.wr8(REC.addr + 0x1128 + 0xff, 1);
+    assert_eq!(pick(c, [9; 3], 0xff), (NOTHING, [9; 3]));
+}
+
+#[test]
 fn nothing_is_picked_while_the_last_one_is_in_training() {
     let mut b = ai_world();
     let mut ctx = b.ctx();

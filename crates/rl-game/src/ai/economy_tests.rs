@@ -236,6 +236,33 @@ fn of_two_neighbours_woken_together_the_second_stays_in_line() {
     assert_eq!(line(c, REC.waiting(c)), [t[3]]);
 }
 
+#[test]
+fn c23_neighbours_woken_together_all_leave_the_line() {
+    // (event, the tasks' subjects, those left); subject 5 is woken.
+    let cases: [(u32, &[u32], &[usize]); 6] = [
+        (2, &[6, 5, 5, 7], &[0, 3]),
+        (2, &[6, 5, 5, 5, 7, 5, 5], &[0, 4]),
+        (2, &[5, 5, 6, 5], &[2]),
+        (2, &[5, 5, 5], &[]),
+        (2, &[6, 7], &[0, 1]),
+        (1, &[6, 5, 5, 7], &[0, 3]),
+    ];
+    for (event, subjects, left) in cases {
+        let mut b = fixed_ai_world();
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        let wants: Vec<_> = subjects.iter().map(|&s| (1 << event, s)).collect();
+        let t = wait_in_line(c, &wants);
+        REC.set_waiting(c, t[0] as i32);
+        reclaim_tasks(c, REC.addr, event, 5);
+        for (&task, &subject) in t.iter().zip(subjects) {
+            assert_eq!(woken(c, task), (subject == 5).then_some(1), "{subjects:?}");
+        }
+        let want: Vec<_> = left.iter().map(|&i| t[i]).collect();
+        assert_eq!(line(c, REC.waiting(c)), want, "{subjects:?}");
+    }
+}
+
 // The economy.
 
 #[test]
@@ -497,6 +524,63 @@ fn of_two_neighbours_served_together_the_second_stays_in_line() {
     economy_step(c, CLAN);
     assert_eq!((woken(c, t[1]), woken(c, t[2])), (Some(1), Some(1)));
     assert_eq!(line(c, ECO.waiting(c)), [t[0], t[2], t[3]]);
+}
+
+/// Where the economy step finds the "stock" of a task with the kind 0xff, and what is taken of it:
+/// among the zones of clan 0.
+const STRAY: [u32; 2] = [ECO.addr + 0xff * 4, ECO.addr + 0x20 + 0xff * 4];
+
+/// Fills [`STRAY`], then makes two steps with these tasks in line; how many are left in it.
+fn two_steps(ctx: &mut Ctx, wants: &[(u8, u32)]) -> (Vec<u32>, usize) {
+    on_the_beat(ctx);
+    stock_up(ctx, AI, 50, 0, 0);
+    for at in STRAY {
+        ctx.wr32(at, 1000);
+    }
+    let t = wait_in_line(ctx, wants);
+    ECO.set_waiting(ctx, t[0] as i32);
+    economy_step(ctx, CLAN);
+    economy_step(ctx, CLAN);
+    let left = line(ctx, ECO.waiting(ctx)).len();
+    (t, left)
+}
+
+#[test]
+fn a_served_task_left_in_line_takes_from_the_zones_of_clan_0() {
+    let zones = AiClanC::at(0).addr..AiClanC::at(1).addr;
+    assert!(STRAY.iter().all(|at| zones.contains(at)));
+    let mut b = ai_world();
+    let mut ctx = b.ctx();
+    two_steps(&mut ctx, &[(0, 60), (0, 10), (0, 10), (0, 60)]);
+    assert_eq!(STRAY.map(|at| ctx.rd32(at)), [990, 990]);
+}
+
+#[test]
+fn c23_neighbours_served_together_all_leave_the_line() {
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let (t, left) = two_steps(c, &[(0, 60), (0, 10), (0, 10), (0, 10), (0, 60), (0, 5), (0, 5)]);
+    assert_eq!([0, 1, 2, 3, 4, 5, 6].map(|i| woken(c, t[i]).is_some()), [false, true, true, true, false, true, true]);
+    assert_eq!((left, line(c, ECO.waiting(c))), (2, vec![t[0], t[4]]));
+    assert_eq!(STRAY.map(|at| c.rd32(at)), [1000; 2]);
+    // At the front of the line too.
+    let (_, left) = two_steps(c, &[(0, 10), (0, 10), (0, 60)]);
+    assert_eq!(left, 1);
+}
+
+#[test]
+fn c23_a_task_that_waits_for_nothing_is_taken_out_with_the_stocks_untouched() {
+    for wants in [[(0xff, 10), (0, 60), (0, 60)], [(0, 60), (0xff, 10), (0xff, 10)]] {
+        let mut b = fixed_ai_world();
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        let (t, _) = two_steps(c, &wants);
+        let want: Vec<_> = t.iter().zip(wants).filter(|(_, w)| w.0 == 0).map(|(&t, _)| t).collect();
+        assert_eq!(line(c, ECO.waiting(c)), want);
+        assert!(t.iter().all(|&t| woken(c, t).is_none()));
+        assert_eq!((STRAY.map(|at| c.rd32(at)), ECO.stock(c, 0)), ([1000; 2], 50));
+    }
 }
 
 #[test]

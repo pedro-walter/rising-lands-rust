@@ -176,7 +176,7 @@ fn spawn((s, x): &(Script, Extra), dir: &Path, port: u16, o: &PairOpts) -> Res<C
     for k in ["RL_RECORD", "RL_REPLAY", "RL_HASHES", "RL_EXPECT_HASHES", "RL_STATE_DUMP", "RL_SCREEN_DUMP", "RL_JOIN"] {
         c.env_remove(k);
     }
-    for k in ["RL_MP_SEEDS", "RL_MP_RESYNC", "RL_MP_CHECK_EVERY", "RL_NET_BUILD"] {
+    for k in ["RL_MP_SEEDS", "RL_MP_RESYNC", "RL_MP_CHECK_EVERY", "RL_NET_BUILD", "RL_RULES"] {
         c.env_remove(k);
     }
     // Every step is compared in a pair, unless the script says otherwise.

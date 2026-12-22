@@ -325,6 +325,41 @@ fn of_equal_value_the_weaker_goes_first_if_a_lesser_one_follows() {
 }
 
 #[test]
+fn c25_of_equal_value_the_weaker_always_goes_first() {
+    let cases: [(&[Enemy], &[u16]); 7] = [
+        (&[(50, 5), (80, 5), (10, 2)], &[1, TARGET, 2, 3]),
+        // The first of those that are stronger.
+        (&[(70, 5), (80, 5), (10, 2)], &[TARGET, 1, 2, 3]),
+        (&[(50, 5), (60, 5), (10, 2)], &[1, 2, TARGET, 3]),
+        // No lesser one is needed.
+        (&[(50, 5), (80, 5)], &[1, TARGET, 2]),
+        (&[(70, 5), (80, 5), (90, 5)], &[TARGET, 1, 2, 3]),
+        (&[(50, 5), (55, 5)], &[1, 2, TARGET]),
+        // The value still comes before all.
+        (&[(90, 6), (70, 5), (10, 4)], &[1, TARGET, 2, 3]),
+    ];
+    for (all, want) in cases {
+        let mut b = fixed_ai_world();
+        let mut ctx = b.ctx();
+        listed(&mut ctx, all, (60, 5));
+        assert!(add(&mut ctx, TARGET));
+        assert_eq!(order(&ctx), want);
+    }
+}
+
+#[test]
+fn c25_a_target_listed_behind_a_stronger_one_is_still_found() {
+    // It was hurt since it was listed.
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    listed(c, &[(70, 5), (80, 5), (90, 5)], (60, 5));
+    unit(c, 3).set_word_9a(c, 10);
+    assert!(!add(c, 3));
+    assert_eq!(order(c), [1, 2, 3]);
+}
+
+#[test]
 fn a_building_has_its_own_value_and_what_is_left_of_it() {
     let mut b = ai_world();
     let mut ctx = b.ctx();
@@ -789,6 +824,98 @@ fn with_religion_finished_a_high_draw_gives_an_area_that_does_not_exist() {
     assert_eq!(research(c, w, found, 80), (4, left));
     STATE.set_idle_ticks(c, 0xff);
     assert_eq!(research(c, w, found, 80), (1, left));
+}
+
+#[test]
+fn c22_a_draw_past_the_last_open_area_is_made_again() {
+    // Religion finished: (its draws from 70 on, 0 to 39 military, 40 to 69 civil).
+    let (w, found) = ([10, 40, 70, 100], [10, 0, 0, 10]);
+    for idle_ticks in [0, 0xff] {
+        for first in 0..100 {
+            let mut b = fixed_ai_world();
+            let mut ctx = b.ctx();
+            let c = &mut ctx;
+            new_mission(c);
+            STATE.set_idle_ticks(c, idle_ticks);
+            let (area, left) = research(c, w, found, first);
+            assert_eq!(left, [FINISHED, 40, 70, FINISHED]);
+            match first {
+                0..40 => assert_eq!(area, 1),
+                40..70 => assert_eq!(area, 2),
+                _ => assert!(area == 1 || area == 2, "{first}: {area}"),
+            }
+        }
+    }
+}
+
+#[test]
+fn c22_the_redrawn_area_follows_the_generator() {
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    new_mission(c);
+    ResearchState::at(CLAN).set_level(c, 3, 10);
+    set_weights(c, [10, 40, 70, 100]);
+    next_draws(c, [100, 100, 100], |d| d[0] >= 70 && d[1] >= 70 && (40..70).contains(&d[2]));
+    init_clans(c);
+    assert_eq!(research_area(c, CLAN), 2);
+}
+
+#[test]
+fn c22_unfinished_areas_are_drawn_as_before() {
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    new_mission(c);
+    let w = [10, 40, 70, 100];
+    for (draw, area) in [(9, 0), (10, 1), (39, 1), (40, 2), (99, 3)] {
+        assert_eq!(research(c, w, [9; 4], draw), (area, w));
+    }
+    assert_eq!(research(c, w, [0, 10, 0, 0], 20), (2, [10, FINISHED, 70, 100]));
+}
+
+#[test]
+fn c22_religion_alone_before_mission_7_ends_with_a_finished_area() {
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    new_mission(c);
+    let left = [FINISHED, FINISHED, FINISHED, 100];
+    CAMPAIGN_MISSION.set(c, 6);
+    assert_eq!(research(c, [10, 40, 70, 100], [10, 10, 10, 0], 80), (0, left), "9 does not exist");
+    // An area it can have stays, religion does not.
+    for (before, after) in [(1, 1), (2, 2), (3, 0), (4, 0)] {
+        ResearchState::at(CLAN).set_area(c, before);
+        init_clans(c);
+        assert_eq!((research_area(c, CLAN), weights(c, CLAN)), (after, left));
+    }
+    CAMPAIGN_MISSION.set(c, 7);
+    init_clans(c);
+    assert_eq!(research_area(c, CLAN), 3, "its time has come");
+}
+
+#[test]
+fn c22_a_clan_that_knows_everything_keeps_an_area_that_exists() {
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    new_mission(c);
+    assert_eq!(research(c, [10, 40, 70, 100], [10; 4], 80), (0, [FINISHED; 4]));
+    for (before, after) in [(1, 1), (3, 3), (4, 0)] {
+        ResearchState::at(CLAN).set_area(c, before);
+        init_clans(c);
+        assert_eq!((research_area(c, CLAN), weights(c, CLAN)), (after, [FINISHED; 4]));
+    }
+}
+
+#[test]
+fn c22_an_open_area_without_a_share_is_taken_when_no_draw_can_give_one() {
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    new_mission(c);
+    CAMPAIGN_MISSION.set(c, 6);
+    assert_eq!(research(c, [0, 0, 0, 100], [10, 0, 0, 0], 50), (1, [FINISHED, 0, 0, 100]));
 }
 
 #[test]

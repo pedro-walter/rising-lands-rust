@@ -5,8 +5,10 @@
 use super::{control, squads, tasks, zones};
 use crate::layout::TICK_COUNTER;
 use crate::layout::ai::{AiClanB, AiClanC, Squad, UNIT_TYPE_MASKS, ai_zone};
+use crate::layout::research::{AGRICULTURE, RELIGION};
 use crate::layout::units::UNITS_PTR;
 use crate::port::{Ctx, Mem, Regs, port};
+use crate::rules::Fix;
 
 const UNIT_STRIDE: u32 = 0x114;
 const BUILDINGS: u32 = 0x49a0c8;
@@ -190,12 +192,13 @@ fn target_need(ctx: &Ctx, id: u32) -> i32 {
 
 /// Guest `0x487b78`: adds `target` (a unit slot, or a building with bit 15 set) of a clan other
 /// than `clan` to the target list of zone `zone` ([`ai_zone`]) of `clan`, kept in order of the
-/// target's value to the AI ([`UNIT_VALUES`] or [`BUILDING_VALUES`], highest first; among
-/// equal values the one with the least left to do goes first), then attacks it
+/// target's value to the AI ([`UNIT_VALUES`] or [`BUILDING_VALUES`], highest first), then attacks it
 /// ([`control::zone_attack`]). A target that is listed already gets only the attack, when its
-/// done-so-far word is 0, and a full list (32) takes none. AL is 1 when it was added, else 0;
-/// the rest of EAX is what the original leaves (the zone record's address for an attack, the
-/// word that decided the exit otherwise).
+/// done-so-far word is 0, and a full list (32) takes none. Among equal values the original puts the
+/// target before the last one that has more left to do, and only if one of a lesser value follows;
+/// else it goes behind them all. With fix C25 it goes before the first that has more left to do.
+/// AL is 1 when it was added, else 0; the rest of EAX is what the original leaves (the zone
+/// record's address for an attack, the word that decided the exit otherwise).
 #[port(
     0x487b78,
     frame = 0x28,
@@ -225,8 +228,9 @@ pub fn zone_add_target(ctx: &mut Ctx, clan: u32, zone: u32, target: u32) -> u32 
         let kind = ctx.rd8(unit_rec(ctx, target & 0xffff).wrapping_add(1)) as u32;
         ctx.rd32(UNIT_VALUES.wrapping_add(kind * 4))
     }) as u8 as u32;
-    // `after` is the first entry the target goes before; `tie` the first of equal value that
-    // has more left to do than the target.
+    let c25 = ctx.rules().has(Fix::C25);
+    // `after` is the entry the target goes before, set at the first of a lesser value; `tie` the
+    // last of equal value so far that has more left to do than the target (with C25 the first).
     let (mut after, mut tie) = (-1i32, -1i32);
     let mut i = 0i32;
     let mut p = z.wrapping_add(0x10);
@@ -242,7 +246,7 @@ pub fn zone_add_target(ctx: &mut Ctx, clan: u32, zone: u32, target: u32) -> u32 
         }
         let weight = ctx.rd16(p.wrapping_add(4)) as u32;
         if weight == value {
-            if target_need(ctx, target) < target_need(ctx, entry) {
+            if target_need(ctx, target) < target_need(ctx, entry) && !(c25 && tie != -1) {
                 tie = i;
             }
         } else if (weight as i32) < value as i32 {
@@ -250,6 +254,10 @@ pub fn zone_add_target(ctx: &mut Ctx, clan: u32, zone: u32, target: u32) -> u32 
         }
         p = p.wrapping_add(8);
         i += 1;
+    }
+    // The search goes on to the end of the equals, as the target may be listed among them.
+    if c25 && after == -1 {
+        after = tie;
     }
     let count = ctx.rd16(z.wrapping_add(0xe)) as u32;
     let at = if after == -1 {
@@ -503,9 +511,9 @@ fn weight(ctx: &Ctx, p: u32, i: u32) -> i32 {
 /// area, the rest shared out, the area picked by clan: 0 for clan 3, 1 for clan 1, else drawn;
 /// the first three are stored, the fourth is 100); when they are not all -1 the areas whose
 /// items are all researched are set to -1, one area is drawn from the weights (again while it
-/// is the last and the mission is below 7) and made the clan's research area; then the clan is
-/// marked without units (+4 = 1) when it has no unit, else its phases and zone parameters are
-/// reset. Then the task pool, squads, buildings, economy and zones are set up and the waves
+/// is the last and the mission is below 7) and made the clan's research area (with fix C22
+/// [`open_area`] picks it); then the clan is marked without units (+4 = 1) when it has no unit,
+/// else its phases and zone parameters are reset. Then the task pool, squads, buildings, economy and zones are set up and the waves
 /// form their squads: the first failing step's code, else 0.
 #[port(0x47f36e, frame = 0x34, abi = "-> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn init_clans(ctx: &mut Ctx) -> u32 {
@@ -571,7 +579,10 @@ fn init_clan(ctx: &mut Ctx, clan: u32, p: u32) {
         }
         ctx.wr8(p.wrapping_add(8), 100);
     }
-    if !is_all(ctx, -1) {
+    let c22 = ctx.rules().has(Fix::C22);
+    // With C22 a clan that has finished every area is looked at too: a saved game of the original
+    // rules may have left it with an area that does not exist.
+    if c22 || !is_all(ctx, -1) {
         for i in 0..4u32 {
             let items = crate::layout::research::ITEM_COUNTS.get(ctx, i) as i32;
             let done = crate::research::record_byte(ctx, clan as u8, i as u16) as i32;
@@ -579,27 +590,7 @@ fn init_clan(ctx: &mut Ctx, clan: u32, p: u32) {
                 ctx.wr8(p.wrapping_add(WEIGHTS + i), 0xff);
             }
         }
-        let area = loop {
-            let r = zones::rand(ctx, 100) as i32;
-            let mut j = 0u32;
-            while j < 4 && r >= weight(ctx, p, j) {
-                j += 1;
-            }
-            let mut area = j as i32;
-            if weight(ctx, p, j) == -1 {
-                area = -1;
-                let mut k = 0u32;
-                while k < 4 && area == -1 {
-                    if weight(ctx, p, k) != -1 {
-                        area = k as i32;
-                    }
-                    k += 1;
-                }
-            }
-            if !(area == 3 && (crate::campaign::mission(ctx).0 as u32) < 7) {
-                break area;
-            }
-        };
+        let area = if c22 { open_area(ctx, clan, p) } else { drawn_area(ctx, p) };
         crate::research::set_area(ctx, clan as u8, area as u8);
     }
     let mut has_unit = false;
@@ -622,5 +613,58 @@ fn init_clan(ctx: &mut Ctx, clan: u32, p: u32) {
         ctx.wr8(p.wrapping_add(2), 1);
         ctx.wr8(p.wrapping_add(3), 0);
         ctx.wr8(p.wrapping_add(9), 0);
+    }
+}
+
+/// The research area the original draws for the clan whose state is at `p`. A draw past the last
+/// unfinished area gives 4, which does not exist (it reads one byte past the weights), and with only
+/// religion left before mission 7 it never ends.
+fn drawn_area(ctx: &mut Ctx, p: u32) -> i32 {
+    loop {
+        let r = zones::rand(ctx, 100) as i32;
+        let mut j = 0u32;
+        while j < 4 && r >= weight(ctx, p, j) {
+            j += 1;
+        }
+        let mut area = j as i32;
+        if weight(ctx, p, j) == -1 {
+            area = -1;
+            let mut k = 0u32;
+            while k < 4 && area == -1 {
+                if weight(ctx, p, k) != -1 {
+                    area = k as i32;
+                }
+                k += 1;
+            }
+        }
+        if !(area == 3 && (crate::campaign::mission(ctx).0 as u32) < 7) {
+            break area;
+        }
+    }
+}
+
+/// Fix C22: the research area of the clan whose state is at `p`, drawn as by [`drawn_area`] but only
+/// among the areas that are open: not finished, and religion ([`RELIGION`]) from mission 7 on. A
+/// draw that gives no open area is made again, as the original does for religion; if no draw can
+/// give one, the first open area is taken. Without any open area nothing is drawn and the clan
+/// keeps its area, as the original leaves a clan that has finished them all: a finished area gets
+/// no more discoveries. If the one it has does not exist or is a religion it may not have yet, it is
+/// given agriculture, which is finished then.
+fn open_area(ctx: &mut Ctx, clan: u32, p: u32) -> i32 {
+    let last = if (crate::campaign::mission(ctx).0 as u32) < 7 { RELIGION } else { RELIGION + 1 };
+    // A finished area's weight is -1, which no draw is below.
+    let drawn = |ctx: &Ctx, r: i32| (0..4).find(|&k| r < weight(ctx, p, k)).filter(|&k| k < last);
+    let Some(first) = (0..last).find(|&k| weight(ctx, p, k) != -1) else {
+        let area = crate::research::area(ctx, clan as u8) as u32;
+        return if area < last { area as i32 } else { AGRICULTURE as i32 };
+    };
+    if !(0..100).any(|r| drawn(ctx, r).is_some()) {
+        return first as i32;
+    }
+    loop {
+        let r = zones::rand(ctx, 100) as i32;
+        if let Some(area) = drawn(ctx, r) {
+            return area as i32;
+        }
     }
 }

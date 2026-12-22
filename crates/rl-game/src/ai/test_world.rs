@@ -8,6 +8,7 @@ use crate::layout::map::TILE_OCCUPANT_PTR;
 use crate::layout::units::{Unit, unit};
 pub use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, Mem};
+use crate::rules::{Profile, Rules};
 pub use crate::units::test_world::*;
 
 /// The clan number of [`AI`] as the AI's functions take it.
@@ -47,6 +48,13 @@ pub fn ai_world() -> FlatBackend {
         AiClan::at(clan).set_waiting(c, -1);
         AiEcon::at(clan).set_waiting(c, -1);
     }
+    b
+}
+
+/// [`ai_world`] with the rule fixes on.
+pub fn fixed_ai_world() -> FlatBackend {
+    let mut b = ai_world();
+    b.rules = Rules { profile: Profile::Fixed };
     b
 }
 

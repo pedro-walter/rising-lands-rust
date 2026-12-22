@@ -127,6 +127,8 @@ impl Run {
             "RL_MP_DUMPS",
             "RL_NET_LOOPBACK",
             "RL_NET_PORT",
+            // Always the original rules.
+            "RL_RULES",
         ] {
             c.env_remove(k);
         }

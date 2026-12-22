@@ -3,6 +3,7 @@
 //! (`lockstep.rs`), input, network sync and the multiplayer trace work on a [`Core`].
 
 use crate::{com, vfs::Vfs};
+use rl_game::rules::{Profile, Rules};
 use std::{collections::VecDeque, path::Path, time::Instant};
 
 pub const STUB_BASE: u32 = 0x7f00_0000;
@@ -71,7 +72,7 @@ pub fn rd_cstr(m: &(impl AsCore + ?Sized), addr: u32) -> String {
 pub struct Core {
     pub heap: rl_host::heap::Heap,
     /// Rules profile handed to ported code (`docs/FIXES.md`).
-    pub rules: rl_game::rules::Rules,
+    pub rules: Rules,
     pub vfs: Vfs,
     pub win: rl_host::win32::WindowTable,
     pub msgs: VecDeque<Msg>,
@@ -349,17 +350,25 @@ impl Core {
         Ok(names)
     }
 
-    /// The host's set-up from the environment, for the executable `exe`: the network (off in a
+    /// The host's set-up from the environment, for the executable `exe`: the rules profile
+    /// (`RL_RULES`, [`rules_from_env`]), the network (off in a
     /// lockstep run unless `RL_MP_NET`), network sync, the multiplayer trace and the lockstep session.
     pub fn configure(&mut self, exe: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         let config = crate::lockstep::Config::from_env()?;
+        self.rules = rules_from_env()?;
+        if self.rules != Default::default() {
+            if config.as_ref().is_some_and(|c| c.record.is_some() || c.replay.is_some()) {
+                return Err("RL_RULES: recordings and replays run with the original rules only".into());
+            }
+            eprintln!("rules profile: {} (RL_RULES)", self.rules.profile.name());
+        }
         // A lockstep run stays off the network, so that it depends on nothing but its recording;
         // `RL_MP_NET` (the two-copy harness, `rl-tool mp-pair`) keeps it on.
         if config.is_none() || std::env::var_os("RL_MP_NET").is_some() {
             let net = crate::net::Net::new();
             net.set_identity(crate::net::Identity {
                 build: crate::netsync::build_id(),
-                rules: format!("{:?}", self.rules.profile).to_ascii_lowercase(),
+                rules: self.rules.profile.name().into(),
                 content: crate::netsync::content_hash(&self.vfs, exe),
             });
             self.com.dplay = rl_host::dplay::Objects::new(net);
@@ -373,6 +382,22 @@ impl Core {
             self.lockstep = Some(Box::new(ls));
         }
         Ok(())
+    }
+}
+
+/// The rules profile `RL_RULES` asks for (`docs/FIXES.md`): `original`, also when it is not set, or
+/// `fixed`.
+fn rules_from_env() -> Result<Rules, String> {
+    match std::env::var_os("RL_RULES") {
+        None => Ok(Rules::default()),
+        Some(v) => parse_rules(&v.to_string_lossy()),
+    }
+}
+
+fn parse_rules(v: &str) -> Result<Rules, String> {
+    match Profile::parse(v) {
+        Some(profile) => Ok(Rules { profile }),
+        None => Err(format!("RL_RULES: unknown rules profile `{v}` (use `original` or `fixed`)")),
     }
 }
 
@@ -507,6 +532,16 @@ impl rl_mem::Mem for GuestRam<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rl_rules_names_a_profile_and_nothing_else() {
+        assert_eq!(parse_rules("original"), Ok(Rules::default()));
+        assert_eq!(parse_rules("fixed"), Ok(Rules { profile: Profile::Fixed }));
+        for v in ["", "Fixed", "fix"] {
+            let e = parse_rules(v).unwrap_err();
+            assert!(e.contains(&format!("`{v}`")) && e.contains("`original` or `fixed`"), "{e}");
+        }
+    }
 
     fn core() -> Core {
         let d = std::env::temp_dir();

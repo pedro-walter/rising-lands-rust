@@ -690,6 +690,8 @@ pub mod testing {
         pub mem: rl_mem::Flat,
         /// The x87 state ports see (`fninit` state by default).
         pub fpu: Fpu,
+        /// The rules profile (`original` by default).
+        pub rules: Rules,
         heap: rl_host::heap::Heap,
         vfs: Option<rl_host::vfs::Vfs>,
         ini: rl_host::ini::IniCache,
@@ -842,7 +844,7 @@ pub mod testing {
             }
         }
         fn rules(&self) -> Rules {
-            Rules::default()
+            self.rules
         }
         fn native(&self, addr: u32) -> Option<&'static Port> {
             find(addr)
@@ -1162,7 +1164,7 @@ mod tests {
         let err = Backend::call_guest(&mut b, 0x401000, &mut regs, &[]).unwrap_err();
         assert!(err.contains("0x401000"), "{err}");
         assert!(Backend::native(&b, 0x1).is_none());
-        let _ = Backend::rules(&b);
+        assert_eq!(Backend::rules(&b), Rules::default());
         let _ = Backend::host(&mut b);
     }
 }

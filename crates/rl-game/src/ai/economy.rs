@@ -9,6 +9,7 @@ use crate::layout::TICK_COUNTER;
 use crate::layout::ai::AiClan;
 use crate::layout::players::{ClanState, PLAYERS_PTR};
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 
 /// The per-clan economy records (`ai_clan + 0x1f0`), 0xa8 bytes each.
 pub const ECON: u32 = 0x51ba3c;
@@ -162,6 +163,10 @@ pub fn queue_builds(ctx: &mut Ctx, clan: u32) -> u32 {
 /// `key` and: for `mode` 1, whose flag byte at +0x5d has bit 1 and equals `1 << mode`; for
 /// another mode, always (the value is 1 when the byte has bit `mode`, else -1). A taken task
 /// has its flag byte set to 0xff.
+///
+/// The original takes a task out through the one looked at before it, even when that one has just
+/// been taken out itself: then the second of the two stays linked. With fix C23 every taken task
+/// leaves.
 #[port(
     0x48499d,
     frame = 0x20,
@@ -170,6 +175,7 @@ pub fn queue_builds(ctx: &mut Ctx, clan: u32) -> u32 {
     clobbers = "eax, edx, ebx, eflags"
 )]
 pub fn reclaim_tasks(ctx: &mut Ctx, rec: u32, mode: u32, key: u32) {
+    let c23 = ctx.rules().has(Fix::C23);
     let mask = 1u32 << (mode & 31);
     let mut prev = 0xffff_ffffu32;
     let mut cur = ctx.rd32(rec.wrapping_add(0x68));
@@ -198,7 +204,9 @@ pub fn reclaim_tasks(ctx: &mut Ctx, rec: u32, mode: u32, key: u32) {
             }
             ctx.wr8(t.wrapping_add(0x5d), 0xff);
         }
-        prev = cur;
+        if !(take && c23) {
+            prev = cur;
+        }
         cur = next;
     }
 }
@@ -271,6 +279,11 @@ fn init_economy_body(ctx: &mut Ctx, esp: u32) -> u32 {
 /// built two key buildings) or the steady plan (farmers, stone, population: tasks of kinds 0xb,
 /// 0x15, 0xa, 8, 4, 6, 3 and 1, set by the amounts against thresholds) and releases the tasks
 /// whose cost is covered. Returns 0.
+///
+/// Those tasks are taken out as in [`reclaim_tasks`], with the same slip: the second of two
+/// neighbours can stay linked with the kind 0xff, which a later step takes for a stock at +0x3fc of
+/// the record (a zone of clan 0's [`crate::layout::ai::AiClanC`]) and may subtract from. With fix C23
+/// every served task leaves, and one found with the kind 0xff is only taken out.
 #[port(0x485183, frame = 0x50, abi = "eax=clan:u32 -> eax", check = 0x1f99_ed1f, clobbers = "eflags")]
 #[allow(clippy::manual_is_multiple_of)] // a zero interval faults in the original; `%` panics
 pub fn economy_step(ctx: &mut Ctx, clan: u32) -> u32 {
@@ -386,15 +399,23 @@ pub fn economy_step(ctx: &mut Ctx, clan: u32) -> u32 {
         }
     }
     // Takes out the tasks (linked from +0x44) that the amounts cover.
+    let c23 = ctx.rules().has(Fix::C23);
     let mut prev = 0xffff_ffffu32;
     let mut cur = ctx.rd32(r.wrapping_add(0x44));
     while cur != 0xffff_ffff {
         let t = task_rec(cur);
         let next = ctx.rd32(t.wrapping_add(8));
+        if c23 && ctx.rd8(t.wrapping_add(0x5d)) == 0xff {
+            // It waits for nothing any more (woken by another list): out, with the stocks untouched.
+            unlink_waiting(ctx, r, prev, cur);
+            cur = next;
+            continue;
+        }
         let slot = r.wrapping_add((ctx.rd8(t.wrapping_add(0x5d)) as u32) << 2);
         let cost = ctx.rd32(t.wrapping_add(0x10));
         let have = ctx.rd32(slot);
-        if (cost as i32) <= (have as i32) {
+        let take = (cost as i32) <= (have as i32);
+        if take {
             ctx.wr32(slot, have.wrapping_sub(cost));
             let v = ctx.rd32(slot.wrapping_add(0x20)).wrapping_sub(cost);
             ctx.wr32(slot.wrapping_add(0x20), v);
@@ -407,10 +428,19 @@ pub fn economy_step(ctx: &mut Ctx, clan: u32) -> u32 {
             }
             ctx.wr8(t.wrapping_add(0x5d), 0xff);
         }
-        prev = cur;
+        if !(take && c23) {
+            prev = cur;
+        }
         cur = next;
     }
     0
+}
+
+/// Takes task `cur` out of the line of the economy record `r`; `prev` is the one before it.
+fn unlink_waiting(ctx: &mut Ctx, r: u32, prev: u32, cur: u32) {
+    let next = next_link(ctx, task_rec(cur));
+    let link = if prev == 0xffff_ffff { r.wrapping_add(0x44) } else { task_rec(prev).wrapping_add(8) };
+    ctx.wr32(link, next);
 }
 
 fn next_link(ctx: &Ctx, t: u32) -> u32 {
