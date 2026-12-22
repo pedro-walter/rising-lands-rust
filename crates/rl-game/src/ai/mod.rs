@@ -54,6 +54,8 @@ pub(crate) mod saveload_tests;
 #[cfg(test)]
 mod site_tests;
 #[cfg(test)]
+mod squad_step_tests;
+#[cfg(test)]
 mod squad_tests;
 #[cfg(test)]
 mod step_tests;
