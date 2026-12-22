@@ -1,7 +1,7 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-18, after the UT batches were cut.
+the git log. Last updated 2026-12-22, after P6-02.
 
 ## PIN: oracle archive
 
@@ -79,6 +79,10 @@ fights) and `ai/test_world.rs` (`ai_world`, a computer player on it) are there f
 
 P5 is done (P5-01 .. P5-09). P6 (`docs/PLAN.md`): the idiomatic refactor, opt-in rule fixes, features; not planned until the UT batches are done.
 The owner's window check of the default build (P5-08) passed (2026-12-18, a full playthrough to mission 10 with the new code, no issues); it also covers P5-09's game binary.
+
+**P6-02 is done (2026-12-22)**, asked for by the owner ahead of the rest of P6: the first rule fixes, C22 to C25 (computer clans:
+research draw, waiting lines, unit to train, order of targets), on with `RL_RULES=fixed` only; the default is `original`.
+The owner is to playtest them. The other suspected bugs in UT-07's Result are not approved.
 
 ## Other open items
 
