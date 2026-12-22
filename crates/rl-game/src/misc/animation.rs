@@ -616,3 +616,7 @@ fn copy_forward(ctx: &mut Ctx, mut dst: u32, mut src: u32, n: u32) {
         dst = dst.wrapping_add(1);
     }
 }
+
+#[cfg(test)]
+#[path = "animation_tests.rs"]
+mod tests;

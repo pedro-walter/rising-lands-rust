@@ -239,7 +239,7 @@ mod tests {
     use super::*;
     use crate::layout::map::{FOG_MAPS, PLANE_PTRS, VIEW_RECT};
     use crate::layout::sprites::{SCREEN_BUFFER, SCREEN_STRIDE, SPRITE_TABLE};
-    use crate::port::testing::FlatBackend;
+    use crate::port::testing::{FlatBackend, clear_screen, drawn, sprite_screen};
 
     const SCREEN: u32 = 0x0070_0000;
     const STRIDE: u32 = 800;
@@ -391,5 +391,74 @@ mod tests {
         FOG_MAPS.set(&mut ctx, 0, 0x0082_0000);
         ctx.wr8(0x0082_0005, 0x10);
         assert_eq!(object(&mut ctx, 1, 2, 2, -0x1b), 0x7b);
+    }
+
+    /// Every object class as the pieces it draws: (dx, dy, sprite), shaded ones with sprite 0.
+    #[test]
+    fn each_object_class_draws_its_pieces() {
+        type Pieces = &'static [(i32, i32, u16)];
+        let cases: [(u8, Pieces); 21] = [
+            (1, &[(2, -0x1b, 0x291d), (9, 0xd, 0)]),
+            (2, &[(-4, -0x24, 0x2919), (6, 0x15, 0)]),
+            (3, &[(-3, -0x53, 0x2915), (0x10, 6, 0)]),
+            (4, &[(3, -0x59, 0x2915), (0x16, 0, 0), (-3, -0x13, 0x291d), (4, 0x15, 0)]),
+            (
+                5,
+                &[
+                    (-4, -0x5b, 0x2915),
+                    (0xf, -2, 0),
+                    (-7, -0x18, 0x291d),
+                    (0, 0x10, 0),
+                    (0xf, -0x22, 0x2919),
+                    (0x19, 0x17, 0),
+                ],
+            ),
+            (6, &[(-4, -0x19, 0x2929), (9, 0x10, 0)]),
+            (7, &[(-7, -0x2b, 0x2925), (0xe, 0xe, 0)]),
+            (8, &[(-0xb, -0x41, 0x2921), (0xc, 0xd, 0)]),
+            (9, &[(-0xf, -0x4b, 0x2921), (8, 3, 0), (7, -0x11, 0x2929), (0x14, 0x18, 0)]),
+            (
+                0xa,
+                &[
+                    (-7, -0x4a, 0x2921),
+                    (0x10, 4, 0),
+                    (-0x12, -0x28, 0x2925),
+                    (3, 0x11, 0),
+                    (0xb, -0x11, 0x2929),
+                    (0x18, 0x18, 0),
+                ],
+            ),
+            (0xb, &[(-5, -0x24, 0x292d), (0xe, 0xe, 0)]),
+            (0x38, &[(0xb, 4, 0x1ff5)]),
+            (0x39, &[(0xb, -0xb, 0x2015)]),
+            (0x3a, &[(0xb, -0x12, 0x2035)]),
+            (0x3b, &[(0xb, 4, 0x1ff5)]),
+            (0x3c, &[(0xb, -0xb, 0x2015), (0x1c, 0xf, 0x1ff5)]),
+            (0x3d, &[(0, 0, 0x1ff5), (0xb, -0x12, 0x2035), (0x1c, 8, 0x2015)]),
+            (0x3e, &[(0, 0, 0x2075)]),
+            (0x3f, &[(-0xa, 0, 0x2075)]),
+            (0x40, &[(-0x14, 0, 0x2095)]),
+            (0x41, &[(-0x18, -0x10, 0x20b5)]),
+        ];
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        sprite_screen(&mut ctx, 0x1ff5..0x2a80);
+        TILE_CLASS_PTR.set(&mut ctx, CLASSES);
+        TILE_AUX_PTR.set(&mut ctx, AUX);
+        for (class, pieces) in cases {
+            clear_screen(&mut ctx);
+            ctx.wr8(CLASSES + 5, class);
+            ctx.wr8(AUX + 5, 1);
+            draw_tile_object(&mut ctx, 100, 100, 5);
+            let mut want: Vec<_> = pieces
+                .iter()
+                .map(|&(dx, dy, s)| {
+                    let v = if s == 0 { 0x80 } else { ((s + 1) as u8).max(1) };
+                    ((100 + dx) as u32, (100 + dy) as u32, v)
+                })
+                .collect();
+            want.sort_by_key(|p| (p.1, p.0));
+            assert_eq!(drawn(&ctx), want, "class {class:#x}");
+        }
     }
 }

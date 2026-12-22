@@ -94,7 +94,7 @@ small leftover files and libc behaviour, escalating to sonnet if a file resists 
 | UT-11 Input, screens, menu | sonnet | 1930 | 1673 | 13.3 | 99.6 |
 | UT-12 Save game, research, game tick | opus | 1828 | 1361 | 25.5 | 98.7 |
 | UT-13 Trade and multiplayer commands | sonnet | 2748 | 1223 | 55.5 | |
-| UT-14 Map, lists, animation, misc | sonnet | 3469 | 1600 | 53.9 | |
+| UT-14 Map, lists, animation, misc | sonnet | 3469 | 1600 | 53.9 | 99.0 |
 | UT-15 Sound, sprites, text, video | sonnet | 3363 | 840 | 75.0 | |
 | UT-16 HUD, startup, window and the small game files | haiku | 4468 | 934 | 79.1 | 97.9 |
 | UT-17 C runtime and difftest | haiku | 7786 | 960 | 87.7 | 97.2 |

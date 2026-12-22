@@ -176,3 +176,7 @@ fn view_layout(ctx: &mut Ctx) {
     put(ctx, 0xb, [0, h.wrapping_shl(5), l0, l1]);
     set_slot_range(ctx, 1, 0x1f);
 }
+
+#[cfg(test)]
+#[path = "slots_tests.rs"]
+mod tests;
