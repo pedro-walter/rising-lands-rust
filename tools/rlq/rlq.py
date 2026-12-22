@@ -7,6 +7,7 @@ How to use it: docs/JOB_QUEUE.md. Standard library only; the state is in local/q
   rlq run src [--lane L] -- CMD...        a command in a copy of this source tree (its own target directory)
   rlq run bin [-e K=V]... -- CMD...       a command with the release binaries; {bin} {scen} {game} {work} are directories
      common: --detach  --where local|lan|cloud  --cpu N  --mem GB  --est SECONDS  --timeout SECONDS  --bin-dir DIR
+  rlq top [--once]                        live view: the machines, their load and what they run; q quits
   rlq status | wait JOB | log TASK | cancel JOB
   rlq hosts | host add SSH_NAME [--slots N] [--mem GB] | host remove SSH_NAME
   rlq cloud on | off | status | setup | image | stop      rlq budget [BRL | reset]
@@ -42,15 +43,16 @@ def git(*a, cwd=HERE):
     return subprocess.run(["git", "-C", str(cwd), *a], check=True, capture_output=True, text=True).stdout.strip()
 
 
-def load_worker():
-    spec = importlib.util.spec_from_file_location("rlq_worker", HERE / "worker.py")
+def load(name):
+    """A module next to this file; `python3 -I` does not look there."""
+    spec = importlib.util.spec_from_file_location(f"rlq_{name}", HERE / f"{name}.py")
     m = importlib.util.module_from_spec(spec)
     sys.dont_write_bytecode = True
     spec.loader.exec_module(m)
     return m
 
 
-W = load_worker()
+W = load("worker")
 MAIN = pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).parent
 Q = pathlib.Path(os.environ.get("RLQ_DIR") or MAIN / "local" / "queue")
 CONFIG = pathlib.Path(os.environ.get("RLQ_CONFIG") or "~/.config/rising-lands/queue.toml").expanduser()
@@ -1143,6 +1145,7 @@ def main():
     r.add_argument("--bin-dir")
     r.add_argument("--lane", default="src")
     r.add_argument("-e", "--env", action="append", default=[])
+    sub.add_parser("top").add_argument("--once", action="store_true")
     for x in ("status", "hosts", "daemon"):
         sub.add_parser(x)
     for x in ("wait", "log", "cancel"):
@@ -1157,6 +1160,8 @@ def main():
     a = ap.parse_args(argv)
     if a.cmd == "daemon":
         return cmd_daemon()
+    if a.cmd == "top":
+        return load("top").run(sys.modules[__name__], a.once)
     c = db()
     if a.cmd == "run":
         return cmd_run(c, a, a.names + rest)

@@ -9,6 +9,7 @@ tools/rlq.sh run validate m04-trade    # some scenarios; --no-difftest, --no-rep
 tools/rlq.sh run ci                    # the steps of tools/ci-local.sh; clippy and test at the same time
 tools/rlq.sh run src -- cargo test -p rl-game units::      # any command in a copy of the source tree
 tools/rlq.sh run bin -e RL_HEADLESS=1 -- {bin}/rising-lands ...   # any command with the release binaries
+tools/rlq.sh top                       # live view: each machine's slots, real load and parts; q quits
 tools/rlq.sh status                    # jobs, what runs where, cloud cost so far
 ```
 
