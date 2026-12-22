@@ -13,8 +13,8 @@ use crate::{misc, rng, sections};
 
 /// The two factors the progress gain is scaled by: the second one for type 0xe, the first for
 /// the others (doubles in the data segment).
-const SCALE_OTHER: u32 = 0x49443a;
-const SCALE_TYPE_E: u32 = 0x494432;
+pub(crate) const SCALE_OTHER: u32 = 0x49443a;
+pub(crate) const SCALE_TYPE_E: u32 = 0x494432;
 
 fn rd_f64(ctx: &mut Ctx, addr: u32) -> f64 {
     let lo = ctx.rd32(addr) as u64;

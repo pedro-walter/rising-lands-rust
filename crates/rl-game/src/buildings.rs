@@ -922,3 +922,7 @@ mod construction_tests;
 mod events_tests;
 #[cfg(test)]
 mod traffic_tests;
+#[cfg(test)]
+mod crew_tests;
+#[cfg(test)]
+mod tick_tests;

@@ -3,15 +3,18 @@
 //! banks, and helpers for buildings, their group lists and their sounds.
 
 pub use crate::ai::test_world::*;
+use crate::buildings::tick::{SCALE_OTHER, SCALE_TYPE_E};
 use crate::groups;
 use crate::layout::buildings::{Building, BuildingFootprint};
 use crate::layout::sound::{BANK_A, BANK_B, Channel};
-use crate::layout::units::Unit;
+use crate::layout::units::{GROUP_TABLE, Unit};
 use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, Mem};
 
 const SOUNDS_A: u32 = 0x60_2000;
 const SOUNDS_B: u32 = 0x60_4000;
+/// The pointers to the clans' group records, then the records.
+const GROUPS: u32 = 0x66_0000;
 /// The number of building types.
 pub const TYPES: u8 = 0x16;
 /// Where the footprint masks of each building type are (`buildings::sequence_byte_reg`).
@@ -47,6 +50,14 @@ pub fn town() -> FlatBackend {
         .flat_map(|kind| [0x500, 0x800, 0x2300, 0x2500, 0x2600, 0x2700].map(|code| kind << 16 | code))
         .collect();
     bank(c, BANK_B, SOUNDS_B, &keys);
+    // The two factors of the progress gain: for the other types and for type 0xe.
+    for (at, v) in [(SCALE_OTHER, 100.0f64), (SCALE_TYPE_E, 10.0)] {
+        c.wr_bytes(at, &v.to_bits().to_le_bytes());
+    }
+    GROUP_TABLE.set(c, GROUPS);
+    for clan in 0..4 {
+        c.wr32(GROUPS + clan * 4, GROUPS + 0x1000 + clan * 0x1000);
+    }
     b
 }
 
