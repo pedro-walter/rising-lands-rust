@@ -2,7 +2,7 @@
 //! `%APPDATA%\rising-lands` (Roaming) on Windows, `$XDG_DATA_HOME/rising-lands` or `~/.local/share/rising-lands`
 //! on Linux. Saves and options sit in its root; the installer only adds the folders below.
 
-use std::{env, path::PathBuf};
+use std::{env, ffi::OsString, path::PathBuf};
 
 pub const APP_DIR: &str = "rising-lands";
 
@@ -18,16 +18,21 @@ impl Layout {
 
     /// Same choice as the game, so that saves land in the folder the installer set up. `RL_USERDIR` wins.
     pub fn detect() -> Option<Self> {
-        if let Some(d) = env::var_os("RL_USERDIR") {
+        Self::detect_from(&|k| env::var_os(k))
+    }
+
+    /// `detect` with the environment given by the caller.
+    pub fn detect_from(var: &dyn Fn(&str) -> Option<OsString>) -> Option<Self> {
+        if let Some(d) = var("RL_USERDIR") {
             return Some(Layout::new(d.into()));
         }
-        let home = |rel: &str| env::var_os("HOME").map(|h| PathBuf::from(h).join(rel));
+        let home = |rel: &str| var("HOME").map(|h| PathBuf::from(h).join(rel));
         let base = if cfg!(windows) {
-            env::var_os("APPDATA").map(PathBuf::from)
+            var("APPDATA").map(PathBuf::from)
         } else if cfg!(target_os = "macos") {
             home("Library/Application Support")
         } else {
-            env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home(".local/share"))
+            var("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home(".local/share"))
         };
         base.map(|b| Layout::new(b.join(APP_DIR)))
     }
@@ -70,16 +75,18 @@ impl Layout {
 }
 
 /// `$XDG_DATA_HOME` or `~/.local/share` (Linux shortcuts and icons).
-pub fn xdg_data_home() -> Option<PathBuf> {
-    env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+pub fn xdg_data_home(var: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    var("XDG_DATA_HOME").map(PathBuf::from).or_else(|| var("HOME").map(|h| PathBuf::from(h).join(".local/share")))
 }
 
 /// `%APPDATA%\Microsoft\Windows\Start Menu\Programs` (Windows).
-pub fn start_menu_programs() -> Option<PathBuf> {
-    env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Start Menu\Programs"))
+pub fn start_menu_programs(var: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    var("APPDATA").map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Start Menu\Programs"))
 }
+
+#[cfg(test)]
+#[path = "paths_tests.rs"]
+mod more_tests;
 
 #[cfg(test)]
 mod tests {

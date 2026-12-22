@@ -776,19 +776,23 @@ pub fn sscanf(ctx: &mut Ctx, s: u32, fmt: u32) -> u32 {
 }
 
 #[cfg(test)]
+#[path = "scanf_tests.rs"]
+mod more_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::port::testing::FlatBackend;
     use rl_mem::Flat;
 
-    const STREAM: u32 = 0x53_0000;
+    pub(super) const STREAM: u32 = 0x53_0000;
     const FMT: u32 = 0x53_0100;
-    const INPUT: u32 = 0x53_0200;
-    const AP: u32 = 0x53_0300; // the va_list variable
-    const ARGS: u32 = 0x53_0310; // the pointers it walks
-    const OUT: u32 = 0x53_0400; // where they point, 0x40 bytes apart
+    pub(super) const INPUT: u32 = 0x53_0200;
+    pub(super) const AP: u32 = 0x53_0300; // the va_list variable
+    pub(super) const ARGS: u32 = 0x53_0310; // the pointers it walks
+    pub(super) const OUT: u32 = 0x53_0400; // where they point, 0x40 bytes apart
 
-    fn backend() -> FlatBackend {
+    pub(super) fn backend() -> FlatBackend {
         let mut m = Flat::new();
         for c in 0..256u32 {
             let mut f = 0u8;
@@ -806,14 +810,14 @@ mod tests {
         FlatBackend::new(m)
     }
 
-    fn put(ctx: &mut Ctx, at: u32, s: &[u8]) {
+    pub(super) fn put(ctx: &mut Ctx, at: u32, s: &[u8]) {
         for (i, b) in s.iter().chain(&[0]).enumerate() {
             ctx.wr8(at + i as u32, *b);
         }
     }
 
     /// Runs the engine as `sscanf(input, fmt, OUT, OUT+0x40, ...)`; returns its result.
-    fn scan(ctx: &mut Ctx, input: &[u8], fmt: &[u8]) -> u32 {
+    pub(super) fn scan(ctx: &mut Ctx, input: &[u8], fmt: &[u8]) -> u32 {
         put(ctx, INPUT, input);
         put(ctx, FMT, fmt);
         for i in 0..4 {
@@ -827,7 +831,7 @@ mod tests {
         engine(ctx, STREAM, FMT, AP)
     }
 
-    fn text(ctx: &Ctx, at: u32) -> Vec<u8> {
+    pub(super) fn text(ctx: &Ctx, at: u32) -> Vec<u8> {
         (0..).map(|i| ctx.rd8(at + i)).take_while(|b| *b != 0).collect()
     }
 

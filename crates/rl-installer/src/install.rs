@@ -6,6 +6,7 @@ use crate::{
     icon,
     paths::Layout,
     shortcuts,
+    system::System,
 };
 use sha1::{Digest, Sha1};
 use std::{
@@ -23,10 +24,11 @@ mod disc;
 pub const EXE_SHA1: &str = "741fbeea594be19527a647e99bf017c99f2777d1";
 
 /// The game binary built into the installer (empty in a development build).
-static EMBEDDED_GAME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/game.bin"));
+pub static EMBEDDED_GAME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/game.bin"));
 
 pub struct Job<'a> {
     pub layout: &'a Layout,
+    pub sys: &'a System,
     pub cancel: &'a AtomicBool,
     /// `(what is happening, 0.0..=1.0 overall)`.
     pub report: &'a (dyn Fn(&str, f32) + Sync),
@@ -105,7 +107,7 @@ pub fn unzip_disc(
 }
 
 /// Extracts the disc into `final_dir` (through a sibling `.tmp` folder, so a failure leaves nothing half-done).
-pub fn extract_disc(bin: &Path, final_dir: &Path) -> Res<()> {
+pub fn extract_disc(bin: &Path, final_dir: &Path, exe_sha1: &str) -> Res<()> {
     let tmp = final_dir.with_extension("tmp");
     let _ = fs::remove_dir_all(&tmp);
     let d = disc::Disc::open(bin)?;
@@ -119,10 +121,10 @@ pub fn extract_disc(bin: &Path, final_dir: &Path) -> Res<()> {
     }
     let exe = tmp.join("INSTALHD").join("RISING.EXE");
     let have = sha1_file(&exe).map_err(|_| Error::msg("the disc has no INSTALHD/RISING.EXE; is it the right disc?"))?;
-    if have != EXE_SHA1 {
+    if have != exe_sha1 {
         let _ = fs::remove_dir_all(&tmp);
         return Err(Error::msg(format!(
-            "this is not the supported Portuguese (Brazil) release of the game (RISING.EXE is {have}, expected {EXE_SHA1})"
+            "this is not the supported Portuguese (Brazil) release of the game (RISING.EXE is {have}, expected {exe_sha1})"
         )));
     }
     let _ = fs::remove_dir_all(final_dir);
@@ -131,14 +133,15 @@ pub fn extract_disc(bin: &Path, final_dir: &Path) -> Res<()> {
 }
 
 /// Puts the game binary in `bin/`: the built-in one, or `rising-lands` next to the installer (development).
-fn install_game(l: &Layout) -> Res<()> {
+fn install_game(l: &Layout, sys: &System) -> Res<()> {
     fs::create_dir_all(l.bin_dir())?;
     let exe = l.game_exe();
     let _ = fs::remove_file(&exe); // a running game on Linux keeps its inode; on Windows this fails if it runs
-    if !EMBEDDED_GAME.is_empty() {
-        fs::write(&exe, EMBEDDED_GAME)?;
+    let me = sys.installer.as_deref().ok_or_else(|| Error::msg("cannot find the installer's own file"));
+    if !sys.embedded_game.is_empty() {
+        fs::write(&exe, sys.embedded_game)?;
     } else {
-        let me = std::env::current_exe()?;
+        let me = me.as_ref().map_err(|e| Error::msg(e.to_string()))?;
         let beside = me.with_file_name(exe.file_name().unwrap());
         fs::copy(&beside, &exe).map_err(|e| {
             Error::msg(format!(
@@ -155,7 +158,7 @@ fn install_game(l: &Layout) -> Res<()> {
     // The installer itself, for `--uninstall`.
     let setup = l.setup_exe();
     let _ = fs::remove_file(&setup);
-    fs::copy(std::env::current_exe()?, &setup)?;
+    fs::copy(me?, &setup)?;
     Ok(())
 }
 
@@ -173,7 +176,7 @@ pub fn install(job: &Job<'_>) -> Res<()> {
             if !zip.is_file() {
                 job.say("Downloading the game disc...", 0.0);
                 let mut last = 0u64;
-                download::fetch_zip(download::DOWNLOAD_URL, &zip, job.cancel, &mut |done, total| {
+                download::fetch_zip(&job.sys.download_url, &zip, job.cancel, &mut |done, total| {
                     if done - last >= 256 * 1024 || done == total {
                         last = done;
                         let mb = |b: u64| b as f32 / 1_048_576.0;
@@ -198,19 +201,19 @@ pub fn install(job: &Job<'_>) -> Res<()> {
     // 3. Game files and music.
     job.check()?;
     job.say("Extracting the game files and music...", 0.82);
-    extract_disc(&bin, &l.disc())?;
+    extract_disc(&bin, &l.disc(), job.sys.exe_sha1)?;
 
     // 4. The game, the icon, the shortcuts.
     job.say("Setting up shortcuts...", 0.94);
-    install_game(l)?;
-    match download::fetch_image().and_then(|b| icon::square_png(&b)) {
+    install_game(l, job.sys)?;
+    match download::fetch_image(&job.sys.image_url).and_then(|b| icon::square_png(&b)) {
         Ok(png) => {
             fs::write(l.icon_png(), &png)?;
             fs::write(l.icon_ico(), icon::ico_from_png(&png))?;
         }
         Err(e) => eprintln!("no icon ({e}); the shortcuts use the default one"),
     }
-    shortcuts::create(l)?;
+    shortcuts::create(l, job.sys)?;
 
     // 5. The disc image and the zip are not needed any more.
     job.say("Cleaning up...", 0.98);
@@ -248,6 +251,10 @@ fn remove_bin_dir(l: &Layout) {
 }
 
 #[cfg(test)]
+#[path = "install_tests.rs"]
+mod more_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicBool;
@@ -270,7 +277,9 @@ mod tests {
     }
 
     fn job<'a>(l: &'a Layout, cancel: &'a AtomicBool) -> Job<'a> {
-        Job { layout: l, cancel, report: &|_, _| {}, zip: None }
+        static SYS: std::sync::LazyLock<System> =
+            std::sync::LazyLock::new(|| crate::kit::system(Path::new("/nowhere")));
+        Job { layout: l, sys: &SYS, cancel, report: &|_, _| {}, zip: None }
     }
 
     #[test]
@@ -316,7 +325,7 @@ mod tests {
     fn a_disc_that_is_not_the_right_release_is_refused() {
         let d = tmp("wrongdisc");
         fs::write(d.join("d.BIN"), vec![0u8; 2352 * 20]).unwrap();
-        assert!(extract_disc(&d.join("d.BIN"), &d.join("disc")).is_err());
+        assert!(extract_disc(&d.join("d.BIN"), &d.join("disc"), EXE_SHA1).is_err());
         assert!(!d.join("disc").exists());
     }
 

@@ -97,12 +97,16 @@ pub fn fetch_zip(url: &str, dest: &Path, cancel: &AtomicBool, progress: &mut dyn
 }
 
 /// The banner picture (a few tens of KB).
-pub fn fetch_image() -> Res<Vec<u8>> {
-    let mut resp = agent().get(IMAGE_URL).call()?;
+pub fn fetch_image(url: &str) -> Res<Vec<u8>> {
+    let mut resp = agent().get(url).call()?;
     let mut v = Vec::new();
     resp.body_mut().as_reader().take(8 << 20).read_to_end(&mut v)?;
     Ok(v)
 }
+
+#[cfg(test)]
+#[path = "download_tests.rs"]
+mod more_tests;
 
 #[cfg(test)]
 mod tests {
@@ -123,7 +127,7 @@ mod tests {
         let resp = open(&agent(), DOWNLOAD_URL, 474_977_000).unwrap();
         assert_eq!(resp.status().as_u16(), 206);
         assert!(header(&resp, "content-range").ends_with("/474977734"));
-        let img = fetch_image().unwrap();
+        let img = fetch_image(IMAGE_URL).unwrap();
         assert!(image::load_from_memory(&img).is_ok());
     }
 }
