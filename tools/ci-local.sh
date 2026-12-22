@@ -27,6 +27,8 @@ step() {
 
 total=$SECONDS
 step "no game data" tools/check-no-assets.sh
+step "baselines" python3 -I tools/baselines.py
+step "baseline guard tests" python3 -I tools/test_baselines.py
 step "fmt" cargo fmt --all --check
 step "yield check" python3 -I tools/yield_check.py inventory/functions.csv --check
 step "test lint" python3 -I tools/test_lint.py

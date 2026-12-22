@@ -19,6 +19,19 @@ jobs:
       - uses: actions/checkout@v7
       - run: tools/check-no-assets.sh
 
+  baselines:
+    name: baselines unchanged (docs/ORACLE.md)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # all branches and tags: the guard compares with tag p6-base and master
+      - run: python3 -I tools/test_baselines.py
+      - run: python3 -I tools/baselines.py
+        env:
+          # On master the merge base is HEAD itself: compare with what was there before the push.
+          BASELINE_REF: ${{ github.ref == 'refs/heads/master' && github.event.before || '' }}
+
   fmt:
     runs-on: ubuntu-latest
     steps:

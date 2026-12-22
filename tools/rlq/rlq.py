@@ -26,6 +26,7 @@ import os
 import pathlib
 import queue
 import re
+import shlex
 import shutil
 import signal
 import sqlite3
@@ -305,6 +306,10 @@ def ci_tasks(root):
         if name in ("clippy", "test"):
             tasks.append({"name": name, "blobs": src, "lane": name, "src": True, "cpu": 6, "mem": 5, "est": 120,
                           "timeout": 2400, "cwd": "{ws}", "argv": ["bash", "-euo", "pipefail", "-c", cmd]})
+        elif name == "baselines":  # it reads git history, which the copy lacks: run now, in the checkout
+            r = subprocess.run(["bash", "-c", cmd], cwd=root, capture_output=True, text=True)
+            quick.append(f'echo "== {name}"; printf %s {shlex.quote(r.stdout + r.stderr)}; '
+                         + ("true" if r.returncode == 0 else "false"))
         else:
             quick.append(f'echo "== {name}"; {cmd}')
     tasks.append({"name": "quick checks", "blobs": src, "lane": "quick", "src": True, "cpu": 1, "mem": 0.5, "est": 15,

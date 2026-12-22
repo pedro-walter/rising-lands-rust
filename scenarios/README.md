@@ -22,10 +22,13 @@ target/release/rl-tool record NAME          # NAME.rec and NAME.hashes of a new 
 `RL_INSTALL`/`RL_DISC` must point at the PT-BR release. Runs use fresh user directories under
 `local/replay/` (logs there too).
 
-The `.rec` and `.hashes` files up to P5-09, and `m01-movie-mode` (P5-10), were made by the original exe in the emulator, ports off
-(git tag `emu-final`, `docs/ORACLE.md`): they are what a port has to match, and `record` does not write
+The `.rec` and `.hashes` files up to P5-09, and those of `m01-movie-mode` (P5-10) and of P6-01, were made by the original exe in
+the emulator, ports off (git tag `emu-final`, `docs/ORACLE.md`): they are what a port has to match, and `record` does not write
 over them. A scenario recorded since holds what the ports did when it was made, so it only shows that
 behaviour has not changed. Re-recording one of the original's needs the owner's go-ahead.
+
+`BASELINES` lists every `.rec` and `.hashes` with its sha256 and origin, and `tools/baselines.py` (in `ci-local.sh` and CI)
+fails on a changed, missing or unlisted one (`docs/ORACLE.md`). After `record`: `python3 -I tools/baselines.py --add --origin ports`.
 
 | scenario | frames | what it does |
 |---|---|---|
