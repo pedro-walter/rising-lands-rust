@@ -117,6 +117,12 @@ impl Owner {
     pub fn is_subsystem(self) -> bool {
         self < Owner::Session
     }
+
+    /// Whether its digest is free of addresses: not the C library's, whose heap and tables are hashed
+    /// as they are.
+    pub fn is_address_free(self) -> bool {
+        self != Owner::Runtime
+    }
 }
 
 /// Where the original keeps a [`Field`].
@@ -377,6 +383,12 @@ impl<'a, M: Mem + ?Sized> Memory<'a, M> {
             }
         }
         v
+    }
+
+    /// Whether the two memories keep their fields at the same addresses.
+    pub fn same_places<N: Mem + ?Sized>(&self, other: &Memory<'_, N>) -> bool {
+        let places = |e: &[Extent]| -> Vec<(u32, u32)> { e.iter().map(|e| (e.lo, e.hi)).collect() };
+        places(&self.extents) == places(&other.extents)
     }
 
     /// The field that holds the byte at `p`, and where in its canonical form.

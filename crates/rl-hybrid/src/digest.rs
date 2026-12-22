@@ -12,6 +12,7 @@ use crate::lockstep::{hashed_ranges, parse_dump};
 use rl_game::digest::{Field, Memory, Owner, Source, digests, table::FIELDS};
 use rl_mem::{HEAP_BASE, Mem};
 use std::io::{BufWriter, Write};
+use std::path::Path;
 
 /// The first line of a digest file.
 pub fn header() -> String {
@@ -27,10 +28,14 @@ pub struct Trace {
 impl Trace {
     /// `None` unless `RL_DIGEST` is set.
     pub fn from_env() -> Result<Option<Trace>, String> {
-        let Some(p) = std::env::var_os("RL_DIGEST").map(std::path::PathBuf::from) else { return Ok(None) };
-        let mut out = std::fs::File::create(&p).map(BufWriter::new).map_err(|e| format!("{}: {e}", p.display()))?;
+        std::env::var_os("RL_DIGEST").map(|p| Trace::create(p.as_ref())).transpose()
+    }
+
+    /// A new digest file at `p`, with its header.
+    pub fn create(p: &Path) -> Result<Trace, String> {
+        let mut out = std::fs::File::create(p).map(BufWriter::new).map_err(|e| format!("{}: {e}", p.display()))?;
         writeln!(out, "{}", header()).map_err(|e| format!("{}: {e}", p.display()))?;
-        Ok(Some(Trace { out }))
+        Ok(Trace { out })
     }
 }
 
@@ -117,6 +122,8 @@ pub struct Comparison {
     pub fields: Vec<Difference>,
     /// Differing bytes that no field claims: `[lo, hi)`, or the whole of a block that only one has.
     pub rest: Vec<(u32, u32)>,
+    /// The heap blocks lie elsewhere in the second: those that no field claims are not compared.
+    pub moved: bool,
 }
 
 impl Comparison {
@@ -145,7 +152,9 @@ pub fn compare(a: &Dump, b: &Dump) -> Comparison {
     let (ma, mb) = (a.memory(), b.memory());
     let fields = FIELDS.iter().filter_map(|f| compare_field(f, &ma, &mb)).collect();
     // The rest has no name to go by but its address.
-    let (ra, rb) = (ma.rest(a.ranges()), mb.rest(b.ranges()));
+    let moved = !ma.same_places(&mb);
+    let end = |d: &Dump| if moved { d.ranges.len() - d.heap().len() } else { d.ranges.len() };
+    let (ra, rb) = (ma.rest(&a.ranges()[..end(a)]), mb.rest(&b.ranges()[..end(b)]));
     let mut rest = Vec::new();
     for &(lo, hi) in &ra {
         let (mut x, mut y) = (vec![0; (hi - lo) as usize], vec![0; (hi - lo) as usize]);
@@ -162,7 +171,7 @@ pub fn compare(a: &Dump, b: &Dump) -> Comparison {
     // Blocks that only the second has.
     rest.extend(rb.iter().filter(|r| !ra.iter().any(|q| q.0 < r.1 && r.0 < q.1)));
     rest.sort_unstable();
-    Comparison { fields, rest }
+    Comparison { fields, rest, moved }
 }
 
 #[cfg(test)]

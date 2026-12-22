@@ -36,7 +36,7 @@ pub fn cmd(a: &[String]) -> Res<bool> {
     }
     let mut same = true;
     for n in pick(&o.scenarios, "rec", &which)? {
-        same &= scenario(&o, &n, &base.clone().unwrap_or_else(|| BASE.into()), frames, &globals)?;
+        same &= scenario(&o, &n, None, &base.clone().unwrap_or_else(|| BASE.into()), frames, &globals)?;
     }
     Ok(same)
 }
@@ -53,7 +53,8 @@ fn cut(text: &str, end: u64) -> String {
     text.lines().map(line).collect()
 }
 
-fn scenario(o: &Opts, n: &str, base: &Path, frames: bool, globals: &[Global]) -> Res<bool> {
+/// One scenario with the games `now` (`None`: this build's) and `base`. Returns whether they agree.
+fn scenario(o: &Opts, n: &str, now: Option<&Path>, base: &Path, frames: bool, globals: &[Global]) -> Res<bool> {
     let dir = std::path::absolute(o.work.join(n))?;
     let file = |f: &str| dir.join(f).display().to_string();
     let need_base = || match base.is_file() {
@@ -63,7 +64,7 @@ fn scenario(o: &Opts, n: &str, base: &Path, frames: bool, globals: &[Global]) ->
     let rec = o.scenarios.join(format!("{n}.rec"));
     let at = if frames {
         need_base()?;
-        run(o, n, &rec, None, "now", &[("RL_DIGEST", file("now.digest"))])?;
+        run(o, n, &rec, now, "now", &[("RL_DIGEST", file("now.digest"))])?;
         run(o, n, &rec, Some(base), "base", &[("RL_DIGEST", file("base.digest"))])?;
         let read = |f| Digests::read(&dir.join(f)).map_err(|e| format!("{e} (is the game older than P6-13?)"));
         let (a, b) = (read("base.digest")?, read("now.digest")?);
@@ -79,7 +80,7 @@ fn scenario(o: &Opts, n: &str, base: &Path, frames: bool, globals: &[Global]) ->
         }
     } else {
         let want = o.scenarios.join(format!("{n}.hashes"));
-        let got = run(o, n, &rec, None, "now", &[("RL_EXPECT_HASHES", want.display().to_string())])?;
+        let got = run(o, n, &rec, now, "now", &[("RL_EXPECT_HASHES", want.display().to_string())])?;
         let want = read_hashes(&want)?;
         match first_divergence(&want, &got) {
             None => {
@@ -96,7 +97,7 @@ fn scenario(o: &Opts, n: &str, base: &Path, frames: bool, globals: &[Global]) ->
     let short = dir.join("cut.rec");
     std::fs::write(&short, cut(&std::fs::read_to_string(&rec)?, at))?;
     let mut dumps = Vec::new();
-    for (bin, tag) in [(Some(base), "base"), (None, "now")] {
+    for (bin, tag) in [(Some(base), "base"), (now, "now")] {
         let p = dir.join(format!("{tag}.bin"));
         let _ = std::fs::remove_file(&p);
         run(o, n, &short, bin, tag, &[("RL_STATE_DUMP", format!("{at}:{}", p.display()))])?;
@@ -130,9 +131,16 @@ impl Digests {
         }
     }
 
-    /// The first frame that differs, and the owners that do.
+    /// The first frame that differs, and the owners that do. What holds addresses is left out: the two
+    /// games may keep their state in different places.
     fn first_difference(&self, other: &Digests) -> Option<(u64, String)> {
-        let f = first_divergence(&self.frames, &other.frames)?;
+        let free = |d: &Digests| -> Vec<Vec<String>> {
+            let keep = |f: &Vec<String>| {
+                f.iter().zip(Owner::ALL).filter(|x| x.1.is_address_free()).map(|x| x.0.clone()).collect()
+            };
+            d.frames.iter().map(keep).collect()
+        };
+        let f = first_divergence(&free(self), &free(other))?;
         let what = match (self.frames.get(f as usize - 1), other.frames.get(f as usize - 1)) {
             (Some(a), Some(b)) => {
                 let v: Vec<&str> =
@@ -161,7 +169,7 @@ fn diff(a: &Path, b: &Path, globals: &[Global]) -> Res<bool> {
 
 /// A comparison as text, the owners first.
 fn describe(c: &Comparison, equal: bool, globals: &[Global]) -> String {
-    if c.fields.is_empty() && c.rest.is_empty() {
+    if c.fields.is_empty() && c.rest.is_empty() && !c.moved {
         let what = if equal { "identical" } else { "only addresses and what they lead to differ: no digest does" };
         return format!("  {what}\n");
     }
@@ -177,6 +185,9 @@ fn describe(c: &Comparison, equal: bool, globals: &[Global]) -> String {
     }
     for &(lo, hi) in c.rest.iter().take(40) {
         out += &format!("  no field: {lo:#x} +{} {}\n", hi - lo, annotate(globals, lo, lo));
+    }
+    if c.moved {
+        out += "  the heap blocks lie at other addresses: those of no field are not compared\n";
     }
     if c.rest.len() > 40 {
         out += &format!("  no field: {} more ranges\n", c.rest.len() - 40);
@@ -236,4 +247,4 @@ fn cover(dumps: &[String], globals: &[Global]) -> Res<bool> {
 
 #[cfg(test)]
 #[path = "digest_tests.rs"]
-mod tests;
+pub(crate) mod tests;
