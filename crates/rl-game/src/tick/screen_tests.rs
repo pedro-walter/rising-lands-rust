@@ -503,7 +503,7 @@ fn the_host_starts_when_somebody_is_there() {
     // Alone: nothing.
     assert_eq!((s.click(5), start(&mut s)), (6, 0));
     // The start is sent to everybody.
-    let sent = Rc::new(RefCell::new(vec![]));
+    let sent = Sent::default();
     s.d.b.dplay.net = Box::new(Unplugged(sent.clone()));
     LOBBY_COUNT.set(&mut s.ctx(), 2);
     assert_eq!((s.click(5), start(&mut s)), (6, 1));
@@ -578,7 +578,9 @@ fn the_buttons_of_the_lobby() {
 }
 
 /// A network where nothing works, though what is sent is kept: to whom and what.
-struct Unplugged(Rc<RefCell<Vec<(u32, Vec<u8>)>>>);
+struct Unplugged(Sent);
+
+type Sent = Rc<RefCell<Vec<(u32, Vec<u8>)>>>;
 
 impl Network for Unplugged {
     fn sessions(&self) -> Vec<SessionInfo> {
@@ -711,7 +713,7 @@ fn the_host_runs_the_computer_clans_for_all() {
 #[test]
 fn escape_pauses_the_game() {
     let mut s = Stage::new("escape", GAME);
-    player(&mut s.ctx(), 0).set_controller(&mut s.d.b.ctx(), 1);
+    player(&s.ctx(), 0).set_controller(&mut s.ctx(), 1);
     assert_eq!((s.press(VK_ESCAPE), s.steps()), (0x10, 0));
 }
 

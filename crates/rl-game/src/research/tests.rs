@@ -253,7 +253,8 @@ fn an_item_can_give_a_unit_type() {
 #[test]
 fn an_item_can_give_a_building_type_and_its_units() {
     // The building type, the unit types that come with it, and what is then on offer where.
-    let all: [(u8, &[u32], Option<(u32, (u8, u16))>); 5] = [
+    type Offer = (u32, (u8, u16));
+    let all: [(u8, &[u32], Option<Offer>); 5] = [
         (8, &[], None),
         (0xd, &[3], Some((0xd, (6, 3)))),
         (0x10, &[0xa], Some((0x10, (6, 0xa)))),
