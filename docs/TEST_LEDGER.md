@@ -5,16 +5,16 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-1114 tests.
+1204 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
-| Opus 5.5 | 423 |
+| Opus 5.5 | 422 |
+| Opus 5.6 | 308 |
 | Haiku 5.5 | 238 |
-| Opus 5.6 | 215 |
-| Sonnet 5.5 | 203 |
+| Sonnet 5.5 | 201 |
 | Opus 4.5 | 28 |
 | CCode | 6 |
 | kilo/kilo-auto/free | 1 |
@@ -67,10 +67,10 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | P3-030 | 5 |
 | P3-031 | 9 |
 | P3-032 | 16 |
-| P3-033 | 14 |
+| P3-033 | 12 |
 | P3-034 | 5 |
 | P3-061 | 1 |
-| P3-062 | 2 |
+| P3-062 | 1 |
 | P3-067 | 1 |
 | P3-COVER3 | 1 |
 | P3-CRT | 4 |
@@ -106,6 +106,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | UT-01 | 1 |
 | UT-02 | 125 |
 | UT-03 | 90 |
+| UT-04 | 93 |
 | UT-16 | 42 |
 | UT-17 | 28 |
 | speed | 1 |
@@ -177,7 +178,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (806)
+### rl_game (896)
 
 | test | batch | model |
 |---|---|---|
@@ -599,13 +600,40 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::projectiles::draw::tests::collect_lists_records_in_view_sorted_by_tile` | P3-033 | Sonnet 5.5 |
 | `rl_game::projectiles::draw::tests::collect_skips_fogged_tiles_and_ties_go_to_the_later_record` | P3-033 | Sonnet 5.5 |
 | `rl_game::projectiles::draw::tests::draw_puts_the_sprite_of_a_kind_at_its_offset` | P3-033 | Sonnet 5.5 |
-| `rl_game::projectiles::draw::tests::draw_variants_lift_and_shade` | P3-033 | Sonnet 5.5 |
-| `rl_game::projectiles::draw::tests::draw_shades_and_multi_sprite_kinds` | P3-033 | Sonnet 5.5 |
+| `rl_game::projectiles::draw::tests::draw_variants_and_lift` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::draw::tests::every_kind_has_its_sprites_and_offsets` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::draw::tests::draw_skips_what_is_not_in_use_or_under_the_fog` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::draw::tests::collect_takes_a_margin_around_the_view` | UT-04 | Opus 5.6 |
 | `rl_game::projectiles::tests::a_walk_reaches_the_centre_of_its_target_tile` | P3-007 | Haiku 5.5 |
 | `rl_game::projectiles::tests::walks_go_up_and_left_and_a_zero_walk_has_the_default_speed` | P3-007 | Haiku 5.5 |
 | `rl_game::projectiles::tests::the_frame_counter_steps_by_kind` | P3-007 | Haiku 5.5 |
 | `rl_game::projectiles::tests::a_launch_sets_the_common_fields_and_the_speed_dword_of_kind_0x10` | P3-061 | Opus 5.5 |
-| `rl_game::projectiles::update::block_is_cut_at_the_grid_edges` | P3-062 | Opus 5.5 |
+| `rl_game::projectiles::tests::each_kind_of_launch_has_its_own_set_up` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::tests::only_a_blast_that_carries_the_flag_starts_high` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::tests::a_gun_strikes_as_it_is_fired` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::tests::a_vision_shows_its_disc_to_the_clan_that_cast_it` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::tests::a_spawn_takes_the_first_free_record` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::tests::heavy_shots_strike_the_tiles_around_as_well` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::tests::a_small_nova_burns_the_tiles_around_as_a_weapon` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::tests::the_flag_aims_the_middle_blow_at_the_air` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::tests::a_tick_moves_the_shots_thirty_steps` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::tests::a_shot_lands_after_its_way_and_strikes` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::tests::the_table_is_allocated_and_freed` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::tests::a_saved_table_loads_as_it_was` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::update_tests::block_is_cut_at_the_grid_edges` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::update_tests::effects_end_at_their_last_frame` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::update_tests::a_section_that_lasts_longer_than_the_counter_never_ends` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::update_tests::debris_and_fire_leave_a_mark_on_the_ground` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::update_tests::a_fire_strikes_when_it_has_burnt` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::update_tests::a_vision_closes_its_disc_for_its_clan` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::update_tests::a_scattered_blast_hits_its_tile_every_other_time` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::update_tests::a_moving_thing_takes_a_step_a_tick` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::update_tests::a_nova_waits_twelve_frames_before_it_flies` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::update_tests::a_shot_at_the_air_climbs_as_it_flies` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::update_tests::a_trail_follows_the_shot_along_its_way` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::update_tests::a_shot_strikes_where_it_lands_but_its_trail_does_not` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::update_tests::debris_at_the_edge_of_the_map_starts_from_skewed_rows` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::update_tests::a_great_nova_shakes_the_screen_and_burns_a_disc` | UT-04 | Opus 5.6 |
 | `rl_game::rng::sequence_matches_the_exe` | P2-01 | Opus 5.5 |
 | `rl_game::rng::boundary_seeds_match_the_exe` | P2-01 | Opus 5.5 |
 | `rl_game::rng::flags_match_the_test_and_add_paths` | P2-01 | Opus 5.5 |
@@ -672,6 +700,35 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::trade::tests::word_slots_fill_in_order` | P3-006 | Sonnet 5.5 |
 | `rl_game::trade::tests::countdown_ends_a_trade_at_a_good_ratio_in_the_state_4_for_both_clans` | P3-032 | Sonnet 5.5 |
 | `rl_game::trade::tests::countdown_counts_up_on_the_period_when_open` | P3-032 | Sonnet 5.5 |
+| `rl_game::units::attack_step_tests::a_unit_in_position_stops_and_starts_its_attack` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_unit_waits_in_position_until_it_is_loaded` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_unit_turns_to_its_target_first` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_turret_turns_while_the_vehicle_stands_as_it_is` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_turret_aims_at_buildings_and_tiles_too` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_blow_aims_at_the_nearest_wall_and_a_shot_at_the_middle` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_unit_goes_for_a_target_out_of_reach` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::between_two_tiles_a_unit_only_walks` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_cliff_in_the_line_makes_a_unit_come_closer` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_unit_backs_off_from_a_flyer_behind_a_cliff` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_bomber_or_minelayer_out_of_bombs_gives_up_its_attack` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::the_blow_falls_at_its_frame` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_blow_hits_whoever_stands_in_front` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_flyer_drops_a_bomb_on_its_target` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::only_bombers_and_minelayers_count_their_bombs` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::the_shot_is_heard_where_the_player_sees_the_unit` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_shot_leaves_from_the_muzzle` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_shot_at_something_in_the_air_is_marked_so` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::guns_hit_at_once` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_priest_casts_its_spell_once` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_unit_in_another_state_strikes_nobody` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_burst_repeats_the_end_of_the_attack` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::after_the_wait_a_unit_attacks_again_if_it_can` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_wait_of_none_lasts_256_ticks` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::the_wait_of_a_flyer_keeps_its_rotor_turning` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::an_agent_changes_its_mood_while_it_waits` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::without_bombs_the_wait_ends_the_attack` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::a_unit_done_with_its_attack_is_idle` | UT-04 | Opus 5.6 |
+| `rl_game::units::attack_step_tests::no_other_phase_does_anything` | UT-04 | Opus 5.6 |
 | `rl_game::units::building_walk_tests::a_follower_walks_after_its_leader` | UT-02 | Opus 5.6 |
 | `rl_game::units::building_walk_tests::a_follower_gets_into_its_leader` | UT-02 | Opus 5.6 |
 | `rl_game::units::building_walk_tests::a_follower_that_cannot_get_in_stops` | UT-02 | Opus 5.6 |
@@ -811,6 +868,14 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::units::route_tests::footprint_tiles_skip_the_map_edge` | UT-02 | Opus 5.6 |
 | `rl_game::units::route_tests::the_own_word_comes_from_what_the_unit_stands_on` | UT-02 | Opus 5.6 |
 | `rl_game::units::route_tests::the_route_state_is_saved_field_by_field` | UT-02 | Opus 5.6 |
+| `rl_game::units::spells_tests::vision_opens_a_disc_of_sight_on_a_tile` | UT-04 | Opus 5.6 |
+| `rl_game::units::spells_tests::timed_spells_start_a_countdown_on_the_target` | UT-04 | Opus 5.6 |
+| `rl_game::units::spells_tests::a_nova_flies_from_the_priest_to_the_tile` | UT-04 | Opus 5.6 |
+| `rl_game::units::spells_tests::a_copy_of_the_target_appears_next_to_it_for_a_while` | UT-04 | Opus 5.6 |
+| `rl_game::units::spells_tests::the_copy_of_a_fighting_vehicle_gets_a_driver` | UT-04 | Opus 5.6 |
+| `rl_game::units::spells_tests::without_room_there_is_no_copy_and_no_cost` | UT-04 | Opus 5.6 |
+| `rl_game::units::spells_tests::only_the_player_hears_his_priests` | UT-04 | Opus 5.6 |
+| `rl_game::units::spells_tests::there_is_no_sixth_spell` | UT-04 | Opus 5.6 |
 | `rl_game::units::state_tests::turn_step_32_moves_the_short_way_when_the_counter_expires` | P3-005 | Haiku 5.5 |
 | `rl_game::units::state_tests::turn_step_16_derives_the_target_and_turns` | P3-005 | Haiku 5.5 |
 | `rl_game::units::state_tests::table_lookups_keep_the_upper_register_bytes` | P3-005 | Haiku 5.5 |
@@ -819,6 +884,32 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::units::state_tests::record_words_and_the_free_slot_scan` | P3-005 | Haiku 5.5 |
 | `rl_game::units::state_tests::word_9a_is_capped_by_the_type_limit` | P3-005 | Haiku 5.5 |
 | `rl_game::units::state_tests::init_type_9_presets_the_record` | P3-005 | Haiku 5.5 |
+| `rl_game::units::strike_tests::the_damage_of_a_unit_adds_its_bonuses_and_takes_off_the_victims` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::c01_the_armour_of_the_unit_types_is_ignored` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::c02_captain_bonus_applies_to_any_unit_nearby` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::a_hit_takes_at_least_one_but_for_an_exact_stop` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::a_building_hits_by_its_type_and_the_victims` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::a_nova_does_a_quarter_to_vehicles` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::a_mine_hits_by_the_victims_type_and_hunger_by_half` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::the_victim_cries_out_where_the_player_sees_it` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::the_ai_hears_of_hits_by_units_and_buildings` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::a_hit_as_large_as_the_health_kills` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::the_clan_of_a_victim_resents_a_vehicle_more` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::a_firekeeper_dies_in_an_effect` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::every_kill_promotes_a_unit_on_foot` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::a_strike_damages_the_building_on_the_tile` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::a_strike_from_above_passes_the_building_by` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::an_attack_on_a_building_ends_the_alliance_of_its_clan` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::the_ai_answers_an_attack_on_its_building` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::a_strike_on_an_empty_tile_does_nothing` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::soldiers_fight_back_and_the_others_run` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::who_cannot_be_fought_is_run_from` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::a_busy_soldier_goes_on_for_250_ticks_after_its_order` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::a_unit_runs_from_where_the_blow_came` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::workers_flee_to_the_nearest_store` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::a_struck_unit_shows_blood_or_sparks` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::an_attack_on_a_unit_ends_the_alliance_with_its_clan` | UT-04 | Opus 5.6 |
+| `rl_game::units::strike_tests::the_player_is_warned_of_an_attack_every_200_ticks` | UT-04 | Opus 5.6 |
 | `rl_game::units::tables::free_tables_releases_every_table_row_and_block` | UT-01 | Sonnet 5.5 |
 | `rl_game::units::targets::the_nearest_hostile_unit_in_the_square_is_the_target` | P3-023 | Haiku 5.5 |
 | `rl_game::units::targets::the_square_is_clipped_at_zero` | P3-023 | Haiku 5.5 |
