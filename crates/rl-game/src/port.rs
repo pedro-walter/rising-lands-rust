@@ -16,6 +16,7 @@ pub use rl_mem::x86::F80;
 pub use rl_mem::x87::Fpu;
 pub use rl_port_macros::port;
 
+use crate::input::group_press::GroupKey;
 use crate::rules::Rules;
 
 /// CF, PF, AF, ZF, SF and OF: the EFLAGS bits a `flags` output sets.
@@ -250,6 +251,17 @@ pub trait Backend: Mem {
     fn deselect_by_command(&mut self) -> bool {
         false
     }
+    /// P6-42: takes what happened to a control group's digit key; true for the second press of a
+    /// double press, which moves the view (part of the state hash). Only while a player plays:
+    /// never in a recording, a replay or a scripted run.
+    fn group_key(&mut self, _key: GroupKey) -> bool {
+        false
+    }
+    /// P6-43: whether the selected laboratory's panel shows the research progress (part of the
+    /// screen hash). As [`Backend::group_key`], only while a player plays.
+    fn research_in_panel(&mut self) -> bool {
+        false
+    }
     /// The end of a tick begun with [`AiTick::Record`].
     fn ai_tick_end(&mut self, _clan: u8) {}
     /// Fix C20: whether the computer clan's tick the host is running should tell human clan `clan`,
@@ -380,6 +392,16 @@ impl<'a> Ctx<'a> {
     /// [`Backend::deselect_by_command`].
     pub fn deselect_by_command(&mut self) -> bool {
         self.backend.deselect_by_command()
+    }
+
+    /// [`Backend::group_key`].
+    pub fn group_key(&mut self, key: GroupKey) -> bool {
+        self.backend.group_key(key)
+    }
+
+    /// [`Backend::research_in_panel`].
+    pub fn research_in_panel(&mut self) -> bool {
+        self.backend.research_in_panel()
     }
 
     /// [`Backend::ai_tick_end`].
@@ -684,6 +706,7 @@ impl<'c, 'a> Resumable<'c, 'a> {
 /// calls fail, the host services work on an empty temporary directory.
 pub mod testing {
     use super::*;
+    use crate::input::group_press::GroupPress;
 
     #[derive(Default)]
     pub struct FlatBackend {
@@ -730,6 +753,10 @@ pub mod testing {
         pub ai_notices: Vec<AiNotice>,
         /// What [`Backend::deselect_by_command`] answers (fix C17, on in a network game).
         pub deselect_by_command: bool,
+        /// What [`Backend::group_key`] answers from (`None`: the double press is off).
+        pub group_press: Option<GroupPress>,
+        /// What [`Backend::research_in_panel`] answers.
+        pub research_in_panel: bool,
     }
 
     impl FlatBackend {
@@ -857,6 +884,12 @@ pub mod testing {
         }
         fn deselect_by_command(&mut self) -> bool {
             self.deselect_by_command
+        }
+        fn group_key(&mut self, key: GroupKey) -> bool {
+            self.group_press.as_mut().is_some_and(|g| g.key(key))
+        }
+        fn research_in_panel(&mut self) -> bool {
+            self.research_in_panel
         }
         fn native(&self, addr: u32) -> Option<&'static Port> {
             find(addr)
