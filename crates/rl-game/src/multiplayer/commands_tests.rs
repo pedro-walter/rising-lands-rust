@@ -204,6 +204,7 @@ fn command_0xe_attacks_or_retargets_the_selected_building() {
 
 #[test]
 fn group_commands_and_tags() {
+    // no-assert: `plain` compares the two games (in `same_as_after`)
     plain([9, 10, 2, 41, 0], |c| units::gather::group_command(c, 10, 2, 41));
     plain([0xb, 6, 0, 0, 0], |c| lists::tag_listed_units(c, HUMAN, 6));
 }
@@ -246,6 +247,7 @@ fn barter_commands() {
 
 #[test]
 fn alliance_commands() {
+    // no-assert: `plain` compares the two games (in `same_as_after`)
     plain([0x1d, OTHER as u16, 0, 0, 0], |c| squad::toggle_ally(c, HUMAN, OTHER));
     // The first and second clan of the alliance come from the block.
     plain([0x26, OTHER as u16, AI as u16, 0, 0], |c| diplomacy::make_allies(c, OTHER, AI));
