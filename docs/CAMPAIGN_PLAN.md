@@ -1,6 +1,6 @@
 # Campaigns, mission select and autosave (P6-44, P6-51, P6-52)
 
-The owner's idea, 2026-12-22, in place of a plain autosave. **Design draft: the open questions at the end come first.**
+The owner's idea, 2026-12-22, in place of a plain autosave. The owner's decisions are at the end.
 
 ## What the owner asked for
 
@@ -33,9 +33,14 @@ mission 9. So "play mission N again" needs more than the number N: it needs the 
 |---|---|---|
 | P6-44 | The base without a new menu: campaign folders, slots per campaign, checkpoints, autosave, the newest save. Proof that a mission started from a checkpoint is the same as one reached by playing | P6-40 |
 | P6-51 | The screens: new (with a name), continue, list of campaigns, delete, marker of what is loaded | P6-44 |
-| P6-52 | Mission select | P6-51 |
+| P6-52 | Mission select: a mission played again starts a new campaign | P6-51 |
+| P6-53 | Study: what changing the rules midway does to a game under way | P6-06 |
 
-## Open questions for the owner
+## Decisions (owner, 2026-12-22)
 
-1. Playing mission 5 again in a campaign that has reached mission 12 and winning it: does the campaign go on from 6 with the new research, and what happens to the old progress?
-2. Does each campaign remember its own rules (`original` or `fixed`)?
+1. **Playing a passed mission again keeps both paths.** The replay becomes a new campaign that goes on from there with its own research; the old campaign stays where it was. The new
+   campaign gets the checkpoints up to the replayed mission.
+2. **Each campaign has its own rules** (`original` or `fixed`), and the player can **change them midway**. What a change does to a game under way is to be studied first (P6-53); F10 sets the
+   rules for new campaigns.
+3. **The last three autosaves are kept.**
+
