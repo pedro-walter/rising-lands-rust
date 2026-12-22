@@ -233,15 +233,5 @@ fn explode(ctx: &mut Ctx, r: Projectile) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::block_3x3;
-
-    #[test]
-    fn block_is_cut_at_the_grid_edges() {
-        assert_eq!(block_3x3(0x0505), (4, 4, 3, 3));
-        assert_eq!(block_3x3(0x0000), (0, 0, 2, 2));
-        assert_eq!(block_3x3(0xffff), (0xfe, 0xfe, 2, 2));
-        assert_eq!(block_3x3(0x00ff), (0xfe, 0, 2, 2));
-        assert_eq!(block_3x3(0xff00), (0, 0xfe, 2, 2));
-    }
-}
+#[path = "update_tests.rs"]
+mod tests;

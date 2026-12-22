@@ -1,6 +1,9 @@
 use super::*;
 use crate::layout::TICK_COUNTER;
+use crate::layout::sections::IniSection;
+use crate::layout::units::{DAMAGE_WEAPON_1D, Unit};
 use crate::port::testing::FlatBackend;
+use crate::units::test_world::*;
 use rl_mem::Mem;
 
 const TABLE: u32 = 0x40_8000;
@@ -101,4 +104,281 @@ fn a_launch_sets_the_common_fields_and_the_speed_dword_of_kind_0x10() {
     // Without the speed byte the dword stays cleared.
     launch(&mut ctx, 2, 0x10, 0x0302, 0x0107, 3, 0x1234, 6, 0, 0, 0);
     assert_eq!(r.dword_24(&ctx), 0);
+}
+
+// Launches on the synthetic map of the unit tests.
+
+const HERE: u16 = 0x1010;
+const THERE: u16 = 0x1018;
+const ATTACKER: u16 = 1;
+const VICTIM: u16 = 2;
+
+#[test]
+fn each_kind_of_launch_has_its_own_set_up() {
+    let mut b = battlefield();
+    let mut ctx = b.ctx();
+    PROJECTILES_PTR.set(&mut ctx, TABLE);
+    // (kinds, +1, the tick of the next one, whether one follows, +0x1a, +0x1c, does it move)
+    for (kinds, byte_1, byte_4, byte_19, word_1a, word_1c, moves) in [
+        (1..=1, 0, 0xf, 1, 0xc, 0xa, true),
+        (2..=2, 1, 0xa, 1, 0xc, 0, true),
+        (3..=3, 1, 8, 1, 0xc, 0, true),
+        (4..=4, 1, 4, 1, 0xc, 0, true),
+        (5..=5, 1, 0x77, 0, 0xc, 0, true),
+        (9..=9, 0, 2, 1, 5, 5, true),
+        (0xa..=0xc, 1, 2, 1, 5, 0, true),
+        (0xd..=0xd, 1, 2, 0, 5, 0, true),
+        (0x11..=0x11, 0, 0xf, 0, 0xc, 0xa, true),
+        (0x14..=0x17, 0, 0xf, 0, 0x14, 0xa, true),
+        (0x1d..=0x1e, 1, 0x77, 0, 0x14, 0, true),
+        (6..=8, 1, 0x77, 0, 0xc, 0, false),
+        (0xe..=0x10, 1, 0x77, 0, 0xc, 0, false),
+        (0x12..=0x13, 1, 0x77, 0, 0xc, 0, false),
+        (0x18..=0x1c, 1, 0x77, 0, 0xc, 0, false),
+        (0x1f..=0x23, 1, 0x77, 0, 0xc, 0, false),
+    ] {
+        for kind in kinds {
+            let r = record(&ctx, 0);
+            // What the record held before: only the tick of the next one (+4) and the steps stay.
+            for i in 0..Projectile::STRIDE {
+                ctx.wr8(r.addr + i, 0x77);
+            }
+            launch(&mut ctx, 0, kind, HERE, THERE, 1, ATTACKER, 0, 0, 0, 0);
+            let set = (r.byte_1(&ctx), r.byte_4(&ctx), r.byte_19(&ctx), r.word_1a(&ctx), r.word_1c(&ctx));
+            assert_eq!(set, (byte_1, byte_4, byte_19, word_1a, word_1c), "kind {kind:#x}");
+            // From the corner of a tile to the middle of one eight to the right.
+            assert_eq!(r.steps(&ctx), if moves { 8 * 32 + 16 } else { 0x7777 }, "kind {kind:#x}");
+            assert_eq!((r.active(&ctx), r.frame(&ctx), r.byte_3(&ctx)), (1, 0, 0), "kind {kind:#x}");
+        }
+    }
+}
+
+#[test]
+fn only_a_blast_that_carries_the_flag_starts_high() {
+    let mut b = battlefield();
+    let mut ctx = b.ctx();
+    PROJECTILES_PTR.set(&mut ctx, TABLE);
+    for (kind, flag, height) in [(0xf, 1, 0x3200), (0x10, 1, 0x3200), (0xf, 0, 0), (0xe, 1, 0), (0x12, 1, 0)] {
+        launch(&mut ctx, 0, kind, HERE, HERE, 0, 0, 0, 0, 0, flag);
+        assert_eq!(record(&ctx, 0).dword_24(&ctx), height, "kind {kind:#x}, flag {flag}");
+    }
+}
+
+/// An enemy soldier with 100 health at `tile`, 20 less for each blow of [`ATTACKER`].
+fn victim(ctx: &mut Ctx, tile: u16) -> Unit {
+    put(ctx, ATTACKER, HUMAN, 0, 0x3030);
+    set_damage(ctx, 0, 0, 20);
+    let v = put(ctx, VICTIM, OTHER, 0, tile);
+    v.set_word_9a(ctx, 100);
+    v
+}
+
+#[test]
+fn a_gun_strikes_as_it_is_fired() {
+    let mut b = battlefield();
+    let mut ctx = b.ctx();
+    let v = victim(&mut ctx, THERE);
+    for (kind, health) in [(0x19, 100), (0x1a, 80), (0x1b, 80)] {
+        spawn(&mut ctx, kind, HERE, THERE, 1, ATTACKER, 0, 0, 0, 0);
+        assert_eq!(v.word_9a(&ctx), health, "kind {kind:#x}");
+    }
+    // Always at the ground, whatever the flag.
+    spawn(&mut ctx, 0x1a, HERE, THERE, 1, ATTACKER, 0, 0, 0, 1);
+    assert_eq!(v.word_9a(&ctx), 60);
+}
+
+#[test]
+fn a_vision_shows_its_disc_to_the_clan_that_cast_it() {
+    let mut b = battlefield();
+    let mut ctx = b.ctx();
+    IniSection::at(0).set_radius(&mut ctx, 3);
+    for clan in [HUMAN, OTHER] {
+        cover_with_fog(&mut ctx, clan);
+    }
+    spawn(&mut ctx, 0x1c, 0x3030, 0x2020, 0, 0xab00 | OTHER as u16, 0, 0, 0, 0);
+    let seen = |ctx: &Ctx, clan| [0x2020, 0x2023, 0x2024, 0x1d20, 0x1c20].map(|t| watchers(ctx, clan, t));
+    assert_eq!((seen(&ctx, OTHER), seen(&ctx, HUMAN)), ([1, 1, 0, 1, 0], [0; 5]));
+    // The map stays known three tiles further.
+    assert_eq!((revealed_to(&ctx, OTHER, 0x2020), revealed_to(&ctx, HUMAN, 0x2020)), (3 + 3 + 1, 0));
+}
+
+#[test]
+fn a_spawn_takes_the_first_free_record() {
+    let mut b = battlefield();
+    let mut ctx = b.ctx();
+    for i in 0..PROJECTILE_COUNT {
+        assert_eq!(in_flight(&ctx).len() as u32, i);
+        spawn_pushed(&mut ctx, 0xe, HERE, THERE, 2, [0xffff_0000 | i, 0x103, 0xffff_fffc, 5, 0x100]);
+    }
+    let all = in_flight(&ctx);
+    // The arguments are cut to their widths.
+    assert_eq!(all[7], Shot { kind: 0xe, from: HERE, to: THERE, offset: (-4, 5), hit: (2, 7, 3, 0) });
+    spawn(&mut ctx, 0xf, HERE, THERE, 0, 0, 0, 0, 0, 0);
+    assert_eq!(in_flight(&ctx), all, "no room");
+    record(&ctx, 40).set_active(&mut ctx, 0);
+    record(&ctx, 60).set_active(&mut ctx, 0);
+    spawn(&mut ctx, 0xf, HERE, THERE, 0, 0, 0, 0, 0, 0);
+    assert_eq!((record(&ctx, 40).kind(&ctx), record(&ctx, 60).active(&ctx)), (0xf, 0));
+}
+
+// The arrival.
+
+/// The health of a victim on each tile of the 5 by 5 block around `target` after the arrival of a
+/// thing of `kind` there, as the tiles struck.
+fn struck(ctx: &mut Ctx, kind: u8, hit_kind: u8, weapon: u8, target: u16) -> Vec<u16> {
+    launch(ctx, 0, kind, HERE, target, hit_kind, ATTACKER, weapon, 0, 0, 0);
+    let (x, y) = (target as i32 % 0x100, target as i32 / 0x100);
+    let block = (y - 2..=y + 2).flat_map(|y| (x - 2..=x + 2).map(move |x| (x, y)));
+    let tiles: Vec<u16> =
+        block.filter(|&(x, y)| x >= 0 && y >= 0 && x < 256 && y < 256).map(|(x, y)| (y << 8 | x) as u16).collect();
+    tiles
+        .into_iter()
+        .filter(|&t| {
+            let v = victim(ctx, t);
+            let p = record(ctx, 0).addr;
+            arrive(ctx, p);
+            v.word_9a(ctx) != 100
+        })
+        .collect()
+}
+
+#[test]
+fn heavy_shots_strike_the_tiles_around_as_well() {
+    let mut b = battlefield();
+    let mut ctx = b.ctx();
+    let around = [0x1f1f, 0x1f20, 0x1f21, 0x201f, 0x2020, 0x2021, 0x211f, 0x2120, 0x2121];
+    for kind in [1, 9, 0x11, 0x15, 0x17, 0x18] {
+        assert_eq!(struck(&mut ctx, kind, 1, 0, 0x2020), [0x2020], "kind {kind:#x}");
+    }
+    for kind in [0x14, 0x16] {
+        assert_eq!(struck(&mut ctx, kind, 1, 0, 0x2020), around, "kind {kind:#x}");
+    }
+    // Cut at the edges of the grid.
+    assert_eq!(struck(&mut ctx, 0x14, 1, 0, 0), [0, 1, 0x100, 0x101]);
+    assert_eq!(struck(&mut ctx, 0x14, 1, 0, 0xffff), [0xfefe, 0xfeff, 0xfffe, 0xffff]);
+}
+
+#[test]
+fn a_small_nova_burns_the_tiles_around_as_a_weapon() {
+    let mut b = battlefield();
+    let mut ctx = b.ctx();
+    DAMAGE_WEAPON_1D.set(&mut ctx, 50);
+    launch(&mut ctx, 0, 0x1d, HERE, 0x2020, 1, ATTACKER, 0, 0, 0, 0);
+    let p = record(&ctx, 0).addr;
+    // In the middle the blow of the caster, around it the weapon.
+    for (tile, health) in [(0x2020, 80), (0x2021, 50), (0x1f1f, 50), (0x2022, 100)] {
+        let v = victim(&mut ctx, tile);
+        arrive(&mut ctx, p);
+        assert_eq!(v.word_9a(&ctx), health, "tile {tile:#x}");
+    }
+}
+
+#[test]
+fn the_flag_aims_the_middle_blow_at_the_air() {
+    let mut b = battlefield();
+    let mut ctx = b.ctx();
+    set_damage(&mut ctx, 0, 0x10, 20);
+    for (flag, tile, flyer, walker) in [(1, 0x2020, 80, 100), (0, 0x2020, 100, 80), (1, 0x1f1f, 100, 80)] {
+        launch(&mut ctx, 0, 0x14, HERE, 0x2020, 1, ATTACKER, 0, 0, 0, flag);
+        let p = record(&ctx, 0).addr;
+        for (kind, mode, health) in [(0x10, 0x32, flyer), (0, 0, walker)] {
+            let v = victim(&mut ctx, tile);
+            v.set_kind(&mut ctx, kind);
+            v.set_mode(&mut ctx, mode);
+            arrive(&mut ctx, p);
+            assert_eq!(v.word_9a(&ctx), health, "type {kind:#x} at {tile:#x}, flag {flag}");
+        }
+    }
+}
+
+// The tick of the whole table.
+
+#[test]
+fn a_tick_moves_the_shots_thirty_steps() {
+    let mut b = battlefield();
+    let mut ctx = b.ctx();
+    // The last one of its chain (kind 5) starts a round late; kind 0x11 at once.
+    spawn(&mut ctx, 5, HERE, 0x1030, 1, ATTACKER, 0, 0, 0, 0);
+    spawn(&mut ctx, 0x11, HERE, 0x1030, 1, ATTACKER, 0, 0, 0, 0);
+    let (a, c) = (first(&ctx), first(&ctx).offset(1));
+    tick_all(&mut ctx);
+    assert_eq!((a.x(&ctx), c.x(&ctx)), (0x200 + 29, 0x200 + 30));
+    assert_eq!((a.byte_1(&ctx), a.frame(&ctx), c.frame(&ctx)), (0, 1, 1), "one frame a tick");
+    tick_all(&mut ctx);
+    assert_eq!((a.x(&ctx), c.x(&ctx)), (0x200 + 59, 0x200 + 60));
+    // What is not in use stays where it is.
+    a.set_active(&mut ctx, 0);
+    tick_all(&mut ctx);
+    assert_eq!((a.x(&ctx), c.x(&ctx)), (0x200 + 59, 0x200 + 90));
+}
+
+fn first(ctx: &Ctx) -> Projectile {
+    record(ctx, 0)
+}
+
+#[test]
+fn a_shot_lands_after_its_way_and_strikes() {
+    let mut b = battlefield();
+    let mut ctx = b.ctx();
+    let v = victim(&mut ctx, THERE);
+    spawn(&mut ctx, 0x11, HERE, THERE, 1, ATTACKER, 0, 0, 0, 0);
+    // 0x110 steps, then the round of the arrival: 273 rounds, 30 a tick.
+    for _ in 0..9 {
+        tick_all(&mut ctx);
+    }
+    assert_eq!((v.word_9a(&ctx), first(&ctx).kind(&ctx)), (100, 0x11));
+    tick_all(&mut ctx);
+    assert_eq!(v.word_9a(&ctx), 80);
+    assert!(in_flight(&ctx).iter().all(|s| s.kind != 0x11));
+}
+
+// The table itself.
+
+#[test]
+fn the_table_is_allocated_and_freed() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    alloc_table(&mut ctx);
+    let p = PROJECTILES_PTR.get(&ctx);
+    assert!(ctx.host().heap.size(p) >= Some(PROJECTILE_COUNT * Projectile::STRIDE));
+    free_table(&mut ctx);
+    assert_eq!(ctx.host().heap.size(p), None);
+}
+
+#[test]
+fn a_saved_table_loads_as_it_was() {
+    const FILE: u32 = 0x54_0000;
+    const DISK: u32 = 0xe0_0000;
+    let mut b = battlefield();
+    let mut ctx = b.ctx();
+    let size = PROJECTILE_COUNT * Projectile::STRIDE;
+    // A binary stream whose buffer holds the whole file (its lock routines are bare returns).
+    for lock in [0x49_90d0, 0x49_90d4] {
+        ctx.wr32(lock, 0x48_e7cc);
+    }
+    let stream = |ctx: &mut Ctx, count: u32, flags: u32| {
+        for (field, v) in [(0, DISK), (4, count), (8, DISK), (0xc, flags), (0x14, 0x8_0000)] {
+            ctx.wr32(FILE + field, v);
+        }
+        crate::savefile::OPEN_FILE.set(ctx, FILE);
+    };
+    let table = PROJECTILES_PTR.get(&ctx);
+    let bytes = |ctx: &Ctx, at: u32| (0..size + 1).map(|i| ctx.rd8(at + i)).collect::<Vec<_>>();
+    for i in 0..size + 1 {
+        ctx.wr8(table + i, (i % 251) as u8);
+    }
+    let before = bytes(&ctx, table);
+    stream(&mut ctx, 0, 0x42);
+    save::save(&mut ctx);
+    assert_eq!(ctx.rd32(FILE + 4), size, "bytes written");
+    assert_eq!(bytes(&ctx, DISK)[..size as usize], before[..size as usize]);
+    // Another game goes on in between.
+    for i in 0..size + 1 {
+        ctx.wr8(table + i, 0xee);
+    }
+    stream(&mut ctx, size + 1, 0x41);
+    save::load(&mut ctx);
+    let after = bytes(&ctx, table);
+    assert_eq!(after[..size as usize], before[..size as usize]);
+    assert_eq!((after[size as usize], ctx.rd32(FILE + 4)), (0xee, 1), "and nothing past the table");
 }

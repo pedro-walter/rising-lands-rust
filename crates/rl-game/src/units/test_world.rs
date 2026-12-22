@@ -20,7 +20,7 @@ use crate::layout::waves::SPAWN_TEST;
 use crate::layout::{RNG_SEED, TICK_COUNTER};
 use crate::minimap::{BUF_LAYER_B, BUF_LAYER_C, BUF_SHOWN};
 use crate::port::testing::FlatBackend;
-use crate::port::{Ctx, Mem};
+use crate::port::{Ctx, F80, Mem};
 use crate::units::line::{FACING_DIAGONAL, STEP_DX};
 use crate::units::route::{RING_STEPS, RING_TOWARDS};
 
@@ -250,6 +250,9 @@ pub fn stepped(ctx: &Ctx, u: Unit) -> bool {
     (u.byte_88(ctx), u.byte_8b(ctx)) == (6, 1)
 }
 
+/// The footprint mask of building type 8.
+pub const MASK_8: u32 = 0x495cf8;
+
 /// A finished 2 by 2 building of type `kind` that covers all four tiles from `tile` on.
 pub fn build(ctx: &mut Ctx, id: u16, owner: u8, kind: u8, tile: u16) -> Building {
     let b = Building::at(id as u32);
@@ -265,7 +268,7 @@ pub fn build(ctx: &mut Ctx, id: u16, owner: u8, kind: u8, tile: u16) -> Building
         2 => 0x495c30,
         3 => 0x495c50,
         4 => 0x495cec,
-        8 => 0x495cf8,
+        8 => MASK_8,
         0xe => 0x495ca4,
         0x10 => 0x495cd4,
         0x12 => 0x495d48,
@@ -428,6 +431,7 @@ pub fn battlefield() -> FlatBackend {
     for (at, v) in crate::misc::util::ANGLE_CONSTANTS.into_iter().zip([360.0f64, 180.0, 0.5, -360.0]) {
         c.wr_bytes(at, &v.to_bits().to_le_bytes());
     }
+    c.wr_bytes(crate::crt::x87::HALF_PI, &F80::from_f64(std::f64::consts::FRAC_PI_2).to_le_bytes());
     CLAN_TYPE_BYTES.set(c, DAMAGE);
     for row in 0..=BY_MINES as u32 {
         c.wr32(DAMAGE + row * 4, DAMAGE + 0x100 + row * 0x20);

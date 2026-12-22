@@ -22,13 +22,13 @@ const HOUSE: u16 = 3;
 const TURRET: u16 = 4;
 
 const SOLDIER: u8 = 0;
-/// The type that vanishes in an effect of its own.
-const ARCHER: u8 = 1;
+/// The type that goes up in an effect of its own.
+const FIREKEEPER: u8 = 1;
 const TRUCK: u8 = 0xb;
+const ENVOY: u8 = 0xa;
 const TANK: u8 = 0xc;
 const FLYER: u8 = 0x10;
 const AGENT: u8 = 0x11;
-const CATAPULT: u8 = 0x19;
 
 /// The kinds of hits.
 const BY_UNIT: u8 = 1;
@@ -313,12 +313,12 @@ fn the_clan_of_a_victim_resents_a_vehicle_more() {
 }
 
 #[test]
-fn an_archer_dies_in_an_effect() {
+fn a_firekeeper_dies_in_an_effect() {
     let mut b = battlefield();
     let mut ctx = b.ctx();
-    set_damage(&mut ctx, SOLDIER, ARCHER, 20);
+    set_damage(&mut ctx, SOLDIER, FIREKEEPER, 20);
     set_damage(&mut ctx, SOLDIER, SOLDIER, 20);
-    death(&mut ctx, BY_UNIT, ARCHER);
+    death(&mut ctx, BY_UNIT, FIREKEEPER);
     assert_eq!(effects_at(&mut ctx), [(6, THERE, (0, 0))]);
     death(&mut ctx, BY_UNIT, SOLDIER);
     assert_eq!(effects_at(&mut ctx), []);
@@ -517,11 +517,11 @@ fn soldiers_fight_back_and_the_others_run() {
 fn who_cannot_be_fought_is_run_from() {
     let mut b = battlefield();
     let mut ctx = b.ctx();
-    // Nobody fights a thief or an agent, and only types 2 and 8 a flyer.
+    // Nobody fights an envoy or an agent, and only types 2 and 8 a flyer.
     for (attacker, victim, want) in [
-        (0xa, SOLDIER, AWAY),
+        (ENVOY, SOLDIER, AWAY),
         (AGENT, SOLDIER, AWAY),
-        (0xa, 2, AWAY),
+        (ENVOY, 2, AWAY),
         (FLYER, SOLDIER, AWAY),
         (FLYER, 2, BACK),
         (FLYER, 8, BACK),
@@ -635,7 +635,7 @@ fn a_struck_unit_shows_blood_or_sparks() {
             strike(&mut ctx, THERE, BY_UNIT, ATTACKER, 0, 0);
             let sparks = if even { 0xf } else { 0x10 };
             let want = match kind {
-                3 | CATAPULT => vec![],
+                3 | 0x19 => vec![],
                 0xb..=0x11 => vec![(sparks, (kind == FLYER) as u8)],
                 _ => vec![(0xe, 0)],
             };
