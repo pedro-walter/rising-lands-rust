@@ -488,6 +488,9 @@ mod tests {
         core.render(&view, 64, 48, &Source::Rgb(RgbFrame { rgb: &rgb, w: 30, h: 20 }), ScaleMode::Stretch);
         assert_eq!((core.rgba.size, core.frame.size), ((30, 20), (9, 4)));
         assert_eq!(core.scratch.len(), 30 * 20 * 4);
+        // A change of height alone is a new size too.
+        core.ensure(0, (9, 5));
+        assert_eq!((core.frame.size, core.bind.is_none()), ((9, 5), true));
         let error = pollster::block_on(errors.pop());
         assert!(error.is_none(), "{error:?}");
     }

@@ -419,6 +419,10 @@ impl Mixer {
 pub type Shared = Arc<Mutex<Mixer>>;
 
 #[cfg(test)]
+#[path = "audio_tests.rs"]
+mod file_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
