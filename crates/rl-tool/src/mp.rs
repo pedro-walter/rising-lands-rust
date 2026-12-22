@@ -14,8 +14,8 @@
 //! its clock counts game steps: input then reaches the same game step on every run). See
 //! `rl_hybrid::mp`.
 //!
-//! MP-02 adds three lines a pair's scripts may have ([`Extra`]): `env KEY=VALUE` (an `RL_MP_*` or
-//! `RL_NET_BUILD` setting for that copy), `user-copy PATH` (the installed file `PATH` copied into
+//! MP-02 adds three lines a pair's scripts may have ([`Extra`]): `env KEY=VALUE` (an `RL_MP_*`,
+//! `RL_NET_BUILD` or `RL_RULES` setting for that copy), `user-copy PATH` (the installed file `PATH` copied into
 //! that copy's user directory with its last byte changed: other game files), and, in the host's
 //! script, `expect resync` (a drift is caused on purpose: it must be repaired) or `expect refused`
 //! (the joiner must be refused). A pair passes when both copies end normally, and: by default, no
@@ -112,8 +112,8 @@ pub fn split_extra(text: &str) -> Res<(String, Extra)> {
         let t = line.trim();
         if let Some(kv) = t.strip_prefix("env ") {
             let (k, v) = kv.trim().split_once('=').ok_or_else(|| format!("`{t}`: env KEY=VALUE"))?;
-            if !(k.starts_with("RL_MP_") || k == "RL_NET_BUILD") {
-                return Err(format!("`{t}`: only RL_MP_* and RL_NET_BUILD may be set").into());
+            if !(k.starts_with("RL_MP_") || k == "RL_NET_BUILD" || k == "RL_RULES") {
+                return Err(format!("`{t}`: only RL_MP_*, RL_NET_BUILD and RL_RULES may be set").into());
             }
             x.env.push((k.to_string(), v.to_string()));
         } else if let Some(p) = t.strip_prefix("user-copy ") {

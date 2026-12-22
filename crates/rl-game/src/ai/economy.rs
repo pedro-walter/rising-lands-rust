@@ -165,8 +165,9 @@ pub fn queue_builds(ctx: &mut Ctx, clan: u32) -> u32 {
 /// has its flag byte set to 0xff.
 ///
 /// The original takes a task out through the one looked at before it, even when that one has just
-/// been taken out itself: then the second of the two stays linked. With fix C23 every taken task
-/// leaves.
+/// been taken out itself: then the second of the two stays linked, with the flag byte 0xff, and a
+/// later event can wake it from whatever it does then. With fix C23 every taken task leaves, and one
+/// found with the flag byte 0xff (from a saved game of the original rules, say) is only taken out.
 #[port(
     0x48499d,
     frame = 0x20,
@@ -184,6 +185,11 @@ pub fn reclaim_tasks(ctx: &mut Ctx, rec: u32, mode: u32, key: u32) {
         let next = ctx.rd32(t.wrapping_add(8));
         let flags = ctx.rd8(t.wrapping_add(0x5d)) as u32;
         let value = ctx.rd32(t.wrapping_add(0x10));
+        if c23 && flags == 0xff {
+            unlink_waiting(ctx, rec.wrapping_add(0x68), prev, cur);
+            cur = next;
+            continue;
+        }
         let mut take = false;
         if mode == 1 {
             if flags & 2 != 0 && flags == mask && value == key {
@@ -406,8 +412,7 @@ pub fn economy_step(ctx: &mut Ctx, clan: u32) -> u32 {
         let t = task_rec(cur);
         let next = ctx.rd32(t.wrapping_add(8));
         if c23 && ctx.rd8(t.wrapping_add(0x5d)) == 0xff {
-            // It waits for nothing any more (woken by another list): out, with the stocks untouched.
-            unlink_waiting(ctx, r, prev, cur);
+            unlink_waiting(ctx, r.wrapping_add(0x44), prev, cur);
             cur = next;
             continue;
         }
@@ -436,10 +441,11 @@ pub fn economy_step(ctx: &mut Ctx, clan: u32) -> u32 {
     0
 }
 
-/// Takes task `cur` out of the line of the economy record `r`; `prev` is the one before it.
-fn unlink_waiting(ctx: &mut Ctx, r: u32, prev: u32, cur: u32) {
+/// Takes task `cur`, which was woken already, out of the waiting line whose head is at `head_at`;
+/// `prev` is the one before it, -1 for none.
+fn unlink_waiting(ctx: &mut Ctx, head_at: u32, prev: u32, cur: u32) {
     let next = next_link(ctx, task_rec(cur));
-    let link = if prev == 0xffff_ffff { r.wrapping_add(0x44) } else { task_rec(prev).wrapping_add(8) };
+    let link = if prev == 0xffff_ffff { head_at } else { task_rec(prev).wrapping_add(8) };
     ctx.wr32(link, next);
 }
 

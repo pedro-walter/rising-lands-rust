@@ -11,7 +11,8 @@ Two kinds of change:
   always on.
 * **Rule fixes** change what the simulation computes. They are off in the `original` rules profile and
   on in the `fixed` profile. Multiplayer peers must agree on the profile. Difftests and lockstep replay
-  always run with `original`.
+  always run with `original`. `RL_RULES=fixed` starts the game with the `fixed` profile (P6-02; default
+  `original`): today C22 to C25.
 
 ## Already in rl-emu: carry over
 
@@ -49,9 +50,9 @@ Emulator-only workarounds that disappear with native code (no need to port): yie
 instead of CPU timeouts, `GetAsyncKeyState` yield (the Enter hang), heap quarantine, stub
 `last_hooked`/`skip_once`, `PM_NOREMOVE` handling.
 
-## Candidates: found in RE, not fixed yet
+## Candidates: found in RE
 
-Decide with the project owner before changing any of these. Rule fixes go in the `fixed` profile only.
+Not fixed unless the row says so. Decide with the project owner before changing any of these. Rule fixes go in the `fixed` profile only.
 
 | ID | kind | finding | source |
 |---|---|---|---|
@@ -76,6 +77,11 @@ Decide with the project owner before changing any of these. Rule fixes go in the
 | C19 | multiplayer (drift) | **Desync check and resync.** **Done in MP-02**: every `RL_MP_CHECK_EVERY` game steps (30, about a second; 0: never) each peer sends the host a hash of its shared memory; the host logs a mismatch and (`RL_MP_RESYNC`, the host's setting) names a step two ahead; at its end the host sends its shared memory (about 2.5 MB, 130 KB compressed) and every peer writes it over its own. A player notices a pause of some tens of ms per resync on a LAN (longer on a slow link); nothing is shown. **On by default, owner confirmed 2026-12-13** (resync on, no message). Needs the same heap layout on both (else logged, not repaired) | `batches/MP-02.md` Result |
 | C20 | multiplayer (feature) | **Computer clans in a network game, run by the host** (owner's request, 2026-12-11). **Done in MP-03, off by default**: a new F10 options row "CLAS DO COMPUTADOR EM REDE" (SIM/NAO, `net_ai` in `options.txt`; `RL_MP_AI=1` for the harness) on the host gives the clans nobody plays to the computer when the game starts: the host's start frame (C18) carries the mask, every peer sets those controllers to 2 before the mission loads (`ai::planner::init_clans` then sets them up alike) and shows a toast "CLAS DO COMPUTADOR: N (CALCULADOS PELO ANFITRIAO)" (new texts, owner confirmed 2026-12-13). Only the host runs their ticks (`tick::game`, `Backend::ai_tick_begin`): it logs where the tick writes, sends those bytes of the shared memory (local memory and the stack left out; seeds included) on the sync channel, and every other peer waits at the same point and writes them instead of running the AI. What the tick would tell a human on another peer (alliance messages, an alliance asked for) goes with it as a notice. The joiner's own setting is ignored. Ports on only (with `tick::game` or the AI in the guest both peers run the AI: C19 repairs the drift). The lobby still needs two players to start: owner (2026-12-13) keeps it so; default off confirmed. A single map against computer clans outside the lobby is a P6 feature | `batches/MP-03.md` Result |
 | C21 | math (accepted, owner 2026-12-13) | **`fpatan` and `acos` round their `atan2` correctly** (`rl_mem::x87::atan2`, the same on every host). glibc's `atan2`, which the recordings were made with, is one ulp off the correctly rounded value for about 0.06% of small-integer pairs and about 0.15% of the `acos` operands (`misc_direction_index`). glibc's own result also depends on the CPU (its FMA variant differs from the plain one on 39 of 280,000 test pairs, checked with `GLIBC_TUNABLES`), so the old behaviour was not fixed even across Linux machines, and copying glibc is no target. No scenario reaches one (1352 calls agree on both paths), and the 45-degree diagonals, the only angles on a sector boundary, agree; so a player should see no change. Watch for odd behaviour in play. `P5-07` | `batches/P5-07.md` Result |
+| C22 | rule | **Research area of the computer clans** (`init_clans`, `0x47f36e`, at the start of a mission): with religion finished a high draw gives area 4, which does not exist; with only religion left before mission 7 it draws for ever. **Done in P6-02, `fixed` profile** (owner approved): only an area that exists and is not finished is taken, religion from mission 7 on; a draw that gives none is made again. With no area left to take nothing is drawn and the clan keeps the (finished) area it has, agriculture if that one does not exist or is religion too early: no more discoveries, as the original does with a clan that knows everything | UT-06 |
+| C23 | rule (corruption) | **Waiting tasks of the computer clans** (`reclaim_tasks` `0x48499d`, the end of `economy_step` `0x485183`): of two neighbours served in one go behind one that stays, the second stays in the line; a later economy step then takes its cost off words in clan 0's AI zones. **Done in P6-02, `fixed` profile** (owner approved): every served task leaves, and one found in a line that waits for nothing any more (kind 0xff, for example from a saved game of the original rules) is only taken out. The same slip in `abort_waits` (`0x484a7e`: the tasks waiting for a building that is given up) is **not** fixed; what it leaves is removed at the clan's next building event | UT-06 |
+| C24 | rule | **Training of the computer clans** (`pick_unit_to_train`, `0x486e39`): when the first type of a list that the clan may train is too dear, the same one is tried again and the others never. **Done in P6-02, `fixed` profile** (owner approved): the allowed types are tried in the order of the list, the first that can be paid is trained | UT-06 |
+| C25 | rule | **Order of a zone's targets** (`zone_add_target`, `0x487b78`): among targets of equal value the weaker one goes before the last stronger one, and only if a target of lesser value follows. **Done in P6-02, `fixed` profile** (owner approved): it goes before the first stronger one, always | UT-06 |
+| C26 | rule (hang) | **Goods that no longer fit on the ground freeze the game** (`add_marker`, `0x47605d`): what a full store cannot take is put on the ground around it, up to 31 on a tile; when no tile near has room the search is made again for ever. Seen in P6-02 in both profiles, with the clans' stocks set far above their stores' capacity by the debug console (`res`), so that hundreds of goods were put down at once; in normal play only what the carrier brings is left over, and it was not seen. Not fixed | P6-02 |
 
 ## Features planned for P6 (not fixes)
 

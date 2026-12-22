@@ -263,6 +263,26 @@ fn c23_neighbours_woken_together_all_leave_the_line() {
     }
 }
 
+#[test]
+fn c23_a_task_that_waits_for_no_event_is_taken_out_and_not_woken() {
+    for wants in [[(0xff, 5), (0b100, 6), (0b100, 6)], [(0b100, 6), (0xff, 5), (0xff, 5)]] {
+        for fixed in [false, true] {
+            let mut b = if fixed { fixed_ai_world() } else { ai_world() };
+            let mut ctx = b.ctx();
+            let c = &mut ctx;
+            let t = wait_in_line(c, &wants);
+            REC.set_waiting(c, t[0] as i32);
+            reclaim_tasks(c, REC.addr, 2, 5);
+            let stray: Vec<_> = t.iter().zip(wants).filter(|(_, w)| w.0 == 0xff).map(|(&t, _)| t).collect();
+            assert!(stray.iter().all(|&t| woken(c, t).is_none() == fixed));
+            if fixed {
+                let want: Vec<_> = t.iter().copied().filter(|t| !stray.contains(t)).collect();
+                assert_eq!(line(c, REC.waiting(c)), want);
+            }
+        }
+    }
+}
+
 // The economy.
 
 #[test]
