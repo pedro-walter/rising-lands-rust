@@ -5,14 +5,14 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-1204 tests.
+1297 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
 | Opus 5.5 | 422 |
-| Opus 5.6 | 308 |
+| Opus 5.6 | 401 |
 | Haiku 5.5 | 238 |
 | Sonnet 5.5 | 201 |
 | Opus 4.5 | 28 |
@@ -107,6 +107,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | UT-02 | 125 |
 | UT-03 | 90 |
 | UT-04 | 93 |
+| UT-06 | 93 |
 | UT-16 | 42 |
 | UT-17 | 28 |
 | speed | 1 |
@@ -178,10 +179,103 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (896)
+### rl_game (989)
 
 | test | batch | model |
 |---|---|---|
+| `rl_game::ai::attack_tests::an_empty_zone_or_no_unit_gives_no_target` | UT-06 | Opus 5.6 |
+| `rl_game::ai::attack_tests::the_enemy_worth_most_becomes_the_target` | UT-06 | Opus 5.6 |
+| `rl_game::ai::attack_tests::only_enemies_in_the_square_count` | UT-06 | Opus 5.6 |
+| `rl_game::ai::attack_tests::the_square_ends_at_the_edge_of_the_map` | UT-06 | Opus 5.6 |
+| `rl_game::ai::attack_tests::the_first_target_in_reach_that_needs_more_is_attacked` | UT-06 | Opus 5.6 |
+| `rl_game::ai::attack_tests::a_target_the_unit_cannot_hurt_is_passed_over` | UT-06 | Opus 5.6 |
+| `rl_game::ai::attack_tests::a_target_that_needs_no_more_is_still_attacked_when_it_is_the_only_one` | UT-06 | Opus 5.6 |
+| `rl_game::ai::attack_tests::a_building_in_reach_needs_what_is_left_of_it` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::only_a_computer_clan_thinks_about_a_proposal` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::the_task_of_a_zone_is_woken` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::the_distance_of_two_tiles_is_squared` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::a_random_building_of_the_clan_and_type` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::a_unit_goes_to_its_own_tile_and_forgets_its_target` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::soldiers_worth_enough_for_the_buildings_leave_the_pool` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::soldiers_all_leave_when_they_are_worth_too_little` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::soldiers_worth_just_enough_are_enough` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::the_squad_number_0_gets_no_soldiers` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::a_unit_the_budgets_cover_is_trained_and_paid` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::a_type_that_is_not_allowed_or_lacks_its_building_is_passed_over` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::when_the_first_type_is_too_dear_the_next_is_not_tried` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::nothing_is_picked_while_the_last_one_is_in_training` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::a_target_is_struck_off_the_list` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::what_the_clan_owns_is_not_struck_off` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::a_unit_that_leaves_takes_its_damage_off_the_target` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::those_in_reach_attack_first` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::the_rest_come_until_the_damage_is_enough` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::who_is_busy_or_harmless_stays` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::a_building_needs_what_is_left_of_it` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::an_empty_or_missing_squad_attacks_nothing` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::a_clan_counts_its_buildings_by_type` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::workers_are_sorted_by_what_they_do` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::without_two_free_squads_the_workers_stay_in_the_pool` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::damaged_buildings_are_repaired_one_task_each` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::the_first_of_every_type_comes_before_a_second_of_any` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::a_building_on_order_counts_as_built` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::a_type_the_clan_may_not_build_is_passed_over` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::the_phase_picks_the_list_and_ten_is_the_most_of_a_type` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::an_event_wakes_the_tasks_that_wait_for_its_subject` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::event_1_wakes_only_those_that_wait_for_nothing_else` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::of_two_neighbours_woken_together_the_second_stays_in_line` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::the_economy_starts_from_the_stock_with_nothing_opened` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::the_economy_needs_two_squads` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::the_opening_waits_for_a_store_and_a_farm` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::growing_food_lets_the_clan_build_and_fight_once_there_is_enough` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::enough_food_that_does_not_grow_asks_for_more` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::a_shortage_stops_first_the_building_then_the_war` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::a_shortage_is_first_met_with_task_8_when_it_is_allowed` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::the_standing_tasks_are_queued_once` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::nearly_full_stores_ask_for_another` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::the_sites_take_turns` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::the_stock_goes_to_the_waiting_tasks_in_turn` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::of_two_neighbours_served_together_the_second_stays_in_line` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::every_computer_clan_has_its_own_economy` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::each_period_starts_one_of_two_tasks` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::the_clans_take_turns_over_the_period` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::the_monsters_have_no_periodic_task` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::strength_decides_between_war_raid_and_waiting` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::the_plan_waits_for_its_beat_and_its_switch` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::only_soldiers_in_the_pool_that_live_are_its_strength` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::the_enemys_strength_is_its_living_fighters` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::the_target_is_the_clan_liked_least` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::the_three_lists_share_the_stock` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::targets_are_kept_in_order_of_their_value` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::of_equal_value_the_weaker_goes_first_if_a_lesser_one_follows` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::a_building_has_its_own_value_and_what_is_left_of_it` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::a_new_target_is_attacked_at_once_and_a_known_one_only_when_nobody_was_sent` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::what_the_clan_owns_and_a_33rd_target_are_refused` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::the_nearest_of_the_clans_stores` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::event_41_moves_the_unit_to_the_squad_of_kind_10` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::event_42_moves_it_on_to_whoever_waits_for_its_type_or_kind_11` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::event_43_asks_for_a_task_by_whether_its_type_is_wanted` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::a_missing_squad_of_kind_10_leaves_the_unit_alone` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::event_44_lets_the_zone_and_the_waiting_task_know` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::event_44_without_a_zone_or_a_task_only_takes_the_unit_out` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::events_45_and_46_put_it_in_the_pool_and_soldiers_ask_for_task_10` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::a_waiting_squad_gets_the_new_unit_before_the_pool` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::each_event_has_its_own_handler` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::a_squad_without_handlers_or_no_squad_ignores_them` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::event_4a_wakes_the_task_of_the_squads_zone` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::event_4b_sends_a_unit_of_a_squad_without_a_kind_to_eat` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::other_events_and_other_players_units_change_nothing` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::clan_1_favours_the_military_and_clan_3_agriculture` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::clan_2_draws_its_favourite` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::the_area_is_drawn_by_weight_among_the_unfinished` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::religion_waits_for_mission_7` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::with_religion_finished_a_high_draw_gives_an_area_that_does_not_exist` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::a_clan_without_units_is_out_from_the_start` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::the_rest_of_the_ai_starts_afresh` | UT-06 | Opus 5.6 |
+| `rl_game::ai::profile_tests::the_phases_get_their_values` | UT-06 | Opus 5.6 |
+| `rl_game::ai::profile_tests::the_planner_gets_its_values_and_keeps_those_of_the_units` | UT-06 | Opus 5.6 |
+| `rl_game::ai::profile_tests::the_economy_records_are_saved_whole` | UT-06 | Opus 5.6 |
+| `rl_game::ai::profile_tests::starting_up_loads_the_script_and_every_table` | UT-06 | Opus 5.6 |
+| `rl_game::ai::profile_tests::without_a_script_no_table_is_set` | UT-06 | Opus 5.6 |
 | `rl_game::ai::resource_tests::claim_release_and_limit` | P4-07d | Sonnet 5.5 |
 | `rl_game::ai::resource_tests::mine_claim_and_workers` | P4-07d | Sonnet 5.5 |
 | `rl_game::ai::resource_tests::field_values_and_footprints` | P4-07d | Sonnet 5.5 |
