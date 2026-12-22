@@ -253,13 +253,19 @@ fn alliance_commands() {
 
 #[test]
 fn only_the_players_own_quit_command_changes_its_screen() {
+    plain([0xd, 0, 0, 0, 0], |c| crate::screen::change::set_screen(c, HUMAN, 0x10));
     let mut b = game();
     let mut ctx = b.ctx();
-    let c = &mut ctx;
-    LIST_OWNER.set(c, OTHER);
-    c.wr16(BLOCKS_AT, 0xd);
-    run_command(c, HUMAN);
-    assert_eq!((crate::layout::SCREEN_ID.get(c), c.rd16(BLOCKS_AT)), (0, 0));
+    LIST_OWNER.set(&mut ctx, OTHER);
+    ctx.wr16(BLOCKS_AT, 0xd);
+    let mut before = image(&game());
+    let owner = (LIST_OWNER.addr - rl_mem::IMAGE_BASE) as usize;
+    before[owner] = OTHER;
+    // The record block is all that changes, back to what it was.
+    let at = (BLOCKS_AT - rl_mem::IMAGE_BASE) as usize;
+    before[at..at + 10].fill(0);
+    run_command(&mut ctx, HUMAN);
+    assert!(!image_changed(&ctx, &before));
 }
 
 #[test]
