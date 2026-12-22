@@ -99,6 +99,7 @@ the waves of a long game (mission 22 after about 24 minutes, mission 24 after ab
 P6-10 is done: tag `p6-base`, frozen binaries in `local/oracle-archive/p6-base/`, `scenarios/BASELINES` and its guard `tools/baselines.py` (`docs/ORACLE.md`).
 P6-11 is done: `replay`, `validate` and the queue also compare the sound with `scenarios/*.audio` (48 of 57 from the original's code); `rl-tool record` writes all a new scenario needs.
 P6-12 is done: `.pixels` (the picture without addresses) and `.saves` (written save files) are compared as well; saves of the original format hold no heap addresses (`docs/ORACLE.md`).
+P6-13 is done: `rl-tool digest NAME` names the subsystem, field and record where a build leaves its `.hashes`. The table (`rl-game/src/digest/table.rs`) shows two groups with no owner in part C of the plan that the game's rules depend on: the session values (tick, step counter, ..) and the clans' command records (`0x4e2458`).
 Until 2026-12-23 13:00 batches run in parallel, on branches in worktrees (owner); after that one at a time again.
 The queue's cloud is off on the owner's word.
 

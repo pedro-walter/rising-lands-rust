@@ -78,6 +78,26 @@ while its state hashes differed from frame 1.
 
 `replay`, `validate` and `tools/rlq.sh run validate` run both checks; `record` writes both files for a new scenario.
 
+## Which subsystem differs (P6-13)
+
+`crates/rl-game/src/digest/table.rs` cuts the hashed state into named fields, each with an owner: the subsystems of part C of
+`docs/P6_PLAN.md`, then groups that part C does not move (session, interface, network, graphics, text, files, shell, runtime,
+constants). A digest is made of the bytes with every address replaced by the field it points into and the offset there, so it does
+not change when the state moves, and an owned struct can give the same one (`rl_game::digest::Source`).
+
+```
+rl-tool digest NAME...              # where this build leaves NAME.hashes; then dumps of that frame from the frozen build and
+                                    # this one, compared: owner, field, record and offset (--base BIN or RL_BASE_BIN: another game)
+rl-tool digest --frames NAME...     # both games write RL_DIGEST (a digest per owner and frame), for when the state hash cannot
+                                    # compare because the state lies elsewhere; BIN not older than P6-13
+rl-tool digest --diff A B           # two state dumps, or two digest files
+rl-tool digest --cover DUMP...      # what each owner holds, what no field claims, addresses without a stand-in
+```
+
+No digests are committed: they follow from the state, so while the `.hashes` hold they add nothing, and any later build can make them
+from the recordings as long as it still matches those. They change when the table does. Record them, if at all, just before
+the shadow memory goes (P6-35).
+
 ## Make and check the archive
 
 ```

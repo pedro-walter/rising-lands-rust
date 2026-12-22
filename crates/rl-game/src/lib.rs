@@ -11,6 +11,7 @@ pub mod campaign;
 pub mod clan_tables;
 pub mod crt;
 pub mod difftest;
+pub mod digest;
 pub mod diplomacy;
 pub mod economy;
 pub mod groups;

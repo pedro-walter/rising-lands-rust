@@ -1,5 +1,6 @@
 mod audio;
 mod difftest;
+mod digest;
 mod disc;
 mod mp;
 mod observe;
@@ -48,6 +49,16 @@ usage:
   rl-tool audio-hash [NAME...|all]       does the mixer play the same in two runs (RL_AUDIO_HASH;
                                          the files stay in --work, to compare builds).
                                          replay and validate compare NAME.audio
+  rl-tool digest [--base BIN] [--frames] NAME...|all
+                                         where does this build's state leave NAME.hashes, and in
+                                         which subsystem (P6-13): replays, then compares state dumps
+                                         of that frame with those of BIN (default RL_BASE_BIN, else
+                                         local/oracle-archive/p6-base/rising-lands); --frames: both
+                                         builds write a digest per subsystem and frame (RL_DIGEST,
+                                         BIN not older than P6-13) and those are compared instead
+  rl-tool digest --diff A B              two state dumps (RL_STATE_DUMP) or two digest files
+  rl-tool digest --cover DUMP...         what each subsystem owns of the hashed state, what no field
+                                         claims, and the addresses that have no stand-in
   rl-tool slice [--callers] [--asm-only] [--full] [--local DIR] ADDR|NAME...
                                          a function's inventory row, Ghidra C and disassembly with
                                          our names (from local/, or RL_LOCAL); --callers: the call
@@ -70,6 +81,7 @@ fn run(a: &[String]) -> ExitCode {
         Some("validate") => {
             return verdict(parse_validate(&a[1..]).and_then(|v| validate::cmd_validate(&v)));
         }
+        Some("digest") => return verdict(digest::cmd(&a[1..])),
         Some("mp-pair") => {
             return verdict(parse_mp_pair(&a[1..]).and_then(|(o, names)| {
                 let g = replay::parse_globals(&fs::read_to_string("inventory/globals.csv").unwrap_or_default());

@@ -2,6 +2,14 @@
 
 use crate::Mem;
 
+/// A named field of a [`crate::view!`] record: its offset and size in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecordField {
+    pub name: &'static str,
+    pub off: u32,
+    pub size: u32,
+}
+
 /// A value stored little-endian in guest memory.
 pub trait Scalar: Copy {
     const SIZE: u32;
@@ -106,6 +114,8 @@ mod tests {
         let mut m = Flat::new();
         let r = Rec::at(2);
         assert_eq!(r.addr, 0x40_1040);
+        let names: Vec<_> = Rec::FIELDS.iter().map(|f| (f.name, f.off, f.size)).collect();
+        assert_eq!((names[2], names[6], names[7]), (("tile", 2, 2), ("progress", 0x10, 8), ("words", 0x18, 6)));
         assert_eq!((Rec::BASE, Rec::STRIDE, Rec::COUNT, Rec::WORDS_LEN), (0x40_1000, 0x20, 4, 3));
         r.set_kind(&mut m, 0xfe);
         r.set_delta(&mut m, -3);
