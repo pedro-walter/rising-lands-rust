@@ -5,7 +5,7 @@ use super::test_world::*;
 use super::walk::*;
 use crate::layout::ai::Squad;
 use crate::layout::buildings::{Building, TYPE_8_LIMIT};
-use crate::layout::map::{FOG_COUNTS, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR};
+use crate::layout::map::{FOG_COUNTS, FOG_MAPS, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR};
 use crate::layout::players::clan_entry;
 use crate::layout::sprites::{CLAN_TYPE_BYTES, TINT_COLOURS};
 use crate::layout::units::{SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, Unit, UnitList, UnitStats, unit};
@@ -57,6 +57,33 @@ fn clear_map(ctx: &mut Ctx) {
 fn neighbour(tile: u16, facing: u8) -> u16 {
     let (dx, dy) = DIRECTIONS[facing as usize / 2];
     (tile as i32 + dx + dy * 0x100) as u16
+}
+
+/// The fog map and the watcher counts of `clan`, one that sees nothing, around [`HERE`] but for
+/// the tiles a unit may stand on. There are planes for four clans, so what would be those of
+/// clan 4 are the first clan's counts and the flags of the tiles.
+fn would_be_planes(ctx: &Ctx, clan: u8) -> Vec<u8> {
+    let maps = [FOG_MAPS.get(ctx, clan as u32), FOG_COUNTS.get(ctx, clan as u32)];
+    let tiles = (0x0c..0x15).flat_map(|y| (0x0c..0x16).map(move |x| y << 8 | x));
+    let tiles: Vec<u32> = tiles.filter(|&t| t != HERE as u32 && t != NEXT as u32).collect();
+    maps.iter().flat_map(|m| tiles.iter().map(move |t| ctx.rd8(m + t))).collect()
+}
+
+/// Gives `clan`, one that sees nothing, planes where a use of them shows: every other tile is
+/// clear with one watcher (taking that one off brings the fog back), the ones between are under
+/// the fog with none (a new one lifts it).
+fn spare_planes(ctx: &mut Ctx, clan: u8) {
+    const PLANES: u32 = 0x6c_0000;
+    if clan != 4 {
+        FOG_MAPS.set(ctx, clan as u32, PLANES);
+        FOG_COUNTS.set(ctx, clan as u32, PLANES + 0x1_0000);
+    }
+    let (fog, counts) = (FOG_MAPS.get(ctx, clan as u32), FOG_COUNTS.get(ctx, clan as u32));
+    for t in 0..0x4000 {
+        let watched = t & 1 == 0;
+        ctx.wr8(fog + t, if watched { 0 } else { 0x1f });
+        ctx.wr8(counts + t, watched as u8);
+    }
 }
 
 /// The colour of the unit layer of the mini-map at `tile`.
@@ -190,12 +217,20 @@ fn a_timed_unit_vanishes_in_a_flash() {
         }
         crate::minimap::paint_tile(&mut ctx, HUMAN, 4, HERE);
         assert_eq!(dot(&ctx, HERE), 0x21);
+        let sees = owner == HUMAN;
+        if !sees {
+            spare_planes(&mut ctx, owner);
+        }
+        let before = would_be_planes(&ctx, owner);
         kill(&mut ctx, SLOT);
         assert_eq!((u.state(&ctx), sound_of(&ctx, u), occupant(&ctx, HERE)), (0, None, None));
         assert_eq!(effects(&mut ctx), if flash { vec![(0x1f, HERE)] } else { vec![] }, "clan {owner}");
         assert_eq!(dot(&ctx, HERE), if flash { 0 } else { 0x21 });
-        let seen = [HERE, HERE + 4, HERE + 5].map(|t| watchers(&ctx, HUMAN, t));
-        assert_eq!(seen, if unwatched { [0, 0, 1] } else { [1, 1, 1] }, "clan {owner}");
+        if sees {
+            let seen = [HERE, HERE + 4, HERE + 5].map(|t| watchers(&ctx, HUMAN, t));
+            assert_eq!(seen, if unwatched { [0, 0, 1] } else { [1, 1, 1] });
+        }
+        assert_eq!(would_be_planes(&ctx, owner) != before, unwatched, "clan {owner}");
     }
 }
 
@@ -271,6 +306,8 @@ fn a_unit_arrives_after_32_parts_of_the_way() {
     assert_eq!((u.tile(&ctx), u.progress(&ctx), u.offset_x(&ctx)), (HERE, 0x1f, 0x1f));
     assert_eq!(path(&ctx, SLOT).len(), 3);
     u.set_offset_y(&mut ctx, 7);
+    // One part is enough.
+    u.set_speed(&mut ctx, 1);
     advance_step(&mut ctx, SLOT, 0);
     assert_eq!((u.tile(&ctx), u.progress(&ctx)), (NEXT, 0));
     assert_eq!((u.offset_x(&ctx), u.offset_y(&ctx)), (0, 0));
@@ -301,19 +338,14 @@ fn units_of_nobody_uncover_nothing() {
     let mut b = world();
     let mut ctx = b.ctx();
     for clan in [NOBODY, 4] {
-        cover_with_fog(&mut ctx, HUMAN);
         let u = stepping(&mut ctx, SOLDIER, 0x1f);
         u.set_owner(&mut ctx, clan);
         u.set_range(&mut ctx, 3);
-        // Where the planes of these clans would be.
-        let planes = [clan as u32, clan as u32 + 4].map(|i| crate::layout::map::PLANE_PTRS.at(i));
-        let before = planes.map(|p| ctx.rd32(p));
+        spare_planes(&mut ctx, clan);
+        let before = would_be_planes(&ctx, clan);
         advance_step(&mut ctx, SLOT, 0);
-        assert_eq!((u.tile(&ctx), revealed_to(&ctx, HUMAN, NEXT)), (NEXT, 0));
-        assert_eq!(planes.map(|p| ctx.rd32(p)), before);
-        if clan == 4 {
-            assert_eq!(watchers(&ctx, HUMAN, NEXT), 0);
-        }
+        assert_eq!(u.tile(&ctx), NEXT);
+        assert!(would_be_planes(&ctx, clan) == before, "clan {clan}");
     }
 }
 

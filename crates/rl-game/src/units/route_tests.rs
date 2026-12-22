@@ -589,6 +589,7 @@ fn footprint_tiles_skip_the_map_edge() {
     assert_eq!(footprint_tiles(0x0500, false), vec![0x0500, 0x0400]);
     assert_eq!(footprint_tiles(0x0005, false), vec![0x0005, 0x0004]);
     assert_eq!(footprint_tiles(0x0100, false), vec![0x0100, 0x0000]);
+    assert_eq!(footprint_tiles(0x0101, false), vec![0x0101, 0x0100, 0x0001, 0x0000]);
 }
 
 #[test]
