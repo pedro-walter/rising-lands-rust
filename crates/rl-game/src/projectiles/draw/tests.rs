@@ -77,7 +77,7 @@ fn draw_puts_the_sprite_of_a_kind_at_its_offset() {
 }
 
 #[test]
-fn draw_variants_lift_and_shade() {
+fn draw_variants_and_lift() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     setup(&mut ctx);
@@ -92,31 +92,106 @@ fn draw_variants_lift_and_shade() {
     r.set_dword_24(&mut ctx, 0x300);
     draw(&mut ctx, 1);
     assert_eq!(pixel(&ctx, 128 - 9, 128 - 7 - 3), 0x80);
-    // Kind 0x1f shades twice: the pixel under the second is shaded.
-    ctx.wr8(crate::port::testing::SCREEN + 100 * 800 + 100, 0x10);
-    let r = put(&mut ctx, 2, 0x1f, 3, 3);
-    r.set_frame(&mut ctx, 0);
-    draw(&mut ctx, 2);
-    // A kind that draws nothing, and inactive records.
-    put(&mut ctx, 3, 0x1c, 3, 3);
-    draw(&mut ctx, 3);
-    record(&ctx, 5).set_active(&mut ctx, 0);
-    draw(&mut ctx, 5);
 }
 
 #[test]
-fn draw_shades_and_multi_sprite_kinds() {
+fn every_kind_has_its_sprites_and_offsets() {
+    use crate::layout::sprites::REMAP_B;
+    use crate::port::testing::{clear_screen, drawn};
+    // Black shaded through the first and through the second colour table.
+    const A: u8 = 0x80;
+    const B: u8 = 0x40;
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     setup(&mut ctx);
     sprite_screen(&mut ctx, 0x1e00..0x2d00);
-    for kind in [9u8, 0x0d, 0x1d, 0x1e, 0x20, 0x1b, 0x19, 6, 7, 8, 0x14, 0x22] {
-        put(&mut ctx, 0, kind, 8, 8);
-        draw(&mut ctx, 0);
+    for v in 0..=255u8 {
+        ctx.wr8(0x0063_0200 + v as u32, v ^ B);
     }
-    // Kind 0x1d: three shaded sprites 32 frames apart at the same spot.
-    let r = put(&mut ctx, 1, 0x1d, 12, 12);
-    r.set_frame(&mut ctx, 0);
-    draw(&mut ctx, 1);
-    assert_eq!(pixel(&ctx, 384 - 8, 384 - 8), 0x80);
+    REMAP_B.set(&mut ctx, 0x0063_0200);
+    // Frame 2 and variant 5 (two rows of 32 or four of 8 further), 3 pixels high.
+    for kind in 0..=0x23 {
+        // The sprites (the low byte is the colour drawn) with their distance up and left.
+        let want: Vec<(u32, u32, u8)> = match kind {
+            1 => vec![(9, 7, 0x7c + 2)],
+            2..=5 => vec![(9, 7 + 3, 0x80 + (kind - 2) * 4 + 2)],
+            6 => vec![(0, 0, 0x75 + 2)],
+            7 => vec![(0x14, 0, 0x95 + 2)],
+            8 => vec![(0x18, 0x10, 0xb5 + 2)],
+            // The shadow on the ground.
+            9..=0xd => vec![(1, 1 + 3, 0x87 + kind), (1, 1, A)],
+            0xe => vec![(0, 0, 0x9a + 2)],
+            0xf => vec![(0, 0, 0xba + 2)],
+            0x10 => vec![(0, 0, 0xca + 2)],
+            0x11 => vec![(9, 7, 0x80 + 2)],
+            0x12 => vec![(0x25, 0x26, 0x15 + 2)],
+            0x13 => vec![(0x21, 0x1f, 0x35 + 2)],
+            0x14 => vec![(5, 5, 0x5d + 2)],
+            0x15 => vec![(6, 6, 0x55 + 2)],
+            0x16 => vec![(3, 3, 0x65 + 2)],
+            0x17 => vec![(4, 4, 0x6d + 2)],
+            0x18 => vec![(0x4b, 0x34, 0x55 + 2 + 0x40)],
+            0x19 => vec![(0x5b, 0x3b, 0x55 + 2 + 0x40)],
+            0x1a => vec![(0, 0, 0xda + 2)],
+            0x1b => vec![(0x44, 0x31, 0xb5 + 2 + 0x20)],
+            // Three on top of each other.
+            0x1d => vec![(8, 8, B)],
+            0x1e => vec![(0x21, 0x21, B)],
+            0x1f => vec![(0x18, 0x10, A), (0, 0, A)],
+            0x20 => vec![(0x18, 0x10, B), (0, 0, B)],
+            0x22 => vec![(0x51, 0x36, 0xd5 + 2)],
+            _ => vec![],
+        };
+        let want: Vec<_> = want.into_iter().map(|(dx, dy, v)| (320 - dx, 256 - dy, v)).collect();
+        let r = put(&mut ctx, 0, kind, 10, 8);
+        r.set_frame(&mut ctx, 2);
+        r.set_variant(&mut ctx, 5);
+        r.set_dword_24(&mut ctx, 0x3ff);
+        clear_screen(&mut ctx);
+        draw(&mut ctx, 0);
+        assert_eq!(drawn(&ctx), want, "kind {kind:#x}");
+    }
+}
+
+#[test]
+fn draw_skips_what_is_not_in_use_or_under_the_fog() {
+    use crate::layout::map::FOG_MAPS;
+    use crate::port::testing::drawn;
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    sprite_screen(&mut ctx, 0x1e00..0x2d00);
+    FOG_MAPS.set(&mut ctx, 0, 0x41_0000);
+    let r = put(&mut ctx, 0, 0x10, 10, 8);
+    r.set_active(&mut ctx, 0);
+    draw(&mut ctx, 0);
+    r.set_active(&mut ctx, 1);
+    ctx.wr8(0x41_0000 + 0x080a, 1);
+    draw(&mut ctx, 0);
+    assert_eq!(drawn(&ctx), []);
+    ctx.wr8(0x41_0000 + 0x080a, 0x20);
+    draw(&mut ctx, 0);
+    assert_eq!(drawn(&ctx).len(), 1);
+}
+
+#[test]
+fn collect_takes_a_margin_around_the_view() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    setup(&mut ctx);
+    VIEW_X.set(&mut ctx, 10);
+    VIEW_Y.set(&mut ctx, 20);
+    // Two tiles more on the right and ten below, for what stands high.
+    for (x, y, seen) in [
+        (10, 20, true),
+        (9, 20, false),
+        (10, 19, false),
+        (10 + 25 + 1, 20, true),
+        (10 + 25 + 2, 20, false),
+        (10, 20 + 19 + 9, true),
+        (10, 20 + 19 + 10, false),
+    ] {
+        put(&mut ctx, 0, 1, x, y);
+        assert_eq!(collect_visible(&mut ctx, LIST), seen as u32, "({x}, {y})");
+    }
 }
