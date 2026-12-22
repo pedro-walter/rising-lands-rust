@@ -262,6 +262,20 @@ fn a_store_takes_what_fits_and_the_rest_lies_beside_it() {
 }
 
 #[test]
+fn a_clan_fills_all_its_stores() {
+    for is_fixed in [false, true] {
+        let mut b = if is_fixed { fixed(town()) } else { town() };
+        let mut ctx = b.ctx();
+        house(&mut ctx, 1, HUMAN, 3, TILE);
+        stock_up(&mut ctx, HUMAN, 300, 200, 0);
+        Storage::at(0).set_capacity(&mut ctx, 300);
+        Storage::at(0).set_count(&mut ctx, 2);
+        deliver(&mut ctx, 1, 110, HUMAN, 1);
+        assert_eq!((stocks(&ctx, HUMAN), on_the_ground(&ctx, 0x43)), ((400, 200, 0), 10));
+    }
+}
+
+#[test]
 fn c38_a_delivery_to_an_overfull_store_leaves_the_stock_as_it_is() {
     // 500 in stock and room for 300: the surplus of 200 goes too, from the stock of the good delivered.
     assert_eq!(delivery(false, 400, 100, 1, 10), ((200, 100), (210, 0)));
