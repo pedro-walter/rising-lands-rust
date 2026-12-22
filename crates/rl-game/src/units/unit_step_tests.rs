@@ -477,6 +477,7 @@ fn a_dead_walker_plays_its_last_frames_then_leaves_the_map() {
     assert_eq!((u.frame(&ctx), u.word_c2(&ctx), u.on_map(&ctx)), (1, 1, 1));
     run(&mut ctx);
     run(&mut ctx);
+    assert_eq!(occupant(&ctx, HERE), None, "the dead do not mark their tile again");
     assert_eq!((u.frame(&ctx), u.word_c2(&ctx)), (2, 3), "it stays on the last frame");
     u.set_word_c2(&mut ctx, 0x148);
     run(&mut ctx);
@@ -518,12 +519,15 @@ fn a_worker_whose_building_is_lost_comes_out_and_walks_on() {
                 build(&mut ctx, OTHER_HOUSE, HUMAN, 3, 0x2828);
                 ctx.wr8(TILE_AUX_PTR.get(&ctx) + FAR as u32, 5);
                 let before = watchers(&ctx, HUMAN, HERE + 1);
+                cover_with_fog(&mut ctx, HUMAN);
                 let u = inside(&mut ctx, state, kind, on_a_walk);
                 run(&mut ctx);
                 assert!(sent_to(&ctx, u, FAR), "{what}");
                 assert_eq!((u.on_map(&ctx), u.dest_mode(&ctx), u.dest(&ctx)), (1, 0, NONE), "{what}");
                 assert_eq!(occupant(&ctx, HERE), Some(SLOT), "{what}");
                 assert_eq!(watchers(&ctx, HUMAN, HERE + 1), before + 1, "{what}");
+                // A range of one tile: the fog is gone from 0 to 4.
+                assert_eq!(revealed_to(&ctx, HUMAN, HERE), 5, "{what}");
                 // A miner (state 5) also gives its place in the mine back.
                 assert_eq!(class(&ctx, FAR).1, if state == 5 { 4 } else { 5 }, "{what}");
             }

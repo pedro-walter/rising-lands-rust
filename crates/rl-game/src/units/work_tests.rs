@@ -198,7 +198,10 @@ fn a_miner_goes_to_its_mine_and_enters_it() {
     crate::units::footprint::occupy(&mut ctx, SLOT as u32, HERE as u32, 0, 0, 0, 0, 0);
     assert_eq!(occupant(&ctx, HERE), Some(SLOT));
     set_image(&mut ctx, HERE, 0x253);
+    Footprint::at(0).set_anchor(&mut ctx, HERE);
     run(&mut ctx);
+    // It counts as one more in the mine.
+    assert_eq!([HERE, HERE + 1, HERE + 2].map(|t| class(&ctx, t).1), [1, 1, 0]);
     assert_eq!((u.on_map(&ctx), u.phase(&ctx), u.byte_8b(&ctx)), (0, 1, 70));
     assert_eq!(occupant(&ctx, HERE), None);
 }
@@ -300,13 +303,18 @@ fn a_used_up_mine_puts_the_miner_back_on_the_map() {
     let u = mining(&mut ctx, 0);
     u.set_tile_7e(&mut ctx, FAR);
     u.set_range(&mut ctx, 2);
+    set_class(&mut ctx, HERE, 0, 3);
+    cover_with_fog(&mut ctx, HUMAN);
     run(&mut ctx);
     assert!(stopped(&ctx, u));
+    assert_eq!(class(&ctx, HERE).1, 2, "one less in the mine");
     assert_eq!((u.on_map(&ctx), u.tile_7e(&ctx), load(&ctx, u)), (1, HERE, vec![]));
     assert_eq!(occupant(&ctx, HERE), Some(SLOT));
     // It sees again, up to its range, and shows on the mini-map in the clan's colour.
     let seen = [HERE, HERE + 2, HERE + 3].map(|t| watchers(&ctx, HUMAN, t));
     assert_eq!(seen, [1, 1, 0]);
+    // The fog lifts up to three tiles further than that: 0 to 5.
+    assert_eq!(revealed_to(&ctx, HUMAN, HERE), 6);
     let dot = ctx.rd32(BUF_LAYER_B) + 0x10 * 64 + 0x10;
     assert_eq!(ctx.rd8(dot), 0x21);
 }
@@ -762,6 +770,12 @@ fn a_full_gatherer_carries_its_load_to_a_food_tile() {
         let u = full(&mut ctx);
         run(&mut ctx);
         assert_eq!((u.phase(&ctx), u.dest(&ctx)), (2, FAR - 0x101), "type {kind:#x}");
+        // The harvester asks for class 1 where the farmer asks for food (0x43): only it takes this tile.
+        set_class(&mut ctx, FAR, 1, 0);
+        let u = full(&mut ctx);
+        run(&mut ctx);
+        let to = if kind == HARVESTER { FAR } else { FAR - 0x101 };
+        assert_eq!((u.phase(&ctx), u.dest(&ctx)), (2, to), "type {kind:#x}");
     }
 }
 

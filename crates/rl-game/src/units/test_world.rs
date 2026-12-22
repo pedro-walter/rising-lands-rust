@@ -240,6 +240,19 @@ pub fn hide(ctx: &mut Ctx, tile: u16) {
     ctx.wr8(PLANE_PTRS.get(ctx, HUMAN as u32) + tile as u32, 0x10);
 }
 
+/// Covers the whole map with fog for `clan` (bit 0x10 of its plane).
+pub fn cover_with_fog(ctx: &mut Ctx, clan: u8) {
+    for t in 0..0x1_0000 {
+        ctx.wr8(PLANE_PTRS.get(ctx, clan as u32) + t, 0x10);
+    }
+}
+
+/// How far to the right of `tile` the fog of `clan` is gone.
+pub fn revealed_to(ctx: &Ctx, clan: u8, tile: u16) -> usize {
+    let plane = PLANE_PTRS.get(ctx, clan as u32) + tile as u32;
+    (0..64).take_while(|d| ctx.rd8(plane + d) & 0x10 == 0).count()
+}
+
 /// How many units of `clan` watch the tile.
 pub fn watchers(ctx: &Ctx, clan: u8, tile: u16) -> u8 {
     ctx.rd8(FOG_COUNTS.get(ctx, clan as u32) + tile as u32)
