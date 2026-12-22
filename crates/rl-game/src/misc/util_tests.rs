@@ -178,8 +178,12 @@ fn the_dword_table_is_freed_with_its_entries() {
 fn the_list_panel_is_redrawn_after_a_scroll() {
     use crate::layout::misc::{SCROLL_LIST_END, SCROLL_LIST_MOVED, SCROLL_LIST_POS};
     use crate::layout::sprites::{VIEW_LIMITS, VIEW_RECT};
+    use crate::layout::{Array, Global};
     use crate::port::testing::{drawn, sprite_screen};
     const STRINGS: u32 = 0x60_0000;
+    // The line pointers of the list and the line height of the text script, without accessors.
+    const LINES: Array<u32> = Array::new(0x511828, 0x20);
+    const LINE_HEIGHT: Global<u16> = Global::new(0x498408);
     let mut b = FlatBackend::default();
     let c = &mut b.ctx();
     sprite_screen(c, 0x2000..0x2a80);
@@ -188,12 +192,12 @@ fn the_list_panel_is_redrawn_after_a_scroll() {
     // Lines 1 and 2 of the list; the first is shown from position 1.
     c.wr_bytes(STRINGS, b"ab\0");
     c.wr_bytes(STRINGS + 8, b"c\0");
-    c.wr32(0x511828 + 4, STRINGS);
-    c.wr32(0x511828 + 8, STRINGS + 8);
+    LINES.set(c, 1, STRINGS);
+    LINES.set(c, 2, STRINGS + 8);
     for i in 3..0x20 {
-        c.wr32(0x511828 + 4 * i, STRINGS + 16);
+        LINES.set(c, i, STRINGS + 16);
     }
-    c.wr16(0x498408, 20);
+    LINE_HEIGHT.set(c, 20);
     SCROLL_LIST_POS.set(c, 1);
     SCROLL_LIST_END.set(c, 20);
     redraw_scroll_list(c, 0, 0, 0, 0, 0);

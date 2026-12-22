@@ -2,12 +2,23 @@
 //! title screens, on files of their own ([`Disk`]).
 
 use super::*;
+use crate::layout::Global;
 use crate::layout::messages::{MSG_READ, MSG_WRITE};
 use crate::layout::sound::{BANK_A, CD_OPEN, CD_PLAYING, CHANNEL_TOP, CHANNEL_TOP_EMPTY, Channel};
 use crate::layout::sprites::{SCREEN_BUFFER, SCREEN_STRIDE, VIEW_LIMITS};
 use crate::layout::video::DD_FIRST;
 use crate::port::testing::{FlatBackend, SCREEN, pixel, sprite_screen};
 use crate::savefile::file_tests::{Disk, all_closed, put_str};
+
+/// The movie's globals that have no accessor in `layout`: the credits' record and word, the movie's
+/// frame counter, record, open and intro bytes, and the byte its end sets.
+const CREDITS: Global<u32> = Global::new(0x4e1780);
+const CREDITS_WORD: Global<u16> = Global::new(0x4e1784);
+const COUNTER: Global<u16> = Global::new(0x4e1b0c);
+const OPEN: Global<u8> = Global::new(0x4e1b0e);
+const MOVIE: Global<u32> = Global::new(0x4e1b10);
+const INTRO: Global<u8> = Global::new(0x4e1b14);
+const AFTER: Global<u8> = Global::new(0x4e05a2);
 
 const PATH: u32 = 0x90_0000;
 const BUF: u32 = 0x91_0000;
@@ -402,11 +413,11 @@ fn movies(tag: &str, w: u16, h: u16, frames: &[Vec<u8>]) -> Disk {
 fn the_credits_open_and_stop_the_music() {
     let mut d = movies("credits", 4, 2, &[]);
     let c = &mut d.b.ctx();
-    c.wr16(0x4e1784, 5);
+    CREDITS_WORD.set(c, 5);
     open_credits(c);
-    let rec = c.rd32(0x4e1780);
+    let rec = CREDITS.get(c);
     assert_ne!(rec, 0);
-    assert_eq!((c.rd16(rec + 8), CD_PLAYING.get(c), c.rd16(0x4e1784)), (4, 0, 0));
+    assert_eq!((c.rd16(rec + 8), CD_PLAYING.get(c), CREDITS_WORD.get(c)), (4, 0, 0));
 }
 
 #[test]
@@ -414,29 +425,29 @@ fn missing_credits_leave_the_music() {
     let mut d = movies("credits-none", 4, 2, &[]);
     let c = &mut d.b.ctx();
     put_str(c, 0x494495, "NO.FLC");
-    c.wr16(0x4e1784, 5);
+    CREDITS_WORD.set(c, 5);
     open_credits(c);
-    assert_eq!((c.rd32(0x4e1780), CD_PLAYING.get(c), c.rd16(0x4e1784)), (0, 1, 5));
+    assert_eq!((CREDITS.get(c), CD_PLAYING.get(c), CREDITS_WORD.get(c)), (0, 1, 5));
 }
 
 #[test]
 fn a_movie_is_opened_once_and_closed() {
     let mut d = movies("movie", 4, 2, &[]);
     let c = &mut d.b.ctx();
-    c.wr16(0x4e1b0c, 7);
+    COUNTER.set(c, 7);
     open_movie(c, PATH);
-    let rec = c.rd32(0x4e1b10);
+    let rec = MOVIE.get(c);
     assert_ne!(rec, 0);
-    assert_eq!([0x4e1b0e, 0x4e05a2, 0x4e1b14].map(|a| c.rd8(a)), [1, 1, 1]);
-    assert_eq!((c.rd16(0x4e1b0c), CD_PLAYING.get(c)), (0, 0));
+    assert_eq!([OPEN, AFTER, INTRO].map(|g| g.get(c)), [1, 1, 1]);
+    assert_eq!((COUNTER.get(c), CD_PLAYING.get(c)), (0, 0));
     // A second open does nothing.
-    c.wr32(0x4e1b10, 123);
+    MOVIE.set(c, 123);
     open_movie(c, PATH);
-    assert_eq!(c.rd32(0x4e1b10), 123);
-    c.wr32(0x4e1b10, rec);
-    c.wr8(0x4e05a2, 0);
+    assert_eq!(MOVIE.get(c), 123);
+    MOVIE.set(c, rec);
+    AFTER.set(c, 0);
     close_movie(c);
-    assert_eq!([0x4e1b0e, 0x4e05a2, 0x4e1b14].map(|a| c.rd8(a)), [0, 1, 0]);
+    assert_eq!([OPEN, AFTER, INTRO].map(|g| g.get(c)), [0, 1, 0]);
     assert_eq!(c.host().heap.size(rec), None);
     assert_eq!(MSG_READ.get(c), 1);
     assert_eq!((c.rd32(SLOT), c.rd8(Channel::at(3).addr + 8)), (u32::MAX, 0), "the channels are released");
@@ -449,7 +460,7 @@ fn a_missing_movie_changes_nothing() {
     let c = &mut d.b.ctx();
     put_str(c, PATH, "NO");
     open_movie(c, PATH);
-    assert_eq!((c.rd32(0x4e1b10), c.rd8(0x4e1b0e), CD_PLAYING.get(c)), (0, 0, 1));
+    assert_eq!((MOVIE.get(c), OPEN.get(c), CD_PLAYING.get(c)), (0, 0, 1));
 }
 
 /// An open movie of 800 by 600 view limits, its frame counter due for `elapsed` more frames.
@@ -462,10 +473,10 @@ fn stepping(d: &mut Disk, elapsed: u32) -> u32 {
     SCREEN_BUFFER.set(c, SCREEN);
     open_movie(c, PATH);
     sounds(c);
-    let rec = c.rd32(0x4e1b10);
+    let rec = MOVIE.get(c);
     c.wr32(rec + 0x90, 0u32.wrapping_sub(elapsed * 10));
-    c.wr16(0x4e1b0c, 0);
-    c.wr8(0x4e1b14, 0);
+    COUNTER.set(c, 0);
+    INTRO.set(c, 0);
     rec
 }
 
@@ -485,14 +496,14 @@ fn a_playing_step_draws_the_frame_sprite_and_the_picture() {
     let c = &mut d.b.ctx();
     movie_step(c);
     // Frames up to the counter (1) were read; the picture is centred in the view limits.
-    assert_eq!((c.rd16(0x4e1b0c), c.rd32(rec + 0x88)), (1, 1));
+    assert_eq!((COUNTER.get(c), c.rd32(rec + 0x88)), (1, 1));
     let (x, y) = (397, 299);
     assert_eq!(pixel(c, x - 16, y - 16), 0x1c, "the frame sprite");
     let row = |c: &Ctx, y| (x..x + 6).map(|x| pixel(c, x, y)).collect::<Vec<_>>();
     assert_eq!(row(c, y), [32, 33, 34, 35, 36, 37]);
     assert_eq!(row(c, y + 1), [38, 39, 40, 41, 42, 43]);
     assert_eq!((pixel(c, x + 6, y), pixel(c, x, y + 2)), (0, 0));
-    assert_eq!((c.rd8(0x4e1b14), c.rd8(0x4e1b0e)), (0, 1));
+    assert_eq!((INTRO.get(c), OPEN.get(c)), (0, 1));
     assert_eq!(started(c, INTRO_CHANNEL), None, "the movie channel is free");
 }
 
@@ -506,18 +517,18 @@ fn a_playing_step_starts_the_sound_until_the_last_frame() {
     c.wr32(CHANNEL, 0);
     movie_step(c);
     assert_eq!(started(c, INTRO_CHANNEL), Some(0x40200));
-    assert_eq!((c.rd16(0x4e1b0c), c.rd32(rec + 0x88), c.rd8(0x4e1b14)), (3, 3, 0));
+    assert_eq!((COUNTER.get(c), c.rd32(rec + 0x88), INTRO.get(c)), (3, 3, 0));
     // Below the movie's length it goes on playing.
     c.wr16(rec + 6, 4);
     c.wr32(rec + 0x90, 0u32.wrapping_sub(10));
     c.wr32(rec + 0x88, 100);
-    c.wr16(0x4e1b0c, 2);
+    COUNTER.set(c, 2);
     movie_step(c);
-    assert_eq!((c.rd16(0x4e1b0c), c.rd8(0x4e1b14)), (3, 0));
+    assert_eq!((COUNTER.get(c), INTRO.get(c)), (3, 0));
     c.wr16(rec + 6, 3);
-    c.wr16(0x4e1b0c, 2);
+    COUNTER.set(c, 2);
     movie_step(c);
-    assert_eq!((c.rd16(0x4e1b0c), c.rd8(0x4e1b0e)), (3, 0), "the counter reaches the length: closed");
+    assert_eq!((COUNTER.get(c), OPEN.get(c)), (3, 0), "the counter reaches the length: closed");
 }
 
 #[test]
@@ -525,11 +536,11 @@ fn a_waiting_step_fills_the_strip_and_restarts_the_sound() {
     let mut d = movies("step-wait", 6, 2, &[]);
     stepping(&mut d, 1);
     let c = &mut d.b.ctx();
-    c.wr8(0x4e1b14, 1);
+    INTRO.set(c, 1);
     movie_step(c);
-    assert_eq!(c.rd8(0x4e1b14), 0);
+    assert_eq!(INTRO.get(c), 0);
     assert_eq!((pixel(c, 0, 0), pixel(c, 799, 558), pixel(c, 0, 559)), (0x80, 0x80, 0));
-    assert_eq!(c.rd8(0x4e1b0e), 1);
+    assert_eq!(OPEN.get(c), 1);
     assert_eq!(started(c, CHANNEL), Some(0x40000));
     assert_eq!((c.rd32(SLOT), MSG_READ.get(c)), (u32::MAX, 0));
 }
@@ -539,9 +550,9 @@ fn a_finished_movie_is_closed_by_the_step() {
     let mut d = movies("step-end", 6, 2, &[]);
     let rec = stepping(&mut d, 4);
     let c = &mut d.b.ctx();
-    c.wr8(0x4e05a2, 0);
+    AFTER.set(c, 0);
     movie_step(c);
-    assert_eq!([0x4e1b0e, 0x4e05a2, 0x4e1b14].map(|a| c.rd8(a)), [0, 1, 0]);
+    assert_eq!([OPEN, AFTER, INTRO].map(|g| g.get(c)), [0, 1, 0]);
     assert_eq!(c.host().heap.size(rec), None);
     assert_eq!(MSG_READ.get(c), 1);
     assert_eq!(pixel(c, 0, 0), 0x80);
