@@ -6,6 +6,8 @@ pub mod audio_hash;
 pub mod com;
 pub mod core;
 pub mod debug;
+#[cfg(test)]
+mod env_tests;
 pub mod flat;
 pub mod input;
 pub mod lockstep;

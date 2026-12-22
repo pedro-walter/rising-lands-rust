@@ -163,4 +163,21 @@ mod tests {
         assert_eq!((r.info().width, r.info().height), (1, 2));
         std::fs::remove_dir_all(&dir).ok();
     }
+
+    #[test]
+    fn sprites_are_clipped_and_blended_by_alpha() {
+        // A 2x2 destination of grey, a 3x2 sprite one pixel to the left and one down: only its
+        // middle and right pixels of the first row land, on the second row.
+        let mut dst = [100u8; 16];
+        let rgba =
+            [[1, 1, 1, 255], [200, 100, 0, 51], [9, 9, 9, 0], [2, 2, 2, 255], [3, 3, 3, 255], [4, 4, 4, 255]].concat();
+        composite_sprite(&mut dst, 2, 2, Sprite { rgba: &rgba, w: 3, h: 2, x: -1, y: 1 });
+        // (200*51 + 100*204) / 255 = 120, (100*51 + 100*204) / 255 = 100, (0 + 100*204) / 255 = 80.
+        assert_eq!(dst[8..], [120, 100, 80, 255, 100, 100, 100, 100]);
+        assert_eq!(dst[..8], [100; 8]);
+        // Above the top and past the right edge: nothing.
+        let mut dst = [7u8; 16];
+        composite_sprite(&mut dst, 2, 2, Sprite { rgba: &rgba, w: 3, h: 2, x: 2, y: -2 });
+        assert_eq!(dst, [7; 16]);
+    }
 }

@@ -532,4 +532,165 @@ mod tests {
         assert_eq!(wav_bytes.len(), 44 + (1470 * 10 * 4));
         std::fs::remove_dir_all(&dir).ok();
     }
+
+    #[test]
+    fn parse_script_reads_every_command_and_tick_form() {
+        let spec = "T3:rclick:1,2; 4T:dclick:3,4; 1t:up:5,6; 2t:dup:7,8; 5t:rup:9,1; 6t:keyup:65; 7t:shot: a.png ;\
+                    8t:move:bad; 9t:key:x; -1:quit; nan:quit; x:quit; 12t; 13t:find";
+        let got: Vec<_> = parse_script(spec, 10.0).into_iter().map(|s| (s.tick, s.action)).collect();
+        let up = |right, x, y| ScriptAction::MouseUp { right, x, y };
+        assert_eq!(
+            got,
+            [
+                (1, up(false, 5, 6)),
+                (2, up(false, 7, 8)),
+                (3, ScriptAction::RightClick(1, 2)),
+                (4, ScriptAction::DoubleClick(3, 4)),
+                (5, up(true, 9, 1)),
+                // The releases come after the steps of the same tick; click holds 3 ticks at
+                // 10 fps (2.5 rounded), a key 2.
+                (6, ScriptAction::KeyUp(65)),
+                (6, up(true, 1, 2)),
+                (7, ScriptAction::Shot("a.png".into())),
+                (7, up(false, 3, 4)),
+                (8, ScriptAction::Move(0, 0)),
+                (9, ScriptAction::Key(0)),
+                (11, ScriptAction::KeyUp(0)),
+                (13, ScriptAction::Custom { cmd: "find".into(), arg: String::new() }),
+            ]
+        );
+        // A rate under 1 tick per second is taken as 1.
+        assert_eq!(parse_script("2:click:0,0", 0.1)[0].tick, 2);
+        assert_eq!(parse_script("2:click:0,0", 0.1)[1].tick, 3);
+    }
+
+    /// Shows a movie, or nothing, and records what reaches it.
+    #[derive(Default)]
+    struct Bare {
+        movie: Option<Vec<u8>>,
+        inputs: Vec<Input>,
+        shots: Vec<(PathBuf, u32, u32)>,
+        takes_moves: bool,
+        taken: Vec<ScriptAction>,
+        offered: u32,
+        stop_on_custom: bool,
+    }
+
+    impl App for Bare {
+        fn tick(&mut self, input: &Input, _win: &mut Window) -> bool {
+            self.inputs.push(input.clone());
+            true
+        }
+        fn frame(&mut self) -> Option<Frame<'_>> {
+            None
+        }
+        fn movie_frame(&mut self) -> Option<crate::frame::RgbFrame<'_>> {
+            self.movie.as_deref().map(|rgb| crate::frame::RgbFrame { rgb, w: 4, h: 2 })
+        }
+        fn script_input(&mut self, action: &ScriptAction) -> bool {
+            self.offered += 1;
+            let take = self.takes_moves && matches!(action, ScriptAction::Move(..));
+            if take {
+                self.taken.push(action.clone());
+            }
+            take
+        }
+        fn shot_written(&mut self, path: &std::path::Path, w: u32, h: u32) {
+            self.shots.push((path.to_owned(), w, h));
+        }
+        fn custom_command(&mut self, _cmd: &str, _arg: &str) -> bool {
+            !self.stop_on_custom
+        }
+    }
+
+    fn config(script: &str, max_ticks: u64) -> HeadlessConfig {
+        HeadlessConfig { max_ticks: Some(max_ticks), script: parse_script(script, 30.0), ..Default::default() }
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rl-platform-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn scripted_input_reaches_the_tick_unless_the_app_takes_it() {
+        let mut app = Bare::default();
+        run_headless(&mut app, config("0t:move:5,6; 1t:rclick:7,8; 2t:rup:7,8; 3t:key:65; 4t:keyup:65", 20), None);
+        assert_eq!(app.inputs[0].mouse, (5, 6));
+        assert_eq!(app.inputs[1].mouse_buttons, [false, true, false]);
+        assert!(app.inputs[1].mouse_events[0].down);
+        assert_eq!(app.inputs[2].mouse_buttons, [false; 3]);
+        assert!(!app.inputs[2].mouse_events[0].down);
+        assert_eq!(app.inputs[3].key_events[0].vk, Some(65));
+        assert!(app.inputs[3].keys[65]);
+        assert!(!app.inputs[4].keys[65]);
+
+        // Shots, quits and custom commands are not input: they are not offered.
+        let mut app = Bare { takes_moves: true, ..Default::default() };
+        run_headless(&mut app, config("0t:move:5,6; 0t:shot:; 0t:dbg; 1t:quit", 20), None);
+        assert_eq!((app.offered, app.taken), (1, vec![ScriptAction::Move(5, 6)]));
+        assert_eq!(app.inputs[0].mouse, (0, 0));
+    }
+
+    #[test]
+    fn a_command_that_returns_false_ends_the_run_at_once() {
+        let mut app = Bare { stop_on_custom: true, ..Default::default() };
+        let res = run_headless(&mut app, config("2t:dbg", 20), None);
+        assert_eq!((res.ticks, app.inputs.len()), (2, 2));
+    }
+
+    #[test]
+    fn a_movie_is_counted_and_shot() {
+        let dir = temp_dir("movie");
+        let shot = dir.join("sub").join("m.png");
+        let mut app = Bare { movie: Some((0..24).collect()), ..Default::default() };
+        let res = run_headless(&mut app, config(&format!("1t:shot:{}", shot.display()), 3), None);
+        assert_eq!((res.frames_rendered, res.shots_written, res.missing_final_frame), (3, 1, false));
+        assert_eq!(app.shots, [(shot.clone(), 4, 2)]);
+        let mut reader = png::Decoder::new(std::fs::File::open(&shot).unwrap()).read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size()];
+        reader.next_frame(&mut pixels).unwrap();
+        assert_eq!(pixels, (0..24).collect::<Vec<u8>>());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn shots_that_cannot_be_written_are_not_counted() {
+        let dir = temp_dir("noshot");
+        let shot = dir.join("s.png");
+        let spec = format!("0t:shot:{}; 0t:shot:", shot.display());
+        // Nothing to show.
+        let cfg = HeadlessConfig { final_shot: Some(dir.join("f.png")), ..config(&spec, 2) };
+        let mut app = Bare::default();
+        let res = run_headless(&mut app, cfg, None);
+        assert_eq!((res.frames_rendered, res.shots_written, res.missing_final_frame), (0, 0, true));
+        assert!(!shot.exists() && !dir.join("f.png").exists());
+        // A directory is in the way: an error, not a missing frame.
+        let cfg = HeadlessConfig { final_shot: Some(dir.clone()), ..config(&format!("0t:shot:{}", dir.display()), 2) };
+        let mut app = Bare { movie: Some(vec![0; 24]), ..Default::default() };
+        let res = run_headless(&mut app, cfg, None);
+        assert_eq!((res.ticks, res.shots_written, res.missing_final_frame), (2, 0, false));
+        assert!(app.shots.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_unwritable_wav_is_replaced_by_discarding() {
+        let dir = temp_dir("nowav");
+        let cfg = HeadlessConfig { audio: AudioOutput::Wav(dir.clone()), ..config("", 3) };
+        let res = run_headless(&mut Bare::default(), cfg, None);
+        assert_eq!((res.ticks, res.audio_frames), (3, 1470 * 3));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn realtime_pacing_waits_between_ticks() {
+        let cfg = HeadlessConfig { fps: 100.0, pace_realtime: true, ..config("", 6) };
+        let start = Instant::now();
+        assert_eq!(run_headless(&mut Bare::default(), cfg, None).ticks, 6);
+        // Five waits of 10 ms at least (the last tick ends the run after its wait, or before).
+        assert!(start.elapsed() >= std::time::Duration::from_millis(45), "{:?}", start.elapsed());
+    }
 }

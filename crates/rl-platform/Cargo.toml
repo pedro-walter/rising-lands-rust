@@ -14,5 +14,10 @@ softbuffer = "0.4"
 wgpu = "30"
 winit = "0.30"
 
+[dev-dependencies]
+# Test backends that need no GPU and no audio device.
+cpal = { version = "0.18.2", features = ["custom"] }
+wgpu = { version = "30", features = ["noop"] }
+
 [lints]
 workspace = true

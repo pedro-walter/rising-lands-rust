@@ -640,6 +640,10 @@ impl<M: Mem> DirectPlay for Host<'_, M> {
 }
 
 #[cfg(test)]
+#[path = "dplay_tests.rs"]
+mod file_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::com::Table;

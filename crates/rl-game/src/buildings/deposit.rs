@@ -7,6 +7,7 @@ use crate::layout::buildings::Building;
 use crate::layout::economy::Storage;
 use crate::map::scan;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 
 /// Guest `0x42340f`: building `id` hands `amount` of resource `kind` to clan `clan`.
 ///
@@ -15,7 +16,10 @@ use crate::port::{Ctx, Mem, port};
 /// * Others, when the clan has storages: the amount that fits (food and stone above the theft
 ///   floor plus the amount, capped by the storage count times its capacity, 16-bit) is deposited
 ///   ([`stock::deposit`]), the fill level is refreshed and the part that did not fit is left
-///   over. Without storages everything is left over.
+///   over. Without storages everything is left over. When the clan already has more than its
+///   storages hold (one was destroyed), the amount that fits is negative and wraps: the surplus
+///   of the whole stock is left over and the stock drops by it, or jumps to its cap of 9999. With
+///   fix C38 nothing is deposited then, and only `amount` is left over.
 ///
 /// A leftover on a type 3 or 2 building becomes markers on the map at its tile (shifted by a
 /// type-specific offset).
@@ -53,13 +57,16 @@ pub fn deliver(ctx: &mut Ctx, kind: u8, amount: u16, clan: u8, id: u16) {
                 (ctx.rd16(base + 0xc), ctx.rd16(base + 0x10))
             });
             let have = food.wrapping_add(stone);
-            let cap = (s.capacity(ctx) as u32).wrapping_mul(s.count(ctx) as u32);
-            if amount as u32 + have as u32 > cap & 0xffff {
-                left = amount.wrapping_add(have).wrapping_sub(cap as u16);
-                amount = (cap as u16).wrapping_sub(have);
+            let cap = s.capacity(ctx).wrapping_mul(s.count(ctx));
+            let mut stored = have.wrapping_add(amount);
+            if amount as u32 + have as u32 > cap as u32 {
+                let fits = if ctx.rules().has(Fix::C38) { cap.saturating_sub(have) } else { cap.wrapping_sub(have) };
+                left = amount.wrapping_sub(fits);
+                amount = fits;
+                stored = cap;
             }
             stock::deposit(ctx, kind, amount, clan as u16);
-            set_fill(ctx, clan, have.wrapping_add(amount));
+            set_fill(ctx, clan, stored);
         }
     }
     if left == 0 {

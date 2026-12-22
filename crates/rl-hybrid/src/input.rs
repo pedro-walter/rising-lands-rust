@@ -144,4 +144,14 @@ mod tests {
         ui.toast(String::from("two"));
         assert_eq!(ui.toast.as_ref().map(|t| t.0.as_str()), Some("two"));
     }
+
+    #[test]
+    fn the_network_layer_asks_the_user_through_the_ui() {
+        let mut ui = Ui::default();
+        rl_host::dplay::Ui::toast(&mut ui, "hello".into());
+        assert_eq!(ui.toast.as_ref().unwrap().0, "hello");
+        assert!(!ui.want_host_address);
+        rl_host::dplay::Ui::ask_host_address(&mut ui);
+        assert!(ui.want_host_address);
+    }
 }
