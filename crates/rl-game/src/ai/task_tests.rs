@@ -153,14 +153,17 @@ fn a_reset_task_takes_the_other_way_on_no() {
     assert_eq!([0, 1].map(|k| key(c, t, k)), [u32::MAX, 2]);
 }
 
+/// The highest kinds are still sub-tasks.
+const SUB: u32 = 0x3f;
+
 /// A parent (kind 6) that runs a sub-task of kind 5 with its slot 1 as the argument, then notes in
 /// slot 2 whether it succeeded.
 fn parent_and_child(ctx: &mut Ctx, child_end: u32) -> u32 {
     entry(ctx, 6, 20);
-    node(ctx, 20, KIND, &[1], 3, 0, 21, 22);
+    node(ctx, 20, SUB, &[1], 3, 0, 21, 22);
     node(ctx, 21, ASSIGN, &[0], 2, 1, DONE, GIVE_UP);
     node(ctx, 22, ASSIGN, &[0], 2, 2, DONE, GIVE_UP);
-    entry(ctx, KIND, 30);
+    entry(ctx, SUB, 30);
     node(ctx, 30, ASSIGN, &[1], 2, 0, child_end, GIVE_UP);
     start(ctx, 6, [44, 0, 0])
 }
@@ -207,7 +210,7 @@ fn a_sub_task_that_cannot_start_ends_its_parent() {
     let mut ctx = b.ctx();
     let c = &mut ctx;
     let parent = parent_and_child(c, DONE);
-    entry(c, KIND, 0);
+    entry(c, SUB, 0);
     assert_eq!((run(c), listed(c)), (EMPTY, vec![]));
     assert_eq!(key(c, parent, 1), 0);
 }

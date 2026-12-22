@@ -214,3 +214,14 @@ fn a_building_under_way_is_given_up_with_its_waits() {
     assert_eq!(script(c, building_under_way, &[5]), NO);
     assert_eq!((woken(c, all[0]), woken(c, all[1])), (Some(-1), None));
 }
+
+#[test]
+fn the_most_liked_clan_is_found_among_disliked_ones() {
+    let mut b = town();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    for (clan, v) in [(0, -20), (1, -5), (3, -30)] {
+        set_attitude(c, ME, clan, v);
+    }
+    assert_eq!(script(c, |c, a| best_liked_clan(c, a, 9), &[]), 1);
+}

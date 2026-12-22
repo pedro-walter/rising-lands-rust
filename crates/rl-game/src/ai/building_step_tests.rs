@@ -393,3 +393,13 @@ fn a_type_that_takes_no_workers() {
     assert_eq!(script(c, building_needs_worker, &[5]), NO);
     assert_eq!(c.rd32(ARGS + CLAN_ARG), CLAN);
 }
+
+#[test]
+fn the_building_after_a_collapsing_one_counts() {
+    let mut b = crate::buildings::test_world::town();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    crate::buildings::test_world::house(c, 7, super::test_world::AI, 5, 0x1010).set_state(c, 3);
+    crate::buildings::test_world::house(c, 8, super::test_world::AI, 5, 0x2020);
+    assert_eq!(super::test_world::script(c, super::building_steps::has_building, &[5]), 8);
+}

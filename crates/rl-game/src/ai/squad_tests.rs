@@ -246,3 +246,22 @@ fn no_worker_when_the_unit_table_is_full() {
     unit_rec(&ctx, 5).set_state(&mut ctx, 0);
     assert_eq!(step(&mut ctx, |ctx, a| grant_workers(ctx, a, 0), [0, 0, 0]), NO);
 }
+
+#[test]
+fn the_reserve_takes_no_more_than_it_needs_and_a_full_squad_nothing() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    set_up(&mut ctx);
+    UNIT_TYPE_MASKS.set(&mut ctx, 0, 0x200);
+    ctx.wr32(0x498cf4, 2);
+    squad(&mut ctx, 0, &[]);
+    let reserve = squad(&mut ctx, 9, &[(1, 0)]);
+    let s = squad(&mut ctx, 13, &[(2, 0), (3, 0)]);
+    // Strength 2 there and 4 needed: one soldier is enough.
+    ctx.wr32(crate::layout::ai::AiClan::at(1).addr + 0x6c, 1);
+    crate::layout::ai::AiClanC::at(1).set_d8(&mut ctx, 4);
+    squad_moves::return_to_reserve(&mut ctx, 1, s);
+    assert_eq!((members(&ctx, reserve).len(), members(&ctx, s).len()), (2, 1));
+    step(&mut ctx, set_squad_limit, [s, 1, 0]);
+    assert_eq!(squad_moves::transfer_up_to(&mut ctx, 1, s, 5), 0);
+}

@@ -1,6 +1,7 @@
 //! More tests of [`super::war`], [`super::war_steps`] and the whole-clan part of
 //! [`super::squads`], in a world with a map and buildings.
 
+use super::clan_tick;
 use super::squads::{self, disband, join_kind_squad, reset_all};
 use super::steps::NO;
 use super::test_world::{CLAN, NULL_SQUAD};
@@ -10,7 +11,11 @@ use crate::buildings::test_world::*;
 use crate::layout::ai::*;
 use crate::layout::map::{FOG_MAPS, PLANE_PTRS};
 use crate::layout::units::{KIND_PAIR_FLAGS, unit};
+use crate::objectives::CLAN_COUNT_A;
 use crate::port::{Ctx, Mem};
+
+/// The planner's period (it divides by it).
+const PLAN_PERIOD: u32 = 0x52_1364;
 
 #[test]
 fn enemy_buildings_count_at_their_centre() {
@@ -205,4 +210,76 @@ fn a_reset_gives_each_computer_clan_a_squad_of_its_units() {
     assert_eq!(members(c, home as u32), [3, 1]);
     assert_eq!(squads::head(c, CLAN, 3), -1);
     assert_eq!(squads::head(c, HUMAN as u32, 0), -1);
+}
+
+#[test]
+fn a_type_with_an_empty_counter_cannot_be_ordered() {
+    let mut b = town();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    can_train(c);
+    AiClan::at(CLAN).set_words(c, 0xd, 0);
+    assert_eq!(war::order_units(c, CLAN, 8), 0xff);
+    assert_eq!(take_tasks(c, CLAN), []);
+}
+
+#[test]
+fn with_every_unit_slot_taken_no_worker_is_made() {
+    let mut b = town();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    can_train(c);
+    let busy = squad(c, 10, &[]);
+    let h = house(c, 7, AI, 1, 0x2020);
+    for slot in 0..800 {
+        unit(c, slot).set_state(c, 7);
+    }
+    assert_eq!(war::order_units(c, CLAN, 8), 1);
+    assert_eq!((members(c, busy), entries(c, list(h))), (vec![], vec![]));
+}
+
+#[test]
+fn a_squad_number_without_a_record_takes_no_soldiers() {
+    let mut b = town();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    put(c, 1, AI, 0, 0x1010);
+    let from = squad(c, 1, &[1]);
+    // What a record at address 0 would read as: room for ten.
+    Squad::from_addr(0).set_w14(c, 10);
+    AI_UNIT_VALUES.set(c, 0, 5);
+    UNIT_TYPE_MASKS.set(c, 0, u16::MAX.into());
+    assert_eq!(script(c, fill_with_soldiers, &[from, NULL_SQUAD, 100, 0x1010]), 0);
+    assert_eq!(members(c, from), [1]);
+}
+
+#[test]
+fn a_clan_with_no_units_for_ten_ticks_is_eliminated() {
+    let mut b = town();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let st = crate::layout::players::ClanState::at(3);
+    // The period of the build queue (it divides by it).
+    AiClan::at(3).set_phase_value(c, 1000);
+    // And the interval of the economy step.
+    c.wr32(crate::ai::economy::ECON + 3 * 0xa8 + 0x40, 1000);
+    c.wr32(PLAN_PERIOD, 1000);
+    // The clan's own planning period, the first word of its record.
+    c.wr32(crate::layout::ai::AiClanC::at(3).addr, 1000);
+    crate::layout::TICK_COUNTER.set(c, 1);
+    for _ in 0..9 {
+        clan_tick(c, 3);
+    }
+    assert_eq!((st.idle_ticks(c), st.eliminated(c)), (9, 0));
+    // A unit of either count starts the streak again.
+    CLAN_COUNT_A.set(c, 3, 1);
+    clan_tick(c, 3);
+    assert_eq!(st.idle_ticks(c), 0);
+    CLAN_COUNT_A.set(c, 3, 0);
+    for _ in 0..10 {
+        clan_tick(c, 3);
+    }
+    assert_eq!((st.idle_ticks(c), st.eliminated(c)), (10, 1));
+    clan_tick(c, 3);
+    assert_eq!(st.idle_ticks(c), 10, "nothing more happens");
 }
