@@ -539,6 +539,9 @@ pub fn draw_glyph_japanese(ctx: &mut Ctx, x: u32, y: u32, colour: u8, code: u32,
 }
 
 #[cfg(test)]
+mod dbcs_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::port::testing::FlatBackend;

@@ -944,4 +944,79 @@ mod tests {
         // The second blit follows the first even though the first failed.
         assert_eq!(g.dd.calls, ["BltFast", "Restore", "BltFast", "Restore"]);
     }
+
+    #[test]
+    fn a_failed_lock_leaves_the_back_surface_unlocked() {
+        let mut g = Guest::new(|name, _| (name == "Lock") as u32);
+        let mut ctx = Ctx::new(&mut g, SP);
+        BACK_LOCK_COUNT.set(&mut ctx, 0);
+        SCREEN_STRIDE.set(&mut ctx, 7);
+        assert_eq!(lock_back(&mut ctx), 0);
+        assert_eq!((BACK_LOCK_COUNT.get(&ctx), BACK_LOCKED.get(&ctx), SCREEN_STRIDE.get(&ctx)), (0, 0, 7));
+    }
+
+    #[test]
+    fn count_frame_writes_the_rate_once_a_second() {
+        let mut g = FlatBackend::default();
+        let mut ctx = g.ctx();
+        ctx.wr_bytes(crate::crt::string::UTOA_DIGITS, b"0123456789");
+        NUMBER_VALUE.set(&mut ctx, 205);
+        // The clock stands at 0: one millisecond short of a second.
+        FPS_TICK.set(&mut ctx, 0u32.wrapping_sub(999));
+        FRAME_COUNT.set(&mut ctx, 41);
+        LAST_TICK.set(&mut ctx, 5);
+        let text = count_frame(&mut ctx);
+        assert_eq!((text, ctx.host_cstr(text).as_str()), (NUMBER_TEXT, "205"));
+        assert_eq!((FRAME_COUNT.get(&ctx), LAST_TICK.get(&ctx), ctx.rd8(FPS_TEXT)), (42, 0, 0));
+        for (count, want) in [(41, "42"), (6, "07"), (150, "99")] {
+            FPS_TICK.set(&mut ctx, 0u32.wrapping_sub(1000));
+            FRAME_COUNT.set(&mut ctx, count);
+            count_frame(&mut ctx);
+            assert_eq!(ctx.host_cstr(FPS_TEXT), want);
+            assert_eq!((FRAME_COUNT.get(&ctx), FPS_TICK.get(&ctx)), (0, 0));
+        }
+    }
+
+    #[test]
+    fn credits_step_copies_the_picture_to_the_back_surface() {
+        let mut g = FlatBackend::default();
+        let mut ctx = g.ctx();
+        assert_eq!(create_screen(&mut ctx, 1, 1), 1);
+        CREDITS_STREAM.set(&mut ctx, 0);
+        assert_eq!(credits_step(&mut ctx, 0x1234), 0x1200);
+        const REC: u32 = 0x0060_0000;
+        const HOLDER: u32 = 0x0060_0200;
+        const PICTURE: u32 = 0x0060_0300;
+        ctx.wr16(REC + 6, 5);
+        ctx.wr16(REC + 8, 3);
+        ctx.wr16(REC + 0xa, 2);
+        ctx.wr32(REC + 0x10, 10);
+        ctx.wr32(REC + 0x84, HOLDER);
+        // All frames read already, and no palette to set.
+        ctx.wr32(REC + 0x88, 100);
+        ctx.wr32(HOLDER, PICTURE);
+        ctx.wr_bytes(PICTURE, &[1, 2, 3, 4, 5, 6]);
+        // The clock stands at 0: two frames of 10 ms have passed.
+        ctx.wr32(REC + 0x90, 0u32.wrapping_sub(20));
+        CREDITS_STREAM.set(&mut ctx, REC);
+        CREDITS_FRAME.set(&mut ctx, 0);
+        assert_eq!(credits_step(&mut ctx, 0), REC | 1);
+        assert_eq!(CREDITS_FRAME.get(&ctx), 2);
+        let at = SCREEN_BUFFER.get(&ctx) + 0x320 * 155 + 464;
+        let row = |ctx: &Ctx, at: u32| [0, 1, 2, 3].map(|i| ctx.rd8(at + i));
+        assert_eq!((row(&ctx, at), row(&ctx, at + 0x320)), ([1, 2, 3, 0], [4, 5, 6, 0]));
+        assert_eq!(row(&ctx, at + 0x640), [0; 4]);
+        assert_eq!((BACK_LOCK_COUNT.get(&ctx), BACK_LOCKED.get(&ctx)), (0, 0));
+        // The fourth frame still shows; the last one ends it (drawn, AL 0); after it nothing is drawn.
+        CREDITS_FRAME.set(&mut ctx, 1);
+        assert_eq!(credits_step(&mut ctx, 0), REC | 1);
+        CREDITS_FRAME.set(&mut ctx, 2);
+        ctx.wr8(at, 0);
+        assert_eq!(credits_step(&mut ctx, 0), REC | 1);
+        assert_eq!((CREDITS_FRAME.get(&ctx), ctx.rd8(at)), (4, 1));
+        ctx.wr8(at, 0);
+        CREDITS_FRAME.set(&mut ctx, 3);
+        assert_eq!(credits_step(&mut ctx, 0), REC | 1);
+        assert_eq!((CREDITS_FRAME.get(&ctx), ctx.rd8(at)), (5, 0));
+    }
 }
