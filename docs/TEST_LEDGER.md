@@ -5,14 +5,14 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-1297 tests.
+1368 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
+| Opus 5.6 | 472 |
 | Opus 5.5 | 422 |
-| Opus 5.6 | 401 |
 | Haiku 5.5 | 238 |
 | Sonnet 5.5 | 201 |
 | Opus 4.5 | 28 |
@@ -108,6 +108,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | UT-03 | 90 |
 | UT-04 | 93 |
 | UT-06 | 93 |
+| UT-07 | 71 |
 | UT-16 | 42 |
 | UT-17 | 28 |
 | speed | 1 |
@@ -179,7 +180,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (989)
+### rl_game (1060)
 
 | test | batch | model |
 |---|---|---|
@@ -236,6 +237,20 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::economy_tests::the_stock_goes_to_the_waiting_tasks_in_turn` | UT-06 | Opus 5.6 |
 | `rl_game::ai::economy_tests::of_two_neighbours_served_together_the_second_stays_in_line` | UT-06 | Opus 5.6 |
 | `rl_game::ai::economy_tests::every_computer_clan_has_its_own_economy` | UT-06 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::a_site_is_claimed_and_released_by_its_tile` | UT-07 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::a_claim_needs_a_site_in_use` | UT-07 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::the_next_site_without_the_bit_is_found` | UT-07 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::a_site_under_a_building_is_passed_over` | UT-07 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::the_middle_of_a_building_and_its_site_belong_together` | UT-07 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::a_building_blocks_the_tiles_its_mask_marks` | UT-07 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::a_footprint_is_free_on_open_ground` | UT-07 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::a_footprint_may_overlap_the_open_part_of_a_building` | UT-07 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::a_footprint_has_to_stay_on_the_map` | UT-07 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::a_gate_goes_into_a_wall` | UT-07 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::every_tile_of_a_large_gate_is_looked_at` | UT-07 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::a_footprint_is_taken_by_the_buildings_of_others` | UT-07 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::a_free_tile_of_a_zone_is_looked_for_column_by_column` | UT-07 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::a_free_tile_is_within_reach_and_on_the_map` | UT-07 | Opus 5.6 |
 | `rl_game::ai::planner_tests::each_period_starts_one_of_two_tasks` | UT-06 | Opus 5.6 |
 | `rl_game::ai::planner_tests::the_clans_take_turns_over_the_period` | UT-06 | Opus 5.6 |
 | `rl_game::ai::planner_tests::the_monsters_have_no_periodic_task` | UT-06 | Opus 5.6 |
@@ -279,6 +294,25 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::resource_tests::claim_release_and_limit` | P4-07d | Sonnet 5.5 |
 | `rl_game::ai::resource_tests::mine_claim_and_workers` | P4-07d | Sonnet 5.5 |
 | `rl_game::ai::resource_tests::field_values_and_footprints` | P4-07d | Sonnet 5.5 |
+| `rl_game::ai::saveload_tests::the_sites_are_saved_one_after_the_other` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::the_sites_of_a_map_come_without_an_occupant` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::the_zones_are_saved_whole` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::zones_that_are_not_in_the_file_are_empty` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::the_second_table_of_zones_starts_out_free` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::sixteen_bytes_are_skipped` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::of_the_pairs_only_the_words_are_kept` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::words_that_cannot_be_read_stay_unset` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::a_game_is_saved_and_loaded_block_by_block` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::the_wave_timers_of_a_map_get_ticks_and_their_next_level` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::a_timer_without_a_level_in_the_file_starts_with_a_random_one` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::free_wave_timers_are_dropped` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::the_names_in_the_script_become_routines` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::the_names_can_come_from_the_symbols_of_the_exe` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::a_script_with_an_unknown_name_is_refused` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::a_script_that_is_not_one_is_refused` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::a_script_has_room_for_1200_nodes_and_64_entries` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::a_script_cut_short_is_refused` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::loading_a_game_takes_the_chances_from_the_ini` | UT-07 | Opus 5.6 |
 | `rl_game::ai::site_tests::unit_types_map_to_the_building_types_they_work_from` | P4-07b | Sonnet 5.5 |
 | `rl_game::ai::site_tests::capacity_of_a_building_type` | P4-07b | Sonnet 5.5 |
 | `rl_game::ai::site_tests::buildings_counted_and_found_by_owner` | P4-07b | Sonnet 5.5 |
@@ -320,6 +354,44 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::war_tests::enemies_around` | P4-07e | Opus 5.5 |
 | `rl_game::ai::war_tests::nothing_to_find` | P4-07e | Opus 5.5 |
 | `rl_game::ai::war_tests::a_defence_is_ordered_once_per_type` | P4-07e | Opus 5.5 |
+| `rl_game::ai::wave_tests::a_map_starts_with_the_waves_of_the_ini` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::the_chances_of_the_targets_come_from_the_ini` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::f05_a_saved_game_does_not_bring_its_wave_table` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_saved_game_keeps_the_time_the_waves_have_left` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_saved_game_has_only_the_first_four_orders` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_map_without_monsters_has_no_squad_of_them` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::the_monsters_of_the_map_become_the_black_clan` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::the_largest_waves_are_filled_first` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_wave_is_filled_as_often_as_there_are_units` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::turtles_are_part_of_a_wave_too` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_crowd_of_fifty_stays_together` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::sixteen_squads_are_the_most_a_map_starts_with` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::in_mission_23_the_monsters_are_one_squad` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::without_a_free_squad_the_monsters_stay_as_they_are` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_wave_appears_around_its_tile` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::some_waves_do_not_come` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_unit_may_appear_in_the_row_above_the_map` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_unit_needs_all_the_tiles_it_stands_on` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::units_without_a_place_or_a_slot_are_left_out` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::an_order_starts_a_task_but_a_march_a_timer` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::an_order_is_filed_even_without_a_task` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_squad_that_does_not_exist_gets_no_order` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::f04_the_queue_takes_sixteen_orders` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_squad_joins_the_one_with_the_same_order` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::those_who_join_a_raid_attack_at_once` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::the_first_wave_comes_an_interval_after_the_start` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_timer_without_levels_sends_nobody` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_march_starts_out_again_after_450_ticks` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_march_ends_when_nobody_is_left` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::in_mission_23_the_squad_gets_a_task_of_its_own` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::the_roll_decides_where_a_squad_goes` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_squad_without_its_target_takes_the_next_kind` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_turtle_marches_to_a_mark_whatever_the_roll` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_target_has_to_be_in_reach` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::a_squad_waits_while_the_queue_is_full` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::an_empty_squad_is_given_up` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::only_humans_are_raided_when_the_ini_says_so` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::the_ambush_points_take_turns` | UT-07 | Opus 5.6 |
 | `rl_game::buildings::area_tests::terrain_run_raises_the_level_of_buildings_on_it` | P3-014 | Sonnet 5.5 |
 | `rl_game::buildings::area_tests::terrain_run_along_a_column_walks_up_and_down` | P3-014 | Sonnet 5.5 |
 | `rl_game::buildings::area_tests::ring_and_footprint_planes` | P3-014 | Sonnet 5.5 |
