@@ -271,7 +271,9 @@ def validate_tasks(c, cfg, root, a):
                     "est": 1 + frames * MS_PER_FRAME, "timeout": 1200,
                     "argv": ["{bin}/rl-tool", "validate", "--no-difftest", off, "-j", "1", "--scenarios", "{scen}",
                              "--work", "{work}", n],
-                    "expect": [f"{n} [{tag}]: {frames} frames identical to {n}.hashes"]})
+                    "expect": [f"{n} [{tag}]: {frames} frames identical to {n}.hashes",
+                               *(f"{n} [{tag}]: {k} identical to {n}.{k}" for k in ("pixels", "saves")
+                                 if (scen / f"{n}.{k}").is_file())]})
     if not a.no_difftest:
         fixtures = MAIN / "local" / "fixtures"
         exe = (pathlib.Path(a.bin_dir) if a.bin_dir else root / "target" / "release") / "rl-tool"

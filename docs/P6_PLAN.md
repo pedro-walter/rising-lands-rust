@@ -137,5 +137,5 @@ Q1, Q2 and Q3: **yes** (owner, 2026-12-22). Q4: A is approved, B comes in wave 4
 ## Open points
 
 * Writes through the "no building" index 0xffff would land behind the program image: to be looked for in P6-21.
-* Whether original saves hold heap addresses (`ARCHITECTURE.md` says so, the survey saw none): P6-12.
+* Original saves hold no heap addresses (P6-12, `docs/ORACLE.md`): the same bytes with the guest heap moved, in saves of missions 1 to 5 and 22.
 * The window's maximized state seems to be saved since commit `636be60`; HANDOFF still lists it as open. Needs the owner's look.

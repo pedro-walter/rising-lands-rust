@@ -52,6 +52,30 @@ may be recorded again only on the branch that adds it. Without the tag or the hi
 `SUFFIXES` in the script. A change the owner approves to a baseline means changing the guard in the same commit, in
 the open: there is no switch.
 
+## Checks that do not depend on addresses (P6-12)
+
+The two columns of a `.hashes` file both depend on where things lie in guest memory: the state hash covers addresses, and
+the screen hash is keyed by the primary surface's address. Two further baselines do not, and stay comparable when P6 moves
+the memory. Both are recorded from the ports (the build of P6-12, whose game code is that of `p6-base`), so they show
+"unchanged", not "as the original".
+
+* `NAME.pixels` (`rl_hybrid::pixels`, `RL_PIXEL_HASHES`): size, pixels and palette colours of the primary surface at the end
+  of every frame, before any scaling or presentation, chained from frame 1; one line each 100 frames and one at the end. A
+  difference is named as a range of frames. To find the frame, run both builds with `RL_PIXEL_BLOCK=1` and compare the
+  `run0.pixels` in their work directories (`RL_SCREEN_DUMP` then gives the pictures).
+* `NAME.saves` (`rl-tool`, `observe.rs`): hash, size and name of every file a run leaves in its user directory (directories
+  starting with a dot are the host's own). A scenario without this file must write none. Only what is there at the end is
+  seen: a file a scenario writes twice counts once.
+
+One thing is left out of a save's hash: the save's name is 32 bytes written from a stack buffer, and what follows its NUL
+is stack residue (code addresses among it), which no load reads. It counts as zeros.
+
+**Saves hold no heap addresses** (checked in P6-12 on saves of missions 1, 2, 3, 4, 5 and 22): a build with the guest heap
+moved by 0x123450, the stack pre-filled with 0xa5 and the first ESP 0x40 lower wrote the same bytes as the normal build,
+while its state hashes differed from frame 1.
+
+`replay`, `validate` and `tools/rlq.sh run validate` run both checks; `record` writes both files for a new scenario.
+
 ## Make and check the archive
 
 ```

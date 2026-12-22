@@ -86,7 +86,7 @@ if u.state(ctx) == 0x17 { u.set_state(ctx, 7); }
   `rl-mem` provides helpers such as `x86::idiv32` (`None` where the CPU raises #DE) and `x86::sar16`. Division by zero in the original would
   crash, so the Rust version panics with the address in debug builds and logs in release.
 * The guest heap stays a first-fit allocator inside the flat address space (`rl_host::heap`), because
-  pointers to heap blocks are stored in game memory and in save files.
+  pointers to heap blocks are stored in game memory. Save files held none in the states P6-12 tried (`docs/ORACLE.md`).
 
 ## Guest memory
 

@@ -1,6 +1,6 @@
 # Scenarios (lockstep replay, P2-06)
 
-Each scenario is three files, none of which holds game data:
+Each scenario is these files, none of which holds game data:
 
 * `NAME.script`: launch flags (`args`), length in host ticks (`ticks`) and the scripted input in
   `rl-platform` syntax (`<tick>t:<action>`, one per line; `dbg:` lines run debug console commands).
@@ -10,13 +10,16 @@ Each scenario is three files, none of which holds game data:
   The state hash covers `.data`/`.bss` plus the live guest heap blocks except surfaces and sound
   buffers; the screen hash the primary surface's pixels and its palette's colours, so drawing ports are
   checked too. A replay that diverges says which of the two differs.
+* `NAME.pixels`: the same picture without the surface's address, one line each 100 frames (P6-12,
+  `docs/ORACLE.md`).
+* `NAME.saves`: hash, size and name of each file the game wrote, for the scenarios that save (P6-12).
 
 ```
 cargo build --release -p rising-lands -p rl-tool
 target/release/rl-tool replay all           # every scenario against its hashes
 target/release/rl-tool validate all         # the difftest of the fixtures, and every replay twice
 target/release/rl-tool audio-hash all       # does the mixer play the same in two runs (local check)
-target/release/rl-tool record NAME          # NAME.rec and NAME.hashes of a new scenario
+target/release/rl-tool record NAME          # NAME.rec, .hashes, .pixels (and .saves) of a new scenario
 ```
 
 `RL_INSTALL`/`RL_DISC` must point at the PT-BR release. Runs use fresh user directories under
@@ -27,7 +30,7 @@ the emulator, ports off (git tag `emu-final`, `docs/ORACLE.md`): they are what a
 over them. A scenario recorded since holds what the ports did when it was made, so it only shows that
 behaviour has not changed. Re-recording one of the original's needs the owner's go-ahead.
 
-`BASELINES` lists every `.rec` and `.hashes` with its sha256 and origin, and `tools/baselines.py` (in `ci-local.sh` and CI)
+`BASELINES` lists every `.rec`, `.hashes`, `.pixels` and `.saves` with its sha256 and origin, and `tools/baselines.py` (in `ci-local.sh` and CI)
 fails on a changed, missing or unlisted one (`docs/ORACLE.md`). After `record`: `python3 -I tools/baselines.py --add --origin ports`.
 
 | scenario | frames | what it does |
