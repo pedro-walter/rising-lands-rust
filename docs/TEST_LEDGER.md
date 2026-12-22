@@ -5,13 +5,13 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-2380 tests.
+2522 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
-| Sonnet 5.6 | 877 |
+| Sonnet 5.6 | 1019 |
 | Opus 5.6 | 610 |
 | Opus 5.5 | 420 |
 | Haiku 5.5 | 238 |
@@ -119,12 +119,14 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | UT-10 | 86 |
 | UT-11 | 118 |
 | UT-12 | 81 |
+| UT-13 | 81 |
 | UT-14 | 110 |
 | UT-15 | 41 |
 | UT-16 | 42 |
 | UT-17 | 28 |
 | UT-18 | 97 |
 | UT-19 | 40 |
+| UT-20 | 61 |
 | speed | 1 |
 | tests | 56 |
 | - | 49 |
@@ -219,7 +221,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (1937)
+### rl_game (2032)
 
 | test | batch | model |
 |---|---|---|
@@ -943,6 +945,12 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::crt::number::integers_to_digits` | P4-10 | Opus 5.5 |
 | `rl_game::crt::number::exponents` | P4-10 | Opus 5.5 |
 | `rl_game::crt::number::fields` | P4-10 | Opus 5.5 |
+| `rl_game::crt::printf_tests::far_arguments_take_eight_bytes_and_near_letters_change_nothing` | UT-20 | Sonnet 5.6 |
+| `rl_game::crt::printf_tests::n_stores_the_count_as_a_word_with_h` | UT-20 | Sonnet 5.6 |
+| `rl_game::crt::printf_tests::widths_and_precisions_of_several_digits_and_a_negative_star_precision` | UT-20 | Sonnet 5.6 |
+| `rl_game::crt::printf_tests::float_conversions_print_the_hooks_text_with_the_sign_as_prefix` | UT-20 | Sonnet 5.6 |
+| `rl_game::crt::printf_tests::fixed_point_rounding_can_grow_a_digit` | UT-20 | Sonnet 5.6 |
+| `rl_game::crt::printf_tests::a_star_pad_character_drops_the_prefix` | UT-20 | Sonnet 5.6 |
 | `rl_game::crt::scanf::integers` | P3-CRT-scanf | Opus 5.5 |
 | `rl_game::crt::scanf::strings_sets_and_counts` | P3-CRT-scanf | Opus 5.5 |
 | `rl_game::crt::scanf::sets` | P3-CRT-scanf | Opus 5.5 |
@@ -952,6 +960,14 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::crt::scanf::spec_modifiers_and_widths` | tests | Haiku 5.5 |
 | `rl_game::crt::scanf::fixed_point_forms` | tests | Haiku 5.5 |
 | `rl_game::crt::scanf::strings_chars_and_literals` | tests | Haiku 5.5 |
+| `rl_game::crt::scanf_tests::wide_characters_and_strings_are_stored_as_words` | UT-20 | Sonnet 5.6 |
+| `rl_game::crt::scanf_tests::n_is_skipped_when_suppressed_and_a_word_with_h` | UT-20 | Sonnet 5.6 |
+| `rl_game::crt::scanf_tests::a_set_that_ends_with_the_format` | UT-20 | Sonnet 5.6 |
+| `rl_game::crt::scanf_tests::the_text_of_a_float_is_cut_where_the_number_ends` | UT-20 | Sonnet 5.6 |
+| `rl_game::crt::scanf_tests::floats_are_stored_in_the_size_of_the_letter_and_counted` | UT-20 | Sonnet 5.6 |
+| `rl_game::crt::scanf_tests::fixed_point_reads_no_exponent` | UT-20 | Sonnet 5.6 |
+| `rl_game::crt::scanf_tests::integers_at_the_end_of_the_input` | UT-20 | Sonnet 5.6 |
+| `rl_game::crt::scanf_tests::with_the_colon_flag_an_integer_goes_on_after_a_colon` | UT-20 | Sonnet 5.6 |
 | `rl_game::crt::startup::initialisers_run_once_up_to_the_limit` | P4-09 | Opus 5.5 |
 | `rl_game::crt::startup::finalisers_above_the_limit_are_skipped` | P4-09 | Opus 5.5 |
 | `rl_game::crt::startup::the_program_is_skipped_in_the_command_line` | P4-09 | Opus 5.5 |
@@ -1332,12 +1348,36 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::misc::util_tests::the_dword_table_is_freed_with_its_entries` | UT-14 | Sonnet 5.6 |
 | `rl_game::misc::util_tests::the_list_panel_is_redrawn_after_a_scroll` | UT-14 | Sonnet 5.6 |
 | `rl_game::movie::a_movie_ends_by_itself_or_on_escape_or_quit` | P4-05 | Opus 5.5 |
+| `rl_game::multiplayer::await_tests::outside_a_network_game_nothing_is_received` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::await_tests::a_players_message_becomes_its_clans_block` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::await_tests::the_wait_goes_on_until_the_clan_waited_for_has_sent_its_block` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::await_tests::an_unknown_answer_ends_the_wait_once_all_others_have_reported` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::await_tests::a_player_who_left_is_given_an_empty_record` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::await_tests::a_block_that_does_not_fit_gets_a_larger_buffer` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::await_tests::a_lost_session_takes_the_player_back_to_the_menu_and_ends_the_wait` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::await_tests::other_answers_end_the_wait_when_the_block_is_there` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::commands_tests::selecting_commands_replace_the_selection` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::commands_tests::orders_to_a_tile_or_target_reach_the_picked_units` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::commands_tests::an_unknown_way_of_command_0x10_does_nothing` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::commands_tests::command_0xe_attacks_or_retargets_the_selected_building` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::commands_tests::group_commands_and_tags` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::commands_tests::building_commands` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::commands_tests::barter_commands` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::commands_tests::alliance_commands` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::commands_tests::only_the_players_own_quit_command_changes_its_screen` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::commands_tests::a_command_out_of_range_only_clears_the_block` | UT-13 | Sonnet 5.6 |
 | `rl_game::multiplayer::dplay_calls::descriptors_are_laid_out_as_directplay_has_them` | - | Opus 5.5 |
 | `rl_game::multiplayer::dplay_calls::enum_sessions_calls_back_for_each_session_then_times_out` | - | Opus 5.5 |
 | `rl_game::multiplayer::dplay_calls::enum_sessions_with_nothing_found_asks_for_a_host` | - | Opus 5.5 |
 | `rl_game::multiplayer::dplay_calls::enum_players_of_a_discovered_session_and_of_ours` | - | Opus 5.5 |
 | `rl_game::multiplayer::dplay_calls::enumerate_offers_the_tcpip_provider` | - | Opus 5.5 |
 | `rl_game::multiplayer::dplay_calls::a_failed_callback_stops_the_enumeration` | - | Opus 5.5 |
+| `rl_game::multiplayer::lobby_tests::mode_six_sends_the_lobby_ids_to_everyone` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::lobby_tests::mode_seven_keeps_a_message_of_the_lobbys_size` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::lobby_tests::hosting_makes_the_player_clan_zero_and_greets_with_its_name` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::lobby_tests::joining_takes_the_session_of_the_cursor` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::lobby_tests::the_saves_of_network_games_are_listed_and_sorted` | UT-13 | Sonnet 5.6 |
+| `rl_game::multiplayer::lobby_tests::the_list_is_sorted_and_its_order_follows` | UT-13 | Sonnet 5.6 |
 | `rl_game::multiplayer::tests::clans_are_found_by_player_id` | P3-007 | Haiku 5.5 |
 | `rl_game::multiplayer::tests::the_first_free_human_is_not_in_the_lobby_list` | P3-007 | Haiku 5.5 |
 | `rl_game::multiplayer::tests::remote_players_are_looked_up_by_id_and_handle` | P3-007 | Haiku 5.5 |
@@ -1651,11 +1691,68 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::trade::exchange_tests::cannot_afford_checks_both_sides` | P3-031 | Sonnet 5.5 |
 | `rl_game::trade::exchange_tests::taken_units_are_listed_and_given_back` | P3-031 | Sonnet 5.5 |
 | `rl_game::trade::exchange_tests::ai_pick_drops_flagged_units_and_asks_for_the_missing_stock` | P3-031 | Sonnet 5.5 |
+| `rl_game::trade::exchange_tests::a_hopeless_or_desperate_ai_only_drops_from_the_short_list` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::exchange_tests::an_ai_short_of_food_or_stone_keeps_its_miners_or_masons_at_home` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::exchange_tests::an_ai_asks_for_what_it_misses_up_to_what_the_other_side_holds` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::exchange_tests::a_type_nine_stays_while_others_leave_and_squad_members_leave_their_squad` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::exchange_tests::an_empty_slot_row_gives_and_finds_nothing` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::flow_tests::offered_units_move_to_the_first_building_with_room` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::flow_tests::a_member_of_the_owner_does_not_fill_a_building_and_no_building_takes_nothing` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::flow_tests::a_computer_clans_offer_of_units_stays` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::flow_tests::offered_stock_is_paid_by_a_human_and_added_to_the_other_side` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::flow_tests::picking_a_unit_counts_it_on_the_clans_side_up_to_eight` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::flow_tests::a_human_picks_stock_without_limit` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::flow_tests::a_computer_picks_stock_up_to_a_fifth_of_what_it_holds` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::flow_tests::the_given_lists_hold_the_paired_types_outside_the_trade_exclusions` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::flow_tests::a_self_trading_computer_gives_only_the_stock_it_has_enough_of` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::flow_tests::a_click_on_an_own_item_box_adds_that_type` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::flow_tests::a_full_offer_takes_no_new_type` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::flow_tests::a_click_on_the_stock_bar_of_each_side_records_its_column` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::flow_tests::the_partners_boxes_show_the_partners_types_from_its_own_first` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::members_tests::a_computer_sends_the_members_after_the_first_away` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::members_tests::only_one_building_keeps_its_type_nine` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::members_tests::a_human_clan_keeps_its_members` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::members_tests::a_member_is_found_by_type_in_slot_then_list_order` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::members_tests::removing_a_unit_takes_it_off_every_slot_building_of_the_owner` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::members_tests::the_offered_units_go_to_nobody_from_the_first_slot_building` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::members_tests::a_reset_of_the_partner_resets_both_slots` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::members_tests::an_open_barter_counts_up_every_period_and_is_valued` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::members_tests::a_bad_ratio_at_the_end_of_the_countdown_drops_the_barter` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::members_tests::a_good_ratio_at_the_end_of_the_countdown_is_announced` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::panel_tests::a_humans_barter_starts_empty_with_the_two_pointing_at_each_other` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::panel_tests::a_computers_barter_is_open_on_the_want_side_with_its_items_picked` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::panel_tests::the_waiting_barter_shows_a_cycling_bar_at_the_bottom_of_the_view` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::panel_tests::the_bar_follows_the_view_offset_when_the_view_is_800_wide` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::panel_tests::states_three_and_four_draw_the_screen_and_the_portrait` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::panel_tests::the_zones_switch_the_panels_and_hide_their_arrows` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::panel_tests::without_the_button_a_zone_does_nothing` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::panel_tests::zone_e_asks_to_leave_the_barter` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::panel_tests::the_enabled_arrows_scroll_the_rows_within_their_items` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::panel_tests::the_open_zone_opens_and_then_agrees_at_a_good_enough_ratio` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::panel_tests::the_pointer_below_the_middle_takes_the_partners_row` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::panel_tests::the_screen_of_the_clan_that_was_asked_is_the_askers` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::panel_tests::a_click_on_the_bar_opens_the_screen_for_both` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::panel_tests::state_three_hands_the_click_to_the_screen_and_others_ignore_it` | UT-13 | Sonnet 5.6 |
 | `rl_game::trade::screen_tests::stock_panels_draw_only_in_state_two_and_mark_the_pick` | P3-031 | Sonnet 5.5 |
 | `rl_game::trade::screen_tests::unit_panels_walk_the_given_types_from_the_first_shown` | P3-031 | Sonnet 5.5 |
 | `rl_game::trade::screen_tests::item_rows_flash_the_pick_and_count_the_record_frames` | P3-031 | Sonnet 5.5 |
 | `rl_game::trade::screen_tests::portrait_flags_zones_and_stock_clicks` | P3-031 | Sonnet 5.5 |
 | `rl_game::trade::screen_tests::the_whole_screen_draws_and_the_partner_stock_is_clickable` | P3-032 | Sonnet 5.5 |
+| `rl_game::trade::swap_tests::a_human_fills_wants_from_its_slot_buildings` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::swap_tests::a_computer_spawns_the_wanted_units_and_full_buildings_get_none` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::swap_tests::nobody_without_a_controller_gets_units` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::swap_tests::wanted_stock_is_paid_by_a_human_and_added_to_the_wanting_clan` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::swap_tests::finishing_needs_the_other_sides_flag_unless_the_first_is_a_computer` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::swap_tests::a_clan_trading_alone_queues_the_offered_unit_it_lacks` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::swap_tests::a_clan_trading_alone_gets_its_wanted_unit_from_its_partner` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::swap_tests::a_barter_of_two_queues_what_the_player_lacks_and_spawns_the_partners_offer` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::swap_tests::an_accepted_barter_swaps_members_moves_attitude_and_resets_both` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::swap_tests::a_barter_that_cannot_be_paid_changes_nothing` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::swap_tests::a_clan_trading_alone_acts_for_itself` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::swap_tests::a_barter_awaiting_the_partner_counts_up_and_reminds_every_eight_periods` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::swap_tests::a_barter_that_runs_out_is_dropped_and_leaves_a_grudge` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::swap_tests::the_asked_clan_steps_its_partners_barter` | UT-13 | Sonnet 5.6 |
+| `rl_game::trade::swap_tests::an_accepted_state_five_completes_at_once` | UT-13 | Sonnet 5.6 |
 | `rl_game::trade::tests::slots_reset_and_partners` | P3-006 | Sonnet 5.5 |
 | `rl_game::trade::tests::can_add_counts_distinct_items_per_side` | P3-006 | Sonnet 5.5 |
 | `rl_game::trade::tests::taking_offered_and_wanted_entries_fills_the_pick_records` | P3-006 | Sonnet 5.5 |
@@ -2343,12 +2440,30 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_hybrid::win32::a_click_on_a_text_screen_lines_up_the_next_scroll` | P5-09 | Sonnet 5.5 |
 | `rl_hybrid::win32::async_key_state_follows_the_held_keys` | P5-09 | Sonnet 5.5 |
 
-### rl_installer (15)
+### rl_installer (62)
 
 | test | batch | model |
 |---|---|---|
 | `rl_installer::download::tells_the_file_from_a_page` | - | Sonnet 5.5 |
 | `rl_installer::download::the_site_hands_out_the_file_and_the_picture` | - | Sonnet 5.5 |
+| `rl_installer::download_tests::a_whole_file_is_written_under_its_name_with_the_total_reported` | UT-20 | Sonnet 5.6 |
+| `rl_installer::download_tests::a_part_file_is_continued_from_its_length` | UT-20 | Sonnet 5.6 |
+| `rl_installer::download_tests::a_server_that_ignores_the_range_starts_the_file_over` | UT-20 | Sonnet 5.6 |
+| `rl_installer::download_tests::a_short_answer_keeps_the_part_for_the_next_run` | UT-20 | Sonnet 5.6 |
+| `rl_installer::download_tests::an_answer_of_unknown_length_is_taken_whole` | UT-20 | Sonnet 5.6 |
+| `rl_installer::download_tests::cancel_stops_before_the_next_block` | UT-20 | Sonnet 5.6 |
+| `rl_installer::download_tests::the_cookie_round_is_asked_again_and_the_cookie_sent_back` | UT-20 | Sonnet 5.6 |
+| `rl_installer::download_tests::three_web_pages_are_an_error` | UT-20 | Sonnet 5.6 |
+| `rl_installer::download_tests::a_status_error_is_a_network_error` | UT-20 | Sonnet 5.6 |
+| `rl_installer::download_tests::the_picture_is_the_body_of_its_url_up_to_8_mb` | UT-20 | Sonnet 5.6 |
+| `rl_installer::gui_tests::the_banner_is_fetched_while_the_window_is_up` | UT-20 | Sonnet 5.6 |
+| `rl_installer::gui_tests::a_new_folder_offers_one_button_which_installs` | UT-20 | Sonnet 5.6 |
+| `rl_installer::gui_tests::an_installed_game_offers_play_which_closes_the_window` | UT-20 | Sonnet 5.6 |
+| `rl_installer::gui_tests::play_after_an_install_also_closes_the_window` | UT-20 | Sonnet 5.6 |
+| `rl_installer::gui_tests::a_failed_install_shows_why_and_can_be_tried_again` | UT-20 | Sonnet 5.6 |
+| `rl_installer::gui_tests::cancel_during_the_download_goes_back_to_the_start` | UT-20 | Sonnet 5.6 |
+| `rl_installer::gui_tests::uninstall_asks_first_and_then_removes` | UT-20 | Sonnet 5.6 |
+| `rl_installer::gui_tests::the_uninstall_option_opens_at_the_question_and_cancel_closes` | UT-20 | Sonnet 5.6 |
 | `rl_installer::icon::crops_to_a_256_square` | - | Sonnet 5.5 |
 | `rl_installer::icon::ico_header_points_at_the_png` | - | Sonnet 5.5 |
 | `rl_installer::icon::garbage_is_an_error` | - | Sonnet 5.5 |
@@ -2358,10 +2473,39 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_installer::install::unzip_stops_when_cancelled` | - | Sonnet 5.5 |
 | `rl_installer::install::a_disc_that_is_not_the_right_release_is_refused` | - | Sonnet 5.5 |
 | `rl_installer::install::uninstall_keeps_saves` | - | Sonnet 5.5 |
+| `rl_installer::install_tests::a_download_installs_the_game_the_icon_and_the_shortcut` | UT-20 | Sonnet 5.6 |
+| `rl_installer::install_tests::a_zip_already_downloaded_is_used_without_the_network_and_then_removed` | UT-20 | Sonnet 5.6 |
+| `rl_installer::install_tests::a_zip_given_by_the_user_is_kept` | UT-20 | Sonnet 5.6 |
+| `rl_installer::install_tests::a_given_zip_that_is_missing_fails_before_anything_is_installed` | UT-20 | Sonnet 5.6 |
+| `rl_installer::install_tests::a_failed_download_is_reported` | UT-20 | Sonnet 5.6 |
+| `rl_installer::install_tests::cancel_between_the_steps_installs_nothing` | UT-20 | Sonnet 5.6 |
+| `rl_installer::install_tests::large_images_report_their_progress_about_every_16_mb` | UT-20 | Sonnet 5.6 |
+| `rl_installer::install_tests::a_zip_with_only_one_of_the_two_files_is_refused` | UT-20 | Sonnet 5.6 |
+| `rl_installer::install_tests::a_wrong_disc_says_why_and_leaves_the_old_one` | UT-20 | Sonnet 5.6 |
+| `rl_installer::install_tests::a_good_disc_without_a_cue_sheet_replaces_what_was_there` | UT-20 | Sonnet 5.6 |
+| `rl_installer::install_tests::without_a_built_in_game_the_one_beside_the_installer_is_copied` | UT-20 | Sonnet 5.6 |
+| `rl_installer::install_tests::an_installer_that_cannot_find_itself_fails` | UT-20 | Sonnet 5.6 |
+| `rl_installer::install_tests::uninstall_also_removes_the_half_done_folders` | UT-20 | Sonnet 5.6 |
+| `rl_installer::main_tests::help_prints_and_does_nothing_else` | UT-20 | Sonnet 5.6 |
+| `rl_installer::main_tests::without_a_home_folder_it_fails_unless_one_is_given` | UT-20 | Sonnet 5.6 |
+| `rl_installer::main_tests::the_window_gets_the_layout_and_the_options` | UT-20 | Sonnet 5.6 |
+| `rl_installer::main_tests::cli_installs_and_uninstalls_without_a_window` | UT-20 | Sonnet 5.6 |
+| `rl_installer::main_tests::cli_reports_a_failed_install` | UT-20 | Sonnet 5.6 |
+| `rl_installer::main_tests::launch_starts_the_game_in_the_base_folder_with_the_two_data_folders` | UT-20 | Sonnet 5.6 |
 | `rl_installer::paths::folders_hang_off_the_base` | - | Sonnet 5.5 |
+| `rl_installer::paths_tests::rl_userdir_wins_and_is_taken_as_it_is` | UT-20 | Sonnet 5.6 |
+| `rl_installer::paths_tests::linux_takes_xdg_data_home_and_else_the_home_folder` | UT-20 | Sonnet 5.6 |
+| `rl_installer::paths_tests::detect_reads_the_process_environment` | UT-20 | Sonnet 5.6 |
+| `rl_installer::paths_tests::menu_folders_come_from_the_environment` | UT-20 | Sonnet 5.6 |
+| `rl_installer::paths_tests::the_files_in_bin_have_their_names` | UT-20 | Sonnet 5.6 |
+| `rl_installer::paths_tests::installed_means_both_the_disc_exe_and_the_game` | UT-20 | Sonnet 5.6 |
 | `rl_installer::shortcuts::quoting_escapes_what_the_spec_reserves` | - | Sonnet 5.5 |
 | `rl_installer::shortcuts::entry_runs_the_game_with_both_folders` | - | Sonnet 5.5 |
 | `rl_installer::shortcuts::linux_entry_is_written_and_removed` | - | Sonnet 5.5 |
+| `rl_installer::shortcuts_tests::create_writes_an_executable_entry_in_the_data_home_and_remove_takes_both_menus_away` | UT-20 | Sonnet 5.6 |
+| `rl_installer::shortcuts_tests::without_menu_folders_nothing_is_written_or_removed` | UT-20 | Sonnet 5.6 |
+| `rl_installer::shortcuts_tests::an_entry_that_cannot_be_written_is_an_error` | UT-20 | Sonnet 5.6 |
+| `rl_installer::shortcuts_tests::windows_arguments_are_quoted` | UT-20 | Sonnet 5.6 |
 
 ### rl_media (9)
 
