@@ -85,6 +85,7 @@ fn the_next_site_without_the_bit_is_found() {
     assert_eq!([0, 1, 2, 5].map(|bit| nearest(c, 0, bit)), [0, 0, 2, 0]);
     assert_eq!([0, 1, 2, 3, 4].map(|start| nearest(c, start, 1)), [0, 3, 3, 3, 0xffff]);
     assert_eq!(nearest(c, 0, 32 + 2), 2, "the bit is taken modulo 32");
+    assert_eq!(nearest(c, 0, 16 + 2), 0, "and not less");
     assert_eq!([0, 2, 3].map(|i| tile(c, i)), [0x1010, 0x1212, 0x1414]);
 }
 
@@ -189,7 +190,7 @@ fn a_footprint_has_to_stay_on_the_map() {
     // The original allows one column and one row too many: here the last column is number 0x100.
     assert_eq!((free(c, 0x10fd), free(c, 0x10fe), free(c, 0x10ff)), (1, 1, 0), "right");
     size(c, HOUSE, 1, 5);
-    assert_eq!((free(c, 0xfd10), free(c, 0xff10)), (1, 0), "bottom");
+    assert_eq!((free(c, 0xfd10), free(c, 0xfe10), free(c, 0xff10)), (1, 1, 0), "bottom");
 }
 
 #[test]

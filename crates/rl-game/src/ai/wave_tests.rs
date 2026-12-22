@@ -141,8 +141,10 @@ fn with_ini(name: &str, ini: &str, check: impl Fn(&mut Ctx)) {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The units per wave as (level, type, how many), and the sizes that are not 0.
-fn waves(ctx: &Ctx) -> (Vec<(u32, u32, u8)>, Vec<(u32, u8)>) {
+/// The units per wave as (level, type, how many), and the sizes that are not 0 by level.
+type Waves = (Vec<(u32, u32, u8)>, Vec<(u32, u8)>);
+
+fn waves(ctx: &Ctx) -> Waves {
     let units = (0..WAVE_UNITS.len).map(|i| (i / 26, i % 26, WAVE_UNITS.get(ctx, i)));
     let sizes = (0..16).map(|i| (i, WAVE_SIZES.get(ctx, i)));
     (units.filter(|u| u.2 != 0).collect(), sizes.filter(|s| s.1 != 0).collect())
@@ -337,6 +339,17 @@ fn a_wave_is_filled_as_often_as_there_are_units() {
 }
 
 #[test]
+fn turtles_are_part_of_a_wave_too() {
+    let mut b = wild_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    roaming(c, &[TURTLE, 0x14, TURTLE]);
+    set_wave(c, 14, &[(0x14, 1), (TURTLE, 1)]);
+    form_squads(c);
+    assert_eq!(squads_of(c, &lost(c)), [vec![3, 2], vec![1]]);
+}
+
+#[test]
 fn a_crowd_of_fifty_stays_together() {
     for (n, squads) in [(49, 16), (50, 1)] {
         let mut b = wild_world();
@@ -431,7 +444,7 @@ fn a_wave_appears_around_its_tile() {
     assert_eq!(effects(c), want);
     for &(slot, _, tile) in &found {
         assert_eq!((occupant(c, tile), unit(c, slot).on_map(c)), (Some(slot as u16), 1));
-        assert_eq!(unit(c, slot).byte_94(c), 1, "the way it faces");
+        assert_eq!((unit(c, slot).facing(c), unit(c, slot).facing_want(c)), (1, 1));
     }
     assert_eq!(lost(c), [50, 1]);
     assert_eq!(members(c, 1), [4, 3, 2, 1]);
@@ -479,8 +492,30 @@ fn a_unit_may_appear_in_the_row_above_the_map() {
     // As in the original: the columns of a ring that reaches over the top start one row too high.
     assert_eq!(open(0xff21, 0x1010), 0xff21);
     assert_eq!(open(0xff20, 0x1010), 0xffff, "but not its row");
+    // The columns count their tiles with the unit's column, which has to stay below the map's height.
+    assert_eq!([open(0x0f3d, 0x103f), open(0x103d, 0x103f)], [0x0f3d, 0xffff]);
+    assert_eq!([open(0x0320, 0x2020), open(0x0220, 0x2020)], [0x0320, 0xffff], "29 rings");
+    assert_eq!([open(0x3f10, 0x3e10), open(0x4010, 0x3f10)], [0x3f10, 0xffff], "the last row");
     // The map has 64 columns; a row takes one more, a column does not.
     assert_eq!([open(0x0f40, 0x103f), open(0x103f, 0x103d), open(0x1040, 0x103e)], [0x0f40, 0x103f, 0xffff]);
+}
+
+#[test]
+fn a_unit_needs_all_the_tiles_it_stands_on() {
+    let mut b = wild_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    // Type 0xb is two by two, with its own tile at the bottom right; the first tile is 0x0f0f.
+    for t in [0x0f0f, 0x0f0e, 0x0e0e, 0x0e0f] {
+        assert_eq!(find_spawn_tile(c, 0x1010, 0xb) & 0xffff, 0x0f0f);
+        block(c, t);
+        assert_ne!(find_spawn_tile(c, 0x1010, 0xb) & 0xffff, 0x0f0f, "{t:#x} is blocked");
+        crate::map::tiles::tile_flags_clear(c, t as u32, 1);
+    }
+    // Types 0x10 and 0x11 are held up by another flag than the rest.
+    crate::map::tiles::tile_flags_set(c, 0x0f0f, 2);
+    let first = [0xf, 0x10, 0x11, 0x12].map(|kind| find_spawn_tile(c, 0x1010, kind) & 0xffff == 0x0f0f);
+    assert_eq!(first, [true, false, false, true]);
 }
 
 #[test]
@@ -823,7 +858,7 @@ fn a_turtle_marches_to_a_mark_whatever_the_roll() {
     let mut ctx = b.ctx();
     let c = &mut ctx;
     let s = seeker(c, TURTLE);
-    next_randoms(c, |r: [u32; 2]| r[1] % 100 == 0);
+    next_randoms(c, |r: [u32; 2]| r[1].is_multiple_of(100));
     tick(c);
     assert_eq!((orders(c), lost(c)), (vec![(MARCH, s, MARK, 1)], vec![]));
     assert_eq!(queued(c, MONSTERS), []);
