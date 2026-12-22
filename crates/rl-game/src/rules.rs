@@ -60,6 +60,9 @@ pub enum Fix {
     C38,
     /// What a dying unit carries finds a place on the whole map ([`crate::units::walk::kill`]).
     C39,
+    /// Only the living monsters count towards the 50 at which no new wave comes
+    /// ([`crate::ai::waves::spawn_wave`]). No other fix depends on it.
+    C40,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -115,7 +118,8 @@ impl Rules {
             | Fix::C36
             | Fix::C37
             | Fix::C38
-            | Fix::C39 => self.profile == Profile::Fixed,
+            | Fix::C39
+            | Fix::C40 => self.profile == Profile::Fixed,
         }
     }
 }
@@ -139,7 +143,8 @@ mod tests {
     fn the_fixes_are_on_in_the_fixed_profile_only() {
         let from_c26 = [Fix::C26, Fix::C27, Fix::C28, Fix::C29, Fix::C30, Fix::C31];
         let from_c32 = [Fix::C32, Fix::C33, Fix::C34, Fix::C35, Fix::C36, Fix::C37, Fix::C38, Fix::C39];
-        for fix in [Fix::C22, Fix::C23, Fix::C24, Fix::C25].into_iter().chain(from_c26).chain(from_c32) {
+        let first = [Fix::C22, Fix::C23, Fix::C24, Fix::C25, Fix::C40];
+        for fix in first.into_iter().chain(from_c26).chain(from_c32) {
             assert!(!Rules::default().has(fix), "{fix:?}");
             assert!(Rules { profile: Profile::Fixed }.has(fix), "{fix:?}");
         }

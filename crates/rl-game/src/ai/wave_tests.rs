@@ -1,7 +1,8 @@
 //! Tests of [`super::waves`]: the monsters of the map gathered in squads, the waves that appear, the
 //! queue of their orders, and the targets the squads get. The two fixes here, F04 (the queue holds 16)
 //! and F05 (the wave table is made again after a load), are no switches: every rules profile has them.
-//! C31 (units appear on the map) and C36 (the orders after a load) are on in the fixed profile only.
+//! C31 (units appear on the map), C36 (the orders after a load) and C40 (only the living hold the waves
+//! back) are on in the fixed profile only.
 
 use super::saveload_tests::{play, record};
 use super::squads;
@@ -869,6 +870,49 @@ fn a_squad_that_dies_without_an_order_stays_in_the_order_total() {
     set_wave(c, 0, &[(0, 3)]);
     spawn_wave(c, 0x1010, 0);
     assert_eq!(monsters(c), [], "no wave comes any more");
+}
+
+/// Fix C40: the limit of 50 is for the living of clan 4 without the vehicles, whatever the total says.
+#[test]
+fn c40_only_the_living_hold_the_waves_back() {
+    type Change = fn(&mut Ctx);
+    // What happens to one of 50 living monsters, and whether a wave comes then.
+    let cases: [(&str, Change, bool); 10] = [
+        ("nothing", |_| (), false),
+        ("gone", |c| unit(c, 7).set_state(c, 0), true),
+        ("dying", |c| unit(c, 7).set_state(c, 4), true),
+        ("of another clan", |c| unit(c, 7).set_owner(c, 1), true),
+        ("of nobody", |c| unit(c, 7).set_owner(c, 0xc8), true),
+        ("inside something", |c| unit(c, 7).set_on_map(c, 0), false),
+        ("a soldier", |c| unit(c, 7).set_kind(c, 0), false),
+        ("a thief", |c| unit(c, 7).set_kind(c, 8), false),
+        ("the first vehicle", |c| unit(c, 7).set_kind(c, 0xb), true),
+        ("the last vehicle", |c| unit(c, 7).set_kind(c, 0x11), true),
+    ];
+    for (is_fixed, total) in [(true, 0), (true, 0x32), (true, 500), (false, 0x31), (false, 0x32)] {
+        for (what, change, comes) in cases {
+            let b = wild_world();
+            let mut b = if is_fixed { fixed(b) } else { b };
+            let mut ctx = b.ctx();
+            let c = &mut ctx;
+            for slot in 1..=50 {
+                put(c, slot, 4, 0x14, 0x2000 + slot);
+            }
+            // The last slot of the table is looked at too.
+            unit(c, 50).set_state(c, 0);
+            put(c, 0x31f, 4, 0x18, 0x3030);
+            change(c);
+            MONSTER_ORDER_TOTAL.set(c, total);
+            set_wave(c, 0, &[(0x15, 3)]);
+            let before = monsters(c).len();
+            spawn_wave(c, 0x1010, 0);
+            let new = monsters(c).len() - before;
+            let want = if is_fixed { comes } else { total < 0x32 };
+            assert_eq!(new, if want { 3 } else { 0 }, "fixed {is_fixed}, total {total}, {what}");
+            // The total goes on as the original keeps it, for a save that `original` loads.
+            assert_eq!(MONSTER_ORDER_TOTAL.get(c), total + new as u32);
+        }
+    }
 }
 
 #[test]
