@@ -95,6 +95,13 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-13 | Digest per subsystem (done) | P6-10 | opus |
 | P6-14 | Replays under `fixed`; the missions no scenario plays (done) | P6-10 | sonnet |
 | P6-18 | Which scenarios reach which function | P6-10 | sonnet |
+| P6-15 | The bridge, proven on the random seed | P6-13 | opus |
+| P6-40 | Options rows for the new features, the rules profile and C40 | P6-05, P6-06 | sonnet |
+| P6-42 | Control groups: double press centres the view | P6-40 | sonnet |
+| P6-43 | Research progress shown during a mission | P6-40 | sonnet |
+| P6-44 | Autosave in single player | P6-40 | opus |
+| P6-45 | Mod folder: loose files | P6-14 | opus |
+| P6-47 | Skirmish trial | P6-14 | opus |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |
 | UT-03 | Units: unit step and work step (the giants) | UT-01 | opus |

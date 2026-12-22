@@ -97,7 +97,7 @@ stock alone), on with `RL_RULES=fixed` only. Confirmed, not fixed, for the owner
 the waves of a long game (mission 22 after about 24 minutes, mission 24 after about 42; a fix makes late missions harder);
 `feed_group_units` skips one unit for one turn (2.5 s) when another leaves healed.
 
-**P6's plan is `docs/P6_PLAN.md`: waves 1 and 2 (P6-10 to P6-14, P6-18) are approved (owner, 2026-12-22), batch files written; the rest waits.**
+**P6's plan is `docs/P6_PLAN.md`: waves 1 to 3 (P6-10 to P6-15, P6-18, P6-40, 42 to 45, 47) are approved (owner, 2026-12-22), batch files written; the rest waits.**
 P6-10 is done: tag `p6-base`, frozen binaries in `local/oracle-archive/p6-base/`, `scenarios/BASELINES` and its guard `tools/baselines.py` (`docs/ORACLE.md`).
 P6-11 is done: `replay`, `validate` and the queue also compare the sound with `scenarios/*.audio` (48 of 57 from the original's code); `rl-tool record` writes all a new scenario needs.
 P6-12 is done: `.pixels` (the picture without addresses) and `.saves` (written save files) are compared as well; saves of the original format hold no heap addresses (`docs/ORACLE.md`).
