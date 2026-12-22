@@ -909,3 +909,12 @@ pub fn find_kind_owner(ctx: &mut Ctx, kind: u8, owner: u8) -> u32 {
     }
     0xffff
 }
+
+#[cfg(test)]
+pub(crate) mod test_world;
+#[cfg(test)]
+mod lifecycle_tests;
+#[cfg(test)]
+mod threats_tests;
+#[cfg(test)]
+mod construction_tests;
