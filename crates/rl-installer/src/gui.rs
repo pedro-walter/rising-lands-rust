@@ -1,6 +1,6 @@
 //! The installer window: the game's picture on top, one big button, a progress bar.
 
-use crate::{download, install, paths::Layout};
+use crate::{download, install, paths::Layout, system::System};
 use eframe::egui::{self, Color32, RichText, vec2};
 use std::{
     path::PathBuf,
@@ -28,6 +28,7 @@ enum Screen {
 
 pub struct App {
     layout: Layout,
+    sys: Arc<System>,
     zip: Option<PathBuf>,
     screen: Screen,
     rx: Option<Receiver<Msg>>,
@@ -37,13 +38,21 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, layout: Layout, zip: Option<PathBuf>, uninstall: bool) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        layout: Layout,
+        zip: Option<PathBuf>,
+        uninstall: bool,
+        sys: System,
+    ) -> Self {
+        let sys = Arc::new(sys);
+        let url = sys.image_url.clone();
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
         // The picture comes from the web while the window is already up.
         let (tx, banner_rx) = mpsc::channel();
         let ctx = cc.egui_ctx.clone();
         thread::spawn(move || {
-            let img = download::fetch_image().ok().and_then(|b| image::load_from_memory(&b).ok()).map(|i| {
+            let img = download::fetch_image(&url).ok().and_then(|b| image::load_from_memory(&b).ok()).map(|i| {
                 let i = i.to_rgba8();
                 egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], i.as_raw())
             });
@@ -51,7 +60,7 @@ impl App {
             ctx.request_repaint();
         });
         let screen = if uninstall { Screen::ConfirmUninstall } else { Screen::Ready };
-        App { layout, zip, screen, rx: None, cancel: Arc::new(AtomicBool::new(false)), banner: None, banner_rx }
+        App { layout, sys, zip, screen, rx: None, cancel: Arc::new(AtomicBool::new(false)), banner: None, banner_rx }
     }
 
     fn start(&mut self, ctx: &egui::Context) {
@@ -60,12 +69,13 @@ impl App {
         self.cancel = Arc::new(AtomicBool::new(false));
         self.screen = Screen::Working { stage: "Starting...".into(), frac: 0.0 };
         let (layout, zip, cancel, ctx) = (self.layout.clone(), self.zip.clone(), self.cancel.clone(), ctx.clone());
+        let sys = self.sys.clone();
         thread::spawn(move || {
             let report = |stage: &str, frac: f32| {
                 let _ = tx.send(Msg::Progress(stage.to_string(), frac));
                 ctx.request_repaint();
             };
-            let job = install::Job { layout: &layout, cancel: &cancel, report: &report, zip };
+            let job = install::Job { layout: &layout, sys: &sys, cancel: &cancel, report: &report, zip };
             let r = install::install(&job).map_err(|e| e.to_string());
             let _ = tx.send(Msg::Finished(r));
             ctx.request_repaint();
@@ -187,7 +197,7 @@ impl eframe::App for App {
                     }
                     Some(Action::AskUninstall) => self.screen = Screen::ConfirmUninstall,
                     Some(Action::Uninstall) => {
-                        crate::shortcuts::remove();
+                        crate::shortcuts::remove(&self.sys);
                         install::uninstall(&self.layout);
                         self.screen = Screen::Uninstalled;
                     }
@@ -215,7 +225,7 @@ fn big(ui: &mut egui::Ui, text: &str) -> bool {
     .clicked()
 }
 
-pub fn run(layout: Layout, zip: Option<PathBuf>, uninstall: bool) -> Result<(), String> {
+pub fn run(layout: Layout, zip: Option<PathBuf>, uninstall: bool, sys: System) -> Result<(), String> {
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Rising Lands")
@@ -223,6 +233,14 @@ pub fn run(layout: Layout, zip: Option<PathBuf>, uninstall: bool) -> Result<(), 
             .with_resizable(false),
         ..Default::default()
     };
-    eframe::run_native("Rising Lands", opts, Box::new(move |cc| Ok(Box::new(App::new(cc, layout, zip, uninstall)))))
-        .map_err(|e| e.to_string())
+    eframe::run_native(
+        "Rising Lands",
+        opts,
+        Box::new(move |cc| Ok(Box::new(App::new(cc, layout, zip, uninstall, sys)))),
+    )
+    .map_err(|e| e.to_string())
 }
+
+#[cfg(test)]
+#[path = "gui_tests.rs"]
+mod tests;

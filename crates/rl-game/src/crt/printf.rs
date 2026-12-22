@@ -641,3 +641,7 @@ pub fn itoa2(ctx: &mut Ctx, v: u32, buf: u32, radix: u32) -> u32 {
     utoa2(ctx, v, p, radix);
     buf
 }
+
+#[cfg(test)]
+#[path = "printf_tests.rs"]
+mod tests;

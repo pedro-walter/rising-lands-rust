@@ -3,7 +3,7 @@
 //! Start-menu shortcuts: a `.desktop` file on Linux, `.lnk` files in the Start Menu on Windows. Both start the
 //! game with its two data folders as arguments, and offer an uninstall entry.
 
-use crate::{error::Res, paths::Layout};
+use crate::{error::Res, paths::Layout, system::System};
 use std::{fs, path::Path};
 
 pub const NAME: &str = "Rising Lands";
@@ -100,32 +100,36 @@ pub fn remove_windows(programs: &Path) {
     let _ = fs::remove_dir_all(programs.join(NAME));
 }
 
-/// Shortcuts and icon for the current platform.
-pub fn create(l: &Layout) -> Res<()> {
+/// Shortcuts and icon for the current platform, under the menu folders of `sys`.
+pub fn create(l: &Layout, sys: &System) -> Res<()> {
     #[cfg(windows)]
     {
-        if let Some(p) = crate::paths::start_menu_programs() {
-            return create_windows(l, &p);
+        if let Some(p) = &sys.start_menu {
+            return create_windows(l, p);
         }
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        if let Some(d) = crate::paths::xdg_data_home() {
-            return create_linux(l, &d);
+        if let Some(d) = &sys.data_home {
+            return create_linux(l, d);
         }
     }
-    let _ = (l, windows_quote);
+    let _ = (l, sys, windows_quote);
     Ok(())
 }
 
-pub fn remove() {
-    if let Some(p) = crate::paths::start_menu_programs() {
-        remove_windows(&p);
+pub fn remove(sys: &System) {
+    if let Some(p) = &sys.start_menu {
+        remove_windows(p);
     }
-    if let Some(d) = crate::paths::xdg_data_home() {
-        remove_linux(&d);
+    if let Some(d) = &sys.data_home {
+        remove_linux(d);
     }
 }
+
+#[cfg(test)]
+#[path = "shortcuts_tests.rs"]
+mod more_tests;
 
 #[cfg(test)]
 mod tests {

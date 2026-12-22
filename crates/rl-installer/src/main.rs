@@ -9,6 +9,11 @@ mod icon;
 mod install;
 mod paths;
 mod shortcuts;
+mod system;
+
+#[cfg(test)]
+#[path = "kit_tests.rs"]
+mod kit;
 
 use paths::Layout;
 use std::{path::PathBuf, process::ExitCode, sync::atomic::AtomicBool};
@@ -27,19 +32,31 @@ pub fn launch(l: &Layout) {
     let _ = std::process::Command::new(l.game_exe()).args(l.game_args()).current_dir(&l.base).spawn();
 }
 
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+/// Where the command line's lines go; `println!`/`eprintln!` outside the tests.
+struct Console<'a> {
+    out: &'a (dyn Fn(&str) + Sync),
+    err: &'a (dyn Fn(&str) + Sync),
+}
+
+/// The whole program over its arguments; `window` opens the installer window. False is a failure exit.
+fn run(
+    args: &[String],
+    sys: system::System,
+    detect: impl FnOnce() -> Option<Layout>,
+    window: impl FnOnce(Layout, Option<PathBuf>, bool, system::System) -> Result<(), String>,
+    console: &Console<'_>,
+) -> bool {
     let flag = |f: &str| args.iter().any(|a| a == f);
     let value = |f: &str| args.iter().position(|a| a == f).and_then(|i| args.get(i + 1)).cloned();
     if flag("--help") || flag("-h") {
-        print!("{HELP}");
-        return ExitCode::SUCCESS;
+        (console.out)(HELP.trim_end());
+        return true;
     }
-    let layout = match value("--dir").map(|d| Layout::new(d.into())).or_else(Layout::detect) {
+    let layout = match value("--dir").map(|d| Layout::new(d.into())).or_else(detect) {
         Some(l) => l,
         None => {
-            eprintln!("cannot tell where to install: no home folder");
-            return ExitCode::FAILURE;
+            (console.err)("cannot tell where to install: no home folder");
+            return false;
         }
     };
     let zip: Option<PathBuf> = value("--zip").map(PathBuf::from);
@@ -47,30 +64,41 @@ fn main() -> ExitCode {
 
     if flag("--cli") {
         if uninstall {
-            shortcuts::remove();
+            shortcuts::remove(&sys);
             install::uninstall(&layout);
-            println!("removed {}", layout.disc().display());
-            return ExitCode::SUCCESS;
+            (console.out)(&format!("removed {}", layout.disc().display()));
+            return true;
         }
         let cancel = AtomicBool::new(false);
-        let report = |what: &str, frac: f32| println!("[{:3.0}%] {what}", frac * 100.0);
-        let job = install::Job { layout: &layout, cancel: &cancel, report: &report, zip };
+        let report = |what: &str, frac: f32| (console.out)(&format!("[{:3.0}%] {what}", frac * 100.0));
+        let job = install::Job { layout: &layout, sys: &sys, cancel: &cancel, report: &report, zip };
         return match install::install(&job) {
             Ok(()) => {
-                println!("installed in {}", layout.base.display());
-                ExitCode::SUCCESS
+                (console.out)(&format!("installed in {}", layout.base.display()));
+                true
             }
             Err(e) => {
-                eprintln!("error: {e}");
-                ExitCode::FAILURE
+                (console.err)(&format!("error: {e}"));
+                false
             }
         };
     }
-    match gui::run(layout, zip, uninstall) {
-        Ok(()) => ExitCode::SUCCESS,
+    match window(layout, zip, uninstall, sys) {
+        Ok(()) => true,
         Err(e) => {
-            eprintln!("cannot open the window ({e}); try --cli");
-            ExitCode::FAILURE
+            (console.err)(&format!("cannot open the window ({e}); try --cli"));
+            false
         }
     }
 }
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let console = Console { out: &|s| println!("{s}"), err: &|s| eprintln!("{s}") };
+    let ok = run(&args, system::System::real(), Layout::detect, gui::run, &console);
+    if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+#[path = "main_tests.rs"]
+mod tests;

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the checks of .github/workflows/ci.yml on this machine, with the time each one took.
 # Covers the Linux x86_64 jobs only: Windows, macOS and Linux ARM still need GitHub Actions.
-# Coverage is report-only in CI as well, so it runs only with --coverage.
+# Coverage runs only with --coverage, which fails under 90% workspace line coverage (docs/UNIT_TESTS.md);
+# in CI it is report-only.
 #
 #   tools/ci-local.sh [--coverage]
 set -euo pipefail
@@ -33,7 +34,7 @@ step "queue tests" python3 -I tools/rlq/test_rlq.py
 step "clippy" cargo clippy --locked --workspace --all-targets -- -D warnings
 step "test" cargo test --locked --workspace
 if [ "$coverage" = 1 ]; then
-  step "coverage" bash -c 'cargo llvm-cov --locked --workspace --lcov --output-path target/lcov.info && cargo llvm-cov report --summary-only'
+  step "coverage" bash -c 'cargo llvm-cov --locked --workspace --lcov --output-path target/lcov.info && cargo llvm-cov report --summary-only --fail-under-lines 90'
 fi
 
 echo "== all passed"

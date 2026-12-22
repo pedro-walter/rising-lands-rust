@@ -53,6 +53,9 @@ Linux needs, at run time, a desktop session (X11 or Wayland, OpenGL) and ALSA fo
 
 ## Status
 
-Unit-tested: paths, zip handling, disc refusal, shortcut text, icon, uninstall. Checked by hand on Linux: the
+Unit-tested: paths, the download (against a server on the loopback: cookie round, resume, short answer, cancel),
+zip handling, disc refusal, a whole install from a small stand-in disc, shortcut text, icon, uninstall, the command
+line, and the window driven without a display. `system.rs` holds what the tests replace (addresses, game binary,
+installer file, menu folders), so they write only into temporary folders and use no outside network. Checked by hand on Linux: the
 window opens, the site hands out the file with a range request. **Not yet checked:** a full install end to end,
 the Windows `.lnk` shortcuts and the Windows build running (the Windows target compiles and passes clippy).
