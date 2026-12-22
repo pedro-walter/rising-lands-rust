@@ -12,6 +12,7 @@ use rl_platform::{App, AudioSource, Frame, Input, MouseButton, RgbFrame, ScriptA
 use std::{
     collections::VecDeque,
     env,
+    ffi::OsString,
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -169,6 +170,8 @@ struct HybridApp {
     /// The answer of `script_hold` for a tick (`tick_count`): asked again after each custom
     /// command of the tick, it must not move a step clock on.
     hold_of_tick: Option<(u64, bool)>,
+    /// [`userdir`], where `lasthost.txt` is written.
+    userdir: PathBuf,
 }
 
 impl HybridApp {
@@ -190,6 +193,7 @@ impl HybridApp {
             deadline: None,
             wait: None,
             hold_of_tick: None,
+            userdir: userdir(),
         }
     }
 
@@ -291,8 +295,8 @@ impl App for HybridApp {
         }
         video_tick(self.m.core_mut());
         if let Some(h) = self.m.core_mut().ui.submitted_host.take() {
-            let _ = std::fs::create_dir_all(userdir());
-            let _ = std::fs::write(userdir().join("lasthost.txt"), &h);
+            let _ = std::fs::create_dir_all(&self.userdir);
+            let _ = std::fs::write(self.userdir.join("lasthost.txt"), &h);
             self.m.core_mut().com.dplay.net.add_host(&h);
         }
 
@@ -406,16 +410,21 @@ impl HybridApp {
 const WINDOW_FILE: &str = "window.txt";
 
 fn userdir() -> PathBuf {
-    if let Some(d) = env::var_os("RL_USERDIR") {
+    userdir_from(&|k| env::var_os(k))
+}
+
+/// [`userdir`] in the environment `env`.
+fn userdir_from(env: Env) -> PathBuf {
+    if let Some(d) = env("RL_USERDIR") {
         return PathBuf::from(d);
     }
-    let home = |rel: &str| env::var_os("HOME").map(|h| PathBuf::from(h).join(rel));
+    let home = |rel: &str| env("HOME").map(|h| PathBuf::from(h).join(rel));
     let base = if cfg!(windows) {
-        env::var_os("APPDATA").map(PathBuf::from)
+        env("APPDATA").map(PathBuf::from)
     } else if cfg!(target_os = "macos") {
         home("Library/Application Support")
     } else {
-        env::var_os("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home(".local/share"))
+        env("XDG_DATA_HOME").map(PathBuf::from).or_else(|| home(".local/share"))
     };
     base.unwrap_or_else(|| PathBuf::from(".")).join("rising-lands")
 }
@@ -460,8 +469,25 @@ fn new_game_script(mission: Option<u32>, fps: f64) -> VecDeque<ScriptStep> {
     rl_platform::parse_script(&script, fps).into()
 }
 
-fn main() -> ExitCode {
-    let mut args: Vec<String> = env::args().skip(1).collect();
+/// An environment variable's value ([`env::var_os`]; the tests give their own).
+type Env<'a> = &'a dyn Fn(&str) -> Option<OsString>;
+
+/// [`Env`] for a value that must be UTF-8 ([`env::var`]).
+fn utf8(env: Env, key: &str) -> Option<String> {
+    env(key).and_then(|v| v.into_string().ok())
+}
+
+/// The command line, without what [`parse_args`] made sense of.
+#[derive(Debug, PartialEq)]
+struct Launch {
+    skip_intro: bool,
+    mission: Option<u32>,
+    new_game: bool,
+    /// What is left: the folders, or `--avi` and its arguments.
+    args: Vec<String>,
+}
+
+fn parse_args(mut args: Vec<String>) -> Launch {
     // Prototyping flags: `--skip-intro` drops the movies, `--new-game` clicks through the menus into mission 1.
     let skip_intro = args.iter().any(|a| a == "--skip-intro" || a == "--new-game");
     // `--mission N` / `--map WORLD/MONDE05.ETA`: like `--new-game`, then jump to mission N.
@@ -483,18 +509,39 @@ fn main() -> ExitCode {
         args.drain(i..(i + 2).min(args.len()));
     }
     args.retain(|a| !a.starts_with("--") || a == "--avi");
-    if args.first().map(String::as_str) == Some("--avi") && args.len() >= 5 {
-        return dump_avi(&args);
-    }
+    Launch { skip_intro, mission, new_game, args }
+}
+
+/// The install and disc folders: from the command line, else the environment.
+fn folders(args: &[String], env: Env) -> (PathBuf, PathBuf) {
     // Default layout: the folder the disc was extracted to (see `rl-tool disc`).
     let disc =
-        PathBuf::from(args.get(1).cloned().or_else(|| env::var("RL_DISC").ok()).unwrap_or_else(|| "original".into()));
+        PathBuf::from(args.get(1).cloned().or_else(|| utf8(env, "RL_DISC")).unwrap_or_else(|| "original".into()));
     let install = PathBuf::from(
         args.first()
             .cloned()
-            .or_else(|| env::var("RL_INSTALL").or_else(|_| env::var("RL_GAME")).ok())
+            .or_else(|| utf8(env, "RL_INSTALL").or_else(|| utf8(env, "RL_GAME")))
             .unwrap_or_else(|| disc.join("INSTALHD").to_string_lossy().into_owned()),
     );
+    (install, disc)
+}
+
+fn main() -> ExitCode {
+    start(
+        env::args().skip(1).collect(),
+        &|k| env::var_os(k),
+        rl_platform::RunConfig::from_env(),
+        |app, cfg, fps, audio| rl_platform::run_windowed(app, cfg, fps, None, audio),
+    )
+}
+
+/// Loads the game the command line names and runs it. `windowed` is [`rl_platform::run_windowed`].
+fn start(args: Vec<String>, env: Env, run_cfg: rl_platform::RunConfig, windowed: impl Windowed) -> ExitCode {
+    let launch = parse_args(args);
+    if launch.args.first().map(String::as_str) == Some("--avi") && launch.args.len() >= 5 {
+        return dump_avi(&launch.args);
+    }
+    let (install, disc) = folders(&launch.args, env);
     if !install.join("RISING.EXE").exists() {
         eprintln!(
             "usage: rising-lands [<INSTALHD dir> [<disc root dir>]]\n\nCannot find RISING.EXE in {}.\nExtract your disc first: rl-tool disc <image.bin> original",
@@ -503,25 +550,59 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let exe = install.join("RISING.EXE");
-    let mut m: Box<dyn Driver> = match FlatMachine::new(&exe, &install, &disc, &userdir()) {
+    let userdir = userdir_from(env);
+    let m: Box<dyn Driver> = match FlatMachine::new(&exe, &install, &disc, &userdir) {
         Ok(m) => Box::new(m),
         Err(e) => {
             eprintln!("error: {e}");
             return ExitCode::FAILURE;
         }
     };
-    if let Ok(h) = std::fs::read_to_string(userdir().join("lasthost.txt")) {
+    run(m, &launch, env, run_cfg, userdir, windowed)
+}
+
+/// What opens the window and runs the app in it until it is closed.
+trait Windowed:
+    FnOnce(
+    &mut HybridApp,
+    rl_platform::WindowConfig,
+    f64,
+    Option<Box<dyn AudioSource>>,
+) -> Result<rl_platform::HeadlessResult, String>
+{
+}
+
+impl<F> Windowed for F where
+    F: FnOnce(
+        &mut HybridApp,
+        rl_platform::WindowConfig,
+        f64,
+        Option<Box<dyn AudioSource>>,
+    ) -> Result<rl_platform::HeadlessResult, String>
+{
+}
+
+/// Sets the loaded game up from the user directory and runs it, headless or in a window.
+fn run(
+    mut m: Box<dyn Driver>,
+    launch: &Launch,
+    env: Env,
+    run_cfg: rl_platform::RunConfig,
+    userdir: PathBuf,
+    windowed: impl Windowed,
+) -> ExitCode {
+    let &Launch { skip_intro, mission, new_game, .. } = launch;
+    if let Ok(h) = std::fs::read_to_string(userdir.join("lasthost.txt")) {
         m.core_mut().ui.last_host = h.trim().to_string();
     }
-    if let Ok(t) = std::fs::read_to_string(userdir().join(options::FILE)) {
+    if let Ok(t) = std::fs::read_to_string(userdir.join(options::FILE)) {
         m.core().mixer.lock().unwrap().volumes = audio::Volumes::parse(&t);
     }
     // A replay runs with the recording's `--skip-intro` setting.
     let replay_skip = m.core().lockstep.as_ref().and_then(|l| l.replay_skip_movies);
     m.core_mut().objects.movies.skip = replay_skip.unwrap_or(skip_intro);
 
-    let run_cfg = rl_platform::RunConfig::from_env();
-    if run_cfg.headless || env::var_os("RL_TICKS").is_some() {
+    if run_cfg.headless || env("RL_TICKS").is_some() {
         // Headless runs use rl-platform's fixed-tick loop rather than win32::pace_frame sleeps.
         m.core_mut().frame_interval = std::time::Duration::ZERO;
         let auto = if new_game { new_game_script(mission, run_cfg.headless_config.fps) } else { VecDeque::new() };
@@ -534,6 +615,7 @@ fn main() -> ExitCode {
             }
         };
         let mut app = HybridApp::new(m, auto);
+        app.userdir = userdir;
         let audio = MixerAudio { mixer, hash };
         let _res = rl_platform::run_headless(&mut app, run_cfg.headless_config, Some(Box::new(audio)));
         lockstep::finish(app.m.core_mut());
@@ -546,25 +628,24 @@ fn main() -> ExitCode {
     let fps = run_cfg.headless_config.fps;
     let auto = if new_game { new_game_script(mission, fps) } else { VecDeque::new() };
     let prefs =
-        std::fs::read_to_string(userdir().join(options::FILE)).map(|t| options::Prefs::parse(&t)).unwrap_or_default();
+        std::fs::read_to_string(userdir.join(options::FILE)).map(|t| options::Prefs::parse(&t)).unwrap_or_default();
     let mixer = m.core().mixer.clone();
     let mut app = HybridApp::new(m, auto);
+    app.userdir = userdir.clone();
     app.fe = Some(frontend::Frontend::new(mixer.clone(), prefs));
     // `RL_SECS` on its own ends a windowed run after that many wall-clock seconds.
-    app.deadline = env::var("RL_SECS")
-        .ok()
+    app.deadline = utf8(env, "RL_SECS")
         .and_then(|v| v.parse::<f64>().ok())
         .filter(|s| s.is_finite() && *s >= 0.0)
         .map(|s| std::time::Instant::now() + std::time::Duration::from_secs_f64(s));
     // The window comes back where it was (size, position, maximized) unless `RL_USERDIR` has none.
-    let geometry_file = userdir().join(WINDOW_FILE);
+    let geometry_file = userdir.join(WINDOW_FILE);
     let mut window_cfg = run_cfg.window;
     window_cfg.geometry = std::fs::read_to_string(&geometry_file).ok().map(|t| rl_platform::WindowGeometry::parse(&t));
-    let res =
-        rl_platform::run_windowed(&mut app, window_cfg, fps, None, Some(Box::new(MixerAudio { mixer, hash: None })));
+    let res = windowed(&mut app, window_cfg, fps, Some(Box::new(MixerAudio { mixer, hash: None })));
     lockstep::finish(app.m.core_mut());
     if let Some(g) = res.as_ref().ok().and_then(|r| r.geometry) {
-        let _ = std::fs::create_dir_all(userdir());
+        let _ = std::fs::create_dir_all(&userdir);
         let _ = std::fs::write(&geometry_file, g.to_text());
     }
     if let Err(e) = res {
@@ -606,6 +687,10 @@ fn video_tick(c: &mut Core) {
     let Some(v) = c.objects.movies.playing.as_mut() else { return };
     v.tick();
 }
+
+#[cfg(test)]
+#[path = "main_tests.rs"]
+mod launch_tests;
 
 #[cfg(test)]
 mod tests {
@@ -726,17 +811,6 @@ mod tests {
         app.feed_input(&Input { text: "a\u{141}\u{2019}\u{4e2d}".into(), ..Default::default() });
         let msgs: Vec<_> = app.m.core().msgs.iter().map(|x| (x.message, x.wparam)).collect();
         assert_eq!(msgs, [(0x102, 0x61), (0x102, 0x92)]);
-    }
-
-    #[test]
-    fn user_directory_prefers_the_override() {
-        // SAFETY: the tests here run on several threads, but none of them reads `RL_USERDIR`, and
-        // environment writes are serialised by std.
-        unsafe { std::env::set_var("RL_USERDIR", "/tmp/rl-custom-userdir") };
-        assert_eq!(userdir(), PathBuf::from("/tmp/rl-custom-userdir"));
-        // SAFETY: as above.
-        unsafe { std::env::remove_var("RL_USERDIR") };
-        assert!(userdir().ends_with("rising-lands"));
     }
 
     #[test]
