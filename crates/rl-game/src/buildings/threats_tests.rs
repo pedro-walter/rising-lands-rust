@@ -215,3 +215,18 @@ fn a_building_target_is_near_within_ten_tiles_while_it_stands() {
     h.set_tag(&mut ctx, 2);
     assert_eq!(near(&mut ctx), 0, "no such tag");
 }
+
+#[test]
+fn a_target_is_near_within_the_range_of_the_building_type() {
+    for (kind, range) in [(0, 0x14), (2, 10), (4, 5), (0xa, 7), (0x11, 4), (0x13, 4), (0x15, 4), (1, 8), (0x14, 8)] {
+        let mut b = town();
+        let mut ctx = b.ctx();
+        let h = house(&mut ctx, 1, HUMAN, kind, AT);
+        h.set_target(&mut ctx, 3);
+        h.set_tag(&mut ctx, 1);
+        put(&mut ctx, 3, OTHER, 0, AT + range);
+        assert_eq!(target_near(&mut ctx, 1, 0) & 0xff, 1, "kind {kind:#x}");
+        put(&mut ctx, 3, OTHER, 0, AT + range + 1);
+        assert_eq!(target_near(&mut ctx, 1, 0) & 0xff, 0, "kind {kind:#x}");
+    }
+}

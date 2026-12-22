@@ -674,7 +674,7 @@ fn a_target_that_is_gone_is_dropped() {
         let mut b = town();
         let mut ctx = b.ctx();
         let h = loaded(&mut ctx, kind);
-        // Still near, but its state is 4: no longer active. `target_near` drops it first.
+        // Still near, but its state is 4: no longer active.
         unit(&ctx, 3).set_state(&mut ctx, 4);
         h.set_level(&mut ctx, 2);
         run(&mut ctx);

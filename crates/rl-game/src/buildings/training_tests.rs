@@ -40,6 +40,20 @@ fn a_building_sends_out_its_first_unit_to_the_tile_it_picked() {
 }
 
 #[test]
+fn an_entry_without_a_unit_is_taken_off_and_the_one_after_it_skipped() {
+    let mut b = town();
+    let mut ctx = b.ctx();
+    let h = house(&mut ctx, 1, HUMAN, 1, AT);
+    crate::groups::add(&mut ctx, list(h), 2, NONE);
+    member(&mut ctx, h, 4, 0, AT);
+    let u = member(&mut ctx, h, 5, 0, AT);
+    // The index goes on although the entries moved down.
+    assert_eq!(send_group_unit(&mut ctx, 1, 0), 5);
+    assert_eq!(u.state(&ctx), 2);
+    assert_eq!(entries(&mut ctx, list(h)), [(1, 4)]);
+}
+
+#[test]
 fn an_empty_building_sends_nobody() {
     let mut b = town();
     let mut ctx = b.ctx();

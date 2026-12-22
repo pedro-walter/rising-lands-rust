@@ -328,3 +328,33 @@ fn step_0x82_ends_the_task_once_the_charge_is_gone() {
     task_step(&mut ctx, 1);
     assert_eq!((h.tag(&ctx), h.target2(&ctx), h.field_7e(&ctx), h.state(&ctx)), (0xff, NONE, 0, 5));
 }
+
+#[test]
+fn a_building_left_after_training_drops_the_watchers_of_its_type() {
+    for (kind, radius) in [(0, 0x14), (2, 10), (4, 5), (0xa, 7), (0xb, 7), (0x11, 4), (0x13, 4), (0x15, 4), (1, 8), (0xf, 8)] {
+        let mut b = town();
+        let mut ctx = b.ctx();
+        let h = trained(&mut ctx, kind);
+        // In place of the radius watched by the helper.
+        crate::map::scan::unwatch_disc(&mut ctx, 0x2020, 8, HUMAN);
+        watch_disc(&mut ctx, 0x2020, radius, HUMAN);
+        member(&mut ctx, h, 1, 9, 0x2020);
+        remove_from_map(&mut ctx, 1);
+        finish_training(&mut ctx, 1, 4);
+        remove_from_map(&mut ctx, 1);
+        assert_eq!(h.owner(&ctx), NOBODY, "kind {kind:#x}");
+        let watched = (0..0x40u16).flat_map(|y| (0..0x40).map(move |x| y << 8 | x));
+        assert_eq!(watched.filter(|&t| watchers(&ctx, HUMAN, t) != 0).count(), 0, "kind {kind:#x}");
+    }
+}
+
+#[test]
+fn a_plain_unit_keeps_a_type_2_to_its_clan() {
+    let mut b = town();
+    let mut ctx = b.ctx();
+    let h = house(&mut ctx, 1, HUMAN, 2, AT);
+    member(&mut ctx, h, 2, 0, AT);
+    put(&mut ctx, 1, OTHER, 0, AT);
+    assert_eq!(arrive(&mut ctx, 1, 1), 0);
+    assert_eq!(entries(&mut ctx, list(h)), [(1, 2)]);
+}

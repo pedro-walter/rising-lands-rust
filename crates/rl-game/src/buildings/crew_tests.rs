@@ -128,3 +128,38 @@ fn phase_3_of_a_type_0x14_keeps_its_counters() {
     step(&mut ctx, 1, 0);
     assert_eq!((h.field_80(&ctx), h.state(&ctx), h.tag(&ctx)), (9, 3, 0xff));
 }
+
+#[test]
+fn phase_3_drops_the_watchers_of_the_building_type() {
+    for (kind, radius) in [(0, 0x14), (2, 10), (4, 5), (0xa, 7), (0xb, 7), (0x11, 4), (0x13, 4), (0x15, 4), (1, 8), (0xf, 8)] {
+        let mut b = town();
+        let mut ctx = b.ctx();
+        let h = leaving(&mut ctx, kind, 1);
+        crate::map::scan::unwatch_disc(&mut ctx, AT, 8, HUMAN);
+        watch_disc(&mut ctx, AT, radius, HUMAN);
+        remove_from_map(&mut ctx, 1);
+        remove_from_map(&mut ctx, 0);
+        step(&mut ctx, 1, 0);
+        remove_from_map(&mut ctx, 0);
+        assert_eq!(h.owner(&ctx), NOBODY, "kind {kind:#x}");
+        let watched = (0..0x40u16).flat_map(|y| (0..0x40).map(move |x| y << 8 | x));
+        assert_eq!(watched.filter(|&t| watchers(&ctx, HUMAN, t) != 0).count(), 0, "kind {kind:#x}");
+    }
+}
+
+#[test]
+fn walls_keep_their_watchers_and_later_phases_do_nothing() {
+    for kind in [9, 0xc] {
+        let mut b = town();
+        let mut ctx = b.ctx();
+        let h = leaving(&mut ctx, kind, 1);
+        step(&mut ctx, 1, 0);
+        assert_eq!(h.owner(&ctx), NOBODY, "kind {kind:#x}");
+        assert!(watchers(&ctx, HUMAN, AT + 8) > 0, "kind {kind:#x}");
+    }
+    let mut b = town();
+    let mut ctx = b.ctx();
+    let h = sending(&mut ctx, 5, 0xb, 4);
+    step(&mut ctx, 1, 0);
+    assert_eq!((h.field_7e(&ctx), h.field_82(&ctx), h.tag(&ctx)), (4, 0, 0xb));
+}
