@@ -171,7 +171,8 @@ fn a_channel_without_room_for_a_pair_waits_or_ends_the_pass() {
     assert_eq!(start_channel(&mut ctx, K2, BANK, below, 0, 0x80), 1);
     let above = index(&mut ctx, 2);
     assert_eq!(start_channel(&mut ctx, K1, BANK, above, 0, 0x80), 1);
-    (PAIRS_A_TOP.set(&mut ctx, 9), PAIRS_B_TOP.set(&mut ctx, 9));
+    PAIRS_A_TOP.set(&mut ctx, 9);
+    PAIRS_B_TOP.set(&mut ctx, 9);
     // The pair of the playing sound, which `find_pair_a` looks for, stays in the first ten.
     start_waiting_channels(&mut ctx);
     assert_eq!((ctx.rd32(below), ctx.rd32(above), CHANNEL_TOP.get(&ctx)), (0x14, 0x15, 0x15));
