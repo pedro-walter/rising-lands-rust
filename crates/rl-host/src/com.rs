@@ -160,4 +160,14 @@ mod tests {
         assert_eq!(g.get().table.add_ref(a), 2);
         assert_eq!(h.get().table.release(a), 1);
     }
+
+    #[test]
+    fn every_object_counted_is_listed() {
+        let mut t = Table::default();
+        t.release(0x20);
+        t.release(0x40);
+        let mut all: Vec<u32> = t.objects().collect();
+        all.sort_unstable();
+        assert_eq!(all, [0x20, 0x40]);
+    }
 }
