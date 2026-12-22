@@ -297,7 +297,7 @@ impl CdSource {
                 *pos = 0;
                 match reader.blocks().read_next_or_eof(Vec::new()) {
                     Ok(Some(block)) => {
-                        for i in 0..block.len() as usize {
+                        for i in 0..block.duration() as usize {
                             for ch in 0..*channels {
                                 let s = block.channel(ch as u32)[i] >> *shift;
                                 pending.push(s.clamp(i16::MIN as i32, i16::MAX as i32) as i16);
@@ -417,6 +417,10 @@ impl Mixer {
 
 /// The mixer shared between the game (which fills the voices) and the audio output callback.
 pub type Shared = Arc<Mutex<Mixer>>;
+
+#[cfg(test)]
+#[path = "audio_tests.rs"]
+mod file_tests;
 
 #[cfg(test)]
 mod tests {

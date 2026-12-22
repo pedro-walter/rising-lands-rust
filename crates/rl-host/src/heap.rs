@@ -189,4 +189,27 @@ mod tests {
         s.alloc(16);
         s.alloc(16);
     }
+
+    #[test]
+    fn released_blocks_join_their_neighbours_and_recorded_frees_answer() {
+        let mut h = Heap::default();
+        let blocks = [h.alloc(16), h.alloc(16), h.alloc(16), h.alloc(65 << 20)];
+        // The last one pushes the quarantine over 64 MB: all four are released, the second
+        // before the first and third, so it joins both.
+        for i in [1, 0, 2, 3] {
+            assert_eq!(h.virtual_free(blocks[i]), 1);
+        }
+        assert!(h.quarantine.is_empty());
+        assert_eq!(h.free_blocks.iter().collect::<Vec<_>>(), [(&blocks[0], &(48 + (65 << 20)))]);
+        assert_eq!(h.alloc(16), blocks[0], "first fit");
+        assert_eq!(h.free_blocks.iter().collect::<Vec<_>>(), [(&blocks[1], &(32 + (65 << 20)))]);
+
+        // With recorded frees, only the original's next call is answered, and nothing is freed.
+        h.recorded = Some(RecordedFrees { left: [(blocks[0], 7)].into(), errors: Vec::new() });
+        assert_eq!(h.virtual_free(blocks[1]), 0);
+        assert_eq!(h.virtual_free(blocks[0]), 7);
+        assert_eq!(h.size(blocks[0]), Some(16));
+        let r = h.recorded.unwrap();
+        assert!(r.left.is_empty() && r.errors.len() == 1 && r.errors[0].contains("VirtualFree"), "{:?}", r.errors);
+    }
 }

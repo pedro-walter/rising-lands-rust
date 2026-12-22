@@ -9,12 +9,13 @@ tools/rlq.sh run validate m04-trade    # some scenarios; --no-difftest, --no-rep
 tools/rlq.sh run ci                    # the steps of tools/ci-local.sh; clippy and test at the same time
 tools/rlq.sh run src -- cargo test -p rl-game units::      # any command in a copy of the source tree
 tools/rlq.sh run bin -e RL_HEADLESS=1 -- {bin}/rising-lands ...   # any command with the release binaries
+tools/rlq.sh top                       # live view: each machine's slots, real load and parts; q quits
 tools/rlq.sh status                    # jobs, what runs where, cloud cost so far
 ```
 
 A command waits for its job and exits 0 only if every part passed. `--detach` returns at once; `wait JOB` picks it up
 again. The files are copied when the job is submitted, so the tree may be edited and rebuilt while it runs. The queue's
-service starts by itself with the first job and ends after 15 idle minutes.
+service starts by itself with the first job, always from the main checkout's files, and ends after 15 idle minutes.
 
 ## What counts as a pass
 
