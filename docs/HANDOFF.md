@@ -1,7 +1,7 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-22, after P6-03.
+the git log. Last updated 2026-12-22, after the UT batches and P6-04.
 
 ## PIN: oracle archive
 
@@ -71,14 +71,14 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 
 ## Next work, in order
 
-**Unit tests first (owner, 2026-12-18): workspace line coverage over 90% before P6 is even planned.** Baseline 62.3%.
-Batches UT-01 .. UT-20, one at a time; procedure, conventions and the per-batch table in `docs/UNIT_TESTS.md`, the model
-for each batch in `batches/README.md`. Done: UT-01 to UT-12, UT-14 to UT-19.
-Under way: UT-13; UT-20 closes. The synthetic maps `units/test_world.rs` (`battlefield` for
+**The unit tests are done (2026-12-22): workspace line coverage 98.2%** (goal: over 90%, baseline 62.3%), UT-01 to UT-20; conventions and figures
+in `docs/UNIT_TESTS.md`. `tools/ci-local.sh --coverage` fails under 90%. `validate all` and CI were green on the merged tree.
+UT-18 and UT-19 reorganised the window and start-up code without changing it: **open for the owner, a look at the game in a real window.**
+The synthetic maps `units/test_world.rs` (`battlefield` for
 fights) and `ai/test_world.rs` (`ai_world`, a computer player on it) `tick/screen_tests.rs` (`Stage`, a tick of any screen) and
 `buildings/test_world.rs` (`town`, buildings on the AI's map) are there for the other batches.
 
-P5 is done (P5-01 .. P5-09). P6 (`docs/PLAN.md`): the idiomatic refactor, opt-in rule fixes, features; not planned until the UT batches are done.
+P5 is done (P5-01 .. P5-09). P6 (`docs/PLAN.md`): the idiomatic refactor, opt-in rule fixes, features: draft plan in `docs/P6_PLAN.md`.
 The owner's window check of the default build (P5-08) passed (2026-12-18, a full playthrough to mission 10 with the new code, no issues); it also covers P5-09's game binary.
 
 **P6-02 is done (2026-12-22)**, asked for by the owner ahead of the rest of P6: the first rule fixes, C22 to C25 (computer clans:
@@ -87,7 +87,7 @@ The owner is to playtest them.
 
 **P6-03 is done (2026-12-22)**: the other suspected bugs of the original, C26 to C36 and C39, and more of C22 and C23, on with `RL_RULES=fixed` only
 (owner: fix all but what P6 rewrites anyway). `docs/FIXES.md` has a list "Waiting for P6": **planning P6 has to pick it up**.
-The owner playtests P6-02 and P6-03 meanwhile (`local/playtest/rising-lands`, a copy of the build of 2026-12-22, started with
+The owner playtests P6-02 to P6-04 meanwhile (`local/playtest/rising-lands`, with P6-04 since the evening of 2026-12-22, started with
 `RL_RULES=fixed`); nobody has played them yet.
 
 **P6-04 is done (2026-12-22)**: C37 (a store given up leaves its own clan's goods) and C38 (a delivery to an overfull store leaves the
@@ -95,8 +95,8 @@ stock alone), on with `RL_RULES=fixed` only. Confirmed, not fixed, for the owner
 the waves of a long game (mission 22 after about 24 minutes, mission 24 after about 42; a fix makes late missions harder);
 `feed_group_units` skips one unit for one turn (2.5 s) when another leaves healed.
 
-**P6 has a draft plan, `docs/P6_PLAN.md`, waiting for the owner's decisions.** The UT batches run several at a time on 2026-12-22/23
-(branches `batch/<id>`, worktrees in `.claude/worktrees`); the queue's cloud is off on the owner's word.
+**P6 has a draft plan, `docs/P6_PLAN.md`, waiting for the owner's decisions.**
+The queue's cloud is off on the owner's word.
 
 ## Other open items
 

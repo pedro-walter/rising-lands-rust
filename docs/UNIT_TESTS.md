@@ -1,6 +1,8 @@
 # Unit test coverage (UT batches)
 
 Goal (owner, 2026-12-18): **workspace line coverage over 90%** (`cargo llvm-cov --workspace`) before P6 is planned.
+**Reached on 2026-12-22: 98.2%** (67,058 lines, 1,202 uncovered; 98.2% without the inline test modules too). `tools/ci-local.sh --coverage`
+fails under 90%.
 Baseline on 2026-12-18: 62.3% by hand (39,046 of 62,698 lines), 817 tests; 65.0% (63,144 lines, 22,077 uncovered) as `tools/coverage.sh` measured it after UT-16, the figures in the table below. Batches `UT-01` .. `UT-20`, one at a time, as
 `batches/README.md` says. The replays and the difftest stay the oracle of the game's behaviour; these tests are
 what survives when P6 moves a subsystem off the original memory layout.
@@ -93,15 +95,15 @@ small leftover files and libc behaviour, escalating to sonnet if a file resists 
 | UT-10 Buildings: tile sprites, placement, orders and the small ones | sonnet | 3744 | 1736 | 53.6 | 98.5 |
 | UT-11 Input, screens, menu | sonnet | 1930 | 1673 | 13.3 | 99.6 |
 | UT-12 Save game, research, game tick | opus | 1828 | 1361 | 25.5 | 98.7 |
-| UT-13 Trade and multiplayer commands | sonnet | 2748 | 1223 | 55.5 | |
+| UT-13 Trade and multiplayer commands | sonnet | 2748 | 1223 | 55.5 | 97.8 |
 | UT-14 Map, lists, animation, misc | sonnet | 3469 | 1600 | 53.9 | 99.0 |
 | UT-15 Sound, sprites, text, video | sonnet | 3363 | 840 | 75.0 | 98.4 |
 | UT-16 HUD, startup, window and the small game files | haiku | 4468 | 934 | 79.1 | 97.9 |
 | UT-17 C runtime and difftest | haiku | 7786 | 960 | 87.7 | 97.2 |
-| UT-18 Host side: rl-hybrid, rl-host, rl-net, rl-platform | sonnet | 10456 | 1155 | 89.0 | |
+| UT-18 Host side: rl-hybrid, rl-host, rl-net, rl-platform | sonnet | 10456 | 1155 | 89.0 | 96.3 |
 | UT-19 Binaries and tools: rising-lands, rl-tool; already-high crates | sonnet | 6745 | 708 | 89.5 | 97.8 |
 | UT-20 Close: 90% gate in ci-local, report (tops up whatever is short) | sonnet | | | | |
-| **workspace** | | 63144 | 22077 | 65.0 | |
+| **workspace** (after: 67,058 lines, 1,202 uncovered) | | 63144 | 22077 | 65.0 | 98.2 |
 
 The already-high crates (`rl-mem`, `rl-assets`, `rl-media`, `rl-port-macros`, 93-100%) are in UT-19 only for a top-up.
 Covering about three quarters of today's 22,077 uncovered lines reaches 90%; each batch aiming at 90% of its own
