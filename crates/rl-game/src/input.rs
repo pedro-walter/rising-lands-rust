@@ -7,8 +7,8 @@ mod target;
 
 use crate::buildings::{self, placement::CURSOR_MODE, placement::PLACING_KIND};
 use crate::hud::panels::GAUGE_BUILDING;
-use crate::input::group_press::GroupKey;
 use crate::hud::view_marks::{SLOT_HIGHLIGHT, SLOT_ROW_MODE};
+use crate::input::group_press::GroupKey;
 use crate::layout::TICK_COUNTER;
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, SCROLL_FLAG, SCROLL_X, SCROLL_Y, VIEW_H, VIEW_W, VIEW_X, VIEW_Y};
 use crate::layout::misc::{
