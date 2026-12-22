@@ -5,13 +5,13 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-1368 tests.
+1385 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
-| Opus 5.6 | 472 |
+| Opus 5.6 | 489 |
 | Opus 5.5 | 422 |
 | Haiku 5.5 | 238 |
 | Sonnet 5.5 | 201 |
@@ -103,6 +103,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | P5-06 | 1 |
 | P5-07 | 4 |
 | P5-09 | 10 |
+| P6-02 | 17 |
 | UT-01 | 1 |
 | UT-02 | 125 |
 | UT-03 | 90 |
@@ -180,7 +181,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (1060)
+### rl_game (1076)
 
 | test | batch | model |
 |---|---|---|
@@ -204,6 +205,8 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::control_tests::a_unit_the_budgets_cover_is_trained_and_paid` | UT-06 | Opus 5.6 |
 | `rl_game::ai::control_tests::a_type_that_is_not_allowed_or_lacks_its_building_is_passed_over` | UT-06 | Opus 5.6 |
 | `rl_game::ai::control_tests::when_the_first_type_is_too_dear_the_next_is_not_tried` | UT-06 | Opus 5.6 |
+| `rl_game::ai::control_tests::c24_when_a_type_is_too_dear_the_next_are_tried_in_turn` | P6-02 | Opus 5.6 |
+| `rl_game::ai::control_tests::c24_a_type_listed_twice_does_not_lead_past_the_end_of_the_list` | P6-02 | Opus 5.6 |
 | `rl_game::ai::control_tests::nothing_is_picked_while_the_last_one_is_in_training` | UT-06 | Opus 5.6 |
 | `rl_game::ai::control_tests::a_target_is_struck_off_the_list` | UT-06 | Opus 5.6 |
 | `rl_game::ai::control_tests::what_the_clan_owns_is_not_struck_off` | UT-06 | Opus 5.6 |
@@ -224,6 +227,8 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::economy_tests::an_event_wakes_the_tasks_that_wait_for_its_subject` | UT-06 | Opus 5.6 |
 | `rl_game::ai::economy_tests::event_1_wakes_only_those_that_wait_for_nothing_else` | UT-06 | Opus 5.6 |
 | `rl_game::ai::economy_tests::of_two_neighbours_woken_together_the_second_stays_in_line` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::c23_neighbours_woken_together_all_leave_the_line` | P6-02 | Opus 5.6 |
+| `rl_game::ai::economy_tests::c23_a_task_that_waits_for_no_event_is_taken_out_and_not_woken` | P6-02 | Opus 5.6 |
 | `rl_game::ai::economy_tests::the_economy_starts_from_the_stock_with_nothing_opened` | UT-06 | Opus 5.6 |
 | `rl_game::ai::economy_tests::the_economy_needs_two_squads` | UT-06 | Opus 5.6 |
 | `rl_game::ai::economy_tests::the_opening_waits_for_a_store_and_a_farm` | UT-06 | Opus 5.6 |
@@ -236,6 +241,9 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::economy_tests::the_sites_take_turns` | UT-06 | Opus 5.6 |
 | `rl_game::ai::economy_tests::the_stock_goes_to_the_waiting_tasks_in_turn` | UT-06 | Opus 5.6 |
 | `rl_game::ai::economy_tests::of_two_neighbours_served_together_the_second_stays_in_line` | UT-06 | Opus 5.6 |
+| `rl_game::ai::economy_tests::a_served_task_left_in_line_takes_from_the_zones_of_clan_0` | P6-02 | Opus 5.6 |
+| `rl_game::ai::economy_tests::c23_neighbours_served_together_all_leave_the_line` | P6-02 | Opus 5.6 |
+| `rl_game::ai::economy_tests::c23_a_task_that_waits_for_nothing_is_taken_out_with_the_stocks_untouched` | P6-02 | Opus 5.6 |
 | `rl_game::ai::economy_tests::every_computer_clan_has_its_own_economy` | UT-06 | Opus 5.6 |
 | `rl_game::ai::ghost_tests::a_site_is_claimed_and_released_by_its_tile` | UT-07 | Opus 5.6 |
 | `rl_game::ai::ghost_tests::a_claim_needs_a_site_in_use` | UT-07 | Opus 5.6 |
@@ -262,6 +270,8 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::planner_tests::the_three_lists_share_the_stock` | UT-06 | Opus 5.6 |
 | `rl_game::ai::planner_tests::targets_are_kept_in_order_of_their_value` | UT-06 | Opus 5.6 |
 | `rl_game::ai::planner_tests::of_equal_value_the_weaker_goes_first_if_a_lesser_one_follows` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::c25_of_equal_value_the_weaker_always_goes_first` | P6-02 | Opus 5.6 |
+| `rl_game::ai::planner_tests::c25_a_target_listed_behind_a_stronger_one_is_still_found` | P6-02 | Opus 5.6 |
 | `rl_game::ai::planner_tests::a_building_has_its_own_value_and_what_is_left_of_it` | UT-06 | Opus 5.6 |
 | `rl_game::ai::planner_tests::a_new_target_is_attacked_at_once_and_a_known_one_only_when_nobody_was_sent` | UT-06 | Opus 5.6 |
 | `rl_game::ai::planner_tests::what_the_clan_owns_and_a_33rd_target_are_refused` | UT-06 | Opus 5.6 |
@@ -284,6 +294,12 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::planner_tests::the_area_is_drawn_by_weight_among_the_unfinished` | UT-06 | Opus 5.6 |
 | `rl_game::ai::planner_tests::religion_waits_for_mission_7` | UT-06 | Opus 5.6 |
 | `rl_game::ai::planner_tests::with_religion_finished_a_high_draw_gives_an_area_that_does_not_exist` | UT-06 | Opus 5.6 |
+| `rl_game::ai::planner_tests::c22_a_draw_past_the_last_open_area_is_made_again` | P6-02 | Opus 5.6 |
+| `rl_game::ai::planner_tests::c22_the_redrawn_area_follows_the_generator` | P6-02 | Opus 5.6 |
+| `rl_game::ai::planner_tests::c22_unfinished_areas_are_drawn_as_before` | P6-02 | Opus 5.6 |
+| `rl_game::ai::planner_tests::c22_religion_alone_before_mission_7_ends_with_a_finished_area` | P6-02 | Opus 5.6 |
+| `rl_game::ai::planner_tests::c22_a_clan_that_knows_everything_keeps_an_area_that_exists` | P6-02 | Opus 5.6 |
+| `rl_game::ai::planner_tests::c22_an_open_area_without_a_share_is_taken_when_no_draw_can_give_one` | P6-02 | Opus 5.6 |
 | `rl_game::ai::planner_tests::a_clan_without_units_is_out_from_the_start` | UT-06 | Opus 5.6 |
 | `rl_game::ai::planner_tests::the_rest_of_the_ai_starts_afresh` | UT-06 | Opus 5.6 |
 | `rl_game::ai::profile_tests::the_phases_get_their_values` | UT-06 | Opus 5.6 |
@@ -805,6 +821,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::rng::flags_match_the_test_and_add_paths` | P2-01 | Opus 5.5 |
 | `rl_game::rng::rand_advances_the_guest_seed_and_sign_flags_are_derived` | P3-001 | Haiku 5.5 |
 | `rl_game::rules::profiles_parse_and_default_to_original` | P2-03 | Opus 5.5 |
+| `rl_game::rules::the_fixes_are_on_in_the_fixed_profile_only` | P6-02 | Opus 5.6 |
 | `rl_game::savefile::every_section_goes_through_the_open_file` | P3-032 | Sonnet 5.5 |
 | `rl_game::savefile::the_wrapper_frame_holds_the_saved_registers_and_return_address` | P3-023 | Haiku 5.5 |
 | `rl_game::savefile::a_rust_caller_leaves_the_saved_register_slots` | P3-023 | Opus 5.5 |
@@ -1303,11 +1320,12 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_host::win32::mci_cd_replies` | P3-034 | Opus 5.5 |
 | `rl_host::win32::file_search` | P3-034 | Opus 5.5 |
 
-### rl_hybrid (53)
+### rl_hybrid (54)
 
 | test | batch | model |
 |---|---|---|
 | `rl_hybrid::audio_hash::one_line_per_tick_tells_the_samples_apart` | P4-03 | Opus 5.5 |
+| `rl_hybrid::core::rl_rules_names_a_profile_and_nothing_else` | P6-02 | Opus 5.6 |
 | `rl_hybrid::core::core_allocates_from_the_guest_heap` | P5-04 | Opus 5.5 |
 | `rl_hybrid::core::handles_increase_by_four` | P5-04 | Opus 5.5 |
 | `rl_hybrid::core::reads_and_writes_span_adjacent_blocks_and_fail_outside` | P5-04 | Opus 5.5 |
