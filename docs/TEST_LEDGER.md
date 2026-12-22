@@ -5,13 +5,13 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-1860 tests.
+1893 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
-| Opus 5.6 | 570 |
+| Opus 5.6 | 603 |
 | Opus 5.5 | 422 |
 | Sonnet 5.6 | 394 |
 | Haiku 5.5 | 238 |
@@ -105,6 +105,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | P5-07 | 4 |
 | P5-09 | 10 |
 | P6-02 | 17 |
+| P6-03 | 33 |
 | UT-01 | 1 |
 | UT-02 | 125 |
 | UT-03 | 90 |
@@ -186,7 +187,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (1551)
+### rl_game (1584)
 
 | test | batch | model |
 |---|---|---|
@@ -217,6 +218,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::building_step_tests::a_clans_building_nearest_to_a_tile_is_the_trading_one` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::building_step_tests::a_target_is_a_building_of_the_first_group_the_enemy_has` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::building_step_tests::the_last_stores_are_spared_while_there_is_something_else` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::c27_a_group_with_nothing_but_spared_stores_is_passed_over` | P6-03 | Opus 5.6 |
 | `rl_game::ai::building_step_tests::a_type_that_takes_no_workers` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::building_step_tests::the_building_after_a_collapsing_one_counts` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::control_tests::only_a_computer_clan_thinks_about_a_proposal` | UT-06 | Opus 5.6 |
@@ -280,6 +282,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::ghost_tests::a_footprint_is_free_on_open_ground` | UT-07 | Opus 5.6 |
 | `rl_game::ai::ghost_tests::a_footprint_may_overlap_the_open_part_of_a_building` | UT-07 | Opus 5.6 |
 | `rl_game::ai::ghost_tests::a_footprint_has_to_stay_on_the_map` | UT-07 | Opus 5.6 |
+| `rl_game::ai::ghost_tests::c30_a_footprint_ends_with_the_last_column_and_row` | P6-03 | Opus 5.6 |
 | `rl_game::ai::ghost_tests::a_gate_goes_into_a_wall` | UT-07 | Opus 5.6 |
 | `rl_game::ai::ghost_tests::every_tile_of_a_large_gate_is_looked_at` | UT-07 | Opus 5.6 |
 | `rl_game::ai::ghost_tests::a_footprint_is_taken_by_the_buildings_of_others` | UT-07 | Opus 5.6 |
@@ -362,6 +365,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::saveload_tests::the_wave_timers_of_a_map_get_ticks_and_their_next_level` | UT-07 | Opus 5.6 |
 | `rl_game::ai::saveload_tests::a_timer_without_a_level_in_the_file_starts_with_a_random_one` | UT-07 | Opus 5.6 |
 | `rl_game::ai::saveload_tests::free_wave_timers_are_dropped` | UT-07 | Opus 5.6 |
+| `rl_game::ai::saveload_tests::c29_a_wave_timer_moves_with_its_levels_and_interval` | P6-03 | Opus 5.6 |
 | `rl_game::ai::saveload_tests::the_names_in_the_script_become_routines` | UT-07 | Opus 5.6 |
 | `rl_game::ai::saveload_tests::the_names_can_come_from_the_symbols_of_the_exe` | UT-07 | Opus 5.6 |
 | `rl_game::ai::saveload_tests::a_script_with_an_unknown_name_is_refused` | UT-07 | Opus 5.6 |
@@ -418,6 +422,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::steps::town_counters` | P4-07a | Sonnet 5.5 |
 | `rl_game::ai::steps::resource_waits_link_up_and_sleep` | P4-07a | Sonnet 5.5 |
 | `rl_game::ai::steps::abort_waits_unlinks_the_matching_tasks` | P4-07a | Sonnet 5.5 |
+| `rl_game::ai::steps::c23_neighbours_that_wait_for_the_same_building_all_leave_the_list` | P6-03 | Opus 5.6 |
 | `rl_game::ai::task_tests::a_task_runs_its_steps_until_it_ends_and_is_given_back` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::task_tests::every_end_of_a_script_frees_its_task` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::task_tests::a_waiting_task_counts_down_and_goes_on_with_yes` | UT-08 | Sonnet 5.6 |
@@ -487,6 +492,9 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::wave_tests::f05_a_saved_game_does_not_bring_its_wave_table` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::a_saved_game_keeps_the_time_the_waves_have_left` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::a_saved_game_has_only_the_first_four_orders` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::c36_the_orders_a_saved_game_does_not_hold_are_made_again` | P6-03 | Opus 5.6 |
+| `rl_game::ai::wave_tests::c36_four_orders_are_loaded_as_they_are` | P6-03 | Opus 5.6 |
+| `rl_game::ai::wave_tests::c36_a_full_list_takes_no_more_squads` | P6-03 | Opus 5.6 |
 | `rl_game::ai::wave_tests::a_map_without_monsters_has_no_squad_of_them` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::the_monsters_of_the_map_become_the_black_clan` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::the_largest_waves_are_filled_first` | UT-07 | Opus 5.6 |
@@ -499,6 +507,8 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::wave_tests::a_wave_appears_around_its_tile` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::some_waves_do_not_come` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::a_unit_may_appear_in_the_row_above_the_map` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::c31_a_unit_appears_on_the_map_only` | P6-03 | Opus 5.6 |
+| `rl_game::ai::wave_tests::c31_the_rings_are_searched_in_the_order_of_the_original` | P6-03 | Opus 5.6 |
 | `rl_game::ai::wave_tests::a_unit_needs_all_the_tiles_it_stands_on` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::units_without_a_place_or_a_slot_are_left_out` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::an_order_starts_a_task_but_a_march_a_timer` | UT-07 | Opus 5.6 |
@@ -520,6 +530,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::wave_tests::an_empty_squad_is_given_up` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::only_humans_are_raided_when_the_ini_says_so` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::the_ambush_points_take_turns` | UT-07 | Opus 5.6 |
+| `rl_game::ai::wave_tests::c36_a_list_that_does_not_end_does_not_hold_up_the_load` | P6-03 | Opus 5.6 |
 | `rl_game::buildings::area_tests::terrain_run_raises_the_level_of_buildings_on_it` | P3-014 | Sonnet 5.5 |
 | `rl_game::buildings::area_tests::terrain_run_along_a_column_walks_up_and_down` | P3-014 | Sonnet 5.5 |
 | `rl_game::buildings::area_tests::ring_and_footprint_planes` | P3-014 | Sonnet 5.5 |
@@ -585,6 +596,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::buildings::events_tests::a_type_0x13_sends_out_all_its_plain_units` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::events_tests::a_type_0x15_puts_its_units_around_it_or_keeps_them` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::events_tests::the_clan_numbered_200_hears_the_removal` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::c34_the_clan_that_leaves_a_building_hears_it` | P6-03 | Opus 5.6 |
 | `rl_game::buildings::events_tests::a_far_building_is_heard_at_volume_0` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::founding::founds_in_the_first_free_slot_and_pays` | P3-024 | Opus 5.5 |
 | `rl_game::buildings::founding::a_full_table_founds_nothing` | P3-024 | Opus 5.5 |
@@ -648,6 +660,8 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::buildings::lifecycle_tests::a_type_14_leaving_drops_its_queue_and_restarts_construction` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::lifecycle_tests::a_storage_going_down_leaves_half_a_store_as_markers_on_its_tile` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::lifecycle_tests::stone_markers_are_half_the_share` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::lifecycle_tests::c33_the_stone_of_a_store_lies_next_to_its_food` | P6-03 | Opus 5.6 |
+| `rl_game::buildings::lifecycle_tests::c33_stone_alone_and_goods_on_a_taken_tile` | P6-03 | Opus 5.6 |
 | `rl_game::buildings::lifecycle_tests::a_storage_under_construction_leaves_no_markers` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::lifecycle_tests::collapse_marks_the_building_and_refunds_half_the_costs` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::lifecycle_tests::collapse_of_walls_does_not_shake_and_type_14_gets_its_countdown` | UT-09 | Sonnet 5.6 |
@@ -732,6 +746,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::buildings::traffic_tests::a_plain_unit_keeps_a_type_2_to_its_clan` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::training_tests::a_building_sends_out_its_first_unit_to_the_tile_it_picked` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::training_tests::an_entry_without_a_unit_is_taken_off_and_the_one_after_it_skipped` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::c32_the_unit_after_an_empty_entry_is_the_one_sent_out` | P6-03 | Opus 5.6 |
 | `rl_game::buildings::training_tests::an_empty_building_sends_nobody` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::training_tests::a_hurt_unit_heals_one_for_one_food_every_75_ticks` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::training_tests::a_unit_that_is_whole_again_leaves` | UT-09 | Sonnet 5.6 |
@@ -1038,6 +1053,16 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::map::tile_tests::takes_class_and_diagonal_directions` | P3-009 | Haiku 5.5 |
 | `rl_game::map::tile_tests::aging_covers_each_marker_family` | P3-009 | Haiku 5.5 |
 | `rl_game::map::tile_tests::markers_spawn_next_to_free_ground_and_rings_find_tiles` | P3-009 | Haiku 5.5 |
+| `rl_game::map::tile_tests::c26_goods_without_room_near_by_go_to_the_corner_of_the_map_without_the_fix` | P6-03 | Opus 5.6 |
+| `rl_game::map::tile_tests::c26_goods_without_room_near_by_go_to_the_nearest_tile_that_has_some` | P6-03 | Opus 5.6 |
+| `rl_game::map::tile_tests::c26_every_piece_of_a_heap_stays_on_the_map` | P6-03 | Opus 5.6 |
+| `rl_game::map::tile_tests::c26_what_the_whole_map_has_no_room_for_is_lost` | P6-03 | Opus 5.6 |
+| `rl_game::map::tile_tests::c26_the_last_tile_of_a_full_size_map_is_no_answer_but_a_tile` | P6-03 | Opus 5.6 |
+| `rl_game::map::tile_tests::c26_a_tile_counted_past_full_is_no_place_for_goods` | P6-03 | Opus 5.6 |
+| `rl_game::map::tile_tests::c26_goods_on_a_tile_of_another_kind_are_lost_as_ever` | P6-03 | Opus 5.6 |
+| `rl_game::map::tile_tests::c26_the_count_of_an_empty_tile_starts_at_one` | P6-03 | Opus 5.6 |
+| `rl_game::map::tile_tests::c26_no_answer_is_not_the_last_tile_even_when_that_has_room` | P6-03 | Opus 5.6 |
+| `rl_game::map::tile_tests::c26_a_heap_that_grows_far_leaves_no_gap` | P6-03 | Opus 5.6 |
 | `rl_game::memory::blocks_are_counted_locked_and_freed` | P3-006 | Sonnet 5.5 |
 | `rl_game::memory::the_probe_leaves_its_block_and_clears_the_counters` | P3-006 | Sonnet 5.5 |
 | `rl_game::messages::tests::keys_are_three_or_four_digits` | P3-007 | Haiku 5.5 |
@@ -1179,6 +1204,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::research::tests::a_clan_that_has_worked_enough_knows_the_item` | UT-12 | Opus 5.6 |
 | `rl_game::research::tests::the_player_is_told_what_the_lab_found` | UT-12 | Opus 5.6 |
 | `rl_game::research::tests::a_finished_area_leads_to_the_next` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::c22_a_computer_clan_goes_on_to_religion_from_mission_7_on` | P6-03 | Opus 5.6 |
 | `rl_game::research::tests::an_item_of_a_later_mission_is_skipped_unless_it_always_appears` | UT-12 | Opus 5.6 |
 | `rl_game::research::tests::finishing_an_item_takes_no_time` | UT-12 | Opus 5.6 |
 | `rl_game::research::tests::a_mission_starts_with_what_was_known_and_what_it_brings` | UT-12 | Opus 5.6 |
@@ -1200,6 +1226,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::savefile::file_tests::only_units_in_use_are_saved_but_the_paths_of_all` | UT-12 | Opus 5.6 |
 | `rl_game::savefile::file_tests::shorter_unit_records_leave_the_rest_alone` | UT-12 | Opus 5.6 |
 | `rl_game::savefile::file_tests::the_units_of_a_map_start_afresh` | UT-12 | Opus 5.6 |
+| `rl_game::savefile::file_tests::c35_every_unit_of_a_map_starts_on_no_list` | P6-03 | Opus 5.6 |
 | `rl_game::savefile::file_tests::the_routes_come_back_as_they_were_saved` | UT-12 | Opus 5.6 |
 | `rl_game::savefile::file_tests::the_wrappers_answer_at_their_addresses` | UT-12 | Opus 5.6 |
 | `rl_game::savefile::every_section_goes_through_the_open_file` | P3-032 | Sonnet 5.5 |
@@ -1210,6 +1237,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::savegame::tests::the_spells_known_are_on_offer_after_a_load` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::a_view_off_the_map_is_put_back_after_a_load` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::loading_a_game_gives_the_thefts_back` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::c28_a_clan_has_the_thefts_it_had_left` | P6-03 | Opus 5.6 |
 | `rl_game::savegame::tests::games_saved_by_older_versions_load` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::the_slots_have_the_names_of_their_files` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::the_next_mission_is_there_if_its_map_is` | UT-12 | Opus 5.6 |
@@ -1670,6 +1698,12 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::units::walk_tests::a_hungry_unit_eats_from_its_load` | UT-02 | Opus 5.6 |
 | `rl_game::units::walk_tests::a_starving_unit_loses_health_until_it_dies` | UT-02 | Opus 5.6 |
 | `rl_game::units::walk_tests::the_player_hears_his_units_complain_of_hunger` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::c39_the_load_of_a_dead_truck_goes_to_the_nearest_tile_with_room` | P6-03 | Opus 5.6 |
+| `rl_game::units::walk_tests::c39_a_load_that_fits_nowhere_is_lost` | P6-03 | Opus 5.6 |
+| `rl_game::units::walk_tests::c39_a_passenger_gets_out_where_there_is_a_free_tile` | P6-03 | Opus 5.6 |
+| `rl_game::units::walk_tests::c39_a_passenger_without_any_free_tile_dies_too` | P6-03 | Opus 5.6 |
+| `rl_game::units::walk_tests::c39_unloading_by_order_still_looks_near_by_only` | P6-03 | Opus 5.6 |
+| `rl_game::units::walk_tests::c39_a_passenger_does_not_get_out_off_the_map` | P6-03 | Opus 5.6 |
 | `rl_game::units::work_tests::other_types_are_left_alone` | P3-G04 | Opus 5.5 |
 | `rl_game::units::work_tests::unknown_phases_do_nothing` | UT-03 | Opus 5.6 |
 | `rl_game::units::work_tests::walking_phases_take_an_order_step_until_the_target` | UT-03 | Opus 5.6 |
