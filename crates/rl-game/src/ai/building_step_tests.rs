@@ -396,6 +396,31 @@ fn the_last_stores_are_spared_while_there_is_something_else() {
     assert_eq!(picked.into_iter().collect::<Vec<_>>(), [1, 7]);
 }
 
+/// Without the fix the first group is drawn from for ever.
+#[test]
+fn c27_a_group_with_nothing_but_spared_stores_is_passed_over() {
+    let mut b = fixed(town());
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    attack_groups(c, &[3, 5], &[2]);
+    for id in 1..4 {
+        house(c, id, OTHER, 3, 0x1010 + 4 * id);
+    }
+    assert_eq!(pick(c, 0x1014), 1, "stores only: they are the target");
+    house(c, 7, OTHER, 2, 0x3030);
+    assert_eq!(pick(c, 0x1014), 7);
+    // As without the fix: another type of the group, and stores that are not spared.
+    house(c, 8, OTHER, 5, 0x3030);
+    assert_eq!(pick(c, 0x1014), 8);
+    for id in [3, 8] {
+        Building::at(id).set_state(c, 0);
+        Building::at(id).set_owner(c, NOBODY);
+    }
+    assert_eq!(pick(c, 0x1014), 1);
+    attack_groups(c, &[5], &[4]);
+    assert_eq!(pick(c, 0x1014), NO);
+}
+
 #[test]
 fn a_type_that_takes_no_workers() {
     let mut b = town();

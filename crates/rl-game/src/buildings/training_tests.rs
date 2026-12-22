@@ -52,6 +52,27 @@ fn an_entry_without_a_unit_is_taken_off_and_the_one_after_it_skipped() {
 }
 
 #[test]
+fn c32_the_unit_after_an_empty_entry_is_the_one_sent_out() {
+    let mut b = fixed(town());
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let h = house(c, 1, HUMAN, 1, AT);
+    for _ in 0..2 {
+        crate::groups::add(c, list(h), 2, NONE);
+    }
+    let u = member(c, h, 4, 0, AT);
+    member(c, h, 5, 0, AT);
+    assert_eq!(send_group_unit(c, 1, 0), 4);
+    assert_eq!(u.state(c), 2);
+    assert_eq!(entries(c, list(h)), [(1, 5)]);
+    // Empty entries only: they go, and nobody is sent.
+    let h = house(c, 2, HUMAN, 1, AT);
+    crate::groups::add(c, list(h), 2, NONE);
+    assert_eq!(send_group_unit(c, 2, 0), 0xffff);
+    assert_eq!(entries(c, list(h)), []);
+}
+
+#[test]
 fn an_empty_building_sends_nobody() {
     let mut b = town();
     let mut ctx = b.ctx();

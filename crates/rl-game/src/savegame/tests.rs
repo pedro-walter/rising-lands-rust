@@ -411,6 +411,24 @@ fn loading_a_game_gives_the_thefts_back() {
 }
 
 #[test]
+fn c28_a_clan_has_the_thefts_it_had_left() {
+    let mut d = game_disk("thefts-kept");
+    d.b.rules = crate::rules::Rules { profile: crate::rules::Profile::Fixed };
+    let mut ctx = d.b.ctx();
+    let c = &mut ctx;
+    let left = [50, 3, 0, 17];
+    for (clan, n) in (0..).zip(left) {
+        STEAL_COUNTER.set(c, clan, n);
+    }
+    save_game(c, 0);
+    for clan in 0..4 {
+        STEAL_COUNTER.set(c, clan, 9);
+    }
+    load_game(c, 0);
+    assert_eq!([0, 1, 2, 3].map(|clan| STEAL_COUNTER.get(c, clan)), left);
+}
+
+#[test]
 fn games_saved_by_older_versions_load() {
     let mut d = game_disk("old");
     let mut ctx = d.b.ctx();

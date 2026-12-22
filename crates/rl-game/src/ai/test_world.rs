@@ -66,7 +66,11 @@ pub fn ai_world() -> FlatBackend {
 
 /// [`ai_world`] with the rule fixes on.
 pub fn fixed_ai_world() -> FlatBackend {
-    let mut b = ai_world();
+    fixed(ai_world())
+}
+
+/// `b` with the rule fixes on.
+pub fn fixed(mut b: FlatBackend) -> FlatBackend {
     b.rules = Rules { profile: Profile::Fixed };
     b
 }

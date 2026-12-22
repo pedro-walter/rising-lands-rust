@@ -1,6 +1,7 @@
 //! Tests of [`super::waves`]: the monsters of the map gathered in squads, the waves that appear, the
 //! queue of their orders, and the targets the squads get. The two fixes here, F04 (the queue holds 16)
 //! and F05 (the wave table is made again after a load), are no switches: every rules profile has them.
+//! C31 (units appear on the map) and C36 (the orders after a load) are on in the fixed profile only.
 
 use super::saveload_tests::{play, record};
 use super::squads;
@@ -248,6 +249,76 @@ fn a_saved_game_has_only_the_first_four_orders() {
     assert_eq!(orders(c)[..4], before[..4]);
     // As in the original: the count is that of all six.
     assert_eq!([4, 5].map(|i| orders(c)[i].1), [99, 99]);
+}
+
+/// Saves the monsters' part of a game, plays on, and loads it under the fixed rules.
+fn reload(c: &mut Ctx) {
+    let file = record(c, save);
+    for i in 0..16 {
+        let o = MonsterOrder::at(i);
+        o.set_entry(c, 99);
+        o.set_command(c, MARCH as u16);
+    }
+    play(c, &file, load_save);
+}
+
+#[test]
+fn c36_the_orders_a_saved_game_does_not_hold_are_made_again() {
+    let mut b = fixed(wild_world());
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let all: Vec<u32> = (1..=9)
+        .map(|slot| {
+            put(c, slot, MONSTERS as u8, 0x14, 0x1010 + slot);
+            pack(c, &[slot])
+        })
+        .collect();
+    let kinds = [ROAM, MARCH, RAID, ROAM, MARCH, ROAM, RAID, AMBUSH];
+    for (i, (&squad, kind)) in all.iter().zip(kinds).enumerate() {
+        assert_eq!(queue_order(c, kind, squad, 0x2020 + i as u16, 0), 1);
+    }
+    // One squad waits for a target.
+    lose(c, &all[8..]);
+    let before = orders(c);
+    let timers = [5, 6, 7].map(|i| MonsterOrder::at(i).timer(c));
+    reload(c);
+    // The fifth, a march, is gone: its squad waits for a target too.
+    assert_eq!(orders(c)[..4], before[..4]);
+    assert_eq!(orders(c)[4..], before[5..]);
+    assert_eq!([4, 5, 6].map(|i| MonsterOrder::at(i).timer(c)), timers);
+    assert_eq!(lost(c), [all[8], all[4]]);
+    // Once more: there is nothing left to put right.
+    let before = orders(c);
+    reload(c);
+    assert_eq!((orders(c), lost(c)), (before, vec![all[8], all[4]]));
+}
+
+#[test]
+fn c36_four_orders_are_loaded_as_they_are() {
+    let mut b = fixed(wild_world());
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let all: Vec<u32> = (1..=5).map(|slot| pack(c, &[slot])).collect();
+    for &squad in &all[..4] {
+        assert_eq!(queue_order(c, MARCH, squad, 0x2020 + squad as u16, 0), 1);
+    }
+    let before = orders(c);
+    reload(c);
+    assert_eq!((orders(c), lost(c)), (before, vec![]));
+}
+
+#[test]
+fn c36_a_full_list_takes_no_more_squads() {
+    let mut b = fixed(wild_world());
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let all: Vec<u32> = (1..=6).map(|slot| pack(c, &[slot])).collect();
+    for &squad in &all {
+        assert_eq!(queue_order(c, MARCH, squad, 0x2020 + squad as u16, 0), 1);
+    }
+    lose(c, &[90; 15]);
+    reload(c);
+    assert_eq!((MONSTER_QUEUE_COUNT.get(c), lost(c).len()), (4, 16));
 }
 
 // The start of a map.
@@ -498,6 +569,59 @@ fn a_unit_may_appear_in_the_row_above_the_map() {
     assert_eq!([open(0x3f10, 0x3e10), open(0x4010, 0x3f10)], [0x3f10, 0xffff], "the last row");
     // The map has 64 columns; a row takes one more, a column does not.
     assert_eq!([open(0x0f40, 0x103f), open(0x103f, 0x103d), open(0x1040, 0x103e)], [0x0f40, 0x103f, 0xffff]);
+}
+
+#[test]
+fn c31_a_unit_appears_on_the_map_only() {
+    let mut b = fixed(wild_world());
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let mut open = |tile: u16, from: u32| {
+        for t in 0..=0xffff {
+            crate::map::tiles::tile_flags_clear(c, t as u32, 1);
+            if t != tile {
+                block(c, t);
+            }
+        }
+        find_spawn_tile(c, from, 0)
+    };
+    // The map has 64 by 64 tiles.
+    assert_eq!([open(0xff21, 0x1010), open(0x0f40, 0x103f), open(0x4010, 0x3f10)], [0xffff; 3]);
+    // Its corners, first and last rows and columns, whatever the unit's own column.
+    for tile in [0x0000, 0x003f, 0x3f00, 0x3f3f, 0x0010, 0x1000, 0x3f10, 0x103f] {
+        let from = |v: u16| if v < 0x20 { v + 9 } else { v - 9 };
+        let from = from(tile >> 8) << 8 | from(tile & 0xff);
+        assert_eq!(open(tile, from as u32), tile as u32, "{tile:#x}");
+    }
+    // Every tile of a ring is looked at.
+    for y in 0x0e..=0x12u16 {
+        for x in 0x0e..=0x12 {
+            let tile = y << 8 | x;
+            assert_eq!(open(tile, 0x1010), if tile == 0x1010 { 0xffff } else { tile as u32 });
+        }
+    }
+    assert_eq!([open(0x0320, 0x2020), open(0x0220, 0x2020), open(0x1010, 0x4010)], [0x0320, 0xffff, 0xffff]);
+}
+
+#[test]
+fn c31_the_rings_are_searched_in_the_order_of_the_original() {
+    let first = |fix: bool, blocked: &[u16]| {
+        let mut b = if fix { fixed(wild_world()) } else { wild_world() };
+        let mut ctx = b.ctx();
+        for &t in blocked {
+            block(&mut ctx, t);
+        }
+        find_spawn_tile(&mut ctx, 0x1010, 0) & 0xffff
+    };
+    let mut blocked = vec![];
+    for want in [0x0f0f, 0x0f10, 0x0f11, 0x110f, 0x1110, 0x1111] {
+        assert_eq!([first(false, &blocked), first(true, &blocked)], [want; 2]);
+        blocked.push(want as u16);
+    }
+    for want in [0x100f, 0x1011, 0x0e0e] {
+        assert_eq!(first(true, &blocked), want);
+        blocked.push(want as u16);
+    }
 }
 
 #[test]

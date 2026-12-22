@@ -362,6 +362,24 @@ fn the_units_of_a_map_start_afresh() {
     assert_eq!([0, 1, 2, 3].map(|i| STEAL_COUNTER.get(c, i)), [0x32; 4]);
 }
 
+#[test]
+fn c35_every_unit_of_a_map_starts_on_no_list() {
+    let mut b = units_world();
+    b.rules = crate::rules::Rules { profile: crate::rules::Profile::Fixed };
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let slots = [3u16, 0, 799];
+    let mut file = words(&[3, 0x314]);
+    for slot in slots {
+        file.extend(map_unit(c, slot, 1, 0, 7));
+    }
+    assert_ne!(Unit::from_addr(SCRATCH + 0x1000).list_flag(c), 0, "the file says they are on one");
+    unit(c, 1).set_list_flag(c, 9);
+    play(c, &file, read_units_resetting);
+    assert_eq!(slots.map(|slot| unit(c, slot as u32).list_flag(c)), [0; 3]);
+    assert_eq!(unit(c, 1).list_flag(c), 9, "not in the file");
+}
+
 /// The tables of the routes in the order of the file, without the marks behind them.
 pub fn route_blocks(ctx: &Ctx) -> [(u32, u32); 4] {
     [

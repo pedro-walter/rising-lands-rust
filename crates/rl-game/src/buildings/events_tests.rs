@@ -368,6 +368,25 @@ fn the_clan_numbered_200_hears_the_removal() {
 }
 
 #[test]
+fn c34_the_clan_that_leaves_a_building_hears_it() {
+    for (is_fixed, listener) in [(true, HUMAN), (true, OTHER), (true, NOBODY), (false, HUMAN)] {
+        let mut b = if is_fixed { fixed(town()) } else { town() };
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        let h = house(c, 1, HUMAN, BARRACKS, NEAR);
+        member(c, h, 1, 9, NEAR);
+        LIST_OWNER.set(c, listener);
+        for v in [VIEW_W, VIEW_H, VIEW_X] {
+            v.set(c, 0);
+        }
+        remove_building(c, 1);
+        let heard = is_fixed && listener == HUMAN;
+        assert_eq!(building_sound(c, h), heard.then_some((key(BARRACKS, 0x2600), 0x100)), "{is_fixed} {listener}");
+        assert_eq!(h.owner(c), NOBODY);
+    }
+}
+
+#[test]
 fn a_far_building_is_heard_at_volume_0() {
     let mut b = town();
     let mut ctx = b.ctx();

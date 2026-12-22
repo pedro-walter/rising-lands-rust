@@ -432,6 +432,28 @@ fn a_finished_area_leads_to_the_next() {
 }
 
 #[test]
+fn c22_a_computer_clan_goes_on_to_religion_from_mission_7_on() {
+    // (the fix, the clan, the mission) and the area after a finished civil one.
+    let cases = [(true, 1, 6, 0), (true, 1, 7, RELIGION), (true, HUMAN as u32, 6, RELIGION), (false, 1, 6, RELIGION)];
+    for (fixed, clan, mission, next) in cases {
+        let mut b = lab();
+        if fixed {
+            b = crate::ai::test_world::fixed(b);
+        }
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        CAMPAIGN_MISSION.set(c, mission);
+        crate::players::init_record(c, 0, 1);
+        crate::players::init_record(c, 1, CONTROLLER_AI);
+        set_area(c, clan as u8, CIVIL as u8);
+        assert_eq!(step(c, clan).3 as u32, next, "{fixed} {clan} {mission}");
+        // The other steps are as ever.
+        set_area(c, clan as u8, AGRICULTURE as u8);
+        assert_eq!(step(c, clan).3 as u32, MILITARY);
+    }
+}
+
+#[test]
 fn an_item_of_a_later_mission_is_skipped_unless_it_always_appears() {
     let mut b = lab();
     let mut ctx = b.ctx();

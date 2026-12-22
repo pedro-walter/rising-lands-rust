@@ -524,4 +524,29 @@ mod tests {
         assert_eq!(ctx.rd32(t6 + 8), u32::MAX);
         assert_eq!((ctx.rd8(t5 + 0x5d), ctx.rd8(t7 + 0x5d), ctx.rd8(t6 + 0x5d)), (0xff, 0xff, 2));
     }
+    #[test]
+    fn c23_neighbours_that_wait_for_the_same_building_all_leave_the_list() {
+        use crate::ai::test_world::{ai_world, fixed};
+        // Without the fix the second of two in a row stays behind the one that waits on.
+        for (is_fixed, left) in [(false, [5, 7].as_slice()), (true, &[5])] {
+            let mut b = if is_fixed { fixed(ai_world()) } else { ai_world() };
+            let mut ctx = b.ctx();
+            let head = crate::layout::ai::AiClan::at(1).addr + 0x68;
+            ctx.wr32(head, u32::MAX);
+            for (task, kind) in [(5, 4), (6, 3), (7, 3), (8, 3)] {
+                args(&mut ctx, kind, 0, 1, task);
+                wait_building_finished(&mut ctx, ARGS);
+            }
+            args(&mut ctx, 3, 0, 1, 5);
+            building_aborted(&mut ctx, ARGS);
+            let mut found = vec![];
+            let mut at = ctx.rd32(head);
+            while at != u32::MAX {
+                found.push(at);
+                at = ctx.rd32(super::super::tasks::task_at(at) + 8);
+            }
+            assert_eq!(found[..left.len().min(found.len())], *left, "{is_fixed}");
+            assert_eq!(found.len() == 1, is_fixed);
+        }
+    }
 }

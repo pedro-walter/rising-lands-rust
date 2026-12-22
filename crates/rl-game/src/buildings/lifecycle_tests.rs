@@ -152,6 +152,54 @@ fn stone_markers_are_half_the_share() {
     assert_eq!(class(&ctx, MARKED), (0x44, 10));
 }
 
+/// The tiles with goods (class 0x43 food, 0x44 stone) on the map, and how many.
+fn goods(ctx: &crate::port::Ctx) -> Vec<(u16, (u8, u8))> {
+    let all = (0..64u16).flat_map(|y| (0..64).map(move |x| y << 8 | x));
+    all.map(|t| (t, class(ctx, t))).filter(|(_, c)| matches!(c.0, 0x43 | 0x44)).collect()
+}
+
+#[test]
+fn c33_the_stone_of_a_store_lies_next_to_its_food() {
+    for is_fixed in [false, true] {
+        let mut b = if is_fixed { fixed(town()) } else { town() };
+        let mut ctx = b.ctx();
+        house(&mut ctx, 1, HUMAN, 3, TILE);
+        CLAN_4DFAB8.set(&mut ctx, HUMAN);
+        crate::layout::RNG_SEED.set(&mut ctx, 1);
+        stock_up(&mut ctx, HUMAN, 40, 60, 0);
+        Storage::at(0).set_count(&mut ctx, 2);
+        count_out(&mut ctx, 1, HUMAN);
+        assert_eq!(stocks(&ctx, HUMAN), (20, 30, 0), "the stone leaves the stock either way");
+        let mut found = goods(&ctx);
+        found.sort_by_key(|g| g.1.0);
+        assert_eq!(found[0], (MARKED, (0x43, 20)));
+        if is_fixed {
+            let (tile, stone) = found[1];
+            assert_eq!((found.len(), stone), (2, (0x44, 15)));
+            assert!(tile.abs_diff(MARKED) & 0xff <= 5 || tile.abs_diff(MARKED) & 0xff >= 0xfb, "{tile:#x}");
+            assert!((tile >> 8).abs_diff(MARKED >> 8) <= 5, "{tile:#x}");
+        } else {
+            assert_eq!(found.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn c33_stone_alone_and_goods_on_a_taken_tile() {
+    let mut b = fixed(town());
+    let mut ctx = b.ctx();
+    house(&mut ctx, 1, HUMAN, 3, TILE);
+    CLAN_4DFAB8.set(&mut ctx, HUMAN);
+    stock_up(&mut ctx, HUMAN, 0, 40, 0);
+    count_out(&mut ctx, 1, HUMAN);
+    assert_eq!(goods(&ctx), [(MARKED, (0x44, 20))], "the last store: all of it");
+    // A map with no other room: what does not fit is lost.
+    fill_class(&mut ctx, 0x1c);
+    stock_up(&mut ctx, HUMAN, 40, 0, 0);
+    count_out(&mut ctx, 1, HUMAN);
+    assert_eq!((stocks(&ctx, HUMAN).0, goods(&ctx)), (0, vec![]));
+}
+
 #[test]
 fn a_storage_under_construction_leaves_no_markers() {
     let mut b = town();

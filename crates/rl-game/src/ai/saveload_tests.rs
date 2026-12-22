@@ -289,7 +289,10 @@ fn timers(ctx: &Ctx) -> Vec<(u16, u16, u16, u8, u32)> {
 
 /// Loads a map with these timers: tile, levels, interval and level.
 fn load_timers(all: &[[u16; 4]], check: impl Fn(&Ctx)) {
-    let mut b = FlatBackend::default();
+    load_timers_into(FlatBackend::default(), all, check);
+}
+
+fn load_timers_into(mut b: FlatBackend, all: &[[u16; 4]], check: impl Fn(&Ctx)) {
     let mut ctx = b.ctx();
     let file = [words(&[all.len() as u16, 7])]
         .into_iter()
@@ -341,6 +344,19 @@ fn free_wave_timers_are_dropped() {
     // The original moves only the tile into the gap: levels and interval stay those of the free one.
     load_timers(&[a, free, z], |ctx| assert_eq!(timers(ctx), [a_in, (0x2020, 4, 1200, 2, 0)]));
     load_timers(&[free, a, free], |ctx| assert_eq!(timers(ctx), [(0x1010, 4, 1200, 2, 0)]));
+}
+
+#[test]
+fn c29_a_wave_timer_moves_with_its_levels_and_interval() {
+    let (a, m, z, free) = ([0x1010, 1, 10, 0], [0x3030, 0x80, 0, 0], [0x2020, 2, 20, 0], [0xffff, 4, 40, 0]);
+    let (a_in, m_in, z_in) = ((0x1010, 1, 300, 0, 0), (0x3030, 0x80, 0, 7, 0), (0x2020, 2, 600, 1, 0));
+    let load = |all: &[[u16; 4]], want: &[(u16, u16, u16, u8, u32)]| {
+        load_timers_into(fixed(FlatBackend::default()), all, |ctx| assert_eq!(timers(ctx), want));
+    };
+    load(&[a, z, free, free], &[a_in, z_in]);
+    load(&[a, free, z], &[a_in, z_in]);
+    load(&[free, a, free], &[a_in]);
+    load(&[free, a, free, m, z], &[m_in, a_in, z_in]);
 }
 
 // The script file.

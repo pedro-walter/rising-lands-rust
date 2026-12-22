@@ -296,3 +296,89 @@ fn markers_spawn_next_to_free_ground_and_rings_find_tiles() {
     ctx.wr8(CLASS + 0x0705, 0x1f);
     assert_eq!(find_class_near(&mut ctx, 0x0505, 3, 0x1f, 0x1f), 0x0705, "bottom row");
 }
+
+// Fix C26: goods on the ground.
+
+use crate::ai::test_world::{ai_world, class, fill_class, fixed_ai_world, set_class};
+
+/// Food markers, and the most a tile holds.
+const FOOD: u8 = 1;
+const FULL: u32 = 0x1f;
+const HERE: u16 = 0x2020;
+
+/// The tiles with food, and how much.
+fn food(ctx: &Ctx) -> Vec<(u16, u32)> {
+    let all = (0..=0xffffu16).map(|t| (t, class(ctx, t)));
+    all.filter(|(_, c)| c.0 == FOOD + 0x42).map(|(t, c)| (t, c.1 as u32)).collect()
+}
+
+/// Every tile up to `r` away from [`HERE`] is taken by something else, but for that one.
+fn hem_in(ctx: &mut Ctx, r: u16) {
+    for y in 0x20 - r..=0x20 + r {
+        for x in 0x20 - r..=0x20 + r {
+            set_class(ctx, y << 8 | x, 0x1c, 0);
+        }
+    }
+    set_class(ctx, HERE, 0, 0);
+}
+
+#[test]
+fn c26_goods_without_room_near_by_go_to_the_corner_of_the_map_without_the_fix() {
+    let mut b = ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    hem_in(c, 5);
+    crate::map::scan::add_markers(c, HERE, FOOD, 33);
+    // The map has 64 by 64 tiles: nobody gets there.
+    assert_eq!(food(c), [(HERE, FULL), (0xffff, 2)]);
+}
+
+#[test]
+fn c26_goods_without_room_near_by_go_to_the_nearest_tile_that_has_some() {
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    hem_in(c, 5);
+    // Six tiles off in the ring around it, but straight on is nearer than the corners.
+    set_class(c, 0x1a1a, 0, 0);
+    crate::map::scan::add_markers(c, HERE, FOOD, 33);
+    assert_eq!(food(c), [(0x1a20, 2), (HERE, FULL)]);
+    set_class(c, 0x1a20, 0x1c, 0);
+    for t in [0x201a, 0x2026, 0x2620] {
+        set_class(c, t, 0x1c, 0);
+    }
+    crate::map::scan::add_markers(c, HERE, FOOD, 1);
+    assert_eq!(food(c), [(0x1a1f, 1), (HERE, FULL)]);
+}
+
+#[test]
+fn c26_every_piece_of_a_heap_stays_on_the_map() {
+    // In the middle, and in the corners of the map.
+    for at in [HERE, 0, 0x003f, 0x3f3f] {
+        let mut b = fixed_ai_world();
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        crate::layout::RNG_SEED.set(c, 1);
+        crate::map::scan::add_markers(c, at, FOOD, 6000);
+        let found = food(c);
+        assert_eq!(found.iter().map(|f| f.1).sum::<u32>(), 6000, "{at:#x}");
+        assert!(found.iter().all(|&(t, n)| t & 0xff < 64 && t >> 8 < 64 && n <= FULL), "{at:#x}");
+    }
+}
+
+#[test]
+fn c26_what_the_whole_map_has_no_room_for_is_lost() {
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    // Every tile is full of food, but for one off the map, which does not count.
+    fill_class(c, FOOD + 0x42);
+    set_class(c, 0x2040, 0, 0);
+    let before = food(c);
+    add_marker(c, HERE, FOOD);
+    assert_eq!(food(c), before);
+    set_class(c, 0x3f3f, FOOD + 0x42, 0x1e);
+    add_marker(c, HERE, FOOD);
+    assert_eq!(food(c).len(), before.len());
+    assert_eq!(class(c, 0x3f3f), (FOOD + 0x42, 0x1f), "the last tile of the map");
+}

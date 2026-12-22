@@ -194,6 +194,19 @@ fn a_footprint_has_to_stay_on_the_map() {
 }
 
 #[test]
+fn c30_a_footprint_ends_with_the_last_column_and_row() {
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    buildable_map(c);
+    let free = |c: &mut Ctx, centre| site_is_free(c, HOUSE as u32, centre) & 0xff;
+    size(c, HOUSE, 5, 1);
+    assert_eq!((free(c, 0x1002), free(c, 0x10fd), free(c, 0x10fe)), (1, 1, 0), "right");
+    size(c, HOUSE, 1, 5);
+    assert_eq!((free(c, 0x0210), free(c, 0xfd10), free(c, 0xfe10)), (1, 1, 0), "bottom");
+}
+
+#[test]
 fn a_gate_goes_into_a_wall() {
     let mut b = ai_world();
     let mut ctx = b.ctx();
