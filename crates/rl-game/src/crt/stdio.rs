@@ -30,11 +30,11 @@ const CONSOLE_FIND: u32 = 0x0049_9328;
 const CONSOLE_READ: u32 = 0x0049_9350;
 const CONSOLE_WRITE: u32 = 0x0049_9354;
 /// Pointer to the function returning the address of the runtime's per-thread error record.
-const ERR_RECORD: u32 = 0x0049_90cc;
+pub(crate) const ERR_RECORD: u32 = 0x0049_90cc;
 /// Default text/binary mode of `fopen` (0x200 means binary).
 const DEFAULT_MODE: u32 = 0x0049_931d;
 /// The open streams.
-const STREAMS: u32 = 0x0052_224c;
+pub(crate) const STREAMS: u32 = 0x0052_224c;
 /// The nodes of closed streams, kept for reuse.
 const FREE_STREAMS: u32 = 0x0052_2248;
 /// The handle table pointer, its initial size and the file flag table pointer.

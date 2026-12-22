@@ -3,50 +3,53 @@
 //! skipped as a whole are *unverified*.
 
 use crate::crt::{stdio, string};
-use crate::layout::ai::{CLAN_STATE_TAIL, SQUAD_HEADS, SQUAD_NEXT_FREE, TASK_LISTS};
+use crate::layout::ai::{self, CLAN_STATE_TAIL, SQUAD_HEADS, SQUAD_NEXT_FREE, TASK_LISTS};
+use crate::layout::objectives::{ZONE_B_COUNTER, Zone, ZoneB};
+use crate::layout::players::ClanState;
+use crate::layout::waves::{WAVE_TIMER_COUNT, WaveTimer};
 use crate::memory::{alloc_block_locked, free_locked_inline};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::savefile::{read, write};
 
-const TASKS: u32 = 0x512320;
+const TASKS: u32 = ai::Task::BASE;
 /// The list header of the free tasks: before the five headers at [`TASK_LISTS`].
-const TASKS_HEADER: u32 = 0x5148a0;
+const TASKS_HEADER: u32 = ai::TASKS_HEADER.addr;
 const TASKS_HEADER_BYTES: u32 = 0x70;
 const TASK_BYTES: u32 = 0x2580;
-const SQUADS: u32 = 0x51a9e0;
+const SQUADS: u32 = ai::Squad::BASE;
 const SQUADS_BYTES: u32 = 0xc80;
 const SQUAD_HEADS_BYTES: u32 = 0x1e0;
 
-const WAVE_TIMERS: u32 = 0x50a9d0;
-const MONSTER_TIMER_COUNT: u32 = 0x50a9ce;
+const WAVE_TIMERS: u32 = WaveTimer::BASE;
+const MONSTER_TIMER_COUNT: u32 = WAVE_TIMER_COUNT.addr;
 const MONSTER_LEVEL_BYTE: u32 = 0x50a9ca;
 
 /// A table of records that the map script keeps: a count word, then that many records.
-const TABLE_COUNT: u32 = 0x50b18c;
+const TABLE_COUNT: u32 = ai::SITE_COUNT.addr;
 /// The record's word (2 bytes each, from [`TABLE_COUNT`] + 2).
-const TABLE_WORDS: u32 = 0x50b18e;
+const TABLE_WORDS: u32 = ai::SITE_TILES.addr;
 /// The record's dword.
-const TABLE_DWORDS: u32 = 0x50b76c;
+const TABLE_DWORDS: u32 = ai::SITE_MASKS.addr;
 /// The record's byte (written at +1 by [`load_table_v1`]).
-const TABLE_BYTES: u32 = 0x50c324;
+const TABLE_BYTES: u32 = ai::SITE_OCCUPANTS.addr;
 
 /// The zone table ([`crate::layout::objectives::Zone`]: 400 records of 10 bytes) and the 100 of the
 /// second table behind it.
-const ZONES: u32 = 0x50c614;
-const ZONES_B: u32 = ZONES + 0xfa0;
-const ZONES_B_COUNTER: u32 = ZONES + 0x1388;
+const ZONES: u32 = Zone::BASE;
+const ZONES_B: u32 = ZoneB::BASE;
+const ZONES_B_COUNTER: u32 = ZONE_B_COUNTER.addr;
 
 /// Four rows of 100 words, 200 bytes a row.
-const WORD_ROWS: u32 = 0x511ffc;
+const WORD_ROWS: u32 = ai::WORD_ROWS.addr;
 
 /// The AI script's nodes (`0x14` bytes each, up to 0x4b0) and the table of command words behind
 /// them.
-const SCRIPT_NODES: u32 = 0x514910;
-const SCRIPT_ENTRY: u32 = 0x51a720;
+const SCRIPT_NODES: u32 = ai::ScriptNode::BASE;
+const SCRIPT_ENTRY: u32 = ai::SCRIPT_ENTRIES.addr;
 /// The count of nodes left once the first four are skipped.
-const SCRIPT_NODE_COUNT: u32 = 0x514900;
+const SCRIPT_NODE_COUNT: u32 = ai::SCRIPT_NODE_COUNT.addr;
 /// The table of (name, value) pairs a node's name is looked up in, ended by a null name.
-const SCRIPT_NAMES: u32 = 0x498454;
+const SCRIPT_NAMES: u32 = ai::SCRIPT_NAMES.addr;
 
 /// Guest `0x47e437`: loads the AI script file `path`: a 16-byte header (tag `RULE`, the size of
 /// the string block at +8, the node count at +0xc and the entry count at +0xe), the nodes, the
@@ -404,8 +407,8 @@ pub fn save_squads(ctx: &mut Ctx) {
     write(ctx, SQUAD_HEADS.addr, SQUAD_HEADS_BYTES);
 }
 
-/// Where the four clans' state ([`crate::layout::players::ClanState`], 0x40 bytes) is.
-const CLAN_STATE: u32 = 0x51a98c;
+/// Where the four clans' state ([`ClanState`], 0x40 bytes) is.
+const CLAN_STATE: u32 = ClanState::BASE;
 
 /// Guest `0x47fb6c`: loads the AI's part of a saved game: the clan state, the tasks, the squads,
 /// the AI clan records (both parts and the third), the monster waves, the script table, the tail

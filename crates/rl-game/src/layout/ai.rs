@@ -79,8 +79,9 @@ view! {
 
 /// Where [`crate::ai::squads::alloc`] starts looking for a free squad.
 pub const SQUAD_NEXT_FREE: Global<i32> = Global::new(0x51b660);
-/// The first squad of each clan and kind, -1 when none: `clan * 24 + kind`.
-pub const SQUAD_HEADS: Array<i32> = Array::new(0x51b664, 96);
+/// The first squad of each clan (the monsters, clan 4, included) and kind, -1 when none:
+/// `clan * 24 + kind`.
+pub const SQUAD_HEADS: Array<i32> = Array::new(0x51b664, 5 * 24);
 /// Squad kinds per clan in [`SQUAD_HEADS`].
 pub const SQUAD_KINDS: u32 = 24;
 /// The squad and unit of the member walk ([`crate::ai::squads::first_unit`]).
@@ -250,3 +251,30 @@ pub const AI_PHASE_A: u32 = 0x498c10;
 pub const AI_PHASE_B: u32 = 0x498c38;
 pub const AI_PHASE_C: u32 = 0x498c4c;
 pub const AI_PHASE_QUADS: u32 = 0x498c60;
+
+/// The building sites the map lays out for the AI ([`crate::ai::ghosts`]): how many there are, then per
+/// site its tile (0xffff when unused), a dword with a bit per building type or clan that may not use
+/// it, and the clan that claimed it (0xff when free).
+pub const SITE_COUNT: Global<u16> = Global::new(0x50b18c);
+pub const SITE_TILES: Array<u16> = Array::new(0x50b18e, 750);
+pub const SITE_MASKS: Array<u32> = Array::new(0x50b76c, 750);
+pub const SITE_OCCUPANTS: Array<u8> = Array::new(0x50c324, 750);
+
+/// The header of the list of free tasks, before the five of [`TASK_LISTS`].
+pub const TASKS_HEADER: ListHeader = ListHeader::from_addr(0x5148a0);
+
+view! {
+    /// A node of the AI's script, 0x4b0 at most. Only the field the loader looks at.
+    pub ScriptNode @ 0x514910, stride 0x14, count 0x4b0 {
+        /// The routine of the node; in the file, with the top bit set, the offset of its name.
+        routine: u32 @ 0x0,
+    }
+}
+/// The first node of each task kind, right behind the nodes.
+pub const SCRIPT_ENTRIES: Array<u16> = Array::new(0x51a720, 0x40);
+/// The number of nodes, without the first four.
+pub const SCRIPT_NODE_COUNT: Global<u32> = Global::new(0x514900);
+/// Pairs of dwords (the address of a name, the routine), ended by a 0.
+pub const SCRIPT_NAMES: Array<u32> = Array::new(0x498454, 2);
+/// Four rows of 100 words. Role *unverified*.
+pub const WORD_ROWS: Array<u16> = Array::new(0x511ffc, 400);

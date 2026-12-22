@@ -45,3 +45,20 @@ view! {
         spare: u16 @ 0x8,
     }
 }
+
+view! {
+    /// A record of the second table of zones, right behind the first ([`Zone`]). Roles *unverified*.
+    pub ZoneB @ 0x50d5b4, stride 10, count 100 {
+        /// 200 in a free record.
+        kind: u8 @ 0x0,
+        b1: u8 @ 0x1,
+        w2: u16 @ 0x2,
+        b4: u8 @ 0x4,
+        b5: u8 @ 0x5,
+        w6: u16 @ 0x6,
+        b8: u8 @ 0x8,
+        b9: u8 @ 0x9,
+    }
+}
+/// The dword behind the [`ZoneB`] table, cleared when it is loaded.
+pub const ZONE_B_COUNTER: Global<u32> = Global::new(0x50d99c);

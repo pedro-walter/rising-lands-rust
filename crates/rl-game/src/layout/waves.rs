@@ -3,13 +3,33 @@
 use rl_mem::{Array, Global, view};
 
 view! {
-    /// A wave timer (spawn point when it has an interval), 8 per map, loaded from the `.ETA`:
-    /// tile, level mask, interval, current level, last time, in that order (offsets and widths
-    /// *unverified*). `docs/re/AI.md`.
-    pub WaveTimer @ 0x50a9d0, stride 12, count 8 {
-        raw: [u8; 12] @ 0x0,
+    /// A wave timer (a spawn point when it has an interval, else an ambush point), up to 8 per map in
+    /// the `.ETA`, in a table of 100. `docs/re/AI.md`.
+    pub WaveTimer @ 0x50a9d0, stride 12, count 100 {
+        /// The tile, 0xffff when the record is free.
+        tile: u16 @ 0x0,
+        /// A bit per level it may send.
+        levels: u16 @ 0x2,
+        /// Ticks between two waves, 0 for an ambush point.
+        interval: u16 @ 0x4,
+        /// The current level, 0xff for none.
+        level: u8 @ 0x6,
+        /// The tick of the last wave.
+        last: u32 @ 0x8,
     }
 }
+
+/// The `HumanOnly` flag of `MONSTRE.INI`: squads leave the computer clans alone.
+pub const HUMAN_ONLY: Global<u8> = Global::new(0x50a9bc);
+/// The chances in percent of the three special targets of a squad, in the order `MONSTRE.INI` is
+/// read: the player's storage, the storage of the clan drawn, an ambush point.
+pub const TARGET_CHANCES: Array<u32> = Array::new(0x50a9c0, 3);
+/// Set once the wave timers run (on the first tick of a map).
+pub const WAVES_STARTED: Global<u8> = Global::new(0x50a9cc);
+/// How many [`WaveTimer`] records are in use.
+pub const WAVE_TIMER_COUNT: Global<u16> = Global::new(0x50a9ce);
+/// The ambush point (a [`WaveTimer`] index) a squad was last sent to.
+pub const AMBUSH_CURSOR: Global<u32> = Global::new(0x5223d4);
 
 /// Records in [`MonsterOrder`]'s table (capped at 16 by F04, `docs/FIXES.md`). `docs/re/AI.md`.
 pub const MONSTER_QUEUE_COUNT: Global<u32> = Global::new(0x50ae80);
@@ -24,14 +44,20 @@ view! {
         entry: u32 @ 0x4,
         /// Timer. Width *unverified*.
         timer: u32 @ 0x8,
-        /// `tile | command << 16`.
-        tile_command: u32 @ 0xc,
+        /// The tile it is about.
+        tile: u16 @ 0xc,
+        /// The task kind, or 0x31 for a march.
+        command: u16 @ 0xe,
     }
 }
 
-/// Unit counts per wave level, `level * 26 + unit type`; rebuilt from `MONSTRE.INI` after a load
-/// (F05). The length is *unverified*. `docs/re/AI.md`.
-pub const WAVE_UNITS: Array<u8> = Array::new(0x50af84, 26);
+/// Unit counts per wave level (16), `level * 26 + unit type`; rebuilt from `MONSTRE.INI` after a load
+/// (F05). `docs/re/AI.md`.
+pub const WAVE_UNITS: Array<u8> = Array::new(0x50af84, 16 * 26);
+/// How many units each of the 16 wave levels has.
+pub const WAVE_SIZES: Array<u8> = Array::new(0x50b124, 16);
+/// Two dwords set when the monsters of a map are gathered in squads. Role *unverified*.
+pub const MONSTERS_GATHERED: Array<u32> = Array::new(0x50b17c, 2);
 
 /// Monster group value to unit type. `docs/re/AI.md`.
 pub const MONSTER_GROUP_KINDS: Array<u8> = Array::new(0x498400, 8);

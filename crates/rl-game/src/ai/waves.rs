@@ -142,24 +142,24 @@ pub fn end_order(ctx: &mut Ctx, order: u32) {
 }
 
 /// Wave timers (`0x50a9d0`, 12 bytes each), 100 slots when the INI sets them up.
-const TIMERS: u32 = 0x50a9d0;
+const TIMERS: u32 = WaveTimer::BASE;
 /// The flag byte, a count word and three dwords the monster INI sets (`0x50a9bc`..`0x50a9c8`).
-const INI_FLAG: u32 = 0x50a9bc;
-const INI_VALUES: u32 = 0x50a9c0;
+const INI_FLAG: u32 = HUMAN_ONLY.addr;
+const INI_VALUES: u32 = TARGET_CHANCES.addr;
 /// A byte cleared when the squad is formed (`0x47af90`) and loaded with the save.
-const WAVE_BYTE: u32 = 0x50a9cc;
+const WAVE_BYTE: u32 = WAVES_STARTED.addr;
 /// The word after it: the number of wave timers kept in a save.
-const TIMER_COUNT: u32 = 0x50a9ce;
+const TIMER_COUNT: u32 = WAVE_TIMER_COUNT.addr;
 /// Unit counts per wave level and unit type (`0x50af84`, 26 per level, 16 levels).
-const UNITS: u32 = 0x50af84;
+const UNITS: u32 = WAVE_UNITS.addr;
 /// A byte per wave level: how many units of the level were counted (`0x50b124`).
-const LEVEL_COUNTS: u32 = 0x50b124;
+const LEVEL_COUNTS: u32 = WAVE_SIZES.addr;
 /// The two dwords set when the squad is formed.
-const SQUAD_STATE: [u32; 2] = [0x50b17c, 0x50b180];
+const SQUAD_STATE: [u32; 2] = [MONSTERS_GATHERED.at(0), MONSTERS_GATHERED.at(1)];
 
 /// The four monster INI values: (the file, the section, the key, the default) addresses. The
 /// first is a flag, the others are stored as dwords at [`INI_VALUES`].
-const INI_PARAMS: [(u32, u32, u32, u32); 4] = [
+pub(super) const INI_PARAMS: [(u32, u32, u32, u32); 4] = [
     (0x494e4c, 0x494e64, 0x494e5a, 0),
     (0x494e6c, 0x494e8a, 0x494e7a, 5),
     (0x494e92, 0x494eac, 0x494ea0, 2),
@@ -594,7 +594,7 @@ pub fn queue_order(ctx: &mut Ctx, kind: u32, squad: u32, tile: u16, extra: u16) 
 
 /// The cursor over the wave timers that [`tick`] moves on when it looks for a tile without an
 /// interval (`0x5223d4`).
-const TIMER_CURSOR: u32 = 0x5223d4;
+const TIMER_CURSOR: u32 = AMBUSH_CURSOR.addr;
 /// What a lost squad's march timer restarts at.
 const MARCH_TIMER: u32 = 0x1c2;
 /// Tries left for each kind of target of a lost squad.

@@ -38,11 +38,15 @@ mod control_tests;
 #[cfg(test)]
 mod economy_tests;
 #[cfg(test)]
+mod ghost_tests;
+#[cfg(test)]
 mod planner_tests;
 #[cfg(test)]
 mod profile_tests;
 #[cfg(test)]
 mod resource_tests;
+#[cfg(test)]
+mod saveload_tests;
 #[cfg(test)]
 mod site_tests;
 #[cfg(test)]
@@ -53,6 +57,8 @@ pub(crate) mod test_world;
 mod tests;
 #[cfg(test)]
 mod war_tests;
+#[cfg(test)]
+mod wave_tests;
 
 /// Guest `0x4846a7`: sets `clan`'s phase ([`AiClan::phase`]) and the value [`AI_PHASE_A`] holds
 /// for it.

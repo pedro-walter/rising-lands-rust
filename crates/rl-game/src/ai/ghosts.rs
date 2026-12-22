@@ -2,18 +2,19 @@
 //! a bit mask of clans per site, an occupant byte), the geometry of a site's footprint, and the
 //! scans that decide whether a footprint is free or taken. `docs/re/AI.md`.
 
+use crate::layout::ai;
 use crate::layout::buildings::{Building, OWNER_UNDER_CONSTRUCTION};
 use crate::port::{Ctx, Mem, port};
 use crate::{buildings, map, misc};
 
 /// Number of records in the site table (a word).
-const SITE_COUNT: u32 = 0x50b18c;
+const SITE_COUNT: u32 = ai::SITE_COUNT.addr;
 /// Per record: the site's tile (`0xffff` when the record is unused), a word each.
-const SITE_TILES: u32 = 0x50b18e;
+const SITE_TILES: u32 = ai::SITE_TILES.addr;
 /// Per record: a dword whose bit `n` is set when clan or kind `n` has used the site.
-const SITE_MASKS: u32 = 0x50b76c;
+const SITE_MASKS: u32 = ai::SITE_MASKS.addr;
 /// Per record: the occupant byte (`0xff` when the site is free).
-const SITE_OCCUPANTS: u32 = 0x50c324;
+const SITE_OCCUPANTS: u32 = ai::SITE_OCCUPANTS.addr;
 /// Pointer to the map's terrain class byte per tile.
 const TILE_CLASS_PTR: u32 = 0x507d74;
 /// Pointer to the map's occupant word per tile.
