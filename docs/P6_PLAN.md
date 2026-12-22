@@ -110,7 +110,7 @@ C is cut into batch files only once P6-15 and P6-16 have shown that the bridge w
 | P6-41 | Save extension: a tagged block after the original data, written only when a feature needs it. Holds orders 5-16, the random seed (C11), rally points, queues. That the original ignores it is assumed | now | S-M |
 | P6-42 | Control groups: double press centres the view (Shift + number does it already) | after P6-40 | S |
 | P6-43 | Research progress shown | after P6-40 | S |
-| P6-44 | Autosave, single player | after P6-40 | S-M |
+| P6-44, 51, 52 | Campaigns with mission select and autosave (owner's idea, `docs/CAMPAIGN_PLAN.md`) | after P6-40 | L |
 | P6-45 | Mod folder for loose files in the game's own formats; PNG and WAV later | now | S-M |
 | P6-46 | Replay files for players | now | M |
 | P6-47 | Skirmish, trial only: the five network maps and some campaign maps against computer clans. The clans built nothing in 18,000 steps on one map (MP-03), so the maps are the risk | now | S |
