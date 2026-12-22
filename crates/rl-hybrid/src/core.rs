@@ -2,8 +2,8 @@
 //! ([`HostRam`]). The message pump and clock (`win32.rs`), lockstep replay and the frame hashes
 //! (`lockstep.rs`), input, network sync and the multiplayer trace work on a [`Core`].
 
-use rl_game::input::group_press::GroupPress;
 use crate::{com, vfs::Vfs};
+use rl_game::input::group_press::GroupPress;
 use rl_game::rules::{Profile, Rules};
 use std::{collections::VecDeque, path::Path, time::Instant};
 

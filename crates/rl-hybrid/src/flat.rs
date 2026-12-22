@@ -489,14 +489,6 @@ impl Backend for FlatBackend<'_, '_> {
         self.link.with(|st| st.core.player_features)
     }
 
-    fn group_key(&mut self, key: GroupKey) -> bool {
-        self.link.with(|st| st.core.player_features && st.core.group_press.key(key))
-    }
-
-    fn research_in_panel(&mut self) -> bool {
-        self.link.with(|st| st.core.player_features)
-    }
-
     fn ai_tick_end(&mut self, clan: u8) {
         self.link.with(|st| crate::netsync::ai_tick_end(&mut st.core, clan));
     }

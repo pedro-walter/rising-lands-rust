@@ -640,3 +640,17 @@ fn other_custom_commands_reach_the_debug_commands() {
     wr_bytes(a.m.core_mut(), rl_hybrid::core::HEAP_BASE + 2, &[1]);
     assert!(a.custom_command("bld", ""));
 }
+
+#[test]
+fn a_players_features_are_on_in_a_window_only() {
+    for (env, headless, lockstep, on) in [
+        (None, false, false, true),
+        (None, true, false, false),
+        (None, false, true, false),
+        (Some("1"), true, true, true),
+        (Some("0"), false, false, false),
+        (Some(""), true, false, false),
+    ] {
+        assert_eq!(player_features(env, headless, lockstep), on, "{env:?} {headless} {lockstep}");
+    }
+}
