@@ -3,6 +3,7 @@
 //! (`lockstep.rs`), input, network sync and the multiplayer trace work on a [`Core`].
 
 use crate::{com, vfs::Vfs};
+use rl_game::bridge::Bridge;
 use rl_game::rules::{Profile, Rules};
 use std::{collections::VecDeque, path::Path, time::Instant};
 
@@ -123,6 +124,8 @@ pub struct Core {
     pub netsync: crate::netsync::Netsync,
     /// Guest memory, all of it host-allocated ([`HostRam`]): the image, the stack, the heap, the stubs.
     pub ram: Vec<HostRam>,
+    /// The state that structs own instead of guest memory ([`Core::with_memory`]).
+    pub bridge: Bridge,
 }
 
 impl Core {
@@ -167,6 +170,7 @@ impl Core {
             digest: None,
             netsync: Default::default(),
             ram: Vec::new(),
+            bridge: Bridge::default(),
         }
     }
 
@@ -214,14 +218,46 @@ impl Core {
         }
     }
 
+    /// Runs `f` with the whole state in guest memory, for whatever looks at the original's addresses
+    /// from outside the ports: hashes, dumps, the debug console, the network. What `f` writes there
+    /// counts. (`docs/BRIDGE.md`)
+    pub fn with_memory<R>(&mut self, f: impl FnOnce(&mut Core) -> R) -> R {
+        let exported = self.export_state();
+        let r = f(self);
+        if exported {
+            self.import_state();
+        }
+        r
+    }
+
+    /// Puts the state that structs own into guest memory, which holds the truth from then on. False if
+    /// it did already.
+    pub fn export_state(&mut self) -> bool {
+        let heap = &self.heap;
+        self.bridge.export(&mut GuestRam { ram: &mut self.ram }, &|p| heap.block(p))
+    }
+
+    /// Gives the state back to its structs, as the ports need it. False if they had it already.
+    pub fn import_state(&mut self) -> bool {
+        let heap = &self.heap;
+        self.bridge.import(&mut GuestRam { ram: &mut self.ram }, &|p| heap.block(p))
+    }
+
+    /// Where guest memory has what structs own, `[lo, hi)`, in address order.
+    pub fn moved_places(&self) -> Vec<(u32, u32)> {
+        self.bridge.places(self, &|p| self.heap.block(p))
+    }
+
     /// The guest bytes `[lo, hi)` in place, if one block holds all of them.
     pub fn slice(&self, lo: u32, hi: u32) -> Option<&[u8]> {
+        self.bridge.guard(lo, (hi - lo) as usize, "a read");
         self.ram.iter().find_map(|r| r.get(lo, hi))
     }
 
     /// Reads guest memory into `out`, across adjacent blocks. False if a byte is not mapped (what
     /// was read so far is in `out`).
     pub fn read(&self, addr: u32, out: &mut [u8]) -> bool {
+        self.bridge.guard(addr, out.len(), "a read");
         let mut at = addr as u64;
         let mut done = 0;
         while done < out.len() {
@@ -237,6 +273,7 @@ impl Core {
     /// Writes guest memory, across adjacent blocks. False if a byte is not mapped (nothing is
     /// written then).
     pub fn write(&mut self, addr: u32, data: &[u8]) -> bool {
+        self.bridge.guard(addr, data.len(), "a write");
         let mut at = addr as u64;
         let end = at + data.len() as u64;
         while at < end {
@@ -262,10 +299,12 @@ impl Core {
 /// dropped.
 impl rl_mem::Mem for Core {
     fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+        self.bridge.guard(addr, out.len(), "a read");
         GuestRam::read(&self.ram, addr, out);
     }
 
     fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+        self.bridge.guard(addr, data.len(), "a write");
         GuestRam::write(&mut self.ram, addr, data);
     }
 }
@@ -358,6 +397,7 @@ impl Core {
     /// lockstep run unless `RL_MP_NET`), network sync, the multiplayer trace and the lockstep session.
     pub fn configure(&mut self, exe: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         let config = crate::lockstep::Config::from_env()?;
+        self.bridge.check = std::env::var_os("RL_BRIDGE_CHECK").is_some_and(|v| v == "1");
         self.rules = rules_from_env()?;
         if self.rules != Default::default() {
             eprintln!("rules profile: {} (RL_RULES)", self.rules.profile.name());

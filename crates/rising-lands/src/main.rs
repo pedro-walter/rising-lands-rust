@@ -28,12 +28,11 @@ fn run_custom_command(m: &mut dyn Driver, cmd: &str, arg: &str) -> bool {
         "mem" => {
             if let Some((a, l)) = arg.split_once(':') {
                 let (a, l) = (u32::from_str_radix(a, 16).unwrap_or(0), usize::from_str_radix(l, 16).unwrap_or(0));
-                eprintln!("[mem {a:x}] {:02x?}", rd_bytes(m.core(), a, l));
+                eprintln!("[mem {a:x}] {:02x?}", m.core_mut().with_memory(|c| rd_bytes(c, a, l)));
             }
         }
         // Debug: list the building table (index, +1, +2, +8, +0x72, +0x7c, +0xab).
-        "bld" => {
-            let c = m.core();
+        "bld" => m.core_mut().with_memory(|c| {
             let base = rd32(c, 0x4e19a0);
             eprintln!("[bld] base={base:#x} blds={:#x}", rd32(c, 0x4e19a4));
             for i in 0..800u32 {
@@ -59,12 +58,14 @@ fn run_custom_command(m: &mut dyn Driver, cmd: &str, arg: &str) -> bool {
                     );
                 }
             }
-        }
+        }),
         // Debug: `find a,b` lists guest addresses holding the u16/u32 value `a` with `b` within the next 16 bytes (decimal).
         "find" => {
             let (a, b) = xy(arg);
-            for r in &m.core().ram {
-                let (lo, buf) = (r.base() as u64, rd_bytes(m.core(), r.base(), r.len() as usize));
+            let regions = m.core_mut().with_memory(|c| {
+                c.ram.iter().map(|r| (r.base() as u64, rd_bytes(c, r.base(), r.len() as usize))).collect::<Vec<_>>()
+            });
+            for (lo, buf) in regions {
                 for w in [2usize, 4] {
                     let g = |i: usize| (0..w).fold(0i64, |v, k| v | (buf[i + k] as i64) << (8 * k));
                     for i in (0..buf.len().saturating_sub(24)).step_by(w) {

@@ -977,6 +977,12 @@ impl Backend for Guest {
     fn host(&mut self) -> rl_host::Services<'_> {
         rl_host::Services { dsound: Box::new(&mut self.ds), ..self.flat.host() }
     }
+    fn state(&self) -> &crate::bridge::State {
+        self.flat.state()
+    }
+    fn state_mut(&mut self) -> &mut crate::bridge::State {
+        self.flat.state_mut()
+    }
     fn rules(&self) -> Rules {
         Rules::default()
     }

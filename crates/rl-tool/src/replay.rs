@@ -145,6 +145,7 @@ impl Run {
             "RL_NET_PORT",
             // The original rules, unless the script or the recording asks for `fixed` (`env`).
             "RL_RULES",
+            "RL_BRIDGE_CHECK",
         ] {
             c.env_remove(k);
         }
@@ -344,6 +345,10 @@ pub(crate) fn replay_with(
         env.push(profile::fixed_env());
     }
     env.push(crate::observe::run_env(&dir, tag)?);
+    // The second run looks for mistakes at the bridge as well (`docs/BRIDGE.md`): its hashes are the same.
+    if tag == "run1" {
+        env.push(("RL_BRIDGE_CHECK".into(), "1".into()));
+    }
     let bin = bin.map(Path::to_path_buf);
     Run { bin, args: Vec::new(), env, user: dir.join(format!("user-{tag}")) }.exec()?;
     read_hashes(&hashes)

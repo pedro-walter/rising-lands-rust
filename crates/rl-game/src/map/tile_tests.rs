@@ -358,7 +358,7 @@ fn c26_every_piece_of_a_heap_stays_on_the_map() {
         let mut b = fixed_ai_world();
         let mut ctx = b.ctx();
         let c = &mut ctx;
-        crate::layout::RNG_SEED.set(c, 1);
+        c.state_mut().rng.seed = 1;
         crate::map::scan::add_markers(c, at, FOOD, 6000);
         let found = food(c);
         assert_eq!(found.iter().map(|f| f.1).sum::<u32>(), 6000, "{at:#x}");

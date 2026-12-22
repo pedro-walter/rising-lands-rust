@@ -81,7 +81,7 @@ fn buttons_are_found_by_position() {
 fn points_start_in_range_and_drift() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    crate::layout::RNG_SEED.set(&mut ctx, 12345);
+    ctx.state_mut().rng.seed = 12345;
     init_points(&mut ctx);
     for i in 0..POINT_COUNT {
         let e = POINTS + i * 6;

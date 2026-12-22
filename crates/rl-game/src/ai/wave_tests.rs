@@ -12,7 +12,7 @@ use crate::layout::map::{TILE_CLASS_PTR, TILE_OCCUPANT_PTR};
 use crate::layout::players::{CONTROLLER_AI, player};
 use crate::layout::units::{LIST_OWNER, unit};
 use crate::layout::waves::*;
-use crate::layout::{CAMPAIGN_MISSION, RNG_SEED, TICK_COUNTER};
+use crate::layout::{CAMPAIGN_MISSION, TICK_COUNTER};
 use crate::port::{Ctx, Mem};
 use crate::rng;
 
@@ -90,12 +90,12 @@ fn set_wave(ctx: &mut Ctx, level: u32, units: &[(u8, u8)]) {
 fn next_randoms<const N: usize>(ctx: &mut Ctx, want: impl Fn([u32; N]) -> bool) {
     let draws = |mut s: u32| std::array::from_fn(|_| rng::step(&mut s));
     let seed = (1..).find(|&s| want(draws(s))).unwrap();
-    RNG_SEED.set(ctx, seed);
+    ctx.state_mut().rng.seed = seed;
 }
 
 /// How many random numbers were drawn since the seed was `seed`.
 fn drawn(ctx: &Ctx, mut seed: u32) -> usize {
-    let now = RNG_SEED.get(ctx);
+    let now = ctx.state().rng.seed;
     (0..1000)
         .find(|_| {
             let found = seed == now;
@@ -165,7 +165,7 @@ fn a_map_starts_with_the_waves_of_the_ini() {
         WaveTimer::at(99).set_interval(c, 5);
         WaveTimer::at(99).set_last(c, 5);
         WaveTimer::at(100).set_tile(c, 0x1234);
-        RNG_SEED.set(c, 77);
+        c.state_mut().rng.seed = 77;
         load_ini(c);
         let units = vec![(0, 0x16, 1), (1, 0x14, 2), (1, 0x15, 1), (3, 0x17, 1), (15, 0x15, 4)];
         assert_eq!(waves(c), (units, vec![(0, 1), (1, 3), (3, 1), (15, 4)]));
@@ -1025,7 +1025,7 @@ fn a_target_has_to_be_in_reach() {
     let mut tries = |c: &mut Ctx, want: Option<(u32, u16)>| {
         // The number is drawn again in `target_of`; look at what is left after it.
         next_randoms(c, |r: [u32; 2]| (r[0] + 1) & 3 == 2 && r[1] % 100 == 50);
-        seed = RNG_SEED.get(c);
+        seed = c.state().rng.seed;
         assert_eq!(target_of(c, s, 2, 50), want);
         drawn(c, seed) - 2
     };

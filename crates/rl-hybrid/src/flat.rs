@@ -21,6 +21,7 @@ use crate::core::{AsCore, Backend as HostBackend, CALL_TRAP, Console, Core, Driv
 use crate::natives::Natives;
 use corosensei::stack::DefaultStack;
 use corosensei::{Coroutine, CoroutineResult, Yielder};
+use rl_game::bridge::State;
 use rl_game::port::{AiNotice, AiTick, Backend, Ctx, F80, Fpu, GUARD_LEN, Poll, Port, Regs};
 use rl_mem::STACK_TOP;
 use std::cell::Cell;
@@ -167,6 +168,7 @@ impl FlatMachine {
             return Err(format!("flat machine stopped: {f}").into());
         }
         crate::lockstep::before_step(self);
+        self.st.core.import_state();
         let entry = self.entry;
         let game = self.game.get_or_insert_with(|| {
             Coroutine::with_stack(
@@ -241,6 +243,8 @@ impl Console for FlatMachine {
         let Some(p) = self.st.natives.get(target) else {
             return Err(format!("no port at {target:#x}: there is no guest code to run"));
         };
+        // The console works on guest memory, the port on the structs.
+        let imported = self.st.core.import_state();
         let (saved_regs, saved_fpu) = (self.st.regs, self.st.fpu);
         let mut esp = saved_regs.esp.wrapping_sub(0x100);
         for a in stack.iter().rev() {
@@ -273,6 +277,9 @@ impl Console for FlatMachine {
         let eax = self.st.regs.eax;
         stopped_early |= self.st.stop.take().is_some();
         (self.st.regs, self.st.fpu) = (saved_regs, saved_fpu);
+        if imported {
+            self.st.core.export_state();
+        }
         if let Some(f) = &self.st.failure {
             return Err(format!("flat machine stopped: {f}"));
         }
@@ -409,6 +416,24 @@ impl Backend for FlatBackend<'_, '_> {
         self.link.with(|st| st.core.rules)
     }
 
+    fn state(&self) -> &State {
+        // SAFETY: as in `host`: the borrow lasts as long as that of `self`.
+        unsafe { &*self.link.st.get() }.core.bridge.state()
+    }
+
+    fn state_mut(&mut self) -> &mut State {
+        // SAFETY: as in `host`.
+        unsafe { &mut *self.link.st.get() }.core.bridge.state_mut()
+    }
+
+    fn export_state(&mut self) -> bool {
+        self.link.with(|st| st.core.export_state())
+    }
+
+    fn import_state(&mut self) {
+        self.link.with(|st| st.core.import_state());
+    }
+
     fn native(&self, addr: u32) -> Option<&'static Port> {
         self.link.with(|st| st.natives.get(addr))
     }
@@ -526,6 +551,7 @@ pub(crate) mod tests {
     const ADD: u32 = 0x401020;
     const WAITS: u32 = 0x401030;
     const WILD: u32 = 0x401050;
+    const SEEDED: u32 = 0x401058;
     /// No port here.
     const GUEST: u32 = 0x401f80;
 
@@ -675,6 +701,14 @@ pub(crate) mod tests {
         7
     }
 
+    /// Answers the random seed and adds one to it.
+    #[port(0x401058, abi = "-> eax", check = tag(0xe5))]
+    fn seeded(ctx: &mut Ctx) -> u32 {
+        let seed = ctx.state().rng.seed;
+        ctx.state_mut().rng.seed += 1;
+        seed
+    }
+
     /// Polls: a console call of it is cut short.
     #[port(0x401030, abi = "-> eax", check = tag(0xe3), resumable)]
     fn waits(ctx: &mut Resumable) -> u32 {
@@ -685,7 +719,7 @@ pub(crate) mod tests {
 
     fn exe() -> Vec<u8> {
         let mut c = vec![0x90; 0x60];
-        for (at, mark) in [(MAIN, 0xe0), (WND_PROC, 0xe1), (ADD, 0xe2), (WAITS, 0xe3), (WILD, 0xe4)] {
+        for (at, mark) in [(MAIN, 0xe0), (WND_PROC, 0xe1), (ADD, 0xe2), (WAITS, 0xe3), (SEEDED, 0xe5), (WILD, 0xe4)] {
             let o = (at - 0x401000) as usize;
             c[o..o + 8].copy_from_slice(&stub(mark));
         }
@@ -767,6 +801,25 @@ pub(crate) mod tests {
         m.core_mut().quit = true;
         assert_eq!(m.step().unwrap(), None, "the quit message");
         assert_eq!(m.step().unwrap(), Some(0));
+    }
+
+    /// The console sees what structs own at the original's address, and a port it calls sees what it wrote.
+    #[test]
+    fn the_console_and_the_ports_share_the_state() {
+        for check in [false, true] {
+            let mut m = flat(0);
+            m.core_mut().bridge.check = check;
+            assert_eq!(m.step().unwrap(), None);
+            m.core_mut().bridge.state_mut().rng.seed = 0x0102_0304;
+            assert_eq!(m.console("peek 497164 4"), "04 03 02 01");
+            m.console("poke 497164 77 4");
+            assert_eq!(m.core().bridge.state().rng.seed, 77);
+            assert_eq!(m.console(&format!("call {SEEDED:x}")), "EAX = 0x4d");
+            assert_eq!(m.core().bridge.state().rng.seed, 78);
+            assert_eq!(m.console("peek 497164 4"), "4e 00 00 00");
+            let seen = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rd32(m.core(), 0x497164)));
+            assert_eq!(seen.is_err(), check, "the old place, from outside");
+        }
     }
 
     #[test]

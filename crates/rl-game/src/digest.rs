@@ -347,42 +347,7 @@ impl<'a, M: Mem + ?Sized> Memory<'a, M> {
     }
 
     fn pieces(&self, f: &Field) -> Vec<Piece> {
-        let mut v = Vec::new();
-        let len = f.stride * f.count;
-        let data = |v: &mut Vec<Piece>, ptr: u32| {
-            v.push(Piece::Link(ptr, ptr + 4));
-            if let Some((lo, hi)) = self.block(self.mem.rd32(ptr)) {
-                v.push(Piece::Data(lo, if len == 0 { hi } else { hi.min(lo + len) }));
-            }
-        };
-        match f.place {
-            Place::At(lo) => v.push(Piece::Data(lo, lo + len)),
-            Place::Block(ptr) => data(&mut v, ptr),
-            Place::Blocks { at, n } => (0..n).for_each(|i| data(&mut v, at + i * 4)),
-            Place::Rows { ptr, n } => {
-                v.push(Piece::Link(ptr, ptr + 4));
-                if let Some((lo, hi)) = self.block(self.mem.rd32(ptr)) {
-                    (0..n.min((hi - lo) / 4)).for_each(|i| data(&mut v, lo + i * 4));
-                }
-            }
-            Place::Pictures(ptr) => {
-                v.push(Piece::Link(ptr, ptr + 4));
-                let Some((head, _)) = self.block(self.mem.rd32(ptr)) else { return v };
-                v.push(Piece::Link(head, head + 8));
-                let Some((lo, hi)) = self.block(self.mem.rd32(head + 4)) else { return v };
-                let n = (self.mem.rd16(head) as u32).min((hi - lo) / 4);
-                for at in (lo..lo + n * 4).step_by(4) {
-                    v.push(Piece::Link(at, at + 4));
-                    let Some((rec, _)) = self.block(self.mem.rd32(at)) else { continue };
-                    v.push(Piece::Data(rec, rec + 8));
-                    v.push(Piece::Link(rec + 8, rec + 12));
-                    if let Some((lo, hi)) = self.block(self.mem.rd32(rec + 8)) {
-                        v.push(Piece::Data(lo, hi));
-                    }
-                }
-            }
-        }
-        v
+        pieces(self.mem, &|p| self.block(p), f)
     }
 
     /// Whether the two memories keep their fields at the same addresses.
@@ -487,6 +452,56 @@ impl<'a, M: Mem + ?Sized> Memory<'a, M> {
         }
         out
     }
+}
+
+/// The memory of `f`. `block`: the live heap block that starts at an address.
+fn pieces<M: Mem + ?Sized>(mem: &M, block: &dyn Fn(u32) -> Option<(u32, u32)>, f: &Field) -> Vec<Piece> {
+    let mut v = Vec::new();
+    let len = f.stride * f.count;
+    let data = |v: &mut Vec<Piece>, ptr: u32| {
+        v.push(Piece::Link(ptr, ptr + 4));
+        if let Some((lo, hi)) = block(mem.rd32(ptr)) {
+            v.push(Piece::Data(lo, if len == 0 { hi } else { hi.min(lo + len) }));
+        }
+    };
+    match f.place {
+        Place::At(lo) => v.push(Piece::Data(lo, lo + len)),
+        Place::Block(ptr) => data(&mut v, ptr),
+        Place::Blocks { at, n } => (0..n).for_each(|i| data(&mut v, at + i * 4)),
+        Place::Rows { ptr, n } => {
+            v.push(Piece::Link(ptr, ptr + 4));
+            if let Some((lo, hi)) = block(mem.rd32(ptr)) {
+                (0..n.min((hi - lo) / 4)).for_each(|i| data(&mut v, lo + i * 4));
+            }
+        }
+        Place::Pictures(ptr) => {
+            v.push(Piece::Link(ptr, ptr + 4));
+            let Some((head, _)) = block(mem.rd32(ptr)) else { return v };
+            v.push(Piece::Link(head, head + 8));
+            let Some((lo, hi)) = block(mem.rd32(head + 4)) else { return v };
+            let n = (mem.rd16(head) as u32).min((hi - lo) / 4);
+            for at in (lo..lo + n * 4).step_by(4) {
+                v.push(Piece::Link(at, at + 4));
+                let Some((rec, _)) = block(mem.rd32(at)) else { continue };
+                v.push(Piece::Data(rec, rec + 8));
+                v.push(Piece::Link(rec + 8, rec + 12));
+                if let Some((lo, hi)) = block(mem.rd32(rec + 8)) {
+                    v.push(Piece::Data(lo, hi));
+                }
+            }
+        }
+    }
+    v
+}
+
+/// Where the bytes of `f` are, `[lo, hi)`, in the order of its canonical form. `block`: the live heap
+/// block that starts at an address.
+pub fn data_ranges<M: Mem + ?Sized>(mem: &M, block: &dyn Fn(u32) -> Option<(u32, u32)>, f: &Field) -> Vec<(u32, u32)> {
+    let data = |p| match p {
+        Piece::Data(lo, hi) => Some((lo, hi)),
+        Piece::Link(..) => None,
+    };
+    pieces(mem, block, f).into_iter().filter_map(data).collect()
 }
 
 fn dword(b: &[u8], at: usize) -> u32 {

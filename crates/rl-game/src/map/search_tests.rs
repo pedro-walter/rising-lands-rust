@@ -3,7 +3,6 @@
 
 use super::tiles::find_free_tile_for_class;
 use super::*;
-use crate::layout::RNG_SEED;
 use crate::layout::buildings::Building;
 use crate::layout::units::unit;
 use crate::port::testing::FlatBackend;
@@ -71,16 +70,16 @@ fn the_class_search_respects_the_edges_the_class_and_the_unit() {
 fn each_ring_draws_a_number_and_the_columns_return_stale_words() {
     let mut b = class_world(&[(12, 10)]);
     let c = &mut b.ctx();
-    RNG_SEED.set(c, 99);
+    c.state_mut().rng.seed = 99;
     let at = c.sp() - 4 - 0x22;
     c.wr16(at, 0xbeef);
     assert_eq!(find_free_tile_for_class(c, tile(10, 10) as u32, 5, 1), 0xbeef_0000 | tile(12, 10) as u32);
-    let after = RNG_SEED.get(c);
-    RNG_SEED.set(c, 99);
+    let after = c.state().rng.seed;
+    c.state_mut().rng.seed = 99;
     for _ in 0..2 {
         crate::rng::rand(c);
     }
-    assert_eq!(RNG_SEED.get(c), after, "two rings were searched");
+    assert_eq!(c.state().rng.seed, after, "two rings were searched");
     let mut b = class_world(&[(8, 10)]);
     let c = &mut b.ctx();
     let at = c.sp() - 4 - 0x16;

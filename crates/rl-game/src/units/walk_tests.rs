@@ -379,7 +379,7 @@ fn a_mine_of_another_clan_goes_off_under_a_unit() {
                     (r & 1 == 0) == even
                 })
                 .unwrap();
-            crate::layout::RNG_SEED.set(&mut ctx, seed);
+            ctx.state_mut().rng.seed = seed;
             advance_step(&mut ctx, SLOT, 0);
             assert_eq!(u.tile(&ctx), NEXT);
             let blast = effects(&mut ctx).contains(&(code, NEXT));

@@ -523,7 +523,7 @@ fn an_idle_turret_now_and_then_picks_a_random_aim() {
     let mut ctx = b.ctx();
     let h = turret(&mut ctx, CANNON);
     next_random(&mut ctx, |r| r % 100 == 0);
-    let mut seed = crate::layout::RNG_SEED.get(&ctx);
+    let mut seed = ctx.state().rng.seed;
     crate::rng::step(&mut seed);
     let want = (crate::rng::step(&mut seed) as u8 & 0x1f) + 1;
     run(&mut ctx);

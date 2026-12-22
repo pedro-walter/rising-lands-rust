@@ -23,6 +23,10 @@
 //!   writes it instead of running the AI. The game and AI seeds are in it, so the AI's draws stay
 //!   one machine's.
 //!
+//! All of this is about guest memory, so state that structs own is put there first
+//! ([`Core::with_memory`]). A struct's changes are not in the write log of a computer clan's tick:
+//! they are found by comparing its place before and after ([`moved_now`]).
+//!
 //! The end of a game step is the first empty message poll after the step counter changed: the tick
 //! is over and the next one has not begun, on every peer alike. A peer that waits blocks there (a
 //! pause, short on a LAN). Nothing here runs outside a session: replays and scenarios are offline.
@@ -103,6 +107,8 @@ struct Start {
 struct AiSnapshot {
     clan: u8,
     heap: HeapMark,
+    /// The memory of what structs own: their changes are not in the write log.
+    moved: (Ranges, Vec<u8>),
     /// `RL_MP_AI_CHECK=1`: the whole game memory as well, to check the write log against.
     full: Option<(Ranges, Vec<u8>)>,
 }
@@ -246,7 +252,7 @@ pub fn end_frame(core: &mut Core) {
     let network = rd_bytes(core, NETWORK, 1)[0] != 0;
     let prev = std::mem::replace(&mut ns(core).prev_screen, screen);
     if network && matches!(prev, 6 | 7) && screen == 0 {
-        game_start(core, host);
+        core.with_memory(|c| game_start(c, host));
     }
     let counter = rd32(core, STEP_COUNTER);
     let last = ns(core).last_counter.replace(counter);
@@ -260,11 +266,13 @@ pub fn end_frame(core: &mut Core) {
         if at < counter {
             eprintln!("[mp] resync at step {at} missed (now {counter})");
         } else {
-            resync(core, host, counter);
+            core.with_memory(|c| resync(c, host, counter));
         }
     } else if n.config.every != 0 && counter.is_multiple_of(n.config.every) {
-        let all = crate::lockstep::game_ranges(core, &core.netsync.image, true);
-        let h = hash_ranges(core, &shared_ranges(core, &all));
+        let h = core.with_memory(|c| {
+            let all = crate::lockstep::game_ranges(c, &c.netsync.image, true);
+            hash_ranges(c, &shared_ranges(c, &all))
+        });
         if host {
             let n = ns(core);
             n.own.insert(counter, h);
@@ -440,6 +448,14 @@ fn memory_now(core: &Core, shared: bool) -> (Vec<(u32, u32)>, Vec<u8>) {
     (ranges, bytes)
 }
 
+/// The places of what structs own, and their bytes one after the other. Only within
+/// [`Core::with_memory`].
+fn moved_now(core: &Core) -> (Ranges, Vec<u8>) {
+    let ranges = core.moved_places();
+    let bytes = ranges.iter().flat_map(|&(lo, hi)| rd_bytes(core, lo, (hi - lo) as usize)).collect();
+    (ranges, bytes)
+}
+
 /// [`rl_game::port::Backend::ai_tick_begin`]: the host takes a copy of the shared memory and runs
 /// the tick; a peer waits for the host's delta of this step and clan and writes it.
 pub fn ai_tick_begin(core: &mut Core, clan: u8) -> AiTick {
@@ -448,10 +464,11 @@ pub fn ai_tick_begin(core: &mut Core, clan: u8) -> AiTick {
     }
     let t0 = Instant::now();
     if hosting(core) {
-        let full = std::env::var("RL_MP_AI_CHECK").is_ok_and(|v| v == "1").then(|| memory_now(core, false));
+        let check = std::env::var("RL_MP_AI_CHECK").is_ok_and(|v| v == "1");
+        let (moved, full) = core.with_memory(|c| (moved_now(c), check.then(|| memory_now(c, false))));
         let heap = heap_mark(core);
         let n = ns(core);
-        n.ai_snapshot = Some(AiSnapshot { clan, heap, full });
+        n.ai_snapshot = Some(AiSnapshot { clan, heap, moved, full });
         n.ai_writes = Some(Vec::with_capacity(4096));
         n.ai_notices_out.clear();
         n.ai_stats.micros += t0.elapsed().as_micros() as u64;
@@ -483,10 +500,12 @@ pub fn ai_tick_begin(core: &mut Core, clan: u8) -> AiTick {
             }
             ns(core).ai_notices_in = notices;
             let mut bytes = 0u64;
-            for (lo, data) in &spans {
-                crate::core::wr_bytes(core, *lo, data);
-                bytes += data.len() as u64;
-            }
+            core.with_memory(|c| {
+                for (lo, data) in &spans {
+                    crate::core::wr_bytes(c, *lo, data);
+                    bytes += data.len() as u64;
+                }
+            });
             let s = &mut ns(core).ai_stats;
             s.ticks += 1;
             s.bytes += bytes;
@@ -507,9 +526,16 @@ pub fn ai_tick_begin(core: &mut Core, clan: u8) -> AiTick {
 /// [`rl_game::port::Backend::ai_tick_end`]: the host sends what the tick changed in the shared
 /// memory.
 pub fn ai_tick_end(core: &mut Core, clan: u8) {
+    core.with_memory(|c| send_ai_tick(c, clan));
+}
+
+fn send_ai_tick(core: &mut Core, clan: u8) {
     let t0 = Instant::now();
-    let writes = ns(core).ai_writes.take().unwrap_or_default();
+    let mut writes = ns(core).ai_writes.take().unwrap_or_default();
     let Some(before) = ns(core).ai_snapshot.take().filter(|s| s.clan == clan) else { return };
+    let (places, now) = moved_now(core);
+    let (old, was) = &before.moved;
+    writes.extend(changed(old, was, &places, &now).into_iter().map(|(lo, hi)| (lo, hi - lo)));
     let heap_now = heap_mark(core);
     let heap_changed = heap_now != before.heap;
     let step = rd32(core, STEP_COUNTER);
@@ -1006,6 +1032,49 @@ mod tests {
     #[test]
     fn config_reads_switches_and_defaults_to_on_every_30() {
         assert_eq!(Config::default(), Config { seeds: true, resync: true, every: 30, ai: false });
+    }
+
+    /// The seed is a struct's while the ports run (`rl_game::bridge`): the host's start, its tick of a
+    /// computer clan and its snapshot reach the peer's struct, and a drift in it is seen.
+    #[test]
+    fn what_structs_own_is_kept_in_step_too() {
+        let (a, b): (Queue, Queue) = Default::default();
+        let (mut host, mut peer) = (copy(true, &a, &b), copy(false, &b, &a));
+        let seed = |uc: &Core| uc.bridge.state().rng.seed;
+        for uc in [&mut host, &mut peer] {
+            wr32(uc, PLAYERS_PTR.addr, 0x497800);
+            wr_bytes(uc, 0x497801, &[1, 0]);
+            wr_bytes(uc, 0x497801 + 0x14, &[1]);
+            uc.bridge.check = true;
+            uc.import_state();
+            end_frame(uc);
+        }
+        host.netsync.config.ai = true;
+        host.bridge.state_mut().rng.seed = 0x1234;
+        for uc in [&mut host, &mut peer] {
+            wr_bytes(uc, SCREEN, &[0]);
+            end_frame(uc);
+        }
+        assert_eq!((seed(&host), seed(&peer)), (0x1234, 0x1234));
+        assert_eq!(ai_tick_begin(&mut host, 2), AiTick::Record);
+        host.bridge.state_mut().rng.seed = 0x1299;
+        crate::flat::mem_write(&mut host, 0x497000, &[5]);
+        ai_tick_end(&mut host, 2);
+        assert_eq!(ai_tick_begin(&mut peer, 2), AiTick::Applied);
+        assert_eq!((seed(&peer), peer.netsync.ai_stats.bytes), (0x1299, 2), "the byte that changed, and the poke");
+        // A tick that leaves the struct alone sends nothing of it.
+        ai_tick_begin(&mut host, 2);
+        ai_tick_end(&mut host, 2);
+        assert_eq!(host.netsync.ai_stats.bytes, 2);
+        step(&mut host, &mut peer, 11);
+        step(&mut host, &mut peer, 12);
+        assert_eq!(host.netsync.desyncs, 0);
+        peer.bridge.state_mut().rng.seed = 1;
+        for n in 13..=16 {
+            step(&mut host, &mut peer, n);
+        }
+        assert!(host.netsync.desyncs > 0);
+        assert_eq!((seed(&peer), peer.netsync.resyncs), (0x1299, 1));
     }
 
     fn controllers(uc: &Core) -> Vec<u8> {

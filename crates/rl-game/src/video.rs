@@ -603,6 +603,12 @@ mod tests {
         fn host(&mut self) -> rl_host::Services<'_> {
             rl_host::Services { ddraw: Box::new(&mut self.dd), ..self.flat.host() }
         }
+        fn state(&self) -> &crate::bridge::State {
+            self.flat.state()
+        }
+        fn state_mut(&mut self) -> &mut crate::bridge::State {
+            self.flat.state_mut()
+        }
         fn rules(&self) -> Rules {
             Rules::default()
         }
