@@ -326,7 +326,7 @@ pub fn free_list(ctx: &mut Ctx) {
 
 /// The first block of the list at `0x522234`, and the two words after it, cleared by `0x48d699`
 /// (not yet named).
-const SINGLE_HEAD: u32 = 0x0052_2234;
+pub(crate) const SINGLE_HEAD: u32 = 0x0052_2234;
 const SINGLE_HEAD_TAIL: u32 = 0x0052_2238;
 
 /// Guest `0x48d699`: frees the block at `0x522234` (if any) and clears that word and `0x522238`.

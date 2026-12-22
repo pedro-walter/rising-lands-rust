@@ -24,6 +24,12 @@ view! {
     pub Task @ 0x512320, stride 0x60 {
         /// The next task of the same list, -1 at the end.
         next: i32 @ 0x0,
+        /// The next task that waits for the same thing ([`AiEcon::waiting`], [`AiClan::waiting`]), -1 at
+        /// the end.
+        next_waiting: i32 @ 0x8,
+        /// What the task waits for: an amount of the stock ([`AiEcon::waiting`]) or the subject of an
+        /// event ([`AiClan::waiting`]).
+        wanted: u32 @ 0x10,
         /// Cleared by [`crate::ai::tasks::reset`].
         w14: u32 @ 0x14,
         /// Six keys that [`crate::ai::tasks::find`] compares.
@@ -32,6 +38,9 @@ view! {
         value: u32 @ 0x54,
         /// The task kind.
         kind: u16 @ 0x5a,
+        /// Which stock [`Task::wanted`] is of (0 food, 1 stone, 2 metal), or a bit per kind of event;
+        /// 0xff when it waits for nothing.
+        wanted_kind: u8 @ 0x5d,
         b5e: u8 @ 0x5e,
         b5f: u8 @ 0x5f,
     }
@@ -92,8 +101,14 @@ view! {
         words: [u16; 0x2c] @ 0x0,
         /// From [`AI_PHASE_A`] by [`crate::ai::set_phase_a`].
         phase_value: u32 @ 0x58,
+        /// The squads of kinds 11 and 10 that [`crate::ai::economy::scan_buildings`] takes, -1 for none.
+        squad_11: i32 @ 0x5c,
+        squad_10: i32 @ 0x60,
         /// The phase last set.
         phase: i32 @ 0x64,
+        /// The first task that waits for an event of the clan's buildings, -1 for none.
+        waiting: i32 @ 0x68,
+        /// The number of buildings.
         d6c: u32 @ 0x6c,
     }
 }
@@ -114,13 +129,54 @@ view! {
 }
 
 view! {
+    /// The AI's economy per clan ([`crate::ai::economy`]). [`AiClanB`] is the same record from +0x30
+    /// on: its `quad[0]` is the food the clan wants to have, its `d10` the ticks between two steps,
+    /// its `d18` the growth of the food that is enough, and its `d1c` how it stands (0 to 3).
+    pub AiEcon @ 0x51ba3c, stride 0xa8, count 4 {
+        /// Food, stone and metal in stock at the last step, and a 0.
+        stock: [u32; 4] @ 0x0,
+        /// The same at the step before.
+        before: [u32; 4] @ 0x10,
+        /// What the released tasks took of each (counted down from 0).
+        taken: [u32; 3] @ 0x20,
+        /// The first task that waits for stock, -1 for none.
+        waiting: i32 @ 0x44,
+        /// Pairs of dwords: the subject of a task of kind 0xd, and -1 where there is none.
+        sites: [u32; 10] @ 0x54,
+        d7c: i32 @ 0x7c,
+        d80: i32 @ 0x80,
+        /// The pair of [`AiEcon::sites`] whose turn it is, and nonzero when there is any.
+        site_next: u32 @ 0x84,
+        site_count: u32 @ 0x88,
+        /// Set once the first storage and the first building of type 4 started their tasks.
+        opened_3: u8 @ 0x9c,
+        opened_4: u8 @ 0x9d,
+    }
+}
+
+/// How many pairs of [`AiEcon::sites`] take turns (2 to 5, shared by the clans).
+pub const AI_SITES: Global<u32> = Global::new(0x51bcf0);
+/// The six tuning values before and after [`AI_SITES`] (`0x484bc4`): it is the last.
+pub const AI_RADII: Array<u32> = Array::new(0x51bcdc, 6);
+/// Two weights after them.
+pub const AI_WEIGHTS: Array<u32> = Array::new(0x51bcf4, 2);
+
+view! {
     /// Per-clan AI zones, 0x1144 bytes from `0x51bcfc` (which is inside [`AiClanB`] record 3:
     /// which of the two strides is right for clan 3 is *unverified*).
     pub AiClanC @ 0x51bcfc, stride 0x1144, count 4 {
         /// From [`AI_ZONE_TABLE_A`] by [`crate::ai::zones::set_params`].
         d0: u32 @ 0x0,
+        /// The squad of kind 9 ([`crate::ai::control::init_zones`]).
+        squad: i32 @ 0x4,
         /// From [`AI_ZONE_TABLE_B`].
         d8: u32 @ 0x8,
+        /// The unit type last picked from each of [`TRAIN_LISTS`], 0xff for none.
+        last_picked: [u32; 3] @ 0xc,
+        /// What the planner did last (`0x4866d7`).
+        plan: u32 @ 0x18,
+        /// A flag per unit type: the clan may train it now ([`crate::ai::control::pick_unit_to_train`]).
+        train: [u8; 26] @ 0x1128,
     }
 }
 
@@ -148,6 +204,39 @@ pub const AI_ZONES_OFFSET: u32 = 0x28;
 pub const fn ai_zone(clan: u32, i: u32) -> AiZone {
     AiZone::from_addr(AiClanC::at(clan).addr.wrapping_add(AI_ZONES_OFFSET)).offset(i as i32)
 }
+
+view! {
+    /// An entry of a zone's target list ([`zone_target`]); [`AiZone::w0e`] counts them, 32 at most.
+    pub ZoneTarget, stride 8 {
+        /// A unit slot, or a building with bit 15 set.
+        id: u16 @ 0x0,
+        /// The damage per blow of the units sent against it, summed.
+        sent: u16 @ 0x2,
+        /// What the target is worth ([`AI_UNIT_VALUES`], [`AI_BUILDING_VALUES`]).
+        value: u16 @ 0x4,
+    }
+}
+
+/// Target `i` of zone `zone` of `clan`.
+pub const fn zone_target(clan: u32, zone: u32, i: u32) -> ZoneTarget {
+    ZoneTarget::from_addr(ai_zone(clan, zone).addr + 0x10).offset(i as i32)
+}
+
+/// The value of a unit type and of a building type to the AI.
+pub const AI_UNIT_VALUES: Array<u32> = Array::new(0x498cf4, 26);
+pub const AI_BUILDING_VALUES: Array<u32> = Array::new(0x498d5c, 22);
+/// The lists of (unit type, building type it needs) byte pairs, ended by 0xff, that the planner
+/// picks a unit to train from, in its order.
+pub const TRAIN_LISTS: [u32; 3] = [0x498cd8, 0x498cec, 0x498ce0];
+/// What the planner (`0x4866d7`) compares: its strength for an attack at level 3 and for any, the
+/// stock and the strength of the enemy; and the ticks between two of its periodic tasks.
+pub const AI_BIG_ATTACK: Global<u32> = Global::new(0x521350);
+pub const AI_SMALL_ATTACK: Global<u32> = Global::new(0x521354);
+pub const AI_MIN_STOCK: Global<u32> = Global::new(0x521358);
+pub const AI_MIN_DEFENCE: Global<u32> = Global::new(0x521360);
+pub const AI_TASK_PERIOD: Global<u32> = Global::new(0x521364);
+/// The build list of each phase: a pointer to 22 (building type, how many) byte pairs.
+pub const AI_BUILD_LISTS: Array<u32> = Array::new(0x498c24, 4);
 
 /// Two tables of five dwords indexed by a signed byte ([`crate::ai::zones::set_params`]).
 pub const AI_ZONE_TABLE_A: u32 = 0x498cb0;

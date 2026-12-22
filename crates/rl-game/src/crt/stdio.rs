@@ -20,7 +20,7 @@ use super::string::{memset, tolower};
 /// Guest function pointers the runtime keeps in globals.
 const LOCK: u32 = 0x0049_90d0;
 const UNLOCK: u32 = 0x0049_90d4;
-const CLOSE_HOOK: u32 = 0x0049_90dc;
+pub(crate) const CLOSE_HOOK: u32 = 0x0049_90dc;
 /// Lock and unlock of the stream list.
 const LIST_LOCK: u32 = 0x0049_90e0;
 const LIST_UNLOCK: u32 = 0x0049_90e4;
@@ -1202,7 +1202,7 @@ pub fn refill(ctx: &mut Ctx, f: u32) -> u32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::crt::heap::{LOCK as HEAP_LOCK, UNLOCK as HEAP_UNLOCK};
     use crate::crt::io::{ALLOC_FD_FN, ERRNO_OF_OS, NHANDLES, TABLE_LOCK, TABLE_UNLOCK};
@@ -1264,7 +1264,7 @@ mod tests {
 
     /// The runtime state the stream routines need: lock routines (the bare `ret`), the error
     /// record, a handle table and a file flag table.
-    fn runtime(ctx: &mut Ctx) {
+    pub(crate) fn runtime(ctx: &mut Ctx) {
         for p in [LOCK, UNLOCK, LIST_LOCK, LIST_UNLOCK, TABLE_LOCK, TABLE_UNLOCK] {
             ctx.wr32(p, 0x0048_e7cc);
         }

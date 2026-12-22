@@ -32,11 +32,23 @@ pub mod waves;
 pub mod zones;
 
 #[cfg(test)]
+mod attack_tests;
+#[cfg(test)]
+mod control_tests;
+#[cfg(test)]
+mod economy_tests;
+#[cfg(test)]
+mod planner_tests;
+#[cfg(test)]
+mod profile_tests;
+#[cfg(test)]
 mod resource_tests;
 #[cfg(test)]
 mod site_tests;
 #[cfg(test)]
 mod squad_tests;
+#[cfg(test)]
+pub(crate) mod test_world;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

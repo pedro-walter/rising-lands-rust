@@ -55,6 +55,16 @@ view! {
     /// Per-clan state, 16 bytes per clan (`clan_state` in `inventory/globals.csv`).
     /// `docs/re/AI.md`.
     pub ClanState @ 0x51a98c, stride 16, count 4 {
+        /// Set once the clan's AI has started (`0x47f8f1`): the opening is over.
+        started: u8 @ 0x0,
+        /// Three switches of the AI's economy step (`0x485183`): 1 lets it ask for a task of kind 8;
+        /// the build lists are followed while the second is set, the planner runs while the third is.
+        b1: u8 @ 0x1,
+        builds: u8 @ 0x2,
+        plans: u8 @ 0x3,
+        /// The running sum of the chances (in percent) of the four research areas, 0xff for an area
+        /// that is finished (`0x47f36e`).
+        research_weights: [u8; 4] @ 0x5,
         /// Non-zero once the clan is eliminated: grudges no longer involve it (`0x475118`).
         eliminated: u8 @ 0x4,
         /// AI ticks in a row with both [`crate::objectives::CLAN_COUNT_A`] and
