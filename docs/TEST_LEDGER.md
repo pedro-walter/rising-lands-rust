@@ -5,7 +5,7 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-1466 tests.
+1635 tests.
 
 ## By model
 
@@ -15,6 +15,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | Opus 5.5 | 422 |
 | Haiku 5.5 | 238 |
 | Sonnet 5.5 | 201 |
+| Sonnet 5.6 | 169 |
 | Opus 4.5 | 28 |
 | CCode | 6 |
 | kilo/kilo-auto/free | 1 |
@@ -110,6 +111,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | UT-04 | 93 |
 | UT-06 | 93 |
 | UT-07 | 71 |
+| UT-09 | 169 |
 | UT-12 | 81 |
 | UT-16 | 42 |
 | UT-17 | 28 |
@@ -182,7 +184,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (1157)
+### rl_game (1326)
 
 | test | batch | model |
 |---|---|---|
@@ -419,6 +421,33 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::buildings::area_tests::occupied_centre_and_tile_sprite` | P3-014 | Sonnet 5.5 |
 | `rl_game::buildings::area_tests::footprint_neighbours_are_found_around_a_tile` | P3-015 | Opus 5.5 |
 | `rl_game::buildings::area_tests::corner_block_needs_unflagged_tiles_and_a_sequence_byte` | P3-015 | Opus 5.5 |
+| `rl_game::buildings::construction_tests::site_of_type_0` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::site_of_type_1` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::sites_of_types_2_6_and_8` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::site_of_type_3` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::site_of_type_4` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::site_of_type_5_adds_up_its_early_steps` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::site_of_type_7` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::sites_of_the_turrets` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::site_of_type_0xd` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::site_of_type_0xe` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::sites_of_types_0xf_and_0x14` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::site_of_type_0x10` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::site_of_type_0x11` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::site_of_type_0x12` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::sites_of_types_0x13_and_0x15` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::walls_and_unknown_types_claim_nothing` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::types_3_and_4_take_over_tiles_that_had_a_class` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::construction_tests::a_step_of_type_3_or_4_clears_the_tile_it_claims` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::crew_tests::phase_0_makes_the_unit_on_its_tile_and_hides_it` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::crew_tests::phase_1_widens_both_counters_up_to_the_bound_of_the_type` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::crew_tests::phase_1_waits_for_the_corner_tile` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::crew_tests::phase_2_counts_up_to_the_edge_of_the_type` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::crew_tests::phase_3_takes_a_worker_aboard_and_leaves_the_building` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::crew_tests::phase_3_keeps_a_building_that_still_has_a_worker` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::crew_tests::phase_3_of_a_type_0x14_keeps_its_counters` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::crew_tests::phase_3_drops_the_watchers_of_the_building_type` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::crew_tests::walls_keep_their_watchers_and_later_phases_do_nothing` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::draw::frame_sprites` | P3-025 | Haiku 5.5 |
 | `rl_game::buildings::draw::corners_use_the_frame_size` | P3-025 | Haiku 5.5 |
 | `rl_game::buildings::draw::work_frames_by_set` | P3-025 | Haiku 5.5 |
@@ -426,6 +455,28 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::buildings::draw::scaffold_of_a_kind_without_build_time` | P3-025 | Haiku 5.5 |
 | `rl_game::buildings::draw::tile_work_needs_the_kind_5_image_and_a_charged_building` | P3-026 | Opus 5.5 |
 | `rl_game::buildings::draw::charged_work_restores_the_view` | P3-026 | Opus 5.5 |
+| `rl_game::buildings::events_tests::each_change_has_its_own_sound_in_the_first_bank` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::a_new_change_releases_the_channel_of_the_old_one` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::occupied_counts_like_the_group_tests` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::a_type_0xc_takes_the_clan_slot_without_checks` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::a_manned_building_takes_the_slot_and_sounds_for_the_list_owner` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::a_building_with_a_channel_keeps_its_sound` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::lowering_the_alternate_progress_stops_at_zero` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::construction_advances_by_2_and_finishes_at_the_build_time` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::a_finished_type_0x11_is_refreshed` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::a_finished_wall_joins_its_neighbours` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::removing_sends_the_worker_out_and_abandons_the_building` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::walls_keep_their_watchers_when_removed` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::a_type_0xc_is_never_removed` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::removing_forgets_the_task_of_types_1_2_and_5_only` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::removing_a_storage_counts_it_out` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::a_busy_type_5_8_or_0xe_with_one_worker_is_not_removed` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::an_idle_type_5_or_0xe_is_removed` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::a_building_with_a_second_worker_stays` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::a_type_0x13_sends_out_all_its_plain_units` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::a_type_0x15_puts_its_units_around_it_or_keeps_them` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::the_clan_numbered_200_hears_the_removal` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::events_tests::a_far_building_is_heard_at_volume_0` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::founding::founds_in_the_first_free_slot_and_pays` | P3-024 | Opus 5.5 |
 | `rl_game::buildings::founding::a_full_table_founds_nothing` | P3-024 | Opus 5.5 |
 | `rl_game::buildings::founding::type_c_replaces_the_type_9_building_under_it` | P3-024 | Opus 5.5 |
@@ -444,6 +495,54 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::buildings::helper_tests::progress_percentages_and_footprints` | - | Opus 5.5 |
 | `rl_game::buildings::helper_tests::zero_build_time_is_a_divide_error` | - | Opus 5.5 |
 | `rl_game::buildings::helper_tests::scans_stop_at_the_first_unmarked_tile` | - | Opus 5.5 |
+| `rl_game::buildings::kind_step_tests::the_producing_types_tick_only_when_staffed` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_type_2_and_a_type_0x15_also_count_plain_units` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::types_9_and_0x15_do_nothing` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_manned_store_fills_to_15_while_rising_and_empties_otherwise` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_type_4_makes_a_type_9_when_its_count_is_full` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_type_4_needs_a_worker_and_room` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::types_5_and_0xe_move_their_charge_even_unstaffed` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::the_four_counters_of_a_type_6_wrap_at_their_limits` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_type_6_ticks_its_learning` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::the_workers_of_a_type_7_count_for_research` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_type_8_charges_trains_the_next_unit_and_takes_a_trade_slot` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_busy_type_8_does_not_pick_another_unit` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_click_scans_the_terrain_from_the_building_at_the_view_origin` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_run_count_at_level_0xf_raises_the_run` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::the_terrain_is_scanned_once_per_pass_and_only_on_a_click` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_type_0xc_cycles_to_0xf_and_back_opening_and_closing_its_tile` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_type_0x11_tends_the_type_4_units_near_it` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_type_0x13_feeds_its_units_when_staffed` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_type_0x12_ticks_or_trains_and_keeps_its_offer_by_the_count` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_type_0x14_starts_its_construction_once` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_type_0x14_counts_down_in_steps_of_20_to_its_build_time` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::an_unstaffed_type_0x14_does_nothing` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::an_unmanned_turret_does_nothing` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_turret_without_a_near_target_looks_for_one_every_32_ticks` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_turret_takes_a_threatening_building_when_no_unit_is_near` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::an_idle_turret_now_and_then_picks_a_random_aim` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::the_catapults_arm_rises_one_step_every_5_ticks` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_turret_aims_at_its_unit_from_the_catapults_row_above` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_turret_aims_at_the_middle_of_its_building_target` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_loaded_turret_on_target_fires` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_shot_at_a_building_goes_to_its_middle_and_is_silent_for_other_clans` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_turret_off_target_or_off_the_beat_does_not_fire` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_cooled_turret_stays_at_zero_and_the_catapult_keeps_its_level` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::a_target_that_is_gone_is_dropped` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::kind_step_tests::the_turret_turns_the_short_way_every_other_tick` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::lifecycle_tests::a_storage_is_counted_in_and_its_fill_shared_over_the_storages` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::lifecycle_tests::the_last_of_the_four_clans_gets_a_fill_level_too` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::lifecycle_tests::a_storage_of_a_fifth_clan_is_counted_without_a_fill_level` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::lifecycle_tests::a_type_6_is_counted_per_clan_and_leaving_the_last_clears_its_grid_row` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::lifecycle_tests::a_type_18_past_the_owners_unit_count_lists_entry_6_until_it_leaves` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::lifecycle_tests::a_type_18_leaving_with_still_more_buildings_than_units_keeps_the_entry` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::lifecycle_tests::a_type_14_leaving_drops_its_queue_and_restarts_construction` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::lifecycle_tests::a_storage_going_down_leaves_half_a_store_as_markers_on_its_tile` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::lifecycle_tests::stone_markers_are_half_the_share` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::lifecycle_tests::a_storage_under_construction_leaves_no_markers` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::lifecycle_tests::collapse_marks_the_building_and_refunds_half_the_costs` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::lifecycle_tests::collapse_of_walls_does_not_shake_and_type_14_gets_its_countdown` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::lifecycle_tests::collapse_of_another_clans_building_does_nothing` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::overlay::shared_and_empty_kinds` | P3-013 | Opus 5.5 |
 | `rl_game::buildings::overlay::thresholds_rise` | P3-013 | Opus 5.5 |
 | `rl_game::buildings::overlay::draws_the_stages_passed` | P3-013 | Opus 5.5 |
@@ -469,9 +568,81 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::buildings::tests::extent_depends_on_the_type` | P3-002 | Haiku 5.5 |
 | `rl_game::buildings::tests::construction_claims_by_progress` | P3-015 | Opus 5.5 |
 | `rl_game::buildings::tests::a_site_off_the_map_is_rejected_whole` | P3-015 | Opus 5.5 |
+| `rl_game::buildings::threats_tests::group_units_count_by_kind_of_building` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::threats_tests::a_worker_of_type_9_is_not_enough_for_type_0x15` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::threats_tests::the_first_manned_enemy_within_range_is_the_threat` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::threats_tests::unmanned_free_neutral_allied_and_type_0x11_buildings_are_no_threat` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::threats_tests::only_turrets_have_a_range` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::threats_tests::a_unit_is_in_range_up_to_seven_tiles_plus_the_clan_bonus` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::threats_tests::neutral_targets_and_a_catapult_on_type_0x10_units_are_refused` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::threats_tests::a_building_target_is_measured_to_its_occupied_centre` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::threats_tests::mode_5_answers_with_the_table_value_and_mode_0_reads_the_stack` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::threats_tests::a_building_without_a_target_answers_0xff00` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::threats_tests::a_unit_target_stays_while_active_owned_and_near` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::threats_tests::the_range_of_a_type_without_one_is_the_callers` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::threats_tests::a_building_target_is_near_within_ten_tiles_while_it_stands` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::threats_tests::a_target_is_near_within_the_range_of_the_building_type` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::tick_tests::progress_gains_100_plus_the_share_of_workers` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::tick_tests::nothing_is_made_without_progress_or_while_idle` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::tick_tests::other_types_do_nothing` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::tick_tests::a_finished_unit_comes_out_facing_as_the_building_type_says` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::tick_tests::a_type_5_at_its_target_starts_its_crew_step` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::tick_tests::a_type_5_without_the_flag_does_not_start_its_crew` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::tick_tests::a_type_6_learns_its_section_and_clears_the_job` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::tick_tests::an_idle_type_6_learns_nothing` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::tick_tests::a_busy_type_8_runs_the_rise_below_step_0x80_and_the_task_from_it` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::tick_tests::a_busy_type_0xe_runs_the_training_step` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::tick_tests::a_type_0x12_makes_a_unit_that_walks_into_it` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::tick_tests::a_type_0x12_keeps_the_offer_while_buildings_outnumber_units` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::tick_tests::a_type_0x12_short_of_its_target_makes_nothing` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::tile_sprites::rise_truncates_toward_zero` | P3-G01 | Opus 5.5 |
 | `rl_game::buildings::tile_sprites::floor_and_frames` | P3-G01 | Opus 5.5 |
 | `rl_game::buildings::tile_sprites::pictures_are_sorted_and_unique` | P3-G01 | Opus 5.5 |
+| `rl_game::buildings::traffic_tests::a_unit_of_the_clan_is_taken_into_the_group_list` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::an_occupied_building_admits_its_own_clan_only` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::a_full_building_takes_nobody` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::what_an_arriving_unit_carries_goes_into_the_store_unless_it_is_a_type_9` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::a_building_under_construction_is_taken_over_by_the_first_unit` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::a_trader_of_another_clan_does_not_enter_a_sanctuary` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::a_trader_at_a_market_of_another_clan_starts_a_barter` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::the_market_owner_hears_the_barter_begin` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::training_finishes_only_at_100_times_the_recruit_time` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::the_worker_comes_out_as_the_trained_unit_and_the_building_is_left` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::the_stock_the_worker_carried_is_paid_in_and_a_second_worker_keeps_the_building` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::the_trained_unit_takes_the_next_rank_and_is_heard` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::the_computers_trained_unit_moves_to_its_new_squad` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::a_type_0x14_keeps_its_counters_after_a_job` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::a_task_without_a_unit_does_nothing` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::step_0x80_charges_until_level_7` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::step_0x81_counts_up_by_the_units_speed_then_puts_it_on_the_tile` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::step_0x81_is_done_counting_at_zero` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::step_0x81_waits_for_the_charge` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::step_0x81_clears_the_tile_first` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::step_0x82_ends_the_task_once_the_charge_is_gone` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::a_building_left_after_training_drops_the_watchers_of_its_type` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::traffic_tests::a_plain_unit_keeps_a_type_2_to_its_clan` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::a_building_sends_out_its_first_unit_to_the_tile_it_picked` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::an_entry_without_a_unit_is_taken_off_and_the_one_after_it_skipped` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::an_empty_building_sends_nobody` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::a_hurt_unit_heals_one_for_one_food_every_75_ticks` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::a_unit_that_is_whole_again_leaves` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::a_unit_leaves_when_the_clan_cannot_feed_it` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::whole_units_and_vehicles_are_not_fed` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::phase_0_winds_down_to_minus_0x50_once_charged` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::phase_0_waits_for_the_charge` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::phase_1_gains_300_plus_the_workers_share_every_75_ticks` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::the_share_of_workers_depends_on_the_building_type` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::tag_0xb_pays_food_for_the_progress_and_0xd_does_not` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::a_reached_target_hands_the_unit_over_with_full_health` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::a_clan_that_could_not_pay_gets_the_unit_as_it_is` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::phase_1_waits_until_the_charge_is_gone` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::a_type_0xe_unit_pays_two_stone_for_each_of_its_five_steps` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::a_type_0xe_unit_that_cannot_pay_is_flagged` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::phase_2_counts_up_to_the_limit_of_the_tag_then_puts_the_unit_out` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::a_type_0x14_keeps_its_counters_after_the_hand_over` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::phase_2_clears_the_unit_tile_while_it_cannot_hand_over` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::tag_0x10_trains_with_food_then_pays_stone_every_25_ticks` | UT-09 | Sonnet 5.6 |
+| `rl_game::buildings::training_tests::other_tags_and_phases_do_nothing` | UT-09 | Sonnet 5.6 |
 | `rl_game::call_targets::every_call_target_written_in_the_source_is_a_port` | P5-03 | Opus 5.5 |
 | `rl_game::call_targets::the_audit_reports_a_target_that_is_no_port_and_an_unlisted_pointer` | UT-16 | Haiku 5.5 |
 | `rl_game::call_targets::the_parser_sees_through_comments_strings_and_tests` | P5-03 | Opus 5.5 |
