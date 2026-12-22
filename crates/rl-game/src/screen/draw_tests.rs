@@ -742,9 +742,10 @@ fn the_end_of_the_campaign_and_the_research_page_write_their_texts_centred() {
             crate::layout::research::item(area, i).set_cost(c, 200);
         }
     }
+    put_str(c, 0x49_4a8c, "%");
     wipe(c);
     change::set_screen(c, HUMAN, 0x17);
-    // One letter, "0", centred on columns 0x2a8 to 0x2df.
+    // Two letters, "0%", centred on columns 0x2a8 to 0x2df.
     let at = columns(c, (0x2a8, 0x33), (0x2df, 0x57));
-    assert_eq!(at.first(), Some(&((0x2df - 0x2a8 - 1) / 2 + 0x2a8)), "{at:?}");
+    assert_eq!(at.first(), Some(&((0x2df - 0x2a8 - 2) / 2 + 0x2a8)), "{at:?}");
 }
