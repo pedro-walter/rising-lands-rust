@@ -100,7 +100,10 @@ fn a_free_tile_is_looked_for_in_growing_boxes() {
     let mut ctx = b.ctx();
     let c = &mut ctx;
     let z = Zone::at(1);
-    (z.set_x1(c, 0x10), z.set_x2(c, 0x30), z.set_y1(c, 0x10), z.set_y2(c, 0x30));
+    z.set_x1(c, 0x10);
+    z.set_x2(c, 0x30);
+    z.set_y1(c, 0x10);
+    z.set_y2(c, 0x30);
     let near = |c: &mut Ctx, at| script(c, free_tile_near_zone, &[at]);
     assert_eq!(near(c, 0x2020), 0x1f1f);
     put(c, 1, AI, 0, 0x1f1f);
@@ -185,7 +188,9 @@ fn a_training_order_is_given_and_the_selection_dropped() {
     member(c, barracks, 1, 9, 0x1010);
     stock_up(c, AI, 100, 100, 100);
     let s = UnitStats::at(2);
-    (s.set_cost_potato(c, 7), s.set_cost_piece(c, 11), s.set_cost_rock(c, 13));
+    s.set_cost_potato(c, 7);
+    s.set_cost_piece(c, 11);
+    s.set_cost_rock(c, 13);
     CLAN_BUILDING.set(c, CLAN, 0x55);
     assert_eq!(script(c, train_unit, &[2, 2]), YES);
     assert_eq!((barracks.training_active(c), barracks.tag(c)), (1, 2));

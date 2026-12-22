@@ -63,7 +63,8 @@ fn an_alliance_is_made_both_ways_with_its_grudge_and_dissolved() {
     let mut ctx = b.ctx();
     let c = &mut ctx;
     let e = GrudgeEvent::at(0x10);
-    (e.set_delta(c, 7), e.set_threshold(c, 1));
+    e.set_delta(c, 7);
+    e.set_threshold(c, 1);
     assert_eq!(script(c, set_alliance, &[1, 1]), YES);
     assert_eq!(masks(c), [0, 1 << ME, 1 << OTHER]);
     assert_eq!((liking(c, ME, OTHER), liking(c, OTHER, ME), liking(c, ME, HUMAN)), (7, 7, 0));
@@ -164,10 +165,14 @@ fn costs_of_units_and_buildings_by_resource_number() {
     let mut ctx = b.ctx();
     let c = &mut ctx;
     let s = UnitStats::at(3);
-    (s.set_cost_potato(c, 7), s.set_cost_piece(c, 11), s.set_cost_rock(c, 13));
+    s.set_cost_potato(c, 7);
+    s.set_cost_piece(c, 11);
+    s.set_cost_rock(c, 13);
     assert_eq!([0, 1, 2].map(|i| script(c, unit_cost, &[i, 3])), [7, 13, 11]);
     let t = BuildingType::at(5);
-    (t.set_field_08(c, 21), t.set_field_0a(c, 22), t.set_field_0c(c, 23));
+    t.set_field_08(c, 21);
+    t.set_field_0a(c, 22);
+    t.set_field_0c(c, 23);
     assert_eq!([0, 1, 2].map(|i| script(c, building_cost, &[i, 5])), [21, 22, 23]);
     CAMPAIGN_MISSION.set(c, 6);
     assert_eq!(script(c, |c, _| mission_number(c), &[]), 6);
