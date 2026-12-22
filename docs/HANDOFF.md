@@ -86,9 +86,10 @@ The owner's window check of the default build (P5-08) passed (2026-12-18, a full
 research draw, waiting lines, unit to train, order of targets), on with `RL_RULES=fixed` only; the default is `original`.
 The owner is to playtest them.
 
-**P6-03 is done (2026-12-22)**: the other suspected bugs of the original, C26 to C36, and more of C22 and C23, on with `RL_RULES=fixed` only
+**P6-03 is done (2026-12-22)**: the other suspected bugs of the original, C26 to C36 and C39, and more of C22 and C23, on with `RL_RULES=fixed` only
 (owner: fix all but what P6 rewrites anyway). `docs/FIXES.md` has a list "Waiting for P6": **planning P6 has to pick it up**.
-Open for the owner: C37 (a store given up may leave another clan's goods), found in this batch and not fixed.
+Open for the owner: C37 (a store given up may leave another clan's goods) and C38 (a delivery to an overfull store), found in this batch
+and not fixed.
 
 ## Other open items
 

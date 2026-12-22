@@ -116,7 +116,7 @@ WASD scrolling, the key left of `1` the debug console (`docs/re/DEBUG.md`). F11 
 | `RL_FULLSCREEN` | start in full screen (borderless, on the current monitor) |
 | `RL_WASD` | start with WASD scrolling on |
 | `RL_GRAB` | keep the pointer inside the window (not on macOS) |
-| `RL_RULES` | the rules profile: `original` (default, exactly what the 1998 game computes) or `fixed` (its agreed bugs fixed: `docs/FIXES.md` C22-C36). In a network game every player needs the same one. Saved games load under both. Recordings and replays run `original` only |
+| `RL_RULES` | the rules profile: `original` (default, exactly what the 1998 game computes) or `fixed` (its agreed bugs fixed: `docs/FIXES.md` C22-C36, C39). In a network game every player needs the same one. Saved games load under both. Recordings and replays run `original` only |
 
 ### Scripted and headless runs
 

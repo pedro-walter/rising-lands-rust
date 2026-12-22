@@ -5,7 +5,7 @@ use super::test_world::*;
 use super::walk::*;
 use crate::layout::ai::Squad;
 use crate::layout::buildings::{Building, TYPE_8_LIMIT};
-use crate::layout::map::{FOG_COUNTS, FOG_MAPS, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR};
+use crate::layout::map::{FOG_COUNTS, FOG_MAPS, MAP_WIDTH, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR};
 use crate::layout::players::clan_entry;
 use crate::layout::sprites::{CLAN_TYPE_BYTES, TINT_COLOURS};
 use crate::layout::units::{SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, Unit, UnitList, UnitStats, unit};
@@ -1115,9 +1115,13 @@ fn c39_a_load_that_fits_nowhere_is_lost() {
     let c = &mut ctx;
     fill_class(c, ROCK);
     let u = walker(c, TRUCK);
-    give(c, u, FOOD, 2);
+    // Pieces of stone: their number is that of a unit, who has nothing to do with it.
+    let mate = put(c, MATE, HUMAN, SOLDIER, NEXT);
+    let before = mate.state(c);
+    give(c, u, MATE, 2);
     kill(c, SLOT);
-    assert_eq!((load(c, u), u.state(c)), (vec![], 4));
+    assert_eq!((load(c, u), u.state(c), mate.state(c)), (vec![], 4, before));
+    assert_ne!(before, 4);
     assert!((0..=0xffffu16).all(|t| class(c, t).0 == ROCK));
 }
 
@@ -1155,4 +1159,17 @@ fn c39_unloading_by_order_still_looks_near_by_only() {
     give(c, u, FOOD, 1);
     crate::units::occupants::take_out(c, SLOT, 0);
     assert_eq!((load(c, u), class(c, FAR)), (vec![(2, FOOD)], (0, 0)));
+}
+
+#[test]
+fn c39_a_passenger_does_not_get_out_off_the_map() {
+    let mut b = fixed(world());
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let off = MAP_WIDTH.get(c);
+    assert!(off < 0x100, "the test map ends before the grid does");
+    let u = hemmed_in_truck(c, Some(HERE & 0xff00 | off));
+    let mate = board(c, u, MATE);
+    kill(c, SLOT);
+    assert_eq!((load(c, u), mate.state(c)), (vec![], 4));
 }
