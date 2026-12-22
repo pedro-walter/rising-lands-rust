@@ -257,6 +257,7 @@ fn a_store_takes_what_fits_and_the_rest_lies_beside_it() {
         assert_eq!(deliver(100, 190, 2, 10), ((100, 200), (0, 0)), "just full");
         assert_eq!(deliver(100, 196, 1, 10), ((104, 196), (6, 0)));
         assert_eq!(deliver(100, 200, 2, 10), ((100, 200), (0, 10)), "full before");
+        assert_eq!(deliver(100, 200, 1, 1), ((100, 200), (1, 0)), "one piece too many");
     }
 }
 
