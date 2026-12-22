@@ -1,7 +1,7 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-22, after UT-09.
+the git log. Last updated 2026-12-22, after UT-08.
 
 ## PIN: oracle archive
 
@@ -73,8 +73,8 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 
 **Unit tests first (owner, 2026-12-18): workspace line coverage over 90% before P6 is even planned.** Baseline 62.3%.
 Batches UT-01 .. UT-20, one at a time; procedure, conventions and the per-batch table in `docs/UNIT_TESTS.md`, the model
-for each batch in `batches/README.md`. Done: UT-01 to UT-04, UT-06, UT-07, UT-09, UT-12, UT-16, UT-17.
-Next: the other sonnet ones, hardest first (the owner's instruction): UT-08, UT-11, UT-05, UT-13, UT-10, UT-18, UT-15, UT-19;
+for each batch in `batches/README.md`. Done: UT-01 to UT-04, UT-06, UT-07, UT-08, UT-09, UT-12, UT-16, UT-17.
+Next: the other sonnet ones, hardest first (the owner's instruction): UT-11, UT-05, UT-13, UT-10, UT-18, UT-15, UT-19;
 UT-14 is kept for the local-model benchmark, UT-20 closes. The synthetic maps `units/test_world.rs` (`battlefield` for
 fights) and `ai/test_world.rs` (`ai_world`, a computer player on it) `tick/screen_tests.rs` (`Stage`, a tick of any screen) and
 `buildings/test_world.rs` (`town`, buildings on the AI's map) are there for the other batches.
