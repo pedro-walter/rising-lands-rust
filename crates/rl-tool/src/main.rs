@@ -1,3 +1,4 @@
+mod audio;
 mod difftest;
 mod disc;
 mod mp;
@@ -43,7 +44,8 @@ usage:
                                          against host, join against join, by step
   rl-tool mp-diff A.bin B.bin            the bytes two state dumps differ in, named
   rl-tool audio-hash [NAME...|all]       does the mixer play the same in two runs (RL_AUDIO_HASH;
-                                         the files stay in --work, to compare builds)
+                                         the files stay in --work, to compare builds).
+                                         replay and validate compare NAME.audio
   rl-tool slice [--callers] [--asm-only] [--full] [--local DIR] ADDR|NAME...
                                          a function's inventory row, Ghidra C and disassembly with
                                          our names (from local/, or RL_LOCAL); --callers: the call

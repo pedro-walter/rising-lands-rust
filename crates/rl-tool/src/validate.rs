@@ -7,10 +7,12 @@
 //!
 //! The runs of one scenario share `<work>/<scenario>/`, under their own tags `run0` and `run1`.
 //! Every game run stops at its first frame whose hash differs from the scenario's
-//! (`RL_EXPECT_HASHES`). `--ports A,B,..` is the quick check while porting: the difftest of those
+//! (`RL_EXPECT_HASHES`), and what it played is compared with the scenario's audio hashes
+//! (`audio.rs`). `--ports A,B,..` is the quick check while porting: the difftest of those
 //! ports only, then one run a scenario, and nothing new starts once one check has failed.
 
 use crate::Res;
+use crate::audio;
 use crate::difftest::{Budget, DifftestArgs, FixtureResult, Plan, difftest_fixture};
 use crate::replay::{
     Frame, Opts, check_run, first_divergence, par_map_costly_first, pick, read_hashes, replay_run, scenario_cost,
@@ -84,12 +86,12 @@ pub fn cmd_validate(a: &ValidateArgs) -> Res<bool> {
             Item::Run(_, n, tag) => {
                 let rec = o.scenarios.join(format!("{n}.rec"));
                 let want = o.scenarios.join(format!("{n}.hashes"));
-                let env = [("RL_EXPECT_HASHES".to_string(), want.display().to_string())];
+                let env = [("RL_EXPECT_HASHES".to_string(), want.display().to_string()), audio::env(o, n, tag)];
                 let r = replay_run(o, n, &rec, tag, &env).map_err(|e| format!("{n}: {e}"));
                 let bad = match &r {
                     Ok(g) => read_hashes(&want).is_ok_and(|w| first_divergence(&w, g).is_some()),
                     Err(_) => true,
-                };
+                } || audio::compare(o, n, tag).is_err();
                 if bad {
                     failed.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
@@ -144,7 +146,8 @@ pub fn cmd_validate(a: &ValidateArgs) -> Res<bool> {
         for (n, tag, g) in &runs[k] {
             match g {
                 Ok(g) => {
-                    if !check_run(o, n, tag, g) {
+                    // Both lines are printed, so no short-circuit.
+                    if !(check_run(o, n, tag, g) & audio::check(o, n, tag)) {
                         ok = ok.map(|_| false);
                     }
                 }
