@@ -99,7 +99,7 @@ small leftover files and libc behaviour, escalating to sonnet if a file resists 
 | UT-16 HUD, startup, window and the small game files | haiku | 4468 | 934 | 79.1 | 97.9 |
 | UT-17 C runtime and difftest | haiku | 7786 | 960 | 87.7 | 97.2 |
 | UT-18 Host side: rl-hybrid, rl-host, rl-net, rl-platform | sonnet | 10456 | 1155 | 89.0 | |
-| UT-19 Binaries and tools: rising-lands, rl-tool; already-high crates | sonnet | 6745 | 708 | 89.5 | |
+| UT-19 Binaries and tools: rising-lands, rl-tool; already-high crates | sonnet | 6745 | 708 | 89.5 | 97.8 |
 | UT-20 Close: 90% gate in ci-local, report (tops up whatever is short) | sonnet | | | | |
 | **workspace** | | 63144 | 22077 | 65.0 | |
 
