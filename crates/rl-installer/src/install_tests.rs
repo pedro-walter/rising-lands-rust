@@ -1,8 +1,7 @@
 use super::*;
-use crate::{
-    kit::{self, CUE, EXE, GAME, Tmp, ZIP_TYPE, iso, reply, serve, zip_with},
-    shortcuts::desktop_entry,
-};
+use crate::kit::{self, CUE, EXE, GAME, Tmp, ZIP_TYPE, iso, reply, serve, zip_with};
+#[cfg(all(unix, not(target_os = "macos")))]
+use crate::shortcuts::desktop_entry;
 use std::sync::Mutex;
 
 /// Runs `install` into `t/base`; returns the result and every report.

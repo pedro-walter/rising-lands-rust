@@ -14,6 +14,7 @@ pub mod lockstep;
 pub mod mp;
 pub mod natives;
 pub mod netsync;
+pub mod pixels;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod win32;
