@@ -665,27 +665,31 @@ fn has_room(ctx: &Ctx, tile: u16, want: u8) -> bool {
 }
 
 /// Fix C26: puts `count` markers of `kind` on `tile` or, once it is full, near it
-/// ([`tile_with_room`]). A tile found far off is filled before the next is looked for: the search
-/// may cross the whole map, and a heap may have thousands of pieces.
+/// ([`tile_with_room`]). A tile found far off is filled before the next is looked for, from its
+/// ring on (the nearer ones are full): the search may cross the whole map, and a heap may have
+/// thousands of pieces.
 pub(crate) fn add_heap(ctx: &mut Ctx, tile: u16, kind: u8, count: u16) {
     let want = kind.wrapping_add(0x42);
-    let mut far = None;
+    let mut far: Option<(i32, u16)> = None;
     for _ in 0..count {
         let have = class(ctx, tile);
         if have != 0 && have != want {
             return;
         }
         let to = match far {
-            Some(t) if has_room(ctx, t, want) => t,
-            _ if has_room(ctx, tile, want) => tile,
-            _ => match near_room(ctx, tile, want) {
-                Some(t) => t,
-                None => {
-                    far = nearest_room(ctx, tile, want);
-                    let Some(t) = far else { return };
-                    t
+            Some((_, t)) if has_room(ctx, t, want) => t,
+            None if has_room(ctx, tile, want) => tile,
+            _ => {
+                let near = if far.is_none() { near_room(ctx, tile, want) } else { None };
+                match near {
+                    Some(t) => t,
+                    None => {
+                        far = nearest_room(ctx, tile, want, far.map_or(0, |f| f.0));
+                        let Some((_, t)) = far else { return };
+                        t
+                    }
                 }
-            },
+            }
         };
         let n = if class(ctx, to) == 0 { 1 } else { aux(ctx, to) + 1 };
         set_aux(ctx, to, n);
@@ -702,7 +706,7 @@ fn on_map(ctx: &Ctx, x: i32, y: i32) -> bool {
 /// finds, else (that draws at random and may miss, and looks 5 tiles far, over the map's edge too)
 /// the [`nearest_room`]. None when the map has none.
 pub(crate) fn tile_with_room(ctx: &mut Ctx, tile: u16, want: u8) -> Option<u16> {
-    near_room(ctx, tile, want).or_else(|| nearest_room(ctx, tile, want))
+    near_room(ctx, tile, want).or_else(|| nearest_room(ctx, tile, want, 0).map(|f| f.1))
 }
 
 /// The tile [`find_tile_for_class`] finds, when it is one of the map and has room.
@@ -713,16 +717,17 @@ fn near_room(ctx: &mut Ctx, tile: u16, want: u8) -> Option<u16> {
         .then_some(found)
 }
 
-/// The closest tile with room of the nearest ring around `tile` that has any.
-fn nearest_room(ctx: &Ctx, tile: u16, want: u8) -> Option<u16> {
+/// The closest tile with room of the nearest ring around `tile`, from ring `first` on, that has
+/// any; and which ring.
+fn nearest_room(ctx: &Ctx, tile: u16, want: u8, first: i32) -> Option<(i32, u16)> {
     let (x, y) = ((tile & 0xff) as i32, (tile >> 8) as i32);
-    (0..0x100).find_map(|r: i32| {
+    (first..0x100).find_map(|r: i32| {
         (-r..=r)
             .flat_map(|k| [(k, -r), (k, r), (-r, k), (r, k)])
             .filter(|&(dx, dy)| on_map(ctx, x + dx, y + dy))
             .map(|(dx, dy)| (dx * dx + dy * dy, ((y + dy) << 8 | (x + dx)) as u16))
             .filter(|&(_, t)| has_room(ctx, t, want))
             .min()
-            .map(|(_, t)| t)
+            .map(|(_, t)| (r, t))
     })
 }

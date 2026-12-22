@@ -426,3 +426,42 @@ fn c26_goods_on_a_tile_of_another_kind_are_lost_as_ever() {
     crate::map::scan::add_markers(c, HERE, FOOD, 5);
     assert_eq!((food(c), class(c, HERE)), (vec![], (FOOD + 0x43, 1)));
 }
+
+#[test]
+fn c26_the_count_of_an_empty_tile_starts_at_one() {
+    // The bytes of empty tiles hold a random number from the start of the map.
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    set_class(c, HERE, 0, 3);
+    add_marker(c, HERE, FOOD);
+    assert_eq!(food(c), [(HERE, 1)]);
+}
+
+#[test]
+fn c26_no_answer_is_not_the_last_tile_even_when_that_has_room() {
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    MAP_WIDTH.set(c, 0x100);
+    MAP_HEIGHT.set(c, 0x100);
+    hem_in(c, 5);
+    set_class(c, 0xffff, 0, 0);
+    crate::map::scan::add_markers(c, HERE, FOOD, 32);
+    assert_eq!(food(c), [(0x1a20, 1), (HERE, FULL)]);
+}
+
+#[test]
+fn c26_a_heap_that_grows_far_leaves_no_gap() {
+    // Rings of radius 6, 7 and on are filled one after the other, none twice and none passed over.
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    hem_in(c, 5);
+    crate::map::scan::add_markers(c, HERE, FOOD, (1 + 48 + 10) * FULL as u16);
+    let ring = |t: u16| ((t & 0xff) as i32 - 0x20).abs().max((t >> 8) as i32 - 0x20).max(0x20 - (t >> 8) as i32);
+    let found = food(c);
+    let in_ring = |r: i32| found.iter().filter(|f| ring(f.0) == r).count();
+    assert!(found.iter().all(|f| f.1 == FULL));
+    assert_eq!([in_ring(0), in_ring(6), in_ring(7), found.len()], [1, 48, 10, 59]);
+}
