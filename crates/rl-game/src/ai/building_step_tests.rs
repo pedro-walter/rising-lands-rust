@@ -12,6 +12,14 @@ use crate::layout::objectives::Zone;
 use crate::layout::units::{KIND_PAIR_FLAGS, UnitStats};
 use crate::port::{Ctx, Mem};
 
+/// The guest's tables the steps read: attack modes, building states, the unit types of a
+/// worker list and of a room list, and the capacity of each building type.
+const ATTACK_MODES: u32 = 0x49_8468;
+const STATE_LISTS: u32 = 0x49_8610;
+const WORKER_LIST: u32 = 0x49_8588;
+const ROOM_LIST: u32 = 0x49_85cc;
+const TYPE_CAPACITY: u32 = 0x49_5d9e;
+
 /// Lays out free sites as (tile, mask); every tile of the map can be built on.
 fn sites(ctx: &mut Ctx, all: &[(u16, u32)]) {
     SITE_COUNT.set(ctx, all.len() as u16);
@@ -147,8 +155,8 @@ fn the_state_of_a_building_is_matched_against_the_named_list() {
     let mut ctx = b.ctx();
     let c = &mut ctx;
     house(c, 2, AI, 5, 0x1010).set_state(c, 6);
-    c.wr32(0x498610 + 0x1c, 1);
-    c.wr32(0x498610 + 0x1c + 4, 6);
+    c.wr32(STATE_LISTS + 0x1c, 1);
+    c.wr32(STATE_LISTS + 0x1c + 4, 6);
     assert_eq!(script(c, building_state, &[2, 1]), YES);
     assert_eq!(script(c, building_state, &[2, 0]), NO, "an empty list");
 }
@@ -205,7 +213,7 @@ fn the_building_the_script_prefers_is_the_first_listed_type_with_enough_workers(
     let mut ctx = b.ctx();
     let c = &mut ctx;
     for (i, v) in [2u32, 5, 1].iter().enumerate() {
-        c.wr32(0x498588 + 4 * i as u32, *v);
+        c.wr32(WORKER_LIST + 4 * i as u32, *v);
     }
     let pick = |c: &mut Ctx, n| script(c, occupied_building, &[n]);
     for (id, owner, kind, workers) in [(2, AI, 1, 2), (3, AI, 5, 1), (4, AI, 5, 1), (5, OTHER, 5, 3), (6, AI, 1, 0)] {
@@ -226,7 +234,7 @@ fn the_building_with_room_is_the_one_with_the_fewest_foot_soldiers() {
     let mut ctx = b.ctx();
     let c = &mut ctx;
     for (i, v) in [2u32, 5, 1].iter().enumerate() {
-        c.wr32(0x4985cc + 4 * i as u32, *v);
+        c.wr32(ROOM_LIST + 4 * i as u32, *v);
     }
     let pick = |c: &mut Ctx| script(c, building_with_room, &[]);
     assert_eq!(pick(c), NO);
@@ -329,8 +337,8 @@ fn a_clans_building_nearest_to_a_tile_is_the_trading_one() {
 fn attack_groups(ctx: &mut Ctx, first: &[u32], last: &[u32]) {
     // A seed of 0 would draw the same number for ever.
     crate::layout::RNG_SEED.set(ctx, 1);
-    ctx.wr32(0x498468, 1);
-    ctx.wr32(0x498468 + 4, 0);
+    ctx.wr32(ATTACK_MODES, 1);
+    ctx.wr32(ATTACK_MODES + 4, 0);
     for (g, kinds) in [(1u32, first), (0, last)] {
         let at = 0x4984f8 + g * 0x18;
         ctx.wr32(at, kinds.len() as u32);
@@ -393,7 +401,7 @@ fn a_type_that_takes_no_workers() {
     let mut b = town();
     let mut ctx = b.ctx();
     let c = &mut ctx;
-    c.wr8(0x495d9e + 52 * 4, 3);
+    c.wr8(TYPE_CAPACITY + 52 * 4, 3);
     assert_eq!(script(c, building_needs_worker, &[4]), YES);
     assert_eq!(script(c, building_needs_worker, &[5]), NO);
     assert_eq!(c.rd32(ARGS + CLAN_ARG), CLAN);

@@ -253,7 +253,7 @@ fn the_reserve_takes_no_more_than_it_needs_and_a_full_squad_nothing() {
     let mut ctx = b.ctx();
     set_up(&mut ctx);
     UNIT_TYPE_MASKS.set(&mut ctx, 0, 0x200);
-    ctx.wr32(0x498cf4, 2);
+    crate::layout::ai::AI_UNIT_VALUES.set(&mut ctx, 0, 2);
     squad(&mut ctx, 0, &[]);
     let reserve = squad(&mut ctx, 9, &[(1, 0)]);
     let s = squad(&mut ctx, 13, &[(2, 0), (3, 0)]);

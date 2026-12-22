@@ -14,6 +14,9 @@ use crate::port::{Ctx, Mem};
 const ME: u8 = AI;
 const REC: AiClan = AiClan::at(super::test_world::CLAN);
 
+/// The guest's byte per pair of clans that [`market_state`] reads.
+const PAIR_STATE: u32 = 0x4e_2918;
+
 fn ally(ctx: &mut Ctx, clan: u8, mask: u8) {
     player(ctx, clan as u32).set_ally_mask(ctx, mask);
 }
@@ -29,9 +32,9 @@ fn the_market_state_of_a_pair_is_read_both_ways() {
     let c = &mut ctx;
     let state = |c: &mut Ctx, clan| script(c, market_state, &[clan]);
     assert_eq!((state(c, 1), state(c, 3)), (NO, NO));
-    c.wr8(0x4e2918 + 1 + 4 * ME as u32, 1);
+    c.wr8(PAIR_STATE + 1 + 4 * ME as u32, 1);
     assert_eq!((state(c, 1), state(c, 3)), (YES, NO));
-    c.wr8(0x4e2918 + ME as u32 + 4 * 3, 5);
+    c.wr8(PAIR_STATE + ME as u32 + 4 * 3, 5);
     assert_eq!(state(c, 3), YES);
 }
 
