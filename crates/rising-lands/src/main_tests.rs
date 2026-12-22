@@ -232,7 +232,7 @@ fn a_windowed_run_restores_and_saves_the_window() {
     std::fs::write(d.join(WINDOW_FILE), old.to_text()).unwrap();
     std::fs::write(d.join(options::FILE), "fullscreen=1\n").unwrap();
     let new = WindowGeometry { size: Some((1024, 768)), pos: Some((1, 2)), maximized: true };
-    let (got, saved) = (old.clone(), new.clone());
+    let (got, saved) = (old, new);
     let env = [("RL_SECS", "1000")];
     let dir = d.clone();
     let code = run(
@@ -371,6 +371,7 @@ fn key_input_becomes_messages_and_key_state() {
     let ev = |vk, down, repeat| KeyEvent { key: None, vk, down, repeat };
     let events = vec![
         ev(Some(0x41), true, false),
+        ev(Some(0x43), true, true),
         ev(Some(0x0d), true, false),
         ev(Some(0x0d), false, false),
         ev(Some(0x42), false, true),
@@ -381,8 +382,8 @@ fn key_input_becomes_messages_and_key_state() {
     a.feed_input(&Input { key_events: events, keys, ..Default::default() });
     assert_eq!(
         messages(&a),
-        [(0x100, 0x41, 1), (0x100, 0x0d, 1), (0x102, 0x0d, 1), (0x101, 0x0d, 0xc000_0001)],
-        "Enter also types a character; a repeated release is not posted"
+        [(0x100, 0x41, 1), (0x100, 0x43, 1), (0x100, 0x0d, 1), (0x102, 0x0d, 1), (0x101, 0x0d, 0xc000_0001)],
+        "a repeated press is posted, a repeated release is not; Enter also types a character"
     );
     assert!(a.m.core().keys[0x41]);
     a.feed_input(&Input::default());
