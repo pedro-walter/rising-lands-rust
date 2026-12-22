@@ -2,6 +2,7 @@ mod audio;
 mod difftest;
 mod disc;
 mod mp;
+mod profile;
 mod replay;
 mod slice;
 mod validate;

@@ -357,9 +357,6 @@ impl Core {
         let config = crate::lockstep::Config::from_env()?;
         self.rules = rules_from_env()?;
         if self.rules != Default::default() {
-            if config.as_ref().is_some_and(|c| c.record.is_some() || c.replay.is_some()) {
-                return Err("RL_RULES: recordings and replays run with the original rules only".into());
-            }
             eprintln!("rules profile: {} (RL_RULES)", self.rules.profile.name());
         }
         // A lockstep run stays off the network, so that it depends on nothing but its recording;
@@ -378,7 +375,8 @@ impl Core {
         }
         self.mp_trace = crate::mp::Trace::from_env()?.map(Box::new);
         if let Some(cfg) = config {
-            let ls = crate::lockstep::Lockstep::new(&cfg, crate::lockstep::writable_sections(exe))?;
+            let mut ls = crate::lockstep::Lockstep::new(&cfg, crate::lockstep::writable_sections(exe))?;
+            ls.set_rules(self.rules.profile)?;
             self.lockstep = Some(Box::new(ls));
         }
         Ok(())

@@ -11,6 +11,7 @@
 use crate::Res;
 use crate::audio;
 use crate::difftest::game_bin;
+use crate::profile;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,16 +23,20 @@ pub struct Script {
     pub ticks: u64,
     /// `rl-platform` script steps joined with `;`.
     pub steps: String,
+    /// `rules fixed`: record under the `fixed` profile (P6-14).
+    pub fixed: bool,
 }
 
 impl Script {
-    /// Lines: `args <flags>`, `ticks <n>`, `#` comments, and one script step per line.
+    /// Lines: `args <flags>`, `ticks <n>`, `rules original|fixed`, `#` comments, and one script step per line.
     pub fn parse(text: &str) -> Res<Script> {
         let mut s = Script::default();
         let mut steps = Vec::new();
         for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
             if let Some(a) = line.strip_prefix("args ") {
                 s.args = a.split_whitespace().map(String::from).collect();
+            } else if let Some(r) = line.strip_prefix("rules ") {
+                s.fixed = profile::is_fixed_name(r.trim())?;
             } else if let Some(t) = line.strip_prefix("ticks ") {
                 s.ticks = t.trim().parse().map_err(|_| format!("bad ticks `{t}`"))?;
             } else {
@@ -128,7 +133,7 @@ impl Run {
             "RL_MP_DUMPS",
             "RL_NET_LOOPBACK",
             "RL_NET_PORT",
-            // Always the original rules.
+            // The original rules, unless the script or the recording asks for `fixed` (`env`).
             "RL_RULES",
         ] {
             c.env_remove(k);
@@ -250,13 +255,16 @@ pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
             if let Some(f) = [&rec, &hashes, &audio].into_iter().find(|f| f.exists()) {
                 return Err(format!("{n}: {} exists and is not written over", f.display()).into());
             }
-            let env = vec![
+            let mut env = vec![
                 ("RL_TICKS".into(), s.ticks.to_string()),
                 ("RL_SCRIPT".into(), s.steps.clone()),
                 ("RL_RECORD".into(), rec.display().to_string()),
                 ("RL_HASHES".into(), hashes.display().to_string()),
                 ("RL_AUDIO_HASH".into(), audio.display().to_string()),
             ];
+            if s.fixed {
+                env.push(profile::fixed_env());
+            }
             Ok((n.clone(), Run { args: s.args, env, user: o.work.join(n).join("record") }))
         })
         .collect::<Res<Vec<_>>>()?;
@@ -283,7 +291,7 @@ pub(crate) fn check_run_timed(o: &Opts, n: &str, tag: &str, got: &[Frame], secs:
     let time = secs.map_or(String::new(), |s| format!(" ({s:.1} s)"));
     match read_hashes(&o.scenarios.join(format!("{n}.hashes"))).ok() {
         Some(w) => match first_divergence(&w, got) {
-            None => println!("{n} [{tag}]: {} frames identical to {n}.hashes{time}", got.len()),
+            None => println!("{n} [{tag}]: {} frames identical to {n}.hashes{}{time}", got.len(), profile::label(o, n)),
             Some(f) => {
                 let what = what_differs(&w, got, f);
                 println!("{n} [{tag}]: DIVERGES from {n}.hashes at frame {f} ({what}){time}");
@@ -306,6 +314,9 @@ pub(crate) fn replay_run(o: &Opts, name: &str, rec: &Path, tag: &str, extra: &[(
         ("RL_TICKS".into(), "1000000".into()),
     ];
     env.extend(extra.iter().cloned());
+    if profile::is_fixed(rec) {
+        env.push(profile::fixed_env());
+    }
     Run { args: Vec::new(), env, user: dir.join(format!("user-{tag}")) }.exec()?;
     read_hashes(&hashes)
 }
@@ -476,7 +487,12 @@ mod tests {
         let s = Script::parse("# menus\nargs --skip-intro\nticks 400\n150t:move:1,2\n\n155t:click:1,2\n").unwrap();
         assert_eq!(
             s,
-            Script { args: vec!["--skip-intro".into()], ticks: 400, steps: "150t:move:1,2;155t:click:1,2".into() }
+            Script {
+                args: vec!["--skip-intro".into()],
+                ticks: 400,
+                steps: "150t:move:1,2;155t:click:1,2".into(),
+                fixed: false
+            }
         );
         assert!(Script::parse("150t:move:1,2").is_err());
         assert!(Script::parse("ticks x").is_err());
