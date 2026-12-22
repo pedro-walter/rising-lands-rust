@@ -99,9 +99,9 @@ fn all_of_a_kind_reports_the_registers_of_the_scan() {
     entries(c, 0, &[]);
     assert_eq!(all_of_kind(c, 0xabcd_0000, 5), 0xabcd_0000);
     kinds(c, &[5, 5], &[]);
-    assert_eq!(all_of_kind(c, 0, 5), 2 * 0x114 & !0xff | 1);
+    assert_eq!(all_of_kind(c, 0, 5), (2 * 0x114) & !0xff | 1);
     kinds(c, &[5, 6], &[]);
-    assert_eq!(all_of_kind(c, 0, 5), 2 * 0x114 & !0xff);
+    assert_eq!(all_of_kind(c, 0, 5), (2 * 0x114) & !0xff);
     kinds(c, &[5, 6], &[2]);
     assert_eq!(all_of_kind(c, 0xabcd_0000, 5), 1);
 }

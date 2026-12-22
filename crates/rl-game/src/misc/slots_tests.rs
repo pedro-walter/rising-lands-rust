@@ -11,7 +11,7 @@ use crate::port::testing::FlatBackend;
 
 fn slot(c: &Ctx, i: u32) -> [u32; 4] {
     let s = Slot::at(i);
-    [s.a(c) as u32, s.b(c) as u32, s.c(c) as u32, s.d(c) as u32]
+    [s.a(c), s.b(c), s.c(c), s.d(c)]
 }
 
 fn range(c: &Ctx) -> (u16, u16) {
