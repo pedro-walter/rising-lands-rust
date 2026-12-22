@@ -658,6 +658,8 @@ mod tests {
     }
 
     /// Gives the handler a window of `size` and a presenter; returns both to look at.
+    // The handler holds an `Arc`, as winit wants; the fake is used on this thread only.
+    #[allow(clippy::arc_with_non_send_sync)]
     fn attach(h: &mut Handler<'_, Counter, FakeWindow>, size: (u32, u32), fails: bool) -> (Arc<FakeWindow>, Log) {
         let window = Arc::new(FakeWindow::default());
         window.size.set(size);

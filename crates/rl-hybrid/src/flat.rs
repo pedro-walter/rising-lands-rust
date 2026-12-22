@@ -827,7 +827,7 @@ pub(crate) mod tests {
     /// Makes the test exe's first section code, in a form `goblin` reads: it wants the PE header
     /// past 0x40, and besides what the loader reads the section and file alignments and the number
     /// of data directories.
-    fn mark_code(b: &mut Vec<u8>) {
+    fn mark_code(b: &mut [u8]) {
         b.copy_within(0x40..0x1b0, 0x48);
         b[0x40..0x48].fill(0);
         b[0x3c] = 0x48;
@@ -843,9 +843,9 @@ pub(crate) mod tests {
         mark_code(&mut bytes);
         goblin::pe::PE::parse(&bytes).expect("a well-formed exe");
         assert_eq!(code_sections(&bytes), [(0x40_1000, 0x40_2000)]);
-        let plain = load(mark_code, false).unwrap();
+        let plain = load(|b| mark_code(b), false).unwrap();
         assert_eq!(crate::core::rd_bytes(plain.core(), ADD, 1), [0xb0]);
-        let mut m = load(mark_code, true).unwrap();
+        let mut m = load(|b| mark_code(b), true).unwrap();
         assert_eq!(crate::core::rd_bytes(m.core(), ADD, 8), [0; 8]);
         assert!(m.st.natives.get(ADD).is_some(), "checked before");
         // Reads of the zeroed code are noted, once per address; others are not.

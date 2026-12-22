@@ -17,8 +17,11 @@ fn idle(cfg: &Config) -> Idle {
     m
 }
 
+/// The queued messages, the escape key, the cursor, the speed and the edge switch.
+type Input = (Vec<(u32, u32, u32, u32)>, bool, (i32, i32), f64, bool);
+
 /// What the input of a machine looks like.
-fn input(c: &Core) -> (Vec<(u32, u32, u32, u32)>, bool, (i32, i32), f64, bool) {
+fn input(c: &Core) -> Input {
     let msgs = c.msgs.iter().map(|m| (m.hwnd, m.message, m.wparam, m.lparam)).collect();
     (msgs, c.keys[27], c.cursor, c.speed, c.block_edges)
 }
