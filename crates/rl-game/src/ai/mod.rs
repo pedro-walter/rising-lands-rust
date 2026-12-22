@@ -34,6 +34,8 @@ pub mod zones;
 #[cfg(test)]
 mod attack_tests;
 #[cfg(test)]
+mod building_step_tests;
+#[cfg(test)]
 mod control_tests;
 #[cfg(test)]
 mod economy_tests;
@@ -43,6 +45,8 @@ mod ghost_tests;
 mod planner_tests;
 #[cfg(test)]
 mod profile_tests;
+#[cfg(test)]
+mod resource_step_tests;
 #[cfg(test)]
 mod resource_tests;
 #[cfg(test)]

@@ -21,6 +21,19 @@ pub const NULL_SQUAD: u32 = 0x7fd_72b1;
 pub const SCRATCH: u32 = 0x6b_0000;
 /// What a building's id is marked with among targets.
 pub const BUILDING: u16 = 0x8000;
+/// Where [`script`] puts the arguments of a step, and the task it runs for.
+pub const ARGS: u32 = 0x6c_0000;
+pub const SCRIPT_TASK: u32 = 99;
+
+/// Runs a script step for the computer clan's task [`SCRIPT_TASK`] with these arguments.
+pub fn script(ctx: &mut Ctx, step: impl FnOnce(&mut Ctx, u32) -> u32, args: &[u32]) -> u32 {
+    for i in 0..4 {
+        ctx.wr32(ARGS + 4 * i, args.get(i as usize).copied().unwrap_or(0));
+    }
+    ctx.wr32(ARGS + super::steps::CLAN, CLAN);
+    ctx.wr32(ARGS + super::steps::TASK, SCRIPT_TASK);
+    step(ctx, ARGS)
+}
 
 pub fn ai_world() -> FlatBackend {
     let mut b = battlefield();
