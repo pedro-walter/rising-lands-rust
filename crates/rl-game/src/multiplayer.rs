@@ -346,3 +346,15 @@ pub(crate) mod session;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod commands_tests;
+
+#[cfg(test)]
+mod await_tests;
+
+#[cfg(test)]
+mod fake_net;
+
+#[cfg(test)]
+mod lobby_tests;
