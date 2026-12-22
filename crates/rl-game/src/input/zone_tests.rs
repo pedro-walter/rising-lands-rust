@@ -79,11 +79,9 @@ fn a_building_can_be_picked_from_the_row() {
     let mut g = Game::new();
     g.row(9, 2, &[(3, 4), (3, 0x14)]);
     let t = BuildingType::at(4);
-    for (set, v) in [(t, [3, 5, 7])] {
-        set.set_field_08(&mut g.ctx(), v[0]);
-        set.set_field_0a(&mut g.ctx(), v[1]);
-        set.set_field_0c(&mut g.ctx(), v[2]);
-    }
+    t.set_field_08(&mut g.ctx(), 3);
+    t.set_field_0a(&mut g.ctx(), 5);
+    t.set_field_0c(&mut g.ctx(), 7);
     let field = crate::buildings::type_field_13_addr(&mut g.ctx(), 4);
     g.on_slot(0);
     assert_eq!(g.tick(), None);

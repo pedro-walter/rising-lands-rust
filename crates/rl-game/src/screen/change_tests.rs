@@ -105,7 +105,7 @@ fn the_network_providers_are_listed_by_name() {
     let mut s = Stage::new("providers", 3);
     switch(&mut s, 4);
     let c = &s.ctx();
-    let n = PROVIDER_COUNT.get(c) as u32;
+    let n = PROVIDER_COUNT.get(c);
     assert_ne!(n, 0);
     assert_eq!(LIST_COUNT.get(c) as u32, n);
     for i in 0..n {
