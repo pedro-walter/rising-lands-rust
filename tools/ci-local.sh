@@ -29,6 +29,7 @@ step "no game data" tools/check-no-assets.sh
 step "fmt" cargo fmt --all --check
 step "yield check" python3 -I tools/yield_check.py inventory/functions.csv --check
 step "test lint" python3 -I tools/test_lint.py
+step "queue tests" python3 -I tools/rlq/test_rlq.py
 step "clippy" cargo clippy --locked --workspace --all-targets -- -D warnings
 step "test" cargo test --locked --workspace
 if [ "$coverage" = 1 ]; then

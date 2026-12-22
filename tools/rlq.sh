@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The job queue: see docs/JOB_QUEUE.md. tools/rlq.sh run validate | run ci | status | ...
+exec python3 -I "$(dirname "$(readlink -f "$0")")/rlq/rlq.py" "$@"

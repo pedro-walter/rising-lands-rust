@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Tests of the queue's own rules: python3 -I tools/rlq/test_rlq.py (seconds; no ssh, no cloud, no game data)."""
+
+import importlib.util
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import time
+import unittest
+
+TMP = tempfile.TemporaryDirectory()
+os.environ["RLQ_DIR"] = TMP.name + "/q"
+os.environ["RLQ_CONFIG"] = TMP.name + "/queue.toml"
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("rlq", pathlib.Path(__file__).resolve().parent / "rlq.py")
+R = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(R)
+
+
+class Rules(unittest.TestCase):
+    def setUp(self):
+        self.d = R.Daemon()
+        self.d.log = lambda *_: None
+        self.local = R.Machine("local", "local", 12, 1e9, src=True)
+        self.lan = R.Machine("lan", "lan", 4, 8)
+        self.d.machines = {"local": self.local, "lan": self.lan}
+        (R.Q / "logs").mkdir(parents=True, exist_ok=True)
+
+    def ran(self, job, m, **result):
+        """One attempt of the job's task on machine `m` ends with `result`; returns the task's row."""
+        r = self.d.c.execute("select * from tasks where job=?", (job,)).fetchone()
+        t = {**json.loads(r["spec"]), "id": r["id"], "job": job, "run": "x", "attempt": r["attempt"]}
+        self.d.c.execute("update tasks set state='running', attempt=attempt+1 where id=?", (t["id"],))
+        self.d.done.put((m, t, result))
+        self.d.collect()
+        return self.d.c.execute("select * from tasks where job=?", (job,)).fetchone()
+
+    def job(self, **t):
+        return R.submit(self.d.c, "j", [{"name": f"n{time.time_ns()}", "argv": ["true"], "cpu": 1, "mem": 1, **t}])
+
+    def state(self, job):
+        return self.d.c.execute("select state from jobs where id=?", (job,)).fetchone()[0]
+
+    def test_exit_0_without_the_expected_output_is_a_failure(self):
+        j = self.job(expect=["5 frames identical"])
+        self.assertEqual(self.ran(j, self.local, rc=0, secs=1, log="4 frames identical")["state"], "fail")
+        self.assertEqual(self.state(j), "fail")
+
+    def test_a_pass_needs_exit_0_too(self):
+        j = self.job(expect=["ok"])
+        self.assertEqual(self.ran(j, self.local, rc=1, secs=1, log="ok")["state"], "fail")
+        j = self.job(expect=["ok"])
+        self.assertEqual(self.ran(j, self.local, rc=0, secs=1, log="ok")["state"], "pass")
+        self.assertEqual(self.state(j), "pass")
+
+    def test_a_remote_failure_is_confirmed_here(self):
+        j = self.job()
+        r = self.ran(j, self.lan, rc=1, secs=1)
+        self.assertEqual((r["state"], r["pin"]), ("queued", "local"))
+        self.assertEqual(self.ran(j, self.local, rc=1, secs=1)["state"], "fail")
+
+    def test_machines_that_disagree_fail_the_job(self):
+        j = self.job()
+        self.ran(j, self.lan, rc=1, secs=1)
+        r = self.ran(j, self.local, rc=0, secs=1)
+        self.assertEqual(r["state"], "fail")
+        self.assertIn("DISAGREE", r["note"])
+        self.assertEqual(self.state(j), "fail")
+
+    def test_a_lost_task_runs_again_and_never_passes_by_itself(self):
+        j = self.job()
+        for _ in range(4):
+            self.assertEqual(self.ran(j, self.lan, infra="gone")["state"], "queued")
+        self.assertEqual(self.ran(j, self.local, infra="gone")["state"], "fail")
+
+    def test_the_result_of_a_cancelled_task_is_dropped(self):
+        j = self.job()
+        t = self.d.c.execute("select * from tasks where job=?", (j,)).fetchone()
+        self.d.c.execute("update tasks set state='cancelled' where job=?", (j,))
+        self.d.done.put((self.local, {"id": t["id"], "job": j, "run": "x", "name": "n"}, {"rc": 0, "secs": 1}))
+        self.d.collect()
+        self.assertEqual(self.d.c.execute("select state from tasks where job=?", (j,)).fetchone()[0], "cancelled")
+
+    def placed(self, jobs, free):
+        where = {}
+        self.d.start = lambda m, t: (where.__setitem__(t["job"], m.name), m.running.__setitem__(str(t["id"]), t))
+        self.d.local_free = lambda: free
+        self.d.schedule()
+        return [where.get(j) for j in jobs]
+
+    def test_this_machine_comes_first_then_the_lan(self):
+        self.d.c.execute("delete from tasks")
+        jobs = [self.job(est=40), self.job(est=30), self.job(est=20)]
+        self.assertEqual(self.placed(jobs, (2, 100)), ["local", "local", "lan"])
+
+    def test_a_slow_host_gets_no_long_task(self):
+        self.d.c.execute("delete from tasks")
+        self.lan.speed = 0.1
+        jobs = [self.job(est=40), self.job(est=2)]
+        self.assertEqual(self.placed(jobs, (0, 100)), [None, "lan"])
+
+    def test_memory_counts_as_well_as_cpus(self):
+        self.d.c.execute("delete from tasks")
+        self.assertEqual(self.placed([self.job(mem=9), self.job(mem=2)], (12, 3)), [None, "local"])
+
+    def test_cost_counts_running_and_ended_vms_since_the_reset(self):
+        c = self.d.c
+        c.execute("delete from vms")
+        c.execute("insert into vms values('a',1000,4600,'z',0.3), ('b',1000,null,'z',0.6)")
+        self.assertAlmostEqual(R.spent(c, now=8200), 0.3 + 1.2)
+        R.set_kv(c, "budget_since", 4600)
+        self.assertAlmostEqual(R.spent(c, now=8200), 0.6)
+        R.set_kv(c, "budget_since", 0)
+
+
+class Blobs(unittest.TestCase):
+    def test_the_same_files_give_the_same_blob_and_unpack_whole(self):
+        base = pathlib.Path(TMP.name) / "src"
+        (base / "a").mkdir(parents=True, exist_ok=True)
+        (base / "a" / "x").write_text("1")
+        (base / "-T y").write_text("2")
+        s = R.make_blob(base, ["a/x", "-T y"])
+        os.utime(base / "a" / "x", (5, 5))
+        self.assertEqual(s, R.make_blob(base, ["-T y", "a/x"]))
+        d, lock = R.W.unpack(R.Q, s, None, 0)
+        self.assertEqual(((d / "a" / "x").read_text(), (d / "-T y").read_text()), ("1", "2"))
+        lock.close()
+
+    def test_a_damaged_blob_is_refused(self):
+        (R.Q / "blobs").mkdir(parents=True, exist_ok=True)
+        (R.Q / "blobs" / ("0" * 64 + ".tar.zst")).write_text("junk")
+        with self.assertRaises(RuntimeError):
+            R.W.unpack(R.Q, "0" * 64, None, 0)
+
+    def test_the_source_tree_follows_edits_and_removals_and_keeps_the_target(self):
+        a, b = pathlib.Path(TMP.name) / "t1", pathlib.Path(TMP.name) / "t2"
+        (a / "s").mkdir(parents=True)
+        (a / "s" / "keep").write_text("k")
+        (a / "s" / "gone").write_text("g")
+        R.W.sync_tree(a, b)
+        (b / "target").mkdir()
+        (b / "target" / "o").write_text("built")
+        os.utime(b / "s" / "keep", (7, 7))
+        (a / "s" / "gone").unlink()
+        (a / "s" / "new").write_text("n")
+        R.W.sync_tree(a, b)
+        self.assertEqual(sorted(p.name for p in (b / "s").iterdir()), ["keep", "new"])
+        self.assertEqual((b / "s" / "keep").stat().st_mtime, 7)
+        self.assertTrue((b / "target" / "o").exists())
+
+    def test_every_fixture_is_in_exactly_one_pack(self):
+        fx = pathlib.Path(TMP.name) / "fx"
+        for i in range(7):
+            (fx / f"0x{i}").mkdir(parents=True)
+            for k in range(i + 1):
+                (fx / f"0x{i}" / f"{k}.bin").write_bytes(b"x" * 10 * (i + 1))
+        packs = R.fixture_packs(None, fx, limit=300)
+        files = [f for p in packs for f in p["files"]]
+        self.assertEqual(sorted(files), sorted(R.tree_files(fx)))
+        self.assertEqual({k: v for p in packs for k, v in p["ports"].items()}, {f"0x{i}": i + 1 for i in range(7)})
+        self.assertTrue(all(p["size"] <= 300 or len(p["ports"]) == 1 for p in packs))
+
+
+if __name__ == "__main__":
+    unittest.main()
