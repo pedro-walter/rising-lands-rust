@@ -214,7 +214,11 @@ def cmd_build(a):
         names = sorted(recs, key=lambda n: -(scen / f"{n}.hashes").stat().st_size
                        if (scen / f"{n}.hashes").exists() else 0)
         with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as pool:
-            results = dict(zip(names, pool.map(run, names)))
+            try:
+                results = dict(zip(names, pool.map(run, names)))
+            except RuntimeError as e:
+                pool.shutdown(cancel_futures=True)
+                sys.exit(f"reach: {e}")
 
     if (game_sources(ROOT), other_inputs(ROOT), recordings(scen)) != before:
         sys.exit("reach: sources or recordings changed during the build, no map written: run it again")
@@ -288,7 +292,7 @@ def changes(m, sources, others):
                 a[i1 - 1][0] if i1 else 0, a[i1][0] if i1 < len(a) else len(lines) + 1)
             own = [(f, n) for f, l, n in inside if f <= lo and hi <= l]
             if not own:
-                unknown.append(f"{rel}:{lo}: changed outside any mapped function")
+                unknown.append(f"{rel}:{max(lo, 1)}: changed outside any mapped function")
             elif any(re.search(r"\bconst\s+(unsafe\s+)?fn\b", lines[f - 1]) for f, _ in own):
                 unknown.append(f"{rel}:{lo}: a const fn changed (it may run at compile time)")
             else:
