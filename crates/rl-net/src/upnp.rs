@@ -50,12 +50,18 @@ fn soap(m: &Mapping, action: &str, args: &str) -> Option<String> {
 
 /// Finds the router and maps `port` (TCP) to `local_ip:port`.
 pub fn map_port(port: u16, local_ip: IpAddr) -> Option<Mapping> {
+    // The SSDP multicast group.
+    map_port_via(SocketAddr::new(Ipv4Addr::new(239, 255, 255, 250).into(), 1900), port, local_ip)
+}
+
+/// [`map_port`], sending the router search to `ssdp`.
+fn map_port_via(ssdp: SocketAddr, port: u16, local_ip: IpAddr) -> Option<Mapping> {
     let sock = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     sock.set_read_timeout(Some(Duration::from_millis(800))).ok()?;
     let search = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n";
     let mut location = None;
     for _ in 0..3 {
-        let _ = sock.send_to(search.as_bytes(), SocketAddr::new(Ipv4Addr::new(239, 255, 255, 250).into(), 1900));
+        let _ = sock.send_to(search.as_bytes(), ssdp);
         let mut buf = [0u8; 2048];
         while let Ok((n, _)) = sock.recv_from(&mut buf) {
             let text = String::from_utf8_lossy(&buf[..n]).into_owned();
@@ -263,5 +269,54 @@ mod tests {
         let host = dead.local_addr().unwrap().to_string();
         drop(dead);
         assert!(map_location(&format!("http://{host}/d"), 1, LOCAL).is_none());
+    }
+
+    /// A stand-in for the routers answering the search: ignores the first `deaf` searches, then
+    /// sends `replies`. Returns what it received.
+    fn fake_ssdp(deaf: usize, replies: Vec<String>) -> (SocketAddr, std::thread::JoinHandle<Vec<String>>) {
+        let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let addr = sock.local_addr().unwrap();
+        let h = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            let mut buf = [0u8; 2048];
+            while seen.len() <= deaf {
+                let (n, from) = sock.recv_from(&mut buf).unwrap();
+                seen.push(String::from_utf8_lossy(&buf[..n]).into_owned());
+                if seen.len() > deaf {
+                    for r in &replies {
+                        sock.send_to(r.as_bytes(), from).unwrap();
+                    }
+                }
+            }
+            seen
+        });
+        (addr, h)
+    }
+
+    #[test]
+    fn the_search_is_repeated_and_the_first_location_is_used() {
+        let (host, router) = fake_router(vec![description(IP_SERVICE, "/c"), OK.into(), OK.into()]);
+        let (ssdp, search) = fake_ssdp(
+            1,
+            vec![
+                "HTTP/1.1 200 OK\r\nST: something\r\n\r\n".into(),
+                format!("HTTP/1.1 200 OK\r\nLOCATION: http://{host}/d.xml\r\n\r\n"),
+                "HTTP/1.1 200 OK\r\nLOCATION: http://127.0.0.1:1/other\r\n\r\n".into(),
+            ],
+        );
+        let m = map_port_via(ssdp, 47624, LOCAL).expect("mapped");
+        assert_eq!(m.port, 47624);
+        let seen = search.join().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert!(seen[0].starts_with("M-SEARCH * HTTP/1.1\r\n") && seen[0].contains("InternetGatewayDevice:1"));
+        assert!(router.join().unwrap()[0].starts_with("GET /d.xml"));
+    }
+
+    #[test]
+    fn no_router_answering_means_no_mapping() {
+        let (ssdp, search) = fake_ssdp(2, Vec::new());
+        assert!(map_port_via(ssdp, 47624, LOCAL).is_none());
+        assert_eq!(search.join().unwrap().len(), 3, "three searches");
     }
 }

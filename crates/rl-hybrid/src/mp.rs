@@ -278,6 +278,10 @@ impl Wait {
 }
 
 #[cfg(test)]
+#[path = "mp_tests.rs"]
+mod file_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -75,6 +75,21 @@ mod map_draw_tests;
 mod state_tests;
 
 #[cfg(test)]
+mod carrier_tests;
+
+#[cfg(test)]
+mod misc_tests;
+
+#[cfg(test)]
+mod events_tests;
+
+#[cfg(test)]
+mod lifecycle_tests;
+
+#[cfg(test)]
+mod squad_orders_tests;
+
+#[cfg(test)]
 mod building_walk_tests;
 
 #[cfg(test)]

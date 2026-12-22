@@ -81,3 +81,23 @@ impl Driver for Idle {
         Ok(None)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_idle_machine_notes_console_calls_and_does_not_step() {
+        let mut m = Idle::new(bare_core());
+        assert_eq!(m.step().unwrap(), None);
+        assert_eq!(m.core().ram.len(), 1);
+        m.core_mut().quit = true;
+        assert!(m.core().quit);
+        m.fail_at = Some(2);
+        assert_eq!(m.console_call(1, [1, 2, 3, 4], Some(5), None, &[6]), Ok(1));
+        assert!(m.console_call(2, [0; 4], None, None, &[]).unwrap_err().contains("0x2"));
+        assert_eq!(m.calls[0], Call { target: 1, regs: [1, 2, 3, 4], esi: Some(5), edi: None, stack: vec![6] });
+        assert!(!m.console("help").is_empty());
+        assert_eq!(com_core().ram.len(), 2);
+    }
+}

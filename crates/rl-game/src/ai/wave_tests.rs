@@ -853,6 +853,24 @@ fn a_march_starts_out_again_after_450_ticks() {
     assert_eq!(orders(c).len(), 2);
 }
 
+/// The total that holds back new waves at 50 keeps the units that died between two orders.
+#[test]
+fn a_squad_that_dies_without_an_order_stays_in_the_order_total() {
+    let mut b = wild_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let s = pack(c, &[]);
+    MONSTER_LOST.set(c, 0, s);
+    MONSTER_LOST_COUNT.set(c, 1);
+    MONSTER_ORDER_TOTAL.set(c, 0x32);
+    tick(c);
+    assert_eq!((lost(c), is_used(c, s)), (vec![], false), "the empty squad is freed");
+    assert_eq!(MONSTER_ORDER_TOTAL.get(c), 0x32, "its units are still counted");
+    set_wave(c, 0, &[(0, 3)]);
+    spawn_wave(c, 0x1010, 0);
+    assert_eq!(monsters(c), [], "no wave comes any more");
+}
+
 #[test]
 fn a_march_ends_when_nobody_is_left() {
     let mut b = wild_world();

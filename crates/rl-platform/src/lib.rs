@@ -140,4 +140,70 @@ mod tests {
         assert!(app.movie_frame().is_none());
         assert!(app.custom_command("noop", ""));
     }
+
+    /// Runs the named test of this binary in a child process with only these `RL_*` variables: the
+    /// environment cannot be changed safely inside the test process.
+    fn in_child(test: &str, vars: &[(&str, &str)]) {
+        let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", test, "--ignored", "--nocapture"]);
+        for (k, _) in std::env::vars_os() {
+            if k.to_str().is_some_and(|k| k.starts_with("RL_")) {
+                cmd.env_remove(k);
+            }
+        }
+        cmd.envs(vars.iter().copied());
+        let out = cmd.output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && text.contains("1 passed"), "{text}{}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    #[test]
+    fn the_environment_configures_the_run() {
+        in_child(
+            "tests::child_all_variables",
+            &[
+                ("RL_HEADLESS", "1"),
+                ("RL_FPS", "20"),
+                ("RL_TICKS", "7"),
+                ("RL_SECS", "100"),
+                ("RL_SHOT", "end.png"),
+                ("RL_WAV", "a.wav"),
+                ("RL_SCRIPT", "1.0:quit"),
+                ("RL_REALTIME", "1"),
+            ],
+        );
+        in_child("tests::child_seconds_and_bad_values", &[("RL_FPS", "-3"), ("RL_SECS", "0.11"), ("RL_TICKS", "no")]);
+        in_child("tests::child_script_alone_is_headless", &[("RL_SCRIPT", ""), ("RL_SECS", "-1")]);
+    }
+
+    #[test]
+    #[ignore = "run by the_environment_configures_the_run"]
+    fn child_all_variables() {
+        let c = RunConfig::from_env();
+        assert!(c.headless);
+        let h = c.headless_config;
+        assert_eq!((h.fps, h.max_ticks, h.pace_realtime), (20.0, Some(7), true));
+        assert_eq!(h.final_shot.as_deref(), Some(std::path::Path::new("end.png")));
+        assert_eq!(h.audio, AudioOutput::Wav("a.wav".into()));
+        assert_eq!(h.script, [ScriptStep { tick: 20, action: ScriptAction::Quit }]);
+    }
+
+    #[test]
+    #[ignore = "run by the_environment_configures_the_run"]
+    fn child_seconds_and_bad_values() {
+        let c = RunConfig::from_env();
+        assert!(!c.headless);
+        let h = c.headless_config;
+        // A rate that is not positive is ignored; 0.11 s at 30 fps rounds up to 4 ticks.
+        assert_eq!((h.fps, h.max_ticks, h.pace_realtime), (DEFAULT_FPS, Some(4), false));
+        assert_eq!((h.final_shot, h.audio, h.script.len()), (None, AudioOutput::Discard, 0));
+    }
+
+    #[test]
+    #[ignore = "run by the_environment_configures_the_run"]
+    fn child_script_alone_is_headless() {
+        assert!(RunConfig::from_env().headless);
+        assert_eq!(HeadlessConfig::from_env().max_ticks, None);
+        assert_eq!(run(&mut CounterApp(0), None).ticks, 3);
+    }
 }
