@@ -9,6 +9,7 @@
 //! `emu-final`, `docs/ORACLE.md`): `record` never writes over one.
 
 use crate::Res;
+use crate::audio;
 use crate::difftest::game_bin;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -245,8 +246,8 @@ pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
         .map(|n| {
             let s = Script::parse(&std::fs::read_to_string(o.scenarios.join(format!("{n}.script")))?)
                 .map_err(|e| format!("{n}.script: {e}"))?;
-            let [rec, hashes] = ["rec", "hashes"].map(|x| o.scenarios.join(format!("{n}.{x}")));
-            if let Some(f) = [&rec, &hashes].into_iter().find(|f| f.exists()) {
+            let [rec, hashes, audio] = ["rec", "hashes", "audio"].map(|x| o.scenarios.join(format!("{n}.{x}")));
+            if let Some(f) = [&rec, &hashes, &audio].into_iter().find(|f| f.exists()) {
                 return Err(format!("{n}: {} exists and is not written over", f.display()).into());
             }
             let env = vec![
@@ -254,6 +255,7 @@ pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
                 ("RL_SCRIPT".into(), s.steps.clone()),
                 ("RL_RECORD".into(), rec.display().to_string()),
                 ("RL_HASHES".into(), hashes.display().to_string()),
+                ("RL_AUDIO_HASH".into(), audio.display().to_string()),
             ];
             Ok((n.clone(), Run { args: s.args, env, user: o.work.join(n).join("record") }))
         })
@@ -399,7 +401,7 @@ pub fn cmd_replay(o: &Opts, which: &[String], twice: bool) -> Res<bool> {
         |(n, t)| {
             let rec = o.scenarios.join(format!("{n}.rec"));
             let start = std::time::Instant::now();
-            let r = replay_run(o, n, &rec, t, &[]).map_err(|e| e.to_string());
+            let r = replay_run(o, n, &rec, t, &[audio::env(o, n, t)]).map_err(|e| e.to_string());
             r.map(|g| (g, start.elapsed().as_secs_f64()))
         },
     );
@@ -407,6 +409,7 @@ pub fn cmd_replay(o: &Opts, which: &[String], twice: bool) -> Res<bool> {
     for ((n, t), g) in jobs.iter().zip(got) {
         let (g, secs) = g.map_err(|e| format!("{n}: {e}"))?;
         ok &= check_run_timed(o, n, t, &g, Some(secs));
+        ok &= audio::check(o, n, t);
     }
     Ok(ok)
 }
@@ -631,6 +634,11 @@ mod tests {
         std::fs::remove_file(sc.join("bad.script")).unwrap();
 
         assert!(cmd_replay(&o, &[], true).unwrap());
+        // Recording wrote the sound too; another one fails the replay.
+        assert_eq!(std::fs::read_to_string(sc.join("s1.audio")).unwrap(), "1f 3\n20 0\n");
+        std::fs::write(sc.join("s1.audio"), "1f 3\n").unwrap();
+        assert!(!cmd_replay(&o, &[], false).unwrap());
+        std::fs::write(sc.join("s1.audio"), "1f 3\n20 0\n").unwrap();
         assert!(cmd_audio_hash(&o, &[]).unwrap());
         crate::validate::tests::with_fake_game(&d);
         // The three checks at once: an empty fixture directory passes, a changed hash fails.
@@ -663,6 +671,10 @@ mod tests {
 
         // A failing game run and a disc without WORLD are reported.
         std::fs::remove_file(sc.join("s1.rec")).unwrap();
+        // The audio alone is enough to refuse a recording.
+        let e = cmd_record(&o, &[]).unwrap_err().to_string();
+        assert!(e.contains("s1.audio exists"), "{e}");
+        std::fs::remove_file(sc.join("s1.audio")).unwrap();
         let fail = script("fail-game.sh", "#!/bin/sh\nexit 1\n");
         unsafe { std::env::set_var("RL_GAME_BIN", &fail) };
         assert!(cmd_record(&o, &[]).unwrap_err().to_string().contains("game run failed"));
