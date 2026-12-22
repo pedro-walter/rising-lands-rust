@@ -1,0 +1,641 @@
+//! The launcher: command line, folders, the headless and windowed runs and the tick.
+
+use super::*;
+use rl_hybrid::{
+    core::{AsCore, Backend, Console, Window as GuestWindow, rd_bytes, wr_bytes, wr32},
+    testing::{Idle, com_core},
+};
+use rl_platform::{HeadlessConfig, HeadlessResult, KeyEvent, MouseEvent, RunConfig, WindowConfig, WindowGeometry};
+use std::{cell::RefCell, rc::Rc};
+
+/// What the machine held at its latest step.
+#[derive(Default)]
+struct Seen {
+    steps: u32,
+    last_host: String,
+    skip_movies: bool,
+    frame_interval: Option<std::time::Duration>,
+    messages: Vec<u32>,
+}
+
+/// A machine whose steps answer what the test queued, then idle polls.
+struct Scripted {
+    idle: Idle,
+    answers: VecDeque<Result<Option<u32>, String>>,
+    /// Frames presented from the first step on.
+    presents: u64,
+    seen: Rc<RefCell<Seen>>,
+}
+
+impl Scripted {
+    fn new() -> Scripted {
+        Scripted { idle: Idle::new(com_core()), answers: VecDeque::new(), presents: 0, seen: Rc::default() }
+    }
+}
+
+impl AsCore for Scripted {
+    fn core(&self) -> &Core {
+        &self.idle.core
+    }
+
+    fn core_mut(&mut self) -> &mut Core {
+        &mut self.idle.core
+    }
+}
+
+impl Console for Scripted {
+    fn console_call(
+        &mut self,
+        target: u32,
+        regs: [u32; 4],
+        esi: Option<u32>,
+        edi: Option<u32>,
+        stack: &[u32],
+    ) -> Result<u32, String> {
+        self.idle.console_call(target, regs, esi, edi, stack)
+    }
+}
+
+impl Backend for Scripted {
+    fn console(&mut self, line: &str) -> String {
+        self.idle.console(line)
+    }
+}
+
+impl Driver for Scripted {
+    fn step(&mut self) -> Result<Option<u32>, Box<dyn std::error::Error>> {
+        let c = &mut self.idle.core;
+        c.yielded_idle = true;
+        c.com.ddraw.frames_presented += self.presents;
+        let mut seen = self.seen.borrow_mut();
+        seen.steps += 1;
+        seen.last_host.clone_from(&c.ui.last_host);
+        seen.skip_movies = c.objects.movies.skip;
+        seen.frame_interval = Some(c.frame_interval);
+        seen.messages = c.msgs.iter().map(|m| m.message).collect();
+        match self.answers.pop_front() {
+            Some(a) => a.map_err(Into::into),
+            None => Ok(None),
+        }
+    }
+}
+
+fn tmp(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("rising-lands-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn args(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| s.to_string()).collect()
+}
+
+fn vars<'a>(v: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
+    move |k| v.iter().find(|(n, _)| *n == k).map(|(_, x)| x.into())
+}
+
+fn launch(skip_intro: bool, mission: Option<u32>, new_game: bool, rest: &[&str]) -> Launch {
+    Launch { skip_intro, mission, new_game, args: args(rest) }
+}
+
+#[test]
+fn flags_are_read_and_the_folders_left() {
+    assert_eq!(parse_args(args(&["in", "disc"])), launch(false, None, false, &["in", "disc"]));
+    assert_eq!(parse_args(args(&["--skip-intro", "in"])), launch(true, None, false, &["in"]));
+    assert_eq!(parse_args(args(&["--new-game", "--wat"])), launch(true, None, true, &[]));
+    assert_eq!(parse_args(args(&["--mission", "7", "in"])), launch(true, Some(7), true, &["in"]));
+    assert_eq!(parse_args(args(&["--map", "WORLD/MONDE05.ETA"])), launch(true, Some(5), true, &[]));
+    assert_eq!(parse_args(args(&["--map", r"WORLD\monde25.eta"])), launch(true, Some(25), true, &[]));
+    // Out of range, unreadable or missing: the flag and its value go, nothing else happens.
+    for bad in ["26", "0", "abc"] {
+        assert_eq!(parse_args(args(&["--mission", bad, "in"])), launch(false, None, false, &["in"]), "{bad}");
+    }
+    assert_eq!(parse_args(args(&["in", "--mission"])), launch(false, None, false, &["in"]));
+    assert_eq!(parse_args(args(&["--avi", "a"])), launch(false, None, false, &["--avi", "a"]));
+}
+
+#[test]
+fn folders_come_from_the_command_line_then_the_environment() {
+    let pair = |a: &str, b: &str| (PathBuf::from(a), PathBuf::from(b));
+    let env = [("RL_INSTALL", "ei"), ("RL_GAME", "eg"), ("RL_DISC", "ed")];
+    assert_eq!(folders(&args(&["i", "d"]), &vars(&env)), pair("i", "d"));
+    assert_eq!(folders(&[], &vars(&env)), pair("ei", "ed"));
+    assert_eq!(folders(&[], &vars(&env[1..])), pair("eg", "ed"));
+    assert_eq!(folders(&[], &vars(&env[2..])), pair("ed/INSTALHD", "ed"));
+    assert_eq!(folders(&[], &vars(&[])), pair("original/INSTALHD", "original"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_user_directory_follows_xdg() {
+    let env = [("RL_USERDIR", "/u"), ("XDG_DATA_HOME", "/x"), ("HOME", "/h")];
+    assert_eq!(userdir_from(&vars(&env)), PathBuf::from("/u"));
+    assert_eq!(userdir_from(&vars(&env[1..])), PathBuf::from("/x/rising-lands"));
+    assert_eq!(userdir_from(&vars(&env[2..])), PathBuf::from("/h/.local/share/rising-lands"));
+    assert_eq!(userdir_from(&vars(&[])), PathBuf::from("./rising-lands"));
+}
+
+#[test]
+fn the_new_game_script_clicks_through_the_menus() {
+    let steps = |m| new_game_script(m, 10.0).into_iter().map(|s| (s.tick, s.action)).collect::<Vec<_>>();
+    let plain = steps(None);
+    assert_eq!(steps(Some(1)), plain, "mission 1 needs no poke");
+    let click = |x, y| ScriptAction::Click(x, y);
+    let presses: Vec<_> = plain.iter().filter(|(_, a)| matches!(a, ScriptAction::Click(..))).cloned().collect();
+    assert_eq!(presses, [(40, click(400, 296)), (60, click(400, 296)), (95, click(318, 528))]);
+    assert_eq!(plain[0], (35, ScriptAction::Move(400, 296)));
+    let fifth = steps(Some(5));
+    assert_eq!(fifth.len(), plain.len() + 1);
+    let poke = (75, ScriptAction::Custom { cmd: "dbg".into(), arg: "poke 496fe4 5 1".into() });
+    assert!(fifth.contains(&poke), "{fifth:?}");
+}
+
+/// A windowed run that must not happen.
+fn no_window(
+    _: &mut HybridApp,
+    _: WindowConfig,
+    _: f64,
+    _: Option<Box<dyn AudioSource>>,
+) -> Result<HeadlessResult, String> {
+    panic!("no window in this run")
+}
+
+fn config(headless: bool, max_ticks: Option<u64>) -> RunConfig {
+    RunConfig {
+        headless,
+        headless_config: HeadlessConfig { max_ticks, ..Default::default() },
+        window: WindowConfig::default(),
+    }
+}
+
+#[test]
+fn start_reports_what_is_missing() {
+    let d = tmp("start");
+    let dir = d.to_str().unwrap();
+    let go = |a: &[&str]| start(args(a), &vars(&[]), config(true, Some(1)), no_window);
+    assert_eq!(go(&[dir, dir]), ExitCode::from(2), "no RISING.EXE");
+    std::fs::write(d.join("RISING.EXE"), b"not an executable").unwrap();
+    assert_eq!(go(&[dir, dir]), ExitCode::FAILURE);
+    let avi = d.join("m.avi");
+    std::fs::write(&avi, b"RIFF\0\0\0\0AVI ").unwrap();
+    let a = ["--avi", avi.to_str().unwrap(), d.join("f").to_str().unwrap(), "0", "1"].map(String::from);
+    assert_eq!(start(a.to_vec(), &vars(&[]), config(true, None), no_window), ExitCode::SUCCESS);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_headless_run_takes_the_user_settings_and_ends_at_the_tick_limit() {
+    let d = tmp("headless");
+    std::fs::write(d.join("lasthost.txt"), " 10.0.0.9 \n").unwrap();
+    std::fs::write(d.join(options::FILE), "music=30\n").unwrap();
+    let mut m = Scripted::new();
+    m.presents = 100;
+    let seen = m.seen.clone();
+    let mixer = m.core().mixer.clone();
+    let before = format!("{:?}", mixer.lock().unwrap().volumes);
+    let code =
+        run(Box::new(m), &launch(true, None, true, &[]), &vars(&[]), config(true, Some(200)), d.clone(), no_window);
+    assert_eq!(code, ExitCode::SUCCESS);
+    let want = audio::Volumes::parse("music=30\n");
+    assert_eq!(format!("{:?}", mixer.lock().unwrap().volumes), format!("{want:?}"));
+    assert_ne!(before, format!("{want:?}"), "the file must say something the defaults do not");
+    let s = seen.borrow();
+    assert_eq!(s.steps, 200, "one idle poll a tick");
+    assert_eq!(s.last_host, "10.0.0.9");
+    assert!(s.skip_movies);
+    assert_eq!(s.frame_interval, Some(std::time::Duration::ZERO));
+    // `--new-game`: the menu clicks start once 60 frames were shown.
+    assert!(s.messages.contains(&0x201), "{:x?}", s.messages);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn rl_ticks_runs_headless_and_no_new_game_clicks_nothing() {
+    let d = tmp("ticks");
+    let mut m = Scripted::new();
+    m.presents = 100;
+    let seen = m.seen.clone();
+    let env = [("RL_TICKS", "3")];
+    let code =
+        run(Box::new(m), &launch(false, None, false, &[]), &vars(&env), config(false, Some(150)), d.clone(), no_window);
+    assert_eq!(code, ExitCode::SUCCESS);
+    let s = seen.borrow();
+    assert_eq!((s.steps, s.skip_movies, s.messages.len()), (150, false, 0));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_windowed_run_restores_and_saves_the_window() {
+    let d = tmp("window");
+    let old = WindowGeometry { size: Some((640, 480)), pos: Some((3, 4)), maximized: false };
+    std::fs::write(d.join(WINDOW_FILE), old.to_text()).unwrap();
+    std::fs::write(d.join(options::FILE), "fullscreen=1\n").unwrap();
+    let new = WindowGeometry { size: Some((1024, 768)), pos: Some((1, 2)), maximized: true };
+    let (got, saved) = (old.clone(), new.clone());
+    let env = [("RL_SECS", "1000")];
+    let dir = d.clone();
+    let code = run(
+        Box::new(Scripted::new()),
+        &launch(true, Some(3), true, &[]),
+        &vars(&env),
+        config(false, None),
+        d.clone(),
+        move |app: &mut HybridApp, cfg: WindowConfig, fps, audio: Option<Box<dyn AudioSource>>| {
+            assert_eq!(cfg.geometry, Some(got));
+            assert_eq!(fps, rl_platform::HeadlessConfig::default().fps);
+            assert!(app.fe.is_some());
+            assert_eq!(app.userdir, dir);
+            assert_eq!(app.auto, new_game_script(Some(3), fps), "the mission 3 script");
+            let left = app.deadline.unwrap() - std::time::Instant::now();
+            assert!(left.as_secs() > 900 && left.as_secs() <= 1000);
+            let mut audio = audio.unwrap();
+            assert_eq!(audio.sample_rate(), audio::OUT_RATE);
+            let mut out = [5i16; 8];
+            audio.mix_i16(&mut out);
+            assert_eq!(out, [0; 8], "nothing is playing");
+            Ok(HeadlessResult { geometry: Some(saved), ..Default::default() })
+        },
+    );
+    assert_eq!(code, ExitCode::SUCCESS);
+    let text = std::fs::read_to_string(d.join(WINDOW_FILE)).unwrap();
+    assert_eq!(WindowGeometry::parse(&text), new);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn no_display_is_a_failure_and_bad_rl_secs_no_deadline() {
+    let d = tmp("nowindow");
+    for secs in ["-1", "inf", "soon"] {
+        let env = [("RL_SECS", secs)];
+        let code = run(
+            Box::new(Scripted::new()),
+            &launch(false, None, false, &[]),
+            &vars(&env),
+            config(false, None),
+            d.clone(),
+            |app: &mut HybridApp, cfg: WindowConfig, _, _| {
+                assert!(app.deadline.is_none() && app.auto.is_empty() && cfg.geometry.is_none());
+                Err("no display".into())
+            },
+        );
+        assert_eq!(code, ExitCode::FAILURE);
+    }
+    assert!(!d.join(WINDOW_FILE).exists());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_poisoned_mixer_plays_silence() {
+    let mixer = Scripted::new().core().mixer.clone();
+    let m2 = mixer.clone();
+    let _ = std::thread::spawn(move || {
+        let _held = m2.lock().unwrap();
+        panic!("poison");
+    })
+    .join();
+    let mut a = MixerAudio { mixer, hash: None };
+    let mut out = [7i16; 4];
+    a.mix_i16(&mut out);
+    assert_eq!(out, [0; 4]);
+}
+
+fn app() -> HybridApp {
+    HybridApp::new(Box::new(Scripted::new()), VecDeque::new())
+}
+
+fn app_with(m: Scripted) -> (HybridApp, Rc<RefCell<Seen>>) {
+    let seen = m.seen.clone();
+    (HybridApp::new(Box::new(m), VecDeque::new()), seen)
+}
+
+fn messages(a: &HybridApp) -> Vec<(u32, u32, u32)> {
+    a.m.core().msgs.iter().map(|m| (m.message, m.wparam, m.lparam)).collect()
+}
+
+fn window() -> Window {
+    Window::new("test", 30.0)
+}
+
+#[test]
+fn the_first_window_is_activated_once() {
+    let mut a = app();
+    a.feed_input(&Input::default());
+    assert!(messages(&a).is_empty(), "no window yet");
+    a.m.core_mut().win.windows.push(GuestWindow { proc_: 0 });
+    a.feed_input(&Input::default());
+    let ids: Vec<u32> = messages(&a).iter().map(|m| m.0).collect();
+    assert_eq!(ids, [0x1c, 6, 7]);
+    a.feed_input(&Input::default());
+    assert_eq!(messages(&a).len(), 3);
+    a.feed_input(&Input { focus_gained: true, ..Default::default() });
+    assert_eq!(messages(&a)[3], (7, 0, 0));
+}
+
+#[test]
+fn mouse_input_becomes_messages_and_button_keys() {
+    let mut a = app();
+    a.feed_input(&Input { mouse: (5, 6), mouse_moved: true, ..Default::default() });
+    assert_eq!((a.m.core().cursor, messages(&a)), ((5, 6), vec![(0x200, 0, 0x0006_0005)]));
+    a.m.core_mut().msgs.clear();
+    let ev = |button, down, double_click| MouseEvent { button, down, double_click, x: 9, y: 2 };
+    use MouseButton::{Left, Middle, Right};
+    let events = vec![
+        ev(Left, true, false),
+        ev(Left, true, true),
+        ev(Left, false, false),
+        ev(Right, true, false),
+        ev(Right, false, false),
+        ev(Middle, true, false),
+        ev(Middle, false, false),
+    ];
+    // Events carry the position, so the motion flag adds no WM_MOUSEMOVE.
+    a.feed_input(&Input {
+        mouse_moved: true,
+        mouse_events: events,
+        mouse_buttons: [false, true, false],
+        ..Default::default()
+    });
+    let ids: Vec<u32> = messages(&a).iter().map(|m| m.0).collect();
+    assert_eq!(ids, [0x201, 0x203, 0x202, 0x204, 0x205, 0x207, 0x208]);
+    assert!(messages(&a).iter().all(|m| m.2 == 0x0002_0009));
+    assert_eq!(a.m.core().cursor, (9, 2));
+    assert_eq!(a.m.core().keys[1..5], [false, true, false, false], "VK_RBUTTON held");
+    a.feed_input(&Input::default());
+    assert!(!a.m.core().keys[2]);
+}
+
+#[test]
+fn key_input_becomes_messages_and_key_state() {
+    let mut a = app();
+    let ev = |vk, down, repeat| KeyEvent { key: None, vk, down, repeat };
+    let events = vec![
+        ev(Some(0x41), true, false),
+        ev(Some(0x0d), true, false),
+        ev(Some(0x0d), false, false),
+        ev(Some(0x42), false, true),
+        ev(None, true, false),
+    ];
+    let mut keys = [false; 256];
+    keys[0x41] = true;
+    a.feed_input(&Input { key_events: events, keys, ..Default::default() });
+    assert_eq!(
+        messages(&a),
+        [(0x100, 0x41, 1), (0x100, 0x0d, 1), (0x102, 0x0d, 1), (0x101, 0x0d, 0xc000_0001)],
+        "Enter also types a character; a repeated release is not posted"
+    );
+    assert!(a.m.core().keys[0x41]);
+    a.feed_input(&Input::default());
+    assert!(!a.m.core().keys[0x41]);
+}
+
+#[test]
+fn a_tick_ends_on_a_quit_request_or_the_deadline() {
+    let (mut a, seen) = app_with(Scripted::new());
+    let mut w = window();
+    assert!(!a.tick(&Input { quit_requested: true, ..Default::default() }, &mut w));
+    assert!(w.quit_requested());
+    a.deadline = Some(std::time::Instant::now());
+    let mut w = window();
+    assert!(!a.tick(&Input::default(), &mut w));
+    assert_eq!(seen.borrow().steps, 0);
+    a.deadline = Some(std::time::Instant::now() + std::time::Duration::from_secs(600));
+    assert!(a.tick(&Input::default(), &mut w));
+    assert_eq!((seen.borrow().steps, a.tick_count), (1, 1));
+}
+
+#[test]
+fn a_tick_runs_the_guest_until_it_is_idle_exits_or_fails() {
+    let mut w = window();
+    let mut m = Scripted::new();
+    m.answers.push_back(Ok(Some(3)));
+    let (mut a, _) = app_with(m);
+    assert!(!a.tick(&Input::default(), &mut w));
+    assert!(a.guest_exited && !a.failed && a.exit_code == ExitCode::SUCCESS);
+
+    let mut m = Scripted::new();
+    m.answers.push_back(Err("boom".into()));
+    let (mut a, _) = app_with(m);
+    assert!(!a.tick(&Input::default(), &mut w));
+    assert!(a.failed && !a.guest_exited && a.exit_code == ExitCode::FAILURE);
+    assert_eq!(a.tick_count, 0);
+}
+
+fn replay(finished: bool) -> Box<lockstep::Lockstep> {
+    let cfg = lockstep::Config { fps: 30.0, ..Default::default() };
+    let mut l = lockstep::Lockstep::new(&cfg, Vec::new()).unwrap();
+    l.replay_skip_movies = Some(true);
+    l.finished = finished;
+    Box::new(l)
+}
+
+#[test]
+fn a_replay_takes_no_host_input_and_ends_the_run() {
+    let typed = Input { text: "a".into(), ..Default::default() };
+    for frontend in [false, true] {
+        let (mut a, seen) = app_with(Scripted::new());
+        if frontend {
+            a.fe = Some(frontend::Frontend::new(a.m.core().mixer.clone(), Default::default()));
+        }
+        a.m.core_mut().lockstep = Some(replay(false));
+        assert!(a.tick(&typed, &mut window()));
+        assert_eq!(seen.borrow().messages, Vec::<u32>::new(), "frontend {frontend}");
+        a.m.core_mut().lockstep = None;
+        assert!(a.tick(&typed, &mut window()));
+        assert_eq!(seen.borrow().messages, [0x102], "frontend {frontend}");
+        a.m.core_mut().lockstep = Some(replay(true));
+        assert!(!a.tick(&typed, &mut window()));
+        assert!(!a.guest_exited && a.exit_code == ExitCode::SUCCESS);
+    }
+}
+
+#[test]
+fn the_window_follows_the_game_speed() {
+    let mut a = app();
+    a.fe = Some(frontend::Frontend::new(a.m.core().mixer.clone(), Default::default()));
+    a.m.core_mut().speed = 2.0;
+    let mut w = window();
+    assert!(a.tick(&Input::default(), &mut w));
+    assert_eq!(w.speed(), 2.0);
+}
+
+#[test]
+fn a_submitted_host_address_is_remembered() {
+    let d = tmp("lasthost");
+    let mut a = app();
+    a.userdir = d.join("user");
+    a.m.core_mut().ui.submitted_host = Some("192.168.1.7".into());
+    assert!(a.tick(&Input::default(), &mut window()));
+    assert_eq!(std::fs::read_to_string(d.join("user/lasthost.txt")).unwrap(), "192.168.1.7");
+    assert!(a.m.core().ui.submitted_host.is_none());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_scripted_quit_ends_the_tick_at_its_time() {
+    let mut m = Scripted::new();
+    m.idle.core.com.ddraw.frames_presented = 61;
+    let (mut a, seen) = app_with(m);
+    a.auto =
+        [ScriptStep { tick: 0, action: ScriptAction::Key(65) }, ScriptStep { tick: 2, action: ScriptAction::Quit }]
+            .into();
+    let mut w = window();
+    assert!(a.tick(&Input::default(), &mut w));
+    assert_eq!(seen.borrow().messages, [0x100]);
+    assert!(a.tick(&Input::default(), &mut w));
+    assert!(!w.quit_requested());
+    assert!(!a.tick(&Input::default(), &mut w));
+    assert!(w.quit_requested());
+    assert_eq!(seen.borrow().steps, 2);
+}
+
+#[test]
+fn the_script_waits_for_sixty_frames() {
+    let mut m = Scripted::new();
+    m.idle.core.com.ddraw.frames_presented = 60;
+    let (mut a, seen) = app_with(m);
+    a.auto = [ScriptStep { tick: 0, action: ScriptAction::Key(65) }].into();
+    assert!(a.tick(&Input::default(), &mut window()));
+    assert!(seen.borrow().messages.is_empty() && a.auto_t0_tick.is_none());
+}
+
+/// Gives the machine a 2x1 primary surface.
+fn surface(c: &mut Core) {
+    let mem = c.alloc(2);
+    wr_bytes(c, mem, &[1, 2]);
+    c.com.ddraw.objs.insert(
+        0x100,
+        com::ddraw::Obj::Surface(com::ddraw::Surface { w: 2, h: 1, mem, palette: None, back: None, key: None }),
+    );
+    c.com.ddraw.primary = Some(0x100);
+}
+
+#[test]
+fn a_frame_is_snapshotted_when_the_guest_presents_one() {
+    let mut a = app();
+    assert!(a.frame().is_none(), "no surface yet");
+    surface(a.m.core_mut());
+    let f = a.frame().unwrap();
+    assert_eq!((f.w, f.h, f.pixels, f.cursor.is_none()), (2, 1, &[1u8, 2][..], true));
+    // The pixels change, but without a new frame the old snapshot stays.
+    let mem = match a.m.core().com.ddraw.objs.get(&0x100) {
+        Some(com::ddraw::Obj::Surface(s)) => s.mem,
+        _ => unreachable!(),
+    };
+    wr_bytes(a.m.core_mut(), mem, &[8, 9]);
+    assert_eq!(a.frame().unwrap().pixels, [1, 2]);
+    a.m.core_mut().com.ddraw.frames_presented += 1;
+    assert_eq!(a.frame().unwrap().pixels, [8, 9]);
+    // With the frontend, its pointer comes with the frame, or the whole layer for a toast.
+    a.fe = Some(frontend::Frontend::new(a.m.core().mixer.clone(), Default::default()));
+    let pointer = a.frame().unwrap().cursor.unwrap();
+    assert_eq!(pointer.w, pointer.h);
+    // The overlay needs a screen of the game's size.
+    let c = a.m.core_mut();
+    let mem = c.alloc(640 * 480);
+    if let Some(com::ddraw::Obj::Surface(s)) = c.com.ddraw.objs.get_mut(&0x100) {
+        (s.w, s.h, s.mem) = (640, 480, mem);
+    }
+    c.com.ddraw.frames_presented += 1;
+    c.ui.toast = Some(("saved".into(), std::time::Instant::now()));
+    let layer = a.frame().unwrap().cursor.unwrap();
+    assert_eq!((layer.w, layer.h, layer.x, layer.y), (640, 480, 0, 0));
+}
+
+/// An AVI of `frames` 8x4 Cinepak frames with no strips.
+fn avi(frames: usize) -> Vec<u8> {
+    fn chunk(id: &[u8], body: &[u8]) -> Vec<u8> {
+        let mut c = id.to_vec();
+        c.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        c.extend_from_slice(body);
+        c
+    }
+    let mut avih = vec![0u8; 56];
+    avih[32..36].copy_from_slice(&8u32.to_le_bytes());
+    avih[36..40].copy_from_slice(&4u32.to_le_bytes());
+    let mut strh = vec![0u8; 56];
+    strh[..4].copy_from_slice(b"vids");
+    let mut movi = b"movi".to_vec();
+    for _ in 0..frames {
+        movi.extend(chunk(b"00dc", &[0; 10]));
+    }
+    let mut body = b"AVI ".to_vec();
+    body.extend(chunk(b"avih", &avih));
+    body.extend(chunk(b"strh", &strh));
+    body.extend(chunk(b"LIST", &movi));
+    chunk(b"RIFF", &body)
+}
+
+#[test]
+fn a_playing_movie_is_shown_and_dumped() {
+    let d = tmp("movie");
+    let mut a = app();
+    assert!(a.movie_frame().is_none());
+    a.m.core_mut().objects.movies.playing = Some(video::Player::new(video::Avi::parse(&avi(1)).unwrap()));
+    video_tick(a.m.core_mut());
+    let f = a.movie_frame().unwrap();
+    assert_eq!((f.w, f.h, f.rgb.len()), (8, 4, 96));
+    // A screenshot takes the movie rather than the surface.
+    surface(a.m.core_mut());
+    let p = d.join("shot.png");
+    assert!(a.script_input(&ScriptAction::Shot(p.clone())));
+    let r = png::Decoder::new(std::fs::File::open(&p).unwrap()).read_info().unwrap();
+    assert_eq!((r.info().width, r.info().height), (8, 4));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn the_avi_dump_writes_the_frames_asked_for() {
+    let d = tmp("avidump");
+    std::fs::write(d.join("m.avi"), avi(4)).unwrap();
+    let a = ["--avi", d.join("m.avi").to_str().unwrap(), d.join("f").to_str().unwrap(), "1", "2"].map(String::from);
+    assert_eq!(dump_avi(&a), ExitCode::SUCCESS);
+    let mut names: Vec<String> =
+        std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    assert_eq!(names, ["f0001.png", "f0002.png", "m.avi"]);
+    let r = png::Decoder::new(std::fs::File::open(d.join("f0001.png")).unwrap()).read_info().unwrap();
+    assert_eq!((r.info().width, r.info().height, r.info().color_type), (8, 4, png::ColorType::Rgb));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_step_wait_holds_the_script_until_the_game_reaches_it() {
+    const STEP_COUNTER: u32 = rl_hybrid::mp::STEP_COUNTER;
+    let mut a = app();
+    assert!(!a.script_hold(), "nothing to wait for");
+    assert!(!a.custom_command("wait", "nonsense"), "a bad wait stops the script");
+    assert!(a.custom_command("wait", "steps 3"));
+    assert!(a.script_hold());
+    wr32(a.m.core_mut(), STEP_COUNTER, 3);
+    assert!(a.script_hold(), "asked again in the same tick: the same answer");
+    a.tick_count += 1;
+    assert!(!a.script_hold());
+    assert!(!a.script_hold(), "and it stays so for the tick, without moving the clock");
+    a.tick_count += 1;
+    assert!(a.script_hold(), "the clock is at step 4 now");
+}
+
+#[test]
+fn a_met_wait_is_over() {
+    let mut a = app();
+    assert!(a.custom_command("wait", "players 1"));
+    assert!(a.script_hold());
+    assert!(a.wait.is_some());
+    assert!(a.custom_command("wait", "players 0"));
+    assert!(!a.script_hold());
+    assert!(a.wait.is_none());
+}
+
+#[test]
+fn other_custom_commands_reach_the_debug_commands() {
+    let mut a = app();
+    assert!(a.custom_command("dbg", "poke 403000 5 1"));
+    assert_eq!(rd_bytes(a.m.core(), 0x40_3000, 1), [5]);
+    assert!(a.custom_command("mem", "no-colon"));
+    assert!(a.custom_command("find", "7,9"));
+    // A building at index 0 also dumps its record.
+    wr32(a.m.core_mut(), 0x4e19a0, rl_hybrid::core::HEAP_BASE);
+    wr_bytes(a.m.core_mut(), rl_hybrid::core::HEAP_BASE + 2, &[1]);
+    assert!(a.custom_command("bld", ""));
+}

@@ -61,54 +61,34 @@ fn run(a: &[String]) -> ExitCode {
     match a.first().map(String::as_str) {
         Some("slice") => return finish(parse_slice(&a[1..]).and_then(|s| slice::cmd_slice(&s))),
         Some("difftest") => {
-            return match parse_difftest(&a[1..]).and_then(|d| difftest::cmd_difftest(&d)) {
-                Ok(true) => ExitCode::SUCCESS,
-                Ok(false) => ExitCode::FAILURE,
-                Err(e) => finish(Err(e)),
-            };
+            return verdict(parse_difftest(&a[1..]).and_then(|d| difftest::cmd_difftest(&d)));
         }
         Some("validate") => {
-            return match parse_validate(&a[1..]).and_then(|v| validate::cmd_validate(&v)) {
-                Ok(true) => ExitCode::SUCCESS,
-                Ok(false) => ExitCode::FAILURE,
-                Err(e) => finish(Err(e)),
-            };
+            return verdict(parse_validate(&a[1..]).and_then(|v| validate::cmd_validate(&v)));
         }
         Some("mp-pair") => {
-            return match parse_mp_pair(&a[1..]).and_then(|(o, names)| {
+            return verdict(parse_mp_pair(&a[1..]).and_then(|(o, names)| {
                 let g = replay::parse_globals(&fs::read_to_string("inventory/globals.csv").unwrap_or_default());
                 let mut all = true;
                 for n in names {
                     all &= mp::cmd_mp_pair(&mp::PairOpts { name: n, ..o.clone() }, &g)?;
                 }
                 Ok(all)
-            }) {
-                Ok(true) => ExitCode::SUCCESS,
-                Ok(false) => ExitCode::FAILURE,
-                Err(e) => finish(Err(e)),
-            };
+            }));
         }
         Some("mp-compare") if a.len() == 3 => {
-            return match mp::cmd_mp_compare(a[1].as_ref(), a[2].as_ref()) {
-                Ok(true) => ExitCode::SUCCESS,
-                Ok(false) => ExitCode::FAILURE,
-                Err(e) => finish(Err(e)),
-            };
+            return verdict(mp::cmd_mp_compare(a[1].as_ref(), a[2].as_ref()));
         }
         Some("mp-diff") if a.len() == 3 => {
             let g = replay::parse_globals(&fs::read_to_string("inventory/globals.csv").unwrap_or_default());
             return finish(mp::diff_files(a[1].as_ref(), a[2].as_ref(), &g, usize::MAX).map(|_| ()));
         }
         Some(cmd @ ("record" | "replay" | "audio-hash")) => {
-            return match parse_replay(&a[1..]).and_then(|(o, which, twice)| match cmd {
+            return verdict(parse_replay(&a[1..]).and_then(|(o, which, twice)| match cmd {
                 "record" => replay::cmd_record(&o, &which).map(|_| true),
                 "replay" => replay::cmd_replay(&o, &which, twice),
                 _ => replay::cmd_audio_hash(&o, &which),
-            }) {
-                Ok(true) => ExitCode::SUCCESS,
-                Ok(false) => ExitCode::FAILURE,
-                Err(e) => finish(Err(e)),
-            };
+            }));
         }
         _ => {}
     }
@@ -126,6 +106,15 @@ fn run(a: &[String]) -> ExitCode {
         }
     };
     finish(r)
+}
+
+/// The exit code of a check: failure when it did not pass or could not run.
+fn verdict(r: Res<bool>) -> ExitCode {
+    match r {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e) => finish(Err(e)),
+    }
 }
 
 fn finish(r: Res) -> ExitCode {
@@ -508,6 +497,85 @@ mod tests {
             run(&args(&["disc", d.join("x.bin").to_str().unwrap(), d.join("out").to_str().unwrap()])),
             ExitCode::FAILURE
         );
+    }
+
+    #[test]
+    fn disc_command_extracts_the_image_and_the_cue_tracks() {
+        let d = tmp("discok");
+        fs::write(d.join("g.bin"), disc::tests::image()).unwrap();
+        let (bin, out) = (d.join("g.bin"), d.join("out"));
+        cmd_disc(&bin, &out).unwrap();
+        assert_eq!(fs::read(out.join("README.TXT")).unwrap(), b"hello");
+        assert!(!out.join("DIRECTX").exists() && !out.join("track02.raw").exists());
+        // The sheet next to the image, in either case.
+        for cue in ["g.CUE", "g.cue"] {
+            fs::write(d.join(cue), "TRACK 02 AUDIO\nINDEX 01 00:00:40\n").unwrap();
+            cmd_disc(&bin, &out).unwrap();
+            assert_eq!(fs::metadata(out.join("track02.raw")).unwrap().len(), 5 * 2352, "{cue}");
+            fs::remove_file(out.join("track02.raw")).unwrap();
+            fs::remove_file(d.join(cue)).unwrap();
+        }
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn checks_that_pass_fail_or_cannot_run_set_the_exit_code() {
+        let d = tmp("checks");
+        assert_eq!(verdict(Ok(true)), ExitCode::SUCCESS);
+        assert_eq!(verdict(Ok(false)), ExitCode::FAILURE);
+        assert_eq!(verdict(Err("no".into())), ExitCode::FAILURE);
+        let fx = d.join("fx");
+        fs::create_dir_all(&fx).unwrap();
+        let fx_s = fx.to_str().unwrap();
+        let validate = |extra: &[&str]| {
+            let mut a = vec!["validate", "--dir", fx_s, "--no-replay", "--no-twice"];
+            a.extend(extra);
+            run(&args(&a))
+        };
+        assert_eq!(validate(&[]), ExitCode::SUCCESS);
+        assert_eq!(validate(&["--ports", "0x4704dc"]), ExitCode::FAILURE);
+        assert_eq!(validate(&["--wat"]), ExitCode::FAILURE);
+
+        let trace = |run_dir: &str, hash: u32| {
+            for side in ["host", "join"] {
+                let p = d.join(run_dir).join(side);
+                fs::create_dir_all(&p).unwrap();
+                fs::write(p.join("trace.txt"), format!("1 1 1 0 {hash} 0\n")).unwrap();
+            }
+            d.join(run_dir).to_str().unwrap().to_string()
+        };
+        let (a, b, c) = (trace("a", 1), trace("b", 1), trace("c", 2));
+        assert_eq!(run(&args(&["mp-compare", &a, &b])), ExitCode::SUCCESS);
+        assert_eq!(run(&args(&["mp-compare", &a, &c])), ExitCode::FAILURE);
+        assert_eq!(run(&args(&["mp-compare", &a, "/nonexistent"])), ExitCode::FAILURE);
+        assert_eq!(run(&args(&["mp-compare", &a])), ExitCode::from(2));
+
+        let dump = d.join("state-1.bin");
+        fs::write(&dump, b"RLSD1").unwrap();
+        let dump = dump.to_str().unwrap();
+        assert_eq!(run(&args(&["mp-diff", dump, dump])), ExitCode::SUCCESS);
+        assert_eq!(run(&args(&["mp-diff", dump, "/nonexistent"])), ExitCode::FAILURE);
+        assert_eq!(run(&args(&["mp-diff", dump])), ExitCode::from(2));
+        // A pair without its scripts.
+        let w = d.join("w");
+        let pair = ["mp-pair", "--scenarios", fx_s, "--work", w.to_str().unwrap(), "nosuch"];
+        assert_eq!(run(&args(&pair)), ExitCode::FAILURE);
+        assert_eq!(run(&args(&["mp-pair"])), ExitCode::FAILURE);
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn mp_pair_options_name_the_pairs() {
+        let (o, names) = parse_mp_pair(&args(&["a"])).unwrap();
+        assert_eq!((o.scenarios.to_str(), o.work.to_str()), (Some("scenarios/mp-pair"), Some("local/mp")));
+        assert_eq!((o.dumps.as_str(), o.timeout, names), ("", 900, vec!["a".to_string()]));
+        let a = ["--scenarios", "s", "a", "--work", "w", "--dumps", "1,9", "--timeout", "5", "b"];
+        let (o, names) = parse_mp_pair(&args(&a)).unwrap();
+        assert_eq!((o.scenarios.to_str(), o.work.to_str()), (Some("s"), Some("w")));
+        assert_eq!((o.dumps.as_str(), o.timeout, names), ("1,9", 5, vec!["a".to_string(), "b".to_string()]));
+        for bad in [&["--wat", "a"][..], &["--timeout", "x", "a"], &["--dumps"], &[]] {
+            assert!(parse_mp_pair(&args(bad)).is_err(), "{bad:?}");
+        }
     }
 
     #[test]
