@@ -20,7 +20,7 @@ use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, Ime, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
-use winit::window::{CursorGrabMode, Fullscreen, WindowId};
+use winit::window::{CursorGrabMode, Fullscreen, WindowAttributes, WindowId};
 
 use crate::present::WindowGeometry;
 
@@ -41,7 +41,9 @@ impl CpuPresenter {
         let surface = softbuffer::Surface::new(&context, window).map_err(|e| e.to_string())?;
         Ok(CpuPresenter { surface, _context: context, rgba: Vec::new() })
     }
+}
 
+impl Presents for CpuPresenter {
     fn present(&mut self, src: &Source<'_>, mode: ScaleMode, size: PhysicalSize<u32>) -> Result<(), String> {
         let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height)) else { return Ok(()) };
         self.surface.resize(w, h).map_err(|e| e.to_string())?;
@@ -53,9 +55,129 @@ impl CpuPresenter {
     }
 }
 
-enum Presenter {
-    Gpu(Box<GpuPresenter>),
-    Cpu(CpuPresenter),
+/// What the handler draws through: the wgpu or the softbuffer presenter.
+trait Presents {
+    fn resize(&mut self, _w: u32, _h: u32) {}
+    fn present(&mut self, src: &Source<'_>, mode: ScaleMode, size: PhysicalSize<u32>) -> Result<(), String>;
+}
+
+impl Presents for GpuPresenter {
+    fn resize(&mut self, w: u32, h: u32) {
+        GpuPresenter::resize(self, w, h);
+    }
+
+    fn present(&mut self, src: &Source<'_>, mode: ScaleMode, size: PhysicalSize<u32>) -> Result<(), String> {
+        GpuPresenter::present(self, src, mode, size.width, size.height);
+        Ok(())
+    }
+}
+
+/// What the handler asks of the OS window.
+trait OsWindow {
+    fn inner_size(&self) -> PhysicalSize<u32>;
+    /// `None` where the platform does not tell (Wayland).
+    fn position(&self) -> Option<(i32, i32)>;
+    fn is_maximized(&self) -> bool;
+    fn is_fullscreen(&self) -> bool;
+    fn is_minimized(&self) -> bool;
+    fn request_redraw(&self);
+    fn set_title(&self, title: &str);
+    fn set_fullscreen(&self, on: bool);
+    fn set_grab(&self, on: bool) -> Result<(), String>;
+    fn set_cursor_visible(&self, visible: bool);
+}
+
+impl OsWindow for WinitWindow {
+    fn inner_size(&self) -> PhysicalSize<u32> {
+        WinitWindow::inner_size(self)
+    }
+
+    fn position(&self) -> Option<(i32, i32)> {
+        self.outer_position().ok().map(|p| (p.x, p.y))
+    }
+
+    fn is_maximized(&self) -> bool {
+        WinitWindow::is_maximized(self)
+    }
+
+    fn is_fullscreen(&self) -> bool {
+        self.fullscreen().is_some()
+    }
+
+    fn is_minimized(&self) -> bool {
+        WinitWindow::is_minimized(self) == Some(true)
+    }
+
+    fn request_redraw(&self) {
+        WinitWindow::request_redraw(self);
+    }
+
+    fn set_title(&self, title: &str) {
+        WinitWindow::set_title(self, title);
+    }
+
+    fn set_fullscreen(&self, on: bool) {
+        let mode = on.then(|| Fullscreen::Borderless(self.current_monitor()));
+        WinitWindow::set_fullscreen(self, mode);
+    }
+
+    fn set_grab(&self, on: bool) -> Result<(), String> {
+        // Only `Confined`: `Locked` (the only mode on macOS) stops `CursorMoved`, freezing the
+        // game's mouse.
+        let mode = if on { CursorGrabMode::Confined } else { CursorGrabMode::None };
+        self.set_cursor_grab(mode).map_err(|e| e.to_string())
+    }
+
+    fn set_cursor_visible(&self, visible: bool) {
+        WinitWindow::set_cursor_visible(self, visible);
+    }
+}
+
+/// A monitor's position and size in physical pixels.
+type MonitorRect = ((i32, i32), (u32, u32));
+
+/// The attributes of the game window: `size` in logical pixels, or the saved `geometry`, whose
+/// position counts only if it is on one of the `monitors` there are now.
+fn window_attributes(
+    title: &str,
+    size: (u32, u32),
+    geometry: Option<WindowGeometry>,
+    monitors: &[MonitorRect],
+) -> WindowAttributes {
+    let mut attrs = WinitWindow::default_attributes()
+        .with_title(title)
+        .with_inner_size(LogicalSize::new(size.0, size.1))
+        .with_min_inner_size(LogicalSize::new(320, 240));
+    if let Some(g) = geometry {
+        if let Some((w, h)) = g.size {
+            attrs = attrs.with_inner_size(PhysicalSize::new(w, h));
+        }
+        // A saved position on a monitor that is gone would open the window out of reach.
+        let on_screen = |(x, y): (i32, i32)| {
+            monitors.iter().any(|&((px, py), (w, h))| x >= px && y >= py && x < px + w as i32 && y < py + h as i32)
+        };
+        if let Some((x, y)) = g.pos.filter(|&p| on_screen(p)) {
+            attrs = attrs.with_position(PhysicalPosition::new(x, y));
+        }
+        attrs = attrs.with_maximized(g.maximized);
+    }
+    attrs
+}
+
+/// wgpu unless the user asked for the CPU path, softbuffer when wgpu cannot start.
+fn choose_presenter<P: ?Sized>(
+    render: RenderMode,
+    gpu: impl FnOnce() -> Result<Box<P>, String>,
+    cpu: impl FnOnce() -> Result<Box<P>, String>,
+) -> Result<Box<P>, String> {
+    let tried = match render {
+        RenderMode::Cpu => Err("RL_RENDER=cpu".to_owned()),
+        RenderMode::Auto => gpu(),
+    };
+    tried.or_else(|e| {
+        eprintln!("present: softbuffer ({e})");
+        cpu()
+    })
 }
 
 /// What has been applied to the OS window, to sync [`Window`] changes once per tick.
@@ -76,7 +198,7 @@ struct Changes {
     cursor_hidden: Option<bool>,
 }
 
-struct Handler<'a, A: App> {
+struct Handler<'a, A: App, W: OsWindow = WinitWindow> {
     app: &'a mut A,
     cfg: WindowConfig,
     max_ticks: Option<u64>,
@@ -85,8 +207,8 @@ struct Handler<'a, A: App> {
     pacer: TickPacer,
     res: HeadlessResult,
     start: Instant,
-    window: Option<Arc<WinitWindow>>,
-    presenter: Option<Presenter>,
+    window: Option<Arc<W>>,
+    presenter: Option<Box<dyn Presents>>,
     applied: Applied,
     vp: Rect,
     src_size: (u32, u32),
@@ -99,8 +221,8 @@ struct Handler<'a, A: App> {
     geometry: WindowGeometry,
 }
 
-impl<'a, A: App> Handler<'a, A> {
-    fn new(app: &'a mut A, cfg: WindowConfig, max_ticks: Option<u64>, win: Window) -> Handler<'a, A> {
+impl<'a, A: App, W: OsWindow> Handler<'a, A, W> {
+    fn new(app: &'a mut A, cfg: WindowConfig, max_ticks: Option<u64>, win: Window) -> Handler<'a, A, W> {
         Handler {
             app,
             cfg,
@@ -129,7 +251,7 @@ impl<'a, A: App> Handler<'a, A> {
     fn track_geometry(&mut self) {
         let Some(w) = &self.window else { return };
         self.geometry.maximized = w.is_maximized();
-        if self.geometry.maximized || w.fullscreen().is_some() || w.is_minimized() == Some(true) {
+        if self.geometry.maximized || w.is_fullscreen() || w.is_minimized() {
             return;
         }
         let s = w.inner_size();
@@ -137,58 +259,44 @@ impl<'a, A: App> Handler<'a, A> {
             self.geometry.size = Some((s.width, s.height));
         }
         // No position on Wayland: the compositor places the window.
-        if let Ok(p) = w.outer_position() {
-            self.geometry.pos = Some((p.x, p.y));
+        if let Some(p) = w.position() {
+            self.geometry.pos = Some(p);
         }
     }
 }
 
 impl<A: App> Handler<'_, A> {
     fn create_window(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
-        let (w, h) = self.cfg.size;
-        let mut attrs = WinitWindow::default_attributes()
-            .with_title(self.win.title())
-            .with_inner_size(LogicalSize::new(w, h))
-            .with_min_inner_size(LogicalSize::new(320, 240));
         if let Some(g) = self.cfg.geometry {
             self.geometry = g;
-            if let Some((w, h)) = g.size {
-                attrs = attrs.with_inner_size(PhysicalSize::new(w, h));
-            }
-            // A saved position on a monitor that is gone would open the window out of reach.
-            let on_screen = |(x, y): (i32, i32)| {
-                el.available_monitors().any(|m| {
-                    let (p, s) = (m.position(), m.size());
-                    x >= p.x && y >= p.y && x < p.x + s.width as i32 && y < p.y + s.height as i32
-                })
-            };
-            if let Some((x, y)) = g.pos.filter(|&p| on_screen(p)) {
-                attrs = attrs.with_position(PhysicalPosition::new(x, y));
-            }
-            attrs = attrs.with_maximized(g.maximized);
         }
+        let monitors: Vec<MonitorRect> = el
+            .available_monitors()
+            .map(|m| {
+                let (p, s) = (m.position(), m.size());
+                ((p.x, p.y), (s.width, s.height))
+            })
+            .collect();
+        let attrs = window_attributes(self.win.title(), self.cfg.size, self.cfg.geometry, &monitors);
         let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
         window.set_ime_allowed(true);
         self.win.set_scale_factor(window.scale_factor());
         self.applied.title = self.win.title().to_owned();
-        let gpu = match self.cfg.render {
-            RenderMode::Cpu => Err("RL_RENDER=cpu".to_owned()),
-            RenderMode::Auto => GpuPresenter::new(window.clone()),
-        };
-        self.presenter = Some(match gpu {
-            Ok(p) => {
+        self.presenter = Some(choose_presenter::<dyn Presents>(
+            self.cfg.render,
+            || {
+                let p = GpuPresenter::new(window.clone())?;
                 eprintln!("present: wgpu, {}", p.info);
-                Presenter::Gpu(Box::new(p))
-            }
-            Err(e) => {
-                eprintln!("present: softbuffer ({e})");
-                Presenter::Cpu(CpuPresenter::new(window.clone())?)
-            }
-        });
+                Ok(Box::new(p))
+            },
+            || Ok(Box::new(CpuPresenter::new(window.clone())?)),
+        )?);
         self.window = Some(window);
         Ok(())
     }
+}
 
+impl<A: App, W: OsWindow> Handler<'_, A, W> {
     /// Applies one window event to the input state (everything but the OS calls).
     fn on_event(&mut self, event: WindowEvent) {
         let at = self.start.elapsed();
@@ -200,7 +308,7 @@ impl<A: App> Handler<'_, A> {
             WindowEvent::Moved(_) => self.track_geometry(),
             WindowEvent::Resized(size) => {
                 self.track_geometry();
-                if let Some(Presenter::Gpu(p)) = &mut self.presenter {
+                if let Some(p) = &mut self.presenter {
                     p.resize(size.width, size.height);
                 }
                 if let Some(w) = &self.window {
@@ -301,20 +409,12 @@ impl<A: App> Handler<'_, A> {
             window.set_title(&title);
         }
         if let Some(fullscreen) = changes.fullscreen {
-            let mode = fullscreen.then(|| Fullscreen::Borderless(window.current_monitor()));
-            window.set_fullscreen(mode);
+            window.set_fullscreen(fullscreen);
         }
-        if let Some(grab) = changes.grab {
-            // Only `Confined`: `Locked` (the only mode on macOS) stops `CursorMoved`, freezing the
-            // game's mouse.
-            let r = if grab {
-                window.set_cursor_grab(CursorGrabMode::Confined)
-            } else {
-                window.set_cursor_grab(CursorGrabMode::None)
-            };
-            if let Err(e) = r {
-                eprintln!("warning: cursor grab: {e}");
-            }
+        if let Some(grab) = changes.grab
+            && let Err(e) = window.set_grab(grab)
+        {
+            eprintln!("warning: cursor grab: {e}");
         }
         if let Some(hidden) = changes.cursor_hidden {
             window.set_cursor_visible(!hidden);
@@ -337,7 +437,7 @@ impl<A: App> Handler<'_, A> {
         let (Some(window), Some(presenter)) = (&self.window, &mut self.presenter) else { return };
         let size = window.inner_size();
         // Nothing to draw into while minimised, and a hidden window may block the acquire.
-        if size.width == 0 || size.height == 0 || self.occluded || window.is_minimized() == Some(true) {
+        if size.width == 0 || size.height == 0 || self.occluded || window.is_minimized() {
             return;
         }
         let src = match self.app.movie_frame() {
@@ -353,15 +453,8 @@ impl<A: App> Handler<'_, A> {
         }
         self.src_size = (sw, sh);
         self.vp = viewport(sw, sh, size.width, size.height, self.cfg.scale);
-        match presenter {
-            Presenter::Gpu(p) => {
-                p.present(&src, self.cfg.scale, size.width, size.height);
-            }
-            Presenter::Cpu(p) => {
-                if let Err(e) = p.present(&src, self.cfg.scale, size) {
-                    eprintln!("warning: softbuffer present: {e}");
-                }
-            }
+        if let Err(e) = presenter.present(&src, self.cfg.scale, size) {
+            eprintln!("warning: softbuffer present: {e}");
         }
         self.res.frames_rendered += 1;
     }
@@ -399,7 +492,17 @@ enum Advance {
     WaitUntil(Instant),
 }
 
-impl<A: App> Handler<'_, A> {
+impl<A: App, W: OsWindow> Handler<'_, A, W> {
+    /// The result of an ended run: what stopped the window from opening, or the counts and the
+    /// window's geometry.
+    fn finish(mut self) -> Result<HeadlessResult, String> {
+        if let Some(e) = self.error.take() {
+            return Err(e);
+        }
+        self.res.geometry = Some(self.geometry);
+        Ok(self.res)
+    }
+
     /// Runs the ticks that are due at `clock`'s time.
     fn advance(&mut self, clock: impl FnMut() -> Instant) -> Advance {
         // A close request gets one tick (with `Input::quit_requested`) and then ends the loop.
@@ -445,19 +548,17 @@ pub fn run_windowed(
     });
     let mut handler = Handler::new(app, cfg, max_ticks, win);
     event_loop.run_app(&mut handler).map_err(|e| e.to_string())?;
-    if let Some(e) = handler.error.take() {
-        return Err(e);
-    }
     drop(device);
-    handler.res.geometry = Some(handler.geometry);
-    Ok(handler.res)
+    handler.finish()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frame::Frame;
+    use crate::frame::{Frame, RgbFrame};
     use crate::input::Input;
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
     use winit::dpi::PhysicalPosition;
     use winit::event::{DeviceId, TouchPhase};
 
@@ -466,6 +567,10 @@ mod tests {
         ticks: u32,
         keep: bool,
         texts: Vec<String>,
+        /// What `frame` shows: an indexed image of this size.
+        screen: Option<(u32, u32)>,
+        movie: Option<(u32, u32)>,
+        pixels: Vec<u8>,
         last: Option<Input>,
     }
 
@@ -477,11 +582,92 @@ mod tests {
             self.keep
         }
         fn frame(&mut self) -> Option<Frame<'_>> {
-            None
+            static PALETTE: [[u8; 3]; 256] = [[0; 3]; 256];
+            let (w, h) = self.screen?;
+            self.pixels.resize((w * h) as usize, 0);
+            Some(Frame { pixels: &self.pixels, w, h, palette: &PALETTE, cursor: None })
+        }
+        fn movie_frame(&mut self) -> Option<RgbFrame<'_>> {
+            let (w, h) = self.movie?;
+            self.pixels.resize((w * h * 3) as usize, 0);
+            Some(RgbFrame { rgb: &self.pixels, w, h })
         }
     }
 
-    fn handler(app: &mut Counter, max_ticks: Option<u64>) -> Handler<'_, Counter> {
+    /// A window that records what is asked of it.
+    #[derive(Default)]
+    struct FakeWindow {
+        size: Cell<(u32, u32)>,
+        pos: Cell<Option<(i32, i32)>>,
+        maximized: Cell<bool>,
+        fullscreen: Cell<bool>,
+        minimized: Cell<bool>,
+        grab_fails: Cell<bool>,
+        redraws: Cell<u32>,
+        calls: RefCell<Vec<String>>,
+    }
+
+    impl OsWindow for FakeWindow {
+        fn inner_size(&self) -> PhysicalSize<u32> {
+            self.size.get().into()
+        }
+        fn position(&self) -> Option<(i32, i32)> {
+            self.pos.get()
+        }
+        fn is_maximized(&self) -> bool {
+            self.maximized.get()
+        }
+        fn is_fullscreen(&self) -> bool {
+            self.fullscreen.get()
+        }
+        fn is_minimized(&self) -> bool {
+            self.minimized.get()
+        }
+        fn request_redraw(&self) {
+            self.redraws.set(self.redraws.get() + 1);
+        }
+        fn set_title(&self, title: &str) {
+            self.calls.borrow_mut().push(format!("title {title}"));
+        }
+        fn set_fullscreen(&self, on: bool) {
+            self.calls.borrow_mut().push(format!("fullscreen {on}"));
+        }
+        fn set_grab(&self, on: bool) -> Result<(), String> {
+            self.calls.borrow_mut().push(format!("grab {on}"));
+            if self.grab_fails.get() { Err("no".into()) } else { Ok(()) }
+        }
+        fn set_cursor_visible(&self, visible: bool) {
+            self.calls.borrow_mut().push(format!("cursor {visible}"));
+        }
+    }
+
+    type Log = Rc<RefCell<Vec<String>>>;
+
+    struct FakePresenter(Log, bool);
+
+    impl Presents for FakePresenter {
+        fn resize(&mut self, w: u32, h: u32) {
+            self.0.borrow_mut().push(format!("resize {w}x{h}"));
+        }
+        fn present(&mut self, src: &Source<'_>, mode: ScaleMode, size: PhysicalSize<u32>) -> Result<(), String> {
+            let (w, h) = src.size();
+            let kind = if matches!(src, Source::Rgb(_)) { "rgb" } else { "indexed" };
+            self.0.borrow_mut().push(format!("{kind} {w}x{h} into {}x{} {mode:?}", size.width, size.height));
+            if self.1 { Err("lost".into()) } else { Ok(()) }
+        }
+    }
+
+    /// Gives the handler a window of `size` and a presenter; returns both to look at.
+    fn attach(h: &mut Handler<'_, Counter, FakeWindow>, size: (u32, u32), fails: bool) -> (Arc<FakeWindow>, Log) {
+        let window = Arc::new(FakeWindow::default());
+        window.size.set(size);
+        let log = Log::default();
+        h.window = Some(window.clone());
+        h.presenter = Some(Box::new(FakePresenter(log.clone(), fails)));
+        (window, log)
+    }
+
+    fn handler(app: &mut Counter, max_ticks: Option<u64>) -> Handler<'_, Counter, FakeWindow> {
         Handler::new(app, WindowConfig::default(), max_ticks, Window::new("test", 30.0))
     }
 
@@ -576,7 +762,7 @@ mod tests {
         assert_eq!(h.app.last.as_ref().unwrap().mouse, (50, 100));
     }
 
-    fn app_buttons(h: &Handler<'_, Counter>) -> [bool; 3] {
+    fn app_buttons(h: &Handler<'_, Counter, FakeWindow>) -> [bool; 3] {
         // The tick latches a short click, so the pressed state is seen on the tick it happened.
         h.app.last.as_ref().unwrap().mouse_buttons
     }
@@ -692,5 +878,198 @@ mod tests {
         assert_eq!(h.advance(Instant::now), Advance::Exit);
         assert_eq!(h.res.ticks, 1);
         assert!(app.last.unwrap().quit_requested);
+    }
+
+    #[test]
+    fn saved_geometry_is_used_only_where_a_monitor_is() {
+        let monitors = [((0, 0), (1920, 1080)), ((1920, -100), (1280, 1024))];
+        let plain = window_attributes("t", (800, 600), None, &monitors);
+        assert_eq!(plain.title, "t");
+        assert_eq!(plain.inner_size, Some(LogicalSize::new(800, 600).into()));
+        assert_eq!(plain.min_inner_size, Some(LogicalSize::new(320, 240).into()));
+        assert_eq!((plain.position, plain.maximized), (None, false));
+        let at = |pos, size| {
+            let g = WindowGeometry { pos: Some(pos), size, maximized: true };
+            window_attributes("t", (800, 600), Some(g), &monitors)
+        };
+        let saved = at((10, 20), Some((900, 700)));
+        assert_eq!(saved.inner_size, Some(PhysicalSize::new(900, 700).into()));
+        assert_eq!(saved.position, Some(PhysicalPosition::new(10, 20).into()));
+        assert!(saved.maximized);
+        assert_eq!(at((0, 0), None).inner_size, Some(LogicalSize::new(800, 600).into()));
+        // The first pixel of each monitor counts, the first one past its edges does not.
+        for (pos, on) in [
+            ((0, 0), true),
+            ((1919, 1079), true),
+            ((1920, -100), true),
+            ((3199, 923), true),
+            ((-1, 0), false),
+            ((0, -1), false),
+            ((1919, 1080), false),
+            ((1920, -101), false),
+            ((3200, 0), false),
+            ((2000, 924), false),
+        ] {
+            assert_eq!(at(pos, None).position.is_some(), on, "{pos:?}");
+        }
+    }
+
+    #[test]
+    fn softbuffer_is_used_when_asked_or_when_wgpu_fails() {
+        let pick = |render, gpu: Result<u8, &str>, cpu: Result<u8, &str>| {
+            let mut tried = false;
+            let got = choose_presenter(
+                render,
+                || {
+                    tried = true;
+                    gpu.map(Box::new).map_err(str::to_owned)
+                },
+                || cpu.map(Box::new).map_err(str::to_owned),
+            );
+            (got.map(|b| *b), tried)
+        };
+        assert_eq!(pick(RenderMode::Auto, Ok(1), Ok(2)), (Ok(1), true));
+        assert_eq!(pick(RenderMode::Auto, Err("no adapter"), Ok(2)), (Ok(2), true));
+        assert_eq!(pick(RenderMode::Cpu, Ok(1), Ok(2)), (Ok(2), false));
+        assert_eq!(pick(RenderMode::Auto, Err("a"), Err("b")), (Err("b".to_owned()), true));
+    }
+
+    #[test]
+    fn geometry_is_remembered_only_for_a_normal_window() {
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        // No window yet: nothing to remember.
+        h.on_event(WindowEvent::Moved(PhysicalPosition::new(1, 1)));
+        assert_eq!(h.geometry, WindowGeometry::default());
+        let (w, _) = attach(&mut h, (640, 480), false);
+        w.pos.set(Some((5, 6)));
+        h.on_event(WindowEvent::Moved(PhysicalPosition::new(5, 6)));
+        let normal = WindowGeometry { pos: Some((5, 6)), size: Some((640, 480)), maximized: false };
+        assert_eq!(h.geometry, normal);
+        w.size.set((1000, 900));
+        w.pos.set(Some((0, 0)));
+        for state in [&w.fullscreen, &w.minimized] {
+            state.set(true);
+            h.track_geometry();
+            assert_eq!(h.geometry, normal);
+            state.set(false);
+        }
+        w.maximized.set(true);
+        h.track_geometry();
+        assert_eq!(h.geometry, WindowGeometry { maximized: true, ..normal });
+        w.maximized.set(false);
+        // A zero size is not kept, and a platform with no position keeps the old one.
+        for size in [(0, 900), (1000, 0)] {
+            w.size.set(size);
+            w.pos.set(None);
+            h.track_geometry();
+            assert_eq!(h.geometry, normal, "{size:?}");
+        }
+        w.size.set((1000, 900));
+        h.track_geometry();
+        assert_eq!(h.geometry, WindowGeometry { size: Some((1000, 900)), ..normal });
+    }
+
+    #[test]
+    fn resize_and_unocclude_ask_for_a_redraw() {
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        let (w, log) = attach(&mut h, (640, 480), false);
+        h.on_event(WindowEvent::Resized(PhysicalSize::new(320, 200)));
+        assert_eq!(*log.borrow(), ["resize 320x200"]);
+        assert_eq!(w.redraws.get(), 1);
+        assert_eq!(h.geometry.size, Some((640, 480)), "the window's own size");
+        h.on_event(WindowEvent::Occluded(true));
+        assert_eq!(w.redraws.get(), 1);
+        h.on_event(WindowEvent::Occluded(false));
+        assert_eq!(w.redraws.get(), 2);
+    }
+
+    #[test]
+    fn window_changes_reach_the_window_once() {
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        let (w, _) = attach(&mut h, (640, 480), false);
+        h.win.set_fullscreen(true);
+        h.win.set_grab(true);
+        h.win.set_cursor_hidden(true);
+        assert!(h.tick());
+        assert_eq!(*w.calls.borrow(), ["title test", "fullscreen true", "grab true", "cursor false"]);
+        assert_eq!(w.redraws.get(), 1);
+        w.calls.borrow_mut().clear();
+        h.tick();
+        assert!(w.calls.borrow().is_empty());
+        // A refused grab is only a warning.
+        w.grab_fails.set(true);
+        h.win.set_grab(false);
+        assert!(h.tick());
+        assert_eq!(*w.calls.borrow(), ["grab false"]);
+    }
+
+    #[test]
+    fn present_draws_the_movie_or_the_screen() {
+        let mut app = Counter { keep: true, screen: Some((320, 200)), ..Default::default() };
+        let mut h = handler(&mut app, None);
+        let (_, log) = attach(&mut h, (640, 480), false);
+        h.on_event(WindowEvent::RedrawRequested);
+        assert_eq!(*log.borrow(), ["indexed 320x200 into 640x480 Fit"]);
+        assert_eq!((h.res.frames_rendered, h.src_size), (1, (320, 200)));
+        assert_eq!(h.vp, viewport(320, 200, 640, 480, ScaleMode::Fit));
+        // A movie goes first; it does not move the game's mouse bounds.
+        h.app.movie = Some((64, 48));
+        h.present();
+        assert_eq!(log.borrow()[1], "rgb 64x48 into 640x480 Fit");
+        assert_eq!((h.res.frames_rendered, h.src_size), (2, (64, 48)));
+        h.tracker.push_mouse_move(1000, 1000);
+        h.tick();
+        assert_eq!(h.app.last.as_ref().unwrap().mouse, (319, 199));
+        h.app.movie = None;
+        h.app.screen = None;
+        h.present();
+        assert_eq!(h.res.frames_rendered, 2);
+        assert_eq!(log.borrow().len(), 2);
+    }
+
+    #[test]
+    fn nothing_is_drawn_into_a_hidden_window() {
+        let mut app = Counter { keep: true, screen: Some((320, 200)), ..Default::default() };
+        let mut h = handler(&mut app, None);
+        let (w, log) = attach(&mut h, (640, 480), false);
+        for size in [(0, 480), (640, 0)] {
+            w.size.set(size);
+            h.present();
+        }
+        w.size.set((640, 480));
+        w.minimized.set(true);
+        h.present();
+        w.minimized.set(false);
+        h.on_event(WindowEvent::Occluded(true));
+        h.present();
+        assert!(log.borrow().is_empty());
+        assert_eq!(h.res.frames_rendered, 0);
+    }
+
+    #[test]
+    fn a_present_error_is_not_fatal() {
+        let mut app = Counter { keep: true, screen: Some((2, 2)), ..Default::default() };
+        let mut h = handler(&mut app, None);
+        let (_, log) = attach(&mut h, (4, 4), true);
+        h.present();
+        h.present();
+        assert_eq!(log.borrow().len(), 2);
+        assert_eq!(h.res.frames_rendered, 2);
+    }
+
+    #[test]
+    fn the_result_carries_the_geometry_or_the_error() {
+        let mut app = Counter { keep: true, ..Default::default() };
+        let mut h = handler(&mut app, None);
+        h.tick();
+        h.geometry.size = Some((5, 6));
+        let res = h.finish().unwrap();
+        assert_eq!((res.ticks, res.geometry.unwrap().size), (1, Some((5, 6))));
+        let mut h = handler(&mut app, None);
+        h.error = Some("no window".into());
+        assert_eq!(h.finish(), Err("no window".to_owned()));
     }
 }

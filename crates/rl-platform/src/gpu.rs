@@ -285,6 +285,61 @@ impl GpuCore {
     }
 }
 
+/// Sets the surface format and present mode from what the surface can do; returns the format to
+/// render through.
+fn adjust_config(config: &mut wgpu::SurfaceConfiguration, caps: &wgpu::SurfaceCapabilities) -> wgpu::TextureFormat {
+    // Palette bytes go out unchanged: render through a non-sRGB view.
+    config.format = caps.formats.iter().copied().find(|f| !f.is_srgb()).unwrap_or(config.format);
+    let view_format = config.format.remove_srgb_suffix();
+    if view_format != config.format {
+        config.view_formats = vec![view_format];
+    }
+    // Mailbox does not block the event loop on vsync; FIFO (always there) does, and the loop
+    // catches up on ticks instead.
+    config.present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Mailbox) {
+        wgpu::PresentMode::Mailbox
+    } else {
+        wgpu::PresentMode::AutoVsync
+    };
+    view_format
+}
+
+/// The device and queue on `adapter`, and the adapter's name and backend.
+fn open_device(adapter: &wgpu::Adapter) -> Result<(wgpu::Device, wgpu::Queue, String), String> {
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("rl-platform"),
+        required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+        ..Default::default()
+    }))
+    .map_err(|e| e.to_string())?;
+    let ai = adapter.get_info();
+    Ok((device, queue, format!("{} ({:?})", ai.name, ai.backend)))
+}
+
+/// Makes `w` x `h` the configured size if it is a new, non-empty one; `true` when it did.
+fn take_size(config: &mut wgpu::SurfaceConfiguration, w: u32, h: u32) -> bool {
+    let new = w > 0 && h > 0 && (w, h) != (config.width, config.height);
+    if new {
+        (config.width, config.height) = (w, h);
+    }
+    new
+}
+
+/// What to do with what the surface gave.
+enum Acquired {
+    Draw(wgpu::SurfaceTexture),
+    Reconfigure,
+    Skip,
+}
+
+fn acquired(current: wgpu::CurrentSurfaceTexture) -> Acquired {
+    match current {
+        wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => Acquired::Draw(t),
+        wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => Acquired::Reconfigure,
+        _ => Acquired::Skip,
+    }
+}
+
 /// Presents to a window surface through [`GpuCore`].
 pub(crate) struct GpuPresenter {
     core: GpuCore,
@@ -306,40 +361,18 @@ impl GpuPresenter {
             ..Default::default()
         }))
         .map_err(|e| e.to_string())?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("rl-platform"),
-            required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
-            ..Default::default()
-        }))
-        .map_err(|e| e.to_string())?;
+        let (device, queue, info) = open_device(&adapter)?;
         let size = window.inner_size();
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or("surface not supported by the adapter")?;
-        // Palette bytes go out unchanged: render through a non-sRGB view.
-        let caps = surface.get_capabilities(&adapter);
-        config.format = caps.formats.iter().copied().find(|f| !f.is_srgb()).unwrap_or(config.format);
-        let view_format = config.format.remove_srgb_suffix();
-        if view_format != config.format {
-            config.view_formats = vec![view_format];
-        }
-        // Mailbox does not block the event loop on vsync; FIFO (always there) does, and the loop
-        // catches up on ticks instead.
-        config.present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Mailbox) {
-            wgpu::PresentMode::Mailbox
-        } else {
-            wgpu::PresentMode::AutoVsync
-        };
+        let view_format = adjust_config(&mut config, &surface.get_capabilities(&adapter));
         surface.configure(&device, &config);
-        let ai = adapter.get_info();
-        let info = format!("{} ({:?})", ai.name, ai.backend);
         Ok(GpuPresenter { core: GpuCore::new(device, queue, view_format), surface, config, view_format, info })
     }
 
     pub(crate) fn resize(&mut self, w: u32, h: u32) {
-        if w > 0 && h > 0 && (w, h) != (self.config.width, self.config.height) {
-            self.config.width = w;
-            self.config.height = h;
+        if take_size(&mut self.config, w, h) {
             self.surface.configure(&self.core.device, &self.config);
         }
     }
@@ -350,15 +383,15 @@ impl GpuPresenter {
             return;
         }
         self.resize(w, h);
-        let frame = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+        let frame = match acquired(self.surface.get_current_texture()) {
+            Acquired::Draw(t) => t,
+            Acquired::Reconfigure => {
                 // Reconfigure at the size given now; the next present draws.
                 (self.config.width, self.config.height) = (w, h);
                 self.surface.configure(&self.core.device, &self.config);
                 return;
             }
-            _ => return,
+            Acquired::Skip => return,
         };
         let view = frame
             .texture
@@ -369,112 +402,125 @@ impl GpuPresenter {
 }
 
 #[cfg(test)]
+#[path = "gpu_adapter_tests.rs"]
+mod adapter_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::frame::{Frame, RgbFrame, Sprite};
-    use crate::present::blit_xrgb;
 
-    /// A device without a surface, or `None` where the machine has no adapter (most CI runners).
-    fn headless_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
-            ..Default::default()
-        }))
-        .ok()
+    fn surface_config(format: wgpu::TextureFormat) -> wgpu::SurfaceConfiguration {
+        wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            width: 1,
+            height: 1,
+            present_mode: wgpu::PresentMode::Fifo,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: wgpu::CompositeAlphaMode::Auto,
+            view_formats: vec![],
+            color_space: Default::default(),
+        }
     }
 
-    fn render_offscreen(core: &mut GpuCore, tw: u32, th: u32, src: &Source<'_>, mode: ScaleMode) -> Vec<u32> {
-        let target = core.device.create_texture(&wgpu::TextureDescriptor {
+    #[test]
+    fn surface_format_is_linear_and_mailbox_is_preferred() {
+        use wgpu::{PresentMode, TextureFormat as F};
+        let pick = |formats: &[F], present_modes: &[PresentMode]| {
+            let mut config = surface_config(F::Bgra8UnormSrgb);
+            let caps = wgpu::SurfaceCapabilities {
+                formats: formats.to_vec(),
+                present_modes: present_modes.to_vec(),
+                ..Default::default()
+            };
+            let view = adjust_config(&mut config, &caps);
+            (config.format, view, config.view_formats, config.present_mode)
+        };
+        let got = pick(&[F::Bgra8UnormSrgb, F::Rgba8Unorm], &[PresentMode::Fifo, PresentMode::Mailbox]);
+        assert_eq!(got, (F::Rgba8Unorm, F::Rgba8Unorm, vec![], PresentMode::Mailbox));
+        // Only sRGB: the surface keeps it and is viewed without the conversion.
+        let got = pick(&[F::Bgra8UnormSrgb], &[PresentMode::Fifo]);
+        assert_eq!(got, (F::Bgra8UnormSrgb, F::Bgra8Unorm, vec![F::Bgra8Unorm], PresentMode::AutoVsync));
+        // Nothing listed: the default config's format stays.
+        assert_eq!(pick(&[], &[]).0, F::Bgra8UnormSrgb);
+    }
+
+    /// Runs the core on wgpu's no-op backend, which validates every call but draws nothing: texture
+    /// sizes, uploads, bind group and pass have to be consistent.
+    #[test]
+    fn render_keeps_textures_at_the_source_size_without_an_adapter() {
+        let (device, queue) = wgpu::Device::noop(&wgpu::DeviceDescriptor::default());
+        let target = device.create_texture(&wgpu::TextureDescriptor {
             label: None,
-            size: wgpu::Extent3d { width: tw, height: th, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d { width: 64, height: 48, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
-        core.render(&target.create_view(&Default::default()), tw, th, src, mode);
-        let row = (tw * 4).div_ceil(256) * 256;
-        let buf = core.device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(row * th),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut enc = core.device.create_command_encoder(&Default::default());
-        enc.copy_texture_to_buffer(
-            target.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(th) },
-            },
-            wgpu::Extent3d { width: tw, height: th, depth_or_array_layers: 1 },
-        );
-        core.queue.submit([enc.finish()]);
-        buf.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
-        core.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let data = buf.get_mapped_range(..).unwrap();
-        let mut out = Vec::with_capacity((tw * th) as usize);
-        for y in 0..th as usize {
-            for p in data[y * row as usize..][..tw as usize * 4].as_chunks::<4>().0 {
-                out.push((u32::from(p[0]) << 16) | (u32::from(p[1]) << 8) | u32::from(p[2]));
-            }
+        let view = target.create_view(&Default::default());
+        let errors = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut core = GpuCore::new(device.clone(), queue, wgpu::TextureFormat::Rgba8Unorm);
+        let pal = [[0u8; 3]; 256];
+        let cursor = [255u8; 4 * 3 * 2];
+        let sprite = |w, h, rgba| Some(Sprite { rgba, w, h, x: 1, y: 1 });
+        let frame = |w, h, pixels, cursor| Source::Indexed(Frame { pixels, w, h, palette: &pal, cursor });
+        let px = [0u8; 37 * 23];
+        core.render(&view, 64, 48, &frame(37, 23, &px, sprite(3, 2, &cursor[..])), ScaleMode::Fit);
+        assert_eq!((core.frame.size, core.cursor.size), ((37, 23), (3, 2)));
+        assert!(core.bind.is_some());
+        // Empty or short cursors are not uploaded; a short frame is padded.
+        for bad in [sprite(0, 2, &cursor[..]), sprite(2, 0, &cursor[..]), sprite(4, 4, &cursor[..])] {
+            core.render(&view, 64, 48, &frame(8, 4, &px[..3], bad), ScaleMode::Fit);
+            assert_eq!(core.cursor.size, (3, 2));
         }
-        out
+        assert_eq!(core.scratch.len(), 256 * 4);
+        assert_eq!(core.frame.size, (8, 4));
+        // A new size throws the bind group away.
+        core.ensure(0, (8, 4));
+        assert!(core.bind.is_some());
+        core.ensure(0, (9, 4));
+        assert!(core.bind.is_none());
+        let rgb = [0u8; 30 * 20 * 3];
+        core.render(&view, 64, 48, &Source::Rgb(RgbFrame { rgb: &rgb, w: 30, h: 20 }), ScaleMode::Stretch);
+        assert_eq!((core.rgba.size, core.frame.size), ((30, 20), (9, 4)));
+        assert_eq!(core.scratch.len(), 30 * 20 * 4);
+        let error = pollster::block_on(errors.pop());
+        assert!(error.is_none(), "{error:?}");
     }
 
-    fn cpu_reference(src: &Source<'_>, tw: u32, th: u32, mode: ScaleMode) -> Vec<u32> {
-        let (sw, sh) = src.size();
-        let mut rgba = Vec::new();
-        src.to_rgba_into(&mut rgba);
-        let mut out = vec![0; (tw * th) as usize];
-        blit_xrgb(&rgba, sw, sh, &mut out, tw, th, viewport(sw, sh, tw, th, mode));
-        out
-    }
-
-    /// The shader and the softbuffer blit must agree pixel for pixel (opaque cursor; partial alpha
-    /// may round differently).
     #[test]
-    fn gpu_matches_cpu_blit_when_an_adapter_exists() {
-        let Some((device, queue)) = headless_device() else {
-            eprintln!("no wgpu adapter; skipping the GPU comparison");
-            return;
-        };
-        let mut core = GpuCore::new(device, queue, wgpu::TextureFormat::Rgba8Unorm);
-        let mut pal = [[0u8; 3]; 256];
-        for (i, c) in pal.iter_mut().enumerate() {
-            *c = [i as u8, (255 - i) as u8, (i * 7) as u8];
+    fn only_a_new_non_empty_size_reconfigures_the_surface() {
+        let mut config = surface_config(wgpu::TextureFormat::Rgba8Unorm);
+        for (w, h, takes) in [(1, 1, false), (0, 5, false), (5, 0, false), (5, 1, true), (5, 1, false), (5, 2, true)] {
+            let before = (config.width, config.height);
+            assert_eq!(take_size(&mut config, w, h), takes, "{w}x{h}");
+            assert_eq!((config.width, config.height), if takes { (w, h) } else { before });
         }
-        let cursor = [[255u8, 255, 255, 255], [0, 0, 0, 0]].concat().repeat(8);
-        for (sw, sh) in [(800u32, 600u32), (640, 480), (37, 23)] {
-            let px: Vec<u8> = (0..sw * sh).map(|i| ((i % sw) ^ (i / sw)) as u8).collect();
-            let f = Frame {
-                pixels: &px,
-                w: sw,
-                h: sh,
-                palette: &pal,
-                cursor: Some(Sprite { rgba: &cursor, w: 4, h: 4, x: -1, y: 3 }),
-            };
-            for (tw, th, mode) in
-                [(1000, 700, ScaleMode::Fit), (1700, 1250, ScaleMode::Integer), (333, 777, ScaleMode::Stretch)]
-            {
-                let src = Source::Indexed(f);
-                let gpu = render_offscreen(&mut core, tw, th, &src, mode);
-                assert!(gpu == cpu_reference(&src, tw, th, mode), "{sw}x{sh} -> {tw}x{th} {mode:?}");
-            }
+    }
+
+    #[test]
+    fn a_lost_surface_is_reconfigured_and_other_failures_skip_the_frame() {
+        use wgpu::CurrentSurfaceTexture as C;
+        assert!(matches!(acquired(C::Outdated), Acquired::Reconfigure));
+        assert!(matches!(acquired(C::Lost), Acquired::Reconfigure));
+        for c in [C::Timeout, C::Occluded, C::Validation] {
+            assert!(matches!(acquired(c), Acquired::Skip));
         }
-        let rgb: Vec<u8> = (0..30 * 20 * 3).map(|i| (i * 13) as u8).collect();
-        let movie = Source::Rgb(RgbFrame { rgb: &rgb, w: 30, h: 20 });
-        assert!(
-            render_offscreen(&mut core, 97, 61, &movie, ScaleMode::Fit)
-                == cpu_reference(&movie, 97, 61, ScaleMode::Fit)
-        );
-        // A short pixel buffer is padded with index 0, not rejected.
-        let short = Frame { pixels: &[5], w: 2, h: 1, palette: &pal, cursor: None };
-        let out = render_offscreen(&mut core, 2, 1, &Source::Indexed(short), ScaleMode::Stretch);
-        assert_eq!(out, [0x05fa23, 0x00ff00]);
+    }
+
+    #[test]
+    fn a_device_opens_on_an_adapter() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::NOOP,
+            backend_options: wgpu::BackendOptions { noop: wgpu::NoopBackendOptions::enabled(), ..Default::default() },
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (_, _, info) = open_device(&adapter).expect("the no-op adapter gives a device");
+        assert!(info.ends_with("(Noop)"), "{info}");
     }
 }

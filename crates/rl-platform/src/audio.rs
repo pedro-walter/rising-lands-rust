@@ -183,9 +183,12 @@ pub struct AudioDevice {
 impl AudioDevice {
     /// Opens the default output device and starts playing `source` through it.
     pub fn open(source: Box<dyn AudioSource>) -> Option<AudioDevice> {
+        AudioDevice::open_on(cpal::default_host().default_output_device()?, source)
+    }
+
+    /// [`AudioDevice::open`] on a given device.
+    fn open_on(device: cpal::Device, source: Box<dyn AudioSource>) -> Option<AudioDevice> {
         let src_rate = source.sample_rate().max(1);
-        let host = cpal::default_host();
-        let device = host.default_output_device()?;
         let config = device.default_output_config().ok()?;
         let stream = open_stream(&device, &config, src_rate, source)?;
         stream.play().ok()?;
@@ -416,6 +419,10 @@ impl Drop for WavWriter {
 }
 
 #[cfg(test)]
+#[path = "audio_device_tests.rs"]
+mod device_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -559,13 +566,5 @@ mod tests {
         // Two device frames of six channels each: frame 0 then frame 1.
         assert_eq!(&data[..6], &[100 << 16, -100 << 16, 0, 0, 0, 0]);
         assert_eq!(&data[6..], &[200 << 16, -200 << 16, 0, 0, 0, 0]);
-    }
-
-    #[test]
-    fn opening_a_device_without_one_is_not_an_error() {
-        // Best-effort: with no audio hardware this returns `None`; with a device it opens and
-        // plays a moment of silence. Either way it must not panic.
-        // no-assert: the result depends on the machine's audio hardware.
-        let _ = AudioDevice::open(Box::new(AudioFn::new(44_100, |out| out.fill(0))));
     }
 }
