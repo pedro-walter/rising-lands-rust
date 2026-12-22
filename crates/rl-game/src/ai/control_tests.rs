@@ -288,8 +288,9 @@ fn c24_a_type_listed_twice_does_not_lead_past_the_end_of_the_list() {
     let c = &mut ctx;
     trainer(c, &[(7, 3), (7, 4)]);
     AiClan::at(CLAN).set_words(c, 4, 0);
+    // The end mark is no type, whatever the byte says that would be its flag.
     c.wr8(REC.addr + 0x1128 + 0xff, 1);
-    assert_eq!(pick(c, [9; 3], 0xff), (NOTHING, [9; 3]));
+    assert_eq!((pick(c, [9; 3], 0xff), queued(c, CLAN)), ((NOTHING, [9; 3]), vec![]));
 }
 
 #[test]

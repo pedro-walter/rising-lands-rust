@@ -530,8 +530,8 @@ fn of_two_neighbours_served_together_the_second_stays_in_line() {
 /// among the zones of clan 0.
 const STRAY: [u32; 2] = [ECO.addr + 0xff * 4, ECO.addr + 0x20 + 0xff * 4];
 
-/// Fills [`STRAY`], then makes two steps with these tasks in line; how many are left in it.
-fn two_steps(ctx: &mut Ctx, wants: &[(u8, u32)]) -> (Vec<u32>, usize) {
+/// Fills [`STRAY`], then makes a step with these tasks in line; the tasks, and those left in line.
+fn serve(ctx: &mut Ctx, wants: &[(u8, u32)]) -> (Vec<u32>, Vec<u32>) {
     on_the_beat(ctx);
     stock_up(ctx, AI, 50, 0, 0);
     for at in STRAY {
@@ -540,8 +540,7 @@ fn two_steps(ctx: &mut Ctx, wants: &[(u8, u32)]) -> (Vec<u32>, usize) {
     let t = wait_in_line(ctx, wants);
     ECO.set_waiting(ctx, t[0] as i32);
     economy_step(ctx, CLAN);
-    economy_step(ctx, CLAN);
-    let left = line(ctx, ECO.waiting(ctx)).len();
+    let left = line(ctx, ECO.waiting(ctx));
     (t, left)
 }
 
@@ -551,7 +550,9 @@ fn a_served_task_left_in_line_takes_from_the_zones_of_clan_0() {
     assert!(STRAY.iter().all(|at| zones.contains(at)));
     let mut b = ai_world();
     let mut ctx = b.ctx();
-    two_steps(&mut ctx, &[(0, 60), (0, 10), (0, 10), (0, 60)]);
+    serve(&mut ctx, &[(0, 60), (0, 10), (0, 10), (0, 60)]);
+    assert_eq!(STRAY.map(|at| ctx.rd32(at)), [1000; 2]);
+    economy_step(&mut ctx, CLAN);
     assert_eq!(STRAY.map(|at| ctx.rd32(at)), [990, 990]);
 }
 
@@ -560,13 +561,15 @@ fn c23_neighbours_served_together_all_leave_the_line() {
     let mut b = fixed_ai_world();
     let mut ctx = b.ctx();
     let c = &mut ctx;
-    let (t, left) = two_steps(c, &[(0, 60), (0, 10), (0, 10), (0, 10), (0, 60), (0, 5), (0, 5)]);
+    let (t, left) = serve(c, &[(0, 60), (0, 10), (0, 10), (0, 10), (0, 60), (0, 5), (0, 5)]);
     assert_eq!([0, 1, 2, 3, 4, 5, 6].map(|i| woken(c, t[i]).is_some()), [false, true, true, true, false, true, true]);
-    assert_eq!((left, line(c, ECO.waiting(c))), (2, vec![t[0], t[4]]));
+    assert_eq!(left, [t[0], t[4]]);
+    economy_step(c, CLAN);
+    assert_eq!(line(c, ECO.waiting(c)), left);
     assert_eq!(STRAY.map(|at| c.rd32(at)), [1000; 2]);
     // At the front of the line too.
-    let (_, left) = two_steps(c, &[(0, 10), (0, 10), (0, 60)]);
-    assert_eq!(left, 1);
+    let (t, left) = serve(c, &[(0, 10), (0, 10), (0, 60)]);
+    assert_eq!(left, t[2..]);
 }
 
 #[test]
@@ -575,9 +578,9 @@ fn c23_a_task_that_waits_for_nothing_is_taken_out_with_the_stocks_untouched() {
         let mut b = fixed_ai_world();
         let mut ctx = b.ctx();
         let c = &mut ctx;
-        let (t, _) = two_steps(c, &wants);
+        let (t, left) = serve(c, &wants);
         let want: Vec<_> = t.iter().zip(wants).filter(|(_, w)| w.0 == 0).map(|(&t, _)| t).collect();
-        assert_eq!(line(c, ECO.waiting(c)), want);
+        assert_eq!(left, want);
         assert!(t.iter().all(|&t| woken(c, t).is_none()));
         assert_eq!((STRAY.map(|at| c.rd32(at)), ECO.stock(c, 0)), ([1000; 2], 50));
     }
