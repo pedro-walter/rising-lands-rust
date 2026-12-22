@@ -8,7 +8,7 @@ use crate::layout::buildings::{BUILDING_COUNTS, BUILDING_TABLE_4DD6E8, Building,
 use crate::layout::economy::{StockEntry, stock as stock_of};
 use crate::layout::map::{Footprint, PLANE_PTRS, REGION_IDENTITY, TILE_OCCUPANT_PTR, VIEW_H, VIEW_W};
 use crate::layout::misc::{MAP_NAME_PREFIX, MAP_NAME_SUFFIX, SELECTION_BYTE, SLOT_NAME_STRIDE};
-use crate::layout::objectives::{OBJECTIVE_DONE, Objective, Zone};
+use crate::layout::objectives::{OBJECTIVE_DONE, Objective, ZONE_B_COUNTER, Zone};
 use crate::layout::players::{PAIR_FLAGS, PLAYERS_PTR, SAVED_PLAYERS_PTR, player};
 use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
 use crate::layout::ranking::{RANK_BYTES, RANK_COPY, RANK_TABLE};
@@ -21,8 +21,8 @@ use crate::savefile::file_tests::{Disk, all_closed, fill, joined, map_blocks, pa
 
 const GROUPS: u32 = 0x6d_0000;
 /// The table of the game's texts, and the texts, 0x40 bytes apart.
-const TEXTS: u32 = 0x6e_0000;
-const SAVED_PLAYERS: u32 = 0x6f_0000;
+pub const TEXTS: u32 = 0x6e_0000;
+pub const SAVED_PLAYERS: u32 = 0x6f_0000;
 /// Five records: the clans and the monsters.
 const PLAYERS: u32 = 5 * 0x14;
 /// Memory for file names and small results.
@@ -100,7 +100,7 @@ fn game(ctx: &mut Ctx) {
     put_str(ctx, MAP_NAME_SUFFIX, ".dat");
 }
 
-fn game_disk(tag: &str) -> Disk {
+pub fn game_disk(tag: &str) -> Disk {
     let mut d = Disk::new(tag, ai_world());
     game(&mut d.b.ctx());
     d
@@ -119,7 +119,7 @@ fn parts(ctx: &mut Ctx) -> Vec<(&'static str, Vec<u8>)> {
         (MAP_HEIGHT.addr, 2),
         (MINIMAP_X.addr, 2),
         (MINIMAP_Y.addr, 2),
-        (0x50d99c, 4),
+        (ZONE_B_COUNTER.addr, 4),
         (STEAL_COUNTER.addr, 4),
     ];
     let mut all = vec![
@@ -226,7 +226,7 @@ fn play_on(ctx: &mut Ctx) {
     MAP_HEIGHT.set(ctx, 90);
     MINIMAP_X.set(ctx, 100);
     MINIMAP_Y.set(ctx, 200);
-    ctx.wr32(0x50d99c, 0x0d0e_0f10);
+    ZONE_B_COUNTER.set(ctx, 0x0d0e_0f10);
     for i in 0..4 {
         STEAL_COUNTER.set(ctx, i, 0x32);
     }
@@ -475,7 +475,7 @@ const WALKER: u16 = 0x0505;
 
 /// A map of 70 by 60 tiles: a unit in slot 9 (type 2) and a building 33 (type 8) of clan 1, an
 /// objective, a zone, a site, a footprint and a wave timer.
-fn map_file(ctx: &mut Ctx) -> Vec<u8> {
+pub fn map_file(ctx: &mut Ctx) -> Vec<u8> {
     let mut planes = vec![0; 0x5_0000];
     let (images, classes, aux) = (0x1_0000, 0x3_0000, 0x4_0000);
     // A rock that nothing walks on, and an image.
@@ -535,7 +535,7 @@ fn map_file(ctx: &mut Ctx) -> Vec<u8> {
 
 /// Prepares memory for [`map_file`]: what its building needs, all clans human, and things that
 /// a map has to clear.
-fn before_the_map(ctx: &mut Ctx) {
+pub fn before_the_map(ctx: &mut Ctx) {
     let b = crate::units::test_world::build(ctx, 500, 0, 8, 0x1010);
     b.set_tile(ctx, 0x2020);
     BuildingFootprint::at(8).set_mask(ctx, MASK_8);
@@ -645,8 +645,8 @@ fn a_map_that_is_not_there_leaves_an_empty_board() {
 }
 
 /// The extension of maps under the game's directory, and the directory of both kinds.
-const NET_EXTENSION: u32 = 0x494b3e;
-const MAPS_DIR: u32 = 0x494b43;
+pub const NET_EXTENSION: u32 = 0x494b3e;
+pub const MAPS_DIR: u32 = 0x494b43;
 
 #[test]
 fn a_single_map_brings_its_own_research() {
@@ -949,7 +949,7 @@ fn the_values_of_the_tiles_are_read_whole() {
 // The text of a mission.
 
 /// The name of a mission's text; its digits, at +0xc, are set by the loader.
-const PAGE_NAME: u32 = 0x498430;
+pub const PAGE_NAME: u32 = 0x498430;
 const NO_LINE: u32 = 0x494f06;
 
 /// The lines of the list, padding and all.

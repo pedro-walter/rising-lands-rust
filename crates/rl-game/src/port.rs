@@ -721,6 +721,13 @@ pub mod testing {
         pub messages: std::collections::VecDeque<[u32; 4]>,
         /// Polls allowed; one more panics (a port that never stops polling).
         pub polls_left: u32,
+        /// The keys held down, and how many more polls find each of them down.
+        pub keys: Vec<(u32, u32)>,
+        /// What [`Backend::ai_tick_begin`] answers (default: run it), the clans whose tick was
+        /// reported to [`Backend::ai_tick_end`], and the host's notices for the player.
+        pub ai_tick: Option<AiTick>,
+        pub ai_ended: Vec<u8>,
+        pub ai_notices: Vec<AiNotice>,
     }
 
     impl FlatBackend {
@@ -864,8 +871,23 @@ pub mod testing {
                     }
                     None => 0,
                 },
-                Poll::AsyncKeyState { .. } => 0,
+                Poll::AsyncKeyState { key } => match self.keys.iter_mut().find(|k| k.0 == key && k.1 != 0) {
+                    Some(k) => {
+                        k.1 -= 1;
+                        0x8000
+                    }
+                    None => 0,
+                },
             }
+        }
+        fn ai_tick_begin(&mut self, _clan: u8) -> AiTick {
+            self.ai_tick.unwrap_or(AiTick::Run)
+        }
+        fn ai_tick_end(&mut self, clan: u8) {
+            self.ai_ended.push(clan);
+        }
+        fn ai_notices(&mut self) -> Vec<AiNotice> {
+            std::mem::take(&mut self.ai_notices)
         }
         fn pause(&mut self, _esp: u32) {}
         fn fpu(&self) -> Fpu {

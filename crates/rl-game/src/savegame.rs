@@ -996,4 +996,4 @@ pub fn open_map_dialog(ctx: &mut Ctx) -> u32 {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

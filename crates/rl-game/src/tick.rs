@@ -558,6 +558,9 @@ fn step(ctx: &mut Ctx, entry: &Entry) {
 }
 
 #[cfg(test)]
+mod screen_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::layout::misc::{SLOT_FIRST, SLOT_LAST};

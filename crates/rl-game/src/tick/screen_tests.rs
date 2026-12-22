@@ -1,0 +1,808 @@
+//! What a tick of each screen does with the keys and the mouse, and a tick of the game, on the game
+//! of [`game_disk`]: a map with files of its own, the video of the host and no sounds.
+
+use super::*;
+use crate::ai::test_world::{AI, HUMAN, OTHER, messages as said, put};
+use crate::layout::CAMPAIGN_MISSION;
+use crate::layout::ai::{AI_TASK_PERIOD, AiClan, AiClanC, AiEcon};
+use crate::layout::buildings::CLAN_BUILDING;
+use crate::layout::economy::stock as stock_of;
+use crate::layout::map::{MAP_WIDTH, TILE_AUX_PTR, TILE_CLASS_PTR, TILE_IMAGES_PTR, VIEW_LIMIT_0, VIEW_RECT};
+use crate::layout::messages::{MSG_DELAY, Message};
+use crate::layout::misc::{
+    BYTE_4DFB50, INFO_PANEL_ON, LIST_COUNT, LIST_CURSOR, PERIOD_495C02, PERIODIC_FLAG, SCROLL_LIST_END,
+    SCROLL_LIST_POS, SLOT_FIRST, SLOT_LAST, TIMER_DIVISOR,
+};
+use crate::layout::multiplayer::{
+    CURSOR_NAMES, LIST_CURSOR as GAMES_CURSOR, LIST_LIMIT, LIST_TITLE, LOCAL_PLAYER_ID, PROVIDER_COUNT, PROVIDER_NAMES,
+    RECORD_RECEIVED, REMOTE_COUNT, REMOTE_HANDLES, REMOTE_IDS,
+};
+use crate::layout::objectives::{Objective, VICTORY_FLAG};
+use crate::layout::players::{ClanState, HOSTILE_ACTS, PAIR_FLAGS, player};
+use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
+use crate::layout::ranking::RANK_TABLE;
+use crate::layout::research::{ResearchState, item};
+use crate::layout::sound::{CD_OPEN, CD_TRACK_NUMBER, DIRECT_SOUND, MCI_FORMAT_MS, MCI_FORMAT_TMSF, MCI_PLAY};
+use crate::layout::sound::{MCI_STOP, MCI_TRACK_LENGTH};
+use crate::layout::sprites::{BYTE_4E1B0E, COUNTER_496D40, RECORD_PTRS};
+use crate::layout::trade::{FLAG_4E2E7C, PARTNER, RATIO, WORD_4E2938};
+use crate::layout::units::{HUMAN_UNITS_ALIVE, OTHER_UNITS_ALIVE};
+use crate::layout::video::DD_FIRST;
+use crate::layout::waves::WAVES_STARTED;
+use crate::multiplayer::session;
+use crate::port::AiNotice;
+use crate::savefile::file_tests::{Disk, put_str};
+use crate::savegame::tests::{
+    MAPS_DIR, NET_EXTENSION, PAGE_NAME, SAVED_PLAYERS, TEXTS, before_the_map, game_disk, map_file,
+};
+use rl_host::dplay::{Message as Packet, Network, SessionInfo};
+
+/// The commands of the clans, and what the lobby and the game receive.
+const RECORDS: u32 = 0x6f_4000;
+/// Colours of the palette.
+const COLOURS: u32 = 0x6f_5000;
+
+/// The names of the pictures and graphics of the screens: files that are not there.
+const PICTURES: [u32; 11] =
+    [0x494a4d, 0x494a5b, 0x494a69, 0x494a76, 0x494a8e, 0x494a9b, 0x494ab7, 0x494ac5, 0x494ad8, 0x494d44, 0x4941b4];
+/// The two parts of the path of the credits, on the CD.
+const CREDITS_PATH: [(u32, &str); 2] = [(0x49448c, "\\NO"), (0x494495, "\\CREDITS")];
+/// The names of the maps for network games.
+const NET_MAPS: (u32, &str) = (0x494a3c, "\\net\\*.net");
+const MOVIES: [(u32, &str); 3] = [(INTRO.0, "\\INTRO.AVI"), (ENDING.0, "\\ENDING.AVI"), (DEFEAT.0, "\\DEFEAT.AVI")];
+const CD_COMMANDS: [(u32, &str); 5] = [
+    (MCI_PLAY, "play cd from %d"),
+    (MCI_STOP, "stop cd"),
+    (MCI_FORMAT_MS, "set cd time format ms"),
+    (MCI_FORMAT_TMSF, "set cd time format tmsf"),
+    (MCI_TRACK_LENGTH, "status cd length track %d"),
+];
+
+struct Stage {
+    d: Disk,
+    /// The keys down in the next tick, and for how many polls.
+    keys: Vec<(u32, u32)>,
+}
+
+impl Stage {
+    /// The game on `screen`, its players all without a controller, in tick 1.
+    fn new(tag: &str, screen: u8) -> Stage {
+        let mut d = game_disk(&format!("tick-{tag}"));
+        for name in ["World", "net"] {
+            std::fs::create_dir(d.dir.join(name)).unwrap();
+        }
+        let mut ctx = d.b.ctx();
+        let c = &mut ctx;
+        video::create_screen(c, 1, 1);
+        // The sounds do not start again after a movie.
+        DIRECT_SOUND.set(c, 1);
+        PALETTE_ARG.set(c, COLOURS);
+        for at in PICTURES {
+            put_str(c, at, "\\NO");
+        }
+        let texts = [CREDITS_PATH.as_slice(), &[NET_MAPS], &MOVIES, &CD_COMMANDS].concat();
+        for (at, s) in texts {
+            put_str(c, at, s);
+        }
+        for (_, mode) in [INTRO, ENDING, DEFEAT] {
+            put_str(c, mode, "rb");
+        }
+        put_str(c, PAGE_NAME, "\\Texte\\monde00.txt");
+        for clan in 0..5 {
+            c.wr32(RECORD_PTRS + clan * 4, RECORDS + clan * 0x40);
+        }
+        for clan in 0..4 {
+            player(c, clan).set_controller(c, 0);
+            // How often its computer player builds, looks at its stock and plans.
+            AiClan::at(clan).set_phase_value(c, 1000);
+            c.wr32(AiEcon::at(clan).addr + 0x40, 1000);
+            AiClanC::at(clan).set_d0(c, 1000);
+            CLAN_BUILDING.set(c, clan, 0xffff);
+        }
+        AI_TASK_PERIOD.set(c, 1000);
+        LIST_OWNER.set(c, HUMAN);
+        for period in [TIMER_DIVISOR, PERIOD_495C02] {
+            period.set(c, 1000);
+        }
+        // No research is for these missions.
+        for area in 0..4 {
+            for i in 0..30 {
+                item(area, i).set_cost(c, 100);
+                item(area, i).set_mission(c, 100);
+            }
+        }
+        SCREEN_ID.set(c, screen);
+        TICK_COUNTER.set(c, 1);
+        SLOT_FIRST.set(c, 1);
+        SLOT_LAST.set(c, 0);
+        Stage { d, keys: vec![] }
+    }
+
+    fn ctx(&mut self) -> Ctx<'_> {
+        self.d.b.ctx()
+    }
+
+    /// A tick; the keys have to be waited for until they are up. Returns the screen after it.
+    fn tick(&mut self) -> u8 {
+        let b = &mut self.d.b;
+        b.polls_left = 1000;
+        b.keys = std::mem::take(&mut self.keys);
+        run(&mut Resumable::enter(&mut b.resumable_ctx()), 0, 0, 0);
+        assert!(b.keys.iter().all(|k| k.1 == 0), "a key still down: {:?}", b.keys);
+        SCREEN_ID.get(&b.mem)
+    }
+
+    /// A tick with `key` down for three polls.
+    fn press(&mut self, key: u32) -> u8 {
+        self.keys = vec![(key, 3)];
+        self.tick()
+    }
+
+    /// Puts the pointer on zone `n`, the button down or, for a click, let go.
+    fn point(&mut self, n: u16, pressed: bool, click: bool) {
+        let c = &mut self.ctx();
+        SLOT_FIRST.set(c, n);
+        SLOT_LAST.set(c, n);
+        misc::util::set_slot(c, n, 0, 0, 800, 600);
+        SCROLL_FLAG.set(c, pressed as u8);
+        CLICK_FLAG.set(c, click as u8);
+    }
+
+    /// A tick with a click on zone `n`.
+    fn click(&mut self, n: u16) -> u8 {
+        self.point(n, true, true);
+        let screen = self.tick();
+        let c = &mut self.ctx();
+        SCROLL_FLAG.set(c, 0);
+        CLICK_FLAG.set(c, 0);
+        screen
+    }
+
+    fn screen(&mut self, new: u8) {
+        SCREEN_ID.set(&mut self.ctx(), new);
+    }
+
+    /// The object for network games.
+    fn online(&mut self) {
+        let c = &mut self.ctx();
+        session::enum_providers(c, PROVIDER_NAMES, PROVIDER_COUNT.addr);
+        assert_eq!(session::create_object(c, 0), 0);
+    }
+
+    /// Whether the last tick made a step of the game: how many steps so far.
+    fn steps(&mut self) -> u32 {
+        COUNTER_496D40.get(&self.ctx())
+    }
+}
+
+/// A message to a window that has no procedure: a movie takes it, nothing else does.
+const TO_A_MOVIE: [u32; 4] = [0x1000, 0x200, 1, 2];
+
+#[test]
+fn a_movie_is_played_if_it_is_on_the_cd() {
+    for (screen, file) in [(1, "INTRO.AVI"), (0x18, "ENDING.AVI"), (0x13, "DEFEAT.AVI")] {
+        let mut s = Stage::new(&format!("movie-{screen}"), screen);
+        s.d.b.messages = [TO_A_MOVIE].into();
+        assert_eq!(s.tick(), 2);
+        assert_eq!(s.d.b.messages.len(), 1, "no file, no movie");
+        let c = &mut s.ctx();
+        assert_eq!(DD_FIRST.get(c) != 0, screen != 0x13, "the palette for the menu");
+        assert_eq!((LIST_COUNT.get(c), LIST_TITLE.get(c)), (5, c.rd32(TEXTS + 0x1f * 4)));
+        s.screen(screen);
+        s.d.put(file, b"not a movie");
+        assert_eq!(s.tick(), 2);
+        assert_eq!(s.d.b.messages.len(), 0, "{file}");
+        assert!(crate::savefile::file_tests::all_closed(&s.ctx()));
+    }
+}
+
+#[test]
+fn the_keys_move_through_the_menus() {
+    let mut s = Stage::new("menu", 2);
+    LIST_COUNT.set(&mut s.ctx(), 5);
+    let cursor = |s: &mut Stage| LIST_CURSOR.get(&s.ctx());
+    // Held for a while, an arrow is one step.
+    assert_eq!((s.press(VK_DOWN), cursor(&mut s)), (2, 1));
+    assert_eq!((s.press(VK_DOWN), cursor(&mut s)), (2, 2));
+    assert_eq!((s.press(VK_UP), cursor(&mut s)), (2, 1));
+    assert_eq!((s.press(VK_UP), cursor(&mut s)), (2, 0));
+    // The first entry: one player. Escape goes back.
+    assert_eq!(s.press(VK_RETURN), 3);
+    assert_eq!(LIST_COUNT.get(&s.ctx()), 2);
+    assert_eq!(s.press(VK_ESCAPE), 2);
+    assert_eq!(s.press(VK_ESCAPE), 2, "nowhere to go");
+    // The last one ends the program.
+    LIST_CURSOR.set(&mut s.ctx(), 4);
+    assert_eq!(s.press(VK_RETURN), 0x15);
+    assert!(!s.d.b.notices.quit);
+    assert_eq!(s.tick(), 0x15);
+    assert!(s.d.b.notices.quit);
+}
+
+#[test]
+fn the_pointer_chooses_in_the_menus() {
+    let mut s = Stage::new("menu-click", 2);
+    LIST_COUNT.set(&mut s.ctx(), 5);
+    s.point(5, false, false);
+    assert_eq!((s.tick(), LIST_CURSOR.get(&s.ctx())), (2, 4));
+    s.point(1, true, false);
+    assert_eq!((s.tick(), LIST_CURSOR.get(&s.ctx())), (2, 0), "still pressed");
+    s.point(3, false, true);
+    assert_eq!((s.tick(), LIST_CURSOR.get(&s.ctx())), (2, 2));
+    assert_eq!(s.click(1), 3);
+    s.screen(2);
+    assert_eq!(s.click(3), 1);
+}
+
+#[test]
+fn a_network_game_goes_on_behind_the_pause_menu() {
+    let mut s = Stage::new("pause", 0x10);
+    assert_eq!((s.tick(), s.steps()), (0x10, 0));
+    SELECTION_BYTE.set(&mut s.ctx(), 1);
+    assert_eq!((s.tick(), s.steps()), (0x10, 1));
+    // Back to the game.
+    assert_eq!((s.press(VK_ESCAPE), s.steps()), (GAME, 2));
+    // Out of the game.
+    s.screen(0x10);
+    LIST_CURSOR.set(&mut s.ctx(), 3);
+    assert_eq!((s.press(VK_RETURN), s.steps()), (2, 2));
+    // The menu of saved games is not that menu.
+    s.screen(0xc);
+    assert_eq!((s.tick(), s.steps()), (0xc, 2));
+    // While a movie is shown everything waits.
+    s.screen(0x10);
+    BYTE_4E1B0E.set(&mut s.ctx(), 1);
+    assert_eq!((s.tick(), s.steps()), (0x10, 2));
+}
+
+#[test]
+fn the_credits_end_with_escape_or_a_click() {
+    let mut s = Stage::new("credits", CREDITS);
+    assert_eq!(s.tick(), CREDITS);
+    assert_eq!(s.press(VK_ESCAPE), 2);
+    s.screen(CREDITS);
+    assert_eq!(s.click(1), 2);
+}
+
+#[test]
+fn space_and_escape_leave_two_screens_of_the_game() {
+    let mut s = Stage::new("space", 0x14);
+    assert_eq!(s.tick(), 0x14);
+    s.keys = vec![(VK_SPACE, 1)];
+    assert_eq!(s.tick(), GAME);
+    // A movie over the game.
+    let start = |s: &mut Stage| {
+        s.screen(0x16);
+        let c = &mut s.ctx();
+        BYTE_4E1B0E.set(c, 1);
+        c.wr32(MOVIE_RECORD, 0);
+    };
+    start(&mut s);
+    assert_eq!((s.tick(), BYTE_4E1B0E.get(&s.ctx())), (0x16, 1));
+    assert_eq!((s.press(VK_ESCAPE), BYTE_4E1B0E.get(&s.ctx())), (GAME, 0));
+    start(&mut s);
+    assert_eq!((s.click(1), BYTE_4E1B0E.get(&s.ctx())), (GAME, 0));
+}
+
+/// The movie shown over the game.
+const MOVIE_RECORD: u32 = 0x4e1b10;
+
+#[test]
+fn the_research_page_answers_its_buttons() {
+    let mut s = Stage::new("research", 0x11);
+    let area = |s: &mut Stage| ResearchState::at(0).area(&s.ctx());
+    for (zone, want) in [(2, 2), (3, 1), (4, 3), (1, 0)] {
+        s.point(zone, true, false);
+        assert_eq!((s.tick(), area(&mut s)), (0x11, want));
+    }
+    s.point(4, false, true);
+    assert_eq!((s.tick(), area(&mut s)), (0x11, 0), "not pressed");
+    // Back only when let go; the mission starts at once, or with Return.
+    s.point(8, true, false);
+    assert_eq!(s.tick(), 0x11);
+    assert_eq!(s.click(8), 2);
+    s.screen(0x11);
+    s.point(5, true, false);
+    // (the screen is only set: the next tick loads the mission)
+    assert_eq!(s.tick(), 0);
+    s.point(0, false, false);
+    s.screen(0x11);
+    s.keys = vec![(VK_RETURN, 1)];
+    assert_eq!(s.tick(), 0);
+}
+
+#[test]
+fn the_texts_scroll_a_page_every_tenth_tick() {
+    for screen in [0x11, 0x17] {
+        let mut s = Stage::new(&format!("scroll-{screen}"), screen);
+        SCROLL_LIST_END.set(&mut s.ctx(), 40);
+        let mut at = |zone, tick| {
+            s.point(zone, true, false);
+            TICK_COUNTER.set(&mut s.ctx(), tick);
+            assert_eq!(s.tick(), screen);
+            SCROLL_LIST_POS.get(&s.ctx())
+        };
+        assert_eq!([at(7, 19), at(7, 20), at(7, 30), at(7, 40)], [0, 18, 36, 36]);
+        assert_eq!([at(6, 41), at(6, 50)], [36, 18]);
+    }
+}
+
+#[test]
+fn the_notes_of_a_mission_can_only_be_closed() {
+    let mut s = Stage::new("notes", 0x17);
+    ResearchState::at(0).set_area(&mut s.ctx(), 1);
+    for zone in [2, 5, 8] {
+        s.point(zone, true, false);
+        assert_eq!(s.tick(), 0x17);
+    }
+    assert_eq!(s.click(4), 0x17);
+    assert_eq!(ResearchState::at(0).area(&s.ctx()), 1);
+    for zone in [5, 8] {
+        assert_eq!(s.click(zone), 0x10);
+        s.screen(0x17);
+    }
+    s.keys = vec![(VK_RETURN, 1)];
+    assert_eq!(s.tick(), 0x10);
+}
+
+#[test]
+fn a_mission_won_leads_to_the_next_one() {
+    let mut s = Stage::new("won", 0x13);
+    s.d.put("World/Monde05.dat", b"");
+    let c = &mut s.ctx();
+    VICTORY_FLAG.set(c, 1);
+    CAMPAIGN_MISSION.set(c, 4);
+    // What goes along: the ranks of the units, the research and what the clans think of each other.
+    put(c, 3, HUMAN, 5, 0x0505).set_rank_value(c, 9);
+    ResearchState::at(1).set_level(c, 2, 1);
+    player(c, 1).set_attitude(c, 2, 33);
+    // The computer clan discovers as many things as the player.
+    player(c, AI as u32).set_controller(c, 2);
+    crate::layout::research::DISCOVERIES_THIS_MISSION.set(c, 0, 1);
+    ResearchState::at(0).set_level(c, 3, 1);
+    ResearchState::at(AI as u32).set_area(c, 3);
+    c.wr_bytes(ITEMS_IN_AREA, &[9; 4]);
+    assert_eq!(s.tick(), 0x13, "until the player has seen it");
+    assert_eq!(s.press(VK_RETURN), 0x11);
+    let c = &mut s.ctx();
+    assert_eq!(CAMPAIGN_MISSION.get(c), 5);
+    assert_eq!([c.rd8(RANK_TABLE), c.rd8(RANK_TABLE + 1)], [5, 9]);
+    assert_eq!(ResearchState::at(4 + 1).level(c, 2), 1);
+    assert_eq!(c.rd16(SAVED_PLAYERS + 0x14 + 0xc + 2 * 2), 33);
+    assert_eq!(ResearchState::at(4 + AI as u32).level(c, 3), 1);
+    // After the last mission: the ending.
+    s.screen(0x13);
+    VICTORY_FLAG.set(&mut s.ctx(), 1);
+    assert_eq!(s.click(1), 0x18);
+}
+
+/// The number of items in each area of the research.
+const ITEMS_IN_AREA: u32 = 0x498464;
+
+#[test]
+fn a_mission_starts_with_its_map() {
+    let mut s = Stage::new("start", 0);
+    let c = &mut s.ctx();
+    let map = map_file(c);
+    std::fs::write(s.d.dir.join("World/Monde05.dat"), &map).unwrap();
+    std::fs::write(s.d.dir.join("net/duel.net"), &map).unwrap();
+    let c = &mut s.ctx();
+    put_str(c, MAPS_DIR, "\\net\\");
+    put_str(c, NET_EXTENSION, ".net");
+    put_str(c, LOBBY_MESSAGE, "duel.net");
+    for (network, mission) in [(0, 5), (1, 0x32)] {
+        s.screen(0);
+        let c = &mut s.ctx();
+        before_the_map(c);
+        for clan in 0..4 {
+            player(c, clan).set_controller(c, 0);
+        }
+        CAMPAIGN_MISSION.set(c, 5);
+        SELECTION_BYTE.set(c, network);
+        MAP_WIDTH.set(c, 1);
+        DONE_TICKS.set(c, 99);
+        TICK_COUNTER.set(c, 77);
+        ANIM_TICK.set(c, 77);
+        c.wr_bytes(VIEW_RECT.addr, &[0xee; 8]);
+        SCROLL_X.set(c, 3);
+        c.wr8(POINT_DRIFT, 0);
+        GAUGE_BY_MINIMAP.set(c, 0);
+        for flag in [SCROLL_FLAG, CLICK_FLAG, CLICK_RESET_BYTE] {
+            flag.set(c, 1);
+        }
+        let before = COUNTER_496D40.get(c);
+        assert_eq!(s.tick(), GAME);
+        let c = &mut s.ctx();
+        assert_eq!((MAP_WIDTH.get(c), CAMPAIGN_MISSION.get(c)), (70, mission));
+        // Its first step is made at once. Nobody is alive, which ends the mission, if not in a network.
+        assert_eq!((COUNTER_496D40.get(c), DONE_TICKS.get(c)), (before + 1, 1 - network as u32));
+        assert_eq!((TICK_COUNTER.get(c), ANIM_TICK.get(c)), (0, 0));
+        assert_eq!([0, 2, 4, 6].map(|i| c.rd16(VIEW_RECT.addr + i)), VIEW);
+        assert_eq!((SCROLL_X.get(c), VIEW_LIMIT_0.get(c)), (400, 800), "the pointer in the middle");
+        assert_eq!((c.rd8(POINT_DRIFT), GAUGE_BY_MINIMAP.get(c)), (1, 1));
+        assert_eq!([SCROLL_FLAG, CLICK_FLAG, CLICK_RESET_BYTE].map(|f| f.get(c)), [0; 3]);
+        assert_ne!(SLOT_LAST.get(c), 0, "the zones of the screen");
+    }
+}
+
+/// The whole view of 25 by 17 tiles, as the original stores it.
+const VIEW: [u16; 4] = [0, 543, 0, 799];
+
+#[test]
+fn a_map_not_chosen_goes_back_to_the_menu() {
+    let mut s = Stage::new("dialog", 0xf);
+    assert_eq!((s.tick(), s.steps()), (2, 0));
+    assert_eq!(s.d.b.notices.sys_cursor, Some(false));
+}
+
+// The lobby.
+
+#[test]
+fn the_games_on_the_network_are_listed_every_fortieth_tick() {
+    let mut s = Stage::new("games", 7);
+    s.online();
+    let c = &mut s.ctx();
+    put_str(c, PLAYER, "Somebody");
+    assert_eq!(lobby::host_game(c), 1);
+    session::leave(c);
+    TICK_COUNTER.set(c, 41);
+    assert_eq!((s.tick(), LIST_LIMIT.get(&s.ctx())), (7, 0));
+    TICK_COUNTER.set(&mut s.ctx(), 80);
+    assert_eq!((s.tick(), LIST_LIMIT.get(&s.ctx())), (7, 1));
+    assert_eq!(s.ctx().host_cstr(CURSOR_NAMES), "Somebody");
+    // The host's screen lists maps, when it is opened.
+    s.screen(6);
+    LIST_LIMIT.set(&mut s.ctx(), 0);
+    assert_eq!((s.tick(), LIST_LIMIT.get(&s.ctx())), (6, 0));
+    // Joining it: from now on the players are listed.
+    s.screen(7);
+    assert_eq!((s.click(5), SELECTION_BYTE.get(&s.ctx())), (7, 1));
+    let c = &mut s.ctx();
+    LIST_LIMIT.set(c, 0);
+    LOBBY_COUNT.set(c, 0);
+    TICK_COUNTER.set(c, 81);
+    assert_eq!((s.tick(), LOBBY_COUNT.get(&s.ctx())), (7, 0));
+    TICK_COUNTER.set(&mut s.ctx(), 120);
+    assert_eq!((s.tick(), LOBBY_COUNT.get(&s.ctx())), (7, 2));
+    assert_eq!(LIST_LIMIT.get(&s.ctx()), 0);
+}
+
+/// The player's name, which is the name of the game.
+const PLAYER: u32 = 0x4e03a0;
+
+#[test]
+fn the_host_starts_when_somebody_is_there() {
+    let mut s = Stage::new("host", 6);
+    s.online();
+    LIST_OWNER.set(&mut s.ctx(), OTHER);
+    let start = |s: &mut Stage| MESSAGE_START.get(&s.ctx());
+    assert_eq!(s.click(5), 6);
+    let c = &mut s.ctx();
+    assert_eq!((SELECTION_BYTE.get(c), LIST_OWNER.get(c), LOBBY_COUNT.get(c)), (1, HUMAN, 1));
+    // Alone: nothing.
+    assert_eq!((s.click(5), start(&mut s)), (6, 0));
+    LOBBY_COUNT.set(&mut s.ctx(), 2);
+    assert_eq!((s.click(5), start(&mut s)), (6, 1));
+    // A player who joined cannot.
+    s.screen(7);
+    MESSAGE_START.set(&mut s.ctx(), 0);
+    assert_eq!((s.click(5), start(&mut s)), (7, 0));
+}
+
+#[test]
+fn the_start_gives_a_clan_to_each_player() {
+    let mut s = Stage::new("network-start", 7);
+    let c = &mut s.ctx();
+    for clan in 0..4 {
+        player(c, clan).set_controller(c, 2);
+    }
+    LOBBY_COUNT.set(c, 3);
+    for (i, id) in [(0, 50), (1, 60), (2, 70)] {
+        c.wr32(MESSAGE_IDS + i * 4, id);
+    }
+    // This player is 60.
+    REMOTE_COUNT.set(c, 2);
+    for (i, (id, handle)) in [(0, (70, 0x700)), (1, (60, 0x600))] {
+        REMOTE_IDS.set(c, i, id);
+        REMOTE_HANDLES.set(c, i, handle);
+    }
+    LOCAL_PLAYER_ID.set(c, 0x600);
+    let backings = [TITLE_BACKING, PANEL_BACKING, STRIP_BACKING];
+    let blocks = backings.map(|b| {
+        let block = memory::alloc_locked(c, 0x40);
+        b.set(c, block);
+        block
+    });
+    MESSAGE_START.set(c, 1);
+    // Not in a session yet: whatever is there is old.
+    assert_eq!(s.tick(), 7);
+    SELECTION_BYTE.set(&mut s.ctx(), 1);
+    MESSAGE_START.set(&mut s.ctx(), 2);
+    assert_eq!(s.tick(), 7);
+    MESSAGE_START.set(&mut s.ctx(), 1);
+    assert_eq!(s.tick(), 0);
+    let c = &mut s.ctx();
+    assert_eq!([0, 1, 2, 3].map(|clan| player(c, clan).controller(c)), [1, 1, 1, 0]);
+    assert_eq!([0, 1, 2].map(|clan| player(c, clan).net_id(c)), [50, 60, 70]);
+    assert_eq!([0, 1, 2, 3].map(|clan| player(c, clan).clan(c)), [0, 1, 2, 3]);
+    assert_eq!(LIST_OWNER.get(c), 1);
+    assert_eq!(backings.map(|b| b.get(c)), [0; 3]);
+    assert_eq!(blocks.map(|b| c.host().heap.size(b)), [None; 3], "given back");
+}
+
+#[test]
+fn the_buttons_of_the_lobby() {
+    let mut s = Stage::new("lobby", 7);
+    LIST_LIMIT.set(&mut s.ctx(), 3);
+    let cursor = |s: &mut Stage| GAMES_CURSOR.get(&s.ctx());
+    for (zone, want) in [(7, 1), (7, 2), (7, 2), (6, 1)] {
+        assert_eq!((s.click(zone), cursor(&mut s)), (7, want));
+    }
+    s.point(6, true, false);
+    assert_eq!((s.tick(), cursor(&mut s)), (7, 1), "only when let go");
+    MOUSE_VIEW_FLAG.set(&mut s.ctx(), 1);
+    assert_eq!((s.tick(), cursor(&mut s)), (7, 0), "or with the other button");
+    assert_eq!(s.click(4), 7);
+    // In a session the choice is made.
+    SELECTION_BYTE.set(&mut s.ctx(), 1);
+    assert_eq!((s.click(7), cursor(&mut s)), (7, 0));
+    GAMES_CURSOR.set(&mut s.ctx(), 2);
+    assert_eq!((s.click(6), cursor(&mut s)), (7, 2));
+    assert_eq!((s.click(8), SELECTION_BYTE.get(&s.ctx())), (2, 0));
+}
+
+/// A network where nothing works.
+struct Unplugged;
+
+impl Network for Unplugged {
+    fn sessions(&self) -> Vec<SessionInfo> {
+        vec![]
+    }
+    fn players(&self) -> Vec<(u32, String, bool)> {
+        vec![]
+    }
+}
+
+/// A game that cannot be opened or joined switches the screen of the clan in a byte that the original
+/// never set: only if that is the player, which does not happen in practice.
+#[test]
+fn a_failed_connection_leaves_the_lobby_as_it_is() {
+    for screen in [6, 7] {
+        let mut s = Stage::new(&format!("unplugged-{screen}"), screen);
+        s.d.b.dplay.net = Box::new(Unplugged);
+        s.online();
+        let byte = s.ctx().sp() - 4 - FRAME + UNSET;
+        s.ctx().wr8(byte, 3);
+        assert_eq!((s.click(5), SELECTION_BYTE.get(&s.ctx())), (screen, 0));
+        LIST_OWNER.set(&mut s.ctx(), 3);
+        assert_eq!((s.click(5), SELECTION_BYTE.get(&s.ctx())), (4, 0));
+    }
+}
+
+// The game.
+
+/// How often the computer's tick of each clan found nothing left of it.
+fn idle(s: &mut Stage) -> [u32; 4] {
+    let c = &s.ctx();
+    [0, 1, 2, 3].map(|clan| ClanState::at(clan).idle_ticks(c) as u32)
+}
+
+#[test]
+fn each_clan_is_moved_by_its_controller() {
+    let mut s = Stage::new("controllers", GAME);
+    // Nobody but the monsters.
+    INFO_PANEL_ON.set(&mut s.ctx(), 1);
+    assert_eq!((s.tick(), s.steps()), (GAME, 1));
+    assert_eq!((idle(&mut s), INFO_PANEL_ON.get(&s.ctx())), ([0; 4], 1));
+    let c = &mut s.ctx();
+    assert_eq!((WAVES_STARTED.get(c), COMMAND_OWNER.get(c)), (1, HUMAN));
+    // The player's own input, and two computer clans.
+    player(c, HUMAN as u32).set_controller(c, 1);
+    player(c, AI as u32).set_controller(c, 2);
+    player(c, 3).set_controller(c, 2);
+    assert_eq!((s.tick(), s.steps()), (GAME, 2));
+    assert_eq!((idle(&mut s), INFO_PANEL_ON.get(&s.ctx())), ([0, 0, 1, 1], 0));
+    // Another person: no input, and nothing to wait for without a session.
+    let c = &mut s.ctx();
+    INFO_PANEL_ON.set(c, 1);
+    LIST_OWNER.set(c, OTHER);
+    s.tick();
+    let c = &mut s.ctx();
+    assert_eq!((INFO_PANEL_ON.get(c), COMMAND_OWNER.get(c)), (1, OTHER));
+    // The player watches a computer clan.
+    LIST_OWNER.set(c, AI);
+    s.tick();
+    assert_eq!((idle(&mut s), INFO_PANEL_ON.get(&s.ctx())), ([0, 0, 3, 3], 0));
+}
+
+#[test]
+fn a_network_game_has_no_monsters_and_sends_the_players_command() {
+    let mut s = Stage::new("network", GAME);
+    s.online();
+    let c = &mut s.ctx();
+    assert_eq!(lobby::host_game(c), 1);
+    SELECTION_BYTE.set(c, 1);
+    let ready = |s: &mut Stage| s.ctx().rd32(RECORDS + 0xc);
+    s.tick();
+    assert_eq!((WAVES_STARTED.get(&s.ctx()), s.steps(), ready(&mut s)), (0, 1, 1));
+    // Another clan's command comes over the network, and is awaited.
+    let c = &mut s.ctx();
+    player(c, 1).set_controller(c, 1);
+    player(c, 1).set_net_id(c, 70);
+    REMOTE_COUNT.set(c, 2);
+    REMOTE_IDS.set(c, 1, 70);
+    REMOTE_HANDLES.set(c, 1, 0x700);
+    let mut data = vec![0; 16];
+    data[0xc] = 1;
+    data[0xa] = 0x55;
+    s.d.b.dplay.queue.push_back(Packet { from: 0x700, to: 0, data });
+    room_for_messages(&mut s);
+    assert_eq!((s.tick(), s.steps()), (GAME, 2));
+    let c = &mut s.ctx();
+    assert_eq!((RECORD_RECEIVED.get(c, 1), c.rd8(RECORDS + 0x4a)), (1, 0x55));
+    // The session is lost: back to the menu, and no more of the game (fix C15).
+    s.d.b.dplay.queue.push_back(Packet::session_lost());
+    assert_eq!((s.tick(), s.steps()), (2, 2));
+}
+
+/// Room for what arrives.
+fn room_for_messages(s: &mut Stage) {
+    use crate::layout::multiplayer::{INCOMING_BUFFER, INCOMING_SIZE};
+    let c = &mut s.ctx();
+    let block = memory::alloc_locked(c, 0x200);
+    INCOMING_BUFFER.set(c, block);
+    INCOMING_SIZE.set(c, 0x200);
+}
+
+#[test]
+fn the_host_runs_the_computer_clans_for_all() {
+    let mut s = Stage::new("computers", GAME);
+    let c = &mut s.ctx();
+    SELECTION_BYTE.set(c, 1);
+    player(c, 3).set_controller(c, 2);
+    s.d.b.ai_tick = Some(AiTick::Record);
+    s.tick();
+    assert_eq!((idle(&mut s), &s.d.b.ai_ended[..]), ([0, 0, 0, 1], &[3][..]));
+    // Another machine only shows what is meant for its player.
+    s.d.b.ai_tick = Some(AiTick::Applied);
+    let notice = |clan, kind, slots| AiNotice { clan, kind, value: 0x100 + kind as u16, slots };
+    s.d.b.ai_notices = vec![notice(OTHER, 1, true), notice(HUMAN, 2, false)];
+    SLOT_LAST.set(&mut s.ctx(), 0);
+    s.tick();
+    assert_eq!((idle(&mut s), &s.d.b.ai_ended[..]), ([0, 0, 0, 1], &[3][..]));
+    let c = &mut s.ctx();
+    assert_eq!((said(c), SLOT_LAST.get(c)), (vec![(2, 0x102)], 0));
+    s.d.b.ai_notices = vec![notice(HUMAN, 3, true)];
+    s.tick();
+    let c = &mut s.ctx();
+    assert_eq!(said(c), [(2, 0x102), (3, 0x103)]);
+    assert_ne!(SLOT_LAST.get(c), 0, "the zones are made again");
+}
+
+#[test]
+fn escape_pauses_the_game() {
+    let mut s = Stage::new("escape", GAME);
+    player(&mut s.ctx(), 0).set_controller(&mut s.d.b.ctx(), 1);
+    assert_eq!((s.press(VK_ESCAPE), s.steps()), (0x10, 0));
+}
+
+#[test]
+fn one_of_two_tracks_plays_during_the_game() {
+    let mut s = Stage::new("music", GAME);
+    for name in ["TRACK02.RAW", "TRACK03.RAW"] {
+        s.d.put(name, &[0; 0x2000]);
+    }
+    let c = &mut s.ctx();
+    CD_OPEN.set(c, 1);
+    SHAKE_INDEX.set(c, 7);
+    SHAKE_TABLE.set(c, 7, 4);
+    SHAKE_TABLE.set(c, 8, 5);
+    s.tick();
+    let c = &mut s.ctx();
+    assert_eq!((CD_PLAYING.get(c), CD_TRACK_NUMBER.get(c)), (1, 2));
+    s.tick();
+    assert_eq!(CD_TRACK_NUMBER.get(&s.ctx()), 2, "to its end");
+    let c = &mut s.ctx();
+    CD_PLAYING.set(c, 0);
+    SHAKE_INDEX.set(c, 8);
+    s.tick();
+    assert_eq!(CD_TRACK_NUMBER.get(&s.ctx()), 3);
+}
+
+/// Something in every part of the game that a step changes. The state of these parts.
+#[test]
+fn a_step_moves_everything_on() {
+    let mut s = Stage::new("step", GAME);
+    let c = &mut s.ctx();
+    TICK_COUNTER.set(c, 2000);
+    messages::push(c, 1, 1);
+    let view = |c: &Ctx| (VIEW_X.get(c) + 2) as u32 | (VIEW_Y.get(c) as u32 + 3) << 8;
+    VIEW_X.set(c, 5);
+    VIEW_Y.set(c, 6);
+    let (inside, outside) = (view(c), 0x3030);
+    c.wr16(TILE_IMAGES_PTR.get(c) + inside * 2, 0x255);
+    for tile in [inside, outside] {
+        // Something that burns: its picture goes on with every other tick.
+        c.wr8(TILE_CLASS_PTR.get(c) + tile, 0x17);
+    }
+    Projectile::from_addr(PROJECTILES_PTR.get(c)).set_byte_1(c, 1);
+    put(c, 3, HUMAN, 5, 0x0505);
+    put(c, 4, AI, 5, 0x0506);
+    item(0, 0).set_effect(c, 0xff);
+    BYTE_4DFB50.set(c, 1);
+    c.wr32(PAIR_FLAGS + 0x10 + 8, 5);
+    c.wr32(HOSTILE_ACTS + 0x14 + 8, 1);
+    stock_of(0, 0).set_amount(c, 1000);
+    // A barter with clan 1 that is ready to be made.
+    PARTNER.set(c, 0, 1);
+    FLAG_4E2E7C.set(c, 1, 3);
+    WORD_4E2938.set(c, 1, 0x11);
+    RATIO.set(c, 1, 100);
+    c.wr16(BARTER_PERIOD, 1000);
+    crate::hud::view_marks::SLOT_ROW_MODE.set(c, 7);
+    assert_eq!((s.tick(), s.steps()), (GAME, 1));
+    let c = &mut s.ctx();
+    assert_eq!(Message::at(0).timer(c), MSG_DELAY - 1);
+    assert_eq!(crate::hud::view_marks::SLOT_ROW_MODE.get(c), 0xff, "nothing is selected");
+    assert_eq!(Projectile::from_addr(PROJECTILES_PTR.get(c)).byte_1(c), 0);
+    assert_eq!((HUMAN_UNITS_ALIVE.get(c), OTHER_UNITS_ALIVE.get(c)), (1, 1));
+    assert_eq!(BYTE_4DFB50.get(c), 0, "the buildings");
+    assert_eq!(ResearchState::at(0).area(c), 1, "an area without items is left");
+    assert_eq!((c.rd32(PAIR_FLAGS + 0x10 + 8), c.rd32(HOSTILE_ACTS + 0x14 + 8)), (4, 0));
+    assert_eq!((PERIODIC_FLAG.get(c), c.rd16(SPREAD_ROW)), (1, 1), "the row after 0");
+    assert_ne!(c.rd8(stock_of(0, 0).addr + 6), 0, "the digits of the stock start to turn");
+    assert_eq!((said(c)[1], FLAG_4E2E7C.get(c, 1)), ((0x21, 0x25a), 0), "the barter is agreed, then made");
+    assert_eq!(c.rd16(TILE_IMAGES_PTR.get(c) + inside * 2), 0x251);
+    let burning = |c: &Ctx| [inside, outside].map(|t| c.rd8(TILE_AUX_PTR.get(c) + t));
+    assert_eq!(burning(c), [1, 0], "what is seen");
+    // On the network all machines have to agree.
+    SELECTION_BYTE.set(c, 1);
+    s.tick();
+    assert_eq!(burning(&s.ctx()), [2, 1]);
+}
+
+const BARTER_PERIOD: u32 = 0x496f92;
+/// The next row of the map where plants spread.
+const SPREAD_ROW: u32 = 0x4973e8;
+
+#[test]
+fn a_mission_is_won_a_hundred_ticks_after_its_objectives() {
+    let mut s = Stage::new("objectives", GAME);
+    let c = &mut s.ctx();
+    CAMPAIGN_MISSION.set(c, 5);
+    // (without a human unit any mission is over)
+    put(c, 3, HUMAN, 5, 0x0505);
+    for i in 1..10 {
+        Objective::at(i).set_kind(c, 0xff);
+    }
+    let o = Objective::at(0);
+    o.set_kind(c, 0);
+    o.set_value(c, 50);
+    for kind in 0..4 {
+        stock_of(0, kind).set_amount(c, 49);
+    }
+    s.tick();
+    let c = &mut s.ctx();
+    assert_eq!((OBJECTIVES_MET.get(c), DONE_TICKS.get(c), said(c)), (0, 0, vec![]));
+    for kind in 0..4 {
+        stock_of(0, kind).set_amount(c, 50);
+    }
+    // A network game has no objectives.
+    SELECTION_BYTE.set(c, 1);
+    s.tick();
+    assert_eq!(DONE_TICKS.get(&s.ctx()), 0);
+    SELECTION_BYTE.set(&mut s.ctx(), 0);
+    s.tick();
+    let c = &mut s.ctx();
+    assert_eq!((OBJECTIVES_MET.get(c), DONE_TICKS.get(c), said(c)), (1, 1, vec![]));
+    // Mission 6 alone is announced, once.
+    CAMPAIGN_MISSION.set(c, 6);
+    DONE_TICKS.set(c, 0);
+    s.tick();
+    s.tick();
+    let c = &mut s.ctx();
+    assert_eq!((OBJECTIVES_MET.get(c), DONE_TICKS.get(c), said(c)), (1, 2, vec![(0xa, 0x1f4)]));
+    DONE_TICKS.set(c, 98);
+    assert_eq!(s.tick(), GAME);
+    assert_eq!(s.tick(), 0x13);
+}
