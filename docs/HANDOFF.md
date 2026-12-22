@@ -103,6 +103,7 @@ P6-11 is done: `replay`, `validate` and the queue also compare the sound with `s
 P6-12 is done: `.pixels` (the picture without addresses) and `.saves` (written save files) are compared as well; saves of the original format hold no heap addresses (`docs/ORACLE.md`).
 P6-13 is done: `rl-tool digest NAME` names the subsystem, field and record where a build leaves its `.hashes`. The table (`rl-game/src/digest/table.rs`) shows two groups with no owner in part C of the plan that the game's rules depend on: the session values (tick, step counter, ..) and the clans' command records (`0x4e2458`).
 P6-14 is done: a recording carries its rules profile (`rules fixed`), six `fixed` scenarios and a 1000-tick run of each mission no scenario played; `fixed` baselines show "unchanged" only. No replay reaches C31, C32 and C39.
+P6-18 is done: while iterating, `rl-tool validate --reach changed` runs only the scenarios that reach what changed (`docs/REACH.md`; refresh with `tools/reach.py build`). The full `validate` stays the gate.
 Until 2026-12-23 13:00 batches run in parallel, on branches in worktrees (owner); after that one at a time again.
 The queue's cloud is off on the owner's word.
 
