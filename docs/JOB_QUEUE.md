@@ -28,7 +28,8 @@ service starts by itself with the first job and ends after 15 idle minutes.
 ## Where things run
 
 * **Here:** up to `slots` CPUs, on the cores and at the priority of `docs/HANDOFF.md` (`nice 19`, `ionice` idle), less
-  what other programs use, with 4 GB of memory left free. The longest parts start first.
+  what other programs use, with 4 GB of memory left free. A job with little left to do
+  goes before a large one (waiting makes up for size); inside a job the longest part starts first.
 * **LAN hosts:** over ssh, at `nice 19`. They need x86-64 Linux, Python 3, zstd and rsync. The binaries come from here; a
   host with an older C library gets ours along with them (nothing is installed). A slow host gets only parts that it ends
   before everyone else would wait for it. Add one: `tools/rlq.sh host add SSH_NAME --slots N --mem GB`. Files are in

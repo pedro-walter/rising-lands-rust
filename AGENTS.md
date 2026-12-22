@@ -32,6 +32,8 @@ time inside an emulator; since P5-09 the game runs as Rust only, on the exe's me
 * No host time, randomness or file access inside `rl-game`: use `ctx.host()`.
 * `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test --workspace` before every PR
   (`tools/ci-local.sh` does them all).
+* Slow checks go through the job queue, which shares this machine, the LAN hosts and the cloud between agents:
+  `tools/rlq.sh run ci` and `tools/rlq.sh run validate all` (`docs/JOB_QUEUE.md`).
 * Every commit message names the batch (`P3-007: economy stockpile (14 functions)`).
 * Ask the project owner before changing game rules, translations (`docs/FIXES.md` C12) or anything a
   player would notice.

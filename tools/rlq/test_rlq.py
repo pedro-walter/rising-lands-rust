@@ -85,7 +85,7 @@ class Rules(unittest.TestCase):
 
     def placed(self, jobs, free):
         where = {}
-        self.d.start = lambda m, t: (where.__setitem__(t["job"], m.name), m.running.__setitem__(str(t["id"]), t))
+        self.d.start = lambda m, t: (where.setdefault(t["job"], m.name), m.running.__setitem__(str(t["id"]), t))
         self.d.local_free = lambda: free
         self.d.schedule()
         return [where.get(j) for j in jobs]
@@ -93,7 +93,18 @@ class Rules(unittest.TestCase):
     def test_this_machine_comes_first_then_the_lan(self):
         self.d.c.execute("delete from tasks")
         jobs = [self.job(est=40), self.job(est=30), self.job(est=20)]
-        self.assertEqual(self.placed(jobs, (2, 100)), ["local", "local", "lan"])
+        # The two smaller jobs go first and fill this machine.
+        self.assertEqual(self.placed(jobs, (2, 100)), ["lan", "local", "local"])
+
+    def test_a_small_job_does_not_wait_for_a_large_one_that_came_a_moment_before(self):
+        self.d.c.execute("delete from tasks")
+        big = R.submit(self.d.c, "big", [{"name": f"big{i}", "argv": [], "cpu": 1, "mem": 1, "est": 60} for i in range(30)])
+        small = self.job(est=5)
+        self.assertEqual(self.placed([small, big], (1, 100))[0], "local")
+        self.d.c.execute("delete from tasks where job=?", (small,))
+        self.local.running.clear()
+        self.d.c.execute("update jobs set created=created-1000 where id=?", (big,))
+        self.assertEqual(self.placed([big, self.job(est=5)], (1, 100))[0], "local")
 
     def test_a_slow_host_gets_no_long_task(self):
         self.d.c.execute("delete from tasks")

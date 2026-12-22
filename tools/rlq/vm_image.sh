@@ -22,5 +22,5 @@ build() {
   sync
 }
 if (build); then echo "RLQ-IMAGE OK" >/dev/ttyS0; else echo "RLQ-IMAGE FAILED" >/dev/ttyS0; fi
-sleep 5
+sleep 30  # so that the console can still be read
 poweroff

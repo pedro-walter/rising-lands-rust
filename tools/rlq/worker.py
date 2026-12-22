@@ -324,19 +324,18 @@ def cmd_serve(root, bucket, vm, idle):
     gcs = Gcs(bucket, metadata_token())
     running = {}
     lock = threading.Lock()
-    never = threading.Event()
 
     def fetch(sha, path):
         tmp = path.with_suffix(".part")
         gcs.download(f"blobs/{sha}.tar.zst", tmp)
         tmp.rename(path)
 
-    def one(task):
+    def one(task, killed):
         run = task["run"]
         log = root / "tmp" / f"{run}.log"
         try:
             with open(log, "wb") as out:
-                r = run_task(root, task, fetch, out, never)
+                r = run_task(root, task, fetch, out, killed)
             r["log"] = read_log(log)
             log.unlink()
         except Exception as e:
@@ -353,11 +352,19 @@ def cmd_serve(root, bucket, vm, idle):
     while True:
         try:
             for name in gcs.list(f"inbox/{vm}/"):
+                run = name.rsplit("/", 1)[1]
+                if run.startswith("kill-"):
+                    gcs.delete(name)
+                    with lock:
+                        if run[5:] in running:
+                            running[run[5:]].set()
+                    continue
                 task = json.loads(gcs.get(name))
                 gcs.delete(name)
+                killed = threading.Event()
                 with lock:
-                    running[task["run"]] = 1
-                threading.Thread(target=one, args=(task,)).start()
+                    running[task["run"]] = killed
+                threading.Thread(target=one, args=(task, killed)).start()
             if time.time() - beat > 15:
                 beat = time.time()
                 gcs.put(f"hb/{vm}", json.dumps({"t": beat, "running": sorted(running)}).encode())

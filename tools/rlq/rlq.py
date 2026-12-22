@@ -14,6 +14,7 @@ How to use it: docs/JOB_QUEUE.md. Standard library only; the state is in local/q
 
 import argparse
 import base64
+import concurrent.futures
 import contextlib
 import fcntl
 import hashlib
@@ -434,7 +435,14 @@ class Daemon:
             t = json.loads(r["spec"])
             t.update(id=r["id"], attempt=r["attempt"], pin=r["pin"] or t.get("where"), secs=self.est(t), job=r["job"])
             tasks.append(t)
-        tasks.sort(key=lambda t: -t["secs"])
+        # A job with little left to do goes before a large one, unless that one has waited longer than the difference;
+        # inside a job the longest part goes first.
+        rank = {}
+        for t in tasks:
+            rank[t["job"]] = rank.get(t["job"], 0) + t["secs"] * t["cpu"] / self.cfg["local"]["slots"]
+        for j in rank:
+            rank[j] -= time.time() - self.c.execute("select created from jobs where id=?", (j,)).fetchone()[0]
+        tasks.sort(key=lambda t: (rank[t["job"]], -t["secs"]))
         cpus, mem = self.local_free()
         disk = shutil.disk_usage(Q).free / (1 << 30)
         now = time.time()
@@ -634,6 +642,7 @@ class Daemon:
         for m in self.machines.values():
             for run, t in list(m.running.items()):
                 if self.c.execute("select state from tasks where id=?", (t["id"],)).fetchone()[0] == "cancelled":
+                    t["cancelled"] = True
                     p = self.procs.get(run)
                     if p:
                         with contextlib.suppress(OSError):
@@ -681,6 +690,7 @@ class Cloud:
         self.demand = 0
         self.lock = threading.Lock()
         self.sent = {}
+        self.pool = concurrent.futures.ThreadPoolExecutor(8)
         self.note = "starting"
         self.token_ok = time.time()
         threading.Thread(target=self.loop, daemon=True).start()
@@ -763,12 +773,14 @@ class Cloud:
             stop_vms(self.cfg)
 
     def poll_results(self):
-        for name in self.gcs.list("out/"):
-            run = name[4:-5]
+        def one(name):
             r = json.loads(self.gcs.get(name))
-            self.gcs.delete(name)
             with self.lock:
-                self.results[run] = r
+                self.results[name[4:-5]] = r
+            self.gcs.delete(name)
+
+        # Side by side: the bucket is far away and every call takes a good part of a second.
+        list(self.pool.map(one, self.gcs.list("out/")))
 
     def launch(self, c):
         cfg = self.cfg
@@ -848,6 +860,9 @@ class Cloud:
                 state = self.vms[m.name]["state"]
             if r:
                 return r
+            if t.get("cancelled"):
+                self.gcs.put(f"inbox/{m.name}/kill-{t['run']}", b"")
+                raise Lost("cancelled")
             if state == "gone":
                 raise Lost("the VM is gone (spot preemption)")
             if time.time() > limit:
@@ -909,15 +924,15 @@ def cloud_image(c, cfg):
     c.execute("insert into vms values(?,?,null,?,?)", (name, time.time(), zone, cfg["image_brl_per_hour"]))
     print(f"building on {name} ({zone})", flush=True)
     try:
-        while True:
+        log = ""
+        while "RLQ-IMAGE" not in log:  # the console of a stopped VM cannot be read
             time.sleep(10)
-            status = gcloud(cfg, "compute", "instances", "describe", name, "--zone", zone, "--format", "value(status)").strip()
-            if status == "TERMINATED":
-                break
-        log = gcloud(cfg, "compute", "instances", "get-serial-port-output", name, "--zone", zone)
-        (Q / "logs" / "image.log").write_text(log)
+            log = gcloud(cfg, "compute", "instances", "get-serial-port-output", name, "--zone", zone)
+            (Q / "logs" / "image.log").write_text(log)
         if "RLQ-IMAGE OK" not in log:
             sys.exit(f"rlq: the image build failed, see {Q}/logs/image.log")
+        while gcloud(cfg, "compute", "instances", "describe", name, "--zone", zone, "--format", "value(status)").strip() != "TERMINATED":
+            time.sleep(5)
         old = gcloud(cfg, "compute", "images", "list", "--no-standard-images", "--filter", f"family={cfg['image']}", "--format", "value(name)").split()
         gcloud(cfg, "compute", "images", "create", f"rlq-worker-{stamp}", "--family", cfg["image"], "--source-disk", name,
                "--source-disk-zone", zone, "--labels", f"lock={lock},purpose=rlq", "--storage-location", cfg["region"], timeout=900)
