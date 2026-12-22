@@ -8,7 +8,7 @@ use crate::difftest::tests::rng_fixture;
 use std::path::PathBuf;
 
 /// `RL_GAME_BIN` names a game that writes the hashes `1 a`, `2 a`, `3 a` and the audio hashes
-/// `1f 3`, `20 0`; `d` is a scratch folder.
+/// `1f 3`, `20 0` and the pixel hash `3 aa`; `d` is a scratch folder.
 pub(crate) fn with_fake_game(d: &Path) {
     let d = d.join("validate");
     let sc = d.join("sc");
@@ -22,6 +22,7 @@ pub(crate) fn with_fake_game(d: &Path) {
         std::fs::write(sc.join(format!("{n}.rec")), "").unwrap();
         std::fs::write(sc.join(format!("{n}.hashes")), hashes).unwrap();
         std::fs::write(sc.join(format!("{n}.audio")), "1f 3\n20 0\n").unwrap();
+        std::fs::write(sc.join(format!("{n}.pixels")), "3 aa\n").unwrap();
     }
     let work = |w: &str| -> PathBuf { d.join(w) };
     let args = |w: &str, which: &[&str], ports: &[&str]| ValidateArgs {

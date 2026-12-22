@@ -5,6 +5,9 @@
     python3 -I tools/baselines.py                         check; exit 1 on any difference
     python3 -I tools/baselines.py --add --origin ports    list new baselines (never touches an existing line)
 
+A recording made under the `fixed` rules (a `rules fixed` line in the `.rec`, P6-14) has the origin `fixed`, and only it:
+it shows "unchanged", not "as the original". `--add` gives it that origin whatever `--origin` says.
+
 A check fails when
   * a file listed in scenarios/BASELINES is changed or gone, or a baseline is not in the list;
   * a baseline that was there at tag `p6-base`, at the merge base with origin/master (or, on master itself, at
@@ -22,7 +25,8 @@ LIST = "scenarios/BASELINES"
 SUFFIXES = (".rec", ".hashes", ".audio", ".pixels", ".saves")
 TAG = "p6-base"
 UPSTREAM = "origin/master"
-HEADER = "# sha256\tfile\torigin (original, ports, unknown)\tcommit that last recorded it (tools/baselines.py)\n"
+ORIGINS = ("original", "ports", "unknown", "fixed")
+HEADER = "# sha256\tfile\torigin (original, ports, unknown, fixed)\tcommit that last recorded it (tools/baselines.py)\n"
 
 
 def git(root, *args):
@@ -41,6 +45,15 @@ def baselines(root):
                   if p.suffix in SUFFIXES and p.is_file())
 
 
+def fixed_rules(root, path):
+    """Whether the recording of the scenario of `path` was made under the `fixed` rules."""
+    try:
+        rec = (root / path).with_suffix(".rec").read_text()
+    except (FileNotFoundError, UnicodeDecodeError):
+        return False
+    return "rules fixed" in rec.splitlines()
+
+
 def read_list(root):
     entries, errors = {}, []
     try:
@@ -51,12 +64,15 @@ def read_list(root):
         if not line or line.startswith("#"):
             continue
         f = line.split("\t")
-        if len(f) != 4 or f[2] not in ("original", "ports", "unknown"):
+        if len(f) != 4 or f[2] not in ORIGINS:
             errors.append(f"{LIST}:{n}: want sha256, file, origin and commit, separated by tabs")
         elif f[1] in entries:
             errors.append(f"{LIST}:{n}: {f[1]} is listed twice")
         else:
             entries[f[1]] = f[0]
+            if (f[2] == "fixed") != fixed_rules(root, f[1]) and (root / f[1]).is_file():
+                errors.append(f"{LIST}:{n}: {f[1]} has the origin {f[2]}; `fixed` is for the recordings made under "
+                              "the `fixed` rules, and only for them")
     return entries, errors
 
 
@@ -147,8 +163,9 @@ def add(root, origin):
         if not exists:
             f.write(HEADER)
         for path in new:
-            f.write(f"{hashlib.sha256((root / path).read_bytes()).hexdigest()}\t{path}\t{origin}\t{made}\n")
-            print(f"added {path} ({origin})")
+            of = "fixed" if fixed_rules(root, path) else origin
+            f.write(f"{hashlib.sha256((root / path).read_bytes()).hexdigest()}\t{path}\t{of}\t{made}\n")
+            print(f"added {path} ({of})")
     if not new:
         print("nothing to add")
 

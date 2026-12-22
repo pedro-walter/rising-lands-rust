@@ -4,6 +4,7 @@ mod digest;
 mod disc;
 mod mp;
 mod observe;
+mod profile;
 mod reach;
 mod replay;
 mod slice;

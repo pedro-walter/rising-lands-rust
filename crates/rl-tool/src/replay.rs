@@ -13,6 +13,7 @@
 use crate::Res;
 use crate::audio;
 use crate::difftest::game_bin;
+use crate::profile;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -24,16 +25,20 @@ pub struct Script {
     pub ticks: u64,
     /// `rl-platform` script steps joined with `;`.
     pub steps: String,
+    /// `rules fixed`: record under the `fixed` profile (P6-14).
+    pub fixed: bool,
 }
 
 impl Script {
-    /// Lines: `args <flags>`, `ticks <n>`, `#` comments, and one script step per line.
+    /// Lines: `args <flags>`, `ticks <n>`, `rules original|fixed`, `#` comments, and one script step per line.
     pub fn parse(text: &str) -> Res<Script> {
         let mut s = Script::default();
         let mut steps = Vec::new();
         for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
             if let Some(a) = line.strip_prefix("args ") {
                 s.args = a.split_whitespace().map(String::from).collect();
+            } else if let Some(r) = line.strip_prefix("rules ") {
+                s.fixed = profile::is_fixed_name(r.trim())?;
             } else if let Some(t) = line.strip_prefix("ticks ") {
                 s.ticks = t.trim().parse().map_err(|_| format!("bad ticks `{t}`"))?;
             } else {
@@ -138,7 +143,7 @@ impl Run {
             "RL_MP_DUMPS",
             "RL_NET_LOOPBACK",
             "RL_NET_PORT",
-            // Always the original rules.
+            // The original rules, unless the script or the recording asks for `fixed` (`env`).
             "RL_RULES",
         ] {
             c.env_remove(k);
@@ -261,7 +266,7 @@ pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
                 return Err(format!("{n}: {} exists and is not written over", f.display()).into());
             }
             crate::observe::refuse_existing(o, n)?;
-            let env = vec![
+            let mut env = vec![
                 crate::observe::record_env(o, n),
                 ("RL_TICKS".into(), s.ticks.to_string()),
                 ("RL_SCRIPT".into(), s.steps.clone()),
@@ -269,6 +274,9 @@ pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
                 ("RL_HASHES".into(), hashes.display().to_string()),
                 ("RL_AUDIO_HASH".into(), audio.display().to_string()),
             ];
+            if s.fixed {
+                env.push(profile::fixed_env());
+            }
             Ok((n.clone(), Run { bin: None, args: s.args, env, user: o.work.join(n).join("record") }))
         })
         .collect::<Res<Vec<_>>>()?;
@@ -297,7 +305,7 @@ pub(crate) fn check_run_timed(o: &Opts, n: &str, tag: &str, got: &[Frame], secs:
     let mut same = true;
     match read_hashes(&o.scenarios.join(format!("{n}.hashes"))).ok() {
         Some(w) => match first_divergence(&w, got) {
-            None => println!("{n} [{tag}]: {} frames identical to {n}.hashes{time}", got.len()),
+            None => println!("{n} [{tag}]: {} frames identical to {n}.hashes{}{time}", got.len(), profile::label(o, n)),
             Some(f) => {
                 let what = what_differs(&w, got, f);
                 println!("{n} [{tag}]: DIVERGES from {n}.hashes at frame {f} ({what}){time}");
@@ -332,6 +340,9 @@ pub(crate) fn replay_with(
         ("RL_TICKS".into(), "1000000".into()),
     ];
     env.extend(extra.iter().cloned());
+    if profile::is_fixed(rec) {
+        env.push(profile::fixed_env());
+    }
     env.push(crate::observe::run_env(&dir, tag)?);
     let bin = bin.map(Path::to_path_buf);
     Run { bin, args: Vec::new(), env, user: dir.join(format!("user-{tag}")) }.exec()?;
@@ -504,7 +515,12 @@ mod tests {
         let s = Script::parse("# menus\nargs --skip-intro\nticks 400\n150t:move:1,2\n\n155t:click:1,2\n").unwrap();
         assert_eq!(
             s,
-            Script { args: vec!["--skip-intro".into()], ticks: 400, steps: "150t:move:1,2;155t:click:1,2".into() }
+            Script {
+                args: vec!["--skip-intro".into()],
+                ticks: 400,
+                steps: "150t:move:1,2;155t:click:1,2".into(),
+                fixed: false
+            }
         );
         assert!(Script::parse("150t:move:1,2").is_err());
         assert!(Script::parse("ticks x").is_err());
@@ -641,6 +657,7 @@ mod tests {
              [ -n \"$RL_HASHES\" ] && printf '1 a\\n2 a\\n3 a\\n' > \"$RL_HASHES\"\n\
              [ -n \"$RL_RECORD\" ] && printf rec > \"$RL_RECORD\"\n\
              [ -n \"$RL_AUDIO_HASH\" ] && printf '1f 3\\n20 0\\n' > \"$RL_AUDIO_HASH\"\n\
+             [ -n \"$RL_PIXEL_HASHES\" ] && printf '3 aa\\n' > \"$RL_PIXEL_HASHES\"\n\
              exit 0\n",
         );
         // SAFETY: this is the only test that touches the environment.
@@ -667,6 +684,10 @@ mod tests {
         std::fs::write(sc.join("s1.audio"), "1f 3\n").unwrap();
         assert!(!cmd_replay(&o, &[], false).unwrap());
         std::fs::write(sc.join("s1.audio"), "1f 3\n20 0\n").unwrap();
+        // Without the picture's baseline nothing passes.
+        std::fs::remove_file(sc.join("s1.pixels")).unwrap();
+        assert!(!cmd_replay(&o, &[], false).unwrap());
+        std::fs::write(sc.join("s1.pixels"), "3 aa\n").unwrap();
         assert!(cmd_audio_hash(&o, &[]).unwrap());
         crate::validate::tests::with_fake_game(&d);
         crate::digest::tests::with_fake_games(&d);
@@ -704,6 +725,7 @@ mod tests {
         let e = cmd_record(&o, &[]).unwrap_err().to_string();
         assert!(e.contains("s1.audio exists"), "{e}");
         std::fs::remove_file(sc.join("s1.audio")).unwrap();
+        std::fs::remove_file(sc.join("s1.pixels")).unwrap();
         let fail = script("fail-game.sh", "#!/bin/sh\nexit 1\n");
         unsafe { std::env::set_var("RL_GAME_BIN", &fail) };
         assert!(cmd_record(&o, &[]).unwrap_err().to_string().contains("game run failed"));

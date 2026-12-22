@@ -103,19 +103,25 @@ fn pixels_differ(want: &str, got: &str) -> Option<String> {
 }
 
 /// Compares what run `tag` of scenario `n` left with `n.pixels` and `n.saves`, printing a line for
-/// each; returns whether both agree. A scenario without `n.pixels` has no picture to compare; one
-/// without `n.saves` must write no file.
+/// each; returns whether both agree. A scenario without `n.pixels` fails: a picture nobody compares
+/// would pass whatever it was. One without `n.saves` must write no file.
 pub(crate) fn check(o: &Opts, n: &str, tag: &str) -> bool {
     let dir = o.work.join(n);
     let mut same = true;
-    if let Ok(want) = std::fs::read_to_string(o.scenarios.join(format!("{n}.pixels"))) {
-        let got = std::fs::read_to_string(dir.join(format!("{tag}.pixels"))).unwrap_or_default();
-        match pixels_differ(&want, &got) {
-            None => println!("{n} [{tag}]: pixels identical to {n}.pixels"),
-            Some(why) => {
-                println!("{n} [{tag}]: pixels DIVERGE from {n}.pixels ({why})");
-                same = false;
+    match std::fs::read_to_string(o.scenarios.join(format!("{n}.pixels"))) {
+        Ok(want) => {
+            let got = std::fs::read_to_string(dir.join(format!("{tag}.pixels"))).unwrap_or_default();
+            match pixels_differ(&want, &got) {
+                None => println!("{n} [{tag}]: pixels identical to {n}.pixels"),
+                Some(why) => {
+                    println!("{n} [{tag}]: pixels DIVERGE from {n}.pixels ({why})");
+                    same = false;
+                }
             }
+        }
+        Err(e) => {
+            println!("{n} [{tag}]: pixels cannot be compared, no {n}.pixels ({e})");
+            same = false;
         }
     }
     let want = std::fs::read_to_string(o.scenarios.join(format!("{n}.saves"))).ok();
@@ -190,7 +196,10 @@ mod tests {
         std::fs::create_dir_all(user.join(".textfix")).unwrap();
         std::fs::write(user.join(".textfix/a.txt"), "host's own").unwrap();
         let o = Opts::new(sc.clone(), d.join("work"), 1);
-        assert!(check(&o, "s", "run0"), "nothing written, nothing to compare");
+        assert!(!check(&o, "s", "run0"), "a scenario without s.pixels fails");
+        std::fs::write(sc.join("s.pixels"), "2 aa\n").unwrap();
+        std::fs::write(d.join("work/s/run0.pixels"), "2 aa\n").unwrap();
+        assert!(check(&o, "s", "run0"), "nothing else written, nothing more to compare");
         record_saves(&o, "s", &user).unwrap();
         assert!(!sc.join("s.saves").exists());
 
@@ -205,8 +214,8 @@ mod tests {
         assert!(!check(&o, "s", "run0"), "the save is not written");
         std::fs::remove_file(sc.join("s.saves")).unwrap();
 
-        std::fs::write(sc.join("s.pixels"), "2 aa\n").unwrap();
-        assert!(!check(&o, "s", "run0"), "no pixel file");
+        std::fs::remove_file(d.join("work/s/run0.pixels")).unwrap();
+        assert!(!check(&o, "s", "run0"), "no pixel file of the run");
         std::fs::write(d.join("work/s/run0.pixels"), "2 aa\n").unwrap();
         assert!(check(&o, "s", "run0"));
         run_env(&d.join("work/s"), "run0").unwrap();

@@ -1,0 +1,16 @@
+# Mission 10 (P6-14): loaded as the others (the campaign counter poked over the briefing), the computer clans'
+# command executor run once each, then the mission plays on.
+args --skip-intro
+ticks 1000
+150t:move:400,296
+155t:click:400,296
+200t:move:400,296
+205t:click:400,296
+255t:dbg:poke 496fe4 10 1
+300t:move:318,528
+305t:click:318,528
+500t:dbg:clas
+500t:dbg:aiexec 1 20
+600t:dbg:aiexec 2 20
+700t:dbg:aiexec 3 20
+900t:dbg:ents

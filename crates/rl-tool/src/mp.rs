@@ -510,7 +510,7 @@ pub fn cmd_mp_compare(a: &Path, b: &Path) -> Res<bool> {
     Ok(same)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // the stand-in game is a shell script
 #[path = "mp_tests.rs"]
 mod pair_tests;
 
