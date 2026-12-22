@@ -402,3 +402,27 @@ fn c26_the_last_tile_of_a_full_size_map_is_no_answer_but_a_tile() {
     add_marker(c, 0, FOOD);
     assert_eq!(food(c), [(0, FULL), (0xffff, 1)]);
 }
+
+#[test]
+fn c26_a_tile_counted_past_full_is_no_place_for_goods() {
+    // A footprint's counter raises the byte of a full tile: as the start, and as the only tile near.
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    hem_in(c, 5);
+    set_class(c, HERE, FOOD + 0x42, 0x20);
+    set_class(c, 0x2121, FOOD + 0x42, 0x20);
+    add_marker(c, HERE, FOOD);
+    crate::map::scan::add_markers(c, HERE, FOOD, 2);
+    assert_eq!(food(c), [(0x1a20, 3), (HERE, 0x20), (0x2121, 0x20)]);
+}
+
+#[test]
+fn c26_goods_on_a_tile_of_another_kind_are_lost_as_ever() {
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    set_class(c, HERE, FOOD + 0x43, 1);
+    crate::map::scan::add_markers(c, HERE, FOOD, 5);
+    assert_eq!((food(c), class(c, HERE)), (vec![], (FOOD + 0x43, 1)));
+}

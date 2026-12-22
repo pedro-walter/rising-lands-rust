@@ -6,6 +6,7 @@ use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, TILE_CLASS_PTR};
 use crate::map::{fog, tiles};
 use crate::misc::util::sum_of_squares;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use rl_mem::Global;
 
 /// The class byte of `tile` plus a signed 32-bit displacement (the original does not truncate it).
@@ -30,6 +31,9 @@ fn disc_limit(r: u32) -> u16 {
     clobbers = "eax, edx, ebx, eflags"
 )]
 pub fn add_markers(ctx: &mut Ctx, tile: u16, kind: u8, count: u16) {
+    if ctx.rules().has(Fix::C26) {
+        return tiles::add_heap(ctx, tile, kind, count);
+    }
     for _ in 0..count {
         tiles::add_marker(ctx, tile, kind);
     }
