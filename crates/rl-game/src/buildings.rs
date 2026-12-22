@@ -926,3 +926,5 @@ mod traffic_tests;
 mod crew_tests;
 #[cfg(test)]
 mod tick_tests;
+#[cfg(test)]
+mod training_tests;
