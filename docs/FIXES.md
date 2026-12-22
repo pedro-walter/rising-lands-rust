@@ -10,8 +10,8 @@ Two kinds of change:
 * **Host fixes** do not change game rules (frame pacing, input, files, network transport). They are
   always on.
 * **Rule fixes** change what the simulation computes. They are off in the `original` rules profile and
-  on in the `fixed` profile. Multiplayer peers must agree on the profile. Difftests and lockstep replay
-  always run with `original`. `RL_RULES=fixed` starts the game with the `fixed` profile (P6-02; default
+  on in the `fixed` profile. Multiplayer peers must agree on the profile. Difftests always run with
+  `original`; lockstep replay runs a recording under the profile it was made with (`rules fixed` in its header, P6-14). `RL_RULES=fixed` starts the game with the `fixed` profile (P6-02; default
   `original`): today C22 to C39.
 
 ## Already in rl-emu: carry over
