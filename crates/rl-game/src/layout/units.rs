@@ -182,6 +182,28 @@ view! {
         reload_ticks: u16 @ 0x102,
         /// The unit's sound channel, 0xffffffff for none.
         sound: u32 @ 0x104,
+        /// Set for the types that shoot: an effect of kind [`Unit::shot_kind`] flies to the target. The
+        /// others strike the tile themselves.
+        ranged: u8 @ 0x78,
+        shot_kind: u8 @ 0x79,
+        /// The frame of the attack animation at which the blow falls.
+        fire_frame: u8 @ 0x7a,
+        /// The two bytes `0x4524ad` moves the drawn facing of an agent (type 0x11) with. Role *unverified*.
+        byte_95: u8 @ 0x95,
+        byte_96: u8 @ 0x96,
+        /// [`Unit::frames`] and [`Unit::frame_delay`] of the attack animation.
+        attack_frames: u8 @ 0xa6,
+        attack_frame_delay: u8 @ 0xa8,
+        /// The squared distance the unit can attack over.
+        reach_sq: u8 @ 0xb0,
+        countdown_e8: u32 @ 0xe8,
+        /// The INI section ([`crate::layout::sections::IniSection`]) a type 4 unit casts in state 0x18.
+        spell: u8 @ 0xf4,
+        /// What the unit's rank takes off the damage it takes, and adds to the damage it does.
+        armour_bonus: u8 @ 0xf6,
+        damage_bonus: u8 @ 0xf7,
+        /// The tick of the last attack order given to it (`0x473dbf`).
+        attack_tick: u32 @ 0x110,
     }
 }
 
@@ -228,6 +250,9 @@ view! {
 
 /// Offset of the type name in a [`UnitStats`] record (also the INI section, `NAME`, 30 bytes).
 pub const UNIT_STATS_NAME: u32 = 0xc;
+
+/// The channel of the sound that warns the player of an attack on his units (`0x450874`).
+pub const ALARM_SOUND: Global<u32> = Global::new(0x496ac8);
 
 /// `BONUSCAPITAINE` of the INI section `DIVERS` (read by `0x44188b`).
 pub const CAPTAIN_BONUS: Global<u16> = Global::new(0x4965ac);

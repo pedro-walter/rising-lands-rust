@@ -78,7 +78,16 @@ mod state_tests;
 mod building_walk_tests;
 
 #[cfg(test)]
-mod test_world;
+mod attack_step_tests;
+
+#[cfg(test)]
+mod strike_tests;
+
+#[cfg(test)]
+mod spells_tests;
+
+#[cfg(test)]
+pub(crate) mod test_world;
 
 #[cfg(test)]
 mod walk_tests;

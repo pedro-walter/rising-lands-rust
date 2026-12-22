@@ -3,17 +3,18 @@
 //! ([`super::route`]): 64 by 64 tiles of open ground, every tile visible, three clans (0 human and
 //! the list owner, 1 human, 2 AI), a mini-map of one pixel per tile, the direction tables of the
 //! route search, a table of effects ([`effects`]), and a sound bank that knows every unit sound,
-//! so that a started sound can be read back with [`sound_of`].
+//! so that a started sound can be read back with [`sound_of`]. [`battlefield`] adds what fighting needs.
 
 use crate::ai::planner::HANDLER_TABLES;
 use crate::layout::ai::Squad;
-use crate::layout::buildings::{Building, BuildingFootprint};
+use crate::layout::buildings::{Building, BuildingFootprint, BuildingType};
 use crate::layout::economy::{Storage, stock};
 use crate::layout::map::*;
 use crate::layout::messages::{MSG_WRITE, Message};
-use crate::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, PLAYERS_PTR, player};
+use crate::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, GrudgeEvent, HOSTILE_ACTS, PLAYERS_PTR, player};
 use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
 use crate::layout::sound::{BANK_C, CHANNEL_TOP, CHANNEL_TOP_EMPTY, Channel};
+use crate::layout::sprites::CLAN_TYPE_BYTES;
 use crate::layout::units::{LIST_OWNER, SELECTED_UNIT, UNIT_BLOCKS_PTR, UNITS_PTR, Unit, UnitStats, unit};
 use crate::layout::waves::SPAWN_TEST;
 use crate::layout::{RNG_SEED, TICK_COUNTER};
@@ -95,7 +96,10 @@ pub fn world() -> FlatBackend {
     }
     CHANNEL_TOP.set(c, CHANNEL_TOP_EMPTY);
     // The unit bank: a count at +4, at +0xc the 12-byte entries (the key first).
-    let extras = [0, 0x500, 0x800, 0xc00, 0x1000, 0x1200, 0x1500, 0x2300, 0x2500];
+    let extras = [
+        0, 0x100, 0x500, 0x700, 0x800, 0xc00, 0x1000, 0x1200, 0x1500, 0x1e00, 0x1f00, 0x2000, 0x2100, 0x2200, 0x2300,
+        0x2500,
+    ];
     let mut n = 0;
     for kind in 0..UnitStats::COUNT {
         for extra in extras {
@@ -216,7 +220,7 @@ pub fn ai_squad(ctx: &mut Ctx, u: Unit, event: u8) {
     sq.set_b1b(ctx, 1);
     u.set_squad(ctx, 0);
     ctx.wr32(HANDLER_TABLES + 4, HANDLERS);
-    for (e, offset) in [(0x49, 8), (0x4a, 4), (0x4b, 0x10)] {
+    for (e, offset) in [(0x48, 0), (0x49, 8), (0x4a, 4), (0x4b, 0x10), (0x4c, 0xc)] {
         ctx.wr32(HANDLERS + offset, if e == event { 0x443203 } else { 0 });
     }
 }
@@ -407,4 +411,97 @@ pub fn sound_of(ctx: &Ctx, u: Unit) -> Option<(u32, u32)> {
     let key = ctx.rd32(ch.addr);
     assert_eq!(key >> 16, u.kind(ctx) as u32, "the sound of the unit's type");
     Some((key & 0xffff, ch.volume(ctx)))
+}
+
+/// The damage bytes, one row of 0x20 per attacker type, by the type hit; [`BY_MINES`] is the row
+/// of mines, and column [`TO_BUILDINGS`] what the type does to a building.
+const DAMAGE: u32 = 0x6a_0000;
+pub const BY_MINES: u8 = 0x1a;
+pub const TO_BUILDINGS: u8 = 0x1a;
+
+/// What fighting needs on top of [`world`]: the constants of the directions, damage tables (all 0:
+/// [`set_damage`]), building types that take 1000 points, and the grudges of [`attitudes`].
+pub fn battlefield() -> FlatBackend {
+    let mut b = world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    for (at, v) in crate::misc::util::ANGLE_CONSTANTS.into_iter().zip([360.0f64, 180.0, 0.5, -360.0]) {
+        c.wr_bytes(at, &v.to_bits().to_le_bytes());
+    }
+    CLAN_TYPE_BYTES.set(c, DAMAGE);
+    for row in 0..=BY_MINES as u32 {
+        c.wr32(DAMAGE + row * 4, DAMAGE + 0x100 + row * 0x20);
+    }
+    for kind in 0..22 {
+        BuildingType::at(kind).set_build_time(c, 1000);
+    }
+    for (event, delta) in [(0, -1), (1, -2), (6, -4), (0xa, -8)] {
+        GrudgeEvent::at(event).set_delta(c, delta);
+        GrudgeEvent::at(event).set_threshold(c, 1);
+    }
+    b
+}
+
+/// What a hit by a unit of type `attacker` on one of type `victim` takes off.
+pub fn set_damage(ctx: &mut Ctx, attacker: u8, victim: u8, v: u8) {
+    ctx.wr8(DAMAGE + 0x100 + attacker as u32 * 0x20 + victim as u32, v);
+}
+
+/// The attitudes that are not 0, as (clan, towards, value). On the [`battlefield`] each grudge
+/// takes its own amount off: 1 a walker killed, 2 a vehicle killed, 12 an ally attacked.
+pub fn attitudes(ctx: &mut Ctx) -> Vec<(u8, u8, i16)> {
+    let pairs = (0..4).flat_map(|a| (0..4).map(move |b| (a, b)));
+    let all: Vec<_> = pairs.map(|(a, b)| (a, b, crate::diplomacy::attitude(ctx, a, b))).collect();
+    all.into_iter().filter(|p| p.2 != 0).collect()
+}
+
+/// The hostile acts counted so far, as (clan, against, how many).
+pub fn hostile_acts(ctx: &Ctx) -> Vec<(u32, u32, u32)> {
+    let pairs = (0..4).flat_map(|a| (0..4).map(move |b| (a, b)));
+    pairs.map(|(a, b)| (a, b, ctx.rd32(HOSTILE_ACTS + a * 0x14 + b * 4))).filter(|p| p.2 != 0).collect()
+}
+
+/// A thing in flight (or an effect on a tile).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shot {
+    pub kind: u8,
+    pub from: u16,
+    pub to: u16,
+    /// The offset from the corner of the tile `from`.
+    pub offset: (i16, i16),
+    /// What the strike on arrival gets: the kind of hit, the attacker, the weapon and the flag.
+    pub hit: (u8, u16, u8, u8),
+}
+
+/// The things in flight, without taking them away.
+pub fn in_flight(ctx: &Ctx) -> Vec<Shot> {
+    let all = (0..EFFECT_COUNT).map(|i| Projectile::from_addr(EFFECTS + i * Projectile::STRIDE));
+    all.filter(|p| p.active(ctx) != 0)
+        .map(|p| Shot {
+            kind: p.kind(ctx),
+            from: p.source(ctx),
+            to: p.target(ctx),
+            offset: (p.offset_x(ctx) as i16, p.offset_y(ctx) as i16),
+            hit: (p.hit_kind(ctx), p.attacker(ctx), p.variant(ctx), p.has_speed(ctx)),
+        })
+        .collect()
+}
+
+/// [`in_flight`], emptying the table.
+pub fn shots(ctx: &mut Ctx) -> Vec<Shot> {
+    let found = in_flight(ctx);
+    crate::projectiles::clear_active(ctx);
+    found
+}
+
+/// Marks a building of [`build`] on its four tiles, so that a strike finds it.
+pub fn stand(ctx: &mut Ctx, id: u16, tile: u16) {
+    for t in [tile, tile + 1, tile + 0x100, tile + 0x101] {
+        ctx.wr16(TILE_OCCUPANT_PTR.get(ctx) + t as u32 * 2, 0x8000 | id << 5);
+    }
+}
+
+/// How much damage the building has taken.
+pub fn building_damage(ctx: &Ctx, id: u16) -> u16 {
+    Building::at(id as u32).alternate_progress(ctx)
 }

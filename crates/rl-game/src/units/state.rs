@@ -116,7 +116,7 @@ pub fn set_mode_byte(ctx: &mut Ctx, slot: u16, mode: u8) {
 
 /// Where the per-kind tables of [`step_offset`] sit: `(kind, table)`. Each table has x and y words
 /// per entry.
-const OFFSET_TABLES: [(u8, u32); 9] = [
+pub(super) const OFFSET_TABLES: [(u8, u32); 9] = [
     (2, 0x496af0),
     (8, 0x496b10),
     (0xc, 0x496c50),

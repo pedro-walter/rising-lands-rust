@@ -70,7 +70,7 @@ const FREE_HEADER: u32 = 0x5148a0;
 /// How many tasks are in use (a dword behind the five list headers).
 const IN_USE: u32 = 0x514904;
 /// The task a command (below 0x40) starts, a word per command; 0 for none.
-const SCRIPT_ENTRY: u32 = 0x51a720;
+pub(crate) const SCRIPT_ENTRY: u32 = 0x51a720;
 
 /// Guest `0x47d220`: sets up the lists of the 100 tasks (0x60 bytes): the list of free tasks links
 /// every one, the five lists at [`TASK_LISTS`] start empty. Returns 0.

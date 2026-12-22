@@ -241,7 +241,7 @@ pub fn free_dword_table(ctx: &mut Ctx) {
 
 /// The four doubles of the direction maths at `0x494e0c` (a full turn), `0x494e14` (half of it),
 /// `0x494e1c` (the step bias) and `0x494e24` (added back when the biased angle reaches a full turn).
-const ANGLE_CONSTANTS: [u32; 4] = [0x494e0c, 0x494e14, 0x494e1c, 0x494e24];
+pub(crate) const ANGLE_CONSTANTS: [u32; 4] = [0x494e0c, 0x494e14, 0x494e1c, 0x494e24];
 /// The pi the angle is divided by (the bits of a double a little off the true value).
 const ANGLE_PI: f64 = f64::from_bits(0x4009_21fb_5441_1744);
 
