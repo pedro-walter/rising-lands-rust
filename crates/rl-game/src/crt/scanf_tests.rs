@@ -131,6 +131,9 @@ fn integers_at_the_end_of_the_input() {
     assert_eq!(ctx.rd32(OUT), 0);
     assert_eq!(ctx.rd8(OUT + 0x40), b'9');
     assert_eq!(fresh(&mut ctx, b"z", b"%x"), 0);
+    // A width of 0 takes no digit.
+    assert_eq!(fresh(&mut ctx, b"5", b"%0d"), 0);
+    assert_eq!(ctx.rd32(OUT), 0xffff_ffff);
 }
 
 /// No format sets the colon flag, so the conversion is called directly.
