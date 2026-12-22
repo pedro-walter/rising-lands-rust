@@ -108,9 +108,9 @@ pub fn centre_on(ctx: &mut Ctx, px: u16, py: u16, x_out: u32, y_out: u32) {
 
 /// The three mini-map buffers (one byte per overlay pixel, a row of 0x80 bytes): what is shown,
 /// and two layers.
-const BUF_SHOWN: u32 = 0x507d5c;
-const BUF_LAYER_B: u32 = 0x507d60;
-const BUF_LAYER_C: u32 = 0x507d64;
+pub(crate) const BUF_SHOWN: u32 = 0x507d5c;
+pub(crate) const BUF_LAYER_B: u32 = 0x507d60;
+pub(crate) const BUF_LAYER_C: u32 = 0x507d64;
 
 /// Guest `0x469f00`: sets the shown buffer ([`BUF_SHOWN`]) to 2 and the two layers to 0, each
 /// `minimap_w * minimap_h` bytes (the code of the fragment at `0x469f36` runs inline).

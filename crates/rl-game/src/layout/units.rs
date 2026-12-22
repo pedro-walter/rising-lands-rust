@@ -98,6 +98,75 @@ view! {
         squad_next: u16 @ 0x108,
         /// The AI squad the unit was added to ([`crate::ai::squads::add_unit`]).
         squad: u32 @ 0x10c,
+        /// Rations: the hunger timer takes one each time it runs out (`0x452cc8`).
+        rations: u16 @ 0x4,
+        /// Entries in the unit's load, a group list ([`crate::groups`]) that starts here.
+        load_len: u16 @ 0xa,
+        /// The values of the load's entries.
+        load_values: [u16; 30] @ 0x10,
+        /// The kinds of the load's entries (2: a gathered piece).
+        load_kinds: [u8; 36] @ 0x4c,
+        /// The load's second counter, compared with [`Unit::list_slots`] for room.
+        load_count: u16 @ 0x70,
+        /// Set while the unit is on the map (0 inside a building or a carrier).
+        on_map: u8 @ 0x72,
+        /// The hunger timer (`0x452cc8`).
+        hunger: u16 @ 0x74,
+        /// What [`Unit::rations`] is set to after a meal.
+        full_rations: u16 @ 0x76,
+        /// Where the load goes: a tile or a building, by [`Unit::dest_mode`].
+        dest: u16 @ 0x80,
+        /// What [`Unit::dest`] is: 0 nothing, 1 a tile, 2 a building.
+        dest_mode: u8 @ 0x82,
+        /// The argument of the group action (state 0x11); the low byte is the marker kind unloaded.
+        action_arg: u16 @ 0x84,
+        /// Fraction of a tile walked, x and y.
+        offset_x: u8 @ 0x86,
+        offset_y: u8 @ 0x87,
+        /// The phase of the current work, a second state byte.
+        phase: u8 @ 0x89,
+        /// The phase of an attack (`0x451914`): 0 approach, 1 strike, 2 wait, 3 done.
+        attack_phase: u8 @ 0x8a,
+        /// The facing to turn to and the current facing, 1-16.
+        facing_want: u8 @ 0x90,
+        facing: u8 @ 0x91,
+        /// Ticks per turning step.
+        turn_delay: u8 @ 0x93,
+        /// The order a walk (state 0x13) interrupted, a state number.
+        order: u16 @ 0xa0,
+        /// The tile that order was heading for.
+        order_tile: u16 @ 0xa2,
+        /// The animation frame, the frame count, the ticks per frame and the ticks so far.
+        frame: u8 @ 0xa4,
+        frames: u8 @ 0xa5,
+        frame_delay: u8 @ 0xa7,
+        frame_ticks: u8 @ 0xa9,
+        /// Set while an agent (type 0x11) is in its raised mood (`0x4524ad`'s drift). Role *unverified*.
+        byte_ae: u8 @ 0xae,
+        /// The tile a gathering unit works on (0xffff none).
+        work_tile: u16 @ 0xb2,
+        /// What [`Unit::target`] is: 1 a unit, 3 a building, 5 a tile.
+        target_mode: u8 @ 0xb7,
+        /// The target of an attack, or the unit followed (0xffff none).
+        target: u16 @ 0xb8,
+        /// The building (or unit) of the current order; the same word as [`Unit::steal_target`].
+        order_target: u16 @ 0xc0,
+        /// The store a hungry unit walks to (0xffff: a tile), then the ticks since the death.
+        word_c2: u16 @ 0xc2,
+        /// The wanted 32-place turret facing; types 0xe and 0x10 look for targets only while it is set.
+        byte_da: u8 @ 0xda,
+        /// Frames of the death animation.
+        death_frames: u8 @ 0xdb,
+        /// Flag bits: 1 [`Unit::countdown_e4`] runs, 2 a timed unit, 3 [`Unit::countdown_ec`] runs.
+        flags_dc: u8 @ 0xdc,
+        countdown_e4: u32 @ 0xe4,
+        countdown_ec: u32 @ 0xec,
+        /// Set while the unit's sound is one of movement. Role inferred, *unverified*.
+        sound_flag: u8 @ 0xf9,
+        /// Ticks since the last shot, up to the reload time.
+        reload_ticks: u16 @ 0x102,
+        /// The unit's sound channel, 0xffffffff for none.
+        sound: u32 @ 0x104,
     }
 }
 

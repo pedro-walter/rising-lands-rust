@@ -15,7 +15,7 @@ const UNIT_VALUES: u32 = 0x498cf4;
 /// The same for a building type.
 const BUILDING_VALUES: u32 = 0x498d5c;
 /// Per squad kind, a pointer to a table of event handlers (guest functions).
-const HANDLER_TABLES: u32 = 0x498e94;
+pub(crate) const HANDLER_TABLES: u32 = 0x498e94;
 /// The four clans' state, 16 bytes each ([`crate::layout::players::ClanState`]).
 const CLAN_STATE: u32 = 0x51a98c;
 /// The thresholds the planner compares strengths with, and the planning period; dwords after

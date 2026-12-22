@@ -75,6 +75,9 @@ mod map_draw_tests;
 mod state_tests;
 
 #[cfg(test)]
+mod test_world;
+
+#[cfg(test)]
 mod work_tests;
 
 #[cfg(test)]
