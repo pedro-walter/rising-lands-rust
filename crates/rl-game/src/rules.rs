@@ -9,10 +9,12 @@
 #[non_exhaustive]
 pub enum Fix {
     /// A computer clan only takes up a research area that exists and is not finished
-    /// ([`crate::ai::planner::init_clans`]).
+    /// ([`crate::ai::planner::init_clans`]), and none goes on to religion before mission 7
+    /// ([`crate::research::lab_tick`]).
     C22,
     /// A computer clan's task that was served leaves the line it waited in
-    /// ([`crate::ai::economy::reclaim_tasks`], [`crate::ai::economy::economy_step`]).
+    /// ([`crate::ai::economy::reclaim_tasks`], [`crate::ai::economy::economy_step`],
+    /// [`crate::ai::town::abort_waits`]).
     C23,
     /// A computer clan that cannot pay for one unit type looks at the next of its list
     /// ([`crate::ai::control::pick_unit_to_train`]).
@@ -20,6 +22,36 @@ pub enum Fix {
     /// Among targets of equal value a computer clan puts the weaker first
     /// ([`crate::ai::planner::zone_add_target`]).
     C25,
+    /// Goods that find no room near by go to the nearest tile of the map that has some
+    /// ([`crate::map::tiles::add_marker`]).
+    C26,
+    /// A computer clan passes over a group of buildings in which nothing may be attacked
+    /// ([`crate::ai::building_steps::pick_target_building`]).
+    C27,
+    /// A saved game gives each clan the thefts it had left ([`crate::savegame::load_game`]).
+    C28,
+    /// A wave timer moved to a free place keeps its levels and its interval
+    /// ([`crate::ai::saveload::load_monster_timers`]).
+    C29,
+    /// A building site does not reach over the edge of the 256 by 256 tiles
+    /// ([`crate::ai::ghosts::site_is_free`]).
+    C30,
+    /// The units of a wave appear on tiles of the map only ([`crate::ai::waves::find_spawn_tile`]).
+    C31,
+    /// The unit after an empty entry of a building's list is sent out too
+    /// ([`crate::buildings::training::send_group_unit`]).
+    C32,
+    /// A store that is given up leaves its stone next to its food
+    /// ([`crate::buildings::status::take_marker_share`]).
+    C33,
+    /// The player hears it when a building of his is left
+    /// ([`crate::buildings::events::remove_building`]).
+    C34,
+    /// Every unit of a map file starts on no list ([`crate::savefile::read_units_resetting`]).
+    C35,
+    /// The monsters' orders that a saved game does not hold are made again after a load
+    /// ([`crate::ai::waves::load_save`]).
+    C36,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -58,7 +90,21 @@ impl Rules {
     /// Whether `fix` is on in this profile. Never in `original`.
     pub fn has(&self, fix: Fix) -> bool {
         match fix {
-            Fix::C22 | Fix::C23 | Fix::C24 | Fix::C25 => self.profile == Profile::Fixed,
+            Fix::C22
+            | Fix::C23
+            | Fix::C24
+            | Fix::C25
+            | Fix::C26
+            | Fix::C27
+            | Fix::C28
+            | Fix::C29
+            | Fix::C30
+            | Fix::C31
+            | Fix::C32
+            | Fix::C33
+            | Fix::C34
+            | Fix::C35
+            | Fix::C36 => self.profile == Profile::Fixed,
         }
     }
 }
@@ -80,7 +126,9 @@ mod tests {
 
     #[test]
     fn the_fixes_are_on_in_the_fixed_profile_only() {
-        for fix in [Fix::C22, Fix::C23, Fix::C24, Fix::C25] {
+        let from_c26 = [Fix::C26, Fix::C27, Fix::C28, Fix::C29, Fix::C30, Fix::C31];
+        let from_c32 = [Fix::C32, Fix::C33, Fix::C34, Fix::C35, Fix::C36];
+        for fix in [Fix::C22, Fix::C23, Fix::C24, Fix::C25].into_iter().chain(from_c26).chain(from_c32) {
             assert!(!Rules::default().has(fix), "{fix:?}");
             assert!(Rules { profile: Profile::Fixed }.has(fix), "{fix:?}");
         }

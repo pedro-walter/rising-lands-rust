@@ -5,6 +5,7 @@
 use crate::layout::ai;
 use crate::layout::buildings::{Building, OWNER_UNDER_CONSTRUCTION};
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use crate::{buildings, map, misc};
 
 /// Number of records in the site table (a word).
@@ -186,7 +187,8 @@ pub fn tile_blocked(ctx: &mut Ctx, id: u16, tile: u16) -> u32 {
 /// `centre` fits on the map (the box stays inside the 256 by 256 tiles) and every tile of it
 /// qualifies: for kind 0xc the terrain byte is the first marker and the connection axis is
 /// 0xff; for the others the tile image is in the buildable range and no building is on it
-/// with a blocking cell there. The rest of EAX is what the original's scan leaves.
+/// with a blocking cell there. The rest of EAX is what the original's scan leaves. The box may
+/// reach one column or row past the 256 (it goes on at the other side); not with fix C30.
 #[port(
     0x489376,
     frame = 0x28,
@@ -208,10 +210,11 @@ pub fn site_is_free(ctx: &mut Ctx, kind: u32, centre: u32) -> u32 {
         let y = centre >> 8;
         let mut eax = hh;
         let fail = |eax: u32| eax & !0xff;
+        let last = if ctx.rules().has(Fix::C30) { 0xff } else { 0x100 };
         if hw > x
             || y < hh
-            || (width.wrapping_sub(1).wrapping_add(x.wrapping_sub(hw))) > 0x100
-            || (height.wrapping_sub(1).wrapping_add(y.wrapping_sub(hh))) > 0x100
+            || (width.wrapping_sub(1).wrapping_add(x.wrapping_sub(hw))) > last
+            || (height.wrapping_sub(1).wrapping_add(y.wrapping_sub(hh))) > last
         {
             return fail(eax);
         }

@@ -7,6 +7,7 @@ use super::steps::{CLAN, NO, YES, arg, bool_step};
 use super::{control, ghosts, scans};
 use crate::crt::string::memset;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use crate::{buildings, diplomacy, map, rng, units};
 
 /// The attack modes: six group numbers (dwords) per mode, 0 ending the list.
@@ -376,7 +377,10 @@ pub fn building_at_tile(ctx: &mut Ctx, args: u32) -> u32 {
 /// clan; type 3 only counts as present while the clan has three or more of it (or a lower
 /// count is excused); then picks, from the first group with a present type, a type at random
 /// and returns the building of that type nearest to the tile of the third argument; -1 when
-/// none.
+/// none. A draw that gives a type that is not present, or stores that are to be spared, is made
+/// again: a group with nothing else would be drawn from for ever while a later one has a target
+/// (the game's own lists have the stores in the last group, so there it cannot happen). Fix C27
+/// goes on to the next group.
 #[port(0x480aed, frame = 0x60, abi = "eax=args:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn pick_target_building(ctx: &mut Ctx, args: u32) -> u32 {
     ctx.with_stack(0x60, |ctx, sp| {
@@ -419,10 +423,20 @@ pub fn pick_target_building(ctx: &mut Ctx, args: u32) -> u32 {
         if found_any == 0 {
             return NO;
         }
+        let c27 = ctx.rules().has(Fix::C27);
         let mut j = 0u32;
         loop {
             let g = ctx.rd32(mode.wrapping_add(4 * j));
-            if ctx.rd32(sp.wrapping_add(4 * g)) != 0 {
+            let may_attack = |ctx: &mut Ctx, ty: u32| {
+                let n = scans::count_of_type(ctx, ty as u8, clan) & 0xffff;
+                n != 0 && (ty != 3 || n < 3 || seen3)
+            };
+            let passed = c27
+                && !(1..=ctx.rd32(group_at(g))).any(|k| {
+                    let ty = ctx.rd32(group_at(g).wrapping_add(4 * k));
+                    may_attack(ctx, ty)
+                });
+            if ctx.rd32(sp.wrapping_add(4 * g)) != 0 && !passed {
                 let ty = loop {
                     let r = rng::rand(ctx);
                     let n = ctx.rd32(group_at(g));

@@ -10,6 +10,7 @@ use crate::layout::buildings::{Building, BuildingType, CLAN_BUILDING, UNAFFORDED
 use crate::layout::units::LIST_OWNER;
 use crate::map::scan;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use crate::sound;
 use crate::units::lifecycle::teleport;
 
@@ -187,7 +188,8 @@ fn watch_radius(kind: u8, stale: u16) -> u16 {
 /// ([`occupied`]) it stays; else (but for types 9 and 0xc) the fog around it is unwatched, the
 /// building counted out, types 1, 2 and 5 have their task fields cleared, the clan's building slot
 /// is emptied, the owner becomes 200, the footprint is painted and the clan being played hears
-/// a sound. Returns the last value the removal of units left in `edi` (0xffff when it sent none).
+/// a sound: the original compares it with the new owner, 200, so nobody does; with fix C34 it is
+/// the clan that had the building. Returns the last value the removal of units left in `edi` (0xffff when it sent none).
 #[port(0x41dde0, abi = "eax=eax:u32 -> eax", check = 0x1062_8143, clobbers = "eflags")]
 pub fn remove_building(ctx: &mut Ctx, eax: u32) -> u32 {
     // Five saved registers, 0x18 bytes of locals and the pushed `eax`.
@@ -276,8 +278,9 @@ pub fn remove_building(ctx: &mut Ctx, eax: u32) -> u32 {
         CLAN_BUILDING.set(ctx, owner as u32, 0xffff);
         ctx.wr8(b.wrapping_add(4), 200);
         ctx.with_stack(4, |ctx, _| paint_footprint(ctx, id, 1));
-        // The owner is now 200, so only a clan numbered 200 hears it.
-        if LIST_OWNER.get(ctx) == ctx.rd8(b.wrapping_add(4)) {
+        // The owner is now 200, so only a clan numbered 200 hears it without the fix.
+        let hearer = if ctx.rules().has(Fix::C34) { owner } else { ctx.rd8(b.wrapping_add(4)) };
+        if LIST_OWNER.get(ctx) == hearer {
             let score = ctx.with_stack(4, |ctx, _| view_distance_score(ctx, id));
             if channel_free(ctx, b) {
                 let key = (ctx.rd8(b.wrapping_add(8)) as u32) << 16 | 0x2600;

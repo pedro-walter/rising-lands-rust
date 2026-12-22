@@ -9,6 +9,7 @@ use crate::layout::players::ClanState;
 use crate::layout::waves::{WAVE_TIMER_COUNT, WaveTimer};
 use crate::memory::{alloc_block_locked, free_locked_inline};
 use crate::port::{Ctx, Mem, Regs, port};
+use crate::rules::Fix;
 use crate::savefile::{read, write};
 
 const TASKS: u32 = ai::Task::BASE;
@@ -155,7 +156,8 @@ pub fn load_script(ctx: &mut Ctx, path: u32, resolve: u32) -> u32 {
 /// of timers, the size of a record, then each timer (its interval is scaled by 30, its
 /// time cleared, and its level byte moved to the next level of its mask, in 16 steps, else 0xff).
 /// Timers that are free (word 0xffff) are then dropped from the count, a used one moving into a
-/// free slot below it.
+/// free slot below it. The original moves only its tile, so it goes on with the levels and the
+/// interval of the free one; with fix C29 the whole timer moves.
 #[port(0x47ac30, frame = 0x24, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn load_monster_timers(ctx: &mut Ctx) {
     super::waves::load_ini(ctx);
@@ -198,6 +200,12 @@ pub fn load_monster_timers(ctx: &mut Ctx) {
                     if ctx.rd16(to) == 0xffff {
                         let word = ctx.rd16(rec);
                         ctx.wr16(to, word);
+                        if ctx.rules().has(Fix::C29) {
+                            for off in (0..12).step_by(4) {
+                                let v = ctx.rd32(rec + off);
+                                ctx.wr32(to + off, v);
+                            }
+                        }
                         let count = ctx.rd16(MONSTER_TIMER_COUNT);
                         ctx.wr16(MONSTER_TIMER_COUNT, count.wrapping_sub(1));
                         found = true;

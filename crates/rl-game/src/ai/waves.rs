@@ -4,6 +4,7 @@ use crate::layout::TICK_COUNTER;
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, TILE_FLAGS_PTR};
 use crate::layout::waves::*;
 use crate::port::{Ctx, Mem, Regs, port};
+use crate::rules::Fix;
 
 /// Whether a unit of `kind` may appear on `tile` (`y << 8 | x`, only the low word is used), by
 /// its [`SPAWN_TEST`] class.
@@ -36,6 +37,11 @@ fn spawn_open(ctx: &Ctx, kind: u16, tile: u32) -> bool {
 /// of the bottom one), and bound that counter, which starts at `x - r + 1`, by the map height.
 /// The tile is carried in 32-bit stack slots whose upper words are never set: the result's
 /// upper word is whatever the caller left there (read from the stack below the entry ESP).
+///
+/// So near the top of the map a unit may appear in row -1, which is the last of the 256, and at the
+/// right edge in the column after the last. With fix C31 the same rings are searched in the same
+/// order, but the side columns hold the rows between the two corners and only tiles of the
+/// map count.
 #[port(0x479f20, abi = "eax=tile:u32, edx=kind:u16 -> eax", check = 0x7eb1_bbec, clobbers = "eflags")]
 pub fn find_spawn_tile(ctx: &mut Ctx, tile: u32, kind: u16) -> u32 {
     let x = (tile & 0xff) as i32;
@@ -44,6 +50,9 @@ pub fn find_spawn_tile(ctx: &mut Ctx, tile: u32, kind: u16) -> u32 {
     let h = MAP_HEIGHT.get(ctx) as i32;
     if w <= x || h <= y {
         return 0xffff;
+    }
+    if ctx.rules().has(Fix::C31) {
+        return spawn_tile_on_map(ctx, (x, y), (w, h), kind);
     }
     // The original's frame: 0x80 bytes of locals below five saved registers. The stale words
     // are read only where the original reads them.
@@ -97,6 +106,20 @@ pub fn find_spawn_tile(ctx: &mut Ctx, tile: u32, kind: u16) -> u32 {
         }
     }
     0xffff
+}
+
+/// [`find_spawn_tile`] with fix C31.
+fn spawn_tile_on_map(ctx: &Ctx, (x, y): (i32, i32), (w, h): (i32, i32), kind: u16) -> u32 {
+    (1..0x1e_i32)
+        .flat_map(|r| {
+            let rows = [y - r, y + r].into_iter().flat_map(move |at| (x - r..=x + r).map(move |c| (c, at)));
+            let columns = [x - r, x + r].into_iter().flat_map(move |at| (y - r + 1..y + r).map(move |c| (at, c)));
+            rows.chain(columns)
+        })
+        .filter(|&(x, y)| (0..w).contains(&x) && (0..h).contains(&y))
+        .map(|(x, y)| (y << 8 | x) as u32)
+        .find(|&tile| spawn_open(ctx, kind, tile))
+        .unwrap_or(0xffff)
 }
 
 /// Guest `0x47b6db`: ends the pending order whose entry is `order[1]` (`order` points at two
@@ -268,7 +291,8 @@ pub fn load_ini(ctx: &mut Ctx) {
 /// saved number of timers is moved by the ticks that passed since the save. Fix F05
 /// (`docs/FIXES.md`, both profiles): the unit counts and [`LEVEL_COUNTS`] are then made again from
 /// `MONSTRE.INI` ([`rebuild_units`]), as saves of the original may hold a table the queue
-/// overflow (F04) wrote over.
+/// overflow (F04) wrote over. The file has the count of the orders but only the first four of them;
+/// the others are what the memory held before, except with fix C36 ([`restore_orders`]).
 #[port(0x47b796, abi = "", check = 0x9a12_9bba, clobbers = "eax, eflags")]
 pub fn load_save(ctx: &mut Ctx) {
     read_ini_params(ctx);
@@ -278,6 +302,9 @@ pub fn load_save(ctx: &mut Ctx) {
             crate::savefile::read(ctx, buf, n);
         }
         rebuild_units(ctx);
+        if ctx.rules().has(Fix::C36) {
+            restore_orders(ctx);
+        }
         let diff = TICK_COUNTER.get(ctx).wrapping_sub(ctx.rd32(saved));
         let count = ctx.rd16(TIMER_COUNT) as i32;
         for i in 0..count {
@@ -286,6 +313,53 @@ pub fn load_save(ctx: &mut Ctx) {
             ctx.wr32(a, v.wrapping_add(diff));
         }
     });
+}
+
+/// How many orders a saved game holds.
+const SAVED_ORDERS: u32 = 4;
+
+/// Fix C36, after a load (the tasks and squads are read before the waves): the orders past the
+/// fourth are dropped and made again from the tasks that carry them out ([`queue_order`]). A squad
+/// that is left without an order (a march has no task, so its tile is lost) goes on the lost
+/// list, where it gets a new target.
+fn restore_orders(ctx: &mut Ctx) {
+    use crate::ai::squads;
+    use crate::layout::ai::{ListHeader, Squad, TASK_LISTS, Task};
+    if MONSTER_QUEUE_COUNT.get(ctx) <= SAVED_ORDERS {
+        return;
+    }
+    MONSTER_QUEUE_COUNT.set(ctx, SAVED_ORDERS);
+    let has_order = |ctx: &Ctx, squad: u32| {
+        (0..MONSTER_QUEUE_COUNT.get(ctx)).any(|i| MonsterOrder::at(i).entry(ctx) == squad)
+            || (0..MONSTER_LOST_COUNT.get(ctx) as u32).any(|i| MONSTER_LOST.get(ctx, i) == squad)
+    };
+    let mut task = ListHeader::from_addr(TASK_LISTS + 4 * 0x10).head(ctx);
+    while task != -1 {
+        let t = Task::at(task as u32);
+        let (squad, count) = (t.keys(ctx, 0), MONSTER_QUEUE_COUNT.get(ctx));
+        if (0x2e..=0x30).contains(&t.kind(ctx))
+            && squad < Squad::COUNT
+            && !has_order(ctx, squad)
+            && count < QUEUE_CAP as u32
+        {
+            let o = MonsterOrder::at(count);
+            o.set_counter(ctx, Squad::at(squad).units(ctx) as u32);
+            o.set_entry(ctx, squad);
+            o.set_timer(ctx, task as u32);
+            o.set_tile(ctx, t.keys(ctx, 1) as u16);
+            let kind = t.kind(ctx);
+            o.set_command(ctx, kind);
+            MONSTER_QUEUE_COUNT.set(ctx, count + 1);
+        }
+        task = t.next(ctx);
+    }
+    let mut squad = squads::head_inline(ctx, 4, 0x10);
+    while squad != -1 {
+        if !has_order(ctx, squad as u32) && MONSTER_LOST_COUNT.get(ctx) < 0x10 {
+            push_lost(ctx, squad as u32);
+        }
+        squad = Squad::at(squad as u32).next(ctx);
+    }
 }
 
 /// Fix F05 (`docs/FIXES.md`): the unit counts ([`UNITS`], 16 levels of 26 unit types) and

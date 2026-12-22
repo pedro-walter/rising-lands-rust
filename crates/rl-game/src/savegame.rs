@@ -19,6 +19,7 @@ use crate::layout::sprites::SCREEN_STRIDE;
 use crate::layout::units::{HUMAN_UNITS_ALIVE, KIND_PAIR_FLAGS, LIST_OWNER, OTHER_UNITS_ALIVE};
 use crate::layout::{TICK_COUNTER, sound::CD_DRIVE};
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use crate::savefile::{self, read, write};
 use crate::{ai, buildings, campaign, memory, misc, players, projectiles, research, startup, trade, units};
 use rl_mem::Global;
@@ -278,7 +279,8 @@ fn read_rows(ctx: &mut Ctx, size_at: u32, table: u32, stride: u32, rows: u32) {
 /// (a count, a record size, then id and record), the projectiles, map, research, messages,
 /// route state, objectives and AI state, and with version 2 the ranking tables (version 6 the
 /// clan records, else those are reset). Then it closes the file and rebuilds the building and
-/// group state and the mini-map.
+/// group state and the mini-map. The thefts each clan has left ([`STEAL_COUNTER`]) are in the file,
+/// but [`savefile::read_units`] gives all clans 50 again; fix C28 keeps what the file says.
 #[port(0x46b88d, abi = "eax=slot:u8", check = 0xe6ea_42a4, clobbers = "eax, eflags")]
 pub fn load_game(ctx: &mut Ctx, slot: u8) {
     // Three saved registers and 0x38 bytes of locals: the name at +0, a size word at +0x24,
@@ -318,7 +320,13 @@ pub fn load_game(ctx: &mut Ctx, slot: u8) {
         read_rows(ctx, esp + 0x30, BUILDING_TYPE_ENABLED.addr, TYPE_ROW, 4);
         read_rows(ctx, esp + 0x28, KIND_PAIR_FLAGS, PAIR_ROW, 4);
         misc::grid_load(ctx);
+        let thefts = [0, 1, 2, 3].map(|clan| STEAL_COUNTER.get(ctx, clan));
         savefile::read_units(ctx);
+        if ctx.rules().has(Fix::C28) {
+            for (clan, left) in (0..).zip(thefts) {
+                STEAL_COUNTER.set(ctx, clan, left);
+            }
+        }
         read(ctx, esp + 0x34, 2);
         read(ctx, esp + 0x24, 2);
         let mut n: u16 = 0;

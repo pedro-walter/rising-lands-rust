@@ -6,6 +6,7 @@ use crate::layout::TICK_COUNTER;
 use crate::layout::map::*;
 use crate::layout::video::{SHAKE_INDEX, SHAKE_TABLE};
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 
 fn class(ctx: &Ctx, tile: u16) -> u8 {
     ctx.rd8(TILE_CLASS_PTR.get(ctx).wrapping_add(tile as u32))
@@ -623,10 +624,15 @@ pub fn find_free_tile_for_class(ctx: &mut Ctx, tile: u32, want: u8, slot: u16) -
 /// Guest `0x47605d`: puts a marker of class `kind + 0x42` on `tile`. A tile of another class that
 /// is not empty is left alone; an empty one takes the class with aux 1; one of the class has its
 /// aux byte raised, and past 0x1f it is lowered again and the marker moves to the tile
-/// [`find_tile_for_class`] finds, where the same is tried.
+/// [`find_tile_for_class`] finds, where the same is tried. When that finds none it answers
+/// 0xffff, which the original takes for a tile, the last of the 256 by 256: the marker goes there
+/// (or is lost when it is of another class), and once that corner is full too the search never
+/// ends. With fix C26 ([`tile_with_room`]) the marker goes to the nearest tile of the map
+/// that takes it, and is lost only when the whole map has none.
 #[port(0x47605d, abi = "eax=tile:u16, edx=kind:u8", check = 0xfd9e_2091, clobbers = "eax, edx, eflags")]
 pub fn add_marker(ctx: &mut Ctx, tile: u16, kind: u8) {
     let want = kind.wrapping_add(0x42);
+    let c26 = ctx.rules().has(Fix::C26);
     let mut tile = tile;
     loop {
         let have = class(ctx, tile);
@@ -644,6 +650,36 @@ pub fn add_marker(ctx: &mut Ctx, tile: u16, kind: u8) {
             return;
         }
         set_aux(ctx, tile, a - 1);
-        tile = find_tile_for_class(ctx, tile as u32, want) as u16;
+        tile = if c26 {
+            match tile_with_room(ctx, tile, want) {
+                Some(t) => t,
+                None => return,
+            }
+        } else {
+            find_tile_for_class(ctx, tile as u32, want) as u16
+        };
     }
+}
+
+/// A tile of the map that takes a marker of class `want`: the one [`find_tile_for_class`] finds,
+/// else (that draws at random and may miss, and looks 5 tiles far, over the map's edge too) one of
+/// the nearest ring around `tile` that has any, the closest of it. None when the map has none.
+pub(crate) fn tile_with_room(ctx: &mut Ctx, tile: u16, want: u8) -> Option<u16> {
+    let (w, h) = (MAP_WIDTH.get(ctx) as i32, MAP_HEIGHT.get(ctx) as i32);
+    let on_map = |x: i32, y: i32| (0..w).contains(&x) && (0..h).contains(&y);
+    let found = find_tile_for_class(ctx, tile as u32, want) & 0xffff;
+    // 0xffff is "none"; on a map of the full size it may be the last tile too, which the rings reach.
+    if found != 0xffff && on_map((found & 0xff) as i32, (found >> 8) as i32) {
+        return Some(found as u16);
+    }
+    let (x, y) = ((tile & 0xff) as i32, (tile >> 8) as i32);
+    (0..0x100).find_map(|r: i32| {
+        (-r..=r)
+            .flat_map(|k| [(k, -r), (k, r), (-r, k), (r, k)])
+            .filter(|&(dx, dy)| on_map(x + dx, y + dy))
+            .map(|(dx, dy)| (dx * dx + dy * dy, ((y + dy) << 8 | (x + dx)) as u16))
+            .filter(|&(_, t)| takes_class(ctx, t, want))
+            .min()
+            .map(|(_, t)| t)
+    })
 }

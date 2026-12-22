@@ -1,12 +1,14 @@
 //! Research state per clan, lab workers and the item tables. Layout in
 //! [`crate::layout::research`]; `docs/re/AI.md`, `docs/re/DEBUG.md`.
 
+use crate::layout::players::CONTROLLER_AI;
 use crate::layout::research::{
-    DISCOVERIES_THIS_MISSION, ITEM_TABLES, ITEMS_PER_AREA, LAB_WORKERS, ResearchItem, ResearchState,
+    DISCOVERIES_THIS_MISSION, ITEM_TABLES, ITEMS_PER_AREA, LAB_WORKERS, RELIGION, ResearchItem, ResearchState,
 };
 use crate::layout::units::LIST_OWNER;
 use crate::port::{Ctx, F80, Mem, port};
-use crate::{buildings, campaign, clan_tables, messages, misc, savefile, units};
+use crate::rules::Fix;
+use crate::{buildings, campaign, clan_tables, messages, misc, players, savefile, units};
 
 /// Guest `0x470554`: the lab discoveries of this mission for clan `i` (`DISCOVERIES_THIS_MISSION`).
 #[port(0x470554, abi = "eax=i:u8 -> eax", check = 0x2f0d_bd83, clobbers = "eflags")]
@@ -295,7 +297,9 @@ pub fn reset_saved(ctx: &mut Ctx) {
 /// the campaign mission, the lab workers add `2 - 1/workers` to the progress (0 for no workers)
 /// and are cleared; when the item's cost (a dword) is not above the progress, the item is
 /// discovered ([`finish_item_of`]). An undefined item moves the clan on to the next area; an item
-/// of a later mission whose `APPARITION` is not 100 is skipped (level up, progress reset).
+/// of a later mission whose `APPARITION` is not 100 is skipped (level up, progress reset). With
+/// fix C22 a computer clan does not go on to religion before mission 7, whose items it could not
+/// research yet, but to the area after it.
 #[port(0x47125c, frame = 0x2c, abi = "", check = 0x1062_8143, clobbers = "eax, eflags")]
 pub fn lab_tick(ctx: &mut Ctx) {
     for c in 0..4u32 {
@@ -326,7 +330,15 @@ pub fn lab_tick(ctx: &mut Ctx) {
                 advance_level(ctx, st);
             }
         } else if ctx.rd8(rec + 6) == 0xff {
-            st.set_area(ctx, ((area as u32 + 1) % 4) as u8);
+            let mut next = (area as u32 + 1) % 4;
+            if next == RELIGION
+                && ctx.rules().has(Fix::C22)
+                && players::controller(ctx, c as u8) == CONTROLLER_AI
+                && (campaign::mission(ctx).0 as u32) < 7
+            {
+                next = 0;
+            }
+            st.set_area(ctx, next as u8);
         } else if ctx.rd8(rec + 4) != 0x64 {
             advance_level(ctx, st);
         }

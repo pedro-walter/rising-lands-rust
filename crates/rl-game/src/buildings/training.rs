@@ -12,6 +12,7 @@ use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::{Building, BuildingType, EXTENT_ADJUST, UNAFFORDED_A, UNAFFORDED_B};
 use crate::layout::units::UNITS_PTR;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use crate::units::{self, lifecycle, ops, orders, records, state};
 
 /// Guest `0x41da6f`: puts a tile in front of building `id` (for type 5 the tile
@@ -19,7 +20,8 @@ use crate::units::{self, lifecycle, ops, orders, records, state};
 /// +0x7c, with the corner tile kept for later) and takes the first unit out of the group list
 /// at +0xc (the entries are tried in order; the first removed one counts): the unit is
 /// teleported to the corner tile (a stale stack word for type 5, as in the original), sent to
-/// the free tile and returned; 0xffff when the list yields none.
+/// the free tile and returned; 0xffff when the list yields none. An entry without a unit is taken
+/// off and the one that moves into its place is passed over, except with fix C32.
 #[port(0x41da6f, abi = "eax=id:u16, edi=edi:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn send_group_unit(ctx: &mut Ctx, id: u16, edi: u32) -> u32 {
     // Six saved registers and 8 bytes of locals; the calls push their own return address.
@@ -37,9 +39,11 @@ pub fn send_group_unit(ctx: &mut Ctx, id: u16, edi: u32) -> u32 {
         let list = b.addr + 0xc;
         let n = groups::len_reg(ctx, list);
         ctx.wr32(frame, n);
+        let c32 = ctx.rules().has(Fix::C32);
         let mut i = 0u16;
         while i < ctx.rd16(frame) {
-            let unit = groups::remove_at(ctx, list, i);
+            // Whatever is taken off, the next entry is the first then.
+            let unit = groups::remove_at(ctx, list, if c32 { 0 } else { i });
             if unit != 0xffff {
                 state::commit_word_76(ctx, unit);
                 let corner = ctx.rd16(frame + 4);

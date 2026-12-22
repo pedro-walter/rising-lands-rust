@@ -11,6 +11,7 @@ use crate::layout::messages::{MSG_FULL, MSG_READ, MSG_WRITE};
 use crate::layout::players::STEAL_COUNTER;
 use crate::layout::units::{UNIT_BLOCKS_PTR, UNITS_PTR};
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use rl_mem::Global;
 
 /// The file handle the save and load code reads and writes; set by the open and close code.
@@ -292,7 +293,7 @@ const UNIT_STATS: u32 = 0x4965ae;
 /// game: the same list clearing and [`STEAL_COUNTER`] setting, then per record its slot (a word),
 /// the first 0x8c bytes into the slot, a jump of 0x200 bytes ahead in the file, and the rest
 /// (record size less 0x28c bytes) after the first 0x8c of the slot; the list flag (+0xbd) of the
-/// slot numbered by the loop count (not the slot read) is cleared. A slot in use is then
+/// slot numbered by the loop count (not the slot read, except with fix C35) is cleared. A slot in use is then
 /// re-initialised ([`crate::units::init::init_fields`]) and gets: the word at +0x9a = 100, the
 /// bytes at +0xbb and +0xb0 and the word at +0x102 from its type's stats, +0xbc = 0xff, the bytes
 /// at +0xf5 to +0xf8 and +0xdc cleared, the channel (+0x104) and the dword at +0x10c -1, the
@@ -320,7 +321,8 @@ pub fn read_units_resetting(ctx: &mut Ctx) {
             let at = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
             let size = ctx.rd16(esp) as u32;
             read(ctx, at.wrapping_add(0x8c), size.wrapping_sub(0x28c));
-            let counted = UNITS_PTR.get(ctx).wrapping_add(n as u32 * 0x114);
+            let cleared = if ctx.rules().has(Fix::C35) { slot } else { n };
+            let counted = UNITS_PTR.get(ctx).wrapping_add(cleared as u32 * 0x114);
             ctx.wr8(counted.wrapping_add(0xbd), 0);
             if crate::units::records::in_use(ctx, slot) != 0 {
                 crate::units::init::init_fields(ctx, slot);

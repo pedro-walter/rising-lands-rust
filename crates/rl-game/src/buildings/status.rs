@@ -5,8 +5,9 @@ use crate::buildings::{roster, upkeep};
 use crate::economy::stock;
 use crate::layout::buildings::{Building, BuildingType};
 use crate::layout::economy::Storage;
-use crate::map::scan;
+use crate::map::{scan, tiles};
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 
 /// Sets the fill level of `clan`'s storages from the 16-bit `sum` of food and stone above the
 /// theft floor: `sum / count * 7 / capacity`, the low byte kept (a zero capacity is a divide
@@ -54,7 +55,9 @@ fn take_share(ctx: &mut Ctx, clan: u8, kind: u8, amount: u16) -> u16 {
 /// for stone). The amount is the stock above the theft floor, shared among the storages (half of
 /// one storage's part, see [`take_share`]); when `half_cost` is set half the building type's food
 /// or stone cost is added, and for stone the count is halved once more. Another `mode` does
-/// nothing.
+/// nothing. A tile that holds markers of another kind takes none, so after the food the stone is
+/// lost; with fix C33 goods that the tile does not take go to one near it
+/// ([`tiles::tile_with_room`]).
 #[port(
     0x41bb8a,
     abi = "eax=clan:u8, edx=id:u16, ebx=tile:u16, ecx=mode:u8, stack0=half_cost:u8",
@@ -73,14 +76,26 @@ pub fn take_marker_share(ctx: &mut Ctx, clan: u8, id: u16, tile: u16, mode: u8, 
         if half_cost != 0 {
             amount = (amount as u32 + types(ctx).field_08(ctx) as u32 / 2) as u16;
         }
-        scan::add_markers(ctx, tile, 1, amount);
+        put_down(ctx, tile, 1, amount);
     } else {
         let mut amount = take_share(ctx, clan, 2, stone);
         if half_cost != 0 {
             amount = (amount as u32 + types(ctx).field_0a(ctx) as u32 / 2) as u16;
         }
-        scan::add_markers(ctx, tile, 2, amount >> 1);
+        put_down(ctx, tile, 2, amount >> 1);
     }
+}
+
+/// Puts `count` markers of `kind` on `tile`, or with fix C33 where there is room for them.
+fn put_down(ctx: &mut Ctx, tile: u16, kind: u8, count: u16) {
+    let mut tile = tile;
+    if count != 0 && ctx.rules().has(Fix::C33) {
+        match tiles::tile_with_room(ctx, tile, kind + 0x42) {
+            Some(t) => tile = t,
+            None => return,
+        }
+    }
+    scan::add_markers(ctx, tile, kind, count);
 }
 
 /// Guest `0x41cc70`: refreshes building `id` after it changed: rebuilds its group list, clears

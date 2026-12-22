@@ -4,6 +4,7 @@
 use super::tasks::{sleep, task_at};
 use crate::layout::ai::AiClan;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 
 /// The per-clan lists of waiting tasks: the head index (-1 when empty) lives in
 /// [`AiClan`] at +0x68 for building waits, and at +0x14 of the clan's [`AiClanB`]-sized record at
@@ -73,9 +74,11 @@ pub fn resource_request(ctx: &mut Ctx, clan: u32, kind: u32, amount: u32, task: 
 /// Guest `0x484a7e`: wakes the tasks of `clan`'s list of building waits that wait (bit 1 of the kind byte) for
 /// building type `kind`: each is reset with -1 as its result, unlinked and its kind byte set to
 /// 0xff. When one is unlinked the previous link is the one just visited, as the original
-/// leaves it (an unlinked task is its own successor's predecessor).
+/// leaves it (an unlinked task is its own successor's predecessor): of two neighbours unlinked in
+/// one go behind one that stays, the second stays in the list. With fix C23 all of them leave.
 #[port(0x484a7e, frame = 0x18, abi = "eax=clan:u32, edx=kind:u32", check = 0xa950_0457, clobbers = "eax, edx, eflags")]
 pub fn abort_waits(ctx: &mut Ctx, clan: u32, kind: u32) {
+    let c23 = ctx.rules().has(Fix::C23);
     let head_at = AiClan::at(clan).addr.wrapping_add(BUILDING_WAITS);
     let mut prev = u32::MAX;
     let mut cur = ctx.rd32(head_at);
@@ -99,7 +102,9 @@ pub fn abort_waits(ctx: &mut Ctx, clan: u32, kind: u32) {
             }
             ctx.wr8(t + 0x5d, 0xff);
         }
-        prev = cur;
+        if !(removed && c23) {
+            prev = cur;
+        }
         cur = next;
     }
 }
