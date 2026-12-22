@@ -10,13 +10,16 @@ Each scenario is three files, none of which holds game data:
   The state hash covers `.data`/`.bss` plus the live guest heap blocks except surfaces and sound
   buffers; the screen hash the primary surface's pixels and its palette's colours, so drawing ports are
   checked too. A replay that diverges says which of the two differs.
+* `NAME.audio` (P6-11): what the mixer played, one line per host tick, `<hash> <peak>` (`RL_AUDIO_HASH`).
+  `replay`, `validate` and the queue compare it; a scenario without one fails. It is separate from `.hashes`:
+  the files of origin `original` are what the original's code made the port's mixer play (below).
 
 ```
 cargo build --release -p rising-lands -p rl-tool
 target/release/rl-tool replay all           # every scenario against its hashes
 target/release/rl-tool validate all         # the difftest of the fixtures, and every replay twice
-target/release/rl-tool audio-hash all       # does the mixer play the same in two runs (local check)
-target/release/rl-tool record NAME          # NAME.rec and NAME.hashes of a new scenario
+target/release/rl-tool audio-hash all       # does the mixer play the same in two runs
+target/release/rl-tool record NAME          # NAME.rec, NAME.hashes and NAME.audio of a new scenario
 ```
 
 `RL_INSTALL`/`RL_DISC` must point at the PT-BR release. Runs use fresh user directories under
@@ -27,7 +30,12 @@ the emulator, ports off (git tag `emu-final`, `docs/ORACLE.md`): they are what a
 over them. A scenario recorded since holds what the ports did when it was made, so it only shows that
 behaviour has not changed. Re-recording one of the original's needs the owner's go-ahead.
 
-`BASELINES` lists every `.rec` and `.hashes` with its sha256 and origin, and `tools/baselines.py` (in `ci-local.sh` and CI)
+48 of the `.audio` files are the original's: byte for byte the output of `rl-tool audio-hash` with ports off in P5-08's
+`emu` build (2026-12-13, `batches/P6-11.md`). The mixer under them is the port's (the original used DirectSound).
+The rest are what the ports played at `p6-base`. A scenario recorded before P6-11's build gets its file from
+`rl-tool audio-hash NAME`: copy `local/replay/NAME/audio-a.txt` to `scenarios/NAME.audio`.
+
+`BASELINES` lists every `.rec`, `.hashes` and `.audio` with its sha256 and origin, and `tools/baselines.py` (in `ci-local.sh` and CI)
 fails on a changed, missing or unlisted one (`docs/ORACLE.md`). After `record`: `python3 -I tools/baselines.py --add --origin ports`.
 
 | scenario | frames | what it does |

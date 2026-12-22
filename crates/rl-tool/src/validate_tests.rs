@@ -1,11 +1,14 @@
 //! `validate` with game runs. The stand-in game is named by the environment, which only one test
 //! sets: `replay`'s `commands_run_against_a_fake_game` calls [`with_fake_game`].
+//! The game is a shell script, so only on Unix.
+#![cfg_attr(not(unix), allow(dead_code))]
 
 use super::*;
 use crate::difftest::tests::rng_fixture;
 use std::path::PathBuf;
 
-/// `RL_GAME_BIN` names a game that writes the hashes `1 a`, `2 a`, `3 a`; `d` is a scratch folder.
+/// `RL_GAME_BIN` names a game that writes the hashes `1 a`, `2 a`, `3 a` and the audio hashes
+/// `1f 3`, `20 0`; `d` is a scratch folder.
 pub(crate) fn with_fake_game(d: &Path) {
     let d = d.join("validate");
     let sc = d.join("sc");
@@ -18,6 +21,7 @@ pub(crate) fn with_fake_game(d: &Path) {
     for (n, hashes) in [("long", long), ("short", good)] {
         std::fs::write(sc.join(format!("{n}.rec")), "").unwrap();
         std::fs::write(sc.join(format!("{n}.hashes")), hashes).unwrap();
+        std::fs::write(sc.join(format!("{n}.audio")), "1f 3\n20 0\n").unwrap();
     }
     let work = |w: &str| -> PathBuf { d.join(w) };
     let args = |w: &str, which: &[&str], ports: &[&str]| ValidateArgs {
@@ -71,6 +75,16 @@ pub(crate) fn with_fake_game(d: &Path) {
     std::fs::write(fx.join("0.bin"), "junk").unwrap();
     std::fs::remove_file(fx.join("1.bin")).unwrap();
     assert!(!cmd_validate(&args("junk", &["short"], &["0x4704dc"])).unwrap());
+
+    // Another sound, or none committed, fails a run whose states are right.
+    for audio in [Some("1f 3\n21 0\n"), None] {
+        match audio {
+            Some(a) => std::fs::write(sc.join("short.audio"), a).unwrap(),
+            None => std::fs::remove_file(sc.join("short.audio")).unwrap(),
+        }
+        assert!(!cmd_validate(&args("sound", &["short"], &[])).unwrap(), "{audio:?}");
+    }
+    std::fs::write(sc.join("short.audio"), "1f 3\n20 0\n").unwrap();
 
     // A run that cannot write its hashes is an error, not a pass.
     std::fs::create_dir_all(work("broken").join("short/run0.hashes")).unwrap();

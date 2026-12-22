@@ -9,7 +9,9 @@ what exists and how to do that. Written in P5-01 (2026-12-11), updated in P5-09.
 1. **Recordings in git**: `scenarios/*.rec` and `*.hashes` (57 scenarios, listed in `scenarios/BASELINES`; those of P5-10 and P6-01 were
    recorded from an `emu-final` checkout): inputs and per-frame state and screen
    hashes of the original. `rl-tool replay all` compares the port to them. Valid as long as memory stays at
-   the original's layout (until P6 moves a subsystem).
+   the original's layout (until P6 moves a subsystem). `scenarios/*.audio` (P6-11) is the sound, tick by tick,
+   compared by `replay`, `validate` and the queue; 48 of them are the original's code's (ports off, on the port's
+   mixer; `batches/P6-11.md`), the rest the ports' at `p6-base`. Sound does not depend on the memory layout.
 2. **Fixtures** (local, never committed, derived from the exe): `local/fixtures`, one directory per function
    address, up to 64 recorded calls each (`rl-tool difftest`). 1151 directories (828 at the start of P5-01, 323 added
    by P5-01's extra capture), 39,852 files, 9.8 GB. Other local capture directories `local/fixtures-*` hold
@@ -44,7 +46,7 @@ with a newer debug command needs a newer build. If the binaries are lost, `git w
 `cargo build --release --locked --workspace` there give the same behaviour (not the same bytes).
 
 **Guard** (`tools/baselines.py`, step "baselines" of `ci-local.sh` and `ci.yml`). It fails when a file of
-`scenarios/BASELINES` is changed or gone, when a `.rec`/`.hashes` under `scenarios/` is not listed, and when a baseline
+`scenarios/BASELINES` is changed or gone, when a `.rec`/`.hashes`/`.audio` under `scenarios/` is not listed, and when a baseline
 differs from what git holds at `p6-base`, or at the merge base with `origin/master` (on master itself: HEAD and HEAD^1; in
 CI also the commit before the push), even if its line in the list was changed with it. A baseline added after `p6-base`
 may be recorded again only on the branch that adds it. Without the tag or the history (a shallow clone) it fails with
@@ -142,5 +144,5 @@ The 54 crt rows with no generator (addresses):
 
 No new fixtures, synthetic calls, ports-off runs, guest coverage or stub census (`docs/P5_PLAN.md`). A change
 to a port is checked by `rl-tool validate all`: the difftest of the local fixtures and every replay, twice,
-against the committed hashes. `rl-tool record` writes a new scenario from what the ports do, and refuses to
-write over an existing `.rec` or `.hashes`. `rl-tool audio-hash` only checks that two runs sound the same.
+against the committed hashes, state, screen and audio. `rl-tool record` writes a new scenario from what the ports
+do, and refuses to write over an existing `.rec`, `.hashes` or `.audio`.

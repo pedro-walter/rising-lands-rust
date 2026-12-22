@@ -264,6 +264,7 @@ def validate_tasks(c, cfg, root, a):
     tasks = []
     for n in names:
         frames = sum(1 for x in (scen / f"{n}.hashes").read_text().splitlines() if x.strip())
+        ticks = len((scen / f"{n}.audio").read_text().splitlines()) if (scen / f"{n}.audio").is_file() else 0
         for tag, off, skip in (("run0", "--no-twice", a.no_replay), ("run1", "--no-replay", a.no_twice)):
             if not skip:
                 tasks.append({
@@ -271,7 +272,8 @@ def validate_tasks(c, cfg, root, a):
                     "est": 1 + frames * MS_PER_FRAME, "timeout": 1200,
                     "argv": ["{bin}/rl-tool", "validate", "--no-difftest", off, "-j", "1", "--scenarios", "{scen}",
                              "--work", "{work}", n],
-                    "expect": [f"{n} [{tag}]: {frames} frames identical to {n}.hashes"]})
+                    "expect": [f"{n} [{tag}]: {frames} frames identical to {n}.hashes",
+                               f"{n} [{tag}]: audio {ticks} ticks identical to {n}.audio"]})
     if not a.no_difftest:
         fixtures = MAIN / "local" / "fixtures"
         exe = (pathlib.Path(a.bin_dir) if a.bin_dir else root / "target" / "release") / "rl-tool"

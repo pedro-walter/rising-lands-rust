@@ -97,6 +97,7 @@ the waves of a long game (mission 22 after about 24 minutes, mission 24 after ab
 
 **P6's plan is `docs/P6_PLAN.md`: waves 1 and 2 (P6-10 to P6-14, P6-18) are approved (owner, 2026-12-22), batch files written; the rest waits.**
 P6-10 is done: tag `p6-base`, frozen binaries in `local/oracle-archive/p6-base/`, `scenarios/BASELINES` and its guard `tools/baselines.py` (`docs/ORACLE.md`).
+P6-11 is done: `replay`, `validate` and the queue also compare the sound with `scenarios/*.audio` (48 of 57 from the original's code); a new scenario needs `.rec`, `.hashes` and `.audio`.
 Until 2026-12-23 13:00 batches run in parallel, on branches in worktrees (owner); after that one at a time again.
 The queue's cloud is off on the owner's word.
 

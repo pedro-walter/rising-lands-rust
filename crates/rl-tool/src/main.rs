@@ -1,3 +1,4 @@
+mod audio;
 mod difftest;
 mod digest;
 mod disc;
@@ -44,7 +45,8 @@ usage:
                                          against host, join against join, by step
   rl-tool mp-diff A.bin B.bin            the bytes two state dumps differ in, named
   rl-tool audio-hash [NAME...|all]       does the mixer play the same in two runs (RL_AUDIO_HASH;
-                                         the files stay in --work, to compare builds)
+                                         the files stay in --work, to compare builds).
+                                         replay and validate compare NAME.audio
   rl-tool digest [--base BIN] [--frames] NAME...|all
                                          where does this build's state leave NAME.hashes, and in
                                          which subsystem (P6-13): replays, then compares state dumps
