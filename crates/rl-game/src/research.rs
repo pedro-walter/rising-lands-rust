@@ -70,7 +70,7 @@ pub fn record_byte(ctx: &mut Ctx, i: u8, off: u16) -> u8 {
 const INI_FILE: u32 = 0x508f94;
 
 /// The ini sections of the four research areas ([`ITEM_TABLES`] order): the guest address of the
-/// section name (the item number is appended to it), then the addresses of the keys `TEMPS`
+/// section name (the item number is appended to it), then the addresses of the keys `COUT`
 /// (the first dword), `MISSION`, `EFFET`, `PARAM1`, `PARAM2`, `PARAM3` and `APPARITION`, and the
 /// default of `PARAM1`.
 const INI_AREAS: [(u32, [u32; 7], u32); 4] = [

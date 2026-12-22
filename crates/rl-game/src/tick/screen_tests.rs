@@ -5,9 +5,12 @@ use super::*;
 use crate::ai::test_world::{AI, HUMAN, OTHER, messages as said, put};
 use crate::layout::CAMPAIGN_MISSION;
 use crate::layout::ai::{AI_TASK_PERIOD, AiClan, AiClanC, AiEcon};
-use crate::layout::buildings::CLAN_BUILDING;
+use crate::layout::buildings::{CLAN_BUILDING, LOOP_FLAGS};
 use crate::layout::economy::stock as stock_of;
-use crate::layout::map::{MAP_WIDTH, TILE_AUX_PTR, TILE_CLASS_PTR, TILE_IMAGES_PTR, VIEW_LIMIT_0, VIEW_RECT};
+use crate::layout::map::{
+    MAP_ENTRIES_PTR, MAP_ENTRY_COUNT, MAP_WIDTH, TILE_AUX_PTR, TILE_CLASS_PTR, TILE_IMAGES_PTR, VIEW_LIMIT_0,
+    VIEW_RECT, map_entry,
+};
 use crate::layout::messages::{MSG_DELAY, Message};
 use crate::layout::misc::{
     BYTE_4DFB50, INFO_PANEL_ON, LIST_COUNT, LIST_CURSOR, PERIOD_495C02, PERIODIC_FLAG, SCROLL_LIST_END,
@@ -23,8 +26,8 @@ use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
 use crate::layout::ranking::RANK_TABLE;
 use crate::layout::research::{ResearchState, item};
 use crate::layout::sound::{CD_OPEN, CD_TRACK_NUMBER, DIRECT_SOUND, MCI_FORMAT_MS, MCI_FORMAT_TMSF, MCI_PLAY};
-use crate::layout::sound::{MCI_STOP, MCI_TRACK_LENGTH};
-use crate::layout::sprites::{BYTE_4E1B0E, COUNTER_496D40, RECORD_PTRS};
+use crate::layout::sound::{Channel, MCI_STOP, MCI_TRACK_LENGTH};
+use crate::layout::sprites::{BYTE_4E1B0E, COUNTER_496D40, POINTS, RECORD_PTRS};
 use crate::layout::trade::{FLAG_4E2E7C, PARTNER, RATIO, WORD_4E2938};
 use crate::layout::units::{HUMAN_UNITS_ALIVE, OTHER_UNITS_ALIVE};
 use crate::layout::video::DD_FIRST;
@@ -36,6 +39,8 @@ use crate::savegame::tests::{
     MAPS_DIR, NET_EXTENSION, PAGE_NAME, SAVED_PLAYERS, TEXTS, before_the_map, game_disk, map_file,
 };
 use rl_host::dplay::{Message as Packet, Network, SessionInfo};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// The commands of the clans, and what the lobby and the game receive.
 const RECORDS: u32 = 0x6f_4000;
@@ -410,6 +415,13 @@ fn a_mission_starts_with_its_map() {
         for flag in [SCROLL_FLAG, CLICK_FLAG, CLICK_RESET_BYTE] {
             flag.set(c, 1);
         }
+        MOUSE_VIEW_FLAG.set(c, 1);
+        c.wr32(LOOP_FLAGS.addr, 77);
+        DD_FIRST.set(c, 0);
+        MAP_ENTRY_COUNT.set(c, 1);
+        MAP_ENTRIES_PTR.set(c, ENTRY);
+        map_entry(c, 0).set_byte_2(c, 5);
+        c.wr_bytes(POINTS, &[0xff; 6]);
         let before = COUNTER_496D40.get(c);
         assert_eq!(s.tick(), GAME);
         let c = &mut s.ctx();
@@ -422,8 +434,14 @@ fn a_mission_starts_with_its_map() {
         assert_eq!((c.rd8(POINT_DRIFT), GAUGE_BY_MINIMAP.get(c)), (1, 1));
         assert_eq!([SCROLL_FLAG, CLICK_FLAG, CLICK_RESET_BYTE].map(|f| f.get(c)), [0; 3]);
         assert_ne!(SLOT_LAST.get(c), 0, "the zones of the screen");
+        assert_eq!((MOUSE_VIEW_FLAG.get(c), c.rd32(LOOP_FLAGS.addr), map_entry(c, 0).byte_2(c)), (0, 0, 0));
+        assert_ne!(DD_FIRST.get(c), 0, "the palette of the game");
+        assert!(c.rd16(POINTS) < 0x1fe && c.rd16(POINTS + 2) < 0x1be && c.rd8(POINTS + 4) < 4);
     }
 }
+
+/// A record of the map entries.
+const ENTRY: u32 = 0x6f_6000;
 
 /// The whole view of 25 by 17 tiles, as the original stores it.
 const VIEW: [u16; 4] = [0, 543, 0, 799];
@@ -431,7 +449,10 @@ const VIEW: [u16; 4] = [0, 543, 0, 799];
 #[test]
 fn a_map_not_chosen_goes_back_to_the_menu() {
     let mut s = Stage::new("dialog", 0xf);
+    MOUSE_VIEW_FLAG.set(&mut s.ctx(), 1);
     assert_eq!((s.tick(), s.steps()), (2, 0));
+    assert_eq!(MOUSE_VIEW_FLAG.get(&s.ctx()), 1, "the tick ends there");
+    assert_ne!(DD_FIRST.get(&s.ctx()), 0, "the screen is drawn again");
     assert_eq!(s.d.b.notices.sys_cursor, Some(false));
 }
 
@@ -481,8 +502,13 @@ fn the_host_starts_when_somebody_is_there() {
     assert_eq!((SELECTION_BYTE.get(c), LIST_OWNER.get(c), LOBBY_COUNT.get(c)), (1, HUMAN, 1));
     // Alone: nothing.
     assert_eq!((s.click(5), start(&mut s)), (6, 0));
+    // The start is sent to everybody.
+    let sent = Rc::new(RefCell::new(vec![]));
+    s.d.b.dplay.net = Box::new(Unplugged(sent.clone()));
     LOBBY_COUNT.set(&mut s.ctx(), 2);
     assert_eq!((s.click(5), start(&mut s)), (6, 1));
+    let message = crate::ai::saveload_tests::bytes_at(&s.ctx(), LOBBY_MESSAGE, MESSAGE_SIZE);
+    assert_eq!((message[0x40], sent.take()), (1, vec![(0, message)]));
     // A player who joined cannot.
     s.screen(7);
     MESSAGE_START.set(&mut s.ctx(), 0);
@@ -551,8 +577,8 @@ fn the_buttons_of_the_lobby() {
     assert_eq!((s.click(8), SELECTION_BYTE.get(&s.ctx())), (2, 0));
 }
 
-/// A network where nothing works.
-struct Unplugged;
+/// A network where nothing works, though what is sent is kept: to whom and what.
+struct Unplugged(Rc<RefCell<Vec<(u32, Vec<u8>)>>>);
 
 impl Network for Unplugged {
     fn sessions(&self) -> Vec<SessionInfo> {
@@ -560,6 +586,9 @@ impl Network for Unplugged {
     }
     fn players(&self) -> Vec<(u32, String, bool)> {
         vec![]
+    }
+    fn send(&self, _from: u32, to: u32, data: &[u8]) {
+        self.0.borrow_mut().push((to, data.to_vec()));
     }
 }
 
@@ -569,7 +598,7 @@ impl Network for Unplugged {
 fn a_failed_connection_leaves_the_lobby_as_it_is() {
     for screen in [6, 7] {
         let mut s = Stage::new(&format!("unplugged-{screen}"), screen);
-        s.d.b.dplay.net = Box::new(Unplugged);
+        s.d.b.dplay.net = Box::new(Unplugged(Rc::default()));
         s.online();
         let byte = s.ctx().sp() - 4 - FRAME + UNSET;
         s.ctx().wr8(byte, 3);
@@ -699,12 +728,11 @@ fn one_of_two_tracks_plays_during_the_game() {
     SHAKE_TABLE.set(c, 8, 5);
     s.tick();
     let c = &mut s.ctx();
-    assert_eq!((CD_PLAYING.get(c), CD_TRACK_NUMBER.get(c)), (1, 2));
+    assert_eq!((CD_PLAYING.get(c), CD_TRACK_NUMBER.get(c), SHAKE_INDEX.get(c)), (1, 2, 8));
     s.tick();
     assert_eq!(CD_TRACK_NUMBER.get(&s.ctx()), 2, "to its end");
     let c = &mut s.ctx();
     CD_PLAYING.set(c, 0);
-    SHAKE_INDEX.set(c, 8);
     s.tick();
     assert_eq!(CD_TRACK_NUMBER.get(&s.ctx()), 3);
 }
@@ -803,6 +831,11 @@ fn a_mission_is_won_a_hundred_ticks_after_its_objectives() {
     let c = &mut s.ctx();
     assert_eq!((OBJECTIVES_MET.get(c), DONE_TICKS.get(c), said(c)), (1, 2, vec![(0xa, 0x1f4)]));
     DONE_TICKS.set(c, 98);
-    assert_eq!(s.tick(), GAME);
-    assert_eq!(s.tick(), 0x13);
+    // A sound that goes on until then.
+    let (channel, slot) = (Channel::at(0), RECORDS + 0x200);
+    channel.set_used(c, 3);
+    channel.set_index_ptr(c, slot);
+    c.wr32(slot, 5);
+    assert_eq!((s.tick(), s.ctx().rd32(slot)), (GAME, 5));
+    assert_eq!((s.tick(), s.ctx().rd32(slot)), (0x13, u32::MAX));
 }

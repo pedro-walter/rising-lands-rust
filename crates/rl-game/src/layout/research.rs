@@ -30,7 +30,7 @@ pub const ITEM_TABLES: [u32; 4] = [0x50817c, 0x5082e4, 0x50844c, 0x5085b4];
 view! {
     /// A research item definition, 12 bytes. `docs/re/DEBUG.md`.
     pub ResearchItem, stride 12 {
-        /// `TEMPS`: the progress it takes.
+        /// `COUT`: the progress it takes.
         cost: u32 @ 0x0,
         /// `APPARITION`: the first mission the item can be known in; 100 announces it.
         appears: u8 @ 0x4,

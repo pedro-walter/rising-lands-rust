@@ -615,8 +615,8 @@ mod tests {
     #[test]
     fn escape_goes_back_one_screen() {
         assert_eq!(
-            [2, 3, 4, 5, 0xc, 0xd, 0xe, 0x10, 0x11, 0x17].map(screen_before),
-            [2, 2, 2, 4, 0x10, 3, 0x10, 0x12, 2, 0x10]
+            [2, 3, 4, 5, 6, 9, 0xc, 0xd, 0xe, 0x10, 0x11, 0x17].map(screen_before),
+            [2, 2, 2, 4, 5, 5, 0x10, 3, 0x10, 0x12, 2, 0x10]
         );
     }
 }

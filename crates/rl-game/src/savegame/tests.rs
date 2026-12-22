@@ -7,14 +7,17 @@ use crate::ai::test_world::{CLAN, MASK_8, OTHER, ai_world, class, queue, queued}
 use crate::layout::buildings::{BUILDING_COUNTS, BUILDING_TABLE_4DD6E8, Building, BuildingFootprint};
 use crate::layout::economy::{StockEntry, stock as stock_of};
 use crate::layout::map::{Footprint, PLANE_PTRS, REGION_IDENTITY, TILE_OCCUPANT_PTR, VIEW_H, VIEW_W};
+use crate::layout::messages::MSG_BYTE_59;
 use crate::layout::misc::{MAP_NAME_PREFIX, MAP_NAME_SUFFIX, SELECTION_BYTE, SLOT_NAME_STRIDE};
 use crate::layout::objectives::{OBJECTIVE_DONE, Objective, ZONE_B_COUNTER, Zone};
 use crate::layout::players::{PAIR_FLAGS, PLAYERS_PTR, SAVED_PLAYERS_PTR, player};
 use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
-use crate::layout::ranking::{RANK_BYTES, RANK_COPY, RANK_TABLE};
+use crate::layout::ranking::{CLAN_RECORDS, RANK_BYTES, RANK_COPY, RANK_TABLE};
 use crate::layout::research::{ResearchItem, ResearchState, item};
+use crate::layout::sprites::DEFAULT_TABLE;
 use crate::layout::trade::{OPEN, PARTNER};
 use crate::layout::units::{GROUP_TABLE, UnitStats, unit};
+use crate::minimap::{BUF_LAYER_B, BUF_LAYER_C};
 use crate::port::testing::FlatBackend;
 use crate::savefile::OPEN_FILE;
 use crate::savefile::file_tests::{Disk, all_closed, fill, joined, map_blocks, path_blocks, put_str, route_blocks};
@@ -213,6 +216,7 @@ fn play_on(ctx: &mut Ctx) {
             (Zone::BASE, 4000),
             (PROJECTILES_PTR.get(ctx), 100 * Projectile::STRIDE),
             (RANK_COPY, 2 * RANK_BYTES),
+            (CLAN_RECORDS, 0x20),
             (ResearchState::BASE, 0x80),
         ],
     );
@@ -254,6 +258,35 @@ fn play_on(ctx: &mut Ctx) {
     misc::grid_b_set(ctx, 1, 2);
 }
 
+/// Leaves traces of another game where nothing may depend on them, and on the stack, which the original
+/// uses without clearing it. [`check_cleared`] looks for the ones that a load removes.
+fn leave_traces(ctx: &mut Ctx) {
+    let sp = ctx.sp();
+    for at in sp - 0x1000..sp - 0x10 {
+        ctx.wr8(at, 0xcc);
+    }
+    fill(ctx, &[(DEFAULT_TABLE, 60)]);
+    MSG_BYTE_59.set(ctx, 1);
+    Projectile::from_addr(PROJECTILES_PTR.get(ctx)).offset(7).set_active(ctx, 1);
+    for layer in [BUF_LAYER_B, BUF_LAYER_C] {
+        let at = ctx.rd32(layer);
+        ctx.wr8(at + 0x3f, 9);
+    }
+}
+
+fn check_cleared(ctx: &Ctx) {
+    let table: Vec<u8> = bytes_at(ctx, DEFAULT_TABLE, 60);
+    assert_eq!(table, words(&[0x29b1, 1, 0]).repeat(10));
+    assert_eq!(MSG_BYTE_59.get(ctx), 0);
+}
+
+/// [`check_cleared`], and what a saved game brings but a map does not.
+fn check_cleared_by_a_map(ctx: &Ctx) {
+    check_cleared(ctx);
+    assert_eq!(Projectile::from_addr(PROJECTILES_PTR.get(ctx)).offset(7).active(ctx), 0);
+    assert_eq!([BUF_LAYER_B, BUF_LAYER_C].map(|b| ctx.rd8(ctx.rd32(b) + 0x3f)), [0; 2]);
+}
+
 /// The first difference between two lists of parts.
 fn same(got: &[(&'static str, Vec<u8>)], want: &[(&'static str, Vec<u8>)], but: &[&str]) {
     assert_eq!(got.len(), want.len());
@@ -273,6 +306,7 @@ fn a_game_is_saved_part_by_part() {
     let c = &mut ctx;
     play_on(c);
     put_str(c, TEXTS + 0x1000 + 0x73 * 0x40, "Mission");
+    leave_traces(c);
     let want = parts(c);
     save_game(c, 2);
     assert_eq!((OPEN_FILE.get(c), all_closed(c)), (0, true));
@@ -309,7 +343,9 @@ fn a_game_loads_as_it_was_saved_whatever_was_played_since() {
     HUMAN_UNITS_ALIVE.set(c, 0);
     crate::messages::push(c, 1, 1);
     crate::messages::push(c, 1, 1);
+    leave_traces(c);
     load_game(c, 1);
+    check_cleared(c);
     assert_eq!((OPEN_FILE.get(c), all_closed(c)), (0, true));
     let got = parts(c);
     same(&got, &want, &[]);
@@ -548,11 +584,18 @@ pub fn before_the_map(ctx: &mut Ctx) {
     crate::messages::push(ctx, 1, 1);
     fill(ctx, &[(RANK_COPY, RANK_BYTES), (RANK_TABLE, RANK_BYTES)]);
     UnitStats::at(2).set_radius(ctx, 3);
+    // A list of buildings that can no longer be built.
+    ctx.wr16(BUILDERS, 5);
+    leave_traces(ctx);
 }
+
+/// The buildings that clan 1 can build: a count, and the types from +6.
+const BUILDERS: u32 = GROUPS + 0x100 + 0xb00 + 7 * 0x68;
 
 /// Checks everything that comes from [`map_file`].
 fn check_the_map(ctx: &mut Ctx) {
     let c = ctx;
+    check_cleared_by_a_map(c);
     assert_eq!((OPEN_FILE.get(c), all_closed(c)), (0, true));
     assert_eq!((MAP_WIDTH.get(c), MAP_HEIGHT.get(c)), (70, 60));
     assert_eq!([0x0101, 0x0102, 0xffff].map(|t| class(c, t)), [(0x42, 1), (0x35, 9), (0x42, 1)]);
@@ -618,8 +661,8 @@ fn a_mission_starts_from_its_map() {
     // The research is not touched: it was applied on its own screen.
     assert_eq!((ResearchState::at(1).level(c, 2), BUILDING_TYPE_ENABLED.get(c, 22 + 9)), (9, 1));
     assert_eq!(CAMPAIGN_MISSION.get(c), 5);
-    let builders = GROUPS + 0x100 + 0xb00 + 7 * 0x68;
-    assert_eq!((c.rd16(builders), c.rd16(builders + 6)), (1, 9));
+    assert_eq!((c.rd16(BUILDERS), c.rd16(BUILDERS + 6)), (1, 9));
+    assert_eq!(d.b.notices.files_read, ["D:\\World\\Monde05.dat"]);
 }
 
 #[test]
@@ -628,12 +671,28 @@ fn a_map_that_is_not_there_leaves_an_empty_board() {
     let mut ctx = d.b.ctx();
     let c = &mut ctx;
     put_str(c, OUT, "GONE.MAP");
-    for load in [load_mission_map as fn(&mut Ctx), |c| load_map_file(c, OUT)] {
+    // What clan 1 can build, train and cast.
+    let allow = |c: &mut Ctx| {
+        BUILDING_TYPE_ENABLED.set(c, 22 + 9, 1);
+        c.wr8(KIND_PAIR_FLAGS + 26 + 9, 1);
+        misc::grid_b_set(c, 1, 2);
+    };
+    let allowed = |c: &mut Ctx| {
+        [BUILDING_TYPE_ENABLED.get(c, 22 + 9), c.rd8(KIND_PAIR_FLAGS + 26 + 9), misc::grid_b_reg(c, 1, 2) as u8]
+    };
+    for (load, kept) in [(load_mission_map as fn(&mut Ctx), 1), (|c| load_map_file(c, OUT), 0)] {
         before_the_map(c);
         MAP_WIDTH.set(c, 33);
+        allow(c);
+        OTHER_UNITS_ALIVE.set(c, 0);
+        HUMAN_UNITS_ALIVE.set(c, 0);
+        let hidden = PLANE_PTRS.get(c, 0);
+        c.wr8(hidden, 0);
         scribble(c, Zone::BASE, 16);
         let zone = bytes_at(c, Zone::BASE, 16);
         load(c);
+        check_cleared_by_a_map(c);
+        assert_eq!(allowed(c), [kept; 3], "the research of a mission is applied before");
         assert_eq!((unit(c, 30).state(c), Building::at(500).state(c)), (0, 0));
         assert_eq!((OTHER_UNITS_ALIVE.get(c), HUMAN_UNITS_ALIVE.get(c)), (0xffff, 0xffff));
         assert_eq!(c.rd8(PLANE_PTRS.get(c, 0)), 0x1f, "all hidden");
@@ -669,8 +728,8 @@ fn a_single_map_brings_its_own_research() {
             item(area, i).set_effect(c, 0xff);
         }
     }
-    // An item of mission 60 that gives building type 7, and one of mission 1 that gives type 6.
-    for (i, (mission, kind)) in (0..).zip([(60, 7), (1, 6)]) {
+    // An item of mission 1 that gives building type 6, and one of mission 60 that gives type 7.
+    for (i, (mission, kind)) in (0..).zip([(1, 6), (60, 7)]) {
         let it: ResearchItem = item(2, i);
         it.set_effect(c, 0);
         it.set_mission(c, mission);
@@ -678,7 +737,11 @@ fn a_single_map_brings_its_own_research() {
         it.set_params(c, 1, kind);
     }
     LIST_OWNER.set(c, OTHER);
-    for (name, network) in [("alone.dat", false), ("duel.NET", true)] {
+    for (name, network, given) in
+        [("alone.dat", false, vec![]), ("alone.dat", false, vec![6]), ("duel.NET", true, vec![6, 7])]
+    {
+        // Research that is not there ends the list.
+        item(2, 0).set_effect(c, if given.is_empty() { 0xff } else { 0 });
         put_str(c, OUT + 0x800, name);
         before_the_map(c);
         SELECTION_BYTE.set(c, network as u8);
@@ -691,9 +754,10 @@ fn a_single_map_brings_its_own_research() {
         check_the_map(c);
         assert_eq!(CAMPAIGN_MISSION.get(c), 0x32, "{name}");
         let types: Vec<u32> = (0..22).filter(|k| BUILDING_TYPE_ENABLED.get(c, 22 + k) != 0).collect();
-        // All of the research in a network game, else what comes before a mission 50 and follows on.
-        assert_eq!(types, if network { vec![6, 7] } else { vec![] }, "{name}");
-        assert_eq!(ResearchState::at(1).level(c, 2), if network { 2 } else { 0 });
+        // All of the research in a network game, else that of the first 50 missions.
+        assert_eq!(types, given, "{name}");
+        assert_eq!(c.rd16(BUILDERS) as usize, types.len());
+        assert_eq!(ResearchState::at(1).level(c, 2) as usize, types.len());
         assert_eq!(ResearchState::at(1).level(c, 3), 0);
         assert_eq!((c.rd8(KIND_PAIR_FLAGS + 26 + 9), misc::grid_b_reg(c, 1, 2) & 0xff), (0, 0));
         assert!((0..20).all(|i| c.rd8(RANK_TABLE + i * 2) == 0xff), "no ranks");
@@ -944,6 +1008,8 @@ fn the_values_of_the_tiles_are_read_whole() {
         assert_eq!(c.rd16(at + 0x2be), 0, "and no more");
     }
     assert!(all_closed(c));
+    drop(ctx);
+    assert_eq!(d.b.notices.files_read, ["FLAGS", "C:\\RISING\\COLOURS"]);
 }
 
 // The text of a mission.
@@ -964,7 +1030,7 @@ fn the_page_of_a_mission_is_split_into_lines() {
     std::fs::create_dir_all(d.dir.join("HD/Texte")).unwrap();
     d.put("Texte/monde12.txt", b"one\r\n\r\nthree\r\nlast\0no\r\n");
     d.put("HD/Texte/monde12.txt", b"not this one\r\n");
-    d.put("HD/Texte/monde07.txt", b"from the game's directory\r\n");
+    d.put("HD/Texte/monde07.txt", b"from the game's directory\r\nbare\nend\r\n");
     let lines: String = (0..18).map(|i| format!("{i}\r\n")).collect();
     d.put("Texte/monde18.txt", lines.as_bytes());
     d.put("Texte/monde19.txt", format!("{lines}more\r\n").as_bytes());
@@ -979,12 +1045,15 @@ fn the_page_of_a_mission_is_split_into_lines() {
         assert_eq!((SCROLL_LIST_POS.get(c), SCROLL_LIST_MOVED.get(c)), (0, 1));
         page(c)
     };
+    let got = load(c, 7);
+    assert_eq!((got.len(), &got[..3]), (18, &["from the game's directory", "bare", "end"].map(String::from)[..]));
+    assert!(all_closed(c));
     // Full pages of 18 lines. The last line has no end, so its place is where the padding starts.
     let got = load(c, 12);
     assert_eq!((got.len(), &got[..5]), (18, &["one", "", "three", "last", ""].map(String::from)[..]));
     assert_eq!(c.rd32(0x511828 + 18 * 4), NO_LINE);
-    let got = load(c, 7);
-    assert_eq!((got.len(), &got[0][..]), (18, "from the game's directory"));
+    // One on the CD is opened twice, and closed once.
+    assert!(!all_closed(c));
     assert_eq!((load(c, 18).len(), load(c, 19).len()), (18, 36));
     // Without a file the list stays, but it goes back to the top.
     SCROLL_LIST_POS.set(c, 5);
@@ -1019,11 +1088,13 @@ fn a_cancelled_dialog_loads_no_map() {
     for (at, s) in [(OPEN_NAME_INIT, ""), (OPEN_NAME_BUF, "old"), (OPEN_DIR_BUF, "old")] {
         put_str(c, at, s);
     }
+    fill(c, &[(OPEN_DIALOG, 0x4c)]);
     assert_eq!(open_map_dialog(c) & 0xff, 0);
     assert_eq!(unit(c, 30).state(c), 7, "the game goes on");
     // What the dialog was asked for: its size, owner, instance, and where the name goes.
     let field = |o| c.rd32(OPEN_DIALOG + o);
     assert_eq!([0, 4, 8, 0xc].map(field), [0x4c, 0x1234, 0x5678, OPEN_TITLE]);
+    assert_eq!([0x10, 0x14, 0x38, 0x40].map(field), [0; 4]);
     assert_eq!([0x1c, 0x20, 0x24, 0x28].map(field), [OPEN_NAME_BUF, 0x100, OPEN_DIR_BUF, 0x100]);
     assert_eq!([0x18, 0x2c, 0x30, 0x34, 0x3c].map(field), [1, OPEN_INIT_DIR, OPEN_FILTER, 0x1804, OPEN_DEF_EXT]);
     assert_eq!((c.host_cstr(OPEN_NAME_BUF), c.host_cstr(OPEN_DIR_BUF)), ("".into(), "".into()));

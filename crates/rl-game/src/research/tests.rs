@@ -131,7 +131,7 @@ fn ini_names(ctx: &mut Ctx) {
     for ((section, keys, _), name) in INI_AREAS.into_iter().zip(["AGRI", "MILI", "CIVIL", "RELI"]) {
         put_str(ctx, section, name);
         // (the first has room for four letters only)
-        let names = ["TEMP", "MISSION", "EFFET", "PARAM1", "PARAM2", "PARAM3", "APPARITION"];
+        let names = ["COUT", "MISSION", "EFFET", "PARAM1", "PARAM2", "PARAM3", "APPARITION"];
         for (at, key) in keys.into_iter().zip(names) {
             put_str(ctx, at, key);
         }
@@ -147,8 +147,8 @@ fn values(ctx: &Ctx, area: u32, i: u32) -> (u32, u8, u8, u8, [u8; 3]) {
 #[test]
 fn the_items_come_from_numbered_sections_of_the_ini() {
     let mut d = Disk::new("items", FlatBackend::default());
-    let ini = "[AGRI0]\r\nTEMP=100000\r\nMISSION=2\r\nEFFET=1\r\nPARAM1=3\r\nPARAM2=4\r\nPARAM3=5\r\nAPPARITION=6\r\n\
-               [MILI29]\r\nTEMP=7\r\n[CIVIL12]\r\nMISSION=258\r\n[RELI1]\r\nEFFET=0\r\n";
+    let ini = "[AGRI0]\r\nCOUT=100000\r\nMISSION=2\r\nEFFET=1\r\nPARAM1=3\r\nPARAM2=4\r\nPARAM3=5\r\nAPPARITION=6\r\n\
+               [MILI29]\r\nCOUT=7\r\n[CIVIL12]\r\nMISSION=258\r\n[RELI1]\r\nEFFET=0\r\n";
     d.put("RISING.INI", ini.as_bytes());
     let mut ctx = d.b.ctx();
     let c = &mut ctx;

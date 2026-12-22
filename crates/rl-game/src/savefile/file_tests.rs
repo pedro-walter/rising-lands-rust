@@ -313,6 +313,8 @@ fn the_units_of_a_map_start_afresh() {
         s.set_reload(c, 0x1080 + kind as u16);
     }
     UnitList::at(0).set_len(c, 7);
+    // What the clan has learned for type 4 does not count for the units of a map.
+    crate::clan_tables::set_field(c, 1, 0xc, 4, 5);
     // Slot, type and state of each, and what becomes of its owner (1) and of +0xda.
     let all = [
         (3u16, 0u8, 7u8, 1u8, 1u8),
