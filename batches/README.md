@@ -91,7 +91,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-11 | Committed audio hashes (done) | P6-10 | sonnet |
 | P6-12 | Hashes of pixels and of save files (done) | P6-10 | sonnet |
 | P6-13 | Digest per subsystem (done) | P6-10 | opus |
-| P6-14 | Replays under `fixed`; the missions no scenario plays | P6-10 | sonnet |
+| P6-14 | Replays under `fixed`; the missions no scenario plays (done) | P6-10 | sonnet |
 | P6-18 | Which scenarios reach which function | P6-10 | sonnet |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |
