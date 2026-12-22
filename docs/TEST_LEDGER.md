@@ -5,13 +5,13 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-1385 tests.
+1466 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
-| Opus 5.6 | 489 |
+| Opus 5.6 | 570 |
 | Opus 5.5 | 422 |
 | Haiku 5.5 | 238 |
 | Sonnet 5.5 | 201 |
@@ -110,6 +110,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | UT-04 | 93 |
 | UT-06 | 93 |
 | UT-07 | 71 |
+| UT-12 | 81 |
 | UT-16 | 42 |
 | UT-17 | 28 |
 | speed | 1 |
@@ -181,7 +182,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (1076)
+### rl_game (1157)
 
 | test | batch | model |
 |---|---|---|
@@ -816,15 +817,72 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::projectiles::update_tests::a_shot_strikes_where_it_lands_but_its_trail_does_not` | UT-04 | Opus 5.6 |
 | `rl_game::projectiles::update_tests::debris_at_the_edge_of_the_map_starts_from_skewed_rows` | UT-04 | Opus 5.6 |
 | `rl_game::projectiles::update_tests::a_great_nova_shakes_the_screen_and_burns_a_disc` | UT-04 | Opus 5.6 |
+| `rl_game::research::tests::the_state_of_a_clan_is_read_and_set_by_number` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::the_states_are_copied_as_they_are` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::the_items_come_from_numbered_sections_of_the_ini` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::the_research_is_saved_clan_by_clan` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::a_new_game_clears_the_copy_only` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::an_item_can_give_a_unit_type` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::an_item_can_give_a_building_type_and_its_units` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::an_item_can_give_a_spell` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::an_item_can_improve_units_and_buildings` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::an_item_without_a_known_effect_does_nothing` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::the_player_hears_of_items_that_do_nothing_or_always_appear` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::more_workers_bring_less_and_less` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::a_clan_that_has_worked_enough_knows_the_item` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::the_player_is_told_what_the_lab_found` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::a_finished_area_leads_to_the_next` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::an_item_of_a_later_mission_is_skipped_unless_it_always_appears` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::finishing_an_item_takes_no_time` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::a_mission_starts_with_what_was_known_and_what_it_brings` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::only_what_a_mission_brings_is_announced` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::everything_can_be_known_at_once` | UT-12 | Opus 5.6 |
 | `rl_game::rng::sequence_matches_the_exe` | P2-01 | Opus 5.5 |
 | `rl_game::rng::boundary_seeds_match_the_exe` | P2-01 | Opus 5.5 |
 | `rl_game::rng::flags_match_the_test_and_add_paths` | P2-01 | Opus 5.5 |
 | `rl_game::rng::rand_advances_the_guest_seed_and_sign_flags_are_derived` | P3-001 | Haiku 5.5 |
 | `rl_game::rules::profiles_parse_and_default_to_original` | P2-03 | Opus 5.5 |
 | `rl_game::rules::the_fixes_are_on_in_the_fixed_profile_only` | P6-02 | Opus 5.6 |
+| `rl_game::savefile::file_tests::the_open_file_is_read_measured_and_closed` | UT-12 | Opus 5.6 |
+| `rl_game::savefile::file_tests::a_file_that_is_not_there_does_not_open` | UT-12 | Opus 5.6 |
+| `rl_game::savefile::file_tests::what_is_written_is_in_the_file_once_it_is_closed` | UT-12 | Opus 5.6 |
+| `rl_game::savefile::file_tests::a_line_is_read_up_to_its_end_or_the_room_there_is` | UT-12 | Opus 5.6 |
+| `rl_game::savefile::file_tests::a_line_after_the_last_is_none` | UT-12 | Opus 5.6 |
+| `rl_game::savefile::file_tests::the_messages_are_saved_after_their_three_marks` | UT-12 | Opus 5.6 |
+| `rl_game::savefile::file_tests::the_map_is_saved_plane_by_plane` | UT-12 | Opus 5.6 |
+| `rl_game::savefile::file_tests::only_units_in_use_are_saved_but_the_paths_of_all` | UT-12 | Opus 5.6 |
+| `rl_game::savefile::file_tests::shorter_unit_records_leave_the_rest_alone` | UT-12 | Opus 5.6 |
+| `rl_game::savefile::file_tests::the_units_of_a_map_start_afresh` | UT-12 | Opus 5.6 |
+| `rl_game::savefile::file_tests::the_routes_come_back_as_they_were_saved` | UT-12 | Opus 5.6 |
+| `rl_game::savefile::file_tests::the_wrappers_answer_at_their_addresses` | UT-12 | Opus 5.6 |
 | `rl_game::savefile::every_section_goes_through_the_open_file` | P3-032 | Sonnet 5.5 |
 | `rl_game::savefile::the_wrapper_frame_holds_the_saved_registers_and_return_address` | P3-023 | Haiku 5.5 |
 | `rl_game::savefile::a_rust_caller_leaves_the_saved_register_slots` | P3-023 | Opus 5.5 |
+| `rl_game::savegame::tests::a_game_is_saved_part_by_part` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::a_game_loads_as_it_was_saved_whatever_was_played_since` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::the_spells_known_are_on_offer_after_a_load` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::a_view_off_the_map_is_put_back_after_a_load` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::loading_a_game_gives_the_thefts_back` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::games_saved_by_older_versions_load` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::the_slots_have_the_names_of_their_files` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::the_next_mission_is_there_if_its_map_is` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::a_mission_starts_from_its_map` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::a_map_that_is_not_there_leaves_an_empty_board` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::a_single_map_brings_its_own_research` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::a_block_file_becomes_a_table_of_blocks` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::the_graphics_come_from_six_files_in_one_table` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::two_kinds_of_text_have_a_font_of_their_own` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::the_texts_of_a_language_fill_the_table` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::a_palette_goes_from_six_bits_to_eight` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::a_picture_is_unpacked_row_by_row` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::a_picture_of_the_other_kind_fills_the_screen` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::the_values_of_the_tiles_are_read_whole` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::the_page_of_a_mission_is_split_into_lines` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::the_script_of_the_computer_clans_has_a_fixed_name` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::a_cancelled_dialog_loads_no_map` | UT-12 | Opus 5.6 |
+| `rl_game::sections::tests::the_ini_gives_the_values_of_each_section` | UT-12 | Opus 5.6 |
+| `rl_game::sections::tests::what_the_ini_does_not_give_stays` | UT-12 | Opus 5.6 |
+| `rl_game::sections::tests::the_mana_is_a_byte_read_and_a_word_written` | UT-12 | Opus 5.6 |
 | `rl_game::sound::tests::adpcm_mono_matches_the_reference` | P3-011 | Opus 5.5 |
 | `rl_game::sound::tests::adpcm_stereo_matches_the_reference` | P3-011 | Opus 5.5 |
 | `rl_game::sound::tests::pair_stacks` | P3-011 | Opus 5.5 |
@@ -861,6 +919,30 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::text::ime_needs_a_dll` | P3-010 | Opus 5.5 |
 | `rl_game::text::a_line_is_drawn_sprite_by_sprite` | P3-024 | Opus 5.5 |
 | `rl_game::text::centred_line` | P3-026 | Opus 5.5 |
+| `rl_game::tick::screen_tests::a_movie_is_played_if_it_is_on_the_cd` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::the_keys_move_through_the_menus` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::the_pointer_chooses_in_the_menus` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::a_network_game_goes_on_behind_the_pause_menu` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::the_credits_end_with_escape_or_a_click` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::space_and_escape_leave_two_screens_of_the_game` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::the_research_page_answers_its_buttons` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::the_texts_scroll_a_page_every_tenth_tick` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::the_notes_of_a_mission_can_only_be_closed` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::a_mission_won_leads_to_the_next_one` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::a_mission_starts_with_its_map` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::a_map_not_chosen_goes_back_to_the_menu` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::the_games_on_the_network_are_listed_every_fortieth_tick` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::the_host_starts_when_somebody_is_there` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::the_start_gives_a_clan_to_each_player` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::the_buttons_of_the_lobby` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::a_failed_connection_leaves_the_lobby_as_it_is` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::each_clan_is_moved_by_its_controller` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::a_network_game_has_no_monsters_and_sends_the_players_command` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::the_host_runs_the_computer_clans_for_all` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::escape_pauses_the_game` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::one_of_two_tracks_plays_during_the_game` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::a_step_moves_everything_on` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::a_mission_is_won_a_hundred_ticks_after_its_objectives` | UT-12 | Opus 5.6 |
 | `rl_game::tick::every_tick_puts_the_pointer_back` | P4-07 | Opus 5.5 |
 | `rl_game::tick::a_movie_shown_skips_the_game_and_keeps_the_mouse_flag` | P4-07 | Opus 5.5 |
 | `rl_game::tick::a_button_still_down_does_not_end_the_credits` | P4-07 | Opus 5.5 |
