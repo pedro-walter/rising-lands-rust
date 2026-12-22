@@ -928,3 +928,5 @@ mod crew_tests;
 mod tick_tests;
 #[cfg(test)]
 mod training_tests;
+#[cfg(test)]
+mod kind_step_tests;
