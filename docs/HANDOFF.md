@@ -73,8 +73,8 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 
 **Unit tests first (owner, 2026-12-18): workspace line coverage over 90% before P6 is even planned.** Baseline 62.3%.
 Batches UT-01 .. UT-20, one at a time; procedure, conventions and the per-batch table in `docs/UNIT_TESTS.md`, the model
-for each batch in `batches/README.md`. Done: UT-01 to UT-04, UT-06, UT-16, UT-17. Next: UT-07, then UT-12 (the Opus
-batches go first, on the owner's instruction); then the sonnet ones, from UT-05. The synthetic maps `units/test_world.rs` (`battlefield` for
+for each batch in `batches/README.md`. Done: UT-01 to UT-04, UT-06, UT-07, UT-16, UT-17. Next: UT-12 (the last Opus
+batch; they go first, on the owner's instruction); then the sonnet ones, from UT-05. The synthetic maps `units/test_world.rs` (`battlefield` for
 fights) and `ai/test_world.rs` (`ai_world`, a computer player on it) are there for the other batches.
 
 P5 is done (P5-01 .. P5-09). P6 (`docs/PLAN.md`): the idiomatic refactor, opt-in rule fixes, features; not planned until the UT batches are done.
