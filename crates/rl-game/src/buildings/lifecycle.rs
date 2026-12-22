@@ -12,6 +12,7 @@ use crate::layout::buildings::{
 use crate::layout::economy::{FOOD, STONE, Storage, stock as stock_entry};
 use crate::layout::video::SHAKE_AMOUNT;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use crate::units::{clan_agent, state};
 
 /// The group list of `clan` in the table at [`BUILDING_TABLE_4DD6E8`] that holds its type 0x12
@@ -72,8 +73,8 @@ pub fn count_in(ctx: &mut Ctx, id: u16, clan: u8) {
 
 /// Guest `0x41c017`: the reverse of [`count_in`] for building `id` of `clan`: a storage lowers the
 /// storage count and, unless the building is in state 3, takes the food and stone markers
-/// ([`take_marker_share`], from [`CLAN_4DFAB8`]) onto its tile (+0x202); a type 6 lowers its
-/// counter and, at zero, clears the clan's grid row and rebuilds its groups; a type 0x12 releases
+/// ([`take_marker_share`], from the stock of [`CLAN_4DFAB8`], the clan that last had a building come
+/// down; with fix C37 from `clan`'s) onto its tile (+0x202); a type 6 lowers its counter and, at zero, clears the clan's grid row and rebuilds its groups; a type 0x12 releases
 /// the clan agent, lowers its counter and, when the owner's count is no more than the unit-pair
 /// word, empties the list to one slot and removes entry 6; a type 0x14 clears its queue and +0x104
 /// and sets +0x108 to 1.
@@ -91,7 +92,7 @@ pub fn count_out(ctx: &mut Ctx, id: u16, clan: u8) {
                     let tile = rec.tile(ctx).wrapping_add(0x202);
                     // Each call pushes its last argument first.
                     for mode in 0..2u8 {
-                        let owner = CLAN_4DFAB8.get(ctx);
+                        let owner = if ctx.rules().has(Fix::C37) { clan } else { CLAN_4DFAB8.get(ctx) };
                         take_marker_share(ctx, owner, id, tile, mode, 0);
                     }
                 }

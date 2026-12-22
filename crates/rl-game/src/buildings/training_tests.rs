@@ -131,6 +131,25 @@ fn a_unit_leaves_when_the_clan_cannot_feed_it() {
 }
 
 #[test]
+fn the_unit_after_one_that_leaves_waits_for_the_next_turn() {
+    for is_fixed in [false, true] {
+        let mut b = if is_fixed { fixed(town()) } else { town() };
+        let mut ctx = b.ctx();
+        let (h, _) = healing(&mut ctx, 0, 99);
+        let [second, third] = [4, 5].map(|slot| {
+            let u = member(&mut ctx, h, slot, 0, AT);
+            u.set_word_9a(&mut ctx, 50);
+            u
+        });
+        feed_group_units(&mut ctx, 1);
+        assert_eq!(entries(&mut ctx, list(h)), [(1, 4), (1, 5)]);
+        assert_eq!((second.word_9a(&ctx), third.word_9a(&ctx)), (50, 51), "the second is passed over");
+        feed_group_units(&mut ctx, 1);
+        assert_eq!((second.word_9a(&ctx), third.word_9a(&ctx)), (51, 52));
+    }
+}
+
+#[test]
 fn whole_units_and_vehicles_are_not_fed() {
     for (kind, health) in [(0, 100), (3, 50), (0xb, 50)] {
         let mut b = town();
