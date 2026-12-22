@@ -264,6 +264,7 @@ def validate_tasks(c, cfg, root, a):
     tasks = []
     for n in names:
         frames = sum(1 for x in (scen / f"{n}.hashes").read_text().splitlines() if x.strip())
+        ticks = len((scen / f"{n}.audio").read_text().splitlines()) if (scen / f"{n}.audio").is_file() else 0
         for tag, off, skip in (("run0", "--no-twice", a.no_replay), ("run1", "--no-replay", a.no_twice)):
             if not skip:
                 tasks.append({
@@ -272,6 +273,7 @@ def validate_tasks(c, cfg, root, a):
                     "argv": ["{bin}/rl-tool", "validate", "--no-difftest", off, "-j", "1", "--scenarios", "{scen}",
                              "--work", "{work}", n],
                     "expect": [f"{n} [{tag}]: {frames} frames identical to {n}.hashes",
+                               f"{n} [{tag}]: audio {ticks} ticks identical to {n}.audio",
                                *(f"{n} [{tag}]: {k} identical to {n}.{k}" for k in ("pixels", "saves")
                                  if (scen / f"{n}.{k}").is_file())]})
     if not a.no_difftest:

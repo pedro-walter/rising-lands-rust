@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Guard of the committed baselines (P6-10, docs/ORACLE.md): every `*.rec`, `*.hashes`, `*.pixels` and `*.saves` under
-scenarios/.
+"""Guard of the committed baselines (P6-10, docs/ORACLE.md): every `*.rec`, `*.hashes`, `*.audio`, `*.pixels` and
+`*.saves` under scenarios/.
 
     python3 -I tools/baselines.py                         check; exit 1 on any difference
     python3 -I tools/baselines.py --add --origin ports    list new baselines (never touches an existing line)
@@ -19,7 +19,7 @@ import subprocess
 import sys
 
 LIST = "scenarios/BASELINES"
-SUFFIXES = (".rec", ".hashes", ".pixels", ".saves")
+SUFFIXES = (".rec", ".hashes", ".audio", ".pixels", ".saves")
 TAG = "p6-base"
 UPSTREAM = "origin/master"
 HEADER = "# sha256\tfile\torigin (original, ports, unknown)\tcommit that last recorded it (tools/baselines.py)\n"
