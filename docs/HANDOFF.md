@@ -88,8 +88,9 @@ The owner is to playtest them.
 
 **P6-03 is done (2026-12-22)**: the other suspected bugs of the original, C26 to C36 and C39, and more of C22 and C23, on with `RL_RULES=fixed` only
 (owner: fix all but what P6 rewrites anyway). `docs/FIXES.md` has a list "Waiting for P6": **planning P6 has to pick it up**.
-Open for the owner: C37 (a store given up may leave another clan's goods) and C38 (a delivery to an overfull store), found in this batch
-and not fixed.
+Found in this batch and approved by the owner, **open as `batches/P6-04.md`**: C37 (a store given up may leave another clan's goods) and
+C38 (a delivery to an overfull store). The owner playtests P6-02 and P6-03 meanwhile (`local/playtest/rising-lands`, a copy of the build
+of 2026-12-22, started with `RL_RULES=fixed`); nobody has played them yet. No batch is running; start the next on the owner's word.
 
 ## Other open items
 
