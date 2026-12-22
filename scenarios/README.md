@@ -91,6 +91,8 @@ fails on a changed, missing or unlisted one (`docs/ORACLE.md`). After `record`: 
 | `m06-fixed` `m18-fixed` `m24-fixed` | 1000 each | as the `-run` of that mission, `fixed` rules: the wave timers of the map (C29) |
 | `m12-fixed` | 1000 | as `m12-run`, `fixed` rules: the order of the computer clans' targets (C25) |
 | `m01-store-fixed` | 2000 | mission 1, `fixed` rules: gatherers deliver with the stock far over what the store holds (C38), then the store is taken down (C33, C34, C37). Under `original` this input hangs the game (C38, C26), so it has no twin |
+| `m07-leave-fixed` | 894 | mission 7, `fixed` rules: farm, market and store left with a click and a double click each, heard beside the sound of the click (C34) |
+| `m24-waves-fixed` | 1300 | mission 24, `fixed` rules: the count of the monsters' orders poked to 50 with 5 alive; waves come until 50 are alive (C40) |
 | `m01-thefts-fixed` | 2438 | `save-load` under the `fixed` rules with the thefts left poked before the save (C28) |
 
 Missions other than 1 are loaded by setting the campaign counter (`0x496fe4`) while the mission 1

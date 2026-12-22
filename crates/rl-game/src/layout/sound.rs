@@ -1,7 +1,7 @@
 //! The sound channels and their DirectSound buffers ([`crate::sound`]). Offsets come from the
 //! ports in P3-011; roles are *unverified* unless a field says otherwise.
 
-use rl_mem::{Global, view};
+use rl_mem::{Array, Global, view};
 
 view! {
     /// A sound channel, 0x2c bytes. Records 0..19 are fixed channels; above them a stack of
@@ -64,6 +64,11 @@ pub const DIRECT_SOUND_STATE: Global<u32> = Global::new(0x522224);
 /// The dword after the channel records, set to 1 when a channel was started or restarted
 /// (`0x48a218`). Role *unverified*.
 pub const CHANNEL_STARTED: Global<u32> = Global::new(0x521f84);
+
+/// Not the original's: the channel indexes of sounds that play beside the one of their building (fix
+/// C34, [`crate::sound::free_extra_index`]), in 16 bytes after the exe's data that nothing else uses
+/// and no saved game holds. They start as 0: only a channel that points back at a word makes it count.
+pub const EXTRA_INDEXES: Array<u32> = Array::new(0x5223d8, 4);
 
 /// IMA ADPCM tables: the index change per nibble (16 `i16`) and the step per index (89 `i16`).
 /// The decoders read them as the high word of the dword two bytes before.
