@@ -12,6 +12,9 @@ tools/reach.py select changed                                 # just print the s
 tools/reach.py unreached [--list]                             # ported functions no scenario runs
 ```
 
+A named function that no scenario reaches makes the whole check run, and so does a source file that holds one (about
+a third of `rl-game`'s files): while iterating, `changed` or function names are the narrower choice.
+
 ## The map
 
 `tools/reach.py build` (one command, about 3 minutes; needs `RL_INSTALL`, `RL_DISC`, `llvm-tools-preview`) builds the
