@@ -888,9 +888,15 @@ pub mod wreck;
 #[cfg(test)]
 mod area_tests;
 #[cfg(test)]
+mod orders_tests;
+#[cfg(test)]
+mod placement_tests;
+#[cfg(test)]
 mod roster_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tile_sprites_tests;
 
 #[cfg(test)]
 mod helper_tests;
@@ -915,11 +921,15 @@ mod construction_tests;
 #[cfg(test)]
 mod crew_tests;
 #[cfg(test)]
+mod draw_tests;
+#[cfg(test)]
 mod events_tests;
 #[cfg(test)]
 mod kind_step_tests;
 #[cfg(test)]
 mod lifecycle_tests;
+#[cfg(test)]
+mod misc_tests;
 #[cfg(test)]
 pub(crate) mod test_world;
 #[cfg(test)]
@@ -930,3 +940,5 @@ mod tick_tests;
 mod traffic_tests;
 #[cfg(test)]
 mod training_tests;
+#[cfg(test)]
+mod wreck_tests;
