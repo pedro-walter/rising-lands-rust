@@ -60,6 +60,8 @@ pub(crate) mod test_world;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod unit_event_tests;
+#[cfg(test)]
 mod war_tests;
 #[cfg(test)]
 mod wave_tests;
