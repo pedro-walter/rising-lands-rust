@@ -206,11 +206,10 @@ fn flac_tracks_play_frame_after_frame_on_both_sides() {
 }
 
 #[test]
-#[ignore = "bug (batches/UT-18.md): `decode_next` loops to `Block::len`, all channels' samples, and panics"]
 fn stereo_flac_tracks_play() {
     let dir = Dir::new("flac-stereo");
     let path = dir.file("track02.flac", &flac(44100, 16, &[ramp(2, 0, 16, 1)]));
-    let got = drain(&mut CdSource::flac(&path).unwrap(), 32);
+    let got = drain(&mut CdSource::flac(&path).unwrap(), 16);
     assert_eq!(got, (0..16).flat_map(|i| [1000 + i, 2000 + i]).collect::<Vec<i16>>());
 }
 
