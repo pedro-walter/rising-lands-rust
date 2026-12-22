@@ -5,15 +5,16 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-888 tests.
+991 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
-| Opus 5.5 | 427 |
+| Opus 5.5 | 425 |
 | Haiku 5.5 | 238 |
-| Sonnet 5.5 | 188 |
+| Sonnet 5.5 | 203 |
+| Opus 5.6 | 90 |
 | Opus 4.5 | 28 |
 | CCode | 6 |
 | kilo/kilo-auto/free | 1 |
@@ -79,7 +80,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | P3-CRT-stdio | 6 |
 | P3-CRT-x87 | 14 |
 | P3-G01 | 3 |
-| P3-G04 | 3 |
+| P3-G04 | 1 |
 | P3-G05 | 2 |
 | P3-HL-S06 | 1 |
 | P4-02 | 11 |
@@ -104,11 +105,12 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | P5-07 | 4 |
 | P5-09 | 10 |
 | UT-01 | 1 |
+| UT-03 | 90 |
 | UT-16 | 42 |
 | UT-17 | 28 |
 | speed | 1 |
 | tests | 56 |
-| - | 34 |
+| - | 49 |
 
 ## Tests
 
@@ -175,7 +177,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (595)
+### rl_game (683)
 
 | test | batch | model |
 |---|---|---|
@@ -742,10 +744,98 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::units::targets::the_nearest_hostile_unit_in_the_square_is_the_target` | P3-023 | Haiku 5.5 |
 | `rl_game::units::targets::the_square_is_clipped_at_zero` | P3-023 | Haiku 5.5 |
 | `rl_game::units::unit_step_tests::an_empty_slot_is_left_alone` | P3-G05 | Opus 5.5 |
+| `rl_game::units::unit_step_tests::a_playing_sound_follows_the_view` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_flyer_counts_its_frames_whatever_it_does` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::the_reload_counter_stops_at_the_reload_time_less_the_clan_bonus` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_vehicle_that_arrived_stops_its_engine_sound` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_flyer_hums_where_the_player_sees_it` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::an_idle_fighter_attacks_what_it_sees_every_32_ticks` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_flyer_attacks_on_its_own_only_when_armed` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::an_ai_unit_reports_a_target_to_its_squad` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_timed_unit_vanishes_when_its_time_is_up` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::walkers_get_hungry_and_starve` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_walker_out_of_food_heads_for_food_on_the_ground` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::the_squad_of_a_hungry_ai_unit_decides` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::an_agent_without_followers_goes_home_and_leaves` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_unit_on_the_map_marks_its_tiles_every_tick` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_paralysed_unit_skips_its_state_until_the_countdown_ends` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::turrets_turn_in_every_state` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_walk_ends_in_the_idle_state_facing_the_right_way` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_type_without_a_standing_frame_keeps_animating_after_its_walk` | UT-03 | Opus 5.6 |
 | `rl_game::units::unit_step_tests::a_turned_unit_goes_idle_and_drops_the_selection` | P3-G05 | Opus 5.5 |
+| `rl_game::units::unit_step_tests::an_idle_unit_turns_once_in_200_draws` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::an_idle_agent_drifts_its_mood` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_wrecked_vehicle_leaves_its_scrap_and_its_load` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_dead_walker_plays_its_last_frames_then_leaves_the_map` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_worker_whose_building_is_lost_comes_out_and_walks_on` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_supplier_also_comes_out_when_the_building_it_takes_from_is_lost` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_worker_already_on_the_map_just_walks_on` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_worker_with_its_building_carries_on` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::building_walks_stop_when_the_building_is_in_state_3` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_builder_walks_to_its_site_before_it_looks_at_the_building` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::entering_a_building_without_one_waits` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_mine_layer_walks_to_its_tile` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_unit_walks_only_to_buildings_it_may_use` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_follower_drops_a_leader_that_died_or_changed_sides` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_healer_drops_a_dead_patient` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_marker_is_picked_up_by_the_type_that_gathers_it` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::picking_up_walks_there_first_and_ends_with_a_full_load` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_group_action_drops_the_load_and_ends_the_order` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::an_attack_on_a_unit_ends_when_the_unit_is_gone` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::an_attack_on_a_building_ends_when_the_building_is_gone` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::an_ai_unit_that_loses_its_target_tells_its_squad` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_meal_from_the_ground_restores_the_unit_and_its_order` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_meal_at_a_store_costs_the_clan_one_food` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_store_that_serves_no_meal_sends_the_unit_to_food_nearby` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_unit_that_finds_no_food_complains_once_and_goes_on_hungry` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_thief_drops_a_building_it_cannot_rob` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_thief_that_arrived_elsewhere_heads_for_the_building` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_caught_thief_is_lost_and_lowers_the_next_chance` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_thief_takes_half_of_what_lies_above_the_theft_floor` | UT-03 | Opus 5.6 |
+| `rl_game::units::unit_step_tests::a_thief_brings_a_technology_only_from_a_clan_that_is_ahead` | UT-03 | Opus 5.6 |
 | `rl_game::units::work_tests::other_types_are_left_alone` | P3-G04 | Opus 5.5 |
-| `rl_game::units::work_tests::unloading_waits_for_the_counter` | P3-G04 | Opus 5.5 |
-| `rl_game::units::work_tests::a_carrier_far_from_its_tile_heads_for_it` | P3-G04 | Opus 5.5 |
+| `rl_game::units::work_tests::unknown_phases_do_nothing` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::walking_phases_take_an_order_step_until_the_target` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_full_miner_heads_for_its_unloading_tile` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_full_miner_with_nowhere_to_unload_stops` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_full_miner_heads_for_the_centre_of_its_building` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_miner_goes_to_its_mine_and_enters_it` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_miner_whose_mine_is_gone_complains_every_32_ticks_and_goes_home` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::only_the_list_owner_hears_the_complaint_and_only_where_it_sees` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::mining_takes_a_piece_each_time_the_counter_runs_out` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_full_miner_gets_ready_to_leave_the_mine` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_used_up_mine_puts_the_miner_back_on_the_map` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::units_of_nobody_land_without_watching_the_map` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_miner_leaves_the_mine_once_its_tile_is_free` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_carrier_unloads_once_it_touches_its_building` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_carrier_at_the_wrong_place_turns_to_its_building` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_carrier_unloads_on_a_tile_near_its_destination` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_carrier_with_no_tile_left_waits_where_it_is` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::unloading_into_a_store_adds_one_piece_at_a_time` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::unloading_on_a_tile_drops_the_whole_load_as_markers` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::unloading_without_a_destination_keeps_the_load` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::an_empty_miner_goes_back_to_work` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_miner_leaves_the_store_only_for_a_mine_with_something_left` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_picker_takes_one_marker_and_stops` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_picker_that_returns_is_hungry_and_has_no_work` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::gatherers_start_work_on_a_tile_of_their_class` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::gatherers_look_for_a_free_tile_of_their_class_nearby` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_harvester_with_no_field_nearby_complains_and_stops` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_farmer_with_no_field_nearby_complains_and_goes_home` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_full_farmer_starts_the_work_phase_at_once` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::gathering_animates_until_the_counter_runs_out` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::gatherers_take_a_piece_and_move_to_the_next_tile` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_farmer_with_the_clan_bonus_takes_two_pieces_if_they_fit` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_full_farmer_carries_its_load_to_the_building` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_full_harvester_opens_the_mill_and_drives_beside_it` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_full_gatherer_carries_its_load_to_a_food_tile` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_full_gatherer_with_nowhere_to_go_stops` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_harvester_parks_beside_the_mill_and_turns_to_it` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_harvester_unloads_when_it_faces_a_fully_raised_mill` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_harvester_delivers_to_a_tile_or_right_beside_it` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::a_harvester_unloads_piece_by_piece` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::an_empty_harvester_releases_the_mill_and_goes_back` | UT-03 | Opus 5.6 |
+| `rl_game::units::work_tests::an_empty_farmer_goes_back_to_its_field_or_stops` | UT-03 | Opus 5.6 |
 | `rl_game::units::kind_returns_the_table_pointer_high_bytes_and_the_type` | P3-001 | Haiku 5.5 |
 | `rl_game::video::credits_stream_is_freed_once` | P3-026 | Opus 5.5 |
 | `rl_game::video::flip_to_gdi_asks_the_directdraw_object` | P4-02 | Opus 5.5 |
@@ -890,6 +980,26 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_hybrid::win32::an_empty_queue_ends_the_frame_and_quit_ends_the_loop` | P5-09 | Sonnet 5.5 |
 | `rl_hybrid::win32::a_click_on_a_text_screen_lines_up_the_next_scroll` | P5-09 | Sonnet 5.5 |
 | `rl_hybrid::win32::async_key_state_follows_the_held_keys` | P5-09 | Sonnet 5.5 |
+
+### rl_installer (15)
+
+| test | batch | model |
+|---|---|---|
+| `rl_installer::download::tells_the_file_from_a_page` | - | Sonnet 5.5 |
+| `rl_installer::download::the_site_hands_out_the_file_and_the_picture` | - | Sonnet 5.5 |
+| `rl_installer::icon::crops_to_a_256_square` | - | Sonnet 5.5 |
+| `rl_installer::icon::ico_header_points_at_the_png` | - | Sonnet 5.5 |
+| `rl_installer::icon::garbage_is_an_error` | - | Sonnet 5.5 |
+| `rl_installer::install::sha1_of_a_known_string` | - | Sonnet 5.5 |
+| `rl_installer::install::unzip_picks_the_image_and_the_sheet_from_a_folder` | - | Sonnet 5.5 |
+| `rl_installer::install::unzip_rejects_a_zip_without_a_disc` | - | Sonnet 5.5 |
+| `rl_installer::install::unzip_stops_when_cancelled` | - | Sonnet 5.5 |
+| `rl_installer::install::a_disc_that_is_not_the_right_release_is_refused` | - | Sonnet 5.5 |
+| `rl_installer::install::uninstall_keeps_saves` | - | Sonnet 5.5 |
+| `rl_installer::paths::folders_hang_off_the_base` | - | Sonnet 5.5 |
+| `rl_installer::shortcuts::quoting_escapes_what_the_spec_reserves` | - | Sonnet 5.5 |
+| `rl_installer::shortcuts::entry_runs_the_game_with_both_folders` | - | Sonnet 5.5 |
+| `rl_installer::shortcuts::linux_entry_is_written_and_removed` | - | Sonnet 5.5 |
 
 ### rl_media (9)
 
