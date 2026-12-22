@@ -5,7 +5,7 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-1742 tests.
+1860 tests.
 
 ## By model
 
@@ -13,7 +13,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 |---|---|
 | Opus 5.6 | 570 |
 | Opus 5.5 | 422 |
-| Sonnet 5.6 | 276 |
+| Sonnet 5.6 | 394 |
 | Haiku 5.5 | 238 |
 | Sonnet 5.5 | 201 |
 | Opus 4.5 | 28 |
@@ -113,6 +113,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | UT-07 | 71 |
 | UT-08 | 107 |
 | UT-09 | 169 |
+| UT-11 | 118 |
 | UT-12 | 81 |
 | UT-16 | 42 |
 | UT-17 | 28 |
@@ -185,7 +186,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (1433)
+### rl_game (1551)
 
 | test | batch | model |
 |---|---|---|
@@ -919,8 +920,75 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::hud::view_marks::clan_marks_for_allies_and_blinking_pairs` | P3-026 | Opus 5.5 |
 | `rl_game::hud::view_marks::slot_row_caps_follow_the_highlight_and_the_empty_entries` | UT-16 | Haiku 5.5 |
 | `rl_game::hud::view_marks::the_slot_row_takes_the_action_list_items_in_order` | UT-16 | Haiku 5.5 |
+| `rl_game::input::map_tests::a_click_on_open_ground_sends_the_selected_units_there` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::e_orders_the_selection_and_needs_one` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::ground_that_a_unit_cannot_walk_is_refused` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::gatherers_work_on_what_the_ground_holds` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_quarry_picture_gets_the_order_of_the_list_owner` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::the_type_6_walks_over_ground_without_a_marker` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::the_first_click_of_a_gathering_order_is_kept` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::control_gathers_only_with_gatherers_and_lets_go_with_the_key` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::the_keys_shift_delete_and_alt_set_the_cursor_while_held` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::the_second_gathering_click_says_where_the_goods_go` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::goods_go_only_into_a_storage_of_the_players_that_takes_all_the_units` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_storage_of_the_players_is_where_gathering_can_start` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::an_enemy_building_is_attacked_or_visited` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_builder_works_on_what_is_not_finished_or_damaged` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::hurt_units_are_mended_at_their_workshop` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_building_that_takes_the_units_is_entered` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_building_of_the_players_that_takes_no_unit_is_picked` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::an_own_building_without_units_is_picked_up_or_double_clicked` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_selected_tower_shoots_what_is_in_reach` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::an_enemy_unit_is_attacked_by_the_selection` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_vehicle_is_boarded_or_repaired_by_the_type_6` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_double_click_on_the_leader_asks_for_its_action` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_drag_from_the_ground_selects_the_units_inside` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_drag_over_no_unit_selects_the_building_under_the_pointer` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::the_panel_previews_what_is_under_the_pointer` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_double_click_on_a_unit_of_the_players_makes_it_answer` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::an_unexplored_tile_only_takes_a_move` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::the_move_cursor_sends_once` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::the_attack_cursor_takes_units_that_can_or_the_selected_tower` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_building_is_placed_by_a_builder_on_a_free_site` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_wall_goes_on_being_placed_until_the_builder_is_full` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_spell_needs_the_leading_mage_and_its_mana` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::each_spell_has_its_own_targets` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_spell_on_the_ground_needs_no_unit_and_others_do` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::only_an_idle_building_of_the_players_is_demolished` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::the_type_14_unit_places_its_goal_until_it_has_enough` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_thief_takes_from_a_storage_or_a_school` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::shift_takes_a_unit_out_of_the_selection` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::the_spell_of_a_building_falls_where_pressed_or_when_time_is_up` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::map_tests::a_building_that_is_not_explored_is_not_shot_at_from_the_map` | UT-11 | Sonnet 5.6 |
 | `rl_game::input::map_zone::the_tile_under_the_pointer_is_inside_the_border` | P4-06 | Opus 5.5 |
 | `rl_game::input::map_zone::a_drag_follows_the_pointer_inside_the_view` | P4-06 | Opus 5.5 |
+| `rl_game::input::zone_tests::a_building_can_be_picked_from_the_row` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::a_unit_is_ordered_from_the_row` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::something_to_steal_and_a_wall_set_the_cursor` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::research_is_ordered_from_the_row` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::the_building_of_kind_14_casts_its_spell_when_ready` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::a_spell_in_the_row_of_a_unit_needs_the_mana` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::the_row_is_of_the_building_or_the_only_unit` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::a_slot_is_lit_while_pressed_and_other_entries_are_not_shown` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::the_caps_scroll_the_row` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::a_building_without_a_row_is_quiet` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::the_digit_keys_give_their_groups_orders` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::shift_and_a_digit_take_the_view_to_the_group` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::space_shows_all_rows_and_the_arrows_scroll` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::return_and_x_centre_the_view_on_the_focus` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::the_edges_scroll_faster_with_the_button_down` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::escape_opens_the_menu_and_waits_to_be_let_go` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::escape_during_a_movie_closes_it_instead` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::the_points_drift_only_when_asked` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::the_right_button_deselects_and_takes_the_cursor_back` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::a_right_click_is_a_command_in_a_network_game` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::the_right_button_ends_a_building_spell_without_casting` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::a_building_spell_keeps_making_its_building_sound` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::the_minimap_sends_the_units_or_moves_the_view` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::the_minimap_is_dragged_with_the_right_button` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::the_trade_window_is_dragged_and_clicked` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::a_click_on_the_message_shows_its_movie_and_the_clan_marks_ally` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::a_drag_that_started_on_the_map_goes_on_over_the_edges` | UT-11 | Sonnet 5.6 |
 | `rl_game::input::no_key_is_polled_twice_and_the_start_values_are_set` | P4-06 | Opus 5.5 |
 | `rl_game::input::a_drag_keeps_the_zone_it_started_in` | P4-06 | Opus 5.5 |
 | `rl_game::input::the_view_is_centred_and_kept_on_the_map` | P4-06 | Opus 5.5 |
@@ -1159,6 +1227,57 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::savegame::tests::the_page_of_a_mission_is_split_into_lines` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::the_script_of_the_computer_clans_has_a_fixed_name` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::a_cancelled_dialog_loads_no_map` | UT-12 | Opus 5.6 |
+| `rl_game::screen::change_tests::only_the_list_owner_switches_and_only_to_another_screen` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::the_menus_build_their_lists` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::a_new_game_starts_over_with_the_research_and_the_players` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::the_network_providers_are_listed_by_name` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::the_slot_menus_list_the_names_of_the_saved_games` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::the_menus_widen_the_screen_and_load_their_graphics_once` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::the_game_plays_a_track_of_the_cd_by_chance` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::a_menu_stops_the_cd` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::the_scroll_of_the_game_is_put_away_in_the_menus` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::leaving_the_lobby_frees_its_backing_stores` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::the_cursor_is_hidden_after_the_screens_that_show_it` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::the_research_page_restores_and_draws_the_levels_of_the_owner` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::a_page_of_the_research_without_a_cost_is_the_original_divide_error` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::the_end_of_the_campaign_is_a_wide_screen` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::the_intro_screen_sets_up_nothing` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::the_credits_open_and_give_the_menu_graphics_back` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::the_main_menu_leads_to_its_five_screens` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::one_player_starts_a_campaign_or_loads_a_game` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::a_provider_that_opens_leads_to_host_or_join` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::two_screens_lead_back_to_the_main_menu_from_any_button` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::the_pause_menu_does_only_quit_in_a_network_game` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::change_tests::a_game_is_saved_and_loaded_from_the_slots` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::switching_the_mode_sets_up_the_screen_and_its_view_rectangle` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_game_screen_is_painted_again` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_screens_without_a_picture_of_their_own_draw_nothing` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_menus_show_their_animated_background` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::a_text_screen_blanks_the_view_with_colour_2` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_credits_screen_leads_to_the_menu_when_they_end` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_lobby_leaves_a_register_on_the_stack_for_the_next_tick` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_busy_screen_goes_back_to_the_game_when_the_movie_is_over` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_research_screen_animates_the_area_of_the_owner` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_pointer_is_drawn_and_its_second_sprite` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_system_cursor_shows_outside_the_inner_map` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::a_clean_screen_is_drawn_every_so_many_ticks_only` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_number_value_presents_the_frame_that_many_more_times` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_selection_rectangle_stops_at_the_view` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_arrow_on_the_map_runs_its_frames_and_goes` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::a_refill_blanks_the_view_of_the_large_screen` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_step_box_is_taken_away_again` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::a_movie_over_the_game_moves_to_the_busy_screen_and_clears_the_strip` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_fifth_tick_is_marked_for_redraw` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::only_units_in_view_that_the_owner_sees_are_drawn` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::units_of_a_tile_are_drawn_by_their_mode_byte` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::units_are_drawn_from_the_top_of_the_map_down` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::projectiles_are_drawn_on_their_tiles` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::a_computer_clan_owner_sees_with_its_own_fog` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::nothing_is_waiting_to_be_said_on_the_game_screen` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_objects_of_the_tiles_are_drawn_where_the_owner_has_looked` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::an_unknown_research_area_has_no_sprite` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_minimap_and_the_info_panel_show_when_they_are_on` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_end_of_the_campaign_and_the_research_page_write_their_texts_centred` | UT-11 | Sonnet 5.6 |
 | `rl_game::sections::tests::the_ini_gives_the_values_of_each_section` | UT-12 | Opus 5.6 |
 | `rl_game::sections::tests::what_the_ini_does_not_give_stays` | UT-12 | Opus 5.6 |
 | `rl_game::sections::tests::the_mana_is_a_byte_read_and_a_word_written` | UT-12 | Opus 5.6 |
