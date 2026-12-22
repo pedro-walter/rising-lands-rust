@@ -5,16 +5,16 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-991 tests.
+1114 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
-| Opus 5.5 | 425 |
+| Opus 5.5 | 423 |
 | Haiku 5.5 | 238 |
+| Opus 5.6 | 215 |
 | Sonnet 5.5 | 203 |
-| Opus 5.6 | 90 |
 | Opus 4.5 | 28 |
 | CCode | 6 |
 | kilo/kilo-auto/free | 1 |
@@ -55,7 +55,6 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | P3-013 | 4 |
 | P3-014 | 20 |
 | P3-015 | 4 |
-| P3-018 | 2 |
 | P3-019 | 2 |
 | P3-020 | 8 |
 | P3-021 | 6 |
@@ -105,6 +104,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | P5-07 | 4 |
 | P5-09 | 10 |
 | UT-01 | 1 |
+| UT-02 | 125 |
 | UT-03 | 90 |
 | UT-16 | 42 |
 | UT-17 | 28 |
@@ -177,7 +177,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (683)
+### rl_game (806)
 
 | test | batch | model |
 |---|---|---|
@@ -672,6 +672,44 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::trade::tests::word_slots_fill_in_order` | P3-006 | Sonnet 5.5 |
 | `rl_game::trade::tests::countdown_ends_a_trade_at_a_good_ratio_in_the_state_4_for_both_clans` | P3-032 | Sonnet 5.5 |
 | `rl_game::trade::tests::countdown_counts_up_on_the_period_when_open` | P3-032 | Sonnet 5.5 |
+| `rl_game::units::building_walk_tests::a_follower_walks_after_its_leader` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_follower_gets_into_its_leader` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_follower_that_cannot_get_in_stops` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::vehicles_follow_nobody` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_mine_layer_walks_to_its_tile_and_starts` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_mine_layer_off_its_tile_takes_the_next_one_while_it_has_mines` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_mine_is_laid_in_the_first_tick_of_the_work` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_mine_layer_goes_on_to_the_next_tile_or_back` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_builder_walks_to_its_site` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_builder_founds_the_building_where_it_stands` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_builder_without_the_means_stops` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_builder_waits_for_its_site_to_be_cleared` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_builder_that_ends_up_elsewhere_gives_up` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_wall_is_built_from_the_next_tile` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_builder_steps_off_the_tile_of_its_wall` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_blocked_piece_of_wall_is_left_out` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_builder_goes_to_a_building_to_repair_it` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_blow_of_the_hammer_takes_the_building_two_points_further` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_builder_strikes_only_in_time` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::only_the_player_hears_his_builders` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_finished_building_frees_the_builder` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_finished_piece_of_wall_leads_to_the_next` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_healer_walks_after_its_patient` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_healer_next_to_its_patient_starts` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_healer_gives_two_points_at_a_time_up_to_half_the_full_health` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_healer_goes_after_a_patient_that_walks_off` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::the_working_frame_holds_for_five_draws_on_average` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::other_types_have_nothing_to_tend` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_visitor_walks_to_its_building` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_visitor_moves_in_and_becomes_a_resident` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_visitor_that_is_refused_stops` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_building_of_type_8_of_the_clan_has_a_door_to_go_to` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::an_envoy_is_used_up_by_its_errand` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_flyer_goes_to_the_pad_of_its_building` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_flyer_turns_and_comes_down_every_other_tick` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_flyer_with_nothing_to_do_there_rises_and_goes_idle` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_vehicle_drives_to_the_door` | UT-02 | Opus 5.6 |
+| `rl_game::units::building_walk_tests::a_vehicle_drives_in_through_the_open_door` | UT-02 | Opus 5.6 |
 | `rl_game::units::clan_stats::tests::the_byte_at_da_is_capped_by_the_clan_entry` | P3-020 | Haiku 5.5 |
 | `rl_game::units::cursor::allied_with_a_pending_order_needs_a_close_facing` | tests | Haiku 5.5 |
 | `rl_game::units::cursor::allied_without_an_order_follows_the_command_flag` | tests | Haiku 5.5 |
@@ -696,6 +734,21 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::units::init::spawn_takes_the_first_free_slot` | P3-026 | Opus 5.5 |
 | `rl_game::units::kinds::tables_match_the_branches` | P3-003 | Sonnet 5.5 |
 | `rl_game::units::kinds::register_forms_keep_the_other_bits` | P3-003 | Sonnet 5.5 |
+| `rl_game::units::line_tests::the_facing_follows_the_signs_of_the_distance` | UT-02 | Opus 5.6 |
+| `rl_game::units::line_tests::a_step_off_the_map_gives_ffff` | UT-02 | Opus 5.6 |
+| `rl_game::units::line_tests::a_tile_blocks_by_its_flags_under_the_mask` | UT-02 | Opus 5.6 |
+| `rl_game::units::line_tests::a_gate_blocks_walkers_whatever_its_flags_say` | UT-02 | Opus 5.6 |
+| `rl_game::units::line_tests::a_large_unit_needs_the_tiles_to_the_left_and_above_too` | UT-02 | Opus 5.6 |
+| `rl_game::units::line_tests::a_unit_does_not_block_itself` | UT-02 | Opus 5.6 |
+| `rl_game::units::line_tests::a_large_unit_does_not_block_itself_with_any_of_its_tiles` | UT-02 | Opus 5.6 |
+| `rl_game::units::line_tests::a_unit_on_its_way_in_the_same_direction_is_no_obstacle` | UT-02 | Opus 5.6 |
+| `rl_game::units::line_tests::a_line_goes_diagonally_first_and_leaves_out_its_end` | UT-02 | Opus 5.6 |
+| `rl_game::units::line_tests::a_line_stops_at_a_blocked_tile_but_not_at_a_blocked_end` | UT-02 | Opus 5.6 |
+| `rl_game::units::line_tests::a_line_off_the_map_fails_at_the_edge` | UT-02 | Opus 5.6 |
+| `rl_game::units::line_tests::a_line_lasts_255_steps_at_most` | UT-02 | Opus 5.6 |
+| `rl_game::units::line_tests::smoothing_drops_a_loop_that_comes_back_next_to_itself` | UT-02 | Opus 5.6 |
+| `rl_game::units::line_tests::smoothing_straightens_a_bend_on_open_ground` | UT-02 | Opus 5.6 |
+| `rl_game::units::line_tests::smoothing_keeps_a_path_it_cannot_shorten` | UT-02 | Opus 5.6 |
 | `rl_game::units::make_way::idle_units_of_the_clan_are_moved_off_the_way` | P3-023 | Haiku 5.5 |
 | `rl_game::units::make_way::turning_wraps_the_direction_codes` | P3-023 | Haiku 5.5 |
 | `rl_game::units::map_draw_tests::every_type_and_mode_draws_without_faulting` | P3-030 | Sonnet 5.5 |
@@ -730,8 +783,34 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::units::request::target_that_is_the_start_finishes_at_once` | tests | Haiku 5.5 |
 | `rl_game::units::request::different_occupants_fail_with_result_7` | tests | Haiku 5.5 |
 | `rl_game::units::request::no_tile_at_all_fails_with_result_6` | tests | Haiku 5.5 |
-| `rl_game::units::route::turn_distance_wraps` | P3-018 | Opus 5.5 |
-| `rl_game::units::route::footprint_tiles_skip_the_map_edge` | P3-018 | Opus 5.5 |
+| `rl_game::units::route_tests::nothing_is_planned_without_a_pending_request` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::the_route_goes_round_the_nearer_end_of_a_wall` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::between_ways_of_the_same_length_a_draw_decides` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_large_unit_keeps_its_left_and_upper_tiles_clear_of_the_wall` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_side_that_ends_at_the_edge_of_the_map_is_dropped` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_wall_across_the_map_has_no_way_round` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_unit_with_every_neighbour_blocked_has_no_route` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_large_unit_walled_in_has_no_route` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::both_sides_failing_at_once_is_no_route_at_all` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_target_out_of_reach_is_given_up_at_the_first_blocker` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_failed_side_a_leaves_the_blockers_of_side_b` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_route_that_is_not_full_beats_the_blockers` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::blockers_are_listed_once_and_the_ground_never` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_large_unit_is_listed_with_its_four_parts` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_building_is_listed_by_its_region` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_full_blocker_list_takes_no_more` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::the_first_unit_is_kept_until_a_hostile_one_comes` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::only_walls_are_kept_as_building_targets` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_turn_takes_the_first_free_tile_on_its_side` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::the_wall_of_a_large_unit_is_the_blocked_tile_it_does_not_cover_next` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_straight_way_is_blocked_only_by_listed_blockers` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_unit_right_ahead_blocks_the_straight_way_and_is_listed` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_large_unit_is_stopped_by_what_any_of_its_tiles_meets` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::a_straight_way_of_255_steps_counts_as_there` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::turn_distance_wraps` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::footprint_tiles_skip_the_map_edge` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::the_own_word_comes_from_what_the_unit_stands_on` | UT-02 | Opus 5.6 |
+| `rl_game::units::route_tests::the_route_state_is_saved_field_by_field` | UT-02 | Opus 5.6 |
 | `rl_game::units::state_tests::turn_step_32_moves_the_short_way_when_the_counter_expires` | P3-005 | Haiku 5.5 |
 | `rl_game::units::state_tests::turn_step_16_derives_the_target_and_turns` | P3-005 | Haiku 5.5 |
 | `rl_game::units::state_tests::table_lookups_keep_the_upper_register_bytes` | P3-005 | Haiku 5.5 |
@@ -793,6 +872,50 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::units::unit_step_tests::a_caught_thief_is_lost_and_lowers_the_next_chance` | UT-03 | Opus 5.6 |
 | `rl_game::units::unit_step_tests::a_thief_takes_half_of_what_lies_above_the_theft_floor` | UT-03 | Opus 5.6 |
 | `rl_game::units::unit_step_tests::a_thief_brings_a_technology_only_from_a_clan_that_is_ahead` | UT-03 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_killed_walker_cries_out_and_leaves_its_tiles_to_others` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_death_out_of_sight_is_silent` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::only_vehicles_explode` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::passengers_get_out_of_a_dying_vehicle` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_dead_ai_unit_leaves_its_squad` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_timed_unit_vanishes_in_a_flash` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::the_dead_do_not_die_again` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_step_moves_the_offsets_along_the_facing` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_unit_arrives_after_32_parts_of_the_way` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::an_arriving_unit_takes_its_sight_along` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::units_of_nobody_uncover_nothing` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_mine_of_another_clan_goes_off_under_a_unit` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::only_walkers_that_live_get_hungry_on_the_way` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_unit_with_a_path_takes_its_next_tile` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_unit_at_the_end_of_its_path_or_blocked_asks_for_its_goal_again` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_new_step_gives_up_the_tile_the_unit_was_heading_for` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_unit_in_the_air_minds_only_the_air` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::tanks_crush_the_walkers_of_other_clans` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_blocked_step_to_the_goal_tries_the_direction_before` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_blocked_goal_next_to_the_unit_is_given_up` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_goal_step_skips_directions_off_the_map` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_step_starts_only_from_the_middle_of_a_tile` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_standing_unit_does_not_move_a_limb` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::walking_steps_through_the_frames` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_unit_walks_only_when_it_faces_about_the_right_way` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_moving_unit_turns_first` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::the_player_hears_his_own_vehicles_drive` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::an_order_walks_round_an_obstacle_to_its_goal` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::order_step_1_starts_over_and_unknown_ones_wait` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_route_is_asked_for_when_no_other_is_pending` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_route_for_a_unit_in_the_air_ignores_the_ground` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_unit_with_its_route_sets_off` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_unit_whose_route_is_still_planned_waits` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_unit_without_a_route_clears_the_way_or_gives_up` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_walled_in_unit_asks_again_after_20_ticks` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_unit_walks_to_the_door_of_its_building` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_unit_at_the_door_faces_it_then_opens_it` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_unit_goes_in_through_the_open_door` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_unit_eats_a_ration_when_its_time_is_up` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::research_and_the_unit_itself_stretch_the_time_between_meals` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::vehicles_and_units_inside_do_not_eat` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_hungry_unit_eats_from_its_load` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::a_starving_unit_loses_health_until_it_dies` | UT-02 | Opus 5.6 |
+| `rl_game::units::walk_tests::the_player_hears_his_units_complain_of_hunger` | UT-02 | Opus 5.6 |
 | `rl_game::units::work_tests::other_types_are_left_alone` | P3-G04 | Opus 5.5 |
 | `rl_game::units::work_tests::unknown_phases_do_nothing` | UT-03 | Opus 5.6 |
 | `rl_game::units::work_tests::walking_phases_take_an_order_step_until_the_target` | UT-03 | Opus 5.6 |
