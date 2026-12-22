@@ -70,6 +70,8 @@ mod unit_event_tests;
 #[cfg(test)]
 mod war_tests;
 #[cfg(test)]
+mod war_world_tests;
+#[cfg(test)]
 mod wave_tests;
 
 /// Guest `0x4846a7`: sets `clan`'s phase ([`AiClan::phase`]) and the value [`AI_PHASE_A`] holds
