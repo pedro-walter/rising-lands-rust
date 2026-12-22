@@ -167,7 +167,8 @@ def run_task(root, task, fetch, out, killed):
                 s = s.replace("{" + k + "}", v)
             return s
 
-        env = {k: v for k, v in os.environ.items() if not k.startswith("RL_")}
+        # PYENV_DIR and PWD are those of the shell that started the service, a worktree that may be gone by now.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("RL_") and k not in ("PYENV_DIR", "PWD", "OLDPWD")}
         env.update({k: fill(v) for k, v in task.get("env", {}).items()})
         cmd = [fill(a) for a in task["argv"]]
         if task.get("cpus") and shutil.which("taskset"):
