@@ -5,6 +5,8 @@
 //! screen hashes of every frame (`<name>.hashes`, `<state> <screen>` per line). Each run uses a fresh user directory under the work
 //! directory (`local/replay` by default), so saved games and options of the player never leak in.
 //!
+//! Beside them, the picture and the save files each run leaves are checked ([`crate::observe`]).
+//!
 //! The committed recordings and hashes were made by the original exe in the emulator (git tag
 //! `emu-final`, `docs/ORACLE.md`): `record` never writes over one.
 
@@ -122,6 +124,8 @@ impl Run {
             "RL_STATE_DUMP",
             "RL_SCREEN_DUMP",
             "RL_AUDIO_HASH",
+            "RL_PIXEL_HASHES",
+            "RL_PIXEL_BLOCK",
             // The two-copy harness (MP-01): a replay never opens a socket.
             "RL_MP_NET",
             "RL_MP_TRACE",
@@ -250,7 +254,9 @@ pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
             if let Some(f) = [&rec, &hashes, &audio].into_iter().find(|f| f.exists()) {
                 return Err(format!("{n}: {} exists and is not written over", f.display()).into());
             }
+            crate::observe::refuse_existing(o, n)?;
             let env = vec![
+                crate::observe::record_env(o, n),
                 ("RL_TICKS".into(), s.ticks.to_string()),
                 ("RL_SCRIPT".into(), s.steps.clone()),
                 ("RL_RECORD".into(), rec.display().to_string()),
@@ -266,6 +272,7 @@ pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
     });
     for ((n, _), r) in runs.iter().zip(res) {
         r.map_err(|e| format!("{n}: {e}"))?;
+        crate::observe::record_saves(o, n, &o.work.join(n).join("record"))?;
         let frames = read_hashes(&o.scenarios.join(format!("{n}.hashes")))?.len();
         println!("{n}: recorded {frames} frames");
     }
@@ -281,18 +288,19 @@ pub(crate) fn check_run(o: &Opts, n: &str, tag: &str, got: &[Frame]) -> bool {
 /// [`check_run`], with the run's wall time (seconds) at the end of the line.
 pub(crate) fn check_run_timed(o: &Opts, n: &str, tag: &str, got: &[Frame], secs: Option<f64>) -> bool {
     let time = secs.map_or(String::new(), |s| format!(" ({s:.1} s)"));
+    let mut same = true;
     match read_hashes(&o.scenarios.join(format!("{n}.hashes"))).ok() {
         Some(w) => match first_divergence(&w, got) {
             None => println!("{n} [{tag}]: {} frames identical to {n}.hashes{time}", got.len()),
             Some(f) => {
                 let what = what_differs(&w, got, f);
                 println!("{n} [{tag}]: DIVERGES from {n}.hashes at frame {f} ({what}){time}");
-                return false;
+                same = false;
             }
         },
         None => println!("{n} [{tag}]: {} frames (no {n}.hashes to compare){time}", got.len()),
     }
-    true
+    crate::observe::check(o, n, tag) && same
 }
 
 /// Replays `rec`, returning the per-frame hashes.
@@ -306,6 +314,7 @@ pub(crate) fn replay_run(o: &Opts, name: &str, rec: &Path, tag: &str, extra: &[(
         ("RL_TICKS".into(), "1000000".into()),
     ];
     env.extend(extra.iter().cloned());
+    env.push(crate::observe::run_env(&dir, tag)?);
     Run { args: Vec::new(), env, user: dir.join(format!("user-{tag}")) }.exec()?;
     read_hashes(&hashes)
 }

@@ -1,6 +1,6 @@
 # Scenarios (lockstep replay, P2-06)
 
-Each scenario is three files, none of which holds game data:
+Each scenario is these files, none of which holds game data:
 
 * `NAME.script`: launch flags (`args`), length in host ticks (`ticks`) and the scripted input in
   `rl-platform` syntax (`<tick>t:<action>`, one per line; `dbg:` lines run debug console commands).
@@ -13,13 +13,16 @@ Each scenario is three files, none of which holds game data:
 * `NAME.audio` (P6-11): what the mixer played, one line per host tick, `<hash> <peak>` (`RL_AUDIO_HASH`).
   `replay`, `validate` and the queue compare it; a scenario without one fails. It is separate from `.hashes`:
   the files of origin `original` are what the original's code made the port's mixer play (below).
+* `NAME.pixels`: the same picture without the surface's address, one line each 100 frames (P6-12,
+  `docs/ORACLE.md`).
+* `NAME.saves`: hash, size and name of each file the game wrote, for the scenarios that save (P6-12).
 
 ```
 cargo build --release -p rising-lands -p rl-tool
 target/release/rl-tool replay all           # every scenario against its hashes
 target/release/rl-tool validate all         # the difftest of the fixtures, and every replay twice
 target/release/rl-tool audio-hash all       # does the mixer play the same in two runs
-target/release/rl-tool record NAME          # NAME.rec, NAME.hashes and NAME.audio of a new scenario
+target/release/rl-tool record NAME          # NAME.rec, .hashes, .audio, .pixels (and .saves) of a new scenario
 ```
 
 `RL_INSTALL`/`RL_DISC` must point at the PT-BR release. Runs use fresh user directories under
@@ -35,7 +38,7 @@ behaviour has not changed. Re-recording one of the original's needs the owner's 
 The rest are what the ports played at `p6-base`. A scenario recorded before P6-11's build gets its file from
 `rl-tool audio-hash NAME`: copy `local/replay/NAME/audio-a.txt` to `scenarios/NAME.audio`.
 
-`BASELINES` lists every `.rec`, `.hashes` and `.audio` with its sha256 and origin, and `tools/baselines.py` (in `ci-local.sh` and CI)
+`BASELINES` lists every `.rec`, `.hashes`, `.audio`, `.pixels` and `.saves` with its sha256 and origin, and `tools/baselines.py` (in `ci-local.sh` and CI)
 fails on a changed, missing or unlisted one (`docs/ORACLE.md`). After `record`: `python3 -I tools/baselines.py --add --origin ports`.
 
 | scenario | frames | what it does |

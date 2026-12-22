@@ -154,6 +154,8 @@ pub struct Config {
     /// `RL_EXPECT_HASHES`: the run stops after the first frame whose hash differs from this file's.
     pub expect: Option<PathBuf>,
     pub dumps: Vec<(u64, PathBuf)>,
+    /// `RL_PIXEL_HASHES` ([`crate::pixels`]).
+    pub pixels: Option<PathBuf>,
     /// `RL_SCREEN_DUMP`: the screen as a PPM image at the end of these frames.
     pub screen_dumps: Vec<(u64, PathBuf)>,
     pub heap: bool,
@@ -184,6 +186,7 @@ impl Config {
             replay: p("RL_REPLAY"),
             hashes: p("RL_HASHES"),
             expect: p("RL_EXPECT_HASHES"),
+            pixels: p("RL_PIXEL_HASHES"),
             dumps: dumps("RL_STATE_DUMP")?,
             screen_dumps: dumps("RL_SCREEN_DUMP")?,
             heap: std::env::var("RL_HASH").map_or(true, |v| v != "image"),
@@ -192,6 +195,7 @@ impl Config {
         let on = c.record.is_some()
             || c.replay.is_some()
             || c.hashes.is_some()
+            || c.pixels.is_some()
             || !c.dumps.is_empty()
             || !c.screen_dumps.is_empty()
             || std::env::var_os("RL_LOCKSTEP").is_some();
@@ -229,6 +233,7 @@ pub struct Lockstep {
     /// The replay reached its end; the frontend should stop.
     pub finished: bool,
     hashes: Option<BufWriter<std::fs::File>>,
+    pixels: Option<crate::pixels::PixelLog>,
     /// Hashes to stop at the first divergence from (`Config::expect`).
     expect: Option<Vec<FrameHash>>,
     dumps: Vec<(u64, PathBuf)>,
@@ -322,6 +327,13 @@ impl Lockstep {
             finished: false,
             hashes: cfg.hashes.as_deref().map(create).transpose()?,
             expect: cfg.expect.as_deref().map(read_expected).transpose()?,
+            pixels: match &cfg.pixels {
+                Some(p) => {
+                    let block = std::env::var("RL_PIXEL_BLOCK").ok().and_then(|v| v.parse().ok());
+                    Some(crate::pixels::PixelLog::new(Box::new(create(p)?), block.unwrap_or(crate::pixels::BLOCK)))
+                }
+                None => None,
+            },
             dumps: cfg.dumps.clone(),
             screen_dumps: cfg.screen_dumps.clone(),
             heap: cfg.heap,
@@ -358,6 +370,9 @@ impl Lockstep {
         }
         if let Some(mut w) = self.hashes.take() {
             let _ = w.flush();
+        }
+        if let Some(mut w) = self.pixels.take() {
+            w.finish();
         }
     }
 }
@@ -588,7 +603,7 @@ pub fn hash_range(h: u64, lo: u32, bytes: &[u8]) -> u64 {
 
 /// Calls `f` with the guest bytes `[lo, hi)`: in place if they are in host-allocated guest
 /// memory, else copied out into `buf`.
-fn with_bytes<R>(c: &Core, lo: u32, hi: u32, buf: &mut Vec<u8>, f: impl FnOnce(&[u8]) -> R) -> R {
+pub(crate) fn with_bytes<R>(c: &Core, lo: u32, hi: u32, buf: &mut Vec<u8>, f: impl FnOnce(&[u8]) -> R) -> R {
     match c.slice(lo, hi) {
         Some(b) => f(b),
         None => {
@@ -614,7 +629,7 @@ pub fn state_hash(c: &Core) -> u64 {
 pub const NO_SCREEN: u64 = 0x6e6f_2073_6372_6565;
 
 /// The primary surface: its size, pixel memory and palette entries (`None`: no palette attached).
-fn primary(c: &Core) -> Option<(u32, u32, u32, Option<&[u8; 1024]>)> {
+pub(crate) fn primary(c: &Core) -> Option<(u32, u32, u32, Option<&[u8; 1024]>)> {
     let (s, pal) = c.com.ddraw.screen()?;
     Some((s.w, s.h, s.mem, pal))
 }
@@ -700,6 +715,9 @@ pub fn end_frame(c: &mut Core) {
     let due =
         |d: &[(u64, PathBuf)]| -> Vec<PathBuf> { d.iter().filter(|d| d.0 == frame).map(|d| d.1.clone()).collect() };
     let (state_dumps, screen_dumps) = (due(&ls.dumps), due(&ls.screen_dumps));
+    if let Some(p) = &mut ls.pixels {
+        p.add(frame, crate::pixels::pixel_hash(c));
+    }
     let hashing = ls.hashes.is_some() || ls.expect.is_some();
     c.lockstep = Some(ls);
     let h = hashing.then(|| FrameHash { state: state_hash(c), screen: screen_hash(c) });
@@ -960,6 +978,34 @@ mod tests {
         assert_eq!(d(0, h.screen), Some("state"));
         assert_eq!(d(0x1f, 0), Some("screen"));
         assert_eq!(d(0, 0), Some("state and screen"));
+    }
+
+    #[test]
+    fn pixel_hash_sees_the_picture_and_not_where_it_lies() {
+        use crate::core::{HEAP_BASE, wr_bytes};
+        use crate::pixels::pixel_hash;
+        use rl_host::ddraw::{Obj, Surface};
+        let shown = |mem: u32, pixels: &[u8], palette: [u8; 1024], w: u32| {
+            let mut c = com_core();
+            wr_bytes(&mut c, mem, pixels);
+            let s = Surface { w, h: 8 / w, mem, palette: Some(0x20), back: None, key: None };
+            c.com.ddraw.objs.insert(0x10, Obj::Surface(s));
+            c.com.ddraw.objs.insert(0x20, Obj::Palette(palette));
+            c.com.ddraw.primary = Some(0x10);
+            (pixel_hash(&c), screen_hash(&c))
+        };
+        assert_eq!(pixel_hash(&com_core()), NO_SCREEN);
+        let (px, pal) = ([0, 1, 2, 3, 4, 5, 6, 7], [0; 1024]);
+        let a = shown(HEAP_BASE + 0x100, &px, pal, 4);
+        let moved = shown(HEAP_BASE + 0x900, &px, pal, 4);
+        assert_eq!(a.0, moved.0);
+        assert_ne!(a.1, moved.1, "the screen column is keyed by the address");
+        let (mut other, mut colour, mut flags) = (px, pal, pal);
+        (other[5], colour[6], flags[7]) = (9, 1, 1);
+        assert_ne!(shown(HEAP_BASE + 0x100, &other, pal, 4).0, a.0, "a pixel");
+        assert_ne!(shown(HEAP_BASE + 0x100, &px, colour, 4).0, a.0, "a colour");
+        assert_eq!(shown(HEAP_BASE + 0x100, &px, flags, 4).0, a.0, "a flags byte");
+        assert_ne!(shown(HEAP_BASE + 0x100, &px, pal, 2).0, a.0, "the shape");
     }
 
     #[test]

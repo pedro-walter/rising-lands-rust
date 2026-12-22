@@ -2,6 +2,7 @@ mod audio;
 mod difftest;
 mod disc;
 mod mp;
+mod observe;
 mod replay;
 mod slice;
 mod validate;
@@ -21,7 +22,8 @@ usage:
                                          every port) and report differences
   rl-tool record [NAME...|all]           play scenarios/NAME.script headless, write NAME.rec
                                          (input) and NAME.hashes (state and screen hash per
-                                         frame); new scenarios only, nothing is written over
+                                         frame), NAME.pixels and, if the game saved, NAME.saves;
+                                         new scenarios only, nothing is written over
   rl-tool replay [--twice] [NAME...|all] replay recordings against NAME.hashes
   rl-tool validate [--dir DIR] [--clobber-ok REG,...] [-v] [--no-difftest] [--no-replay] [--no-twice]
                   [--ports ADDR|NAME,...] [NAME...|all]
