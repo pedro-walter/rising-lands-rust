@@ -284,7 +284,7 @@ fn shade_frame(ctx: &mut Ctx, slot: u16, (x, y): (u16, u16), sprite: u32) {
 mod tests {
     use super::*;
     use crate::layout::units::UNITS_PTR;
-    use crate::port::testing::{FlatBackend, pixel, sprite_screen};
+    use crate::port::testing::{FlatBackend, drawn, pixel, sprite_screen};
 
     const UNITS: u32 = 0x0080_0000;
 
@@ -387,5 +387,62 @@ mod tests {
         ctx.wr8(u + 0xda, 3);
         draw_unit(&mut ctx, 300, 300, 0x1201, 1);
         assert_eq!(pixel(&ctx, 300 + 0x26, 300 + 8), 0x80);
+    }
+
+    /// The pixels [`unit_frames`] leaves for a unit of `kind` and `owner` whose draw width is `w`.
+    fn frames(kind: u8, owner: u8, w: u16) -> Vec<u8> {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        sprite_screen(&mut ctx, 0x800..0xa00);
+        let u = unit(&ctx, 1);
+        ctx.wr8(u.addr, owner);
+        u.set_kind(&mut ctx, kind);
+        u.set_facing(&mut ctx, 1);
+        ctx.wr16(u.addr + 0xc2, w);
+        unit_frames(&mut ctx, 100, 100, 1);
+        drawn(&ctx).iter().map(|p| p.2).collect()
+    }
+
+    #[test]
+    fn a_unit_fades_in_steps_of_five_over_the_end_of_its_width() {
+        // Sprite 0x952 of type 1 has the value 0x52; each shading pass flips the top bit.
+        for (w, want) in [
+            (0, vec![0x52]),
+            (0x130, vec![0x52]),
+            (0x131, vec![0xd2]),
+            (0x136, vec![0x52]),
+            (0x13b, vec![0xd2]),
+            (0x140, vec![]),
+            (0x145, vec![0x80]),
+            (0x14a, vec![]),
+            (0x200, vec![]),
+        ] {
+            assert_eq!(frames(1, 0, w), want, "width {w:#x}");
+        }
+        // Nobody's unit: plain, darkened, and a second table per pass.
+        assert_eq!(frames(1, 0xc8, 0x13b), [0x52 ^ 0x80], "draw and darken, then three times two flips");
+    }
+
+    #[test]
+    fn some_types_are_not_drawn_this_way() {
+        for kind in [11, 0x11, 26, 0xff] {
+            assert_eq!(frames(kind, 0, 0), [], "type {kind:#x}");
+        }
+        assert_ne!(frames(0x12, 0, 0x145), []);
+    }
+
+    #[test]
+    #[should_panic(expected = "divide error")]
+    fn a_type_four_with_a_cap_below_five_divides_by_zero() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        let u = unit(&ctx, 1);
+        u.set_kind(&mut ctx, 4);
+        // The cap is the clan field plus 10, in a byte: this one is 0.
+        crate::layout::players::clan_entry(0, 4).set_b10(&mut ctx, 246);
+        ctx.wr8(u.addr + 0xda, 1);
+        draw_unit(&mut ctx, 100, 100, 0x1201, 1);
     }
 }
