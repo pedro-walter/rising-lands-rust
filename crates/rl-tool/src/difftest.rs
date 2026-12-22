@@ -194,7 +194,7 @@ pub fn cmd_difftest(a: &DifftestArgs) -> Res<bool> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Big fixtures share the budget, and one larger than all of it still runs.
@@ -229,17 +229,13 @@ mod tests {
         }
     }
 
-    /// A fixture of the RNG written to disk, then difftested through the command.
-    #[test]
-    fn difftest_reads_fixture_directories() {
-        let dir = std::env::temp_dir().join(format!("rl-tool-difftest-{}", std::process::id()));
-        let d = dir.join("0x4704dc");
-        std::fs::create_dir_all(&d).unwrap();
+    /// A passing fixture of `rng::rand_with_flags` (0x4704dc).
+    pub(crate) fn rng_fixture() -> Fixture {
         let entry = rl_game::port::Regs { esp: 0x0f0f_f000, eflags: 0x202, ..Default::default() };
         let mut exit = entry;
         exit.eax = 0x41a7;
         exit.esp += 4;
-        let fx = Fixture {
+        Fixture {
             addr: 0x4704dc,
             call: 0,
             entry,
@@ -249,7 +245,16 @@ mod tests {
             reads: vec![(0x497164, vec![1, 0, 0, 0]), (0x0f0f_f000, 0x401234u32.to_le_bytes().to_vec())],
             writes: vec![(0x497164, vec![0xa7, 0x41, 0, 0])],
             host: vec![],
-        };
+        }
+    }
+
+    /// A fixture of the RNG written to disk, then difftested through the command.
+    #[test]
+    fn difftest_reads_fixture_directories() {
+        let dir = std::env::temp_dir().join(format!("rl-tool-difftest-{}", std::process::id()));
+        let d = dir.join("0x4704dc");
+        std::fs::create_dir_all(&d).unwrap();
+        let fx = rng_fixture();
         std::fs::write(d.join("0.bin"), fx.to_bytes()).unwrap();
         let args = |p: &str| DifftestArgs {
             dir: dir.clone(),

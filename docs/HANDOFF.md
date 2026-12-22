@@ -73,8 +73,8 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 
 **Unit tests first (owner, 2026-12-18): workspace line coverage over 90% before P6 is even planned.** Baseline 62.3%.
 Batches UT-01 .. UT-20, one at a time; procedure, conventions and the per-batch table in `docs/UNIT_TESTS.md`, the model
-for each batch in `batches/README.md`. Done: UT-01 to UT-09, UT-11, UT-12, UT-16, UT-17, UT-18.
-Under way: UT-10, UT-13, UT-14, UT-15, UT-19; UT-20 closes. The synthetic maps `units/test_world.rs` (`battlefield` for
+for each batch in `batches/README.md`. Done: UT-01 to UT-09, UT-11, UT-12, UT-14, UT-16 to UT-19.
+Under way: UT-10, UT-13, UT-15; UT-20 closes. The synthetic maps `units/test_world.rs` (`battlefield` for
 fights) and `ai/test_world.rs` (`ai_world`, a computer player on it) `tick/screen_tests.rs` (`Stage`, a tick of any screen) and
 `buildings/test_world.rs` (`town`, buildings on the AI's map) are there for the other batches.
 

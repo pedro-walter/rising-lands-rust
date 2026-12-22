@@ -173,3 +173,7 @@ pub fn cmd_validate(a: &ValidateArgs) -> Res<bool> {
     }
     Ok(all)
 }
+
+#[cfg(test)]
+#[path = "validate_tests.rs"]
+pub(crate) mod tests;
