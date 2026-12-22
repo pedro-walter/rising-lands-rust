@@ -1,3 +1,4 @@
+use super::deposit::deliver;
 use super::lifecycle::{collapse, count_in, count_out};
 use super::test_world::*;
 use crate::layout::ai::AiClan;
@@ -198,6 +199,94 @@ fn c33_stone_alone_and_goods_on_a_taken_tile() {
     stock_up(&mut ctx, HUMAN, 40, 0, 0);
     count_out(&mut ctx, 1, HUMAN);
     assert_eq!((stocks(&ctx, HUMAN).0, goods(&ctx)), (0, vec![]));
+}
+
+#[test]
+fn c37_a_store_given_up_leaves_goods_of_its_own_clan() {
+    for is_fixed in [false, true] {
+        let mut b = if is_fixed { fixed(town()) } else { town() };
+        let mut ctx = b.ctx();
+        house(&mut ctx, 1, HUMAN, 3, TILE);
+        // The clan that last had a building come down is another one.
+        CLAN_4DFAB8.set(&mut ctx, OTHER);
+        stock_up(&mut ctx, HUMAN, 100, 60, 7);
+        stock_up(&mut ctx, OTHER, 40, 80, 7);
+        Storage::at(0).set_count(&mut ctx, 2);
+        count_out(&mut ctx, 1, HUMAN);
+        assert_eq!((Storage::at(0).count(&ctx), Storage::at(1).count(&ctx)), (1, 1));
+        let left = [HUMAN, OTHER].map(|clan| stocks(&ctx, clan));
+        let food = if is_fixed {
+            assert_eq!(left, [(50, 30, 7), (40, 80, 7)]);
+            50
+        } else {
+            assert_eq!(left, [(100, 60, 7), (20, 40, 7)]);
+            20
+        };
+        assert_eq!(on_the_ground(&ctx, 0x43), food, "fixed: {is_fixed}");
+    }
+}
+
+/// The pieces of goods of a class on the whole map.
+fn on_the_ground(ctx: &crate::port::Ctx, kind: u8) -> u32 {
+    goods(ctx).iter().filter(|(_, c)| c.0 == kind).map(|(_, c)| c.1 as u32).sum()
+}
+
+/// The stocks (food, stone) of a clan with a store for 300 after a delivery of `amount` pieces of
+/// `kind`, and the food and stone that lie on the ground then.
+fn delivery(is_fixed: bool, food: u16, stone: u16, kind: u8, amount: u16) -> ((u16, u16), (u32, u32)) {
+    let mut b = if is_fixed { fixed(town()) } else { town() };
+    let mut ctx = b.ctx();
+    crate::layout::RNG_SEED.set(&mut ctx, 1);
+    house(&mut ctx, 1, HUMAN, 3, TILE);
+    stock_up(&mut ctx, HUMAN, food, stone, 0);
+    let s = Storage::at(0);
+    s.set_capacity(&mut ctx, 300);
+    s.set_fill(&mut ctx, 0x55);
+    deliver(&mut ctx, kind, amount, HUMAN, 1);
+    let stored = (food + stone + amount).min(300);
+    assert_eq!(s.fill(&ctx) as u16, stored * 7 / 300);
+    let (food, stone, _) = stocks(&ctx, HUMAN);
+    ((food, stone), (on_the_ground(&ctx, 0x43), on_the_ground(&ctx, 0x44)))
+}
+
+#[test]
+fn a_store_takes_what_fits_and_the_rest_lies_beside_it() {
+    for is_fixed in [false, true] {
+        let deliver = |food, stone, kind, amount| delivery(is_fixed, food, stone, kind, amount);
+        assert_eq!(deliver(100, 100, 1, 10), ((110, 100), (0, 0)));
+        assert_eq!(deliver(100, 190, 2, 10), ((100, 200), (0, 0)), "just full");
+        assert_eq!(deliver(100, 196, 1, 10), ((104, 196), (6, 0)));
+        assert_eq!(deliver(100, 200, 2, 10), ((100, 200), (0, 10)), "full before");
+    }
+}
+
+#[test]
+fn c38_a_delivery_to_an_overfull_store_leaves_the_stock_as_it_is() {
+    // 500 in stock and room for 300: the surplus of 200 goes too, from the stock of the good delivered.
+    assert_eq!(delivery(false, 400, 100, 1, 10), ((200, 100), (210, 0)));
+    // Too little of that good: its stock goes below 0, which is the cap of 9999.
+    assert_eq!(delivery(false, 100, 400, 1, 10), ((9999, 400), (210, 0)));
+    assert_eq!(delivery(true, 400, 100, 1, 10), ((400, 100), (10, 0)));
+    assert_eq!(delivery(true, 100, 400, 1, 10), ((100, 400), (10, 0)));
+    assert_eq!(delivery(true, 100, 400, 2, 3), ((100, 400), (0, 3)));
+    assert_eq!(delivery(true, 301, 0, 1, 1), ((301, 0), (1, 0)), "over by one");
+}
+
+/// How a clan gets there in play: a store that is destroyed lowers what the stores hold, but its goods
+/// stay in the stock.
+#[test]
+fn a_destroyed_store_leaves_the_clan_with_more_than_its_stores_hold() {
+    let mut b = town();
+    let mut ctx = b.ctx();
+    house(&mut ctx, 1, HUMAN, 3, TILE);
+    stock_up(&mut ctx, HUMAN, 100, 100, 0);
+    let s = Storage::at(0);
+    s.set_count(&mut ctx, 2);
+    s.set_capacity(&mut ctx, 100);
+    collapse(&mut ctx, 1, HUMAN);
+    count_out(&mut ctx, 1, HUMAN);
+    assert_eq!((stocks(&ctx, HUMAN), goods(&ctx)), ((100, 100, 0), vec![]));
+    assert_eq!((s.count(&ctx), s.capacity(&ctx)), (1, 100));
 }
 
 #[test]
