@@ -911,22 +911,22 @@ pub fn find_kind_owner(ctx: &mut Ctx, kind: u8, owner: u8) -> u32 {
 }
 
 #[cfg(test)]
-pub(crate) mod test_world;
-#[cfg(test)]
-mod lifecycle_tests;
-#[cfg(test)]
-mod threats_tests;
-#[cfg(test)]
 mod construction_tests;
-#[cfg(test)]
-mod events_tests;
-#[cfg(test)]
-mod traffic_tests;
 #[cfg(test)]
 mod crew_tests;
 #[cfg(test)]
-mod tick_tests;
-#[cfg(test)]
-mod training_tests;
+mod events_tests;
 #[cfg(test)]
 mod kind_step_tests;
+#[cfg(test)]
+mod lifecycle_tests;
+#[cfg(test)]
+pub(crate) mod test_world;
+#[cfg(test)]
+mod threats_tests;
+#[cfg(test)]
+mod tick_tests;
+#[cfg(test)]
+mod traffic_tests;
+#[cfg(test)]
+mod training_tests;

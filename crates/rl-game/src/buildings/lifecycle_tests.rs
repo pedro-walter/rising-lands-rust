@@ -1,10 +1,10 @@
 use super::lifecycle::{collapse, count_in, count_out};
 use super::test_world::*;
+use crate::layout::ai::AiClan;
 use crate::layout::buildings::{
-    BUILDING_TABLE_4DD6E8, BuildingType, CLAN_4DFAB8, RESET_4DFB48, TYPE_18_COUNTS,
+    BUILDING_TABLE_4DD6E8, Building, BuildingType, CLAN_4DFAB8, RESET_4DFB48, TYPE_18_COUNTS,
 };
 use crate::layout::economy::{Storage, stock as stock_entry};
-use crate::layout::ai::AiClan;
 use crate::layout::ranking::CLAN_RECORDS;
 use crate::layout::sprites::UNIT_PAIR_WORDS;
 use crate::layout::video::SHAKE_AMOUNT;
@@ -203,8 +203,6 @@ fn collapse_of_walls_does_not_shake_and_type_14_gets_its_countdown() {
     collapse(&mut ctx, 3, HUMAN);
     assert_eq!((h.field_84(&ctx), SHAKE_AMOUNT.get(&ctx)), (0x113, 0x14));
 }
-
-use crate::layout::buildings::Building;
 
 #[test]
 fn collapse_of_another_clans_building_does_nothing() {

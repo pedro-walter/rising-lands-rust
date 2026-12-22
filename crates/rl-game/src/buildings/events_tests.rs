@@ -1,17 +1,17 @@
+use super::area::free_tile_near_corner;
 use super::events::{
     advance_construction, change_sound, claim_clan_slot, lower_alternate_progress, occupied, remove_building,
 };
 use super::test_world::*;
-use super::area::free_tile_near_corner;
 use super::{corner_tile, sites};
 use crate::layout::buildings::{Building, BuildingType, CLAN_BUILDING, UNAFFORDED_A};
 use crate::layout::economy::Storage;
 use crate::layout::map::{TERRAIN_MARKERS, TILE_OCCUPANT_PTR, VIEW_H, VIEW_W, VIEW_X};
 use crate::layout::units::{LIST_OWNER, unit};
 use crate::map::scan::watch_disc;
-use crate::units::lifecycle::remove_from_map;
 use crate::minimap::BUF_SHOWN;
 use crate::port::{Ctx, Mem};
+use crate::units::lifecycle::remove_from_map;
 
 /// 7 tiles from the middle of the view: full volume.
 const NEAR: u16 = 0x0505;

@@ -3,9 +3,7 @@ use super::corner_tile;
 use super::test_world::*;
 use super::training::{feed_group_units, send_group_unit, train_step};
 use crate::layout::TICK_COUNTER;
-use crate::layout::buildings::{
-    Building, BuildingType, EXTENT_ADJUST, PAID_WORDS, UNAFFORDED_A, UNAFFORDED_B,
-};
+use crate::layout::buildings::{Building, BuildingType, EXTENT_ADJUST, PAID_WORDS, UNAFFORDED_A, UNAFFORDED_B};
 use crate::layout::economy::Storage;
 use crate::layout::units::{Unit, UnitStats, unit};
 use crate::port::Ctx;

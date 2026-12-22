@@ -102,7 +102,10 @@ fn phase_3_takes_a_worker_aboard_and_leaves_the_building() {
     assert_eq!(entries(&mut ctx, u.addr + 0xa), [(1, 1)]);
     assert_eq!(entries(&mut ctx, list(h)), []);
     assert_eq!((h.owner(&ctx), CLAN_BUILDING.get(&ctx, 0)), (NOBODY, NONE));
-    assert_eq!((h.tag(&ctx), h.field_7e(&ctx), h.field_80(&ctx), h.level_rising(&ctx), h.state(&ctx)), (0xff, 0, 0, 0, 5));
+    assert_eq!(
+        (h.tag(&ctx), h.field_7e(&ctx), h.field_80(&ctx), h.level_rising(&ctx), h.state(&ctx)),
+        (0xff, 0, 0, 0, 5)
+    );
     remove_from_map(&mut ctx, 0);
     assert_eq!(watchers(&ctx, HUMAN, AT), 0);
 }
@@ -131,7 +134,9 @@ fn phase_3_of_a_type_0x14_keeps_its_counters() {
 
 #[test]
 fn phase_3_drops_the_watchers_of_the_building_type() {
-    for (kind, radius) in [(0, 0x14), (2, 10), (4, 5), (0xa, 7), (0xb, 7), (0x11, 4), (0x13, 4), (0x15, 4), (1, 8), (0xf, 8)] {
+    for (kind, radius) in
+        [(0, 0x14), (2, 10), (4, 5), (0xa, 7), (0xb, 7), (0x11, 4), (0x13, 4), (0x15, 4), (1, 8), (0xf, 8)]
+    {
         let mut b = town();
         let mut ctx = b.ctx();
         let h = leaving(&mut ctx, kind, 1);

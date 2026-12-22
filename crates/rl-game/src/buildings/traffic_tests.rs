@@ -1,8 +1,7 @@
 use super::area::tile_sprite;
+use super::corner_tile;
 use super::test_world::*;
 use super::traffic::{finish_training, receive_unit, task_step};
-use super::corner_tile;
-use crate::trade;
 use crate::layout::buildings::{Building, CLAN_BUILDING, TYPE_8_LIMIT};
 use crate::layout::economy::Storage;
 use crate::layout::ranking::RANK_COPY;
@@ -10,6 +9,7 @@ use crate::layout::trade::FLAG_4E2E7C;
 use crate::layout::units::{LIST_OWNER, UnitStats, unit};
 use crate::map::scan::watch_disc;
 use crate::port::{Ctx, Mem};
+use crate::trade;
 use crate::units::lifecycle::remove_from_map;
 
 const AT: u16 = 0x1010;
@@ -372,7 +372,9 @@ fn step_0x82_ends_the_task_once_the_charge_is_gone() {
 
 #[test]
 fn a_building_left_after_training_drops_the_watchers_of_its_type() {
-    for (kind, radius) in [(0, 0x14), (2, 10), (4, 5), (0xa, 7), (0xb, 7), (0x11, 4), (0x13, 4), (0x15, 4), (1, 8), (0xf, 8)] {
+    for (kind, radius) in
+        [(0, 0x14), (2, 10), (4, 5), (0xa, 7), (0xb, 7), (0x11, 4), (0x13, 4), (0x15, 4), (1, 8), (0xf, 8)]
+    {
         let mut b = town();
         let mut ctx = b.ctx();
         let h = trained(&mut ctx, kind);

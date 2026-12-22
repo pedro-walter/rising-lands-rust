@@ -1,6 +1,7 @@
 use super::area::occupied_centre;
 use super::kind_step::step;
 use super::test_world::*;
+use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::{
     BUILD_UNIT, BUILDING_TABLE_4DD6E8, Building, BuildingType, LOOP_FLAGS, NOVA_FRAMES, RELOAD_DELAYS,
     TURRET_RANGE_BUILDINGS, TURRET_RANGE_UNITS, TYPE_18_COUNTS,
@@ -12,7 +13,6 @@ use crate::layout::research::LAB_WORKERS;
 use crate::layout::sprites::UNIT_PAIR_WORDS;
 use crate::layout::trade::CLICK_FLAG;
 use crate::layout::units::{LIST_OWNER, UnitStats, unit};
-use crate::layout::TICK_COUNTER;
 use crate::misc::util::direction_index;
 use crate::port::{Ctx, Mem};
 
