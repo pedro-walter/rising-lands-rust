@@ -777,6 +777,10 @@ pub fn writable_sections(exe: &[u8]) -> Vec<(u32, u32)> {
 }
 
 #[cfg(test)]
+#[path = "lockstep_tests.rs"]
+mod file_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::AsCore;

@@ -74,3 +74,27 @@ pub fn select(log: bool, code: impl Fn(u32) -> Option<[u8; GUARD_LEN]>) -> Resul
     }
     Ok(natives)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn calls_are_counted_only_when_asked() {
+        let code = |_| None;
+        let plain = select(false, code).unwrap();
+        assert!(plain.calls().is_none());
+        // With no code to check, only unguarded ports are installed.
+        assert!(PORTS.iter().all(|p| plain.get(p.addr).is_some() == p.check.is_none()));
+        // A port whose guard matches is installed too (the flat tests' `add`), and its calls counted.
+        const ADD: u32 = 0x40_1020;
+        let mut natives = select(true, |a| (a == ADD).then_some(crate::flat::tests::stub(0xe2))).unwrap();
+        assert!(natives.get(ADD).is_some());
+        natives.count(ADD);
+        natives.count(ADD);
+        natives.count(1);
+        let counts = natives.calls().unwrap();
+        assert_eq!(counts.iter().map(|c| c.1).sum::<u64>(), 2);
+        assert_eq!(counts.iter().find(|c| c.1 == 2).unwrap().0.addr, ADD);
+    }
+}

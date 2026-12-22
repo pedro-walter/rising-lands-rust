@@ -47,3 +47,30 @@ pub fn snapshot(c: &Core) -> Option<(u32, u32, Vec<u8>)> {
     }
     Some((s.w, s.h, out))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_primary_surface_is_snapshot_through_its_palette() {
+        use crate::core::{HEAP_BASE, wr_bytes};
+        use rl_host::ddraw::{Obj, Surface};
+        let mut c = crate::testing::com_core();
+        assert!(snapshot(&c).is_none() && snapshot_indexed(&c).is_none());
+        let mem = HEAP_BASE + 0x40;
+        wr_bytes(&mut c, mem, &[1, 0, 1]);
+        c.com.ddraw.objs.insert(1, Obj::Surface(Surface { w: 3, h: 1, mem, palette: None, back: None, key: None }));
+        c.com.ddraw.primary = Some(1);
+        // No palette: black.
+        assert_eq!(snapshot(&c).unwrap(), (3, 1, [0, 0, 0, 255].repeat(3)));
+        let mut e = [0u8; 1024];
+        e[4..8].copy_from_slice(&[10, 20, 30, 7]);
+        c.com.ddraw.objs.insert(2, Obj::Palette(e));
+        c.com.ddraw.objs.insert(1, Obj::Surface(Surface { w: 3, h: 1, mem, palette: Some(2), back: None, key: None }));
+        let s = snapshot_indexed(&c).unwrap();
+        assert_eq!((s.w, s.h, s.pixels, s.palette[0], s.palette[1]), (3, 1, vec![1, 0, 1], [0; 3], [10, 20, 30]));
+        let rgba = [[10, 20, 30, 255], [0, 0, 0, 255], [10, 20, 30, 255]].concat();
+        assert_eq!(snapshot(&c).unwrap(), (3, 1, rgba));
+    }
+}

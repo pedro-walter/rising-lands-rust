@@ -882,6 +882,10 @@ pub fn build_id() -> String {
 }
 
 #[cfg(test)]
+#[path = "netsync_tests.rs"]
+mod file_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::{wr_bytes, wr32};
@@ -891,7 +895,7 @@ mod tests {
     use std::collections::VecDeque;
     use std::rc::Rc;
 
-    type Queue = Rc<RefCell<VecDeque<Event>>>;
+    pub(super) type Queue = Rc<RefCell<VecDeque<Event>>>;
 
     /// One end of a two-copy session in memory: what it sends on the sync channel arrives at the other.
     struct Link {
@@ -919,7 +923,7 @@ mod tests {
         }
     }
 
-    fn copy(hosting: bool, inbox: &Queue, other: &Queue) -> Core {
+    pub(super) fn copy(hosting: bool, inbox: &Queue, other: &Queue) -> Core {
         let mut uc = bare_core();
         let s = &mut uc;
         s.com.dplay = Objects::new(Link { hosting, inbox: inbox.clone(), other: other.clone() });
@@ -932,11 +936,11 @@ mod tests {
         uc
     }
 
-    fn shared(uc: &Core) -> u64 {
+    pub(super) fn shared(uc: &Core) -> u64 {
         hash_ranges(uc, &shared_ranges(uc, &uc.netsync.image))
     }
 
-    fn step(host: &mut Core, peer: &mut Core, counter: u32) {
+    pub(super) fn step(host: &mut Core, peer: &mut Core, counter: u32) {
         for uc in [&mut *host, &mut *peer] {
             wr32(uc, STEP_COUNTER, counter);
         }

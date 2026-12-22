@@ -994,6 +994,10 @@ impl Win32 for Imports<'_> {
 }
 
 #[cfg(test)]
+#[path = "win32_tests.rs"]
+mod file_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

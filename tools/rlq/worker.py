@@ -321,6 +321,17 @@ def metadata_token():
     return token
 
 
+def machine_load(prev):
+    """CPU share since `prev` (total and idle ticks), memory in GB (used, all), and the ticks for the next call."""
+    with open("/proc/stat") as f:
+        v = [int(x) for x in f.readline().split()[1:9]]
+    now = (sum(v), v[3] + v[4])
+    cpu = 1 - (now[1] - prev[1]) / (now[0] - prev[0]) if prev and now[0] > prev[0] else None
+    with open("/proc/meminfo") as f:
+        m = {x.split(":")[0]: int(x.split()[1]) / (1 << 20) for x in f}
+    return cpu, [m["MemTotal"] - m["MemAvailable"], m["MemTotal"]], now
+
+
 def cmd_serve(root, bucket, vm, idle):
     gcs = Gcs(bucket, metadata_token())
     running = {}
@@ -350,6 +361,7 @@ def cmd_serve(root, bucket, vm, idle):
 
     (root / "tmp").mkdir(parents=True, exist_ok=True)
     last, beat, errors = time.time(), 0.0, 0
+    ticks = machine_load(None)[2]
     while True:
         try:
             for name in gcs.list(f"inbox/{vm}/"):
@@ -368,7 +380,8 @@ def cmd_serve(root, bucket, vm, idle):
                 threading.Thread(target=one, args=(task, killed)).start()
             if time.time() - beat > 15:
                 beat = time.time()
-                gcs.put(f"hb/{vm}", json.dumps({"t": beat, "running": sorted(running)}).encode())
+                cpu, mem, ticks = machine_load(ticks)
+                gcs.put(f"hb/{vm}", json.dumps({"t": beat, "running": sorted(running), "cpu": cpu, "mem": mem}).encode())
             errors = 0
         except Exception as e:
             errors += 1

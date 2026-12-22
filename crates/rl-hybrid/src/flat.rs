@@ -119,6 +119,18 @@ impl FlatMachine {
     /// A machine running the executable `exe`, with the ported functions whose guards match its
     /// code.
     pub fn new(exe: &Path, install: &Path, disc: &Path, userdir: &Path) -> Result<FlatMachine, Box<dyn Error>> {
+        let zero_code = std::env::var_os("RL_FLAT_ZERO_CODE").is_some_and(|v| v == "1");
+        FlatMachine::load(exe, install, disc, userdir, zero_code)
+    }
+
+    /// [`FlatMachine::new`], with the code sections zeroed if `zero_code`.
+    fn load(
+        exe: &Path,
+        install: &Path,
+        disc: &Path,
+        userdir: &Path,
+        zero_code: bool,
+    ) -> Result<FlatMachine, Box<dyn Error>> {
         let bytes = std::fs::read(exe)?;
         let img = rl_mem::pe::load(&bytes)?;
         let mut core = Core::new(install, disc, userdir);
@@ -136,7 +148,7 @@ impl FlatMachine {
         // The experiment of P5-05 (does the game read its own code?): the code sections zeroed once
         // the ports' guards have been checked.
         let mut code_reads = None;
-        if std::env::var_os("RL_FLAT_ZERO_CODE").is_some_and(|v| v == "1") {
+        if zero_code {
             let code = code_sections(&bytes);
             for &(lo, hi) in &code {
                 core.write(lo, &vec![0; (hi - lo) as usize]);
@@ -513,11 +525,12 @@ pub(crate) mod tests {
     const WND_PROC: u32 = 0x401010;
     const ADD: u32 = 0x401020;
     const WAITS: u32 = 0x401030;
+    const WILD: u32 = 0x401050;
     /// No port here.
     const GUEST: u32 = 0x401f80;
 
     /// `mov al, mark; ret; nop...`: the guard of a test port.
-    const fn stub(mark: u8) -> [u8; 8] {
+    pub(crate) const fn stub(mark: u8) -> [u8; 8] {
         [0xb0, mark, 0xc3, 0x90, 0x90, 0x90, 0x90, 0x90]
     }
 
@@ -586,6 +599,10 @@ pub(crate) mod tests {
                     ctx.exit_process(0)
                 }
             },
+            5 => {
+                services(ctx);
+                ctx.exit_process(0)
+            }
             _ => {
                 let mut f = ctx.fpu();
                 ctx.wr32(SEEN, u32::from(f.cw) | u32::from(f.empty) << 16);
@@ -621,6 +638,43 @@ pub(crate) mod tests {
         a + b + c + d
     }
 
+    /// What program 5 finds, a word each from [`SEEN`].
+    fn services(ctx: &mut Resumable) {
+        let mut out = Vec::new();
+        out.push(u32::from(ctx.rules() == Default::default()));
+        // A port calls a port through the machine.
+        let regs = Regs { eax: 1, edx: 2, esi: 3, ..Regs::default() };
+        out.push(ctx.call(ADD, regs, &[4]).eax);
+        // Not a network game: the computer clans run here, and nobody is told anything.
+        out.push(u32::from(ctx.ai_tick_begin(2) == AiTick::Run));
+        ctx.ai_tick_end(2);
+        out.push(u32::from(ctx.deselect_by_command()));
+        out.push(u32::from(ctx.ai_notice_for(1)));
+        ctx.ai_notice(AiNotice { clan: 1, kind: 2, value: 3, slots: true });
+        out.push(ctx.ai_notices().len() as u32);
+        out.push(ctx.ai_notices().len() as u32);
+        ctx.host().skipped_steps.clone_from(&6);
+        // A key that is up does not end the step; one that is down does.
+        out.push(ctx.get_async_key_state(0x20));
+        out.push(ctx.get_async_key_state(0x41));
+        out.push(ctx.get_message(MSG));
+        out.push(ctx.rd32(MSG + 4));
+        // Half of a word past the end of mapped memory is dropped, and reads as zero.
+        let edge = rl_mem::HEAP_BASE + rl_mem::HEAP_SIZE - 2;
+        ctx.wr32(edge, 0x4433_2211);
+        out.push(ctx.rd32(edge));
+        for (i, v) in out.into_iter().enumerate() {
+            ctx.wr32(SEEN + 4 * i as u32, v);
+        }
+    }
+
+    /// Calls what is no port, from a port that cannot yield.
+    #[port(0x401050, abi = "-> eax", check = tag(0xe4))]
+    fn wild(ctx: &mut Ctx) -> u32 {
+        ctx.call(GUEST, Regs::default(), &[]);
+        7
+    }
+
     /// Polls: a console call of it is cut short.
     #[port(0x401030, abi = "-> eax", check = tag(0xe3), resumable)]
     fn waits(ctx: &mut Resumable) -> u32 {
@@ -630,8 +684,8 @@ pub(crate) mod tests {
     }
 
     fn exe() -> Vec<u8> {
-        let mut c = vec![0x90; 0x40];
-        for (at, mark) in [(MAIN, 0xe0), (WND_PROC, 0xe1), (ADD, 0xe2), (WAITS, 0xe3)] {
+        let mut c = vec![0x90; 0x60];
+        for (at, mark) in [(MAIN, 0xe0), (WND_PROC, 0xe1), (ADD, 0xe2), (WAITS, 0xe3), (WILD, 0xe4)] {
             let o = (at - 0x401000) as usize;
             c[o..o + 8].copy_from_slice(&stub(mark));
         }
@@ -720,5 +774,85 @@ pub(crate) mod tests {
         assert_eq!(code_sections(b"not an exe"), []);
         // The test exe marks no section executable.
         assert_eq!(code_sections(&exe()), []);
+    }
+
+    #[test]
+    fn the_ports_reach_the_host_through_the_machine() {
+        let mut m = flat(5);
+        m.core_mut().keys[0x41] = true;
+        m.core_mut().netsync.ai_notices_in = vec![AiNotice { clan: 0, kind: 1, value: 1, slots: false }];
+        // The key that is down ends the first step.
+        assert_eq!(m.step().unwrap(), None);
+        assert_eq!(m.core().skipped_steps, 6);
+        crate::input::post(m.core_mut(), 0x102, 7, 8);
+        // Then GetMessage takes the posted message, which ends the second.
+        assert_eq!(m.step().unwrap(), None);
+        assert_eq!(Driver::step(&mut m).unwrap(), Some(0));
+        let got: Vec<u32> = (0..12).map(|i| rd32(m.core(), SEEN + 4 * i)).collect();
+        assert_eq!(got[..7], [1, 10, 1, 0, 0, 1, 0]);
+        assert_eq!(got[7], 0, "key up");
+        assert_ne!(got[8] & 0x8000, 0, "key down");
+        assert_eq!(got[9..], [1, 0x102, 0x2211]);
+        assert_eq!(m.core().netsync.ai_notices_out.len(), 1);
+    }
+
+    #[test]
+    fn a_console_call_of_a_port_that_calls_guest_code_stops_the_machine() {
+        let mut m = flat(0);
+        assert_eq!(m.step().unwrap(), None);
+        let e = m.console_call(WILD, [0; 4], None, None, &[]).unwrap_err();
+        assert!(e.contains("0x401f80 is not a port"), "{e}");
+        assert!(m.step().is_err());
+    }
+
+    /// Loads the test exe after `patch`; `zero` as `RL_FLAT_ZERO_CODE=1`.
+    fn load(patch: impl FnOnce(&mut Vec<u8>), zero: bool) -> Result<FlatMachine, String> {
+        let d = dir();
+        let mut bytes = exe();
+        patch(&mut bytes);
+        std::fs::write(d.join("TEST.EXE"), bytes).unwrap();
+        FlatMachine::load(&d.join("TEST.EXE"), &d, &d, &d, zero).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn the_entry_point_must_be_a_resumable_port() {
+        // The optional header's entry point, at 0x58 + 16 in the test exe.
+        let entry = |rva: u32| move |b: &mut Vec<u8>| b[0x68..0x6c].copy_from_slice(&rva.to_le_bytes());
+        let e = load(entry(0x1f80), false).err().unwrap();
+        assert!(e.contains("0x401f80 is not a port"), "{e}");
+        let e = load(entry(ADD - 0x40_0000), false).err().unwrap();
+        assert!(e.contains("0x401020 is not a resumable port"), "{e}");
+    }
+
+    /// Makes the test exe's first section code, in a form `goblin` reads: it wants the PE header
+    /// past 0x40, and besides what the loader reads the section and file alignments and the number
+    /// of data directories.
+    fn mark_code(b: &mut [u8]) {
+        b.copy_within(0x40..0x1b0, 0x48);
+        b[0x40..0x48].fill(0);
+        b[0x3c] = 0x48;
+        let opt = 0x60;
+        for (at, v) in [(32, 0x1000u32), (36, 0x200), (92, 16), (0xe0 + 36, 0x6000_0020)] {
+            b[opt + at..opt + at + 4].copy_from_slice(&v.to_le_bytes());
+        }
+    }
+
+    #[test]
+    fn the_code_sections_can_be_zeroed_once_the_guards_are_checked() {
+        let mut bytes = exe();
+        mark_code(&mut bytes);
+        goblin::pe::PE::parse(&bytes).expect("a well-formed exe");
+        assert_eq!(code_sections(&bytes), [(0x40_1000, 0x40_2000)]);
+        let plain = load(|b| mark_code(b), false).unwrap();
+        assert_eq!(crate::core::rd_bytes(plain.core(), ADD, 1), [0xb0]);
+        let mut m = load(|b| mark_code(b), true).unwrap();
+        assert_eq!(crate::core::rd_bytes(m.core(), ADD, 8), [0; 8]);
+        assert!(m.st.natives.get(ADD).is_some(), "checked before");
+        // Reads of the zeroed code are noted, once per address; others are not.
+        let seen = |m: &FlatMachine| m.st.code_reads.as_ref().unwrap().1.iter().copied().collect::<Vec<_>>();
+        for addr in [ADD, ADD, 0x40_0ffc, 0x40_0ffe, 0x40_1ffe, 0x40_2000] {
+            mem_read(&mut m.st, addr, &mut [0; 4]);
+        }
+        assert_eq!(seen(&m), [0x40_0ffe, ADD, 0x40_1ffe]);
     }
 }
