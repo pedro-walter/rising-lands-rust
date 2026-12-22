@@ -21,7 +21,7 @@ pub mod x86;
 pub mod x87;
 
 pub use flat::Flat;
-pub use view::{Array, Global, Scalar};
+pub use view::{Array, Global, RecordField, Scalar};
 
 /// Declares a record view: a `Copy` struct holding the guest address of one record, with a
 /// getter, a `set_` setter and an `_addr` address per field. Field types are [`Scalar`]s or

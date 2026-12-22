@@ -90,6 +90,8 @@ The owner is to playtest them.
 The owner playtests P6-02 to P6-04 meanwhile (`local/playtest/rising-lands`, with P6-04 since the evening of 2026-12-22, started with
 `RL_RULES=fixed`); nobody has played them yet.
 
+**Playtest saves**: `local/playtest/play-saves.sh SET [fixed|original]`, 18 saves in three sets, what to do and what to expect in `local/playtest/saves/README.md` (local only; made by the scripts in `saves/make/`). Open: C34 is not heard in normal play (`docs/FIXES.md`); a "CACHE BLOC TRAME" placeholder picture was seen once beside the crater after loading line 1 of set 3 under `fixed`, not looked into.
+
 **P6-04 is done (2026-12-22)**: C37 (a store given up leaves its own clan's goods) and C38 (a delivery to an overfull store leaves the
 stock alone), on with `RL_RULES=fixed` only. Confirmed, not fixed, for the owner: dead monsters stay in `MONSTER_ORDER_TOTAL` and stop
 the waves of a long game (mission 22 after about 24 minutes, mission 24 after about 42; a fix makes late missions harder);
@@ -99,6 +101,7 @@ the waves of a long game (mission 22 after about 24 minutes, mission 24 after ab
 P6-10 is done: tag `p6-base`, frozen binaries in `local/oracle-archive/p6-base/`, `scenarios/BASELINES` and its guard `tools/baselines.py` (`docs/ORACLE.md`).
 P6-11 is done: `replay`, `validate` and the queue also compare the sound with `scenarios/*.audio` (48 of 57 from the original's code); `rl-tool record` writes all a new scenario needs.
 P6-12 is done: `.pixels` (the picture without addresses) and `.saves` (written save files) are compared as well; saves of the original format hold no heap addresses (`docs/ORACLE.md`).
+P6-13 is done: `rl-tool digest NAME` names the subsystem, field and record where a build leaves its `.hashes`. The table (`rl-game/src/digest/table.rs`) shows two groups with no owner in part C of the plan that the game's rules depend on: the session values (tick, step counter, ..) and the clans' command records (`0x4e2458`).
 Until 2026-12-23 13:00 batches run in parallel, on branches in worktrees (owner); after that one at a time again.
 The queue's cloud is off on the owner's word.
 

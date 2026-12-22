@@ -80,10 +80,20 @@ pub fn expand(v: View) -> proc_macro2::TokenStream {
         pub const COUNT: u32 = #c;)
     });
     let mut items = Vec::new();
+    let mut names = Vec::new();
     for f in fields {
         let Field { attrs, name: f, ty, off } = f;
         let set = format_ident!("set_{}", f);
         let addr = format_ident!("{}_addr", f);
+        let text = f.to_string();
+        let size = match &ty {
+            Type::Array(arr) => {
+                let (elem, len) = (&arr.elem, &arr.len);
+                quote!(<#elem as ::rl_mem::Scalar>::SIZE * #len)
+            }
+            ty => quote!(<#ty as ::rl_mem::Scalar>::SIZE),
+        };
+        names.push(quote!(::rl_mem::RecordField { name: #text, off: #off, size: #size }));
         let at_doc = |what: String| format!("{what} at `+{}`.", quote!(#off));
         match ty {
             Type::Array(arr) => {
@@ -144,6 +154,8 @@ pub fn expand(v: View) -> proc_macro2::TokenStream {
         impl #name {
             /// Bytes from one record to the next.
             pub const STRIDE: u32 = #stride;
+            /// The fields by name, in the order written (they may overlap and leave gaps).
+            pub const FIELDS: &'static [::rl_mem::RecordField] = &[#(#names),*];
             #at
             #count
             /// The record at guest address `addr`.

@@ -117,6 +117,8 @@ pub struct Core {
     pub skipped_steps: u32,
     /// The two-copy multiplayer trace (`RL_MP_TRACE`, [`crate::mp`]).
     pub mp_trace: Option<Box<crate::mp::Trace>>,
+    /// The digests by subsystem of every frame (`RL_DIGEST`, [`crate::digest`]).
+    pub digest: Option<Box<crate::digest::Trace>>,
     /// Keeping network peers in step (MP-02, [`crate::netsync`]).
     pub netsync: crate::netsync::Netsync,
     /// Guest memory, all of it host-allocated ([`HostRam`]): the image, the stack, the heap, the stubs.
@@ -162,6 +164,7 @@ impl Core {
             lockstep: None,
             skipped_steps: 0,
             mp_trace: None,
+            digest: None,
             netsync: Default::default(),
             ram: Vec::new(),
         }
@@ -374,6 +377,7 @@ impl Core {
             self.netsync.image = crate::lockstep::writable_sections(exe);
         }
         self.mp_trace = crate::mp::Trace::from_env()?.map(Box::new);
+        self.digest = crate::digest::Trace::from_env()?.map(Box::new);
         if let Some(cfg) = config {
             let mut ls = crate::lockstep::Lockstep::new(&cfg, crate::lockstep::writable_sections(exe))?;
             ls.set_rules(self.rules.profile)?;

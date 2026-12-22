@@ -96,7 +96,8 @@ mod tests {
     fn folders_hang_off_the_base() {
         let l = Layout::new(PathBuf::from("/b"));
         assert_eq!(l.install_dir(), PathBuf::from("/b/disc/INSTALHD"));
-        assert_eq!(l.game_args(), vec!["/b/disc/INSTALHD".to_string(), "/b/disc".to_string()]);
+        let args: Vec<PathBuf> = l.game_args().iter().map(PathBuf::from).collect();
+        assert_eq!(args, [PathBuf::from("/b/disc/INSTALHD"), PathBuf::from("/b/disc")]);
         assert!(!l.is_installed());
     }
 }

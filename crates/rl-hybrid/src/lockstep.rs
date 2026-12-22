@@ -768,6 +768,7 @@ pub fn end_frame(c: &mut Core) {
         }
     }
     crate::mp::end_frame(c);
+    crate::digest::end_frame(c);
     let ls = c.lockstep.as_mut().unwrap();
     if let (Some(w), Some(h)) = (&mut ls.hashes, h) {
         let mut line = h.to_line();
