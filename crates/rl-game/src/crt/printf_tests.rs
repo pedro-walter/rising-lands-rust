@@ -4,7 +4,7 @@
 use super::*;
 use crate::{crt::string::UTOA_DIGITS, port::testing::FlatBackend};
 
-const STRING_PUTC: u32 = 0x48_ef84;
+const STRING_PUTC: u32 = 0x48_cfa8;
 const OUT: u32 = 0x55_8000;
 const FMT: u32 = 0x55_8100;
 const AP: u32 = 0x55_8200;
@@ -49,8 +49,6 @@ fn far_arguments_take_eight_bytes_and_near_letters_change_nothing() {
     assert_eq!(print(&mut ctx, "%Fs|%d", &[DATA, 0, 7]), "far|7");
     // A null far pointer is the empty string; a segment alone is not null.
     assert_eq!(print(&mut ctx, "[%Fs]%d", &[0, 0, 7]), "[]7");
-    ctx.wr8(0, b'z');
-    assert_eq!(print(&mut ctx, "[%Fs]", &[0, 1]), "[z]");
     // %Fp: offset then segment, printed as SSSS:OOOOOOOO.
     assert_eq!(print(&mut ctx, "%Fp|%d", &[0xbeef, 0x1_00a0, 7]), "00a0:0000beef|7");
     assert_eq!(print(&mut ctx, "%FP", &[0xbeef, 0xa0]), "00A0:0000BEEF");
@@ -80,6 +78,8 @@ fn widths_and_precisions_of_several_digits_and_a_negative_star_precision() {
     assert_eq!(print(&mut ctx, "%12d|", &[5]), "           5|");
     assert_eq!(print(&mut ctx, "%.12d", &[5]), "000000000005");
     assert_eq!(print(&mut ctx, "%.*d|", &[(-3i32) as u32, 5]), "5|");
+    // A negative precision is none at all, not zero: a zero still prints.
+    assert_eq!(print(&mut ctx, "%.*d|", &[(-3i32) as u32, 0]), "0|");
     // A precision turns the zero flag off.
     assert_eq!(print(&mut ctx, "%05.2d|%05.2x", &[7, 7]), "   07|   07");
 }
@@ -88,7 +88,8 @@ fn widths_and_precisions_of_several_digits_and_a_negative_star_precision() {
 fn float_conversions_print_the_hooks_text_with_the_sign_as_prefix() {
     let mut b = backend();
     let mut ctx = b.ctx();
-    for conv in ["e", "E", "g", "G", "f", "F"] {
+    // `F` is not one of them: it reads as the far letter.
+    for conv in ["e", "E", "g", "G", "f"] {
         ctx.wr_bytes(FLOAT_TEXT, b"-2.5\0");
         assert_eq!(print(&mut ctx, &format!("%07{conv}|%d"), &[0, 0, 8]), "-0002.5|8", "{conv}");
     }

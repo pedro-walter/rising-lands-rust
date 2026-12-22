@@ -41,7 +41,7 @@ fn wide_characters_and_strings_are_stored_as_words() {
 fn n_is_skipped_when_suppressed_and_a_word_with_h() {
     let mut b = backend();
     let mut ctx = b.ctx();
-    assert_eq!(fresh(&mut ctx, b"ab", b"ab%*n%hn"), NONE);
+    assert_eq!(fresh(&mut ctx, b"ab", b"ab%*n%hn"), 0, "a count is not an assignment");
     assert_eq!(ctx.rd32(OUT), 0xffff_0002, "the first argument, its low word only");
     assert_eq!(ctx.rd32(OUT + 0x40), 0xffff_ffff);
 }

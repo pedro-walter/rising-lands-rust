@@ -168,8 +168,9 @@ fn cancel_during_the_download_goes_back_to_the_start() {
         if path != "/zip" {
             return reply(s, "404 Not Found", "", b"");
         }
-        // One byte of two, then wait for the test.
-        let _ = write!(s, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n{ZIP_TYPE}\r\na");
+        // A quarter of a MiB (the step at which the download reports), then wait for the test.
+        let _ = write!(s, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n{ZIP_TYPE}\r\n", 1 << 20);
+        let _ = s.write_all(&[0; 256 * 1024]);
         let _ = held.lock().unwrap().recv();
         let _ = s.write_all(b"b");
     });
@@ -178,8 +179,8 @@ fn cancel_during_the_download_goes_back_to_the_start() {
     sys.download_url = format!("{url}/zip");
     let mut w = Window::open(Layout::new(t.join("base")), sys, None, false);
     w.click("Install and play");
-    w.wait("reported the download", |w| w.shows("Downloading the game disc... 0 of 0 MB"));
-    assert!(w.shows("30%"), "half of the download's 60%: {:?}", w.texts);
+    w.wait("reported the download", |w| w.shows("Downloading the game disc... 0 of 1 MB"));
+    assert!(w.shows("15%"), "a quarter of the download's 60%: {:?}", w.texts);
     w.click("Cancel");
     assert!(w.app.cancel.load(Ordering::Relaxed));
     release.send(()).unwrap();
