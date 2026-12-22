@@ -128,6 +128,7 @@ fn drop_selection(c: &mut Ctx) {
 
 #[test]
 fn selecting_commands_replace_the_selection() {
+    // no-assert: `plain` compares the two games (in `same_as_after`)
     // 1: the units in a rectangle; 2: a building; 3: nothing.
     plain([1, 0x0c, 0x05, 0, 0], |c| {
         drop_selection(c);
@@ -151,6 +152,7 @@ fn selecting_commands_replace_the_selection() {
 
 #[test]
 fn orders_to_a_tile_or_target_reach_the_picked_units() {
+    // no-assert: `plain` compares the two games (in `same_as_after`)
     plain([4, 2, 0x1515, 0, 0], |c| squad::order_build(c, HUMAN, 2, 0x1515));
     plain([5, 0x1516, 0, 0, 0], |c| squad::order_send_to(c, HUMAN, 0x1516));
     plain([6, 0x1517, 3, 0x0207, 9], |c| {
@@ -236,6 +238,7 @@ fn building_commands() {
 
 #[test]
 fn barter_commands() {
+    // no-assert: `plain` compares the two games (in `same_as_after`)
     plain([0x17, OTHER as u16, 0, 0, 0], |c| trade::swap::finish(c, HUMAN, OTHER));
     plain([0x18, 0, 0, 0, 0], |c| trade::reset_partner(c, HUMAN));
     plain([0x19, 0, 0, 0, 0], |c| trade::hand_over_offered_units(c, HUMAN));
