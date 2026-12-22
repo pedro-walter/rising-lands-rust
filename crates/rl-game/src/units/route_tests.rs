@@ -183,6 +183,13 @@ fn a_large_unit_walled_in_has_no_route() {
         rock(&mut ctx, y << 8 | x);
     }
     assert_eq!(route(&mut ctx, TRUCK, HERE, 0x1016), (8, vec![]));
+    // In the corner of the map its edges do for half of the ring.
+    let mut b = terrain();
+    let mut ctx = b.ctx();
+    for t in [0x0002, 0x0102, 0x0202, 0x0201, 0x0200] {
+        rock(&mut ctx, t);
+    }
+    assert_eq!(route(&mut ctx, TRUCK, 0x0101, 0x0107), (8, vec![]));
 }
 
 #[test]

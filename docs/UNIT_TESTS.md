@@ -82,7 +82,7 @@ small leftover files and libc behaviour, escalating to sonnet if a file resists 
 | batch | model | lines | uncovered | % on 2026-12-18 | after |
 |---|---|---|---|---|---|
 | UT-01 Coverage tool, baseline, test conventions (no files of its own; every other batch depends on it) | sonnet | | | | |
-| UT-02 Units: walking and routes | opus | 1592 | 1500 | 5.8 | |
+| UT-02 Units: walking and routes | opus | 1592 | 1500 | 5.8 | 99.0 |
 | UT-03 Units: unit step and work step (the giants) | opus | 1210 | 1068 | 11.7 | 99.5 |
 | UT-04 Units: combat and projectiles | opus | 1239 | 963 | 22.3 | |
 | UT-05 Units: lifecycle, orders, carriers, selection | sonnet | 4749 | 1772 | 62.7 | |
