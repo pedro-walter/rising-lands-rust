@@ -152,7 +152,7 @@ fn rubble(d: [u32; 12]) -> Vec<Rubble> {
     let mut at = d.into_iter();
     (0..4)
         .map(|_| {
-            if at.next().unwrap() % 3 == 0 {
+            if at.next().unwrap().is_multiple_of(3) {
                 Rubble::Class((at.next().unwrap() % 0xb + 0xc) as u8)
             } else {
                 Rubble::Image(((at.next().unwrap() & 7) + 0x19d) as u16)

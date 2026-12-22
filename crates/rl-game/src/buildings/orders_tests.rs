@@ -180,8 +180,11 @@ fn a_finished_site_is_queued_once() {
     assert_eq!((h.field_7e(ctx), h.queue(ctx)), (5, 0));
 }
 
+/// The flags, the stock, the free tile and the work words after an order.
+type Ordered = ((u8, u8, u8, u8), (u16, u16, u16), u16, (u16, u16, u16));
+
 /// Orders a unit of type 5 costing (10, 20, 30) from a building of type `kind`.
-fn order(kind: u8, active: u8, stocks_: (u16, u16, u16)) -> ((u8, u8, u8, u8), (u16, u16, u16), u16, (u16, u16, u16)) {
+fn order(kind: u8, active: u8, stocks_: (u16, u16, u16)) -> Ordered {
     let mut b = town();
     let ctx = &mut b.ctx();
     let h = house(ctx, HOUSE, OTHER, kind, AT);
@@ -215,7 +218,7 @@ fn an_order_is_paid_and_starts_the_training() {
 
 #[test]
 fn an_order_needs_a_training_building_and_all_three_costs() {
-    let refused = |r: ((u8, u8, u8, u8), (u16, u16, u16), u16, (u16, u16, u16)), stock: (u16, u16, u16)| {
+    let refused = |r: Ordered, stock: (u16, u16, u16)| {
         assert_eq!((r.0.0, r.0.2, r.1, r.3), (5, 1, stock, (7, 8, 9)));
     };
     refused(order(8, 0, (100, 100, 100)), (100, 100, 100));
