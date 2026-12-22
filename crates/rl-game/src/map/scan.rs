@@ -339,3 +339,7 @@ pub fn spread_row(ctx: &mut Ctx) {
         SPREAD_ROW.set(ctx, 1);
     }
 }
+
+#[cfg(test)]
+#[path = "scan_tests.rs"]
+mod tests;

@@ -145,9 +145,30 @@ fn load_script(p: &Path, out: &Path) -> Res<(Script, Extra)> {
     Ok((s, extra))
 }
 
+/// Where a pair's game and files come from: the environment's, or a test's stand-ins.
+#[derive(Clone, Debug, Default)]
+pub struct Env {
+    /// The game binary; `None`: [`game_bin`].
+    pub game: Option<PathBuf>,
+    /// `RL_DISC`, the disc root.
+    pub disc: PathBuf,
+    /// `RL_INSTALL`, for `user-copy`.
+    pub install: Option<PathBuf>,
+}
+
+impl Env {
+    fn from_env() -> Env {
+        Env {
+            game: None,
+            disc: std::env::var_os("RL_DISC").map_or_else(|| PathBuf::from("original"), PathBuf::from),
+            install: std::env::var_os("RL_INSTALL").map(PathBuf::from),
+        }
+    }
+}
+
 /// `user-copy`: the installed file at `rel` into `user`, its last byte changed.
-fn user_copy(rel: &str, user: &Path) -> Res<()> {
-    let install = std::env::var_os("RL_INSTALL").map(PathBuf::from).ok_or("user-copy needs RL_INSTALL")?;
+fn user_copy(rel: &str, install: Option<&Path>, user: &Path) -> Res<()> {
+    let install = install.ok_or("user-copy needs RL_INSTALL")?;
     let src = install.join(rel);
     let mut d = std::fs::read(&src).map_err(|e| format!("{}: {e}", src.display()))?;
     if let Some(b) = d.last_mut() {
@@ -160,18 +181,27 @@ fn user_copy(rel: &str, user: &Path) -> Res<()> {
 }
 
 /// Starts one copy. Its log goes to `dir.log`.
-fn spawn((s, x): &(Script, Extra), dir: &Path, port: u16, o: &PairOpts) -> Res<Child> {
-    let disc = std::env::var_os("RL_DISC").map_or_else(|| PathBuf::from("original"), PathBuf::from);
+fn spawn((s, x): &(Script, Extra), dir: &Path, port: u16, o: &PairOpts, env: &Env) -> Res<Child> {
+    let disc = &env.disc;
     if !["WORLD", "World", "world"].iter().any(|w| disc.join(w).is_dir()) {
         return Err(format!("no WORLD folder in the disc root {}: set RL_DISC", disc.display()).into());
     }
     let user = dir.join("user");
     std::fs::create_dir_all(&user)?;
     for rel in &x.user_copies {
-        user_copy(rel, &user)?;
+        user_copy(rel, env.install.as_deref(), &user)?;
     }
     let log = std::fs::File::create(dir.with_extension("log"))?;
-    let mut c = Command::new(game_bin()?);
+    let game = match &env.game {
+        Some(g) => g.clone(),
+        None => game_bin()?,
+    };
+    Ok(command(&game, (s, x), dir, port, o).stderr(log).spawn()?)
+}
+
+/// The command line and environment of one copy.
+fn command(game: &Path, (s, x): (&Script, &Extra), dir: &Path, port: u16, o: &PairOpts) -> Command {
+    let mut c = Command::new(game);
     c.args(&s.args);
     for k in ["RL_RECORD", "RL_REPLAY", "RL_HASHES", "RL_EXPECT_HASHES", "RL_STATE_DUMP", "RL_SCREEN_DUMP", "RL_JOIN"] {
         c.env_remove(k);
@@ -185,7 +215,7 @@ fn spawn((s, x): &(Script, Extra), dir: &Path, port: u16, o: &PairOpts) -> Res<C
         c.env(k, v);
     }
     c.env("RL_HEADLESS", "1")
-        .env("RL_USERDIR", &user)
+        .env("RL_USERDIR", dir.join("user"))
         .env("RL_SCRIPT", &s.steps)
         .env("RL_TICKS", s.ticks.to_string())
         .env("RL_LOCKSTEP", "1")
@@ -196,9 +226,8 @@ fn spawn((s, x): &(Script, Extra), dir: &Path, port: u16, o: &PairOpts) -> Res<C
         .env("RL_REALTIME", "1")
         .env("RL_MP_TRACE", dir)
         .env("RL_MP_DUMPS", &o.dumps)
-        .stdout(Stdio::null())
-        .stderr(log);
-    Ok(c.spawn()?)
+        .stdout(Stdio::null());
+    c
 }
 
 /// Waits for `child` until `deadline`, then stops it (by its own handle: only what we started).
@@ -223,6 +252,11 @@ fn wait_or_stop(child: &mut Child, deadline: Instant, what: &str) -> Res<bool> {
 /// Runs the pair `o.name` and compares the two peers. The run's directory is
 /// `<work>/<name>`, with `host/` and `join/` (trace, dumps, user directory) and their logs.
 pub fn cmd_mp_pair(o: &PairOpts, globals: &[Global]) -> Res<bool> {
+    mp_pair(o, globals, &Env::from_env())
+}
+
+/// [`cmd_mp_pair`] with the game and its folders from `env`.
+fn mp_pair(o: &PairOpts, globals: &[Global], env: &Env) -> Res<bool> {
     let dir = o.work.join(&o.name);
     if dir.exists() {
         std::fs::remove_dir_all(&dir)?;
@@ -236,10 +270,10 @@ pub fn cmd_mp_pair(o: &PairOpts, globals: &[Global]) -> Res<bool> {
     println!("{}: port {port}, in {}", o.name, dir.display());
     let t0 = Instant::now();
     let deadline = t0 + Duration::from_secs(o.timeout);
-    let mut host = spawn(&hs, &hd, port, o)?;
+    let mut host = spawn(&hs, &hd, port, o, env)?;
     // The joiner looks for the session from its own start; the host needs a moment to be listed.
     std::thread::sleep(Duration::from_millis(500));
-    let mut join = match spawn(&js, &jd, port, o) {
+    let mut join = match spawn(&js, &jd, port, o, env) {
         Ok(c) => c,
         Err(e) => {
             let _ = host.kill();
@@ -475,6 +509,10 @@ pub fn cmd_mp_compare(a: &Path, b: &Path) -> Res<bool> {
     }
     Ok(same)
 }
+
+#[cfg(test)]
+#[path = "mp_tests.rs"]
+mod pair_tests;
 
 #[cfg(test)]
 mod tests {
