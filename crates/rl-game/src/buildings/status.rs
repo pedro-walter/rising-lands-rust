@@ -89,7 +89,7 @@ pub fn take_marker_share(ctx: &mut Ctx, clan: u8, id: u16, tile: u16, mode: u8, 
 /// Puts `count` markers of `kind` on `tile`, or with fix C33 where there is room for them.
 fn put_down(ctx: &mut Ctx, tile: u16, kind: u8, count: u16) {
     let mut tile = tile;
-    if count != 0 && ctx.rules().has(Fix::C33) {
+    if ctx.rules().has(Fix::C33) {
         match tiles::tile_with_room(ctx, tile, kind + 0x42) {
             Some(t) => tile = t,
             None => return,

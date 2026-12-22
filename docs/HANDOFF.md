@@ -1,7 +1,7 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-22, after UT-08.
+the git log. Last updated 2026-12-22, after P6-03.
 
 ## PIN: oracle archive
 
@@ -75,7 +75,7 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 Batches UT-01 .. UT-20, one at a time; procedure, conventions and the per-batch table in `docs/UNIT_TESTS.md`, the model
 for each batch in `batches/README.md`. Done: UT-01 to UT-04, UT-06, UT-07, UT-08, UT-09, UT-11, UT-12, UT-16, UT-17.
 Next: the other sonnet ones, hardest first (the owner's instruction): UT-05, UT-13, UT-10, UT-18, UT-15, UT-19;
-UT-14 is kept for the local-model benchmark, UT-20 closes. The synthetic maps `units/test_world.rs` (`battlefield` for
+UT-14 (Sonnet too: the owner's decision of 2026-12-22), UT-20 closes. The synthetic maps `units/test_world.rs` (`battlefield` for
 fights) and `ai/test_world.rs` (`ai_world`, a computer player on it) `tick/screen_tests.rs` (`Stage`, a tick of any screen) and
 `buildings/test_world.rs` (`town`, buildings on the AI's map) are there for the other batches.
 
@@ -84,7 +84,11 @@ The owner's window check of the default build (P5-08) passed (2026-12-18, a full
 
 **P6-02 is done (2026-12-22)**, asked for by the owner ahead of the rest of P6: the first rule fixes, C22 to C25 (computer clans:
 research draw, waiting lines, unit to train, order of targets), on with `RL_RULES=fixed` only; the default is `original`.
-The owner is to playtest them. The other suspected bugs in UT-07's Result are not approved.
+The owner is to playtest them.
+
+**P6-03 is done (2026-12-22)**: the other suspected bugs of the original, C26 to C36, and more of C22 and C23, on with `RL_RULES=fixed` only
+(owner: fix all but what P6 rewrites anyway). `docs/FIXES.md` has a list "Waiting for P6": **planning P6 has to pick it up**.
+Open for the owner: C37 (a store given up may leave another clan's goods), found in this batch and not fixed.
 
 ## Other open items
 

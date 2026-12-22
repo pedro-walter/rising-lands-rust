@@ -382,3 +382,23 @@ fn c26_what_the_whole_map_has_no_room_for_is_lost() {
     assert_eq!(food(c).len(), before.len());
     assert_eq!(class(c, 0x3f3f), (FOOD + 0x42, 0x1f), "the last tile of the map");
 }
+
+#[test]
+fn c26_the_last_tile_of_a_full_size_map_is_no_answer_but_a_tile() {
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    MAP_WIDTH.set(c, 0x100);
+    MAP_HEIGHT.set(c, 0x100);
+    // It is full, and not the nearest one.
+    hem_in(c, 5);
+    set_class(c, 0xffff, FOOD + 0x42, 0x1f);
+    crate::map::scan::add_markers(c, HERE, FOOD, 32);
+    assert_eq!(food(c), [(0x1a20, 1), (HERE, FULL), (0xffff, FULL)]);
+    // The only one with room, from the other end of the map.
+    fill_class(c, 0x1c);
+    set_class(c, 0, FOOD + 0x42, 0x1f);
+    set_class(c, 0xffff, 0, 0);
+    add_marker(c, 0, FOOD);
+    assert_eq!(food(c), [(0, FULL), (0xffff, 1)]);
+}

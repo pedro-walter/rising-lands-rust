@@ -333,32 +333,34 @@ fn restore_orders(ctx: &mut Ctx) {
         (0..MONSTER_QUEUE_COUNT.get(ctx)).any(|i| MonsterOrder::at(i).entry(ctx) == squad)
             || (0..MONSTER_LOST_COUNT.get(ctx) as u32).any(|i| MONSTER_LOST.get(ctx, i) == squad)
     };
-    let mut task = ListHeader::from_addr(TASK_LISTS + 4 * 0x10).head(ctx);
-    while task != -1 {
-        let t = Task::at(task as u32);
-        let (squad, count) = (t.keys(ctx, 0), MONSTER_QUEUE_COUNT.get(ctx));
-        if (0x2e..=0x30).contains(&t.kind(ctx))
-            && squad < Squad::COUNT
-            && !has_order(ctx, squad)
-            && count < QUEUE_CAP as u32
-        {
+    // No list is longer than the 100 records there are, whatever the file says.
+    let list = |head: i32, next: &dyn Fn(u32) -> i32| -> Vec<u32> {
+        std::iter::successors(Some(head), |&i| Some(next(i as u32)))
+            .take_while(|&i| i != -1)
+            .take(100)
+            .map(|i| i as u32)
+            .collect()
+    };
+    let tasks = list(ListHeader::from_addr(TASK_LISTS + 4 * 0x10).head(ctx), &|i| Task::at(i).next(ctx));
+    for task in tasks {
+        let t = Task::at(task);
+        let (squad, kind, count) = (t.keys(ctx, 0), t.kind(ctx), MONSTER_QUEUE_COUNT.get(ctx));
+        let queued = (0x2e..=0x30).contains(&kind) && squad < Squad::COUNT && !has_order(ctx, squad);
+        if queued && count < QUEUE_CAP as u32 {
             let o = MonsterOrder::at(count);
             o.set_counter(ctx, Squad::at(squad).units(ctx) as u32);
             o.set_entry(ctx, squad);
-            o.set_timer(ctx, task as u32);
+            o.set_timer(ctx, task);
             o.set_tile(ctx, t.keys(ctx, 1) as u16);
-            let kind = t.kind(ctx);
             o.set_command(ctx, kind);
             MONSTER_QUEUE_COUNT.set(ctx, count + 1);
         }
-        task = t.next(ctx);
     }
-    let mut squad = squads::head_inline(ctx, 4, 0x10);
-    while squad != -1 {
-        if !has_order(ctx, squad as u32) && MONSTER_LOST_COUNT.get(ctx) < 0x10 {
-            push_lost(ctx, squad as u32);
+    let pack = list(squads::head_inline(ctx, 4, 0x10), &|i| Squad::at(i).next(ctx));
+    for squad in pack {
+        if !has_order(ctx, squad) && MONSTER_LOST_COUNT.get(ctx) < 0x10 {
+            push_lost(ctx, squad);
         }
-        squad = Squad::at(squad as u32).next(ctx);
     }
 }
 

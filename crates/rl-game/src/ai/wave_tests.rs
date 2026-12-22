@@ -1086,3 +1086,18 @@ fn the_ambush_points_take_turns() {
     let class = TILE_CLASS_PTR.get(c);
     assert_eq!(c.rd8(class + MARK as u32), 0x1c, "a mark was there all the time");
 }
+
+#[test]
+fn c36_a_list_that_does_not_end_does_not_hold_up_the_load() {
+    let mut b = fixed(wild_world());
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let squad = pack(c, &[1]);
+    Squad::at(squad).set_next(c, squad as i32);
+    assert_eq!(queue_order(c, ROAM, squad, 0x2020, 0), 1);
+    let task = MonsterOrder::at(0).timer(c);
+    Task::at(task).set_next(c, task as i32);
+    MONSTER_QUEUE_COUNT.set(c, 5);
+    reload(c);
+    assert_eq!((MONSTER_QUEUE_COUNT.get(c), lost(c)), (4, vec![]));
+}
