@@ -918,3 +918,5 @@ mod lifecycle_tests;
 mod threats_tests;
 #[cfg(test)]
 mod construction_tests;
+#[cfg(test)]
+mod events_tests;
