@@ -10,7 +10,7 @@ The owner's idea, 2026-12-22, in place of a plain autosave. The owner's decision
 * **Continue** loads the latest save of the campaign, autosaves included, with a marker that says what is being loaded.
 * **Autosave** belongs to the campaign: every 5 minutes by default, the player picks from off to 30 minutes (F10).
 
-## What the game carries from one mission to the next (read in the code, to be verified in P6-44)
+## What the game carries from one mission to the next (verified in P6-44, see its Result)
 
 The mission number, the clans' research records, the attitudes between the clans (they also pick the map of missions 10, 12 and 17), and the rivals counted for the map of
 mission 9. So "play mission N again" needs more than the number N: it needs the state at the start of N in that campaign.
@@ -23,6 +23,7 @@ mission 9. So "play mission N again" needs more than the number N: it needs the 
   without a list of fields that could miss one.
 * **Autosaves**: the last three, beside the slots, written to a new file and renamed; the game that goes on is not changed by saving.
 * **Continue** takes the newest of slots, autosaves and the checkpoint, and says which: kind, mission, date and time.
+* **As built (P6-44):** folder `campaigns/0/` is the campaign made by itself; ids of others are free. Files and rules of use: `docs/FIXES.md` F30, `batches/P6-44.md`.
 * **Existing saves** (`save0..9.sav` in the user directory) are never moved or deleted: they show up as one campaign, "saves from before".
 * Recordings, replays, network games and the launch flags (`--mission`, `--new-game`) know no campaigns and stay as they are.
 * Deleting asks for confirmation and names the campaign; the folder goes to `campaigns/.deleted/` rather than away at once.

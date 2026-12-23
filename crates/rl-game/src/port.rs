@@ -819,6 +819,10 @@ pub mod testing {
         pub group_press: Option<GroupPress>,
         /// What [`Backend::research_in_panel`] answers.
         pub research_in_panel: bool,
+        /// What was told to [`Backend::game_began`].
+        pub began: Vec<Began>,
+        /// What a save writes, if the host takes it ([`Backend::capture`]).
+        pub captured: Option<Vec<u8>>,
     }
 
     impl FlatBackend {
@@ -1007,6 +1011,16 @@ pub mod testing {
         }
         fn ai_notices(&mut self) -> Vec<AiNotice> {
             std::mem::take(&mut self.ai_notices)
+        }
+        fn game_began(&mut self, how: Began) {
+            self.began.push(how);
+        }
+        fn capture(&mut self, buf: u32, n: u32) -> bool {
+            let Some(out) = self.captured.as_mut() else { return false };
+            let mut b = vec![0; n as usize];
+            self.mem.rd_bytes(buf, &mut b);
+            out.extend(b);
+            true
         }
         fn pause(&mut self, _esp: u32) {}
         fn fpu(&self) -> Fpu {

@@ -324,6 +324,28 @@ fn a_game_is_saved_part_by_part() {
     assert_eq!(d.get("SAVE0.SAV")[..0x11], *b"SAV6Mission 7(2)\0");
 }
 
+/// The host's own save (P6-44) is the player's, but for the number in the name, and needs no file.
+#[test]
+fn the_hosts_save_holds_what_the_players_does() {
+    let mut d = game_disk("snapshot");
+    let mut ctx = d.b.ctx();
+    let c = &mut ctx;
+    play_on(c);
+    put_str(c, TEXTS + 0x1000 + 0x73 * 0x40, "Mission");
+    leave_traces(c);
+    let names = c.host_bytes(SLOT_NAMES, 0x140);
+    d.b.captured = Some(Vec::new());
+    snapshot(&mut d.b.ctx());
+    let taken = d.b.captured.take().unwrap();
+    let c = &mut d.b.ctx();
+    assert_eq!((OPEN_FILE.get(c), c.host_bytes(SLOT_NAMES, 0x140)), (0, names));
+    save_game(c, 2);
+    let file = d.get("SAVE2.SAV");
+    assert_eq!(taken[..0x24], [b"SAV6Mission 7".as_slice(), &[0; 0x17]].concat());
+    assert_eq!(taken.len(), file.len());
+    assert_eq!((0x24..file.len()).find(|&i| file[i] != taken[i]), None, "the first difference");
+}
+
 #[test]
 fn a_game_loads_as_it_was_saved_whatever_was_played_since() {
     let mut d = game_disk("load");

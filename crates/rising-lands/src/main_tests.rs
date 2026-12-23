@@ -755,3 +755,51 @@ fn scripted_and_headless_runs_and_rl_rules_are_not_asked() {
     assert_eq!(seen.borrow().steps, 3);
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// P6-44: a player's run plays in the campaign, by its rules, and the launch flags, recordings and
+/// headless runs know none.
+#[test]
+fn a_players_run_has_a_campaign_with_its_own_rules() {
+    use rl_hybrid::campaign::Campaign;
+    use rl_platform::Key;
+    let d = tmp("campaign");
+    std::fs::write(d.join(options::FILE), "rules=original\nautosave=10\n").unwrap();
+    let go = |m: Scripted, l: Launch, env: &[(&str, &str)], keys: &[Key]| {
+        let mut m = m;
+        m.core_mut().vfs.overlay = d.clone();
+        let got = Rc::new(RefCell::new(None));
+        let g = got.clone();
+        let windowed = move |app: &mut HybridApp, _: WindowConfig, _, _: Option<Box<dyn AudioSource>>| {
+            let r = app.m.core().rules;
+            *g.borrow_mut() = Some((app.m.core().vfs.slots.is_some(), app.keeper.is_some(), r.name()));
+            ticks_with(app, 4, keys);
+            Ok(HeadlessResult::default())
+        };
+        assert_eq!(run(Box::new(m), &l, &vars(env), config(false, None), d.clone(), windowed), ExitCode::SUCCESS);
+        *got.borrow()
+    };
+    let play = || launch(false, None, false, &[]);
+    assert_eq!(go(Scripted::new(), play(), &[], &[]), Some((true, true, "original")));
+    assert!(!d.join("campaigns").exists(), "nothing was played");
+    let mut c = Campaign::automatic(&d);
+    (c.created, c.rules) = (1, Some("fixed-no-c40".into()));
+    c.store().unwrap();
+    assert_eq!(go(Scripted::new(), play(), &[], &[]), Some((true, true, "fixed-no-c40")));
+    // F10, the game page, the first row, left: the original rules, saved for both once the panel closes.
+    let keys = [Key::F10, Key::PageDown, Key::Left, Key::Escape];
+    assert_eq!(go(Scripted::new(), play(), &[], &keys), Some((true, true, "fixed-no-c40")));
+    assert_eq!(Campaign::automatic(&d).rules.as_deref(), Some("original"));
+    assert_eq!(go(Scripted::new(), play(), &[], &[]), Some((true, true, "original")));
+    // The flags, a run without the features, and a recording.
+    assert_eq!(go(Scripted::new(), launch(true, Some(3), true, &[]), &[], &[]), Some((false, false, "original")));
+    assert_eq!(go(Scripted::new(), play(), &[("RL_PLAYER_FEATURES", "0")], &[]).unwrap().1, false);
+    let mut m = Scripted::new();
+    let mut recording = replay(false);
+    recording.replay_skip_movies = None;
+    m.core_mut().lockstep = Some(recording);
+    assert_eq!(go(m, play(), &[("RL_PLAYER_FEATURES", "1")], &[]).unwrap().1, false);
+    let mut m = Scripted::new();
+    m.core_mut().vfs.overlay = d.clone();
+    run(Box::new(m), &play(), &vars(&[]), config(true, Some(3)), d.clone(), no_window);
+    std::fs::remove_dir_all(d).unwrap();
+}
