@@ -16,7 +16,7 @@ use crate::layout::waves::{WAVE_TIMER_COUNT, WaveTimer};
 use crate::layout::{CAMPAIGN_MISSION, SCREEN_ID, TICK_COUNTER};
 use crate::objectives::CLAN_COUNT_B;
 use crate::port::{Ctx, Mem};
-use crate::{ai, diplomacy, economy, misc, players, research, rng, savegame, units};
+use crate::{ai, diplomacy, economy, map, misc, players, research, rng, savegame, units};
 
 mod places;
 
@@ -137,6 +137,16 @@ pub fn playing(ctx: &mut Ctx) -> bool {
     crate::campaign::mission(ctx).0 as u8 == MISSION
 }
 
+/// Whether the computer clans play on a map of the network game: in a skirmish or in a network game (C20).
+pub fn on_network_map(ctx: &mut Ctx) -> bool {
+    playing(ctx) || misc::selection(ctx) != 0
+}
+
+/// Whether `clan` takes no part in the skirmish under way: an empty seat, or beaten.
+pub fn is_out(ctx: &mut Ctx, clan: u8) -> bool {
+    playing(ctx) && ClanState::at(clan as u32).eliminated(ctx) != 0
+}
+
 /// The skirmish under way, as it was chosen (also after a load).
 pub fn setup(ctx: &mut Ctx) -> Option<Setup> {
     playing(ctx).then(|| Objective::at(SETUP_SLOT).value(ctx)).and_then(Setup::from_word)
@@ -169,6 +179,12 @@ pub fn load(ctx: &mut Ctx) -> bool {
     });
     // Still there if the map did not open.
     ctx.state_mut().skirmish = None;
+    // The maps' own first views are far from the starts.
+    let home = (0..Building::COUNT).map(Building::at).find(|b| b.state(ctx) != 0 && b.owner(ctx) == PLAYER);
+    if let Some(b) = home {
+        let tile = b.tile(ctx);
+        map::centre_view(ctx, tile);
+    }
     true
 }
 

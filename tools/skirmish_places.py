@@ -56,6 +56,13 @@ class Map:
             self.solid.update(self.box(r[2], r[3], w, h))
             if KINDS[r[8]] == "sanct":
                 self.starts[r[4]] = (r[2], r[3])
+        # Nor where the first units stand: nobody moves an idle one, and a builder waits for ever until he does.
+        count, size = struct.unpack_from("<2H", d, at)
+        at += 4
+        for _ in range(count):
+            r = d[at + 2:at + 2 + size]
+            at += 2 + size
+            self.taken.update(self.box(r[8], r[9], 1, 1, 1))
 
     def box(self, x, y, w, h, m=0):
         return [j * 256 + i for j in range(max(0, y - m), min(256, y + h + m))
@@ -75,14 +82,21 @@ class Map:
         return seen
 
     def lot(self, clan, w, h, gap):
-        """The nearest free lot of `w` by `h` with a way around it."""
-        for t in self.order[clan]:
+        """The nearest free lot of `w` by `h` with a way around it; on a tight map the one that uses up least ground."""
+        best = None
+        for n, t in enumerate(self.order[clan]):
             x, y = t & 255, t >> 8
             if all(self.good[u] and u not in self.taken for u in self.box(x, y, w, h)) and all(
                     self.free[u] and u not in self.solid for u in self.box(x, y, w, h, 1)):
-                self.taken.update(self.box(x, y, w, h, gap))
-                return x, y
-        return None
+                used = n / 50 + sum(self.good[u] and u not in self.taken for u in self.box(x, y, w, h, gap))
+                if best is None or used < best[0]:
+                    best = used, x, y
+                if self.gap == GAP:
+                    break
+        if best is None:
+            return None
+        self.taken.update(self.box(*best[1:], w, h, gap))
+        return best[1:]
 
     def places(self):
         self.order = {}
