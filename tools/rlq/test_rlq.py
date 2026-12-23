@@ -2,6 +2,7 @@
 """Tests of the queue's own rules: python3 -I tools/rlq/test_rlq.py (seconds; no ssh, no cloud, no game data)."""
 
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -9,6 +10,8 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
+import urllib.error
 
 TMP = tempfile.TemporaryDirectory()
 os.environ["RLQ_DIR"] = TMP.name + "/q"
@@ -195,6 +198,37 @@ class Service(unittest.TestCase):
         for f in ("rlq.py", "worker.py"):
             (d / f).write_text("")
         self.assertEqual(R.service_script(main), d / "rlq.py")
+
+
+class Token(unittest.TestCase):
+    def call(self, good, code=401):
+        """A call of the bucket that answers `code` until the token is `good`; how often it was forgotten."""
+        made = [0]
+
+        def token():
+            return f"t{made[0]}"
+
+        def forget():
+            made[0] += 1
+
+        token.forget = forget
+
+        def urlopen(req, timeout):
+            if req.get_header("Authorization") == f"Bearer {good}":
+                return io.BytesIO(b"ok")
+            raise urllib.error.HTTPError(req.full_url, code, "no", {}, None)
+
+        with unittest.mock.patch.object(R.W.urllib.request, "urlopen", urlopen):
+            try:
+                return R.W.Gcs("b", token)._call("GET", "http://x.invalid/"), made[0]
+            except urllib.error.HTTPError as e:
+                return e.code, made[0]
+
+    def test_a_token_that_ended_early_is_asked_for_again_once(self):
+        self.assertEqual(self.call("t0"), (b"ok", 0))
+        self.assertEqual(self.call("t1"), (b"ok", 1))
+        self.assertEqual(self.call("never"), (401, 1))
+        self.assertEqual(self.call("t1", code=403), (403, 0))
 
 
 class Top(unittest.TestCase):

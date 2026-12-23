@@ -704,6 +704,7 @@ def user_token():
                 state["until"] = time.time() + 1800
             return state["t"]
 
+    token.forget = lambda: state.update(until=0.0)
     return token
 
 
