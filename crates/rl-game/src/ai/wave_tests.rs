@@ -920,6 +920,133 @@ fn c40_only_the_living_hold_the_waves_back() {
     }
 }
 
+/// The three timers of the tests of the pause: due at 100, 40 and 70 ticks after their last wave, which
+/// was at tick 10000; every wave is one unit. `alive` monsters live, and the total stands at `total`.
+fn paced_world(rules: Rules, alive: u16, total: u32) -> FlatBackend {
+    let mut b = wild_world();
+    b.rules = rules;
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    WAVES_STARTED.set(c, 1);
+    for (tile, interval) in [(0x1010, 100), (0x2020, 40), (0x3030, 70)] {
+        timer(c, tile, 1, interval).set_last(c, 10_000);
+    }
+    // Neither an ambush point nor a timer without levels sends a wave: their times do not matter.
+    timer(c, 0x4040, 1, 0).set_last(c, 10_900);
+    timer(c, 0x4141, 0, 0xffff).set_last(c, 10_900);
+    set_wave(c, 0, &[(0x14, 1)]);
+    for slot in 1..=alive {
+        put(c, slot, 4, 0x14, 0x5000 + slot);
+    }
+    MONSTER_ORDER_TOTAL.set(c, total);
+    b
+}
+
+/// The timers that sent a wave in a tick at `t`.
+fn sent(c: &mut Ctx, t: u32) -> Vec<u32> {
+    TICK_COUNTER.set(c, t);
+    // The squads are left without a target: only the waves count here.
+    MONSTER_LOST_COUNT.set(c, 0);
+    let before = monsters(c).len();
+    tick(c);
+    let who: Vec<u32> = (0..3).filter(|&i| WaveTimer::at(i).last(c) == t).collect();
+    assert_eq!(monsters(c).len() - before, who.len(), "one unit a wave at {t}");
+    who
+}
+
+const WITH_C40: Rules = Rules { profile: Profile::Fixed, c40_off: false };
+
+/// Fix C40: once the original's count would end the waves, they come 120 s apart and 60 s more by
+/// the living monsters (30 ticks a second), one at a time, the one that is late the longest first.
+#[test]
+fn c40_waves_keep_their_distance_once_the_count_is_full() {
+    // Living monsters, and the ticks from the last wave to the next.
+    for (alive, pause) in [(0, 3600), (1, 3636), (25, 4500), (49, 5364)] {
+        for total in [0x32, 400] {
+            let mut b = paced_world(WITH_C40, alive, total);
+            let mut ctx = b.ctx();
+            let c = &mut ctx;
+            assert_eq!(sent(c, 10_100), [], "{alive} alive: all are due, all wait");
+            assert_eq!(sent(c, 10_000 + pause - 1), []);
+            assert_eq!(sent(c, 10_000 + pause), [1], "{alive} alive: the shortest interval was up first");
+            assert_eq!(sent(c, 10_001 + pause), [], "the others keep waiting");
+        }
+    }
+    // One after the other, with the living that the waves before left (the new wave is killed here).
+    let mut b = paced_world(WITH_C40, 0, 0x32);
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let mut at = 10_000;
+    for next in [1, 2, 0, 1, 2, 0] {
+        at += 3600;
+        assert_eq!(sent(c, at - 1), []);
+        assert_eq!(sent(c, at), [next]);
+        for (slot, ..) in monsters(c) {
+            unit(c, slot).set_state(c, 0);
+        }
+    }
+}
+
+/// Before the count is full, without the fix, and with its switch off, every timer goes by itself.
+#[test]
+fn c40_the_pause_is_only_for_a_full_count() {
+    let off = Rules::new(Profile::Fixed, false);
+    for (rules, total) in [(WITH_C40, 0), (WITH_C40, 0x2f), (Rules::default(), 0), (off, 0), (off, 0x2f)] {
+        let mut b = paced_world(rules, 5, total);
+        let mut ctx = b.ctx();
+        assert_eq!(sent(&mut ctx, 10_100), [0, 1, 2], "{rules:?}, total {total}");
+    }
+    // The wave that fills the count is the last to come without a pause, even in the same tick.
+    let mut b = paced_world(WITH_C40, 5, 0x31);
+    let mut ctx = b.ctx();
+    assert_eq!(sent(&mut ctx, 10_100), [0]);
+    // A full count: a timer has its turn and sends nobody.
+    for rules in [Rules::default(), off] {
+        let mut b = paced_world(rules, 5, 0x32);
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        TICK_COUNTER.set(c, 20_000);
+        tick(c);
+        assert_eq!((monsters(c).len(), WaveTimer::at(0).last(c)), (5, 20_000), "{rules:?}");
+    }
+}
+
+/// A timer that finds 50 alive or no room for a squad keeps its turn: the wave comes when there is room.
+#[test]
+fn c40_a_wave_that_is_held_back_keeps_its_turn() {
+    let mut b = paced_world(WITH_C40, 50, 0x32);
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    assert_eq!(sent(c, 30_000), []);
+    unit(c, 50).set_state(c, 4);
+    let empty = pack(c, &[]);
+    lose(c, &[empty; 16]);
+    TICK_COUNTER.set(c, 30_001);
+    tick(c);
+    assert_eq!(WaveTimer::at(1).last(c), 10_000, "sixteen squads wait for a target");
+    assert_eq!(sent(c, 30_002), [1]);
+}
+
+/// The time since the last wave goes through a saved game: the clock may stand anywhere after the load.
+#[test]
+fn c40_a_load_keeps_the_pause() {
+    let mut b = paced_world(WITH_C40, 0, 0x32);
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    TICK_COUNTER.set(c, 11_000);
+    let file = record(c, save);
+    for clock in [11_000, 50, 900_000] {
+        TICK_COUNTER.set(c, clock);
+        play(c, &file, load_save);
+        MONSTER_ORDER_TOTAL.set(c, 0x32);
+        assert_eq!(sent(c, clock + 2599), [], "1000 of the 3600 ticks were over");
+        assert_eq!(sent(c, clock + 2600), [1]);
+        for (slot, ..) in monsters(c) {
+            unit(c, slot).set_state(c, 0);
+        }
+    }
+}
+
 #[test]
 fn a_march_ends_when_nobody_is_left() {
     let mut b = wild_world();
