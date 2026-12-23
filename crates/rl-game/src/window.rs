@@ -1,6 +1,7 @@
 //! The game window and the rectangle kept inside the view. The host draws nothing here: the
 //! window is a handle ([`rl_host::win32::Win32::create_window`]).
 
+use crate::input::group_press::GroupKey;
 use crate::layout::SCREEN_ID;
 use crate::layout::map::{
     MAP_HEIGHT, MAP_WIDTH, SCROLL_FLAG, SCROLL_X, SCROLL_Y, VIEW_H, VIEW_LIMIT_0, VIEW_W, VIEW_X, VIEW_Y,
@@ -173,7 +174,11 @@ fn key_down(ctx: &mut Ctx, hwnd: u32, key: u32) {
         return;
     }
     match key {
-        0x31..=0x39 => DIGIT_KEY.set(ctx, (key as u8).wrapping_sub(0x30)),
+        0x31..=0x39 => {
+            let digit = (key as u8).wrapping_sub(0x30);
+            ctx.group_key(GroupKey::Down(digit));
+            DIGIT_KEY.set(ctx, digit);
+        }
         0x70 => DRAW_EVERY.set(ctx, 1),
         0x71 => DRAW_EVERY.set(ctx, 2),
         0x72 => DRAW_EVERY.set(ctx, 3),
@@ -212,6 +217,9 @@ fn key_down(ctx: &mut Ctx, hwnd: u32, key: u32) {
 /// selection byte is set.
 fn key_up(ctx: &mut Ctx, key: u32) {
     match key {
+        0x31..=0x39 => {
+            ctx.group_key(GroupKey::Up((key as u8).wrapping_sub(0x30)));
+        }
         9 => {
             let v = (GAUGE_BY_MINIMAP.get(ctx) == 0) as u8;
             GAUGE_BY_MINIMAP.set(ctx, v);

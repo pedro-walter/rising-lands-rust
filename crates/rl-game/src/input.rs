@@ -1,5 +1,6 @@
 //! The input handler of the game screen: what the mouse and the keys ask for, once a tick.
 
+pub mod group_press;
 mod map_zone;
 mod slot_row;
 mod target;
@@ -7,6 +8,8 @@ mod target;
 use crate::buildings::{self, placement::CURSOR_MODE, placement::PLACING_KIND};
 use crate::hud::panels::GAUGE_BUILDING;
 use crate::hud::view_marks::{SLOT_HIGHLIGHT, SLOT_ROW_MODE};
+use crate::input::group_press::GroupKey;
+use crate::layout::TICK_COUNTER;
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, SCROLL_FLAG, SCROLL_X, SCROLL_Y, VIEW_H, VIEW_W, VIEW_X, VIEW_Y};
 use crate::layout::misc::{
     ANIM_TICK, ARROW_FRAME, ARROW_TILE, BYTE_4E05AA, BYTE_4E05AB, DIGIT_KEY, INFO_PANEL_ON, MINIMAP_DRAG, MOUSE_B_FLAG,
@@ -244,13 +247,19 @@ fn find_zone(ctx: &mut Ctx) {
 /// The digit key that was pressed: an order for that group; with Shift the view goes to it too.
 fn digit(ctx: &mut Resumable, clan: u8) {
     if key_down(ctx, vk::CONTROL) {
+        ctx.group_key(GroupKey::Modified);
         let digit = DIGIT_KEY.get(ctx);
         order(ctx, clan, 0xb, digit as u16, 0, 0, 0);
     } else {
         let shift = key_down(ctx, vk::SHIFT);
         let digit = DIGIT_KEY.get(ctx);
         order(ctx, clan, 0xc, digit as u16, 0, 0, 0);
-        if shift {
+        // P6-42: the second press of a double press moves the view too.
+        // Read as the host does: the original reads no counter here, and the difftest counts reads.
+        let tick = ctx.host_bytes(TICK_COUNTER.addr, 4);
+        let tick = u32::from_le_bytes([tick[0], tick[1], tick[2], tick[3]]);
+        let double = ctx.group_key(if shift { GroupKey::Modified } else { GroupKey::Plain { digit, tick } });
+        if shift || double {
             let digit = DIGIT_KEY.get(ctx);
             records::focus_point(ctx, clan, VIEW_X.addr, VIEW_Y.addr, digit);
             centre_axis(ctx, VIEW_X, VIEW_W);

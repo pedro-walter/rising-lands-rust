@@ -582,6 +582,17 @@ impl<F> Windowed for F where
 {
 }
 
+/// Whether the host features of a player's run are on ([`Core::player_features`]): in a window,
+/// outside recordings and replays. `RL_PLAYER_FEATURES` (1 or 0) says otherwise, to check them in
+/// a headless run.
+fn player_features(env: Option<&str>, headless: bool, lockstep: bool) -> bool {
+    match env {
+        Some("1") => true,
+        Some("0") => false,
+        _ => !headless && !lockstep,
+    }
+}
+
 /// Sets the loaded game up from the user directory and runs it, headless or in a window.
 fn run(
     mut m: Box<dyn Driver>,
@@ -601,8 +612,11 @@ fn run(
     // A replay runs with the recording's `--skip-intro` setting.
     let replay_skip = m.core().lockstep.as_ref().and_then(|l| l.replay_skip_movies);
     m.core_mut().objects.movies.skip = replay_skip.unwrap_or(skip_intro);
+    let headless = run_cfg.headless || env("RL_TICKS").is_some();
+    let lockstep = m.core().lockstep.is_some();
+    m.core_mut().player_features = player_features(utf8(env, "RL_PLAYER_FEATURES").as_deref(), headless, lockstep);
 
-    if run_cfg.headless || env("RL_TICKS").is_some() {
+    if headless {
         // Headless runs use rl-platform's fixed-tick loop rather than win32::pace_frame sleeps.
         m.core_mut().frame_interval = std::time::Duration::ZERO;
         let auto = if new_game { new_game_script(mission, run_cfg.headless_config.fps) } else { VecDeque::new() };

@@ -15,6 +15,7 @@ use crate::layout::units::LIST_OWNER;
 use crate::layout::video::VIEW_OFFSET_BYTE;
 use crate::minimap;
 use crate::port::{Ctx, Mem, port};
+use crate::research;
 use crate::sprites::{self, runs};
 use crate::units;
 use rl_mem::Global;
@@ -451,6 +452,40 @@ pub fn draw_build_bar(ctx: &mut Ctx, id: u16, x: u32, y: u32) {
     let sx = left as u16 as i16 as i32 as u32;
     let sy = y as u16 as i16 as i32 as u32;
     draw_member_rows(ctx, sx, sy, id as u32);
+    draw_research_percent(ctx, id, left as u16, y as u16);
+}
+
+/// The building type of a laboratory.
+const LABORATORY: u8 = 7;
+/// The state of a building under construction.
+const UNDER_CONSTRUCTION: u8 = 2;
+
+/// P6-43, a host feature: in the panel of the viewer's selected laboratory, the percentage of the
+/// research item above the build bar, whose panel starts at (`left`, `y`). Nothing for
+/// any other building, one still being built, or with nothing being researched.
+fn draw_research_percent(ctx: &mut Ctx, id: u16, left: u16, y: u16) {
+    if !ctx.research_in_panel() {
+        return;
+    }
+    let rec = Building::at(id as u32);
+    let owner = LIST_OWNER.get(ctx);
+    if rec.kind(ctx) != LABORATORY
+        || rec.owner(ctx) != owner
+        || CLAN_BUILDING.get(ctx, owner as u32) != id
+        || rec.state(ctx) == UNDER_CONSTRUCTION
+    {
+        return;
+    }
+    let Some(percent) = research::shown_percent(ctx, owner) else { return };
+    // The number and its `%`, as on the research page.
+    ctx.with_stack(0x10, |ctx, text| {
+        crate::crt::string::itoa(ctx, percent as u32, text, 10);
+        let end = text + crate::misc::util::line_len(ctx, text);
+        ctx.wr8(end, b'%');
+        ctx.wr8(end + 1, 0);
+        // Right-aligned with the bar, clear of the selection's corner.
+        crate::text::draw_map_label(ctx, left.wrapping_add(0x11), y.wrapping_sub(2), text);
+    })
 }
 
 /// Guest `0x41087e`: a vertical bar for the percentage `value` with its bottom right near
@@ -674,6 +709,7 @@ pub fn draw_work_marks_charged(ctx: &mut Ctx, x: u32, y: u32, id: u16, edi: u32)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::research::DISCOVERIES_THIS_MISSION;
     use crate::layout::sprites::{SCREEN_BUFFER, SCREEN_STRIDE, SPRITE_TABLE, TINT_TABLES, VIEW_RECT};
     use crate::layout::units::{UNITS_PTR, UnitStats};
     use crate::port::testing::{FlatBackend, clear_screen as clear, drawn, sprite_screen};
@@ -928,6 +964,55 @@ mod tests {
         CLAN_BUILDING.set(&mut ctx, 1, 0xffff);
         draw_progress_gauge(&mut ctx);
         assert_eq!(drawn(&ctx), []);
+    }
+
+    #[test]
+    fn the_research_percentage_is_only_in_the_selected_laboratorys_panel() {
+        use crate::layout::research::{ResearchState, item};
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        setup(&mut ctx);
+        sprite_screen(&mut ctx, 0x23d5..0x2430);
+        ctx.wr16(VIEW_LIMITS, 800);
+        ctx.wr16(VIEW_LIMITS + 2, 600);
+        building(&mut ctx, &[0]);
+        let rec = Building::at(0);
+        rec.set_kind(&mut ctx, LABORATORY);
+        rec.set_state(&mut ctx, 4);
+        LIST_OWNER.set(&mut ctx, 1);
+        CLAN_BUILDING.set(&mut ctx, 1, 0);
+        let state = ResearchState::at(1);
+        let level = ctx.rd8(state.addr) as u32;
+        item(0, level).set_effect(&mut ctx, 1);
+        item(0, level).set_cost(&mut ctx, 100);
+        state.set_progress(&mut ctx, 42.0);
+        let shows = |ctx: &mut Ctx| {
+            clear(ctx);
+            draw_research_percent(ctx, 0, 100, 200);
+            !drawn(ctx).is_empty()
+        };
+        // Not a player's run.
+        assert!(!shows(&mut ctx));
+        drop(ctx);
+        b.research_in_panel = true;
+        let mut ctx = b.ctx();
+        assert!(shows(&mut ctx));
+        // Another building selected, another clan's, under construction, no laboratory, two
+        // discoveries made.
+        CLAN_BUILDING.set(&mut ctx, 1, 1);
+        assert!(!shows(&mut ctx));
+        CLAN_BUILDING.set(&mut ctx, 1, 0);
+        LIST_OWNER.set(&mut ctx, 0);
+        assert!(!shows(&mut ctx));
+        LIST_OWNER.set(&mut ctx, 1);
+        rec.set_state(&mut ctx, UNDER_CONSTRUCTION);
+        assert!(!shows(&mut ctx));
+        rec.set_state(&mut ctx, 4);
+        rec.set_kind(&mut ctx, 6);
+        assert!(!shows(&mut ctx));
+        rec.set_kind(&mut ctx, LABORATORY);
+        DISCOVERIES_THIS_MISSION.set(&mut ctx, 1, 2);
+        assert!(!shows(&mut ctx));
     }
 
     #[test]

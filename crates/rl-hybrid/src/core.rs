@@ -3,6 +3,7 @@
 //! (`lockstep.rs`), input, network sync and the multiplayer trace work on a [`Core`].
 
 use crate::{com, vfs::Vfs};
+use rl_game::input::group_press::GroupPress;
 use rl_game::rules::{Profile, Rules};
 use std::{collections::VecDeque, path::Path, time::Instant};
 
@@ -119,6 +120,13 @@ pub struct Core {
     pub mp_trace: Option<Box<crate::mp::Trace>>,
     /// The digests by subsystem of every frame (`RL_DIGEST`, [`crate::digest`]).
     pub digest: Option<Box<crate::digest::Trace>>,
+    /// A player plays, so the host features that move the view or draw on the map are on: the
+    /// double press of a control group (P6-42) and the research progress in the laboratory's
+    /// panel (P6-43). Off for recordings, replays and scripted runs, whose hashes they would
+    /// change; the game's driver sets it.
+    pub player_features: bool,
+    /// The digit presses of P6-42.
+    pub group_press: GroupPress,
     /// Keeping network peers in step (MP-02, [`crate::netsync`]).
     pub netsync: crate::netsync::Netsync,
     /// Guest memory, all of it host-allocated ([`HostRam`]): the image, the stack, the heap, the stubs.
@@ -165,6 +173,8 @@ impl Core {
             skipped_steps: 0,
             mp_trace: None,
             digest: None,
+            player_features: false,
+            group_press: Default::default(),
             netsync: Default::default(),
             ram: Vec::new(),
         }

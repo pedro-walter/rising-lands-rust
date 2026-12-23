@@ -1,4 +1,5 @@
 use super::*;
+use crate::input::group_press::GroupKey;
 use crate::layout::map::MAP_WIDTH;
 use crate::port::testing::FlatBackend;
 
@@ -151,6 +152,23 @@ fn the_game_keys_set_the_draw_interval_digit_and_view_size() {
     // F11 switches the mode, and other keys do nothing.
     key_down(&mut ctx, 0, 0x41);
     assert_eq!(VIEW_OFFSET_BYTE.get(&ctx), 2);
+}
+
+#[test]
+fn the_digit_keys_presses_and_releases_reach_the_backend() {
+    let mut b = FlatBackend::default();
+    b.group_press = Some(Default::default());
+    let mut ctx = b.ctx();
+    SCREEN_ID.set(&mut ctx, 0x12);
+    let act = |ctx: &mut Ctx, tick| ctx.group_key(GroupKey::Plain { digit: 3, tick });
+    key_down(&mut ctx, 0, 0x33);
+    assert!(!act(&mut ctx, 1));
+    // A repeat of the held key, then a real second press.
+    key_down(&mut ctx, 0, 0x33);
+    assert!(!act(&mut ctx, 2));
+    key_up(&mut ctx, 0x33);
+    key_down(&mut ctx, 0, 0x33);
+    assert!(act(&mut ctx, 3));
 }
 
 #[test]
