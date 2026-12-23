@@ -159,7 +159,7 @@ fn an_expected_refusal_needs_the_message_and_no_game() {
 fn user_copies_are_the_installed_files_with_the_last_byte_changed() {
     let mut f = Fake::new("usercopy");
     let good = writes(SAME, "");
-    f.pair((&good, ""), (&good, "user-copy WORLD/NET/A.NET"));
+    f.pair((&good, ""), (&good, "user-copy WORLD/NET/A.NET\nmod-copy WORLD/NET/A.NET"));
     // Without an install the joiner cannot start; the host that did is stopped.
     f.o.timeout = 600;
     assert!(f.run().unwrap_err().to_string().contains("RL_INSTALL"));
@@ -170,7 +170,8 @@ fn user_copies_are_the_installed_files_with_the_last_byte_changed() {
     std::fs::write(install.join("WORLD/NET/A.NET"), [1, 2, 3]).unwrap();
     assert!(f.run().unwrap());
     assert_eq!(std::fs::read(f.o.work.join("p/join/user/WORLD/NET/A.NET")).unwrap(), [1, 2, 0xfc]);
-    assert!(!f.o.work.join("p/host/user/WORLD").exists());
+    assert_eq!(std::fs::read(f.o.work.join("p/join/user/mods/pair/WORLD/NET/A.NET")).unwrap(), [1, 2, 0xfc]);
+    assert!(!f.o.work.join("p/host/user/WORLD").exists() && !f.o.work.join("p/host/user/mods").exists());
     assert_eq!(std::fs::read(install.join("WORLD/NET/A.NET")).unwrap(), [1, 2, 3]);
     std::fs::remove_dir_all(&f.d).unwrap();
 }
@@ -228,6 +229,7 @@ fn a_copy_gets_a_private_loopback_network_and_its_own_settings() {
         "RL_MP_SEEDS",
         "RL_MP_RESYNC",
         "RL_NET_BUILD",
+        "RL_MODS",
     ] {
         assert_eq!(env.get(k), Some(&None), "{k}");
     }

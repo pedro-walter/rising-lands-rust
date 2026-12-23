@@ -8,6 +8,7 @@ pub mod dplay;
 pub mod dsound;
 pub mod heap;
 pub mod ini;
+pub mod mods;
 pub mod vfs;
 pub mod win32;
 

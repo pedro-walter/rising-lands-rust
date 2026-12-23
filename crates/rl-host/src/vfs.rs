@@ -1,8 +1,10 @@
 //! Host file access for the guest, with Windows-style paths.
 //!
 //! `C:` is the installed game directory and `D:` is the CD (the extracted disc root).
-//! Lookups are case-insensitive, as on Windows.
+//! Lookups are case-insensitive, as on Windows. A file is looked for in the user directory (`C:`
+//! only), then in the player's mods ([`crate::mods`]), then in the installed game or on the disc.
 
+use crate::mods::{Mods, Roots};
 use std::{
     collections::HashMap,
     fs::{self, File},
@@ -16,6 +18,8 @@ pub struct Vfs {
     pub disc: PathBuf,
     /// Current directory, as an absolute Windows path (`C:\RISING`).
     pub cwd: String,
+    /// The player's mods; none until [`Vfs::load_mods`].
+    pub mods: Mods,
     files: HashMap<u32, File>,
     next_handle: u32,
 }
@@ -37,7 +41,23 @@ fn pattern_match(pat: &[u8], name: &[u8]) -> bool {
 
 impl Vfs {
     pub fn new(install: PathBuf, disc: PathBuf, overlay: PathBuf) -> Vfs {
-        Vfs { overlay, install, disc, cwd: "C:\\RISING".into(), files: HashMap::new(), next_handle: 0x100 }
+        Vfs {
+            overlay,
+            install,
+            disc,
+            cwd: "C:\\RISING".into(),
+            mods: Mods::default(),
+            files: HashMap::new(),
+            next_handle: 0x100,
+        }
+    }
+
+    /// Takes the mods in the folder `dir` ([`Mods::scan`]); the result is what to tell the player.
+    pub fn load_mods(&mut self, dir: &Path) -> Vec<String> {
+        let roots = Roots { overlay: &self.overlay, install: &self.install, disc: &self.disc };
+        let (mods, log) = Mods::scan(dir, &roots);
+        self.mods = mods;
+        log
     }
 
     /// Splits a Windows path into (drive letter, components) after applying the cwd.
@@ -65,36 +85,45 @@ impl Vfs {
         (drive, comps)
     }
 
-    fn walk(root: &Path, comps: &[String]) -> Option<PathBuf> {
-        let mut cur = root.to_path_buf();
-        for c in comps {
-            cur = lookup(&cur, c)?;
+    /// [`Vfs::normalize`] from the root of the drive's folder: `C:\RISING` is the install dir itself.
+    fn from_root(&self, path: &str) -> (char, Vec<String>) {
+        let (drive, mut comps) = self.normalize(path);
+        if drive == 'C' && comps.first().is_some_and(|c| c.eq_ignore_ascii_case("RISING")) {
+            comps.remove(0);
         }
-        Some(cur)
+        (drive, comps)
     }
 
-    /// Resolves a Windows path to an existing host path (the per-user overlay wins over `C:`).
+    /// Resolves a Windows path to an existing host path (the per-user overlay wins over `C:`, then
+    /// the mods).
     pub fn resolve(&self, path: &str) -> Option<PathBuf> {
-        let (drive, comps) = self.normalize(path);
+        let (drive, comps) = self.from_root(path);
+        self.user_file(path)
+            .or_else(|| self.mods.get(drive, &comps).map(Path::to_path_buf))
+            .or_else(|| self.original(drive, &comps))
+    }
+
+    /// The path in the user directory, if it is there.
+    pub fn user_file(&self, path: &str) -> Option<PathBuf> {
+        let (drive, comps) = self.from_root(path);
+        (drive == 'C').then(|| walk(&self.overlay, &comps))?
+    }
+
+    /// The path in the installed game or on the disc.
+    fn original(&self, drive: char, comps: &[String]) -> Option<PathBuf> {
         match drive {
-            'C' => {
-                // `C:\RISING` is the install dir itself.
-                let skip = usize::from(comps.first().is_some_and(|c| c.eq_ignore_ascii_case("RISING")));
-                Self::walk(&self.overlay, &comps[skip..]).or_else(|| Self::walk(&self.install, &comps[skip..]))
-            }
-            'D' => Self::walk(&self.disc, &comps),
+            'C' => walk(&self.install, comps),
+            'D' => walk(&self.disc, comps),
             _ => None,
         }
     }
 
     /// Host path in the overlay for a `C:` path, creating parent directories.
     fn overlay_path(&self, path: &str) -> Option<PathBuf> {
-        let (drive, comps) = self.normalize(path);
+        let (drive, comps) = self.from_root(path);
         if drive != 'C' {
             return None;
         }
-        let skip = usize::from(comps.first().is_some_and(|c| c.eq_ignore_ascii_case("RISING")));
-        let comps = &comps[skip..];
         let (last, dir) = comps.split_last()?;
         let mut cur = self.overlay.clone();
         for c in dir {
@@ -108,8 +137,9 @@ impl Vfs {
         let f = if write || create {
             let dst = self.overlay_path(path)?;
             if !dst.exists() && !create {
-                // Copy-on-write: start from the installed file.
-                fs::copy(self.resolve(path)?, &dst).ok()?;
+                // Copy-on-write: start from the installed file, not a mod's, which may go again.
+                let (drive, comps) = self.from_root(path);
+                fs::copy(self.original(drive, &comps)?, &dst).ok()?;
             }
             fs::OpenOptions::new().read(true).write(true).create(create).truncate(create).open(dst).ok()?
         } else {
@@ -175,12 +205,16 @@ impl Vfs {
         ),
     ];
 
-    /// The installed file at `host` as the game should read it (with `TEXT_FIXES` applied).
+    /// The file at `host` as the game should read it (with `TEXT_FIXES` applied, but for a mod's file:
+    /// its text is what its maker wrote).
     pub fn read_path(&self, host: PathBuf) -> PathBuf {
         self.patched(host)
     }
 
     fn patched(&self, src: PathBuf) -> PathBuf {
+        if self.mods.owns(&src) {
+            return src;
+        }
         let name = src.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
         let fixes: Vec<_> = Self::TEXT_FIXES.iter().filter(|f| f.0 == name).collect();
         if fixes.is_empty() {
@@ -211,30 +245,37 @@ impl Vfs {
         let p = pattern.replace('/', "\\");
         let (dir, pat) = p.rsplit_once('\\').unwrap_or((".", &p));
         let dir = if dir.is_empty() { "\\" } else { dir };
-        let mut entries: Vec<PathBuf> = Vec::new();
+        // The place in the list, and the file.
+        let mut entries: Vec<(PathBuf, PathBuf)> = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        let (drive, comps) = self.normalize(dir);
-        let mut dirs = Vec::new();
-        if drive == 'C' {
-            let skip = usize::from(comps.first().is_some_and(|c| c.eq_ignore_ascii_case("RISING")));
-            dirs.extend(Self::walk(&self.overlay, &comps[skip..]));
-            dirs.extend(Self::walk(&self.install, &comps[skip..]));
-        } else {
-            dirs.extend(self.resolve(dir));
-        }
-        for d in dirs {
-            if let Ok(rd) = fs::read_dir(d) {
-                for e in rd.flatten() {
-                    let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-                    if pattern_match(pat.as_bytes(), name.as_bytes()) && seen.insert(name) {
-                        entries.push(e.path());
-                    }
+        let (drive, mut comps) = self.from_root(dir);
+        let own = if drive == 'C' { walk(&self.overlay, &comps) } else { None };
+        let game = self.original(drive, &comps);
+        for (d, in_game) in [(own, false), (game, true)] {
+            let Some(rd) = d.and_then(|d| fs::read_dir(d).ok()) else { continue };
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+                if pattern_match(pat.as_bytes(), name.as_bytes()) && seen.insert(name.clone()) {
+                    // A mod's file takes the place of the one it stands in for.
+                    comps.push(name);
+                    let modded = if in_game { self.mods.get(drive, &comps) } else { None };
+                    comps.pop();
+                    entries.push((e.path(), modded.map_or_else(|| e.path(), Path::to_path_buf)));
                 }
             }
         }
         entries.sort();
-        Find { entries, next: 0 }
+        Find { entries: entries.into_iter().map(|e| e.1).collect(), next: 0 }
     }
+}
+
+/// The path `comps` under `root`, if it is there.
+pub(crate) fn walk(root: &Path, comps: &[String]) -> Option<PathBuf> {
+    let mut cur = root.to_path_buf();
+    for c in comps {
+        cur = lookup(&cur, c)?;
+    }
+    Some(cur)
 }
 
 fn lookup(dir: &Path, name: &str) -> Option<PathBuf> {

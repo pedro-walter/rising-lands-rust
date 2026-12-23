@@ -14,9 +14,10 @@
 //! its clock counts game steps: input then reaches the same game step on every run). See
 //! `rl_hybrid::mp`.
 //!
-//! MP-02 adds three lines a pair's scripts may have ([`Extra`]): `env KEY=VALUE` (an `RL_MP_*`,
+//! MP-02 adds three lines a pair's scripts may have ([`Extra`]), P6-45 a fourth: `env KEY=VALUE` (an `RL_MP_*`,
 //! `RL_NET_BUILD` or `RL_RULES` setting for that copy), `user-copy PATH` (the installed file `PATH` copied into
-//! that copy's user directory with its last byte changed: other game files), and, in the host's
+//! that copy's user directory with its last byte changed: other game files), `mod-copy PATH` (the
+//! same, into a mod of that copy's), and, in the host's
 //! script, `expect resync` (a drift is caused on purpose: it must be repaired) or `expect refused`
 //! (the joiner must be refused). A pair passes when both copies end normally, and: by default, no
 //! drift at any common step and no desync in the logs; `resync`, a resync, and no drift from the
@@ -93,6 +94,8 @@ fn free_port() -> Res<u16> {
 pub struct Extra {
     pub env: Vec<(String, String)>,
     pub user_copies: Vec<String>,
+    /// Under the install, and under a mod's folder.
+    pub mod_copies: Vec<String>,
     pub expect: Expect,
 }
 
@@ -116,12 +119,12 @@ pub fn split_extra(text: &str) -> Res<(String, Extra)> {
                 return Err(format!("`{t}`: only RL_MP_*, RL_NET_BUILD and RL_RULES may be set").into());
             }
             x.env.push((k.to_string(), v.to_string()));
-        } else if let Some(p) = t.strip_prefix("user-copy ") {
+        } else if let Some((what, p)) = t.split_once(' ').filter(|x| matches!(x.0, "user-copy" | "mod-copy")) {
             let p = p.trim();
             if p.is_empty() || p.contains("..") || p.starts_with('/') {
                 return Err(format!("`{t}`: a path under the install").into());
             }
-            x.user_copies.push(p.to_string());
+            if what == "mod-copy" { &mut x.mod_copies } else { &mut x.user_copies }.push(p.to_string());
         } else if let Some(e) = t.strip_prefix("expect ") {
             x.expect = match e.trim() {
                 "resync" => Expect::Resync,
@@ -166,9 +169,9 @@ impl Env {
     }
 }
 
-/// `user-copy`: the installed file at `rel` into `user`, its last byte changed.
+/// `user-copy` and `mod-copy`: the installed file at `rel` into the folder `user`, its last byte changed.
 fn user_copy(rel: &str, install: Option<&Path>, user: &Path) -> Res<()> {
-    let install = install.ok_or("user-copy needs RL_INSTALL")?;
+    let install = install.ok_or("user-copy and mod-copy need RL_INSTALL")?;
     let src = install.join(rel);
     let mut d = std::fs::read(&src).map_err(|e| format!("{}: {e}", src.display()))?;
     if let Some(b) = d.last_mut() {
@@ -191,6 +194,9 @@ fn spawn((s, x): &(Script, Extra), dir: &Path, port: u16, o: &PairOpts, env: &En
     for rel in &x.user_copies {
         user_copy(rel, env.install.as_deref(), &user)?;
     }
+    for rel in &x.mod_copies {
+        user_copy(rel, env.install.as_deref(), &user.join("mods/pair"))?;
+    }
     let log = std::fs::File::create(dir.with_extension("log"))?;
     let game = match &env.game {
         Some(g) => g.clone(),
@@ -206,7 +212,7 @@ fn command(game: &Path, (s, x): (&Script, &Extra), dir: &Path, port: u16, o: &Pa
     for k in ["RL_RECORD", "RL_REPLAY", "RL_HASHES", "RL_EXPECT_HASHES", "RL_STATE_DUMP", "RL_SCREEN_DUMP", "RL_JOIN"] {
         c.env_remove(k);
     }
-    for k in ["RL_MP_SEEDS", "RL_MP_RESYNC", "RL_MP_CHECK_EVERY", "RL_NET_BUILD", "RL_RULES"] {
+    for k in ["RL_MP_SEEDS", "RL_MP_RESYNC", "RL_MP_CHECK_EVERY", "RL_NET_BUILD", "RL_RULES", "RL_MODS"] {
         c.env_remove(k);
     }
     // Every step is compared in a pair, unless the script says otherwise.
@@ -525,14 +531,16 @@ mod tests {
     #[test]
     fn extra_lines_are_taken_out_of_a_script() {
         let (rest, x) = split_extra(
-            "args --skip-intro\nenv RL_MP_RESYNC=0\nuser-copy WORLD/NET/A.NET\nexpect resync\nticks 9\n1t:quit\n",
+            "args --skip-intro\nenv RL_MP_RESYNC=0\nuser-copy WORLD/NET/A.NET\nmod-copy A.TXT\nexpect resync\nticks 9\n1t:quit\n",
         )
         .unwrap();
         assert_eq!(rest, "args --skip-intro\nticks 9\n1t:quit\n");
         assert_eq!(x.env, [("RL_MP_RESYNC".to_string(), "0".to_string())]);
         assert_eq!((x.user_copies, x.expect), (vec!["WORLD/NET/A.NET".to_string()], Expect::Resync));
         assert!(split_extra("env PATH=/x").is_err(), "only the game's multiplayer settings");
+        assert_eq!(x.mod_copies, ["A.TXT"]);
         assert!(split_extra("user-copy ../x").is_err());
+        assert!(split_extra("mod-copy /x").is_err());
         assert!(split_extra("expect nothing").is_err());
     }
 

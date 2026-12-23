@@ -148,6 +148,8 @@ impl Run {
             "RL_BRIDGE_CHECK",
             // Nor the features of a player's run (P6-42, P6-43).
             "RL_PLAYER_FEATURES",
+            // Nor the player's mods, which a replay ignores anyway (P6-45).
+            "RL_MODS",
         ] {
             c.env_remove(k);
         }

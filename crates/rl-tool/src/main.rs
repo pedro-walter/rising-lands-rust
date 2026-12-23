@@ -46,8 +46,8 @@ usage:
                                          joins; per game step the shared-state hash of each, the
                                          first drift, and the bytes that differ at the dumps
                                          (work local/mp; MP-01, local only); every step is checked
-                                         (RL_MP_CHECK_EVERY=1), scripts may add `env`, `user-copy`
-                                         and `expect resync|refused` (MP-02); RL_MP_KEEP=STEP,...
+                                         (RL_MP_CHECK_EVERY=1), scripts may add `env`, `user-copy`,
+                                         `mod-copy` and `expect resync|refused` (MP-02); RL_MP_KEEP=STEP,...
                                          keeps early dumps in memory
   rl-tool mp-compare DIR DIR             two runs of a pair (say two builds): shared state of host
                                          against host, join against join, by step

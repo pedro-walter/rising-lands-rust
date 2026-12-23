@@ -454,7 +454,10 @@ pub fn default_button(style: u32) -> u32 {
 impl Imports<'_> {
     /// The disc root file for CD track `n`: a `.flac`/`.ogg` rip when present, else the raw track.
     fn cd_track_path(&self, n: u32) -> Option<std::path::PathBuf> {
-        ["flac", "ogg", "raw"].iter().find_map(|ext| self.vfs.resolve(&format!("D:\\track{n:02}.{ext}")))
+        let forms = crate::mods::TRACK_FORMS.map(|ext| format!("track{n:02}.{ext}"));
+        // A mod's track first, whatever its form.
+        let modded = forms.iter().find_map(|f| self.vfs.mods.get('D', &[f]).map(std::path::Path::to_path_buf));
+        modded.or_else(|| forms.iter().find_map(|f| self.vfs.resolve(&format!("D:\\{f}"))))
     }
 
     fn cd_open(&self, n: u32) -> Option<crate::audio::CdSource> {
@@ -977,11 +980,8 @@ impl Win32 for Imports<'_> {
     }
 
     fn delete_file(&mut self, path: &str) -> u32 {
-        // Installed files stay: the game's own are in the overlay.
-        match self.vfs.resolve(path) {
-            Some(p) if p.starts_with(&self.vfs.overlay) => std::fs::remove_file(p).is_ok() as u32,
-            _ => 0,
-        }
+        // Installed files and mods stay, wherever they are: the game's own are in the user directory.
+        self.vfs.user_file(path).is_some_and(|p| std::fs::remove_file(p).is_ok()) as u32
     }
 
     fn open_file(&mut self, path: &str, flags: u32) -> u32 {

@@ -6,7 +6,11 @@ use crate::{com, vfs::Vfs};
 use rl_game::bridge::Bridge;
 use rl_game::input::group_press::GroupPress;
 use rl_game::rules::Rules;
-use std::{collections::VecDeque, path::Path, time::Instant};
+use std::{
+    collections::VecDeque,
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 pub const STUB_BASE: u32 = 0x7f00_0000;
 pub const STUB_SIZE: u32 = 0x10000;
@@ -415,6 +419,19 @@ impl Core {
         Ok(())
     }
 
+    /// Takes the player's mods from `folder` (`RL_MODS`; empty: no mods), else from the user
+    /// directory's, and says so in the log.
+    fn load_mods(&mut self, folder: Option<PathBuf>) {
+        let named = folder.is_some();
+        let dir = folder.unwrap_or_else(|| self.vfs.overlay.join(rl_host::mods::FOLDER));
+        if dir.as_os_str().is_empty() || !named && !dir.exists() {
+            return;
+        }
+        for line in self.vfs.load_mods(&dir) {
+            eprintln!("mods: {line}");
+        }
+    }
+
     /// The host's set-up from the environment, for the executable `exe`: the rules profile
     /// (`RL_RULES`, [`rules_from_env`]), the network (off in a
     /// lockstep run unless `RL_MP_NET`), network sync, the multiplayer trace and the lockstep session.
@@ -425,9 +442,15 @@ impl Core {
         if self.rules != Default::default() {
             eprintln!("rules profile: {} (RL_RULES)", self.rules.name());
         }
+        // The player's mods (F29), before anything reads a game file. A recording or a replay is of the
+        // game as it was installed; the two-copy harness runs in lockstep mode but plays for real.
+        let two_copies = std::env::var_os("RL_MP_NET").is_some();
+        if config.as_ref().is_none_or(|c| two_copies && c.record.is_none() && c.replay.is_none()) {
+            self.load_mods(std::env::var_os("RL_MODS").map(Into::into));
+        }
         // A lockstep run stays off the network, so that it depends on nothing but its recording;
         // `RL_MP_NET` (the two-copy harness, `rl-tool mp-pair`) keeps it on.
-        if config.is_none() || std::env::var_os("RL_MP_NET").is_some() {
+        if config.is_none() || two_copies {
             let net = crate::net::Net::new();
             net.set_identity(crate::net::Identity {
                 build: crate::netsync::build_id(),
