@@ -5,16 +5,16 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-2522 tests.
+2617 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
-| Sonnet 5.6 | 1019 |
-| Opus 5.6 | 610 |
-| Opus 5.5 | 420 |
-| Haiku 5.5 | 238 |
+| Sonnet 5.6 | 1056 |
+| Opus 5.6 | 674 |
+| Opus 5.5 | 415 |
+| Haiku 5.5 | 237 |
 | Sonnet 5.5 | 201 |
 | Opus 4.5 | 28 |
 | CCode | 5 |
@@ -29,7 +29,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | MP-03 | 3 |
 | P-SPEED | 3 |
 | P0-01 | 30 |
-| P0-02 | 81 |
+| P0-02 | 76 |
 | P1-01 | 18 |
 | P1-02 | 11 |
 | P1-03 | 5 |
@@ -41,7 +41,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | P2-06 | 8 |
 | P2-06d | 2 |
 | P2-07 | 9 |
-| P3-001 | 7 |
+| P3-001 | 6 |
 | P3-002 | 13 |
 | P3-003 | 11 |
 | P3-004 | 8 |
@@ -107,6 +107,21 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | P6-02 | 17 |
 | P6-03 | 33 |
 | P6-04 | 7 |
+| P6-05 | 3 |
+| P6-06 | 1 |
+| P6-11 | 1 |
+| P6-12 | 5 |
+| P6-13 | 19 |
+| P6-14 | 3 |
+| P6-15 | 12 |
+| P6-18 | 3 |
+| P6-40 | 17 |
+| P6-42 | 7 |
+| P6-43 | 2 |
+| P6-45 | 17 |
+| P6-54 | 3 |
+| P6-55 | 3 |
+| P6-56 | 6 |
 | UT-01 | 1 |
 | UT-02 | 125 |
 | UT-03 | 90 |
@@ -124,7 +139,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | UT-15 | 41 |
 | UT-16 | 42 |
 | UT-17 | 28 |
-| UT-18 | 97 |
+| UT-18 | 96 |
 | UT-19 | 40 |
 | UT-20 | 61 |
 | speed | 1 |
@@ -133,10 +148,12 @@ model come from the commit that last changed the test's `fn` line: the subject's
 
 ## Tests
 
-### rising_lands (56)
+### rising_lands (68)
 
 | test | batch | model |
 |---|---|---|
+| `rising_lands::first_launch::there_is_no_default_answer` | P6-40 | Sonnet 5.6 |
+| `rising_lands::first_launch::the_boxes_are_clickable_and_everything_fits` | P6-40 | Sonnet 5.6 |
 | `rising_lands::frontend::ingame_view_is_recognised_by_the_stone_bar` | P0-02 | Opus 5.5 |
 | `rising_lands::frontend::first_tick_hides_the_pointer_and_applies_saved_full_screen` | P1-04 | Haiku 5.5 |
 | `rising_lands::frontend::game_keys_pass_and_host_keys_are_swallowed` | P1-04 | Haiku 5.5 |
@@ -145,6 +162,8 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rising_lands::frontend::wasd_is_opt_in_and_sets_the_arrow_state` | P1-04 | Haiku 5.5 |
 | `rising_lands::frontend::console_and_host_prompts_take_all_input` | P1-04 | Haiku 5.5 |
 | `rising_lands::frontend::options_menu_takes_keys_and_mouse_and_saves` | P1-04 | Haiku 5.5 |
+| `rising_lands::frontend::the_rules_pages_show_the_run_and_save_a_choice_for_the_next` | P6-40 | Sonnet 5.6 |
+| `rising_lands::frontend::the_first_question_waits_for_an_answer_chosen_or_clicked` | P6-40 | Sonnet 5.6 |
 | `rising_lands::frontend::overlay_draws_the_arrow_alone_or_a_full_layer` | P1-04 | Haiku 5.5 |
 | `rising_lands::coordinate_parsing_is_forgiving` | P0-02 | Opus 5.5 |
 | `rising_lands::script_actions_drive_the_guest_input_queue` | P1-01 | Sonnet 5.5 |
@@ -180,11 +199,19 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rising_lands::main_tests::a_step_wait_holds_the_script_until_the_game_reaches_it` | UT-19 | Sonnet 5.6 |
 | `rising_lands::main_tests::a_met_wait_is_over` | UT-19 | Sonnet 5.6 |
 | `rising_lands::main_tests::other_custom_commands_reach_the_debug_commands` | UT-19 | Sonnet 5.6 |
-| `rising_lands::options::selection_wraps_and_volumes_step_within_bounds` | P0-02 | Opus 5.5 |
-| `rising_lands::options::prefs_round_trip_and_default_to_the_original_behaviour` | P0-02 | Opus 5.5 |
-| `rising_lands::options::clicking_a_switch_row_flips_it` | P0-02 | Opus 5.5 |
-| `rising_lands::options::mouse_sets_the_slider_it_lands_on_and_drags_stay_on_their_row` | P0-02 | Opus 5.5 |
-| `rising_lands::options::draws_a_panel_inside_the_frame_with_the_bars_filled_to_the_volume` | P0-02 | Opus 5.5 |
+| `rising_lands::main_tests::a_players_features_are_on_in_a_window_only` | P6-42 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_first_launch_asks_the_rules_before_the_game_runs` | P6-40 | Sonnet 5.6 |
+| `rising_lands::main_tests::scripted_and_headless_runs_and_rl_rules_are_not_asked` | P6-40 | Sonnet 5.6 |
+| `rising_lands::options_tests::selection_wraps_over_the_pages_and_volumes_step_within_bounds` | P6-40 | Sonnet 5.6 |
+| `rising_lands::options_tests::the_rules_rows_change_what_the_next_start_plays_by` | P6-40 | Sonnet 5.6 |
+| `rising_lands::options_tests::rl_rules_is_shown_and_cannot_be_changed` | P6-40 | Sonnet 5.6 |
+| `rising_lands::options_tests::autosave_goes_from_off_to_30_minutes_and_is_hidden_until_it_exists` | P6-40 | Sonnet 5.6 |
+| `rising_lands::options_tests::prefs_round_trip_and_default_to_the_original_behaviour` | P6-40 | Sonnet 5.6 |
+| `rising_lands::options_tests::a_save_keeps_the_lines_it_does_not_set` | P6-40 | Sonnet 5.6 |
+| `rising_lands::options_tests::clicking_a_switch_row_flips_it_and_a_tab_turns_the_page` | P6-40 | Sonnet 5.6 |
+| `rising_lands::options_tests::mouse_sets_the_slider_it_lands_on_and_drags_stay_on_their_row` | P6-40 | Sonnet 5.6 |
+| `rising_lands::options_tests::draws_a_panel_inside_the_frame_with_the_bars_filled_to_the_volume` | P6-40 | Sonnet 5.6 |
+| `rising_lands::options_tests::everything_fits_640_by_480` | P6-40 | Sonnet 5.6 |
 | `rising_lands::overlay::every_glyph_is_unique_and_unknown_characters_are_blank` | P0-02 | Opus 5.5 |
 | `rising_lands::overlay::text_width_counts_six_pixels_per_character` | P0-02 | Opus 5.5 |
 | `rising_lands::overlay::fill_rect_clips_at_the_buffer_end` | P0-02 | Opus 5.5 |
@@ -221,7 +248,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (2032)
+### rl_game (2076)
 
 | test | batch | model |
 |---|---|---|
@@ -255,6 +282,8 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::building_step_tests::c27_a_group_with_nothing_but_spared_stores_is_passed_over` | P6-03 | Opus 5.6 |
 | `rl_game::ai::building_step_tests::a_type_that_takes_no_workers` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::building_step_tests::the_building_after_a_collapsing_one_counts` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::building_step_tests::a_building_that_is_gone_counts_only_without_fix_c41` | P6-54 | Opus 5.6 |
+| `rl_game::ai::building_step_tests::a_worker_who_comes_too_late_makes_a_gone_building_the_clans_again` | P6-54 | Opus 5.6 |
 | `rl_game::ai::control_tests::only_a_computer_clan_thinks_about_a_proposal` | UT-06 | Opus 5.6 |
 | `rl_game::ai::control_tests::the_task_of_a_zone_is_woken` | UT-06 | Opus 5.6 |
 | `rl_game::ai::control_tests::the_distance_of_two_tiles_is_squared` | UT-06 | Opus 5.6 |
@@ -467,6 +496,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::task_tests::a_sub_task_that_cannot_start_ends_its_parent` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::task_tests::only_commands_with_a_script_start` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::task_tests::a_task_is_found_by_its_kind_and_first_keys` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::task_tests::a_script_that_waits_for_a_building_that_is_gone_ends_with_fix_c41` | P6-54 | Opus 5.6 |
 | `rl_game::ai::tests::index_lists` | P3-010 | Opus 5.5 |
 | `rl_game::ai::tests::task_find_and_reset` | P3-010 | Opus 5.5 |
 | `rl_game::ai::tests::squads_alloc_members_free` | P3-010 | Opus 5.5 |
@@ -555,6 +585,11 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::wave_tests::a_timer_without_levels_sends_nobody` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::a_march_starts_out_again_after_450_ticks` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::a_squad_that_dies_without_an_order_stays_in_the_order_total` | P6-04 | Opus 5.6 |
+| `rl_game::ai::wave_tests::c40_only_the_living_hold_the_waves_back` | P6-06 | Opus 5.6 |
+| `rl_game::ai::wave_tests::c40_waves_keep_their_distance_once_the_count_is_full` | P6-56 | Opus 5.6 |
+| `rl_game::ai::wave_tests::c40_the_pause_is_only_for_a_full_count` | P6-56 | Opus 5.6 |
+| `rl_game::ai::wave_tests::c40_a_wave_that_is_held_back_keeps_its_turn` | P6-56 | Opus 5.6 |
+| `rl_game::ai::wave_tests::c40_a_load_keeps_the_pause` | P6-56 | Opus 5.6 |
 | `rl_game::ai::wave_tests::a_march_ends_when_nobody_is_left` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::in_mission_23_the_squad_gets_a_task_of_its_own` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::the_roll_decides_where_a_squad_goes` | UT-07 | Opus 5.6 |
@@ -566,6 +601,14 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::wave_tests::only_humans_are_raided_when_the_ini_says_so` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::the_ambush_points_take_turns` | UT-07 | Opus 5.6 |
 | `rl_game::ai::wave_tests::c36_a_list_that_does_not_end_does_not_hold_up_the_load` | P6-03 | Opus 5.6 |
+| `rl_game::bridge::tests::the_state_goes_to_the_struct_and_back` | P6-15 | Opus 5.6 |
+| `rl_game::bridge::tests::the_struct_is_out_of_reach_while_the_memory_has_the_truth` | P6-15 | Opus 5.6 |
+| `rl_game::bridge::tests::the_structs_digests_are_those_of_the_memory` | P6-15 | Opus 5.6 |
+| `rl_game::bridge::tests::the_guard_names_who_touches_the_old_place` | P6-15 | Opus 5.6 |
+| `rl_game::bridge::tests::a_write_past_the_guard_shows_at_the_next_export` | P6-15 | Opus 5.6 |
+| `rl_game::bridge::tests::what_a_part_forgets_is_named` | P6-15 | Opus 5.6 |
+| `rl_game::bridge::tests::records_in_a_heap_block_and_an_address_into_them_carry_over` | P6-15 | Opus 5.6 |
+| `rl_game::bridge::tests::a_port_gets_the_original_bytes_with_the_memory` | P6-15 | Opus 5.6 |
 | `rl_game::buildings::area_tests::terrain_run_raises_the_level_of_buildings_on_it` | P3-014 | Sonnet 5.5 |
 | `rl_game::buildings::area_tests::terrain_run_along_a_column_walks_up_and_down` | P3-014 | Sonnet 5.5 |
 | `rl_game::buildings::area_tests::ring_and_footprint_planes` | P3-014 | Sonnet 5.5 |
@@ -635,6 +678,8 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::buildings::events_tests::a_type_0x15_puts_its_units_around_it_or_keeps_them` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::events_tests::the_clan_numbered_200_hears_the_removal` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::events_tests::c34_the_clan_that_leaves_a_building_hears_it` | P6-03 | Opus 5.6 |
+| `rl_game::buildings::events_tests::c34_leaving_is_heard_beside_the_sound_of_the_click` | P6-05 | Opus 5.6 |
+| `rl_game::buildings::events_tests::c34_no_channel_is_left_over` | P6-05 | Opus 5.6 |
 | `rl_game::buildings::events_tests::a_far_building_is_heard_at_volume_0` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::founding::founds_in_the_first_free_slot_and_pays` | P3-024 | Opus 5.5 |
 | `rl_game::buildings::founding::a_full_table_founds_nothing` | P3-024 | Opus 5.5 |
@@ -737,6 +782,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::buildings::misc_tests::a_type_4_counts_up_to_five_deliveries_while_it_has_room` | UT-10 | Sonnet 5.6 |
 | `rl_game::buildings::misc_tests::a_full_type_4_is_removed_and_leaves_a_marker_below_it` | UT-10 | Sonnet 5.6 |
 | `rl_game::buildings::misc_tests::without_storages_a_delivery_becomes_markers_beside_the_building` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::misc_tests::a_store_over_its_limit_is_full_under_c43` | P6-55 | Opus 5.6 |
 | `rl_game::buildings::orders_tests::training_nine_takes_the_first_unit_that_is_not_nine_or_follows_one` | UT-10 | Sonnet 5.6 |
 | `rl_game::buildings::orders_tests::training_nine_needs_units_a_free_clan_and_no_target` | UT-10 | Sonnet 5.6 |
 | `rl_game::buildings::orders_tests::training_takes_the_unit_while_there_is_room_and_nothing_else_going_on` | UT-10 | Sonnet 5.6 |
@@ -838,6 +884,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::buildings::tile_sprites_tests::a_marker_tile_without_a_building_draws_nothing` | UT-10 | Sonnet 5.6 |
 | `rl_game::buildings::tile_sprites_tests::the_selected_building_of_the_shown_clan_gets_marks_and_a_bar` | UT-10 | Sonnet 5.6 |
 | `rl_game::buildings::tile_sprites_tests::a_type_0x11_building_shows_its_bar_without_a_unit` | UT-10 | Sonnet 5.6 |
+| `rl_game::buildings::tile_sprites_tests::a_store_over_its_limit_shows_no_other_building_under_c43` | P6-55 | Opus 5.6 |
 | `rl_game::buildings::traffic_tests::a_unit_of_the_clan_is_taken_into_the_group_list` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::traffic_tests::an_occupied_building_admits_its_own_clan_only` | UT-09 | Sonnet 5.6 |
 | `rl_game::buildings::traffic_tests::a_full_building_takes_nobody` | UT-09 | Sonnet 5.6 |
@@ -1034,6 +1081,17 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::difftest::recorded_directdraw_extra_methods` | UT-17 | Opus 4.5 |
 | `rl_game::difftest::replay_backend_rules_and_host_reads` | UT-17 | Opus 4.5 |
 | `rl_game::difftest::a_panicking_port_propagates_out_of_run` | UT-17 | Opus 4.5 |
+| `rl_game::digest::tests::no_two_fields_claim_a_byte` | P6-13 | Opus 5.6 |
+| `rl_game::digest::tests::fields_lie_in_the_writable_sections_and_have_their_own_names` | P6-13 | Opus 5.6 |
+| `rl_game::digest::tests::the_rest_of_the_image_is_what_is_known_to_be_unused` | P6-13 | Opus 5.6 |
+| `rl_game::digest::tests::a_digest_does_not_depend_on_where_the_blocks_are` | P6-13 | Opus 5.6 |
+| `rl_game::digest::tests::a_byte_changed_in_any_field_changes_that_field_and_its_owner_only` | P6-13 | Opus 5.6 |
+| `rl_game::digest::tests::an_owned_struct_gives_the_digest_of_the_original_bytes` | P6-13 | Opus 5.6 |
+| `rl_game::digest::tests::addresses_that_lead_nowhere_are_reported` | P6-13 | Opus 5.6 |
+| `rl_game::digest::tests::a_missing_block_is_empty_and_not_zero` | P6-13 | Opus 5.6 |
+| `rl_game::digest::tests::the_rest_is_what_no_field_claims` | P6-13 | Opus 5.6 |
+| `rl_game::digest::tests::a_place_in_a_field_is_named` | P6-13 | Opus 5.6 |
+| `rl_game::digest::tests::the_hash_sees_every_byte_and_the_length` | P6-13 | Opus 5.6 |
 | `rl_game::diplomacy::grudges_count_to_the_threshold_and_clamp` | P2-07 | Opus 5.5 |
 | `rl_game::diplomacy::an_everyone_event_hits_all_twelve_pairs` | P2-07 | Opus 5.5 |
 | `rl_game::diplomacy::nudges_clamp_and_only_clans_below_four_count` | UT-16 | Haiku 5.5 |
@@ -1063,6 +1121,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::hud::panels::member_rows_by_kind` | P3-026 | Opus 5.5 |
 | `rl_game::hud::panels::gauge_follows_the_training_steps_and_the_minimap_side` | UT-16 | Haiku 5.5 |
 | `rl_game::hud::panels::the_gauge_shows_the_viewing_clans_building_when_none_is_picked` | UT-16 | Haiku 5.5 |
+| `rl_game::hud::panels::the_research_percentage_is_only_in_the_selected_laboratorys_panel` | P6-43 | Sonnet 5.6 |
 | `rl_game::hud::panels::build_bars_and_level_bars_colour_by_height` | UT-16 | Haiku 5.5 |
 | `rl_game::hud::panels::work_marks_draw_their_frame_set_for_each_tag` | UT-16 | Haiku 5.5 |
 | `rl_game::hud::panels::the_building_info_panel_lists_the_building` | UT-16 | Haiku 5.5 |
@@ -1076,6 +1135,9 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::hud::view_marks::clan_marks_for_allies_and_blinking_pairs` | P3-026 | Opus 5.5 |
 | `rl_game::hud::view_marks::slot_row_caps_follow_the_highlight_and_the_empty_entries` | UT-16 | Haiku 5.5 |
 | `rl_game::hud::view_marks::the_slot_row_takes_the_action_list_items_in_order` | UT-16 | Haiku 5.5 |
+| `rl_game::input::group_press::two_quick_presses_of_one_digit_are_a_double_press` | P6-42 | Sonnet 5.6 |
+| `rl_game::input::group_press::the_repeats_of_a_held_key_are_one_press` | P6-42 | Sonnet 5.6 |
+| `rl_game::input::group_press::a_press_with_a_modifier_is_no_half_of_a_double_press` | P6-42 | Sonnet 5.6 |
 | `rl_game::input::map_tests::a_click_on_open_ground_sends_the_selected_units_there` | UT-11 | Sonnet 5.6 |
 | `rl_game::input::map_tests::e_orders_the_selection_and_needs_one` | UT-11 | Sonnet 5.6 |
 | `rl_game::input::map_tests::ground_that_a_unit_cannot_walk_is_refused` | UT-11 | Sonnet 5.6 |
@@ -1130,6 +1192,8 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::input::zone_tests::a_building_without_a_row_is_quiet` | UT-11 | Sonnet 5.6 |
 | `rl_game::input::zone_tests::the_digit_keys_give_their_groups_orders` | UT-11 | Sonnet 5.6 |
 | `rl_game::input::zone_tests::shift_and_a_digit_take_the_view_to_the_group` | UT-11 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::a_double_press_of_a_digit_takes_the_view_to_the_group` | P6-42 | Sonnet 5.6 |
+| `rl_game::input::zone_tests::a_double_press_does_nothing_without_a_player` | P6-42 | Sonnet 5.6 |
 | `rl_game::input::zone_tests::space_shows_all_rows_and_the_arrows_scroll` | UT-11 | Sonnet 5.6 |
 | `rl_game::input::zone_tests::return_and_x_centre_the_view_on_the_focus` | UT-11 | Sonnet 5.6 |
 | `rl_game::input::zone_tests::the_edges_scroll_faster_with_the_button_down` | UT-11 | Sonnet 5.6 |
@@ -1448,6 +1512,8 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::projectiles::tests::the_flag_aims_the_middle_blow_at_the_air` | UT-04 | Opus 5.6 |
 | `rl_game::projectiles::tests::a_tick_moves_the_shots_thirty_steps` | UT-04 | Opus 5.6 |
 | `rl_game::projectiles::tests::a_shot_lands_after_its_way_and_strikes` | UT-04 | Opus 5.6 |
+| `rl_game::projectiles::tests::c44_a_new_unit_learns_nothing_from_the_shot_of_the_one_before` | P6-56 | Opus 5.6 |
+| `rl_game::projectiles::tests::c44_marks_the_shots_of_the_unit_only` | P6-56 | Opus 5.6 |
 | `rl_game::projectiles::tests::the_table_is_allocated_and_freed` | UT-04 | Opus 5.6 |
 | `rl_game::projectiles::tests::a_saved_table_loads_as_it_was` | UT-04 | Opus 5.6 |
 | `rl_game::projectiles::update_tests::block_is_cut_at_the_grid_edges` | UT-04 | Opus 5.6 |
@@ -1475,6 +1541,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::research::tests::an_item_can_improve_units_and_buildings` | UT-12 | Opus 5.6 |
 | `rl_game::research::tests::an_item_without_a_known_effect_does_nothing` | UT-12 | Opus 5.6 |
 | `rl_game::research::tests::the_player_hears_of_items_that_do_nothing_or_always_appear` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::the_shown_percentage_is_the_research_pages_and_none_with_nothing_researched` | P6-43 | Sonnet 5.6 |
 | `rl_game::research::tests::more_workers_bring_less_and_less` | UT-12 | Opus 5.6 |
 | `rl_game::research::tests::a_clan_that_has_worked_enough_knows_the_item` | UT-12 | Opus 5.6 |
 | `rl_game::research::tests::the_player_is_told_what_the_lab_found` | UT-12 | Opus 5.6 |
@@ -1488,9 +1555,10 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::rng::sequence_matches_the_exe` | P2-01 | Opus 5.5 |
 | `rl_game::rng::boundary_seeds_match_the_exe` | P2-01 | Opus 5.5 |
 | `rl_game::rng::flags_match_the_test_and_add_paths` | P2-01 | Opus 5.5 |
-| `rl_game::rng::rand_advances_the_guest_seed_and_sign_flags_are_derived` | P3-001 | Haiku 5.5 |
+| `rl_game::rng::rand_advances_the_seed_and_sign_flags_are_derived` | P6-15 | Opus 5.6 |
 | `rl_game::rules::profiles_parse_and_default_to_original` | P2-03 | Opus 5.5 |
 | `rl_game::rules::the_fixes_are_on_in_the_fixed_profile_only` | P6-02 | Opus 5.6 |
+| `rl_game::rules::c40_has_a_switch_of_its_own_within_fixed` | P6-40 | Sonnet 5.6 |
 | `rl_game::savefile::file_tests::the_open_file_is_read_measured_and_closed` | UT-12 | Opus 5.6 |
 | `rl_game::savefile::file_tests::a_file_that_is_not_there_does_not_open` | UT-12 | Opus 5.6 |
 | `rl_game::savefile::file_tests::what_is_written_is_in_the_file_once_it_is_closed` | UT-12 | Opus 5.6 |
@@ -1581,6 +1649,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::screen::draw_tests::an_unknown_research_area_has_no_sprite` | UT-11 | Sonnet 5.6 |
 | `rl_game::screen::draw_tests::the_minimap_and_the_info_panel_show_when_they_are_on` | UT-11 | Sonnet 5.6 |
 | `rl_game::screen::draw_tests::the_end_of_the_campaign_and_the_research_page_write_their_texts_centred` | UT-11 | Sonnet 5.6 |
+| `rl_game::screen::draw_tests::the_thousand_marks_go_with_the_stock_under_c42` | P6-55 | Opus 5.6 |
 | `rl_game::sections::tests::the_ini_gives_the_values_of_each_section` | UT-12 | Opus 5.6 |
 | `rl_game::sections::tests::what_the_ini_does_not_give_stays` | UT-12 | Opus 5.6 |
 | `rl_game::sections::tests::the_mana_is_a_byte_read_and_a_word_written` | UT-12 | Opus 5.6 |
@@ -1590,6 +1659,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::sound::play_tests::a_pair_that_cannot_be_made_is_not_played` | UT-15 | Sonnet 5.6 |
 | `rl_game::sound::play_tests::the_music_is_copied_to_its_own_channel` | UT-15 | Sonnet 5.6 |
 | `rl_game::sound::play_tests::finished_sounds_give_their_channel_and_buffer_back` | UT-15 | Sonnet 5.6 |
+| `rl_game::sound::play_tests::an_extra_index_is_free_until_its_channel_plays_and_after_it_stopped` | P6-05 | Opus 5.6 |
 | `rl_game::sound::play_tests::releasing_the_original_moves_a_duplicate_into_its_place` | UT-15 | Sonnet 5.6 |
 | `rl_game::sound::play_tests::releasing_a_channel_by_index_does_nothing_for_stopped_or_free_ones` | UT-15 | Sonnet 5.6 |
 | `rl_game::sound::play_tests::release_all_releases_every_channel_and_leaves_the_registers_on_the_stack` | UT-15 | Sonnet 5.6 |
@@ -2255,10 +2325,11 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::window::tests::a_placed_rectangle_is_offset_floored_and_kept_in_view` | UT-16 | Haiku 5.5 |
 | `rl_game::window::tests::activation_starts_the_game_and_sets_the_active_flag` | UT-16 | Haiku 5.5 |
 | `rl_game::window::tests::the_game_keys_set_the_draw_interval_digit_and_view_size` | UT-16 | Haiku 5.5 |
+| `rl_game::window::tests::the_digit_keys_presses_and_releases_reach_the_backend` | P6-42 | Sonnet 5.6 |
 | `rl_game::window::tests::tab_and_the_number_key_change_the_gauge_and_the_number` | UT-16 | Haiku 5.5 |
 | `rl_game::window::tests::the_window_procedure_handles_its_messages` | UT-16 | Haiku 5.5 |
 
-### rl_host (65)
+### rl_host (80)
 
 | test | batch | model |
 |---|---|---|
@@ -2314,6 +2385,20 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_host::heap::released_blocks_join_their_neighbours_and_recorded_frees_answer` | UT-18 | Sonnet 5.6 |
 | `rl_host::ini::int_prefix_parsing` | P0-02 | Opus 5.5 |
 | `rl_host::ini::values_are_found_case_insensitively_and_cached` | P0-02 | Opus 5.5 |
+| `rl_host::mods_tests::a_mods_file_is_read_instead_of_the_installed_one_on_both_drives` | P6-45 | Opus 5.6 |
+| `rl_host::mods_tests::without_mods_nothing_changes` | P6-45 | Opus 5.6 |
+| `rl_host::mods_tests::the_later_mod_in_the_alphabet_wins_and_one_can_be_off` | P6-45 | Opus 5.6 |
+| `rl_host::mods_tests::the_players_own_files_go_first_and_a_mod_brings_no_saves_or_options` | P6-45 | Opus 5.6 |
+| `rl_host::mods_tests::the_game_writes_and_deletes_no_file_of_a_mod` | P6-45 | Opus 5.6 |
+| `rl_host::mods_tests::a_mods_text_is_read_as_it_is` | P6-45 | Opus 5.6 |
+| `rl_host::mods_tests::nothing_outside_the_mod_can_be_reached` | P6-45 | Opus 5.6 |
+| `rl_host::mods_tests::links_and_odd_names_are_refused` | P6-45 | Opus 5.6 |
+| `rl_host::mods_tests::folders_the_game_does_not_have_are_not_entered` | P6-45 | Opus 5.6 |
+| `rl_host::mods_tests::a_list_of_files_shows_the_mods_file_in_the_place_of_the_games` | P6-45 | Opus 5.6 |
+| `rl_host::mods_tests::a_music_track_may_come_in_another_form` | P6-45 | Opus 5.6 |
+| `rl_host::mods_tests::a_file_that_would_break_the_game_is_left_out_with_its_reason` | P6-45 | Opus 5.6 |
+| `rl_host::mods_tests::a_file_too_large_is_not_read` | P6-45 | Opus 5.6 |
+| `rl_host::mods_tests::the_two_files_of_a_sound_bank_must_fit` | P6-45 | Opus 5.6 |
 | `rl_host::vfs::wildcard_patterns` | P0-02 | Opus 5.5 |
 | `rl_host::vfs::normalizes_paths_against_the_cwd` | P0-02 | Opus 5.5 |
 | `rl_host::vfs::resolves_case_insensitively_across_drives` | P0-02 | Opus 5.5 |
@@ -2325,10 +2410,11 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_host::win32::files_directories_and_messages` | P3-012 | Opus 5.5 |
 | `rl_host::win32::the_pointer_stays_on_the_screen_and_off_the_edges_when_asked` | P4-08 | Opus 5.5 |
 | `rl_host::win32::mci_cd_replies` | P3-034 | Opus 5.5 |
+| `rl_host::win32::a_mods_track_is_played_and_only_the_games_own_files_are_deleted` | P6-45 | Opus 5.6 |
 | `rl_host::win32::file_search` | P3-034 | Opus 5.5 |
 | `rl_host::win32_tests::fixed_answers_heap_blocks_and_file_handles` | UT-18 | Sonnet 5.6 |
 
-### rl_hybrid (107)
+### rl_hybrid (119)
 
 | test | batch | model |
 |---|---|---|
@@ -2358,11 +2444,16 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_hybrid::debug::tech_researches_missing_items_and_updates_the_totals` | P0-02 | Opus 5.5 |
 | `rl_hybrid::debug::purge_removes_the_units_of_one_clan` | P0-02 | Opus 5.5 |
 | `rl_hybrid::debug::spawn_creates_a_unit_in_the_first_free_slot` | P0-02 | Opus 5.5 |
+| `rl_hybrid::digest_tests::a_dump_reads_as_the_memory_it_was_taken_from` | P6-13 | Opus 5.6 |
+| `rl_hybrid::digest_tests::a_difference_names_its_owner_field_and_record` | P6-13 | Opus 5.6 |
+| `rl_hybrid::digest_tests::a_moved_block_is_no_difference_and_a_missing_one_is` | P6-13 | Opus 5.6 |
+| `rl_hybrid::digest_tests::each_frame_writes_a_line` | P6-13 | Opus 5.6 |
 | `rl_hybrid::env_tests::a_core_is_configured_from_the_environment` | UT-18 | Sonnet 5.6 |
+| `rl_hybrid::env_tests::child_mods` | P6-45 | Opus 5.6 |
 | `rl_hybrid::env_tests::child_plain_run` | UT-18 | Sonnet 5.6 |
 | `rl_hybrid::env_tests::child_lockstep_run` | UT-18 | Sonnet 5.6 |
 | `rl_hybrid::env_tests::child_two_copy_run` | UT-18 | Sonnet 5.6 |
-| `rl_hybrid::env_tests::child_recording_with_other_rules` | UT-18 | Sonnet 5.6 |
+| `rl_hybrid::env_tests::child_replay_rules` | P6-14 | Sonnet 5.6 |
 | `rl_hybrid::env_tests::child_bad_rules` | UT-18 | Sonnet 5.6 |
 | `rl_hybrid::env_tests::child_bad_lockstep_variable` | UT-18 | Sonnet 5.6 |
 | `rl_hybrid::env_tests::the_audio_hash_file_is_named_by_the_environment` | UT-18 | Sonnet 5.6 |
@@ -2373,6 +2464,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_hybrid::flat::a_call_of_guest_code_stops_the_machine` | P5-05 | Opus 5.5 |
 | `rl_hybrid::flat::the_entry_point_may_not_return` | P5-05 | Opus 5.5 |
 | `rl_hybrid::flat::the_console_calls_ports_and_puts_the_state_back` | P5-05 | Opus 5.5 |
+| `rl_hybrid::flat::the_console_and_the_ports_share_the_state` | P6-15 | Opus 5.6 |
 | `rl_hybrid::flat::code_sections_are_the_executable_ones` | P5-05 | Opus 5.5 |
 | `rl_hybrid::flat::the_ports_reach_the_host_through_the_machine` | UT-18 | Sonnet 5.6 |
 | `rl_hybrid::flat::a_console_call_of_a_port_that_calls_guest_code_stops_the_machine` | UT-18 | Sonnet 5.6 |
@@ -2387,6 +2479,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_hybrid::lockstep::recordings_parse_header_files_and_events` | P2-06 | Opus 5.5 |
 | `rl_hybrid::lockstep::hash_depends_on_every_byte_and_dumps_round_trip` | P2-06 | Opus 5.5 |
 | `rl_hybrid::lockstep::frame_hash_lines_round_trip_and_say_what_differs` | P2-06d | Opus 5.5 |
+| `rl_hybrid::lockstep::pixel_hash_sees_the_picture_and_not_where_it_lies` | P6-12 | Sonnet 5.6 |
 | `rl_hybrid::lockstep::screen_hash_sees_pixels_size_and_palette` | P2-06d | Opus 5.5 |
 | `rl_hybrid::lockstep::range_hash_sees_every_byte_address_and_length` | speed | Opus 5.5 |
 | `rl_hybrid::lockstep_tests::every_kind_of_input_is_recorded_and_replayed` | UT-18 | Sonnet 5.6 |
@@ -2397,6 +2490,8 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_hybrid::lockstep_tests::frames_dump_the_state_and_the_screen_asked_for` | UT-18 | Sonnet 5.6 |
 | `rl_hybrid::lockstep_tests::state_dumps_reject_other_data` | UT-18 | Sonnet 5.6 |
 | `rl_hybrid::lockstep_tests::recordings_reject_bad_header_lines` | UT-18 | Sonnet 5.6 |
+| `rl_hybrid::lockstep_tests::the_rules_profile_is_part_of_the_recording` | P6-14 | Sonnet 5.6 |
+| `rl_hybrid::lockstep_tests::hashes_and_dumps_see_what_structs_own` | P6-15 | Opus 5.6 |
 | `rl_hybrid::mp::local_ranges_are_cut_out` | MP-01 | Opus 5.5 |
 | `rl_hybrid::mp_tests::local_heap_ranges_follow_the_pointers_in_the_image` | UT-18 | Sonnet 5.6 |
 | `rl_hybrid::mp_tests::image_ranges_repeat_by_stride` | UT-18 | Sonnet 5.6 |
@@ -2413,6 +2508,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_hybrid::netsync::seeds_are_shared_and_a_drift_is_found_and_repaired` | MP-02 | Opus 5.5 |
 | `rl_hybrid::netsync::nothing_runs_when_not_enabled` | MP-02 | Opus 5.5 |
 | `rl_hybrid::netsync::config_reads_switches_and_defaults_to_on_every_30` | MP-02 | Opus 5.5 |
+| `rl_hybrid::netsync::what_structs_own_is_kept_in_step_too` | P6-15 | Opus 5.6 |
 | `rl_hybrid::netsync::computer_clans_run_on_the_host_and_their_writes_reach_the_peer` | MP-03 | Opus 5.5 |
 | `rl_hybrid::netsync::without_the_option_the_empty_clans_stay_empty` | MP-03 | Opus 5.5 |
 | `rl_hybrid::netsync::write_logs_merge_and_meet_the_shared_ranges` | MP-03 | Opus 5.5 |
@@ -2431,7 +2527,9 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_hybrid::netsync_tests::delta_frames_with_wrong_lengths_are_refused` | UT-18 | Sonnet 5.6 |
 | `rl_hybrid::netsync_tests::the_map_is_read_where_the_game_reads_it` | UT-18 | Sonnet 5.6 |
 | `rl_hybrid::netsync_tests::the_content_hash_covers_the_exe_rules_and_network_maps` | UT-18 | Sonnet 5.6 |
+| `rl_hybrid::netsync_tests::the_content_hash_covers_every_file_of_the_mods_but_not_their_names` | P6-45 | Opus 5.6 |
 | `rl_hybrid::netsync_tests::a_network_game_is_one_the_sync_watches` | UT-18 | Sonnet 5.6 |
+| `rl_hybrid::pixels::a_line_each_block_and_one_at_the_end` | P6-12 | Sonnet 5.6 |
 | `rl_hybrid::testing::an_idle_machine_notes_console_calls_and_does_not_step` | UT-18 | Sonnet 5.6 |
 | `rl_hybrid::win32::argument_sizes_are_in_bytes` | P5-09 | Sonnet 5.5 |
 | `rl_hybrid::win32::notices_reach_the_toast_the_pointer_the_quit_flag_and_the_record` | P5-09 | Sonnet 5.5 |
@@ -2665,15 +2763,20 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_port_macros::register_and_stack_forms_parse_as_before` | P3-CRT-x87 | Opus 5.5 |
 | `rl_port_macros::x87_stack_values` | P3-CRT-x87 | Opus 5.5 |
 
-### rl_tool (45)
+### rl_tool (57)
 
 | test | batch | model |
 |---|---|---|
+| `rl_tool::audio::a_run_is_compared_with_the_committed_sound` | P6-11 | Sonnet 5.6 |
 | `rl_tool::difftest::budget_holds_big_fixtures_back` | P-SPEED | Opus 5.5 |
 | `rl_tool::difftest::ports_are_found_by_address_and_name` | P2-05 | Opus 5.5 |
 | `rl_tool::difftest::difftest_reads_fixture_directories` | P2-05 | Opus 5.5 |
 | `rl_tool::difftest::fixture_files_are_in_index_order` | P5-09 | Sonnet 5.5 |
 | `rl_tool::difftest::difftest_rejects_bad_fixtures` | tests | Haiku 5.5 |
+| `rl_tool::digest_tests::two_dumps_or_digest_files_are_compared` | P6-13 | Opus 5.6 |
+| `rl_tool::digest_tests::a_comparison_reads_owner_first` | P6-13 | Opus 5.6 |
+| `rl_tool::digest_tests::digest_files_give_the_first_frame_and_its_owners` | P6-13 | Opus 5.6 |
+| `rl_tool::digest_tests::a_recording_is_cut_and_options_are_checked` | P6-13 | Opus 5.6 |
 | `rl_tool::disc::extracts_files_recursively_skipping_named_top_level_dirs` | P0-01 | Sonnet 5.5 |
 | `rl_tool::disc::rejects_images_that_are_not_iso9660_or_are_too_short` | P0-01 | Sonnet 5.5 |
 | `rl_tool::disc::extracts_audio_tracks_up_to_the_next_index` | P0-01 | Sonnet 5.5 |
@@ -2701,6 +2804,13 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_tool::mp_tests::a_port_is_free_for_tcp_and_udp` | UT-19 | Sonnet 5.6 |
 | `rl_tool::mp_tests::dumps_differ_in_shared_and_local_bytes` | UT-19 | Sonnet 5.6 |
 | `rl_tool::mp_tests::two_runs_are_compared_side_by_side` | UT-19 | Sonnet 5.6 |
+| `rl_tool::observe::only_what_follows_the_name_is_normalised` | P6-12 | Sonnet 5.6 |
+| `rl_tool::observe::pixel_files_compare_by_frame` | P6-12 | Sonnet 5.6 |
+| `rl_tool::observe::saves_and_pixels_are_checked` | P6-12 | Sonnet 5.6 |
+| `rl_tool::profile::the_profile_is_read_from_the_script_and_the_recording` | P6-14 | Sonnet 5.6 |
+| `rl_tool::reach::selections_are_read_and_an_empty_one_is_refused` | P6-18 | Sonnet 5.6 |
+| `rl_tool::reach::reach_arguments_are_taken_out` | P6-18 | Sonnet 5.6 |
+| `rl_tool::reach::a_selection_narrows_the_check_and_a_full_one_does_not` | P6-18 | Sonnet 5.6 |
 | `rl_tool::replay::scripts_parse_flags_length_and_steps` | P2-06 | Opus 5.5 |
 | `rl_tool::replay::audio_hashes_parse` | P4-03 | Opus 5.5 |
 | `rl_tool::replay::divergence_is_the_first_differing_frame` | P2-06 | Opus 5.5 |

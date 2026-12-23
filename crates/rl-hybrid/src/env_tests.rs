@@ -89,6 +89,29 @@ mod tests {
                 &[("UT_DIR", d), ("RL_REPLAY", rec), ("RL_RULES", rules), ("UT_OK", ok)],
             );
         }
+        // Mods (F29): in the user directory or where `RL_MODS` says; none in recordings and replays.
+        for (f, text) in [("RISING.INI", "game"), ("user/mods/m/RISING.INI", "mod"), ("else/m/RISING.INI", "other")] {
+            std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(f), text).unwrap();
+        }
+        let other = dir.join("else").to_str().unwrap().to_string();
+        let rec = dir.join("new.rec").to_str().unwrap().to_string();
+        let two = [("RL_LOCKSTEP", "1"), ("RL_MP_NET", "1")];
+        let cases: [(&[(&str, &str)], &str); 9] = [
+            (&[], "mod"),
+            (&[("RL_MODS", &other)], "other"),
+            (&[("RL_MODS", "")], "game"),
+            (&[("RL_LOCKSTEP", "1")], "game"),
+            (&[("RL_RECORD", &rec), ("RL_MODS", &other)], "game"),
+            (&[("RL_REPLAY", &original), ("RL_MODS", &other)], "game"),
+            (&two, "mod"),
+            (&[two[0], two[1], ("RL_RECORD", &rec)], "game"),
+            (&[two[0], two[1], ("RL_REPLAY", &original)], "game"),
+        ];
+        for (vars, want) in cases {
+            let all = [&[("UT_DIR", d), ("UT_WANT", want), loopback], vars].concat();
+            in_child("env_tests::tests::child_mods", &all);
+        }
         in_child("env_tests::tests::child_bad_rules", &[("UT_DIR", d), ("RL_RULES", "nope")]);
         for (var, value) in
             [("RL_STATE_DUMP", "5"), ("RL_STATE_DUMP", "x:a"), ("RL_SCREEN_DUMP", "1:a,2"), ("RL_EXPECT_HASHES", "/no")]
@@ -99,6 +122,17 @@ mod tests {
             );
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Which `RISING.INI` a run with these settings reads.
+    #[test]
+    #[ignore = "run by a_core_is_configured_from_the_environment"]
+    fn child_mods() {
+        let d = child_dir();
+        let mut c = Core::new(&d, &d, &d.join("user"));
+        c.configure(&exe()).unwrap();
+        let got = std::fs::read_to_string(c.vfs.resolve("RISING.INI").unwrap()).unwrap();
+        assert_eq!(got, std::env::var("UT_WANT").unwrap());
     }
 
     #[test]

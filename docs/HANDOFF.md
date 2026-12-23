@@ -100,6 +100,8 @@ P6-15 is done: the bridge (`docs/BRIDGE.md`). The random seed lives in a Rust st
 
 P6-42 and P6-43 are done: a group's digit pressed twice centres the view, and the selected laboratory's panel shows the research percentage (F27, F28). Such features of a player's run hang on `Core::player_features`: on in a window, off in recordings, replays and headless runs (`RL_PLAYER_FEATURES=1|0` overrides).
 
+P6-45 (in review): mods, folders of loose files in `mods` in the user directory (F29, `docs/MODS.md`). Recordings and replays ignore them.
+
 **P6-04 is done (2026-12-22)**: C37 (a store given up leaves its own clan's goods) and C38 (a delivery to an overfull store leaves the
 stock alone), on with `RL_RULES=fixed` only. Confirmed, not fixed, for the owner: dead monsters stay in `MONSTER_ORDER_TOTAL` and stop
 the waves of a long game (mission 22 after about 24 minutes, mission 24 after about 42; a fix makes late missions harder);

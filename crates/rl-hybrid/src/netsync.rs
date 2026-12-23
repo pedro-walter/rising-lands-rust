@@ -875,7 +875,9 @@ fn parse_snapshot(f: &[u8]) -> Option<(Ranges, Vec<u8>)> {
 }
 
 /// A hash of the game files the simulation reads, as this copy reads them: the exe `exe`, its rule
-/// files and the network maps (the peers' [`rl_net::net::Identity`]).
+/// files and the network maps (the peers' [`rl_net::net::Identity`]). With mods, every file they
+/// replace as well, pictures and sounds too: peers play together only with the same ones. The names
+/// of the mods do not matter.
 pub fn content_hash(vfs: &rl_host::vfs::Vfs, exe: &[u8]) -> u64 {
     use crate::lockstep::hash_bytes;
     let mut h = hash_bytes(exe.len() as u64, exe);
@@ -892,6 +894,11 @@ pub fn content_hash(vfs: &rl_host::vfs::Vfs, exe: &[u8]) -> u64 {
     maps.sort();
     files.extend(maps);
     for (name, path) in files {
+        h = hash_bytes(h, name.as_bytes());
+        let d = std::fs::read(path).unwrap_or_default();
+        h = hash_bytes(h ^ d.len() as u64, &d);
+    }
+    for (name, path) in vfs.mods.files() {
         h = hash_bytes(h, name.as_bytes());
         let d = std::fs::read(path).unwrap_or_default();
         h = hash_bytes(h ^ d.len() as u64, &d);

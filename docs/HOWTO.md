@@ -116,6 +116,7 @@ WASD scrolling, the key left of `1` the debug console (`docs/re/DEBUG.md`). F11 
 | `RL_FULLSCREEN` | start in full screen (borderless, on the current monitor) |
 | `RL_WASD` | start with WASD scrolling on |
 | `RL_GRAB` | keep the pointer inside the window (not on macOS) |
+| `RL_MODS` | the folder of mods, instead of `mods` in the user directory (`docs/MODS.md`); empty: no mods. Recordings and replays ignore mods |
 | `RL_RULES` | the rules of this run, over the player's saved choice: `original` (exactly what the 1998 game computes), `fixed` (its agreed bugs fixed: `docs/FIXES.md` C22-C41) or `fixed-no-c40` (`fixed` without the monster-wave fix). In a network game every player needs the same ones. Saved games load under all. A recording carries its rules, and its replay needs the same here |
 
 The first time the game is started for play it asks which rules to use (`original` or `fixed`) before the main menu; the answer is kept in

@@ -324,6 +324,41 @@ fn the_content_hash_covers_the_exe_rules_and_network_maps() {
 }
 
 #[test]
+fn the_content_hash_covers_every_file_of_the_mods_but_not_their_names() {
+    let dir = temp_dir("content-mods");
+    let write = |f: &str, d: &str| {
+        std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(f), d).unwrap();
+    };
+    for f in ["RISING.INI", "TEXTES.TXT", "WORLD/MONDE02.TXT", "WORLD/NET/T.TXT"] {
+        write(&format!("game/{f}"), "game");
+    }
+    let hash = |mods: &str| {
+        let mut v = rl_host::vfs::Vfs::new(dir.join("game"), dir.join("cd"), dir.join("user"));
+        v.load_mods(&dir.join(mods));
+        content_hash(&v, b"exe")
+    };
+    std::fs::create_dir_all(dir.join("none/m")).unwrap();
+    let none = hash("none");
+    let plain = rl_host::vfs::Vfs::new(dir.join("game"), dir.join("cd"), dir.join("user"));
+    assert_eq!(none, content_hash(&plain, b"exe"), "without mods the hash is what it always was");
+    // The rules, and a text no rule depends on.
+    write("a/m/RISING.INI", "mod");
+    write("b/m/TEXTES.TXT", "mod");
+    write("c/m/TEXTES.TXT", "other");
+    write("d/m/WORLD/MONDE02.TXT", "mod");
+    let mut seen = vec![none, hash("a"), hash("b"), hash("c"), hash("d")];
+    // The same files from mods of other names, or another order that gives the same.
+    write("e/x/TEXTES.TXT", "other");
+    write("e/y/textes.txt", "mod");
+    assert_eq!(hash("e"), hash("b"));
+    seen.sort_unstable();
+    seen.dedup();
+    assert_eq!(seen.len(), 5, "every difference tells");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_network_game_is_one_the_sync_watches() {
     let (mut host, ..) = pair();
     assert!(network_game(&host));

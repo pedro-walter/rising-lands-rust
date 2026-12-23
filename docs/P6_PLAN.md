@@ -140,6 +140,9 @@ Owner, 2026-12-22 (night): yes to C41 (P6-54), to skirmish (P6-48) and to wave 4
 P6-40, 54, 55 and 56 (playtest findings), 45, 53, 44, 51, 52, 48; then P6-16, projectiles alone, and the owner decides about part C again; P6-17 and P6-20 to 25 once the
 fixes from the owner's playtest are in. Playtest bugs go first.
 
+Owner, 2026-12-23: the two `fixed` recordings that C40, C42 and C43 change are made again; the veterans list stays in both profiles; P6-58 is approved (second endless script,
+general guard) together with the stores that look empty after a load; several agents at a time again for this day's usage window.
+
 | | question | recommended |
 |---|---|---|
 | Q1 | Keep the original hashes valid through the bridge, rather than go on with screen and sound only | yes |

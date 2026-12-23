@@ -32,8 +32,8 @@ CI runs `tools/check-no-assets.sh`, which fails on known file extensions and mag
 
 Order of lookup (case-insensitive, `rl-host` VFS):
 
-1. `<user dir>/mods/` (loose overrides, see below)
-2. `<user dir>/` overlay (saves, options, anything the game writes)
+1. `<user dir>/` overlay (saves, options, anything the game writes), over `C:`
+2. `<user dir>/mods/`, over `C:` and `D:`: loose files of the player's mods (F29, `docs/MODS.md`)
 3. `RL_INSTALL` (the `INSTALHD` folder) as `C:`
 4. `RL_DISC` (the extracted disc root) as `D:`
 
@@ -54,6 +54,6 @@ needed to play. `rl-tool convert` exists for modders and for speed:
 | `*.AVI` (Cinepak + MS ADPCM) | kept as is (own decoder) | |
 | exe data tables (`.data`) | none yet: the game reads them from the player's `RISING.EXE` at each start; a `tables.bin` cache in the user dir is an idea | playing without the exe after setup |
 
-A mod file in `mods/` may be either the original format or the converted one, matched by name
-(`GRAPHICS/BLOCS.CMP` or `GRAPHICS/BLOCS/0123.png`). Converted formats must round-trip to the original's
+Files in `mods/` are in the original formats (`docs/MODS.md`). Later: the converted ones too, matched by name
+(`GRAPHICS/BLOCS/0123.png`). Converted formats must round-trip to the original's
 palette indices. The renderer stays 8-bit until P6 decides otherwise.

@@ -1,0 +1,14 @@
+# P6-45: a copy with a mod asks to join that changes only EVENTS.INI, the
+# messages, which no rule depends on: the host, which has none, refuses it, no game starts.
+expect refused
+args --skip-intro
+ticks 6000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+400t:shot:$OUT/host-lobby.png
+401t:quit

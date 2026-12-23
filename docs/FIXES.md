@@ -62,6 +62,9 @@ hashes cover; `RL_PLAYER_FEATURES=1` turns them on in a headless run, `0` off.
 |---|---|---|---|
 | F27 | host/UI | **Double press of a control group's digit** takes the view to the group, as Shift + digit does (owner, 2026-12-22). The presses are at most 15 game loop passes apart (half a second at normal speed); a held key's repeats count once; a press with Ctrl or Shift is no half of a pair. Nothing more is sent in a network game | `input::group_press`, `Backend::group_key` (P6-42) |
 | F28 | host/UI | **Research progress in the laboratory's panel**: with the player's laboratory selected, the percentage of the research page stands in a small box above the build bar (owner, 2026-12-22). No number while the lab is built, when nothing is being researched (two discoveries made this mission, no item, an item of a later mission), and where the original shows no panel (no unit in the building). Drawing only | `research::shown_percent`, `hud::panels`, `Backend::research_in_panel` (P6-43) |
+| F29 | host | **Mods** (player's guide: `docs/MODS.md`): folders in `mods` in the user directory (`RL_MODS` names another; empty: none), one per mod, the later one in the alphabet wins, `.off` turns one off. A file stands in for the installed or disc file of the same path; the player's own files in the user directory go first; `TEXT_FIXES` do not touch a mod's file. Read once at the start into a table of the game's names, so no request can leave the folder; links, saves, the exe, files the game does not have, and files whose shape would harm the original's loaders are left out, with the reason in the start-up log. Peers of a network game need the same replaced files (all of them are in the handshake's hash) | `rl-host` `mods.rs`, `vfs.rs`, `Core::configure`, `netsync::content_hash` (P6-45) |
+
+F29 does not hang on that switch: mods count in every run but recordings, replays and other lockstep runs (the two-copy harness excepted).
 
 ## Candidates: found in RE
 
@@ -134,7 +137,7 @@ the old list owner to the screen switch: that menu is only reached from the main
 * Multiplayer without port forwarding: a small rendezvous/relay server (or QUIC with hole punching) in
   front of `rl-net`.
 * Replay files (input trace + seed) once the lockstep replay exists.
-* Mod folder: loose files override disc files (converted PNG/WAV/OGG accepted, see `ASSETS_AND_LEGAL.md`).
+* Mod folder (F29): converted files as well, PNG and WAV (see `ASSETS_AND_LEGAL.md`).
 * Optional higher resolutions or widescreen. Needs the UI layout code ported first; explore only.
 * Web build (wasm) after P5.
 * Skirmish: one map against computer clans in single player (owner, 2026-12-13), instead of letting one human start a network game alone.
