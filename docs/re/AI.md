@@ -174,7 +174,7 @@ sanctuary, storage and homes are not in any list: the AI raids support buildings
 
 The AI builds only on the sites of the map file (`0x50b18c` count, tiles at `0x50b18e`, masks at `0x50b76c`): a site is the top-left tile of the footprint and a bit per building type that may *not* go there. It parks idle
 units in the map's zones (`0x50c614`). The five network maps have neither, so computer clans build nothing there, and with sites alone the search for a zone (`0x4801a2`) all but stops the game.
-`has_building` (`0x480644`) also finds destroyed buildings (state 0): a training task whose building fell can loop for ever within one tick. Fix C41 (`fixed` profile) passes over them (`batches/P6-54.md`).
+`has_building` (`0x480644`) also finds buildings that are gone (state 0) once late workers have entered the slot (`0x41f76e` gives it their owner): a training task whose barracks fell can then loop for ever within one tick. Fix C41 (`fixed` profile) passes over them (`batches/P6-54.md`).
 
 ## The script
 

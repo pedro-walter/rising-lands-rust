@@ -455,3 +455,19 @@ fn a_building_that_is_gone_counts_only_without_fix_c41() {
         assert_eq!(script(c, has_building, &[5]), none);
     }
 }
+
+#[test]
+fn a_worker_who_comes_too_late_makes_a_gone_building_the_clans_again() {
+    for (mut b, found) in [(town(), 4), (fixed(town()), NO)] {
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        // Gone, and nobody's: the last one out left it so.
+        let gone = house(c, 4, 200, 1, 0x1414);
+        gone.set_state(c, 0);
+        assert_eq!(script(c, has_building, &[1]), NO);
+        put(c, 7, AI, 9, 0x1313);
+        crate::buildings::traffic::receive_unit(c, 4, 7, 0);
+        assert_eq!((gone.owner(c), gone.state(c)), (AI, 0));
+        assert_eq!(script(c, has_building, &[1]), found);
+    }
+}
