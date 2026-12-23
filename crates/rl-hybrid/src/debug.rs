@@ -28,7 +28,7 @@ fn set_u16(m: &mut (impl AsCore + ?Sized), addr: u32, v: u16) {
     wr_bytes(m, addr, &v.to_le_bytes());
 }
 
-pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | dp <join id [nome] | left id | lost | host | cmd de comando [args...] | msg de para bytes...> | snap | diff | help";
+pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | dp <join id [nome] | left id | lost | host | cmd de comando [args...] | msg de para bytes...> | skirmish <mapa> [1-3] [easy|normal|hard] [tech] [monsters] | snap | diff | help";
 
 /// Memory snapshot taken by `snap`, for `diff` (region start, bytes).
 static SNAP: std::sync::Mutex<Vec<(u64, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
@@ -123,7 +123,26 @@ pub fn run(uc: &mut (impl Console + ?Sized), line: &str) -> String {
     if exported {
         uc.core_mut().import_state();
     }
+    if let Some(rest) = line.trim_start().strip_prefix("skirmish ") {
+        return start_skirmish(uc.core_mut(), rest);
+    }
     out
+}
+
+/// `skirmish <map> [rivals] [level] [tech] [monsters]`: starts a skirmish from a menu screen (P6-48).
+fn start_skirmish(c: &mut Core, args: &str) -> String {
+    use rl_game::{layout::SCREEN_ID, skirmish};
+    let Some(setup) = skirmish::Setup::parse(args) else {
+        let maps: Vec<_> = skirmish::maps().collect();
+        return format!("USO: skirmish <{}> [1-3] [easy|normal|hard] [tech] [monsters]", maps.join("|"));
+    };
+    // The menus, but for the lobby, which holds a session.
+    if !matches!(rd_bytes(c, SCREEN_ID.addr, 1)[0], 2 | 3 | 0x11) || !c.bridge.is_owned() {
+        return "SO NO MENU PRINCIPAL".into();
+    }
+    c.bridge.state_mut().skirmish = Some(setup);
+    wr_bytes(c, SCREEN_ID.addr, &[0]);
+    format!("{setup:?}")
 }
 
 fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {

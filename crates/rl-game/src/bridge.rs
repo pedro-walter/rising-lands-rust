@@ -33,6 +33,8 @@ pub struct State {
     pub mark_ground: crate::hud::MarkGround,
     /// Not the original's either: the tasks that fix C46 has reported and that still go round.
     pub stuck_tasks: Vec<u32>,
+    /// Nor this: the skirmish that starts with the next tick ([`crate::skirmish::request`]).
+    pub skirmish: Option<crate::skirmish::Setup>,
 }
 
 impl State {

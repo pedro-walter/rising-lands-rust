@@ -97,7 +97,7 @@ fn vars<'a>(v: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 
 }
 
 fn launch(skip_intro: bool, mission: Option<u32>, new_game: bool, rest: &[&str]) -> Launch {
-    Launch { skip_intro, mission, new_game, args: args(rest) }
+    Launch { skip_intro, mission, new_game, skirmish: None, args: args(rest) }
 }
 
 #[test]
@@ -114,6 +114,24 @@ fn flags_are_read_and_the_folders_left() {
     }
     assert_eq!(parse_args(args(&["in", "--mission"])), launch(false, None, false, &["in"]));
     assert_eq!(parse_args(args(&["--avi", "a"])), launch(false, None, false, &["--avi", "a"]));
+}
+
+#[test]
+fn a_skirmish_is_read_from_its_flags_and_started_by_the_console() {
+    let read = |a: &[&str]| {
+        let l = parse_args(args(a));
+        let step = launch_script(&l, 10.0).pop_front().map(|s| s.action);
+        (l.skirmish, l.args, step)
+    };
+    let dbg = |arg: &str| Some(ScriptAction::Custom { cmd: "dbg".into(), arg: arg.into() });
+    let all = ["--monsters", "in", "--level", "hard", "--skirmish", "CRANE", "--all-tech", "--rivals", "2", "disc"];
+    let words = "CRANE 2 hard tech monsters";
+    assert_eq!(read(&all), (Some(words.into()), args(&["in", "disc"]), dbg("skirmish CRANE 2 hard tech monsters")));
+    assert!(rl_game::skirmish::Setup::parse(words).is_some());
+    assert_eq!(read(&["in", "--skirmish", "crane"]), (Some("crane".into()), args(&["in"]), dbg("skirmish crane")));
+    assert_eq!(read(&["in", "disc"]), (None, args(&["in", "disc"]), None));
+    let l = parse_args(args(&["--skirmish", "CRANE"]));
+    assert!(l.skip_intro && l.new_game && l.mission.is_none(), "as the other launch flags: {l:?}");
 }
 
 #[test]
