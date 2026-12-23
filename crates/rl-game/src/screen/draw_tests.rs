@@ -800,7 +800,8 @@ fn bar(tag: &str, fixed: bool, load: fn(&mut Ctx), stocks: &[u16]) -> Vec<u8> {
 
 #[test]
 fn the_thousand_marks_go_with_the_stock_under_c42() {
-    let loads: [(&str, fn(&mut Ctx)); 4] = [
+    type Load = fn(&mut Ctx);
+    let loads: [(&str, Load); 4] = [
         ("enter", |c| {
             SCREEN_ID.set(c, 0x10);
             change::set_screen(c, HUMAN, GAME);

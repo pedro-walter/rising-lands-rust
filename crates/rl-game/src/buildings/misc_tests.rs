@@ -591,7 +591,8 @@ fn a_store_over_its_limit_is_full_under_c43() {
     use crate::economy::storage::spend;
     use crate::layout::economy::{FOOD, STONE, stock};
     // The ways the fill level is worked out, but for a delivery, which never gives more than 7.
-    let ways: [(&str, fn(&mut Ctx)); 6] = [
+    type Way = fn(&mut Ctx);
+    let ways: [(&str, Way); 6] = [
         ("refresh", |c| refresh(c, ID, 0)),
         ("a load", refresh_all),
         ("a theft", |c| spend(c, FOOD as u8, 0, HUMAN)),
