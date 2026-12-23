@@ -11,6 +11,8 @@
 //!   port reads something it does not need);
 //! * a missing, extra or different write; bytes on the stack below the ESP at return are the
 //!   callee's residue (saved registers, locals) and are not compared (`docs/HYBRID.md` §4);
+//! * a wrong use of state that structs own: they are filled from the read set, and what the port changed in
+//!   them counts as writes ([`moved`]; `docs/BRIDGE.md`);
 //! * a register difference: EAX-EBP, ESP, EFLAGS and EIP (the return address), unless the
 //!   register is listed in [`Options::clobber_ok`];
 //! * an x87 difference (fixtures from version 2 on): control word, status word (TOP and condition
@@ -40,11 +42,15 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use crate::bridge::{PATTERN, State};
+use crate::bridge::{Ref, State};
 use crate::port::{self, Backend, Ctx, F80, Fpu, Mem, Port, Regs};
 use bytemap::ByteMap;
+use moved::{FILLS, Moved};
 
 mod bytemap;
+mod moved;
+#[cfg(test)]
+mod trial_tests;
 use crate::rules::Rules;
 use rl_host::ddraw::{DDRAW, PALETTE, SURFACE};
 use rl_host::dplay::DPLAY;
@@ -297,11 +303,14 @@ pub struct Report {
     pub host: Vec<HostCall>,
     /// Imports the port made that the original's recorded calls do not answer.
     pub host_errors: Vec<String>,
+    /// Wrong uses of the state that structs own ([`moved`]).
+    pub moved: Vec<String>,
 }
 
 impl Report {
     pub fn passed(&self) -> bool {
         self.host_errors.is_empty()
+            && self.moved.is_empty()
             && self.stray_reads.is_empty()
             && self.writes.is_empty()
             && self.regs.is_empty()
@@ -345,6 +354,9 @@ impl std::fmt::Display for Report {
         for a in &self.guest_calls {
             let _ = writeln!(s, "  calls guest code at {a:#x}: cannot run in a difftest (port it first)");
         }
+        for e in &self.moved {
+            let _ = writeln!(s, "  moved state: {e}");
+        }
         for e in &self.host_errors {
             let _ = writeln!(s, "  host call not as recorded: {e}");
         }
@@ -382,8 +394,8 @@ struct Replay {
     /// The original's write set (values at return).
     last: ByteMap,
     skipped_steps: u32,
-    /// What structs own, taken from the read set ([`Replay::load_state`]).
-    state: State,
+    /// What structs own.
+    moved: Moved,
 }
 
 /// The exe's import thunks (`jmp [iat]`, 6 bytes each): a port calls an import through them.
@@ -391,53 +403,7 @@ const IMPORT_THUNKS: std::ops::RangeInclusive<u32> = 0x4937a8..=0x493a30;
 /// The hybrid's stubs: COM methods are recorded as `com@<stub address>`.
 const STUB_BASE: u32 = 0x7f00_0000;
 
-/// The bytes at entry; one that the original did not read is [`PATTERN`], so that a port that uses it
-/// does not get the original's result.
-struct Entry<'a>(&'a ByteMap);
-
-impl Mem for Entry<'_> {
-    fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
-        for (i, b) in out.iter_mut().enumerate() {
-            *b = self.0.get(&addr.wrapping_add(i as u32)).copied().unwrap_or(PATTERN);
-        }
-    }
-
-    fn wr_bytes(&mut self, _: u32, _: &[u8]) {}
-}
-
-/// The bytes that the port left where they differ from the entry's: its writes.
-struct Exit<'a> {
-    initial: &'a ByteMap,
-    written: &'a mut ByteMap,
-}
-
-impl Mem for Exit<'_> {
-    fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
-        Entry(self.initial).rd_bytes(addr, out);
-    }
-
-    fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
-        for (i, &b) in data.iter().enumerate() {
-            let a = addr.wrapping_add(i as u32);
-            if self.initial.get(&a).copied().unwrap_or(PATTERN) != b {
-                self.written.insert_run(a, &[b]);
-            }
-        }
-    }
-}
-
 impl Replay {
-    /// The bridge ([`crate::bridge`]) of a fixture: what structs own, from the read set. Fields in heap
-    /// blocks are not found yet (P6-16).
-    fn load_state(&mut self) {
-        self.state.import(&Entry(&self.initial), &|_| None);
-    }
-
-    /// What the port changed in the structs, as writes at the original's places.
-    fn store_state(&mut self) {
-        self.state.export(&mut Exit { initial: &self.initial, written: &mut self.written }, &|_| None);
-    }
-
     /// The recorded host call that answers a port's call of `addr`: the next one not answered
     /// yet, if it is the COM method stub `addr` or (for an import thunk) an import.
     fn recorded_host_call(&self, addr: u32) -> Option<usize> {
@@ -1329,6 +1295,7 @@ fn heap_start(fx: &Fixture) -> u32 {
 
 impl Mem for Replay {
     fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+        self.moved.guard(addr, out.len(), "a read of");
         for (i, b) in out.iter_mut().enumerate() {
             let a = addr.wrapping_add(i as u32);
             *b = match (self.written.get(&a), self.initial.get(&a)) {
@@ -1342,6 +1309,7 @@ impl Mem for Replay {
     }
 
     fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+        self.moved.guard(addr, data.len(), "a write to");
         self.written.insert_run(addr, data);
     }
 }
@@ -1371,11 +1339,27 @@ impl Backend for Replay {
     }
 
     fn state(&self) -> &State {
-        &self.state
+        self.moved.state(&self.initial, &self.written)
     }
 
     fn state_mut(&mut self) -> &mut State {
-        &mut self.state
+        self.moved.state_mut(&self.initial, &self.written)
+    }
+
+    fn export_state(&mut self) -> bool {
+        self.moved.export(&self.initial, &mut self.written, &self.last)
+    }
+
+    fn import_state(&mut self) {
+        self.moved.import(&self.initial, &self.written);
+    }
+
+    fn reference(&mut self, p: u32, into: &[&'static str]) -> Ref {
+        self.moved.reference(p, into, &self.initial, &self.written)
+    }
+
+    fn address(&self, r: Ref) -> u32 {
+        self.moved.address(r, &self.initial, &self.written)
     }
 
     fn native(&self, addr: u32) -> Option<&'static Port> {
@@ -1435,6 +1419,7 @@ impl Backend for Replay {
     }
 
     fn host_rd_bytes(&self, addr: u32, out: &mut [u8]) {
+        self.moved.guard(addr, out.len(), "an import's read of");
         for (i, b) in out.iter_mut().enumerate() {
             let a = addr.wrapping_add(i as u32);
             *b = self.written.get(&a).or(self.initial.get(&a)).copied().unwrap_or(0);
@@ -1444,6 +1429,7 @@ impl Backend for Replay {
     /// An import's write is not the port's: like the original's, it is not in the write set, and
     /// the port reads it back as an entry byte.
     fn host_wr_bytes(&mut self, addr: u32, data: &[u8]) {
+        self.moved.guard(addr, data.len(), "an import's write to");
         for (i, b) in data.iter().enumerate() {
             let a = addr.wrapping_add(i as u32);
             self.written.remove(&a);
@@ -1491,12 +1477,34 @@ fn below_esp(a: u32, esp: u32) -> bool {
 
 /// Runs `fx` through `port` and compares.
 pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
+    run_from(&State::default(), port, fx, opts)
+}
+
+/// [`run`] with the structs of `empty`. A port that may have used a byte of moved state that the original
+/// did not read runs twice, with different bytes there ([`moved`]).
+fn run_from(empty: &State, port: &Port, fx: &Fixture, opts: &Options) -> Report {
+    let (rep, used_unknown) = run_once(empty, port, fx, opts, FILLS[0]);
+    if !used_unknown || !rep.passed() {
+        return rep;
+    }
+    let (mut rep, _) = run_once(empty, port, fx, opts, FILLS[1]);
+    if !rep.passed() {
+        rep.moved.push(
+            "the port uses bytes of it that the original did not read: other values there, another result".into(),
+        );
+    }
+    rep
+}
+
+fn run_once(empty: &State, port: &Port, fx: &Fixture, opts: &Options, fill: u8) -> (Report, bool) {
     let is_free = |h: &&HostCall| h.name == "VirtualFree";
     let frees = fx.host.iter().filter(is_free).map(|h| (h.args.first().copied().unwrap_or(0), h.eax.unwrap_or(0)));
     let frees = rl_host::heap::RecordedFrees { left: frees.collect(), errors: Vec::new() };
+    let (initial, written) = (ByteMap::from_runs(&fx.reads), ByteMap::new());
     let mut m = Replay {
-        initial: ByteMap::from_runs(&fx.reads),
-        written: ByteMap::new(),
+        moved: Moved::new(empty.clone(), fill, &initial, &written),
+        initial,
+        written,
         stray: RefCell::default(),
         guest_calls: Vec::new(),
         host_used: false,
@@ -1508,9 +1516,7 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         host_errors: RefCell::default(),
         last: ByteMap::from_runs(&fx.writes),
         skipped_steps: 0,
-        state: State::default(),
     };
-    m.load_state();
     let mut regs = fx.entry;
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut ctx =
@@ -1522,7 +1528,7 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
     {
         std::panic::resume_unwind(e);
     }
-    m.store_state();
+    m.export_state();
     // The return, as `rl-hybrid`'s hook does it: pop the return address and `ret N` bytes.
     let ret = {
         let mut b = [0; 4];
@@ -1585,6 +1591,7 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         None => {}
     }
     rep.guest_calls = m.guest_calls;
+    rep.moved = m.moved.errors();
     rep.host_errors = m.host_errors.into_inner();
     let frees = m.heap.recorded.take().unwrap_or_default();
     rep.host_errors.extend(frees.errors);
@@ -1598,7 +1605,7 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
     if rep.host_used {
         rep.host = fx.host.clone();
     }
-    rep
+    (rep, m.moved.used_unknown())
 }
 
 #[cfg(test)]
@@ -1916,9 +1923,7 @@ mod tests {
     /// table pointer and clears ECX.
     #[port(0x7000, abi = "-> eax, ecx")]
     fn broken_rng(ctx: &mut Ctx) -> (u32, u32) {
-        let mut s = ctx.rd32(SEED);
-        let v = crate::rng::step(&mut s);
-        ctx.wr32(SEED, v);
+        let v = crate::rng::rand(ctx);
         ctx.wr32(SEED + 4, v);
         let _ = ctx.rd32(0x4e19a0);
         (v, 0)
@@ -2087,7 +2092,7 @@ mod tests {
             host_errors: RefCell::default(),
             last: ByteMap::new(),
             skipped_steps: 0,
-            state: State::default(),
+            moved: Moved::new(State::default(), 0, &ByteMap::new(), &ByteMap::new()),
         };
         let mut regs = Regs::default();
         // Not the next recorded call: a thunk while a COM call is pending, another stub.
@@ -2571,7 +2576,7 @@ mod tests {
             host_errors: RefCell::default(),
             last: ByteMap::new(),
             skipped_steps: 0,
-            state: State::default(),
+            moved: Moved::new(State::default(), 0, &ByteMap::new(), &ByteMap::new()),
         };
         m.initial.insert(0x100, 7);
         m.written.insert(0x101, 8);

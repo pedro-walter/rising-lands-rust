@@ -26,4 +26,25 @@ struct at the wrong time panics. The original's memory (the **shadow**) stays al
 * An access through host services (surfaces, sound buffers, COM objects; `GuestRam`) does not pass the guard. The pattern shows a write there
   at the next export; a read gets the pattern.
 * Once per slice, break it by hand: leave a field out of `write`, read an old address in a port; see the second run stop.
-* The difftest fills the struct from the read set (unknown bytes: the pattern) and counts what changed as writes. Heap blocks: P6-16.
+
+## Fixtures (P6-16)
+
+The difftest fills the structs from what the original read and counts what changed in them as writes (`rl-game/src/difftest/moved.rs`). It needs
+nothing per slice but these:
+
+* **A port that the original calls with a record's address**: take it as `ctx.reference(p, &["projectiles.records"])`, which gives the field and the offset in it;
+  `ctx.address(..)` is the way back, for a result. Split such a port: the `#[port]` converts, the function that Rust calls takes the index. Do it first in the
+  port: where the original read no pointer to the block, the first such address says where the block is.
+* A struct must take any bytes and give them back: what the original did not read is a filling. No enum or `bool` that refuses a value.
+* An access of an old place is an error, with or without effect. Code inside `ctx.with_memory(..)` is free to.
+* A port may look at more bytes than the original did, as long as they have no effect: such a call runs twice, with two fillings, and must pass with both.
+* A null pointer: the field is empty. A pointer that is not in the read set: all its bytes are unknown.
+* Not built: blocks whose size is only in the heap's header (`count` 0 in the table: the sound banks), pictures, knowing that a block was freed during the call, and
+  generic code (`fread`, `memcpy`) whose fixture works on a moved field that is not in a heap block.
+
+`crates/rl-game/src/bridge/trial.rs` is a part that only the tests move, the projectiles' table; the first slice takes its place. Its ignored test runs every recorded
+call that touches the table: `RL_FIXTURES=<dir> cargo test --release -p rl-game recorded_calls -- --ignored --nocapture`.
+
+**Ledger.** What cannot go through is retired in `inventory/retired_fixtures.csv`: address, which calls, what the adapter lacks, the unit test that checks it instead (it must exist).
+Never because it fails, and no file is edited or deleted. `rl-tool` and the queue leave those calls out and count them. Fixtures of a function that has no port
+any more fail until they are in the ledger.

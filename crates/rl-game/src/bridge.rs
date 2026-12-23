@@ -31,31 +31,44 @@ pub struct State {
     pub rng: Rng,
     /// Not the original's, so no [`Part`]: what fix C42 draws with.
     pub mark_ground: crate::hud::MarkGround,
+    #[cfg(test)]
+    pub(crate) trial: trial::Trial,
     /// Not the original's either: the tasks that fix C46 has reported and that still go round.
     pub stuck_tasks: Vec<u32>,
 }
 
+const PARTS: usize = 1 + cfg!(test) as usize;
+
 impl State {
-    fn parts(&self) -> [&dyn Part; 1] {
-        [&self.rng]
+    fn parts(&self) -> [&dyn Part; PARTS] {
+        [
+            &self.rng,
+            #[cfg(test)]
+            &self.trial,
+        ]
     }
 
-    fn parts_mut(&mut self) -> [&mut dyn Part; 1] {
-        [&mut self.rng]
+    fn parts_mut(&mut self) -> [&mut dyn Part; PARTS] {
+        [
+            &mut self.rng,
+            #[cfg(test)]
+            &mut self.trial,
+        ]
     }
 
-    /// Reads every part from the original's places. `block`: the live heap block that starts at an address.
-    pub fn import(&mut self, mem: &dyn Mem, block: BlockAt) {
-        self.parts_mut().into_iter().for_each(|p| import(p, mem, block, false));
+    /// Reads every part from the original's places. `block`: the live heap block that starts at an address;
+    /// `check`: whether to stop at a byte that is left out or does not come back as it was.
+    pub fn import(&mut self, mem: &dyn Mem, block: BlockAt, check: bool) {
+        self.parts_mut().into_iter().for_each(|p| import(p, mem, block, check));
     }
 
     /// Writes every part to the original's places.
-    pub fn export(&self, mem: &mut dyn Mem, block: BlockAt) {
-        self.parts().into_iter().for_each(|p| export(p, mem, block, false));
+    pub fn export(&self, mem: &mut dyn Mem, block: BlockAt, check: bool) {
+        self.parts().into_iter().for_each(|p| export(p, mem, block, check));
     }
 
     /// The moved fields, each with its part.
-    fn fields(&self) -> impl Iterator<Item = (&dyn Part, &'static Field)> {
+    pub(crate) fn fields(&self) -> impl Iterator<Item = (&dyn Part, &'static Field)> {
         self.parts().into_iter().flat_map(|p| p.fields().iter().map(move |n| (p, named(n))))
     }
 
@@ -136,6 +149,23 @@ pub enum Ref {
     Raw(u32),
 }
 
+impl Ref {
+    /// The address, where the original keeps the field.
+    pub fn address(self, mem: &dyn Mem, block: BlockAt) -> u32 {
+        let (name, mut off) = match self {
+            Ref::Raw(p) => return p,
+            Ref::In(name, off) => (name, off),
+        };
+        for (lo, hi) in digest::data_ranges(mem, block, named(name)) {
+            if off < hi - lo {
+                return lo + off;
+            }
+            off -= hi - lo;
+        }
+        panic!("a reference past the end of `{name}`")
+    }
+}
+
 /// A field's bytes, all its records one after the other.
 pub struct Reader<'a> {
     bytes: &'a [u8],
@@ -170,18 +200,23 @@ impl Reader<'_> {
     /// The address at `at`, which may point into one of the fields `into`.
     pub fn reference(&mut self, at: u32, into: &[&'static str]) -> Ref {
         let p = self.u32(at);
-        let hit = into.iter().find_map(|&name| {
-            let mut before = 0;
-            for (lo, hi) in digest::data_ranges(self.mem, self.block, named(name)) {
-                if (lo..hi).contains(&p) {
-                    return Some(Ref::In(name, before + p - lo));
-                }
-                before += hi - lo;
-            }
-            None
-        });
-        hit.unwrap_or(Ref::Raw(p))
+        reference(self.mem, self.block, p, into)
     }
+}
+
+/// The address `p`, which may point into one of the fields `into`.
+pub fn reference(mem: &dyn Mem, block: BlockAt, p: u32, into: &[&'static str]) -> Ref {
+    let hit = into.iter().find_map(|&name| {
+        let mut before = 0;
+        for (lo, hi) in digest::data_ranges(mem, block, named(name)) {
+            if (lo..hi).contains(&p) {
+                return Some(Ref::In(name, before + p - lo));
+            }
+            before += hi - lo;
+        }
+        None
+    });
+    hit.unwrap_or(Ref::Raw(p))
 }
 
 /// Where a field's bytes go: to its place in memory, or into its digest.
@@ -212,17 +247,7 @@ impl Writer<'_> {
             (Ref::Raw(v), None) if v >= HEAP_BASE && v != u32::MAX => UNRESOLVED,
             (Ref::Raw(v), None) => v,
             (Ref::In(name, off), None) => stand_in(name, off),
-            (Ref::In(name, mut off), Some((mem, block))) => {
-                let place = digest::data_ranges(mem, block, named(name)).into_iter().find_map(|(lo, hi)| {
-                    let n = hi - lo;
-                    if off < n {
-                        return Some(lo + off);
-                    }
-                    off -= n;
-                    None
-                });
-                place.unwrap_or_else(|| panic!("a reference past the end of `{name}`"))
-            }
+            (Ref::In(..), Some((mem, block))) => r.address(mem, block),
         };
         self.u32(at, v);
     }
@@ -291,7 +316,7 @@ impl Bridge {
             self.check_pattern(mem);
             self.guarded.clear();
         }
-        self.state.parts().into_iter().for_each(|p| export(p, mem, block, self.check));
+        self.state.export(mem, block, self.check);
         true
     }
 
@@ -300,7 +325,7 @@ impl Bridge {
         if std::mem::replace(&mut self.owned, true) {
             return false;
         }
-        self.state.parts_mut().into_iter().for_each(|p| import(p, mem, block, self.check));
+        self.state.import(mem, block, self.check);
         if self.check {
             self.guard_shadow(mem, block);
         }
@@ -361,6 +386,9 @@ fn all_seen(seen: &[bool], f: &Field, what: &str) {
         panic!("bridge: {what} leaves out `{}` {}", f.name, f.locate(i as u32));
     }
 }
+
+#[cfg(test)]
+pub(crate) mod trial;
 
 #[cfg(test)]
 #[path = "bridge/tests.rs"]

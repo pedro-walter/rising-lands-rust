@@ -7,6 +7,7 @@ mod observe;
 mod profile;
 mod reach;
 mod replay;
+mod retired;
 mod slice;
 mod validate;
 

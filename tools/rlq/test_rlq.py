@@ -176,6 +176,18 @@ class Blobs(unittest.TestCase):
         self.assertEqual({k: v for p in packs for k, v in p["ports"].items()}, {f"0x{i}": i + 1 for i in range(7)})
         self.assertTrue(all(p["size"] <= 300 or len(p["ports"]) == 1 for p in packs))
 
+    def test_retired_fixtures_are_expected_to_be_left_out(self):
+        root = pathlib.Path(TMP.name) / "ledger"
+        self.assertEqual(R.retired_fixtures(root), {})
+        (root / "inventory").mkdir(parents=True)
+        (root / "inventory" / "retired_fixtures.csv").write_text(
+            "# why\naddr,calls,reason,test\n0x1,all,\"a, b\",x::y\n0x2,0 12,c,x::z\n")
+        gone = R.retired_fixtures(root)
+        self.assertEqual(gone, {"0x1": "all", "0x2": {"0", "12"}})
+        files = ["0x1/0.bin", "0x1/1.bin", "0x2/0.bin", "0x2/1.bin", "0x2/2.bin", "0x3/0.bin", "0x4/0.bin"]
+        self.assertEqual(R.difftest_expects(files, {"0x1": "a", "0x2": "b", "0x3": "c"}, gone),
+                         ["0x1 a: all 2 retired", "0x2 b: 2/2 pass, 1 retired", "0x3 c: 1/1 pass"])
+
 
 class Service(unittest.TestCase):
     def test_it_runs_from_the_main_checkout_not_from_the_callers_worktree(self):
