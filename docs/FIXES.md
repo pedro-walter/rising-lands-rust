@@ -143,4 +143,15 @@ the old list owner to the screen switch: that menu is only reached from the main
 * Mod folder (F29): converted files as well, PNG and WAV (see `ASSETS_AND_LEGAL.md`).
 * Optional higher resolutions or widescreen. Needs the UI layout code ported first; explore only.
 * Web build (wasm) after P5.
-* Skirmish: one map against computer clans in single player (owner, 2026-12-13), instead of letting one human start a network game alone.
+* **F31, skirmish** (P6-48, feature; the menu is still to come): one player against 1 to 3 computer clans on a network map, started by `--skirmish` (`docs/HOWTO.md`)
+  or `skirmish::request` from a menu screen. `rl-game` `skirmish.rs`; both rules profiles; nothing of it touches a campaign mission or a network game without computer clans.
+  * The maps list no building sites and no waiting places (P6-47): ours are in `skirmish/places.rs`, made by `tools/skirmish_places.py`. The rivals also get the start stock that is the
+    difficulty. Computer clans in a network game (C20) get the same places and the middle stock.
+  * A farm squad that is below its limit but empty is filled up again (`squad_empty`, `0x48232f`): the original gives up there for good once a clan's only farmer is taken to carry food to the farm, and on these
+    maps every clan starts with one or none. Only in a skirmish and in C20.
+  * Its mission number is 51, which a saved game holds, so a loaded skirmish is still one; what was chosen is in objective slot 9, which no mission uses.
+  * End: a rival without buildings (as the original counts them: no walls, gates, crystals or building sites) is out, its AI stops and its units die; won when all are out, allies too. Lost as in
+    the campaign: no unit left. Either way back to the main menu (`skirmish::SCREEN_AFTER`).
+  * Research: without the limit of two discoveries a mission; the area is chosen on the page "objetivo da missão" (Esc), as there is no page before the game. "Reiniciar" starts the same skirmish again.
+  * Empty seats are cleared. Whoever is out is nobody's target and nobody's friend.
+  * Monsters (off by default) come from four places at the map's edge, every 8 to 17 minutes each, in small groups; the maps' own waves come every minute from the start (three maps) or not at all (two).

@@ -24,6 +24,7 @@ mission 1 briefing shows, and the game loads that map; checked for missions 3, 5
 | `aiexec <clan> [n]` | run the AI command executor on that clan's task list `n` times (the clans 1-3 only reach it after minutes) |
 | `dp join <id> [name]`, `dp left <id>`, `dp lost`, `dp host` | puts a DirectPlay system message (player created, player destroyed, session lost, now host) at the end of the local receive queue, as if received; never sends anything. Recorded by lockstep like every command. Numbers in hex |
 | `dp cmd <from> <command> [args...]`, `dp msg <from> <to> <bytes...>` | the same for a player's message: a clan's one-command record of a frame, or any bytes |
+| `skirmish MAP [1-3] [easy\|normal\|hard\|FOOD/STONE] [tech] [monsters]` | starts a skirmish (P6-48), from the main menu, the one-player menu or the mission page only |
 | `snap`, `diff`, `diff up` | memory snapshot and what changed since (`up`: u16 words that grew, re-arms itself) |
 
 Env vars: `RL_LOG_SLOW` (host calls > 5 ms, late frames), `RL_LOG_INI=<section substring>` (INI reads with the

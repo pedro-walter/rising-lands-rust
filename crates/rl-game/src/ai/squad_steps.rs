@@ -273,8 +273,9 @@ pub fn attack_building(ctx: &mut Ctx, args: u32) -> u32 {
 /// Guest `0x48232f`: 1 when the squad of the first argument has no units, else -1.
 ///
 /// The farm task (command 0xb) gives up at a farm squad below its limit without units, and is given the
-/// same squad every time: once a clan's only farmer went to eat, which takes him out of his squad, the clan
-/// farms no more. On the network maps every clan starts with one farmer or none, so there
+/// same squad every time: once the farm stands, the task that carries food between it and the store (command
+/// 0x15) takes a clan's only farmer out of it, and the clan farms no more. On the network maps every clan
+/// starts with one farmer or none, so there
 /// ([`crate::skirmish::on_network_map`]) such a squad that has its field is taken for one to fill up.
 #[port(0x48232f, abi = "eax=args:u32 -> eax", check = 0xa264_9006, clobbers = "eflags")]
 pub fn squad_empty(ctx: &mut Ctx, args: u32) -> u32 {

@@ -99,8 +99,12 @@ export RL_INSTALL="$PWD/original/INSTALHD" RL_DISC="$PWD/original"
 ```sh
 cargo run --release -p rising-lands                    # reads RL_INSTALL and RL_DISC
 cargo run --release -p rising-lands -- --new-game      # skips the movies and clicks into mission 1
+cargo run --release -p rising-lands -- --skirmish CRANE --rivals 2 --level hard    # a skirmish against computer clans
 cargo run --release -p rising-lands -- <INSTALHD dir> <disc root>
 ```
+
+`--skirmish MAP` (P6-48): MAP is CIRQUE, MASSIF, CHAMPS, CRANE or ALIBABA. `--rivals 1` to `3` (default 3); `--level easy`, `normal` (default) or `hard`, or the
+rivals' start stock as `FOOD/STONE`; `--all-tech`: everybody knows everything (default: researched in play); `--monsters` (default: none).
 
 Host keys: F1/F2/F3 game speed 1x/1.5x/2x, `Ctrl +`/`Ctrl -` the frame rate in steps of 5, F10 the
 options (volumes, screen, rules; saved in `options.txt` in `RL_USERDIR`), `Alt+Enter` full screen, `Alt+W`
