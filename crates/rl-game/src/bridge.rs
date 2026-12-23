@@ -31,6 +31,8 @@ pub struct State {
     pub rng: Rng,
     /// Not the original's, so no [`Part`]: what fix C42 draws with.
     pub mark_ground: crate::hud::MarkGround,
+    /// Not the original's either: the tasks that fix C46 has reported and that still go round.
+    pub stuck_tasks: Vec<u32>,
 }
 
 impl State {
