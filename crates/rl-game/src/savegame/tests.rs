@@ -488,6 +488,7 @@ fn a_loaded_skirmish_is_still_one() {
     for (slot, mission, other) in [(0, MISSION, 5), (1, 5, MISSION)] {
         pretend(c, mission);
         save_game(c, slot);
+        (0..4).for_each(|clan| Storage::at(clan).set_capacity(c, 100));
         pretend(c, other);
         load_game(c, slot);
         assert_eq!((playing(c), on_network_map(c)), (mission == MISSION, mission == MISSION), "mission {mission}");
