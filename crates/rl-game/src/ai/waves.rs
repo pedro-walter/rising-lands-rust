@@ -795,7 +795,8 @@ fn drop_lost(ctx: &mut Ctx) {
     MONSTER_LOST_COUNT.set(ctx, n.wrapping_sub(1));
 }
 
-/// Game ticks per second: the main loop takes one step a frame, 30 a second (F01, `docs/FIXES.md`).
+/// Game ticks per second at normal speed (F01, `docs/FIXES.md`); the original too takes the seconds of a
+/// timer in the map file times 30 ([`crate::ai::saveload::load_monster_timers`]).
 const TICKS_PER_SECOND: u32 = 30;
 
 /// The least time from one wave to the next with fix C40, in ticks: two minutes, and up to one more

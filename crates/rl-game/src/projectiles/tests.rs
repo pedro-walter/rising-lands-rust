@@ -384,6 +384,8 @@ fn c44_a_new_unit_learns_nothing_from_the_shot_of_the_one_before() {
     for kind in [0x11, 9] {
         assert_eq!(rank_after(Profile::Original, kind, replaced), 1, "the original: a settler with experience");
         assert_eq!(rank_after(Profile::Fixed, kind, replaced), 0);
+        // A game saved under the fix and loaded without it: the mark means nothing to the original.
+        assert_eq!(rank_after(Profile::Original, kind, |c| first(c).set_shooter_gone(c, 1)), 1);
         for rules in [Profile::Original, Profile::Fixed] {
             assert_eq!(rank_after(rules, kind, |_| ()), 1, "{rules:?}: the unit that shot learns");
             // It is the same unit when it has turned into a settler, or lies dying.
