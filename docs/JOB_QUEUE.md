@@ -48,7 +48,7 @@ worktrees.
 
 ```bash
 tools/rlq.sh budget 25       # the most to spend, in BRL, since the last `budget reset`
-tools/rlq.sh cloud on        # or off: starts no more VMs; `cloud stop`: off, and deletes them now
+tools/rlq.sh cloud on        # or off: starts no more VMs, the running ones get nothing new; `cloud stop`: off, and deletes them now
 tools/rlq.sh cloud setup     # the bucket: public access blocked, objects deleted after 7 days
 tools/rlq.sh cloud image     # the VMs' disk image: C tools, Rust, the crates. Again after Cargo.lock or the toolchain changes
 ```

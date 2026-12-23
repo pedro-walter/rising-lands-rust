@@ -490,7 +490,9 @@ class Daemon:
             else:
                 left.append(t)
         backlog = sum(t["secs"] * t["cpu"] for t in left) / self.cfg["local"]["slots"]
-        others = sorted((m for m in self.machines.values() if m.kind != "local" and m.down_until < now),
+        # With the cloud off its VMs end what they run and get nothing new.
+        off = "local" if self.cfg["cloud"]["enabled"] else "cloud"
+        others = sorted((m for m in self.machines.values() if m.kind not in ("local", off) and m.down_until < now),
                         key=lambda m: (m.kind == "cloud", m.order, m.name))
         rest = []
         for t in left:
