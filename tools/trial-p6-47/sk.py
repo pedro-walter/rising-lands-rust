@@ -11,6 +11,7 @@ def script(target,minutes,every,seed,sel,mod,extra=()):
     st=[(150,'move:400,296'),(155,'click:400,296'),(200,'move:400,296'),(205,'click:400,296'),(300,'move:318,528'),(305,'click:318,528'),(290,f'dbg:poke 498db4 {seed} 4')]
     if target.isdigit(): st.append((255,f'dbg:poke 496fe4 {target} 1'))
     else:
+        if 'four' in mod: st.append((380,'dbg:poke 1240cbc1 2 1'))
         st+=[(380,f'dbg:str 4e3acc NET\\{target}.NET')]
         if sel: st.append((380,'dbg:poke 4e0730 1 1'))
         st+=[(380,'dbg:call 46c5e3 4e3acc'),(380,'dbg:poke 4e0730 0 1')]
@@ -20,9 +21,13 @@ def script(target,minutes,every,seed,sel,mod,extra=()):
             q=sites(target,**mod.get('sites') or {})
             st.append((380,f'dbg:poke 50b18c {len(q)} 2'))
             for i,(t,m) in enumerate(q): st+=[(380,f'dbg:poke {0x50b18e+2*i:x} {t} 2'),(380,f'dbg:poke {0x50b76c+4*i:x} {m} 4'),(380,f'dbg:poke {0x50c324+i:x} 255 1')]
+        if 'zones' in mod:
+            sites(target,**mod.get('sites') or {})
+            print(target,'zones',len(G.ZONES))
+            for i,z in enumerate(G.ZONES):
+                for k,v in enumerate(z+(1,)): st.append((380,f'dbg:poke {0x50c614+10*i+2*k:x} {v} 2'))
         if 'res' in mod:
             for c in range(4): st.append((380,f"dbg:res all {mod['res']} {c}"))
-    if 'attack0' in mod: pass
     st+=[(380,c) for c in mod.get('cmds',[])]
     st+=list(extra);T0=400;end=int(T0+minutes*1800);t=T0
     while t<=end:
@@ -43,6 +48,7 @@ def submit(name,target,minutes=40,every=2,rules='original',seed=123456789,sel=1,
 def parse(text):
     out=[];cur=None;p=None
     for l in text.splitlines():
+        if l.startswith('[mem 5080a8'): continue
         if l.startswith('[mem '):
             a,_,h=l[5:].partition('] ');b=bytes.fromhex(h.strip()[1:-1].replace(', ',''))
             if a=='508f7c': cur=dict(tick=u32(b,0),units=[Counter() for _ in range(5)],bld=[Counter() for _ in range(5)],con=0,raw={},att={});out.append(cur)
@@ -50,7 +56,7 @@ def parse(text):
             elif a=='4e2ea8': cur['stock']=[[u16(b,(c*4+k)*8+2) for k in (1,2,0)] for c in range(4)]
             elif a=='5080f4': cur['tech']=[list(b[c*16:c*16+4]) for c in range(4)]
             else: cur['raw'][a]=b
-        elif cur is None: 
+        elif cur is None:
             if 'panicked' in l or 'violation' in l: print('  !!',l)
         elif l.startswith('[bld] ') and ' own=' in l:
             m=re.match(r'\[bld\] (\d+) own=(\d+) t1=(\w+) t2=(\w+)',l);o,t,s=int(m[2]),int(m[3],16),int(m[4],16)
