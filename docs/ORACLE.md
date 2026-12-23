@@ -104,6 +104,9 @@ The state hashes stay valid while the state moves: a struct writes itself back t
 console command or a network check (`docs/BRIDGE.md`). `validate` and `replay --twice` run every scenario once as it is played and once
 with `RL_BRIDGE_CHECK=1`, which stops at a byte left out or at a use of an old address; both are compared with the same baselines.
 
+The fixtures go on as they are: the difftest fills the structs from the read set and counts their changes as writes. Those that cannot check a port any more are
+listed in `inventory/retired_fixtures.csv` with the unit test that does it instead (none so far, 2026-12-23).
+
 ## Make and check the archive
 
 ```
