@@ -137,6 +137,8 @@ pub trait Network {
     fn discovery_wait(&self) -> Duration {
         Duration::ZERO
     }
+    /// Changes the rules this copy tells and checks ([`rl_net::net::Identity::rules`], P6-40).
+    fn set_identity_rules(&self, _rules: &str) {}
     /// Adds an address to look for sessions at.
     fn add_host(&self, _host: &str) {}
     /// Opens a session of our own.
@@ -241,6 +243,9 @@ impl Network for Offline {
 }
 
 impl Network for Net {
+    fn set_identity_rules(&self, rules: &str) {
+        Net::set_identity_rules(self, rules)
+    }
     fn start_discovery(&self) {
         Net::start_discovery(self)
     }
@@ -567,7 +572,7 @@ impl<M: Mem> DirectPlay for Host<'_, M> {
                 eprintln!("[net] cannot join: {e}");
                 // MP-02: the host refused us (another build, rules profile or game files).
                 if e.starts_with(rl_net::net::REFUSED) {
-                    self.ui.toast("O ANFITRIAO RECUSOU: VERSAO OU ARQUIVOS DO JOGO DIFERENTES".to_string());
+                    self.ui.toast(refusal_toast(&e).to_string());
                 }
                 DPERR_GENERIC
             }
@@ -636,6 +641,15 @@ impl<M: Mem> DirectPlay for Host<'_, M> {
             o.queue.pop_front();
         }
         Received { result: DP_OK, size: Some(need), message }
+    }
+}
+
+/// What the player reads when the host refuses them, from the host's reason ([`rl_net::net::Identity::refusal`]).
+fn refusal_toast(reason: &str) -> &'static str {
+    if reason.contains("rules profile") {
+        "O ANFITRIAO RECUSOU: AS REGRAS (F10) SAO DIFERENTES"
+    } else {
+        "O ANFITRIAO RECUSOU: VERSAO OU ARQUIVOS DO JOGO DIFERENTES"
     }
 }
 

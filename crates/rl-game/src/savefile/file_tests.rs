@@ -365,7 +365,7 @@ fn the_units_of_a_map_start_afresh() {
 #[test]
 fn c35_every_unit_of_a_map_starts_on_no_list() {
     let mut b = units_world();
-    b.rules = crate::rules::Rules { profile: crate::rules::Profile::Fixed };
+    b.rules = crate::rules::Rules::from(crate::rules::Profile::Fixed);
     let mut ctx = b.ctx();
     let c = &mut ctx;
     let slots = [3u16, 0, 799];

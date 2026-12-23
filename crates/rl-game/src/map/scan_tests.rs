@@ -38,7 +38,7 @@ fn disc(x: i32, y: i32, limit: i32) -> Vec<u16> {
 fn markers_are_added_one_by_one_or_as_a_heap() {
     for profile in [Profile::Original, Profile::Fixed] {
         let mut b = world();
-        b.rules = Rules { profile };
+        b.rules = Rules::from(profile);
         let c = &mut b.ctx();
         add_markers(c, tile(5, 5), 1, 3);
         assert_eq!((class(c, tile(5, 5)), c.rd8(TILE_AUX_PTR.get(c) + 0x505)), (0x43, 3), "{profile:?}");
@@ -50,7 +50,7 @@ fn markers_are_added_one_by_one_or_as_a_heap() {
 #[test]
 fn c26_a_heap_of_markers_spills_over_instead_of_looping() {
     let mut b = world();
-    b.rules = Rules { profile: Profile::Fixed };
+    b.rules = Rules::from(Profile::Fixed);
     let c = &mut b.ctx();
     add_markers(c, tile(5, 5), 0, 0x25);
     let total: u32 = (0..64 * 64)

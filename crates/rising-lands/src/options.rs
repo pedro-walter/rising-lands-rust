@@ -1,33 +1,101 @@
-//! The options menu (F10): one volume slider each for the music, the builder's hammer, the sound effects and the unit voices, then three on/off rows
-//! (scrolling the map at the screen edges, full screen, computer clans in a network game the player hosts: fix C20). Drawn over the game with the bitmap font in `overlay`; the volumes themselves live in
-//! `audio::Volumes` and the switches in `Prefs`.
+//! The options menu (F10), in two pages: sound and screen (the volume sliders of the music, the builder's hammer, the sound effects and
+//! the unit voices, scrolling at the screen edges, full screen) and the game (the rules profile, fix C40 alone, computer clans in a
+//! network game the player hosts: fix C20, and autosave, hidden until P6-44). Drawn over the game with the bitmap font in `overlay`;
+//! the volumes themselves live in `audio::Volumes` and the rest in `Prefs`.
+//!
+//! The rules take effect the next time the game starts (until P6-53 says what a change does to a game under way). The panel says so,
+//! and `RL_RULES`, when set, wins and is shown instead.
 
 use crate::{audio::Volumes, overlay};
+use rl_game::rules::{Profile, Rules};
 
 /// File in the user directory holding the volumes and the switches.
 pub const FILE: &str = "options.txt";
-pub const LABELS: [&str; 7] = [
-    "MUSICA",
-    "MARTELO DO CONSTRUTOR",
-    "EFEITOS SONOROS",
-    "VOZES",
-    "ROLAR MAPA NAS BORDAS",
-    "TELA CHEIA",
-    "CLAS DO COMPUTADOR EM REDE",
-];
-/// The first `SLIDERS` rows are volume sliders, the rest are on/off switches.
-pub const SLIDERS: usize = 4;
+
+/// The one switch that shows the autosave row: P6-44, which adds autosave itself, sets it to true.
+pub const SHOW_AUTOSAVE: bool = false;
+
+/// The autosave row's choices, in minutes (0: off).
+pub const AUTOSAVE_MAX: u8 = 30;
+const AUTOSAVE_STEP: u8 = 5;
+const AUTOSAVE_DEFAULT: u8 = 5;
+
+/// A row of the panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    Music,
+    Hammer,
+    Effects,
+    Speech,
+    EdgeScroll,
+    Fullscreen,
+    Rules,
+    C40,
+    NetAi,
+    Autosave,
+}
+
+impl Row {
+    fn label(self) -> &'static str {
+        match self {
+            Row::Music => "MUSICA",
+            Row::Hammer => "MARTELO DO CONSTRUTOR",
+            Row::Effects => "EFEITOS SONOROS",
+            Row::Speech => "VOZES",
+            Row::EdgeScroll => "ROLAR MAPA NAS BORDAS",
+            Row::Fullscreen => "TELA CHEIA",
+            Row::Rules => "REGRAS DO JOGO",
+            Row::C40 => "CORRECAO DAS ONDAS",
+            Row::NetAi => "CLAS DO COMPUTADOR EM REDE",
+            Row::Autosave => "SALVAMENTO AUTOMATICO",
+        }
+    }
+
+    /// The volume slider a row is, if it is one.
+    pub fn slider(self) -> Option<usize> {
+        match self {
+            Row::Music => Some(0),
+            Row::Hammer => Some(1),
+            Row::Effects => Some(2),
+            Row::Speech => Some(3),
+            _ => None,
+        }
+    }
+
+    /// The line under the page about the selected row.
+    fn note(self) -> &'static str {
+        match self {
+            Row::Rules => "ORIGINAIS: COMO EM 1998 - CORRIGIDAS: SEM OS ERROS DE REGRA",
+            Row::C40 => "SIM: SO MONSTROS VIVOS IMPEDEM NOVAS ONDAS - MAIS DIFICIL NO FIM DA MISSAO",
+            Row::Autosave => "GRAVA A PARTIDA SOZINHO DE TEMPOS EM TEMPOS",
+            _ => "",
+        }
+    }
+}
+
+const PAGES: [&str; 2] = ["SOM E TELA", "JOGO"];
+const FIRST_PAGE: [Row; 6] = [Row::Music, Row::Hammer, Row::Effects, Row::Speech, Row::EdgeScroll, Row::Fullscreen];
+const SECOND_PAGE: [Row; 4] = [Row::Rules, Row::C40, Row::NetAi, Row::Autosave];
+
 const TITLE: &str = "OPCOES";
-const HELP: &str = "CIMA/BAIXO ESCOLHEM - ESQ/DIR AJUSTAM - ESC FECHA";
+const HELP: &str = "CIMA/BAIXO ESCOLHEM - ESQ/DIR AJUSTAM - PAGEUP/PAGEDOWN TROCAM A PAGINA - ESC FECHA";
+const NEXT_START: &str = "REGRAS E CORRECAO DAS ONDAS VALEM NA PROXIMA VEZ QUE O JOGO ABRIR";
+const FROM_ENV: &str = "REGRAS DEFINIDAS POR RL_RULES NESTA EXECUCAO";
+const NOT_APPLYING: &str = "NAO SE APLICA";
 const STEP: i32 = 5;
 
 const PANEL_W: usize = 640;
-const ROW_H: usize = 48;
+const PANEL_H: usize = 440;
+const ROWS_Y: usize = 84;
+const ROW_H: usize = 46;
 const BAR_W: usize = 200;
 const BAR_H: usize = 14;
 const SCALE: usize = 2;
+const TAB_Y: usize = 48;
+/// The left edge of each page's tab, from the panel's.
+const TAB_X: [usize; 2] = [190, 390];
 
-/// The on/off switches, saved next to the volumes.
+/// The switches, saved next to the volumes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Prefs {
     /// The map scrolls when the pointer touches the screen edge (the original behaviour).
@@ -36,11 +104,25 @@ pub struct Prefs {
     /// Fix C20: a network game this copy hosts gives the clans nobody plays to the computer (off:
     /// the original, which has no computer clans in a network game).
     pub net_ai: bool,
+    /// The rules the player chose; `None` until asked (the first launch) or changed here. No
+    /// silent default is saved.
+    pub rules: Option<Profile>,
+    /// Fix C40 within `fixed`.
+    pub c40: bool,
+    /// Minutes between autosaves, 0: off. For P6-44.
+    pub autosave: u8,
 }
 
 impl Default for Prefs {
     fn default() -> Prefs {
-        Prefs { edge_scroll: true, fullscreen: false, net_ai: false }
+        Prefs {
+            edge_scroll: true,
+            fullscreen: false,
+            net_ai: false,
+            rules: None,
+            c40: true,
+            autosave: AUTOSAVE_DEFAULT,
+        }
     }
 }
 
@@ -49,64 +131,90 @@ impl Prefs {
         let mut p = Prefs::default();
         for line in text.lines() {
             let Some((k, val)) = line.split_once('=') else { continue };
-            let on = match val.trim() {
-                "1" => true,
-                "0" => false,
-                _ => continue,
+            let (k, val) = (k.trim(), val.trim());
+            let on = match val {
+                "1" => Some(true),
+                "0" => Some(false),
+                _ => None,
             };
-            match k.trim() {
-                "edge_scroll" => p.edge_scroll = on,
-                "fullscreen" => p.fullscreen = on,
-                "net_ai" => p.net_ai = on,
+            match (k, on) {
+                ("edge_scroll", Some(on)) => p.edge_scroll = on,
+                ("fullscreen", Some(on)) => p.fullscreen = on,
+                ("net_ai", Some(on)) => p.net_ai = on,
+                ("c40", Some(on)) => p.c40 = on,
                 _ => {}
+            }
+            if k == "rules" {
+                p.rules = Profile::parse(val).or(p.rules);
+            }
+            if k == "autosave"
+                && let Ok(n) = val.parse::<u8>()
+            {
+                p.autosave = n.min(AUTOSAVE_MAX) / AUTOSAVE_STEP * AUTOSAVE_STEP;
             }
         }
         p
     }
 
     pub fn to_text(self) -> String {
-        format!(
-            "edge_scroll={}\nfullscreen={}\nnet_ai={}\n",
-            self.edge_scroll as u8, self.fullscreen as u8, self.net_ai as u8
-        )
+        let mut t = format!(
+            "edge_scroll={}\nfullscreen={}\nnet_ai={}\nc40={}\nautosave={}\n",
+            self.edge_scroll as u8, self.fullscreen as u8, self.net_ai as u8, self.c40 as u8, self.autosave
+        );
+        if let Some(r) = self.rules {
+            t += &format!("rules={}\n", r.name());
+        }
+        t
     }
 
-    /// The switch behind menu row `i` (`SLIDERS..`).
-    pub fn slot(&mut self, i: usize) -> &mut bool {
-        match i - SLIDERS {
-            0 => &mut self.edge_scroll,
-            1 => &mut self.fullscreen,
-            _ => &mut self.net_ai,
-        }
+    /// The rules these switches ask for, `unasked` while no profile was chosen.
+    pub fn chosen_rules(self, unasked: Profile) -> Rules {
+        Rules::new(self.rules.unwrap_or(unasked), self.c40)
     }
 }
 
-/// Menu state: the selected row and the row being dragged with the mouse.
-#[derive(Default)]
+/// `text` (the volumes' and switches' lines) after the lines of the file as it was that `text` does
+/// not set, so that what this build does not know survives a save.
+pub fn keep_unknown_lines(old: &str, text: &str) -> String {
+    let key = |l: &str| l.split_once('=').map(|(k, _)| k.trim().to_string());
+    let set: Vec<String> = text.lines().filter_map(key).collect();
+    let kept = old.lines().filter(|l| key(l).is_none_or(|k| !set.contains(&k)));
+    kept.flat_map(|l| [l, "\n"]).collect::<String>() + text
+}
+
+/// Menu state: the selected row (among all rows of all pages) and the row being dragged with the
+/// mouse, and what the panel has to know about the run.
 pub struct Options {
     pub sel: usize,
     pub drag: Option<usize>,
+    /// The autosave row shows ([`SHOW_AUTOSAVE`]).
+    pub autosave: bool,
+    /// The rules this run plays by.
+    pub running: Rules,
+    /// `RL_RULES` set them: the rows show them and cannot change them.
+    pub locked: bool,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options { sel: 0, drag: None, autosave: SHOW_AUTOSAVE, running: Rules::default(), locked: false }
+    }
 }
 
 struct Layout {
     x: usize,
     y: usize,
-    h: usize,
     bar_x: usize,
 }
 
 fn layout(w: usize, h: usize) -> Layout {
-    let ph = 70 + ROW_H * LABELS.len() + 34;
-    Layout {
-        x: w.saturating_sub(PANEL_W) / 2,
-        y: h.saturating_sub(ph) / 2,
-        h: ph,
-        bar_x: w.saturating_sub(PANEL_W) / 2 + 330,
-    }
+    let x = w.saturating_sub(PANEL_W) / 2;
+    Layout { x, y: h.saturating_sub(PANEL_H) / 2, bar_x: x + 350 }
 }
 
-fn bar_y(l: &Layout, row: usize) -> usize {
-    l.y + 70 + row * ROW_H + 6
+/// The top of the bar of the `i`th row of a page.
+fn bar_y(l: &Layout, i: usize) -> usize {
+    l.y + ROWS_Y + i * ROW_H + 6
 }
 
 /// Where a row's bar is in a `w` x `h` frame (for tests).
@@ -116,200 +224,221 @@ pub fn bar_x(w: usize) -> usize {
 }
 
 #[cfg(test)]
-pub fn row_y(w: usize, h: usize, row: usize) -> usize {
-    bar_y(&layout(w, h), row)
+pub fn row_y(w: usize, h: usize, i: usize) -> usize {
+    bar_y(&layout(w, h), i)
 }
 
 impl Options {
-    /// Moves the selection by `d` rows, wrapping.
-    pub fn select(&mut self, d: i32) {
-        self.sel = (self.sel as i32 + d).rem_euclid(LABELS.len() as i32) as usize;
+    /// The rows of page `p` that show.
+    fn page_rows(&self, p: usize) -> Vec<Row> {
+        let rows: &[Row] = if p == 0 { &FIRST_PAGE } else { &SECOND_PAGE };
+        rows.iter().copied().filter(|&r| r != Row::Autosave || self.autosave).collect()
     }
 
-    /// Changes the selected volume by `d` steps of 5 percent, or flips the selected switch.
-    pub fn adjust(&self, v: &mut Volumes, p: &mut Prefs, d: i32) {
-        if self.sel >= SLIDERS {
-            let on = p.slot(self.sel);
-            *on = d > 0;
-            return;
+    fn rows(&self) -> usize {
+        (0..PAGES.len()).map(|p| self.page_rows(p).len()).sum()
+    }
+
+    /// The page the selected row is on.
+    pub fn page(&self) -> usize {
+        usize::from(self.sel >= FIRST_PAGE.len())
+    }
+
+    /// Where page `p` starts among all rows.
+    fn page_start(p: usize) -> usize {
+        p * FIRST_PAGE.len()
+    }
+
+    /// The selected row.
+    pub fn row(&self) -> Row {
+        self.page_rows(self.page())[self.sel - Self::page_start(self.page())]
+    }
+
+    /// Moves the selection by `d` rows, wrapping, over the pages.
+    pub fn select(&mut self, d: i32) {
+        self.sel = (self.sel as i32 + d).rem_euclid(self.rows() as i32) as usize;
+    }
+
+    /// Selects the first row of the page `d` pages on.
+    pub fn turn(&mut self, d: i32) {
+        let p = (self.page() as i32 + d).rem_euclid(PAGES.len() as i32) as usize;
+        self.sel = Self::page_start(p);
+        self.drag = None;
+    }
+
+    /// The profile the rules rows show.
+    fn shown_profile(&self, p: &Prefs) -> Profile {
+        if self.locked { self.running.profile } else { p.rules.unwrap_or(self.running.profile) }
+    }
+
+    /// Left (`d` < 0) or right on row `row`, a slider aside: off and on, the original and the fixed
+    /// rules, shorter and longer.
+    fn set(&self, row: Row, p: &mut Prefs, d: i32) {
+        let on = d > 0;
+        match row {
+            Row::EdgeScroll => p.edge_scroll = on,
+            Row::Fullscreen => p.fullscreen = on,
+            Row::NetAi => p.net_ai = on,
+            Row::Rules if !self.locked => p.rules = Some(if on { Profile::Fixed } else { Profile::Original }),
+            Row::C40 if !self.locked && self.shown_profile(p) == Profile::Fixed => p.c40 = on,
+            Row::Autosave => {
+                let n = i32::from(p.autosave) + d.signum() * i32::from(AUTOSAVE_STEP);
+                p.autosave = n.clamp(0, i32::from(AUTOSAVE_MAX)) as u8;
+            }
+            _ => {}
         }
-        let slot = v.slot(self.sel);
+    }
+
+    /// A click on a row that is not a slider: flips it (autosave goes on, and from the longest to
+    /// off).
+    fn click(&self, row: Row, p: &mut Prefs) {
+        let d = |on: bool| if on { -1 } else { 1 };
+        let d = match row {
+            Row::EdgeScroll => d(p.edge_scroll),
+            Row::Fullscreen => d(p.fullscreen),
+            Row::NetAi => d(p.net_ai),
+            Row::Rules => d(self.shown_profile(p) == Profile::Fixed),
+            Row::C40 => d(p.c40),
+            Row::Autosave if p.autosave >= AUTOSAVE_MAX => return p.autosave = 0,
+            _ => 1,
+        };
+        self.set(row, p, d);
+    }
+
+    /// Changes the selected volume by `d` steps of 5 percent, or the selected switch.
+    pub fn adjust(&self, v: &mut Volumes, p: &mut Prefs, d: i32) {
+        let row = self.row();
+        let Some(i) = row.slider() else { return self.set(row, p, d) };
+        let slot = v.slot(i);
         *slot = (*slot as i32 + d * STEP).clamp(0, 100) as u8;
     }
 
     /// Sets the slider under a mouse press or drag at (x, y) of a `w` x `h` frame. A press starts the
-    /// drag on the row it lands on; while dragging, the row stays fixed whatever the height.
+    /// drag on the row it lands on; while dragging, the row stays fixed whatever the height. A press
+    /// on a page's tab turns to it.
     #[allow(clippy::too_many_arguments)] // replaced with the rl-platform input types in P1
     pub fn pointer(&mut self, v: &mut Volumes, p: &mut Prefs, w: usize, h: usize, x: i32, y: i32, press: bool) -> bool {
         let l = layout(w, h);
-        let row = if press {
-            (0..LABELS.len())
-                .find(|&r| {
-                    let by = bar_y(&l, r) as i32;
-                    y >= by - 12
-                        && y < by + BAR_H as i32 + 12
-                        && x >= l.bar_x as i32 - 10
-                        && x < (l.bar_x + BAR_W + 60) as i32
-                })
-                .inspect(|&r| {
-                    // A click on a switch row flips it; there is nothing to drag.
-                    if r >= SLIDERS {
-                        let on = p.slot(r);
-                        *on = !*on;
-                    }
-                })
+        let rows = self.page_rows(self.page());
+        let index = if press {
+            let tab = (0..PAGES.len()).find(|&t| {
+                let left = (l.x + TAB_X[t]) as i32 - 10;
+                let right = (l.x + TAB_X[t] + overlay::text_width(PAGES[t], SCALE)) as i32 + 10;
+                (left..right).contains(&x) && ((l.y + TAB_Y) as i32 - 8..(l.y + TAB_Y) as i32 + 22).contains(&y)
+            });
+            if let Some(t) = tab {
+                self.turn(t as i32 - self.page() as i32);
+                return true;
+            }
+            (0..rows.len()).find(|&i| {
+                let by = bar_y(&l, i) as i32;
+                y >= by - 12
+                    && y < by + BAR_H as i32 + 12
+                    && x >= l.bar_x as i32 - 10
+                    && x < (l.bar_x + BAR_W + 60) as i32
+            })
         } else {
             self.drag
         };
-        let Some(row) = row else { return false };
-        self.sel = row;
-        if row >= SLIDERS {
+        let Some(i) = index else { return false };
+        self.sel = Self::page_start(self.page()) + i;
+        let Some(slider) = rows[i].slider() else {
+            // A click on a switch row flips it; there is nothing to drag.
+            if press {
+                self.click(rows[i], p);
+            }
             return true;
-        }
-        self.drag = Some(row);
+        };
+        self.drag = Some(i);
         let pct = ((x - l.bar_x as i32) * 100 / BAR_W as i32).clamp(0, 100);
         // Snap to the same 5 percent grid as the keys, with the ends exact.
-        *v.slot(row) = ((pct + STEP / 2) / STEP * STEP).clamp(0, 100) as u8;
+        *v.slot(slider) = ((pct + STEP / 2) / STEP * STEP).clamp(0, 100) as u8;
         true
+    }
+
+    /// The text of a row that is not a slider, and whether it can be changed.
+    fn value(&self, row: Row, p: &Prefs) -> (String, bool) {
+        let yes = |on: bool| if on { "SIM" } else { "NAO" };
+        match row {
+            Row::EdgeScroll => (yes(p.edge_scroll).into(), true),
+            Row::Fullscreen => (yes(p.fullscreen).into(), true),
+            Row::NetAi => (yes(p.net_ai).into(), true),
+            Row::Rules => {
+                let t = if self.shown_profile(p) == Profile::Fixed { "CORRIGIDAS" } else { "ORIGINAIS" };
+                (t.into(), !self.locked)
+            }
+            Row::C40 if self.shown_profile(p) == Profile::Original => (NOT_APPLYING.into(), false),
+            Row::C40 if self.locked => (yes(!self.running.c40_off).into(), false),
+            Row::C40 => (yes(p.c40).into(), true),
+            Row::Autosave if p.autosave == 0 => ("DESLIGADO".into(), true),
+            Row::Autosave => (format!("A CADA {} MIN", p.autosave), true),
+            Row::Music | Row::Hammer | Row::Effects | Row::Speech => (String::new(), true),
+        }
+    }
+
+    /// The lines under the game page's rows.
+    fn notes(&self, p: &Prefs) -> [String; 3] {
+        let apply = if self.locked { FROM_ENV } else { NEXT_START };
+        let chosen = p.chosen_rules(self.running.profile);
+        let now = if !self.locked && chosen != self.running {
+            let rules = match (self.running.profile, self.running.c40_off) {
+                (Profile::Original, _) => "REGRAS ORIGINAIS",
+                (Profile::Fixed, false) => "REGRAS CORRIGIDAS",
+                (Profile::Fixed, true) => "REGRAS CORRIGIDAS SEM A CORRECAO DAS ONDAS",
+            };
+            format!("AGORA EM USO: {rules}")
+        } else {
+            String::new()
+        };
+        [self.row().note().into(), apply.into(), now]
     }
 
     pub fn draw(&self, rgba: &mut [u8], w: usize, h: usize, v: &mut Volumes, prefs: Prefs) {
         let l = layout(w, h);
         let (bg, gold, text, dim) = ([20, 12, 8, 255], [220, 170, 90, 255], [230, 200, 140, 255], [120, 90, 50, 255]);
-        overlay::fill_rect(rgba, w, l.x, l.y, PANEL_W.min(w), l.h, bg);
+        let white = [255, 255, 255, 255];
+        overlay::fill_rect(rgba, w, l.x, l.y, PANEL_W.min(w), PANEL_H, bg);
         overlay::fill_rect(rgba, w, l.x, l.y, PANEL_W.min(w), 2, gold);
-        overlay::fill_rect(rgba, w, l.x, l.y + l.h - 2, PANEL_W.min(w), 2, gold);
-        overlay::draw_text(
-            rgba,
-            w,
-            l.x + (PANEL_W.saturating_sub(overlay::text_width(TITLE, 3))) / 2,
-            l.y + 18,
-            TITLE,
-            3,
-            [255, 255, 255, 255],
-        );
-        for (i, label) in LABELS.iter().enumerate() {
-            let by = bar_y(&l, i);
-            let color = if i == self.sel { [255, 255, 255, 255] } else { text };
-            overlay::draw_text(rgba, w, l.x + 20, by, label, SCALE, color);
-            if i >= SLIDERS {
-                let on = *prefs.clone().slot(i);
-                overlay::draw_text(rgba, w, l.bar_x, by, if on { "SIM" } else { "NAO" }, SCALE, color);
-                continue;
+        overlay::fill_rect(rgba, w, l.x, l.y + PANEL_H - 2, PANEL_W.min(w), 2, gold);
+        let centred = |rgba: &mut [u8], y: usize, t: &str, scale: usize, color| {
+            let x = l.x + (PANEL_W.saturating_sub(overlay::text_width(t, scale))) / 2;
+            overlay::draw_text(rgba, w, x, y, t, scale, color);
+        };
+        centred(rgba, l.y + 14, TITLE, 3, white);
+        for (t, name) in PAGES.iter().enumerate() {
+            let here = t == self.page();
+            overlay::draw_text(rgba, w, l.x + TAB_X[t], l.y + TAB_Y, name, SCALE, if here { white } else { dim });
+            if here {
+                let tw = overlay::text_width(name, SCALE) - SCALE;
+                overlay::fill_rect(rgba, w, l.x + TAB_X[t], l.y + TAB_Y + 18, tw, 2, gold);
             }
+        }
+        let rows = self.page_rows(self.page());
+        for (i, &row) in rows.iter().enumerate() {
+            let by = bar_y(&l, i);
+            let selected = row == self.row();
+            let color = if selected { white } else { text };
+            overlay::draw_text(rgba, w, l.x + 20, by, row.label(), SCALE, color);
+            let Some(slider) = row.slider() else {
+                let (value, can) = self.value(row, &prefs);
+                overlay::draw_text(rgba, w, l.bar_x, by, &value, SCALE, if can { color } else { dim });
+                continue;
+            };
             overlay::fill_rect(rgba, w, l.bar_x, by, BAR_W, BAR_H, dim);
-            let pct = *v.slot(i) as usize;
-            overlay::fill_rect(rgba, w, l.bar_x, by, BAR_W * pct / 100, BAR_H, if i == self.sel { gold } else { text });
+            let pct = *v.slot(slider) as usize;
+            overlay::fill_rect(rgba, w, l.bar_x, by, BAR_W * pct / 100, BAR_H, if selected { gold } else { text });
             overlay::draw_text(rgba, w, l.bar_x + BAR_W + 14, by, &pct.to_string(), SCALE, color);
         }
-        let hy = l.y + l.h - 26;
-        overlay::draw_text(
-            rgba,
-            w,
-            l.x + (PANEL_W.saturating_sub(overlay::text_width(HELP, 1))) / 2,
-            hy,
-            HELP,
-            1,
-            text,
-        );
+        if self.page() == 1 {
+            let y = l.y + ROWS_Y + SECOND_PAGE.len() * ROW_H + 20;
+            for (i, note) in self.notes(&prefs).iter().enumerate() {
+                centred(rgba, y + i * 18, note, 1, if i == 0 { text } else { gold });
+            }
+        }
+        centred(rgba, l.y + PANEL_H - 20, HELP, 1, text);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn selection_wraps_and_volumes_step_within_bounds() {
-        let mut o = Options::default();
-        o.select(-1);
-        assert_eq!(o.sel, 6);
-        o.select(1);
-        assert_eq!(o.sel, 0);
-        let mut v = Volumes::default();
-        let mut p = Prefs::default();
-        o.adjust(&mut v, &mut p, 1);
-        assert_eq!(v.music, 100);
-        for _ in 0..30 {
-            o.adjust(&mut v, &mut p, -1);
-        }
-        assert_eq!(v.music, 0);
-        o.sel = 1;
-        o.adjust(&mut v, &mut p, -1);
-        assert_eq!(v.hammer, 95);
-        assert_eq!(v.effects, 100);
-        // On the switch rows left/right turn them off/on.
-        o.sel = 4;
-        o.adjust(&mut v, &mut p, -1);
-        assert!(!p.edge_scroll);
-        o.adjust(&mut v, &mut p, 1);
-        assert!(p.edge_scroll);
-        o.sel = 5;
-        o.adjust(&mut v, &mut p, 1);
-        assert!(p.fullscreen);
-        o.sel = 6;
-        o.adjust(&mut v, &mut p, 1);
-        assert!(p.net_ai);
-    }
-
-    #[test]
-    fn prefs_round_trip_and_default_to_the_original_behaviour() {
-        assert_eq!(Prefs::parse(""), Prefs { edge_scroll: true, fullscreen: false, net_ai: false });
-        let p = Prefs { edge_scroll: false, fullscreen: true, net_ai: true };
-        assert_eq!(Prefs::parse(&p.to_text()), p);
-        assert_eq!(
-            Prefs::parse("edge_scroll=maybe\nfullscreen=1"),
-            Prefs { edge_scroll: true, fullscreen: true, net_ai: false }
-        );
-    }
-
-    #[test]
-    fn clicking_a_switch_row_flips_it() {
-        let (w, h) = (800, 600);
-        let l = layout(w, h);
-        let (mut o, mut v, mut p) = (Options::default(), Volumes::default(), Prefs::default());
-        let y = bar_y(&l, 4) as i32 + 5;
-        assert!(o.pointer(&mut v, &mut p, w, h, l.bar_x as i32 + 20, y, true));
-        assert!(!p.edge_scroll);
-        assert_eq!((o.sel, o.drag), (4, None));
-    }
-
-    #[test]
-    fn mouse_sets_the_slider_it_lands_on_and_drags_stay_on_their_row() {
-        let (w, h) = (800, 600);
-        let l = layout(w, h);
-        let mut o = Options::default();
-        let mut v = Volumes::default();
-        let y1 = bar_y(&l, 1) as i32 + 5;
-        assert!(o.pointer(&mut v, &mut Prefs::default(), w, h, (l.bar_x + BAR_W / 2) as i32, y1, true));
-        assert_eq!((o.sel, v.hammer), (1, 50));
-        // Dragging far below the bar still moves row 1, and past the ends clamps.
-        assert!(o.pointer(&mut v, &mut Prefs::default(), w, h, l.bar_x as i32 - 80, y1 + 200, false));
-        assert_eq!(v.hammer, 0);
-        assert!(o.pointer(&mut v, &mut Prefs::default(), w, h, (l.bar_x + BAR_W + 40) as i32, y1, false));
-        assert_eq!(v.hammer, 100);
-        o.drag = None;
-        assert!(!o.pointer(&mut v, &mut Prefs::default(), w, h, 5, 5, true), "outside every bar");
-        assert!(!o.pointer(&mut v, &mut Prefs::default(), w, h, 5, 5, false), "no drag in progress");
-        assert_eq!((v.music, v.effects, v.speech), (100, 100, 100));
-    }
-
-    #[test]
-    fn draws_a_panel_inside_the_frame_with_the_bars_filled_to_the_volume() {
-        let (w, h) = (800usize, 600usize);
-        let mut buf = vec![0u8; w * h * 4];
-        let mut v = Volumes { music: 100, hammer: 0, effects: 50, speech: 100 };
-        Options { sel: 2, drag: None }.draw(&mut buf, w, h, &mut v, Prefs::default());
-        let l = layout(w, h);
-        let px = |x: usize, y: usize| -> [u8; 4] { buf[(y * w + x) * 4..][..4].try_into().unwrap() };
-        assert_eq!(px(l.x, l.y), [220, 170, 90, 255], "gold top edge");
-        assert_eq!(px(0, 0), [0; 4], "nothing outside the panel");
-        let y = bar_y(&l, 2) + 2;
-        assert_eq!(px(l.bar_x + 10, y), [220, 170, 90, 255], "selected bar filled");
-        assert_eq!(px(l.bar_x + BAR_W - 10, y), [120, 90, 50, 255], "half-filled bar is empty at the right");
-        assert_eq!(px(l.bar_x + 10, bar_y(&l, 1) + 2), [120, 90, 50, 255], "muted bar is empty");
-        // A frame smaller than the panel must not panic.
-        let mut small = vec![0u8; 320 * 200 * 4];
-        Options::default().draw(&mut small, 320, 200, &mut v, Prefs::default());
-    }
-}
+#[path = "options_tests.rs"]
+mod tests;

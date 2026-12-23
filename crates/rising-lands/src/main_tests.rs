@@ -1,6 +1,7 @@
 //! The launcher: command line, folders, the headless and windowed runs and the tick.
 
 use super::*;
+use rl_game::rules::Profile;
 use rl_hybrid::{
     core::{AsCore, Backend, Console, Window as GuestWindow, rd_bytes, wr_bytes, wr32},
     testing::{Idle, com_core},
@@ -653,4 +654,104 @@ fn a_players_features_are_on_in_a_window_only() {
     ] {
         assert_eq!(player_features(env, headless, lockstep), on, "{env:?} {headless} {lockstep}");
     }
+}
+
+/// Runs `app` in a window for `ticks` ticks, pressing `keys` before the second.
+fn ticks_with(app: &mut HybridApp, ticks: u32, keys: &[rl_platform::Key]) {
+    let mut win = window();
+    let mut tracker = rl_platform::InputTracker::default();
+    for n in 0..ticks {
+        if n == 1 {
+            for &k in keys {
+                tracker.push_key(k, true, false);
+                tracker.push_key(k, false, false);
+            }
+        }
+        assert!(app.tick(&tracker.finish_tick(), &mut win));
+        assert!(app.frame().is_some() || !app.asking(), "the question is shown over a blank frame");
+    }
+}
+
+/// P6-40: the rules are asked before the game takes its first step, and only of a player.
+#[test]
+fn a_first_launch_asks_the_rules_before_the_game_runs() {
+    use rl_platform::Key;
+    let d = tmp("ask");
+    let mut m = Scripted::new();
+    m.core_mut().vfs.overlay = d.clone();
+    let seen = m.seen.clone();
+    let code = run(
+        Box::new(m),
+        &launch(true, None, false, &[]),
+        &vars(&[]),
+        config(false, None),
+        d.clone(),
+        |app: &mut HybridApp, _, _, _| {
+            ticks_with(app, 5, &[]);
+            assert!(app.asking());
+            assert_eq!((seen.borrow().steps, app.tick_count), (0, 0), "nothing of the game has run");
+            ticks_with(app, 2, &[Key::Down, Key::Down, Key::Enter]);
+            assert!(!app.asking());
+            assert_eq!(app.m.core().rules, Rules::from(Profile::Fixed));
+            assert!(app.m.core().msgs.iter().all(|m| m.message != 0x100), "the answer's keys stay with the host");
+            Ok(HeadlessResult::default())
+        },
+    );
+    assert_eq!((code, seen.borrow().steps), (ExitCode::SUCCESS, 1));
+
+    // The next start plays by the answer without asking; `RL_RULES` would win over it.
+    let again = |env: &[(&str, &str)], headless: bool| {
+        let mut m = Scripted::new();
+        // What the set-up makes of `RL_RULES`.
+        m.core_mut().rules = env.iter().find(|v| v.0 == "RL_RULES").and_then(|v| Rules::parse(v.1)).unwrap_or_default();
+        let got = Rc::new(RefCell::new(None));
+        let g = got.clone();
+        let windowed = move |app: &mut HybridApp, _: WindowConfig, _, _: Option<Box<dyn AudioSource>>| {
+            assert!(!headless && !app.asking());
+            *g.borrow_mut() = Some(app.m.core().rules);
+            Ok(HeadlessResult::default())
+        };
+        let l = launch(false, None, false, &[]);
+        run(Box::new(m), &l, &vars(env), config(headless, Some(1)), d.clone(), windowed);
+        *got.borrow()
+    };
+    assert_eq!(again(&[], false), Some(Rules::from(Profile::Fixed)));
+    assert_eq!(again(&[("RL_RULES", "original")], false), Some(Rules::default()));
+    std::fs::write(d.join(options::FILE), "rules=fixed\nc40=0\n").unwrap();
+    assert_eq!(again(&[], false), Some(Rules::new(Profile::Fixed, false)));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn scripted_and_headless_runs_and_rl_rules_are_not_asked() {
+    let d = tmp("noask");
+    let quiet = |l: &Launch, env: &[(&str, &str)]| {
+        let windowed = |app: &mut HybridApp, _: WindowConfig, _, _: Option<Box<dyn AudioSource>>| {
+            assert!(!app.asking());
+            assert_eq!(app.m.core().rules, Rules::default());
+            Ok(HeadlessResult::default())
+        };
+        let code = run(Box::new(Scripted::new()), l, &vars(env), config(false, None), d.clone(), windowed);
+        assert_eq!(code, ExitCode::SUCCESS);
+    };
+    quiet(&launch(true, None, true, &[]), &[]);
+    quiet(&launch(true, Some(3), true, &[]), &[]);
+    quiet(&launch(false, None, false, &[]), &[("RL_RULES", "original")]);
+    // A recording (not a replay) asks nothing either.
+    let mut m = Scripted::new();
+    let mut recording = replay(false);
+    recording.replay_skip_movies = None;
+    m.core_mut().lockstep = Some(recording);
+    let windowed = |app: &mut HybridApp, _: WindowConfig, _, _: Option<Box<dyn AudioSource>>| {
+        assert!(!app.asking());
+        Ok(HeadlessResult::default())
+    };
+    run(Box::new(m), &launch(false, None, false, &[]), &vars(&[]), config(false, None), d.clone(), windowed);
+    // Headless: `no_window` never opens one, and the saved answer is not used either.
+    std::fs::write(d.join(options::FILE), "rules=fixed\n").unwrap();
+    let m = Scripted::new();
+    let seen = m.seen.clone();
+    run(Box::new(m), &launch(false, None, false, &[]), &vars(&[]), config(true, Some(3)), d.clone(), no_window);
+    assert_eq!(seen.borrow().steps, 3);
+    std::fs::remove_dir_all(d).unwrap();
 }

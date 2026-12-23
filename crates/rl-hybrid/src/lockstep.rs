@@ -31,7 +31,7 @@
 
 use crate::core::{Backend, Core};
 use crate::core::{Msg, rd32};
-use rl_game::rules::Profile;
+use rl_game::rules::Rules;
 use rl_host::ddraw;
 use std::collections::VecDeque;
 use std::io::{BufWriter, Write};
@@ -106,8 +106,9 @@ pub struct Recording {
     pub fps: f64,
     pub seed: Option<u32>,
     pub skip_movies: bool,
-    /// The rules profile it was recorded under; `original` unless a `rules` line says otherwise.
-    pub rules: Profile,
+    /// The rules it was recorded under; `original` unless a `rules` line says otherwise. `rules
+    /// fixed` has fix C40 on, `rules fixed-no-c40` off.
+    pub rules: Rules,
     /// Files the game opened: name, size, hash.
     pub files: Vec<(String, u64, u64)>,
     pub events: Vec<Event>,
@@ -133,7 +134,7 @@ impl Recording {
                 "fps" => r.fps = v.parse().map_err(|_| bad())?,
                 "seed" => r.seed = Some(u32::from_str_radix(v.trim_start_matches("0x"), 16).map_err(|_| bad())?),
                 "skip-movies" => r.skip_movies = v == "1",
-                "rules" => r.rules = Profile::parse(v).ok_or_else(bad)?,
+                "rules" => r.rules = Rules::parse(v).ok_or_else(bad)?,
                 // The port selection it was recorded with; only the emulator had one.
                 "native" => {}
                 "file" => {
@@ -251,10 +252,10 @@ pub struct Lockstep {
     pub warnings: Vec<String>,
     /// The replayed recording ran with `--skip-intro` (`None`: not replaying).
     pub replay_skip_movies: Option<bool>,
-    /// The rules profile of the run, written in a recording's header.
-    rules: Profile,
+    /// The rules of the run, written in a recording's header.
+    rules: Rules,
     /// The profile of the replayed recording (`None`: not replaying).
-    replay_rules: Option<Profile>,
+    replay_rules: Option<Rules>,
 }
 
 /// The hashes of one frame: one line of a hashes file.
@@ -350,7 +351,7 @@ impl Lockstep {
             image,
             warnings: Vec::new(),
             replay_skip_movies: rec.as_ref().map(|r| r.skip_movies),
-            rules: Profile::Original,
+            rules: Rules::default(),
             replay_rules: rec.as_ref().map(|r| r.rules),
         };
         Ok(ls)
@@ -358,16 +359,16 @@ impl Lockstep {
 
     /// Tells the session the run's rules profile. A replay under another profile than its
     /// recording's would diverge, or show nothing: it is refused.
-    pub fn set_rules(&mut self, profile: Profile) -> Result<(), String> {
-        if let Some(want) = self.replay_rules.filter(|w| *w != profile) {
+    pub fn set_rules(&mut self, rules: Rules) -> Result<(), String> {
+        if let Some(want) = self.replay_rules.filter(|w| *w != rules) {
             return Err(format!(
                 "RL_REPLAY: the recording was made with the `{}` rules and this run has `{}` (set RL_RULES={})",
                 want.name(),
-                profile.name(),
+                rules.name(),
                 want.name()
             ));
         }
-        self.rules = profile;
+        self.rules = rules;
         Ok(())
     }
 
@@ -387,7 +388,7 @@ impl Lockstep {
         let h = format!("{FORMAT}\nfps {fps}\nseed {seed:#010x}\nskip-movies {}", skip_movies as u8);
         self.write_record(&h);
         // Only when not the default, so that recordings of the original rules look as before.
-        if self.rules != Profile::Original {
+        if self.rules != Rules::default() {
             let line = format!("rules {}", self.rules.name());
             self.write_record(&line);
         }

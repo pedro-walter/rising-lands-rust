@@ -61,7 +61,8 @@ pub enum Fix {
     /// What a dying unit carries finds a place on the whole map ([`crate::units::walk::kill`]).
     C39,
     /// Only the living monsters count towards the 50 at which no new wave comes
-    /// ([`crate::ai::waves::spawn_wave`]). No other fix depends on it.
+    /// ([`crate::ai::waves::spawn_wave`]). No other fix depends on it, and it has a switch of its own
+    /// ([`Rules::c40_off`]).
     C40,
 }
 
@@ -95,9 +96,37 @@ impl Profile {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rules {
     pub profile: Profile,
+    /// Fix C40 switched off within `fixed` (P6-40). Always false under `original`, where it means
+    /// nothing ([`Rules::new`]).
+    pub c40_off: bool,
+}
+
+impl From<Profile> for Rules {
+    /// The profile with every switch as it comes.
+    fn from(profile: Profile) -> Rules {
+        Rules { profile, c40_off: false }
+    }
 }
 
 impl Rules {
+    /// The rules of `profile`, fix C40 on or off within `fixed`.
+    pub fn new(profile: Profile, c40: bool) -> Rules {
+        Rules { profile, c40_off: profile == Profile::Fixed && !c40 }
+    }
+
+    /// Reads `original`, `fixed` or `fixed-no-c40` (`RL_RULES`, a recording's `rules` line).
+    pub fn parse(s: &str) -> Option<Rules> {
+        match s {
+            "fixed-no-c40" => Some(Rules::new(Profile::Fixed, false)),
+            _ => Profile::parse(s).map(Rules::from),
+        }
+    }
+
+    /// The name [`Rules::parse`] reads, which multiplayer peers compare and recordings carry.
+    pub fn name(self) -> &'static str {
+        if self.profile == Profile::Fixed && self.c40_off { "fixed-no-c40" } else { self.profile.name() }
+    }
+
     /// Whether `fix` is on in this profile. Never in `original`.
     pub fn has(&self, fix: Fix) -> bool {
         match fix {
@@ -118,8 +147,8 @@ impl Rules {
             | Fix::C36
             | Fix::C37
             | Fix::C38
-            | Fix::C39
-            | Fix::C40 => self.profile == Profile::Fixed,
+            | Fix::C39 => self.profile == Profile::Fixed,
+            Fix::C40 => self.profile == Profile::Fixed && !self.c40_off,
         }
     }
 }
@@ -146,7 +175,22 @@ mod tests {
         let first = [Fix::C22, Fix::C23, Fix::C24, Fix::C25, Fix::C40];
         for fix in first.into_iter().chain(from_c26).chain(from_c32) {
             assert!(!Rules::default().has(fix), "{fix:?}");
-            assert!(Rules { profile: Profile::Fixed }.has(fix), "{fix:?}");
+            assert!(Rules::from(Profile::Fixed).has(fix), "{fix:?}");
         }
+    }
+
+    #[test]
+    fn c40_has_a_switch_of_its_own_within_fixed() {
+        let off = Rules::new(Profile::Fixed, false);
+        assert!(!off.has(Fix::C40) && off.has(Fix::C39) && off.has(Fix::C22));
+        assert!(Rules::new(Profile::Fixed, true).has(Fix::C40));
+        // Under `original` the switch means nothing: the rules are the same either way.
+        assert_eq!(Rules::new(Profile::Original, false), Rules::default());
+        assert_eq!(Rules::new(Profile::Original, true), Rules::default());
+        for r in [Rules::default(), Rules::from(Profile::Fixed), off] {
+            assert_eq!(Rules::parse(r.name()), Some(r));
+        }
+        assert_eq!(off.name(), "fixed-no-c40");
+        assert_eq!(Rules::parse("original-no-c40"), None);
     }
 }
