@@ -137,7 +137,7 @@ wave 3 is approved (owner, same day). Q5 is open; Q7 is answered in the batch fi
 be fixed under `fixed` (C40, P6-06; owner, 2026-12-22).
 
 Owner, 2026-12-22 (night): yes to C41 (P6-54), to skirmish (P6-48) and to wave 4 with the projectiles slice. **Order, one agent at a time**:
-P6-40, 54, 55 (playtest findings), 45, 53, 44, 51, 52, 48; then P6-16, projectiles alone, and the owner decides about part C again; P6-17 and P6-20 to 25 once the
+P6-40, 54, 55 and 56 (playtest findings), 45, 53, 44, 51, 52, 48; then P6-16, projectiles alone, and the owner decides about part C again; P6-17 and P6-20 to 25 once the
 fixes from the owner's playtest are in. Playtest bugs go first.
 
 | | question | recommended |
