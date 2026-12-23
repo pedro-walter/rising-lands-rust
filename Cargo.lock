@@ -2662,7 +2662,7 @@ dependencies = [
 
 [[package]]
 name = "rising-lands"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "png 0.17.16",
  "rl-game",
@@ -2672,11 +2672,11 @@ dependencies = [
 
 [[package]]
 name = "rl-assets"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "rl-game"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "linkme",
  "rl-host",
@@ -2686,7 +2686,7 @@ dependencies = [
 
 [[package]]
 name = "rl-host"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "claxon",
  "lewton",
@@ -2699,7 +2699,7 @@ dependencies = [
 
 [[package]]
 name = "rl-hybrid"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "corosensei",
  "goblin",
@@ -2713,7 +2713,7 @@ dependencies = [
 
 [[package]]
 name = "rl-installer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "image",
@@ -2725,22 +2725,22 @@ dependencies = [
 
 [[package]]
 name = "rl-media"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "rl-mem"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rl-port-macros",
 ]
 
 [[package]]
 name = "rl-net"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "rl-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "png 0.17.16",
@@ -2752,7 +2752,7 @@ dependencies = [
 
 [[package]]
 name = "rl-port-macros"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2761,7 +2761,7 @@ dependencies = [
 
 [[package]]
 name = "rl-tool"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "png 0.17.16",
  "rl-assets",
