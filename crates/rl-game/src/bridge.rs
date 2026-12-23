@@ -22,6 +22,8 @@ use crate::digest::{self, Field, Source, UNRESOLVED, stand_in};
 use crate::projectiles::Projectiles;
 use crate::rng::Rng;
 use rl_mem::{HEAP_BASE, Mem};
+use std::cell::Cell;
+use std::ops::{Deref, DerefMut};
 
 /// What the shadow holds under [`Bridge::check`] while the struct has the truth.
 pub const PATTERN: u8 = 0xa5;
@@ -29,21 +31,37 @@ pub const PATTERN: u8 = 0xa5;
 /// The state that has left guest memory. Ports reach it with `Ctx::state` and `Ctx::state_mut`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
-    pub rng: Rng,
-    pub projectiles: Projectiles,
+    pub rng: Owned<Rng>,
+    pub projectiles: Owned<Projectiles>,
     /// Not the original's, so no [`Part`]: what fix C42 draws with.
     pub mark_ground: crate::hud::MarkGround,
     /// Not the original's either: the tasks that fix C46 has reported and that still go round.
     pub stuck_tasks: Vec<u32>,
 }
 
+/// How many parts there are.
+pub const PARTS: usize = 2;
+
 impl State {
-    fn parts(&self) -> [&dyn Part; 2] {
-        [&self.rng, &self.projectiles]
+    fn parts(&self) -> [&dyn Part; PARTS] {
+        [&self.rng.part, &self.projectiles.part]
     }
 
-    fn parts_mut(&mut self) -> [&mut dyn Part; 2] {
-        [&mut self.rng, &mut self.projectiles]
+    fn parts_mut(&mut self) -> [&mut dyn Part; PARTS] {
+        [&mut self.rng.part, &mut self.projectiles.part]
+    }
+
+    /// Which parts the ports have used ([`Owned`]).
+    pub fn used(&self) -> [bool; PARTS] {
+        [self.rng.used.get(), self.projectiles.used.get()]
+    }
+
+    /// [`State::import`] under check, telling `done` after each part which it was.
+    pub fn import_each(&mut self, mem: &dyn Mem, block: BlockAt, mut done: impl FnMut(usize)) {
+        for (i, p) in self.parts_mut().into_iter().enumerate() {
+            import(p, mem, block, true);
+            done(i);
+        }
     }
 
     /// Reads every part from the original's places. `block`: the live heap block that starts at an address;
@@ -118,6 +136,44 @@ impl Source for State {
         true
     }
 }
+
+/// A part in [`State`], and whether a port has used it. The difftest needs to know: a call whose fixture
+/// lacks some bytes of a part is run twice, but only if it used that part.
+#[derive(Clone, Debug, Default)]
+pub struct Owned<T> {
+    part: T,
+    used: Cell<bool>,
+}
+
+impl<T> Owned<T> {
+    /// The part, for what the original does not have: that is no use of its state.
+    pub fn own_mut(&mut self) -> &mut T {
+        &mut self.part
+    }
+}
+
+impl<T> Deref for Owned<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        self.used.set(true);
+        &self.part
+    }
+}
+
+impl<T> DerefMut for Owned<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        self.used.set(true);
+        &mut self.part
+    }
+}
+
+impl<T: PartialEq> PartialEq for Owned<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.part == other.part
+    }
+}
+
+impl<T: Eq> Eq for Owned<T> {}
 
 /// A subsystem that owns its state.
 pub trait Part {

@@ -203,6 +203,30 @@ fn a_port_that_still_uses_the_table_in_memory_fails() {
     assert!(r.writes.is_empty() && r.moved.len() == 1 && r.moved[0].contains("`projectiles.records`"), "{r}");
 }
 
+/// Moves the table to memory and back after a look at a record.
+#[port(0x7114, abi = "")]
+fn looks_and_goes_to_memory(ctx: &mut Ctx) {
+    std::hint::black_box(Projectile::at(1).kind(ctx));
+    ctx.with_memory(|_| ());
+}
+
+#[test]
+fn only_a_part_that_is_used_makes_a_call_run_twice() {
+    let ptr = TABLE.to_le_bytes();
+    let seed: (u32, &[u8]) = (SEED, &[1, 0, 0, 0]);
+    let twice = |addr, reads: &[(u32, &[u8])]| {
+        let f = fixture(addr, 0, reads, &[]);
+        let port = port::find(addr).expect("a test port");
+        run_once(&State::default(), port, &f, &Options::default(), FILLS[0]).1
+    };
+    // The table's bytes are not known, the seed is: a call that looks at the seed alone.
+    assert!(!twice(0x7108, &[(PTR, &ptr), seed]));
+    assert!(twice(0x7108, &[(PTR, &ptr)]));
+    // A look at the table, also when the state has been in memory since.
+    assert!(twice(0x46e00a, &[(PTR, &ptr), seed]));
+    assert!(twice(0x7114, &[(PTR, &ptr), seed]));
+}
+
 // ---------------------------------------------------------------- the recorded fixtures
 
 thread_local! {

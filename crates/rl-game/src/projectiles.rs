@@ -520,7 +520,7 @@ mod tests;
 /// Guest `0x46dfa0`: allocates the table of 100 moving records (0x15e0 bytes) into [`PROJECTILES_PTR`].
 #[port(0x46dfa0, abi = "", check = 0x1185_1286, clobbers = "eax, eflags")]
 pub fn alloc_table(ctx: &mut Ctx) {
-    ctx.state_mut().projectiles.freed = false;
+    ctx.state_mut().projectiles.own_mut().freed = false;
     ctx.with_memory(|ctx| {
         let p = crate::memory::alloc_locked(ctx, 0x15e0);
         PROJECTILES_PTR.set(ctx, p);
@@ -536,5 +536,5 @@ pub fn free_table(ctx: &mut Ctx) {
         // A jump: no return address of its own.
         crate::memory::__port_entry_free_locked(ctx, p);
     });
-    ctx.state_mut().projectiles.freed = true;
+    ctx.state_mut().projectiles.own_mut().freed = true;
 }
