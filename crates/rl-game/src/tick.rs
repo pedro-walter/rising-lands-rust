@@ -21,7 +21,7 @@ use crate::screen::change::{append_str, copy_str, set_screen};
 use crate::units::{census, ranking};
 use crate::{
     ai, buildings, campaign, economy, input, map, memory, menu, messages, misc, movie, multiplayer, objectives,
-    players, projectiles, research, savefile, savegame, screen, sound, trade, video,
+    players, projectiles, research, savefile, savegame, screen, skirmish, sound, trade, video,
 };
 use rl_mem::Global;
 
@@ -235,16 +235,20 @@ fn show_movie(ctx: &mut Resumable, entry: &Entry, movie: (u32, u32)) {
 }
 
 /// Screen 0x13, the end of a mission. Lost: the movie, then the main menu. Won: Return or a
-/// click goes on to the next mission's research, or to the ending after the last one.
+/// click goes on to the next mission's research, or to the ending after the last one. A skirmish ends at
+/// [`skirmish::SCREEN_AFTER`] either way.
 fn mission_over(ctx: &mut Resumable, entry: &Entry) {
     if small::victory_flag(ctx) == 0 {
         if let Some(path) = find_movie(ctx, entry, DEFEAT) {
             play(ctx, entry, path);
         }
-        go_to(ctx, 2);
+        let after = if skirmish::playing(ctx) { skirmish::SCREEN_AFTER } else { 2 };
+        go_to(ctx, after);
     } else if key_down(ctx, VK_RETURN) || clicked(ctx) {
         wait_up(ctx, VK_RETURN);
-        if savegame::next_mission_exists(ctx) as u8 == 1 {
+        if skirmish::playing(ctx) {
+            go_to(ctx, skirmish::SCREEN_AFTER);
+        } else if savegame::next_mission_exists(ctx) as u8 == 1 {
             ai::finish_research_for_clans(ctx);
             ranking::rebuild(ctx);
             research::copy_states(ctx);
@@ -256,15 +260,18 @@ fn mission_over(ctx: &mut Resumable, entry: &Entry) {
     }
 }
 
+/// The research area of the player, by the zone of the page.
+fn choose_area(ctx: &mut Ctx, zone: u16) {
+    let owner = LIST_OWNER.get(ctx);
+    research::set_area(ctx, owner, [0, 2, 1, 3][zone as usize - 1]);
+}
+
 /// Screen 0x11, the research between missions: its four areas, and Return (or its button) to
 /// start the mission.
 fn research_screen(ctx: &mut Resumable) {
     if SCROLL_FLAG.get(ctx) != 0 {
         match find_zone(ctx) {
-            zone @ 1..=4 => {
-                let owner = LIST_OWNER.get(ctx);
-                research::set_area(ctx, owner, [0, 2, 1, 3][zone as usize - 1]);
-            }
+            zone @ 1..=4 => choose_area(ctx, zone),
             5 => SCREEN_ID.set(ctx, 0),
             6 => scroll_text(ctx, -1),
             7 => scroll_text(ctx, 1),
@@ -277,10 +284,12 @@ fn research_screen(ctx: &mut Resumable) {
     }
 }
 
-/// Screen 0x17, the same screen during a mission: only to read; Return or its buttons go back.
+/// Screen 0x17, the same screen during a mission: only to read; Return or its buttons go back. In a skirmish,
+/// which has no screen 0x11 before it, the area to research is chosen here.
 fn notes_screen(ctx: &mut Resumable) {
     if SCROLL_FLAG.get(ctx) != 0 {
         match find_zone(ctx) {
+            zone @ 1..=4 if skirmish::playing(ctx) => choose_area(ctx, zone),
             5 | 8 if CLICK_FLAG.get(ctx) != 0 => go_back(ctx),
             6 => scroll_text(ctx, -1),
             7 => scroll_text(ctx, 1),
@@ -419,8 +428,10 @@ fn start_mission(ctx: &mut Ctx, screen: u8) -> bool {
         }
         show_cursor(ctx, 0);
     } else if SELECTION_BYTE.get(ctx) == 0 {
-        savegame::load_mission_map(ctx);
-        ctx.game_began(Began::Mission);
+        if !skirmish::load(ctx) {
+            savegame::load_mission_map(ctx);
+            ctx.game_began(Began::Mission);
+        }
     } else {
         savegame::load_map_file(ctx, LOBBY_MESSAGE);
     }
@@ -538,7 +549,7 @@ fn step(ctx: &mut Ctx, entry: &Entry) {
         return;
     }
     let owner = LIST_OWNER.get(ctx);
-    let met = objectives::check(ctx, owner) as u8;
+    let met = if skirmish::playing(ctx) { skirmish::check(ctx) as u8 } else { objectives::check(ctx, owner) as u8 };
     OBJECTIVES_MET.set(ctx, met);
     if met == 0 {
         return;

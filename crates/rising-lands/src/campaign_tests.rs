@@ -96,12 +96,13 @@ fn a_mission_leaves_its_checkpoint_and_autosaves_by_the_time_played() {
 #[test]
 fn nothing_is_saved_outside_of_the_game_of_one_player() {
     type Set = fn(&mut Core);
-    let cases: [(&str, Set); 7] = [
+    let cases: [(&str, Set); 8] = [
         ("menu", |c| SCREEN_ID.set(c, 2)),
         ("pause", |c| SCREEN_ID.set(c, 0x10)),
         ("network", |c| SELECTION_BYTE.set(c, 1)),
         ("won", |c| OBJECTIVES_MET.set(c, 1)),
         ("map", |c| CAMPAIGN_MISSION.set(c, NO_MISSION)),
+        ("skirmish", |c| CAMPAIGN_MISSION.set(c, rl_game::skirmish::MISSION)),
         ("movie", |c| {
             let avi = rl_hybrid::video::Avi::parse(b"RIFF\0\0\0\0AVI ").unwrap();
             c.objects.movies.playing = Some(rl_hybrid::video::Player::new(avi));

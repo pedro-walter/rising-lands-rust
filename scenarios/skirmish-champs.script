@@ -1,0 +1,17 @@
+# P6-48: a skirmish on CHAMPS against one clan, won: its buildings change hands, so it has none left and is out. Return
+# leaves the picture for the main menu, and a mission of the campaign starts after it.
+# The AI's own seed: the lockstep clock starts at 0, where its generator stands still; a player's clock does not.
+args --skirmish CHAMPS --rivals 1 --level 100/60
+ticks 2600
+50t:move:400,300
+90t:dbg:poke 498db4 123456789 4
+1500t:dbg:owner 1 0
+1700t:key:13
+1705t:keyup:13
+1795t:move:400,296
+1800t:click:400,296
+1855t:move:400,296
+1860t:click:400,296
+1945t:move:318,528
+1950t:click:318,528
+2590t:dbg:clas

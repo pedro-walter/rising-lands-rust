@@ -275,13 +275,19 @@ fn available(ctx: &mut Ctx, rec: u32, off: u32) -> bool {
     ctx.rd8(rec + 6) != 0xff && (ctx.rd8(rec + off) as i32) <= campaign::mission(ctx).0 as i32
 }
 
+/// Whether clan `c` made the two discoveries that a mission allows. A skirmish has no next mission and no
+/// such limit.
+fn full(ctx: &mut Ctx, c: u32) -> bool {
+    DISCOVERIES_THIS_MISSION.get(ctx, c) >= 2 && !crate::skirmish::playing(ctx)
+}
+
 /// P6-43: the percentage clan `clan`'s research item is at, computed as the page between missions
 /// does ([`crate::screen`], `enter_research`). `None` when nothing is being researched: two
 /// discoveries were made this mission, the item is not defined or of a later mission (in each case
 /// [`lab_tick`] adds nothing to it), or its cost is 0 (a divide error in the original).
 pub fn shown_percent(ctx: &mut Ctx, clan: u8) -> Option<u16> {
     let c = clan as u32;
-    if DISCOVERIES_THIS_MISSION.get(ctx, c) >= 2 {
+    if full(ctx, c) {
         return None;
     }
     let st = ResearchState::at(c);
@@ -324,7 +330,7 @@ pub fn reset_saved(ctx: &mut Ctx) {
 #[port(0x47125c, frame = 0x2c, abi = "", check = 0x1062_8143, clobbers = "eax, eflags")]
 pub fn lab_tick(ctx: &mut Ctx) {
     for c in 0..4u32 {
-        if DISCOVERIES_THIS_MISSION.get(ctx, c) >= 2 {
+        if full(ctx, c) {
             continue;
         }
         let st = ResearchState::at(c);

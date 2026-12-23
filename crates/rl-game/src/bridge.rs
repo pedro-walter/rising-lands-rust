@@ -35,6 +35,10 @@ pub struct State {
     pub(crate) trial: trial::Trial,
     /// Not the original's either: the tasks that fix C46 has reported and that still go round.
     pub stuck_tasks: Vec<u32>,
+    /// Nor this: the skirmish that starts with the next tick ([`crate::skirmish::request`]).
+    pub skirmish: Option<crate::skirmish::Setup>,
+    /// Nor this: what is played on a map of the network game ([`crate::skirmish::Game`]).
+    pub network_map: crate::skirmish::Game,
 }
 
 const PARTS: usize = 1 + cfg!(test) as usize;

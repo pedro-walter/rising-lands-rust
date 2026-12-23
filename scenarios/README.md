@@ -94,6 +94,11 @@ fails on a changed, missing or unlisted one (`docs/ORACLE.md`). After `record`: 
 | `m07-leave-fixed` | 894 | mission 7, `fixed` rules: farm, market and store left with a click and a double click each, heard beside the sound of the click (C34) |
 | `m24-waves-fixed` | 1300 | mission 24, `fixed` rules: the count of the monsters' orders poked to 50 with 5 alive; waves come until 50 are alive (C40) |
 | `m01-thefts-fixed` | 2438 | `save-load` under the `fixed` rules with the thefts left poked before the save (C28) |
+| `skirmish-cirque` | 3400 | P6-48: a skirmish against three clans; builder and farmer sent off, the research area chosen on the objectives page |
+| `skirmish-massif` | 3400 | P6-48: two clans, all technologies, monsters (the first wave brought forward) |
+| `skirmish-champs` | 2600 | P6-48: one clan, won (its buildings change hands), back to the main menu, then mission 1 |
+| `skirmish-crane` | 3400 | P6-48: two clans; saved, loaded, started again from the pause menu |
+| `skirmish-alibaba-fixed` | 2800 | P6-48: three clans, `fixed` rules, lost (the player's units removed), back to the main menu |
 
 Missions other than 1 are loaded by setting the campaign counter (`0x496fe4`) while the mission 1
 briefing shows; the game then loads that mission's map.
@@ -101,7 +106,7 @@ briefing shows; the game then loads that mission's map.
 `mp-pair/` (MP-01) holds pairs of scripts, `NAME.host.script` and `NAME.join.script`, for `rl-tool mp-pair`: two
 headless copies on loopback (the only runs that open sockets; not part of `validate`), compared step by step on
 the shared state. `idle` (300 steps, no input), `cmds` (select, move, build, attack, trade, train, both ways),
-`ally` (C16), `hostquit` (C15), `seed` (drift source 2), `build` and `rules` (a join refused). They have no `.rec` or `.hashes`.
+`ally` (C16), `ai-places` (P6-48: computer clans that build, 18000 steps), `hostquit` (C15), `seed` (drift source 2), `build` and `rules` (a join refused). They have no `.rec` or `.hashes`.
 | `m01-p3048` | 1200 | mission 1: four units spawned, then the building rise step (`0x421387`), barter accept (`0x466533`) and stream close (`0x48c80b`) called through the debug console with small register values |
 | `mp-lobby` | 594 | multiplayer screens on the offline network: a session opened, the map list, messages received in its lobby (`dp`), left; the closed session listed and joined, and its game started by the host's message |
 | `mp-game` | 380 | multiplayer game on the offline network: a session opened, two players join (`dp`), the game starts on ALIBABA.NET and runs on queued records of each player until they leave |

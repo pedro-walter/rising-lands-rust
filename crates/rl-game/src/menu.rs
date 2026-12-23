@@ -7,7 +7,7 @@ use crate::layout::units::LIST_OWNER;
 use crate::misc::slots::layout_slots;
 use crate::port::{Began, Ctx, Mem, port};
 use crate::screen::change::set_screen;
-use crate::{campaign, multiplayer, players, savefile, savegame, tick};
+use crate::{campaign, multiplayer, players, savefile, savegame, skirmish, tick};
 
 /// Switches to screen `new`, with the sprites to be drawn again.
 fn set_screen_afresh(ctx: &mut Ctx, owner: u8, new: u8) {
@@ -39,8 +39,8 @@ fn saved(ctx: &mut Ctx, slot: u8) -> bool {
 /// * 5, host (the lobby 6) or join (7);
 /// * 0xc and 0xd, load the saved game, from the game and from the menu;
 /// * 0xe, save it;
-/// * 0x10, the pause menu: load, save, 0x17, quit, 0x11 (none but quit in a multiplayer game), and
-///   back to the game;
+/// * 0x10, the pause menu: load, save, 0x17, quit, 0x11 (none but quit in a multiplayer game; a skirmish
+///   starts again at once), and back to the game;
 /// * 0xa and 0xf, back to the main menu.
 #[port(
     0x42c3e4,
@@ -103,7 +103,11 @@ pub fn choose(ctx: &mut Ctx, owner: u8, screen: u8, index: u16) {
         }
         (0x10, 3) => set_screen(ctx, owner, 2),
         (0x10, 0..=4) => {
-            if SELECTION_BYTE.get(ctx) == 0 {
+            if index == 4
+                && let Some(again) = skirmish::setup(ctx)
+            {
+                skirmish::request(ctx, again);
+            } else if SELECTION_BYTE.get(ctx) == 0 {
                 set_screen(ctx, owner, [0xc, 0xe, 0x17, 2, 0x11][index as usize]);
             }
         }

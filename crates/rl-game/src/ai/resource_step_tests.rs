@@ -41,6 +41,34 @@ fn fields(ctx: &Ctx) -> [(u32, u32); 3] {
 }
 
 #[test]
+fn an_empty_farm_squad_is_filled_again_on_the_network_maps_only() {
+    use super::squad_steps::squad_empty;
+    use crate::skirmish::{Game, MISSION, pretend};
+    let mut b = town();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    tune(c, [0, 0, 0, 0, 0, 2]);
+    no_fields(c);
+    script(c, claim_field, &[0x1010, 10]);
+    Squad::at(11).set_units(c, 1);
+    let task = Task::at(super::test_world::SCRIPT_TASK);
+    // Squad 10 is empty and has a field, 11 has a unit, 12 is empty and has no field.
+    let empty = |c: &mut Ctx| [10, 11, 12].map(|squad| script(c, squad_empty, &[squad]));
+    task.set_kind(c, 0xb);
+    for mission in [5, 0x32] {
+        pretend(c, mission);
+        assert_eq!(empty(c), [YES, NO, YES], "the campaign, or a map loaded by name");
+    }
+    pretend(c, MISSION);
+    assert_eq!(empty(c), [NO, NO, YES]);
+    task.set_kind(c, 0xc);
+    assert_eq!(empty(c), [YES, NO, YES], "another task");
+    task.set_kind(c, 0xb);
+    c.state_mut().network_map = Game::Network;
+    assert_eq!(empty(c), [NO, NO, YES], "a network game");
+}
+
+#[test]
 fn fields_are_claimed_up_to_the_number_of_slots() {
     let mut b = town();
     let mut ctx = b.ctx();

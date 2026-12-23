@@ -522,6 +522,15 @@ fn new_game_script(mission: Option<u32>, fps: f64) -> VecDeque<ScriptStep> {
     rl_platform::parse_script(&script, fps).into()
 }
 
+/// What the launch flags click or command: [`new_game_script`], or a skirmish from the main menu.
+fn launch_script(launch: &Launch, fps: f64) -> VecDeque<ScriptStep> {
+    match &launch.skirmish {
+        Some(s) => rl_platform::parse_script(&format!("3.5:dbg:skirmish {s}"), fps).into(),
+        None if launch.new_game => new_game_script(launch.mission, fps),
+        None => VecDeque::new(),
+    }
+}
+
 /// An environment variable's value ([`env::var_os`]; the tests give their own).
 type Env<'a> = &'a dyn Fn(&str) -> Option<OsString>;
 
@@ -536,6 +545,8 @@ struct Launch {
     skip_intro: bool,
     mission: Option<u32>,
     new_game: bool,
+    /// `--skirmish`: the arguments of the console's `skirmish` ([`rl_game::skirmish::Setup::parse`]).
+    skirmish: Option<String>,
     /// What is left: the folders, or `--avi` and its arguments.
     args: Vec<String>,
 }
@@ -556,13 +567,33 @@ fn parse_args(mut args: Vec<String>) -> Launch {
             .collect();
         digits.parse().ok().filter(|n| (1..=25).contains(n))
     });
-    let skip_intro = skip_intro || mission.is_some();
-    let new_game = args.iter().any(|a| a == "--new-game") || mission.is_some();
+    let skirmish = skirmish_args(&mut args);
+    let skip_intro = skip_intro || mission.is_some() || skirmish.is_some();
+    let new_game = args.iter().any(|a| a == "--new-game") || mission.is_some() || skirmish.is_some();
     if let Some(i) = args.iter().position(|a| a == "--mission" || a == "--map") {
         args.drain(i..(i + 2).min(args.len()));
     }
     args.retain(|a| !a.starts_with("--") || a == "--avi");
-    Launch { skip_intro, mission, new_game, args }
+    Launch { skip_intro, mission, new_game, skirmish, args }
+}
+
+/// Takes `--skirmish MAP [--rivals 1-3] [--level easy|normal|hard] [--all-tech] [--monsters]` out of
+/// `args`: a game on a network map against computer clans (P6-48).
+fn skirmish_args(args: &mut Vec<String>) -> Option<String> {
+    let mut words = Vec::new();
+    for flag in ["--skirmish", "--rivals", "--level"] {
+        if let Some(i) = args.iter().position(|a| a == flag) {
+            words.extend(args.drain(i..(i + 2).min(args.len())).nth(1));
+        } else if flag == "--skirmish" {
+            return None;
+        }
+    }
+    for (flag, word) in [("--all-tech", "tech"), ("--monsters", "monsters")] {
+        if args.iter().any(|a| a == flag) {
+            words.push(word.into());
+        }
+    }
+    Some(words.join(" "))
 }
 
 /// The install and disc folders: from the command line, else the environment.
@@ -655,7 +686,7 @@ fn run(
     userdir: PathBuf,
     windowed: impl Windowed,
 ) -> ExitCode {
-    let &Launch { skip_intro, mission, new_game, .. } = launch;
+    let &Launch { skip_intro, new_game, .. } = launch;
     if let Ok(h) = std::fs::read_to_string(userdir.join("lasthost.txt")) {
         m.core_mut().ui.last_host = h.trim().to_string();
     }
@@ -677,7 +708,7 @@ fn run(
     if headless {
         // Headless runs use rl-platform's fixed-tick loop rather than win32::pace_frame sleeps.
         m.core_mut().frame_interval = std::time::Duration::ZERO;
-        let auto = if new_game { new_game_script(mission, run_cfg.headless_config.fps) } else { VecDeque::new() };
+        let auto = launch_script(launch, run_cfg.headless_config.fps);
         let mixer = m.core().mixer.clone();
         let hash = match rl_hybrid::audio_hash::AudioHash::from_env() {
             Ok(h) => h,
@@ -699,7 +730,7 @@ fn run(
     // plays through its cpal device, and the frontend handles the host keys and overlays.
     m.core_mut().frame_interval = std::time::Duration::ZERO;
     let fps = run_cfg.headless_config.fps;
-    let auto = if new_game { new_game_script(mission, fps) } else { VecDeque::new() };
+    let auto = launch_script(launch, fps);
     // A campaign that has rules is played by them (F10 changes them together with the saved choice).
     if let Some(r) = keeper.as_ref().and_then(campaign::Keeper::rules) {
         prefs.rules = Some(r.profile);
@@ -709,7 +740,7 @@ fn run(
     }
     // The rules of a player's run (P6-40), settled before the first step of the game. `RL_RULES`,
     // which the set-up has read, wins; a replay plays by its recording's rules; `--new-game`,
-    // `--mission` and `--map` are scripts and ask nothing.
+    // `--mission`, `--map` and `--skirmish` are scripts and ask nothing.
     let rules_from_env = env("RL_RULES").is_some();
     let replay = lockstep::replaying(m.core());
     let ask = !rules_from_env && !replay && !lockstep && !new_game && prefs.rules.is_none();

@@ -1,0 +1,12 @@
+# P6-48: a skirmish on ALIBABA against three clans under the fixed rules, lost: the player's units die, and the game goes
+# back to the main menu.
+# Under the fixed rules: shows "unchanged", not "as the original".
+# The AI's own seed: the lockstep clock starts at 0, where its generator stands still; a player's clock does not.
+rules fixed
+args --skirmish ALIBABA --rivals 3 --level 180/120
+ticks 2800
+50t:move:400,300
+90t:dbg:poke 498db4 123456789 4
+2300t:dbg:purge 0
+2300t:dbg:call 444938 0
+2790t:dbg:clas
