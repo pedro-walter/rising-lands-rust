@@ -46,6 +46,17 @@ A check mode fills moved fields in the shadow with a pattern after `import`, so 
 | 5 | P6-30 to P6-34 | batch files written once the bridge is proven |
 | 6 | P6-35 | |
 
+## After the bridge (P6-15, 2026-12-22)
+
+The bridge works, proven on the random seed only (4 bytes); its verdict is to go on with part C, with these changes (`batches/P6-15.md`):
+
+1. P6-20 and P6-21 are a condition for P6-33: no raw offset of a table may be left when it moves, since the compiler cannot find those.
+2. After P6-16, **projectiles move alone**, before the rest of P6-30: the first state that lies in a heap block and in saves. The decision about part C is taken again after it.
+3. In that slice `view!` makes the owned struct and its accessors, so that ports change little and no unnamed byte is forgotten.
+4. Ports of a subsystem that no scenario reaches (86 in all) get a scenario or a unit test before it moves.
+5. Slot 0xffff ("nobody") is really read for units and written for buildings, past the program's data and in no hash: the owned tables need a record for it.
+6. P6-17 has to make the comparison of the AI's changes cheaper: done for all moved state it would cost about 10 ms or more a step (estimate).
+
 ## Batches
 
 Sizes in agent sessions: S = 1, M = 2-3, L = 4 or more.
@@ -138,6 +149,6 @@ be fixed under `fixed` (C40, P6-06; owner, 2026-12-22).
 ## Open points
 
 * Part C needs an owner for the session values (tick, passes, step counter, periodic flag, timer divisor) and for the clans' command records at `0x4e2458` (P6-13).
-* Writes through the "no building" index 0xffff would land behind the program image: to be looked for in P6-21.
+* Writes through the "no building" index 0xffff do land behind the program image (seen in P6-15): P6-21 lists where.
 * Original saves hold no heap addresses (P6-12, `docs/ORACLE.md`): the same bytes with the guest heap moved, in saves of missions 1 to 5 and 22.
 * The window's maximized state seems to be saved since commit `636be60`; HANDOFF still lists it as open. Needs the owner's look.
