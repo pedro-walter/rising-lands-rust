@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests of tools/baselines.py, on throw-away git repositories."""
+import hashlib
 import os
 import pathlib
 import shutil
@@ -129,6 +130,30 @@ class Guard(unittest.TestCase):
         self.write("b.rec", "four\n")
         self.relist()
         self.passes()
+
+    def test_only_the_approved_recording_of_a_fixed_scenario_passes(self):
+        self.write("b.rec", "rl-record 1\nrules fixed\n")
+        self.write("b.hashes", "old\n")
+        self.guard("--add", "--origin", "ports")
+        self.commit()
+        self.publish()
+        self.write("a.hashes", "new\n")
+        self.write("b.hashes", "new\n")
+        self.relist()
+        sha = hashlib.sha256(b"new\n").hexdigest()
+        text = GUARD.read_text()
+        entries = "".join(f'    "scenarios/{n}.hashes": "{sha}",\n' for n in "ab")
+        guard = self.tmp / "guard.py"
+        guard.write_text(text.replace("RERECORDED = {\n", "RERECORDED = {\n" + entries))
+        self.fails("edited: scenarios/a.hashes", "edited: scenarios/b.hashes")
+        run = [sys.executable, "-I", str(guard), "--root", str(self.root)]
+        r = subprocess.run(run, env=ENV, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("edited: scenarios/a.hashes", r.stderr)
+        self.assertNotIn("b.hashes", r.stderr)
+        self.write("b.hashes", "newer\n")
+        self.relist()
+        self.assertIn("edited: scenarios/b.hashes", subprocess.run(run, env=ENV, capture_output=True, text=True).stderr)
 
     def test_tag_missing(self):
         self.git("tag", "-d", "p6-base")
