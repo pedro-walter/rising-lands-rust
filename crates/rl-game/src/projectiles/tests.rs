@@ -7,27 +7,25 @@ use crate::rules::{Profile, Rules};
 use crate::units::test_world::*;
 use rl_mem::Mem;
 
-const TABLE: u32 = 0x40_8000;
-
 #[test]
 fn a_walk_reaches_the_centre_of_its_target_tile() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    PROJECTILES_PTR.set(&mut ctx, TABLE);
-    let r = record(&ctx, 1);
+    alloc_table(&mut ctx);
+    let r = Projectile::at(1);
     // From (0x10, 0x10) to tile (3, 1): the centre is (0x70, 0x30), 0x60 right and 0x20 down.
     r.set_x(&mut ctx, 0x10);
     r.set_y(&mut ctx, 0x10);
     r.set_target(&mut ctx, 0x0103);
     r.set_has_speed(&mut ctx, 1);
-    start_walk(&mut ctx, r.addr);
+    start_walk(&mut ctx, r);
     assert_eq!((r.steps(&ctx), r.error(&ctx), r.speed(&ctx)), (0x60, 0x40u16.wrapping_sub(0x60), 0x3200 / 0x60));
     assert_eq!(r.pos(&ctx), 0x10 * 0x2000 + 0x10);
     for _ in 0..0x60 {
-        step_walk(&mut ctx, r.addr);
+        step_walk(&mut ctx, r);
     }
     assert_eq!((r.x(&ctx), r.y(&ctx), r.steps(&ctx)), (0x70, 0x30, 0));
-    step_walk(&mut ctx, r.addr);
+    step_walk(&mut ctx, r);
     assert_eq!(r.steps(&ctx), 0, "a finished walk stays put");
     assert_eq!(tile_of(&mut ctx, 1), 0x0103);
 }
@@ -36,20 +34,20 @@ fn a_walk_reaches_the_centre_of_its_target_tile() {
 fn walks_go_up_and_left_and_a_zero_walk_has_the_default_speed() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    PROJECTILES_PTR.set(&mut ctx, TABLE);
-    let r = record(&ctx, 0);
+    alloc_table(&mut ctx);
+    let r = Projectile::at(0);
     r.set_x(&mut ctx, 0x90);
     r.set_y(&mut ctx, 0x70);
     r.set_target(&mut ctx, 0x0101);
-    start_walk(&mut ctx, r.addr);
+    start_walk(&mut ctx, r);
     assert_eq!(r.steps(&ctx), 0x60);
     for _ in 0..0x60 {
-        step_walk(&mut ctx, r.addr);
+        step_walk(&mut ctx, r);
     }
     assert_eq!((r.x(&ctx), r.y(&ctx)), (0x30, 0x30));
     r.set_has_speed(&mut ctx, 1);
     r.set_dword_24(&mut ctx, 9);
-    start_walk(&mut ctx, r.addr);
+    start_walk(&mut ctx, r);
     // Already on the centre of the tile: nothing to walk, the default speed.
     assert_eq!((r.steps(&ctx), r.speed(&ctx), r.dword_24(&ctx)), (0, 0x3200, 0));
 }
@@ -58,9 +56,9 @@ fn walks_go_up_and_left_and_a_zero_walk_has_the_default_speed() {
 fn the_frame_counter_steps_by_kind() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    PROJECTILES_PTR.set(&mut ctx, TABLE);
+    alloc_table(&mut ctx);
     TICK_COUNTER.set(&mut ctx, 0x1_0003);
-    let r = record(&ctx, 0);
+    let r = Projectile::at(0);
     // (kind, frame before, frame after)
     for (kind, before, after) in [
         (0, 5, 5),
@@ -83,20 +81,20 @@ fn the_frame_counter_steps_by_kind() {
         assert_eq!(r.frame(&ctx), after, "kind {kind}");
     }
     for i in 0..PROJECTILE_COUNT {
-        record(&ctx, i).set_active(&mut ctx, 1);
+        Projectile::at(i).set_active(&mut ctx, 1);
     }
     clear_active(&mut ctx);
-    assert_eq!(ctx.rd8(TABLE + 99 * 0x38 + 2), 0);
+    assert!(all().all(|r| r.active(&ctx) == 0));
 }
 
 #[test]
 fn a_launch_sets_the_common_fields_and_the_speed_dword_of_kind_0x10() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    PROJECTILES_PTR.set(&mut ctx, TABLE);
+    alloc_table(&mut ctx);
     // From tile (2, 3) at offset (-4, 5) to tile (7, 1), kind 0x10 with a speed byte.
     launch(&mut ctx, 2, 0x10, 0x0302, 0x0107, 3, 0x1234, 6, (-4i16) as u16, 5, 1);
-    let r = record(&ctx, 2);
+    let r = Projectile::at(2);
     assert_eq!((r.kind(&ctx), r.source(&ctx), r.target(&ctx)), (0x10, 0x0302, 0x0107));
     assert_eq!((r.x(&ctx), r.y(&ctx)), (2 * 32 - 4, 3 * 32 + 5));
     assert_eq!((r.offset_x(&ctx), r.offset_y(&ctx)), ((-4i16) as u16, 5));
@@ -119,7 +117,6 @@ const VICTIM: u16 = 2;
 fn each_kind_of_launch_has_its_own_set_up() {
     let mut b = battlefield();
     let mut ctx = b.ctx();
-    PROJECTILES_PTR.set(&mut ctx, TABLE);
     // (kinds, +1, the tick of the next one, whether one follows, +0x1a, +0x1c, does it move)
     for (kinds, byte_1, byte_4, byte_19, word_1a, word_1c, moves) in [
         (1..=1, 0, 0xf, 1, 0xc, 0xa, true),
@@ -140,11 +137,9 @@ fn each_kind_of_launch_has_its_own_set_up() {
         (0x1f..=0x23, 1, 0x77, 0, 0xc, 0, false),
     ] {
         for kind in kinds {
-            let r = record(&ctx, 0);
+            let r = Projectile::at(0);
             // What the record held before: only the tick of the next one (+4) and the steps stay.
-            for i in 0..Projectile::STRIDE {
-                ctx.wr8(r.addr + i, 0x77);
-            }
+            ctx.state_mut().projectiles.records[0] = ProjectileRecord::from_bytes(&[0x77; 0x38]);
             launch(&mut ctx, 0, kind, HERE, THERE, 1, ATTACKER, 0, 0, 0, 0);
             let set = (r.byte_1(&ctx), r.byte_4(&ctx), r.byte_19(&ctx), r.word_1a(&ctx), r.word_1c(&ctx));
             assert_eq!(set, (byte_1, byte_4, byte_19, word_1a, word_1c), "kind {kind:#x}");
@@ -159,10 +154,9 @@ fn each_kind_of_launch_has_its_own_set_up() {
 fn only_a_blast_that_carries_the_flag_starts_high() {
     let mut b = battlefield();
     let mut ctx = b.ctx();
-    PROJECTILES_PTR.set(&mut ctx, TABLE);
     for (kind, flag, height) in [(0xf, 1, 0x3200), (0x10, 1, 0x3200), (0xf, 0, 0), (0xe, 1, 0), (0x12, 1, 0)] {
         launch(&mut ctx, 0, kind, HERE, HERE, 0, 0, 0, 0, 0, flag);
-        assert_eq!(record(&ctx, 0).dword_24(&ctx), height, "kind {kind:#x}, flag {flag}");
+        assert_eq!(Projectile::at(0).dword_24(&ctx), height, "kind {kind:#x}, flag {flag}");
     }
 }
 
@@ -217,10 +211,10 @@ fn a_spawn_takes_the_first_free_record() {
     assert_eq!(all[7], Shot { kind: 0xe, from: HERE, to: THERE, offset: (-4, 5), hit: (2, 7, 3, 0) });
     spawn(&mut ctx, 0xf, HERE, THERE, 0, 0, 0, 0, 0, 0);
     assert_eq!(in_flight(&ctx), all, "no room");
-    record(&ctx, 40).set_active(&mut ctx, 0);
-    record(&ctx, 60).set_active(&mut ctx, 0);
+    Projectile::at(40).set_active(&mut ctx, 0);
+    Projectile::at(60).set_active(&mut ctx, 0);
     spawn(&mut ctx, 0xf, HERE, THERE, 0, 0, 0, 0, 0, 0);
-    assert_eq!((record(&ctx, 40).kind(&ctx), record(&ctx, 60).active(&ctx)), (0xf, 0));
+    assert_eq!((Projectile::at(40).kind(&ctx), Projectile::at(60).active(&ctx)), (0xf, 0));
 }
 
 // The arrival.
@@ -237,7 +231,7 @@ fn struck(ctx: &mut Ctx, kind: u8, hit_kind: u8, weapon: u8, target: u16) -> Vec
         .into_iter()
         .filter(|&t| {
             let v = victim(ctx, t);
-            let p = record(ctx, 0).addr;
+            let p = Projectile::at(0);
             arrive(ctx, p);
             v.word_9a(ctx) != 100
         })
@@ -261,7 +255,7 @@ fn heavy_shots_strike_the_tiles_around_as_well() {
     // Nothing goes over to the other side.
     for (target, wrapped) in [(0x20ff, [0x2000, 0x2100, 0x2200]), (0x2000, [0x1eff, 0x1fff, 0x20ff])] {
         launch(&mut ctx, 0, 0x14, HERE, target, 1, ATTACKER, 0, 0, 0, 0);
-        let p = record(&ctx, 0).addr;
+        let p = Projectile::at(0);
         for tile in wrapped {
             let v = victim(&mut ctx, tile);
             arrive(&mut ctx, p);
@@ -276,7 +270,7 @@ fn a_small_nova_burns_the_tiles_around_as_a_weapon() {
     let mut ctx = b.ctx();
     DAMAGE_WEAPON_1D.set(&mut ctx, 50);
     launch(&mut ctx, 0, 0x1d, HERE, 0x2020, 1, ATTACKER, 0, 0, 0, 0);
-    let p = record(&ctx, 0).addr;
+    let p = Projectile::at(0);
     // In the middle the blow of the caster, around it the weapon.
     for (tile, health) in [(0x2020, 80), (0x2021, 50), (0x1f1f, 50), (0x2022, 100)] {
         let v = victim(&mut ctx, tile);
@@ -292,7 +286,7 @@ fn the_flag_aims_the_middle_blow_at_the_air() {
     set_damage(&mut ctx, 0, 0x10, 20);
     for (flag, tile, flyer, walker) in [(1, 0x2020, 80, 100), (0, 0x2020, 100, 80), (1, 0x1f1f, 100, 80)] {
         launch(&mut ctx, 0, 0x14, HERE, 0x2020, 1, ATTACKER, 0, 0, 0, flag);
-        let p = record(&ctx, 0).addr;
+        let p = Projectile::at(0);
         for (kind, mode, health) in [(0x10, 0x32, flyer), (0, 0, walker)] {
             let v = victim(&mut ctx, tile);
             v.set_kind(&mut ctx, kind);
@@ -312,7 +306,7 @@ fn a_tick_moves_the_shots_thirty_steps() {
     // The last one of its chain (kind 5) starts a round late; kind 0x11 at once.
     spawn(&mut ctx, 5, HERE, 0x1030, 1, ATTACKER, 0, 0, 0, 0);
     spawn(&mut ctx, 0x11, HERE, 0x1030, 1, ATTACKER, 0, 0, 0, 0);
-    let (a, c) = (first(&ctx), first(&ctx).offset(1));
+    let (a, c) = (Projectile::at(0), Projectile::at(1));
     tick_all(&mut ctx);
     assert_eq!((a.x(&ctx), c.x(&ctx)), (0x200 + 29, 0x200 + 30));
     assert_eq!((a.byte_1(&ctx), a.frame(&ctx), c.frame(&ctx)), (0, 1, 1), "one frame a tick");
@@ -322,10 +316,6 @@ fn a_tick_moves_the_shots_thirty_steps() {
     a.set_active(&mut ctx, 0);
     tick_all(&mut ctx);
     assert_eq!((a.x(&ctx), c.x(&ctx)), (0x200 + 59, 0x200 + 90));
-}
-
-fn first(ctx: &Ctx) -> Projectile {
-    record(ctx, 0)
 }
 
 #[test]
@@ -338,7 +328,7 @@ fn a_shot_lands_after_its_way_and_strikes() {
     for _ in 0..9 {
         tick_all(&mut ctx);
     }
-    assert_eq!((v.word_9a(&ctx), first(&ctx).kind(&ctx)), (100, 0x11));
+    assert_eq!((v.word_9a(&ctx), Projectile::at(0).kind(&ctx)), (100, 0x11));
     tick_all(&mut ctx);
     assert_eq!(v.word_9a(&ctx), 80);
     assert!(in_flight(&ctx).iter().all(|s| s.kind != 0x11));
@@ -360,7 +350,7 @@ fn rank_after(rules: impl Into<Rules>, kind: u8, between: fn(&mut Ctx)) -> u8 {
     set_damage(c, 9, 0, 1);
     // A record that was marked before.
     if c.rules().has(Fix::C44) {
-        first(c).set_shooter_gone(c, 1);
+        Projectile::at(0).set_shooter_gone(c, 1);
     }
     spawn(c, kind, HERE, THERE, 1, ATTACKER, 0, 0, 0, 0);
     tick_all(c);
@@ -385,7 +375,7 @@ fn c44_a_new_unit_learns_nothing_from_the_shot_of_the_one_before() {
         assert_eq!(rank_after(Profile::Original, kind, replaced), 1, "the original: a settler with experience");
         assert_eq!(rank_after(Profile::Fixed, kind, replaced), 0);
         // A game saved under the fix and loaded without it: the mark means nothing to the original.
-        assert_eq!(rank_after(Profile::Original, kind, |c| first(c).set_shooter_gone(c, 1)), 1);
+        assert_eq!(rank_after(Profile::Original, kind, |c| Projectile::at(0).set_shooter_gone(c, 1)), 1);
         for rules in [Profile::Original, Profile::Fixed] {
             assert_eq!(rank_after(rules, kind, |_| ()), 1, "{rules:?}: the unit that shot learns");
             // It is the same unit when it has turned into a settler, or lies dying.
@@ -409,24 +399,98 @@ fn c44_marks_the_shots_of_the_unit_only() {
         for (hit_kind, attacker) in [(1, 5), (3, 5), (0, 5), (1, 6), (1, 5)] {
             spawn(c, 0x11, HERE, THERE, hit_kind, attacker, 0, 0, 0, 0);
         }
-        record(c, 4).set_active(c, 0);
+        Projectile::at(4).set_active(c, 0);
         forget_shooter(c, 5);
-        let marks = [0, 1, 2, 3, 4].map(|i| record(c, i).shooter_gone(c));
+        let marks = [0, 1, 2, 3, 4].map(|i| Projectile::at(i).shooter_gone(c));
         assert_eq!(marks, [(rules == Profile::Fixed) as u8, 0, 0, 0, 0], "{rules:?}");
     }
 }
 
 // The table itself.
 
+const SIZE: u32 = PROJECTILE_COUNT * Projectile::STRIDE;
+
+/// Frees the block at `p` for good: the heap keeps freed blocks back for a while.
+fn reuse(ctx: &mut Ctx, p: u32) {
+    let heap = ctx.host().heap;
+    let (a, n) = heap.quarantine.pop_back().expect("a freed block");
+    assert_eq!(a, p);
+    heap.free_blocks.insert(a, n);
+}
+
 #[test]
-fn the_table_is_allocated_and_freed() {
+fn the_table_is_allocated_empty() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    // A block that was used before.
+    let old = ctx.host().heap.alloc(SIZE);
+    ctx.wr8(old + 99 * Projectile::STRIDE + 0x37, 7);
+    ctx.host().heap.free(old);
+    reuse(&mut ctx, old);
+    alloc_table(&mut ctx);
+    let p = PROJECTILES_PTR.get(&ctx);
+    assert_eq!((p, ctx.host().heap.size(p)), (old, Some(SIZE)));
+    let records = &ctx.state().projectiles.records;
+    assert_eq!(records.len() as u32, PROJECTILE_COUNT);
+    assert!(records.iter().all(|r| r.to_bytes() == [0; 0x38]));
+}
+
+/// `free_table` has no recorded call: what the original does is in its ten bytes, a jump to the function
+/// that frees the block, with the pointer left as it is.
+#[test]
+fn a_freed_table_leaves_its_bytes_and_its_pointer() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     alloc_table(&mut ctx);
     let p = PROJECTILES_PTR.get(&ctx);
-    assert!(ctx.host().heap.size(p) >= Some(PROJECTILE_COUNT * Projectile::STRIDE));
+    Projectile::at(3).set_target(&mut ctx, 0x1234);
     free_table(&mut ctx);
-    assert_eq!(ctx.host().heap.size(p), None);
+    assert_eq!((PROJECTILES_PTR.get(&ctx), ctx.host().heap.size(p)), (p, None));
+    assert!(ctx.state().projectiles.records.is_empty());
+    // Whoever gets the block next finds what was in flight, and keeps what it writes there.
+    reuse(&mut ctx, p);
+    assert_eq!(ctx.host().heap.alloc(SIZE), p);
+    assert_eq!(ctx.rd16(p + 3 * Projectile::STRIDE + 0x16), 0x1234);
+    ctx.wr16(p, 0x5678);
+    ctx.with_memory(|ctx| ctx.wr16(p + 2, 0x9abc));
+    assert_eq!(ctx.rd32(p), 0x9abc_5678);
+    assert!(ctx.state().projectiles.records.is_empty(), "not the table");
+    // A new table goes elsewhere.
+    alloc_table(&mut ctx);
+    assert_ne!(PROJECTILES_PTR.get(&ctx), p);
+    assert_eq!((ctx.state().projectiles.records.len(), ctx.rd32(p)), (100, 0x9abc_5678));
+    clear_active(&mut ctx);
+    ctx.with_memory(|_| ());
+}
+
+#[test]
+fn the_ports_that_get_an_address_find_the_record() {
+    let mut b = battlefield();
+    let mut ctx = b.ctx();
+    let table = PROJECTILES_PTR.get(&ctx);
+    let address = |i: u32| table + i * Projectile::STRIDE;
+    // (port, what it does to record 2 alone)
+    type Case = (fn(&mut Ctx, u32), fn(&mut Ctx, Projectile));
+    let cases: [Case; 4] = [
+        (start_walk_at, start_walk),
+        (step_walk_at, step_walk),
+        (arrive_at, arrive),
+        (update::update_at, update::update),
+    ];
+    for (port, direct) in cases {
+        let after = |ctx: &mut Ctx, f: &dyn Fn(&mut Ctx)| {
+            clear_active(ctx);
+            launch(ctx, 2, 0x11, HERE, THERE, 1, ATTACKER, 0, 0, 0, 0);
+            f(ctx);
+            ctx.state().projectiles.records.clone()
+        };
+        let want = after(&mut ctx, &|c| direct(c, Projectile::at(2)));
+        assert_eq!(after(&mut ctx, &|c| port(c, address(2))), want);
+    }
+    for p in [address(2) + 1, address(100), table - 0x38, 0] {
+        let e = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| step_walk_at(&mut ctx, p)));
+        assert!(e.is_err(), "{p:#x}");
+    }
 }
 
 #[test]
@@ -435,7 +499,7 @@ fn a_saved_table_loads_as_it_was() {
     const DISK: u32 = 0xe0_0000;
     let mut b = battlefield();
     let mut ctx = b.ctx();
-    let size = PROJECTILE_COUNT * Projectile::STRIDE;
+    let size = SIZE;
     // A binary stream whose buffer holds the whole file (its lock routines are bare returns).
     for lock in [0x49_90d0, 0x49_90d4] {
         ctx.wr32(lock, 0x48_e7cc);
@@ -447,22 +511,19 @@ fn a_saved_table_loads_as_it_was() {
         crate::savefile::OPEN_FILE.set(ctx, FILE);
     };
     let table = PROJECTILES_PTR.get(&ctx);
-    let bytes = |ctx: &Ctx, at: u32| (0..size + 1).map(|i| ctx.rd8(at + i)).collect::<Vec<_>>();
-    for i in 0..size + 1 {
-        ctx.wr8(table + i, (i % 251) as u8);
-    }
-    let before = bytes(&ctx, table);
+    let bytes = |ctx: &mut Ctx, at: u32| ctx.with_memory(|c| (0..size + 1).map(|i| c.rd8(at + i)).collect::<Vec<_>>());
+    let set = |ctx: &mut Ctx, v: fn(u32) -> u8| ctx.with_memory(|c| (0..size + 1).for_each(|i| c.wr8(table + i, v(i))));
+    set(&mut ctx, |i| (i % 251) as u8);
+    let before = bytes(&mut ctx, table);
     stream(&mut ctx, 0, 0x42);
     save::save(&mut ctx);
     assert_eq!(ctx.rd32(FILE + 4), size, "bytes written");
-    assert_eq!(bytes(&ctx, DISK)[..size as usize], before[..size as usize]);
+    assert_eq!(bytes(&mut ctx, DISK)[..size as usize], before[..size as usize]);
     // Another game goes on in between.
-    for i in 0..size + 1 {
-        ctx.wr8(table + i, 0xee);
-    }
+    set(&mut ctx, |_| 0xee);
     stream(&mut ctx, size + 1, 0x41);
     save::load(&mut ctx);
-    let after = bytes(&ctx, table);
+    let after = bytes(&mut ctx, table);
     assert_eq!(after[..size as usize], before[..size as usize]);
     assert_eq!((after[size as usize], ctx.rd32(FILE + 4)), (0xee, 1), "and nothing past the table");
 }

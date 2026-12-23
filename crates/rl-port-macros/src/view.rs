@@ -1,14 +1,19 @@
-//! `view!`: record views over guest memory (re-exported and documented as `rl_mem::view!`).
+//! `view!`: record views over guest memory, and records that a struct owns (re-exported and documented as
+//! `rl_mem::view!`).
 
+use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
+use syn::spanned::Spanned;
 use syn::{Attribute, Expr, Ident, Token, Type, Visibility, braced};
 
 pub struct View {
     attrs: Vec<Attribute>,
     vis: Visibility,
     name: Ident,
+    /// The name of the struct that has the values, if the records are not in guest memory.
+    owned: Option<Ident>,
     base: Option<Expr>,
     stride: Expr,
     count: Option<Expr>,
@@ -49,6 +54,12 @@ impl Parse for View {
         let name = input.parse()?;
         let base = if input.parse::<Option<Token![@]>>()?.is_some() { Some(input.parse()?) } else { None };
         input.parse::<Token![,]>()?;
+        let mut owned = None;
+        if base.is_none() && input.fork().parse::<Ident>().is_ok_and(|k| k == "owned") {
+            keyword(input, "owned")?;
+            owned = Some(input.parse()?);
+            input.parse::<Token![,]>()?;
+        }
         keyword(input, "stride")?;
         let stride = input.parse()?;
         let mut count = None;
@@ -59,12 +70,15 @@ impl Parse for View {
         let body;
         braced!(body in input);
         let fields = body.parse_terminated(Field::parse, Token![,])?;
-        Ok(View { attrs, vis, name, base, stride, count, fields })
+        Ok(View { attrs, vis, name, owned, base, stride, count, fields })
     }
 }
 
-pub fn expand(v: View) -> proc_macro2::TokenStream {
-    let View { attrs, vis, name, base, stride, count, fields } = v;
+pub fn expand(v: View) -> TokenStream {
+    if let Some(owned) = v.owned.clone() {
+        return expand_owned(v, owned).unwrap_or_else(|e| e.to_compile_error());
+    }
+    let View { attrs, vis, name, base, stride, count, fields, .. } = v;
     let at = base.map(|b| {
         quote! {
             /// Guest address of record 0.
@@ -169,4 +183,152 @@ pub fn expand(v: View) -> proc_macro2::TokenStream {
             #(#items)*
         }
     }
+}
+
+/// A literal number: an offset or a length.
+fn number(e: &Expr) -> syn::Result<u32> {
+    match e {
+        Expr::Lit(syn::ExprLit { lit: syn::Lit::Int(n), .. }) => n.base10_parse(),
+        e => Err(syn::Error::new(e.span(), "an owned record needs a literal number here")),
+    }
+}
+
+/// The size of a scalar type.
+fn scalar_size(ty: &Type) -> syn::Result<u32> {
+    match quote!(#ty).to_string().as_str() {
+        "u8" | "i8" => Ok(1),
+        "u16" | "i16" => Ok(2),
+        "u32" | "i32" => Ok(4),
+        _ => Err(syn::Error::new(ty.span(), "an owned record has fields of u8 to u32, i8 to i32 and arrays of them")),
+    }
+}
+
+/// `view!` with `owned`: the struct `owned` with a field for each byte of the record, and `name`, a handle
+/// with the accessors of an ordinary view.
+fn expand_owned(v: View, owned: Ident) -> syn::Result<TokenStream> {
+    let View { attrs, vis, name, stride: stride_lit, count, fields, .. } = v;
+    if let Some(c) = count {
+        return Err(syn::Error::new(c.span(), "an owned table knows its own length"));
+    }
+    let stride = number(&stride_lit)?;
+    // The struct's fields, how each is read from the bytes `b` and written to them.
+    let (mut decl, mut read, mut write) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut names, mut items) = (Vec::new(), Vec::new());
+    let mut end = 0;
+    let mut gap = |from: u32, to: u32| {
+        let (f, n) = (format_ident!("gap_{:x}", from), (to - from) as usize);
+        let (lo, hi) = (from as usize, to as usize);
+        decl.push(quote!(#f: [u8; #n]));
+        read.push(quote!(#f: b[#lo..#hi].try_into().expect("its size")));
+        write.push(quote!(b[#lo..#hi].copy_from_slice(&self.#f);));
+    };
+    let mut gaps = Vec::new();
+    for f in &fields {
+        let off = number(&f.off)?;
+        let size = match &f.ty {
+            Type::Array(a) => scalar_size(&a.elem)? * number(&a.len)?,
+            ty => scalar_size(ty)?,
+        };
+        if off < end || off + size > stride {
+            return Err(syn::Error::new(f.off.span(), "fields of an owned record go up and do not overlap"));
+        }
+        if off > end {
+            gaps.push((end, off));
+        }
+        end = off + size;
+    }
+    if end < stride {
+        gaps.push((end, stride));
+    }
+    gaps.into_iter().for_each(|(from, to)| gap(from, to));
+    for Field { attrs, name: f, ty, off } in &fields {
+        let (set, text, at) = (format_ident!("set_{}", f), f.to_string(), number(off)? as usize);
+        let d = format!("`{}` at `+{}`.", quote!(#ty), quote!(#off));
+        decl.push(quote!(#(#attrs)* #[doc = ""] #[doc = #d] pub #f: #ty));
+        let table = quote!(::rl_mem::Table<#owned> + ?Sized);
+        if let Type::Array(a) = ty {
+            let (elem, size) = (&a.elem, scalar_size(&a.elem)? as usize);
+            let len = number(&a.len)? as usize;
+            names.push(quote!(::rl_mem::RecordField { name: #text, off: #off, size: (#size * #len) as u32 }));
+            read.push(quote! {
+                #f: ::core::array::from_fn(|i| {
+                    let at = #at + i * #size;
+                    <#elem>::from_le_bytes(b[at..at + #size].try_into().expect("its size"))
+                })
+            });
+            write.push(quote! {
+                for (i, v) in self.#f.iter().enumerate() {
+                    let at = #at + i * #size;
+                    b[at..at + #size].copy_from_slice(&v.to_le_bytes());
+                }
+            });
+            items.push(quote! {
+                #(#attrs)*
+                pub fn #f<T: #table>(self, t: &T, i: u32) -> #elem {
+                    t.record(self.index).#f[i as usize]
+                }
+                #[doc = #d]
+                pub fn #set<T: #table>(self, t: &mut T, i: u32, v: #elem) {
+                    t.record_mut(self.index).#f[i as usize] = v;
+                }
+            });
+        } else {
+            let to = at + scalar_size(ty)? as usize;
+            names.push(quote!(::rl_mem::RecordField { name: #text, off: #off, size: (#to - #at) as u32 }));
+            read.push(quote!(#f: <#ty>::from_le_bytes(b[#at..#to].try_into().expect("its size"))));
+            write.push(quote!(b[#at..#to].copy_from_slice(&self.#f.to_le_bytes());));
+            items.push(quote! {
+                #(#attrs)*
+                pub fn #f<T: #table>(self, t: &T) -> #ty {
+                    t.record(self.index).#f
+                }
+                #[doc = #d]
+                pub fn #set<T: #table>(self, t: &mut T, v: #ty) {
+                    t.record_mut(self.index).#f = v;
+                }
+            });
+        }
+    }
+    let n = stride as usize;
+    let doc = format!("The values of a [`{name}`]. The `gap_` fields are the bytes that no field names.");
+    Ok(quote! {
+        #[doc = #doc]
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        #vis struct #owned {
+            #(#decl,)*
+        }
+
+        impl #owned {
+            /// Takes a record from the original's bytes.
+            pub fn from_bytes(b: &[u8; #n]) -> Self {
+                Self { #(#read,)* }
+            }
+
+            /// The record as the original keeps it, each byte.
+            pub fn to_bytes(&self) -> [u8; #n] {
+                let mut b = [0; #n];
+                #(#write)*
+                b
+            }
+        }
+
+        #(#attrs)*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #vis struct #name {
+            /// Which record of the table it is.
+            pub index: u32,
+        }
+
+        impl #name {
+            /// Bytes from one record to the next where the original keeps them.
+            pub const STRIDE: u32 = #stride_lit;
+            /// The fields by name, in the order of their places.
+            pub const FIELDS: &'static [::rl_mem::RecordField] = &[#(#names),*];
+            /// Record `index` of the table. Using one that the table does not have panics.
+            pub const fn at(index: u32) -> #name {
+                #name { index }
+            }
+            #(#items)*
+        }
+    })
 }

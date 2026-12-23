@@ -19,6 +19,7 @@
 //!     guard gives a wrong value, or is seen at the next export.
 
 use crate::digest::{self, Field, Source, UNRESOLVED, stand_in};
+use crate::projectiles::Projectiles;
 use crate::rng::Rng;
 use rl_mem::{HEAP_BASE, Mem};
 
@@ -29,31 +30,20 @@ pub const PATTERN: u8 = 0xa5;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
     pub rng: Rng,
+    pub projectiles: Projectiles,
     /// Not the original's, so no [`Part`]: what fix C42 draws with.
     pub mark_ground: crate::hud::MarkGround,
     /// Not the original's either: the tasks that fix C46 has reported and that still go round.
     pub stuck_tasks: Vec<u32>,
-    #[cfg(test)]
-    pub(crate) trial: trial::Trial,
 }
 
-const PARTS: usize = 1 + cfg!(test) as usize;
-
 impl State {
-    fn parts(&self) -> [&dyn Part; PARTS] {
-        [
-            &self.rng,
-            #[cfg(test)]
-            &self.trial,
-        ]
+    fn parts(&self) -> [&dyn Part; 2] {
+        [&self.rng, &self.projectiles]
     }
 
-    fn parts_mut(&mut self) -> [&mut dyn Part; PARTS] {
-        [
-            &mut self.rng,
-            #[cfg(test)]
-            &mut self.trial,
-        ]
+    fn parts_mut(&mut self) -> [&mut dyn Part; 2] {
+        [&mut self.rng, &mut self.projectiles]
     }
 
     /// Reads every part from the original's places. `block`: the live heap block that starts at an address;
@@ -102,6 +92,10 @@ fn import(part: &mut dyn Part, mem: &dyn Mem, block: BlockAt, check: bool) {
 fn export(part: &dyn Part, mem: &mut dyn Mem, block: BlockAt, check: bool) {
     for f in part.fields().iter().map(|n| named(n)) {
         let n = part.size(f.name) as usize;
+        // No records: the block is not allocated, and what the pointer leads to is not the part's.
+        if n == 0 {
+            continue;
+        }
         let (mut bytes, mut seen) = (vec![0; n], vec![false; if check { n } else { 0 }]);
         let to = Some((&*mem, block));
         part.write(f.name, &mut Writer { bytes: &mut bytes, seen: check.then_some(&mut seen), to });
@@ -386,9 +380,6 @@ fn all_seen(seen: &[bool], f: &Field, what: &str) {
         panic!("bridge: {what} leaves out `{}` {}", f.name, f.locate(i as u32));
     }
 }
-
-#[cfg(test)]
-pub(crate) mod trial;
 
 #[cfg(test)]
 #[path = "bridge/tests.rs"]

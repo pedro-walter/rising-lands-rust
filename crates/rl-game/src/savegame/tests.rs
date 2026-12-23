@@ -149,9 +149,10 @@ fn parts(ctx: &mut Ctx) -> Vec<(&'static str, Vec<u8>)> {
     let routes = record(ctx, units::route::save_state);
     let map = map_blocks(ctx);
     let clans = record(ctx, units::ranking::save_clan_records);
+    let projectiles = ctx.with_memory(|ctx| bytes_at(ctx, PROJECTILES_PTR.get(ctx), 100 * Projectile::STRIDE));
     all.extend([
         ("buildings", buildings),
-        ("projectiles", bytes_at(ctx, PROJECTILES_PTR.get(ctx), 100 * Projectile::STRIDE)),
+        ("projectiles", projectiles),
         ("map", joined(ctx, &map)),
         ("research", research[..states].to_vec()),
         ("research copy", research[states..states + copy].to_vec()),
@@ -214,12 +215,15 @@ fn play_on(ctx: &mut Ctx) {
             (BUILDING_TYPE_ENABLED.addr, 4 * 0x16),
             (KIND_PAIR_FLAGS, 4 * 0x1a),
             (Zone::BASE, 4000),
-            (PROJECTILES_PTR.get(ctx), 100 * Projectile::STRIDE),
             (RANK_COPY, 2 * RANK_BYTES),
             (CLAN_RECORDS, 0x20),
             (ResearchState::BASE, 0x80),
         ],
     );
+    ctx.with_memory(|ctx| {
+        let table = PROJECTILES_PTR.get(ctx);
+        fill(ctx, &[(table, 100 * Projectile::STRIDE)]);
+    });
     CAMPAIGN_MISSION.set(ctx, 7);
     TICK_COUNTER.set(ctx, 0x0102_0304);
     ctx.wr32(LOOP_FLAGS.addr, 0x0506_0708);
@@ -267,7 +271,7 @@ fn leave_traces(ctx: &mut Ctx) {
     }
     fill(ctx, &[(DEFAULT_TABLE, 60)]);
     MSG_BYTE_59.set(ctx, 1);
-    Projectile::from_addr(PROJECTILES_PTR.get(ctx)).offset(7).set_active(ctx, 1);
+    Projectile::at(7).set_active(ctx, 1);
     for layer in [BUF_LAYER_B, BUF_LAYER_C] {
         let at = ctx.rd32(layer);
         ctx.wr8(at + 0x3f, 9);
@@ -283,7 +287,7 @@ fn check_cleared(ctx: &Ctx) {
 /// [`check_cleared`], and what a saved game brings but a map does not.
 fn check_cleared_by_a_map(ctx: &Ctx) {
     check_cleared(ctx);
-    assert_eq!(Projectile::from_addr(PROJECTILES_PTR.get(ctx)).offset(7).active(ctx), 0);
+    assert_eq!(Projectile::at(7).active(ctx), 0);
     assert_eq!([BUF_LAYER_B, BUF_LAYER_C].map(|b| ctx.rd8(ctx.rd32(b) + 0x3f)), [0; 2]);
 }
 

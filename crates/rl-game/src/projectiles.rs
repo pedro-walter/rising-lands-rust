@@ -1,6 +1,11 @@
 //! The table of moving records ([`crate::layout::projectiles`]): a straight walk to a target tile
 //! and an animation counter. Roles are inferred from the ports and *unverified*.
+//!
+//! The table is owned by [`Projectiles`] (P6-30, `docs/BRIDGE.md`); [`Projectile`] is the index of a record.
+//! The original passes the addresses of records to four functions: these ports (`.._at`) find the record,
+//! Rust callers pass it.
 
+use crate::bridge::{Part, Reader, Ref, Writer};
 use crate::layout::projectiles::*;
 use crate::port::{Ctx, Mem, port};
 use crate::rules::Fix;
@@ -11,16 +16,68 @@ pub(crate) mod draw;
 pub(crate) mod save;
 pub(crate) mod update;
 
-/// The record `index` of the table (not range-checked).
-fn record(ctx: &Ctx, index: u32) -> Projectile {
-    Projectile::from_addr(PROJECTILES_PTR.get(ctx).wrapping_add(index.wrapping_mul(Projectile::STRIDE)))
+/// The table's field in the digest's list ([`crate::digest::table`]).
+const RECORDS: &str = "projectiles.records";
+
+/// The table of moving records.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Projectiles {
+    /// [`PROJECTILE_COUNT`] of them; none while no mission is loaded.
+    pub records: Vec<ProjectileRecord>,
+    /// [`free_table`] has freed the block, and [`PROJECTILES_PTR`] still holds its address: a block found
+    /// there is somebody else's.
+    freed: bool,
+}
+
+impl Part for Projectiles {
+    fn fields(&self) -> &'static [&'static str] {
+        if self.freed { &[] } else { &[RECORDS] }
+    }
+
+    fn size(&self, _: &str) -> u32 {
+        self.records.len() as u32 * Projectile::STRIDE
+    }
+
+    fn read(&mut self, _: &str, r: &mut Reader) {
+        let n = r.len() / Projectile::STRIDE;
+        self.records = (0..n).map(|i| ProjectileRecord::from_bytes(&r.bytes(i * Projectile::STRIDE))).collect();
+    }
+
+    fn write(&self, _: &str, w: &mut Writer) {
+        for (at, r) in (0..).step_by(Projectile::STRIDE as usize).zip(&self.records) {
+            w.bytes(at, &r.to_bytes());
+        }
+    }
+}
+
+impl rl_mem::Table<ProjectileRecord> for Ctx<'_> {
+    fn record(&self, index: u32) -> &ProjectileRecord {
+        &self.state().projectiles.records[index as usize]
+    }
+
+    fn record_mut(&mut self, index: u32) -> &mut ProjectileRecord {
+        &mut self.state_mut().projectiles.records[index as usize]
+    }
+}
+
+/// Every record of the table.
+pub(crate) fn all() -> impl Iterator<Item = Projectile> {
+    (0..PROJECTILE_COUNT).map(Projectile::at)
+}
+
+/// The record that the original has at the address `p`.
+fn at_address(ctx: &mut Ctx, p: u32) -> Projectile {
+    match ctx.reference(p, &[RECORDS]) {
+        Ref::In(_, at) if at.is_multiple_of(Projectile::STRIDE) => Projectile::at(at / Projectile::STRIDE),
+        _ => panic!("{p:#x} is not the address of a projectile"),
+    }
 }
 
 /// Guest `0x46e00a`: sets byte +2 of all 100 records to 0.
 #[port(0x46e00a, abi = "", check = 0x2a14_922e, clobbers = "eax, eflags")]
 pub fn clear_active(ctx: &mut Ctx) {
-    for i in 0..PROJECTILE_COUNT {
-        record(ctx, i).set_active(ctx, 0);
+    for r in all() {
+        r.set_active(ctx, 0);
     }
 }
 
@@ -31,8 +88,13 @@ pub fn clear_active(ctx: &mut Ctx) {
 /// A record with a speed byte (+0x23) also gets `0x3200 / steps` as its speed (0x3200 for no
 /// steps) and its dword at +0x24 cleared.
 #[port(0x46e049, abi = "eax=p:u32", check = 0x1062_8143, clobbers = "eax, eflags")]
-pub fn start_walk(ctx: &mut Ctx, p: u32) {
-    let r = Projectile::from_addr(p);
+pub fn start_walk_at(ctx: &mut Ctx, p: u32) {
+    let r = at_address(ctx, p);
+    start_walk(ctx, r);
+}
+
+/// [`start_walk_at`] for the record `r`.
+pub fn start_walk(ctx: &mut Ctx, r: Projectile) {
     let (x, y) = (r.x(ctx), r.y(ctx));
     let tile = r.target(ctx);
     let target_x = (tile & 0xff).wrapping_mul(0x20).wrapping_add(0x10);
@@ -70,8 +132,13 @@ pub fn start_walk(ctx: &mut Ctx, p: u32) {
 /// increment). The x and y words are re-derived from the position and the steps left drop by 1.
 /// The steps are read as the high words of the unaligned dwords the original uses.
 #[port(0x46e4ca, abi = "eax=p:u32", check = 0x378a_0c52, clobbers = "eflags")]
-pub fn step_walk(ctx: &mut Ctx, p: u32) {
-    let r = Projectile::from_addr(p);
+pub fn step_walk_at(ctx: &mut Ctx, p: u32) {
+    let r = at_address(ctx, p);
+    step_walk(ctx, r);
+}
+
+/// [`step_walk_at`] for the record `r`.
+pub fn step_walk(ctx: &mut Ctx, r: Projectile) {
     if r.steps(ctx) == 0 {
         return;
     }
@@ -96,7 +163,7 @@ pub fn step_walk(ctx: &mut Ctx, p: u32) {
 /// 12 on 0). Other kinds are left alone.
 #[port(0x46e52c, abi = "eax=index:u16", check = 0x73a9_6b0b, clobbers = "eax, eflags")]
 pub fn step_frame(ctx: &mut Ctx, index: u16) {
-    let r = record(ctx, index as u32);
+    let r = Projectile::at(index as u32);
     // Only the bytes the original reads: the frame and the low byte of the tick count when used.
     let tick = |ctx: &Ctx| ctx.rd8(crate::layout::TICK_COUNTER.addr);
     match r.kind(ctx) {
@@ -131,7 +198,7 @@ pub(crate) fn forget_shooter(ctx: &mut Ctx, slot: u16) {
     if !ctx.rules().has(Fix::C44) {
         return;
     }
-    for r in (0..PROJECTILE_COUNT).map(|i| record(ctx, i)).collect::<Vec<_>>() {
+    for r in all() {
         // Other kinds of hit have a building or a clan there, or nobody.
         if r.active(ctx) != 0 && r.hit_kind(ctx) == 1 && r.attacker(ctx) == slot {
             r.set_shooter_gone(ctx, 1);
@@ -172,8 +239,7 @@ pub fn launch(
     // The frame: 2 saved registers and a 4-byte local holding the kind.
     ctx.with_stack(0xc, |ctx, base| {
         ctx.wr8(base, kind);
-        let r = record(ctx, index as u32);
-        let p = r.addr;
+        let r = Projectile::at(index as u32);
         r.set_kind(ctx, kind);
         r.set_source(ctx, source);
         r.set_target(ctx, target);
@@ -203,7 +269,7 @@ pub fn launch(
                 r.set_byte_1(ctx, 0);
                 r.set_byte_4(ctx, 0xf);
                 r.set_byte_19(ctx, 1);
-                start_walk(ctx, p);
+                start_walk(ctx, r);
                 r.set_word_1c(ctx, 0xa);
             }
             0x1..=0x3 => {
@@ -214,31 +280,31 @@ pub fn launch(
                 };
                 r.set_byte_4(ctx, v);
                 r.set_byte_19(ctx, 1);
-                start_walk(ctx, p);
+                start_walk(ctx, r);
             }
             0x4 => {
                 r.set_byte_19(ctx, 0);
-                start_walk(ctx, p);
+                start_walk(ctx, r);
             }
             0x8 => {
                 r.set_byte_1(ctx, 0);
                 r.set_word_1a(ctx, 5);
                 r.set_byte_4(ctx, 2);
                 r.set_byte_19(ctx, 1);
-                start_walk(ctx, p);
+                start_walk(ctx, r);
                 r.set_word_1c(ctx, 5);
             }
             0x9..=0xb => {
                 r.set_word_1a(ctx, 5);
                 r.set_byte_4(ctx, 2);
                 r.set_byte_19(ctx, 1);
-                start_walk(ctx, p);
+                start_walk(ctx, r);
             }
             0xc => {
                 r.set_word_1a(ctx, 5);
                 r.set_byte_4(ctx, 2);
                 r.set_byte_19(ctx, 0);
-                start_walk(ctx, p);
+                start_walk(ctx, r);
             }
             0xe | 0xf => {
                 if r.has_speed(ctx) != 0 {
@@ -249,14 +315,14 @@ pub fn launch(
                 r.set_byte_1(ctx, 0);
                 r.set_byte_4(ctx, 0xf);
                 r.set_byte_19(ctx, 0);
-                start_walk(ctx, p);
+                start_walk(ctx, r);
                 r.set_word_1c(ctx, 0xa);
             }
             0x13..=0x16 => {
                 r.set_byte_1(ctx, 0);
                 r.set_byte_4(ctx, 0xf);
                 r.set_byte_19(ctx, 0);
-                start_walk(ctx, p);
+                start_walk(ctx, r);
                 r.set_word_1c(ctx, 0xa);
                 r.set_word_1a(ctx, 0x14);
             }
@@ -274,7 +340,7 @@ pub fn launch(
             }
             0x1c | 0x1d => {
                 r.set_byte_19(ctx, 0);
-                start_walk(ctx, p);
+                start_walk(ctx, r);
                 r.set_word_1a(ctx, 0x14);
             }
             _ => {}
@@ -284,7 +350,7 @@ pub fn launch(
 
 /// The first record whose active byte (+2) is 0, or [`PROJECTILE_COUNT`] when all are taken.
 fn first_free(ctx: &Ctx) -> u16 {
-    (0..PROJECTILE_COUNT as u16).find(|&i| record(ctx, i as u32).active(ctx) == 0).unwrap_or(PROJECTILE_COUNT as u16)
+    (0..PROJECTILE_COUNT as u16).find(|&i| Projectile::at(i as u32).active(ctx) == 0).unwrap_or(PROJECTILE_COUNT as u16)
 }
 
 /// The arguments of [`spawn`] (and of [`launch`] but the index), as the original reads them.
@@ -377,14 +443,12 @@ pub fn tick_all(ctx: &mut Ctx) {
             step_frame(ctx, i);
         }
         for _ in 0..0x1e {
-            for i in 0..PROJECTILE_COUNT {
-                let r = record(ctx, i);
+            for r in all() {
                 if r.active(ctx) != 0 && r.byte_1(ctx) == 0 {
-                    update::update(ctx, r.addr);
+                    update::update(ctx, r);
                 }
             }
-            for i in 0..PROJECTILE_COUNT {
-                let r = record(ctx, i);
+            for r in all() {
                 if r.byte_1(ctx) != 0 {
                     r.set_byte_1(ctx, 0);
                 }
@@ -419,10 +483,19 @@ fn strike_neighbours(ctx: &mut Ctx, r: Projectile, args: fn(&Ctx, Projectile) ->
 /// for kinds 0x14 and 0x16 strikes the eight neighbours the same way (flag 0), and for kind 0x1d
 /// strikes them as kind 4 with the record kind as the weapon.
 #[port(0x46e5fe, abi = "eax=p:u32", check = 0xa427_929f, clobbers = "eax, eflags")]
-pub fn arrive(ctx: &mut Ctx, p: u32) {
+pub fn arrive_at(ctx: &mut Ctx, p: u32) {
+    let r = at_address(ctx, p);
+    arrive_entered(ctx, r);
+}
+
+/// [`arrive_at`] for the record `r`, with the return address the original's call pushes.
+pub fn arrive(ctx: &mut Ctx, r: Projectile) {
+    ctx.push_call(4, |ctx, _| arrive_entered(ctx, r));
+}
+
+fn arrive_entered(ctx: &mut Ctx, r: Projectile) {
     // The frame: 4 saved registers.
     ctx.with_stack(0x8, |ctx, _| {
-        let r = Projectile::from_addr(p);
         let (tile, kind, weapon, flag) = (r.target(ctx), r.hit_kind(ctx), r.variant(ctx), r.has_speed(ctx));
         strike_pushed(ctx, r, tile, kind, weapon, flag);
         match r.kind(ctx) {
@@ -437,7 +510,7 @@ pub fn arrive(ctx: &mut Ctx, p: u32) {
 /// divided by 32.
 #[port(0x46fe9a, abi = "eax=index:u16 -> eax", check = 0x73a9_6b0b, clobbers = "eflags")]
 pub fn tile_of(ctx: &mut Ctx, index: u16) -> u32 {
-    let r = record(ctx, index as u32);
+    let r = Projectile::at(index as u32);
     (r.x(ctx) as u32 >> 5) + ((r.y(ctx) as u32 >> 5) << 8)
 }
 
@@ -447,14 +520,21 @@ mod tests;
 /// Guest `0x46dfa0`: allocates the table of 100 moving records (0x15e0 bytes) into [`PROJECTILES_PTR`].
 #[port(0x46dfa0, abi = "", check = 0x1185_1286, clobbers = "eax, eflags")]
 pub fn alloc_table(ctx: &mut Ctx) {
-    let p = crate::memory::alloc_locked(ctx, 0x15e0);
-    PROJECTILES_PTR.set(ctx, p);
+    ctx.state_mut().projectiles.freed = false;
+    ctx.with_memory(|ctx| {
+        let p = crate::memory::alloc_locked(ctx, 0x15e0);
+        PROJECTILES_PTR.set(ctx, p);
+    });
 }
 
 /// Guest `0x46dfb0`: frees the table of moving records ([`PROJECTILES_PTR`]).
 #[port(0x46dfb0, abi = "", check = 0x2120_1fef, clobbers = "eax, eflags")]
 pub fn free_table(ctx: &mut Ctx) {
-    let p = PROJECTILES_PTR.get(ctx);
-    // A jump: no return address of its own.
-    crate::memory::__port_entry_free_locked(ctx, p);
+    // The records go back first: the next user of the block may find them there.
+    ctx.with_memory(|ctx| {
+        let p = PROJECTILES_PTR.get(ctx);
+        // A jump: no return address of its own.
+        crate::memory::__port_entry_free_locked(ctx, p);
+    });
+    ctx.state_mut().projectiles.freed = true;
 }
