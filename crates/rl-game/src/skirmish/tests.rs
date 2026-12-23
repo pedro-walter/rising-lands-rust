@@ -10,7 +10,7 @@ use crate::layout::units::UNITS_PTR;
 use crate::port::testing::FlatBackend;
 use std::collections::HashSet;
 
-const CRANE: Setup = Setup { map: 3, rivals: 2, level: Level::Hard, all_known: false, monsters: false };
+const CRANE: Setup = Setup { map: 3, rivals: 2, stock: (77, 55), all_known: false, monsters: false };
 /// The path of a map.
 const PATH: u32 = 0x40_9000;
 
@@ -46,20 +46,27 @@ fn board(map: &str) -> FlatBackend {
 }
 
 #[test]
-fn a_choice_is_read_from_words_and_kept_in_one() {
-    assert_eq!(Setup::parse("crane 2 hard"), Some(CRANE));
-    let plain = Setup { map: 0, rivals: 3, level: Level::Normal, all_known: false, monsters: false };
+fn a_choice_is_read_from_words_and_kept() {
+    assert_eq!(Setup::parse("crane 2 77/55"), Some(CRANE));
+    let plain = Setup { map: 0, rivals: 3, stock: Level::Normal.stock(), all_known: false, monsters: false };
     assert_eq!(Setup::parse("CIRQUE"), Some(plain));
-    let all = Setup { all_known: true, monsters: true, level: Level::Easy, rivals: 1, map: 4 };
+    let all = Setup { all_known: true, monsters: true, stock: Level::Easy.stock(), rivals: 1, map: 4 };
     assert_eq!(Setup::parse(" ALIBABA monsters easy tech 1 "), Some(all));
-    for bad in ["", "MONDE05", "CRANE 4", "CRANE 0", "CRANE 2 heavy"] {
+    for bad in ["", "MONDE05", "CRANE 4", "CRANE 0", "CRANE 2 heavy", "CRANE 5/x"] {
         assert_eq!(Setup::parse(bad), None, "{bad}");
     }
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    assert_eq!(Setup::kept(c), None, "an empty slot");
     for s in [plain, all, CRANE] {
-        assert_eq!(Setup::from_word(s.to_word()), Some(s));
+        s.keep(c);
+        assert_eq!(Setup::kept(c), Some(s));
     }
-    // What an unused slot of a mission may hold.
-    assert_eq!([0, 0xffff].map(Setup::from_word), [None; 2]);
+    // Only a skirmish has one.
+    assert_eq!(setup(c), None);
+    Objective::at(SETUP_SLOT).set_value(c, 0xffff);
+    assert_eq!(Setup::kept(c), None, "no such map");
     let stocks = Level::ALL.map(Level::stock);
     assert!(stocks.is_sorted_by(|a, b| a.0 < b.0 && a.1 < b.1), "{stocks:?}");
 }
@@ -117,7 +124,7 @@ fn a_skirmish_furnishes_the_map_for_its_rivals_and_empties_the_other_seats() {
     assert_eq!([z.x1(c), z.y1(c), z.x2(c), z.y2(c)], [x, y, x + 2, y + 2].map(u16::from));
     // The stock of the rivals only.
     let stock = |c: &Ctx, clan| (stock_of(clan, FOOD).amount(c), stock_of(clan, STONE).amount(c));
-    assert_eq!([1, 2].map(|clan| stock(c, clan)), [Level::Hard.stock(); 2]);
+    assert_eq!([1, 2].map(|clan| stock(c, clan)), [CRANE.stock; 2]);
     assert_eq!(stock_of(0, FOOD).amount(c), human);
     // Nobody is left on the empty seat.
     let there = |c: &Ctx, clan: u32| (Building::at(10 + clan).state(c), unit(c, 20 + clan).state(c));

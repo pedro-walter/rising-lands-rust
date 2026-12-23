@@ -25,7 +25,8 @@ mod places;
 pub const MISSION: u8 = 51;
 /// The screen after a skirmish, won or lost: the main menu.
 pub const SCREEN_AFTER: u8 = 2;
-/// The objective slot that holds the [`Setup`], as its value. Its kind is that of an unused slot.
+/// The objective slot that holds the [`Setup`]: its value, and the stock in the first two of its zones. Its
+/// kind is that of an unused slot.
 const SETUP_SLOT: u32 = 9;
 /// The player's clan. The rivals are the ones that follow.
 const PLAYER: u8 = 0;
@@ -46,9 +47,11 @@ impl Level {
         ["easy", "normal", "hard"][self as usize]
     }
 
-    /// Food and stone.
+    /// Food and stone, as measured with a player who does nothing (P6-48): the rivals come for him after some 40, 35
+    /// and 20 minutes. With less than the first they build nothing to speak of, and more than the last changes
+    /// nothing.
     pub fn stock(self) -> (u16, u16) {
-        [(100, 60), (300, 200), (600, 400)][self as usize]
+        [(100, 60), (180, 120), (300, 200)][self as usize]
     }
 }
 
@@ -59,42 +62,55 @@ pub struct Setup {
     pub map: u8,
     /// How many computer clans, 1 to 3.
     pub rivals: u8,
-    pub level: Level,
+    /// The start stock of each of them, food and stone ([`Level::stock`]).
+    pub stock: (u16, u16),
     /// Every clan knows all technologies from the start; else they are researched in play.
     pub all_known: bool,
     pub monsters: bool,
 }
 
 impl Setup {
-    /// Reads `MAP [1-3] [easy|normal|hard] [tech] [monsters]`, the words after the map in any order.
+    /// Reads `MAP [1-3] [easy|normal|hard|FOOD/STONE] [tech] [monsters]`, the words after the map in any order.
     pub fn parse(text: &str) -> Option<Setup> {
         let mut words = text.split_whitespace();
         let map = words.next()?;
         let map = maps().position(|m| m.eq_ignore_ascii_case(map))? as u8;
-        let mut s = Setup { map, rivals: 3, level: Level::default(), all_known: false, monsters: false };
+        let mut s = Setup { map, rivals: 3, stock: Level::default().stock(), all_known: false, monsters: false };
         for w in words {
             match w {
                 "1" | "2" | "3" => s.rivals = w.as_bytes()[0] - b'0',
                 "tech" => s.all_known = true,
                 "monsters" => s.monsters = true,
-                _ => s.level = Level::ALL.into_iter().find(|l| l.name() == w)?,
+                _ => {
+                    s.stock = match w.split_once('/') {
+                        Some((food, stone)) => (food.parse().ok()?, stone.parse().ok()?),
+                        None => Level::ALL.into_iter().find(|l| l.name() == w)?.stock(),
+                    }
+                }
             }
         }
         Some(s)
     }
 
-    fn to_word(self) -> u16 {
-        let flags = (self.all_known as u16) << 7 | (self.monsters as u16) << 8;
-        self.map as u16 | (self.rivals as u16) << 3 | (self.level as u16) << 5 | flags
+    /// Writes it to [`SETUP_SLOT`].
+    fn keep(self, ctx: &mut Ctx) {
+        let slot = Objective::at(SETUP_SLOT);
+        let flags = (self.all_known as u16) << 5 | (self.monsters as u16) << 6;
+        slot.set_value(ctx, self.map as u16 | (self.rivals as u16) << 3 | flags);
+        slot.set_zones(ctx, 0, self.stock.0);
+        slot.set_zones(ctx, 1, self.stock.1);
     }
 
-    fn from_word(w: u16) -> Option<Setup> {
+    /// Reads what [`Setup::keep`] wrote.
+    fn kept(ctx: &Ctx) -> Option<Setup> {
+        let slot = Objective::at(SETUP_SLOT);
+        let w = slot.value(ctx);
         let s = Setup {
             map: (w & 7) as u8,
             rivals: (w >> 3 & 3) as u8,
-            level: *Level::ALL.get((w >> 5 & 3) as usize)?,
-            all_known: w & 1 << 7 != 0,
-            monsters: w & 1 << 8 != 0,
+            stock: (slot.zones(ctx, 0), slot.zones(ctx, 1)),
+            all_known: w & 1 << 5 != 0,
+            monsters: w & 1 << 6 != 0,
         };
         (s.rivals > 0 && (s.map as usize) < places::PLACES.len()).then_some(s)
     }
@@ -149,7 +165,7 @@ pub fn is_out(ctx: &mut Ctx, clan: u8) -> bool {
 
 /// The skirmish under way, as it was chosen (also after a load).
 pub fn setup(ctx: &mut Ctx) -> Option<Setup> {
-    playing(ctx).then(|| Objective::at(SETUP_SLOT).value(ctx)).and_then(Setup::from_word)
+    if playing(ctx) { Setup::kept(ctx) } else { None }
 }
 
 /// Starts a skirmish at the next tick, from any menu screen.
@@ -225,7 +241,7 @@ pub fn furnish(ctx: &mut Ctx, path: u32) {
     if let Some(p) = known {
         settle(ctx, p, rivals);
     }
-    let (food, stone) = setup.map_or(Level::default(), |s| s.level).stock();
+    let (food, stone) = setup.map_or(Level::default().stock(), |s| s.stock);
     for clan in (0..4u16).filter(|c| rivals & 1 << c != 0) {
         economy::stock::set(ctx, FOOD as u8, food, clan);
         economy::stock::set(ctx, STONE as u8, stone, clan);
@@ -302,7 +318,7 @@ fn set_up(ctx: &mut Ctx, setup: Setup, p: Option<&Places>) {
         OBJECTIVE_DONE.set(ctx, i, 0);
     }
     Objective::at(0).set_kind(ctx, 5);
-    Objective::at(SETUP_SLOT).set_value(ctx, setup.to_word());
+    setup.keep(ctx);
 }
 
 /// Whether the skirmish is over, for the player's clan ([`crate::objectives::check`], once a tick after the

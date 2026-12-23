@@ -28,7 +28,7 @@ fn set_u16(m: &mut (impl AsCore + ?Sized), addr: u32, v: u16) {
     wr_bytes(m, addr, &v.to_le_bytes());
 }
 
-pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | dp <join id [nome] | left id | lost | host | cmd de comando [args...] | msg de para bytes...> | skirmish <mapa> [1-3] [easy|normal|hard] [tech] [monsters] | snap | diff | help";
+pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | dp <join id [nome] | left id | lost | host | cmd de comando [args...] | msg de para bytes...> | skirmish <mapa> [1-3] [easy|normal|hard|comida/pedra] [tech] [monsters] | snap | diff | help";
 
 /// Memory snapshot taken by `snap`, for `diff` (region start, bytes).
 static SNAP: std::sync::Mutex<Vec<(u64, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
@@ -134,7 +134,7 @@ fn start_skirmish(c: &mut Core, args: &str) -> String {
     use rl_game::{layout::SCREEN_ID, skirmish};
     let Some(setup) = skirmish::Setup::parse(args) else {
         let maps: Vec<_> = skirmish::maps().collect();
-        return format!("USO: skirmish <{}> [1-3] [easy|normal|hard] [tech] [monsters]", maps.join("|"));
+        return format!("USO: skirmish <{}> [1-3] [easy|normal|hard|comida/pedra] [tech] [monsters]", maps.join("|"));
     };
     // The menus, but for the lobby, which holds a session.
     if !matches!(rd_bytes(c, SCREEN_ID.addr, 1)[0], 2 | 3 | 0x11) || !c.bridge.is_owned() {
@@ -573,6 +573,24 @@ mod tests {
         assert_eq!(run(&mut m, "res all 7"), "TODOS = 7");
         assert_eq!(run(&mut m, "res"), "metal 7, comida 7, pedra 7, extra 7");
         assert_eq!(run(&mut m, "res ouro 1"), "RECURSO DESCONHECIDO: ouro");
+    }
+
+    #[test]
+    fn a_skirmish_starts_from_the_main_menu_only() {
+        use rl_game::{layout::SCREEN_ID, skirmish::Setup};
+        let mut m = game();
+        m.core_mut().import_state();
+        let asked = |m: &Idle| (m.core().bridge.state().skirmish, rd_bytes(m, SCREEN_ID.addr, 1)[0]);
+        for (screen, line) in
+            [(2, "skirmish"), (2, "skirmish MONDE05"), (0x12, "skirmish CRANE"), (6, "skirmish CRANE")]
+        {
+            wr_bytes(&mut m, SCREEN_ID.addr, &[screen]);
+            run(&mut m, line);
+            assert_eq!(asked(&m), (None, screen), "{line} on screen {screen:#x}");
+        }
+        wr_bytes(&mut m, SCREEN_ID.addr, &[2]);
+        run(&mut m, "skirmish crane 1 50/30 tech");
+        assert_eq!(asked(&m), (Setup::parse("CRANE 1 50/30 tech"), 0));
     }
 
     #[test]

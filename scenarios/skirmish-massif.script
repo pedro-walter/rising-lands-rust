@@ -1,0 +1,10 @@
+# P6-48: a skirmish on MASSIF with every technology and monsters against two clans; the empty seat is cleared. The first
+# wave is brought forward.
+# The AI's own seed: the lockstep clock starts at 0, where its generator stands still; a player's clock does not.
+args --skirmish MASSIF --rivals 2 --level 300/200 --all-tech --monsters
+ticks 3400
+50t:move:400,300
+90t:dbg:poke 498db4 123456789 4
+1000t:dbg:poke 50a9d4 900 2
+3390t:dbg:clas
+3391t:bld
