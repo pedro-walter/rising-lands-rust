@@ -1,7 +1,6 @@
 //! Delivering a resource into a clan's storage from a building (P3-046).
 
-use crate::buildings::status::set_fill;
-use crate::economy::stock;
+use crate::economy::{stock, storage::set_fill};
 use crate::groups;
 use crate::layout::buildings::Building;
 use crate::layout::economy::Storage;

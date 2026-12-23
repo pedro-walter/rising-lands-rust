@@ -1,7 +1,9 @@
 //! Digit counters of the interface, drawn with the sprite blit (P3-014).
 
+use crate::layout::sprites::{SCREEN_BUFFER, SCREEN_STRIDE};
 use crate::misc::bits;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use crate::sprites;
 use rl_mem::Global;
 
@@ -15,12 +17,54 @@ const BLANK: u16 = 0x2a21;
 /// The small mark drawn above a counter for each thousand.
 const THOUSAND_MARK: u16 = 0x2a3c;
 
+/// Where the game screen draws the counters of stock kinds 0 to 2.
+pub const COUNTERS: [(u16, u16); 3] = [(0x1ec, 0x22d), (0x21c, 0x22d), (0x24c, 0x22d)];
+/// The four thousand marks of a counter: 8 by 8 pixels each, side by side, from here on.
+const MARKS_AT: (u16, u16) = (12, 0u16.wrapping_sub(9));
+const MARKS_W: u32 = 32;
+const MARKS_H: u32 = 8;
+
+/// The bottom bar's own picture under the thousand marks of the three [`COUNTERS`] (fix C42). Not
+/// state of the original's: it only draws, and is taken anew with each picture of the game screen.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MarkGround([Vec<u8>; 3]);
+
+/// The address of row `row` of the marks of a counter at (`x`, `y`) on the locked screen.
+fn marks_row(ctx: &Ctx, (x, y): (u16, u16), row: u32) -> u32 {
+    let (x, y) = (x.wrapping_add(MARKS_AT.0) as u32, y.wrapping_add(MARKS_AT.1) as u32);
+    SCREEN_BUFFER.get(ctx).wrapping_add((y + row) * SCREEN_STRIDE.get(ctx)).wrapping_add(x)
+}
+
+/// With fix C42, keeps what the picture just painted on the locked back surface has under the marks.
+pub fn keep_mark_ground(ctx: &mut Ctx) {
+    if !ctx.rules().has(Fix::C42) {
+        return;
+    }
+    let ground = COUNTERS.map(|at| {
+        let mut pixels = vec![0; (MARKS_W * MARKS_H) as usize];
+        for (row, line) in (0..).zip(pixels.chunks_mut(MARKS_W as usize)) {
+            ctx.rd_bytes(marks_row(ctx, at, row), line);
+        }
+        pixels
+    });
+    ctx.state_mut().mark_ground = MarkGround(ground);
+}
+
+/// Puts the bar's picture back under the marks of the counter of `kind` at `at`, if it was kept.
+fn restore_mark_ground(ctx: &mut Ctx, kind: u8, at: (u16, u16)) {
+    let Some(pixels) = ctx.state().mark_ground.0.get(kind as usize).cloned() else { return };
+    for (row, line) in (0..).zip(pixels.chunks(MARKS_W as usize)) {
+        ctx.wr_bytes(marks_row(ctx, at, row), line);
+    }
+}
+
 /// Guest `0x417f38`: draws the four-digit counter of the stockpile entry of (`clan`, `kind`) at
 /// (`x`, `y`), 12 pixels per digit. The four digits come from the word at +4 of the entry; the
 /// flag byte at +6 gives one bit per place (bit 3 for the thousands), which picks the second
 /// sprite of the digit. Leading zeros are drawn as blanks (the thousands place is left empty)
 /// unless the place's bit is set; the thousands place is drawn as that many small marks (at most
-/// four) 9 pixels above, 8 pixels apart.
+/// four) 9 pixels above, 8 pixels apart. The original never takes a mark away, so they stay when the
+/// stock drops; with fix C42 the bar's picture is put back before they are drawn.
 #[port(
     0x417f38,
     frame = 0x30,
@@ -36,6 +80,9 @@ pub fn draw_stock_counter(ctx: &mut Ctx, x: u16, y: u16, kind: u8, clan: u16) {
         bits::digits_of(ctx, buf, value);
         [ctx.rd8(buf), ctx.rd8(buf + 1), ctx.rd8(buf + 2), ctx.rd8(buf + 3)]
     });
+    if ctx.rules().has(Fix::C42) {
+        restore_mark_ground(ctx, kind, (x, y));
+    }
     let mut x = x;
     let mut leading = true;
     for i in 0..4u16 {

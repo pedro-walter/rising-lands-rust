@@ -2,7 +2,7 @@
 //! type's stat words and charge one food from the building's owner.
 
 use crate::buildings::roster;
-use crate::economy::stock;
+use crate::economy::{stock, storage::set_fill};
 use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::{Building, CLAN_BUILDING, PAID_WORDS, UNAFFORDED_A, UNAFFORDED_B};
 use crate::layout::economy::{FOOD, STONE, Storage};
@@ -26,18 +26,14 @@ fn stat_word_1(ctx: &mut Ctx, slot: u16) -> u16 {
 /// one storage, from the food and stone above the theft floor shared by the storages
 /// (`storage + 4`). A clan without storage keeps its level.
 pub(crate) fn refresh_fill(ctx: &mut Ctx, owner: u8) {
-    let s = Storage::at(owner as u32);
-    let count = s.count(ctx);
-    if count == 0 {
+    if Storage::at(owner as u32).count(ctx) == 0 {
         return;
     }
     let (food, stone) = ctx.with_stack(0x20, |ctx, base| {
         stock::available_into(ctx, base, base + 8, base + 4, base + 12, owner);
         (ctx.rd16(base), ctx.rd16(base + 8))
     });
-    let per_store = food.wrapping_add(stone) / count;
-    let level = (per_store as u32 * 7) as i32 / s.capacity(ctx) as i32;
-    s.set_fill(ctx, level as u8);
+    set_fill(ctx, owner, food.wrapping_add(stone));
 }
 
 /// Guest `0x41b1c6`: for building `id`: `needed` is half the first stat word of the unit type

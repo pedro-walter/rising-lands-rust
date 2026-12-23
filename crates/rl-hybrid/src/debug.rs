@@ -227,8 +227,11 @@ fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
             wr_bytes(uc, rec, &[player as u8]);
             wr_bytes(uc, rec + 2, &[7]);
             let tile = (y << 8) | x;
+            // Directions run from 1 to 16; the picture for 0 is another one's (a dead unit, "CACHE BLOC
+            // TRAME") until the unit turns. The recordings were made with 0 and must stay as they are.
+            let facing = u32::from(uc.core().lockstep.is_none());
             for (f, regs) in [
-                (0x457b87, [slot, tile, 0, ty]),
+                (0x457b87, [slot, tile, facing, ty]),
                 (0x457122, [slot, 1000, 0, 0]),
                 (0x4530fd, [slot, 0, 0, 0]),
                 (0x44fe42, [slot, tile, 0, 0]),
@@ -821,7 +824,14 @@ mod tests {
         assert_eq!(run(&mut m, "spawn 4 10 12 2"), "UNIDADE 4 CRIADA NO SLOT 2 EM (10,12)");
         assert_eq!(rd_bytes(&m, table + 0x114 * 2, 1), [2], "owner");
         assert_eq!(rd_bytes(&m, table + 0x114 * 2 + 2, 1), [7], "state");
-        assert_eq!(args_of(&m, 0x457b87), [2, (12 << 8) | 10, 0, 4]);
+        // It looks in direction 1 of the 16; a recording keeps the 0 it was made with.
+        assert_eq!(args_of(&m, 0x457b87), [2, (12 << 8) | 10, 1, 4]);
+        let mut r = game();
+        wr32(&mut r, 0x4e19a0, table);
+        let session = crate::lockstep::Lockstep::new(&Default::default(), vec![]).unwrap();
+        r.core_mut().lockstep = Some(Box::new(session));
+        run(&mut r, "spawn 4 10 12 2");
+        assert_eq!(args_of(&r, 0x457b87), [1, (12 << 8) | 10, 0, 4]);
         assert_eq!(args_of(&m, 0x445fbc)[..2], [2, (12 << 8) | 10]);
         // Without coordinates it goes next to the first building (tile in the entity table, +2 columns, +4 rows).
         wr_bytes(&mut m, BLD_TABLE + 2, &(5u16 << 8 | 3).to_le_bytes());

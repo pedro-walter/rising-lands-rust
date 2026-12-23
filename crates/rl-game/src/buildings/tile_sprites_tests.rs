@@ -856,3 +856,24 @@ fn a_type_0x11_building_shows_its_bar_without_a_unit() {
     assert_eq!(marks(1, false, false, true, 5, 0x11), (0, false));
     assert_eq!(marks(0, false, false, true, 5, 0x10), (0, false));
 }
+
+#[test]
+fn a_store_over_its_limit_shows_no_other_building_under_c43() {
+    let shown = |fixed: bool| {
+        let mut b = case_world(&CASES[3], 5, 200);
+        if fixed {
+            b.rules = crate::rules::Profile::Fixed.into();
+        }
+        let ctx = &mut b.ctx();
+        man(ctx);
+        let s = Storage::at(0);
+        s.set_count(ctx, 1);
+        s.set_capacity(ctx, 100);
+        crate::layout::economy::stock(0, 1).set_amount(ctx, 9999);
+        crate::buildings::upkeep::refresh_fill(ctx, 0);
+        paint(ctx);
+        read(ctx, corner(&CASES[3])).iter().find(|p| (p.0, p.1) == (0x15, 0x10)).map(|p| p.2)
+    };
+    // 0x1c94 on are the pictures of image 0x3ce.
+    assert_eq!((shown(false), shown(true)), (Some(0x1c9a), Some(0x1be6)));
+}

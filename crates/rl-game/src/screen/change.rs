@@ -25,7 +25,7 @@ use rl_mem::Global;
 /// The file names appended to [`GAME_DIR`]: the game screen picture, the two mission pages (the
 /// second for missions below 7), the inventory graphics, the credits, the lobby page, the end
 /// screen, the menu graphics and the title picture.
-const PLATGAME: u32 = 0x494a4d;
+pub(super) const PLATGAME: u32 = 0x494a4d;
 const PAGEMIS2: u32 = 0x494a5b;
 const PAGEMIS: u32 = 0x494a69;
 const INVENTE_CMP: u32 = 0x494a76;
@@ -219,6 +219,7 @@ fn enter_game(ctx: &mut Ctx, buf: u32) {
         super::switch_mode(ctx, hwnd, 0);
     }
     picture(ctx, buf, PLATGAME);
+    crate::hud::keep_mark_ground(ctx);
     layout_slots(ctx, 1);
     let i = SHAKE_INDEX.get(ctx);
     let track = 2 + (SHAKE_TABLE.get(ctx, i as u32) & 1) as u32;

@@ -3,13 +3,27 @@
 use crate::economy::stock;
 use crate::layout::economy::Storage;
 use crate::port::{Ctx, port};
+use crate::rules::Fix;
+
+/// Sets the fill level of `clan`'s storages ([`Storage::fill`]) from the 16-bit `sum` of its food and
+/// stone above the theft floor: `sum / count * 7 / capacity`, both divisions truncating (a zero count
+/// or capacity is a divide error in the original; here it panics).
+///
+/// Only the low byte is stored, so stores that hold more than they can show anything from empty to a
+/// picture of another building (`0x1bdf` plus the level). With fix C43 they are full (7).
+pub(crate) fn set_fill(ctx: &mut Ctx, clan: u8, sum: u16) {
+    let s = Storage::at(clan as u32);
+    let per_store = sum / s.count(ctx);
+    let level = (per_store as u32 * 7).checked_div(s.capacity(ctx) as u32).expect("divide error (as the original)");
+    let level = if ctx.rules().has(Fix::C43) { level.min(7) } else { level };
+    s.set_fill(ctx, level as u8);
+}
 
 /// Guest `0x4235bd`: spends `amount` of `kind` for `clan` ([`stock::take`]), then, if the clan
-/// has storages, sets their [`Storage::fill`] to `(stored food + stone) / count * 7 / capacity`
-/// (both divisions truncate; the sum wraps at 16 bits; only the low byte is stored).
+/// has storages, sets their fill level ([`set_fill`]) from the stored food and stone (the sum wraps
+/// at 16 bits).
 ///
-/// A theft takes the goods through here (`docs/re/THIEF.md`). A zero `capacity` with storages is a
-/// divide error in the original; here it panics.
+/// A theft takes the goods through here (`docs/re/THIEF.md`).
 #[port(
     0x4235bd,
     frame = 0x18,
@@ -19,15 +33,11 @@ use crate::port::{Ctx, port};
 )]
 pub fn spend(ctx: &mut Ctx, kind: u8, amount: u16, clan: u8) {
     stock::take(ctx, kind, amount, clan as u16);
-    let s = Storage::at(clan as u32);
-    let count = s.count(ctx);
-    if count == 0 {
+    if Storage::at(clan as u32).count(ctx) == 0 {
         return;
     }
     let [_, food, stone] = stock::available(ctx, clan);
-    let per_storage = food.wrapping_add(stone) / count;
-    let fill = (per_storage as u32 * 7).checked_div(s.capacity(ctx) as u32).expect("divide error (as the original)");
-    s.set_fill(ctx, fill as u8);
+    set_fill(ctx, clan, food.wrapping_add(stone));
 }
 
 #[cfg(test)]
