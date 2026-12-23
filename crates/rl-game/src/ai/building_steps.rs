@@ -138,7 +138,9 @@ pub fn free_tile_near_site(ctx: &mut Ctx, args: u32) -> u32 {
 }
 
 /// Guest `0x480644`: the first building of the first argument's type of the running clan whose
-/// state is not 3, as its number; -1 when none.
+/// state is not 3, as its number; -1 when none. A slot whose building is gone (state 0) keeps its
+/// owner and type and is found too: a script that asks again until the building stands then goes
+/// round for ever within one tick. Fix C41 passes over those.
 #[port(0x480644, frame = 0x10, abi = "eax=args:u32 -> eax", check = 0x2144_eeb4, clobbers = "eflags")]
 pub fn has_building(ctx: &mut Ctx, args: u32) -> u32 {
     let (kind, clan) = (ctx.rd8(args), ctx.rd8(args.wrapping_add(CLAN)));
@@ -148,7 +150,8 @@ pub fn has_building(ctx: &mut Ctx, args: u32) -> u32 {
         if found == 0xffff {
             return NO;
         }
-        if buildings::is_state_3(ctx, found as u16) == 0 {
+        let gone = ctx.rules().has(Fix::C41) && buildings::is_active(ctx, found as u16) == 0;
+        if buildings::is_state_3(ctx, found as u16) == 0 && !gone {
             return found;
         }
         at = found.wrapping_add(1);

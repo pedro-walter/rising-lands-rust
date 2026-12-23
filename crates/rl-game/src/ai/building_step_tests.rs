@@ -441,3 +441,17 @@ fn the_building_after_a_collapsing_one_counts() {
     crate::buildings::test_world::house(c, 8, super::test_world::AI, 5, 0x2020);
     assert_eq!(super::test_world::script(c, super::building_steps::has_building, &[5]), 8);
 }
+
+#[test]
+fn a_building_that_is_gone_counts_only_without_fix_c41() {
+    for (mut b, first, none) in [(town(), 4, 4), (fixed(town()), 6, NO)] {
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        house(c, 4, AI, 5, 0x1414).set_state(c, 0);
+        house(c, 5, AI, 5, 0x1818).set_state(c, 3);
+        let standing = house(c, 6, AI, 5, 0x1c1c);
+        assert_eq!(script(c, has_building, &[5]), first);
+        standing.set_state(c, 0);
+        assert_eq!(script(c, has_building, &[5]), none);
+    }
+}

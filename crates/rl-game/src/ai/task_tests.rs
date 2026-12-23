@@ -261,3 +261,39 @@ fn a_task_is_found_by_its_kind_and_first_keys() {
     assert_eq!(find(c, CLAN, KIND, 1, 8), (-1, 0));
     assert_eq!(find(c, CLAN, 7, 0, 0), (-1, KIND));
 }
+
+/// The steps "a building of this type of mine" and "its state is one of this list".
+const HAS_BUILDING: u32 = 0x480644;
+const BUILDING_STATE: u32 = 0x48068f;
+/// The first list of states, as [`BUILDING_STATE`] reads it: a count, then the states.
+const STATES: u32 = 0x498610;
+
+/// Runs, for a barracks in `state`, a script that asks for the clan's barracks again and again until
+/// it stands (or there is none), as the training task does. How often it went round, cut off at 1000,
+/// and whether it found that there is no barracks.
+fn rounds_until_the_barracks_stands(mut b: FlatBackend, state: u8) -> (u32, bool) {
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    crate::buildings::test_world::house(c, 4, AI, 1, 0x1414).set_state(c, state);
+    c.wr32(STATES, 1);
+    c.wr32(STATES + 4, 4);
+    entry(c, KIND, 10);
+    // Slot 1 is the type, 2 the building, 3 the rounds, 4 the number one, 5 the note.
+    node(c, 10, HAS_BUILDING, &[1], 2, 0, 11, 14);
+    node(c, 11, BUILDING_STATE, &[2, 0], 0, 0, DONE, 12);
+    node(c, 12, ADD, &[3, 4], 3, 0, 13, GIVE_UP);
+    node(c, 13, EQUAL, &[3, 0], 0, 1000, GIVE_UP, 10);
+    node(c, 14, ASSIGN, &[0], 5, 1, DONE, GIVE_UP);
+    let t = add(c, CLAN, KIND as i32, 1, 0, 0, 1, 0, 0) as u32;
+    assert_eq!(run(c), EMPTY);
+    (key(c, t, 2), key(c, t, 4) == 1)
+}
+
+#[test]
+fn a_script_that_waits_for_a_building_that_is_gone_ends_with_fix_c41() {
+    let town = crate::buildings::test_world::town;
+    assert_eq!(rounds_until_the_barracks_stands(town(), 4), (0, false));
+    assert_eq!(rounds_until_the_barracks_stands(town(), 0), (1000, false), "for ever");
+    assert_eq!(rounds_until_the_barracks_stands(fixed(town()), 4), (0, false));
+    assert_eq!(rounds_until_the_barracks_stands(fixed(town()), 0), (0, true));
+}
