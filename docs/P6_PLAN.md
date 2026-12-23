@@ -141,7 +141,8 @@ P6-40, 54, 55 and 56 (playtest findings), 45, 53, 44, 51, 52, 48; then P6-16, pr
 fixes from the owner's playtest are in. Playtest bugs go first.
 
 Owner, 2026-12-23: the two `fixed` recordings that C40, C42 and C43 change are made again; the veterans list stays in both profiles; P6-58 is approved (second endless script,
-general guard) together with the stores that look empty after a load; several agents at a time again for this day's usage window.
+general guard) together with the stores that look empty after a load. Later that day: two agents at once, cloud off; the skirmish is called "jogo personalizado" (answers in `batches/P6-48.md`); where the work
+stands: `docs/HANDOFF.md`.
 
 | | question | recommended |
 |---|---|---|

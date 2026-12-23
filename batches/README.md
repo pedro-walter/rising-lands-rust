@@ -112,7 +112,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-59 | A change of rules in a campaign under way | P6-44, P6-53 | opus |
 | P6-51 | The campaign screens: new, continue, list, delete | P6-59 | opus |
 | P6-20 | Named fields for the units | P6-58, P6-30 | opus |
-| P6-48 | Skirmish against computer clans on the network maps (first half, the engine: review; second half, the menu: open) | P6-54, P6-52 | opus |
+| P6-48 | Skirmish against computer clans on the network maps ("jogo personalizado"): engine done, menu open | P6-54, P6-52 | opus |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |
 | UT-03 | Units: unit step and work step (the giants) | UT-01 | opus |
