@@ -46,19 +46,18 @@ impl Keeper {
     }
 
     /// The player's saved choice in F10: until P6-51 it is this campaign's, from the next start on.
-    pub fn choose(&mut self, core: &mut Core, rules: Option<Rules>) {
+    pub fn choose(&mut self, rules: Option<Rules>) {
         let Some(name) = rules.map(Rules::name).filter(|&n| self.campaign.rules.as_deref() != Some(n)) else { return };
         self.campaign.rules = Some(name.into());
         // A campaign nobody has played yet is not on the disk: it takes them along when it is.
         if self.campaign.created != 0 {
-            self.store(core);
+            self.store();
         }
     }
 
-    fn store(&mut self, core: &mut Core) {
+    fn store(&mut self) {
         let c = self.campaign.clone();
-        let done = self.writer.start(move || c.store());
-        report(core, done);
+        self.writer.start(move || c.store());
     }
 
     /// After a frame of the game, `now` on a clock that only has to go on. An autosave every `minutes`
@@ -73,13 +72,15 @@ impl Keeper {
             if self.campaign.created == 0 {
                 self.campaign.created = self.campaign.played;
             }
-            self.store(core);
+            self.store();
         }
         if std::mem::take(&mut core.vfs.save_failed) {
             core.ui.toast(FAILED);
         }
-        let done = self.writer.poll();
-        report(core, done);
+        if let Err(e) = self.writer.poll() {
+            eprintln!("campaign: cannot write: {e}");
+            core.ui.toast(FAILED);
+        }
         let Some(mission) = mission_played(core) else { return };
         self.played += frame;
         if std::mem::take(&mut self.started) {
@@ -95,20 +96,9 @@ impl Keeper {
     fn write(&mut self, core: &mut Core, what: &str, to: impl FnOnce(&[u8]) -> std::io::Result<()> + Send + 'static) {
         let t = Instant::now();
         let data = snapshot::take(core);
-        eprintln!(
-            "campaign: {what} of {} bytes, the game waited {:.1} ms",
-            data.len(),
-            t.elapsed().as_secs_f64() * 1e3
-        );
-        let done = self.writer.start(move || to(&data));
-        report(core, done);
-    }
-}
-
-fn report(core: &mut Core, done: std::io::Result<()>) {
-    if let Err(e) = done {
-        eprintln!("campaign: cannot write: {e}");
-        core.ui.toast(FAILED);
+        let n = data.len();
+        self.writer.start(move || to(&data));
+        eprintln!("campaign: {what} of {n} bytes, the game waited {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
     }
 }
 

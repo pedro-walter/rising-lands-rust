@@ -434,7 +434,7 @@ impl HybridApp {
         let Some(k) = self.keeper.as_mut() else { return };
         let (now, minutes) = match &self.fe {
             Some(fe) => {
-                k.choose(self.m.core_mut(), fe.chosen_rules());
+                k.choose(fe.chosen_rules());
                 (self.born.elapsed(), fe.autosave())
             }
             None => (std::time::Duration::from_secs_f64(self.tick_count as f64 / self.fps), self.autosave),

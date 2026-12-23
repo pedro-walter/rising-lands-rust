@@ -154,8 +154,9 @@ fn another_campaign_has_only_its_own_slots() {
     write(&mut v, "save10.sav", b"a");
     write(&mut v, "options.bin", b"b");
     write(&mut v, "sub\\save0.sav", b"c");
+    write(&mut v, "save2.sav\\x", b"d");
     let names: Vec<_> = all(&d).into_iter().map(|f| f.0).collect();
-    assert_eq!(names, ["options.bin", "save0.sav", "save10.sav", "sub/save0.sav"]);
+    assert_eq!(names, ["options.bin", "save0.sav", "save10.sav", "save2.sav/x", "sub/save0.sav"]);
     // Without a campaign the slots are where they always were.
     let mut v = vfs(&d, None);
     write(&mut v, "save0.sav", b"mine");
@@ -267,18 +268,24 @@ fn the_writer_runs_one_after_the_other_and_tells_an_error_once() {
     let f = d.join("f");
     for i in 0..4u8 {
         let f = f.clone();
-        w.start(move || write_whole(&f, &[i])).unwrap();
+        w.start(move || write_whole(&f, &[i]));
     }
     let bad = d.join("no/f");
-    w.start(move || write_whole(&bad, &[9])).unwrap();
+    w.start(move || write_whole(&bad, &[9]));
+    // The next one does not hide the error, nor does the error keep it from running.
+    let (go, held) = std::sync::mpsc::channel();
+    let g = f.clone();
+    w.start(move || held.recv().map_err(io::Error::other).and_then(|()| write_whole(&g, &[4])));
+    assert!(w.poll().is_ok(), "nobody waits for it");
+    go.send(()).unwrap();
     while w.job.as_ref().is_some_and(|j| !j.is_finished()) {
         std::thread::yield_now();
     }
-    assert_eq!(fs::read(&f).unwrap(), [3]);
+    assert_eq!(fs::read(&f).unwrap(), [4]);
     assert!(w.poll().is_err());
     assert!(w.poll().is_ok());
     let g = f.clone();
-    w.start(move || write_whole(&g, &[5])).unwrap();
+    w.start(move || write_whole(&g, &[5]));
     drop(w);
     assert_eq!(fs::read(&f).unwrap(), [5], "dropping it waits");
 }

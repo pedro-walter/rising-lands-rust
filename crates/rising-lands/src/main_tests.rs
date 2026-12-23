@@ -792,12 +792,12 @@ fn a_players_run_has_a_campaign_with_its_own_rules() {
     assert_eq!(go(Scripted::new(), play(), &[], &[]), Some((true, true, "original")));
     // The flags, a run without the features, and a recording.
     assert_eq!(go(Scripted::new(), launch(true, Some(3), true, &[]), &[], &[]), Some((false, false, "original")));
-    assert_eq!(go(Scripted::new(), play(), &[("RL_PLAYER_FEATURES", "0")], &[]).unwrap().1, false);
+    assert!(!go(Scripted::new(), play(), &[("RL_PLAYER_FEATURES", "0")], &[]).unwrap().1);
     let mut m = Scripted::new();
     let mut recording = replay(false);
     recording.replay_skip_movies = None;
     m.core_mut().lockstep = Some(recording);
-    assert_eq!(go(m, play(), &[("RL_PLAYER_FEATURES", "1")], &[]).unwrap().1, false);
+    assert!(!go(m, play(), &[("RL_PLAYER_FEATURES", "1")], &[]).unwrap().1);
     let mut m = Scripted::new();
     m.core_mut().vfs.overlay = d.clone();
     run(Box::new(m), &play(), &vars(&[]), config(true, Some(3)), d.clone(), no_window);

@@ -250,19 +250,22 @@ pub struct Writer {
 }
 
 impl Writer {
-    /// Runs `write` on the thread, after what it is at now. Answers the error of the one before.
-    pub fn start(&mut self, write: impl FnOnce() -> io::Result<()> + Send + 'static) -> io::Result<()> {
-        let last = self.wait();
-        self.job = Some(std::thread::spawn(write));
-        last
+    /// Runs `write` on the thread, after what it is at now. Does not wait; [`Writer::poll`] tells an
+    /// error of either.
+    pub fn start(&mut self, write: impl FnOnce() -> io::Result<()> + Send + 'static) {
+        let mut before = Writer { job: self.job.take() };
+        self.job = Some(std::thread::spawn(move || {
+            let before = before.wait();
+            write().and(before)
+        }));
     }
 
-    /// The end of the last one, if it is over; an error is told once.
+    /// The end of what was started, if it is over; an error is told once.
     pub fn poll(&mut self) -> io::Result<()> {
         if self.job.as_ref().is_some_and(JoinHandle::is_finished) { self.wait() } else { Ok(()) }
     }
 
-    /// Waits for the last one.
+    /// Waits for all of it.
     pub fn wait(&mut self) -> io::Result<()> {
         self.job.take().map_or(Ok(()), |j| j.join().unwrap_or_else(|_| Err(io::Error::other("the writer stopped"))))
     }

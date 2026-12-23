@@ -126,14 +126,14 @@ fn the_rules_are_the_campaigns_and_follow_the_players_choice() {
     let mut r = run("rules");
     assert_eq!(r.k.rules(), None);
     let fixed = Rules::parse("fixed").unwrap();
-    r.k.choose(&mut r.m.core, None);
-    r.k.choose(&mut r.m.core, Some(fixed));
+    r.k.choose(None);
+    r.k.choose(Some(fixed));
     assert!(!r.user.join("campaigns").exists());
     r.begin(Began::Mission);
     r.play(1, 0);
     assert_eq!(Keeper::new(&mut r.m.core, &r.user).rules(), Some(fixed));
     let other = Rules::parse("fixed-no-c40").unwrap();
-    r.k.choose(&mut r.m.core, Some(other));
+    r.k.choose(Some(other));
     r.k.writer.wait().unwrap();
     assert_eq!(Keeper::new(&mut r.m.core, &r.user).rules(), Some(other));
 }

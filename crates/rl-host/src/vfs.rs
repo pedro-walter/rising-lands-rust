@@ -476,6 +476,18 @@ mod tests {
     }
 
     #[test]
+    fn a_slot_that_lost_a_byte_does_not_take_its_place() {
+        let mut d = setup("lost");
+        d.vfs.slots = Some(Slots { dir: d.root.join("c"), older_saves: false });
+        let h = d.vfs.open("save1.sav", true, true).unwrap();
+        // A file that takes no write, though all else about it works.
+        d.vfs.files.get_mut(&h).unwrap().file = File::open(d.root.join("install/Rising.INI")).unwrap();
+        assert_eq!(d.vfs.write(h, b"abc"), 0);
+        assert!(d.vfs.close(h) && d.vfs.save_failed);
+        assert!(d.vfs.resolve("save1.sav").is_none() && !d.root.join("c/save1.sav.new").exists());
+    }
+
+    #[test]
     fn create_truncates_and_makes_directories() {
         let mut d = setup("create");
         let h = d.vfs.open("C:\\RISING\\Saves\\a.sav", true, true).unwrap();
