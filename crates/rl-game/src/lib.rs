@@ -4,6 +4,7 @@
 extern crate self as rl_game;
 
 pub mod ai;
+pub mod bridge;
 pub mod buildings;
 #[cfg(test)]
 mod call_targets;

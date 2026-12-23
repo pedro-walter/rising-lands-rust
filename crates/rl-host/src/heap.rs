@@ -55,6 +55,11 @@ impl Default for Heap {
 }
 
 impl Heap {
+    /// The live block `[lo, hi)` that starts at `addr`.
+    pub fn block(&self, addr: u32) -> Option<(u32, u32)> {
+        self.sizes.get(&addr).map(|n| (addr, addr + n))
+    }
+
     /// The size of the block [`Heap::alloc`] hands out for a request of `size` bytes (rounded up to
     /// 16, at least 16).
     pub fn block_size(size: u32) -> u32 {

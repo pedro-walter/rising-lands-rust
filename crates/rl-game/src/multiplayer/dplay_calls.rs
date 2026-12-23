@@ -178,6 +178,12 @@ mod tests {
         fn host(&mut self) -> rl_host::Services<'_> {
             self.flat.host()
         }
+        fn state(&self) -> &crate::bridge::State {
+            self.flat.state()
+        }
+        fn state_mut(&mut self) -> &mut crate::bridge::State {
+            self.flat.state_mut()
+        }
         fn rules(&self) -> Rules {
             Rules::default()
         }
@@ -325,6 +331,12 @@ mod tests {
         impl Backend for Failing {
             fn host(&mut self) -> rl_host::Services<'_> {
                 self.0.host()
+            }
+            fn state(&self) -> &crate::bridge::State {
+                self.0.state()
+            }
+            fn state_mut(&mut self) -> &mut crate::bridge::State {
+                self.0.state_mut()
             }
             fn rules(&self) -> Rules {
                 Rules::default()

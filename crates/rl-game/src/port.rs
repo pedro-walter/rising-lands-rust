@@ -16,6 +16,7 @@ pub use rl_mem::x86::F80;
 pub use rl_mem::x87::Fpu;
 pub use rl_port_macros::port;
 
+use crate::bridge::State;
 use crate::input::group_press::GroupKey;
 use crate::rules::Rules;
 
@@ -198,6 +199,17 @@ impl IntoReg64 for i64 {
 pub trait Backend: Mem {
     fn host(&mut self) -> rl_host::Services<'_>;
     fn rules(&self) -> Rules;
+    /// The state that has left guest memory. Panics while guest memory holds it ([`Ctx::with_memory`]).
+    fn state(&self) -> &State;
+    fn state_mut(&mut self) -> &mut State;
+    /// Puts [`Backend::state`] into guest memory; false if it is there already.
+    fn export_state(&mut self) -> bool {
+        panic!("this backend has no bridge (docs/BRIDGE.md)");
+    }
+    /// Takes [`Backend::state`] back from guest memory.
+    fn import_state(&mut self) {
+        panic!("this backend has no bridge (docs/BRIDGE.md)");
+    }
     /// The enabled port at `addr`, if native code may call it directly.
     fn native(&self, addr: u32) -> Option<&'static Port>;
     /// Runs the guest function at `addr` with `regs` (ESP included) and `stack` pushed below
@@ -382,6 +394,27 @@ impl<'a> Ctx<'a> {
 
     pub fn rules(&self) -> Rules {
         self.backend.rules()
+    }
+
+    /// The state that structs own ([`crate::bridge`]).
+    pub fn state(&self) -> &State {
+        self.backend.state()
+    }
+
+    pub fn state_mut(&mut self) -> &mut State {
+        self.backend.state_mut()
+    }
+
+    /// Runs `f` with all of the state in guest memory, for code that must work on the original's
+    /// bytes: the tables of a save, a heap block that is allocated or freed. [`Ctx::state`] panics
+    /// in it, so `f` may call no port that uses it.
+    pub fn with_memory<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let exported = self.backend.export_state();
+        let r = f(self);
+        if exported {
+            self.backend.import_state();
+        }
+        r
     }
 
     /// [`Backend::ai_tick_begin`].
@@ -711,6 +744,9 @@ pub mod testing {
     #[derive(Default)]
     pub struct FlatBackend {
         pub mem: rl_mem::Flat,
+        /// The state that structs own. `mem` holds nothing of it, but within [`Ctx::with_memory`].
+        pub state: State,
+        in_memory: bool,
         /// The x87 state ports see (`fninit` state by default).
         pub fpu: Fpu,
         /// The rules profile (`original` by default).
@@ -882,6 +918,25 @@ pub mod testing {
         fn rules(&self) -> Rules {
             self.rules
         }
+        fn state(&self) -> &State {
+            assert!(!self.in_memory, "the state is in guest memory now (docs/BRIDGE.md)");
+            &self.state
+        }
+        fn state_mut(&mut self) -> &mut State {
+            assert!(!self.in_memory, "the state is in guest memory now (docs/BRIDGE.md)");
+            &mut self.state
+        }
+        fn export_state(&mut self) -> bool {
+            if std::mem::replace(&mut self.in_memory, true) {
+                return false;
+            }
+            self.state.export(&mut self.mem, &|p| self.heap.block(p));
+            true
+        }
+        fn import_state(&mut self) {
+            self.in_memory = false;
+            self.state.import(&self.mem, &|p| self.heap.block(p));
+        }
         fn deselect_by_command(&mut self) -> bool {
             self.deselect_by_command
         }
@@ -964,6 +1019,7 @@ mod tests {
         dplay: rl_host::dplay::Objects,
         ui: (),
         skipped_steps: u32,
+        state: State,
         guest_calls: Vec<u32>,
         counted: Vec<u32>,
         fpu: Fpu,
@@ -1015,6 +1071,12 @@ mod tests {
         }
         fn rules(&self) -> Rules {
             Rules::default()
+        }
+        fn state(&self) -> &State {
+            &self.state
+        }
+        fn state_mut(&mut self) -> &mut State {
+            &mut self.state
         }
         fn native(&self, addr: u32) -> Option<&'static Port> {
             find(addr)

@@ -235,3 +235,38 @@ fn the_rules_profile_is_part_of_the_recording() {
     assert!(Recording::parse("rl-record 1\nrules nope").is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The state hash and the dump of a state that a struct owns are those of the same state in memory.
+#[test]
+fn hashes_and_dumps_see_what_structs_own() {
+    let d = temp_dir("owned");
+    let run = |owned: bool, check: bool| {
+        let at = |f: &str| d.join(format!("{f}-{owned}-{check}"));
+        let mut c = com_core();
+        c.bridge.check = check;
+        wr32(&mut c, RNG_SEED, 7);
+        c.lockstep = Some(lockstep(&Config {
+            hashes: Some(at("hashes")),
+            dumps: vec![(1, at("dump"))],
+            fps: 30.0,
+            ..Default::default()
+        }));
+        if owned {
+            c.import_state();
+        }
+        end_frame(&mut c);
+        if owned {
+            c.bridge.state_mut().rng.seed = 8;
+        } else {
+            wr32(&mut c, RNG_SEED, 8);
+        }
+        end_frame(&mut c);
+        finish(&mut c);
+        assert_eq!(c.bridge.is_owned(), owned);
+        (std::fs::read(at("hashes")).unwrap(), std::fs::read(at("dump")).unwrap())
+    };
+    let want = run(false, false);
+    assert_eq!(parse_dump(&want.1).unwrap(), [(RNG_SEED, vec![7, 0, 0, 0])]);
+    assert_eq!(run(true, false), want);
+    assert_eq!(run(true, true), want);
+}

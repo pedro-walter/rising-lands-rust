@@ -9,7 +9,7 @@
 
 use crate::core::Core;
 use crate::lockstep::{hashed_ranges, parse_dump};
-use rl_game::digest::{Field, Memory, Owner, Source, digests, table::FIELDS};
+use rl_game::digest::{Field, First, Memory, Owner, Source, digests, table::FIELDS};
 use rl_mem::{HEAP_BASE, Mem};
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -48,7 +48,9 @@ fn heap(ranges: &[(u32, u32)]) -> &[(u32, u32)] {
 pub fn end_frame(c: &mut Core) {
     let Some(mut t) = c.digest.take() else { return };
     let ranges = hashed_ranges(c);
-    let d = digests(&Memory::new(c, heap(&ranges)));
+    let mem = Memory::new(c, heap(&ranges));
+    // What structs own comes from them.
+    let d = if c.bridge.is_owned() { digests(&First(&[c.bridge.state(), &mem])) } else { digests(&mem) };
     let line: Vec<String> = d.iter().map(|h| format!("{h:016x}")).collect();
     let _ = writeln!(t.out, "{}", line.join(" "));
     c.digest = Some(t);

@@ -65,15 +65,20 @@ const AREAS: [&str; 4] = ["agricultura", "militar", "civil", "religiao"];
 /// Called once per frame: applies the toggles that need to keep acting.
 pub fn tick(c: &mut Core) {
     if c.instant_build {
-        let mem = rd_bytes(c, BLD_TABLE, (BLD_SLOTS * BLD_SIZE) as usize);
-        for i in 0..BLD_SLOTS {
-            let o = (i * BLD_SIZE) as usize;
-            if mem[o + 5] == 2 {
-                let max = u16::from_le_bytes(rd_bytes(c, BLD_TIME + mem[o + 8] as u32 * 0x34, 2).try_into().unwrap());
-                if u16::from_le_bytes([mem[o + 0xa], mem[o + 0xb]]) <= max {
-                    // One step past the end: the builder's next tick sees it as done.
-                    set_u16(c, BLD_TABLE + i * BLD_SIZE + 0xa, max + 4);
-                }
+        c.with_memory(finish_buildings);
+    }
+}
+
+/// `instant`: every building under construction is one tick from its end.
+fn finish_buildings(c: &mut Core) {
+    let mem = rd_bytes(c, BLD_TABLE, (BLD_SLOTS * BLD_SIZE) as usize);
+    for i in 0..BLD_SLOTS {
+        let o = (i * BLD_SIZE) as usize;
+        if mem[o + 5] == 2 {
+            let max = u16::from_le_bytes(rd_bytes(c, BLD_TIME + mem[o + 8] as u32 * 0x34, 2).try_into().unwrap());
+            if u16::from_le_bytes([mem[o + 0xa], mem[o + 0xb]]) <= max {
+                // One step past the end: the builder's next tick sees it as done.
+                set_u16(c, BLD_TABLE + i * BLD_SIZE + 0xa, max + 4);
             }
         }
     }
@@ -112,6 +117,16 @@ fn dplay_message(c: &Core, args: &[&str]) -> Option<Message> {
 /// Runs one console command; the returned text is shown to the user.
 pub fn run(uc: &mut (impl Console + ?Sized), line: &str) -> String {
     crate::lockstep::note_command(uc.core_mut(), line);
+    // The commands work on guest memory; the ports they call get the structs ([`Console`]).
+    let exported = uc.core_mut().export_state();
+    let out = run_in_memory(uc, line);
+    if exported {
+        uc.core_mut().import_state();
+    }
+    out
+}
+
+fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
     let w: Vec<&str> = line.split_whitespace().collect();
     match w.as_slice() {
         ["res", what, n, rest @ ..] => {

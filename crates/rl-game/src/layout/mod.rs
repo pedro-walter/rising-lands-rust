@@ -29,10 +29,6 @@ pub mod waves;
 
 pub use rl_mem::{Array, Global};
 
-/// The RNG seed: Park-Miller 16807 mod 2^31-1 (`0x4704dc`, [`crate::rng`]); not saved (C11 in
-/// `docs/FIXES.md`). `docs/re/THIEF.md`.
-pub const RNG_SEED: Global<u32> = Global::new(0x497164);
-
 /// Game ticks, 30 per second at normal speed. `docs/re/DEBUG.md`, `docs/re/AI.md`.
 pub const TICK_COUNTER: Global<u32> = Global::new(0x508f7c);
 
@@ -57,7 +53,6 @@ mod tests {
     #[test]
     fn layout_addresses_are_in_the_image() {
         let ends = [
-            RNG_SEED.addr + 4,
             TICK_COUNTER.addr + 4,
             buildings::Building::at(buildings::Building::COUNT).addr,
             buildings::BuildingType::BASE,

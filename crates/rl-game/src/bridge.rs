@@ -1,0 +1,363 @@
+//! The bridge between the state that ordinary structs own ([`State`]) and the places where the
+//! original keeps it (P6-15, `docs/BRIDGE.md`).
+//!
+//! The checks (state hashes, recordings with raw addresses, fixtures), the saves and the network look
+//! at the original's memory. A subsystem that has moved into a struct writes itself back there
+//! (**export**) before any of them looks, and reads itself from there (**import**) after any of them
+//! may have written. The original's memory of a moved field, its **shadow**, stays where it was.
+//!
+//! * One side holds the truth at any time: the struct while the game's code runs, the memory
+//!   between [`Bridge::export`] and [`Bridge::import`]. Using the struct meanwhile panics.
+//! * A moved subsystem is a [`Part`]. It names its fields of the digest's table
+//!   ([`crate::digest::table`]), which says where they are, and reads and writes each at the
+//!   original's offsets ([`Reader`], [`Writer`]). The same code gives its digest ([`Source`]).
+//! * With [`Bridge::check`] on, what goes wrong stops the run and says where:
+//!   * a byte that `export` or `import` leaves out, or that does not come back as it was;
+//!   * a read or a write of the shadow while the struct holds the truth ([`Bridge::guard`]), by a port
+//!     that still uses the old place or by a host function that forgot to export;
+//!   * the shadow is filled with [`PATTERN`] meanwhile, so that an access that does not pass the
+//!     guard gives a wrong value, or is seen at the next export.
+
+use crate::digest::{self, Field, Source, UNRESOLVED, stand_in};
+use crate::rng::Rng;
+use rl_mem::{HEAP_BASE, Mem};
+
+/// What the shadow holds under [`Bridge::check`] while the struct has the truth.
+pub const PATTERN: u8 = 0xa5;
+
+/// The state that has left guest memory. Ports reach it with `Ctx::state` and `Ctx::state_mut`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct State {
+    pub rng: Rng,
+}
+
+impl State {
+    fn parts(&self) -> [&dyn Part; 1] {
+        [&self.rng]
+    }
+
+    fn parts_mut(&mut self) -> [&mut dyn Part; 1] {
+        [&mut self.rng]
+    }
+
+    /// Reads every part from the original's places. `block`: the live heap block that starts at an address.
+    pub fn import(&mut self, mem: &dyn Mem, block: BlockAt) {
+        self.parts_mut().into_iter().for_each(|p| import(p, mem, block, false));
+    }
+
+    /// Writes every part to the original's places.
+    pub fn export(&self, mem: &mut dyn Mem, block: BlockAt) {
+        self.parts().into_iter().for_each(|p| export(p, mem, block, false));
+    }
+
+    /// The moved fields, each with its part.
+    fn fields(&self) -> impl Iterator<Item = (&dyn Part, &'static Field)> {
+        self.parts().into_iter().flat_map(|p| p.fields().iter().map(move |n| (p, named(n))))
+    }
+
+    /// Where the moved fields are in memory, `[lo, hi)`, in address order.
+    pub fn places(&self, mem: &dyn Mem, block: BlockAt) -> Vec<(u32, u32)> {
+        let mut v: Vec<_> = self.fields().flat_map(|(_, f)| digest::data_ranges(mem, block, f)).collect();
+        v.sort_unstable();
+        v
+    }
+}
+
+fn import(part: &mut dyn Part, mem: &dyn Mem, block: BlockAt, check: bool) {
+    for f in part.fields().iter().map(|n| named(n)) {
+        let was = read_field(mem, block, f);
+        let mut seen = vec![false; if check { was.len() } else { 0 }];
+        part.read(f.name, &mut Reader { bytes: &was, seen: check.then_some(&mut seen), mem, block });
+        if !check {
+            continue;
+        }
+        all_seen(&seen, f, "import");
+        assert_eq!(part.size(f.name) as usize, was.len(), "bridge: the size of `{}`, and of its place", f.name);
+        let mut now = vec![0; was.len()];
+        part.write(f.name, &mut Writer { bytes: &mut now, seen: None, to: Some((mem, block)) });
+        if let Some(i) = was.iter().zip(&now).position(|(a, b)| a != b) {
+            let at = f.locate(i as u32);
+            panic!("bridge: `{}` {at} is {:#x} in memory and {:#x} from its struct", f.name, was[i], now[i]);
+        }
+    }
+}
+
+fn export(part: &dyn Part, mem: &mut dyn Mem, block: BlockAt, check: bool) {
+    for f in part.fields().iter().map(|n| named(n)) {
+        let n = part.size(f.name) as usize;
+        let (mut bytes, mut seen) = (vec![0; n], vec![false; if check { n } else { 0 }]);
+        let to = Some((&*mem, block));
+        part.write(f.name, &mut Writer { bytes: &mut bytes, seen: check.then_some(&mut seen), to });
+        all_seen(&seen, f, "export");
+        write_field(mem, block, f, &bytes);
+    }
+}
+
+fn named(name: &str) -> &'static Field {
+    Field::named(name).unwrap_or_else(|| panic!("`{name}` is not in the digest's table"))
+}
+
+/// The digests of the moved fields, without the memory.
+impl Source for State {
+    fn canon(&self, f: &Field, out: &mut Vec<u8>) -> bool {
+        let Some((part, _)) = self.fields().find(|(_, g)| g.name == f.name) else { return false };
+        let at = out.len();
+        out.resize(at + part.size(f.name) as usize, 0);
+        part.write(f.name, &mut Writer { bytes: &mut out[at..], seen: None, to: None });
+        true
+    }
+}
+
+/// A subsystem that owns its state.
+pub trait Part {
+    /// The fields of the digest's table it owns.
+    fn fields(&self) -> &'static [&'static str];
+    /// The size of a field now, as the original keeps it; 0 while its heap block is not allocated.
+    fn size(&self, field: &str) -> u32;
+    /// Takes a field from the original's bytes (none: its heap block is not allocated).
+    fn read(&mut self, field: &str, r: &mut Reader);
+    /// Gives a field as the original's bytes, each of them: also those that no code uses.
+    fn write(&self, field: &str, w: &mut Writer);
+}
+
+/// Finds the live heap block `[lo, hi)` that starts at an address.
+pub type BlockAt<'a> = &'a dyn Fn(u32) -> Option<(u32, u32)>;
+
+/// An address the original keeps in its state, as an owned struct has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ref {
+    /// Byte `at` of a field of the digest's table.
+    In(&'static str, u32),
+    /// Any other value: null, -1, an address of code or of a host object.
+    Raw(u32),
+}
+
+/// A field's bytes, all its records one after the other.
+pub struct Reader<'a> {
+    bytes: &'a [u8],
+    /// Under check: the bytes taken so far.
+    seen: Option<&'a mut [bool]>,
+    mem: &'a dyn Mem,
+    block: BlockAt<'a>,
+}
+
+impl Reader<'_> {
+    pub fn len(&self) -> u32 {
+        self.bytes.len() as u32
+    }
+
+    /// The field's heap block is not allocated.
+    pub fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+
+    pub fn bytes<const N: usize>(&mut self, at: u32) -> [u8; N] {
+        let at = at as usize;
+        if let Some(s) = &mut self.seen {
+            s[at..at + N].fill(true);
+        }
+        self.bytes[at..at + N].try_into().expect("N bytes")
+    }
+
+    pub fn u32(&mut self, at: u32) -> u32 {
+        u32::from_le_bytes(self.bytes(at))
+    }
+
+    /// The address at `at`, which may point into one of the fields `into`.
+    pub fn reference(&mut self, at: u32, into: &[&'static str]) -> Ref {
+        let p = self.u32(at);
+        let hit = into.iter().find_map(|&name| {
+            let mut before = 0;
+            for (lo, hi) in digest::data_ranges(self.mem, self.block, named(name)) {
+                if (lo..hi).contains(&p) {
+                    return Some(Ref::In(name, before + p - lo));
+                }
+                before += hi - lo;
+            }
+            None
+        });
+        hit.unwrap_or(Ref::Raw(p))
+    }
+}
+
+/// Where a field's bytes go: to its place in memory, or into its digest.
+pub struct Writer<'a> {
+    bytes: &'a mut [u8],
+    /// Under check: the bytes given so far.
+    seen: Option<&'a mut [bool]>,
+    /// The memory the addresses are of; none: the canonical form ([`stand_in`]).
+    to: Option<(&'a dyn Mem, BlockAt<'a>)>,
+}
+
+impl Writer<'_> {
+    pub fn bytes(&mut self, at: u32, b: &[u8]) {
+        let at = at as usize;
+        if let Some(s) = &mut self.seen {
+            s[at..at + b.len()].fill(true);
+        }
+        self.bytes[at..at + b.len()].copy_from_slice(b);
+    }
+
+    pub fn u32(&mut self, at: u32, v: u32) {
+        self.bytes(at, &v.to_le_bytes());
+    }
+
+    pub fn reference(&mut self, at: u32, r: Ref) {
+        let v = match (r, self.to) {
+            (Ref::Raw(v), Some(_)) => v,
+            (Ref::Raw(v), None) if v >= HEAP_BASE && v != u32::MAX => UNRESOLVED,
+            (Ref::Raw(v), None) => v,
+            (Ref::In(name, off), None) => stand_in(name, off),
+            (Ref::In(name, mut off), Some((mem, block))) => {
+                let place = digest::data_ranges(mem, block, named(name)).into_iter().find_map(|(lo, hi)| {
+                    let n = hi - lo;
+                    if off < n {
+                        return Some(lo + off);
+                    }
+                    off -= n;
+                    None
+                });
+                place.unwrap_or_else(|| panic!("a reference past the end of `{name}`"))
+            }
+        };
+        self.u32(at, v);
+    }
+}
+
+fn read_field(mem: &dyn Mem, block: BlockAt, f: &Field) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (lo, hi) in digest::data_ranges(mem, block, f) {
+        let at = out.len();
+        out.resize(at + (hi - lo) as usize, 0);
+        mem.rd_bytes(lo, &mut out[at..]);
+    }
+    out
+}
+
+fn write_field(mem: &mut dyn Mem, block: BlockAt, f: &Field, mut bytes: &[u8]) {
+    for (lo, hi) in digest::data_ranges(mem, block, f) {
+        let Some((now, rest)) = bytes.split_at_checked((hi - lo) as usize) else {
+            panic!("bridge: `{}` is smaller than its place", f.name);
+        };
+        mem.wr_bytes(lo, now);
+        bytes = rest;
+    }
+    assert!(bytes.is_empty(), "bridge: `{}` is larger than its place", f.name);
+}
+
+/// [`State`] beside its shadow, and which of them holds the truth.
+#[derive(Default)]
+pub struct Bridge {
+    state: State,
+    /// The struct holds the truth. Not so at first: the exe's data section is the initial state.
+    owned: bool,
+    /// Whether mistakes are looked for (the module's doc).
+    pub check: bool,
+    /// Under check, while the struct has the truth: the shadow, `[lo, hi)` and its field, in address order.
+    guarded: Vec<(u32, u32, &'static Field)>,
+}
+
+impl Bridge {
+    /// Whether the struct holds the truth.
+    pub fn is_owned(&self) -> bool {
+        self.owned
+    }
+
+    pub fn state(&self) -> &State {
+        assert!(self.owned, "the state is in guest memory now (docs/BRIDGE.md)");
+        &self.state
+    }
+
+    pub fn state_mut(&mut self) -> &mut State {
+        assert!(self.owned, "the state is in guest memory now (docs/BRIDGE.md)");
+        &mut self.state
+    }
+
+    /// [`State::places`].
+    pub fn places(&self, mem: &dyn Mem, block: BlockAt) -> Vec<(u32, u32)> {
+        self.state.places(mem, block)
+    }
+
+    /// Makes guest memory hold the truth. False if it did already.
+    pub fn export(&mut self, mem: &mut dyn Mem, block: BlockAt) -> bool {
+        if !std::mem::take(&mut self.owned) {
+            return false;
+        }
+        if self.check {
+            self.check_pattern(mem);
+            self.guarded.clear();
+        }
+        self.state.parts().into_iter().for_each(|p| export(p, mem, block, self.check));
+        true
+    }
+
+    /// Makes the struct hold the truth. False if it did already.
+    pub fn import(&mut self, mem: &mut dyn Mem, block: BlockAt) -> bool {
+        if std::mem::replace(&mut self.owned, true) {
+            return false;
+        }
+        self.state.parts_mut().into_iter().for_each(|p| import(p, mem, block, self.check));
+        if self.check {
+            self.guard_shadow(mem, block);
+        }
+        true
+    }
+
+    /// Panics if `[addr, addr + len)` touches the shadow while the struct holds the truth. Only under
+    /// check; otherwise there is nothing to compare with.
+    #[inline]
+    pub fn guard(&self, addr: u32, len: usize, what: &str) {
+        if !self.guarded.is_empty() {
+            self.guard_hit(addr, len, what);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn guard_hit(&self, addr: u32, len: usize, what: &str) {
+        let end = addr as u64 + len as u64;
+        let i = self.guarded.partition_point(|g| g.1 <= addr);
+        if let Some((lo, _, f)) = self.guarded.get(i).filter(|g| (g.0 as u64) < end) {
+            panic!(
+                "bridge: {what} of {addr:#x} +{len:#x}, the old place of `{}` ({lo:#x}), which a struct owns now",
+                f.name
+            );
+        }
+    }
+
+    fn guard_shadow(&mut self, mem: &mut dyn Mem, block: BlockAt) {
+        self.guarded.clear();
+        for (_, f) in self.state.fields() {
+            self.guarded.extend(digest::data_ranges(mem, block, f).into_iter().map(|(lo, hi)| (lo, hi, f)));
+        }
+        self.guarded.sort_unstable_by_key(|g| g.0);
+        for &(lo, hi, _) in &self.guarded {
+            mem.wr_bytes(lo, &vec![PATTERN; (hi - lo) as usize]);
+        }
+    }
+
+    /// The pattern is as [`Bridge::guard_shadow`] left it.
+    fn check_pattern(&self, mem: &dyn Mem) {
+        for &(lo, hi, f) in &self.guarded {
+            let mut b = vec![0; (hi - lo) as usize];
+            mem.rd_bytes(lo, &mut b);
+            if let Some(i) = b.iter().position(|b| *b != PATTERN) {
+                panic!(
+                    "bridge: {:#x}, the old place of `{}`, was written: a struct owns it now",
+                    lo + i as u32,
+                    f.name
+                );
+            }
+        }
+    }
+}
+
+fn all_seen(seen: &[bool], f: &Field, what: &str) {
+    if let Some(i) = seen.iter().position(|s| !s) {
+        panic!("bridge: {what} leaves out `{}` {}", f.name, f.locate(i as u32));
+    }
+}
+
+#[cfg(test)]
+#[path = "bridge/tests.rs"]
+mod tests;

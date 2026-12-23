@@ -336,7 +336,7 @@ fn a_clans_building_nearest_to_a_tile_is_the_trading_one() {
 /// The groups of the attack mode 0: group 1 first, then group 0 (which ends the list).
 fn attack_groups(ctx: &mut Ctx, first: &[u32], last: &[u32]) {
     // A seed of 0 would draw the same number for ever.
-    crate::layout::RNG_SEED.set(ctx, 1);
+    ctx.state_mut().rng.seed = 1;
     ctx.wr32(ATTACK_MODES, 1);
     ctx.wr32(ATTACK_MODES + 4, 0);
     for (g, kinds) in [(1u32, first), (0, last)] {
@@ -382,7 +382,7 @@ fn the_last_stores_are_spared_while_there_is_something_else() {
     assert_eq!(pick(c, 0x1014), 1);
     house(c, 7, OTHER, 5, 0x3030);
     for seed in 1..40 {
-        crate::layout::RNG_SEED.set(c, seed);
+        c.state_mut().rng.seed = seed;
         assert_eq!(pick(c, 0x1014), 7, "seed {seed}");
     }
     // With two, they are fair game.
@@ -390,7 +390,7 @@ fn the_last_stores_are_spared_while_there_is_something_else() {
     Building::at(3).set_owner(c, NOBODY);
     let mut picked = std::collections::BTreeSet::new();
     for seed in 1..40 {
-        crate::layout::RNG_SEED.set(c, seed);
+        c.state_mut().rng.seed = seed;
         picked.insert(pick(c, 0x1014));
     }
     assert_eq!(picked.into_iter().collect::<Vec<_>>(), [1, 7]);

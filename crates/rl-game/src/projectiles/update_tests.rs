@@ -188,7 +188,7 @@ fn a_scattered_blast_hits_its_tile_every_other_time() {
     let mut kinds = std::collections::BTreeSet::new();
     let mut tiles = std::collections::BTreeSet::new();
     for seed in 1..400 {
-        crate::layout::RNG_SEED.set(&mut ctx, seed);
+        ctx.state_mut().rng.seed = seed;
         // The draws in their order: whether it moves, the row, the column, the debris.
         let mut s = seed;
         let mut draw = |n| crate::rng::step(&mut s) % n;
@@ -202,7 +202,7 @@ fn a_scattered_blast_hits_its_tile_every_other_time() {
         let r = thing(&mut ctx, 0x21);
         r.set_frame(&mut ctx, 0x14);
         let v = victim(&mut ctx, lands);
-        crate::layout::RNG_SEED.set(&mut ctx, seed);
+        ctx.state_mut().rng.seed = seed;
         update(&mut ctx, r.addr);
         assert_eq!((v.word_9a(&ctx), r.active(&ctx), r.target(&ctx)), (80, 0, lands), "seed {seed}");
         assert!(in_flight(&ctx).iter().any(|s| s.kind == piece), "seed {seed}");
