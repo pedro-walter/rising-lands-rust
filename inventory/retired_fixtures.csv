@@ -1,0 +1,5 @@
+# Fixtures (recorded calls of the original, local/fixtures) that no longer check a port. rl-tool leaves them out and says so.
+# Only for a call that the difftest cannot carry over to moved state (docs/BRIDGE.md): say what it lacks. Never because it fails.
+# The files stay where they are. calls: all, or the numbers of the files (0.bin is 0) with spaces between.
+# test: the unit test that checks instead what the calls checked, crate::path::name.
+addr,calls,reason,test

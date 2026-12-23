@@ -231,7 +231,7 @@ impl Moved {
             reference(&v, &|p| block_at(&m.blocks, p), p, into)
         };
         let r = find(self);
-        if r != Ref::Raw(p) || p < rl_mem::HEAP_BASE || p >= UNKNOWN || self.state.get().is_some() {
+        if r != Ref::Raw(p) || !(rl_mem::HEAP_BASE..UNKNOWN).contains(&p) || self.state.get().is_some() {
             return r;
         }
         let homeless = |b: &&mut Block| {

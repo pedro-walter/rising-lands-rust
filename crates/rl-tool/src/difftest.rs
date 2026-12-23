@@ -2,6 +2,7 @@
 //! through the ports. The fixtures were captured in the emulator (git tag `emu-final`).
 
 use crate::Res;
+use crate::retired::Ledger;
 use rl_game::difftest::{Fixture, Options, run};
 use rl_game::port::{PORTS, Port};
 use std::collections::BTreeMap;
@@ -21,8 +22,8 @@ pub(crate) fn game_bin() -> Res<PathBuf> {
     Ok(p)
 }
 
-/// Fixture files of `dir/<addr>`, in index order.
-fn fixture_files(dir: &Path, addr: u32) -> Vec<PathBuf> {
+/// Fixture files of `dir/<addr>` with their numbers, in index order.
+fn fixture_files(dir: &Path, addr: u32) -> Vec<(u64, PathBuf)> {
     let d = dir.join(format!("{addr:#x}"));
     let mut v: Vec<(u64, PathBuf)> = std::fs::read_dir(d)
         .into_iter()
@@ -34,7 +35,18 @@ fn fixture_files(dir: &Path, addr: u32) -> Vec<PathBuf> {
         })
         .collect();
     v.sort();
-    v.into_iter().map(|x| x.1).collect()
+    v
+}
+
+/// The functions of `dir` that have fixtures.
+fn fixture_dirs(dir: &Path) -> Vec<u32> {
+    let name = |e: std::io::Result<std::fs::DirEntry>| {
+        u32::from_str_radix(e.ok()?.file_name().to_str()?.strip_prefix("0x")?, 16).ok()
+    };
+    let mut v: Vec<u32> = std::fs::read_dir(dir).into_iter().flatten().filter_map(name).collect();
+    v.retain(|a| !fixture_files(dir, *a).is_empty());
+    v.sort_unstable();
+    v
 }
 
 /// The port named by `s`: an address or a suffix of its Rust path.
@@ -97,7 +109,8 @@ impl Budget {
     }
 }
 
-/// Reads `f` and runs it through `p`.
+/// Reads `f` and runs it through `p`. A panic (of the port, or of the bridge at a byte it lost) is an
+/// error that names the fixture.
 pub(crate) fn difftest_fixture(p: &Port, f: &Path, opts: &Options) -> FixtureResult {
     let bytes = std::fs::read(f).map_err(|e| format!("{}: {e}", f.display()))?;
     let fx = Fixture::from_bytes(&bytes).map_err(|e| format!("{}: {e}", f.display()))?;
@@ -105,18 +118,31 @@ pub(crate) fn difftest_fixture(p: &Port, f: &Path, opts: &Options) -> FixtureRes
     if fx.addr != p.addr {
         return Err(format!("{}: fixture of {:#x}", f.display(), fx.addr));
     }
-    let r = run(p, &fx, opts);
+    let r = std::panic::catch_unwind(|| run(p, &fx, opts)).map_err(|e| {
+        let why = e.downcast_ref::<String>().map(String::as_str).or(e.downcast_ref::<&str>().copied());
+        format!("{}: {} panicked: {}", f.display(), p.name, why.unwrap_or("?"))
+    })?;
     Ok((!r.passed()).then_some(r))
 }
 
 /// The ports a difftest runs and their fixtures.
 pub(crate) struct Plan {
     ports: Vec<&'static Port>,
+    /// Without the retired ones.
     files: Vec<Vec<PathBuf>>,
+    /// How many are retired ([`crate::retired`]).
+    retired: Vec<usize>,
+    /// Functions with fixtures, no port and no line in the ledger: nothing checks what they recorded.
+    /// Looked for only when every port runs.
+    orphans: Vec<u32>,
 }
 
 impl Plan {
     pub(crate) fn new(a: &DifftestArgs) -> Res<Plan> {
+        Plan::with(a, &Ledger::load()?)
+    }
+
+    fn with(a: &DifftestArgs, ledger: &Ledger) -> Res<Plan> {
         let mut ports: Vec<&'static Port> = Vec::new();
         if a.ports.is_empty() {
             ports.extend(PORTS.iter());
@@ -125,8 +151,16 @@ impl Plan {
         for s in &a.ports {
             ports.push(find_port(s).ok_or_else(|| format!("no port matches `{s}`"))?);
         }
-        let files = ports.iter().map(|p| fixture_files(&a.dir, p.addr)).collect();
-        Ok(Plan { ports, files })
+        let (mut files, mut retired) = (Vec::new(), Vec::new());
+        for p in &ports {
+            let all = fixture_files(&a.dir, p.addr);
+            let n = all.len();
+            files.push(all.into_iter().filter(|f| !ledger.has(p.addr, f.0)).map(|f| f.1).collect::<Vec<_>>());
+            retired.push(n - files.last().map_or(0, Vec::len));
+        }
+        let mut orphans = if a.ports.is_empty() { fixture_dirs(&a.dir) } else { Vec::new() };
+        orphans.retain(|f| rl_game::port::find(*f).is_none() && !ledger.has_all(*f));
+        Ok(Plan { ports, files, retired, orphans })
     }
 
     /// Every (port, fixture) in order, with the fixture's size (its cost).
@@ -146,7 +180,11 @@ impl Plan {
         let mut results = results.into_iter();
         let mut ok = true;
         let mut summary: BTreeMap<u32, String> = BTreeMap::new();
-        for (p, files) in self.ports.iter().zip(&self.files) {
+        for ((p, files), &retired) in self.ports.iter().zip(&self.files).zip(&self.retired) {
+            if files.is_empty() && retired > 0 {
+                summary.insert(p.addr, format!("{:#x} {}: all {retired} retired", p.addr, p.name));
+                continue;
+            }
             if files.is_empty() {
                 summary.insert(p.addr, format!("{:#x} {}: no fixtures in {}", p.addr, p.name, a.dir.display()));
                 if !a.ports.is_empty() {
@@ -169,12 +207,16 @@ impl Plan {
                 ok = false;
             }
             let state = if pass == files.len() { "pass" } else { "FAIL" };
-            summary.insert(p.addr, format!("{:#x} {}: {pass}/{} {state}", p.addr, p.name, files.len()));
+            let retired = if retired > 0 { format!(", {retired} retired") } else { String::new() };
+            summary.insert(p.addr, format!("{:#x} {}: {pass}/{} {state}{retired}", p.addr, p.name, files.len()));
         }
         for s in summary.values() {
             println!("{s}");
         }
-        Ok(ok)
+        for a in &self.orphans {
+            println!("{a:#x}: fixtures without a port, and not in inventory/retired_fixtures.csv FAIL");
+        }
+        Ok(ok && self.orphans.is_empty())
     }
 }
 
@@ -273,6 +315,40 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Retired fixtures are left out and counted; a function without a port needs a line in the ledger.
+    #[test]
+    fn retired_fixtures_do_not_run() {
+        let dir = std::env::temp_dir().join(format!("rl-tool-difftest-retired-{}", std::process::id()));
+        let good = rng_fixture();
+        let mut bad = good.clone();
+        bad.exit.eax = 1;
+        for (addr, n, f) in [("0x4704dc", 0, &good), ("0x4704dc", 1, &bad), ("0x400010", 0, &good)] {
+            std::fs::create_dir_all(dir.join(addr)).unwrap();
+            std::fs::write(dir.join(addr).join(format!("{n}.bin")), f.to_bytes()).unwrap();
+        }
+        let run = |rows: &str, ports: &[&str]| {
+            let a = DifftestArgs {
+                dir: dir.clone(),
+                opts: Options::default(),
+                verbose: false,
+                ports: ports.iter().map(|p| p.to_string()).collect(),
+                jobs: 1,
+            };
+            let ledger = Ledger::parse(&format!("addr,calls,reason,test\n{rows}")).unwrap();
+            let plan = Plan::with(&a, &ledger).unwrap();
+            let results: Vec<_> = plan.items().iter().map(|(p, f, _)| difftest_fixture(p, f, &a.opts)).collect();
+            (results.len(), plan.report(&a, results).unwrap())
+        };
+        assert_eq!(run("", &["0x4704dc"]), (2, false));
+        assert_eq!(run("0x4704dc,1,why,a::b\n", &["0x4704dc"]), (1, true));
+        assert_eq!(run("0x4704dc,all,why,a::b\n", &["0x4704dc"]), (0, true));
+        // All ports: 0x400010 has none.
+        assert_eq!(run("0x4704dc,1,why,a::b\n", &[]), (1, false));
+        assert_eq!(run("0x4704dc,1,why,a::b\n0x400010,0,why,a::b\n", &[]), (1, false), "not all of them");
+        assert_eq!(run("0x4704dc,1,why,a::b\n0x400010,all,why,a::b\n", &[]), (1, true));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn fixture_files_are_in_index_order() {
         let dir = std::env::temp_dir().join(format!("rl-tool-difftest-order-{}", std::process::id()));
@@ -282,7 +358,7 @@ pub(crate) mod tests {
         }
         let names: Vec<String> = fixture_files(&dir, 0x401000)
             .iter()
-            .map(|p| p.file_name().unwrap().to_str().unwrap().to_string())
+            .map(|(_, p)| p.file_name().unwrap().to_str().unwrap().to_string())
             .collect();
         assert_eq!(names, ["0.bin", "2.bin", "10.bin"]);
         assert!(fixture_files(&dir, 0x999).is_empty());

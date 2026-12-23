@@ -1489,7 +1489,9 @@ fn run_from(empty: &State, port: &Port, fx: &Fixture, opts: &Options) -> Report 
     }
     let (mut rep, _) = run_once(empty, port, fx, opts, FILLS[1]);
     if !rep.passed() {
-        rep.moved.push("the port uses bytes of it that the original did not read: other values there, another result".into());
+        rep.moved.push(
+            "the port uses bytes of it that the original did not read: other values there, another result".into(),
+        );
     }
     rep
 }

@@ -70,7 +70,8 @@ fn adds_the_seed(ctx: &mut Ctx) {
 #[test]
 fn a_byte_the_original_did_not_read_is_found_by_its_effect() {
     // The original's result is what the first filling gives, by chance: the second does not.
-    let r = check(&State::default(), &fixture(0x7104, 0, &[(0x5000, &[1])], &[(0x5000, &[1u8.wrapping_add(FILLS[0])])]));
+    let r =
+        check(&State::default(), &fixture(0x7104, 0, &[(0x5000, &[1])], &[(0x5000, &[1u8.wrapping_add(FILLS[0])])]));
     assert!(r.moved[0].contains("the original did not read"), "{r}");
     assert_eq!(r.writes.len(), 1);
     // Looked at and without effect: allowed.
@@ -266,21 +267,19 @@ thread_local! {
 fn as_recorded(ctx: &mut Ctx, regs: &mut Regs) {
     let f = CALL.take();
     // The record's address is in EAX wherever the pointer to the table is not read.
-    let _ = ctx.reference(regs.eax, &[FIELD]);
+    ctx.reference(regs.eax, &[FIELD]);
+    let table = ctx.address(Ref::In(FIELD, 0));
     for (a, bytes) in &f.writes {
-        for (i, &b) in bytes.iter().enumerate() {
-            let a = a + i as u32;
-            match ctx.reference(a, &[FIELD, "rng.seed"]) {
-                Ref::In("rng.seed", at) => {
-                    let seed = &mut ctx.state_mut().rng.seed;
-                    let mut v = seed.to_le_bytes();
-                    v[at as usize] = b;
-                    *seed = u32::from_le_bytes(v);
-                }
-                Ref::In(_, at) => {
-                    ctx.state_mut().trial.records[(at / 0x38) as usize][(at % 0x38) as usize] = b;
-                }
-                Ref::Raw(_) => ctx.wr8(a, b),
+        for (a, &b) in (*a..).zip(bytes) {
+            if (table..table + LEN).contains(&a) {
+                let at = (a - table) as usize;
+                ctx.state_mut().trial.records[at / 0x38][at % 0x38] = b;
+            } else if (SEED..SEED + 4).contains(&a) {
+                let seed = &mut ctx.state_mut().rng.seed;
+                let shift = (a - SEED) * 8;
+                *seed = *seed & !(0xff << shift) | (b as u32) << shift;
+            } else {
+                ctx.wr8(a, b);
             }
         }
     }
@@ -302,9 +301,8 @@ fn recorded_calls(dir: &std::path::Path) -> [usize; 3] {
     for file in std::fs::read_dir(dir).unwrap() {
         let file = file.unwrap().path();
         let f = Fixture::from_bytes(&std::fs::read(&file).unwrap()).unwrap();
-        let touches = |lo: u32, n: u32| {
-            f.reads.iter().chain(&f.writes).any(|(a, v)| *a < lo + n && a + v.len() as u32 > lo)
-        };
+        let touches =
+            |lo: u32, n: u32| f.reads.iter().chain(&f.writes).any(|(a, v)| *a < lo + n && a + v.len() as u32 > lo);
         if let Some((_, p)) = TRIAL.iter().find(|t| t.0 == f.addr) {
             let r = check(&moved(), &Fixture { addr: *p, ..f.clone() });
             assert!(r.passed(), "{}: {r}", file.display());
