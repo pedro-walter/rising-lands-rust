@@ -1,0 +1,278 @@
+//! Campaigns (P6-44, `docs/CAMPAIGN_PLAN.md`): the folder `campaigns/<id>/` in the user directory with a
+//! campaign's ten save slots ([`crate::vfs::Slots`]), its autosaves, the checkpoint of each mission,
+//! and `campaign.txt`. Every file here is written whole under another name and then renamed, so
+//! that no crash leaves half of one.
+
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    thread::JoinHandle,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+/// The folder of the campaigns in the user directory.
+pub const FOLDER: &str = "campaigns";
+/// The file that says what a campaign is.
+pub const FILE: &str = "campaign.txt";
+/// The folder, among them, of the campaign that the game makes by itself. Its name is fixed, so that its
+/// saves are found again also if `campaign.txt` is lost.
+pub const AUTOMATIC: &str = "0";
+/// The version of the folder's layout.
+const FORMAT: u32 = 1;
+/// How many autosaves are kept.
+pub const AUTOSAVES: usize = 3;
+/// What a file is called until it is whole.
+const UNFINISHED: &str = ".new";
+
+/// A campaign: its folder, which is there once [`Campaign::store`] has run, and what `campaign.txt` says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Campaign {
+    pub dir: PathBuf,
+    /// Empty for the campaign that the game made by itself.
+    pub name: String,
+    /// Seconds since 1970, UTC; 0 when not known.
+    pub created: u64,
+    pub played: u64,
+    /// The name of its rules (`rl_game::rules::Rules::name`); none until they are settled.
+    pub rules: Option<String>,
+    /// The campaign of the saves from before there were campaigns ([`AUTOMATIC`]): a slot it has not written yet shows
+    /// the user directory's file, which stays there as it is.
+    pub older_saves: bool,
+    /// Lines of the file this build does not know.
+    unknown: Vec<String>,
+}
+
+/// What a saved game is, in a campaign.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    /// The start of this mission.
+    Checkpoint(u8),
+    /// An autosave, by its number: a later one has a higher number.
+    Autosave(u32),
+    /// The player's own, in this slot (0 to 9).
+    Slot(u8),
+}
+
+/// A saved game of a campaign.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Save {
+    pub kind: Kind,
+    pub path: PathBuf,
+    pub mission: u8,
+    /// The name the game gave it (empty in the oldest formats).
+    pub name: String,
+    pub modified: SystemTime,
+}
+
+/// The slot (0 to 9) a file name of the original stands for.
+pub fn slot_of(name: &str) -> Option<u8> {
+    match name.to_ascii_lowercase().as_bytes() {
+        [b's', b'a', b'v', b'e', d @ b'0'..=b'9', b'.', b's', b'a', b'v'] => Some(d - b'0'),
+        _ => None,
+    }
+}
+
+/// `now` as `campaign.txt` has it.
+pub fn seconds(now: SystemTime) -> u64 {
+    now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// The name `path` has until it is whole.
+pub(crate) fn unfinished(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(UNFINISHED);
+    path.with_file_name(name)
+}
+
+/// Writes the file `path` with `data`, or leaves it as it was.
+pub fn write_whole(path: &Path, data: &[u8]) -> io::Result<()> {
+    let new = unfinished(path);
+    let mut f = File::create(&new)?;
+    let done = f.write_all(data).and_then(|()| f.sync_all());
+    drop(f);
+    let done = done.and_then(|()| fs::rename(&new, path));
+    if done.is_err() {
+        let _ = fs::remove_file(&new);
+    }
+    done
+}
+
+impl Campaign {
+    fn new(dir: PathBuf) -> Campaign {
+        Campaign {
+            older_saves: dir.file_name().is_some_and(|n| n == AUTOMATIC),
+            dir,
+            name: String::new(),
+            created: 0,
+            played: 0,
+            rules: None,
+            unknown: Vec::new(),
+        }
+    }
+
+    /// The campaign in the folder `dir`.
+    pub fn read(dir: &Path) -> io::Result<Campaign> {
+        let text = fs::read_to_string(dir.join(FILE))?;
+        let mut c = Campaign::new(dir.to_path_buf());
+        for line in text.lines() {
+            let (key, value) = line.split_once('=').unwrap_or((line, ""));
+            match key {
+                "format" => {}
+                "name" => c.name = value.into(),
+                "created" => c.created = value.parse().unwrap_or(0),
+                "played" => c.played = value.parse().unwrap_or(0),
+                "rules" => c.rules = Some(value.into()),
+                _ => c.unknown.push(line.into()),
+            }
+        }
+        Ok(c)
+    }
+
+    /// The campaigns of a user directory, in the order of their folders' names.
+    pub fn all(userdir: &Path) -> Vec<Campaign> {
+        let dirs = fs::read_dir(userdir.join(FOLDER)).into_iter().flatten().flatten();
+        let mut v: Vec<_> = dirs.filter_map(|d| Campaign::read(&d.path()).ok()).collect();
+        v.sort_by(|a, b| a.dir.cmp(&b.dir));
+        v
+    }
+
+    /// The campaign the game makes by itself, the one of the older saves. Nothing is written: until
+    /// [`Campaign::store`] it may only be in memory.
+    pub fn automatic(userdir: &Path) -> Campaign {
+        let dir = userdir.join(FOLDER).join(AUTOMATIC);
+        Campaign::read(&dir).unwrap_or_else(|_| Campaign::new(dir))
+    }
+
+    /// Writes `campaign.txt`, and makes the folder if it is not there.
+    pub fn store(&self) -> io::Result<()> {
+        fs::create_dir_all(&self.dir)?;
+        let line = |s: &str| s.replace(['\r', '\n'], " ");
+        let mut t =
+            format!("format={FORMAT}\nname={}\ncreated={}\nplayed={}\n", line(&self.name), self.created, self.played);
+        if let Some(r) = &self.rules {
+            t += &format!("rules={}\n", line(r));
+        }
+        for l in &self.unknown {
+            t += &format!("{l}\n");
+        }
+        write_whole(&self.dir.join(FILE), t.as_bytes())
+    }
+
+    /// Where the checkpoint of `mission` is.
+    pub fn checkpoint(&self, mission: u8) -> PathBuf {
+        self.dir.join(format!("mission{mission:02}.sav"))
+    }
+
+    /// The autosaves, from the first to the last written.
+    fn autosaves(&self) -> Vec<(u32, PathBuf)> {
+        let mut v: Vec<_> =
+            self.files().filter_map(|(k, p)| if let Kind::Autosave(n) = k { Some((n, p)) } else { None }).collect();
+        v.sort();
+        v
+    }
+
+    /// Keeps `data` as the newest autosave, and the last [`AUTOSAVES`] of them. An older one goes only
+    /// once the new one is whole.
+    pub fn autosave(&self, data: &[u8]) -> io::Result<()> {
+        let mut old = self.autosaves();
+        let n = old.last().map_or(1, |a| a.0.saturating_add(1));
+        write_whole(&self.dir.join(format!("auto{n:06}.sav")), data)?;
+        old.truncate((old.len() + 1).saturating_sub(AUTOSAVES));
+        for (_, path) in old {
+            let _ = fs::remove_file(path);
+        }
+        Ok(())
+    }
+
+    /// The files of the folder that are saved games by their names.
+    fn files(&self) -> impl Iterator<Item = (Kind, PathBuf)> {
+        fs::read_dir(&self.dir).into_iter().flatten().flatten().filter_map(|e| {
+            let name = e.file_name().to_str()?.to_ascii_lowercase();
+            let number = |prefix: &str| -> Option<u32> {
+                let digits = name.strip_prefix(prefix)?.strip_suffix(".sav")?;
+                digits.bytes().all(|b| b.is_ascii_digit()).then(|| digits.parse().ok())?
+            };
+            let kind = slot_of(&name)
+                .map(Kind::Slot)
+                .or_else(|| number("auto").map(Kind::Autosave))
+                .or_else(|| number("mission").and_then(|n| n.try_into().ok()).map(Kind::Checkpoint))?;
+            Some((kind, e.path()))
+        })
+    }
+
+    /// Every saved game of the campaign, the newest first. `userdir` is where the older saves are, those
+    /// of [`Campaign::older_saves`]. A file that is no saved game is left out.
+    pub fn saves(&self, userdir: &Path) -> Vec<Save> {
+        let mut files: Vec<_> = self.files().collect();
+        if self.older_saves {
+            let old = fs::read_dir(userdir).into_iter().flatten().flatten();
+            for (kind, path) in old.filter_map(|e| Some((Kind::Slot(slot_of(e.file_name().to_str()?)?), e.path()))) {
+                if files.iter().all(|f| f.0 != kind) {
+                    files.push((kind, path));
+                }
+            }
+        }
+        let mut v: Vec<_> = files.into_iter().filter_map(|(kind, path)| read_save(kind, path)).collect();
+        v.sort_by(|a, b| (b.modified, b.kind).cmp(&(a.modified, a.kind)));
+        v
+    }
+
+    /// The newest saved game of the campaign, whatever its kind: what "continue" loads.
+    pub fn newest(&self, userdir: &Path) -> Option<Save> {
+        self.saves(userdir).into_iter().next()
+    }
+}
+
+/// The head of a saved game: `SAV`, the version digit, from version 3 on a name of 0x20 bytes, and the
+/// mission. The oldest format starts with the mission.
+fn read_save(kind: Kind, path: PathBuf) -> Option<Save> {
+    let mut f = File::open(&path).ok()?;
+    let modified = f.metadata().and_then(|m| m.modified()).ok()?;
+    let mut head = Vec::new();
+    Read::by_ref(&mut f).take(0x25).read_to_end(&mut head).ok()?;
+    let (name, at) = match head.strip_prefix(b"SAV") {
+        Some([v, rest @ ..]) if *v >= b'3' => (rest.get(..0x20)?, 0x24),
+        Some(_) => (&[][..], 4),
+        None => (&[][..], 0),
+    };
+    let mission = *head.get(at)?;
+    let name = name.iter().take_while(|&&b| b != 0).map(|&b| char::from(b)).collect();
+    (mission != 0).then_some(Save { kind, path, mission, name, modified })
+}
+
+/// Writes files on a thread of its own, one after the other, so that the game does not wait for the
+/// disk. Dropping it waits for the last one.
+#[derive(Default)]
+pub struct Writer {
+    job: Option<JoinHandle<io::Result<()>>>,
+}
+
+impl Writer {
+    /// Runs `write` on the thread, after what it is at now. Answers the error of the one before.
+    pub fn start(&mut self, write: impl FnOnce() -> io::Result<()> + Send + 'static) -> io::Result<()> {
+        let last = self.wait();
+        self.job = Some(std::thread::spawn(write));
+        last
+    }
+
+    /// The end of the last one, if it is over; an error is told once.
+    pub fn poll(&mut self) -> io::Result<()> {
+        if self.job.as_ref().is_some_and(JoinHandle::is_finished) { self.wait() } else { Ok(()) }
+    }
+
+    /// Waits for the last one.
+    pub fn wait(&mut self) -> io::Result<()> {
+        self.job.take().map_or(Ok(()), |j| j.join().unwrap_or_else(|_| Err(io::Error::other("the writer stopped"))))
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        let _ = self.wait();
+    }
+}
+
+#[cfg(test)]
+#[path = "campaign_tests.rs"]
+mod tests;

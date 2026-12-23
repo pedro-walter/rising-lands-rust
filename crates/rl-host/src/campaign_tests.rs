@@ -1,0 +1,275 @@
+use super::*;
+use crate::vfs::{Slots, Vfs};
+use std::time::Duration;
+
+struct Dir(PathBuf);
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+impl std::ops::Deref for Dir {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+fn dir(name: &str) -> Dir {
+    let d = std::env::temp_dir().join(format!("rl-campaign-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    Dir(d)
+}
+
+/// The head of a save of the last format.
+fn save(mission: u8, name: &str) -> Vec<u8> {
+    let mut v = b"SAV6".to_vec();
+    v.extend(name.bytes());
+    v.resize(0x24, 0);
+    v.push(mission);
+    v.extend([0; 40]);
+    v
+}
+
+fn put(path: &Path, data: &[u8], age: u64) {
+    fs::write(path, data).unwrap();
+    let t = SystemTime::now() - Duration::from_secs(age);
+    File::options().write(true).open(path).unwrap().set_modified(t).unwrap();
+}
+
+/// Every file under `d`, with what it holds.
+fn all(d: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut v = Vec::new();
+    for e in fs::read_dir(d).into_iter().flatten().flatten() {
+        let name = e.file_name().into_string().unwrap();
+        match e.path().is_dir() {
+            true => v.extend(all(&e.path()).into_iter().map(|(n, b)| (format!("{name}/{n}"), b))),
+            false => v.push((name, fs::read(e.path()).unwrap())),
+        }
+    }
+    v.sort();
+    v
+}
+
+fn vfs(user: &Path, slots: Option<Slots>) -> Vfs {
+    let mut v = Vfs::new(user.join("no-install"), user.join("no-disc"), user.to_path_buf());
+    v.slots = slots;
+    v
+}
+
+fn write(v: &mut Vfs, path: &str, data: &[u8]) {
+    let h = v.open(path, true, true).unwrap();
+    assert_eq!(v.write(h, data), data.len());
+    assert!(v.close(h));
+}
+
+fn read(v: &mut Vfs, path: &str) -> Option<Vec<u8>> {
+    let h = v.open(path, false, false)?;
+    let mut b = Vec::new();
+    v.file(h).unwrap().read_to_end(&mut b).unwrap();
+    v.close(h);
+    Some(b)
+}
+
+#[test]
+fn campaign_text_survives_a_round_trip_with_what_it_does_not_know() {
+    let d = dir("text");
+    let mut c = Campaign::automatic(&d);
+    assert_eq!((c.dir.clone(), c.older_saves, c.rules.clone()), (d.join("campaigns/0"), true, None));
+    assert_eq!(all(&d), [], "nothing is written until the campaign is stored");
+    c.name = "uma\nlinha".into();
+    (c.created, c.played, c.rules) = (5, 7, Some("fixed-no-c40".into()));
+    c.unknown = vec!["color=red".into(), "remark".into()];
+    c.store().unwrap();
+    c.name = "uma linha".into();
+    assert_eq!(Campaign::read(&c.dir).unwrap(), c);
+    assert_eq!(Campaign::automatic(&d), c, "the same one the next time");
+}
+
+#[test]
+fn the_automatic_campaign_is_found_without_its_text() {
+    let d = dir("automatic");
+    let other = Campaign { name: "B".into(), ..Campaign::new(d.join("campaigns/1")) };
+    assert!(!other.older_saves);
+    other.store().unwrap();
+    let c = Campaign::automatic(&d);
+    c.store().unwrap();
+    assert_eq!(Campaign::all(&d), [c.clone(), other]);
+    fs::write(c.dir.join("save1.sav"), "mine").unwrap();
+    fs::remove_file(c.dir.join(FILE)).unwrap();
+    assert_eq!(Campaign::automatic(&d), c);
+}
+
+/// The owner's rule: the saves from before campaigns are seen and loaded, and never touched.
+#[test]
+fn older_saves_show_in_the_slots_and_are_never_touched() {
+    let d = dir("older");
+    fs::write(d.join("save0.sav"), "old 0").unwrap();
+    fs::write(d.join("SAVE3.SAV"), "old 3").unwrap();
+    let before = all(&d);
+    let c = Campaign::automatic(&d);
+    let mut v = vfs(&d, Some(Slots { dir: c.dir.clone(), older_saves: c.older_saves }));
+    assert_eq!(read(&mut v, "save0.sav").unwrap(), b"old 0");
+    assert_eq!(read(&mut v, "C:\\RISING\\Save3.sav").unwrap(), b"old 3");
+    assert_eq!(read(&mut v, "save1.sav"), None);
+    assert_eq!(all(&d), before, "looking writes nothing");
+    write(&mut v, "save3.sav", b"new 3");
+    write(&mut v, "save1.sav", b"new 1");
+    assert_eq!(read(&mut v, "save3.sav").unwrap(), b"new 3");
+    assert_eq!(read(&mut v, "save1.sav").unwrap(), b"new 1");
+    assert_eq!(read(&mut v, "save0.sav").unwrap(), b"old 0");
+    // Open for writing without starting afresh, and a delete.
+    let h = v.open("save0.sav", true, false).unwrap();
+    assert_eq!(v.write(h, b"NEW"), 3);
+    v.close(h);
+    assert_eq!(read(&mut v, "save0.sav").unwrap(), b"NEW 0");
+    assert!(v.delete("save3.sav"));
+    assert!(!v.delete("save3.sav"), "the older one is left, and stays");
+    assert_eq!(read(&mut v, "save3.sav").unwrap(), b"old 3");
+    let now = all(&d);
+    assert!(before.iter().all(|f| now.contains(f)), "{now:?}");
+    let names: Vec<_> = now.iter().map(|f| f.0.as_str()).collect();
+    assert_eq!(names, ["SAVE3.SAV", "campaigns/0/save0.sav", "campaigns/0/save1.sav", "save0.sav"]);
+}
+
+#[test]
+fn another_campaign_has_only_its_own_slots() {
+    let d = dir("own");
+    fs::write(d.join("save0.sav"), "old").unwrap();
+    let mut v = vfs(&d, Some(Slots { dir: d.join("campaigns/2"), older_saves: false }));
+    assert_eq!(read(&mut v, "save0.sav"), None);
+    // Only the ten slots are the campaign's.
+    write(&mut v, "save10.sav", b"a");
+    write(&mut v, "options.bin", b"b");
+    write(&mut v, "sub\\save0.sav", b"c");
+    let names: Vec<_> = all(&d).into_iter().map(|f| f.0).collect();
+    assert_eq!(names, ["options.bin", "save0.sav", "save10.sav", "sub/save0.sav"]);
+    // Without a campaign the slots are where they always were.
+    let mut v = vfs(&d, None);
+    write(&mut v, "save0.sav", b"mine");
+    assert_eq!(fs::read(d.join("save0.sav")).unwrap(), b"mine");
+}
+
+#[test]
+fn a_slot_is_replaced_only_by_a_whole_save() {
+    let d = dir("whole");
+    let slots = || Some(Slots { dir: d.join("campaigns/0"), older_saves: true });
+    let mut v = vfs(&d, slots());
+    write(&mut v, "save2.sav", b"first");
+    // The game stops in the middle of a save.
+    let h = v.open("save2.sav", true, true).unwrap();
+    v.write(h, b"ha");
+    assert_eq!(fs::read(d.join("campaigns/0/save2.sav")).unwrap(), b"first");
+    drop(v);
+    let mut v = vfs(&d, slots());
+    assert_eq!(read(&mut v, "save2.sav").unwrap(), b"first");
+    assert!(!v.save_failed);
+    // The last step fails: something that cannot be replaced is in the way.
+    fs::create_dir_all(d.join("campaigns/0/save4.sav/x")).unwrap();
+    let h = v.open("save4.sav", true, true).unwrap();
+    v.write(h, b"lost");
+    v.close(h);
+    assert!(v.save_failed);
+    assert!(!d.join("campaigns/0/save4.sav.new").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_disk_leaves_the_old_save() {
+    let d = dir("full");
+    let mut v = vfs(&d, Some(Slots { dir: d.join("c"), older_saves: false }));
+    write(&mut v, "save0.sav", b"first");
+    // `/dev/full` takes no byte.
+    std::os::unix::fs::symlink("/dev/full", d.join("c/save0.sav.new")).unwrap();
+    let h = v.open("save0.sav", true, true).unwrap();
+    assert_eq!(v.write(h, b"second"), 0);
+    v.close(h);
+    assert!(v.save_failed);
+    assert_eq!(read(&mut v, "save0.sav").unwrap(), b"first");
+    // The same for the host's own files.
+    std::os::unix::fs::symlink("/dev/full", d.join("c/save0.sav.new")).unwrap();
+    assert!(write_whole(&d.join("c/save0.sav"), b"second").is_err());
+    assert_eq!(read(&mut v, "save0.sav").unwrap(), b"first");
+    assert!(!d.join("c/save0.sav.new").exists());
+}
+
+#[test]
+fn the_last_three_autosaves_are_kept() {
+    let d = dir("auto");
+    let c = Campaign::automatic(&d);
+    assert!(c.autosave(b"x").is_err(), "the folder is not there");
+    c.store().unwrap();
+    // Not the game's: they stay, and count for nothing.
+    for f in ["auto.sav", "auto7x.sav", "auto000009.txt", "save1.sav", "mission01.sav"] {
+        fs::write(c.dir.join(f), f).unwrap();
+    }
+    for i in 1..=5u8 {
+        c.autosave(&[i]).unwrap();
+        let v: Vec<_> = c.autosaves().iter().map(|(_, p)| fs::read(p).unwrap()[0]).collect();
+        assert_eq!(v, (i.saturating_sub(2).max(1)..=i).collect::<Vec<_>>());
+    }
+    assert_eq!(all(&c.dir).len(), 3 + 5 + 1);
+}
+
+#[test]
+fn the_newest_save_is_found_whatever_its_kind() {
+    let d = dir("newest");
+    let mut c = Campaign::automatic(&d);
+    assert_eq!(c.newest(&d), None);
+    put(&d.join("save4.sav"), &save(2, "Mission 2(1)"), 500);
+    let n = c.newest(&d).unwrap();
+    assert_eq!((n.kind, n.mission, n.name.as_str()), (Kind::Slot(4), 2, "Mission 2(1)"));
+    assert_eq!(n.path, d.join("save4.sav"));
+    c.store().unwrap();
+    put(&c.checkpoint(3), &save(3, "c"), 400);
+    assert_eq!(c.newest(&d).unwrap().kind, Kind::Checkpoint(3));
+    put(&c.dir.join("auto000002.sav"), &save(3, "a"), 300);
+    assert_eq!(c.newest(&d).unwrap().kind, Kind::Autosave(2));
+    put(&c.dir.join("save1.sav"), &save(3, "s"), 200);
+    assert_eq!(c.newest(&d).unwrap().kind, Kind::Slot(1));
+    // What the slot shows is what counts: the campaign's own save hides the older one.
+    put(&d.join("save1.sav"), &save(9, "old"), 100);
+    assert_eq!(c.newest(&d).unwrap().mission, 3);
+    // Not saved games: empty, cut short, unfinished.
+    put(&c.dir.join("save5.sav"), b"", 50);
+    put(&c.dir.join("save6.sav"), &save(4, "x")[..0x24], 50);
+    put(&c.dir.join("save7.sav.new"), &save(4, "x"), 50);
+    assert_eq!(c.newest(&d).unwrap().kind, Kind::Slot(1));
+    // The older formats: no name, and no head.
+    put(&c.dir.join("save8.sav"), &[b"SAV2".as_slice(), &[6; 40]].concat(), 40);
+    let n = c.newest(&d).unwrap();
+    assert_eq!((n.mission, n.name.as_str()), (6, ""));
+    put(&c.dir.join("save9.sav"), &[7; 40], 30);
+    assert_eq!(c.newest(&d).unwrap().mission, 7);
+    let kinds: Vec<_> = c.saves(&d).iter().map(|s| s.kind).collect();
+    use Kind::*;
+    assert_eq!(kinds, [Slot(9), Slot(8), Slot(1), Autosave(2), Checkpoint(3), Slot(4)]);
+    c.older_saves = false;
+    assert_eq!(c.saves(&d).len(), 5, "another campaign does not have the older ones");
+}
+
+#[test]
+fn the_writer_runs_one_after_the_other_and_tells_an_error_once() {
+    let d = dir("writer");
+    let mut w = Writer::default();
+    let f = d.join("f");
+    for i in 0..4u8 {
+        let f = f.clone();
+        w.start(move || write_whole(&f, &[i])).unwrap();
+    }
+    let bad = d.join("no/f");
+    w.start(move || write_whole(&bad, &[9])).unwrap();
+    while w.job.as_ref().is_some_and(|j| !j.is_finished()) {
+        std::thread::yield_now();
+    }
+    assert_eq!(fs::read(&f).unwrap(), [3]);
+    assert!(w.poll().is_err());
+    assert!(w.poll().is_ok());
+    let g = f.clone();
+    w.start(move || write_whole(&g, &[5])).unwrap();
+    drop(w);
+    assert_eq!(fs::read(&f).unwrap(), [5], "dropping it waits");
+}
