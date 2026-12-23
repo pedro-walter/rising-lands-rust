@@ -99,7 +99,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-40 | Options rows for the new features, the rules profile and C40 (done) | P6-05, P6-06 | sonnet |
 | P6-42 | Control groups: double press centres the view (done) | P6-14 | sonnet |
 | P6-43 | Research progress shown during a mission (done) | P6-14 | sonnet |
-| P6-44 | Campaigns: folders, checkpoints, autosave (`docs/CAMPAIGN_PLAN.md`; P6-51 and P6-52 follow) | P6-40 | opus |
+| P6-44 | Campaigns: folders, checkpoints, autosave (`docs/CAMPAIGN_PLAN.md`; P6-51 and P6-52 follow; done) | P6-40 | opus |
 | P6-45 | Mod folder: loose files (done) | P6-14 | opus |
 | P6-47 | Skirmish trial (done) | P6-14 | opus |
 | P6-53 | Study: changing the rules midway (`docs/CAMPAIGN_PLAN.md`) | P6-06 | opus |
