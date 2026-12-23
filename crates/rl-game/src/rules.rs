@@ -75,6 +75,13 @@ pub enum Fix {
     /// A unit learns nothing from the shots of the one that had its slot before
     /// ([`crate::projectiles::forget_shooter`]).
     C44,
+    /// A farm squad that was defended gives up the field it has now, not the one it had when the
+    /// defence began ([`crate::ai::resource_steps::release_field`]).
+    C45,
+    /// A task whose script runs on without end within one tick rests ([`crate::ai::tasks::run_list`]).
+    C46,
+    /// The stores look as full as they are after a load ([`crate::savegame::load_game`]).
+    C47,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -162,7 +169,10 @@ impl Rules {
             | Fix::C41
             | Fix::C42
             | Fix::C43
-            | Fix::C44 => self.profile == Profile::Fixed,
+            | Fix::C44
+            | Fix::C45
+            | Fix::C46
+            | Fix::C47 => self.profile == Profile::Fixed,
             Fix::C40 => self.profile == Profile::Fixed && !self.c40_off,
         }
     }
@@ -188,7 +198,8 @@ mod tests {
         let from_c26 = [Fix::C26, Fix::C27, Fix::C28, Fix::C29, Fix::C30, Fix::C31];
         let from_c32 = [Fix::C32, Fix::C33, Fix::C34, Fix::C35, Fix::C36, Fix::C37, Fix::C38, Fix::C39];
         let others = [Fix::C22, Fix::C23, Fix::C24, Fix::C25, Fix::C40, Fix::C41, Fix::C42, Fix::C43, Fix::C44];
-        for fix in others.into_iter().chain(from_c26).chain(from_c32) {
+        let from_c45 = [Fix::C45, Fix::C46, Fix::C47];
+        for fix in others.into_iter().chain(from_c45).chain(from_c26).chain(from_c32) {
             assert!(!Rules::default().has(fix), "{fix:?}");
             assert!(Rules::from(Profile::Fixed).has(fix), "{fix:?}");
         }
