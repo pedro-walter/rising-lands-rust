@@ -28,7 +28,7 @@ fn set_u16(m: &mut (impl AsCore + ?Sized), addr: u32, v: u16) {
     wr_bytes(m, addr, &v.to_le_bytes());
 }
 
-pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | dp <join id [nome] | left id | lost | host | cmd de comando [args...] | msg de para bytes...> | snap | diff | help";
+pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | dp <join id [nome] | left id | lost | host | cmd de comando [args...] | msg de para bytes...> | snap | diff | save <arquivo> | help";
 
 /// Memory snapshot taken by `snap`, for `diff` (region start, bytes).
 static SNAP: std::sync::Mutex<Vec<(u64, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
@@ -362,6 +362,11 @@ fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
                 Err(e) => e,
             }
         }
+        // `save <file>`: what a save would hold now, the game untouched (P6-44).
+        ["save", file] => match std::fs::write(file, crate::snapshot::take(uc.core_mut())) {
+            Ok(()) => format!("SALVO: {file}"),
+            Err(e) => format!("ERRO: {e}"),
+        },
         // `call <addr> [eax edx ebx ecx] [stack...] [esi=v] [edi=v]`: runs any guest function (hex numbers) and
         // prints EAX, for tests of game logic. Values past the fourth are pushed as stack arguments.
         ["call", addr, args @ ..] => {

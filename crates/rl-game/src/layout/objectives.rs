@@ -31,6 +31,9 @@ pub const OBJECTIVE_DONE_TICKS: Global<u16> = Global::new(0x4e061c);
 /// [`OBJECTIVE_DONE_TICKS`] as the dword the game tick counts.
 pub const DONE_TICKS: Global<u32> = Global::new(OBJECTIVE_DONE_TICKS.addr);
 
+/// Whether the objectives are met, or the game is lost (`objectives::check`).
+pub const OBJECTIVES_MET: Global<u8> = Global::new(0x4e05a0);
+
 /// The locked block of objective graphics loaded by `0x45a4c1` and freed by `0x45a5f8`; 0 when
 /// none is loaded.
 pub const OBJECTIVE_GFX: Global<u32> = Global::new(0x4e1d9c);

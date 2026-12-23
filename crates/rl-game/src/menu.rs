@@ -5,7 +5,7 @@ use crate::layout::objectives::DONE_TICKS;
 use crate::layout::sprites::DEFAULT_TABLE_DIRTY;
 use crate::layout::units::LIST_OWNER;
 use crate::misc::slots::layout_slots;
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Began, Ctx, Mem, port};
 use crate::screen::change::set_screen;
 use crate::{campaign, multiplayer, players, savefile, savegame, tick};
 
@@ -82,6 +82,7 @@ pub fn choose(ctx: &mut Ctx, owner: u8, screen: u8, index: u16) {
         (0xc, _) => {
             if saved(ctx, slot) {
                 savegame::load_game(ctx, slot);
+                ctx.game_began(Began::Loaded);
                 set_screen_afresh(ctx, owner, 0x12);
             }
         }
@@ -90,6 +91,7 @@ pub fn choose(ctx: &mut Ctx, owner: u8, screen: u8, index: u16) {
                 tick::clear_board(ctx);
                 tick::show_board(ctx);
                 savegame::load_game(ctx, slot);
+                ctx.game_began(Began::Loaded);
                 DONE_TICKS.set(ctx, 0);
                 set_screen_afresh(ctx, owner, 0x12);
                 layout_slots(ctx, 1);

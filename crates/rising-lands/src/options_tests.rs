@@ -2,16 +2,16 @@ use super::*;
 
 const FIXED: Rules = Rules { profile: Profile::Fixed, c40_off: false };
 
-/// The panel with the autosave row, the `n`th row of the game page selected.
+/// The panel with the `n`th row of the game page selected.
 fn game_page(n: usize) -> Options {
-    Options { sel: FIRST_PAGE.len() + n, autosave: true, ..Options::default() }
+    Options { sel: FIRST_PAGE.len() + n, ..Options::default() }
 }
 
 #[test]
 fn selection_wraps_over_the_pages_and_volumes_step_within_bounds() {
     let mut o = Options::default();
     o.select(-1);
-    assert_eq!((o.sel, o.page(), o.row()), (8, 1, Row::NetAi), "the autosave row does not show yet");
+    assert_eq!((o.sel, o.page(), o.row()), (9, 1, Row::Autosave));
     o.select(1);
     assert_eq!((o.sel, o.page(), o.row()), (0, 0, Row::Music));
     o.turn(1);
@@ -89,10 +89,9 @@ fn rl_rules_is_shown_and_cannot_be_changed() {
 }
 
 #[test]
-fn autosave_goes_from_off_to_30_minutes_and_is_hidden_until_it_exists() {
+fn autosave_goes_from_off_to_30_minutes() {
     let (mut v, mut p) = (Volumes::default(), Prefs::default());
     assert_eq!(p.autosave, 5);
-    assert!(!Options::default().page_rows(1).contains(&Row::Autosave), "P6-44 sets SHOW_AUTOSAVE");
     let o = game_page(3);
     assert_eq!(o.row(), Row::Autosave);
     assert_eq!(o.value(Row::Autosave, &p).0, "A CADA 5 MIN");

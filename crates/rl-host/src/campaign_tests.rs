@@ -136,6 +136,15 @@ fn older_saves_show_in_the_slots_and_are_never_touched() {
 }
 
 #[test]
+fn the_slots_have_their_places_in_the_games_list() {
+    let names = (1..=10).map(|i| format!("SAVE{}.sav", i % 10));
+    assert!(names.map(|n| slot_of(&n)).eq((0..10).map(Some)));
+    for n in ["save10.sav", "save.sav", "save1.sav.new", "xsave1.sav"] {
+        assert_eq!(slot_of(n), None, "{n}");
+    }
+}
+
+#[test]
 fn another_campaign_has_only_its_own_slots() {
     let d = dir("own");
     fs::write(d.join("save0.sav"), "old").unwrap();
@@ -221,7 +230,7 @@ fn the_newest_save_is_found_whatever_its_kind() {
     assert_eq!(c.newest(&d), None);
     put(&d.join("save4.sav"), &save(2, "Mission 2(1)"), 500);
     let n = c.newest(&d).unwrap();
-    assert_eq!((n.kind, n.mission, n.name.as_str()), (Kind::Slot(4), 2, "Mission 2(1)"));
+    assert_eq!((n.kind, n.mission, n.name.as_str()), (Kind::Slot(3), 2, "Mission 2(1)"));
     assert_eq!(n.path, d.join("save4.sav"));
     c.store().unwrap();
     put(&c.checkpoint(3), &save(3, "c"), 400);
@@ -229,7 +238,7 @@ fn the_newest_save_is_found_whatever_its_kind() {
     put(&c.dir.join("auto000002.sav"), &save(3, "a"), 300);
     assert_eq!(c.newest(&d).unwrap().kind, Kind::Autosave(2));
     put(&c.dir.join("save1.sav"), &save(3, "s"), 200);
-    assert_eq!(c.newest(&d).unwrap().kind, Kind::Slot(1));
+    assert_eq!(c.newest(&d).unwrap().kind, Kind::Slot(0));
     // What the slot shows is what counts: the campaign's own save hides the older one.
     put(&d.join("save1.sav"), &save(9, "old"), 100);
     assert_eq!(c.newest(&d).unwrap().mission, 3);
@@ -237,7 +246,7 @@ fn the_newest_save_is_found_whatever_its_kind() {
     put(&c.dir.join("save5.sav"), b"", 50);
     put(&c.dir.join("save6.sav"), &save(4, "x")[..0x24], 50);
     put(&c.dir.join("save7.sav.new"), &save(4, "x"), 50);
-    assert_eq!(c.newest(&d).unwrap().kind, Kind::Slot(1));
+    assert_eq!(c.newest(&d).unwrap().kind, Kind::Slot(0));
     // The older formats: no name, and no head.
     put(&c.dir.join("save8.sav"), &[b"SAV2".as_slice(), &[6; 40]].concat(), 40);
     let n = c.newest(&d).unwrap();
@@ -246,7 +255,7 @@ fn the_newest_save_is_found_whatever_its_kind() {
     assert_eq!(c.newest(&d).unwrap().mission, 7);
     let kinds: Vec<_> = c.saves(&d).iter().map(|s| s.kind).collect();
     use Kind::*;
-    assert_eq!(kinds, [Slot(9), Slot(8), Slot(1), Autosave(2), Checkpoint(3), Slot(4)]);
+    assert_eq!(kinds, [Slot(8), Slot(7), Slot(0), Autosave(2), Checkpoint(3), Slot(3)]);
     c.older_saves = false;
     assert_eq!(c.saves(&d).len(), 5, "another campaign does not have the older ones");
 }

@@ -65,10 +65,11 @@ pub struct Save {
     pub modified: SystemTime,
 }
 
-/// The slot (0 to 9) a file name of the original stands for.
+/// The slot (0 to 9, its place in the game's list) a file name of the original stands for: `save1.sav`
+/// is the first and `save0.sav` the last.
 pub fn slot_of(name: &str) -> Option<u8> {
     match name.to_ascii_lowercase().as_bytes() {
-        [b's', b'a', b'v', b'e', d @ b'0'..=b'9', b'.', b's', b'a', b'v'] => Some(d - b'0'),
+        [b's', b'a', b'v', b'e', d @ b'0'..=b'9', b'.', b's', b'a', b'v'] => Some((d - b'0' + 9) % 10),
         _ => None,
     }
 }
@@ -214,7 +215,7 @@ impl Campaign {
             }
         }
         let mut v: Vec<_> = files.into_iter().filter_map(|(kind, path)| read_save(kind, path)).collect();
-        v.sort_by(|a, b| (b.modified, b.kind).cmp(&(a.modified, a.kind)));
+        v.sort_by_key(|s| std::cmp::Reverse((s.modified, s.kind)));
         v
     }
 

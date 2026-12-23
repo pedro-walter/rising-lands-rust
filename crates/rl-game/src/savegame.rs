@@ -381,71 +381,96 @@ pub fn save_game(ctx: &mut Ctx, slot: u8) {
         write(ctx, frame - 0x20, 4);
         campaign::new_save_name(ctx, esp);
         write(ctx, esp, 0x20);
-        write(ctx, CAMPAIGN_MISSION.addr, 1);
-        write(ctx, TICK_COUNTER.addr, 4);
-        write(ctx, LOOP_FLAGS.addr, 4);
-        write(ctx, SAVE_WORD_508F84, 4);
-        write(ctx, VIEW_X.addr, 2);
-        write(ctx, VIEW_Y.addr, 2);
-        write(ctx, MAP_WIDTH.addr, 2);
-        write(ctx, MAP_HEIGHT.addr, 2);
-        write(ctx, MINIMAP_X.addr, 2);
-        write(ctx, MINIMAP_Y.addr, 2);
-        write(ctx, 0x50d99c, 4);
-        write(ctx, STEAL_COUNTER.addr, 4);
-        ai::saveload::save_zones(ctx);
-        write(ctx, 0x4e2ea8, 0x80);
-        players::save(ctx);
-        ctx.wr32(frame - 0xc, TYPE_ROW);
-        write(ctx, frame - 0xc, 2);
-        for i in 0..4 {
-            let n = ctx.rd16(frame - 0xc) as u32;
-            write(ctx, BUILDING_TYPE_ENABLED.addr + i * TYPE_ROW, n);
-        }
-        ctx.wr32(frame - 8, PAIR_ROW);
-        write(ctx, frame - 8, 2);
-        for i in 0..4 {
-            let n = ctx.rd16(frame - 8) as u32;
-            write(ctx, KIND_PAIR_FLAGS + i * PAIR_ROW, n);
-        }
-        misc::grid_save(ctx);
-        savefile::write_units(ctx);
-        ctx.wr32(frame - 0x10, 0);
-        ctx.wr32(frame - 0x14, 0);
-        while (ctx.rd16(frame - 0x10) as u32) < BUILDING_SLOTS {
-            let id = ctx.rd16(frame - 0x10);
-            if buildings::is_active(ctx, id) != 0 {
-                let n = ctx.rd32(frame - 0x14);
-                ctx.wr32(frame - 0x14, n.wrapping_add(1));
-            }
-            let i = ctx.rd32(frame - 0x10);
-            ctx.wr32(frame - 0x10, i.wrapping_add(1));
-        }
-        write(ctx, frame - 0x14, 2);
-        ctx.wr32(frame - 0x18, BUILDING_STRIDE);
-        write(ctx, frame - 0x18, 2);
-        ctx.wr32(frame - 0x10, 0);
-        while (ctx.rd16(frame - 0x10) as u32) < BUILDING_SLOTS {
-            let id = ctx.rd16(frame - 0x10);
-            if buildings::is_active(ctx, id) != 0 {
-                write(ctx, frame - 0x10, 2);
-                let id = ctx.rd16(frame - 0x10) as u32;
-                let size = ctx.rd16(frame - 0x18) as u32;
-                write(ctx, 0x49a0c8 + id * BUILDING_STRIDE, size);
-            }
-            let i = ctx.rd32(frame - 0x10);
-            ctx.wr32(frame - 0x10, i.wrapping_add(1));
-        }
-        projectiles::save::save(ctx);
-        savefile::write_map(ctx);
-        research::save_state(ctx);
-        savefile::write_messages(ctx);
-        units::route::save_state(ctx);
-        crate::objectives::save_state(ctx);
-        ai::saveload::save_ai_state(ctx);
-        units::ranking::save_tables(ctx);
-        units::ranking::save_clan_records(ctx);
+        write_parts(ctx, frame);
         savefile::close_open(ctx);
+    });
+}
+
+/// The parts of a saved game after its name. `frame` is [`save_game`]'s: its counters and sizes.
+fn write_parts(ctx: &mut Ctx, frame: u32) {
+    write(ctx, CAMPAIGN_MISSION.addr, 1);
+    write(ctx, TICK_COUNTER.addr, 4);
+    write(ctx, LOOP_FLAGS.addr, 4);
+    write(ctx, SAVE_WORD_508F84, 4);
+    write(ctx, VIEW_X.addr, 2);
+    write(ctx, VIEW_Y.addr, 2);
+    write(ctx, MAP_WIDTH.addr, 2);
+    write(ctx, MAP_HEIGHT.addr, 2);
+    write(ctx, MINIMAP_X.addr, 2);
+    write(ctx, MINIMAP_Y.addr, 2);
+    write(ctx, 0x50d99c, 4);
+    write(ctx, STEAL_COUNTER.addr, 4);
+    ai::saveload::save_zones(ctx);
+    write(ctx, 0x4e2ea8, 0x80);
+    players::save(ctx);
+    ctx.wr32(frame - 0xc, TYPE_ROW);
+    write(ctx, frame - 0xc, 2);
+    for i in 0..4 {
+        let n = ctx.rd16(frame - 0xc) as u32;
+        write(ctx, BUILDING_TYPE_ENABLED.addr + i * TYPE_ROW, n);
+    }
+    ctx.wr32(frame - 8, PAIR_ROW);
+    write(ctx, frame - 8, 2);
+    for i in 0..4 {
+        let n = ctx.rd16(frame - 8) as u32;
+        write(ctx, KIND_PAIR_FLAGS + i * PAIR_ROW, n);
+    }
+    misc::grid_save(ctx);
+    savefile::write_units(ctx);
+    ctx.wr32(frame - 0x10, 0);
+    ctx.wr32(frame - 0x14, 0);
+    while (ctx.rd16(frame - 0x10) as u32) < BUILDING_SLOTS {
+        let id = ctx.rd16(frame - 0x10);
+        if buildings::is_active(ctx, id) != 0 {
+            let n = ctx.rd32(frame - 0x14);
+            ctx.wr32(frame - 0x14, n.wrapping_add(1));
+        }
+        let i = ctx.rd32(frame - 0x10);
+        ctx.wr32(frame - 0x10, i.wrapping_add(1));
+    }
+    write(ctx, frame - 0x14, 2);
+    ctx.wr32(frame - 0x18, BUILDING_STRIDE);
+    write(ctx, frame - 0x18, 2);
+    ctx.wr32(frame - 0x10, 0);
+    while (ctx.rd16(frame - 0x10) as u32) < BUILDING_SLOTS {
+        let id = ctx.rd16(frame - 0x10);
+        if buildings::is_active(ctx, id) != 0 {
+            write(ctx, frame - 0x10, 2);
+            let id = ctx.rd16(frame - 0x10) as u32;
+            let size = ctx.rd16(frame - 0x18) as u32;
+            write(ctx, 0x49a0c8 + id * BUILDING_STRIDE, size);
+        }
+        let i = ctx.rd32(frame - 0x10);
+        ctx.wr32(frame - 0x10, i.wrapping_add(1));
+    }
+    projectiles::save::save(ctx);
+    savefile::write_map(ctx);
+    research::save_state(ctx);
+    savefile::write_messages(ctx);
+    units::route::save_state(ctx);
+    crate::objectives::save_state(ctx);
+    ai::saveload::save_ai_state(ctx);
+    units::ranking::save_tables(ctx);
+    units::ranking::save_clan_records(ctx);
+}
+
+/// What [`save_game`] writes now, handed to the host piece by piece ([`crate::port::Backend::capture`]):
+/// for a backend that keeps what this writes to guest memory (the frame) away from the game's. The
+/// name is the mission's, without a number.
+pub fn snapshot(ctx: &mut Ctx) {
+    ctx.with_stack(0x58, |ctx, esp| {
+        let frame = esp + 0x40;
+        let header = ctx.rd32(SAVE_HEADER_PTR);
+        ctx.wr32(frame - 0x20, header);
+        write(ctx, frame - 0x20, 4);
+        let text = misc::util::dword_table_get(ctx, 0x73);
+        let mut name = ctx.host_cstr(text).chars().map(|c| c as u8).collect::<Vec<_>>();
+        name.extend(format!(" {}", CAMPAIGN_MISSION.get(ctx)).bytes());
+        name.resize(0x20, 0);
+        name[0x1f] = 0;
+        ctx.wr_bytes(esp, &name);
+        write(ctx, esp, 0x20);
+        write_parts(ctx, frame);
     });
 }
 
