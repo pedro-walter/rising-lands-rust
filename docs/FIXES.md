@@ -14,7 +14,7 @@ Two kinds of change:
   `original`; lockstep replay runs a recording under the profile it was made with (`rules fixed` in its header, P6-14). The profile is the player's choice (P6-40, F16): asked at the first
   launch, saved in `options.txt`, changed in the F10 panel from the next start on. `RL_RULES` (`original`, `fixed`, or `fixed-no-c40` for `fixed` without
   C40), when set, wins over the saved choice. Headless runs, scripts and replays do not read the saved choice (`original` unless `RL_RULES` or the recording says
-  otherwise). `fixed` is C22 to C40.
+  otherwise). `fixed` is C22 to C41.
 
 ## Already in rl-emu: carry over
 
@@ -108,6 +108,7 @@ Not fixed unless the row says so. Decide with the project owner before changing 
 | C38 | rule | **Delivery to a store that is over its limit** (`deliver`, `0x42340f`): with more food and stone in stock than the clan's stores hold, "what still fits" is a negative 16-bit number: the stock of the delivered good jumps to 9999 (or drops) and the surplus of the whole stock is put on the ground, up to thousands of pieces, again at each delivery. A normal game gets there: a destroyed store lowers the limit but not the stock. **Done in P6-04, `fixed` profile**: the stock stays as it is and the delivered goods go on the ground, as with stores that are just full | P6-03 |
 | C39 | rule (hang) | **What a dying unit carries** (`kill`, `0x444938`, and a unit that leaves for good; `take_out`, `0x443dfc`): its load is put down piece by piece, and goods without room, or a passenger without a free tile, within 5 tiles stay in it: the game tries again for ever. **Done in P6-03, `fixed` profile**: they go to the nearest tile of the map that takes them; when there is none, goods are lost and a passenger dies too. Unloading by order looks 5 tiles far as before | P6-03 |
 | C40 | rule | **Dead monsters hold the waves back** (`spawn_wave` `0x47a81d`, `end_order` `0x47b6db`): no wave comes while the count at `0x50b178` is 50 or more, and monsters that die while their squad lives on stay counted for the rest of the mission. **Done in P6-06, `fixed` profile**: the limit of 50 is compared with the living units of clan 4, vehicles left out, counted when a wave is due. The count itself goes on as in the original, so saved games are the same. Makes late missions harder; no other fix depends on it, and it has its own switch (P6-40: F10, or `RL_RULES=fixed-no-c40`; on by default within `fixed`; a recording says `rules fixed-no-c40` when off, `rules fixed` means on; network peers must agree) | P6-04 |
+| C41 | rule (hang) | **A computer clan's building that is gone** (`has_building`, `0x480644`): the AI script's question "have I a building of this type?" passes over buildings coming down (state 3) but not over one that is gone (state 0). Such a slot is nobody's (owner 200) until workers whom a training task sent in arrive too late: they enter all the same, and the slot is the clan's again. With two of them inside, the task asks again and again within one tick, for ever: the game freezes. **Done in P6-54, `fixed` profile**: buildings that are gone are passed over, so the clan builds a new one. The late workers are still lost in the slot | P6-47 |
 
 ### Waiting for P6 (owner, 2026-12-22)
 

@@ -441,3 +441,33 @@ fn the_building_after_a_collapsing_one_counts() {
     crate::buildings::test_world::house(c, 8, super::test_world::AI, 5, 0x2020);
     assert_eq!(super::test_world::script(c, super::building_steps::has_building, &[5]), 8);
 }
+
+#[test]
+fn a_building_that_is_gone_counts_only_without_fix_c41() {
+    for (mut b, first, none) in [(town(), 4, 4), (fixed(town()), 6, NO)] {
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        house(c, 4, AI, 5, 0x1414).set_state(c, 0);
+        house(c, 5, AI, 5, 0x1818).set_state(c, 3);
+        let standing = house(c, 6, AI, 5, 0x1c1c);
+        assert_eq!(script(c, has_building, &[5]), first);
+        standing.set_state(c, 0);
+        assert_eq!(script(c, has_building, &[5]), none);
+    }
+}
+
+#[test]
+fn a_worker_who_comes_too_late_makes_a_gone_building_the_clans_again() {
+    for (mut b, found) in [(town(), 4), (fixed(town()), NO)] {
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        // Gone, and nobody's: the last one out left it so.
+        let gone = house(c, 4, 200, 1, 0x1414);
+        gone.set_state(c, 0);
+        assert_eq!(script(c, has_building, &[1]), NO);
+        put(c, 7, AI, 9, 0x1313);
+        crate::buildings::traffic::receive_unit(c, 4, 7, 0);
+        assert_eq!((gone.owner(c), gone.state(c)), (AI, 0));
+        assert_eq!(script(c, has_building, &[1]), found);
+    }
+}
