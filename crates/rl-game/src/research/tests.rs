@@ -452,7 +452,7 @@ fn a_skirmish_does_not_end_the_research_after_two_discoveries() {
         let mut b = lab();
         let mut ctx = b.ctx();
         let c = &mut ctx;
-        CAMPAIGN_MISSION.set(c, mission);
+        crate::skirmish::pretend(c, mission);
         unit_item(c, CIVIL, 0, 2);
         set_area(c, 1, CIVIL as u8);
         LAB_WORKERS.set(c, 1, 5);

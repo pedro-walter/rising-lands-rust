@@ -148,23 +148,41 @@ fn forbidden(size: u8) -> u32 {
     kinds(size).iter().fold(0x3f_ffff, |mask, kind| mask & !(1 << kind))
 }
 
+/// What the game under way is, as far as this module minds. It follows from what is in memory (the mission
+/// number, the controllers), but is kept apart: the original's functions that ask for it do not read those.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Game {
+    /// The campaign, or a network game without computer clans.
+    #[default]
+    Other,
+    Skirmish,
+    /// A network game with computer clans (C20).
+    Network,
+}
+
 /// Whether the game under way is a skirmish.
-pub fn playing(ctx: &mut Ctx) -> bool {
-    crate::campaign::mission(ctx).0 as u8 == MISSION
+pub fn playing(ctx: &Ctx) -> bool {
+    ctx.state().network_map == Game::Skirmish
+}
+
+/// A saved game has been read: whether it is a skirmish.
+pub fn loaded(ctx: &mut Ctx) {
+    let skirmish = CAMPAIGN_MISSION.get(ctx) == MISSION;
+    ctx.state_mut().network_map = if skirmish { Game::Skirmish } else { Game::Other };
 }
 
 /// Whether the computer clans play on a map of the network game: in a skirmish or in a network game (C20).
-pub fn on_network_map(ctx: &mut Ctx) -> bool {
-    playing(ctx) || misc::selection(ctx) != 0
+pub fn on_network_map(ctx: &Ctx) -> bool {
+    ctx.state().network_map != Game::Other
 }
 
 /// Whether `clan` takes no part in the skirmish under way: an empty seat, or beaten.
-pub fn is_out(ctx: &mut Ctx, clan: u8) -> bool {
+pub fn is_out(ctx: &Ctx, clan: u8) -> bool {
     playing(ctx) && ClanState::at(clan as u32).eliminated(ctx) != 0
 }
 
 /// The skirmish under way, as it was chosen (also after a load).
-pub fn setup(ctx: &mut Ctx) -> Option<Setup> {
+pub fn setup(ctx: &Ctx) -> Option<Setup> {
     if playing(ctx) { Setup::kept(ctx) } else { None }
 }
 
@@ -188,6 +206,7 @@ pub fn load(ctx: &mut Ctx) -> bool {
         let seed = rng::rand(ctx) & 0xffff | 1;
         AI_RNG_SEED.set(ctx, seed);
     }
+    ctx.state_mut().network_map = Game::Other;
     let name = format!("NET\\{}.NET\0", places::PLACES[setup.map as usize].0);
     ctx.with_stack(0x20, |ctx, path| {
         ctx.wr_bytes(path, name.as_bytes());
@@ -217,6 +236,7 @@ pub fn leave(ctx: &mut Ctx) {
     if playing(ctx) {
         forget_clans(ctx);
         CAMPAIGN_MISSION.set(ctx, 1);
+        ctx.state_mut().network_map = Game::Other;
     }
 }
 
@@ -224,6 +244,7 @@ pub fn leave(ctx: &mut Ctx) {
 /// skirmish up, and gives the computer clans what the map lacks for them, also in a network game (C20).
 pub fn furnish(ctx: &mut Ctx, path: u32) {
     let setup = ctx.state_mut().skirmish.take();
+    ctx.state_mut().network_map = Game::Other;
     if setup.is_none() && misc::selection(ctx) == 0 {
         return;
     }
@@ -234,6 +255,7 @@ pub fn furnish(ctx: &mut Ctx, path: u32) {
     if rivals == 0 {
         return;
     }
+    ctx.state_mut().network_map = if setup.is_some() { Game::Skirmish } else { Game::Network };
     let path = ctx.host_cstr(path);
     let file = path.rsplit('\\').next().unwrap_or(&path);
     let name = file.split('.').next().unwrap_or(file);
@@ -368,6 +390,13 @@ fn beat(ctx: &mut Ctx, clan: u8) {
     }
     ai::squads::disband(ctx, clan as u32);
     ClanState::at(clan as u32).set_eliminated(ctx, 1);
+}
+
+/// Plays mission `mission`, as far as this module sees.
+#[cfg(test)]
+pub(crate) fn pretend(ctx: &mut Ctx, mission: u8) {
+    CAMPAIGN_MISSION.set(ctx, mission);
+    loaded(ctx);
 }
 
 #[cfg(test)]

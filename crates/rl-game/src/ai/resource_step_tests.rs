@@ -43,7 +43,7 @@ fn fields(ctx: &Ctx) -> [(u32, u32); 3] {
 #[test]
 fn an_empty_farm_squad_is_filled_again_on_the_network_maps_only() {
     use super::squad_steps::squad_empty;
-    use crate::layout::{CAMPAIGN_MISSION, misc::SELECTION_BYTE};
+    use crate::skirmish::{Game, MISSION, pretend};
     let mut b = town();
     let mut ctx = b.ctx();
     let c = &mut ctx;
@@ -56,16 +56,15 @@ fn an_empty_farm_squad_is_filled_again_on_the_network_maps_only() {
     let empty = |c: &mut Ctx| [10, 11, 12].map(|squad| script(c, squad_empty, &[squad]));
     task.set_kind(c, 0xb);
     for mission in [5, 0x32] {
-        CAMPAIGN_MISSION.set(c, mission);
+        pretend(c, mission);
         assert_eq!(empty(c), [YES, NO, YES], "the campaign, or a map loaded by name");
     }
-    CAMPAIGN_MISSION.set(c, crate::skirmish::MISSION);
+    pretend(c, MISSION);
     assert_eq!(empty(c), [NO, NO, YES]);
     task.set_kind(c, 0xc);
     assert_eq!(empty(c), [YES, NO, YES], "another task");
     task.set_kind(c, 0xb);
-    CAMPAIGN_MISSION.set(c, 0x32);
-    SELECTION_BYTE.set(c, 1);
+    c.state_mut().network_map = Game::Network;
     assert_eq!(empty(c), [NO, NO, YES], "a network game");
 }
 

@@ -307,6 +307,7 @@ pub fn load_game(ctx: &mut Ctx, slot: u8) {
             read(ctx, esp, 0x20);
         }
         read(ctx, CAMPAIGN_MISSION.addr, 1);
+        crate::skirmish::loaded(ctx);
         read(ctx, TICK_COUNTER.addr, 4);
         read(ctx, LOOP_FLAGS.addr, 4);
         read(ctx, SAVE_WORD_508F84, 4);
@@ -519,6 +520,7 @@ pub fn load_mission_map(ctx: &mut Ctx) {
     ctx.with_stack(0x140, |ctx, esp| {
         let mission = CAMPAIGN_MISSION.get(ctx);
         mission_map_path(ctx, esp, esp + 0x100, mission);
+        crate::skirmish::loaded(ctx);
         OTHER_UNITS_ALIVE.set(ctx, 0xffff);
         HUMAN_UNITS_ALIVE.set(ctx, 0xffff);
         misc::small::reset_default_table(ctx);

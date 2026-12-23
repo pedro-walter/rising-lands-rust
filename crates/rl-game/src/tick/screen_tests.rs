@@ -350,7 +350,7 @@ fn the_notes_of_a_mission_can_only_be_closed() {
     assert_eq!(s.tick(), 0x10);
     // In a skirmish the area is chosen there.
     s.screen(0x17);
-    CAMPAIGN_MISSION.set(&mut s.ctx(), skirmish::MISSION);
+    skirmish::pretend(&mut s.ctx(), skirmish::MISSION);
     s.point(2, true, false);
     assert_eq!((s.tick(), ResearchState::at(0).area(&s.ctx())), (0x17, 2));
 }
@@ -392,7 +392,7 @@ fn a_skirmish_ends_at_the_main_menu_won_or_lost() {
         let mut s = Stage::new(&format!("skirmish-end-{won}"), 0x13);
         let c = &mut s.ctx();
         VICTORY_FLAG.set(c, won);
-        CAMPAIGN_MISSION.set(c, skirmish::MISSION);
+        skirmish::pretend(c, skirmish::MISSION);
         if won == 1 {
             assert_eq!(s.tick(), 0x13, "until the player has seen it");
             s.keys = vec![(VK_RETURN, 3)];

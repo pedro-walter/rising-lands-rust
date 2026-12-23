@@ -166,11 +166,13 @@ fn a_network_game_gets_the_places_for_its_computer_clans_only() {
     }
     furnish(c, PATH);
     assert_eq!(before(c), untouched);
+    assert!(!on_network_map(c));
     player(c, 2).set_controller(c, CONTROLLER_AI);
     furnish(c, PATH);
     assert_eq!(before(c), (places::PLACES[4].1.sites[2].len() as u16, untouched.1, untouched.2));
     assert_eq!(stock_of(2, FOOD).amount(c), Level::Normal.stock().0);
     assert_eq!((Building::at(13).state(c), playing(c)), (5, false), "no skirmish");
+    assert!(on_network_map(c));
     // A map of somebody else's has its own places, or none.
     c.wr_bytes(PATH, b"NET\\OTHER.NET\0");
     SITE_COUNT.set(c, 7);
@@ -224,7 +226,7 @@ fn the_menu_forgets_the_clans_of_a_skirmish_only() {
     let mut ctx = b.ctx();
     let c = &mut ctx;
     for (mission, kept) in [(5, 0xff), (MISSION, 0)] {
-        CAMPAIGN_MISSION.set(c, mission);
+        pretend(c, mission);
         ClanState::at(2).set_research_weights(c, 1, 0xff);
         leave(c);
         assert_eq!(ClanState::at(2).research_weights(c, 1), kept);
