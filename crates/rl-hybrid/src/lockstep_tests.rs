@@ -4,6 +4,7 @@ use super::*;
 use crate::core::{AsCore, HEAP_BASE, wr_bytes, wr32};
 use crate::env_tests::temp_dir;
 use crate::testing::{Idle, com_core};
+use rl_game::rules::{Profile, Rules};
 use rl_host::ddraw::{Obj, Surface};
 
 fn lockstep(cfg: &Config) -> Box<Lockstep> {
@@ -215,7 +216,7 @@ fn recordings_reject_bad_header_lines() {
 #[test]
 fn the_rules_profile_is_part_of_the_recording() {
     let dir = temp_dir("rules");
-    for profile in [Profile::Original, Profile::Fixed] {
+    for profile in [Rules::default(), Rules::from(Profile::Fixed), Rules::new(Profile::Fixed, false)] {
         let rec = dir.join(format!("{}.rec", profile.name()));
         let mut m = idle(&Config { record: Some(rec.clone()), ..Default::default() });
         m.core.lockstep.as_mut().unwrap().set_rules(profile).unwrap();
@@ -223,12 +224,16 @@ fn the_rules_profile_is_part_of_the_recording() {
         finish(&mut m.core);
         let text = std::fs::read_to_string(&rec).unwrap();
         // The default profile adds no line: its recordings are the ones of before.
-        assert_eq!(text.contains("\nrules "), profile == Profile::Fixed, "{text}");
+        assert_eq!(text.contains("\nrules "), profile.profile == Profile::Fixed, "{text}");
         assert_eq!(Recording::parse(&text).unwrap().rules, profile);
         let mut p = idle(&Config { replay: Some(rec), ..Default::default() });
         let ls = p.core.lockstep.as_mut().unwrap();
         ls.set_rules(profile).unwrap();
-        let other = if profile == Profile::Fixed { Profile::Original } else { Profile::Fixed };
+        let other = if profile == Rules::from(Profile::Fixed) {
+            Rules::new(Profile::Fixed, false)
+        } else {
+            Rules::from(Profile::Fixed)
+        };
         let e = ls.set_rules(other).unwrap_err();
         assert!(e.contains(&format!("made with the `{}` rules", profile.name())), "{e}");
     }

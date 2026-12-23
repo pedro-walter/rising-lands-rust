@@ -103,7 +103,7 @@ cargo run --release -p rising-lands -- <INSTALHD dir> <disc root>
 ```
 
 Host keys: F1/F2/F3 game speed 1x/1.5x/2x, `Ctrl +`/`Ctrl -` the frame rate in steps of 5, F10 the
-volume and switch options (saved in `options.txt` in `RL_USERDIR`), `Alt+Enter` full screen, `Alt+W`
+options (volumes, screen, rules; saved in `options.txt` in `RL_USERDIR`), `Alt+Enter` full screen, `Alt+W`
 WASD scrolling, the key left of `1` the debug console (`docs/re/DEBUG.md`). F11 is the game's own
 800x600 / 640x480 switch. Launch flags and other variables: `docs/FIXES.md` F17-F21.
 
@@ -116,7 +116,10 @@ WASD scrolling, the key left of `1` the debug console (`docs/re/DEBUG.md`). F11 
 | `RL_FULLSCREEN` | start in full screen (borderless, on the current monitor) |
 | `RL_WASD` | start with WASD scrolling on |
 | `RL_GRAB` | keep the pointer inside the window (not on macOS) |
-| `RL_RULES` | the rules profile: `original` (default, exactly what the 1998 game computes) or `fixed` (its agreed bugs fixed: `docs/FIXES.md` C22-C39). In a network game every player needs the same one. Saved games load under both. Recordings and replays run `original` only |
+| `RL_RULES` | the rules of this run, over the player's saved choice: `original` (exactly what the 1998 game computes), `fixed` (its agreed bugs fixed: `docs/FIXES.md` C22-C40) or `fixed-no-c40` (`fixed` without the monster-wave fix). In a network game every player needs the same ones. Saved games load under all. A recording carries its rules, and its replay needs the same here |
+
+The first time the game is started for play it asks which rules to use (`original` or `fixed`) before the main menu; the answer is kept in
+`options.txt` (`rules=`, `c40=`) and can be changed in F10, from the next start on. Without `RL_RULES`, headless and scripted runs use `original`.
 
 ### Scripted and headless runs
 

@@ -1,10 +1,12 @@
 //! Rising Lands: the ported functions of RISING.EXE on a flat machine (`rl-hybrid`) with host-provided
 //! Windows and DirectX.
 
+mod first_launch;
 mod frontend;
 mod options;
 mod overlay;
 
+use rl_game::rules::Rules;
 use rl_hybrid::core::{Core, Driver, rd_bytes, rd32};
 use rl_hybrid::{audio, com, flat::FlatMachine, input, lockstep, video};
 use rl_platform::{App, AudioSource, Frame, Input, MouseButton, RgbFrame, ScriptAction, ScriptStep, Window};
@@ -173,6 +175,8 @@ struct HybridApp {
     hold_of_tick: Option<(u64, bool)>,
     /// [`userdir`], where `lasthost.txt` is written.
     userdir: PathBuf,
+    /// What is shown under the first launch's question: the game has drawn nothing yet.
+    blank: Vec<u8>,
 }
 
 impl HybridApp {
@@ -195,6 +199,7 @@ impl HybridApp {
             wait: None,
             hold_of_tick: None,
             userdir: userdir(),
+            blank: Vec::new(),
         }
     }
 
@@ -265,8 +270,12 @@ impl App for HybridApp {
         let replaying = lockstep::replaying(self.m.core());
         if let Some(fe) = self.fe.as_mut() {
             if !replaying {
+                // The tick of the answer is the question's too.
+                let asked = fe.asking();
                 let filtered = fe.filter(self.m.as_mut(), input, win);
-                self.feed_input(&filtered);
+                if !asked {
+                    self.feed_input(&filtered);
+                }
             }
             win.set_speed(self.m.core().speed);
         } else if !replaying {
@@ -278,6 +287,10 @@ impl App for HybridApp {
         }
         if self.deadline.is_some_and(|d| std::time::Instant::now() >= d) {
             return false;
+        }
+        // Not one step of the game before the rules are chosen (P6-40): they are read as it goes.
+        if self.asking() {
+            return true;
         }
         if !self.auto.is_empty() {
             if self.auto_t0_tick.is_none() && self.m.core().com.ddraw.frames_presented > 60 {
@@ -333,6 +346,13 @@ impl App for HybridApp {
     }
 
     fn frame(&mut self) -> Option<Frame<'_>> {
+        if self.asking() {
+            static BLACK: [[u8; 3]; 256] = [[0; 3]; 256];
+            let (w, h) = (800, 600);
+            self.blank.resize((w * h) as usize, 0);
+            let cursor = self.fe.as_mut().and_then(|fe| fe.overlay(self.m.as_ref(), w, h));
+            return Some(Frame { pixels: &self.blank, w, h, palette: &BLACK, cursor });
+        }
         let n = self.m.core().com.ddraw.frames_presented;
         if self.frame_buf.is_none() || n != self.frame_seq {
             self.frame_buf = com::snapshot_indexed(self.m.core());
@@ -395,6 +415,11 @@ impl App for HybridApp {
 }
 
 impl HybridApp {
+    /// The first launch's question is open.
+    fn asking(&self) -> bool {
+        self.fe.as_ref().is_some_and(frontend::Frontend::asking)
+    }
+
     /// Whether the script's wait holds this tick (a step clock moves on when it does not).
     fn hold_now(&mut self) -> bool {
         let Some(w) = self.wait.as_mut() else { return false };
@@ -644,10 +669,34 @@ fn run(
     let auto = if new_game { new_game_script(mission, fps) } else { VecDeque::new() };
     let prefs =
         std::fs::read_to_string(userdir.join(options::FILE)).map(|t| options::Prefs::parse(&t)).unwrap_or_default();
+    // The rules of a player's run (P6-40), settled before the first step of the game. `RL_RULES`,
+    // which the set-up has read, wins; a replay plays by its recording's rules; `--new-game`,
+    // `--mission` and `--map` are scripts and ask nothing.
+    let rules_from_env = env("RL_RULES").is_some();
+    let replay = lockstep::replaying(m.core());
+    let ask = !rules_from_env && !replay && !lockstep && !new_game && prefs.rules.is_none();
+    if !rules_from_env
+        && !replay
+        && let Some(profile) = prefs.rules
+    {
+        let rules = Rules::new(profile, prefs.c40);
+        if let Err(e) = m.core_mut().set_rules(rules) {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+        eprintln!("rules profile: {} ({})", rules.name(), options::FILE);
+    }
     let mixer = m.core().mixer.clone();
     let mut app = HybridApp::new(m, auto);
     app.userdir = userdir.clone();
-    app.fe = Some(frontend::Frontend::new(mixer.clone(), prefs));
+    let mut fe = frontend::Frontend::new(mixer.clone(), prefs);
+    if rules_from_env {
+        fe.lock_rules();
+    }
+    if ask {
+        fe.ask_rules();
+    }
+    app.fe = Some(fe);
     // `RL_SECS` on its own ends a windowed run after that many wall-clock seconds.
     app.deadline = utf8(env, "RL_SECS")
         .and_then(|v| v.parse::<f64>().ok())

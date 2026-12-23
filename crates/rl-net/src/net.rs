@@ -312,6 +312,11 @@ impl Net {
         self.core.lock().unwrap().identity = identity;
     }
 
+    /// Changes the rules of the identity: the player chose them after the set-up (P6-40).
+    pub fn set_identity_rules(&self, rules: &str) {
+        self.core.lock().unwrap().identity.rules = rules.into();
+    }
+
     /// Whether this copy hosts a session.
     pub fn hosting(&self) -> bool {
         self.core.lock().unwrap().hosting
@@ -1001,6 +1006,10 @@ mod tests {
         assert!(a.refusal(&ident("2", 7)).unwrap().starts_with("another build (host 1, player 2)"));
         let other_rules = Identity { rules: "fixed".into(), ..a.clone() };
         assert!(a.refusal(&other_rules).unwrap().contains("rules profile"));
+        // P6-40: fix C40's switch is part of the rules, and the reason names both.
+        let fixed = Identity { rules: "fixed".into(), ..a.clone() };
+        let off = Identity { rules: "fixed-no-c40".into(), ..a.clone() };
+        assert_eq!(fixed.refusal(&off).unwrap(), "another rules profile (host fixed, player fixed-no-c40)");
         assert!(a.refusal(&ident("1", 8)).unwrap().contains("other game files"));
         let mut hello = vec![HELLO, PROTOCOL];
         put_str(&mut hello, "player");
