@@ -105,7 +105,8 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-53 | Study: changing the rules midway (`docs/CAMPAIGN_PLAN.md`) | P6-06 | opus |
 | P6-54 | C41: a clan's script that never ends | P6-47 | opus |
 | P6-55 | Findings of the owner's playtest: C42 thousand marks that stay, C43 picture of an overfull store, discovery texts | P6-54 | opus |
-| P6-56 | Pace of the monster waves; experience left on settlers (C44) | P6-55 | opus |
+| P6-56 | Pace of the monster waves; unearned experience (C44) | P6-55 | opus |
+| P6-57 | Review of unit names and English words in the texts (blocked: owner, pinned) | | sonnet |
 | P6-48 | Skirmish against computer clans on the network maps | P6-54, P6-52 | opus |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |
