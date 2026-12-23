@@ -659,6 +659,7 @@ mod tests {
         let bin = script(
             "fake-game.sh",
             "#!/bin/sh\n\
+             echo \"bridge check $RL_BRIDGE_CHECK.\" >&2\n\
              [ -n \"$RL_HASHES\" ] && printf '1 a\\n2 a\\n3 a\\n' > \"$RL_HASHES\"\n\
              [ -n \"$RL_RECORD\" ] && printf rec > \"$RL_RECORD\"\n\
              [ -n \"$RL_AUDIO_HASH\" ] && printf '1f 3\\n20 0\\n' > \"$RL_AUDIO_HASH\"\n\

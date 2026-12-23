@@ -50,6 +50,9 @@ pub(crate) fn with_fake_game(d: &Path) {
     assert!(!cmd_validate(&args("all", &[], &[])).unwrap());
     for n in ["long", "short"] {
         assert!(ran("all", n, "run0") && ran("all", n, "run1"), "{n}");
+        // The second run looks for mistakes at the bridge too.
+        let log = |tag: &str| std::fs::read_to_string(work("all").join(n).join(format!("user-{tag}.log"))).unwrap();
+        assert_eq!((log("run0"), log("run1")), ("bridge check .\n".into(), "bridge check 1.\n".into()));
     }
     // Only the second run of each, or only the first.
     let mut again = args("again", &["short"], &[]);
