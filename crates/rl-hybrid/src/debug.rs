@@ -453,7 +453,7 @@ fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
         ["rules", name] => {
             let Some(rules) = Rules::parse(name) else { return "USO: rules [original|fixed|fixed-no-c40]".into() };
             let core = uc.core_mut();
-            if core.lockstep.is_some() || crate::netsync::in_session(core) {
+            if core.lockstep.as_ref().is_some_and(|l| l.keeps_rules()) || crate::netsync::in_session(core) {
                 return "RECUSADO: GRAVACAO, REPLAY OU JOGO EM REDE".into();
             }
             let old = std::mem::replace(&mut core.rules, rules);
@@ -657,7 +657,7 @@ mod tests {
         assert_eq!(m.core.rules.name(), "fixed-no-c40");
         // With a network session.
         struct Session;
-        impl rl_host::dplay::Net for Session {
+        impl rl_host::dplay::Network for Session {
             fn sessions(&self) -> Vec<rl_host::dplay::SessionInfo> {
                 Vec::new()
             }
@@ -667,11 +667,27 @@ mod tests {
         }
         m.core.com.dplay = rl_host::dplay::Objects::new(Session);
         assert!(run(&mut m, "rules original").starts_with("RECUSADO"));
-        // In a recording or a replay.
-        let mut m = game();
-        m.core.lockstep = Some(Box::default());
-        assert!(run(&mut m, "rules fixed").starts_with("RECUSADO"));
-        assert_eq!(m.core.rules.name(), "original");
+        // In a replay or a recording, not in a lockstep run that is neither.
+        let with = |rec: Option<&str>, record: bool| {
+            use crate::lockstep::{Config, Lockstep};
+            let dir = std::env::temp_dir().join(format!("rl-rules-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let replay = rec.map(|t| (dir.join("r.rec"), t));
+            if let Some((p, t)) = &replay {
+                std::fs::write(p, t).unwrap();
+            }
+            let record = record.then(|| dir.join("w.rec"));
+            let cfg = Config { replay: replay.map(|r| r.0), record, fps: 30.0, ..Default::default() };
+            let mut m = game();
+            m.core.lockstep = Some(Box::new(Lockstep::new(&cfg, vec![]).unwrap()));
+            let said = run(&mut m, "rules fixed");
+            drop(m);
+            std::fs::remove_dir_all(&dir).unwrap();
+            said
+        };
+        assert_eq!(with(None, false), "original -> fixed");
+        assert!(with(None, true).starts_with("RECUSADO"));
+        assert!(with(Some(crate::lockstep::FORMAT), false).starts_with("RECUSADO"));
     }
 
     #[test]
