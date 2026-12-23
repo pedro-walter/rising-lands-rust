@@ -16,7 +16,7 @@ pub use rl_mem::x86::F80;
 pub use rl_mem::x87::Fpu;
 pub use rl_port_macros::port;
 
-use crate::bridge::State;
+use crate::bridge::{Ref, State};
 use crate::input::group_press::GroupKey;
 use crate::rules::Rules;
 
@@ -208,6 +208,15 @@ pub trait Backend: Mem {
     }
     /// Takes [`Backend::state`] back from guest memory.
     fn import_state(&mut self) {
+        panic!("this backend has no bridge (docs/BRIDGE.md)");
+    }
+    /// The address `p`, which may point into one of the moved fields `into`. For a port that the original
+    /// calls with a record's address: only its registers have it, as a struct has none.
+    fn reference(&mut self, _p: u32, _into: &[&'static str]) -> Ref {
+        panic!("this backend has no bridge (docs/BRIDGE.md)");
+    }
+    /// The address that a [`Backend::reference`] stands for.
+    fn address(&self, _r: Ref) -> u32 {
         panic!("this backend has no bridge (docs/BRIDGE.md)");
     }
     /// The enabled port at `addr`, if native code may call it directly.
@@ -415,6 +424,16 @@ impl<'a> Ctx<'a> {
             self.backend.import_state();
         }
         r
+    }
+
+    /// [`Backend::reference`].
+    pub fn reference(&mut self, p: u32, into: &[&'static str]) -> Ref {
+        self.backend.reference(p, into)
+    }
+
+    /// [`Backend::address`].
+    pub fn address(&self, r: Ref) -> u32 {
+        self.backend.address(r)
     }
 
     /// [`Backend::ai_tick_begin`].
@@ -930,12 +949,18 @@ pub mod testing {
             if std::mem::replace(&mut self.in_memory, true) {
                 return false;
             }
-            self.state.export(&mut self.mem, &|p| self.heap.block(p));
+            self.state.export(&mut self.mem, &|p| self.heap.block(p), true);
             true
         }
         fn import_state(&mut self) {
             self.in_memory = false;
-            self.state.import(&self.mem, &|p| self.heap.block(p));
+            self.state.import(&self.mem, &|p| self.heap.block(p), true);
+        }
+        fn reference(&mut self, p: u32, into: &[&'static str]) -> Ref {
+            crate::bridge::reference(&self.mem, &|p| self.heap.block(p), p, into)
+        }
+        fn address(&self, r: Ref) -> u32 {
+            r.address(&self.mem, &|p| self.heap.block(p))
         }
         fn deselect_by_command(&mut self) -> bool {
             self.deselect_by_command
