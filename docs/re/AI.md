@@ -179,6 +179,7 @@ A skirmish and a network game with computer clans get both from `skirmish/places
 limit, for the ground to be free (`0x41fb12`), and nobody sends the unit away. Fields: the farm task takes one worth more than 80 within 100 tiles of a store, five at most, a farmer for every 80 of its value.
 **A single farmer**: when the farm stands, the task that carries food between store and farm (command 0x15) takes a farmer, from a farm squad if none is spare (`0x483358`). The farm task (command
 0xb, node 325) gives up at an empty squad and is offered the same one each time, so a clan with one farmer never farms again (seen on CIRQUE at tick 6100). On the network maps it now fills the squad again.
+`has_building` (`0x480644`) also finds buildings that are gone (state 0) once late workers have entered the slot (`0x41f76e` gives it their owner): a training task whose barracks fell can then loop for ever within one tick. Fix C41 (`fixed` profile) passes over them (`batches/P6-54.md`).
 
 **Farm squads and their fields**: a clan's field slots hold (squad, field). The task that defends a farm squad (command 0x1e) reads the squad's field at node 673, waits for the battle (node 678) and gives that
 field up at 691 or 697, though the squad may have another by then and the field another squad. That squad then has none, and node 326 (command 0xb), whose "no" leads to itself, loops for ever. Fix C45 (`batches/P6-58.md`).
