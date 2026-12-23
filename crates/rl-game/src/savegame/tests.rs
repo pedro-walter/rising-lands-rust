@@ -5,7 +5,7 @@ use super::*;
 use crate::ai::saveload_tests::{bytes_at, record, scribble, words};
 use crate::ai::test_world::{CLAN, MASK_8, OTHER, ai_world, class, queue, queued};
 use crate::layout::buildings::{BUILDING_COUNTS, BUILDING_TABLE_4DD6E8, Building, BuildingFootprint};
-use crate::layout::economy::{StockEntry, stock as stock_of};
+use crate::layout::economy::{FOOD, STONE, StockEntry, Storage, stock as stock_of};
 use crate::layout::map::{Footprint, PLANE_PTRS, REGION_IDENTITY, TILE_OCCUPANT_PTR, VIEW_H, VIEW_W};
 use crate::layout::messages::MSG_BYTE_59;
 use crate::layout::misc::{MAP_NAME_PREFIX, MAP_NAME_SUFFIX, SELECTION_BYTE, SLOT_NAME_STRIDE};
@@ -448,6 +448,43 @@ fn c28_a_clan_has_the_thefts_it_had_left() {
     }
     load_game(c, 0);
     assert_eq!([0, 1, 2, 3].map(|clan| STEAL_COUNTER.get(c, clan)), left);
+}
+
+/// The fill level of clan 2's store after a load of a game in which it has one with 70 goods (of 100),
+/// played after another in which the clan had `before` stores.
+fn level_after_a_load(tag: &str, before: u16, rules: crate::rules::Rules) -> u8 {
+    let mut d = game_disk(tag);
+    d.b.rules = rules;
+    let mut ctx = d.b.ctx();
+    let c = &mut ctx;
+    play_on(c);
+    // Clan 1 has the same goods and no store.
+    for clan in [1, 2] {
+        for (kind, amount) in [(FOOD, 60), (STONE, 30)] {
+            stock_of(clan, kind).set_amount(c, amount);
+            stock_of(clan, kind).set_theft_floor(c, 10);
+        }
+    }
+    let stock = bytes_at(c, StockEntry::BASE, 0x80);
+    save_game(c, 0);
+    for clan in 0..4 {
+        Storage::at(clan).set_capacity(c, 100);
+    }
+    Storage::at(2).set_count(c, before);
+    load_game(c, 0);
+    assert_eq!([0, 1, 2, 3].map(|clan| Storage::at(clan).count(c)), [0, 0, 1, 0]);
+    assert_eq!([0, 1, 3].map(|clan| Storage::at(clan).fill(c)), [0; 3]);
+    assert_eq!(bytes_at(c, StockEntry::BASE, 0x80), stock, "the stock is as it was");
+    Storage::at(2).fill(c)
+}
+
+#[test]
+fn c47_a_store_looks_as_full_as_it_is_after_a_load() {
+    use crate::rules::{Profile, Rules};
+    let original = [0, 1, 2].map(|before| level_after_a_load("level", before, Rules::default()));
+    assert_eq!(original, [0, 4, 2], "by the number of stores of the game before");
+    let fixed = [0, 1, 2].map(|before| level_after_a_load("level-c47", before, Rules::from(Profile::Fixed)));
+    assert_eq!(fixed, [4; 3]);
 }
 
 #[test]

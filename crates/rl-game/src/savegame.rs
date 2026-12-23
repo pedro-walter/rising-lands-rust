@@ -281,6 +281,10 @@ fn read_rows(ctx: &mut Ctx, size_at: u32, table: u32, stride: u32, rows: u32) {
 /// clan records, else those are reset). Then it closes the file and rebuilds the building and
 /// group state and the mini-map. The thefts each clan has left ([`STEAL_COUNTER`]) are in the file,
 /// but [`savefile::read_units`] gives all clans 50 again; fix C28 keeps what the file says.
+///
+/// The fill levels of the stores are not in the file. The original works them out before it has
+/// counted the stores: with the number of stores of the game before, or not at all if there were none,
+/// and they stay so until goods move. Fix C47 works them out again after the count.
 #[port(0x46b88d, abi = "eax=slot:u8", check = 0xe6ea_42a4, clobbers = "eax, eflags")]
 pub fn load_game(ctx: &mut Ctx, slot: u8) {
     // Three saved registers and 0x38 bytes of locals: the name at +0, a size word at +0x24,
@@ -357,6 +361,9 @@ pub fn load_game(ctx: &mut Ctx, slot: u8) {
         units::tables::init_all_group_lists(ctx);
         misc::groups_from_grid_all(ctx);
         buildings::refresh_counts(ctx);
+        if ctx.rules().has(Fix::C47) {
+            (0..4).for_each(|clan| buildings::upkeep::refresh_fill(ctx, clan));
+        }
         crate::minimap::clamp(ctx);
         misc::slots::layout_slots(ctx, 1);
     });

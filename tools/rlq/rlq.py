@@ -253,6 +253,26 @@ def fixture_packs(c, fixtures, limit=300 << 20):
     return packs
 
 
+def retired_fixtures(root):
+    """The ledger of rl-tool (retired.rs): address -> the file numbers it leaves out, or "all"."""
+    ledger = root / "inventory" / "retired_fixtures.csv"
+    rows = [x for x in ledger.read_text().splitlines() if x and not x.startswith("#")] if ledger.is_file() else []
+    cells = (x.split(",")[:2] for x in rows[1:])
+    return {addr: calls if calls == "all" else set(calls.split()) for addr, calls in cells}
+
+
+def difftest_expects(files, ports, retired):
+    """What rl-tool prints when every fixture of `files` ("0x401000/3.bin") passes: one line for each port."""
+    count = {}
+    for f in files:
+        addr, n = f.removesuffix(".bin").split("/")
+        gone = retired.get(addr, ())
+        left, out = count.get(addr, (0, 0))
+        count[addr] = (left, out + 1) if gone == "all" or n in gone else (left + 1, out)
+    return [f"{q} {ports[q]}: " + (f"{n}/{n} pass" + (f", {out} retired" if out else "") if n else f"all {out} retired")
+            for q, (n, out) in count.items() if q in ports]
+
+
 def validate_tasks(c, cfg, root, a):
     blobs = bin_blobs(root, a.bin_dir)
     game = game_task(c, cfg)
@@ -283,7 +303,10 @@ def validate_tasks(c, cfg, root, a):
         ports = dict(re.match(r"(0x[0-9a-f]+) (\S+):", x).groups() for x in out.splitlines() if x.startswith("0x"))
         if len(ports) < 1000:
             sys.exit(f"rlq: rl-tool lists only {len(ports)} ports")
-        for i, p in enumerate(fixture_packs(c, fixtures)):
+        retired, packs = retired_fixtures(root), fixture_packs(c, fixtures)
+        if lost := sorted(q for p in packs for q in p["ports"] if q not in ports and retired.get(q) != "all"):
+            sys.exit("rlq: fixtures without a port, and not in inventory/retired_fixtures.csv: " + " ".join(lost))
+        for i, p in enumerate(packs):
             run = {q: n for q, n in p["ports"].items() if q in ports}
             if not run:
                 continue
@@ -294,7 +317,7 @@ def validate_tasks(c, cfg, root, a):
                 "lazy": {"fix": lazy_blob(c, fixtures, p["files"])}, "cpu": threads,
                 "mem": 0.3 + 3 * min(top, 2 << 30) / (1 << 30), "est": 1 + p["size"] / (60 << 20), "timeout": 1200,
                 "argv": ["{bin}/rl-tool", "difftest", "--dir", "{fix}", "-j", str(threads), *sorted(run)],
-                "expect": [f"{q} {ports[q]}: {n}/{n} pass" for q, n in run.items()]})
+                "expect": difftest_expects(p["files"], ports, retired)})
     return tasks
 
 
@@ -681,6 +704,7 @@ def user_token():
                 state["until"] = time.time() + 1800
             return state["t"]
 
+    token.forget = lambda: state.update(until=0.0)
     return token
 
 

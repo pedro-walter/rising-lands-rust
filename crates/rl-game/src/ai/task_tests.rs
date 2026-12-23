@@ -297,3 +297,120 @@ fn a_script_that_waits_for_a_building_that_is_gone_ends_with_fix_c41() {
     assert_eq!(rounds_until_the_barracks_stands(fixed(town()), 4), (0, false));
     assert_eq!(rounds_until_the_barracks_stands(fixed(town()), 0), (0, true));
 }
+
+/// The steps "the field of this squad", "I give up this field" and "this squad has this field", and the
+/// command that defends a farm squad.
+const FIELD_OF_SQUAD: u32 = 0x48181a;
+const RELEASE_FIELD: u32 = 0x485dfc;
+const CLAIM_FIELD: u32 = 0x485d7b;
+const DEFEND_FARMERS: u32 = 0x1e;
+
+/// Squads 11 and 12 farm, 11 is defended in two battles at once, and moves to a new field after each (as
+/// nodes 673, 691 and 692 have it). Between the two, 12 moves to the field that 11 has left. Then who
+/// has which field, and how many are counted.
+fn fields_after_two_battles(mut b: FlatBackend) -> ([Option<u32>; 2], Vec<u32>, u32) {
+    use super::resource_steps::{claim_field, field_of_squad, release_field};
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let eco = AiEcon::at(CLAN);
+    // The number of fields a clan may have.
+    AI_RADII.set(c, 5, 3);
+    (0..6).for_each(|i| eco.set_sites(c, i, u32::MAX));
+    script(c, claim_field, &[0x1010, 11]);
+    script(c, claim_field, &[0x2020, 12]);
+    entry(c, DEFEND_FARMERS, 10);
+    // Slot 1 is the new field, 2 how long the battle takes, 3 the squad, 5 the field it had.
+    node(c, 10, FIELD_OF_SQUAD, &[3], 5, 0, 11, GIVE_UP);
+    node(c, 11, WAIT, &[2], 0, 0, 12, GIVE_UP);
+    node(c, 12, RELEASE_FIELD, &[5], 0, 0, 13, GIVE_UP);
+    node(c, 13, CLAIM_FIELD, &[1, 3], 0, 0, DONE, GIVE_UP);
+    start(c, DEFEND_FARMERS, [0x3030, 1, 11]);
+    start(c, DEFEND_FARMERS, [0x4040, 2, 11]);
+    run(c);
+    assert_eq!(run(c), 0, "one battle is over");
+    assert_eq!(field_of_squad(c, CLAN, 11), 0x3030);
+    script(c, release_field, &[0x2020]);
+    script(c, claim_field, &[0x1010, 12]);
+    assert_eq!(run(c), EMPTY);
+    let of = |c: &mut Ctx, squad| Some(field_of_squad(c, CLAN, squad)).filter(|&f| f != u32::MAX);
+    let mut held: Vec<u32> = (0..3).map(|i| eco.sites(c, 2 * i + 1)).filter(|&f| f != u32::MAX).collect();
+    held.sort_unstable();
+    ([of(c, 11), of(c, 12)], held, eco.site_count(c))
+}
+
+#[test]
+fn c45_a_defended_farm_squad_gives_up_its_own_field_only() {
+    let world = ai_world();
+    assert_eq!(fields_after_two_battles(world), ([Some(0x3030), None], vec![0x3030, 0x4040], 2), "12 lost its field");
+    let world = fixed_ai_world();
+    assert_eq!(fields_after_two_battles(world), ([Some(0x4040), Some(0x1010)], vec![0x1010, 0x4040], 2));
+}
+
+#[test]
+fn c45_a_defended_squad_without_a_field_gives_up_none() {
+    use super::resource_steps::{claim_field, release_field};
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let eco = AiEcon::at(CLAN);
+    AI_RADII.set(c, 5, 2);
+    (0..4).for_each(|i| eco.set_sites(c, i, u32::MAX));
+    script(c, claim_field, &[0x1010, 12]);
+    let t = Task::at(SCRIPT_TASK);
+    t.set_kind(c, DEFEND_FARMERS as u16);
+    t.set_keys(c, 2, 11);
+    script(c, release_field, &[0x1010]);
+    assert_eq!((eco.sites(c, 1), eco.site_count(c)), (0x1010, 1));
+    // Any other task gives up the field it names, as in the original.
+    t.set_kind(c, 0xd);
+    script(c, release_field, &[0x1010]);
+    assert_eq!((eco.sites(c, 1), eco.site_count(c)), (u32::MAX, 0));
+}
+
+/// A script that counts to 3000 in slot 1, two nodes a round, without a wait: what each run answers and
+/// how far it came, and after each the tasks reported.
+fn count_to_3000(mut b: FlatBackend) -> Vec<(u32, u32, Vec<u32>)> {
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    entry(c, KIND, 10);
+    node(c, 10, ADD, &[1, 2], 1, 0, 11, 11);
+    node(c, 11, EQUAL, &[1, 0], 0, 3000, DONE, 10);
+    let t = start(c, KIND, [0, 1, 0]);
+    let mut runs = vec![];
+    while runs.len() < 100 {
+        let r = run(c);
+        runs.push((r, key(c, t, 0), c.state().stuck_tasks.clone()));
+        if r == EMPTY {
+            break;
+        }
+    }
+    runs
+}
+
+#[test]
+fn c46_a_script_that_goes_on_and_on_rests_and_goes_on_where_it_was() {
+    assert_eq!(count_to_3000(ai_world()), [(EMPTY, 3000, vec![])], "all in one tick");
+    let runs = count_to_3000(fixed_ai_world());
+    let task = runs[0].2.clone();
+    assert_eq!(task.len(), 1);
+    // A thousand rounds, then a rest of 30 runs, the last of which goes on.
+    assert_eq!(runs.len(), 61);
+    assert!(runs[..30].iter().all(|r| *r == (0, 1000, task.clone())));
+    assert!(runs[30..60].iter().all(|r| *r == (0, 2000, task.clone())), "reported once");
+    assert_eq!(runs[60], (EMPTY, 3000, vec![]));
+}
+
+#[test]
+fn c46_an_endless_script_does_not_hold_up_the_others() {
+    let mut b = fixed_ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    entry(c, KIND, 10);
+    node(c, 10, ADD, &[1, 2], 1, 0, 10, 10);
+    entry(c, KIND + 1, 20);
+    node(c, 20, ASSIGN, &[0], 1, 7, DONE, GIVE_UP);
+    let endless = start(c, KIND, [0, 1, 0]);
+    let other = start(c, KIND + 1, [0; 3]);
+    assert_eq!(run(c), 0);
+    assert_eq!((listed(c), key(c, other, 0), key(c, endless, 0)), (vec![endless], 7, 2000));
+}

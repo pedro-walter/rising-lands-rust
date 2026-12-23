@@ -177,6 +177,10 @@ The AI builds only on the sites of the map file (`0x50b18c` count, tiles at `0x5
 units in the map's zones (`0x50c614`). The five network maps have neither, so computer clans build nothing there, and with sites alone the search for a zone (`0x4801a2`) all but stops the game.
 `has_building` (`0x480644`) also finds buildings that are gone (state 0) once late workers have entered the slot (`0x41f76e` gives it their owner): a training task whose barracks fell can then loop for ever within one tick. Fix C41 (`fixed` profile) passes over them (`batches/P6-54.md`).
 
+**Farm squads and their fields**: a clan's field slots hold (squad, field). The task that defends a farm squad (command 0x1e) reads the squad's field at node 673, waits for the battle (node 678) and gives that
+field up at 691 or 697, though the squad may have another by then and the field another squad. That squad then has none, and node 326 (command 0xb), whose "no" leads to itself, loops for ever. Fix C45 (`batches/P6-58.md`).
+Fix C46 lets any task that runs 2000 nodes in one tick rest for 30 runs: byte +0x5e of the task is then 2 (the original has 0 and 1).
+
 ## The script
 
 `RISING.RUL` holds 1157 nodes for 42 commands. A node is: what to do (+0), how (+4: bits 0-3 the task value that takes the

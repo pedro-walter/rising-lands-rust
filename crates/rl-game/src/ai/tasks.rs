@@ -2,6 +2,7 @@
 
 use crate::layout::ai::{TASK_LISTS, Task};
 use crate::port::{Ctx, Mem, Regs, port};
+use crate::rules::Fix;
 
 /// Guest `0x47d98b`: the first task in list `list` of kind `kind` whose first `n` keys
 /// ([`Task::keys`]) equal `k0` and the five stack arguments; its index, or -1. EDX is left as the scan left it: the
@@ -156,6 +157,31 @@ fn wake_parent(ctx: &mut Ctx, parent: u32, value: Option<u32>) {
     ctx.wr8(p + 0x5f, 1);
 }
 
+/// The most script nodes a task runs in one tick with fix C46. In normal play it is 50 at most.
+const NODE_LIMIT: u32 = 2000;
+/// How many runs a task rests that has reached [`NODE_LIMIT`] (a second of the game).
+const REST: u32 = 30;
+/// The waiting byte (+0x5e) of a task that rests; the original writes 0 and 1. It counts down like
+/// one that waits, but then goes on with the node it stopped before instead of taking a result for it.
+const RESTING: u8 = 2;
+
+/// Fix C46: puts task `cur` (at `t`), which has run [`NODE_LIMIT`] nodes, to rest before its next
+/// one, and says so on the console, once until the task gets out of its loop ([`run_list`]).
+fn rest(ctx: &mut Ctx, cur: u32, t: u32) {
+    ctx.wr8(t + 0x5e, RESTING);
+    ctx.wr32(t + 0x14, REST);
+    if ctx.state().stuck_tasks.contains(&cur) {
+        return;
+    }
+    ctx.state_mut().stuck_tasks.push(cur);
+    let (clan, kind, node) = (ctx.rd8(t + 0x5c), ctx.rd16(t + 0x5a), ctx.rd32(t + 0xc));
+    let keys: Vec<u32> = (0..15).map(|k| ctx.rd32(t + 0x18 + 4 * k)).collect();
+    eprintln!(
+        "[ai] endless script: clan {clan}, task {cur}, command {kind:#x}, node {node}, values {keys:x?}; \
+         it rests (C46)"
+    );
+}
+
 /// Runs the script of task `cur` (at `t`) until it waits or ends. Returns what the run loop
 /// tests: [`TASK_FAILED`] and [`TASK_ENDED`] end the task; anything else keeps it.
 /// `frame` is the address of the original's frame, where the arguments of a native step go.
@@ -171,12 +197,21 @@ fn run_task(ctx: &mut Ctx, frame: u32, cur: u32, t: u32) -> u32 {
         if w - 1 > 0 {
             return 0;
         }
+        let rested = ctx.rd8(t + 0x5e) == RESTING && ctx.rules().has(Fix::C46);
         ctx.wr8(t + 0x5e, 0);
-        ctx.wr8(t + 0x5f, 1);
-        ctx.wr32(t + 0x54, 1);
+        if !rested {
+            ctx.wr8(t + 0x5f, 1);
+            ctx.wr32(t + 0x54, 1);
+        }
         ctx.wr32(t + 0x14, 0);
     }
+    let mut nodes = 0u32;
     loop {
+        if nodes == NODE_LIMIT && ctx.rules().has(Fix::C46) {
+            rest(ctx, cur, t);
+            return 0;
+        }
+        nodes = nodes.wrapping_add(1);
         let mut node = SCRIPT_NODES.wrapping_add(ctx.rd32(t + 0xc).wrapping_mul(0x14));
         let result = if ctx.rd8(t + 0x5f) == 0 {
             let cmd = ctx.rd32(node);
@@ -258,6 +293,10 @@ fn run_task(ctx: &mut Ctx, frame: u32, cur: u32, t: u32) -> u32 {
 /// failed, 1 and 2 as succeeded or failed for the parent, which is woken. An ended task is taken
 /// out of the list and given back to the free list. Returns 0, or 0x1a1a000e when no task is
 /// left in use.
+///
+/// A script can go round for ever without a wait, and the game stops: with fix C46 its task rests for a
+/// second after [`NODE_LIMIT`] nodes and then goes on where it was. It is not given up, since only
+/// the script itself gives back what the task holds (squads, reserved ground, battles).
 #[port(0x47d314, abi = "eax=list:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn run_list(ctx: &mut Ctx, list: u32) -> u32 {
     // Six saved registers, 0x3c bytes of locals and the saved EAX.
@@ -268,6 +307,9 @@ pub fn run_list(ctx: &mut Ctx, list: u32) -> u32 {
             let t = task_at(cur);
             let next = ctx.rd32(t);
             let code = run_task(ctx, frame, cur, t);
+            if !ctx.state().stuck_tasks.is_empty() && ctx.rd8(t + 0x5e) != RESTING {
+                ctx.state_mut().stuck_tasks.retain(|&i| i != cur);
+            }
             if code == TASK_FAILED || code == TASK_ENDED {
                 let parent = ctx.rd32(task_at(cur) + 4);
                 wake_parent(ctx, parent, None);

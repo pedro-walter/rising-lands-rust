@@ -3,7 +3,7 @@
 //! (`lockstep.rs`), input, network sync and the multiplayer trace work on a [`Core`].
 
 use crate::{com, vfs::Vfs};
-use rl_game::bridge::Bridge;
+use rl_game::bridge::{Bridge, Ref, reference};
 use rl_game::input::group_press::GroupPress;
 use rl_game::rules::Rules;
 use std::{
@@ -258,6 +258,16 @@ impl Core {
     pub fn import_state(&mut self) -> bool {
         let heap = &self.heap;
         self.bridge.import(&mut GuestRam { ram: &mut self.ram }, &|p| heap.block(p))
+    }
+
+    /// The address `p`, which may point into one of the moved fields `into`.
+    pub fn reference(&self, p: u32, into: &[&'static str]) -> Ref {
+        reference(self, &|p| self.heap.block(p), p, into)
+    }
+
+    /// The address that `r` stands for.
+    pub fn address(&self, r: Ref) -> u32 {
+        r.address(self, &|p| self.heap.block(p))
     }
 
     /// Where guest memory has what structs own, `[lo, hi)`, in address order.
