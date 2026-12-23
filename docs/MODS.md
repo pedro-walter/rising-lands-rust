@@ -53,6 +53,9 @@ A file of the game that you put in the user folder yourself (outside `mods`) goe
 
 Files must be in the game's own formats. Pictures as PNG and sounds as WAV do not work yet.
 
+The main menu is two files: `MENUPRIN.PIE` is the picture behind, and the parts that move over it (chain, scale, wheel) are sprites in `GRAPHICS/MENU.CMP`. A mod that replaces only the picture
+keeps the game's moving parts.
+
 What a mod **cannot** do:
 
 * replace the program (`RISING.EXE`), your saved games or your options;

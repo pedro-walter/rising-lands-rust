@@ -15,7 +15,8 @@ On master today: P6-55, 56 (playtest fixes, calmer waves), 45 (mods), 58 (second
 
 Pace (owner, 2026-12-23): **two agents at once** at most, each in its own worktree, reviewed and merged by the main session; the queue's cloud stays **off**. This replaces "one batch at a time" below.
 The veterans list stays in both profiles. Texts and screenshots of anything a player sees go to the owner before a merge.
-Waiting for the owner's playtest: the pace of the late waves, set 2 (spawn points), a skirmish in a real window.
+Playtest of the owner, 2026-12-23, build `p6-58`: the pace of the late waves is fine (in set 3, line 5, the first wave after the load was harsh, the rest fine); the store and the marks are right (C42, C43); set 2, spawn points, passes;
+the sample mod works in a real window (its own title picture and mission 1 text). Being played now: a skirmish, and the owner's own game (control groups, research percentage, maximized window).
 
 **On another computer**: `local/` (fixtures, oracle archive, playtest builds and saves, queue) and `~/.config/rising-lands/` are not in git. With the game files and `docs/HOWTO.md` the game, `ci` and the replays work;
 the difftest needs `local/fixtures` copied over. `tools/run-game.sh` starts the game with the settings of `~/.config/rising-lands/env`.
