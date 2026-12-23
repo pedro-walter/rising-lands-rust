@@ -360,6 +360,38 @@ fn step(ctx: &mut Ctx, clan: u32) -> (u16, f64, u8, u8, [u8; 4]) {
 }
 
 #[test]
+fn the_shown_percentage_is_the_research_pages_and_none_with_nothing_researched() {
+    for area in 0..4u32 {
+        let mut b = lab();
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        let st = ResearchState::at(HUMAN as u32);
+        st.set_area(c, area as u8);
+        let level = c.rd8(st.addr + area);
+        let rec = item(area, level as u32);
+        rec.set_effect(c, 1);
+        rec.set_mission(c, 3);
+        rec.set_cost(c, 200);
+        for (progress, percent) in [(0.0, 0), (1.9, 0), (27.0, 13), (199.99, 99), (200.0, 100)] {
+            st.set_progress(c, progress);
+            assert_eq!(shown_percent(c, HUMAN), Some(percent), "area {area}, {progress}");
+        }
+        // Two discoveries were made, the item is of a later mission, costs nothing or is not defined.
+        DISCOVERIES_THIS_MISSION.set(c, HUMAN as u32, 2);
+        assert_eq!(shown_percent(c, HUMAN), None);
+        DISCOVERIES_THIS_MISSION.set(c, HUMAN as u32, 1);
+        rec.set_mission(c, 11);
+        assert_eq!(shown_percent(c, HUMAN), None);
+        rec.set_mission(c, 10);
+        rec.set_cost(c, 0x1_0000);
+        assert_eq!(shown_percent(c, HUMAN), None);
+        rec.set_cost(c, 200);
+        rec.set_effect(c, 0xff);
+        assert_eq!(shown_percent(c, HUMAN), None);
+    }
+}
+
+#[test]
 fn more_workers_bring_less_and_less() {
     let mut b = lab();
     let mut ctx = b.ctx();

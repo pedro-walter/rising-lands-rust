@@ -463,6 +463,28 @@ pub fn draw_text_box(ctx: &mut Ctx, x: u16, y: u16, s: u32, font: u8) {
     })
 }
 
+/// A box as [`draw_text_box`]'s holding the line at `s` in small font 1, ending left of column
+/// `right` and above row `bottom`, not past the view's left and top edges, clipped to the map view
+/// (P6-43). It only draws: [`draw_text_box`] records the box and saves the screen under it, state
+/// a box on the map must leave alone. The map is drawn anew every frame, so nothing has to be
+/// restored.
+pub fn draw_map_label(ctx: &mut Ctx, right: u16, bottom: u16, s: u32) {
+    let width = text_width(ctx, s, 1) as u16;
+    ctx.with_stack(8, |ctx, size| {
+        sprites::size(ctx, font_base(1).wrapping_add(0x4a), size, size + 4);
+        let h = ctx.rd16(size + 4).wrapping_add(6);
+        let w = width.wrapping_add(7);
+        let inside = |v: u16| if (v as i16) < 0 { 0 } else { v };
+        let (x, y) = (inside(right.wrapping_sub(w)), inside(bottom.wrapping_sub(h)));
+        let (x1, y1) = (x.wrapping_add(w).wrapping_sub(1), y.wrapping_add(h).wrapping_sub(1));
+        sprites::outline_rect(ctx, x, y, x1, y1, 1, 1);
+        sprites::fill_span_clipped(ctx, x.wrapping_add(1), y.wrapping_add(1), x1 - 1, y1 - 1, 1);
+        let tx = x.wrapping_add(3) as i16 as i32 as u32;
+        let ty = y.wrapping_add(1) as i16 as i32 as u32;
+        draw_text_centred(ctx, tx, ty, x1, y1, s, 1, 0, 1);
+    })
+}
+
 /// Draws the glyph at `glyph` (a byte of offset, a width, a height, then rows of one bit per
 /// pixel, a byte for every eight) with `colour` at `dest`: the bytes of a row are read in turn,
 /// and a set bit (from the top) writes `colour`; the rows are 0x320 apart. Returns the original's

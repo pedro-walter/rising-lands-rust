@@ -5,6 +5,8 @@ use super::map_tests::{Game, text};
 use super::*;
 use crate::buildings::test_world::*;
 use crate::groups;
+use crate::input::group_press::{DOUBLE_PRESS_TICKS, GroupKey};
+use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::{BuildingType, CLAN_BUILDING};
 use crate::layout::map::{MINIMAP_H, MINIMAP_W, MINIMAP_X, MINIMAP_Y, VIEW_LIMIT_0};
 use crate::layout::messages::MSG_READ;
@@ -306,6 +308,60 @@ fn shift_and_a_digit_take_the_view_to_the_group() {
         assert_eq!(g.tick_keys(&[vk::SHIFT]), Some([0xc, 4, 0, 0, 0]));
         assert_eq!((VIEW_X.get(&g.ctx()), VIEW_Y.get(&g.ctx())), want, "unit at {tile:#x}");
     }
+}
+
+/// A tick `later` passes after the last one in which the window got `digit` pressed (the key
+/// released again unless `held`), with `keys` down. Answers the view's corner.
+fn press(g: &mut Game, digit: u8, later: u32, held: bool, keys: &[u32]) -> (u16, u16) {
+    let c = &mut g.ctx();
+    TICK_COUNTER.set(c, TICK_COUNTER.get(c) + later);
+    VIEW_X.set(c, 0);
+    VIEW_Y.set(c, 0);
+    c.group_key(GroupKey::Down(digit));
+    if !held {
+        c.group_key(GroupKey::Up(digit));
+    }
+    DIGIT_KEY.set(c, digit);
+    let code = if keys.contains(&vk::CONTROL) { 0xb } else { 0xc };
+    assert_eq!(g.tick_keys(keys), Some([code, digit as u16, 0, 0, 0]), "the order as ever");
+    (VIEW_X.get(&g.ctx()), VIEW_Y.get(&g.ctx()))
+}
+
+#[test]
+fn a_double_press_of_a_digit_takes_the_view_to_the_group() {
+    let mut g = Game::new();
+    g.b.group_press = Some(Default::default());
+    let u = g.unit(1, HUMAN, 0, 0x1e32);
+    u.set_filter_byte(&mut g.ctx(), 4);
+    let (there, here) = ((38, 22), (0, 0));
+    assert_eq!(press(&mut g, 4, 1, false, &[]), here, "one press");
+    assert_eq!(press(&mut g, 4, DOUBLE_PRESS_TICKS, false, &[]), there, "the second");
+    assert_eq!(press(&mut g, 4, 40, false, &[]), here);
+    assert_eq!(press(&mut g, 4, DOUBLE_PRESS_TICKS + 1, false, &[]), here, "too slow");
+    assert_eq!(press(&mut g, 2, 40, false, &[]), here);
+    assert_eq!(press(&mut g, 4, 1, false, &[]), here, "another digit");
+    // Group 2 is empty: as Shift + 2, the view stays about its middle.
+    assert_eq!(press(&mut g, 2, 40, false, &[]), here);
+    assert_eq!(press(&mut g, 2, 1, false, &[]), press(&mut g, 2, 40, false, &[vk::SHIFT]));
+    // Ctrl and Shift are no half of a double press; Shift moves the view as before.
+    assert_eq!(press(&mut g, 4, 40, false, &[vk::CONTROL]), here);
+    assert_eq!(press(&mut g, 4, 1, false, &[]), here, "after Ctrl");
+    assert_eq!(press(&mut g, 4, 1, false, &[vk::CONTROL]), here);
+    assert_eq!(press(&mut g, 4, 40, false, &[vk::SHIFT]), there);
+    assert_eq!(press(&mut g, 4, 1, false, &[]), here, "after Shift");
+    // A held key repeats.
+    for i in 0..5 {
+        assert_eq!(press(&mut g, 4, if i == 0 { 40 } else { 1 }, true, &[]), here, "repeat {i}");
+    }
+}
+
+#[test]
+fn a_double_press_does_nothing_without_a_player() {
+    let mut g = Game::new();
+    let u = g.unit(1, HUMAN, 0, 0x1e32);
+    u.set_filter_byte(&mut g.ctx(), 4);
+    assert_eq!(press(&mut g, 4, 1, false, &[]), (0, 0));
+    assert_eq!(press(&mut g, 4, 1, false, &[]), (0, 0));
 }
 
 #[test]

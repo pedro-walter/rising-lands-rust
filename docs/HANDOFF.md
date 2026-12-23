@@ -28,7 +28,7 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 * The guest's exit ends a frame, so a scenario that quits (`menu-quit`, `m01-quit`) compares what the shutdown left.
 * `inventory/functions.csv` (`python3 -I tools/plan_batches.py status`): game region 1292 verified, 6 ported (the Korean and Japanese glyphs), 565 retired, 1 n/a; crt region 162 verified,
   109 retired. No row is `todo`.
-* 83 scenarios (57 before P6-14). `rl-tool validate all`: all replays identical, **0 difftest failures expected** (times below). `rl-tool audio-hash all` identical.
+* 85 scenarios (57 before P6-14). `rl-tool validate all`: all replays identical, **0 difftest failures expected** (times below). `rl-tool audio-hash all` identical.
 
 ## How to work (the owner's standing rules)
 
@@ -90,7 +90,9 @@ The owner is to playtest them.
 The owner playtests P6-02 to P6-04 meanwhile (`local/playtest/rising-lands`, with P6-04 since the evening of 2026-12-22, started with
 `RL_RULES=fixed`); nobody has played them yet.
 
-**Playtest saves**: `local/playtest/play-saves.sh SET [fixed|original]`, 18 saves in three sets, what to do and what to expect in `local/playtest/saves/README.md` (local only; made by the scripts in `saves/make/`). C34 is not heard in normal play: approved for fixing, `batches/P6-05.md`. The monster-wave count: approved as C40, `batches/P6-06.md`. Open: a "CACHE BLOC TRAME" placeholder picture was seen once beside the crater after loading line 1 of set 3 under `fixed`, not looked into.
+**Playtest saves**: `local/playtest/play-saves.sh SET [fixed|original]`, 18 saves in three sets, what to do and what to expect in `local/playtest/saves/README.md` (local only; made by the scripts in `saves/make/`). P6-05 and P6-06 are done, `fixed` only: C34 is heard in normal play, and C40 counts only living monsters towards the wave limit (missions 22 and 24 send about a quarter more waves in 55 minutes; its own switch comes with P6-40). The owner's playtest build with both is `local/playtest/rising-lands-p6-43` (`rising-lands-p6-06` is the one before P6-42). Open: a "CACHE BLOC TRAME" placeholder picture was seen once beside the crater after loading line 1 of set 3 under `fixed`, not looked into.
+
+P6-42 and P6-43 are done: a group's digit pressed twice centres the view, and the selected laboratory's panel shows the research percentage (F27, F28). Such features of a player's run hang on `Core::player_features`: on in a window, off in recordings, replays and headless runs (`RL_PLAYER_FEATURES=1|0` overrides).
 
 **P6-04 is done (2026-12-22)**: C37 (a store given up leaves its own clan's goods) and C38 (a delivery to an overfull store leaves the
 stock alone), on with `RL_RULES=fixed` only. Confirmed, not fixed, for the owner: dead monsters stay in `MONSTER_ORDER_TOTAL` and stop
@@ -103,6 +105,7 @@ P6-11 is done: `replay`, `validate` and the queue also compare the sound with `s
 P6-12 is done: `.pixels` (the picture without addresses) and `.saves` (written save files) are compared as well; saves of the original format hold no heap addresses (`docs/ORACLE.md`).
 P6-13 is done: `rl-tool digest NAME` names the subsystem, field and record where a build leaves its `.hashes`. The table (`rl-game/src/digest/table.rs`) shows two groups with no owner in part C of the plan that the game's rules depend on: the session values (tick, step counter, ..) and the clans' command records (`0x4e2458`).
 P6-14 is done: a recording carries its rules profile (`rules fixed`), six `fixed` scenarios and a 1000-tick run of each mission no scenario played; `fixed` baselines show "unchanged" only. No replay reaches C31, C32 and C39.
+P6-18 is done: while iterating, `rl-tool validate --reach changed` runs only the scenarios that reach what changed (`docs/REACH.md`; refresh with `tools/reach.py build`). The full `validate` stays the gate.
 Until 2026-12-23 13:00 batches run in parallel, on branches in worktrees (owner); after that one at a time again.
 The queue's cloud is off on the owner's word.
 

@@ -274,6 +274,47 @@ fn finished_sounds_give_their_channel_and_buffer_back() {
     assert!(mixer.lock().unwrap().voices.is_empty());
 }
 
+/// Fix C34's words start as 0, which names channel 0: only a channel that points back counts.
+#[test]
+fn an_extra_index_is_free_until_its_channel_plays_and_after_it_stopped() {
+    let mut b = FlatBackend::default();
+    let mixer = b.cd.clone();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    mixer_setup(c);
+    let own = play_new(c, 0, K1, 0x80);
+    assert_eq!(c.rd32(own), 0, "channel 0 plays for another");
+    for _ in 0..40 {
+        let at = free_extra_index(c).unwrap();
+        assert_eq!((at, c.rd32(at)), (EXTRA_INDEXES.at(0), u32::MAX));
+        assert_eq!(start_channel(c, K2, BANK, at, 0, 0x80), 1);
+        assert_eq!(free_extra_index(c), Some(EXTRA_INDEXES.at(1)), "taken while it waits");
+        start_waiting_channels(c);
+        assert_eq!((c.rd32(at), channel_of(c, at).used(c)), (1, 1), "beside the other");
+        assert_eq!(free_extra_index(c), Some(EXTRA_INDEXES.at(1)), "and while it plays");
+        let buf = buffer_of(c, at);
+        mixer.lock().unwrap().voices.get_mut(&buf).unwrap().playing = false;
+        start_waiting_channels(c);
+        assert_eq!((c.rd32(at), Channel::at(1).used(c), CHANNEL_TOP.get(c)), (u32::MAX, 0, CHANNEL_TOP_EMPTY));
+        assert_eq!((PAIRS_A_TOP.get(c), mixer.lock().unwrap().voices.len()), (0, 1), "the other goes on");
+    }
+    // A sound that the bank does not have takes no channel; an index beyond the records is free too.
+    let at = free_extra_index(c).unwrap();
+    assert_eq!(start_channel(c, 0x7777, BANK, at, 0, 0x80), 0);
+    assert_eq!((c.rd32(at), free_extra_index(c)), (u32::MAX, Some(at)));
+    // Nor does a channel hold it that is not in use, whatever its record still says.
+    c.wr32(at, 1);
+    Channel::at(1).set_index_ptr(c, at);
+    assert_eq!((Channel::at(1).used(c), free_extra_index(c)), (0, Some(at)));
+    // All four play: none is left.
+    for i in 0..4 {
+        let at = free_extra_index(c).unwrap();
+        assert_eq!(at, EXTRA_INDEXES.at(i));
+        assert_eq!(start_channel(c, K2, BANK, at, 0, 0x80), 1);
+    }
+    assert_eq!(free_extra_index(c), None);
+}
+
 #[test]
 fn releasing_the_original_moves_a_duplicate_into_its_place() {
     let mut b = FlatBackend::default();

@@ -88,6 +88,7 @@ pub const FIELDS: &[Field] = &[
     at(Sound, "sound.directsound", 0x522224, 8, 1).refs(&[4]),
     block(Sound, "sound.scratch", 0x52222c, 1, 0x27100),
     at(Sound, "sound.blocks held", 0x522230, 4, 1),
+    at(Sound, "sound.extra indexes", 0x5223d8, 4, 4),
     to(Sound, "sound.volumes", 0x498f14, 0x498f6c, 4),
     to(Sound, "sound.cd", 0x4e2f28, 0x4e2f34, 4),
     at(Sound, "sound.cd track", 0x496fdc, 4, 1),
