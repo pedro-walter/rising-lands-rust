@@ -145,6 +145,7 @@ impl Run {
             "RL_NET_PORT",
             // The original rules, unless the script or the recording asks for `fixed` (`env`).
             "RL_RULES",
+            "RL_BRIDGE_CHECK",
             // Nor the features of a player's run (P6-42, P6-43).
             "RL_PLAYER_FEATURES",
         ] {
@@ -346,6 +347,10 @@ pub(crate) fn replay_with(
         env.push(profile::fixed_env());
     }
     env.push(crate::observe::run_env(&dir, tag)?);
+    // The second run looks for mistakes at the bridge as well (`docs/BRIDGE.md`): its hashes are the same.
+    if tag == "run1" {
+        env.push(("RL_BRIDGE_CHECK".into(), "1".into()));
+    }
     let bin = bin.map(Path::to_path_buf);
     Run { bin, args: Vec::new(), env, user: dir.join(format!("user-{tag}")) }.exec()?;
     read_hashes(&hashes)
@@ -656,6 +661,7 @@ mod tests {
         let bin = script(
             "fake-game.sh",
             "#!/bin/sh\n\
+             echo \"bridge check $RL_BRIDGE_CHECK.\" >&2\n\
              [ -n \"$RL_HASHES\" ] && printf '1 a\\n2 a\\n3 a\\n' > \"$RL_HASHES\"\n\
              [ -n \"$RL_RECORD\" ] && printf rec > \"$RL_RECORD\"\n\
              [ -n \"$RL_AUDIO_HASH\" ] && printf '1f 3\\n20 0\\n' > \"$RL_AUDIO_HASH\"\n\

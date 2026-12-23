@@ -447,7 +447,7 @@ pub fn before_step(m: &mut dyn Backend) {
     let Some(mut ls) = m.core_mut().lockstep.take() else { return };
     if !ls.started {
         ls.started = true;
-        let seed = rd32(m.core(), RNG_SEED);
+        let seed = m.core_mut().with_memory(|c| rd32(c, RNG_SEED));
         let skip = m.core().objects.movies.skip;
         let fps = ls.fps;
         ls.header(seed, skip, fps);
@@ -752,6 +752,8 @@ pub fn end_frame(c: &mut Core) {
     }
     let hashing = ls.hashes.is_some() || ls.expect.is_some();
     c.lockstep = Some(ls);
+    // The hashes and dumps below read guest memory: the state goes there, if anything asks for it.
+    let exported = (hashing || !state_dumps.is_empty() || c.mp_trace.is_some()) && c.export_state();
     let h = hashing.then(|| FrameHash { state: state_hash(c), screen: screen_hash(c) });
     let write = |var: &str, p: &Path, d: &[u8]| {
         if let Err(e) = create(p).and_then(|mut w| w.write_all(d).map_err(|e| e.to_string())) {
@@ -768,6 +770,9 @@ pub fn end_frame(c: &mut Core) {
         }
     }
     crate::mp::end_frame(c);
+    if exported {
+        c.import_state();
+    }
     crate::digest::end_frame(c);
     let ls = c.lockstep.as_mut().unwrap();
     if let (Some(w), Some(h)) = (&mut ls.hashes, h) {

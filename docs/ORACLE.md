@@ -98,6 +98,12 @@ No digests are committed: they follow from the state, so while the `.hashes` hol
 from the recordings as long as it still matches those. They change when the table does. Record them, if at all, just before
 the shadow memory goes (P6-35).
 
+## State that has moved into structs (P6-15)
+
+The state hashes stay valid while the state moves: a struct writes itself back to the original's addresses before a hash, a dump, a
+console command or a network check (`docs/BRIDGE.md`). `validate` and `replay --twice` run every scenario once as it is played and once
+with `RL_BRIDGE_CHECK=1`, which stops at a byte left out or at a use of an old address; both are compared with the same baselines.
+
 ## Make and check the archive
 
 ```

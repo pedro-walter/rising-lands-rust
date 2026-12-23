@@ -5,20 +5,40 @@
 //! the `add`, not from the test; `step_detail` keeps track of that for hook
 //! callers that have to reproduce EFLAGS exactly.
 
-use crate::layout::RNG_SEED;
+use crate::bridge::{Part, Reader, Writer};
 use crate::port::{Ctx, port};
 
-/// Guest address of the seed ([`RNG_SEED`]).
-pub const SEED: u32 = RNG_SEED.addr;
+/// The random numbers' state: Park-Miller 16807 mod 2^31-1. Not saved (C11 in `docs/FIXES.md`,
+/// `docs/re/THIEF.md`). The original keeps it at `0x497164` (`rng.seed` in the digest's table).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Rng {
+    pub seed: u32,
+}
 
-/// The guest RNG: advances the seed at [`SEED`] and returns it, with the status flags the
+impl Part for Rng {
+    fn fields(&self) -> &'static [&'static str] {
+        &["rng.seed"]
+    }
+
+    fn size(&self, _: &str) -> u32 {
+        4
+    }
+
+    fn read(&mut self, _: &str, r: &mut Reader) {
+        self.seed = r.u32(0);
+    }
+
+    fn write(&self, _: &str, w: &mut Writer) {
+        w.u32(0, self.seed);
+    }
+}
+
+/// The guest RNG: advances the seed and returns it, with the status flags the
 /// original leaves (EBX, ECX and EDX are saved and restored by the original, so they are not
 /// outputs). Rust callers use [`rand`].
 #[port(0x4704dc, abi = "-> eax, flags", check = 0xa977_b687)]
 pub fn rand_with_flags(ctx: &mut Ctx) -> (u32, u32) {
-    let mut seed = RNG_SEED.get(ctx);
-    let d = step_detail(&mut seed);
-    RNG_SEED.set(ctx, seed);
+    let d = step_detail(&mut ctx.state_mut().rng.seed);
     let flags = if d.adjusted { flags_adjusted(d.value.wrapping_sub(0x7fffffff)) } else { flags_test(d.value) };
     (d.value, flags)
 }
@@ -135,12 +155,12 @@ mod tests {
     }
 
     #[test]
-    fn rand_advances_the_guest_seed_and_sign_flags_are_derived() {
+    fn rand_advances_the_seed_and_sign_flags_are_derived() {
         let mut b = crate::port::testing::FlatBackend::default();
         let mut ctx = b.ctx();
-        RNG_SEED.set(&mut ctx, 1);
+        ctx.state_mut().rng.seed = 1;
         assert_eq!(rand(&mut ctx), 0x41a7);
-        assert_eq!(RNG_SEED.get(&ctx), 0x41a7);
+        assert_eq!(ctx.state().rng.seed, 0x41a7);
         assert_eq!(flags_test(0), PF | ZF);
         assert_eq!(flags_test(0x8000_0000), PF | SF);
         // 0x7fffffff + 0x7fffffff = 0xfffffffe: signed overflow, no carry, odd parity.
@@ -154,5 +174,5 @@ mod tests {
 /// which no caller reads.
 #[port(0x470520, abi = "eax=x:u32", check = 0x36a4_c788, clobbers = "eax, eflags")]
 pub fn bump_seed(ctx: &mut Ctx, x: u32) {
-    crate::layout::RNG_SEED.set(ctx, x.wrapping_add(1));
+    ctx.state_mut().rng.seed = x.wrapping_add(1);
 }

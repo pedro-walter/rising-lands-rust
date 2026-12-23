@@ -3,7 +3,6 @@
 use super::area::watch_footprint;
 use super::test_world::*;
 use super::wreck::wreck;
-use crate::layout::RNG_SEED;
 use crate::layout::buildings::{Building, CLAN_4DFAB8, CLAN_BUILDING};
 use crate::layout::map::{TILE_CLASS_PTR, TILE_FLAGS_PTR, TILE_IMAGES_PTR, TILE_OCCUPANT_PTR};
 use crate::layout::units::unit;
@@ -22,7 +21,7 @@ fn draws<const N: usize>(mut seed: u32) -> [u32; N] {
 
 fn seed_where<const N: usize>(ctx: &mut Ctx, want: impl Fn([u32; N]) -> bool) -> u32 {
     let seed = (1..).find(|&s| want(draws(s))).unwrap();
-    RNG_SEED.set(ctx, seed);
+    ctx.state_mut().rng.seed = seed;
     seed
 }
 

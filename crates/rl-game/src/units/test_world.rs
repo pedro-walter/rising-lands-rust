@@ -6,6 +6,7 @@
 //! so that a started sound can be read back with [`sound_of`]. [`battlefield`] adds what fighting needs.
 
 use crate::ai::planner::HANDLER_TABLES;
+use crate::layout::TICK_COUNTER;
 use crate::layout::ai::Squad;
 use crate::layout::buildings::{Building, BuildingFootprint, BuildingType};
 use crate::layout::economy::{Storage, stock};
@@ -17,7 +18,6 @@ use crate::layout::sound::{BANK_C, CHANNEL_TOP, CHANNEL_TOP_EMPTY, Channel};
 use crate::layout::sprites::CLAN_TYPE_BYTES;
 use crate::layout::units::{LIST_OWNER, SELECTED_UNIT, UNIT_BLOCKS_PTR, UNITS_PTR, Unit, UnitStats, unit};
 use crate::layout::waves::SPAWN_TEST;
-use crate::layout::{RNG_SEED, TICK_COUNTER};
 use crate::minimap::{BUF_LAYER_B, BUF_LAYER_C, BUF_SHOWN};
 use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, F80, Mem};
@@ -228,7 +228,7 @@ pub fn ai_squad(ctx: &mut Ctx, u: Unit, event: u8) {
 /// Seeds the random numbers so that the next one meets `want`.
 pub fn next_random(ctx: &mut Ctx, want: impl Fn(u32) -> bool) {
     let seed = (1..).find(|&s| want(crate::rng::step(&mut { s }))).unwrap();
-    RNG_SEED.set(ctx, seed);
+    ctx.state_mut().rng.seed = seed;
 }
 
 /// The messages pushed to the player so far.

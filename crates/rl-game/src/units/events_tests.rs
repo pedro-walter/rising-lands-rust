@@ -2,7 +2,6 @@
 
 use super::events::*;
 use crate::buildings::test_world::*;
-use crate::layout::RNG_SEED;
 use crate::layout::players::clan_entry;
 use crate::layout::sound::BANK_C;
 use crate::layout::units::{LIST_OWNER, SELECTED_UNIT, Unit};
@@ -269,7 +268,7 @@ fn draws(ctx: &mut Ctx, want: impl Fn([u32; 3]) -> bool) {
             want([0, 1, 2].map(|_| crate::rng::step(&mut x)))
         })
         .unwrap();
-    RNG_SEED.set(ctx, seed);
+    ctx.state_mut().rng.seed = seed;
 }
 
 /// A unit of type 0x11 with its mood bytes.

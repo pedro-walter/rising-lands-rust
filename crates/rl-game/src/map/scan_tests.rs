@@ -2,7 +2,6 @@
 //! periodic spread, on the synthetic 64 by 64 map of [`crate::units::test_world`].
 
 use super::*;
-use crate::layout::RNG_SEED;
 use crate::layout::map::{FOG_COUNTS, PLANE_PTRS, TILE_AUX_PTR, TILE_CLASS_PTR, TILE_FLAGS_PTR, TILE_IMAGES_PTR};
 use crate::layout::misc::PERIODIC_FLAG;
 use crate::port::testing::FlatBackend;
@@ -228,7 +227,7 @@ fn spread_world(class: u8, row: u16) -> FlatBackend {
     for x in 0..256 {
         set_class(c, (row << 8) + x, class);
     }
-    RNG_SEED.set(c, SEED);
+    c.state_mut().rng.seed = SEED;
     SPREAD_ROW.set(c, row);
     PERIODIC_FLAG.set(c, 1);
     b
@@ -239,7 +238,7 @@ fn spread_world(class: u8, row: u16) -> FlatBackend {
 fn expected(class: u8) -> Vec<u8> {
     let mut b = FlatBackend::default();
     let c = &mut b.ctx();
-    RNG_SEED.set(c, SEED);
+    c.state_mut().rng.seed = SEED;
     (1..255)
         .map(|_| {
             if class == 0x1c {

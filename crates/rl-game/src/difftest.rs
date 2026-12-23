@@ -40,6 +40,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
+use crate::bridge::{PATTERN, State};
 use crate::port::{self, Backend, Ctx, F80, Fpu, Mem, Port, Regs};
 use bytemap::ByteMap;
 
@@ -381,6 +382,8 @@ struct Replay {
     /// The original's write set (values at return).
     last: ByteMap,
     skipped_steps: u32,
+    /// What structs own, taken from the read set ([`Replay::load_state`]).
+    state: State,
 }
 
 /// The exe's import thunks (`jmp [iat]`, 6 bytes each): a port calls an import through them.
@@ -388,7 +391,53 @@ const IMPORT_THUNKS: std::ops::RangeInclusive<u32> = 0x4937a8..=0x493a30;
 /// The hybrid's stubs: COM methods are recorded as `com@<stub address>`.
 const STUB_BASE: u32 = 0x7f00_0000;
 
+/// The bytes at entry; one that the original did not read is [`PATTERN`], so that a port that uses it
+/// does not get the original's result.
+struct Entry<'a>(&'a ByteMap);
+
+impl Mem for Entry<'_> {
+    fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+        for (i, b) in out.iter_mut().enumerate() {
+            *b = self.0.get(&addr.wrapping_add(i as u32)).copied().unwrap_or(PATTERN);
+        }
+    }
+
+    fn wr_bytes(&mut self, _: u32, _: &[u8]) {}
+}
+
+/// The bytes that the port left where they differ from the entry's: its writes.
+struct Exit<'a> {
+    initial: &'a ByteMap,
+    written: &'a mut ByteMap,
+}
+
+impl Mem for Exit<'_> {
+    fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+        Entry(self.initial).rd_bytes(addr, out);
+    }
+
+    fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+        for (i, &b) in data.iter().enumerate() {
+            let a = addr.wrapping_add(i as u32);
+            if self.initial.get(&a).copied().unwrap_or(PATTERN) != b {
+                self.written.insert_run(a, &[b]);
+            }
+        }
+    }
+}
+
 impl Replay {
+    /// The bridge ([`crate::bridge`]) of a fixture: what structs own, from the read set. Fields in heap
+    /// blocks are not found yet (P6-16).
+    fn load_state(&mut self) {
+        self.state.import(&Entry(&self.initial), &|_| None);
+    }
+
+    /// What the port changed in the structs, as writes at the original's places.
+    fn store_state(&mut self) {
+        self.state.export(&mut Exit { initial: &self.initial, written: &mut self.written }, &|_| None);
+    }
+
     /// The recorded host call that answers a port's call of `addr`: the next one not answered
     /// yet, if it is the COM method stub `addr` or (for an import thunk) an import.
     fn recorded_host_call(&self, addr: u32) -> Option<usize> {
@@ -1321,6 +1370,14 @@ impl Backend for Replay {
         Rules::default()
     }
 
+    fn state(&self) -> &State {
+        &self.state
+    }
+
+    fn state_mut(&mut self) -> &mut State {
+        &mut self.state
+    }
+
     fn native(&self, addr: u32) -> Option<&'static Port> {
         port::find(addr)
     }
@@ -1451,7 +1508,9 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
         host_errors: RefCell::default(),
         last: ByteMap::from_runs(&fx.writes),
         skipped_steps: 0,
+        state: State::default(),
     };
+    m.load_state();
     let mut regs = fx.entry;
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut ctx =
@@ -1463,6 +1522,7 @@ pub fn run(port: &Port, fx: &Fixture, opts: &Options) -> Report {
     {
         std::panic::resume_unwind(e);
     }
+    m.store_state();
     // The return, as `rl-hybrid`'s hook does it: pop the return address and `ret N` bytes.
     let ret = {
         let mut b = [0; 4];
@@ -2027,6 +2087,7 @@ mod tests {
             host_errors: RefCell::default(),
             last: ByteMap::new(),
             skipped_steps: 0,
+            state: State::default(),
         };
         let mut regs = Regs::default();
         // Not the next recorded call: a thunk while a COM call is pending, another stub.
@@ -2510,6 +2571,7 @@ mod tests {
             host_errors: RefCell::default(),
             last: ByteMap::new(),
             skipped_steps: 0,
+            state: State::default(),
         };
         m.initial.insert(0x100, 7);
         m.written.insert(0x101, 8);

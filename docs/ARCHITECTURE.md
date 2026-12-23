@@ -94,6 +94,7 @@ The flat machine maps `0x400000..0x1800000` plus the stack and the heap range, i
 of the player's `RISING.EXE` (data only: none of its code runs). This is still the original memory layout,
 so a P6 refactor can move one subsystem at a time into owned Rust structs, keeping the original save-game
 (de)serializer.
+What has moved is `rl_game::bridge::State` (the random seed so far): `docs/BRIDGE.md`.
 
 ## Determinism
 

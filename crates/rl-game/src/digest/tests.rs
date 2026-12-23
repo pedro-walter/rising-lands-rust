@@ -251,7 +251,7 @@ fn an_owned_struct_gives_the_digest_of_the_original_bytes() {
     let w = World::new(0x1000_0000, false);
     let m = &w.mem;
     let mut own = Owned {
-        seed: crate::layout::RNG_SEED.get(m),
+        seed: m.rd32(0x497164),
         research: std::array::from_fn(|i| {
             let r = ResearchState::at(i as u32);
             Research {

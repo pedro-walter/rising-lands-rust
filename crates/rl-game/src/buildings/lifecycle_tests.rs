@@ -166,7 +166,7 @@ fn c33_the_stone_of_a_store_lies_next_to_its_food() {
         let mut ctx = b.ctx();
         house(&mut ctx, 1, HUMAN, 3, TILE);
         CLAN_4DFAB8.set(&mut ctx, HUMAN);
-        crate::layout::RNG_SEED.set(&mut ctx, 1);
+        ctx.state_mut().rng.seed = 1;
         stock_up(&mut ctx, HUMAN, 40, 60, 0);
         Storage::at(0).set_count(&mut ctx, 2);
         count_out(&mut ctx, 1, HUMAN);
@@ -236,7 +236,7 @@ fn on_the_ground(ctx: &crate::port::Ctx, kind: u8) -> u32 {
 fn delivery(is_fixed: bool, food: u16, stone: u16, kind: u8, amount: u16) -> ((u16, u16), (u32, u32)) {
     let mut b = if is_fixed { fixed(town()) } else { town() };
     let mut ctx = b.ctx();
-    crate::layout::RNG_SEED.set(&mut ctx, 1);
+    ctx.state_mut().rng.seed = 1;
     house(&mut ctx, 1, HUMAN, 3, TILE);
     stock_up(&mut ctx, HUMAN, food, stone, 0);
     let s = Storage::at(0);
