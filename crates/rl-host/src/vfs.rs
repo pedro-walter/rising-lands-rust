@@ -245,11 +245,17 @@ impl Vfs {
             b"- Expandir seu Cl\xe3.",
             b"- Desenvolver uma tecnologia.",
         ),
-        // Research 103 ends "...o SCORCHER está pronto para blaze!" (English "blaze" left in the text).
+        // Research 103 ends "...o SCORCHER está pronto para blaze!"; the menus call the unit INCENDIÁRIO.
         (
             "events.ini",
-            b"pronto para blaze!",
-            b"pronto pra queimar!",
+            b"*O SCORCHER est\xe1 pronto para blaze!",
+            b"*O INCENDI\xc1RIO est\xe1 pronto pra queimar!",
+        ),
+        // Research 109: the menus call them MECÂNICOS.
+        (
+            "events.ini",
+            b"nossos MECHANICS, claro",
+            b"nossos MEC\xc2NICOS, claro",
         ),
         // Research 106: the plural, and an English remark of the translator's (the owner's words).
         (
@@ -558,13 +564,14 @@ mod tests {
         std::io::Read::read_to_end(d.vfs.file(h).unwrap(), &mut s).unwrap();
         assert_eq!(s, b"Resumo:\r\n- Resistir \xe0s criaturas.\r\n- Produzir 100 sacos de comida.\r\n");
         assert_eq!(fs::read(d.root.join("install/MONDE14.TXT")).unwrap(), m14);
-        // Research 103 in EVENTS.INI: the English word is replaced, the rest of the line is kept.
-        let events = b"103 = O fogo tornou-se nossa melhor arma: *O SCORCHER est\xe1 pronto para blaze!\r\n";
+        // Research 103 and 109 in EVENTS.INI: the English words are replaced, the rest is kept.
+        let events: &[u8] = b"103 = O fogo: *O SCORCHER est\xe1 pronto para blaze!\r\n109 = SPEEDERS!*(com a ajuda de nossos MECHANICS, claro !)\r\n";
         fs::write(d.root.join("install/EVENTS.INI"), events).unwrap();
         let h = d.vfs.open("events.ini", false, false).unwrap();
         let mut s = Vec::new();
         std::io::Read::read_to_end(d.vfs.file(h).unwrap(), &mut s).unwrap();
-        assert!(s.windows(b"pronto pra queimar!".len()).any(|w| w == b"pronto pra queimar!"), "{s:?}");
+        let want: &[u8] = b"103 = O fogo: *O INCENDI\xc1RIO est\xe1 pronto pra queimar!\r\n109 = SPEEDERS!*(com a ajuda de nossos MEC\xc2NICOS, claro !)\r\n";
+        assert_eq!(s, want);
         assert_eq!(fs::read(d.root.join("install/EVENTS.INI")).unwrap(), events);
         // Research 106, the same way.
         let events = b"106 = Tornar-se um ARQUEIROS  (or thief)...*...o treinamento agora\r\n107 = O treino\r\n";
