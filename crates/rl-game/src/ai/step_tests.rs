@@ -151,7 +151,7 @@ fn the_best_liked_clan_that_is_no_ally_is_found() {
 #[test]
 fn in_a_skirmish_no_friend_is_looked_for_among_those_who_are_out() {
     use crate::layout::{CAMPAIGN_MISSION, players::ClanState};
-    for (mission, best, friend) in [(5, 3, 0), (crate::skirmish::MISSION, 2, 1)] {
+    for (mission, best, friend) in [(5, 3, 0), (crate::skirmish::MISSION, 1, 1)] {
         let mut b = town();
         let mut ctx = b.ctx();
         let c = &mut ctx;

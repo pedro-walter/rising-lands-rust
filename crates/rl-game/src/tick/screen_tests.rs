@@ -413,8 +413,9 @@ fn a_skirmish_starts_from_a_menu_and_again_from_the_pause_menu() {
     put_str(c, NET_EXTENSION, ".net");
     before_the_map(c);
     ClanState::at(1).set_research_weights(c, 1, 0xff);
+    c.wr_bytes(ITEMS_IN_AREA, &[9; 4]);
     // How often a computer clan looks at its stock, builds and plans in its first phase.
-    c.wr32(AiEcon::at(1).addr + 0x40, 1000);
+    c.wr32(crate::layout::ai::AI_PHASE_B, 1000);
     ai::init_phase_values(c);
     c.wr32(crate::layout::ai::AI_ZONE_TABLE_A, 1000);
     let setup = skirmish::Setup::parse("CRANE 1 easy").unwrap();

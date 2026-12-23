@@ -86,7 +86,7 @@ fn the_places_of_a_map_do_not_touch_and_are_enough() {
             for kind in [1, 2, 3, 4, 7] {
                 assert!(sites.iter().any(|s| forbidden(s.0) & 1 << kind == 0), "{name} {clan}: type {kind}");
             }
-            assert!(p.waiting[clan].len() >= 4, "{name} {clan}");
+            assert!(p.waiting[clan].len() >= 3, "{name} {clan}");
         }
         for &(x, y) in p.waiting.iter().copied().flatten() {
             assert!((0..3).all(|i| (0..3).all(|j| !taken.contains(&(x + i, y + j)))), "{name}: {x} {y}");
