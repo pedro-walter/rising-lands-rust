@@ -2,7 +2,7 @@
 //! fields are *unverified*.
 
 use super::footprint::nearest_store;
-use super::hit::apply_hit;
+use super::hit::hit;
 use super::ops::unit_on_tile;
 use super::orders::{send_to, start_attack};
 use super::walk::{effect, rec};
@@ -58,7 +58,7 @@ fn break_alliance(ctx: &mut Ctx, attacker: u8, victim: u8) {
 ///   an alliance with the building's owner.
 /// * A unit: a human unit working at a store (state 5 or 0x12) is sent to the nearest store;
 ///   other units of some types go back to attack an attacker of another clan, or are moved one
-///   step along the way to the attacker. The hit is applied ([`apply_hit`]), an effect starts for
+///   step along the way to the attacker. The hit is applied ([`super::hit::apply_hit`]), an effect starts for
 ///   some types, the alliance break follows (kind 3 by the building's owner, kinds 1 and 4 by the
 ///   attacker unit's) and, when a unit of the list owner was attacked by another clan and the focus
 ///   timer has run out, the view focuses on it and a sound plays.
@@ -72,13 +72,18 @@ fn break_alliance(ctx: &mut Ctx, attacker: u8, victim: u8) {
     clobbers = "eax, edx, ebx, ecx, eflags"
 )]
 pub fn strike(ctx: &mut Ctx, tile: u16, kind: u8, attacker: u16, weapon: u8, flag: u8) {
+    strike_as(ctx, tile, kind, (attacker, true), weapon, flag);
+}
+
+/// [`strike`] by an attacker of which is known whether it learns from a kill ([`hit`]).
+pub(crate) fn strike_as(ctx: &mut Ctx, tile: u16, kind: u8, (attacker, learns): (u16, bool), weapon: u8, flag: u8) {
     // Three saved registers, 0x24 bytes of locals and the saved tile.
     ctx.with_stack(0x34, |ctx, base| {
         let bld = if flag == 0 { buildings::at_tile(ctx, tile) } else { 0xffff };
         if bld != 0xffff {
             strike_building(ctx, base, bld, tile, kind, attacker, weapon);
         } else {
-            strike_unit(ctx, base, tile, kind, attacker, weapon, flag);
+            strike_unit(ctx, base, tile, kind, (attacker, learns), weapon, flag);
         }
     });
 }
@@ -133,7 +138,7 @@ fn strike_building(ctx: &mut Ctx, base: u32, bld: u16, tile: u16, kind: u8, atta
     players::count_hostile_act(ctx, clan, o);
 }
 
-fn strike_unit(ctx: &mut Ctx, base: u32, tile: u16, kind: u8, attacker: u16, weapon: u8, flag: u8) {
+fn strike_unit(ctx: &mut Ctx, base: u32, tile: u16, kind: u8, (attacker, learns): (u16, bool), weapon: u8, flag: u8) {
     let uid = unit_on_tile(ctx, tile, 0xffff, flag);
     if uid == 0xffff {
         return;
@@ -188,7 +193,7 @@ fn strike_unit(ctx: &mut Ctx, base: u32, tile: u16, kind: u8, attacker: u16, wea
             }
         }
     }
-    apply_hit(ctx, uid, kind, attacker, weapon);
+    hit(ctx, uid, kind, attacker, weapon, learns);
     if !hit_effect_plain(t1) {
         if matches!(t1, 0xb..=0x11) {
             let code = if rng::rand(ctx) & 1 == 0 { 0xf } else { 0x10 };

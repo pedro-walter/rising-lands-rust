@@ -212,6 +212,7 @@ pub fn spawn(ctx: &mut Ctx, tile: u32, b: u8, kind: u8, owner: u8) -> u32 {
             return 0xffff;
         }
         let rec = UNITS_PTR.get(ctx).wrapping_add(slot * 0x114);
+        crate::projectiles::forget_shooter(ctx, slot as u16);
         let ownerless = (0xb..=0xf).contains(&kind);
         ctx.wr8(rec, if ownerless { NO_OWNER } else { owner });
         init_unit(ctx, slot as u16, tile as u16, b, kind);

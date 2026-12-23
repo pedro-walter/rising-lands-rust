@@ -37,11 +37,17 @@ fn armour_class(kind: u8) -> Option<u16> {
     clobbers = "eax, edx, ebx, ecx, eflags"
 )]
 pub fn apply_hit(ctx: &mut Ctx, victim: u16, event: u8, attacker: u16, weapon: u8) {
-    // Three saved registers and 0x2c bytes of locals.
-    ctx.with_stack(0x38, |ctx, base| apply_hit_body(ctx, victim, event, attacker, weapon, base));
+    hit(ctx, victim, event, attacker, weapon, true);
 }
 
-fn apply_hit_body(ctx: &mut Ctx, victim: u16, event: u8, attacker: u16, weapon: u8, base: u32) {
+/// [`apply_hit`]; `learns` is whether a kill is the attacker's own (fix C44: not when the unit that
+/// shot is gone and another one has its slot).
+pub(super) fn hit(ctx: &mut Ctx, victim: u16, event: u8, attacker: u16, weapon: u8, learns: bool) {
+    // Three saved registers and 0x2c bytes of locals.
+    ctx.with_stack(0x38, |ctx, base| hit_body(ctx, victim, event, (attacker, learns), weapon, base));
+}
+
+fn hit_body(ctx: &mut Ctx, victim: u16, event: u8, (attacker, learns): (u16, bool), weapon: u8, base: u32) {
     let rv = rec(ctx, victim);
     let ra = rec(ctx, attacker);
     let tile = ctx.rd16(rv + 0x7c);
@@ -114,7 +120,7 @@ fn apply_hit_body(ctx: &mut Ctx, victim: u16, event: u8, attacker: u16, weapon: 
         ctx.wr16(rv + 0x9a, value.wrapping_sub(damage as i8 as i16 as u16));
         return;
     }
-    if event == 1 && matches!(ctx.rd8(ra + 1), 0..=0xa | 0x19) {
+    if event == 1 && learns && matches!(ctx.rd8(ra + 1), 0..=0xa | 0x19) {
         // The original compares the experience bits plus 10 with 10, which always passes: every
         // kill promotes (the other branch is never taken).
         // PIN: this always-true experience check is kept on purpose (exact behaviour). Review it

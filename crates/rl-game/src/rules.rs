@@ -72,6 +72,9 @@ pub enum Fix {
     C42,
     /// A store that holds more than it can counts as full ([`crate::economy::storage::set_fill`]).
     C43,
+    /// A unit learns nothing from the shots of the one that had its slot before
+    /// ([`crate::projectiles::forget_shooter`]).
+    C44,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -158,7 +161,8 @@ impl Rules {
             | Fix::C39
             | Fix::C41
             | Fix::C42
-            | Fix::C43 => self.profile == Profile::Fixed,
+            | Fix::C43
+            | Fix::C44 => self.profile == Profile::Fixed,
             Fix::C40 => self.profile == Profile::Fixed && !self.c40_off,
         }
     }
@@ -183,7 +187,7 @@ mod tests {
     fn the_fixes_are_on_in_the_fixed_profile_only() {
         let from_c26 = [Fix::C26, Fix::C27, Fix::C28, Fix::C29, Fix::C30, Fix::C31];
         let from_c32 = [Fix::C32, Fix::C33, Fix::C34, Fix::C35, Fix::C36, Fix::C37, Fix::C38, Fix::C39];
-        let others = [Fix::C22, Fix::C23, Fix::C24, Fix::C25, Fix::C40, Fix::C41, Fix::C42, Fix::C43];
+        let others = [Fix::C22, Fix::C23, Fix::C24, Fix::C25, Fix::C40, Fix::C41, Fix::C42, Fix::C43, Fix::C44];
         for fix in others.into_iter().chain(from_c26).chain(from_c32) {
             assert!(!Rules::default().has(fix), "{fix:?}");
             assert!(Rules::from(Profile::Fixed).has(fix), "{fix:?}");

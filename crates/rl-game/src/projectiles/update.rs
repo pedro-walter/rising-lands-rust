@@ -219,8 +219,8 @@ fn explode(ctx: &mut Ctx, r: Projectile) {
         if cy < 0x100 {
             for cx in x0..x0 + w {
                 if cx < 0x100 && dist_sq(ctx, x as u16, y as u16, cx as u16, cy as u16) as u16 <= 0x31 {
-                    let (weapon, attacker) = (r.kind(ctx), r.attacker(ctx));
-                    strike_pushed(ctx, tile as u16, 4, attacker, weapon, 0);
+                    let weapon = r.kind(ctx);
+                    strike_pushed(ctx, r, tile as u16, 4, weapon, 0);
                     let kind = debris_kind(ctx);
                     let a = Launch::from_record(ctx, r, kind, tile as u16);
                     spawn_here(ctx, a);

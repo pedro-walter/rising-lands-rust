@@ -795,7 +795,42 @@ fn drop_lost(ctx: &mut Ctx) {
     MONSTER_LOST_COUNT.set(ctx, n.wrapping_sub(1));
 }
 
-/// The timers with an interval whose time is up: next level, time reset, wave spawned.
+/// Game ticks per second at normal speed (F01, `docs/FIXES.md`); the original too takes the seconds of a
+/// timer in the map file times 30 ([`crate::ai::saveload::load_monster_timers`]).
+const TICKS_PER_SECOND: u32 = 30;
+
+/// The least time from one wave to the next with fix C40, in ticks: two minutes, and up to one more
+/// as the living monsters come near the limit.
+fn wave_pause(living: u32) -> u32 {
+    120 * TICKS_PER_SECOND + 60 * TICKS_PER_SECOND * living / WAVE_LIMIT
+}
+
+/// Fix C40, only while the original's own count would let no wave come any more: whether timer `i`,
+/// whose time is up at `now`, has to wait. The waves then come one at a time, [`wave_pause`] apart,
+/// from the timer that is late the longest; one that waits (also for the living to be fewer) keeps its
+/// time and level, so the newest time of all timers is that of the last wave, and nothing more has to
+/// be stored or saved: [`load_save`] moves those times with the clock.
+fn has_to_wait(ctx: &Ctx, i: u32, now: u32) -> bool {
+    if !ctx.rules().has(Fix::C40) || (MONSTER_ORDER_TOTAL.get(ctx) as i32) < WAVE_LIMIT as i32 {
+        return false;
+    }
+    let living = living_monsters(ctx);
+    if living >= WAVE_LIMIT || MONSTER_LOST_COUNT.get(ctx) >= 0x10 {
+        return true;
+    }
+    let since = |t: &WaveTimer| now.wrapping_sub(t.last(ctx)) as i32;
+    let senders = || {
+        let all = (0..WAVE_TIMER_COUNT.get(ctx) as u32).map(|i| (i, WaveTimer::at(i)));
+        all.filter(|(_, t)| t.interval(ctx) != 0 && t.levels(ctx) != 0)
+    };
+    let last_wave = senders().map(|(_, t)| since(&t)).min();
+    // The first of those equally late, as in the order of the table.
+    let next = senders().min_by_key(|(_, t)| t.interval(ctx) as i32 - since(t)).map(|(i, _)| i);
+    last_wave.is_some_and(|ticks| ticks < wave_pause(living) as i32) || next != Some(i)
+}
+
+/// The timers with an interval whose time is up: next level, time reset, wave spawned. With fix C40
+/// a timer may have to wait for its turn ([`has_to_wait`]).
 fn spawn_due(ctx: &mut Ctx, f: Frame) {
     let now = TICK_COUNTER.get(ctx);
     ctx.wr32(f.at(Frame::NOW), now);
@@ -804,7 +839,7 @@ fn spawn_due(ctx: &mut Ctx, f: Frame) {
     for i in 0..n {
         let t = timer(i);
         let interval = ctx.rd16(t + 4) as i32;
-        if interval == 0 || (now.wrapping_sub(ctx.rd32(t + 8)) as i32) < interval {
+        if interval == 0 || (now.wrapping_sub(ctx.rd32(t + 8)) as i32) < interval || has_to_wait(ctx, i, now) {
             continue;
         }
         let level = next_level(ctx.rd8(t + 6), ctx.rd16(t + 2));
