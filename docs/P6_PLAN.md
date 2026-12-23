@@ -1,6 +1,6 @@
 # Phase 6 plan: owned Rust state, fixes, features
 
-Status: **waves 1 to 3 approved by the owner, 2026-12-22**; the rest waits for the bridge (P6-15). It rests on three read-only surveys of the code at `7a6c719`;
+Status: **waves 1 to 4 and the projectiles slice approved by the owner, 2026-12-22**; the rest of part C is decided after that slice. It rests on three read-only surveys of the code at `7a6c719`;
 nothing was prototyped, so sizes, costs and the bridge design are estimates until `P6-10` to `P6-15` prove them.
 Done before this plan, at the owner's request: P6-01 to P6-04.
 
@@ -125,7 +125,7 @@ C is cut into batch files only once P6-15 and P6-16 have shown that the bridge w
 | P6-45 | Mod folder for loose files in the game's own formats; PNG and WAV later | now | S-M |
 | P6-46 | Replay files for players | now | M |
 | P6-47 | Skirmish, trial only: the five network maps and some campaign maps against computer clans. The clans built nothing in 18,000 steps on one map (MP-03), so the maps are the risk | now | S |
-| P6-48 | Skirmish, the feature: recommended by the trial, on all five network maps (`batches/P6-47.md`); the owner's answers first | after P6-54 | M-L |
+| P6-48 | Skirmish, the feature: recommended by the trial, on all five network maps (`batches/P6-47.md`); approved, answers in `batches/P6-48.md` | after P6-52 | M-L |
 | P6-49 | Rally points, then production queues | after P6-41, not beside P6-21 or P6-33 | M + L |
 | P6-50 | Multiplayer through a relay server | any time | L |
 | later | Higher resolution (after the interface moves); web build (after the main loop loses its coroutine) | | L each |
@@ -135,6 +135,10 @@ C is cut into batch files only once P6-15 and P6-16 have shown that the bridge w
 Q1, Q2 and Q3: **yes** (owner, 2026-12-22). Q4: A is approved, B comes in wave 4. Q6: **P6-40, 42, 43, 44, 45 and the trial P6-47**, so
 wave 3 is approved (owner, same day). Q5 is open; Q7 is answered in the batch files. The monster-wave count is to
 be fixed under `fixed` (C40, P6-06; owner, 2026-12-22).
+
+Owner, 2026-12-22 (night): yes to C41 (P6-54), to skirmish (P6-48) and to wave 4 with the projectiles slice. **Order, one agent at a time**:
+P6-40, 54, 45, 53, 44, 51, 52, 48; then P6-16, projectiles alone, and the owner decides about part C again; P6-17 and P6-20 to 25 once the
+fixes from the owner's playtest are in. Playtest bugs go first.
 
 | | question | recommended |
 |---|---|---|
