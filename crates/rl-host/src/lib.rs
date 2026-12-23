@@ -2,6 +2,7 @@
 //! callers in `rl-hybrid` read the guest's arguments and hand plain Rust values over.
 
 pub mod audio;
+pub mod campaign;
 pub mod com;
 pub mod ddraw;
 pub mod dplay;

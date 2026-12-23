@@ -130,6 +130,8 @@ pub struct Core {
     /// panel (P6-43). Off for recordings, replays and scripted runs, whose hashes they would
     /// change; the game's driver sets it.
     pub player_features: bool,
+    /// A mission started or a saved game was loaded, since the host last looked (P6-44).
+    pub began: Option<rl_game::port::Began>,
     /// The digit presses of P6-42.
     pub group_press: GroupPress,
     /// Keeping network peers in step (MP-02, [`crate::netsync`]).
@@ -181,6 +183,7 @@ impl Core {
             mp_trace: None,
             digest: None,
             player_features: false,
+            began: None,
             group_press: Default::default(),
             netsync: Default::default(),
             ram: Vec::new(),

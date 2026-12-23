@@ -1,12 +1,13 @@
 //! Rising Lands: the ported functions of RISING.EXE on a flat machine (`rl-hybrid`) with host-provided
 //! Windows and DirectX.
 
+mod campaign;
 mod first_launch;
 mod frontend;
 mod options;
 mod overlay;
 
-use rl_game::rules::Rules;
+use rl_game::rules::{Profile, Rules};
 use rl_hybrid::core::{Core, Driver, rd_bytes, rd32};
 use rl_hybrid::{audio, com, flat::FlatMachine, input, lockstep, video};
 use rl_platform::{App, AudioSource, Frame, Input, MouseButton, RgbFrame, ScriptAction, ScriptStep, Window};
@@ -166,6 +167,14 @@ struct HybridApp {
     failed: bool,
     /// The host keys, prompts and pointer of a windowed run (`None` headless).
     fe: Option<frontend::Frontend>,
+    /// The campaign being played; none in a run that is a script, a recording or a replay.
+    keeper: Option<campaign::Keeper>,
+    /// Minutes between autosaves of a run without the options panel.
+    autosave: u8,
+    /// When the app was made: the campaign's clock in a window. A headless run counts its ticks.
+    born: std::time::Instant,
+    /// Ticks per second, for the clock of a headless run.
+    fps: f64,
     /// `RL_SECS` in a windowed run: when to stop, by the wall clock.
     deadline: Option<std::time::Instant>,
     /// A headless script's `wait:` ([`rl_hybrid::mp::Wait`]), until it is met.
@@ -195,6 +204,10 @@ impl HybridApp {
             guest_exited: false,
             failed: false,
             fe: None,
+            keeper: None,
+            autosave: 0,
+            born: std::time::Instant::now(),
+            fps: 30.0,
             deadline: None,
             wait: None,
             hold_of_tick: None,
@@ -330,6 +343,7 @@ impl App for HybridApp {
                         return false;
                     }
                     if self.m.core().yielded_idle {
+                        self.keep_campaign();
                         break;
                     }
                 }
@@ -415,6 +429,19 @@ impl App for HybridApp {
 }
 
 impl HybridApp {
+    /// The campaign's part of a frame: the game has just waited for its next one.
+    fn keep_campaign(&mut self) {
+        let Some(k) = self.keeper.as_mut() else { return };
+        let (now, minutes) = match &self.fe {
+            Some(fe) => {
+                k.choose(fe.chosen_rules());
+                (self.born.elapsed(), fe.autosave())
+            }
+            None => (std::time::Duration::from_secs_f64(self.tick_count as f64 / self.fps), self.autosave),
+        };
+        k.frame(self.m.core_mut(), now, minutes);
+    }
+
     /// The first launch's question is open.
     fn asking(&self) -> bool {
         self.fe.as_ref().is_some_and(frontend::Frontend::asking)
@@ -641,6 +668,11 @@ fn run(
     let headless = run_cfg.headless || env("RL_TICKS").is_some();
     let lockstep = m.core().lockstep.is_some();
     m.core_mut().player_features = player_features(utf8(env, "RL_PLAYER_FEATURES").as_deref(), headless, lockstep);
+    let mut prefs =
+        std::fs::read_to_string(userdir.join(options::FILE)).map(|t| options::Prefs::parse(&t)).unwrap_or_default();
+    // Recordings, replays and the launch flags know no campaigns: their slots are in the user directory.
+    let keeper = (m.core().player_features && !lockstep && !lockstep::replaying(m.core()) && !new_game)
+        .then(|| campaign::Keeper::new(m.core_mut(), &userdir));
 
     if headless {
         // Headless runs use rl-platform's fixed-tick loop rather than win32::pace_frame sleeps.
@@ -656,6 +688,7 @@ fn run(
         };
         let mut app = HybridApp::new(m, auto);
         app.userdir = userdir;
+        (app.keeper, app.autosave, app.fps) = (keeper, prefs.autosave, run_cfg.headless_config.fps);
         let audio = MixerAudio { mixer, hash };
         let _res = rl_platform::run_headless(&mut app, run_cfg.headless_config, Some(Box::new(audio)));
         lockstep::finish(app.m.core_mut());
@@ -667,8 +700,13 @@ fn run(
     m.core_mut().frame_interval = std::time::Duration::ZERO;
     let fps = run_cfg.headless_config.fps;
     let auto = if new_game { new_game_script(mission, fps) } else { VecDeque::new() };
-    let prefs =
-        std::fs::read_to_string(userdir.join(options::FILE)).map(|t| options::Prefs::parse(&t)).unwrap_or_default();
+    // A campaign that has rules is played by them (F10 changes them together with the saved choice).
+    if let Some(r) = keeper.as_ref().and_then(campaign::Keeper::rules) {
+        prefs.rules = Some(r.profile);
+        if r.profile == Profile::Fixed {
+            prefs.c40 = !r.c40_off;
+        }
+    }
     // The rules of a player's run (P6-40), settled before the first step of the game. `RL_RULES`,
     // which the set-up has read, wins; a replay plays by its recording's rules; `--new-game`,
     // `--mission` and `--map` are scripts and ask nothing.
@@ -689,6 +727,7 @@ fn run(
     let mixer = m.core().mixer.clone();
     let mut app = HybridApp::new(m, auto);
     app.userdir = userdir.clone();
+    app.keeper = keeper;
     let mut fe = frontend::Frontend::new(mixer.clone(), prefs);
     if rules_from_env {
         fe.lock_rules();

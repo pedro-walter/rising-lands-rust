@@ -46,6 +46,8 @@ pub struct Frontend {
     rules_locked: bool,
     /// The on/off switches of the options menu.
     prefs: Prefs,
+    /// The same as they were last saved.
+    saved: Prefs,
     /// W/A/S/D scroll the map like the arrow keys (`RL_WASD=1`, toggled with Alt+W).
     wasd: bool,
     /// `RL_GRAB`: confine the pointer to the window.
@@ -74,6 +76,7 @@ impl Frontend {
             question: None,
             rules_locked: false,
             prefs,
+            saved: prefs,
             wasd: std::env::var_os("RL_WASD").is_some(),
             grab: std::env::var_os("RL_GRAB").is_some(),
             started: false,
@@ -99,6 +102,16 @@ impl Frontend {
     /// `RL_RULES` set the rules of this run.
     pub fn lock_rules(&mut self) {
         self.rules_locked = true;
+    }
+
+    /// The rules the player has chosen and closed the options on, if any.
+    pub fn chosen_rules(&self) -> Option<Rules> {
+        self.saved.rules.map(|p| Rules::new(p, self.saved.c40))
+    }
+
+    /// Minutes between autosaves, 0: none.
+    pub fn autosave(&self) -> u8 {
+        self.saved.autosave
     }
 
     /// The answer to the question: the rules of this run from now on, saved for the next ones.
@@ -427,7 +440,8 @@ impl Frontend {
         self.options_changed(vol, before, win);
     }
 
-    fn save_options(&self, m: &dyn Backend) {
+    fn save_options(&mut self, m: &dyn Backend) {
+        self.saved = self.prefs;
         let file = m.core().vfs.overlay.join(crate::options::FILE);
         let old = std::fs::read_to_string(&file).unwrap_or_default();
         let text = self.volumes().to_text() + &self.prefs.to_text();
@@ -767,13 +781,18 @@ mod tests {
         assert!(!r.fe.prefs.edge_scroll && r.fe.prefs.fullscreen && r.win.is_fullscreen());
         r.tick();
         assert!(r.m.core.block_edges, "the game no longer sees the pointer at the edges");
-        // Fix C20: the last row that shows, computer clans in a network game this copy hosts.
+        // Fix C20: the last row but one, computer clans in a network game this copy hosts.
         assert!(!r.fe.prefs.net_ai && !r.m.core.netsync.ai_option);
-        r.press(&[Key::F10, Key::Up, Key::Right, Key::Escape]);
+        r.press(&[Key::F10, Key::Up, Key::Up, Key::Right, Key::Escape]);
         r.tick();
         assert!(r.fe.prefs.net_ai && r.m.core.netsync.ai_option);
         let saved = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
         assert_eq!(Prefs::parse(&saved), r.fe.prefs);
+        // Autosave, the last row: it counts once the panel closes.
+        r.press(&[Key::F10, Key::Up, Key::Right]);
+        assert_eq!((r.fe.prefs.autosave, r.fe.autosave()), (10, 5));
+        r.press(&[Key::Escape]);
+        assert_eq!(r.fe.autosave(), 10);
         std::fs::remove_dir_all(&dir).ok();
     }
 

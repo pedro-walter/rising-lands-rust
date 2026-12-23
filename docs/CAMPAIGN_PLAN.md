@@ -10,7 +10,7 @@ The owner's idea, 2026-12-22, in place of a plain autosave. The owner's decision
 * **Continue** loads the latest save of the campaign, autosaves included, with a marker that says what is being loaded.
 * **Autosave** belongs to the campaign: every 5 minutes by default, the player picks from off to 30 minutes (F10).
 
-## What the game carries from one mission to the next (read in the code, to be verified in P6-44)
+## What the game carries from one mission to the next (verified in P6-44, see its Result)
 
 The mission number, the clans' research records, the attitudes between the clans (they also pick the map of missions 10, 12 and 17), and the rivals counted for the map of
 mission 9. So "play mission N again" needs more than the number N: it needs the state at the start of N in that campaign.
@@ -23,6 +23,7 @@ mission 9. So "play mission N again" needs more than the number N: it needs the 
   without a list of fields that could miss one.
 * **Autosaves**: the last three, beside the slots, written to a new file and renamed; the game that goes on is not changed by saving.
 * **Continue** takes the newest of slots, autosaves and the checkpoint, and says which: kind, mission, date and time.
+* **As built (P6-44):** folder `campaigns/0/` is the campaign made by itself; ids of others are free. Files and rules of use: `docs/FIXES.md` F30, `batches/P6-44.md`.
 * **Existing saves** (`save0..9.sav` in the user directory) are never moved or deleted: they show up as one campaign, "saves from before".
 * Recordings, replays, network games and the launch flags (`--mission`, `--new-game`) know no campaigns and stay as they are.
 * Deleting asks for confirmation and names the campaign; the folder goes to `campaigns/.deleted/` rather than away at once.
@@ -40,7 +41,14 @@ mission 9. So "play mission N again" needs more than the number N: it needs the 
 
 1. **Playing a passed mission again keeps both paths.** The replay becomes a new campaign that goes on from there with its own research; the old campaign stays where it was. The new
    campaign gets the checkpoints up to the replayed mission.
-2. **Each campaign has its own rules** (`original` or `fixed`), and the player can **change them midway**. What a change does to a game under way is to be studied first (P6-53); F10 sets the
-   rules for new campaigns.
+2. **Each campaign has its own rules** (`original` or `fixed`), and the player can **change them midway**. F10 sets the rules for new campaigns; for a change midway see below.
 3. **The last three autosaves are kept.**
 4. **A change of rules counts from the next load of a save or the next start of a mission**, in both directions (2026-12-23, after P6-53); the texts are in `batches/P6-59.md`.
+
+## Changing the rules midway (P6-53, agreed by the owner on 2026-12-23)
+
+* A change takes effect at the **next load of a save or the next start of a mission**, before the map is read; never in the mission on the screen. F10 says so.
+* `original` to `fixed` is safe at any moment. `fixed` to `original` is safe at a load or a mission's start, but the original's own freezes (C26, C38, C39, C41) are back, and the player is told.
+* A save does not say which rules it was made under: the campaign's file keeps that for each save. If they differ from the campaign's rules at a load: load with the `fixed` loading, then change over; when C40 goes off, also set the
+  count of monsters right and restart the overdue wave points. If they are the same, repair nothing. Details, the table per fix and the texts: `batches/P6-53.md`.
+* C40's own switch follows the same way.

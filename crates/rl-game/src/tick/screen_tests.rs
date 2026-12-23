@@ -438,6 +438,23 @@ fn a_mission_starts_with_its_map() {
         assert_ne!(DD_FIRST.get(c), 0, "the palette of the game");
         assert!(c.rd16(POINTS) < 0x1fe && c.rd16(POINTS + 2) < 0x1be && c.rd8(POINTS + 4) < 4);
     }
+    assert_eq!(s.d.b.began, [Began::Mission], "the host is told of the campaign's mission, not of the network game");
+}
+
+/// The host is told of a loaded game, from both lists of saved games (P6-44).
+#[test]
+fn a_loaded_game_is_told_to_the_host() {
+    for list in [0xc, 0xd] {
+        let mut s = Stage::new("told", list);
+        let c = &mut s.ctx();
+        before_the_map(c);
+        menu::choose(c, 0, list, 3);
+        assert_eq!(s.d.b.began, [], "an empty slot");
+        let c = &mut s.ctx();
+        savegame::save_game(c, 3);
+        menu::choose(c, 0, list, 3);
+        assert_eq!((SCREEN_ID.get(&s.ctx()), s.d.b.began.clone()), (GAME, vec![Began::Loaded]));
+    }
 }
 
 /// A record of the map entries.
