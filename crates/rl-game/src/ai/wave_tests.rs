@@ -1038,7 +1038,9 @@ fn c40_a_load_keeps_the_pause() {
     for clock in [11_000, 50, 900_000] {
         TICK_COUNTER.set(c, clock);
         play(c, &file, load_save);
-        MONSTER_ORDER_TOTAL.set(c, 0x32);
+        // No INI here to make the wave table from again (F05).
+        set_wave(c, 0, &[(0x14, 1)]);
+        assert_eq!(MONSTER_ORDER_TOTAL.get(c), 0x32);
         assert_eq!(sent(c, clock + 2599), [], "1000 of the 3600 ticks were over");
         assert_eq!(sent(c, clock + 2600), [1]);
         for (slot, ..) in monsters(c) {
