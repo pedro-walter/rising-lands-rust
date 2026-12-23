@@ -75,5 +75,8 @@ view! {
         error_straight: u16 @ 0x32,
         /// The steps left: the length of the major axis.
         steps: u16 @ 0x34,
+        /// Not used by the original. With fix C44, 1 when the attacker's slot has gone to another unit
+        /// since the launch.
+        shooter_gone: u8 @ 0x36,
     }
 }

@@ -3,7 +3,8 @@
 
 use crate::layout::projectiles::*;
 use crate::port::{Ctx, Mem, port};
-use crate::units::strike::strike;
+use crate::rules::Fix;
+use crate::units::strike::strike_as;
 use crate::{map, sections};
 
 pub(crate) mod draw;
@@ -116,9 +117,26 @@ pub fn step_frame(ctx: &mut Ctx, index: u16) {
     }
 }
 
-/// [`strike`] below the 8 bytes the original pushes around the call.
-fn strike_pushed(ctx: &mut Ctx, tile: u16, kind: u8, attacker: u16, weapon: u8, flag: u8) {
-    ctx.with_stack(8, |ctx, _| strike(ctx, tile, kind, attacker, weapon, flag));
+/// The strike of a shot on `tile` for its attacker, below the 8 bytes the original pushes around the
+/// call. With fix C44 nobody learns from the kill when the unit that shot is gone.
+fn strike_pushed(ctx: &mut Ctx, r: Projectile, tile: u16, kind: u8, weapon: u8, flag: u8) {
+    let learns = !ctx.rules().has(Fix::C44) || r.shooter_gone(ctx) == 0;
+    let by = (r.attacker(ctx), learns);
+    ctx.with_stack(8, |ctx, _| strike_as(ctx, tile, kind, by, weapon, flag));
+}
+
+/// Fix C44, when a new unit takes `slot`: the shots in the air that the slot's former unit fired are
+/// marked, so that the new one learns nothing from them.
+pub(crate) fn forget_shooter(ctx: &mut Ctx, slot: u16) {
+    if !ctx.rules().has(Fix::C44) {
+        return;
+    }
+    for r in (0..PROJECTILE_COUNT).map(|i| record(ctx, i)).collect::<Vec<_>>() {
+        // Other kinds of hit have a building or a clan there, or nobody.
+        if r.active(ctx) != 0 && r.hit_kind(ctx) == 1 && r.attacker(ctx) == slot {
+            r.set_shooter_gone(ctx, 1);
+        }
+    }
 }
 
 /// Guest `0x46e208`: launches record `index` as a `kind` from tile `source` (at the sub-tile
@@ -173,6 +191,9 @@ pub fn launch(
         r.set_offset_y(ctx, dy);
         r.set_hit_kind(ctx, hit_kind);
         r.set_attacker(ctx, attacker);
+        if ctx.rules().has(Fix::C44) {
+            r.set_shooter_gone(ctx, 0);
+        }
         r.set_variant(ctx, variant);
         r.set_byte_19(ctx, 0);
         r.set_word_1c(ctx, 0);
@@ -240,8 +261,8 @@ pub fn launch(
                 r.set_word_1a(ctx, 0x14);
             }
             0x19 => {
-                let (tile, kind, attacker, weapon) = (r.target(ctx), r.hit_kind(ctx), r.attacker(ctx), r.variant(ctx));
-                strike_pushed(ctx, tile, kind, attacker, weapon, 0);
+                let (tile, kind, weapon) = (r.target(ctx), r.hit_kind(ctx), r.variant(ctx));
+                strike_pushed(ctx, r, tile, kind, weapon, 0);
             }
             0x1b => {
                 let clan = attacker as u8;
@@ -389,8 +410,7 @@ fn strike_neighbours(ctx: &mut Ctx, r: Projectile, args: fn(&Ctx, Projectile) ->
         }
         let tile = t.wrapping_add((dy as i16 as u16).wrapping_mul(0x100)).wrapping_add(dx as i16 as u16);
         let (kind, weapon) = args(ctx, r);
-        let attacker = r.attacker(ctx);
-        strike_pushed(ctx, tile, kind, attacker, weapon, 0);
+        strike_pushed(ctx, r, tile, kind, weapon, 0);
     }
 }
 
@@ -403,9 +423,8 @@ pub fn arrive(ctx: &mut Ctx, p: u32) {
     // The frame: 4 saved registers.
     ctx.with_stack(0x8, |ctx, _| {
         let r = Projectile::from_addr(p);
-        let (tile, kind, attacker, weapon, flag) =
-            (r.target(ctx), r.hit_kind(ctx), r.attacker(ctx), r.variant(ctx), r.has_speed(ctx));
-        strike_pushed(ctx, tile, kind, attacker, weapon, flag);
+        let (tile, kind, weapon, flag) = (r.target(ctx), r.hit_kind(ctx), r.variant(ctx), r.has_speed(ctx));
+        strike_pushed(ctx, r, tile, kind, weapon, flag);
         match r.kind(ctx) {
             0x14 | 0x16 => strike_neighbours(ctx, r, |ctx, r| (r.hit_kind(ctx), r.variant(ctx))),
             0x1d => strike_neighbours(ctx, r, |ctx, r| (4, r.kind(ctx))),

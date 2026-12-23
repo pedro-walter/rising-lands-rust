@@ -1,8 +1,9 @@
 use super::*;
 use crate::layout::TICK_COUNTER;
 use crate::layout::sections::IniSection;
-use crate::layout::units::{DAMAGE_WEAPON_1D, Unit};
+use crate::layout::units::{DAMAGE_WEAPON_1D, Unit, unit};
 use crate::port::testing::FlatBackend;
+use crate::rules::{Profile, Rules};
 use crate::units::test_world::*;
 use rl_mem::Mem;
 
@@ -341,6 +342,76 @@ fn a_shot_lands_after_its_way_and_strikes() {
     tick_all(&mut ctx);
     assert_eq!(v.word_9a(&ctx), 80);
     assert!(in_flight(&ctx).iter().all(|s| s.kind != 0x11));
+}
+
+/// The rank of the unit in the slot of the one that shot, after its shot of `kind` has killed. What
+/// happens while the shot flies: `between`.
+fn rank_after(rules: impl Into<Rules>, kind: u8, between: fn(&mut Ctx)) -> u8 {
+    let mut b = battlefield();
+    b.rules = rules.into();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    // The slots below are taken, so that a new unit gets the first one that is let go.
+    for slot in 0..ATTACKER {
+        put(c, slot, HUMAN, 9, 0x4040 + slot);
+    }
+    let v = victim(c, THERE);
+    v.set_word_9a(c, 1);
+    set_damage(c, 9, 0, 1);
+    // A record that was marked before.
+    if c.rules().has(Fix::C44) {
+        first(c).set_shooter_gone(c, 1);
+    }
+    spawn(c, kind, HERE, THERE, 1, ATTACKER, 0, 0, 0, 0);
+    tick_all(c);
+    between(c);
+    while in_flight(c).iter().any(|s| s.kind == kind) {
+        tick_all(c);
+    }
+    assert_eq!(v.state(c), 4, "the shot kills");
+    unit(c, ATTACKER as u32).rank_value(c) >> 5
+}
+
+/// The slot is let go at once (a copy made by a spell that dies, for one) and a settler is born in it.
+fn replaced(c: &mut Ctx) {
+    unit(c, ATTACKER as u32).set_state(c, 0);
+    assert_eq!(crate::units::init::spawn(c, 0x5050, 1, 9, HUMAN), ATTACKER as u32);
+}
+
+/// Fix C44: who gets the slot of a unit whose shot is in the air learns nothing from it.
+#[test]
+fn c44_a_new_unit_learns_nothing_from_the_shot_of_the_one_before() {
+    for kind in [0x11, 9] {
+        assert_eq!(rank_after(Profile::Original, kind, replaced), 1, "the original: a settler with experience");
+        assert_eq!(rank_after(Profile::Fixed, kind, replaced), 0);
+        for rules in [Profile::Original, Profile::Fixed] {
+            assert_eq!(rank_after(rules, kind, |_| ()), 1, "{rules:?}: the unit that shot learns");
+            // It is the same unit when it has turned into a settler, or lies dying.
+            assert_eq!(rank_after(rules, kind, |c| crate::units::state::init_type_9(c, ATTACKER)), 1);
+            // A new unit in another slot changes nothing.
+            let other = |c: &mut Ctx| assert_ne!(crate::units::init::spawn(c, 0x5050, 1, 9, HUMAN), ATTACKER as u32);
+            assert_eq!(rank_after(rules, kind, other), 1);
+        }
+    }
+}
+
+/// Only shots of units are marked: a building or a clan with the number of the slot is no unit, and the
+/// original writes nothing.
+#[test]
+fn c44_marks_the_shots_of_the_unit_only() {
+    for rules in [Profile::Original, Profile::Fixed] {
+        let mut b = battlefield();
+        b.rules = rules.into();
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        for (hit_kind, attacker) in [(1, 5), (3, 5), (0, 5), (1, 6), (1, 5)] {
+            spawn(c, 0x11, HERE, THERE, hit_kind, attacker, 0, 0, 0, 0);
+        }
+        record(c, 4).set_active(c, 0);
+        forget_shooter(c, 5);
+        let marks = [0, 1, 2, 3, 4].map(|i| record(c, i).shooter_gone(c));
+        assert_eq!(marks, [(rules == Profile::Fixed) as u8, 0, 0, 0, 0], "{rules:?}");
+    }
 }
 
 // The table itself.
