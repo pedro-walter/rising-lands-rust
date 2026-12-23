@@ -39,7 +39,7 @@ use std::path::{Path, PathBuf};
 
 /// The RNG seed (`0x4704dc` reads and writes it).
 pub const RNG_SEED: u32 = 0x497164;
-const FORMAT: &str = "rl-record 1";
+pub(crate) const FORMAT: &str = "rl-record 1";
 /// More `GetTickCount` calls than this in one frame advance the clock by 1 ms each, so a guest
 /// busy-wait on the clock still ends (two calls per frame is normal).
 const CALLS_PER_FRAME: u32 = 64;
@@ -355,6 +355,11 @@ impl Lockstep {
             replay_rules: rec.as_ref().map(|r| r.rules),
         };
         Ok(ls)
+    }
+
+    /// Whether the run makes a recording or plays one, whose rules are those of its header.
+    pub(crate) fn keeps_rules(&self) -> bool {
+        self.record.is_some() || self.replay_rules.is_some()
     }
 
     /// Tells the session the run's rules profile. A replay under another profile than its

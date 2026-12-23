@@ -2,6 +2,7 @@
 //! Opened with the key left of `1` in the window, or from scripts with `dbg <command>`.
 
 use crate::core::{AsCore, Console, Core, rd_bytes, rd32, wr_bytes, wr32};
+use rl_game::rules::Rules;
 use rl_host::dplay::Message;
 
 /// Per-player resource table: 8-byte entries indexed `player * 4 + kind`, current amount at +2 (u16).
@@ -28,7 +29,7 @@ fn set_u16(m: &mut (impl AsCore + ?Sized), addr: u32, v: u16) {
     wr_bytes(m, addr, &v.to_le_bytes());
 }
 
-pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | dp <join id [nome] | left id | lost | host | cmd de comando [args...] | msg de para bytes...> | snap | diff | save <arquivo> | help";
+pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | dp <join id [nome] | left id | lost | host | cmd de comando [args...] | msg de para bytes...> | rules [original|fixed|fixed-no-c40] | snap | diff | save <arquivo> | help";
 
 /// Memory snapshot taken by `snap`, for `diff` (region start, bytes).
 static SNAP: std::sync::Mutex<Vec<(u64, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
@@ -451,6 +452,18 @@ fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
             }
             None => "USO: dp join <id> [nome] | left <id> | lost | host | cmd <de> <comando> [args...] | msg <de> <para> <bytes...>".into(),
         },
+        // `rules [profile]`: the rules of the running game, and changes them at once, for trials (P6-53). Nothing
+        // is repaired and nothing is kept. Not where others count on the rules: recordings, replays, network games.
+        ["rules"] => uc.core().rules.name().into(),
+        ["rules", name] => {
+            let Some(rules) = Rules::parse(name) else { return "USO: rules [original|fixed|fixed-no-c40]".into() };
+            let core = uc.core_mut();
+            if core.lockstep.as_ref().is_some_and(|l| l.keeps_rules()) || crate::netsync::in_session(core) {
+                return "RECUSADO: GRAVACAO, REPLAY OU JOGO EM REDE".into();
+            }
+            let old = std::mem::replace(&mut core.rules, rules);
+            format!("{} -> {}", old.name(), rules.name())
+        }
         ["snap"] => {
             let regs = data_regions(uc.core());
             let snap: Vec<_> =
@@ -638,6 +651,48 @@ mod tests {
                 Message { from: 5, to: 1, data: vec![10, 255] },
             ]
         );
+    }
+
+    #[test]
+    fn rules_change_in_a_plain_game_only() {
+        let mut m = game();
+        assert_eq!(run(&mut m, "rules"), "original");
+        assert_eq!(run(&mut m, "rules fixed-no-c40"), "original -> fixed-no-c40");
+        assert_eq!(run(&mut m, "rules nope"), "USO: rules [original|fixed|fixed-no-c40]");
+        assert_eq!(m.core.rules.name(), "fixed-no-c40");
+        // With a network session.
+        struct Session;
+        impl rl_host::dplay::Network for Session {
+            fn sessions(&self) -> Vec<rl_host::dplay::SessionInfo> {
+                Vec::new()
+            }
+            fn players(&self) -> Vec<(u32, String, bool)> {
+                vec![(1, "a".into(), true)]
+            }
+        }
+        m.core.com.dplay = rl_host::dplay::Objects::new(Session);
+        assert!(run(&mut m, "rules original").starts_with("RECUSADO"));
+        // In a replay or a recording, not in a lockstep run that is neither.
+        let with = |rec: Option<&str>, record: bool| {
+            use crate::lockstep::{Config, Lockstep};
+            let dir = std::env::temp_dir().join(format!("rl-rules-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let replay = rec.map(|t| (dir.join("r.rec"), t));
+            if let Some((p, t)) = &replay {
+                std::fs::write(p, t).unwrap();
+            }
+            let record = record.then(|| dir.join("w.rec"));
+            let cfg = Config { replay: replay.map(|r| r.0), record, fps: 30.0, ..Default::default() };
+            let mut m = game();
+            m.core.lockstep = Some(Box::new(Lockstep::new(&cfg, vec![]).unwrap()));
+            let said = run(&mut m, "rules fixed");
+            drop(m);
+            std::fs::remove_dir_all(&dir).unwrap();
+            said
+        };
+        assert_eq!(with(None, false), "original -> fixed");
+        assert!(with(None, true).starts_with("RECUSADO"));
+        assert!(with(Some(crate::lockstep::FORMAT), false).starts_with("RECUSADO"));
     }
 
     #[test]

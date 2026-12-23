@@ -41,7 +41,13 @@ mission 9. So "play mission N again" needs more than the number N: it needs the 
 
 1. **Playing a passed mission again keeps both paths.** The replay becomes a new campaign that goes on from there with its own research; the old campaign stays where it was. The new
    campaign gets the checkpoints up to the replayed mission.
-2. **Each campaign has its own rules** (`original` or `fixed`), and the player can **change them midway**. What a change does to a game under way is to be studied first (P6-53); F10 sets the
-   rules for new campaigns.
+2. **Each campaign has its own rules** (`original` or `fixed`), and the player can **change them midway**. F10 sets the rules for new campaigns; for a change midway see below.
 3. **The last three autosaves are kept.**
 
+## Changing the rules midway (P6-53, a proposal until the owner agrees)
+
+* A change takes effect at the **next load of a save or the next start of a mission**, before the map is read; never in the mission on the screen. F10 says so.
+* `original` to `fixed` is safe at any moment. `fixed` to `original` is safe at a load or a mission's start, but the original's own freezes (C26, C38, C39, C41) are back, and the player is told.
+* A save does not say which rules it was made under: the campaign's file keeps that for each save. If they differ from the campaign's rules at a load: load with the `fixed` loading, then change over; when C40 goes off, also set the
+  count of monsters right and restart the overdue wave points. If they are the same, repair nothing. Details, the table per fix and the texts: `batches/P6-53.md`.
+* C40's own switch follows the same way.
