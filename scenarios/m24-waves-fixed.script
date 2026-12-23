@@ -1,8 +1,11 @@
-# Mission 24 (P6-06), fixed rules: the count of the monsters' orders poked to 50, with 5 monsters alive, and one spawn
-# point sending a big wave every 60 ticks. Waves come until 50 are alive (docs/FIXES.md C40); without the fix none does.
+# Mission 24 (P6-06, new script P6-56), fixed rules: the count of the monsters' orders poked to 50, with 5 monsters alive,
+# and one spawn point due every 60 ticks with a big wave. The times of all 18 points are put back once, and that
+# point's again after the first wave, so that the pause
+# of 120 s and more (docs/FIXES.md C40) ends within the scenario both times: two waves, and none
+# between them although the point is due. Without the fix none comes; without the pause they come every 60 ticks.
 rules fixed
 args --skip-intro
-ticks 1300
+ticks 1500
 150t:move:400,296
 155t:click:400,296
 200t:move:400,296
@@ -11,5 +14,30 @@ ticks 1300
 300t:move:318,528
 305t:click:318,528
 500t:dbg:poke 50b178 50 4
+600t:dbg:poke 50a9d8 4294964096 4
+600t:dbg:poke 50a9e4 4294964096 4
+600t:dbg:poke 50a9f0 4294964096 4
+600t:dbg:poke 50a9fc 4294964096 4
+600t:dbg:poke 50aa08 4294964096 4
+600t:dbg:poke 50aa14 4294964096 4
+600t:dbg:poke 50aa20 4294964096 4
+600t:dbg:poke 50aa2c 4294964096 4
+600t:dbg:poke 50aa38 4294964096 4
+600t:dbg:poke 50aa44 4294964096 4
+600t:dbg:poke 50aa50 4294964096 4
+600t:dbg:poke 50aa5c 4294964096 4
+600t:dbg:poke 50aa68 4294964096 4
+600t:dbg:poke 50aa74 4294964096 4
+600t:dbg:poke 50aa80 4294964096 4
+600t:dbg:poke 50aa8c 4294964096 4
+600t:dbg:poke 50aa98 4294964096 4
+600t:dbg:poke 50aaa4 4294964096 4
 600t:dbg:poke 50a9d4 60 2
 600t:dbg:poke 50a9d2 24576 2
+980t:dbg:peek 50a9d0 12
+980t:dbg:peek 50b178 4
+1000t:dbg:poke 50a9d8 4294964396 4
+1300t:dbg:peek 50a9d0 12
+1300t:dbg:peek 50b178 4
+1490t:dbg:peek 50a9d0 12
+1490t:dbg:peek 50b178 4
