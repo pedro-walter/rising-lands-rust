@@ -96,18 +96,22 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-14 | Replays under `fixed`; the missions no scenario plays (done) | P6-10 | sonnet |
 | P6-18 | Which scenarios reach which function (done) | P6-10 | sonnet |
 | P6-15 | The bridge, proven on the random seed (done) | P6-13 | opus |
+| P6-16 | Fixtures through the bridge; ledger of retired ones (done) | P6-15 | opus |
 | P6-40 | Options rows for the new features, the rules profile and C40 (done) | P6-05, P6-06 | sonnet |
 | P6-42 | Control groups: double press centres the view (done) | P6-14 | sonnet |
 | P6-43 | Research progress shown during a mission (done) | P6-14 | sonnet |
-| P6-44 | Campaigns: folders, checkpoints, autosave (`docs/CAMPAIGN_PLAN.md`; P6-51 and P6-52 follow) | P6-40 | opus |
+| P6-44 | Campaigns: folders, checkpoints, autosave (`docs/CAMPAIGN_PLAN.md`; P6-51 and P6-52 follow) (done) | P6-40 | opus |
 | P6-45 | Mod folder: loose files (done) | P6-14 | opus |
 | P6-47 | Skirmish trial (done) | P6-14 | opus |
-| P6-53 | Study: changing the rules midway (`docs/CAMPAIGN_PLAN.md`) | P6-06 | opus |
+| P6-53 | Study: changing the rules midway (`docs/CAMPAIGN_PLAN.md`) (done) | P6-06 | opus |
 | P6-54 | C41: a clan's script that never ends (done) | P6-47 | opus |
 | P6-55 | Findings of the owner's playtest: C42 thousand marks that stay, C43 picture of an overfull store, discovery texts (done) | P6-54 | opus |
 | P6-56 | Pace of the monster waves; unearned experience (C44) (done) | P6-55 | opus |
 | P6-57 | Review of unit names and English words in the texts (blocked: owner, pinned) | | sonnet |
-| P6-58 | A second endless script (farm work), and a general guard; stores after a load (C45 to C47) | P6-54 | opus |
+| P6-58 | A second endless script (farm work), and a general guard; stores after a load (C45 to C47) (done) | P6-54 | opus |
+| P6-59 | A change of rules in a campaign under way | P6-44, P6-53 | opus |
+| P6-51 | The campaign screens: new, continue, list, delete | P6-59 | opus |
+| P6-20 | Named fields for the units | P6-58, P6-30 | opus |
 | P6-48 | Skirmish against computer clans on the network maps | P6-54, P6-52 | opus |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |

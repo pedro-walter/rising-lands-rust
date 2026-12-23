@@ -3,7 +3,7 @@
 //! (`lockstep.rs`), input, network sync and the multiplayer trace work on a [`Core`].
 
 use crate::{com, vfs::Vfs};
-use rl_game::bridge::Bridge;
+use rl_game::bridge::{Bridge, Ref, reference};
 use rl_game::input::group_press::GroupPress;
 use rl_game::rules::Rules;
 use std::{
@@ -130,6 +130,8 @@ pub struct Core {
     /// panel (P6-43). Off for recordings, replays and scripted runs, whose hashes they would
     /// change; the game's driver sets it.
     pub player_features: bool,
+    /// A mission started or a saved game was loaded, since the host last looked (P6-44).
+    pub began: Option<rl_game::port::Began>,
     /// The digit presses of P6-42.
     pub group_press: GroupPress,
     /// Keeping network peers in step (MP-02, [`crate::netsync`]).
@@ -181,6 +183,7 @@ impl Core {
             mp_trace: None,
             digest: None,
             player_features: false,
+            began: None,
             group_press: Default::default(),
             netsync: Default::default(),
             ram: Vec::new(),
@@ -255,6 +258,16 @@ impl Core {
     pub fn import_state(&mut self) -> bool {
         let heap = &self.heap;
         self.bridge.import(&mut GuestRam { ram: &mut self.ram }, &|p| heap.block(p))
+    }
+
+    /// The address `p`, which may point into one of the moved fields `into`.
+    pub fn reference(&self, p: u32, into: &[&'static str]) -> Ref {
+        reference(self, &|p| self.heap.block(p), p, into)
+    }
+
+    /// The address that `r` stands for.
+    pub fn address(&self, r: Ref) -> u32 {
+        r.address(self, &|p| self.heap.block(p))
     }
 
     /// Where guest memory has what structs own, `[lo, hi)`, in address order.

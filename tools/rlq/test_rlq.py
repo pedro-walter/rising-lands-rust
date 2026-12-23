@@ -2,6 +2,7 @@
 """Tests of the queue's own rules: python3 -I tools/rlq/test_rlq.py (seconds; no ssh, no cloud, no game data)."""
 
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -9,6 +10,8 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
+import urllib.error
 
 TMP = tempfile.TemporaryDirectory()
 os.environ["RLQ_DIR"] = TMP.name + "/q"
@@ -112,6 +115,15 @@ class Rules(unittest.TestCase):
         jobs = [self.job(est=40), self.job(est=2)]
         self.assertEqual(self.placed(jobs, (0, 100)), [None, "lan"])
 
+    def test_a_vm_gets_nothing_new_with_the_cloud_off(self):
+        self.d.machines = {"local": self.local, "vm": R.Machine("vm", "cloud", 8, 16)}
+        for on, place in ((True, "vm"), (False, None)):
+            self.d.c.execute("delete from tasks")
+            self.d.cfg["cloud"]["enabled"] = on
+            self.assertEqual(self.placed([self.job(est=40)], (0, 100)), [place])
+            self.assertEqual(self.d.machines["vm"].running == {}, not on)
+            self.d.machines["vm"].running.clear()
+
     def test_memory_counts_as_well_as_cpus(self):
         self.d.c.execute("delete from tasks")
         self.assertEqual(self.placed([self.job(mem=9), self.job(mem=2)], (12, 3)), [None, "local"])
@@ -173,6 +185,18 @@ class Blobs(unittest.TestCase):
         self.assertEqual({k: v for p in packs for k, v in p["ports"].items()}, {f"0x{i}": i + 1 for i in range(7)})
         self.assertTrue(all(p["size"] <= 300 or len(p["ports"]) == 1 for p in packs))
 
+    def test_retired_fixtures_are_expected_to_be_left_out(self):
+        root = pathlib.Path(TMP.name) / "ledger"
+        self.assertEqual(R.retired_fixtures(root), {})
+        (root / "inventory").mkdir(parents=True)
+        (root / "inventory" / "retired_fixtures.csv").write_text(
+            "# why\naddr,calls,reason,test\n0x1,all,\"a, b\",x::y\n0x2,0 12,c,x::z\n")
+        gone = R.retired_fixtures(root)
+        self.assertEqual(gone, {"0x1": "all", "0x2": {"0", "12"}})
+        files = ["0x1/0.bin", "0x1/1.bin", "0x2/0.bin", "0x2/1.bin", "0x2/2.bin", "0x3/0.bin", "0x4/0.bin"]
+        self.assertEqual(R.difftest_expects(files, {"0x1": "a", "0x2": "b", "0x3": "c"}, gone),
+                         ["0x1 a: all 2 retired", "0x2 b: 2/2 pass, 1 retired", "0x3 c: 1/1 pass"])
+
 
 class Service(unittest.TestCase):
     def test_it_runs_from_the_main_checkout_not_from_the_callers_worktree(self):
@@ -183,6 +207,37 @@ class Service(unittest.TestCase):
         for f in ("rlq.py", "worker.py"):
             (d / f).write_text("")
         self.assertEqual(R.service_script(main), d / "rlq.py")
+
+
+class Token(unittest.TestCase):
+    def call(self, good, code=401):
+        """A call of the bucket that answers `code` until the token is `good`; how often it was forgotten."""
+        made = [0]
+
+        def token():
+            return f"t{made[0]}"
+
+        def forget():
+            made[0] += 1
+
+        token.forget = forget
+
+        def urlopen(req, timeout):
+            if req.get_header("Authorization") == f"Bearer {good}":
+                return io.BytesIO(b"ok")
+            raise urllib.error.HTTPError(req.full_url, code, "no", {}, None)
+
+        with unittest.mock.patch.object(R.W.urllib.request, "urlopen", urlopen):
+            try:
+                return R.W.Gcs("b", token)._call("GET", "http://x.invalid/"), made[0]
+            except urllib.error.HTTPError as e:
+                return e.code, made[0]
+
+    def test_a_token_that_ended_early_is_asked_for_again_once(self):
+        self.assertEqual(self.call("t0"), (b"ok", 0))
+        self.assertEqual(self.call("t1"), (b"ok", 1))
+        self.assertEqual(self.call("never"), (401, 1))
+        self.assertEqual(self.call("t1", code=403), (403, 0))
 
 
 class Top(unittest.TestCase):

@@ -123,6 +123,11 @@ WASD scrolling, the key left of `1` the debug console (`docs/re/DEBUG.md`). F11 
 | `RL_MODS` | the folder of mods, instead of `mods` in the user directory (`docs/MODS.md`); empty: no mods. Recordings and replays ignore mods |
 | `RL_RULES` | the rules of this run, over the player's saved choice: `original` (exactly what the 1998 game computes), `fixed` (its agreed bugs fixed: `docs/FIXES.md` C22-C41) or `fixed-no-c40` (`fixed` without the monster-wave fix). In a network game every player needs the same ones. Saved games load under all. A recording carries its rules, and its replay needs the same here |
 
+Saves are in `campaigns/0/` in `RL_USERDIR` (F30): the ten slots (`save1.sav` to `save9.sav`, `save0.sav`), `missionNN.sav` (the start of each
+mission) and `autoNNNNNN.sav` (the last three autosaves). A `saveN.sav` in `RL_USERDIR` itself, from a build before P6-44, shows in its slot until
+the campaign has one there, and stays as it is. To load a checkpoint or an autosave before P6-51: copy it over a slot of the campaign. An older
+build sees only the files in `RL_USERDIR`.
+
 The first time the game is started for play it asks which rules to use (`original` or `fixed`) before the main menu; the answer is kept in
 `options.txt` (`rules=`, `c40=`) and can be changed in F10, from the next start on. Without `RL_RULES`, headless and scripted runs use `original`.
 

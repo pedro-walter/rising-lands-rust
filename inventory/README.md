@@ -71,3 +71,7 @@ return address). `unexplained` must stay at 0.
 ## globals.csv
 Known global variables and tables. Seeded from `docs/re/`; extended by every batch. `rl-game/src/layout/`
 mirrors it. `refs` (generated) = number of functions reading / writing inside `[addr, addr+size)`.
+
+## retired_fixtures.csv
+Written by hand: recorded calls that no longer check a port, why, and the unit test that replaces them (`docs/BRIDGE.md`, "Fixtures").
+Part of `rl-tool` (`retired.rs`), read by `tools/rlq/rlq.py` as well.

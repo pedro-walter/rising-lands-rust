@@ -16,7 +16,7 @@ pub use rl_mem::x86::F80;
 pub use rl_mem::x87::Fpu;
 pub use rl_port_macros::port;
 
-use crate::bridge::State;
+use crate::bridge::{Ref, State};
 use crate::input::group_press::GroupKey;
 use crate::rules::Rules;
 
@@ -210,6 +210,15 @@ pub trait Backend: Mem {
     fn import_state(&mut self) {
         panic!("this backend has no bridge (docs/BRIDGE.md)");
     }
+    /// The address `p`, which may point into one of the moved fields `into`. For a port that the original
+    /// calls with a record's address: only its registers have it, as a struct has none.
+    fn reference(&mut self, _p: u32, _into: &[&'static str]) -> Ref {
+        panic!("this backend has no bridge (docs/BRIDGE.md)");
+    }
+    /// The address that a [`Backend::reference`] stands for.
+    fn address(&self, _r: Ref) -> u32 {
+        panic!("this backend has no bridge (docs/BRIDGE.md)");
+    }
     /// The enabled port at `addr`, if native code may call it directly.
     fn native(&self, addr: u32) -> Option<&'static Port>;
     /// Runs the guest function at `addr` with `regs` (ESP included) and `stack` pushed below
@@ -274,6 +283,13 @@ pub trait Backend: Mem {
     fn research_in_panel(&mut self) -> bool {
         false
     }
+    /// A mission starts, or a saved game has been loaded; the host may keep a save of it (P6-44).
+    fn game_began(&mut self, _how: Began) {}
+    /// What goes into a saved game, for a host that takes one by itself ([`crate::savegame::snapshot`]).
+    /// False: it goes to the open file.
+    fn capture(&mut self, _buf: u32, _n: u32) -> bool {
+        false
+    }
     /// The end of a tick begun with [`AiTick::Record`].
     fn ai_tick_end(&mut self, _clan: u8) {}
     /// Fix C20: whether the computer clan's tick the host is running should tell human clan `clan`,
@@ -299,6 +315,15 @@ pub struct AiNotice {
     pub kind: u8,
     pub value: u16,
     pub slots: bool,
+}
+
+/// How a game of a campaign began ([`Backend::game_began`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Began {
+    /// At the start of a mission.
+    Mission,
+    /// From a saved game.
+    Loaded,
 }
 
 /// What [`Backend::ai_tick_begin`] wants done with a computer clan's tick.
@@ -417,6 +442,16 @@ impl<'a> Ctx<'a> {
         r
     }
 
+    /// [`Backend::reference`].
+    pub fn reference(&mut self, p: u32, into: &[&'static str]) -> Ref {
+        self.backend.reference(p, into)
+    }
+
+    /// [`Backend::address`].
+    pub fn address(&self, r: Ref) -> u32 {
+        self.backend.address(r)
+    }
+
     /// [`Backend::ai_tick_begin`].
     pub fn ai_tick_begin(&mut self, clan: u8) -> AiTick {
         self.backend.ai_tick_begin(clan)
@@ -440,6 +475,16 @@ impl<'a> Ctx<'a> {
     /// [`Backend::ai_tick_end`].
     pub fn ai_tick_end(&mut self, clan: u8) {
         self.backend.ai_tick_end(clan)
+    }
+
+    /// [`Backend::game_began`].
+    pub fn game_began(&mut self, how: Began) {
+        self.backend.game_began(how)
+    }
+
+    /// [`Backend::capture`].
+    pub fn capture(&mut self, buf: u32, n: u32) -> bool {
+        self.backend.capture(buf, n)
     }
 
     /// [`Backend::ai_notice_for`].
@@ -793,6 +838,10 @@ pub mod testing {
         pub group_press: Option<GroupPress>,
         /// What [`Backend::research_in_panel`] answers.
         pub research_in_panel: bool,
+        /// What was told to [`Backend::game_began`].
+        pub began: Vec<Began>,
+        /// What a save writes, if the host takes it ([`Backend::capture`]).
+        pub captured: Option<Vec<u8>>,
     }
 
     impl FlatBackend {
@@ -930,12 +979,18 @@ pub mod testing {
             if std::mem::replace(&mut self.in_memory, true) {
                 return false;
             }
-            self.state.export(&mut self.mem, &|p| self.heap.block(p));
+            self.state.export(&mut self.mem, &|p| self.heap.block(p), true);
             true
         }
         fn import_state(&mut self) {
             self.in_memory = false;
-            self.state.import(&self.mem, &|p| self.heap.block(p));
+            self.state.import(&self.mem, &|p| self.heap.block(p), true);
+        }
+        fn reference(&mut self, p: u32, into: &[&'static str]) -> Ref {
+            crate::bridge::reference(&self.mem, &|p| self.heap.block(p), p, into)
+        }
+        fn address(&self, r: Ref) -> u32 {
+            r.address(&self.mem, &|p| self.heap.block(p))
         }
         fn deselect_by_command(&mut self) -> bool {
             self.deselect_by_command
@@ -981,6 +1036,16 @@ pub mod testing {
         }
         fn ai_notices(&mut self) -> Vec<AiNotice> {
             std::mem::take(&mut self.ai_notices)
+        }
+        fn game_began(&mut self, how: Began) {
+            self.began.push(how);
+        }
+        fn capture(&mut self, buf: u32, n: u32) -> bool {
+            let Some(out) = self.captured.as_mut() else { return false };
+            let mut b = vec![0; n as usize];
+            self.mem.rd_bytes(buf, &mut b);
+            out.extend(b);
+            true
         }
         fn pause(&mut self, _esp: u32) {}
         fn fpu(&self) -> Fpu {

@@ -32,7 +32,8 @@ CI runs `tools/check-no-assets.sh`, which fails on known file extensions and mag
 
 Order of lookup (case-insensitive, `rl-host` VFS):
 
-1. `<user dir>/` overlay (saves, options, anything the game writes), over `C:`
+1. `<user dir>/` overlay (saves, options, anything the game writes), over `C:`; in a player's run the ten save slots
+   are looked for in `<user dir>/campaigns/0/` first (F30)
 2. `<user dir>/mods/`, over `C:` and `D:`: loose files of the player's mods (F29, `docs/MODS.md`)
 3. `RL_INSTALL` (the `INSTALHD` folder) as `C:`
 4. `RL_DISC` (the extracted disc root) as `D:`

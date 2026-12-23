@@ -7,7 +7,7 @@ use crate::layout::misc::{
     ANIM_TICK, GAUGE_BY_MINIMAP, MOUSE_VIEW_FLAG, PALETTE_ARG, POINTER_BASE, POINTER_ZONE, SELECTION_BYTE,
 };
 use crate::layout::multiplayer::{LOBBY_COUNT, PANEL_BACKING, STRIP_BACKING, TITLE_BACKING};
-use crate::layout::objectives::DONE_TICKS;
+use crate::layout::objectives::{DONE_TICKS, OBJECTIVES_MET};
 use crate::layout::sound::{CD_DRIVE, CD_PLAYING};
 use crate::layout::sprites::POINT_DRIFT;
 use crate::layout::trade::{CLICK_FLAG, CLICK_RESET_BYTE};
@@ -16,7 +16,7 @@ use crate::layout::video::{SHAKE_INDEX, SHAKE_TABLE};
 use crate::layout::{SCREEN_ID, TICK_COUNTER};
 use crate::misc::{animation, bits, fx, slots, small, util};
 use crate::multiplayer::{commands, screen as lobby};
-use crate::port::{AiTick, Ctx, Mem, Resumable, port};
+use crate::port::{AiTick, Began, Ctx, Mem, Resumable, port};
 use crate::screen::change::{append_str, copy_str, set_screen};
 use crate::units::{census, ranking};
 use crate::{
@@ -49,8 +49,6 @@ const MESSAGE_IDS: u32 = 0x4e3aec;
 const MESSAGE_START: Global<u32> = Global::new(0x4e3b0c);
 /// The list owner, kept while the commands of the clans run. Role *unverified*.
 const COMMAND_OWNER: Global<u8> = Global::new(0x4e2480);
-/// Whether the objectives are met ([`objectives::check`]).
-const OBJECTIVES_MET: Global<u8> = Global::new(0x4e05a0);
 
 const VK_RETURN: u32 = 0xd;
 const VK_ESCAPE: u32 = 0x1b;
@@ -432,6 +430,7 @@ fn start_mission(ctx: &mut Ctx, screen: u8) -> bool {
     } else if SELECTION_BYTE.get(ctx) == 0 {
         if !skirmish::load(ctx) {
             savegame::load_mission_map(ctx);
+            ctx.game_began(Began::Mission);
         }
     } else {
         savegame::load_map_file(ctx, LOBBY_MESSAGE);

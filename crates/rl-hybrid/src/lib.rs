@@ -16,12 +16,13 @@ pub mod mp;
 pub mod natives;
 pub mod netsync;
 pub mod pixels;
+pub mod snapshot;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod win32;
 
 // The host services, under the module names this crate has always used.
-pub use rl_host::{audio, vfs};
+pub use rl_host::{audio, campaign, vfs};
 pub use rl_media::video;
 pub use rl_mem::pe;
 pub use rl_net::{net, upnp};

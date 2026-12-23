@@ -240,10 +240,12 @@ fn a_copy_gets_a_private_loopback_network_and_its_own_settings() {
 
 #[test]
 fn a_port_is_free_for_tcp_and_udp() {
-    let p = free_port().unwrap();
-    assert!(p != 0);
-    TcpListener::bind((Ipv4Addr::LOCALHOST, p)).unwrap();
-    UdpSocket::bind((Ipv4Addr::LOCALHOST, p)).unwrap();
+    let both = |p| {
+        let (t, u) = (TcpListener::bind((Ipv4Addr::LOCALHOST, p)), UdpSocket::bind((Ipv4Addr::LOCALHOST, p)));
+        p != 0 && t.is_ok() && u.is_ok()
+    };
+    // Another program can take the port before we do: one of a few must do.
+    assert!((0..5).any(|_| both(free_port().unwrap())));
 }
 
 #[test]

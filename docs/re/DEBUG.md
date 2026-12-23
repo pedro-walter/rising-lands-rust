@@ -25,7 +25,9 @@ mission 1 briefing shows, and the game loads that map; checked for missions 3, 5
 | `dp join <id> [name]`, `dp left <id>`, `dp lost`, `dp host` | puts a DirectPlay system message (player created, player destroyed, session lost, now host) at the end of the local receive queue, as if received; never sends anything. Recorded by lockstep like every command. Numbers in hex |
 | `dp cmd <from> <command> [args...]`, `dp msg <from> <to> <bytes...>` | the same for a player's message: a clan's one-command record of a frame, or any bytes |
 | `skirmish MAP [1-3] [easy\|normal\|hard\|FOOD/STONE] [tech] [monsters]` | starts a skirmish (P6-48), from the main menu, the one-player menu or the mission page only |
+| `rules`, `rules <original\|fixed\|fixed-no-c40>` | the rules of the running game; changes them at once and repairs nothing, for trials (`batches/P6-53.md`). Refused in network games, recordings and replays |
 | `snap`, `diff`, `diff up` | memory snapshot and what changed since (`up`: u16 words that grew, re-arms itself) |
+| `save FILE` | writes what a saved game would hold now to FILE (a host path); the game does not change (P6-44) |
 
 Env vars: `RL_LOG_SLOW` (host calls > 5 ms, late frames), `RL_LOG_INI=<section substring>` (INI reads with the
 caller); `RL_WATCH=addr:len` + `RL_WATCH_MOD=stride:offset` logged guest writes with a short call stack (emulator only, see below).

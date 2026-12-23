@@ -21,9 +21,9 @@ use crate::core::{AsCore, Backend as HostBackend, CALL_TRAP, Console, Core, Driv
 use crate::natives::Natives;
 use corosensei::stack::DefaultStack;
 use corosensei::{Coroutine, CoroutineResult, Yielder};
-use rl_game::bridge::State;
+use rl_game::bridge::{Ref, State};
 use rl_game::input::group_press::GroupKey;
-use rl_game::port::{AiNotice, AiTick, Backend, Ctx, F80, Fpu, GUARD_LEN, Poll, Port, Regs};
+use rl_game::port::{AiNotice, AiTick, Backend, Began, Ctx, F80, Fpu, GUARD_LEN, Poll, Port, Regs};
 use rl_mem::STACK_TOP;
 use std::cell::Cell;
 use std::error::Error;
@@ -435,6 +435,14 @@ impl Backend for FlatBackend<'_, '_> {
         self.link.with(|st| st.core.import_state());
     }
 
+    fn reference(&mut self, p: u32, into: &[&'static str]) -> Ref {
+        self.link.with(|st| st.core.reference(p, into))
+    }
+
+    fn address(&self, r: Ref) -> u32 {
+        self.link.with(|st| st.core.address(r))
+    }
+
     fn native(&self, addr: u32) -> Option<&'static Port> {
         self.link.with(|st| st.natives.get(addr))
     }
@@ -512,6 +520,10 @@ impl Backend for FlatBackend<'_, '_> {
 
     fn research_in_panel(&mut self) -> bool {
         self.link.with(|st| st.core.player_features)
+    }
+
+    fn game_began(&mut self, how: Began) {
+        self.link.with(|st| st.core.began = Some(how));
     }
 
     fn ai_tick_end(&mut self, clan: u8) {
