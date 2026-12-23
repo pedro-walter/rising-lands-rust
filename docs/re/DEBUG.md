@@ -9,7 +9,7 @@ mission 1 briefing shows, and the game loads that map; checked for missions 3, 5
 | `res` | show the stockpile; `res <metal\|comida\|pedra\|all> <n> [player]` sets it |
 | `instant [on\|off]` | buildings finish the moment a builder starts them |
 | `tech` | researched count per area; `tech <agricultura\|militar\|civil\|religiao> <n> [player]` researches up to `n` (applies each effect through the game's own function) |
-| `spawn <type 0-25> [x y] [player]` | creates a unit (default: next to the first building) by calling the game's own unit init |
+| `spawn <type 0-25> [x y] [player]` | creates a unit (default: next to the first building) by calling the game's own unit init; it looks in direction 1 (0, a wrong picture, in recordings and replays: they were made with it) |
 | `tab <addr> <stride> <n> [deref]` | dump the non-empty records of a table |
 | `owner <from> <to> [type]` | gives every building of clan `from` (only type `type` if given, 9 = wall) to clan `to`. Allied buildings cannot be attacked, so in mission 23 `owner 3 2 9` hands the 365 allied green walls to yellow |
 | `ents` | list the entity table (buildings) |

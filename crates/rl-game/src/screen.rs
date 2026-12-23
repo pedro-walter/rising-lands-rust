@@ -72,6 +72,7 @@ pub fn switch_mode(ctx: &mut Ctx, hwnd: u32, large: u8) {
         fill_span_bytes(ctx, 0, 0, 0x31f, 0x257, 2, 0);
         let b = SCREEN_BUFFER.get(ctx);
         savegame::load_picture(ctx, PICTURE_NAME, b);
+        hud::keep_mark_ground(ctx);
         let b = SCREEN_BUFFER.get(ctx);
         unlock_back(ctx, b);
         present(ctx, 1);
@@ -108,6 +109,7 @@ pub fn reload_game_screen(ctx: &mut Ctx) {
                 let b = lock_back(ctx);
                 SCREEN_BUFFER.set(ctx, b);
                 savegame::load_picture(ctx, path, b);
+                hud::keep_mark_ground(ctx);
                 let (x, y) = (VIEW_X.get(ctx), VIEW_Y.get(ctx));
                 map::view::draw_view_tiles(ctx, x, y);
                 let b = SCREEN_BUFFER.get(ctx);
@@ -461,9 +463,9 @@ fn game_frame(ctx: &mut Ctx) {
         outline_rect(ctx, x0, y0, x1 as u16, y1 as u16, 1, 1);
     }
     let owner = LIST_OWNER.get(ctx);
-    hud::draw_stock_counter(ctx, 0x1ec, 0x22d, 0, owner as u16);
-    hud::draw_stock_counter(ctx, 0x21c, 0x22d, 1, owner as u16);
-    hud::draw_stock_counter(ctx, 0x24c, 0x22d, 2, owner as u16);
+    for (kind, (x, y)) in (0..).zip(hud::COUNTERS) {
+        hud::draw_stock_counter(ctx, x, y, kind, owner as u16);
+    }
     hud::view_marks::draw_slot_row(ctx);
     buildings::placement::draw_site_preview(ctx);
     let tile = ARROW_TILE.get(ctx);

@@ -2,22 +2,12 @@
 //! changes (P3-038).
 
 use crate::buildings::{roster, upkeep};
-use crate::economy::stock;
+use crate::economy::{stock, storage::set_fill};
 use crate::layout::buildings::{Building, BuildingType};
 use crate::layout::economy::Storage;
 use crate::map::{scan, tiles};
 use crate::port::{Ctx, Mem, port};
 use crate::rules::Fix;
-
-/// Sets the fill level of `clan`'s storages from the 16-bit `sum` of food and stone above the
-/// theft floor: `sum / count * 7 / capacity`, the low byte kept (a zero capacity is a divide
-/// error in the original, a panic here).
-pub(crate) fn set_fill(ctx: &mut Ctx, clan: u8, sum: u16) {
-    let s = Storage::at(clan as u32);
-    let per_store = sum / s.count(ctx);
-    let level = (per_store as u32 * 7) as i32 / s.capacity(ctx) as i32;
-    s.set_fill(ctx, level as u8);
-}
 
 /// The food and stone of `clan` above the theft floor, as `available_into` stores them.
 fn above_floor(ctx: &mut Ctx, clan: u8) -> (u16, u16) {

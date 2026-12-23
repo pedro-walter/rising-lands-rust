@@ -3,8 +3,8 @@
 //! building.
 
 use crate::ai::unit_events::building_event;
-use crate::buildings::status::{set_fill, take_marker_share};
-use crate::economy::stock;
+use crate::buildings::status::take_marker_share;
+use crate::economy::{stock, storage::set_fill};
 use crate::groups;
 use crate::layout::buildings::{
     BUILDING_TABLE_4DD6E8, Building, BuildingType, CLAN_4DFAB8, RESET_4DFB48, TYPE_18_COUNTS,

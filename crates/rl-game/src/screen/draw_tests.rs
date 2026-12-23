@@ -749,3 +749,90 @@ fn the_end_of_the_campaign_and_the_research_page_write_their_texts_centred() {
     let at = columns(c, (0x2a8, 0x33), (0x2df, 0x57));
     assert_eq!(at.first(), Some(&((0x2df - 0x2a8 - 2) / 2 + 0x2a8)), "{at:?}");
 }
+
+/// A packed picture of 800 by 600 bytes, none 0; in the bottom bar neighbouring rows and groups of four differ.
+fn patterned() -> Vec<u8> {
+    let mut file = b"Pie".to_vec();
+    for w in [800u16, 600, 0] {
+        file.extend(w.to_le_bytes());
+    }
+    file.extend([0; 0x300]);
+    file.extend([1u8.wrapping_sub(100), 1].repeat(8 * 0x220));
+    for i in 0..800 / 4 * 0x38u32 {
+        file.extend([1u8.wrapping_sub(4), (i % 200 + i / 200 * 7 % 50) as u8 + 1]);
+    }
+    file
+}
+
+/// Where the thousand marks of the three counters are.
+const MARKS: [u32; 3] = [0x1f8, 0x228, 0x258];
+const MARKS_Y: u32 = 0x224;
+
+/// The bottom bar after a frame with each of `stocks` in all three counters, the bar's picture put on
+/// the back surface by `load`.
+fn bar(tag: &str, fixed: bool, load: fn(&mut Ctx), stocks: &[u16]) -> Vec<u8> {
+    let mut s = stage(tag, GAME);
+    if fixed {
+        s.d.b.rules = crate::rules::Profile::Fixed.into();
+    }
+    s.d.put("BAR.PIE", &patterned());
+    let c = &mut s.ctx();
+    c.wr8(GAME_DIR, 0);
+    for name in [PICTURE_NAME, PLATGAME_PIE, change::PLATGAME] {
+        put_str(c, name, "\\BAR.PIE");
+    }
+    DRAW_EVERY.set(c, 1);
+    CURSOR_SHOWN.set(c, 1);
+    ARROW_TILE.set(c, 0xffff);
+    load(c);
+    for &n in stocks {
+        let c = &mut s.ctx();
+        for kind in 0..3 {
+            crate::layout::economy::stock(HUMAN as u32, kind).set_shown(c, n);
+        }
+        DEFAULT_TABLE_DIRTY.set(c, 1);
+        frame(&mut s, 0);
+    }
+    let c = &mut s.ctx();
+    let at = back(c);
+    c.host_bytes(at + 0x220 * WIDTH, 0x38 * WIDTH)
+}
+
+#[test]
+fn the_thousand_marks_go_with_the_stock_under_c42() {
+    type Load = fn(&mut Ctx);
+    let loads: [(&str, Load); 4] = [
+        ("enter", |c| {
+            SCREEN_ID.set(c, 0x10);
+            change::set_screen(c, HUMAN, GAME);
+        }),
+        ("large", |c| switch_mode(c, 1, 1)),
+        ("small", |c| switch_mode(c, 1, 0)),
+        ("reload", reload_game_screen),
+    ];
+    for (name, load) in loads {
+        let bar = |fixed, stocks: &[u16]| bar(&format!("marks-{name}"), fixed, load, stocks);
+        // The marks that are left of the first stock when the second is shown: (counter, mark).
+        let left = |fixed, first, second| {
+            let (seen, want) = (bar(fixed, &[first, second]), bar(false, &[second]));
+            let wrong: Vec<u32> = (0..).zip(seen.iter().zip(&want)).filter(|(_, (a, b))| a != b).map(|p| p.0).collect();
+            wrong
+                .into_iter()
+                .map(|i| {
+                    let (x, y) = (i % WIDTH, i / WIDTH + 0x220);
+                    assert_eq!(y, MARKS_Y, "{name}: only marks differ");
+                    let counter = MARKS.iter().rposition(|&m| m <= x).unwrap();
+                    (counter as u32, (x - MARKS[counter]) / 8)
+                })
+                .collect::<Vec<_>>()
+        };
+        let drops = [(9999, 35, 0..4), (4200, 3900, 3..4), (1000, 999, 0..1), (35, 9999, 0..0)];
+        let tried = if name == "enter" { drops.len() } else { 1 };
+        for (first, second, marks) in drops.into_iter().take(tried) {
+            let all: Vec<_> = (0..3).flat_map(|k| marks.clone().map(move |m| (k, m))).collect();
+            assert_eq!(left(false, first, second), all, "{name}: original, {first} to {second}");
+            assert_eq!(left(true, first, second), [], "{name}: fixed, {first} to {second}");
+        }
+        assert!(bar(true, &[9999]) == bar(false, &[9999]), "{name}: marks that belong there are the same");
+    }
+}

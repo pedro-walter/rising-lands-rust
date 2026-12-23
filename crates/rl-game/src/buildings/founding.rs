@@ -4,6 +4,7 @@
 use crate::buildings::placement::{lift_from_map, mark_on_map};
 use crate::buildings::sequence_byte_reg;
 use crate::economy::stock::{available_into, can_afford, take};
+use crate::economy::storage::set_fill;
 use crate::groups;
 use crate::layout::buildings::{Building, BuildingFootprint, BuildingType};
 use crate::layout::economy::{FOOD, STONE, Storage};
@@ -23,15 +24,12 @@ const KIND_C: u8 = 0xc;
 /// slots `out` (food, stone, metal, zero) as the original does.
 fn spend(ctx: &mut Ctx, kind: u32, amount: u16, clan: u8, out: [u32; 4]) {
     take(ctx, kind as u8, amount, clan as u16);
-    let s = Storage::at(clan as u32);
-    if s.count(ctx) == 0 {
+    if Storage::at(clan as u32).count(ctx) == 0 {
         return;
     }
     available_into(ctx, out[0], out[1], out[2], out[3], clan);
     let sum = ctx.rd16(out[0]).wrapping_add(ctx.rd16(out[1]));
-    let per_storage = sum / s.count(ctx);
-    let fill = (per_storage as u32 * 7).checked_div(s.capacity(ctx) as u32).expect("divide error (as the original)");
-    s.set_fill(ctx, fill as u8);
+    set_fill(ctx, clan, sum);
 }
 
 /// The building of type 9 whose footprint covers `tile` on a tile its sequence marks

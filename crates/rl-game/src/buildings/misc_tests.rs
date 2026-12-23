@@ -584,3 +584,57 @@ fn without_storages_a_delivery_becomes_markers_beside_the_building() {
         }
     }
 }
+
+#[test]
+fn a_store_over_its_limit_is_full_under_c43() {
+    use crate::buildings::{founding::found, lifecycle::count_in, upkeep::refresh_all};
+    use crate::economy::storage::spend;
+    use crate::layout::economy::{FOOD, STONE, stock};
+    // The ways the fill level is worked out, but for a delivery, which never gives more than 7.
+    type Way = fn(&mut Ctx);
+    let ways: [(&str, Way); 6] = [
+        ("refresh", |c| refresh(c, ID, 0)),
+        ("a load", refresh_all),
+        ("a theft", |c| spend(c, FOOD as u8, 0, HUMAN)),
+        ("a building begun", |c| assert_ne!(found(c, 0x3030, 1, HUMAN), 0xffff)),
+        ("a store that arrives", |c| {
+            Storage::at(HUMAN as u32).set_count(c, 0);
+            count_in(c, ID, HUMAN);
+        }),
+        ("a store given up", |c| take_marker_share(c, HUMAN, ID, 0x4040, 0, 0)),
+    ];
+    let level = |fixed: bool, food: u16, way: fn(&mut Ctx)| {
+        let mut b = town();
+        if fixed {
+            b.rules = crate::rules::Profile::Fixed.into();
+        }
+        let ctx = &mut b.ctx();
+        house(ctx, ID, HUMAN, 3, 0x2020);
+        // One store.
+        stock_up(ctx, HUMAN, food, 0, 0);
+        let s = Storage::at(HUMAN as u32);
+        s.set_capacity(ctx, 100);
+        // A bad level, as an older save has it.
+        s.set_fill(ctx, 0xbb);
+        let t = BuildingType::at(1);
+        t.set_field_08(ctx, 0);
+        t.set_field_0a(ctx, 0);
+        for kind in [FOOD, STONE] {
+            stock(HUMAN as u32, kind).set_theft_floor(ctx, 0);
+        }
+        way(ctx);
+        s.fill(ctx)
+    };
+    for (name, way) in ways {
+        // Giving up takes half of the stock out first (and 9999 would freeze the original, C26).
+        let gives_up = name == "a store given up";
+        let over: &[(u16, u8)] = if gives_up { &[(230, 8)] } else { &[(115, 8), (9999, 0xbb)] };
+        for fixed in [false, true] {
+            assert_eq!(level(fixed, 50, way), if gives_up { 1 } else { 3 }, "{name}: half full");
+        }
+        for &(food, want) in over {
+            assert_eq!(level(false, food, way), want, "{name}: {food}, original");
+            assert_eq!(level(true, food, way), 7, "{name}: {food}, fixed");
+        }
+    }
+}

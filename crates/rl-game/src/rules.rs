@@ -67,6 +67,11 @@ pub enum Fix {
     /// A computer clan's script does not take a building that is gone for one it has
     /// ([`crate::ai::building_steps::has_building`]).
     C41,
+    /// The thousand marks over a stock counter go when the stock drops
+    /// ([`crate::hud::draw_stock_counter`]).
+    C42,
+    /// A store that holds more than it can counts as full ([`crate::economy::storage::set_fill`]).
+    C43,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -151,7 +156,9 @@ impl Rules {
             | Fix::C37
             | Fix::C38
             | Fix::C39
-            | Fix::C41 => self.profile == Profile::Fixed,
+            | Fix::C41
+            | Fix::C42
+            | Fix::C43 => self.profile == Profile::Fixed,
             Fix::C40 => self.profile == Profile::Fixed && !self.c40_off,
         }
     }
@@ -176,8 +183,8 @@ mod tests {
     fn the_fixes_are_on_in_the_fixed_profile_only() {
         let from_c26 = [Fix::C26, Fix::C27, Fix::C28, Fix::C29, Fix::C30, Fix::C31];
         let from_c32 = [Fix::C32, Fix::C33, Fix::C34, Fix::C35, Fix::C36, Fix::C37, Fix::C38, Fix::C39];
-        let first = [Fix::C22, Fix::C23, Fix::C24, Fix::C25, Fix::C40, Fix::C41];
-        for fix in first.into_iter().chain(from_c26).chain(from_c32) {
+        let others = [Fix::C22, Fix::C23, Fix::C24, Fix::C25, Fix::C40, Fix::C41, Fix::C42, Fix::C43];
+        for fix in others.into_iter().chain(from_c26).chain(from_c32) {
             assert!(!Rules::default().has(fix), "{fix:?}");
             assert!(Rules::from(Profile::Fixed).has(fix), "{fix:?}");
         }

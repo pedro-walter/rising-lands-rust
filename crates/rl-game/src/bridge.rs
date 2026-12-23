@@ -29,6 +29,8 @@ pub const PATTERN: u8 = 0xa5;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
     pub rng: Rng,
+    /// Not the original's, so no [`Part`]: what fix C42 draws with.
+    pub mark_ground: crate::hud::MarkGround,
 }
 
 impl State {
