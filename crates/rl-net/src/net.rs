@@ -72,7 +72,8 @@ pub struct Identity {
     pub build: String,
     /// The rules profile (`docs/FIXES.md`).
     pub rules: String,
-    /// A hash of the game files the simulation reads (the exe, its rule files, the network maps).
+    /// A hash of the game files the simulation reads (the exe, its rule files, the network maps) and
+    /// of every file the player's mods replace.
     pub content: u64,
 }
 

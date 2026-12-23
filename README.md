@@ -13,6 +13,7 @@ To build: Rust (rustup); on Linux also ALSA's headers (`libasound2-dev`). No C t
 | doc | what |
 |---|---|
 | [`docs/HOWTO.md`](docs/HOWTO.md) | getting the disc image, building, extracting |
+| [`docs/MODS.md`](docs/MODS.md) | player's guide to mods |
 | [`docs/PLAN.md`](docs/PLAN.md) | strategy and phases |
 | [`docs/PLAN_DETAILS.md`](docs/PLAN_DETAILS.md) | decisions, risks, P3 ordering, effort |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | crates, how ports run, memory model, determinism, platform layer |

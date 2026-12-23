@@ -1205,6 +1205,32 @@ mod tests {
     }
 
     #[test]
+    fn a_mods_track_is_played_and_only_the_games_own_files_are_deleted() {
+        // Everything in the user directory, as the installer leaves it.
+        let user = std::env::temp_dir().join(format!("rl-host-mods-{}", std::process::id()));
+        let put = |f: &str, len: usize| {
+            std::fs::create_dir_all(user.join(f).parent().unwrap()).unwrap();
+            std::fs::write(user.join(f), vec![0u8; len]).unwrap();
+        };
+        put("disc/track02.ogg", 9);
+        put("disc/INSTALHD/A.TXT", 1);
+        put("disc/INSTALHD/B.TXT", 1);
+        put("mods/m/TRACK02.RAW", 176_400);
+        put("mods/m/A.TXT", 1);
+        put("SAVE0.SAV", 1);
+        let mut vfs = Vfs::new(user.join("disc/INSTALHD"), user.join("disc"), user.clone());
+        assert_eq!(vfs.load_mods(&user.join("mods")).len(), 2);
+        let (mut err, mut rest) = (0, Default::default());
+        let mut w = imports_over(&mut vfs, &mut err, &mut rest);
+        assert_eq!(w.cd_length_ms(2), Some(1000), "the mod's raw track, though a disc's .ogg comes before a .raw");
+        assert_eq!(["A.TXT", "b.txt", "save0.sav"].map(|f| w.delete_file(f)), [0, 0, 1]);
+        for f in ["disc/INSTALHD/A.TXT", "disc/INSTALHD/B.TXT", "mods/m/A.TXT"] {
+            assert!(user.join(f).exists(), "{f}");
+        }
+        std::fs::remove_dir_all(user).unwrap();
+    }
+
+    #[test]
     fn file_search() {
         let dir = std::env::temp_dir().join(format!("rl-host-find-{}", std::process::id()));
         let (install, overlay) = (dir.join("install"), dir.join("overlay"));
