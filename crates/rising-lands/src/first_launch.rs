@@ -13,7 +13,7 @@ const ANSWERS: [(Profile, &str, &str); 2] = [
     (Profile::Original, "REGRAS ORIGINAIS", "COMO EM 1998 - COM OS ERROS DA EPOCA"),
     (Profile::Fixed, "REGRAS CORRIGIDAS", "COM OS ERROS DE REGRA JA ACERTADOS"),
 ];
-const LATER: &str = "DA PARA MUDAR DEPOIS NAS OPCOES (F10)";
+const LATER: &str = "PODE SER MUDADO DEPOIS NAS OPCOES (F10)";
 const HELP: &str = "CIMA/BAIXO ESCOLHEM - ENTER CONFIRMA - OU CLIQUE EM UMA OPCAO";
 
 const PANEL_W: usize = 640;
