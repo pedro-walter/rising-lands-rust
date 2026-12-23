@@ -170,6 +170,12 @@ types (`0x4984f8`), picks the first group the target clan has, then the nearest 
 18 heliport, 19 hospital, 20 fusion monastery, from the list in `RISING.INI`; type 21 has no name there.) The
 sanctuary, storage and homes are not in any list: the AI raids support buildings first.
 
+## Building sites and waiting places (P6-47)
+
+The AI builds only on the sites of the map file (`0x50b18c` count, tiles at `0x50b18e`, masks at `0x50b76c`): a site is the top-left tile of the footprint and a bit per building type that may *not* go there. It parks idle
+units in the map's zones (`0x50c614`). The five network maps have neither, so computer clans build nothing there, and with sites alone the search for a zone (`0x4801a2`) all but stops the game.
+`has_building` (`0x480644`) also finds destroyed buildings (state 0): a training task whose building fell can loop for ever within one tick (`batches/P6-47.md`).
+
 ## The script
 
 `RISING.RUL` holds 1157 nodes for 42 commands. A node is: what to do (+0), how (+4: bits 0-3 the task value that takes the
