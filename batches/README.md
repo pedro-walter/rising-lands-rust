@@ -103,7 +103,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-44 | Campaigns: folders, checkpoints, autosave (`docs/CAMPAIGN_PLAN.md`; P6-51 and P6-52 follow) | P6-40 | opus |
 | P6-45 | Mod folder: loose files (done) | P6-14 | opus |
 | P6-47 | Skirmish trial (done) | P6-14 | opus |
-| P6-53 | Study: changing the rules midway (`docs/CAMPAIGN_PLAN.md`) | P6-06 | opus |
+| P6-53 | Study: changing the rules midway (`docs/CAMPAIGN_PLAN.md`) (done) | P6-06 | opus |
 | P6-54 | C41: a clan's script that never ends (done) | P6-47 | opus |
 | P6-55 | Findings of the owner's playtest: C42 thousand marks that stay, C43 picture of an overfull store, discovery texts (done) | P6-54 | opus |
 | P6-56 | Pace of the monster waves; unearned experience (C44) (done) | P6-55 | opus |
