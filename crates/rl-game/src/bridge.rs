@@ -33,6 +33,8 @@ pub struct State {
     pub mark_ground: crate::hud::MarkGround,
     #[cfg(test)]
     pub(crate) trial: trial::Trial,
+    /// Not the original's either: the tasks that fix C46 has reported and that still go round.
+    pub stuck_tasks: Vec<u32>,
 }
 
 const PARTS: usize = 1 + cfg!(test) as usize;

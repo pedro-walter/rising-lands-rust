@@ -10,12 +10,13 @@
 
 use super::squad_moves;
 use super::squad_steps::{each_active, each_unit};
-use super::steps::{CLAN, NO, YES, arg, bool_step};
+use super::steps::{CLAN, NO, TASK, YES, arg, bool_step};
 use crate::economy::stock;
-use crate::layout::ai::CLAN_STATE_TAIL;
+use crate::layout::ai::{CLAN_STATE_TAIL, Task};
 use crate::layout::map::{Footprint, TILE_CLASS_PTR};
 use crate::layout::players::ClanState;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use crate::units::{gather, ops, orders, records};
 use crate::{buildings, map};
 
@@ -527,11 +528,31 @@ pub fn claim_field(ctx: &mut Ctx, args: u32) -> u32 {
     YES
 }
 
+/// The command of the task that defends a farm squad, and which of its [`Task::keys`] is the squad.
+const DEFEND_FARMERS: u16 = 0x1e;
+const DEFENDED_SQUAD: u32 = 2;
+
 /// Guest `0x485dfc`: the running clan gives up the field of the first argument: its slot is
 /// cleared and the count goes down. Returns 1.
+///
+/// The task that defends a farm squad reads the squad's field, waits for the battle to end and then gives
+/// up the field it read. Meanwhile the squad may have moved to another field, and another squad to that
+/// one: it then loses its field, and the farm task (node 326) looks for it for ever within one tick.
+/// With fix C45 the defended squad gives up the field it has now, if any.
 #[port(0x485dfc, abi = "eax=args:u32 -> eax", check = 0x7d7f_4d25, clobbers = "eflags")]
 pub fn release_field(ctx: &mut Ctx, args: u32) -> u32 {
-    let (clan, field) = (arg(ctx, args, CLAN), arg(ctx, args, 0));
+    let clan = arg(ctx, args, CLAN);
+    let mut field = arg(ctx, args, 0);
+    if ctx.rules().has(Fix::C45) {
+        let task = Task::at(arg(ctx, args, TASK));
+        if task.kind(ctx) == DEFEND_FARMERS {
+            let squad = task.keys(ctx, DEFENDED_SQUAD);
+            field = field_of_squad(ctx, clan, squad);
+            if field == NO {
+                return YES;
+            }
+        }
+    }
     for i in 0..(setting(ctx, SLOTS) as i32).max(0) as u32 {
         let slot = slot_addr(clan, i);
         if ctx.rd32(slot.wrapping_add(4)) == field {
