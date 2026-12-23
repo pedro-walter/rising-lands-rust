@@ -165,6 +165,9 @@ pub fn write_port(ctx: &mut Ctx, buf: u32, n: u32, ebx: u32, ecx: u32) -> u32 {
 
 /// The body of [`write_port`], with its saved EBX and ECX.
 fn write_in(ctx: &mut Ctx, saved: [Option<u32>; 2], buf: u32, n: u32) -> u32 {
+    if ctx.capture(buf, n) {
+        return 1;
+    }
     in_wrapper_frame(ctx, &saved, 0x458488, |ctx| {
         let f = OPEN_FILE.get(ctx);
         stdio::fwrite(ctx, buf, n, 1, f)

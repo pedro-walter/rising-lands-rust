@@ -1,6 +1,6 @@
 //! The options menu (F10), in two pages: sound and screen (the volume sliders of the music, the builder's hammer, the sound effects and
 //! the unit voices, scrolling at the screen edges, full screen) and the game (the rules profile, fix C40 alone, computer clans in a
-//! network game the player hosts: fix C20, and autosave, hidden until P6-44). Drawn over the game with the bitmap font in `overlay`;
+//! network game the player hosts: fix C20, and autosave: P6-44). Drawn over the game with the bitmap font in `overlay`;
 //! the volumes themselves live in `audio::Volumes` and the rest in `Prefs`.
 //!
 //! The rules take effect the next time the game starts (until P6-53 says what a change does to a game under way). The panel says so,
@@ -11,9 +11,6 @@ use rl_game::rules::{Profile, Rules};
 
 /// File in the user directory holding the volumes and the switches.
 pub const FILE: &str = "options.txt";
-
-/// The one switch that shows the autosave row: P6-44, which adds autosave itself, sets it to true.
-pub const SHOW_AUTOSAVE: bool = false;
 
 /// The autosave row's choices, in minutes (0: off).
 pub const AUTOSAVE_MAX: u8 = 30;
@@ -67,7 +64,7 @@ impl Row {
         match self {
             Row::Rules => "ORIGINAIS: COMO EM 1998 - CORRIGIDAS: SEM OS ERROS DE REGRA",
             Row::C40 => "SIM: SO MONSTROS VIVOS IMPEDEM NOVAS ONDAS - MAIS DIFICIL NO FIM DA MISSAO",
-            Row::Autosave => "GRAVA A PARTIDA SOZINHO DE TEMPOS EM TEMPOS",
+            Row::Autosave => "GRAVA A CAMPANHA SOZINHO DE TEMPOS EM TEMPOS - OS TRES ULTIMOS FICAM GUARDADOS",
             _ => "",
         }
     }
@@ -109,7 +106,7 @@ pub struct Prefs {
     pub rules: Option<Profile>,
     /// Fix C40 within `fixed`.
     pub c40: bool,
-    /// Minutes between autosaves, 0: off. For P6-44.
+    /// Minutes between autosaves, 0: off.
     pub autosave: u8,
 }
 
@@ -184,21 +181,14 @@ pub fn keep_unknown_lines(old: &str, text: &str) -> String {
 
 /// Menu state: the selected row (among all rows of all pages) and the row being dragged with the
 /// mouse, and what the panel has to know about the run.
+#[derive(Default)]
 pub struct Options {
     pub sel: usize,
     pub drag: Option<usize>,
-    /// The autosave row shows ([`SHOW_AUTOSAVE`]).
-    pub autosave: bool,
     /// The rules this run plays by.
     pub running: Rules,
     /// `RL_RULES` set them: the rows show them and cannot change them.
     pub locked: bool,
-}
-
-impl Default for Options {
-    fn default() -> Options {
-        Options { sel: 0, drag: None, autosave: SHOW_AUTOSAVE, running: Rules::default(), locked: false }
-    }
 }
 
 struct Layout {
@@ -230,9 +220,8 @@ pub fn row_y(w: usize, h: usize, i: usize) -> usize {
 
 impl Options {
     /// The rows of page `p` that show.
-    fn page_rows(&self, p: usize) -> Vec<Row> {
-        let rows: &[Row] = if p == 0 { &FIRST_PAGE } else { &SECOND_PAGE };
-        rows.iter().copied().filter(|&r| r != Row::Autosave || self.autosave).collect()
+    fn page_rows(&self, p: usize) -> &'static [Row] {
+        if p == 0 { &FIRST_PAGE } else { &SECOND_PAGE }
     }
 
     fn rows(&self) -> usize {

@@ -200,7 +200,7 @@ fn u64_at(d: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_le_bytes(d.get(at..at + 8)?.try_into().ok()?))
 }
 
-fn in_session(core: &Core) -> bool {
+pub(crate) fn in_session(core: &Core) -> bool {
     !core.com.dplay.net.players().is_empty()
 }
 

@@ -6,7 +6,7 @@
 
 use crate::heap::Heap;
 use crate::vfs::Vfs;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom};
 
 /// `INVALID_HANDLE_VALUE`, and the error return of `SetFilePointer`.
 pub const INVALID: u32 = u32::MAX;
@@ -542,11 +542,7 @@ impl Win32 for Imports<'_> {
     }
 
     fn write_file(&mut self, handle: u32, data: &[u8]) -> (u32, u32) {
-        let n = match self.vfs.file(handle) {
-            Some(f) => f.write(data).unwrap_or(0),
-            None => 0,
-        };
-        (1, n as u32)
+        (1, self.vfs.write(handle, data) as u32)
     }
 
     // There is no console: the console calls succeed and write nothing, as the shims had it.
@@ -981,7 +977,7 @@ impl Win32 for Imports<'_> {
 
     fn delete_file(&mut self, path: &str) -> u32 {
         // Installed files and mods stay, wherever they are: the game's own are in the user directory.
-        self.vfs.user_file(path).is_some_and(|p| std::fs::remove_file(p).is_ok()) as u32
+        self.vfs.delete(path) as u32
     }
 
     fn open_file(&mut self, path: &str, flags: u32) -> u32 {

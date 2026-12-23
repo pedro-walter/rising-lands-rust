@@ -4,10 +4,12 @@
 //! Lookups are case-insensitive, as on Windows. A file is looked for in the user directory (`C:`
 //! only), then in the player's mods ([`crate::mods`]), then in the installed game or on the disc.
 
+use crate::campaign;
 use crate::mods::{Mods, Roots};
 use std::{
     collections::HashMap,
     fs::{self, File},
+    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -20,8 +22,29 @@ pub struct Vfs {
     pub cwd: String,
     /// The player's mods; none until [`Vfs::load_mods`].
     pub mods: Mods,
-    files: HashMap<u32, File>,
+    /// Where the ten save slots are; none: in the user directory, as in the original.
+    pub slots: Option<Slots>,
+    /// A slot could not be written whole, and has what it had: to be told to the player.
+    pub save_failed: bool,
+    files: HashMap<u32, Open>,
     next_handle: u32,
+}
+
+/// The save slots of the campaign being played ([`crate::campaign`]).
+pub struct Slots {
+    /// Its folder; made when the first slot is written.
+    pub dir: PathBuf,
+    /// A slot that is not in the folder is the user directory's, to read only: a save into it goes to
+    /// the folder, and the older file stays as it is.
+    pub older_saves: bool,
+}
+
+/// An open file.
+struct Open {
+    file: File,
+    /// A slot being written: it takes the place of the file it stands for once it is closed.
+    new: Option<PathBuf>,
+    failed: bool,
 }
 
 pub struct Find {
@@ -47,6 +70,8 @@ impl Vfs {
             disc,
             cwd: "C:\\RISING".into(),
             mods: Mods::default(),
+            slots: None,
+            save_failed: false,
             files: HashMap::new(),
             next_handle: 0x100,
         }
@@ -103,8 +128,32 @@ impl Vfs {
             .or_else(|| self.original(drive, &comps))
     }
 
+    /// The campaign's slots and the file's name, if the path is a save slot of a campaign.
+    fn slot(&self, path: &str) -> Option<(&Slots, String)> {
+        let slots = self.slots.as_ref()?;
+        match self.below_root(path) {
+            ('C', comps) if comps.len() == 1 && campaign::slot_of(&comps[0]).is_some() => {
+                Some((slots, comps[0].clone()))
+            }
+            _ => None,
+        }
+    }
+
+    /// Deletes a file of the user directory (an older save, which a campaign only shows, stays).
+    pub fn delete(&self, path: &str) -> bool {
+        let file = match self.slot(path) {
+            Some((slots, name)) => lookup(&slots.dir, &name),
+            None => self.user_file(path),
+        };
+        file.is_some_and(|p| fs::remove_file(p).is_ok())
+    }
+
     /// The path in the user directory, if it is there.
     pub fn user_file(&self, path: &str) -> Option<PathBuf> {
+        if let Some((slots, name)) = self.slot(path) {
+            let older = || slots.older_saves.then(|| lookup(&self.overlay, &name))?;
+            return lookup(&slots.dir, &name).or_else(older);
+        }
         let (drive, comps) = self.below_root(path);
         (drive == 'C').then(|| walk(&self.overlay, &comps))?
     }
@@ -118,8 +167,13 @@ impl Vfs {
         }
     }
 
-    /// Host path in the overlay for a `C:` path, creating parent directories.
+    /// Host path in the overlay for a `C:` path (in the campaign's folder for a slot), creating parent
+    /// directories.
     fn overlay_path(&self, path: &str) -> Option<PathBuf> {
+        if let Some((slots, name)) = self.slot(path) {
+            fs::create_dir_all(&slots.dir).ok()?;
+            return Some(lookup(&slots.dir, &name).unwrap_or_else(|| slots.dir.join(name)));
+        }
         let (drive, comps) = self.below_root(path);
         if drive != 'C' {
             return None;
@@ -134,12 +188,19 @@ impl Vfs {
     }
 
     pub fn open(&mut self, path: &str, write: bool, create: bool) -> Option<u32> {
-        let f = if write || create {
-            let dst = self.overlay_path(path)?;
+        let mut new = None;
+        let file = if write || create {
+            let mut dst = self.overlay_path(path)?;
             if !dst.exists() && !create {
-                // Copy-on-write: start from the installed file, not a mod's, which may go again.
+                // Copy-on-write: start from the installed file, not a mod's, which may go again, or
+                // from the older save a slot shows.
                 let (drive, comps) = self.below_root(path);
-                fs::copy(self.original(drive, &comps)?, &dst).ok()?;
+                let older = self.slot(path).and_then(|_| self.user_file(path));
+                fs::copy(older.or_else(|| self.original(drive, &comps))?, &dst).ok()?;
+            }
+            if create && self.slot(path).is_some() {
+                let unfinished = campaign::unfinished(&dst);
+                new = Some(std::mem::replace(&mut dst, unfinished));
             }
             fs::OpenOptions::new().read(true).write(true).create(create).truncate(create).open(dst).ok()?
         } else {
@@ -147,7 +208,7 @@ impl Vfs {
         };
         let h = self.next_handle;
         self.next_handle += 4;
-        self.files.insert(h, f);
+        self.files.insert(h, Open { file, new, failed: false });
         Some(h)
     }
 
@@ -234,11 +295,30 @@ impl Vfs {
     }
 
     pub fn file(&mut self, h: u32) -> Option<&mut File> {
-        self.files.get_mut(&h)
+        self.files.get_mut(&h).map(|o| &mut o.file)
     }
 
+    /// Writes to an open file; how many bytes went.
+    pub fn write(&mut self, h: u32, data: &[u8]) -> usize {
+        let Some(o) = self.files.get_mut(&h) else { return 0 };
+        let n = o.file.write(data).unwrap_or(0);
+        o.failed |= n < data.len();
+        n
+    }
+
+    /// Closes a file. A slot that was written takes its place now, unless a write failed.
     pub fn close(&mut self, h: u32) -> bool {
-        self.files.remove(&h).is_some()
+        let Some(Open { file, new, failed }) = self.files.remove(&h) else { return false };
+        if let Some(dst) = new {
+            let unfinished = campaign::unfinished(&dst);
+            let whole = !failed && file.sync_all().is_ok();
+            drop(file);
+            if !whole || fs::rename(&unfinished, &dst).is_err() {
+                let _ = fs::remove_file(&unfinished);
+                self.save_failed = true;
+            }
+        }
+        true
     }
 
     pub fn find(&self, pattern: &str) -> Find {
@@ -393,6 +473,18 @@ mod tests {
         // The disc is read-only: no overlay path for it, and no writable open.
         assert!(d.vfs.open("D:\\Data\\Movie.AVI", true, false).is_none());
         assert!(d.vfs.open("nothing.sav", true, false).is_none(), "cannot copy a file that does not exist");
+    }
+
+    #[test]
+    fn a_slot_that_lost_a_byte_does_not_take_its_place() {
+        let mut d = setup("lost");
+        d.vfs.slots = Some(Slots { dir: d.root.join("c"), older_saves: false });
+        let h = d.vfs.open("save1.sav", true, true).unwrap();
+        // A file that takes no write, though all else about it works.
+        d.vfs.files.get_mut(&h).unwrap().file = File::open(d.root.join("install/Rising.INI")).unwrap();
+        assert_eq!(d.vfs.write(h, b"abc"), 0);
+        assert!(d.vfs.close(h) && d.vfs.save_failed);
+        assert!(d.vfs.resolve("save1.sav").is_none() && !d.root.join("c/save1.sav.new").exists());
     }
 
     #[test]

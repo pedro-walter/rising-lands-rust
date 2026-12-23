@@ -115,6 +115,15 @@ class Rules(unittest.TestCase):
         jobs = [self.job(est=40), self.job(est=2)]
         self.assertEqual(self.placed(jobs, (0, 100)), [None, "lan"])
 
+    def test_a_vm_gets_nothing_new_with_the_cloud_off(self):
+        self.d.machines = {"local": self.local, "vm": R.Machine("vm", "cloud", 8, 16)}
+        for on, place in ((True, "vm"), (False, None)):
+            self.d.c.execute("delete from tasks")
+            self.d.cfg["cloud"]["enabled"] = on
+            self.assertEqual(self.placed([self.job(est=40)], (0, 100)), [place])
+            self.assertEqual(self.d.machines["vm"].running == {}, not on)
+            self.d.machines["vm"].running.clear()
+
     def test_memory_counts_as_well_as_cpus(self):
         self.d.c.execute("delete from tasks")
         self.assertEqual(self.placed([self.job(mem=9), self.job(mem=2)], (12, 3)), [None, "local"])

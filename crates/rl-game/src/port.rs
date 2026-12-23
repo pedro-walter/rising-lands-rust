@@ -283,6 +283,13 @@ pub trait Backend: Mem {
     fn research_in_panel(&mut self) -> bool {
         false
     }
+    /// A mission starts, or a saved game has been loaded; the host may keep a save of it (P6-44).
+    fn game_began(&mut self, _how: Began) {}
+    /// What goes into a saved game, for a host that takes one by itself ([`crate::savegame::snapshot`]).
+    /// False: it goes to the open file.
+    fn capture(&mut self, _buf: u32, _n: u32) -> bool {
+        false
+    }
     /// The end of a tick begun with [`AiTick::Record`].
     fn ai_tick_end(&mut self, _clan: u8) {}
     /// Fix C20: whether the computer clan's tick the host is running should tell human clan `clan`,
@@ -308,6 +315,15 @@ pub struct AiNotice {
     pub kind: u8,
     pub value: u16,
     pub slots: bool,
+}
+
+/// How a game of a campaign began ([`Backend::game_began`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Began {
+    /// At the start of a mission.
+    Mission,
+    /// From a saved game.
+    Loaded,
 }
 
 /// What [`Backend::ai_tick_begin`] wants done with a computer clan's tick.
@@ -459,6 +475,16 @@ impl<'a> Ctx<'a> {
     /// [`Backend::ai_tick_end`].
     pub fn ai_tick_end(&mut self, clan: u8) {
         self.backend.ai_tick_end(clan)
+    }
+
+    /// [`Backend::game_began`].
+    pub fn game_began(&mut self, how: Began) {
+        self.backend.game_began(how)
+    }
+
+    /// [`Backend::capture`].
+    pub fn capture(&mut self, buf: u32, n: u32) -> bool {
+        self.backend.capture(buf, n)
     }
 
     /// [`Backend::ai_notice_for`].
@@ -812,6 +838,10 @@ pub mod testing {
         pub group_press: Option<GroupPress>,
         /// What [`Backend::research_in_panel`] answers.
         pub research_in_panel: bool,
+        /// What was told to [`Backend::game_began`].
+        pub began: Vec<Began>,
+        /// What a save writes, if the host takes it ([`Backend::capture`]).
+        pub captured: Option<Vec<u8>>,
     }
 
     impl FlatBackend {
@@ -1006,6 +1036,16 @@ pub mod testing {
         }
         fn ai_notices(&mut self) -> Vec<AiNotice> {
             std::mem::take(&mut self.ai_notices)
+        }
+        fn game_began(&mut self, how: Began) {
+            self.began.push(how);
+        }
+        fn capture(&mut self, buf: u32, n: u32) -> bool {
+            let Some(out) = self.captured.as_mut() else { return false };
+            let mut b = vec![0; n as usize];
+            self.mem.rd_bytes(buf, &mut b);
+            out.extend(b);
+            true
         }
         fn pause(&mut self, _esp: u32) {}
         fn fpu(&self) -> Fpu {

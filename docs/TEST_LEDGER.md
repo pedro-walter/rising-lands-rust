@@ -5,13 +5,13 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-2637 tests.
+2636 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
-| Sonnet 5.6 | 1056 |
+| Sonnet 5.6 | 1055 |
 | Opus 5.6 | 694 |
 | Opus 5.5 | 415 |
 | Haiku 5.5 | 237 |
@@ -114,21 +114,19 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | P6-13 | 19 |
 | P6-14 | 3 |
 | P6-15 | 12 |
-| P6-16 | 12 |
 | P6-18 | 3 |
-| P6-30 | 4 |
-| P6-40 | 17 |
+| P6-40 | 16 |
 | P6-42 | 7 |
 | P6-43 | 2 |
+| P6-44 | 20 |
 | P6-45 | 17 |
 | P6-54 | 3 |
 | P6-55 | 3 |
 | P6-56 | 6 |
-| P6-58 | 5 |
 | UT-01 | 1 |
 | UT-02 | 125 |
 | UT-03 | 90 |
-| UT-04 | 92 |
+| UT-04 | 93 |
 | UT-05 | 109 |
 | UT-06 | 93 |
 | UT-07 | 71 |
@@ -151,10 +149,15 @@ model come from the commit that last changed the test's `fn` line: the subject's
 
 ## Tests
 
-### rising_lands (68)
+### rising_lands (74)
 
 | test | batch | model |
 |---|---|---|
+| `rising_lands::campaign_tests::a_mission_leaves_its_checkpoint_and_autosaves_by_the_time_played` | P6-44 | Opus 5.6 |
+| `rising_lands::campaign_tests::nothing_is_saved_outside_of_the_game_of_one_player` | P6-44 | Opus 5.6 |
+| `rising_lands::campaign_tests::the_rules_are_the_campaigns_and_follow_the_players_choice` | P6-44 | Opus 5.6 |
+| `rising_lands::campaign_tests::a_failed_save_is_told` | P6-44 | Opus 5.6 |
+| `rising_lands::campaign_tests::a_snapshot_changes_nothing` | P6-44 | Opus 5.6 |
 | `rising_lands::first_launch::there_is_no_default_answer` | P6-40 | Sonnet 5.6 |
 | `rising_lands::first_launch::the_boxes_are_clickable_and_everything_fits` | P6-40 | Sonnet 5.6 |
 | `rising_lands::frontend::ingame_view_is_recognised_by_the_stone_bar` | P0-02 | Opus 5.5 |
@@ -205,10 +208,11 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rising_lands::main_tests::a_players_features_are_on_in_a_window_only` | P6-42 | Sonnet 5.6 |
 | `rising_lands::main_tests::a_first_launch_asks_the_rules_before_the_game_runs` | P6-40 | Sonnet 5.6 |
 | `rising_lands::main_tests::scripted_and_headless_runs_and_rl_rules_are_not_asked` | P6-40 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_players_run_has_a_campaign_with_its_own_rules` | P6-44 | Opus 5.6 |
 | `rising_lands::options_tests::selection_wraps_over_the_pages_and_volumes_step_within_bounds` | P6-40 | Sonnet 5.6 |
 | `rising_lands::options_tests::the_rules_rows_change_what_the_next_start_plays_by` | P6-40 | Sonnet 5.6 |
 | `rising_lands::options_tests::rl_rules_is_shown_and_cannot_be_changed` | P6-40 | Sonnet 5.6 |
-| `rising_lands::options_tests::autosave_goes_from_off_to_30_minutes_and_is_hidden_until_it_exists` | P6-40 | Sonnet 5.6 |
+| `rising_lands::options_tests::autosave_goes_from_off_to_30_minutes` | P6-44 | Opus 5.6 |
 | `rising_lands::options_tests::prefs_round_trip_and_default_to_the_original_behaviour` | P6-40 | Sonnet 5.6 |
 | `rising_lands::options_tests::a_save_keeps_the_lines_it_does_not_set` | P6-40 | Sonnet 5.6 |
 | `rising_lands::options_tests::clicking_a_switch_row_flips_it_and_a_tab_turns_the_page` | P6-40 | Sonnet 5.6 |
@@ -251,7 +255,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (2092)
+### rl_game (2078)
 
 | test | batch | model |
 |---|---|---|
@@ -500,10 +504,6 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::task_tests::only_commands_with_a_script_start` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::task_tests::a_task_is_found_by_its_kind_and_first_keys` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::task_tests::a_script_that_waits_for_a_building_that_is_gone_ends_with_fix_c41` | P6-54 | Opus 5.6 |
-| `rl_game::ai::task_tests::c45_a_defended_farm_squad_gives_up_its_own_field_only` | P6-58 | Opus 5.6 |
-| `rl_game::ai::task_tests::c45_a_defended_squad_without_a_field_gives_up_none` | P6-58 | Opus 5.6 |
-| `rl_game::ai::task_tests::c46_a_script_that_goes_on_and_on_rests_and_goes_on_where_it_was` | P6-58 | Opus 5.6 |
-| `rl_game::ai::task_tests::c46_an_endless_script_does_not_hold_up_the_others` | P6-58 | Opus 5.6 |
 | `rl_game::ai::tests::index_lists` | P3-010 | Opus 5.5 |
 | `rl_game::ai::tests::task_find_and_reset` | P3-010 | Opus 5.5 |
 | `rl_game::ai::tests::squads_alloc_members_free` | P3-010 | Opus 5.5 |
@@ -1061,15 +1061,6 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::crt::x87::no_host_transcendental_calls_in_the_ported_math` | P5-07 | Haiku 5.5 |
 | `rl_game::difftest::bytemap::matches_a_btreemap` | P-SPEED | Opus 5.5 |
 | `rl_game::difftest::bytemap::runs_collect_and_union` | P-SPEED | Opus 5.5 |
-| `rl_game::difftest::moved_tests::the_old_place_of_moved_state_is_an_error` | P6-16 | Opus 5.6 |
-| `rl_game::difftest::moved_tests::a_byte_the_original_did_not_read_is_found_by_its_effect` | P6-16 | Opus 5.6 |
-| `rl_game::difftest::moved_tests::a_write_of_the_filling_is_not_lost` | P6-16 | Opus 5.6 |
-| `rl_game::difftest::moved_tests::records_are_found_through_the_blocks_pointer` | P6-16 | Opus 5.6 |
-| `rl_game::difftest::moved_tests::a_whole_table_of_unknown_bytes_is_written` | P6-16 | Opus 5.6 |
-| `rl_game::difftest::moved_tests::a_records_address_in_a_register_places_the_block` | P6-16 | Opus 5.6 |
-| `rl_game::difftest::moved_tests::a_block_that_is_allocated_or_changed_in_memory_carries_over` | P6-16 | Opus 5.6 |
-| `rl_game::difftest::moved_tests::a_port_that_still_uses_the_table_in_memory_fails` | P6-16 | Opus 5.6 |
-| `rl_game::difftest::moved_tests::recorded_calls_with_the_projectiles_in_a_struct` | P6-16 | Opus 5.6 |
 | `rl_game::difftest::recorded_imports_answer_in_order_and_report_mismatches` | P3-012 | Opus 5.5 |
 | `rl_game::difftest::recorded_win16_file_calls_clock_and_global_alloc` | P3-011 | Opus 5.5 |
 | `rl_game::difftest::recorded_directdraw_calls_are_found_by_the_stub_in_the_vtable` | P4-02 | Opus 5.5 |
@@ -1530,9 +1521,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::projectiles::tests::a_shot_lands_after_its_way_and_strikes` | UT-04 | Opus 5.6 |
 | `rl_game::projectiles::tests::c44_a_new_unit_learns_nothing_from_the_shot_of_the_one_before` | P6-56 | Opus 5.6 |
 | `rl_game::projectiles::tests::c44_marks_the_shots_of_the_unit_only` | P6-56 | Opus 5.6 |
-| `rl_game::projectiles::tests::the_table_is_allocated_empty` | P6-30 | Opus 5.6 |
-| `rl_game::projectiles::tests::a_freed_table_leaves_its_bytes_and_its_pointer` | P6-30 | Opus 5.6 |
-| `rl_game::projectiles::tests::the_ports_that_get_an_address_find_the_record` | P6-30 | Opus 5.6 |
+| `rl_game::projectiles::tests::the_table_is_allocated_and_freed` | UT-04 | Opus 5.6 |
 | `rl_game::projectiles::tests::a_saved_table_loads_as_it_was` | UT-04 | Opus 5.6 |
 | `rl_game::projectiles::update_tests::block_is_cut_at_the_grid_edges` | UT-04 | Opus 5.6 |
 | `rl_game::projectiles::update_tests::effects_end_at_their_last_frame` | UT-04 | Opus 5.6 |
@@ -1594,12 +1583,12 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::savefile::the_wrapper_frame_holds_the_saved_registers_and_return_address` | P3-023 | Haiku 5.5 |
 | `rl_game::savefile::a_rust_caller_leaves_the_saved_register_slots` | P3-023 | Opus 5.5 |
 | `rl_game::savegame::tests::a_game_is_saved_part_by_part` | UT-12 | Opus 5.6 |
+| `rl_game::savegame::tests::the_hosts_save_holds_what_the_players_does` | P6-44 | Opus 5.6 |
 | `rl_game::savegame::tests::a_game_loads_as_it_was_saved_whatever_was_played_since` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::the_spells_known_are_on_offer_after_a_load` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::a_view_off_the_map_is_put_back_after_a_load` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::loading_a_game_gives_the_thefts_back` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::c28_a_clan_has_the_thefts_it_had_left` | P6-03 | Opus 5.6 |
-| `rl_game::savegame::tests::c47_a_store_looks_as_full_as_it_is_after_a_load` | P6-58 | Opus 5.6 |
 | `rl_game::savegame::tests::games_saved_by_older_versions_load` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::the_slots_have_the_names_of_their_files` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::the_next_mission_is_there_if_its_map_is` | UT-12 | Opus 5.6 |
@@ -1758,6 +1747,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::tick::screen_tests::the_notes_of_a_mission_can_only_be_closed` | UT-12 | Opus 5.6 |
 | `rl_game::tick::screen_tests::a_mission_won_leads_to_the_next_one` | UT-12 | Opus 5.6 |
 | `rl_game::tick::screen_tests::a_mission_starts_with_its_map` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::a_loaded_game_is_told_to_the_host` | P6-44 | Opus 5.6 |
 | `rl_game::tick::screen_tests::a_map_not_chosen_goes_back_to_the_menu` | UT-12 | Opus 5.6 |
 | `rl_game::tick::screen_tests::the_games_on_the_network_are_listed_every_fortieth_tick` | UT-12 | Opus 5.6 |
 | `rl_game::tick::screen_tests::the_host_starts_when_somebody_is_there` | UT-12 | Opus 5.6 |
@@ -2348,7 +2338,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::window::tests::tab_and_the_number_key_change_the_gauge_and_the_number` | UT-16 | Haiku 5.5 |
 | `rl_game::window::tests::the_window_procedure_handles_its_messages` | UT-16 | Haiku 5.5 |
 
-### rl_host (80)
+### rl_host (91)
 
 | test | batch | model |
 |---|---|---|
@@ -2370,6 +2360,16 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_host::audio_tests::ogg_tracks_decode_to_their_length` | UT-18 | Sonnet 5.6 |
 | `rl_host::audio_tests::a_damaged_ogg_track_ends_at_the_damage` | UT-18 | Sonnet 5.6 |
 | `rl_host::audio_tests::a_mixer_drops_a_decoded_track_when_it_ends` | UT-18 | Sonnet 5.6 |
+| `rl_host::campaign_tests::campaign_text_survives_a_round_trip_with_what_it_does_not_know` | P6-44 | Opus 5.6 |
+| `rl_host::campaign_tests::the_automatic_campaign_is_found_without_its_text` | P6-44 | Opus 5.6 |
+| `rl_host::campaign_tests::older_saves_show_in_the_slots_and_are_never_touched` | P6-44 | Opus 5.6 |
+| `rl_host::campaign_tests::the_slots_have_their_places_in_the_games_list` | P6-44 | Opus 5.6 |
+| `rl_host::campaign_tests::another_campaign_has_only_its_own_slots` | P6-44 | Opus 5.6 |
+| `rl_host::campaign_tests::a_slot_is_replaced_only_by_a_whole_save` | P6-44 | Opus 5.6 |
+| `rl_host::campaign_tests::a_full_disk_leaves_the_old_save` | P6-44 | Opus 5.6 |
+| `rl_host::campaign_tests::the_last_three_autosaves_are_kept` | P6-44 | Opus 5.6 |
+| `rl_host::campaign_tests::the_newest_save_is_found_whatever_its_kind` | P6-44 | Opus 5.6 |
+| `rl_host::campaign_tests::the_writer_runs_one_after_the_other_and_tells_an_error_once` | P6-44 | Opus 5.6 |
 | `rl_host::com::objects_share_one_vtable_and_count_references` | P4-02 | Opus 5.5 |
 | `rl_host::com::services_share_one_table_and_memory` | P4-03 | Opus 5.5 |
 | `rl_host::com::every_object_counted_is_listed` | UT-18 | Sonnet 5.6 |
@@ -2423,6 +2423,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_host::vfs::resolves_case_insensitively_across_drives` | P0-02 | Opus 5.5 |
 | `rl_host::vfs::reads_and_closes_handles` | P0-02 | Opus 5.5 |
 | `rl_host::vfs::writes_go_to_the_overlay_copy_on_write` | P0-02 | Opus 5.5 |
+| `rl_host::vfs::a_slot_that_lost_a_byte_does_not_take_its_place` | P6-44 | Opus 5.6 |
 | `rl_host::vfs::create_truncates_and_makes_directories` | P0-02 | Opus 5.5 |
 | `rl_host::vfs::find_merges_overlay_and_install_without_duplicates` | P0-02 | Opus 5.5 |
 | `rl_host::vfs::text_fixes_are_applied_on_read_without_touching_the_install` | P0-02 | Opus 5.5 |
@@ -2638,7 +2639,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_media::video::truncated_data_is_tolerated_or_reported` | P0-02 | Opus 5.5 |
 | `rl_media::video::player_decodes_due_frames_and_finishes` | P0-02 | Opus 5.5 |
 
-### rl_mem (33)
+### rl_mem (32)
 
 | test | batch | model |
 |---|---|---|
@@ -2653,7 +2654,6 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_mem::pe::maps_sections_and_lists_imports` | P0-02 | Opus 5.5 |
 | `rl_mem::pe::rejects_malformed_images` | P0-02 | Opus 5.5 |
 | `rl_mem::pe::falls_back_to_the_first_thunk_when_the_lookup_table_is_empty` | P0-02 | Opus 5.5 |
-| `rl_mem::view::an_owned_record_has_every_byte` | P6-30 | Opus 5.6 |
 | `rl_mem::view::view_accessors_round_trip` | P2-04 | Opus 5.5 |
 | `rl_mem::view::views_follow_the_out_of_range_policy` | P2-04 | Opus 5.5 |
 | `rl_mem::view::globals_and_arrays` | P2-04 | Opus 5.5 |
@@ -2783,7 +2783,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_port_macros::register_and_stack_forms_parse_as_before` | P3-CRT-x87 | Opus 5.5 |
 | `rl_port_macros::x87_stack_values` | P3-CRT-x87 | Opus 5.5 |
 
-### rl_tool (60)
+### rl_tool (57)
 
 | test | batch | model |
 |---|---|---|
@@ -2791,7 +2791,6 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_tool::difftest::budget_holds_big_fixtures_back` | P-SPEED | Opus 5.5 |
 | `rl_tool::difftest::ports_are_found_by_address_and_name` | P2-05 | Opus 5.5 |
 | `rl_tool::difftest::difftest_reads_fixture_directories` | P2-05 | Opus 5.5 |
-| `rl_tool::difftest::retired_fixtures_do_not_run` | P6-16 | Opus 5.6 |
 | `rl_tool::difftest::fixture_files_are_in_index_order` | P5-09 | Sonnet 5.5 |
 | `rl_tool::difftest::difftest_rejects_bad_fixtures` | tests | Haiku 5.5 |
 | `rl_tool::digest_tests::two_dumps_or_digest_files_are_compared` | P6-13 | Opus 5.6 |
@@ -2841,8 +2840,6 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_tool::replay::hashes_are_read` | P5-09 | Sonnet 5.5 |
 | `rl_tool::replay::parsers_skip_malformed_rows` | tests | Haiku 5.5 |
 | `rl_tool::replay::commands_run_against_a_fake_game` | tests | Haiku 5.5 |
-| `rl_tool::retired::the_projects_ledger_names_tests_that_exist` | P6-16 | Opus 5.6 |
-| `rl_tool::retired::a_ledger_says_which_calls_are_retired` | P6-16 | Opus 5.6 |
 | `rl_tool::slice::csv_quotes_and_commas` | P2-07 | Opus 5.5 |
 | `rl_tool::slice::symbols_cover_functions_globals_and_offsets` | P2-07 | Opus 5.5 |
 | `rl_tool::slice::slice_is_compact_and_named` | P2-07 | Opus 5.5 |
