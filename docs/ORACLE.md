@@ -53,6 +53,8 @@ may be recorded again only on the branch that adds it. Without the tag or the hi
 "cannot check": `git fetch origin tag p6-base`, or `fetch-depth: 0`. A new kind of baseline file must be added to
 `SUFFIXES` in the script. A change the owner approves to a baseline means changing the guard in the same commit, in
 the open: there is no switch.
+`RERECORDED` in the script lists, by hash, the `fixed` recordings the owner let be made again (2026-12-23: `m01-store-fixed`, `m24-waves-fixed`);
+it does not work for a recording of the original.
 
 ## Checks that do not depend on addresses (P6-12)
 

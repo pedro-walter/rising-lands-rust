@@ -11,7 +11,7 @@ it shows "unchanged", not "as the original". `--add` gives it that origin whatev
 A check fails when
   * a file listed in scenarios/BASELINES is changed or gone, or a baseline is not in the list;
   * a baseline that was there at tag `p6-base`, at the merge base with origin/master (or, on master itself, at
-    HEAD and its first parent), or at $BASELINE_REF, is changed or gone now, whatever the list says;
+    HEAD and its first parent), or at $BASELINE_REF, is changed or gone now, whatever the list says (but for RERECORDED);
   * one of those commits cannot be read (tag not fetched, shallow clone): what cannot be compared does not pass.
 """
 import argparse
@@ -27,6 +27,23 @@ TAG = "p6-base"
 UPSTREAM = "origin/master"
 ORIGINS = ("original", "ports", "unknown", "fixed")
 HEADER = "# sha256\tfile\torigin (original, ports, unknown, fixed)\tcommit that last recorded it (tools/baselines.py)\n"
+# Recordings of the `fixed` profile that the owner let be made again, by the sha256 of the new file: the one exception to
+# "never recorded again". Only for `fixed` ones, which show no more than "unchanged"; an entry for any other does nothing.
+# Approved 2026-12-23, after C42, C43 (m01-store-fixed) and the pace of the waves, C40 (m24-waves-fixed, new script).
+RERECORDED = {
+    "scenarios/m01-store-fixed.hashes":
+        "c9f13f770346292a0dcdd558badf2189894070904b110c4a39cec539a998a346",
+    "scenarios/m01-store-fixed.pixels":
+        "8c42e372c724706ab57be41ac33d183cb0f508f8c68ad47c8d2d8768602cdc88",
+    "scenarios/m24-waves-fixed.audio":
+        "f2a31c6a703c46e237b40e1e73851e38f2cfb183bd4f323ed92f12401ec9aec2",
+    "scenarios/m24-waves-fixed.hashes":
+        "c47eaef9efae1f3b41279f1c251885e73c11325dfbb8b2866f9692119bbaa531",
+    "scenarios/m24-waves-fixed.pixels":
+        "8d17d65d3216d0d3164828defd420ce19ad0cbef05a776f2276ccb3512904be3",
+    "scenarios/m24-waves-fixed.rec":
+        "2da15280d0e4de17d941fd936b239a359eaa07dac528257a4991741a86e532c2",
+}
 
 
 def git(root, *args):
@@ -52,6 +69,11 @@ def fixed_rules(root, path):
     except (FileNotFoundError, UnicodeDecodeError):
         return False
     return "rules fixed" in rec.splitlines()
+
+
+def approved(root, path, data):
+    """Whether this is the new recording of a `fixed` scenario that the owner approved."""
+    return RERECORDED.get(path) == hashlib.sha256(data).hexdigest() and fixed_rules(root, path)
 
 
 def read_list(root):
@@ -143,7 +165,8 @@ def check_history(root):
                 what = "removed"
             else:
                 blob = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
-                what = None if blob == meta.split()[2] else "recorded again or edited"
+                same = blob == meta.split()[2] or approved(root, path, data)
+                what = None if same else "recorded again or edited"
             if what and path not in seen:
                 seen.add(path)
                 errors.append(f"{what}: {path} is not as it was at {name} ({sha[:9]}). A baseline is never "
