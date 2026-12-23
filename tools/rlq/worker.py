@@ -260,6 +260,11 @@ class Gcs:
             except urllib.error.HTTPError as e:
                 if e.code == 404:
                     raise FileNotFoundError(url) from None
+                # A token can end before we expect it (gcloud hands out one it already had): ask for another, once.
+                forget = getattr(self.token, "forget", None)
+                if e.code == 401 and i == 0 and forget:
+                    forget()
+                    continue
                 if e.code < 500 and e.code not in (408, 429) or i == tries - 1:
                     raise
             except (urllib.error.URLError, OSError):
