@@ -86,7 +86,7 @@ impl Vfs {
     }
 
     /// [`Vfs::normalize`] from the root of the drive's folder: `C:\RISING` is the install dir itself.
-    fn from_root(&self, path: &str) -> (char, Vec<String>) {
+    fn below_root(&self, path: &str) -> (char, Vec<String>) {
         let (drive, mut comps) = self.normalize(path);
         if drive == 'C' && comps.first().is_some_and(|c| c.eq_ignore_ascii_case("RISING")) {
             comps.remove(0);
@@ -97,7 +97,7 @@ impl Vfs {
     /// Resolves a Windows path to an existing host path (the per-user overlay wins over `C:`, then
     /// the mods).
     pub fn resolve(&self, path: &str) -> Option<PathBuf> {
-        let (drive, comps) = self.from_root(path);
+        let (drive, comps) = self.below_root(path);
         self.user_file(path)
             .or_else(|| self.mods.get(drive, &comps).map(Path::to_path_buf))
             .or_else(|| self.original(drive, &comps))
@@ -105,7 +105,7 @@ impl Vfs {
 
     /// The path in the user directory, if it is there.
     pub fn user_file(&self, path: &str) -> Option<PathBuf> {
-        let (drive, comps) = self.from_root(path);
+        let (drive, comps) = self.below_root(path);
         (drive == 'C').then(|| walk(&self.overlay, &comps))?
     }
 
@@ -120,7 +120,7 @@ impl Vfs {
 
     /// Host path in the overlay for a `C:` path, creating parent directories.
     fn overlay_path(&self, path: &str) -> Option<PathBuf> {
-        let (drive, comps) = self.from_root(path);
+        let (drive, comps) = self.below_root(path);
         if drive != 'C' {
             return None;
         }
@@ -138,7 +138,7 @@ impl Vfs {
             let dst = self.overlay_path(path)?;
             if !dst.exists() && !create {
                 // Copy-on-write: start from the installed file, not a mod's, which may go again.
-                let (drive, comps) = self.from_root(path);
+                let (drive, comps) = self.below_root(path);
                 fs::copy(self.original(drive, &comps)?, &dst).ok()?;
             }
             fs::OpenOptions::new().read(true).write(true).create(create).truncate(create).open(dst).ok()?
@@ -248,7 +248,7 @@ impl Vfs {
         // The place in the list, and the file.
         let mut entries: Vec<(PathBuf, PathBuf)> = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        let (drive, mut comps) = self.from_root(dir);
+        let (drive, mut comps) = self.below_root(dir);
         let own = if drive == 'C' { walk(&self.overlay, &comps) } else { None };
         let game = self.original(drive, &comps);
         for (d, in_game) in [(own, false), (game, true)] {
