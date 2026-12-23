@@ -71,7 +71,7 @@ pub fn fixed_ai_world() -> FlatBackend {
 
 /// `b` with the rule fixes on.
 pub fn fixed(mut b: FlatBackend) -> FlatBackend {
-    b.rules = Rules { profile: Profile::Fixed };
+    b.rules = Rules::from(Profile::Fixed);
     b
 }
 

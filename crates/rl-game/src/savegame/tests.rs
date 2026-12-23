@@ -413,7 +413,7 @@ fn loading_a_game_gives_the_thefts_back() {
 #[test]
 fn c28_a_clan_has_the_thefts_it_had_left() {
     let mut d = game_disk("thefts-kept");
-    d.b.rules = crate::rules::Rules { profile: crate::rules::Profile::Fixed };
+    d.b.rules = crate::rules::Rules::from(crate::rules::Profile::Fixed);
     let mut ctx = d.b.ctx();
     let c = &mut ctx;
     let left = [50, 3, 0, 17];

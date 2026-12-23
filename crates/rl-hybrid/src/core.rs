@@ -5,7 +5,7 @@
 use crate::{com, vfs::Vfs};
 use rl_game::bridge::Bridge;
 use rl_game::input::group_press::GroupPress;
-use rl_game::rules::{Profile, Rules};
+use rl_game::rules::Rules;
 use std::{collections::VecDeque, path::Path, time::Instant};
 
 pub const STUB_BASE: u32 = 0x7f00_0000;
@@ -402,6 +402,19 @@ impl Core {
         Ok(names)
     }
 
+    /// Changes the rules after [`Core::configure`] (P6-40: the player's saved choice, or the answer
+    /// to the first launch's question). Only before the game runs: ported code reads them as it goes.
+    pub fn set_rules(&mut self, rules: Rules) -> Result<(), String> {
+        if let Some(ls) = self.lockstep.as_mut() {
+            ls.set_rules(rules)?;
+        }
+        self.rules = rules;
+        if self.netsync.enabled {
+            self.com.dplay.net.set_identity_rules(rules.name());
+        }
+        Ok(())
+    }
+
     /// The host's set-up from the environment, for the executable `exe`: the rules profile
     /// (`RL_RULES`, [`rules_from_env`]), the network (off in a
     /// lockstep run unless `RL_MP_NET`), network sync, the multiplayer trace and the lockstep session.
@@ -410,7 +423,7 @@ impl Core {
         self.bridge.check = std::env::var_os("RL_BRIDGE_CHECK").is_some_and(|v| v == "1");
         self.rules = rules_from_env()?;
         if self.rules != Default::default() {
-            eprintln!("rules profile: {} (RL_RULES)", self.rules.profile.name());
+            eprintln!("rules profile: {} (RL_RULES)", self.rules.name());
         }
         // A lockstep run stays off the network, so that it depends on nothing but its recording;
         // `RL_MP_NET` (the two-copy harness, `rl-tool mp-pair`) keeps it on.
@@ -418,7 +431,7 @@ impl Core {
             let net = crate::net::Net::new();
             net.set_identity(crate::net::Identity {
                 build: crate::netsync::build_id(),
-                rules: self.rules.profile.name().into(),
+                rules: self.rules.name().into(),
                 content: crate::netsync::content_hash(&self.vfs, exe),
             });
             self.com.dplay = rl_host::dplay::Objects::new(net);
@@ -430,15 +443,15 @@ impl Core {
         self.digest = crate::digest::Trace::from_env()?.map(Box::new);
         if let Some(cfg) = config {
             let mut ls = crate::lockstep::Lockstep::new(&cfg, crate::lockstep::writable_sections(exe))?;
-            ls.set_rules(self.rules.profile)?;
+            ls.set_rules(self.rules)?;
             self.lockstep = Some(Box::new(ls));
         }
         Ok(())
     }
 }
 
-/// The rules profile `RL_RULES` asks for (`docs/FIXES.md`): `original`, also when it is not set, or
-/// `fixed`.
+/// The rules `RL_RULES` asks for (`docs/FIXES.md`): `original`, also when it is not set, `fixed`, or
+/// `fixed-no-c40` (`fixed` with the monster waves as in the original).
 fn rules_from_env() -> Result<Rules, String> {
     match std::env::var_os("RL_RULES") {
         None => Ok(Rules::default()),
@@ -447,10 +460,8 @@ fn rules_from_env() -> Result<Rules, String> {
 }
 
 fn parse_rules(v: &str) -> Result<Rules, String> {
-    match Profile::parse(v) {
-        Some(profile) => Ok(Rules { profile }),
-        None => Err(format!("RL_RULES: unknown rules profile `{v}` (use `original` or `fixed`)")),
-    }
+    Rules::parse(v)
+        .ok_or_else(|| format!("RL_RULES: unknown rules profile `{v}` (use `original`, `fixed` or `fixed-no-c40`)"))
 }
 
 /// `timeGetTime` / `GetTickCount`: the lockstep clock when a lockstep session runs, else the
@@ -584,14 +595,16 @@ impl rl_mem::Mem for GuestRam<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rl_game::rules::Profile;
 
     #[test]
     fn rl_rules_names_a_profile_and_nothing_else() {
         assert_eq!(parse_rules("original"), Ok(Rules::default()));
-        assert_eq!(parse_rules("fixed"), Ok(Rules { profile: Profile::Fixed }));
+        assert_eq!(parse_rules("fixed"), Ok(Rules::from(Profile::Fixed)));
+        assert_eq!(parse_rules("fixed-no-c40"), Ok(Rules::new(Profile::Fixed, false)));
         for v in ["", "Fixed", "fix"] {
             let e = parse_rules(v).unwrap_err();
-            assert!(e.contains(&format!("`{v}`")) && e.contains("`original` or `fixed`"), "{e}");
+            assert!(e.contains(&format!("`{v}`")) && e.contains("`original`, `fixed` or"), "{e}");
         }
     }
 

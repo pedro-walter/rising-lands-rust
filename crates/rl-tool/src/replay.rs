@@ -25,12 +25,12 @@ pub struct Script {
     pub ticks: u64,
     /// `rl-platform` script steps joined with `;`.
     pub steps: String,
-    /// `rules fixed`: record under the `fixed` profile (P6-14).
-    pub fixed: bool,
+    /// `rules fixed` or `rules fixed-no-c40`: record under these rules (P6-14, P6-40).
+    pub fixed: Option<String>,
 }
 
 impl Script {
-    /// Lines: `args <flags>`, `ticks <n>`, `rules original|fixed`, `#` comments, and one script step per line.
+    /// Lines: `args <flags>`, `ticks <n>`, `rules original|fixed|fixed-no-c40`, `#` comments, and one script step per line.
     pub fn parse(text: &str) -> Res<Script> {
         let mut s = Script::default();
         let mut steps = Vec::new();
@@ -38,7 +38,7 @@ impl Script {
             if let Some(a) = line.strip_prefix("args ") {
                 s.args = a.split_whitespace().map(String::from).collect();
             } else if let Some(r) = line.strip_prefix("rules ") {
-                s.fixed = profile::is_fixed_name(r.trim())?;
+                s.fixed = profile::is_fixed_name(r.trim())?.then(|| r.trim().to_string());
             } else if let Some(t) = line.strip_prefix("ticks ") {
                 s.ticks = t.trim().parse().map_err(|_| format!("bad ticks `{t}`"))?;
             } else {
@@ -277,8 +277,8 @@ pub fn cmd_record(o: &Opts, which: &[String]) -> Res {
                 ("RL_HASHES".into(), hashes.display().to_string()),
                 ("RL_AUDIO_HASH".into(), audio.display().to_string()),
             ];
-            if s.fixed {
-                env.push(profile::fixed_env());
+            if let Some(rules) = s.fixed {
+                env.push(("RL_RULES".into(), rules));
             }
             Ok((n.clone(), Run { bin: None, args: s.args, env, user: o.work.join(n).join("record") }))
         })
@@ -344,7 +344,7 @@ pub(crate) fn replay_with(
     ];
     env.extend(extra.iter().cloned());
     if profile::is_fixed(rec) {
-        env.push(profile::fixed_env());
+        env.push(profile::fixed_env(rec));
     }
     env.push(crate::observe::run_env(&dir, tag)?);
     // The second run looks for mistakes at the bridge as well (`docs/BRIDGE.md`): its hashes are the same.
@@ -526,7 +526,7 @@ mod tests {
                 args: vec!["--skip-intro".into()],
                 ticks: 400,
                 steps: "150t:move:1,2;155t:click:1,2".into(),
-                fixed: false
+                fixed: None
             }
         );
         assert!(Script::parse("150t:move:1,2").is_err());

@@ -6,9 +6,11 @@
 //! handled here. [`Frontend::overlay`] draws the host layer as the frame's cursor sprite.
 
 use crate::{
+    first_launch::Question,
     options::{Options, Prefs},
     overlay,
 };
+use rl_game::rules::{Profile, Rules};
 use rl_hybrid::core::Backend;
 use rl_platform::{Input, Key, KeyEvent, MouseButton, Sprite, Window};
 
@@ -38,6 +40,10 @@ pub struct Frontend {
     console: bool,
     /// The volume options (F10), when open.
     options: Option<Options>,
+    /// The first launch's question about the rules, until it is answered.
+    question: Option<Question>,
+    /// `RL_RULES` set the rules of this run: the options show them and cannot change them.
+    rules_locked: bool,
     /// The on/off switches of the options menu.
     prefs: Prefs,
     /// W/A/S/D scroll the map like the arrow keys (`RL_WASD=1`, toggled with Alt+W).
@@ -65,6 +71,8 @@ impl Frontend {
             prompt: None,
             console: false,
             options: None,
+            question: None,
+            rules_locked: false,
             prefs,
             wasd: std::env::var_os("RL_WASD").is_some(),
             grab: std::env::var_os("RL_GRAB").is_some(),
@@ -78,9 +86,37 @@ impl Frontend {
         }
     }
 
-    /// A prompt or the options menu takes all input while it is open (the game keeps running).
+    /// Asks the player which rules to play by before the game starts.
+    pub fn ask_rules(&mut self) {
+        self.question = Some(Question::default());
+    }
+
+    /// The question is open: the game must not run.
+    pub fn asking(&self) -> bool {
+        self.question.is_some()
+    }
+
+    /// `RL_RULES` set the rules of this run.
+    pub fn lock_rules(&mut self) {
+        self.rules_locked = true;
+    }
+
+    /// The answer to the question: the rules of this run from now on, saved for the next ones.
+    fn answer(&mut self, m: &mut dyn Backend, profile: Profile) {
+        self.question = None;
+        self.prefs.rules = Some(profile);
+        let rules = Rules::new(profile, self.prefs.c40);
+        if let Err(e) = m.core_mut().set_rules(rules) {
+            eprintln!("error: {e}");
+        }
+        eprintln!("rules profile: {} (the player's answer)", rules.name());
+        self.save_options(m);
+    }
+
+    /// A prompt, the options menu or the question takes all input while it is open (the game keeps
+    /// running, but for the question).
     fn modal(&self) -> bool {
-        self.prompt.is_some() || self.options.is_some()
+        self.prompt.is_some() || self.options.is_some() || self.question.is_some()
     }
 
     /// Handles the host side of one tick of input and returns the input the guest gets.
@@ -197,9 +233,21 @@ impl Frontend {
             }
             return Host::HoldBack;
         }
+        if self.question.is_some() {
+            // Full screen works already; nothing else of the host's keys does.
+            if key == Key::Enter && self.alt.contains(&true) && press {
+                self.toggle_fullscreen(m, win);
+            } else if press {
+                self.question_key(m, key);
+            }
+            return Host::HoldBack;
+        }
         let (ctrl, alt) = (self.ctrl.contains(&true), self.alt.contains(&true));
         match key {
-            Key::F10 if press => self.options = Some(Options::default()),
+            Key::F10 if press => {
+                self.options =
+                    Some(Options { running: m.core().rules, locked: self.rules_locked, ..Options::default() });
+            }
             Key::Backquote if press => {
                 self.console = true;
                 self.prompt = Some(String::new());
@@ -226,12 +274,7 @@ impl Frontend {
                     st.ui.toast(format!("VELOCIDADE: {label}"));
                 }
             }
-            Key::Enter if alt && press => {
-                let fs = !win.is_fullscreen();
-                self.prefs.fullscreen = fs;
-                win.set_fullscreen(fs);
-                self.save_options(m);
-            }
+            Key::Enter if alt && press => self.toggle_fullscreen(m, win),
             Key::W if alt && press => {
                 self.wasd = !self.wasd;
                 m.core_mut().ui.toast(if self.wasd { "WASD ROLA O MAPA" } else { "WASD DESLIGADO" });
@@ -240,6 +283,40 @@ impl Frontend {
             _ => return Host::Pass,
         }
         Host::HoldBack
+    }
+
+    fn toggle_fullscreen(&mut self, m: &dyn Backend, win: &mut Window) {
+        let fs = !win.is_fullscreen();
+        self.prefs.fullscreen = fs;
+        win.set_fullscreen(fs);
+        self.save_options(m);
+    }
+
+    fn question_key(&mut self, m: &mut dyn Backend, key: Key) {
+        let Some(q) = self.question.as_mut() else { return };
+        match key {
+            Key::Up => q.select(-1),
+            Key::Down | Key::Tab => q.select(1),
+            Key::Enter | Key::NumpadEnter => {
+                if let Some(p) = q.confirm() {
+                    self.answer(m, p);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn question_mouse(&mut self, m: &mut dyn Backend, input: &Input) {
+        let (w, h) = frame_size(m);
+        let Some(q) = self.question.as_mut() else { return };
+        if input.mouse_moved {
+            m.core_mut().cursor = input.mouse;
+            q.hover(w, h, input.mouse.0, input.mouse.1);
+        }
+        let click = input.mouse_events.iter().filter(|e| e.down && e.button == MouseButton::Left);
+        if let Some(p) = click.filter_map(|e| Question::at(w, h, e.x, e.y)).next() {
+            self.answer(m, p);
+        }
     }
 
     fn prompt_key(&mut self, m: &mut dyn Backend, key: Key, press: bool) {
@@ -294,10 +371,15 @@ impl Frontend {
         match key {
             Key::Up => o.select(-1),
             Key::Down | Key::Tab => o.select(1),
+            Key::PageUp => o.turn(-1),
+            Key::PageDown => o.turn(1),
             Key::Left => o.adjust(&mut vol, &mut self.prefs, -1),
             Key::Right => o.adjust(&mut vol, &mut self.prefs, 1),
-            Key::Home if o.sel < crate::options::SLIDERS => *vol.slot(o.sel) = 0,
-            Key::End if o.sel < crate::options::SLIDERS => *vol.slot(o.sel) = 100,
+            Key::Home | Key::End => {
+                if let Some(i) = o.row().slider() {
+                    *vol.slot(i) = if key == Key::Home { 0 } else { 100 };
+                }
+            }
             Key::Escape | Key::F10 | Key::Enter | Key::NumpadEnter => close = true,
             _ => {}
         }
@@ -314,6 +396,9 @@ impl Frontend {
         for ev in input.mouse_events.iter().filter(|e| e.down) {
             self.held_back[ev.button.vk() as usize] = true;
             hidden[ev.button.vk() as usize] = true;
+        }
+        if self.question.is_some() {
+            return self.question_mouse(m, input);
         }
         if self.options.is_none() {
             return;
@@ -343,14 +428,18 @@ impl Frontend {
     }
 
     fn save_options(&self, m: &dyn Backend) {
+        let file = m.core().vfs.overlay.join(crate::options::FILE);
+        let old = std::fs::read_to_string(&file).unwrap_or_default();
         let text = self.volumes().to_text() + &self.prefs.to_text();
-        let _ = std::fs::write(m.core().vfs.overlay.join(crate::options::FILE), text);
+        // The folder is not there yet at the first launch.
+        let _ = std::fs::create_dir_all(&m.core().vfs.overlay);
+        let _ = std::fs::write(file, crate::options::keep_unknown_lines(&old, &text));
     }
 
     /// The game draws its pointer only over the map; elsewhere (menus, bottom bar) the host draws one.
     fn host_cursor(&self, m: &dyn Backend) -> Option<(i32, i32)> {
         let (x, y) = m.core().cursor;
-        if self.options.is_some() {
+        if self.options.is_some() || self.question.is_some() {
             return Some((x, y));
         }
         (!(self.ingame && y < 545) || m.core().sys_cursor).then_some((x, y))
@@ -361,7 +450,7 @@ impl Frontend {
     pub fn overlay(&mut self, m: &dyn Backend, w: u32, h: u32) -> Option<Sprite<'_>> {
         let cursor = self.host_cursor(m);
         let toast = m.core().ui.toast.as_ref().filter(|(_, t)| t.elapsed().as_secs() < 8).map(|(s, _)| s.clone());
-        if self.prompt.is_none() && self.options.is_none() && toast.is_none() {
+        if !self.modal() && toast.is_none() {
             let (x, y) = cursor?;
             self.layer.clear();
             self.layer.resize((ARROW * ARROW * 4) as usize, 0);
@@ -390,6 +479,9 @@ impl Frontend {
         if let Some(o) = &self.options {
             let mut vol = self.mixer.lock().map(|m| m.volumes).unwrap_or_default();
             o.draw(rgba, stride, rows, &mut vol, self.prefs);
+        }
+        if let Some(q) = &self.question {
+            q.draw(rgba, stride, rows);
         }
         if let Some((cx, cy)) = cursor {
             overlay::draw_arrow(rgba, stride, rows, cx, cy);
@@ -671,17 +763,84 @@ mod tests {
         assert!(r.fe.options.is_none(), "F10 toggles it closed again");
         // The switches: edge scroll off blocks the edges in game; full screen follows its row.
         r.fe.ingame = true;
-        r.press(&[Key::F10, Key::Up, Key::Up, Key::Up, Key::Left, Key::Down, Key::Right, Key::Escape]);
+        r.press(&[Key::F10, Key::Down, Key::Down, Key::Down, Key::Down, Key::Left, Key::Down, Key::Right, Key::Escape]);
         assert!(!r.fe.prefs.edge_scroll && r.fe.prefs.fullscreen && r.win.is_fullscreen());
         r.tick();
         assert!(r.m.core.block_edges, "the game no longer sees the pointer at the edges");
-        // Fix C20: the last row, computer clans in a network game this copy hosts.
+        // Fix C20: the last row that shows, computer clans in a network game this copy hosts.
         assert!(!r.fe.prefs.net_ai && !r.m.core.netsync.ai_option);
         r.press(&[Key::F10, Key::Up, Key::Right, Key::Escape]);
         r.tick();
         assert!(r.fe.prefs.net_ai && r.m.core.netsync.ai_option);
         let saved = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
         assert_eq!(Prefs::parse(&saved), r.fe.prefs);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_rules_pages_show_the_run_and_save_a_choice_for_the_next() {
+        let mut r = Rig::new();
+        let dir = std::env::temp_dir().join(format!("rl-fe-rules-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(crate::options::FILE);
+        std::fs::write(&file, "later=1\n").unwrap();
+        r.m.core.vfs.overlay = dir.clone();
+        // Opening and closing the menu gives no answer, and loses no line.
+        r.press(&[Key::F10, Key::Escape]);
+        let saved = std::fs::read_to_string(&file).unwrap();
+        assert!(saved.starts_with("later=1\n") && !saved.contains("rules="), "{saved}");
+        r.press(&[Key::F10, Key::PageDown, Key::Right, Key::Down, Key::Left]);
+        assert_eq!(r.fe.options.as_ref().map(|o| o.row()), Some(crate::options::Row::C40));
+        r.press(&[Key::Home, Key::PageUp]);
+        assert_eq!(r.fe.options.as_ref().map(|o| o.row()), Some(crate::options::Row::Music));
+        r.press(&[Key::Escape]);
+        assert_eq!((r.fe.prefs.rules, r.fe.prefs.c40), (Some(Profile::Fixed), false));
+        assert_eq!(r.m.core.rules, Rules::default(), "from the next start on");
+        let saved = std::fs::read_to_string(&file).unwrap();
+        assert!(saved.contains("later=1\n") && saved.contains("rules=fixed\n") && saved.contains("c40=0\n"), "{saved}");
+        // Under `RL_RULES` the rows cannot change.
+        r.fe.lock_rules();
+        r.press(&[Key::F10, Key::PageDown, Key::Left, Key::Down, Key::Right, Key::Escape]);
+        assert_eq!((r.fe.prefs.rules, r.fe.prefs.c40), (Some(Profile::Fixed), false));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_first_question_waits_for_an_answer_chosen_or_clicked() {
+        let dir = std::env::temp_dir().join(format!("rl-fe-ask-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut r = Rig::new();
+        r.m.core.vfs.overlay = dir.clone();
+        r.fe.ask_rules();
+        // No default: Enter and Escape do nothing, and the game hears none of it.
+        let i = r.press(&[Key::Enter, Key::Escape, Key::F10, Key::F3, Key::Backquote]);
+        assert!(r.fe.asking() && r.fe.options.is_none() && r.fe.prompt.is_none() && i.key_events.is_empty());
+        assert_eq!(r.m.core.speed, 1.0);
+        let i = r.keys(&[(Key::LAlt, true), (Key::Enter, true)]);
+        assert!(r.win.is_fullscreen() && r.fe.asking() && !i.keys[0x0d]);
+        r.keys(&[(Key::Enter, false), (Key::LAlt, false)]);
+        r.press(&[Key::Down, Key::Down, Key::Enter]);
+        assert!(!r.fe.asking());
+        assert_eq!(r.m.core.rules, Rules::from(Profile::Fixed));
+        let saved = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
+        assert_eq!(Prefs::parse(&saved).rules, Some(Profile::Fixed), "{saved}");
+
+        // The mouse: a click outside does nothing, one on a box answers, and the game gets neither.
+        let mut r = Rig::new();
+        r.m.core.vfs.overlay = dir.clone();
+        r.fe.ask_rules();
+        r.click(MouseButton::Left, true, 3, 3);
+        r.click(MouseButton::Left, false, 3, 3);
+        r.tick();
+        assert!(r.fe.asking());
+        assert!(r.fe.overlay(&r.m, 800, 600).is_some_and(|s| s.w == 800));
+        r.tr.push_mouse_move(400, 290);
+        r.click(MouseButton::Left, true, 400, 290);
+        let i = r.tick();
+        assert!(!r.fe.asking() && i.mouse_events.is_empty() && !i.mouse_buttons[0] && !i.keys[1]);
+        assert_eq!(r.m.core.rules, Rules::default());
+        let saved = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
+        assert_eq!(Prefs::parse(&saved).rules, Some(Profile::Original), "{saved}");
         std::fs::remove_dir_all(&dir).ok();
     }
 

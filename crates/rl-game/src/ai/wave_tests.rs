@@ -16,6 +16,7 @@ use crate::layout::waves::*;
 use crate::layout::{CAMPAIGN_MISSION, TICK_COUNTER};
 use crate::port::{Ctx, Mem};
 use crate::rng;
+use crate::rules::{Fix, Profile, Rules};
 
 /// The clan of the monsters, and the kind of their squads.
 const MONSTERS: u32 = 4;
@@ -889,10 +890,14 @@ fn c40_only_the_living_hold_the_waves_back() {
         ("the first vehicle", |c| unit(c, 7).set_kind(c, 0xb), true),
         ("the last vehicle", |c| unit(c, 7).set_kind(c, 0x11), true),
     ];
-    for (is_fixed, total) in [(true, 0), (true, 0x32), (true, 500), (false, 0x31), (false, 0x32)] {
+    // `fixed` with the switch off (P6-40) counts as the original does.
+    let (plain, with, without) = (Rules::default(), Rules::from(Profile::Fixed), Rules::new(Profile::Fixed, false));
+    let runs = [(with, 0), (with, 0x32), (with, 500), (without, 0x31), (without, 0x32), (plain, 0x31), (plain, 0x32)];
+    for (rules, total) in runs {
+        let is_fixed = rules.has(Fix::C40);
         for (what, change, comes) in cases {
-            let b = wild_world();
-            let mut b = if is_fixed { fixed(b) } else { b };
+            let mut b = wild_world();
+            b.rules = rules;
             let mut ctx = b.ctx();
             let c = &mut ctx;
             for slot in 1..=50 {

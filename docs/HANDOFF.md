@@ -28,6 +28,8 @@ clans run by the host only, and desync avoidance/resync. Plan and findings: `doc
 * The guest's exit ends a frame, so a scenario that quits (`menu-quit`, `m01-quit`) compares what the shutdown left.
 * `inventory/functions.csv` (`python3 -I tools/plan_batches.py status`): game region 1292 verified, 6 ported (the Korean and Japanese glyphs), 565 retired, 1 n/a; crt region 162 verified,
   109 retired. No row is `todo`.
+* P6-40 is done (owner approved the texts): the first launch asks for the rules, F10 has two pages, `RL_RULES` wins over the saved choice. For P6-44: set
+  `options::SHOW_AUTOSAVE`, read `Prefs::autosave` (minutes, 0 is off); `Core::set_rules` only before the game runs, until P6-53. Order of what comes next: `docs/P6_PLAN.md`.
 * 85 scenarios (57 before P6-14). `rl-tool validate all`: all replays identical, **0 difftest failures expected** (times below). `rl-tool audio-hash all` identical.
 
 ## How to work (the owner's standing rules)
