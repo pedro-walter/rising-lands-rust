@@ -22,6 +22,7 @@ use crate::natives::Natives;
 use corosensei::stack::DefaultStack;
 use corosensei::{Coroutine, CoroutineResult, Yielder};
 use rl_game::bridge::State;
+use rl_game::input::group_press::GroupKey;
 use rl_game::port::{AiNotice, AiTick, Backend, Ctx, F80, Fpu, GUARD_LEN, Poll, Port, Regs};
 use rl_mem::STACK_TOP;
 use std::cell::Cell;
@@ -503,6 +504,14 @@ impl Backend for FlatBackend<'_, '_> {
 
     fn deselect_by_command(&mut self) -> bool {
         self.link.with(|st| crate::netsync::network_game(&st.core))
+    }
+
+    fn group_key(&mut self, key: GroupKey) -> bool {
+        self.link.with(|st| st.core.player_features && st.core.group_press.key(key))
+    }
+
+    fn research_in_panel(&mut self) -> bool {
+        self.link.with(|st| st.core.player_features)
     }
 
     fn ai_tick_end(&mut self, clan: u8) {

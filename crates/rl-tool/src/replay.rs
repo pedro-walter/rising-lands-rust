@@ -146,6 +146,8 @@ impl Run {
             // The original rules, unless the script or the recording asks for `fixed` (`env`).
             "RL_RULES",
             "RL_BRIDGE_CHECK",
+            // Nor the features of a player's run (P6-42, P6-43).
+            "RL_PLAYER_FEATURES",
         ] {
             c.env_remove(k);
         }

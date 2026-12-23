@@ -189,7 +189,8 @@ fn watch_radius(kind: u8, stale: u16) -> u16 {
 /// building counted out, types 1, 2 and 5 have their task fields cleared, the clan's building slot
 /// is emptied, the owner becomes 200, the footprint is painted and the clan being played hears
 /// a sound: the original compares it with the new owner, 200, so nobody does; with fix C34 it is
-/// the clan that had the building. Returns the last value the removal of units left in `edi` (0xffff when it sent none).
+/// the clan that had the building, and the sound plays beside the one the building is making (the click
+/// that selected it), unless the building is coming down. Returns the last value the removal of units left in `edi` (0xffff when it sent none).
 #[port(0x41dde0, abi = "eax=eax:u32 -> eax", check = 0x1062_8143, clobbers = "eflags")]
 pub fn remove_building(ctx: &mut Ctx, eax: u32) -> u32 {
     // Five saved registers, 0x18 bytes of locals and the pushed `eax`.
@@ -282,10 +283,17 @@ pub fn remove_building(ctx: &mut Ctx, eax: u32) -> u32 {
         let hearer = if ctx.rules().has(Fix::C34) { owner } else { ctx.rd8(b.wrapping_add(4)) };
         if LIST_OWNER.get(ctx) == hearer {
             let score = ctx.with_stack(4, |ctx, _| view_distance_score(ctx, id));
-            if channel_free(ctx, b) {
+            let index_at = if channel_free(ctx, b) {
+                Some(b.wrapping_add(0x100))
+            } else if ctx.rules().has(Fix::C34) && ctx.rd8(b.wrapping_add(5)) != 3 {
+                sound::free_extra_index(ctx)
+            } else {
+                None
+            };
+            if let Some(at) = index_at {
                 let key = (ctx.rd8(b.wrapping_add(8)) as u32) << 16 | 0x2600;
                 ctx.with_stack(4, |ctx, _| {
-                    sound::start_in_bank(ctx, BANK_B, key, b.wrapping_add(0x100), 0, score);
+                    sound::start_in_bank(ctx, BANK_B, key, at, 0, score);
                 });
             }
         }

@@ -275,6 +275,27 @@ fn available(ctx: &mut Ctx, rec: u32, off: u32) -> bool {
     ctx.rd8(rec + 6) != 0xff && (ctx.rd8(rec + off) as i32) <= campaign::mission(ctx).0 as i32
 }
 
+/// P6-43: the percentage clan `clan`'s research item is at, computed as the page between missions
+/// does ([`crate::screen`], `enter_research`). `None` when nothing is being researched: two
+/// discoveries were made this mission, the item is not defined or of a later mission (in each case
+/// [`lab_tick`] adds nothing to it), or its cost is 0 (a divide error in the original).
+pub fn shown_percent(ctx: &mut Ctx, clan: u8) -> Option<u16> {
+    let c = clan as u32;
+    if DISCOVERIES_THIS_MISSION.get(ctx, c) >= 2 {
+        return None;
+    }
+    let st = ResearchState::at(c);
+    let area = st.area(ctx);
+    let level = ctx.rd8(level_addr(st, area));
+    let rec = item_addr(area as u16, level as u16);
+    if !available(ctx, rec, 5) {
+        return None;
+    }
+    let done = st.progress(ctx) as u16 as u32;
+    let total = ctx.rd32(rec) & 0xffff;
+    (done * 100).checked_div(total).map(|p| p as u16)
+}
+
 /// Guest `0x470b9c`: clears the saved research records of the four clans (the 16 bytes after
 /// each live record, [`copy_states`]) and their discoveries of this mission, resets the clan
 /// tables and reloads the items from the ini.

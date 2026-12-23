@@ -530,8 +530,36 @@ pub fn form_squads(ctx: &mut Ctx) {
     ctx.wr32(SQUAD_STATE[0], 3);
 }
 
+/// The number of monsters from which on no new wave comes.
+const WAVE_LIMIT: u32 = 0x32;
+
+/// Whether there are too many monsters for a new wave. The original asks [`MONSTER_ORDER_TOTAL`],
+/// which keeps many of the dead: it falls only when an order ends with its squad dead, by the squad's
+/// size when the order was made. Fix C40 counts the living ([`living_monsters`]) at each question and
+/// leaves the total to the original's bookkeeping, so a saved game needs no change either way.
+/// ([`form_squads`] asks the total under every profile: it has just counted the map's monsters, all alive.)
+fn too_many_monsters(ctx: &Ctx) -> bool {
+    if ctx.rules().has(Fix::C40) {
+        living_monsters(ctx) >= WAVE_LIMIT
+    } else {
+        MONSTER_ORDER_TOTAL.get(ctx) as i32 >= WAVE_LIMIT as i32
+    }
+}
+
+/// The units of clan 4 that are neither gone (state 0) nor dying (state 4), wherever they are (one
+/// inside a vehicle too), but for the vehicles (types 0xb to 0x11), which are no monsters: a wave
+/// has none, and one that monsters have taken was never counted.
+fn living_monsters(ctx: &Ctx) -> u32 {
+    use crate::layout::units::unit;
+    let monster = |slot: &u32| {
+        let u = unit(ctx, *slot);
+        u.owner(ctx) == 4 && !matches!(u.state(ctx), 0 | 4) && !matches!(u.kind(ctx), 0xb..=0x11)
+    };
+    (0..0x320).filter(monster).count() as u32
+}
+
 /// Guest `0x47a81d`: a wave of `level` (0xff: none) appears around `tile` (low word), when the
-/// order total is under 0x32 and the lost list under 0x10 and a squad of clan 4 (kind 0x10) can
+/// order total is under 0x32 (with fix C40: the living monsters, [`too_many_monsters`]) and the lost list under 0x10 and a squad of clan 4 (kind 0x10) can
 /// be allocated. For each unit type 0 to 0x19, [`WAVE_UNITS`]`[level * 26 + type]` times: a
 /// tile where the type may appear ([`find_spawn_tile`]), a new unit of that type there
 /// ([`crate::units::init::spawn`]) given to clan 4, counted in the order total and placed on the
@@ -546,7 +574,7 @@ pub fn spawn_wave(ctx: &mut Ctx, tile: u32, level: u8) {
     ctx.with_stack(0x24, |ctx, esp| {
         ctx.wr32(esp, tile);
         ctx.wr8(esp + 0xc, level);
-        if level == 0xff || (MONSTER_ORDER_TOTAL.get(ctx) as i32) >= 0x32 || MONSTER_LOST_COUNT.get(ctx) >= 0x10 {
+        if level == 0xff || too_many_monsters(ctx) || MONSTER_LOST_COUNT.get(ctx) >= 0x10 {
             return;
         }
         let squad = squads::alloc(ctx, 4, 0x10);

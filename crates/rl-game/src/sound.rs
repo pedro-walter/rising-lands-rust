@@ -1483,6 +1483,20 @@ pub fn release_all_channels(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32) {
     });
 }
 
+/// Fix C34: the address of a word of [`EXTRA_INDEXES`] with no channel, set to -1, for a sound that
+/// plays beside the one of its building; `None` while all of them play. The channel is released like
+/// any other: at its end, or with all channels (the menu, and so a save or a load).
+pub fn free_extra_index(ctx: &mut Ctx) -> Option<u32> {
+    let playing = |at: u32| {
+        let index = ctx.rd32(at);
+        let ch = Channel::at(index);
+        index < Channel::COUNT && ch.used(ctx) != 0 && ch.index_ptr(ctx) == at
+    };
+    let at = (0..EXTRA_INDEXES.len).map(|i| EXTRA_INDEXES.at(i)).find(|&at| !playing(at))?;
+    ctx.wr32(at, u32::MAX);
+    Some(at)
+}
+
 /// [`set_entry`], called through `Ctx::call` for its stack argument.
 const SET_ENTRY: u32 = 0x48a0f4;
 

@@ -312,6 +312,8 @@ impl Bridge {
         }
     }
 
+    #[cold]
+    #[inline(never)]
     fn guard_hit(&self, addr: u32, len: usize, what: &str) {
         let end = addr as u64 + len as u64;
         let i = self.guarded.partition_point(|g| g.1 <= addr);
