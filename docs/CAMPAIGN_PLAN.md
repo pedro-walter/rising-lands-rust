@@ -43,4 +43,4 @@ mission 9. So "play mission N again" needs more than the number N: it needs the 
 2. **Each campaign has its own rules** (`original` or `fixed`), and the player can **change them midway**. What a change does to a game under way is to be studied first (P6-53); F10 sets the
    rules for new campaigns.
 3. **The last three autosaves are kept.**
-
+4. **A change of rules counts from the next load of a save or the next start of a mission**, in both directions (2026-12-23, after P6-53); the texts are in `batches/P6-59.md`.
