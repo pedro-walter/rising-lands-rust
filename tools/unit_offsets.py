@@ -2,10 +2,11 @@
 """Finds raw offsets into the unit and building records, their member lists and type tables (P6-20, P6-21).
 
 The records are read and written through the fields named in `units.rs` and `buildings.rs` of
-`crates/rl-game/src/layout`, so that the tables can move out of the original's memory (P6-33): the compiler does not notice an offset
-added to a plain address. This check does. In every function it follows the plain addresses of unit
-records (`UNITS_PTR.get(..)`, `unit(..).addr`, `UnitStats::BASE`, a building table's address as a number, a function that returns one, a
-parameter that is given one somewhere) and reports each offset added to one.
+`crates/rl-game/src/layout`, so that the tables can move out of the original's memory (P6-33): the
+compiler does not notice an offset added to a plain address. This check does. In every function it
+follows the plain addresses of these records (`UNITS_PTR.get(..)`, `unit(..).addr`, `UnitStats::BASE`,
+a number that lies in a table, a function that returns one, a parameter that is given one somewhere)
+and reports each offset added to one.
 
 It works on names, not on types, so it can miss an address that takes another way (through a stack
 slot, say). What it reports and must stay is in ALLOWED, with the reason.
