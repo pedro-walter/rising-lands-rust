@@ -24,6 +24,9 @@ mission 9. So "play mission N again" needs more than the number N: it needs the 
 * **Autosaves**: the last three, beside the slots, written to a new file and renamed; the game that goes on is not changed by saving.
 * **Continue** takes the newest of slots, autosaves and the checkpoint, and says which: kind, mission, date and time.
 * **As built (P6-44):** folder `campaigns/0/` is the campaign made by itself; ids of others are free. Files and rules of use: `docs/FIXES.md` F30, `batches/P6-44.md`.
+* **As built (P6-51):** the menu's two entries are the game's own list (`rl-game/src/campaign_menu.rs`), the screens behind them are host panels like F10's (`rising-lands/src/campaign_screens.rs`). New campaigns are `campaigns/1/` and up; a
+  number is never used twice, not even a deleted one's. The game loads any file as slot 0 through `Vfs::stand_in`. A run opens no campaign until the player chooses one; going back to the main menu closes it, and
+  the rules are then those for new campaigns. A deleted folder comes back by moving it from `campaigns/.deleted/` to `campaigns/`.
 * **Existing saves** (`save0..9.sav` in the user directory) are never moved or deleted: they show up as one campaign, "saves from before".
 * Recordings, replays, network games and the launch flags (`--mission`, `--new-game`) know no campaigns and stay as they are.
 * Deleting asks for confirmation and names the campaign; the folder goes to `campaigns/.deleted/` rather than away at once.
@@ -34,7 +37,7 @@ mission 9. So "play mission N again" needs more than the number N: it needs the 
 |---|---|---|
 | P6-44 | The base without a new menu: campaign folders, slots per campaign, checkpoints, autosave, the newest save. Proof that a mission started from a checkpoint is the same as one reached by playing | P6-40 |
 | P6-51 | The screens: new (with a name), continue, list of campaigns, delete, marker of what is loaded | P6-44 |
-| P6-52 | Mission select: a mission played again starts a new campaign | P6-51 |
+| P6-52 | Mission select: a mission played again starts a new campaign (`batches/P6-52.md`, with questions for the owner) | P6-51 |
 | P6-53 | Study: what changing the rules midway does to a game under way | P6-06 |
 
 ## Decisions (owner, 2026-12-22)

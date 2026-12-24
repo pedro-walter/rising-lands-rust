@@ -2,12 +2,17 @@
 //! Windows and DirectX.
 
 mod campaign;
+mod campaign_screens;
+mod clock;
 mod first_launch;
 mod frontend;
 mod options;
 mod overlay;
 
-use rl_game::rules::{Profile, Rules};
+use campaign_screens::Action;
+use rl_game::campaign_menu::Start;
+use rl_game::rules::Rules;
+use rl_hybrid::campaign::Campaign;
 use rl_hybrid::core::{Core, Driver, rd_bytes, rd32};
 use rl_hybrid::{audio, com, flat::FlatMachine, input, lockstep, video};
 use rl_platform::{App, AudioSource, Frame, Input, MouseButton, RgbFrame, ScriptAction, ScriptStep, Window};
@@ -169,6 +174,8 @@ struct HybridApp {
     fe: Option<frontend::Frontend>,
     /// The campaign being played; none in a run that is a script, a recording or a replay.
     keeper: Option<campaign::Keeper>,
+    /// `RL_FRONTEND`: the text that a headless script types in this tick.
+    typed: String,
     /// Minutes between autosaves of a run without the options panel.
     autosave: u8,
     /// When the app was made: the campaign's clock in a window. A headless run counts its ticks.
@@ -205,6 +212,7 @@ impl HybridApp {
             failed: false,
             fe: None,
             keeper: None,
+            typed: String::new(),
             autosave: 0,
             born: std::time::Instant::now(),
             fps: 30.0,
@@ -281,6 +289,13 @@ impl HybridApp {
 impl App for HybridApp {
     fn tick(&mut self, input: &Input, win: &mut Window) -> bool {
         let replaying = lockstep::replaying(self.m.core());
+        let typed;
+        let input = if self.typed.is_empty() {
+            input
+        } else {
+            typed = Input { text: std::mem::take(&mut self.typed), ..input.clone() };
+            &typed
+        };
         if let Some(fe) = self.fe.as_mut() {
             if !replaying {
                 // The tick of the answer is the question's too.
@@ -301,6 +316,7 @@ impl App for HybridApp {
         if self.deadline.is_some_and(|d| std::time::Instant::now() >= d) {
             return false;
         }
+        self.campaign_action();
         // Not one step of the game before the rules are chosen (P6-40): they are read as it goes.
         if self.asking() {
             return true;
@@ -391,6 +407,10 @@ impl App for HybridApp {
     /// Scripted input goes straight to the guest's message queue: each action in script order, a
     /// `WM_MOUSEMOVE` before every button press, and double clicks only for `dclick`.
     fn script_input(&mut self, action: &ScriptAction) -> bool {
+        // With the host's panels (`RL_FRONTEND`) it goes the way of a window's input.
+        if self.fe.is_some() {
+            return false;
+        }
         apply_script_action(self.m.as_mut(), action);
         true
     }
@@ -413,6 +433,10 @@ impl App for HybridApp {
             }
             return true;
         }
+        if cmd == "text" && self.fe.is_some() {
+            self.typed += arg;
+            return true;
+        }
         run_custom_command(self.m.as_mut(), cmd, arg)
     }
 
@@ -432,16 +456,78 @@ impl HybridApp {
     /// The campaign's part of a frame: the game has just waited for its next one.
     fn keep_campaign(&mut self) {
         let Some(k) = self.keeper.as_mut() else { return };
-        let (now, minutes) = match &self.fe {
-            Some(fe) => {
-                k.choose(self.m.core_mut(), fe.chosen_rules());
-                (self.born.elapsed(), fe.autosave())
-            }
-            None => (std::time::Duration::from_secs_f64(self.tick_count as f64 / self.fps), self.autosave),
+        let core = self.m.core_mut();
+        let Some(fe) = self.fe.as_mut() else {
+            let now = std::time::Duration::from_secs_f64(self.tick_count as f64 / self.fps);
+            return k.frame(core, now, self.autosave);
         };
-        k.frame(self.m.core_mut(), now, minutes);
-        if let Some(fe) = self.fe.as_mut() {
-            fe.campaign(k.begun());
+        if k.is_open() {
+            k.choose(core, fe.chosen_rules());
+        }
+        let was_open = k.is_open();
+        k.frame(core, self.born.elapsed(), fe.autosave());
+        if k.is_open() && !was_open {
+            fe.campaign(true, k.rules());
+            k.choose(core, fe.chosen_rules());
+        }
+        // What was changed in the options for the open campaign is still its own.
+        if k.is_open() && !fe.choosing() && campaign::left(core) {
+            if core.in_campaign_menu() {
+                core.ui.toast(campaign_screens::LOAD_FAILED);
+            }
+            k.close(core);
+            fe.campaign(false, None);
+        }
+        // With none open the game goes by the rules for new ones: what else is played from the menus has no others.
+        if !k.is_open()
+            && campaign::in_menus(core)
+            && let Some(rules) = k.rules_without(fe.new_campaigns())
+            && rules != core.rules
+            && let Err(e) = core.set_rules(rules)
+        {
+            eprintln!("error: {e}");
+        }
+        if let Some(entry) = core.campaign_chosen.take() {
+            k.wait(core);
+            fe.open_screens(self.m.as_ref(), entry);
+        }
+    }
+
+    /// Does what the player chose in the campaign screens.
+    fn campaign_action(&mut self) {
+        let (Some(k), Some(fe)) = (self.keeper.as_mut(), self.fe.as_mut()) else { return };
+        let Some(action) = fe.take_action() else { return };
+        let core = self.m.core_mut();
+        let userdir = core.vfs.overlay.clone();
+        let failed = match action {
+            Action::Create { name, rules } => {
+                match Campaign::create(&userdir, &name, Some(rules.name().into()), std::time::SystemTime::now()) {
+                    Ok(c) => {
+                        play(core, k, fe, c, None);
+                        None
+                    }
+                    Err(e) => Some((campaign_screens::CREATE_FAILED, e)),
+                }
+            }
+            Action::Play(c, save) => match save.as_ref().map(|s| std::fs::File::open(&s.path)) {
+                Some(Err(e)) => Some((campaign_screens::LOAD_FAILED, e)),
+                _ => {
+                    play(core, k, fe, c, save);
+                    None
+                }
+            },
+            Action::Delete(c) => match c.delete() {
+                Ok(to) => {
+                    eprintln!("campaign: {} is now {}", c.dir.display(), to.display());
+                    fe.screens().into_iter().for_each(|s| s.deleted(&userdir));
+                    None
+                }
+                Err(e) => Some((campaign_screens::DELETE_FAILED, e)),
+            },
+        };
+        if let Some((text, e)) = failed {
+            eprintln!("campaign: {text}: {e}");
+            fe.screens().into_iter().for_each(|s| s.fail(text));
         }
     }
 
@@ -461,10 +547,31 @@ impl HybridApp {
     }
 }
 
-/// Where saved games and other writable files live.
+/// Opens `campaign` and has the game begin it, or go on from `save`.
+fn play(
+    core: &mut Core,
+    k: &mut campaign::Keeper,
+    fe: &mut frontend::Frontend,
+    campaign: Campaign,
+    save: Option<rl_hybrid::campaign::Save>,
+) {
+    const SLOT: u8 = 0;
+    fe.close_screens();
+    let start = if save.is_some() { Start::Saved(SLOT) } else { Start::New };
+    if !core.start_campaign(start) {
+        return;
+    }
+    k.open(core, campaign);
+    fe.campaign(true, k.rules());
+    // One without rules of its own takes those for new ones.
+    k.choose(core, fe.chosen_rules());
+    core.vfs.stand_in = save.map(|s| (SLOT, s.path));
+}
+
 /// The window's size, position and maximized state, in the user directory.
 const WINDOW_FILE: &str = "window.txt";
 
+/// Where saved games and other writable files live.
 fn userdir() -> PathBuf {
     userdir_from(&|k| env::var_os(k))
 }
@@ -680,6 +787,59 @@ fn player_features(env: Option<&str>, headless: bool, lockstep: bool) -> bool {
     }
 }
 
+/// The host's keys, panels and pointer for a player's run, with the rules settled by which it starts: those for new
+/// campaigns, as none is open before the player chooses one in the menu (P6-51).
+fn front(
+    m: &mut dyn Driver,
+    keeper: &mut Option<campaign::Keeper>,
+    prefs: options::Prefs,
+    env: Env,
+    new_game: bool,
+) -> Result<frontend::Frontend, ExitCode> {
+    // Settled before the first step of the game (P6-40). `RL_RULES`, which the set-up has read, wins; a replay plays
+    // by its recording's rules; `--new-game`, `--mission`, `--map` and `--skirmish` are scripts and ask nothing.
+    let rules_from_env = env("RL_RULES").is_some();
+    let replay = lockstep::replaying(m.core());
+    let ask = !rules_from_env && !replay && m.core().lockstep.is_none() && !new_game && prefs.rules.is_none();
+    if !rules_from_env
+        && !replay
+        && let Some(profile) = prefs.rules
+    {
+        let rules = Rules::new(profile, prefs.c40);
+        if let Err(e) = m.core_mut().set_rules(rules) {
+            eprintln!("error: {e}");
+            return Err(ExitCode::FAILURE);
+        }
+        eprintln!("rules profile: {} ({})", rules.name(), options::FILE);
+    }
+    let mut fe = frontend::Frontend::new(m.core().mixer.clone(), prefs);
+    if let Some(k) = keeper {
+        k.close(m.core_mut());
+        fe.campaign(false, None);
+        m.core_mut().campaign_screens = true;
+    }
+    if rules_from_env {
+        fe.lock_rules();
+    }
+    if ask {
+        fe.ask_rules();
+    }
+    Ok(fe)
+}
+
+/// `RL_FRONTEND`: a headless run with the host's panels as in a window, to try and to picture them. Not a recording
+/// or a replay.
+fn headless_front(
+    m: &mut dyn Driver,
+    keeper: &mut Option<campaign::Keeper>,
+    prefs: options::Prefs,
+    env: Env,
+    new_game: bool,
+) -> Result<Option<frontend::Frontend>, ExitCode> {
+    let wanted = env("RL_FRONTEND").is_some() && m.core().lockstep.is_none();
+    wanted.then(|| front(m, keeper, prefs, env, new_game)).transpose()
+}
+
 /// Sets the loaded game up from the user directory and runs it, headless or in a window.
 fn run(
     mut m: Box<dyn Driver>,
@@ -702,7 +862,7 @@ fn run(
     let headless = run_cfg.headless || env("RL_TICKS").is_some();
     let lockstep = m.core().lockstep.is_some();
     m.core_mut().player_features = player_features(utf8(env, "RL_PLAYER_FEATURES").as_deref(), headless, lockstep);
-    let mut prefs =
+    let prefs =
         std::fs::read_to_string(userdir.join(options::FILE)).map(|t| options::Prefs::parse(&t)).unwrap_or_default();
     // Recordings, replays and the launch flags know no campaigns: their slots are in the user directory.
     let mut keeper = (m.core().player_features && !lockstep && !lockstep::replaying(m.core()) && !new_game)
@@ -727,8 +887,13 @@ fn run(
                 return ExitCode::FAILURE;
             }
         };
+        let fe = match headless_front(m.as_mut(), &mut keeper, prefs, env, new_game) {
+            Ok(fe) => fe,
+            Err(code) => return code,
+        };
         let mut app = HybridApp::new(m, auto);
         app.userdir = userdir;
+        app.fe = fe;
         (app.keeper, app.autosave, app.fps) = (keeper, prefs.autosave, run_cfg.headless_config.fps);
         let audio = MixerAudio { mixer, hash };
         let _res = rl_platform::run_headless(&mut app, run_cfg.headless_config, Some(Box::new(audio)));
@@ -741,46 +906,14 @@ fn run(
     m.core_mut().frame_interval = std::time::Duration::ZERO;
     let fps = run_cfg.headless_config.fps;
     let auto = launch_script(launch, fps);
-    // A campaign that has rules is played by them; the saved choice is for those to come.
-    let new_campaigns = prefs;
-    if let Some(r) = keeper.as_ref().and_then(campaign::Keeper::rules) {
-        prefs.rules = Some(r.profile);
-        if r.profile == Profile::Fixed {
-            prefs.c40 = !r.c40_off;
-        }
-    }
-    // The rules of a player's run (P6-40), settled before the first step of the game. `RL_RULES`,
-    // which the set-up has read, wins; a replay plays by its recording's rules; `--new-game`,
-    // `--mission`, `--map` and `--skirmish` are scripts and ask nothing.
-    let rules_from_env = env("RL_RULES").is_some();
-    let replay = lockstep::replaying(m.core());
-    let ask = !rules_from_env && !replay && !lockstep && !new_game && prefs.rules.is_none();
-    if !rules_from_env
-        && !replay
-        && let Some(profile) = prefs.rules
-    {
-        let rules = Rules::new(profile, prefs.c40);
-        if let Err(e) = m.core_mut().set_rules(rules) {
-            eprintln!("error: {e}");
-            return ExitCode::FAILURE;
-        }
-        eprintln!("rules profile: {} ({})", rules.name(), options::FILE);
-    }
     let mixer = m.core().mixer.clone();
+    let fe = match front(m.as_mut(), &mut keeper, prefs, env, new_game) {
+        Ok(fe) => fe,
+        Err(code) => return code,
+    };
     let mut app = HybridApp::new(m, auto);
     app.userdir = userdir.clone();
     app.keeper = keeper;
-    let mut fe = frontend::Frontend::new(mixer.clone(), prefs);
-    fe.new_campaigns(new_campaigns);
-    if let Some(k) = &app.keeper {
-        fe.campaign(k.begun());
-    }
-    if rules_from_env {
-        fe.lock_rules();
-    }
-    if ask {
-        fe.ask_rules();
-    }
     app.fe = Some(fe);
     // `RL_SECS` on its own ends a windowed run after that many wall-clock seconds.
     app.deadline = utf8(env, "RL_SECS")

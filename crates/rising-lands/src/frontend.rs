@@ -6,6 +6,7 @@
 //! handled here. [`Frontend::overlay`] draws the host layer as the frame's cursor sprite.
 
 use crate::{
+    campaign_screens::{Action, Answer, Screens},
     first_launch::Question,
     options::{Options, Prefs},
     overlay,
@@ -42,14 +43,18 @@ pub struct Frontend {
     options: Option<Options>,
     /// The first launch's question about the rules, until it is answered.
     question: Option<Question>,
+    /// The campaign screens, when open.
+    screens: Option<Screens>,
+    /// What the player chose in them, for the driver.
+    action: Option<Action>,
     /// `RL_RULES` set the rules of this run: the options show them and cannot change them.
     rules_locked: bool,
     /// The on/off switches of the options menu.
     prefs: Prefs,
     /// The same as they were last saved.
     saved: Prefs,
-    /// Whether the run plays in a campaign, and if so, whether that has begun: then the rules of the panel are the
-    /// campaign's, and [`Frontend::new_campaigns`] keeps those of `options.txt`.
+    /// Whether the run plays in campaigns, and if so, whether one is open: then the rules of the panel are its own,
+    /// and [`Frontend::new_campaigns`] keeps those of `options.txt`.
     campaign: Option<bool>,
     /// The rules in `options.txt`, for campaigns to come: the profile and fix C40.
     new_campaigns: (Option<Profile>, bool),
@@ -79,6 +84,8 @@ impl Frontend {
             console: false,
             options: None,
             question: None,
+            screens: None,
+            action: None,
             rules_locked: false,
             prefs,
             saved: prefs,
@@ -111,14 +118,56 @@ impl Frontend {
         self.rules_locked = true;
     }
 
-    /// The run plays in a campaign, which has begun or not. The panel shows and changes the rules of one that has.
-    pub fn campaign(&mut self, begun: bool) {
-        self.campaign = Some(begun);
+    /// The run plays in campaigns, and one is open or not. The panel shows and changes the rules of the open one,
+    /// `rules` once they are settled; else those for new campaigns.
+    pub fn campaign(&mut self, open: bool, rules: Option<Rules>) {
+        self.campaign = Some(open);
+        let (profile, c40) = match rules.filter(|_| open) {
+            Some(r) => (Some(r.profile), if r.profile == Profile::Fixed { !r.c40_off } else { self.new_campaigns.1 }),
+            None => self.new_campaigns,
+        };
+        for p in [&mut self.prefs, &mut self.saved] {
+            (p.rules, p.c40) = (profile, c40);
+        }
     }
 
-    /// `options.txt` has these rules, though the panel shows those of the campaign.
-    pub fn new_campaigns(&mut self, prefs: Prefs) {
-        self.new_campaigns = (prefs.rules, prefs.c40);
+    /// The rules for new campaigns, once the player has chosen any.
+    pub fn new_campaigns(&self) -> Option<Rules> {
+        self.new_campaigns.0.map(|p| Rules::new(p, self.new_campaigns.1))
+    }
+
+    /// The options are open: what they show stays as it is until they close.
+    pub fn choosing(&self) -> bool {
+        self.options.is_some()
+    }
+
+    /// Opens the campaign screen behind this entry of the one-player menu.
+    pub fn open_screens(&mut self, m: &dyn Backend, entry: u8) {
+        let running = m.core().rules;
+        let rules = if self.rules_locked { running } else { self.new_campaigns().unwrap_or(running) };
+        self.screens = Some(Screens::open(entry, &m.core().vfs.overlay, rules, self.rules_locked));
+    }
+
+    /// The campaign screens, if they are open.
+    pub fn screens(&mut self) -> Option<&mut Screens> {
+        self.screens.as_mut()
+    }
+
+    pub fn close_screens(&mut self) {
+        self.screens = None;
+    }
+
+    /// What the player chose in the campaign screens, once.
+    pub fn take_action(&mut self) -> Option<Action> {
+        self.action.take()
+    }
+
+    fn answered(&mut self, answer: Answer) {
+        match answer {
+            Answer::Stay => {}
+            Answer::Close => self.screens = None,
+            Answer::Do(a) => self.action = Some(*a),
+        }
     }
 
     /// The rules the player has chosen and closed the options on, if any.
@@ -144,10 +193,10 @@ impl Frontend {
         self.save_options(m);
     }
 
-    /// A prompt, the options menu or the question takes all input while it is open (the game keeps
+    /// A prompt, the options menu, the campaign screens or the question takes all input while it is open (the game keeps
     /// running, but for the question).
     fn modal(&self) -> bool {
-        self.prompt.is_some() || self.options.is_some() || self.question.is_some()
+        self.prompt.is_some() || self.options.is_some() || self.question.is_some() || self.screens.is_some()
     }
 
     /// Handles the host side of one tick of input and returns the input the guest gets.
@@ -185,6 +234,12 @@ impl Frontend {
                     .chars()
                     .filter(|c| c.is_ascii_alphanumeric() || ".:-_[]".contains(*c) || (console && *c == ' ')),
             );
+        }
+        if self.options.is_none()
+            && self.prompt.is_none()
+            && let Some(s) = self.screens.as_mut()
+        {
+            s.text(&input.text);
         }
         let mut out = Input {
             mouse: input.mouse,
@@ -273,6 +328,20 @@ impl Frontend {
             }
             return Host::HoldBack;
         }
+        if self.screens.is_some() {
+            if key == Key::Enter && self.alt.contains(&true) {
+                if press {
+                    self.toggle_fullscreen(m, win);
+                }
+            } else if let Some(s) = self.screens.as_mut().filter(|_| ev.down) {
+                // A key held repeats in a list and in the name, but confirms and goes back once.
+                if press || !matches!(key, Key::Enter | Key::NumpadEnter | Key::Escape) {
+                    let answer = s.key(key);
+                    self.answered(answer);
+                }
+            }
+            return Host::HoldBack;
+        }
         let (ctrl, alt) = (self.ctrl.contains(&true), self.alt.contains(&true));
         match key {
             Key::F10 if press => {
@@ -280,6 +349,7 @@ impl Frontend {
                     running: m.core().rules,
                     locked: self.rules_locked,
                     campaign: self.campaign.is_some(),
+                    new_campaigns: self.campaign == Some(false),
                     mission: crate::campaign::on_screen(m.core_mut()),
                     ..Options::default()
                 });
@@ -436,10 +506,10 @@ impl Frontend {
         if self.question.is_some() {
             return self.question_mouse(m, input);
         }
-        if self.options.is_none() {
-            return;
-        }
         let (w, h) = frame_size(m);
+        if self.options.is_none() {
+            return self.screens_mouse(m, input, w, h);
+        }
         let mut vol = self.volumes();
         let before = (vol, self.prefs);
         let Some(o) = self.options.as_mut() else { return };
@@ -463,6 +533,24 @@ impl Frontend {
         self.options_changed(vol, before, win);
     }
 
+    fn screens_mouse(&mut self, m: &mut dyn Backend, input: &Input, w: usize, h: usize) {
+        if self.prompt.is_some() {
+            return;
+        }
+        let Some(s) = self.screens.as_mut() else { return };
+        if input.mouse_moved {
+            m.core_mut().cursor = input.mouse;
+            s.hover(w, h, input.mouse.0, input.mouse.1);
+        }
+        if input.wheel.1 != 0.0 {
+            s.wheel(input.wheel.1);
+        }
+        let click = input.mouse_events.iter().find(|e| e.down && e.button == MouseButton::Left);
+        if let Some(answer) = click.map(|e| s.click(w, h, e.x, e.y)) {
+            self.answered(answer);
+        }
+    }
+
     fn save_options(&mut self, m: &dyn Backend) {
         self.saved = self.prefs;
         let mut prefs = self.prefs;
@@ -481,7 +569,7 @@ impl Frontend {
     /// The game draws its pointer only over the map; elsewhere (menus, bottom bar) the host draws one.
     fn host_cursor(&self, m: &dyn Backend) -> Option<(i32, i32)> {
         let (x, y) = m.core().cursor;
-        if self.options.is_some() || self.question.is_some() {
+        if self.options.is_some() || self.question.is_some() || self.screens.is_some() {
             return Some((x, y));
         }
         (!(self.ingame && y < 545) || m.core().sys_cursor).then_some((x, y))
@@ -517,6 +605,9 @@ impl Frontend {
             overlay::fill_rect(rgba, stride, bx, by + 68, bw, 2, [220, 170, 90, 255]);
             overlay::draw_text(rgba, stride, bx + 12, by + 12, label, 2, [230, 200, 140, 255]);
             overlay::draw_text(rgba, stride, bx + 12, by + 40, &line, 3, [255, 255, 255, 255]);
+        }
+        if let Some(s) = &self.screens {
+            s.draw(rgba, stride, rows);
         }
         if let Some(o) = &self.options {
             let mut vol = self.mixer.lock().map(|m| m.volumes).unwrap_or_default();
@@ -866,26 +957,36 @@ mod tests {
         };
         let (fixed, original) = (Some(Profile::Fixed), Some(Profile::Original));
         // No campaign yet: the choice is for the one to come.
-        r.fe.campaign(false);
+        r.fe.campaign(false, None);
         r.press(&[Key::F10, Key::PageDown, Key::Right, Key::Escape]);
         assert_eq!(saved(&r), (fixed, true, false, Some("fixed")));
-        r.fe.campaign(true);
+        assert_eq!(r.fe.new_campaigns().map(Rules::name), Some("fixed"));
+        // One without rules begins with these.
+        r.fe.campaign(true, None);
         r.press(&[Key::F10, Key::PageDown, Key::Down, Key::Left]);
         let o = r.fe.options.as_ref().unwrap();
-        assert!(o.campaign && !o.mission);
+        assert!(o.campaign && !o.new_campaigns && !o.mission && r.fe.choosing());
         r.press(&[Key::Escape]);
         assert_eq!(saved(&r), (fixed, true, false, Some("fixed-no-c40")));
         r.press(&[Key::F10, Key::PageDown, Key::Left, Key::Up, Key::Right, Key::Escape]);
         assert_eq!(saved(&r), (fixed, true, true, Some("original")), "what is not a rule is saved");
-        // A run that begins with a campaign that has other rules than the file.
-        r.fe = Frontend::new(Default::default(), Prefs { rules: original, ..Prefs::default() });
-        r.fe.new_campaigns(Prefs { rules: fixed, c40: false, ..Prefs::default() });
-        r.fe.campaign(true);
+        // Left again: the panel has those for new ones, and so has the file.
+        r.fe.campaign(false, None);
+        assert_eq!(r.fe.chosen_rules().map(Rules::name), Some("fixed"));
+        r.press(&[Key::F10]);
+        let o = r.fe.options.as_ref().unwrap();
+        assert!(o.campaign && o.new_campaigns);
+        r.press(&[Key::PageDown, Key::Down, Key::Left, Key::Escape]);
+        assert_eq!(saved(&r), (fixed, false, true, Some("fixed-no-c40")));
+        // A campaign that has other rules than the file.
+        r.fe.campaign(true, Some(Rules::from(Profile::Original)));
         r.press(&[Key::F10, Key::Escape]);
-        assert_eq!(saved(&r), (fixed, false, false, Some("original")));
+        assert_eq!(saved(&r), (fixed, false, true, Some("original")));
+        r.fe.campaign(true, Some(Rules::from(Profile::Fixed)));
+        assert_eq!(r.fe.chosen_rules().map(Rules::name), Some("fixed"));
         // Neither the campaign nor the file had rules, and the player was asked: the answer is for both.
         r.fe = Frontend::new(Default::default(), Prefs::default());
-        r.fe.campaign(true);
+        r.fe.campaign(false, None);
         r.fe.ask_rules();
         r.press(&[Key::Down, Key::Enter]);
         assert_eq!(saved(&r), (original, true, false, Some("original")));
@@ -932,6 +1033,63 @@ mod tests {
         assert_eq!(r.m.core.rules, Rules::default());
         let saved = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
         assert_eq!(Prefs::parse(&saved).rules, Some(Profile::Original), "{saved}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// P6-51: the campaign screens take all input, and their choice waits for the driver.
+    #[test]
+    fn the_campaign_screens_take_the_keys_the_text_and_the_mouse() {
+        let mut r = Rig::new();
+        let dir = std::env::temp_dir().join(format!("rl-fe-screens-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        r.m.core.vfs.overlay = dir.clone();
+        let created = |r: &mut Rig| match r.fe.take_action() {
+            Some(Action::Create { name, rules }) => Some((name, rules.name())),
+            None => None,
+            Some(a) => panic!("{a:?}"),
+        };
+        r.fe.campaign(false, None);
+        r.fe.open_screens(&r.m, 0);
+        // Neither the console nor the options open, and the game sees nothing.
+        r.tr.push_text("'x");
+        let i = r.press(&[Key::Backquote, Key::F10, Key::F3, Key::Backspace, Key::Backspace]);
+        assert!(r.fe.prompt.is_none() && r.fe.options.is_none() && i.key_events.is_empty() && i.text.is_empty());
+        assert_eq!(r.m.core.speed, 1.0);
+        // Enter held says it once; with Alt it is the full screen.
+        r.tr.push_key(Key::Enter, true, true);
+        r.tick();
+        assert_eq!(created(&mut r), None);
+        r.keys(&[(Key::LAlt, true), (Key::Enter, true), (Key::Enter, false), (Key::LAlt, false)]);
+        assert!(r.win.is_fullscreen());
+        assert_eq!(created(&mut r), None);
+        let i = r.press(&[Key::Enter]);
+        assert!(!i.keys[0x0d]);
+        // No choice was made in F10: the rules that run.
+        assert_eq!(created(&mut r), Some(("Campanha 1".into(), "original")));
+        assert_eq!(created(&mut r), None, "once");
+        assert!(r.fe.screens().is_some(), "they stay until the driver has done it");
+        // The mouse, on the start button; the pointer is drawn by the host over the whole frame.
+        r.click(MouseButton::Left, true, 400, 400);
+        r.tr.push_mouse_move(401, 401);
+        let i = r.tick();
+        assert!(i.mouse_events.is_empty() && !i.mouse_buttons[0]);
+        assert_eq!(created(&mut r).map(|c| c.0).as_deref(), Some("Campanha 1"));
+        assert_eq!(r.m.core.cursor, (401, 401));
+        r.fe.ingame = true;
+        assert!(r.fe.overlay(&r.m, 800, 600).is_some_and(|s| s.w == 800));
+        r.click(MouseButton::Left, false, 401, 401);
+        r.press(&[Key::Escape]);
+        assert!(r.fe.screens().is_none() && created(&mut r).is_none());
+        // The rules of F10 for new ones, whatever runs; `RL_RULES` wins.
+        r.press(&[Key::F10, Key::PageDown, Key::Right, Key::Down, Key::Left, Key::Escape]);
+        r.fe.open_screens(&r.m, 0);
+        r.press(&[Key::Enter]);
+        assert_eq!(created(&mut r).unwrap().1, "fixed-no-c40");
+        r.fe.lock_rules();
+        r.fe.open_screens(&r.m, 0);
+        r.press(&[Key::Left, Key::Enter]);
+        assert_eq!(created(&mut r).unwrap().1, "original");
         std::fs::remove_dir_all(&dir).ok();
     }
 

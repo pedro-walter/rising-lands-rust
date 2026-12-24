@@ -10,13 +10,13 @@ use crate::screen::change::set_screen;
 use crate::{campaign, multiplayer, players, rules_change, savefile, savegame, skirmish, tick};
 
 /// Switches to screen `new`, with the sprites to be drawn again.
-fn set_screen_afresh(ctx: &mut Ctx, owner: u8, new: u8) {
+pub(crate) fn set_screen_afresh(ctx: &mut Ctx, owner: u8, new: u8) {
     set_screen(ctx, owner, new);
     DEFAULT_TABLE_DIRTY.set(ctx, 1);
 }
 
 /// Starts the campaign: the player is clan 0, the others are the computer's.
-fn start_campaign(ctx: &mut Ctx) {
+pub(crate) fn start_campaign(ctx: &mut Ctx) {
     campaign::start_campaign(ctx);
     LIST_OWNER.set(ctx, 0);
     players::init_record(ctx, 0, 1);
@@ -29,6 +29,19 @@ fn start_campaign(ctx: &mut Ctx) {
 fn saved(ctx: &mut Ctx, slot: u8) -> bool {
     let path = campaign::slot_file(ctx, slot);
     savefile::exists(ctx, path) as u8 != 0
+}
+
+/// Loads the game saved in `slot`, if there is one, from the menu.
+pub(crate) fn load_from_menu(ctx: &mut Ctx, owner: u8, slot: u8) {
+    if saved(ctx, slot) {
+        tick::clear_board(ctx);
+        tick::show_board(ctx);
+        rules_change::load_game(ctx, slot);
+        ctx.game_began(Began::Loaded);
+        DONE_TICKS.set(ctx, 0);
+        set_screen_afresh(ctx, owner, 0x12);
+        layout_slots(ctx, 1);
+    }
 }
 
 /// Guest `0x42c3e4`: entry `index` of the menu of screen `screen` was chosen by `owner`:
@@ -55,6 +68,8 @@ pub fn choose(ctx: &mut Ctx, owner: u8, screen: u8, index: u16) {
     let slot = index as u8;
     match (screen, index) {
         (2, 0..=4) => set_screen(ctx, owner, [3, 4, 1, 0xa, 0x15][index as usize]),
+        // The host has screens of its own for both entries ([`crate::campaign_menu`]).
+        (3, 0 | 1) if ctx.campaign_screens() => ctx.campaign_chosen(slot),
         (3, _) => {
             SELECTION_BYTE.set(ctx, 0);
             match index {
@@ -86,17 +101,7 @@ pub fn choose(ctx: &mut Ctx, owner: u8, screen: u8, index: u16) {
                 set_screen_afresh(ctx, owner, 0x12);
             }
         }
-        (0xd, _) => {
-            if saved(ctx, slot) {
-                tick::clear_board(ctx);
-                tick::show_board(ctx);
-                rules_change::load_game(ctx, slot);
-                ctx.game_began(Began::Loaded);
-                DONE_TICKS.set(ctx, 0);
-                set_screen_afresh(ctx, owner, 0x12);
-                layout_slots(ctx, 1);
-            }
-        }
+        (0xd, _) => load_from_menu(ctx, owner, slot),
         (0xe, _) => {
             savegame::save_game(ctx, slot);
             set_screen_afresh(ctx, owner, 0x12);

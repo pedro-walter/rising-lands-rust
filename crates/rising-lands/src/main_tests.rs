@@ -1,6 +1,7 @@
 //! The launcher: command line, folders, the headless and windowed runs and the tick.
 
 use super::*;
+use rl_game::campaign_menu;
 use rl_game::rules::Profile;
 use rl_hybrid::{
     core::{AsCore, Backend, Console, Window as GuestWindow, rd_bytes, wr_bytes, wr32},
@@ -802,15 +803,15 @@ fn a_players_run_has_a_campaign_with_its_own_rules() {
     let mut c = Campaign::automatic(&d);
     (c.created, c.rules) = (1, Some("fixed-no-c40".into()));
     c.store().unwrap();
-    assert_eq!(go(Scripted::new(), play(), &[], &[]), Some((true, true, "fixed-no-c40")));
-    // F10, the game page, the first row, left: the original rules, for the campaign alone once the panel closes.
+    assert_eq!(go(Scripted::new(), play(), &[], &[]), Some((true, true, "original")), "none is open");
+    // F10, the game page, the first row, left: the original rules, for new campaigns alone.
     std::fs::write(d.join(options::FILE), "rules=fixed\nautosave=10\n").unwrap();
     let keys = [Key::F10, Key::PageDown, Key::Left, Key::Escape];
-    assert_eq!(go(Scripted::new(), play(), &[], &keys), Some((true, true, "fixed-no-c40")));
-    assert_eq!(Campaign::automatic(&d).rules.as_deref(), Some("original"));
+    assert_eq!(go(Scripted::new(), play(), &[], &keys), Some((true, true, "fixed")));
+    assert_eq!(Campaign::automatic(&d).rules.as_deref(), Some("fixed-no-c40"));
     let text = std::fs::read_to_string(d.join(options::FILE)).unwrap();
-    assert!(text.contains("rules=fixed\n") && text.contains("c40=1\n"), "{text}");
-    assert_eq!(go(Scripted::new(), play(), &[], &[]), Some((true, true, "original")));
+    assert!(text.contains("rules=original\n") && text.contains("c40=1\n"), "{text}");
+    std::fs::write(d.join(options::FILE), "rules=fixed\nautosave=10\n").unwrap();
     // The flags, a run without the features, and a recording.
     assert_eq!(go(Scripted::new(), launch(true, Some(3), true, &[]), &[], &[]), Some((false, false, "fixed")));
     assert!(!go(Scripted::new(), play(), &[("RL_PLAYER_FEATURES", "0")], &[]).unwrap().1);
@@ -862,17 +863,246 @@ fn the_panel_and_the_core_know_the_campaign() {
     assert!(options().contains("rules=fixed\n"), "{}", options());
     let mut c = Campaign::automatic(&d);
     assert_eq!((c.rules.as_deref(), c.unlisted.as_deref()), (Some("original"), Some("fixed")));
-    // In the first frame of the next run.
+    // In the next run it is not open, so the change is for new ones.
     c.rules = Some("fixed".into());
     c.store().unwrap();
     go(&[], &to_original);
-    assert!(options().contains("rules=fixed\n"), "{}", options());
-    assert_eq!(Campaign::automatic(&d).rules.as_deref(), Some("original"));
+    assert!(options().contains("rules=original\n"), "{}", options());
+    assert_eq!(Campaign::automatic(&d).rules.as_deref(), Some("fixed"));
+    c.rules = Some("original".into());
+    c.store().unwrap();
     let chosen = |app: &HybridApp| app.m.core().campaign_rules.as_ref().unwrap().chosen.name();
     go(&[], &|app| assert_eq!(chosen(app), "original"));
     go(&[("RL_RULES", "fixed-no-c40")], &|app| {
         ticks_with(app, 2, &[]);
         assert_eq!(chosen(app), "fixed-no-c40");
     });
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// The driver of a player's run in the one-player menu, on the user directory `d`, with the machine's part of the game
+/// played by the test.
+struct Play<'a> {
+    app: &'a mut HybridApp,
+    win: Window,
+}
+
+impl Play<'_> {
+    fn press(&mut self, keys: &[rl_platform::Key]) {
+        let mut t = rl_platform::InputTracker::default();
+        for &k in keys {
+            t.push_key(k, true, false);
+            t.push_key(k, false, false);
+        }
+        assert!(self.app.tick(&t.finish_tick(), &mut self.win));
+    }
+
+    /// The game shows `screen`.
+    fn screen(&mut self, screen: u8) {
+        let c = self.app.m.core_mut();
+        c.import_state();
+        c.with_memory(|c| rl_game::layout::SCREEN_ID.set(c, screen));
+        self.press(&[]);
+    }
+
+    /// The player chooses `entry` of the one-player menu; the next keys are for the screens.
+    fn choose(&mut self, entry: u8) {
+        self.screen(3);
+        self.app.m.core_mut().campaign_chosen = Some(entry);
+        self.press(&[]);
+        assert!(self.screens());
+    }
+
+    fn screens(&mut self) -> bool {
+        self.app.fe.as_mut().unwrap().screens().is_some()
+    }
+
+    /// What the game was asked to start, once.
+    fn starts(&mut self) -> Option<Start> {
+        self.app.m.core_mut().bridge.state_mut().campaign.take()
+    }
+
+    /// The folder of the slots, and what the first one stands for, below the user directory.
+    fn slots(&self) -> (String, Option<String>) {
+        let v = &self.app.m.core().vfs;
+        let name = |p: &Path| p.strip_prefix(&v.overlay).unwrap().to_string_lossy().replace('\\', "/");
+        (name(&v.slots.as_ref().unwrap().dir), v.stand_in.as_ref().map(|s| name(&s.1)))
+    }
+
+    fn began(&mut self, how: rl_game::port::Began) {
+        self.app.m.core_mut().with_memory(|c| rl_game::layout::CAMPAIGN_MISSION.set(c, 3));
+        self.app.m.core_mut().began = Some(how);
+        self.screen(0x12);
+    }
+
+    fn toast(&mut self) -> Option<String> {
+        self.app.m.core_mut().ui.toast.take().map(|t| t.0)
+    }
+
+    fn rules(&self) -> &'static str {
+        self.app.m.core().rules.name()
+    }
+}
+
+fn with_campaigns(d: &Path, env: &[(&str, &str)], test: impl Fn(&mut Play)) {
+    let mut m = Scripted::new();
+    m.core_mut().vfs.overlay = d.to_path_buf();
+    if let Some(r) = env.iter().find(|v| v.0 == "RL_RULES") {
+        m.core_mut().rules = Rules::parse(r.1).unwrap();
+    }
+    let windowed = |app: &mut HybridApp, _: WindowConfig, _, _: Option<Box<dyn AudioSource>>| {
+        test(&mut Play { app, win: window() });
+        Ok(HeadlessResult::default())
+    };
+    let code =
+        run(Box::new(m), &launch(false, None, false, &[]), &vars(env), config(false, None), d.to_path_buf(), windowed);
+    assert_eq!(code, ExitCode::SUCCESS);
+}
+
+/// The head of a save of mission 3, at `path`.
+fn put_save(path: &Path) {
+    let mut v = b"SAV6".to_vec();
+    v.resize(0x24, 0);
+    v.push(3);
+    std::fs::write(path, v).unwrap();
+}
+
+/// P6-51: from the menu into a campaign, out again and into another.
+#[test]
+fn campaigns_are_made_played_and_left() {
+    use rl_game::port::Began;
+    use rl_platform::Key::*;
+    let d = tmp("campaigns-play");
+    std::fs::write(d.join(options::FILE), "rules=fixed\n").unwrap();
+    put_save(&d.join("save3.sav"));
+    let read = |n: &str| Campaign::read(&d.join("campaigns").join(n)).unwrap();
+    with_campaigns(&d, &[], |p| {
+        assert!(p.app.m.core().campaign_screens);
+        assert_eq!((p.slots(), p.rules()), (("campaigns/0".into(), None), "fixed"));
+        // A new one, by the original rules.
+        p.choose(campaign_menu::NEW);
+        p.press(&[Right, Enter]);
+        assert!(!p.screens());
+        assert_eq!((p.starts(), p.slots()), (Some(Start::New), ("campaigns/1".into(), None)));
+        assert_eq!(read("1").rules.as_deref(), Some("original"));
+        p.app.m.core_mut().set_rules(Rules::parse("original").unwrap()).unwrap();
+        p.began(Began::Mission);
+        assert_eq!(p.toast().as_deref(), Some("REGRAS DESTA CAMPANHA: ORIGINAIS"));
+        // F10 is about it; with the panel open the campaign is not left under the player's hands.
+        p.press(&[F10, PageDown, Right]);
+        p.screen(2);
+        assert_eq!(p.slots().0, "campaigns/1");
+        p.press(&[Escape]);
+        p.press(&[]);
+        assert_eq!((p.slots().0.as_str(), p.rules()), ("campaigns/0", "fixed"));
+        assert_eq!(read("1").rules.as_deref(), Some("fixed"));
+        // Now F10 is about new ones, and what is played from the menus goes by its rules at once.
+        p.press(&[F10, PageDown, Left, Escape]);
+        assert_eq!(p.rules(), "original");
+        let text = std::fs::read_to_string(d.join(options::FILE)).unwrap();
+        assert!(text.contains("rules=original\n"), "{text}");
+        assert_eq!(read("1").rules.as_deref(), Some("fixed"));
+        // The older saves, played now for the first time: by the rules for new ones.
+        p.choose(campaign_menu::CONTINUE);
+        p.press(&[Down, Enter, Enter]);
+        assert_eq!(p.starts(), Some(Start::Saved(0)));
+        assert_eq!(p.slots(), ("campaigns/0".into(), Some("save3.sav".into())));
+        assert_eq!(p.app.m.core().campaign_rules.as_ref().unwrap().chosen.name(), "original");
+        p.began(Began::Loaded);
+        assert_eq!(p.slots(), ("campaigns/0".into(), None));
+        assert_eq!(p.app.m.core().rules.name(), "original");
+        p.screen(2);
+        assert_eq!(read("0").rules.as_deref(), Some("original"));
+        // A save that is gone when the game opens it: back in the menu, and told.
+        p.toast();
+        p.choose(campaign_menu::CONTINUE);
+        p.press(&[Enter, Enter]);
+        assert!(p.starts().is_some());
+        p.press(&[]);
+        assert_eq!(p.toast().as_deref(), Some(campaign_screens::LOAD_FAILED));
+        assert_eq!(p.slots(), ("campaigns/0".into(), None));
+    });
+    assert_eq!(std::fs::read(d.join("save3.sav")).unwrap().len(), 0x25, "as it was");
+    // `RL_RULES` rules its run, in the menus too, and is not stored.
+    with_campaigns(&d, &[("RL_RULES", "fixed-no-c40")], |p| {
+        p.screen(2);
+        assert_eq!(p.rules(), "fixed-no-c40");
+        p.choose(campaign_menu::CONTINUE);
+        p.press(&[Enter, Enter]);
+        assert_eq!(p.app.m.core().campaign_rules.as_ref().unwrap().chosen.name(), "fixed-no-c40");
+    });
+    assert_eq!(read("0").rules.as_deref(), Some("original"));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// P6-51: what cannot be done is told in the screens, which stay; a deleted campaign goes from the list.
+#[test]
+fn a_failure_is_told_in_the_campaign_screens() {
+    use rl_platform::Key::*;
+    let d = tmp("campaigns-fail");
+    std::fs::write(d.join(options::FILE), "rules=fixed\n").unwrap();
+    std::fs::write(d.join("campaigns"), "in the way").unwrap();
+    with_campaigns(&d, &[], |p| {
+        p.choose(campaign_menu::NEW);
+        p.press(&[Enter]);
+        assert_eq!(p.app.fe.as_mut().unwrap().screens().unwrap().error(), Some(campaign_screens::CREATE_FAILED));
+        assert_eq!(p.starts(), None);
+        std::fs::remove_file(d.join("campaigns")).unwrap();
+        p.press(&[Enter]);
+        assert_eq!(p.starts(), Some(Start::New));
+        let dir = d.join("campaigns/1");
+        put_save(&dir.join("save1.sav"));
+        p.screen(2);
+        p.choose(campaign_menu::CONTINUE);
+        std::fs::rename(dir.join("save1.sav"), dir.join("elsewhere")).unwrap();
+        p.press(&[Enter, Enter]);
+        assert_eq!(p.app.fe.as_mut().unwrap().screens().unwrap().error(), Some(campaign_screens::LOAD_FAILED));
+        assert_eq!((p.starts(), p.slots().0.as_str()), (None, "campaigns/0"));
+        // Where it goes is taken by a file; then it is not.
+        std::fs::write(d.join("campaigns/.deleted"), "in the way").unwrap();
+        p.press(&[Escape, Delete, Right, Enter]);
+        assert_eq!(p.app.fe.as_mut().unwrap().screens().unwrap().error(), Some(campaign_screens::DELETE_FAILED));
+        assert!(dir.exists());
+        std::fs::remove_file(d.join("campaigns/.deleted")).unwrap();
+        p.press(&[Enter]);
+        assert_eq!(p.app.fe.as_mut().unwrap().screens().unwrap().error(), None);
+        assert!(!dir.exists() && d.join("campaigns/.deleted/1/elsewhere").exists());
+        // The list, without it: nothing is left but the way back.
+        p.press(&[Enter]);
+        assert!(!p.screens() && !d.join("campaigns/.deleted/1-2").exists());
+    });
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// P6-51: without the host's panels the game keeps the original's menu and campaign 0; `RL_FRONTEND` gives them to a
+/// headless run, but not to a recording.
+#[test]
+fn a_headless_run_has_the_screens_only_when_asked() {
+    let d = tmp("campaigns-headless");
+    std::fs::write(d.join(options::FILE), "rules=fixed\n").unwrap();
+    let go = |env: &[(&str, &str)], recording: bool| {
+        let mut m = Scripted::new();
+        m.core_mut().vfs.overlay = d.clone();
+        if recording {
+            m.core_mut().lockstep = Some(replay(false));
+        }
+        let mut env = env.to_vec();
+        env.push(("RL_PLAYER_FEATURES", "1"));
+        let mut keeper = (!recording).then(|| campaign::Keeper::new(m.core_mut(), &d));
+        let fe = headless_front(&mut m, &mut keeper, options::Prefs::default(), &vars(&env), false).unwrap();
+        (fe.is_some(), m.core().campaign_screens, keeper.is_some_and(|k| k.is_open()))
+    };
+    assert_eq!(go(&[], false), (false, false, true));
+    assert_eq!(go(&[("RL_FRONTEND", "1")], false), (true, true, false));
+    assert_eq!(go(&[("RL_FRONTEND", "1")], true), (false, false, false));
+    // Text typed by the script, and its keys and clicks, go through the panels.
+    let mut app = HybridApp::new(Box::new(Scripted::new()), VecDeque::new());
+    assert!(app.script_input(&ScriptAction::Key(65)));
+    app.m.core_mut().msgs.clear();
+    app.fe = Some(frontend::Frontend::new(Default::default(), options::Prefs::default()));
+    assert!(!app.script_input(&ScriptAction::Key(65)));
+    assert!(app.custom_command("text", "ab"));
+    app.tick(&Input::default(), &mut window());
+    assert_eq!(messages(&app).iter().map(|m| (m.0, m.1)).collect::<Vec<_>>(), [(0x102, 97), (0x102, 98)]);
     std::fs::remove_dir_all(d).unwrap();
 }
