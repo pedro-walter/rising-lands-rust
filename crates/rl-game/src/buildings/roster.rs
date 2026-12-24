@@ -184,10 +184,13 @@ pub fn rebuild_group_list(ctx: &mut Ctx, clan: u8, kind: u8) {
     }
 }
 
+/// Sets a word of a type record.
+type SetWord = fn(BuildingType, &mut Ctx, u16);
+
 /// The keys of the per-type values read by `0x418c70` (`TMPSCONSTRUCTION`, `COUTPATATE`,
 /// `COUTROCHE`), their defaults and where in the type record they go, then the key of the
 /// display name.
-const TYPE_INI_INTS: [(u32, u32, fn(BuildingType, &mut Ctx, u16)); 3] = [
+const TYPE_INI_INTS: [(u32, u32, SetWord); 3] = [
     (0x49426a, 300, |t, ctx, v| t.set_build_time(ctx, v)),
     (0x49427b, 5, |t, ctx, v| t.set_field_08(ctx, v)),
     (0x494286, 5, |t, ctx, v| t.set_field_0a(ctx, v)),
