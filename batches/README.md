@@ -115,7 +115,8 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-51 | The campaign screens: new, continue, list, delete (done; texts and F10's label may still change) | P6-59 | opus |
 | P6-52 | Mission select: a passed mission played again starts a new campaign (open: its questions wait for the owner) | P6-51 | opus |
 | P6-20 | Named fields for the units (done) | P6-58, P6-30 | opus |
-| P6-21 | Named fields for the buildings | P6-20 | opus |
+| P6-21 | Named fields for the buildings (done) | P6-20 | opus |
+| P6-31 | The economy (stocks, storage) leaves the original's memory | P6-21, P6-30 | opus |
 | P6-48 | Skirmish against computer clans on the network maps ("jogo personalizado"): engine done, menu open | P6-54, P6-52 | opus |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |

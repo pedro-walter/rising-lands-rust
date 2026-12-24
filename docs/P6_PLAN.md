@@ -159,6 +159,6 @@ Owner, 2026-12-24: part C goes on in small slices, as `batches/P6-30.md` recomme
 ## Open points
 
 * Part C needs an owner for the session values (tick, passes, step counter, periodic flag, timer divisor) and for the clans' command records at `0x4e2458` (P6-13).
-* Writes through the "no building" index 0xffff do land behind the program image (seen in P6-15): P6-21 lists where.
+* Writes through the "no building" index 0xffff land behind the program image and are read back: list and what a moved table needs in `batches/P6-21.md`.
 * Original saves hold no heap addresses (P6-12, `docs/ORACLE.md`): the same bytes with the guest heap moved, in saves of missions 1 to 5 and 22.
 * The window's maximized state seems to be saved since commit `636be60`; HANDOFF still lists it as open. Needs the owner's look.
