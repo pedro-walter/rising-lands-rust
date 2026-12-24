@@ -52,7 +52,7 @@ fn training_nine_takes_the_first_unit_that_is_not_nine_or_follows_one() {
         assert_eq!((h.field_7e(ctx), h.field_80(ctx), h.field_82(ctx)), (0x80, 0, 0xffab));
         assert_eq!(h.tag(ctx), kinds[slot as usize - 1]);
         let u = unit(ctx, slot as u32);
-        assert_eq!((ctx.rd8(u.addr + 0x90), ctx.rd8(u.addr + 0x91)), (0xd, 0xd));
+        assert_eq!((u.facing_want(ctx), u.facing(ctx)), (0xd, 0xd));
     }
 }
 
@@ -305,7 +305,7 @@ fn type_4_units_nearby_are_tended_every_period() {
         e.set_be(ctx, v);
         TICK_COUNTER.set(ctx, tick);
         assert_eq!(tend_type_4_units(ctx, HOUSE), 0xffff);
-        ctx.rd8(u.addr + 0xda)
+        u.byte_da(ctx)
     };
     assert_eq!(tended(0, 0x3c, AT + 4, 4), 1);
     assert_eq!(tended(0, 0x3d, AT, 4), 0);

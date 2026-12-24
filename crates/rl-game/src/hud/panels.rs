@@ -11,7 +11,7 @@ use crate::layout::buildings::{Building, CLAN_BUILDING, EXTENT_ADJUST, TYPE_8_LI
 use crate::layout::economy::Storage;
 use crate::layout::map::VIEW_X;
 use crate::layout::sprites::VIEW_LIMITS;
-use crate::layout::units::LIST_OWNER;
+use crate::layout::units::{LIST_OWNER, MemberList};
 use crate::layout::video::VIEW_OFFSET_BYTE;
 use crate::minimap;
 use crate::port::{Ctx, Mem, port};
@@ -249,12 +249,12 @@ pub fn draw_progress_gauge(ctx: &mut Ctx) {
 )]
 pub fn draw_group_row(ctx: &mut Ctx, x: u16, y: u16, slot: u16) {
     let list = units::ops::member_list(ctx, slot);
-    if ctx.rd16(list + 2) == 1 {
+    if MemberList::from_addr(list).slots(ctx) == 1 {
         return;
     }
     let mut y = y;
     let mut i: u32 = 0;
-    while (i as u16) < ctx.rd16(list + 2) {
+    while (i as u16) < MemberList::from_addr(list).slots(ctx) {
         let kind = groups::kind_at(ctx, list, i as u16) as u8;
         match kind {
             1 => {
@@ -312,7 +312,7 @@ pub fn draw_member_rows(ctx: &mut Ctx, x: u32, y: u32, ebx: u32) {
         ctx.wr32(esp + 0x24, ebx);
         ctx.wr32(esp + 0x14, y);
         let list = buildings::field_0c_addr(ctx, id);
-        let n = ctx.rd16(list + 2);
+        let n = MemberList::from_addr(list).slots(ctx);
         ctx.wr32(esp + 0xc, (list & 0xffff_0000) | n as u32);
         let (mut x, mut y) = (x, y);
         let mut i: u32 = 0;
@@ -711,7 +711,7 @@ mod tests {
     use super::*;
     use crate::layout::research::DISCOVERIES_THIS_MISSION;
     use crate::layout::sprites::{SCREEN_BUFFER, SCREEN_STRIDE, SPRITE_TABLE, TINT_TABLES, VIEW_RECT};
-    use crate::layout::units::{UNITS_PTR, UnitStats};
+    use crate::layout::units::{MemberList, UNITS_PTR, Unit, UnitStats};
     use crate::port::testing::{FlatBackend, clear_screen as clear, drawn, sprite_screen};
 
     const SCREEN: u32 = 0x0070_0000;
@@ -745,11 +745,11 @@ mod tests {
         }
         UNITS_PTR.set(ctx, UNITS);
         for (slot, kind) in [(0u32, 9u8), (1, 3)] {
-            ctx.wr8(UNITS + slot * 0x114, 1);
-            ctx.wr8(UNITS + slot * 0x114 + 1, kind);
+            Unit::from_addr(UNITS).offset(slot as i32).set_owner(ctx, 1);
+            Unit::from_addr(UNITS).offset(slot as i32).set_kind(ctx, kind);
         }
         // Type 3 is idle at word 7, type 9 at word 0.
-        ctx.wr16(UnitStats::BASE + 3 * UnitStats::STRIDE + 8, 7);
+        UnitStats::at(3).set_max_health(ctx, 7);
     }
 
     /// Non-zero divisors for the progress and build percentages (the original divides by them):
@@ -758,8 +758,8 @@ mod tests {
         crate::layout::buildings::BUILD_UNIT.set(ctx, 100);
         for kind in 0..0x20u32 {
             crate::layout::buildings::BuildingType::at(kind).set_build_time(ctx, 100);
-            ctx.wr16(UnitStats::BASE + kind * UnitStats::STRIDE, 10);
-            ctx.wr16(UnitStats::BASE + kind * UnitStats::STRIDE + 8, 7);
+            UnitStats::at(kind).set_recruit_time(ctx, 10);
+            UnitStats::at(kind).set_max_health(ctx, 7);
         }
         for k in 0..5u32 {
             crate::layout::sections::IniSection::at(k).set_learning(ctx, 10);
@@ -774,12 +774,12 @@ mod tests {
     fn building(ctx: &mut Ctx, units: &[u16]) {
         let rec = Building::at(0);
         rec.set_owner(ctx, 1);
-        let list = members(0);
-        ctx.wr16(list, units.len() as u16);
-        ctx.wr16(list + 2, units.len() as u16);
+        let list = MemberList::from_addr(members(0));
+        list.set_len(ctx, units.len() as u16);
+        list.set_slots(ctx, units.len() as u16);
         for (i, &u) in units.iter().enumerate() {
-            ctx.wr16(list + 6 + i as u32 * 2, u);
-            ctx.wr8(list + 0x42 + i as u32, 1);
+            list.set_values(ctx, i as u32, u);
+            list.set_kinds(ctx, i as u32, 1);
         }
     }
 
@@ -805,7 +805,7 @@ mod tests {
         building(&mut ctx, &[0, 1]);
         EXTENT_ADJUST.set(&mut ctx, 3);
         // Unit 1 busy: its word at +0x9a differs from its type's word.
-        ctx.wr16(UNITS + 0x114 + 0x9a, 5);
+        Unit::from_addr(UNITS).offset(1).set_health(&mut ctx, 5);
         draw_workers(&mut ctx, 10, 20, 0);
         // First row: the idle type 9 unit; the extent of kind 0 is 0, so no padding.
         assert_ne!(pixel(&ctx, 10, 20), 0);
@@ -820,12 +820,12 @@ mod tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         setup(&mut ctx);
-        let list = UNITS + 0xa;
+        let list = Unit::from_addr(UNITS).load();
         // Entries: kind 2 (value 1), kind 3, kind 2 (value 2), kind 1.
-        ctx.wr16(list + 2, 4);
+        list.set_slots(&mut ctx, 4);
         for (i, (k, v)) in [(2u8, 1u16), (3, 0), (2, 2), (1, 0)].into_iter().enumerate() {
-            ctx.wr8(list + 0x42 + i as u32, k);
-            ctx.wr16(list + 6 + i as u32 * 2, v);
+            list.set_kinds(&mut ctx, i as u32, k);
+            list.set_values(&mut ctx, i as u32, v);
         }
         draw_group_row(&mut ctx, 5, 10, 0);
         // Two kind 2 marks skip the next entry; then the second kind 2 adds two more and skips
@@ -833,13 +833,13 @@ mod tests {
         let col: Vec<u8> = (0..5).map(|i| pixel(&ctx, 5, 10 + i * 8)).collect();
         assert_eq!(col, [KIND_2_MARK as u8, KIND_2_MARK as u8, KIND_2_MARK as u8, KIND_2_MARK as u8, 0]);
         // A group of one draws nothing.
-        ctx.wr16(list + 2, 1);
+        list.set_slots(&mut ctx, 1);
         draw_group_row(&mut ctx, 50, 10, 0);
         assert_eq!(pixel(&ctx, 50, 10), 0);
         // Kinds 1 and 3.
-        ctx.wr16(list + 2, 2);
-        ctx.wr8(list + 0x42, 1);
-        ctx.wr8(list + 0x43, 3);
+        list.set_slots(&mut ctx, 2);
+        list.set_kinds(&mut ctx, 0, 1);
+        list.set_kinds(&mut ctx, 1, 3);
         draw_group_row(&mut ctx, 60, 10, 0);
         assert_ne!(pixel(&ctx, 60, 10), 0);
         assert_eq!(pixel(&ctx, 60, 18), EMPTY_MARK as u8);

@@ -115,7 +115,7 @@ fn a_fleeing_unit_goes_into_the_nearest_building() {
     AiClanB::at(CLAN).set_slots(c, 0, 7);
     flee_to_nearest_building(c, 3);
     assert_eq!((u.state(c), u.goal(c), u.word_c2(c)), (0x13, 0x1414, 7));
-    assert_eq!((c.rd16(u.addr + 0xa0), c.rd16(u.addr + 0xa2)), (7, 0x1420), "what it did is kept");
+    assert_eq!((u.order(&ctx), u.order_tile(&ctx)), (7, 0x1420), "what it did is kept");
 }
 
 #[test]
@@ -301,7 +301,7 @@ fn a_change_of_state_answers_the_waiting_task_with_the_rules_value() {
     );
     unit_state_changed(c, 1);
     assert_eq!((woken(c, task), Squad::at(s).d1c(c)), (Some(1234), 0));
-    assert_eq!((c.rd8(u.addr + 0x10a), c.rd8(u.addr + 0x10b)), (5, 0));
+    assert_eq!((u.seen_state(&c), u.seen_phase(&c)), (5, 0));
     // Nothing changed since: nothing happens, whatever the squad waits for.
     Squad::at(s).set_d1c(c, 0b100);
     Task::at(task).set_b5f(c, 0);
@@ -330,8 +330,8 @@ fn a_change_of_phase_alone_is_a_change() {
     let c = &mut ctx;
     let (_, task, u) = waiting_squad(c, 1);
     rules(c, &[Rule(0, 5, 2, 0, 0, 0, 0, 0, 0, 0)]);
-    c.wr8(u.addr + 0x10a, 5);
-    c.wr8(u.addr + 0x10b, 1);
+    u.set_seen_state(c, 5);
+    u.set_seen_phase(c, 1);
     u.set_phase(c, 2);
     unit_state_changed(c, 1);
     // A value with no width or offset is 1.

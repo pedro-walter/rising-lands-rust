@@ -5,7 +5,7 @@
 use crate::groups::clear_inline as group_clear;
 use crate::layout::map::{VIEW_H, VIEW_W};
 use crate::layout::units::*;
-use crate::layout::units::{UNIT_STATS_NAME, UNITS_PTR, Unit, UnitStats, unit};
+use crate::layout::units::{UNITS_PTR, Unit, UnitStats, unit};
 use crate::port::{Ctx, Mem, port};
 
 /// Unit `id` (the 16-bit id; the original zero-extends AX).
@@ -117,7 +117,7 @@ pub fn set_state(ctx: &mut Ctx, id: u16, state: u8) {
 /// Guest `0x441775`: the address of the third word of the stats of unit type `kind` (+0xc).
 #[port(0x441775, abi = "eax=kind:u8 -> eax", check = 0x4670_d8a4, clobbers = "eflags")]
 pub fn stats_field_addr(_ctx: &mut Ctx, kind: u8) -> u32 {
-    stats(kind).addr.wrapping_add(UNIT_STATS_NAME)
+    stats(kind).name()
 }
 
 /// Guest `0x441fff`: whether the state of unit `id` is not 0 (EAX is 0 or 1).
@@ -263,13 +263,12 @@ mod tests {
         let mut ctx = b.ctx();
         let u = unit(&ctx, 1);
         u.set_kind(&mut ctx, 2);
-        let stat = UnitStats::BASE + 2 * UnitStats::STRIDE + 8;
-        ctx.wr16(stat, 0x1234);
+        UnitStats::at(2).set_max_health(&mut ctx, 0x1234);
         u.set_health(&mut ctx, 0x1234);
         assert_eq!(word_9a_differs(&mut ctx, 1), 0x1200);
         u.set_health(&mut ctx, 0x1235);
         assert_eq!(word_9a_differs(&mut ctx, 1), 0x1201);
-        assert_eq!(stats_field_addr(&mut ctx, 2), stat + 4);
+        assert_eq!(stats_field_addr(&mut ctx, 2), UnitStats::at(2).name());
     }
 
     #[test]
@@ -310,10 +309,12 @@ mod tests {
     fn stats_and_type_class_outputs() {
         let mut b = setup();
         let mut ctx = b.ctx();
-        let s = UnitStats::BASE + 3 * UnitStats::STRIDE;
-        for (i, v) in [(0, 10), (2, 11), (4, 12), (6, 13), (8, 14)] {
-            ctx.wr16(s + i, v);
-        }
+        let s = UnitStats::at(3);
+        s.set_recruit_time(&mut ctx, 10);
+        s.set_cost_potato(&mut ctx, 11);
+        s.set_cost_piece(&mut ctx, 12);
+        s.set_cost_rock(&mut ctx, 13);
+        s.set_max_health(&mut ctx, 14);
         assert_eq!(stat_word_0(&mut ctx, 3), 10);
         stat_words_out(&mut ctx, 3, 0x0100_8000, 0x0100_8010, 0x0100_8020);
         assert_eq!((ctx.rd16(0x0100_8000), ctx.rd16(0x0100_8010), ctx.rd16(0x0100_8020)), (11, 13, 12));

@@ -362,7 +362,7 @@ mod tests {
         assert_eq!(spawn(&mut ctx, 0x0405, 0x33, 0xd, 2), 3);
         let u = unit(&ctx, 3);
         assert_eq!((u.owner(&ctx), u.state(&ctx), u.tile(&ctx)), (NO_OWNER, 7, 0x0405));
-        assert_eq!((ctx.rd16(u.addr + 4), u.byte_94(&ctx), u.health(&ctx)), (4, 1, 0x64));
+        assert_eq!((u.rations(&ctx), u.byte_94(&ctx), u.health(&ctx)), (4, 1, 0x64));
         assert_eq!((u.sound(&ctx), u.order_target(&ctx)), (0xffff_ffff, 0xffff));
         // Type 4 of clan 1: +0xda is field 12 of its entry plus 10; type 0xe clears it.
         assert_eq!(spawn(&mut ctx, 0x0406, 0, 4, 1), 4);

@@ -3,7 +3,7 @@ use crate::layout::ai::AiClanB;
 use crate::layout::buildings::Building;
 use crate::layout::economy::{FOOD, METAL_SCRAPS, STONE, stock};
 use crate::layout::trade::*;
-use crate::layout::units::{UNITS_PTR, unit};
+use crate::layout::units::{UNITS_PTR, Unit, unit};
 use crate::port::Mem;
 use crate::port::testing::FlatBackend;
 
@@ -21,7 +21,7 @@ fn building_with(ctx: &mut crate::port::Ctx, members: &[(u16, u8)]) -> u32 {
     for (id, kind) in members {
         crate::groups::add(ctx, list, 1, *id);
         unit(ctx, *id as u32).set_kind(ctx, *kind);
-        ctx.wr32(UNITS + *id as u32 * 0x114 + 0x10c, 0xffff_ffff);
+        Unit::from_addr(UNITS).offset(*id as i32).set_squad(ctx, 0xffff_ffff);
     }
     list
 }

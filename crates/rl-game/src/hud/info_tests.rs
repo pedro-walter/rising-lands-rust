@@ -2,7 +2,7 @@ use super::*;
 use crate::layout::buildings::CLAN_BUILDING;
 use crate::layout::map::{RECORD_FIELD, TILE_IMAGES_PTR, VIEW_H, VIEW_W};
 use crate::layout::sprites::{DEFAULT_TABLE, SCREEN_BUFFER, SCREEN_STRIDE};
-use crate::layout::units::{LIST_OWNER, UNITS_PTR, UnitStats};
+use crate::layout::units::{LIST_OWNER, UNITS_PTR, Unit, UnitStats};
 use crate::layout::video::VIEW_OFFSET_BYTE;
 use crate::port::testing::{FlatBackend, SCREEN, sprite_screen};
 
@@ -34,18 +34,18 @@ fn info_panel_draws_a_box_for_units_and_ignores_other_modes() {
     draw_info_panel(&mut ctx);
     assert_eq!(pixel(&ctx, 250, 150), 0);
     VIDEO_WORD.set(&mut ctx, 3);
-    let rec = UNITS + 3 * 0x114;
+    let rec = Unit::from_addr(UNITS).offset(3);
     // Every value of the byte at +2, with the owners, modes and the other switches varied.
     for t2 in 0..0x16u8 {
         for (owner, kind) in [(0u8, 4u8), (1, 0xe), (2, 1), (3, 5), (200, 4), (4, 0x10)] {
-            ctx.wr8(rec, owner);
-            ctx.wr8(rec + 1, kind);
-            ctx.wr8(rec + 2, t2);
+            rec.set_owner(&mut ctx, owner);
+            rec.set_kind(&mut ctx, kind);
+            rec.set_state(&mut ctx, t2);
             let m = t2 % 8;
-            ctx.wr8(rec + 0x88, m);
-            ctx.wr8(rec + 0x89, t2 % 5);
-            ctx.wr8(rec + 0x8a, t2 % 5);
-            ctx.wr8(rec + 0xdc, 0xff);
+            rec.set_order_state(&mut ctx, m);
+            rec.set_phase(&mut ctx, t2 % 5);
+            rec.set_attack_phase(&mut ctx, t2 % 5);
+            rec.set_flags_dc(&mut ctx, 0xff);
             draw_info_panel(&mut ctx);
         }
     }
@@ -87,34 +87,34 @@ fn unit_row_draws_bars_markers_ranks_and_pips() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     setup(&mut ctx);
-    let rec = UNITS + 3 * 0x114;
+    let rec = Unit::from_addr(UNITS).offset(3);
     for kind in 0u8..26 {
-        ctx.wr16(UnitStats::BASE + kind as u32 * UnitStats::STRIDE + 8, 100);
+        UnitStats::at(kind as u32).set_max_health(&mut ctx, 100);
     }
     LIST_OWNER.set(&mut ctx, 1);
     // Another owner draws nothing.
-    ctx.wr8(rec, 2);
+    rec.set_owner(&mut ctx, 2);
     draw_unit_row(&mut ctx, 100, 100, 3);
     assert_eq!(pixel(&ctx, 100, 100), 0);
     for (owner, kind, w74, ba, tick) in
         [(1u8, 0xeu8, 50u16, 0u8, 0u32), (1, 0x10, 10, 1, 5), (1, 0x10, 10, 1, 4), (1, 0, 100, 0, 0), (1, 9, 5, 1, 3)]
     {
         crate::layout::TICK_COUNTER.set(&mut ctx, tick);
-        ctx.wr8(rec, owner);
-        ctx.wr8(rec + 1, kind);
-        ctx.wr16(rec + 4, 7);
-        ctx.wr16(rec + 0x76, 7);
-        ctx.wr16(rec + 0x74, w74);
-        ctx.wr16(rec + 0x9a, 40);
-        ctx.wr8(rec + 0xba, ba);
-        ctx.wr8(rec + 0xaf, 0x40);
-        ctx.wr8(rec + 0xda, 3);
+        rec.set_owner(&mut ctx, owner);
+        rec.set_kind(&mut ctx, kind);
+        rec.set_rations(&mut ctx, 7);
+        rec.set_full_rations(&mut ctx, 7);
+        rec.set_hunger(&mut ctx, w74);
+        rec.set_health(&mut ctx, 40);
+        rec.set_byte_ba(&mut ctx, ba);
+        rec.set_rank_value(&mut ctx, 0x40);
+        rec.set_byte_da(&mut ctx, 3);
         draw_unit_row(&mut ctx, 100, 100, 3);
     }
     // Owner 200 marks use the plain sprite.
-    ctx.wr8(rec, 200);
+    rec.set_owner(&mut ctx, 200);
     LIST_OWNER.set(&mut ctx, 200);
-    ctx.wr16(rec + 0x74, 4);
+    rec.set_hunger(&mut ctx, 4);
     draw_unit_row(&mut ctx, 100, 100, 3);
 }
 

@@ -5,7 +5,7 @@
 
 use super::scan::Slots;
 use crate::buildings;
-use crate::layout::units::{UNITS_PTR, UnitList, unit};
+use crate::layout::units::{UnitList, unit};
 use crate::port::{Ctx, Mem, port};
 use crate::units::{self, kinds, ops, orders, records};
 
@@ -78,7 +78,7 @@ pub fn any_type_0e_ready(ctx: &mut Ctx, eax: u32) -> u32 {
         {
             continue;
         }
-        let word = ctx.rd16(UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114) + 0xd8) as u32;
+        let word = unit(ctx, slot as u32).waypoint_count(ctx) as u32;
         if word == 10 {
             return 1;
         }
@@ -101,12 +101,12 @@ pub fn any_type_07_ready(ctx: &mut Ctx, eax: u32) -> u32 {
     let mut reg = eax;
     let mut it = Slots::new(clan);
     while let Some(slot) = it.next(ctx) {
-        let rec = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
+        let rec = unit(ctx, slot as u32);
         reg = 0;
-        if !ops::is_active(ctx, slot) || ctx.rd8(rec) != clan || ctx.rd8(rec + 1) != 7 {
+        if !ops::is_active(ctx, slot) || rec.owner(ctx) != clan || rec.kind(ctx) != 7 {
             continue;
         }
-        reg = ctx.rd16(rec + 0xd8) as u32;
+        reg = rec.waypoint_count(ctx) as u32;
         if reg == 10 {
             return 1;
         }
@@ -135,7 +135,7 @@ pub fn listable_reg(ctx: &mut Ctx, slot: u16) -> u32 {
     let u = unit(ctx, slot as u32);
     let state = u.state(ctx);
     if state == 0xe {
-        return UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114) & !0xff;
+        return u.addr & !0xff;
     }
     if u.kind(ctx) == 0x10 && state == 0xd && u.mode(ctx) != 0x32 {
         return 0;

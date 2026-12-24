@@ -4,7 +4,7 @@
 
 use crate::groups;
 use crate::layout::sprites::CLAN_TYPE_BYTES;
-use crate::layout::units::{CAPTAIN_BONUS, GROUP_TABLE, UNIT_BLOCKS_PTR, UNIT_STATS_NAME, UNITS_PTR, UnitStats};
+use crate::layout::units::{CAPTAIN_BONUS, GROUP_TABLE, UNIT_BLOCKS_PTR, UNITS_PTR, UnitStats};
 use crate::memory::{alloc_locked, free_locked};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::units::ops::group_record_inline;
@@ -90,7 +90,7 @@ pub fn load_ini(ctx: &mut Ctx) {
     load_type_row(ctx, 0x1a);
     for kind in 0..0x1au32 {
         let rec = UnitStats::at(kind);
-        let name = rec.addr + UNIT_STATS_NAME;
+        let name = rec.name();
         load_type_row(ctx, kind as u8);
         for (key, default, place, width) in TYPE_INI_INTS {
             let (section, key) = (ctx.host_cstr(name), ctx.host_cstr(key));
@@ -121,7 +121,7 @@ pub fn load_type_row(ctx: &mut Ctx, row: u8) {
     ctx.with_stack(0x118, |ctx, buf| {
         let out = buf + 0xfc;
         let (section, key, default) = if (row as u32) < 0x1a {
-            (UnitStats::at(row as u32).addr + 0xc, TYPE_KEY, TYPE_DEFAULT)
+            (UnitStats::at(row as u32).name(), TYPE_KEY, TYPE_DEFAULT)
         } else {
             (LAST_SECTION, LAST_KEY, LAST_DEFAULT)
         };

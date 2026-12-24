@@ -239,6 +239,10 @@ view! {
         /// What the unit's rank takes off the damage it takes, and adds to the damage it does.
         armour_bonus: u8 @ 0xf6,
         damage_bonus: u8 @ 0xf7,
+        /// The last [`Unit::state`] the AI reacted to (`0x483ed7`).
+        seen_state: u8 @ 0x10a,
+        /// The last [`Unit::phase`] the AI reacted to (`0x483ed7`).
+        seen_phase: u8 @ 0x10b,
         /// The tick of the last attack order given to it (`0x473dbf`).
         attack_tick: u32 @ 0x110,
     }
@@ -315,8 +319,12 @@ view! {
     }
 }
 
-/// Offset of the type name in a [`UnitStats`] record (also the INI section, `NAME`, 30 bytes).
-pub const UNIT_STATS_NAME: u32 = 0xc;
+impl UnitStats {
+    /// Offset of the type name in a [`UnitStats`] record (also the INI section, `NAME`, 30 bytes).
+    pub fn name(self) -> u32 {
+        self.addr + 0xc
+    }
+}
 
 /// The channel of the sound that warns the player of an attack on his units (`0x450874`).
 pub const ALARM_SOUND: Global<u32> = Global::new(0x496ac8);

@@ -702,7 +702,11 @@ fn no_other_phase_does_anything() {
     let mut ctx = b.ctx();
     let u = fighter(&mut ctx, SOLDIER, NEAR);
     u.set_attack_phase(&mut ctx, 4);
-    let record = |ctx: &Ctx| (0..Unit::STRIDE).map(|i| ctx.rd8(u.addr + i)).collect::<Vec<_>>();
+    let record = |ctx: &Ctx| {
+        let mut bytes = [0; Unit::STRIDE as usize];
+        ctx.rd_bytes(u.addr, &mut bytes);
+        bytes
+    };
     let before = record(&ctx);
     step(&mut ctx);
     assert_eq!(record(&ctx), before);

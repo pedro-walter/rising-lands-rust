@@ -187,9 +187,7 @@ pub fn effects_at(ctx: &mut Ctx) -> Vec<(u8, u16, (i16, i16))> {
 /// order, target or sound; everything else in its record is 0, whatever the slot held before.
 pub fn put(ctx: &mut Ctx, slot: u16, owner: u8, kind: u8, tile: u16) -> Unit {
     let u = unit(ctx, slot as u32);
-    for i in 0..Unit::STRIDE {
-        ctx.wr8(u.addr + i, 0);
-    }
+    ctx.wr_bytes(u.addr, &[0; Unit::STRIDE as usize]);
     u.set_owner(ctx, owner);
     u.set_kind(ctx, kind);
     u.set_state(ctx, 7);

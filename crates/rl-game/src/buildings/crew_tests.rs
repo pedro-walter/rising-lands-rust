@@ -99,7 +99,7 @@ fn phase_3_takes_a_worker_aboard_and_leaves_the_building() {
     assert_eq!((u.kind(&ctx), u.tile(&ctx), u.facing(&ctx)), (0xb, corner, 0xd));
     let worker = unit(&ctx, 1);
     assert_eq!((worker.state(&ctx), worker.health(&ctx)), (0xe, 1100), "aboard, and 1000 better");
-    assert_eq!(entries(&mut ctx, u.addr + 0xa), [(1, 1)]);
+    assert_eq!(entries(&mut ctx, u.load().addr), [(1, 1)]);
     assert_eq!(entries(&mut ctx, list(h)), []);
     assert_eq!((h.owner(&ctx), CLAN_BUILDING.get(&ctx, 0)), (NOBODY, NONE));
     assert_eq!(

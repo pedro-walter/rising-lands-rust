@@ -568,7 +568,7 @@ fn living_monsters(ctx: &Ctx) -> u32 {
 #[port(0x47a81d, abi = "eax=tile:u32, edx=level:u8", check = 0xbfcb_d896, clobbers = "eax, edx, eflags")]
 pub fn spawn_wave(ctx: &mut Ctx, tile: u32, level: u8) {
     use crate::ai::squads;
-    use crate::layout::units::UNITS_PTR;
+    use crate::layout::units::unit;
     // The frame: 5 saved registers and 0x10 bytes of locals (the tile, the count of the current
     // type, the type and the level).
     ctx.with_stack(0x24, |ctx, esp| {
@@ -600,9 +600,9 @@ pub fn spawn_wave(ctx: &mut Ctx, tile: u32, level: u8) {
                 MONSTER_ORDER_TOTAL.set(ctx, MONSTER_ORDER_TOTAL.get(ctx).wrapping_add(1));
                 crate::units::ops::set_owner(ctx, slot, 4);
                 crate::units::lifecycle::place_on_map(ctx, slot);
-                let rec = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
+                let rec = unit(ctx, slot as u32);
                 let effect = if crate::rng::rand(ctx) & 1 == 0 { 0x20 } else { 0x1f };
-                let at = ctx.rd16(rec + 8);
+                let at = rec.tile(ctx);
                 crate::projectiles::spawn_pushed(ctx, effect, at, at, 0, [0; 5]);
                 squads::add_unit(ctx, squad, slot);
             }

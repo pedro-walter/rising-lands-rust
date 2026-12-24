@@ -509,7 +509,7 @@ mod tests {
         ctx.wr8(list + 0x42, 1);
         ctx.wr16(list + 6, 9);
         crate::layout::units::UNITS_PTR.set(&mut ctx, 0x0080_0000);
-        ctx.wr8(0x0080_0000 + 9 * 0x114 + 1, 9);
+        crate::layout::units::Unit::from_addr(0x0080_0000).offset(9).set_kind(&mut ctx, 9);
         TICK_COUNTER.set(&mut ctx, 2);
         draw_scaffold(&mut ctx, 50, 40, 1, 0);
         assert_eq!(pixel(&ctx, 50, 40), (SCAFFOLD_TOP + 3) as u8);

@@ -507,8 +507,8 @@ fn walker(ctx: &mut Ctx, slot: u16, kind: u8, tile: u16, mode: u8) -> Unit {
     u.set_mode(ctx, mode);
     // The two types' sprites are placed differently: this puts them on one pixel.
     if kind == 2 {
-        ctx.wr8(u.addr + 0x86, 9);
-        ctx.wr8(u.addr + 0x87, 7);
+        u.set_offset_x(ctx, 9);
+        u.set_offset_y(ctx, 7);
     }
     u
 }
@@ -544,8 +544,8 @@ fn only_units_in_view_that_the_owner_sees_are_drawn() {
         VIEW_H.set(c, 3);
         // Drawn 64 pixels right and down, so the view's left and top edges show on the surface.
         let u = walker(c, 3, 1, tile, 5);
-        c.wr8(u.addr + 0x86, 64);
-        c.wr8(u.addr + 0x87, 64);
+        u.set_offset_x(c, 64);
+        u.set_offset_y(c, 64);
         assert_eq!(!objects(&mut s).is_empty(), seen, "{tile:#x}");
     }
     let mut s = stage("fogged", GAME);

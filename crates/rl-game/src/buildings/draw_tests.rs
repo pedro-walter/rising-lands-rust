@@ -25,7 +25,7 @@ fn setup(ctx: &mut Ctx, vx: u16, vy: u16) {
     VIEW_X.set(ctx, vx);
     VIEW_Y.set(ctx, vy);
     for kind in 0..28 {
-        ctx.wr16(UnitStats::BASE + kind * UnitStats::STRIDE + 8, 100);
+        UnitStats::at(kind).set_max_health(ctx, 100);
     }
     UNIT_ALWAYS_ROW.set(ctx, 0xffff);
     LIST_OWNER.set(ctx, 1);
@@ -34,10 +34,10 @@ fn setup(ctx: &mut Ctx, vx: u16, vy: u16) {
     u.set_owner(ctx, 1);
     u.set_kind(ctx, 1);
     u.set_next_tile(ctx, 0x0505);
-    ctx.wr8(u.addr + 0x91, 3);
-    ctx.wr8(u.addr + 0xa5, 2);
-    ctx.wr8(u.addr + 0xa6, 4);
-    ctx.wr16(u.addr + 0x9a, 50);
+    u.set_facing(ctx, 3);
+    u.set_frames(ctx, 2);
+    u.set_attack_frames(ctx, 4);
+    u.set_health(ctx, 50);
     let b = Building::at(0);
     b.set_kind(ctx, 0xe);
     b.set_tile(ctx, TILE);
