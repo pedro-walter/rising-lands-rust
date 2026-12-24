@@ -62,9 +62,12 @@ const DIVERS_SECTION: u32 = 0x494819;
 const CAPTAIN_KEY: u32 = 0x49480a;
 /// The key of a type's display name (`NAME`).
 const NAME_KEY: u32 = 0x494872;
+/// Key, default, the field of the stats and its width in bytes.
+type IniInt = (u32, u32, fn(UnitStats) -> u32, u8);
+
 /// The integer keys of a unit type section, in the order they are read: key, default, and the
 /// field and its width (bytes) in the type's [`UnitStats`] record. `PORTEE` is stored squared.
-const TYPE_INI_INTS: [(u32, u32, fn(UnitStats) -> u32, u8); 9] = [
+const TYPE_INI_INTS: [IniInt; 9] = [
     (0x494820, 5, UnitStats::armour_addr, 1),          // BLINDAGE
     (0x494829, 5, UnitStats::radius_addr, 2),          // RAYON
     (0x49482f, 1, UnitStats::range_sq_addr, 0),        // PORTEE (squared)
