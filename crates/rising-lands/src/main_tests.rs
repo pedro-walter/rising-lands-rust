@@ -1067,6 +1067,9 @@ fn a_failure_is_told_in_the_campaign_screens() {
         p.press(&[Enter]);
         assert_eq!(p.app.fe.as_mut().unwrap().screens().unwrap().error(), None);
         assert!(!dir.exists() && d.join("campaigns/.deleted/1/elsewhere").exists());
+        // The list, without it: nothing is left but the way back.
+        p.press(&[Enter]);
+        assert!(!p.screens() && !d.join("campaigns/.deleted/1-2").exists());
     });
     std::fs::remove_dir_all(d).unwrap();
 }

@@ -310,6 +310,7 @@ fn a_campaign_is_opened_and_left() {
     r.play(60, 1);
     let own = |r: &Run, dir: &str| std::fs::read_dir(r.user.join("campaigns").join(dir)).unwrap().count();
     assert_eq!(own(&r, "0"), 3, "its text, the checkpoint and an autosave");
+    r.play(30, 1);
     let mut c = Campaign::create(&r.user, "B", Some("original".into()), SystemTime::now()).unwrap();
     std::fs::write(c.dir.join("auto000008.sav"), "x").unwrap();
     r.k.open(&mut r.m.core, c.clone());
