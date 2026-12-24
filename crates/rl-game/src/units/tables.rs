@@ -4,7 +4,7 @@
 
 use crate::groups;
 use crate::layout::sprites::CLAN_TYPE_BYTES;
-use crate::layout::units::{CAPTAIN_BONUS, GROUP_TABLE, UNIT_BLOCKS_PTR, UNIT_STATS_NAME, UNITS_PTR, UnitStats};
+use crate::layout::units::{CAPTAIN_BONUS, GROUP_TABLE, UNIT_BLOCKS_PTR, UNITS_PTR, UnitStats};
 use crate::memory::{alloc_locked, free_locked};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::units::ops::group_record_inline;
@@ -62,18 +62,21 @@ const DIVERS_SECTION: u32 = 0x494819;
 const CAPTAIN_KEY: u32 = 0x49480a;
 /// The key of a type's display name (`NAME`).
 const NAME_KEY: u32 = 0x494872;
+/// Key, default, the field of the stats and its width in bytes.
+type IniInt = (u32, u32, fn(UnitStats) -> u32, u8);
+
 /// The integer keys of a unit type section, in the order they are read: key, default, and the
-/// offset and width (bytes) in the type's [`UnitStats`] record. `PORTEE` is stored squared.
-const TYPE_INI_INTS: [(u32, u32, u32, u8); 9] = [
-    (0x494820, 5, 0xb, 1),      // BLINDAGE
-    (0x494829, 5, 0x2a, 2),     // RAYON
-    (0x49482f, 1, 0x2c, 0),     // PORTEE (squared)
-    (0x494836, 0xbb8, 0x2e, 2), // FATIGUE
-    (0x49483e, 0x64, 0x30, 2),  // RECHARGE
-    (0x494847, 0x78, 0x0, 2),   // TMPSRECRUTE
-    (0x494853, 1, 0x2, 2),      // COUTPATATE
-    (0x49485e, 1, 0x6, 2),      // COUTROCHE
-    (0x494868, 1, 0x4, 2),      // COUTPIECE
+/// field and its width (bytes) in the type's [`UnitStats`] record. `PORTEE` is stored squared.
+const TYPE_INI_INTS: [IniInt; 9] = [
+    (0x494820, 5, UnitStats::armour_addr, 1),          // BLINDAGE
+    (0x494829, 5, UnitStats::radius_addr, 2),          // RAYON
+    (0x49482f, 1, UnitStats::range_sq_addr, 0),        // PORTEE (squared)
+    (0x494836, 0xbb8, UnitStats::fatigue_addr, 2),     // FATIGUE
+    (0x49483e, 0x64, UnitStats::reload_addr, 2),       // RECHARGE
+    (0x494847, 0x78, UnitStats::recruit_time_addr, 2), // TMPSRECRUTE
+    (0x494853, 1, UnitStats::cost_potato_addr, 2),     // COUTPATATE
+    (0x49485e, 1, UnitStats::cost_rock_addr, 2),       // COUTROCHE
+    (0x494868, 1, UnitStats::cost_piece_addr, 2),      // COUTPIECE
 ];
 
 /// Guest `0x44188b`: loads the unit values of the INI: [`CAPTAIN_BONUS`] (default 2), the type
@@ -89,18 +92,19 @@ pub fn load_ini(ctx: &mut Ctx) {
     CAPTAIN_BONUS.set(ctx, v as u16);
     load_type_row(ctx, 0x1a);
     for kind in 0..0x1au32 {
-        let rec = UnitStats::at(kind).addr;
-        let name = rec + UNIT_STATS_NAME;
+        let rec = UnitStats::at(kind);
+        let name = rec.name();
         load_type_row(ctx, kind as u8);
-        for (key, default, off, width) in TYPE_INI_INTS {
+        for (key, default, place, width) in TYPE_INI_INTS {
             let (section, key) = (ctx.host_cstr(name), ctx.host_cstr(key));
             let v = ctx.host().win32.get_private_profile_int(&section, &key, default, &file);
+            let at = place(rec);
             match width {
-                1 => ctx.wr8(rec + off, v as u8),
-                2 => ctx.wr16(rec + off, v as u16),
+                1 => ctx.wr8(at, v as u8),
+                2 => ctx.wr16(at, v as u16),
                 _ => {
-                    ctx.wr16(rec + off, v as u16);
-                    ctx.wr16(rec + off, v.wrapping_mul(v) as u16);
+                    ctx.wr16(at, v as u16);
+                    ctx.wr16(at, v.wrapping_mul(v) as u16);
                 }
             }
         }
@@ -120,7 +124,7 @@ pub fn load_type_row(ctx: &mut Ctx, row: u8) {
     ctx.with_stack(0x118, |ctx, buf| {
         let out = buf + 0xfc;
         let (section, key, default) = if (row as u32) < 0x1a {
-            (UnitStats::at(row as u32).addr + 0xc, TYPE_KEY, TYPE_DEFAULT)
+            (UnitStats::at(row as u32).name(), TYPE_KEY, TYPE_DEFAULT)
         } else {
             (LAST_SECTION, LAST_KEY, LAST_DEFAULT)
         };

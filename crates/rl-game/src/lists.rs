@@ -2,7 +2,7 @@
 //! ([`crate::layout::units::UnitList`]). A unit on a list has the flag at +0xbd
 //! ([`crate::layout::units::Unit::list_flag`]). Role inferred from these ports, *unverified*.
 
-use crate::layout::units::{UNITS_PTR, Unit, UnitList, unit};
+use crate::layout::units::{UnitList, unit};
 use crate::port::{Ctx, Mem, port};
 use crate::units;
 
@@ -10,10 +10,9 @@ use crate::units;
 /// else `0`. EAX keeps the unit's address above the low byte.
 #[port(0x472174, abi = "eax=owner:u8, edx=slot:u16 -> eax", check = 0xf25c_ecd2, clobbers = "edx, eflags")]
 pub fn unit_on_list_reg(ctx: &mut Ctx, owner: u8, slot: u16) -> u32 {
-    let p = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE);
-    let u = Unit::from_addr(p);
+    let u = unit(ctx, slot as u32);
     let hit = u.list_flag(ctx) != 0 && u.owner(ctx) == owner;
-    (p & !0xff) | hit as u32
+    (u.addr & !0xff) | hit as u32
 }
 
 /// Guest `0x4721a8`: the first slot of list `i`, or `0xffff` when the list is empty. The upper

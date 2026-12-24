@@ -93,12 +93,12 @@ fn strike_building(ctx: &mut Ctx, base: u32, bld: u16, tile: u16, kind: u8, atta
     let clan = match kind {
         1 => {
             let r = rec(ctx, attacker);
-            let ty = ctx.rd8(r + 1);
+            let ty = r.kind(ctx);
             let table = ctx.rd32(CLAN_TYPE_BYTES.get(ctx).wrapping_add(ty as u32 * 4).wrapping_add(0));
             let low = ctx.rd8(table.wrapping_add(0x1a)) as u32;
-            let field = clan_tables::entry_field(ctx, ctx.rd8(r), 5, ty, low);
+            let field = clan_tables::entry_field(ctx, r.owner(ctx), 5, ty, low);
             ecx = low.wrapping_add(field);
-            let clan = ctx.rd8(r);
+            let clan = r.owner(ctx);
             ai::unit_events::building_event(ctx, bld, 4, attacker);
             clan
         }
@@ -109,7 +109,7 @@ fn strike_building(ctx: &mut Ctx, base: u32, bld: u16, tile: u16, kind: u8, atta
             buildings::owner(ctx, attacker).0 as u8
         }
         4 => {
-            let clan = ctx.rd8(rec(ctx, attacker));
+            let clan = rec(ctx, attacker).owner(ctx);
             if weapon == 0x1d {
                 ecx = ctx.rd16(DAMAGE_WEAPON_1D.addr) as u32 / 2;
             } else if weapon == 0x1e {
@@ -144,13 +144,13 @@ fn strike_unit(ctx: &mut Ctx, base: u32, tile: u16, kind: u8, (attacker, learns)
         return;
     }
     let r = rec(ctx, uid);
-    let t1 = ctx.rd8(r + 1);
-    let o1 = ctx.rd8(r);
-    let state = ctx.rd8(r + 2);
+    let t1 = r.kind(ctx);
+    let o1 = r.owner(ctx);
+    let state = r.state(ctx);
     let controller = |ctx: &mut Ctx| players::controller(ctx, o1);
     if o1 != 200 && controller(ctx) == 1 && matches!(state, 5 | 0x12) {
         // A human unit at a store: back to the nearest one.
-        let at = ctx.rd16(r + 8);
+        let at = r.tile(ctx);
         let store = nearest_store(ctx, at, o1);
         if store & 0xffff != 0xffff {
             let centre = buildings::area::occupied_centre(ctx, store as u16);
@@ -159,20 +159,20 @@ fn strike_unit(ctx: &mut Ctx, base: u32, tile: u16, kind: u8, (attacker, learns)
     } else if o1 != 200 {
         let mut handled = false;
         if fights_back(t1) {
-            let bit = ctx.rd8(r + 0xdc);
+            let bit = r.flags_dc(ctx);
             if misc::bits::get_bit(ctx, bit, 1) == 0 && kind == 1 {
                 let ra = rec(ctx, attacker);
-                if may_provoke(ctx.rd8(ra + 1), t1) && ctx.rd8(ra) != o1 {
+                if may_provoke(ra.kind(ctx), t1) && ra.owner(ctx) != o1 {
                     handled = true;
                     let late = |ctx: &mut Ctx| {
-                        let since = TICK_COUNTER.get(ctx).wrapping_sub(ctx.rd32(r + 0x110));
-                        ctx.rd8(r + 2) == 7 || since > 0xfa
+                        let since = TICK_COUNTER.get(ctx).wrapping_sub(r.attack_tick(ctx));
+                        r.state(ctx) == 7 || since > 0xfa
                     };
                     if controller(ctx) == 1 {
                         if late(ctx) {
                             start_attack(ctx, uid, kind, attacker);
                         }
-                    } else if controller(ctx) == 2 && ctx.rd8(r + 2) == 7 {
+                    } else if controller(ctx) == 2 && r.state(ctx) == 7 {
                         start_attack(ctx, uid, kind, attacker);
                     }
                 }
@@ -181,11 +181,11 @@ fn strike_unit(ctx: &mut Ctx, base: u32, tile: u16, kind: u8, (attacker, learns)
         if !handled {
             let dest = match kind {
                 3 => buildings::area::occupied_centre(ctx, attacker) as u16,
-                1 => ctx.rd16(rec(ctx, attacker) + 0x7c),
+                1 => rec(ctx, attacker).next_tile(ctx),
                 4 => 0,
                 _ => ctx.rd16(base.wrapping_add(8)),
             };
-            let at = ctx.rd16(r + 0x7c) as u32;
+            let at = r.next_tile(ctx) as u32;
             let dir = tiles::direction_reg(ctx, dest as u32, at) as u8;
             let next = tiles::step(ctx, at, dir) & 0xffff;
             if next != 0xffff {
@@ -204,22 +204,22 @@ fn strike_unit(ctx: &mut Ctx, base: u32, tile: u16, kind: u8, (attacker, learns)
     }
     match kind {
         3 => {
-            let victim_owner = ctx.rd8(rec(ctx, uid));
+            let victim_owner = rec(ctx, uid).owner(ctx);
             let attacker_owner = buildings::owner(ctx, attacker).0 as u8;
             break_alliance(ctx, attacker_owner, victim_owner);
         }
         1 | 4 => {
-            let attacker_owner = ctx.rd8(rec(ctx, attacker));
-            let victim_owner = ctx.rd8(rec(ctx, uid));
+            let attacker_owner = rec(ctx, attacker).owner(ctx);
+            let victim_owner = rec(ctx, uid).owner(ctx);
             break_alliance(ctx, attacker_owner, victim_owner);
             let vr = rec(ctx, uid);
-            let owner = ctx.rd8(vr);
+            let owner = vr.owner(ctx);
             if owner != attacker_owner && owner == LIST_OWNER.get(ctx) {
                 let (tick, focus) = (TICK_COUNTER.get(ctx), FOCUS_TICK.get(ctx));
                 if focus > tick || tick.wrapping_sub(focus) >= 0xc8 {
                     FOCUS_TICK.set(ctx, tick);
-                    FOCUS_TILE.set(ctx, ctx.rd16(vr + 0x7c));
-                    let key = (ctx.rd8(vr + 1) as u32) << 16 | 0x700;
+                    FOCUS_TILE.set(ctx, vr.next_tile(ctx));
+                    let key = (vr.kind(ctx) as u32) << 16 | 0x700;
                     sound::start_in_bank(ctx, 0x50, key, 0x496ac8, 0, 0x100);
                 }
             }

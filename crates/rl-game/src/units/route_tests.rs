@@ -607,11 +607,11 @@ fn the_own_word_comes_from_what_the_unit_stands_on() {
     let u = ask(&mut ctx, SOLDIER, HERE, THERE, 0, 0);
     // Standing on the region of the rocks (a unit dropped there), it does not see them as blockers
     // and "reaches" the target after one step.
-    assert_eq!(u.slots(&ctx, 0), GROUND);
-    u.set_slots(&mut ctx, 0, ROCK);
+    assert_eq!(u.saved_occupants(&ctx, 0), GROUND);
+    u.set_saved_occupants(&mut ctx, 0, ROCK);
     next_random(&mut ctx, |r| r & 3 == 0);
     assert_eq!(planned(&mut ctx), (1, vec![0x0f10]));
-    assert_eq!(unit(&ctx, SLOT as u32).slots(&ctx, 0), ROCK);
+    assert_eq!(unit(&ctx, SLOT as u32).saved_occupants(&ctx, 0), ROCK);
 }
 
 #[test]

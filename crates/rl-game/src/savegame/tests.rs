@@ -641,13 +641,13 @@ pub fn map_file(ctx: &mut Ctx) -> Vec<u8> {
     u.set_kind(ctx, 2);
     u.set_state(ctx, 7);
     u.set_tile(ctx, WALKER);
-    u.set_tile_7c(ctx, WALKER);
-    u.set_tile_7e(ctx, WALKER);
+    u.set_next_tile(ctx, WALKER);
+    u.set_goal(ctx, WALKER);
     u.set_on_map(ctx, 1);
     file.extend(words(&[1, 0x314, 9]));
     file.extend(bytes_at(ctx, u.addr, 0x8c));
     file.extend([0xee; 0x200]);
-    file.extend(bytes_at(ctx, u.addr + 0x8c, 0x114 - 0x8c));
+    file.extend(bytes_at(ctx, u.word_8c_addr(), 0x114 - 0x8c));
     // Footprints, the second table of zones, the sites, the zones.
     file.extend(words(&[1, 0x0708, 0x0009]));
     file.extend(words(&[0, 9]));

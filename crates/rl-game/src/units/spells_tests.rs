@@ -33,7 +33,7 @@ fn scene(ctx: &mut Ctx, owner: u8, kind: u8) -> (Unit, Unit) {
     let p = put(ctx, PRIEST, owner, 4, HERE);
     p.set_byte_da(ctx, MANA);
     let t = put(ctx, TARGET, OTHER, kind, THERE);
-    t.set_word_9a(ctx, 77);
+    t.set_health(ctx, 77);
     (p, t)
 }
 
@@ -60,7 +60,7 @@ fn timed_spells_start_a_countdown_on_the_target() {
     let mut ctx = b.ctx();
     let (p, t) = scene(&mut ctx, HUMAN, 0);
     // It is on its way to the next tile.
-    t.set_tile_7c(&mut ctx, THERE + 1);
+    t.set_next_tile(&mut ctx, THERE + 1);
     cast(&mut ctx, PRIEST, TIMER_1, TARGET);
     assert_eq!((t.flags_dc(&ctx), t.countdown_e4(&ctx), t.countdown_ec(&ctx)), (1 << 1, 0x301, 0));
     assert_eq!(shots(&mut ctx), [flash(0x1f, THERE + 1)]);
@@ -79,7 +79,7 @@ fn a_nova_flies_from_the_priest_to_the_tile() {
     let mut b = battlefield();
     let mut ctx = b.ctx();
     let (p, _) = scene(&mut ctx, HUMAN, 0);
-    p.set_tile_7c(&mut ctx, HERE + 1);
+    p.set_next_tile(&mut ctx, HERE + 1);
     cast(&mut ctx, PRIEST, NOVA, 0x2020);
     let nova = Shot { kind: 0x1d, from: HERE + 1, to: 0x2020, offset: (0, 0), hit: (1, PRIEST, 0, 0) };
     assert_eq!(shots(&mut ctx), [nova]);
@@ -97,7 +97,7 @@ fn a_copy_of_the_target_appears_next_to_it_for_a_while() {
     let at = THERE - 0xff;
     let c = unit(&ctx, COPY as u32);
     // It serves the clan of the target.
-    assert_eq!((c.owner(&ctx), c.kind(&ctx), c.state(&ctx), c.word_9a(&ctx)), (OTHER, 7, 7, 77));
+    assert_eq!((c.owner(&ctx), c.kind(&ctx), c.state(&ctx), c.health(&ctx)), (OTHER, 7, 7, 77));
     assert_eq!((c.tile(&ctx), c.on_map(&ctx), occupant(&ctx, at)), (at, 1, Some(COPY)));
     assert_eq!((c.flags_dc(&ctx), c.countdown_e8(&ctx)), (1 << 2, 0x302));
     assert_eq!(unit(&ctx, DRIVER as u32).state(&ctx), 0, "nobody else");
@@ -113,14 +113,14 @@ fn the_copy_of_a_fighting_vehicle_gets_a_driver() {
         scene(&mut ctx, HUMAN, kind);
         cast(&mut ctx, PRIEST, COPIES, TARGET);
         let (c, d) = (unit(&ctx, COPY as u32), unit(&ctx, DRIVER as u32));
-        assert_eq!((c.kind(&ctx), c.word_9a(&ctx), c.countdown_e8(&ctx)), (kind, 77, 0x302), "type {kind:#x}");
+        assert_eq!((c.kind(&ctx), c.health(&ctx), c.countdown_e8(&ctx)), (kind, 77, 0x302), "type {kind:#x}");
         // A vehicle is made without an owner; its driver brings the clan along.
         let owner = if driven || kind == 0x10 { OTHER } else { NOBODY };
         assert_eq!(c.owner(&ctx), owner, "type {kind:#x}");
         if driven {
             assert_eq!(load(&ctx, c), [(1, DRIVER)], "type {kind:#x}");
             assert_eq!((d.kind(&ctx), d.owner(&ctx), d.state(&ctx), d.on_map(&ctx)), (9, OTHER, 0xe, 0));
-            assert_eq!((d.word_9a(&ctx), d.flags_dc(&ctx), d.countdown_e8(&ctx)), (77, 1 << 2, 0x302));
+            assert_eq!((d.health(&ctx), d.flags_dc(&ctx), d.countdown_e8(&ctx)), (77, 1 << 2, 0x302));
         } else {
             assert_eq!((d.state(&ctx), load(&ctx, c)), (0, vec![]), "type {kind:#x}");
         }

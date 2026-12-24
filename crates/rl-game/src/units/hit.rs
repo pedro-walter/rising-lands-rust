@@ -50,28 +50,28 @@ pub(super) fn hit(ctx: &mut Ctx, victim: u16, event: u8, attacker: u16, weapon: 
 fn hit_body(ctx: &mut Ctx, victim: u16, event: u8, (attacker, learns): (u16, bool), weapon: u8, base: u32) {
     let rv = rec(ctx, victim);
     let ra = rec(ctx, attacker);
-    let tile = ctx.rd16(rv + 0x7c);
+    let tile = rv.next_tile(ctx);
     // The damage byte (+0x20) and the owner byte (+0x28) stay as the stack had them when no
     // kind sets them (read only where used).
     let mut damage: Option<u8> = None;
     let mut who: Option<u8> = None;
     match event {
         1 => {
-            let (vkind, akind) = (ctx.rd8(rv + 1), ctx.rd8(ra + 1));
+            let (vkind, akind) = (rv.kind(ctx), ra.kind(ctx));
             let table = ctx.rd32(CLAN_TYPE_BYTES.get(ctx).wrapping_add(akind as u32 * 4));
-            let mut d = ctx.rd8(ra + 0xf7).wrapping_add(ctx.rd8(table.wrapping_add(vkind as u32)));
-            let field = clan_tables::entry_field(ctx, ctx.rd8(ra), 5, akind, attacker as u32) as u8;
+            let mut d = ra.damage_bonus(ctx).wrapping_add(ctx.rd8(table.wrapping_add(vkind as u32)));
+            let field = clan_tables::entry_field(ctx, ra.owner(ctx), 5, akind, attacker as u32) as u8;
             d = d.wrapping_add(field);
-            let near = super::footprint::clan_unit_near(ctx, ctx.rd8(ra), ctx.rd16(ra + 0x7c), 10) & 0xff != 0;
+            let near = super::footprint::clan_unit_near(ctx, ra.owner(ctx), ra.next_tile(ctx), 10) & 0xff != 0;
             if near {
                 d = d.wrapping_add(ctx.rd8(0x4965ac));
             }
             damage = Some(d);
             unit_event(ctx, victim, 0x48, attacker);
-            who = Some(ctx.rd8(ra));
+            who = Some(ra.owner(ctx));
         }
         3 => {
-            let vkind = ctx.rd8(rv + 1);
+            let vkind = rv.kind(ctx);
             let bkind = buildings::kind(ctx, attacker) & 0xff;
             damage = Some(buildings::type_value_reg(ctx, bkind, 1, vkind) as u8);
             who = Some(buildings::owner(ctx, attacker).0 as u8);
@@ -83,7 +83,7 @@ fn hit_body(ctx: &mut Ctx, victim: u16, event: u8, (attacker, learns): (u16, boo
             } else if weapon == 0x1e {
                 damage = Some(DAMAGE_WEAPON_1E.get(ctx));
             }
-            let class = armour_class(ctx.rd8(rv + 1));
+            let class = armour_class(rv.kind(ctx));
             // A type above 0x19 leaves the two class words as the stack had them.
             let (a, b) = match class {
                 Some(c) => (c, c),
@@ -93,50 +93,50 @@ fn hit_body(ctx: &mut Ctx, victim: u16, event: u8, (attacker, learns): (u16, boo
                 let d = damage.unwrap_or_else(|| ctx.rd8(base + 0x20));
                 damage = Some((d as i8 as i32 / 4) as u8);
             }
-            who = Some(ctx.rd8(ra));
+            who = Some(ra.owner(ctx));
         }
         8 => {
             let table = ctx.rd32(CLAN_TYPE_BYTES.get(ctx).wrapping_add(0x68));
-            damage = Some(ctx.rd8(table.wrapping_add(ctx.rd8(rv + 1) as u32)));
+            damage = Some(ctx.rd8(table.wrapping_add(rv.kind(ctx) as u32)));
         }
         9 => {
-            let d = (ctx.rd16(rv + 0x9a) / 2) as u8;
+            let d = (rv.health(ctx) / 2) as u8;
             damage = Some(if d == 0 { 1 } else { d });
         }
         _ => {}
     }
-    let mut damage = damage.unwrap_or_else(|| ctx.rd8(base + 0x20)).wrapping_sub(ctx.rd8(rv + 0xf6));
-    let field = clan_tables::entry_field(ctx, ctx.rd8(ra), 6, ctx.rd8(ra + 1), damage as u32) as u8;
+    let mut damage = damage.unwrap_or_else(|| ctx.rd8(base + 0x20)).wrapping_sub(rv.armour_bonus(ctx));
+    let field = clan_tables::entry_field(ctx, ra.owner(ctx), 6, ra.kind(ctx), damage as u32) as u8;
     damage = damage.wrapping_sub(field);
     if (damage as i8) < 0 {
         damage = 1;
     }
     tile_sound(ctx, victim, rv, 0x100);
-    if misc::bits::get_bit(ctx, ctx.rd8(rv + 0xdc), 3) != 0 {
+    if misc::bits::get_bit(ctx, rv.flags_dc(ctx), 3) != 0 {
         damage = damage.wrapping_sub(1);
     }
-    let value = ctx.rd16(rv + 0x9a);
+    let value = rv.health(ctx);
     if value as i32 > damage as i8 as i32 {
-        ctx.wr16(rv + 0x9a, value.wrapping_sub(damage as i8 as i16 as u16));
+        rv.set_health(ctx, value.wrapping_sub(damage as i8 as i16 as u16));
         return;
     }
-    if event == 1 && learns && matches!(ctx.rd8(ra + 1), 0..=0xa | 0x19) {
+    if event == 1 && learns && matches!(ra.kind(ctx), 0..=0xa | 0x19) {
         // The original compares the experience bits plus 10 with 10, which always passes: every
         // kill promotes (the other branch is never taken).
         // PIN: this always-true experience check is kept on purpose (exact behaviour). Review it
         // with the owner when the game-rule decisions come up (after the game is validated on the
         // ported code, as the owner asked); a fix goes behind a `Fix::` id in docs/FIXES.md.
-        let xp = ctx.rd8(ra + 0xaf);
-        ctx.wr8(ra + 0xaf, xp & 0xe0);
+        let xp = ra.rank_value(ctx);
+        ra.set_rank_value(ctx, xp & 0xe0);
         super::lifecycle::set_rank(ctx, attacker, (xp >> 5).wrapping_add(1));
     }
-    ctx.wr16(rv + 0x9a, 0);
-    if ctx.rd8(rv + 1) == 1 {
+    rv.set_health(ctx, 0);
+    if rv.kind(ctx) == 1 {
         effect(ctx, 6, tile, 0, [0; 5]);
     }
     super::walk::kill(ctx, victim);
-    let vkind = ctx.rd8(rv + 1);
+    let vkind = rv.kind(ctx);
     let event = if vkind == 3 || (0xb..=0x11).contains(&vkind) { 1 } else { 0 };
     let who = who.unwrap_or_else(|| ctx.rd8(base + 0x28));
-    diplomacy::grudge(ctx, ctx.rd8(rv) as u32, who as u32, event);
+    diplomacy::grudge(ctx, rv.owner(ctx) as u32, who as u32, event);
 }

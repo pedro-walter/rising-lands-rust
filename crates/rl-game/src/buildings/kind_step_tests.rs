@@ -343,15 +343,15 @@ fn a_type_0x13_feeds_its_units_when_staffed() {
     let mut b = town();
     let mut ctx = b.ctx();
     let h = manned(&mut ctx, 0x13, 0);
-    UnitStats::at(0).set_unknown_8(&mut ctx, 100);
+    UnitStats::at(0).set_max_health(&mut ctx, 100);
     let u = member(&mut ctx, h, 5, 0, AT);
     stock_up(&mut ctx, HUMAN, 10, 0, 0);
     TICK_COUNTER.set(&mut ctx, 75);
     run(&mut ctx);
-    assert_eq!(u.word_9a(&ctx), 0);
+    assert_eq!(u.health(&ctx), 0);
     member(&mut ctx, h, 1, 9, AT);
     run(&mut ctx);
-    assert_eq!(u.word_9a(&ctx), 1);
+    assert_eq!(u.health(&ctx), 1);
 }
 
 fn offer() -> u32 {

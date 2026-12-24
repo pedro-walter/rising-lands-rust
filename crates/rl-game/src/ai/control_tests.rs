@@ -65,11 +65,11 @@ fn a_unit_goes_to_its_own_tile_and_forgets_its_target() {
     let mut ctx = b.ctx();
     let c = &mut ctx;
     let u = put(c, 1, AI, 0, 0x1010);
-    u.set_tile_7c(c, 0x1212);
+    u.set_next_tile(c, 0x1212);
     u.set_state(c, 1);
     u.set_target(c, 5);
     assert_eq!(send_unit_to_tile(c, 1), UNITS_PTR.get(c));
-    assert_eq!((u.state(c), u.tile_7e(c), u.target(c)), (2, 0x1212, NONE));
+    assert_eq!((u.state(c), u.goal(c), u.target(c)), (2, 0x1212, NONE));
 }
 
 // The start of a mission.
@@ -386,7 +386,7 @@ fn assault(ctx: &mut Ctx, soldiers: &[u16], health: u16) {
     }
     let s = squad(ctx, 1, &slots);
     ai_zone(CLAN, ZONE).set_squad(ctx, s);
-    fighter(ctx, ENEMY, OTHER, VICTIM, NEAR).set_word_9a(ctx, health);
+    fighter(ctx, ENEMY, OTHER, VICTIM, NEAR).set_health(ctx, health);
     set_targets(ctx, ZONE, &[(9, 1, 1), (ENEMY, 0, 1)]);
 }
 
@@ -417,7 +417,7 @@ fn the_rest_come_until_the_damage_is_enough() {
     assert_eq!(attack(c), [1, 2, 3]);
     assert_eq!(targets(c, ZONE)[1], (ENEMY, 30, 1));
     // The enemy gets better: the last one goes as well, and then there is nobody left.
-    unit(c, ENEMY as u32).set_word_9a(c, 100);
+    unit(c, ENEMY as u32).set_health(c, 100);
     assert_eq!(attack(c), [1, 2, 3, 4]);
     assert_eq!(targets(c, ZONE)[1], (ENEMY, 40, 1));
 }

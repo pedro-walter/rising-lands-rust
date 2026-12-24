@@ -126,8 +126,8 @@ fn changed_units_enter_the_building() {
     let mut b = world();
     let c = &mut b.ctx();
     listed(c, 0, &[(1, 0, 1), (2, 0, 1), (3, 0, 1)]);
-    u(c, 1).set_word_9a(c, 1);
-    u(c, 3).set_word_9a(c, 1);
+    u(c, 1).set_health(c, 1);
+    u(c, 3).set_health(c, 1);
     kill(c, 3);
     let order = u(c, 2).order_target(c);
     enter_changed(c, 0, 3);
@@ -272,7 +272,7 @@ fn a_barracks_takes_changed_or_unfinished_units() {
     listed(&mut b.ctx(), 0, &[(1, 0, 1)]);
     let c = &mut b.ctx();
     assert_eq!(admits(c, 0, 3, 5), 0);
-    u(c, 1).set_word_9a(c, 1);
+    u(c, 1).set_health(c, 1);
     assert_eq!(admits(c, 0, 3, 5), 1);
     // Type 0xe: class 0b-11 units that changed, or are not at 5.
     Building::at(5).set_kind(c, 0xe);
@@ -284,6 +284,6 @@ fn a_barracks_takes_changed_or_unfinished_units() {
     u(c, 2).set_byte_da(c, 4);
     assert_eq!(admits(c, 0, 3, 5), 1);
     u(c, 2).set_byte_da(c, 5);
-    u(c, 1).set_word_9a(c, 1);
+    u(c, 1).set_health(c, 1);
     assert_eq!(admits(c, 0, 3, 5), 1);
 }

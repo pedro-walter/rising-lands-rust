@@ -43,7 +43,7 @@ fn game() -> FlatBackend {
     c.wr16(SLOTS + 0x14, THEIRS);
     for (i, kind) in (0..).zip(KINDS) {
         let u = put(c, 10 + i, HUMAN, kind, 0x0c05 + i);
-        u.set_word_9a(c, 50);
+        u.set_health(c, 50);
         lists::walk::add_to_list(c, 10 + i, HUMAN);
     }
     // Members of the slot buildings.

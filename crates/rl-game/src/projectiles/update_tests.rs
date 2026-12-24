@@ -44,7 +44,7 @@ fn victim(ctx: &mut Ctx, tile: u16) -> Unit {
     put(ctx, ATTACKER, HUMAN, 0, 0x3030);
     set_damage(ctx, 0, 0, 20);
     let v = put(ctx, VICTIM, OTHER, 0, tile);
-    v.set_word_9a(ctx, 100);
+    v.set_health(ctx, 100);
     v
 }
 
@@ -152,9 +152,9 @@ fn a_fire_strikes_when_it_has_burnt() {
             r.set_active(&mut ctx, 1);
             r.set_frame(&mut ctx, f);
             update(&mut ctx, r);
-            assert!(f == 0x20 || v.word_9a(&ctx) == 100, "kind {kind:#x} at frame {f}");
+            assert!(f == 0x20 || v.health(&ctx) == 100, "kind {kind:#x} at frame {f}");
         }
-        assert_eq!(v.word_9a(&ctx), health, "kind {kind:#x}");
+        assert_eq!(v.health(&ctx), health, "kind {kind:#x}");
     }
 }
 
@@ -204,7 +204,7 @@ fn a_scattered_blast_hits_its_tile_every_other_time() {
         let v = victim(&mut ctx, lands);
         ctx.state_mut().rng.seed = seed;
         update(&mut ctx, r);
-        assert_eq!((v.word_9a(&ctx), r.active(&ctx), r.target(&ctx)), (80, 0, lands), "seed {seed}");
+        assert_eq!((v.health(&ctx), r.active(&ctx), r.target(&ctx)), (80, 0, lands), "seed {seed}");
         assert!(in_flight(&ctx).iter().any(|s| s.kind == piece), "seed {seed}");
         // From where it struck to where it was aimed.
         assert_eq!(debris(&mut ctx, TARGET), [lands], "seed {seed}");
@@ -315,7 +315,7 @@ fn a_shot_strikes_where_it_lands_but_its_trail_does_not() {
         let v = victim(&mut ctx, TARGET);
         let r = landing(&mut ctx, kind, TARGET);
         update(&mut ctx, r);
-        assert_eq!((v.word_9a(&ctx), r.active(&ctx)), (health, 0), "kind {kind:#x}");
+        assert_eq!((v.health(&ctx), r.active(&ctx)), (health, 0), "kind {kind:#x}");
         let pieces = debris(&mut ctx, TARGET);
         let block: Vec<u16> = (0..9).map(|i| 0x1f1f + i / 3 * 0x100 + i % 3).collect();
         match kind {
@@ -373,6 +373,6 @@ fn a_great_nova_shakes_the_screen_and_burns_a_disc() {
         let v = victim(&mut ctx, tile);
         let r = landing(&mut ctx, 0x1e, TARGET);
         update(&mut ctx, r);
-        assert_eq!(v.word_9a(&ctx), health, "{tile:#x}");
+        assert_eq!(v.health(&ctx), health, "{tile:#x}");
     }
 }

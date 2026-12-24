@@ -13,14 +13,14 @@ fn add_remove_and_count() {
     add(&mut ctx, LIST, 2, 78);
     add(&mut ctx, LIST, 3, 77);
     assert_eq!(len(&mut ctx, LIST), 3);
-    assert_eq!(ctx.rd16(LIST + 0x66), 3);
+    assert_eq!(MemberList::from_addr(LIST).count(&ctx), 3);
     assert_eq!(count_matching(&mut ctx, LIST, 2, 77), 1);
     assert_eq!(count_matching(&mut ctx, LIST, 3, 77), 1);
     assert_eq!(count_matching(&mut ctx, LIST, 3, 1), 0);
     assert_eq!(kind_at(&mut ctx, LIST, 2) & 0xff, 3);
     assert_eq!(value_at(&mut ctx, LIST, 1) & 0xffff, 78);
     assert_eq!(remove(&mut ctx, LIST, 2, 77) & 0xffff, 77);
-    assert_eq!((len(&mut ctx, LIST), ctx.rd16(LIST + 0x66)), (2, 2));
+    assert_eq!((len(&mut ctx, LIST), MemberList::from_addr(LIST).count(&ctx)), (2, 2));
     assert_eq!(value_at(&mut ctx, LIST, 0) & 0xffff, 78);
     assert_eq!(value_at(&mut ctx, LIST, 2) & 0xffff, 0);
     assert_eq!(remove(&mut ctx, LIST, 2, 99) & 0xffff, 0xffff);
@@ -32,16 +32,16 @@ fn units_are_matched_by_type() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     crate::layout::units::UNITS_PTR.set(&mut ctx, 0x0064_0000);
-    ctx.wr8(0x0064_0000 + 0x114 + 1, 9);
+    Unit::from_addr(0x0064_0000).offset(1).set_kind(&mut ctx, 9);
     reset(&mut ctx, LIST, 4);
     add(&mut ctx, LIST, 1, 1);
     assert_eq!(count_matching(&mut ctx, LIST, 1, 9), 1);
     assert_eq!(has_plain_unit(&mut ctx, LIST) & 0xff, 1);
     assert_eq!(remove(&mut ctx, LIST, 1, 9) & 0xffff, 1);
-    assert_eq!(ctx.rd16(LIST + 0x66), 0);
+    assert_eq!(MemberList::from_addr(LIST).count(&ctx), 0);
     assert_eq!(has_plain_unit(&mut ctx, LIST) & 0xff, 0);
     // A type that fails the test of has_plain_unit.
-    ctx.wr8(0x0064_0000 + 0x114 + 1, 3);
+    Unit::from_addr(0x0064_0000).offset(1).set_kind(&mut ctx, 3);
     add(&mut ctx, LIST, 1, 1);
     assert_eq!(has_plain_unit(&mut ctx, LIST) & 0xff, 0);
 }
@@ -71,7 +71,7 @@ fn remove_at_shifts_the_later_entries() {
     add(&mut ctx, LIST, 3, 11);
     add(&mut ctx, LIST, 6, 12);
     assert_eq!(remove_at(&mut ctx, LIST, 1), 11);
-    assert_eq!((len(&mut ctx, LIST), ctx.rd16(LIST + 0x66)), (2, 2));
+    assert_eq!((len(&mut ctx, LIST), MemberList::from_addr(LIST).count(&ctx)), (2, 2));
     assert_eq!((value_at(&mut ctx, LIST, 1) & 0xffff, kind_at(&mut ctx, LIST, 1) & 0xff), (12, 6));
     assert_eq!((value_at(&mut ctx, LIST, 2) & 0xffff, kind_at(&mut ctx, LIST, 2) & 0xff), (0, 0));
 }

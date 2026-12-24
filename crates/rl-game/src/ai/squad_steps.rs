@@ -199,7 +199,7 @@ pub fn move_squad(ctx: &mut Ctx, args: u32) -> u32 {
     let squad = arg(ctx, args, 0);
     each_active(ctx, squad, |ctx, slot| {
         let u = unit_rec(ctx, slot);
-        if u.state(ctx) == 1 && ctx.rd16(u.addr.wrapping_add(0xb8)) != 0xffff {
+        if u.state(ctx) == 1 && u.target(ctx) != 0xffff {
             return;
         }
         let tile = ctx.rd16(args.wrapping_add(4));
@@ -251,7 +251,7 @@ pub fn idle(ctx: &mut Ctx, args: u32) -> u32 {
     let squad = arg(ctx, args, 0);
     each_active(ctx, squad, |ctx, slot| {
         if has_byte_72(ctx, slot) {
-            let tile = unit_rec(ctx, slot).tile_7c(ctx);
+            let tile = unit_rec(ctx, slot).next_tile(ctx);
             orders::send_to(ctx, slot, tile);
         }
     });
@@ -307,16 +307,13 @@ pub fn travel_time(ctx: &mut Ctx, args: u32) -> u32 {
     }
     let mut speed = 0x100i32;
     each_unit(ctx, squad, |ctx, slot| {
-        speed = speed.min(ctx.rd8(unit_rec(ctx, slot).addr.wrapping_add(SPEED)) as i32);
+        speed = speed.min(unit_rec(ctx, slot).speed(ctx) as i32);
     });
     let (from, to) = (arg(ctx, args, 4) as i32, arg(ctx, args, 8) as i32);
     let dx = (from % 0x100 - to % 0x100).abs();
     let dy = (from / 0x100 - to / 0x100).abs();
     (dx.max(dy).wrapping_mul(40) / speed) as u32
 }
-
-/// A unit's speed, a byte of its record.
-const SPEED: u32 = 0x98;
 
 /// Guest `0x482433`: moves the fastest unit (the byte at +0x98, above 0; the first of equals) of
 /// the squad of the second argument that the kind of the squad of the first accepts (the bit in
@@ -337,7 +334,7 @@ pub fn transfer_fastest(ctx: &mut Ctx, args: u32) -> u32 {
         let bit = Squad::from_addr(dest).kind(ctx) as u32 & 31;
         let u = unit_rec(ctx, slot);
         if UNIT_TYPE_MASKS.get(ctx, u.kind(ctx) as u32) & (1 << bit) != 0 {
-            let s = ctx.rd8(u.addr.wrapping_add(SPEED));
+            let s = u.speed(ctx);
             if s > speed {
                 (best, speed) = (slot, s);
             }
@@ -357,10 +354,10 @@ pub fn transfer_fastest(ctx: &mut Ctx, args: u32) -> u32 {
 pub fn feed_everyone(ctx: &mut Ctx, args: u32) -> u32 {
     let squad = arg(ctx, args, 0);
     each_active(ctx, squad, |ctx, slot| {
-        let u = unit_rec(ctx, slot).addr;
-        let full = ctx.rd16(u.wrapping_add(0x76));
-        ctx.wr16(u.wrapping_add(4), full);
-        ctx.wr16(u.wrapping_add(0x74), 0);
+        let u = unit_rec(ctx, slot);
+        let full = u.full_rations(ctx);
+        u.set_rations(ctx, full);
+        u.set_hunger(ctx, 0);
     });
     YES
 }

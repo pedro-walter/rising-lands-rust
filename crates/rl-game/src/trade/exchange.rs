@@ -11,7 +11,7 @@ use crate::layout::ai::AiClanB;
 use crate::layout::buildings::Building;
 use crate::layout::economy::{FOOD, METAL_SCRAPS, STONE, stock as stock_entry};
 use crate::layout::trade::*;
-use crate::layout::units::{UNITS_PTR, unit};
+use crate::layout::units::unit;
 use crate::port::{Ctx, Mem, port};
 use crate::rng;
 use crate::units;
@@ -186,7 +186,7 @@ fn take_units(ctx: &mut Ctx, clan: u8, out: u32) {
                     continue;
                 }
                 let id = groups::remove_at(ctx, list, 1);
-                let squad = ctx.rd32(UNITS_PTR.get(ctx).wrapping_add(id as u32 * 0x114).wrapping_add(0x10c));
+                let squad = unit(ctx, id as u32).squad(ctx);
                 if squad != 0xffff_ffff {
                     ai::squads::remove_unit(ctx, squad, id);
                 }

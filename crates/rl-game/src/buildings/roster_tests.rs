@@ -5,7 +5,7 @@ use super::upkeep::*;
 use crate::layout::buildings::*;
 use crate::layout::economy::{FOOD, Storage, stock};
 use crate::layout::misc::SELECTION_BYTE;
-use crate::layout::units::UNITS_PTR;
+use crate::layout::units::{UNITS_PTR, Unit};
 use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, Mem};
 
@@ -29,7 +29,7 @@ fn group_checks_of_a_building() {
     let mut ctx = b.ctx();
     let rec = Building::at(3).addr;
     UNITS_PTR.set(&mut ctx, UNITS);
-    ctx.wr8(UNITS + 5 * 0x114 + 1, 9);
+    Unit::from_addr(UNITS).offset(5).set_kind(&mut ctx, 9);
     Building::at(3).set_kind(&mut ctx, 0x15);
     assert_eq!(has_group_unit(&mut ctx, 3) & 0xff, 0);
     // One entry of kind 1 and value 9 in the list at +0xc.
@@ -44,7 +44,7 @@ fn group_checks_of_a_building() {
     assert_eq!(has_group_unit(&mut ctx, 3) & 0xff, 1);
     Building::at(3).set_kind(&mut ctx, 4);
     assert_eq!(has_group_unit(&mut ctx, 3) & 0xff, 1);
-    ctx.wr8(UNITS + 5 * 0x114 + 1, 3);
+    Unit::from_addr(UNITS).offset(5).set_kind(&mut ctx, 3);
     assert_eq!(has_group_unit(&mut ctx, 3) & 0xff, 0);
     Building::at(3).set_kind(&mut ctx, 0x15);
     assert_eq!(has_group_unit(&mut ctx, 3) & 0xff, 0);
@@ -98,12 +98,12 @@ fn group_lists_are_reset_and_filled() {
 /// target is unit 1.
 fn world(ctx: &mut Ctx) {
     UNITS_PTR.set(ctx, UNITS);
-    let unit = UNITS + 0x114;
-    ctx.wr8(unit + 1, 3);
-    ctx.wr16(unit + 0x9a, 50);
-    let stats = crate::layout::units::UnitStats::at(3).addr;
-    ctx.wr16(stats + 2, 40);
-    ctx.wr16(stats + 8, 100);
+    let unit = Unit::from_addr(UNITS).offset(1);
+    unit.set_kind(ctx, 3);
+    unit.set_health(ctx, 50);
+    let stats = crate::layout::units::UnitStats::at(3);
+    stats.set_cost_potato(ctx, 40);
+    stats.set_max_health(ctx, 100);
     let b = Building::at(2);
     b.set_owner(ctx, 1);
     ctx.wr16(b.addr + 0x88, 1);
@@ -144,11 +144,11 @@ fn paying_for_a_unit_takes_one_food_when_the_product_grows() {
     pay_food_for_unit(&mut ctx, 2, 1);
     assert_eq!(stock(1, FOOD).amount(&ctx), 10);
     // From 4 the product crosses a multiple of 100 (0 added, 1 after): one food is taken.
-    ctx.wr16(UNITS + 0x114 + 0x9a, 4);
+    Unit::from_addr(UNITS).offset(1).set_health(&mut ctx, 4);
     pay_food_for_unit(&mut ctx, 2, 1);
     assert_eq!(stock(1, FOOD).amount(&ctx), 9);
     stock(1, FOOD).set_amount(&mut ctx, 0);
-    ctx.wr16(UNITS + 0x114 + 0x9a, 4);
+    Unit::from_addr(UNITS).offset(1).set_health(&mut ctx, 4);
     pay_food_for_unit(&mut ctx, 2, 1);
     assert_eq!(UNAFFORDED_B.get(&ctx, 1), 1);
 }

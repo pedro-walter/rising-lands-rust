@@ -5,13 +5,13 @@ use super::footprint::{occupy, vacate};
 use super::ops::{deselect_if_selected, is_active, is_type_a};
 use crate::buildings::area;
 use crate::economy::stock;
-use crate::layout::units::{LIST_OWNER, UNITS_PTR, Unit, UnitList, UnitStats};
+use crate::layout::units::{LIST_OWNER, Unit, UnitList, UnitStats, unit};
 use crate::map::{scan, tiles};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::{lists, minimap, misc};
 
-fn rec(ctx: &Ctx, slot: u16) -> u32 {
-    UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE)
+fn rec(ctx: &Ctx, slot: u16) -> Unit {
+    unit(ctx, slot as u32)
 }
 
 /// Marks unit `slot` on the map ([`occupy`] at its tile), sets the byte at +0x72, and (but for
@@ -20,13 +20,13 @@ fn rec(ctx: &Ctx, slot: u16) -> u32 {
 /// not known here.
 pub(crate) fn place(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
-    let tile = ctx.rd16(r + 8) as u32;
+    let tile = r.tile(ctx) as u32;
     occupy(ctx, slot as u32, tile, 0, 0, 0, 0, 0);
-    ctx.wr8(r + 0x72, 1);
+    r.set_on_map(ctx, 1);
     let r = rec(ctx, slot);
-    let (owner, tile) = (ctx.rd8(r), ctx.rd16(r + 8));
+    let (owner, tile) = (r.owner(ctx), r.tile(ctx));
     if owner != 0xc8 && owner != 4 {
-        let (range, sight) = (ctx.rd8(r + 0xbb) as u32, ctx.rd8(r + 0xf5) as u32);
+        let (range, sight) = (r.range(ctx) as u32, r.sight_bonus(ctx) as u32);
         scan::clear_disc(ctx, tile, (range + 2 + sight) & 0xffff, owner);
         scan::watch_disc(ctx, tile, (range + sight) & 0xffff, owner);
     }
@@ -40,20 +40,20 @@ pub(crate) fn place(ctx: &mut Ctx, slot: u16) {
 #[port(0x445fbc, frame = 0x18, abi = "eax=slot:u16, edx=tile:u16", check = 0x0a5b_2a66, clobbers = "eax, edx, eflags")]
 pub fn teleport(ctx: &mut Ctx, slot: u16, tile: u16) {
     let r = rec(ctx, slot);
-    ctx.wr16(r + 0x7e, tile);
-    ctx.wr16(r + 0x7c, tile);
-    ctx.wr16(r + 8, tile);
+    r.set_goal(ctx, tile);
+    r.set_next_tile(ctx, tile);
+    r.set_tile(ctx, tile);
     deselect_if_selected(ctx, slot);
-    ctx.wr8(r + 0x88, 0);
-    let state = ctx.rd8(r + 2);
+    r.set_order_state(ctx, 0);
+    let state = r.state(ctx);
     if state != 0 && state != 4 {
-        ctx.wr8(r + 2, 7);
+        r.set_state(ctx, 7);
         deselect_if_selected(ctx, slot);
     }
-    ctx.wr16(r + 0xc0, 0xffff);
-    ctx.wr16(r + 0xb8, 0xffff);
-    ctx.wr8(r + 0x87, 0);
-    ctx.wr8(r + 0x86, 0);
+    r.set_order_target(ctx, 0xffff);
+    r.set_target(ctx, 0xffff);
+    r.set_offset_y(ctx, 0);
+    r.set_offset_x(ctx, 0);
     place(ctx, slot);
 }
 
@@ -70,19 +70,19 @@ pub fn place_on_map(ctx: &mut Ctx, slot: u16) {
 #[port(0x457058, frame = 0x10, abi = "eax=slot:u16", check = 0x4284_95e0, clobbers = "eax, eflags")]
 pub fn remove_from_map(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
-    let tile = ctx.rd16(r + 8);
+    let tile = r.tile(ctx);
     lists::leave(ctx, slot);
     vacate(ctx, slot as u32, tile as u32, 0, 0, 0, 0, 0);
-    if ctx.rd16(r + 8) != ctx.rd16(r + 0x7c) {
-        let second = ctx.rd16(r + 0x7c) as u32;
+    if r.tile(ctx) != r.next_tile(ctx) {
+        let second = r.next_tile(ctx) as u32;
         vacate(ctx, slot as u32, second, 0, 0, 0, 0, 0);
     }
-    ctx.wr8(r + 0x72, 0);
-    let owner = ctx.rd8(r);
+    r.set_on_map(ctx, 0);
+    let owner = r.owner(ctx);
     minimap::paint_tile(ctx, owner, 5, tile);
     if owner != 0xc8 && owner != 4 {
-        let radius = ctx.rd8(r + 0xbb) as u32 + ctx.rd8(r + 0xf5) as u32;
-        scan::unwatch_disc(ctx, ctx.rd16(r + 8), radius & 0xffff, owner);
+        let radius = r.range(ctx) as u32 + r.sight_bonus(ctx) as u32;
+        scan::unwatch_disc(ctx, r.tile(ctx), radius & 0xffff, owner);
     }
 }
 
@@ -98,41 +98,41 @@ fn direction(ctx: &mut Ctx, to: u16, from: u16, n: u16) -> u32 {
 #[port(0x451464, abi = "eax=slot:u16, edi=edi:u16 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn faces_target(ctx: &mut Ctx, slot: u16, edi: u16) -> u32 {
     let r = rec(ctx, slot);
-    let kind = ctx.rd8(r + 1);
-    let own = ctx.rd16(r + 8);
+    let kind = r.kind(ctx);
+    let own = r.tile(ctx);
     if kind == 0xf || kind == 0xc {
-        let to = match ctx.rd8(r + 0xb7) {
-            1 => ctx.rd16(UNITS_PTR.get(ctx).wrapping_add(ctx.rd16(r + 0xb8) as u32 * Unit::STRIDE) + 0x7c),
-            3 => area::occupied_centre(ctx, ctx.rd16(r + 0xb8)) as u16,
-            5 => ctx.rd16(r + 0xb8),
+        let to = match r.target_mode(ctx) {
+            1 => unit(ctx, r.target(ctx) as u32).next_tile(ctx),
+            3 => area::occupied_centre(ctx, r.target(ctx)) as u16,
+            5 => r.target(ctx),
             _ => edi,
         };
         let d = direction(ctx, to, own, 0x20);
-        return d & !0xff | (d as u8 == ctx.rd8(r + 0x94)) as u32;
+        return d & !0xff | (d as u8 == r.byte_94(ctx)) as u32;
     }
     let mut to = 0xffffu32;
-    match ctx.rd8(r + 0xb7) {
-        1 => to = ctx.rd16(UNITS_PTR.get(ctx).wrapping_add(ctx.rd16(r + 0xb8) as u32 * Unit::STRIDE) + 0x7c) as u32,
+    match r.target_mode(ctx) {
+        1 => to = unit(ctx, r.target(ctx) as u32).next_tile(ctx) as u32,
         3 => {
-            let id = ctx.rd16(r + 0xb8);
-            if ctx.rd8(r + 0xb0) <= 1 {
-                let near = ctx.rd16(UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE) + 0x7c);
+            let id = r.target(ctx);
+            if r.reach_sq(ctx) <= 1 {
+                let near = unit(ctx, slot as u32).next_tile(ctx);
                 to = area::footprint_neighbour(ctx, id, near as u32) & 0xffff;
             }
             if to == 0xffff {
                 to = area::occupied_centre(ctx, id) & 0xffff;
             }
         }
-        5 => to = ctx.rd16(r + 0xb8) as u32,
+        5 => to = r.target(ctx) as u32,
         _ => {}
     }
     let d = direction(ctx, to as u16, own, 8);
     let mut v = (d as u8).wrapping_mul(2).wrapping_sub(1);
     if kind == 3 {
         v = ((v as u32 + 0xb) % 0x10 + 1) as u8;
-        return (v == ctx.rd8(r + 0x91)) as u32;
+        return (v == r.facing(ctx)) as u32;
     }
-    d & !0xff | (v == ctx.rd8(r + 0x91)) as u32
+    d & !0xff | (v == r.facing(ctx)) as u32
 }
 
 /// Guest `0x453b84`: sends unit `slot` (unless its word at +4 is 4 or it is in state 0x13) into
@@ -145,46 +145,48 @@ pub fn faces_target(ctx: &mut Ctx, slot: u16, edi: u16) -> u32 {
 #[port(0x453b84, abi = "eax=slot:u16", check = 0xaa75_6cdc, clobbers = "eax, eflags")]
 pub fn flee_to_storage(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
-    if ctx.rd16(r + 4) == 4 || ctx.rd8(r + 2) == 0x13 {
+    if r.rations(ctx) == 4 || r.state(ctx) == 0x13 {
         return;
     }
-    ctx.wr16(r + 0xa0, ctx.rd8(r + 2) as u16);
-    ctx.wr16(r + 0xa2, ctx.rd16(r + 0x7e));
-    let found = scan::find_free_tile(ctx, ctx.rd16(r + 8) as u32, 0x14, 0x43, 0x43, slot) as u16;
+    let order = r.state(ctx) as u16;
+    r.set_order(ctx, order);
+    let order_tile = r.goal(ctx);
+    r.set_order_tile(ctx, order_tile);
+    let found = scan::find_free_tile(ctx, r.tile(ctx) as u32, 0x14, 0x43, 0x43, slot) as u16;
     let (to, building) = if found != 0xffff {
         (found, 0xffff)
     } else {
-        let owner = ctx.rd8(r);
+        let owner = r.owner(ctx);
         if !stock::can_afford(ctx, 3, 0, 0, owner) {
             return;
         }
-        let tile = ctx.rd16(r + 8);
+        let tile = r.tile(ctx);
         let b = super::footprint::nearest_building_in_range(ctx, tile, 0x28, 3, owner) as u16;
         if b == 0xffff {
             let list_owner = LIST_OWNER.get(ctx);
-            if owner != list_owner || ctx.rd16(r + 0x74) != 1 {
+            if owner != list_owner || r.hunger(ctx) != 1 {
                 return;
             }
-            if tiles::plane_low5_clear(ctx, ctx.rd16(r + 8) as u32, list_owner) & 0xff == 0 {
+            if tiles::plane_low5_clear(ctx, r.tile(ctx) as u32, list_owner) & 0xff == 0 {
                 return;
             }
             let loudness = super::ops::view_loudness(ctx, slot);
-            ctx.wr8(r + 0xf9, 0);
-            if ctx.rd32(r + 0x104) != 0xffff_ffff {
+            r.set_sound_flag(ctx, 0);
+            if r.sound(ctx) != 0xffff_ffff {
                 return;
             }
             let regs =
-                Regs { eax: 0x50, edx: (ctx.rd8(r + 1) as u32) << 16 | 0xc00, ebx: r + 0x104, ..Regs::default() };
+                Regs { eax: 0x50, edx: (r.kind(ctx) as u32) << 16 | 0xc00, ebx: r.sound_addr(), ..Regs::default() };
             ctx.call(0x48aa79, regs, &[loudness]);
             return;
         }
         (area::occupied_centre(ctx, b) as u16, b)
     };
-    ctx.wr16(r + 0xc2, building);
-    ctx.wr8(r + 2, 0x13);
-    ctx.wr16(r + 0x7e, to);
+    r.set_word_c2(ctx, building);
+    r.set_state(ctx, 0x13);
+    r.set_goal(ctx, to);
     deselect_if_selected(ctx, slot);
-    ctx.wr8(r + 0x88, 0);
+    r.set_order_state(ctx, 0);
 }
 
 /// Whether unit type `kind` is one of 0-3, 8, 0xb, 0xc, 0xf, 0x10, 0x12 or 0x13-0x19.
@@ -206,35 +208,35 @@ pub fn set_rank(ctx: &mut Ctx, slot: u16, level: u8) {
     // Four saved registers, a local and the return address of the calls.
     ctx.with_stack(0x18, |ctx, _| {
         let r = rec(ctx, slot);
-        let v = ctx.rd8(r + 0xaf);
-        ctx.wr8(r + 0xaf, (v & 0x1f) | (level << 5));
+        let v = r.rank_value(ctx);
+        r.set_rank_value(ctx, (v & 0x1f) | (level << 5));
         let fatigue = |ctx: &Ctx, double: bool| {
-            let f = UnitStats::at(ctx.rd8(r + 1) as u32).fatigue(ctx) as u32;
+            let f = UnitStats::at(r.kind(ctx) as u32).fatigue(ctx) as u32;
             ((if double { f * 2 } else { f }) / 100) as u8
         };
         match level {
             1 => {
-                if kind_class_rank(ctx.rd8(r + 1)) {
-                    ctx.wr8(r + 0xf7, 1);
+                if kind_class_rank(r.kind(ctx)) {
+                    r.set_damage_bonus(ctx, 1);
                 } else {
                     let v = fatigue(ctx, false);
-                    ctx.wr8(r + 0xf8, v);
+                    r.set_hunger_bonus(ctx, v);
                 }
             }
-            2 => ctx.wr8(r + 0xf6, 1),
+            2 => r.set_armour_bonus(ctx, 1),
             3 => {
-                if ctx.rd8(r + 0x72) == 0 {
-                    ctx.wr8(r + 0xf5, 1);
+                if r.on_map(ctx) == 0 {
+                    r.set_sight_bonus(ctx, 1);
                 } else {
                     remove_from_map(ctx, slot);
-                    ctx.wr8(r + 0xf5, 1);
+                    r.set_sight_bonus(ctx, 1);
                     place(ctx, slot);
                 }
             }
             4 => {
-                let double = !kind_class_rank(ctx.rd8(r + 1));
+                let double = !kind_class_rank(r.kind(ctx));
                 let v = fatigue(ctx, double);
-                ctx.wr8(r + 0xf8, v);
+                r.set_hunger_bonus(ctx, v);
             }
             _ => {}
         }
@@ -257,10 +259,10 @@ pub fn flee_clan_workers(ctx: &mut Ctx, clan: u8) {
                 continue;
             }
             let u = rec(ctx, slot);
-            if ctx.rd8(u) != clan {
+            if u.owner(ctx) != clan {
                 continue;
             }
-            if is_type_a(ctx, ctx.rd8(u + 1)) {
+            if is_type_a(ctx, u.kind(ctx)) {
                 flee_to_storage(ctx, slot);
             }
         }

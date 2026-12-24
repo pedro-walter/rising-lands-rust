@@ -5,9 +5,9 @@ use super::lifecycle::{place, teleport};
 use super::ops::deselect_if_selected;
 use crate::ai::planner::unit_event;
 use crate::groups;
-use crate::layout::units::{UNITS_PTR, Unit};
+use crate::layout::units::{MemberList, unit};
 use crate::map::tiles;
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, port};
 use crate::rules::Fix;
 
 /// Whether an occupant of type `kind` keeps its holder (a unit of types 0xb to 0x11) alive: not
@@ -39,20 +39,20 @@ pub fn take_out(ctx: &mut Ctx, slot: u16, idx: u16) {
 /// With fix C39 it goes to the nearest tile of the map that takes it; when there is none, goods
 /// are lost and a unit dies with its holder.
 pub(super) fn take_out_all(ctx: &mut Ctx, slot: u16) {
-    let list = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE).wrapping_add(0xa);
+    let list = unit(ctx, slot as u32).load();
     loop {
-        let left = ctx.rd16(list);
+        let left = list.len(ctx);
         if left == 0 {
             return;
         }
         take_out(ctx, slot, 0);
-        if !ctx.rules().has(Fix::C39) || ctx.rd16(list) != left {
+        if !ctx.rules().has(Fix::C39) || list.len(ctx) != left {
             continue;
         }
         take_out_within(ctx, slot, 0, true);
-        if ctx.rd16(list) == left {
-            let unit = ctx.rd8(list.wrapping_add(0x42)) == 1;
-            let entry = groups::remove_at(ctx, list, 0);
+        if list.len(ctx) == left {
+            let unit = list.kinds(ctx, 0) == 1;
+            let entry = groups::remove_at(ctx, list.addr, 0);
             if unit {
                 super::walk::kill(ctx, entry);
             }
@@ -62,11 +62,11 @@ pub(super) fn take_out_all(ctx: &mut Ctx, slot: u16) {
 
 /// The body of [`take_out`]; with `far` on the nearest tile of the whole map.
 fn take_out_within(ctx: &mut Ctx, slot: u16, idx: u16, far: bool) {
-    let holder = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE);
-    let list = holder.wrapping_add(0xa);
-    let tile = ctx.rd16(holder.wrapping_add(8));
-    let entry = ctx.rd16(list.wrapping_add(idx as u32 * 2 + 6));
-    match ctx.rd8(list.wrapping_add(0x42 + idx as u32)) {
+    let holder = unit(ctx, slot as u32);
+    let list = holder.load();
+    let tile = holder.tile(ctx);
+    let entry = list.values(ctx, idx as u32);
+    match list.kinds(ctx, idx as u32) {
         0 => return,
         1 => take_out_unit(ctx, slot, list, idx, tile, entry, far),
         2 => {
@@ -77,22 +77,22 @@ fn take_out_within(ctx: &mut Ctx, slot: u16, idx: u16, far: bool) {
                 tiles::find_tile_for_class(ctx, tile as u32, want) & 0xffff
             };
             if found != 0xffff {
-                let removed = groups::remove_at(ctx, list, idx);
+                let removed = groups::remove_at(ctx, list.addr, idx);
                 tiles::add_marker(ctx, found as u16, removed as u8);
             }
             return;
         }
         _ => return,
     }
-    let holder_kind = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE) + 1);
+    let holder_kind = unit(ctx, slot as u32).kind(ctx);
     if !(0xb..=0x11).contains(&holder_kind) {
         return;
     }
     let mut i = 0u16;
-    while i < ctx.rd16(list.wrapping_add(2)) {
-        if ctx.rd8(list.wrapping_add(0x42 + i as u32)) == 1 {
-            let occupant = ctx.rd16(list.wrapping_add(i as u32 * 2 + 6));
-            let kind = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(occupant as u32 * Unit::STRIDE) + 1);
+    while i < list.slots(ctx) {
+        if list.kinds(ctx, i as u32) == 1 {
+            let occupant = list.values(ctx, i as u32);
+            let kind = unit(ctx, occupant as u32).kind(ctx);
             if keeps_holder(kind) {
                 return;
             }
@@ -102,12 +102,12 @@ fn take_out_within(ctx: &mut Ctx, slot: u16, idx: u16, far: bool) {
     super::ops::reset_to_state_2(ctx, slot);
     crate::lists::leave(ctx, slot);
     super::lifecycle::remove_from_map(ctx, slot);
-    let r = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE);
-    ctx.wr8(r, 0xc8);
+    let r = unit(ctx, slot as u32);
+    r.set_owner(ctx, 0xc8);
     place(ctx, slot);
 }
 
-fn take_out_unit(ctx: &mut Ctx, slot: u16, list: u32, idx: u16, tile: u16, entry: u16, far: bool) {
+fn take_out_unit(ctx: &mut Ctx, slot: u16, list: MemberList, idx: u16, tile: u16, entry: u16, far: bool) {
     let free = if far {
         super::footprint::nearest_free(ctx, tile, entry).map_or(0xffff, |t| t as u32)
     } else {
@@ -116,28 +116,28 @@ fn take_out_unit(ctx: &mut Ctx, slot: u16, list: u32, idx: u16, tile: u16, entry
     if free == 0xffff {
         return;
     }
-    let occupant = groups::remove_at(ctx, list, idx);
-    let holder_active = !matches!(ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE) + 2), 0 | 4);
+    let occupant = groups::remove_at(ctx, list.addr, idx);
+    let holder_active = !matches!(unit(ctx, slot as u32).state(ctx), 0 | 4);
     if holder_active {
         teleport(ctx, occupant, free as u16);
     } else {
-        let o = UNITS_PTR.get(ctx).wrapping_add(occupant as u32 * Unit::STRIDE);
-        let flag = ctx.rd8(o + 0xdc);
+        let o = unit(ctx, occupant as u32);
+        let flag = o.flags_dc(ctx);
         if crate::misc::bits::get_bit(ctx, flag, 2) == 0 {
-            let o = UNITS_PTR.get(ctx).wrapping_add(occupant as u32 * Unit::STRIDE);
-            let hp = ctx.rd16(o + 0x9a);
-            ctx.wr16(o + 0x9a, hp - hp / 2);
+            let o = unit(ctx, occupant as u32);
+            let hp = o.health(ctx);
+            o.set_health(ctx, hp - hp / 2);
             teleport(ctx, occupant, free as u16);
         } else {
-            let o = UNITS_PTR.get(ctx).wrapping_add(occupant as u32 * Unit::STRIDE);
-            if !matches!(ctx.rd8(o + 2), 0 | 4) {
-                ctx.wr8(o + 2, 0);
+            let o = unit(ctx, occupant as u32);
+            if !matches!(o.state(ctx), 0 | 4) {
+                o.set_state(ctx, 0);
                 deselect_if_selected(ctx, occupant);
             }
         }
     }
-    let o = UNITS_PTR.get(ctx).wrapping_add(occupant as u32 * Unit::STRIDE);
-    if ctx.rd8(o + 1) == 9 {
+    let o = unit(ctx, occupant as u32);
+    if o.kind(ctx) == 9 {
         unit_event(ctx, occupant, 0x42, 0);
     }
 }

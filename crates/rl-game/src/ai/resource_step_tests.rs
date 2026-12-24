@@ -382,7 +382,7 @@ fn scrap_is_worked_taken_and_dropped() {
     assert_eq!(script(c, take_scrap, &[0x2121, s]), YES);
     for slot in [1, 2, 4] {
         let u = unit(c, slot);
-        assert_eq!((u.state(c), u.work_tile(c), u.tile_7e(c)), (0x10, 0x2121, 0x2121), "unit {slot}");
+        assert_eq!((u.state(c), u.work_tile(c), u.goal(c)), (0x10, 0x2121, 0x2121), "unit {slot}");
     }
     assert_eq!((unit(c, 3).state(c), handlers(c, s)), (4, 6));
     // With nothing to drop it on nearby, they only stop.

@@ -23,7 +23,7 @@ fn any_changed_counts_the_whole_list() {
     kinds(c, &[1, 1, 1], &[3]);
     assert_eq!(any_changed(c, 0), 0);
     for s in [1, 3] {
-        unit(c, s).set_word_9a(c, 1);
+        unit(c, s).set_health(c, 1);
     }
     assert_eq!(any_changed(c, 0), 1);
     // The high byte of the count stays above the answer.

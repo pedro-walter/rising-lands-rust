@@ -7,19 +7,20 @@
 //!   2 and 3, 6, 7 are plain values).
 //! * +0x66 word: a second counter, raised by [`add`] and lowered by [`remove`].
 
-use crate::layout::units::{UNITS_PTR, Unit};
-use crate::port::{Ctx, Mem, port};
+use crate::layout::units::{MemberList, Unit, unit};
+use crate::port::{Ctx, port};
 
 /// The unit type of unit `slot`.
 fn unit_kind(ctx: &Ctx, slot: u16) -> u8 {
-    ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE) + 1)
+    unit(ctx, slot as u32).kind(ctx)
 }
 
 /// Guest `0x447107`: the word at the start of `list` (its entries in use), with the upper half
 /// of the pointer above it.
 #[port(0x447107, abi = "eax=list:u32 -> eax", check = 0x9026_9fde, clobbers = "eflags")]
 pub fn len_reg(ctx: &mut Ctx, list: u32) -> u32 {
-    (list & 0xffff_0000) | ctx.rd16(list) as u32
+    let l = MemberList::from_addr(list);
+    (list & 0xffff_0000) | l.len(ctx) as u32
 }
 
 /// The number of entries in use of `list`.
@@ -31,13 +32,15 @@ pub fn len(ctx: &mut Ctx, list: u32) -> u16 {
 /// byte of that word, the rest of EAX is cleared).
 #[port(0x4470b9, abi = "eax=list:u32 -> eax", check = 0xf37b_4cdb, clobbers = "eflags")]
 pub fn is_empty_reg(ctx: &mut Ctx, list: u32) -> u32 {
-    let v = ctx.rd16(list);
+    let l = MemberList::from_addr(list);
+    let v = l.len(ctx);
     (v as u32 & 0xff00) | (v == 0) as u32
 }
 
 /// Whether `list` has no entries in use ([`is_empty_reg`]).
 pub fn is_empty(ctx: &mut Ctx, list: u32) -> bool {
-    ctx.rd16(list) == 0
+    let l = MemberList::from_addr(list);
+    l.len(ctx) == 0
 }
 
 /// Guest `0x4470d2`: whether `list` has room for `n` more (1 more for kinds 1-4): its second
@@ -45,9 +48,10 @@ pub fn is_empty(ctx: &mut Ctx, list: u32) -> bool {
 /// slot count.
 #[port(0x4470d2, abi = "eax=list:u32, edx=kind:u8, ebx=n:u16 -> eax", check = 0x46f0_6a9d, clobbers = "edx, eflags")]
 pub fn has_room(ctx: &mut Ctx, list: u32, kind: u8, n: u16) -> u32 {
+    let l = MemberList::from_addr(list);
     let n = if (1..=4).contains(&kind) { 1 } else { n as u32 };
-    let slots = ctx.rd16(list + 2) as u32;
-    let used = ctx.rd16(list + 0x66) as u32;
+    let slots = l.slots(ctx) as u32;
+    let used = l.count(ctx) as u32;
     (slots & 0xff00) | (used + n <= slots) as u32
 }
 
@@ -59,13 +63,14 @@ pub fn clear(ctx: &mut Ctx, list: u32) {
 
 /// The code of [`clear`], for the callers that make it inline (no call).
 pub(crate) fn clear_inline(ctx: &mut Ctx, list: u32) {
-    ctx.wr16(list, 0);
-    ctx.wr16(list + 0x66, 0);
-    ctx.wr16(list + 4, 0);
-    ctx.wr16(list + 2, 0);
+    let l = MemberList::from_addr(list);
+    l.set_len(ctx, 0);
+    l.set_count(ctx, 0);
+    l.set_word_4(ctx, 0);
+    l.set_slots(ctx, 0);
     for i in 0..0x1e {
-        ctx.wr16(list + 6 + i * 2, 0);
-        ctx.wr8(list + 0x42 + i, 0);
+        l.set_values(ctx, i, 0);
+        l.set_kinds(ctx, i, 0);
     }
 }
 
@@ -77,8 +82,9 @@ pub fn reset(ctx: &mut Ctx, list: u32, slots: u16) {
 
 /// The code of [`reset`], for the callers that make it inline (no call).
 pub(crate) fn reset_inline(ctx: &mut Ctx, list: u32, slots: u16) {
+    let l = MemberList::from_addr(list);
     clear_inline(ctx, list);
-    ctx.wr16(list + 2, slots);
+    l.set_slots(ctx, slots);
 }
 
 /// Guest `0x4471b8`: scans the entries of kind `kind`: for kind 1 counts those that are units
@@ -91,12 +97,13 @@ pub(crate) fn reset_inline(ctx: &mut Ctx, list: u32, slots: u16) {
     clobbers = "edx, ebx, eflags"
 )]
 pub fn count_matching(ctx: &mut Ctx, list: u32, kind: u8, val: u16) -> u32 {
+    let l = MemberList::from_addr(list);
     let mut count = 0;
     let mut i = 0u32;
-    while (i as u16) < ctx.rd16(list + 2) {
+    while (i as u16) < l.slots(ctx) {
         let idx = i & 0xffff;
-        if ctx.rd8(list + 0x42 + idx) == kind {
-            let entry = ctx.rd16(list + 6 + idx * 2);
+        if l.kinds(ctx, idx) == kind {
+            let entry = l.values(ctx, idx);
             match kind {
                 1 if unit_kind(ctx, entry) as u16 == val => count += 1,
                 2 if entry == val => count += 1,
@@ -119,14 +126,15 @@ fn counts_for_any(kind: u8) -> bool {
 /// 3, 0xb-0x10 and 0x19. AL is the result; the rest of EAX is what the scan left there.
 #[port(0x44724a, abi = "eax=list:u32 -> eax", check = 0xea59_222b, clobbers = "eflags")]
 pub fn has_plain_unit(ctx: &mut Ctx, list: u32) -> u32 {
+    let l = MemberList::from_addr(list);
     let mut eax = list;
     let mut i = 0u32;
-    while (i as u16) < ctx.rd16(list + 2) {
+    while (i as u16) < l.slots(ctx) {
         let idx = i & 0xffff;
-        let k = ctx.rd8(list + 0x42 + idx);
+        let k = l.kinds(ctx, idx);
         eax = k as u32;
         if k == 1 {
-            let slot = ctx.rd16(list + 6 + idx * 2);
+            let slot = l.values(ctx, idx);
             let off = slot as u32 * Unit::STRIDE;
             let kind = unit_kind(ctx, slot);
             let ah = counts_for_any(kind) as u32;
@@ -143,13 +151,15 @@ pub fn has_plain_unit(ctx: &mut Ctx, list: u32) -> u32 {
 /// Guest `0x4472d3`: the kind byte of entry `idx` of `list`, with the rest of the pointer above AL.
 #[port(0x4472d3, abi = "eax=list:u32, edx=idx:u16 -> eax", check = 0x5011_411e, clobbers = "edx, eflags")]
 pub fn kind_at(ctx: &mut Ctx, list: u32, idx: u16) -> u32 {
-    (list & !0xff) | ctx.rd8(list + 0x42 + idx as u32) as u32
+    let l = MemberList::from_addr(list);
+    (list & !0xff) | l.kinds(ctx, idx as u32) as u32
 }
 
 /// Guest `0x4472de`: the value of entry `idx` of `list`, with the upper half of the pointer above it.
 #[port(0x4472de, abi = "eax=list:u32, edx=idx:u16 -> eax", check = 0xc2b7_b6eb, clobbers = "edx, eflags")]
 pub fn value_at(ctx: &mut Ctx, list: u32, idx: u16) -> u32 {
-    (list & 0xffff_0000) | ctx.rd16(list + 6 + idx as u32 * 2) as u32
+    let l = MemberList::from_addr(list);
+    (list & 0xffff_0000) | l.values(ctx, idx as u32) as u32
 }
 
 /// Guest `0x4472ea`: removes the first entry of kind `kind` that is a unit of type `val` (kind 1)
@@ -164,23 +174,24 @@ pub fn value_at(ctx: &mut Ctx, list: u32, idx: u16) -> u32 {
     clobbers = "edx, ebx, eflags"
 )]
 pub fn remove(ctx: &mut Ctx, list: u32, kind: u8, val: u16) -> u32 {
+    let l = MemberList::from_addr(list);
     let mut esi = 0xffffu32;
     let mut found_at = None;
     let mut i = 0u32;
-    while (i as u16) < ctx.rd16(list) && esi & 0xffff == 0xffff {
+    while (i as u16) < l.len(ctx) && esi & 0xffff == 0xffff {
         let idx = i & 0xffff;
-        let k = ctx.rd8(list + 0x42 + idx);
+        let k = l.kinds(ctx, idx);
         if k == kind {
-            let entry = ctx.rd16(list + idx * 2 + 6);
+            let entry = l.values(ctx, idx);
             let hit = if k == 1 { unit_kind(ctx, entry) as u16 == val } else { entry == val };
             if hit {
                 if k == 1 {
-                    esi = (esi & 0xffff_0000) | ctx.rd16(list + 0x66) as u32;
+                    esi = (esi & 0xffff_0000) | l.count(ctx) as u32;
                     esi = esi.wrapping_sub(1);
-                    ctx.wr16(list + 0x66, esi as u16);
+                    l.set_count(ctx, esi as u16);
                 } else {
-                    let v = ctx.rd16(list + 0x66).wrapping_sub(1);
-                    ctx.wr16(list + 0x66, v);
+                    let v = l.count(ctx).wrapping_sub(1);
+                    l.set_count(ctx, v);
                 }
                 found_at = Some(i);
                 esi = (esi & 0xffff_0000) | entry as u32;
@@ -189,20 +200,20 @@ pub fn remove(ctx: &mut Ctx, list: u32, kind: u8, val: u16) -> u32 {
         i += 1;
     }
     if let Some(mut at) = found_at {
-        let last = ctx.rd16(list) as i32 - 1;
+        let last = l.len(ctx) as i32 - 1;
         while ((at & 0xffff) as i32) < last {
             let c = at & 0xffff;
-            let k = ctx.rd8(list + 0x43 + c);
-            ctx.wr8(list + 0x42 + c, k);
-            let v = ctx.rd16(list + c * 2 + 8);
+            let k = l.kinds(ctx, c + 1);
+            l.set_kinds(ctx, c, k);
+            let v = l.values(ctx, c + 1);
             at += 1;
-            ctx.wr16(list + c * 2 + 6, v);
+            l.set_values(ctx, c, v);
         }
         let c = at & 0xffff;
-        ctx.wr8(list + 0x42 + c, 0);
-        ctx.wr16(list + c * 2 + 6, 0);
-        let n = ctx.rd16(list).wrapping_sub(1);
-        ctx.wr16(list, n);
+        l.set_kinds(ctx, c, 0);
+        l.set_values(ctx, c, 0);
+        let n = l.len(ctx).wrapping_sub(1);
+        l.set_len(ctx, n);
     }
     esi
 }
@@ -211,21 +222,22 @@ pub fn remove(ctx: &mut Ctx, list: u32, kind: u8, val: u16) -> u32 {
 /// entries down, empties the last one and lowers the count. Returns the removed entry's value.
 #[port(0x4473cf, abi = "eax=list:u32, edx=idx:u16 -> eax", check = 0xca50_384a, clobbers = "edx, eflags")]
 pub fn remove_at(ctx: &mut Ctx, list: u32, idx: u16) -> u16 {
-    let b = ctx.rd16(list + 0x66).wrapping_sub(1);
-    ctx.wr16(list + 0x66, b);
-    let removed = ctx.rd16(list + 6 + idx as u32 * 2);
+    let l = MemberList::from_addr(list);
+    let b = l.count(ctx).wrapping_sub(1);
+    l.set_count(ctx, b);
+    let removed = l.values(ctx, idx as u32);
     let mut i = idx as u32;
-    while (i as i32) < ctx.rd16(list) as i32 - 1 {
-        let k = ctx.rd8(list + 0x43 + i);
-        ctx.wr8(list + 0x42 + i, k);
-        let v = ctx.rd16(list + i * 2 + 8);
-        ctx.wr16(list + i * 2 + 6, v);
+    while (i as i32) < l.len(ctx) as i32 - 1 {
+        let k = l.kinds(ctx, i + 1);
+        l.set_kinds(ctx, i, k);
+        let v = l.values(ctx, i + 1);
+        l.set_values(ctx, i, v);
         i = (i + 1) & 0xffff;
     }
-    ctx.wr8(list + 0x42 + i, 0);
-    ctx.wr16(list + i * 2 + 6, 0);
-    let n = ctx.rd16(list).wrapping_sub(1);
-    ctx.wr16(list, n);
+    l.set_kinds(ctx, i, 0);
+    l.set_values(ctx, i, 0);
+    let n = l.len(ctx).wrapping_sub(1);
+    l.set_len(ctx, n);
     removed
 }
 
@@ -238,13 +250,14 @@ pub fn add(ctx: &mut Ctx, list: u32, kind: u8, val: u16) {
 
 /// The code of [`add`], for the callers that make it inline (no call).
 pub(crate) fn add_inline(ctx: &mut Ctx, list: u32, kind: u8, val: u16) {
-    let b = ctx.rd16(list + 0x66).wrapping_add(1);
-    ctx.wr16(list + 0x66, b);
-    let n = ctx.rd16(list) as u32;
-    ctx.wr8(list + 0x42 + n, kind);
-    ctx.wr16(list + 6 + n * 2, val);
-    let n = ctx.rd16(list).wrapping_add(1);
-    ctx.wr16(list, n);
+    let l = MemberList::from_addr(list);
+    let b = l.count(ctx).wrapping_add(1);
+    l.set_count(ctx, b);
+    let n = l.len(ctx) as u32;
+    l.set_kinds(ctx, n, kind);
+    l.set_values(ctx, n, val);
+    let n = l.len(ctx).wrapping_add(1);
+    l.set_len(ctx, n);
 }
 
 #[cfg(test)]

@@ -64,20 +64,22 @@ view! {
         list_slots: u16 @ 0xc,
         /// Tile, `y << 8 | x` (also at +0x7c and +0x7e).
         tile: u16 @ 0x8,
-        /// Second tile copy (role *unverified*).
-        tile_7c: u16 @ 0x7c,
-        /// Third tile copy (role *unverified*).
-        tile_7e: u16 @ 0x7e,
-        /// Set to 1 by `0x449176` after it made way ahead of the unit. Role *unverified*.
-        byte_88: u8 @ 0x88,
-        /// Cleared by `0x449176` after it made way ahead of the unit. Role *unverified*.
-        byte_8b: u8 @ 0x8b,
-        /// A byte read by `0x440e31` (role *unverified*).
+        /// The tile the unit is stepping onto; [`Unit::tile`] when it stands.
+        next_tile: u16 @ 0x7c,
+        /// The tile the unit is walking to; [`Unit::tile`] when it has nowhere to go.
+        goal: u16 @ 0x7e,
+        /// How the walk to [`Unit::goal`] goes on, a state of its own (`0x44930c`): 0 steps towards the
+        /// goal, 3 asks for a route, 4 waits for it, 5 follows it, 6 waits before the next try.
+        order_state: u8 @ 0x88,
+        /// The counter of the current phase: up to 0x14 while blocked, or down to 0 at work.
+        counter: u8 @ 0x8b,
+        /// The current 32-place turret facing of types 0xc and 0xf; the type 0x11 follows its level
+        /// ([`Unit::mode`]) with it.
         byte_94: u8 @ 0x94,
-        /// A word cleared by `0x441659` and compared with a stats word by `0x4420a6` (role
-        /// *unverified*).
-        word_9a: u16 @ 0x9a,
-        /// The value `0x4414f8` ranks the units of a clan by (role *unverified*).
+        /// Health, at most the type's [`UnitStats::max_health`] (the bar of the group panel, `0x410be4`).
+        health: u16 @ 0x9a,
+        /// The rank in the top three bits ([`crate::units::state`]), experience below. `0x4414f8` ranks the
+        /// units of a clan by it.
         rank_value: u8 @ 0xaf,
         /// Range in tiles of the target search `0x453f74` (squared against the distance).
         range: u8 @ 0xbb,
@@ -85,12 +87,15 @@ view! {
         filter_byte: u8 @ 0xbc,
         /// A mode byte (0x32 and 0 matter to `0x43eb64`). Role *unverified*.
         mode: u8 @ 0xab,
-        /// Four words read through a tile occupant value (`0x42d4f8`). Role *unverified*.
-        slots: [u16; 4] @ 0xfa,
+        /// The occupant words that the unit's own have replaced on its tiles, put back when it leaves
+        /// (`0x43e138`): one, or four for a large type.
+        saved_occupants: [u16; 4] @ 0xfa,
         /// What a thief is stealing from. Width *unverified*. `docs/re/THIEF.md`.
         steal_target: u16 @ 0xc0,
         /// What a thief steals. `docs/re/THIEF.md`.
-        steal_kind: u8 @ 0xc4,
+        steal_kind: u16 @ 0xc4,
+        /// The low byte of [`Unit::steal_kind`].
+        steal_kind_low: u8 @ 0xc4,
         /// A flag set on the units in a unit list ([`UnitList`]) and cleared when one leaves
         /// (`0x472576`). Role *unverified*.
         list_flag: u8 @ 0xbd,
@@ -100,8 +105,12 @@ view! {
         squad: u32 @ 0x10c,
         /// Rations: the hunger timer takes one each time it runs out (`0x452cc8`).
         rations: u16 @ 0x4,
+        /// Set to 4 with a new unit, never read as far as known. Role *unverified*.
+        byte_6: u8 @ 0x6,
         /// Entries in the unit's load, a group list ([`crate::groups`]) that starts here.
         load_len: u16 @ 0xa,
+        /// Cleared with the load, never read ([`MemberList::word_4`]).
+        load_word_4: u16 @ 0xe,
         /// The values of the load's entries.
         load_values: [u16; 30] @ 0x10,
         /// The kinds of the load's entries (2: a gathered piece).
@@ -118,8 +127,14 @@ view! {
         dest: u16 @ 0x80,
         /// What [`Unit::dest`] is: 0 nothing, 1 a tile, 2 a building.
         dest_mode: u8 @ 0x82,
-        /// The argument of the group action (state 0x11); the low byte is the marker kind unloaded.
+        /// The argument of the group action (state 0x11).
         action_arg: u16 @ 0x84,
+        /// The low byte of [`Unit::action_arg`]: the marker kind unloaded.
+        action_marker: u8 @ 0x84,
+        /// The dwords that end at [`Unit::offset_x`] and [`Unit::offset_y`]: the unit step tests the
+        /// offsets as their top bytes.
+        dword_83: u32 @ 0x83,
+        dword_84: u32 @ 0x84,
         /// Fraction of a tile walked, x and y.
         offset_x: u8 @ 0x86,
         offset_y: u8 @ 0x87,
@@ -137,6 +152,8 @@ view! {
         /// How far the unit is on its way to the next tile (of 32), and what one tick adds.
         progress: u8 @ 0x97,
         speed: u8 @ 0x98,
+        /// Set per type to 0, 2 or 3: how far the drawn unit shakes while it moves (0: not at all).
+        shake: u8 @ 0x99,
         /// The order a walk (state 0x13) interrupted, a state number.
         order: u16 @ 0xa0,
         /// The tile that order was heading for.
@@ -176,6 +193,12 @@ view! {
         flags_dc: u8 @ 0xdc,
         countdown_e4: u32 @ 0xe4,
         countdown_ec: u32 @ 0xec,
+        /// Their low words, which are what is tested for the end.
+        countdown_e4_low: u16 @ 0xe4,
+        countdown_ec_low: u16 @ 0xec,
+        /// All four by INI section, 0 to 3 (`0x44ff7f` starts one): entry 1 is
+        /// [`Unit::countdown_e4`], 3 is [`Unit::countdown_ec`].
+        countdowns: [u32; 4] @ 0xe0,
         /// Set while the unit's sound is one of movement. Role inferred, *unverified*.
         sound_flag: u8 @ 0xf9,
         /// Ticks since the last shot, up to the reload time.
@@ -197,13 +220,57 @@ view! {
         /// The squared distance the unit can attack over.
         reach_sq: u8 @ 0xb0,
         countdown_e8: u32 @ 0xe8,
+        /// The rank marker of the unit is drawn while this is set. Role *unverified*.
+        byte_ba: u8 @ 0xba,
+        /// Cleared by `0x457b87`, never read as far as known. Roles *unverified*.
+        word_8c: u16 @ 0x8c,
+        byte_8e: u8 @ 0x8e,
+        byte_9e: u8 @ 0x9e,
+        byte_aa: u8 @ 0xaa,
+        byte_b6: u8 @ 0xb6,
+        /// Set to 0x63 by `0x457b87`. Role *unverified*.
+        byte_9c: u8 @ 0x9c,
+        /// Set per type by `0x457350`. Roles *unverified*.
+        byte_9d: u8 @ 0x9d,
+        byte_ac: u8 @ 0xac,
+        byte_ad: u8 @ 0xad,
         /// The INI section ([`crate::layout::sections::IniSection`]) a type 4 unit casts in state 0x18.
         spell: u8 @ 0xf4,
         /// What the unit's rank takes off the damage it takes, and adds to the damage it does.
         armour_bonus: u8 @ 0xf6,
         damage_bonus: u8 @ 0xf7,
+        /// The last [`Unit::state`] the AI reacted to (`0x483ed7`).
+        seen_state: u8 @ 0x10a,
+        /// The last [`Unit::phase`] the AI reacted to (`0x483ed7`).
+        seen_phase: u8 @ 0x10b,
         /// The tick of the last attack order given to it (`0x473dbf`).
         attack_tick: u32 @ 0x110,
+    }
+}
+
+impl Unit {
+    /// The unit's load as a group list.
+    pub const fn load(self) -> MemberList {
+        MemberList::from_addr(self.load_len_addr())
+    }
+}
+
+view! {
+    /// A group list ([`crate::groups`]), 0x68 bytes: a unit's load ([`Unit::load`]) and the records of
+    /// [`GROUP_TABLE`]. A load's fields have names in [`Unit`] as well.
+    pub MemberList, stride 0x68 {
+        /// Entries in use.
+        len: u16 @ 0x0,
+        /// Entry slots to scan, and the room there is.
+        slots: u16 @ 0x2,
+        /// Cleared with the list. Role *unverified*.
+        word_4: u16 @ 0x4,
+        /// The entries: a unit slot, a marker kind, ..
+        values: [u16; 30] @ 0x6,
+        /// What each entry is: 1 a unit, 2 a gathered piece; 0 free.
+        kinds: [u8; 30] @ 0x42,
+        /// The room taken, compared with [`MemberList::slots`].
+        count: u16 @ 0x66,
     }
 }
 
@@ -233,8 +300,8 @@ view! {
         cost_piece: u16 @ 0x4,
         /// Cost in rock (`COUTROCHE`).
         cost_rock: u16 @ 0x6,
-        /// Word read by the building walk of types 0xb-0x19 (role unverified).
-        unknown_8: u16 @ 0x8,
+        /// The most [`Unit::health`] a unit of the type can have.
+        max_health: u16 @ 0x8,
         /// `BLINDAGE` (armour); never read by the game (C01 in `docs/FIXES.md`).
         armour: u8 @ 0xb,
         /// `RAYON`.
@@ -245,11 +312,19 @@ view! {
         fatigue: u16 @ 0x2e,
         /// `RECHARGE`.
         reload: u16 @ 0x30,
+        /// The low bytes of the radius, the squared range and the reload time: what a new unit gets.
+        radius_low: u8 @ 0x2a,
+        range_sq_low: u8 @ 0x2c,
+        reload_low: u8 @ 0x30,
     }
 }
 
-/// Offset of the type name in a [`UnitStats`] record (also the INI section, `NAME`, 30 bytes).
-pub const UNIT_STATS_NAME: u32 = 0xc;
+impl UnitStats {
+    /// Offset of the type name in a [`UnitStats`] record (also the INI section, `NAME`, 30 bytes).
+    pub fn name(self) -> u32 {
+        self.addr + 0xc
+    }
+}
 
 /// The channel of the sound that warns the player of an attack on his units (`0x450874`).
 pub const ALARM_SOUND: Global<u32> = Global::new(0x496ac8);

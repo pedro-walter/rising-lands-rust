@@ -2,16 +2,16 @@
 //! *unverified*.
 
 use crate::clan_tables::entry_field;
-use crate::layout::units::{UNITS_PTR, Unit};
-use crate::port::{Ctx, Mem, port};
+use crate::layout::units::{Unit, unit};
+use crate::port::{Ctx, port};
 use crate::units::ops::kind_code;
 
 /// Units in the table.
 const SLOTS: u32 = 0x320;
 
 /// The address of the record of unit `slot`.
-fn rec(ctx: &Ctx, slot: u32) -> u32 {
-    UNITS_PTR.get(ctx).wrapping_add(slot * Unit::STRIDE)
+fn rec(ctx: &Ctx, slot: u32) -> Unit {
+    unit(ctx, slot)
 }
 
 /// Guest `0x448270`: field 12 of the clan entry of unit type 4 for `clan`, plus 10 (in AL; the
@@ -28,17 +28,17 @@ pub fn type4_cap_reg(ctx: &mut Ctx, clan: u8) -> u32 {
 pub fn add_capped_da(ctx: &mut Ctx, slot: u16, delta: u8) {
     let off = slot as u32 * Unit::STRIDE;
     let r = rec(ctx, slot as u32);
-    let v = ctx.rd8(r + 0xda).wrapping_add(delta);
-    ctx.wr8(r + 0xda, v);
+    let v = r.byte_da(ctx).wrapping_add(delta);
+    r.set_byte_da(ctx, v);
     let r = rec(ctx, slot as u32);
-    let (owner, kind) = (ctx.rd8(r), ctx.rd8(r + 1));
+    let (owner, kind) = (r.owner(ctx), r.kind(ctx));
     let cap = (entry_field(ctx, owner, 0xc, kind, off) & 0xffff) as i32 + 10;
-    if ctx.rd8(r + 0xda) as i32 >= cap {
+    if r.byte_da(ctx) as i32 >= cap {
         let r = rec(ctx, slot as u32);
-        let (owner, kind) = (ctx.rd8(r), ctx.rd8(r + 1));
+        let (owner, kind) = (r.owner(ctx), r.kind(ctx));
         let c = entry_field(ctx, owner, 0xc, kind, off) as u8;
         let r = rec(ctx, slot as u32);
-        ctx.wr8(r + 0xda, c.wrapping_add(10));
+        r.set_byte_da(ctx, c.wrapping_add(10));
     }
 }
 
@@ -49,13 +49,13 @@ pub fn add_capped_da(ctx: &mut Ctx, slot: u16, delta: u8) {
 pub fn set_list_slots(ctx: &mut Ctx, clan: u8) {
     for slot in 0..SLOTS {
         let r = rec(ctx, slot);
-        if matches!(ctx.rd8(r + 2), 0 | 4) || ctx.rd8(r) != clan {
+        if matches!(r.state(ctx), 0 | 4) || r.owner(ctx) != clan {
             continue;
         }
-        let kind = ctx.rd8(r + 1);
+        let kind = r.kind(ctx);
         let code = kind_code(ctx, kind);
         let v = entry_field(ctx, clan, 1, kind, slot);
-        ctx.wr16(r + 0xc, v.wrapping_add(code) as u16);
+        r.set_list_slots(ctx, v.wrapping_add(code) as u16);
     }
 }
 

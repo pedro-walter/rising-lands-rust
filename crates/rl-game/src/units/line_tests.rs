@@ -157,9 +157,9 @@ fn a_unit_on_its_way_in_the_same_direction_is_no_obstacle() {
     crate::units::footprint::occupy(&mut ctx, MATE as u32, 0x1010, 0, 0, 0, 0, 0);
     mate.set_facing_want(&mut ctx, 9);
     for answer in [false, true] {
-        mate.set_tile_7e(&mut ctx, 0x1010);
+        mate.set_goal(&mut ctx, 0x1010);
         assert!(!can_stand_with(&mut ctx, 0x1010, 9, answer), "it stands still");
-        mate.set_tile_7e(&mut ctx, 0x1020);
+        mate.set_goal(&mut ctx, 0x1020);
         assert!(can_stand_with(&mut ctx, 0x1010, 9, answer), "it moves on");
         assert!(!can_stand_with(&mut ctx, 0x1010, 1, answer), "it comes the other way");
     }

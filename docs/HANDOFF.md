@@ -10,7 +10,7 @@ On master today: P6-55, 56 (playtest fixes, calmer waves), 45 (mods), 58 (second
 
 1. **P6-30 (projectiles), P6-59 (a change of rules counts from the next load or mission) and MP-06 (the pairs `ai-ally`, `ai-long` under `fixed`) are merged (2026-12-24).** Owner, same day: the screenshots of P6-59 are fine, the row stays
    `REGRAS DO JOGO` for now (P6-51 looks at the label again). **Part C goes on in small slices** (order in `batches/P6-30.md`: P6-20, P6-21, then P6-31), and is decided again before the units (P6-33).
-2. Two lanes, one or two agents at a time: P6-51 (campaign menu), then P6-52 (mission select, no batch file yet) and the menu half of P6-48; and P6-20 (named unit fields), then P6-21.
+2. P6-20 (named unit fields, check `tools/unit_offsets.py`) is merged (2026-12-24). Two lanes, one or two agents at a time: P6-51 (campaign menu), then P6-52 (mission select; its questions wait for the owner) and the menu half of P6-48; and P6-21 (named building fields), then P6-31.
 3. P6-57 (unit names and English words in the texts) is pinned until the owner takes it up; change no such text before.
 
 Pace (owner, 2026-12-23): **two agents at once** at most, each in its own worktree, reviewed and merged by the main session; the queue's cloud stays **off**. This replaces "one batch at a time" below.

@@ -139,7 +139,7 @@ fn rec() -> Building {
 
 /// A unit of type 9 in the building's group.
 fn man(ctx: &mut Ctx) {
-    ctx.wr8(UNITS + UNIT as u32 * Unit::STRIDE + 1, 9);
+    Unit::from_addr(UNITS).offset(UNIT as i32).set_kind(ctx, 9);
     groups::add(ctx, rec().addr + 0xc, 1, UNIT);
 }
 

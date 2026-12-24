@@ -5,15 +5,13 @@
 use super::planner::{nearest_building, zone_add_target};
 use super::{attack, control, planner, tasks, zones};
 use crate::layout::ai::AiClan;
-use crate::layout::units::{UNITS_PTR, Unit};
+use crate::layout::units::{self, UNITS_PTR};
 use crate::port::{Ctx, Mem, port};
 use crate::units::{lifecycle, ops, records, state};
 use crate::{buildings, players};
 
 /// The first squad record; the dword at +0xc of a squad is the zone it serves (-1 for none).
 const SQUADS: u32 = 0x51a9e0;
-/// The dword at +0x10c of a unit: the squad it belongs to.
-const UNIT_SQUAD: u32 = 0x10c;
 
 /// Guest `0x484808`: tells the AI of the owner of building `id` (when it is a clan below 4 run by
 /// the computer, controller 2) about `event`: 1 a building was added, 2 one was lost, 3 one
@@ -91,21 +89,17 @@ pub fn flee_to_nearest_building(ctx: &mut Ctx, slot: u32) {
         return;
     }
     let building = nearest_building(ctx, id) as u16;
-    let off = slot.wrapping_mul(Unit::STRIDE);
     if building == 0xffff {
-        let table = UNITS_PTR.get(ctx);
-        let v = ctx.rd16(table.wrapping_add(off).wrapping_add(0x76));
-        ctx.wr16(table.wrapping_add(off).wrapping_add(4), v);
-        let table = UNITS_PTR.get(ctx);
-        ctx.wr16(table.wrapping_add(off).wrapping_add(0x74), 0);
+        let u = units::unit(ctx, slot);
+        let v = u.full_rations(ctx);
+        u.set_rations(ctx, v);
+        units::unit(ctx, slot).set_hunger(ctx, 0);
         return;
     }
     state::save_state(ctx, id);
     let centre = buildings::area::occupied_centre(ctx, building) as u16;
-    let table = UNITS_PTR.get(ctx);
-    ctx.wr16(table.wrapping_add(off).wrapping_add(0xc2), building);
-    let table = UNITS_PTR.get(ctx);
-    ctx.wr8(table.wrapping_add(off).wrapping_add(2), 0x13);
+    units::unit(ctx, slot).set_word_c2(ctx, building);
+    units::unit(ctx, slot).set_state(ctx, 0x13);
     ops::set_tile_7e(ctx, id, centre);
 }
 
@@ -125,9 +119,8 @@ fn zone_or_task(ctx: &mut Ctx, first: u32, second: u32, cmd: i32) {
             tasks::add(ctx, owner, 0x13, near, 0, 0, 0, 0, 0);
         } else {
             zones::add_zone(ctx, owner, tile, 5, zone);
-            let squad =
-                ctx.rd32(UNITS_PTR.get(ctx).wrapping_add(first.wrapping_mul(Unit::STRIDE)).wrapping_add(UNIT_SQUAD));
-            let second_owner = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(second.wrapping_mul(Unit::STRIDE)));
+            let squad = units::unit(ctx, first).squad(ctx);
+            let second_owner = units::unit(ctx, second).owner(ctx);
             tasks::add(ctx, owner, cmd, second_owner as u32, tile, squad, 0, 0, 0);
         }
     } else if zone_add_target(ctx, owner, zone, second) & 0xff == 1 {
@@ -169,16 +162,15 @@ pub fn zone_or_task_20(ctx: &mut Ctx, first: u32, second: u32) {
 /// Adds `target` as a target of the zone of the squad of unit `unit` (nothing without a squad
 /// record or zone), and resets the zone's task when it was added.
 fn squad_target(ctx: &mut Ctx, unit: u32, target: u32) {
-    let off = unit.wrapping_mul(Unit::STRIDE);
-    let squad = ctx.rd32(UNITS_PTR.get(ctx).wrapping_add(off).wrapping_add(UNIT_SQUAD));
+    let squad = units::unit(ctx, unit).squad(ctx);
     let rec = squad.wrapping_shl(5).wrapping_add(SQUADS);
     if rec == 0 || ctx.rd32(rec.wrapping_add(0xc)) == u32::MAX {
         return;
     }
     let zone = ctx.rd32(rec.wrapping_add(0xc));
-    let owner = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(off)) as u32;
+    let owner = units::unit(ctx, unit).owner(ctx) as u32;
     if zone_add_target(ctx, owner, zone, target) & 0xff == 1 {
-        let owner = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(off)) as u32;
+        let owner = units::unit(ctx, unit).owner(ctx) as u32;
         let zone = ctx.rd32(rec.wrapping_add(0xc));
         super::control::reset_zone_task(ctx, owner, zone, u32::MAX);
     }
@@ -268,22 +260,22 @@ pub fn unit_state_changed(ctx: &mut Ctx, slot: u16) {
     // call; `locals` is the pushed slot, the locals follow it.
     ctx.with_stack(0x30, |ctx, base| {
         let locals = base + 4;
-        let unit = UNITS_PTR.get(ctx).wrapping_add((slot as u32).wrapping_mul(Unit::STRIDE));
-        if ctx.rd8(unit + 2) == ctx.rd8(unit + 0x10a) && ctx.rd8(unit + 0x89) == ctx.rd8(unit + 0x10b) {
+        let unit = units::unit(ctx, slot as u32);
+        if unit.state(ctx) == unit.seen_state(ctx) && unit.phase(ctx) == unit.seen_phase(ctx) {
             return;
         }
-        let v = ctx.rd8(unit + 2);
-        ctx.wr8(unit + 0x10a, v);
-        let v = ctx.rd8(unit + 0x89);
-        ctx.wr8(unit + 0x10b, v);
-        if ctx.rd8(unit) >= 4 {
+        let v = unit.state(ctx);
+        unit.set_seen_state(ctx, v);
+        let v = unit.phase(ctx);
+        unit.set_seen_phase(ctx, v);
+        if unit.owner(ctx) >= 4 {
             return;
         }
-        let owner = ctx.rd8(unit) as u32;
+        let owner = unit.owner(ctx) as u32;
         if players::controller_reg(ctx, owner) & 0xff != 2 {
             return;
         }
-        let squad_index = ctx.rd32(unit + UNIT_SQUAD);
+        let squad_index = unit.squad(ctx);
         if squad_index == u32::MAX {
             return;
         }
@@ -307,16 +299,16 @@ pub fn unit_state_changed(ctx: &mut Ctx, slot: u16) {
         let mut mask = 0u32;
         let (mut unit_event, mut building_event_kind, mut building_id) = (None, None, None);
         while ctx.rd8(rule) != 0xff {
-            let kind_ok = ctx.rd8(rule) == ctx.rd8(unit + 1) && ctx.rd8(rule + 1) == ctx.rd8(unit + 2);
+            let kind_ok = ctx.rd8(rule) == unit.kind(ctx) && ctx.rd8(rule + 1) == unit.state(ctx);
             let r2 = ctx.rd8(rule + 2);
-            if kind_ok && (r2 == 0xff || r2 == ctx.rd8(unit + 0x89)) {
+            if kind_ok && (r2 == 0xff || r2 == unit.phase(ctx)) {
                 mask |= 1u32 << (ctx.rd8(rule + 4) & 31);
-                if let Some(v) = rule_value(ctx, unit, ctx.rd16(rule + 6), ctx.rd8(rule + 5)) {
+                if let Some(v) = rule_value(ctx, unit.addr, ctx.rd16(rule + 6), ctx.rd8(rule + 5)) {
                     value = v;
                 }
                 unit_event = Some(ctx.rd8(rule + 3));
                 building_event_kind = Some(ctx.rd8(rule + 8));
-                if let Some(v) = rule_value(ctx, unit, ctx.rd16(rule + 0xa), ctx.rd8(rule + 9)) {
+                if let Some(v) = rule_value(ctx, unit.addr, ctx.rd16(rule + 0xa), ctx.rd8(rule + 9)) {
                     building_id = Some(v);
                 }
             }
@@ -325,8 +317,7 @@ pub fn unit_state_changed(ctx: &mut Ctx, slot: u16) {
         if mask == 0 {
             return;
         }
-        let squad_index =
-            ctx.rd32(UNITS_PTR.get(ctx).wrapping_add((slot as u32).wrapping_mul(Unit::STRIDE)) + UNIT_SQUAD);
+        let squad_index = units::unit(ctx, slot as u32).squad(ctx);
         let squad = squad_index.wrapping_shl(5).wrapping_add(SQUADS);
         if squad == 0 {
             return;
@@ -359,21 +350,21 @@ pub fn unit_state_changed(ctx: &mut Ctx, slot: u16) {
 pub fn unit_retarget(ctx: &mut Ctx, slot: u32) -> u32 {
     // Three saved registers and the return address of each call.
     ctx.with_stack(0xc, |ctx, _| {
-        let unit = UNITS_PTR.get(ctx).wrapping_add(slot.wrapping_mul(Unit::STRIDE));
-        let squad = ctx.rd32(unit + UNIT_SQUAD).wrapping_shl(5).wrapping_add(SQUADS);
+        let unit = units::unit(ctx, slot);
+        let squad = unit.squad(ctx).wrapping_shl(5).wrapping_add(SQUADS);
         if squad == 0 {
-            return unit;
+            return unit.addr;
         }
         let found = if ctx.rd32(squad + 0xc) == u32::MAX {
             0xffff
         } else {
-            let kind = ctx.rd8(unit + 0xb7);
+            let kind = unit.target_mode(ctx);
             if kind == 3 || kind == 1 {
-                let mut id = ctx.rd16(unit + 0xb8) as u32;
+                let mut id = unit.target(ctx) as u32;
                 if kind == 3 {
                     id |= 0x8000;
                 }
-                let owner = ctx.rd8(unit) as u32;
+                let owner = unit.owner(ctx) as u32;
                 let zone = ctx.rd32(squad + 0xc);
                 control::zone_remove_target(ctx, owner, zone, id);
             }
@@ -383,12 +374,10 @@ pub fn unit_retarget(ctx: &mut Ctx, slot: u32) -> u32 {
         if found != 0xffff {
             return found;
         }
-        let table = UNITS_PTR.get(ctx);
-        let rec = slot.wrapping_mul(Unit::STRIDE);
-        let tile = ctx.rd16(table.wrapping_add(rec).wrapping_add(0x7c));
+        let tile = units::unit(ctx, slot).next_tile(ctx);
         crate::units::orders::send_to(ctx, slot as u16, tile);
         let table = UNITS_PTR.get(ctx);
-        ctx.wr16(table.wrapping_add(rec).wrapping_add(0xb8), 0xffff);
+        units::unit(ctx, slot).set_target(ctx, 0xffff);
         table
     })
 }

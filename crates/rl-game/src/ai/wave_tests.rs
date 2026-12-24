@@ -757,7 +757,7 @@ fn a_squad_joins_the_one_with_the_same_order() {
     assert_eq!(orders(c), want);
     assert_eq!((members(c, first), members(c, other), members(c, late)), (vec![4, 3, 1], vec![2], vec![]));
     for slot in [3, 4] {
-        assert_eq!((unit(c, slot).state(c), unit(c, slot).tile_7e(c)), (2, 0x2020));
+        assert_eq!((unit(c, slot).state(c), unit(c, slot).goal(c)), (2, 0x2020));
     }
     assert_eq!(unit(c, 1).state(c), 7, "it goes on as before");
     assert_eq!((woken(c, waiting), queued(c, MONSTERS)), (Some(1), tasks));
@@ -849,7 +849,7 @@ fn a_march_starts_out_again_after_450_ticks() {
     tick(c);
     assert_eq!(o.timer(c), MARCH_TICKS);
     for slot in [1, 2] {
-        assert_eq!((unit(c, slot).state(c), unit(c, slot).tile_7e(c)), (2, 0x2020));
+        assert_eq!((unit(c, slot).state(c), unit(c, slot).goal(c)), (2, 0x2020));
     }
     assert_eq!((unit(c, 3).state(c), MonsterOrder::at(0).timer(c)), (7, roaming), "another order");
     assert_eq!(orders(c).len(), 2);
@@ -1095,7 +1095,7 @@ fn a_march_ends_when_nobody_is_left() {
     // The last order took the place of the ended one and had its turn there.
     assert_eq!(orders(c), [(MARCH, march, 0x2222, 1), (MARCH, other, 0x2121, 0)]);
     assert_eq!([0, 1].map(|i| MonsterOrder::at(i).timer(c)), [MARCH_TICKS, MARCH_TICKS - 1]);
-    assert_eq!(unit(c, 1).tile_7e(c), 0x2222);
+    assert_eq!(unit(c, 1).goal(c), 0x2222);
     assert_eq!((MONSTER_ORDER_TOTAL.get(c), lost(c)), (7, vec![]));
     assert_eq!([gone, march, other].map(|s| is_used(c, s)), [false, true, true]);
 }
@@ -1136,7 +1136,7 @@ const STORAGES: [u16; 4] = [0x2000, 0x2100, 0x2200, 0x2300];
 /// A lone squad without an order, with one unit of type `kind`; an ambush point, a marked tile and a
 /// storage of each clan to go to.
 fn seeker(ctx: &mut Ctx, kind: u8) -> u32 {
-    put(ctx, 1, 4, kind, 0x0505).set_tile_7c(ctx, HERE);
+    put(ctx, 1, 4, kind, 0x0505).set_next_tile(ctx, HERE);
     let s = pack(ctx, &[1]);
     lose(ctx, &[s]);
     WAVES_STARTED.set(ctx, 1);

@@ -7,7 +7,7 @@ use crate::layout::TICK_COUNTER;
 use crate::layout::map::VIEW_H;
 use crate::layout::misc::{STEP_BOX_SHOWN, STEP_COUNT, STEP_KEY, STEP_LIMIT, STEP_VALUE};
 use crate::layout::sprites::VIEW_LIMITS;
-use crate::layout::units::{LIST_OWNER, UNITS_PTR, UnitStats};
+use crate::layout::units::{LIST_OWNER, UnitStats, unit};
 use crate::layout::video::{VIDEO_BYTE, VIDEO_WORD};
 use crate::port::{Ctx, Mem, port};
 use crate::sprites::{self, runs};
@@ -81,26 +81,26 @@ fn copy(ctx: &mut Ctx, from: u32, to: u32, n: u32) {
     clobbers = "eax, edx, ebx, eflags"
 )]
 pub fn draw_unit_row(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
-    let rec = |ctx: &Ctx| UNITS_PTR.get(ctx).wrapping_add(id as u32 * 0x114);
+    let rec = |ctx: &Ctx| unit(ctx, id as u32);
     if units::records::owner(ctx, id) != LIST_OWNER.get(ctx) {
         return;
     }
     let esi = rec(ctx);
-    let kind = ctx.rd8(esi + 1);
-    let health = ctx.rd16(esi + 0x9a) as i32 * 100;
+    let kind = esi.kind(ctx);
+    let health = esi.health(ctx) as i32 * 100;
     let stat = units::records::stat_word_4(ctx, id) as i32;
     let pct = (health / stat) as u16;
     panels::draw_level_bar(ctx, x, y, pct);
     let (mx, my) = (x.wrapping_sub(8), y.wrapping_sub(2));
     let r = rec(ctx);
-    let steady = ctx.rd16(r + 4) == ctx.rd16(r + 0x76) && ctx.rd16(r + 0x74) < 100;
+    let steady = r.rations(ctx) == r.full_rations(ctx) && r.hunger(ctx) < 100;
     let marker =
-        if steady && LIST_OWNER.get(ctx) == ctx.rd8(esi) { (ctx.rd16(esi + 0x74) / 5).is_multiple_of(2) } else { true };
+        if steady && LIST_OWNER.get(ctx) == esi.owner(ctx) { (esi.hunger(ctx) / 5).is_multiple_of(2) } else { true };
     if marker {
         let r = rec(ctx);
-        if units::ops::is_type_a_reg(ctx, ctx.rd8(r + 1) as u32) as u8 != 0 {
-            let owner = ctx.rd8(r);
-            let index = ctx.rd16(r + 4).wrapping_add(0x1e2b);
+        if units::ops::is_type_a_reg(ctx, r.kind(ctx) as u32) as u8 != 0 {
+            let owner = r.owner(ctx);
+            let index = r.rations(ctx).wrapping_add(0x1e2b);
             if owner == 200 {
                 sprites::draw_clipped(ctx, mx, my, index, 1);
             } else {
@@ -108,11 +108,11 @@ pub fn draw_unit_row(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
             }
         }
     }
-    let ranked = ctx.rd8(esi + 0xba) == 0 || TICK_COUNTER.get(ctx).is_multiple_of(5);
+    let ranked = esi.byte_ba(ctx) == 0 || TICK_COUNTER.get(ctx).is_multiple_of(5);
     if ranked {
         let r = rec(ctx);
         let rank = units::state::unit_rank_class(ctx, id) as u8;
-        if units::kinds::class_low_or_19(ctx, ctx.rd8(r + 1)) != 0 && rank != 0 {
+        if units::kinds::class_low_or_19(ctx, r.kind(ctx)) != 0 && rank != 0 {
             sprites::draw_clipped(ctx, mx, my, 0x1e46 + rank as u16, 1);
         }
     }
@@ -151,7 +151,7 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
     if id == 0xffff {
         return;
     }
-    let rec = UNITS_PTR.get(ctx).wrapping_add(id as u32 * 0x114);
+    let rec = unit(ctx, id as u32);
     // Six saved registers, the 0x70-byte frame and the pushed id; the number text is at +4.
     ctx.with_stack(0x8c, |ctx, base| {
         let buf = base + 4;
@@ -178,8 +178,6 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
             ecx.set(text::draw_text(ctx, x as u32, y, s, 0));
         };
         let num = |ctx: &mut Ctx, v: u32| crate::crt::string::itoa(ctx, v, buf, 10);
-        let rd8 = |ctx: &Ctx, o: u32| ctx.rd8(rec + o) as u32;
-        let rd16 = |ctx: &Ctx, o: u32| ctx.rd16(rec + o) as u32;
         let xl = x0.wrapping_add(0x1e);
         let x50 = xl.wrapping_add(0x50);
         let mut y = y0.wrapping_add(0x1e);
@@ -189,7 +187,7 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
         draw(ctx, x50, y, buf);
         step(&mut y);
         draw(ctx, xl, y, 0x4944b7);
-        let owner = ctx.rd8(rec);
+        let owner = rec.owner(ctx);
         if let Some(&(_, s)) = UNIT_CLASSES.iter().find(|(k, _)| *k == owner) {
             draw(ctx, x50, y, s);
         }
@@ -205,25 +203,29 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
                 step(&mut y);
             }
         }
-        let kind = ctx.rd8(rec + 1);
+        let kind = rec.kind(ctx);
         draw(ctx, xl, y, 0x494561);
         let name = units::records::stats_field_addr(ctx, kind);
         draw(ctx, x50, y, name);
         step(&mut y);
-        let stat30 = ctx.rd16(UnitStats::BASE + kind as u32 * UnitStats::STRIDE + 0x30) as u32;
-        let rows: [(u32, u32); 3] = [(0x494569, rd8(ctx, 0xaf)), (0x494575, rd16(ctx, 0x9a)), (0x49457f, rd16(ctx, 4))];
+        let stat30 = UnitStats::at(kind as u32).reload(ctx) as u32;
+        let rows: [(u32, u32); 3] = [
+            (0x494569, rec.rank_value(ctx) as u32),
+            (0x494575, rec.health(ctx) as u32),
+            (0x49457f, rec.rations(ctx) as u32),
+        ];
         for (label, v) in rows {
             draw(ctx, xl, y, label);
             num(ctx, v);
             draw(ctx, x50, y, buf);
             step(&mut y);
         }
-        let v = rd16(ctx, 0x76);
+        let v = rec.full_rations(ctx) as u32;
         draw(ctx, xl, y, 0x494589);
         num(ctx, v);
         draw(ctx, x50, y, buf);
         step(&mut y);
-        let v = rd16(ctx, 0x74);
+        let v = rec.hunger(ctx) as u32;
         draw(ctx, xl, y, 0x494593);
         num(ctx, v);
         draw(ctx, x50, y, buf);
@@ -242,14 +244,14 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
         num(ctx, v);
         draw(ctx, x50, y, buf);
         step(&mut y);
-        let v = rd16(ctx, 0x102);
+        let v = rec.reload_ticks(ctx) as u32;
         draw(ctx, xl, y, 0x4945ba);
         num(ctx, v);
         draw(ctx, x50, y, buf);
         step(&mut y);
         draw(ctx, xl, y, 0x4945c2);
         // The values by the byte at +2, drawn at the label's row.
-        let kind2 = ctx.rd8(rec + 2);
+        let kind2 = rec.state(ctx);
         let single = |ctx: &mut Ctx, y: u16, s: u32| draw(ctx, x50, y, s);
         let pick = |table: &[u32; 4], v: u32| table.get(v as usize).copied();
         match kind2 {
@@ -257,7 +259,7 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
             1 => {
                 single(ctx, y, 0x4946a5);
                 step(&mut y);
-                if let Some(s) = pick(&[0x4946ac, 0x4946b4, 0x4946bc, 0x4946c4], rd8(ctx, 0x8a)) {
+                if let Some(s) = pick(&[0x4946ac, 0x4946b4, 0x4946bc, 0x4946c4], rec.attack_phase(ctx) as u32) {
                     single(ctx, y, s);
                 }
             }
@@ -273,11 +275,11 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
                 single(ctx, y, first);
                 step(&mut y);
                 draw(ctx, xl, y, label);
-                let v = rd8(ctx, 0x82);
+                let v = rec.dest_mode(ctx) as u32;
                 num(ctx, v);
                 draw(ctx, x50, y, buf);
                 step(&mut y);
-                if let Some(s) = pick(&names, rd8(ctx, 0x89)) {
+                if let Some(s) = pick(&names, rec.phase(ctx) as u32) {
                     single(ctx, y, s);
                 }
             }
@@ -293,7 +295,7 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
         }
         step(&mut y);
         draw(ctx, xl, y, 0x4946d6);
-        let m = ctx.rd8(rec + 0x88);
+        let m = rec.order_state(ctx);
         if let Some(&(_, s)) = MODE_88.iter().find(|(k, _)| *k == m) {
             draw(ctx, x50, y, s);
         }
@@ -303,25 +305,25 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
             num(ctx, v);
             draw(ctx, vx, *y, buf);
         };
-        let v = rd16(ctx, 8);
+        let v = rec.tile(ctx) as u32;
         field(ctx, &mut y, 0x49472d, v, x50);
-        let v = rd16(ctx, 0x7e);
+        let v = rec.goal(ctx) as u32;
         field(ctx, &mut y, 0x494734, v, x50);
-        let v = rd8(ctx, 0x91);
+        let v = rec.facing(ctx) as u32;
         field(ctx, &mut y, 0x49473a, v, x50);
-        let v = rd8(ctx, 0x90);
+        let v = rec.facing_want(ctx) as u32;
         num(ctx, v);
         draw(ctx, xl.wrapping_add(0x6e), y, buf);
-        let v = rd16(ctx, 0xb2);
+        let v = rec.work_tile(ctx) as u32;
         field(ctx, &mut y, 0x494745, v, x50);
-        let v = rd16(ctx, 0x70);
+        let v = rec.load_count(ctx) as u32;
         field(ctx, &mut y, 0x49474e, v, x50);
-        let v = rd8(ctx, 0xbc);
+        let v = rec.filter_byte(ctx) as u32;
         field(ctx, &mut y, 0x494753, v, x50);
         step(&mut y);
         if units::kinds::class_0e_10(ctx, kind) != 0 {
             draw(ctx, xl, y, 0x49475b);
-            let v = rd8(ctx, 0xda);
+            let v = rec.byte_da(ctx) as u32;
             num(ctx, v);
             draw(ctx, x50, y, buf);
             step(&mut y);
@@ -336,28 +338,32 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
         draw(ctx, xl, y, 0x49476b);
         step(&mut y);
         let dc: [(FlagTest, u32, u32); 3] = [
-            (units::orders::flag_dc_bit1, 0x494771, 0xe4),
-            (units::orders::flag_dc_bit2, 0x49477a, 0xe8),
-            (units::orders::flag_dc_bit3, 0x494781, 0xec),
+            (units::orders::flag_dc_bit1, 0x494771, rec.countdown_e4_addr()),
+            (units::orders::flag_dc_bit2, 0x49477a, rec.countdown_e8_addr()),
+            (units::orders::flag_dc_bit3, 0x494781, rec.countdown_ec_addr()),
         ];
-        for (test, label, off) in dc {
+        for (test, label, at) in dc {
             if test(ctx, id) != 0 {
                 draw(ctx, xl.wrapping_add(0xa), y, label);
-                let v = ctx.rd32(rec + off);
+                let v = ctx.rd32(at);
                 num(ctx, v);
                 draw(ctx, x50, y, buf);
                 step(&mut y);
             }
         }
         let x5a = xl.wrapping_add(0x5a);
-        for (n, (label, off)) in
-            [(0x494788, 0xf5), (0x494794, 0xf6), (0x4947a1, 0xf7), (0x4947ad, 0xf8)].into_iter().enumerate()
-        {
+        let bonuses = [
+            (0x494788, rec.sight_bonus_addr()),
+            (0x494794, rec.armour_bonus_addr()),
+            (0x4947a1, rec.damage_bonus_addr()),
+            (0x4947ad, rec.hunger_bonus_addr()),
+        ];
+        for (n, (label, at)) in bonuses.into_iter().enumerate() {
             if n > 0 {
                 step(&mut y);
             }
             draw(ctx, xl, y, label);
-            let v = rd8(ctx, off);
+            let v = ctx.rd8(at) as u32;
             num(ctx, v);
             draw(ctx, x5a, y, buf);
         }

@@ -18,7 +18,7 @@ pub const WAY_TILE: Global<u16> = Global::new(0x4e1a36);
 /// is its +0x7e tile); if so, sends it to a free neighbour of `tile` when there is one.
 fn move_aside(ctx: &mut Ctx, tile: u16, found: u16, slot: u16) -> bool {
     let f = unit(ctx, found as u32);
-    if f.owner(ctx) != unit(ctx, slot as u32).owner(ctx) || f.tile(ctx) != f.tile_7e(ctx) {
+    if f.owner(ctx) != unit(ctx, slot as u32).owner(ctx) || f.tile(ctx) != f.goal(ctx) {
         return false;
     }
     let to = free_neighbour_by_mode(ctx, tile, found) as u16;
@@ -56,7 +56,7 @@ fn turn_back(dir: u8) -> u8 {
 pub fn clear_ahead(ctx: &mut Ctx, slot: u16) -> u32 {
     let u = unit(ctx, slot as u32);
     let mut any = false;
-    let (from, to) = (u.tile(ctx), u.tile_7e(ctx));
+    let (from, to) = (u.tile(ctx), u.goal(ctx));
     let mut dir = tiles::direction(ctx, from, to);
     for attempt in 0..3u8 {
         let t = tiles::step(ctx, u.tile(ctx) as u32, dir) as u16;
@@ -69,8 +69,8 @@ pub fn clear_ahead(ctx: &mut Ctx, slot: u16) -> u32 {
             _ => dir,
         };
     }
-    u.set_byte_8b(ctx, 0);
-    u.set_byte_88(ctx, 1);
+    u.set_counter(ctx, 0);
+    u.set_order_state(ctx, 1);
     any as u32
 }
 
@@ -79,7 +79,6 @@ mod tests {
     use super::*;
     use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR};
     use crate::layout::units::UNITS_PTR;
-    use crate::port::Mem;
     use crate::port::testing::FlatBackend;
 
     fn put(ctx: &mut Ctx, slot: u32, owner: u8, tile: u16, to: u16) {
@@ -87,9 +86,9 @@ mod tests {
         u.set_owner(ctx, owner);
         u.set_state(ctx, 7);
         u.set_tile(ctx, tile);
-        u.set_tile_7c(ctx, tile);
-        u.set_tile_7e(ctx, to);
-        ctx.wr8(u.addr + 0x72, 1);
+        u.set_next_tile(ctx, tile);
+        u.set_goal(ctx, to);
+        u.set_on_map(ctx, 1);
     }
 
     #[test]
@@ -109,8 +108,8 @@ mod tests {
         assert_eq!(WAY_UNIT.get(&ctx), 0xffff);
         assert_eq!(clear_ahead(&mut ctx, 2), 1);
         assert_ne!(WAY_TILE.get(&ctx), 0xffff);
-        assert_eq!(unit(&ctx, 1).tile_7e(&ctx), WAY_TILE.get(&ctx));
-        assert_eq!((unit(&ctx, 2).byte_88(&ctx), unit(&ctx, 2).byte_8b(&ctx)), (1, 0));
+        assert_eq!(unit(&ctx, 1).goal(&ctx), WAY_TILE.get(&ctx));
+        assert_eq!((unit(&ctx, 2).order_state(&ctx), unit(&ctx, 2).counter(&ctx)), (1, 0));
         // Unit 1 is bound elsewhere now.
         clear_tile(&mut ctx, 0x0505, 2);
         assert_eq!(WAY_UNIT.get(&ctx), 1);

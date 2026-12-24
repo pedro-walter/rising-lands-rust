@@ -46,7 +46,7 @@ fn workers_are_sent_to_build() {
     assert_eq!(script(c, super::squad_steps::build, &[9, 0x2020, s]), YES);
     for slot in [1, 3] {
         let u = u(c, slot);
-        assert_eq!((u.state(c), u.site_kind(c), u.work_tile(c), u.tile_7e(c)), (0xb, 9, 0x2020, 0x2020));
+        assert_eq!((u.state(c), u.site_kind(c), u.work_tile(c), u.goal(c)), (0xb, 9, 0x2020, 0x2020));
     }
     assert_eq!(
         (u(c, 3).on_map(c), c.rd8(TILE_AUX_PTR.get(c) + 0x1013), c.rd8(TILE_AUX_PTR.get(c) + 0x1014)),
@@ -91,7 +91,7 @@ fn a_squad_goes_into_a_building() {
         assert_eq!(script(c, step, &[7, s]), YES);
         assert_eq!(states(c, [1, 2]), [0xd, 4], "the dead one is only given the building");
         assert_eq!([1, 2].map(|i| u(c, i).order_target(c)), [7, 7]);
-        assert_eq!((u(c, 1).tile_7e(c), handlers(c, s)), (0x2020, set));
+        assert_eq!((u(c, 1).goal(c), handlers(c, s)), (0x2020, set));
     }
 }
 
@@ -104,7 +104,7 @@ fn a_squad_gets_into_a_vehicle() {
     put(c, 9, AI, 0xb, 0x2222);
     assert_eq!(script(c, enter_vehicle, &[s, 9]), YES);
     let one = u(c, 1);
-    assert_eq!((one.state(c), one.target(c), one.tile_7e(c), one.order_target(c)), (0xd, 9, 0x2222, NONE));
+    assert_eq!((one.state(c), one.target(c), one.goal(c), one.order_target(c)), (0xd, 9, 0x2222, NONE));
     assert_eq!((u(c, 2).target(c), handlers(c, s)), (NONE, 8));
 }
 
@@ -131,7 +131,7 @@ fn a_squad_is_moved_except_those_that_are_attacking() {
     u(c, 2).set_target(c, 9);
     assert_eq!(script(c, move_squad, &[s, 0x3030]), YES);
     assert_eq!(states(c, [1, 2, 3, 4]), [2, 1, 2, 0]);
-    assert_eq!([1, 2, 3].map(|i| u(c, i).tile_7e(c)), [0x3030, 0x1012, 0x3030]);
+    assert_eq!([1, 2, 3].map(|i| u(c, i).goal(c)), [0x3030, 0x1012, 0x3030]);
 }
 
 #[test]
@@ -142,10 +142,10 @@ fn idle_units_on_the_map_go_to_their_tiles() {
     let s = crew(c, &[(1, 0, 7), (2, 0, 7)]);
     u(c, 2).set_on_map(c, 0);
     for slot in [1, 2] {
-        u(c, slot).set_tile_7c(c, 0x2525);
+        u(c, slot).set_next_tile(c, 0x2525);
     }
     assert_eq!(script(c, idle, &[s]), YES);
-    assert_eq!([1, 2].map(|i| (u(c, i).state(c), u(c, i).tile_7e(c))), [(2, 0x2525), (7, 0x1012)]);
+    assert_eq!([1, 2].map(|i| (u(c, i).state(c), u(c, i).goal(c))), [(2, 0x2525), (7, 0x1012)]);
 }
 
 #[test]

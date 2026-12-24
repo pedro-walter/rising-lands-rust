@@ -170,7 +170,7 @@ fn travel_time_follows_the_slowest_unit() {
     let s = squad(&mut ctx, 1, &[(1, 0), (2, 0)]);
     assert_eq!(step(&mut ctx, squad_empty, [s, 0, 0]), NO);
     for (slot, speed) in [(1, 4), (2, 3)] {
-        ctx.wr8(unit_rec(&ctx, slot).addr + 0x98, speed);
+        unit_rec(&ctx, slot).set_speed(&mut ctx, speed);
     }
     // 0x10 apart across, 5 down.
     assert_eq!(step(&mut ctx, travel_time, [s, 0x2030, 0x2540]), 0x10 * 40 / 3);
@@ -191,14 +191,14 @@ fn the_fastest_accepted_unit_moves() {
     UNIT_TYPE_MASKS.set(&mut ctx, 2, 1 << 7);
     let from = squad(&mut ctx, 0, &[(1, 2), (2, 2), (3, 2), (4, 1)]);
     for (slot, speed) in [(1, 2), (2, 200), (3, 200), (4, 250)] {
-        ctx.wr8(unit_rec(&ctx, slot).addr + 0x98, speed);
+        unit_rec(&ctx, slot).set_speed(&mut ctx, speed);
     }
     let to = squad(&mut ctx, 7, &[]);
     // The first of the two equals; unit 4's type is not accepted.
     assert_eq!(step(&mut ctx, transfer_fastest, [to, from, 0]), YES);
     assert_eq!((members(&ctx, to), members(&ctx, from)), (vec![2], vec![1, 3, 4]));
     for slot in [1, 3] {
-        ctx.wr8(unit_rec(&ctx, slot).addr + 0x98, 0);
+        unit_rec(&ctx, slot).set_speed(&mut ctx, 0);
     }
     assert_eq!(step(&mut ctx, transfer_fastest, [to, from, 0]), NO);
     assert_eq!(step(&mut ctx, transfer_fastest, [NULL, from, 0]), NO);
@@ -213,14 +213,14 @@ fn squads_are_fed_and_looked_up() {
     let s = squad(&mut ctx, 1, &[(1, 8), (2, 3)]);
     for slot in [1, 2] {
         let u = unit_rec(&ctx, slot);
-        ctx.wr16(u.addr + 0x76, 40);
-        ctx.wr16(u.addr + 0x74, 500);
-        u.set_tile_7c(&mut ctx, 0x1230 + slot);
+        u.set_full_rations(&mut ctx, 40);
+        u.set_hunger(&mut ctx, 500);
+        u.set_next_tile(&mut ctx, 0x1230 + slot);
     }
     // An inactive unit is not fed.
     unit_rec(&ctx, 2).set_state(&mut ctx, 0);
     assert_eq!(step(&mut ctx, feed_everyone, [s, 0, 0]), YES);
-    let food = |ctx: &Ctx, slot| (ctx.rd16(unit_rec(ctx, slot).addr + 4), ctx.rd16(unit_rec(ctx, slot).addr + 0x74));
+    let food = |ctx: &Ctx, slot| (unit_rec(ctx, slot).rations(ctx), unit_rec(ctx, slot).hunger(ctx));
     assert_eq!((food(&ctx, 1), food(&ctx, 2)), ((40, 0), (0, 500)));
     assert_eq!(step(&mut ctx, squad_tile, [s, 0, 0]), 0x1231);
     assert_eq!(step(&mut ctx, squad_has_unit, [s, 3, 0]), 2);

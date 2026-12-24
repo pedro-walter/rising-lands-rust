@@ -90,7 +90,7 @@ fn taking_a_member_out_puts_it_next_to_the_holder() {
     let s = put(&mut ctx, SECOND, HUMAN, 2, HERE);
     add(&mut ctx, h, 1, SECOND);
     SELECTED_UNIT.set(&mut ctx, MEMBER);
-    m.set_byte_88(&mut ctx, 4);
+    m.set_order_state(&mut ctx, 4);
     m.set_offset_x(&mut ctx, 2);
     m.set_offset_y(&mut ctx, 3);
     group_action(&mut ctx, HOLDER, 1, 1);
@@ -98,8 +98,8 @@ fn taking_a_member_out_puts_it_next_to_the_holder() {
     assert_eq!(put_out(&ctx, m), (7, 1, NONE, NONE));
     let to = m.tile(&ctx);
     assert_ne!(to, HERE);
-    assert_eq!((m.tile_7c(&ctx), m.tile_7e(&ctx)), (to, to));
-    assert_eq!((m.byte_88(&ctx), m.offset_x(&ctx), m.offset_y(&ctx)), (0, 0, 0));
+    assert_eq!((m.next_tile(&ctx), m.goal(&ctx)), (to, to));
+    assert_eq!((m.order_state(&ctx), m.offset_x(&ctx), m.offset_y(&ctx)), (0, 0, 0));
     assert_eq!(SELECTED_UNIT.get(&ctx), NONE);
     assert_eq!(occupant(&ctx, to), Some(MEMBER));
     assert_eq!((h.owner(&ctx), s.state(&ctx)), (HUMAN, 7));

@@ -6,7 +6,6 @@ use crate::economy::{stock, storage::set_fill};
 use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::{Building, CLAN_BUILDING, PAID_WORDS, UNAFFORDED_A, UNAFFORDED_B};
 use crate::layout::economy::{FOOD, STONE, Storage};
-use crate::layout::units::{UNITS_PTR, Unit};
 use crate::port::{Ctx, Mem, port};
 use crate::sections;
 use crate::units;
@@ -182,7 +181,7 @@ pub fn tend_type_4_units(ctx: &mut Ctx, id: u16) -> u32 {
         if !units::ops::is_active(ctx, slot) || units::kind(ctx, slot).0 as u8 != 4 {
             continue;
         }
-        let pos = ctx.rd16(UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE) + 8);
+        let pos = crate::layout::units::unit(ctx, slot as u32).tile(ctx);
         let (ux, uy) = (pos % 0x100, pos / 0x100);
         if crate::misc::util::dist_sq(ctx, bx, by, ux, uy) > 0x10 {
             continue;

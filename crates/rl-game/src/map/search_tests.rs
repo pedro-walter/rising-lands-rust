@@ -133,7 +133,7 @@ fn occupants_are_compared_by_what_they_stand_for() {
     };
     // Building 2 word 3 and unit 5 word 1.
     Building::at(2).set_slots(c, 3, 0x77);
-    unit(c, 5).set_slots(c, 1, 0x77);
+    unit(c, 5).set_saved_occupants(c, 1, 0x77);
     cell(c, 0, 0x8000 | 2 << 5 | 3);
     cell(c, 1, 0x4000 | 5 << 3 | 1);
     cell(c, 2, 0x77);
