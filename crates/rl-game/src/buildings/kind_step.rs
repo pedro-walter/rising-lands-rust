@@ -61,7 +61,7 @@ use crate::units::state::{has_free_slot, pair_word};
 /// (`[ebp - k]` is at `base + 0x34 - k`).
 struct B {
     id: u16,
-    r: u32,
+    r: Building,
     edi: u32,
     base: u32,
 }
@@ -71,24 +71,8 @@ impl B {
         self.base + 0x34 - k
     }
 
-    fn rd8(&self, ctx: &Ctx, off: u32) -> u8 {
-        ctx.rd8(self.r + off)
-    }
-
-    fn rd16(&self, ctx: &Ctx, off: u32) -> u16 {
-        ctx.rd16(self.r + off)
-    }
-
-    fn wr8(&self, ctx: &mut Ctx, off: u32, v: u8) {
-        ctx.wr8(self.r + off, v);
-    }
-
-    fn wr16(&self, ctx: &mut Ctx, off: u32, v: u16) {
-        ctx.wr16(self.r + off, v);
-    }
-
     fn owner(&self, ctx: &Ctx) -> u8 {
-        self.rd8(ctx, 4)
+        self.r.owner(ctx)
     }
 
     fn tick(&self, ctx: &mut Ctx) {
@@ -104,9 +88,9 @@ impl B {
 /// Whether the building's group list (+0xc) is staffed: for kind 0x15 any plain unit
 /// ([`groups::has_plain_unit`]), for kind 2 a plain unit or a unit of type 9, for the others a
 /// unit of type 9.
-fn staffed(ctx: &mut Ctx, r: u32) -> bool {
-    let list = r + 0xc;
-    let kind = ctx.rd8(r + 8);
+fn staffed(ctx: &mut Ctx, r: Building) -> bool {
+    let list = r.members().addr;
+    let kind = r.kind(ctx);
     if kind == 0x15 {
         return groups::has_plain_unit(ctx, list) & 0xff != 0;
     }
@@ -122,8 +106,8 @@ pub fn step(ctx: &mut Ctx, eax: u32) {
     // Six saved registers and 0x34 bytes of locals.
     ctx.with_stack(0x4c, |ctx, base| {
         let id = eax as u16;
-        let b = B { id, r: Building::at(id as u32).addr, edi: eax, base };
-        match b.rd8(ctx, 8) {
+        let b = B { id, r: Building::at(id as u32), edi: eax, base };
+        match b.r.kind(ctx) {
             1 | 2 | 0xd | 0xf | 0x10 => {
                 if staffed(ctx, b.r) {
                     b.tick(ctx);
@@ -140,7 +124,7 @@ pub fn step(ctx: &mut Ctx, eax: u32) {
             6 => kind_6(ctx, &b),
             7 => {
                 if staffed(ctx, b.r) {
-                    let n = groups::count_matching(ctx, b.r + 0xc, 1, 9);
+                    let n = groups::count_matching(ctx, b.r.members().addr, 1, 9);
                     add_lab_workers(ctx, b.owner(ctx), n as u16);
                 }
             }
@@ -150,7 +134,7 @@ pub fn step(ctx: &mut Ctx, eax: u32) {
             0xc => kind_c(ctx, &b),
             0x11 => {
                 let t = tend_type_4_units(ctx, id);
-                b.wr16(ctx, 0x86, t as u16);
+                b.r.set_target(ctx, t as u16);
             }
             0x12 => kind_12(ctx, &b),
             0x13 => {
@@ -165,16 +149,16 @@ pub fn step(ctx: &mut Ctx, eax: u32) {
 }
 
 fn storage(ctx: &mut Ctx, b: &B) {
-    if !staffed(ctx, b.r) || b.rd8(ctx, 8) != 3 || LOOP_FLAGS.get(ctx) & 1 != 0 {
+    if !staffed(ctx, b.r) || b.r.kind(ctx) != 3 || LOOP_FLAGS.get(ctx) & 1 != 0 {
         return;
     }
-    let level = b.rd8(ctx, 0x76);
-    if b.rd8(ctx, 0x75) != 0 {
+    let level = b.r.level(ctx);
+    if b.r.level_rising(ctx) != 0 {
         if level < 0xf {
-            b.wr8(ctx, 0x76, level + 1);
+            b.r.set_level(ctx, level + 1);
         }
     } else if level != 0 {
-        b.wr8(ctx, 0x76, level - 1);
+        b.r.set_level(ctx, level - 1);
     }
 }
 
@@ -185,14 +169,14 @@ fn kind_4(ctx: &mut Ctx, b: &B) {
     }
     let field = entry_field(ctx, b.owner(ctx), 2, 9, b.id as u32) & 0xffff;
     let need = 5i32.wrapping_sub(field as i32);
-    if (b.rd16(ctx, 0x78) as i32) < need
+    if (b.r.link(ctx) as i32) < need
         || has_free_slot(ctx) & 0xff == 0
-        || groups::has_room(ctx, b.r + 0xc, 1, 9) & 0xff == 0
+        || groups::has_room(ctx, b.r.members().addr, 1, 9) & 0xff == 0
     {
         return;
     }
-    b.wr16(ctx, 0x78, 0);
-    let tile = b.rd16(ctx, 2) as u32;
+    b.r.set_link(ctx, 0);
+    let tile = b.r.tile(ctx) as u32;
     let unit = spawn(ctx, tile, 1, 9, b.owner(ctx)) as u16;
     receive_unit(ctx, b.id as u32, unit, b.edi);
     set_state(ctx, unit, 0xe);
@@ -205,11 +189,15 @@ fn kind_6(ctx: &mut Ctx, b: &B) {
     }
     b.tick(ctx);
     // Each counter wraps to 0 at its limit (the last three compared as signed words).
-    for (off, limit) in [(0x7c, 500i32), (0x80, 0xfa), (0x82, 0x168), (0x7e, 0xa0)] {
-        let v = b.rd16(ctx, off);
-        let at_limit = if off == 0x7c { v as i32 == limit } else { v as i16 as i32 == limit };
-        b.wr16(ctx, off, if at_limit { 0 } else { v.wrapping_add(1) });
-    }
+    let next = |v: u16, at_limit: bool| if at_limit { 0 } else { v.wrapping_add(1) };
+    let v = b.r.field_7c(ctx);
+    b.r.set_field_7c(ctx, next(v, v == 500));
+    let v = b.r.field_80(ctx);
+    b.r.set_field_80(ctx, next(v, v as i16 == 0xfa));
+    let v = b.r.field_82(ctx);
+    b.r.set_field_82(ctx, next(v, v as i16 == 0x168));
+    let v = b.r.field_7e(ctx);
+    b.r.set_field_7e(ctx, next(v, v as i16 == 0xa0));
 }
 
 fn kind_8(ctx: &mut Ctx, b: &B) {
@@ -219,7 +207,7 @@ fn kind_8(ctx: &mut Ctx, b: &B) {
     }
     b.tick(ctx);
     step_level(ctx, b.id);
-    if b.rd8(ctx, 0x74) == 0 {
+    if b.r.training_active(ctx) == 0 {
         start_training_nine(ctx, b.id);
     }
     add_slot(ctx, b.owner(ctx), b.id);
@@ -249,39 +237,39 @@ fn kind_c(ctx: &mut Ctx, b: &B) {
             }
         }
     }
-    let level = b.rd8(ctx, 0x76);
+    let level = b.r.level(ctx);
     if resting(level) {
         return;
     }
     let mut level = level.wrapping_add(1);
-    b.wr8(ctx, 0x76, level);
+    b.r.set_level(ctx, level);
     if level >= 0x1f {
         level = 0;
-        b.wr8(ctx, 0x76, 0);
+        b.r.set_level(ctx, 0);
     }
     // The tile is read only on the two levels that use it.
     let (tile, mode) = match level {
         0xf => {
-            let tile = b.rd16(ctx, 2);
+            let tile = b.r.tile(ctx);
             tile_flags_clear(ctx, tile as u32, 1);
             (tile, 1)
         }
         0 => {
-            let tile = b.rd16(ctx, 2);
+            let tile = b.r.tile(ctx);
             tile_flags_set(ctx, tile, 1);
             (tile, 3)
         }
         _ => return,
     };
-    set_occupant(ctx, tile, b.id as u32, mode, b.r + 0xcc, 0);
+    set_occupant(ctx, tile, b.id as u32, mode, b.r.slots_addr(0), 0);
 }
 
 fn kind_12(ctx: &mut Ctx, b: &B) {
     if !staffed(ctx, b.r) {
         return;
     }
-    if b.rd8(ctx, 0x74) != 0 {
-        if b.rd8(ctx, 0x7a) != 0 {
+    if b.r.training_active(ctx) != 0 {
+        if b.r.queue(ctx) != 0 {
             train_step(ctx, b.id);
         } else {
             b.tick(ctx);
@@ -309,29 +297,29 @@ fn kind_14(ctx: &mut Ctx, b: &B) {
     if !staffed(ctx, b.r) {
         return;
     }
-    if b.rd8(ctx, 0x75) != 0 && b.rd8(ctx, 0x104) == 0 {
-        ctx.wr32(b.r + 0x108, 1);
-        b.wr8(ctx, 0x104, 1);
+    if b.r.level_rising(ctx) != 0 && b.r.field_104(ctx) == 0 {
+        b.r.set_amount(ctx, 1);
+        b.r.set_field_104(ctx, 1);
     }
     construction_step(ctx, b.id);
     b.tick(ctx);
-    let countdown = b.rd16(ctx, 0x80);
+    let countdown = b.r.field_80(ctx);
     if countdown as i16 > 0 {
-        b.wr16(ctx, 0x80, countdown - 1);
+        b.r.set_field_80(ctx, countdown - 1);
         return;
     }
-    let build_time = BuildingType::at(b.rd8(ctx, 8) as u32).build_time(ctx) as i32;
-    let done = b.rd16(ctx, 0x82);
+    let build_time = BuildingType::at(b.r.kind(ctx) as u32).build_time(ctx) as i32;
+    let done = b.r.field_82(ctx);
     if (done as i16 as i32) < build_time {
-        b.wr16(ctx, 0x80, 0x14);
-        b.wr16(ctx, 0x82, done.wrapping_add(0x14));
+        b.r.set_field_80(ctx, 0x14);
+        b.r.set_field_82(ctx, done.wrapping_add(0x14));
         return;
     }
     let list = b.clan_list(ctx, 0x820);
     groups::reset(ctx, list, 2);
     groups::add(ctx, list, 6, 4);
     groups::add(ctx, list, 4, 4);
-    b.wr8(ctx, 0x75, 1);
+    b.r.set_level_rising(ctx, 1);
 }
 
 /// What differs between the catapult (kind 0xa) and the cannon (kind 0xb).
@@ -385,8 +373,8 @@ fn turret(ctx: &mut Ctx, b: &B, t: &Turret) {
     if staffed(ctx, b.r) {
         turret_staffed(ctx, b, t);
     }
-    if t.catapult && b.rd8(ctx, 0x76) == 4 {
-        b.wr8(ctx, 0x76, 0);
+    if t.catapult && b.r.level(ctx) == 4 {
+        b.r.set_level(ctx, 0);
     }
 }
 
@@ -395,77 +383,77 @@ fn turret(ctx: &mut Ctx, b: &B, t: &Turret) {
 fn turret_staffed(ctx: &mut Ctx, b: &B, t: &Turret) {
     let id = b.id;
     if target_near(ctx, id, b.edi as u16) & 0xff == 0 {
-        b.wr8(ctx, 0x76, 0);
-        b.wr8(ctx, 0x74, 0);
-        b.wr16(ctx, 0x78, 0);
-        b.wr16(ctx, 0x86, 0xffff);
+        b.r.set_level(ctx, 0);
+        b.r.set_training_active(ctx, 0);
+        b.r.set_link(ctx, 0);
+        b.r.set_target(ctx, 0xffff);
         let target = if (id as u32).wrapping_add(TICK_COUNTER.get(ctx)) & 0x1f != 0 {
             0xffff
         } else {
             let found = unit_in_turret_range(ctx, id);
             ctx.wr32(b.local(t.found_local), found);
             if found & 0xffff != 0xffff {
-                b.wr16(ctx, 0x88, 0);
-                b.wr8(ctx, 0x7b, 1);
+                b.r.set_target2(ctx, 0);
+                b.r.set_tag(ctx, 1);
                 found
             } else {
                 let found = find_threat(ctx, id);
                 ctx.wr32(b.local(t.found_local), found);
                 if found & 0xffff != 0xffff {
-                    b.wr16(ctx, 0x88, 0);
-                    b.wr8(ctx, 0x7b, 3);
+                    b.r.set_target2(ctx, 0);
+                    b.r.set_tag(ctx, 3);
                 }
                 found
             }
         };
-        b.wr16(ctx, 0x86, target as u16);
+        b.r.set_target(ctx, target as u16);
     }
-    if b.rd16(ctx, 0x86) == 0xffff {
+    if b.r.target(ctx) == 0xffff {
         if t.catapult {
             level_up(ctx, b);
         }
-        if rng::rand(ctx) % 100 == 0 && b.rd8(ctx, 0x8b) == b.rd8(ctx, 0x8a) {
+        if rng::rand(ctx) % 100 == 0 && b.r.field_8b(ctx) == b.r.field_8a(ctx) {
             let aim = (rng::rand(ctx) as u8 & 0x1f) + 1;
-            b.wr8(ctx, 0x8b, aim);
+            b.r.set_field_8b(ctx, aim);
         }
     } else {
-        let mode = b.rd8(ctx, 0x7b);
-        b.wr8(ctx, 0x74, 1);
+        let mode = b.r.tag(ctx);
+        b.r.set_training_active(ctx, 1);
         if mode == 1 || mode == 3 {
             aim(ctx, b, t, mode);
         }
         let reload = RELOAD_DELAYS.get(ctx, t.reload) as u32;
-        if TICK_COUNTER.get(ctx) % reload == 0 && b.rd8(ctx, 0x8b) == b.rd8(ctx, 0x8a) {
-            b.wr16(ctx, 0x78, 0x64);
-            let mode = b.rd8(ctx, 0x7b);
-            if (mode == 1 || mode == 3) && b.rd8(ctx, 0x74) != 0 && b.rd8(ctx, 0x8b) == b.rd8(ctx, 0x8a) {
+        if TICK_COUNTER.get(ctx) % reload == 0 && b.r.field_8b(ctx) == b.r.field_8a(ctx) {
+            b.r.set_link(ctx, 0x64);
+            let mode = b.r.tag(ctx);
+            if (mode == 1 || mode == 3) && b.r.training_active(ctx) != 0 && b.r.field_8b(ctx) == b.r.field_8a(ctx) {
                 fire(ctx, b, mode);
             }
         } else {
-            let w = b.rd16(ctx, 0x78);
+            let w = b.r.link(ctx);
             if w != 0 && w != 0xffff {
                 if !t.catapult {
-                    b.wr8(ctx, 0x76, 0);
+                    b.r.set_level(ctx, 0);
                 }
-                b.wr16(ctx, 0x78, w - 1);
+                b.r.set_link(ctx, w - 1);
             }
             if t.catapult {
                 level_up(ctx, b);
             }
         }
-        let target = b.rd16(ctx, 0x86);
-        let alive = match b.rd8(ctx, 0x7b) {
+        let target = b.r.target(ctx);
+        let alive = match b.r.tag(ctx) {
             1 => is_active_reg(ctx, target) & 0xff != 0,
             3 => Building::at(target as u32).state(ctx) != 0,
             _ => true,
         };
         if !alive {
-            b.wr16(ctx, 0x86, 0xffff);
-            b.wr8(ctx, 0x7b, 0xff);
+            b.r.set_target(ctx, 0xffff);
+            b.r.set_tag(ctx, 0xff);
             if t.catapult {
-                b.wr8(ctx, 0x76, 0);
+                b.r.set_level(ctx, 0);
             }
-            b.wr8(ctx, 0x74, 0);
+            b.r.set_training_active(ctx, 0);
         }
     }
     turn(ctx, b);
@@ -473,16 +461,16 @@ fn turret_staffed(ctx: &mut Ctx, b: &B, t: &Turret) {
 
 /// The catapult's level (+0x76): from 1, 2 or 3 one up every 5 ticks.
 fn level_up(ctx: &mut Ctx, b: &B) {
-    let level = b.rd8(ctx, 0x76);
+    let level = b.r.level(ctx);
     if (1..=3).contains(&level) && TICK_COUNTER.get(ctx).is_multiple_of(5) {
-        b.wr8(ctx, 0x76, level + 1);
+        b.r.set_level(ctx, level + 1);
     }
 }
 
 /// Sets the aim (+0x8b) to the direction from the turret to its target: the target unit's tile
 /// (mode 1) or the middle of the target building's footprint (mode 3).
 fn aim(ctx: &mut Ctx, b: &B, t: &Turret, mode: u8) {
-    let target = b.rd16(ctx, 0x86);
+    let target = b.r.target(ctx);
     let (x2, y2, locals) = if mode == 1 {
         // The direction's stack argument is pushed before the two tile reads.
         let (x2, y2) = ctx.with_stack(4, |ctx, sp| {
@@ -503,13 +491,13 @@ fn aim(ctx: &mut Ctx, b: &B, t: &Turret, mode: u8) {
         let c = (h << 8).wrapping_add(w).wrapping_add(tb.tile(ctx));
         (c & 0xff, c >> 8, t.building_locals)
     };
-    let own = b.rd16(ctx, 2) as i32 - if t.row_up { 0x100 } else { 0 };
+    let own = b.r.tile(ctx) as i32 - if t.row_up { 0x100 } else { 0 };
     let (x1, y1) = ((own % 0x100) as u16, (own / 0x100) as u16);
     ctx.wr32(b.local(locals[0]), x2 as u32);
     ctx.wr32(b.local(locals[1]), y1 as u32);
     ctx.wr32(b.local(locals[2]), 0x100);
     let dir = direction_index(ctx, x1, y1, x2, y2, 0x20);
-    b.wr8(ctx, 0x8b, dir as u8);
+    b.r.set_field_8b(ctx, dir as u8);
 }
 
 /// Fires at the target: level 1, the effect at the aim frame (+0x8a) towards the target unit's
@@ -518,33 +506,33 @@ fn aim(ctx: &mut Ctx, b: &B, t: &Turret, mode: u8) {
 /// sound `kind << 16 | 0x2300` in bank 0x42 at the turret's view loudness.
 fn fire(ctx: &mut Ctx, b: &B, mode: u8) {
     let (id, r) = (b.id, b.r);
-    b.wr8(ctx, 0x76, 1);
-    let target = b.rd16(ctx, 0x86);
+    b.r.set_level(ctx, 1);
+    let target = b.r.target(ctx);
     // The effect's two stack arguments are pushed before the read of the value.
     let value = ctx.with_stack(8, |ctx, sp| {
         ctx.wr32(sp + 4, id as u32);
         ctx.wr32(sp, target as u32);
         if mode == 1 { tile_7c_reg(ctx, target) } else { occupied_centre(ctx, target) }
     }) as u16;
-    let (frame, kind, tile) = (b.rd8(ctx, 0x8a), b.rd8(ctx, 8), b.rd16(ctx, 2));
-    frame_effect_args(ctx, frame, kind, tile, value, r, id as u32, target, id);
+    let (frame, kind, tile) = (b.r.field_8a(ctx), b.r.kind(ctx), b.r.tile(ctx));
+    frame_effect_args(ctx, frame, kind, tile, value, r.addr, id as u32, target, id);
     let plane = if mode == 1 { owner_reg(ctx, target) as u8 } else { Building::at(target as u32).owner(ctx) };
     clear_footprint_edges(ctx, id, plane);
     if b.owner(ctx) != LIST_OWNER.get(ctx) {
         return;
     }
     let volume = view_distance_score(ctx, id);
-    if ctx.rd32(r + 0x100) == 0xffff_ffff {
-        let kind = b.rd8(ctx, 8);
+    if r.sound(ctx) == 0xffff_ffff {
+        let kind = b.r.kind(ctx);
         let key = (kind as u32) << 16 | 0x2300;
-        start_in_bank(ctx, 0x42, key, r + 0x100, 0, volume);
+        start_in_bank(ctx, 0x42, key, r.sound_addr(), 0, volume);
     }
 }
 
 /// Every other tick, turns +0x8a one step towards +0x8b on the circle of 32 directions (1 to
 /// 32): up when +0x8b is ahead by less than 16, or behind by more than 16; down otherwise.
 fn turn(ctx: &mut Ctx, b: &B) {
-    let (want, at) = (b.rd8(ctx, 0x8b) as i32, b.rd8(ctx, 0x8a) as i32);
+    let (want, at) = (b.r.field_8b(ctx) as i32, b.r.field_8a(ctx) as i32);
     if want == at || TICK_COUNTER.get(ctx) & 1 != 0 {
         return;
     }
@@ -556,5 +544,5 @@ fn turn(ctx: &mut Ctx, b: &B) {
     } else {
         at - 1
     };
-    b.wr8(ctx, 0x8a, next as u8);
+    b.r.set_field_8a(ctx, next as u8);
 }

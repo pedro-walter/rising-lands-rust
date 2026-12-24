@@ -41,7 +41,7 @@ pub const GAUGE_BY_MINIMAP: Global<u8> = Global::new(0x497285);
 
 /// The list of members of building `id` (the group list at +0xc of its record).
 fn members(id: u16) -> u32 {
-    Building::at(id as u32).addr.wrapping_add(0xc)
+    Building::at(id as u32).members().addr
 }
 
 /// Guest `0x401729`: the occupants row of building `id`. Draws the building's mark tinted in its
@@ -606,7 +606,7 @@ pub fn draw_building_info(ctx: &mut Ctx, id: u16) {
             Number(rec.level_rising(ctx) as u32),
             Number(rec.level(ctx) as u32),
             // A dword over the end of the slot words.
-            Number(ctx.rd32(rec.addr + 0x100)),
+            Number(rec.sound(ctx)),
         ];
         let mut y = y0.wrapping_add(0x1e);
         for (label, value) in INFO_LABELS.into_iter().zip(values) {

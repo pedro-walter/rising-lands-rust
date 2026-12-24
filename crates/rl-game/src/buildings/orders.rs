@@ -34,13 +34,13 @@ fn stat_words(ctx: &mut Ctx, kind: u8) -> (u16, u16, u16) {
 pub fn start_training_nine(ctx: &mut Ctx, id: u16) {
     let b = Building::at(id as u32);
     let kind = b.kind(ctx);
-    if !has_group_units(ctx, b.addr, kind) {
+    if !has_group_units(ctx, b, kind) {
         return;
     }
     if ctx.rd8(trade::FLAG_4E2E7C.addr + b.owner(ctx) as u32) != 0 {
         return;
     }
-    let list = b.addr.wrapping_add(0xc);
+    let list = b.members().addr;
     let len = groups::len_reg(ctx, list) as u16;
     let mut seen_nine = false;
     let mut at = 0u32;
@@ -62,15 +62,15 @@ pub fn start_training_nine(ctx: &mut Ctx, id: u16) {
     if target != 0 && target != 0xffff {
         return;
     }
-    ctx.wr8(b.addr + 5, 4);
-    ctx.wr8(b.addr + 0x74, 1);
-    ctx.wr16(b.addr + 0x7e, 0x80);
-    ctx.wr16(b.addr + 0x80, 0);
-    ctx.wr16(b.addr + 0x82, 0xffab);
-    ctx.wr16(b.addr + 0x88, slot);
+    b.set_state(ctx, 4);
+    b.set_training_active(ctx, 1);
+    b.set_field_7e(ctx, 0x80);
+    b.set_field_80(ctx, 0);
+    b.set_field_82(ctx, 0xffab);
+    b.set_target2(ctx, slot);
     units::state::set_facing(ctx, slot, 0xd);
     let kind = units::kind(ctx, slot).0 as u8;
-    ctx.wr8(b.addr + 0x7b, kind);
+    b.set_tag(ctx, kind);
 }
 
 /// Guest `0x424f5c`: makes building `id` train unit `slot` when its group list holds fewer than
@@ -82,7 +82,7 @@ pub fn start_training_nine(ctx: &mut Ctx, id: u16) {
 #[port(0x424f5c, abi = "eax=id:u16, edx=slot:u16 -> eax", check = 0xa591_4702, clobbers = "edx, eflags")]
 pub fn start_training(ctx: &mut Ctx, id: u16, slot: u16) -> u32 {
     let b = Building::at(id as u32);
-    let len = groups::len_reg(ctx, b.addr.wrapping_add(0xc)) as u16 as i32;
+    let len = groups::len_reg(ctx, b.members().addr) as u16 as i32;
     let limit = (TYPE_8_LIMIT.get(ctx) / 2) as i32 + 1;
     if len >= limit || b.training_active(ctx) != 0 {
         return 0;
@@ -91,14 +91,14 @@ pub fn start_training(ctx: &mut Ctx, id: u16, slot: u16) -> u32 {
     if target != 0 && target != 0xffff {
         return target as u32 & !0xff;
     }
-    ctx.wr8(b.addr + 5, 4);
-    ctx.wr8(b.addr + 0x74, 1);
-    ctx.wr16(b.addr + 0x7e, 0);
-    ctx.wr16(b.addr + 0x80, 0);
-    ctx.wr16(b.addr + 0x82, 0);
-    ctx.wr16(b.addr + 0x88, slot);
+    b.set_state(ctx, 4);
+    b.set_training_active(ctx, 1);
+    b.set_field_7e(ctx, 0);
+    b.set_field_80(ctx, 0);
+    b.set_field_82(ctx, 0);
+    b.set_target2(ctx, slot);
     let (eax, _) = units::kind(ctx, slot);
-    ctx.wr8(b.addr + 0x7b, eax as u8);
+    b.set_tag(ctx, eax as u8);
     (eax & !0xff) | 1
 }
 
@@ -110,21 +110,21 @@ pub fn start_training(ctx: &mut Ctx, id: u16, slot: u16) -> u32 {
 #[port(0x425516, abi = "eax=id:u16, edx=slot:u16 -> eax", check = 0xdee9_7bee, clobbers = "edx, eflags")]
 pub fn start_building_unit(ctx: &mut Ctx, id: u16, slot: u16) -> u32 {
     let b = Building::at(id as u32);
-    ctx.wr8(b.addr + 5, 4);
-    ctx.wr8(b.addr + 0x7a, 1);
-    ctx.wr8(b.addr + 0x74, 1);
-    ctx.wr16(b.addr + 0x7e, 0);
-    ctx.wr16(b.addr + 0x80, 0);
-    ctx.wr16(b.addr + 0x82, 0);
+    b.set_state(ctx, 4);
+    b.set_queue(ctx, 1);
+    b.set_training_active(ctx, 1);
+    b.set_field_7e(ctx, 0);
+    b.set_field_80(ctx, 0);
+    b.set_field_82(ctx, 0);
     let kind = units::kind(ctx, slot).0 as u8;
-    ctx.wr8(b.addr + 0x7b, kind);
-    ctx.wr16(b.addr + 0x88, slot);
+    b.set_tag(ctx, kind);
+    b.set_target2(ctx, slot);
     let progress = (units::state::word_9a(ctx, slot) as u16 as u32) * 100;
-    ctx.wr32(b.addr + 0x8c, progress);
-    let target = ctx.rd16(b.addr + 0x88);
+    b.set_training_progress(ctx, progress);
+    let target = b.target2(ctx);
     let kind = units::kind(ctx, target).0 as u8;
     let (first, _, _) = stat_words(ctx, kind);
-    let paid = ((first >> 1) as u32).wrapping_mul(ctx.rd32(b.addr + 0x8c)) / 10000;
+    let paid = ((first >> 1) as u32).wrapping_mul(b.training_progress(ctx)) / 10000;
     ctx.wr16(PAID_WORDS.addr + b.owner(ctx) as u32 * 2, paid as u16);
     1
 }
@@ -163,14 +163,14 @@ pub fn construction_step(ctx: &mut Ctx, id: u16) {
             b.set_amount(ctx, count.wrapping_add(1));
         }
         2 => {
-            let flag = ctx.rd8(b.addr + 0x7a);
+            let flag = b.queue(ctx);
             if flag != 0 {
                 return;
             }
-            ctx.wr8(b.addr + 0x7a, 1);
-            ctx.wr16(b.addr + 0x7e, 0);
+            b.set_queue(ctx, 1);
+            b.set_field_7e(ctx, 0);
             b.set_field_104(ctx, 3);
-            ctx.wr8(b.addr + 0x76, flag);
+            b.set_level(ctx, flag);
         }
         _ => {}
     }
@@ -198,18 +198,18 @@ pub fn order_unit(ctx: &mut Ctx, kind: u8, clan: u8) {
         stock::take(ctx, what as u8, amount, clan as u16);
         refresh_fill(ctx, clan);
     }
-    ctx.wr8(b.addr + 0x74, 1);
-    ctx.wr8(b.addr + 0x7a, 0);
-    ctx.wr8(b.addr + 5, 4);
-    ctx.wr32(b.addr + 0x8c, 1);
-    ctx.wr8(b.addr + 0x7b, kind);
-    ctx.wr16(b.addr + 0x7e, 0);
+    b.set_training_active(ctx, 1);
+    b.set_queue(ctx, 0);
+    b.set_state(ctx, 4);
+    b.set_training_progress(ctx, 1);
+    b.set_tag(ctx, kind);
+    b.set_field_7e(ctx, 0);
     if b.kind(ctx) != 0x14 {
-        ctx.wr16(b.addr + 0x80, 0);
-        ctx.wr16(b.addr + 0x82, 0);
+        b.set_field_80(ctx, 0);
+        b.set_field_82(ctx, 0);
     }
     let id = ctx.rd16(CLAN_BUILDING.addr + clan as u32 * 2);
     // The frame is four pushes and 0x44 bytes of locals; the callee reads stale words of its own.
     let tile = free_tile_near_corner(ctx, id, b.addr, clan as u32 * 6);
-    ctx.wr16(b.addr + 0x7c, tile as u16);
+    b.set_field_7c(ctx, tile as u16);
 }

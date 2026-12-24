@@ -44,9 +44,9 @@ pub(crate) fn refresh_fill(ctx: &mut Ctx, owner: u8) {
 #[port(0x41b1c6, abi = "eax=id:u16", check = 0x1462_878f, clobbers = "eax, eflags")]
 pub fn pay_food_for_target(ctx: &mut Ctx, id: u16) {
     let b = Building::at(id as u32);
-    let target = ctx.rd16(b.addr + 0x88);
+    let target = b.target2(ctx);
     let half = stat_word_1(ctx, target) >> 1;
-    let progress = ctx.rd32(b.addr + 0x8c);
+    let progress = b.training_progress(ctx);
     let owner = b.owner(ctx);
     let needed = (half as u32).wrapping_mul(progress) / 10000;
     if needed as u16 <= PAID_WORDS.get(ctx, owner as u32) {

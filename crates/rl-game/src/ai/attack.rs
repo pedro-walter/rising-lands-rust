@@ -130,8 +130,8 @@ pub fn attack_for_zone(ctx: &mut Ctx, slot: u32, zone: u32) -> u32 {
             let id = ctx.rd16(entry);
             let w2 = ctx.rd16(entry.wrapping_add(2)) as i32;
             let strength = if id & 0x8000 != 0 {
-                let b = Building::at((id & 0x7fff) as u32).addr;
-                ctx.rd16(b.wrapping_add(0xa)) as i32 - ctx.rd16(b.wrapping_add(6)) as i32
+                let b = Building::at((id & 0x7fff) as u32);
+                b.progress(ctx) as i32 - b.alternate_progress(ctx) as i32
             } else {
                 unit(ctx, id as u32).health(ctx) as i32
             };

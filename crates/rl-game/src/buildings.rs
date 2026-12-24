@@ -382,10 +382,10 @@ pub fn sprite_base(_ctx: &mut Ctx, kind: u8) -> u32 {
     }
 }
 
-/// Guest `0x418a74`: address of the dword at +0x0c in building `id`'s record.
+/// Guest `0x418a74`: address of building `id`'s member list ([`Building::members`]).
 #[port(0x418a74, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
 pub fn field_0c_addr(_ctx: &mut Ctx, id: u16) -> u32 {
-    Building::at(id as u32).addr.wrapping_add(0x0c)
+    Building::at(id as u32).members().addr
 }
 
 /// Guest `0x418ad3`: sets the per-clan byte for building `kind` to one.
@@ -394,11 +394,11 @@ pub fn enable_type(ctx: &mut Ctx, clan: u8, kind: u8) {
     BUILDING_TYPE_ENABLED.set(ctx, clan as u32 * 22 + kind as u32, 1);
 }
 
-/// Guest `0x418af7`: address of byte +0x13 in a building type record, counted from its
-/// [`BuildingFootprint`] (+0xf from [`BuildingType::BASE`]).
+/// Guest `0x418af7`: address of the name of a building type ([`BuildingType::name`], +0x13 from its
+/// [`BuildingFootprint`]).
 #[port(0x418af7, abi = "eax=kind:u8 -> eax", check = 0x4670_d8a4, clobbers = "eflags")]
 pub fn type_field_13_addr(_ctx: &mut Ctx, kind: u8) -> u32 {
-    BuildingFootprint::at(kind as u32).addr.wrapping_add(0x13)
+    BuildingType::at(kind as u32).name()
 }
 
 /// Guest `0x418b8a`: reads one of two type-specific byte tables or their two single values.

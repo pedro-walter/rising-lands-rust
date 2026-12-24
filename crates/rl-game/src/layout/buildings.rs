@@ -4,6 +4,7 @@
 //! that reads the zero pages after the image (F03 in `docs/FIXES.md`), which every `rl_mem`
 //! backend reproduces.
 
+use crate::layout::units::MemberList;
 use rl_mem::{Array, Global, view};
 
 /// [`Building::owner`] while the building is under construction.
@@ -59,15 +60,24 @@ view! {
         tile: u16 @ 0x2,
         /// Owning clan; [`OWNER_UNDER_CONSTRUCTION`] while being built.
         owner: u8 @ 0x4,
-        /// 0 free, 2 under construction, 4/5 idle.
+        /// 0 free, 2 under construction, 3 coming down, 4 at work, 5 idle.
         state: u8 @ 0x5,
-        /// Alternate progress value used by `0x41a940` and `0x41a976`.
+        /// The damage taken, on the scale of [`Building::progress`] (`0x41a2c1` adds to it, repairs take
+        /// it off). Also read as a progress by `0x41a940` and `0x41a976`, hence the name.
         alternate_progress: u16 @ 0x6,
         /// Building type (2 sanctuary, 3 storage, ...).
         kind: u8 @ 0x8,
         /// Build progress: counts up by 2 to [`BuildingType::build_time`]; reaching it finishes
         /// the building.
         progress: u16 @ 0xa,
+        /// The building's members, a group list ([`crate::groups`]) that starts here: read and written
+        /// through [`Building::members`].
+        members_len: u16 @ 0xc,
+        members_slots: u16 @ 0xe,
+        members_word_4: u16 @ 0x10,
+        members_values: [u16; 30] @ 0x12,
+        members_kinds: [u8; 30] @ 0x4e,
+        members_count: u16 @ 0x72,
         /// Training active.
         training_active: u8 @ 0x74,
         /// Charge direction flag: while set, [`Building::level`] climbs towards 7, otherwise it
@@ -75,36 +85,49 @@ view! {
         level_rising: u8 @ 0x75,
         /// Charge level, 0-7. Also the count incremented by the terrain scan at `0x4193d4`.
         level: u8 @ 0x76,
-        /// Link to another record (`0xffff` none). Role *unverified*.
+        /// A counter by type: the ticks a turret holds after a shot (`0x4268d4`), the deliveries to a type
+        /// 4 (`0x42340f`). `0xffff` when the building has no job. The name is older. Role *unverified*.
         link: u16 @ 0x78,
-        /// Training queue. Width and length *unverified*.
+        /// Set with the training of a unit that is there already (`0x425516`), cleared with an order for a
+        /// new one (`0x4283e2`). The name is older. Role *unverified*.
         queue: u8 @ 0x7a,
-        /// A tag byte (`0xff` none), compared by the clan-slot checks. Role *unverified*.
+        /// What the building works on (`0xff` nothing): a unit type, a type 6's research section; for a
+        /// turret what [`Building::target`] is (1 a unit, 3 a building).
         tag: u8 @ 0x7b,
         /// Cleared with the other task fields. Zero selects a horizontal scan in `0x4193d4`;
-        /// nonzero a vertical one.
+        /// nonzero a vertical one. By type: the tile a unit that comes out is sent to, the neighbour mask of
+        /// a type 9, the axis of a type 0xc, a counter of a type 6.
         field_7c: u16 @ 0x7c,
-        /// Cleared with the other task fields. Role *unverified*.
+        /// Cleared with the other task fields. The phase of the current job; a counter of a type 6.
         field_7e: u16 @ 0x7e,
         /// Cleared with the other task fields. Role *unverified*.
         field_80: u16 @ 0x80,
         /// Cleared with the other task fields. Role *unverified*.
         field_82: u16 @ 0x82,
-        /// Word at +0x84, initialised to 200.
+        /// Word at +0x84, initialised to 200: counts down while the building comes down (`0x41effd`).
         field_84: u16 @ 0x84,
-        /// Target id (`0xffff` none). Role *unverified*.
+        /// Target id (`0xffff` none): what a turret aims at ([`Building::tag`]), or the unit made by the
+        /// job. Role *unverified* for other types.
         target: u16 @ 0x86,
-        /// Second target id (`0xffff` none). Role *unverified*.
+        /// Second target id (`0xffff` none): the unit being trained or repaired inside. Role *unverified*.
         target2: u16 @ 0x88,
-        /// Byte at +0x8a, initialised to one.
+        /// Byte at +0x8a, initialised to one: a turret's current facing, 1-32 (`0x4268d4`).
         field_8a: u8 @ 0x8a,
-        /// Byte at +0x8b, initialised to one.
+        /// Byte at +0x8b, initialised to one: the facing a turret turns to.
         field_8b: u8 @ 0x8b,
         /// Training progress (a dword; the stored widths seen so far are all 32-bit).
         training_progress: u32 @ 0x8c,
-        /// Byte at +0x90.
+        /// Byte at +0x90: set when the building starts to come down, until its footprint is cleared
+        /// (`0x41effd`).
         field_90: u8 @ 0x90,
-        /// 32 words read through a tile occupant value (`0x42d4f8`). Role *unverified*.
+        /// Set by `0x418e95` only, as far as known. Roles unknown.
+        word_c2: u16 @ 0xc2,
+        word_c4: u16 @ 0xc4,
+        word_c6: u16 @ 0xc6,
+        word_c8: u16 @ 0xc8,
+        /// The occupant words that the building's own have replaced on its tiles, put back when it leaves
+        /// (`0x41b78f`), read through a tile occupant value of five bits (`0x42d4f8`). The last six lie
+        /// over the fields from [`Building::sound`] on.
         slots: [u16; 32] @ 0xcc,
         /// Compared with 3 by `0x4266bc`. Role *unverified*.
         field_104: u8 @ 0x104,
@@ -115,6 +138,13 @@ view! {
         /// One byte per clan: 1 while that clan's fog footprint watch of the building is on
         /// (`0x4281c7`). Role *unverified*.
         watch: [u8; 4] @ 0x110,
+    }
+}
+
+impl Building {
+    /// The building's members as a group list.
+    pub const fn members(self) -> MemberList {
+        MemberList::from_addr(self.members_len_addr())
     }
 }
 
@@ -132,6 +162,13 @@ view! {
         /// A per-type byte (an extent), read by `0x41f3ed`; `0x41fea2` resets the new building's
         /// group list to this many slots. Role *unverified*.
         extent: u8 @ 0xe,
+    }
+}
+
+impl BuildingType {
+    /// Address of the type's name (30 bytes, also the INI section).
+    pub const fn name(self) -> u32 {
+        self.addr.wrapping_add(0xf)
     }
 }
 

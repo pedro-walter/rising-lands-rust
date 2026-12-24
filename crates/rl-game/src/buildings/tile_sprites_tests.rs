@@ -123,7 +123,7 @@ fn world(image: u16) -> FlatBackend {
     rec.set_kind(ctx, 1);
     rec.set_tile(ctx, TILE);
     rec.set_state(ctx, 5);
-    groups::reset(ctx, rec.addr + 0xc, 8);
+    groups::reset(ctx, rec.members().addr, 8);
     b
 }
 
@@ -140,7 +140,7 @@ fn rec() -> Building {
 /// A unit of type 9 in the building's group.
 fn man(ctx: &mut Ctx) {
     Unit::from_addr(UNITS).offset(UNIT as i32).set_kind(ctx, 9);
-    groups::add(ctx, rec().addr + 0xc, 1, UNIT);
+    groups::add(ctx, rec().members().addr, 1, UNIT);
 }
 
 fn paint(ctx: &mut Ctx) {

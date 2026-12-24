@@ -30,25 +30,25 @@ fn to_i32_bits(t: f64) -> u32 {
 
 /// Adds the progress gain of building `id` (record `b`) to its progress: the number of `kind 1,
 /// value 9` entries of its list divided by its extent, scaled, cut to a word, plus 100.
-fn add_progress(ctx: &mut Ctx, id: u16, b: u32) {
+fn add_progress(ctx: &mut Ctx, id: u16, b: Building) {
     let count = (count_group_kind_9(ctx, id) & 0xffff) as f64;
     let extent = buildings::extent(ctx, id) as f64;
     let kind = buildings::kind_value(ctx, id);
     let scale = rd_f64(ctx, if kind == 0xe { SCALE_TYPE_E } else { SCALE_OTHER });
     let gain = to_i32_bits((count / extent * scale).trunc()) & 0xffff;
-    let p = ctx.rd32(b + 0x8c);
-    ctx.wr32(b + 0x8c, p.wrapping_add(gain + 100));
+    let p = b.training_progress(ctx);
+    b.set_training_progress(ctx, p.wrapping_add(gain + 100));
 }
 
 /// Whether building `b` is busy with a progress counter: false when the counter is 0 or the
 /// busy flag (+0x74) is clear; else it gains [`add_progress`] while below its target `target`
 /// (100 times the stat word of the job tag at +0x7b) and the answer is true.
-fn advance(ctx: &mut Ctx, id: u16, b: u32, word: fn(&mut Ctx, u8) -> u16) -> bool {
-    if ctx.rd32(b + 0x8c) == 0 || ctx.rd8(b + 0x74) == 0 {
+fn advance(ctx: &mut Ctx, id: u16, b: Building, word: fn(&mut Ctx, u8) -> u16) -> bool {
+    if b.training_progress(ctx) == 0 || b.training_active(ctx) == 0 {
         return false;
     }
-    let w = word(ctx, ctx.rd8(b + 0x7b)) as u32;
-    if w * 100 > ctx.rd32(b + 0x8c) {
+    let w = word(ctx, b.tag(ctx)) as u32;
+    if w * 100 > b.training_progress(ctx) {
         add_progress(ctx, id, b);
     }
     true
@@ -56,20 +56,20 @@ fn advance(ctx: &mut Ctx, id: u16, b: u32, word: fn(&mut Ctx, u8) -> u16) -> boo
 
 /// The job fields reset at the end of a job; a building that is not under construction (state
 /// 3) goes to state 5.
-fn clear_job(ctx: &mut Ctx, b: u32) {
-    ctx.wr16(b + 0x78, 0xffff);
-    ctx.wr8(b + 0x7b, 0xff);
-    ctx.wr16(b + 0x7c, 0);
-    ctx.wr16(b + 0x7e, 0);
-    ctx.wr16(b + 0x86, 0xffff);
-    if ctx.rd8(b + 8) != 0x14 {
-        ctx.wr16(b + 0x80, 0);
-        ctx.wr16(b + 0x82, 0);
+fn clear_job(ctx: &mut Ctx, b: Building) {
+    b.set_link(ctx, 0xffff);
+    b.set_tag(ctx, 0xff);
+    b.set_field_7c(ctx, 0);
+    b.set_field_7e(ctx, 0);
+    b.set_target(ctx, 0xffff);
+    if b.kind(ctx) != 0x14 {
+        b.set_field_80(ctx, 0);
+        b.set_field_82(ctx, 0);
     }
-    ctx.wr8(b + 0x74, 0);
-    ctx.wr32(b + 0x8c, 0);
-    if ctx.rd8(b + 5) != 3 {
-        ctx.wr8(b + 5, 5);
+    b.set_training_active(ctx, 0);
+    b.set_training_progress(ctx, 0);
+    if b.state(ctx) != 3 {
+        b.set_state(ctx, 5);
     }
 }
 
@@ -93,9 +93,9 @@ fn clear_job(ctx: &mut Ctx, b: u32) {
 pub fn tick_step(ctx: &mut Ctx, id: u16, edi: u32) {
     // Six saved registers and 0x9c bytes of locals.
     ctx.with_stack(0xb4, |ctx, _| {
-        let b = Building::at(id as u32).addr;
-        let busy = |ctx: &mut Ctx| ctx.rd8(b + 0x74) != 0;
-        match ctx.rd8(b + 8) {
+        let b = Building::at(id as u32);
+        let busy = |ctx: &mut Ctx| b.training_active(ctx) != 0;
+        match b.kind(ctx) {
             1 | 2 | 0xf | 0x10 | 0x14 => {
                 if advance(ctx, id, b, records::stat_word_0) {
                     traffic::finish_training(ctx, id, 4);
@@ -108,30 +108,30 @@ pub fn tick_step(ctx: &mut Ctx, id: u16, edi: u32) {
             }
             5 => {
                 if advance(ctx, id, b, records::stat_word_0) {
-                    let w = records::stat_word_0(ctx, ctx.rd8(b + 0x7b)) as u32;
-                    if w * 100 <= ctx.rd32(b + 0x8c) {
+                    let w = records::stat_word_0(ctx, b.tag(ctx)) as u32;
+                    if w * 100 <= b.training_progress(ctx) {
                         corner_tile(ctx, id, w, id as u32);
-                        ctx.wr8(b + 0x75, 1);
-                        ctx.wr8(b + 0x74, 1);
+                        b.set_level_rising(ctx, 1);
+                        b.set_training_active(ctx, 1);
                     }
                 }
                 if busy(ctx) {
-                    let level = ctx.rd8(b + 0x76);
-                    if level == 7 && ctx.rd8(b + 0x75) != 0 {
+                    let level = b.level(ctx);
+                    if level == 7 && b.level_rising(ctx) != 0 {
                         crew::step(ctx, id, level as u16);
                     }
                 }
             }
             6 => {
                 if busy(ctx) {
-                    sections::learning(ctx, ctx.rd8(b + 0x7b));
+                    sections::learning(ctx, b.tag(ctx));
                     if advance(ctx, id, b, sections::learning) {
-                        let w = sections::learning(ctx, ctx.rd8(b + 0x7b)) as u32;
-                        if w * 100 <= ctx.rd32(b + 0x8c) {
-                            let owner = ctx.rd8(b + 4);
-                            misc::grid_a_set(ctx, owner, ctx.rd8(b + 0x7b) as u16);
+                        let w = sections::learning(ctx, b.tag(ctx)) as u32;
+                        if w * 100 <= b.training_progress(ctx) {
+                            let owner = b.owner(ctx);
+                            misc::grid_a_set(ctx, owner, b.tag(ctx) as u16);
                             misc::groups_from_grid(ctx, owner);
-                            let kind = ctx.rd8(b + 8);
+                            let kind = b.kind(ctx);
                             rebuild_group_list(ctx, owner, kind);
                             clear_job(ctx, b);
                         }
@@ -140,7 +140,7 @@ pub fn tick_step(ctx: &mut Ctx, id: u16, edi: u32) {
             }
             8 => {
                 if busy(ctx) {
-                    if (ctx.rd16(b + 0x7e) as i16) < 0x80 {
+                    if (b.field_7e(ctx) as i16) < 0x80 {
                         rise::rise_step(ctx, id, edi);
                     } else {
                         traffic::task_step(ctx, id);
@@ -153,18 +153,18 @@ pub fn tick_step(ctx: &mut Ctx, id: u16, edi: u32) {
                 }
             }
             0x12 if busy(ctx) && advance(ctx, id, b, records::stat_word_0) => {
-                let w = records::stat_word_0(ctx, ctx.rd8(b + 0x7b)) as u32;
-                if w * 100 > ctx.rd32(b + 0x8c) {
+                let w = records::stat_word_0(ctx, b.tag(ctx)) as u32;
+                if w * 100 > b.training_progress(ctx) {
                     return;
                 }
                 let r = rng::rand(ctx);
                 let col = r % MAP_WIDTH.get(ctx) as u32;
-                let owner = ctx.rd8(b + 4);
+                let owner = b.owner(ctx);
                 let slot = units::init::spawn(ctx, col, 1, 0x10, owner) as u16;
                 lifecycle::place_on_map(ctx, slot);
                 units::ops::enter_building(ctx, slot, id);
                 clear_job(ctx, b);
-                let owner = ctx.rd8(b + 4);
+                let owner = b.owner(ctx);
                 let count = TYPE_18_COUNTS.get(ctx, owner as u32) as i32;
                 let pair = state::pair_word(ctx, owner, 0x10) as i32 + 1;
                 if count > pair {

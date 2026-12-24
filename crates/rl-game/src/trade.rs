@@ -371,7 +371,7 @@ pub fn reset_partner(ctx: &mut Ctx, a: u8) {
 
 /// The member list of building `id` (its group list at +0xc).
 fn members(id: u16) -> u32 {
-    Building::at(id as u32).addr.wrapping_add(0xc)
+    Building::at(id as u32).members().addr
 }
 
 /// The building in slot `i` of `clan`'s row of [`SLOTS`] (the row is not range-checked).

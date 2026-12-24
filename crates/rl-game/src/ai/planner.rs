@@ -5,13 +5,12 @@
 use super::{control, squads, tasks, zones};
 use crate::layout::TICK_COUNTER;
 use crate::layout::ai::{AiClanB, AiClanC, Squad, UNIT_TYPE_MASKS, ai_zone};
+use crate::layout::buildings::Building;
 use crate::layout::research::{AGRICULTURE, RELIGION};
 use crate::layout::units::{Unit, unit};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::rules::Fix;
 
-const UNIT_STRIDE: u32 = 0x114;
-const BUILDINGS: u32 = 0x49a0c8;
 /// The value of a unit type to the AI (a dword per type).
 const UNIT_VALUES: u32 = 0x498cf4;
 /// The same for a building type.
@@ -183,8 +182,8 @@ fn plan_clan(ctx: &mut Ctx, c: u32, rec: u32, base: u32) -> u32 {
 /// The value of target `id` (bit 15: a building) of the zone target list: what it still needs.
 fn target_need(ctx: &Ctx, id: u32) -> i32 {
     if id & 0x8000 != 0 {
-        let b = BUILDINGS.wrapping_add((id & 0x7fff).wrapping_mul(UNIT_STRIDE));
-        ctx.rd16(b.wrapping_add(0xa)) as i32 - ctx.rd16(b.wrapping_add(6)) as i32
+        let b = Building::at(id & 0x7fff);
+        b.progress(ctx) as i32 - b.alternate_progress(ctx) as i32
     } else {
         unit_rec(ctx, id & 0xffff).health(ctx) as i32
     }
@@ -222,7 +221,7 @@ pub fn zone_add_target(ctx: &mut Ctx, clan: u32, zone: u32, target: u32) -> u32 
         return count & 0xff00;
     }
     let value = (if building {
-        let kind = ctx.rd8(BUILDINGS.wrapping_add((target & 0x7fff).wrapping_mul(UNIT_STRIDE)).wrapping_add(8)) as u32;
+        let kind = Building::at(target & 0x7fff).kind(ctx) as u32;
         ctx.rd32(BUILDING_VALUES.wrapping_add(kind * 4))
     } else {
         let kind = unit_rec(ctx, target & 0xffff).kind(ctx) as u32;

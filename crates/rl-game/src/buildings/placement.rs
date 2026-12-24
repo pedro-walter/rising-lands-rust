@@ -169,7 +169,7 @@ pub fn lift_from_map(ctx: &mut Ctx, id: u16) {
         let mut i = start as u16;
         while i < end {
             if sequence_byte_reg(ctx, kind, i as u32) & 0xff != 0 {
-                let saved = b.addr + 0xcc + part as u32 * 2;
+                let saved = b.slots_addr(part as u32);
                 set_occupant(ctx, tile, id as u32, 1, saved, part);
                 part = part.wrapping_add(1);
             }
@@ -212,7 +212,7 @@ pub fn stamp_on_map(ctx: &mut Ctx, tile: u32, image: u32, id: u32) {
             let mask = fp.mask(ctx);
             if ctx.rd8(mask.wrapping_add(at)) != 0 {
                 tiles::tile_flags_set(ctx, tile, 1);
-                let saved = b.addr + 0xcc + part as u32 * 2;
+                let saved = b.slots_addr(part as u32);
                 set_occupant(ctx, tile, id & 0xffff, 3, saved, part);
                 part = part.wrapping_add(1);
             }
@@ -290,7 +290,7 @@ pub fn mark_on_map(ctx: &mut Ctx, id: u32, edx: u32) {
         }
     }
     tiles::tile_flags_set(ctx, tile, 1);
-    set_occupant(ctx, tile, id, 3, b.addr + 0xcc, 0);
+    set_occupant(ctx, tile, id, 3, b.slots_addr(0), 0);
 }
 
 /// The cursor mode: 3 while a building site is being placed (`0x41721f`). Other values *unverified*.

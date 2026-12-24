@@ -13,11 +13,6 @@ use crate::misc::util::dist_sq;
 use crate::port::{Ctx, Mem, port};
 use crate::units;
 
-/// The record address of building `id` (the id is not range-checked).
-fn rec(id: u32) -> u32 {
-    Building::at(id).addr
-}
-
 /// The footprint width and height of building `id`, and its tile.
 fn shape(ctx: &Ctx, id: u16) -> (u32, u32, u16) {
     let b = Building::at(id as u32);
@@ -116,8 +111,8 @@ pub fn count_terrain_run(ctx: &mut Ctx, tile: u16, id: u16) {
         let r = Building::at(b);
         for &t in run {
             if t != 0xffff && r.tile(ctx) == t {
-                let v = ctx.rd8(r.addr + 0x76).wrapping_add(1);
-                ctx.wr8(r.addr + 0x76, v);
+                let v = r.level(ctx).wrapping_add(1);
+                r.set_level(ctx, v);
             }
         }
     }
@@ -376,7 +371,7 @@ pub fn refresh_neighbour_masks(ctx: &mut Ctx, tile: u16) {
         let id = if occ & 0x8000 != 0 { ((occ & 0x7fe0) >> 5) as u32 } else { 0xffff };
         if id != 0xffff {
             let mask = crate::buildings::adjacency_mask_reg(ctx, near as u32) as u8;
-            ctx.wr16(rec(id) + 0x7c, mask as u16);
+            Building::at(id).set_field_7c(ctx, mask as u16);
         }
     }
 }
@@ -443,8 +438,8 @@ pub fn pick_clear_tile(ctx: &mut Ctx, id: u16) -> u32 {
     let hm1 = h.wrapping_sub(1);
     let edx = (hm1 & 0xffff_0000) | tile as u32;
     let base = edx.wrapping_add((hm1 << 8).wrapping_add(w.wrapping_sub(2))).wrapping_sub(0x202);
-    let slot = rec(id as u32) + 0x7c;
-    ctx.wr16(slot, base as u16);
+    let b = Building::at(id as u32);
+    b.set_field_7c(ctx, base as u16);
     for i in -1i32..=1 {
         if !(0..0x100).contains(&(c_row + i)) {
             continue;
@@ -454,7 +449,7 @@ pub fn pick_clear_tile(ctx: &mut Ctx, id: u16) -> u32 {
             if (0..0x100).contains(&(c_col + j)) && (j != 0 || i != 0) {
                 let t = (base as u16).wrapping_add(rowoff).wrapping_add(j as u16);
                 if tiles::tile_flags_any(ctx, t as u32, 1) & 0xff == 0 {
-                    ctx.wr16(slot, t);
+                    b.set_field_7c(ctx, t);
                 }
             }
         }

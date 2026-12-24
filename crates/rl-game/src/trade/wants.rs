@@ -18,7 +18,7 @@ fn free_slot(ctx: &mut Ctx, b: u8) -> u16 {
         if s == 0xffff {
             continue;
         }
-        let list = Building::at(s as u32).addr.wrapping_add(0xc);
+        let list = Building::at(s as u32).members().addr;
         buildings::field_0c_addr(ctx, s);
         let len = groups::len_reg(ctx, list) as u16;
         let mut others: u32 = 0;
@@ -55,7 +55,7 @@ pub fn fill_wants(ctx: &mut Ctx, a: u8, b: u8) {
         while (n as u32) < want {
             let slot = free_slot(ctx, b);
             if slot != 0xffff {
-                let building = Building::at(slot as u32).addr;
+                let building = Building::at(slot as u32);
                 let controller = players::controller(ctx, a);
                 if controller == 1 {
                     let (found, id) = ctx.with_stack(0x38, |ctx, base| {
@@ -64,7 +64,7 @@ pub fn fill_wants(ctx: &mut Ctx, a: u8, b: u8) {
                     });
                     if found != 0xffff {
                         trade::remove_from_slots(ctx, id, found);
-                        groups::add(ctx, building.wrapping_add(0xc), 1, found);
+                        groups::add(ctx, building.members().addr, 1, found);
                         let w = ctx.rd16(at).wrapping_sub(1);
                         ctx.wr16(at, w);
                     }

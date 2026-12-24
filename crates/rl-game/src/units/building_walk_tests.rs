@@ -727,7 +727,7 @@ fn other_types_have_nothing_to_tend() {
 /// A unit in state 0xd that wants into [`HOUSE`], a building with room for two at `tile`.
 fn visitor(ctx: &mut Ctx, kind: u8, house: u8, clan: u8, tile: u16) -> (Unit, Building) {
     let h = build(ctx, HOUSE, clan, house, tile);
-    crate::groups::reset(ctx, h.addr + 0xc, 2);
+    crate::groups::reset(ctx, h.members().addr, 2);
     h.set_target2(ctx, NONE);
     h.set_training_active(ctx, 0);
     h.set_level(ctx, 0);
@@ -740,7 +740,7 @@ fn visitor(ctx: &mut Ctx, kind: u8, house: u8, clan: u8, tile: u16) -> (Unit, Bu
 
 /// The units in the building.
 fn inside(ctx: &mut Ctx, h: Building) -> Vec<u16> {
-    let list = h.addr + 0xc;
+    let list = h.members().addr;
     let n = crate::groups::len_reg(ctx, list) as u16;
     (0..n).map(|i| crate::groups::value_at(ctx, list, i) as u16).collect()
 }
@@ -811,7 +811,7 @@ fn a_visitor_that_is_refused_stops() {
     let mut b = world();
     let mut ctx = b.ctx();
     let (u, h) = visitor(&mut ctx, SOLDIER, 2, HUMAN, DOOR_TILE);
-    crate::groups::reset(&mut ctx, h.addr + 0xc, 0);
+    crate::groups::reset(&mut ctx, h.members().addr, 0);
     go_in(&mut ctx);
     assert!(stopped(&ctx, u));
     assert_eq!((u.kind(&ctx), occupant(&ctx, HERE), inside(&mut ctx, h)), (SOLDIER, Some(SLOT), vec![]));

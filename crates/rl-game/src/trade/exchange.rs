@@ -116,7 +116,7 @@ pub fn nth_unit_of_kind(ctx: &mut Ctx, clan: u16, kind: u16, n: u32) -> u32 {
         if slot == 0xffff {
             continue;
         }
-        let list = Building::at(slot as u32).addr.wrapping_add(0xc);
+        let list = Building::at(slot as u32).members().addr;
         buildings::field_0c_addr(ctx, slot);
         let len = groups::len(ctx, list);
         let mut j: u16 = 0;
@@ -172,7 +172,7 @@ fn take_units(ctx: &mut Ctx, clan: u8, out: u32) {
         if slot == 0xffff {
             continue;
         }
-        let list = Building::at(slot as u32).addr.wrapping_add(0xc);
+        let list = Building::at(slot as u32).members().addr;
         buildings::field_0c_addr(ctx, slot);
         let len = groups::len(ctx, list);
         let mut j: u16 = 0;
@@ -222,7 +222,7 @@ fn give_units(ctx: &mut Ctx, clan: u8, from: u32) {
         if slot == 0xffff {
             continue;
         }
-        let list = Building::at(slot as u32).addr.wrapping_add(0xc);
+        let list = Building::at(slot as u32).members().addr;
         for j in 0..8u32 {
             let v = ctx.rd16(from + j * 2);
             if v == 0xffff {

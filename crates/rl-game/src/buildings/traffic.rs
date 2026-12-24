@@ -15,7 +15,7 @@ use crate::layout::trade::FLAG_4E2E7C;
 use crate::layout::units::{LIST_OWNER, UNITS_PTR};
 use crate::map::scan::unwatch_disc;
 use crate::players;
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, port};
 use crate::sound::start_in_bank;
 use crate::trade;
 use crate::units::events::sound_for_unit;
@@ -28,8 +28,8 @@ use crate::units::records::{owner as unit_owner, stat_word_0};
 use crate::units::squad_orders::tick_frame;
 use crate::units::state::{add_word_9a_capped, commit_word_76, take_rank};
 
-fn bld(id: u16) -> u32 {
-    Building::at(id as u32).addr
+fn bld(id: u16) -> Building {
+    Building::at(id as u32)
 }
 
 /// Whether a building of kind `kind` with member list `list` holds a unit that counts as
@@ -48,20 +48,20 @@ fn occupied(ctx: &mut Ctx, list: u32, kind: u8) -> bool {
 /// Clears the task fields of the building at `b`: the link, tag, task words, the two progress
 /// words (but for kind 0x14), the training flag and progress. A building not in state 3 goes to
 /// state 5.
-fn reset_task(ctx: &mut Ctx, b: u32) {
-    ctx.wr16(b + 0x78, 0xffff);
-    ctx.wr8(b + 0x7b, 0xff);
-    ctx.wr16(b + 0x7c, 0);
-    ctx.wr16(b + 0x7e, 0);
-    ctx.wr16(b + 0x86, 0xffff);
-    if ctx.rd8(b + 8) != 0x14 {
-        ctx.wr16(b + 0x80, 0);
-        ctx.wr16(b + 0x82, 0);
+fn reset_task(ctx: &mut Ctx, b: Building) {
+    b.set_link(ctx, 0xffff);
+    b.set_tag(ctx, 0xff);
+    b.set_field_7c(ctx, 0);
+    b.set_field_7e(ctx, 0);
+    b.set_target(ctx, 0xffff);
+    if b.kind(ctx) != 0x14 {
+        b.set_field_80(ctx, 0);
+        b.set_field_82(ctx, 0);
     }
-    ctx.wr8(b + 0x74, 0);
-    ctx.wr32(b + 0x8c, 0);
-    if ctx.rd8(b + 5) != 3 {
-        ctx.wr8(b + 5, 5);
+    b.set_training_active(ctx, 0);
+    b.set_training_progress(ctx, 0);
+    if b.state(ctx) != 3 {
+        b.set_state(ctx, 5);
     }
 }
 
@@ -91,8 +91,8 @@ fn reset_task(ctx: &mut Ctx, b: u32) {
 pub fn receive_unit(ctx: &mut Ctx, eax: u32, slot: u16, edi: u32) -> u32 {
     let id = eax as u16;
     let b = bld(id);
-    let bk = ctx.rd8(b + 8);
-    let owner_b = |ctx: &Ctx| ctx.rd8(bld(id) + 4);
+    let bk = b.kind(ctx);
+    let owner_b = |ctx: &Ctx| bld(id).owner(ctx);
     if crate::units::kind(ctx, slot).0 as u8 == 0xa && (bk == 0x10 || bk == 2) {
         let uo = unit_owner(ctx, slot);
         if owner_b(ctx) != uo {
@@ -112,13 +112,13 @@ pub fn receive_unit(ctx: &mut Ctx, eax: u32, slot: u16, edi: u32) -> u32 {
                 if LIST_OWNER.get(ctx) == bo {
                     change_sound(ctx, 0, 0, 0);
                 }
-                return (b & !0xff) | 1;
+                return (b.addr & !0xff) | 1;
             }
             return 1;
         }
     }
-    let list = b.wrapping_add(0xc);
-    if occupied(ctx, list, ctx.rd8(b + 8)) && unit_owner(ctx, slot) != ctx.rd8(b + 4) {
+    let list = b.members().addr;
+    if occupied(ctx, list, b.kind(ctx)) && unit_owner(ctx, slot) != b.owner(ctx) {
         return UNITS_PTR.get(ctx) & !0xff;
     }
     let ok = admits_unit(ctx, id, slot, slot);
@@ -140,18 +140,18 @@ pub fn receive_unit(ctx: &mut Ctx, eax: u32, slot: u16, edi: u32) -> u32 {
             groups::remove(ctx, carried, 2, 1);
         }
     }
-    if ctx.rd8(b + 4) == 200 {
+    if b.owner(ctx) == 200 {
         let uo = unit_owner(ctx, slot);
-        ctx.wr8(b + 4, uo);
+        b.set_owner(ctx, uo);
         refresh(ctx, id, edi);
         paint_footprint(ctx, id, 1);
         let uo = unit_owner(ctx, slot);
         count_in(ctx, id, uo);
-        if ctx.rd8(b + 4) == LIST_OWNER.get(ctx) {
+        if b.owner(ctx) == LIST_OWNER.get(ctx) {
             let score = view_distance_score(ctx, id);
-            if ctx.rd32(b + 0x100) == u32::MAX {
-                let key = ((ctx.rd8(b + 8) as u32) << 16) | 0x2700;
-                start_in_bank(ctx, 0x42, key, b + 0x100, 0, score);
+            if b.sound(ctx) == u32::MAX {
+                let key = ((b.kind(ctx) as u32) << 16) | 0x2700;
+                start_in_bank(ctx, 0x42, key, b.sound_addr(), 0, score);
             }
         }
     }
@@ -173,41 +173,41 @@ pub fn receive_unit(ctx: &mut Ctx, eax: u32, slot: u16, edi: u32) -> u32 {
 #[port(0x420e4c, frame = 0x24, abi = "eax=id:u16, edx=side:u8", check = 0xbfcb_d896, clobbers = "eax, edx, eflags")]
 pub fn finish_training(ctx: &mut Ctx, id: u16, side: u8) {
     let b = bld(id);
-    let need = stat_word_0(ctx, ctx.rd8(b + 0x7b)) as u32 * 100;
-    if need > ctx.rd32(b + 0x8c) {
+    let need = stat_word_0(ctx, b.tag(ctx)) as u32 * 100;
+    if need > b.training_progress(ctx) {
         return;
     }
-    let list = b.wrapping_add(0xc);
+    let list = b.members().addr;
     let removed = groups::remove(ctx, list, 1, 9);
     let slot = removed as u16;
     let carried = member_list(ctx, slot);
     while groups::count_matching(ctx, carried, 2, 2) as u16 != 0 {
-        let owner = ctx.rd8(b + 4);
+        let owner = b.owner(ctx);
         let amount = groups::remove(ctx, carried, 2, 2) as u16;
         deliver(ctx, 2, amount, owner, id);
     }
     while groups::count_matching(ctx, carried, 2, 1) as u16 != 0 {
-        let owner = ctx.rd8(b + 4);
+        let owner = b.owner(ctx);
         let amount = groups::remove(ctx, carried, 2, 1) as u16;
         deliver(ctx, 1, amount, owner, id);
     }
-    let tile = corner_tile(ctx, id, slot as u32, b) as u16;
-    let tag = ctx.rd8(b + 0x7b);
+    let tile = corner_tile(ctx, id, slot as u32, b.addr) as u16;
+    let tag = b.tag(ctx);
     init_unit(ctx, slot, tile, side, tag);
     add_word_9a_capped(ctx, slot, 1000);
     commit_word_76(ctx, slot);
     take_rank(ctx, slot);
     teleport(ctx, slot, tile);
-    send_to(ctx, slot, ctx.rd16(b + 0x7c));
-    if ctx.rd8(b + 4) == LIST_OWNER.get(ctx) {
+    send_to(ctx, slot, b.field_7c(ctx));
+    if b.owner(ctx) == LIST_OWNER.get(ctx) {
         sound_for_unit(ctx, slot, 6, 0);
     }
-    let kind = ctx.rd8(b + 8);
+    let kind = b.kind(ctx);
     if !occupied(ctx, list, kind) {
         if matches!(kind, 1 | 2 | 5) {
             reset_task(ctx, b);
         }
-        let kind = ctx.rd8(b + 8);
+        let kind = b.kind(ctx);
         if kind != 9 && kind != 0xc {
             // The radius of the fog discs by building type (0x15 and below).
             let radius: u32 = match kind {
@@ -219,14 +219,14 @@ pub fn finish_training(ctx: &mut Ctx, id: u16, side: u8) {
                 _ => 8,
             };
             let centre = occupied_centre(ctx, id) as u16;
-            let owner = ctx.rd8(b + 4);
+            let owner = b.owner(ctx);
             unwatch_disc(ctx, centre, radius, owner);
         }
-        let owner = ctx.rd8(b + 4);
+        let owner = b.owner(ctx);
         if CLAN_BUILDING.get(ctx, owner as u32) == id {
             CLAN_BUILDING.set(ctx, owner as u32, 0xffff);
         }
-        ctx.wr8(b + 4, 0xc8);
+        b.set_owner(ctx, 0xc8);
         paint_footprint(ctx, id, 1);
     }
     reset_task(ctx, b);
@@ -247,17 +247,17 @@ pub fn finish_training(ctx: &mut Ctx, id: u16, side: u8) {
 #[port(0x4215fb, abi = "eax=id:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn task_step(ctx: &mut Ctx, id: u16) {
     let b = bld(id);
-    let target = ctx.rd16(b + 0x88);
+    let target = b.target2(ctx);
     if target == 0xffff {
         return;
     }
-    let step = ctx.rd16(b + 0x7e);
+    let step = b.field_7e(ctx);
     match step {
         0x80 => {
-            let level = ctx.rd8(b + 0x76);
-            ctx.wr8(b + 0x75, 1);
+            let level = b.level(ctx);
+            b.set_level_rising(ctx, 1);
             if level == 7 {
-                ctx.wr16(b + 0x7e, step.wrapping_add(1));
+                b.set_field_7e(ctx, step.wrapping_add(1));
             }
         }
         0x81 => {
@@ -267,19 +267,19 @@ pub fn task_step(ctx: &mut Ctx, id: u16) {
                 clear_tile(ctx, tile, target);
                 return;
             }
-            if !(ctx.rd8(b + 0x76) == 7 && ctx.rd8(b + 0x75) != 0) {
+            if !(b.level(ctx) == 7 && b.level_rising(ctx) != 0) {
                 return;
             }
-            if (ctx.rd16(b + 0x82) as i16) < 0 {
+            if (b.field_82(ctx) as i16) < 0 {
                 let add = byte_98(ctx, target) as u8 as u16;
-                let v = ctx.rd16(b + 0x82).wrapping_add(add);
-                ctx.wr16(b + 0x82, v);
+                let v = b.field_82(ctx).wrapping_add(add);
+                b.set_field_82(ctx, v);
                 tick_frame(ctx, target);
             } else {
-                ctx.wr8(b + 0x75, 0);
-                let target = ctx.rd16(b + 0x88);
-                ctx.wr16(b + 0x7e, step.wrapping_add(1));
-                let list = b.wrapping_add(0xc);
+                b.set_level_rising(ctx, 0);
+                let target = b.target2(ctx);
+                b.set_field_7e(ctx, step.wrapping_add(1));
+                let list = b.members().addr;
                 let n = groups::len(ctx, list);
                 let mut i: u16 = 0;
                 while i < n {
@@ -293,7 +293,7 @@ pub fn task_step(ctx: &mut Ctx, id: u16) {
                 }
             }
         }
-        0x82 if ctx.rd8(b + 0x76) == 0 && ctx.rd8(b + 0x75) == 0 => clear_task(ctx, id),
+        0x82 if b.level(ctx) == 0 && b.level_rising(ctx) == 0 => clear_task(ctx, id),
         _ => {}
     }
 }

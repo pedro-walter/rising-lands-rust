@@ -55,7 +55,7 @@ pub fn count_in(ctx: &mut Ctx, id: u16, clan: u8) {
                 clan_agent::acquire(ctx, clan);
                 let v = TYPE_18_COUNTS.get(ctx, clan as u32).wrapping_add(1);
                 TYPE_18_COUNTS.set(ctx, clan as u32, v);
-                let owner = ctx.rd8(rec.addr.wrapping_add(4));
+                let owner = rec.owner(ctx);
                 let have = TYPE_18_COUNTS.get(ctx, owner as u32);
                 let want = state::pair_word(ctx, owner, 0x10);
                 if have as i32 > want as i32 {
@@ -109,7 +109,7 @@ pub fn count_out(ctx: &mut Ctx, id: u16, clan: u8) {
                 clan_agent::release(ctx, clan);
                 let v = TYPE_18_COUNTS.get(ctx, clan as u32).wrapping_sub(1);
                 TYPE_18_COUNTS.set(ctx, clan as u32, v);
-                let owner = ctx.rd8(rec.addr.wrapping_add(4));
+                let owner = rec.owner(ctx);
                 let have = TYPE_18_COUNTS.get(ctx, owner as u32);
                 let want = state::pair_word(ctx, owner, 0x10);
                 if have as i32 <= want as i32 {
@@ -119,9 +119,9 @@ pub fn count_out(ctx: &mut Ctx, id: u16, clan: u8) {
                 }
             }
             0x14 => {
-                ctx.wr8(rec.addr.wrapping_add(0x7a), 0);
-                ctx.wr8(rec.addr.wrapping_add(0x104), 0);
-                ctx.wr32(rec.addr.wrapping_add(0x108), 1);
+                rec.set_queue(ctx, 0);
+                rec.set_field_104(ctx, 0);
+                rec.set_amount(ctx, 1);
             }
             _ => {}
         }
@@ -141,7 +141,7 @@ pub fn collapse(ctx: &mut Ctx, id: u16, owner: u8) {
             return;
         }
         building_event(ctx, id, 2, 0);
-        ctx.wr8(rec.addr.wrapping_add(0x90), 1);
+        rec.set_field_90(ctx, 1);
         let kind = rec.kind(ctx);
         rec.set_state(ctx, 3);
         if kind != 9 && kind != 0xc {

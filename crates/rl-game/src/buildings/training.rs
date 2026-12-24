@@ -32,11 +32,11 @@ pub fn send_group_unit(ctx: &mut Ctx, id: u16, edi: u32) -> u32 {
             pick_clear_tile(ctx, id);
         } else {
             let tile = free_tile_near_corner(ctx, id, esi, edi);
-            ctx.wr16(b.addr + 0x7c, tile as u16);
+            b.set_field_7c(ctx, tile as u16);
             let corner = corner_tile(ctx, id, esi, edi);
             ctx.wr32(frame + 4, corner);
         }
-        let list = b.addr + 0xc;
+        let list = b.members().addr;
         let n = groups::len_reg(ctx, list);
         ctx.wr32(frame, n);
         let c32 = ctx.rules().has(Fix::C32);
@@ -48,7 +48,7 @@ pub fn send_group_unit(ctx: &mut Ctx, id: u16, edi: u32) -> u32 {
                 state::commit_word_76(ctx, unit);
                 let corner = ctx.rd16(frame + 4);
                 lifecycle::teleport(ctx, unit, corner);
-                let tile = ctx.rd16(b.addr + 0x7c);
+                let tile = b.field_7c(ctx);
                 orders::send_to(ctx, unit, tile);
                 return unit as u32;
             }
@@ -69,7 +69,7 @@ pub fn feed_group_units(ctx: &mut Ctx, id: u16) {
     // Six saved registers, a local, the saved EAX and the return address of the calls.
     ctx.with_stack(0x24, |ctx, _| {
         let b = Building::at(id as u32);
-        let list = b.addr + 0xc;
+        let list = b.members().addr;
         let n = groups::len_reg(ctx, list) as u16;
         if !TICK_COUNTER.get(ctx).is_multiple_of(0x4b) {
             return;
@@ -92,18 +92,18 @@ pub fn feed_group_units(ctx: &mut Ctx, id: u16) {
             }
             pay_food_for_unit(ctx, id, unit);
             let have = state::word_9a(ctx, unit) as u16;
-            let owner = ctx.rd8(b.addr + 4);
+            let owner = b.owner(ctx);
             if have != records::stat_word_4(ctx, unit) && UNAFFORDED_B.get(ctx, owner as u32) == 0 {
                 continue;
             }
             let removed = groups::remove_at(ctx, list, idx);
             let tile = free_tile_near_corner(ctx, id, idx as u32, list);
-            ctx.wr16(b.addr + 0x7c, tile as u16);
+            b.set_field_7c(ctx, tile as u16);
             let corner = corner_tile(ctx, id, idx as u32, list) & 0xffff;
             lifecycle::teleport(ctx, removed, corner as u16);
-            let tile = ctx.rd16(b.addr + 0x7c);
+            let tile = b.field_7c(ctx);
             orders::send_to(ctx, removed, tile);
-            UNAFFORDED_B.set(ctx, ctx.rd8(b.addr + 4) as u32, 0);
+            UNAFFORDED_B.set(ctx, b.owner(ctx) as u32, 0);
         }
     });
 }
@@ -116,9 +116,9 @@ fn unit_rec(ctx: &Ctx, unit: u16) -> Unit {
 /// value 9 divided by the extent of its type (less 1 for type 0xe, less [`EXTENT_ADJUST`] for
 /// type 0x13), times 10 for type 0xe and 100 otherwise, cut at the point and kept in 16 bits.
 /// A division by zero gives the x87's "integer indefinite", whose low half is 0.
-fn progress_gain(ctx: &mut Ctx, b: u32) -> u32 {
-    let count = groups::count_matching(ctx, b + 0xc, 1, 9) & 0xffff;
-    let kind = ctx.rd8(b + 8);
+fn progress_gain(ctx: &mut Ctx, b: Building) -> u32 {
+    let count = groups::count_matching(ctx, b.members().addr, 1, 9) & 0xffff;
+    let kind = b.kind(ctx);
     let extent = BuildingType::at(kind as u32).extent(ctx);
     let denom = match kind {
         0xe => extent.wrapping_sub(1),
@@ -133,75 +133,75 @@ fn progress_gain(ctx: &mut Ctx, b: u32) -> u32 {
 
 /// Adds the gain to the progress at +0x8c (and 0x12c more), then stores the progress steps for
 /// the building's unit (+0x88) in the word at +0x9a of its record.
-fn advance(ctx: &mut Ctx, id: u16, b: u32) {
+fn advance(ctx: &mut Ctx, id: u16, b: Building) {
     let gain = progress_gain(ctx, b).wrapping_add(0x12c);
-    let progress = ctx.rd32(b + 0x8c).wrapping_add(gain);
-    ctx.wr32(b + 0x8c, progress);
-    let unit = ctx.rd16(b + 0x88);
+    let progress = b.training_progress(ctx).wrapping_add(gain);
+    b.set_training_progress(ctx, progress);
+    let unit = b.target2(ctx);
     let steps = progress_steps(ctx, id, unit as u8);
     unit_rec(ctx, unit).set_health(ctx, steps as u16);
 }
 
 /// Whether 100 times the first stat word of the building's unit is above its progress.
-fn short_of_target(ctx: &mut Ctx, b: u32) -> bool {
-    let unit = ctx.rd16(b + 0x88);
+fn short_of_target(ctx: &mut Ctx, b: Building) -> bool {
+    let unit = b.target2(ctx);
     let stat = records::stat_word_4(ctx, unit) as u32;
-    stat.wrapping_mul(100) > ctx.rd32(b + 0x8c)
+    stat.wrapping_mul(100) > b.training_progress(ctx)
 }
 
 /// The unit's word at +0x9a set to its first stat word.
-fn store_stat(ctx: &mut Ctx, b: u32) {
-    let unit = ctx.rd16(b + 0x88);
+fn store_stat(ctx: &mut Ctx, b: Building) {
+    let unit = b.target2(ctx);
     let stat = records::stat_word_4(ctx, unit);
     unit_rec(ctx, unit).set_health(ctx, stat);
 }
 
 /// The end of the progress phase: the unit's word +0x9a is set unless the owner could not
 /// pay, the flag is cleared and the unit faces 0xd, and the building starts charging again.
-fn start_handover(ctx: &mut Ctx, b: u32) {
-    let owner = ctx.rd8(b + 4) as u32;
+fn start_handover(ctx: &mut Ctx, b: Building) {
+    let owner = b.owner(ctx) as u32;
     if UNAFFORDED_A.get(ctx, owner) == 0 {
         store_stat(ctx, b);
     }
-    UNAFFORDED_A.set(ctx, ctx.rd8(b + 4) as u32, 0);
-    let unit = ctx.rd16(b + 0x88);
+    UNAFFORDED_A.set(ctx, b.owner(ctx) as u32, 0);
+    let unit = b.target2(ctx);
     state::set_facing(ctx, unit, 0xd);
-    ctx.wr8(b + 0x75, 1);
+    b.set_level_rising(ctx, 1);
 }
 
 /// Whether the building is fully charged (level 7 and charging up).
-fn charged(ctx: &Ctx, b: u32) -> bool {
-    ctx.rd8(b + 0x76) == 7 && ctx.rd8(b + 0x75) != 0
+fn charged(ctx: &Ctx, b: Building) -> bool {
+    b.level(ctx) == 7 && b.level_rising(ctx) != 0
 }
 
 /// Whether the building has run down (level 0 and not charging).
-fn drained(ctx: &Ctx, b: u32) -> bool {
-    ctx.rd8(b + 0x76) == 0 && ctx.rd8(b + 0x75) == 0
+fn drained(ctx: &Ctx, b: Building) -> bool {
+    b.level(ctx) == 0 && b.level_rising(ctx) == 0
 }
 
 /// Phase 0: once charged, the word at +0x82 falls by 4 per tick until it reaches -0x50; then
 /// the charging flag clears and the phase moves on.
-fn phase_charge(ctx: &mut Ctx, b: u32) {
+fn phase_charge(ctx: &mut Ctx, b: Building) {
     if !charged(ctx, b) {
         return;
     }
-    if (ctx.rd16(b + 0x82) as i16) <= -0x50 {
-        ctx.wr8(b + 0x75, 0);
-        let phase = ctx.rd16(b + 0x7e).wrapping_add(1);
-        ctx.wr16(b + 0x7e, phase);
+    if (b.field_82(ctx) as i16) <= -0x50 {
+        b.set_level_rising(ctx, 0);
+        let phase = b.field_7e(ctx).wrapping_add(1);
+        b.set_field_7e(ctx, phase);
     } else {
-        let v = ctx.rd16(b + 0x82).wrapping_sub(4);
-        ctx.wr16(b + 0x82, v);
+        let v = b.field_82(ctx).wrapping_sub(4);
+        b.set_field_82(ctx, v);
     }
 }
 
 /// Phase 1 of the two simple types (0xb and 0xd): the progress phase. `pay` says whether the
 /// owner pays food for the step; `shift` is what the finished phase adds to the word at +0x80.
-fn phase_progress_simple(ctx: &mut Ctx, id: u16, b: u32, pay: bool, shift: u16) {
+fn phase_progress_simple(ctx: &mut Ctx, id: u16, b: Building, pay: bool, shift: u16) {
     if !drained(ctx, b) {
         return;
     }
-    let owner = ctx.rd8(b + 4) as u32;
+    let owner = b.owner(ctx) as u32;
     if UNAFFORDED_A.get(ctx, owner) == 0 && short_of_target(ctx, b) {
         if !TICK_COUNTER.get(ctx).is_multiple_of(0x4b) {
             return;
@@ -213,32 +213,32 @@ fn phase_progress_simple(ctx: &mut Ctx, id: u16, b: u32, pay: bool, shift: u16) 
         return;
     }
     start_handover(ctx, b);
-    let phase = ctx.rd16(b + 0x7e).wrapping_add(1);
-    ctx.wr16(b + 0x7e, phase);
-    let v = ctx.rd16(b + 0x80).wrapping_add(shift);
-    ctx.wr16(b + 0x80, v);
+    let phase = b.field_7e(ctx).wrapping_add(1);
+    b.set_field_7e(ctx, phase);
+    let v = b.field_80(ctx).wrapping_add(shift);
+    b.set_field_80(ctx, v);
 }
 
 /// Pays two stone for one more step of the unit's byte at +0xda and refreshes the owner's
 /// storage fill level, when `every` ticks have passed.
-fn pay_step(ctx: &mut Ctx, b: u32, every: u32) {
+fn pay_step(ctx: &mut Ctx, b: Building, every: u32) {
     if !TICK_COUNTER.get(ctx).is_multiple_of(every) {
         return;
     }
-    let unit = ctx.rd16(b + 0x88);
+    let unit = b.target2(ctx);
     ops::inc_byte_da(ctx, unit);
-    let owner = ctx.rd8(b + 4);
+    let owner = b.owner(ctx);
     stock::take(ctx, 2, 2, owner as u16);
     refresh_fill(ctx, owner);
 }
 
 /// Phase 1 of the types 0xc, 0xe and 0xf: like [`phase_progress_simple`] without the payment per
 /// step, but a type 0xe unit whose byte at +0xda is not yet 5 first costs two stone per step.
-fn phase_progress_stone(ctx: &mut Ctx, id: u16, b: u32) {
+fn phase_progress_stone(ctx: &mut Ctx, id: u16, b: Building) {
     if !drained(ctx, b) {
         return;
     }
-    let owner = ctx.rd8(b + 4);
+    let owner = b.owner(ctx);
     if UNAFFORDED_A.get(ctx, owner as u32) == 0 && short_of_target(ctx, b) {
         if !TICK_COUNTER.get(ctx).is_multiple_of(0x4b) {
             return;
@@ -246,55 +246,55 @@ fn phase_progress_stone(ctx: &mut Ctx, id: u16, b: u32) {
         advance(ctx, id, b);
         return;
     }
-    if UNAFFORDED_A.get(ctx, ctx.rd8(b + 4) as u32) == 0 {
-        let unit = ctx.rd16(b + 0x88);
+    if UNAFFORDED_A.get(ctx, b.owner(ctx) as u32) == 0 {
+        let unit = b.target2(ctx);
         if units::kind(ctx, unit).0 & 0xff == 0xe && ops::byte_da_is_5(ctx, unit) & 0xff == 0 {
             if stock::can_afford(ctx, 0, 2, 0, owner) {
                 pay_step(ctx, b, 0x4b);
             } else {
-                UNAFFORDED_A.set(ctx, ctx.rd8(b + 4) as u32, 1);
+                UNAFFORDED_A.set(ctx, b.owner(ctx) as u32, 1);
             }
             return;
         }
     }
     start_handover(ctx, b);
-    let phase = ctx.rd16(b + 0x7e).wrapping_add(1);
-    ctx.wr16(b + 0x7e, phase);
+    let phase = b.field_7e(ctx).wrapping_add(1);
+    b.set_field_7e(ctx, phase);
 }
 
 /// The end of a job: the building forgets its unit and target and goes back to waiting.
-fn finish_job(ctx: &mut Ctx, b: u32) {
-    ctx.wr16(b + 0x78, 0xffff);
-    ctx.wr8(b + 0x7b, 0xff);
-    ctx.wr16(b + 0x7c, 0);
-    ctx.wr16(b + 0x7e, 0);
-    let kind = ctx.rd8(b + 8);
-    ctx.wr16(b + 0x86, 0xffff);
+fn finish_job(ctx: &mut Ctx, b: Building) {
+    b.set_link(ctx, 0xffff);
+    b.set_tag(ctx, 0xff);
+    b.set_field_7c(ctx, 0);
+    b.set_field_7e(ctx, 0);
+    let kind = b.kind(ctx);
+    b.set_target(ctx, 0xffff);
     if kind != 0x14 {
-        ctx.wr16(b + 0x80, 0);
-        ctx.wr16(b + 0x82, 0);
+        b.set_field_80(ctx, 0);
+        b.set_field_82(ctx, 0);
     }
-    ctx.wr8(b + 0x74, 0);
-    ctx.wr32(b + 0x8c, 0);
-    if ctx.rd8(b + 5) != 3 {
-        ctx.wr8(b + 5, 5);
+    b.set_training_active(ctx, 0);
+    b.set_training_progress(ctx, 0);
+    if b.state(ctx) != 3 {
+        b.set_state(ctx, 5);
     }
 }
 
 /// Phase 2: while the tile in front is free for the unit and the building is charged, the word
 /// at +0x82 climbs by 4 per tick until it reaches `limit`; then the unit is teleported there
 /// and the job ends. Otherwise the unit's tile is cleared.
-fn phase_handover(ctx: &mut Ctx, b: u32, limit: i16) {
-    let unit = ctx.rd16(b + 0x88);
-    let tile = ctx.rd16(b + 2).wrapping_add(0x402);
+fn phase_handover(ctx: &mut Ctx, b: Building, limit: i16) {
+    let unit = b.target2(ctx);
+    let tile = b.tile(ctx).wrapping_add(0x402);
     let free = orders::tile_free_reg(ctx, unit, tile as u32, 1, 0) & 0xff != 0;
     if free && charged(ctx, b) {
-        if (ctx.rd16(b + 0x82) as i16) < limit {
-            let v = ctx.rd16(b + 0x82).wrapping_add(4);
-            ctx.wr16(b + 0x82, v);
+        if (b.field_82(ctx) as i16) < limit {
+            let v = b.field_82(ctx).wrapping_add(4);
+            b.set_field_82(ctx, v);
             return;
         }
-        ctx.wr8(b + 0x75, 0);
+        b.set_level_rising(ctx, 0);
         lifecycle::teleport(ctx, unit, tile);
         finish_job(ctx, b);
     } else {
@@ -304,7 +304,7 @@ fn phase_handover(ctx: &mut Ctx, b: u32, limit: i16) {
 
 /// The step of the type 0x10: the progress phase and, once the target is reached, the payment of
 /// two stone every 25 ticks for the unit's steps, then the end of the job.
-fn step_type_10(ctx: &mut Ctx, id: u16, b: u32) {
+fn step_type_10(ctx: &mut Ctx, id: u16, b: Building) {
     if short_of_target(ctx, b) {
         if !TICK_COUNTER.get(ctx).is_multiple_of(0x4b) {
             return;
@@ -313,9 +313,9 @@ fn step_type_10(ctx: &mut Ctx, id: u16, b: u32) {
         pay_food_for_target(ctx, id);
         return;
     }
-    let unit = ctx.rd16(b + 0x88);
+    let unit = b.target2(ctx);
     if ops::byte_da_is_5(ctx, unit) & 0xff == 0 {
-        let owner = ctx.rd8(b + 4);
+        let owner = b.owner(ctx);
         if stock::can_afford(ctx, 0, 2, 0, owner) {
             pay_step(ctx, b, 0x19);
         }
@@ -333,10 +333,10 @@ fn step_type_10(ctx: &mut Ctx, id: u16, b: u32) {
 pub fn train_step(ctx: &mut Ctx, id: u16) {
     // Six saved registers, 0x98 bytes of locals and the return address of the calls.
     ctx.with_stack(0xb4, |ctx, _| {
-        let b = Building::at(id as u32).addr;
+        let b = Building::at(id as u32);
         // The phase is read only by the tags that have phases.
-        let phase = |ctx: &Ctx| ctx.rd16(b + 0x7e);
-        match ctx.rd8(b + 0x7b).wrapping_sub(0xb) {
+        let phase = |ctx: &Ctx| b.field_7e(ctx);
+        match b.tag(ctx).wrapping_sub(0xb) {
             0 => match phase(ctx) {
                 0 => phase_charge(ctx, b),
                 1 => phase_progress_simple(ctx, id, b, true, 2),
