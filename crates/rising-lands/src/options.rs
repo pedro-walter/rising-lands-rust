@@ -3,7 +3,8 @@
 //! network game the player hosts: fix C20, and autosave: P6-44). Drawn over the game with the bitmap font in `overlay`;
 //! the volumes themselves live in `audio::Volumes` and the rest in `Prefs`.
 //!
-//! The rules are the campaign's, and a change takes effect at its next load or mission (P6-59); in a run without a campaign
+//! The rules are the campaign's, and a change takes effect at its next load or mission (P6-59), or with none open those
+//! of new campaigns (P6-51); in a run without a campaign
 //! (`--mission` and the like) the next time the game starts. The panel says so, and `RL_RULES`, when set, wins and
 //! is shown instead.
 
@@ -63,13 +64,16 @@ impl Row {
     /// The line under the page about the selected row.
     fn note(self) -> &'static str {
         match self {
-            Row::Rules => "ORIGINAIS: COMO EM 1998 - CORRIGIDAS: SEM OS ERROS DE REGRA",
+            Row::Rules => RULES_NOTE,
             Row::C40 => "SIM: SO MONSTROS VIVOS IMPEDEM NOVAS ONDAS - MAIS DIFICIL NO FIM DA MISSAO",
             Row::Autosave => "GRAVA A CAMPANHA SOZINHO DE TEMPOS EM TEMPOS - OS TRES ULTIMOS FICAM GUARDADOS",
             _ => "",
         }
     }
 }
+
+/// What the two profiles are.
+pub const RULES_NOTE: &str = "ORIGINAIS: COMO EM 1998 - CORRIGIDAS: SEM OS ERROS DE REGRA";
 
 const PAGES: [&str; 2] = ["SOM E TELA", "JOGO"];
 const FIRST_PAGE: [Row; 6] = [Row::Music, Row::Hammer, Row::Effects, Row::Speech, Row::EdgeScroll, Row::Fullscreen];
@@ -78,11 +82,13 @@ const SECOND_PAGE: [Row; 4] = [Row::Rules, Row::C40, Row::NetAi, Row::Autosave];
 const TITLE: &str = "OPCOES";
 const HELP: &str = "CIMA/BAIXO ESCOLHEM - ESQ/DIR AJUSTAM - PAGEUP/PAGEDOWN TROCAM A PAGINA - ESC FECHA";
 const NEXT_START: &str = "REGRAS E CORRECAO DAS ONDAS VALEM NA PROXIMA VEZ QUE O JOGO ABRIR";
+/// With no campaign open, which is in the menus: the rows are the start of those to come (P6-51).
+const NEW_CAMPAIGNS: &str = "VALE PARA AS CAMPANHAS NOVAS - AS QUE JA EXISTEM FICAM COM AS SUAS REGRAS";
 /// In a campaign. These three are the owner's texts, 2026-12-23.
 const NEXT_LOAD: &str = "A MUDANCA VALE AO CARREGAR UM JOGO SALVO OU AO COMECAR UMA MISSAO";
 const THIS_MISSION: &str = "ESTA MISSAO CONTINUA COM AS REGRAS DE AGORA";
-const ORIGINAL_FREEZES: &str = "ATENCAO: AS REGRAS ORIGINAIS TEM ERROS QUE PODEM TRAVAR O JOGO. SALVE SEMPRE";
-const FROM_ENV: &str = "REGRAS DEFINIDAS POR RL_RULES NESTA EXECUCAO";
+pub const ORIGINAL_FREEZES: &str = "ATENCAO: AS REGRAS ORIGINAIS TEM ERROS QUE PODEM TRAVAR O JOGO. SALVE SEMPRE";
+pub const FROM_ENV: &str = "REGRAS DEFINIDAS POR RL_RULES NESTA EXECUCAO";
 const NOT_APPLYING: &str = "NAO SE APLICA";
 const STEP: i32 = 5;
 
@@ -194,8 +200,10 @@ pub struct Options {
     pub running: Rules,
     /// `RL_RULES` set them: the rows show them and cannot change them.
     pub locked: bool,
-    /// The run plays in a campaign, whose rules change at its next load or mission.
+    /// The run plays in campaigns, and the rules of one change at its next load or mission.
     pub campaign: bool,
+    /// None of them is open: the rows are for new ones.
+    pub new_campaigns: bool,
     /// A mission is under way, which keeps the rules it has.
     pub mission: bool,
 }
@@ -381,7 +389,12 @@ impl Options {
             lines.push(FROM_ENV.into());
             return lines;
         }
-        lines.push(if self.campaign { NEXT_LOAD } else { NEXT_START }.into());
+        let when = match (self.campaign, self.new_campaigns) {
+            (false, _) => NEXT_START,
+            (true, false) => NEXT_LOAD,
+            (true, true) => NEW_CAMPAIGNS,
+        };
+        lines.push(when.into());
         if self.campaign && self.mission {
             lines.push(THIS_MISSION.into());
         }

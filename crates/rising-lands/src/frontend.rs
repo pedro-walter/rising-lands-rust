@@ -6,6 +6,7 @@
 //! handled here. [`Frontend::overlay`] draws the host layer as the frame's cursor sprite.
 
 use crate::{
+    campaign_screens::{Action, Answer, Screens},
     first_launch::Question,
     options::{Options, Prefs},
     overlay,
@@ -42,14 +43,18 @@ pub struct Frontend {
     options: Option<Options>,
     /// The first launch's question about the rules, until it is answered.
     question: Option<Question>,
+    /// The campaign screens, when open.
+    screens: Option<Screens>,
+    /// What the player chose in them, for the driver.
+    action: Option<Action>,
     /// `RL_RULES` set the rules of this run: the options show them and cannot change them.
     rules_locked: bool,
     /// The on/off switches of the options menu.
     prefs: Prefs,
     /// The same as they were last saved.
     saved: Prefs,
-    /// Whether the run plays in a campaign, and if so, whether that has begun: then the rules of the panel are the
-    /// campaign's, and [`Frontend::new_campaigns`] keeps those of `options.txt`.
+    /// Whether the run plays in campaigns, and if so, whether one is open: then the rules of the panel are its own,
+    /// and [`Frontend::new_campaigns`] keeps those of `options.txt`.
     campaign: Option<bool>,
     /// The rules in `options.txt`, for campaigns to come: the profile and fix C40.
     new_campaigns: (Option<Profile>, bool),
@@ -79,6 +84,8 @@ impl Frontend {
             console: false,
             options: None,
             question: None,
+            screens: None,
+            action: None,
             rules_locked: false,
             prefs,
             saved: prefs,
@@ -111,14 +118,56 @@ impl Frontend {
         self.rules_locked = true;
     }
 
-    /// The run plays in a campaign, which has begun or not. The panel shows and changes the rules of one that has.
-    pub fn campaign(&mut self, begun: bool) {
-        self.campaign = Some(begun);
+    /// The run plays in campaigns, and one is open or not. The panel shows and changes the rules of the open one,
+    /// `rules` once they are settled; else those for new campaigns.
+    pub fn campaign(&mut self, open: bool, rules: Option<Rules>) {
+        self.campaign = Some(open);
+        let (profile, c40) = match rules.filter(|_| open) {
+            Some(r) => (Some(r.profile), if r.profile == Profile::Fixed { !r.c40_off } else { self.new_campaigns.1 }),
+            None => self.new_campaigns,
+        };
+        for p in [&mut self.prefs, &mut self.saved] {
+            (p.rules, p.c40) = (profile, c40);
+        }
     }
 
-    /// `options.txt` has these rules, though the panel shows those of the campaign.
-    pub fn new_campaigns(&mut self, prefs: Prefs) {
-        self.new_campaigns = (prefs.rules, prefs.c40);
+    /// The rules for new campaigns, once the player has chosen any.
+    pub fn new_campaigns(&self) -> Option<Rules> {
+        self.new_campaigns.0.map(|p| Rules::new(p, self.new_campaigns.1))
+    }
+
+    /// The options are open: what they show stays as it is until they close.
+    pub fn choosing(&self) -> bool {
+        self.options.is_some()
+    }
+
+    /// Opens the campaign screen behind this entry of the one-player menu.
+    pub fn open_screens(&mut self, m: &dyn Backend, entry: u8) {
+        let running = m.core().rules;
+        let rules = if self.rules_locked { running } else { self.new_campaigns().unwrap_or(running) };
+        self.screens = Some(Screens::open(entry, &m.core().vfs.overlay, rules, self.rules_locked));
+    }
+
+    /// The campaign screens, if they are open.
+    pub fn screens(&mut self) -> Option<&mut Screens> {
+        self.screens.as_mut()
+    }
+
+    pub fn close_screens(&mut self) {
+        self.screens = None;
+    }
+
+    /// What the player chose in the campaign screens, once.
+    pub fn take_action(&mut self) -> Option<Action> {
+        self.action.take()
+    }
+
+    fn answered(&mut self, answer: Answer) {
+        match answer {
+            Answer::Stay => {}
+            Answer::Close => self.screens = None,
+            Answer::Do(a) => self.action = Some(a),
+        }
     }
 
     /// The rules the player has chosen and closed the options on, if any.
@@ -144,10 +193,10 @@ impl Frontend {
         self.save_options(m);
     }
 
-    /// A prompt, the options menu or the question takes all input while it is open (the game keeps
+    /// A prompt, the options menu, the campaign screens or the question takes all input while it is open (the game keeps
     /// running, but for the question).
     fn modal(&self) -> bool {
-        self.prompt.is_some() || self.options.is_some() || self.question.is_some()
+        self.prompt.is_some() || self.options.is_some() || self.question.is_some() || self.screens.is_some()
     }
 
     /// Handles the host side of one tick of input and returns the input the guest gets.
@@ -185,6 +234,12 @@ impl Frontend {
                     .chars()
                     .filter(|c| c.is_ascii_alphanumeric() || ".:-_[]".contains(*c) || (console && *c == ' ')),
             );
+        }
+        if self.options.is_none()
+            && self.prompt.is_none()
+            && let Some(s) = self.screens.as_mut()
+        {
+            s.text(&input.text);
         }
         let mut out = Input {
             mouse: input.mouse,
@@ -273,6 +328,20 @@ impl Frontend {
             }
             return Host::HoldBack;
         }
+        if self.screens.is_some() {
+            if key == Key::Enter && self.alt.contains(&true) {
+                if press {
+                    self.toggle_fullscreen(m, win);
+                }
+            } else if let Some(s) = self.screens.as_mut().filter(|_| ev.down) {
+                // A key held repeats in a list and in the name, but confirms and goes back once.
+                if press || !matches!(key, Key::Enter | Key::NumpadEnter | Key::Escape) {
+                    let answer = s.key(key);
+                    self.answered(answer);
+                }
+            }
+            return Host::HoldBack;
+        }
         let (ctrl, alt) = (self.ctrl.contains(&true), self.alt.contains(&true));
         match key {
             Key::F10 if press => {
@@ -280,6 +349,7 @@ impl Frontend {
                     running: m.core().rules,
                     locked: self.rules_locked,
                     campaign: self.campaign.is_some(),
+                    new_campaigns: self.campaign == Some(false),
                     mission: crate::campaign::on_screen(m.core_mut()),
                     ..Options::default()
                 });
@@ -436,10 +506,10 @@ impl Frontend {
         if self.question.is_some() {
             return self.question_mouse(m, input);
         }
-        if self.options.is_none() {
-            return;
-        }
         let (w, h) = frame_size(m);
+        if self.options.is_none() {
+            return self.screens_mouse(m, input, w, h);
+        }
         let mut vol = self.volumes();
         let before = (vol, self.prefs);
         let Some(o) = self.options.as_mut() else { return };
@@ -463,6 +533,24 @@ impl Frontend {
         self.options_changed(vol, before, win);
     }
 
+    fn screens_mouse(&mut self, m: &mut dyn Backend, input: &Input, w: usize, h: usize) {
+        if self.prompt.is_some() {
+            return;
+        }
+        let Some(s) = self.screens.as_mut() else { return };
+        if input.mouse_moved {
+            m.core_mut().cursor = input.mouse;
+            s.hover(w, h, input.mouse.0, input.mouse.1);
+        }
+        if input.wheel.1 != 0.0 {
+            s.wheel(input.wheel.1);
+        }
+        let click = input.mouse_events.iter().find(|e| e.down && e.button == MouseButton::Left);
+        if let Some(answer) = click.map(|e| s.click(w, h, e.x, e.y)) {
+            self.answered(answer);
+        }
+    }
+
     fn save_options(&mut self, m: &dyn Backend) {
         self.saved = self.prefs;
         let mut prefs = self.prefs;
@@ -481,7 +569,7 @@ impl Frontend {
     /// The game draws its pointer only over the map; elsewhere (menus, bottom bar) the host draws one.
     fn host_cursor(&self, m: &dyn Backend) -> Option<(i32, i32)> {
         let (x, y) = m.core().cursor;
-        if self.options.is_some() || self.question.is_some() {
+        if self.options.is_some() || self.question.is_some() || self.screens.is_some() {
             return Some((x, y));
         }
         (!(self.ingame && y < 545) || m.core().sys_cursor).then_some((x, y))
@@ -517,6 +605,9 @@ impl Frontend {
             overlay::fill_rect(rgba, stride, bx, by + 68, bw, 2, [220, 170, 90, 255]);
             overlay::draw_text(rgba, stride, bx + 12, by + 12, label, 2, [230, 200, 140, 255]);
             overlay::draw_text(rgba, stride, bx + 12, by + 40, &line, 3, [255, 255, 255, 255]);
+        }
+        if let Some(s) = &self.screens {
+            s.draw(rgba, stride, rows);
         }
         if let Some(o) = &self.options {
             let mut vol = self.mixer.lock().map(|m| m.volumes).unwrap_or_default();

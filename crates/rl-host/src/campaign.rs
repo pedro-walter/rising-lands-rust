@@ -20,6 +20,10 @@ pub const FILE: &str = "campaign.txt";
 pub const AUTOMATIC: &str = "0";
 /// The version of the folder's layout.
 const FORMAT: u32 = 1;
+/// The folder, among them, where a deleted campaign goes ([`Campaign::delete`]).
+pub const DELETED: &str = ".deleted";
+/// The first mission number that is none of the campaign: a map by its name (50) and the skirmish (51).
+pub const NO_MISSION: u8 = 0x32;
 /// How many autosaves are kept.
 pub const AUTOSAVES: usize = 3;
 /// What a file is called until it is whole.
@@ -81,6 +85,8 @@ pub fn fingerprint(data: &[u8]) -> u64 {
 /// What a saved game is, in a campaign.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
+    /// From before there were campaigns: this slot's file in the user directory itself.
+    Older(u8),
     /// The start of this mission.
     Checkpoint(u8),
     /// An autosave, by its number: a later one has a higher number.
@@ -98,6 +104,13 @@ pub struct Save {
     /// The name the game gave it (empty in the oldest formats).
     pub name: String,
     pub modified: SystemTime,
+}
+
+impl Save {
+    /// Whether it is a mission of the campaign, and no skirmish.
+    pub fn in_campaign(&self) -> bool {
+        self.mission < NO_MISSION
+    }
 }
 
 /// The slot (0 to 9, its place in the game's list) a file name of the original stands for: `save1.sav`
@@ -149,9 +162,10 @@ impl Campaign {
         }
     }
 
-    /// The campaign in the folder `dir`.
+    /// The campaign in the folder `dir`. What is damaged in its text is as if it were not there.
     pub fn read(dir: &Path) -> io::Result<Campaign> {
-        let text = fs::read_to_string(dir.join(FILE))?;
+        let text = fs::read(dir.join(FILE))?;
+        let text = String::from_utf8_lossy(&text);
         let mut c = Campaign::new(dir.to_path_buf());
         for line in text.lines() {
             let (key, value) = line.split_once('=').unwrap_or((line, ""));
@@ -169,12 +183,67 @@ impl Campaign {
         Ok(c)
     }
 
-    /// The campaigns of a user directory, in the order of their folders' names.
+    /// The campaigns of a user directory, in the order of their folders' names. A folder with saved games is one
+    /// also without its text; the deleted ones ([`DELETED`]) are none.
     pub fn all(userdir: &Path) -> Vec<Campaign> {
         let dirs = fs::read_dir(userdir.join(FOLDER)).into_iter().flatten().flatten();
-        let mut v: Vec<_> = dirs.filter_map(|d| Campaign::read(&d.path()).ok()).collect();
+        let mut v: Vec<_> = dirs
+            .filter(|d| !d.file_name().to_string_lossy().starts_with('.'))
+            .filter_map(|d| {
+                let without_text = || Some(Campaign::new(d.path())).filter(|c| c.files().next().is_some());
+                Campaign::read(&d.path()).ok().or_else(without_text)
+            })
+            .collect();
         v.sort_by(|a, b| a.dir.cmp(&b.dir));
         v
+    }
+
+    /// Makes a campaign with a folder of its own, whatever others are called, and writes its text.
+    pub fn create(userdir: &Path, name: &str, rules: Option<String>, now: SystemTime) -> io::Result<Campaign> {
+        let folder = userdir.join(FOLDER);
+        fs::create_dir_all(&folder)?;
+        // A number that no campaign has had, not even a deleted one.
+        let used = [folder.join(DELETED), folder.clone()].into_iter().filter_map(|d| fs::read_dir(d).ok());
+        let numbers = used.flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok());
+        let mut id = numbers.max().unwrap_or(0).saturating_add(1);
+        let dir = loop {
+            let dir = folder.join(id.to_string());
+            match fs::create_dir(&dir) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && id < u32::MAX => id += 1,
+                done => break done.map(|()| dir)?,
+            }
+        };
+        let now = seconds(now);
+        let c = Campaign { name: name.into(), created: now, played: now, rules, ..Campaign::new(dir) };
+        if let Err(e) = c.store() {
+            let _ = fs::remove_dir(&c.dir);
+            return Err(e);
+        }
+        Ok(c)
+    }
+
+    /// Whether it can be deleted: the one of the older saves cannot.
+    pub fn deletable(&self) -> bool {
+        !self.older_saves
+    }
+
+    /// Takes the campaign out of the list: its folder goes to [`DELETED`] as it is, and nothing is erased. Answers
+    /// where it is now.
+    pub fn delete(&self) -> io::Result<PathBuf> {
+        let (Some(folder), Some(id), true) = (self.dir.parent(), self.dir.file_name(), self.deletable()) else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        let deleted = folder.join(DELETED);
+        fs::create_dir_all(&deleted)?;
+        let mut to = deleted.join(id);
+        let mut n = 2;
+        // A folder brought here by hand may have the number of a deleted one.
+        while to.symlink_metadata().is_ok() {
+            to = deleted.join(format!("{}-{n}", id.to_string_lossy()));
+            n += 1;
+        }
+        fs::rename(&self.dir, &to)?;
+        Ok(to)
     }
 
     /// The campaign the game makes by itself, the one of the older saves. Nothing is written: until
@@ -272,25 +341,23 @@ impl Campaign {
     }
 
     /// Every saved game of the campaign, the newest first. `userdir` is where the older saves are, those
-    /// of [`Campaign::older_saves`]. A file that is no saved game is left out.
+    /// of [`Campaign::older_saves`]; they are here also when the campaign has written the slot anew, though the game's
+    /// list has only that one then. A file that is no saved game is left out.
     pub fn saves(&self, userdir: &Path) -> Vec<Save> {
         let mut files: Vec<_> = self.files().collect();
         if self.older_saves {
             let old = fs::read_dir(userdir).into_iter().flatten().flatten();
-            for (kind, path) in old.filter_map(|e| Some((Kind::Slot(slot_of(e.file_name().to_str()?)?), e.path()))) {
-                if files.iter().all(|f| f.0 != kind) {
-                    files.push((kind, path));
-                }
-            }
+            files.extend(old.filter_map(|e| Some((Kind::Older(slot_of(e.file_name().to_str()?)?), e.path()))));
         }
         let mut v: Vec<_> = files.into_iter().filter_map(|(kind, path)| read_save(kind, path)).collect();
         v.sort_by_key(|s| std::cmp::Reverse((s.modified, s.kind)));
         v
     }
 
-    /// The newest saved game of the campaign, whatever its kind: what "continue" loads.
+    /// The newest saved game of the campaign, whatever its kind: what "continue" loads. Not a skirmish, which is saved
+    /// in the slots of the campaign being played but is no part of it.
     pub fn newest(&self, userdir: &Path) -> Option<Save> {
-        self.saves(userdir).into_iter().next()
+        self.saves(userdir).into_iter().find(Save::in_campaign)
     }
 }
 

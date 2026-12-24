@@ -20,7 +20,7 @@ use crate::port::{AiTick, Began, Ctx, Mem, Resumable, port};
 use crate::screen::change::{append_str, copy_str, set_screen};
 use crate::units::{census, ranking};
 use crate::{
-    ai, buildings, campaign, economy, input, map, memory, menu, messages, misc, movie, multiplayer, objectives,
+    ai, buildings, campaign, campaign_menu, economy, input, map, memory, menu, messages, misc, movie, multiplayer, objectives,
     players, projectiles, research, rules_change, savefile, savegame, screen, skirmish, sound, trade, video,
 };
 use rl_mem::Global;
@@ -381,8 +381,11 @@ fn start_network_game(ctx: &mut Ctx, entry: &Entry) {
 }
 
 /// The menu screens: Return or a click chooses the entry under the cursor, the arrows move it,
-/// Escape goes back. Each key is waited for until it is up.
+/// Escape goes back. Each key is waited for until it is up. What the host's campaign screens ask for goes first.
 fn menu(ctx: &mut Resumable) {
+    if campaign_menu::start(ctx) {
+        return;
+    }
     if key_down(ctx, VK_RETURN) {
         choose(ctx);
         wait_up(ctx, VK_RETURN);

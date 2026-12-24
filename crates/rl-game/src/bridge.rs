@@ -41,6 +41,9 @@ pub struct State {
     pub skirmish: Option<crate::skirmish::Setup>,
     /// Nor this: what is played on a map of the network game ([`crate::skirmish::Game`]).
     pub network_map: crate::skirmish::Game,
+    /// Nor this: what the host's campaign screens ask for, done by the next tick of the one-player menu
+    /// ([`crate::campaign_menu`]).
+    pub campaign: Option<crate::campaign_menu::Start>,
 }
 
 /// How many parts there are.

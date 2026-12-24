@@ -397,7 +397,10 @@ fn build_list(ctx: &mut Ctx, id: u8) {
         }
         3 => {
             start_list(ctx);
-            push_table_texts(ctx, &[0x25, 0x26]);
+            match crate::campaign_menu::texts(ctx) {
+                Some(texts) => texts.into_iter().for_each(|t| push_text(ctx, t)),
+                None => push_table_texts(ctx, &[0x25, 0x26]),
+            }
             finish_list(ctx);
         }
         4 => {

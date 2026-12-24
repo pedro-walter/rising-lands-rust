@@ -9,6 +9,7 @@ pub mod buildings;
 #[cfg(test)]
 mod call_targets;
 pub mod campaign;
+pub mod campaign_menu;
 pub mod clan_tables;
 pub mod crt;
 pub mod difftest;

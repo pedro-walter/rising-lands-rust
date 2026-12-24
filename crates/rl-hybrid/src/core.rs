@@ -5,6 +5,8 @@
 use crate::{com, vfs::Vfs};
 use rl_game::bridge::{Bridge, Ref, reference};
 use rl_game::input::group_press::GroupPress;
+use rl_game::campaign_menu;
+use rl_game::layout::SCREEN_ID;
 use rl_game::rules::Rules;
 use std::{
     collections::VecDeque,
@@ -135,6 +137,10 @@ pub struct Core {
     /// The rules of the campaign being played and of its saved games (P6-59): the game goes over to them with its
     /// next load or mission. None in a run without a campaign.
     pub campaign_rules: Option<crate::rules_ahead::CampaignRules>,
+    /// The host has screens for the campaigns, behind the one-player menu (P6-51, [`rl_game::campaign_menu`]).
+    pub campaign_screens: bool,
+    /// The entry of that menu the player chose, since the host last looked.
+    pub campaign_chosen: Option<u8>,
     /// The digit presses of P6-42.
     pub group_press: GroupPress,
     /// Keeping network peers in step (MP-02, [`crate::netsync`]).
@@ -188,6 +194,8 @@ impl Core {
             player_features: false,
             began: None,
             campaign_rules: None,
+            campaign_screens: false,
+            campaign_chosen: None,
             group_press: Default::default(),
             netsync: Default::default(),
             ram: Vec::new(),
@@ -237,6 +245,26 @@ impl Core {
             dplay: Box::new(dplay),
             skipped_steps: &mut self.skipped_steps,
         }
+    }
+
+    /// Has the next tick of the one-player menu do what the player chose in the host's campaign screens. False if
+    /// that menu is not on the screen.
+    pub fn start_campaign(&mut self, start: campaign_menu::Start) -> bool {
+        let there = self.in_campaign_menu();
+        if there {
+            self.bridge.state_mut().campaign = Some(start);
+        }
+        there
+    }
+
+    /// Whether [`Core::start_campaign`] is still to be done.
+    pub fn campaign_starts(&self) -> bool {
+        self.bridge.state().campaign.is_some()
+    }
+
+    /// Whether the one-player menu is on the screen.
+    pub fn in_campaign_menu(&mut self) -> bool {
+        self.with_memory(|c| SCREEN_ID.get(c) == campaign_menu::SCREEN)
     }
 
     /// Runs `f` with the whole state in guest memory, for whatever looks at the original's addresses

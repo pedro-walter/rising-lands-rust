@@ -24,6 +24,9 @@ pub struct Vfs {
     pub mods: Mods,
     /// Where the ten save slots are; none: in the user directory, as in the original.
     pub slots: Option<Slots>,
+    /// The saved game that a slot (0 to 9) stands for when it is read, whatever is in the slot: how the game, which
+    /// knows slots only, loads an autosave or a checkpoint. Until the host takes it away.
+    pub stand_in: Option<(u8, PathBuf)>,
     /// A slot could not be written whole, and has what it had: to be told to the player.
     pub save_failed: bool,
     /// The slots of a campaign written whole, since the host last looked.
@@ -73,6 +76,7 @@ impl Vfs {
             cwd: "C:\\RISING".into(),
             mods: Mods::default(),
             slots: None,
+            stand_in: None,
             save_failed: false,
             saved: Vec::new(),
             files: HashMap::new(),
@@ -154,6 +158,9 @@ impl Vfs {
     /// The path in the user directory, if it is there.
     pub fn user_file(&self, path: &str) -> Option<PathBuf> {
         if let Some((slots, name)) = self.slot(path) {
+            if let Some((_, file)) = self.stand_in.as_ref().filter(|s| campaign::slot_of(&name) == Some(s.0)) {
+                return Some(file.clone());
+            }
             let older = || slots.older_saves.then(|| lookup(&self.overlay, &name))?;
             return lookup(&slots.dir, &name).or_else(older);
         }
