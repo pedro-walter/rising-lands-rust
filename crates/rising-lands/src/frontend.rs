@@ -883,6 +883,12 @@ mod tests {
         r.fe.campaign(true);
         r.press(&[Key::F10, Key::Escape]);
         assert_eq!(saved(&r), (fixed, false, false, Some("original")));
+        // Neither the campaign nor the file had rules, and the player was asked: the answer is for both.
+        r.fe = Frontend::new(Default::default(), Prefs::default());
+        r.fe.campaign(true);
+        r.fe.ask_rules();
+        r.press(&[Key::Down, Key::Enter]);
+        assert_eq!(saved(&r), (original, true, false, Some("original")));
         // In a mission.
         rl_game::layout::SCREEN_ID.set(&mut r.m.core, 0x12);
         r.press(&[Key::F10]);

@@ -824,3 +824,55 @@ fn a_players_run_has_a_campaign_with_its_own_rules() {
     run(Box::new(m), &play(), &vars(&[]), config(true, Some(3)), d.clone(), no_window);
     std::fs::remove_dir_all(d).unwrap();
 }
+
+/// P6-59: a change in the panel is the campaign's from the first frame of a run that has one, and from the moment it
+/// begins in another; `RL_RULES` wins over the campaign's rules at each load of its run.
+#[test]
+fn the_panel_and_the_core_know_the_campaign() {
+    use rl_hybrid::campaign::Campaign;
+    use rl_platform::Key;
+    let d = tmp("campaign-panel");
+    let options = || std::fs::read_to_string(d.join(options::FILE)).unwrap();
+    let go = |env: &[(&str, &str)], play: &dyn Fn(&mut HybridApp)| {
+        std::fs::write(d.join(options::FILE), "rules=fixed\n").unwrap();
+        let mut m = Scripted::new();
+        m.core_mut().vfs.overlay = d.clone();
+        m.core_mut().rules = env.first().and_then(|v| Rules::parse(v.1)).unwrap_or_default();
+        let windowed = |app: &mut HybridApp, _: WindowConfig, _, _: Option<Box<dyn AudioSource>>| {
+            play(app);
+            Ok(HeadlessResult::default())
+        };
+        run(Box::new(m), &launch(false, None, false, &[]), &vars(env), config(false, None), d.clone(), windowed);
+    };
+    // F10, the game page, the first row, left.
+    let to_original = |app: &mut HybridApp| {
+        let mut keys = rl_platform::InputTracker::default();
+        for k in [Key::F10, Key::PageDown, Key::Left, Key::Escape] {
+            keys.push_key(k, true, false);
+            keys.push_key(k, false, false);
+        }
+        assert!(app.tick(&keys.finish_tick(), &mut window()));
+    };
+    // The campaign begins, then the change: it is not for new ones.
+    go(&[], &|app| {
+        app.m.core_mut().began = Some(rl_game::port::Began::Mission);
+        ticks_with(app, 1, &[]);
+        to_original(app);
+    });
+    assert!(options().contains("rules=fixed\n"), "{}", options());
+    let mut c = Campaign::automatic(&d);
+    assert_eq!((c.rules.as_deref(), c.unlisted.as_deref()), (Some("original"), Some("fixed")));
+    // In the first frame of the next run.
+    c.rules = Some("fixed".into());
+    c.store().unwrap();
+    go(&[], &to_original);
+    assert!(options().contains("rules=fixed\n"), "{}", options());
+    assert_eq!(Campaign::automatic(&d).rules.as_deref(), Some("original"));
+    let chosen = |app: &HybridApp| app.m.core().campaign_rules.as_ref().unwrap().chosen.name();
+    go(&[], &|app| assert_eq!(chosen(app), "original"));
+    go(&[("RL_RULES", "fixed-no-c40")], &|app| {
+        ticks_with(app, 2, &[]);
+        assert_eq!(chosen(app), "fixed-no-c40");
+    });
+    std::fs::remove_dir_all(d).unwrap();
+}

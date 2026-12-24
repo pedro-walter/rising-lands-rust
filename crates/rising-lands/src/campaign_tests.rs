@@ -294,6 +294,7 @@ fn the_rules_are_told_after_a_load_and_at_the_start_of_a_mission() {
     assert_eq!(say("original", Began::Mission, 4).as_deref(), Some(original));
     // A saved skirmish is no campaign's, and `RL_RULES` are not the campaign's.
     assert_eq!(say("original", Began::Loaded, rl_game::skirmish::MISSION), None);
+    CAMPAIGN_MISSION.set(&mut r.m.core, 4);
     r.k.keep_rules(&mut r.m.core);
     r.begin(Began::Loaded);
     r.play(1, 0);
