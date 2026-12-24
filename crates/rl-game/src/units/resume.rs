@@ -71,7 +71,7 @@ pub fn resume_order(ctx: &mut Ctx, slot: u16) {
             6 => {
                 let other = ctx.rd16(r + 0xc0);
                 reset_to_state_2(ctx, slot);
-                let t = unit(ctx, other as u32).tile_7c(ctx);
+                let t = unit(ctx, other as u32).next_tile(ctx);
                 set_tile_7e_and_deselect(ctx, slot, t);
                 ctx.wr8(r + 0x89, 0);
                 ctx.wr8(r + 2, 0xf);

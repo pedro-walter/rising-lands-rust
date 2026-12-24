@@ -378,7 +378,7 @@ fn other_types_send_the_first_leader_to_a_tile_beside_them() {
         assert_eq!(eject_units(ctx, ID, 0, 0) & 0xffff, 2);
         assert_eq!(entries(ctx, list(h)), [(1, 1), (1, 3)], "kind {kind}");
         assert_ne!(unit(ctx, 2).tile(ctx), 0x3030);
-        assert_eq!(unit(ctx, 2).tile_7e(ctx), h.field_7c(ctx));
+        assert_eq!(unit(ctx, 2).goal(ctx), h.field_7c(ctx));
         assert_ne!(h.field_7c(ctx), 0);
     }
 }

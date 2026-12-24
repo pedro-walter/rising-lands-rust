@@ -72,7 +72,7 @@ fn fighter(ctx: &mut Ctx, kind: u8, at: u16) -> Unit {
 
 fn enemy(ctx: &mut Ctx, at: u16) -> Unit {
     let e = put(ctx, ENEMY, OTHER, SOLDIER, at);
-    e.set_word_9a(ctx, HEALTH);
+    e.set_health(ctx, HEALTH);
     e
 }
 
@@ -89,13 +89,13 @@ fn a_unit_in_position_stops_and_starts_its_attack() {
     for kind in [SOLDIER, TANK, CAR, MINELAYER] {
         let u = fighter(&mut ctx, kind, NEAR);
         u.set_byte_da(&mut ctx, 1);
-        u.set_tile_7e(&mut ctx, NEAR);
-        u.set_byte_88(&mut ctx, 6);
+        u.set_goal(&mut ctx, NEAR);
+        u.set_order_state(&mut ctx, 6);
         u.set_frame(&mut ctx, 5);
         u.set_frame_ticks(&mut ctx, 2);
         step(&mut ctx);
         assert_eq!((u.state(&ctx), u.attack_phase(&ctx)), (1, ATTACK), "type {kind:#x}");
-        assert_eq!((u.tile_7e(&ctx), u.byte_88(&ctx), SELECTED_UNIT.get(&ctx)), (HERE, 0, NONE));
+        assert_eq!((u.goal(&ctx), u.order_state(&ctx), SELECTED_UNIT.get(&ctx)), (HERE, 0, NONE));
         assert_eq!((u.reload_ticks(&ctx), u.frame(&ctx), u.frame_ticks(&ctx)), (0, 0, 0));
     }
 }
@@ -111,10 +111,10 @@ fn a_unit_waits_in_position_until_it_is_loaded() {
         let u = fighter(&mut ctx, SOLDIER, NEAR);
         clan_entry(HUMAN as u32, SOLDIER as u32).set_w4(&mut ctx, field);
         u.set_reload_ticks(&mut ctx, ticks);
-        u.set_tile_7e(&mut ctx, NEAR);
+        u.set_goal(&mut ctx, NEAR);
         step(&mut ctx);
         let want = if ready { (ATTACK, 0, HERE) } else { (APPROACH, ticks, HERE) };
-        assert_eq!((u.attack_phase(&ctx), u.reload_ticks(&ctx), u.tile_7e(&ctx)), want, "{ticks} ticks, {field} off");
+        assert_eq!((u.attack_phase(&ctx), u.reload_ticks(&ctx), u.goal(&ctx)), want, "{ticks} ticks, {field} off");
     }
 }
 
@@ -216,16 +216,16 @@ fn a_unit_goes_for_a_target_out_of_reach() {
         build(&mut ctx, HOUSE, OTHER, 8, 0x2020);
         let u = fighter(&mut ctx, SOLDIER, FAR);
         // The tile it walks onto counts.
-        unit(&ctx, ENEMY as u32).set_tile_7c(&mut ctx, FAR + 1);
+        unit(&ctx, ENEMY as u32).set_next_tile(&mut ctx, FAR + 1);
         u.set_target_mode(&mut ctx, mode);
         u.set_target(&mut ctx, target);
         step(&mut ctx);
-        assert_eq!((u.tile_7e(&ctx), u.attack_phase(&ctx)), (to, APPROACH), "mode {mode}");
+        assert_eq!((u.goal(&ctx), u.attack_phase(&ctx)), (to, APPROACH), "mode {mode}");
         assert_eq!((SELECTED_UNIT.get(&ctx), u.reload_ticks(&ctx)), (NONE, RELOAD));
-        assert_ne!(u.tile_7c(&ctx), HERE, "it sets off at once");
+        assert_ne!(u.next_tile(&ctx), HERE, "it sets off at once");
         // On its way already: only the next step.
         let u = fighter(&mut ctx, SOLDIER, FAR);
-        unit(&ctx, ENEMY as u32).set_tile_7c(&mut ctx, FAR + 1);
+        unit(&ctx, ENEMY as u32).set_next_tile(&mut ctx, FAR + 1);
         u.set_target_mode(&mut ctx, mode);
         u.set_target(&mut ctx, target);
         on_the_way(&mut ctx, u, to);
@@ -247,7 +247,7 @@ fn between_two_tiles_a_unit_only_walks() {
             u.set_offset_y(&mut ctx, y);
             step(&mut ctx);
             assert!(stepped(&ctx, u));
-            assert_eq!((u.tile_7e(&ctx), u.attack_phase(&ctx)), (0x3030, APPROACH));
+            assert_eq!((u.goal(&ctx), u.attack_phase(&ctx)), (0x3030, APPROACH));
         }
     }
 }
@@ -358,7 +358,7 @@ fn the_blow_falls_at_its_frame() {
     let mut health = HEALTH;
     for tick in 1..=18 {
         step(&mut ctx);
-        let now = unit(&ctx, ENEMY as u32).word_9a(&ctx);
+        let now = unit(&ctx, ENEMY as u32).health(&ctx);
         if now != health {
             hits.push((tick, health - now));
             health = now;
@@ -391,7 +391,7 @@ fn a_blow_hits_whoever_stands_in_front() {
         u.set_facing(&mut ctx, facing);
         u.set_byte_da(&mut ctx, 1);
         step(&mut ctx);
-        let taken = HEALTH - unit(&ctx, ENEMY as u32).word_9a(&ctx);
+        let taken = HEALTH - unit(&ctx, ENEMY as u32).health(&ctx);
         assert_eq!(taken, if hit { 20 } else { 0 }, "type {kind:#x} facing {facing} an enemy at {at:#x}");
     }
 }
@@ -404,7 +404,7 @@ fn a_flyer_drops_a_bomb_on_its_target() {
     u.set_ranged(&mut ctx, 0);
     u.set_byte_da(&mut ctx, 3);
     step(&mut ctx);
-    assert_eq!(unit(&ctx, ENEMY as u32).word_9a(&ctx), HEALTH - 20);
+    assert_eq!(unit(&ctx, ENEMY as u32).health(&ctx), HEALTH - 20);
     let bomb = Shot { kind: 8, from: HERE, to: HERE, offset: (0, 0), hit: (1, SLOT, 0, 0) };
     assert_eq!(in_flight(&ctx)[0], bomb);
     assert_eq!(effects(&mut ctx), [(8, HERE), (0xe, HERE)], "and the blood of the enemy");
@@ -524,7 +524,7 @@ fn guns_hit_at_once() {
         u.set_facing(&mut ctx, 6);
         step(&mut ctx);
         let e = unit(&ctx, ENEMY as u32);
-        assert_eq!(e.word_9a(&ctx), if hits { HEALTH - 20 } else { HEALTH }, "type {kind:#x}");
+        assert_eq!(e.health(&ctx), if hits { HEALTH - 20 } else { HEALTH }, "type {kind:#x}");
         let all = shots(&mut ctx);
         let seen: Vec<_> = all.iter().filter(|s| s.kind != 0xe).collect();
         assert!(seen.iter().all(|s| (s.offset, s.hit.0, s.hit.1, s.hit.3) == ((0, 0), 1, SLOT, 0)), "type {kind:#x}");
@@ -545,7 +545,7 @@ fn a_priest_casts_its_spell_once() {
     u.set_byte_da(&mut ctx, 9);
     step(&mut ctx);
     let e = unit(&ctx, ENEMY as u32);
-    assert_eq!((e.flags_dc(&ctx), e.countdown_ec(&ctx), e.word_9a(&ctx)), (1 << 3, 70, HEALTH));
+    assert_eq!((e.flags_dc(&ctx), e.countdown_ec(&ctx), e.health(&ctx)), (1 << 3, 70, HEALTH));
     assert_eq!((u.state(&ctx), u.byte_da(&ctx), u.frame(&ctx)), (2, 5, 0));
     assert_eq!(sound_of(&ctx, u), Some((0x2100, 0x32)), "the spell's sound, not that of a shot");
 }
@@ -573,9 +573,9 @@ fn a_burst_repeats_the_end_of_the_attack() {
         // The last tick of the last frame.
         u.set_frame(&mut ctx, 5);
         u.set_reload_ticks(&mut ctx, 7);
-        u.set_byte_8b(&mut ctx, 1);
+        u.set_counter(&mut ctx, 1);
         step(&mut ctx);
-        assert_eq!((u.attack_phase(&ctx), u.byte_8b(&ctx)), (ATTACK, 0), "type {kind:#x}");
+        assert_eq!((u.attack_phase(&ctx), u.counter(&ctx)), (ATTACK, 0), "type {kind:#x}");
         assert_eq!((u.frame(&ctx), u.reload_ticks(&ctx)), (frame, 7), "type {kind:#x}");
         u.set_frame(&mut ctx, 5);
         u.set_frame_ticks(&mut ctx, 2);
@@ -594,16 +594,16 @@ fn after_the_wait_a_unit_attacks_again_if_it_can() {
         let u = fighter(&mut ctx, SOLDIER, at);
         u.set_attack_phase(&mut ctx, WAIT);
         u.set_facing(&mut ctx, facing);
-        u.set_byte_8b(&mut ctx, 3);
+        u.set_counter(&mut ctx, 3);
         u.set_frame(&mut ctx, 4);
         u.set_frame_ticks(&mut ctx, 1);
         for left in [2, 1] {
             step(&mut ctx);
-            assert_eq!((u.attack_phase(&ctx), u.byte_8b(&ctx)), (WAIT, left));
+            assert_eq!((u.attack_phase(&ctx), u.counter(&ctx)), (WAIT, left));
             assert_eq!((u.frame(&ctx), u.frame_ticks(&ctx)), (4, 1));
         }
         step(&mut ctx);
-        assert_eq!((u.attack_phase(&ctx), u.byte_8b(&ctx)), (phase, 0), "{at:#x}, facing {facing}");
+        assert_eq!((u.attack_phase(&ctx), u.counter(&ctx)), (phase, 0), "{at:#x}, facing {facing}");
         assert_eq!((u.frame(&ctx), u.frame_ticks(&ctx)), (0, 0));
         assert_eq!((u.state(&ctx), u.target(&ctx)), (1, ENEMY));
     }
@@ -615,7 +615,7 @@ fn a_wait_of_none_lasts_256_ticks() {
     let mut ctx = b.ctx();
     let u = fighter(&mut ctx, SOLDIER, NEAR);
     u.set_attack_phase(&mut ctx, WAIT);
-    u.set_byte_8b(&mut ctx, 0);
+    u.set_counter(&mut ctx, 0);
     let ticks = (1..).find(|_| {
         step(&mut ctx);
         u.attack_phase(&ctx) != WAIT
@@ -629,7 +629,7 @@ fn the_wait_of_a_flyer_keeps_its_rotor_turning() {
     let mut ctx = b.ctx();
     let u = fighter(&mut ctx, FLYER, FAR);
     u.set_attack_phase(&mut ctx, WAIT);
-    u.set_byte_8b(&mut ctx, 5);
+    u.set_counter(&mut ctx, 5);
     u.set_byte_da(&mut ctx, 1);
     u.set_frames(&mut ctx, 8);
     u.set_frame_delay(&mut ctx, 2);
@@ -650,12 +650,12 @@ fn an_agent_changes_its_mood_while_it_waits() {
     for (kind, frame) in [(AGENT, 5), (SOLDIER, 4)] {
         let u = fighter(&mut ctx, kind, NEAR);
         u.set_attack_phase(&mut ctx, WAIT);
-        u.set_byte_8b(&mut ctx, 9);
+        u.set_counter(&mut ctx, 9);
         // In its raised mood it shows the next frame each tick.
         u.set_byte_ae(&mut ctx, 1);
         u.set_frame(&mut ctx, 4);
         step(&mut ctx);
-        assert_eq!((u.frame(&ctx), u.byte_8b(&ctx)), (frame, 8), "type {kind:#x}");
+        assert_eq!((u.frame(&ctx), u.counter(&ctx)), (frame, 8), "type {kind:#x}");
     }
 }
 
@@ -668,7 +668,7 @@ fn without_bombs_the_wait_ends_the_attack() {
             // Out of reach, which does not matter to them.
             let u = fighter(&mut ctx, kind, FAR);
             u.set_attack_phase(&mut ctx, WAIT);
-            u.set_byte_8b(&mut ctx, 1);
+            u.set_counter(&mut ctx, 1);
             u.set_byte_da(&mut ctx, bombs);
             u.set_frames(&mut ctx, 8);
             step(&mut ctx);

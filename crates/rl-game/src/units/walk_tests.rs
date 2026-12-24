@@ -40,7 +40,7 @@ fn unit_at(ctx: &mut Ctx, slot: u16, owner: u8, kind: u8, tile: u16) -> Unit {
 
 fn walker(ctx: &mut Ctx, kind: u8) -> Unit {
     let u = unit_at(ctx, SLOT, HUMAN, kind, HERE);
-    u.set_word_9a(ctx, 50);
+    u.set_health(ctx, 50);
     SELECTED_UNIT.set(ctx, SLOT);
     u
 }
@@ -102,7 +102,7 @@ fn a_killed_walker_cries_out_and_leaves_its_tiles_to_others() {
     let mut b = world();
     let mut ctx = b.ctx();
     let u = walker(&mut ctx, SOLDIER);
-    u.set_tile_7c(&mut ctx, NEXT);
+    u.set_next_tile(&mut ctx, NEXT);
     occupy(&mut ctx, SLOT as u32, NEXT as u32, 0, 0, 0, 0, 0);
     u.set_frame(&mut ctx, 5);
     // On the player's list, which makes it twice as loud.
@@ -161,14 +161,14 @@ fn passengers_get_out_of_a_dying_vehicle() {
         let p = put(&mut ctx, slot, HUMAN, SOLDIER, HERE);
         p.set_state(&mut ctx, 0xe);
         p.set_on_map(&mut ctx, 0);
-        p.set_word_9a(&mut ctx, health);
+        p.set_health(&mut ctx, health);
         crate::groups::add_inline(&mut ctx, u.load_len_addr(), 1, slot);
     }
     kill(&mut ctx, SLOT);
     assert_eq!((u.state(&ctx), u.load_len(&ctx)), (4, 0));
     for (slot, health) in [(MATE, 10), (THIRD, 11)] {
         let p = unit(&ctx, slot as u32);
-        assert_eq!((p.on_map(&ctx), p.word_9a(&ctx)), (1, health), "half their health is gone");
+        assert_eq!((p.on_map(&ctx), p.health(&ctx)), (1, health), "half their health is gone");
         assert_ne!(p.tile(&ctx), HERE);
         assert_eq!(occupant(&ctx, p.tile(&ctx)), Some(slot));
     }
@@ -282,15 +282,15 @@ fn a_step_moves_the_offsets_along_the_facing() {
 /// its place on both tiles. Its order waits for a route (step 4), so it starts no other step.
 fn stepping(ctx: &mut Ctx, kind: u8, progress: u8) -> Unit {
     let u = walker(ctx, kind);
-    u.set_tile_7c(ctx, NEXT);
+    u.set_next_tile(ctx, NEXT);
     occupy(ctx, SLOT as u32, NEXT as u32, 0, 0, 0, 0, 0);
-    u.set_tile_7e(ctx, FAR);
+    u.set_goal(ctx, FAR);
     u.set_facing_want(ctx, 9);
     u.set_facing(ctx, 9);
     u.set_progress(ctx, progress);
     u.set_offset_x(ctx, progress);
     u.set_speed(ctx, 3);
-    u.set_byte_88(ctx, 4);
+    u.set_order_state(ctx, 4);
     u
 }
 
@@ -383,7 +383,7 @@ fn a_mine_of_another_clan_goes_off_under_a_unit() {
             advance_step(&mut ctx, SLOT, 0);
             assert_eq!(u.tile(&ctx), NEXT);
             let blast = effects(&mut ctx).contains(&(code, NEXT));
-            assert_eq!((blast, u.word_9a(&ctx)), (goes_off, if goes_off { 45 } else { 50 }), "type {kind:#x}");
+            assert_eq!((blast, u.health(&ctx)), (goes_off, if goes_off { 45 } else { 50 }), "type {kind:#x}");
             assert_eq!(class(&ctx, NEXT), if goes_off { (0, 0) } else { (0x46, layer) });
         }
     }
@@ -417,12 +417,12 @@ fn a_unit_with_a_path_takes_its_next_tile() {
     for (i, facing) in (1..16).step_by(2).enumerate() {
         let to = neighbour(HERE, facing);
         let u = walker(&mut ctx, SOLDIER);
-        u.set_byte_88(&mut ctx, 5);
+        u.set_order_state(&mut ctx, 5);
         set_path(&mut ctx, SLOT, &[FAR, to]);
         start_block_step(&mut ctx, SLOT);
-        assert_eq!((u.tile(&ctx), u.tile_7c(&ctx), u.facing_want(&ctx)), (HERE, to, facing), "step {i}");
+        assert_eq!((u.tile(&ctx), u.next_tile(&ctx), u.facing_want(&ctx)), (HERE, to, facing), "step {i}");
         assert_eq!((occupant(&ctx, HERE), occupant(&ctx, to)), (Some(SLOT), Some(SLOT)));
-        assert_eq!((u.byte_88(&ctx), path(&ctx, SLOT)), (5, vec![FAR, to]));
+        assert_eq!((u.order_state(&ctx), path(&ctx, SLOT)), (5, vec![FAR, to]));
         super::footprint::vacate(&mut ctx, SLOT as u32, to as u32, 0, 0, 0, 0, 0);
     }
 }
@@ -433,8 +433,8 @@ fn a_unit_at_the_end_of_its_path_or_blocked_asks_for_its_goal_again() {
     let mut ctx = b.ctx();
     for blocked in [false, true] {
         let u = walker(&mut ctx, SOLDIER);
-        u.set_byte_88(&mut ctx, 5);
-        u.set_byte_8b(&mut ctx, 9);
+        u.set_order_state(&mut ctx, 5);
+        u.set_counter(&mut ctx, 9);
         if blocked {
             block(&mut ctx, NEXT);
             set_path(&mut ctx, SLOT, &[NEXT]);
@@ -442,8 +442,8 @@ fn a_unit_at_the_end_of_its_path_or_blocked_asks_for_its_goal_again() {
             set_path(&mut ctx, SLOT, &[]);
         }
         start_block_step(&mut ctx, SLOT);
-        assert_eq!((u.byte_88(&ctx), u.byte_8b(&ctx)), (0, 0));
-        assert_eq!((u.tile_7c(&ctx), u.facing_want(&ctx), occupant(&ctx, NEXT)), (HERE, 0, None));
+        assert_eq!((u.order_state(&ctx), u.counter(&ctx)), (0, 0));
+        assert_eq!((u.next_tile(&ctx), u.facing_want(&ctx), occupant(&ctx, NEXT)), (HERE, 0, None));
     }
 }
 
@@ -452,7 +452,7 @@ fn a_new_step_gives_up_the_tile_the_unit_was_heading_for() {
     let mut b = world();
     let mut ctx = b.ctx();
     let u = walker(&mut ctx, SOLDIER);
-    u.set_tile_7c(&mut ctx, 0x0f10);
+    u.set_next_tile(&mut ctx, 0x0f10);
     occupy(&mut ctx, SLOT as u32, 0x0f10, 0, 0, 0, 0, 0);
     set_path(&mut ctx, SLOT, &[NEXT]);
     start_block_step(&mut ctx, SLOT);
@@ -474,7 +474,7 @@ fn a_unit_in_the_air_minds_only_the_air() {
         set_path(&mut ctx, SLOT, &[NEXT]);
         start_block_step(&mut ctx, SLOT);
         let to = if moves { NEXT } else { HERE };
-        assert_eq!(u.tile_7c(&ctx), to, "mode {mode:#x}, ground {ground}, air {air}");
+        assert_eq!(u.next_tile(&ctx), to, "mode {mode:#x}, ground {ground}, air {air}");
     }
 }
 
@@ -501,7 +501,7 @@ fn tanks_crush_the_walkers_of_other_clans() {
         set_path(&mut ctx, SLOT, &[NEXT]);
         start_block_step(&mut ctx, SLOT);
         let what = format!("type {kind:#x} against type {victim:#x} of clan {clan}");
-        assert_eq!(u.tile_7c(&ctx), if moves { NEXT } else { HERE }, "{what}");
+        assert_eq!(u.next_tile(&ctx), if moves { NEXT } else { HERE }, "{what}");
         let states = mates.map(|m| m.state(&ctx));
         assert_eq!(states, if dies { [4, 4] } else { [7, 7] }, "{what}");
     }
@@ -516,13 +516,13 @@ fn goal_step(ctx: &mut Ctx, goal: u16, blocked: &[u8]) -> (Unit, u16) {
         ctx.wr16(TILE_OCCUPANT_PTR.get(ctx) + t * 2, 0);
     }
     let u = walker(ctx, SOLDIER);
-    u.set_tile_7e(ctx, goal);
-    u.set_byte_8b(ctx, 9);
+    u.set_goal(ctx, goal);
+    u.set_counter(ctx, 9);
     for &facing in blocked {
         block(ctx, neighbour(HERE, facing));
     }
     start_goal_step(ctx, SLOT);
-    (u, u.tile_7c(ctx))
+    (u, u.next_tile(ctx))
 }
 
 #[test]
@@ -535,7 +535,7 @@ fn a_blocked_step_to_the_goal_tries_the_direction_before() {
         let before = (facing + 14) % 16;
         let after = (facing + 2) % 16;
         let (u, to) = goal_step(&mut ctx, goal, &[]);
-        assert_eq!((to, u.facing_want(&ctx), u.byte_8b(&ctx)), (neighbour(HERE, facing), facing, 0));
+        assert_eq!((to, u.facing_want(&ctx), u.counter(&ctx)), (neighbour(HERE, facing), facing, 0));
         assert_eq!((occupant(&ctx, HERE), occupant(&ctx, to)), (Some(SLOT), Some(SLOT)));
         let (u, to) = goal_step(&mut ctx, goal, &[facing]);
         assert_eq!((to, u.facing_want(&ctx)), (neighbour(HERE, before), before));
@@ -543,8 +543,8 @@ fn a_blocked_step_to_the_goal_tries_the_direction_before() {
         // direction, so the free tile there is never taken: the unit asks for a route.
         let (u, to) = goal_step(&mut ctx, goal, &[facing, before]);
         assert!(!is_blocked(&ctx, neighbour(HERE, after)));
-        assert_eq!((to, u.byte_88(&ctx), u.byte_8b(&ctx)), (HERE, 3, 0));
-        assert_eq!((u.tile_7e(&ctx), SELECTED_UNIT.get(&ctx)), (goal, SLOT));
+        assert_eq!((to, u.order_state(&ctx), u.counter(&ctx)), (HERE, 3, 0));
+        assert_eq!((u.goal(&ctx), SELECTED_UNIT.get(&ctx)), (goal, SLOT));
     }
 }
 
@@ -553,7 +553,7 @@ fn a_blocked_goal_next_to_the_unit_is_given_up() {
     let mut b = world();
     let mut ctx = b.ctx();
     let (u, to) = goal_step(&mut ctx, NEXT, &[9]);
-    assert_eq!((to, u.tile_7e(&ctx), u.byte_88(&ctx)), (HERE, HERE, 0));
+    assert_eq!((to, u.goal(&ctx), u.order_state(&ctx)), (HERE, HERE, 0));
     assert_eq!((SELECTED_UNIT.get(&ctx), occupant(&ctx, 0x0f11)), (NONE, None));
 }
 
@@ -562,10 +562,10 @@ fn a_goal_step_skips_directions_off_the_map() {
     let mut b = world();
     let mut ctx = b.ctx();
     let u = unit_at(&mut ctx, SLOT, HUMAN, SOLDIER, 0x0010);
-    u.set_tile_7e(&mut ctx, 0x0015);
+    u.set_goal(&mut ctx, 0x0015);
     block(&mut ctx, 0x0011);
     start_goal_step(&mut ctx, SLOT);
-    assert_eq!((u.tile_7c(&ctx), u.byte_88(&ctx)), (0x0010, 3));
+    assert_eq!((u.next_tile(&ctx), u.order_state(&ctx)), (0x0010, 3));
 }
 
 // One tick of the movement.
@@ -585,13 +585,13 @@ fn a_step_starts_only_from_the_middle_of_a_tile() {
         (5, 0, 1, HERE),
     ] {
         let u = walker(&mut ctx, SOLDIER);
-        u.set_tile_7e(&mut ctx, 0x1015);
+        u.set_goal(&mut ctx, 0x1015);
         set_path(&mut ctx, SLOT, &[0x1110]);
-        u.set_byte_88(&mut ctx, order);
+        u.set_order_state(&mut ctx, order);
         u.set_offset_x(&mut ctx, x);
         u.set_offset_y(&mut ctx, y);
         move_tick(&mut ctx, SLOT);
-        assert_eq!(u.tile_7c(&ctx), to, "order step {order}, offsets {x} and {y}");
+        assert_eq!(u.next_tile(&ctx), to, "order step {order}, offsets {x} and {y}");
         if to != HERE {
             super::footprint::vacate(&mut ctx, SLOT as u32, to as u32, 0, 0, 0, 0, 0);
         }
@@ -603,7 +603,7 @@ fn a_standing_unit_does_not_move_a_limb() {
     let mut b = world();
     let mut ctx = b.ctx();
     let u = walker(&mut ctx, TRUCK);
-    u.set_byte_88(&mut ctx, 4);
+    u.set_order_state(&mut ctx, 4);
     u.set_frame_delay(&mut ctx, 3);
     u.set_speed(&mut ctx, 3);
     u.set_turn_delay(&mut ctx, 1);
@@ -711,8 +711,8 @@ fn the_player_hears_his_own_vehicles_drive() {
 fn ordered(ctx: &mut Ctx, order: u8, goal: u16) -> Unit {
     let u = walker(ctx, SOLDIER);
     u.set_state(ctx, 2);
-    u.set_tile_7e(ctx, goal);
-    u.set_byte_88(ctx, order);
+    u.set_goal(ctx, goal);
+    u.set_order_state(ctx, order);
     u
 }
 
@@ -740,7 +740,7 @@ fn an_order_walks_round_an_obstacle_to_its_goal() {
     }
     // Straight on and to the upper right there is rock, so it asks for a route.
     assert_eq!(way, [HERE, 0x0f10, 0x0e10, 0x0d11, 0x0e12, 0x0f13, 0x1014]);
-    assert_eq!((u.byte_88(&ctx), occupant(&ctx, 0x1014), occupant(&ctx, 0x0f13)), (0, Some(SLOT), None));
+    assert_eq!((u.order_state(&ctx), occupant(&ctx, 0x1014), occupant(&ctx, 0x0f13)), (0, Some(SLOT), None));
 }
 
 #[test]
@@ -750,7 +750,7 @@ fn order_step_1_starts_over_and_unknown_ones_wait() {
     for (order, after) in [(1, 0), (2, 2), (7, 7)] {
         let u = ordered(&mut ctx, order, 0x1015);
         order_step(&mut ctx, SLOT);
-        assert_eq!((u.byte_88(&ctx), u.tile_7c(&ctx)), (after, HERE));
+        assert_eq!((u.order_state(&ctx), u.next_tile(&ctx)), (after, HERE));
     }
 }
 
@@ -761,21 +761,21 @@ fn a_route_is_asked_for_when_no_other_is_pending() {
     let u = ordered(&mut ctx, 3, 0x1015);
     SELECTION_FLAG_A.set(&mut ctx, 1);
     order_step(&mut ctx, SLOT);
-    assert_eq!((u.byte_88(&ctx), path(&ctx, SLOT)), (3, vec![]), "another unit waits for its route");
+    assert_eq!((u.order_state(&ctx), path(&ctx, SLOT)), (3, vec![]), "another unit waits for its route");
     SELECTION_FLAG_A.set(&mut ctx, 0);
     SELECTED_UNIT.set(&mut ctx, NONE);
     order_step(&mut ctx, SLOT);
-    assert_eq!((u.byte_88(&ctx), SELECTED_UNIT.get(&ctx), ROUTE_DONE.get(&ctx)), (4, SLOT, 1));
+    assert_eq!((u.order_state(&ctx), SELECTED_UNIT.get(&ctx), ROUTE_DONE.get(&ctx)), (4, SLOT, 1));
     assert!(!path(&ctx, SLOT).is_empty());
     // Between two tiles it first walks on.
     for (x, y) in [(3, 0), (0, 3)] {
         let u = stepping(&mut ctx, SOLDIER, 3);
         u.set_offset_x(&mut ctx, x);
         u.set_offset_y(&mut ctx, y);
-        u.set_byte_88(&mut ctx, 3);
+        u.set_order_state(&mut ctx, 3);
         SELECTION_FLAG_A.set(&mut ctx, 0);
         order_step(&mut ctx, SLOT);
-        assert_eq!((u.byte_88(&ctx), u.progress(&ctx)), (3, 6), "offsets {x} and {y}");
+        assert_eq!((u.order_state(&ctx), u.progress(&ctx)), (3, 6), "offsets {x} and {y}");
     }
 }
 
@@ -812,7 +812,7 @@ fn a_unit_with_its_route_sets_off() {
         let u = route_ready(&mut ctx, 1, result);
         u.set_state(&mut ctx, state);
         order_step(&mut ctx, SLOT);
-        assert_eq!((u.byte_88(&ctx), u.tile_7e(&ctx)), (5, goal), "state {state}, result {result}");
+        assert_eq!((u.order_state(&ctx), u.goal(&ctx)), (5, goal), "state {state}, result {result}");
         // The way is free for the next request.
         assert_eq!((SELECTED_UNIT.get(&ctx), SELECTION_FLAG_A.get(&ctx)), (NONE, 0));
     }
@@ -828,7 +828,7 @@ fn a_unit_whose_route_is_still_planned_waits() {
     ROUTE_DONE.set(&mut ctx, 0);
     SELECTION_FLAG_B.set(&mut ctx, 0);
     order_step(&mut ctx, SLOT);
-    assert_eq!((u.byte_88(&ctx), ROUTE_DONE.get(&ctx)), (4, 1), "planned now");
+    assert_eq!((u.order_state(&ctx), ROUTE_DONE.get(&ctx)), (4, 1), "planned now");
     assert!(!path(&ctx, SLOT).is_empty());
 }
 
@@ -838,20 +838,20 @@ fn a_unit_without_a_route_clears_the_way_or_gives_up() {
     let mut ctx = b.ctx();
     // Walled in: it tries again later.
     let u = route_ready(&mut ctx, 0, 8);
-    u.set_byte_8b(&mut ctx, 7);
+    u.set_counter(&mut ctx, 7);
     order_step(&mut ctx, SLOT);
-    assert_eq!((u.byte_88(&ctx), u.byte_8b(&ctx), u.tile_7e(&ctx)), (6, 0, 0x1015));
+    assert_eq!((u.order_state(&ctx), u.counter(&ctx), u.goal(&ctx)), (6, 0, 0x1015));
     assert_eq!(SELECTED_UNIT.get(&ctx), NONE);
     // Nobody in the way it could send off.
     let u = route_ready(&mut ctx, 0, 6);
     order_step(&mut ctx, SLOT);
-    assert_eq!((u.byte_88(&ctx), u.tile_7e(&ctx), SELECTED_UNIT.get(&ctx)), (0, HERE, NONE));
+    assert_eq!((u.order_state(&ctx), u.goal(&ctx), SELECTED_UNIT.get(&ctx)), (0, HERE, NONE));
     // An idle unit of its clan ahead makes way.
     let u = route_ready(&mut ctx, 0, 6);
     let mate = unit_at(&mut ctx, MATE, HUMAN, SOLDIER, NEXT);
     order_step(&mut ctx, SLOT);
-    assert_eq!((u.byte_88(&ctx), u.tile_7e(&ctx), SELECTED_UNIT.get(&ctx)), (0, 0x1015, NONE));
-    assert_ne!(mate.tile_7e(&ctx), NEXT);
+    assert_eq!((u.order_state(&ctx), u.goal(&ctx), SELECTED_UNIT.get(&ctx)), (0, 0x1015, NONE));
+    assert_ne!(mate.goal(&ctx), NEXT);
 }
 
 #[test]
@@ -859,11 +859,11 @@ fn a_walled_in_unit_asks_again_after_20_ticks() {
     let mut b = world();
     let mut ctx = b.ctx();
     let u = ordered(&mut ctx, 6, 0x1015);
-    u.set_byte_8b(&mut ctx, 0x12);
+    u.set_counter(&mut ctx, 0x12);
     order_step(&mut ctx, SLOT);
-    assert_eq!((u.byte_88(&ctx), u.byte_8b(&ctx)), (6, 0x13));
+    assert_eq!((u.order_state(&ctx), u.counter(&ctx)), (6, 0x13));
     order_step(&mut ctx, SLOT);
-    assert_eq!((u.byte_88(&ctx), u.byte_8b(&ctx)), (3, 0));
+    assert_eq!((u.order_state(&ctx), u.counter(&ctx)), (3, 0));
 }
 
 // Entering a building.
@@ -900,7 +900,7 @@ fn a_unit_walks_to_the_door_of_its_building() {
     for blocked in [true, false] {
         let (u, h) = at_the_door(&mut ctx);
         u.set_work_tile(&mut ctx, 0x1015);
-        u.set_byte_88(&mut ctx, 4);
+        u.set_order_state(&mut ctx, 4);
         if blocked {
             block(&mut ctx, 0x1015);
         } else {
@@ -908,7 +908,7 @@ fn a_unit_walks_to_the_door_of_its_building() {
         }
         enter_building_step(&mut ctx, SLOT);
         let want = if blocked { (HERE, 4, SLOT) } else { (0x1015, 0, NONE) };
-        assert_eq!((u.tile_7e(&ctx), u.byte_88(&ctx), SELECTED_UNIT.get(&ctx)), want);
+        assert_eq!((u.goal(&ctx), u.order_state(&ctx), SELECTED_UNIT.get(&ctx)), want);
         assert_eq!((h.level_rising(&ctx), u.facing_want(&ctx)), (0, 0));
     }
 }
@@ -941,7 +941,7 @@ fn a_unit_goes_in_through_the_open_door() {
     enter_building_step(&mut ctx, SLOT);
     assert_eq!((u.state(&ctx), u.on_map(&ctx), u.list_flag(&ctx)), (0xe, 0, 0));
     let centre = 0x2020;
-    assert_eq!((u.tile(&ctx), u.tile_7c(&ctx), occupant(&ctx, HERE)), (centre, centre, None));
+    assert_eq!((u.tile(&ctx), u.next_tile(&ctx), occupant(&ctx, HERE)), (centre, centre, None));
     assert_eq!((h.training_active(&ctx), h.target2(&ctx), h.tag(&ctx)), (1, SLOT, SOLDIER));
     // A building with no room sends it off.
     let (u, h) = at_the_door(&mut ctx);
@@ -974,7 +974,7 @@ fn a_unit_eats_a_ration_when_its_time_is_up() {
     assert_eq!((u.hunger(&ctx), u.rations(&ctx)), (99, 2));
     tick_timer(&mut ctx, SLOT);
     assert_eq!((u.hunger(&ctx), u.rations(&ctx)), (0, 1));
-    assert_eq!((u.word_9a(&ctx), sound_of(&ctx, u)), (50, None));
+    assert_eq!((u.health(&ctx), sound_of(&ctx, u)), (50, None));
 }
 
 #[test]
@@ -1014,7 +1014,7 @@ fn a_hungry_unit_eats_from_its_load() {
     give(&mut ctx, u, 2, 1);
     give(&mut ctx, u, 1, 2);
     tick_timer(&mut ctx, SLOT);
-    assert_eq!((u.hunger(&ctx), u.rations(&ctx), u.word_9a(&ctx)), (0, 6, 50));
+    assert_eq!((u.hunger(&ctx), u.rations(&ctx), u.health(&ctx)), (0, 6, 50));
     assert_eq!(load(&ctx, u), [(2, 2), (2, 1)], "only pieces of food (value 1)");
 }
 
@@ -1024,16 +1024,16 @@ fn a_starving_unit_loses_health_until_it_dies() {
     let mut ctx = b.ctx();
     let u = starving(&mut ctx, SOLDIER);
     give(&mut ctx, u, 2, 1);
-    u.set_word_9a(&mut ctx, 0x29);
+    u.set_health(&mut ctx, 0x29);
     tick_timer(&mut ctx, SLOT);
-    assert_eq!((u.word_9a(&ctx), u.hunger(&ctx), u.state(&ctx)), (0x15, 50, 7), "the next time comes twice as fast");
+    assert_eq!((u.health(&ctx), u.hunger(&ctx), u.state(&ctx)), (0x15, 50, 7), "the next time comes twice as fast");
     u.set_hunger(&mut ctx, 99);
     tick_timer(&mut ctx, SLOT);
-    assert_eq!((u.word_9a(&ctx), u.state(&ctx)), (1, 7));
-    u.set_word_9a(&mut ctx, 0x14);
+    assert_eq!((u.health(&ctx), u.state(&ctx)), (1, 7));
+    u.set_health(&mut ctx, 0x14);
     u.set_hunger(&mut ctx, 99);
     tick_timer(&mut ctx, SLOT);
-    assert_eq!((u.word_9a(&ctx), u.state(&ctx)), (0, 4));
+    assert_eq!((u.health(&ctx), u.state(&ctx)), (0, 4));
 }
 
 #[test]
@@ -1061,7 +1061,7 @@ fn the_player_hears_his_units_complain_of_hunger() {
         tick_timer(&mut ctx, SLOT);
         let want = if heard { (Some((0xc00, LOUDNESS)), 0) } else { (None, 1) };
         assert_eq!((sound_of(&ctx, u), u.sound_flag(&ctx)), want, "type {kind:#x} of clan {owner} at {hunger}");
-        assert_eq!(u.word_9a(&ctx), 30);
+        assert_eq!(u.health(&ctx), 30);
     }
     hide(&mut ctx, HERE);
     let u = starving(&mut ctx, 1);

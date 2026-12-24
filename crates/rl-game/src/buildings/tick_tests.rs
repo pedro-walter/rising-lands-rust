@@ -13,7 +13,7 @@ const AT: u16 = 0x2020;
 fn making(ctx: &mut Ctx, kind: u8, workers: u16, progress: u32) -> crate::layout::buildings::Building {
     BuildingType::at(kind as u32).set_extent(ctx, 5);
     UnitStats::at(2).set_recruit_time(ctx, 10);
-    UnitStats::at(2).set_unknown_8(ctx, 500);
+    UnitStats::at(2).set_max_health(ctx, 500);
     let h = house(ctx, 1, HUMAN, kind, AT);
     h.set_tag(ctx, 2);
     h.set_training_active(ctx, 1);

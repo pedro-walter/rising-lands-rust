@@ -195,8 +195,8 @@ pub fn put(ctx: &mut Ctx, slot: u16, owner: u8, kind: u8, tile: u16) -> Unit {
     u.set_state(ctx, 7);
     u.set_rations(ctx, 4);
     u.set_tile(ctx, tile);
-    u.set_tile_7c(ctx, tile);
-    u.set_tile_7e(ctx, tile);
+    u.set_next_tile(ctx, tile);
+    u.set_goal(ctx, tile);
     u.set_on_map(ctx, 1);
     u.set_list_slots(ctx, 4);
     u.set_dest(ctx, NONE);
@@ -236,14 +236,14 @@ pub fn messages(ctx: &Ctx) -> Vec<(u8, u16)> {
 /// The unit is on its way to `to`, waiting for a blocked route: one order step then only adds 1
 /// to +0x8b ([`stepped`]), which nothing else in these steps does.
 pub fn on_the_way(ctx: &mut Ctx, u: Unit, to: u16) {
-    u.set_tile_7e(ctx, to);
-    u.set_byte_88(ctx, 6);
-    u.set_byte_8b(ctx, 0);
+    u.set_goal(ctx, to);
+    u.set_order_state(ctx, 6);
+    u.set_counter(ctx, 0);
 }
 
 /// Whether the unit of [`on_the_way`] took one order step.
 pub fn stepped(ctx: &Ctx, u: Unit) -> bool {
-    (u.byte_88(ctx), u.byte_8b(ctx)) == (6, 1)
+    (u.order_state(ctx), u.counter(ctx)) == (6, 1)
 }
 
 /// The footprint mask of building type 8.

@@ -95,7 +95,7 @@ fn orders_without_an_owner_filter_reach_every_live_unit_of_the_list() {
         let ctx = b.ctx();
         assert_eq!(states, [state, 0, state, state]);
         for s in [MINE, THEIRS, SECOND] {
-            assert_eq!(unit(&ctx, s as u32).tile_7e(&ctx), dest, "state {state:#x}");
+            assert_eq!(unit(&ctx, s as u32).goal(&ctx), dest, "state {state:#x}");
         }
         let code = if state == 0xf { 0x13 } else { 0xf };
         assert_eq!(heard, [Some(code), None, None, None], "one sound, from the first unit ordered");
@@ -120,8 +120,8 @@ fn orders_for_own_units_skip_the_others_of_the_list() {
         let (mut b, states, heard) = run(kind, 2, order);
         let ctx = b.ctx();
         assert_eq!(states, [state, 0, UNTOUCHED, state]);
-        assert_eq!(unit(&ctx, MINE as u32).tile_7e(&ctx), dest);
-        assert_eq!(unit(&ctx, SECOND as u32).tile_7e(&ctx), dest);
+        assert_eq!(unit(&ctx, MINE as u32).goal(&ctx), dest);
+        assert_eq!(unit(&ctx, SECOND as u32).goal(&ctx), dest);
         assert_eq!(heard, [Some(code), None, None, None]);
     }
 }
@@ -134,7 +134,7 @@ fn only_workers_of_type_seven_are_told_to_build() {
     });
     let ctx = b.ctx();
     assert_eq!(states, [0xb, 0, UNTOUCHED, UNTOUCHED]);
-    assert_eq!((unit(&ctx, MINE as u32).site_kind(&ctx), unit(&ctx, MINE as u32).tile_7e(&ctx)), (9, DEST));
+    assert_eq!((unit(&ctx, MINE as u32).site_kind(&ctx), unit(&ctx, MINE as u32).goal(&ctx)), (9, DEST));
     assert_eq!(heard, [Some(0x11), None, None, None]);
 }
 
@@ -162,7 +162,7 @@ fn moving_stamps_the_tick_and_stays_silent_for_carriers() {
         });
         let ctx = b.ctx();
         assert_eq!(states, [2, 0, UNTOUCHED, 2], "type {kind:#x}");
-        assert_eq!(unit(&ctx, MINE as u32).tile_7e(&ctx), DEST);
+        assert_eq!(unit(&ctx, MINE as u32).goal(&ctx), DEST);
         assert_eq!(unit(&ctx, MINE as u32).attack_tick(&ctx), 55);
         assert_eq!(unit(&ctx, THEIRS as u32).attack_tick(&ctx), 0);
         assert_eq!(heard, [voice, None, None, None], "type {kind:#x}");

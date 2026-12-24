@@ -45,7 +45,7 @@ fn run(ctx: &mut Ctx) {
 
 /// The unit was sent to `tile` as a plain walk (state 2) and dropped its targets.
 fn sent_to(ctx: &Ctx, u: Unit, tile: u16) -> bool {
-    (u.state(ctx), u.tile_7e(ctx), u.order_target(ctx), u.target(ctx)) == (2, tile, NONE, NONE)
+    (u.state(ctx), u.goal(ctx), u.order_target(ctx), u.target(ctx)) == (2, tile, NONE, NONE)
 }
 
 // The common part.
@@ -121,7 +121,7 @@ fn a_vehicle_that_arrived_stops_its_engine_sound() {
         (SOLDIER, HERE, 1, false),
     ] {
         let u = unit_in(&mut ctx, kind, 7);
-        u.set_tile_7e(&mut ctx, target);
+        u.set_goal(&mut ctx, target);
         play(&mut ctx, u, 0x800);
         u.set_sound_flag(&mut ctx, flag);
         run(&mut ctx);
@@ -201,7 +201,7 @@ fn an_ai_unit_reports_a_target_to_its_squad() {
     u.set_range(&mut ctx, 4);
     ai_squad(&mut ctx, u, 0x49);
     run(&mut ctx);
-    assert_eq!((u.tile_7e(&ctx), u.target(&ctx)), (MATE, NONE), "told of the target, no attack yet");
+    assert_eq!((u.goal(&ctx), u.target(&ctx)), (MATE, NONE), "told of the target, no attack yet");
 }
 
 #[test]
@@ -211,17 +211,17 @@ fn a_timed_unit_vanishes_when_its_time_is_up() {
     IniSection::at(2).set_duration(&mut ctx, 10);
     let u = unit_in(&mut ctx, SOLDIER, 7);
     u.set_flags_dc(&mut ctx, 4);
-    u.set_word_9a(&mut ctx, 2);
+    u.set_health(&mut ctx, 2);
     TICK_COUNTER.set(&mut ctx, 9);
     run(&mut ctx);
-    assert_eq!((u.word_9a(&ctx), occupant(&ctx, HERE)), (2, Some(SLOT)));
+    assert_eq!((u.health(&ctx), occupant(&ctx, HERE)), (2, Some(SLOT)));
     assert_eq!(u.hunger(&ctx), 0, "it does not get hungry");
     TICK_COUNTER.set(&mut ctx, 10);
     run(&mut ctx);
-    assert_eq!((u.word_9a(&ctx), u.state(&ctx)), (1, 7));
+    assert_eq!((u.health(&ctx), u.state(&ctx)), (1, 7));
     TICK_COUNTER.set(&mut ctx, 20);
     run(&mut ctx);
-    assert_eq!((u.word_9a(&ctx), u.state(&ctx), occupant(&ctx, HERE)), (0, 0, None));
+    assert_eq!((u.health(&ctx), u.state(&ctx), occupant(&ctx, HERE)), (0, 0, None));
 }
 
 #[test]
@@ -236,10 +236,10 @@ fn walkers_get_hungry_and_starve() {
     let u = unit_in(&mut ctx, SOLDIER, 7);
     u.set_rations(&mut ctx, 0);
     u.set_hunger(&mut ctx, 999);
-    u.set_word_9a(&mut ctx, 0x14);
+    u.set_health(&mut ctx, 0x14);
     run(&mut ctx);
     // Dead, and done for this tick: the death animation starts with the next one.
-    assert_eq!((u.state(&ctx), u.word_9a(&ctx), u.word_c2(&ctx)), (4, 0, 0));
+    assert_eq!((u.state(&ctx), u.health(&ctx), u.word_c2(&ctx)), (4, 0, 0));
 }
 
 #[test]
@@ -252,7 +252,7 @@ fn a_walker_out_of_food_heads_for_food_on_the_ground() {
         u.set_rations(ctx, 0);
         prepare(ctx, u);
         run(ctx);
-        (u.state(ctx), u.order(ctx), u.tile_7e(ctx)) == (0x13, 7, HERE + 3)
+        (u.state(ctx), u.order(ctx), u.goal(ctx)) == (0x13, 7, HERE + 3)
     };
     assert!(hungry(&mut ctx, &|_, _| {}));
     assert!(!hungry(&mut ctx, &|ctx, u| u.set_rations(ctx, 1)));
@@ -272,7 +272,7 @@ fn the_squad_of_a_hungry_ai_unit_decides() {
     ai_squad(&mut ctx, u, 0x4b);
     run(&mut ctx);
     // The handler ran (with argument 0) instead of the walk to the food.
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx)), (7, 0));
+    assert_eq!((u.state(&ctx), u.goal(&ctx)), (7, 0));
 }
 
 fn set_agent_record(ctx: &mut Ctx, count: u16, home: u16) {
@@ -295,7 +295,7 @@ fn an_agent_without_followers_goes_home_and_leaves() {
     for (home, at) in [(HERE, HERE), (FAR, 0x0010)] {
         set_agent_record(&mut ctx, 0, home);
         let u = unit_in(&mut ctx, AGENT, 7);
-        u.set_tile_7c(&mut ctx, at);
+        u.set_next_tile(&mut ctx, at);
         run(&mut ctx);
         assert_eq!((u.state(&ctx), u.on_map(&ctx)), (0, 0), "at {at:#x} (the top row counts as home)");
         assert_eq!((ctx.rd16(CLAN_RECORDS + 4), SELECTED_UNIT.get(&ctx)), (NONE, NONE));
@@ -368,7 +368,7 @@ fn a_walk_ends_in_the_idle_state_facing_the_right_way() {
     run(&mut ctx);
     assert!(stepped(&ctx, u));
     assert_eq!((u.state(&ctx), u.facing(&ctx)), (2, 4));
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     run(&mut ctx);
     assert_eq!((u.state(&ctx), u.facing(&ctx)), (2, 5));
     run(&mut ctx);
@@ -451,11 +451,11 @@ fn a_wrecked_vehicle_leaves_its_scrap_and_its_load() {
         }
         let u = unit_in(&mut ctx, TRUCK, 4);
         u.set_flags_dc(&mut ctx, flags);
-        u.set_word_9a(&mut ctx, 5);
+        u.set_health(&mut ctx, 5);
         give(&mut ctx, u, 1, 2);
         run(&mut ctx);
         assert_eq!((markers(&ctx, 0x42), markers(&ctx, 0x43)), (scrap, 2), "flags {flags}");
-        assert_eq!((u.state(&ctx), u.on_map(&ctx), u.word_9a(&ctx)), (0, 0, 0));
+        assert_eq!((u.state(&ctx), u.on_map(&ctx), u.health(&ctx)), (0, 0, 0));
         assert_eq!(load(&ctx, u), []);
     }
 }
@@ -467,7 +467,7 @@ fn a_dead_walker_plays_its_last_frames_then_leaves_the_map() {
     let u = unit_in(&mut ctx, SOLDIER, 4);
     u.set_death_frames(&mut ctx, 3);
     u.set_word_c2(&mut ctx, 0);
-    u.set_tile_7c(&mut ctx, HERE + 1);
+    u.set_next_tile(&mut ctx, HERE + 1);
     for t in [HERE, HERE + 1] {
         crate::units::footprint::occupy(&mut ctx, SLOT as u32, t as u32, 0, 0, 0, 0, 0);
     }
@@ -638,7 +638,7 @@ fn entering_a_building_without_one_waits() {
     let u = unit_in(&mut ctx, SOLDIER, 0x15);
     on_the_way(&mut ctx, u, FAR);
     run(&mut ctx);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx), stepped(&ctx, u)), (0x15, FAR, false));
+    assert_eq!((u.state(&ctx), u.goal(&ctx), stepped(&ctx, u)), (0x15, FAR, false));
 }
 
 #[test]
@@ -775,7 +775,7 @@ fn keeps_target(ctx: &mut Ctx, state: u8, on_a_walk: bool, mode: u8, target: u16
     on_the_way(ctx, u, FAR);
     run(ctx);
     let kept = if on_a_walk { u.target(ctx) == target && stepped(ctx, u) } else { u.state(ctx) == 7 };
-    assert!(kept || (u.state(ctx), u.target(ctx), u.tile_7e(ctx)) == (2, NONE, FAR));
+    assert!(kept || (u.state(ctx), u.target(ctx), u.goal(ctx)) == (2, NONE, FAR));
     kept
 }
 
@@ -826,7 +826,7 @@ fn an_ai_unit_that_loses_its_target_tells_its_squad() {
     ai_squad(&mut ctx, u, 0x4a);
     run(&mut ctx);
     // The handler ran (argument 0); the unit itself does not drop the attack.
-    assert_eq!((u.tile_7e(&ctx), u.state(&ctx)), (0, 1));
+    assert_eq!((u.goal(&ctx), u.state(&ctx)), (0, 1));
 }
 
 // The walk to a meal (state 0x13) and its end.
@@ -853,13 +853,13 @@ fn a_meal_from_the_ground_restores_the_unit_and_its_order() {
     let u = at_the_table(&mut ctx, NONE);
     // Not quite there.
     u.set_offset_x(&mut ctx, 1);
-    u.set_byte_88(&mut ctx, 6);
+    u.set_order_state(&mut ctx, 6);
     run(&mut ctx);
     assert_eq!((stepped(&ctx, u), class(&ctx, HERE)), (true, (0x43, 2)));
     let u = at_the_table(&mut ctx, NONE);
     run(&mut ctx);
     assert_eq!((class(&ctx, HERE), u.rations(&ctx), u.hunger(&ctx)), ((0x43, 1), 9, 0));
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx)), (2, FAR));
+    assert_eq!((u.state(&ctx), u.goal(&ctx)), (2, FAR));
     assert_eq!(sound_of(&ctx, u), Some((0, LOUDNESS)));
 }
 
@@ -871,10 +871,10 @@ fn a_meal_at_a_store_costs_the_clan_one_food() {
     stock_up(&mut ctx, HUMAN, 5, 6, 7);
     let u = at_the_table(&mut ctx, HOUSE);
     // At a store the unit need not be on its goal tile, only touch the building.
-    u.set_tile_7e(&mut ctx, HERE + 1);
+    u.set_goal(&mut ctx, HERE + 1);
     run(&mut ctx);
     assert_eq!((stocks(&ctx, HUMAN), u.rations(&ctx)), ((4, 6, 7), 9));
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx)), (2, FAR));
+    assert_eq!((u.state(&ctx), u.goal(&ctx)), (2, FAR));
 }
 
 #[test]
@@ -888,7 +888,7 @@ fn a_store_that_serves_no_meal_sends_the_unit_to_food_nearby() {
         stock_up(&mut ctx, HUMAN, food, 6, 7);
         let u = at_the_table(&mut ctx, HOUSE);
         run(&mut ctx);
-        assert_eq!((u.state(&ctx), u.tile_7e(&ctx), u.rations(&ctx)), (0x13, HERE + 0x400, 0), "{what}");
+        assert_eq!((u.state(&ctx), u.goal(&ctx), u.rations(&ctx)), (0x13, HERE + 0x400, 0), "{what}");
         assert_eq!((stocks(&ctx, HUMAN).0, sound_of(&ctx, u)), (food, Some((0, LOUDNESS))), "{what}");
     }
 }
@@ -905,7 +905,7 @@ fn a_unit_that_finds_no_food_complains_once_and_goes_on_hungry() {
         u.set_hunger(&mut ctx, hunger);
         run(&mut ctx);
         assert_eq!(sound_of(&ctx, u), sound, "clan {owner}, hungry for {hunger}");
-        assert_eq!((u.state(&ctx), u.tile_7e(&ctx), u.rations(&ctx)), (2, FAR, 0));
+        assert_eq!((u.state(&ctx), u.goal(&ctx), u.rations(&ctx)), (2, FAR, 0));
     }
     // Nor is there a sound where the player does not see.
     hide(&mut ctx, HERE);
@@ -927,7 +927,7 @@ fn thief(ctx: &mut Ctx, clan: u8, what: u8, counter: u8) -> Unit {
     let u = put(ctx, SLOT, clan, THIEF, HERE);
     u.set_state(ctx, 0x17);
     u.set_steal_target(ctx, HOUSE);
-    u.set_steal_kind(ctx, what);
+    u.set_steal_kind_low(ctx, what);
     STEAL_COUNTER.set(ctx, clan as u32, counter);
     next_random(ctx, |r| r % 100 == 50);
     SELECTED_UNIT.set(ctx, SLOT);
@@ -959,8 +959,8 @@ fn a_thief_that_arrived_elsewhere_heads_for_the_building() {
     let u = unit_in(&mut ctx, THIEF, 0x17);
     u.set_steal_target(&mut ctx, HOUSE);
     run(&mut ctx);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx)), (0x17, 0x2020));
-    assert_eq!(u.tile_7c(&ctx), HERE + 0x101, "and takes the first step");
+    assert_eq!((u.state(&ctx), u.goal(&ctx)), (0x17, 0x2020));
+    assert_eq!(u.next_tile(&ctx), HERE + 0x101, "and takes the first step");
 }
 
 #[test]

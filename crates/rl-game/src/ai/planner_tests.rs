@@ -271,7 +271,7 @@ fn listed(ctx: &mut Ctx, all: &[Enemy], target: Enemy) {
     }
     let slots = (1..).zip(all.iter().copied()).chain([(TARGET, target)]);
     for (slot, (health, value)) in slots {
-        put(ctx, slot, OTHER, value, 0x1010 + slot).set_word_9a(ctx, health);
+        put(ctx, slot, OTHER, value, 0x1010 + slot).set_health(ctx, health);
     }
     let entries: Vec<_> = (1..).zip(all).map(|(slot, &(_, value))| (slot, 3, value as u16)).collect();
     set_targets(ctx, ZONE, &entries);
@@ -354,7 +354,7 @@ fn c25_a_target_listed_behind_a_stronger_one_is_still_found() {
     let mut ctx = b.ctx();
     let c = &mut ctx;
     listed(c, &[(70, 5), (80, 5), (90, 5)], (60, 5));
-    unit(c, 3).set_word_9a(c, 10);
+    unit(c, 3).set_health(c, 10);
     assert!(!add(c, 3));
     assert_eq!(order(c), [1, 2, 3]);
 }
@@ -438,10 +438,10 @@ fn the_nearest_of_the_clans_stores() {
         AiClanB::at(CLAN).set_slots(c, i, id);
     }
     assert_eq!(nearest_building(c, 1), 5);
-    u.set_tile_7c(c, 0x3630);
+    u.set_next_tile(c, 0x3630);
     assert_eq!(nearest_building(c, 1), 6, "by the unit's second tile");
     // 32 tiles away is too far.
-    u.set_tile_7c(c, 0x3010);
+    u.set_next_tile(c, 0x3010);
     Building::at(6).set_tile(c, 0x3030);
     assert_eq!(nearest_building(c, 1), 0xffff);
     Building::at(6).set_tile(c, 0x302f);
@@ -626,7 +626,7 @@ fn each_event_has_its_own_handler() {
             unit_event(c, UNIT, sent, ARG);
             // The handler stores its argument as the unit's third tile; two events have none.
             let arg = if matches!(sent, 0x4a | 0x4b) { 0 } else { ARG };
-            assert_eq!(u.tile_7e(c), if sent == with_handler { arg } else { 0x1012 }, "{sent:#x}");
+            assert_eq!(u.goal(c), if sent == with_handler { arg } else { 0x1012 }, "{sent:#x}");
         }
     }
 }
@@ -645,7 +645,7 @@ fn a_squad_without_handlers_or_no_squad_ignores_them() {
                 u.set_squad(c, u32::MAX);
             }
             unit_event(c, UNIT, e, 0x2222);
-            assert_eq!((u.tile_7e(c), u.state(c)), (0x1012, 7));
+            assert_eq!((u.goal(c), u.state(c)), (0x1012, 7));
         }
     }
 }
@@ -663,7 +663,7 @@ fn event_4a_wakes_the_task_of_the_squads_zone() {
         let t = queue(c, 5, 0);
         ai_zone(CLAN, ZONE).set_task(c, t);
         event(c, 0x4a);
-        assert_eq!((woken(c, t), u.tile_7e(c)), (Some(1), if kind == 1 { 0 } else { 0x1012 }));
+        assert_eq!((woken(c, t), u.goal(c)), (Some(1), if kind == 1 { 0 } else { 0x1012 }));
     }
 }
 
@@ -679,7 +679,7 @@ fn event_4b_sends_a_unit_of_a_squad_without_a_kind_to_eat() {
     u.set_rations(c, 1);
     set_class(c, 0x1016, FIELD, 0);
     event(c, 0x4b);
-    assert_eq!((u.state(c), u.order(c), u.tile_7e(c)), (0x13, 7, 0x1016));
+    assert_eq!((u.state(c), u.order(c), u.goal(c)), (0x13, 7, 0x1016));
 }
 
 #[test]

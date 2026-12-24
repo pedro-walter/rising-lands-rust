@@ -319,9 +319,9 @@ pub fn clan_unit_near(ctx: &mut Ctx, owner: u8, tile: u16, radius: u32) -> u32 {
 
 /// Guest `0x4517a2`: whether unit `slot` has a clear line to the goal of an order in `mode`, in
 /// AL. Types 4, 8, 0xc, 0x16 and 0x17 always do (AL = 1 over `slot`'s upper word and `mode` in
-/// AH). Otherwise the goal is the [`tile_7c`](crate::layout::units::Unit::tile_7c) of unit
+/// AH). Otherwise the goal is the [`next_tile`](crate::layout::units::Unit::next_tile) of unit
 /// `target` (mode 1), the centre of building `target` (3), `target` itself (5) or `goal` (other
-/// modes); the line walks from the unit's `tile_7c` one step at a time towards it
+/// modes); the line walks from the unit's `next_tile` one step at a time towards it
 /// ([`tiles::direction_reg`], [`tiles::step`]) and stops on a tile whose image is in
 /// `0x1dd..=0x25f` or on the goal: 1 when it reached the goal. The rest of EAX is that of the
 /// last image test.
@@ -338,13 +338,13 @@ pub fn clear_line(ctx: &mut Ctx, slot: u32, mode: u8, target: u32, goal: u32) ->
         return (slot & 0xffff_0000) | (mode as u32) << 8 | 1;
     }
     let goal = match mode {
-        1 => (goal & 0xffff_0000) | unit(ctx, target & 0xffff).tile_7c(ctx) as u32,
+        1 => (goal & 0xffff_0000) | unit(ctx, target & 0xffff).next_tile(ctx) as u32,
         3 => crate::buildings::area::occupied_centre(ctx, target as u16),
         5 => target,
         _ => goal,
     };
     let goal = goal as u16;
-    let mut at = u.tile_7c(ctx);
+    let mut at = u.next_tile(ctx);
     loop {
         let dir = tiles::direction_reg(ctx, at as u32, goal as u32) as u8;
         at = tiles::step(ctx, at as u32, dir) as u16;

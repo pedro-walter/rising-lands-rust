@@ -432,7 +432,7 @@ fn tend_work(ctx: &mut Ctx, slot: u16, r: u32, kind: u8) {
         }
         6 => {
             let patient = rec(ctx, ctx.rd16(r + 0xc0));
-            let limit = UnitStats::at(ctx.rd8(patient + 1) as u32).unknown_8(ctx);
+            let limit = UnitStats::at(ctx.rd8(patient + 1) as u32).max_health(ctx);
             (limit / 2) as u32 <= ctx.rd16(patient + 0x9a) as u32
         }
         _ => true,
@@ -453,7 +453,7 @@ fn tend_work(ctx: &mut Ctx, slot: u16, r: u32, kind: u8) {
             let patient = rec(ctx, ctx.rd16(r + 0xc0));
             let value = ctx.rd16(patient + 0x9a).wrapping_add(2);
             ctx.wr16(patient + 0x9a, value);
-            let limit = UnitStats::at(ctx.rd8(patient + 1) as u32).unknown_8(ctx);
+            let limit = UnitStats::at(ctx.rd8(patient + 1) as u32).max_health(ctx);
             if limit < value {
                 ctx.wr16(patient + 0x9a, limit);
             }
@@ -635,7 +635,7 @@ fn porter(ctx: &mut Ctx, slot: u16, r: u32) {
         return;
     }
     let kind = ctx.rd8(r + 1) as u32;
-    let waits = ctx.rd8(r + 0xda) == 5 && ctx.rd16(r + 0x9a) == UnitStats::at(kind).unknown_8(ctx);
+    let waits = ctx.rd8(r + 0xda) == 5 && ctx.rd16(r + 0x9a) == UnitStats::at(kind).max_health(ctx);
     if waits || buildings::owner(ctx, bld).0 as u8 != ctx.rd8(r) {
         idle_in_place(ctx, slot, r);
         return;

@@ -251,7 +251,7 @@ pub fn idle(ctx: &mut Ctx, args: u32) -> u32 {
     let squad = arg(ctx, args, 0);
     each_active(ctx, squad, |ctx, slot| {
         if has_byte_72(ctx, slot) {
-            let tile = unit_rec(ctx, slot).tile_7c(ctx);
+            let tile = unit_rec(ctx, slot).next_tile(ctx);
             orders::send_to(ctx, slot, tile);
         }
     });

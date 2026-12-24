@@ -90,9 +90,9 @@ fn an_occupied_building_is_removed_and_the_unit_that_came_out_halved() {
         let h = house(ctx, ID, HUMAN, 1, AT);
         h.set_field_84(ctx, 0x100);
         let u = member(ctx, h, 1, 9, AT);
-        u.set_word_9a(ctx, health);
+        u.set_health(ctx, health);
         wreck(ctx, ID);
-        assert_eq!(unit(ctx, 1).word_9a(ctx), halved);
+        assert_eq!(unit(ctx, 1).health(ctx), halved);
         // Removed instead of counted down.
         assert_eq!(h.field_84(ctx), 0x100);
     }

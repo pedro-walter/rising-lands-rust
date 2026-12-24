@@ -493,8 +493,8 @@ fn hurt_units_are_mended_at_their_workshop() {
     for (kind, house) in [(0, 0x13), (0xb, 0xe)] {
         let mut g = Game::new();
         let u = g.lead(1, kind);
-        UnitStats::at(kind as u32).set_unknown_8(&mut g.ctx(), 100);
-        u.set_word_9a(&mut g.ctx(), 60);
+        UnitStats::at(kind as u32).set_max_health(&mut g.ctx(), 100);
+        u.set_health(&mut g.ctx(), 60);
         let b = g.building(9, HUMAN, house, 0x0606);
         ANIM_TICK.set(&mut g.ctx(), 0);
         LOOP_COUNT.set(&mut g.ctx(), 3);
@@ -611,17 +611,17 @@ fn a_vehicle_is_boarded_or_repaired_by_the_type_6() {
     let vehicle = g.unit(4, HUMAN, 0xb, T);
     // The original reads the stats of the slot numbered like the vehicle's type: slot 0xb.
     g.unit(0xb, HUMAN, 2, 0x0a0a);
-    UnitStats::at(2).set_unknown_8(&mut g.ctx(), 100);
-    vehicle.set_word_9a(&mut g.ctx(), 50);
+    UnitStats::at(2).set_max_health(&mut g.ctx(), 100);
+    vehicle.set_health(&mut g.ctx(), 50);
     ANIM_TICK.set(&mut g.ctx(), 3);
     assert_eq!(g.click(T), Some([0x14, 1, 4, 0, 0]));
     assert_eq!(g.sprite(), (pointer::REPAIR, 1));
-    vehicle.set_word_9a(&mut g.ctx(), 51);
+    vehicle.set_health(&mut g.ctx(), 51);
     assert_eq!(g.click(T), Some([0x10, 1, 4, 0, 0]));
     assert_eq!(g.sprite(), (pointer::ENTER, 0));
     // Other units board it, hurt or not.
     g.lead(1, 0);
-    vehicle.set_word_9a(&mut g.ctx(), 1);
+    vehicle.set_health(&mut g.ctx(), 1);
     ANIM_TICK.set(&mut g.ctx(), 5);
     assert_eq!(g.click(T), Some([0x10, 1, 4, 0, 0]));
     assert_eq!(g.sprite(), (pointer::ENTER, 2));

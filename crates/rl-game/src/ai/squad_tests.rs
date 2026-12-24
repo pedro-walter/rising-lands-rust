@@ -215,7 +215,7 @@ fn squads_are_fed_and_looked_up() {
         let u = unit_rec(&ctx, slot);
         ctx.wr16(u.addr + 0x76, 40);
         ctx.wr16(u.addr + 0x74, 500);
-        u.set_tile_7c(&mut ctx, 0x1230 + slot);
+        u.set_next_tile(&mut ctx, 0x1230 + slot);
     }
     // An inactive unit is not fed.
     unit_rec(&ctx, 2).set_state(&mut ctx, 0);

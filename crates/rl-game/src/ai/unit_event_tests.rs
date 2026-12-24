@@ -110,11 +110,11 @@ fn a_fleeing_unit_goes_into_the_nearest_building() {
     let mut ctx = b.ctx();
     let c = &mut ctx;
     let u = put(c, 3, AI, 0, 0x1410);
-    u.set_tile_7e(c, 0x1420);
+    u.set_goal(c, 0x1420);
     house(c, 7, AI, STORE, 0x1414);
     AiClanB::at(CLAN).set_slots(c, 0, 7);
     flee_to_nearest_building(c, 3);
-    assert_eq!((u.state(c), u.tile_7e(c), u.word_c2(c)), (0x13, 0x1414, 7));
+    assert_eq!((u.state(c), u.goal(c), u.word_c2(c)), (0x13, 0x1414, 7));
     assert_eq!((c.rd16(u.addr + 0xa0), c.rd16(u.addr + 0xa2)), (7, 0x1420), "what it did is kept");
 }
 
@@ -382,10 +382,10 @@ fn a_unit_that_lost_its_target_goes_home() {
     let c = &mut ctx;
     let u = put(c, 1, AI, 0, 0x1010);
     squad(c, 1, &[1]);
-    u.set_tile_7c(c, 0x1111);
+    u.set_next_tile(c, 0x1111);
     u.set_target(c, 9);
     assert_eq!(unit_retarget(c, 1), crate::layout::units::UNITS_PTR.get(c));
-    assert_eq!((u.tile_7e(c), u.target(c), u.state(c)), (0x1111, NONE, 2));
+    assert_eq!((u.goal(c), u.target(c), u.state(c)), (0x1111, NONE, 2));
 }
 
 #[test]

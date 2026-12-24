@@ -87,11 +87,11 @@ pub fn stat_word_4(ctx: &mut Ctx, id: u16) -> u16 {
     ctx.rd16(stats(kind) + 8)
 }
 
-/// Guest `0x44113e`: the second tile copy of unit `id` ([`Unit::tile_7c`]) in AX; the upper half
+/// Guest `0x44113e`: the second tile copy of unit `id` ([`Unit::next_tile`]) in AX; the upper half
 /// of EAX is that of the table pointer.
 #[port(0x44113e, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
 pub fn tile_7c_reg(ctx: &mut Ctx, id: u16) -> u32 {
-    (UNITS_PTR.get(ctx) & 0xffff_0000) | rec(ctx, id).tile_7c(ctx) as u32
+    (UNITS_PTR.get(ctx) & 0xffff_0000) | rec(ctx, id).next_tile(ctx) as u32
 }
 
 /// Guest `0x44115f`: sets the action state of unit `id` to `state`, unless it is 0 or 4. If that
@@ -143,7 +143,7 @@ pub fn owner(ctx: &mut Ctx, id: u16) -> u8 {
 pub fn word_9a_differs(ctx: &mut Ctx, id: u16) -> u32 {
     let u = rec(ctx, id);
     let want = ctx.rd16(stats(u.kind(ctx)) + 8);
-    let have = u.word_9a(ctx);
+    let have = u.health(ctx);
     (have as u32 & 0xff00) | (want != have) as u32
 }
 
@@ -172,7 +172,7 @@ pub fn reset_groups_and_units(ctx: &mut Ctx) {
         if u.state(ctx) == 0 {
             continue;
         }
-        u.set_word_9a(ctx, 0);
+        u.set_health(ctx, 0);
         u.set_state(ctx, 0);
         u.set_rank_value(ctx, 0);
         group_clear(ctx, u.addr + 0xa);
@@ -245,7 +245,7 @@ mod tests {
         let mut ctx = b.ctx();
         let u = unit(&ctx, 3);
         u.set_tile(&mut ctx, 0x0a05);
-        u.set_tile_7c(&mut ctx, 0x0b06);
+        u.set_next_tile(&mut ctx, 0x0b06);
         u.set_byte_94(&mut ctx, 9);
         u.set_state(&mut ctx, 7);
         u.set_owner(&mut ctx, 2);
@@ -264,9 +264,9 @@ mod tests {
         u.set_kind(&mut ctx, 2);
         let stat = UnitStats::BASE + 2 * UnitStats::STRIDE + 8;
         ctx.wr16(stat, 0x1234);
-        u.set_word_9a(&mut ctx, 0x1234);
+        u.set_health(&mut ctx, 0x1234);
         assert_eq!(word_9a_differs(&mut ctx, 1), 0x1200);
-        u.set_word_9a(&mut ctx, 0x1235);
+        u.set_health(&mut ctx, 0x1235);
         assert_eq!(word_9a_differs(&mut ctx, 1), 0x1201);
         assert_eq!(stats_field_addr(&mut ctx, 2), stat + 4);
     }
@@ -339,11 +339,11 @@ mod tests {
         ctx.wr16(0x0101_1000 + 0x68 * 2, 5);
         let u = unit(&ctx, 2);
         u.set_state(&mut ctx, 7);
-        u.set_word_9a(&mut ctx, 3);
+        u.set_health(&mut ctx, 3);
         ctx.wr16(u.addr + 0xa, 4);
         reset_groups_and_units(&mut ctx);
         assert_eq!(
-            (ctx.rd16(0x0101_1000 + 0x68 * 2), u.state(&ctx), u.word_9a(&ctx), ctx.rd16(u.addr + 0xa)),
+            (ctx.rd16(0x0101_1000 + 0x68 * 2), u.state(&ctx), u.health(&ctx), ctx.rd16(u.addr + 0xa)),
             (0, 0, 0, 0)
         );
     }

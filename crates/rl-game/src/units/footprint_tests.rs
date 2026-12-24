@@ -143,8 +143,8 @@ fn clear_line_walks_to_the_goal_or_stops_on_a_blocking_image() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     setup(&mut ctx);
-    unit(&ctx, 1).set_tile_7c(&mut ctx, 0x0202);
-    unit(&ctx, 2).set_tile_7c(&mut ctx, 0x0206);
+    unit(&ctx, 1).set_next_tile(&mut ctx, 0x0202);
+    unit(&ctx, 2).set_next_tile(&mut ctx, 0x0206);
     assert_eq!(clear_line(&mut ctx, 1, 5, 0x0505, 0) & 0xff, 1);
     assert_eq!(clear_line(&mut ctx, 1, 1, 2, 0) & 0xff, 1);
     assert_eq!(clear_line(&mut ctx, 1, 0, 0, 0x0602) & 0xff, 1);
@@ -211,7 +211,7 @@ fn resume_order_restores_each_saved_order() {
     let bl = Building::at(0);
     bl.set_kind(&mut ctx, 2);
     bl.set_tile(&mut ctx, 0x0808);
-    unit(&ctx, 9).set_tile_7c(&mut ctx, 0x0909);
+    unit(&ctx, 9).set_next_tile(&mut ctx, 0x0909);
     unit(&ctx, 9).set_tile(&mut ctx, 0x0909);
     let cases: [Case; 15] = [
         (0, 2, &[(0xa2, 0x0303)], 2),

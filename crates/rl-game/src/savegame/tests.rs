@@ -641,8 +641,8 @@ pub fn map_file(ctx: &mut Ctx) -> Vec<u8> {
     u.set_kind(ctx, 2);
     u.set_state(ctx, 7);
     u.set_tile(ctx, WALKER);
-    u.set_tile_7c(ctx, WALKER);
-    u.set_tile_7e(ctx, WALKER);
+    u.set_next_tile(ctx, WALKER);
+    u.set_goal(ctx, WALKER);
     u.set_on_map(ctx, 1);
     file.extend(words(&[1, 0x314, 9]));
     file.extend(bytes_at(ctx, u.addr, 0x8c));

@@ -33,7 +33,7 @@ fn setup(ctx: &mut Ctx, vx: u16, vy: u16) {
     let u = unit(ctx, 3);
     u.set_owner(ctx, 1);
     u.set_kind(ctx, 1);
-    u.set_tile_7c(ctx, 0x0505);
+    u.set_next_tile(ctx, 0x0505);
     ctx.wr8(u.addr + 0x91, 3);
     ctx.wr8(u.addr + 0xa5, 2);
     ctx.wr8(u.addr + 0xa6, 4);

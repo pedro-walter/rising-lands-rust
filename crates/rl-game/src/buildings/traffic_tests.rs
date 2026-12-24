@@ -153,7 +153,7 @@ fn the_market_owner_hears_the_barter_begin() {
 /// inside, in the slot of its clan.
 fn trained(ctx: &mut Ctx, kind: u8) -> Building {
     UnitStats::at(2).set_recruit_time(ctx, 3);
-    UnitStats::at(2).set_unknown_8(ctx, 500);
+    UnitStats::at(2).set_max_health(ctx, 500);
     let h = house(ctx, 1, HUMAN, kind, 0x2020);
     h.set_tag(ctx, 2);
     h.set_training_progress(ctx, 300);
@@ -184,8 +184,8 @@ fn the_worker_comes_out_as_the_trained_unit_and_the_building_is_left() {
     let corner = corner_tile(&mut ctx, 1, 1, h.addr) as u16;
     finish_training(&mut ctx, 1, 4);
     let u = unit(&ctx, 1);
-    assert_eq!((u.kind(&ctx), u.facing(&ctx), u.word_9a(&ctx)), (2, 4, 500), "capped health");
-    assert_eq!((u.tile(&ctx), u.tile_7e(&ctx), u.state(&ctx)), (corner, 0x2828, 2));
+    assert_eq!((u.kind(&ctx), u.facing(&ctx), u.health(&ctx)), (2, 4, 500), "capped health");
+    assert_eq!((u.tile(&ctx), u.goal(&ctx), u.state(&ctx)), (corner, 0x2828, 2));
     assert_eq!(entries(&mut ctx, list(h)), []);
     assert_eq!((h.owner(&ctx), CLAN_BUILDING.get(&ctx, 0)), (NOBODY, NONE));
     assert_eq!((h.tag(&ctx), h.training_progress(&ctx), h.training_active(&ctx), h.state(&ctx)), (0xff, 0, 0, 5));
@@ -350,7 +350,7 @@ fn step_0x81_clears_the_tile_first() {
     task_step(&mut ctx, 1);
     assert_eq!(h.field_82(&ctx), -5i16 as u16);
     assert_eq!(other.state(&ctx), 2, "told to step aside");
-    assert_ne!(other.tile_7e(&ctx), tile);
+    assert_ne!(other.goal(&ctx), tile);
 }
 
 #[test]

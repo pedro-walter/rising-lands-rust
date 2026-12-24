@@ -287,7 +287,7 @@ pub(crate) fn set_tile_7e_and_deselect(ctx: &mut Ctx, slot: u16, tile: u16) {
     ctx.wr8(r + 0x88, 0);
 }
 
-/// Guest `0x443203`: sets the third tile copy ([`Unit::tile_7e`]) of unit `slot`, deselects the
+/// Guest `0x443203`: sets the third tile copy ([`Unit::goal`]) of unit `slot`, deselects the
 /// unit and clears its byte at +0x88.
 #[port(0x443203, abi = "eax=slot:u16, edx=tile:u16", check = 0xec4a_58bc, clobbers = "eax, edx, eflags")]
 pub fn set_tile_7e(ctx: &mut Ctx, slot: u16, tile: u16) {
