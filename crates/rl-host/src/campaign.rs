@@ -214,12 +214,16 @@ impl Campaign {
             }
         };
         let now = seconds(now);
-        let c = Campaign { name: name.into(), created: now, played: now, rules, ..Campaign::new(dir) };
-        if let Err(e) = c.store() {
-            let _ = fs::remove_dir(&c.dir);
+        Campaign { name: name.into(), created: now, played: now, rules, ..Campaign::new(dir) }.begin()
+    }
+
+    /// Writes the text into the new folder, or takes the empty folder away again.
+    fn begin(self) -> io::Result<Campaign> {
+        if let Err(e) = self.store() {
+            let _ = fs::remove_dir(&self.dir);
             return Err(e);
         }
-        Ok(c)
+        Ok(self)
     }
 
     /// Whether it can be deleted: the one of the older saves cannot.

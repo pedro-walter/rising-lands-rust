@@ -399,6 +399,11 @@ fn a_folder_without_leave_to_write_is_an_error() {
     mode(0o755);
     assert!(root || done == (true, true), "{done:?}");
     assert!(root || Campaign::all(&d) == [c]);
+    // Its own folder is there, but nothing can be written into it.
+    let half = folder.join("9");
+    fs::create_dir(&half).unwrap();
+    fs::set_permissions(&half, fs::Permissions::from_mode(0o555)).unwrap();
+    assert!(root || Campaign::new(half.clone()).begin().is_err() && !half.exists());
 }
 
 #[test]
@@ -411,6 +416,10 @@ fn a_deleted_campaign_is_moved_and_the_older_one_stays() {
     assert_eq!(c.delete().unwrap(), d.join("campaigns/.deleted/1"));
     assert_eq!(all(&d.join("campaigns/.deleted/1")), before);
     assert!(Campaign::all(&d).is_empty() && !c.dir.exists());
+    // Whatever lies about in there.
+    fs::copy(d.join("campaigns/.deleted/1").join(FILE), d.join("campaigns/.deleted").join(FILE)).unwrap();
+    assert!(Campaign::all(&d).is_empty());
+    fs::remove_file(d.join("campaigns/.deleted").join(FILE)).unwrap();
     assert!(c.delete().is_err(), "it is not there any more");
     // Another folder of the same number does not take its place.
     c.store().unwrap();
