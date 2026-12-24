@@ -151,6 +151,10 @@ fn a_campaign_goes_on_from_its_newest_save_or_another() {
     a.unwrap().store().unwrap();
     s.read(&d.0);
     assert_eq!(names(&s), ["A", OLDER, "B", "VAZIA"]);
+    // A skirmish saved since is no going on with its campaign.
+    save(&b.dir.join("save2.sav"), 51, "x", 0);
+    s.read(&d.0);
+    assert_eq!(names(&s), ["A", OLDER, "B", "VAZIA"]);
 }
 
 #[test]
