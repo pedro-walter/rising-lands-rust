@@ -920,6 +920,32 @@ fn c40_only_the_living_hold_the_waves_back() {
     }
 }
 
+/// P6-59: C40 goes off after a load. The total is what the orders and the squads on the lost list will take off it,
+/// and only the timers that are overdue begin again.
+#[test]
+fn without_c40_the_total_is_that_of_the_squads_and_no_wave_is_overdue() {
+    let mut b = wild_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let all = [pack(c, &[1, 2, 3]), pack(c, &[4]), pack(c, &[5, 6])];
+    for (i, &squad) in all[..2].iter().enumerate() {
+        assert_eq!(queue_order(c, MARCH, squad, 0x2020 + i as u16, 0), 1);
+    }
+    // One of the first has died: its order still takes three off.
+    squads::remove_unit(c, all[0], 1);
+    // The last entry is no squad: a save may hold anything.
+    lose(c, &[all[2], Squad::COUNT]);
+    MONSTER_ORDER_TOTAL.set(c, 500);
+    TICK_COUNTER.set(c, 10_000);
+    for (interval, last) in [(100, 9_900), (100, 9_901), (0, 5), (100, 20)] {
+        timer(c, 0x1010, 1, interval).set_last(c, last);
+    }
+    leave_c40(c);
+    assert_eq!(MONSTER_ORDER_TOTAL.get(c), 3 + 1 + 2);
+    assert_eq!([0, 1, 2, 3].map(|i| WaveTimer::at(i).last(c)), [10_000, 9_901, 5, 10_000]);
+    assert_eq!((orders(c).len(), lost(c).len()), (2, 2), "nothing else changes");
+}
+
 /// The three timers of the tests of the pause: due at 100, 40 and 70 ticks after their last wave, which
 /// was at tick 10000; every wave is one unit. `alive` monsters live, and the total stands at `total`.
 fn paced_world(rules: Rules, alive: u16, total: u32) -> FlatBackend {

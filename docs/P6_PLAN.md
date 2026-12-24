@@ -154,6 +154,8 @@ stands: `docs/HANDOFF.md`.
 | Q6 | Which features, in which order | P6-40, 42, 43, 44, 45 and the trial P6-47 |
 | Q7 | Details per feature (texts, defaults, intervals, where things are shown) | asked in each batch before work starts |
 
+Owner, 2026-12-24: part C goes on in small slices, as `batches/P6-30.md` recommends, and is decided again before the units (P6-33).
+
 ## Open points
 
 * Part C needs an owner for the session values (tick, passes, step counter, periodic flag, timer divisor) and for the clans' command records at `0x4e2458` (P6-13).

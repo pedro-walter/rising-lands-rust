@@ -52,3 +52,5 @@ mission 9. So "play mission N again" needs more than the number N: it needs the 
 * A save does not say which rules it was made under: the campaign's file keeps that for each save. If they differ from the campaign's rules at a load: load with the `fixed` loading, then change over; when C40 goes off, also set the
   count of monsters right and restart the overdue wave points. If they are the same, repair nothing. Details, the table per fix and the texts: `batches/P6-53.md`.
 * C40's own switch follows the same way.
+* **As built (P6-59):** `rl-game/src/rules_change.rs` (load, repair), `rl-hybrid/src/rules_ahead.rs` (which rules), `campaign.txt` (`save=`, `rules-of-unlisted-saves=`). F10 changes the campaign that has
+  begun, else `options.txt`, the rules for new campaigns: `batches/P6-59.md`.

@@ -48,6 +48,11 @@ pub struct Frontend {
     prefs: Prefs,
     /// The same as they were last saved.
     saved: Prefs,
+    /// Whether the run plays in a campaign, and if so, whether that has begun: then the rules of the panel are the
+    /// campaign's, and [`Frontend::new_campaigns`] keeps those of `options.txt`.
+    campaign: Option<bool>,
+    /// The rules in `options.txt`, for campaigns to come: the profile and fix C40.
+    new_campaigns: (Option<Profile>, bool),
     /// W/A/S/D scroll the map like the arrow keys (`RL_WASD=1`, toggled with Alt+W).
     wasd: bool,
     /// `RL_GRAB`: confine the pointer to the window.
@@ -77,6 +82,8 @@ impl Frontend {
             rules_locked: false,
             prefs,
             saved: prefs,
+            campaign: None,
+            new_campaigns: (prefs.rules, prefs.c40),
             wasd: std::env::var_os("RL_WASD").is_some(),
             grab: std::env::var_os("RL_GRAB").is_some(),
             started: false,
@@ -104,6 +111,16 @@ impl Frontend {
         self.rules_locked = true;
     }
 
+    /// The run plays in a campaign, which has begun or not. The panel shows and changes the rules of one that has.
+    pub fn campaign(&mut self, begun: bool) {
+        self.campaign = Some(begun);
+    }
+
+    /// `options.txt` has these rules, though the panel shows those of the campaign.
+    pub fn new_campaigns(&mut self, prefs: Prefs) {
+        self.new_campaigns = (prefs.rules, prefs.c40);
+    }
+
     /// The rules the player has chosen and closed the options on, if any.
     pub fn chosen_rules(&self) -> Option<Rules> {
         self.saved.rules.map(|p| Rules::new(p, self.saved.c40))
@@ -118,6 +135,7 @@ impl Frontend {
     fn answer(&mut self, m: &mut dyn Backend, profile: Profile) {
         self.question = None;
         self.prefs.rules = Some(profile);
+        self.new_campaigns.0 = Some(profile);
         let rules = Rules::new(profile, self.prefs.c40);
         if let Err(e) = m.core_mut().set_rules(rules) {
             eprintln!("error: {e}");
@@ -258,8 +276,13 @@ impl Frontend {
         let (ctrl, alt) = (self.ctrl.contains(&true), self.alt.contains(&true));
         match key {
             Key::F10 if press => {
-                self.options =
-                    Some(Options { running: m.core().rules, locked: self.rules_locked, ..Options::default() });
+                self.options = Some(Options {
+                    running: m.core().rules,
+                    locked: self.rules_locked,
+                    campaign: self.campaign.is_some(),
+                    mission: crate::campaign::on_screen(m.core_mut()),
+                    ..Options::default()
+                });
             }
             Key::Backquote if press => {
                 self.console = true;
@@ -442,9 +465,14 @@ impl Frontend {
 
     fn save_options(&mut self, m: &dyn Backend) {
         self.saved = self.prefs;
+        let mut prefs = self.prefs;
+        match self.campaign {
+            Some(true) => (prefs.rules, prefs.c40) = self.new_campaigns,
+            _ => self.new_campaigns = (prefs.rules, prefs.c40),
+        }
         let file = m.core().vfs.overlay.join(crate::options::FILE);
         let old = std::fs::read_to_string(&file).unwrap_or_default();
-        let text = self.volumes().to_text() + &self.prefs.to_text();
+        let text = self.volumes().to_text() + &prefs.to_text();
         // The folder is not there yet at the first launch.
         let _ = std::fs::create_dir_all(&m.core().vfs.overlay);
         let _ = std::fs::write(file, crate::options::keep_unknown_lines(&old, &text));
@@ -821,6 +849,50 @@ mod tests {
         r.fe.lock_rules();
         r.press(&[Key::F10, Key::PageDown, Key::Left, Key::Down, Key::Right, Key::Escape]);
         assert_eq!((r.fe.prefs.rules, r.fe.prefs.c40), (Some(Profile::Fixed), false));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// P6-59: the panel's rules are the campaign's once it has begun; `options.txt` keeps those for new ones.
+    #[test]
+    fn the_rules_of_a_campaign_are_not_those_of_the_options_file() {
+        let mut r = Rig::new();
+        let dir = std::env::temp_dir().join(format!("rl-fe-campaign-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        r.m.core.vfs.overlay = dir.clone();
+        let saved = |r: &Rig| {
+            let text = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
+            let p = Prefs::parse(&text);
+            (p.rules, p.c40, p.fullscreen, r.fe.chosen_rules().map(Rules::name))
+        };
+        let (fixed, original) = (Some(Profile::Fixed), Some(Profile::Original));
+        // No campaign yet: the choice is for the one to come.
+        r.fe.campaign(false);
+        r.press(&[Key::F10, Key::PageDown, Key::Right, Key::Escape]);
+        assert_eq!(saved(&r), (fixed, true, false, Some("fixed")));
+        r.fe.campaign(true);
+        r.press(&[Key::F10, Key::PageDown, Key::Down, Key::Left]);
+        let o = r.fe.options.as_ref().unwrap();
+        assert!(o.campaign && !o.mission);
+        r.press(&[Key::Escape]);
+        assert_eq!(saved(&r), (fixed, true, false, Some("fixed-no-c40")));
+        r.press(&[Key::F10, Key::PageDown, Key::Left, Key::Up, Key::Right, Key::Escape]);
+        assert_eq!(saved(&r), (fixed, true, true, Some("original")), "what is not a rule is saved");
+        // A run that begins with a campaign that has other rules than the file.
+        r.fe = Frontend::new(Default::default(), Prefs { rules: original, ..Prefs::default() });
+        r.fe.new_campaigns(Prefs { rules: fixed, c40: false, ..Prefs::default() });
+        r.fe.campaign(true);
+        r.press(&[Key::F10, Key::Escape]);
+        assert_eq!(saved(&r), (fixed, false, false, Some("original")));
+        // Neither the campaign nor the file had rules, and the player was asked: the answer is for both.
+        r.fe = Frontend::new(Default::default(), Prefs::default());
+        r.fe.campaign(true);
+        r.fe.ask_rules();
+        r.press(&[Key::Down, Key::Enter]);
+        assert_eq!(saved(&r), (original, true, false, Some("original")));
+        // In a mission.
+        rl_game::layout::SCREEN_ID.set(&mut r.m.core, 0x12);
+        r.press(&[Key::F10]);
+        assert!(r.fe.options.as_ref().unwrap().mission);
         std::fs::remove_dir_all(&dir).ok();
     }
 

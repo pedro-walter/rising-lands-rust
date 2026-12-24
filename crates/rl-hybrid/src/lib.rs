@@ -16,6 +16,7 @@ pub mod mp;
 pub mod natives;
 pub mod netsync;
 pub mod pixels;
+pub mod rules_ahead;
 pub mod snapshot;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;

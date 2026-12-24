@@ -83,6 +83,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | MP-03 | Multiplayer: optional computer clans, AI run by the host (done) | MP-02 | opus |
 | MP-04 | Multiplayer: right-click deselect sent as a command (C17) (done) | MP-03 | sonnet |
 | MP-05 | Multiplayer: no movie on an alliance with no name (C16); AI seed in real games | MP-04 | sonnet |
+| MP-06 | Multiplayer: the pairs `ai-ally` and `ai-long` under `fixed`, a short one under `original` (done) | P6-30, P6-48 | opus |
 | P6-01 | Replay coverage of the giants' unreached code (done) | P5-10 | sonnet |
 | P6-02 | Rule fixes of the computer clans (C22 to C25), `RL_RULES` (done) | P5-10, UT-06 | opus |
 | P6-03 | The remaining suspected bugs of the original, `fixed` profile (done) | P6-02, UT-12 | opus |
@@ -110,7 +111,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-56 | Pace of the monster waves; unearned experience (C44) (done) | P6-55 | opus |
 | P6-57 | Review of unit names and English words in the texts (blocked: owner, pinned) | | sonnet |
 | P6-58 | A second endless script (farm work), and a general guard; stores after a load (C45 to C47) (done) | P6-54 | opus |
-| P6-59 | A change of rules in a campaign under way | P6-44, P6-53 | opus |
+| P6-59 | A change of rules in a campaign under way (done) | P6-44, P6-53 | opus |
 | P6-51 | The campaign screens: new, continue, list, delete | P6-59 | opus |
 | P6-20 | Named fields for the units | P6-58, P6-30 | opus |
 | P6-48 | Skirmish against computer clans on the network maps ("jogo personalizado"): engine done, menu open | P6-54, P6-52 | opus |

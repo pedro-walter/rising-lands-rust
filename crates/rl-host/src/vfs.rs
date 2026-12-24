@@ -26,6 +26,8 @@ pub struct Vfs {
     pub slots: Option<Slots>,
     /// A slot could not be written whole, and has what it had: to be told to the player.
     pub save_failed: bool,
+    /// The slots of a campaign written whole, since the host last looked.
+    pub saved: Vec<PathBuf>,
     files: HashMap<u32, Open>,
     next_handle: u32,
 }
@@ -72,6 +74,7 @@ impl Vfs {
             mods: Mods::default(),
             slots: None,
             save_failed: false,
+            saved: Vec::new(),
             files: HashMap::new(),
             next_handle: 0x100,
         }
@@ -322,6 +325,8 @@ impl Vfs {
             if !whole || fs::rename(&unfinished, &dst).is_err() {
                 let _ = fs::remove_file(&unfinished);
                 self.save_failed = true;
+            } else {
+                self.saved.push(dst);
             }
         }
         true

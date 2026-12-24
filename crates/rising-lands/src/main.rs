@@ -434,12 +434,15 @@ impl HybridApp {
         let Some(k) = self.keeper.as_mut() else { return };
         let (now, minutes) = match &self.fe {
             Some(fe) => {
-                k.choose(fe.chosen_rules());
+                k.choose(self.m.core_mut(), fe.chosen_rules());
                 (self.born.elapsed(), fe.autosave())
             }
             None => (std::time::Duration::from_secs_f64(self.tick_count as f64 / self.fps), self.autosave),
         };
         k.frame(self.m.core_mut(), now, minutes);
+        if let Some(fe) = self.fe.as_mut() {
+            fe.campaign(k.begun());
+        }
     }
 
     /// The first launch's question is open.
@@ -702,8 +705,15 @@ fn run(
     let mut prefs =
         std::fs::read_to_string(userdir.join(options::FILE)).map(|t| options::Prefs::parse(&t)).unwrap_or_default();
     // Recordings, replays and the launch flags know no campaigns: their slots are in the user directory.
-    let keeper = (m.core().player_features && !lockstep && !lockstep::replaying(m.core()) && !new_game)
+    let mut keeper = (m.core().player_features && !lockstep && !lockstep::replaying(m.core()) && !new_game)
         .then(|| campaign::Keeper::new(m.core_mut(), &userdir));
+
+    // `RL_RULES` wins over the campaign's rules, for this run.
+    if env("RL_RULES").is_some()
+        && let Some(k) = keeper.as_mut()
+    {
+        k.keep_rules(m.core_mut());
+    }
 
     if headless {
         // Headless runs use rl-platform's fixed-tick loop rather than win32::pace_frame sleeps.
@@ -731,7 +741,8 @@ fn run(
     m.core_mut().frame_interval = std::time::Duration::ZERO;
     let fps = run_cfg.headless_config.fps;
     let auto = launch_script(launch, fps);
-    // A campaign that has rules is played by them (F10 changes them together with the saved choice).
+    // A campaign that has rules is played by them; the saved choice is for those to come.
+    let new_campaigns = prefs;
     if let Some(r) = keeper.as_ref().and_then(campaign::Keeper::rules) {
         prefs.rules = Some(r.profile);
         if r.profile == Profile::Fixed {
@@ -760,6 +771,10 @@ fn run(
     app.userdir = userdir.clone();
     app.keeper = keeper;
     let mut fe = frontend::Frontend::new(mixer.clone(), prefs);
+    fe.new_campaigns(new_campaigns);
+    if let Some(k) = &app.keeper {
+        fe.campaign(k.begun());
+    }
     if rules_from_env {
         fe.lock_rules();
     }

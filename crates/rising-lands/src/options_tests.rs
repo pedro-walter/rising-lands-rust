@@ -56,7 +56,7 @@ fn the_rules_rows_change_what_the_next_start_plays_by() {
     // Under `original` the C40 row does nothing.
     game_page(1).adjust(&mut v, &mut p, -1);
     assert!(p.c40);
-    assert_eq!(o.notes(&p)[2], "", "nothing was changed");
+    assert_eq!(o.notes(&p)[1..], [NEXT_START, ORIGINAL_FREEZES], "nothing was changed");
     o.adjust(&mut v, &mut p, 1);
     assert_eq!(p.rules, Some(Profile::Fixed));
     assert_eq!(o.value(Row::C40, &p), ("SIM".into(), true));
@@ -64,12 +64,28 @@ fn the_rules_rows_change_what_the_next_start_plays_by() {
     game_page(1).adjust(&mut v, &mut p, -1);
     assert_eq!(p.chosen_rules(Profile::Original).name(), "fixed-no-c40");
     let running = Options { running: FIXED, ..game_page(0) };
-    assert_eq!(running.notes(&p)[2], "AGORA EM USO: REGRAS CORRIGIDAS");
+    assert_eq!(running.notes(&p)[1..], [NEXT_START, "AGORA EM USO: REGRAS CORRIGIDAS"]);
     let running = Options { running: Rules::new(Profile::Fixed, false), ..game_page(0) };
-    assert_eq!(running.notes(&p)[2], "");
+    assert_eq!(running.notes(&p)[1..], [NEXT_START]);
     o.adjust(&mut v, &mut p, -1);
     assert_eq!(p.chosen_rules(Profile::Original), Rules::default());
-    assert_eq!(running.notes(&p)[2], "AGORA EM USO: REGRAS CORRIGIDAS SEM A CORRECAO DAS ONDAS");
+    let now = "AGORA EM USO: REGRAS CORRIGIDAS SEM A CORRECAO DAS ONDAS";
+    assert_eq!(running.notes(&p)[1..], [NEXT_START, now, ORIGINAL_FREEZES]);
+}
+
+/// P6-59: in a campaign the change counts from its next load or mission, and a mission on the screen goes on as it is.
+#[test]
+fn in_a_campaign_the_notes_say_when_a_change_counts() {
+    let (fixed, original) = (Some(Profile::Fixed), Some(Profile::Original));
+    let notes = |rules, mission| {
+        let o = Options { running: FIXED, campaign: true, mission, ..game_page(0) };
+        o.notes(&Prefs { rules, ..Prefs::default() })[1..].to_vec()
+    };
+    let now = "AGORA EM USO: REGRAS CORRIGIDAS";
+    assert_eq!(notes(fixed, true), [NEXT_LOAD, THIS_MISSION]);
+    assert_eq!(notes(original, true), [NEXT_LOAD, THIS_MISSION, now, ORIGINAL_FREEZES]);
+    assert_eq!(notes(fixed, false), [NEXT_LOAD]);
+    assert_eq!(notes(original, false), [NEXT_LOAD, ORIGINAL_FREEZES], "in the menu no rules are in use");
 }
 
 #[test]
@@ -85,7 +101,7 @@ fn rl_rules_is_shown_and_cannot_be_changed() {
         locked(n).click(locked(n).row(), &mut p);
     }
     assert_eq!(p, before);
-    assert_eq!(locked(0).notes(&p)[1..], [FROM_ENV.to_string(), String::new()]);
+    assert_eq!(locked(0).notes(&p)[1..], [FROM_ENV]);
 }
 
 #[test]
@@ -211,15 +227,16 @@ fn draws_a_panel_inside_the_frame_with_the_bars_filled_to_the_volume() {
 fn everything_fits_640_by_480() {
     const { assert!(PANEL_W <= 640 && PANEL_H <= 480) };
     let last = bar_y(&layout(640, 480), SECOND_PAGE.len() - 1) + BAR_H;
-    let notes_end = ROWS_Y + SECOND_PAGE.len() * ROW_H + 20 + 2 * 18 + 7;
+    let notes_end = ROWS_Y + SECOND_PAGE.len() * ROW_H + 20 + 4 * 18 + 7;
     assert!(last < 480 && notes_end < PANEL_H - 20 && ROWS_Y + FIRST_PAGE.len() * ROW_H < PANEL_H - 20);
     for row in FIRST_PAGE.into_iter().chain(SECOND_PAGE) {
         assert!(20 + overlay::text_width(row.label(), SCALE) - SCALE < 350 - 8, "{}", row.label());
         assert!(overlay::text_width(row.note(), 1) <= PANEL_W - 10, "{}", row.note());
     }
-    let running = Options { running: Rules::new(Profile::Fixed, false), ..game_page(1) };
+    let running = Options { running: Rules::new(Profile::Fixed, false), campaign: true, mission: true, ..game_page(1) };
     let p = Prefs { rules: Some(Profile::Original), autosave: 30, ..Prefs::default() };
-    for note in running.notes(&p).iter().map(String::as_str).chain([HELP, FROM_ENV]) {
+    assert_eq!(running.notes(&p).len(), 5, "as many as there can be");
+    for note in running.notes(&p).iter().map(String::as_str).chain([HELP, FROM_ENV, NEXT_START]) {
         assert!(overlay::text_width(note, 1) <= PANEL_W - 10, "{note}");
     }
     for value in [NOT_APPLYING.to_string(), running.value(Row::Autosave, &p).0] {

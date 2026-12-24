@@ -285,6 +285,13 @@ pub trait Backend: Mem {
     }
     /// A mission starts, or a saved game has been loaded; the host may keep a save of it (P6-44).
     fn game_began(&mut self, _how: Began) {}
+    /// The rules of a campaign under way, for the mission that starts now or the saved game in `slot`
+    /// ([`crate::rules_change`], P6-59). None: the rules stay as they are.
+    fn rules_ahead(&mut self, _slot: Option<u8>) -> Option<RulesAhead> {
+        None
+    }
+    /// The game goes on by `rules`. Only asked of a host that answers [`Backend::rules_ahead`].
+    fn set_rules(&mut self, _rules: Rules) {}
     /// What goes into a saved game, for a host that takes one by itself ([`crate::savegame::snapshot`]).
     /// False: it goes to the open file.
     fn capture(&mut self, _buf: u32, _n: u32) -> bool {
@@ -324,6 +331,15 @@ pub enum Began {
     Mission,
     /// From a saved game.
     Loaded,
+}
+
+/// What [`Backend::rules_ahead`] answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RulesAhead {
+    /// Those the saved game was made under; at the start of a mission the same as `next`.
+    pub made: Rules,
+    /// Those the game goes on by.
+    pub next: Rules,
 }
 
 /// What [`Backend::ai_tick_begin`] wants done with a computer clan's tick.
@@ -480,6 +496,16 @@ impl<'a> Ctx<'a> {
     /// [`Backend::game_began`].
     pub fn game_began(&mut self, how: Began) {
         self.backend.game_began(how)
+    }
+
+    /// [`Backend::rules_ahead`].
+    pub fn rules_ahead(&mut self, slot: Option<u8>) -> Option<RulesAhead> {
+        self.backend.rules_ahead(slot)
+    }
+
+    /// [`Backend::set_rules`].
+    pub fn set_rules(&mut self, rules: Rules) {
+        self.backend.set_rules(rules)
     }
 
     /// [`Backend::capture`].
@@ -840,6 +866,11 @@ pub mod testing {
         pub research_in_panel: bool,
         /// What was told to [`Backend::game_began`].
         pub began: Vec<Began>,
+        /// What [`Backend::rules_ahead`] answers, and what it was asked about.
+        pub rules_ahead: Option<RulesAhead>,
+        pub asked_ahead: Vec<Option<u8>>,
+        /// Each [`Backend::set_rules`], with the width of the map there was then.
+        pub rules_set: Vec<(Rules, u16)>,
         /// What a save writes, if the host takes it ([`Backend::capture`]).
         pub captured: Option<Vec<u8>>,
     }
@@ -1039,6 +1070,14 @@ pub mod testing {
         }
         fn game_began(&mut self, how: Began) {
             self.began.push(how);
+        }
+        fn rules_ahead(&mut self, slot: Option<u8>) -> Option<RulesAhead> {
+            self.asked_ahead.push(slot);
+            self.rules_ahead
+        }
+        fn set_rules(&mut self, rules: Rules) {
+            self.rules = rules;
+            self.rules_set.push((rules, crate::layout::map::MAP_WIDTH.get(&self.mem)));
         }
         fn capture(&mut self, buf: u32, n: u32) -> bool {
             let Some(out) = self.captured.as_mut() else { return false };

@@ -21,7 +21,7 @@ use crate::screen::change::{append_str, copy_str, set_screen};
 use crate::units::{census, ranking};
 use crate::{
     ai, buildings, campaign, economy, input, map, memory, menu, messages, misc, movie, multiplayer, objectives,
-    players, projectiles, research, savefile, savegame, screen, skirmish, sound, trade, video,
+    players, projectiles, research, rules_change, savefile, savegame, screen, skirmish, sound, trade, video,
 };
 use rl_mem::Global;
 
@@ -429,6 +429,7 @@ fn start_mission(ctx: &mut Ctx, screen: u8) -> bool {
         show_cursor(ctx, 0);
     } else if SELECTION_BYTE.get(ctx) == 0 {
         if !skirmish::load(ctx) {
+            rules_change::before_mission(ctx);
             savegame::load_mission_map(ctx);
             ctx.game_began(Began::Mission);
         }

@@ -8,10 +8,9 @@ the git log. Last updated 2026-12-24.
 On master today: P6-55, 56 (playtest fixes, calmer waves), 45 (mods), 58 (second freeze, guard, stores after a load), 53 (study), 44 (campaign folders, autosave), 16 (fixtures through the bridge),
 48 (skirmish engine, no menu: `--skirmish CRANE --rivals 1 --level normal`).
 
-1. **P6-30, projectiles, is merged (2026-12-24).** The lobby hang was a race of the pair scripts, on master as well; fixed in the test tool. **Open for the owner** (`batches/P6-30.md`): part C (recommended: go on in small
-   slices, decide again before the units), and the pairs `ai-ally` and `ai-long`, which freeze at step 5,083 in the original's own loop (C26; seen on master with `ai-ally`): `RL_RULES=fixed` in their scripts, or not.
-   **P6-59** is built and reviewed on `batch/P6-59`, not merged: waits for the owner's look at the screenshots.
-2. Then two lanes: P6-51 (campaign menu), P6-52 (mission select, no batch file yet), the menu half of P6-48; and P6-20 (named unit fields).
+1. **P6-30 (projectiles), P6-59 (a change of rules counts from the next load or mission) and MP-06 (the pairs `ai-ally`, `ai-long` under `fixed`) are merged (2026-12-24).** Owner, same day: the screenshots of P6-59 are fine, the row stays
+   `REGRAS DO JOGO` for now (P6-51 looks at the label again). **Part C goes on in small slices** (order in `batches/P6-30.md`: P6-20, P6-21, then P6-31), and is decided again before the units (P6-33).
+2. Two lanes, one or two agents at a time: P6-51 (campaign menu), then P6-52 (mission select, no batch file yet) and the menu half of P6-48; and P6-20 (named unit fields), then P6-21.
 3. P6-57 (unit names and English words in the texts) is pinned until the owner takes it up; change no such text before.
 
 Pace (owner, 2026-12-23): **two agents at once** at most, each in its own worktree, reviewed and merged by the main session; the queue's cloud stays **off**. This replaces "one batch at a time" below.
