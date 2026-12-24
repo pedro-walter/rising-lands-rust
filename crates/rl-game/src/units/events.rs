@@ -5,26 +5,26 @@
 use crate::clan_tables;
 use crate::groups;
 use crate::layout::units::{
-    LIST_OWNER, SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, UNITS_PTR, Unit,
+    LIST_OWNER, SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, UNITS_PTR, Unit, unit,
 };
 use crate::map::{scan, tiles};
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, port};
 use crate::units::footprint::{free_in_rings, occupy};
 use crate::units::lifecycle::remove_from_map;
 use crate::units::ops::{kind_code, reset_to_state_2, view_loudness};
 use crate::{lists, minimap, rng, sound};
 
-fn rec(ctx: &Ctx, slot: u16) -> u32 {
-    UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE)
+fn rec(ctx: &Ctx, slot: u16) -> Unit {
+    unit(ctx, slot as u32)
 }
 
 /// Starts the sound of `code` and the unit's type of the third bank for the unit record `u` at the volume `volume`,
 /// when its channel (+0x104) is free; `ecx` is the mix byte the original passed. Called from the
 /// caller's declared frame, as the original calls from its own.
-fn start_unit_sound(ctx: &mut Ctx, code: u32, u: u32, ecx: u32, volume: u32) {
-    if ctx.rd32(u.wrapping_add(0x104)) == u32::MAX {
-        let key = code | (ctx.rd8(u.wrapping_add(1)) as u32) << 16;
-        sound::start_in_bank(ctx, 0x50, key, u.wrapping_add(0x104), ecx, volume);
+fn start_unit_sound(ctx: &mut Ctx, code: u32, u: Unit, ecx: u32, volume: u32) {
+    if u.sound(ctx) == u32::MAX {
+        let key = code | (u.kind(ctx) as u32) << 16;
+        sound::start_in_bank(ctx, 0x50, key, u.sound_addr(), ecx, volume);
     }
 }
 
@@ -41,7 +41,7 @@ fn start_unit_sound(ctx: &mut Ctx, code: u32, u: u32, ecx: u32, volume: u32) {
 )]
 pub fn sound_for_unit(ctx: &mut Ctx, slot: u16, code: u16, flag: u32) {
     let u = rec(ctx, slot);
-    let tile = ctx.rd16(u.wrapping_add(8)) as u32;
+    let tile = u.tile(ctx) as u32;
     let plane = LIST_OWNER.get(ctx);
     if tiles::plane_low5_clear(ctx, tile, plane) & 0xff == 0 {
         return;
@@ -50,7 +50,7 @@ pub fn sound_for_unit(ctx: &mut Ctx, slot: u16, code: u16, flag: u32) {
     if code == 0x10 {
         volume = 0x100;
     }
-    ctx.wr8(u.wrapping_add(0xf9), flag as u8);
+    u.set_sound_flag(ctx, flag as u8);
     start_unit_sound(ctx, (code as u32) << 8, u, flag & 0xff, volume);
 }
 
@@ -70,10 +70,10 @@ pub(crate) fn counts_as_follower(kind: u8) -> bool {
 /// Clears the fog around the unit record `u` and watches a disc for its owner (an owner of 200 or
 /// 4 does neither), then paints the tile `tile` on the mini-map in mode 4; the common end of the
 /// unit placing code, called from the caller's declared frame.
-fn rescan_and_paint(ctx: &mut Ctx, u: u32, tile: u16) {
-    let owner = ctx.rd8(u);
+fn rescan_and_paint(ctx: &mut Ctx, u: Unit, tile: u16) {
+    let owner = u.owner(ctx);
     if owner != 0xc8 && owner != 4 {
-        let (range, sight) = (ctx.rd8(u.wrapping_add(0xbb)) as u32, ctx.rd8(u.wrapping_add(0xf5)) as u32);
+        let (range, sight) = (u.range(ctx) as u32, u.sight_bonus(ctx) as u32);
         scan::clear_disc(ctx, tile, (range + 2 + sight) & 0xffff, owner);
         scan::watch_disc(ctx, tile, (range + sight) & 0xffff, owner);
     }
@@ -99,53 +99,53 @@ fn rescan_and_paint(ctx: &mut Ctx, u: u32, tile: u16) {
 )]
 pub fn group_action(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) {
     let u = rec(ctx, slot);
-    let list = u.wrapping_add(0xa);
-    let tile0 = ctx.rd16(u.wrapping_add(8));
+    let list = u.load();
+    let tile0 = u.tile(ctx);
     match mode {
         1 => {
             let found = free_in_rings(ctx, tile0 as u32, target);
             if found & 0xffff != 0xffff {
-                let r = groups::remove(ctx, list, mode, target);
+                let r = groups::remove(ctx, list.addr, mode, target);
                 let moved = r as u16;
                 let a = rec(ctx, moved);
                 let to = found as u16;
-                ctx.wr16(a.wrapping_add(0x7e), to);
-                ctx.wr16(a.wrapping_add(0x7c), to);
-                ctx.wr16(a.wrapping_add(8), to);
+                a.set_goal(ctx, to);
+                a.set_next_tile(ctx, to);
+                a.set_tile(ctx, to);
                 if moved == SELECTED_UNIT.get(ctx) {
                     clear_selection(ctx);
                 }
-                ctx.wr8(a.wrapping_add(0x88), 0);
-                let state = ctx.rd8(a.wrapping_add(2));
+                a.set_order_state(ctx, 0);
+                let state = a.state(ctx);
                 if state != 0 && state != 4 {
-                    ctx.wr8(a.wrapping_add(2), 7);
+                    a.set_state(ctx, 7);
                     if moved == SELECTED_UNIT.get(ctx) {
                         clear_selection(ctx);
                     }
                 }
-                ctx.wr16(a.wrapping_add(0xc0), 0xffff);
-                ctx.wr16(a.wrapping_add(0xb8), 0xffff);
-                ctx.wr8(a.wrapping_add(0x87), 0);
-                ctx.wr8(a.wrapping_add(0x86), 0);
+                a.set_order_target(ctx, 0xffff);
+                a.set_target(ctx, 0xffff);
+                a.set_offset_y(ctx, 0);
+                a.set_offset_x(ctx, 0);
                 let off = (moved as u32).wrapping_mul(Unit::STRIDE);
                 let units = UNITS_PTR.get(ctx);
-                let tile = ctx.rd16(a.wrapping_add(8)) as u32;
-                occupy(ctx, moved as u32, tile, moved as u32, units, u, slot as u32, off);
-                ctx.wr8(units.wrapping_add(off).wrapping_add(0x72), 1);
+                let tile = a.tile(ctx) as u32;
+                occupy(ctx, moved as u32, tile, moved as u32, units, u.addr, slot as u32, off);
+                Unit::from_addr(units).offset(moved as i32).set_on_map(ctx, 1);
                 let a = rec(ctx, moved);
-                let tile = ctx.rd16(a.wrapping_add(8));
+                let tile = a.tile(ctx);
                 rescan_and_paint(ctx, a, tile);
             }
-            let kind = ctx.rd8(rec(ctx, slot).wrapping_add(1));
+            let kind = rec(ctx, slot).kind(ctx);
             if !matches!(kind, 0xb..=0x11) {
                 return;
             }
-            let count = ctx.rd16(list.wrapping_add(2));
+            let count = list.slots(ctx);
             let mut i = 0u32;
             while (i as u16) < count {
-                if ctx.rd8(list.wrapping_add(0x42).wrapping_add(i)) == 1 {
-                    let member = ctx.rd16(list.wrapping_add(6).wrapping_add(i * 2));
-                    let k = ctx.rd8(rec(ctx, member).wrapping_add(1));
+                if list.kinds(ctx, i) == 1 {
+                    let member = list.values(ctx, i);
+                    let k = rec(ctx, member).kind(ctx);
                     if counts_as_follower(k) {
                         return;
                     }
@@ -153,34 +153,34 @@ pub fn group_action(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) {
                 i += 1;
             }
             let cu = rec(ctx, slot);
-            if ctx.rd8(cu.wrapping_add(1)) == 0x11 {
+            if cu.kind(ctx) == 0x11 {
                 return;
             }
             let plane = LIST_OWNER.get(ctx);
-            if ctx.rd8(u) == plane {
-                let t = ctx.rd16(cu.wrapping_add(8)) as u32;
+            if u.owner(ctx) == plane {
+                let t = cu.tile(ctx) as u32;
                 if tiles::plane_low5_clear(ctx, t, plane) & 0xff != 0 {
                     let volume = view_loudness(ctx, slot);
-                    ctx.wr8(cu.wrapping_add(0xf9), 0);
+                    cu.set_sound_flag(ctx, 0);
                     start_unit_sound(ctx, 0x2600, cu, 0, volume);
                 }
             }
             reset_to_state_2(ctx, slot);
             lists::leave(ctx, slot);
             remove_from_map(ctx, slot);
-            ctx.wr8(u, 0xc8);
+            u.set_owner(ctx, 0xc8);
             let off = (slot as u32).wrapping_mul(Unit::STRIDE);
             let units = UNITS_PTR.get(ctx);
-            let tile = ctx.rd16(units.wrapping_add(off).wrapping_add(8)) as u32;
+            let tile = Unit::from_addr(units).offset(slot as i32).tile(ctx) as u32;
             occupy(ctx, slot as u32, tile, off, slot as u32, units, slot as u32, off);
-            ctx.wr8(units.wrapping_add(off).wrapping_add(0x72), 1);
+            Unit::from_addr(units).offset(slot as i32).set_on_map(ctx, 1);
             let a = rec(ctx, slot);
-            let tile = ctx.rd16(a.wrapping_add(8));
+            let tile = a.tile(ctx);
             rescan_and_paint(ctx, a, tile);
         }
         2 => {
-            while groups::count_matching(ctx, list, 2, target) & 0xffff != 0 {
-                groups::remove(ctx, list, 2, target);
+            while groups::count_matching(ctx, list.addr, 2, target) & 0xffff != 0 {
+                groups::remove(ctx, list.addr, 2, target);
                 tiles::add_marker(ctx, tile0, target as u8);
             }
         }
@@ -200,48 +200,48 @@ pub fn group_action(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) {
 pub fn join_leader(ctx: &mut Ctx, a: u16, b: u16) -> u32 {
     let ua = rec(ctx, a);
     let ub = rec(ctx, b);
-    let kind = ctx.rd8(ua.wrapping_add(1));
+    let kind = ua.kind(ctx);
     if kind.wrapping_sub(0xb) > 6 {
-        return ub & !0xff;
+        return ub.addr & !0xff;
     }
-    let room = ctx.rd16(ua.wrapping_add(0xc));
-    if room <= ctx.rd16(ua.wrapping_add(0xa)) {
+    let room = ua.list_slots(ctx);
+    if room <= ua.load_len(ctx) {
         return room as u32 & 0xff00;
     }
-    let owner = ctx.rd8(ua);
-    if owner != 0xc8 && owner != ctx.rd8(ub) {
+    let owner = ua.owner(ctx);
+    if owner != 0xc8 && owner != ub.owner(ctx) {
         return 0;
     }
     if owner == 0xc8 {
-        let new_owner = ctx.rd8(ub);
-        ctx.wr8(ua, new_owner);
-        let tile = ctx.rd16(ua.wrapping_add(8));
+        let new_owner = ub.owner(ctx);
+        ua.set_owner(ctx, new_owner);
+        let tile = ua.tile(ctx);
         rescan_and_paint(ctx, ua, tile);
         let plane = LIST_OWNER.get(ctx);
-        if plane == ctx.rd8(ua) {
-            let t = ctx.rd16(ua.wrapping_add(8)) as u32;
+        if plane == ua.owner(ctx) {
+            let t = ua.tile(ctx) as u32;
             if tiles::plane_low5_clear(ctx, t, plane) & 0xff != 0 {
                 let volume = view_loudness(ctx, a);
-                ctx.wr8(ua.wrapping_add(0xf9), 0);
+                ua.set_sound_flag(ctx, 0);
                 start_unit_sound(ctx, 0x2700, ua, 0, volume);
             }
         }
-        let kind = ctx.rd8(ua.wrapping_add(1));
+        let kind = ua.kind(ctx);
         let code = kind_code(ctx, kind);
-        let owner = ctx.rd8(ua);
+        let owner = ua.owner(ctx);
         let field = clan_tables::entry_field(ctx, owner, 1, kind, code);
-        ctx.wr16(ua.wrapping_add(0xc), code.wrapping_add(field) as u16);
+        ua.set_list_slots(ctx, code.wrapping_add(field) as u16);
     }
-    let list = ua.wrapping_add(0xa);
-    let counter = ctx.rd16(ua.wrapping_add(0x70)).wrapping_add(1);
-    let n = ctx.rd16(list) as u32;
-    ctx.wr16(list.wrapping_add(0x66), counter);
-    ctx.wr8(list.wrapping_add(0x42).wrapping_add(n), 1);
-    ctx.wr16(list.wrapping_add(6).wrapping_add(n * 2), b);
-    let n = ctx.rd16(list).wrapping_add(1);
-    ctx.wr16(list, n);
-    ctx.wr8(ub.wrapping_add(2), 0xe);
-    (ub & !0xff) | 1
+    let list = ua.load();
+    let counter = ua.load_count(ctx).wrapping_add(1);
+    let n = list.len(ctx) as u32;
+    list.set_count(ctx, counter);
+    list.set_kinds(ctx, n, 1);
+    list.set_values(ctx, n, b);
+    let n = list.len(ctx).wrapping_add(1);
+    list.set_len(ctx, n);
+    ub.set_state(ctx, 0xe);
+    (ub.addr & !0xff) | 1
 }
 
 /// Guest `0x447b2f`: moves the mood bytes of unit `slot` one step (random draws decide): the
@@ -253,63 +253,62 @@ pub fn join_leader(ctx: &mut Ctx, a: u16, b: u16) -> u32 {
 #[port(0x447b2f, frame = 0x10, abi = "eax=slot:u16", check = 0x5525_3b4e, clobbers = "eax, eflags")]
 pub fn drift_mood(ctx: &mut Ctx, slot: u16) {
     let b = rec(ctx, slot);
-    let at = |o: u32| b.wrapping_add(o);
-    if ctx.rd8(at(0xae)) == 0 && rng::rand(ctx).is_multiple_of(0x28) {
-        if ctx.rd8(at(0xab)) as i32 > 0x28 {
-            let v = ctx.rd8(at(0x94));
+    if b.byte_ae(ctx) == 0 && rng::rand(ctx).is_multiple_of(0x28) {
+        if b.mode(ctx) as i32 > 0x28 {
+            let v = b.byte_94(ctx);
             if v == 0 || v == 2 {
-                ctx.wr8(at(0x94), 1);
+                b.set_byte_94(ctx, 1);
             } else {
                 let step = ((rng::rand(ctx) % 3) as u8).wrapping_sub(1);
-                let v = ctx.rd8(at(0x94));
-                ctx.wr8(at(0x94), v.wrapping_add(step));
+                let v = b.byte_94(ctx);
+                b.set_byte_94(ctx, v.wrapping_add(step));
             }
         } else {
-            let v = ctx.rd8(at(0x94));
+            let v = b.byte_94(ctx);
             if v != 0 {
-                ctx.wr8(at(0x94), v - 1);
+                b.set_byte_94(ctx, v - 1);
             }
         }
     }
-    if ctx.rd8(at(0xae)) == 0 && rng::rand(ctx).is_multiple_of(10) {
-        if ctx.rd8(at(0xab)) as i32 <= 0x28 {
-            ctx.wr8(at(0x95), 0);
+    if b.byte_ae(ctx) == 0 && rng::rand(ctx).is_multiple_of(10) {
+        if b.mode(ctx) as i32 <= 0x28 {
+            b.set_byte_95(ctx, 0);
         }
-        let low = ctx.rd8(at(0x96));
-        if ctx.rd8(at(0x95)) == 0 && low != 0 {
-            ctx.wr8(at(0x96), low - 1);
+        let low = b.byte_96(ctx);
+        if b.byte_95(ctx) == 0 && low != 0 {
+            b.set_byte_96(ctx, low - 1);
         } else if (low as i32) < 0x10 {
-            ctx.wr8(at(0x96), low + 1);
+            b.set_byte_96(ctx, low + 1);
         }
-        if ctx.rd8(at(0x96)) == 0 {
-            ctx.wr8(at(0x95), 1);
+        if b.byte_96(ctx) == 0 {
+            b.set_byte_95(ctx, 1);
         }
-        if ctx.rd8(at(0x96)) == 0xf {
-            ctx.wr8(at(0x95), 0);
+        if b.byte_96(ctx) == 0xf {
+            b.set_byte_95(ctx, 0);
         }
     }
-    if ctx.rd8(at(0xae)) != 0 {
+    if b.byte_ae(ctx) != 0 {
         if rng::rand(ctx).is_multiple_of(5) {
-            let v = ctx.rd8(at(0xab));
-            ctx.wr8(at(0xab), v.wrapping_add(1));
+            let v = b.mode(ctx);
+            b.set_mode(ctx, v.wrapping_add(1));
         }
-        let v = ctx.rd8(at(0xa4));
-        ctx.wr8(at(0xa4), v.wrapping_add(1));
+        let v = b.frame(ctx);
+        b.set_frame(ctx, v.wrapping_add(1));
     } else if rng::rand(ctx).is_multiple_of(10) {
-        let v = ctx.rd8(at(0xab));
-        ctx.wr8(at(0xab), v.wrapping_sub(1));
+        let v = b.mode(ctx);
+        b.set_mode(ctx, v.wrapping_sub(1));
     }
-    if ctx.rd8(at(0xae)) == 0 && (ctx.rd8(at(0xab)) as i32) < 0x28 && ctx.rd8(at(0x96)) == 0 && ctx.rd8(at(0x94)) == 0 {
-        ctx.wr8(at(0xae), 1);
-        ctx.wr8(at(0xa4), 0);
+    if b.byte_ae(ctx) == 0 && (b.mode(ctx) as i32) < 0x28 && b.byte_96(ctx) == 0 && b.byte_94(ctx) == 0 {
+        b.set_byte_ae(ctx, 1);
+        b.set_frame(ctx, 0);
         let plane = LIST_OWNER.get(ctx);
-        let t = ctx.rd16(at(8)) as u32;
+        let t = b.tile(ctx) as u32;
         if tiles::plane_low5_clear(ctx, t, plane) & 0xff != 0 {
             let volume = view_loudness(ctx, slot);
-            ctx.wr8(at(0xf9), 0);
+            b.set_sound_flag(ctx, 0);
             start_unit_sound(ctx, 0x800, b, 0, volume);
         }
-    } else if ctx.rd8(at(0xab)) == 0x32 {
-        ctx.wr8(at(0xae), 0);
+    } else if b.mode(ctx) == 0x32 {
+        b.set_byte_ae(ctx, 0);
     }
 }

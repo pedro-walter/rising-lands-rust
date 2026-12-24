@@ -52,7 +52,7 @@ fn training_nine_takes_the_first_unit_that_is_not_nine_or_follows_one() {
         assert_eq!((h.field_7e(ctx), h.field_80(ctx), h.field_82(ctx)), (0x80, 0, 0xffab));
         assert_eq!(h.tag(ctx), kinds[slot as usize - 1]);
         let u = unit(ctx, slot as u32);
-        assert_eq!((ctx.rd8(u.addr + 0x90), ctx.rd8(u.addr + 0x91)), (0xd, 0xd));
+        assert_eq!((u.facing_want(ctx), u.facing(ctx)), (0xd, 0xd));
     }
 }
 
@@ -121,7 +121,7 @@ fn building_a_unit_starts_from_its_health() {
     h.set_field_80(ctx, 8);
     h.set_field_82(ctx, 9);
     let u = put(ctx, 1, OTHER, 5, AT);
-    u.set_word_9a(ctx, 60);
+    u.set_health(ctx, 60);
     cost(ctx, 5, (21, 0, 0));
     assert_eq!(start_building_unit(ctx, HOUSE, 1), 1);
     assert_eq!((h.state(ctx), h.queue(ctx), h.training_active(ctx)), (4, 1, 1));
@@ -258,7 +258,7 @@ fn progress_counts_in_lengths_of_what_is_made() {
     h.set_training_progress(ctx, 1000);
     UnitStats::at(5).set_recruit_time(ctx, 10);
     IniSection::at(5).set_learning(ctx, 20);
-    UnitStats::at(7).set_unknown_8(ctx, 40);
+    UnitStats::at(7).set_max_health(ctx, 40);
     put(ctx, 1, HUMAN, 7, AT);
     h.set_target2(ctx, 1);
     let mut steps = |kind: u8, queue: u8| {
@@ -305,7 +305,7 @@ fn type_4_units_nearby_are_tended_every_period() {
         e.set_be(ctx, v);
         TICK_COUNTER.set(ctx, tick);
         assert_eq!(tend_type_4_units(ctx, HOUSE), 0xffff);
-        ctx.rd8(u.addr + 0xda)
+        u.byte_da(ctx)
     };
     assert_eq!(tended(0, 0x3c, AT + 4, 4), 1);
     assert_eq!(tended(0, 0x3d, AT, 4), 0);

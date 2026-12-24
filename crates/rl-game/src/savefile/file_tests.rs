@@ -343,7 +343,7 @@ fn the_units_of_a_map_start_afresh() {
         let k = kind as u16;
         assert_eq!((u.owner(c), u.kind(c), u.state(c), u.byte_da(c)), (owner, kind, state, da), "unit {slot}");
         assert_eq!((u.range(c), u.reach_sq(c), u.reload_ticks(c)), (kind, 0x40 + kind, 0x1080 + k));
-        assert_eq!((u.word_9a(c), u.filter_byte(c)), (100, 0xff));
+        assert_eq!((u.health(c), u.filter_byte(c)), (100, 0xff));
         let bonuses = [u.sight_bonus(c), u.armour_bonus(c), u.damage_bonus(c), u.hunger_bonus(c), u.flags_dc(c)];
         assert_eq!(bonuses, [0; 5]);
         assert_eq!((u.sound(c), u.squad(c), u.attack_tick(c)), (u32::MAX, u32::MAX, 0));

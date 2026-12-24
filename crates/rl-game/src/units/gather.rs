@@ -1,9 +1,9 @@
 //! A group command on one unit: bringing its followers into action, or sending it to the
 //! nearest tile of a class (P3-046).
 
-use crate::layout::units::{SELECTED_UNIT, UNITS_PTR, Unit};
+use crate::layout::units::{SELECTED_UNIT, unit};
 use crate::map::tiles::{find_class_near, find_tile_for_class};
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, port};
 use crate::units::events::{clear_selection, counts_as_follower, group_action};
 use crate::units::ops::reset_to_state_2;
 use crate::units::orders::send_to;
@@ -28,18 +28,18 @@ use crate::units::orders::send_to;
     clobbers = "eax, edx, ebx, ecx, eflags"
 )]
 pub fn group_command(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) {
-    let rec = |ctx: &Ctx| UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE);
+    let rec = |ctx: &Ctx| unit(ctx, slot as u32);
     let u = rec(ctx);
     match mode {
         1 => {
-            let list = u.wrapping_add(0xa);
+            let list = u.load();
             loop {
                 let mut found = false;
                 let mut i: u16 = 0;
-                while i < ctx.rd16(list + 2) {
-                    if ctx.rd8(list + 0x42 + i as u32) == 1 {
-                        let member = ctx.rd16(list + 6 + i as u32 * 2) as u32;
-                        let kind = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(member * Unit::STRIDE + 1));
+                while i < list.slots(ctx) {
+                    if list.kinds(ctx, i as u32) == 1 {
+                        let member = list.values(ctx, i as u32) as u32;
+                        let kind = unit(ctx, member).kind(ctx);
                         if counts_as_follower(kind) {
                             found = true;
                             break;
@@ -50,14 +50,14 @@ pub fn group_command(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) {
                 if !found {
                     return;
                 }
-                let first = ctx.rd16(u.wrapping_add(0x10)) as u32;
-                let kind = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(first * Unit::STRIDE + 1));
+                let first = u.load_values(ctx, 0) as u32;
+                let kind = unit(ctx, first).kind(ctx);
                 group_action(ctx, slot, 1, kind as u16);
             }
         }
         2 => {
             reset_to_state_2(ctx, slot);
-            let here = ctx.rd16(u.wrapping_add(8)) as u32;
+            let here = u.tile(ctx) as u32;
             let tile = if target == 0 {
                 let r = find_class_near(ctx, here, 0xa, 0, 0);
                 if r & 0xffff == 0xffff {
@@ -67,24 +67,24 @@ pub fn group_command(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) {
             } else {
                 let class = (target as u8).wrapping_add(0x42);
                 let r = find_class_near(ctx, here, 0xa, class, class);
-                let near = if r & 0xffff == 0xffff { ctx.rd16(u.wrapping_add(8)) } else { r as u16 };
+                let near = if r & 0xffff == 0xffff { u.tile(ctx) } else { r as u16 };
                 let t = find_tile_for_class(ctx, near as u32, class);
                 if t & 0xffff == 0xffff {
-                    let at = ctx.rd16(u.wrapping_add(0x7c));
+                    let at = u.next_tile(ctx);
                     send_to(ctx, slot, at);
                     return;
                 }
                 t as u16
             };
-            ctx.wr8(u.wrapping_add(0x82), mode);
-            ctx.wr16(u.wrapping_add(0x84), target);
-            ctx.wr8(u.wrapping_add(2), 0x11);
+            u.set_dest_mode(ctx, mode);
+            u.set_action_arg(ctx, target);
+            u.set_state(ctx, 0x11);
             let u = rec(ctx);
-            ctx.wr16(u.wrapping_add(0x7e), tile);
+            u.set_goal(ctx, tile);
             if slot == SELECTED_UNIT.get(ctx) {
                 clear_selection(ctx);
             }
-            ctx.wr8(u.wrapping_add(0x88), 0);
+            u.set_order_state(ctx, 0);
         }
         _ => {}
     }

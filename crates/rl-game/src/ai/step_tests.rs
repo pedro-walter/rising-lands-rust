@@ -172,10 +172,10 @@ fn a_unit_is_typed_and_moved() {
     let u = put(c, 5, AI, 7, 0x1010);
     assert_eq!(script(c, unit_type, &[5]), 7);
     assert_eq!(script(c, move_unit, &[0x2020, 5]), YES);
-    assert_eq!((u.state(c), u.tile_7e(c)), (2, 0x2020));
+    assert_eq!((u.state(c), u.goal(c)), (2, 0x2020));
     u.set_state(c, 4);
     script(c, move_unit, &[0x3030, 5]);
-    assert_eq!((u.state(c), u.tile_7e(c)), (4, 0x2020));
+    assert_eq!((u.state(c), u.goal(c)), (4, 0x2020));
 }
 
 #[test]

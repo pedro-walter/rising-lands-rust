@@ -49,7 +49,7 @@ fn unit(ctx: &mut Ctx, slot: u16, owner: u8, kind: u8, tile: u16) {
     ctx.wr8(u.addr, owner);
     u.set_kind(ctx, kind);
     u.set_state(ctx, 7);
-    u.set_tile_7c(ctx, tile);
+    u.set_next_tile(ctx, tile);
     ctx.wr16(OCCUPANTS + 2 * tile as u32, 0x4000 | slot << 3);
 }
 

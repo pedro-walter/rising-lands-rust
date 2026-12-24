@@ -7,20 +7,18 @@ use super::request::{ROUTE_TARGET, request_route};
 use super::route::{ROUTE_DONE, ROUTE_RESULT, plan_route};
 use crate::ai::planner::unit_event;
 use crate::layout::map::{TILE_AUX_PTR, TILE_CLASS_PTR};
-use crate::layout::units::{
-    LIST_OWNER, SELECTION_FLAG_A, SELECTION_FLAG_B, UNIT_BLOCKS_PTR, UNITS_PTR, Unit, UnitStats,
-};
+use crate::layout::units::{LIST_OWNER, SELECTION_FLAG_A, SELECTION_FLAG_B, UNIT_BLOCKS_PTR, Unit, UnitStats, unit};
 use crate::map::{scan, tiles};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::{buildings, lists, minimap, rng, sound};
 
-pub(super) fn rec(ctx: &Ctx, slot: u16) -> u32 {
-    UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE)
+pub(super) fn rec(ctx: &Ctx, slot: u16) -> Unit {
+    unit(ctx, slot as u32)
 }
 
 /// Whether unit `slot` is in a state other than 0 and 4.
-pub(super) fn active(ctx: &Ctx, r: u32) -> bool {
-    !matches!(ctx.rd8(r + 2), 0 | 4)
+pub(super) fn active(ctx: &Ctx, r: Unit) -> bool {
+    !matches!(r.state(ctx), 0 | 4)
 }
 
 /// Guest `0x46e44c` ([`crate::projectiles::spawn`]): the effect started at `tile` with kind `code`.
@@ -29,19 +27,19 @@ pub(super) fn effect(ctx: &mut Ctx, code: u32, tile: u16, ecx: u32, stack: [u32;
 }
 
 /// Sets the state of unit `slot` (when active) and drops the selection when it is that unit.
-pub(super) fn set_state_and_deselect(ctx: &mut Ctx, slot: u16, r: u32, state: u8) {
+pub(super) fn set_state_and_deselect(ctx: &mut Ctx, slot: u16, r: Unit, state: u8) {
     if active(ctx, r) {
-        ctx.wr8(r + 2, state);
+        r.set_state(ctx, state);
         deselect_if_selected(ctx, slot);
     }
 }
 
 /// Takes the unit off its list and its tiles (+8 and, when different, +0x7c).
-fn leave_tiles(ctx: &mut Ctx, slot: u16, r: u32) {
+fn leave_tiles(ctx: &mut Ctx, slot: u16, r: Unit) {
     lists::leave(ctx, slot);
-    let tile = ctx.rd16(r + 8) as u32;
+    let tile = r.tile(ctx) as u32;
     vacate(ctx, slot as u32, tile, 0, 0, 0, 0, 0);
-    let (a, b) = (ctx.rd16(r + 8), ctx.rd16(r + 0x7c));
+    let (a, b) = (r.tile(ctx), r.next_tile(ctx));
     if a != b {
         vacate(ctx, slot as u32, b as u32, 0, 0, 0, 0, 0);
     }
@@ -61,19 +59,19 @@ pub fn kill(ctx: &mut Ctx, slot: u16) {
 
 fn kill_body(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
-    let bit2 = |ctx: &mut Ctx| crate::misc::bits::get_bit(ctx, ctx.rd8(r + 0xdc), 2);
+    let bit2 = |ctx: &mut Ctx| crate::misc::bits::get_bit(ctx, r.flags_dc(ctx), 2);
     if active(ctx, r) && bit2(ctx) == 0 {
         unit_event(ctx, slot, 0x44, 0);
-        sound::release_channel_at_jump(ctx, r + 0x104);
+        sound::release_channel_at_jump(ctx, r.sound_addr());
         let owner = LIST_OWNER.get(ctx);
-        if tiles::plane_low5_clear(ctx, ctx.rd16(r + 8) as u32, owner) & 0xff != 0 {
+        if tiles::plane_low5_clear(ctx, r.tile(ctx) as u32, owner) & 0xff != 0 {
             let loudness = view_loudness(ctx, slot);
-            ctx.wr8(r + 0xf9, 0);
-            if ctx.rd32(r + 0x104) == 0xffff_ffff {
-                let key = (ctx.rd8(r + 1) as u32) << 16 | 0x500;
+            r.set_sound_flag(ctx, 0);
+            if r.sound(ctx) == 0xffff_ffff {
+                let key = (r.kind(ctx) as u32) << 16 | 0x500;
                 ctx.call(
                     0x48aa79,
-                    Regs { eax: 0x50, edx: key, ebx: r + 0x104, ecx: 0, ..Regs::default() },
+                    Regs { eax: 0x50, edx: key, ebx: r.sound_addr(), ecx: 0, ..Regs::default() },
                     &[loudness],
                 );
             }
@@ -81,38 +79,38 @@ fn kill_body(ctx: &mut Ctx, slot: u16) {
         set_state_and_deselect(ctx, slot, r, 4);
         super::occupants::take_out_all(ctx, slot);
         set_state_and_deselect(ctx, slot, r, 4);
-        ctx.wr8(r + 0xa4, 0);
-        ctx.wr16(r + 0xc2, 0);
+        r.set_frame(ctx, 0);
+        r.set_word_c2(ctx, 0);
         leave_tiles(ctx, slot, r);
-        if !matches!(ctx.rd8(r + 1), 0xb..=0x11) {
+        if !matches!(r.kind(ctx), 0xb..=0x11) {
             return;
         }
-        if ctx.rd8(r + 1) == 0x10 {
-            let v = 0u16.wrapping_sub(ctx.rd8(r + 0xab) as u16) as i16 as i32 as u32;
-            effect(ctx, 0x22, ctx.rd16(r + 8), 0, [0, 0, 0, v, 0]);
+        if r.kind(ctx) == 0x10 {
+            let v = 0u16.wrapping_sub(r.mode(ctx) as u16) as i16 as i32 as u32;
+            effect(ctx, 0x22, r.tile(ctx), 0, [0, 0, 0, v, 0]);
         } else {
             let code = if rng::rand(ctx) & 1 == 0 { 0x12 } else { 0x13 };
-            effect(ctx, code, ctx.rd16(r + 8), 0, [0, 0, -0x20i32 as u32, -0x20i32 as u32, 0]);
+            effect(ctx, code, r.tile(ctx), 0, [0, 0, -0x20i32 as u32, -0x20i32 as u32, 0]);
         }
         return;
     }
     if bit2(ctx) == 0 {
         return;
     }
-    sound::release_channel_at_jump(ctx, r + 0x104);
-    let on_map = ctx.rd8(r + 0x72);
+    sound::release_channel_at_jump(ctx, r.sound_addr());
+    let on_map = r.on_map(ctx);
     leave_tiles(ctx, slot, r);
     set_state_and_deselect(ctx, slot, r, 0);
     if on_map == 0 {
         return;
     }
-    let (owner, tile) = (ctx.rd8(r), ctx.rd16(r + 8));
+    let (owner, tile) = (r.owner(ctx), r.tile(ctx));
     minimap::paint_tile(ctx, owner, 5, tile);
     if owner != 0xc8 && owner != 4 {
-        let radius = ctx.rd8(r + 0xbb) as u32 + ctx.rd8(r + 0xf5) as u32;
-        scan::unwatch_disc(ctx, ctx.rd16(r + 8), radius & 0xffff, owner);
+        let radius = r.range(ctx) as u32 + r.sight_bonus(ctx) as u32;
+        scan::unwatch_disc(ctx, r.tile(ctx), radius & 0xffff, owner);
     }
-    effect(ctx, 0x1f, ctx.rd16(r + 8), 0, [0; 5]);
+    effect(ctx, 0x1f, r.tile(ctx), 0, [0; 5]);
 }
 
 /// Adds `d` to the byte at `at`.
@@ -141,10 +139,10 @@ pub fn advance_step(ctx: &mut Ctx, slot: u16, amount: u8) {
 
 fn advance_step_body(ctx: &mut Ctx, slot: u16, amount: u8) {
     let r = rec(ctx, slot);
-    let d = ctx.rd8(r + 0x98).wrapping_sub(amount);
+    let d = r.speed(ctx).wrapping_sub(amount);
     let neg = |d: u8| d.wrapping_neg();
     // The offsets (+0x86, +0x87) each move by `d`, up or down, along the odd directions.
-    let (dx, dy): (Option<u8>, Option<u8>) = match ctx.rd8(r + 0x90) {
+    let (dx, dy): (Option<u8>, Option<u8>) = match r.facing_want(ctx) {
         1 => (Some(neg(d)), None),
         3 => (Some(neg(d)), Some(neg(d))),
         5 => (None, Some(neg(d))),
@@ -156,53 +154,53 @@ fn advance_step_body(ctx: &mut Ctx, slot: u16, amount: u8) {
         _ => (None, None),
     };
     if let Some(v) = dx {
-        add8(ctx, r + 0x86, v);
+        add8(ctx, r.offset_x_addr(), v);
     }
     if let Some(v) = dy {
-        add8(ctx, r + 0x87, v);
+        add8(ctx, r.offset_y_addr(), v);
     }
-    add8(ctx, r + 0x97, d);
-    if ctx.rd8(r + 0x97) > 0x1f {
-        ctx.wr8(r + 0x97, 0);
-        ctx.wr8(r + 0x86, 0);
-        ctx.wr8(r + 0x87, 0);
-        let from = ctx.rd16(r + 8) as u32;
+    add8(ctx, r.progress_addr(), d);
+    if r.progress(ctx) > 0x1f {
+        r.set_progress(ctx, 0);
+        r.set_offset_x(ctx, 0);
+        r.set_offset_y(ctx, 0);
+        let from = r.tile(ctx) as u32;
         vacate(ctx, slot as u32, from, 0, 0, 0, 0, 0);
-        let next = ctx.rd16(r + 0x7c) as u32;
+        let next = r.next_tile(ctx) as u32;
         occupy(ctx, slot as u32, next, 0, 0, 0, 0, 0);
-        let (owner, tile) = (ctx.rd8(r), ctx.rd16(r + 8));
+        let (owner, tile) = (r.owner(ctx), r.tile(ctx));
         minimap::paint_tile(ctx, owner, 5, tile);
         // The range (+0xbb) and sight (+0xf5) are read only for a clan that sees (not 4 or
         // 0xc8), again before each disc.
         let radius =
-            |ctx: &mut Ctx, r: u32, extra: u32| (ctx.rd8(r + 0xbb) as u32 + extra + ctx.rd8(r + 0xf5) as u32) & 0xffff;
+            |ctx: &mut Ctx, r: Unit, extra: u32| (r.range(ctx) as u32 + extra + r.sight_bonus(ctx) as u32) & 0xffff;
         if owner != 0xc8 && owner != 4 {
             let n = radius(ctx, r, 0);
             scan::unwatch_disc(ctx, tile, n, owner);
         }
-        let tile = ctx.rd16(r + 0x7c);
-        ctx.wr16(r + 8, tile);
+        let tile = r.next_tile(ctx);
+        r.set_tile(ctx, tile);
         let r = rec(ctx, slot);
-        let tile = ctx.rd16(r + 8);
-        let owner = ctx.rd8(r);
+        let tile = r.tile(ctx);
+        let owner = r.owner(ctx);
         if owner != 0xc8 && owner != 4 {
             let n = radius(ctx, r, 2);
             scan::clear_disc(ctx, tile, n, owner);
             let n = radius(ctx, r, 0);
-            let owner = ctx.rd8(r);
+            let owner = r.owner(ctx);
             scan::watch_disc(ctx, tile, n, owner);
         }
-        let owner = ctx.rd8(r);
+        let owner = r.owner(ctx);
         minimap::paint_tile(ctx, owner, 4, tile);
         let class = ctx.rd8(TILE_CLASS_PTR.get(ctx).wrapping_add(tile as u32));
         if class == 0x46
             && owner != ctx.rd8(TILE_AUX_PTR.get(ctx).wrapping_add(tile as u32))
-            && !matches!(ctx.rd8(r + 1), 0x10 | 0x11)
+            && !matches!(r.kind(ctx), 0x10 | 0x11)
         {
             ctx.call(0x450874, Regs { eax: tile as u32, edx: 8, ..Regs::default() }, &[0]);
             let code = if rng::rand(ctx) & 1 == 0 { 6 } else { 7 };
-            effect(ctx, code, ctx.rd16(r + 8), 8, [0; 5]);
-            let t = ctx.rd16(r + 8) as u32;
+            effect(ctx, code, r.tile(ctx), 8, [0; 5]);
+            let t = r.tile(ctx) as u32;
             ctx.wr8(TILE_CLASS_PTR.get(ctx).wrapping_add(t), 0);
             ctx.wr8(TILE_AUX_PTR.get(ctx).wrapping_add(t), 0);
         }
@@ -212,7 +210,7 @@ fn advance_step_body(ctx: &mut Ctx, slot: u16, amount: u8) {
             ctx.wr16(block, n - 1);
         }
     }
-    if active(ctx, r) && kind_calls_follow_up(ctx.rd8(r + 1)) {
+    if active(ctx, r) && kind_calls_follow_up(r.kind(ctx)) {
         tick_timer(ctx, slot);
     }
 }
@@ -225,15 +223,15 @@ fn pushes_aside(kind: u8) -> bool {
 /// Starts the step onto `to` for unit `slot` if `tile_free_reg` allows it: removes the units in
 /// the way (for the types of [`pushes_aside`]), vacates the +0x7c tile, occupies the current and
 /// the new tile, and sets +0x7c to `to`. Returns whether the step was taken.
-fn take_step(ctx: &mut Ctx, slot: u16, r: u32, to: u16, out: u32) -> bool {
-    let mask = (ctx.rd8(r + 0xab) != 0) as u8 + 1;
+fn take_step(ctx: &mut Ctx, slot: u16, r: Unit, to: u16, out: u32) -> bool {
+    let mask = (r.mode(ctx) != 0) as u8 + 1;
     for i in 0..4 {
         ctx.wr16(out + i * 2, 0xffff);
     }
     if super::orders::tile_free_reg(ctx, slot, to as u32, mask, out) & 0xff == 0 {
         return false;
     }
-    if pushes_aside(ctx.rd8(rec(ctx, slot) + 1)) {
+    if pushes_aside(rec(ctx, slot).kind(ctx)) {
         let mut j = 0u32;
         while j < 4 && ctx.rd16(out + j * 2) != 0xffff {
             let victim = ctx.rd16(out + j * 2);
@@ -241,9 +239,9 @@ fn take_step(ctx: &mut Ctx, slot: u16, r: u32, to: u16, out: u32) -> bool {
             j += 1;
         }
     }
-    let at7c = ctx.rd16(r + 0x7c) as u32;
+    let at7c = r.next_tile(ctx) as u32;
     vacate(ctx, slot as u32, at7c, 0, 0, 0, 0, 0);
-    let here = ctx.rd16(r + 8) as u32;
+    let here = r.tile(ctx) as u32;
     occupy(ctx, slot as u32, here, 0, 0, 0, 0, 0);
     occupy(ctx, slot as u32, to as u32, 0, 0, 0, 0, 0);
     true
@@ -259,20 +257,20 @@ pub fn start_block_step(ctx: &mut Ctx, slot: u16) {
     let block = ctx.rd32(UNIT_BLOCKS_PTR.get(ctx).wrapping_add(slot as u32 * 4));
     let n = ctx.rd16(block);
     if n == 0 {
-        ctx.wr8(r + 0x88, 0);
-        ctx.wr8(r + 0x8b, 0);
+        r.set_order_state(ctx, 0);
+        r.set_counter(ctx, 0);
         return;
     }
     ctx.with_stack(0x28, |ctx, out| {
         let to = ctx.rd16(block.wrapping_add(n as u32 * 2));
-        let dir = tiles::direction(ctx, ctx.rd16(r + 8), to);
+        let dir = tiles::direction(ctx, r.tile(ctx), to);
         if !take_step(ctx, slot, r, to, out) {
-            ctx.wr8(r + 0x88, 0);
-            ctx.wr8(r + 0x8b, 0);
+            r.set_order_state(ctx, 0);
+            r.set_counter(ctx, 0);
             return;
         }
-        ctx.wr16(r + 0x7c, to);
-        ctx.wr8(r + 0x90, dir);
+        r.set_next_tile(ctx, to);
+        r.set_facing_want(ctx, dir);
     });
 }
 
@@ -283,26 +281,26 @@ pub fn start_block_step(ctx: &mut Ctx, slot: u16) {
 #[port(0x448d08, frame = 0x2c, abi = "eax=slot:u16", check = 0x1c62_9427, clobbers = "eax, eflags")]
 pub fn start_goal_step(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
-    let mut dir = tiles::direction(ctx, ctx.rd16(r + 8), ctx.rd16(r + 0x7e));
+    let mut dir = tiles::direction(ctx, r.tile(ctx), r.goal(ctx));
     // The steps' out word lies 0x2c below the entry ESP.
     let base = ctx.sp().wrapping_sub(0x30);
     {
         let out = base + 4;
         for i in 0u8..3 {
-            let to = tiles::step(ctx, ctx.rd16(r + 8) as u32, dir);
+            let to = tiles::step(ctx, r.tile(ctx) as u32, dir);
             if to & 0xffff != 0xffff {
                 let to = to as u16;
                 if take_step(ctx, slot, r, to, out) {
-                    ctx.wr8(r + 0x8b, 0);
-                    ctx.wr16(r + 0x7c, to);
-                    ctx.wr8(r + 0x90, dir);
+                    r.set_counter(ctx, 0);
+                    r.set_next_tile(ctx, to);
+                    r.set_facing_want(ctx, dir);
                     return;
                 }
-                if to == ctx.rd16(r + 0x7e) {
-                    let v = ctx.rd16(r + 0x7c);
-                    ctx.wr16(r + 0x7e, v);
+                if to == r.goal(ctx) {
+                    let v = r.next_tile(ctx);
+                    r.set_goal(ctx, v);
                     deselect_if_selected(ctx, slot);
-                    ctx.wr8(r + 0x88, 0);
+                    r.set_order_state(ctx, 0);
                     return;
                 }
             }
@@ -317,8 +315,8 @@ pub fn start_goal_step(ctx: &mut Ctx, slot: u16) {
                 _ => {}
             }
         }
-        ctx.wr8(r + 0x88, 3);
-        ctx.wr8(r + 0x8b, 0);
+        r.set_order_state(ctx, 3);
+        r.set_counter(ctx, 0);
     }
 }
 
@@ -347,17 +345,17 @@ pub fn move_tick(ctx: &mut Ctx, slot: u16) {
 
 fn move_tick_body(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
-    if ctx.rd8(r + 0x86) == 0 && ctx.rd8(r + 0x87) == 0 {
-        match ctx.rd8(r + 0x88) {
+    if r.offset_x(ctx) == 0 && r.offset_y(ctx) == 0 {
+        match r.order_state(ctx) {
             0 => start_goal_step(ctx, slot),
             5 => start_block_step(ctx, slot),
             _ => {}
         }
     }
-    if ctx.rd16(r + 0x7c) == ctx.rd16(r + 8) {
+    if r.next_tile(ctx) == r.tile(ctx) {
         return;
     }
-    let kind = ctx.rd8(r + 1);
+    let kind = r.kind(ctx);
     let animate = match kind {
         0x11 => {
             super::events::drift_mood(ctx, slot);
@@ -368,31 +366,35 @@ fn move_tick_body(ctx: &mut Ctx, slot: u16) {
         _ => false,
     };
     if animate {
-        let frame = ctx.rd8(r + 0xa9).wrapping_add(1);
-        ctx.wr8(r + 0xa9, frame);
-        if frame == ctx.rd8(r + 0xa7) {
-            let (cur, modulus) = (ctx.rd8(r + 0xa4) as u32 + 1, ctx.rd8(r + 0xa5) as u32);
+        let frame = r.frame_ticks(ctx).wrapping_add(1);
+        r.set_frame_ticks(ctx, frame);
+        if frame == r.frame_delay(ctx) {
+            let (cur, modulus) = (r.frame(ctx) as u32 + 1, r.frames(ctx) as u32);
             assert!(modulus != 0, "divide error in 0x448f50");
-            ctx.wr8(r + 0xa9, 0);
-            ctx.wr8(r + 0xa4, (cur % modulus) as u8);
+            r.set_frame_ticks(ctx, 0);
+            r.set_frame(ctx, (cur % modulus) as u8);
         }
     }
-    if ctx.rd8(r + 0x91) != ctx.rd8(r + 0x90) {
+    if r.facing(ctx) != r.facing_want(ctx) {
         super::state::turn_step_16(ctx, slot);
     }
     let owner = LIST_OWNER.get(ctx);
-    if owner == ctx.rd8(r)
-        && matches!(ctx.rd8(r + 1), 0xb..=0x10)
-        && tiles::plane_low5_clear(ctx, ctx.rd16(r + 8) as u32, owner) & 0xff != 0
+    if owner == r.owner(ctx)
+        && matches!(r.kind(ctx), 0xb..=0x10)
+        && tiles::plane_low5_clear(ctx, r.tile(ctx) as u32, owner) & 0xff != 0
     {
         let loudness = view_loudness(ctx, slot);
-        ctx.wr8(r + 0xf9, 1);
-        if ctx.rd32(r + 0x104) == 0xffff_ffff {
-            let key = (ctx.rd8(r + 1) as u32) << 16 | 0x800;
-            ctx.call(0x48aa79, Regs { eax: 0x50, edx: key, ebx: r + 0x104, ecx: 1, ..Regs::default() }, &[loudness]);
+        r.set_sound_flag(ctx, 1);
+        if r.sound(ctx) == 0xffff_ffff {
+            let key = (r.kind(ctx) as u32) << 16 | 0x800;
+            ctx.call(
+                0x48aa79,
+                Regs { eax: 0x50, edx: key, ebx: r.sound_addr(), ecx: 1, ..Regs::default() },
+                &[loudness],
+            );
         }
     }
-    if facing_close(ctx.rd8(r + 0x90), ctx.rd8(r + 0x91)) {
+    if facing_close(r.facing_want(ctx), r.facing(ctx)) {
         advance_step(ctx, slot, 0);
     }
 }
@@ -411,19 +413,19 @@ pub fn order_step(ctx: &mut Ctx, slot: u16) {
 
 fn order_step_body(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
-    match ctx.rd8(r + 0x88) {
-        1 => ctx.wr8(r + 0x88, 0),
+    match r.order_state(ctx) {
+        1 => r.set_order_state(ctx, 0),
         3 => {
-            if ctx.rd8(r + 0x86) == 0 && ctx.rd8(r + 0x87) == 0 {
+            if r.offset_x(ctx) == 0 && r.offset_y(ctx) == 0 {
                 if SELECTION_FLAG_A.get(ctx) != 0 {
                     return;
                 }
-                let mask = (ctx.rd8(r + 0xab) != 0) as u8 + 1;
+                let mask = (r.mode(ctx) != 0) as u8 + 1;
                 let block = ctx.rd32(UNIT_BLOCKS_PTR.get(ctx).wrapping_add(slot as u32 * 4));
-                let (from, to) = (ctx.rd16(r + 8) as u32, ctx.rd16(r + 0x7e));
+                let (from, to) = (r.tile(ctx) as u32, r.goal(ctx));
                 request_route(ctx, from, to, slot, mask, block, 0, 0);
                 plan_route(ctx);
-                ctx.wr8(r + 0x88, 4);
+                r.set_order_state(ctx, 4);
             } else {
                 move_tick(ctx, slot);
             }
@@ -435,32 +437,32 @@ fn order_step_body(ctx: &mut Ctx, slot: u16) {
                 return;
             }
             if SELECTION_FLAG_B.get(ctx) != 0 {
-                if ctx.rd8(r + 2) == 2 && ROUTE_RESULT.get(ctx) == 2 {
+                if r.state(ctx) == 2 && ROUTE_RESULT.get(ctx) == 2 {
                     let t = ROUTE_TARGET.get(ctx);
-                    ctx.wr16(r + 0x7e, t);
+                    r.set_goal(ctx, t);
                     deselect_if_selected(ctx, slot);
-                    ctx.wr8(r + 0x88, 0);
+                    r.set_order_state(ctx, 0);
                 }
-                ctx.wr8(r + 0x88, 5);
+                r.set_order_state(ctx, 5);
             } else if ROUTE_RESULT.get(ctx) == 8 {
-                ctx.wr8(r + 0x88, 6);
-                ctx.wr8(r + 0x8b, 0);
+                r.set_order_state(ctx, 6);
+                r.set_counter(ctx, 0);
             } else if super::make_way::clear_ahead(ctx, slot) & 0xff != 0 {
-                ctx.wr8(r + 0x88, 0);
+                r.set_order_state(ctx, 0);
             } else {
-                let v = ctx.rd16(r + 0x7c);
-                ctx.wr16(r + 0x7e, v);
+                let v = r.next_tile(ctx);
+                r.set_goal(ctx, v);
                 deselect_if_selected(ctx, slot);
-                ctx.wr8(r + 0x88, 0);
+                r.set_order_state(ctx, 0);
             }
             deselect_if_selected(ctx, slot);
         }
         6 => {
-            let n = ctx.rd8(r + 0x8b).wrapping_add(1);
-            ctx.wr8(r + 0x8b, n);
+            let n = r.counter(ctx).wrapping_add(1);
+            r.set_counter(ctx, n);
             if n == 0x14 {
-                ctx.wr8(r + 0x8b, 0);
-                ctx.wr8(r + 0x88, 3);
+                r.set_counter(ctx, 0);
+                r.set_order_state(ctx, 3);
             }
         }
         _ => {}
@@ -480,47 +482,47 @@ pub fn enter_building_step(ctx: &mut Ctx, slot: u16) {
 
 fn enter_building_step_body(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
-    let building = ctx.rd16(r + 0xc0);
+    let building = r.order_target(ctx);
     if building == 0xffff {
         return;
     }
-    let goal = ctx.rd16(r + 0x7e);
-    if ctx.rd16(r + 8) != goal {
+    let goal = r.goal(ctx);
+    if r.tile(ctx) != goal {
         order_step(ctx, slot);
         return;
     }
-    let entry = ctx.rd16(r + 0xb2);
+    let entry = r.work_tile(ctx);
     if goal != entry {
         if super::orders::tile_free_reg(ctx, slot, entry as u32, 1, 0) & 0xff != 0 {
-            ctx.wr16(r + 0x7e, entry);
+            r.set_goal(ctx, entry);
             deselect_if_selected(ctx, slot);
-            ctx.wr8(r + 0x88, 0);
+            r.set_order_state(ctx, 0);
         }
         return;
     }
-    ctx.wr8(r + 0x90, 5);
+    r.set_facing_want(ctx, 5);
     super::state::turn_step_16(ctx, slot);
-    if ctx.rd8(r + 0x90) != ctx.rd8(r + 0x91) {
+    if r.facing_want(ctx) != r.facing(ctx) {
         return;
     }
-    let building = ctx.rd16(r + 0xc0);
+    let building = r.order_target(ctx);
     if buildings::training_flag(ctx, building) & 0xff != 0 {
         return;
     }
     buildings::set_flag_75(ctx, building, 1);
-    let building = ctx.rd16(r + 0xc0);
+    let building = r.order_target(ctx);
     if buildings::charged_at_7(ctx, building) & 0xff == 0 {
         return;
     }
-    let building = ctx.rd16(r + 0xc0);
+    let building = r.order_target(ctx);
     if buildings::orders::start_training(ctx, building, slot) & 0xff == 0 {
         set_state_and_deselect(ctx, slot, r, 7);
     } else {
         super::lifecycle::remove_from_map(ctx, slot);
-        let centre = buildings::area::occupied_centre(ctx, ctx.rd16(r + 0xc0)) as u16;
-        ctx.wr16(r + 0x7c, centre);
-        ctx.wr16(r + 8, centre);
-        ctx.wr8(r + 2, 0xe);
+        let centre = buildings::area::occupied_centre(ctx, r.order_target(ctx)) as u16;
+        r.set_next_tile(ctx, centre);
+        r.set_tile(ctx, centre);
+        r.set_state(ctx, 0xe);
         lists::leave(ctx, slot);
     }
 }
@@ -547,50 +549,51 @@ pub fn tick_timer(ctx: &mut Ctx, slot: u16) {
 
 fn tick_timer_body(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
-    if ctx.rd8(r + 0x72) == 0 || matches!(ctx.rd8(r + 1), 0xb..=0x11) {
+    if r.on_map(ctx) == 0 || matches!(r.kind(ctx), 0xb..=0x11) {
         return;
     }
-    let kind = ctx.rd8(r + 1);
+    let kind = r.kind(ctx);
     let stat = UnitStats::at(kind as u32).fatigue(ctx);
-    let base = stat.wrapping_add(ctx.rd8(r + 0xf8) as u16);
-    let field = crate::clan_tables::entry_field(ctx, ctx.rd8(r), 0, kind, base as u32);
+    let base = stat.wrapping_add(r.hunger_bonus(ctx) as u16);
+    let field = crate::clan_tables::entry_field(ctx, r.owner(ctx), 0, kind, base as u32);
     let limit = base.wrapping_add(field as u16);
-    let timer = ctx.rd16(r + 0x74).wrapping_add(1);
-    ctx.wr16(r + 0x74, timer);
+    let timer = r.hunger(ctx).wrapping_add(1);
+    r.set_hunger(ctx, timer);
     if limit > timer {
         return;
     }
-    let spare = ctx.rd16(r + 4);
+    let spare = r.rations(ctx);
     if spare != 0 {
-        ctx.wr16(r + 0x74, 0);
-        ctx.wr16(r + 4, spare.wrapping_sub(1));
+        r.set_hunger(ctx, 0);
+        r.set_rations(ctx, spare.wrapping_sub(1));
         return;
     }
     let owner = LIST_OWNER.get(ctx);
-    if ctx.rd8(r) == owner && kind_makes_sound(ctx.rd8(r + 1)) && limit == ctx.rd16(r + 0x74) {
-        let tile = ctx.rd16(r + 8) as u32;
+    if r.owner(ctx) == owner && kind_makes_sound(r.kind(ctx)) && limit == r.hunger(ctx) {
+        let tile = r.tile(ctx) as u32;
         if tiles::plane_low5_clear(ctx, tile, owner) & 0xff != 0 {
             let loudness = view_loudness(ctx, slot);
-            ctx.wr8(r + 0xf9, 0);
-            if ctx.rd32(r + 0x104) == 0xffff_ffff {
-                let key = (ctx.rd8(r + 1) as u32) << 16 | 0xc00;
-                ctx.call(0x48aa79, Regs { eax: 0x50, edx: key, ebx: r + 0x104, ..Regs::default() }, &[loudness]);
+            r.set_sound_flag(ctx, 0);
+            if r.sound(ctx) == 0xffff_ffff {
+                let key = (r.kind(ctx) as u32) << 16 | 0xc00;
+                ctx.call(0x48aa79, Regs { eax: 0x50, edx: key, ebx: r.sound_addr(), ..Regs::default() }, &[loudness]);
             }
         }
     }
-    if crate::groups::count_matching(ctx, r + 0xa, 2, 1) & 0xffff != 0 {
-        crate::groups::remove(ctx, r + 0xa, 2, 1);
-        ctx.wr16(r + 0x74, 0);
-        let v = ctx.rd16(r + 0x76);
-        ctx.wr16(r + 4, v);
+    if crate::groups::count_matching(ctx, r.load().addr, 2, 1) & 0xffff != 0 {
+        crate::groups::remove(ctx, r.load().addr, 2, 1);
+        r.set_hunger(ctx, 0);
+        let v = r.full_rations(ctx);
+        r.set_rations(ctx, v);
         return;
     }
-    let hp = ctx.rd16(r + 0x9a) as u32;
+    let hp = r.health(ctx) as u32;
     if hp <= 0x14 {
-        ctx.wr16(r + 0x9a, 0);
+        r.set_health(ctx, 0);
         kill(ctx, slot);
     } else {
-        ctx.wr16(r + 0x9a, (hp - 0x14) as u16);
-        ctx.wr16(r + 0x74, UnitStats::at(ctx.rd8(r + 1) as u32).fatigue(ctx) / 2);
+        r.set_health(ctx, (hp - 0x14) as u16);
+        let hunger = UnitStats::at(r.kind(ctx) as u32).fatigue(ctx) / 2;
+        r.set_hunger(ctx, hunger);
     }
 }

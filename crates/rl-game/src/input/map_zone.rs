@@ -9,7 +9,7 @@ use crate::layout::misc::{
 };
 use crate::layout::sprites::DEFAULT_TABLE;
 use crate::layout::trade::CLICK_RESET_BYTE;
-use crate::layout::units::{LIST_OWNER, UNITS_PTR, Unit};
+use crate::layout::units::LIST_OWNER;
 use crate::layout::video::VIEW_OFFSET_BYTE;
 use crate::lists::{scan, walk};
 use crate::map::tiles;
@@ -156,8 +156,8 @@ fn aim(ctx: &mut Ctx, input: &mut Input, tile: u16) -> Aim {
         input.value = 0xffff;
         let owner = LIST_OWNER.get(ctx);
         if lists::unit_on_list_reg(ctx, owner, unit) as u8 != 0 && MOUSE_VIEW_FLAG.get(ctx) != 0 {
-            let record = UNITS_PTR.get(ctx).wrapping_add(unit as u32 * Unit::STRIDE);
-            sound::release_channel_at_jump(ctx, record.wrapping_add(0x104));
+            let record = crate::layout::units::unit(ctx, unit as u32);
+            sound::release_channel_at_jump(ctx, record.sound_addr());
             events::sound_for_unit(ctx, unit, 2, 0);
         }
     }

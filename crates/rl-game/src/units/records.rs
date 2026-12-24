@@ -5,6 +5,7 @@
 use crate::groups::clear_inline as group_clear;
 use crate::layout::map::{VIEW_H, VIEW_W};
 use crate::layout::units::*;
+use crate::layout::units::{UNITS_PTR, Unit, UnitStats, unit};
 use crate::port::{Ctx, Mem, port};
 
 /// Unit `id` (the 16-bit id; the original zero-extends AX).
@@ -12,9 +13,9 @@ fn rec(ctx: &Ctx, id: u16) -> Unit {
     unit(ctx, id as u32)
 }
 
-/// The stats record address of unit type `kind` ([`UnitStats`]).
-fn stats(kind: u8) -> u32 {
-    UnitStats::BASE.wrapping_add(kind as u32 * UnitStats::STRIDE)
+/// The stats record of unit type `kind` ([`UnitStats`]).
+fn stats(kind: u8) -> UnitStats {
+    UnitStats::at(kind as u32)
 }
 
 /// Guest `0x440df0`: the tile of unit `id` ([`Unit::tile`]) in AX; the upper half of EAX is that
@@ -59,7 +60,7 @@ pub fn type_class_out(ctx: &mut Ctx, id: u16, a: u32, b: u32) {
 /// Guest `0x4410b7`: the first word of the stats of unit type `kind`.
 #[port(0x4410b7, abi = "eax=kind:u8 -> eax", check = 0x4670_d8a4, clobbers = "eflags")]
 pub fn stat_word_0(ctx: &mut Ctx, kind: u8) -> u16 {
-    ctx.rd16(stats(kind))
+    stats(kind).recruit_time(ctx)
 }
 
 /// Guest `0x4410d2`: stores words 1, 3 and 2 of the stats of unit type `kind` (offsets +2, +6,
@@ -72,11 +73,11 @@ pub fn stat_word_0(ctx: &mut Ctx, kind: u8) -> u16 {
 )]
 pub fn stat_words_out(ctx: &mut Ctx, kind: u8, a: u32, b: u32, c: u32) {
     let s = stats(kind);
-    let v = ctx.rd16(s + 2);
+    let v = s.cost_potato(ctx);
     ctx.wr16(a, v);
-    let v = ctx.rd16(s + 6);
+    let v = s.cost_rock(ctx);
     ctx.wr16(b, v);
-    let v = ctx.rd16(s + 4);
+    let v = s.cost_piece(ctx);
     ctx.wr16(c, v);
 }
 
@@ -84,14 +85,14 @@ pub fn stat_words_out(ctx: &mut Ctx, kind: u8, a: u32, b: u32, c: u32) {
 #[port(0x441108, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
 pub fn stat_word_4(ctx: &mut Ctx, id: u16) -> u16 {
     let kind = rec(ctx, id).kind(ctx);
-    ctx.rd16(stats(kind) + 8)
+    stats(kind).max_health(ctx)
 }
 
-/// Guest `0x44113e`: the second tile copy of unit `id` ([`Unit::tile_7c`]) in AX; the upper half
+/// Guest `0x44113e`: the second tile copy of unit `id` ([`Unit::next_tile`]) in AX; the upper half
 /// of EAX is that of the table pointer.
 #[port(0x44113e, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
 pub fn tile_7c_reg(ctx: &mut Ctx, id: u16) -> u32 {
-    (UNITS_PTR.get(ctx) & 0xffff_0000) | rec(ctx, id).tile_7c(ctx) as u32
+    (UNITS_PTR.get(ctx) & 0xffff_0000) | rec(ctx, id).next_tile(ctx) as u32
 }
 
 /// Guest `0x44115f`: sets the action state of unit `id` to `state`, unless it is 0 or 4. If that
@@ -116,7 +117,7 @@ pub fn set_state(ctx: &mut Ctx, id: u16, state: u8) {
 /// Guest `0x441775`: the address of the third word of the stats of unit type `kind` (+0xc).
 #[port(0x441775, abi = "eax=kind:u8 -> eax", check = 0x4670_d8a4, clobbers = "eflags")]
 pub fn stats_field_addr(_ctx: &mut Ctx, kind: u8) -> u32 {
-    stats(kind).wrapping_add(0xc)
+    stats(kind).name()
 }
 
 /// Guest `0x441fff`: whether the state of unit `id` is not 0 (EAX is 0 or 1).
@@ -142,8 +143,8 @@ pub fn owner(ctx: &mut Ctx, id: u16) -> u8 {
 #[port(0x4420a6, abi = "eax=id:u16 -> eax", check = 0x289e_ca9b, clobbers = "eflags")]
 pub fn word_9a_differs(ctx: &mut Ctx, id: u16) -> u32 {
     let u = rec(ctx, id);
-    let want = ctx.rd16(stats(u.kind(ctx)) + 8);
-    let have = u.word_9a(ctx);
+    let want = stats(u.kind(ctx)).max_health(ctx);
+    let have = u.health(ctx);
     (have as u32 & 0xff00) | (want != have) as u32
 }
 
@@ -172,10 +173,10 @@ pub fn reset_groups_and_units(ctx: &mut Ctx) {
         if u.state(ctx) == 0 {
             continue;
         }
-        u.set_word_9a(ctx, 0);
+        u.set_health(ctx, 0);
         u.set_state(ctx, 0);
         u.set_rank_value(ctx, 0);
-        group_clear(ctx, u.addr + 0xa);
+        group_clear(ctx, u.load().addr);
     }
 }
 
@@ -245,7 +246,7 @@ mod tests {
         let mut ctx = b.ctx();
         let u = unit(&ctx, 3);
         u.set_tile(&mut ctx, 0x0a05);
-        u.set_tile_7c(&mut ctx, 0x0b06);
+        u.set_next_tile(&mut ctx, 0x0b06);
         u.set_byte_94(&mut ctx, 9);
         u.set_state(&mut ctx, 7);
         u.set_owner(&mut ctx, 2);
@@ -262,13 +263,12 @@ mod tests {
         let mut ctx = b.ctx();
         let u = unit(&ctx, 1);
         u.set_kind(&mut ctx, 2);
-        let stat = UnitStats::BASE + 2 * UnitStats::STRIDE + 8;
-        ctx.wr16(stat, 0x1234);
-        u.set_word_9a(&mut ctx, 0x1234);
+        UnitStats::at(2).set_max_health(&mut ctx, 0x1234);
+        u.set_health(&mut ctx, 0x1234);
         assert_eq!(word_9a_differs(&mut ctx, 1), 0x1200);
-        u.set_word_9a(&mut ctx, 0x1235);
+        u.set_health(&mut ctx, 0x1235);
         assert_eq!(word_9a_differs(&mut ctx, 1), 0x1201);
-        assert_eq!(stats_field_addr(&mut ctx, 2), stat + 4);
+        assert_eq!(stats_field_addr(&mut ctx, 2), UnitStats::at(2).name());
     }
 
     #[test]
@@ -309,10 +309,12 @@ mod tests {
     fn stats_and_type_class_outputs() {
         let mut b = setup();
         let mut ctx = b.ctx();
-        let s = UnitStats::BASE + 3 * UnitStats::STRIDE;
-        for (i, v) in [(0, 10), (2, 11), (4, 12), (6, 13), (8, 14)] {
-            ctx.wr16(s + i, v);
-        }
+        let s = UnitStats::at(3);
+        s.set_recruit_time(&mut ctx, 10);
+        s.set_cost_potato(&mut ctx, 11);
+        s.set_cost_piece(&mut ctx, 12);
+        s.set_cost_rock(&mut ctx, 13);
+        s.set_max_health(&mut ctx, 14);
         assert_eq!(stat_word_0(&mut ctx, 3), 10);
         stat_words_out(&mut ctx, 3, 0x0100_8000, 0x0100_8010, 0x0100_8020);
         assert_eq!((ctx.rd16(0x0100_8000), ctx.rd16(0x0100_8010), ctx.rd16(0x0100_8020)), (11, 13, 12));
@@ -339,13 +341,10 @@ mod tests {
         ctx.wr16(0x0101_1000 + 0x68 * 2, 5);
         let u = unit(&ctx, 2);
         u.set_state(&mut ctx, 7);
-        u.set_word_9a(&mut ctx, 3);
-        ctx.wr16(u.addr + 0xa, 4);
+        u.set_health(&mut ctx, 3);
+        u.set_load_len(&mut ctx, 4);
         reset_groups_and_units(&mut ctx);
-        assert_eq!(
-            (ctx.rd16(0x0101_1000 + 0x68 * 2), u.state(&ctx), u.word_9a(&ctx), ctx.rd16(u.addr + 0xa)),
-            (0, 0, 0, 0)
-        );
+        assert_eq!((ctx.rd16(0x0101_1000 + 0x68 * 2), u.state(&ctx), u.health(&ctx), u.load_len(&ctx)), (0, 0, 0, 0));
     }
 
     #[test]

@@ -37,7 +37,7 @@ fn unit_in(ctx: &mut Ctx, kind: u8, state: u8) -> Unit {
     let u = put(ctx, SLOT, HUMAN, kind, HERE);
     occupy(ctx, SLOT as u32, HERE as u32, 0, 0, 0, 0, 0);
     u.set_state(ctx, state);
-    u.set_byte_88(ctx, 4);
+    u.set_order_state(ctx, 4);
     SELECTED_UNIT.set(ctx, SLOT);
     u
 }
@@ -50,12 +50,12 @@ fn stopped(ctx: &Ctx, u: Unit) -> bool {
 /// The unit left the map for `tile` in state `state`.
 fn gone_in(ctx: &Ctx, u: Unit, state: u8, tile: u16) -> bool {
     assert_eq!(occupant(ctx, HERE), None);
-    (u.state(ctx), u.on_map(ctx), u.list_flag(ctx), u.tile(ctx), u.tile_7c(ctx)) == (state, 0, 0, tile, tile)
+    (u.state(ctx), u.on_map(ctx), u.list_flag(ctx), u.tile(ctx), u.next_tile(ctx)) == (state, 0, 0, tile, tile)
 }
 
 /// The unit has a new goal and starts towards it afresh, no longer selected.
 fn heads_for(ctx: &Ctx, u: Unit, tile: u16) -> bool {
-    (u.tile_7e(ctx), u.byte_88(ctx), SELECTED_UNIT.get(ctx)) == (tile, 0, NONE)
+    (u.goal(ctx), u.order_state(ctx), SELECTED_UNIT.get(ctx)) == (tile, 0, NONE)
 }
 
 fn set_waypoints(ctx: &mut Ctx, u: Unit, tiles: &[u16]) {
@@ -76,19 +76,19 @@ fn a_follower_walks_after_its_leader() {
     let mut b = world();
     let mut ctx = b.ctx();
     let leader = put(&mut ctx, MATE, HUMAN, TRUCK, 0x1020);
-    leader.set_tile_7c(&mut ctx, 0x1120);
+    leader.set_next_tile(&mut ctx, 0x1120);
     // With a way to go it goes on.
     let u = unit_in(&mut ctx, SOLDIER, 0xc);
     u.set_target(&mut ctx, MATE);
     on_the_way(&mut ctx, u, FAR);
     follow_step(&mut ctx, SLOT);
-    assert!(stepped(&ctx, u) && u.tile_7e(&ctx) == FAR);
+    assert!(stepped(&ctx, u) && u.goal(&ctx) == FAR);
     // Without one it takes the tile the leader moves to, and starts at once.
     let u = unit_in(&mut ctx, SOLDIER, 0xc);
     u.set_target(&mut ctx, MATE);
     follow_step(&mut ctx, SLOT);
     assert!(heads_for(&ctx, u, 0x1120));
-    assert_eq!(u.tile_7c(&ctx), 0x1111);
+    assert_eq!(u.next_tile(&ctx), 0x1111);
 }
 
 #[test]
@@ -97,13 +97,13 @@ fn a_follower_gets_into_its_leader() {
     let mut ctx = b.ctx();
     for kind in [SOLDIER, ENVOY, 0x19] {
         let leader = put(&mut ctx, MATE, HUMAN, TRUCK, 0x1012);
-        leader.set_tile_7c(&mut ctx, 0x1013);
+        leader.set_next_tile(&mut ctx, 0x1013);
         let u = unit_in(&mut ctx, kind, 0xc);
         u.set_target(&mut ctx, MATE);
         u.set_list_flag(&mut ctx, 1);
         follow_step(&mut ctx, SLOT);
         assert!(gone_in(&ctx, u, 0xe, 0x1013), "type {kind:#x}");
-        assert_eq!((u.tile_7e(&ctx), load(&ctx, leader)), (0x1013, vec![(1, SLOT)]));
+        assert_eq!((u.goal(&ctx), load(&ctx, leader)), (0x1013, vec![(1, SLOT)]));
     }
 }
 
@@ -135,7 +135,7 @@ fn vehicles_follow_nobody() {
         u.set_target(&mut ctx, MATE);
         on_the_way(&mut ctx, u, FAR);
         follow_step(&mut ctx, SLOT);
-        assert_eq!((u.byte_8b(&ctx), u.state(&ctx)), (0, 0xc), "type {kind:#x}");
+        assert_eq!((u.counter(&ctx), u.state(&ctx)), (0, 0xc), "type {kind:#x}");
     }
 }
 
@@ -162,15 +162,15 @@ fn a_mine_layer_walks_to_its_tile_and_starts() {
     u.set_frame(&mut ctx, 3);
     u.set_frame_ticks(&mut ctx, 3);
     enter_tile_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.byte_8b(&ctx), u.frame(&ctx), u.frame_ticks(&ctx)), (1, 0x14, 0, 0));
+    assert_eq!((u.phase(&ctx), u.counter(&ctx), u.frame(&ctx), u.frame_ticks(&ctx)), (1, 0x14, 0, 0));
     // No other type does this, and there is no third phase.
     for (kind, phase) in [(TRUCK, 0), (0xf, 1), (MINELAYER, 2)] {
         let u = unit_in(&mut ctx, kind, 0x16);
         u.set_work_tile(&mut ctx, HERE);
         u.set_phase(&mut ctx, phase);
-        u.set_byte_8b(&mut ctx, 5);
+        u.set_counter(&mut ctx, 5);
         enter_tile_step(&mut ctx, SLOT);
-        assert_eq!((u.phase(&ctx), u.byte_8b(&ctx), u.state(&ctx)), (phase, 5, 0x16));
+        assert_eq!((u.phase(&ctx), u.counter(&ctx), u.state(&ctx)), (phase, 5, 0x16));
     }
 }
 
@@ -184,7 +184,7 @@ fn a_mine_layer_off_its_tile_takes_the_next_one_while_it_has_mines() {
         set_waypoints(&mut ctx, u, &queue);
         enter_tile_step(&mut ctx, SLOT);
         assert!(stopped(&ctx, u));
-        assert_eq!((u.byte_88(&ctx), waypoints(&ctx, u)), (0, queue));
+        assert_eq!((u.order_state(&ctx), waypoints(&ctx, u)), (0, queue));
     }
     let u = unit_in(&mut ctx, MINELAYER, 0x10);
     u.set_byte_da(&mut ctx, 3);
@@ -202,7 +202,7 @@ fn a_mine_layer_off_its_tile_takes_the_next_one_while_it_has_mines() {
 fn laying(ctx: &mut Ctx, counter: u8, mines: u8) -> Unit {
     let u = unit_in(ctx, MINELAYER, 0x16);
     u.set_phase(ctx, 1);
-    u.set_byte_8b(ctx, counter);
+    u.set_counter(ctx, counter);
     u.set_byte_da(ctx, mines);
     u.set_work_tile(ctx, HERE);
     set_class(ctx, HERE, 0, 0);
@@ -218,7 +218,7 @@ fn a_mine_is_laid_in_the_first_tick_of_the_work() {
         u.set_owner(&mut ctx, OTHER);
         enter_tile_step(&mut ctx, SLOT);
         assert_eq!(class(&ctx, HERE), if laid { (0x46, OTHER) } else { (0, 0) });
-        assert_eq!((u.byte_8b(&ctx), u.byte_da(&ctx), u.phase(&ctx)), (counter - 1, left, 1));
+        assert_eq!((u.counter(&ctx), u.byte_da(&ctx), u.phase(&ctx)), (counter - 1, left, 1));
         assert_eq!(sound_of(&ctx, u), laid.then_some((0x2300, LOUDNESS)));
     }
     hide(&mut ctx, HERE);
@@ -232,7 +232,7 @@ fn a_mine_layer_goes_on_to_the_next_tile_or_back() {
     let mut b = world();
     let mut ctx = b.ctx();
     let u = laying(&mut ctx, 1, 0);
-    u.set_tile_7c(&mut ctx, 0x1011);
+    u.set_next_tile(&mut ctx, 0x1011);
     enter_tile_step(&mut ctx, SLOT);
     assert!(stopped(&ctx, u) && heads_for(&ctx, u, 0x1011));
     // Its mines are not counted here, only on the way.
@@ -258,7 +258,7 @@ fn builder(ctx: &mut Ctx, kind: u8, site: u16) -> Unit {
 /// The builder forgot its site and stopped.
 fn gave_up(ctx: &Ctx, u: Unit) -> bool {
     let forgot = (u.site_kind(ctx), u.work_tile(ctx), u.order_target(ctx)) == (0xff, NONE, NONE);
-    stopped(ctx, u) && forgot && (u.phase(ctx), u.byte_88(ctx)) == (0, 0)
+    stopped(ctx, u) && forgot && (u.phase(ctx), u.order_state(ctx)) == (0, 0)
 }
 
 /// The record a new building gets.
@@ -301,7 +301,7 @@ fn a_builder_walks_to_its_site() {
         u.set_state(&mut ctx, state);
         on_the_way(&mut ctx, u, 0x1015);
         builder_step(&mut ctx, SLOT);
-        assert_eq!((u.byte_8b(&ctx), u.phase(&ctx), u.state(&ctx)), (0, phase, state));
+        assert_eq!((u.counter(&ctx), u.phase(&ctx), u.state(&ctx)), (0, phase, state));
     }
 }
 
@@ -315,7 +315,7 @@ fn a_builder_founds_the_building_where_it_stands() {
         stock_up(&mut ctx, HUMAN, 30, 0, 0);
         let u = builder(&mut ctx, kind, HERE);
         builder_step(&mut ctx, SLOT);
-        assert_eq!((u.phase(&ctx), u.byte_8b(&ctx), u.order_target(&ctx)), (1, 0x14, NEW));
+        assert_eq!((u.phase(&ctx), u.counter(&ctx), u.order_target(&ctx)), (1, 0x14, NEW));
         assert_eq!((u.frame(&ctx), u.frame_ticks(&ctx), u.facing_want(&ctx)), (0, 0, facing));
         let site = Building::at(NEW as u32);
         assert_eq!((site.kind(&ctx), site.tile(&ctx), site.owner(&ctx), site.state(&ctx)), (kind, tile, clan, 2));
@@ -395,7 +395,7 @@ fn a_builder_steps_off_the_tile_of_its_wall() {
         builder_step(&mut ctx, SLOT);
         // The first free neighbour is the upper left one; it sets off at once.
         assert!(heads_for(&ctx, u, 0x0f0f));
-        assert_eq!((u.tile_7c(&ctx), u.phase(&ctx)), (0x0f0f, 0));
+        assert_eq!((u.next_tile(&ctx), u.phase(&ctx)), (0x0f0f, 0));
         super::footprint::vacate(&mut ctx, SLOT as u32, 0x0f0f, 0, 0, 0, 0, 0);
     }
     // Hemmed in it stays.
@@ -405,7 +405,7 @@ fn a_builder_steps_off_the_tile_of_its_wall() {
     let u = builder(&mut ctx, WALL, HERE);
     on_the_way(&mut ctx, u, HERE);
     builder_step(&mut ctx, SLOT);
-    assert!(stepped(&ctx, u) && u.tile_7e(&ctx) == HERE);
+    assert!(stepped(&ctx, u) && u.goal(&ctx) == HERE);
 }
 
 #[test]
@@ -466,7 +466,7 @@ fn a_builder_goes_to_a_building_to_repair_it() {
         }
         u.set_offset_y(&mut ctx, 0);
         step(&mut ctx, SLOT);
-        assert_eq!((u.phase(&ctx), u.byte_8b(&ctx), u.facing_want(&ctx)), (1, 0x32, 0xb));
+        assert_eq!((u.phase(&ctx), u.counter(&ctx), u.facing_want(&ctx)), (1, 0x32, 0xb));
     }
 }
 
@@ -481,7 +481,7 @@ fn working(ctx: &mut Ctx, kind: u8) -> Unit {
     u.set_frame_delay(ctx, 100);
     u.set_frames(ctx, 4);
     u.set_frame(ctx, 2);
-    u.set_byte_8b(ctx, 1);
+    u.set_counter(ctx, 1);
     u.set_work_tile(ctx, HERE);
     u.set_site_kind(ctx, 2);
     u
@@ -500,7 +500,7 @@ fn a_blow_of_the_hammer_takes_the_building_two_points_further() {
             u.set_frame_ticks(&mut ctx, 99);
             next_random(&mut ctx, |r| (r & 1 == 0) == even);
             step(&mut ctx, SLOT);
-            assert_eq!((u.frame(&ctx), u.byte_8b(&ctx), h.progress(&ctx)), (2, 0x14, 6));
+            assert_eq!((u.frame(&ctx), u.counter(&ctx), h.progress(&ctx)), (2, 0x14, 6));
             assert_eq!(effects(&mut ctx), [(code, DOOR_TILE)]);
             assert_eq!(sound_of(&ctx, u), Some((0x2500, LOUDNESS)));
         }
@@ -525,10 +525,10 @@ fn a_builder_strikes_only_in_time() {
         for step in [builder_step, tend_step] {
             let h = site(&mut ctx, 2, DOOR_TILE, 4);
             let u = working(&mut ctx, BUILDER);
-            u.set_byte_8b(&mut ctx, counter);
+            u.set_counter(&mut ctx, counter);
             u.set_frame(&mut ctx, frame);
             step(&mut ctx, SLOT);
-            assert_eq!((u.byte_8b(&ctx), h.progress(&ctx), effects(&mut ctx)), (after, 4, vec![]));
+            assert_eq!((u.counter(&ctx), h.progress(&ctx), effects(&mut ctx)), (after, 4, vec![]));
         }
     }
     // It turns to its work first.
@@ -537,7 +537,7 @@ fn a_builder_strikes_only_in_time() {
         let u = working(&mut ctx, BUILDER);
         u.set_facing(&mut ctx, 0xd);
         step(&mut ctx, SLOT);
-        assert_eq!((u.facing(&ctx), u.byte_8b(&ctx), u.frame_ticks(&ctx), h.progress(&ctx)), (0xc, 1, 0, 4));
+        assert_eq!((u.facing(&ctx), u.counter(&ctx), u.frame_ticks(&ctx), h.progress(&ctx)), (0xc, 1, 0, 4));
     }
 }
 
@@ -565,13 +565,13 @@ fn a_finished_building_frees_the_builder() {
     for (step, sound) in [(builder_step as fn(&mut Ctx, u16), 0x1200), (tend_step, 0x1500)] {
         site(&mut ctx, 2, DOOR_TILE, 10);
         let u = working(&mut ctx, BUILDER);
-        u.set_tile_7c(&mut ctx, 0x1011);
-        u.set_tile_7e(&mut ctx, FAR);
+        u.set_next_tile(&mut ctx, 0x1011);
+        u.set_goal(&mut ctx, FAR);
         // Only a wall has a next piece.
         set_waypoints(&mut ctx, u, &[0x1015]);
         step(&mut ctx, SLOT);
         assert!(stopped(&ctx, u));
-        assert_eq!((u.tile_7e(&ctx), u.site_kind(&ctx), u.work_tile(&ctx)), (0x1011, 0xff, NONE));
+        assert_eq!((u.goal(&ctx), u.site_kind(&ctx), u.work_tile(&ctx)), (0x1011, 0xff, NONE));
         assert_eq!((sound_of(&ctx, u), effects(&mut ctx)), (Some((sound, LOUDNESS)), vec![]));
     }
     // The first one leaves a sound that is still playing.
@@ -579,7 +579,7 @@ fn a_finished_building_frees_the_builder() {
         let u = working(&mut ctx, BUILDER);
         play(&mut ctx, u, 0x2500);
         step(&mut ctx, SLOT);
-        assert_eq!((u.byte_88(&ctx), sound_of(&ctx, u)), (0, Some(sound)));
+        assert_eq!((u.order_state(&ctx), sound_of(&ctx, u)), (0, Some(sound)));
     }
 }
 
@@ -608,9 +608,9 @@ fn a_finished_piece_of_wall_leads_to_the_next() {
 
 /// A patient at `tile` with `health` of 20.
 fn patient(ctx: &mut Ctx, tile: u16, health: u16) -> Unit {
-    UnitStats::at(SOLDIER as u32).set_unknown_8(ctx, 20);
+    UnitStats::at(SOLDIER as u32).set_max_health(ctx, 20);
     let p = put(ctx, MATE, HUMAN, SOLDIER, tile);
-    p.set_word_9a(ctx, health);
+    p.set_health(ctx, health);
     p
 }
 
@@ -629,7 +629,7 @@ fn a_healer_walks_after_its_patient() {
     let u = healer(&mut ctx, 0);
     tend_step(&mut ctx, SLOT);
     assert!(heads_for(&ctx, u, 0x1015));
-    assert_eq!((u.phase(&ctx), u.tile_7c(&ctx)), (0, 0x1011), "and it set off");
+    assert_eq!((u.phase(&ctx), u.next_tile(&ctx)), (0, 0x1011), "and it set off");
     // The patient stayed where it was.
     let u = healer(&mut ctx, 0);
     on_the_way(&mut ctx, u, 0x1015);
@@ -639,7 +639,7 @@ fn a_healer_walks_after_its_patient() {
     let u = healer(&mut ctx, 0);
     u.set_state(&mut ctx, 0xb);
     tend_step(&mut ctx, SLOT);
-    assert_eq!((u.tile_7e(&ctx), u.phase(&ctx)), (HERE, 0));
+    assert_eq!((u.goal(&ctx), u.phase(&ctx)), (HERE, 0));
 }
 
 #[test]
@@ -648,16 +648,16 @@ fn a_healer_next_to_its_patient_starts() {
     let mut ctx = b.ctx();
     let p = patient(&mut ctx, 0x1011, 5);
     // It faces the tile the patient moves to.
-    p.set_tile_7c(&mut ctx, 0x1110);
+    p.set_next_tile(&mut ctx, 0x1110);
     let u = healer(&mut ctx, 0);
     u.set_offset_x(&mut ctx, 1);
-    u.set_tile_7e(&mut ctx, 0x1011);
-    u.set_byte_88(&mut ctx, 6);
+    u.set_goal(&mut ctx, 0x1011);
+    u.set_order_state(&mut ctx, 6);
     tend_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.byte_8b(&ctx)), (0, 2), "between two tiles");
+    assert_eq!((u.phase(&ctx), u.counter(&ctx)), (0, 2), "between two tiles");
     u.set_offset_x(&mut ctx, 0);
     tend_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.byte_8b(&ctx), u.facing_want(&ctx)), (1, 0x32, 0xd));
+    assert_eq!((u.phase(&ctx), u.counter(&ctx), u.facing_want(&ctx)), (1, 0x32, 0xd));
 }
 
 #[test]
@@ -667,9 +667,9 @@ fn a_healer_gives_two_points_at_a_time_up_to_half_the_full_health() {
     for (health, after, state) in [(5, 7, 0xf), (9, 11, 0xf), (10, 10, 7), (15, 15, 7)] {
         let p = patient(&mut ctx, 0x1111, health);
         let u = healer(&mut ctx, 1);
-        u.set_tile_7e(&mut ctx, 0x1111);
+        u.set_goal(&mut ctx, 0x1111);
         tend_step(&mut ctx, SLOT);
-        assert_eq!((p.word_9a(&ctx), u.state(&ctx)), (after, state), "from {health} of 20");
+        assert_eq!((p.health(&ctx), u.state(&ctx)), (after, state), "from {health} of 20");
         let healed = state == 0xf;
         assert_eq!(effects(&mut ctx).len(), healed as usize);
         assert_eq!(sound_of(&ctx, u), Some((if healed { 0x2500 } else { 0x1500 }, LOUDNESS)));
@@ -682,10 +682,10 @@ fn a_healer_goes_after_a_patient_that_walks_off() {
     let mut ctx = b.ctx();
     let p = patient(&mut ctx, 0x1015, 5);
     let u = healer(&mut ctx, 1);
-    u.set_tile_7e(&mut ctx, 0x1111);
+    u.set_goal(&mut ctx, 0x1111);
     tend_step(&mut ctx, SLOT);
     assert!(heads_for(&ctx, u, 0x1015));
-    assert_eq!((u.phase(&ctx), u.state(&ctx), p.word_9a(&ctx), u.byte_8b(&ctx)), (0, 0xf, 5, 1));
+    assert_eq!((u.phase(&ctx), u.state(&ctx), p.health(&ctx), u.counter(&ctx)), (0, 0xf, 5, 1));
 }
 
 #[test]
@@ -695,8 +695,8 @@ fn the_working_frame_holds_for_five_draws_on_average() {
     for (frame, lucky, after) in [(2, true, 3), (2, false, 2), (1, false, 2)] {
         patient(&mut ctx, 0x1111, 5);
         let u = healer(&mut ctx, 1);
-        u.set_tile_7e(&mut ctx, 0x1111);
-        u.set_byte_8b(&mut ctx, 9);
+        u.set_goal(&mut ctx, 0x1111);
+        u.set_counter(&mut ctx, 9);
         u.set_frame(&mut ctx, frame);
         u.set_frame_delay(&mut ctx, 1);
         next_random(&mut ctx, |r| r.is_multiple_of(5) == lucky);
@@ -719,7 +719,7 @@ fn other_types_have_nothing_to_tend() {
     let u = working(&mut ctx, HEALER);
     u.set_phase(&mut ctx, 2);
     tend_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.state(&ctx), u.byte_8b(&ctx)), (2, 0xf, 1));
+    assert_eq!((u.phase(&ctx), u.state(&ctx), u.counter(&ctx)), (2, 0xf, 1));
 }
 
 // A building as the target.
@@ -756,12 +756,12 @@ fn a_visitor_walks_to_its_building() {
     let (u, _) = visitor(&mut ctx, SOLDIER, 2, HUMAN, HOUSE_TILE);
     on_the_way(&mut ctx, u, FAR);
     go_in(&mut ctx);
-    assert!(stepped(&ctx, u) && u.tile_7e(&ctx) == FAR);
+    assert!(stepped(&ctx, u) && u.goal(&ctx) == FAR);
     // Without a goal it takes the building.
     let (u, _) = visitor(&mut ctx, SOLDIER, 2, HUMAN, HOUSE_TILE);
     go_in(&mut ctx);
     assert!(heads_for(&ctx, u, HOUSE_TILE));
-    assert_eq!(u.tile_7c(&ctx), 0x1111);
+    assert_eq!(u.next_tile(&ctx), 0x1111);
     super::footprint::vacate(&mut ctx, SLOT as u32, 0x1111, 0, 0, 0, 0, 0);
     // Next to it, between two tiles.
     let (u, h) = visitor(&mut ctx, SOLDIER, 2, HUMAN, DOOR_TILE);
@@ -775,7 +775,7 @@ fn a_visitor_walks_to_its_building() {
         u.set_order_target(&mut ctx, NONE);
         on_the_way(&mut ctx, u, FAR);
         go_in(&mut ctx);
-        assert_eq!((u.byte_8b(&ctx), u.state(&ctx)), (0, 0xd), "type {kind:#x}");
+        assert_eq!((u.counter(&ctx), u.state(&ctx)), (0, 0xd), "type {kind:#x}");
     }
 }
 
@@ -796,7 +796,7 @@ fn a_visitor_moves_in_and_becomes_a_resident() {
         EXTENT_ADJUST.set(&mut ctx, 2);
         let (u, h) = visitor(&mut ctx, kind, house, HUMAN, DOOR_TILE);
         // Not at full health (of 0), or the type 0x13 has nothing to do for it.
-        u.set_word_9a(&mut ctx, 1);
+        u.set_health(&mut ctx, 1);
         u.set_range(&mut ctx, 9);
         go_in(&mut ctx);
         assert!(gone_in(&ctx, u, 0xe, DOOR_TILE), "type {kind:#x} into {house:#x}");
@@ -891,11 +891,11 @@ fn landing(ctx: &mut Ctx, clan: u8, mode: u8) -> (Unit, Building) {
         crate::map::tiles::tile_flags_clear(ctx, t as u32, 3);
     }
     u.set_tile(ctx, PAD);
-    u.set_tile_7c(ctx, PAD);
-    u.set_tile_7e(ctx, PAD);
+    u.set_next_tile(ctx, PAD);
+    u.set_goal(ctx, PAD);
     u.set_facing(ctx, 5);
     u.set_mode(ctx, mode);
-    UnitStats::at(FLYER as u32).set_unknown_8(ctx, 40);
+    UnitStats::at(FLYER as u32).set_max_health(ctx, 40);
     TICK_COUNTER.set(ctx, 2);
     (u, h)
 }
@@ -915,8 +915,8 @@ fn a_flyer_goes_to_the_pad_of_its_building() {
         go_in(&mut ctx);
         // Only another one in the air keeps it off.
         assert_eq!(heads_for(&ctx, u, PAD), goes, "flag {flag}");
-        assert_eq!(u.tile_7e(&ctx), if goes { PAD } else { HERE });
-        assert_eq!((u.tile_7c(&ctx), u.list_flag(&ctx)), (HERE, 1));
+        assert_eq!(u.goal(&ctx), if goes { PAD } else { HERE });
+        assert_eq!((u.next_tile(&ctx), u.list_flag(&ctx)), (HERE, 1));
     }
 }
 
@@ -959,7 +959,7 @@ fn a_flyer_with_nothing_to_do_there_rises_and_goes_idle() {
         for (tick, up) in [(2, 1), (3, 0)] {
             let (u, _) = landing(&mut ctx, clan, 0x20);
             u.set_byte_da(&mut ctx, arms);
-            u.set_word_9a(&mut ctx, health);
+            u.set_health(&mut ctx, health);
             if none {
                 u.set_order_target(&mut ctx, NONE);
             }
@@ -982,7 +982,7 @@ fn at_the_door(ctx: &mut Ctx) -> (Unit, Building) {
     let (u, h) = visitor(ctx, TRUCK, 0xe, HUMAN, HOUSE_TILE);
     u.set_work_tile(ctx, HERE);
     u.set_facing(ctx, 5);
-    u.set_word_9a(ctx, 7);
+    u.set_health(ctx, 7);
     h.set_level(ctx, 7);
     (u, h)
 }

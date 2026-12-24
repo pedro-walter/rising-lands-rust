@@ -16,7 +16,7 @@ fn leaving_the_map_frees_both_tiles_and_stops_watching() {
     let u = put(&mut ctx, U, HUMAN, 1, HERE);
     u.set_range(&mut ctx, 3);
     teleport(&mut ctx, U, HERE);
-    u.set_tile_7c(&mut ctx, HERE + 1);
+    u.set_next_tile(&mut ctx, HERE + 1);
     ctx.wr16(crate::layout::map::TILE_OCCUPANT_PTR.get(&ctx) + (HERE + 1) as u32 * 2, 0x4000 | U << 3);
     let l = UnitList::at(HUMAN as u32);
     l.set_len(&mut ctx, 1);
@@ -77,7 +77,7 @@ fn facing_eight_ways_towards_tiles_units_and_buildings() {
         assert_eq!(facings(&mut ctx, 1, 16), [want], "tile {dx} {dy}");
         u.set_target_mode(&mut ctx, 1);
         u.set_target(&mut ctx, 2);
-        other.set_tile_7c(&mut ctx, goal);
+        other.set_next_tile(&mut ctx, goal);
         assert_eq!(facings(&mut ctx, 1, 16), [want], "unit {dx} {dy}");
         // Type 3 is drawn a quarter turn round.
         assert_eq!(facings(&mut ctx, 3, 16), [(want + 11) % 16 + 1], "type 3 {dx} {dy}");
@@ -118,7 +118,7 @@ fn facing_in_thirty_two_steps_for_types_c_and_f() {
         for (mode, goal) in [(5, around(5, 0)), (1, around(0, 5)), (3, 3), (0, NONE)] {
             u.set_target_mode(&mut ctx, mode);
             u.set_target(&mut ctx, if mode == 1 { 2 } else { goal });
-            other.set_tile_7c(&mut ctx, goal);
+            other.set_next_tile(&mut ctx, goal);
             let f = facings(&mut ctx, kind, 32);
             assert_eq!(f.len(), 1, "mode {mode}");
             seen.push(f[0]);
@@ -133,8 +133,8 @@ fn facing_in_thirty_two_steps_for_types_c_and_f() {
 fn hungry(ctx: &mut Ctx) -> crate::layout::units::Unit {
     let u = put(ctx, U, HUMAN, 1, HERE);
     u.set_state(ctx, 5);
-    u.set_tile_7e(ctx, HERE + 7);
-    u.set_byte_88(ctx, 9);
+    u.set_goal(ctx, HERE + 7);
+    u.set_order_state(ctx, 9);
     u.set_hunger(ctx, 1);
     u
 }
@@ -149,7 +149,7 @@ fn some_units_do_not_flee() {
         u.set_state(&mut ctx, state);
         set_class(&mut ctx, HERE + 3, 0x43, 1);
         flee_to_storage(&mut ctx, U);
-        assert_eq!((u.state(&ctx), u.tile_7e(&ctx), u.byte_88(&ctx)), (state, HERE + 7, 9));
+        assert_eq!((u.state(&ctx), u.goal(&ctx), u.order_state(&ctx)), (state, HERE + 7, 9));
     }
 }
 
@@ -161,8 +161,8 @@ fn a_fleeing_unit_goes_to_food_on_the_ground_first() {
     u.set_rations(&mut ctx, 2);
     set_class(&mut ctx, HERE + 3, 0x43, 1);
     flee_to_storage(&mut ctx, U);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx), u.word_c2(&ctx)), (0x13, HERE + 3, NONE));
-    assert_eq!((u.order(&ctx), u.order_tile(&ctx), u.byte_88(&ctx)), (5, HERE + 7, 0));
+    assert_eq!((u.state(&ctx), u.goal(&ctx), u.word_c2(&ctx)), (0x13, HERE + 3, NONE));
+    assert_eq!((u.order(&ctx), u.order_tile(&ctx), u.order_state(&ctx)), (5, HERE + 7, 0));
 }
 
 #[test]
@@ -175,10 +175,10 @@ fn a_fleeing_unit_goes_to_a_storage_when_the_clan_has_food() {
     // Fewer than three food in stock: it stays.
     stock_up(&mut ctx, HUMAN, 2, 0, 0);
     flee_to_storage(&mut ctx, U);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx)), (5, HERE + 7));
+    assert_eq!((u.state(&ctx), u.goal(&ctx)), (5, HERE + 7));
     stock_up(&mut ctx, HUMAN, 3, 0, 0);
     flee_to_storage(&mut ctx, U);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx), u.word_c2(&ctx)), (0x13, HERE + 0x10, 3));
+    assert_eq!((u.state(&ctx), u.goal(&ctx), u.word_c2(&ctx)), (0x13, HERE + 0x10, 3));
 }
 
 #[test]
@@ -192,7 +192,7 @@ fn without_a_storage_the_hungry_player_unit_complains_once() {
         u.set_sound_flag(&mut ctx, 1);
         change(&mut ctx);
         flee_to_storage(&mut ctx, U);
-        assert_eq!((u.state(&ctx), u.byte_88(&ctx)), (5, 9), "it does not move");
+        assert_eq!((u.state(&ctx), u.order_state(&ctx)), (5, 9), "it does not move");
         sound_of(&ctx, u).map(|s| s.0)
     };
     assert_eq!(run(|_| {}), Some(0xc00));

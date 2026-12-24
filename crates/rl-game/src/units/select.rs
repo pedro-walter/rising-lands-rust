@@ -1,6 +1,6 @@
 //! Selecting the units of a clan inside a rectangle (P3-047).
 
-use crate::layout::units::{LIST_OWNER, UNITS_PTR, Unit};
+use crate::layout::units::{LIST_OWNER, Unit, unit};
 use crate::lists;
 use crate::misc::bits::swap_words;
 use crate::port::{Ctx, Mem, port};
@@ -12,8 +12,8 @@ use crate::units::records::{owner, state_reg};
 
 const LISTS: u32 = 0x508728;
 
-fn rec(ctx: &Ctx, slot: u16) -> u32 {
-    UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE)
+fn rec(ctx: &Ctx, slot: u16) -> Unit {
+    unit(ctx, slot as u32)
 }
 
 /// Whether the unit can be selected: active, not in state 0xe, not a type 0x10 in state 0xd whose
@@ -23,11 +23,11 @@ fn selectable(ctx: &mut Ctx, slot: u16) -> bool {
         return false;
     }
     let r = rec(ctx, slot);
-    let state = ctx.rd8(r + 2);
+    let state = r.state(ctx);
     if state == 0xe {
         return false;
     }
-    if ctx.rd8(r + 1) == 0x10 && state == 0xd && ctx.rd8(r + 0xab) != 0x32 {
+    if r.kind(ctx) == 0x10 && state == 0xd && r.mode(ctx) != 0x32 {
         return false;
     }
     byte_72(ctx, slot) & 0xff != 0
@@ -71,8 +71,8 @@ pub fn select_in_rect(ctx: &mut Ctx, clan: u8, a: u16, b: u16) {
                 continue;
             }
             let r = rec(ctx, slot);
-            if ctx.rd8(r + 0xbd) != 0 {
-                ctx.wr8(r + 0xbd, 0);
+            if r.list_flag(ctx) != 0 {
+                r.set_list_flag(ctx, 0);
                 let o = owner(ctx, slot);
                 lists::remove(ctx, slot, o);
             }
@@ -84,23 +84,23 @@ pub fn select_in_rect(ctx: &mut Ctx, clan: u8, a: u16, b: u16) {
             }
             if selectable(ctx, slot) && owner(ctx, slot) == clan {
                 let r = rec(ctx, slot);
-                if ctx.rd8(r + 0xbd) == 0 {
+                if r.list_flag(ctx) == 0 {
                     let list = LISTS + ((clan as u32) << 9);
                     let n = ctx.rd16(list) as u32;
                     if n < 0xff {
                         ctx.wr16(list, (n + 1) as u16);
                         ctx.wr16(list + (n + 1) * 2, slot);
-                        ctx.wr8(r + 0xbd, 1);
+                        r.set_list_flag(ctx, 1);
                     }
                 }
             }
             if !played {
-                let kind = ctx.rd8(rec(ctx, slot) + 1);
+                let kind = rec(ctx, slot).kind(ctx);
                 if kind != 0xa && clan == LIST_OWNER.get(ctx) && class_0b_10(ctx, kind as u32) & 0xff == 0 {
                     played = true;
                     let r = rec(ctx, slot);
                     if kind == 7 && matches!(state_reg(ctx, slot) & 0xff, 0xb | 0xf) {
-                        release_channel_at_jump(ctx, r + 0x104);
+                        release_channel_at_jump(ctx, r.sound_addr());
                         sound_for_unit(ctx, slot, 0x16, 0);
                     } else {
                         sound_for_unit(ctx, slot, 8, 0);

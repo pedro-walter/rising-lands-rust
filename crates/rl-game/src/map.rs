@@ -116,8 +116,8 @@ fn occupant_word(ctx: &mut Ctx, cell: u16, eax: u32) -> (u16, u32) {
     } else if cell & 0x4000 != 0 {
         let idx = ((cell & 0x3ff8) >> 3) as u32;
         let k = (cell & 3) as u32;
-        let addr = UNITS_PTR.get(ctx).wrapping_add(idx * 69 * 4);
-        (ctx.rd16(addr.wrapping_add(k * 2).wrapping_add(0xfa)), addr)
+        let u = unit(ctx, idx);
+        (u.saved_occupants(ctx, k), u.addr)
     } else {
         (cell, eax)
     }

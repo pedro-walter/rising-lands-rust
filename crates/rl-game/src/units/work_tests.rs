@@ -81,9 +81,9 @@ fn other_types_are_left_alone() {
     let mut ctx = b.ctx();
     let u = put(&mut ctx, 2, HUMAN, 8, HERE);
     u.set_phase(&mut ctx, 1);
-    u.set_byte_8b(&mut ctx, 3);
+    u.set_counter(&mut ctx, 3);
     step(&mut ctx, 0xabcd_0002);
-    assert_eq!((u.phase(&ctx), u.byte_8b(&ctx)), (1, 3));
+    assert_eq!((u.phase(&ctx), u.counter(&ctx)), (1, 3));
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn unknown_phases_do_nothing() {
         let u = worker(&mut ctx, kind, phase);
         on_the_way(&mut ctx, u, FAR);
         run(&mut ctx);
-        assert_eq!((u.phase(&ctx), u.state(&ctx), u.byte_8b(&ctx)), (phase, 5, 0), "type {kind:#x}");
+        assert_eq!((u.phase(&ctx), u.state(&ctx), u.counter(&ctx)), (phase, 5, 0), "type {kind:#x}");
     }
 }
 
@@ -123,7 +123,7 @@ fn walking_phases_take_an_order_step_until_the_target() {
         on_the_way(&mut ctx, u, 0x1015);
         run(&mut ctx);
         assert!(stepped(&ctx, u), "type {kind:#x} phase {phase} mode {mode}");
-        assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.state(&ctx)), (phase, 0x1015, 5));
+        assert_eq!((u.phase(&ctx), u.goal(&ctx), u.state(&ctx)), (phase, 0x1015, 5));
     }
 }
 
@@ -138,19 +138,19 @@ fn a_full_miner_heads_for_its_unloading_tile() {
     // The tile takes the load (class 0).
     send(&mut ctx, u, TO_TILE, FAR);
     run(&mut ctx);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.dest(&ctx)), (3, FAR, FAR));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx), u.dest(&ctx)), (3, FAR, FAR));
     // It does not: the nearest tile of class 0x44 within 10 instead.
     u.set_phase(&mut ctx, 0);
     set_class(&mut ctx, FAR, 5, 0);
     set_class(&mut ctx, FAR + 4, 0x44, 1);
     run(&mut ctx);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.dest(&ctx)), (3, FAR + 4, FAR + 4));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx), u.dest(&ctx)), (3, FAR + 4, FAR + 4));
     // None of those: the nearest empty tile, up and to the left first.
     send(&mut ctx, u, TO_TILE, FAR);
     u.set_phase(&mut ctx, 0);
     set_class(&mut ctx, FAR + 4, 0, 0);
     run(&mut ctx);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.dest(&ctx)), (3, FAR - 0x101, FAR - 0x101));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx), u.dest(&ctx)), (3, FAR - 0x101, FAR - 0x101));
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn a_full_miner_with_nowhere_to_unload_stops() {
     send(&mut ctx, u, TO_TILE, FAR);
     run(&mut ctx);
     assert!(stopped(&ctx, u));
-    assert_eq!((u.phase(&ctx), u.dest(&ctx), u.tile_7e(&ctx)), (0, NONE, HERE));
+    assert_eq!((u.phase(&ctx), u.dest(&ctx), u.goal(&ctx)), (0, NONE, HERE));
     // Without a destination it does not even stop.
     let u = worker(&mut ctx, MINER, 0);
     send(&mut ctx, u, NOWHERE, NONE);
@@ -180,7 +180,7 @@ fn a_full_miner_heads_for_the_centre_of_its_building() {
     give(&mut ctx, u, 2, 4);
     send(&mut ctx, u, TO_BUILDING, HOUSE);
     run(&mut ctx);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.order_target(&ctx)), (3, 0x2020 + CENTRE, HOUSE));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx), u.order_target(&ctx)), (3, 0x2020 + CENTRE, HOUSE));
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn a_miner_goes_to_its_mine_and_enters_it() {
     let u = worker(&mut ctx, MINER, 0);
     u.set_work_tile(&mut ctx, HERE + 2);
     run(&mut ctx);
-    assert_eq!((u.tile_7e(&ctx), u.phase(&ctx)), (HERE + 2, 0));
+    assert_eq!((u.goal(&ctx), u.phase(&ctx)), (HERE + 2, 0));
     // On a mine image it leaves the map and works: RECHARGE less the clan's bonus.
     let u = worker(&mut ctx, MINER, 0);
     u.set_work_tile(&mut ctx, HERE);
@@ -202,7 +202,7 @@ fn a_miner_goes_to_its_mine_and_enters_it() {
     run(&mut ctx);
     // It counts as one more in the mine.
     assert_eq!([HERE, HERE + 1, HERE + 2].map(|t| class(&ctx, t).1), [1, 1, 0]);
-    assert_eq!((u.on_map(&ctx), u.phase(&ctx), u.byte_8b(&ctx)), (0, 1, 70));
+    assert_eq!((u.on_map(&ctx), u.phase(&ctx), u.counter(&ctx)), (0, 1, 70));
     assert_eq!(occupant(&ctx, HERE), None);
 }
 
@@ -215,11 +215,11 @@ fn a_miner_whose_mine_is_gone_complains_every_32_ticks_and_goes_home() {
     u.set_work_tile(&mut ctx, HERE);
     send(&mut ctx, u, TO_TILE, FAR);
     run(&mut ctx);
-    assert_eq!((u.tile_7e(&ctx), sound_of(&ctx, u)), (HERE, None), "not its tick");
+    assert_eq!((u.goal(&ctx), sound_of(&ctx, u)), (HERE, None), "not its tick");
     TICK_COUNTER.set(&mut ctx, 64);
     u.set_sound_flag(&mut ctx, 1);
     run(&mut ctx);
-    assert_eq!(u.tile_7e(&ctx), FAR);
+    assert_eq!(u.goal(&ctx), FAR);
     assert_eq!((sound_of(&ctx, u), u.sound_flag(&ctx)), (Some((0x1000, 0x100)), 0));
     // Mode 2: the middle of the building's tiles. A sound already playing goes on.
     let playing = u.sound(&ctx);
@@ -228,13 +228,13 @@ fn a_miner_whose_mine_is_gone_complains_every_32_ticks_and_goes_home() {
     u.set_work_tile(&mut ctx, HERE);
     send(&mut ctx, u, TO_BUILDING, HOUSE);
     run(&mut ctx);
-    assert_eq!((u.tile_7e(&ctx), u.sound(&ctx)), (0x2020, playing));
+    assert_eq!((u.goal(&ctx), u.sound(&ctx)), (0x2020, playing));
     // No destination: it stays.
     let u = worker(&mut ctx, MINER, 0);
     u.set_work_tile(&mut ctx, HERE);
     send(&mut ctx, u, NOWHERE, FAR);
     run(&mut ctx);
-    assert_eq!((u.tile_7e(&ctx), u.state(&ctx)), (HERE, 5));
+    assert_eq!((u.goal(&ctx), u.state(&ctx)), (HERE, 5));
 }
 
 #[test]
@@ -258,7 +258,7 @@ fn only_the_list_owner_hears_the_complaint_and_only_where_it_sees() {
 fn mining(ctx: &mut Ctx, left: u16) -> Unit {
     let u = worker(ctx, MINER, 1);
     u.set_on_map(ctx, 0);
-    u.set_byte_8b(ctx, 1);
+    u.set_counter(ctx, 1);
     Footprint::at(0).set_anchor(ctx, HERE);
     Footprint::at(0).set_value(ctx, left);
     u
@@ -269,14 +269,14 @@ fn mining_takes_a_piece_each_time_the_counter_runs_out() {
     let mut b = world();
     let mut ctx = b.ctx();
     let u = mining(&mut ctx, 2);
-    u.set_byte_8b(&mut ctx, 2);
+    u.set_counter(&mut ctx, 2);
     run(&mut ctx);
-    assert_eq!((u.byte_8b(&ctx), load(&ctx, u)), (1, vec![]));
+    assert_eq!((u.counter(&ctx), load(&ctx, u)), (1, vec![]));
     run(&mut ctx);
-    assert_eq!((u.byte_8b(&ctx), load(&ctx, u)), (0x32, vec![(2, 2)]));
+    assert_eq!((u.counter(&ctx), load(&ctx, u)), (0x32, vec![(2, 2)]));
     assert_eq!((Footprint::at(0).value(&ctx), image(&ctx, HERE)), (1, 0));
     // The last piece turns the mine into its used-up images, but is still taken.
-    u.set_byte_8b(&mut ctx, 1);
+    u.set_counter(&mut ctx, 1);
     run(&mut ctx);
     assert_eq!(load(&ctx, u), [(2, 2), (2, 2)]);
     assert_eq!(Footprint::at(0).value(&ctx), 0);
@@ -301,14 +301,14 @@ fn a_used_up_mine_puts_the_miner_back_on_the_map() {
     let mut ctx = b.ctx();
     ctx.wr8(TINT_COLOURS + HUMAN as u32, 0x21);
     let u = mining(&mut ctx, 0);
-    u.set_tile_7e(&mut ctx, FAR);
+    u.set_goal(&mut ctx, FAR);
     u.set_range(&mut ctx, 2);
     set_class(&mut ctx, HERE, 0, 3);
     cover_with_fog(&mut ctx, HUMAN);
     run(&mut ctx);
     assert!(stopped(&ctx, u));
     assert_eq!(class(&ctx, HERE).1, 2, "one less in the mine");
-    assert_eq!((u.on_map(&ctx), u.tile_7e(&ctx), load(&ctx, u)), (1, HERE, vec![]));
+    assert_eq!((u.on_map(&ctx), u.goal(&ctx), load(&ctx, u)), (1, HERE, vec![]));
     assert_eq!(occupant(&ctx, HERE), Some(SLOT));
     // It sees again, up to its range, and shows on the mini-map in the clan's colour.
     let seen = [HERE, HERE + 2, HERE + 3].map(|t| watchers(&ctx, HUMAN, t));
@@ -343,7 +343,7 @@ fn a_miner_leaves_the_mine_once_its_tile_is_free() {
     assert_eq!((u.on_map(&ctx), u.phase(&ctx)), (0, 2));
     free(&mut ctx);
     run(&mut ctx);
-    assert_eq!((u.on_map(&ctx), u.phase(&ctx), u.tile_7e(&ctx)), (1, 3, FAR));
+    assert_eq!((u.on_map(&ctx), u.phase(&ctx), u.goal(&ctx)), (1, 3, FAR));
     // With no destination it stops next to the mine.
     let u = worker(&mut ctx, MINER, 2);
     u.set_on_map(&mut ctx, 0);
@@ -371,10 +371,10 @@ fn a_carrier_unloads_once_it_touches_its_building() {
         // Between two tiles it has not arrived: its target is set to the building again.
         u.set_offset_y(&mut ctx, 3);
         run(&mut ctx);
-        assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (phase, HERE + 1), "type {kind}");
+        assert_eq!((u.phase(&ctx), u.goal(&ctx)), (phase, HERE + 1), "type {kind}");
         u.set_offset_y(&mut ctx, 0);
         run(&mut ctx);
-        assert_eq!((u.phase(&ctx), u.byte_8b(&ctx)), arrived, "type {kind}");
+        assert_eq!((u.phase(&ctx), u.counter(&ctx)), arrived, "type {kind}");
     }
 }
 
@@ -388,7 +388,7 @@ fn a_carrier_at_the_wrong_place_turns_to_its_building() {
         send(&mut ctx, u, TO_BUILDING, HOUSE);
         u.set_order_target(&mut ctx, HOUSE);
         run(&mut ctx);
-        assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (phase, FAR), "type {kind}");
+        assert_eq!((u.phase(&ctx), u.goal(&ctx)), (phase, FAR), "type {kind}");
     }
 }
 
@@ -402,19 +402,19 @@ fn a_carrier_unloads_on_a_tile_near_its_destination() {
         let u = worker(&mut ctx, kind, phase);
         send(&mut ctx, u, TO_TILE, HERE + 4);
         run(&mut ctx);
-        assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (phase, HERE + 4), "type {kind}");
+        assert_eq!((u.phase(&ctx), u.goal(&ctx)), (phase, HERE + 4), "type {kind}");
         // Three is near enough: the unit unloads where it stands.
         let u = worker(&mut ctx, kind, phase);
         send(&mut ctx, u, TO_TILE, HERE + 3);
         run(&mut ctx);
-        assert_eq!((u.phase(&ctx), u.byte_8b(&ctx)), arrived, "type {kind}");
+        assert_eq!((u.phase(&ctx), u.counter(&ctx)), arrived, "type {kind}");
         assert_eq!(u.dest(&ctx), HERE);
         // Unless its tile does not take the pieces.
         let u = worker(&mut ctx, kind, phase);
         send(&mut ctx, u, TO_TILE, HERE + 3);
         set_class(&mut ctx, HERE, 5, 0);
         run(&mut ctx);
-        assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (phase, HERE + 3), "type {kind}");
+        assert_eq!((u.phase(&ctx), u.goal(&ctx)), (phase, HERE + 3), "type {kind}");
     }
 }
 
@@ -427,7 +427,7 @@ fn a_carrier_with_no_tile_left_waits_where_it_is() {
         let u = worker(&mut ctx, kind, phase);
         send(&mut ctx, u, TO_TILE, HERE + 3);
         run(&mut ctx);
-        assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.dest(&ctx)), (phase, HERE, HERE + 3), "type {kind}");
+        assert_eq!((u.phase(&ctx), u.goal(&ctx), u.dest(&ctx)), (phase, HERE, HERE + 3), "type {kind}");
         // And one without a destination does nothing.
         send(&mut ctx, u, NOWHERE, HERE + 3);
         on_the_way(&mut ctx, u, FAR);
@@ -450,12 +450,12 @@ fn unloading_into_a_store_adds_one_piece_at_a_time() {
         let u = worker(&mut ctx, kind, phase);
         send(&mut ctx, u, TO_BUILDING, HOUSE);
         give(&mut ctx, u, piece, 2);
-        u.set_byte_8b(&mut ctx, 2);
+        u.set_counter(&mut ctx, 2);
         run(&mut ctx);
-        assert_eq!((u.byte_8b(&ctx), load(&ctx, u).len()), (1, 2), "type {kind}");
+        assert_eq!((u.counter(&ctx), load(&ctx, u).len()), (1, 2), "type {kind}");
         assert_eq!(stocks(&ctx, HUMAN), (10, 20, 30));
         run(&mut ctx);
-        assert_eq!((u.byte_8b(&ctx), load(&ctx, u)), (after, vec![(2, piece)]), "type {kind}");
+        assert_eq!((u.counter(&ctx), load(&ctx, u)), (after, vec![(2, piece)]), "type {kind}");
         // Piece 1 is food, 2 is stone.
         let expected = if piece == 1 { (11, 20, 30) } else { (10, 21, 30) };
         assert_eq!(stocks(&ctx, HUMAN), expected, "type {kind}");
@@ -472,9 +472,9 @@ fn unloading_on_a_tile_drops_the_whole_load_as_markers() {
         let u = worker(&mut ctx, kind, phase);
         send(&mut ctx, u, TO_TILE, HERE);
         give(&mut ctx, u, piece, 3);
-        u.set_byte_8b(&mut ctx, 1);
+        u.set_counter(&mut ctx, 1);
         run(&mut ctx);
-        assert_eq!((u.byte_8b(&ctx), load(&ctx, u)), (after, vec![]), "type {kind}");
+        assert_eq!((u.counter(&ctx), load(&ctx, u)), (after, vec![]), "type {kind}");
         assert_eq!(class(&ctx, HERE), (0x42 + piece as u8, 3), "type {kind}");
     }
 }
@@ -486,11 +486,11 @@ fn unloading_without_a_destination_keeps_the_load() {
     for (kind, phase, piece, ..) in UNLOADERS {
         let u = worker(&mut ctx, kind, phase);
         give(&mut ctx, u, piece, 1);
-        u.set_byte_8b(&mut ctx, 1);
+        u.set_counter(&mut ctx, 1);
         run(&mut ctx);
         // The miner does not even count down.
         let counter = if kind == MINER { 1 } else { 0 };
-        assert_eq!((u.byte_8b(&ctx), load(&ctx, u).len(), u.phase(&ctx)), (counter, 1, phase), "type {kind}");
+        assert_eq!((u.counter(&ctx), load(&ctx, u).len(), u.phase(&ctx)), (counter, 1, phase), "type {kind}");
     }
 }
 
@@ -500,12 +500,12 @@ fn an_empty_miner_goes_back_to_work() {
     let mut ctx = b.ctx();
     let u = worker(&mut ctx, MINER, 4);
     send(&mut ctx, u, TO_TILE, HERE);
-    u.set_byte_8b(&mut ctx, 1);
+    u.set_counter(&mut ctx, 1);
     run(&mut ctx);
     assert_eq!(u.phase(&ctx), 5);
     u.set_work_tile(&mut ctx, FAR);
     run(&mut ctx);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.dest_mode(&ctx)), (0, FAR, TO_TILE));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx), u.dest_mode(&ctx)), (0, FAR, TO_TILE));
     // No mine: it stops and forgets where it unloaded.
     let u = worker(&mut ctx, MINER, 5);
     send(&mut ctx, u, TO_TILE, HERE);
@@ -529,7 +529,7 @@ fn a_miner_leaves_the_store_only_for_a_mine_with_something_left() {
     assert_eq!((u.phase(&ctx), u.order_target(&ctx)), (5, HOUSE), "its tile is taken");
     free(&mut ctx);
     run(&mut ctx);
-    assert_eq!((u.phase(&ctx), u.order_target(&ctx), u.tile_7e(&ctx)), (0, NONE, FAR));
+    assert_eq!((u.phase(&ctx), u.order_target(&ctx), u.goal(&ctx)), (0, NONE, FAR));
     // Used up.
     Footprint::at(4).set_value(&mut ctx, 0);
     let u = worker(&mut ctx, MINER, 5);
@@ -538,7 +538,7 @@ fn a_miner_leaves_the_store_only_for_a_mine_with_something_left() {
     u.set_work_tile(&mut ctx, FAR);
     run(&mut ctx);
     assert!(stopped(&ctx, u));
-    assert_eq!((u.dest_mode(&ctx), u.order_target(&ctx), u.tile_7e(&ctx)), (NOWHERE, NONE, HERE));
+    assert_eq!((u.dest_mode(&ctx), u.order_target(&ctx), u.goal(&ctx)), (NOWHERE, NONE, HERE));
 }
 
 // Type 6, the picker.
@@ -570,7 +570,7 @@ fn a_picker_that_returns_is_hungry_and_has_no_work() {
     on_the_way(&mut ctx, u, FAR);
     run(&mut ctx);
     assert_eq!((u.state(&ctx), u.rations(&ctx), u.work_tile(&ctx)), (5, 4, FAR));
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     run(&mut ctx);
     assert!(stopped(&ctx, u));
     assert_eq!((u.rations(&ctx), u.work_tile(&ctx)), (0, NONE));
@@ -591,7 +591,7 @@ fn gatherers_start_work_on_a_tile_of_their_class() {
             run(&mut ctx);
             assert_eq!(u.phase(&ctx) == 1, starts, "type {kind:#x}, class {c:#x}");
             if starts {
-                assert_eq!((u.byte_8b(&ctx), u.frame(&ctx)), (60, 0));
+                assert_eq!((u.counter(&ctx), u.frame(&ctx)), (60, 0));
             }
         }
     }
@@ -609,7 +609,7 @@ fn gatherers_look_for_a_free_tile_of_their_class_nearby() {
         let u = worker(&mut ctx, kind, 0);
         run(&mut ctx);
         let to = HERE + 0x400;
-        assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.work_tile(&ctx)), (0, to, to), "type {kind:#x}");
+        assert_eq!((u.phase(&ctx), u.goal(&ctx), u.work_tile(&ctx)), (0, to, to), "type {kind:#x}");
         assert_eq!(sound_of(&ctx, u), None);
     }
 }
@@ -635,12 +635,12 @@ fn a_farmer_with_no_field_nearby_complains_and_goes_home() {
         let u = worker(&mut ctx, FARMER, 0);
         send(&mut ctx, u, mode, dest);
         run(&mut ctx);
-        assert_eq!((u.state(&ctx), u.tile_7e(&ctx), u.dest_mode(&ctx)), (2, to, NOWHERE));
+        assert_eq!((u.state(&ctx), u.goal(&ctx), u.dest_mode(&ctx)), (2, to, NOWHERE));
         assert_eq!(sound_of(&ctx, u), Some((0x1000, 0x100)));
     }
     let u = worker(&mut ctx, FARMER, 0);
     run(&mut ctx);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx)), (5, HERE));
+    assert_eq!((u.state(&ctx), u.goal(&ctx)), (5, HERE));
 }
 
 #[test]
@@ -651,7 +651,7 @@ fn a_full_farmer_starts_the_work_phase_at_once() {
     give(&mut ctx, u, 1, 4);
     on_the_way(&mut ctx, u, FAR);
     run(&mut ctx);
-    assert_eq!((u.phase(&ctx), u.byte_8b(&ctx), u.tile_7e(&ctx)), (1, 100, FAR));
+    assert_eq!((u.phase(&ctx), u.counter(&ctx), u.goal(&ctx)), (1, 100, FAR));
 }
 
 #[test]
@@ -661,13 +661,13 @@ fn gathering_animates_until_the_counter_runs_out() {
     for kind in [FARMER, HARVESTER] {
         set_class(&mut ctx, HERE, 0x20, 0);
         let u = worker(&mut ctx, kind, 1);
-        u.set_byte_8b(&mut ctx, 9);
+        u.set_counter(&mut ctx, 9);
         u.set_frame(&mut ctx, 3);
         u.set_frame_delay(&mut ctx, 2);
         run(&mut ctx);
-        assert_eq!((u.frame(&ctx), u.byte_8b(&ctx)), (3, 8));
+        assert_eq!((u.frame(&ctx), u.counter(&ctx)), (3, 8));
         run(&mut ctx);
-        assert_eq!((u.frame(&ctx), u.byte_8b(&ctx)), (0, 7), "four frames, then the first again");
+        assert_eq!((u.frame(&ctx), u.counter(&ctx)), (0, 7), "four frames, then the first again");
         assert_eq!((load(&ctx, u).len(), class(&ctx, HERE).0), (0, 0x20));
     }
 }
@@ -684,7 +684,7 @@ fn gatherers_take_a_piece_and_move_to_the_next_tile() {
             set_class(&mut ctx, HERE, before, 0);
             block(&mut ctx, HERE);
             let u = worker(&mut ctx, kind, 1);
-            u.set_byte_8b(&mut ctx, 1);
+            u.set_counter(&mut ctx, 1);
             u.set_frame(&mut ctx, 2);
             if after != 0 {
                 // Its own tile still counts as a field: leave only that one.
@@ -693,7 +693,7 @@ fn gatherers_take_a_piece_and_move_to_the_next_tile() {
             run(&mut ctx);
             assert_eq!((class(&ctx, HERE).0, load(&ctx, u)), (after, vec![(2, 1)]), "type {kind:#x}");
             let to = if after != 0 { HERE } else { HERE + 1 };
-            assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.work_tile(&ctx)), (0, to, to), "type {kind:#x}");
+            assert_eq!((u.phase(&ctx), u.goal(&ctx), u.work_tile(&ctx)), (0, to, to), "type {kind:#x}");
             assert_eq!(u.frame(&ctx), 0);
             set_class(&mut ctx, HERE + 1, 0x1e, 0);
         }
@@ -708,7 +708,7 @@ fn a_farmer_with_the_clan_bonus_takes_two_pieces_if_they_fit() {
     for (slots, pieces) in [(4, 2), (1, 1)] {
         let u = worker(&mut ctx, FARMER, 1);
         u.set_list_slots(&mut ctx, slots);
-        u.set_byte_8b(&mut ctx, 1);
+        u.set_counter(&mut ctx, 1);
         run(&mut ctx);
         assert_eq!(load(&ctx, u).len(), pieces);
     }
@@ -723,7 +723,7 @@ fn a_full_farmer_carries_its_load_to_the_building() {
     give(&mut ctx, u, 1, 4);
     send(&mut ctx, u, TO_BUILDING, HOUSE);
     run(&mut ctx);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.order_target(&ctx)), (2, 0x2020, HOUSE));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx), u.order_target(&ctx)), (2, 0x2020, HOUSE));
     // No building set.
     let u = worker(&mut ctx, FARMER, 1);
     give(&mut ctx, u, 1, 4);
@@ -743,7 +743,7 @@ fn a_full_harvester_opens_the_mill_and_drives_beside_it() {
     send(&mut ctx, u, TO_BUILDING, HOUSE);
     run(&mut ctx);
     // Two columns right of the centre, one row up.
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.order_target(&ctx)), (2, 0x2020 + CENTRE - 0xfe, HOUSE));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx), u.order_target(&ctx)), (2, 0x2020 + CENTRE - 0xfe, HOUSE));
     assert_eq!(mill.training_active(&ctx), 1);
 }
 
@@ -762,13 +762,13 @@ fn a_full_gatherer_carries_its_load_to_a_food_tile() {
         set_class(&mut ctx, FAR, 0, 0);
         let u = full(&mut ctx);
         run(&mut ctx);
-        assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.dest(&ctx)), (2, FAR, FAR), "type {kind:#x}");
+        assert_eq!((u.phase(&ctx), u.goal(&ctx), u.dest(&ctx)), (2, FAR, FAR), "type {kind:#x}");
         // The tile is something else: food markers nearby, else any empty tile.
         set_class(&mut ctx, FAR, 5, 0);
         set_class(&mut ctx, FAR + 4, 0x43, 1);
         let u = full(&mut ctx);
         run(&mut ctx);
-        assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.dest(&ctx)), (2, FAR + 4, FAR + 4), "type {kind:#x}");
+        assert_eq!((u.phase(&ctx), u.goal(&ctx), u.dest(&ctx)), (2, FAR + 4, FAR + 4), "type {kind:#x}");
         set_class(&mut ctx, FAR + 4, 0, 0);
         let u = full(&mut ctx);
         run(&mut ctx);
@@ -791,13 +791,13 @@ fn a_full_gatherer_with_nowhere_to_go_stops() {
         for mode in [NOWHERE, TO_TILE] {
             let u = worker(&mut ctx, kind, 1);
             u.set_load_count(&mut ctx, 4);
-            u.set_tile_7c(&mut ctx, HERE + 1);
+            u.set_next_tile(&mut ctx, HERE + 1);
             send(&mut ctx, u, mode, FAR);
             run(&mut ctx);
             assert!(stopped(&ctx, u), "type {kind:#x} mode {mode}");
             // The harvester also gives up its target tile for the one it is rolling onto.
             let to = if kind == HARVESTER { HERE + 1 } else { HERE };
-            assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (1, to), "type {kind:#x} mode {mode}");
+            assert_eq!((u.phase(&ctx), u.goal(&ctx)), (1, to), "type {kind:#x} mode {mode}");
         }
     }
 }
@@ -812,10 +812,10 @@ fn a_harvester_parks_beside_the_mill_and_turns_to_it() {
     u.set_order_target(&mut ctx, HOUSE);
     run(&mut ctx);
     let place = 0x2020 + CENTRE - 0xfe;
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (2, place));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (2, place));
     u.set_tile(&mut ctx, place);
     run(&mut ctx);
-    assert_eq!((u.phase(&ctx), u.facing_want(&ctx), u.byte_8b(&ctx)), (3, 9, 50));
+    assert_eq!((u.phase(&ctx), u.facing_want(&ctx), u.counter(&ctx)), (3, 9, 50));
 }
 
 #[test]
@@ -835,7 +835,7 @@ fn a_harvester_unloads_when_it_faces_a_fully_raised_mill() {
     assert_eq!((mill.level_rising(&ctx), u.phase(&ctx)), (1, 3));
     mill.set_level(&mut ctx, 0xf);
     run(&mut ctx);
-    assert_eq!((u.phase(&ctx), u.byte_8b(&ctx)), (4, 50));
+    assert_eq!((u.phase(&ctx), u.counter(&ctx)), (4, 50));
 }
 
 #[test]
@@ -850,21 +850,21 @@ fn a_harvester_delivers_to_a_tile_or_right_beside_it() {
     };
     // Free and elsewhere, even next to it: go there.
     let u = carry(&mut ctx, HERE + 3);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (2, HERE + 3));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (2, HERE + 3));
     // There.
     let u = carry(&mut ctx, HERE);
-    assert_eq!((u.phase(&ctx), u.byte_8b(&ctx), u.dest(&ctx)), (4, 10, HERE));
+    assert_eq!((u.phase(&ctx), u.counter(&ctx), u.dest(&ctx)), (4, 10, HERE));
     // Taken: near enough is good enough, further away it waits.
     block(&mut ctx, HERE + 3);
     let u = carry(&mut ctx, HERE + 3);
-    assert_eq!((u.phase(&ctx), u.byte_8b(&ctx), u.dest(&ctx)), (4, 10, HERE));
+    assert_eq!((u.phase(&ctx), u.counter(&ctx), u.dest(&ctx)), (4, 10, HERE));
     block(&mut ctx, HERE + 4);
     let u = carry(&mut ctx, HERE + 4);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.dest(&ctx)), (2, HERE, HERE + 4));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx), u.dest(&ctx)), (2, HERE, HERE + 4));
     // Nowhere to go.
     let u = worker(&mut ctx, HARVESTER, 2);
     run(&mut ctx);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (2, HERE));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (2, HERE));
 }
 
 #[test]
@@ -876,15 +876,15 @@ fn a_harvester_unloads_piece_by_piece() {
     let u = worker(&mut ctx, HARVESTER, 4);
     send(&mut ctx, u, TO_BUILDING, HOUSE);
     give(&mut ctx, u, 1, 2);
-    u.set_byte_8b(&mut ctx, 2);
+    u.set_counter(&mut ctx, 2);
     run(&mut ctx);
-    assert_eq!((u.byte_8b(&ctx), stocks(&ctx, HUMAN)), (1, (10, 20, 30)));
+    assert_eq!((u.counter(&ctx), stocks(&ctx, HUMAN)), (1, (10, 20, 30)));
     run(&mut ctx);
-    assert_eq!((u.byte_8b(&ctx), stocks(&ctx, HUMAN)), (50, (11, 20, 30)));
+    assert_eq!((u.counter(&ctx), stocks(&ctx, HUMAN)), (50, (11, 20, 30)));
     assert_eq!(load(&ctx, u), [(2, 1)]);
     // Onto a tile: all at once.
     send(&mut ctx, u, TO_TILE, HERE);
-    u.set_byte_8b(&mut ctx, 1);
+    u.set_counter(&mut ctx, 1);
     give(&mut ctx, u, 1, 1);
     run(&mut ctx);
     assert_eq!((load(&ctx, u), class(&ctx, HERE)), (vec![], (0x43, 2)));
@@ -892,7 +892,7 @@ fn a_harvester_unloads_piece_by_piece() {
     let u = worker(&mut ctx, HARVESTER, 4);
     send(&mut ctx, u, NOWHERE, NONE);
     give(&mut ctx, u, 1, 1);
-    u.set_byte_8b(&mut ctx, 1);
+    u.set_counter(&mut ctx, 1);
     run(&mut ctx);
     assert_eq!((load(&ctx, u).len(), u.phase(&ctx)), (1, 4));
 }
@@ -918,7 +918,7 @@ fn an_empty_harvester_releases_the_mill_and_goes_back() {
     u.set_work_tile(&mut ctx, FAR);
     run(&mut ctx);
     assert_eq!((state(&ctx, mill), u.order_target(&ctx)), ((0, 0), NONE));
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.state(&ctx)), (0, FAR, 5));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx), u.state(&ctx)), (0, FAR, 5));
 }
 
 #[test]
@@ -929,9 +929,9 @@ fn an_empty_farmer_goes_back_to_its_field_or_stops() {
         let u = worker(&mut ctx, FARMER, 3);
         send(&mut ctx, u, TO_TILE, HERE);
         u.set_work_tile(&mut ctx, work_tile);
-        u.set_byte_8b(&mut ctx, 1);
+        u.set_counter(&mut ctx, 1);
         run(&mut ctx);
         assert_eq!((u.phase(&ctx), stopped(&ctx, u)), (phase, work_tile == NONE));
-        assert_eq!(u.tile_7e(&ctx), if work_tile == NONE { HERE } else { FAR });
+        assert_eq!(u.goal(&ctx), if work_tile == NONE { HERE } else { FAR });
     }
 }

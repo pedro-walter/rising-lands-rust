@@ -6,29 +6,31 @@
 use super::building_walk::at_rest;
 use super::ops::set_tile_7e_and_deselect;
 use super::walk::{order_step, rec, set_state_and_deselect};
+use crate::layout::units::Unit;
 use crate::map::{scan, tiles};
 use crate::misc::util::dist_sq;
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, port};
 use crate::{buildings, economy, groups, lists, rng};
 
 /// Whether the list (+0x70 entries) has room for one more entry (capacity +0xc).
-fn has_room(ctx: &Ctx, r: u32) -> bool {
-    (ctx.rd16(r + 0x70) as u32) < ctx.rd16(r + 0xc) as u32
+fn has_room(ctx: &Ctx, r: Unit) -> bool {
+    (r.load_count(ctx) as u32) < r.list_slots(ctx) as u32
 }
 
 /// The class byte of the goods kind in +0x84.
-fn goods_class(ctx: &Ctx, r: u32) -> u8 {
-    ctx.rd8(r + 0x84).wrapping_add(0x42)
+fn goods_class(ctx: &Ctx, r: Unit) -> u8 {
+    r.action_marker(ctx).wrapping_add(0x42)
 }
 
 /// Appends an entry of kind 2 with `value` to the list: the count (+0x70) and the list length
 /// (+0xa) grow, the kind byte and the value word are stored at the old length.
-fn list_push(ctx: &mut Ctx, r: u32, value: u16) {
-    ctx.wr16(r + 0x70, ctx.rd16(r + 0x70).wrapping_add(1));
-    let idx = ctx.rd16(r + 0xa) as u32;
-    ctx.wr8(r + 0xa + idx + 0x42, 2);
-    ctx.wr16(r + 0xa + 6 + idx * 2, value);
-    ctx.wr16(r + 0xa, (idx as u16).wrapping_add(1));
+fn list_push(ctx: &mut Ctx, r: Unit, value: u16) {
+    let load_count = r.load_count(ctx).wrapping_add(1);
+    r.set_load_count(ctx, load_count);
+    let idx = r.load_len(ctx) as u32;
+    r.set_load_kinds(ctx, idx, 2);
+    r.set_load_values(ctx, idx, value);
+    r.set_load_len(ctx, (idx as u16).wrapping_add(1));
 }
 
 /// The free tile of the class around `tile` within `radius` for unit `slot` ([`scan::find_free_tile`]
@@ -39,22 +41,22 @@ fn find_near(ctx: &mut Ctx, slot: u16, tile: u16, radius: u32, class: u8) -> u16
 
 /// The tile around the unit scattered by two random draws: its tile plus 0 to 4 in x, minus 2 in
 /// x and 2 in y, plus 0 to 4 rows (the second draw is shifted by a row each).
-fn scatter(ctx: &mut Ctx, r: u32) -> u16 {
-    let tile = (ctx.rd16(r + 8) as u32).wrapping_add(rng::rand(ctx) % 5);
+fn scatter(ctx: &mut Ctx, r: Unit) -> u16 {
+    let tile = (r.tile(ctx) as u32).wrapping_add(rng::rand(ctx) % 5);
     let rows = (rng::rand(ctx) % 5) << 8;
     tile.wrapping_sub(2).wrapping_add(rows.wrapping_sub(0x200)) as u16
 }
 
 /// Whether the unit's tile is more than 4 tiles (squared distance 0x10) from the tile in +0x80.
-fn far_from_goal(ctx: &mut Ctx, r: u32) -> bool {
-    let (a, b) = (ctx.rd16(r + 0x80) as u32, ctx.rd16(r + 8) as u32);
+fn far_from_goal(ctx: &mut Ctx, r: Unit) -> bool {
+    let (a, b) = (r.dest(ctx) as u32, r.tile(ctx) as u32);
     dist_sq(ctx, (b % 0x100) as u16, (b / 0x100) as u16, (a % 0x100) as u16, (a / 0x100) as u16) > 0x10
 }
 
 /// Sets phase `phase` and the counter (+0x8b).
-fn set_phase(ctx: &mut Ctx, r: u32, phase: u8, counter: u8) {
-    ctx.wr8(r + 0x89, phase);
-    ctx.wr8(r + 0x8b, counter);
+fn set_phase(ctx: &mut Ctx, r: Unit, phase: u8, counter: u8) {
+    r.set_phase(ctx, phase);
+    r.set_counter(ctx, counter);
 }
 
 /// Guest `0x44e35c`: a carrier that buys goods for its list (the goods kind is +0x84, the target
@@ -75,7 +77,7 @@ pub fn supply_step(ctx: &mut Ctx, slot: u16) {
 
 fn supply_body(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
-    match ctx.rd8(r + 0x89) {
+    match r.phase(ctx) {
         0 => supply_0(ctx, slot, r),
         1 => supply_1(ctx, slot, r),
         2 => supply_2(ctx, slot, r),
@@ -84,71 +86,69 @@ fn supply_body(ctx: &mut Ctx, slot: u16) {
     }
 }
 
-fn supply_0(ctx: &mut Ctx, slot: u16, r: u32) {
+fn supply_0(ctx: &mut Ctx, slot: u16, r: Unit) {
     if !has_room(ctx, r) {
         set_phase(ctx, r, 1, 10);
         return;
     }
-    if ctx.rd16(r + 8) != ctx.rd16(r + 0x7e)
-        && buildings::area::touches_footprint(ctx, ctx.rd16(r + 0xc0), ctx.rd16(r + 8) as u32) & 0xff == 0
+    if r.tile(ctx) != r.goal(ctx)
+        && buildings::area::touches_footprint(ctx, r.order_target(ctx), r.tile(ctx) as u32) & 0xff == 0
     {
         order_step(ctx, slot);
         return;
     }
-    if buildings::area::touches_footprint(ctx, ctx.rd16(r + 0xc0), ctx.rd16(r + 8) as u32) & 0xff != 0 {
+    if buildings::area::touches_footprint(ctx, r.order_target(ctx), r.tile(ctx) as u32) & 0xff != 0 {
         set_phase(ctx, r, 1, 10);
         return;
     }
-    let centre = buildings::area::occupied_centre(ctx, ctx.rd16(r + 0xc0)) as u16;
+    let centre = buildings::area::occupied_centre(ctx, r.order_target(ctx)) as u16;
     set_tile_7e_and_deselect(ctx, slot, centre);
 }
 
-fn supply_1(ctx: &mut Ctx, slot: u16, r: u32) {
+fn supply_1(ctx: &mut Ctx, slot: u16, r: Unit) {
     let mut full = false;
     if !has_room(ctx, r) {
         full = true;
     } else {
-        let counter = ctx.rd8(r + 0x8b).wrapping_sub(1);
-        ctx.wr8(r + 0x8b, counter);
+        let counter = r.counter(ctx).wrapping_sub(1);
+        r.set_counter(ctx, counter);
         if counter == 0 {
-            let goods = ctx.rd16(r + 0x84);
-            let owner = ctx.rd8(r);
+            let goods = r.action_arg(ctx);
+            let owner = r.owner(ctx);
             // The clan is pushed.
             let (f, s, m) = ((goods == 1) as u16, (goods == 2) as u16, (goods == 0) as u16);
             if economy::stock::can_afford(ctx, f, s, m, owner) {
                 economy::storage::spend(ctx, goods as u8, 1, owner);
                 list_push(ctx, r, goods);
-                ctx.wr8(r + 0x8b, 10);
+                r.set_counter(ctx, 10);
             }
         }
     }
     if !full {
         return;
     }
-    match ctx.rd8(r + 0x82) {
+    match r.dest_mode(ctx) {
         2 => {
-            if ctx.rd16(r + 0x80) == 0xffff {
+            if r.dest(ctx) == 0xffff {
                 set_state_and_deselect(ctx, slot, r, 7);
             } else {
-                let centre = buildings::area::occupied_centre(ctx, ctx.rd16(r + 0x80)) as u16;
-                ctx.wr8(r + 0x89, 2);
+                let centre = buildings::area::occupied_centre(ctx, r.dest(ctx)) as u16;
+                r.set_phase(ctx, 2);
                 set_tile_7e_and_deselect(ctx, slot, centre);
             }
         }
         1 => {
-            ctx.wr8(r + 0x89, 2);
-            set_tile_7e_and_deselect(ctx, slot, ctx.rd16(r + 0x80));
+            r.set_phase(ctx, 2);
+            set_tile_7e_and_deselect(ctx, slot, r.dest(ctx));
         }
         _ => {}
     }
 }
 
-fn supply_2(ctx: &mut Ctx, slot: u16, r: u32) {
-    match ctx.rd8(r + 0x82) {
+fn supply_2(ctx: &mut Ctx, slot: u16, r: Unit) {
+    match r.dest_mode(ctx) {
         2 => {
-            if at_rest(ctx, r)
-                && buildings::area::touches_footprint(ctx, ctx.rd16(r + 0x80), ctx.rd16(r + 8) as u32) & 0xff != 0
-            {
+            if at_rest(ctx, r) && buildings::area::touches_footprint(ctx, r.dest(ctx), r.tile(ctx) as u32) & 0xff != 0 {
                 lists::leave(ctx, slot);
                 set_phase(ctx, r, 3, 10);
             } else {
@@ -156,20 +156,20 @@ fn supply_2(ctx: &mut Ctx, slot: u16, r: u32) {
             }
         }
         1 => {
-            if ctx.rd16(r + 8) != ctx.rd16(r + 0x7e) {
+            if r.tile(ctx) != r.goal(ctx) {
                 order_step(ctx, slot);
                 return;
             }
             if far_from_goal(ctx, r) {
-                set_tile_7e_and_deselect(ctx, slot, ctx.rd16(r + 0x80));
+                set_tile_7e_and_deselect(ctx, slot, r.dest(ctx));
                 return;
             }
             let class = goods_class(ctx, r);
-            if tiles::tile_takes_class(ctx, ctx.rd16(r + 8) as u32, class) & 0xff != 0 {
+            if tiles::tile_takes_class(ctx, r.tile(ctx) as u32, class) & 0xff != 0 {
                 set_phase(ctx, r, 3, 10);
                 return;
             }
-            let found = tiles::find_free_tile_for_class(ctx, ctx.rd16(r + 0x80) as u32, class, slot) as u16;
+            let found = tiles::find_free_tile_for_class(ctx, r.dest(ctx) as u32, class, slot) as u16;
             if found != 0xffff {
                 set_tile_7e_and_deselect(ctx, slot, found);
             }
@@ -178,31 +178,31 @@ fn supply_2(ctx: &mut Ctx, slot: u16, r: u32) {
     }
 }
 
-fn supply_3(ctx: &mut Ctx, slot: u16, r: u32) {
-    let counter = ctx.rd8(r + 0x8b).wrapping_sub(1);
-    ctx.wr8(r + 0x8b, counter);
+fn supply_3(ctx: &mut Ctx, slot: u16, r: Unit) {
+    let counter = r.counter(ctx).wrapping_sub(1);
+    r.set_counter(ctx, counter);
     if counter != 0 {
         return;
     }
-    ctx.wr8(r + 0x8b, 10);
-    let goods = ctx.rd16(r + 0x84);
-    if groups::count_matching(ctx, r + 0xa, 2, goods) & 0xffff != 0 {
-        match ctx.rd8(r + 0x82) {
+    r.set_counter(ctx, 10);
+    let goods = r.action_arg(ctx);
+    if groups::count_matching(ctx, r.load().addr, 2, goods) & 0xffff != 0 {
+        match r.dest_mode(ctx) {
             2 => {
-                buildings::deposit::deliver(ctx, goods as u8, 1, ctx.rd8(r), ctx.rd16(r + 0x80));
-                groups::remove(ctx, r + 0xa, 2, goods);
+                buildings::deposit::deliver(ctx, goods as u8, 1, r.owner(ctx), r.dest(ctx));
+                groups::remove(ctx, r.load().addr, 2, goods);
             }
             1 => super::events::group_action(ctx, slot, 2, goods),
             _ => {}
         }
         return;
     }
-    if ctx.rd16(r + 0xb2) == 0xffff {
+    if r.work_tile(ctx) == 0xffff {
         set_state_and_deselect(ctx, slot, r, 7);
         return;
     }
-    ctx.wr8(r + 0x89, 0);
-    set_tile_7e_and_deselect(ctx, slot, ctx.rd16(r + 0xb2));
+    r.set_phase(ctx, 0);
+    set_tile_7e_and_deselect(ctx, slot, r.work_tile(ctx));
 }
 
 /// Guest `0x44ea78`: a carrier that collects markers from the map (the goods kind is +0x84, the
@@ -224,7 +224,7 @@ pub fn collect_step(ctx: &mut Ctx, slot: u16) {
 
 fn collect_body(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
-    match ctx.rd8(r + 0x89) {
+    match r.phase(ctx) {
         0 => collect_0(ctx, slot, r),
         1 => collect_1(ctx, slot, r),
         2 => collect_2(ctx, slot, r),
@@ -233,39 +233,39 @@ fn collect_body(ctx: &mut Ctx, slot: u16) {
     }
 }
 
-fn collect_0(ctx: &mut Ctx, slot: u16, r: u32) {
+fn collect_0(ctx: &mut Ctx, slot: u16, r: Unit) {
     if !has_room(ctx, r) {
         set_phase(ctx, r, 1, 10);
-        ctx.wr8(r + 0xa4, 0);
+        r.set_frame(ctx, 0);
         return;
     }
-    if ctx.rd16(r + 0x7e) != ctx.rd16(r + 8) {
+    if r.goal(ctx) != r.tile(ctx) {
         order_step(ctx, slot);
         return;
     }
-    if tiles::tile_marker_index_reg(ctx, ctx.rd16(r + 8)) & 0xff == ctx.rd16(r + 0x84) as u32 {
+    if tiles::tile_marker_index_reg(ctx, r.tile(ctx)) & 0xff == r.action_arg(ctx) as u32 {
         set_phase(ctx, r, 1, 10);
-        ctx.wr8(r + 0xa4, 0);
+        r.set_frame(ctx, 0);
         return;
     }
     let class = goods_class(ctx, r);
-    let found = find_near(ctx, slot, ctx.rd16(r + 0xb2), 5, class);
+    let found = find_near(ctx, slot, r.work_tile(ctx), 5, class);
     if found == 0xffff {
-        super::orders::send_to(ctx, slot, ctx.rd16(r + 0x7c));
+        super::orders::send_to(ctx, slot, r.next_tile(ctx));
     } else {
         set_tile_7e_and_deselect(ctx, slot, found);
     }
 }
 
-fn collect_1(ctx: &mut Ctx, slot: u16, r: u32) {
+fn collect_1(ctx: &mut Ctx, slot: u16, r: Unit) {
     let mut full = false;
     if !has_room(ctx, r) {
         full = true;
     } else {
-        let counter = ctx.rd8(r + 0x8b).wrapping_sub(1);
-        ctx.wr8(r + 0x8b, counter);
+        let counter = r.counter(ctx).wrapping_sub(1);
+        r.set_counter(ctx, counter);
         if counter == 0 {
-            let marker = tiles::tile_marker_count_down(ctx, ctx.rd16(r + 8) as u32) as u8;
+            let marker = tiles::tile_marker_count_down(ctx, r.tile(ctx) as u32) as u8;
             list_push(ctx, r, marker as u16);
             let class = goods_class(ctx, r);
             let tile = scatter(ctx, r);
@@ -273,43 +273,44 @@ fn collect_1(ctx: &mut Ctx, slot: u16, r: u32) {
             if found == 0xffff || !has_room(ctx, r) {
                 full = true;
             } else {
-                ctx.wr8(r + 0xa4, 0);
+                r.set_frame(ctx, 0);
                 set_tile_7e_and_deselect(ctx, slot, found);
-                ctx.wr8(r + 0x89, 0);
+                r.set_phase(ctx, 0);
             }
         }
     }
     if !full {
         return;
     }
-    match ctx.rd8(r + 0x82) {
+    match r.dest_mode(ctx) {
         2 => {
-            ctx.wr16(r + 0xc0, ctx.rd16(r + 0x80));
-            if ctx.rd16(r + 0xc0) == 0xffff {
+            let order_target = r.dest(ctx);
+            r.set_order_target(ctx, order_target);
+            if r.order_target(ctx) == 0xffff {
                 super::orders::send_to(ctx, slot, 0);
             } else {
-                let centre = buildings::area::occupied_centre(ctx, ctx.rd16(r + 0xc0)) as u16;
-                ctx.wr8(r + 0x89, 2);
+                let centre = buildings::area::occupied_centre(ctx, r.order_target(ctx)) as u16;
+                r.set_phase(ctx, 2);
                 set_tile_7e_and_deselect(ctx, slot, centre);
             }
         }
         1 => {
-            ctx.wr8(r + 0x89, 2);
-            set_tile_7e_and_deselect(ctx, slot, ctx.rd16(r + 0x80));
+            r.set_phase(ctx, 2);
+            set_tile_7e_and_deselect(ctx, slot, r.dest(ctx));
         }
         _ => {}
     }
 }
 
-fn collect_2(ctx: &mut Ctx, slot: u16, r: u32) {
-    match ctx.rd8(r + 0x82) {
+fn collect_2(ctx: &mut Ctx, slot: u16, r: Unit) {
+    match r.dest_mode(ctx) {
         2 => {
-            if buildings::is_state_3(ctx, ctx.rd16(r + 0xc0)) != 0 {
-                super::orders::send_to(ctx, slot, ctx.rd16(r + 0x7e));
+            if buildings::is_state_3(ctx, r.order_target(ctx)) != 0 {
+                super::orders::send_to(ctx, slot, r.goal(ctx));
                 return;
             }
             if at_rest(ctx, r)
-                && buildings::area::touches_footprint(ctx, ctx.rd16(r + 0xc0), ctx.rd16(r + 8) as u32) & 0xff != 0
+                && buildings::area::touches_footprint(ctx, r.order_target(ctx), r.tile(ctx) as u32) & 0xff != 0
             {
                 set_phase(ctx, r, 3, 10);
             } else {
@@ -317,20 +318,20 @@ fn collect_2(ctx: &mut Ctx, slot: u16, r: u32) {
             }
         }
         1 => {
-            if ctx.rd16(r + 8) != ctx.rd16(r + 0x7e) {
+            if r.tile(ctx) != r.goal(ctx) {
                 order_step(ctx, slot);
                 return;
             }
             if far_from_goal(ctx, r) {
-                set_tile_7e_and_deselect(ctx, slot, ctx.rd16(r + 0x80));
+                set_tile_7e_and_deselect(ctx, slot, r.dest(ctx));
                 return;
             }
             let class = goods_class(ctx, r);
-            if tiles::tile_takes_class(ctx, ctx.rd16(r + 8) as u32, class) & 0xff != 0 {
+            if tiles::tile_takes_class(ctx, r.tile(ctx) as u32, class) & 0xff != 0 {
                 set_phase(ctx, r, 3, 10);
                 return;
             }
-            let found = tiles::find_free_tile_for_class(ctx, ctx.rd16(r + 0x80) as u32, class, slot) as u16;
+            let found = tiles::find_free_tile_for_class(ctx, r.dest(ctx) as u32, class, slot) as u16;
             if found != 0xffff {
                 set_tile_7e_and_deselect(ctx, slot, found);
             }
@@ -339,39 +340,39 @@ fn collect_2(ctx: &mut Ctx, slot: u16, r: u32) {
     }
 }
 
-fn collect_3(ctx: &mut Ctx, slot: u16, r: u32) {
-    if buildings::is_state_3(ctx, ctx.rd16(r + 0xc0)) != 0 {
-        super::orders::send_to(ctx, slot, ctx.rd16(r + 0x7e));
+fn collect_3(ctx: &mut Ctx, slot: u16, r: Unit) {
+    if buildings::is_state_3(ctx, r.order_target(ctx)) != 0 {
+        super::orders::send_to(ctx, slot, r.goal(ctx));
     }
-    let counter = ctx.rd8(r + 0x8b).wrapping_sub(1);
-    ctx.wr8(r + 0x8b, counter);
+    let counter = r.counter(ctx).wrapping_sub(1);
+    r.set_counter(ctx, counter);
     if counter != 0 {
         return;
     }
-    ctx.wr8(r + 0x8b, 10);
-    let goods = ctx.rd16(r + 0x84);
-    if groups::count_matching(ctx, r + 0xa, 2, goods) & 0xffff != 0 {
-        match ctx.rd8(r + 0x82) {
+    r.set_counter(ctx, 10);
+    let goods = r.action_arg(ctx);
+    if groups::count_matching(ctx, r.load().addr, 2, goods) & 0xffff != 0 {
+        match r.dest_mode(ctx) {
             2 => {
-                buildings::deposit::deliver(ctx, goods as u8, 1, ctx.rd8(r), ctx.rd16(r + 0x80));
-                groups::remove(ctx, r + 0xa, 2, goods);
+                buildings::deposit::deliver(ctx, goods as u8, 1, r.owner(ctx), r.dest(ctx));
+                groups::remove(ctx, r.load().addr, 2, goods);
             }
             1 => super::events::group_action(ctx, slot, 2, goods),
             _ => return,
         }
-        ctx.wr8(r + 0x8b, 10);
+        r.set_counter(ctx, 10);
         return;
     }
-    if ctx.rd16(r + 0xb2) == 0xffff {
+    if r.work_tile(ctx) == 0xffff {
         set_state_and_deselect(ctx, slot, r, 7);
         return;
     }
     let class = goods_class(ctx, r);
-    let found = find_near(ctx, slot, ctx.rd16(r + 0xb2), 5, class);
+    let found = find_near(ctx, slot, r.work_tile(ctx), 5, class);
     if found == 0xffff {
         set_state_and_deselect(ctx, slot, r, 7);
-    } else if found != ctx.rd16(r + 0x80) {
-        ctx.wr8(r + 0x89, 0);
+    } else if found != r.dest(ctx) {
+        r.set_phase(ctx, 0);
         set_tile_7e_and_deselect(ctx, slot, found);
     }
 }
@@ -393,33 +394,33 @@ pub fn carrier_step(ctx: &mut Ctx, slot: u16) {
 
 fn carrier_body(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
-    let own_phases = matches!(ctx.rd8(r + 1), 0xb..=0x11);
-    if !own_phases || ctx.rd8(r + 0x82) == 1 {
+    let own_phases = matches!(r.kind(ctx), 0xb..=0x11);
+    if !own_phases || r.dest_mode(ctx) == 1 {
         collect_step(ctx, slot);
         return;
     }
-    match ctx.rd8(r + 0x89) {
+    match r.phase(ctx) {
         0 => carrier_0(ctx, slot, r),
         1 => carrier_1(ctx, slot, r),
         2 => {
-            if ctx.rd16(r + 0x7e) != ctx.rd16(r + 8) {
+            if r.goal(ctx) != r.tile(ctx) {
                 order_step(ctx, slot);
                 return;
             }
-            ctx.wr8(r + 0x89, 3);
-            if ctx.rd8(r + 0x82) == 2 {
-                ctx.wr8(r + 0x90, 9);
+            r.set_phase(ctx, 3);
+            if r.dest_mode(ctx) == 2 {
+                r.set_facing_want(ctx, 9);
             }
-            ctx.wr8(r + 0x8b, 10);
+            r.set_counter(ctx, 10);
         }
         3 => {
-            if ctx.rd8(r + 0x90) != ctx.rd8(r + 0x91) {
+            if r.facing_want(ctx) != r.facing(ctx) {
                 super::state::turn_step_16(ctx, slot);
                 return;
             }
-            if ctx.rd8(r + 0x82) == 2 {
-                buildings::set_flag_75(ctx, ctx.rd16(r + 0xc0), 1);
-                if buildings::charged_at_0xf(ctx, ctx.rd16(r + 0xc0)) & 0xff == 0 {
+            if r.dest_mode(ctx) == 2 {
+                buildings::set_flag_75(ctx, r.order_target(ctx), 1);
+                if buildings::charged_at_0xf(ctx, r.order_target(ctx)) & 0xff == 0 {
                     return;
                 }
                 set_phase(ctx, r, 4, 0x32);
@@ -432,32 +433,32 @@ fn carrier_body(ctx: &mut Ctx, slot: u16) {
     }
 }
 
-fn carrier_0(ctx: &mut Ctx, slot: u16, r: u32) {
-    if ctx.rd16(r + 0x7e) != ctx.rd16(r + 8) {
+fn carrier_0(ctx: &mut Ctx, slot: u16, r: Unit) {
+    if r.goal(ctx) != r.tile(ctx) {
         order_step(ctx, slot);
         return;
     }
-    if tiles::tile_marker_index_reg(ctx, ctx.rd16(r + 8)) & 0xff == ctx.rd16(r + 0x84) as u32 {
+    if tiles::tile_marker_index_reg(ctx, r.tile(ctx)) & 0xff == r.action_arg(ctx) as u32 {
         set_phase(ctx, r, 1, 10);
-        ctx.wr8(r + 0xa4, 0);
+        r.set_frame(ctx, 0);
         return;
     }
     let class = goods_class(ctx, r);
-    let found = find_near(ctx, slot, ctx.rd16(r + 0xb2), 10, class);
+    let found = find_near(ctx, slot, r.work_tile(ctx), 10, class);
     if found != 0xffff {
         set_tile_7e_and_deselect(ctx, slot, found);
     }
 }
 
-fn carrier_1(ctx: &mut Ctx, slot: u16, r: u32) {
+fn carrier_1(ctx: &mut Ctx, slot: u16, r: Unit) {
     let mut full = false;
     if !has_room(ctx, r) {
         full = true;
     } else {
-        let counter = ctx.rd8(r + 0x8b).wrapping_sub(1);
-        ctx.wr8(r + 0x8b, counter);
+        let counter = r.counter(ctx).wrapping_sub(1);
+        r.set_counter(ctx, counter);
         if counter == 0 {
-            let marker = tiles::tile_marker_count_down(ctx, ctx.rd16(r + 8) as u32) as u8;
+            let marker = tiles::tile_marker_count_down(ctx, r.tile(ctx) as u32) as u8;
             list_push(ctx, r, marker as u16);
             let class = goods_class(ctx, r);
             let tile = scatter(ctx, r);
@@ -465,58 +466,59 @@ fn carrier_1(ctx: &mut Ctx, slot: u16, r: u32) {
             if found == 0xffff {
                 full = true;
             } else {
-                ctx.wr8(r + 0xa4, 0);
+                r.set_frame(ctx, 0);
                 set_tile_7e_and_deselect(ctx, slot, found);
-                ctx.wr8(r + 0x89, 0);
+                r.set_phase(ctx, 0);
             }
         }
     }
     if !full {
         return;
     }
-    match ctx.rd8(r + 0x82) {
+    match r.dest_mode(ctx) {
         2 => {
-            ctx.wr16(r + 0xc0, ctx.rd16(r + 0x80));
-            if ctx.rd16(r + 0xc0) == 0xffff {
-                set_tile_7e_and_deselect(ctx, slot, ctx.rd16(r + 0x7c));
+            let order_target = r.dest(ctx);
+            r.set_order_target(ctx, order_target);
+            if r.order_target(ctx) == 0xffff {
+                set_tile_7e_and_deselect(ctx, slot, r.next_tile(ctx));
             } else {
-                buildings::start_training(ctx, ctx.rd16(r + 0xc0));
-                let centre = buildings::centre_tile(ctx, ctx.rd16(r + 0xc0), 0);
-                ctx.wr8(r + 0x89, 2);
+                buildings::start_training(ctx, r.order_target(ctx));
+                let centre = buildings::centre_tile(ctx, r.order_target(ctx), 0);
+                r.set_phase(ctx, 2);
                 set_tile_7e_and_deselect(ctx, slot, centre.wrapping_sub(0xfe) as u16);
             }
         }
         1 => {
-            ctx.wr8(r + 0x89, 2);
-            set_tile_7e_and_deselect(ctx, slot, ctx.rd16(r + 0x80));
+            r.set_phase(ctx, 2);
+            set_tile_7e_and_deselect(ctx, slot, r.dest(ctx));
         }
         _ => {}
     }
 }
 
-fn carrier_4(ctx: &mut Ctx, slot: u16, r: u32) {
-    let goods = ctx.rd16(r + 0x84);
-    if groups::count_matching(ctx, r + 0xa, 2, goods) & 0xffff == 0 {
-        if ctx.rd8(r + 0x82) == 2 {
-            buildings::set_flag_75(ctx, ctx.rd16(r + 0xc0), 0);
-            buildings::stop_training(ctx, ctx.rd16(r + 0xc0));
+fn carrier_4(ctx: &mut Ctx, slot: u16, r: Unit) {
+    let goods = r.action_arg(ctx);
+    if groups::count_matching(ctx, r.load().addr, 2, goods) & 0xffff == 0 {
+        if r.dest_mode(ctx) == 2 {
+            buildings::set_flag_75(ctx, r.order_target(ctx), 0);
+            buildings::stop_training(ctx, r.order_target(ctx));
         }
-        ctx.wr16(r + 0xc0, 0xffff);
-        ctx.wr8(r + 0x89, 0);
-        set_tile_7e_and_deselect(ctx, slot, ctx.rd16(r + 0xb2));
+        r.set_order_target(ctx, 0xffff);
+        r.set_phase(ctx, 0);
+        set_tile_7e_and_deselect(ctx, slot, r.work_tile(ctx));
         return;
     }
-    let counter = ctx.rd8(r + 0x8b).wrapping_sub(1);
-    ctx.wr8(r + 0x8b, counter);
+    let counter = r.counter(ctx).wrapping_sub(1);
+    r.set_counter(ctx, counter);
     if counter != 0 {
         return;
     }
-    groups::remove(ctx, r + 0xa, 2, goods);
-    if ctx.rd8(r + 0x82) == 2 {
-        buildings::deposit::deliver(ctx, goods as u8, 1, ctx.rd8(r), ctx.rd16(r + 0x80));
-        ctx.wr8(r + 0x8b, 0x32);
+    groups::remove(ctx, r.load().addr, 2, goods);
+    if r.dest_mode(ctx) == 2 {
+        buildings::deposit::deliver(ctx, goods as u8, 1, r.owner(ctx), r.dest(ctx));
+        r.set_counter(ctx, 0x32);
     } else {
         super::events::group_action(ctx, slot, 2, goods);
-        ctx.wr8(r + 0x8b, 10);
+        r.set_counter(ctx, 10);
     }
 }

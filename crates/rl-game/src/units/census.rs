@@ -35,13 +35,13 @@ pub fn recount(ctx: &mut Ctx, ebp: u32) {
         let mut ecx = 0u32;
         for slot in 0..0x320u16 {
             let r = rec(ctx, slot);
-            let state = ctx.rd8(r + 2);
+            let state = r.state(ctx);
             if state == 0 {
                 continue;
             }
             if state != 4 {
-                let kind = ctx.rd8(r + 1);
-                let owner = ctx.rd8(r);
+                let kind = r.kind(ctx);
+                let owner = r.owner(ctx);
                 ecx = (ecx & !0xffff) | (owner as u32) << 8 | kind as u32;
                 if owner != 200 && owner != 4 {
                     let at = UNIT_PAIR_WORDS + owner as u32 * 0x34 + kind as u32 * 2;

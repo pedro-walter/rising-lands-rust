@@ -44,7 +44,7 @@ fn to_unit(ctx: &mut Ctx, u: Unit, tile: u16) {
 }
 
 fn phase(ctx: &Ctx, u: Unit) -> (u8, u8) {
-    (u.phase(ctx), u.byte_8b(ctx))
+    (u.phase(ctx), u.counter(ctx))
 }
 
 #[test]
@@ -59,15 +59,15 @@ fn supply_goes_to_its_target_until_it_touches_it() {
     assert_eq!(u.phase(&ctx), 0);
 
     // Stopped away from the building: sent to its centre.
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     supply_step(&mut ctx, SLOT);
-    assert_eq!((u.tile_7e(&ctx), u.phase(&ctx)), (HOUSE, 0));
+    assert_eq!((u.goal(&ctx), u.phase(&ctx)), (HOUSE, 0));
 
     // Next to it, on the way or not: starts buying.
     for goal in [FAR, HOUSE - 1] {
         u.set_phase(&mut ctx, 0);
         u.set_tile(&mut ctx, HOUSE - 1);
-        u.set_tile_7e(&mut ctx, goal);
+        u.set_goal(&mut ctx, goal);
         supply_step(&mut ctx, SLOT);
         assert_eq!(phase(&ctx, u), (1, 10));
     }
@@ -82,7 +82,7 @@ fn supply_with_a_full_load_starts_phase_one() {
     give(&mut ctx, u, STONE, 4);
     supply_step(&mut ctx, SLOT);
     assert_eq!(phase(&ctx, u), (1, 10));
-    assert_eq!(u.tile_7e(&ctx), HERE);
+    assert_eq!(u.goal(&ctx), HERE);
 }
 
 #[test]
@@ -95,12 +95,12 @@ fn supply_buys_one_piece_every_ten_ticks_from_the_right_stock() {
         let mut ctx = b.ctx();
         stock_up(&mut ctx, HUMAN, have.0, have.1, have.2);
         let u = worker(&mut ctx, 2, 1, goods);
-        u.set_byte_8b(&mut ctx, 2);
+        u.set_counter(&mut ctx, 2);
         supply_step(&mut ctx, SLOT);
-        assert_eq!((load(&ctx, u), u.byte_8b(&ctx)), (vec![], 1), "not yet");
+        assert_eq!((load(&ctx, u), u.counter(&ctx)), (vec![], 1), "not yet");
         supply_step(&mut ctx, SLOT);
         assert_eq!(load(&ctx, u), [(2, goods)]);
-        assert_eq!(u.byte_8b(&ctx), 10);
+        assert_eq!(u.counter(&ctx), 10);
         assert_eq!(stocks(&ctx, HUMAN), left);
     }
 }
@@ -111,7 +111,7 @@ fn supply_takes_nothing_from_an_empty_stock() {
     let mut ctx = b.ctx();
     stock_up(&mut ctx, HUMAN, 0, 0, 0);
     let u = worker(&mut ctx, 2, 1, STONE);
-    u.set_byte_8b(&mut ctx, 1);
+    u.set_counter(&mut ctx, 1);
     supply_step(&mut ctx, SLOT);
     assert_eq!(load(&ctx, u), []);
     assert_eq!(phase(&ctx, u), (1, 0), "the counter runs out and wraps on the next tick");
@@ -125,12 +125,12 @@ fn a_full_supplier_heads_for_its_building_or_unit() {
     to_building(&mut ctx, u);
     give(&mut ctx, u, STONE, 4);
     supply_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (2, HOUSE));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (2, HOUSE));
 
     u.set_phase(&mut ctx, 1);
     to_unit(&mut ctx, u, FAR);
     supply_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (2, FAR));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (2, FAR));
 
     // Without a building it goes idle.
     u.set_phase(&mut ctx, 1);
@@ -141,9 +141,9 @@ fn a_full_supplier_heads_for_its_building_or_unit() {
 
     // No target of either kind: nothing.
     u.set_dest_mode(&mut ctx, 0);
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     supply_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (1, HERE));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (1, HERE));
 }
 
 #[test]
@@ -180,13 +180,13 @@ fn supplier_for_a_unit_finds_a_free_tile_for_its_goods() {
     assert!(stepped(&ctx, u));
 
     // Arrived where it was sent, but more than four tiles from the goal: sent again.
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     supply_step(&mut ctx, SLOT);
-    assert_eq!((u.tile_7e(&ctx), u.phase(&ctx)), (FAR, 2));
+    assert_eq!((u.goal(&ctx), u.phase(&ctx)), (FAR, 2));
 
     // Four tiles from the goal is near enough, and the own tile (empty) takes the goods.
     to_unit(&mut ctx, u, HERE + 4);
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     supply_step(&mut ctx, SLOT);
     assert_eq!(phase(&ctx, u), (3, 10));
 
@@ -194,13 +194,13 @@ fn supplier_for_a_unit_finds_a_free_tile_for_its_goods() {
     u.set_phase(&mut ctx, 2);
     set_class(&mut ctx, HERE, 0x1c, 1);
     supply_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (2, HERE + 4));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (2, HERE + 4));
 
     // No tile anywhere takes them: it waits.
     fill_class(&mut ctx, 0x1c);
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     supply_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (2, HERE));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (2, HERE));
 }
 
 #[test]
@@ -212,25 +212,25 @@ fn supplier_hands_the_goods_to_the_building_one_by_one_then_returns() {
     let h = to_building(&mut ctx, u);
     h.set_state(&mut ctx, 2);
     give(&mut ctx, u, STONE, 2);
-    u.set_byte_8b(&mut ctx, 2);
+    u.set_counter(&mut ctx, 2);
     supply_step(&mut ctx, SLOT);
-    assert_eq!((load(&ctx, u).len(), u.byte_8b(&ctx)), (2, 1), "waits");
+    assert_eq!((load(&ctx, u).len(), u.counter(&ctx)), (2, 1), "waits");
     supply_step(&mut ctx, SLOT);
-    assert_eq!((load(&ctx, u), stocks(&ctx, HUMAN), u.byte_8b(&ctx)), (vec![(2, STONE)], (0, 1, 0), 10));
-    u.set_byte_8b(&mut ctx, 1);
+    assert_eq!((load(&ctx, u), stocks(&ctx, HUMAN), u.counter(&ctx)), (vec![(2, STONE)], (0, 1, 0), 10));
+    u.set_counter(&mut ctx, 1);
     supply_step(&mut ctx, SLOT);
     assert_eq!((load(&ctx, u), stocks(&ctx, HUMAN)), (vec![], (0, 2, 0)));
 
     // Empty: back to its first tile as phase 0.
     u.set_work_tile(&mut ctx, FAR);
-    u.set_byte_8b(&mut ctx, 1);
+    u.set_counter(&mut ctx, 1);
     supply_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.state(&ctx)), (0, FAR, BUSY));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx), u.state(&ctx)), (0, FAR, BUSY));
 
     // Or idle when it has none.
     u.set_phase(&mut ctx, 3);
     u.set_work_tile(&mut ctx, NONE);
-    u.set_byte_8b(&mut ctx, 1);
+    u.set_counter(&mut ctx, 1);
     supply_step(&mut ctx, SLOT);
     assert_eq!(u.state(&ctx), 7);
 }
@@ -242,14 +242,14 @@ fn supplier_puts_the_goods_down_for_a_unit() {
     let u = worker(&mut ctx, 2, 3, STONE);
     to_unit(&mut ctx, u, FAR);
     give(&mut ctx, u, STONE, 3);
-    u.set_byte_8b(&mut ctx, 1);
+    u.set_counter(&mut ctx, 1);
     supply_step(&mut ctx, SLOT);
     assert_eq!((load(&ctx, u), class(&ctx, HERE)), (vec![], (0x42 + STONE as u8, 3)));
 
     // A target of no kind keeps the load.
     u.set_dest_mode(&mut ctx, 0);
     give(&mut ctx, u, STONE, 1);
-    u.set_byte_8b(&mut ctx, 1);
+    u.set_counter(&mut ctx, 1);
     supply_step(&mut ctx, SLOT);
     assert_eq!(load(&ctx, u), [(2, STONE)]);
 }
@@ -261,7 +261,7 @@ fn unknown_phases_do_nothing() {
     let u = worker(&mut ctx, 0xb, 9, STONE);
     for step in [supply_step, collect_step, carrier_step] {
         step(&mut ctx, SLOT);
-        assert_eq!((u.phase(&ctx), u.state(&ctx), u.tile_7e(&ctx)), (9, BUSY, HERE));
+        assert_eq!((u.phase(&ctx), u.state(&ctx), u.goal(&ctx)), (9, BUSY, HERE));
     }
 }
 
@@ -282,7 +282,7 @@ fn collector_starts_on_a_tile_with_its_markers() {
     collect_step(&mut ctx, SLOT);
     assert!(stepped(&ctx, u), "not there yet");
 
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     set_class(&mut ctx, HERE, 0x42 + STONE as u8, 3);
     collect_step(&mut ctx, SLOT);
     assert_eq!((phase(&ctx, u), u.frame(&ctx)), ((1, 10), 0));
@@ -290,7 +290,7 @@ fn collector_starts_on_a_tile_with_its_markers() {
     // A full one starts too, wherever it is.
     u.set_phase(&mut ctx, 0);
     u.set_frame(&mut ctx, 5);
-    u.set_tile_7e(&mut ctx, FAR);
+    u.set_goal(&mut ctx, FAR);
     give(&mut ctx, u, STONE, 4);
     collect_step(&mut ctx, SLOT);
     assert_eq!((phase(&ctx, u), u.frame(&ctx)), ((1, 10), 0));
@@ -303,14 +303,14 @@ fn collector_without_markers_looks_near_its_first_tile_or_goes_back() {
     let u = collector(&mut ctx, 2, 0, STONE);
     set_class(&mut ctx, HERE + 3, 0x42 + STONE as u8, 2);
     collect_step(&mut ctx, SLOT);
-    assert_eq!((u.tile_7e(&ctx), u.phase(&ctx), u.state(&ctx)), (HERE + 3, 0, BUSY));
+    assert_eq!((u.goal(&ctx), u.phase(&ctx), u.state(&ctx)), (HERE + 3, 0, BUSY));
 
     // None within five tiles: sent to the tile it came from.
     set_class(&mut ctx, HERE + 3, 0, 0);
-    u.set_tile_7e(&mut ctx, HERE);
-    u.set_tile_7c(&mut ctx, FAR);
+    u.set_goal(&mut ctx, HERE);
+    u.set_next_tile(&mut ctx, FAR);
     collect_step(&mut ctx, SLOT);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx)), (2, FAR));
+    assert_eq!((u.state(&ctx), u.goal(&ctx)), (2, FAR));
 }
 
 /// Markers of `goods` on the tiles up to five away from `tile`.
@@ -328,17 +328,17 @@ fn collector_takes_a_marker_every_ten_ticks_and_moves_on() {
     let mut ctx = b.ctx();
     let u = collector(&mut ctx, 2, 1, STONE);
     field(&mut ctx, HERE, STONE);
-    u.set_byte_8b(&mut ctx, 2);
+    u.set_counter(&mut ctx, 2);
     collect_step(&mut ctx, SLOT);
-    assert_eq!((load(&ctx, u), u.byte_8b(&ctx)), (vec![], 1));
+    assert_eq!((load(&ctx, u), u.counter(&ctx)), (vec![], 1));
     collect_step(&mut ctx, SLOT);
     assert_eq!(load(&ctx, u), [(2, STONE)]);
     assert_eq!(class(&ctx, HERE), (0x42 + STONE as u8, 3), "one marker less on the tile");
     assert_eq!((u.phase(&ctx), u.frame(&ctx)), (0, 0));
     // A scattered tile near by to continue on.
-    let (x, y) = (u.tile_7e(&ctx) % 0x100, u.tile_7e(&ctx) / 0x100);
+    let (x, y) = (u.goal(&ctx) % 0x100, u.goal(&ctx) / 0x100);
     assert!((HERE % 0x100).abs_diff(x) <= 7 && (HERE / 0x100).abs_diff(y) <= 7);
-    assert_eq!(class(&ctx, u.tile_7e(&ctx)).0, 0x42 + STONE as u8);
+    assert_eq!(class(&ctx, u.goal(&ctx)).0, 0x42 + STONE as u8);
 }
 
 #[test]
@@ -354,11 +354,11 @@ fn collector_that_fills_up_or_finds_no_more_heads_for_its_target() {
             set_class(&mut ctx, HERE, 0x42 + STONE as u8, 1);
         }
         give(&mut ctx, u, STONE, kept);
-        u.set_byte_8b(&mut ctx, 1);
+        u.set_counter(&mut ctx, 1);
         u.set_order_target(&mut ctx, NONE);
         collect_step(&mut ctx, SLOT);
         assert_eq!(load(&ctx, u).len() as u32, kept + 1);
-        assert_eq!((u.phase(&ctx), u.order_target(&ctx), u.tile_7e(&ctx)), (2, B, HOUSE));
+        assert_eq!((u.phase(&ctx), u.order_target(&ctx), u.goal(&ctx)), (2, B, HOUSE));
     }
 }
 
@@ -370,20 +370,20 @@ fn a_full_collector_heads_for_its_target() {
     give(&mut ctx, u, STONE, 4);
     to_unit(&mut ctx, u, FAR);
     collect_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (2, FAR));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (2, FAR));
 
     // A building target that is none: sent to tile 0.
     u.set_phase(&mut ctx, 1);
     u.set_dest_mode(&mut ctx, 2);
     u.set_dest(&mut ctx, NONE);
     collect_step(&mut ctx, SLOT);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx), u.order_target(&ctx)), (2, 0, NONE));
+    assert_eq!((u.state(&ctx), u.goal(&ctx), u.order_target(&ctx)), (2, 0, NONE));
 
     u.set_phase(&mut ctx, 1);
     u.set_dest_mode(&mut ctx, 0);
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     collect_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (1, HERE));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (1, HERE));
 }
 
 #[test]
@@ -393,18 +393,18 @@ fn collector_leaves_a_building_in_state_three() {
     let u = collector(&mut ctx, 2, 2, STONE);
     let h = to_building(&mut ctx, u);
     h.set_state(&mut ctx, 3);
-    u.set_tile_7e(&mut ctx, FAR);
+    u.set_goal(&mut ctx, FAR);
     collect_step(&mut ctx, SLOT);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx)), (2, FAR));
+    assert_eq!((u.state(&ctx), u.goal(&ctx)), (2, FAR));
 
     // In phase 3 too, but the counter still runs.
     u.set_state(&mut ctx, BUSY);
     u.set_phase(&mut ctx, 3);
-    u.set_byte_8b(&mut ctx, 5);
+    u.set_counter(&mut ctx, 5);
     u.set_order_target(&mut ctx, B);
-    u.set_tile_7e(&mut ctx, FAR);
+    u.set_goal(&mut ctx, FAR);
     collect_step(&mut ctx, SLOT);
-    assert_eq!((u.state(&ctx), u.byte_8b(&ctx)), (2, 4));
+    assert_eq!((u.state(&ctx), u.counter(&ctx)), (2, 4));
 }
 
 #[test]
@@ -435,21 +435,21 @@ fn collector_for_a_unit_finds_a_free_tile_for_its_goods() {
     on_the_way(&mut ctx, u, HERE + 1);
     collect_step(&mut ctx, SLOT);
     assert!(stepped(&ctx, u));
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     collect_step(&mut ctx, SLOT);
-    assert_eq!((u.tile_7e(&ctx), u.phase(&ctx)), (FAR, 2));
+    assert_eq!((u.goal(&ctx), u.phase(&ctx)), (FAR, 2));
     to_unit(&mut ctx, u, HERE + 4);
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     collect_step(&mut ctx, SLOT);
     assert_eq!(phase(&ctx, u), (3, 10));
     u.set_phase(&mut ctx, 2);
     set_class(&mut ctx, HERE, 0x1c, 1);
     collect_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (2, HERE + 4));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (2, HERE + 4));
     fill_class(&mut ctx, 0x1c);
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     collect_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (2, HERE));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (2, HERE));
 }
 
 #[test]
@@ -461,22 +461,22 @@ fn collector_hands_the_goods_over() {
     let h = to_building(&mut ctx, u);
     h.set_state(&mut ctx, 2);
     give(&mut ctx, u, STONE, 2);
-    u.set_byte_8b(&mut ctx, 2);
+    u.set_counter(&mut ctx, 2);
     collect_step(&mut ctx, SLOT);
     assert_eq!(load(&ctx, u).len(), 2);
     collect_step(&mut ctx, SLOT);
-    assert_eq!((load(&ctx, u), stocks(&ctx, HUMAN), u.byte_8b(&ctx)), (vec![(2, STONE)], (0, 1, 0), 10));
+    assert_eq!((load(&ctx, u), stocks(&ctx, HUMAN), u.counter(&ctx)), (vec![(2, STONE)], (0, 1, 0), 10));
 
     to_unit(&mut ctx, u, FAR);
-    u.set_byte_8b(&mut ctx, 1);
+    u.set_counter(&mut ctx, 1);
     collect_step(&mut ctx, SLOT);
-    assert_eq!((load(&ctx, u), class(&ctx, HERE), u.byte_8b(&ctx)), (vec![], (0x42 + STONE as u8, 1), 10));
+    assert_eq!((load(&ctx, u), class(&ctx, HERE), u.counter(&ctx)), (vec![], (0x42 + STONE as u8, 1), 10));
 
     give(&mut ctx, u, STONE, 1);
     u.set_dest_mode(&mut ctx, 0);
-    u.set_byte_8b(&mut ctx, 1);
+    u.set_counter(&mut ctx, 1);
     collect_step(&mut ctx, SLOT);
-    assert_eq!((load(&ctx, u), u.byte_8b(&ctx)), (vec![(2, STONE)], 10), "no target: keeps the load");
+    assert_eq!((load(&ctx, u), u.counter(&ctx)), (vec![(2, STONE)], 10), "no target: keeps the load");
 }
 
 #[test]
@@ -488,19 +488,19 @@ fn an_emptied_collector_goes_back_to_work_or_idle() {
         u.set_phase(ctx, 3);
         u.set_state(ctx, BUSY);
         u.set_work_tile(ctx, work);
-        u.set_tile_7e(ctx, HERE);
-        u.set_byte_8b(ctx, 1);
+        u.set_goal(ctx, HERE);
+        u.set_counter(ctx, 1);
         collect_step(ctx, SLOT);
     };
     set_class(&mut ctx, HERE + 2, 0x42 + STONE as u8, 1);
     u.set_dest(&mut ctx, FAR);
     again(&mut ctx, u, HERE);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.state(&ctx)), (0, HERE + 2, BUSY));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx), u.state(&ctx)), (0, HERE + 2, BUSY));
 
     // The only marker is the goal itself: it waits.
     u.set_dest(&mut ctx, HERE + 2);
     again(&mut ctx, u, HERE);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.state(&ctx)), (3, HERE, BUSY));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx), u.state(&ctx)), (3, HERE, BUSY));
 
     set_class(&mut ctx, HERE + 2, 0, 0);
     again(&mut ctx, u, HERE);
@@ -525,9 +525,9 @@ fn small_types_and_carriers_bound_for_a_unit_collect() {
         let u = collector(&mut ctx, kind, 0, STONE);
         u.set_dest_mode(&mut ctx, mode);
         set_class(&mut ctx, HERE + 8, 0x42 + STONE as u8, 1);
-        u.set_tile_7c(&mut ctx, FAR);
+        u.set_next_tile(&mut ctx, FAR);
         carrier_step(&mut ctx, SLOT);
-        assert_eq!((u.state(&ctx), u.tile_7e(&ctx)), (2, FAR), "five tiles only, then back");
+        assert_eq!((u.state(&ctx), u.goal(&ctx)), (2, FAR), "five tiles only, then back");
     }
 }
 
@@ -540,14 +540,14 @@ fn big_carrier_looks_ten_tiles_and_starts_on_its_markers() {
     carrier_step(&mut ctx, SLOT);
     assert!(stepped(&ctx, u));
 
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     carrier_step(&mut ctx, SLOT);
-    assert_eq!((u.tile_7e(&ctx), u.state(&ctx)), (HERE, BUSY), "nothing anywhere: it stays");
+    assert_eq!((u.goal(&ctx), u.state(&ctx)), (HERE, BUSY), "nothing anywhere: it stays");
     set_class(&mut ctx, HERE + 8, 0x42 + STONE as u8, 1);
     carrier_step(&mut ctx, SLOT);
-    assert_eq!((u.tile_7e(&ctx), u.phase(&ctx)), (HERE + 8, 0));
+    assert_eq!((u.goal(&ctx), u.phase(&ctx)), (HERE + 8, 0));
 
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     set_class(&mut ctx, HERE, 0x42 + STONE as u8, 1);
     carrier_step(&mut ctx, SLOT);
     assert_eq!((phase(&ctx, u), u.frame(&ctx)), ((1, 10), 0));
@@ -559,13 +559,13 @@ fn big_carrier_takes_markers_then_starts_the_buildings_training() {
     let mut ctx = b.ctx();
     let (u, h) = big(&mut ctx, 1);
     field(&mut ctx, HERE, STONE);
-    u.set_byte_8b(&mut ctx, 2);
+    u.set_counter(&mut ctx, 2);
     carrier_step(&mut ctx, SLOT);
     assert_eq!(load(&ctx, u), []);
     carrier_step(&mut ctx, SLOT);
     assert_eq!(load(&ctx, u), [(2, STONE)]);
     assert_eq!((u.phase(&ctx), u.frame(&ctx)), (0, 0));
-    assert_eq!(class(&ctx, u.tile_7e(&ctx)).0, 0x42 + STONE as u8);
+    assert_eq!(class(&ctx, u.goal(&ctx)).0, 0x42 + STONE as u8);
     assert_eq!(h.training_active(&ctx), 0);
 
     // Full.
@@ -575,7 +575,7 @@ fn big_carrier_takes_markers_then_starts_the_buildings_training() {
     carrier_step(&mut ctx, SLOT);
     assert_eq!((u.phase(&ctx), u.order_target(&ctx), h.training_active(&ctx)), (2, B, 1));
     // Two columns right and a row above the centre of the building.
-    assert_eq!(u.tile_7e(&ctx), HOUSE + 0x101 - 0xfe);
+    assert_eq!(u.goal(&ctx), HOUSE + 0x101 - 0xfe);
 }
 
 #[test]
@@ -584,18 +584,18 @@ fn big_carrier_with_no_more_markers_leaves_for_its_target() {
     let mut ctx = b.ctx();
     let (u, h) = big(&mut ctx, 1);
     set_class(&mut ctx, HERE, 0x42 + STONE as u8, 1);
-    u.set_byte_8b(&mut ctx, 1);
+    u.set_counter(&mut ctx, 1);
     carrier_step(&mut ctx, SLOT);
     assert_eq!((u.phase(&ctx), load(&ctx, u).len(), h.training_active(&ctx)), (2, 1, 1));
 
     // No building: back to where it came from, still in phase 1.
     u.set_phase(&mut ctx, 1);
     u.set_dest(&mut ctx, NONE);
-    u.set_tile_7c(&mut ctx, FAR);
-    u.set_byte_8b(&mut ctx, 1);
+    u.set_next_tile(&mut ctx, FAR);
+    u.set_counter(&mut ctx, 1);
     give(&mut ctx, u, STONE, 3);
     carrier_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx), u.order_target(&ctx)), (1, FAR, NONE));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx), u.order_target(&ctx)), (1, FAR, NONE));
 
     // For a unit, its tile.
     u.set_dest_mode(&mut ctx, 1);
@@ -603,13 +603,13 @@ fn big_carrier_with_no_more_markers_leaves_for_its_target() {
     u.set_phase(&mut ctx, 1);
     // Mode 1 goes through the collecting step.
     carrier_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (2, FAR));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (2, FAR));
 
     u.set_dest_mode(&mut ctx, 0);
     u.set_phase(&mut ctx, 1);
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     carrier_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (1, HERE));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (1, HERE));
 }
 
 #[test]
@@ -620,7 +620,7 @@ fn big_carrier_waits_at_the_building_until_it_is_charged() {
     on_the_way(&mut ctx, u, FAR);
     carrier_step(&mut ctx, SLOT);
     assert!(stepped(&ctx, u));
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     carrier_step(&mut ctx, SLOT);
     assert_eq!((phase(&ctx, u), u.facing_want(&ctx)), ((3, 10), 9));
 
@@ -650,15 +650,15 @@ fn big_carrier_hands_over_to_the_building_and_goes_back() {
     h.set_level_rising(&mut ctx, 1);
     u.set_work_tile(&mut ctx, FAR);
     give(&mut ctx, u, STONE, 1);
-    u.set_byte_8b(&mut ctx, 2);
+    u.set_counter(&mut ctx, 2);
     carrier_step(&mut ctx, SLOT);
     assert_eq!(load(&ctx, u).len(), 1);
     carrier_step(&mut ctx, SLOT);
-    assert_eq!((load(&ctx, u), stocks(&ctx, HUMAN), u.byte_8b(&ctx)), (vec![], (0, 1, 0), 0x32));
+    assert_eq!((load(&ctx, u), stocks(&ctx, HUMAN), u.counter(&ctx)), (vec![], (0, 1, 0), 0x32));
     assert_eq!(h.training_active(&ctx), 1);
     carrier_step(&mut ctx, SLOT);
     assert_eq!((h.training_active(&ctx), h.level_rising(&ctx)), (0, 0));
-    assert_eq!((u.phase(&ctx), u.order_target(&ctx), u.tile_7e(&ctx)), (0, NONE, FAR));
+    assert_eq!((u.phase(&ctx), u.order_target(&ctx), u.goal(&ctx)), (0, NONE, FAR));
 }
 
 #[test]
@@ -673,12 +673,12 @@ fn big_carrier_of_a_unit_target_turns_and_hands_over_at_once() {
     carrier_step(&mut ctx, SLOT);
     assert_eq!(phase(&ctx, u), (4, 10));
     give(&mut ctx, u, STONE, 2);
-    u.set_byte_8b(&mut ctx, 1);
+    u.set_counter(&mut ctx, 1);
     carrier_step(&mut ctx, SLOT);
     // One piece is taken off and the group action puts the rest down: the first one is gone.
-    assert_eq!((load(&ctx, u), class(&ctx, HERE), u.byte_8b(&ctx)), (vec![], (0x42 + STONE as u8, 1), 10));
+    assert_eq!((load(&ctx, u), class(&ctx, HERE), u.counter(&ctx)), (vec![], (0x42 + STONE as u8, 1), 10));
     u.set_work_tile(&mut ctx, FAR);
     carrier_step(&mut ctx, SLOT);
-    assert_eq!((u.phase(&ctx), u.tile_7e(&ctx)), (0, FAR));
+    assert_eq!((u.phase(&ctx), u.goal(&ctx)), (0, FAR));
     assert_eq!(unit(&ctx, SLOT as u32).order_target(&ctx), NONE);
 }

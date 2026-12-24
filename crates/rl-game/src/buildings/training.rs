@@ -10,7 +10,7 @@ use crate::economy::stock;
 use crate::groups;
 use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::{Building, BuildingType, EXTENT_ADJUST, UNAFFORDED_A, UNAFFORDED_B};
-use crate::layout::units::UNITS_PTR;
+use crate::layout::units::Unit;
 use crate::port::{Ctx, Mem, port};
 use crate::rules::Fix;
 use crate::units::{self, lifecycle, ops, orders, records, state};
@@ -108,8 +108,8 @@ pub fn feed_group_units(ctx: &mut Ctx, id: u16) {
     });
 }
 
-fn unit_rec(ctx: &Ctx, unit: u16) -> u32 {
-    UNITS_PTR.get(ctx).wrapping_add(unit as u32 * 0x114)
+fn unit_rec(ctx: &Ctx, unit: u16) -> Unit {
+    crate::layout::units::unit(ctx, unit as u32)
 }
 
 /// The progress a training building gains from its group: the number of its kind-1 entries of
@@ -139,7 +139,7 @@ fn advance(ctx: &mut Ctx, id: u16, b: u32) {
     ctx.wr32(b + 0x8c, progress);
     let unit = ctx.rd16(b + 0x88);
     let steps = progress_steps(ctx, id, unit as u8);
-    ctx.wr16(unit_rec(ctx, unit) + 0x9a, steps as u16);
+    unit_rec(ctx, unit).set_health(ctx, steps as u16);
 }
 
 /// Whether 100 times the first stat word of the building's unit is above its progress.
@@ -153,7 +153,7 @@ fn short_of_target(ctx: &mut Ctx, b: u32) -> bool {
 fn store_stat(ctx: &mut Ctx, b: u32) {
     let unit = ctx.rd16(b + 0x88);
     let stat = records::stat_word_4(ctx, unit);
-    ctx.wr16(unit_rec(ctx, unit) + 0x9a, stat);
+    unit_rec(ctx, unit).set_health(ctx, stat);
 }
 
 /// The end of the progress phase: the unit's word +0x9a is set unless the owner could not

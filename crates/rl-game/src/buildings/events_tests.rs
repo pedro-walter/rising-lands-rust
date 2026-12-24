@@ -192,7 +192,7 @@ fn ways_out(ctx: &mut Ctx) -> (u16, u16) {
 /// The unit is outside the building, on its corner and sent to the free tile.
 fn assert_sent_out(ctx: &mut Ctx, slot: u16, (corner, to): (u16, u16)) {
     let u = unit(ctx, slot as u32);
-    assert_eq!((u.tile(ctx), u.tile_7e(ctx), u.state(ctx)), (corner, to, 2));
+    assert_eq!((u.tile(ctx), u.goal(ctx), u.state(ctx)), (corner, to, 2));
 }
 
 #[test]

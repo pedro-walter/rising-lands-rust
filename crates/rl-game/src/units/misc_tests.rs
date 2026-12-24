@@ -24,7 +24,7 @@ fn at(dx: i32, dy: i32) -> u16 {
 
 fn idle(ctx: &mut Ctx, kind: u8) -> Unit {
     let u = put(ctx, U, HUMAN, kind, HERE);
-    u.set_byte_88(ctx, 3);
+    u.set_order_state(ctx, 3);
     u
 }
 
@@ -36,8 +36,8 @@ fn state_f_towards_a_unit_aims_at_its_tile() {
     put(&mut ctx, V, OTHER, 1, FAR);
     SELECTED_UNIT.set(&mut ctx, U);
     orders::start_state_f_unit(&mut ctx, U, V);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx), u.work_tile(&ctx), u.order_target(&ctx)), (0xf, FAR, FAR, V));
-    assert_eq!((u.byte_88(&ctx), SELECTED_UNIT.get(&ctx)), (0, NONE));
+    assert_eq!((u.state(&ctx), u.goal(&ctx), u.work_tile(&ctx), u.order_target(&ctx)), (0xf, FAR, FAR, V));
+    assert_eq!((u.order_state(&ctx), SELECTED_UNIT.get(&ctx)), (0, NONE));
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn a_new_patrol_resets_the_queue() {
     let u = idle(&mut ctx, 1);
     u.set_waypoint_count(&mut ctx, 5);
     orders::start_state_16(&mut ctx, U, FAR);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx), u.work_tile(&ctx), u.waypoint_count(&ctx)), (0x16, FAR, FAR, 0));
+    assert_eq!((u.state(&ctx), u.goal(&ctx), u.work_tile(&ctx), u.waypoint_count(&ctx)), (0x16, FAR, FAR, 0));
 }
 
 #[test]
@@ -56,7 +56,7 @@ fn a_wall_builder_queues_further_tiles() {
     let mut ctx = b.ctx();
     let u = idle(&mut ctx, 7);
     orders::start_build(&mut ctx, U, 9, FAR as u32);
-    assert_eq!((u.state(&ctx), u.site_kind(&ctx), u.tile_7e(&ctx), u.waypoint_count(&ctx)), (0xb, 9, FAR, 0));
+    assert_eq!((u.state(&ctx), u.site_kind(&ctx), u.goal(&ctx), u.waypoint_count(&ctx)), (0xb, 9, FAR, 0));
     orders::start_build(&mut ctx, U, 2, at(1, 0) as u32);
     assert_eq!((u.site_kind(&ctx), u.waypoint_count(&ctx), u.waypoints(&ctx, 0)), (9, 1, at(1, 0)));
 }
@@ -69,7 +69,7 @@ fn a_type_six_sent_to_grain_harvests_it() {
         let u = idle(&mut ctx, kind);
         set_class(&mut ctx, FAR, class, 1);
         orders::send_to(&mut ctx, U, FAR);
-        assert_eq!((u.state(&ctx), u.tile_7e(&ctx)), (state, FAR), "type {kind} class {class:#x}");
+        assert_eq!((u.state(&ctx), u.goal(&ctx)), (state, FAR), "type {kind} class {class:#x}");
         if state == 5 {
             assert_eq!((u.phase(&ctx), u.work_tile(&ctx)), (1, FAR));
         }
@@ -101,10 +101,10 @@ fn attacking_the_same_thing_again_changes_nothing() {
     let u = idle(&mut ctx, 1);
     orders::start_attack(&mut ctx, U, 3, B);
     assert_eq!(u.state(&ctx), 1);
-    u.set_byte_88(&mut ctx, 3);
+    u.set_order_state(&mut ctx, 3);
     u.set_attack_phase(&mut ctx, 4);
     orders::start_attack(&mut ctx, U, 3, B);
-    assert_eq!((u.byte_88(&ctx), u.attack_phase(&ctx)), (3, 4));
+    assert_eq!((u.order_state(&ctx), u.attack_phase(&ctx)), (3, 4));
 }
 
 /// Whether the unit reaches its target of `mode`.
@@ -175,7 +175,7 @@ fn the_grown_footprint_is_two_by_two_for_wide_types() {
         for (tiles, want) in [(inside, 1), (outside, 0)] {
             for t in tiles {
                 v.set_tile(&mut ctx, t);
-                v.set_tile_7c(&mut ctx, t);
+                v.set_next_tile(&mut ctx, t);
                 assert_eq!(ops::touches_footprint_reg(&mut ctx, U, V) & 0xff, want, "type {kind} tile {t:#x}");
                 assert_eq!(ops::footprint_contains(&mut ctx, U, t) & 0xff, want, "type {kind} tile {t:#x}");
             }
@@ -236,8 +236,8 @@ fn enter(kind: u8, building: u8, state: u8) -> (u8, u16, u16) {
     h.set_state(&mut ctx, state);
     u.set_work_tile(&mut ctx, NONE);
     ops::enter_building(&mut ctx, U, B);
-    assert_eq!((u.order_target(&ctx), u.byte_88(&ctx)), (B, 0));
-    (u.state(&ctx), u.tile_7e(&ctx), u.work_tile(&ctx))
+    assert_eq!((u.order_target(&ctx), u.order_state(&ctx)), (B, 0));
+    (u.state(&ctx), u.goal(&ctx), u.work_tile(&ctx))
 }
 
 #[test]
@@ -314,12 +314,12 @@ fn command_two_sends_to_a_tile_of_the_class() {
     set_class(&mut ctx, at(3, 0), 0x44, 1);
     SELECTED_UNIT.set(&mut ctx, U);
     gather::group_command(&mut ctx, U, 2, 2);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx), u.dest_mode(&ctx), u.action_arg(&ctx)), (0x11, at(3, 0), 2, 2));
-    assert_eq!((SELECTED_UNIT.get(&ctx), u.byte_88(&ctx)), (NONE, 0));
+    assert_eq!((u.state(&ctx), u.goal(&ctx), u.dest_mode(&ctx), u.action_arg(&ctx)), (0x11, at(3, 0), 2, 2));
+    assert_eq!((SELECTED_UNIT.get(&ctx), u.order_state(&ctx)), (NONE, 0));
 
     // Target 0: any tile of class 0, here the unit's own.
     gather::group_command(&mut ctx, U, 2, 0);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx), u.action_arg(&ctx)), (0x11, HERE, 0));
+    assert_eq!((u.state(&ctx), u.goal(&ctx), u.action_arg(&ctx)), (0x11, HERE, 0));
 }
 
 #[test]
@@ -332,13 +332,13 @@ fn command_two_without_the_class_nearby() {
     gather::group_command(&mut ctx, U, 2, 0);
     assert_eq!(u.state(&ctx), 2);
     // The class is nowhere and the tile takes nothing: sent to its own tile.
-    u.set_tile_7c(&mut ctx, FAR);
+    u.set_next_tile(&mut ctx, FAR);
     gather::group_command(&mut ctx, U, 2, 2);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx)), (2, FAR));
+    assert_eq!((u.state(&ctx), u.goal(&ctx)), (2, FAR));
     // Not nearby, but the unit's own tile takes it.
     set_class(&mut ctx, HERE, 0, 0);
     gather::group_command(&mut ctx, U, 2, 2);
-    assert_eq!((u.state(&ctx), u.tile_7e(&ctx)), (0x11, HERE));
+    assert_eq!((u.state(&ctx), u.goal(&ctx)), (0x11, HERE));
 }
 
 fn add_sounds(ctx: &mut Ctx, kinds: &[u8], codes: &[u32]) {
@@ -456,11 +456,11 @@ fn an_occupant_of_a_dead_holder_is_hurt_or_dies() {
         h.set_state(&mut ctx, 4);
         let m = unit(&ctx, 5);
         m.set_state(&mut ctx, state);
-        m.set_word_9a(&mut ctx, 99);
+        m.set_health(&mut ctx, 99);
         m.set_flags_dc(&mut ctx, flags);
         SELECTED_UNIT.set(&mut ctx, 5);
         occupants::take_out(&mut ctx, U, 0);
-        assert_eq!((m.state(&ctx), m.word_9a(&ctx)), (want_state, want_hp), "flags {flags} state {state}");
+        assert_eq!((m.state(&ctx), m.health(&ctx)), (want_state, want_hp), "flags {flags} state {state}");
         if flags == 4 {
             assert_eq!(m.tile(&ctx), HERE);
             assert_eq!(SELECTED_UNIT.get(&ctx), if state == 0xe { NONE } else { 5 });
@@ -515,13 +515,13 @@ fn the_first_hold_spawns_the_agent_and_sends_it_to_the_clans_building() {
         let slot = ctx.rd16(rec + 4);
         let u = unit(&ctx, slot as u32);
         assert_eq!((u.kind(&ctx), u.owner(&ctx), u.on_map(&ctx)), (0x11, HUMAN, 1), "building {building:#x}");
-        assert_eq!((u.tile_7e(&ctx), u.state(&ctx)), (FAR + extra, 2));
+        assert_eq!((u.goal(&ctx), u.state(&ctx)), (FAR + extra, 2));
         assert!(ctx.rd16(rec + 6) < 64, "a map column");
         assert_eq!(ctx.rd16(rec), 1);
         // A second hold only counts.
-        u.set_tile_7e(&mut ctx, HERE);
+        u.set_goal(&mut ctx, HERE);
         clan_agent::acquire(&mut ctx, HUMAN);
-        assert_eq!((ctx.rd16(rec), u.tile_7e(&ctx)), (2, HERE));
+        assert_eq!((ctx.rd16(rec), u.goal(&ctx)), (2, HERE));
     }
 }
 
@@ -537,15 +537,15 @@ fn a_kept_agent_is_used_again_and_the_last_release_sends_it_off() {
     clan_agent::release(&mut ctx, HUMAN);
     assert_eq!(ctx.rd16(rec), 0, "nothing to release");
     clan_agent::acquire(&mut ctx, HUMAN);
-    assert_eq!((u.tile_7e(&ctx), ctx.rd16(rec)), (FAR, 1));
+    assert_eq!((u.goal(&ctx), ctx.rd16(rec)), (FAR, 1));
     clan_agent::acquire(&mut ctx, HUMAN);
-    u.set_tile_7e(&mut ctx, HERE);
+    u.set_goal(&mut ctx, HERE);
     clan_agent::release(&mut ctx, HUMAN);
-    assert_eq!((ctx.rd16(rec), u.tile_7e(&ctx)), (1, HERE));
+    assert_eq!((ctx.rd16(rec), u.goal(&ctx)), (1, HERE));
     SELECTED_UNIT.set(&mut ctx, U);
     u.set_state(&mut ctx, 7);
     clan_agent::release(&mut ctx, HUMAN);
-    assert_eq!((ctx.rd16(rec), u.tile_7e(&ctx), SELECTED_UNIT.get(&ctx)), (0, at(0, 5), NONE));
+    assert_eq!((ctx.rd16(rec), u.goal(&ctx), SELECTED_UNIT.get(&ctx)), (0, at(0, 5), NONE));
 }
 
 #[test]
@@ -559,5 +559,5 @@ fn releasing_a_dead_agent_only_sends_the_order() {
     ctx.wr16(rec + 4, U);
     ctx.wr16(rec + 6, FAR);
     clan_agent::release(&mut ctx, HUMAN);
-    assert_eq!(u.tile_7e(&ctx), FAR);
+    assert_eq!(u.goal(&ctx), FAR);
 }

@@ -3,8 +3,7 @@
 //! given kind) and, the first time and only for the clan being played, plays a unit sound.
 
 use crate::layout::TICK_COUNTER;
-use crate::layout::units::LIST_OWNER;
-use crate::layout::units::{UNITS_PTR, Unit};
+use crate::layout::units::{LIST_OWNER, unit};
 use crate::port::{Ctx, Mem, port};
 use crate::units::events::sound_for_unit;
 use crate::units::kinds::{class_0b_0f, class_10_11};
@@ -19,11 +18,11 @@ fn list(clan: u8) -> u32 {
 }
 
 fn owner_of(ctx: &Ctx, slot: u16) -> u8 {
-    ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE))
+    unit(ctx, slot as u32).owner(ctx)
 }
 
 fn kind_of(ctx: &Ctx, slot: u16) -> u8 {
-    ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE).wrapping_add(1))
+    unit(ctx, slot as u32).kind(ctx)
 }
 
 /// Walks the list of `clan`: for each active unit accepted by `filter`, runs `order`, and the
@@ -176,9 +175,9 @@ pub fn order_attack(ctx: &mut Ctx, clan: u8, mode: u8, target: u16) {
         |c, s| owner_of(c, s) == clan,
         |_| 0x17,
         |ctx, slot| {
-            let u = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE);
+            let u = unit(ctx, slot as u32);
             let tick = TICK_COUNTER.get(ctx);
-            ctx.wr32(u.wrapping_add(0x110), tick);
+            u.set_attack_tick(ctx, tick);
             start_attack(ctx, slot, mode, target);
         },
     );
@@ -194,9 +193,9 @@ pub fn order_send_to(ctx: &mut Ctx, clan: u8, tile: u16) {
             return None;
         }
         send_to(ctx, slot, tile);
-        let u = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE);
+        let u = unit(ctx, slot as u32);
         let tick = TICK_COUNTER.get(ctx);
-        ctx.wr32(u.wrapping_add(0x110), tick);
+        u.set_attack_tick(ctx, tick);
         let kind = kind_of(ctx, slot);
         if class_0b_0f(ctx, kind as u32) & 0xff != 0 || class_10_11(ctx, kind) != 0 {
             return None;
@@ -251,8 +250,8 @@ pub fn order_state_13(ctx: &mut Ctx, clan: u8, target: u16) {
 /// frame count at +0xa5; a count of 0 is a divide error in the original).
 #[port(0x448088, abi = "eax=slot:u16", check = 0x73a9_6b0b, clobbers = "eax, eflags")]
 pub fn tick_frame(ctx: &mut Ctx, slot: u16) {
-    let u = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE);
-    match ctx.rd8(u.wrapping_add(1)) {
+    let u = unit(ctx, slot as u32);
+    match u.kind(ctx) {
         0x11 => {
             crate::units::events::drift_mood(ctx, slot);
             return;
@@ -260,14 +259,14 @@ pub fn tick_frame(ctx: &mut Ctx, slot: u16) {
         0x10 | 0x1a.. => return,
         _ => {}
     }
-    let count = ctx.rd8(u.wrapping_add(0xa9)).wrapping_add(1);
-    ctx.wr8(u.wrapping_add(0xa9), count);
-    if count == ctx.rd8(u.wrapping_add(0xa7)) {
-        let next = ctx.rd8(u.wrapping_add(0xa4)) as i32 + 1;
-        let frames = ctx.rd8(u.wrapping_add(0xa5)) as i32;
+    let count = u.frame_ticks(ctx).wrapping_add(1);
+    u.set_frame_ticks(ctx, count);
+    if count == u.frame_delay(ctx) {
+        let next = u.frame(ctx) as i32 + 1;
+        let frames = u.frames(ctx) as i32;
         let frame = next % frames;
-        ctx.wr8(u.wrapping_add(0xa9), 0);
-        ctx.wr8(u.wrapping_add(0xa4), frame as u8);
+        u.set_frame_ticks(ctx, 0);
+        u.set_frame(ctx, frame as u8);
     }
 }
 
@@ -314,14 +313,14 @@ pub fn collect_list(ctx: &mut Ctx, clan: u8, tag: u8) {
         if !is_active(ctx, slot) || owner(ctx, slot) != clan {
             continue;
         }
-        let u = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE);
-        if ctx.rd8(u.wrapping_add(0xbd)) != 0 {
-            ctx.wr8(u.wrapping_add(0xbd), 0);
+        let u = unit(ctx, slot as u32);
+        if u.list_flag(ctx) != 0 {
+            u.set_list_flag(ctx, 0);
             let o = owner(ctx, slot);
             crate::lists::remove(ctx, slot, o);
         }
-        let u = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE);
-        if ctx.rd8(u.wrapping_add(0xbc)) != tag || state(ctx, slot) == 0xe {
+        let u = unit(ctx, slot as u32);
+        if u.filter_byte(ctx) != tag || state(ctx, slot) == 0xe {
             continue;
         }
         let head = list(clan);
@@ -330,8 +329,8 @@ pub fn collect_list(ctx: &mut Ctx, clan: u8, tag: u8) {
             let count = count + 1;
             ctx.wr16(head, count);
             ctx.wr16(head + count as u32 * 2, slot);
-            let u = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE);
-            ctx.wr8(u.wrapping_add(0xbd), 1);
+            let u = unit(ctx, slot as u32);
+            u.set_list_flag(ctx, 1);
         }
         if sounded >= 1 {
             continue;
@@ -346,8 +345,8 @@ pub fn collect_list(ctx: &mut Ctx, clan: u8, tag: u8) {
         }
         sounded += 1;
         if kind(ctx) == 7 && (state(ctx, slot) == 0xb || state(ctx, slot) == 0xf) {
-            let u = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE);
-            crate::sound::release_channel_at_jump(ctx, u.wrapping_add(0x104));
+            let u = unit(ctx, slot as u32);
+            crate::sound::release_channel_at_jump(ctx, u.sound_addr());
             sound_for_unit(ctx, slot, 0x16, 0);
         } else {
             sound_for_unit(ctx, slot, 8, 0);

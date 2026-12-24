@@ -6,7 +6,7 @@ use super::{control, squads, tasks, zones};
 use crate::layout::TICK_COUNTER;
 use crate::layout::ai::{AiClanB, AiClanC, Squad, UNIT_TYPE_MASKS, ai_zone};
 use crate::layout::research::{AGRICULTURE, RELIGION};
-use crate::layout::units::UNITS_PTR;
+use crate::layout::units::{Unit, unit};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::rules::Fix;
 
@@ -28,8 +28,8 @@ const MIN_STOCK: u32 = 0x521358;
 const MIN_DEFENCE: u32 = 0x521360;
 const PERIOD: u32 = 0x521364;
 
-fn unit_rec(ctx: &Ctx, slot: u32) -> u32 {
-    UNITS_PTR.get(ctx).wrapping_add(slot.wrapping_mul(UNIT_STRIDE))
+fn unit_rec(ctx: &Ctx, slot: u32) -> Unit {
+    unit(ctx, slot)
 }
 
 fn clan_rec(clan: u32) -> u32 {
@@ -123,7 +123,7 @@ fn plan_clan(ctx: &mut Ctx, c: u32, rec: u32, base: u32) -> u32 {
         let mut u = squads::first_unit(ctx, head as u32) & 0xffff;
         while u != 0xffff {
             if crate::units::ops::is_active_reg(ctx, u as u16) & 0xff != 0 {
-                let kind = ctx.rd8(unit_rec(ctx, u).wrapping_add(1)) as u32;
+                let kind = unit_rec(ctx, u).kind(ctx) as u32;
                 strength = strength.wrapping_add(ctx.rd32(UNIT_VALUES.wrapping_add(kind * 4)));
             }
             u = squads::next_unit(ctx) & 0xffff;
@@ -186,7 +186,7 @@ fn target_need(ctx: &Ctx, id: u32) -> i32 {
         let b = BUILDINGS.wrapping_add((id & 0x7fff).wrapping_mul(UNIT_STRIDE));
         ctx.rd16(b.wrapping_add(0xa)) as i32 - ctx.rd16(b.wrapping_add(6)) as i32
     } else {
-        ctx.rd16(unit_rec(ctx, id & 0xffff).wrapping_add(0x9a)) as i32
+        unit_rec(ctx, id & 0xffff).health(ctx) as i32
     }
 }
 
@@ -225,7 +225,7 @@ pub fn zone_add_target(ctx: &mut Ctx, clan: u32, zone: u32, target: u32) -> u32 
         let kind = ctx.rd8(BUILDINGS.wrapping_add((target & 0x7fff).wrapping_mul(UNIT_STRIDE)).wrapping_add(8)) as u32;
         ctx.rd32(BUILDING_VALUES.wrapping_add(kind * 4))
     } else {
-        let kind = ctx.rd8(unit_rec(ctx, target & 0xffff).wrapping_add(1)) as u32;
+        let kind = unit_rec(ctx, target & 0xffff).kind(ctx) as u32;
         ctx.rd32(UNIT_VALUES.wrapping_add(kind * 4))
     }) as u8 as u32;
     let c25 = ctx.rules().has(Fix::C25);
@@ -314,7 +314,7 @@ pub fn nearest_building(ctx: &mut Ctx, slot: u16) -> u32 {
 
 /// The squad `squads::head(owner, kind)` of unit `slot`'s owner (inline, as in the original).
 fn owner_head(ctx: &mut Ctx, slot: u32, kind: u32) -> i32 {
-    let owner = ctx.rd8(unit_rec(ctx, slot)) as u32;
+    let owner = unit_rec(ctx, slot).owner(ctx) as u32;
     squads::head_inline(ctx, owner, kind)
 }
 
@@ -328,8 +328,8 @@ fn push_unit(ctx: &mut Ctx, slot: u32, head: u32) {
     }
     let u = unit_rec(ctx, slot);
     let first = ctx.rd16(sq.wrapping_add(0x10));
-    ctx.wr16(u.wrapping_add(0x108), first);
-    ctx.wr32(u.wrapping_add(0x10c), head);
+    u.set_squad_next(ctx, first);
+    u.set_squad(ctx, head);
     let n = ctx.rd16(sq.wrapping_add(0x12));
     ctx.wr16(sq.wrapping_add(0x10), slot as u16);
     ctx.wr16(sq.wrapping_add(0x12), n.wrapping_add(1));
@@ -375,11 +375,11 @@ fn join_kind_0(ctx: &mut Ctx, slot: u32) {
 )]
 pub fn unit_event(ctx: &mut Ctx, slot: u16, event: u8, arg: u16) {
     let s = slot as u32;
-    let owner = ctx.rd8(unit_rec(ctx, s)) as u32;
+    let owner = unit_rec(ctx, s).owner(ctx) as u32;
     if crate::players::controller(ctx, owner as u8) != 2 {
         return;
     }
-    let idx = ctx.rd32(unit_rec(ctx, s).wrapping_add(0x10c));
+    let idx = unit_rec(ctx, s).squad(ctx);
     let mut sq = if idx == u32::MAX { 0 } else { idx.wrapping_shl(5).wrapping_add(Squad::BASE) };
     if event.wrapping_sub(0x41) > 0xb {
         return;
@@ -404,7 +404,7 @@ pub fn unit_event(ctx: &mut Ctx, slot: u16, event: u8, arg: u16) {
             push_unit(ctx, s, head as u32);
             let (owner, ty) = {
                 let u = unit_rec(ctx, s);
-                (ctx.rd8(u) as u32, ctx.rd8(u.wrapping_add(1)) as u32)
+                (u.owner(ctx) as u32, u.kind(ctx) as u32)
             };
             let mut p = squads::head_inline(ctx, owner, 20);
             while p != -1 {
@@ -595,7 +595,8 @@ fn init_clan(ctx: &mut Ctx, clan: u32, p: u32) {
     }
     let mut has_unit = false;
     for slot in 0..0x320u32 {
-        if crate::units::ops::is_active_reg(ctx, slot as u16) & 0xff != 0 && ctx.rd8(unit_rec(ctx, slot)) as u32 == clan
+        if crate::units::ops::is_active_reg(ctx, slot as u16) & 0xff != 0
+            && unit_rec(ctx, slot).owner(ctx) as u32 == clan
         {
             has_unit = true;
             break;

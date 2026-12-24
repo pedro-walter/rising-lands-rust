@@ -273,9 +273,9 @@ fn nothing_appears_for_a_clan_without_buildings() {
 fn rising(ctx: &mut Ctx, kind: u8) -> Building {
     let h = house(ctx, ID, HUMAN, 1, AT);
     let u = put(ctx, 1, HUMAN, kind, AT);
-    ctx.wr8(u.addr + 0x98, 3);
-    ctx.wr8(u.addr + 0xa5, 4);
-    ctx.wr8(u.addr + 0xa7, 2);
+    u.set_speed(ctx, 3);
+    u.set_frames(ctx, 4);
+    u.set_frame_delay(ctx, 2);
     h.set_target2(ctx, 1);
     h
 }
@@ -294,7 +294,7 @@ fn a_rise_step_waits_for_the_level_then_counts_down() {
     // Step 1: the counter loses the unit's byte and the unit ticks.
     h.set_field_82(ctx, 0);
     rise_step(ctx, ID, 0);
-    assert_eq!((h.field_82(ctx), ctx.rd8(unit(ctx, 1).addr + 0xa9)), (0xfffd, 1));
+    assert_eq!((h.field_82(ctx), unit(ctx, 1).frame_ticks(ctx)), (0xfffd, 1));
     // It does nothing off level 7 or without the flag.
     for (level, flag) in [(6, 1), (7, 0)] {
         h.set_level(ctx, level);
@@ -378,7 +378,7 @@ fn other_types_send_the_first_leader_to_a_tile_beside_them() {
         assert_eq!(eject_units(ctx, ID, 0, 0) & 0xffff, 2);
         assert_eq!(entries(ctx, list(h)), [(1, 1), (1, 3)], "kind {kind}");
         assert_ne!(unit(ctx, 2).tile(ctx), 0x3030);
-        assert_eq!(unit(ctx, 2).tile_7e(ctx), h.field_7c(ctx));
+        assert_eq!(unit(ctx, 2).goal(ctx), h.field_7c(ctx));
         assert_ne!(h.field_7c(ctx), 0);
     }
 }

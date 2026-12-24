@@ -4,7 +4,7 @@ use crate::ai::planner::zone_add_target;
 use crate::layout::ai::AiClanC;
 use crate::layout::buildings::Building;
 use crate::layout::map::TILE_OCCUPANT_PTR;
-use crate::layout::units::{UNITS_PTR, Unit};
+use crate::layout::units::unit;
 use crate::port::{Ctx, Mem, port};
 use crate::units::{ops, orders, records, state};
 use crate::{buildings, units};
@@ -21,7 +21,7 @@ fn mode_and_target(id: u16) -> (u8, u16) {
 
 /// The unit type byte of unit `slot` (as the original reads it: record offset wrapped).
 fn unit_kind(ctx: &Ctx, slot: u32) -> u8 {
-    ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(slot.wrapping_mul(Unit::STRIDE)) + 1)
+    unit(ctx, slot).kind(ctx)
 }
 
 /// The enemy of `owner` worth most among the units and buildings standing on the tiles of the
@@ -110,7 +110,7 @@ fn attack_entry(ctx: &mut Ctx, slot: u32, entry: u32, count_at: u32) -> u32 {
     clobbers = "edx, eflags"
 )]
 pub fn attack_for_zone(ctx: &mut Ctx, slot: u32, zone: u32) -> u32 {
-    let owner = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(slot.wrapping_mul(Unit::STRIDE))) as u32;
+    let owner = unit(ctx, slot).owner(ctx) as u32;
     if slot == 0xffff {
         return 0xffff;
     }
@@ -133,8 +133,7 @@ pub fn attack_for_zone(ctx: &mut Ctx, slot: u32, zone: u32) -> u32 {
                 let b = Building::at((id & 0x7fff) as u32).addr;
                 ctx.rd16(b.wrapping_add(0xa)) as i32 - ctx.rd16(b.wrapping_add(6)) as i32
             } else {
-                let u = UNITS_PTR.get(ctx).wrapping_add(id as u32 * Unit::STRIDE);
-                ctx.rd16(u.wrapping_add(0x9a)) as i32
+                unit(ctx, id as u32).health(ctx) as i32
             };
             if strength > w2 {
                 let id = ctx.rd16(entry);

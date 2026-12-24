@@ -9,7 +9,7 @@ use crate::layout::map::{
 };
 use crate::layout::messages::{MSG_FULL, MSG_READ, MSG_WRITE};
 use crate::layout::players::STEAL_COUNTER;
-use crate::layout::units::{UNIT_BLOCKS_PTR, UNITS_PTR};
+use crate::layout::units::{UNIT_BLOCKS_PTR, Unit, UnitStats, unit};
 use crate::port::{Ctx, Mem, port};
 use crate::rules::Fix;
 use rl_mem::Global;
@@ -273,13 +273,13 @@ pub fn read_units(ctx: &mut Ctx) {
         while n < ctx.rd16(esp + 4) {
             read(ctx, esp, 2);
             let slot = ctx.rd16(esp) as u32;
-            let at = UNITS_PTR.get(ctx).wrapping_add(slot.wrapping_mul(0x114));
+            let at = unit(ctx, slot);
             let size = ctx.rd16(esp + 8) as u32;
-            read(ctx, at, size);
-            let at = UNITS_PTR.get(ctx).wrapping_add(slot.wrapping_mul(0x114));
-            ctx.wr8(at.wrapping_add(0xbd), 0);
-            ctx.wr32(at.wrapping_add(0x110), 0);
-            ctx.wr32(at.wrapping_add(0x104), 0xffff_ffff);
+            read(ctx, at.addr, size);
+            let at = unit(ctx, slot);
+            at.set_list_flag(ctx, 0);
+            at.set_attack_tick(ctx, 0);
+            at.set_sound(ctx, 0xffff_ffff);
             n = n.wrapping_add(1);
         }
     });
@@ -288,9 +288,6 @@ pub fn read_units(ctx: &mut Ctx) {
         read(ctx, block, UNIT_BLOCK_BYTES);
     }
 }
-
-/// The unit type stats ([`crate::layout::units::UnitStats`]) bytes `read_units_resetting` copies.
-const UNIT_STATS: u32 = 0x4965ae;
 
 /// Guest `0x46acbf`: loads the units like [`read_units`] but with the per-unit tail of the saved
 /// game: the same list clearing and [`STEAL_COUNTER`] setting, then per record its slot (a word),
@@ -318,49 +315,55 @@ pub fn read_units_resetting(ctx: &mut Ctx) {
         while n < ctx.rd16(esp + 4) {
             read(ctx, esp + 8, 2);
             let slot = ctx.rd16(esp + 8);
-            let at = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
-            read(ctx, at, 0x8c);
+            let at = unit(ctx, slot as u32);
+            read(ctx, at.addr, 0x8c);
             seek(ctx, 0x200, 1);
-            let at = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
+            let at = unit(ctx, slot as u32);
             let size = ctx.rd16(esp) as u32;
-            read(ctx, at.wrapping_add(0x8c), size.wrapping_sub(0x28c));
+            read(ctx, at.word_8c_addr(), size.wrapping_sub(0x28c));
             let cleared = if ctx.rules().has(Fix::C35) { slot } else { n };
-            let counted = UNITS_PTR.get(ctx).wrapping_add(cleared as u32 * 0x114);
-            ctx.wr8(counted.wrapping_add(0xbd), 0);
+            let counted = unit(ctx, cleared as u32);
+            counted.set_list_flag(ctx, 0);
             if crate::units::records::in_use(ctx, slot) != 0 {
                 crate::units::init::init_fields(ctx, slot);
-                let u = UNITS_PTR.get(ctx).wrapping_add(slot as u32 * 0x114);
-                let stats = UNIT_STATS.wrapping_add(ctx.rd8(u.wrapping_add(1)) as u32 * 0x32);
-                ctx.wr16(u.wrapping_add(0x9a), 100);
-                let v = ctx.rd8(stats.wrapping_add(0x2a));
-                ctx.wr8(u.wrapping_add(0xbb), v);
-                let v = ctx.rd8(stats.wrapping_add(0x2c));
-                ctx.wr8(u.wrapping_add(0xb0), v);
-                ctx.wr8(u.wrapping_add(0xbc), 0xff);
-                for o in [0xf5, 0xf7, 0xf8, 0xf6, 0xdc] {
-                    ctx.wr8(u.wrapping_add(o), 0);
+                let u = unit(ctx, slot as u32);
+                let stats = UnitStats::at(u.kind(ctx) as u32);
+                u.set_health(ctx, 100);
+                let v = stats.radius_low(ctx);
+                u.set_range(ctx, v);
+                let v = stats.range_sq_low(ctx);
+                u.set_reach_sq(ctx, v);
+                u.set_filter_byte(ctx, 0xff);
+                for at in [
+                    Unit::sight_bonus_addr,
+                    Unit::damage_bonus_addr,
+                    Unit::hunger_bonus_addr,
+                    Unit::armour_bonus_addr,
+                    Unit::flags_dc_addr,
+                ] {
+                    ctx.wr8(at(u), 0);
                 }
-                ctx.wr32(u.wrapping_add(0x104), 0xffff_ffff);
-                ctx.wr32(u.wrapping_add(0x10c), 0xffff_ffff);
-                ctx.wr32(u.wrapping_add(0x110), 0);
-                if ctx.rd8(u.wrapping_add(2)) == 0xe {
-                    ctx.wr8(u.wrapping_add(0x72), 0);
+                u.set_sound(ctx, 0xffff_ffff);
+                u.set_squad(ctx, 0xffff_ffff);
+                u.set_attack_tick(ctx, 0);
+                if u.state(ctx) == 0xe {
+                    u.set_on_map(ctx, 0);
                 }
-                let v = ctx.rd16(stats.wrapping_add(0x30));
-                ctx.wr16(u.wrapping_add(0x102), v);
-                let kind = ctx.rd8(u.wrapping_add(1));
+                let v = stats.reload(ctx);
+                u.set_reload_ticks(ctx, v);
+                let kind = u.kind(ctx);
                 if kind == 4 {
-                    ctx.wr8(u.wrapping_add(0xda), 10);
+                    u.set_byte_da(ctx, 10);
                 }
                 if kind == 0x10 || kind == 0xe {
-                    ctx.wr8(u.wrapping_add(0xda), 0);
+                    u.set_byte_da(ctx, 0);
                 }
                 if kind == 0x10 {
-                    ctx.wr8(u, 0);
+                    u.set_owner(ctx, 0);
                 }
                 let k = crate::units::kind(ctx, slot).0 & 0xff;
                 if crate::units::kinds::class_14_18(ctx, k as u8) != 0 {
-                    ctx.wr8(u, 4);
+                    u.set_owner(ctx, 4);
                 }
             }
             n = n.wrapping_add(1);
@@ -421,7 +424,7 @@ pub fn write_units(ctx: &mut Ctx) {
             if crate::units::records::in_use(ctx, i as u16) != 0 {
                 ctx.wr32(esp + 8, i);
                 write(ctx, esp + 8, 2);
-                let at = UNITS_PTR.get(ctx).wrapping_add(i * 0x114);
+                let at = unit(ctx, i).addr;
                 let size = ctx.rd16(esp) as u32;
                 write(ctx, at, size);
             }
@@ -439,6 +442,7 @@ pub(crate) mod file_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::units::UNITS_PTR;
     use crate::port::testing::FlatBackend;
 
     /// The routine runtime a stream call needs (the lock routines and the error record are the

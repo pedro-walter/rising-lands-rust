@@ -12,7 +12,7 @@ use crate::layout::buildings::Building;
 use crate::layout::map::{
     FILL_MAP_PTR, MAP_HEIGHT, MAP_WIDTH, NEIGHBOUR_STEPS, REGION_IDENTITY, REGION_ONES, TILE_OCCUPANT_PTR,
 };
-use crate::layout::units::{SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, UNITS_PTR};
+use crate::layout::units::{SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, unit};
 use crate::map::tile_flag_test;
 use crate::port::{Ctx, Mem, port};
 use crate::rng;
@@ -88,7 +88,7 @@ fn note_building(ctx: &mut Ctx, idx: u32) {
 /// Keeps unit `idx` as the side's unit target when none is kept yet, or it is hostile and the
 /// kept one is not.
 fn note_unit(ctx: &mut Ctx, idx: u32) {
-    let clan = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(idx * 0x114));
+    let clan = unit(ctx, idx).owner(ctx);
     let hostile = !allied(ctx, clan, ROUTE_CLAN.get(ctx)) as u8;
     let t = TARGETS_PTR.get(ctx);
     if ctx.rd8(t + 4) == 0 || hostile > ctx.rd8(t + 6) {
@@ -396,8 +396,8 @@ pub fn plan_route(ctx: &mut Ctx) {
     if SELECTION_FLAG_A.get(ctx) == 0 || SELECTION_FLAG_B.get(ctx) != 0 || ROUTE_DONE.get(ctx) != 0 {
         return;
     }
-    let unit = UNITS_PTR.get(ctx).wrapping_add((SELECTED_UNIT.get(ctx) as u32).wrapping_mul(0x114));
-    let own = ctx.rd16(unit + 0xfa);
+    let unit = unit(ctx, SELECTED_UNIT.get(ctx) as u32);
+    let own = unit.saved_occupants(ctx, 0);
     OWN_OCCUPANT.set(ctx, own);
     ctx.wr16(ROUTE_A, 0);
     ctx.wr16(ROUTE_B, 0);

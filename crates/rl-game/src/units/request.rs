@@ -7,7 +7,7 @@
 //! start. [`crate::units::route::plan_route`] then plans the way there.
 
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH};
-use crate::layout::units::{SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, UNITS_PTR};
+use crate::layout::units::{self, SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE};
 use crate::layout::waves::SPAWN_TEST;
 use crate::map::same_occupant;
 use crate::port::{Ctx, Mem, port};
@@ -120,11 +120,11 @@ pub fn request_route(
     SELECTION_VALUE.set(ctx, buf);
     SELECTED_UNIT.set(ctx, unit);
     PATH_MASK.set(ctx, mask);
-    let record = UNITS_PTR.get(ctx).wrapping_add(unit as u32 * 0x114);
-    let kind = ctx.rd8(record + 1);
+    let record = units::unit(ctx, unit as u32);
+    let kind = record.kind(ctx);
     let footprint = ctx.rd8(SPAWN_TEST.addr.wrapping_add(kind as u32));
     PATH_FOOTPRINT.set(ctx, footprint);
-    let clan = ctx.rd8(record);
+    let clan = record.owner(ctx);
     ROUTE_CLAN.set(ctx, clan);
     ctx.wr16(buf, 0);
     ROUTE_TARGET.set(ctx, 0xffff);
@@ -166,6 +166,7 @@ pub fn request_route(
 mod tests {
     use super::*;
     use crate::layout::map::{TILE_CLASS_PTR, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR};
+    use crate::layout::units::UNITS_PTR;
     use crate::port::testing::FlatBackend;
 
     /// A 16x16 map where every tile blocks a one-tile walker except `free`.
@@ -222,7 +223,7 @@ mod tests {
         blocked_map(&mut ctx, &[0x0505, 0x0f0f]);
         ctx.wr8(SPAWN_TEST.addr, 1);
         ctx.wr16(0x65_0000, 9);
-        ctx.wr8(UNITS_PTR.get(&ctx), 2);
+        units::unit(&ctx, 0).set_owner(&mut ctx, 2);
         let eax = request(&mut ctx, 0xabcd_0f0f, 0x0505);
         assert_eq!(eax, 0xabcd_0f01);
         assert_eq!((ROUTE_START.get(&ctx), ROUTE_DEST.get(&ctx)), (0x0f0f, 0x0505));

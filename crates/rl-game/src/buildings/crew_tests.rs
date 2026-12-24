@@ -74,11 +74,11 @@ fn phase_2_counts_up_to_the_edge_of_the_type() {
 
 /// Phase 3 with the unit made and two workers' places in the group list filled by `workers`.
 fn leaving(ctx: &mut Ctx, kind: u8, workers: u16) -> Building {
-    UnitStats::at(9).set_unknown_8(ctx, 2000);
+    UnitStats::at(9).set_max_health(ctx, 2000);
     let h = sending(ctx, kind, 0xb, 3);
     put(ctx, 0, HUMAN, 0xb, AT);
     for slot in 1..=workers {
-        member(ctx, h, slot, 9, AT).set_word_9a(ctx, 100);
+        member(ctx, h, slot, 9, AT).set_health(ctx, 100);
     }
     h.set_level_rising(ctx, 1);
     h.set_field_80(ctx, 9);
@@ -98,8 +98,8 @@ fn phase_3_takes_a_worker_aboard_and_leaves_the_building() {
     let u = unit(&ctx, 0);
     assert_eq!((u.kind(&ctx), u.tile(&ctx), u.facing(&ctx)), (0xb, corner, 0xd));
     let worker = unit(&ctx, 1);
-    assert_eq!((worker.state(&ctx), worker.word_9a(&ctx)), (0xe, 1100), "aboard, and 1000 better");
-    assert_eq!(entries(&mut ctx, u.addr + 0xa), [(1, 1)]);
+    assert_eq!((worker.state(&ctx), worker.health(&ctx)), (0xe, 1100), "aboard, and 1000 better");
+    assert_eq!(entries(&mut ctx, u.load().addr), [(1, 1)]);
     assert_eq!(entries(&mut ctx, list(h)), []);
     assert_eq!((h.owner(&ctx), CLAN_BUILDING.get(&ctx, 0)), (NOBODY, NONE));
     assert_eq!(

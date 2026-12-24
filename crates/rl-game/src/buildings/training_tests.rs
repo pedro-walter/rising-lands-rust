@@ -32,7 +32,7 @@ fn a_building_sends_out_its_first_unit_to_the_tile_it_picked() {
         h.set_field_7c(&mut ctx, 0);
         assert_eq!(send_group_unit(&mut ctx, 1, 0), 3);
         assert_eq!(h.field_7c(&ctx), to);
-        assert_eq!((u.tile(&ctx), u.tile_7e(&ctx), u.state(&ctx), u.rations(&ctx)), (corner, to, 2, 9));
+        assert_eq!((u.tile(&ctx), u.goal(&ctx), u.state(&ctx), u.rations(&ctx)), (corner, to, 2, 9));
         assert_eq!(entries(&mut ctx, list(h)), [(1, 4)]);
     }
 }
@@ -82,11 +82,11 @@ fn an_empty_building_sends_nobody() {
 
 /// A building with a unit of type `kind` whose health is `health` out of 100.
 fn healing(ctx: &mut Ctx, kind: u8, health: u16) -> (Building, Unit) {
-    UnitStats::at(kind as u32).set_unknown_8(ctx, 100);
+    UnitStats::at(kind as u32).set_max_health(ctx, 100);
     UnitStats::at(kind as u32).set_cost_potato(ctx, 200);
     let h = house(ctx, 1, HUMAN, 0x13, AT);
     let u = member(ctx, h, 3, kind, AT);
-    u.set_word_9a(ctx, health);
+    u.set_health(ctx, health);
     stock_up(ctx, HUMAN, 10, 0, 0);
     TICK_COUNTER.set(ctx, 150);
     (h, u)
@@ -99,10 +99,10 @@ fn a_hurt_unit_heals_one_for_one_food_every_75_ticks() {
     let (h, u) = healing(&mut ctx, 0, 50);
     TICK_COUNTER.set(&mut ctx, 151);
     feed_group_units(&mut ctx, 1);
-    assert_eq!((u.word_9a(&ctx), stocks(&ctx, HUMAN).0), (50, 10));
+    assert_eq!((u.health(&ctx), stocks(&ctx, HUMAN).0), (50, 10));
     TICK_COUNTER.set(&mut ctx, 150);
     feed_group_units(&mut ctx, 1);
-    assert_eq!((u.word_9a(&ctx), stocks(&ctx, HUMAN).0), (51, 9));
+    assert_eq!((u.health(&ctx), stocks(&ctx, HUMAN).0), (51, 9));
     assert_eq!(entries(&mut ctx, list(h)), [(1, 3)], "not yet whole");
 }
 
@@ -113,8 +113,8 @@ fn a_unit_that_is_whole_again_leaves() {
     let (h, u) = healing(&mut ctx, 0, 99);
     UNAFFORDED_B.set(&mut ctx, 0, 0);
     feed_group_units(&mut ctx, 1);
-    assert_eq!((u.word_9a(&ctx), u.state(&ctx)), (100, 2));
-    assert_eq!(u.tile_7e(&ctx), h.field_7c(&ctx));
+    assert_eq!((u.health(&ctx), u.state(&ctx)), (100, 2));
+    assert_eq!(u.goal(&ctx), h.field_7c(&ctx));
     assert_eq!(entries(&mut ctx, list(h)), []);
 }
 
@@ -138,14 +138,14 @@ fn the_unit_after_one_that_leaves_waits_for_the_next_turn() {
         let (h, _) = healing(&mut ctx, 0, 99);
         let [second, third] = [4, 5].map(|slot| {
             let u = member(&mut ctx, h, slot, 0, AT);
-            u.set_word_9a(&mut ctx, 50);
+            u.set_health(&mut ctx, 50);
             u
         });
         feed_group_units(&mut ctx, 1);
         assert_eq!(entries(&mut ctx, list(h)), [(1, 4), (1, 5)]);
-        assert_eq!((second.word_9a(&ctx), third.word_9a(&ctx)), (50, 51), "the second is passed over");
+        assert_eq!((second.health(&ctx), third.health(&ctx)), (50, 51), "the second is passed over");
         feed_group_units(&mut ctx, 1);
-        assert_eq!((second.word_9a(&ctx), third.word_9a(&ctx)), (51, 52));
+        assert_eq!((second.health(&ctx), third.health(&ctx)), (51, 52));
     }
 }
 
@@ -158,7 +158,7 @@ fn whole_units_and_vehicles_are_not_fed() {
         // A second entry that is no unit.
         crate::groups::add(&mut ctx, list(h), 2, 1);
         feed_group_units(&mut ctx, 1);
-        assert_eq!((u.word_9a(&ctx), stocks(&ctx, HUMAN).0), (health, 10), "type {kind:#x}");
+        assert_eq!((u.health(&ctx), stocks(&ctx, HUMAN).0), (health, 10), "type {kind:#x}");
         assert_eq!(entries(&mut ctx, list(h)), [(1, 3), (2, 1)]);
     }
 }
@@ -167,7 +167,7 @@ fn whole_units_and_vehicles_are_not_fed() {
 /// phase `phase`, with `workers` of type 9 inside.
 fn training(ctx: &mut Ctx, tag: u8, phase: u16, workers: u16) -> (Building, Unit) {
     BuildingType::at(0xe).set_extent(ctx, 5);
-    UnitStats::at(tag as u32).set_unknown_8(ctx, HEALTH);
+    UnitStats::at(tag as u32).set_max_health(ctx, HEALTH);
     UnitStats::at(tag as u32).set_cost_potato(ctx, 400);
     let h = house(ctx, 1, HUMAN, 0xe, AT);
     h.set_tag(ctx, tag);
@@ -226,7 +226,7 @@ fn phase_1_gains_300_plus_the_workers_share_every_75_ticks() {
         TICK_COUNTER.set(&mut ctx, 75);
         train_step(&mut ctx, 1);
         assert_eq!(h.training_progress(&ctx), 100 + 300 + 7, "tag {tag:#x}");
-        assert_eq!(u.word_9a(&ctx), 407 / HEALTH);
+        assert_eq!(u.health(&ctx), 407 / HEALTH);
         assert_eq!(h.field_7e(&ctx), 1);
     }
 }
@@ -273,7 +273,7 @@ fn a_reached_target_hands_the_unit_over_with_full_health() {
         u.set_byte_da(&mut ctx, 5);
         TICK_COUNTER.set(&mut ctx, 1);
         train_step(&mut ctx, 1);
-        assert_eq!((u.word_9a(&ctx), u.facing(&ctx)), (HEALTH, 0xd), "tag {tag:#x}");
+        assert_eq!((u.health(&ctx), u.facing(&ctx)), (HEALTH, 0xd), "tag {tag:#x}");
         assert_eq!((h.level_rising(&ctx), h.field_7e(&ctx)), (1, 2));
         assert_eq!(h.field_80(&ctx), 20u16.wrapping_add_signed(shift));
     }
@@ -285,10 +285,10 @@ fn a_clan_that_could_not_pay_gets_the_unit_as_it_is() {
         let mut b = town();
         let mut ctx = b.ctx();
         let (h, u) = training(&mut ctx, tag, 1, 0);
-        u.set_word_9a(&mut ctx, 3);
+        u.set_health(&mut ctx, 3);
         UNAFFORDED_A.set(&mut ctx, 0, 1);
         train_step(&mut ctx, 1);
-        assert_eq!((u.word_9a(&ctx), h.field_7e(&ctx), h.training_progress(&ctx)), (3, 2, 0), "tag {tag:#x}");
+        assert_eq!((u.health(&ctx), h.field_7e(&ctx), h.training_progress(&ctx)), (3, 2, 0), "tag {tag:#x}");
         assert_eq!(UNAFFORDED_A.get(&ctx, 0), 0);
     }
 }

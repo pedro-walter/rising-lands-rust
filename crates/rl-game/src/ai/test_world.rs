@@ -165,7 +165,7 @@ pub fn fighter(ctx: &mut Ctx, slot: u16, owner: u8, kind: u8, tile: u16) -> Unit
     let u = put(ctx, slot, owner, kind, tile);
     u.set_ranged(ctx, 1);
     u.set_reach_sq(ctx, 9);
-    u.set_word_9a(ctx, 100);
+    u.set_health(ctx, 100);
     ctx.wr16(TILE_OCCUPANT_PTR.get(ctx) + tile as u32 * 2, 0x4000 | slot << 3);
     u
 }

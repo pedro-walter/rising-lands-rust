@@ -5,7 +5,7 @@
 //! the ports keep that check.
 
 use crate::layout::ai::*;
-use crate::layout::units::{UNITS_PTR, Unit};
+use crate::layout::units::{Unit, unit};
 use crate::port::{Ctx, Mem, port};
 
 /// Returned by [`add_unit`] and [`remove_unit`] for a null squad address.
@@ -19,7 +19,7 @@ pub(super) fn squad_addr(i: u32) -> u32 {
 }
 
 pub(super) fn unit_rec(ctx: &Ctx, slot: u16) -> Unit {
-    Unit::from_addr(UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE))
+    unit(ctx, slot as u32)
 }
 
 /// The head of squad kind `kind` of `clan` in [`SQUAD_HEADS`].
@@ -289,7 +289,7 @@ pub fn reset_all(ctx: &mut Ctx) -> u32 {
             if !crate::units::ops::is_active(ctx, slot) {
                 continue;
             }
-            let u = Unit::from_addr(UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE));
+            let u = unit(ctx, slot as u32);
             if u.owner(ctx) as u32 != clan {
                 continue;
             }

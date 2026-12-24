@@ -48,17 +48,17 @@ const HEALTH: u16 = 100;
 fn pair(ctx: &mut Ctx, attacker: u8, victim: u8) -> (Unit, Unit) {
     let a = put(ctx, ATTACKER, OTHER, attacker, HERE);
     let v = put(ctx, VICTIM, HUMAN, victim, THERE);
-    a.set_word_9a(ctx, HEALTH);
-    v.set_word_9a(ctx, HEALTH);
+    a.set_health(ctx, HEALTH);
+    v.set_health(ctx, HEALTH);
     (a, v)
 }
 
 /// What a hit of kind `event` with `weapon` takes off the victim of [`pair`].
 fn taken(ctx: &mut Ctx, event: u8, weapon: u8) -> u16 {
     let v = unit(ctx, VICTIM as u32);
-    v.set_word_9a(ctx, HEALTH);
+    v.set_health(ctx, HEALTH);
     apply_hit(ctx, VICTIM, event, ATTACKER, weapon);
-    HEALTH.wrapping_sub(v.word_9a(ctx))
+    HEALTH.wrapping_sub(v.health(ctx))
 }
 
 // The damage.
@@ -142,7 +142,7 @@ fn c02_captain_bonus_applies_to_any_unit_nearby() {
             let mate = put(&mut ctx, 5, owner, kind, tile);
             ctx.wr16(TILE_OCCUPANT_PTR.get(&ctx) + tile as u32 * 2, 0x4000 | 5 << 3);
             assert_eq!(taken(&mut ctx, BY_UNIT, 0), 20 + bonus, "type {kind} of {owner} at {tile:#x}");
-            assert_eq!(mate.word_9a(&ctx), 0);
+            assert_eq!(mate.health(&ctx), 0);
         }
     }
 }
@@ -186,9 +186,9 @@ fn a_building_hits_by_its_type_and_the_victims() {
     {
         Building::at(TURRET as u32).set_kind(&mut ctx, kind);
         v.set_kind(&mut ctx, victim);
-        v.set_word_9a(&mut ctx, HEALTH);
+        v.set_health(&mut ctx, HEALTH);
         apply_hit(&mut ctx, VICTIM, BY_BUILDING, TURRET, 0);
-        assert_eq!(v.word_9a(&ctx), HEALTH - want, "tower {kind:#x} on type {victim:#x}");
+        assert_eq!(v.health(&ctx), HEALTH - want, "tower {kind:#x} on type {victim:#x}");
     }
 }
 
@@ -220,9 +220,9 @@ fn a_mine_hits_by_the_victims_type_and_hunger_by_half() {
     set_damage(&mut ctx, SOLDIER, TRUCK, 55);
     assert_eq!(taken(&mut ctx, BY_MINE, 0), 33);
     assert_eq!(taken(&mut ctx, BY_HALF, 0), HEALTH / 2);
-    v.set_word_9a(&mut ctx, 1);
+    v.set_health(&mut ctx, 1);
     apply_hit(&mut ctx, VICTIM, BY_HALF, ATTACKER, 0);
-    assert_eq!((v.word_9a(&ctx), v.state(&ctx)), (0, 4), "the last point goes whole");
+    assert_eq!((v.health(&ctx), v.state(&ctx)), (0, 4), "the last point goes whole");
 }
 
 // What the one hit does.
@@ -260,7 +260,7 @@ fn the_ai_hears_of_hits_by_units_and_buildings() {
         v.set_owner(&mut ctx, AI);
         ai_squad(&mut ctx, v, heard);
         taken(&mut ctx, event, 0x1d);
-        assert_eq!(v.tile_7e(&ctx), by.unwrap_or(THERE), "event {heard:#x} after a hit of kind {event}");
+        assert_eq!(v.goal(&ctx), by.unwrap_or(THERE), "event {heard:#x} after a hit of kind {event}");
     }
 }
 
@@ -270,9 +270,9 @@ fn death(ctx: &mut Ctx, event: u8, kind: u8) -> Vec<(u8, u8, i16)> {
         crate::diplomacy::set_attitude(ctx, a, b, 0);
     }
     let (_, v) = pair(ctx, SOLDIER, kind);
-    v.set_word_9a(ctx, 20);
+    v.set_health(ctx, 20);
     apply_hit(ctx, VICTIM, event, ATTACKER, 0x1d);
-    assert_eq!((v.word_9a(ctx), v.state(ctx)), (0, 4), "type {kind:#x}");
+    assert_eq!((v.health(ctx), v.state(ctx)), (0, 4), "type {kind:#x}");
     attitudes(ctx)
 }
 
@@ -282,9 +282,9 @@ fn a_hit_as_large_as_the_health_kills() {
     let mut ctx = b.ctx();
     set_damage(&mut ctx, SOLDIER, SOLDIER, 20);
     let (_, v) = pair(&mut ctx, SOLDIER, SOLDIER);
-    v.set_word_9a(&mut ctx, 21);
+    v.set_health(&mut ctx, 21);
     apply_hit(&mut ctx, VICTIM, BY_UNIT, ATTACKER, 0);
-    assert_eq!((v.word_9a(&ctx), v.state(&ctx)), (1, 7));
+    assert_eq!((v.health(&ctx), v.state(&ctx)), (1, 7));
     assert_eq!(attitudes(&mut ctx), []);
     assert_eq!(death(&mut ctx, BY_UNIT, SOLDIER), [(HUMAN, OTHER, -1)]);
 }
@@ -334,7 +334,7 @@ fn every_kill_promotes_a_unit_on_foot() {
         let (a, v) = pair(&mut ctx, kind, SOLDIER);
         // Rank 1 with some experience, which is lost.
         a.set_rank_value(&mut ctx, 1 << 5 | 7);
-        v.set_word_9a(&mut ctx, 20);
+        v.set_health(&mut ctx, 20);
         apply_hit(&mut ctx, VICTIM, BY_UNIT, ATTACKER, 0);
         match a.rank_value(&ctx) {
             0x40 => {
@@ -350,7 +350,7 @@ fn every_kill_promotes_a_unit_on_foot() {
     for (event, rank, want) in [(BY_UNIT, 4, 4 << 5), (BY_WEAPON, 1, 1 << 5 | 7)] {
         let (a, v) = pair(&mut ctx, SOLDIER, SOLDIER);
         a.set_rank_value(&mut ctx, rank << 5 | 7);
-        v.set_word_9a(&mut ctx, 20);
+        v.set_health(&mut ctx, 20);
         apply_hit(&mut ctx, VICTIM, event, ATTACKER, 0x1d);
         assert_eq!((v.state(&ctx), a.rank_value(&ctx)), (4, want));
     }
@@ -396,7 +396,7 @@ fn a_strike_damages_the_building_on_the_tile() {
             strike(&mut ctx, THERE, kind, ATTACKER, weapon, 0);
             assert_eq!(building_damage(&ctx, HOUSE), want, "kind {kind} weapon {weapon:#x} tower {tower:#x}");
             assert_eq!(effects(&mut ctx), [(effect, THERE)]);
-            assert_eq!(v.word_9a(&ctx), HEALTH);
+            assert_eq!(v.health(&ctx), HEALTH);
         }
     }
 }
@@ -410,12 +410,12 @@ fn a_strike_from_above_passes_the_building_by() {
     set_damage(&mut ctx, SOLDIER, FLYER, 20);
     house(&mut ctx, HUMAN);
     strike(&mut ctx, THERE, BY_UNIT, ATTACKER, 0, 1);
-    assert_eq!((building_damage(&ctx, HOUSE), v.word_9a(&ctx)), (0, HEALTH - 20));
+    assert_eq!((building_damage(&ctx, HOUSE), v.health(&ctx)), (0, HEALTH - 20));
     // The flag means the air: who walks there is safe, and without it the flyer is.
     let (_, v) = pair(&mut ctx, SOLDIER, SOLDIER);
     set_damage(&mut ctx, SOLDIER, SOLDIER, 20);
     strike(&mut ctx, THERE, BY_UNIT, ATTACKER, 0, 1);
-    assert_eq!(v.word_9a(&ctx), HEALTH);
+    assert_eq!(v.health(&ctx), HEALTH);
 }
 
 /// Allies on both sides: every clan with every other.
@@ -476,7 +476,7 @@ fn a_strike_on_an_empty_tile_does_nothing() {
     let (_, v) = pair(&mut ctx, SOLDIER, SOLDIER);
     set_damage(&mut ctx, SOLDIER, SOLDIER, 20);
     strike(&mut ctx, THERE + 1, BY_UNIT, ATTACKER, 0, 0);
-    assert_eq!((v.word_9a(&ctx), effects(&mut ctx), hostile_acts(&ctx)), (HEALTH, vec![], vec![]));
+    assert_eq!((v.health(&ctx), effects(&mut ctx), hostile_acts(&ctx)), (HEALTH, vec![], vec![]));
 }
 
 /// What the victim did after a blow of the attacker: its state, and where it is going or whom it
@@ -489,7 +489,7 @@ fn reaction(ctx: &mut Ctx, kind: u8) -> (u8, u16) {
             assert_eq!((v.target_mode(ctx), v.attack_phase(ctx)), (1, 0));
             (1, v.target(ctx))
         }
-        s => (s, v.tile_7e(ctx)),
+        s => (s, v.goal(ctx)),
     }
 }
 
@@ -573,7 +573,7 @@ fn a_unit_runs_from_where_the_blow_came() {
         let (a, _) = pair(&mut ctx, SOLDIER, WORKER);
         let at = |d: i32| (THERE as i32 + d * (dx + dy * 0x100)) as u16;
         // Where the attacker is going counts, not where it was.
-        a.set_tile_7c(&mut ctx, at(-3));
+        a.set_next_tile(&mut ctx, at(-3));
         assert_eq!(reaction(&mut ctx, BY_UNIT), (2, at(1)));
     }
     // From a tower: away from its middle. From a nova: always away from the map's first corner.
@@ -586,16 +586,16 @@ fn a_unit_runs_from_where_the_blow_came() {
     // At the edge of the map there is nowhere to go.
     let (a, v) = pair(&mut ctx, SOLDIER, WORKER);
     v.set_tile(&mut ctx, 0x1000);
-    v.set_tile_7c(&mut ctx, 0x1000);
-    v.set_tile_7e(&mut ctx, 0x1000);
-    a.set_tile_7c(&mut ctx, 0x1003);
+    v.set_next_tile(&mut ctx, 0x1000);
+    v.set_goal(&mut ctx, 0x1000);
+    a.set_next_tile(&mut ctx, 0x1003);
     assert_eq!(reaction(&mut ctx, BY_UNIT), (7, 0x1000));
     // What belongs to nobody neither runs nor fights, but is hit.
     for kind in [SOLDIER, WORKER] {
         set_damage(&mut ctx, SOLDIER, kind, 20);
         let (_, v) = pair(&mut ctx, SOLDIER, kind);
         v.set_owner(&mut ctx, NOBODY);
-        assert_eq!((reaction(&mut ctx, BY_UNIT), v.word_9a(&ctx)), (STAYS, HEALTH - 20));
+        assert_eq!((reaction(&mut ctx, BY_UNIT), v.health(&ctx)), (STAYS, HEALTH - 20));
     }
 }
 
@@ -609,7 +609,7 @@ fn workers_flee_to_the_nearest_store() {
         let (_, v) = pair(&mut ctx, SOLDIER, WORKER);
         v.set_state(&mut ctx, state);
         assert_eq!(reaction(&mut ctx, BY_UNIT), (state, THERE), "no store: it works on");
-        assert_eq!(v.word_9a(&ctx), HEALTH - 20);
+        assert_eq!(v.health(&ctx), HEALTH - 20);
     }
     build(&mut ctx, 6, HUMAN, 3, 0x2020);
     build(&mut ctx, 7, HUMAN, 3, 0x1818);
@@ -620,7 +620,7 @@ fn workers_flee_to_the_nearest_store() {
         v.set_owner(&mut ctx, owner);
         v.set_squad(&mut ctx, u32::MAX);
         assert_eq!(reaction(&mut ctx, BY_UNIT), want, "clan {owner} in state {state:#x}");
-        assert_eq!(v.word_9a(&ctx), HEALTH - 20);
+        assert_eq!(v.health(&ctx), HEALTH - 20);
     }
 }
 
@@ -694,7 +694,7 @@ fn the_player_is_warned_of_an_attack_every_200_ticks() {
         a.set_owner(&mut ctx, attacker);
         v.set_owner(&mut ctx, victim);
         // It is on its way: the camera goes there.
-        v.set_tile_7c(&mut ctx, THERE + 1);
+        v.set_next_tile(&mut ctx, THERE + 1);
         TICK_COUNTER.set(&mut ctx, 1000);
         FOCUS_TICK.set(&mut ctx, last);
         FOCUS_TILE.set(&mut ctx, 0);

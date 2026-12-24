@@ -165,7 +165,7 @@ fn victim(ctx: &mut Ctx, tile: u16) -> Unit {
     put(ctx, ATTACKER, HUMAN, 0, 0x3030);
     set_damage(ctx, 0, 0, 20);
     let v = put(ctx, VICTIM, OTHER, 0, tile);
-    v.set_word_9a(ctx, 100);
+    v.set_health(ctx, 100);
     v
 }
 
@@ -176,11 +176,11 @@ fn a_gun_strikes_as_it_is_fired() {
     let v = victim(&mut ctx, THERE);
     for (kind, health) in [(0x19, 100), (0x1a, 80), (0x1b, 80)] {
         spawn(&mut ctx, kind, HERE, THERE, 1, ATTACKER, 0, 0, 0, 0);
-        assert_eq!(v.word_9a(&ctx), health, "kind {kind:#x}");
+        assert_eq!(v.health(&ctx), health, "kind {kind:#x}");
     }
     // Always at the ground, whatever the flag.
     spawn(&mut ctx, 0x1a, HERE, THERE, 1, ATTACKER, 0, 0, 0, 1);
-    assert_eq!(v.word_9a(&ctx), 60);
+    assert_eq!(v.health(&ctx), 60);
 }
 
 #[test]
@@ -233,7 +233,7 @@ fn struck(ctx: &mut Ctx, kind: u8, hit_kind: u8, weapon: u8, target: u16) -> Vec
             let v = victim(ctx, t);
             let p = Projectile::at(0);
             arrive(ctx, p);
-            v.word_9a(ctx) != 100
+            v.health(ctx) != 100
         })
         .collect()
 }
@@ -259,7 +259,7 @@ fn heavy_shots_strike_the_tiles_around_as_well() {
         for tile in wrapped {
             let v = victim(&mut ctx, tile);
             arrive(&mut ctx, p);
-            assert_eq!(v.word_9a(&ctx), 100, "{tile:#x} from {target:#x}");
+            assert_eq!(v.health(&ctx), 100, "{tile:#x} from {target:#x}");
         }
     }
 }
@@ -275,7 +275,7 @@ fn a_small_nova_burns_the_tiles_around_as_a_weapon() {
     for (tile, health) in [(0x2020, 80), (0x2021, 50), (0x1f1f, 50), (0x2022, 100)] {
         let v = victim(&mut ctx, tile);
         arrive(&mut ctx, p);
-        assert_eq!(v.word_9a(&ctx), health, "tile {tile:#x}");
+        assert_eq!(v.health(&ctx), health, "tile {tile:#x}");
     }
 }
 
@@ -292,7 +292,7 @@ fn the_flag_aims_the_middle_blow_at_the_air() {
             v.set_kind(&mut ctx, kind);
             v.set_mode(&mut ctx, mode);
             arrive(&mut ctx, p);
-            assert_eq!(v.word_9a(&ctx), health, "type {kind:#x} at {tile:#x}, flag {flag}");
+            assert_eq!(v.health(&ctx), health, "type {kind:#x} at {tile:#x}, flag {flag}");
         }
     }
 }
@@ -328,9 +328,9 @@ fn a_shot_lands_after_its_way_and_strikes() {
     for _ in 0..9 {
         tick_all(&mut ctx);
     }
-    assert_eq!((v.word_9a(&ctx), Projectile::at(0).kind(&ctx)), (100, 0x11));
+    assert_eq!((v.health(&ctx), Projectile::at(0).kind(&ctx)), (100, 0x11));
     tick_all(&mut ctx);
-    assert_eq!(v.word_9a(&ctx), 80);
+    assert_eq!(v.health(&ctx), 80);
     assert!(in_flight(&ctx).iter().all(|s| s.kind != 0x11));
 }
 
@@ -346,7 +346,7 @@ fn rank_after(rules: impl Into<Rules>, kind: u8, between: fn(&mut Ctx)) -> u8 {
         put(c, slot, HUMAN, 9, 0x4040 + slot);
     }
     let v = victim(c, THERE);
-    v.set_word_9a(c, 1);
+    v.set_health(c, 1);
     set_damage(c, 9, 0, 1);
     // A record that was marked before.
     if c.rules().has(Fix::C44) {

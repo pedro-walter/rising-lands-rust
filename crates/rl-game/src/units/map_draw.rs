@@ -7,10 +7,11 @@ use crate::buildings::area::occupied_centre;
 use crate::hud::info::draw_unit_row;
 use crate::layout::TICK_COUNTER;
 use crate::layout::map::{VIEW_H, VIEW_W, VIEW_X, VIEW_Y};
-use crate::layout::units::{LIST_OWNER, SHOW_ALL_ROWS, UNIT_ALWAYS_ROW, unit};
+use crate::layout::units::{LIST_OWNER, SHOW_ALL_ROWS, UNIT_ALWAYS_ROW, Unit, unit};
 use crate::layout::video::{SHAKE_INDEX, SHAKE_TABLE};
 use crate::port::{Ctx, Mem, port};
 use crate::sprites::{self, runs};
+use crate::units::state::Place;
 use crate::units::{draw, kinds, ops, records, state};
 use crate::{groups, map};
 
@@ -43,10 +44,10 @@ fn blink(ctx: &Ctx, base: u16) -> u16 {
 }
 
 /// The tile list at +0xc4 (a count word at +0xd8) of the unit: a marker on each tile in view.
-fn tile_list_markers(ctx: &mut Ctx, at: u32) {
+fn tile_list_markers(ctx: &mut Ctx, at: Unit) {
     let mut i: u32 = 0;
-    while (i as u16) < ctx.rd16(at + 0xd8) {
-        let v = ctx.rd16(at + 0xc4 + (i as u16 as u32) * 2);
+    while (i as u16) < at.waypoint_count(ctx) {
+        let v = at.waypoints(ctx, i as u16 as u32);
         tile_sprite(ctx, v & 0xff, v >> 8, 0x1ccf);
         i += 1;
     }
@@ -67,32 +68,32 @@ fn selection_ring(ctx: &mut Ctx, id: u16, x: u16, y: u16, out_a: u32, out_b: u32
 /// The animation bytes the frame indexes are built from, read when an index needs them (the
 /// difftest records which bytes a draw reads).
 #[derive(Clone, Copy)]
-struct Anim(u32);
+struct Anim(Unit);
 
 impl Anim {
     fn b(self, c: &Ctx) -> i32 {
-        c.rd8(self.0 + 0x91) as i32
+        self.0.facing(c) as i32
     }
 
     /// The byte at +0xa4.
     fn a4(self, c: &Ctx) -> i32 {
-        c.rd8(self.0 + 0xa4) as i32
+        self.0.frame(c) as i32
     }
 
-    /// Half of `b + 1` less one, times the byte at `off`.
-    fn plus(self, c: &Ctx, off: u32) -> i32 {
-        (((self.b(c) + 1) >> 1) - 1) * c.rd8(self.0 + off) as i32
+    /// Half of `b + 1` less one, times the byte at `times`.
+    fn plus(self, c: &Ctx, times: Place) -> i32 {
+        (((self.b(c) + 1) >> 1) - 1) * c.rd8(times(self.0)) as i32
     }
 
-    /// `(b - 1) / 2` (rounded toward zero) times the byte at `off`.
-    fn minus(self, c: &Ctx, off: u32) -> i32 {
-        ((self.b(c) - 1) / 2) * c.rd8(self.0 + off) as i32
+    /// `(b - 1) / 2` (rounded toward zero) times the byte at `times`.
+    fn minus(self, c: &Ctx, times: Place) -> i32 {
+        ((self.b(c) - 1) / 2) * c.rd8(times(self.0)) as i32
     }
 
     /// `b / 2` times +0xa5, plus `(b - 1) / 2`, plus the byte at +0xa4 on odd `b`.
     fn pair(self, c: &Ctx) -> i32 {
         let b = self.b(c);
-        (b >> 1) * c.rd8(self.0 + 0xa5) as i32 + (b - 1) / 2 + self.a4(c) * (b & 1)
+        (b >> 1) * self.0.frames(c) as i32 + (b - 1) / 2 + self.a4(c) * (b & 1)
     }
 
     /// Half of `b + 1` times 8.
@@ -144,8 +145,8 @@ impl Pos {
 /// units (and the focused one, or all when the flag is set) at the slots (`hx`, `hy`), else the
 /// health marker (a sprite by word +4 every other fifth of word +0x74 while hurt and below 100,
 /// for the marker types) and the rank marker every fifth tick.
-fn finish(ctx: &mut Ctx, at: u32, id: u16, hx: u16, hy: u16) {
-    let row = (LIST_OWNER.get(ctx) == ctx.rd8(at) && ctx.rd8(at + 0xbd) != 0)
+fn finish(ctx: &mut Ctx, at: Unit, id: u16, hx: u16, hy: u16) {
+    let row = (LIST_OWNER.get(ctx) == at.owner(ctx) && at.list_flag(ctx) != 0)
         || id == UNIT_ALWAYS_ROW.get(ctx)
         || SHOW_ALL_ROWS.get(ctx) != 0;
     if row {
@@ -153,12 +154,12 @@ fn finish(ctx: &mut Ctx, at: u32, id: u16, hx: u16, hy: u16) {
         return;
     }
     let (x, y) = (hx.wrapping_sub(8), hy.wrapping_sub(2));
-    let hurt = ctx.rd16(at + 4) == ctx.rd16(at + 0x76) && (ctx.rd16(at + 0x74) as u32) < 0x64;
-    if hurt && (ctx.rd16(at + 0x74) as u32 / 5).is_multiple_of(2) {
-        let kind = ctx.rd8(at + 1);
+    let hurt = at.rations(ctx) == at.full_rations(ctx) && (at.hunger(ctx) as u32) < 0x64;
+    if hurt && (at.hunger(ctx) as u32 / 5).is_multiple_of(2) {
+        let kind = at.kind(ctx);
         if ops::is_type_a(ctx, kind) {
-            let owner = ctx.rd8(at);
-            let index = ctx.rd16(at + 4).wrapping_add(0x1e2b);
+            let owner = at.owner(ctx);
+            let index = at.rations(ctx).wrapping_add(0x1e2b);
             if owner == 0xc8 {
                 sprites::draw_clipped(ctx, x, y, index, 1);
             } else {
@@ -166,9 +167,9 @@ fn finish(ctx: &mut Ctx, at: u32, id: u16, hx: u16, hy: u16) {
             }
         }
     }
-    if ctx.rd8(at + 0xba) != 0 && TICK_COUNTER.get(ctx).is_multiple_of(5) {
+    if at.byte_ba(ctx) != 0 && TICK_COUNTER.get(ctx).is_multiple_of(5) {
         let rank = state::unit_rank_class(ctx, id) as u8;
-        let kind = ctx.rd8(at + 1);
+        let kind = at.kind(ctx);
         if kinds::class_low_or_19(ctx, kind) != 0 && rank != 0 {
             sprites::draw_clipped(ctx, x, y, (rank as u16).wrapping_add(0x1e46), 1);
         }
@@ -212,47 +213,43 @@ fn shaded(ctx: &mut Ctx, p: Pos, shade: impl Fn(&Ctx) -> i32, index: impl Fn(&Ct
     clobbers = "eax, edx, ebx, eflags"
 )]
 pub fn draw_unit_full(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
-    let at = unit(ctx, id as u32).addr;
+    let at = unit(ctx, id as u32);
     ctx.with_stack(0x48, |ctx, sp| {
-        let mut x = x.wrapping_add(sext(ctx.rd8(at + 0x86)));
-        let mut y = y.wrapping_add(sext(ctx.rd8(at + 0x87)));
+        let mut x = x.wrapping_add(sext(at.offset_x(ctx)));
+        let mut y = y.wrapping_add(sext(at.offset_y(ctx)));
         ctx.wr32(sp + 0x18, 0);
         ctx.wr32(sp + 8, 0);
-        let kind = ctx.rd8(at + 1);
+        let kind = at.kind(ctx);
         map::subtract_sprite_offset(ctx, kind, sp + 0x18, sp + 8);
         let (xo, yo) = (ctx.rd16(sp + 0x18), ctx.rd16(sp + 8));
-        if ctx.rd16(at + 8) != ctx.rd16(at + 0x7e)
-            && ctx.rd8(at + 0x99) != 0
-            && ctx.rd8(at + 0x86) != 0
-            && ctx.rd8(at + 0x87) != 0
-        {
+        if at.tile(ctx) != at.goal(ctx) && at.shake(ctx) != 0 && at.offset_x(ctx) != 0 && at.offset_y(ctx) != 0 {
             let i = SHAKE_INDEX.get(ctx);
             let entry = SHAKE_TABLE.get(ctx, i as u32) as u32;
             SHAKE_INDEX.set(ctx, i.wrapping_add(1));
-            let r = (entry % ctx.rd8(at + 0x99) as u32) as u16;
-            if matches!(ctx.rd8(at + 0x91), 5 | 0xd) {
+            let r = (entry % at.shake(ctx) as u32) as u16;
+            if matches!(at.facing(ctx), 5 | 0xd) {
                 x = x.wrapping_add(r);
             } else {
                 y = y.wrapping_add(r);
             }
         }
-        if ctx.rd8(at + 0xbd) != 0 && LIST_OWNER.get(ctx) == ctx.rd8(at) {
+        if at.list_flag(ctx) != 0 && LIST_OWNER.get(ctx) == at.owner(ctx) {
             selection_ring(ctx, id, x, y, sp + 0x2c, sp + 0x10);
             if kind == 0xe {
                 tile_list_markers(ctx, at);
             }
-            let mode = if ctx.rd8(at + 2) != 0x11 { ctx.rd8(at + 0x82) } else { 0 };
+            let mode = if at.state(ctx) != 0x11 { at.dest_mode(ctx) } else { 0 };
             if mode != 0 {
                 let first = blink(ctx, 0x1e43);
-                let v = ctx.rd16(at + 0xb2);
+                let v = at.work_tile(ctx);
                 if mode == 1 {
                     tile_sprite(ctx, v & 0xff, v >> 8, first);
-                    let w = ctx.rd16(at + 0x80);
+                    let w = at.dest(ctx);
                     let index = blink(ctx, 0x1e45);
                     tile_sprite(ctx, w & 0xff, w >> 8, index);
                 } else if mode == 2 {
                     tile_sprite(ctx, v & 0xff, v >> 8, first);
-                    let building = ctx.rd16(at + 0x80);
+                    let building = at.dest(ctx);
                     let tx = occupied_centre(ctx, building) as u16 & 0xff;
                     let ty = occupied_centre(ctx, building) as u16 >> 8;
                     let index = blink(ctx, 0x1e45);
@@ -263,15 +260,15 @@ pub fn draw_unit_full(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
         let a = Anim(at);
         let p = Pos { x, y, xo, yo, id };
         let row = match kind {
-            0 => shadowed(ctx, p, |c| 0x822 + a.plus(c, 0xa5) + a.a4(c)),
-            1 => shadowed(ctx, p, |c| 0x8f2 + a.plus(c, 0xa5) + a.a4(c)),
-            2 => shadowed(ctx, p, |c| 0xc82 + a.plus(c, 0xa5) + a.a4(c)),
-            4 => shadowed(ctx, p, |c| 0xa72 + a.plus(c, 0xa5) + a.a4(c)),
-            8 => shadowed(ctx, p, |c| 0x992 + a.plus(c, 0xa5) + a.a4(c)),
-            9 => shadowed(ctx, p, |c| 0x722 + a.plus(c, 0xa5) + a.a4(c)),
-            0xa => shadowed(ctx, p, |c| 0x7a2 + a.plus(c, 0xa5) + a.a4(c)),
+            0 => shadowed(ctx, p, |c| 0x822 + a.plus(c, Unit::frames_addr) + a.a4(c)),
+            1 => shadowed(ctx, p, |c| 0x8f2 + a.plus(c, Unit::frames_addr) + a.a4(c)),
+            2 => shadowed(ctx, p, |c| 0xc82 + a.plus(c, Unit::frames_addr) + a.a4(c)),
+            4 => shadowed(ctx, p, |c| 0xa72 + a.plus(c, Unit::frames_addr) + a.a4(c)),
+            8 => shadowed(ctx, p, |c| 0x992 + a.plus(c, Unit::frames_addr) + a.a4(c)),
+            9 => shadowed(ctx, p, |c| 0x722 + a.plus(c, Unit::frames_addr) + a.a4(c)),
+            0xa => shadowed(ctx, p, |c| 0x7a2 + a.plus(c, Unit::frames_addr) + a.a4(c)),
             5..=7 => {
-                let empty = groups::is_empty(ctx, at + 0xa);
+                let empty = groups::is_empty(ctx, at.load().addr);
                 let base = match (kind, empty) {
                     (5, true) => 0x642,
                     (5, false) => 0x6a2,
@@ -280,13 +277,13 @@ pub fn draw_unit_full(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
                     (_, true) => 0x542,
                     (_, false) => 0x5c2,
                 };
-                shadowed(ctx, p, |c| base + a.plus(c, 0xa5) + a.a4(c))
+                shadowed(ctx, p, |c| base + a.plus(c, Unit::frames_addr) + a.a4(c))
             }
             3 | 0x19 => {
                 let (shade, frame) = if kind == 3 { (0xe22, 0xd62) } else { (0xfa2, 0xee2) };
-                let i = shade + a.plus(ctx, 0xa5) + a.a4(ctx);
+                let i = shade + a.plus(ctx, Unit::frames_addr) + a.a4(ctx);
                 p.shade(ctx, i);
-                let i = frame + a.plus(ctx, 0xa5) + a.a4(ctx);
+                let i = frame + a.plus(ctx, Unit::frames_addr) + a.a4(ctx);
                 p.blit(ctx, i, 0);
                 Some(p.slots(0xf, 0x18))
             }
@@ -298,7 +295,7 @@ pub fn draw_unit_full(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
             0x10 => {
                 let i = a.pair(ctx) + 0x13ad;
                 p.shade(ctx, i);
-                let lift = 0x14u16.wrapping_add(ctx.rd8(at + 0xab) as u16);
+                let lift = 0x14u16.wrapping_add(at.mode(ctx) as u16);
                 let i = a.pair(ctx) + 0x1365;
                 p.blit(ctx, i, lift);
                 Some(p.slots(0x20, 0x29))
@@ -307,11 +304,36 @@ pub fn draw_unit_full(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
                 draw::draw_type_11(ctx, id, x.wrapping_add(xo), y.wrapping_add(yo));
                 Some(p.slots(0x20, 9))
             }
-            0x14 => shaded(ctx, p, |c| 0x1635 + a.plus(c, 0xa5) + a.a4(c), |c| 0x1575 + a.plus(c, 0xa5) + a.a4(c)),
-            0x15 => shaded(ctx, p, |c| 0x14b5 + a.plus(c, 0xa5) + a.a4(c), |c| 0x13f5 + a.plus(c, 0xa5) + a.a4(c)),
-            0x16 => shaded(ctx, p, |c| 0x17b5 + a.plus(c, 0xa5) + a.a4(c), |c| 0x16f5 + a.plus(c, 0xa5) + a.a4(c)),
-            0x17 => shaded(ctx, p, |c| 0x1935 + a.plus(c, 0xa5) + a.a4(c), |c| 0x1875 + a.plus(c, 0xa5) + a.a4(c)),
-            0x18 => shaded(ctx, p, |c| 0x1ab5 + a.plus(c, 0xa5) + a.a4(c), |c| 0x19f5 + a.plus(c, 0xa5) + a.a4(c)),
+            0x14 => shaded(
+                ctx,
+                p,
+                |c| 0x1635 + a.plus(c, Unit::frames_addr) + a.a4(c),
+                |c| 0x1575 + a.plus(c, Unit::frames_addr) + a.a4(c),
+            ),
+            0x15 => shaded(
+                ctx,
+                p,
+                |c| 0x14b5 + a.plus(c, Unit::frames_addr) + a.a4(c),
+                |c| 0x13f5 + a.plus(c, Unit::frames_addr) + a.a4(c),
+            ),
+            0x16 => shaded(
+                ctx,
+                p,
+                |c| 0x17b5 + a.plus(c, Unit::frames_addr) + a.a4(c),
+                |c| 0x16f5 + a.plus(c, Unit::frames_addr) + a.a4(c),
+            ),
+            0x17 => shaded(
+                ctx,
+                p,
+                |c| 0x1935 + a.plus(c, Unit::frames_addr) + a.a4(c),
+                |c| 0x1875 + a.plus(c, Unit::frames_addr) + a.a4(c),
+            ),
+            0x18 => shaded(
+                ctx,
+                p,
+                |c| 0x1ab5 + a.plus(c, Unit::frames_addr) + a.a4(c),
+                |c| 0x19f5 + a.plus(c, Unit::frames_addr) + a.a4(c),
+            ),
             _ => None,
         };
         let (hx, hy) = row.unwrap_or((0, 0));
@@ -333,16 +355,16 @@ pub fn draw_unit_full(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
     clobbers = "eax, edx, ebx, eflags"
 )]
 pub fn draw_unit_alt(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
-    let at = unit(ctx, id as u32).addr;
+    let at = unit(ctx, id as u32);
     ctx.with_stack(0x4c, |ctx, sp| {
-        let x = x.wrapping_add(sext(ctx.rd8(at + 0x86)));
-        let y = y.wrapping_add(sext(ctx.rd8(at + 0x87)));
+        let x = x.wrapping_add(sext(at.offset_x(ctx)));
+        let y = y.wrapping_add(sext(at.offset_y(ctx)));
         ctx.wr32(sp + 0xc, 0);
         ctx.wr32(sp + 8, 0);
-        let kind = ctx.rd8(at + 1);
+        let kind = at.kind(ctx);
         map::subtract_sprite_offset(ctx, kind, sp + 0xc, sp + 8);
         let (xo, yo) = (ctx.rd16(sp + 0xc), ctx.rd16(sp + 8));
-        if ctx.rd8(at + 0xbd) != 0 && LIST_OWNER.get(ctx) == ctx.rd8(at) {
+        if at.list_flag(ctx) != 0 && LIST_OWNER.get(ctx) == at.owner(ctx) {
             selection_ring(ctx, id, x, y, sp + 0x20, sp + 4);
             if kind == 0xe {
                 tile_list_markers(ctx, at);
@@ -351,15 +373,15 @@ pub fn draw_unit_alt(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
         let a = Anim(at);
         let p = Pos { x, y, xo, yo, id };
         let row = match kind {
-            8 => shadowed(ctx, p, |c| 0x9e2 + a.plus(c, 0xa6) + a.a4(c)),
-            0 => shadowed(ctx, p, |c| 0x862 + a.plus(c, 0xa6) + a.a4(c)),
-            1 => shadowed(ctx, p, |c| 0x932 + a.plus(c, 0xa6) + a.a4(c)),
-            2 => shadowed(ctx, p, |c| 0xcc2 + a.plus(c, 0xa6) + a.a4(c)),
+            8 => shadowed(ctx, p, |c| 0x9e2 + a.plus(c, Unit::attack_frames_addr) + a.a4(c)),
+            0 => shadowed(ctx, p, |c| 0x862 + a.plus(c, Unit::attack_frames_addr) + a.a4(c)),
+            1 => shadowed(ctx, p, |c| 0x932 + a.plus(c, Unit::attack_frames_addr) + a.a4(c)),
+            2 => shadowed(ctx, p, |c| 0xcc2 + a.plus(c, Unit::attack_frames_addr) + a.a4(c)),
             3 | 0x19 => {
                 let (shade, frame) = if kind == 3 { (0xe5a, 0xda2) } else { (0xfda, 0xf22) };
                 let i = shade + a.eight(ctx) + a.a4(ctx);
                 p.shade(ctx, i);
-                let i = frame + a.plus(ctx, 0xa6) + a.a4(ctx);
+                let i = frame + a.plus(ctx, Unit::attack_frames_addr) + a.a4(ctx);
                 p.blit(ctx, i, 0);
                 Some(p.slots(0xf, 0x18))
             }
@@ -371,17 +393,27 @@ pub fn draw_unit_alt(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
                     (records::state_reg(ctx, id) as u8 == 0x18).then_some(0xb52)
                 };
                 if let Some(base) = base {
-                    let i = base + a.plus(ctx, 0xa6) + a.a4(ctx);
+                    let i = base + a.plus(ctx, Unit::attack_frames_addr) + a.a4(ctx);
                     p.blit(ctx, i, 0);
                 }
                 Some(p.slots(0, 9))
             }
             0xc => shaded(ctx, p, |c| a.pair(c) + 0x1272, |c| a.pair(c) + 0x1212),
-            0xb => shaded(ctx, p, |c| a.minus(c, 0xa6) + a.a4(c) + 0x10ba, |c| a.minus(c, 0xa6) + a.a4(c) + 0x1082),
-            0xe => shaded(ctx, p, |c| a.minus(c, 0xa6) + a.a4(c) + 0x1322, |c| a.minus(c, 0xa6) + a.a4(c) + 0x12f2),
+            0xb => shaded(
+                ctx,
+                p,
+                |c| a.minus(c, Unit::attack_frames_addr) + a.a4(c) + 0x10ba,
+                |c| a.minus(c, Unit::attack_frames_addr) + a.a4(c) + 0x1082,
+            ),
+            0xe => shaded(
+                ctx,
+                p,
+                |c| a.minus(c, Unit::attack_frames_addr) + a.a4(c) + 0x1322,
+                |c| a.minus(c, Unit::attack_frames_addr) + a.a4(c) + 0x12f2,
+            ),
             0xf => shaded(ctx, p, |c| a.pair(c) + 0x11b2, |c| a.pair(c) + 0x1152),
             0x10 => {
-                let ab = ctx.rd8(at + 0xab) as u16;
+                let ab = at.mode(ctx) as u16;
                 let i = a.pair(ctx) + 0x13ad;
                 p.shade(ctx, i);
                 let i = a.pair(ctx) + 0x1365;
@@ -393,11 +425,36 @@ pub fn draw_unit_alt(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
                 Some(p.slots(0x20, 0x29))
             }
             0x11 => Some(p.slots(0x20, 9)),
-            0x14 => shaded(ctx, p, |c| a.minus(c, 0xa6) + 0x1675 + a.a4(c), |c| a.minus(c, 0xa6) + 0x15b5 + a.a4(c)),
-            0x15 => shaded(ctx, p, |c| a.minus(c, 0xa6) + 0x14f5 + a.a4(c), |c| a.minus(c, 0xa6) + 0x1435 + a.a4(c)),
-            0x16 => shaded(ctx, p, |c| a.plus(c, 0xa6) + a.a4(c) + 0x17f5, |c| a.plus(c, 0xa6) + a.a4(c) + 0x1735),
-            0x17 => shaded(ctx, p, |c| a.minus(c, 0xa6) + 0x1975 + a.a4(c), |c| a.minus(c, 0xa6) + 0x18b5 + a.a4(c)),
-            0x18 => shaded(ctx, p, |c| a.minus(c, 0xa6) + 0x1af5 + a.a4(c), |c| a.minus(c, 0xa6) + 0x1a35 + a.a4(c)),
+            0x14 => shaded(
+                ctx,
+                p,
+                |c| a.minus(c, Unit::attack_frames_addr) + 0x1675 + a.a4(c),
+                |c| a.minus(c, Unit::attack_frames_addr) + 0x15b5 + a.a4(c),
+            ),
+            0x15 => shaded(
+                ctx,
+                p,
+                |c| a.minus(c, Unit::attack_frames_addr) + 0x14f5 + a.a4(c),
+                |c| a.minus(c, Unit::attack_frames_addr) + 0x1435 + a.a4(c),
+            ),
+            0x16 => shaded(
+                ctx,
+                p,
+                |c| a.plus(c, Unit::attack_frames_addr) + a.a4(c) + 0x17f5,
+                |c| a.plus(c, Unit::attack_frames_addr) + a.a4(c) + 0x1735,
+            ),
+            0x17 => shaded(
+                ctx,
+                p,
+                |c| a.minus(c, Unit::attack_frames_addr) + 0x1975 + a.a4(c),
+                |c| a.minus(c, Unit::attack_frames_addr) + 0x18b5 + a.a4(c),
+            ),
+            0x18 => shaded(
+                ctx,
+                p,
+                |c| a.minus(c, Unit::attack_frames_addr) + 0x1af5 + a.a4(c),
+                |c| a.minus(c, Unit::attack_frames_addr) + 0x1a35 + a.a4(c),
+            ),
             _ => None,
         };
         let (hx, hy) = row.unwrap_or((0, 0));
@@ -418,27 +475,27 @@ pub fn draw_unit_alt(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
     clobbers = "eax, edx, ebx, eflags"
 )]
 pub fn draw_unit_group(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
-    let at = unit(ctx, id as u32).addr;
+    let at = unit(ctx, id as u32);
     ctx.with_stack(0x3c, |ctx, sp| {
-        let x = x.wrapping_add(sext(ctx.rd8(at + 0x86)));
-        let y = y.wrapping_add(sext(ctx.rd8(at + 0x87)));
+        let x = x.wrapping_add(sext(at.offset_x(ctx)));
+        let y = y.wrapping_add(sext(at.offset_y(ctx)));
         ctx.wr32(sp + 4, 0);
         ctx.wr32(sp + 8, 0);
-        let kind = ctx.rd8(at + 1);
+        let kind = at.kind(ctx);
         map::subtract_sprite_offset(ctx, kind, sp + 4, sp + 8);
         let (xo, yo) = (ctx.rd16(sp + 4), ctx.rd16(sp + 8));
-        if ctx.rd8(at + 0xbd) != 0 {
+        if at.list_flag(ctx) != 0 {
             selection_ring(ctx, id, x, y, sp + 0xc, sp + 0x14);
-            if kind == 7 && ctx.rd8(at + 0xbe) == 9 {
+            if kind == 7 && at.site_kind(ctx) == 9 {
                 tile_list_markers(ctx, at);
             }
         }
         let a = Anim(at);
         let p = Pos { x, y, xo, yo, id };
-        let mode = if matches!(kind, 6 | 7) { ctx.rd8(at + 0x89) } else { 0 };
+        let mode = if matches!(kind, 6 | 7) { at.phase(ctx) } else { 0 };
         let row = match (kind, mode) {
             (6 | 7, 0) => {
-                let empty = groups::is_empty(ctx, at + 0xa);
+                let empty = groups::is_empty(ctx, at.load().addr);
                 let base = match (kind, empty) {
                     (7, true) => 0x53a,
                     (7, false) => 0x5ba,
@@ -470,26 +527,26 @@ pub fn draw_unit_group(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
     clobbers = "eax, edx, ebx, eflags"
 )]
 pub fn draw_unit_target(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
-    let at = unit(ctx, id as u32).addr;
+    let at = unit(ctx, id as u32);
     ctx.with_stack(0x50, |ctx, sp| {
-        let x = x.wrapping_add(sext(ctx.rd8(at + 0x86)));
-        let y = y.wrapping_add(sext(ctx.rd8(at + 0x87)));
+        let x = x.wrapping_add(sext(at.offset_x(ctx)));
+        let y = y.wrapping_add(sext(at.offset_y(ctx)));
         ctx.wr32(sp + 0x10, 0);
         ctx.wr32(sp + 0xc, 0);
-        let kind = ctx.rd8(at + 1);
+        let kind = at.kind(ctx);
         map::subtract_sprite_offset(ctx, kind, sp + 0x10, sp + 0xc);
         let (xo, yo) = (ctx.rd16(sp + 0x10), ctx.rd16(sp + 0xc));
-        if ctx.rd8(at + 0xbd) != 0 && LIST_OWNER.get(ctx) == ctx.rd8(at) {
+        if at.list_flag(ctx) != 0 && LIST_OWNER.get(ctx) == at.owner(ctx) {
             selection_ring(ctx, id, x, y, sp + 4, sp + 8);
-            let mode = ctx.rd8(at + 0x82);
+            let mode = at.dest_mode(ctx);
             if mode != 0 {
-                let v = ctx.rd16(at + 0xb2);
+                let v = at.work_tile(ctx);
                 let first = blink(ctx, 0x1e43);
                 tile_sprite(ctx, v & 0xff, v >> 8, first);
                 let v = match mode {
-                    1 => ctx.rd16(at + 0x80),
+                    1 => at.dest(ctx),
                     2 => {
-                        let building = ctx.rd16(at + 0x80);
+                        let building = at.dest(ctx);
                         occupied_centre(ctx, building) as u16
                     }
                     _ => v,
@@ -500,16 +557,16 @@ pub fn draw_unit_target(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
         }
         let a = Anim(at);
         let p = Pos { x, y, xo, yo, id };
-        let mode = if matches!(kind, 5 | 6 | 7 | 0xd) { ctx.rd8(at + 0x89) } else { 0 };
+        let mode = if matches!(kind, 5 | 6 | 7 | 0xd) { at.phase(ctx) } else { 0 };
         let mut show_row = true;
         let row = match (kind, mode) {
             (5, 0 | 2 | 3) => {
-                let base = if groups::is_empty(ctx, at + 0xa) { 0x63a } else { 0x69a };
+                let base = if groups::is_empty(ctx, at.load().addr) { 0x63a } else { 0x69a };
                 shadowed(ctx, p, |c| base + a.eight(c) + a.a4(c))
             }
             (5, 1) => shadowed(ctx, p, |c| 0x67e + a.four(c) + a.a4(c)),
             (6, 0 | 1) => {
-                let base = if groups::is_empty(ctx, at + 0xa) { 0xb9a } else { 0xbda };
+                let base = if groups::is_empty(ctx, at.load().addr) { 0xb9a } else { 0xbda };
                 shadowed(ctx, p, |c| base + a.eight(c) + a.a4(c))
             }
             (6, 2) => shadowed(ctx, p, |c| 0xbda + a.eight(c) + a.a4(c)),
@@ -518,7 +575,7 @@ pub fn draw_unit_target(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
                 Some(p.slots(0, 9))
             }
             (7, 0 | 3..=5) => {
-                let base = if groups::is_empty(ctx, at + 0xa) { 0x53a } else { 0x5ba };
+                let base = if groups::is_empty(ctx, at.load().addr) { 0x53a } else { 0x5ba };
                 shadowed(ctx, p, |c| base + a.eight(c) + a.a4(c))
             }
             (7, 0xc) => shadowed(ctx, p, |c| 0x57a + a.eight(c) + a.a4(c)),
@@ -564,7 +621,7 @@ pub fn draw_unit_map(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
     let u = unit(ctx, id as u32);
     let state = u.state(ctx);
     // The alternate draw by the byte at +0x8a: 0 full, up to `limit` alternate, else nothing.
-    let by_8a = |ctx: &Ctx, limit: u8| match ctx.rd8(u.addr + 0x8a) {
+    let by_8a = |ctx: &Ctx, limit: u8| match u.attack_phase(ctx) {
         0 => Draw::Full,
         a if a <= limit => Draw::Alt,
         _ => Draw::Skip,

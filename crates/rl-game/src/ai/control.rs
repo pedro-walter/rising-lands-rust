@@ -4,21 +4,20 @@
 
 use super::{counter, d6c, squads, tasks};
 use crate::layout::ai::{AI_ZONES, AiClanC, ai_zone};
-use crate::layout::units::UNITS_PTR;
+use crate::layout::units::{UNITS_PTR, Unit, unit};
 use crate::misc::util::dist_sq;
 use crate::port::{Ctx, Mem, port};
 use crate::rules::Fix;
 use crate::units::{orders, records, state};
 
-const UNITS_STRIDE: u32 = 0x114;
 const BUILDINGS: u32 = 0x49a0c8;
 /// The value of a unit type to the AI (a dword per type), summed when it hands out units.
 const UNIT_VALUES: u32 = 0x498cf4;
 /// A byte per unit type in each [`AiClanC`] (from +0x1128): whether the AI may train it now.
 const TRAIN_FLAGS: u32 = 0x1128;
 
-fn unit_addr(ctx: &Ctx, slot: u32) -> u32 {
-    UNITS_PTR.get(ctx).wrapping_add(slot.wrapping_mul(UNITS_STRIDE))
+fn unit_rec(ctx: &Ctx, slot: u32) -> Unit {
+    unit(ctx, slot)
 }
 
 /// Guest `0x47fc1b`: when `recipient` is an AI clan, starts its task of kind 0x28 with
@@ -83,11 +82,10 @@ pub fn random_building_tile(ctx: &mut Ctx, owner: u8, kind: u8) -> u32 {
 /// +0xb8 (-1). Returns the unit table pointer, as the original leaves it in EAX. No known caller.
 #[port(0x489d6c, abi = "eax=slot:u32 -> eax", check = 0xcbb1_d145, clobbers = "edx, eflags")]
 pub fn send_unit_to_tile(ctx: &mut Ctx, slot: u32) -> u32 {
-    let off = slot.wrapping_mul(UNITS_STRIDE);
-    let tile = ctx.rd16(UNITS_PTR.get(ctx).wrapping_add(off).wrapping_add(0x7c));
+    let tile = unit(ctx, slot).next_tile(ctx);
     orders::send_to(ctx, slot as u16, tile);
     let table = UNITS_PTR.get(ctx);
-    ctx.wr16(table.wrapping_add(off).wrapping_add(0xb8), 0xffff);
+    unit(ctx, slot).set_target(ctx, 0xffff);
     table
 }
 
@@ -120,7 +118,7 @@ pub fn init_zones(ctx: &mut Ctx) -> u32 {
                     squads::remove_from_clan_head(ctx, clan, u);
                     let s = ctx.rd32(rec.wrapping_add(4));
                     squads::add_unit(ctx, s, u);
-                    let kind = ctx.rd8(unit_addr(ctx, u as u32).wrapping_add(1)) as u32;
+                    let kind = unit_rec(ctx, u as u32).kind(ctx) as u32;
                     sum = sum.wrapping_add(ctx.rd32(UNIT_VALUES.wrapping_add(kind * 4)));
                 }
             }
@@ -292,10 +290,10 @@ pub fn zone_unit_leaves(ctx: &mut Ctx, unit: u32, zone: u32) {
     if unit == 0xffff {
         return;
     }
-    let u = unit_addr(ctx, unit);
-    let owner = ctx.rd8(u) as u32;
+    let u = unit_rec(ctx, unit);
+    let owner = u.owner(ctx) as u32;
     let z = zone_entries(owner, zone);
-    let target = ctx.rd16(u.wrapping_add(0xb8)) as u32;
+    let target = u.target(ctx) as u32;
     if target == 0xffff {
         return;
     }
@@ -314,10 +312,10 @@ pub fn zone_unit_leaves(ctx: &mut Ctx, unit: u32, zone: u32) {
     }
     let id = ctx.rd16(e) as u32;
     let (this_kind, other) = if id & 0x8000 != 0 {
-        (ctx.rd8(u.wrapping_add(1)) as u32, 0x1a)
+        (u.kind(ctx) as u32, 0x1a)
     } else {
-        let t = unit_addr(ctx, id);
-        (ctx.rd8(u.wrapping_add(1)) as u32, ctx.rd8(t.wrapping_add(1)) as u32)
+        let t = unit_rec(ctx, id);
+        (u.kind(ctx) as u32, t.kind(ctx) as u32)
     };
     let v = state::clan_type_byte(ctx, this_kind as u8, other as u8) & 0xff;
     let have = ctx.rd16(e.wrapping_add(2)) as u32;
@@ -351,10 +349,10 @@ pub fn zone_attack(ctx: &mut Ctx, z: u32, idx: u32) {
     let building = target & 0x8000 != 0;
     let masked = target & 0x7fff;
     let need = if building {
-        let b = BUILDINGS.wrapping_add(masked.wrapping_mul(UNITS_STRIDE));
+        let b = BUILDINGS.wrapping_add(masked.wrapping_mul(crate::layout::buildings::Building::STRIDE));
         (ctx.rd16(b.wrapping_add(0xa)) as i32).wrapping_sub(ctx.rd16(b.wrapping_add(6)) as i32)
     } else {
-        ctx.rd16(unit_addr(ctx, target).wrapping_add(0x9a)) as i32
+        unit_rec(ctx, target).health(ctx) as i32
     };
     let (mode, tgt) = if building { (3u8, masked as u16) } else { (1u8, target as u16) };
     let mut pass = 1i32;
@@ -365,12 +363,12 @@ pub fn zone_attack(ctx: &mut Ctx, z: u32, idx: u32) {
                 pass -= 1;
                 break;
             }
-            let u = unit_addr(ctx, cur);
-            if ctx.rd16(u.wrapping_add(0xb8)) == 0xffff {
+            let u = unit_rec(ctx, cur);
+            if u.target(ctx) == 0xffff {
                 let reach = pass == 0 || orders::in_reach_reg(ctx, cur as u16, mode, tgt) as u8 != 0;
                 if reach {
-                    let this_kind = ctx.rd8(u.wrapping_add(1)) as u32;
-                    let other = if building { 0x1a } else { ctx.rd8(unit_addr(ctx, target).wrapping_add(1)) as u32 };
+                    let this_kind = u.kind(ctx) as u32;
+                    let other = if building { 0x1a } else { unit_rec(ctx, target).kind(ctx) as u32 };
                     let v = (state::clan_type_byte(ctx, this_kind as u8, other as u8) & 0xff) as i32;
                     if v > 0 {
                         done = done.wrapping_add(v);
@@ -378,7 +376,7 @@ pub fn zone_attack(ctx: &mut Ctx, z: u32, idx: u32) {
                     }
                 }
             }
-            cur = ctx.rd16(u.wrapping_add(0x108)) as u32;
+            cur = u.squad_next(ctx) as u32;
         }
     }
     ctx.wr16(rec.wrapping_add(0x12), done as u16);

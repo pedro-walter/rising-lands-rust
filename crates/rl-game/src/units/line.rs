@@ -1,7 +1,7 @@
 //! Walking a straight line of tiles for the selected unit (P3-017).
 
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, TILE_CLASS_PTR, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR};
-use crate::layout::units::{COMMAND_FLAG, SELECTED_UNIT, UNITS_PTR};
+use crate::layout::units::{COMMAND_FLAG, SELECTED_UNIT, unit};
 use crate::port::{Ctx, Mem, port};
 use crate::units::cursor::{command_answer, command_answer_flag};
 use rl_mem::Global;
@@ -73,10 +73,10 @@ pub(crate) fn can_stand_with(ctx: &mut Ctx, pos: u32, facing: u8, answer: bool) 
         if !blocked {
             continue;
         }
-        let unit = UNITS_PTR.get(ctx).wrapping_add((SELECTED_UNIT.get(ctx) as u32).wrapping_mul(0x114));
-        let at = ctx.rd16(unit + 8);
-        let mode = ctx.rd8(unit + 0xab);
-        let excused = (mode == 0x32 && mask == 1) || (mode == 0 && mask == 2) || ctx.rd8(unit + 2) == 0xe;
+        let unit = unit(ctx, SELECTED_UNIT.get(ctx) as u32);
+        let at = unit.tile(ctx);
+        let mode = unit.mode(ctx);
+        let excused = (mode == 0x32 && mask == 1) || (mode == 0 && mask == 2) || unit.state(ctx) == 0xe;
         let near = if excused {
             false
         } else if footprint == 1 {
