@@ -8,14 +8,19 @@ struct at the wrong time panics. The original's memory (the **shadow**) stays al
 ## Steps for a slice
 
 1. The fields must be whole fields of `digest/table.rs`, with their addresses in `refs`. Split a field there first if it moves in two steps.
-2. Write the struct and its `Part`: `fields`, `size` (0 while the heap block is not allocated), `read` and `write` at the original's
-   offsets, unused bytes included. An address becomes a `Ref` (`reference`). Add it to `State` and to its `parts` and `parts_mut`.
-   This gives export, import and the digest.
+2. For a table, write `owned` into its view: `view! { pub Projectile, owned ProjectileRecord, stride 0x38 { .. } }` makes the struct `ProjectileRecord`, every
+   byte in it, and turns `Projectile` into the index of a record with the accessors it had, so that `r.frame(ctx)` stays as it is; `ctx` finds the table
+   by `impl Table<ProjectileRecord> for Ctx`. `Projectile::from_addr`, `.addr` and `.offset` are gone: the compiler lists what used them. Not made yet: fields that overlap,
+   `f64`, addresses of fields (`.._addr`) and a record for "nobody".
+   Write the `Part`: `fields`, `size` (0 while the heap block is not allocated), `read` and `write` at the original's
+   offsets. An address becomes a `Ref` (`reference`). Add it to `State` and to its `parts` and `parts_mut`.
+   This gives export, import and the digest. Model: `projectiles.rs`.
 3. **Delete the `Global`, `Array` or `view!` of the moved fields**, so that the compiler lists every use. Raw numbers it cannot see: grep the
    addresses, and let the check find the rest.
 4. Code that needs the original's bytes goes into `ctx.with_memory(..)` (it may call no port that uses the struct): the tables a save
    writes and a load reads; a moved heap block, **from before it is freed or until after it is allocated** (a block's old bytes are hashed
-   when it is used again, and the original does not clear them).
+   when it is used again, and the original does not clear them). The original leaves the pointer of a freed block as it is: note that it is freed and answer no `fields`
+   until it is allocated again, or an import takes the bytes of the block's next user.
 5. Host code (`rl-hybrid`, `rising-lands`) that reads a moved field: `core.with_memory(..)`, or `core.bridge.state()` if it runs every frame.
 
 ## Checks
@@ -25,6 +30,8 @@ struct at the wrong time panics. The original's memory (the **shadow**) stays al
   the old place can pass every hash.** `rl-tool validate` and `replay --twice` set it in the second run; `mp-pair` passes it on.
 * An access through host services (surfaces, sound buffers, COM objects; `GuestRam`) does not pass the guard. The pattern shows a write there
   at the next export; a read gets the pattern.
+* **A value that `export` gets wrong is no error of the check where the memory holds 0 there**: `import` compares the struct with the bytes `export` wrote. Only the state hash and the fixtures see it,
+  so a scenario must have the field in use.
 * Once per slice, break it by hand: leave a field out of `write`, read an old address in a port; see the second run stop.
 
 ## Fixtures (P6-16)
@@ -33,7 +40,8 @@ The difftest fills the structs from what the original read and counts what chang
 nothing per slice but these:
 
 * **A port that the original calls with a record's address**: take it as `ctx.reference(p, &["projectiles.records"])`, which gives the field and the offset in it;
-  `ctx.address(..)` is the way back, for a result. Split such a port: the `#[port]` converts, the function that Rust calls takes the index. Do it first in the
+  `ctx.address(..)` is the way back, for a result. Split such a port: the `#[port]` converts, the function that Rust calls takes the record, under `ctx.push_call(4, ..)`
+  if it calls others, so that the stack stays as deep (`projectiles::arrive`). Do it first in the
   port: where the original read no pointer to the block, the first such address says where the block is.
 * A struct must take any bytes and give them back: what the original did not read is a filling. No enum or `bool` that refuses a value.
 * An access of an old place is an error, with or without effect. Code inside `ctx.with_memory(..)` is free to.
@@ -42,8 +50,8 @@ nothing per slice but these:
 * Not built: blocks whose size is only in the heap's header (`count` 0 in the table: the sound banks), pictures, knowing that a block was freed during the call, and
   generic code (`fread`, `memcpy`) whose fixture works on a moved field that is not in a heap block.
 
-`crates/rl-game/src/bridge/trial.rs` is a part that only the tests move, the projectiles' table; the first slice takes its place. Its ignored test runs every recorded
-call that touches the table: `RL_FIXTURES=<dir> cargo test --release -p rl-game recorded_calls -- --ignored --nocapture`.
+The ignored test of `crates/rl-game/src/difftest/moved_tests.rs` puts what the original did in every recorded call that touches the projectiles through the struct, without the ports:
+`RL_FIXTURES=<dir> cargo test --release -p rl-game recorded_calls -- --ignored --nocapture`.
 
 **Ledger.** What cannot go through is retired in `inventory/retired_fixtures.csv`: address, which calls, what the adapter lacks, the unit test that checks it instead (it must exist).
 Never because it fails, and no file is edited or deleted. `rl-tool` and the queue leave those calls out and count them. Fixtures of a function that has no port

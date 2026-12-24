@@ -16,7 +16,7 @@
 
 use crate::core::{Core, rd32};
 use crate::lockstep::{hash_range, hashed_ranges, screen_hash, screen_ppm, state_dump, state_hash};
-use rl_game::layout::multiplayer::{LOCAL_HEAP, LOCAL_STATE, LocalHeap};
+use rl_game::layout::multiplayer::{LOBBY_COUNT, LOCAL_HEAP, LOCAL_STATE, LocalHeap};
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 
@@ -222,7 +222,9 @@ pub fn end_frame(c: &mut Core) {
 /// the condition is met (`rl_platform::App::script_hold`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Wait {
-    /// `players N`: our session has `N` players (a host waiting for the others).
+    /// `players N`: our session has `N` players (a host waiting for the others), and the game's lobby
+    /// counts them. The lobby looks every 40 frames, and takes a player it has received into its count
+    /// one look later; until then it ignores a click on "start", which a script does only once.
     Players(usize),
     /// `sessions N`: discovery lists `N` sessions (a player waiting for a host).
     Sessions(usize),
@@ -270,7 +272,7 @@ impl Wait {
                 *next += 1;
                 false
             }
-            Wait::Players(n) => net.players().len() < n,
+            Wait::Players(n) => net.players().len() < n || (rd32(c, LOBBY_COUNT.addr) as usize) < n,
             Wait::Sessions(n) => net.sessions().len() < n,
             Wait::Screen(x) => crate::core::rd_bytes(c, 0x4e2f78, 1)[0] != x,
         }

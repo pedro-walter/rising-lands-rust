@@ -19,8 +19,11 @@
 //!     guard gives a wrong value, or is seen at the next export.
 
 use crate::digest::{self, Field, Source, UNRESOLVED, stand_in};
+use crate::projectiles::Projectiles;
 use crate::rng::Rng;
 use rl_mem::{HEAP_BASE, Mem};
+use std::cell::Cell;
+use std::ops::{Deref, DerefMut};
 
 /// What the shadow holds under [`Bridge::check`] while the struct has the truth.
 pub const PATTERN: u8 = 0xa5;
@@ -28,11 +31,10 @@ pub const PATTERN: u8 = 0xa5;
 /// The state that has left guest memory. Ports reach it with `Ctx::state` and `Ctx::state_mut`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct State {
-    pub rng: Rng,
+    pub rng: Owned<Rng>,
+    pub projectiles: Owned<Projectiles>,
     /// Not the original's, so no [`Part`]: what fix C42 draws with.
     pub mark_ground: crate::hud::MarkGround,
-    #[cfg(test)]
-    pub(crate) trial: trial::Trial,
     /// Not the original's either: the tasks that fix C46 has reported and that still go round.
     pub stuck_tasks: Vec<u32>,
     /// Nor this: the skirmish that starts with the next tick ([`crate::skirmish::request`]).
@@ -41,23 +43,29 @@ pub struct State {
     pub network_map: crate::skirmish::Game,
 }
 
-const PARTS: usize = 1 + cfg!(test) as usize;
+/// How many parts there are.
+pub const PARTS: usize = 2;
 
 impl State {
     fn parts(&self) -> [&dyn Part; PARTS] {
-        [
-            &self.rng,
-            #[cfg(test)]
-            &self.trial,
-        ]
+        [&self.rng.part, &self.projectiles.part]
     }
 
     fn parts_mut(&mut self) -> [&mut dyn Part; PARTS] {
-        [
-            &mut self.rng,
-            #[cfg(test)]
-            &mut self.trial,
-        ]
+        [&mut self.rng.part, &mut self.projectiles.part]
+    }
+
+    /// Which parts the ports have used ([`Owned`]).
+    pub fn used(&self) -> [bool; PARTS] {
+        [self.rng.used.get(), self.projectiles.used.get()]
+    }
+
+    /// [`State::import`] under check, telling `done` after each part which it was.
+    pub fn import_each(&mut self, mem: &dyn Mem, block: BlockAt, mut done: impl FnMut(usize)) {
+        for (i, p) in self.parts_mut().into_iter().enumerate() {
+            import(p, mem, block, true);
+            done(i);
+        }
     }
 
     /// Reads every part from the original's places. `block`: the live heap block that starts at an address;
@@ -106,6 +114,10 @@ fn import(part: &mut dyn Part, mem: &dyn Mem, block: BlockAt, check: bool) {
 fn export(part: &dyn Part, mem: &mut dyn Mem, block: BlockAt, check: bool) {
     for f in part.fields().iter().map(|n| named(n)) {
         let n = part.size(f.name) as usize;
+        // No records: the block is not allocated, and what the pointer leads to is not the part's.
+        if n == 0 {
+            continue;
+        }
         let (mut bytes, mut seen) = (vec![0; n], vec![false; if check { n } else { 0 }]);
         let to = Some((&*mem, block));
         part.write(f.name, &mut Writer { bytes: &mut bytes, seen: check.then_some(&mut seen), to });
@@ -128,6 +140,44 @@ impl Source for State {
         true
     }
 }
+
+/// A part in [`State`], and whether a port has used it. The difftest needs to know: a call whose fixture
+/// lacks some bytes of a part is run twice, but only if it used that part.
+#[derive(Clone, Debug, Default)]
+pub struct Owned<T> {
+    part: T,
+    used: Cell<bool>,
+}
+
+impl<T> Owned<T> {
+    /// The part, for what the original does not have: that is no use of its state.
+    pub fn own_mut(&mut self) -> &mut T {
+        &mut self.part
+    }
+}
+
+impl<T> Deref for Owned<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        self.used.set(true);
+        &self.part
+    }
+}
+
+impl<T> DerefMut for Owned<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        self.used.set(true);
+        &mut self.part
+    }
+}
+
+impl<T: PartialEq> PartialEq for Owned<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.part == other.part
+    }
+}
+
+impl<T: Eq> Eq for Owned<T> {}
 
 /// A subsystem that owns its state.
 pub trait Part {
@@ -390,9 +440,6 @@ fn all_seen(seen: &[bool], f: &Field, what: &str) {
         panic!("bridge: {what} leaves out `{}` {}", f.name, f.locate(i as u32));
     }
 }
-
-#[cfg(test)]
-pub(crate) mod trial;
 
 #[cfg(test)]
 #[path = "bridge/tests.rs"]

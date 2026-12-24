@@ -14,7 +14,7 @@
 //! While the structs have the truth, an access of a field's old place is an error ([`Moved::guard`]).
 
 use super::bytemap::ByteMap;
-use crate::bridge::{PATTERN, Ref, State, reference};
+use crate::bridge::{PARTS, PATTERN, Ref, State, reference};
 use crate::digest::{self, Field, Place};
 use crate::port::Mem;
 use std::cell::{Cell, OnceCell, RefCell};
@@ -121,8 +121,10 @@ pub struct Moved {
     blocks: Vec<Block>,
     /// The moved fields' places, in address order. Not those of blocks at [`UNKNOWN`].
     places: Vec<(u32, u32, &'static str)>,
-    /// A byte that the original did not read went into a struct.
-    unknown: Cell<bool>,
+    /// A byte that the original did not read went into this part.
+    unknown: Cell<[bool; PARTS]>,
+    /// A port used such a part before [`Moved::export`].
+    used_unknown: bool,
     errors: RefCell<Vec<String>>,
 }
 
@@ -135,7 +137,8 @@ impl Moved {
             in_memory: false,
             blocks: Vec::new(),
             places: Vec::new(),
-            unknown: Cell::new(false),
+            unknown: Cell::default(),
+            used_unknown: false,
             errors: RefCell::default(),
         };
         m.find(initial, written);
@@ -189,8 +192,10 @@ impl Moved {
         assert!(!self.in_memory, "the state is in guest memory now (docs/BRIDGE.md)");
         self.state.get_or_init(|| {
             let mut s = self.empty.clone();
-            let v = View { initial, written, blocks: &self.blocks, fill: self.fill, unknown: &self.unknown };
-            s.import(&v, &|p| block_at(&self.blocks, p), true);
+            let (unknown, mut parts) = (Cell::new(false), [false; PARTS]);
+            let v = View { initial, written, blocks: &self.blocks, fill: self.fill, unknown: &unknown };
+            s.import_each(&v, &|p| block_at(&self.blocks, p), |i| parts[i] = unknown.take());
+            self.unknown.set(parts);
             s
         })
     }
@@ -210,6 +215,7 @@ impl Moved {
         if std::mem::replace(&mut self.in_memory, true) {
             return false;
         }
+        self.used_unknown = self.used_unknown();
         if let Some(s) = self.state.take() {
             let mut back = Back { initial, written, last, blocks: &self.blocks, fill: self.fill };
             s.export(&mut back, &|p| block_at(&self.blocks, p), true);
@@ -273,7 +279,8 @@ impl Moved {
 
     /// Whether the port may have used a byte that the original did not read.
     pub fn used_unknown(&self) -> bool {
-        self.unknown.get()
+        let now = |s: &State| s.used().iter().zip(self.unknown.get()).any(|(used, unknown)| *used && unknown);
+        self.used_unknown || self.state.get().is_some_and(now)
     }
 }
 

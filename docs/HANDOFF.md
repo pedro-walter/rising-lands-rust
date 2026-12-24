@@ -1,16 +1,17 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-23.
+the git log. Last updated 2026-12-24.
 
-## Now (2026-12-23): start here
+## Now (2026-12-24): start here
 
 On master today: P6-55, 56 (playtest fixes, calmer waves), 45 (mods), 58 (second freeze, guard, stores after a load), 53 (study), 44 (campaign folders, autosave), 16 (fixtures through the bridge),
 48 (skirmish engine, no menu: `--skirmish CRANE --rivals 1 --level normal`).
 
-1. **P6-30, projectiles, is not merged**: branch `batch/P6-30` (e5bb1a2). The code is complete; `ci` and `validate all` pass. Open: the network pairs `ai` (without `RL_BRIDGE_CHECK`) and `ai-long` (with it) hung in the
-   lobby before the first step. The old build hung so once too (`ai-drift`): prove or rule out a race of the scripts. Then frame time on the final build, the Result with a recommendation, and **the owner decides about part C**.
-2. Then two lanes: P6-59 (a change of rules counts from the next load or mission; texts approved), P6-51 (campaign menu), P6-52 (mission select, no batch file yet), the menu half of P6-48; and P6-20 (named unit fields).
+1. **P6-30, projectiles, is merged (2026-12-24).** The lobby hang was a race of the pair scripts, on master as well; fixed in the test tool. **Open for the owner** (`batches/P6-30.md`): part C (recommended: go on in small
+   slices, decide again before the units), and the pairs `ai-ally` and `ai-long`, which freeze at step 5,083 in the original's own loop (C26; seen on master with `ai-ally`): `RL_RULES=fixed` in their scripts, or not.
+   **P6-59** is built and reviewed on `batch/P6-59`, not merged: waits for the owner's look at the screenshots.
+2. Then two lanes: P6-51 (campaign menu), P6-52 (mission select, no batch file yet), the menu half of P6-48; and P6-20 (named unit fields).
 3. P6-57 (unit names and English words in the texts) is pinned until the owner takes it up; change no such text before.
 
 Pace (owner, 2026-12-23): **two agents at once** at most, each in its own worktree, reviewed and merged by the main session; the queue's cloud stays **off**. This replaces "one batch at a time" below.

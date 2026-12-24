@@ -3,11 +3,10 @@ use crate::layout::map::{VIEW_H, VIEW_W, VIEW_X, VIEW_Y};
 use crate::layout::units::LIST_OWNER;
 use crate::port::testing::{FlatBackend, pixel, sprite_screen};
 
-const TABLE: u32 = 0x40_8000;
 const LIST: u32 = 0x40_7000;
 
 fn setup(ctx: &mut Ctx) {
-    PROJECTILES_PTR.set(ctx, TABLE);
+    crate::projectiles::alloc_table(ctx);
     LIST_OWNER.set(ctx, 0);
     VIEW_X.set(ctx, 0);
     VIEW_Y.set(ctx, 0);
@@ -16,7 +15,7 @@ fn setup(ctx: &mut Ctx) {
 }
 
 fn put(ctx: &mut Ctx, i: u32, kind: u8, tile_x: u16, tile_y: u16) -> Projectile {
-    let r = record(ctx, i);
+    let r = Projectile::at(i);
     r.set_kind(ctx, kind);
     r.set_active(ctx, 1);
     r.set_x(ctx, tile_x * 32);
@@ -33,7 +32,7 @@ fn collect_lists_records_in_view_sorted_by_tile() {
     put(&mut ctx, 1, 1, 9, 1);
     put(&mut ctx, 2, 1, 3, 4);
     put(&mut ctx, 3, 1, 90, 90); // out of view
-    record(&ctx, 4).set_active(&mut ctx, 0);
+    Projectile::at(4).set_active(&mut ctx, 0);
     assert_eq!(collect_visible(&mut ctx, LIST), 3);
     let order: Vec<u16> = (0..3).map(|i| ctx.rd16(LIST + i * 2)).collect();
     assert_eq!(order, vec![1, 2, 0]);

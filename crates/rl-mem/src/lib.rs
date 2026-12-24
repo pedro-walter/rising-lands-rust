@@ -21,7 +21,7 @@ pub mod x86;
 pub mod x87;
 
 pub use flat::Flat;
-pub use view::{Array, Global, RecordField, Scalar};
+pub use view::{Array, Global, RecordField, Scalar, Table};
 
 /// Declares a record view: a `Copy` struct holding the guest address of one record, with a
 /// getter, a `set_` setter and an `_addr` address per field. Field types are [`Scalar`]s or
@@ -50,6 +50,12 @@ pub use view::{Array, Global, RecordField, Scalar};
 ///
 /// `@ base` and `count` are optional. Without a base there is no `at`/`BASE`: records reached
 /// through a pointer are made with `from_addr`. `offset(n)` steps by the stride.
+///
+/// **Records that a struct owns** (`docs/BRIDGE.md`): `pub Rec, owned RecRecord, stride 0x10 { .. }` makes the
+/// struct `RecRecord` with the fields as ordinary ones, `from_bytes` and `to_bytes`, and turns `Rec` into a
+/// handle, the index of a record, with the same getters and setters. These take whatever has the table
+/// ([`Table`]) in the place of the memory; there are no addresses. The bytes that no field names are kept in
+/// private `gap_` fields. Fields that overlap do not compile, nor do offsets that are not literal numbers.
 pub use rl_port_macros::view;
 
 /// Start of the exe image (`RISING.EXE` is linked at this base).

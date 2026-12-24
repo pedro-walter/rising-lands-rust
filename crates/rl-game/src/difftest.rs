@@ -50,7 +50,7 @@ use moved::{FILLS, Moved};
 mod bytemap;
 mod moved;
 #[cfg(test)]
-mod trial_tests;
+mod moved_tests;
 use crate::rules::Rules;
 use rl_host::ddraw::{DDRAW, PALETTE, SURFACE};
 use rl_host::dplay::DPLAY;

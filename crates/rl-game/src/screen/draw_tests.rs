@@ -10,7 +10,7 @@ use crate::layout::map::{
 };
 use crate::layout::messages::MSG_WRITE;
 use crate::layout::misc::{LIST_COUNT, SLOT_FIRST, SLOT_LAST};
-use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
+use crate::layout::projectiles::Projectile;
 use crate::layout::research::ResearchState;
 use crate::layout::sprites::{REMAP_A, REMAP_B, REMAP_C, REMAP_D, SPRITE_TABLE, TINT_TABLES};
 use crate::layout::units::Unit;
@@ -619,7 +619,7 @@ fn units_are_drawn_from_the_top_of_the_map_down() {
 fn projectiles_are_drawn_on_their_tiles() {
     let mut s = stage("shots", GAME);
     let c = &mut s.ctx();
-    let p = Projectile::from_addr(PROJECTILES_PTR.get(c));
+    let p = Projectile::at(0);
     p.set_active(c, 1);
     p.set_kind(c, 1);
     p.set_x(c, 5 * 32 + 3);

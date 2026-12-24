@@ -8,11 +8,6 @@ use crate::map::tiles::{fog_low5_clear, plane_low5_clear};
 use crate::port::{Ctx, Mem, port};
 use crate::sprites;
 
-/// The record `index` of the table.
-fn record(ctx: &Ctx, index: u32) -> Projectile {
-    Projectile::from_addr(PROJECTILES_PTR.get(ctx).wrapping_add(index.wrapping_mul(Projectile::STRIDE)))
-}
-
 /// The tile (`y << 8 | x`, in the low 16 bits) a record stands on, and its sort key: the same
 /// number with the sum not truncated.
 fn tile_key(ctx: &Ctx, r: Projectile) -> u32 {
@@ -27,8 +22,7 @@ fn tile_key(ctx: &Ctx, r: Projectile) -> u32 {
 #[port(0x46fc8b, frame = 0x24, abi = "eax=list:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn collect_visible(ctx: &mut Ctx, list: u32) -> u32 {
     let mut count: u32 = 0;
-    for i in 0..PROJECTILE_COUNT {
-        let r = record(ctx, i);
+    for r in super::all() {
         if r.active(ctx) == 0 {
             continue;
         }
@@ -48,13 +42,12 @@ pub fn collect_visible(ctx: &mut Ctx, list: u32) -> u32 {
         if y >= VIEW_Y.get(ctx) as u32 + VIEW_H.get(ctx) as u32 + 10 {
             continue;
         }
-        ctx.wr16(list.wrapping_add((count as u16 as u32) * 2), i as u16);
+        ctx.wr16(list.wrapping_add((count as u16 as u32) * 2), r.index as u16);
         count += 1;
     }
     let key = |ctx: &mut Ctx, at: u32| -> u32 {
         let id = ctx.rd16(list.wrapping_add((at as u16 as u32) * 2)) as u32;
-        let r = record(ctx, id);
-        tile_key(ctx, r)
+        tile_key(ctx, Projectile::at(id))
     };
     let mut i: u32 = 0;
     while (i as u16) < (count as u16) {
@@ -95,7 +88,7 @@ enum How {
 /// The counter, variant and the dword at +0x24 are read only by the kinds that use them.
 #[port(0x46ff70, frame = 0x20, abi = "eax=id:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn draw(ctx: &mut Ctx, id: u16) {
-    let r = record(ctx, id as u32);
+    let r = Projectile::at(id as u32);
     if r.active(ctx) == 0 {
         return;
     }

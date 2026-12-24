@@ -97,6 +97,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-18 | Which scenarios reach which function (done) | P6-10 | sonnet |
 | P6-15 | The bridge, proven on the random seed (done) | P6-13 | opus |
 | P6-16 | Fixtures through the bridge; ledger of retired ones (done) | P6-15 | opus |
+| P6-30 | Projectiles leave the original's memory (first slice of part C) (done) | P6-16 | opus |
 | P6-40 | Options rows for the new features, the rules profile and C40 (done) | P6-05, P6-06 | sonnet |
 | P6-42 | Control groups: double press centres the view (done) | P6-14 | sonnet |
 | P6-43 | Research progress shown during a mission (done) | P6-14 | sonnet |
