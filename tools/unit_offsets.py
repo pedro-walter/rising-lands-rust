@@ -74,7 +74,8 @@ class Fn:
         self.path, self.name, self.ret, self.body, self.line, self.test = path, name, ret, body, line, test
         self.params = [p.split(":", 1) for p in split(params) if ":" in p]
         self.params = [(a.replace("mut ", "").strip(), b.strip()) for a, b in self.params]
-        self.raw_params = set()
+        # The ports of `groups.rs` work on a member list, also the ones that only get a building's today.
+        self.raw_params = {"list"} if path == "groups.rs" else set()
 
 
 def functions(path, text):
