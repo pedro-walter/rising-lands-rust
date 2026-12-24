@@ -1,7 +1,7 @@
 //! The per-tick update of one moving record (`0x46eaf8`): waiting kinds end on a frame count,
 //! moving kinds walk and, on arrival, strike and throw debris (kinds 6 to 8) around.
 
-use super::{Launch, arrive, spawn_here, step_walk, strike_pushed};
+use super::{Launch, arrive, at_address, spawn_here, step_walk, strike_pushed};
 use crate::layout::projectiles::Projectile;
 use crate::layout::video::SHAKE_AMOUNT;
 use crate::map::{claim_tile, scan::unwatch_disc};
@@ -62,43 +62,50 @@ fn block_3x3(tile: u16) -> (u32, u32, u32, u32) {
 /// kind as weapon) every tile within a squared distance of 0x31 in the 15 by 15 square around the
 /// target, each throwing a piece of debris. Other kinds just end.
 #[port(0x46eaf8, abi = "eax=p:u32", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
-pub fn update(ctx: &mut Ctx, p: u32) {
+pub fn update_at(ctx: &mut Ctx, p: u32) {
+    let r = at_address(ctx, p);
+    update_entered(ctx, r);
+}
+
+/// [`update_at`] for the record `r`, with the return address the original's call pushes.
+pub fn update(ctx: &mut Ctx, r: Projectile) {
+    ctx.push_call(4, |ctx, _| update_entered(ctx, r));
+}
+
+fn update_entered(ctx: &mut Ctx, r: Projectile) {
     // The frame: 6 saved registers and 0x1c4 bytes of locals.
-    ctx.with_stack(0x1dc, |ctx, _| {
-        let r = Projectile::from_addr(p);
-        match r.kind(ctx) {
-            0 => {}
-            1..=5 | 9..=0xd | 0x11 | 0x14..=0x17 => advance(ctx, r),
-            6..=8 | 0x12 | 0x13 | 0x22 => settle(ctx, r),
-            0xe..=0x10 => end_at(ctx, r, 0x10),
-            0x18 => {
-                if r.frame(ctx) == 0x20 {
-                    arrive(ctx, p);
-                    r.set_active(ctx, 0);
-                }
+    ctx.with_stack(0x1dc, |ctx, _| match r.kind(ctx) {
+        0 => {}
+        1..=5 | 9..=0xd | 0x11 | 0x14..=0x17 => advance(ctx, r),
+        6..=8 | 0x12 | 0x13 | 0x22 => settle(ctx, r),
+        0xe..=0x10 => end_at(ctx, r, 0x10),
+        0x18 => {
+            if r.frame(ctx) == 0x20 {
+                arrive(ctx, r);
+                r.set_active(ctx, 0);
             }
-            0x19 => {
-                if r.frame(ctx) == 0x20 {
-                    arrive(ctx, p);
-                    claim_random(ctx, r);
-                    r.set_active(ctx, 0);
-                }
-            }
-            0x1a | 0x1b => end_at(ctx, r, 8),
-            0x1c => {
-                let frame = r.frame(ctx) as u16;
-                if frame == sections::duration(ctx, 0) {
-                    let radius = sections::radius(ctx, 0) as u32;
-                    let (target, clan) = (r.target(ctx), r.attacker(ctx) as u8);
-                    unwatch_disc(ctx, target, radius, clan);
-                    r.set_active(ctx, 0);
-                }
-            }
-            0x1d | 0x1e if r.frame(ctx) >= 0xc => advance(ctx, r),
-            0x1f | 0x20 => end_at(ctx, r, 0x20),
-            0x21 if r.frame(ctx) == 0x14 => scatter(ctx, r),
-            _ => {}
         }
+        0x19 => {
+            if r.frame(ctx) == 0x20 {
+                arrive(ctx, r);
+                claim_random(ctx, r);
+                r.set_active(ctx, 0);
+            }
+        }
+        0x1a | 0x1b => end_at(ctx, r, 8),
+        0x1c => {
+            let frame = r.frame(ctx) as u16;
+            if frame == sections::duration(ctx, 0) {
+                let radius = sections::radius(ctx, 0) as u32;
+                let (target, clan) = (r.target(ctx), r.attacker(ctx) as u8);
+                unwatch_disc(ctx, target, radius, clan);
+                r.set_active(ctx, 0);
+            }
+        }
+        0x1d | 0x1e if r.frame(ctx) >= 0xc => advance(ctx, r),
+        0x1f | 0x20 => end_at(ctx, r, 0x20),
+        0x21 if r.frame(ctx) == 0x14 => scatter(ctx, r),
+        _ => {}
     });
 }
 
@@ -139,7 +146,7 @@ fn scatter(ctx: &mut Ctx, r: Projectile) {
     let a = Launch::from_record(ctx, r, kind, tile);
     spawn_here(ctx, a);
     r.set_target(ctx, tile);
-    arrive(ctx, r.addr);
+    arrive(ctx, r);
     r.set_active(ctx, 0);
 }
 
@@ -163,7 +170,7 @@ fn advance(ctx: &mut Ctx, r: Projectile) {
         r.set_byte_19(ctx, 0);
     }
     if r.steps(ctx) != 0 {
-        step_walk(ctx, r.addr);
+        step_walk(ctx, r);
         if r.has_speed(ctx) != 0 {
             r.set_dword_24(ctx, r.dword_24(ctx).wrapping_add(r.speed(ctx) as u16 as u32));
         }
@@ -171,14 +178,14 @@ fn advance(ctx: &mut Ctx, r: Projectile) {
     }
     match r.kind(ctx) {
         1 => {
-            arrive(ctx, r.addr);
+            arrive(ctx, r);
             let kind = debris_kind(ctx);
             let a = Launch::from_record(ctx, r, kind, r.target(ctx));
             spawn_here(ctx, a);
         }
-        9 | 0x11 | 0x15 | 0x17..=0x19 => arrive(ctx, r.addr),
+        9 | 0x11 | 0x15 | 0x17..=0x19 => arrive(ctx, r),
         0x14 | 0x16 | 0x1d => {
-            arrive(ctx, r.addr);
+            arrive(ctx, r);
             shower(ctx, r);
         }
         0x1e => explode(ctx, r),

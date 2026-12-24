@@ -13,7 +13,6 @@ use crate::layout::economy::{Storage, stock};
 use crate::layout::map::*;
 use crate::layout::messages::{MSG_WRITE, Message};
 use crate::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, GrudgeEvent, HOSTILE_ACTS, PLAYERS_PTR, player};
-use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
 use crate::layout::sound::{BANK_C, CHANNEL_TOP, CHANNEL_TOP_EMPTY, Channel};
 use crate::layout::sprites::CLAN_TYPE_BYTES;
 use crate::layout::units::{LIST_OWNER, SELECTED_UNIT, UNIT_BLOCKS_PTR, UNITS_PTR, Unit, UnitStats, unit};
@@ -43,8 +42,6 @@ const HANDLERS: u32 = 0x63_0000;
 /// The walk paths of the first [`PATH_SLOTS`] units, 0x200 bytes each.
 const PATHS: u32 = 0x68_0000;
 const PATH_SLOTS: u32 = 16;
-const EFFECTS: u32 = 0x69_0000;
-const EFFECT_COUNT: u32 = 100;
 
 fn plane(i: u32) -> u32 {
     PLANES + i * 0x2_0000
@@ -80,7 +77,7 @@ pub fn world() -> FlatBackend {
     for slot in 0..PATH_SLOTS {
         c.wr32(BLOCKS + slot * 4, PATHS + slot * 0x200);
     }
-    PROJECTILES_PTR.set(c, EFFECTS);
+    crate::projectiles::alloc_table(c);
     direction_tables(c);
     SELECTED_UNIT.set(c, NONE);
     PLAYERS_PTR.set(c, PLAYERS);
@@ -176,8 +173,7 @@ pub fn effects(ctx: &mut Ctx) -> Vec<(u8, u16)> {
 /// [`effects`] with the offset of each from the corner of its tile.
 pub fn effects_at(ctx: &mut Ctx) -> Vec<(u8, u16, (i16, i16))> {
     let mut found = vec![];
-    for i in 0..EFFECT_COUNT {
-        let p = Projectile::from_addr(EFFECTS + i * Projectile::STRIDE);
+    for p in crate::projectiles::all() {
         if p.active(ctx) != 0 {
             assert_eq!(p.source(ctx), p.target(ctx), "an effect that stays on its tile");
             found.push((p.kind(ctx), p.target(ctx), (p.offset_x(ctx) as i16, p.offset_y(ctx) as i16)));
@@ -479,8 +475,8 @@ pub struct Shot {
 
 /// The things in flight, without taking them away.
 pub fn in_flight(ctx: &Ctx) -> Vec<Shot> {
-    let all = (0..EFFECT_COUNT).map(|i| Projectile::from_addr(EFFECTS + i * Projectile::STRIDE));
-    all.filter(|p| p.active(ctx) != 0)
+    crate::projectiles::all()
+        .filter(|p| p.active(ctx) != 0)
         .map(|p| Shot {
             kind: p.kind(ctx),
             from: p.source(ctx),

@@ -3,7 +3,7 @@ use crate::layout::map::{FOG_COUNTS, FOG_MAPS};
 use crate::layout::sections::IniSection;
 use crate::layout::units::{DAMAGE_WEAPON_1E, Unit};
 use crate::port::Mem;
-use crate::projectiles::{clear_active, launch, record};
+use crate::projectiles::{clear_active, launch};
 use crate::units::test_world::*;
 
 const ATTACKER: u16 = 1;
@@ -27,7 +27,7 @@ fn block_is_cut_at_the_grid_edges() {
 fn thing(ctx: &mut Ctx, kind: u8) -> Projectile {
     clear_active(ctx);
     launch(ctx, 0, kind, HERE, TARGET, 1, ATTACKER, 0x23, 0, 0, 0);
-    record(ctx, 0)
+    Projectile::at(0)
 }
 
 /// [`thing`] at the end of its way.
@@ -80,7 +80,7 @@ fn effects_end_at_their_last_frame() {
                 .filter(|&f| {
                     r.set_active(&mut ctx, 1);
                     r.set_frame(&mut ctx, f);
-                    update(&mut ctx, r.addr);
+                    update(&mut ctx, r);
                     r.active(&ctx) == 0
                 })
                 .collect();
@@ -92,7 +92,7 @@ fn effects_end_at_their_last_frame() {
         let r = thing(&mut ctx, kind);
         for f in 0..=0xff {
             r.set_frame(&mut ctx, f);
-            update(&mut ctx, r.addr);
+            update(&mut ctx, r);
         }
         assert_eq!(r.active(&ctx), 1, "kind {kind:#x}");
     }
@@ -105,7 +105,7 @@ fn a_section_that_lasts_longer_than_the_counter_never_ends() {
     IniSection::at(0).set_duration(&mut ctx, 0x105);
     let r = thing(&mut ctx, 0x1c);
     r.set_frame(&mut ctx, 5);
-    update(&mut ctx, r.addr);
+    update(&mut ctx, r);
     assert_eq!(r.active(&ctx), 1);
 }
 
@@ -123,11 +123,11 @@ fn debris_and_fire_leave_a_mark_on_the_ground() {
                 _ => 0x20,
             };
             r.set_frame(&mut ctx, last - 1);
-            update(&mut ctx, r.addr);
+            update(&mut ctx, r);
             assert_eq!(class(&ctx, TARGET), (0, 7), "kind {kind:#x} before its end");
             r.set_frame(&mut ctx, last);
             next_random(&mut ctx, |v| v % 6 == rest);
-            update(&mut ctx, r.addr);
+            update(&mut ctx, r);
             let marks = !matches!(kind, 0xe | 0x18 | 0x1a);
             let want = if marks { (0x38 + rest as u8, 0) } else { (0, 7) };
             assert_eq!(class(&ctx, TARGET), want, "kind {kind:#x}");
@@ -137,7 +137,7 @@ fn debris_and_fire_leave_a_mark_on_the_ground() {
     let r = thing(&mut ctx, 6);
     set_class(&mut ctx, TARGET, 0x43, 7);
     r.set_frame(&mut ctx, 0x20);
-    update(&mut ctx, r.addr);
+    update(&mut ctx, r);
     assert_eq!(class(&ctx, TARGET), (0x43, 7));
 }
 
@@ -151,7 +151,7 @@ fn a_fire_strikes_when_it_has_burnt() {
         for f in 0..=0x20 {
             r.set_active(&mut ctx, 1);
             r.set_frame(&mut ctx, f);
-            update(&mut ctx, r.addr);
+            update(&mut ctx, r);
             assert!(f == 0x20 || v.word_9a(&ctx) == 100, "kind {kind:#x} at frame {f}");
         }
         assert_eq!(v.word_9a(&ctx), health, "kind {kind:#x}");
@@ -172,7 +172,7 @@ fn a_vision_closes_its_disc_for_its_clan() {
         }
     }
     r.set_frame(&mut ctx, 0x70);
-    update(&mut ctx, r.addr);
+    update(&mut ctx, r);
     let left = |clan| [TARGET, TARGET + 3, TARGET + 4, TARGET - 0x300].map(|t| watchers(&ctx, clan, t));
     assert_eq!((left(OTHER), left(HUMAN)), ([0, 0, 1, 0], [1; 4]));
     let fog = FOG_MAPS.get(&ctx, OTHER as u32) + TARGET as u32;
@@ -203,7 +203,7 @@ fn a_scattered_blast_hits_its_tile_every_other_time() {
         r.set_frame(&mut ctx, 0x14);
         let v = victim(&mut ctx, lands);
         ctx.state_mut().rng.seed = seed;
-        update(&mut ctx, r.addr);
+        update(&mut ctx, r);
         assert_eq!((v.word_9a(&ctx), r.active(&ctx), r.target(&ctx)), (80, 0, lands), "seed {seed}");
         assert!(in_flight(&ctx).iter().any(|s| s.kind == piece), "seed {seed}");
         // From where it struck to where it was aimed.
@@ -224,11 +224,11 @@ fn a_moving_thing_takes_a_step_a_tick() {
     for kind in 0..=0x23 {
         let r = thing(&mut ctx, kind);
         // One that does not move by itself is given a way as well.
-        crate::projectiles::start_walk(&mut ctx, r.addr);
+        crate::projectiles::start_walk(&mut ctx, r);
         r.set_byte_19(&mut ctx, 0);
         r.set_frame(&mut ctx, 0xc);
         let (x, steps) = (r.x(&ctx), r.steps(&ctx));
-        update(&mut ctx, r.addr);
+        update(&mut ctx, r);
         let moved = (r.x(&ctx) - x, steps - r.steps(&ctx), r.byte_3(&ctx));
         assert_eq!(moved, if moving(kind) { (1, 1, 1) } else { (0, 0, 0) }, "kind {kind:#x}");
         assert_eq!(r.active(&ctx), 1);
@@ -244,7 +244,7 @@ fn a_nova_waits_twelve_frames_before_it_flies() {
             let r = thing(&mut ctx, kind);
             r.set_frame(&mut ctx, frame);
             let steps = r.steps(&ctx);
-            update(&mut ctx, r.addr);
+            update(&mut ctx, r);
             assert_eq!(r.steps(&ctx) != steps, moves, "kind {kind:#x} at frame {frame}");
         }
     }
@@ -257,10 +257,10 @@ fn a_shot_at_the_air_climbs_as_it_flies() {
     for (flag, climbed) in [(1, 3 * (0x3200 / 0x210)), (0, 0)] {
         clear_active(&mut ctx);
         launch(&mut ctx, 0, 5, HERE, TARGET, 1, ATTACKER, 0, 0, 0, flag);
-        let r = record(&ctx, 0);
+        let r = Projectile::at(0);
         r.set_speed(&mut ctx, 0x3200 / 0x210);
         for _ in 0..3 {
-            update(&mut ctx, r.addr);
+            update(&mut ctx, r);
         }
         assert_eq!(r.dword_24(&ctx), climbed, "flag {flag}");
     }
@@ -273,10 +273,10 @@ fn a_trail_follows_the_shot_along_its_way() {
     for (kind, after) in [(1, 0xf), (2, 0xa), (3, 8), (4, 4), (9, 2), (0xc, 2)] {
         clear_active(&mut ctx);
         launch(&mut ctx, 0, kind, HERE, TARGET, 1, ATTACKER, 0x23, 0xfffc, 5, 1);
-        let r = record(&ctx, 0);
+        let r = Projectile::at(0);
         let next = Shot { kind: kind + 1, from: HERE, to: TARGET, offset: (-4, 5), hit: (1, ATTACKER, 0x23, 1) };
         for tick in 1..=after + 20 {
-            update(&mut ctx, r.addr);
+            update(&mut ctx, r);
             let followers = in_flight(&ctx)[1..].to_vec();
             assert_eq!(followers, if tick < after { vec![] } else { vec![next] }, "kind {kind} after {tick} ticks");
         }
@@ -286,7 +286,7 @@ fn a_trail_follows_the_shot_along_its_way() {
     for kind in [5, 0xd, 0x11, 0x14] {
         let r = thing(&mut ctx, kind);
         for _ in 0..30 {
-            update(&mut ctx, r.addr);
+            update(&mut ctx, r);
         }
         assert_eq!(in_flight(&ctx).len(), 1, "kind {kind:#x}");
     }
@@ -314,7 +314,7 @@ fn a_shot_strikes_where_it_lands_but_its_trail_does_not() {
     ] {
         let v = victim(&mut ctx, TARGET);
         let r = landing(&mut ctx, kind, TARGET);
-        update(&mut ctx, r.addr);
+        update(&mut ctx, r);
         assert_eq!((v.word_9a(&ctx), r.active(&ctx)), (health, 0), "kind {kind:#x}");
         let pieces = debris(&mut ctx, TARGET);
         let block: Vec<u16> = (0..9).map(|i| 0x1f1f + i / 3 * 0x100 + i % 3).collect();
@@ -340,7 +340,7 @@ fn debris_at_the_edge_of_the_map_starts_from_skewed_rows() {
         (0x0005, vec![4, 5, 6, 0x105, 0x106, 0x107]),
     ] {
         let r = landing(&mut ctx, 0x14, target);
-        update(&mut ctx, r.addr);
+        update(&mut ctx, r);
         assert_eq!(debris(&mut ctx, target), from, "{target:#x}");
     }
 }
@@ -354,7 +354,7 @@ fn a_great_nova_shakes_the_screen_and_burns_a_disc() {
         SHAKE_AMOUNT.set(&mut ctx, 0);
         let r = landing(&mut ctx, 0x1e, target);
         // Room for the debris of the first 99 tiles only; the ground is struck everywhere.
-        update(&mut ctx, r.addr);
+        update(&mut ctx, r);
         assert_eq!((SHAKE_AMOUNT.get(&ctx), r.active(&ctx)), (0xf, 0));
         let (x, y) = (target as i32 % 256, target as i32 / 256);
         let disc: Vec<u16> = (y - 7..=y + 7)
@@ -372,7 +372,7 @@ fn a_great_nova_shakes_the_screen_and_burns_a_disc() {
     {
         let v = victim(&mut ctx, tile);
         let r = landing(&mut ctx, 0x1e, TARGET);
-        update(&mut ctx, r.addr);
+        update(&mut ctx, r);
         assert_eq!(v.word_9a(&ctx), health, "{tile:#x}");
     }
 }

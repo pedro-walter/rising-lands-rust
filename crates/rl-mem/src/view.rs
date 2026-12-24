@@ -10,6 +10,12 @@ pub struct RecordField {
     pub size: u32,
 }
 
+/// What has the records of an owned [`crate::view!`], for the accessors of its handle.
+pub trait Table<R> {
+    fn record(&self, index: u32) -> &R;
+    fn record_mut(&mut self, index: u32) -> &mut R;
+}
+
 /// A value stored little-endian in guest memory.
 pub trait Scalar: Copy {
     const SIZE: u32;
@@ -107,6 +113,47 @@ mod tests {
         Loose, stride 6 {
             a: u16 @ 0,
         }
+    }
+
+    crate::view! {
+        /// A record that left guest memory.
+        pub Own, owned OwnRecord, stride 0x10 {
+            /// The kind.
+            kind: u8 @ 0x1,
+            tile: u16 @ 0x2,
+            words: [i16; 2] @ 0x6,
+            last: i32 @ 0xa,
+        }
+    }
+
+    impl Table<OwnRecord> for Vec<OwnRecord> {
+        fn record(&self, index: u32) -> &OwnRecord {
+            &self[index as usize]
+        }
+        fn record_mut(&mut self, index: u32) -> &mut OwnRecord {
+            &mut self[index as usize]
+        }
+    }
+
+    #[test]
+    fn an_owned_record_has_every_byte() {
+        let was: [u8; 0x10] = std::array::from_fn(|i| 0xf0 | i as u8);
+        let mut t = vec![OwnRecord::from_bytes(&[0; 0x10]), OwnRecord::from_bytes(&was)];
+        assert_eq!((t[0].to_bytes(), t[1].to_bytes()), ([0; 0x10], was));
+        let r = Own::at(1);
+        assert_eq!((r.kind(&t), r.tile(&t), r.words(&t, 0), r.words(&t, 1)), (0xf1, 0xf3f2, -0x80a, -0x608));
+        assert_eq!(r.last(&t), i32::from_le_bytes([0xfa, 0xfb, 0xfc, 0xfd]));
+        // Each named byte changes in its place, the unnamed ones stay.
+        r.set_kind(&mut t, 1);
+        r.set_tile(&mut t, 0x0302);
+        r.set_words(&mut t, 0, 0x0706);
+        r.set_words(&mut t, 1, 0x0908);
+        r.set_last(&mut t, 0x0d0c_0b0a);
+        assert_eq!(t[1].to_bytes(), [0xf0, 1, 2, 3, 0xf4, 0xf5, 6, 7, 8, 9, 0xa, 0xb, 0xc, 0xd, 0xfe, 0xff]);
+        assert_eq!(t[0].to_bytes(), [0; 0x10], "the record before");
+        let fields: Vec<_> = Own::FIELDS.iter().map(|f| (f.name, f.off, f.size)).collect();
+        assert_eq!(fields, [("kind", 1, 1), ("tile", 2, 2), ("words", 6, 4), ("last", 0xa, 4)]);
+        assert_eq!(Own::STRIDE, 0x10);
     }
 
     #[test]

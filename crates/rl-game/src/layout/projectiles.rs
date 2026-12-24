@@ -2,17 +2,19 @@
 //! (a Bresenham walk) and have a small animation counter. Roles are inferred from the ports in
 //! [`crate::projectiles`] and are *unverified*; the per-tick update is `0x46eaf8`.
 //! Fields set by the launch (`0x46e208`) are named after it.
+//!
+//! The records are in a struct ([`crate::projectiles::Projectiles`]), no longer in guest memory (P6-30).
 
 use rl_mem::{Global, view};
 
-/// Pointer to the table of [`Projectile`] records.
+/// Pointer to the heap block where the original keeps the table: its place in hashes and saves.
 pub const PROJECTILES_PTR: Global<u32> = Global::new(0x5080f0);
 /// How many records the table has.
 pub const PROJECTILE_COUNT: u32 = 100;
 
 view! {
     /// A moving record, 0x38 bytes.
-    pub Projectile, stride 0x38 {
+    pub Projectile, owned ProjectileRecord, stride 0x38 {
         /// Which kind of thing it is (0 is none); selects how the counter at +0x18 steps.
         kind: u8 @ 0x0,
         /// Set to 1 by `0x46e208`, 0 for kinds 1, 9, 0x11 and 0x14 to 0x17. Role *unverified*.

@@ -22,7 +22,7 @@ use crate::layout::multiplayer::{
 };
 use crate::layout::objectives::{Objective, VICTORY_FLAG};
 use crate::layout::players::{ClanState, HOSTILE_ACTS, PAIR_FLAGS, player};
-use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
+use crate::layout::projectiles::Projectile;
 use crate::layout::ranking::RANK_TABLE;
 use crate::layout::research::{ResearchState, item};
 use crate::layout::sound::{CD_OPEN, CD_TRACK_NUMBER, DIRECT_SOUND, MCI_FORMAT_MS, MCI_FORMAT_TMSF, MCI_PLAY};
@@ -841,7 +841,7 @@ fn a_step_moves_everything_on() {
         // Something that burns: its picture goes on with every other tick.
         c.wr8(TILE_CLASS_PTR.get(c) + tile, 0x17);
     }
-    Projectile::from_addr(PROJECTILES_PTR.get(c)).set_byte_1(c, 1);
+    Projectile::at(0).set_byte_1(c, 1);
     put(c, 3, HUMAN, 5, 0x0505);
     put(c, 4, AI, 5, 0x0506);
     item(0, 0).set_effect(c, 0xff);
@@ -860,7 +860,7 @@ fn a_step_moves_everything_on() {
     let c = &mut s.ctx();
     assert_eq!(Message::at(0).timer(c), MSG_DELAY - 1);
     assert_eq!(crate::hud::view_marks::SLOT_ROW_MODE.get(c), 0xff, "nothing is selected");
-    assert_eq!(Projectile::from_addr(PROJECTILES_PTR.get(c)).byte_1(c), 0);
+    assert_eq!(Projectile::at(0).byte_1(c), 0);
     assert_eq!((HUMAN_UNITS_ALIVE.get(c), OTHER_UNITS_ALIVE.get(c)), (1, 1));
     assert_eq!(BYTE_4DFB50.get(c), 0, "the buildings");
     assert_eq!(ResearchState::at(0).area(c), 1, "an area without items is left");
