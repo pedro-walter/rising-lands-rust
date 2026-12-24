@@ -112,7 +112,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-57 | Review of unit names and English words in the texts (blocked: owner, pinned) | | sonnet |
 | P6-58 | A second endless script (farm work), and a general guard; stores after a load (C45 to C47) (done) | P6-54 | opus |
 | P6-59 | A change of rules in a campaign under way (done) | P6-44, P6-53 | opus |
-| P6-51 | The campaign screens: new, continue, list, delete (review: the owner's yes to texts and screens) | P6-59 | opus |
+| P6-51 | The campaign screens: new, continue, list, delete (review: texts and F10's label open) | P6-59 | opus |
 | P6-52 | Mission select: a passed mission played again starts a new campaign | P6-51 | opus |
 | P6-20 | Named fields for the units | P6-58, P6-30 | opus |
 | P6-48 | Skirmish against computer clans on the network maps ("jogo personalizado"): engine done, menu open | P6-54, P6-52 | opus |
