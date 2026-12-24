@@ -257,7 +257,11 @@ fn waits_hold_until_the_condition_is_met() {
     let (mut players, mut sessions) = (Wait::Players(2), Wait::Sessions(1));
     assert!(players.holds(&c) && sessions.holds(&c));
     *net.borrow_mut() = (2, 1);
-    assert!(!players.holds(&c) && !sessions.holds(&c));
+    assert!(players.holds(&c) && !sessions.holds(&c), "the lobby does not count the second player yet");
+    wr32(&mut c, 0x4e39a4, 1);
+    assert!(players.holds(&c));
+    wr32(&mut c, 0x4e39a4, 2);
+    assert!(!players.holds(&c));
     *net.borrow_mut() = (3, 2);
     assert!(!players.holds(&c) && !sessions.holds(&c), "more will do");
     let mut screen = Wait::Screen(0x12);
