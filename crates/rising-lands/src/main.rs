@@ -468,6 +468,7 @@ impl HybridApp {
         k.frame(core, self.born.elapsed(), fe.autosave());
         if k.is_open() && !was_open {
             fe.campaign(true, k.rules());
+            k.choose(core, fe.chosen_rules());
         }
         // What was changed in the options for the open campaign is still its own.
         if k.is_open() && !fe.choosing() && campaign::left(core) {
@@ -562,6 +563,8 @@ fn play(
     }
     k.open(core, campaign);
     fe.campaign(true, k.rules());
+    // One without rules of its own takes those for new ones.
+    k.choose(core, fe.chosen_rules());
     core.vfs.stand_in = save.map(|s| (SLOT, s.path));
 }
 
@@ -824,6 +827,19 @@ fn front(
     Ok(fe)
 }
 
+/// `RL_FRONTEND`: a headless run with the host's panels as in a window, to try and to picture them. Not a recording
+/// or a replay.
+fn headless_front(
+    m: &mut dyn Driver,
+    keeper: &mut Option<campaign::Keeper>,
+    prefs: options::Prefs,
+    env: Env,
+    new_game: bool,
+) -> Result<Option<frontend::Frontend>, ExitCode> {
+    let wanted = env("RL_FRONTEND").is_some() && m.core().lockstep.is_none();
+    wanted.then(|| front(m, keeper, prefs, env, new_game)).transpose()
+}
+
 /// Sets the loaded game up from the user directory and runs it, headless or in a window.
 fn run(
     mut m: Box<dyn Driver>,
@@ -871,14 +887,9 @@ fn run(
                 return ExitCode::FAILURE;
             }
         };
-        // `RL_FRONTEND`: with the host's panels, to try and to picture them without a window.
-        let fe = if env("RL_FRONTEND").is_some() && !lockstep {
-            match front(m.as_mut(), &mut keeper, prefs, env, new_game) {
-                Ok(fe) => Some(fe),
-                Err(code) => return code,
-            }
-        } else {
-            None
+        let fe = match headless_front(m.as_mut(), &mut keeper, prefs, env, new_game) {
+            Ok(fe) => fe,
+            Err(code) => return code,
         };
         let mut app = HybridApp::new(m, auto);
         app.userdir = userdir;

@@ -236,10 +236,19 @@ fn everything_fits_640_by_480() {
     let running = Options { running: Rules::new(Profile::Fixed, false), campaign: true, mission: true, ..game_page(1) };
     let p = Prefs { rules: Some(Profile::Original), autosave: 30, ..Prefs::default() };
     assert_eq!(running.notes(&p).len(), 5, "as many as there can be");
-    for note in running.notes(&p).iter().map(String::as_str).chain([HELP, FROM_ENV, NEXT_START]) {
+    for note in running.notes(&p).iter().map(String::as_str).chain([HELP, FROM_ENV, NEXT_START, NEW_CAMPAIGNS]) {
         assert!(overlay::text_width(note, 1) <= PANEL_W - 10, "{note}");
     }
     for value in [NOT_APPLYING.to_string(), running.value(Row::Autosave, &p).0] {
         assert!(350 + overlay::text_width(&value, SCALE) <= PANEL_W, "{value}");
     }
+}
+
+/// P6-51: with no campaign open the rows are those of new ones, and the note says so.
+#[test]
+fn with_no_campaign_open_the_rules_are_for_new_ones() {
+    let p = Prefs { rules: Some(Profile::Original), ..Prefs::default() };
+    let o = Options { running: Rules::new(Profile::Fixed, true), campaign: true, new_campaigns: true, ..game_page(0) };
+    assert_eq!(o.notes(&p), [RULES_NOTE, NEW_CAMPAIGNS, ORIGINAL_FREEZES]);
+    assert_eq!(Options { new_campaigns: false, ..o }.notes(&p)[1], NEXT_LOAD);
 }

@@ -70,7 +70,10 @@ const WHITE: [u8; 4] = [255, 255, 255, 255];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     /// A new campaign, from its first mission.
-    Create { name: String, rules: Rules },
+    Create {
+        name: String,
+        rules: Rules,
+    },
     /// Goes on with this campaign: from this save, or without one from its first mission.
     Play(Campaign, Option<Save>),
     Delete(Campaign),
@@ -130,7 +133,7 @@ pub enum Answer {
     Stay,
     /// Back to the game's menu.
     Close,
-    Do(Action),
+    Do(Box<Action>),
 }
 
 pub struct Screens {
@@ -258,6 +261,12 @@ impl Screens {
     /// What was asked for could not be done.
     pub fn fail(&mut self, why: &'static str) {
         self.error = Some(why);
+    }
+
+    /// What went wrong, as it is shown.
+    #[cfg(test)]
+    pub fn error(&self) -> Option<&'static str> {
+        self.error
     }
 
     /// Whether a campaign shows under this name.
@@ -405,7 +414,7 @@ impl Screens {
         } else if self.taken(name) {
             self.error = Some(NAME_TAKEN);
         } else {
-            return Answer::Do(Action::Create { name: name.into(), rules: self.rules });
+            return Answer::Do(Box::new(Action::Create { name: name.into(), rules: self.rules }));
         }
         Answer::Stay
     }
@@ -413,7 +422,7 @@ impl Screens {
     /// Does what is chosen.
     fn choose(&mut self) -> Answer {
         self.error = None;
-        let play = |e: &Entry, s: Option<&Save>| Answer::Do(Action::Play(e.campaign.clone(), s.cloned()));
+        let play = |e: &Entry, s: Option<&Save>| Answer::Do(Box::new(Action::Play(e.campaign.clone(), s.cloned())));
         match (self.page, self.sel) {
             (Page::New, 0) => {}
             (Page::New, 1) => self.switch_rules(),
@@ -425,7 +434,7 @@ impl Screens {
             (Page::Saves { of }, s) if s < self.list[of].saves.len() => {
                 return play(&self.list[of], self.list[of].saves.get(s));
             }
-            (Page::Delete { of }, 1) => return Answer::Do(Action::Delete(self.list[of].campaign.clone())),
+            (Page::Delete { of }, 1) => return Answer::Do(Box::new(Action::Delete(self.list[of].campaign.clone()))),
             _ => return self.back(),
         }
         Answer::Stay

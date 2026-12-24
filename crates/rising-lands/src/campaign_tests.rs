@@ -237,7 +237,7 @@ fn a_campaign_knows_the_rules_of_its_saves() {
     assert_eq!(made(&r, b"SAV6 under fixed"), None, "written over");
     // The next run knows them too.
     let k = Keeper::new(&mut r.m.core, &r.user);
-    assert!(k.begun() && k.rules() == Some(rules("original")));
+    assert!(k.is_open() && k.rules() == Some(rules("original")));
     assert_eq!(made(&r, b"SAV6 under original"), Some("original"));
 }
 
@@ -299,4 +299,78 @@ fn the_rules_are_told_after_a_load_and_at_the_start_of_a_mission() {
     r.begin(Began::Loaded);
     r.play(1, 0);
     assert!(r.m.core.ui.toast.is_none());
+}
+
+/// P6-51: another campaign has its own slots, autosaves and rules; with none open the automatic one is there again.
+#[test]
+fn a_campaign_is_opened_and_left() {
+    let mut r = run("open");
+    r.k.choose(&mut r.m.core, Some(rules("fixed")));
+    r.begin(Began::Mission);
+    r.play(60, 1);
+    let own = |r: &Run, dir: &str| std::fs::read_dir(r.user.join("campaigns").join(dir)).unwrap().count();
+    assert_eq!(own(&r, "0"), 3, "its text, the checkpoint and an autosave");
+    let mut c = Campaign::create(&r.user, "B", Some("original".into()), SystemTime::now()).unwrap();
+    std::fs::write(c.dir.join("auto000008.sav"), "x").unwrap();
+    r.k.open(&mut r.m.core, c.clone());
+    let slots = |r: &Run| r.m.core.vfs.slots.as_ref().map(|s| (s.dir.clone(), s.older_saves)).unwrap();
+    assert_eq!(slots(&r), (c.dir.clone(), false));
+    assert_eq!(r.m.core.campaign_rules.as_ref().unwrap().chosen, rules("original"));
+    // Not the time played in the one before, nor its checkpoint.
+    r.play(59, 1);
+    assert_eq!((own(&r, "0"), own(&r, "1")), (3, 2));
+    r.play(1, 1);
+    assert!(c.dir.join("auto000009.sav").exists());
+    c = Campaign::read(&c.dir).unwrap();
+    assert_eq!((c.name.as_str(), c.made.len()), ("B", 1));
+    // The slot stands for a file until the game has read it.
+    r.m.core.vfs.stand_in = Some((0, c.checkpoint(1)));
+    r.play(1, 0);
+    assert!(r.m.core.vfs.stand_in.is_some());
+    r.begin(Began::Loaded);
+    r.play(1, 0);
+    assert!(r.m.core.vfs.stand_in.is_none());
+    r.m.core.vfs.stand_in = Some((0, c.checkpoint(1)));
+    r.k.close(&mut r.m.core);
+    assert!(!r.k.is_open() && r.m.core.vfs.stand_in.is_none());
+    assert_eq!(slots(&r), (r.user.join("campaigns/0"), true));
+    assert_eq!(r.m.core.campaign_rules.as_ref().unwrap().chosen, rules("fixed"));
+    // From the pause menu of a skirmish: another skirmish opens nothing, a mission the automatic campaign.
+    for (mission, open) in [(rl_game::skirmish::MISSION, false), (4, true)] {
+        CAMPAIGN_MISSION.set(&mut r.m.core, mission);
+        r.begin(Began::Loaded);
+        r.play(1, 0);
+        assert_eq!(r.k.is_open(), open);
+    }
+}
+
+/// What the thread still writes when a campaign is left is there when it is read again.
+#[test]
+fn leaving_waits_for_the_last_save() {
+    let mut r = run("leave");
+    r.k.choose(&mut r.m.core, Some(rules("fixed")));
+    r.begin(Began::Mission);
+    r.k.frame(&mut r.m.core, Duration::from_secs(1), 0);
+    r.k.close(&mut r.m.core);
+    assert_eq!(r.k.campaign.made.len(), 1);
+    assert_eq!(r.k.rules(), Some(rules("fixed")));
+}
+
+#[test]
+fn the_menus_are_where_a_campaign_is_left() {
+    let mut r = run("left");
+    let c = &mut r.m.core;
+    c.import_state();
+    for (screen, menu) in [(2, true), (3, true), (4, false), (0x11, false), (GAME, false), (0x10, false)] {
+        c.with_memory(|c| SCREEN_ID.set(c, screen));
+        assert_eq!((in_menus(c), left(c)), (menu, menu), "{screen:#x}");
+    }
+    c.with_memory(|c| SCREEN_ID.set(c, 3));
+    assert!(c.start_campaign(campaign_menu::Start::New));
+    assert!(in_menus(c) && !left(c), "it is about to begin");
+    c.bridge.state_mut().campaign = None;
+    c.with_memory(|c| SCREEN_ID.set(c, 2));
+    assert!(!c.start_campaign(campaign_menu::Start::New) && !c.campaign_starts());
+    c.with_memory(|c| SELECTION_BYTE.set(c, 1));
+    assert!(!in_menus(c), "a network game");
 }

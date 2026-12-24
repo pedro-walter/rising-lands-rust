@@ -20,8 +20,9 @@ use crate::port::{AiTick, Began, Ctx, Mem, Resumable, port};
 use crate::screen::change::{append_str, copy_str, set_screen};
 use crate::units::{census, ranking};
 use crate::{
-    ai, buildings, campaign, campaign_menu, economy, input, map, memory, menu, messages, misc, movie, multiplayer, objectives,
-    players, projectiles, research, rules_change, savefile, savegame, screen, skirmish, sound, trade, video,
+    ai, buildings, campaign, campaign_menu, economy, input, map, memory, menu, messages, misc, movie, multiplayer,
+    objectives, players, projectiles, research, rules_change, savefile, savegame, screen, skirmish, sound, trade,
+    video,
 };
 use rl_mem::Global;
 

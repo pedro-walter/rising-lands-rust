@@ -5,8 +5,8 @@
 
 use crate::layout::misc::SELECTION_BYTE;
 use crate::layout::multiplayer::{PROVIDER_NAME_SLOT, PROVIDER_NAMES};
-use crate::port::{Ctx, Mem};
 use crate::menu;
+use crate::port::{Ctx, Mem};
 
 /// The one-player menu, the only screen on which the host may ask for a [`Start`].
 pub const SCREEN: u8 = 3;

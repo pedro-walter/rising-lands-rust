@@ -235,7 +235,7 @@ fn mission_played(core: &mut Core) -> Option<u8> {
 /// Whether the player has left the campaign: back in the main menu, or, when a saved game could not be loaded, still in
 /// the one for one player.
 pub fn left(core: &mut Core) -> bool {
-    !core.campaign_starts() && in_menus(core)
+    in_menus(core) && !core.campaign_starts()
 }
 
 /// Whether the main menu or the one for one player shows.

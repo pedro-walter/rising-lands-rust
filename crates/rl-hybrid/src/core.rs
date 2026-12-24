@@ -4,8 +4,8 @@
 
 use crate::{com, vfs::Vfs};
 use rl_game::bridge::{Bridge, Ref, reference};
-use rl_game::input::group_press::GroupPress;
 use rl_game::campaign_menu;
+use rl_game::input::group_press::GroupPress;
 use rl_game::layout::SCREEN_ID;
 use rl_game::rules::Rules;
 use std::{
