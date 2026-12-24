@@ -142,6 +142,15 @@ fn a_campaign_goes_on_from_its_newest_save_or_another() {
     assert_eq!(press(&mut s, &[Down, Enter]), Answer::Stay);
     assert_eq!((s.page, s.rows()), (Page::Saves { of: 3 }, 0));
     assert_eq!(press(&mut s, &[Escape, Escape, Escape]), Answer::Close);
+    // Played since from an older save, without a new one.
+    let now = rl_hybrid::campaign::seconds(SystemTime::now());
+    let a = Campaign::read(&a.dir).map(|mut a| {
+        a.played = now;
+        a
+    });
+    a.unwrap().store().unwrap();
+    s.read(&d.0);
+    assert_eq!(names(&s), ["A", OLDER, "B", "VAZIA"]);
 }
 
 #[test]

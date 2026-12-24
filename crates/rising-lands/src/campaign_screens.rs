@@ -39,6 +39,7 @@ const RULES_LATER: &str = "PODEM SER MUDADAS DEPOIS NAS OPCOES (F10)";
 const HELP_NEW: &str = "DIGITE O NOME - CIMA/BAIXO ESCOLHEM - ESQ/DIR MUDAM AS REGRAS - ENTER COMECA - ESC VOLTA";
 const HELP_LIST: &str = "CIMA/BAIXO ESCOLHEM - ENTER ABRE - DEL APAGA - ESC VOLTA";
 const HELP_SAVES: &str = "CIMA/BAIXO ESCOLHEM - ENTER CARREGA - ESC VOLTA";
+const HELP_DELETE: &str = "ESQ/DIR ESCOLHEM - ENTER CONFIRMA - ESC VOLTA";
 const HELP: &str = "CIMA/BAIXO ESCOLHEM - ENTER CONFIRMA - ESC VOLTA";
 
 const EMPTY_NAME: &str = "DIGITE UM NOME PARA A CAMPANHA";
@@ -91,9 +92,10 @@ impl Entry {
         self.saves.iter().find(|s| s.in_campaign())
     }
 
-    /// When it was played last, in seconds: by its newest save, else by its text.
+    /// When it was played last, in seconds: when it was begun or loaded, or its newest save was made.
     fn played(&self) -> u64 {
-        self.newest().map_or(self.campaign.played, |s| rl_hybrid::campaign::seconds(s.modified))
+        let saved = self.newest().map_or(0, |s| rl_hybrid::campaign::seconds(s.modified));
+        saved.max(self.campaign.played)
     }
 
     fn name(&self) -> String {
@@ -484,7 +486,8 @@ impl Screens {
             Page::New => HELP_NEW,
             Page::List => HELP_LIST,
             Page::Saves { .. } => HELP_SAVES,
-            _ => HELP,
+            Page::Delete { .. } => HELP_DELETE,
+            Page::Campaign { .. } => HELP,
         };
         c.centred(HELP_Y, help, 1, TEXT);
         match self.page {
