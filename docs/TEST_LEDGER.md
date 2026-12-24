@@ -5,14 +5,14 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-2658 tests.
+2675 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
 | Sonnet 5.6 | 1055 |
-| Opus 5.6 | 716 |
+| Opus 5.6 | 733 |
 | Opus 5.5 | 415 |
 | Haiku 5.5 | 237 |
 | Sonnet 5.5 | 201 |
@@ -122,6 +122,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | P6-43 | 2 |
 | P6-44 | 20 |
 | P6-45 | 17 |
+| P6-48 | 17 |
 | P6-53 | 1 |
 | P6-54 | 3 |
 | P6-55 | 3 |
@@ -153,7 +154,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 
 ## Tests
 
-### rising_lands (74)
+### rising_lands (75)
 
 | test | batch | model |
 |---|---|---|
@@ -184,6 +185,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rising_lands::video_tick_advances_only_when_a_movie_plays` | P0-02 | Opus 5.5 |
 | `rising_lands::avi_dump_helper_writes_requested_frames` | P0-02 | Opus 5.5 |
 | `rising_lands::main_tests::flags_are_read_and_the_folders_left` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::a_skirmish_is_read_from_its_flags_and_started_by_the_console` | P6-48 | Opus 5.6 |
 | `rising_lands::main_tests::folders_come_from_the_command_line_then_the_environment` | UT-19 | Sonnet 5.6 |
 | `rising_lands::main_tests::the_user_directory_follows_xdg` | UT-19 | Sonnet 5.6 |
 | `rising_lands::main_tests::the_new_game_script_clicks_through_the_menus` | UT-19 | Sonnet 5.6 |
@@ -259,7 +261,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (2095)
+### rl_game (2110)
 
 | test | batch | model |
 |---|---|---|
@@ -410,6 +412,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::profile_tests::the_economy_records_are_saved_whole` | UT-06 | Opus 5.6 |
 | `rl_game::ai::profile_tests::starting_up_loads_the_script_and_every_table` | UT-06 | Opus 5.6 |
 | `rl_game::ai::profile_tests::without_a_script_no_table_is_set` | UT-06 | Opus 5.6 |
+| `rl_game::ai::resource_step_tests::an_empty_farm_squad_is_filled_again_on_the_network_maps_only` | P6-48 | Opus 5.6 |
 | `rl_game::ai::resource_step_tests::fields_are_claimed_up_to_the_number_of_slots` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::resource_step_tests::a_fields_value_is_the_food_around_it` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::resource_step_tests::a_free_field_near_a_storage_is_found` | UT-08 | Sonnet 5.6 |
@@ -484,6 +487,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::ai::step_tests::war_is_declared_from_both_sides` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::step_tests::the_most_and_least_liked_clans_skip_the_clan_itself` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::step_tests::the_best_liked_clan_that_is_no_ally_is_found` | UT-08 | Sonnet 5.6 |
+| `rl_game::ai::step_tests::in_a_skirmish_no_friend_is_looked_for_among_those_who_are_out` | P6-48 | Opus 5.6 |
 | `rl_game::ai::step_tests::a_unit_is_typed_and_moved` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::step_tests::costs_of_units_and_buildings_by_resource_number` | UT-08 | Sonnet 5.6 |
 | `rl_game::ai::step_tests::stock_is_compared_with_the_amount_asked_for` | UT-08 | Sonnet 5.6 |
@@ -1572,6 +1576,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::research::tests::more_workers_bring_less_and_less` | UT-12 | Opus 5.6 |
 | `rl_game::research::tests::a_clan_that_has_worked_enough_knows_the_item` | UT-12 | Opus 5.6 |
 | `rl_game::research::tests::the_player_is_told_what_the_lab_found` | UT-12 | Opus 5.6 |
+| `rl_game::research::tests::a_skirmish_does_not_end_the_research_after_two_discoveries` | P6-48 | Opus 5.6 |
 | `rl_game::research::tests::a_finished_area_leads_to_the_next` | UT-12 | Opus 5.6 |
 | `rl_game::research::tests::c22_a_computer_clan_goes_on_to_religion_from_mission_7_on` | P6-03 | Opus 5.6 |
 | `rl_game::research::tests::an_item_of_a_later_mission_is_skipped_unless_it_always_appears` | UT-12 | Opus 5.6 |
@@ -1609,6 +1614,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::savegame::tests::a_view_off_the_map_is_put_back_after_a_load` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::loading_a_game_gives_the_thefts_back` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::c28_a_clan_has_the_thefts_it_had_left` | P6-03 | Opus 5.6 |
+| `rl_game::savegame::tests::a_loaded_skirmish_is_still_one` | P6-48 | Opus 5.6 |
 | `rl_game::savegame::tests::c47_a_store_looks_as_full_as_it_is_after_a_load` | P6-58 | Opus 5.6 |
 | `rl_game::savegame::tests::games_saved_by_older_versions_load` | UT-12 | Opus 5.6 |
 | `rl_game::savegame::tests::the_slots_have_the_names_of_their_files` | UT-12 | Opus 5.6 |
@@ -1682,6 +1688,14 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::sections::tests::the_ini_gives_the_values_of_each_section` | UT-12 | Opus 5.6 |
 | `rl_game::sections::tests::what_the_ini_does_not_give_stays` | UT-12 | Opus 5.6 |
 | `rl_game::sections::tests::the_mana_is_a_byte_read_and_a_word_written` | UT-12 | Opus 5.6 |
+| `rl_game::skirmish::tests::a_choice_is_read_from_words_and_kept` | P6-48 | Opus 5.6 |
+| `rl_game::skirmish::tests::the_places_of_a_map_do_not_touch_and_are_enough` | P6-48 | Opus 5.6 |
+| `rl_game::skirmish::tests::a_skirmish_furnishes_the_map_for_its_rivals_and_empties_the_other_seats` | P6-48 | Opus 5.6 |
+| `rl_game::skirmish::tests::monsters_and_technologies_come_when_asked_for` | P6-48 | Opus 5.6 |
+| `rl_game::skirmish::tests::a_network_game_gets_the_places_for_its_computer_clans_only` | P6-48 | Opus 5.6 |
+| `rl_game::skirmish::tests::a_rival_without_buildings_is_out_and_the_last_one_ends_it` | P6-48 | Opus 5.6 |
+| `rl_game::skirmish::tests::a_player_without_units_has_lost` | P6-48 | Opus 5.6 |
+| `rl_game::skirmish::tests::the_menu_forgets_the_clans_of_a_skirmish_only` | P6-48 | Opus 5.6 |
 | `rl_game::sound::play_tests::a_new_sound_is_stacked_then_played_on_a_fixed_channel` | UT-15 | Sonnet 5.6 |
 | `rl_game::sound::play_tests::a_sound_that_plays_already_is_duplicated_on_the_second_stack` | UT-15 | Sonnet 5.6 |
 | `rl_game::sound::play_tests::a_channel_without_room_for_a_pair_waits_or_ends_the_pass` | UT-15 | Sonnet 5.6 |
@@ -1767,6 +1781,9 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::tick::screen_tests::the_texts_scroll_a_page_every_tenth_tick` | UT-12 | Opus 5.6 |
 | `rl_game::tick::screen_tests::the_notes_of_a_mission_can_only_be_closed` | UT-12 | Opus 5.6 |
 | `rl_game::tick::screen_tests::a_mission_won_leads_to_the_next_one` | UT-12 | Opus 5.6 |
+| `rl_game::tick::screen_tests::a_skirmish_ends_at_the_main_menu_won_or_lost` | P6-48 | Opus 5.6 |
+| `rl_game::tick::screen_tests::a_skirmish_starts_from_a_menu_and_again_from_the_pause_menu` | P6-48 | Opus 5.6 |
+| `rl_game::tick::screen_tests::a_skirmish_whose_map_is_gone_does_not_hang` | P6-48 | Opus 5.6 |
 | `rl_game::tick::screen_tests::a_mission_starts_with_its_map` | UT-12 | Opus 5.6 |
 | `rl_game::tick::screen_tests::a_loaded_game_is_told_to_the_host` | P6-44 | Opus 5.6 |
 | `rl_game::tick::screen_tests::a_map_not_chosen_goes_back_to_the_menu` | UT-12 | Opus 5.6 |
@@ -2455,7 +2472,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_host::win32::file_search` | P3-034 | Opus 5.5 |
 | `rl_host::win32_tests::fixed_answers_heap_blocks_and_file_handles` | UT-18 | Sonnet 5.6 |
 
-### rl_hybrid (120)
+### rl_hybrid (121)
 
 | test | batch | model |
 |---|---|---|
@@ -2469,6 +2486,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_hybrid::debug::the_commands_call_only_ports` | P5-06 | Haiku 5.5 |
 | `rl_hybrid::debug::parsing_helpers` | P0-02 | Opus 5.5 |
 | `rl_hybrid::debug::res_sets_and_reads_stock` | P0-02 | Opus 5.5 |
+| `rl_hybrid::debug::a_skirmish_starts_from_the_main_menu_only` | P6-48 | Opus 5.6 |
 | `rl_hybrid::debug::peek_and_poke` | P0-02 | Opus 5.5 |
 | `rl_hybrid::debug::dp_queues_directplay_messages_and_sends_nothing` | P4-04 | Opus 5.5 |
 | `rl_hybrid::debug::rules_change_in_a_plain_game_only` | P6-53 | Opus 5.6 |
