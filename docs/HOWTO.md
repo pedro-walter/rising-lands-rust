@@ -123,13 +123,13 @@ WASD scrolling, the key left of `1` the debug console (`docs/re/DEBUG.md`). F11 
 | `RL_MODS` | the folder of mods, instead of `mods` in the user directory (`docs/MODS.md`); empty: no mods. Recordings and replays ignore mods |
 | `RL_RULES` | the rules of this run, over the player's saved choice: `original` (exactly what the 1998 game computes), `fixed` (its agreed bugs fixed: `docs/FIXES.md` C22-C41) or `fixed-no-c40` (`fixed` without the monster-wave fix). In a network game every player needs the same ones. Saved games load under all. A recording carries its rules, and its replay needs the same here |
 
-Saves are in `campaigns/0/` in `RL_USERDIR` (F30): the ten slots (`save1.sav` to `save9.sav`, `save0.sav`), `missionNN.sav` (the start of each
-mission) and `autoNNNNNN.sav` (the last three autosaves). A `saveN.sav` in `RL_USERDIR` itself, from a build before P6-44, shows in its slot until
-the campaign has one there, and stays as it is. To load a checkpoint or an autosave before P6-51: copy it over a slot of the campaign. An older
-build sees only the files in `RL_USERDIR`.
+Each campaign has a folder in `campaigns/` in `RL_USERDIR` (F30, P6-51): `1`, `2` and so on for those made in the menu (NOVA CAMPANHA), `0` for the saves from before. In it are the ten slots (`save1.sav` to `save9.sav`, `save0.sav`), `missionNN.sav` (the start of each
+mission) and `autoNNNNNN.sav` (the last three autosaves). A `saveN.sav` in `RL_USERDIR` itself, from a build before P6-44, shows as the campaign
+JOGOS SALVOS DE ANTES, and stays as it is. CONTINUAR CAMPANHA loads any of them. A deleted
+campaign is in `campaigns/.deleted/`; move its folder back to `campaigns/` to have it again. An older build sees only the files in `RL_USERDIR` and `campaigns/0/`.
 
 The first time the game is started for play it asks which rules to use (`original` or `fixed`) before the main menu; the answer is kept in
-`options.txt` (`rules=`, `c40=`) and is for campaigns to come: once a campaign has begun, F10 shows and changes the rules of that campaign (`rules=` in its
+`options.txt` (`rules=`, `c40=`) and is for campaigns to come: while a campaign is played, F10 shows and changes the rules of that campaign (`rules=` in its
 `campaign.txt`), from its next load or mission on. `campaign.txt` also says under which rules each save was made (`save=`); a save it does not list, from an older build,
 is taken to be made under `rules-of-unlisted-saves=`, the rules the campaign had when a build with this list first played it. Without `RL_RULES`, headless and scripted runs use `original`.
 
@@ -145,9 +145,10 @@ is taken to be made under `rules-of-unlisted-saves=`, the rules the campaign had
 | `RL_WAV` | write the audio to this WAV file; implies headless |
 | `RL_AUDIO_HASH` | headless runs: write a line per tick to this file, `<hash> <peak>` of the mixer's output (peak 0: silence). Off unless set, and never part of `.hashes`; `rl-tool audio-hash` uses it to check that the mixer plays the same in two runs |
 | `RL_REALTIME` | pace a headless run at `RL_FPS` ticks per second |
+| `RL_FRONTEND` | with `RL_PLAYER_FEATURES=1`: a headless run with a window's panels (F10, the campaign screens), to try and to picture them. The script's keys and clicks go through them. Not in recordings and replays |
 
 A script time is in seconds (`1.5`) or ticks (`45t`). Commands: `move x,y`, `click x,y`, `rclick x,y`,
-`dclick x,y`, `key vk` (decimal virtual-key code), `shot path`, `quit`, and the diagnostics `dbg command`,
+`dclick x,y`, `key vk` (decimal virtual-key code), `shot path`, `quit`, `text letters` (typed text, only with `RL_FRONTEND`), and the diagnostics `dbg command`,
 `mem addr:len`, `find a,b`, `bld`. Clicks and keys are released automatically.
 
 ```sh

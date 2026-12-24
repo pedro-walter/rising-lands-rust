@@ -7,6 +7,7 @@ repository.workspace = true
 description = "The game binary: options, launch flags and the debug console"
 
 [dependencies]
+libc = "0.2"
 png = "0.17"
 rl-game = { path = "../rl-game" }
 rl-hybrid = { path = "../rl-hybrid" }

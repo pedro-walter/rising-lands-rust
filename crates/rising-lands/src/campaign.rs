@@ -5,12 +5,13 @@
 //! A campaign has its own rules, and `campaign.txt` says under which each save was made (P6-59). A change counts from
 //! the next load or mission: [`Keeper::tell`] gives the core what it needs for that (`rl_hybrid::rules_ahead`).
 
+use rl_game::campaign_menu;
 use rl_game::layout::misc::SELECTION_BYTE;
 use rl_game::layout::objectives::OBJECTIVES_MET;
 use rl_game::layout::{CAMPAIGN_MISSION, SCREEN_ID};
 use rl_game::port::Began;
 use rl_game::rules::{Profile, Rules};
-use rl_hybrid::campaign::{Campaign, Writer, seconds, write_whole};
+use rl_hybrid::campaign::{Campaign, NO_MISSION, Writer, seconds, write_whole};
 use rl_hybrid::rules_ahead::CampaignRules;
 use rl_hybrid::{core::Core, lockstep, netsync, snapshot, vfs::Slots};
 use std::path::Path;
@@ -18,17 +19,18 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// The screen of the game itself (0x10 is its pause menu).
 const GAME: u8 = 0x12;
-/// What the original calls a map that is no mission of the campaign.
-const NO_MISSION: u8 = 0x32;
 /// Told to the player when a save could not be written.
 pub const FAILED: &str = "NAO FOI POSSIVEL GRAVAR A PARTIDA";
 /// Told after a load and at the start of a mission: the rules the game goes on by. Texts of the owner, 2026-12-23.
-const NOTICE: &str = "REGRAS DESTA CAMPANHA: ";
+pub const NOTICE: &str = "REGRAS DESTA CAMPANHA: ";
 /// The most a frame counts for: the time of a game that stood still is not time played.
 const LONGEST_FRAME: Duration = Duration::from_secs(1);
 
 pub struct Keeper {
+    /// The campaign being played; with none open the one the game makes by itself, whose slots a skirmish is saved in.
     campaign: Campaign,
+    /// Whether one is open: from the campaign screens, or from the start in a run without them.
+    open: bool,
     writer: Writer,
     /// The time played since the last autosave, or since the game began.
     played: Duration,
@@ -43,28 +45,58 @@ pub struct Keeper {
 }
 
 impl Keeper {
-    /// The campaign the game made by itself (until P6-51 there is no other), with its slots in place.
+    /// The campaign the game made by itself, with its slots in place.
     pub fn new(core: &mut Core, userdir: &Path) -> Keeper {
-        let mut campaign = Campaign::automatic(userdir);
-        // A build without the list made its saves under the campaign's rules.
-        campaign.unlisted = campaign.unlisted.or_else(|| campaign.rules.clone());
-        core.vfs.slots = Some(Slots { dir: campaign.dir.clone(), older_saves: campaign.older_saves });
-        let k = Keeper {
-            last_autosave: campaign.last_autosave(),
-            campaign,
+        let mut k = Keeper {
+            last_autosave: 0,
+            campaign: Campaign::automatic(userdir),
+            open: true,
             writer: Writer::default(),
             played: Duration::ZERO,
             last: Duration::ZERO,
             started: false,
             fixed: None,
         };
-        k.tell(core);
+        k.settle_in(core);
         k
     }
 
-    /// Whether the campaign has begun: until then its rules are those for new campaigns (`options.txt`).
-    pub fn begun(&self) -> bool {
-        self.campaign.created != 0
+    /// Goes over to `campaign`, which the game is about to begin or load.
+    pub fn open(&mut self, core: &mut Core, campaign: Campaign) {
+        (self.campaign, self.open) = (campaign, true);
+        self.settle_in(core);
+    }
+
+    /// The player has left the campaign for the menus.
+    pub fn close(&mut self, core: &mut Core) {
+        self.wait(core);
+        self.campaign = Campaign::automatic(&core.vfs.overlay);
+        self.open = false;
+        core.vfs.stand_in = None;
+        self.settle_in(core);
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Puts the slots of [`Keeper::campaign`] in place, and takes up its saves where they are.
+    fn settle_in(&mut self, core: &mut Core) {
+        // The thread may still be writing one of its files.
+        self.wait(core);
+        let c = &mut self.campaign;
+        // A build without the list made its saves under the campaign's rules.
+        c.unlisted = c.unlisted.take().or_else(|| c.rules.clone());
+        core.vfs.slots = Some(Slots { dir: c.dir.clone(), older_saves: c.older_saves });
+        self.last_autosave = c.last_autosave();
+        (self.started, self.played) = (false, Duration::ZERO);
+        self.tell(core);
+    }
+
+    /// Waits until everything is on the disk; a failure is told.
+    pub fn wait(&mut self, core: &mut Core) {
+        let done = self.writer.wait();
+        told(core, done);
     }
 
     /// `RL_RULES` has set the core's rules: every load and mission of this run goes on by them.
@@ -86,6 +118,11 @@ impl Keeper {
     /// The rules it is played by, once they are settled.
     pub fn rules(&self) -> Option<Rules> {
         self.campaign.rules.as_deref().and_then(Rules::parse)
+    }
+
+    /// The rules with no campaign open: `chosen`, those for new ones, unless `RL_RULES` has set them.
+    pub fn rules_without(&self, chosen: Option<Rules>) -> Option<Rules> {
+        chosen.filter(|_| self.fixed.is_none())
     }
 
     /// The player's saved choice in F10 is this campaign's, from its next load or mission on.
@@ -112,6 +149,10 @@ impl Keeper {
         let frame = now.saturating_sub(self.last).min(LONGEST_FRAME);
         self.last = now;
         if let Some(how) = core.began.take() {
+            // The game has read it. From now on the slot is the campaign's own again.
+            core.vfs.stand_in = None;
+            // A skirmish without a campaign: a mission loaded from its pause menu is one of the automatic campaign.
+            self.open |= CAMPAIGN_MISSION.get(core) < NO_MISSION;
             self.started = how == Began::Mission;
             self.played = Duration::ZERO;
             self.campaign.played = seconds(SystemTime::now());
@@ -134,10 +175,8 @@ impl Keeper {
         if std::mem::take(&mut core.vfs.save_failed) {
             core.ui.toast(FAILED);
         }
-        if let Err(e) = self.writer.poll() {
-            eprintln!("campaign: cannot write: {e}");
-            core.ui.toast(FAILED);
-        }
+        let done = self.writer.poll();
+        told(core, done);
         let Some(mission) = mission_played(core) else { return };
         self.played += frame;
         if std::mem::take(&mut self.started) {
@@ -171,6 +210,14 @@ impl Keeper {
     }
 }
 
+/// Tells the player that a file could not be written.
+fn told(core: &mut Core, done: std::io::Result<()>) {
+    if let Err(e) = done {
+        eprintln!("campaign: cannot write: {e}");
+        core.ui.toast(FAILED);
+    }
+}
+
 /// The mission under way, if this is a moment to save: the player is in the game, in no menu, movie or
 /// network game, and has not won yet (the game goes on for a few seconds then).
 fn mission_played(core: &mut Core) -> Option<u8> {
@@ -183,6 +230,17 @@ fn mission_played(core: &mut Core) -> Option<u8> {
         let playing = SCREEN_ID.get(c) == GAME && OBJECTIVES_MET.get(c) == 0;
         (alone && playing && (1..NO_MISSION).contains(&mission)).then_some(mission)
     })
+}
+
+/// Whether the player has left the campaign: back in the main menu, or, when a saved game could not be loaded, still in
+/// the one for one player.
+pub fn left(core: &mut Core) -> bool {
+    in_menus(core) && !core.campaign_starts()
+}
+
+/// Whether the main menu or the one for one player shows.
+pub fn in_menus(core: &mut Core) -> bool {
+    core.with_memory(|c| matches!(SCREEN_ID.get(c), 2 | campaign_menu::SCREEN) && SELECTION_BYTE.get(c) == 0)
 }
 
 /// Whether a mission is on the screen, or a screen over it: the pause menu, the lists of saved games, the mission's text.

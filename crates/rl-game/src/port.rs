@@ -285,6 +285,13 @@ pub trait Backend: Mem {
     }
     /// A mission starts, or a saved game has been loaded; the host may keep a save of it (P6-44).
     fn game_began(&mut self, _how: Began) {}
+    /// Whether the host has screens for the player's campaigns, behind the one-player menu
+    /// ([`crate::campaign_menu`], P6-51). Never in a recording, a replay or a scripted run.
+    fn campaign_screens(&mut self) -> bool {
+        false
+    }
+    /// The player chose this entry of that menu. Only told to a host that answers [`Backend::campaign_screens`].
+    fn campaign_chosen(&mut self, _entry: u8) {}
     /// The rules of a campaign under way, for the mission that starts now or the saved game in `slot`
     /// ([`crate::rules_change`], P6-59). None: the rules stay as they are.
     fn rules_ahead(&mut self, _slot: Option<u8>) -> Option<RulesAhead> {
@@ -496,6 +503,16 @@ impl<'a> Ctx<'a> {
     /// [`Backend::game_began`].
     pub fn game_began(&mut self, how: Began) {
         self.backend.game_began(how)
+    }
+
+    /// [`Backend::campaign_screens`].
+    pub fn campaign_screens(&mut self) -> bool {
+        self.backend.campaign_screens()
+    }
+
+    /// [`Backend::campaign_chosen`].
+    pub fn campaign_chosen(&mut self, entry: u8) {
+        self.backend.campaign_chosen(entry)
     }
 
     /// [`Backend::rules_ahead`].
@@ -866,6 +883,9 @@ pub mod testing {
         pub research_in_panel: bool,
         /// What was told to [`Backend::game_began`].
         pub began: Vec<Began>,
+        /// What [`Backend::campaign_screens`] answers, and what was told to [`Backend::campaign_chosen`].
+        pub campaign_screens: bool,
+        pub campaign_chosen: Vec<u8>,
         /// What [`Backend::rules_ahead`] answers, and what it was asked about.
         pub rules_ahead: Option<RulesAhead>,
         pub asked_ahead: Vec<Option<u8>>,
@@ -1070,6 +1090,12 @@ pub mod testing {
         }
         fn game_began(&mut self, how: Began) {
             self.began.push(how);
+        }
+        fn campaign_screens(&mut self) -> bool {
+            self.campaign_screens
+        }
+        fn campaign_chosen(&mut self, entry: u8) {
+            self.campaign_chosen.push(entry);
         }
         fn rules_ahead(&mut self, slot: Option<u8>) -> Option<RulesAhead> {
             self.asked_ahead.push(slot);

@@ -231,7 +231,7 @@ fn the_newest_save_is_found_whatever_its_kind() {
     assert_eq!(c.newest(&d), None);
     put(&d.join("save4.sav"), &save(2, "Mission 2(1)"), 500);
     let n = c.newest(&d).unwrap();
-    assert_eq!((n.kind, n.mission, n.name.as_str()), (Kind::Slot(3), 2, "Mission 2(1)"));
+    assert_eq!((n.kind, n.mission, n.name.as_str()), (Kind::Older(3), 2, "Mission 2(1)"));
     assert_eq!(n.path, d.join("save4.sav"));
     c.store().unwrap();
     put(&c.checkpoint(3), &save(3, "c"), 400);
@@ -240,8 +240,8 @@ fn the_newest_save_is_found_whatever_its_kind() {
     assert_eq!(c.newest(&d).unwrap().kind, Kind::Autosave(2));
     put(&c.dir.join("save1.sav"), &save(3, "s"), 200);
     assert_eq!(c.newest(&d).unwrap().kind, Kind::Slot(0));
-    // What the slot shows is what counts: the campaign's own save hides the older one.
-    put(&d.join("save1.sav"), &save(9, "old"), 100);
+    // The older one is there too, though the game's own list has only the campaign's.
+    put(&d.join("save1.sav"), &save(9, "old"), 250);
     assert_eq!(c.newest(&d).unwrap().mission, 3);
     // Not saved games: empty, cut short, unfinished.
     put(&c.dir.join("save5.sav"), b"", 50);
@@ -256,7 +256,7 @@ fn the_newest_save_is_found_whatever_its_kind() {
     assert_eq!(c.newest(&d).unwrap().mission, 7);
     let kinds: Vec<_> = c.saves(&d).iter().map(|s| s.kind).collect();
     use Kind::*;
-    assert_eq!(kinds, [Slot(8), Slot(7), Slot(0), Autosave(2), Checkpoint(3), Slot(3)]);
+    assert_eq!(kinds, [Slot(8), Slot(7), Slot(0), Older(0), Autosave(2), Checkpoint(3), Older(3)]);
     c.older_saves = false;
     assert_eq!(c.saves(&d).len(), 5, "another campaign does not have the older ones");
 }
@@ -340,4 +340,132 @@ fn a_slot_written_whole_is_told() {
     assert_eq!(v.saved, [d.join("c/save2.sav")]);
     read(&mut v, "save2.sav");
     assert_eq!(v.saved.len(), 1);
+}
+
+#[test]
+fn a_skirmish_is_not_what_continues_a_campaign() {
+    let d = dir("skirmish");
+    let c = Campaign::create(&d, "A", None, SystemTime::now()).unwrap();
+    put(&c.dir.join("save1.sav"), &save(51, "s"), 0);
+    assert_eq!(c.newest(&d), None);
+    put(&c.checkpoint(25), &save(25, "c"), 90);
+    put(&c.dir.join("save2.sav"), &save(50, "map"), 10);
+    put(&c.dir.join("save3.sav"), &save(255, "x"), 5);
+    assert_eq!(c.newest(&d).unwrap().kind, Kind::Checkpoint(25));
+    assert_eq!(c.saves(&d).len(), 4, "the list has all of them");
+}
+
+#[test]
+fn each_new_campaign_has_a_folder_of_its_own() {
+    let d = dir("create");
+    put(&d.join("save1.sav"), &save(1, "old"), 5);
+    let now = UNIX_EPOCH + Duration::from_secs(77);
+    let make = |name: &str| Campaign::create(&d, name, Some("fixed".into()), now).unwrap();
+    let a = make("Uma=só / ..\\ \u{1f600}");
+    assert_eq!((a.dir.clone(), a.created, a.played), (d.join("campaigns/1"), 77, 77));
+    assert_eq!(Campaign::read(&a.dir).unwrap(), a, "a name is no path, and comes back as it was");
+    assert!(!a.older_saves && a.saves(&d).is_empty());
+    // One name for two, a number that is not free, and a number that only a deleted one had.
+    let b = make(&a.name);
+    assert_eq!((b.dir.clone(), &b.name), (d.join("campaigns/2"), &a.name));
+    fs::write(d.join("campaigns/7"), "a file").unwrap();
+    assert_eq!(make("C").dir, d.join("campaigns/8"));
+    make("D").delete().unwrap();
+    assert_eq!(make("E").dir, d.join("campaigns/10"));
+    let names: Vec<_> = Campaign::all(&d).into_iter().map(|c| c.name).collect();
+    assert_eq!(names, [a.name.as_str(), "E", &b.name, "C"]);
+}
+
+#[test]
+fn a_campaign_that_cannot_be_written_leaves_nothing() {
+    let d = dir("create-fails");
+    fs::write(d.join(FOLDER), "in the way").unwrap();
+    assert!(Campaign::create(&d, "A", None, SystemTime::now()).is_err());
+    assert_eq!(all(&d), [(FOLDER.into(), b"in the way".to_vec())]);
+}
+
+/// Unless the tests run as root, for whom every folder can be written.
+#[cfg(unix)]
+#[test]
+fn a_folder_without_leave_to_write_is_an_error() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = dir("read-only");
+    let c = Campaign::create(&d, "A", None, SystemTime::now()).unwrap();
+    let folder = d.join(FOLDER);
+    let mode = |m| fs::set_permissions(&folder, fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    let root = fs::write(folder.join("x"), "").is_ok();
+    let done = (Campaign::create(&d, "B", None, SystemTime::now()).is_err(), c.delete().is_err());
+    mode(0o755);
+    assert!(root || done == (true, true), "{done:?}");
+    assert!(root || Campaign::all(&d) == [c]);
+    // Its own folder is there, but nothing can be written into it.
+    let half = folder.join("9");
+    fs::create_dir(&half).unwrap();
+    fs::set_permissions(&half, fs::Permissions::from_mode(0o555)).unwrap();
+    assert!(root || Campaign::new(half.clone()).begin().is_err() && !half.exists());
+}
+
+#[test]
+fn a_deleted_campaign_is_moved_and_the_older_one_stays() {
+    let d = dir("delete");
+    put(&d.join("save3.sav"), &save(1, "old"), 5);
+    let c = Campaign::create(&d, "A", None, SystemTime::now()).unwrap();
+    put(&c.dir.join("save1.sav"), &save(2, "mine"), 5);
+    let before = all(&c.dir);
+    assert_eq!(c.delete().unwrap(), d.join("campaigns/.deleted/1"));
+    assert_eq!(all(&d.join("campaigns/.deleted/1")), before);
+    assert!(Campaign::all(&d).is_empty() && !c.dir.exists());
+    // Whatever lies about in there.
+    fs::copy(d.join("campaigns/.deleted/1").join(FILE), d.join("campaigns/.deleted").join(FILE)).unwrap();
+    assert!(Campaign::all(&d).is_empty());
+    fs::remove_file(d.join("campaigns/.deleted").join(FILE)).unwrap();
+    assert!(c.delete().is_err(), "it is not there any more");
+    // Another folder of the same number does not take its place.
+    c.store().unwrap();
+    assert_eq!(c.delete().unwrap(), d.join("campaigns/.deleted/1-2"));
+    assert_eq!(all(&d.join("campaigns/.deleted/1")), before);
+    let older = Campaign::automatic(&d);
+    older.store().unwrap();
+    let before = all(&d);
+    assert!(!older.deletable() && older.delete().is_err());
+    assert_eq!(all(&d), before);
+}
+
+#[test]
+fn a_damaged_text_does_not_hide_the_saves() {
+    let d = dir("damaged");
+    let broken: [&[u8]; 4] = [b"", b"\xff\xfe\0\0", b"name\nrules\ncreated=x\n=\n", b"name=\xe7 b\nplayed=-1"];
+    for (i, text) in broken.iter().enumerate() {
+        let to = d.join(format!("campaigns/{}", i + 1));
+        fs::create_dir_all(&to).unwrap();
+        fs::write(to.join(FILE), text).unwrap();
+        put(&to.join("save1.sav"), &save(3, "s"), 5);
+    }
+    // No text at all; without a save either it is no campaign.
+    for n in ["5", "6"] {
+        fs::create_dir_all(d.join(FOLDER).join(n)).unwrap();
+    }
+    put(&d.join("campaigns/5/mission02.sav"), &save(2, "s"), 5);
+    let v = Campaign::all(&d);
+    let names: Vec<_> = v.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["", "", "", "\u{fffd} b", ""]);
+    assert!(v.iter().all(|c| c.created == 0 && c.newest(&d).is_some()));
+}
+
+#[test]
+fn a_slot_can_stand_for_another_file_when_it_is_read() {
+    let d = dir("stand-in");
+    let c = Campaign::create(&d, "A", None, SystemTime::now()).unwrap();
+    let mut v = vfs(&d, Some(Slots { dir: c.dir.clone(), older_saves: false }));
+    write(&mut v, "save1.sav", b"slot");
+    write(&mut v, "save2.sav", b"other");
+    fs::write(c.checkpoint(1), "start").unwrap();
+    v.stand_in = Some((0, c.checkpoint(1)));
+    assert_eq!(read(&mut v, "C:\\RISING\\Save1.sav").unwrap(), b"start");
+    assert_eq!(read(&mut v, "save2.sav").unwrap(), b"other");
+    write(&mut v, "save1.sav", b"new");
+    v.stand_in = None;
+    assert_eq!(read(&mut v, "save1.sav").unwrap(), b"new");
+    assert_eq!(fs::read(c.checkpoint(1)).unwrap(), b"start");
 }

@@ -527,6 +527,14 @@ impl Backend for FlatBackend<'_, '_> {
         self.link.with(|st| st.core.began = Some(how));
     }
 
+    fn campaign_screens(&mut self) -> bool {
+        self.link.with(|st| st.core.campaign_screens)
+    }
+
+    fn campaign_chosen(&mut self, entry: u8) {
+        self.link.with(|st| st.core.campaign_chosen = Some(entry));
+    }
+
     fn rules_ahead(&mut self, slot: Option<u8>) -> Option<RulesAhead> {
         self.link.with(|st| crate::rules_ahead::ahead(&st.core, slot))
     }

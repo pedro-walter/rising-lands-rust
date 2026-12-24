@@ -133,7 +133,7 @@ impl Stage {
     }
 
     /// A tick; the keys have to be waited for until they are up. Returns the screen after it.
-    fn tick(&mut self) -> u8 {
+    pub(crate) fn tick(&mut self) -> u8 {
         let b = &mut self.d.b;
         b.polls_left = 1000;
         b.keys = std::mem::take(&mut self.keys);
