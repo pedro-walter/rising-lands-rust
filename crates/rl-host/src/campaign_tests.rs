@@ -210,14 +210,14 @@ fn a_full_disk_leaves_the_old_save() {
 fn the_last_three_autosaves_are_kept() {
     let d = dir("auto");
     let c = Campaign::automatic(&d);
-    assert!(c.autosave(b"x").is_err(), "the folder is not there");
+    assert!(c.autosave(1, b"x").is_err(), "the folder is not there");
     c.store().unwrap();
     // Not the game's: they stay, and count for nothing.
     for f in ["auto.sav", "auto7x.sav", "auto000009.txt", "save1.sav", "mission01.sav"] {
         fs::write(c.dir.join(f), f).unwrap();
     }
     for i in 1..=5u8 {
-        c.autosave(&[i]).unwrap();
+        c.autosave(c.last_autosave() + 1, &[i]).unwrap();
         let v: Vec<_> = c.autosaves().iter().map(|(_, p)| fs::read(p).unwrap()[0]).collect();
         assert_eq!(v, (i.saturating_sub(2).max(1)..=i).collect::<Vec<_>>());
     }
@@ -288,4 +288,56 @@ fn the_writer_runs_one_after_the_other_and_tells_an_error_once() {
     w.start(move || write_whole(&g, &[5]));
     drop(w);
     assert_eq!(fs::read(&f).unwrap(), [5], "dropping it waits");
+}
+
+/// P6-59: `campaign.txt` has the rules each save was made under, one entry for a file and three for the autosaves.
+#[test]
+fn the_rules_of_each_save_are_kept_beside_it() {
+    let d = dir("made");
+    let mut c = Campaign::automatic(&d);
+    c.unlisted = Some("fixed".into());
+    c.unknown = vec!["save=broken".into(), "save=a zz fixed".into(), "save=a 1 fixed more".into()];
+    c.note("save1.sav", b"one", "fixed");
+    for i in 1..=5u8 {
+        c.note(&Campaign::autosave_name(i.into()), &[i], "fixed");
+    }
+    c.note("mission01.sav", b"start", "original");
+    c.note("save1.sav", b"two", "fixed-no-c40");
+    let names: Vec<_> = c.made.iter().map(|m| (m.file.as_str(), m.rules.as_str())).collect();
+    let autos = ["auto000003.sav", "auto000004.sav", "auto000005.sav"].map(|f| (f, "fixed"));
+    assert_eq!(names, [&autos[..], &[("mission01.sav", "original"), ("save1.sav", "fixed-no-c40")]].concat());
+    assert_eq!(c.made.last().unwrap().print, fingerprint(b"two"));
+    c.store().unwrap();
+    assert_eq!(Campaign::read(&c.dir).unwrap(), c);
+}
+
+#[test]
+fn a_fingerprint_tells_saves_apart() {
+    let long: Vec<u8> = (1..=100).collect();
+    let mut all = vec![fingerprint(b""), fingerprint(&[0]), fingerprint(&[0; 8]), fingerprint(&[0; 9])];
+    for i in 0..100 {
+        let mut other = long.clone();
+        other[i] ^= 1;
+        all.extend([fingerprint(&other), fingerprint(&long[..i + 1])]);
+    }
+    let n = all.len();
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(all.len(), n);
+    assert_eq!(fingerprint(&long), fingerprint(&long.clone()));
+}
+
+/// The host is told of a campaign's slot once it is whole, not of another file.
+#[test]
+fn a_slot_written_whole_is_told() {
+    let d = dir("told");
+    let mut v = vfs(&d, Some(Slots { dir: d.join("c"), older_saves: false }));
+    write(&mut v, "other.sav", b"a");
+    let h = v.open("save2.sav", true, true).unwrap();
+    v.write(h, b"b");
+    assert!(v.saved.is_empty(), "not yet");
+    v.close(h);
+    assert_eq!(v.saved, [d.join("c/save2.sav")]);
+    read(&mut v, "save2.sav");
+    assert_eq!(v.saved.len(), 1);
 }

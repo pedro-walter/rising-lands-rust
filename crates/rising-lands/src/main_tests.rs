@@ -803,13 +803,16 @@ fn a_players_run_has_a_campaign_with_its_own_rules() {
     (c.created, c.rules) = (1, Some("fixed-no-c40".into()));
     c.store().unwrap();
     assert_eq!(go(Scripted::new(), play(), &[], &[]), Some((true, true, "fixed-no-c40")));
-    // F10, the game page, the first row, left: the original rules, saved for both once the panel closes.
+    // F10, the game page, the first row, left: the original rules, for the campaign alone once the panel closes.
+    std::fs::write(d.join(options::FILE), "rules=fixed\nautosave=10\n").unwrap();
     let keys = [Key::F10, Key::PageDown, Key::Left, Key::Escape];
     assert_eq!(go(Scripted::new(), play(), &[], &keys), Some((true, true, "fixed-no-c40")));
     assert_eq!(Campaign::automatic(&d).rules.as_deref(), Some("original"));
+    let text = std::fs::read_to_string(d.join(options::FILE)).unwrap();
+    assert!(text.contains("rules=fixed\n") && text.contains("c40=1\n"), "{text}");
     assert_eq!(go(Scripted::new(), play(), &[], &[]), Some((true, true, "original")));
     // The flags, a run without the features, and a recording.
-    assert_eq!(go(Scripted::new(), launch(true, Some(3), true, &[]), &[], &[]), Some((false, false, "original")));
+    assert_eq!(go(Scripted::new(), launch(true, Some(3), true, &[]), &[], &[]), Some((false, false, "fixed")));
     assert!(!go(Scripted::new(), play(), &[("RL_PLAYER_FEATURES", "0")], &[]).unwrap().1);
     let mut m = Scripted::new();
     let mut recording = replay(false);

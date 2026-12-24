@@ -23,7 +23,8 @@ use corosensei::stack::DefaultStack;
 use corosensei::{Coroutine, CoroutineResult, Yielder};
 use rl_game::bridge::{Ref, State};
 use rl_game::input::group_press::GroupKey;
-use rl_game::port::{AiNotice, AiTick, Backend, Began, Ctx, F80, Fpu, GUARD_LEN, Poll, Port, Regs};
+use rl_game::port::{AiNotice, AiTick, Backend, Began, Ctx, F80, Fpu, GUARD_LEN, Poll, Port, Regs, RulesAhead};
+use rl_game::rules::Rules;
 use rl_mem::STACK_TOP;
 use std::cell::Cell;
 use std::error::Error;
@@ -413,7 +414,7 @@ impl Backend for FlatBackend<'_, '_> {
         unsafe { &mut *self.link.st.get() }.core.services()
     }
 
-    fn rules(&self) -> rl_game::rules::Rules {
+    fn rules(&self) -> Rules {
         self.link.with(|st| st.core.rules)
     }
 
@@ -524,6 +525,16 @@ impl Backend for FlatBackend<'_, '_> {
 
     fn game_began(&mut self, how: Began) {
         self.link.with(|st| st.core.began = Some(how));
+    }
+
+    fn rules_ahead(&mut self, slot: Option<u8>) -> Option<RulesAhead> {
+        self.link.with(|st| crate::rules_ahead::ahead(&st.core, slot))
+    }
+
+    fn set_rules(&mut self, rules: Rules) {
+        if let Err(e) = self.link.with(|st| st.core.set_rules(rules)) {
+            eprintln!("error: {e}");
+        }
     }
 
     fn ai_tick_end(&mut self, clan: u8) {

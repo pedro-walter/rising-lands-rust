@@ -21,6 +21,7 @@ use crate::layout::multiplayer::{
     RECORD_RECEIVED, REMOTE_COUNT, REMOTE_HANDLES, REMOTE_IDS,
 };
 use crate::layout::objectives::{Objective, VICTORY_FLAG};
+use crate::layout::players::STEAL_COUNTER;
 use crate::layout::players::{ClanState, HOSTILE_ACTS, PAIR_FLAGS, player};
 use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
 use crate::layout::ranking::RANK_TABLE;
@@ -31,9 +32,13 @@ use crate::layout::sprites::{BYTE_4E1B0E, COUNTER_496D40, POINTS, RECORD_PTRS};
 use crate::layout::trade::{FLAG_4E2E7C, PARTNER, RATIO, WORD_4E2938};
 use crate::layout::units::{HUMAN_UNITS_ALIVE, OTHER_UNITS_ALIVE};
 use crate::layout::video::DD_FIRST;
-use crate::layout::waves::WAVES_STARTED;
+use crate::layout::waves::{
+    MONSTER_LOST_COUNT, MONSTER_ORDER_TOTAL, MONSTER_QUEUE_COUNT, MonsterOrder, WAVE_TIMER_COUNT, WAVES_STARTED,
+    WaveTimer,
+};
 use crate::multiplayer::session;
-use crate::port::AiNotice;
+use crate::port::{AiNotice, RulesAhead};
+use crate::rules::{Profile, Rules};
 use crate::savefile::file_tests::{Disk, put_str};
 use crate::savegame::tests::{
     MAPS_DIR, NET_EXTENSION, PAGE_NAME, SAVED_PLAYERS, TEXTS, before_the_map, game_disk, map_file,
@@ -524,6 +529,79 @@ fn a_loaded_game_is_told_to_the_host() {
         menu::choose(c, 0, list, 3);
         assert_eq!((SCREEN_ID.get(&s.ctx()), s.d.b.began.clone()), (GAME, vec![Began::Loaded]));
     }
+}
+
+const FIXED: Rules = Rules { profile: Profile::Fixed, c40_off: false };
+const ORIGINAL: Rules = Rules { profile: Profile::Original, c40_off: false };
+
+/// The rules of a campaign change before the map of its mission is read (P6-59), those of a skirmish or a network game never.
+#[test]
+fn a_mission_starts_by_the_campaigns_rules() {
+    for (screen, network, change) in [(0, 0, true), (0, 1, false), (0xf, 0, false)] {
+        let mut s = Stage::new("rules", screen);
+        let map = map_file(&mut s.ctx());
+        std::fs::write(s.d.dir.join("World/Monde05.dat"), &map).unwrap();
+        std::fs::write(s.d.dir.join("net/duel.net"), &map).unwrap();
+        s.d.b.rules_ahead = Some(RulesAhead { made: FIXED, next: FIXED });
+        let c = &mut s.ctx();
+        put_str(c, MAPS_DIR, "\\net\\");
+        put_str(c, NET_EXTENSION, ".net");
+        put_str(c, LOBBY_MESSAGE, "duel.net");
+        before_the_map(c);
+        for clan in 0..4 {
+            player(c, clan).set_controller(c, 0);
+        }
+        CAMPAIGN_MISSION.set(c, 5);
+        SELECTION_BYTE.set(c, network);
+        MAP_WIDTH.set(c, 1);
+        s.tick();
+        let set = std::mem::take(&mut s.d.b.rules_set);
+        assert_eq!(set, if change { vec![(FIXED, 1)] } else { vec![] }, "screen {screen}, network {network}");
+        assert_eq!(s.d.b.asked_ahead, if change { vec![None] } else { vec![] });
+    }
+}
+
+/// A saved game with the thefts of clan 1 at 3 (C28), 60 monsters counted though two orders have 9 together and
+/// the lost squad none (C40), and a wave timer that is overdue; loaded with the host's answer `ahead`.
+fn loaded(ahead: Option<RulesAhead>) -> (u8, u32, u32, Vec<Rules>) {
+    let mut s = Stage::new("change", 0xd);
+    let c = &mut s.ctx();
+    before_the_map(c);
+    STEAL_COUNTER.set(c, 1, 3);
+    MONSTER_ORDER_TOTAL.set(c, 60);
+    MONSTER_QUEUE_COUNT.set(c, 2);
+    MonsterOrder::at(0).set_counter(c, 5);
+    MonsterOrder::at(1).set_counter(c, 4);
+    MONSTER_LOST_COUNT.set(c, 0);
+    TICK_COUNTER.set(c, 5000);
+    WAVE_TIMER_COUNT.set(c, 1);
+    WaveTimer::at(0).set_interval(c, 100);
+    WaveTimer::at(0).set_last(c, 1000);
+    savegame::save_game(c, 3);
+    s.d.b.rules_ahead = ahead;
+    menu::choose(&mut s.ctx(), 0, 0xd, 3);
+    assert_eq!(s.d.b.asked_ahead, [Some(3)]);
+    let set = s.d.b.rules_set.iter().map(|r| r.0).collect();
+    let c = &s.ctx();
+    (STEAL_COUNTER.get(c, 1), MONSTER_ORDER_TOTAL.get(c), WaveTimer::at(0).last(c), set)
+}
+
+/// P6-59: a save made under other rules is loaded as `fixed` loads, and the waves are made ready when C40 goes off.
+/// One made under the campaign's rules, and one without a campaign, are loaded as they always were.
+#[test]
+fn a_load_goes_over_to_the_campaigns_rules_and_repairs_only_after_a_change() {
+    let no_c40 = Rules::new(Profile::Fixed, false);
+    let ahead = |made, next| Some(RulesAhead { made, next });
+    assert_eq!(loaded(None), (50, 60, 1000, vec![]));
+    assert_eq!(loaded(ahead(ORIGINAL, ORIGINAL)), (50, 60, 1000, vec![ORIGINAL]), "as in 1998");
+    assert_eq!(loaded(ahead(FIXED, FIXED)), (3, 60, 1000, vec![FIXED]));
+    assert_eq!(loaded(ahead(no_c40, no_c40)), (3, 60, 1000, vec![no_c40]));
+    assert_eq!(loaded(ahead(ORIGINAL, FIXED)), (3, 60, 1000, vec![FIXED, FIXED]));
+    assert_eq!(loaded(ahead(no_c40, FIXED)), (3, 60, 1000, vec![FIXED, FIXED]));
+    assert_eq!(loaded(ahead(ORIGINAL, no_c40)), (3, 60, 1000, vec![FIXED, no_c40]));
+    assert_eq!(loaded(ahead(no_c40, ORIGINAL)), (3, 60, 1000, vec![FIXED, ORIGINAL]));
+    assert_eq!(loaded(ahead(FIXED, ORIGINAL)), (3, 9, 5000, vec![FIXED, ORIGINAL]));
+    assert_eq!(loaded(ahead(FIXED, no_c40)), (3, 9, 5000, vec![FIXED, no_c40]));
 }
 
 /// A record of the map entries.

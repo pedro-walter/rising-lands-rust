@@ -36,6 +36,7 @@ pub mod projectiles;
 pub mod research;
 pub mod rng;
 pub mod rules;
+pub mod rules_change;
 pub mod savefile;
 pub mod savegame;
 pub mod screen;

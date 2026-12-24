@@ -480,7 +480,10 @@ fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
             if core.lockstep.as_ref().is_some_and(|l| l.keeps_rules()) || crate::netsync::in_session(core) {
                 return "RECUSADO: GRAVACAO, REPLAY OU JOGO EM REDE".into();
             }
-            let old = std::mem::replace(&mut core.rules, rules);
+            let old = core.rules;
+            if let Err(e) = core.set_rules(rules) {
+                return e;
+            }
             format!("{} -> {}", old.name(), rules.name())
         }
         ["snap"] => {

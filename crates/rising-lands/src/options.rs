@@ -3,8 +3,9 @@
 //! network game the player hosts: fix C20, and autosave: P6-44). Drawn over the game with the bitmap font in `overlay`;
 //! the volumes themselves live in `audio::Volumes` and the rest in `Prefs`.
 //!
-//! The rules take effect the next time the game starts (until P6-53 says what a change does to a game under way). The panel says so,
-//! and `RL_RULES`, when set, wins and is shown instead.
+//! The rules are the campaign's, and a change takes effect at its next load or mission (P6-59); in a run without a campaign
+//! (`--mission` and the like) the next time the game starts. The panel says so, and `RL_RULES`, when set, wins and
+//! is shown instead.
 
 use crate::{audio::Volumes, overlay};
 use rl_game::rules::{Profile, Rules};
@@ -77,6 +78,10 @@ const SECOND_PAGE: [Row; 4] = [Row::Rules, Row::C40, Row::NetAi, Row::Autosave];
 const TITLE: &str = "OPCOES";
 const HELP: &str = "CIMA/BAIXO ESCOLHEM - ESQ/DIR AJUSTAM - PAGEUP/PAGEDOWN TROCAM A PAGINA - ESC FECHA";
 const NEXT_START: &str = "REGRAS E CORRECAO DAS ONDAS VALEM NA PROXIMA VEZ QUE O JOGO ABRIR";
+/// In a campaign. These three are the owner's texts, 2026-12-23.
+const NEXT_LOAD: &str = "A MUDANCA VALE AO CARREGAR UM JOGO SALVO OU AO COMECAR UMA MISSAO";
+const THIS_MISSION: &str = "ESTA MISSAO CONTINUA COM AS REGRAS DE AGORA";
+const ORIGINAL_FREEZES: &str = "ATENCAO: AS REGRAS ORIGINAIS TEM ERROS QUE PODEM TRAVAR O JOGO. SALVE SEMPRE";
 const FROM_ENV: &str = "REGRAS DEFINIDAS POR RL_RULES NESTA EXECUCAO";
 const NOT_APPLYING: &str = "NAO SE APLICA";
 const STEP: i32 = 5;
@@ -189,6 +194,10 @@ pub struct Options {
     pub running: Rules,
     /// `RL_RULES` set them: the rows show them and cannot change them.
     pub locked: bool,
+    /// The run plays in a campaign, whose rules change at its next load or mission.
+    pub campaign: bool,
+    /// A mission is under way, which keeps the rules it has.
+    pub mission: bool,
 }
 
 struct Layout {
@@ -365,21 +374,30 @@ impl Options {
         }
     }
 
-    /// The lines under the game page's rows.
-    fn notes(&self, p: &Prefs) -> [String; 3] {
-        let apply = if self.locked { FROM_ENV } else { NEXT_START };
-        let chosen = p.chosen_rules(self.running.profile);
-        let now = if !self.locked && chosen != self.running {
+    /// The lines under the game page's rows: about the selected row, then about a change of rules.
+    fn notes(&self, p: &Prefs) -> Vec<String> {
+        let mut lines = vec![self.row().note().to_string()];
+        if self.locked {
+            lines.push(FROM_ENV.into());
+            return lines;
+        }
+        lines.push(if self.campaign { NEXT_LOAD } else { NEXT_START }.into());
+        if self.campaign && self.mission {
+            lines.push(THIS_MISSION.into());
+        }
+        // Between two missions of a campaign no rules are in use.
+        if p.chosen_rules(self.running.profile) != self.running && (self.mission || !self.campaign) {
             let rules = match (self.running.profile, self.running.c40_off) {
                 (Profile::Original, _) => "REGRAS ORIGINAIS",
                 (Profile::Fixed, false) => "REGRAS CORRIGIDAS",
                 (Profile::Fixed, true) => "REGRAS CORRIGIDAS SEM A CORRECAO DAS ONDAS",
             };
-            format!("AGORA EM USO: {rules}")
-        } else {
-            String::new()
-        };
-        [self.row().note().into(), apply.into(), now]
+            lines.push(format!("AGORA EM USO: {rules}"));
+        }
+        if self.shown_profile(p) == Profile::Original {
+            lines.push(ORIGINAL_FREEZES.into());
+        }
+        lines
     }
 
     pub fn draw(&self, rgba: &mut [u8], w: usize, h: usize, v: &mut Volumes, prefs: Prefs) {
