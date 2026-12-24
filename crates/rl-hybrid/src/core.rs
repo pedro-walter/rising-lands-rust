@@ -132,6 +132,9 @@ pub struct Core {
     pub player_features: bool,
     /// A mission started or a saved game was loaded, since the host last looked (P6-44).
     pub began: Option<rl_game::port::Began>,
+    /// The rules of the campaign being played and of its saved games (P6-59): the game goes over to them with its
+    /// next load or mission. None in a run without a campaign.
+    pub campaign_rules: Option<crate::rules_ahead::CampaignRules>,
     /// The digit presses of P6-42.
     pub group_press: GroupPress,
     /// Keeping network peers in step (MP-02, [`crate::netsync`]).
@@ -184,6 +187,7 @@ impl Core {
             digest: None,
             player_features: false,
             began: None,
+            campaign_rules: None,
             group_press: Default::default(),
             netsync: Default::default(),
             ram: Vec::new(),
@@ -419,9 +423,21 @@ impl Core {
         Ok(names)
     }
 
-    /// Changes the rules after [`Core::configure`] (P6-40: the player's saved choice, or the answer
-    /// to the first launch's question). Only before the game runs: ported code reads them as it goes.
+    /// Whether the rules must stay as they are: others count on them, in a recording or a replay that runs and
+    /// in a network session.
+    pub fn fixed_rules(&self) -> bool {
+        self.lockstep.as_ref().is_some_and(|l| l.keeps_rules() && l.started()) || crate::netsync::in_session(self)
+    }
+
+    /// Changes the rules after [`Core::configure`]: before the game runs (P6-40: the player's saved choice, or the
+    /// answer to the first launch's question), or at a load or the start of a mission (P6-59,
+    /// [`rl_game::rules_change`]). Ported code asks for them afresh each time, so any moment between two of its calls
+    /// will do; what a game under way needs repaired is the caller's to know. Refused, and nothing
+    /// changed, where [`Core::fixed_rules`].
     pub fn set_rules(&mut self, rules: Rules) -> Result<(), String> {
+        if rules != self.rules && self.fixed_rules() {
+            return Err("the rules cannot change in a recording, a replay or a network session".into());
+        }
         if let Some(ls) = self.lockstep.as_mut() {
             ls.set_rules(rules)?;
         }

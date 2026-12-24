@@ -127,14 +127,14 @@ fn the_rules_are_the_campaigns_and_follow_the_players_choice() {
     let mut r = run("rules");
     assert_eq!(r.k.rules(), None);
     let fixed = Rules::parse("fixed").unwrap();
-    r.k.choose(None);
-    r.k.choose(Some(fixed));
+    r.k.choose(&mut r.m.core, None);
+    r.k.choose(&mut r.m.core, Some(fixed));
     assert!(!r.user.join("campaigns").exists());
     r.begin(Began::Mission);
     r.play(1, 0);
     assert_eq!(Keeper::new(&mut r.m.core, &r.user).rules(), Some(fixed));
     let other = Rules::parse("fixed-no-c40").unwrap();
-    r.k.choose(Some(other));
+    r.k.choose(&mut r.m.core, Some(other));
     r.k.writer.wait().unwrap();
     assert_eq!(Keeper::new(&mut r.m.core, &r.user).rules(), Some(other));
 }
@@ -147,7 +147,8 @@ fn a_failed_save_is_told() {
     r.begin(Began::Mission);
     for _ in 0..500 {
         r.k.frame(&mut r.m.core, Duration::ZERO, 5);
-        if r.m.core.ui.toast.is_some() {
+        // The start of the mission has a notice of its own.
+        if r.m.core.ui.toast.as_ref().is_some_and(|t| t.0 == FAILED) {
             break;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -182,4 +183,120 @@ fn a_snapshot_changes_nothing() {
     assert_eq!(c.bridge.state().rng.seed, 77);
     assert!(before == (image(c), c.heap.next, c.heap.sizes.clone()));
     assert_eq!(snapshot::take(c), save);
+}
+
+fn rules(name: &str) -> Rules {
+    Rules::parse(name).unwrap()
+}
+
+/// What the core would be told of a save of this content.
+fn made(r: &Run, data: &[u8]) -> Option<&'static str> {
+    let c = r.m.core.campaign_rules.as_ref().unwrap();
+    let print = rl_hybrid::campaign::fingerprint(data);
+    c.saves.iter().rev().find(|s| s.0 == print).map(|s| s.1.name())
+}
+
+/// P6-59: every save is noted with the rules the game had when it was made, whatever is chosen for later.
+#[test]
+fn a_campaign_knows_the_rules_of_its_saves() {
+    let mut r = run("made");
+    r.m.core.rules = rules("fixed");
+    r.k.choose(&mut r.m.core, Some(rules("fixed")));
+    r.begin(Began::Mission);
+    r.play(1, 1);
+    r.k.choose(&mut r.m.core, Some(rules("original")));
+    r.play(60, 1);
+    // The game's own save, into a slot.
+    let write = |r: &mut Run, data: &[u8]| {
+        let h = r.m.core.vfs.open("save1.sav", true, true).unwrap();
+        r.m.core.vfs.write(h, data);
+        r.m.core.vfs.close(h);
+        r.play(1, 0);
+    };
+    write(&mut r, b"SAV6 under fixed");
+    r.m.core.rules = rules("original");
+    rl_game::layout::TICK_COUNTER.set(&mut r.m.core, 77);
+    r.play(59, 1);
+    let c = Campaign::automatic(&r.user);
+    let list: Vec<_> = c.made.iter().map(|m| (m.file.as_str(), m.rules.as_str())).collect();
+    let want = [
+        ("mission04.sav", "fixed"),
+        ("auto000001.sav", "fixed"),
+        ("save1.sav", "fixed"),
+        ("auto000002.sav", "original"),
+    ];
+    assert_eq!(list, want);
+    for m in &c.made {
+        let data = std::fs::read(c.dir.join(&m.file)).unwrap();
+        assert_eq!(m.print, rl_hybrid::campaign::fingerprint(&data), "{}", m.file);
+        assert_eq!(made(&r, &data).map(str::to_string).as_ref(), Some(&m.rules), "{}", m.file);
+    }
+    assert_eq!(made(&r, b"SAV6 under fixed"), Some("fixed"));
+    write(&mut r, b"SAV6 under original");
+    assert_eq!(made(&r, b"SAV6 under original"), Some("original"));
+    assert_eq!(made(&r, b"SAV6 under fixed"), None, "written over");
+    // The next run knows them too.
+    let k = Keeper::new(&mut r.m.core, &r.user);
+    assert!(k.begun() && k.rules() == Some(rules("original")));
+    assert_eq!(made(&r, b"SAV6 under original"), Some("original"));
+}
+
+/// The saves of a build that kept no list are taken to be made under the rules the campaign had then, whatever is
+/// chosen later; without any, nothing is taken for certain.
+#[test]
+fn saves_without_an_entry_have_the_rules_the_campaign_had() {
+    let mut r = run("unlisted");
+    let told = |r: &Run| {
+        let c = r.m.core.campaign_rules.clone().unwrap();
+        (c.chosen.name(), c.others.map(Rules::name))
+    };
+    assert_eq!(told(&r), ("original", None));
+    // An older campaign, played by `fixed`.
+    let mut c = Campaign::automatic(&r.user);
+    (c.created, c.rules) = (1, Some("fixed".into()));
+    c.store().unwrap();
+    r.k = Keeper::new(&mut r.m.core, &r.user);
+    assert_eq!(told(&r), ("fixed", Some("fixed")));
+    for name in ["original", "fixed-no-c40"] {
+        r.k.choose(&mut r.m.core, Some(rules(name)));
+        r.k.writer.wait().unwrap();
+        assert_eq!(told(&r), (name, Some("fixed")));
+        r.k = Keeper::new(&mut r.m.core, &r.user);
+        assert_eq!(told(&r), (name, Some("fixed")));
+    }
+    // `RL_RULES` wins for its run, and is not stored.
+    r.m.core.rules = rules("original");
+    r.k.keep_rules(&mut r.m.core);
+    assert_eq!(told(&r), ("original", Some("fixed")));
+    r.k.choose(&mut r.m.core, Some(rules("fixed")));
+    assert_eq!(told(&r).0, "original");
+    // Older saves without a campaign: the first choice there is.
+    let mut r = run("unlisted-new");
+    r.k.choose(&mut r.m.core, Some(rules("fixed")));
+    r.k.choose(&mut r.m.core, Some(rules("original")));
+    assert_eq!(told(&r), ("original", Some("fixed")));
+}
+
+#[test]
+fn the_rules_are_told_after_a_load_and_at_the_start_of_a_mission() {
+    let mut r = run("notice");
+    let mut say = |name: &str, how: Began, mission: u8| {
+        r.m.core.rules = rules(name);
+        CAMPAIGN_MISSION.set(&mut r.m.core, mission);
+        r.begin(how);
+        r.play(1, 0);
+        r.m.core.ui.toast.take().map(|t| t.0)
+    };
+    let (fixed, original) = ("REGRAS DESTA CAMPANHA: CORRIGIDAS", "REGRAS DESTA CAMPANHA: ORIGINAIS");
+    assert_eq!(say("fixed", Began::Mission, 4).as_deref(), Some(fixed));
+    assert_eq!(say("fixed-no-c40", Began::Loaded, 4).as_deref(), Some(fixed));
+    assert_eq!(say("original", Began::Loaded, 4).as_deref(), Some(original));
+    assert_eq!(say("original", Began::Mission, 4).as_deref(), Some(original));
+    // A saved skirmish is no campaign's, and `RL_RULES` are not the campaign's.
+    assert_eq!(say("original", Began::Loaded, rl_game::skirmish::MISSION), None);
+    CAMPAIGN_MISSION.set(&mut r.m.core, 4);
+    r.k.keep_rules(&mut r.m.core);
+    r.begin(Began::Loaded);
+    r.play(1, 0);
+    assert!(r.m.core.ui.toast.is_none());
 }

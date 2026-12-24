@@ -362,6 +362,11 @@ impl Lockstep {
         self.record.is_some() || self.replay_rules.is_some()
     }
 
+    /// Whether the first step has begun: a recording's header, with its rules, is written then.
+    pub(crate) fn started(&self) -> bool {
+        self.started
+    }
+
     /// Tells the session the run's rules profile. A replay under another profile than its
     /// recording's would diverge, or show nothing: it is refused.
     pub fn set_rules(&mut self, rules: Rules) -> Result<(), String> {

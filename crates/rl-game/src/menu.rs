@@ -7,7 +7,7 @@ use crate::layout::units::LIST_OWNER;
 use crate::misc::slots::layout_slots;
 use crate::port::{Began, Ctx, Mem, port};
 use crate::screen::change::set_screen;
-use crate::{campaign, multiplayer, players, savefile, savegame, skirmish, tick};
+use crate::{campaign, multiplayer, players, rules_change, savefile, savegame, skirmish, tick};
 
 /// Switches to screen `new`, with the sprites to be drawn again.
 fn set_screen_afresh(ctx: &mut Ctx, owner: u8, new: u8) {
@@ -81,7 +81,7 @@ pub fn choose(ctx: &mut Ctx, owner: u8, screen: u8, index: u16) {
         (0xa | 0xf, _) => set_screen(ctx, owner, 2),
         (0xc, _) => {
             if saved(ctx, slot) {
-                savegame::load_game(ctx, slot);
+                rules_change::load_game(ctx, slot);
                 ctx.game_began(Began::Loaded);
                 set_screen_afresh(ctx, owner, 0x12);
             }
@@ -90,7 +90,7 @@ pub fn choose(ctx: &mut Ctx, owner: u8, screen: u8, index: u16) {
             if saved(ctx, slot) {
                 tick::clear_board(ctx);
                 tick::show_board(ctx);
-                savegame::load_game(ctx, slot);
+                rules_change::load_game(ctx, slot);
                 ctx.game_began(Began::Loaded);
                 DONE_TICKS.set(ctx, 0);
                 set_screen_afresh(ctx, owner, 0x12);

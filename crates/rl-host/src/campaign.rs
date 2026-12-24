@@ -39,8 +39,43 @@ pub struct Campaign {
     /// The campaign of the saves from before there were campaigns ([`AUTOMATIC`]): a slot it has not written yet shows
     /// the user directory's file, which stays there as it is.
     pub older_saves: bool,
+    /// Under which rules its saved games were made (P6-59), one entry for a file's name.
+    pub made: Vec<Made>,
+    /// The rules of the saved games that [`Campaign::made`] does not know: those the campaign had when a build that
+    /// keeps that list first played it. None until then.
+    pub unlisted: Option<String>,
     /// Lines of the file this build does not know.
     unknown: Vec<String>,
+}
+
+/// The rules one saved game was made under: a line `save=` of `campaign.txt`. The save itself, in the original's
+/// format, does not say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Made {
+    /// The name of the file, to know which entry a new save replaces.
+    pub file: String,
+    /// What the file held ([`fingerprint`]): one that was written since by a build without this list has no entry, and a
+    /// copy under another name has.
+    pub print: u64,
+    pub rules: String,
+}
+
+impl Made {
+    fn parse(value: &str) -> Option<Made> {
+        let mut words = value.split(' ');
+        let (file, print, rules) = (words.next()?, words.next()?, words.next()?);
+        let print = u64::from_str_radix(print, 16).ok()?;
+        words.next().is_none().then(|| Made { file: file.into(), print, rules: rules.into() })
+    }
+}
+
+/// A number that tells the content of one saved game from another's (FNV-1a over words of 8 bytes).
+pub fn fingerprint(data: &[u8]) -> u64 {
+    let (words, rest) = data.as_chunks::<8>();
+    let mut last = [0; 8];
+    last[..rest.len()].copy_from_slice(rest);
+    let all = words.iter().chain([&last]).map(|w| u64::from_le_bytes(*w)).chain([data.len() as u64]);
+    all.fold(0xcbf2_9ce4_8422_2325, |h, w| (h ^ w).wrapping_mul(0x100_0000_01b3).rotate_left(23))
 }
 
 /// What a saved game is, in a campaign.
@@ -108,6 +143,8 @@ impl Campaign {
             created: 0,
             played: 0,
             rules: None,
+            made: Vec::new(),
+            unlisted: None,
             unknown: Vec::new(),
         }
     }
@@ -124,6 +161,8 @@ impl Campaign {
                 "created" => c.created = value.parse().unwrap_or(0),
                 "played" => c.played = value.parse().unwrap_or(0),
                 "rules" => c.rules = Some(value.into()),
+                "rules-of-unlisted-saves" => c.unlisted = Some(value.into()),
+                "save" if Made::parse(value).is_some() => c.made.extend(Made::parse(value)),
                 _ => c.unknown.push(line.into()),
             }
         }
@@ -154,6 +193,12 @@ impl Campaign {
         if let Some(r) = &self.rules {
             t += &format!("rules={}\n", line(r));
         }
+        if let Some(r) = &self.unlisted {
+            t += &format!("rules-of-unlisted-saves={}\n", line(r));
+        }
+        for m in &self.made {
+            t += &format!("save={} {:016x} {}\n", m.file, m.print, m.rules);
+        }
         for l in &self.unknown {
             t += &format!("{l}\n");
         }
@@ -173,17 +218,41 @@ impl Campaign {
         v
     }
 
-    /// Keeps `data` as the newest autosave, and the last [`AUTOSAVES`] of them. An older one goes only
-    /// once the new one is whole.
-    pub fn autosave(&self, data: &[u8]) -> io::Result<()> {
+    /// The number of the newest autosave, 0 without one.
+    pub fn last_autosave(&self) -> u32 {
+        self.autosaves().last().map_or(0, |a| a.0)
+    }
+
+    /// The name of autosave `n`.
+    pub fn autosave_name(n: u32) -> String {
+        format!("auto{n:06}.sav")
+    }
+
+    /// Keeps `data` as autosave `n`, which is to be higher than those there are, and the last [`AUTOSAVES`] of them. An
+    /// older one goes only once the new one is whole.
+    pub fn autosave(&self, n: u32, data: &[u8]) -> io::Result<()> {
         let mut old = self.autosaves();
-        let n = old.last().map_or(1, |a| a.0.saturating_add(1));
-        write_whole(&self.dir.join(format!("auto{n:06}.sav")), data)?;
+        old.retain(|a| a.0 != n);
+        write_whole(&self.dir.join(Self::autosave_name(n)), data)?;
         old.truncate((old.len() + 1).saturating_sub(AUTOSAVES));
         for (_, path) in old {
             let _ = fs::remove_file(path);
         }
         Ok(())
+    }
+
+    /// Notes that the file `file` holds the save `data`, made under `rules`. The entries of autosaves that
+    /// are no longer kept go.
+    pub fn note(&mut self, file: &str, data: &[u8], rules: &str) {
+        self.made.retain(|m| m.file != file);
+        self.made.push(Made { file: file.into(), print: fingerprint(data), rules: rules.into() });
+        let auto = |m: &Made| m.file.starts_with("auto");
+        let mut over = self.made.iter().filter(|m| auto(m)).count().saturating_sub(AUTOSAVES);
+        self.made.retain(|m| {
+            let goes = over > 0 && auto(m);
+            over -= usize::from(goes);
+            !goes
+        });
     }
 
     /// The files of the folder that are saved games by their names.

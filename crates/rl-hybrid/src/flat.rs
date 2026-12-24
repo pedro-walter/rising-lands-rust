@@ -23,7 +23,8 @@ use corosensei::stack::DefaultStack;
 use corosensei::{Coroutine, CoroutineResult, Yielder};
 use rl_game::bridge::{Ref, State};
 use rl_game::input::group_press::GroupKey;
-use rl_game::port::{AiNotice, AiTick, Backend, Began, Ctx, F80, Fpu, GUARD_LEN, Poll, Port, Regs};
+use rl_game::port::{AiNotice, AiTick, Backend, Began, Ctx, F80, Fpu, GUARD_LEN, Poll, Port, Regs, RulesAhead};
+use rl_game::rules::Rules;
 use rl_mem::STACK_TOP;
 use std::cell::Cell;
 use std::error::Error;
@@ -413,7 +414,7 @@ impl Backend for FlatBackend<'_, '_> {
         unsafe { &mut *self.link.st.get() }.core.services()
     }
 
-    fn rules(&self) -> rl_game::rules::Rules {
+    fn rules(&self) -> Rules {
         self.link.with(|st| st.core.rules)
     }
 
@@ -524,6 +525,16 @@ impl Backend for FlatBackend<'_, '_> {
 
     fn game_began(&mut self, how: Began) {
         self.link.with(|st| st.core.began = Some(how));
+    }
+
+    fn rules_ahead(&mut self, slot: Option<u8>) -> Option<RulesAhead> {
+        self.link.with(|st| crate::rules_ahead::ahead(&st.core, slot))
+    }
+
+    fn set_rules(&mut self, rules: Rules) {
+        if let Err(e) = self.link.with(|st| st.core.set_rules(rules)) {
+            eprintln!("error: {e}");
+        }
     }
 
     fn ai_tick_end(&mut self, clan: u8) {
@@ -687,6 +698,7 @@ pub(crate) mod tests {
 
     /// What program 5 finds, a word each from [`SEEN`].
     fn services(ctx: &mut Resumable) {
+        rl_game::rules_change::before_mission(ctx);
         let mut out = Vec::new();
         out.push(u32::from(ctx.rules() == Default::default()));
         // A port calls a port through the machine.
@@ -868,6 +880,17 @@ pub(crate) mod tests {
         assert_ne!(got[8] & 0x8000, 0, "key down");
         assert_eq!(got[9..], [1, 0x102, 0x2211]);
         assert_eq!(m.core().netsync.ai_notices_out.len(), 1);
+    }
+
+    /// The rules of a campaign reach the ports, and the change reaches the machine (P6-59).
+    #[test]
+    fn a_port_goes_over_to_the_campaigns_rules() {
+        let mut m = flat(5);
+        m.core_mut().keys[0x41] = true;
+        let fixed = Rules::from(rl_game::rules::Profile::Fixed);
+        m.core_mut().campaign_rules = Some(crate::rules_ahead::CampaignRules { chosen: fixed, ..Default::default() });
+        assert_eq!(m.step().unwrap(), None);
+        assert_eq!(m.core().rules, fixed);
     }
 
     #[test]

@@ -315,6 +315,26 @@ pub fn load_save(ctx: &mut Ctx) {
     });
 }
 
+/// Fix C40 goes off after a load (P6-59). With it the order total grew far past what the original reaches, and
+/// the original would send no wave until it fell under 50, perhaps never. It becomes what the original will take off
+/// it again: the units of each order and of the squads on the lost list. A timer that waited with C40 begins its
+/// interval now; else all of them would send their waves in one tick.
+pub fn leave_c40(ctx: &mut Ctx) {
+    use crate::layout::ai::Squad;
+    let orders = (0..MONSTER_QUEUE_COUNT.get(ctx)).map(|i| MonsterOrder::at(i).counter(ctx));
+    let lost = (0..u32::from(MONSTER_LOST_COUNT.get(ctx))).map(|i| MONSTER_LOST.get(ctx, i));
+    let lost = lost.filter(|&s| s < Squad::COUNT).map(|s| u32::from(Squad::at(s).units(ctx)));
+    let total = orders.chain(lost).fold(0, u32::wrapping_add);
+    MONSTER_ORDER_TOTAL.set(ctx, total);
+    let now = TICK_COUNTER.get(ctx);
+    for t in (0..u32::from(WAVE_TIMER_COUNT.get(ctx))).map(WaveTimer::at) {
+        let (interval, age) = (i32::from(t.interval(ctx)), now.wrapping_sub(t.last(ctx)) as i32);
+        if interval != 0 && age >= interval {
+            t.set_last(ctx, now);
+        }
+    }
+}
+
 /// How many orders a saved game holds.
 const SAVED_ORDERS: u32 = 4;
 
