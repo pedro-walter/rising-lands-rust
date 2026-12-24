@@ -105,6 +105,8 @@ view! {
         squad: u32 @ 0x10c,
         /// Rations: the hunger timer takes one each time it runs out (`0x452cc8`).
         rations: u16 @ 0x4,
+        /// Set to 4 with a new unit, never read as far as known. Role *unverified*.
+        byte_6: u8 @ 0x6,
         /// Entries in the unit's load, a group list ([`crate::groups`]) that starts here.
         load_len: u16 @ 0xa,
         /// Cleared with the load, never read ([`MemberList::word_4`]).
@@ -150,6 +152,8 @@ view! {
         /// How far the unit is on its way to the next tile (of 32), and what one tick adds.
         progress: u8 @ 0x97,
         speed: u8 @ 0x98,
+        /// Set per type to 0, 2 or 3: how far the drawn unit shakes while it moves (0: not at all).
+        shake: u8 @ 0x99,
         /// The order a walk (state 0x13) interrupted, a state number.
         order: u16 @ 0xa0,
         /// The tile that order was heading for.
@@ -216,6 +220,20 @@ view! {
         /// The squared distance the unit can attack over.
         reach_sq: u8 @ 0xb0,
         countdown_e8: u32 @ 0xe8,
+        /// The rank marker of the unit is drawn while this is set. Role *unverified*.
+        byte_ba: u8 @ 0xba,
+        /// Cleared by `0x457b87`, never read as far as known. Roles *unverified*.
+        word_8c: u16 @ 0x8c,
+        byte_8e: u8 @ 0x8e,
+        byte_9e: u8 @ 0x9e,
+        byte_aa: u8 @ 0xaa,
+        byte_b6: u8 @ 0xb6,
+        /// Set to 0x63 by `0x457b87`. Role *unverified*.
+        byte_9c: u8 @ 0x9c,
+        /// Set per type by `0x457350`. Roles *unverified*.
+        byte_9d: u8 @ 0x9d,
+        byte_ac: u8 @ 0xac,
+        byte_ad: u8 @ 0xad,
         /// The INI section ([`crate::layout::sections::IniSection`]) a type 4 unit casts in state 0x18.
         spell: u8 @ 0xf4,
         /// What the unit's rank takes off the damage it takes, and adds to the damage it does.
@@ -290,6 +308,10 @@ view! {
         fatigue: u16 @ 0x2e,
         /// `RECHARGE`.
         reload: u16 @ 0x30,
+        /// The low bytes of the radius, the squared range and the reload time: what a new unit gets.
+        radius_low: u8 @ 0x2a,
+        range_sq_low: u8 @ 0x2c,
+        reload_low: u8 @ 0x30,
     }
 }
 

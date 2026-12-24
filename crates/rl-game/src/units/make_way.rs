@@ -79,7 +79,6 @@ mod tests {
     use super::*;
     use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR};
     use crate::layout::units::UNITS_PTR;
-    use crate::port::Mem;
     use crate::port::testing::FlatBackend;
 
     fn put(ctx: &mut Ctx, slot: u32, owner: u8, tile: u16, to: u16) {
@@ -89,7 +88,7 @@ mod tests {
         u.set_tile(ctx, tile);
         u.set_next_tile(ctx, tile);
         u.set_goal(ctx, to);
-        ctx.wr8(u.addr + 0x72, 1);
+        u.set_on_map(ctx, 1);
     }
 
     #[test]

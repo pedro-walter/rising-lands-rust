@@ -90,12 +90,12 @@ pub fn occupy(ctx: &mut Ctx, slot: u32, tile: u32, ebx: u32, ecx: u32, esi: u32,
     match c {
         Cover::One => {
             tiles::tile_flags_set(ctx, tile as u16, 1);
-            set_occupant(ctx, tile as u16, id, 2, u.addr + 0xfa, 0);
+            set_occupant(ctx, tile as u16, id, 2, u.saved_occupants_addr(0), 0);
         }
         Cover::Four => {
             for (part, t) in four_tiles(tile).into_iter().enumerate() {
                 tiles::tile_flags_set(ctx, t, 1);
-                set_occupant(ctx, t, id, 2, u.addr + 0xfa + part as u32 * 2, part as u8);
+                set_occupant(ctx, t, id, 2, u.saved_occupants_addr(part as u32), part as u8);
             }
         }
         Cover::FourFlag2 => {
@@ -127,12 +127,12 @@ pub fn vacate(ctx: &mut Ctx, slot: u32, tile: u32, ebx: u32, ecx: u32, esi: u32,
     match c {
         Cover::One => {
             tiles::tile_flags_clear(ctx, tile & 0xffff, 1);
-            set_occupant(ctx, tile as u16, id, 0, u.addr + 0xfa, 0);
+            set_occupant(ctx, tile as u16, id, 0, u.saved_occupants_addr(0), 0);
         }
         Cover::Four => {
             for (part, t) in four_tiles(tile).into_iter().enumerate() {
                 tiles::tile_flags_clear(ctx, t as u32, 1);
-                set_occupant(ctx, t, id, 0, u.addr + 0xfa + part as u32 * 2, part as u8);
+                set_occupant(ctx, t, id, 0, u.saved_occupants_addr(part as u32), part as u8);
             }
         }
         Cover::FourFlag2 => {
@@ -430,7 +430,7 @@ pub fn first_target_in_range(ctx: &mut Ctx, slot: u16) -> u32 {
     for i in 0..0x320u32 {
         let o = unit(ctx, i);
         let state = o.state(ctx);
-        if state == 0 || state == 4 || ctx.rd8(o.addr + 0x72) == 0 {
+        if state == 0 || state == 4 || o.on_map(ctx) == 0 {
             continue;
         }
         if !hostile(ctx, owner, o.owner(ctx)) || o.owner(ctx) == 200 {
@@ -442,8 +442,7 @@ pub fn first_target_in_range(ctx: &mut Ctx, slot: u16) -> u32 {
             _ => {}
         }
         let t = o.tile(ctx);
-        let r = me.addr + 0xbb;
-        let range = (ctx.rd8(r) as u32 * ctx.rd8(r) as u32) & 0xffff;
+        let range = (me.range(ctx) as u32 * me.range(ctx) as u32) & 0xffff;
         if dist_sq(ctx, tile % 0x100, tile / 0x100, t % 0x100, t / 0x100) <= range {
             return i;
         }

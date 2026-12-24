@@ -5,7 +5,7 @@
 use crate::buildings;
 use crate::clan_tables;
 use crate::layout::buildings::BuildingFootprint;
-use crate::layout::units::{UNITS_PTR, Unit};
+use crate::layout::units::{UNITS_PTR, Unit, unit};
 use crate::map::tiles;
 use crate::misc;
 use crate::port::{Ctx, Mem, port};
@@ -13,16 +13,16 @@ use crate::sections;
 use crate::units::ops::{self, deselect_if_selected, set_tile_7e_and_deselect};
 
 /// The address of the record of unit `slot` (not range-checked).
-fn rec(ctx: &Ctx, slot: u16) -> u32 {
-    UNITS_PTR.get(ctx).wrapping_add(slot as u32 * Unit::STRIDE)
+fn rec(ctx: &Ctx, slot: u16) -> Unit {
+    unit(ctx, slot as u32)
 }
 
 /// Appends `tile` to the queue of unit record `r` (count at +0xd8, at most 10 words from +0xc4).
-fn queue_tile(ctx: &mut Ctx, r: u32, tile: u16) {
-    let n = ctx.rd16(r + 0xd8);
+fn queue_tile(ctx: &mut Ctx, r: Unit, tile: u16) {
+    let n = r.waypoint_count(ctx);
     if n < 10 {
-        ctx.wr16(r + 0xd8, n + 1);
-        ctx.wr16(r + 0xc4 + n as u32 * 2, tile);
+        r.set_waypoint_count(ctx, n + 1);
+        r.set_waypoints(ctx, n as u32, tile);
     }
 }
 
@@ -38,10 +38,10 @@ fn start_state_5_inline(ctx: &mut Ctx, slot: u16, tile: u16) {
     ops::reset_to_state_2(ctx, slot);
     let r = rec(ctx, slot);
     set_tile_7e_and_deselect(ctx, slot, tile);
-    ctx.wr8(r + 0x89, 0);
-    ctx.wr8(r + 2, 5);
-    ctx.wr8(r + 0x82, 0);
-    ctx.wr16(r + 0xb2, tile);
+    r.set_phase(ctx, 0);
+    r.set_state(ctx, 5);
+    r.set_dest_mode(ctx, 0);
+    r.set_work_tile(ctx, tile);
 }
 
 /// Guest `0x444f48`: as [`start_state_5`] (its code inline), bound for the tile one row below
@@ -66,10 +66,10 @@ pub fn start_state_f_building(ctx: &mut Ctx, slot: u16, building: u16) {
     let c = buildings::area::occupied_centre(ctx, building) as u16;
     let r = rec(ctx, slot);
     set_tile_7e_and_deselect(ctx, slot, c);
-    ctx.wr8(r + 0x89, 0);
-    ctx.wr8(r + 2, 0xf);
-    ctx.wr16(r + 0xc0, building);
-    ctx.wr16(r + 0xb2, c);
+    r.set_phase(ctx, 0);
+    r.set_state(ctx, 0xf);
+    r.set_order_target(ctx, building);
+    r.set_work_tile(ctx, c);
 }
 
 /// Guest `0x445083`: resets unit `slot` and puts it into state 0xf bound for unit `other` (+0xc0),
@@ -77,13 +77,13 @@ pub fn start_state_f_building(ctx: &mut Ctx, slot: u16, building: u16) {
 #[port(0x445083, frame = 0x14, abi = "eax=slot:u16, edx=other:u16", check = 0xe4a4_64b8, clobbers = "eax, edx, eflags")]
 pub fn start_state_f_unit(ctx: &mut Ctx, slot: u16, other: u16) {
     ops::reset_to_state_2(ctx, slot);
-    let t = ctx.rd16(rec(ctx, other) + 0x7c);
+    let t = rec(ctx, other).next_tile(ctx);
     let r = rec(ctx, slot);
     set_tile_7e_and_deselect(ctx, slot, t);
-    ctx.wr8(r + 0x89, 0);
-    ctx.wr8(r + 2, 0xf);
-    ctx.wr16(r + 0xb2, t);
-    ctx.wr16(r + 0xc0, other);
+    r.set_phase(ctx, 0);
+    r.set_state(ctx, 0xf);
+    r.set_work_tile(ctx, t);
+    r.set_order_target(ctx, other);
 }
 
 /// Guest `0x445307`: a unit already in state 0x16 queues `tile` (up to 10); any other is reset
@@ -92,16 +92,16 @@ pub fn start_state_f_unit(ctx: &mut Ctx, slot: u16, other: u16) {
 #[port(0x445307, frame = 0x10, abi = "eax=slot:u16, edx=tile:u16", check = 0x25e4_6f84, clobbers = "eax, edx, eflags")]
 pub fn start_state_16(ctx: &mut Ctx, slot: u16, tile: u16) {
     let r = rec(ctx, slot);
-    if ctx.rd8(r + 2) == 0x16 {
+    if r.state(ctx) == 0x16 {
         queue_tile(ctx, r, tile);
         return;
     }
     ops::reset_to_state_2(ctx, slot);
     set_tile_7e_and_deselect(ctx, slot, tile);
-    ctx.wr8(r + 0x89, 0);
-    ctx.wr8(r + 2, 0x16);
-    ctx.wr16(r + 0xd8, 0);
-    ctx.wr16(r + 0xb2, tile);
+    r.set_phase(ctx, 0);
+    r.set_state(ctx, 0x16);
+    r.set_waypoint_count(ctx, 0);
+    r.set_work_tile(ctx, tile);
 }
 
 /// Guest `0x4454ce`: orders unit `slot` to build a building of type `kind` at `tile`. A unit
@@ -121,7 +121,7 @@ pub fn start_build(ctx: &mut Ctx, slot: u16, kind: u8, tile: u32) {
     let fp = BuildingFootprint::at(kind as u32);
     let (w, h) = (fp.width(ctx) as u32, fp.height(ctx) as u32);
     let r = rec(ctx, slot);
-    if ctx.rd8(r + 2) == 0xb && ctx.rd8(r + 0xbe) == 9 {
+    if r.state(ctx) == 0xb && r.site_kind(ctx) == 9 {
         queue_tile(ctx, r, tile as u16);
         return;
     }
@@ -135,13 +135,13 @@ pub fn start_build(ctx: &mut Ctx, slot: u16, kind: u8, tile: u32) {
     }
     let t = t as u16;
     set_tile_7e_and_deselect(ctx, slot, t);
-    ctx.wr8(r + 0x89, 0);
-    ctx.wr16(r + 0xc0, 0xffff);
-    ctx.wr8(r + 0xbe, kind);
-    ctx.wr8(r + 2, 0xb);
-    ctx.wr16(r + 0xb2, t);
+    r.set_phase(ctx, 0);
+    r.set_order_target(ctx, 0xffff);
+    r.set_site_kind(ctx, kind);
+    r.set_state(ctx, 0xb);
+    r.set_work_tile(ctx, t);
     if kind == 9 {
-        ctx.wr16(r + 0xd8, 0);
+        r.set_waypoint_count(ctx, 0);
     }
 }
 
@@ -154,23 +154,23 @@ pub fn start_build(ctx: &mut Ctx, slot: u16, kind: u8, tile: u32) {
 pub fn send_to(ctx: &mut Ctx, slot: u16, tile: u16) {
     let r = rec(ctx, slot);
     ops::reset_to_state_2(ctx, slot);
-    ctx.wr8(r + 0x88, 0);
+    r.set_order_state(ctx, 0);
     deselect_if_selected(ctx, slot);
-    if ctx.rd8(r + 1) == 6 && tiles::tile_is_class_42_or_36(ctx, tile) as u8 != 0 {
+    if r.kind(ctx) == 6 && tiles::tile_is_class_42_or_36(ctx, tile) as u8 != 0 {
         let r = rec(ctx, slot);
         ops::reset_to_state_2(ctx, slot);
-        ctx.wr8(r + 2, 5);
-        ctx.wr8(r + 0x89, 1);
+        r.set_state(ctx, 5);
+        r.set_phase(ctx, 1);
         set_tile_7e_and_deselect(ctx, slot, tile);
-        ctx.wr16(r + 0xb2, tile);
+        r.set_work_tile(ctx, tile);
         return;
     }
     set_tile_7e_and_deselect(ctx, slot, tile);
-    ctx.wr8(r + 2, 2);
-    ctx.wr16(r + 0xb8, 0xffff);
-    ctx.wr16(r + 0xb2, 0xffff);
-    ctx.wr8(r + 0xbe, 0xff);
-    ctx.wr16(r + 0xc0, 0xffff);
+    r.set_state(ctx, 2);
+    r.set_target(ctx, 0xffff);
+    r.set_work_tile(ctx, 0xffff);
+    r.set_site_kind(ctx, 0xff);
+    r.set_order_target(ctx, 0xffff);
 }
 
 /// Guest `0x445947`: resets unit `slot` and puts it into state 0x10 bound for `tile` (+0x7e and
@@ -180,9 +180,9 @@ pub fn start_state_10(ctx: &mut Ctx, slot: u16, tile: u16) {
     ops::reset_to_state_2(ctx, slot);
     let r = rec(ctx, slot);
     set_tile_7e_and_deselect(ctx, slot, tile);
-    ctx.wr8(r + 2, 0x10);
-    ctx.wr8(r + 0x89, 0);
-    ctx.wr16(r + 0xb2, tile);
+    r.set_state(ctx, 0x10);
+    r.set_phase(ctx, 0);
+    r.set_work_tile(ctx, tile);
 }
 
 /// Guest `0x4459c4`: resets unit `slot`; a type 4 unit stores `value` at +0xf4 and, for mode 5
@@ -198,15 +198,15 @@ pub fn start_state_10(ctx: &mut Ctx, slot: u16, tile: u16) {
 pub fn start_state_18(ctx: &mut Ctx, slot: u16, value: u8, mode: u8, target: u16) {
     let r = rec(ctx, slot);
     ops::reset_to_state_2(ctx, slot);
-    if ctx.rd8(r + 1) != 4 {
+    if r.kind(ctx) != 4 {
         return;
     }
-    ctx.wr8(r + 0xf4, value);
+    r.set_spell(ctx, value);
     if (mode == 1 && slot != target) || mode == 5 {
-        ctx.wr8(r + 2, 0x18);
-        ctx.wr8(r + 0x8a, 0);
-        ctx.wr8(r + 0xb7, mode);
-        ctx.wr16(r + 0xb8, target);
+        r.set_state(ctx, 0x18);
+        r.set_attack_phase(ctx, 0);
+        r.set_target_mode(ctx, mode);
+        r.set_target(ctx, target);
     }
 }
 
@@ -223,18 +223,18 @@ pub fn start_state_18(ctx: &mut Ctx, slot: u16, value: u8, mode: u8, target: u16
 )]
 pub fn start_attack(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) {
     let r = rec(ctx, slot);
-    if ctx.rd8(r + 2) == 1 && ctx.rd8(r + 0xb7) == mode && ctx.rd16(r + 0xb8) == target {
+    if r.state(ctx) == 1 && r.target_mode(ctx) == mode && r.target(ctx) == target {
         return;
     }
     ops::reset_to_state_2(ctx, slot);
-    if matches!(ctx.rd8(r + 1), 5 | 6 | 7 | 9 | 0xa | 0xd) {
+    if matches!(r.kind(ctx), 5 | 6 | 7 | 9 | 0xa | 0xd) {
         return;
     }
     if (mode == 1 && slot != target) || mode == 3 || mode == 5 {
-        ctx.wr8(r + 2, 1);
-        ctx.wr8(r + 0x8a, 0);
-        ctx.wr8(r + 0xb7, mode);
-        ctx.wr16(r + 0xb8, target);
+        r.set_state(ctx, 1);
+        r.set_attack_phase(ctx, 0);
+        r.set_target_mode(ctx, mode);
+        r.set_target(ctx, target);
     }
 }
 
@@ -260,7 +260,7 @@ fn can_be_pushed(kind: u8) -> bool {
     clobbers = "edx, ebx, ecx, eflags"
 )]
 pub fn tile_free_reg(ctx: &mut Ctx, slot: u16, tile: u32, mask: u8, out: u32) -> u32 {
-    let kind = ctx.rd8(rec(ctx, slot) + 1);
+    let kind = rec(ctx, slot).kind(ctx);
     let mut ok = 1u32;
     match kind {
         3 | 0xb..=0x10 | 0x19 => {
@@ -318,7 +318,7 @@ pub fn tile_free_reg(ctx: &mut Ctx, slot: u16, tile: u32, mask: u8, out: u32) ->
 /// The blocker test of [`tile_free_reg`] for unit `other` found on a tile: whether unit `slot`
 /// (of types 0xc-0xf) may push it aside, and the EAX the original is left with.
 fn pushes_aside(ctx: &mut Ctx, slot: u16, other: u16) -> (bool, u32) {
-    let kind = ctx.rd8(rec(ctx, slot) + 1);
+    let kind = rec(ctx, slot).kind(ctx);
     if !(0xc..=0xf).contains(&kind) {
         return (false, UNITS_PTR.get(ctx) & !0xff);
     }
@@ -326,11 +326,11 @@ fn pushes_aside(ctx: &mut Ctx, slot: u16, other: u16) -> (bool, u32) {
         return (false, 0xffff);
     }
     let o = rec(ctx, other);
-    if ctx.rd8(o) == ctx.rd8(rec(ctx, slot)) {
-        return (false, o);
+    if o.owner(ctx) == rec(ctx, slot).owner(ctx) {
+        return (false, o.addr);
     }
-    let pushed = can_be_pushed(ctx.rd8(o + 1));
-    (pushed, o)
+    let pushed = can_be_pushed(o.kind(ctx));
+    (pushed, o.addr)
 }
 
 /// Guest `0x446cb5`: whether unit `slot` reaches the target of an order of `mode` (1 a unit, 3 a
@@ -352,26 +352,26 @@ fn pushes_aside(ctx: &mut Ctx, slot: u16, other: u16) -> (bool, u32) {
 pub fn in_reach_reg(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) -> u32 {
     let s = slot;
     let r = rec(ctx, s);
-    let range0 = ((s as u32 * Unit::STRIDE) & 0xffff_0000) | ctx.rd8(r + 0xb0) as u32;
-    let (owner, kind) = (ctx.rd8(r), ctx.rd8(r + 1));
-    let pos = ctx.rd16(r + 8);
-    let mut range = range0.wrapping_add(clan_tables::entry_field(ctx, owner, 4, kind, r));
+    let range0 = ((s as u32 * Unit::STRIDE) & 0xffff_0000) | r.reach_sq(ctx) as u32;
+    let (owner, kind) = (r.owner(ctx), r.kind(ctx));
+    let pos = r.tile(ctx);
+    let mut range = range0.wrapping_add(clan_tables::entry_field(ctx, owner, 4, kind, r.addr));
     let t16 = target;
     let goal: u16 = match mode {
-        1 => ctx.rd16(rec(ctx, t16) + 0x7c),
+        1 => rec(ctx, t16).next_tile(ctx),
         3 => buildings::area::occupied_centre(ctx, t16) as u16,
-        5 => ctx.rd16(r + 0xb8),
+        5 => r.target(ctx),
         // The word the original's frame holds there from earlier calls: it never sets it.
         _ => ctx.rd16(ctx.sp().wrapping_sub(0x1c)),
     };
     if matches!(mode, 1 | 3 | 5) {
-        if ctx.rd8(r + 2) == 0x18 {
-            let k = ctx.rd8(r + 0xf4);
+        if r.state(ctx) == 0x18 {
+            let k = r.spell(ctx);
             let sq = sections::range_sq(ctx, k) as u32;
-            range = sq.wrapping_add(clan_tables::entry_field(ctx, owner, 4, kind, r));
+            range = sq.wrapping_add(clan_tables::entry_field(ctx, owner, 4, kind, r.addr));
         } else if kind == 0x10 {
             return (pos == goal) as u32;
-        } else if ctx.rd8(r + 0x78) == 0 || matches!(kind, 0x15 | 1 | 4) {
+        } else if r.ranged(ctx) == 0 || matches!(kind, 0x15 | 1 | 4) {
             let eax = match mode {
                 1 => ops::touches_footprint_reg(ctx, s, t16),
                 3 => buildings::area::touches_footprint(ctx, t16, pos as u32),
@@ -390,7 +390,7 @@ pub fn in_reach_reg(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) -> u32 {
 
 /// The byte at +0xdc of unit `slot`.
 fn flags_dc(ctx: &Ctx, slot: u16) -> u8 {
-    ctx.rd8(rec(ctx, slot) + 0xdc)
+    rec(ctx, slot).flags_dc(ctx)
 }
 
 /// Guest `0x44fffe`: bit 2 of the byte at +0xdc of unit `slot` (0 or 1).
@@ -432,14 +432,14 @@ mod tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         UNITS_PTR.set(&mut ctx, TABLE);
-        let r = TABLE + 2 * Unit::STRIDE;
-        ctx.wr8(r + 2, 0x16);
+        let r = Unit::from_addr(TABLE).offset(2);
+        r.set_state(&mut ctx, 0x16);
         for t in 0..12u16 {
             start_state_16(&mut ctx, 2, 0x100 + t);
         }
-        assert_eq!(ctx.rd16(r + 0xd8), 10);
-        assert_eq!(ctx.rd16(r + 0xc4), 0x100);
-        assert_eq!(ctx.rd16(r + 0xc4 + 18), 0x109);
+        assert_eq!(r.waypoint_count(&ctx), 10);
+        assert_eq!(r.waypoints(&ctx, 0), 0x100);
+        assert_eq!(r.waypoints(&ctx, 9), 0x109);
     }
 
     #[test]

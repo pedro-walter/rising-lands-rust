@@ -7,7 +7,7 @@ use super::{init, orders};
 use crate::ai::planner::unit_event;
 use crate::layout::map::MAP_WIDTH;
 use crate::layout::ranking::CLAN_RECORDS;
-use crate::layout::units::{UNITS_PTR, Unit};
+use crate::layout::units;
 use crate::port::{Ctx, Mem, port};
 
 /// The unit type [`acquire`] spawns.
@@ -62,10 +62,10 @@ pub fn release(ctx: &mut Ctx, clan: u8) {
         return;
     }
     let unit = ctx.rd16(rec + 4);
-    let r = UNITS_PTR.get(ctx).wrapping_add(unit as u32 * Unit::STRIDE);
-    if !matches!(ctx.rd8(r + 2), 0 | 4) {
-        let r = UNITS_PTR.get(ctx).wrapping_add(unit as u32 * Unit::STRIDE);
-        ctx.wr8(r + 2, 0x1e);
+    let r = units::unit(ctx, unit as u32);
+    if !matches!(r.state(ctx), 0 | 4) {
+        let r = units::unit(ctx, unit as u32);
+        r.set_state(ctx, 0x1e);
         deselect_if_selected(ctx, unit);
     }
     let (unit, tile) = (ctx.rd16(rec + 4), ctx.rd16(rec + 6));

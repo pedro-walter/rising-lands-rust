@@ -3,67 +3,90 @@
 
 use crate::clan_tables::entry_field;
 use crate::layout::units::{
-    SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, UNITS_PTR, UnitStats, unit,
+    SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, UNITS_PTR, Unit, UnitStats, unit,
 };
 use crate::port::{Ctx, Mem, port};
 use crate::units::ops::kind_code;
+use crate::units::state::Place;
 
-/// The bytes `0x457350` writes for each unit type 0-0x19: (offset in the unit record, value).
+// The columns of [`TYPE_FIELDS`].
+const TURN_DELAY: Place = Unit::turn_delay_addr;
+const SPEED: Place = Unit::speed_addr;
+const FRAME_DELAY: Place = Unit::frame_delay_addr;
+const ATTACK_FRAME_DELAY: Place = Unit::attack_frame_delay_addr;
+const FRAMES: Place = Unit::frames_addr;
+const ATTACK_FRAMES: Place = Unit::attack_frames_addr;
+const DEATH_FRAMES: Place = Unit::death_frames_addr;
+const BYTE_9D: Place = Unit::byte_9d_addr;
+const BYTE_AC: Place = Unit::byte_ac_addr;
+const BYTE_AD: Place = Unit::byte_ad_addr;
+const SHAKE: Place = Unit::shake_addr;
+const FIRE_FRAME: Place = Unit::fire_frame_addr;
+const RANGED: Place = Unit::ranged_addr;
+const SHOT_KIND: Place = Unit::shot_kind_addr;
+const RANGE: Place = Unit::range_addr;
+const MODE: Place = Unit::mode_addr;
+const BYTE_94: Place = Unit::byte_94_addr;
+const BYTE_95: Place = Unit::byte_95_addr;
+const BYTE_96: Place = Unit::byte_96_addr;
+const FRAME: Place = Unit::frame_addr;
+
+/// The bytes `0x457350` writes for each unit type 0-0x19: (field, value).
 /// Type 4 also gets +0xda from its clan's table ([`init_fields`]).
 #[rustfmt::skip]
-const TYPE_FIELDS: [&[(u32, u8)]; 26] = [
+const TYPE_FIELDS: [&[(Place, u8)]; 26] = [
     // type 0x0
-    &[(0x93, 0x1), (0x98, 0x2), (0xa7, 0x2), (0xa8, 0x2), (0xa5, 0x8), (0xa6, 0xa), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0x7a, 0x6)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x2), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x2), (FRAMES, 0x8), (ATTACK_FRAMES, 0xa), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (FIRE_FRAME, 0x6)],
     // type 0x1
-    &[(0x93, 0x1), (0x98, 0x2), (0xa7, 0x2), (0xa8, 0x4), (0xa5, 0x8), (0xa6, 0x4), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0x78, 0x1), (0x79, 0x19), (0x7a, 0x1)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x2), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x4), (FRAMES, 0x8), (ATTACK_FRAMES, 0x4), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (RANGED, 0x1), (SHOT_KIND, 0x19), (FIRE_FRAME, 0x1)],
     // type 0x2
-    &[(0x93, 0x1), (0x98, 0x3), (0xa7, 0x2), (0xa8, 0x3), (0xa5, 0x8), (0xa6, 0xa), (0xdb, 0xa), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0x78, 0x1), (0x79, 0x1), (0x7a, 0x7)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x3), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x3), (FRAMES, 0x8), (ATTACK_FRAMES, 0xa), (DEATH_FRAMES, 0xa), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (RANGED, 0x1), (SHOT_KIND, 0x1), (FIRE_FRAME, 0x7)],
     // type 0x3
-    &[(0x93, 0x1), (0x98, 0x4), (0xa7, 0x2), (0xa8, 0x4), (0xa5, 0x8), (0xa6, 0x8), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0x78, 0x1), (0x79, 0x1a), (0x7a, 0x4)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x4), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x4), (FRAMES, 0x8), (ATTACK_FRAMES, 0x8), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (RANGED, 0x1), (SHOT_KIND, 0x1a), (FIRE_FRAME, 0x4)],
     // type 0x4
-    &[(0x93, 0x1), (0x98, 0x1), (0xa7, 0x3), (0xa8, 0x2), (0xa5, 0x8), (0xa6, 0xa), (0xdb, 0xa), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0x7a, 0x5)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x1), (FRAME_DELAY, 0x3), (ATTACK_FRAME_DELAY, 0x2), (FRAMES, 0x8), (ATTACK_FRAMES, 0xa), (DEATH_FRAMES, 0xa), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (FIRE_FRAME, 0x5)],
     // type 0x5
-    &[(0x93, 0x1), (0x98, 0x2), (0xa7, 0x2), (0xa8, 0x4), (0xa5, 0x8), (0xa6, 0x8), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x2), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x4), (FRAMES, 0x8), (ATTACK_FRAMES, 0x8), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0)],
     // type 0x6
-    &[(0x93, 0x1), (0x98, 0x3), (0xa7, 0x2), (0xa8, 0x4), (0xa5, 0x8), (0xa6, 0x8), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0xbb, 0x5)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x3), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x4), (FRAMES, 0x8), (ATTACK_FRAMES, 0x8), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (RANGE, 0x5)],
     // type 0x7
-    &[(0x93, 0x1), (0x98, 0x2), (0xa7, 0x2), (0xa8, 0x4), (0xa5, 0x8), (0xa6, 0x8), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x2), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x4), (FRAMES, 0x8), (ATTACK_FRAMES, 0x8), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0)],
     // type 0x8
-    &[(0x93, 0x1), (0x98, 0x2), (0xa7, 0x2), (0xa8, 0x2), (0xa5, 0xa), (0xa6, 0xa), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0x78, 0x1), (0x79, 0x9), (0x7a, 0x6)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x2), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x2), (FRAMES, 0xa), (ATTACK_FRAMES, 0xa), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (RANGED, 0x1), (SHOT_KIND, 0x9), (FIRE_FRAME, 0x6)],
     // type 0x9
-    &[(0x93, 0x1), (0x98, 0x2), (0xa7, 0x2), (0xa8, 0x4), (0xa5, 0x8), (0xa6, 0x8), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x2), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x4), (FRAMES, 0x8), (ATTACK_FRAMES, 0x8), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0)],
     // type 0xa
-    &[(0x93, 0x1), (0x98, 0x3), (0xa7, 0x2), (0xa8, 0x4), (0xa5, 0x8), (0xa6, 0x8), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x3), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x4), (FRAMES, 0x8), (ATTACK_FRAMES, 0x8), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0)],
     // type 0xb
-    &[(0x93, 0x1), (0x98, 0x8), (0xa7, 0x1), (0xa8, 0x1), (0xa5, 0x3), (0xa6, 0x3), (0x9d, 0x64), (0xac, 0x2), (0xad, 0xa), (0x99, 0x3), (0x78, 0x1), (0x79, 0x1b), (0x7a, 0x1)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x8), (FRAME_DELAY, 0x1), (ATTACK_FRAME_DELAY, 0x1), (FRAMES, 0x3), (ATTACK_FRAMES, 0x3), (BYTE_9D, 0x64), (BYTE_AC, 0x2), (BYTE_AD, 0xa), (SHAKE, 0x3), (RANGED, 0x1), (SHOT_KIND, 0x1b), (FIRE_FRAME, 0x1)],
     // type 0xc
-    &[(0x93, 0x2), (0x98, 0x3), (0xa7, 0x2), (0xa8, 0x4), (0xa5, 0x3), (0xa6, 0x8), (0x9d, 0x64), (0xac, 0xf), (0xad, 0x14), (0x99, 0x2), (0x78, 0x1), (0x79, 0x16), (0x7a, 0x0)],
+    &[(TURN_DELAY, 0x2), (SPEED, 0x3), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x4), (FRAMES, 0x3), (ATTACK_FRAMES, 0x8), (BYTE_9D, 0x64), (BYTE_AC, 0xf), (BYTE_AD, 0x14), (SHAKE, 0x2), (RANGED, 0x1), (SHOT_KIND, 0x16), (FIRE_FRAME, 0x0)],
     // type 0xd
-    &[(0x93, 0x3), (0x98, 0x3), (0xa7, 0x3), (0xa8, 0x0), (0xa5, 0x3), (0xa6, 0x8), (0x9d, 0x64), (0xac, 0x6), (0xad, 0xa), (0x99, 0x3)],
+    &[(TURN_DELAY, 0x3), (SPEED, 0x3), (FRAME_DELAY, 0x3), (ATTACK_FRAME_DELAY, 0x0), (FRAMES, 0x3), (ATTACK_FRAMES, 0x8), (BYTE_9D, 0x64), (BYTE_AC, 0x6), (BYTE_AD, 0xa), (SHAKE, 0x3)],
     // type 0xe
-    &[(0x93, 0x4), (0x98, 0x3), (0xa7, 0x3), (0xa8, 0x4), (0xa5, 0x3), (0xa6, 0x2), (0x9d, 0x64), (0xac, 0x0), (0xad, 0x3), (0x99, 0x2)],
+    &[(TURN_DELAY, 0x4), (SPEED, 0x3), (FRAME_DELAY, 0x3), (ATTACK_FRAME_DELAY, 0x4), (FRAMES, 0x3), (ATTACK_FRAMES, 0x2), (BYTE_9D, 0x64), (BYTE_AC, 0x0), (BYTE_AD, 0x3), (SHAKE, 0x2)],
     // type 0xf
-    &[(0x93, 0x3), (0x98, 0x4), (0xa7, 0x2), (0xa8, 0x2), (0xa5, 0x3), (0xa6, 0x1), (0x9d, 0x64), (0xac, 0x0), (0xad, 0x3), (0x99, 0x2), (0x78, 0x1), (0x79, 0x1), (0x7a, 0x0)],
+    &[(TURN_DELAY, 0x3), (SPEED, 0x4), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x2), (FRAMES, 0x3), (ATTACK_FRAMES, 0x1), (BYTE_9D, 0x64), (BYTE_AC, 0x0), (BYTE_AD, 0x3), (SHAKE, 0x2), (RANGED, 0x1), (SHOT_KIND, 0x1), (FIRE_FRAME, 0x0)],
     // type 0x10
-    &[(0x93, 0x2), (0x98, 0x8), (0xa7, 0x2), (0xa8, 0x2), (0xa5, 0x8), (0xa6, 0x8), (0x9d, 0x30), (0xac, 0xa), (0xad, 0x8), (0x99, 0x0), (0xab, 0x32)],
+    &[(TURN_DELAY, 0x2), (SPEED, 0x8), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x2), (FRAMES, 0x8), (ATTACK_FRAMES, 0x8), (BYTE_9D, 0x30), (BYTE_AC, 0xa), (BYTE_AD, 0x8), (SHAKE, 0x0), (MODE, 0x32)],
     // type 0x11
-    &[(0x93, 0x2), (0x98, 0x1), (0xa7, 0x4), (0xa8, 0x4), (0xa5, 0x3), (0xa6, 0x4), (0x9d, 0x64), (0xac, 0x6), (0xad, 0xa), (0x99, 0x0), (0xab, 0x32), (0x94, 0x0), (0x95, 0x1), (0x96, 0x0), (0xa4, 0x0)],
+    &[(TURN_DELAY, 0x2), (SPEED, 0x1), (FRAME_DELAY, 0x4), (ATTACK_FRAME_DELAY, 0x4), (FRAMES, 0x3), (ATTACK_FRAMES, 0x4), (BYTE_9D, 0x64), (BYTE_AC, 0x6), (BYTE_AD, 0xa), (SHAKE, 0x0), (MODE, 0x32), (BYTE_94, 0x0), (BYTE_95, 0x1), (BYTE_96, 0x0), (FRAME, 0x0)],
     // type 0x12
-    &[(0x93, 0x1), (0x98, 0x2), (0xa7, 0x1), (0xa8, 0x2), (0xa5, 0xa), (0xa6, 0x4), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0x78, 0x1), (0x79, 0x11), (0x7a, 0x2)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x2), (FRAME_DELAY, 0x1), (ATTACK_FRAME_DELAY, 0x2), (FRAMES, 0xa), (ATTACK_FRAMES, 0x4), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (RANGED, 0x1), (SHOT_KIND, 0x11), (FIRE_FRAME, 0x2)],
     // type 0x13
-    &[(0x93, 0x1), (0x98, 0x2), (0xa7, 0x1), (0xa8, 0x2), (0xa5, 0xf), (0xa6, 0xf), (0xdb, 0xf), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0x78, 0x0)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x2), (FRAME_DELAY, 0x1), (ATTACK_FRAME_DELAY, 0x2), (FRAMES, 0xf), (ATTACK_FRAMES, 0xf), (DEATH_FRAMES, 0xf), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (RANGED, 0x0)],
     // type 0x14
-    &[(0x93, 0x1), (0x98, 0x4), (0xa7, 0x2), (0xa8, 0x2), (0xa5, 0x8), (0xa6, 0x8), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0x78, 0x0)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x4), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x2), (FRAMES, 0x8), (ATTACK_FRAMES, 0x8), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (RANGED, 0x0)],
     // type 0x15
-    &[(0x93, 0x1), (0x98, 0x8), (0xa7, 0x2), (0xa8, 0x2), (0xa5, 0x8), (0xa6, 0x8), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0x78, 0x1), (0x79, 0x18), (0x7a, 0x6)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x8), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x2), (FRAMES, 0x8), (ATTACK_FRAMES, 0x8), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (RANGED, 0x1), (SHOT_KIND, 0x18), (FIRE_FRAME, 0x6)],
     // type 0x16
-    &[(0x93, 0x1), (0x98, 0x4), (0xa7, 0x2), (0xa8, 0x2), (0xa5, 0x8), (0xa6, 0x8), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0x78, 0x1), (0x79, 0x17), (0x7a, 0x6)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x4), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x2), (FRAMES, 0x8), (ATTACK_FRAMES, 0x8), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (RANGED, 0x1), (SHOT_KIND, 0x17), (FIRE_FRAME, 0x6)],
     // type 0x17
-    &[(0x93, 0x1), (0x98, 0x2), (0xa7, 0x2), (0xa8, 0x2), (0xa5, 0x8), (0xa6, 0x8), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0x78, 0x1), (0x79, 0x17), (0x7a, 0x5)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x2), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x2), (FRAMES, 0x8), (ATTACK_FRAMES, 0x8), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (RANGED, 0x1), (SHOT_KIND, 0x17), (FIRE_FRAME, 0x5)],
     // type 0x18
-    &[(0x93, 0x3), (0x98, 0x1), (0xa7, 0x3), (0xa8, 0x3), (0xa5, 0x8), (0xa6, 0x8), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0x78, 0x0)],
+    &[(TURN_DELAY, 0x3), (SPEED, 0x1), (FRAME_DELAY, 0x3), (ATTACK_FRAME_DELAY, 0x3), (FRAMES, 0x8), (ATTACK_FRAMES, 0x8), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (RANGED, 0x0)],
     // type 0x19
-    &[(0x93, 0x1), (0x98, 0x4), (0xa7, 0x2), (0xa8, 0x4), (0xa5, 0x8), (0xa6, 0x8), (0xdb, 0x8), (0x9d, 0xff), (0xac, 0x3), (0xad, 0x3), (0x99, 0x0), (0x78, 0x1), (0x79, 0x1a), (0x7a, 0x1)],
+    &[(TURN_DELAY, 0x1), (SPEED, 0x4), (FRAME_DELAY, 0x2), (ATTACK_FRAME_DELAY, 0x4), (FRAMES, 0x8), (ATTACK_FRAMES, 0x8), (DEATH_FRAMES, 0x8), (BYTE_9D, 0xff), (BYTE_AC, 0x3), (BYTE_AD, 0x3), (SHAKE, 0x0), (RANGED, 0x1), (SHOT_KIND, 0x1a), (FIRE_FRAME, 0x1)],
 ];
 
 /// Guest `0x457350`: sets the per-type fields of unit `slot`: +0xbc to `0xff`, +0xdb to 8, +0xda
@@ -74,22 +97,22 @@ const TYPE_FIELDS: [&[(u32, u8)]; 26] = [
 pub fn init_fields(ctx: &mut Ctx, slot: u16) {
     let u = unit(ctx, slot as u32);
     let kind = u.kind(ctx);
-    ctx.wr8(u.addr + 0xbc, 0xff);
-    ctx.wr8(u.addr + 0xdb, 8);
-    ctx.wr8(u.addr + 0xda, 1);
-    ctx.wr8(u.addr + 0xf9, 0);
-    let reload = ctx.rd8(UnitStats::at(kind as u32).addr + 0x30);
-    ctx.wr16(u.addr + 0x102, reload as u16);
+    u.set_filter_byte(ctx, 0xff);
+    u.set_death_frames(ctx, 8);
+    u.set_byte_da(ctx, 1);
+    u.set_sound_flag(ctx, 0);
+    let reload = UnitStats::at(kind as u32).reload_low(ctx);
+    u.set_reload_ticks(ctx, reload as u16);
     let Some(fields) = TYPE_FIELDS.get(kind as usize) else {
         return;
     };
-    for &(off, v) in *fields {
-        ctx.wr8(u.addr + off, v);
+    for &(place, v) in *fields {
+        ctx.wr8(place(u), v);
     }
     if kind == 4 {
         let owner = u.owner(ctx);
         let v = entry_field(ctx, owner, 0xc, kind, u.addr) as u8;
-        ctx.wr8(u.addr + 0xda, v.wrapping_add(10));
+        u.set_byte_da(ctx, v.wrapping_add(10));
     }
 }
 
@@ -103,15 +126,31 @@ fn deselect(ctx: &mut Ctx, slot: u16) {
     }
 }
 
-/// The bytes and words [`init_unit`] clears or sets before the type fields: (offset, value,
+/// The bytes and words [`init_unit`] clears or sets before the type fields: (field, value,
 /// width in bytes).
 #[rustfmt::skip]
-const RESET_FIELDS: [(u32, u16, u8); 20] = [
-    (0xb2, 0xffff, 2), (0xab, 0, 1), (0x97, 0, 1), (0x95, 0, 1), (0x96, 0, 1), (0x92, 0, 1),
-    (0x86, 0, 1), (0x87, 0, 1), (0xb6, 0, 1), (0xaa, 0, 1), (0x9c, 0x63, 1), (0xa4, 0, 1),
-    (0xa9, 0, 1), (0x9e, 0, 1), (0xb8, 0xffff, 2), (0x8c, 0, 2), (0x8e, 0, 1),
+const RESET_FIELDS: [(Place, u16, u8); 20] = [
+    (Unit::work_tile_addr, 0xffff, 2),
+    (Unit::mode_addr, 0, 1),
+    (Unit::progress_addr, 0, 1),
+    (Unit::byte_95_addr, 0, 1),
+    (Unit::byte_96_addr, 0, 1),
+    (Unit::turn_ticks_addr, 0, 1),
+    (Unit::offset_x_addr, 0, 1),
+    (Unit::offset_y_addr, 0, 1),
+    (Unit::byte_b6_addr, 0, 1),
+    (Unit::byte_aa_addr, 0, 1),
+    (Unit::byte_9c_addr, 0x63, 1),
+    (Unit::frame_addr, 0, 1),
+    (Unit::frame_ticks_addr, 0, 1),
+    (Unit::byte_9e_addr, 0, 1),
+    (Unit::target_addr, 0xffff, 2),
+    (Unit::word_8c_addr, 0, 2),
+    (Unit::byte_8e_addr, 0, 1),
     // +0x90, +0x91 and +0x94 take the caller's BL (written apart).
-    (0x88, 0, 1), (0x8b, 0, 1), (0xbc, 0, 1),
+    (Unit::order_state_addr, 0, 1),
+    (Unit::counter_addr, 0, 1),
+    (Unit::filter_byte_addr, 0, 1),
 ];
 
 /// Guest `0x457b87`: makes unit `slot` a new unit of type `kind` on `tile` (also its +0x7c and
@@ -128,57 +167,57 @@ const RESET_FIELDS: [(u32, u16, u8); 20] = [
     clobbers = "eax, edx, ebx, eflags"
 )]
 pub fn init_unit(ctx: &mut Ctx, slot: u16, tile: u16, b: u8, kind: u8) -> u32 {
-    let off = slot as u32 * 0x114;
-    let rec = UNITS_PTR.get(ctx).wrapping_add(off);
-    ctx.wr16(rec + 8, tile);
-    ctx.wr16(rec + 0x7c, tile);
-    let rec2 = UNITS_PTR.get(ctx).wrapping_add(off);
-    ctx.wr16(rec2 + 0x7e, tile);
+    let rec = unit(ctx, slot as u32);
+    rec.set_tile(ctx, tile);
+    rec.set_next_tile(ctx, tile);
+    let rec2 = unit(ctx, slot as u32);
+    rec2.set_goal(ctx, tile);
     deselect(ctx, slot);
-    ctx.wr8(rec2 + 0x88, 0);
-    for &(at, v, width) in &RESET_FIELDS[..17] {
-        if width == 2 { ctx.wr16(rec + at, v) } else { ctx.wr8(rec + at, v as u8) }
+    rec2.set_order_state(ctx, 0);
+    for &(place, v, width) in &RESET_FIELDS[..17] {
+        let at = place(rec);
+        if width == 2 { ctx.wr16(at, v) } else { ctx.wr8(at, v as u8) }
     }
-    ctx.wr8(rec + 0x90, b);
-    ctx.wr8(rec + 0x91, b);
-    ctx.wr8(rec + 0x94, b);
-    ctx.wr8(rec + 1, kind);
-    for &(at, v, _) in &RESET_FIELDS[17..] {
-        ctx.wr8(rec + at, v as u8);
+    rec.set_facing_want(ctx, b);
+    rec.set_facing(ctx, b);
+    rec.set_byte_94(ctx, b);
+    rec.set_kind(ctx, kind);
+    for &(place, v, _) in &RESET_FIELDS[17..] {
+        ctx.wr8(place(rec), v as u8);
     }
-    ctx.wr8(rec + 0xbd, 0);
-    let state = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(off) + 2);
+    rec.set_list_flag(ctx, 0);
+    let state = unit(ctx, slot as u32).state(ctx);
     if state != 0 && state != 4 {
-        let r = UNITS_PTR.get(ctx).wrapping_add(off);
-        ctx.wr8(r + 2, 7);
+        let r = unit(ctx, slot as u32);
+        r.set_state(ctx, 7);
         deselect(ctx, slot);
     }
-    let stats = UnitStats::at(kind as u32).addr;
-    ctx.wr16(rec + 4, 4);
-    ctx.wr16(rec + 0x74, 0);
-    let radius = ctx.rd8(stats + 0x2a);
-    ctx.wr8(rec + 0xbb, radius);
-    let range = ctx.rd8(stats + 0x2c);
-    ctx.wr16(rec + 0x76, 4);
-    ctx.wr8(rec + 6, 4);
-    ctx.wr16(rec + 0xc2, 0);
-    ctx.wr8(rec + 0x78, 0);
-    ctx.wr8(rec + 0xb0, range);
+    let stats = UnitStats::at(kind as u32);
+    rec.set_rations(ctx, 4);
+    rec.set_hunger(ctx, 0);
+    let radius = stats.radius_low(ctx);
+    rec.set_range(ctx, radius);
+    let range = stats.range_sq_low(ctx);
+    rec.set_full_rations(ctx, 4);
+    rec.set_byte_6(ctx, 4);
+    rec.set_word_c2(ctx, 0);
+    rec.set_ranged(ctx, 0);
+    rec.set_reach_sq(ctx, range);
     init_fields(ctx, slot);
     let code = kind_code(ctx, kind);
-    let (owner, kind2) = (ctx.rd8(rec), ctx.rd8(rec + 1));
+    let (owner, kind2) = (rec.owner(ctx), rec.kind(ctx));
     let value = code.wrapping_add(entry_field(ctx, owner, 1, kind2, slot as u32));
-    let list = UNITS_PTR.get(ctx).wrapping_add(off).wrapping_add(0xa);
-    ctx.wr16(list + 0x66, 0);
-    ctx.wr16(list + 4, 0);
-    ctx.wr16(list + 2, 0);
-    ctx.wr16(list, 0);
+    let list = unit(ctx, slot as u32).load();
+    list.set_count(ctx, 0);
+    list.set_word_4(ctx, 0);
+    list.set_slots(ctx, 0);
+    list.set_len(ctx, 0);
     for i in 0..0x1e {
-        ctx.wr16(list + 6 + i * 2, 0);
-        ctx.wr8(list + 0x42 + i, 0);
+        list.set_values(ctx, i, 0);
+        list.set_kinds(ctx, i, 0);
     }
-    ctx.wr16(list + 2, value as u16);
-    list
+    list.set_slots(ctx, value as u16);
+    list.addr
 }
 
 /// The unit table's capacity searched by [`spawn`].
@@ -205,53 +244,52 @@ pub fn spawn(ctx: &mut Ctx, tile: u32, b: u8, kind: u8, owner: u8) -> u32 {
         ctx.wr8(esp + 4, b);
         let table = UNITS_PTR.get(ctx);
         let mut slot: u32 = 0;
-        while slot < SPAWN_SLOTS && ctx.rd8(table.wrapping_add(slot * 0x114) + 2) != 0 {
+        while slot < SPAWN_SLOTS && Unit::from_addr(table).offset(slot as i32).state(ctx) != 0 {
             slot += 1;
         }
         if slot == SPAWN_SLOTS {
             return 0xffff;
         }
-        let rec = UNITS_PTR.get(ctx).wrapping_add(slot * 0x114);
+        let rec = unit(ctx, slot);
         crate::projectiles::forget_shooter(ctx, slot as u16);
         let ownerless = (0xb..=0xf).contains(&kind);
-        ctx.wr8(rec, if ownerless { NO_OWNER } else { owner });
+        rec.set_owner(ctx, if ownerless { NO_OWNER } else { owner });
         init_unit(ctx, slot as u16, tile as u16, b, kind);
-        ctx.wr8(rec + 0xdc, 0);
-        ctx.wr8(rec + 2, 7);
-        ctx.wr16(rec + 0x9a, 0x64);
-        ctx.wr8(rec + 0x72, 0);
-        ctx.wr16(rec + 0x74, 0);
-        ctx.wr16(rec + 0xc0, 0xffff);
-        ctx.wr8(rec + 0xbe, 0xff);
-        ctx.wr8(rec + 0xbc, 0xff);
-        ctx.wr8(rec + 0xbd, 0);
-        ctx.wr8(rec + 0xaf, 0);
-        ctx.wr32(rec + 0x104, 0xffff_ffff);
-        ctx.wr32(rec + 0x10c, 0xffff_ffff);
-        for at in 0xf5..=0xf8 {
-            ctx.wr8(rec + at, 0);
-        }
-        ctx.wr32(rec + 0x110, 0);
-        let w = ctx.rd16(rec + 0x76);
-        ctx.wr8(rec + 0x94, 1);
-        ctx.wr16(rec + 4, w);
+        rec.set_flags_dc(ctx, 0);
+        rec.set_state(ctx, 7);
+        rec.set_health(ctx, 0x64);
+        rec.set_on_map(ctx, 0);
+        rec.set_hunger(ctx, 0);
+        rec.set_order_target(ctx, 0xffff);
+        rec.set_site_kind(ctx, 0xff);
+        rec.set_filter_byte(ctx, 0xff);
+        rec.set_list_flag(ctx, 0);
+        rec.set_rank_value(ctx, 0);
+        rec.set_sound(ctx, 0xffff_ffff);
+        rec.set_squad(ctx, 0xffff_ffff);
+        rec.set_sight_bonus(ctx, 0);
+        rec.set_armour_bonus(ctx, 0);
+        rec.set_damage_bonus(ctx, 0);
+        rec.set_hunger_bonus(ctx, 0);
+        rec.set_attack_tick(ctx, 0);
+        let w = rec.full_rations(ctx);
+        rec.set_byte_94(ctx, 1);
+        rec.set_rations(ctx, w);
         let mut i: u16 = 0;
-        while i < ctx.rd16(rec + 0xc) {
-            ctx.wr8(rec + 0x4c + i as u32, 0);
-            ctx.wr16(rec + 0x10 + i as u32 * 2, 0);
+        while i < rec.list_slots(ctx) {
+            rec.set_load_kinds(ctx, i as u32, 0);
+            rec.set_load_values(ctx, i as u32, 0);
             i = i.wrapping_add(1);
         }
         crate::units::ops::init_frame(ctx, slot as u16);
-        let off = slot * 0x114;
-        let r = UNITS_PTR.get(ctx).wrapping_add(off);
-        if ctx.rd8(r + 1) == 4 {
-            let v = entry_field(ctx, ctx.rd8(r), 0xc, 4, 0) as u8;
-            let at = UNITS_PTR.get(ctx).wrapping_add(off) + 0xda;
-            ctx.wr8(at, v.wrapping_add(0xa));
+        let r = unit(ctx, slot);
+        if r.kind(ctx) == 4 {
+            let v = entry_field(ctx, r.owner(ctx), 0xc, 4, 0) as u8;
+            unit(ctx, slot).set_byte_da(ctx, v.wrapping_add(0xa));
         }
-        let k = ctx.rd8(UNITS_PTR.get(ctx).wrapping_add(off) + 1);
+        let k = unit(ctx, slot).kind(ctx);
         if k == 0x10 || k == 0xe {
-            ctx.wr8(UNITS_PTR.get(ctx).wrapping_add(off) + 0xda, 0);
+            unit(ctx, slot).set_byte_da(ctx, 0);
         }
         slot
     })
@@ -260,7 +298,7 @@ pub fn spawn(ctx: &mut Ctx, tile: u32, b: u8, kind: u8, owner: u8) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::units::UNITS_PTR;
+    use crate::layout::units::{MemberList, UNITS_PTR};
     use crate::port::testing::FlatBackend;
 
     #[test]
@@ -268,21 +306,21 @@ mod tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         UNITS_PTR.set(&mut ctx, 0x64_0000);
-        ctx.wr16(UnitStats::at(6).addr + 0x30, 0x1234);
+        UnitStats::at(6).set_reload(&mut ctx, 0x1234);
         unit(&ctx, 1).set_kind(&mut ctx, 6);
         init_fields(&mut ctx, 1);
-        let r = unit(&ctx, 1).addr;
-        assert_eq!((ctx.rd8(r + 0xbc), ctx.rd16(r + 0x102), ctx.rd8(r + 0xbb), ctx.rd8(r + 0x98)), (0xff, 0x34, 5, 3));
+        let r = unit(&ctx, 1);
+        assert_eq!((r.filter_byte(&ctx), r.reload_ticks(&ctx), r.range(&ctx), r.speed(&ctx)), (0xff, 0x34, 5, 3));
         unit(&ctx, 2).set_kind(&mut ctx, 0x30);
         init_fields(&mut ctx, 2);
-        let r = unit(&ctx, 2).addr;
-        assert_eq!((ctx.rd8(r + 0xda), ctx.rd8(r + 0x93)), (1, 0));
+        let r = unit(&ctx, 2);
+        assert_eq!((r.byte_da(&ctx), r.turn_delay(&ctx)), (1, 0));
         // Type 4 of clan 4 (no table): field 0xc reads 0, so +0xda is 10.
         unit(&ctx, 3).set_kind(&mut ctx, 4);
         unit(&ctx, 3).set_owner(&mut ctx, 4);
         init_fields(&mut ctx, 3);
-        let r = unit(&ctx, 3).addr;
-        assert_eq!((ctx.rd8(r + 0xda), ctx.rd8(r + 0x7a)), (10, 5));
+        let r = unit(&ctx, 3);
+        assert_eq!((r.byte_da(&ctx), r.fire_frame(&ctx)), (10, 5));
     }
 
     #[test]
@@ -292,20 +330,20 @@ mod tests {
         UNITS_PTR.set(&mut ctx, 0x64_0000);
         SELECTED_UNIT.set(&mut ctx, 2);
         SELECTION_VALUE.set(&mut ctx, 0x1234);
-        ctx.wr8(UnitStats::at(0xc).addr + 0x2a, 3);
-        ctx.wr8(UnitStats::at(0xc).addr + 0x2c, 9);
+        UnitStats::at(0xc).set_radius_low(&mut ctx, 3);
+        UnitStats::at(0xc).set_range_sq_low(&mut ctx, 9);
         let u = unit(&ctx, 2);
         u.set_state(&mut ctx, 0x11);
         u.set_owner(&mut ctx, 4);
-        ctx.wr16(u.addr + 0x10, 0x5555);
-        let list = init_unit(&mut ctx, 2, 0x0a0b, 0x77, 0xc);
-        assert_eq!(list, u.addr + 0xa);
-        assert_eq!((u.tile(&ctx), ctx.rd16(u.addr + 0x7e), u.state(&ctx), u.kind(&ctx)), (0x0a0b, 0x0a0b, 7, 0xc));
+        u.set_load_values(&mut ctx, 0, 0x5555);
+        let list = MemberList::from_addr(init_unit(&mut ctx, 2, 0x0a0b, 0x77, 0xc));
+        assert_eq!(list, u.load());
+        assert_eq!((u.tile(&ctx), u.goal(&ctx), u.state(&ctx), u.kind(&ctx)), (0x0a0b, 0x0a0b, 7, 0xc));
         assert_eq!((SELECTED_UNIT.get(&ctx), SELECTION_VALUE.get(&ctx)), (0xffff, 0));
-        assert_eq!((ctx.rd8(u.addr + 0x94), ctx.rd8(u.addr + 0x9c), ctx.rd16(u.addr + 0xb2)), (0x77, 0x63, 0xffff));
-        assert_eq!((ctx.rd8(u.addr + 0xbb), ctx.rd8(u.addr + 0xb0), ctx.rd8(u.addr + 0x93)), (3, 9, 2));
+        assert_eq!((u.byte_94(&ctx), u.byte_9c(&ctx), u.work_tile(&ctx)), (0x77, 0x63, 0xffff));
+        assert_eq!((u.range(&ctx), u.reach_sq(&ctx), u.turn_delay(&ctx)), (3, 9, 2));
         // Clan 4 has no table entry: the list word is the kind code alone.
-        assert_eq!((ctx.rd16(list + 2), ctx.rd16(list + 6)), (2, 0));
+        assert_eq!((list.slots(&ctx), list.values(&ctx, 0)), (2, 0));
         // An idle unit keeps its state.
         unit(&ctx, 3).set_state(&mut ctx, 4);
         init_unit(&mut ctx, 3, 1, 0, 0);
@@ -324,13 +362,13 @@ mod tests {
         assert_eq!(spawn(&mut ctx, 0x0405, 0x33, 0xd, 2), 3);
         let u = unit(&ctx, 3);
         assert_eq!((u.owner(&ctx), u.state(&ctx), u.tile(&ctx)), (NO_OWNER, 7, 0x0405));
-        assert_eq!((ctx.rd16(u.addr + 4), ctx.rd8(u.addr + 0x94), ctx.rd16(u.addr + 0x9a)), (4, 1, 0x64));
-        assert_eq!((ctx.rd32(u.addr + 0x104), ctx.rd16(u.addr + 0xc0)), (0xffff_ffff, 0xffff));
+        assert_eq!((ctx.rd16(u.addr + 4), u.byte_94(&ctx), u.health(&ctx)), (4, 1, 0x64));
+        assert_eq!((u.sound(&ctx), u.order_target(&ctx)), (0xffff_ffff, 0xffff));
         // Type 4 of clan 1: +0xda is field 12 of its entry plus 10; type 0xe clears it.
         assert_eq!(spawn(&mut ctx, 0x0406, 0, 4, 1), 4);
-        assert_eq!((unit(&ctx, 4).owner(&ctx), ctx.rd8(unit(&ctx, 4).addr + 0xda)), (1, 10));
+        assert_eq!((unit(&ctx, 4).owner(&ctx), unit(&ctx, 4).byte_da(&ctx)), (1, 10));
         assert_eq!(spawn(&mut ctx, 0x0407, 0, 0xe, 1), 5);
-        assert_eq!(ctx.rd8(unit(&ctx, 5).addr + 0xda), 0);
+        assert_eq!(unit(&ctx, 5).byte_da(&ctx), 0);
         // A full table.
         for slot in 0..SPAWN_SLOTS {
             unit(&ctx, slot).set_state(&mut ctx, 7);

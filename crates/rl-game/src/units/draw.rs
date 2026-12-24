@@ -23,8 +23,8 @@ use crate::units::{clan_stats, ops, orders, records};
     clobbers = "eax, edx, ebx, eflags"
 )]
 pub fn draw_type_11(ctx: &mut Ctx, id: u16, x: u16, y: u16) {
-    let at = unit(ctx, id as u32).addr;
-    let height = |ctx: &Ctx| ctx.rd8(at + 0xab);
+    let at = unit(ctx, id as u32);
+    let height = |ctx: &Ctx| at.mode(ctx);
     let h = height(ctx);
     let shadow = match h {
         0..0x23 => 0x1361,
@@ -33,19 +33,19 @@ pub fn draw_type_11(ctx: &mut Ctx, id: u16, x: u16, y: u16) {
         _ => 0x1364,
     };
     runs::shade_a(ctx, x.wrapping_add(0x1e), y.wrapping_add(0xc7), shadow, 1);
-    let piece = if ctx.rd8(at + 0xae) != 0 {
+    let piece = if at.byte_ae(ctx) != 0 {
         let tint = records::owner(ctx, id);
-        let b = ctx.rd8(at + 0xa4) as u16;
+        let b = at.frame(ctx) as u16;
         let body = 0x1339 + (b / 3) % 4;
         let by = y.wrapping_add(0xb8).wrapping_sub(height(ctx) as u16);
         runs::draw_tinted(ctx, x.wrapping_add(0x4a), by, body, 1, tint);
-        0x1332 + ctx.rd8(at + 0xa4) as u16 % 4
+        0x1332 + at.frame(ctx) as u16 % 4
     } else {
         let tint = records::owner(ctx, id);
-        let body = 0x133d + ctx.rd8(at + 0x96) as u16;
+        let body = 0x133d + at.byte_96(ctx) as u16;
         let by = y.wrapping_add(0xb8).wrapping_sub(height(ctx) as u16);
         runs::draw_tinted(ctx, x.wrapping_add(0x4a), by, body, 1, tint);
-        0x1336 + ctx.rd8(at + 0x94) as u16
+        0x1336 + at.byte_94(ctx) as u16
     };
     let py = y.wrapping_sub(height(ctx) as u16);
     sprites::draw_clipped(ctx, x, py, piece, 1);
@@ -222,13 +222,13 @@ pub fn draw_unit(ctx: &mut Ctx, x: u32, y: u16, sprite: u32, u: u16) {
 pub fn unit_frames(ctx: &mut Ctx, e0: u32, d0: u32, b0: u32) {
     let slot = b0 & 0xffff;
     let t = slot.wrapping_mul(0x114);
-    let u = crate::layout::units::UNITS_PTR.get(ctx).wrapping_add(t);
+    let u = crate::layout::units::unit(ctx, slot);
     let hi = t & 0xffff_0000;
-    let a86 = hi | (ctx.rd8(u + 0x86) as i8 as i16 as u16 as u32);
-    let a87 = hi | (ctx.rd8(u + 0x87) as i8 as i16 as u16 as u32);
+    let a86 = hi | (u.offset_x(ctx) as i8 as i16 as u16 as u32);
+    let a87 = hi | (u.offset_y(ctx) as i8 as i16 as u16 as u32);
     let s3c = e0.wrapping_add(a86);
     let s28 = d0.wrapping_add(a87);
-    let kind = ctx.rd8(u + 1);
+    let kind = u.kind(ctx);
     let (s10, s14) = ctx.with_stack(8, |ctx, base| {
         ctx.wr32(base, 0);
         ctx.wr32(base + 4, 0);
@@ -245,12 +245,12 @@ pub fn unit_frames(ctx: &mut Ctx, e0: u32, d0: u32, b0: u32) {
     if !proceed {
         return;
     }
-    let w = ctx.rd16(u + 0xc2) as u32;
+    let w = u.word_c2(ctx) as u32;
     // The sprite index of the frames: anchor byte +0xa4, the base, and +0xdb times ((+0x91 + 1) / 2 - 1).
     let sprite = {
-        let q = (ctx.rd8(u + 0x91) as i32 + 1) / 2 - 1;
-        let m = (ctx.rd8(u + 0xdb) as i32).wrapping_mul(q) as u32;
-        (ctx.rd8(u + 0xa4) as u32).wrapping_add(sb & 0xffff).wrapping_add(m)
+        let q = (u.facing(ctx) as i32 + 1) / 2 - 1;
+        let m = (u.death_frames(ctx) as i32).wrapping_mul(q) as u32;
+        (u.frame(ctx) as u32).wrapping_add(sb & 0xffff).wrapping_add(m)
     };
     if w <= 0x13b {
         let x = (s3c.wrapping_add(s10) as u16 as i16 as i32) as u32;
@@ -302,11 +302,11 @@ mod tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         setup(&mut ctx);
-        let u = unit(&ctx, 2).addr;
-        ctx.wr8(u, 1);
-        ctx.wr8(u + 0xab, 0x29);
-        ctx.wr8(u + 0x96, 2);
-        ctx.wr8(u + 0x94, 1);
+        let u = unit(&ctx, 2);
+        u.set_owner(&mut ctx, 1);
+        u.set_mode(&mut ctx, 0x29);
+        u.set_byte_96(&mut ctx, 2);
+        u.set_byte_94(&mut ctx, 1);
         TICK_COUNTER.set(&mut ctx, 23);
         draw_type_11(&mut ctx, 2, 100, 100);
         // Shadow of the third size in place (flipped by the shade), body and piece raised.
@@ -315,14 +315,14 @@ mod tests {
         assert_eq!(pixel(&ctx, 100, 100 - 0x29), 0x37);
         assert_eq!(pixel(&ctx, 100 + 0x60, 100 + 0xf - 0x29), 0x50);
         // Animated by +0xa4: body (7 / 3) % 4 = 2 and piece 7 % 4 = 3.
-        ctx.wr8(u + 0xae, 1);
-        ctx.wr8(u + 0xa4, 7);
-        ctx.wr8(u + 0xab, 0);
+        u.set_byte_ae(&mut ctx, 1);
+        u.set_frame(&mut ctx, 7);
+        u.set_mode(&mut ctx, 0);
         draw_type_11(&mut ctx, 2, 300, 100);
         assert_eq!(pixel(&ctx, 300 + 0x4a, 100 + 0xb8), 0x3b);
         assert_eq!(pixel(&ctx, 300, 100), 0x35);
         for h in [0x23, 0x2d] {
-            ctx.wr8(u + 0xab, h);
+            u.set_mode(&mut ctx, h);
             draw_type_11(&mut ctx, 2, 500, 100);
         }
     }
@@ -332,36 +332,36 @@ mod tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         setup(&mut ctx);
-        let u = unit(&ctx, 1).addr;
+        let u = unit(&ctx, 1);
         let at = |x: u32| (x, 100u32);
         // Clan 0, type 0xf: plain body and overlay (the overlay is drawn last).
-        ctx.wr8(u + 1, 0xf);
-        ctx.wr8(u + 0x94, 2);
+        u.set_kind(&mut ctx, 0xf);
+        u.set_byte_94(&mut ctx, 2);
         draw_unit(&mut ctx, 10, 100, 0x1200, 1);
         assert_eq!(pixel(&ctx, at(10).0, at(10).1), 0x74);
         // Nobody: plain then darkened.
-        ctx.wr8(u, 0xc8);
-        ctx.wr8(u + 1, 0xc);
+        u.set_owner(&mut ctx, 0xc8);
+        u.set_kind(&mut ctx, 0xc);
         draw_unit(&mut ctx, 20, 100, 0x1200, 1);
         assert_eq!(pixel(&ctx, 20, 100), 0x34 ^ 0x80);
         // Clan 1 with bit 1: tinted, then darkened.
-        ctx.wr8(u, 1);
-        ctx.wr8(u + 1, 0);
-        ctx.wr8(u + 0xdc, 2);
+        u.set_owner(&mut ctx, 1);
+        u.set_kind(&mut ctx, 0);
+        u.set_flags_dc(&mut ctx, 2);
         draw_unit(&mut ctx, 30, 100, 0x1201, 1);
         assert_eq!(pixel(&ctx, 30, 100), 0x01 ^ 0x80);
         // Bit 2 alone on an odd shake entry: only the ghost (over an empty screen).
-        ctx.wr8(u + 0xdc, 4);
+        u.set_flags_dc(&mut ctx, 4);
         draw_unit(&mut ctx, 40, 100, 0x1201, 1);
         assert_eq!(pixel(&ctx, 40, 100), 0x80);
         assert_eq!(SHAKE_INDEX.get(&ctx), 1);
         // Clan 4 draws twice; type 0x14 plain first.
-        ctx.wr8(u, 4);
-        ctx.wr8(u + 1, 0x14);
-        ctx.wr8(u + 0xdc, 0);
+        u.set_owner(&mut ctx, 4);
+        u.set_kind(&mut ctx, 0x14);
+        u.set_flags_dc(&mut ctx, 0);
         draw_unit(&mut ctx, 50, 100, 0x1201, 1);
         assert_eq!(pixel(&ctx, 50, 100), 0x01);
-        ctx.wr8(u + 1, 0);
+        u.set_kind(&mut ctx, 0);
         draw_unit(&mut ctx, 60, 100, 0x1201, 1);
         assert_eq!(pixel(&ctx, 60, 100), 0x01);
     }
@@ -374,17 +374,17 @@ mod tests {
         // The ring sprites; of the type 4 rings only the first of set 1, so one flip shows.
         sprite_screen(&mut ctx, 0x2b00..0x2c00);
         sprite_screen(&mut ctx, 0x2cfd..0x2cfe);
-        let u = unit(&ctx, 1).addr;
-        ctx.wr8(u + 1, 3);
-        ctx.wr8(u + 0xdc, 8);
+        let u = unit(&ctx, 1);
+        u.set_kind(&mut ctx, 3);
+        u.set_flags_dc(&mut ctx, 8);
         draw_unit(&mut ctx, 200, 200, 0x1201, 1);
         // Type 3 (class 2): the big ring 0x2a up-left of the anchor-corrected corner.
         assert_eq!(pixel(&ctx, 200 + 0x2d - 0x2a, 200 + 0x38 - 0x2a), 0x80);
-        ctx.wr8(u + 0xdc, 0);
-        ctx.wr8(u + 1, 4);
+        u.set_flags_dc(&mut ctx, 0);
+        u.set_kind(&mut ctx, 4);
         // Type 4 with level 0: no rings; level 3 over a cap of 10: rings of set 1.
         draw_unit(&mut ctx, 300, 200, 0x1201, 1);
-        ctx.wr8(u + 0xda, 3);
+        u.set_byte_da(&mut ctx, 3);
         draw_unit(&mut ctx, 300, 300, 0x1201, 1);
         assert_eq!(pixel(&ctx, 300 + 0x26, 300 + 8), 0x80);
     }
@@ -399,7 +399,7 @@ mod tests {
         ctx.wr8(u.addr, owner);
         u.set_kind(&mut ctx, kind);
         u.set_facing(&mut ctx, 1);
-        ctx.wr16(u.addr + 0xc2, w);
+        u.set_word_c2(&mut ctx, w);
         unit_frames(&mut ctx, 100, 100, 1);
         drawn(&ctx).iter().map(|p| p.2).collect()
     }
@@ -442,7 +442,7 @@ mod tests {
         u.set_kind(&mut ctx, 4);
         // The cap is the clan field plus 10, in a byte: this one is 0.
         crate::layout::players::clan_entry(0, 4).set_b10(&mut ctx, 246);
-        ctx.wr8(u.addr + 0xda, 1);
+        u.set_byte_da(&mut ctx, 1);
         draw_unit(&mut ctx, 100, 100, 0x1201, 1);
     }
 }
