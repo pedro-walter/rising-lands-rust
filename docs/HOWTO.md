@@ -129,7 +129,9 @@ the campaign has one there, and stays as it is. To load a checkpoint or an autos
 build sees only the files in `RL_USERDIR`.
 
 The first time the game is started for play it asks which rules to use (`original` or `fixed`) before the main menu; the answer is kept in
-`options.txt` (`rules=`, `c40=`) and can be changed in F10, from the next start on. Without `RL_RULES`, headless and scripted runs use `original`.
+`options.txt` (`rules=`, `c40=`) and is for campaigns to come: once a campaign has begun, F10 shows and changes the rules of that campaign (`rules=` in its
+`campaign.txt`), from its next load or mission on. `campaign.txt` also says under which rules each save was made (`save=`); a save it does not list, from an older build,
+is taken to be made under `rules-of-unlisted-saves=`, the rules the campaign had when a build with this list first played it. Without `RL_RULES`, headless and scripted runs use `original`.
 
 ### Scripted and headless runs
 

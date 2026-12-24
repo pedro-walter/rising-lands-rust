@@ -698,6 +698,7 @@ pub(crate) mod tests {
 
     /// What program 5 finds, a word each from [`SEEN`].
     fn services(ctx: &mut Resumable) {
+        rl_game::rules_change::before_mission(ctx);
         let mut out = Vec::new();
         out.push(u32::from(ctx.rules() == Default::default()));
         // A port calls a port through the machine.
@@ -879,6 +880,17 @@ pub(crate) mod tests {
         assert_ne!(got[8] & 0x8000, 0, "key down");
         assert_eq!(got[9..], [1, 0x102, 0x2211]);
         assert_eq!(m.core().netsync.ai_notices_out.len(), 1);
+    }
+
+    /// The rules of a campaign reach the ports, and the change reaches the machine (P6-59).
+    #[test]
+    fn a_port_goes_over_to_the_campaigns_rules() {
+        let mut m = flat(5);
+        m.core_mut().keys[0x41] = true;
+        let fixed = Rules::from(rl_game::rules::Profile::Fixed);
+        m.core_mut().campaign_rules = Some(crate::rules_ahead::CampaignRules { chosen: fixed, ..Default::default() });
+        assert_eq!(m.step().unwrap(), None);
+        assert_eq!(m.core().rules, fixed);
     }
 
     #[test]
