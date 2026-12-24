@@ -27,16 +27,17 @@ fn enabled_types_follow_the_table_and_the_selection() {
 fn group_checks_of_a_building() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    let rec = Building::at(3).addr;
+    let rec = Building::at(3);
     UNITS_PTR.set(&mut ctx, UNITS);
     Unit::from_addr(UNITS).offset(5).set_kind(&mut ctx, 9);
     Building::at(3).set_kind(&mut ctx, 0x15);
     assert_eq!(has_group_unit(&mut ctx, 3) & 0xff, 0);
     // One entry of kind 1 and value 9 in the list at +0xc.
-    ctx.wr16(rec + 0xc, 1);
-    ctx.wr16(rec + 0xc + 2, 1);
-    ctx.wr16(rec + 0xc + 6, 5);
-    ctx.wr8(rec + 0xc + 0x42, 1);
+    let list = rec.members();
+    list.set_len(&mut ctx, 1);
+    list.set_slots(&mut ctx, 1);
+    list.set_values(&mut ctx, 0, 5);
+    list.set_kinds(&mut ctx, 0, 1);
     assert_eq!(count_group_kind_9(&mut ctx, 3) & 0xffff, 1);
     // A type 9 unit counts as plain; kinds 2 and 4 would also count it as the kind 1 value 9.
     assert_eq!(has_group_unit(&mut ctx, 3) & 0xff, 1);
@@ -59,10 +60,10 @@ fn demotion_changes_a_type_f_building() {
     demote_building(&mut ctx, 1);
     assert_eq!(Building::at(4).kind(&ctx), 0x10);
     Building::at(4).set_kind(&mut ctx, 0xf);
-    ctx.wr8(Building::at(4).addr + 0x75, 1);
+    Building::at(4).set_level_rising(&mut ctx, 1);
     demote_building(&mut ctx, 1);
-    let r = Building::at(4).addr;
-    assert_eq!((ctx.rd8(r + 8), ctx.rd8(r + 0x75), ctx.rd16(r + 0x80)), (0x14, 0, 0x14));
+    let r = Building::at(4);
+    assert_eq!((r.kind(&ctx), r.level_rising(&ctx), r.field_80(&ctx)), (0x14, 0, 0x14));
 }
 
 #[test]
@@ -106,8 +107,8 @@ fn world(ctx: &mut Ctx) {
     stats.set_max_health(ctx, 100);
     let b = Building::at(2);
     b.set_owner(ctx, 1);
-    ctx.wr16(b.addr + 0x88, 1);
-    ctx.wr32(b.addr + 0x8c, 10000);
+    b.set_target2(ctx, 1);
+    b.set_training_progress(ctx, 10000);
     stock(1, FOOD).set_amount(ctx, 10);
     stock(1, FOOD).set_theft_floor(ctx, 0);
     let s = Storage::at(1);
@@ -165,7 +166,7 @@ fn the_damage_table_is_read_from_the_ini() {
         }
     };
     put(&mut ctx, 0x508f94, name);
-    put(&mut ctx, 0x495d8c + 0x13 + 4 * 0x34, "PHARE");
+    put(&mut ctx, BuildingType::at(4).name(), "PHARE");
     put(&mut ctx, 0x494261, "DEGAT");
     put(&mut ctx, 0x494267, "%d");
     load_damage_table(&mut ctx, 4);
@@ -173,7 +174,7 @@ fn the_damage_table_is_read_from_the_ini() {
     // The entries that are missing keep the last value read.
     assert_eq!(t, [1, 2, 3, 3, 3]);
     // Type 0xb goes to the other table.
-    put(&mut ctx, 0x495d8c + 0x13 + 0xb * 0x34, "PHARE");
+    put(&mut ctx, BuildingType::at(0xb).name(), "PHARE");
     load_damage_table(&mut ctx, 0xb);
     assert_eq!(TYPE_11_TABLE.get(&ctx, 1), 2);
 }

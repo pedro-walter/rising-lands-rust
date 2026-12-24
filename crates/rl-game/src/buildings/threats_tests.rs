@@ -21,7 +21,7 @@ fn group_units_count_by_kind_of_building() {
     let mut b = town();
     let mut ctx = b.ctx();
     let h = house(&mut ctx, 1, HUMAN, BARRACKS, AT);
-    let count = |ctx: &mut Ctx, kind| has_group_units(ctx, h.addr, kind);
+    let count = |ctx: &mut Ctx, kind| has_group_units(ctx, h, kind);
     assert!(![BARRACKS, 2, 0x15].iter().any(|&k| count(&mut ctx, k)));
     member(&mut ctx, h, 1, 0, AT);
     // A plain unit counts for the types 2 and 0x15 only.
@@ -36,7 +36,7 @@ fn a_worker_of_type_9_is_not_enough_for_type_0x15() {
     let mut ctx = b.ctx();
     let h = house(&mut ctx, 1, HUMAN, BARRACKS, AT);
     member(&mut ctx, h, 1, 3, AT);
-    assert_eq!([BARRACKS, 2, 0x15].map(|k| has_group_units(&mut ctx, h.addr, k)), [false; 3]);
+    assert_eq!([BARRACKS, 2, 0x15].map(|k| has_group_units(&mut ctx, h, k)), [false; 3]);
 }
 
 #[test]

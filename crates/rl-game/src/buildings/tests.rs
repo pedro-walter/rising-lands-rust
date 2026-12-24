@@ -200,12 +200,12 @@ fn construction_claims_by_progress() {
     let site = Building::at(1);
     site.set_kind(&mut ctx, 0xa);
     site.set_tile(&mut ctx, 0x0505);
-    ctx.wr16(site.addr + 0x84, 0x50);
+    site.set_field_84(&mut ctx, 0x50);
     super::construction::claim_site(&mut ctx, 1);
     assert_eq!((class(&ctx, 0x0506), class(&ctx, 0x0605), class(&ctx, 0x0607)), (0x3b, 0x40, 0));
     // Past the last threshold only the fixed tile is claimed.
     site.set_tile(&mut ctx, 0x1010);
-    ctx.wr16(site.addr + 0x84, 0xc0);
+    site.set_field_84(&mut ctx, 0xc0);
     super::construction::claim_site(&mut ctx, 1);
     assert_eq!((class(&ctx, 0x1011), class(&ctx, 0x1110), class(&ctx, 0x1111)), (0x3b, 0, 0));
 }

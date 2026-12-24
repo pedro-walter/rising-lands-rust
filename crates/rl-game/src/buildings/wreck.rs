@@ -29,29 +29,28 @@ const RUBBLE_IMAGE: u32 = 0x19d;
 ///   0xc to 0x16, the others of class 0 a rubble image).
 #[port(0x41effd, frame = 0x34, abi = "eax=id:u16", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn wreck(ctx: &mut Ctx, id: u16) {
-    let b = Building::at(id as u32).addr;
-    let at = |o: u32| b.wrapping_add(o);
-    let kind = ctx.rd8(at(8));
+    let b = Building::at(id as u32);
+    let kind = b.kind(ctx);
     if kind == 0xc || kind == 9 {
-        ctx.wr16(at(0x84), 0);
+        b.set_field_84(ctx, 0);
     }
-    let owner = ctx.rd8(at(4));
+    let owner = b.owner(ctx);
     if owner != 0xc8 {
         CLAN_4DFAB8.set(ctx, owner);
     }
     // The frame: six saved registers, 0x18 bytes of locals and the pushed EAX.
-    if ctx.rd8(at(0x90)) != 0 {
+    if b.field_90(ctx) != 0 {
         clear_footprint(ctx, id, 1);
-        ctx.wr8(at(0x90), 0);
-        if LIST_OWNER.get(ctx) == ctx.rd8(at(4)) {
+        b.set_field_90(ctx, 0);
+        if LIST_OWNER.get(ctx) == b.owner(ctx) {
             let score = view_distance_score(ctx, id);
-            if ctx.rd32(at(0x100)) == u32::MAX {
-                let key = (ctx.rd8(at(8)) as u32) << 16 | 0x500;
-                sound::start_in_bank(ctx, 0x42, key, at(0x100), 0, score);
+            if b.sound(ctx) == u32::MAX {
+                let key = (b.kind(ctx) as u32) << 16 | 0x500;
+                sound::start_in_bank(ctx, 0x42, key, b.sound_addr(), 0, score);
             }
         }
     }
-    let kind = ctx.rd8(at(8));
+    let kind = b.kind(ctx);
     if occupied(ctx, b, kind, 0xd) {
         let unit = remove_building(ctx, id as u32) as u16;
         if unit != 0xffff {
@@ -61,47 +60,47 @@ pub fn wreck(ctx: &mut Ctx, id: u16) {
         }
         return;
     }
-    let countdown = ctx.rd16(at(0x84));
+    let countdown = b.field_84(ctx);
     if countdown != 0 {
         let roll = (rng::rand(ctx) % 0x19) + 8;
         if (roll as u16) < countdown {
             if rng::rand(ctx) & 1 != 0 {
                 return;
             }
-            ctx.wr16(at(0x84), countdown.wrapping_sub(roll as u16));
+            b.set_field_84(ctx, countdown.wrapping_sub(roll as u16));
             claim_site(ctx, id);
         } else {
-            ctx.wr16(at(0x84), 0);
+            b.set_field_84(ctx, 0);
         }
         return;
     }
-    let fp = BuildingFootprint::at(ctx.rd8(at(8)) as u32);
+    let fp = BuildingFootprint::at(b.kind(ctx) as u32);
     let (width, height) = (fp.width(ctx), fp.height(ctx));
-    let tile = ctx.rd16(at(2)) as u32;
+    let tile = b.tile(ctx) as u32;
     clear_footprint(ctx, id, 0);
     lift_from_map(ctx, id);
     paint_footprint(ctx, id, 0);
-    ctx.wr8(at(5), 0);
-    ctx.wr16(at(0xa), 0);
-    ctx.wr8(at(0), 0xff);
-    ctx.wr8(at(0x74), 0);
-    ctx.wr8(at(0x75), 0);
-    ctx.wr8(at(0x76), 0);
-    ctx.wr8(at(0x7b), 0xff);
-    ctx.wr16(at(0x78), 0xffff);
-    ctx.wr16(at(0x7c), 0);
-    ctx.wr16(at(0x7e), 0);
-    ctx.wr16(at(0x80), 0);
-    ctx.wr16(at(0x82), 0);
-    ctx.wr32(at(0x8c), 0);
+    b.set_state(ctx, 0);
+    b.set_progress(ctx, 0);
+    b.set_slot_flag(ctx, 0xff);
+    b.set_training_active(ctx, 0);
+    b.set_level_rising(ctx, 0);
+    b.set_level(ctx, 0);
+    b.set_tag(ctx, 0xff);
+    b.set_link(ctx, 0xffff);
+    b.set_field_7c(ctx, 0);
+    b.set_field_7e(ctx, 0);
+    b.set_field_80(ctx, 0);
+    b.set_field_82(ctx, 0);
+    b.set_training_progress(ctx, 0);
     let last = CLAN_4DFAB8.get(ctx) as u32;
     if ctx.rd16(CLAN_BUILDING.addr.wrapping_add(last * 2)) == id {
         ctx.wr16(CLAN_BUILDING.addr.wrapping_add(last * 2), 0xffff);
     }
     for clan in 0..4u32 {
-        if ctx.rd8(at(0x110 + clan)) != 0 {
+        if b.watch(ctx, clan) != 0 {
             watch_footprint(ctx, id, clan as u8, 0);
-            ctx.wr8(at(0x110 + clan), 0);
+            b.set_watch(ctx, clan, 0);
         }
     }
     for row in 0..height as u32 {

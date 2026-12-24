@@ -4,7 +4,7 @@
 
 use crate::economy::stock;
 use crate::layout::CAMPAIGN_MISSION;
-use crate::layout::buildings::{BUILDING_TYPE_ENABLED, LOOP_FLAGS};
+use crate::layout::buildings::{BUILDING_TYPE_ENABLED, Building, LOOP_FLAGS};
 use crate::layout::map::{
     MAP_HEIGHT, MAP_WIDTH, MINIMAP_X, MINIMAP_Y, TERRAIN_IMAGE_VALUE, TILE_AUX_PTR, TILE_CLASS_PTR, TILE_FLAGS_PTR,
     TILE_IMAGE_FLAGS_PTR, TILE_IMAGES_PTR, VIEW_X, VIEW_Y,
@@ -26,10 +26,6 @@ use rl_mem::Global;
 
 /// Two dwords of the saved game header block that follow the tick counter and loop flags.
 const SAVE_WORD_508F84: u32 = 0x508f84;
-/// Bytes per building record.
-const BUILDING_STRIDE: u32 = 0x114;
-/// Building slots.
-const BUILDING_SLOTS: u32 = 1000;
 /// The pointer table entry after the ten slots; its four bytes are the header of a new save.
 const SAVE_HEADER_PTR: u32 = SLOT_FILE_PTRS + 0x28;
 /// Bytes of a building-type-enabled row and of a unit-kind-pair flags row.
@@ -337,7 +333,7 @@ pub fn load_game(ctx: &mut Ctx, slot: u8) {
         let mut n: u16 = 0;
         while n < ctx.rd16(esp + 0x34) {
             read(ctx, esp + 0x2c, 2);
-            let at = 0x49a0c8 + ctx.rd16(esp + 0x2c) as u32 * BUILDING_STRIDE;
+            let at = Building::at(ctx.rd16(esp + 0x2c) as u32).addr;
             n = n.wrapping_add(1);
             let size = ctx.rd16(esp + 0x24) as u32;
             read(ctx, at, size);
@@ -427,7 +423,7 @@ fn write_parts(ctx: &mut Ctx, frame: u32) {
     savefile::write_units(ctx);
     ctx.wr32(frame - 0x10, 0);
     ctx.wr32(frame - 0x14, 0);
-    while (ctx.rd16(frame - 0x10) as u32) < BUILDING_SLOTS {
+    while (ctx.rd16(frame - 0x10) as u32) < Building::COUNT {
         let id = ctx.rd16(frame - 0x10);
         if buildings::is_active(ctx, id) != 0 {
             let n = ctx.rd32(frame - 0x14);
@@ -437,16 +433,16 @@ fn write_parts(ctx: &mut Ctx, frame: u32) {
         ctx.wr32(frame - 0x10, i.wrapping_add(1));
     }
     write(ctx, frame - 0x14, 2);
-    ctx.wr32(frame - 0x18, BUILDING_STRIDE);
+    ctx.wr32(frame - 0x18, Building::STRIDE);
     write(ctx, frame - 0x18, 2);
     ctx.wr32(frame - 0x10, 0);
-    while (ctx.rd16(frame - 0x10) as u32) < BUILDING_SLOTS {
+    while (ctx.rd16(frame - 0x10) as u32) < Building::COUNT {
         let id = ctx.rd16(frame - 0x10);
         if buildings::is_active(ctx, id) != 0 {
             write(ctx, frame - 0x10, 2);
             let id = ctx.rd16(frame - 0x10) as u32;
             let size = ctx.rd16(frame - 0x18) as u32;
-            write(ctx, 0x49a0c8 + id * BUILDING_STRIDE, size);
+            write(ctx, Building::at(id).addr, size);
         }
         let i = ctx.rd32(frame - 0x10);
         ctx.wr32(frame - 0x10, i.wrapping_add(1));
@@ -575,7 +571,7 @@ pub fn load_mission_map(ctx: &mut Ctx) {
         let mut n: u16 = 0;
         while n < ctx.rd16(esp + 0x11c) {
             read(ctx, esp + 0x120, 2);
-            let at = 0x49a0c8 + ctx.rd16(esp + 0x120) as u32 * BUILDING_STRIDE;
+            let at = Building::at(ctx.rd16(esp + 0x120) as u32).addr;
             n = n.wrapping_add(1);
             let size = ctx.rd16(esp + 0x114) as u32;
             read(ctx, at, size);
@@ -696,7 +692,7 @@ pub fn load_map_file(ctx: &mut Ctx, path: u32) {
         let mut n: u16 = 0;
         while n < ctx.rd16(esp + 0x108) {
             read(ctx, esp + 0x110, 2);
-            let at = 0x49a0c8 + ctx.rd16(esp + 0x110) as u32 * BUILDING_STRIDE;
+            let at = Building::at(ctx.rd16(esp + 0x110) as u32).addr;
             n = n.wrapping_add(1);
             let size = ctx.rd16(esp + 0x114) as u32;
             read(ctx, at, size);

@@ -7,7 +7,7 @@ use crate::layout::buildings::{
     UNAFFORDED_B,
 };
 use crate::layout::economy::Storage;
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, port};
 
 /// Guest `0x418e95`: empties the building tables. All 88 building counts are zeroed. Each of the
 /// 1000 records is set to its unused state: ids and links `0xffff`, owner and type `0xff`, the
@@ -22,40 +22,40 @@ pub fn reset_all(ctx: &mut Ctx) {
         BUILDING_COUNTS.set(ctx, i, 0);
     }
     for id in 0..Building::COUNT {
-        let a = Building::at(id).addr;
-        ctx.wr8(a + 0x5, 0);
-        ctx.wr16(a + 0xa, 0);
-        ctx.wr16(a + 0x78, 0xffff);
-        ctx.wr16(a + 0x86, 0xffff);
-        ctx.wr16(a + 0x88, 0xffff);
-        ctx.wr16(a + 0x6, 0);
-        ctx.wr8(a + 0x90, 1);
-        ctx.wr8(a, 0xff);
-        ctx.wr8(a + 0x74, 0);
-        ctx.wr8(a + 0x75, 0);
-        ctx.wr8(a + 0x76, 0);
-        ctx.wr8(a + 0x7b, 0xff);
-        ctx.wr16(a + 0x82, 0);
-        ctx.wr16(a + 0x7c, 0);
-        ctx.wr8(a + 0x7a, 0);
-        ctx.wr16(a + 0x80, 0);
-        ctx.wr16(a + 0x7e, 0);
-        ctx.wr16(a + 0xc4, 0);
-        ctx.wr16(a + 0xc6, 0);
-        ctx.wr16(a + 0xc2, 0);
-        ctx.wr16(a + 0x84, 200);
-        ctx.wr16(a + 0xc8, 0xffff);
-        ctx.wr16(a + 0x2, 0xffff);
-        ctx.wr8(a + 0x104, 0);
-        ctx.wr8(a + 0x8a, 1);
-        ctx.wr8(a + 0x8b, 1);
-        ctx.wr32(a + 0x100, 0xffff_ffff);
-        ctx.wr8(a + 0x4, 0xff);
-        ctx.wr8(a + 0x8, 0xff);
-        ctx.wr32(a + 0x8c, 0);
-        ctx.wr32(a + 0x108, 0);
+        let a = Building::at(id);
+        a.set_state(ctx, 0);
+        a.set_progress(ctx, 0);
+        a.set_link(ctx, 0xffff);
+        a.set_target(ctx, 0xffff);
+        a.set_target2(ctx, 0xffff);
+        a.set_alternate_progress(ctx, 0);
+        a.set_field_90(ctx, 1);
+        a.set_slot_flag(ctx, 0xff);
+        a.set_training_active(ctx, 0);
+        a.set_level_rising(ctx, 0);
+        a.set_level(ctx, 0);
+        a.set_tag(ctx, 0xff);
+        a.set_field_82(ctx, 0);
+        a.set_field_7c(ctx, 0);
+        a.set_queue(ctx, 0);
+        a.set_field_80(ctx, 0);
+        a.set_field_7e(ctx, 0);
+        a.set_word_c4(ctx, 0);
+        a.set_word_c6(ctx, 0);
+        a.set_word_c2(ctx, 0);
+        a.set_field_84(ctx, 200);
+        a.set_word_c8(ctx, 0xffff);
+        a.set_tile(ctx, 0xffff);
+        a.set_field_104(ctx, 0);
+        a.set_field_8a(ctx, 1);
+        a.set_field_8b(ctx, 1);
+        a.set_sound(ctx, 0xffff_ffff);
+        a.set_owner(ctx, 0xff);
+        a.set_kind(ctx, 0xff);
+        a.set_training_progress(ctx, 0);
+        a.set_amount(ctx, 0);
         for k in 0..4 {
-            ctx.wr8(a + 0x110 + k, 0);
+            a.set_watch(ctx, k, 0);
         }
     }
     for clan in 0..4u32 {
@@ -78,6 +78,7 @@ pub fn reset_all(ctx: &mut Ctx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::port::Mem;
     use crate::port::testing::FlatBackend;
 
     #[test]
@@ -89,10 +90,8 @@ mod tests {
             BUILDING_COUNTS.set(&mut ctx, i, 9);
         }
         for id in [0, 1, Building::COUNT - 1] {
-            let a = Building::at(id).addr;
-            for off in (0..0x114).step_by(4) {
-                ctx.wr32(a + off, 0x5a5a_5a5a);
-            }
+            let a = Building::at(id);
+            ctx.wr_bytes(a.addr, &[0x5a; Building::STRIDE as usize]);
         }
         let list = BUILDING_TABLE_4DD6E8 + 0x8f0 + 0x68;
         ctx.wr16(list, 7);
@@ -114,14 +113,15 @@ mod tests {
 
         assert!((0..4 * 22).all(|i| BUILDING_COUNTS.get(&ctx, i) == 0));
         for id in [0, 1, Building::COUNT - 1] {
-            let a = Building::at(id).addr;
-            assert_eq!([ctx.rd8(a), ctx.rd8(a + 4), ctx.rd8(a + 8), ctx.rd8(a + 0x7b)], [0xff; 4], "building {id}");
-            assert_eq!([ctx.rd16(a + 2), ctx.rd16(a + 0x78), ctx.rd16(a + 0x86), ctx.rd16(a + 0xc8)], [0xffff; 4]);
-            assert_eq!(ctx.rd16(a + 0x84), 200);
-            assert_eq!([ctx.rd8(a + 0x8a), ctx.rd8(a + 0x8b), ctx.rd8(a + 0x90)], [1; 3]);
-            assert_eq!(ctx.rd32(a + 0x100), 0xffff_ffff);
-            assert_eq!([ctx.rd32(a + 0x8c), ctx.rd32(a + 0x108), ctx.rd32(a + 0x110)], [0; 3]);
-            assert_eq!([ctx.rd16(a + 0xa), ctx.rd16(a + 0x7e), ctx.rd16(a + 0xc2)], [0; 3]);
+            let a = Building::at(id);
+            assert_eq!([a.slot_flag(&ctx), a.owner(&ctx), a.kind(&ctx), a.tag(&ctx)], [0xff; 4], "building {id}");
+            assert_eq!([a.tile(&ctx), a.link(&ctx), a.target(&ctx), a.word_c8(&ctx)], [0xffff; 4]);
+            assert_eq!(a.field_84(&ctx), 200);
+            assert_eq!([a.field_8a(&ctx), a.field_8b(&ctx), a.field_90(&ctx)], [1; 3]);
+            assert_eq!(a.sound(&ctx), 0xffff_ffff);
+            assert_eq!([a.training_progress(&ctx), a.amount(&ctx)], [0; 2]);
+            assert_eq!([0, 1, 2, 3].map(|c| a.watch(&ctx, c)), [0; 4]);
+            assert_eq!([a.progress(&ctx), a.field_7e(&ctx), a.word_c2(&ctx)], [0; 3]);
         }
         assert_eq!([ctx.rd16(list), ctx.rd16(list + 6), ctx.rd8(list + 0x42) as u16], [0; 3]);
         for clan in 0..4 {

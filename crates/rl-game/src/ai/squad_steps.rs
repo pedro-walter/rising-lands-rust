@@ -384,7 +384,7 @@ pub fn grant_workers(ctx: &mut Ctx, args: u32, edi: u32) -> u32 {
     if state::has_free_slot(ctx) & 0xff == 0 {
         return NO;
     }
-    if groups::has_room(ctx, b.addr.wrapping_add(0xc), 1, b.addr as u16) & 0xff == 0 {
+    if groups::has_room(ctx, b.members().addr, 1, b.addr as u16) & 0xff == 0 {
         return NO;
     }
     let (owner, tile) = (b.owner(ctx), b.tile(ctx));

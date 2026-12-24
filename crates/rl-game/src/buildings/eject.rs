@@ -26,9 +26,9 @@ pub fn eject_units(ctx: &mut Ctx, id: u16, esi: u32, edi: u32) -> u32 {
     // Six saved registers, 0x14 bytes of locals, the argument word and the return address of each
     // call.
     ctx.with_stack(0x30, |ctx, _| {
-        let b = Building::at(id as u32).addr;
-        let list = b.wrapping_add(0xc);
-        let kind = ctx.rd8(b.wrapping_add(8));
+        let b = Building::at(id as u32);
+        let list = b.members().addr;
+        let kind = b.kind(ctx);
         if kind == 8 {
             let n = groups::len_reg(ctx, list) as u16;
             let mut last = None;
@@ -49,7 +49,7 @@ pub fn eject_units(ctx: &mut Ctx, id: u16, esi: u32, edi: u32) -> u32 {
             pick_clear_tile(ctx, id)
         } else {
             let near = free_tile_near_corner(ctx, id, esi, edi);
-            ctx.wr16(b.wrapping_add(0x7c), near as u16);
+            b.set_field_7c(ctx, near as u16);
             corner_tile(ctx, id, esi, edi)
         } as u16;
         let n = groups::len_reg(ctx, list) as u16;
@@ -62,7 +62,7 @@ pub fn eject_units(ctx: &mut Ctx, id: u16, esi: u32, edi: u32) -> u32 {
             state::commit_word_76(ctx, unit);
             lifecycle::teleport(ctx, unit, tile);
             unit_event(ctx, unit, 0x42, 0);
-            let target = ctx.rd16(b.wrapping_add(0x7c));
+            let target = b.field_7c(ctx);
             orders::send_to(ctx, unit, target);
             return taken;
         }

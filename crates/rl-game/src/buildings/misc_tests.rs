@@ -89,7 +89,7 @@ fn the_player_hears_the_first_hit_and_the_collapse() {
     assert_eq!(keys(ctx), [Some(0x1_0100), Some(0x1_0000)]);
     assert_eq!(ctx.rd8(BYTE_4DFB9B.addr), 1);
     for r in [h, first] {
-        crate::sound::release_channel_at_jump(ctx, r.addr + 0x100);
+        crate::sound::release_channel_at_jump(ctx, r.sound_addr());
         r.set_sound(ctx, NO_SOUND);
     }
     // The first hit's change sound is not heard again.
@@ -545,8 +545,8 @@ fn a_type_4_counts_up_to_five_deliveries_while_it_has_room() {
     let mut b = town();
     let ctx = &mut b.ctx();
     let h = house(ctx, ID, HUMAN, 4, AT);
-    let word_78 = |ctx: &Ctx| ctx.rd16(h.addr + 0x78);
-    ctx.wr16(h.addr + 0x78, 4);
+    let word_78 = |ctx: &Ctx| h.link(ctx);
+    h.set_link(ctx, 4);
     deliver(ctx, 1, 10, HUMAN, ID);
     assert_eq!(word_78(ctx), 5);
     deliver(ctx, 1, 10, HUMAN, ID);

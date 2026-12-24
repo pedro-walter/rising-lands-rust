@@ -47,23 +47,15 @@ struct D {
     /// The caller's EDX (the tile's y), whole.
     y: u32,
     id: u16,
-    r: u32,
+    r: Building,
     pct: u16,
     si: u16,
     di: u16,
 }
 
 impl D {
-    fn rd8(&self, ctx: &Ctx, off: u32) -> u8 {
-        ctx.rd8(self.r + off)
-    }
-
-    fn rd16(&self, ctx: &Ctx, off: u32) -> u16 {
-        ctx.rd16(self.r + off)
-    }
-
     fn owner(&self, ctx: &Ctx) -> u8 {
-        self.rd8(ctx, 4)
+        self.r.owner(ctx)
     }
 
     /// The low byte of the caller's EBX (the tile), added to the animation counters.
@@ -73,7 +65,7 @@ impl D {
 
     /// States 3, 4 and 5: the building is finished (or collapsing).
     fn finished(&self, ctx: &Ctx) -> bool {
-        matches!(self.rd8(ctx, 5), 3..=5)
+        matches!(self.r.state(ctx), 3..=5)
     }
 
     fn unit(&self, ctx: &mut Ctx) -> bool {
@@ -82,7 +74,7 @@ impl D {
 
     /// The overlay of a building with alternate progress, as `kind`.
     fn overlay(&self, ctx: &mut Ctx, kind: u8) {
-        if self.rd16(ctx, 6) != 0 {
+        if self.r.alternate_progress(ctx) != 0 {
             overlay::draw(ctx, self.si, self.di, self.tile, self.id, kind);
         }
     }
@@ -168,7 +160,7 @@ fn rise_over(pct: u16, h: i32) -> i32 {
 /// plus a shake (floored at 0), its bottom to `di + bottom` plus a shake (at most the view's),
 /// its right to `w * 32`; the picture moves right by a third shake.
 fn shake(ctx: &mut Ctx, d: &mut D, bottom: u16) -> bool {
-    if d.rd8(ctx, 5) != 3 || d.unit(ctx) {
+    if d.r.state(ctx) != 3 || d.unit(ctx) {
         return false;
     }
     shake_always(ctx, d, bottom);
@@ -178,7 +170,7 @@ fn shake(ctx: &mut Ctx, d: &mut D, bottom: u16) -> bool {
 /// The shake itself (see [`shake`]).
 fn shake_always(ctx: &mut Ctx, d: &mut D, bottom: u16) {
     let low = shake_step(ctx).wrapping_add(d.di).wrapping_add(bottom);
-    let top = shake_step(ctx).wrapping_add(d.di).wrapping_add(0xc8).wrapping_sub(d.rd16(ctx, 0x84));
+    let top = shake_step(ctx).wrapping_add(d.di).wrapping_add(0xc8).wrapping_sub(d.r.field_84(ctx));
     d.di = floor0(top);
     let low = below_bottom(ctx, low);
     map::set_view(ctx, 0, d.di, VIEW_W.get(ctx) << 5, low);
@@ -218,7 +210,7 @@ pub fn draw(ctx: &mut Ctx, x: u16, y: u32, tile: u16, esi: u16, edi: u16) {
     if id != 0xffff
         && buildings::state(ctx, id) as u8 != 3
         && buildings::owner(ctx, id).0 as u8 != owner_shown
-        && ctx.rd8(Building::at(id as u32).addr + 0x110 + owner_shown as u32) == 0
+        && Building::at(id as u32).watch(ctx, owner_shown as u32) == 0
     {
         return;
     }
@@ -226,7 +218,7 @@ pub fn draw(ctx: &mut Ctx, x: u16, y: u32, tile: u16, esi: u16, edi: u16) {
         return;
     }
     map::save_view(ctx);
-    let mut d = D { tile, x, y, id: 0xffff, r: 0, pct: 0, si: esi, di: edi };
+    let mut d = D { tile, x, y, id: 0xffff, r: Building::from_addr(0), pct: 0, si: esi, di: edi };
     let class = ctx.rd8(TILE_CLASS_PTR.get(ctx) + tile as u32);
     let drawn = if class == TERRAIN_MARKERS.get(ctx, 0) {
         marker(ctx, &mut d, x, y as u16, false)
@@ -250,19 +242,19 @@ fn marker(ctx: &mut Ctx, d: &mut D, x: u16, y: u16, second: bool) -> bool {
     if id == 0xffff {
         return false;
     }
-    d.r = Building::at(id as u32).addr;
+    d.r = Building::at(id as u32);
     d.si = x;
     d.di = y;
     let pct = buildings::build_percent(ctx, id) as u16;
     let top = floor0((rise(pct, 0x20) + sx(y)) as u16);
     map::set_view(ctx, floor0(x), top, view_right(ctx), view_bottom(ctx));
-    let f7c = d.rd16(ctx, 0x7c);
+    let f7c = d.r.field_7c(ctx);
     if !second {
         put(ctx, x, y, f7c.wrapping_add(0x1cc0));
     } else if f7c == 0 {
-        put(ctx, x, y, 0x1d98 + d.rd8(ctx, 0x76) as u16);
+        put(ctx, x, y, 0x1d98 + d.r.level(ctx) as u16);
     } else {
-        put(ctx, x.wrapping_add(5), y.wrapping_add(4), 0x1db8 + d.rd8(ctx, 0x76) as u16);
+        put(ctx, x.wrapping_add(5), y.wrapping_add(4), 0x1db8 + d.r.level(ctx) as u16);
     }
     true
 }
@@ -276,9 +268,9 @@ fn tail(ctx: &mut Ctx, d: &D, x: u16, y: u16) {
     let marks = id != 0xffff
         && has_group_unit(ctx, id) as u8 != 0
         && ctx.rd8(TILE_CLASS_PTR.get(ctx) + d.tile as u32) != TERRAIN_MARKERS.get(ctx, 0)
-        && ctx.rd8(Building::at(id as u32).addr + 5) != 3;
+        && Building::at(id as u32).state(ctx) != 3;
     if marks {
-        let owner = ctx.rd8(Building::at(id as u32).addr + 4);
+        let owner = Building::at(id as u32).owner(ctx);
         if id == CLAN_BUILDING.get(ctx, owner as u32) && LIST_OWNER.get(ctx) == owner {
             draw::draw_corners(ctx, id, d.si as u32, d.di as u32, id as u32);
         }
@@ -286,7 +278,7 @@ fn tail(ctx: &mut Ctx, d: &D, x: u16, y: u16) {
             return;
         }
         if id != GAUGE_BUILDING.get(ctx) {
-            let owner = ctx.rd8(Building::at(id as u32).addr + 4);
+            let owner = Building::at(id as u32).owner(ctx);
             if id != CLAN_BUILDING.get(ctx, owner as u32) {
                 return;
             }
@@ -352,7 +344,7 @@ fn picture(ctx: &mut Ctx, d: &mut D, image: u16, x: u16) -> bool {
     d.si = x.wrapping_sub(p.dx);
     d.di = (d.y as u16).wrapping_sub(p.dy);
     d.pct = buildings::build_percent(ctx, id) as u16;
-    d.r = Building::at(id as u32).addr;
+    d.r = Building::at(id as u32);
     (p.draw)(ctx, d);
     true
 }
@@ -483,7 +475,7 @@ fn p30d(ctx: &mut Ctx, d: &mut D) {
             rise_low(ctx, d, 0x61, 0x1bb5);
         } else {
             rise_high(ctx, d, 0x61, 0x1bb5);
-            let level = 0x1bcf + d.rd8(ctx, 0x76) as u16;
+            let level = 0x1bcf + d.r.level(ctx) as u16;
             put_all(
                 ctx,
                 d,
@@ -503,11 +495,11 @@ fn p30d(ctx: &mut Ctx, d: &mut D) {
         put(ctx, si.wrapping_add(3), di.wrapping_add(0xa), frame(0x1bb7, loops(ctx).wrapping_add(t), 7));
         put(ctx, si.wrapping_add(0x2b), di, frame(0x1bbf, loops(ctx).wrapping_add(t), 7));
         put(ctx, si.wrapping_add(0x3c), di.wrapping_add(0x17), frame(0x1bc7, loops(ctx).wrapping_add(t), 7));
-        let s = if d.rd8(ctx, 0x74) != 0 { frame(0x1bd7, loops(ctx).wrapping_add(t), 7) } else { 0x1bd7 };
+        let s = if d.r.training_active(ctx) != 0 { frame(0x1bd7, loops(ctx).wrapping_add(t), 7) } else { 0x1bd7 };
         put(ctx, si.wrapping_add(0xc), di.wrapping_add(0x2e), s);
         let fill = Storage::at(own as u32).fill(ctx);
         put(ctx, si.wrapping_add(0x15), di.wrapping_add(0x10), 0x1bdf + fill as u16);
-        let level = d.rd8(ctx, 0x76);
+        let level = d.r.level(ctx);
         if level < 8 {
             put(ctx, si.wrapping_add(0x40), di.wrapping_add(0x29), 0x1bcf + level as u16);
         } else {
@@ -570,14 +562,14 @@ fn p343(ctx: &mut Ctx, d: &mut D) {
     if d.unit(ctx) {
         tint(ctx, si, di, 0x1c0a, own);
         put(ctx, si.wrapping_add(7), di.wrapping_add(0x1c), frame(0x1c2b, loops(ctx).wrapping_add(t), 7));
-        let wave = d.rd8(ctx, 0x74) != 0 || crt_rand(ctx) as i32 % 800 == 0;
+        let wave = d.r.training_active(ctx) != 0 || crt_rand(ctx) as i32 % 800 == 0;
         let s = if wave { frame(0x1c0b, loops(ctx).wrapping_add(t), 0x1f) } else { 0x1c0b };
         put(ctx, si.wrapping_add(0x32), di.wrapping_sub(0x30), s);
-        put(ctx, si.wrapping_add(0x56), di.wrapping_add(0x30), 0x1c35 + d.rd8(ctx, 0x76) as u16);
+        put(ctx, si.wrapping_add(0x56), di.wrapping_add(0x30), 0x1c35 + d.r.level(ctx) as u16);
         let s = if shake_mod(ctx, 0x14) == 0 { frame(0x1c33, loops(ctx).wrapping_add(t), 1) } else { 0x1c33 };
         put(ctx, si.wrapping_add(0x27), di.wrapping_add(0x5c), s);
     } else {
-        let level = 0x1c35 + d.rd8(ctx, 0x76) as u16;
+        let level = 0x1c35 + d.r.level(ctx) as u16;
         plain(
             ctx,
             d,
@@ -596,15 +588,15 @@ fn p35e(ctx: &mut Ctx, d: &mut D) {
     shake(ctx, d, 0x71);
     let (si, di, own, t) = (d.si, d.di, d.owner(ctx), d.t());
     if d.unit(ctx) {
-        if d.rd8(ctx, 5) == 4 {
+        if d.r.state(ctx) == 4 {
             // Only state 3 shakes, so EDI is still the caller's EDX less the offset.
             let (x, y, edi) = (d.x, d.y, d.y.wrapping_sub(0x2f));
             draw::draw_charged_work(ctx, sx(x) as u32, sx(y as u16) as u32, d.id as u32, edi);
         }
         tint(ctx, si, di, 0x1c3e, own);
         put(ctx, si.wrapping_add(0x28), di.wrapping_add(0x1f), frame(0x1c3f, loops(ctx).wrapping_add(t), 7));
-        put(ctx, si.wrapping_add(9), di.wrapping_add(0x2e), 0x1c47 + d.rd8(ctx, 0x76) as u16);
-        let s = if d.rd8(ctx, 0x74) != 0 {
+        put(ctx, si.wrapping_add(9), di.wrapping_add(0x2e), 0x1c47 + d.r.level(ctx) as u16);
+        let s = if d.r.training_active(ctx) != 0 {
             0x1c4f + ((d.tile as u32).wrapping_add(ctx.rd32(LOOP_FLAGS.addr)) % 3) as u16
         } else {
             0x1c4f
@@ -674,7 +666,7 @@ fn p390(ctx: &mut Ctx, d: &mut D) {
         }
         return;
     }
-    if d.rd8(ctx, 5) == 3 {
+    if d.r.state(ctx) == 3 {
         shake_always(ctx, d, 0x45);
     }
     put(ctx, d.si, d.di, frame(0x1c70, anim(ctx).wrapping_add(d.t()), 7));
@@ -713,15 +705,15 @@ fn p3b0(ctx: &mut Ctx, d: &mut D) {
     shake(ctx, d, 0x62);
     let (si, di, own) = (d.si, d.di, d.owner(ctx));
     if d.unit(ctx) {
-        if d.rd8(ctx, 5) == 4 {
+        if d.r.state(ctx) == 4 {
             draw::draw_linked_unit(ctx, d.id);
         }
         tint(ctx, si, di, 0x1c7b, own);
-        put(ctx, si, di.wrapping_add(0x37), 0x1c7c + d.rd8(ctx, 0x76) as u16);
-        put(ctx, si.wrapping_add(0x89), di.wrapping_add(0x37), 0x1c84 + d.rd8(ctx, 0x76) as u16);
-        put(ctx, si.wrapping_add(0x31), di.wrapping_add(0x28), 0x1c8c + d.rd8(ctx, 0x76) as u16);
+        put(ctx, si, di.wrapping_add(0x37), 0x1c7c + d.r.level(ctx) as u16);
+        put(ctx, si.wrapping_add(0x89), di.wrapping_add(0x37), 0x1c84 + d.r.level(ctx) as u16);
+        put(ctx, si.wrapping_add(0x31), di.wrapping_add(0x28), 0x1c8c + d.r.level(ctx) as u16);
     } else {
-        let level = d.rd8(ctx, 0x76) as u16;
+        let level = d.r.level(ctx) as u16;
         plain(
             ctx,
             d,
@@ -747,7 +739,7 @@ fn p3ce(ctx: &mut Ctx, d: &mut D) {
     } else {
         put(ctx, si, di, 0x1c95);
     }
-    if d.rd8(ctx, 8) == 0x14 {
+    if d.r.kind(ctx) == 0x14 {
         draw::draw_scaffold(ctx, si.wrapping_add(0xa), di.wrapping_sub(0x29), d.tile as u32, d.id);
     }
     if unit {
@@ -802,10 +794,10 @@ fn p406(ctx: &mut Ctx, d: &mut D) {
         return;
     }
     shake(ctx, d, 0x39);
-    let base = 0x1cd0u16.wrapping_add((d.rd8(ctx, 0x8a) as u16).wrapping_sub(1) << 2);
+    let base = 0x1cd0u16.wrapping_add((d.r.field_8a(ctx) as u16).wrapping_sub(1) << 2);
     if d.unit(ctx) {
         let own = d.owner(ctx);
-        let s = base.wrapping_add(d.rd8(ctx, 0x76) as u16);
+        let s = base.wrapping_add(d.r.level(ctx) as u16);
         tint(ctx, d.si.wrapping_sub(6), d.di.wrapping_sub(0x19), s, own);
     } else {
         plain(ctx, d, &[(-6, -0x19, base)]);
@@ -840,13 +832,13 @@ fn p42a(ctx: &mut Ctx, d: &mut D) {
     let (si, di, own) = (d.si, d.di, d.owner(ctx));
     if d.unit(ctx) {
         tint(ctx, si, di, 0x1cb6, own);
-        let s = if d.rd16(ctx, 0x7c) > 0xfa { 0x1cb7 } else { 0x1cb8 };
+        let s = if d.r.field_7c(ctx) > 0xfa { 0x1cb7 } else { 0x1cb8 };
         put(ctx, si.wrapping_add(0xf), di.wrapping_add(0x2d), s);
-        let s = if d.rd16(ctx, 0x80) as i16 > 0x7d { 0x1cb9 } else { 0x1cba };
+        let s = if d.r.field_80(ctx) as i16 > 0x7d { 0x1cb9 } else { 0x1cba };
         put(ctx, si.wrapping_add(0x4b), di.wrapping_add(0x31), s);
-        let s = if d.rd16(ctx, 0x82) as i16 > 0xb4 { 0x1cbb } else { 0x1cbc };
+        let s = if d.r.field_82(ctx) as i16 > 0xb4 { 0x1cbb } else { 0x1cbc };
         put(ctx, si.wrapping_add(0x5e), di.wrapping_add(0x45), s);
-        let s = if d.rd16(ctx, 0x7e) as i16 > 0x50 { 0x1cbd } else { 0x1cbe };
+        let s = if d.r.field_7e(ctx) as i16 > 0x50 { 0x1cbd } else { 0x1cbe };
         put(ctx, si.wrapping_add(0x30), di.wrapping_add(0x61), s);
     } else {
         plain(ctx, d, &PIECES);
@@ -860,14 +852,14 @@ fn p436(ctx: &mut Ctx, d: &mut D) {
         return;
     }
     shake(ctx, d, 0x45);
-    let b8a = d.rd8(ctx, 0x8a) as u16;
+    let b8a = d.r.field_8a(ctx) as u16;
     let base = 0x1d50u16.wrapping_add(b8a.wrapping_sub(1) << 1);
     if d.unit(ctx) {
         let own = d.owner(ctx);
-        let level = d.rd8(ctx, 0x76);
+        let level = d.r.level(ctx);
         tint(ctx, d.si, d.di, base.wrapping_add(level as u16), own);
-        if d.rd8(ctx, 0x76) == 1 {
-            let s = 0x1fd4 + d.rd8(ctx, 0x8a) as u16;
+        if d.r.level(ctx) == 1 {
+            let s = 0x1fd4 + d.r.field_8a(ctx) as u16;
             put(ctx, d.si.wrapping_sub(0xd), d.di.wrapping_sub(0x14), s);
         }
     } else {

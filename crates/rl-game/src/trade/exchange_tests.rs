@@ -16,7 +16,7 @@ fn building_with(ctx: &mut crate::port::Ctx, members: &[(u16, u8)]) -> u32 {
         ctx.wr16(SLOTS + 0x14 + i * 2, 0xffff);
     }
     ctx.wr16(SLOTS + 0x14, 3);
-    let list = Building::at(3).addr + 0xc;
+    let list = Building::at(3).members().addr;
     ctx.wr16(list, 0);
     for (id, kind) in members {
         crate::groups::add(ctx, list, 1, *id);

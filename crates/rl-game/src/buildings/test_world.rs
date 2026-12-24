@@ -73,9 +73,7 @@ pub fn town() -> FlatBackend {
 /// slots; its record is cleared first.
 pub fn house(ctx: &mut Ctx, id: u16, owner: u8, kind: u8, tile: u16) -> Building {
     let b = Building::at(id as u32);
-    for i in 0..Building::STRIDE {
-        ctx.wr8(b.addr + i, 0);
-    }
+    ctx.wr_bytes(b.addr, &[0; Building::STRIDE as usize]);
     b.set_owner(ctx, owner);
     b.set_kind(ctx, kind);
     b.set_tile(ctx, tile);
@@ -91,7 +89,7 @@ pub fn house(ctx: &mut Ctx, id: u16, owner: u8, kind: u8, tile: u16) -> Building
 
 /// The address of the group list of a building.
 pub fn list(b: Building) -> u32 {
-    b.addr + 0xc
+    b.members().addr
 }
 
 /// A unit of `owner` and `kind` on `tile` that is in the group list of the building (kind 1).

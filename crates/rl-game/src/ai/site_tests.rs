@@ -6,11 +6,11 @@ use super::building_steps::*;
 use super::steps::{CLAN, NO, YES};
 use super::{ghosts, scans};
 use crate::layout::CAMPAIGN_MISSION;
+use crate::layout::buildings::{Building, BuildingType};
 use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, Mem};
 
 const ARGS: u32 = 0x60_0000;
-const BUILDINGS: u32 = 0x49a0c8;
 
 fn set_args(ctx: &mut Ctx, a: [u32; 4], clan: u32) {
     for (i, v) in a.iter().enumerate() {
@@ -21,10 +21,10 @@ fn set_args(ctx: &mut Ctx, a: [u32; 4], clan: u32) {
 
 /// A building record in use: owner, state, type.
 fn building(ctx: &mut Ctx, id: u32, owner: u8, state: u8, kind: u8) {
-    let at = BUILDINGS + id * 0x114;
-    ctx.wr8(at + 4, owner);
-    ctx.wr8(at + 5, state);
-    ctx.wr8(at + 8, kind);
+    let b = Building::at(id);
+    b.set_owner(ctx, owner);
+    b.set_state(ctx, state);
+    b.set_kind(ctx, kind);
 }
 
 #[test]
@@ -47,18 +47,18 @@ fn capacity_of_a_building_type() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     for kind in [0u32, 5, 0xe, 0x13, 0x14] {
-        ctx.wr8(0x495d9e + 52 * kind, 6);
+        BuildingType::at(kind).set_extent(&mut ctx, 6);
     }
     ctx.wr8(0x495be8, 2);
     let cap = |ctx: &mut Ctx, k| scans::type_capacity(ctx, k);
     assert_eq!((cap(&mut ctx, 0), cap(&mut ctx, 5), cap(&mut ctx, 0x14)), (6, 6, 6));
     assert_eq!((cap(&mut ctx, 0xe), cap(&mut ctx, 0x13)), (5, 4));
     // A capacity of 0 for type 0xe underflows, as the original.
-    ctx.wr8(0x495d9e + 52 * 0xe, 0);
+    BuildingType::at(0xe).set_extent(&mut ctx, 0);
     assert_eq!(cap(&mut ctx, 0xe), u32::MAX);
     set_args(&mut ctx, [0x13, 0, 0, 0], 1);
     assert_eq!(building_needs_worker(&mut ctx, ARGS), YES);
-    ctx.wr8(0x495d9e + 52 * 0x13, 2);
+    BuildingType::at(0x13).set_extent(&mut ctx, 2);
     assert_eq!(building_needs_worker(&mut ctx, ARGS), NO);
 }
 

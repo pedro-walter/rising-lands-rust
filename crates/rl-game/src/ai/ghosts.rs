@@ -159,9 +159,9 @@ pub fn from_centre_tile(ctx: &mut Ctx, centre: u32, kind: u8) -> u32 {
 pub fn tile_blocked(ctx: &mut Ctx, id: u16, tile: u16) -> u32 {
     let b = Building::at(id as u32);
     let origin = b.tile(ctx) as u32;
-    let kind = ctx.rd8(b.addr + 8);
-    let ty = 0x495d8c + 0x34 * kind as u32;
-    let (width, height) = (ctx.rd16(ty) as u32, ctx.rd16(ty + 2) as u32);
+    let kind = b.kind(ctx);
+    let ty = crate::layout::buildings::BuildingFootprint::at(kind as u32);
+    let (width, height) = (ty.width(ctx) as u32, ty.height(ctx) as u32);
     let mut eax = height;
     let mut cy = 0u32;
     while (cy as u16) < height as u16 {

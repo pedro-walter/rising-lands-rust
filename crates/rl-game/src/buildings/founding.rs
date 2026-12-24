@@ -135,12 +135,12 @@ pub fn found(ctx: &mut Ctx, tile: u32, kind: u8, clan: u8) -> u32 {
             b.set_progress(ctx, 1);
             b.set_alternate_progress(ctx, 0);
             mark_on_map(ctx, i & 0xffff, edx);
-            groups::clear(ctx, b.addr + 0xc);
+            groups::clear(ctx, b.members().addr);
             if kind == KIND_9 || kind == KIND_C {
                 b.set_owner(ctx, clan);
             }
             let slots = t.extent(ctx);
-            groups::reset(ctx, b.addr + 0xc, slots as u16);
+            groups::reset(ctx, b.members().addr, slots as u16);
             i
         }
     })
@@ -186,7 +186,7 @@ mod tests {
         assert_eq!((entry(1, FOOD).amount(&ctx), entry(1, STONE).amount(&ctx)), (90, 35));
         // (90 + 35) / 2 storages = 62, 62 * 7 / 100 = 4.
         assert_eq!(s.fill(&ctx), 4);
-        assert_eq!(ctx.rd16(n.addr + 0xc + 2), 3);
+        assert_eq!(n.members().slots(&ctx), 3);
         // Too poor.
         entry(1, STONE).set_amount(&mut ctx, 4);
         assert_eq!(found(&mut ctx, 0x0505, 2, 1), 0xffff);

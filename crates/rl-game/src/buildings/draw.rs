@@ -504,10 +504,10 @@ mod tests {
         draw_scaffold(&mut ctx, 30, 40, 0, 0);
         assert_eq!(pixel(&ctx, 30, 40), 0);
         // With a member unit (kind 1 value 9 in the list), the top piece animates.
-        let list = rec.addr + 0xc;
-        ctx.wr16(list + 2, 1);
-        ctx.wr8(list + 0x42, 1);
-        ctx.wr16(list + 6, 9);
+        let list = rec.members();
+        list.set_slots(&mut ctx, 1);
+        list.set_kinds(&mut ctx, 0, 1);
+        list.set_values(&mut ctx, 0, 9);
         crate::layout::units::UNITS_PTR.set(&mut ctx, 0x0080_0000);
         crate::layout::units::Unit::from_addr(0x0080_0000).offset(9).set_kind(&mut ctx, 9);
         TICK_COUNTER.set(&mut ctx, 2);

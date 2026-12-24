@@ -7,6 +7,7 @@ use crate::buildings::roster;
 use crate::economy::stock;
 use crate::layout::TICK_COUNTER;
 use crate::layout::ai::AiClan;
+use crate::layout::buildings::Building;
 use crate::layout::players::{ClanState, PLAYERS_PTR};
 use crate::port::{Ctx, Mem, port};
 use crate::rules::Fix;
@@ -17,7 +18,6 @@ pub const ECON: u32 = 0x51ba3c;
 const BUILD_TEMPLATES: u32 = 0x498c24;
 /// Per-clan stock limits: two words per clan, 6 bytes apart.
 const STORAGE: u32 = 0x4dfb2c;
-const BUILDINGS: u32 = 0x49a0c8;
 const TASKS: u32 = 0x512320;
 /// The count of the phase array that [`economy_step`] cycles its +0x84 index through (a dword of
 /// the AI's second per-clan table at +0x284).
@@ -126,8 +126,8 @@ pub fn queue_builds(ctx: &mut Ctx, clan: u32) -> u32 {
         if crate::buildings::is_active(ctx, id as u16) == 0 {
             continue;
         }
-        let b = BUILDINGS.wrapping_add(id * 0x114);
-        if ctx.rd8(b.wrapping_add(4)) as u32 != clan || ctx.rd16(b.wrapping_add(6)) == 0 {
+        let b = Building::at(id);
+        if b.owner(ctx) as u32 != clan || b.alternate_progress(ctx) == 0 {
             continue;
         }
         if tasks::find_with(ctx, clan, 2, 1, [id, 0, 0, 0, 0, 0]) == -1 {

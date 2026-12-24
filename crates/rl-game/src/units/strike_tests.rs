@@ -363,7 +363,7 @@ fn house(ctx: &mut Ctx, owner: u8) -> Building {
     let h = build(ctx, HOUSE, owner, 8, THERE);
     h.set_alternate_progress(ctx, 0);
     h.set_progress(ctx, 1000);
-    ctx.wr32(h.addr + 0x100, NO_SOUND);
+    h.set_sound(ctx, NO_SOUND);
     stand(ctx, HOUSE, THERE);
     h
 }

@@ -30,20 +30,19 @@ use crate::rules::Fix;
     clobbers = "eax, edx, ebx, ecx, eflags"
 )]
 pub fn deliver(ctx: &mut Ctx, kind: u8, amount: u16, clan: u8, id: u16) {
-    let b = Building::at(id as u32).addr;
-    let at = |o: u32| b.wrapping_add(o);
+    let b = Building::at(id as u32);
     let mut left: u16 = 0;
     let mut amount = amount;
-    if ctx.rd8(at(8)) == 4 {
-        let room = groups::has_room(ctx, at(0xc), 1, id);
+    if b.kind(ctx) == 4 {
+        let room = groups::has_room(ctx, b.members().addr, 1, id);
         if room & 0xff != 0 {
-            let n = ctx.rd16(at(0x78));
+            let n = b.link(ctx);
             if n < 5 {
-                ctx.wr16(at(0x78), n + 1);
+                b.set_link(ctx, n + 1);
             }
         } else {
             crate::buildings::events::remove_building(ctx, id as u32);
-            let tile = ctx.rd16(at(2)).wrapping_add(0x200);
+            let tile = b.tile(ctx).wrapping_add(0x200);
             scan::add_markers(ctx, tile, 1, 1);
         }
     } else {
@@ -71,8 +70,8 @@ pub fn deliver(ctx: &mut Ctx, kind: u8, amount: u16, clan: u8, id: u16) {
     if left == 0 {
         return;
     }
-    let tile = ctx.rd16(at(2));
-    let at_tile = match ctx.rd8(at(8)) {
+    let tile = b.tile(ctx);
+    let at_tile = match b.kind(ctx) {
         3 if kind == 1 => tile.wrapping_add(0x202),
         3 => tile.wrapping_add(3),
         2 => tile.wrapping_add(0x303),

@@ -17,7 +17,7 @@ const CLAN_SLOTS: u32 = 0x4e296c;
 /// first, the unit itself is owned by 0xc8 and joins the leader ([`join_leader`]); the leader is
 /// set to state 0xe. The unit is set to state 0xe in both cases.
 pub(crate) fn spawn_into(ctx: &mut Ctx, slot: u16, kind: u8, owner: u8) {
-    let b = Building::at(slot as u32).addr;
+    let b = Building::at(slot as u32);
     let unit;
     if class_0b_11(ctx, kind as u32) & 0xff != 0 {
         let c = occupied_centre(ctx, slot);
@@ -31,7 +31,7 @@ pub(crate) fn spawn_into(ctx: &mut Ctx, slot: u16, kind: u8, owner: u8) {
         unit = spawn(ctx, c & 0xffff, 1, kind, owner);
     }
     set_state(ctx, unit as u16, 0xe);
-    groups::add(ctx, b.wrapping_add(0xc), 1, unit as u16);
+    groups::add(ctx, b.members().addr, 1, unit as u16);
 }
 
 /// Guest `0x464a82`: at the first building in the slots of clan `clan` (ten words, none being

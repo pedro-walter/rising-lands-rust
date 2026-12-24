@@ -4,13 +4,13 @@
 
 use super::{counter, d6c, squads, tasks};
 use crate::layout::ai::{AI_ZONES, AiClanC, ai_zone};
+use crate::layout::buildings::Building;
 use crate::layout::units::{UNITS_PTR, Unit, unit};
 use crate::misc::util::dist_sq;
 use crate::port::{Ctx, Mem, port};
 use crate::rules::Fix;
 use crate::units::{orders, records, state};
 
-const BUILDINGS: u32 = 0x49a0c8;
 /// The value of a unit type to the AI (a dword per type), summed when it hands out units.
 const UNIT_VALUES: u32 = 0x498cf4;
 /// A byte per unit type in each [`AiClanC`] (from +0x1128): whether the AI may train it now.
@@ -349,8 +349,8 @@ pub fn zone_attack(ctx: &mut Ctx, z: u32, idx: u32) {
     let building = target & 0x8000 != 0;
     let masked = target & 0x7fff;
     let need = if building {
-        let b = BUILDINGS.wrapping_add(masked.wrapping_mul(crate::layout::buildings::Building::STRIDE));
-        (ctx.rd16(b.wrapping_add(0xa)) as i32).wrapping_sub(ctx.rd16(b.wrapping_add(6)) as i32)
+        let b = Building::at(masked);
+        (b.progress(ctx) as i32).wrapping_sub(b.alternate_progress(ctx) as i32)
     } else {
         unit_rec(ctx, target).health(ctx) as i32
     };

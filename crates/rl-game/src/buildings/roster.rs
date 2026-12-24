@@ -3,8 +3,8 @@
 
 use crate::groups;
 use crate::layout::buildings::{
-    BUILDING_TABLE_4DD6E8, BUILDING_TYPE_ENABLED, Building, CLAN_BUILDING, EXTENT_ADJUST, TYPE_8_LIMIT, TYPE_10_TABLE,
-    TYPE_11_TABLE,
+    BUILDING_TABLE_4DD6E8, BUILDING_TYPE_ENABLED, Building, BuildingType, CLAN_BUILDING, EXTENT_ADJUST, TYPE_8_LIMIT,
+    TYPE_10_TABLE, TYPE_11_TABLE,
 };
 use crate::misc;
 use crate::port::{Ctx, Mem, Regs, port};
@@ -19,8 +19,6 @@ const INI_KEY: u32 = 0x494261;
 const INI_DEFAULT: u32 = 0x494260;
 /// The `sscanf` format of one value.
 const INI_FORMAT: u32 = 0x494267;
-/// The section names, 0x34 bytes apart, from this address (the `0x13` byte of each type record).
-const SECTION_NAMES: u32 = 0x495d8c + 0x13;
 /// Values read from the INI line: the number of comma separated entries.
 const INI_VALUES: u16 = 0x1b;
 
@@ -44,7 +42,7 @@ pub fn load_damage_table(ctx: &mut Ctx, kind: u8) {
     // Five saved registers and 0x104 bytes of locals: the line and, at +0xfc, the value read.
     ctx.with_stack(0x118, |ctx, buf| {
         let out = buf + 0xfc;
-        let section = ctx.host_cstr(SECTION_NAMES.wrapping_add(kind as u32 * 0x34));
+        let section = ctx.host_cstr(BuildingType::at(kind as u32).name());
         let (key, default, file) = (ctx.host_cstr(INI_KEY), ctx.host_cstr(INI_DEFAULT), ctx.host_cstr(INI_FILE));
         let (_, text) = ctx.host().win32.get_private_profile_string(&section, &key, &default, 0xfa, &file);
         ctx.host_wr_bytes(buf, &text);
@@ -68,7 +66,7 @@ pub fn load_damage_table(ctx: &mut Ctx, kind: u8) {
 /// building `id`.
 #[port(0x41a4c4, frame = 0x8, abi = "eax=id:u16 -> eax", check = 0x289e_ca9b, clobbers = "eflags")]
 pub fn count_group_kind_9(ctx: &mut Ctx, id: u16) -> u32 {
-    groups::count_matching(ctx, Building::at(id as u32).addr + 0xc, 1, 9)
+    groups::count_matching(ctx, Building::at(id as u32).members().addr, 1, 9)
 }
 
 /// Guest `0x41a5b8`: whether building `id` holds a unit in its group list at +0xc, in AL: for a
@@ -78,7 +76,7 @@ pub fn count_group_kind_9(ctx: &mut Ctx, id: u16) -> u32 {
 #[port(0x41a5b8, frame = 0x8, abi = "eax=id:u16 -> eax", check = 0x289e_ca9b, clobbers = "eflags")]
 pub fn has_group_unit(ctx: &mut Ctx, id: u16) -> u32 {
     let b = Building::at(id as u32);
-    let list = b.addr + 0xc;
+    let list = b.members().addr;
     let kind = b.kind(ctx);
     let r = if kind == 0x15 {
         groups::has_plain_unit(ctx, list)
@@ -105,9 +103,9 @@ pub fn demote_building(ctx: &mut Ctx, clan: u8) {
     }
     let list = group_list(clan, kind);
     groups::remove(ctx, list, 3, 0x14);
-    ctx.wr8(b.addr + 8, 0x14);
-    ctx.wr8(b.addr + 0x75, 0);
-    ctx.wr16(b.addr + 0x80, 0x14);
+    b.set_kind(ctx, 0x14);
+    b.set_level_rising(ctx, 0);
+    b.set_field_80(ctx, 0x14);
 }
 
 /// The group list of building type `kind` for `clan`: 0x68 bytes per type, 0x8f0 per clan from
@@ -189,7 +187,11 @@ pub fn rebuild_group_list(ctx: &mut Ctx, clan: u8, kind: u8) {
 /// The keys of the per-type values read by `0x418c70` (`TMPSCONSTRUCTION`, `COUTPATATE`,
 /// `COUTROCHE`), their defaults and where in the type record they go, then the key of the
 /// display name.
-const TYPE_INI_INTS: [(u32, u32, u32); 3] = [(0x49426a, 300, 0x0), (0x49427b, 5, 0x8), (0x494286, 5, 0xa)];
+const TYPE_INI_INTS: [(u32, u32, fn(BuildingType, &mut Ctx, u16)); 3] = [
+    (0x49426a, 300, |t, ctx, v| t.set_build_time(ctx, v)),
+    (0x49427b, 5, |t, ctx, v| t.set_field_08(ctx, v)),
+    (0x494286, 5, |t, ctx, v| t.set_field_0a(ctx, v)),
+];
 const TYPE_INI_NAME_KEY: u32 = 0x494290;
 /// The `DIVERS` values read by `0x418c70`: section, key, default and the word they go to, in the
 /// order they are read (`VEGETREPOUSSE`, `COUTNOVAPATATE`, `COUTNOVAROCHE`, `DEBITTOTALNOVA`,
@@ -221,12 +223,12 @@ pub fn load_ini(ctx: &mut Ctx) {
     load_damage_table(ctx, 0xa);
     let file = ctx.host_cstr(INI_FILE);
     for kind in 0..22u32 {
-        let name = SECTION_NAMES + kind * 0x34;
-        let rec = name - 0x13;
-        for (key, default, off) in TYPE_INI_INTS {
+        let rec = BuildingType::at(kind);
+        let name = rec.name();
+        for (key, default, set) in TYPE_INI_INTS {
             let (section, key) = (ctx.host_cstr(name), ctx.host_cstr(key));
             let v = ctx.host().win32.get_private_profile_int(&section, &key, default, &file);
-            ctx.wr16(rec + 4 + off, v as u16);
+            set(rec, ctx, v as u16);
         }
         let (section, key) = (ctx.host_cstr(name), ctx.host_cstr(TYPE_INI_NAME_KEY));
         let (_, text) = ctx.host().win32.get_private_profile_string(&section, &key, &section, 0x1e, &file);
@@ -258,7 +260,7 @@ pub fn load_ini(ctx: &mut Ctx) {
 )]
 pub fn admits_unit(ctx: &mut Ctx, id: u16, slot: u16, n: u16) -> u32 {
     let b = Building::at(id as u32);
-    let list = b.addr + 0xc;
+    let list = b.members().addr;
     let full = |ctx: &mut Ctx, slot: u16| {
         let w = units::state::word_9a(ctx, slot);
         w as u16 == units::records::stat_word_4(ctx, slot)

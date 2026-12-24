@@ -33,7 +33,7 @@ impl Site {
 
     /// The construction progress word (+0x84), read afresh each time as the original does.
     fn p(&self, ctx: &Ctx) -> u16 {
-        ctx.rd16(self.b.addr + 0x84)
+        self.b.field_84(ctx)
     }
 }
 

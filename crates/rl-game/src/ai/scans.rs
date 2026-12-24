@@ -1,13 +1,12 @@
 //! Queries over the building table, the unit table and the research items that the AI script's
 //! steps use. `docs/re/AI.md`.
 
-use crate::layout::buildings::Building;
+use crate::layout::buildings::{Building, BuildingType};
 use crate::layout::research::ITEM_TABLES;
+use crate::layout::units::MemberList;
 use crate::port::{Ctx, Mem, port};
 use crate::{campaign, groups, research, units};
 
-/// The building type records' byte at +0xe (the extent, here the capacity) of type 0.
-const TYPE_CAPACITY: u32 = 0x495d9e;
 /// Subtracted from the capacity of type 0x13.
 const EXTENT_ADJUST: u32 = 0x495be8;
 
@@ -78,9 +77,10 @@ pub fn units_find_type(ctx: &mut Ctx, kind: u8, owner: u8) -> u32 {
 /// bytes from +0x42) has a member with flag 1 whose word is `value`. The rest of EAX is `list`.
 #[port(0x447451, abi = "eax=list:u32, edx=value:u16 -> eax", check = 0x2a92_1861, clobbers = "edx, eflags")]
 pub fn bag_holds(ctx: &mut Ctx, list: u32, value: u16) -> u32 {
-    let n = ctx.rd16(list);
+    let l = MemberList::from_addr(list);
+    let n = l.len(ctx);
     for i in 0..n {
-        if ctx.rd8(list.wrapping_add(0x42 + i as u32)) == 1 && ctx.rd16(list.wrapping_add(6 + 2 * i as u32)) == value {
+        if l.kinds(ctx, i as u32) == 1 && l.values(ctx, i as u32) == value {
             return (list & !0xff) | 1;
         }
     }
@@ -170,12 +170,12 @@ pub fn will_be_possible(ctx: &mut Ctx, clan: u8, code: u32, kind: u32) -> u32 {
 /// that [`units::kinds::class_b`] accepts (a foot soldier's).
 #[port(0x488e2c, frame = 0x14, abi = "eax=id:u32 -> eax", check = 0x0c80_0ce4, clobbers = "eflags")]
 pub fn foot_unit_count(ctx: &mut Ctx, id: u32) -> u32 {
-    let list = Building::at(id).addr.wrapping_add(0xc);
-    let n = ctx.rd16(list + 2) as u32;
+    let list = Building::at(id).members();
+    let n = list.slots(ctx) as u32;
     let mut count = 0;
     for i in 0..n {
-        if ctx.rd8(list.wrapping_add(0x42 + i)) == 1 {
-            let slot = ctx.rd16(list.wrapping_add(6 + 2 * i));
+        if list.kinds(ctx, i) == 1 {
+            let slot = list.values(ctx, i);
             let kind = units::kind(ctx, slot).0 & 0xff;
             let c = units::kinds::class_b(ctx, kind) & 0xff;
             if c == 1 {
@@ -190,7 +190,7 @@ pub fn foot_unit_count(ctx: &mut Ctx, id: u32) -> u32 {
 /// the kind and the count.
 #[port(0x48927f, frame = 4, abi = "eax=id:u32, edx=n:u8 -> eax", check = 0x5445_3277, clobbers = "edx, eflags")]
 pub fn has_room(ctx: &mut Ctx, id: u32, n: u8) -> u32 {
-    let list = Building::at(id).addr.wrapping_add(0xc);
+    let list = Building::at(id).members().addr;
     groups::has_room(ctx, list, n, n as u16)
 }
 
@@ -198,7 +198,7 @@ pub fn has_room(ctx: &mut Ctx, id: u32, n: u8) -> u32 {
 /// less 1 for type 0xe (0xffffffff for a capacity of 0) and less [`EXTENT_ADJUST`] for type 0x13.
 #[port(0x4892a4, abi = "eax=kind:u32 -> eax", check = 0x0adb_1555, clobbers = "eflags")]
 pub fn type_capacity(ctx: &mut Ctx, kind: u32) -> u32 {
-    let byte = ctx.rd8(TYPE_CAPACITY.wrapping_add(kind.wrapping_mul(52))) as u32;
+    let byte = BuildingType::at(kind).extent(ctx) as u32;
     if kind == 0xe {
         byte.wrapping_sub(1)
     } else if kind == 0x13 {

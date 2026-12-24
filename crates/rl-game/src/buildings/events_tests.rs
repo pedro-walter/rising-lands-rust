@@ -51,7 +51,7 @@ fn occupied_counts_like_the_group_tests() {
     let mut b = town();
     let mut ctx = b.ctx();
     let h = house(&mut ctx, 1, HUMAN, BARRACKS, NEAR);
-    let all = |ctx: &mut Ctx| [BARRACKS, 2, 0x15].map(|k| occupied(ctx, h.addr, k, 1));
+    let all = |ctx: &mut Ctx| [BARRACKS, 2, 0x15].map(|k| occupied(ctx, h, k, 1));
     assert_eq!(all(&mut ctx), [false; 3]);
     member(&mut ctx, h, 1, 0, NEAR);
     assert_eq!(all(&mut ctx), [false, true, true]);

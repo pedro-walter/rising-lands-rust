@@ -945,7 +945,7 @@ fn a_unit_goes_in_through_the_open_door() {
     assert_eq!((h.training_active(&ctx), h.target2(&ctx), h.tag(&ctx)), (1, SLOT, SOLDIER));
     // A building with no room sends it off.
     let (u, h) = at_the_door(&mut ctx);
-    ctx.wr16(h.addr + 0xc, 1);
+    h.members().set_len(&mut ctx, 1);
     enter_building_step(&mut ctx, SLOT);
     assert_eq!((u.state(&ctx), u.on_map(&ctx), u.tile(&ctx)), (7, 1, HERE));
     assert_eq!((SELECTED_UNIT.get(&ctx), h.training_active(&ctx)), (NONE, 0));
