@@ -1,0 +1,30 @@
+# MP-06: `ai-ally` under the `original` rules, 3000 steps (it cannot go past 5083, see there). As `ai`; at counter 100 both copies give the
+# computer clans 2 and 3 3000 of each resource and turn instant building on (debug commands, on both at
+# the same step, as the game would), and the joiner (clan 1) asks clan 2 for an alliance (`diplo 1 2`). The
+# answer comes from clan 2's tick, on the host only: the joiner must get its message (a notice) all the same.
+env RL_MP_AI=1
+args --skip-intro
+ticks 30000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+# The AI's own seed: the lockstep clock starts at 0, which leaves its generator stuck (Park-Miller on 0);
+# a player's clock would not. The host's seed goes to the joiner at the start (C18).
+200t:dbg:poke 498db4 123456789 4
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+251t:shot:$OUT/host-1.png
+310t:dbg:res all 3000 2
+311t:dbg:res all 3000 3
+312t:dbg:instant on
+313t:dbg:diplo 1 2
+3240t:dbg:clas
+3245t:dbg:ents
+3250t:shot:$OUT/host-3000.png
+3251t:quit

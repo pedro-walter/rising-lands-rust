@@ -1,4 +1,5 @@
 # The other copy of `ai-long.host.script` (its own option is off: the host's counts).
+env RL_RULES=fixed
 args --skip-intro
 ticks 80000
 40t:move:400,321

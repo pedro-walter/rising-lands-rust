@@ -83,6 +83,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | MP-03 | Multiplayer: optional computer clans, AI run by the host (done) | MP-02 | opus |
 | MP-04 | Multiplayer: right-click deselect sent as a command (C17) (done) | MP-03 | sonnet |
 | MP-05 | Multiplayer: no movie on an alliance with no name (C16); AI seed in real games | MP-04 | sonnet |
+| MP-06 | Multiplayer: the pairs `ai-ally` and `ai-long` under `fixed`, a short one under `original` (done) | P6-30, P6-48 | opus |
 | P6-01 | Replay coverage of the giants' unreached code (done) | P5-10 | sonnet |
 | P6-02 | Rule fixes of the computer clans (C22 to C25), `RL_RULES` (done) | P5-10, UT-06 | opus |
 | P6-03 | The remaining suspected bugs of the original, `fixed` profile (done) | P6-02, UT-12 | opus |

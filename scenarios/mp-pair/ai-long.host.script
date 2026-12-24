@@ -2,7 +2,10 @@
 # computer clans 2 and 3 3000 of each resource and turn instant building on (debug commands, on both at
 # the same step, as the game would), and the joiner (clan 1) asks clan 2 for an alliance (`diplo 1 2`). The
 # answer comes from clan 2's tick, on the host only: the joiner must get its message (a notice) all the same.
+# Under the `fixed` rules (MP-06): with this much stock the original's own endless loop (C26, goods without free ground) stops the
+# `original` ones at step 5083 since P6-48. `ai-ally-orig` has the alliance under `original`, up to step 3000.
 env RL_MP_AI=1
+env RL_RULES=fixed
 args --skip-intro
 ticks 80000
 40t:move:400,321
