@@ -307,6 +307,7 @@ pub fn load_game(ctx: &mut Ctx, slot: u8) {
             read(ctx, esp, 0x20);
         }
         read(ctx, CAMPAIGN_MISSION.addr, 1);
+        crate::skirmish::loaded(ctx);
         read(ctx, TICK_COUNTER.addr, 4);
         read(ctx, LOOP_FLAGS.addr, 4);
         read(ctx, SAVE_WORD_508F84, 4);
@@ -519,6 +520,7 @@ pub fn load_mission_map(ctx: &mut Ctx) {
     ctx.with_stack(0x140, |ctx, esp| {
         let mission = CAMPAIGN_MISSION.get(ctx);
         mission_map_path(ctx, esp, esp + 0x100, mission);
+        crate::skirmish::loaded(ctx);
         OTHER_UNITS_ALIVE.set(ctx, 0xffff);
         HUMAN_UNITS_ALIVE.set(ctx, 0xffff);
         misc::small::reset_default_table(ctx);
@@ -602,7 +604,8 @@ pub fn load_mission_map(ctx: &mut Ctx) {
 /// name ending in the mission map extension, else the CD drive) like [`load_mission_map`], but
 /// with the mission set to 0x32, the research state unlocked when the selection byte is set, the
 /// clan records reset first, and the research restored afterwards. A map that will not open
-/// leaves the state cleared.
+/// leaves the state cleared. The original has nothing on these maps for computer clans:
+/// [`crate::skirmish::furnish`] (P6-48, C20).
 #[port(0x46c5e3, abi = "eax=path:u32", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
 pub fn load_map_file(ctx: &mut Ctx, path: u32) {
     // Six saved registers, the saved path and 0x114 bytes of locals: the file path at +4, the
@@ -708,6 +711,7 @@ pub fn load_map_file(ctx: &mut Ctx, path: u32) {
         ai::saveload::load_word_rows(ctx);
         ai::saveload::load_monster_timers(ctx);
         savefile::close_open(ctx);
+        crate::skirmish::furnish(ctx, path);
         startup::restore_map_objects(ctx, buf);
         units::tables::init_all_group_lists(ctx);
         buildings::refresh_counts(ctx);

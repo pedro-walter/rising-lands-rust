@@ -348,6 +348,11 @@ fn the_notes_of_a_mission_can_only_be_closed() {
     }
     s.keys = vec![(VK_RETURN, 1)];
     assert_eq!(s.tick(), 0x10);
+    // In a skirmish the area is chosen there.
+    s.screen(0x17);
+    skirmish::pretend(&mut s.ctx(), skirmish::MISSION);
+    s.point(2, true, false);
+    assert_eq!((s.tick(), ResearchState::at(0).area(&s.ctx())), (0x17, 2));
 }
 
 #[test]
@@ -379,6 +384,70 @@ fn a_mission_won_leads_to_the_next_one() {
     s.screen(0x13);
     VICTORY_FLAG.set(&mut s.ctx(), 1);
     assert_eq!(s.click(1), 0x18);
+}
+
+#[test]
+fn a_skirmish_ends_at_the_main_menu_won_or_lost() {
+    for won in [1, 0] {
+        let mut s = Stage::new(&format!("skirmish-end-{won}"), 0x13);
+        let c = &mut s.ctx();
+        VICTORY_FLAG.set(c, won);
+        skirmish::pretend(c, skirmish::MISSION);
+        if won == 1 {
+            assert_eq!(s.tick(), 0x13, "until the player has seen it");
+            s.keys = vec![(VK_RETURN, 3)];
+        }
+        assert_eq!(s.tick(), skirmish::SCREEN_AFTER);
+        assert_eq!(CAMPAIGN_MISSION.get(&s.ctx()), 1);
+    }
+}
+
+#[test]
+fn a_skirmish_starts_from_a_menu_and_again_from_the_pause_menu() {
+    let mut s = Stage::new("skirmish-start", 2);
+    let c = &mut s.ctx();
+    let map = map_file(c);
+    std::fs::write(s.d.dir.join("net/CRANE.NET"), &map).unwrap();
+    let c = &mut s.ctx();
+    put_str(c, MAPS_DIR, "\\");
+    put_str(c, NET_EXTENSION, ".net");
+    before_the_map(c);
+    ClanState::at(1).set_research_weights(c, 1, 0xff);
+    c.wr_bytes(ITEMS_IN_AREA, &[9; 4]);
+    // How often a computer clan looks at its stock, builds and plans in its first phase.
+    c.wr32(crate::layout::ai::AI_PHASE_B, 1000);
+    ai::init_phase_values(c);
+    c.wr32(crate::layout::ai::AI_ZONE_TABLE_A, 1000);
+    let setup = skirmish::Setup::parse("CRANE 1 easy").unwrap();
+    skirmish::request(c, setup);
+    let started = |s: &mut Stage| {
+        assert_eq!(s.tick(), GAME);
+        let c = &mut s.ctx();
+        assert_eq!((skirmish::setup(c), MAP_WIDTH.get(c), c.state().skirmish), (Some(setup), 70, None));
+        assert_eq!([0, 1, 2, 3].map(|clan| player(c, clan).controller(c)), [1, 2, 0, 0]);
+        assert_ne!(ClanState::at(1).research_weights(c, 1), 0xff, "no plan of the last campaign");
+        assert_ne!(crate::layout::ai::AI_RNG_SEED.get(c), 0, "or the clans always draw the same");
+        assert_eq!((VICTORY_FLAG.get(c), DONE_TICKS.get(c)), (0, 1), "the map has no unit of the player");
+    };
+    crate::layout::ai::AI_RNG_SEED.set(&mut s.ctx(), 0);
+    started(&mut s);
+    s.screen(0x10);
+    LIST_COUNT.set(&mut s.ctx(), 6);
+    LIST_CURSOR.set(&mut s.ctx(), 4);
+    assert_eq!(s.press(VK_RETURN), 0);
+    started(&mut s);
+    assert_eq!(s.d.b.began, [], "no mission of a campaign: no checkpoint");
+}
+
+#[test]
+fn a_skirmish_whose_map_is_gone_does_not_hang() {
+    let mut s = Stage::new("skirmish-gone", 2);
+    let c = &mut s.ctx();
+    before_the_map(c);
+    skirmish::request(c, skirmish::Setup::parse("CRANE").unwrap());
+    assert_eq!(s.tick(), GAME);
+    let c = &mut s.ctx();
+    assert_eq!((c.state().skirmish, DONE_TICKS.get(c), VICTORY_FLAG.get(c)), (None, 1, 0), "lost at once");
 }
 
 /// The number of items in each area of the research.

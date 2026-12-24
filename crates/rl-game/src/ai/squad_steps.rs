@@ -6,7 +6,7 @@
 use super::squad_moves;
 use super::squads::{self, squad_addr, unit_rec};
 use super::steps::{CLAN, NO, TASK, YES, arg, bool_step};
-use crate::layout::ai::{Squad, UNIT_TYPE_MASKS};
+use crate::layout::ai::{Squad, Task, UNIT_TYPE_MASKS};
 use crate::layout::buildings::Building;
 use crate::port::{Ctx, Mem, port};
 use crate::units::{gather, init, lifecycle, ops, orders, records, state};
@@ -271,10 +271,27 @@ pub fn attack_building(ctx: &mut Ctx, args: u32) -> u32 {
 }
 
 /// Guest `0x48232f`: 1 when the squad of the first argument has no units, else -1.
+///
+/// The farm task (command 0xb) gives up at a farm squad below its limit without units, and is given the
+/// same squad every time: once the farm stands, the task that carries food between it and the store (command
+/// 0x15) takes a clan's only farmer out of it, and the clan farms no more. On the network maps every clan
+/// starts with one farmer or none, so there
+/// ([`crate::skirmish::on_network_map`]) such a squad that has its field is taken for one to fill up.
 #[port(0x48232f, abi = "eax=args:u32 -> eax", check = 0xa264_9006, clobbers = "eflags")]
 pub fn squad_empty(ctx: &mut Ctx, args: u32) -> u32 {
     let a = squad_addr(arg(ctx, args, 0));
-    bool_step(a == 0 || Squad::from_addr(a).units(ctx) == 0)
+    let empty = a == 0 || Squad::from_addr(a).units(ctx) == 0;
+    bool_step(empty && !to_be_filled(ctx, args))
+}
+
+/// The task that sends farmers to the fields.
+const FARM: u16 = 0xb;
+
+/// Whether the empty squad of the first argument is a farm squad to fill up ([`squad_empty`]).
+fn to_be_filled(ctx: &mut Ctx, args: u32) -> bool {
+    crate::skirmish::on_network_map(ctx)
+        && Task::at(arg(ctx, args, TASK)).kind(ctx) == FARM
+        && super::resource_steps::field_of_squad(ctx, arg(ctx, args, CLAN), arg(ctx, args, 0)) & 0xffff != 0xffff
 }
 
 /// Guest `0x482354`: how long the squad of the first argument takes from the tile of the second

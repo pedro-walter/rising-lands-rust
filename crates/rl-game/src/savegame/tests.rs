@@ -483,6 +483,23 @@ fn level_after_a_load(tag: &str, before: u16, rules: crate::rules::Rules) -> u8 
 }
 
 #[test]
+fn a_loaded_skirmish_is_still_one() {
+    use crate::skirmish::{MISSION, on_network_map, playing, pretend};
+    let mut d = game_disk("skirmish-load");
+    let mut ctx = d.b.ctx();
+    let c = &mut ctx;
+    play_on(c);
+    for (slot, mission, other) in [(0, MISSION, 5), (1, 5, MISSION)] {
+        pretend(c, mission);
+        save_game(c, slot);
+        (0..4).for_each(|clan| Storage::at(clan).set_capacity(c, 100));
+        pretend(c, other);
+        load_game(c, slot);
+        assert_eq!((playing(c), on_network_map(c)), (mission == MISSION, mission == MISSION), "mission {mission}");
+    }
+}
+
+#[test]
 fn c47_a_store_looks_as_full_as_it_is_after_a_load() {
     use crate::rules::{Profile, Rules};
     let original = [0, 1, 2].map(|before| level_after_a_load("level", before, Rules::default()));

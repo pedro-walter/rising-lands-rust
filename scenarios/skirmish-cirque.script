@@ -1,0 +1,32 @@
+# P6-48: a skirmish on CIRQUE against three clans. The builder is sent away and the farmer to the food, the area to
+# research is chosen on the objectives page (Esc), and the clans open their economy.
+# The AI's own seed: the lockstep clock starts at 0, where its generator stands still; a player's clock does not.
+args --skirmish CIRQUE --rivals 3 --level 180/120
+ticks 3400
+50t:move:400,300
+90t:dbg:poke 498db4 123456789 4
+395t:move:368,465
+400t:click:368,465
+405t:up:368,465
+420t:move:250,420
+425t:click:250,420
+430t:up:250,420
+455t:move:400,465
+460t:click:400,465
+465t:up:400,465
+480t:move:688,80
+485t:click:688,80
+490t:up:688,80
+700t:key:27
+705t:keyup:27
+755t:move:400,346
+760t:click:400,346
+815t:move:545,520
+820t:click:545,520
+835t:up:545,520
+855t:move:95,68
+860t:click:95,68
+863t:up:95,68
+915t:move:400,421
+920t:click:400,421
+3390t:dbg:clas

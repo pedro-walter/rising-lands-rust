@@ -40,6 +40,7 @@ pub mod savefile;
 pub mod savegame;
 pub mod screen;
 pub mod sections;
+pub mod skirmish;
 pub mod sound;
 pub mod sprites;
 pub mod startup;

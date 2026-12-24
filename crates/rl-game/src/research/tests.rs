@@ -447,6 +447,22 @@ fn the_player_is_told_what_the_lab_found() {
 }
 
 #[test]
+fn a_skirmish_does_not_end_the_research_after_two_discoveries() {
+    for (mission, workers) in [(10, 5), (crate::skirmish::MISSION, 0)] {
+        let mut b = lab();
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        crate::skirmish::pretend(c, mission);
+        unit_item(c, CIVIL, 0, 2);
+        set_area(c, 1, CIVIL as u8);
+        LAB_WORKERS.set(c, 1, 5);
+        DISCOVERIES_THIS_MISSION.set(c, 1, 2);
+        assert_eq!(step(c, 1).0, workers, "mission {mission}");
+        assert_eq!(shown_percent(c, 1).is_some(), workers == 0);
+    }
+}
+
+#[test]
 fn a_finished_area_leads_to_the_next() {
     let mut b = lab();
     let mut ctx = b.ctx();

@@ -1,0 +1,24 @@
+# P6-48: a skirmish on CRANE against two clans, saved to slot 1 (Esc, Salvar), played on, loaded from there, and started
+# again from the pause menu.
+# The AI's own seed: the lockstep clock starts at 0, where its generator stands still; a player's clock does not.
+args --skirmish CRANE --rivals 2 --level 180/120
+ticks 3400
+50t:move:400,300
+90t:dbg:poke 498db4 123456789 4
+1500t:key:27
+1505t:keyup:27
+1555t:move:400,321
+1560t:click:400,321
+1615t:move:400,296
+1620t:click:400,296
+2100t:key:27
+2105t:keyup:27
+2155t:move:400,296
+2160t:click:400,296
+2215t:move:400,296
+2220t:click:400,296
+2700t:key:27
+2705t:keyup:27
+2755t:move:400,396
+2760t:click:400,396
+3390t:dbg:clas

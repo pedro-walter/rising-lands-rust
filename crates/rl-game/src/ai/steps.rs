@@ -133,13 +133,14 @@ pub fn declare_war(ctx: &mut Ctx, args: u32) -> u32 {
 }
 
 /// The clan (0-3, not the running one) the running clan likes most (`best`) or least. The last
-/// of equal attitudes wins for the most liked, the first for the least liked.
+/// of equal attitudes wins for the most liked, the first for the least liked. In a skirmish, whoever is out
+/// is passed over, here and in [`find_unallied_clan`].
 fn pick_liked(ctx: &mut Ctx, args: u32, edi: u32, best: bool) -> u32 {
     let me = ctx.rd8(args.wrapping_add(CLAN));
     let mut edi = edi;
     let mut cur: i32 = if best { -0x8000 } else { 0x8000 };
     for b in 0..4u32 {
-        if b == arg(ctx, args, CLAN) {
+        if b == arg(ctx, args, CLAN) || crate::skirmish::is_out(ctx, b as u8) {
             continue;
         }
         let att = diplomacy::attitude(ctx, me, b as u8) as i32;
@@ -209,7 +210,7 @@ pub fn find_unallied_clan(ctx: &mut Ctx, args: u32) -> u32 {
     let skip = arg(ctx, args, CLAN);
     let (mut best, mut found) = (-50i32, 0xffffu32);
     for c in 0..4u32 {
-        if c == skip || diplomacy::allied(ctx, me, c as u8) {
+        if c == skip || diplomacy::allied(ctx, me, c as u8) || crate::skirmish::is_out(ctx, c as u8) {
             continue;
         }
         let att = diplomacy::attitude(ctx, me, c as u8) as i32;

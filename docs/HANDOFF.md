@@ -1,7 +1,25 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-22, after the UT batches and P6-04.
+the git log. Last updated 2026-12-23.
+
+## Now (2026-12-23): start here
+
+On master today: P6-55, 56 (playtest fixes, calmer waves), 45 (mods), 58 (second freeze, guard, stores after a load), 53 (study), 44 (campaign folders, autosave), 16 (fixtures through the bridge),
+48 (skirmish engine, no menu: `--skirmish CRANE --rivals 1 --level normal`).
+
+1. **P6-30, projectiles, is not merged**: branch `batch/P6-30` (e5bb1a2). The code is complete; `ci` and `validate all` pass. Open: the network pairs `ai` (without `RL_BRIDGE_CHECK`) and `ai-long` (with it) hung in the
+   lobby before the first step. The old build hung so once too (`ai-drift`): prove or rule out a race of the scripts. Then frame time on the final build, the Result with a recommendation, and **the owner decides about part C**.
+2. Then two lanes: P6-59 (a change of rules counts from the next load or mission; texts approved), P6-51 (campaign menu), P6-52 (mission select, no batch file yet), the menu half of P6-48; and P6-20 (named unit fields).
+3. P6-57 (unit names and English words in the texts) is pinned until the owner takes it up; change no such text before.
+
+Pace (owner, 2026-12-23): **two agents at once** at most, each in its own worktree, reviewed and merged by the main session; the queue's cloud stays **off**. This replaces "one batch at a time" below.
+The veterans list stays in both profiles. Texts and screenshots of anything a player sees go to the owner before a merge.
+Playtest of the owner, 2026-12-23, build `p6-58`: the pace of the late waves is fine (in set 3, line 5, the first wave after the load was harsh, the rest fine); the store and the marks are right (C42, C43); set 2, spawn points, passes;
+the sample mod works in a real window (its own title picture and mission 1 text). Being played now: a skirmish, and the owner's own game (control groups, research percentage, maximized window).
+
+**On another computer**: `local/` (fixtures, oracle archive, playtest builds and saves, queue) and `~/.config/rising-lands/` are not in git. With the game files and `docs/HOWTO.md` the game, `ci` and the replays work;
+the difftest needs `local/fixtures` copied over. `tools/run-game.sh` starts the game with the settings of `~/.config/rising-lands/env`.
 
 ## PIN: oracle archive
 

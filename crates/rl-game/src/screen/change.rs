@@ -386,6 +386,7 @@ fn slot_list(ctx: &mut Ctx) {
 fn build_list(ctx: &mut Ctx, id: u8) {
     match id {
         2 => {
+            crate::skirmish::leave(ctx);
             multiplayer::session::release(ctx);
             start_list(ctx);
             push_table_texts(ctx, &[0x20, 0x21, 0x22, 0x23, 0x24]);

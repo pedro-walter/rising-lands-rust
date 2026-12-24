@@ -1,0 +1,24 @@
+# P6-48: computer clans in a network game (fix C20) on a network map as it is, for 18000 steps (10 minutes): they get
+# building sites, waiting places and a start stock of their own, on both copies alike, and build.
+env RL_MP_AI=1
+args --skip-intro
+ticks 80000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+# The AI's own seed: the lockstep clock starts at 0, which leaves its generator stuck (Park-Miller on 0);
+# a player's clock would not. The host's seed goes to the joiner at the start (C18).
+200t:dbg:poke 498db4 123456789 4
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+251t:shot:$OUT/host-1.png
+18240t:dbg:clas
+18245t:dbg:ents
+18250t:shot:$OUT/host-18000.png
+18251t:quit
