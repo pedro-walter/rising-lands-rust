@@ -119,7 +119,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-31 | The economy (stocks, storage) leaves the original's memory (done) | P6-21, P6-30 | opus |
 | P6-36 | Players and diplomacy leave the original's memory (done) | P6-31 | opus |
 | P6-22 | Named fields for the computer clans, table of script steps (claimed) | P6-21 | opus |
-| P6-60 | Study before the units move: cost of the difftest, unchecked tables (claimed) | P6-36 | opus |
+| P6-60 | Study before the units move: cost of the difftest, unchecked tables (done; the owner decides) | P6-36 | opus |
 | P6-48 | Skirmish against computer clans on the network maps ("jogo personalizado"): engine done, menu open | P6-54, P6-52 | opus |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |
