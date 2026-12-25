@@ -54,7 +54,13 @@ pub(crate) const MESSAGES: &[(&str, &str)] = &[
 ];
 
 /// `NAME` in `RISING.INI`, by section.
-pub(crate) const NAMES: &[(&str, &str)] = &[("TORTUE", "TARTARUGA"), ("HERSE", "PONTE ELEVADIÇA")];
+pub(crate) const NAMES: &[(&str, &str)] = &[
+    ("PRETRE", "DRUIDA"),
+    ("ARAIGNEE", "ARANHA"),
+    ("FOURMI", "FORMIGA"),
+    ("TORTUE", "TARTARUGA"),
+    ("HERSE", "PONTE ELEVADIÇA"),
+];
 
 /// Lines of `TEXTES.TXT`, by the number the game gives them: sections, comments and empty lines do not count.
 pub(crate) const LINES: &[(usize, &str)] =
