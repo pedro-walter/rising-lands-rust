@@ -7,7 +7,7 @@
 
 use rl_game::campaign_menu;
 use rl_game::layout::misc::SELECTION_BYTE;
-use rl_game::layout::objectives::OBJECTIVES_MET;
+use rl_game::layout::objectives::{OBJECTIVES_MET, RIVALS_IN_ZONE};
 use rl_game::layout::{CAMPAIGN_MISSION, SCREEN_ID};
 use rl_game::port::Began;
 use rl_game::rules::{Profile, Rules};
@@ -111,6 +111,7 @@ impl Keeper {
         core.campaign_rules = Some(CampaignRules {
             chosen: self.fixed.or(self.rules()).unwrap_or(core.rules),
             saves: self.campaign.made.iter().filter_map(|m| Some((m.print, Rules::parse(&m.rules)?))).collect(),
+            rivals: self.campaign.made.iter().filter_map(|m| Some((m.print, m.rivals?))).collect(),
             others: self.campaign.unlisted.as_ref().and_then(parse),
         });
     }
@@ -167,7 +168,8 @@ impl Keeper {
         }
         for slot in std::mem::take(&mut core.vfs.saved) {
             if let (Some(file), Ok(data)) = (slot.file_name(), std::fs::read(&slot)) {
-                self.campaign.note(&file.to_string_lossy(), &data, core.rules.name());
+                let rivals = Some(RIVALS_IN_ZONE.get(core));
+                self.campaign.note(&file.to_string_lossy(), &data, core.rules.name(), rivals);
                 self.store();
                 self.tell(core);
             }
@@ -191,7 +193,7 @@ impl Keeper {
         }
     }
 
-    /// Saves the game into the file `name` of the campaign, which `to` writes, and notes its rules.
+    /// Saves the game into the file `name` of the campaign, which `to` writes, and notes its rules and rivals.
     fn write(
         &mut self,
         core: &mut Core,
@@ -202,7 +204,7 @@ impl Keeper {
         let t = Instant::now();
         let data = snapshot::take(core);
         let n = data.len();
-        self.campaign.note(name, &data, core.rules.name());
+        self.campaign.note(name, &data, core.rules.name(), Some(RIVALS_IN_ZONE.get(core)));
         self.tell(core);
         let campaign = self.campaign.clone();
         self.writer.start(move || to(&data).and_then(|()| campaign.store()));

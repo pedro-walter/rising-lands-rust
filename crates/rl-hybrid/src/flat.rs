@@ -539,6 +539,10 @@ impl Backend for FlatBackend<'_, '_> {
         self.link.with(|st| crate::rules_ahead::ahead(&st.core, slot))
     }
 
+    fn game_file(&mut self, path: &str) -> Option<Vec<u8>> {
+        self.link.with(|st| crate::rules_ahead::file(&st.core, path))
+    }
+
     fn set_rules(&mut self, rules: Rules) {
         if let Err(e) = self.link.with(|st| st.core.set_rules(rules)) {
             eprintln!("error: {e}");

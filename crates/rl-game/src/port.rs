@@ -297,6 +297,11 @@ pub trait Backend: Mem {
     fn rules_ahead(&mut self, _slot: Option<u8>) -> Option<RulesAhead> {
         None
     }
+    /// The whole content of the game's file `path`, read apart from the game's own files ([`crate::rules_change`],
+    /// P6-64). Only asked of a host that answers [`Backend::rules_ahead`].
+    fn game_file(&mut self, _path: &str) -> Option<Vec<u8>> {
+        None
+    }
     /// The game goes on by `rules`. Only asked of a host that answers [`Backend::rules_ahead`].
     fn set_rules(&mut self, _rules: Rules) {}
     /// What goes into a saved game, for a host that takes one by itself ([`crate::savegame::snapshot`]).
@@ -347,6 +352,8 @@ pub struct RulesAhead {
     pub made: Rules,
     /// Those the game goes on by.
     pub next: Rules,
+    /// The number of rivals the saved game was made with, which picks mission 9's map, if it is known.
+    pub rivals: Option<u8>,
 }
 
 /// What [`Backend::ai_tick_begin`] wants done with a computer clan's tick.
@@ -518,6 +525,11 @@ impl<'a> Ctx<'a> {
     /// [`Backend::rules_ahead`].
     pub fn rules_ahead(&mut self, slot: Option<u8>) -> Option<RulesAhead> {
         self.backend.rules_ahead(slot)
+    }
+
+    /// [`Backend::game_file`].
+    pub fn game_file(&mut self, path: &str) -> Option<Vec<u8>> {
+        self.backend.game_file(path)
     }
 
     /// [`Backend::set_rules`].
@@ -899,6 +911,8 @@ pub mod testing {
         /// What [`Backend::rules_ahead`] answers, and what it was asked about.
         pub rules_ahead: Option<RulesAhead>,
         pub asked_ahead: Vec<Option<u8>>,
+        /// What [`Backend::game_file`] answers: the files by their paths.
+        pub game_files: Vec<(String, Vec<u8>)>,
         /// Each [`Backend::set_rules`], with the width of the map there was then.
         pub rules_set: Vec<(Rules, u16)>,
         /// What a save writes, if the host takes it ([`Backend::capture`]).
@@ -1114,6 +1128,9 @@ pub mod testing {
         fn rules_ahead(&mut self, slot: Option<u8>) -> Option<RulesAhead> {
             self.asked_ahead.push(slot);
             self.rules_ahead
+        }
+        fn game_file(&mut self, path: &str) -> Option<Vec<u8>> {
+            self.game_files.iter().find(|f| f.0 == path).map(|f| f.1.clone())
         }
         fn set_rules(&mut self, rules: Rules) {
             self.rules = rules;

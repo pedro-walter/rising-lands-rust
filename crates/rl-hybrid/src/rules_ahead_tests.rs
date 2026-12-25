@@ -24,12 +24,12 @@ fn core(name: &str, data: &[u8]) -> (Core, PathBuf) {
 fn a_save_has_the_rules_of_its_content() {
     let (mut c, d) = core("made", b"mine");
     assert_eq!(ahead(&c, Some(2)), None, "no campaign");
-    let rules = CampaignRules { chosen: FIXED, saves: vec![], others: None };
+    let rules = CampaignRules { chosen: FIXED, ..Default::default() };
     let made = |c: &mut Core, rules: CampaignRules| {
         c.campaign_rules = Some(rules);
         ahead(c, Some(2)).unwrap()
     };
-    let want = |made, next| RulesAhead { made, next };
+    let want = |made, next| RulesAhead { made, next, rivals: None };
     assert_eq!(made(&mut c, rules.clone()), want(FIXED, FIXED), "nothing is known: nothing is repaired");
     let rules = CampaignRules { others: Some(ORIGINAL), saves: vec![(fingerprint(b"other"), FIXED)], ..rules };
     assert_eq!(made(&mut c, rules.clone()), want(ORIGINAL, FIXED));
@@ -40,11 +40,28 @@ fn a_save_has_the_rules_of_its_content() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
+/// P6-64: the rivals of a saved game go by its content too, whether or not its rules are known.
+#[test]
+fn a_save_has_the_rivals_of_its_content() {
+    let (mut c, d) = core("rivals", b"mine");
+    let mut told = |rivals: &[(&[u8], u8)]| {
+        let rivals = rivals.iter().map(|r| (fingerprint(r.0), r.1)).collect();
+        c.campaign_rules = Some(CampaignRules { chosen: FIXED, rivals, ..Default::default() });
+        assert_eq!(ahead(&c, None).unwrap().rivals, None, "a mission");
+        ahead(&c, Some(2)).unwrap().rivals
+    };
+    assert_eq!(told(&[]), None);
+    assert_eq!(told(&[(b"other", 3)]), None);
+    assert_eq!(told(&[(b"mine", 1), (b"mine", 2), (b"other", 3)]), Some(2));
+    assert_eq!((file(&c, "C:\\RISING\\save3.sav"), file(&c, "D:\\none")), (Some(b"mine".to_vec()), None));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
 /// Recordings, replays and network sessions keep their rules, a lockstep run that is neither does not have to.
 #[test]
 fn the_rules_stay_where_others_count_on_them() {
     let (mut c, d) = core("fixed", b"mine");
-    c.campaign_rules = Some(CampaignRules { chosen: FIXED, saves: vec![], others: None });
+    c.campaign_rules = Some(CampaignRules { chosen: FIXED, ..Default::default() });
     let recording = |record: bool| {
         let file = |on: bool, name: &str| on.then(|| d.join(name));
         let cfg = Config {
