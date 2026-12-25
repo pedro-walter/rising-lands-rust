@@ -123,11 +123,13 @@ C is cut into batch files only once P6-15 and P6-16 have shown that the bridge w
 | P6-43 | Research progress shown | after P6-40 | S |
 | P6-44, 51, 52 | Campaigns with mission select and autosave (owner's idea, `docs/CAMPAIGN_PLAN.md`) | after P6-40 | L |
 | P6-45 | Mod folder for loose files in the game's own formats; PNG and WAV later | now | S-M |
-| P6-46 | Replay files for players | now | M |
+| P6-46 | Replay files for players; approved (owner, 2026-12-25) | now | M |
 | P6-47 | Skirmish, trial only: the five network maps and some campaign maps against computer clans. The clans built nothing in 18,000 steps on one map (MP-03), so the maps are the risk | now | S |
 | P6-48 | Skirmish, the feature: recommended by the trial, on all five network maps (`batches/P6-47.md`); approved, answers in `batches/P6-48.md` | after P6-52 | M-L |
-| P6-49 | Rally points, then production queues | after P6-41, not beside P6-21 or P6-33 | M + L |
-| P6-50 | Multiplayer through a relay server | any time | L |
+| P6-49 | Rally points, then production queues; approved (owner, 2026-12-25) | after P6-41, not beside P6-21 or P6-33 | M + L |
+| P6-50 | Multiplayer through a relay server; approved (owner, 2026-12-25) | any time | L |
+| P6-65 | Researches that do nothing or do harm (15 dead, 2 harmful, 2 with swapped messages): `batches/P6-65.md`; **waits for the owner's answer** | after the answer | M |
+| P6-66 | Our menus and notices drawn like the game's own, with its font: `batches/P6-66.md`; prototypes first | after the owner picks a look; before or with the menu of P6-48 | M-L |
 | later | Higher resolution (after the interface moves); web build (after the main loop loses its coroutine) | | L each |
 
 ## Decisions for the owner

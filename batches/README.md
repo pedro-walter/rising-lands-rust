@@ -109,7 +109,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-54 | C41: a clan's script that never ends (done) | P6-47 | opus |
 | P6-55 | Findings of the owner's playtest: C42 thousand marks that stay, C43 picture of an overfull store, discovery texts (done) | P6-54 | opus |
 | P6-56 | Pace of the monster waves; unearned experience (C44) (done) | P6-55 | opus |
-| P6-57 | Review of unit names and English words in the texts (blocked: owner, pinned) | | sonnet |
+| P6-57 | Review of unit names and English words in the texts (the owner is reviewing the texts, sent 2026-12-25) | | sonnet |
 | P6-58 | A second endless script (farm work), and a general guard; stores after a load (C45 to C47) (done) | P6-54 | opus |
 | P6-59 | A change of rules in a campaign under way (done) | P6-44, P6-53 | opus |
 | P6-51 | The campaign screens: new, continue, list, delete (done; texts and F10's label may still change) | P6-59 | opus |
@@ -125,6 +125,8 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-63 | The buildings leave the original's memory; then the owner decides about the units (open) | P6-62 | opus |
 | P6-64 | Mission 9 keeps its map when restarted after a load (claimed) | P6-52 | opus |
 | P6-48 | Skirmish against computer clans on the network maps ("jogo personalizado"): engine done, menu open, next after P6-64 | P6-54, P6-52 | opus |
+| P6-65 | Researches that do nothing or do harm (blocked: owner) | P6-57 | opus |
+| P6-66 | Our menus and notices in the game's own look (prototypes first) | the owner's pick | opus |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |
 | UT-03 | Units: unit step and work step (the giants) | UT-01 | opus |
