@@ -280,14 +280,14 @@ fn a_table_ends_in_another_owned_one() {
     assert_eq!(copy[off as usize + 8..][..4], [0x14, 0x13, 0x12, 0x11]);
     assert_eq!(player(clan).net_id(&ctx), 0x1112_1314);
     // Half in the copy, half behind it.
-    let end = saved + 5 * Player::STRIDE;
+    let end = ctx.host().heap.block(saved).expect("allocated").1;
     ctx.wr_beyond(end - 2, &[1, 2, 3, 4]);
     let mut b = [0; 4];
     ctx.rd_beyond(end - 2, &mut b);
     assert_eq!((b, ctx.rd16(end)), ([1, 2, 3, 4], 0x0403));
     let clan = (block - live).div_ceil(Player::STRIDE);
     player(clan).set_clan(&mut ctx, 0x55);
-    assert_eq!(ctx.rd8(live + clan * Player::STRIDE), 0x55);
+    assert_eq!(in_memory(&ctx, clan).clan, 0x55);
 }
 
 /// A block that is freed is the heap's next user's, although its pointer still leads there.

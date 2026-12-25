@@ -310,6 +310,11 @@ fn expand_owned(v: View, owned: Ident) -> syn::Result<TokenStream> {
         let (get, put) = if stored {
             decl.push(quote!(#(#attrs)* #[doc = ""] #[doc = #d] pub #f: #ty));
             if len.is_some() {
+                // The element with the byte `at`, and which byte of it.
+                let (e, k) = match size {
+                    1 => (quote!(at - #at), quote!(0)),
+                    _ => (quote!((at - #at) / #size), quote!((at - #at) % #size)),
+                };
                 read.push(quote! {
                     #f: ::core::array::from_fn(|i| {
                         let at = #at + i * #size;
@@ -322,12 +327,12 @@ fn expand_owned(v: View, owned: Ident) -> syn::Result<TokenStream> {
                         b[at..at + #size].copy_from_slice(&v.to_le_bytes());
                     }
                 });
-                byte.push(quote!(#at..#to => self.#f[(at - #at) / #size].to_le_bytes()[(at - #at) % #size],));
+                byte.push(quote!(#at..#to => self.#f[#e].to_le_bytes()[#k],));
                 set_byte.push(quote! {
                     #at..#to => {
-                        let e = &mut self.#f[(at - #at) / #size];
+                        let e = &mut self.#f[#e];
                         let mut b = e.to_le_bytes();
-                        b[(at - #at) % #size] = v;
+                        b[#k] = v;
                         *e = <#elem>::from_le_bytes(b);
                     }
                 });
