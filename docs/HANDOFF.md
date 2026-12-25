@@ -1,7 +1,7 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-24.
+the git log. Last updated 2026-12-25.
 
 ## Now (2026-12-24): start here
 
@@ -10,7 +10,7 @@ On master today: P6-55, 56 (playtest fixes, calmer waves), 45 (mods), 58 (second
 
 1. **P6-30 (projectiles), P6-59 (a change of rules counts from the next load or mission) and MP-06 (the pairs `ai-ally`, `ai-long` under `fixed`) are merged (2026-12-24).** Owner, same day: the screenshots of P6-59 are fine, the row stays
    `REGRAS DO JOGO` for now (P6-51 looks at the label again). **Part C goes on in small slices** (order in `batches/P6-30.md`: P6-20, P6-21, then P6-31), and is decided again before the units (P6-33).
-2. P6-20 and P6-21 (named unit and building fields, check `tools/unit_offsets.py`) and P6-51 (campaign screens) are merged (2026-12-24). Owner, same day: the screenshots of P6-51 are fine, the texts were not looked at closely (they went in as proposed, table in `batches/P6-51.md`), F10 keeps `REGRAS DO JOGO`; a skirmish without a campaign may save in the automatic campaign's slots until P6-48. P6-31 (economy as owned structs) is merged too: 192 of 192, all 20 pairs under check, CPU 0.3 to 1.9% higher in the median (within the noise, but every time). Next: P6-36 (players and diplomacy, claimed), then the decision with the owner before P6-33; P6-52 (mission select) waits for the owner's answers to its questions, then the menu half of P6-48. Not tried yet for P6-51: a real window, Windows and macOS, going on to the next mission in a campaign made there.
+2. P6-20 and P6-21 (named unit and building fields, check `tools/unit_offsets.py`) and P6-51 (campaign screens) are merged (2026-12-24). Owner, same day: the screenshots of P6-51 are fine, the texts were not looked at closely (they went in as proposed, table in `batches/P6-51.md`), F10 keeps `REGRAS DO JOGO`; a skirmish without a campaign may save in the automatic campaign's slots until P6-48. P6-31 (economy as owned structs) is merged too: 192 of 192, all 20 pairs under check, CPU 0.3 to 1.9% higher in the median (within the noise, but every time). P6-36 (players and diplomacy) is merged too (2026-12-25): no CPU cost to be seen (a build alone can shift times by 5 to 7%, so P6-31's figure says little), the full difftest takes about 14% more. **Now the owner decides about part C again, before P6-33 (units)**; first for it: measure the difftest with a table as large as the units, and list the unchecked tables in front of units and buildings (`batches/P6-36.md`); P6-52 (mission select) waits for the owner's answers to its questions, then the menu half of P6-48. Not tried yet for P6-51: a real window, Windows and macOS, going on to the next mission in a campaign made there.
 3. P6-57 (unit names and English words in the texts) is pinned until the owner takes it up; change no such text before.
 
 Pace (owner, 2026-12-23): **two agents at once** at most, each in its own worktree, reviewed and merged by the main session; the queue's cloud stays **off**. This replaces "one batch at a time" below.
