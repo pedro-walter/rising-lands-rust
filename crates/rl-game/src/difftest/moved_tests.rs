@@ -2,6 +2,7 @@
 //! heap block, on made-up fixtures. The last test runs the recorded ones, where there are any.
 
 use super::*;
+use crate::layout::economy::{StockEntry, StockRecord, Storage, StorageRecord};
 use crate::layout::projectiles::{PROJECTILES_PTR, Projectile, ProjectileRecord};
 use crate::port::port;
 
@@ -251,6 +252,19 @@ fn as_recorded(ctx: &mut Ctx, regs: &mut Regs) {
                 let seed = &mut ctx.state_mut().rng.seed;
                 let shift = (a - SEED) * 8;
                 *seed = *seed & !(0xff << shift) | (b as u32) << shift;
+            } else if (STOCK..STOCK + STOCK_LEN).contains(&a) {
+                let (i, at) =
+                    (((a - STOCK) / StockEntry::STRIDE) as usize, ((a - STOCK) % StockEntry::STRIDE) as usize);
+                let record = &mut ctx.state_mut().economy.stock[i];
+                let mut bytes = record.to_bytes();
+                bytes[at] = b;
+                *record = StockRecord::from_bytes(&bytes);
+            } else if (STORAGE..STORAGE + STORAGE_LEN).contains(&a) {
+                let (i, at) = (((a - STORAGE) / Storage::STRIDE) as usize, ((a - STORAGE) % Storage::STRIDE) as usize);
+                let record = &mut ctx.state_mut().economy.storage[i];
+                let mut bytes = record.to_bytes();
+                bytes[at] = b;
+                *record = StorageRecord::from_bytes(&bytes);
             } else {
                 ctx.wr8(a, b);
             }
@@ -264,16 +278,21 @@ fn as_recorded(ctx: &mut Ctx, regs: &mut Regs) {
 
 /// Where the table is in every recorded call.
 const RECORDED: u32 = 0x1245_6810;
+const STOCK: u32 = StockEntry::BASE;
+const STOCK_LEN: u32 = StockEntry::COUNT * StockEntry::STRIDE;
+const STORAGE: u32 = Storage::BASE;
+const STORAGE_LEN: u32 = Storage::COUNT * Storage::STRIDE;
 
-/// The calls of `dir` that touch the table: how many there are. What the original did, put through the struct,
+/// The calls of `dir` that touch the projectiles, the stock and the storage figures: how many of each. What the original did, put through the struct,
 /// has to come out as recorded.
-fn recorded_calls(dir: &std::path::Path) -> usize {
-    let mut n = 0;
+fn recorded_calls(dir: &std::path::Path) -> [usize; 3] {
+    let mut n = [0; 3];
     for file in std::fs::read_dir(dir).unwrap() {
         let file = file.unwrap().path();
         let f = Fixture::from_bytes(&std::fs::read(&file).unwrap()).unwrap();
-        let in_table = |(a, v): &(u32, Vec<u8>)| *a < RECORDED + LEN && a + v.len() as u32 > RECORDED;
-        if !f.reads.iter().chain(&f.writes).any(in_table) {
+        let touched = [(RECORDED, LEN), (STOCK, STOCK_LEN), (STORAGE, STORAGE_LEN)]
+            .map(|(at, len)| f.reads.iter().chain(&f.writes).any(|(a, v)| *a < at + len && a + v.len() as u32 > at));
+        if touched == [false; 3] {
             continue;
         }
         let port = port::find(f.addr).expect("ported");
@@ -283,7 +302,7 @@ fn recorded_calls(dir: &std::path::Path) -> usize {
             let (r, _) = run_once(&State::default(), &recorded, &f, &Options::default(), fill);
             assert!(r.passed(), "{}: {r}", file.display());
         }
-        n += 1;
+        (0..3).for_each(|i| n[i] += touched[i] as usize);
     }
     n
 }
@@ -291,20 +310,21 @@ fn recorded_calls(dir: &std::path::Path) -> usize {
 /// `RL_FIXTURES=dir cargo test --release -p rl-game recorded_calls -- --ignored --nocapture`.
 #[test]
 #[ignore = "needs the local fixtures (RL_FIXTURES)"]
-fn recorded_calls_with_the_projectiles_in_a_struct() {
+fn recorded_calls_with_moved_state_in_structs() {
     let dirs = std::fs::read_dir(std::env::var_os("RL_FIXTURES").expect("RL_FIXTURES")).unwrap();
     let dirs = std::sync::Mutex::new(dirs);
     let work = || {
-        let mut n = 0;
+        let mut n = [0; 3];
         loop {
             let Some(d) = dirs.lock().unwrap().next() else { return n };
-            n += recorded_calls(&d.unwrap().path());
+            let m = recorded_calls(&d.unwrap().path());
+            (0..3).for_each(|i| n[i] += m[i]);
         }
     };
-    let n: usize = std::thread::scope(|s| {
-        let all = [0; 8].map(|_| s.spawn(work));
-        all.into_iter().map(|t| t.join().expect("no failure")).sum()
+    let n = std::thread::scope(|s| {
+        let all = [0; 8].map(|_| s.spawn(work)).map(|t| t.join().expect("no failure"));
+        [0, 1, 2].map(|i| all.iter().map(|n| n[i]).sum::<usize>())
     });
-    println!("{n} calls through the struct");
-    assert!(n > 0);
+    println!("calls through the structs: {} projectiles, {} stock, {} storage", n[0], n[1], n[2]);
+    assert!(n.iter().all(|n| *n > 0));
 }

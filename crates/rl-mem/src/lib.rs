@@ -55,7 +55,9 @@ pub use view::{Array, Global, RecordField, Scalar, Table};
 /// struct `RecRecord` with the fields as ordinary ones, `from_bytes` and `to_bytes`, and turns `Rec` into a
 /// handle, the index of a record, with the same getters and setters. These take whatever has the table
 /// ([`Table`]) in the place of the memory; there are no addresses. The bytes that no field names are kept in
-/// private `gap_` fields. Fields that overlap do not compile, nor do offsets that are not literal numbers.
+/// private `gap_` fields. A table at a fixed address, whose indices the original does not check, is written
+/// `pub Rec @ 0x40_1000, owned RecRecord, stride 0x10, count 4 { .. }`: a handle past `count` reads and writes the
+/// memory there, as the original does. Without a base such a handle panics. Fields that overlap do not compile, nor do offsets that are not literal numbers.
 pub use rl_port_macros::view;
 
 /// Start of the exe image (`RISING.EXE` is linked at this base).

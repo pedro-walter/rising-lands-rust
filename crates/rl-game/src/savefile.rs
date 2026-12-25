@@ -131,7 +131,8 @@ fn size_in(ctx: &mut Ctx, saved: [Option<u32>; 3]) -> u32 {
     })
 }
 
-/// Guest `0x458461`: reads `n` bytes from the open file into `buf` ([`read`]), leaving the
+/// Guest `0x458461`: reads `n` bytes from the open file into `buf` ([`read`]), which may be the place of
+/// state that a struct owns (a caller of [`read`] sees to that itself, `docs/BRIDGE.md`), leaving the
 /// original's stack residue (its saved EBX and ECX and the return address of its call).
 #[port(
     0x458461,
@@ -140,7 +141,7 @@ fn size_in(ctx: &mut Ctx, saved: [Option<u32>; 3]) -> u32 {
     clobbers = "edx, eflags"
 )]
 pub fn read_port(ctx: &mut Ctx, buf: u32, n: u32, ebx: u32, ecx: u32) -> u32 {
-    read_in(ctx, [Some(ebx), Some(ecx)], buf, n)
+    ctx.with_memory(|ctx| read_in(ctx, [Some(ebx), Some(ecx)], buf, n))
 }
 
 /// The body of [`read_port`], with its saved EBX and ECX.
@@ -160,7 +161,7 @@ fn read_in(ctx: &mut Ctx, saved: [Option<u32>; 2], buf: u32, n: u32) -> u32 {
     clobbers = "edx, eflags"
 )]
 pub fn write_port(ctx: &mut Ctx, buf: u32, n: u32, ebx: u32, ecx: u32) -> u32 {
-    write_in(ctx, [Some(ebx), Some(ecx)], buf, n)
+    ctx.with_memory(|ctx| write_in(ctx, [Some(ebx), Some(ecx)], buf, n))
 }
 
 /// The body of [`write_port`], with its saved EBX and ECX.

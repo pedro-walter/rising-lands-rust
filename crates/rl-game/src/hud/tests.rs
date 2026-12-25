@@ -46,19 +46,19 @@ fn stock_counters_show_marks_for_thousands() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     setup(&mut ctx);
-    let entry = STOCKPILE + (2 * 4 + 1) * 8;
-    ctx.wr16(entry + 4, 1234);
+    let entry = crate::layout::economy::stock(2, 1);
+    entry.set_shown(&mut ctx, 1234);
     draw_stock_counter(&mut ctx, 10, 30, 1, 2);
     // One mark above the first digit, then the digits 2, 3, 4 (second sprites with bit clear).
     assert_eq!(pixel(&ctx, 22, 21), 0x3c);
     assert_eq!([22u32, 34, 46].map(|x| pixel(&ctx, x, 30)), [0x26, 0x28, 0x2a]);
     // A bit set in the flags picks the next sprite of its place; a leading zero with its bit
     // clear is blanks.
-    ctx.wr16(entry + 4, 7);
-    ctx.wr8(entry + 6, 0b0001);
+    entry.set_shown(&mut ctx, 7);
+    entry.set_shown_bits(&mut ctx, 0b0001);
     draw_stock_counter(&mut ctx, 10, 50, 1, 2);
     assert_eq!([10u32, 22, 34, 46].map(|x| pixel(&ctx, x, 50)), [0, 0x21, 0x21, 0x31]);
-    ctx.wr8(entry + 6, 0b0100);
+    entry.set_shown_bits(&mut ctx, 0b0100);
     draw_stock_counter(&mut ctx, 10, 60, 1, 2);
     assert_eq!([22u32, 34, 46].map(|x| pixel(&ctx, x, 60)), [0x23, 0x22, 0x30]);
 }

@@ -10,13 +10,13 @@ use crate::port::{Ctx, Mem, port};
 
 /// Amount above the theft floor of each kind for `clan`, as `[metal scraps, food, stone]`,
 /// wrapping (16-bit) when the floor is above the amount.
-pub fn available<M: Mem + ?Sized>(m: &M, clan: u8) -> [u16; 3] {
-    [METAL_SCRAPS, FOOD, STONE].map(|kind| above_floor(m, clan, kind))
+pub fn available(ctx: &Ctx, clan: u8) -> [u16; 3] {
+    [METAL_SCRAPS, FOOD, STONE].map(|kind| above_floor(ctx, clan, kind))
 }
 
-fn above_floor<M: Mem + ?Sized>(m: &M, clan: u8, kind: u32) -> u16 {
+fn above_floor(ctx: &Ctx, clan: u8, kind: u32) -> u16 {
     let e = stock(clan as u32, kind);
-    e.amount(m).wrapping_sub(e.theft_floor(m))
+    e.amount(ctx).wrapping_sub(e.theft_floor(ctx))
 }
 
 /// Guest `0x46769d`: stores [`available`] for `clan` through three pointers (food at `food`,
@@ -120,14 +120,14 @@ pub fn set(ctx: &mut Ctx, kind: u8, amount: u16, clan: u16) {
     let e = entry(clan, kind);
     e.set_theft_floor(ctx, amount);
     e.set_amount(ctx, amount);
-    ctx.wr16(e.addr + 4, 0);
-    ctx.wr8(e.addr + 6, 0);
+    e.set_shown(ctx, 0);
+    e.set_shown_bits(ctx, 0);
 }
 
 /// The entry `clan * 4 + kind`. The original does not check either; a `clan` past 3 reaches
 /// whatever follows the table.
 fn entry(clan: u16, kind: u8) -> StockEntry {
-    StockEntry::from_addr(StockEntry::BASE.wrapping_add((clan as u32 * 4 + kind as u32) * StockEntry::STRIDE))
+    stock(clan as u32, kind as u32)
 }
 
 /// Guest `0x467718`: for each of the four stock entries of the list owner, steps the figure shown
@@ -141,7 +141,7 @@ fn entry(clan: u16, kind: u8) -> StockEntry {
 pub fn step_displays(ctx: &mut Ctx) {
     use crate::layout::sprites::DEFAULT_TABLE_DIRTY;
     use crate::layout::units::LIST_OWNER;
-    use crate::misc::bits::{digits_of, digits_value, get_bit, set_bit};
+    use crate::misc::bits::{digits_of, get_bit, number_of, with_bit};
     ctx.with_stack(0x28, |ctx, esp| {
         for kind in 0..4u32 {
             let entry = StockEntry::at(LIST_OWNER.get(ctx) as u32 * 4 + kind);
@@ -149,33 +149,37 @@ pub fn step_displays(ctx: &mut Ctx) {
             digits_of(ctx, esp, shown);
             let amount = entry.amount(ctx);
             digits_of(ctx, esp + 4, amount);
-            let bits = entry.addr + 6;
             for digit in 0..4u32 {
                 let shown_digit = ctx.rd8(esp + digit);
                 let amount_digit = ctx.rd8(esp + 4 + digit);
-                let bit = get_bit(ctx, ctx.rd8(bits), digit as u8);
+                let bit = get_bit(ctx, entry.shown_bits(ctx), digit as u8);
+                let set_bit = |ctx: &mut Ctx, v| {
+                    let bits = with_bit(entry.shown_bits(ctx), digit as u8, v);
+                    entry.set_shown_bits(ctx, bits);
+                };
                 if shown_digit < amount_digit {
                     DEFAULT_TABLE_DIRTY.set(ctx, 1);
                     if bit == 1 {
                         ctx.wr8(esp + digit, shown_digit.wrapping_add(1));
-                        set_bit(ctx, bits, digit as u8, 0);
+                        set_bit(ctx, 0);
                     } else {
-                        set_bit(ctx, bits, digit as u8, 1);
+                        set_bit(ctx, 1);
                     }
                 } else if amount_digit < shown_digit {
                     DEFAULT_TABLE_DIRTY.set(ctx, 1);
                     if bit == 0 {
                         ctx.wr8(esp + digit, shown_digit.wrapping_sub(1));
-                        set_bit(ctx, bits, digit as u8, 1);
+                        set_bit(ctx, 1);
                     } else {
-                        set_bit(ctx, bits, digit as u8, 0);
+                        set_bit(ctx, 0);
                     }
                 } else if bit == 1 {
-                    set_bit(ctx, bits, digit as u8, 0);
+                    set_bit(ctx, 0);
                     DEFAULT_TABLE_DIRTY.set(ctx, 1);
                 }
             }
-            digits_value(ctx, entry.addr + 4, esp);
+            let shown = number_of(ctx, esp);
+            entry.set_shown(ctx, shown);
         }
     });
 }
@@ -183,7 +187,6 @@ pub fn step_displays(ctx: &mut Ctx) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rl_mem::Flat;
 
     #[test]
     fn step_displays_moves_the_shown_figure_a_digit_at_a_time() {
@@ -213,12 +216,11 @@ mod tests {
 
     #[test]
     fn take_floors_amount_and_theft_floor_separately() {
-        let mut m = Flat::new();
-        let e = stock(2, FOOD);
-        e.set_amount(&mut m, 40);
-        e.set_theft_floor(&mut m, 30);
-        let mut b = crate::port::testing::FlatBackend::new(m);
+        let mut b = crate::port::testing::FlatBackend::default();
         let mut ctx = b.ctx();
+        let e = stock(2, FOOD);
+        e.set_amount(&mut ctx, 40);
+        e.set_theft_floor(&mut ctx, 30);
         take(&mut ctx, FOOD as u8, 35, 2);
         assert_eq!((e.amount(&ctx), e.theft_floor(&ctx)), (5, 0));
         deposit(&mut ctx, FOOD as u8, 9998, 2);
@@ -264,9 +266,10 @@ mod tests {
         assert_eq!(can_afford_reg(&mut ctx, 1, 0, 0, 8), 0x100, "the table offset above the low byte stays");
         assert_eq!(can_afford_reg(&mut ctx, 0, 0, 0, 8), 0x101);
         set(&mut ctx, FOOD as u8, 77, 2);
-        ctx.wr16(stock(2, FOOD).addr + 4, 5);
+        stock(2, FOOD).set_shown(&mut ctx, 5);
+        stock(2, FOOD).set_shown_bits(&mut ctx, 0xf);
         set(&mut ctx, FOOD as u8, 78, 2);
         let e = stock(2, FOOD);
-        assert_eq!((e.theft_floor(&ctx), e.amount(&ctx), ctx.rd16(e.addr + 4), ctx.rd8(e.addr + 6)), (78, 78, 0, 0));
+        assert_eq!((e.theft_floor(&ctx), e.amount(&ctx), e.shown(&ctx), e.shown_bits(&ctx)), (78, 78, 0, 0));
     }
 }

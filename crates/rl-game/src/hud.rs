@@ -1,5 +1,6 @@
 //! Digit counters of the interface, drawn with the sprite blit (P3-014).
 
+use crate::layout::economy::StockEntry;
 use crate::layout::sprites::{SCREEN_BUFFER, SCREEN_STRIDE};
 use crate::misc::bits;
 use crate::port::{Ctx, Mem, port};
@@ -7,9 +8,6 @@ use crate::rules::Fix;
 use crate::sprites;
 use rl_mem::Global;
 
-/// The stockpile table (`0x4e2ea8`, `clan * 4 + kind`, eight bytes each); the draw routine
-/// reads the word at +4 and the flag byte at +6 of an entry.
-const STOCKPILE: u32 = 0x4e2ea8;
 /// The sprite of a digit `d` is `DIGIT_BASE + 2 * d` (`0x2a22`).
 const DIGIT_BASE: u32 = 0x2a21;
 /// A blank the width of a digit.
@@ -59,8 +57,8 @@ fn restore_mark_ground(ctx: &mut Ctx, kind: u8, at: (u16, u16)) {
 }
 
 /// Guest `0x417f38`: draws the four-digit counter of the stockpile entry of (`clan`, `kind`) at
-/// (`x`, `y`), 12 pixels per digit. The four digits come from the word at +4 of the entry; the
-/// flag byte at +6 gives one bit per place (bit 3 for the thousands), which picks the second
+/// (`x`, `y`), 12 pixels per digit. The four digits come from [`StockEntry::shown`];
+/// [`StockEntry::shown_bits`] gives one bit per place (bit 3 for the thousands), which picks the second
 /// sprite of the digit. Leading zeros are drawn as blanks (the thousands place is left empty)
 /// unless the place's bit is set; the thousands place is drawn as that many small marks (at most
 /// four) 9 pixels above, 8 pixels apart. The original never takes a mark away, so they stay when the
@@ -74,8 +72,8 @@ fn restore_mark_ground(ctx: &mut Ctx, kind: u8, at: (u16, u16)) {
 )]
 pub fn draw_stock_counter(ctx: &mut Ctx, x: u16, y: u16, kind: u8, clan: u16) {
     let idx = (clan as u32).wrapping_mul(4).wrapping_add(kind as u32);
-    let entry = STOCKPILE.wrapping_add(idx.wrapping_mul(8));
-    let value = ctx.rd16(entry + 4);
+    let entry = StockEntry::at(idx);
+    let value = entry.shown(ctx);
     let digits = ctx.with_stack(8, |ctx, buf| {
         bits::digits_of(ctx, buf, value);
         [ctx.rd8(buf), ctx.rd8(buf + 1), ctx.rd8(buf + 2), ctx.rd8(buf + 3)]
@@ -86,7 +84,7 @@ pub fn draw_stock_counter(ctx: &mut Ctx, x: u16, y: u16, kind: u8, clan: u16) {
     let mut x = x;
     let mut leading = true;
     for i in 0..4u16 {
-        let flags = ctx.rd8(entry + 6);
+        let flags = entry.shown_bits(ctx);
         let bit = bits::get_bit(ctx, flags, 3 - i as u8);
         let digit = digits[3 - i as usize];
         if digit != 0 || !leading || i == 3 || bit != 0 {

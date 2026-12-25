@@ -55,7 +55,7 @@ impl Parse for View {
         let base = if input.parse::<Option<Token![@]>>()?.is_some() { Some(input.parse()?) } else { None };
         input.parse::<Token![,]>()?;
         let mut owned = None;
-        if base.is_none() && input.fork().parse::<Ident>().is_ok_and(|k| k == "owned") {
+        if input.fork().parse::<Ident>().is_ok_and(|k| k == "owned") {
             keyword(input, "owned")?;
             owned = Some(input.parse()?);
             input.parse::<Token![,]>()?;
@@ -204,12 +204,16 @@ fn scalar_size(ty: &Type) -> syn::Result<u32> {
 }
 
 /// `view!` with `owned`: the struct `owned` with a field for each byte of the record, and `name`, a handle
-/// with the accessors of an ordinary view.
+/// with the accessors of an ordinary view. With a base, an index past `count` is a place in guest memory, as in
+/// the original.
 fn expand_owned(v: View, owned: Ident) -> syn::Result<TokenStream> {
-    let View { attrs, vis, name, stride: stride_lit, count, fields, .. } = v;
-    if let Some(c) = count {
-        return Err(syn::Error::new(c.span(), "an owned table knows its own length"));
-    }
+    let View { attrs, vis, name, base, stride: stride_lit, count, fields, .. } = v;
+    let place = match (base, count) {
+        (Some(b), Some(c)) => Some((b, c)),
+        (None, None) => None,
+        (Some(b), None) => return Err(syn::Error::new(b.span(), "an owned table with a base needs its `count`")),
+        (None, Some(c)) => return Err(syn::Error::new(c.span(), "an owned table without a base knows its own length")),
+    };
     let stride = number(&stride_lit)?;
     // The struct's fields, how each is read from the bytes `b` and written to them.
     let (mut decl, mut read, mut write) = (Vec::new(), Vec::new(), Vec::new());
@@ -245,7 +249,23 @@ fn expand_owned(v: View, owned: Ident) -> syn::Result<TokenStream> {
         let (set, text, at) = (format_ident!("set_{}", f), f.to_string(), number(off)? as usize);
         let d = format!("`{}` at `+{}`.", quote!(#ty), quote!(#off));
         decl.push(quote!(#(#attrs)* #[doc = ""] #[doc = #d] pub #f: #ty));
-        let table = quote!(::rl_mem::Table<#owned> + ?Sized);
+        // What the accessors work on, and what they do for a record past the end.
+        let (table, past, set_past) = if place.is_some() {
+            let at = match ty {
+                Type::Array(a) => {
+                    let elem = &a.elem;
+                    quote!(self.place(#off).wrapping_add(i.wrapping_mul(<#elem as ::rl_mem::Scalar>::SIZE)))
+                }
+                _ => quote!(self.place(#off)),
+            };
+            (
+                quote!(::rl_mem::Table<#owned> + ::rl_mem::Mem + ?Sized),
+                quote!(if self.index >= Self::COUNT { return ::rl_mem::Scalar::read(t, #at); }),
+                quote!(if self.index >= Self::COUNT { return ::rl_mem::Scalar::write(v, t, #at); }),
+            )
+        } else {
+            (quote!(::rl_mem::Table<#owned> + ?Sized), quote!(), quote!())
+        };
         if let Type::Array(a) = ty {
             let (elem, size) = (&a.elem, scalar_size(&a.elem)? as usize);
             let len = number(&a.len)? as usize;
@@ -265,10 +285,12 @@ fn expand_owned(v: View, owned: Ident) -> syn::Result<TokenStream> {
             items.push(quote! {
                 #(#attrs)*
                 pub fn #f<T: #table>(self, t: &T, i: u32) -> #elem {
+                    #past
                     t.record(self.index).#f[i as usize]
                 }
                 #[doc = #d]
                 pub fn #set<T: #table>(self, t: &mut T, i: u32, v: #elem) {
+                    #set_past
                     t.record_mut(self.index).#f[i as usize] = v;
                 }
             });
@@ -280,16 +302,34 @@ fn expand_owned(v: View, owned: Ident) -> syn::Result<TokenStream> {
             items.push(quote! {
                 #(#attrs)*
                 pub fn #f<T: #table>(self, t: &T) -> #ty {
+                    #past
                     t.record(self.index).#f
                 }
                 #[doc = #d]
                 pub fn #set<T: #table>(self, t: &mut T, v: #ty) {
+                    #set_past
                     t.record_mut(self.index).#f = v;
                 }
             });
         }
     }
     let n = stride as usize;
+    let (place, at_doc) = match place {
+        Some((base, count)) => (
+            quote! {
+                /// Where the original keeps record 0.
+                pub const BASE: u32 = #base;
+                /// Records in the table.
+                pub const COUNT: u32 = #count;
+                /// The address of the field at `off` of a record past the end of the table.
+                const fn place(self, off: u32) -> u32 {
+                    Self::BASE.wrapping_add(self.index.wrapping_mul(Self::STRIDE)).wrapping_add(off)
+                }
+            },
+            "Record `index` of the table. One past its end is whatever the original has there in memory.",
+        ),
+        None => (quote!(), "Record `index` of the table. Using one that the table does not have panics."),
+    };
     let doc = format!("The values of a [`{name}`]. The `gap_` fields are the bytes that no field names.");
     Ok(quote! {
         #[doc = #doc]
@@ -324,7 +364,8 @@ fn expand_owned(v: View, owned: Ident) -> syn::Result<TokenStream> {
             pub const STRIDE: u32 = #stride_lit;
             /// The fields by name, in the order of their places.
             pub const FIELDS: &'static [::rl_mem::RecordField] = &[#(#names),*];
-            /// Record `index` of the table. Using one that the table does not have panics.
+            #place
+            #[doc = #at_doc]
             pub const fn at(index: u32) -> #name {
                 #name { index }
             }

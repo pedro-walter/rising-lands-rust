@@ -3,9 +3,10 @@
 
 use crate::ai;
 use crate::buildings;
-use crate::economy::{stock, storage};
+use crate::economy::{self, storage};
 use crate::groups;
 use crate::layout::buildings::{Building, TYPE_8_LIMIT};
+use crate::layout::economy::stock;
 use crate::layout::map::{SCROLL_X, SCROLL_Y};
 use crate::layout::players::CONTROLLER_HUMAN;
 use crate::layout::trade::*;
@@ -15,10 +16,6 @@ use crate::players;
 use crate::port::{Ctx, Mem, port};
 use crate::trade::{can_add, unit_row};
 use crate::units;
-
-/// The stockpile entries, indexed `clan * 4 + kind`, eight bytes each: the theft floor word, then
-/// the amount word.
-const STOCKPILE: u32 = 0x4e2ea8;
 
 /// Guest `0x461621`: for each unit type `i` that clan `b` offers (a count `n`, then `n` times):
 /// finds the first slot building of clan `a` whose members not owned by the building's owner
@@ -90,12 +87,12 @@ fn take_offers_in(ctx: &mut Ctx, out: u32, a: u8, b: u8) {
             storage::spend(ctx, m as u8, amount, b);
         }
         let add = ctx.rd16(at);
-        let entry = STOCKPILE + (a32 * 4 + m) * 8;
-        let amount = ctx.rd16(entry + 2).wrapping_add(add);
-        let floor = ctx.rd16(entry).wrapping_add(add);
-        ctx.wr16(entry + 2, amount);
+        let entry = stock(a32, m);
+        let amount = entry.amount(ctx).wrapping_add(add);
+        let floor = entry.theft_floor(ctx).wrapping_add(add);
+        entry.set_amount(ctx, amount);
         ctx.wr16(at, 0);
-        ctx.wr16(entry, floor);
+        entry.set_theft_floor(ctx, floor);
     }
 }
 
@@ -149,7 +146,7 @@ pub fn pick_add(ctx: &mut Ctx, a: u8, mode: u8, item: u8) {
                     ctx.wr32(s + k * 4, 0);
                 }
                 let (food, stone, metal, zero) = (s + 0x10, s + 0xc, s + 4, s + 0x14);
-                stock::amounts_into(ctx, food, stone, metal, zero, who);
+                economy::stock::amounts_into(ctx, food, stone, metal, zero, who);
                 match item {
                     0 => ctx.rd32(metal),
                     1 => ctx.rd32(food),
@@ -219,7 +216,7 @@ pub fn reset_given(ctx: &mut Ctx, a: u8) {
             for off in m {
                 ctx.wr32(e + off, 0);
             }
-            stock::amounts_into(ctx, e + m[0], e + m[1], e + m[2], e + m[3], a);
+            economy::stock::amounts_into(ctx, e + m[0], e + m[1], e + m[2], e + m[3], a);
             let amount = match kind {
                 0 => ctx.rd32(e + m[2]),
                 1 => ctx.rd32(e + m[0]),

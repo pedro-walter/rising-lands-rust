@@ -156,6 +156,52 @@ mod tests {
         assert_eq!(Own::STRIDE, 0x10);
     }
 
+    crate::view! {
+        /// A table at a fixed address that left guest memory.
+        Row @ 0x40_1000, owned RowRecord, stride 4, count 2 {
+            kind: u8 @ 0x0,
+            words: [i8; 2] @ 0x2,
+        }
+    }
+
+    /// Two owned rows, and the memory with what follows them.
+    struct Rows([RowRecord; 2], Flat);
+
+    impl Table<RowRecord> for Rows {
+        fn record(&self, index: u32) -> &RowRecord {
+            &self.0[index as usize]
+        }
+        fn record_mut(&mut self, index: u32) -> &mut RowRecord {
+            &mut self.0[index as usize]
+        }
+    }
+
+    impl Mem for Rows {
+        fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+            self.1.rd_bytes(addr, out);
+        }
+        fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+            self.1.wr_bytes(addr, data);
+        }
+    }
+
+    #[test]
+    fn an_owned_row_past_the_end_is_in_memory() {
+        let mut t = Rows([[1, 2, 3, 4], [5, 6, 7, 8]].map(|b| RowRecord::from_bytes(&b)), Flat::new());
+        t.wr32(0x40_1008, 0xfd0b_0a09);
+        let (last, past) = (Row::at(1), Row::at(2));
+        assert_eq!((last.kind(&t), last.words(&t, 1), past.kind(&t), past.words(&t, 1)), (5, 8, 9, -3));
+        for r in [last, past] {
+            r.set_kind(&mut t, 0x11);
+            r.set_words(&mut t, 0, 0x22);
+        }
+        assert_eq!(t.0.each_ref().map(|r| r.to_bytes()), [[1, 2, 3, 4], [0x11, 6, 0x22, 8]]);
+        assert_eq!((t.1.rd32(0x40_1004), t.1.rd32(0x40_1008)), (0, 0xfd22_0a11));
+        assert_eq!((Row::BASE, Row::STRIDE, Row::COUNT), (0x40_1000, 4, 2));
+        // The address wraps, as in the original.
+        assert_eq!(Row::at(0x4000_0002).kind(&t), 0x11);
+    }
+
     #[test]
     fn view_accessors_round_trip() {
         let mut m = Flat::new();

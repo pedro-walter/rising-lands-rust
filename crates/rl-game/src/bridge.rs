@@ -19,6 +19,7 @@
 //!     guard gives a wrong value, or is seen at the next export.
 
 use crate::digest::{self, Field, Source, UNRESOLVED, stand_in};
+use crate::economy::Economy;
 use crate::projectiles::Projectiles;
 use crate::rng::Rng;
 use rl_mem::{HEAP_BASE, Mem};
@@ -33,6 +34,7 @@ pub const PATTERN: u8 = 0xa5;
 pub struct State {
     pub rng: Owned<Rng>,
     pub projectiles: Owned<Projectiles>,
+    pub economy: Owned<Economy>,
     /// Not the original's, so no [`Part`]: what fix C42 draws with.
     pub mark_ground: crate::hud::MarkGround,
     /// Not the original's either: the tasks that fix C46 has reported and that still go round.
@@ -47,20 +49,20 @@ pub struct State {
 }
 
 /// How many parts there are.
-pub const PARTS: usize = 2;
+pub const PARTS: usize = 3;
 
 impl State {
     fn parts(&self) -> [&dyn Part; PARTS] {
-        [&self.rng.part, &self.projectiles.part]
+        [&self.rng.part, &self.projectiles.part, &self.economy.part]
     }
 
     fn parts_mut(&mut self) -> [&mut dyn Part; PARTS] {
-        [&mut self.rng.part, &mut self.projectiles.part]
+        [&mut self.rng.part, &mut self.projectiles.part, &mut self.economy.part]
     }
 
     /// Which parts the ports have used ([`Owned`]).
     pub fn used(&self) -> [bool; PARTS] {
-        [self.rng.used.get(), self.projectiles.used.get()]
+        [self.rng.used.get(), self.projectiles.used.get(), self.economy.used.get()]
     }
 
     /// [`State::import`] under check, telling `done` after each part which it was.

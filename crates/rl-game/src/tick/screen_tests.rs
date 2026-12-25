@@ -944,7 +944,7 @@ fn a_step_moves_everything_on() {
     assert_eq!(ResearchState::at(0).area(c), 1, "an area without items is left");
     assert_eq!((c.rd32(PAIR_FLAGS + 0x10 + 8), c.rd32(HOSTILE_ACTS + 0x14 + 8)), (4, 0));
     assert_eq!((PERIODIC_FLAG.get(c), c.rd16(SPREAD_ROW)), (1, 1), "the row after 0");
-    assert_ne!(c.rd8(stock_of(0, 0).addr + 6), 0, "the digits of the stock start to turn");
+    assert_ne!(stock_of(0, 0).shown_bits(c), 0, "the digits of the stock start to turn");
     assert_eq!((said(c)[1], FLAG_4E2E7C.get(c, 1)), ((0x21, 0x25a), 0), "the barter is agreed, then made");
     assert_eq!(c.rd16(TILE_IMAGES_PTR.get(c) + inside * 2), 0x251);
     let burning = |c: &Ctx| [inside, outside].map(|t| c.rd8(TILE_AUX_PTR.get(c) + t));
