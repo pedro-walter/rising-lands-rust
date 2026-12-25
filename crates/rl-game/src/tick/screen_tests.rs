@@ -676,6 +676,8 @@ fn a_load_of_mission_9_sets_the_rivals_back() {
     assert_eq!(after(Some(None), [this, other, short, &[]]), 0);
     assert_eq!(after(Some(None), [other, short, this, other]), 2);
     assert_eq!(after(Some(None), [other, short, other, this]), 3);
+    let more: &[u8] = &[&[9, 9, 9, 3], &this[4..]].concat();
+    assert_eq!(after(Some(None), [more, short, other, this]), 3, "a map with these sites and another");
     // Not known: as it always was.
     assert_eq!(after(Some(None), [other, other, short, &[]]), 1, "no map");
     assert_eq!(after(Some(None), [this, other, other, this]), 1, "two maps");

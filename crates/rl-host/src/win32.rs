@@ -1066,6 +1066,7 @@ mod tests {
         assert_eq!((w.get_console_mode(h), w.set_console_mode(h, 0)), ((1, None), 1));
         assert_eq!((w.read_console_input(h, 1), w.write_console(h, b"x")), ((1, vec![], None), (1, None)));
         assert_eq!(w.create_file("missing.txt", 0x8000_0000, 1, 3, 0x80), INVALID);
+        assert_eq!(w.create_file("missing.sav", 0xc000_0000, 0, 5, 0x80), INVALID, "nothing to truncate");
         let out = w.create_file("new.sav", 0xc000_0000, 0, 2, 0x80);
         assert_ne!(out, INVALID);
         assert_eq!(w.write_file(out, b"abc"), (1, 3));

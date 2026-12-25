@@ -28,7 +28,7 @@ mission 9. So "play mission N again" needs more than the number N: it needs the 
   number is never used twice, not even a deleted one's. The game loads any file as slot 0 through `Vfs::stand_in`. A run opens no campaign until the player chooses one; going back to the main menu closes it, and
   the rules are then those for new campaigns. A deleted folder comes back by moving it from `campaigns/.deleted/` to `campaigns/`.
 * **As built (P6-52):** `Page::Missions` in the campaign screens and `Campaign::starts`/`again` in `rl-host`. The new campaign is put together in `campaigns/.new/` and renamed when whole. Missions 9, 10, 12 and 17 keep the
-  map they had, for the checkpoint holds it; the pause menu's restart reads the map anew, and in mission 9 after a load that is another one (`batches/P6-52.md`).
+  map they had, for the checkpoint holds it; the pause menu's restart reads the map anew, and in mission 9 the load sets the number of rivals back for that (`batches/P6-64.md`).
 * **Existing saves** (`save0..9.sav` in the user directory) are never moved or deleted: they show up as one campaign, "saves from before".
 * Recordings, replays, network games and the launch flags (`--mission`, `--new-game`) know no campaigns and stay as they are.
 * Deleting asks for confirmation and names the campaign; the folder goes to `campaigns/.deleted/` rather than away at once.
