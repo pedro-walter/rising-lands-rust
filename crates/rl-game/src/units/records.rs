@@ -81,6 +81,18 @@ pub fn stat_words_out(ctx: &mut Ctx, kind: u8, a: u32, b: u32, c: u32) {
     ctx.wr16(c, v);
 }
 
+/// [`stat_words_out`] as clan `clan` pays: with fix C48 its research makes some types cheaper.
+pub fn price_out(ctx: &mut Ctx, clan: u8, kind: u8, a: u32, b: u32, c: u32) {
+    stat_words_out(ctx, kind, a, b, c);
+    for at in [a, b, c] {
+        let full = ctx.rd16(at);
+        let price = crate::research::bonus::price(ctx, clan, kind, full);
+        if price != full {
+            ctx.wr16(at, price);
+        }
+    }
+}
+
 /// Guest `0x441108`: the word at +8 of the stats of the type of unit `id`.
 #[port(0x441108, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
 pub fn stat_word_4(ctx: &mut Ctx, id: u16) -> u16 {

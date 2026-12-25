@@ -3,6 +3,7 @@
 use crate::economy::stock;
 use crate::layout::economy::Storage;
 use crate::port::{Ctx, port};
+use crate::research::bonus::{Field, tenths_of};
 use crate::rules::Fix;
 
 /// Sets the fill level of `clan`'s storages ([`Storage::fill`]) from the 16-bit `sum` of its food and
@@ -11,13 +12,24 @@ use crate::rules::Fix;
 ///
 /// Only the low byte is stored, so stores that hold more than they can show anything from empty to a
 /// picture of another building (`0x1bdf` plus the level). With fix C43 they are full (7).
+///
+/// What a store holds is [`capacity`].
 pub(crate) fn set_fill(ctx: &mut Ctx, clan: u8, sum: u16) {
     let s = Storage::at(clan as u32);
     let per_store = sum / s.count(ctx);
-    let level = (per_store as u32 * 7).checked_div(s.capacity(ctx) as u32).expect("divide error (as the original)");
+    let capacity = capacity(ctx, clan);
+    let level = (per_store as u32 * 7).checked_div(capacity as u32).expect("divide error (as the original)");
     let level = if ctx.rules().has(Fix::C43) { level.min(7) } else { level };
     s.set_fill(ctx, level as u8);
 }
+
+/// What one store of `clan` holds: [`Storage::capacity`], and with fix C48 what the clan's research adds.
+pub(crate) fn capacity(ctx: &Ctx, clan: u8) -> u16 {
+    tenths_of(ctx, clan, Field::StoreRoom, STORE, Storage::at(clan as u32).capacity(ctx))
+}
+
+/// The building type of the store.
+const STORE: u8 = 3;
 
 /// Guest `0x4235bd`: spends `amount` of `kind` for `clan` ([`stock::take`]), then, if the clan
 /// has storages, sets their fill level ([`set_fill`]) from the stored food and stone (the sum wraps

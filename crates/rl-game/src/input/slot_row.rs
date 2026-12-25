@@ -94,7 +94,7 @@ fn entry(ctx: &mut Ctx, input: &mut Input, list: u32, slot: u16, lead: u16) {
         6 => {
             input.preview = records::stats_field_addr(ctx, value);
             let [a, b, c] = cost_locals(input);
-            records::stat_words_out(ctx, value, a, b, c);
+            records::price_out(ctx, clan, value, a, b, c);
             show_costs(ctx, input, 0);
             if clicked(ctx) && can_pay(ctx, input) {
                 order(ctx, clan, 0x11, value as u16, 0, 0, 0);

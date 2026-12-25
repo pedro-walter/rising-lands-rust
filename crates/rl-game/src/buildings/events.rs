@@ -10,6 +10,7 @@ use crate::layout::buildings::{Building, BuildingType, CLAN_BUILDING, UNAFFORDED
 use crate::layout::units::LIST_OWNER;
 use crate::map::scan;
 use crate::port::{Ctx, Mem, port};
+use crate::research::bonus::{Field, tenths_of};
 use crate::rules::Fix;
 use crate::sound;
 use crate::units::lifecycle::teleport;
@@ -139,9 +140,23 @@ pub fn lower_alternate_progress(ctx: &mut Ctx, id: u16) {
 /// refreshes the neighbour masks of its tile; its footprint is then painted.
 #[port(0x41cf59, abi = "eax=eax:u32", check = 0x0074_c10d, clobbers = "eax, eflags")]
 pub fn advance_construction(ctx: &mut Ctx, eax: u32) {
+    advance_construction_by(ctx, eax, STROKE);
+}
+
+/// What a builder's stroke adds to a building under construction.
+const STROKE: u16 = 2;
+
+/// [`advance_construction`] by a unit of type `kind` of clan `clan`: with fix C48 its stroke does more
+/// after the clan's research.
+pub fn construct(ctx: &mut Ctx, eax: u32, clan: u8, kind: u8) {
+    let stroke = tenths_of(ctx, clan, Field::Construction, kind, STROKE);
+    advance_construction_by(ctx, eax, stroke);
+}
+
+fn advance_construction_by(ctx: &mut Ctx, eax: u32, stroke: u16) {
     let id = eax as u16;
     let b = Building::at(id as u32);
-    let p = b.progress(ctx).wrapping_add(2);
+    let p = b.progress(ctx).wrapping_add(stroke);
     b.set_progress(ctx, p);
     play_for_owner(ctx, id, 0x2500, 5);
     let kind = b.kind(ctx);

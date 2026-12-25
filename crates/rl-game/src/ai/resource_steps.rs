@@ -12,6 +12,7 @@ use super::squad_moves;
 use super::squad_steps::{each_active, each_unit};
 use super::steps::{CLAN, NO, TASK, YES, arg, bool_step};
 use crate::economy::stock;
+use crate::economy::storage::capacity;
 use crate::layout::ai::{AI_RADII, AI_SITES, AI_WEIGHTS, AiEcon, CLAN_STATE_TAIL, Task};
 use crate::layout::economy::Storage;
 use crate::layout::map::{Footprint, TILE_CLASS_PTR};
@@ -620,7 +621,7 @@ pub fn stone_limit_reached(ctx: &mut Ctx, args: u32) -> u32 {
         ctx.rd16(s + 0xc) as i32
     });
     let s = Storage::at(arg(ctx, args, CLAN));
-    let capacity = (s.count(ctx) as u32).wrapping_mul(s.capacity(ctx) as u32);
+    let capacity = (s.count(ctx) as u32).wrapping_mul(capacity(ctx, clan) as u32);
     let a = AI_WEIGHTS.get(ctx, 1) as i32;
     let b = AI_WEIGHTS.get(ctx, 0) as i32;
     let share = ((capacity as i32).wrapping_mul(a)).wrapping_div(b.wrapping_add(a));

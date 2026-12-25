@@ -10,6 +10,8 @@ use crate::port::{Ctx, F80, Mem, port};
 use crate::rules::Fix;
 use crate::{buildings, campaign, clan_tables, messages, misc, players, savefile, units};
 
+pub mod bonus;
+
 /// Guest `0x470554`: the lab discoveries of this mission for clan `i` (`DISCOVERIES_THIS_MISSION`).
 #[port(0x470554, abi = "eax=i:u8 -> eax", check = 0x2f0d_bd83, clobbers = "eflags")]
 pub fn discoveries(ctx: &mut Ctx, i: u8) -> u8 {

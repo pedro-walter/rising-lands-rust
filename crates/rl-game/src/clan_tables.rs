@@ -4,15 +4,24 @@
 use crate::layout::players::{CLAN_ENTRIES, clan_entry, clan_flag};
 use crate::layout::units::UnitStats;
 use crate::port::{Ctx, port};
+use crate::research::bonus::{Field, bonus};
+use crate::rules::Fix;
 use crate::savefile;
 
 /// The clan number the callers pass for "nobody" or the black clan: no entry exists.
 const NO_CLAN: [u8; 2] = [0xc8, 4];
 
+/// The unit type of the builder.
+const BUILDER: u8 = 7;
+
 /// Guest `0x428cc0`: field `field` (0-12) of entry `idx` of `clan`. Fields 0, 3 and 5 are
 /// words, the others bytes; field 8 and numbers above 12 read nothing. The clans 4 and 0xc8
 /// give 0. Field 8 and numbers above 12 return `ecx` as it was (so `ecx` is an input); the others
 /// return the clan's table offset with its low half replaced by the value.
+///
+/// Field 7 is set by nobody ([`set_field`] 7 writes the byte of field 1), and the builders' field 3 is no
+/// better after the second improvement than after the first. With fix C48 both come from the clan's
+/// research ([`crate::research::bonus`]).
 #[port(
     0x428cc0,
     abi = "eax=clan:u8, edx=field:u8, ebx=idx:u8, ecx=ecx:u32 -> eax",
@@ -25,6 +34,11 @@ pub fn entry_field(ctx: &mut Ctx, clan: u8, field: u8, idx: u8, ecx: u32) -> u32
     }
     let e = clan_entry(clan as u32, idx as u32);
     let v = match field {
+        3 if idx == BUILDER && ctx.rules().has(Fix::C48) => match bonus(ctx, clan, Field::Work, idx) {
+            Some(tenths) => reload_less(ctx, idx as u32, tenths as u16) as u32,
+            None => e.w4(ctx) as u32,
+        },
+        7 if ctx.rules().has(Fix::C48) => bonus(ctx, clan, Field::Harvest, idx).unwrap_or(0) as u32,
         0 => e.w0(ctx) as u32,
         1 => e.bb(ctx) as u32,
         2 => e.b2(ctx) as u32,

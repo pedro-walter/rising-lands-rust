@@ -6,6 +6,8 @@ use crate::ai::planner::unit_event;
 use crate::layout::sprites::CLAN_TYPE_BYTES;
 use crate::layout::units::{DAMAGE_WEAPON_1D, DAMAGE_WEAPON_1E};
 use crate::port::{Ctx, Mem, port};
+use crate::research::bonus;
+use crate::rules::Fix;
 use crate::{buildings, clan_tables, diplomacy, misc};
 
 /// The class of a unit type for armour against weapons of kind 4: 2 for types 3, 0xb to 0x10 and
@@ -16,6 +18,11 @@ fn armour_class(kind: u8) -> Option<u16> {
         0..=0x19 => Some(1),
         _ => None,
     }
+}
+
+/// Whether a unit of type `kind` is a machine: the types that leave metal scraps behind.
+fn is_vehicle(kind: u8) -> bool {
+    (0xb..=0x11).contains(&kind)
 }
 
 /// Guest `0x4502f0`: unit `victim` is hit by `attacker` with an attack of kind `event`; `weapon`
@@ -30,6 +37,10 @@ fn armour_class(kind: u8) -> Option<u16> {
 /// the victim dies: a unit-kind 1 attacker of types 0 to 10 or 0x19 gains a rank, a type 1
 /// victim shows an effect, the victim is killed ([`super::walk::kill`]) and a grudge is
 /// recorded ([`diplomacy::grudge`], event 1 for types 3 and 0xb to 0x11, else 0).
+///
+/// With fix C48 field 6 is the armour research of the victim's clan and protects its vehicles, a druid's
+/// hit has what its clan's research adds, and a unit whose clan has the shield against spells may take
+/// nothing from a nova (kind 4).
 #[port(
     0x4502f0,
     abi = "eax=victim:u16, edx=event:u8, ebx=attacker:u16, ecx=weapon:u8",
@@ -51,6 +62,9 @@ fn hit_body(ctx: &mut Ctx, victim: u16, event: u8, (attacker, learns): (u16, boo
     let rv = rec(ctx, victim);
     let ra = rec(ctx, attacker);
     let tile = rv.next_tile(ctx);
+    if event == 4 && bonus::resists_spell(ctx, rv.owner(ctx), rv.kind(ctx)) {
+        return;
+    }
     // The damage byte (+0x20) and the owner byte (+0x28) stay as the stack had them when no
     // kind sets them (read only where used).
     let mut damage: Option<u8> = None;
@@ -59,7 +73,9 @@ fn hit_body(ctx: &mut Ctx, victim: u16, event: u8, (attacker, learns): (u16, boo
         1 => {
             let (vkind, akind) = (rv.kind(ctx), ra.kind(ctx));
             let table = ctx.rd32(CLAN_TYPE_BYTES.get(ctx).wrapping_add(akind as u32 * 4));
-            let mut d = ra.damage_bonus(ctx).wrapping_add(ctx.rd8(table.wrapping_add(vkind as u32)));
+            let base = ctx.rd8(table.wrapping_add(vkind as u32));
+            let base = bonus::druid_damage(ctx, ra.owner(ctx), akind, base);
+            let mut d = ra.damage_bonus(ctx).wrapping_add(base);
             let field = clan_tables::entry_field(ctx, ra.owner(ctx), 5, akind, attacker as u32) as u8;
             d = d.wrapping_add(field);
             let near = super::footprint::clan_unit_near(ctx, ra.owner(ctx), ra.next_tile(ctx), 10) & 0xff != 0;
@@ -106,8 +122,16 @@ fn hit_body(ctx: &mut Ctx, victim: u16, event: u8, (attacker, learns): (u16, boo
         _ => {}
     }
     let mut damage = damage.unwrap_or_else(|| ctx.rd8(base + 0x20)).wrapping_sub(rv.armour_bonus(ctx));
-    let field = clan_tables::entry_field(ctx, ra.owner(ctx), 6, ra.kind(ctx), damage as u32) as u8;
-    damage = damage.wrapping_sub(field);
+    if ctx.rules().has(Fix::C48) {
+        // The victim's armour, of vehicles only: it takes a hit down to 1, not to nothing.
+        if is_vehicle(rv.kind(ctx)) && damage as i8 > 0 {
+            let field = clan_tables::entry_field(ctx, rv.owner(ctx), 6, rv.kind(ctx), 0) as u8;
+            damage = damage.saturating_sub(field).max(1);
+        }
+    } else {
+        let field = clan_tables::entry_field(ctx, ra.owner(ctx), 6, ra.kind(ctx), damage as u32) as u8;
+        damage = damage.wrapping_sub(field);
+    }
     if (damage as i8) < 0 {
         damage = 1;
     }

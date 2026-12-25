@@ -9,6 +9,7 @@ use crate::layout::units::{UNITS_PTR, Unit, unit};
 use crate::map::tiles;
 use crate::misc;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use crate::sections;
 use crate::units::ops::{self, deselect_if_selected, set_tile_7e_and_deselect};
 
@@ -340,7 +341,8 @@ fn pushes_aside(ctx: &mut Ctx, slot: u16, other: u16) -> (bool, u32) {
 /// [`buildings::area::touches_footprint`], [`ops::footprint_contains`]). Otherwise the squared
 /// distance to the target tile must be at most the range: +0xb0 plus the clan table byte 4 of
 /// the type ([`clan_tables::entry_field`]); in state 0x18 [`sections::range_sq`] of +0xf4 plus
-/// that byte instead, and with no touch test. Another mode reads the target tile from a stack
+/// that byte instead, and with no touch test. With fix C48 that byte (the research of the range) counts in
+/// tiles, for the types that reach further than the next tile. Another mode reads the target tile from a stack
 /// word the original never set.
 #[port(
     0x446cb5,
@@ -355,7 +357,13 @@ pub fn in_reach_reg(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) -> u32 {
     let range0 = ((s as u32 * Unit::STRIDE) & 0xffff_0000) | r.reach_sq(ctx) as u32;
     let (owner, kind) = (r.owner(ctx), r.kind(ctx));
     let pos = r.tile(ctx);
-    let mut range = range0.wrapping_add(clan_tables::entry_field(ctx, owner, 4, kind, r.addr));
+    let more = clan_tables::entry_field(ctx, owner, 4, kind, r.addr);
+    let mut range = if ctx.rules().has(Fix::C48) && r.reach_sq(ctx) > 1 {
+        let tiles = (r.reach_sq(ctx) as u32).isqrt() + (more & 0xff);
+        (r.reach_sq(ctx) as u32).max(tiles * tiles)
+    } else {
+        range0.wrapping_add(more)
+    };
     let t16 = target;
     let goal: u16 = match mode {
         1 => rec(ctx, t16).next_tile(ctx),

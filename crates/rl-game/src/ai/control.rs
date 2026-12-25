@@ -191,7 +191,7 @@ pub fn pick_unit_to_train(ctx: &mut Ctx, clan: u32, list: u32, a: u32, b: u32) -
             continue;
         }
         let (wa, wb, wc) = ctx.with_stack(0x3c, |ctx, esp| {
-            records::stat_words_out(ctx, ty as u8, esp, esp + 4, esp + 8);
+            records::price_out(ctx, clan as u8, ty as u8, esp, esp + 4, esp + 8);
             (ctx.rd16(esp), ctx.rd16(esp + 4), ctx.rd16(esp + 8))
         });
         if wa >= ctx.rd16(a) || wb > ctx.rd16(b) {
