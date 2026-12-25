@@ -73,7 +73,7 @@ fn nobody_without_a_controller_gets_units() {
     let c = &mut ctx;
     let theirs = slot_house(c, OTHER, 0, 2);
     c.wr16(want(OTHER, 4), 1);
-    player(c, 3).set_controller(c, 0);
+    player(3).set_controller(c, 0);
     fill_wants(c, 3, OTHER);
     assert_eq!((entries(c, list(theirs)), c.rd16(want(OTHER, 4))), (vec![], 1));
 }

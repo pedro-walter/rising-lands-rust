@@ -29,7 +29,7 @@ use crate::buildings::deposit::deliver;
 use crate::economy::stock::{available_into, can_afford_reg};
 use crate::economy::storage::spend;
 use crate::layout::TICK_COUNTER;
-use crate::layout::players::STEAL_COUNTER;
+use crate::layout::players::Thefts;
 use crate::layout::ranking::CLAN_RECORDS;
 use crate::layout::units::{LIST_OWNER, UNITS_PTR, Unit, UnitStats};
 use crate::map::footprint::aux_down;
@@ -835,11 +835,11 @@ fn steal(ctx: &mut Ctx, s: &S, base: u32) {
     }
     let victim = buildings::owner(ctx, r.order_target(ctx)).0 as u8;
     let clan = s.clan(ctx);
-    let counter = STEAL_COUNTER.get(ctx, clan as u32);
+    let counter = Thefts::at(clan as u32).left(ctx);
     if rng::rand(ctx) % 100 > counter as u32 {
         // Caught: the counter drops by 5 (not below 0).
-        let c = STEAL_COUNTER.get(ctx, clan as u32);
-        STEAL_COUNTER.set(ctx, clan as u32, c.saturating_sub(5));
+        let c = Thefts::at(clan as u32).left(ctx);
+        Thefts::at(clan as u32).set_left(ctx, c.saturating_sub(5));
         gone(ctx, s);
         if clan == LIST_OWNER.get(ctx) {
             messages::push(ctx, 0xa, 0x1f6);
@@ -878,8 +878,8 @@ fn steal(ctx: &mut Ctx, s: &S, base: u32) {
         }
     }
     if stolen {
-        let c = STEAL_COUNTER.get(ctx, clan as u32);
-        STEAL_COUNTER.set(ctx, clan as u32, c >> 1);
+        let c = Thefts::at(clan as u32).left(ctx);
+        Thefts::at(clan as u32).set_left(ctx, c >> 1);
     }
     gone(ctx, s);
 }

@@ -862,14 +862,14 @@ fn an_envoy_is_used_up_by_its_errand() {
     for clan in [HUMAN, OTHER] {
         let other = [OTHER, HUMAN][(clan == OTHER) as usize];
         for (a, b) in [(clan, other), (other, clan)] {
-            player(&ctx, a as u32).set_ally_mask(&mut ctx, 1 << b);
+            player(a as u32).set_ally_mask(&mut ctx, 1 << b);
         }
         let (u, h) = visitor(&mut ctx, ENVOY, 2, other, DOOR_TILE);
         u.set_owner(&mut ctx, clan);
         go_in(&mut ctx);
         assert!(gone_in(&ctx, u, 0, DOOR_TILE), "clan {clan}");
         assert_eq!((u.kind(&ctx), inside(&mut ctx, h)), (ENVOY, vec![]));
-        assert_eq!([HUMAN, OTHER].map(|c| player(&ctx, c as u32).ally_mask(&ctx)), [0, 0]);
+        assert_eq!([HUMAN, OTHER].map(|c| player(c as u32).ally_mask(&ctx)), [0, 0]);
     }
     // The squad of the computer's envoy loses it there too.
     let (u, _) = visitor(&mut ctx, ENVOY, 2, OTHER, DOOR_TILE);

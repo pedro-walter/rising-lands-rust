@@ -216,7 +216,7 @@ fn the_target_is_the_clan_liked_least() {
     assert_eq!(target(c), HUMAN, "the first of two");
     // An ally is liked 25 better.
     for clan in [AI, HUMAN] {
-        player(c, clan as u32).set_ally_mask(c, 1 << AI | 1 << HUMAN);
+        player(clan as u32).set_ally_mask(c, 1 << AI | 1 << HUMAN);
     }
     set_attitude(c, AI, HUMAN, -28);
     assert_eq!(target(c), 3);
@@ -734,7 +734,7 @@ fn clan_1_favours_the_military_and_clan_3_agriculture() {
         let c = &mut ctx;
         new_mission(c);
         for other in 0..4 {
-            player(c, other).set_controller(c, if other == clan { CONTROLLER_AI } else { CONTROLLER_HUMAN });
+            player(other).set_controller(c, if other == clan { CONTROLLER_AI } else { CONTROLLER_HUMAN });
         }
         // The extra weight of the favourite, then the area.
         let [extra, pick] = next_draws(c, [20, 100], |d| d[0] > 9 && d[1] > 60);

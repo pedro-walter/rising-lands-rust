@@ -3,7 +3,7 @@ use super::unit_step::step;
 use crate::layout::TICK_COUNTER;
 use crate::layout::economy::{FOOD, stock};
 use crate::layout::map::{Footprint, TILE_AUX_PTR};
-use crate::layout::players::{GrudgeEvent, STEAL_COUNTER, clan_entry, player};
+use crate::layout::players::{GrudgeEvent, Thefts, clan_entry, player};
 use crate::layout::ranking::CLAN_RECORDS;
 use crate::layout::research::{MILITARY, ResearchState};
 use crate::layout::sections::IniSection;
@@ -928,7 +928,7 @@ fn thief(ctx: &mut Ctx, clan: u8, what: u8, counter: u8) -> Unit {
     u.set_state(ctx, 0x17);
     u.set_steal_target(ctx, HOUSE);
     u.set_steal_kind_low(ctx, what);
-    STEAL_COUNTER.set(ctx, clan as u32, counter);
+    Thefts::at(clan as u32).set_left(ctx, counter);
     next_random(ctx, |r| r % 100 == 50);
     SELECTED_UNIT.set(ctx, SLOT);
     u
@@ -972,14 +972,14 @@ fn a_caught_thief_is_lost_and_lowers_the_next_chance() {
         let u = thief(&mut ctx, HUMAN, 1, counter);
         run(&mut ctx);
         assert!(vanished(&ctx, u));
-        assert_eq!((STEAL_COUNTER.get(&ctx, 0), stocks(&ctx, OTHER)), (after, (100, 100, 100)));
+        assert_eq!((Thefts::at(0).left(&ctx), stocks(&ctx, OTHER)), (after, (100, 100, 100)));
     }
     assert_eq!(messages(&ctx), [(0xa, 0x1f6), (0xa, 0x1f6)]);
     // Another clan's thief: the player hears nothing.
     let u = thief(&mut ctx, OTHER, 1, 10);
     run(&mut ctx);
     assert!(vanished(&ctx, u));
-    assert_eq!((STEAL_COUNTER.get(&ctx, OTHER as u32), messages(&ctx).len()), (5, 2));
+    assert_eq!((Thefts::at(OTHER as u32).left(&ctx), messages(&ctx).len()), (5, 2));
 }
 
 #[test]
@@ -997,14 +997,14 @@ fn a_thief_takes_half_of_what_lies_above_the_theft_floor() {
         stock_up(&mut ctx, OTHER, 100, 60, 41);
         stock(OTHER as u32, FOOD).set_theft_floor(&mut ctx, 20);
         stock_up(&mut ctx, HUMAN, 1, 2, 3);
-        player(&ctx, OTHER as u32).set_attitude(&mut ctx, HUMAN as u32, 0);
+        player(OTHER as u32).set_attitude(&mut ctx, HUMAN as u32, 0);
         // A draw equal to the counter succeeds.
         let u = thief(&mut ctx, HUMAN, what, 50);
         run(&mut ctx);
         assert_eq!((stocks(&ctx, OTHER), stocks(&ctx, HUMAN)), (left, got), "stealing {what}");
         assert!(vanished(&ctx, u));
-        assert_eq!(STEAL_COUNTER.get(&ctx, 0), 25);
-        assert_eq!(player(&ctx, OTHER as u32).attitude(&ctx, HUMAN as u32), -5);
+        assert_eq!(Thefts::at(0).left(&ctx), 25);
+        assert_eq!(player(OTHER as u32).attitude(&ctx, HUMAN as u32), -5);
         assert_eq!(messages(&ctx).last(), Some(&(0xa, 0x1f5)));
     }
 }
@@ -1027,14 +1027,14 @@ fn a_thief_brings_a_technology_only_from_a_clan_that_is_ahead() {
                 ResearchState::at(c as u32).set_level(&mut ctx, MILITARY, v);
                 ResearchState::at(c as u32).set_area(&mut ctx, MILITARY as u8);
             }
-            player(&ctx, victim as u32).set_attitude(&mut ctx, clan as u32, 0);
+            player(victim as u32).set_attitude(&mut ctx, clan as u32, 0);
             let told = messages(&ctx).len();
             let u = thief(&mut ctx, clan, 3, 80);
             run(&mut ctx);
             assert!(vanished(&ctx, u));
             assert_eq!((level(&ctx, clan), level(&ctx, victim)), (after, theirs), "{mine} against {theirs}");
-            assert_eq!(STEAL_COUNTER.get(&ctx, clan as u32), counter);
-            assert_eq!(player(&ctx, victim as u32).attitude(&ctx, clan as u32), -7);
+            assert_eq!(Thefts::at(clan as u32).left(&ctx), counter);
+            assert_eq!(player(victim as u32).attitude(&ctx, clan as u32), -7);
             let news = messages(&ctx)[told..].to_vec();
             assert_eq!(news, if clan == HUMAN { vec![(0xa, message)] } else { vec![] });
         }

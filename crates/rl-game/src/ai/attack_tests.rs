@@ -106,7 +106,7 @@ fn only_enemies_in_the_square_count() {
     fighter(c, 8, OTHER, DEAR, 0x0e10).set_state(c, 4);
     fighter(c, 9, OTHER, DEAR, 0x0e11).set_next_tile(c, 0x0e12);
     for clan in [AI, HUMAN] {
-        player(c, clan as u32).set_ally_mask(c, 1 << AI | 1 << HUMAN);
+        player(clan as u32).set_ally_mask(c, 1 << AI | 1 << HUMAN);
     }
     for (id, owner, tile, state) in [
         (1, AI, 0x0f0e, 4),

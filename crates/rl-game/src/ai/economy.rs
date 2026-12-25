@@ -37,7 +37,7 @@ fn task_rec(i: u32) -> u32 {
 }
 
 fn is_ai(ctx: &Ctx, clan: u32) -> bool {
-    player(ctx, clan).controller(ctx) == CONTROLLER_AI
+    player(clan).controller(ctx) == CONTROLLER_AI
 }
 
 /// Guest `0x484310`: for each AI clan, counts its active buildings by type ([`AiClan::words`],

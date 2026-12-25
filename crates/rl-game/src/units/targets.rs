@@ -118,6 +118,7 @@ mod tests {
     fn the_nearest_hostile_unit_in_the_square_is_the_target() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
+        crate::players::alloc_players(&mut ctx);
         UNITS_PTR.set(&mut ctx, 0x64_0000);
         TILE_OCCUPANT_PTR.set(&mut ctx, OCC);
         put(&mut ctx, 1, 0, 0, 0x0202);

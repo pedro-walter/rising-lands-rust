@@ -29,6 +29,13 @@ ALLOWED = {
     ("ai/saveload_tests.rs", "scribble"): (2, "fills any block of memory, whatever it holds"),
     ("buildings/helper_tests.rs", "static_tables_and_address_helpers"): (2, "two ports that return an address, compared with the original's"),
     ("buildings/helper_tests.rs", "progress_percentages_and_footprints"): (1, "the same: the address is left in the upper half of EAX"),
+    ("players.rs", "in_memory"): (1, "a whole record out of the original's memory, for the host"),
+    ("players.rs", "change_in_memory"): (1, "the same, back into it"),
+    ("players.rs", "beyond"): (1, "a clan without a record: the memory after the records"),
+    ("players.rs", "load"): (1, "the rows of the file, in the original's memory"),
+    ("players.rs", "save"): (1, "the same"),
+    ("players/tests.rs", "a_clan_without_a_record_has_the_bytes_after_the_records"): (4, "looks at the memory after the records"),
+    ("players/tests.rs", "freed_records_are_nobodys"): (1, "looks into the freed block"),
 }
 
 HANDLE = r"(?:Unit|MemberList|UnitStats|Building|BuildingType|BuildingFootprint|Player|GrudgeEvent)"

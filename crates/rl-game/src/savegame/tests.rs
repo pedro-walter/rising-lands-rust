@@ -10,7 +10,7 @@ use crate::layout::map::{Footprint, PLANE_PTRS, REGION_IDENTITY, TILE_OCCUPANT_P
 use crate::layout::messages::MSG_BYTE_59;
 use crate::layout::misc::{MAP_NAME_PREFIX, MAP_NAME_SUFFIX, SELECTION_BYTE, SLOT_NAME_STRIDE};
 use crate::layout::objectives::{OBJECTIVE_DONE, Objective, ZONE_B_COUNTER, Zone};
-use crate::layout::players::{PLAYERS_PTR, PairFlag, SAVED_PLAYERS_PTR, player, saved_player};
+use crate::layout::players::{PLAYERS_PTR, PairFlag, SAVED_PLAYERS_PTR, player};
 use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
 use crate::layout::ranking::{CLAN_RECORDS, RANK_BYTES, RANK_COPY, RANK_TABLE};
 use crate::layout::research::{ResearchItem, ResearchState, item};
@@ -25,7 +25,6 @@ use crate::savefile::file_tests::{Disk, all_closed, fill, joined, map_blocks, pa
 const GROUPS: u32 = 0x6d_0000;
 /// The table of the game's texts, and the texts, 0x40 bytes apart.
 pub const TEXTS: u32 = 0x6e_0000;
-pub const SAVED_PLAYERS: u32 = 0x6f_0000;
 /// Five records: the clans and the monsters.
 const PLAYERS: u32 = 5 * 0x14;
 /// Memory for file names and small results.
@@ -94,7 +93,6 @@ fn game(ctx: &mut Ctx) {
     for clan in 0..4 {
         ctx.wr32(GROUPS + clan * 4, GROUPS + 0x100 + clan * 0xb00);
     }
-    SAVED_PLAYERS_PTR.set(ctx, SAVED_PLAYERS);
     ctx.wr_bytes(SAVE_HEADER_PTR, b"SAV6");
     VIEW_W.set(ctx, 25);
     VIEW_H.set(ctx, 18);
@@ -114,6 +112,11 @@ fn stock_bytes(ctx: &mut Ctx) -> Vec<u8> {
     ctx.with_memory(|ctx| bytes_at(ctx, StockEntry::BASE, 0x80))
 }
 
+/// Where the original keeps the players' records, the pair flags and the saved copy of the records.
+fn player_blocks(ctx: &Ctx) -> [(u32, u32); 3] {
+    [(PLAYERS_PTR.get(ctx), PLAYERS), (PairFlag::BASE, 0x40), (SAVED_PLAYERS_PTR.get(ctx), PLAYERS)]
+}
+
 /// Everything in a saved game behind its header and name, part by part, in the order of the file.
 fn parts(ctx: &mut Ctx) -> Vec<(&'static str, Vec<u8>)> {
     let marks = [
@@ -128,15 +131,18 @@ fn parts(ctx: &mut Ctx) -> Vec<(&'static str, Vec<u8>)> {
         (MINIMAP_X.addr, 2),
         (MINIMAP_Y.addr, 2),
         (ZONE_B_COUNTER.addr, 4),
-        (STEAL_COUNTER.addr, 4),
+        (Thefts::BASE, 4),
     ];
+    let marks = ctx.with_memory(|ctx| joined(ctx, &marks));
+    let blocks = player_blocks(ctx);
+    let [players, pairs, saved_players] = ctx.with_memory(|ctx| blocks.map(|(at, n)| bytes_at(ctx, at, n)));
     let mut all = vec![
-        ("marks", joined(ctx, &marks)),
+        ("marks", marks),
         ("zones", record(ctx, ai::saveload::save_zones)),
         ("stock", stock_bytes(ctx)),
-        ("players", bytes_at(ctx, PLAYERS_PTR.get(ctx), PLAYERS)),
-        ("pairs", bytes_at(ctx, PairFlag::BASE, 0x40)),
-        ("saved players", bytes_at(ctx, SAVED_PLAYERS, PLAYERS)),
+        ("players", players),
+        ("pairs", pairs),
+        ("saved players", saved_players),
         ("building types", [words(&[0x16]), bytes_at(ctx, BUILDING_TYPE_ENABLED.addr, 4 * 0x16)].concat()),
         ("unit types", [words(&[0x1a]), bytes_at(ctx, KIND_PAIR_FLAGS, 4 * 0x1a)].concat()),
         ("spells", record(ctx, misc::grid_save)),
@@ -213,9 +219,6 @@ fn play_on(ctx: &mut Ctx) {
     fill(
         ctx,
         &[
-            (PLAYERS_PTR.get(ctx), PLAYERS),
-            (PairFlag::BASE, 0x40),
-            (SAVED_PLAYERS, PLAYERS),
             (BUILDING_TYPE_ENABLED.addr, 4 * 0x16),
             (KIND_PAIR_FLAGS, 4 * 0x1a),
             (Zone::BASE, 4000),
@@ -227,6 +230,8 @@ fn play_on(ctx: &mut Ctx) {
     ctx.with_memory(|ctx| {
         let table = PROJECTILES_PTR.get(ctx);
         fill(ctx, &[(table, 100 * Projectile::STRIDE), (StockEntry::BASE, 0x80)]);
+        let players = player_blocks(ctx);
+        fill(ctx, &players);
     });
     CAMPAIGN_MISSION.set(ctx, 7);
     TICK_COUNTER.set(ctx, 0x0102_0304);
@@ -240,7 +245,7 @@ fn play_on(ctx: &mut Ctx) {
     MINIMAP_Y.set(ctx, 200);
     ZONE_B_COUNTER.set(ctx, 0x0d0e_0f10);
     for i in 0..4 {
-        STEAL_COUNTER.set(ctx, i, 0x32);
+        Thefts::at(i).set_left(ctx, 0x32);
     }
     OTHER_UNITS_ALIVE.set(ctx, 1);
     HUMAN_UNITS_ALIVE.set(ctx, 2);
@@ -431,13 +436,13 @@ fn loading_a_game_gives_the_thefts_back() {
     let mut ctx = d.b.ctx();
     let c = &mut ctx;
     play_on(c);
-    STEAL_COUNTER.set(c, 1, 3);
+    Thefts::at(1).set_left(c, 3);
     save_game(c, 0);
     let marks = file_of(6, "", &[]).len();
     assert_eq!(d.get("SAVE0.SAV")[marks + 29..marks + 33], [0x32, 3, 0x32, 0x32]);
     let mut ctx = d.b.ctx();
     load_game(&mut ctx, 0);
-    assert_eq!(STEAL_COUNTER.get(&ctx, 1), 0x32);
+    assert_eq!(Thefts::at(1).left(&ctx), 0x32);
 }
 
 #[test]
@@ -448,14 +453,14 @@ fn c28_a_clan_has_the_thefts_it_had_left() {
     let c = &mut ctx;
     let left = [50, 3, 0, 17];
     for (clan, n) in (0..).zip(left) {
-        STEAL_COUNTER.set(c, clan, n);
+        Thefts::at(clan).set_left(c, n);
     }
     save_game(c, 0);
     for clan in 0..4 {
-        STEAL_COUNTER.set(c, clan, 9);
+        Thefts::at(clan).set_left(c, 9);
     }
     load_game(c, 0);
-    assert_eq!([0, 1, 2, 3].map(|clan| STEAL_COUNTER.get(c, clan)), left);
+    assert_eq!([0, 1, 2, 3].map(|clan| Thefts::at(clan).left(c)), left);
 }
 
 /// The fill level of clan 2's store after a load of a game in which it has one with 70 goods (of 100),
@@ -678,7 +683,7 @@ pub fn before_the_map(ctx: &mut Ctx) {
     b.set_tile(ctx, 0x2020);
     BuildingFootprint::at(8).set_mask(ctx, MASK_8);
     for clan in 0..4 {
-        player(ctx, clan).set_controller(ctx, 1);
+        player(clan).set_controller(ctx, 1);
         PARTNER.set(ctx, clan, 1);
     }
     unit(ctx, 30).set_state(ctx, 7);
@@ -752,13 +757,13 @@ fn a_mission_starts_from_its_map() {
     CAMPAIGN_MISSION.set(c, 5);
     LIST_OWNER.set(c, OTHER);
     // The attitudes at the end of the last mission, and the ranks.
-    saved_player(c, 0).set_attitude(c, 2, 21);
+    c.state_mut().players.saved[0].attitude[2] = 21;
     let ranks = bytes_at(c, RANK_TABLE, RANK_BYTES);
     ResearchState::at(1).set_level(c, 2, 9);
     BUILDING_TYPE_ENABLED.set(c, 22 + 9, 1);
     load_mission_map(c);
     check_the_map(c);
-    assert_eq!(player(c, 0).attitude(c, 2), 21);
+    assert_eq!(player(0).attitude(c, 2), 21);
     assert_eq!(bytes_at(c, RANK_COPY, RANK_BYTES), ranks);
     // The research is not touched: it was applied on its own screen.
     assert_eq!((ResearchState::at(1).level(c, 2), BUILDING_TYPE_ENABLED.get(c, 22 + 9)), (9, 1));

@@ -109,5 +109,19 @@ fn the_mana_is_a_byte_read_and_a_word_written() {
     assert_eq!(bytes_at(c, s.addr + 0xc, 2), [1, 2]);
     s.set_mana(c, 0x33);
     // Above the byte is what the original left of 23 times the number.
-    assert_eq!([1, 12].map(|k| mana_reg(c, k)), [0x33, 0x100 | c.rd8(IniSection::at(12).addr + 0xc) as u32]);
+    let twelfth = c.with_memory(|c| c.rd8(IniSection::at(12).addr + 0xc)) as u32;
+    assert_eq!([1, 12].map(|k| mana_reg(c, k)), [0x33, 0x100 | twelfth]);
+}
+
+/// The original does not check the number: sections 6 to 13 are in the grudge events, which a struct owns.
+#[test]
+fn a_section_past_the_table_reads_the_grudge_events() {
+    use crate::layout::players::GrudgeEvent;
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    // Section 7 is at 0x4972b2, ten bytes into event 2.
+    let e = GrudgeEvent::at(2);
+    e.set_counter(&mut ctx, 0x0506_0708);
+    e.set_threshold(&mut ctx, 0x0102_0304);
+    assert_eq!((radius(&mut ctx, 7), duration(&mut ctx, 7), learning(&mut ctx, 7)), (0x0506, 0x0304, 0x0102));
 }

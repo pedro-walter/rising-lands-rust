@@ -21,8 +21,8 @@ use crate::layout::multiplayer::{
     RECORD_RECEIVED, REMOTE_COUNT, REMOTE_HANDLES, REMOTE_IDS,
 };
 use crate::layout::objectives::{Objective, VICTORY_FLAG};
-use crate::layout::players::STEAL_COUNTER;
-use crate::layout::players::{ClanState, hostile_acts, pair_flag_of, player, saved_player};
+use crate::layout::players::Thefts;
+use crate::layout::players::{ClanState, hostile_acts, pair_flag_of, player};
 use crate::layout::projectiles::Projectile;
 use crate::layout::ranking::RANK_TABLE;
 use crate::layout::research::{ResearchState, item};
@@ -100,7 +100,7 @@ impl Stage {
             c.wr32(RECORD_PTRS + clan * 4, RECORDS + clan * 0x40);
         }
         for clan in 0..4 {
-            player(c, clan).set_controller(c, 0);
+            player(clan).set_controller(c, 0);
             // How often its computer player builds, looks at its stock and plans.
             AiClan::at(clan).set_phase_value(c, 1000);
             c.wr32(AiEcon::at(clan).addr + 0x40, 1000);
@@ -368,9 +368,9 @@ fn a_mission_won_leads_to_the_next_one() {
     // What goes along: the ranks of the units, the research and what the clans think of each other.
     put(c, 3, HUMAN, 5, 0x0505).set_rank_value(c, 9);
     ResearchState::at(1).set_level(c, 2, 1);
-    player(c, 1).set_attitude(c, 2, 33);
+    player(1).set_attitude(c, 2, 33);
     // The computer clan discovers as many things as the player.
-    player(c, AI as u32).set_controller(c, 2);
+    player(AI as u32).set_controller(c, 2);
     crate::layout::research::DISCOVERIES_THIS_MISSION.set(c, 0, 1);
     ResearchState::at(0).set_level(c, 3, 1);
     ResearchState::at(AI as u32).set_area(c, 3);
@@ -381,7 +381,7 @@ fn a_mission_won_leads_to_the_next_one() {
     assert_eq!(CAMPAIGN_MISSION.get(c), 5);
     assert_eq!([c.rd8(RANK_TABLE), c.rd8(RANK_TABLE + 1)], [5, 9]);
     assert_eq!(ResearchState::at(4 + 1).level(c, 2), 1);
-    assert_eq!(saved_player(c, 1).attitude(c, 2), 33);
+    assert_eq!(c.state().players.saved[1].attitude[2], 33);
     assert_eq!(ResearchState::at(4 + AI as u32).level(c, 3), 1);
     // After the last mission: the ending.
     s.screen(0x13);
@@ -427,7 +427,7 @@ fn a_skirmish_starts_from_a_menu_and_again_from_the_pause_menu() {
         assert_eq!(s.tick(), GAME);
         let c = &mut s.ctx();
         assert_eq!((skirmish::setup(c), MAP_WIDTH.get(c), c.state().skirmish), (Some(setup), 70, None));
-        assert_eq!([0, 1, 2, 3].map(|clan| player(c, clan).controller(c)), [1, 2, 0, 0]);
+        assert_eq!([0, 1, 2, 3].map(|clan| player(clan).controller(c)), [1, 2, 0, 0]);
         assert_ne!(ClanState::at(1).research_weights(c, 1), 0xff, "no plan of the last campaign");
         assert_ne!(crate::layout::ai::AI_RNG_SEED.get(c), 0, "or the clans always draw the same");
         assert_eq!((VICTORY_FLAG.get(c), DONE_TICKS.get(c)), (0, 1), "the map has no unit of the player");
@@ -472,7 +472,7 @@ fn a_mission_starts_with_its_map() {
         let c = &mut s.ctx();
         before_the_map(c);
         for clan in 0..4 {
-            player(c, clan).set_controller(c, 0);
+            player(clan).set_controller(c, 0);
         }
         CAMPAIGN_MISSION.set(c, 5);
         SELECTION_BYTE.set(c, network);
@@ -547,7 +547,7 @@ fn a_mission_starts_by_the_campaigns_rules() {
         put_str(c, LOBBY_MESSAGE, "duel.net");
         before_the_map(c);
         for clan in 0..4 {
-            player(c, clan).set_controller(c, 0);
+            player(clan).set_controller(c, 0);
         }
         CAMPAIGN_MISSION.set(c, 5);
         SELECTION_BYTE.set(c, network);
@@ -565,7 +565,7 @@ fn loaded(ahead: Option<RulesAhead>) -> (u8, u32, u32, Vec<Rules>) {
     let mut s = Stage::new("change", 0xd);
     let c = &mut s.ctx();
     before_the_map(c);
-    STEAL_COUNTER.set(c, 1, 3);
+    Thefts::at(1).set_left(c, 3);
     MONSTER_ORDER_TOTAL.set(c, 60);
     MONSTER_QUEUE_COUNT.set(c, 2);
     MonsterOrder::at(0).set_counter(c, 5);
@@ -581,7 +581,7 @@ fn loaded(ahead: Option<RulesAhead>) -> (u8, u32, u32, Vec<Rules>) {
     assert_eq!(s.d.b.asked_ahead, [Some(3)]);
     let set = s.d.b.rules_set.iter().map(|r| r.0).collect();
     let c = &s.ctx();
-    (STEAL_COUNTER.get(c, 1), MONSTER_ORDER_TOTAL.get(c), WaveTimer::at(0).last(c), set)
+    (Thefts::at(1).left(c), MONSTER_ORDER_TOTAL.get(c), WaveTimer::at(0).last(c), set)
 }
 
 /// P6-59: a save made under other rules is loaded as `fixed` loads, and the waves are made ready when C40 goes off.
@@ -682,7 +682,7 @@ fn the_start_gives_a_clan_to_each_player() {
     let mut s = Stage::new("network-start", 7);
     let c = &mut s.ctx();
     for clan in 0..4 {
-        player(c, clan).set_controller(c, 2);
+        player(clan).set_controller(c, 2);
     }
     LOBBY_COUNT.set(c, 3);
     for (i, id) in [(0, 50), (1, 60), (2, 70)] {
@@ -710,9 +710,9 @@ fn the_start_gives_a_clan_to_each_player() {
     MESSAGE_START.set(&mut s.ctx(), 1);
     assert_eq!(s.tick(), 0);
     let c = &mut s.ctx();
-    assert_eq!([0, 1, 2, 3].map(|clan| player(c, clan).controller(c)), [1, 1, 1, 0]);
-    assert_eq!([0, 1, 2].map(|clan| player(c, clan).net_id(c)), [50, 60, 70]);
-    assert_eq!([0, 1, 2, 3].map(|clan| player(c, clan).clan(c)), [0, 1, 2, 3]);
+    assert_eq!([0, 1, 2, 3].map(|clan| player(clan).controller(c)), [1, 1, 1, 0]);
+    assert_eq!([0, 1, 2].map(|clan| player(clan).net_id(c)), [50, 60, 70]);
+    assert_eq!([0, 1, 2, 3].map(|clan| player(clan).clan(c)), [0, 1, 2, 3]);
     assert_eq!(LIST_OWNER.get(c), 1);
     assert_eq!(backings.map(|b| b.get(c)), [0; 3]);
     assert_eq!(blocks.map(|b| c.host().heap.size(b)), [None; 3], "given back");
@@ -790,9 +790,9 @@ fn each_clan_is_moved_by_its_controller() {
     let c = &mut s.ctx();
     assert_eq!((WAVES_STARTED.get(c), COMMAND_OWNER.get(c)), (1, HUMAN));
     // The player's own input, and two computer clans.
-    player(c, HUMAN as u32).set_controller(c, 1);
-    player(c, AI as u32).set_controller(c, 2);
-    player(c, 3).set_controller(c, 2);
+    player(HUMAN as u32).set_controller(c, 1);
+    player(AI as u32).set_controller(c, 2);
+    player(3).set_controller(c, 2);
     assert_eq!((s.tick(), s.steps()), (GAME, 2));
     assert_eq!((idle(&mut s), INFO_PANEL_ON.get(&s.ctx())), ([0, 0, 1, 1], 0));
     // Another person: no input, and nothing to wait for without a session.
@@ -820,8 +820,8 @@ fn a_network_game_has_no_monsters_and_sends_the_players_command() {
     assert_eq!((WAVES_STARTED.get(&s.ctx()), s.steps(), ready(&mut s)), (0, 1, 1));
     // Another clan's command comes over the network, and is awaited.
     let c = &mut s.ctx();
-    player(c, 1).set_controller(c, 1);
-    player(c, 1).set_net_id(c, 70);
+    player(1).set_controller(c, 1);
+    player(1).set_net_id(c, 70);
     REMOTE_COUNT.set(c, 2);
     REMOTE_IDS.set(c, 1, 70);
     REMOTE_HANDLES.set(c, 1, 0x700);
@@ -852,7 +852,7 @@ fn the_host_runs_the_computer_clans_for_all() {
     let mut s = Stage::new("computers", GAME);
     let c = &mut s.ctx();
     SELECTION_BYTE.set(c, 1);
-    player(c, 3).set_controller(c, 2);
+    player(3).set_controller(c, 2);
     s.d.b.ai_tick = Some(AiTick::Record);
     s.tick();
     assert_eq!((idle(&mut s), &s.d.b.ai_ended[..]), ([0, 0, 0, 1], &[3][..]));
@@ -875,7 +875,7 @@ fn the_host_runs_the_computer_clans_for_all() {
 #[test]
 fn escape_pauses_the_game() {
     let mut s = Stage::new("escape", GAME);
-    player(&s.ctx(), 0).set_controller(&mut s.ctx(), 1);
+    player(0).set_controller(&mut s.ctx(), 1);
     assert_eq!((s.press(VK_ESCAPE), s.steps()), (0x10, 0));
 }
 

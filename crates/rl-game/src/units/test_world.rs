@@ -12,7 +12,7 @@ use crate::layout::buildings::{Building, BuildingFootprint, BuildingType};
 use crate::layout::economy::{Storage, stock};
 use crate::layout::map::*;
 use crate::layout::messages::{MSG_WRITE, Message};
-use crate::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, GrudgeEvent, PLAYERS_PTR, player};
+use crate::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, GrudgeEvent, player};
 use crate::layout::sound::{BANK_C, CHANNEL_TOP, CHANNEL_TOP_EMPTY, Channel};
 use crate::layout::sprites::CLAN_TYPE_BYTES;
 use crate::layout::units::{LIST_OWNER, SELECTED_UNIT, UNIT_BLOCKS_PTR, UNITS_PTR, Unit, UnitStats, unit};
@@ -36,7 +36,6 @@ pub const NOBODY: u8 = 0xc8;
 const PLANES: u32 = 0xa0_0000;
 const UNITS: u32 = 0x64_0000;
 const SOUNDS: u32 = 0x60_0000;
-const PLAYERS: u32 = 0x61_0000;
 const BLOCKS: u32 = 0x62_0000;
 const HANDLERS: u32 = 0x63_0000;
 /// The walk paths of the first [`PATH_SLOTS`] units, 0x200 bytes each.
@@ -80,9 +79,9 @@ pub fn world() -> FlatBackend {
     crate::projectiles::alloc_table(c);
     direction_tables(c);
     SELECTED_UNIT.set(c, NONE);
-    PLAYERS_PTR.set(c, PLAYERS);
+    crate::players::alloc_players(c);
     for (clan, controller) in [(HUMAN, CONTROLLER_HUMAN), (OTHER, CONTROLLER_HUMAN), (AI, CONTROLLER_AI)] {
-        player(c, clan as u32).set_controller(c, controller);
+        player(clan as u32).set_controller(c, controller);
     }
     LIST_OWNER.set(c, HUMAN);
     // Not a multiple of 32 with the slots used here: no target search.

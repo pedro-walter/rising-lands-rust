@@ -33,8 +33,8 @@
 
 use crate::core::{Core, rd_bytes, rd_cstr, rd32, wr32};
 use crate::mp::{STEP_COUNTER, cut, hash_ranges, shared_ranges};
-use rl_game::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, CONTROLLER_NONE, player};
-use rl_game::layout::units::LIST_OWNER;
+use rl_game::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, CONTROLLER_NONE};
+use rl_game::players;
 use rl_game::port::{AiNotice, AiTick};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -392,7 +392,7 @@ fn game_start(core: &mut Core, host: bool) {
 
 /// The clans 0 to 3 that nobody plays (no controller): a mask.
 fn empty_clans(core: &Core) -> u8 {
-    (0..4u8).filter(|&c| player(core, c as u32).controller(core) == CONTROLLER_NONE).fold(0, |m, c| m | 1 << c)
+    (0..4u8).filter(|&c| players::in_memory(core, c as u32).controller == CONTROLLER_NONE).fold(0, |m, c| m | 1 << c)
 }
 
 /// Fix C20 at the game's start, on every peer alike (the mission loads next): the clans in `mask`
@@ -403,7 +403,7 @@ fn set_computer_clans(core: &mut Core, mask: u8) {
         return;
     }
     for c in (0..4u8).filter(|c| mask & 1 << c != 0) {
-        player(core, c as u32).set_controller(core, CONTROLLER_AI);
+        players::change_in_memory(core, c as u32, |p| p.controller = CONTROLLER_AI);
     }
     let n = mask.count_ones();
     core.ui.toast(format!("CLAS DO COMPUTADOR: {n} (CALCULADOS PELO ANFITRIAO)"));
@@ -610,8 +610,8 @@ fn log_ai_stats(who: &str, s: &AiStats) {
 pub fn ai_notice_for(core: &mut Core, clan: u8) -> bool {
     ns(core).ai_writes.is_some()
         && clan < 4
-        && clan != LIST_OWNER.get(core)
-        && player(core, clan as u32).controller(core) == CONTROLLER_HUMAN
+        && clan != core.bridge.state().local.clan.clan
+        && core.bridge.state().players.records[clan as usize].controller == CONTROLLER_HUMAN
 }
 
 /// Write log entries (address, length) as sorted, merged ranges `[lo, hi)`.
@@ -916,7 +916,7 @@ mod tests {
     use super::*;
     use crate::core::{wr_bytes, wr32};
     use crate::testing::bare_core;
-    use rl_game::layout::players::PLAYERS_PTR;
+    use rl_game::layout::players::{PLAYERS_PTR, SAVED_PLAYERS_PTR};
     use rl_host::dplay::{Event, Network, Objects, SessionInfo};
     use std::cell::RefCell;
     use std::collections::VecDeque;
@@ -1043,11 +1043,8 @@ mod tests {
         let (mut host, mut peer) = (copy(true, &a, &b), copy(false, &b, &a));
         let seed = |uc: &Core| uc.bridge.state().rng.seed;
         for uc in [&mut host, &mut peer] {
-            wr32(uc, PLAYERS_PTR.addr, 0x497800);
-            wr_bytes(uc, 0x497801, &[1, 0]);
-            wr_bytes(uc, 0x497801 + 0x14, &[1]);
             uc.bridge.check = true;
-            uc.import_state();
+            players_with(uc, [1, 1, 0, 0]);
             end_frame(uc);
         }
         host.netsync.config.ai = true;
@@ -1059,14 +1056,21 @@ mod tests {
         assert_eq!((seed(&host), seed(&peer)), (0x1234, 0x1234));
         assert_eq!(ai_tick_begin(&mut host, 2), AiTick::Record);
         host.bridge.state_mut().rng.seed = 0x1299;
+        let s = host.bridge.state_mut();
+        s.players.records[2].ally_mask = 1;
+        s.players.pair_flags[1].ticks = 3;
+        // The clan played on the host is its own business.
+        s.local.clan.clan = 1;
         crate::flat::mem_write(&mut host, 0x497000, &[5]);
         ai_tick_end(&mut host, 2);
         assert_eq!(ai_tick_begin(&mut peer, 2), AiTick::Applied);
-        assert_eq!((seed(&peer), peer.netsync.ai_stats.bytes), (0x1299, 2), "the byte that changed, and the poke");
+        assert_eq!((seed(&peer), peer.netsync.ai_stats.bytes), (0x1299, 3), "the bytes that changed, and the poke");
+        let s = peer.bridge.state();
+        assert_eq!((s.players.records[2].ally_mask, s.local.clan.clan), (1, 0));
         // A tick that leaves the struct alone sends nothing of it.
         ai_tick_begin(&mut host, 2);
         ai_tick_end(&mut host, 2);
-        assert_eq!(host.netsync.ai_stats.bytes, 2);
+        assert_eq!(host.netsync.ai_stats.bytes, 3);
         step(&mut host, &mut peer, 11);
         step(&mut host, &mut peer, 12);
         assert_eq!(host.netsync.desyncs, 0);
@@ -1078,8 +1082,21 @@ mod tests {
         assert_eq!((seed(&peer), peer.netsync.resyncs), (0x1299, 1));
     }
 
-    fn controllers(uc: &Core) -> Vec<u8> {
-        (0..4).map(|c| rd_bytes(uc, 0x497801 + c * 0x14, 1)[0]).collect()
+    /// The two blocks of player records in the guest's heap, with these controllers, owned by the structs.
+    fn players_with(uc: &mut Core, controllers: [u8; 4]) {
+        uc.ram.push(crate::core::HostRam::new(rl_mem::HEAP_BASE, 0x1_0000).expect("guest heap"));
+        for ptr in [PLAYERS_PTR, SAVED_PLAYERS_PTR] {
+            let block = uc.heap.alloc(0x64);
+            ptr.set(uc, block);
+        }
+        for (clan, controller) in (0..).zip(controllers) {
+            players::change_in_memory(uc, clan, |p| p.controller = controller);
+        }
+        uc.import_state();
+    }
+
+    fn controllers(uc: &mut Core) -> [u8; 4] {
+        uc.with_memory(|c| [0, 1, 2, 3].map(|clan| players::in_memory(c, clan).controller))
     }
 
     /// Fix C20 in two copies: the host's option gives the empty clans to the computer on both; the
@@ -1089,9 +1106,7 @@ mod tests {
         let (a, b): (Queue, Queue) = Default::default();
         let (mut host, mut peer) = (copy(true, &a, &b), copy(false, &b, &a));
         for uc in [&mut host, &mut peer] {
-            wr32(uc, PLAYERS_PTR.addr, 0x497800);
-            wr_bytes(uc, 0x497801, &[1]);
-            wr_bytes(uc, 0x497801 + 0x14, &[1]);
+            players_with(uc, [1, 1, 0, 0]);
             end_frame(uc);
         }
         host.netsync.config.ai = true;
@@ -1099,7 +1114,7 @@ mod tests {
             wr_bytes(uc, SCREEN, &[0]);
             end_frame(uc);
         }
-        for uc in [&host, &peer] {
+        for uc in [&mut host, &mut peer] {
             assert_eq!(controllers(uc), [1, 1, 2, 2]);
             assert_eq!(uc.netsync.ai_clans, 0xc);
         }
@@ -1137,8 +1152,7 @@ mod tests {
         let (a, b): (Queue, Queue) = Default::default();
         let (mut host, mut peer) = (copy(true, &a, &b), copy(false, &b, &a));
         for uc in [&mut host, &mut peer] {
-            wr32(uc, PLAYERS_PTR.addr, 0x497800);
-            wr_bytes(uc, 0x497801, &[1]);
+            players_with(uc, [1, 0, 0, 0]);
             end_frame(uc);
         }
         for uc in [&mut host, &mut peer] {

@@ -108,6 +108,7 @@ fn item_rows_flash_the_pick_and_count_the_record_frames() {
 fn portrait_flags_zones_and_stock_clicks() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
+    crate::players::alloc_players(&mut ctx);
     setup(&mut ctx);
     SELF_ONLY.set(&mut ctx, 0, 1);
     draw_partner_portrait(&mut ctx, 0);
@@ -152,6 +153,7 @@ fn portrait_flags_zones_and_stock_clicks() {
 fn the_whole_screen_draws_and_the_partner_stock_is_clickable() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
+    crate::players::alloc_players(&mut ctx);
     setup(&mut ctx);
     for (clan, partner) in [(0u32, 1u8), (1, 0)] {
         PARTNER.set(&mut ctx, clan, partner);

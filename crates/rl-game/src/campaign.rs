@@ -222,9 +222,9 @@ mod tests {
         map_name(&mut ctx, 9, dest);
         assert_eq!(ctx.host_cstr(dest), "\\World\\Monde09C.dat");
         // Mission 12: the clan that likes clan 0 least (clan 2 here) names the map.
-        crate::layout::players::PLAYERS_PTR.set(&mut ctx, 0x40_6000);
+        crate::players::alloc_players(&mut ctx);
         for (clan, at) in [(1, 10), (2, -20), (3, -5)] {
-            crate::layout::players::player(&ctx, clan).set_attitude(&mut ctx, 0, at);
+            crate::layout::players::player(clan).set_attitude(&mut ctx, 0, at);
         }
         map_name(&mut ctx, 12, dest);
         assert_eq!(ctx.host_cstr(dest), "\\World\\Monde12B.dat");

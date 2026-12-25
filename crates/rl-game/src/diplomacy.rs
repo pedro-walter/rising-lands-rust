@@ -1,8 +1,9 @@
 //! Alliances and attitudes between clans. `docs/re/AI.md` (Grudges).
 
-use crate::layout::players::{ClanState, GrudgeEvent, pair_flag_of, player};
+use crate::layout::players::{ClanState, GrudgeEvent, PLAYER_COUNT, Player, pair_flag_of, player};
 use crate::layout::units::LIST_OWNER;
-use crate::port::{Ctx, port};
+use crate::players::beyond;
+use crate::port::{Ctx, Mem, port};
 
 /// Guest `0x46d838`, with the registers it returns: whether clan `al` counts clan `dl` as an
 /// ally (bit `dl` of its [`ally_mask`](crate::layout::players::Player::ally_mask)), in AL. A clan is
@@ -19,7 +20,7 @@ pub fn allied_reg(ctx: &mut Ctx, eax: u32, edx: u32) -> (u32, u32) {
         return (0, edx);
     }
     let bit = 1u8 << b;
-    let mask = player(ctx, a as u32).ally_mask(ctx);
+    let mask = player(a as u32).ally_mask(ctx);
     ((mask & bit != 0) as u32, (edx & !0xff) | bit as u32)
 }
 
@@ -29,10 +30,19 @@ pub fn allied(ctx: &mut Ctx, a: u8, b: u8) -> bool {
 }
 
 /// Guest `0x46dc6c`: `attitude[a][b]`, how much clan `a` likes clan `b`, zero-extended into
-/// EAX (callers sign-extend it). Not range-checked. Rust callers use [`attitude`].
+/// EAX (callers sign-extend it). Not range-checked: a `b` past 3 reads on into the next record, an `a` past 4 the
+/// heap. Rust callers use [`attitude`].
 #[port(0x46dc6c, abi = "eax=a:u8, edx=b:u8 -> eax", check = 0x1758_9085, clobbers = "edx, eflags")]
 pub fn attitude_bits(ctx: &mut Ctx, a: u8, b: u8) -> u16 {
-    player(ctx, a as u32).attitude(ctx, b as u32) as u16
+    if a as u32 >= PLAYER_COUNT || b >= 4 {
+        return beyond(ctx, attitude_offset(a, b), |ctx, at| ctx.rd16(at));
+    }
+    player(a as u32).attitude(ctx, b as u32) as u16
+}
+
+/// Where `attitude[a][b]` is from the start of the records.
+fn attitude_offset(a: u8, b: u8) -> u32 {
+    a as u32 * Player::STRIDE + 0xc + b as u32 * 2
 }
 
 /// How much clan `a` likes clan `b` (-50..=50 once a grudge has applied).
@@ -43,7 +53,10 @@ pub fn attitude(ctx: &mut Ctx, a: u8, b: u8) -> i16 {
 /// Guest `0x46dc90`: sets `attitude[a][b]` to `value`. Not range-checked or clamped.
 #[port(0x46dc90, abi = "eax=a:u8, edx=b:u8, ebx=value:i16", check = 0xba8e_f785, clobbers = "eax, edx, eflags")]
 pub fn set_attitude(ctx: &mut Ctx, a: u8, b: u8, value: i16) {
-    player(ctx, a as u32).set_attitude(ctx, b as u32, value);
+    if a as u32 >= PLAYER_COUNT || b >= 4 {
+        return beyond(ctx, attitude_offset(a, b), |ctx, at| ctx.wr16(at, value as u16));
+    }
+    player(a as u32).set_attitude(ctx, b as u32, value);
 }
 
 /// Guest `0x475118`: clan `a` feels grudge `event` towards clan `b` (`docs/re/AI.md`, table of
@@ -91,11 +104,10 @@ fn shift(ctx: &mut Ctx, e: GrudgeEvent, a: u8, b: u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::players::PLAYERS_PTR;
     use crate::port::testing::FlatBackend;
 
     fn setup(ctx: &mut Ctx) {
-        PLAYERS_PTR.set(ctx, 0x40_6000);
+        crate::players::alloc_players(ctx);
     }
 
     #[test]
@@ -168,7 +180,7 @@ mod tests {
         // Out of range or the same clan: nothing.
         add_ally(&mut ctx, 5, 1);
         add_ally(&mut ctx, 1, 1);
-        assert_eq!(player(&ctx, 1).ally_mask(&ctx), 0, "a clan does not ally itself");
+        assert_eq!(player(1).ally_mask(&ctx), 0, "a clan does not ally itself");
         make_allies(&mut ctx, 2, 3);
         assert!(allied(&mut ctx, 2, 3) && allied(&mut ctx, 3, 2));
     }
@@ -181,20 +193,20 @@ mod tests {
         setup(&mut ctx);
         LIST_OWNER.set(&mut ctx, 0);
         // Allies already: both ways removed.
-        player(&ctx, 0).set_ally_mask(&mut ctx, 1 << 1);
-        player(&ctx, 1).set_ally_mask(&mut ctx, 1 << 0);
+        player(0).set_ally_mask(&mut ctx, 1 << 1);
+        player(1).set_ally_mask(&mut ctx, 1 << 0);
         toggle_alliance(&mut ctx, 0, 1);
         assert!(!allied(&mut ctx, 0, 1) && !allied(&mut ctx, 1, 0));
         // A human list owner is asked: the message and the pair flag of (owner, asker).
-        player(&ctx, 0).set_controller(&mut ctx, CONTROLLER_HUMAN);
+        player(0).set_controller(&mut ctx, CONTROLLER_HUMAN);
         toggle_alliance(&mut ctx, 1, 0);
         assert_eq!(pair_flag_of(0, 1).ticks(&ctx), 800);
         // Another human clan (no peer to ask): nothing happens.
-        player(&ctx, 3).set_controller(&mut ctx, CONTROLLER_HUMAN);
+        player(3).set_controller(&mut ctx, CONTROLLER_HUMAN);
         toggle_alliance(&mut ctx, 1, 3);
         assert!(!allied(&mut ctx, 1, 3));
         // A computer clan is asked through the proposal task.
-        player(&ctx, 2).set_controller(&mut ctx, crate::layout::players::CONTROLLER_AI);
+        player(2).set_controller(&mut ctx, crate::layout::players::CONTROLLER_AI);
         toggle_alliance(&mut ctx, 1, 2);
     }
 
@@ -203,7 +215,7 @@ mod tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         setup(&mut ctx);
-        player(&ctx, 1).set_ally_mask(&mut ctx, 1 << 3);
+        player(1).set_ally_mask(&mut ctx, 1 << 3);
         assert!(allied(&mut ctx, 1, 3));
         assert!(!allied(&mut ctx, 3, 1));
         assert_eq!(allied_reg(&mut ctx, 0xaabb_cc01, 0x1122_3303), (1, 0x1122_3308));
@@ -236,7 +248,7 @@ const MSG_ALLIANCE: u8 = 0xa;
 /// told with message `notice + b`. Shared by `0x46d877`, `0x46d8cb` and `0x46d927`.
 fn set_ally_bit(ctx: &mut Ctx, a: u8, b: u8, notice: u16) {
     if a != b && a < 5 && b < 5 {
-        let p = player(ctx, a as u32);
+        let p = player(a as u32);
         p.set_ally_mask(ctx, p.ally_mask(ctx) | (1u8 << b));
         if a == LIST_OWNER.get(ctx) {
             crate::messages::push(ctx, MSG_ALLIANCE, notice.wrapping_add(b as u16));
@@ -267,7 +279,7 @@ pub fn add_ally(ctx: &mut Ctx, a: u8, b: u8) {
 #[port(0x46d8cb, abi = "eax=a:u8, edx=b:u8", check = 0x85f8_0acf, clobbers = "eax, edx, eflags")]
 pub fn remove_ally(ctx: &mut Ctx, a: u8, b: u8) {
     if a != b && a < 5 && b < 5 {
-        let p = player(ctx, a as u32);
+        let p = player(a as u32);
         p.set_ally_mask(ctx, p.ally_mask(ctx) & !(1u8 << b));
         if a == LIST_OWNER.get(ctx) {
             crate::messages::push(ctx, MSG_ALLIANCE, 0x192u16.wrapping_add(b as u16));
@@ -316,34 +328,33 @@ pub fn make_allies(ctx: &mut Ctx, a: u8, b: u8) {
 #[cfg(test)]
 mod ally_tests {
     use super::*;
-    use crate::layout::players::PLAYERS_PTR;
     use crate::port::testing::FlatBackend;
 
     #[test]
     fn allies_are_added_removed_and_checked() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        PLAYERS_PTR.set(&mut ctx, 0x40_6000);
+        crate::players::alloc_players(&mut ctx);
         LIST_OWNER.set(&mut ctx, 9);
         add_ally(&mut ctx, 1, 3);
         add_ally(&mut ctx, 1, 1);
         add_ally(&mut ctx, 5, 1);
         add_ally(&mut ctx, 1, 5);
-        assert_eq!(player(&ctx, 1).ally_mask(&ctx), 1 << 3);
+        assert_eq!(player(1).ally_mask(&ctx), 1 << 3);
         add_ally(&mut ctx, 1, 2);
         remove_ally(&mut ctx, 1, 3);
         remove_ally(&mut ctx, 1, 7);
-        assert_eq!(player(&ctx, 1).ally_mask(&ctx), 1 << 2);
+        assert_eq!(player(1).ally_mask(&ctx), 1 << 2);
     }
 
     #[test]
     fn making_allies_works_both_ways_and_fires_the_grudge_event() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        PLAYERS_PTR.set(&mut ctx, 0x40_6000);
+        crate::players::alloc_players(&mut ctx);
         LIST_OWNER.set(&mut ctx, 9);
         make_allies(&mut ctx, 0, 2);
-        assert_eq!(player(&ctx, 0).ally_mask(&ctx), 1 << 2);
-        assert_eq!(player(&ctx, 2).ally_mask(&ctx), 1);
+        assert_eq!(player(0).ally_mask(&ctx), 1 << 2);
+        assert_eq!(player(2).ally_mask(&ctx), 1);
     }
 }

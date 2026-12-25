@@ -1,11 +1,11 @@
 use super::*;
 use crate::layout::economy::{FOOD, METAL_SCRAPS, STONE, stock};
-use crate::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, PLAYERS_PTR, player};
+use crate::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, player};
 use crate::port::testing::FlatBackend;
 
 fn ctx_with_players(b: &mut FlatBackend) -> Ctx<'_> {
     let mut ctx = b.ctx();
-    PLAYERS_PTR.set(&mut ctx, 0x40_6000);
+    crate::players::alloc_players(&mut ctx);
     ctx
 }
 
@@ -97,9 +97,9 @@ fn taking_offered_and_wanted_entries_fills_the_pick_records() {
 fn settling_moves_stock_and_charges_human_clans() {
     let mut b = FlatBackend::default();
     let mut ctx = ctx_with_players(&mut b);
-    player(&ctx, 0).set_controller(&mut ctx, CONTROLLER_HUMAN);
-    player(&ctx, 1).set_controller(&mut ctx, CONTROLLER_AI);
-    player(&ctx, 0).set_ally_mask(&mut ctx, 0);
+    player(0).set_controller(&mut ctx, CONTROLLER_HUMAN);
+    player(1).set_controller(&mut ctx, CONTROLLER_AI);
+    player(0).set_ally_mask(&mut ctx, 0);
     for kind in [METAL_SCRAPS, FOOD, STONE] {
         for clan in [0, 1] {
             stock(clan, kind).set_amount(&mut ctx, 100);
@@ -130,13 +130,13 @@ fn values_scale_by_attitude_and_alliance() {
     ctx.wr16(OFFER_STOCK + STOCK_ROW + 2, 10);
     ctx.wr16(WANT_STOCK + STOCK_ROW + 4, 20);
     PARTNER.set(&mut ctx, 1, 0);
-    player(&ctx, 1).set_controller(&mut ctx, CONTROLLER_HUMAN);
+    player(1).set_controller(&mut ctx, CONTROLLER_HUMAN);
     crate::diplomacy::set_attitude(&mut ctx, 0, 1, 20);
     // Scale 20 + 100 - 20 = 100: the offer keeps its value of 50 against 40.
     value(&mut ctx, 1);
     assert_eq!((RATIO.get(&ctx, 1), TRADE_VALUE.get(&ctx)), (125, 10));
     // Allied: 140 percent, 70 against 40.
-    player(&ctx, 0).set_ally_mask(&mut ctx, 2);
+    player(0).set_ally_mask(&mut ctx, 2);
     value(&mut ctx, 1);
     assert_eq!((RATIO.get(&ctx, 1), TRADE_VALUE.get(&ctx)), (175, 30));
     // Nothing wanted: 200 if something is offered.
@@ -149,8 +149,8 @@ fn values_scale_by_attitude_and_alliance() {
     assert_eq!((RATIO.get(&ctx, 1), TRADE_VALUE.get(&ctx)), (0, 0));
 
     // An AI clan scales the want side by its own attitude to the partner.
-    player(&ctx, 1).set_controller(&mut ctx, CONTROLLER_AI);
-    player(&ctx, 0).set_ally_mask(&mut ctx, 0);
+    player(1).set_controller(&mut ctx, CONTROLLER_AI);
+    player(0).set_ally_mask(&mut ctx, 0);
     crate::diplomacy::set_attitude(&mut ctx, 1, 0, -20);
     ctx.wr16(WANT_STOCK + STOCK_ROW + 4, 20);
     ctx.wr16(OFFER_STOCK + STOCK_ROW + 2, 10);
@@ -201,6 +201,7 @@ fn countdown_ends_a_trade_at_a_good_ratio_in_the_state_4_for_both_clans() {
 fn countdown_counts_up_on_the_period_when_open() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
+    crate::players::alloc_players(&mut ctx);
     SELF_ONLY.set(&mut ctx, 2, 1);
     FLAG_4E2E7C.set(&mut ctx, 2, 3);
     OPEN.set(&mut ctx, 2, 1);

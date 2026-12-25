@@ -1,9 +1,15 @@
-//! Player (clan) records, thefts and grudges. `docs/re/AI.md`, `docs/re/THIEF.md`.
+//! Player (clan) records, thefts and grudges. `docs/re/AI.md`, `docs/re/THIEF.md`. The records of the players, their
+//! acts, questions, thefts and grudge events are owned by [`crate::players::Players`], the local clan by
+//! [`crate::players::Local`] (P6-36, `docs/BRIDGE.md`); [`ClanState`], [`ClanEntry`] and [`ClanFlag`] are in guest memory.
 
-use rl_mem::{Array, Global, Mem, view};
+use crate::port::Ctx;
+use rl_mem::{Global, view};
 
-/// Pointer to the live player records ([`Player`]). `docs/re/AI.md`.
+/// Pointer to the block of the live player records ([`Player`]), [`PLAYER_COUNT`] of them. `docs/re/AI.md`.
 pub const PLAYERS_PTR: Global<u32> = Global::new(0x5080a8);
+
+/// Records in the block at [`PLAYERS_PTR`] and in the one at [`SAVED_PLAYERS_PTR`]: the clans 0-3 and the black clan.
+pub const PLAYER_COUNT: u32 = 5;
 
 /// [`Player::controller`] values.
 pub const CONTROLLER_NONE: u8 = 0;
@@ -13,7 +19,7 @@ pub const CONTROLLER_AI: u8 = 2;
 view! {
     /// A player record, 0x14 bytes, in the table at [`PLAYERS_PTR`] ([`player`]). It is reset only
     /// when a new game starts. `docs/re/AI.md`.
-    pub Player, stride 0x14 {
+    pub Player, owned PlayerRecord, stride 0x14 {
         /// The clan number, set by `0x46d7f2`.
         clan: u8 @ 0x0,
         /// [`CONTROLLER_NONE`], [`CONTROLLER_HUMAN`] or [`CONTROLLER_AI`].
@@ -28,31 +34,55 @@ view! {
     }
 }
 
-/// Player record of `clan`.
-pub fn player<M: Mem + ?Sized>(m: &M, clan: u32) -> Player {
-    Player::from_addr(PLAYERS_PTR.get(m)).offset(clan as i32)
+/// Player record of `clan`, one of the [`PLAYER_COUNT`].
+pub const fn player(clan: u32) -> Player {
+    Player::at(clan)
 }
 
 /// Pointer to the saved copy of the players' alliance masks and attitudes (`0x46dee5` saves into
-/// it, `0x46df41` restores from it): a table of the same layout as [`PLAYERS_PTR`]'s.
+/// it, `0x46df41` restores from it): a table of the same layout as [`PLAYERS_PTR`]'s
+/// ([`crate::players::Players::saved`]).
 pub const SAVED_PLAYERS_PTR: Global<u32> = Global::new(0x5080ac);
 
-/// `clan`'s record in the saved copy ([`SAVED_PLAYERS_PTR`]).
-pub fn saved_player<M: Mem + ?Sized>(m: &M, clan: u32) -> Player {
-    Player::from_addr(SAVED_PLAYERS_PTR.get(m)).offset(clan as i32)
+view! {
+    /// What is this computer's own. Entry 7 of [`crate::layout::multiplayer::REMOTE_HANDLES`] has the same
+    /// place; a session has at most 4 entries.
+    pub LocalClan @ 0x508040, owned LocalClanRecord, stride 4, count 1 {
+        /// Set to 1 by `0x46dcb4` (a new game). Role *unverified*.
+        new_game: u8 @ 0x0,
+        /// The clan the player here plays ([`LIST_OWNER`]).
+        clan: u8 @ 0x1,
+    }
 }
 
-/// The byte flag that `0x46dcb4` (a new game) sets to 1, entry 7 of
-/// [`crate::layout::multiplayer::REMOTE_HANDLES`]. Role *unverified*.
-pub const NEW_GAME_FLAG: Global<u8> = Global::new(0x508040);
+/// [`LocalClan::clan`], as a variable.
+#[derive(Clone, Copy, Debug)]
+pub struct ListOwner;
 
-/// Thefts left per clan: 50 at map load; saved. `docs/re/THIEF.md`.
-pub const STEAL_COUNTER: Array<u8> = Array::new(0x4e19bc, 4);
+/// The clan the player here plays, whose unit lists count for [`crate::units::ops::view_loudness`] (`0x440c5d`).
+pub const LIST_OWNER: ListOwner = ListOwner;
+
+impl ListOwner {
+    pub fn get(self, ctx: &Ctx) -> u8 {
+        LocalClan::at(0).clan(ctx)
+    }
+
+    pub fn set(self, ctx: &mut Ctx, clan: u8) {
+        LocalClan::at(0).set_clan(ctx, clan);
+    }
+}
+
+view! {
+    /// The thefts a clan has left, by clan: 50 at map load; saved. `docs/re/THIEF.md`.
+    pub Thefts @ 0x4e19bc, owned TheftsRecord, stride 1, count 4 {
+        left: u8 @ 0x0,
+    }
+}
 
 view! {
     /// Attitude events, 22 records of 16 bytes (`docs/re/AI.md`; widths from `0x475118`,
     /// `diplomacy::grudge`).
-    pub GrudgeEvent @ 0x497288, stride 16, count 22 {
+    pub GrudgeEvent @ 0x497288, owned GrudgeRecord, stride 16, count 22 {
         /// Added to the attitude, which is then clamped to -50..=50.
         delta: i32 @ 0x0,
         /// 1: the event changes every ordered pair of clans 0-3, not just the two involved.
@@ -134,7 +164,7 @@ pub const fn clan_flag(clan: u32, idx: u32) -> ClanFlag {
 view! {
     /// The hostile acts of one clan against another since the last look ([`hostile_acts`]): `0x46d600`
     /// counts them, `0x46d629` turns a pair with none into a grudge.
-    pub HostileActs @ 0x508044, stride 4, count 25 {
+    pub HostileActs @ 0x508044, owned HostileActsRecord, stride 4, count 25 {
         count: u32 @ 0x0,
     }
 }
@@ -147,7 +177,7 @@ pub const fn hostile_acts(a: u32, b: u32) -> HostileActs {
 view! {
     /// The ticks that clan `b`'s question for an alliance still waits for clan `a`'s answer
     /// ([`pair_flag_of`]); 0: none. `0x46dadb` sets it, `0x46da3b` counts it down.
-    pub PairFlag @ 0x5080b0, stride 4, count 16 {
+    pub PairFlag @ 0x5080b0, owned PairFlagRecord, stride 4, count 16 {
         ticks: u32 @ 0x0,
     }
 }

@@ -17,9 +17,7 @@ pub const SELECTION_FLAG_B: Global<u8> = Global::new(0x4e0f37);
 /// back), written by `0x42f214`; cleared together with [`SELECTED_UNIT`].
 pub const SELECTION_VALUE: Global<u32> = Global::new(0x4e0f3c);
 
-/// The clan whose unit lists count for [`crate::units::ops::view_loudness`] (`0x440c5d`); it lies
-/// inside the range given to `remote_handles`. Role *unverified*.
-pub const LIST_OWNER: Global<u8> = Global::new(0x508041);
+pub use super::players::LIST_OWNER;
 
 /// A unit slot whose group row the map view draws whoever owns it, or 0xffff for none (compared by
 /// the unit draws of the map view). Role *unverified*.

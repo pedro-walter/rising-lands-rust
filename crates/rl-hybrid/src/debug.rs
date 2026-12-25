@@ -3,7 +3,7 @@
 
 use crate::core::{AsCore, Console, Core, rd_bytes, rd32, wr_bytes, wr32};
 use rl_game::layout::economy::StockEntry;
-use rl_game::layout::players::player;
+use rl_game::players;
 use rl_game::rules::Rules;
 use rl_host::dplay::Message;
 
@@ -310,12 +310,12 @@ fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
         ["clas"] => {
             let c = uc.core();
             for clan in 0..4u32 {
-                let p = player(c, clan);
-                let att: Vec<i16> = (0..4).map(|o| p.attitude(c, o)).collect();
+                let p = players::in_memory(c, clan);
                 eprintln!(
-                    "[clan] {clan} ctrl={} aliados={:04b} atitude={att:?}",
-                    p.controller(c),
-                    p.ally_mask(c) & 15
+                    "[clan] {clan} ctrl={} aliados={:04b} atitude={:?}",
+                    p.controller,
+                    p.ally_mask & 15,
+                    p.attitude
                 );
             }
             "OK".into()
@@ -326,11 +326,10 @@ fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
                 return "CLA 0-3".into();
             }
             let c = uc.core_mut();
-            let p = player(c, a);
             if let Some(v) = rest.first().and_then(|v| v.parse::<i16>().ok()) {
-                p.set_attitude(c, b, v);
+                players::change_in_memory(c, a, |p| p.attitude[b as usize] = v);
             }
-            format!("atitude[{a}][{b}] = {}", p.attitude(c, b))
+            format!("atitude[{a}][{b}] = {}", players::in_memory(c, a).attitude[b as usize])
         }
         // `owner <from> <to> [type]`: gives every building of clan `from` (optionally only of that type, 9 = wall) to clan `to`.
         // Allied buildings cannot be attacked (FUN_0041a61c), so this frees e.g. the allied walls of mission 23.
@@ -356,14 +355,13 @@ fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
                 return "CLA 0-3".into();
             }
             let c = uc.core_mut();
-            let p = player(c, a);
-            let mut m = p.ally_mask(c);
+            let mut m = players::in_memory(c, a).ally_mask;
             match rest.first() {
                 Some(&"1") => m |= 1 << b,
                 Some(&"0") => m &= !(1 << b),
                 _ => {}
             }
-            p.set_ally_mask(c, m);
+            players::change_in_memory(c, a, |p| p.ally_mask = m);
             format!("{a} aliado de {b}: {}", m >> b & 1)
         }
         // `grudge <vitima> <ofensor> <evento 0-21>`: fires one of the game's goodwill events (table at 0x497288).

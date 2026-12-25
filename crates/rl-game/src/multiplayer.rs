@@ -108,7 +108,7 @@ pub fn local_remote_id(ctx: &mut Ctx) -> u32 {
 #[port(0x46d70c, abi = "eax=net_id:u32 -> eax", check = 0x5ec9_dd58, clobbers = "eflags")]
 pub fn clan_of_net_id(ctx: &mut Ctx, net_id: u32) -> u32 {
     for clan in 0..4u32 {
-        let p = player(ctx, clan);
+        let p = player(clan);
         if p.controller(ctx) == CONTROLLER_HUMAN && net_id == p.net_id(ctx) {
             return (net_id & !0xff) | clan;
         }
@@ -123,7 +123,7 @@ pub fn clan_of_net_id(ctx: &mut Ctx, net_id: u32) -> u32 {
 pub fn first_free_human(ctx: &mut Ctx) -> u32 {
     let count = LOBBY_COUNT.get(ctx) as i32;
     for clan in 0..4u32 {
-        let p = player(ctx, clan);
+        let p = player(clan);
         if p.controller(ctx) != CONTROLLER_HUMAN {
             continue;
         }

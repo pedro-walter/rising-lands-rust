@@ -24,6 +24,7 @@ fn pixel(ctx: &Ctx, x: u32, y: u32) -> u8 {
 fn info_panel_draws_a_box_for_units_and_ignores_other_modes() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
+    crate::players::alloc_players(&mut ctx);
     setup(&mut ctx);
     VIDEO_WORD.set(&mut ctx, 3);
     VIDEO_BYTE.set(&mut ctx, 2);

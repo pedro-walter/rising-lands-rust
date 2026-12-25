@@ -3,7 +3,7 @@
 use super::fake_net::Fake;
 use super::screen::*;
 use crate::layout::multiplayer::*;
-use crate::layout::players::{PLAYERS_PTR, player};
+use crate::layout::players::player;
 use crate::layout::units::LIST_OWNER;
 use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, Mem};
@@ -23,7 +23,7 @@ fn game(net: &Fake) -> FlatBackend {
     b.dplay = net.objects();
     let mut ctx = b.ctx();
     DPLAY_OBJECT.set(&mut ctx, 1);
-    PLAYERS_PTR.set(&mut ctx, 0x61_0000);
+    crate::players::alloc_players(&mut ctx);
     b
 }
 
@@ -93,7 +93,7 @@ fn hosting_makes_the_player_clan_zero_and_greets_with_its_name() {
     text(&mut c, CURSOR_NAMES + 0x200, "Ann");
     LIST_OWNER.set(&mut c, 3);
     for clan in 0..4 {
-        player(&c, clan).set_controller(&mut c, 2);
+        player(clan).set_controller(&mut c, 2);
     }
     // Neither the session nor the player can be made.
     assert_eq!(host_game(&mut c), 0);
@@ -103,7 +103,7 @@ fn hosting_makes_the_player_clan_zero_and_greets_with_its_name() {
     net.0.borrow_mut().player = true;
     assert_eq!(host_game(&mut c), 1);
     assert_eq!(LIST_OWNER.get(&c), 0);
-    assert_eq!([0, 1, 2, 3].map(|k| player(&c, k).controller(&c)), [1, 0, 0, 0]);
+    assert_eq!([0, 1, 2, 3].map(|k| player(k).controller(&c)), [1, 0, 0, 0]);
     assert_eq!(string(&mut c, LOBBY_MESSAGE), "Host: Ann");
 }
 

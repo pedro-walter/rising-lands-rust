@@ -15,7 +15,7 @@ use crate::layout::misc::{
 };
 use crate::layout::multiplayer::GAME_DIR;
 use crate::layout::objectives::OBJECTIVE_GFX;
-use crate::layout::players::STEAL_COUNTER;
+use crate::layout::players::Thefts;
 use crate::layout::sprites::SCREEN_STRIDE;
 use crate::layout::units::{HUMAN_UNITS_ALIVE, KIND_PAIR_FLAGS, LIST_OWNER, OTHER_UNITS_ALIVE};
 use crate::layout::{TICK_COUNTER, sound::CD_DRIVE};
@@ -278,7 +278,7 @@ fn read_rows(ctx: &mut Ctx, size_at: u32, table: u32, stride: u32, rows: u32) {
 /// (a count, a record size, then id and record), the projectiles, map, research, messages,
 /// route state, objectives and AI state, and with version 2 the ranking tables (version 6 the
 /// clan records, else those are reset). Then it closes the file and rebuilds the building and
-/// group state and the mini-map. The thefts each clan has left ([`STEAL_COUNTER`]) are in the file,
+/// group state and the mini-map. The thefts each clan has left ([`Thefts`]) are in the file,
 /// but [`savefile::read_units`] gives all clans 50 again; fix C28 keeps what the file says.
 ///
 /// The fill levels of the stores are not in the file. The original works them out before it has
@@ -317,18 +317,18 @@ pub fn load_game(ctx: &mut Ctx, slot: u8) {
         read(ctx, MINIMAP_X.addr, 2);
         read(ctx, MINIMAP_Y.addr, 2);
         read(ctx, 0x50d99c, 4);
-        read(ctx, STEAL_COUNTER.addr, 4);
+        ctx.with_memory(|ctx| read(ctx, Thefts::BASE, 4));
         ai::saveload::load_zones(ctx);
         ctx.with_memory(|ctx| read(ctx, StockEntry::BASE, STOCK_BYTES));
         players::load(ctx, version as u32);
         read_rows(ctx, esp + 0x30, BUILDING_TYPE_ENABLED.addr, TYPE_ROW, 4);
         read_rows(ctx, esp + 0x28, KIND_PAIR_FLAGS, PAIR_ROW, 4);
         misc::grid_load(ctx);
-        let thefts = [0, 1, 2, 3].map(|clan| STEAL_COUNTER.get(ctx, clan));
+        let thefts = [0, 1, 2, 3].map(|clan| Thefts::at(clan).left(ctx));
         savefile::read_units(ctx);
         if ctx.rules().has(Fix::C28) {
             for (clan, left) in (0..).zip(thefts) {
-                STEAL_COUNTER.set(ctx, clan, left);
+                Thefts::at(clan).set_left(ctx, left);
             }
         }
         read(ctx, esp + 0x34, 2);
@@ -406,7 +406,7 @@ fn write_parts(ctx: &mut Ctx, frame: u32) {
     write(ctx, MINIMAP_X.addr, 2);
     write(ctx, MINIMAP_Y.addr, 2);
     write(ctx, 0x50d99c, 4);
-    write(ctx, STEAL_COUNTER.addr, 4);
+    ctx.with_memory(|ctx| write(ctx, Thefts::BASE, 4));
     ai::saveload::save_zones(ctx);
     ctx.with_memory(|ctx| write(ctx, StockEntry::BASE, STOCK_BYTES));
     players::save(ctx);

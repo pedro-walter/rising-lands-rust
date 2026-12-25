@@ -275,7 +275,7 @@ fn only_units_in_use_are_saved_but_the_paths_of_all() {
     assert_eq!([1, 4, 6, 798].map(|i| unit(c, i).state(c)), [0; 4]);
     assert!(bytes_at(c, PATHS, 800 * 0x200) == paths);
     assert_eq!(UnitList::at(3).len(c), 0);
-    assert_eq!([0, 1, 2, 3].map(|i| STEAL_COUNTER.get(c, i)), [0x32; 4]);
+    assert_eq!([0, 1, 2, 3].map(|i| Thefts::at(i).left(c)), [0x32; 4]);
 }
 
 #[test]
@@ -359,7 +359,7 @@ fn the_units_of_a_map_start_afresh() {
     assert_eq!(flags, [0, 0, 0, 0, 0, 0, 0, 0, 0, 9]);
     assert_ne!(unit(c, 10).list_flag(c), 0, "its own flag is that of the file");
     assert_eq!(UnitList::at(0).len(c), 0);
-    assert_eq!([0, 1, 2, 3].map(|i| STEAL_COUNTER.get(c, i)), [0x32; 4]);
+    assert_eq!([0, 1, 2, 3].map(|i| Thefts::at(i).left(c)), [0x32; 4]);
 }
 
 #[test]
