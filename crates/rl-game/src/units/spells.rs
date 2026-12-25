@@ -9,11 +9,9 @@ use super::lifecycle::place_on_map;
 use super::ops::sub_byte_da;
 use super::records::{owner_reg, set_state, tile_7c_reg};
 use super::state::{set_word_9a, start_timer, word_9a};
-use super::walk::rec;
 use crate::layout::units::LIST_OWNER;
 use crate::port::{Ctx, Mem, port};
 use crate::projectiles::spawn_pushed;
-use crate::research::bonus;
 use crate::sections::mana_reg;
 
 /// Plays sound `code` for unit `slot` when the unit belongs to the viewed clan.
@@ -33,8 +31,7 @@ fn pay(ctx: &mut Ctx, slot: u16, k: u8) {
 /// unit slot for 1 to 3), with the section's sound (0x1e + `k`) when the caster belongs to the
 /// viewed clan, then pays the section's mana ([`pay`]):
 /// * 0: effect 0x1c (the sight disc) on the target tile.
-/// * 1: timer bit 1 on the target unit and effect 0x1f on its tile. With fix C48 a unit whose clan has the
-///   shield against spells may resist: the effect is seen, the timer does not start.
+/// * 1: timer bit 1 on the target unit and effect 0x1f on its tile.
 /// * 2: a copy of the target unit (same type and clan) on the first free tile in the rings
 ///   around it ([`free_in_rings`]; nothing, not even the cost, when there is none), placed on
 ///   the map with timer bit 2 and effect 0x20 (both ends on the free tile), and the target's
@@ -61,10 +58,7 @@ pub fn cast(ctx: &mut Ctx, slot: u16, k: u8, target: u16) {
         }
         1 => {
             cast_sound(ctx, slot, 0x1f);
-            let r = rec(ctx, target);
-            if !bonus::resists_spell(ctx, r.owner(ctx), r.kind(ctx)) {
-                start_timer(ctx, target, 1);
-            }
+            start_timer(ctx, target, 1);
             let to = tile_7c_reg(ctx, target) as u16;
             let from = tile_7c_reg(ctx, target) as u16;
             spawn_pushed(ctx, 0x1f, from, to, 0, [0; 5]);

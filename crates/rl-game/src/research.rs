@@ -3,7 +3,8 @@
 
 use crate::layout::players::CONTROLLER_AI;
 use crate::layout::research::{
-    DISCOVERIES_THIS_MISSION, ITEM_TABLES, ITEMS_PER_AREA, LAB_WORKERS, RELIGION, ResearchItem, ResearchState,
+    CIVIL, DISCOVERIES_THIS_MISSION, ITEM_TABLES, ITEMS_PER_AREA, LAB_WORKERS, RELIGION, ResearchItem, ResearchState,
+    item,
 };
 use crate::layout::units::LIST_OWNER;
 use crate::port::{Ctx, F80, Mem, port};
@@ -143,6 +144,7 @@ pub fn load_state(ctx: &mut Ctx, version: u32) {
         savefile::read(ctx, copy, 0x40);
     }
     clan_tables::load(ctx);
+    pass_dropped_all(ctx);
 }
 
 /// Guest `0x470aa9`: writes the research state to the open save file ([`load_state`] reads it),
@@ -269,6 +271,35 @@ fn advance_level(ctx: &mut Ctx, st: ResearchState) {
     let v = ctx.rd8(at).wrapping_add(1);
     ctx.wr8(at, v);
     st.set_progress(ctx, 0.0);
+    pass_dropped(ctx, st);
+}
+
+/// The item (of the civil area) that gives the helicopter, and the one that gives the heliport, which
+/// unlocks the helicopter with it.
+const HELICOPTER_ITEM: u32 = 21;
+const HELIPORT_ITEM: u32 = 9;
+
+/// Fix C48: a clan does not research the helicopter it has had since the heliport, but goes on to the next
+/// item. What it has done for it already (a game saved by the original rules) counts for that one.
+fn pass_dropped(ctx: &mut Ctx, st: ResearchState) {
+    if !ctx.rules().has(Fix::C48) || st.level(ctx, CIVIL) as u32 != HELICOPTER_ITEM {
+        return;
+    }
+    let gives = |ctx: &Ctx, i, what: [u8; 2]| {
+        let it = item(CIVIL, i);
+        it.effect(ctx) == 0 && [it.params(ctx, 0), it.params(ctx, 1)] == what
+    };
+    // A mod may have given either item another meaning.
+    if gives(ctx, HELICOPTER_ITEM, [1, 0x10]) && gives(ctx, HELIPORT_ITEM, [3, 0x12]) {
+        st.set_level(ctx, CIVIL, HELICOPTER_ITEM as u8 + 1);
+    }
+}
+
+/// [`pass_dropped`] for every clan, for levels that come from a saved game or from the mission before.
+fn pass_dropped_all(ctx: &mut Ctx) {
+    for c in 0..4 {
+        pass_dropped(ctx, ResearchState::at(c));
+    }
 }
 
 /// Whether the item at `rec` is defined (its effect byte is not 0xff) and the mission number
@@ -331,6 +362,7 @@ pub fn reset_saved(ctx: &mut Ctx) {
 /// research yet, but to the area after it.
 #[port(0x47125c, frame = 0x2c, abi = "", check = 0x1062_8143, clobbers = "eax, eflags")]
 pub fn lab_tick(ctx: &mut Ctx) {
+    pass_dropped_all(ctx);
     for c in 0..4u32 {
         if full(ctx, c) {
             continue;
@@ -428,6 +460,7 @@ pub fn restore_and_apply(ctx: &mut Ctx) {
             }
         }
     }
+    pass_dropped_all(ctx);
 }
 
 /// Guest `0x4716fe`: applies (silently) every defined item of the 30 of each area for each clan

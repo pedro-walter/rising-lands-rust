@@ -38,9 +38,8 @@ fn is_vehicle(kind: u8) -> bool {
 /// victim shows an effect, the victim is killed ([`super::walk::kill`]) and a grudge is
 /// recorded ([`diplomacy::grudge`], event 1 for types 3 and 0xb to 0x11, else 0).
 ///
-/// With fix C48 field 6 is the armour research of the victim's clan and protects its vehicles, a druid's
-/// hit has what its clan's research adds, and a unit whose clan has the shield against spells may take
-/// nothing from a nova (kind 4).
+/// With fix C48 field 6 is the armour research of the victim's clan and protects its vehicles, and the novas
+/// (kind 4) have what the research of the druid's clan adds and lose what the victim's clan is shielded from.
 #[port(
     0x4502f0,
     abi = "eax=victim:u16, edx=event:u8, ebx=attacker:u16, ecx=weapon:u8",
@@ -62,9 +61,6 @@ fn hit_body(ctx: &mut Ctx, victim: u16, event: u8, (attacker, learns): (u16, boo
     let rv = rec(ctx, victim);
     let ra = rec(ctx, attacker);
     let tile = rv.next_tile(ctx);
-    if event == 4 && bonus::resists_spell(ctx, rv.owner(ctx), rv.kind(ctx)) {
-        return;
-    }
     // The damage byte (+0x20) and the owner byte (+0x28) stay as the stack had them when no
     // kind sets them (read only where used).
     let mut damage: Option<u8> = None;
@@ -73,9 +69,7 @@ fn hit_body(ctx: &mut Ctx, victim: u16, event: u8, (attacker, learns): (u16, boo
         1 => {
             let (vkind, akind) = (rv.kind(ctx), ra.kind(ctx));
             let table = ctx.rd32(CLAN_TYPE_BYTES.get(ctx).wrapping_add(akind as u32 * 4));
-            let base = ctx.rd8(table.wrapping_add(vkind as u32));
-            let base = bonus::druid_damage(ctx, ra.owner(ctx), akind, base);
-            let mut d = ra.damage_bonus(ctx).wrapping_add(base);
+            let mut d = ra.damage_bonus(ctx).wrapping_add(ctx.rd8(table.wrapping_add(vkind as u32)));
             let field = clan_tables::entry_field(ctx, ra.owner(ctx), 5, akind, attacker as u32) as u8;
             d = d.wrapping_add(field);
             let near = super::footprint::clan_unit_near(ctx, ra.owner(ctx), ra.next_tile(ctx), 10) & 0xff != 0;
@@ -95,7 +89,7 @@ fn hit_body(ctx: &mut Ctx, victim: u16, event: u8, (attacker, learns): (u16, boo
         }
         4 => {
             if weapon == 0x1d {
-                damage = Some(DAMAGE_WEAPON_1D.get(ctx));
+                damage = Some(bonus::nova_damage(ctx, ra.owner(ctx), DAMAGE_WEAPON_1D.get(ctx) as u16) as u8);
             } else if weapon == 0x1e {
                 damage = Some(DAMAGE_WEAPON_1E.get(ctx));
             }
@@ -109,6 +103,7 @@ fn hit_body(ctx: &mut Ctx, victim: u16, event: u8, (attacker, learns): (u16, boo
                 let d = damage.unwrap_or_else(|| ctx.rd8(base + 0x20));
                 damage = Some((d as i8 as i32 / 4) as u8);
             }
+            damage = damage.map(|d| bonus::shielded(ctx, rv.owner(ctx), d));
             who = Some(ra.owner(ctx));
         }
         8 => {

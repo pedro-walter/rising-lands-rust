@@ -21,9 +21,10 @@ pub enum Field {
     Harvest,
     /// The speed of building, in tenths.
     Construction,
-    /// The damage a druid does: below 10 points more, from 10 on tenths.
-    Druid,
-    /// The spells a unit type resists, in percent.
+    /// The damage of the druids' spells, in points more.
+    SpellDamage,
+    /// The damage of spells that the clan's units are spared, in percent (the items name the druid, who has
+    /// the shield up).
     SpellShield,
     /// What a store holds, in tenths.
     StoreRoom,
@@ -38,13 +39,16 @@ impl Field {
             Field::Work => (1, 3),
             Field::Harvest => (1, 7),
             Field::Construction => (1, 8),
-            Field::Druid => (1, 10),
+            Field::SpellDamage => (1, 10),
             Field::SpellShield => (1, 11),
             Field::StoreRoom => (2, 1),
             Field::Toughness => (2, 6),
         }
     }
 }
+
+/// The unit type of the druid.
+const DRUID: u8 = 4;
 
 /// `PARAM2` of an item for every type.
 const ALL: u8 = 0x1e;
@@ -97,22 +101,20 @@ pub fn price(ctx: &Ctx, clan: u8, kind: u8, full: u16) -> u16 {
     }
 }
 
-/// The damage `base` that a unit of type `kind` does by the ini, with what the research of the druids adds.
-/// What it cannot hurt it still cannot.
-pub fn druid_damage(ctx: &Ctx, clan: u8, kind: u8, base: u8) -> u8 {
-    match bonus(ctx, clan, Field::Druid, kind) {
-        Some(_) if base == 0 => 0,
-        Some(v) if v < 10 => base.saturating_add(v).min(0x7f),
-        Some(t) => (base as u32 * t as u32 / 10).min(0x7f) as u8,
-        None => base,
-    }
+/// The damage of a druid's nova, `base` by the ini, for a druid of clan `clan`: its research adds points.
+pub fn nova_damage(ctx: &Ctx, clan: u8, base: u16) -> u16 {
+    base + bonus(ctx, clan, Field::SpellDamage, DRUID).unwrap_or(0) as u16
 }
 
-/// Whether a unit of type `kind` of clan `clan` resists a spell cast on it: drawn, and only with the research.
-pub fn resists_spell(ctx: &mut Ctx, clan: u8, kind: u8) -> bool {
-    match bonus(ctx, clan, Field::SpellShield, kind) {
-        Some(percent) => rng::rand(ctx) % 100 < percent as u32,
-        None => false,
+/// What a spell that does `damage` takes from a unit of clan `clan`, of whatever type: less by the percentage of
+/// the clan's shield, rounded to the nearest, but never nothing.
+pub fn shielded(ctx: &Ctx, clan: u8, damage: u8) -> u8 {
+    match bonus(ctx, clan, Field::SpellShield, DRUID) {
+        Some(percent) if damage != 0 => {
+            let left = 100 - percent.min(100) as u32;
+            ((damage as u32 * left + 50) / 100).max(1) as u8
+        }
+        _ => damage,
     }
 }
 

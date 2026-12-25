@@ -18,6 +18,7 @@ use crate::rules::{Profile, Rules};
 use crate::units::hit::apply_hit;
 use crate::units::orders::in_reach_reg;
 use crate::units::spells::cast;
+use crate::units::strike::strike;
 use crate::units::test_world::*;
 use crate::units::work;
 
@@ -157,19 +158,32 @@ fn a_cheaper_bear_can_be_bought_with_the_cheaper_price() {
     assert_eq!(measured(AGRICULTURE, &[9], buys), [vec![(7, 1, 0); 2], vec![(7, 1, 0), (0, 0, 0)]]);
 }
 
-/// The pieces a farmer with room for two takes at the end of one spell of work.
+/// How many vegetables a farmer picks until its sacks (two with item 8) are full.
 #[test]
-fn the_better_vegetables_double_the_harvest() {
-    let harvest = |c: &mut Ctx| {
+fn one_vegetable_fills_both_sacks() {
+    let picked = |c: &mut Ctx| {
+        let field = [HERE, HERE + 1, HERE + 2, HERE + 3];
+        for t in field {
+            set_class(c, t, 0x20, 0);
+        }
         let u = put(c, 1, HUMAN, FARMER, HERE);
         u.set_state(c, 5);
-        u.set_phase(c, 1);
-        u.set_list_slots(c, 2);
-        u.set_counter(c, 1);
-        work::step(c, 1);
-        load(c, u).len()
+        // The room it gets from its clan's research.
+        let sacks = 1 + clan_tables::entry_field(c, HUMAN, 1, FARMER, 0) as u16;
+        u.set_list_slots(c, sacks);
+        for _ in 0..5000 {
+            if load(c, u).len() == sacks as usize {
+                break;
+            }
+            u.set_order_state(c, 0);
+            let to = u.goal(c);
+            u.set_tile(c, to);
+            u.set_next_tile(c, to);
+            work::step(c, 1);
+        }
+        (load(c, u).len(), field.iter().filter(|&&t| class(c, t).0 == 0).count())
     };
-    assert_eq!(measured(AGRICULTURE, &[8, 18], harvest), [vec![1, 1, 1], vec![1, 1, 2]]);
+    assert_eq!(measured(AGRICULTURE, &[8, 18], picked), [vec![(1, 1), (2, 2), (2, 2)], vec![(1, 1), (2, 2), (2, 1)]]);
 }
 
 /// The ticks from the start of a miner's work until it has `pieces` pieces.
@@ -361,52 +375,138 @@ fn armour_protects_the_vehicles_of_the_clan_that_has_it() {
     }
 }
 
-#[test]
-fn druids_hit_harder() {
-    let hit = |base: u8| {
-        move |c: &mut Ctx| {
-            set_damage(c, DRUID, SOLDIER, base);
-            put(c, 1, HUMAN, DRUID, HERE);
-            let v = put(c, 2, OTHER, SOLDIER, HERE + 1);
-            v.set_health(c, 100);
-            apply_hit(c, 2, 1, 1, 0);
-            100 - v.health(c)
-        }
-    };
-    assert_eq!(measured(RELIGION, &[4, 5, 16], hit(10)), [vec![10; 4], vec![10, 10, 12, 20]]);
-    assert_eq!(measured(RELIGION, &[5, 16], hit(0)), [[0; 3], [0; 3]], "what they cannot hurt");
-}
-
-/// Of 1000 spells of a kind, how many do nothing to the unit of type `kind`.
-fn resisted(ctx: &mut Ctx, kind: u8, nova: bool) -> u32 {
-    IniSection::at(1).set_duration(ctx, 400);
+/// What a nova takes off: `druid`'s of 40 points from a unit of `victim`'s of type `kind`, or the monastery's of 60.
+fn nova(ctx: &mut Ctx, (druid, victim): (u8, u8), kind: u8, weapon: u8) -> u16 {
     DAMAGE_WEAPON_1D.set(ctx, 40);
-    put(ctx, 1, OTHER, DRUID, HERE);
-    ctx.state_mut().rng.seed = 1;
-    let mut count = 0;
-    for _ in 0..1000 {
-        let v = put(ctx, 2, HUMAN, kind, HERE + 3);
-        v.set_health(ctx, 100);
-        if nova {
-            apply_hit(ctx, 2, 4, 1, 0x1d);
-            count += (v.health(ctx) == 100) as u32;
-        } else {
-            cast(ctx, 1, 1, 2);
-            count += (v.flags_dc(ctx) & 2 == 0) as u32;
-        }
-        crate::projectiles::clear_active(ctx);
-    }
-    count
+    DAMAGE_WEAPON_1E.set(ctx, 60);
+    put(ctx, 1, druid, DRUID, HERE);
+    let v = put(ctx, 2, victim, kind, HERE + 3);
+    v.set_health(ctx, 100);
+    apply_hit(ctx, 2, 4, 1, weapon);
+    100 - v.health(ctx)
+}
+
+const NOVA: u8 = 0x1d;
+const BIG_NOVA: u8 = 0x1e;
+
+#[test]
+fn the_novas_of_the_druids_do_more_damage() {
+    let by = |kind, weapon| move |c: &mut Ctx| nova(c, (HUMAN, OTHER), kind, weapon);
+    assert_eq!(measured(RELIGION, &[4, 5, 16], by(SOLDIER, NOVA)), [vec![40; 4], vec![40, 40, 42, 60]]);
+    // A quarter for what is armoured by nature.
+    assert_eq!(measured(RELIGION, &[5, 16], by(SPYDER, NOVA)), [vec![10; 3], vec![10, 10, 15]]);
+    // The monastery's own, and the other clan's, stay as they are.
+    assert_eq!(measured(RELIGION, &[16], by(SOLDIER, BIG_NOVA)), [[60; 2], [60; 2]]);
+    let theirs = |c: &mut Ctx| nova(c, (OTHER, AI), SOLDIER, NOVA);
+    assert_eq!(measured(RELIGION, &[16], theirs), [[40; 2], [40; 2]]);
+    // On a building half the points.
+    let on_house = |c: &mut Ctx| {
+        DAMAGE_WEAPON_1D.set(c, 40);
+        let h = build(c, HOUSE, OTHER, STORE, HERE + 3);
+        h.set_progress(c, 1000);
+        stand(c, HOUSE, HERE + 3);
+        put(c, 1, HUMAN, DRUID, HERE);
+        strike(c, HERE + 3, 4, 1, NOVA, 0);
+        h.alternate_progress(c)
+    };
+    assert_eq!(measured(RELIGION, &[5, 16], on_house), [vec![20; 3], vec![20, 21, 30]]);
+    // A druid's blow is none of it.
+    let blow = |c: &mut Ctx| {
+        set_damage(c, DRUID, SOLDIER, 10);
+        put(c, 1, HUMAN, DRUID, HERE);
+        let v = put(c, 2, OTHER, SOLDIER, HERE + 1);
+        v.set_health(c, 100);
+        apply_hit(c, 2, 1, 1, 0);
+        100 - v.health(c)
+    };
+    assert_eq!(measured(RELIGION, &[16], blow), [[10; 2], [10; 2]]);
 }
 
 #[test]
-fn the_shield_of_the_druids_stops_a_quarter_and_then_half_of_the_spells() {
-    for nova in [false, true] {
-        let [original, fixed] = measured(RELIGION, &[5, 7, 12], |c| resisted(c, DRUID, nova));
-        assert_eq!((original, &fixed[..2]), (vec![0; 4], &[0, 0][..]));
-        assert!(fixed[2].abs_diff(250) < 45 && fixed[3].abs_diff(500) < 50, "{fixed:?}");
-        assert_eq!(measured(RELIGION, &[12], |c| resisted(c, SOLDIER, nova)), [[0; 2], [0; 2]]);
+fn the_shield_takes_a_quarter_and_then_half_of_the_damage_of_spells() {
+    let on = |kind, weapon| move |c: &mut Ctx| nova(c, (OTHER, HUMAN), kind, weapon);
+    for kind in [SOLDIER, DRUID, BUILDER] {
+        assert_eq!(measured(RELIGION, &[5, 7, 12], on(kind, NOVA)), [vec![40; 4], vec![40, 40, 30, 20]]);
+        assert_eq!(measured(RELIGION, &[7, 12], on(kind, BIG_NOVA)), [vec![60; 3], vec![60, 45, 30]]);
     }
+    assert_eq!(measured(RELIGION, &[7, 12], on(SPYDER, NOVA)), [vec![10; 3], vec![10, 8, 5]]);
+    assert_eq!(measured(RELIGION, &[12], |c| nova(c, (HUMAN, OTHER), DRUID, BIG_NOVA)), [[60; 2], [60; 2]]);
+    // The other spells and blows are as before.
+    let others = |c: &mut Ctx| {
+        IniSection::at(1).set_duration(c, 400);
+        let blow = taken(c, DRUID, 5)[0];
+        cast(c, 2, 1, 1);
+        (blow, unit(c, 1).countdown_e4(c))
+    };
+    assert_eq!(measured(RELIGION, &[12], others), [[(5, 400); 2], [(5, 400); 2]]);
+}
+
+/// The civil items around the helicopter: the heliport (9), the helicopter (21), the tent and the vehicles' room.
+fn helicopter_items(ctx: &mut Ctx) {
+    for (i, effect, params) in [(9, 0, [3, 0x12, 0]), (21, 0, [1, 0x10, 0]), (22, 0, [3, 21, 0]), (23, 1, [1, 30, 2])] {
+        let it = item(CIVIL, i);
+        it.set_effect(ctx, effect);
+        it.set_cost(ctx, 100);
+        it.set_mission(ctx, 1);
+        it.set_appears(ctx, 100);
+        for (k, v) in (0..).zip(params) {
+            it.set_params(ctx, k, v);
+        }
+    }
+    crate::layout::CAMPAIGN_MISSION.set(ctx, 10);
+}
+
+/// The clan's civil level and its progress after one tick with `workers` in the laboratory.
+fn lab(ctx: &mut Ctx, clan: u8, level: u8, progress: f64, workers: u16) -> (u8, f64) {
+    let st = ResearchState::at(clan as u32);
+    st.set_area(ctx, CIVIL as u8);
+    st.set_level(ctx, CIVIL, level);
+    st.set_progress(ctx, progress);
+    LAB_WORKERS.set(ctx, clan as u32, workers);
+    lab_tick(ctx);
+    (st.level(ctx, CIVIL), st.progress(ctx))
+}
+
+#[test]
+fn the_helicopter_is_not_researched_again() {
+    for (profile, after_20) in PROFILES.into_iter().zip([21, 22]) {
+        let mut b = game(profile);
+        let ctx = &mut b.ctx();
+        helicopter_items(ctx);
+        let last = item(CIVIL, 20);
+        last.set_cost(ctx, 100);
+        for clan in [HUMAN, AI] {
+            assert_eq!(lab(ctx, clan, 20, 99.5, 1), (after_20, 0.0), "clan {clan}");
+            assert_eq!(discoveries(ctx, clan), 1, "one discovery, not two");
+        }
+        // 22 and 23 come after it, each at its own price.
+        assert_eq!(lab(ctx, HUMAN, 22, 99.5, 1), (23, 0.0));
+        DISCOVERIES_THIS_MISSION.set(ctx, HUMAN as u32, 0);
+        assert_eq!(lab(ctx, HUMAN, 23, 99.5, 1), (24, 0.0));
+    }
+}
+
+#[test]
+fn a_game_saved_during_or_after_the_helicopter_goes_on() {
+    for (profile, under_way) in PROFILES.into_iter().zip([21, 22]) {
+        let mut b = game(profile);
+        let ctx = &mut b.ctx();
+        helicopter_items(ctx);
+        // Under way: what was done counts for the next item. Done: nothing changes.
+        assert_eq!(lab(ctx, HUMAN, 21, 40.0, 0), (under_way, 40.0));
+        assert_eq!(lab(ctx, HUMAN, 22, 40.0, 0), (22, 40.0));
+        // From the mission before.
+        ResearchState::at(OTHER as u32).set_level(ctx, CIVIL, 21);
+        copy_states(ctx);
+        restore_and_apply(ctx);
+        assert_eq!(record_byte(ctx, OTHER, CIVIL as u16), under_way);
+    }
+    // A mod that gives the item something of its own keeps it.
+    let mut b = game(Profile::Fixed);
+    let ctx = &mut b.ctx();
+    helicopter_items(ctx);
+    item(CIVIL, 21).set_params(ctx, 1, 0xf);
+    assert_eq!(lab(ctx, HUMAN, 21, 40.0, 0), (21, 40.0));
 }
 
 #[test]

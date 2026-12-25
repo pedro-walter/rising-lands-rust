@@ -12,6 +12,7 @@ use crate::layout::units::{DAMAGE_WEAPON_1D, DAMAGE_WEAPON_1E, LIST_OWNER};
 use crate::layout::video::{FOCUS_TICK, FOCUS_TILE};
 use crate::map::tiles;
 use crate::port::{Ctx, Mem, port};
+use crate::research::bonus::nova_damage;
 use crate::{ai, buildings, clan_tables, diplomacy, misc, players, rng, sound};
 
 /// The unit types a target of type `t` may be sent to fight from (the first class test of
@@ -111,7 +112,8 @@ fn strike_building(ctx: &mut Ctx, base: u32, bld: u16, tile: u16, kind: u8, atta
         4 => {
             let clan = rec(ctx, attacker).owner(ctx);
             if weapon == 0x1d {
-                ecx = ctx.rd16(DAMAGE_WEAPON_1D.addr) as u32 / 2;
+                let full = ctx.rd16(DAMAGE_WEAPON_1D.addr);
+                ecx = nova_damage(ctx, clan, full) as u32 / 2;
             } else if weapon == 0x1e {
                 ecx = ctx.rd16(DAMAGE_WEAPON_1E.addr) as u32 / 2;
             }
