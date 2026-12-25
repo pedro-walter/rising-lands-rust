@@ -246,6 +246,44 @@ fn a_place_past_the_end_that_another_struct_owns() {
     assert!(r.moved.iter().any(|m| m.contains("the original did not read")), "{r}");
 }
 
+/// Changes a record on each of the table's two pages.
+#[port(0x7130, abi = "")]
+fn changes_two_records(ctx: &mut Ctx) {
+    for i in [1, 90] {
+        let r = Projectile::at(i);
+        let v = r.byte_3(ctx);
+        r.set_byte_4(ctx, v.wrapping_add(1));
+    }
+}
+
+/// The table goes through its struct by pages ([`super::moved`]): the fixture knows a byte of the first page
+/// and none of the second. A wrong, an extra and a missing write are found on both.
+#[test]
+fn a_wrong_byte_is_found_on_a_known_and_on_an_unknown_page() {
+    const { assert!(TABLE >> 12 != (TABLE + 90 * Projectile::STRIDE) >> 12) };
+    let ptr = TABLE.to_le_bytes();
+    let near = TABLE + Projectile::STRIDE;
+    let far = TABLE + 90 * Projectile::STRIDE;
+    let run = |reads: &[(u32, &[u8])], writes: &[(u32, &[u8])]| {
+        check(&State::default(), &fixture(0x7130, 0, &[&[(PTR, &ptr[..])], reads].concat(), writes))
+    };
+    let r = run(&[(near + 3, &[7]), (far + 3, &[8])], &[(near + 4, &[8]), (far + 4, &[9])]);
+    assert!(r.passed(), "{r}");
+    // The second page only written by the original, only read, or not known at all.
+    let fill = FILLS[0].wrapping_add(1);
+    let r = run(&[(near + 3, &[7])], &[(near + 4, &[8]), (far + 4, &[fill])]);
+    assert!(r.moved.iter().any(|m| m.contains("the original did not read")), "{r}");
+    let r = run(&[(near + 3, &[7]), (far + 3, &[8])], &[(near + 4, &[8])]);
+    assert_eq!(r.writes, [(far + 4, vec![], vec![Some(9)])], "{r}");
+    let r = run(&[(near + 3, &[7])], &[(near + 4, &[8])]);
+    assert_eq!(r.writes, [(far + 4, vec![], vec![Some(fill)])], "{r}");
+    let r = run(&[(near + 3, &[7]), (far + 3, &[8])], &[(near + 4, &[9]), (far + 4, &[9])]);
+    assert_eq!(r.writes, [(near + 4, vec![9], vec![Some(8)])], "{r}");
+    // Written by the original and not by the port, on a page that it reads nothing of.
+    let r = run(&[(near + 3, &[7]), (far + 3, &[8])], &[(near + 4, &[8]), (far + 4, &[9]), (TABLE + LEN - 1, &[1])]);
+    assert_eq!(r.writes, [(TABLE + LEN - 1, vec![1], vec![Some(FILLS[0])])], "{r}");
+}
+
 // ---------------------------------------------------------------- the recorded fixtures
 
 thread_local! {
