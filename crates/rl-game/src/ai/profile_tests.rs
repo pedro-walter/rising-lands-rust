@@ -6,14 +6,15 @@ use crate::crt::heap::SINGLE_HEAD;
 use crate::layout::ai::*;
 use crate::port::{Ctx, Mem};
 use crate::savefile;
+use rl_mem::Array;
 
 /// The names of the two files, and the mode the second is opened with, in the exe's data.
 const SYMBOL_FILE: u32 = 0x494f84;
 const SCRIPT_FILE: u32 = 0x494f28;
 const SCRIPT_MODE: u32 = 0x494f63;
 
-fn table<const N: usize>(ctx: &Ctx, at: u32, stride: u32) -> [u32; N] {
-    std::array::from_fn(|i| ctx.rd32(at + i as u32 * stride))
+fn table<const N: usize>(ctx: &Ctx, t: Array<u32>, first: u32, step: u32) -> [u32; N] {
+    std::array::from_fn(|i| t.get(ctx, first + i as u32 * step))
 }
 
 #[test]
@@ -21,11 +22,11 @@ fn the_phases_get_their_values() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     assert_eq!(load_phase_tables(&mut ctx), 0);
-    assert_eq!(table(&ctx, AI_PHASE_B, 4), [100, 800, 100, 1000]);
-    assert_eq!(table(&ctx, AI_PHASE_C, 4), [20, 5, 1, 1]);
+    assert_eq!(table(&ctx, AI_PHASE_B, 0, 1), [100, 800, 100, 1000]);
+    assert_eq!(table(&ctx, AI_PHASE_C, 0, 1), [20, 5, 1, 1]);
     // Only the food of the four quads.
-    assert_eq!(table(&ctx, AI_PHASE_QUADS, 0x10), [0, 30, 30, 20]);
-    assert_eq!(table(&ctx, AI_PHASE_QUADS + 4, 0x10), [0; 4]);
+    assert_eq!(table(&ctx, AI_PHASE_QUADS, 0, 4), [0, 30, 30, 20]);
+    assert_eq!(table(&ctx, AI_PHASE_QUADS, 1, 4), [0; 4]);
     assert_eq!([0, 1, 2, 3, 4, 5].map(|i| AI_RADII.get(&ctx, i)), [100, 100, 100, 5, 80, 5]);
     assert_eq!((AI_SITES.get(&ctx), AI_WEIGHTS.get(&ctx, 0), AI_WEIGHTS.get(&ctx, 1)), (5, 3, 2));
 }
@@ -38,8 +39,8 @@ fn the_planner_gets_its_values_and_keeps_those_of_the_units() {
         AI_UNIT_VALUES.set(&mut ctx, kind, 1000 + kind);
     }
     assert_eq!(load_zone_tables(&mut ctx), 0);
-    assert_eq!(table(&ctx, AI_ZONE_TABLE_A, 4), [10500, 3500, 1500, 1000]);
-    assert_eq!(table(&ctx, AI_ZONE_TABLE_B, 4), [5, 3, 15, 10]);
+    assert_eq!(table(&ctx, AI_ZONE_TABLE_A, 0, 1), [10500, 3500, 1500, 1000]);
+    assert_eq!(table(&ctx, AI_ZONE_TABLE_B, 0, 1), [5, 3, 15, 10]);
     assert!((0..AI_UNIT_VALUES.len).all(|kind| AI_UNIT_VALUES.get(&ctx, kind) == 1000 + kind));
     assert_eq!((AI_BIG_ATTACK.get(&ctx), AI_SMALL_ATTACK.get(&ctx)), (10, 10));
     assert_eq!((AI_MIN_STOCK.get(&ctx), AI_MIN_DEFENCE.get(&ctx)), (40, 10));
@@ -107,8 +108,8 @@ fn starting_up_loads_the_script_and_every_table() {
     let mut script = b"RULE\0\0\0\0\x01\0\0\0\x04\0\0\0".to_vec();
     script.extend([0; 4 * 0x14 + 1]);
     start_up("all", Some(&script), |ctx| {
-        assert_eq!(table(ctx, AI_PHASE_A, 4), [2000, 2500, 1000, 1000]);
-        assert_eq!((ctx.rd32(AI_PHASE_B), ctx.rd32(AI_ZONE_TABLE_A)), (100, 10500));
+        assert_eq!(table(ctx, AI_PHASE_A, 0, 1), [2000, 2500, 1000, 1000]);
+        assert_eq!((AI_PHASE_B.get(ctx, 0), AI_ZONE_TABLE_A.get(ctx, 0)), (100, 10500));
         assert_eq!(ctx.rd32(SINGLE_HEAD), 0, "the symbols are not needed any more");
     });
 }
@@ -116,7 +117,7 @@ fn starting_up_loads_the_script_and_every_table() {
 #[test]
 fn without_a_script_no_table_is_set() {
     start_up("none", None, |ctx| {
-        assert_eq!((ctx.rd32(AI_PHASE_A), ctx.rd32(AI_PHASE_B), ctx.rd32(AI_ZONE_TABLE_A)), (0, 0, 0));
+        assert_eq!((AI_PHASE_A.get(ctx, 0), AI_PHASE_B.get(ctx, 0), AI_ZONE_TABLE_A.get(ctx, 0)), (0, 0, 0));
         assert_ne!(ctx.rd32(SINGLE_HEAD), 0, "the symbols stay in memory");
     });
 }

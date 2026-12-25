@@ -16,6 +16,8 @@ view! {
         level: u8 @ 0x6,
         /// The tick of the last wave.
         last: u32 @ 0x8,
+        /// The whole record, for a copy.
+        dwords: [u32; 3] @ 0x0,
     }
 }
 
@@ -48,6 +50,8 @@ view! {
         tile: u16 @ 0xc,
         /// The task kind, or 0x31 for a march.
         command: u16 @ 0xe,
+        /// The whole record, for a copy.
+        dwords: [u32; 4] @ 0x0,
     }
 }
 

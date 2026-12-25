@@ -1,11 +1,13 @@
 //! Unit tests for the AI's battles and the script's war steps ([`super::war`],
 //! [`super::war_steps`]).
 
-use super::squads::{self, add_unit, squad_addr, unit_rec};
+use super::squads::{self, add_unit, unit_rec};
 use super::steps::{CLAN, NO, TASK, YES};
 use super::war_steps::*;
 use super::{tasks, war};
-use crate::layout::ai::{AI_ZONES, AiClan, SQUAD_HEADS, Squad, TASK_LISTS, Task, UNIT_TYPE_MASKS, ai_zone};
+use crate::layout::ai::{
+    AI_UNIT_VALUES, AI_ZONES, AiClan, SCRIPT_ENTRIES, SQUAD_HEADS, Squad, Task, UNIT_TYPE_MASKS, ai_zone, task_list,
+};
 use crate::layout::map::TILE_OCCUPANT_PTR;
 use crate::layout::units::{KIND_PAIR_FLAGS, UNITS_PTR};
 use crate::port::testing::FlatBackend;
@@ -39,7 +41,7 @@ fn set_up(ctx: &mut Ctx) {
         ai_zone(CLAN_1, i).set_tile(ctx, u32::MAX);
     }
     for i in 0..5 {
-        ctx.wr32(TASK_LISTS + 0x10 * i, u32::MAX);
+        task_list(i).set_head(ctx, -1);
     }
 }
 
@@ -62,11 +64,11 @@ fn new_squad(ctx: &mut Ctx, kind: u32, units: &[u16]) -> u32 {
 }
 
 fn rec(squad: u32) -> Squad {
-    Squad::from_addr(squad_addr(squad))
+    Squad::at(squad)
 }
 
 fn value(ctx: &mut Ctx, kind: u32, v: u32) {
-    ctx.wr32(war::UNIT_VALUES + 4 * kind, v);
+    AI_UNIT_VALUES.set(ctx, kind, v);
 }
 
 #[test]
@@ -89,7 +91,7 @@ fn a_battle_from_start_to_end() {
     assert_eq!(step(ctx, wait_battle, [t, 30, 0, 0]), YES);
     let z = ai_zone(CLAN_1, 1);
     assert_eq!((z.task(ctx), rec(t).d8(ctx)), (99, 99));
-    assert_eq!((ctx.rd8(tasks::task_at(99) + 0x5e), Task::at(99).w14(ctx)), (1, 30));
+    assert_eq!((Task::at(99).b5e(ctx), Task::at(99).w14(ctx)), (1, 30));
     // A new leader and radius: the old squads keep their battle.
     assert_eq!(step(ctx, start_battle, [0x2020, 9, t, 0]), YES);
     assert_eq!((z.squad(ctx), z.radius(ctx), rec(s).dc(ctx)), (t, 9, 1));
@@ -219,10 +221,9 @@ fn a_defence_is_ordered_once_per_type() {
     assert_eq!(order(ctx, 0), NO, "strong enough: the result is none");
     tasks::init_pool(ctx);
     // The script has a command 3.
-    ctx.wr16(0x51a720 + 2 * 3, 1);
+    SCRIPT_ENTRIES.set(ctx, 3, 1);
     assert_eq!(order(ctx, 100), 1);
-    let head = ctx.rd32(TASK_LISTS + 0x10);
-    let task = Task::at(head);
+    let task = Task::at(task_list(1).head(ctx) as u32);
     assert_eq!((task.kind(ctx), task.keys(ctx, 0)), (3, 1));
     assert_eq!(order(ctx, 100), 1);
     assert_eq!(task.next(ctx), -1, "no second task for it");

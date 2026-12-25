@@ -151,11 +151,11 @@ pub fn end_order(ctx: &mut Ctx, order: u32) {
         MONSTER_ORDER_TOTAL.set(ctx, t.wrapping_sub(c));
     }
     if i < count(ctx).wrapping_sub(1) {
-        let src = MonsterOrder::at((count(ctx) as u32).wrapping_sub(1)).addr;
-        let dst = MonsterOrder::at(i as u32).addr;
-        for k in 0..4 {
-            let v = ctx.rd32(src + k * 4);
-            ctx.wr32(dst + k * 4, v);
+        let src = MonsterOrder::at((count(ctx) as u32).wrapping_sub(1));
+        let dst = MonsterOrder::at(i as u32);
+        for k in 0..MonsterOrder::DWORDS_LEN {
+            let v = src.dwords(ctx, k);
+            dst.set_dwords(ctx, k, v);
         }
     }
     let n = count(ctx);
@@ -164,24 +164,8 @@ pub fn end_order(ctx: &mut Ctx, order: u32) {
     }
 }
 
-/// Wave timers (`0x50a9d0`, 12 bytes each), 100 slots when the INI sets them up.
-const TIMERS: u32 = WaveTimer::BASE;
-/// The flag byte, a count word and three dwords the monster INI sets (`0x50a9bc`..`0x50a9c8`).
-const INI_FLAG: u32 = HUMAN_ONLY.addr;
-const INI_VALUES: u32 = TARGET_CHANCES.addr;
-/// A byte cleared when the squad is formed (`0x47af90`) and loaded with the save.
-const WAVE_BYTE: u32 = WAVES_STARTED.addr;
-/// The word after it: the number of wave timers kept in a save.
-const TIMER_COUNT: u32 = WAVE_TIMER_COUNT.addr;
-/// Unit counts per wave level and unit type (`0x50af84`, 26 per level, 16 levels).
-const UNITS: u32 = WAVE_UNITS.addr;
-/// A byte per wave level: how many units of the level were counted (`0x50b124`).
-const LEVEL_COUNTS: u32 = WAVE_SIZES.addr;
-/// The two dwords set when the squad is formed.
-const SQUAD_STATE: [u32; 2] = [MONSTERS_GATHERED.at(0), MONSTERS_GATHERED.at(1)];
-
 /// The four monster INI values: (the file, the section, the key, the default) addresses. The
-/// first is a flag, the others are stored as dwords at [`INI_VALUES`].
+/// first is a flag, the others are stored as dwords at [`TARGET_CHANCES`].
 pub(super) const INI_PARAMS: [(u32, u32, u32, u32); 4] = [
     (0x494e4c, 0x494e64, 0x494e5a, 0),
     (0x494e6c, 0x494e8a, 0x494e7a, 5),
@@ -190,42 +174,42 @@ pub(super) const INI_PARAMS: [(u32, u32, u32, u32); 4] = [
 ];
 
 /// Reads the four values of [`INI_PARAMS`] and stores them (the first as a flag byte at
-/// [`INI_FLAG`], the others as dwords from [`INI_VALUES`]).
+/// [`HUMAN_ONLY`], the others as dwords from [`TARGET_CHANCES`]).
 fn read_ini_params(ctx: &mut Ctx) {
     for (i, (file, section, key, default)) in INI_PARAMS.into_iter().enumerate() {
         let (file, section, key) = (ctx.host_cstr(file), ctx.host_cstr(section), ctx.host_cstr(key));
         let v = ctx.host().win32.get_private_profile_int(&section, &key, default, &file);
         if i == 0 {
-            ctx.wr8(INI_FLAG, (v != 0) as u8);
+            HUMAN_ONLY.set(ctx, (v != 0) as u8);
         } else {
-            ctx.wr32(INI_VALUES + 4 * (i as u32 - 1), v);
+            TARGET_CHANCES.set(ctx, i as u32 - 1, v);
         }
     }
 }
 
-/// Guest `0x47a601`: sets up the monster waves from the INI. The 100 wave timers at [`TIMERS`]
+/// Guest `0x47a601`: sets up the monster waves from the INI. The 100 wave timers ([`WaveTimer`])
 /// get both words 0xffff, the third word 0, a random level byte (`rand & 0xf`) and a zero
-/// dword; then the four INI values ([`read_ini_params`]); the unit counts ([`UNITS`]) and
-/// [`LEVEL_COUNTS`] are cleared; and for each of the 16 levels the line `[level]` (section name
+/// dword; then the four INI values ([`read_ini_params`]); the unit counts ([`WAVE_UNITS`]) and
+/// [`WAVE_SIZES`] are cleared; and for each of the 16 levels the line `[level]` (section name
 /// at `0x494ed9` with the level number) is read as a comma separated list of group values, each
 /// turning into a unit type through [`MONSTER_GROUP_KINDS`] and counted for that level.
 #[port(0x47a601, frame = 0x134, abi = "", check = 0x46ac_1f3c, clobbers = "eax, eflags")]
 pub fn load_ini(ctx: &mut Ctx) {
     for i in 0..100u32 {
-        let t = TIMERS + 12 * i;
-        ctx.wr16(t, 0xffff);
-        ctx.wr16(t + 2, 0xffff);
-        ctx.wr16(t + 4, 0);
-        ctx.wr32(t + 8, 0);
+        let t = WaveTimer::at(i);
+        t.set_tile(ctx, 0xffff);
+        t.set_levels(ctx, 0xffff);
+        t.set_interval(ctx, 0);
+        t.set_last(ctx, 0);
         let r = crate::rng::rand(ctx);
-        ctx.wr8(t + 6, (r & 0xf) as u8);
+        t.set_level(ctx, (r & 0xf) as u8);
     }
     read_ini_params(ctx);
-    for i in 0..0x1a0 {
-        ctx.wr8(UNITS + i, 0);
+    for i in 0..WAVE_UNITS.len {
+        WAVE_UNITS.set(ctx, i, 0);
     }
-    for i in 0..0x10 {
-        ctx.wr8(LEVEL_COUNTS + i, 0);
+    for i in 0..WAVE_SIZES.len {
+        WAVE_SIZES.set(ctx, i, 0);
     }
     let file = ctx.host_cstr(0x494ee4);
     let (app, default) = (ctx.host_cstr(0x494ef3), ctx.host_cstr(0x494ef2));
@@ -267,13 +251,12 @@ pub fn load_ini(ctx: &mut Ctx) {
                 let r = ctx.call(0x48c41c, Regs::default(), &[at, 0x494efb, out]);
                 if r.eax == 1 {
                     let value = ctx.rd32(out);
-                    let kind = ctx.rd8(MONSTER_GROUP_KINDS.addr.wrapping_add(value)) as u32;
+                    let kind = MONSTER_GROUP_KINDS.get(ctx, value) as u32;
                     ctx.wr32(out, kind);
-                    let cell = UNITS.wrapping_add(base).wrapping_add(kind);
-                    let v = ctx.rd8(cell);
-                    ctx.wr8(cell, v.wrapping_add(1));
-                    let c = ctx.rd8(LEVEL_COUNTS + level);
-                    ctx.wr8(LEVEL_COUNTS + level, c.wrapping_add(1));
+                    let v = WAVE_UNITS.get(ctx, base + kind);
+                    WAVE_UNITS.set(ctx, base + kind, v.wrapping_add(1));
+                    let c = WAVE_SIZES.get(ctx, level);
+                    WAVE_SIZES.set(ctx, level, c.wrapping_add(1));
                 }
                 at = end.wrapping_add(1);
                 if comma.is_none() {
@@ -285,11 +268,11 @@ pub fn load_ini(ctx: &mut Ctx) {
 }
 
 /// Guest `0x47b796`: loads the monster state of a save: the four INI values ([`read_ini_params`]),
-/// then from the open file the tick counter of the save, the byte at [`WAVE_BYTE`], the queue
+/// then from the open file the tick counter of the save, the byte at [`WAVES_STARTED`], the queue
 /// count, the order total, the timer count, the lost count, the queue (0x40 bytes), the timers
 /// (0x4b0), the lost list (0x40) and the unit counts (0x1a0). The third dword of each of the
 /// saved number of timers is moved by the ticks that passed since the save. Fix F05
-/// (`docs/FIXES.md`, both profiles): the unit counts and [`LEVEL_COUNTS`] are then made again from
+/// (`docs/FIXES.md`, both profiles): the unit counts and [`WAVE_SIZES`] are then made again from
 /// `MONSTRE.INI` ([`rebuild_units`]), as saves of the original may hold a table the queue
 /// overflow (F04) wrote over. The file has the count of the orders but only the first four of them;
 /// the others are what the memory held before, except with fix C36 ([`restore_orders`]).
@@ -306,11 +289,10 @@ pub fn load_save(ctx: &mut Ctx) {
             restore_orders(ctx);
         }
         let diff = TICK_COUNTER.get(ctx).wrapping_sub(ctx.rd32(saved));
-        let count = ctx.rd16(TIMER_COUNT) as i32;
-        for i in 0..count {
-            let a = (TIMERS + 8).wrapping_add((i as u32).wrapping_mul(12));
-            let v = ctx.rd32(a);
-            ctx.wr32(a, v.wrapping_add(diff));
+        let count = WAVE_TIMER_COUNT.get(ctx) as u32;
+        for t in (0..count).map(WaveTimer::at) {
+            let v = t.last(ctx);
+            t.set_last(ctx, v.wrapping_add(diff));
         }
     });
 }
@@ -344,7 +326,7 @@ const SAVED_ORDERS: u32 = 4;
 /// list, where it gets a new target.
 fn restore_orders(ctx: &mut Ctx) {
     use crate::ai::squads;
-    use crate::layout::ai::{ListHeader, Squad, TASK_LISTS, Task};
+    use crate::layout::ai::{Squad, Task, task_list};
     if MONSTER_QUEUE_COUNT.get(ctx) <= SAVED_ORDERS {
         return;
     }
@@ -361,7 +343,7 @@ fn restore_orders(ctx: &mut Ctx) {
             .map(|i| i as u32)
             .collect()
     };
-    let tasks = list(ListHeader::from_addr(TASK_LISTS + 4 * 0x10).head(ctx), &|i| Task::at(i).next(ctx));
+    let tasks = list(task_list(4).head(ctx), &|i| Task::at(i).next(ctx));
     for task in tasks {
         let t = Task::at(task);
         let (squad, kind, count) = (t.keys(ctx, 0), t.kind(ctx), MONSTER_QUEUE_COUNT.get(ctx));
@@ -384,8 +366,8 @@ fn restore_orders(ctx: &mut Ctx) {
     }
 }
 
-/// Fix F05 (`docs/FIXES.md`): the unit counts ([`UNITS`], 16 levels of 26 unit types) and
-/// [`LEVEL_COUNTS`] from the lines `GROUPE00` .. `GROUPE15` of `[GENERAL]` in `MONSTRE.INI`: each
+/// Fix F05 (`docs/FIXES.md`): the unit counts ([`WAVE_UNITS`], 16 levels of 26 unit types) and
+/// [`WAVE_SIZES`] from the lines `GROUPE00` .. `GROUPE15` of `[GENERAL]` in `MONSTRE.INI`: each
 /// comma separated number is a group value, turned into a unit type through
 /// [`MONSTER_GROUP_KINDS`] (types of 26 and above are left out). A missing line leaves its level
 /// empty; a host without game files (the difftest) leaves both tables as they are.
@@ -403,15 +385,15 @@ pub fn rebuild_units(ctx: &mut Ctx) {
     for (level, line) in lines.iter().enumerate() {
         let Some(line) = line else { continue };
         for value in line.split(',').filter_map(|t| t.trim().parse::<u8>().ok()) {
-            let kind = ctx.rd8(MONSTER_GROUP_KINDS.addr.wrapping_add(value as u32)) as usize;
+            let kind = MONSTER_GROUP_KINDS.get(ctx, value as u32) as usize;
             if kind < 26 {
                 units[level * 26 + kind] = units[level * 26 + kind].wrapping_add(1);
                 sizes[level] = sizes[level].wrapping_add(1);
             }
         }
     }
-    ctx.wr_bytes(UNITS, &units);
-    ctx.wr_bytes(LEVEL_COUNTS, &sizes);
+    ctx.wr_bytes(WAVE_UNITS.addr, &units);
+    ctx.wr_bytes(WAVE_SIZES.addr, &sizes);
 }
 
 /// Guest `0x47b8e8`: writes the monster state to the open file, in the order [`load_save`]
@@ -427,15 +409,15 @@ pub fn save(ctx: &mut Ctx) {
 fn save_blocks(first: u32) -> [(u32, u32); 10] {
     [
         (first, 4),
-        (WAVE_BYTE, 1),
+        (WAVES_STARTED.addr, 1),
         (MONSTER_QUEUE_COUNT.addr, 4),
         (MONSTER_ORDER_TOTAL.addr, 4),
-        (TIMER_COUNT, 2),
+        (WAVE_TIMER_COUNT.addr, 2),
         (MONSTER_LOST_COUNT.addr, 1),
         (MonsterOrder::BASE, 0x40),
-        (TIMERS, 0x4b0),
+        (WaveTimer::BASE, 0x4b0),
         (MONSTER_LOST.addr, 0x40),
-        (UNITS, 0x1a0),
+        (WAVE_UNITS.addr, 0x1a0),
     ]
 }
 
@@ -453,12 +435,12 @@ fn push_lost(ctx: &mut Ctx, squad: u32) {
 /// recorded as lost. Otherwise the levels with units are ordered by their count, largest first
 /// (the first of equal counts stays first), and for each, while the total is under 0x32 and the
 /// lost list under 0x10, new squads are filled with the units of each type in the order of the
-/// level's wave table, taken from the first squad ([`SQUAD_STATE`] is then set to 0xffff and 3).
+/// level's wave table, taken from the first squad ([`MONSTERS_GATHERED`] is then set to 0xffff and 3).
 /// An empty squad is freed, another is recorded as lost.
 #[port(0x47af90, frame = 0x48, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn form_squads(ctx: &mut Ctx) {
     use crate::ai::squads;
-    ctx.wr8(WAVE_BYTE, 0);
+    WAVES_STARTED.set(ctx, 0);
     MONSTER_QUEUE_COUNT.set(ctx, 0);
     MONSTER_LOST_COUNT.set(ctx, 0);
     MONSTER_ORDER_TOTAL.set(ctx, 0);
@@ -490,7 +472,7 @@ pub fn form_squads(ctx: &mut Ctx) {
     let mut levels = [0u8; 16];
     let mut n = 0usize;
     for level in 0..16u32 {
-        let c = ctx.rd8(LEVEL_COUNTS + level);
+        let c = WAVE_SIZES.get(ctx, level);
         if c != 0 {
             levels[n] = level as u8;
             counts[n] = c;
@@ -516,7 +498,7 @@ pub fn form_squads(ctx: &mut Ctx) {
             let squad = squad as u32;
             let mut kind = 0u32;
             while kind < 0x1a && MONSTER_ORDER_TOTAL.get(ctx) < 0x32 {
-                let wanted = ctx.rd8(UNITS + levels[k] as u32 * 0x1a + kind) as u32;
+                let wanted = WAVE_UNITS.get(ctx, levels[k] as u32 * 0x1a + kind) as u32;
                 let mut taken = 0u32;
                 while taken < wanted {
                     let slot = squads::find_kind_in(ctx, kind, first) & 0xffff;
@@ -546,8 +528,8 @@ pub fn form_squads(ctx: &mut Ctx) {
     } else if MONSTER_LOST_COUNT.get(ctx) < 0x10 {
         push_lost(ctx, first);
     }
-    ctx.wr32(SQUAD_STATE[1], 0xffff);
-    ctx.wr32(SQUAD_STATE[0], 3);
+    MONSTERS_GATHERED.set(ctx, 1, 0xffff);
+    MONSTERS_GATHERED.set(ctx, 0, 3);
 }
 
 /// The number of monsters from which on no new wave comes.
@@ -604,7 +586,7 @@ pub fn spawn_wave(ctx: &mut Ctx, tile: u32, level: u8) {
         let squad = squad as u32;
         for kind in 0..0x1au32 {
             ctx.wr32(esp + 8, kind);
-            let count = ctx.rd8(UNITS + level as u32 * 0x1a + kind) as u32;
+            let count = WAVE_UNITS.get(ctx, level as u32 * 0x1a + kind) as u32;
             ctx.wr32(esp + 4, count);
             for _ in 0..count {
                 // With its return address slot: the callee reads the stack below its frame.
@@ -654,18 +636,17 @@ const QUEUE_CAP: i32 = 16;
 )]
 pub fn queue_order(ctx: &mut Ctx, kind: u32, squad: u32, tile: u16, extra: u16) -> u8 {
     use crate::layout::ai::Squad;
-    let sq = squad.wrapping_shl(5).wrapping_add(Squad::BASE);
-    if sq == 0 {
+    let sq = Squad::at(squad);
+    if sq.addr == 0 {
         return 0;
     }
-    let order = |i: u32| MonsterOrder::BASE.wrapping_add(i << 4);
     // The record of the same tile and kind.
     let end = (MONSTER_QUEUE_COUNT.get(ctx) << 4) as i32;
     let mut found = None;
     let (mut off, mut i) = (0i32, 0u32);
     while off < end {
-        let o = order(i);
-        if ctx.rd16(o.wrapping_add(0xc)) == tile && ctx.rd16(o.wrapping_add(0xe)) as u32 == kind {
+        let o = MonsterOrder::at(i);
+        if o.tile(ctx) == tile && o.command(ctx) as u32 == kind {
             found = Some(i);
             break;
         }
@@ -673,13 +654,14 @@ pub fn queue_order(ctx: &mut Ctx, kind: u32, squad: u32, tile: u16, extra: u16) 
         i += 1;
     }
     if let Some(i) = found {
-        let o = order(i);
-        let units = ctx.rd16(sq.wrapping_add(0x12)) as u32;
-        ctx.wr32(o, ctx.rd32(o).wrapping_add(units));
-        while ctx.rd16(sq.wrapping_add(0x12)) != 0 {
+        let o = MonsterOrder::at(i);
+        let units = sq.units(ctx) as u32;
+        let counter = o.counter(ctx).wrapping_add(units);
+        o.set_counter(ctx, counter);
+        while sq.units(ctx) != 0 {
             let unit = crate::ai::squads::first_unit(ctx, squad) & 0xffff;
             crate::ai::squads::remove_unit(ctx, squad, unit as u16);
-            let to = ctx.rd32(o.wrapping_add(4));
+            let to = o.entry(ctx);
             crate::ai::squads::add_unit(ctx, to, unit as u16);
             if kind == 0x30 {
                 let at = crate::layout::map::TILE_OCCUPANT_PTR.get(ctx).wrapping_add(2 * tile as u32);
@@ -687,11 +669,11 @@ pub fn queue_order(ctx: &mut Ctx, kind: u32, squad: u32, tile: u16, extra: u16) 
                     if ctx.rd8(at.wrapping_add(1)) & 0x80 != 0 { (ctx.rd16(at) as u32 & 0x7fe0) >> 5 } else { 0xffff };
                 crate::units::orders::start_attack(ctx, unit as u16, 3, target as u16);
             } else {
-                let to_tile = ctx.rd16(o.wrapping_add(0xc));
+                let to_tile = o.tile(ctx);
                 crate::units::orders::send_to(ctx, unit as u16, to_tile);
             }
         }
-        let zone = ctx.rd32(sq.wrapping_add(0xc));
+        let zone = sq.dc(ctx) as u32;
         crate::ai::control::reset_zone_task(ctx, 4, zone, 1);
         return 1;
     }
@@ -706,29 +688,21 @@ pub fn queue_order(ctx: &mut Ctx, kind: u32, squad: u32, tile: u16, extra: u16) 
         task as u8 as u32
     };
     let n = MONSTER_QUEUE_COUNT.get(ctx);
-    let o = order(n);
-    ctx.wr32(o, ctx.rd16(sq.wrapping_add(0x12)) as u32);
-    ctx.wr32(o.wrapping_add(4), squad);
-    ctx.wr32(o.wrapping_add(8), timer);
-    ctx.wr16(o.wrapping_add(0xc), tile);
+    let o = MonsterOrder::at(n);
+    let units = sq.units(ctx) as u32;
+    o.set_counter(ctx, units);
+    o.set_entry(ctx, squad);
+    o.set_timer(ctx, timer);
+    o.set_tile(ctx, tile);
     MONSTER_QUEUE_COUNT.set(ctx, n.wrapping_add(1));
-    ctx.wr16(o.wrapping_add(0xe), kind as u16);
+    o.set_command(ctx, kind as u16);
     1
 }
 
-/// The cursor over the wave timers that [`tick`] moves on when it looks for a tile without an
-/// interval (`0x5223d4`).
-const TIMER_CURSOR: u32 = AMBUSH_CURSOR.addr;
 /// What a lost squad's march timer restarts at.
 const MARCH_TIMER: u32 = 0x1c2;
 /// Tries left for each kind of target of a lost squad.
 const TRIES: u32 = 0x14;
-
-/// One timer of [`TIMERS`]: its tile (+0), level mask (+2), interval (+4), current level (+6)
-/// and last time (+8).
-fn timer(i: u32) -> u32 {
-    TIMERS.wrapping_add(i.wrapping_mul(12))
-}
 
 /// The next level in `mask` after `level` (levels 0..15, wrapping), 0xff when the mask is empty.
 fn next_level(level: u8, mask: u16) -> u8 {
@@ -743,13 +717,13 @@ fn next_level(level: u8, mask: u16) -> u8 {
 }
 
 /// Guest `0x47b283`: the monster waves of a tick. On the first call every wave timer starts at
-/// the current tick ([`WAVE_BYTE`] set). In mission 0x17 the last lost squad (see
+/// the current tick ([`WAVES_STARTED`] set). In mission 0x17 the last lost squad (see
 /// [`MONSTER_LOST`]) is only handed to a task (kind 0x12) and dropped when the task is made.
 /// Otherwise: each timer with an interval whose time is up moves to the next level of its mask
 /// and spawns a wave there ([`spawn_wave`]); each march order (kind 0x31) counts down and, at 0,
 /// restarts at 0x1c2 and sends its squad's units to its tile, or is ended and its squad freed
 /// when the squad is empty. Then the last lost squad picks a target clan (1-3 or 0 by the RNG,
-/// never one a human plays when [`INI_FLAG`] is set) and a draw below 100 against the three INI
+/// never one a human plays when [`HUMAN_ONLY`] is set) and a draw below 100 against the three INI
 /// values, and tries up to 20 tiles of each kind in turn that share the occupant of its first
 /// unit's tile: a monster (type 0x18) first tries tiles of class 0x1c (order 0x31), then by the
 /// draw tiles of timers without an interval (0x2e), buildings of the clan (0x30; the list owner
@@ -761,12 +735,12 @@ pub fn tick(ctx: &mut Ctx) {
     // the original leaves them: a later callee of the game loop reads them as stale words.
     ctx.with_stack(0x5c, |ctx, base| {
         let f = Frame(base);
-        if ctx.rd8(WAVE_BYTE) == 0 {
-            ctx.wr8(WAVE_BYTE, 1);
+        if WAVES_STARTED.get(ctx) == 0 {
+            WAVES_STARTED.set(ctx, 1);
             let mut i = 0u32;
-            while (i as i32) < ctx.rd16(TIMER_COUNT) as i32 {
+            while (i as i32) < WAVE_TIMER_COUNT.get(ctx) as i32 {
                 let t = TICK_COUNTER.get(ctx);
-                ctx.wr32(timer(i) + 8, t);
+                WaveTimer::at(i).set_last(ctx, t);
                 i += 1;
             }
         }
@@ -854,18 +828,18 @@ fn has_to_wait(ctx: &Ctx, i: u32, now: u32) -> bool {
 fn spawn_due(ctx: &mut Ctx, f: Frame) {
     let now = TICK_COUNTER.get(ctx);
     ctx.wr32(f.at(Frame::NOW), now);
-    let n = ctx.rd16(TIMER_COUNT) as u32;
+    let n = WAVE_TIMER_COUNT.get(ctx) as u32;
     ctx.wr32(f.at(Frame::TIMERS_LEFT), n);
     for i in 0..n {
-        let t = timer(i);
-        let interval = ctx.rd16(t + 4) as i32;
-        if interval == 0 || (now.wrapping_sub(ctx.rd32(t + 8)) as i32) < interval || has_to_wait(ctx, i, now) {
+        let t = WaveTimer::at(i);
+        let interval = t.interval(ctx) as i32;
+        if interval == 0 || (now.wrapping_sub(t.last(ctx)) as i32) < interval || has_to_wait(ctx, i, now) {
             continue;
         }
-        let level = next_level(ctx.rd8(t + 6), ctx.rd16(t + 2));
-        ctx.wr8(t + 6, level);
-        ctx.wr32(t + 8, now);
-        let (tile, level) = (ctx.rd16(t) as u32, ctx.rd8(t + 6));
+        let level = next_level(t.level(ctx), t.levels(ctx));
+        t.set_level(ctx, level);
+        t.set_last(ctx, now);
+        let (tile, level) = (t.tile(ctx) as u32, t.level(ctx));
         spawn_wave(ctx, tile, level);
     }
     if n != 0 {
@@ -879,23 +853,23 @@ fn march(ctx: &mut Ctx, f: Frame) {
     let order = f.at(Frame::ORDER);
     let mut i = 0u32;
     while (i as i32) < MONSTER_QUEUE_COUNT.get(ctx) as i32 {
-        let o = MonsterOrder::at(i).addr;
-        if ctx.rd16(o + 0xe) != 0x31 {
+        let o = MonsterOrder::at(i);
+        if o.command(ctx) != 0x31 {
             i = i.wrapping_add(1);
             continue;
         }
-        let timer = ctx.rd32(o + 8).wrapping_sub(1);
-        ctx.wr32(o + 8, timer);
+        let timer = o.timer(ctx).wrapping_sub(1);
+        o.set_timer(ctx, timer);
         if timer as i32 > 0 {
             i = i.wrapping_add(1);
             continue;
         }
-        let entry = ctx.rd32(o + 4);
-        ctx.wr32(o + 8, MARCH_TIMER);
+        let entry = o.entry(ctx);
+        o.set_timer(ctx, MARCH_TIMER);
         let mut unit = squads::first_unit(ctx, entry) & 0xffff;
         if unit == 0xffff {
             ctx.wr32(order, 0);
-            let entry = ctx.rd32(o + 4);
+            let entry = o.entry(ctx);
             ctx.wr32(order + 4, entry);
             end_order(ctx, order);
             let entry = ctx.rd32(order + 4);
@@ -903,9 +877,9 @@ fn march(ctx: &mut Ctx, f: Frame) {
             i = i.wrapping_sub(1);
             squads::free(ctx, 4, entry as i32);
         }
-        let o = MonsterOrder::at(i).addr;
+        let o = MonsterOrder::at(i);
         while unit != 0xffff {
-            let tile = ctx.rd16(o + 0xc);
+            let tile = o.tile(ctx);
             crate::units::orders::send_to(ctx, unit as u16, tile);
             unit = squads::next_unit(ctx) & 0xffff;
         }
@@ -940,23 +914,23 @@ fn try_tiles(
     false
 }
 
-/// The next timer without an interval (and with a tile) after [`TIMER_CURSOR`], which moves on
+/// The next timer without an interval (and with a tile) after [`AMBUSH_CURSOR`], which moves on
 /// to it; 0xffff after as many steps as there are timers.
 fn next_still_timer(ctx: &mut Ctx) -> u16 {
     let mut k = 0i32;
     loop {
-        let n = ctx.rd16(TIMER_COUNT) as i32;
+        let n = WAVE_TIMER_COUNT.get(ctx) as i32;
         if k >= n {
             return 0xffff;
         }
-        let c = ctx.rd32(TIMER_CURSOR).wrapping_add(1);
-        ctx.wr32(TIMER_CURSOR, c);
+        let c = AMBUSH_CURSOR.get(ctx).wrapping_add(1);
+        AMBUSH_CURSOR.set(ctx, c);
         if n <= c as i32 {
-            ctx.wr32(TIMER_CURSOR, 0);
+            AMBUSH_CURSOR.set(ctx, 0);
         }
-        let t = timer(ctx.rd32(TIMER_CURSOR));
-        if ctx.rd16(t + 4) == 0 {
-            let tile = ctx.rd16(t);
+        let t = WaveTimer::at(AMBUSH_CURSOR.get(ctx));
+        if t.interval(ctx) == 0 {
+            let tile = t.tile(ctx);
             if tile != 0xffff {
                 return tile;
             }
@@ -974,7 +948,7 @@ fn retarget_lost(ctx: &mut Ctx, f: Frame) -> bool {
         let c = (crate::rng::rand(ctx) & 3) + 1;
         let c = if c as i32 >= 4 { 0 } else { c };
         ctx.wr32(f.at(Frame::CLAN), c);
-        if ctx.rd8(INI_FLAG) == 0 || crate::players::controller_reg(ctx, c & 0xff) & 0xff != 2 {
+        if HUMAN_ONLY.get(ctx) == 0 || crate::players::controller_reg(ctx, c & 0xff) & 0xff != 2 {
             break c;
         }
     };
@@ -994,16 +968,16 @@ fn retarget_lost(ctx: &mut Ctx, f: Frame) -> bool {
     {
         return true;
     }
-    let v0 = ctx.rd32(INI_VALUES);
+    let v0 = TARGET_CHANCES.get(ctx, 0);
     let pick = if (draw as i32) < v0 as i32 {
         clan = crate::layout::units::LIST_OWNER.get(ctx) as u32;
         ctx.wr32(f.at(Frame::CLAN), clan);
         0
     } else {
-        let sum = v0.wrapping_add(ctx.rd32(INI_VALUES + 4));
+        let sum = v0.wrapping_add(TARGET_CHANCES.get(ctx, 1));
         if sum as i32 > draw as i32 {
             1
-        } else if sum.wrapping_add(ctx.rd32(INI_VALUES + 8)) as i32 > draw as i32 {
+        } else if sum.wrapping_add(TARGET_CHANCES.get(ctx, 2)) as i32 > draw as i32 {
             2
         } else {
             3

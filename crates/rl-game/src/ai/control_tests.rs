@@ -97,7 +97,7 @@ fn soldiers_worth_enough_for_the_buildings_leave_the_pool() {
         z.set_tile(c, 0x1010);
         z.set_squad(c, 8);
         z.set_radius(c, 8);
-        z.set_w0e(c, 8);
+        z.set_target_count(c, 8);
         z
     };
     let (mine, spare, other) = (taken(c, CLAN), taken(c, 4), taken(c, OTHER as u32));
@@ -108,7 +108,7 @@ fn soldiers_worth_enough_for_the_buildings_leave_the_pool() {
     assert_eq!((members(c, guard as u32), members(c, POOL)), (vec![4, 3, 1], vec![2, 5]));
     assert_eq!([0, 1, 2].map(|i| REC.last_picked(c, i)), [0xff; 3]);
     for z in [mine, spare] {
-        assert_eq!((z.tile(c), z.squad(c), z.radius(c), z.w0e(c)), (u32::MAX, u32::MAX, 0, 0));
+        assert_eq!((z.tile(c), z.squad(c), z.radius(c), z.target_count(c)), (u32::MAX, u32::MAX, 0, 0));
     }
     assert_eq!(mine.task(c), u32::MAX);
     assert_eq!(other.tile(c), 0x1010, "no computer clan");
@@ -289,7 +289,7 @@ fn c24_a_type_listed_twice_does_not_lead_past_the_end_of_the_list() {
     trainer(c, &[(7, 3), (7, 4)]);
     AiClan::at(CLAN).set_words(c, 4, 0);
     // The end mark is no type, whatever the byte says that would be its flag.
-    c.wr8(REC.addr + 0x1128 + 0xff, 1);
+    REC.set_train(c, 0xff, 1);
     assert_eq!((pick(c, [9; 3], 0xff), queued(c, CLAN)), ((NOTHING, [9; 3]), vec![]));
 }
 

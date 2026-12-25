@@ -2,20 +2,12 @@
 //! a bit mask of clans per site, an occupant byte), the geometry of a site's footprint, and the
 //! scans that decide whether a footprint is free or taken. `docs/re/AI.md`.
 
-use crate::layout::ai;
+use crate::layout::ai::{SITE_COUNT, SITE_MASKS, SITE_OCCUPANTS, SITE_TILES};
 use crate::layout::buildings::{Building, OWNER_UNDER_CONSTRUCTION};
 use crate::port::{Ctx, Mem, port};
 use crate::rules::Fix;
 use crate::{buildings, map, misc};
 
-/// Number of records in the site table (a word).
-const SITE_COUNT: u32 = ai::SITE_COUNT.addr;
-/// Per record: the site's tile (`0xffff` when the record is unused), a word each.
-const SITE_TILES: u32 = ai::SITE_TILES.addr;
-/// Per record: a dword whose bit `n` is set when clan or kind `n` has used the site.
-const SITE_MASKS: u32 = ai::SITE_MASKS.addr;
-/// Per record: the occupant byte (`0xff` when the site is free).
-const SITE_OCCUPANTS: u32 = ai::SITE_OCCUPANTS.addr;
 /// Pointer to the map's terrain class byte per tile.
 const TILE_CLASS_PTR: u32 = 0x507d74;
 /// Pointer to the map's occupant word per tile.
@@ -24,12 +16,12 @@ const TILE_OCCUPANT_PTR: u32 = 0x4e0f38;
 const TERRAIN_MARKERS: u32 = 0x495bf8;
 
 fn count(ctx: &Ctx) -> u32 {
-    ctx.rd16(SITE_COUNT) as u32
+    SITE_COUNT.get(ctx) as u32
 }
 
 /// The tile word of record `i` (the address wraps like the original's 32-bit index).
 fn tile_word(ctx: &Ctx, i: u32) -> u32 {
-    ctx.rd16(SITE_TILES.wrapping_add(i.wrapping_mul(2))) as u32
+    SITE_TILES.get(ctx, i) as u32
 }
 
 /// The first used record from `start` whose mask has no bit `bit`, or 0xffff.
@@ -38,7 +30,7 @@ fn first_unmasked(ctx: &Ctx, start: u32, bit: u32) -> u32 {
     let n = count(ctx);
     let mut i = start;
     while i < n {
-        if tile_word(ctx, i) != 0xffff && ctx.rd32(SITE_MASKS.wrapping_add(i.wrapping_mul(4))) & mask == 0 {
+        if tile_word(ctx, i) != 0xffff && SITE_MASKS.get(ctx, i) & mask == 0 {
             return i;
         }
         i = i.wrapping_add(1);
@@ -66,7 +58,7 @@ pub fn claim(ctx: &mut Ctx, occupant: u8, tile: u32) -> u32 {
     let (i, eax) = find_tile(ctx, tile);
     match i {
         Some(i) => {
-            ctx.wr8(SITE_OCCUPANTS.wrapping_add(i), occupant);
+            SITE_OCCUPANTS.set(ctx, i, occupant);
             (eax & !0xff) | 1
         }
         None => eax & !0xff,
@@ -76,7 +68,7 @@ pub fn claim(ctx: &mut Ctx, occupant: u8, tile: u32) -> u32 {
 /// Guest `0x47b9f0`: 1 when record `i` is free (occupant byte 0xff), else 0.
 #[port(0x47b9f0, abi = "eax=i:u32 -> eax", check = 0xebc4_e48a, clobbers = "eflags")]
 pub fn is_free(ctx: &mut Ctx, i: u32) -> u32 {
-    (ctx.rd8(SITE_OCCUPANTS.wrapping_add(i)) == 0xff) as u32
+    (SITE_OCCUPANTS.get(ctx, i) == 0xff) as u32
 }
 
 /// Guest `0x47ba04` (release a site): sets the occupant byte of the site at `tile` back to 0xff.
@@ -84,7 +76,7 @@ pub fn is_free(ctx: &mut Ctx, i: u32) -> u32 {
 #[port(0x47ba04, abi = "eax=tile:u32", check = 0xbd3c_9d4f, clobbers = "eax, eflags")]
 pub fn release(ctx: &mut Ctx, tile: u32) {
     if let (Some(i), _) = find_tile(ctx, tile) {
-        ctx.wr8(SITE_OCCUPANTS.wrapping_add(i), 0xff);
+        SITE_OCCUPANTS.set(ctx, i, 0xff);
     }
 }
 

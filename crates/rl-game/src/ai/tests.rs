@@ -1,7 +1,7 @@
 //! Unit tests for the AI ports.
 
 use super::*;
-use crate::layout::ai::{ListHeader, SQUAD_HEADS, SQUAD_NEXT_FREE, Squad, TASK_LISTS, Task};
+use crate::layout::ai::{ListHeader, SQUAD_HEADS, SQUAD_NEXT_FREE, Squad, Task, task_list};
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, TILE_FLAGS_PTR};
 use crate::layout::units::{UNITS_PTR, Unit};
 use crate::layout::waves::*;
@@ -41,8 +41,7 @@ fn index_lists() {
 fn task_find_and_reset() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    let list = TASK_LISTS + 0x10;
-    ctx.wr32(list, 4);
+    task_list(1).set_head(&mut ctx, 4);
     let t4 = Task::at(4);
     t4.set_next(&mut ctx, 7);
     t4.set_kind(&mut ctx, 3);
@@ -58,7 +57,7 @@ fn task_find_and_reset() {
     ctx.wr32(sp + 4, 9);
     assert_eq!(tasks::find(&mut ctx, 1, 2, 2, 5), (-1, 1));
     assert_eq!(tasks::find(&mut ctx, 1, 9, 0, 0), (-1, 2));
-    ctx.wr32(TASK_LISTS, u32::MAX);
+    task_list(0).set_head(&mut ctx, -1);
     assert_eq!(tasks::find(&mut ctx, 0, 9, 0, 0), (-1, 9));
     tasks::reset(&mut ctx, 7, 0x55);
     assert_eq!((t7.b5e(&ctx), t7.b5f(&ctx), t7.w14(&ctx), t7.value(&ctx)), (0, 1, 0, 0x55));
@@ -112,7 +111,7 @@ fn squads_alloc_members_free() {
 fn clan_settings() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    ctx.wr32(AI_PHASE_A + 4, 0x11);
+    AI_PHASE_A.set(&mut ctx, 1, 0x11);
     set_phase_a(&mut ctx, 2, 1);
     assert_eq!((AiClan::at(2).phase_value(&ctx), AiClan::at(2).phase(&ctx)), (0x11, 1));
     AiClan::at(1).set_words(&mut ctx, 3, 9);
@@ -120,10 +119,10 @@ fn clan_settings() {
     AiClan::at(1).set_d6c(&mut ctx, 0x77);
     assert_eq!(d6c(&mut ctx, 1), 0x77);
     for k in 0..4 {
-        ctx.wr32(AI_PHASE_QUADS + 0x10 + k * 4, k + 1);
+        AI_PHASE_QUADS.set(&mut ctx, 4 + k, k + 1);
     }
-    ctx.wr32(AI_PHASE_B + 4, 0x21);
-    ctx.wr32(AI_PHASE_C + 4, 0x31);
+    AI_PHASE_B.set(&mut ctx, 1, 0x21);
+    AI_PHASE_C.set(&mut ctx, 1, 0x31);
     set_phase_b(&mut ctx, 3, 1);
     let r = AiClanB::at(3);
     assert_eq!((r.quad(&ctx, 0), r.quad(&ctx, 3), r.d10(&ctx), r.d18(&ctx)), (1, 4, 0x21, 0x31));
@@ -131,7 +130,7 @@ fn clan_settings() {
     assert_eq!((ctx.rd32(H), ctx.rd32(H + 4), ctx.rd32(H + 8)), (1, 2, 3));
     r.set_d1c(&mut ctx, 5);
     assert_eq!(d1c(&mut ctx, 3), 5);
-    ctx.wr8(ClanState::BASE + 0x20, 0x42);
+    ClanState::at(2).set_started(&mut ctx, 0x42);
     assert_eq!(clan_state_byte_reg(&mut ctx, 2), 0x42);
     CLAN_STATE_TAIL.set(&mut ctx, 19, 1);
     clear_clan_state_tail(&mut ctx);
@@ -256,7 +255,7 @@ fn zones_add_and_find() {
     assert_eq!(zones::add_zone(&mut ctx, 1, 0x2040, 5, 4), 0, "same tile: the existing zone");
     assert_eq!(zones::add_zone(&mut ctx, 1, 0x1010, 1, u32::MAX), 1);
     let z = ai_zone(1, 1);
-    assert_eq!((z.squad(&ctx), z.radius(&ctx), z.w0e(&ctx)), (u32::MAX, 1, 0));
+    assert_eq!((z.squad(&ctx), z.radius(&ctx), z.target_count(&ctx)), (u32::MAX, 1, 0));
     // Inside the square of zone 0 (x 0x3e..=0x42, y 0x1e..=0x22), bounds included.
     assert_eq!(zones::zone_at(&mut ctx, 1, 0x1e3e), 0);
     assert_eq!(zones::zone_at(&mut ctx, 1, 0x2242), 0);
@@ -267,8 +266,8 @@ fn zones_add_and_find() {
     }
     assert_eq!(zones::add_zone(&mut ctx, 1, 0x7777, 1, 1), u32::MAX);
 
-    ctx.wr32(AI_ZONE_TABLE_A - 4, 0xaaaa);
-    ctx.wr32(AI_ZONE_TABLE_B + 8, 0xbbbb);
+    AI_ZONE_TABLE_A.set(&mut ctx, u32::MAX, 0xaaaa);
+    AI_ZONE_TABLE_B.set(&mut ctx, 2, 0xbbbb);
     zones::set_params(&mut ctx, 1, -1);
     assert_eq!(AiClanC::at(1).d0(&ctx), 0xaaaa);
     zones::set_params(&mut ctx, 1, 2);
@@ -337,11 +336,11 @@ fn wave_units_are_rebuilt_from_monstre_ini() {
     let mut ctx = b.ctx();
     ctx.wr_bytes(MONSTER_GROUP_KINDS.addr, &[0, 3, 30]); // group value 1 is unit type 3; 2 is out of range
     ctx.wr_bytes(WAVE_UNITS.addr, &[0xee; 16 * 26]);
-    ctx.wr_bytes(0x50b124, &[0xee; 16]);
+    ctx.wr_bytes(WAVE_SIZES.addr, &[0xee; 16]);
     waves::rebuild_units(&mut ctx);
     let (mut units, mut sizes) = ([0u8; 16 * 26], [0u8; 16]);
     ctx.rd_bytes(WAVE_UNITS.addr, &mut units);
-    ctx.rd_bytes(0x50b124, &mut sizes);
+    ctx.rd_bytes(WAVE_SIZES.addr, &mut sizes);
     let mut want = [0u8; 16 * 26];
     want[3] = 2;
     want[4 * 26 + 3] = 1;

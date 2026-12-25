@@ -688,7 +688,7 @@ fn an_order_starts_a_task_but_a_march_a_timer() {
     assert_eq!(queue_order(c, MARCH, turtle, 0x2121, 0x1002), 1);
     assert_eq!(orders(c), [(RAID, raiders, 0x2020, 2), (MARCH, turtle, 0x2121, 1)]);
     assert_eq!(queued(c, MONSTERS), [(RAID as u16, [raiders, 0x2020, 0x1001])]);
-    let task = ListHeader::from_addr(TASK_LISTS).offset(MONSTERS as i32).head(c) as u32;
+    let task = task_list(MONSTERS).head(c) as u32;
     assert_eq!([0, 1].map(|i| MonsterOrder::at(i).timer(c)), [task, MARCH_TICKS]);
     assert_eq!([raiders, turtle].map(|s| members(c, s).len()), [2, 1], "they stay with their squads");
 }

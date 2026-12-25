@@ -3,78 +3,77 @@
 //! the defaults are the values.
 
 use super::profile_int_default as default;
-use crate::layout::ai::AI_PHASE_B;
-use crate::port::{Ctx, Mem, port};
+use crate::layout::ai::{
+    AI_PHASE_B, AI_PHASE_C, AI_PHASE_QUADS, AI_PLANNER_VALUES, AI_RADII, AI_SITES, AI_UNIT_VALUES, AI_WEIGHTS,
+    AI_ZONE_TABLE_A, AI_ZONE_TABLE_B, AiEcon,
+};
+use crate::port::{Ctx, port};
 use crate::savefile;
 
-/// Guest `0x484bc4`: sets the phase tables from their defaults: [`AI_PHASE_B`] (4 dwords, then
-/// 0x498c4c (4), the quads at 0x498c60 (four dwords at a 16-byte stride: the first of each) and
-/// the eight values at `ai_clan_b + 0x270`. The dword at +0x284 of the last must be 2 to 5, else
-/// it is 5. Returns 0.
+/// Guest `0x484bc4`: sets the phase tables from their defaults: [`AI_PHASE_B`] and [`AI_PHASE_C`] (4
+/// dwords each), [`AI_PHASE_QUADS`] (the first dword of each), [`AI_RADII`] and [`AI_WEIGHTS`]. The last
+/// of the radii ([`AI_SITES`]) must be 2 to 5, else it is 5. Returns 0.
 #[port(0x484bc4, frame = 0x8, abi = "-> eax", check = 0x46f1_d58d, clobbers = "eflags")]
 pub fn load_phase_tables(ctx: &mut Ctx) -> u32 {
-    let b = AI_PHASE_B;
     let values_b: [u32; 4] = [0x64, 0x320, 0x64, 0x3e8];
     for (k, d) in values_b.into_iter().enumerate() {
         let v = default(ctx, d);
-        ctx.wr32(b + 4 * k as u32, v);
+        AI_PHASE_B.set(ctx, k as u32, v);
     }
     for (k, d) in [0x14, 5, 1, 1].into_iter().enumerate() {
         let v = default(ctx, d);
-        ctx.wr32(0x498c4c + 4 * k as u32, v);
+        AI_PHASE_C.set(ctx, k as u32, v);
     }
     for (k, d) in [0, 0x1e, 0x1e, 0x14].into_iter().enumerate() {
         let v = default(ctx, d);
-        ctx.wr32(0x498c60 + 0x10 * k as u32, v);
+        AI_PHASE_QUADS.set(ctx, 4 * k as u32, v);
     }
-    let ext = 0x51bcdc;
     for (k, d) in [0x64, 0x64, 0x64, 5, 0x50, 5].into_iter().enumerate() {
         let v = default(ctx, d);
-        ctx.wr32(ext + 4 * k as u32, v);
+        AI_RADII.set(ctx, k as u32, v);
     }
-    let v = ctx.rd32(ext + 0x14) as i32;
+    let v = AI_SITES.get(ctx) as i32;
     if !(2..=5).contains(&v) {
-        ctx.wr32(ext + 0x14, 5);
+        AI_SITES.set(ctx, 5);
     }
     for (k, d) in [3, 2].into_iter().enumerate() {
         let v = default(ctx, d);
-        ctx.wr32(ext + 0x18 + 4 * k as u32, v);
+        AI_WEIGHTS.set(ctx, k as u32, v);
     }
     0
 }
 
-/// Guest `0x48614c`: sets the zone tables from their defaults: [`crate::layout::ai::AI_ZONE_TABLE_A`]
-/// (0x2904, 0xdac, 0x5dc, 0x3e8), [`crate::layout::ai::AI_ZONE_TABLE_B`] (5, 3, 0xf, 0xa), the 26
-/// unit values at 0x498cf4 (the profile name is formatted first; the value stays what it was) and
-/// six values at `ai_clan_c + 0x5654` (0xa, 0xa, 0x28, 0xa, 0xa, 0x1770). Returns 0.
+/// Guest `0x48614c`: sets the zone tables from their defaults: [`AI_ZONE_TABLE_A`]
+/// (0x2904, 0xdac, 0x5dc, 0x3e8), [`AI_ZONE_TABLE_B`] (5, 3, 0xf, 0xa), the 26
+/// [`AI_UNIT_VALUES`] (the profile name is formatted first; the value stays what it was) and
+/// [`AI_PLANNER_VALUES`] (0xa, 0xa, 0x28, 0xa, 0xa, 0x1770). Returns 0.
 #[port(0x48614c, frame = 0x30, abi = "-> eax", check = 0x4510_62df, clobbers = "eflags")]
 pub fn load_zone_tables(ctx: &mut Ctx) -> u32 {
     for (k, d) in [0x2904, 0xdac, 0x5dc, 0x3e8].into_iter().enumerate() {
         let v = default(ctx, d);
-        ctx.wr32(0x498cb0 + 4 * k as u32, v);
+        AI_ZONE_TABLE_A.set(ctx, k as u32, v);
     }
     for (k, d) in [5, 3, 0xf, 0xa].into_iter().enumerate() {
         let v = default(ctx, d);
-        ctx.wr32(0x498cc4 + 4 * k as u32, v);
+        AI_ZONE_TABLE_B.set(ctx, k as u32, v);
     }
-    for k in 0..0x1au32 {
-        let a = 0x498cf4 + 4 * k;
-        let cur = ctx.rd32(a);
+    for k in 0..AI_UNIT_VALUES.len {
+        let cur = AI_UNIT_VALUES.get(ctx, k);
         let v = default(ctx, cur);
-        ctx.wr32(a, v);
+        AI_UNIT_VALUES.set(ctx, k, v);
     }
     for (k, d) in [0xa, 0xa, 0x28, 0xa, 0xa, 0x1770].into_iter().enumerate() {
         let v = default(ctx, d);
-        ctx.wr32(0x521350 + 4 * k as u32, v);
+        AI_PLANNER_VALUES.set(ctx, k as u32, v);
     }
     0
 }
 
-/// Guest `0x484de4`: writes the block at `ai_clan + 0x1f0` (0x2a0 bytes) to the open file, then
+/// Guest `0x484de4`: writes the four [`AiEcon`] records (0x2a0 bytes) to the open file, then
 /// returns 0.
 #[port(0x484de4, frame = 0x4, abi = "", check = 0xcc56_9c33, clobbers = "eax, eflags")]
 pub fn save_clans_tail(ctx: &mut Ctx) {
-    savefile::write(ctx, crate::layout::ai::AiClan::BASE.wrapping_add(0x1f0), 0x2a0);
+    savefile::write(ctx, AiEcon::BASE, 0x2a0);
 }
 
 /// Guest `0x47fb15`: sets the AI up with its defaults: seeds the AI generator from the clock,

@@ -45,7 +45,7 @@ pub fn ai_world() -> FlatBackend {
     squads::reset_all(c);
     assert_eq!(squads::head(c, CLAN, 0), POOL as i32);
     for kind in 1..0x40 {
-        c.wr16(tasks::SCRIPT_ENTRY + 2 * kind, 4);
+        SCRIPT_ENTRIES.set(c, kind, 4);
     }
     tasks::init_pool(c);
     for clan in 0..4 {
@@ -79,7 +79,7 @@ pub fn fixed(mut b: FlatBackend) -> FlatBackend {
 /// uses the others).
 pub fn queued(ctx: &Ctx, clan: u32) -> Vec<(u16, [u32; 3])> {
     let mut found = vec![];
-    let mut i = ListHeader::from_addr(TASK_LISTS + clan * 0x10).head(ctx);
+    let mut i = task_list(clan).head(ctx);
     while i != -1 {
         let t = Task::at(i as u32);
         assert_eq!([3, 4, 5].map(|k| t.keys(ctx, k)), [0; 3]);
@@ -178,7 +178,7 @@ pub fn attacking(ctx: &Ctx, slot: u16) -> Option<(u8, u16)> {
 
 /// Puts targets `(id, sent, value)` in the list of the computer clan's zone.
 pub fn set_targets(ctx: &mut Ctx, zone: u32, targets: &[(u16, u16, u16)]) {
-    ai_zone(CLAN, zone).set_w0e(ctx, targets.len() as u16);
+    ai_zone(CLAN, zone).set_target_count(ctx, targets.len() as u16);
     for (i, &(id, sent, value)) in (0..).zip(targets) {
         let t = zone_target(CLAN, zone, i);
         t.set_id(ctx, id);
@@ -189,7 +189,7 @@ pub fn set_targets(ctx: &mut Ctx, zone: u32, targets: &[(u16, u16, u16)]) {
 
 /// The targets in the list of the zone, as (id, sent, value).
 pub fn targets(ctx: &Ctx, zone: u32) -> Vec<(u16, u16, u16)> {
-    let all = (0..ai_zone(CLAN, zone).w0e(ctx) as u32).map(|i| zone_target(CLAN, zone, i));
+    let all = (0..ai_zone(CLAN, zone).target_count(ctx) as u32).map(|i| zone_target(CLAN, zone, i));
     all.map(|t| (t.id(ctx), t.sent(ctx), t.value(ctx))).collect()
 }
 

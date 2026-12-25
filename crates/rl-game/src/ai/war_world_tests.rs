@@ -14,9 +14,6 @@ use crate::layout::units::{KIND_PAIR_FLAGS, unit};
 use crate::objectives::CLAN_COUNT_A;
 use crate::port::{Ctx, Mem};
 
-/// The planner's period (it divides by it).
-const PLAN_PERIOD: u32 = 0x52_1364;
-
 #[test]
 fn enemy_buildings_count_at_their_centre() {
     let mut b = town();
@@ -247,10 +244,11 @@ fn a_clan_with_no_units_for_ten_ticks_is_eliminated() {
     // The period of the build queue (it divides by it).
     AiClan::at(3).set_phase_value(c, 1000);
     // And the interval of the economy step.
-    c.wr32(crate::ai::economy::ECON + 3 * 0xa8 + 0x40, 1000);
-    c.wr32(PLAN_PERIOD, 1000);
+    AiEcon::at(3).set_interval(c, 1000);
+    // The planner's period (it divides by it).
+    AI_TASK_PERIOD.set(c, 1000);
     // The clan's own planning period, the first word of its record.
-    c.wr32(crate::layout::ai::AiClanC::at(3).addr, 1000);
+    crate::layout::ai::AiClanC::at(3).set_d0(c, 1000);
     crate::layout::TICK_COUNTER.set(c, 1);
     for _ in 0..9 {
         clan_tick(c, 3);

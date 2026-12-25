@@ -3,7 +3,10 @@
 //! skipped as a whole are *unverified*.
 
 use crate::crt::{stdio, string};
-use crate::layout::ai::{self, CLAN_STATE_TAIL, SQUAD_HEADS, SQUAD_NEXT_FREE, TASK_LISTS};
+use crate::layout::ai::{
+    CLAN_STATE_TAIL, SCRIPT_ENTRIES, SCRIPT_NAMES, SCRIPT_NODE_COUNT, SITE_COUNT, SITE_MASKS, SITE_OCCUPANTS,
+    SITE_TILES, SQUAD_HEADS, SQUAD_NEXT_FREE, ScriptNode, Squad, TASKS_HEADER, Task, WORD_ROWS, task_list,
+};
 use crate::layout::objectives::{ZONE_B_COUNTER, Zone, ZoneB};
 use crate::layout::players::ClanState;
 use crate::layout::waves::{WAVE_TIMER_COUNT, WaveTimer};
@@ -12,45 +15,17 @@ use crate::port::{Ctx, Mem, Regs, port};
 use crate::rules::Fix;
 use crate::savefile::{read, write};
 
-const TASKS: u32 = ai::Task::BASE;
-/// The list header of the free tasks: before the five headers at [`TASK_LISTS`].
-const TASKS_HEADER: u32 = ai::TASKS_HEADER.addr;
+/// The six list headers from [`TASKS_HEADER`] and the three counts after them.
 const TASKS_HEADER_BYTES: u32 = 0x70;
 const TASK_BYTES: u32 = 0x2580;
-const SQUADS: u32 = ai::Squad::BASE;
 const SQUADS_BYTES: u32 = 0xc80;
 const SQUAD_HEADS_BYTES: u32 = 0x1e0;
-
-const WAVE_TIMERS: u32 = WaveTimer::BASE;
-const MONSTER_TIMER_COUNT: u32 = WAVE_TIMER_COUNT.addr;
-const MONSTER_LEVEL_BYTE: u32 = 0x50a9ca;
-
-/// A table of records that the map script keeps: a count word, then that many records.
-const TABLE_COUNT: u32 = ai::SITE_COUNT.addr;
-/// The record's word (2 bytes each, from [`TABLE_COUNT`] + 2).
-const TABLE_WORDS: u32 = ai::SITE_TILES.addr;
-/// The record's dword.
-const TABLE_DWORDS: u32 = ai::SITE_MASKS.addr;
-/// The record's byte (written at +1 by [`load_table_v1`]).
-const TABLE_BYTES: u32 = ai::SITE_OCCUPANTS.addr;
 
 /// The zone table ([`crate::layout::objectives::Zone`]: 400 records of 10 bytes) and the 100 of the
 /// second table behind it.
 const ZONES: u32 = Zone::BASE;
 const ZONES_B: u32 = ZoneB::BASE;
 const ZONES_B_COUNTER: u32 = ZONE_B_COUNTER.addr;
-
-/// Four rows of 100 words, 200 bytes a row.
-const WORD_ROWS: u32 = ai::WORD_ROWS.addr;
-
-/// The AI script's nodes (`0x14` bytes each, up to 0x4b0) and the table of command words behind
-/// them.
-const SCRIPT_NODES: u32 = ai::ScriptNode::BASE;
-const SCRIPT_ENTRY: u32 = ai::SCRIPT_ENTRIES.addr;
-/// The count of nodes left once the first four are skipped.
-const SCRIPT_NODE_COUNT: u32 = ai::SCRIPT_NODE_COUNT.addr;
-/// The table of (name, value) pairs a node's name is looked up in, ended by a null name.
-const SCRIPT_NAMES: u32 = ai::SCRIPT_NAMES.addr;
 
 /// Guest `0x47e437`: loads the AI script file `path`: a 16-byte header (tag `RULE`, the size of
 /// the string block at +8, the node count at +0xc and the entry count at +0xe), the nodes, the
@@ -77,7 +52,7 @@ pub fn load_script(ctx: &mut Ctx, path: u32, resolve: u32) -> u32 {
             stdio::fclose(ctx, f);
             return 0x1a1a_0008;
         }
-        let n = stdio::fread(ctx, SCRIPT_NODES, 1, count * 0x14, f);
+        let n = stdio::fread(ctx, ScriptNode::BASE, 1, count * 0x14, f);
         if n != count * 0x14 {
             stdio::fclose(ctx, f);
             return 0x1a1a_0001;
@@ -87,7 +62,7 @@ pub fn load_script(ctx: &mut Ctx, path: u32, resolve: u32) -> u32 {
             stdio::fclose(ctx, f);
             return 0x1a1a_0001;
         }
-        let n = stdio::fread(ctx, SCRIPT_ENTRY, 1, entries * 2, f);
+        let n = stdio::fread(ctx, SCRIPT_ENTRIES.addr, 1, entries * 2, f);
         if n != entries * 2 {
             stdio::fclose(ctx, f);
             return 0x1a1a_0001;
@@ -107,36 +82,36 @@ pub fn load_script(ctx: &mut Ctx, path: u32, resolve: u32) -> u32 {
         }
         stdio::fclose(ctx, f);
         let nodes = count.wrapping_sub(4);
-        ctx.wr32(SCRIPT_NODE_COUNT, nodes);
-        let mut node = SCRIPT_NODES + 0x50;
+        SCRIPT_NODE_COUNT.set(ctx, nodes);
+        let mut node = ScriptNode::at(4);
         let mut i = 0i32;
         while i < nodes as i32 {
-            if ctx.rd8(node + 3) & 0x80 != 0 {
-                let name = (ctx.rd32(node) & 0x7fff_ffff).wrapping_add(block);
+            if node.routine_top(ctx) & 0x80 != 0 {
+                let name = (node.routine(ctx) & 0x7fff_ffff).wrapping_add(block);
                 let mut rc = 0;
                 if string::strcmp(ctx, name, 0x494f4b) == 0 {
-                    ctx.wr32(node, 0);
+                    node.set_routine(ctx, 0);
                 } else if resolve == 1 {
                     let v = ctx.call(0x48d6fe, Regs { eax: name, ..Regs::default() }, &[]).eax;
-                    ctx.wr32(node, v);
+                    node.set_routine(ctx, v);
                     if v == 0 {
                         rc = 0x1a1a_0002;
                     }
                 } else {
-                    let mut entry = SCRIPT_NAMES;
+                    let mut entry = 0;
                     rc = 0x1a1a_0002;
                     loop {
-                        let key = ctx.rd32(entry);
+                        let key = SCRIPT_NAMES.get(ctx, entry);
                         if key == 0 {
                             break;
                         }
                         if string::strcmp(ctx, key, name) == 0 {
-                            let v = ctx.rd32(entry + 4);
-                            ctx.wr32(node, v);
+                            let v = SCRIPT_NAMES.get(ctx, entry + 1);
+                            node.set_routine(ctx, v);
                             rc = 0;
                             break;
                         }
-                        entry = entry.wrapping_add(8);
+                        entry += 2;
                     }
                 }
                 if rc != 0 {
@@ -144,7 +119,7 @@ pub fn load_script(ctx: &mut Ctx, path: u32, resolve: u32) -> u32 {
                     return 0x1a1a_0002;
                 }
             }
-            node = node.wrapping_add(0x14);
+            node = node.offset(1);
             i += 1;
         }
         free_locked_inline(ctx, block);
@@ -164,16 +139,16 @@ pub fn load_monster_timers(ctx: &mut Ctx) {
     // 6 saved registers and 12 bytes of locals: the size word at +4.
     ctx.with_stack(0x24, |ctx, esp| {
         ctx.wr32(esp + 4, 0);
-        read(ctx, MONSTER_TIMER_COUNT, 2);
+        read(ctx, WAVE_TIMER_COUNT.addr, 2);
         read(ctx, esp + 4, 2);
         let mut i = 0u32;
-        while (ctx.rd16(MONSTER_TIMER_COUNT) as u32) > i {
-            let (rec, size) = (WAVE_TIMERS + 12 * i, ctx.rd16(esp + 4) as u32);
-            read(ctx, rec, size);
-            let interval = ctx.rd16(rec + 4) as u32;
-            ctx.wr16(rec + 4, (interval * 0x1e) as u16);
-            let (mask, mut level) = (ctx.rd16(rec + 2) as u32, ctx.rd8(rec + 6));
-            ctx.wr32(rec + 8, 0);
+        while (WAVE_TIMER_COUNT.get(ctx) as u32) > i {
+            let (rec, size) = (WaveTimer::at(i), ctx.rd16(esp + 4) as u32);
+            read(ctx, rec.addr, size);
+            let interval = rec.interval(ctx) as u32;
+            rec.set_interval(ctx, (interval * 0x1e) as u16);
+            let (mask, mut level) = (rec.levels(ctx) as u32, rec.level(ctx));
+            rec.set_last(ctx, 0);
             let mut found = false;
             for _ in 0..16 {
                 level = level.wrapping_add(1) & 0xf;
@@ -183,31 +158,31 @@ pub fn load_monster_timers(ctx: &mut Ctx) {
                 }
             }
             let level = if found { level } else { 0xff };
-            ctx.wr8(MONSTER_LEVEL_BYTE + 12 * (i + 1), level);
+            rec.set_level(ctx, level);
             i += 1;
         }
-        let mut i = ctx.rd16(MONSTER_TIMER_COUNT) as i32 - 1;
+        let mut i = WAVE_TIMER_COUNT.get(ctx) as i32 - 1;
         while i >= 0 {
-            let rec = WAVE_TIMERS + 12 * i as u32;
-            if ctx.rd16(rec) == 0xffff {
-                let count = ctx.rd16(MONSTER_TIMER_COUNT);
-                ctx.wr16(MONSTER_TIMER_COUNT, count.wrapping_sub(1));
+            let rec = WaveTimer::at(i as u32);
+            if rec.tile(ctx) == 0xffff {
+                let count = WAVE_TIMER_COUNT.get(ctx);
+                WAVE_TIMER_COUNT.set(ctx, count.wrapping_sub(1));
             } else {
                 let mut found = false;
                 let mut j = i - 1;
                 while j >= 0 {
-                    let to = WAVE_TIMERS + 12 * j as u32;
-                    if ctx.rd16(to) == 0xffff {
-                        let word = ctx.rd16(rec);
-                        ctx.wr16(to, word);
+                    let to = WaveTimer::at(j as u32);
+                    if to.tile(ctx) == 0xffff {
+                        let tile = rec.tile(ctx);
+                        to.set_tile(ctx, tile);
                         if ctx.rules().has(Fix::C29) {
-                            for off in (0..12).step_by(4) {
-                                let v = ctx.rd32(rec + off);
-                                ctx.wr32(to + off, v);
+                            for k in 0..WaveTimer::DWORDS_LEN {
+                                let v = rec.dwords(ctx, k);
+                                to.set_dwords(ctx, k, v);
                             }
                         }
-                        let count = ctx.rd16(MONSTER_TIMER_COUNT);
-                        ctx.wr16(MONSTER_TIMER_COUNT, count.wrapping_sub(1));
+                        let count = WAVE_TIMER_COUNT.get(ctx);
+                        WAVE_TIMER_COUNT.set(ctx, count.wrapping_sub(1));
                         found = true;
                         break;
                     }
@@ -222,21 +197,21 @@ pub fn load_monster_timers(ctx: &mut Ctx) {
     });
 }
 
-/// Reads the table at [`TABLE_COUNT`]: its count, then per record a word and a dword (and with
+/// Reads the table at [`SITE_COUNT`]: its count, then per record a word and a dword (and with
 /// `bytes` a byte). Without `bytes` the byte of each record is set to 0xff first.
 fn read_table(ctx: &mut Ctx, bytes: bool) {
-    read(ctx, TABLE_COUNT, 2);
+    read(ctx, SITE_COUNT.addr, 2);
     if !bytes {
-        for i in 0..ctx.rd16(TABLE_COUNT) as u32 {
-            ctx.wr8(TABLE_BYTES + i, 0xff);
+        for i in 0..SITE_COUNT.get(ctx) as u32 {
+            SITE_OCCUPANTS.set(ctx, i, 0xff);
         }
     }
     let mut i = 0u32;
-    while i < ctx.rd16(TABLE_COUNT) as u32 {
-        read(ctx, TABLE_WORDS + 2 * i, 2);
-        read(ctx, TABLE_DWORDS + 4 * i, 4);
+    while i < SITE_COUNT.get(ctx) as u32 {
+        read(ctx, SITE_TILES.at(i), 2);
+        read(ctx, SITE_MASKS.at(i), 4);
         if bytes {
-            read(ctx, TABLE_BYTES + i, 1);
+            read(ctx, SITE_OCCUPANTS.at(i), 1);
         }
         i += 1;
     }
@@ -259,12 +234,12 @@ pub fn load_table(ctx: &mut Ctx) {
 /// Guest `0x47bdb5`: writes the record table as [`load_table`] reads it.
 #[port(0x47bdb5, frame = 0x14, abi = "", check = 0x5dea_8fa6, clobbers = "eax, eflags")]
 pub fn save_table(ctx: &mut Ctx) {
-    write(ctx, TABLE_COUNT, 2);
+    write(ctx, SITE_COUNT.addr, 2);
     let mut i = 0u32;
-    while i < ctx.rd16(TABLE_COUNT) as u32 {
-        write(ctx, TABLE_WORDS + 2 * i, 2);
-        write(ctx, TABLE_DWORDS + 4 * i, 4);
-        write(ctx, TABLE_BYTES + i, 1);
+    while i < SITE_COUNT.get(ctx) as u32 {
+        write(ctx, SITE_TILES.at(i), 2);
+        write(ctx, SITE_MASKS.at(i), 4);
+        write(ctx, SITE_OCCUPANTS.at(i), 1);
         i += 1;
     }
 }
@@ -354,14 +329,14 @@ pub fn skip_16(ctx: &mut Ctx) {
 pub fn load_word_rows(ctx: &mut Ctx) {
     for row in 0..4u32 {
         for i in 0..100u32 {
-            ctx.wr16(WORD_ROWS + row * 200 + i * 2, 0xffff);
+            WORD_ROWS.set(ctx, row * 100 + i, 0xffff);
         }
     }
     // 6 saved registers and 0x324 bytes of locals: 800 bytes of scratch bytes, then a counter.
     ctx.with_stack(0x18 + 0x324, |ctx, esp| {
         for row in 0..4u32 {
             for i in 0..100u32 {
-                read(ctx, WORD_ROWS + row * 200 + i * 2, 2);
+                read(ctx, WORD_ROWS.at(row * 100 + i), 2);
                 read(ctx, esp + row * 200 + i * 2, 1);
             }
         }
@@ -372,19 +347,19 @@ pub fn load_word_rows(ctx: &mut Ctx) {
 /// base of each of the five list headers at the pool.
 #[port(0x47d1b8, frame = 0x8, abi = "", check = 0x9d5e_0e82, clobbers = "eax, eflags")]
 pub fn load_tasks(ctx: &mut Ctx) {
-    read(ctx, TASKS_HEADER, TASKS_HEADER_BYTES);
-    read(ctx, TASKS, TASK_BYTES);
-    ctx.wr32(TASKS_HEADER + 0xc, TASKS);
+    read(ctx, TASKS_HEADER.addr, TASKS_HEADER_BYTES);
+    read(ctx, Task::BASE, TASK_BYTES);
+    TASKS_HEADER.set_base(ctx, Task::BASE);
     for k in 0..5 {
-        ctx.wr32(TASK_LISTS + 0x10 * k + 0xc, TASKS);
+        task_list(k).set_base(ctx, Task::BASE);
     }
 }
 
 /// Guest `0x47d1fd`: writes the task list headers and the task pool.
 #[port(0x47d1fd, frame = 0x4, abi = "", check = 0x0e1c_f9ed, clobbers = "eax, eflags")]
 pub fn save_tasks(ctx: &mut Ctx) {
-    write(ctx, TASKS_HEADER, TASKS_HEADER_BYTES);
-    write(ctx, TASKS, TASK_BYTES);
+    write(ctx, TASKS_HEADER.addr, TASKS_HEADER_BYTES);
+    write(ctx, Task::BASE, TASK_BYTES);
 }
 
 /// Guest `0x48133a`: reads the 20 bytes after the clan state.
@@ -402,7 +377,7 @@ pub fn save_clan_state_tail(ctx: &mut Ctx) {
 /// Guest `0x4826a7`: reads the squads, the next free squad and the squad heads.
 #[port(0x4826a7, frame = 0x4, abi = "", check = 0x25fa_6b69, clobbers = "eax, eflags")]
 pub fn load_squads(ctx: &mut Ctx) {
-    read(ctx, SQUADS, SQUADS_BYTES);
+    read(ctx, Squad::BASE, SQUADS_BYTES);
     read(ctx, SQUAD_NEXT_FREE.addr, 4);
     read(ctx, SQUAD_HEADS.addr, SQUAD_HEADS_BYTES);
 }
@@ -410,13 +385,10 @@ pub fn load_squads(ctx: &mut Ctx) {
 /// Guest `0x4826d9`: writes the squads, the next free squad and the squad heads.
 #[port(0x4826d9, frame = 0x4, abi = "", check = 0x25fa_6b69, clobbers = "eax, eflags")]
 pub fn save_squads(ctx: &mut Ctx) {
-    write(ctx, SQUADS, SQUADS_BYTES);
+    write(ctx, Squad::BASE, SQUADS_BYTES);
     write(ctx, SQUAD_NEXT_FREE.addr, 4);
     write(ctx, SQUAD_HEADS.addr, SQUAD_HEADS_BYTES);
 }
-
-/// Where the four clans' state ([`ClanState`], 0x40 bytes) is.
-const CLAN_STATE: u32 = ClanState::BASE;
 
 /// Guest `0x47fb6c`: loads the AI's part of a saved game: the clan state, the tasks, the squads,
 /// the AI clan records (both parts and the third), the monster waves, the script table, the tail
@@ -425,7 +397,7 @@ const CLAN_STATE: u32 = ClanState::BASE;
 pub fn load_ai_state(ctx: &mut Ctx) {
     // One saved register and the return address of the calls.
     ctx.with_stack(0x4, |ctx, _| {
-        read(ctx, CLAN_STATE, 0x40);
+        read(ctx, ClanState::BASE, 0x40);
         load_tasks(ctx);
         load_squads(ctx);
         crate::ai::load_clans_tail(ctx);
@@ -445,7 +417,7 @@ pub fn load_ai_state(ctx: &mut Ctx) {
 pub fn save_ai_state(ctx: &mut Ctx) {
     // One saved register and the return address of the calls.
     ctx.with_stack(0x4, |ctx, _| {
-        write(ctx, CLAN_STATE, 0x40);
+        write(ctx, ClanState::BASE, 0x40);
         save_tasks(ctx);
         save_squads(ctx);
         crate::ai::profile::save_clans_tail(ctx);
