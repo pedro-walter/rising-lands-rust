@@ -2,6 +2,7 @@
 //! heap block, on made-up fixtures. The last test runs the recorded ones, where there are any.
 
 use super::*;
+use crate::layout::players::LocalClan;
 use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
 use crate::port::port;
 
@@ -225,6 +226,24 @@ fn only_a_part_that_is_used_makes_a_call_run_twice() {
     // A look at the table, also when the state has been in memory since.
     assert!(twice(0x46e00a, &[(PTR, &ptr), seed]));
     assert!(twice(0x7114, &[(PTR, &ptr), seed]));
+}
+
+/// Adds one to the byte of the hostile acts that lies past the local clan.
+#[port(0x712c, abi = "")]
+fn adds_past_the_end(ctx: &mut Ctx) {
+    let past = LocalClan::at(1);
+    let v = past.clan(ctx);
+    past.set_clan(ctx, v.wrapping_add(1));
+}
+
+#[test]
+fn a_place_past_the_end_that_another_struct_owns() {
+    let r = check(&State::default(), &fixture(0x712c, 0, &[(0x508045, &[7])], &[(0x508045, &[8])]));
+    assert!(r.passed(), "{r}");
+    // Not read by the original: the first filling gives this result, the second does not.
+    let v = FILLS[0].wrapping_add(1);
+    let r = check(&State::default(), &fixture(0x712c, 0, &[], &[(0x508045, &[v])]));
+    assert!(r.moved.iter().any(|m| m.contains("the original did not read")), "{r}");
 }
 
 // ---------------------------------------------------------------- the recorded fixtures

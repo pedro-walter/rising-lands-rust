@@ -69,15 +69,38 @@ impl State {
         ]
     }
 
+    fn use_marks(&self) -> [&Cell<bool>; PARTS] {
+        [&self.rng.used, &self.projectiles.used, &self.economy.used, &self.players.used, &self.local.used]
+    }
+
     /// Which parts the ports have used ([`Owned`]).
     pub fn used(&self) -> [bool; PARTS] {
-        [
-            self.rng.used.get(),
-            self.projectiles.used.get(),
-            self.economy.used.get(),
-            self.players.used.get(),
-            self.local.used.get(),
-        ]
+        self.use_marks().map(Cell::get)
+    }
+
+    /// What the moved fields have of the bytes `[addr, addr + len)`; empty if none of them is theirs. A look
+    /// at a field by its old place, for an index past the end of a table before it ([`crate::port::Ctx`]).
+    pub fn owned_bytes(&self, mem: &dyn Mem, block: BlockAt, addr: u32, len: usize) -> Vec<Option<u8>> {
+        let mut out = Vec::new();
+        for (part, used) in self.parts().into_iter().zip(self.use_marks()) {
+            for f in part.fields().iter().map(|n| named(n)) {
+                let (mut before, mut bytes) = (0, Vec::new());
+                for (lo, hi) in digest::data_ranges(mem, block, f) {
+                    for i in 0..len {
+                        let Some(a) = addr.checked_add(i as u32).filter(|a| (lo..hi).contains(a)) else { continue };
+                        if bytes.is_empty() {
+                            used.set(true);
+                            bytes.resize(part.size(f.name) as usize, 0);
+                            part.write(f.name, &mut Writer { bytes: &mut bytes, seen: None, to: Some((mem, block)) });
+                        }
+                        out.resize(len, None);
+                        out[i] = Some(bytes[(before + a - lo) as usize]);
+                    }
+                    before += hi - lo;
+                }
+            }
+        }
+        out
     }
 
     /// [`State::import`] under check, telling `done` after each part which it was.

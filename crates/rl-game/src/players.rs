@@ -200,9 +200,6 @@ pub fn controller(ctx: &mut Ctx, clan: u8) -> u8 {
 /// the map picture's buffer.
 #[port(0x46d7f2, abi = "eax=clan:u8, edx=controller:u8", check = 0xc3d6_5429, clobbers = "eax, eflags")]
 pub fn init_record(ctx: &mut Ctx, clan: u8, controller: u8) {
-    if clan as u32 >= PLAYER_COUNT {
-        return beyond(ctx, clan as u32 * Player::STRIDE, |ctx, at| ctx.wr_bytes(at, &[clan, controller]));
-    }
     player(clan as u32).set_clan(ctx, clan);
     player(clan as u32).set_controller(ctx, controller);
 }
@@ -210,9 +207,6 @@ pub fn init_record(ctx: &mut Ctx, clan: u8, controller: u8) {
 /// Guest `0x46d6d6`: stores the multiplayer player id of clan `clan`.
 #[port(0x46d6d6, abi = "eax=clan:u8, edx=net_id:u32", check = 0x0639_6412, clobbers = "eax, edx, eflags")]
 pub fn set_net_id(ctx: &mut Ctx, clan: u8, net_id: u32) {
-    if clan as u32 >= PLAYER_COUNT {
-        return beyond(ctx, clan as u32 * Player::STRIDE + 8, |ctx, at| ctx.wr32(at, net_id));
-    }
     player(clan as u32).set_net_id(ctx, net_id);
 }
 

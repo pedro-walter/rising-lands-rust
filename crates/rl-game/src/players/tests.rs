@@ -1,8 +1,9 @@
 //! The players, the clans' acts and questions, and their places behind the bridge.
 
 use super::*;
-use crate::layout::players::{CONTROLLER_HUMAN, PLAYERS_PTR};
+use crate::layout::players::{CONTROLLER_HUMAN, HostileActs, LocalClan, PLAYERS_PTR, Player, Thefts};
 use crate::port::testing::FlatBackend;
+use rl_mem::Beyond;
 
 #[test]
 fn controller_of_the_black_clan_is_ai() {
@@ -250,6 +251,43 @@ fn the_fixed_tables_end_in_the_memory_after_them() {
     ctx.wr32(0x4973e8 + 0xc, 100);
     crate::diplomacy::grudge(&mut ctx, 0, 1, 22);
     assert_eq!(ctx.rd32(0x4973e8 + 8), 1, "the counter of event 22");
+}
+
+/// Past the end of an owned table may lie another one: then its struct has the value, and gets it.
+#[test]
+fn a_table_ends_in_another_owned_one() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    // Behind the local clan come the hostile acts.
+    let past = LocalClan::at(1);
+    HostileActs::at(0).set_count(&mut ctx, 0x0403_0201);
+    assert_eq!((past.new_game(&ctx), past.clan(&ctx)), (1, 2));
+    past.set_clan(&mut ctx, 9);
+    assert_eq!(HostileActs::at(0).count(&ctx), 0x0403_0901);
+    assert_eq!(ctx.with_memory(|ctx| past.clan(ctx)), 9, "the memory has the state here");
+    // Behind them the pointer to the records, behind the thefts the memory: no struct's.
+    ctx.wr8(0x4e19c0, 7);
+    assert_eq!((HostileActs::at(25).count(&ctx), Thefts::at(4).left(&ctx)), (0, 7));
+    // The records lie in front of the saved copy, and that before what the heap gives next.
+    alloc_players(&mut ctx);
+    let block = crate::memory::alloc_locked(&mut ctx, 0x100);
+    let live = PLAYERS_PTR.get(&ctx);
+    let saved = SAVED_PLAYERS_PTR.get(&ctx);
+    let clan = (saved - live).div_ceil(Player::STRIDE);
+    let off = live + clan * Player::STRIDE - saved;
+    player(clan).set_net_id(&mut ctx, 0x1112_1314);
+    let copy: Vec<u8> = ctx.state().players.saved.iter().flat_map(|p| p.to_bytes()).collect();
+    assert_eq!(copy[off as usize + 8..][..4], [0x14, 0x13, 0x12, 0x11]);
+    assert_eq!(player(clan).net_id(&ctx), 0x1112_1314);
+    // Half in the copy, half behind it.
+    let end = saved + 5 * Player::STRIDE;
+    ctx.wr_beyond(end - 2, &[1, 2, 3, 4]);
+    let mut b = [0; 4];
+    ctx.rd_beyond(end - 2, &mut b);
+    assert_eq!((b, ctx.rd16(end)), ([1, 2, 3, 4], 0x0403));
+    let clan = (block - live).div_ceil(Player::STRIDE);
+    player(clan).set_clan(&mut ctx, 0x55);
+    assert_eq!(ctx.rd8(live + clan * Player::STRIDE), 0x55);
 }
 
 /// A block that is freed is the heap's next user's, although its pointer still leads there.

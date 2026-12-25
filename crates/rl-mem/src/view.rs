@@ -16,6 +16,17 @@ pub trait Table<R> {
     fn record_mut(&mut self, index: u32) -> &mut R;
 }
 
+/// The memory past the end of an owned table, for the accessors of its handle. That place may belong to another
+/// owned table, whose values are not in memory: what has such tables overrides both.
+pub trait Beyond: Mem {
+    fn rd_beyond(&self, addr: u32, out: &mut [u8]) {
+        self.rd_bytes(addr, out);
+    }
+    fn wr_beyond(&mut self, addr: u32, data: &[u8]) {
+        self.wr_bytes(addr, data);
+    }
+}
+
 /// A value stored little-endian in guest memory.
 pub trait Scalar: Copy {
     const SIZE: u32;
@@ -185,6 +196,8 @@ mod tests {
         }
     }
 
+    impl Beyond for Rows {}
+
     #[test]
     fn an_owned_row_past_the_end_is_in_memory() {
         let mut t = Rows([[1, 2, 3, 4], [5, 6, 7, 8]].map(|b| RowRecord::from_bytes(&b)), Flat::new());
@@ -200,6 +213,124 @@ mod tests {
         assert_eq!((Row::BASE, Row::STRIDE, Row::COUNT), (0x40_1000, 4, 2));
         // The address wraps, as in the original.
         assert_eq!(Row::at(0x4000_0002).kind(&t), 0x11);
+    }
+
+    crate::view! {
+        /// A table in a block that left guest memory.
+        Heap @ *0x40_2000, owned HeapRecord, stride 4, count 2 {
+            kind: u8 @ 0x0,
+            words: [i8; 2] @ 0x2,
+        }
+    }
+
+    impl Table<HeapRecord> for (Vec<HeapRecord>, Flat) {
+        fn record(&self, index: u32) -> &HeapRecord {
+            &self.0[index as usize]
+        }
+        fn record_mut(&mut self, index: u32) -> &mut HeapRecord {
+            &mut self.0[index as usize]
+        }
+    }
+
+    impl Mem for (Vec<HeapRecord>, Flat) {
+        fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+            self.1.rd_bytes(addr, out);
+        }
+        fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+            self.1.wr_bytes(addr, data);
+        }
+    }
+
+    impl Beyond for (Vec<HeapRecord>, Flat) {}
+
+    #[test]
+    fn an_owned_record_past_the_end_of_a_block_is_found_by_the_pointer() {
+        let records = [[1, 2, 3, 4], [5, 6, 7, 8]].map(|b| HeapRecord::from_bytes(&b)).to_vec();
+        let mut t = (records, Flat::new());
+        for block in [0x40_1000, 0x40_1800] {
+            t.1.wr32(Heap::POINTER, block);
+            t.1.wr32(block + 8, 0xfd0b_0a09);
+            let (last, past) = (Heap::at(1), Heap::at(2));
+            assert_eq!((last.words(&t, 1), past.kind(&t), past.words(&t, 1)), (8, 9, -3));
+            past.set_kind(&mut t, 0x11);
+            past.set_words(&mut t, 0, 0x22);
+            assert_eq!((t.1.rd32(block + 4), t.1.rd32(block + 8)), (0, 0xfd22_0a11));
+            // "Nobody", and the address wraps.
+            t.1.wr8(block + 0x3_fffc, 7);
+            assert_eq!((Heap::at(0xffff).kind(&t), Heap::at(0x4000_0002).kind(&t)), (7, 0x11));
+        }
+        assert_eq!(t.0[1].to_bytes(), [5, 6, 7, 8]);
+        assert_eq!((Heap::POINTER, Heap::STRIDE, Heap::COUNT), (0x40_2000, 4, 2));
+    }
+
+    crate::view! {
+        /// Fields that overlap, in any order.
+        Mixed, owned MixedRecord, stride 0x10 {
+            low: u8 @ 0x4,
+            high: i8 @ 0x7,
+            word: u32 @ 0x4,
+            across: u32 @ 0x3,
+            first: u16 @ 0x0,
+            list: [u16; 3] @ 0x8,
+            second: u16 @ 0xa,
+            bytes: [i8; 4] @ 0xc,
+        }
+    }
+
+    impl Table<MixedRecord> for [MixedRecord; 1] {
+        fn record(&self, _: u32) -> &MixedRecord {
+            &self[0]
+        }
+        fn record_mut(&mut self, _: u32) -> &mut MixedRecord {
+            &mut self[0]
+        }
+    }
+
+    #[test]
+    fn overlapping_fields_are_the_same_bytes() {
+        let was: [u8; 0x10] = std::array::from_fn(|i| 0xf0 | i as u8);
+        let mut t = [MixedRecord::from_bytes(&was)];
+        assert_eq!(t[0].to_bytes(), was);
+        (0..0x10).for_each(|i| assert_eq!(t[0].byte(i), was[i]));
+        // The longest has the place.
+        let r = Mixed::at(0);
+        assert_eq!((t[0].word, t[0].list), (0xf7f6_f5f4, [0xf9f8, 0xfbfa, 0xfdfc]));
+        assert_eq!((r.low(&t), r.high(&t), r.across(&t), r.second(&t)), (0xf4, -9, 0xf6f5_f4f3, 0xfbfa));
+        assert_eq!(std::array::from_fn(|i| r.bytes(&t, i as u32)), [-4, -3, -2, -1]);
+        // Every accessor does with a record what the same field does with memory.
+        let mut m = Flat::new();
+        m.wr_bytes(0x40_1000, &was);
+        macro_rules! both {
+            ($($set:ident($($a:expr),*), $off:expr;)*) => {$(
+                Mixed::at(0).$set(&mut t, $($a),*);
+                let args = [$($a.to_le_bytes().to_vec()),*];
+                m.wr_bytes(0x40_1000 + $off, args.last().expect("the value"));
+                let mut b = [0; 0x10];
+                m.rd_bytes(0x40_1000, &mut b);
+                assert_eq!(t[0].to_bytes(), b, stringify!($set));
+            )*};
+        }
+        both! {
+            set_low(0x11u8), 4;
+            set_across(0x2524_2322u32), 3;
+            set_high(-0x33i8), 7;
+            set_word(0x4746_4544u32), 4;
+            set_first(0x5150u16), 0;
+            set_list(1u32, 0x6b6au16), 0xa;
+            set_second(0x7b7au16), 0xa;
+            set_bytes(1u32, 0x0di8), 0xd;
+            set_bytes(3u32, -1i8), 0xf;
+        }
+        for i in 0..0x10 {
+            t[0].set_byte(i, i as u8);
+        }
+        assert_eq!(t[0].to_bytes(), std::array::from_fn(|i| i as u8));
+    }
+
+    #[test]
+    #[should_panic(expected = "element 4 of bytes")]
+    fn an_element_past_an_overlapping_array_panics() {
+        Mixed::at(0).bytes(&[MixedRecord::from_bytes(&[0; 0x10])], 4);
     }
 
     #[test]

@@ -256,14 +256,28 @@ impl Moved {
         r.address(&v, &|p| block_at(&self.blocks, p))
     }
 
+    /// `Backend::owned_bytes`.
+    pub fn owned_bytes(&self, addr: u32, len: usize, initial: &ByteMap, written: &ByteMap) -> Vec<Option<u8>> {
+        if self.in_memory || self.place_in(addr, len).is_none() {
+            return Vec::new();
+        }
+        let v = View { initial, written, blocks: &self.blocks, fill: self.fill, unknown: &Cell::new(false) };
+        self.load(initial, written).owned_bytes(&v, &|p| block_at(&self.blocks, p), addr, len)
+    }
+
+    /// The first moved field with a place in `[addr, addr + len)`.
+    fn place_in(&self, addr: u32, len: usize) -> Option<&'static str> {
+        let i = self.places.partition_point(|p| p.1 <= addr);
+        self.places.get(i).filter(|p| (p.0 as u64) < addr as u64 + len as u64).map(|p| p.2)
+    }
+
     /// Notes an access of `[addr, addr + len)` that touches the old place of a moved field while its struct
     /// has the truth.
     pub fn guard(&self, addr: u32, len: usize, what: &str) {
         if self.in_memory {
             return;
         }
-        let i = self.places.partition_point(|p| p.1 <= addr);
-        if let Some((_, _, name)) = self.places.get(i).filter(|p| (p.0 as u64) < addr as u64 + len as u64) {
+        if let Some(name) = self.place_in(addr, len) {
             let e = format!("{what} the old place of `{name}`, which a struct owns now");
             let mut errors = self.errors.borrow_mut();
             if !errors.contains(&e) {

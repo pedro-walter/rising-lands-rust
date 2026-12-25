@@ -444,6 +444,10 @@ impl Backend for FlatBackend<'_, '_> {
         self.link.with(|st| st.core.address(r))
     }
 
+    fn owned_bytes(&self, addr: u32, len: usize) -> Vec<Option<u8>> {
+        self.link.with(|st| st.core.owned_bytes(addr, len))
+    }
+
     fn native(&self, addr: u32) -> Option<&'static Port> {
         self.link.with(|st| st.natives.get(addr))
     }

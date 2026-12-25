@@ -21,7 +21,7 @@ pub mod x86;
 pub mod x87;
 
 pub use flat::Flat;
-pub use view::{Array, Global, RecordField, Scalar, Table};
+pub use view::{Array, Beyond, Global, RecordField, Scalar, Table};
 
 /// Declares a record view: a `Copy` struct holding the guest address of one record, with a
 /// getter, a `set_` setter and an `_addr` address per field. Field types are [`Scalar`]s or
@@ -55,9 +55,13 @@ pub use view::{Array, Global, RecordField, Scalar, Table};
 /// struct `RecRecord` with the fields as ordinary ones, `from_bytes` and `to_bytes`, and turns `Rec` into a
 /// handle, the index of a record, with the same getters and setters. These take whatever has the table
 /// ([`Table`]) in the place of the memory; there are no addresses. The bytes that no field names are kept in
-/// private `gap_` fields. A table at a fixed address, whose indices the original does not check, is written
-/// `pub Rec @ 0x40_1000, owned RecRecord, stride 0x10, count 4 { .. }`: a handle past `count` reads and writes the
-/// memory there, as the original does. Without a base such a handle panics. Fields that overlap do not compile, nor do offsets that are not literal numbers.
+/// private `gap_` fields. Fields may overlap: the longest has the place, the others are bytes of it and have
+/// accessors only. Offsets must be literal numbers.
+///
+/// A table at a fixed address, whose indices the original does not check, is written
+/// `pub Rec @ 0x40_1000, owned RecRecord, stride 0x10, count 4 { .. }`, one in a block whose address is at
+/// `0x40_2000` `pub Rec @ *0x40_2000, owned ..`: a handle past `count` reads and writes the memory there
+/// ([`Beyond`]), as the original does. Without either such a handle panics.
 pub use rl_port_macros::view;
 
 /// Start of the exe image (`RISING.EXE` is linked at this base).

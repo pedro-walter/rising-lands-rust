@@ -14,7 +14,7 @@ pub const PROJECTILE_COUNT: u32 = 100;
 
 view! {
     /// A moving record, 0x38 bytes.
-    pub Projectile, owned ProjectileRecord, stride 0x38 {
+    pub Projectile @ *PROJECTILES_PTR.addr, owned ProjectileRecord, stride 0x38, count PROJECTILE_COUNT {
         /// Which kind of thing it is (0 is none); selects how the counter at +0x18 steps.
         kind: u8 @ 0x0,
         /// Set to 1 by `0x46e208`, 0 for kinds 1, 9, 0x11 and 0x14 to 0x17. Role *unverified*.

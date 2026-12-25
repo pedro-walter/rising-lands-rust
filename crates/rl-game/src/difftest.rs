@@ -1362,6 +1362,10 @@ impl Backend for Replay {
         self.moved.address(r, &self.initial, &self.written)
     }
 
+    fn owned_bytes(&self, addr: u32, len: usize) -> Vec<Option<u8>> {
+        self.moved.owned_bytes(addr, len, &self.initial, &self.written)
+    }
+
     fn native(&self, addr: u32) -> Option<&'static Port> {
         port::find(addr)
     }
