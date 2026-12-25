@@ -587,6 +587,16 @@ impl<'a> Ctx<'a> {
         regs
     }
 
+    /// [`Ctx::call`] of the port at `addr`, which has no stack arguments, for a caller that found its function
+    /// in a table: `f` runs it. The stack gets the return address and the port is counted as there. None,
+    /// and nothing done, when the backend has no port at `addr`.
+    pub fn call_by_table<R>(&mut self, addr: u32, f: impl FnOnce(&mut Self) -> R) -> Option<R> {
+        let p = self.backend.native(addr)?;
+        self.call_residue(0, RET_SENTINEL);
+        self.backend.count(p);
+        Some(f(self))
+    }
+
     /// The guest's x87 state (control and status words, tags, registers). A port that works on
     /// the FPU stack reads it, changes it and writes it back with [`Ctx::set_fpu`]; guest code it
     /// calls sees what was written. `stN` inputs and outputs of `#[port]` do this in the wrapper.

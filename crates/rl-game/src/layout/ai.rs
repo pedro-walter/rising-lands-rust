@@ -134,6 +134,21 @@ pub const fn squad_head(clan: u32, kind: u32) -> u32 {
 /// The squad and unit of the member walk ([`crate::ai::squads::first_unit`]).
 pub const SQUAD_WALK_REC: Global<u32> = Global::new(0x51b844);
 pub const SQUAD_WALK_UNIT: Global<u16> = Global::new(0x51b848);
+/// Per squad kind, the address of its [`SquadHandlers`]. That of kind 0 points at no such table.
+pub const HANDLER_TABLES: Array<u32> = Array::new(0x498e94, 12);
+
+view! {
+    /// What a squad of a kind does at an event of one of its units ([`crate::ai::planner::unit_event`], which
+    /// has the number of each): the address of a function, 0 for nothing. [`crate::ai::routines::HANDLERS`].
+    pub SquadHandlers, stride 0x14 {
+        event_48: u32 @ 0x0,
+        event_4a: u32 @ 0x4,
+        event_49: u32 @ 0x8,
+        event_4c: u32 @ 0xc,
+        event_4b: u32 @ 0x10,
+    }
+}
+
 /// A byte per squad kind, four bytes apart, copied into [`Squad::b1b`].
 pub const SQUAD_KIND_BYTES: Array<u8> = Array::new(0x498ec4, 20 * 4);
 /// A bit mask per unit type (dword each) that `0x483685` tests.

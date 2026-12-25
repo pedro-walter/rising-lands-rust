@@ -5,9 +5,8 @@
 //! route search, a table of effects ([`effects`]), and a sound bank that knows every unit sound,
 //! so that a started sound can be read back with [`sound_of`]. [`battlefield`] adds what fighting needs.
 
-use crate::ai::planner::HANDLER_TABLES;
 use crate::layout::TICK_COUNTER;
-use crate::layout::ai::Squad;
+use crate::layout::ai::{HANDLER_TABLES, Squad, SquadHandlers};
 use crate::layout::buildings::{Building, BuildingFootprint, BuildingType};
 use crate::layout::economy::{Storage, stock};
 use crate::layout::map::*;
@@ -212,10 +211,14 @@ pub fn ai_squad(ctx: &mut Ctx, u: Unit, event: u8) {
     sq.set_dc(ctx, -1);
     sq.set_b1b(ctx, 1);
     u.set_squad(ctx, 0);
-    ctx.wr32(HANDLER_TABLES + 4, HANDLERS);
-    for (e, offset) in [(0x48, 0), (0x49, 8), (0x4a, 4), (0x4b, 0x10), (0x4c, 0xc)] {
-        ctx.wr32(HANDLERS + offset, if e == event { 0x443203 } else { 0 });
-    }
+    HANDLER_TABLES.set(ctx, 1, HANDLERS);
+    let h = SquadHandlers::from_addr(HANDLERS);
+    let at = |e: u8| if e == event { 0x443203 } else { 0 };
+    h.set_event_48(ctx, at(0x48));
+    h.set_event_49(ctx, at(0x49));
+    h.set_event_4a(ctx, at(0x4a));
+    h.set_event_4b(ctx, at(0x4b));
+    h.set_event_4c(ctx, at(0x4c));
 }
 
 /// Seeds the random numbers so that the next one meets `want`.

@@ -17,6 +17,7 @@ pub mod lists;
 pub mod planner;
 pub mod profile;
 pub mod resource_steps;
+pub mod routines;
 pub mod saveload;
 pub mod scans;
 pub mod squad_moves;

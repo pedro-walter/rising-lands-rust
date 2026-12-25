@@ -1,5 +1,6 @@
 //! The AI's tasks ([`Task`]), kept in the index-linked lists at [`TASK_LISTS`].
 
+use super::routines::{self, StepCall};
 use crate::layout::ai::{ListHeader, SCRIPT_ENTRIES, ScriptNode, TASKS_HEADER, TASKS_IN_USE, Task, task_list};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::rules::Fix;
@@ -232,16 +233,24 @@ fn run_task(ctx: &mut Ctx, frame: u32, cur: u32, t: Task) -> u32 {
             let (kind, args) = (t.clan(ctx) as u32, frame + 4);
             ctx.wr32(frame + 0x20, kind);
             ctx.wr32(frame + 0x24, cur);
-            let regs = Regs { eax: args, edx: node.addr, edi: t.addr, esi: n, ebx: 8 + 4 * n, ..Regs::default() };
+            let call = StepCall { args, node: node.addr, task: t.addr };
             // The call is made from the frame itself (the port's reserved stack ends below it).
-            let regs = ctx.with_stack(4u32.wrapping_neg(), |ctx, _| ctx.call(cmd, regs, &[]));
-            node = ScriptNode::from_addr(regs.edx);
-            t = Task::from_addr(regs.edi);
+            let result = ctx.with_stack(4u32.wrapping_neg(), |ctx, _| {
+                routines::step(ctx, cmd, call).unwrap_or_else(|| {
+                    // A function that is no step of the original's script: called by its address, with the
+                    // registers the original has there; it reads two of them back.
+                    let regs =
+                        Regs { eax: args, edx: call.node, edi: call.task, esi: n, ebx: 8 + 4 * n, ..Regs::default() };
+                    let regs = ctx.call(cmd, regs, &[]);
+                    (node, t) = (ScriptNode::from_addr(regs.edx), Task::from_addr(regs.edi));
+                    regs.eax
+                })
+            });
             if t.b5e(ctx) != 0 {
                 return 0;
             }
-            store_result(ctx, node, t, regs.eax);
-            regs.eax
+            store_result(ctx, node, t, result);
+            result
         } else {
             // Resuming after a sub-task: its result is in [`Task::value`].
             if t.sub_command(ctx) != 0 {

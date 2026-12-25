@@ -2,11 +2,11 @@
 //! planner, the clan setup at the start of a mission, the hand-over of a unit's events to its
 //! squad, and the zone target list. Roles of fields are *unverified* unless a port says so.
 
-use super::{control, squads, tasks, zones};
+use super::{control, routines, squads, tasks, zones};
 use crate::layout::TICK_COUNTER;
 use crate::layout::ai::{
     AI_BIG_ATTACK, AI_BUILDING_VALUES, AI_MIN_DEFENCE, AI_MIN_STOCK, AI_SMALL_ATTACK, AI_TASK_PERIOD, AI_UNIT_VALUES,
-    AiClanB, AiClanC, Squad, TRAIN_LISTS, UNIT_TYPE_MASK_BYTES, ai_zone,
+    AiClanB, AiClanC, HANDLER_TABLES, Squad, SquadHandlers, TRAIN_LISTS, UNIT_TYPE_MASK_BYTES, ai_zone,
 };
 use crate::layout::buildings::Building;
 use crate::layout::players::ClanState;
@@ -14,9 +14,6 @@ use crate::layout::research::{AGRICULTURE, RELIGION};
 use crate::layout::units::{Unit, unit};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::rules::Fix;
-
-/// Per squad kind, a pointer to a table of event handlers (guest functions).
-pub(crate) const HANDLER_TABLES: u32 = 0x498e94;
 
 fn unit_rec(ctx: &Ctx, slot: u32) -> Unit {
     unit(ctx, slot)
@@ -424,12 +421,7 @@ pub fn unit_event(ctx: &mut Ctx, slot: u16, event: u8, arg: u16) {
             join_kind_0(ctx, s);
         }
         0x48 | 0x49 | 0x4c => {
-            let off = match event {
-                0x48 => 0,
-                0x49 => 8,
-                _ => 0xc,
-            };
-            if let Some(handler) = handler(ctx, sq, off) {
+            if let Some(handler) = handler(ctx, sq, event) {
                 call_handler(ctx, handler, sq, s, arg as u32);
             }
         }
@@ -437,8 +429,8 @@ pub fn unit_event(ctx: &mut Ctx, slot: u16, event: u8, arg: u16) {
             if sq.addr == 0 {
                 return;
             }
-            if let Some(handler) = handler(ctx, sq, 4) {
-                sq = Squad::from_addr(call_handler(ctx, handler, sq, s, 0).ecx);
+            if let Some(handler) = handler(ctx, sq, event) {
+                sq = call_handler(ctx, handler, sq, s, 0);
             }
             let zone = sq.dc(ctx) as u32;
             if zone != u32::MAX {
@@ -451,7 +443,7 @@ pub fn unit_event(ctx: &mut Ctx, slot: u16, event: u8, arg: u16) {
             }
             if sq.b1b(ctx) == 0xff {
                 crate::units::lifecycle::flee_to_storage(ctx, slot);
-            } else if let Some(handler) = handler(ctx, sq, 0x10) {
+            } else if let Some(handler) = handler(ctx, sq, event) {
                 call_handler(ctx, handler, sq, s, 0);
             }
         }
@@ -459,9 +451,9 @@ pub fn unit_event(ctx: &mut Ctx, slot: u16, event: u8, arg: u16) {
     }
 }
 
-/// Handler `off` of the squad `sq`'s kind, when it has a kind (0xff: none) and the handler is set.
-/// 0 for no squad.
-fn handler(ctx: &mut Ctx, sq: Squad, off: u32) -> Option<u32> {
+/// The address of the handler for `event` (0x48 to 0x4c) of the squad `sq`'s kind, when it has a kind
+/// (0xff: none) and the handler is set.
+fn handler(ctx: &mut Ctx, sq: Squad, event: u8) -> Option<u32> {
     if sq.addr == 0 {
         return None;
     }
@@ -469,15 +461,26 @@ fn handler(ctx: &mut Ctx, sq: Squad, off: u32) -> Option<u32> {
     if kind == 0xff {
         return None;
     }
-    let table = ctx.rd32(HANDLER_TABLES.wrapping_add(kind * 4));
-    let h = ctx.rd32(table.wrapping_add(off));
+    let handlers = SquadHandlers::from_addr(HANDLER_TABLES.get(ctx, kind));
+    let h = match event {
+        0x48 => handlers.event_48(ctx),
+        0x49 => handlers.event_49(ctx),
+        0x4a => handlers.event_4a(ctx),
+        0x4b => handlers.event_4b(ctx),
+        _ => handlers.event_4c(ctx),
+    };
     (h != 0).then_some(h)
 }
 
-/// Calls a squad kind's handler. The original keeps the squad in ECX across the call, so the
-/// handler is entered with it and ECX is read back after it.
-fn call_handler(ctx: &mut Ctx, handler: u32, sq: Squad, slot: u32, arg: u32) -> Regs {
-    ctx.call(handler, Regs { eax: slot, edx: arg, ecx: sq.addr, ..Regs::default() }, &[])
+/// Calls a squad kind's handler ([`routines::handle`]) and returns the squad, which the original keeps in ECX
+/// across the call. An address that is not in the table is called as it is, entered with ECX, which is read
+/// back.
+fn call_handler(ctx: &mut Ctx, handler: u32, sq: Squad, slot: u32, arg: u32) -> Squad {
+    if routines::handle(ctx, handler, slot, arg).is_some() {
+        return sq;
+    }
+    let regs = ctx.call(handler, Regs { eax: slot, edx: arg, ecx: sq.addr, ..Regs::default() }, &[]);
+    Squad::from_addr(regs.ecx)
 }
 
 /// The weight of research area `i` as a signed number; one past the last reads

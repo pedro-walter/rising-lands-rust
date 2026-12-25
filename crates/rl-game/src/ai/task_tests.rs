@@ -92,6 +92,18 @@ fn a_task_runs_its_steps_until_it_ends_and_is_given_back() {
 }
 
 #[test]
+fn a_function_that_is_no_step_runs_by_its_address() {
+    let mut b = ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    entry(c, KIND, 10);
+    // `always_zero` is an empty hook that the original's script does not name.
+    node(c, 10, 0x4826a4, &[], 1, 0, DONE, GIVE_UP);
+    let t = start(c, KIND, [7; 3]);
+    assert_eq!((run(c), listed(c), key(c, t, 0), key(c, t, 1)), (EMPTY, vec![], 0, 7));
+}
+
+#[test]
 fn every_end_of_a_script_frees_its_task() {
     for end in [GIVE_UP, DONE, SORRY, 3] {
         let mut b = ai_world();
