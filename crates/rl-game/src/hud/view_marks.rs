@@ -343,9 +343,9 @@ mod tests {
         VIEW_W.set(&mut ctx, 20);
         VIEW_H.set(&mut ctx, 10);
         // Clan 0 allied with clan 2; the pair flag of (0, 3) set.
-        crate::layout::players::PLAYERS_PTR.set(&mut ctx, 0x0090_0000);
-        crate::layout::players::player(&ctx, 0).set_ally_mask(&mut ctx, 1 << 2);
-        ctx.wr32(crate::layout::players::PAIR_FLAGS + 3 * 4, 1);
+        crate::players::alloc_players(&mut ctx);
+        crate::layout::players::player(0).set_ally_mask(&mut ctx, 1 << 2);
+        crate::layout::players::pair_flag_of(0, 3).set_ticks(&mut ctx, 1);
         draw_clan_marks(&mut ctx, 0);
         let (x0, y) = (19 * 32 - 0x50, 9 * 32);
         let mark = |ctx: &Ctx, other: u32| pixel(ctx, x0 + 0x14 * other, y);

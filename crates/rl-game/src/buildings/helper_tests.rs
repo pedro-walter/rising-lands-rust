@@ -1,5 +1,5 @@
 use super::*;
-use crate::layout::players::{PLAYERS_PTR, player};
+use crate::layout::players::player;
 use crate::port::testing::FlatBackend;
 
 const TERRAIN: u32 = 0x60_0000;
@@ -205,8 +205,8 @@ fn building_field_accessors() {
 fn enemy_depends_on_construction_and_alliance() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    PLAYERS_PTR.set(&mut ctx, 0x62_0000);
-    player(&ctx, 2).set_ally_mask(&mut ctx, 0b0001);
+    crate::players::alloc_players(&mut ctx);
+    player(2).set_ally_mask(&mut ctx, 0b0001);
     Building::at(1).set_owner(&mut ctx, 2);
     Building::at(2).set_owner(&mut ctx, 3);
     Building::at(3).set_owner(&mut ctx, OWNER_UNDER_CONSTRUCTION);

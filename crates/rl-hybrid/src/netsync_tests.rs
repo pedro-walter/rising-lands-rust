@@ -6,6 +6,7 @@ use super::*;
 use crate::core::{wr_bytes, wr32};
 use crate::env_tests::temp_dir;
 use crate::testing::com_core;
+use rl_game::layout::players::PLAYERS_PTR;
 use rl_host::dplay::{Event, Network, Objects};
 use std::cell::Cell;
 use std::rc::Rc;

@@ -1276,7 +1276,7 @@ fn only_humans_are_raided_when_the_ini_says_so() {
     let c = &mut ctx;
     let s = seeker(c, 0x14);
     chances(c, [0, 100, 0]);
-    player(c, 3).set_controller(c, CONTROLLER_AI);
+    player(3).set_controller(c, CONTROLLER_AI);
     // Two computer clans are drawn, then the human one, then the roll and the storage.
     let clans = |r: [u32; 3]| r.map(|r| (r + 1) & 3) == [2, 3, 1];
     for (flag, clan) in [(0, 2), (1, 1)] {

@@ -14,6 +14,8 @@ struct at the wrong time panics. The original's memory (the **shadow**) stays al
    `f64`, addresses of fields (`.._addr`) and a record for "nobody".
    A table at a fixed address keeps its base and count (`view! { pub Storage @ 0x4dfb2c, owned StorageRecord, stride 6, count 4 { .. } }`, P6-31): the original
    does not check a clan, and a handle past the count is the memory there, as in the original.
+   A table in a heap block has no such place: an index past it panics. Where the original reaches one (a clan it does not check), the port works out the address in
+   `with_memory` (`players::beyond`, P6-36). **Look at the unchecked tables in front of the moved one too**: what runs past them reads the old place (`sections::field`).
    Write the `Part`: `fields`, `size` (0 while the heap block is not allocated), `read` and `write` at the original's
    offsets. An address becomes a `Ref` (`reference`). Add it to `State` and to its `parts` and `parts_mut`.
    This gives export, import and the digest. Model: `projectiles.rs`.
@@ -24,6 +26,7 @@ struct at the wrong time panics. The original's memory (the **shadow**) stays al
    when it is used again, and the original does not clear them). The original leaves the pointer of a freed block as it is: note that it is freed and answer no `fields`
    until it is allocated again, or an import takes the bytes of the block's next user.
 5. Host code (`rl-hybrid`, `rising-lands`) that reads a moved field: `core.with_memory(..)`, or `core.bridge.state()` if it runs every frame.
+   What itself runs on exported memory (the console) has no handles there: read and change whole records as bytes (`players::in_memory`, `change_in_memory`).
 
 ## Checks
 
@@ -56,7 +59,7 @@ nothing per slice but these:
   recorded with such a field, the `#[port]` alone goes through `ctx.with_memory(..)` (`savefile::write_port`) or finds the field with `ctx.reference(..)`
   (`misc::bits::set_bit_at`); the function that Rust calls stays strict.
 
-The ignored test of `crates/rl-game/src/difftest/moved_tests.rs` puts what the original did in every recorded call that touches the projectiles or the economy through the structs, without the ports:
+The ignored test of `crates/rl-game/src/difftest/moved_tests.rs` puts what the original did in every recorded call that touches the projectiles, the economy or the players through the structs, without the ports:
 `RL_FIXTURES=<dir> cargo test --release -p rl-game recorded_calls -- --ignored --nocapture`.
 
 **Ledger.** What cannot go through is retired in `inventory/retired_fixtures.csv`: address, which calls, what the adapter lacks, the unit test that checks it instead (it must exist).

@@ -3,13 +3,12 @@
 
 use crate::core::{AsCore, Console, Core, rd_bytes, rd32, wr_bytes, wr32};
 use rl_game::layout::economy::StockEntry;
+use rl_game::players;
 use rl_game::rules::Rules;
 use rl_host::dplay::Message;
 
 /// Per-player resource table: 8-byte entries indexed `player * 4 + kind`, current amount at +2 (u16).
 const RES_TABLE: u32 = StockEntry::BASE;
-/// Pointer to the player records.
-const PLAYERS: u32 = 0x5080a8;
 const RES_NAMES: [&str; 4] = ["metal", "comida", "pedra", "extra"];
 
 fn res_addr(kind: u32, player: u32) -> u32 {
@@ -283,7 +282,6 @@ fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
             }
             format!("{n} REGISTROS EM {a:#x}")
         }
-        // Player records (0x14 bytes at [0x5080a8]): controller (+1), ally mask (+6), attitude toward each clan (+0xc, i16).
         // `purge [clan]`: removes every unit of that clan (default 4, the black clan) the way a spent thief goes: the
         // game's own order reset (`FUN_00457058`, AX = slot) and then state 0. For the black clan it also empties the
         // wave bookkeeping (live monsters `0x50b178`, queued squads `0x50b134`, pending actions `0x50ae80`).
@@ -310,11 +308,15 @@ fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
             format!("{n} unidades removidas (jogador {owner})")
         }
         ["clas"] => {
-            let base = rd32(uc, PLAYERS);
-            for p in 0..4u32 {
-                let r = rd_bytes(uc, base + p * 0x14, 0x14);
-                let att: Vec<i16> = (0..4).map(|o| i16::from_le_bytes([r[0xc + o * 2], r[0xd + o * 2]])).collect();
-                eprintln!("[clan] {p} ctrl={} aliados={:04b} atitude={att:?}", r[1], r[6] & 15);
+            let c = uc.core();
+            for clan in 0..4u32 {
+                let p = players::in_memory(c, clan);
+                eprintln!(
+                    "[clan] {clan} ctrl={} aliados={:04b} atitude={:?}",
+                    p.controller,
+                    p.ally_mask & 15,
+                    p.attitude
+                );
             }
             "OK".into()
         }
@@ -323,12 +325,11 @@ fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
             if a > 3 || b > 3 {
                 return "CLA 0-3".into();
             }
-            let addr = rd32(uc, PLAYERS) + a * 0x14 + 0xc + b * 2;
+            let c = uc.core_mut();
             if let Some(v) = rest.first().and_then(|v| v.parse::<i16>().ok()) {
-                wr_bytes(uc, addr, &v.to_le_bytes());
+                players::change_in_memory(c, a, |p| p.attitude[b as usize] = v);
             }
-            let v = rd_bytes(uc, addr, 2);
-            format!("atitude[{a}][{b}] = {}", i16::from_le_bytes([v[0], v[1]]))
+            format!("atitude[{a}][{b}] = {}", players::in_memory(c, a).attitude[b as usize])
         }
         // `owner <from> <to> [type]`: gives every building of clan `from` (optionally only of that type, 9 = wall) to clan `to`.
         // Allied buildings cannot be attacked (FUN_0041a61c), so this frees e.g. the allied walls of mission 23.
@@ -353,14 +354,14 @@ fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
             if a > 3 || b > 3 {
                 return "CLA 0-3".into();
             }
-            let addr = rd32(uc, PLAYERS) + a * 0x14 + 6;
-            let mut m = rd_bytes(uc, addr, 1)[0];
+            let c = uc.core_mut();
+            let mut m = players::in_memory(c, a).ally_mask;
             match rest.first() {
                 Some(&"1") => m |= 1 << b,
                 Some(&"0") => m &= !(1 << b),
                 _ => {}
             }
-            wr_bytes(uc, addr, &[m]);
+            players::change_in_memory(c, a, |p| p.ally_mask = m);
             format!("{a} aliado de {b}: {}", m >> b & 1)
         }
         // `grudge <vitima> <ofensor> <evento 0-21>`: fires one of the game's goodwill events (table at 0x497288).
@@ -564,11 +565,12 @@ mod port_tests {
 mod tests {
     use super::*;
     use crate::testing::{Call, Idle, bare_core};
+    use rl_game::layout::players::PLAYERS_PTR;
 
     /// Guest with player records at 0x590000 and the resource table zeroed.
     fn game() -> Idle {
         let mut m = Idle::new(bare_core());
-        wr32(&mut m, PLAYERS, 0x59_0000);
+        PLAYERS_PTR.set(m.core_mut(), 0x59_0000);
         m
     }
 

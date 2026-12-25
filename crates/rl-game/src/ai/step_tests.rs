@@ -18,11 +18,11 @@ const REC: AiClan = AiClan::at(super::test_world::CLAN);
 const PAIR_STATE: u32 = 0x4e_2918;
 
 fn ally(ctx: &mut Ctx, clan: u8, mask: u8) {
-    player(ctx, clan as u32).set_ally_mask(ctx, mask);
+    player(clan as u32).set_ally_mask(ctx, mask);
 }
 
 fn masks(ctx: &mut Ctx) -> [u8; 3] {
-    [0, 1, 2].map(|c| player(ctx, c).ally_mask(ctx))
+    [0, 1, 2].map(|c| player(c).ally_mask(ctx))
 }
 
 #[test]

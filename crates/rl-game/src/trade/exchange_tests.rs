@@ -129,6 +129,7 @@ fn a_hopeless_or_desperate_ai_only_drops_from_the_short_list() {
 fn an_ai_short_of_food_or_stone_keeps_its_miners_or_masons_at_home() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
+    crate::players::alloc_players(&mut ctx);
     for t in [5, 7] {
         ctx.wr8(GIVEN_FLAGS + t, 1);
         ctx.wr16(GIVEN_UNITS + t * 2, 2);
@@ -159,8 +160,8 @@ fn an_ai_asks_for_what_it_misses_up_to_what_the_other_side_holds() {
     }
     SIDE.set(&mut ctx, 0, 1);
     PARTNER.set(&mut ctx, 0, 1);
-    crate::layout::players::PLAYERS_PTR.set(&mut ctx, 0x61_0000);
-    crate::layout::players::player(&ctx, 1).set_controller(&mut ctx, 1);
+    crate::players::alloc_players(&mut ctx);
+    crate::layout::players::player(1).set_controller(&mut ctx, 1);
     stock(0, FOOD).set_amount(&mut ctx, 40);
     for (kind, have) in [(METAL_SCRAPS, 3), (FOOD, 100), (STONE, 100)] {
         stock(1, kind).set_amount(&mut ctx, have);

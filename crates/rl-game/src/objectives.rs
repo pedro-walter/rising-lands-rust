@@ -284,6 +284,7 @@ mod tests {
     fn rivals_and_buildings_in_zones() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
+        crate::players::alloc_players(&mut ctx);
         empty(&mut ctx);
         // Type 5: clan 2 still has a count.
         slot(&mut ctx, 0, 5, 0, [0xff; 3]);

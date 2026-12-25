@@ -611,7 +611,7 @@ fn every_computer_clan_has_its_own_economy() {
     let mut b = ai_world();
     let mut ctx = b.ctx();
     let c = &mut ctx;
-    player(c, 3).set_controller(c, CONTROLLER_AI);
+    player(3).set_controller(c, CONTROLLER_AI);
     stock_up(c, AI, 1, 2, 3);
     stock_up(c, 3, 4, 5, 6);
     let u: Unit = put(c, 1, 3, WORKER, 0x1010);

@@ -20,6 +20,7 @@
 
 use crate::digest::{self, Field, Source, UNRESOLVED, stand_in};
 use crate::economy::Economy;
+use crate::players::{Local, Players};
 use crate::projectiles::Projectiles;
 use crate::rng::Rng;
 use rl_mem::{HEAP_BASE, Mem};
@@ -35,6 +36,8 @@ pub struct State {
     pub rng: Owned<Rng>,
     pub projectiles: Owned<Projectiles>,
     pub economy: Owned<Economy>,
+    pub players: Owned<Players>,
+    pub local: Owned<Local>,
     /// Not the original's, so no [`Part`]: what fix C42 draws with.
     pub mark_ground: crate::hud::MarkGround,
     /// Not the original's either: the tasks that fix C46 has reported and that still go round.
@@ -49,20 +52,32 @@ pub struct State {
 }
 
 /// How many parts there are.
-pub const PARTS: usize = 3;
+pub const PARTS: usize = 5;
 
 impl State {
     fn parts(&self) -> [&dyn Part; PARTS] {
-        [&self.rng.part, &self.projectiles.part, &self.economy.part]
+        [&self.rng.part, &self.projectiles.part, &self.economy.part, &self.players.part, &self.local.part]
     }
 
     fn parts_mut(&mut self) -> [&mut dyn Part; PARTS] {
-        [&mut self.rng.part, &mut self.projectiles.part, &mut self.economy.part]
+        [
+            &mut self.rng.part,
+            &mut self.projectiles.part,
+            &mut self.economy.part,
+            &mut self.players.part,
+            &mut self.local.part,
+        ]
     }
 
     /// Which parts the ports have used ([`Owned`]).
     pub fn used(&self) -> [bool; PARTS] {
-        [self.rng.used.get(), self.projectiles.used.get(), self.economy.used.get()]
+        [
+            self.rng.used.get(),
+            self.projectiles.used.get(),
+            self.economy.used.get(),
+            self.players.used.get(),
+            self.local.used.get(),
+        ]
     }
 
     /// [`State::import`] under check, telling `done` after each part which it was.
@@ -87,6 +102,16 @@ impl State {
     /// The moved fields, each with its part.
     pub(crate) fn fields(&self) -> impl Iterator<Item = (&dyn Part, &'static Field)> {
         self.parts().into_iter().flat_map(|p| p.fields().iter().map(move |n| (p, named(n))))
+    }
+
+    /// Sets byte `at` of a field, for tests that have the original's bytes and no accessor.
+    #[cfg(test)]
+    pub(crate) fn poke(&mut self, field: &str, at: u32, b: u8) {
+        let part = self.parts_mut().into_iter().find(|p| p.fields().contains(&field)).expect("a moved field");
+        let mut bytes = vec![0; part.size(field) as usize];
+        part.write(field, &mut Writer { bytes: &mut bytes, seen: None, to: None });
+        bytes[at as usize] = b;
+        part.read(field, &mut Reader { bytes: &bytes, seen: None, mem: &rl_mem::Flat::new(), block: &|_| None });
     }
 
     /// Where the moved fields are in memory, `[lo, hi)`, in address order.

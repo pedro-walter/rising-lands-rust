@@ -88,8 +88,9 @@ mod tests {
         assert_eq!(m.rd8(0x40_5000 + 2 * 0x114 + 2), 7);
         // Player attitude [a][b] at +0xc + b*2.
         m.wr32(players::PLAYERS_PTR.addr, 0x40_6000);
-        players::player(&m, 1).set_attitude(&mut m, 3, -25);
+        crate::players::change_in_memory(&mut m, 1, |p| p.attitude[3] = -25);
         assert_eq!(m.rd16(0x40_6000 + 0x14 + 0xc + 6), (-25i16) as u16);
+        assert_eq!(crate::players::in_memory(&m, 1).attitude, [0, 0, 0, -25]);
         // Objective 9 type, done flag.
         objectives::Objective::at(9).set_kind(&mut m, 0xff);
         objectives::OBJECTIVE_DONE.set(&mut m, 9, 1);

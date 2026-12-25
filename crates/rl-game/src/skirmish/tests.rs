@@ -27,7 +27,7 @@ fn board(map: &str) -> FlatBackend {
         unit(c, i).set_state(c, 0);
     }
     for clan in 0..4u32 {
-        player(c, clan).set_controller(c, if clan == 0 { CONTROLLER_HUMAN } else { CONTROLLER_AI });
+        player(clan).set_controller(c, if clan == 0 { CONTROLLER_HUMAN } else { CONTROLLER_AI });
         let b = Building::at(10 + clan);
         b.set_state(c, 5);
         b.set_owner(c, clan as u8);
@@ -110,7 +110,7 @@ fn a_skirmish_furnishes_the_map_for_its_rivals_and_empties_the_other_seats() {
     let mut b = board("crane.net");
     let mut ctx = b.ctx();
     let c = &mut ctx;
-    player(c, 3).set_controller(c, CONTROLLER_NONE);
+    player(3).set_controller(c, CONTROLLER_NONE);
     let human = stock_of(0, FOOD).amount(c);
     c.state_mut().skirmish = Some(CRANE);
     furnish(c, PATH);
@@ -162,12 +162,12 @@ fn a_network_game_gets_the_places_for_its_computer_clans_only() {
     assert_eq!(before(c), untouched);
     SELECTION_BYTE.set(c, 1);
     for clan in 1..4 {
-        player(c, clan).set_controller(c, if clan == 1 { CONTROLLER_HUMAN } else { CONTROLLER_NONE });
+        player(clan).set_controller(c, if clan == 1 { CONTROLLER_HUMAN } else { CONTROLLER_NONE });
     }
     furnish(c, PATH);
     assert_eq!(before(c), untouched);
     assert!(!on_network_map(c));
-    player(c, 2).set_controller(c, CONTROLLER_AI);
+    player(2).set_controller(c, CONTROLLER_AI);
     furnish(c, PATH);
     assert_eq!(before(c), (places::PLACES[4].1.sites[2].len() as u16, untouched.1, untouched.2));
     assert_eq!(stock_of(2, FOOD).amount(c), Level::Normal.stock().0);
@@ -186,7 +186,7 @@ fn a_rival_without_buildings_is_out_and_the_last_one_ends_it() {
     let mut ctx = b.ctx();
     let c = &mut ctx;
     // An alliance does not count as a victory.
-    player(c, 0).set_ally_mask(c, 0b1111);
+    player(0).set_ally_mask(c, 0b1111);
     assert!(!check(c));
     CLAN_COUNT_B.set(c, 1, 0);
     assert!(!check(c));

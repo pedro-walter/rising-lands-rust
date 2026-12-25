@@ -8,7 +8,7 @@ use crate::layout::map::{
     FOG_MAPS, Footprint, PLANE_PTRS, TILE_AUX_PTR, TILE_CLASS_PTR, TILE_FLAGS_PTR, TILE_IMAGES_PTR,
 };
 use crate::layout::messages::{MSG_FULL, MSG_READ, MSG_WRITE};
-use crate::layout::players::STEAL_COUNTER;
+use crate::layout::players::Thefts;
 use crate::layout::units::{UNIT_BLOCKS_PTR, Unit, UnitStats, unit};
 use crate::port::{Ctx, Mem, port};
 use crate::rules::Fix;
@@ -257,7 +257,7 @@ const UNIT_SLOTS: u32 = 0x320;
 const UNIT_BLOCK_BYTES: u32 = 0x200;
 
 /// Guest `0x46b01e`: loads the units from the open file. Clears the unit lists
-/// ([`crate::lists::clear_lens`]) and sets the four [`STEAL_COUNTER`] bytes to 0x32. Then reads
+/// ([`crate::lists::clear_lens`]) and sets the four [`Thefts`] bytes to 0x32. Then reads
 /// the record count and the record size (words), and for each record its slot (a word) and
 /// `size` bytes into that slot of the unit table, clearing the list flag (+0xbd), +0x110 and
 /// setting +0x104 to -1. Finally reads the 0x320 blocks of 0x200 bytes.
@@ -265,7 +265,7 @@ const UNIT_BLOCK_BYTES: u32 = 0x200;
 pub fn read_units(ctx: &mut Ctx) {
     crate::lists::clear_lens(ctx);
     for i in 0..4 {
-        STEAL_COUNTER.set(ctx, i, 0x32);
+        Thefts::at(i).set_left(ctx, 0x32);
     }
     ctx.with_stack(0xc, |ctx, esp| {
         read(ctx, esp + 4, 2);
@@ -291,7 +291,7 @@ pub fn read_units(ctx: &mut Ctx) {
 }
 
 /// Guest `0x46acbf`: loads the units like [`read_units`] but with the per-unit tail of the saved
-/// game: the same list clearing and [`STEAL_COUNTER`] setting, then per record its slot (a word),
+/// game: the same list clearing and [`Thefts`] setting, then per record its slot (a word),
 /// the first 0x8c bytes into the slot, a jump of 0x200 bytes ahead in the file, and the rest
 /// (record size less 0x28c bytes) after the first 0x8c of the slot; the list flag (+0xbd) of the
 /// slot numbered by the loop count (not the slot read, except with fix C35) is cleared. A slot in use is then
@@ -308,7 +308,7 @@ pub fn read_units_resetting(ctx: &mut Ctx) {
         // A call from here pushes its return address below the locals.
         crate::lists::clear_lens(ctx);
         for i in 0..4 {
-            STEAL_COUNTER.set(ctx, i, 0x32);
+            Thefts::at(i).set_left(ctx, 0x32);
         }
         read(ctx, esp + 4, 2);
         read(ctx, esp, 2);

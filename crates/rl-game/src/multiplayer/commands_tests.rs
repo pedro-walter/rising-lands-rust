@@ -2,6 +2,7 @@
 //! runs, on copies of the same game, must leave the same memory.
 
 use super::commands::run_command;
+use crate::bridge::State;
 use crate::buildings::test_world::*;
 use crate::layout::sprites::RECORD_PTRS;
 use crate::layout::trade::{OFFER_STOCK, OFFER_UNITS, PARTNER, SLOTS, STOCK_ROW, UNIT_ROW, WANT_STOCK, WANT_UNITS};
@@ -71,6 +72,11 @@ fn image(b: &FlatBackend) -> Vec<u8> {
     v
 }
 
+/// The game now: its memory, and what structs own.
+fn copy(b: &FlatBackend) -> (Vec<u8>, State) {
+    (image(b), b.state.clone())
+}
+
 /// The first addresses where the two games differ.
 fn differences(a: &[u8], b: &[u8]) -> Vec<u32> {
     (0..a.len()).filter(|&i| a[i] != b[i]).take(8).map(|i| rl_mem::IMAGE_BASE + i as u32).collect()
@@ -88,23 +94,24 @@ fn same_as_after(prepare: impl Fn(&mut Ctx), words: [u16; 5], direct: impl Fn(&m
             ctx.wr16(BLOCKS_AT + i * 2, w);
         }
     }
-    let before = image(&b);
+    let before = copy(&b);
     {
         let mut ctx = b.ctx();
         direct(&mut ctx);
-        assert!(image_changed(&ctx, &before), "command {:#x} changes nothing here", words[0]);
+        assert!(changed(&ctx, &before), "command {:#x} changes nothing here", words[0]);
         for i in 0..5 {
             ctx.wr16(BLOCKS_AT + i * 2, 0);
         }
     }
     run_command(&mut a.ctx(), HUMAN);
     assert_eq!(differences(&image(&a), &image(&b)), [0u32; 0], "command {:#x}", words[0]);
+    assert_eq!(a.state, b.state, "command {:#x}", words[0]);
 }
 
-fn image_changed(ctx: &Ctx, before: &[u8]) -> bool {
-    let mut now = vec![0; before.len()];
+fn changed(ctx: &Ctx, before: &(Vec<u8>, State)) -> bool {
+    let mut now = vec![0; before.0.len()];
     ctx.rd_bytes(rl_mem::IMAGE_BASE, &mut now);
-    now != before
+    now != before.0 || *ctx.state() != before.1
 }
 
 fn plain(words: [u16; 5], direct: impl Fn(&mut Ctx)) {
@@ -189,12 +196,12 @@ fn an_unknown_way_of_command_0x10_does_nothing() {
     ctx.wr16(BLOCKS_AT, 0x10);
     ctx.wr16(BLOCKS_AT + 2, 2);
     ctx.wr16(BLOCKS_AT + 4, THEIRS);
-    let mut before = image(&game());
+    let mut before = copy(&game());
     // The record block is all that changes, back to what it was.
     let at = (BLOCKS_AT - rl_mem::IMAGE_BASE) as usize;
-    before[at..at + 10].fill(0);
+    before.0[at..at + 10].fill(0);
     run_command(&mut ctx, HUMAN);
-    assert!(!image_changed(&ctx, &before));
+    assert!(!changed(&ctx, &before));
 }
 
 #[test]
@@ -263,14 +270,13 @@ fn only_the_players_own_quit_command_changes_its_screen() {
     let mut ctx = b.ctx();
     LIST_OWNER.set(&mut ctx, OTHER);
     ctx.wr16(BLOCKS_AT, 0xd);
-    let mut before = image(&game());
-    let owner = (LIST_OWNER.addr - rl_mem::IMAGE_BASE) as usize;
-    before[owner] = OTHER;
+    let mut before = copy(&game());
+    before.1.local.clan.clan = OTHER;
     // The record block is all that changes, back to what it was.
     let at = (BLOCKS_AT - rl_mem::IMAGE_BASE) as usize;
-    before[at..at + 10].fill(0);
+    before.0[at..at + 10].fill(0);
     run_command(&mut ctx, HUMAN);
-    assert!(!image_changed(&ctx, &before));
+    assert!(!changed(&ctx, &before));
 }
 
 #[test]
@@ -283,11 +289,11 @@ fn a_command_out_of_range_only_clears_the_block() {
             c.wr16(BLOCKS_AT + i * 2, w);
         }
         c.wr16(BLOCKS_AT + 10, 0x77);
-        let mut before = image(&game());
+        let mut before = copy(&game());
         let at = (BLOCKS_AT - rl_mem::IMAGE_BASE) as usize;
-        before[at + 10] = 0x77;
+        before.0[at + 10] = 0x77;
         run_command(c, HUMAN);
-        assert!(!image_changed(c, &before), "{command:#x}");
+        assert!(!changed(c, &before), "{command:#x}");
     }
     // Another clan's block is left alone.
     let mut b = game();

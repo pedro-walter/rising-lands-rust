@@ -5,7 +5,7 @@ use crate::layout::CAMPAIGN_MISSION;
 use crate::layout::map::{MINIMAP_H, MINIMAP_W, MINIMAP_X, MINIMAP_Y};
 use crate::layout::messages::{MSG_READ, MSG_WRITE};
 use crate::layout::misc::{LIST_COUNT, SLOT_FIRST, SLOT_LAST, Slot};
-use crate::layout::players::PAIR_FLAGS;
+use crate::layout::players::pair_flag_of;
 use crate::layout::video::{RECT_H, RECT_W, RECT_X, RECT_Y};
 use crate::port::testing::FlatBackend;
 
@@ -184,7 +184,7 @@ fn each_other_clan_with_a_pair_flag_gets_a_slot() {
     LIST_OWNER.set(c, 0);
     // Flags of the list owner with itself and with clans 1 and 3.
     for clan in [0, 1, 3] {
-        c.wr32(PAIR_FLAGS + clan * 4, 5);
+        pair_flag_of(0, clan).set_ticks(c, 5);
     }
     layout_slots(c, 1);
     assert_eq!(slot(c, 0x1c), [0, 0, 1, 1], "not the owner's own");

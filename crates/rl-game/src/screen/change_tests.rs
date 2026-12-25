@@ -95,9 +95,9 @@ fn a_new_game_starts_over_with_the_research_and_the_players() {
     let mut s = Stage::new("new-game", 3);
     let c = &mut s.ctx();
     LIST_OWNER.set(c, 3);
-    player(c, 1).set_controller(c, 0);
+    player(1).set_controller(c, 0);
     set_screen(c, 3, 2);
-    assert_eq!((LIST_OWNER.get(c), player(c, 0).controller(c), player(c, 1).controller(c)), (0, 1, 2));
+    assert_eq!((LIST_OWNER.get(c), player(0).controller(c), player(1).controller(c)), (0, 1, 2));
 }
 
 #[test]
@@ -349,7 +349,7 @@ fn one_player_starts_a_campaign_or_loads_a_game() {
         assert_eq!(SELECTION_BYTE.get(c), 0);
         if index < 2 {
             assert_eq!((CAMPAIGN_MISSION.get(c), LIST_OWNER.get(c), DEFAULT_TABLE_DIRTY.get(c)), (1, 0, 1));
-            assert_eq!([0, 1, 2, 3].map(|clan| player(c, clan).controller(c)), [1, 2, 2, 2]);
+            assert_eq!([0, 1, 2, 3].map(|clan| player(clan).controller(c)), [1, 2, 2, 2]);
         } else {
             assert_eq!((CAMPAIGN_MISSION.get(c), LIST_OWNER.get(c)), (7, 2));
         }

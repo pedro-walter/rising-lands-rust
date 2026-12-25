@@ -420,7 +420,7 @@ fn the_first_unit_is_kept_until_a_hostile_one_comes() {
     assert_eq!(kept, [(5, 0, 1), (5, 0, 1), (7, 1, 3), (7, 1, 3)]);
     // An ally is not hostile (its own view of the clan counts).
     listing(&mut ctx);
-    player(&ctx, AI as u32).set_ally_mask(&mut ctx, 1 << HUMAN);
+    player(AI as u32).set_ally_mask(&mut ctx, 1 << HUMAN);
     note_unit(&mut ctx, 9);
     assert_eq!(unit_kept(&ctx), (9, 0, 7));
 }

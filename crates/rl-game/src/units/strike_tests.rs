@@ -421,12 +421,12 @@ fn a_strike_from_above_passes_the_building_by() {
 /// Allies on both sides: every clan with every other.
 fn all_allied(ctx: &mut Ctx) {
     for clan in 0..4 {
-        player(ctx, clan).set_ally_mask(ctx, 0xf & !(1 << clan));
+        player(clan).set_ally_mask(ctx, 0xf & !(1 << clan));
     }
 }
 
 fn masks(ctx: &Ctx) -> [u8; 3] {
-    [0, 1, 2].map(|c| player(ctx, c).ally_mask(ctx))
+    [0, 1, 2].map(|c| player(c).ally_mask(ctx))
 }
 
 #[test]

@@ -71,7 +71,7 @@ fn unmanned_free_neutral_allied_and_type_0x11_buildings_are_no_threat() {
     assert_eq!(find_threat(&mut ctx, 1), 0xffff);
     manned(&mut ctx, 7, OTHER, BARRACKS, AT + 2);
     assert_eq!(find_threat(&mut ctx, 1), 7);
-    crate::layout::players::player(&ctx, OTHER as u32).set_ally_mask(&mut ctx, 1 << HUMAN);
+    crate::layout::players::player(OTHER as u32).set_ally_mask(&mut ctx, 1 << HUMAN);
     assert_eq!(find_threat(&mut ctx, 1), 0xffff, "allies are not shot at");
 }
 

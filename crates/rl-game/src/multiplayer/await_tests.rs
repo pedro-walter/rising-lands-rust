@@ -4,7 +4,7 @@ use super::commands::await_records;
 use super::fake_net::Fake;
 use crate::layout::SCREEN_ID;
 use crate::layout::multiplayer::*;
-use crate::layout::players::{CONTROLLER_HUMAN, PLAYERS_PTR, player};
+use crate::layout::players::{CONTROLLER_HUMAN, player};
 use crate::layout::sprites::RECORD_PTRS;
 use crate::layout::units::LIST_OWNER;
 use crate::port::testing::FlatBackend;
@@ -13,7 +13,6 @@ use crate::{memory, misc};
 use rl_host::dplay::Event;
 
 const BLOCKS_AT: u32 = 0x6f_0000;
-const PLAYERS: u32 = 0x61_0000;
 const BUFFER_SIZE: u32 = 0x20;
 
 fn block(clan: u32) -> u32 {
@@ -28,14 +27,14 @@ fn game(net: &Fake) -> FlatBackend {
     let c = &mut ctx;
     misc::set_selection(c, 1);
     DPLAY_OBJECT.set(c, 1);
-    PLAYERS_PTR.set(c, PLAYERS);
+    crate::players::alloc_players(c);
     REMOTE_COUNT.set(c, 3);
     for i in 0..4 {
         c.wr32(RECORD_PTRS + i * 4, block(i));
     }
     for i in 0..3 {
-        player(c, i).set_controller(c, CONTROLLER_HUMAN);
-        player(c, i).set_net_id(c, 50 + i);
+        player(i).set_controller(c, CONTROLLER_HUMAN);
+        player(i).set_net_id(c, 50 + i);
         REMOTE_IDS.set(c, i, 50 + i);
         REMOTE_HANDLES.set(c, i, 0x500 + i);
     }
@@ -158,7 +157,7 @@ fn a_player_who_left_is_given_an_empty_record() {
     c.wr32(SESSION_BLOCK, 0xfeed);
     net.0.borrow_mut().events = [Some(Event::PlayerDel { id: 0x501 })].into();
     await_records(&mut c, 1, 0);
-    assert_eq!(player(&c, 1).controller(&c), 0);
+    assert_eq!(player(1).controller(&c), 0);
     assert_eq!(RECORD_RECEIVED.get(&c, 1), 0);
     assert_eq!((0..5).map(|i| c.rd16(block(1) + i * 2)).collect::<Vec<_>>(), [0; 5]);
     assert_eq!(c.rd32(block(1) + 0xc), 0, "the flag of 2 it was given ends the wait");

@@ -155,6 +155,7 @@ mod tests {
     fn others_are_fixed_by_the_selected_type_or_need_an_order() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
+        crate::players::alloc_players(&mut ctx);
         // Selected type 0xc against a type class_c accepts.
         setup(&mut ctx, 0xc, 1, 2, false);
         assert_eq!(eax(&mut ctx, 0), 1);

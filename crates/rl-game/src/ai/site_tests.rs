@@ -108,6 +108,7 @@ fn the_site_table_claims_and_releases_by_tile() {
 fn far_enough_picks_by_the_ratio_of_distances() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
+    crate::players::alloc_players(&mut ctx);
     set_args(&mut ctx, [100, 90, 300, 0], 1);
     assert_eq!(pick_free_site(&mut ctx, ARGS), YES);
     set_args(&mut ctx, [100, 90, 150, 0], 1);

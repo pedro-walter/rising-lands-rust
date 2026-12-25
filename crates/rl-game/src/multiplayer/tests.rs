@@ -1,13 +1,10 @@
 use super::*;
-use crate::layout::players::PLAYERS_PTR;
 use crate::port::testing::FlatBackend;
 
-const PLAYERS: u32 = 0x40_6000;
-
 fn clans(ctx: &mut Ctx, humans: &[(u32, u32)]) {
-    PLAYERS_PTR.set(ctx, PLAYERS);
+    crate::players::alloc_players(ctx);
     for &(clan, id) in humans {
-        let p = player(ctx, clan);
+        let p = player(clan);
         p.set_controller(ctx, CONTROLLER_HUMAN);
         p.set_net_id(ctx, id);
     }

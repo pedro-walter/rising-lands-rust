@@ -2,8 +2,7 @@
 //! heap block, on made-up fixtures. The last test runs the recorded ones, where there are any.
 
 use super::*;
-use crate::layout::economy::{StockEntry, StockRecord, Storage, StorageRecord};
-use crate::layout::projectiles::{PROJECTILES_PTR, Projectile, ProjectileRecord};
+use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
 use crate::port::port;
 
 const FIELD: &str = "projectiles.records";
@@ -234,37 +233,32 @@ thread_local! {
     static CALL: RefCell<Fixture> = RefCell::default();
 }
 
+/// The moved fields, and their size where there is a block. Not the seed: every call that draws has it.
+const FIELDS: [(&str, u32); 10] = [
+    (FIELD, LEN),
+    ("economy.stock", 0x80),
+    ("economy.storage", 24),
+    ("players.records", 0x64),
+    ("players.saved records", 0x64),
+    ("players.hostile acts", 0x64),
+    ("players.pair flags", 0x40),
+    ("players.thefts left", 4),
+    ("players.grudge events", 22 * 16),
+    ("players.new game, local clan", 4),
+];
+
 /// Does what the original did, by the fixture: moved state in the struct, the rest in memory.
 fn as_recorded(ctx: &mut Ctx, regs: &mut Regs) {
     let f = CALL.take();
     // The record's address is in EAX wherever the pointer to the table is not read.
     ctx.reference(regs.eax, &[FIELD]);
-    let table = ctx.address(Ref::In(FIELD, 0));
+    let places = FIELDS.map(|(name, len)| (name, ctx.address(Ref::In(name, 0)), len));
     for (a, bytes) in &f.writes {
         for (a, &b) in (*a..).zip(bytes) {
-            if (table..table + LEN).contains(&a) {
-                let at = (a - table) as usize;
-                let record = &mut ctx.state_mut().projectiles.records[at / 0x38];
-                let mut bytes = record.to_bytes();
-                bytes[at % 0x38] = b;
-                *record = ProjectileRecord::from_bytes(&bytes);
+            if let Some((name, at, _)) = places.iter().find(|(_, at, len)| (*at..at + len).contains(&a)) {
+                ctx.state_mut().poke(name, a - at, b);
             } else if (SEED..SEED + 4).contains(&a) {
-                let seed = &mut ctx.state_mut().rng.seed;
-                let shift = (a - SEED) * 8;
-                *seed = *seed & !(0xff << shift) | (b as u32) << shift;
-            } else if (STOCK..STOCK + STOCK_LEN).contains(&a) {
-                let (i, at) =
-                    (((a - STOCK) / StockEntry::STRIDE) as usize, ((a - STOCK) % StockEntry::STRIDE) as usize);
-                let record = &mut ctx.state_mut().economy.stock[i];
-                let mut bytes = record.to_bytes();
-                bytes[at] = b;
-                *record = StockRecord::from_bytes(&bytes);
-            } else if (STORAGE..STORAGE + STORAGE_LEN).contains(&a) {
-                let (i, at) = (((a - STORAGE) / Storage::STRIDE) as usize, ((a - STORAGE) % Storage::STRIDE) as usize);
-                let record = &mut ctx.state_mut().economy.storage[i];
-                let mut bytes = record.to_bytes();
-                bytes[at] = b;
-                *record = StorageRecord::from_bytes(&bytes);
+                ctx.state_mut().poke("rng.seed", a - SEED, b);
             } else {
                 ctx.wr8(a, b);
             }
@@ -276,23 +270,36 @@ fn as_recorded(ctx: &mut Ctx, regs: &mut Regs) {
     }
 }
 
-/// Where the table is in every recorded call.
+/// Where the projectiles' table is in every recorded call.
 const RECORDED: u32 = 0x1245_6810;
-const STOCK: u32 = StockEntry::BASE;
-const STOCK_LEN: u32 = StockEntry::COUNT * StockEntry::STRIDE;
-const STORAGE: u32 = Storage::BASE;
-const STORAGE_LEN: u32 = Storage::COUNT * Storage::STRIDE;
 
-/// The calls of `dir` that touch the projectiles, the stock and the storage figures: how many of each. What the original did, put through the struct,
+/// Where a field is in the call `f`, if it reads the pointer to it.
+fn place(f: &Fixture, name: &str) -> Option<u32> {
+    let known = |ptr: u32| {
+        let (at, v) = f.reads.iter().find(|(a, v)| *a <= ptr && ptr + 4 <= a + v.len() as u32)?;
+        let i = (ptr - at) as usize;
+        Some(u32::from_le_bytes(v[i..i + 4].try_into().expect("a dword")))
+    };
+    match crate::digest::Field::named(name).expect("a field").place {
+        crate::digest::Place::At(at) => Some(at),
+        _ if name == FIELD => Some(RECORDED),
+        crate::digest::Place::Block(ptr) => known(ptr),
+        _ => panic!("`{name}`"),
+    }
+}
+
+/// The calls of `dir` that touch moved fields: how many of each. What the original did, put through the struct,
 /// has to come out as recorded.
-fn recorded_calls(dir: &std::path::Path) -> [usize; 3] {
-    let mut n = [0; 3];
+fn recorded_calls(dir: &std::path::Path) -> [usize; FIELDS.len()] {
+    let mut n = [0; FIELDS.len()];
     for file in std::fs::read_dir(dir).unwrap() {
         let file = file.unwrap().path();
         let f = Fixture::from_bytes(&std::fs::read(&file).unwrap()).unwrap();
-        let touched = [(RECORDED, LEN), (STOCK, STOCK_LEN), (STORAGE, STORAGE_LEN)]
-            .map(|(at, len)| f.reads.iter().chain(&f.writes).any(|(a, v)| *a < at + len && a + v.len() as u32 > at));
-        if touched == [false; 3] {
+        let touched = FIELDS.map(|(name, len)| {
+            let hit = |at: u32| f.reads.iter().chain(&f.writes).any(|(a, v)| *a < at + len && a + v.len() as u32 > at);
+            place(&f, name).is_some_and(hit)
+        });
+        if touched.iter().all(|t| !t) {
             continue;
         }
         let port = port::find(f.addr).expect("ported");
@@ -302,7 +309,7 @@ fn recorded_calls(dir: &std::path::Path) -> [usize; 3] {
             let (r, _) = run_once(&State::default(), &recorded, &f, &Options::default(), fill);
             assert!(r.passed(), "{}: {r}", file.display());
         }
-        (0..3).for_each(|i| n[i] += touched[i] as usize);
+        n.iter_mut().zip(touched).for_each(|(n, t)| *n += t as usize);
     }
     n
 }
@@ -313,18 +320,18 @@ fn recorded_calls(dir: &std::path::Path) -> [usize; 3] {
 fn recorded_calls_with_moved_state_in_structs() {
     let dirs = std::fs::read_dir(std::env::var_os("RL_FIXTURES").expect("RL_FIXTURES")).unwrap();
     let dirs = std::sync::Mutex::new(dirs);
+    let add = |n: &mut [usize; FIELDS.len()], m: [usize; FIELDS.len()]| n.iter_mut().zip(m).for_each(|(n, m)| *n += m);
     let work = || {
-        let mut n = [0; 3];
+        let mut n = [0; FIELDS.len()];
         loop {
             let Some(d) = dirs.lock().unwrap().next() else { return n };
-            let m = recorded_calls(&d.unwrap().path());
-            (0..3).for_each(|i| n[i] += m[i]);
+            add(&mut n, recorded_calls(&d.unwrap().path()));
         }
     };
-    let n = std::thread::scope(|s| {
-        let all = [0; 8].map(|_| s.spawn(work)).map(|t| t.join().expect("no failure"));
-        [0, 1, 2].map(|i| all.iter().map(|n| n[i]).sum::<usize>())
+    let mut n = [0; FIELDS.len()];
+    std::thread::scope(|s| {
+        [0; 8].map(|_| s.spawn(work)).into_iter().for_each(|t| add(&mut n, t.join().expect("no failure")));
     });
-    println!("calls through the structs: {} projectiles, {} stock, {} storage", n[0], n[1], n[2]);
+    FIELDS.iter().zip(n).for_each(|((name, _), n)| println!("{n:6} calls through the structs: {name}"));
     assert!(n.iter().all(|n| *n > 0));
 }
