@@ -113,7 +113,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-58 | A second endless script (farm work), and a general guard; stores after a load (C45 to C47) (done) | P6-54 | opus |
 | P6-59 | A change of rules in a campaign under way (done) | P6-44, P6-53 | opus |
 | P6-51 | The campaign screens: new, continue, list, delete (done; texts and F10's label may still change) | P6-59 | opus |
-| P6-52 | Mission select: a passed mission played again starts a new campaign (claimed 2026-12-25) | P6-51 | opus |
+| P6-52 | Mission select: a passed mission played again starts a new campaign (in review; the texts wait for the owner) | P6-51 | opus |
 | P6-20 | Named fields for the units (done) | P6-58, P6-30 | opus |
 | P6-21 | Named fields for the buildings (done) | P6-20 | opus |
 | P6-31 | The economy (stocks, storage) leaves the original's memory (done) | P6-21, P6-30 | opus |
