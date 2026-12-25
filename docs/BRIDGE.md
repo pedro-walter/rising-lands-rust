@@ -12,6 +12,8 @@ struct at the wrong time panics. The original's memory (the **shadow**) stays al
    byte in it, and turns `Projectile` into the index of a record with the accessors it had, so that `r.frame(ctx)` stays as it is; `ctx` finds the table
    by `impl Table<ProjectileRecord> for Ctx`. `Projectile::from_addr`, `.addr` and `.offset` are gone: the compiler lists what used them. Not made yet: fields that overlap,
    `f64`, addresses of fields (`.._addr`) and a record for "nobody".
+   A table at a fixed address keeps its base and count (`view! { pub Storage @ 0x4dfb2c, owned StorageRecord, stride 6, count 4 { .. } }`, P6-31): the original
+   does not check a clan, and a handle past the count is the memory there, as in the original.
    Write the `Part`: `fields`, `size` (0 while the heap block is not allocated), `read` and `write` at the original's
    offsets. An address becomes a `Ref` (`reference`). Add it to `State` and to its `parts` and `parts_mut`.
    This gives export, import and the digest. Model: `projectiles.rs`.
@@ -48,7 +50,9 @@ nothing per slice but these:
 * A port may look at more bytes than the original did, as long as they have no effect: such a call runs twice, with two fillings, and must pass with both.
 * A null pointer: the field is empty. A pointer that is not in the read set: all its bytes are unknown.
 * Not built: blocks whose size is only in the heap's header (`count` 0 in the table: the sound banks), pictures, knowing that a block was freed during the call, and
-  generic code (`fread`, `memcpy`) whose fixture works on a moved field that is not in a heap block.
+  generic code (`memcpy`) whose fixture works on a moved field that is not in a heap block. Where a port that Rust does not call by address is
+  recorded with such a field, the `#[port]` alone goes through `ctx.with_memory(..)` (`savefile::write_port`) or finds the field with `ctx.reference(..)`
+  (`misc::bits::set_bit_at`); the function that Rust calls stays strict.
 
 The ignored test of `crates/rl-game/src/difftest/moved_tests.rs` puts what the original did in every recorded call that touches the projectiles or the economy through the structs, without the ports:
 `RL_FIXTURES=<dir> cargo test --release -p rl-game recorded_calls -- --ignored --nocapture`.
