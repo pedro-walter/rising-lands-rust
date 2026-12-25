@@ -275,3 +275,23 @@ fn hashes_and_dumps_see_what_structs_own() {
     assert_eq!(run(true, false), want);
     assert_eq!(run(true, true), want);
 }
+
+/// What lies past the end of an owned table and belongs to another one comes from its struct, under check too.
+#[test]
+fn bytes_that_structs_own_are_found_by_their_old_place() {
+    // The hostile acts, behind the local clan.
+    const ACTS: u32 = 0x508044;
+    for check in [false, true] {
+        let mut c = com_core();
+        c.bridge.check = check;
+        wr32(&mut c, ACTS, 7);
+        assert!(c.owned_bytes(ACTS, 4).is_empty(), "the memory has them");
+        c.import_state();
+        c.bridge.state_mut().players.hostile_acts[0].count = 0x0403_0201;
+        assert_eq!(c.owned_bytes(ACTS + 1, 2), [Some(2), Some(3)]);
+        // Behind them is the pointer to the players, which is in memory.
+        assert_eq!(c.owned_bytes(ACTS + 100 - 1, 3), [Some(0), None, None]);
+        assert!(c.owned_bytes(ACTS + 100, 4).is_empty());
+        assert_eq!(c.with_memory(|c| rl_mem::Mem::rd32(c, ACTS)), 0x0403_0201);
+    }
+}
