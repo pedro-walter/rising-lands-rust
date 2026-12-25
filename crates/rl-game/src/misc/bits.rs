@@ -1,5 +1,8 @@
 //! Word swaps, decimal digits, bit flags in a byte and the cursor of a list (P3-006).
 
+use crate::bridge::Ref;
+use crate::economy;
+use crate::layout::economy::StockEntry;
 use crate::layout::misc::{LIST_COUNT, LIST_CURSOR};
 use crate::port::{Ctx, Mem, port};
 
@@ -30,10 +33,28 @@ pub fn digits_of(ctx: &mut Ctx, dst: u32, value: u16) {
     }
 }
 
+/// The number whose decimal digits are the four bytes at `digits`, least significant first (16-bit wrap).
+pub fn number_of(ctx: &Ctx, digits: u32) -> u16 {
+    (0..4).fold(0, |n: u16, i| n.wrapping_add((ctx.rd8(digits.wrapping_add(i)) as u16).wrapping_mul(10u16.pow(i))))
+}
+
+/// The stock entry whose byte `off` the original has at the address `p`; none for an address outside the
+/// stock. Only [`economy::stock::step_displays`] passes such addresses, always of the same field.
+fn stock_entry_at(ctx: &mut Ctx, p: u32, off: u32) -> Option<StockEntry> {
+    let Ref::In(_, at) = ctx.reference(p, &[economy::STOCK]) else { return None };
+    assert_eq!(at % StockEntry::STRIDE, off, "{p:#x} is another field of a stock entry");
+    Some(StockEntry::at(at / StockEntry::STRIDE))
+}
+
 /// Guest `0x467d3a`: stores at the word `out` the number whose decimal digits are the four bytes
 /// at `digits`, least significant first, summed with a store after each digit (16-bit wrap).
+/// Rust callers use [`number_of`].
 #[port(0x467d3a, abi = "eax=out:u32, edx=digits:u32", check = 0x705b_b618, clobbers = "edx, eflags")]
 pub fn digits_value(ctx: &mut Ctx, out: u32, digits: u32) {
+    if let Some(e) = stock_entry_at(ctx, out, 4) {
+        let v = number_of(ctx, digits);
+        return e.set_shown(ctx, v);
+    }
     let mut place = 1u32;
     ctx.wr16(out, 0);
     for i in 0..4u32 {
@@ -44,21 +65,34 @@ pub fn digits_value(ctx: &mut Ctx, out: u32, digits: u32) {
     }
 }
 
-/// Guest `0x467d71`: sets (`value` 1) or clears (`value` 0) bit `bit` of the byte at `at`; any
-/// other value does nothing. A bit number of 8 or more (up to 31) changes nothing.
-#[port(0x467d71, abi = "eax=at:u32, edx=bit:u8, ebx=value:u8", check = 0x1f92_3516, clobbers = "edx, ebx, eflags")]
-pub fn set_bit(ctx: &mut Ctx, at: u32, bit: u8, value: u8) {
+/// `byte` with bit `bit` set (`value` 1) or cleared (`value` 0); any other value changes nothing, nor does
+/// a bit number of 8 or more (up to 31).
+pub fn with_bit(byte: u8, bit: u8, value: u8) -> u8 {
     let mask = (1u32 << (bit & 31)) as u8;
     match value {
-        0 => {
-            let v = ctx.rd8(at);
-            ctx.wr8(at, v & !mask);
+        0 => byte & !mask,
+        1 => byte | mask,
+        _ => byte,
+    }
+}
+
+/// Guest `0x467d71`: [`with_bit`] on the byte at `at`, which may be the step bits of a stock entry.
+#[port(0x467d71, abi = "eax=at:u32, edx=bit:u8, ebx=value:u8", check = 0x1f92_3516, clobbers = "edx, ebx, eflags")]
+pub fn set_bit_at(ctx: &mut Ctx, at: u32, bit: u8, value: u8) {
+    match stock_entry_at(ctx, at, 6) {
+        Some(e) => {
+            let v = with_bit(e.shown_bits(ctx), bit, value);
+            e.set_shown_bits(ctx, v);
         }
-        1 => {
-            let v = ctx.rd8(at);
-            ctx.wr8(at, v | mask);
-        }
-        _ => {}
+        None => set_bit(ctx, at, bit, value),
+    }
+}
+
+/// [`set_bit_at`] for a byte in guest memory.
+pub fn set_bit(ctx: &mut Ctx, at: u32, bit: u8, value: u8) {
+    if value <= 1 {
+        let v = ctx.rd8(at);
+        ctx.wr8(at, with_bit(v, bit, value));
     }
 }
 

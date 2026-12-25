@@ -7,7 +7,7 @@ use super::steps::{NO, YES};
 use crate::buildings::test_world::*;
 use crate::layout::ai::*;
 use crate::layout::buildings::Building;
-use crate::layout::economy::{FOOD, METAL_SCRAPS, STONE, stock};
+use crate::layout::economy::{FOOD, METAL_SCRAPS, STONE, Storage, stock};
 use crate::layout::map::{Footprint, TILE_AUX_PTR, TILE_OCCUPANT_PTR};
 use crate::layout::players::ClanState;
 use crate::layout::units::unit;
@@ -295,9 +295,8 @@ fn stone_above_the_clans_share_of_its_stores_is_too_much() {
     let mut b = town();
     let mut ctx = b.ctx();
     let c = &mut ctx;
-    let at = 0x4dfb2c + CLAN * 6;
-    c.wr16(at, 3);
-    c.wr16(at + 2, 100);
+    Storage::at(CLAN).set_count(c, 3);
+    Storage::at(CLAN).set_capacity(c, 100);
     // The shares are 2 of 5 (stone) of 300.
     AI_WEIGHTS.set(c, 0, 3);
     AI_WEIGHTS.set(c, 1, 2);

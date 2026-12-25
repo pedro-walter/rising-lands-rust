@@ -1,4 +1,5 @@
-//! Stockpiles and storage. `docs/re/DEBUG.md`, `docs/re/THIEF.md`.
+//! Stockpiles and storage. `docs/re/DEBUG.md`, `docs/re/THIEF.md`. The records are owned by
+//! [`crate::economy::Economy`] (P6-31, `docs/BRIDGE.md`); one of a clan past 3 is the memory after the table.
 
 use rl_mem::view;
 
@@ -13,7 +14,7 @@ pub const STOCK_CAP: u16 = 9999;
 view! {
     /// A stockpile entry, indexed `clan * 4 + kind` ([`stock`]). `docs/re/DEBUG.md`,
     /// `docs/re/THIEF.md` (thefts).
-    pub StockEntry @ 0x4e2ea8, stride 8, count 16 {
+    pub StockEntry @ 0x4e2ea8, owned StockRecord, stride 8, count 16 {
         /// The theft floor `w`: a thief takes `floor((amount - w) / 2)` (`docs/re/THIEF.md`).
         theft_floor: u16 @ 0x0,
         /// The amount in stock, capped at [`STOCK_CAP`].
@@ -35,7 +36,7 @@ pub const fn stock(clan: u32, kind: u32) -> StockEntry {
 view! {
     /// Per-clan storage figures, 6 bytes per clan. `docs/re/THIEF.md`; field roles from
     /// `0x4235bd` (`economy::storage::spend`), which divides by `count` then by `capacity`.
-    pub Storage @ 0x4dfb2c, stride 6, count 4 {
+    pub Storage @ 0x4dfb2c, owned StorageRecord, stride 6, count 4 {
         /// Number of storage buildings.
         count: u16 @ 0x0,
         /// What one storage holds (100 at the start).

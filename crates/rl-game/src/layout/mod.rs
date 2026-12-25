@@ -56,7 +56,7 @@ mod tests {
             TICK_COUNTER.addr + 4,
             buildings::Building::at(buildings::Building::COUNT).addr,
             buildings::BuildingType::BASE,
-            economy::StockEntry::at(economy::StockEntry::COUNT).addr,
+            economy::StockEntry::BASE + economy::StockEntry::COUNT * economy::StockEntry::STRIDE,
             units::UNITS_PTR.addr,
             units::UnitStats::at(units::UnitStats::COUNT).addr,
             players::PLAYERS_PTR.addr,
@@ -73,9 +73,6 @@ mod tests {
     #[test]
     fn records_land_on_the_documented_bytes() {
         let mut m = Flat::new();
-        // Stockpile: clan 2, food (kind 1) amount at 0x4e2ea8 + (2*4+1)*8 + 2.
-        economy::stock(2, economy::FOOD).set_amount(&mut m, 9999);
-        assert_eq!(m.rd16(0x4e2ea8 + 9 * 8 + 2), 9999);
         // Building 0xffff (the unchecked "none" id) reaches past the image window: zeros.
         assert_eq!(buildings::Building::at(0xffff).kind(&m), 0);
         buildings::Building::at(3).set_progress(&mut m, 0x1234);

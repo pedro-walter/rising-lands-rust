@@ -87,11 +87,11 @@ pub fn fill_wants(ctx: &mut Ctx, a: u8, b: u8) {
             spend(ctx, i as u8, amount, a);
         }
         let e = StockEntry::at(b as u32 * 4 + i);
-        let have2 = ctx.rd16(e.addr.wrapping_add(2));
+        let have2 = e.amount(ctx);
         let want = ctx.rd16(at);
-        let have0 = ctx.rd16(e.addr);
-        ctx.wr16(e.addr.wrapping_add(2), have2.wrapping_add(want));
+        let have0 = e.theft_floor(ctx);
+        e.set_amount(ctx, have2.wrapping_add(want));
         ctx.wr16(at, 0);
-        ctx.wr16(e.addr, have0.wrapping_add(want));
+        e.set_theft_floor(ctx, have0.wrapping_add(want));
     }
 }

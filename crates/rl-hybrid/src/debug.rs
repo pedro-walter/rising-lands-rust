@@ -2,11 +2,12 @@
 //! Opened with the key left of `1` in the window, or from scripts with `dbg <command>`.
 
 use crate::core::{AsCore, Console, Core, rd_bytes, rd32, wr_bytes, wr32};
+use rl_game::layout::economy::StockEntry;
 use rl_game::rules::Rules;
 use rl_host::dplay::Message;
 
 /// Per-player resource table: 8-byte entries indexed `player * 4 + kind`, current amount at +2 (u16).
-const RES_TABLE: u32 = 0x4e2ea8;
+const RES_TABLE: u32 = StockEntry::BASE;
 /// Pointer to the player records.
 const PLAYERS: u32 = 0x5080a8;
 const RES_NAMES: [&str; 4] = ["metal", "comida", "pedra", "extra"];
@@ -580,7 +581,7 @@ mod tests {
             [kind_of("scrap"), kind_of("food"), kind_of("pedras"), kind_of("3"), kind_of("x")],
             [Some(0), Some(1), Some(2), Some(3), None]
         );
-        assert_eq!(res_addr(1, 2), RES_TABLE + 9 * 8 + 2);
+        assert_eq!(res_addr(1, 2), 0x4e2ea8 + 9 * 8 + 2);
     }
 
     #[test]

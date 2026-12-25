@@ -905,7 +905,7 @@ addr,region,size,ranges,lines,level,n_callers,callees,indirect,fp,imports,abi,po
 0x467cc0,game,17,0x467cc0-0x467cd1,13,0,1,,,0,,"eax, edx",0,,,,,,verified,P3-006,misc_swap_words,misc::bits::swap_words,replayed 2026-12-09 in m01-lists (was unverified): unverified: no scenario reaches it; swaps two words in memory
 0x467cd1,game,105,0x467cd1-0x467d3a,23,0,4,,,0,,"eax, edx",0,eax edx,,,,,verified,P3-006,misc_digits_of,misc::bits::digits_of,"four decimal digits of a word, least significant first"
 0x467d3a,game,55,0x467d3a-0x467d71,17,0,1,,,0,,"eax, edx",0,edx,,,,,verified,P3-006,misc_digits_value,misc::bits::digits_value,number from four decimal digit bytes
-0x467d71,game,38,0x467d71-0x467d97,18,0,4,,,0,,"eax, edx, ebx",0,edx ebx,,,,,verified,P3-006,misc_set_bit,misc::bits::set_bit,sets or clears a bit of a byte
+0x467d71,game,38,0x467d71-0x467d97,18,0,4,,,0,,"eax, edx, ebx",0,edx ebx,,,,,verified,P3-006,misc_set_bit,misc::bits::set_bit_at,sets or clears a bit of a byte
 0x467d97,game,15,0x467d97-0x467da6,9,0,10,,,0,,"eax, edx -> eax",0,,,,,,verified,P3-006,misc_get_bit,misc::bits::get_bit,a bit of a byte
 0x467da6,game,77,0x467da6-0x467df3,30,0,0,,,0,,"eax, edx, ebx -> eax",0,edx ebx,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"
 0x467df3,game,68,0x467df0-0x467e34,38,0,0,,,0,,"eax, edx, ebx -> eax",0,edx ebx,no-known-caller,,,,retired,,,,"unreachable (P2-02: no call, jump or stored address reaches it)"

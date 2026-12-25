@@ -5,6 +5,7 @@
 use crate::economy::stock;
 use crate::layout::CAMPAIGN_MISSION;
 use crate::layout::buildings::{BUILDING_TYPE_ENABLED, Building, LOOP_FLAGS};
+use crate::layout::economy::StockEntry;
 use crate::layout::map::{
     MAP_HEIGHT, MAP_WIDTH, MINIMAP_X, MINIMAP_Y, TERRAIN_IMAGE_VALUE, TILE_AUX_PTR, TILE_CLASS_PTR, TILE_FLAGS_PTR,
     TILE_IMAGE_FLAGS_PTR, TILE_IMAGES_PTR, VIEW_X, VIEW_Y,
@@ -28,6 +29,8 @@ use rl_mem::Global;
 const SAVE_WORD_508F84: u32 = 0x508f84;
 /// The pointer table entry after the ten slots; its four bytes are the header of a new save.
 const SAVE_HEADER_PTR: u32 = SLOT_FILE_PTRS + 0x28;
+/// The stock in a saved game.
+const STOCK_BYTES: u32 = StockEntry::COUNT * StockEntry::STRIDE;
 /// Bytes of a building-type-enabled row and of a unit-kind-pair flags row.
 const TYPE_ROW: u32 = 0x16;
 const PAIR_ROW: u32 = 0x1a;
@@ -316,7 +319,7 @@ pub fn load_game(ctx: &mut Ctx, slot: u8) {
         read(ctx, 0x50d99c, 4);
         read(ctx, STEAL_COUNTER.addr, 4);
         ai::saveload::load_zones(ctx);
-        read(ctx, 0x4e2ea8, 0x80);
+        ctx.with_memory(|ctx| read(ctx, StockEntry::BASE, STOCK_BYTES));
         players::load(ctx, version as u32);
         read_rows(ctx, esp + 0x30, BUILDING_TYPE_ENABLED.addr, TYPE_ROW, 4);
         read_rows(ctx, esp + 0x28, KIND_PAIR_FLAGS, PAIR_ROW, 4);
@@ -405,7 +408,7 @@ fn write_parts(ctx: &mut Ctx, frame: u32) {
     write(ctx, 0x50d99c, 4);
     write(ctx, STEAL_COUNTER.addr, 4);
     ai::saveload::save_zones(ctx);
-    write(ctx, 0x4e2ea8, 0x80);
+    ctx.with_memory(|ctx| write(ctx, StockEntry::BASE, STOCK_BYTES));
     players::save(ctx);
     ctx.wr32(frame - 0xc, TYPE_ROW);
     write(ctx, frame - 0xc, 2);

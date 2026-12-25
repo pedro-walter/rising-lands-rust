@@ -50,7 +50,7 @@ nothing per slice but these:
 * Not built: blocks whose size is only in the heap's header (`count` 0 in the table: the sound banks), pictures, knowing that a block was freed during the call, and
   generic code (`fread`, `memcpy`) whose fixture works on a moved field that is not in a heap block.
 
-The ignored test of `crates/rl-game/src/difftest/moved_tests.rs` puts what the original did in every recorded call that touches the projectiles through the struct, without the ports:
+The ignored test of `crates/rl-game/src/difftest/moved_tests.rs` puts what the original did in every recorded call that touches the projectiles or the economy through the structs, without the ports:
 `RL_FIXTURES=<dir> cargo test --release -p rl-game recorded_calls -- --ignored --nocapture`.
 
 **Ledger.** What cannot go through is retired in `inventory/retired_fixtures.csv`: address, which calls, what the adapter lacks, the unit test that checks it instead (it must exist).

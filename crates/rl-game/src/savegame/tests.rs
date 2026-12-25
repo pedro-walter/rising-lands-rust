@@ -109,6 +109,11 @@ pub fn game_disk(tag: &str) -> Disk {
     d
 }
 
+/// The stock as the original keeps it.
+fn stock_bytes(ctx: &mut Ctx) -> Vec<u8> {
+    ctx.with_memory(|ctx| bytes_at(ctx, StockEntry::BASE, 0x80))
+}
+
 /// Everything in a saved game behind its header and name, part by part, in the order of the file.
 fn parts(ctx: &mut Ctx) -> Vec<(&'static str, Vec<u8>)> {
     let marks = [
@@ -128,7 +133,7 @@ fn parts(ctx: &mut Ctx) -> Vec<(&'static str, Vec<u8>)> {
     let mut all = vec![
         ("marks", joined(ctx, &marks)),
         ("zones", record(ctx, ai::saveload::save_zones)),
-        ("stock", bytes_at(ctx, StockEntry::BASE, 16 * StockEntry::STRIDE)),
+        ("stock", stock_bytes(ctx)),
         ("players", bytes_at(ctx, PLAYERS_PTR.get(ctx), PLAYERS)),
         ("pairs", bytes_at(ctx, PAIR_FLAGS, 0x40)),
         ("saved players", bytes_at(ctx, SAVED_PLAYERS, PLAYERS)),
@@ -208,7 +213,6 @@ fn play_on(ctx: &mut Ctx) {
     fill(
         ctx,
         &[
-            (StockEntry::BASE, 0x80),
             (PLAYERS_PTR.get(ctx), PLAYERS),
             (PAIR_FLAGS, 0x40),
             (SAVED_PLAYERS, PLAYERS),
@@ -222,7 +226,7 @@ fn play_on(ctx: &mut Ctx) {
     );
     ctx.with_memory(|ctx| {
         let table = PROJECTILES_PTR.get(ctx);
-        fill(ctx, &[(table, 100 * Projectile::STRIDE)]);
+        fill(ctx, &[(table, 100 * Projectile::STRIDE), (StockEntry::BASE, 0x80)]);
     });
     CAMPAIGN_MISSION.set(ctx, 7);
     TICK_COUNTER.set(ctx, 0x0102_0304);
@@ -469,7 +473,7 @@ fn level_after_a_load(tag: &str, before: u16, rules: crate::rules::Rules) -> u8 
             stock_of(clan, kind).set_theft_floor(c, 10);
         }
     }
-    let stock = bytes_at(c, StockEntry::BASE, 0x80);
+    let stock = stock_bytes(c);
     save_game(c, 0);
     for clan in 0..4 {
         Storage::at(clan).set_capacity(c, 100);
@@ -478,7 +482,7 @@ fn level_after_a_load(tag: &str, before: u16, rules: crate::rules::Rules) -> u8 
     load_game(c, 0);
     assert_eq!([0, 1, 2, 3].map(|clan| Storage::at(clan).count(c)), [0, 0, 1, 0]);
     assert_eq!([0, 1, 3].map(|clan| Storage::at(clan).fill(c)), [0; 3]);
-    assert_eq!(bytes_at(c, StockEntry::BASE, 0x80), stock, "the stock is as it was");
+    assert_eq!(stock_bytes(c), stock, "the stock is as it was");
     Storage::at(2).fill(c)
 }
 

@@ -8,6 +8,7 @@ use crate::economy::stock;
 use crate::layout::TICK_COUNTER;
 use crate::layout::ai::AiClan;
 use crate::layout::buildings::Building;
+use crate::layout::economy::Storage;
 use crate::layout::players::{ClanState, PLAYERS_PTR};
 use crate::port::{Ctx, Mem, port};
 use crate::rules::Fix;
@@ -16,8 +17,6 @@ use crate::rules::Fix;
 pub const ECON: u32 = 0x51ba3c;
 /// The AI's build templates: a pointer per phase to 22 pairs (type, level).
 const BUILD_TEMPLATES: u32 = 0x498c24;
-/// Per-clan stock limits: two words per clan, 6 bytes apart.
-const STORAGE: u32 = 0x4dfb2c;
 const TASKS: u32 = 0x512320;
 /// The count of the phase array that [`economy_step`] cycles its +0x84 index through (a dword of
 /// the AI's second per-clan table at +0x284).
@@ -398,8 +397,8 @@ pub fn economy_step(ctx: &mut Ctx, clan: u32) -> u32 {
             stock::available_into(ctx, esp, esp + 4, esp + 8, esp + 12, clan as u8);
             (ctx.rd16(esp) as i32, ctx.rd16(esp + 4) as i32)
         });
-        let s = STORAGE.wrapping_add(clan.wrapping_mul(6));
-        let cap = (ctx.rd16(s.wrapping_add(2)) as u32).wrapping_mul(ctx.rd16(s) as u32) as i32;
+        let s = Storage::at(clan);
+        let cap = (s.capacity(ctx) as u32).wrapping_mul(s.count(ctx) as u32) as i32;
         if cap.wrapping_sub(0xf) < food + stone && tasks::find_with(ctx, clan, 1, 1, [3, 0, 0, 0, 0, 0]) == -1 {
             add1(ctx, clan, 1, 3);
         }

@@ -13,6 +13,7 @@ use super::squad_steps::{each_active, each_unit};
 use super::steps::{CLAN, NO, TASK, YES, arg, bool_step};
 use crate::economy::stock;
 use crate::layout::ai::{CLAN_STATE_TAIL, Task};
+use crate::layout::economy::Storage;
 use crate::layout::map::{Footprint, TILE_CLASS_PTR};
 use crate::layout::players::ClanState;
 use crate::port::{Ctx, Mem, port};
@@ -38,8 +39,6 @@ const SLOTS: u32 = 0x51bcf0;
 /// The stone share of the clan (the first of two weights) and the other.
 const STONE_WEIGHT_B: u32 = 0x51bcf4;
 const STONE_WEIGHT_A: u32 = 0x51bcf8;
-/// The per-clan storage figures (count, capacity), 6 bytes each.
-const STORAGE: u32 = 0x4dfb2c;
 
 /// The record of `clan` in [`CLAN_B`] (the stride is 0xa8, computed in 32 bits as the original).
 fn record(clan: u32) -> u32 {
@@ -631,8 +630,8 @@ pub fn stone_limit_reached(ctx: &mut Ctx, args: u32) -> u32 {
         stock::available_into(ctx, s, s + 0xc, s + 4, s + 8, clan);
         ctx.rd16(s + 0xc) as i32
     });
-    let at = STORAGE.wrapping_add(arg(ctx, args, CLAN).wrapping_mul(6));
-    let capacity = (ctx.rd16(at) as u32).wrapping_mul(ctx.rd16(at.wrapping_add(2)) as u32);
+    let s = Storage::at(arg(ctx, args, CLAN));
+    let capacity = (s.count(ctx) as u32).wrapping_mul(s.capacity(ctx) as u32);
     let a = setting(ctx, STONE_WEIGHT_A) as i32;
     let b = setting(ctx, STONE_WEIGHT_B) as i32;
     let share = ((capacity as i32).wrapping_mul(a)).wrapping_div(b.wrapping_add(a));
