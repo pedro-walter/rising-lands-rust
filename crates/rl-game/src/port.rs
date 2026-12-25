@@ -1036,6 +1036,10 @@ pub mod testing {
         fn import_state(&mut self) {
             self.in_memory = false;
             self.state.import(&self.mem, &|p| self.heap.block(p), true);
+            // What still uses the old places gets a wrong value, not what was there last.
+            for (lo, hi) in self.state.places(&self.mem, &|p| self.heap.block(p)) {
+                self.mem.wr_bytes(lo, &vec![crate::bridge::PATTERN; (hi - lo) as usize]);
+            }
         }
         fn reference(&mut self, p: u32, into: &[&'static str]) -> Ref {
             crate::bridge::reference(&self.mem, &|p| self.heap.block(p), p, into)

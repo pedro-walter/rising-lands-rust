@@ -32,6 +32,8 @@ struct at the wrong time panics. The original's memory (the **shadow**) stays al
   the old place can pass every hash.** `rl-tool validate` and `replay --twice` set it in the second run; `mp-pair` passes it on.
 * An access through host services (surfaces, sound buffers, COM objects; `GuestRam`) does not pass the guard. The pattern shows a write there
   at the next export; a read gets the pattern.
+* Without the check the shadow is as fresh as the last hash, so in a replay a save that forgets `with_memory` writes the right bytes: only the second run of `--twice` sees it (P6-31).
+  In unit tests the shadow holds the pattern after each `with_memory`.
 * **A value that `export` gets wrong is no error of the check where the memory holds 0 there**: `import` compares the struct with the bytes `export` wrote. Only the state hash and the fixtures see it,
   so a scenario must have the field in use.
 * Once per slice, break it by hand: leave a field out of `write`, read an old address in a port; see the second run stop.
