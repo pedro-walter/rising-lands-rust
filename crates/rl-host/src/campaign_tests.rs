@@ -586,6 +586,8 @@ fn a_start_that_is_gone_or_damaged_is_not_played() {
     assert_eq!(starts(&old, 4), None);
     fs::remove_dir(old.checkpoint(3)).unwrap();
     // Without an entry only the size and the head tell.
+    fs::write(old.checkpoint(2), &whole(2, 99)[..LEAST - 1]).unwrap();
+    assert_eq!(starts(&old, 2), None);
     fs::write(old.checkpoint(2), whole(2, 99)).unwrap();
     assert_eq!(starts(&old, 2), Some(vec![1, 2]));
     // An older build, which keeps no list, plays in the campaign of the older saves.

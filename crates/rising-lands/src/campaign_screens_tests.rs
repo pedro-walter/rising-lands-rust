@@ -401,8 +401,9 @@ fn a_mission_played_again_has_a_name_of_its_own() {
     let mut s = open(&d, campaign_menu::CONTINUE);
     press(&mut s, &[Enter, Down, Down, Enter, Enter]);
     assert_eq!((s.name.as_str(), s.rules), ("Jogos salvos de antes - missao 12", Rules::from(Profile::Fixed)));
-    s.text("x");
-    assert_eq!(s.name.chars().count(), AGAIN_NAME_MAX, "no longer than it shows");
+    s.key(Backspace);
+    s.text("xy");
+    assert_eq!(s.name, "Jogos salvos de antes - missao 1x", "as long as it shows, and no longer");
 }
 
 /// `RL_RULES` shows as what the run goes by, and the new campaign has the rules of the old one.
@@ -417,35 +418,69 @@ fn rules_set_from_outside_are_not_kept_for_a_mission_played_again() {
     assert_eq!((rules, s.locked), (Rules::from(Profile::Original), Some(Rules::from(Profile::Fixed))));
 }
 
-/// What a screen shows, by the texts of another drawing of the same place.
+/// Whether the 14 rows from `y` of the panel, inside the frames, are what `draw` makes there.
+fn shows(s: &Screens, y: usize, draw: impl Fn(&mut Canvas)) -> bool {
+    let blank = || vec![0; 640 * 480 * 4];
+    let (mut is, mut want) = (blank(), blank());
+    s.draw(&mut is, 640, 480);
+    let at = origin(640, 480);
+    let mut c = Canvas { rgba: &mut want, w: 640, at };
+    c.fill(0, y, PANEL_W, 14, BG);
+    draw(&mut c);
+    (at.1 + y..at.1 + y + 14).all(|row| {
+        let line = (row * 640 + 22) * 4..(row * 640 + PANEL_W - 22) * 4;
+        is[line.clone()] == want[line]
+    })
+}
+
 #[test]
 fn an_empty_list_of_missions_says_why() {
     let d = dir("again-empty");
     let c = campaign(&d, "A", "fixed");
-    let picture = |s: &Screens| {
-        let mut v = vec![0; 640 * 480 * 4];
-        s.draw(&mut v, 640, 480);
-        v
-    };
-    // Whether `text` stands at this height, in this colour, with nothing beside it.
-    let says = |rgba: &[u8], y: usize, text: &str, colour| {
-        let mut want = vec![0; 640 * 480 * 4];
-        let mut c = Canvas { rgba: &mut want, w: 640, at: origin(640, 480) };
-        c.fill(0, y, PANEL_W, 14, BG);
-        c.centred(y, text, 2, colour);
-        let rows = (origin(640, 480).1 + y) * 640 * 4;
-        rgba[rows..rows + 14 * 640 * 4] == want[rows..rows + 14 * 640 * 4]
-    };
+    let says = |s: &Screens, y, text: &str, colour| shows(s, y, |c| c.centred(y, text, 2, colour));
     let mut s = open(&d, campaign_menu::CONTINUE);
     press(&mut s, &[Enter, Down, Down, Enter]);
     assert_eq!((s.page, s.rows()), (Page::Missions { of: 0 }, 0));
-    let p = picture(&s);
-    assert!(says(&p, 160, NO_MISSIONS, TEXT) && says(&p, 200, NOT_BEGUN, GOLD));
+    assert!(says(&s, 160, NO_MISSIONS, TEXT) && says(&s, 200, NOT_BEGUN, GOLD));
     save(&c.dir.join("save1.sav"), 3, "x", 1);
     s.read(&d.0);
-    let p = picture(&s);
-    assert!(says(&p, 160, NO_MISSIONS, TEXT) && says(&p, 200, NOT_KEPT[0], GOLD) && says(&p, 230, NOT_KEPT[1], GOLD));
+    assert!(says(&s, 160, NO_MISSIONS, TEXT));
+    assert!(says(&s, 200, NOT_KEPT[0], GOLD) && says(&s, 230, NOT_KEPT[1], GOLD));
     // Enter goes back, for there is nothing else.
     assert_eq!(press(&mut s, &[Enter]), Answer::Stay);
     assert_eq!(s.page, Page::Campaign { of: 0 });
+}
+
+#[test]
+fn the_screens_of_a_mission_played_again_say_which() {
+    let d = dir("again-shows");
+    let c = campaign(&d, "A", "original");
+    save(&c.checkpoint(4), 4, "x", 5);
+    save(&c.checkpoint(12), 12, "x", 3);
+    save(&c.dir.join("save1.sav"), 12, "x", 1);
+    let mut s = Screens::open(campaign_menu::CONTINUE, &d.0, Rules::from(Profile::Fixed), true);
+    press(&mut s, &[Enter, Down, Down]);
+    assert!(shows(&s, 231, |c| c.centred(231, AGAIN, 2, WHITE)));
+    s.key(Enter);
+    for (i, (text, colour)) in [("MISSAO 4", WHITE), ("MISSAO 12", TEXT)].into_iter().enumerate() {
+        let y = LIST_Y + i * LIST_ROW + 6;
+        assert!(shows(&s, y, |c| c.text(30, y, &format!("{text} - INICIO DA MISSAO"), 2, colour)), "{text}");
+    }
+    press(&mut s, &[Down, Enter]);
+    let begins =
+        |s: &Screens| shows(s, 262, |c| c.centred(262, "COMECA NA MISSAO 12 - A OUTRA CAMPANHA NAO MUDA", 2, TEXT));
+    assert!(begins(&s));
+    // The rules of this run, which `RL_RULES` has set, though the new campaign will have others.
+    let rules = |s: &Screens, name: &str, colour| {
+        shows(s, 145, |c| {
+            c.text(34, 145, RULES, 2, TEXT);
+            c.text(160, 145, name, 2, colour);
+        })
+    };
+    assert!(rules(&s, "CORRIGIDAS", DIM));
+    s.locked = None;
+    assert!(rules(&s, "ORIGINAIS", WHITE));
+    // A new campaign from its first mission has no such line.
+    s.go(Page::New { again: None }, 0);
+    assert!(!begins(&s) && shows(&s, 262, |_| ()));
 }
