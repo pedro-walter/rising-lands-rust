@@ -4,15 +4,15 @@
 //! +0x1c and the task at +0x20; the result is EAX, -1 taking the node's other branch. None of
 //! them yields. The names are the script's, in English.
 //!
-//! A clan claims up to [`SLOTS`] fields at a time: its slots (8 bytes each, from +0x24 of its
-//! [`CLAN_B`] record) hold the squad working a field and the field's tile (-1 for a free slot),
-//! and +0x58 counts the fields claimed. A mine is claimed in +0x4c / +0x50 (squad, mine).
+//! A clan claims up to [`AI_SITES`] fields at a time: its slots ([`AiEcon::sites`]) hold the squad
+//! working a field and the field's tile (-1 for a free slot), and [`AiEcon::site_count`] counts the
+//! fields claimed. A mine is claimed in [`AiEcon::d7c`] and [`AiEcon::d80`] (squad, mine).
 
 use super::squad_moves;
 use super::squad_steps::{each_active, each_unit};
 use super::steps::{CLAN, NO, TASK, YES, arg, bool_step};
 use crate::economy::stock;
-use crate::layout::ai::{CLAN_STATE_TAIL, Task};
+use crate::layout::ai::{AI_RADII, AI_SITES, AI_WEIGHTS, AiEcon, CLAN_STATE_TAIL, Task};
 use crate::layout::economy::Storage;
 use crate::layout::map::{Footprint, TILE_CLASS_PTR};
 use crate::layout::players::ClanState;
@@ -21,38 +21,35 @@ use crate::rules::Fix;
 use crate::units::{gather, ops, orders, records};
 use crate::{buildings, map};
 
-/// The first of the clans' [`AiClanB`](crate::layout::ai::AiClanB)-shaped records the resource
-/// steps use (0xa8 bytes each).
-const CLAN_B: u32 = 0x51ba6c;
-/// How far from a storage the field search goes (a radius, signed).
-const FIELD_RADIUS: u32 = 0x51bcdc;
-/// The same for the mine search.
-const MINE_RADIUS: u32 = 0x51bce0;
-/// The same for the scrap search.
-const SCRAP_RADIUS: u32 = 0x51bce4;
-/// The reach of the field value count ([`field_value_around`]).
-const VALUE_RADIUS: u32 = 0x51bce8;
-/// What a field must be worth to be taken, and the workers one needs.
-const FIELD_VALUE_LIMIT: u32 = 0x51bcec;
-/// The number of field slots (2 to 5).
-const SLOTS: u32 = 0x51bcf0;
-/// The stone share of the clan (the first of two weights) and the other.
-const STONE_WEIGHT_B: u32 = 0x51bcf4;
-const STONE_WEIGHT_A: u32 = 0x51bcf8;
+/// Which of [`AI_RADII`] a search uses: how far from a storage (a radius, signed) it looks for a field, a
+/// mine and scrap.
+const FIELD_RADIUS: u32 = 0;
+const MINE_RADIUS: u32 = 1;
+const SCRAP_RADIUS: u32 = 2;
+/// Among the same: the reach of the field value count ([`field_value_around`]).
+const VALUE_RADIUS: u32 = 3;
+/// And what a field must be worth to be taken, and the workers one needs.
+const FIELD_VALUE_LIMIT: u32 = 4;
 
-/// The record of `clan` in [`CLAN_B`] (the stride is 0xa8, computed in 32 bits as the original).
-fn record(clan: u32) -> u32 {
-    CLAN_B.wrapping_add(clan.wrapping_mul(0xa8))
+/// One of the resource settings, [`AI_RADII`].
+fn setting(ctx: &Ctx, i: u32) -> u32 {
+    AI_RADII.get(ctx, i)
 }
 
-/// One of the resource settings (the globals above).
-fn setting(ctx: &Ctx, addr: u32) -> u32 {
-    ctx.rd32(addr)
+/// Slot `i` of `clan`: the squad that works the field, in the pairs of [`AiEcon::sites`], and the field.
+fn slot_squad(ctx: &Ctx, clan: u32, i: u32) -> u32 {
+    AiEcon::at(clan).sites(ctx, 2 * i)
 }
 
-/// The slot `i` of `clan`: the address of its squad dword (the field is 4 bytes above).
-fn slot_addr(clan: u32, i: u32) -> u32 {
-    record(clan).wrapping_add(0x24).wrapping_add(i.wrapping_mul(8))
+fn slot_field(ctx: &Ctx, clan: u32, i: u32) -> u32 {
+    AiEcon::at(clan).sites(ctx, 2 * i + 1)
+}
+
+/// Gives slot `i` of `clan` to a squad and a field (-1 for none).
+fn set_slot(ctx: &mut Ctx, clan: u32, i: u32, squad: u32, field: u32) {
+    let rec = AiEcon::at(clan);
+    rec.set_sites(ctx, 2 * i + 1, field);
+    rec.set_sites(ctx, 2 * i, squad);
 }
 
 /// Guest `0x485b72`: 1 in AL when one of `clan`'s field slots holds `tile`, else 0 in AL. The rest
@@ -60,10 +57,10 @@ fn slot_addr(clan: u32, i: u32) -> u32 {
 #[port(0x485b72, abi = "eax=clan:u32, edx=tile:u32 -> eax", check = 0xf214_eee2, clobbers = "edx, eflags")]
 pub fn field_is_worked(ctx: &mut Ctx, clan: u32, tile: u32) -> u32 {
     let mut off = clan.wrapping_mul(0xa8);
-    let n = setting(ctx, SLOTS) as i32;
+    let n = AI_SITES.get(ctx) as i32;
     let mut i = 0i32;
     while i < n {
-        if ctx.rd32(CLAN_B.wrapping_add(off).wrapping_add(0x28)) == tile {
+        if slot_field(ctx, clan, i as u32) == tile {
             return (off & !0xff) | 1;
         }
         off = off.wrapping_add(8);
@@ -75,11 +72,10 @@ pub fn field_is_worked(ctx: &mut Ctx, clan: u32, tile: u32) -> u32 {
 /// Guest `0x485ba9`: the field (tile) the squad `squad` of `clan` works, -1 when it has none.
 #[port(0x485ba9, abi = "eax=clan:u32, edx=squad:u32 -> eax", check = 0xf214_eee2, clobbers = "edx, eflags")]
 pub fn field_of_squad(ctx: &mut Ctx, clan: u32, squad: u32) -> u32 {
-    let n = setting(ctx, SLOTS) as i32;
+    let n = AI_SITES.get(ctx) as i32;
     for i in 0..n.max(0) as u32 {
-        let slot = slot_addr(clan, i);
-        if ctx.rd32(slot) == squad {
-            return ctx.rd32(slot.wrapping_add(4));
+        if slot_squad(ctx, clan, i) == squad {
+            return slot_field(ctx, clan, i);
         }
     }
     NO
@@ -139,7 +135,7 @@ fn tile_at(x0: i32, y0: i32, dx: i32, dy: i32) -> Option<u32> {
 /// The tiles of the squares of radius 1, 2, ... around `(x0, y0)` as the searches walk them: for
 /// each radius `r`, the two rows then the two columns, each from -r to r, the near side first.
 /// `visit` gets the tile and answers whether the search ends; the radius goes on while it is
-/// below the limit at `limit` (read again after each radius).
+/// below the setting `limit` ([`AI_RADII`], read again after each radius).
 fn ring_search<T>(
     ctx: &mut Ctx,
     (x0, y0): (i32, i32),
@@ -161,7 +157,7 @@ fn ring_search<T>(
             }
         }
         r += 1;
-        if r >= ctx.rd32(limit) as i32 {
+        if r >= setting(ctx, limit) as i32 {
             return None;
         }
     }
@@ -314,7 +310,7 @@ pub fn find_mine(ctx: &mut Ctx, args: u32) -> u32 {
                 return None;
             }
             let fp = map::find_footprint(ctx, tile as u16) & 0xffff;
-            if fp == 0xffff || ctx.rd8(CLAN_STATE_TAIL.addr.wrapping_add(fp)) != 0 {
+            if fp == 0xffff || CLAN_STATE_TAIL.get(ctx, fp) != 0 {
                 return None;
             }
             if map::footprint_value(ctx, fp as u16) == 0 {
@@ -385,7 +381,7 @@ pub fn mine_value(ctx: &mut Ctx, args: u32) -> u32 {
 #[port(0x481be8, abi = "eax=args:u32 -> eax", check = 0xf37b_4cdb, clobbers = "eflags")]
 pub fn bar_mine_tile(ctx: &mut Ctx, args: u32) -> u32 {
     let fp = map::find_footprint(ctx, ctx.rd16(args)) & 0xffff;
-    ctx.wr8(CLAN_STATE_TAIL.addr.wrapping_add(fp), 1);
+    CLAN_STATE_TAIL.set(ctx, fp, 1);
     YES
 }
 
@@ -393,7 +389,7 @@ pub fn bar_mine_tile(ctx: &mut Ctx, args: u32) -> u32 {
 #[port(0x481c03, frame = 4, abi = "eax=args:u32 -> eax", check = 0x795e_71a9, clobbers = "eflags")]
 pub fn restore_mine_tile(ctx: &mut Ctx, args: u32) -> u32 {
     let fp = map::find_footprint(ctx, ctx.rd16(args)) & 0xffff;
-    ctx.wr8(CLAN_STATE_TAIL.addr.wrapping_add(fp), 0);
+    CLAN_STATE_TAIL.set(ctx, fp, 0);
     YES
 }
 
@@ -507,20 +503,18 @@ pub fn take_scrap(ctx: &mut Ctx, args: u32) -> u32 {
 #[port(0x485d7b, abi = "eax=args:u32 -> eax", check = 0xf9b2_761b, clobbers = "eflags")]
 pub fn claim_field(ctx: &mut Ctx, args: u32) -> u32 {
     let (clan, field, squad) = (arg(ctx, args, CLAN), arg(ctx, args, 0), arg(ctx, args, 4));
-    let n = setting(ctx, SLOTS) as i32;
+    let n = AI_SITES.get(ctx) as i32;
     for i in 0..n.max(0) as u32 {
-        if ctx.rd32(slot_addr(clan, i).wrapping_add(4)) == field {
+        if slot_field(ctx, clan, i) == field {
             return YES;
         }
     }
     for i in 0..n.max(0) as u32 {
-        let slot = slot_addr(clan, i);
-        if ctx.rd32(slot.wrapping_add(4)) == NO {
-            ctx.wr32(slot.wrapping_add(4), field);
-            ctx.wr32(slot, squad);
-            let count = record(clan).wrapping_add(0x58);
-            let v = ctx.rd32(count).wrapping_add(1);
-            ctx.wr32(count, v);
+        if slot_field(ctx, clan, i) == NO {
+            set_slot(ctx, clan, i, squad, field);
+            let rec = AiEcon::at(clan);
+            let v = rec.site_count(ctx).wrapping_add(1);
+            rec.set_site_count(ctx, v);
             return YES;
         }
     }
@@ -552,56 +546,51 @@ pub fn release_field(ctx: &mut Ctx, args: u32) -> u32 {
             }
         }
     }
-    for i in 0..(setting(ctx, SLOTS) as i32).max(0) as u32 {
-        let slot = slot_addr(clan, i);
-        if ctx.rd32(slot.wrapping_add(4)) == field {
-            ctx.wr32(slot.wrapping_add(4), NO);
-            ctx.wr32(slot, NO);
-            let count = record(clan).wrapping_add(0x58);
-            let v = ctx.rd32(count).wrapping_sub(1);
-            ctx.wr32(count, v);
+    for i in 0..(AI_SITES.get(ctx) as i32).max(0) as u32 {
+        if slot_field(ctx, clan, i) == field {
+            set_slot(ctx, clan, i, NO, NO);
+            let rec = AiEcon::at(clan);
+            let v = rec.site_count(ctx).wrapping_sub(1);
+            rec.set_site_count(ctx, v);
             return YES;
         }
     }
     YES
 }
 
-/// The byte at +1 of the running clan's [`ClanState`] (the clan number times 16, unchecked).
-fn production_addr(ctx: &Ctx, args: u32) -> u32 {
-    ClanState::BASE.wrapping_add(arg(ctx, args, CLAN) << 4).wrapping_add(1)
+/// The running clan's state; [`ClanState::b1`] says whether its workers produce.
+fn clan_state(ctx: &Ctx, args: u32) -> ClanState {
+    ClanState::at(arg(ctx, args, CLAN))
 }
 
-/// Guest `0x485e53`: the running clan's workers produce (the byte at +1 of its state becomes
-/// 1). Returns 1.
+/// Guest `0x485e53`: the running clan's workers produce ([`ClanState::b1`] becomes 1). Returns 1.
 #[port(0x485e53, abi = "eax=args:u32 -> eax", check = 0xeca6_d37f, clobbers = "eflags")]
 pub fn worker_production_on(ctx: &mut Ctx, args: u32) -> u32 {
-    let a = production_addr(ctx, args);
-    ctx.wr8(a, 1);
+    clan_state(ctx, args).set_b1(ctx, 1);
     YES
 }
 
 /// Guest `0x485e66`: as [`worker_production_on`], off (0). Returns 1.
 #[port(0x485e66, abi = "eax=args:u32 -> eax", check = 0xc464_bfd3, clobbers = "eflags")]
 pub fn worker_production_off(ctx: &mut Ctx, args: u32) -> u32 {
-    let a = production_addr(ctx, args);
-    ctx.wr8(a, 0);
+    clan_state(ctx, args).set_b1(ctx, 0);
     YES
 }
 
 /// Guest `0x485e7c`: 1 when the running clan's workers produce (the byte is 1), else -1.
 #[port(0x485e7c, abi = "eax=args:u32 -> eax", check = 0x054f_5763, clobbers = "eflags")]
 pub fn worker_production(ctx: &mut Ctx, args: u32) -> u32 {
-    bool_step(ctx.rd8(production_addr(ctx, args)) == 1)
+    bool_step(clan_state(ctx, args).b1(ctx) == 1)
 }
 
-/// Guest `0x485e98`: the running clan's mine is the one of the first argument (at +0x50), worked
-/// by the squad of the second (+0x4c). Returns 1.
+/// Guest `0x485e98`: the running clan's mine is the one of the first argument ([`AiEcon::d80`]),
+/// worked by the squad of the second ([`AiEcon::d7c`]). Returns 1.
 #[port(0x485e98, abi = "eax=args:u32 -> eax", check = 0x915d_6dd9, clobbers = "eflags")]
 pub fn claim_mine(ctx: &mut Ctx, args: u32) -> u32 {
-    let rec = record(arg(ctx, args, CLAN));
+    let rec = AiEcon::at(arg(ctx, args, CLAN));
     let (mine, squad) = (arg(ctx, args, 0), arg(ctx, args, 4));
-    ctx.wr32(rec.wrapping_add(0x50), mine);
-    ctx.wr32(rec.wrapping_add(0x4c), squad);
+    rec.set_d80(ctx, mine as i32);
+    rec.set_d7c(ctx, squad as i32);
     YES
 }
 
@@ -609,20 +598,20 @@ pub fn claim_mine(ctx: &mut Ctx, args: u32) -> u32 {
 /// clan's mining squad.
 #[port(0x485ec2, abi = "eax=args:u32 -> eax", check = 0x0e6d_2ff5, clobbers = "eflags")]
 pub fn mine_of_squad(ctx: &mut Ctx, args: u32) -> u32 {
-    let rec = record(arg(ctx, args, CLAN));
-    if ctx.rd32(rec.wrapping_add(0x4c)) == arg(ctx, args, 0) { ctx.rd32(rec.wrapping_add(0x50)) } else { NO }
+    let rec = AiEcon::at(arg(ctx, args, CLAN));
+    if rec.d7c(ctx) as u32 == arg(ctx, args, 0) { rec.d80(ctx) as u32 } else { NO }
 }
 
 /// Guest `0x485ef3`: 1 when the running clan holds as many fields as it has slots, else -1.
 #[port(0x485ef3, abi = "eax=args:u32 -> eax", check = 0xd55a_2ac6, clobbers = "eflags")]
 pub fn field_limit_reached(ctx: &mut Ctx, args: u32) -> u32 {
-    let held = ctx.rd32(record(arg(ctx, args, CLAN)).wrapping_add(0x58)) as i32;
-    bool_step(held >= setting(ctx, SLOTS) as i32)
+    let held = AiEcon::at(arg(ctx, args, CLAN)).site_count(ctx) as i32;
+    bool_step(held >= AI_SITES.get(ctx) as i32)
 }
 
 /// Guest `0x485f20`: 1 when the stone the running clan has above its theft floor is more than
-/// its share of what its storages hold: `count * capacity * a / (a + b)` from the two weights at
-/// [`STONE_WEIGHT_A`] and [`STONE_WEIGHT_B`], else -1. A zero sum of weights faults.
+/// its share of what its storages hold: `count * capacity * a / (a + b)`, where b and a
+/// are the two [`AI_WEIGHTS`], else -1. A zero sum of weights faults.
 #[port(0x485f20, frame = 0x20, abi = "eax=args:u32 -> eax", check = 0x9789_3845, clobbers = "eflags")]
 pub fn stone_limit_reached(ctx: &mut Ctx, args: u32) -> u32 {
     let clan = ctx.rd8(args.wrapping_add(CLAN));
@@ -632,8 +621,8 @@ pub fn stone_limit_reached(ctx: &mut Ctx, args: u32) -> u32 {
     });
     let s = Storage::at(arg(ctx, args, CLAN));
     let capacity = (s.count(ctx) as u32).wrapping_mul(s.capacity(ctx) as u32);
-    let a = setting(ctx, STONE_WEIGHT_A) as i32;
-    let b = setting(ctx, STONE_WEIGHT_B) as i32;
+    let a = AI_WEIGHTS.get(ctx, 1) as i32;
+    let b = AI_WEIGHTS.get(ctx, 0) as i32;
     let share = ((capacity as i32).wrapping_mul(a)).wrapping_div(b.wrapping_add(a));
     bool_step(stone > share)
 }

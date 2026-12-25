@@ -42,9 +42,8 @@ pub fn remove_slot(ctx: &mut Ctx, clan: u32, value: u32) {
 /// [`AI_ZONE_TABLE_A`] and [`AI_ZONE_TABLE_B`].
 #[port(0x486ca7, abi = "eax=clan:u32, edx=k:i8", check = 0x8f8d_1cd8, clobbers = "eax, edx, eflags")]
 pub fn set_params(ctx: &mut Ctx, clan: u32, k: i8) {
-    let off = (k as i32 as u32).wrapping_mul(4);
-    let a = ctx.rd32(AI_ZONE_TABLE_A.wrapping_add(off));
-    let b = ctx.rd32(AI_ZONE_TABLE_B.wrapping_add(off));
+    let a = AI_ZONE_TABLE_A.get(ctx, k as i32 as u32);
+    let b = AI_ZONE_TABLE_B.get(ctx, k as i32 as u32);
     let r = AiClanC::at(clan);
     r.set_d0(ctx, a);
     r.set_d8(ctx, b);
@@ -95,7 +94,7 @@ pub fn add_zone(ctx: &mut Ctx, clan: u32, tile: u32, radius: u16, squad: u32) ->
         if old != u32::MAX {
             continue;
         }
-        z.set_w0e(ctx, 0);
+        z.set_target_count(ctx, 0);
         z.set_tile(ctx, tile);
         z.set_squad(ctx, squad);
         z.set_radius(ctx, radius);
@@ -103,9 +102,9 @@ pub fn add_zone(ctx: &mut Ctx, clan: u32, tile: u32, radius: u16, squad: u32) ->
             return i;
         }
         // The squad record's address; the original also skips a null one.
-        let rec = (squad << 5).wrapping_add(crate::layout::ai::Squad::BASE);
-        if rec != 0 {
-            ctx.wr32(rec.wrapping_add(0xc), i);
+        let rec = Squad::at(squad);
+        if rec.addr != 0 {
+            rec.set_dc(ctx, i as i32);
         }
         return i;
     }

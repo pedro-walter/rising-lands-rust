@@ -2,13 +2,13 @@
 
 use super::resource_steps::*;
 use super::steps::{CLAN, NO, YES};
+use crate::layout::ai::{AI_SITES, AiEcon};
 use crate::layout::map::{Footprint, TILE_CLASS_PTR};
 use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, Mem};
 
 const ARGS: u32 = 0x60_0000;
 const CLASSES: u32 = 0x40_0000;
-const SLOTS: u32 = 0x51bcf0;
 
 fn step(ctx: &mut Ctx, f: impl Fn(&mut Ctx, u32) -> u32, a: [u32; 2], clan: u32) -> u32 {
     ctx.wr32(ARGS, a[0]);
@@ -22,12 +22,11 @@ fn claim_release_and_limit() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     let ctx = &mut ctx;
-    ctx.wr32(SLOTS, 2);
+    AI_SITES.set(ctx, 2);
     // Free slots hold -1.
     for clan in 0..4u32 {
-        for i in 0..2u32 {
-            ctx.wr32(0x51ba6c + clan * 0xa8 + 0x24 + 8 * i, NO);
-            ctx.wr32(0x51ba6c + clan * 0xa8 + 0x28 + 8 * i, NO);
+        for i in 0..4 {
+            AiEcon::at(clan).set_sites(ctx, i, NO);
         }
     }
     assert_eq!(step(ctx, field_limit_reached, [0, 0], 1), NO);

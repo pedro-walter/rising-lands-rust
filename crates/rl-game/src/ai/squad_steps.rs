@@ -4,9 +4,9 @@
 //! node's other branch. None of them yields. The names are the script's, in English.
 
 use super::squad_moves;
-use super::squads::{self, squad_addr, unit_rec};
+use super::squads::{self, squad_at, unit_rec};
 use super::steps::{CLAN, NO, TASK, YES, arg, bool_step};
-use crate::layout::ai::{Squad, Task, UNIT_TYPE_MASKS};
+use crate::layout::ai::{Task, UNIT_TYPE_MASKS};
 use crate::layout::buildings::Building;
 use crate::port::{Ctx, Mem, port};
 use crate::units::{gather, init, lifecycle, ops, orders, records, state};
@@ -279,8 +279,7 @@ pub fn attack_building(ctx: &mut Ctx, args: u32) -> u32 {
 /// ([`crate::skirmish::on_network_map`]) such a squad that has its field is taken for one to fill up.
 #[port(0x48232f, abi = "eax=args:u32 -> eax", check = 0xa264_9006, clobbers = "eflags")]
 pub fn squad_empty(ctx: &mut Ctx, args: u32) -> u32 {
-    let a = squad_addr(arg(ctx, args, 0));
-    let empty = a == 0 || Squad::from_addr(a).units(ctx) == 0;
+    let empty = squad_at(arg(ctx, args, 0)).is_none_or(|s| s.units(ctx) == 0);
     bool_step(empty && !to_be_filled(ctx, args))
 }
 
@@ -301,8 +300,7 @@ fn to_be_filled(ctx: &mut Ctx, args: u32) -> bool {
 #[port(0x482354, frame = 0x1c, abi = "eax=args:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn travel_time(ctx: &mut Ctx, args: u32) -> u32 {
     let squad = arg(ctx, args, 0);
-    let a = squad_addr(squad);
-    if a == 0 || Squad::from_addr(a).units(ctx) == 0 {
+    if squad_at(squad).is_none_or(|s| s.units(ctx) == 0) {
         return NO;
     }
     let mut speed = 0x100i32;
@@ -321,17 +319,14 @@ pub fn travel_time(ctx: &mut Ctx, args: u32) -> u32 {
 #[port(0x482433, frame = 0x20, abi = "eax=args:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn transfer_fastest(ctx: &mut Ctx, args: u32) -> u32 {
     let from = arg(ctx, args, 4);
-    if squad_addr(from) == 0 {
+    if squad_at(from).is_none() {
         return NO;
     }
     let to = arg(ctx, args, 0);
-    let dest = squad_addr(to);
-    if dest == 0 {
-        return NO;
-    }
+    let Some(dest) = squad_at(to) else { return NO };
     let (mut best, mut speed) = (0xffffu16, 0u8);
     each_unit(ctx, from, |ctx, slot| {
-        let bit = Squad::from_addr(dest).kind(ctx) as u32 & 31;
+        let bit = dest.kind(ctx) as u32 & 31;
         let u = unit_rec(ctx, slot);
         if UNIT_TYPE_MASKS.get(ctx, u.kind(ctx) as u32) & (1 << bit) != 0 {
             let s = u.speed(ctx);

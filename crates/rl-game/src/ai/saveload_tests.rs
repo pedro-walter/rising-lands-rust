@@ -434,7 +434,8 @@ fn the_names_in_the_script_become_routines() {
     let file = script(&[named(0), 1, 2, 3, named(11), named(0), 77, named(6)], &[4, 0, 6], NAMES);
     let r = load("names", Some(&file), 0, |ctx| {
         assert_eq!(routines(ctx), [named(0), 1, 2, 3, 0x1111, 0x2222, 77, 0], "the first four stay");
-        assert_eq!(bytes_at(ctx, ScriptNode::at(5).addr + 4, 0x10), [5; 0x10]);
+        let n = ScriptNode::at(5);
+        assert_eq!([n.flags(ctx), n.next(ctx), n.next_if_no(ctx), n.constant(ctx)], [0x0505_0505; 4]);
         assert_eq!([0, 1, 2, 3].map(|i| SCRIPT_ENTRIES.get(ctx, i)), [4, 0, 6, 0]);
         assert_eq!(SCRIPT_NODE_COUNT.get(ctx), 4);
     });

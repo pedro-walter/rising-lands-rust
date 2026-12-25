@@ -926,14 +926,16 @@ fn a_clan_without_units_is_out_from_the_start() {
     new_mission(c);
     let tables = [AI_PHASE_A, AI_PHASE_B, AI_ZONE_TABLE_A];
     for (i, table) in (1..).zip(tables) {
-        c.wr32(table, i);
+        table.set(c, 0, i);
     }
     let values = |c: &Ctx| (AiClan::at(CLAN).phase_value(c), AiClanB::at(CLAN).d10(c), REC.d0(c));
     let state = |c: &Ctx| [STATE.started(c), STATE.b1(c), STATE.builds(c), STATE.plans(c), STATE.idle_ticks(c)];
     let busy = |c: &mut Ctx| {
-        for i in [0, 1, 2, 3, 9] {
-            c.wr8(STATE.addr + i, 5);
-        }
+        STATE.set_started(c, 5);
+        STATE.set_b1(c, 5);
+        STATE.set_builds(c, 5);
+        STATE.set_plans(c, 5);
+        STATE.set_idle_ticks(c, 5);
     };
     busy(c);
     put(c, 1, HUMAN, 0, 0x1010);

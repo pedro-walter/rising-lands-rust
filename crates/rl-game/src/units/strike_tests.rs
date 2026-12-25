@@ -458,7 +458,7 @@ fn the_ai_answers_an_attack_on_its_building() {
     pair(&mut ctx, SOLDIER, SOLDIER);
     tasks::init_pool(&mut ctx);
     // The task the answer starts has a script.
-    ctx.wr16(tasks::SCRIPT_ENTRY + 0x13 * 2, 1);
+    crate::layout::ai::SCRIPT_ENTRIES.set(&mut ctx, 0x13, 1);
     house(&mut ctx, AI);
     let answers = |ctx: &mut Ctx| tasks::find(ctx, AI as u32, 0x13, 1, HOUSE as u32).0 != -1;
     strike(&mut ctx, THERE, BY_WEAPON, ATTACKER, 0x1d, 0);

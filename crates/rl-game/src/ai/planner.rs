@@ -4,35 +4,22 @@
 
 use super::{control, squads, tasks, zones};
 use crate::layout::TICK_COUNTER;
-use crate::layout::ai::{AiClanB, AiClanC, Squad, UNIT_TYPE_MASKS, ai_zone};
+use crate::layout::ai::{
+    AI_BIG_ATTACK, AI_BUILDING_VALUES, AI_MIN_DEFENCE, AI_MIN_STOCK, AI_SMALL_ATTACK, AI_TASK_PERIOD, AI_UNIT_VALUES,
+    AiClanB, AiClanC, Squad, TRAIN_LISTS, UNIT_TYPE_MASK_BYTES, ai_zone,
+};
 use crate::layout::buildings::Building;
+use crate::layout::players::ClanState;
 use crate::layout::research::{AGRICULTURE, RELIGION};
 use crate::layout::units::{Unit, unit};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::rules::Fix;
 
-/// The value of a unit type to the AI (a dword per type).
-const UNIT_VALUES: u32 = 0x498cf4;
-/// The same for a building type.
-const BUILDING_VALUES: u32 = 0x498d5c;
 /// Per squad kind, a pointer to a table of event handlers (guest functions).
 pub(crate) const HANDLER_TABLES: u32 = 0x498e94;
-/// The four clans' state, 16 bytes each ([`crate::layout::players::ClanState`]).
-const CLAN_STATE: u32 = 0x51a98c;
-/// The thresholds the planner compares strengths with, and the planning period; dwords after
-/// the zone records of [`AiClanC`] (shared by all clans).
-const BIG_ATTACK: u32 = 0x521350;
-const SMALL_ATTACK: u32 = 0x521354;
-const MIN_STOCK: u32 = 0x521358;
-const MIN_DEFENCE: u32 = 0x521360;
-const PERIOD: u32 = 0x521364;
 
 fn unit_rec(ctx: &Ctx, slot: u32) -> Unit {
     unit(ctx, slot)
-}
-
-fn clan_rec(clan: u32) -> u32 {
-    AiClanC::BASE.wrapping_add(clan.wrapping_mul(0x1144))
 }
 
 /// Calls `pick_unit_to_train` with its two stack arguments (the pointer of the third budget and
@@ -58,10 +45,10 @@ fn pick(ctx: &mut Ctx, clan: u32, list: u32, a: u32, b: u32, c: u32, last: u32) 
 #[port(0x4866d7, frame = 0x40, abi = "eax=clan:i32 -> eax", check = 0x6659_fcac, clobbers = "edx, eflags")]
 pub fn plan(ctx: &mut Ctx, clan: i32) -> u32 {
     let c = clan as u32;
-    let rec = clan_rec(c);
+    let rec = AiClanC::at(c);
     if clan < 4 {
-        let share = (ctx.rd32(PERIOD) as i32).wrapping_mul(clan) / 4;
-        let period = ctx.rd32(PERIOD);
+        let share = (AI_TASK_PERIOD.get(ctx) as i32).wrapping_mul(clan) / 4;
+        let period = AI_TASK_PERIOD.get(ctx);
         if TICK_COUNTER.get(ctx) % period == share as u32 {
             let kind = if zones::rand(ctx, 3) == 0 {
                 if super::counter(ctx, c, 0x10) == 0 {
@@ -80,50 +67,46 @@ pub fn plan(ctx: &mut Ctx, clan: i32) -> u32 {
 }
 
 /// The part of [`plan`] after the periodic task: the clan's own period.
-fn plan_second(ctx: &mut Ctx, c: u32, rec: u32) -> u32 {
-    let d0 = ctx.rd32(rec);
+fn plan_second(ctx: &mut Ctx, c: u32, rec: AiClanC) -> u32 {
+    let d0 = rec.d0(ctx);
     // A zero period is a divide error in the original, and so here.
     #[allow(clippy::manual_is_multiple_of)]
     let off_beat = TICK_COUNTER.get(ctx) % d0 != 0;
     if off_beat {
         return 0;
     }
-    if ctx.rd8(CLAN_STATE.wrapping_add(c << 4).wrapping_add(3)) == 0 {
+    if ClanState::at(c).plans(ctx) == 0 {
         return 0;
     }
     let phase = ctx.with_stack(0x40, |ctx, base| plan_clan(ctx, c, rec, base));
-    ctx.wr32(rec.wrapping_add(0x18), phase);
+    rec.set_plan(ctx, phase);
     0
 }
 
 /// The body of the clan's own period; the value for +0x18 of its record.
-fn plan_clan(ctx: &mut Ctx, c: u32, rec: u32, base: u32) -> u32 {
+fn plan_clan(ctx: &mut Ctx, c: u32, rec: AiClanC, base: u32) -> u32 {
     // The four words the stock lands in, where the original keeps them in its frame.
     let (food, stone, metal, zero) =
         (base.wrapping_add(0x1c), base.wrapping_add(0x20), base.wrapping_add(0x24), base.wrapping_add(0x28));
     // The clan is pushed, then the return address.
     crate::economy::stock::amounts_into(ctx, food, stone, metal, zero, c as u8);
-    for (field, list) in [
-        (0xc, crate::layout::ai::AI_ZONE_TABLE_B + 0x14),
-        (0x10, 0x498cec),
-        (0x14, crate::layout::ai::AI_ZONE_TABLE_B + 0x1c),
-    ] {
-        let last = ctx.rd32(rec.wrapping_add(field));
+    for (i, list) in (0..).zip(TRAIN_LISTS) {
+        let last = rec.last_picked(ctx, i);
         let picked = pick(ctx, c, list, food, stone, metal, last);
         if picked != 0xff {
-            ctx.wr32(rec.wrapping_add(field), picked);
+            rec.set_last_picked(ctx, i, picked);
         }
     }
     // The strength of the first squad of kind 0.
     let head = squads::head(ctx, c, 0);
-    let sq = (head as u32).wrapping_shl(5).wrapping_add(Squad::BASE);
+    let sq = Squad::at(head as u32);
     let mut strength = 0u32;
-    if sq != 0 && ctx.rd16(sq.wrapping_add(0x12)) != 0 {
+    if sq.addr != 0 && sq.units(ctx) != 0 {
         let mut u = squads::first_unit(ctx, head as u32) & 0xffff;
         while u != 0xffff {
             if crate::units::ops::is_active_reg(ctx, u as u16) & 0xff != 0 {
                 let kind = unit_rec(ctx, u).kind(ctx) as u32;
-                strength = strength.wrapping_add(ctx.rd32(UNIT_VALUES.wrapping_add(kind * 4)));
+                strength = strength.wrapping_add(AI_UNIT_VALUES.get(ctx, kind));
             }
             u = squads::next_unit(ctx) & 0xffff;
         }
@@ -146,11 +129,11 @@ fn plan_clan(ctx: &mut Ctx, c: u32, rec: u32, base: u32) -> u32 {
             best_score = score;
         }
     }
-    if level == 3 && strength > ctx.rd32(BIG_ATTACK) as i32 {
+    if level == 3 && strength > AI_BIG_ATTACK.get(ctx) as i32 {
         tasks::add(ctx, c, 0x24, 0, best, 5, 0, 0, 0);
         return 1;
     }
-    if strength > ctx.rd32(SMALL_ATTACK) as i32 {
+    if strength > AI_SMALL_ATTACK.get(ctx) as i32 {
         tasks::add(ctx, c, 0x24, 0, best, 6, 0, 0, 0);
         return 6;
     }
@@ -165,14 +148,14 @@ fn plan_clan(ctx: &mut Ctx, c: u32, rec: u32, base: u32) -> u32 {
         }
         let kind = crate::units::kind(ctx, slot as u16).0 as u8;
         if (1u32 << (kind & 31)) & 0x03f1_991f != 0 {
-            theirs = theirs.wrapping_add(ctx.rd32(UNIT_VALUES.wrapping_add(kind as u32 * 4)));
+            theirs = theirs.wrapping_add(AI_UNIT_VALUES.get(ctx, kind as u32));
         }
     }
-    if (theirs as i32) < ctx.rd32(MIN_DEFENCE) as i32 {
+    if (theirs as i32) < AI_MIN_DEFENCE.get(ctx) as i32 {
         tasks::add(ctx, c, 0x25, 0, best, 3, 0, 0, 0);
         return 8;
     }
-    if (super::stock_total(ctx, best as u8) as i32) < ctx.rd32(MIN_STOCK) as i32 {
+    if (super::stock_total(ctx, best as u8) as i32) < AI_MIN_STOCK.get(ctx) as i32 {
         return 0;
     }
     tasks::add(ctx, c, 0x24, 1, best, 2, 0, 0, 0);
@@ -191,7 +174,7 @@ fn target_need(ctx: &Ctx, id: u32) -> i32 {
 
 /// Guest `0x487b78`: adds `target` (a unit slot, or a building with bit 15 set) of a clan other
 /// than `clan` to the target list of zone `zone` ([`ai_zone`]) of `clan`, kept in order of the
-/// target's value to the AI ([`UNIT_VALUES`] or [`BUILDING_VALUES`], highest first), then attacks it
+/// target's value to the AI ([`AI_UNIT_VALUES`] or [`AI_BUILDING_VALUES`], highest first), then attacks it
 /// ([`control::zone_attack`]). A target that is listed already gets only the attack, when its
 /// done-so-far word is 0, and a full list (32) takes none. Among equal values the original puts the
 /// target before the last one that has more left to do, and only if one of a lesser value follows;
@@ -215,35 +198,35 @@ pub fn zone_add_target(ctx: &mut Ctx, clan: u32, zone: u32, target: u32) -> u32 
     if owner == clan {
         return 0;
     }
-    let z = ai_zone(clan, zone).addr;
-    let count = ctx.rd16(z.wrapping_add(0xe)) as u32;
+    let z = ai_zone(clan, zone);
+    let count = z.target_count(ctx) as u32;
     if count as i32 >= 0x20 {
         return count & 0xff00;
     }
     let value = (if building {
         let kind = Building::at(target & 0x7fff).kind(ctx) as u32;
-        ctx.rd32(BUILDING_VALUES.wrapping_add(kind * 4))
+        AI_BUILDING_VALUES.get(ctx, kind)
     } else {
         let kind = unit_rec(ctx, target & 0xffff).kind(ctx) as u32;
-        ctx.rd32(UNIT_VALUES.wrapping_add(kind * 4))
+        AI_UNIT_VALUES.get(ctx, kind)
     }) as u8 as u32;
     let c25 = ctx.rules().has(Fix::C25);
     // `after` is the entry the target goes before, set at the first of a lesser value; `tie` the
     // last of equal value so far that has more left to do than the target (with C25 the first).
     let (mut after, mut tie) = (-1i32, -1i32);
     let mut i = 0i32;
-    let mut p = z.wrapping_add(0x10);
-    while i < ctx.rd16(z.wrapping_add(0xe)) as i32 && after == -1 {
-        let entry = ctx.rd16(p) as u32;
+    let mut p = z.target(0);
+    while i < z.target_count(ctx) as i32 && after == -1 {
+        let entry = p.id(ctx) as u32;
         if entry == target {
-            let done = ctx.rd16(p.wrapping_add(2)) as u32;
+            let done = p.sent(ctx) as u32;
             if done != 0 {
                 return done & 0xff00;
             }
-            control::zone_attack(ctx, z, i as u32);
-            return z & !0xff;
+            control::zone_attack(ctx, z.addr, i as u32);
+            return z.addr & !0xff;
         }
-        let weight = ctx.rd16(p.wrapping_add(4)) as u32;
+        let weight = p.value(ctx) as u32;
         if weight == value {
             if target_need(ctx, target) < target_need(ctx, entry) && !(c25 && tie != -1) {
                 tie = i;
@@ -251,36 +234,37 @@ pub fn zone_add_target(ctx: &mut Ctx, clan: u32, zone: u32, target: u32) -> u32 
         } else if (weight as i32) < value as i32 {
             after = if tie == after { i } else { tie };
         }
-        p = p.wrapping_add(8);
+        p = p.offset(1);
         i += 1;
     }
     // The search goes on to the end of the equals, as the target may be listed among them.
     if c25 && after == -1 {
         after = tie;
     }
-    let count = ctx.rd16(z.wrapping_add(0xe)) as u32;
+    let count = z.target_count(ctx) as u32;
     let at = if after == -1 {
         count
     } else {
         // Make room: move the entries from the last down to `after` one place up.
         let mut j = count as i32 - 1;
         while j >= after {
-            let from = z.wrapping_add(0x10).wrapping_add((j as u32) << 3);
-            let (lo, hi) = (ctx.rd32(from), ctx.rd32(from.wrapping_add(4)));
-            ctx.wr32(from.wrapping_add(8), lo);
-            ctx.wr32(from.wrapping_add(12), hi);
+            let from = z.target(j as u32);
+            let to = from.offset(1);
+            let (lo, hi) = (from.dwords(ctx, 0), from.dwords(ctx, 1));
+            to.set_dwords(ctx, 0, lo);
+            to.set_dwords(ctx, 1, hi);
             j -= 1;
         }
         after as u32
     };
-    let e = z.wrapping_add(0x10).wrapping_add(at << 3);
-    ctx.wr16(e.wrapping_add(4), value as u16);
-    ctx.wr16(e, target as u16);
-    ctx.wr16(e.wrapping_add(2), 0);
-    let n = ctx.rd16(z.wrapping_add(0xe)).wrapping_add(1);
-    ctx.wr16(z.wrapping_add(0xe), n);
-    control::zone_attack(ctx, z, at);
-    (z & !0xff) | 1
+    let e = z.target(at);
+    e.set_value(ctx, value as u16);
+    e.set_id(ctx, target as u16);
+    e.set_sent(ctx, 0);
+    let n = z.target_count(ctx).wrapping_add(1);
+    z.set_target_count(ctx, n);
+    control::zone_attack(ctx, z.addr, at);
+    (z.addr & !0xff) | 1
 }
 
 /// Guest `0x4860a3`: the building of the clan owning unit `slot` that the unit is nearest to,
@@ -293,10 +277,10 @@ pub fn nearest_building(ctx: &mut Ctx, slot: u16) -> u32 {
     if owner >= 4 {
         return 0xffff;
     }
-    let slots = AiClanB::at(owner).addr.wrapping_add(0x5c);
+    let rec = AiClanB::at(owner);
     let (mut best, mut found) = (0x01ff_ffffu32, 0xffffu32);
     for k in 0..8u32 {
-        let id = ctx.rd16(slots.wrapping_add(k * 2));
+        let id = rec.slots(ctx, k);
         if id == 0xffff {
             continue;
         }
@@ -321,17 +305,17 @@ fn owner_head(ctx: &mut Ctx, slot: u32, kind: u32) -> i32 {
 /// touched): its next link, its squad and the squad's first unit and count are set. Nothing
 /// when the squad address comes out as 0.
 fn push_unit(ctx: &mut Ctx, slot: u32, head: u32) {
-    let sq = head.wrapping_shl(5).wrapping_add(Squad::BASE);
-    if sq == 0 {
+    let sq = Squad::at(head);
+    if sq.addr == 0 {
         return;
     }
     let u = unit_rec(ctx, slot);
-    let first = ctx.rd16(sq.wrapping_add(0x10));
+    let first = sq.first_unit(ctx);
     u.set_squad_next(ctx, first);
     u.set_squad(ctx, head);
-    let n = ctx.rd16(sq.wrapping_add(0x12));
-    ctx.wr16(sq.wrapping_add(0x10), slot as u16);
-    ctx.wr16(sq.wrapping_add(0x12), n.wrapping_add(1));
+    let n = sq.units(ctx);
+    sq.set_first_unit(ctx, slot as u16);
+    sq.set_units(ctx, n.wrapping_add(1));
 }
 
 /// A task of kind `cmd` for the owner of unit `slot` with the unit as its first key.
@@ -348,7 +332,7 @@ fn join_kind_0(ctx: &mut Ctx, slot: u32) {
     let fallback = owner_head(ctx, slot, 0) as u32;
     squads::join_kind_squad(ctx, slot, fallback);
     let kind = crate::units::kind(ctx, slot as u16).0 as u8 as u32;
-    if ctx.rd8(UNIT_TYPE_MASKS.addr.wrapping_add(kind * 4).wrapping_add(1)) & 2 != 0 {
+    if UNIT_TYPE_MASK_BYTES.get(ctx, kind * 4 + 1) & 2 != 0 {
         unit_task(ctx, slot, 0x10);
     }
 }
@@ -379,13 +363,14 @@ pub fn unit_event(ctx: &mut Ctx, slot: u16, event: u8, arg: u16) {
         return;
     }
     let idx = unit_rec(ctx, s).squad(ctx);
-    let mut sq = if idx == u32::MAX { 0 } else { idx.wrapping_shl(5).wrapping_add(Squad::BASE) };
+    // Address 0 for no squad, as the original has it.
+    let mut sq = if idx == u32::MAX { Squad::from_addr(0) } else { Squad::at(idx) };
     if event.wrapping_sub(0x41) > 0xb {
         return;
     }
     match event {
         0x41 => {
-            if sq == 0 {
+            if sq.addr == 0 {
                 return;
             }
             squads::remove_unit(ctx, idx, slot);
@@ -407,28 +392,28 @@ pub fn unit_event(ctx: &mut Ctx, slot: u16, event: u8, arg: u16) {
             };
             let mut p = squads::head_inline(ctx, owner, 20);
             while p != -1 {
-                let q = (p as u32).wrapping_shl(5).wrapping_add(Squad::BASE);
-                if ctx.rd8(q.wrapping_add(0x1a)) as u32 == ty {
+                let q = Squad::at(p as u32);
+                if q.b1a(ctx) as u32 == ty {
                     break;
                 }
-                p = ctx.rd32(q.wrapping_add(4)) as i32;
+                p = q.d4(ctx);
             }
             unit_task(ctx, s, if p == -1 { 9 } else { 0x17 });
         }
         0x44 => {
-            if sq == 0 {
+            if sq.addr == 0 {
                 return;
             }
-            let zone = ctx.rd32(sq.wrapping_add(0xc));
+            let zone = sq.dc(ctx) as u32;
             if zone != u32::MAX {
                 control::zone_unit_leaves(ctx, s, zone);
-                let zone = ctx.rd32(sq.wrapping_add(0xc));
+                let zone = sq.dc(ctx) as u32;
                 control::reset_zone_task(ctx, owner, zone, u32::MAX);
             }
             squads::remove_unit(ctx, idx, slot);
-            if ctx.rd32(sq.wrapping_add(0x1c)) != 0 && ctx.rd32(sq.wrapping_add(8)) != u32::MAX {
-                let value = if ctx.rd8(sq.wrapping_add(0x1c)) & 1 != 0 { 1 } else { u32::MAX };
-                let task = ctx.rd32(sq.wrapping_add(8));
+            if sq.d1c(ctx) != 0 && sq.d8(ctx) != -1 {
+                let value = if sq.d1c_low(ctx) & 1 != 0 { 1 } else { u32::MAX };
+                let task = sq.d8(ctx) as u32;
                 tasks::reset(ctx, task, value);
             }
         }
@@ -449,22 +434,22 @@ pub fn unit_event(ctx: &mut Ctx, slot: u16, event: u8, arg: u16) {
             }
         }
         0x4a => {
-            if sq == 0 {
+            if sq.addr == 0 {
                 return;
             }
             if let Some(handler) = handler(ctx, sq, 4) {
-                sq = call_handler(ctx, handler, sq, s, 0).ecx;
+                sq = Squad::from_addr(call_handler(ctx, handler, sq, s, 0).ecx);
             }
-            let zone = ctx.rd32(sq.wrapping_add(0xc));
+            let zone = sq.dc(ctx) as u32;
             if zone != u32::MAX {
                 control::reset_zone_task(ctx, owner, zone, 1);
             }
         }
         0x4b => {
-            if sq == 0 {
+            if sq.addr == 0 {
                 return;
             }
-            if ctx.rd8(sq.wrapping_add(0x1b)) == 0xff {
+            if sq.b1b(ctx) == 0xff {
                 crate::units::lifecycle::flee_to_storage(ctx, slot);
             } else if let Some(handler) = handler(ctx, sq, 0x10) {
                 call_handler(ctx, handler, sq, s, 0);
@@ -476,11 +461,11 @@ pub fn unit_event(ctx: &mut Ctx, slot: u16, event: u8, arg: u16) {
 
 /// Handler `off` of the squad `sq`'s kind, when it has a kind (0xff: none) and the handler is set.
 /// 0 for no squad.
-fn handler(ctx: &mut Ctx, sq: u32, off: u32) -> Option<u32> {
-    if sq == 0 {
+fn handler(ctx: &mut Ctx, sq: Squad, off: u32) -> Option<u32> {
+    if sq.addr == 0 {
         return None;
     }
-    let kind = ctx.rd8(sq.wrapping_add(0x1b)) as u32;
+    let kind = sq.b1b(ctx) as u32;
     if kind == 0xff {
         return None;
     }
@@ -491,18 +476,14 @@ fn handler(ctx: &mut Ctx, sq: u32, off: u32) -> Option<u32> {
 
 /// Calls a squad kind's handler. The original keeps the squad in ECX across the call, so the
 /// handler is entered with it and ECX is read back after it.
-fn call_handler(ctx: &mut Ctx, handler: u32, sq: u32, slot: u32, arg: u32) -> Regs {
-    ctx.call(handler, Regs { eax: slot, edx: arg, ecx: sq, ..Regs::default() }, &[])
+fn call_handler(ctx: &mut Ctx, handler: u32, sq: Squad, slot: u32, arg: u32) -> Regs {
+    ctx.call(handler, Regs { eax: slot, edx: arg, ecx: sq.addr, ..Regs::default() }, &[])
 }
 
-/// The clan state byte offsets of [`init_clans`]: 0 and 1 phases, 2 and 3 flags, 4 set when the
-/// clan has no unit, 5 to 8 the cumulative weights of the four research areas (the top bytes of
-/// the dwords the original reads) and 9.
-const WEIGHTS: u32 = 5;
-
-/// A signed weight byte of the clan state at `p`.
-fn weight(ctx: &Ctx, p: u32, i: u32) -> i32 {
-    ctx.rd8(p.wrapping_add(WEIGHTS + i)) as i8 as i32
+/// The weight of research area `i` as a signed number; one past the last reads
+/// [`ClanState::idle_ticks`], as the original does ([`drawn_area`]).
+fn weight(ctx: &Ctx, state: ClanState, i: u32) -> i32 {
+    state.research_weights(ctx, i) as i8 as i32
 }
 
 /// Guest `0x47f36e`: sets the AI clans up at the start or load of a mission. For every AI clan:
@@ -516,12 +497,10 @@ fn weight(ctx: &Ctx, p: u32, i: u32) -> i32 {
 /// form their squads: the first failing step's code, else 0.
 #[port(0x47f36e, frame = 0x34, abi = "-> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn init_clans(ctx: &mut Ctx) -> u32 {
-    let mut p = CLAN_STATE;
     for clan in 0..4u32 {
         if crate::players::controller_reg(ctx, clan) & 0xff == 2 {
-            init_clan(ctx, clan, p);
+            init_clan(ctx, clan);
         }
-        p = p.wrapping_add(0x10);
     }
     let err = tasks::init_pool(ctx);
     if err != 0 {
@@ -548,13 +527,14 @@ pub fn init_clans(ctx: &mut Ctx) -> u32 {
     0
 }
 
-/// [`init_clans`] for the AI clan `clan` whose state is at `p`.
-fn init_clan(ctx: &mut Ctx, clan: u32, p: u32) {
+/// [`init_clans`] for the AI clan `clan`.
+fn init_clan(ctx: &mut Ctx, clan: u32) {
+    let state = ClanState::at(clan);
     // The original reads the weights one at a time and stops at the first that differs.
     let is_all = |ctx: &Ctx, v: i32| {
         let mut ok = true;
         for i in 0..4 {
-            if weight(ctx, p, i) != v {
+            if weight(ctx, state, i) != v {
                 ok = false;
                 break;
             }
@@ -574,9 +554,9 @@ fn init_clan(ctx: &mut Ctx, clan: u32, p: u32) {
         let mut acc = 0i32;
         for k in 0..3u32 {
             acc = acc.wrapping_add(if k == favoured { v } else { share });
-            ctx.wr8(p.wrapping_add(WEIGHTS + k), acc as u8);
+            state.set_research_weights(ctx, k, acc as u8);
         }
-        ctx.wr8(p.wrapping_add(8), 100);
+        state.set_research_weights(ctx, 3, 100);
     }
     let c22 = ctx.rules().has(Fix::C22);
     // With C22 a clan that has finished every area is looked at too: a saved game of the original
@@ -586,10 +566,10 @@ fn init_clan(ctx: &mut Ctx, clan: u32, p: u32) {
             let items = crate::layout::research::ITEM_COUNTS.get(ctx, i) as i32;
             let done = crate::research::record_byte(ctx, clan as u8, i as u16) as i32;
             if done >= items {
-                ctx.wr8(p.wrapping_add(WEIGHTS + i), 0xff);
+                state.set_research_weights(ctx, i, 0xff);
             }
         }
-        let area = if c22 { open_area(ctx, clan, p) } else { drawn_area(ctx, p) };
+        let area = if c22 { open_area(ctx, clan, state) } else { drawn_area(ctx, state) };
         crate::research::set_area(ctx, clan as u8, area as u8);
     }
     let mut has_unit = false;
@@ -602,36 +582,36 @@ fn init_clan(ctx: &mut Ctx, clan: u32, p: u32) {
         }
     }
     if !has_unit {
-        ctx.wr8(p.wrapping_add(4), 1);
+        state.set_eliminated(ctx, 1);
     } else {
-        ctx.wr8(p.wrapping_add(4), 0);
-        ctx.wr8(p, 0);
+        state.set_eliminated(ctx, 0);
+        state.set_started(ctx, 0);
         super::set_phase_a(ctx, clan, 0);
         super::set_phase_b(ctx, clan, 0);
         zones::set_params(ctx, clan, 0);
-        ctx.wr8(p.wrapping_add(1), 0);
-        ctx.wr8(p.wrapping_add(2), 1);
-        ctx.wr8(p.wrapping_add(3), 0);
-        ctx.wr8(p.wrapping_add(9), 0);
+        state.set_b1(ctx, 0);
+        state.set_builds(ctx, 1);
+        state.set_plans(ctx, 0);
+        state.set_idle_ticks(ctx, 0);
     }
 }
 
-/// The research area the original draws for the clan whose state is at `p`. A draw past the last
+/// The research area the original draws for the clan with the state `state`. A draw past the last
 /// unfinished area gives 4, which does not exist (it reads one byte past the weights), and with only
 /// religion left before mission 7 it never ends.
-fn drawn_area(ctx: &mut Ctx, p: u32) -> i32 {
+fn drawn_area(ctx: &mut Ctx, state: ClanState) -> i32 {
     loop {
         let r = zones::rand(ctx, 100) as i32;
         let mut j = 0u32;
-        while j < 4 && r >= weight(ctx, p, j) {
+        while j < 4 && r >= weight(ctx, state, j) {
             j += 1;
         }
         let mut area = j as i32;
-        if weight(ctx, p, j) == -1 {
+        if weight(ctx, state, j) == -1 {
             area = -1;
             let mut k = 0u32;
             while k < 4 && area == -1 {
-                if weight(ctx, p, k) != -1 {
+                if weight(ctx, state, k) != -1 {
                     area = k as i32;
                 }
                 k += 1;
@@ -643,18 +623,18 @@ fn drawn_area(ctx: &mut Ctx, p: u32) -> i32 {
     }
 }
 
-/// Fix C22: the research area of the clan whose state is at `p`, drawn as by [`drawn_area`] but only
+/// Fix C22: the research area of the clan with the state `state`, drawn as by [`drawn_area`] but only
 /// among the areas that are open: not finished, and religion ([`RELIGION`]) from mission 7 on. A
 /// draw that gives no open area is made again, as the original does for religion; if no draw can
 /// give one, the first open area is taken. Without any open area nothing is drawn and the clan
 /// keeps its area, as the original leaves a clan that has finished them all: a finished area gets
 /// no more discoveries. If the one it has does not exist or is a religion it may not have yet, it is
 /// given agriculture, which is finished then.
-fn open_area(ctx: &mut Ctx, clan: u32, p: u32) -> i32 {
+fn open_area(ctx: &mut Ctx, clan: u32, state: ClanState) -> i32 {
     let last = if (crate::campaign::mission(ctx).0 as u32) < 7 { RELIGION } else { RELIGION + 1 };
     // A finished area's weight is -1, which no draw is below.
-    let drawn = |ctx: &Ctx, r: i32| (0..4).find(|&k| r < weight(ctx, p, k)).filter(|&k| k < last);
-    let Some(first) = (0..last).find(|&k| weight(ctx, p, k) != -1) else {
+    let drawn = |ctx: &Ctx, r: i32| (0..4).find(|&k| r < weight(ctx, state, k)).filter(|&k| k < last);
+    let Some(first) = (0..last).find(|&k| weight(ctx, state, k) != -1) else {
         let area = crate::research::area(ctx, clan as u8) as u32;
         return if area < last { area as i32 } else { AGRICULTURE as i32 };
     };

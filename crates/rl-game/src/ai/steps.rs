@@ -5,6 +5,7 @@
 //! of them yields. The names are the script's, in English.
 
 use super::town;
+use crate::layout::ai::Task;
 use crate::layout::units::LIST_OWNER;
 use crate::port::{Ctx, Mem, port};
 use crate::{buildings, campaign, diplomacy, economy, messages, units};
@@ -15,8 +16,6 @@ pub(super) const YES: u32 = 1;
 /// A table of bytes by pair of clans (`a + 4 * b`), read both ways: the script's market state
 /// of the pair; its other uses are *unverified*.
 const PAIR_STATE: u32 = 0x4e2918;
-/// The AI's squad records ([`crate::layout::ai::Squad`]), 0x20 bytes each.
-const SQUADS: u32 = 0x51a9e0;
 /// The clan whose script runs: the number of the task list, at +0x1c of the arguments.
 pub(super) const CLAN: u32 = 0x1c;
 /// The task's own index, at +0x20 of the arguments.
@@ -45,10 +44,10 @@ pub fn market_state(ctx: &mut Ctx, args: u32) -> u32 {
 /// of runs, as [`super::tasks::sleep`] sets it, but reading the count from the arguments. Returns 1.
 #[port(0x47da7a, abi = "eax=args:u32 -> eax", check = 0x5b44_6c53, clobbers = "eflags")]
 pub fn wait(ctx: &mut Ctx, args: u32) -> u32 {
-    let task = super::tasks::task_at(arg(ctx, args, TASK));
-    ctx.wr8(task + 0x5e, 1);
+    let task = Task::at(arg(ctx, args, TASK));
+    task.set_b5e(ctx, 1);
     let n = arg(ctx, args, 0);
-    ctx.wr32(task + 0x14, n);
+    task.set_w14(ctx, n);
     YES
 }
 
@@ -404,22 +403,20 @@ pub fn wait_resource(ctx: &mut Ctx, args: u32) -> u32 {
     YES
 }
 
-/// Guest `0x4897a5`: sets the behaviour byte (+0x1b) of the squad in the first argument to the
+/// Guest `0x4897a5`: sets the behaviour byte ([`crate::layout::ai::Squad::b1b`]) of the squad in the first argument to the
 /// second; -1 when that squad's address wraps to 0.
 #[port(0x4897a5, abi = "eax=args:u32 -> eax", check = 0xcd94_af8b, clobbers = "eflags")]
 pub fn set_behaviour(ctx: &mut Ctx, args: u32) -> u32 {
-    let sq = arg(ctx, args, 0).wrapping_shl(5).wrapping_add(SQUADS);
-    if sq == 0 {
-        return NO;
-    }
+    let Some(sq) = super::squads::squad_at(arg(ctx, args, 0)) else { return NO };
     let v = ctx.rd8(args.wrapping_add(4));
-    ctx.wr8(sq.wrapping_add(0x1b), v);
+    sq.set_b1b(ctx, v);
     YES
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::ai::{AiClan, AiEcon, Squad};
     use crate::port::testing::FlatBackend;
 
     const ARGS: u32 = 0x60_0000;
@@ -453,8 +450,8 @@ mod tests {
         let mut ctx = b.ctx();
         args(&mut ctx, 9, 0, 1, 4);
         assert_eq!(wait(&mut ctx, ARGS), YES);
-        let t = super::super::tasks::task_at(4);
-        assert_eq!((ctx.rd8(t + 0x5e), ctx.rd32(t + 0x14)), (1, 9));
+        let t = Task::at(4);
+        assert_eq!((t.b5e(&ctx), t.w14(&ctx)), (1, 9));
     }
 
     #[test]
@@ -463,9 +460,9 @@ mod tests {
         let mut ctx = b.ctx();
         args(&mut ctx, 2, 7, 1, 0);
         assert_eq!(set_behaviour(&mut ctx, ARGS), YES);
-        assert_eq!(ctx.rd8(SQUADS + 2 * 0x20 + 0x1b), 7);
+        assert_eq!(Squad::at(2).b1b(&ctx), 7);
         // A squad number that wraps the address to 0 is refused.
-        args(&mut ctx, SQUADS.wrapping_neg() >> 5 | 0x8000_0000, 7, 1, 0);
+        args(&mut ctx, Squad::BASE.wrapping_neg() >> 5 | 0x8000_0000, 7, 1, 0);
         assert_eq!(set_behaviour(&mut ctx, ARGS), NO);
     }
 
@@ -481,16 +478,16 @@ mod tests {
         assert_eq!(building_under_way(&mut ctx, ARGS), YES);
         assert_eq!(building_finished(&mut ctx, ARGS), YES);
         assert_eq!(town::under_way_count(&mut ctx, 2, 5), 1);
-        let rec = crate::layout::ai::AiClan::at(2).addr;
-        assert_eq!((ctx.rd16(rec + 10), ctx.rd32(rec + 0x6c)), (1, 1));
+        let rec = AiClan::at(2);
+        assert_eq!((rec.words(&ctx, 5), rec.d6c(&ctx)), (1, 1));
     }
 
     #[test]
     fn resource_waits_link_up_and_sleep() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        let head = 0x51ba80 + 0xa8;
-        ctx.wr32(head, u32::MAX);
+        let rec = AiEcon::at(1);
+        rec.set_waiting(&mut ctx, -1);
         args(&mut ctx, 2, 30, 1, 5);
         assert_eq!(wait_resource(&mut ctx, ARGS), YES);
         args(&mut ctx, 2, 12, 1, 6);
@@ -498,12 +495,10 @@ mod tests {
         // Not above 0: nothing is requested.
         args(&mut ctx, 2, 0, 1, 7);
         assert_eq!(wait_resource(&mut ctx, ARGS), YES);
-        let (t5, t6) = (super::super::tasks::task_at(5), super::super::tasks::task_at(6));
-        assert_eq!(ctx.rd32(head), 5);
-        assert_eq!(ctx.rd32(t5 + 8), 6);
-        assert_eq!(ctx.rd32(t6 + 8), u32::MAX);
-        assert_eq!((ctx.rd32(t6 + 0x10), ctx.rd8(t6 + 0x5d), ctx.rd8(t6 + 0x5e)), (12, 2, 1));
-        assert_eq!(ctx.rd32(0x51ba5c + 0xa8 + 8), 42);
+        let (t5, t6) = (Task::at(5), Task::at(6));
+        assert_eq!((rec.waiting(&ctx), t5.next_waiting(&ctx), t6.next_waiting(&ctx)), (5, 6, -1));
+        assert_eq!((t6.wanted(&ctx), t6.wanted_kind(&ctx), t6.b5e(&ctx)), (12, 2, 1));
+        assert_eq!(rec.taken(&ctx, 2), 42);
     }
 
     #[test]
@@ -511,8 +506,8 @@ mod tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         args(&mut ctx, 3, 0, 1, 5);
-        let head = crate::layout::ai::AiClan::at(1).addr + 0x68;
-        ctx.wr32(head, u32::MAX);
+        let rec = AiClan::at(1);
+        rec.set_waiting(&mut ctx, -1);
         // Two waits for building type 3 (kind 2) and one for type 4.
         for (task, kind) in [(5, 3), (6, 4), (7, 3)] {
             args(&mut ctx, kind, 0, 1, task);
@@ -520,10 +515,9 @@ mod tests {
         }
         args(&mut ctx, 3, 0, 1, 5);
         building_aborted(&mut ctx, ARGS);
-        let [t5, t6, t7] = [5, 6, 7].map(super::super::tasks::task_at);
-        assert_eq!(ctx.rd32(head), 6);
-        assert_eq!(ctx.rd32(t6 + 8), u32::MAX);
-        assert_eq!((ctx.rd8(t5 + 0x5d), ctx.rd8(t7 + 0x5d), ctx.rd8(t6 + 0x5d)), (0xff, 0xff, 2));
+        let [t5, t6, t7] = [5, 6, 7].map(Task::at);
+        assert_eq!((rec.waiting(&ctx), t6.next_waiting(&ctx)), (6, -1));
+        assert_eq!([t5, t7, t6].map(|t| t.wanted_kind(&ctx)), [0xff, 0xff, 2]);
     }
     #[test]
     fn c23_neighbours_that_wait_for_the_same_building_all_leave_the_list() {
@@ -532,8 +526,8 @@ mod tests {
         for (is_fixed, left) in [(false, [5, 7].as_slice()), (true, &[5])] {
             let mut b = if is_fixed { fixed(ai_world()) } else { ai_world() };
             let mut ctx = b.ctx();
-            let head = crate::layout::ai::AiClan::at(1).addr + 0x68;
-            ctx.wr32(head, u32::MAX);
+            let rec = AiClan::at(1);
+            rec.set_waiting(&mut ctx, -1);
             for (task, kind) in [(5, 4), (6, 3), (7, 3), (8, 3)] {
                 args(&mut ctx, kind, 0, 1, task);
                 wait_building_finished(&mut ctx, ARGS);
@@ -541,10 +535,10 @@ mod tests {
             args(&mut ctx, 3, 0, 1, 5);
             building_aborted(&mut ctx, ARGS);
             let mut found = vec![];
-            let mut at = ctx.rd32(head);
-            while at != u32::MAX {
+            let mut at = rec.waiting(&ctx);
+            while at != -1 {
                 found.push(at);
-                at = ctx.rd32(super::super::tasks::task_at(at) + 8);
+                at = Task::at(at as u32).next_waiting(&ctx);
             }
             assert_eq!(found[..left.len().min(found.len())], *left, "{is_fixed}");
             assert_eq!(found.len() == 1, is_fixed);

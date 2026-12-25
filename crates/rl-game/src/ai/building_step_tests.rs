@@ -5,20 +5,19 @@ use super::building_steps::*;
 use super::steps::{CLAN as CLAN_ARG, NO, YES};
 use crate::buildings::test_world::*;
 use crate::layout::ai::{SITE_COUNT, SITE_MASKS, SITE_OCCUPANTS, SITE_TILES};
-use crate::layout::buildings::{BUILDING_TYPE_ENABLED, Building, CLAN_BUILDING};
+use crate::layout::buildings::{BUILDING_TYPE_ENABLED, Building, BuildingType, CLAN_BUILDING};
 use crate::layout::map::{TILE_IMAGES_PTR, TILE_OCCUPANT_PTR};
 use crate::layout::misc::SELECTION_BYTE;
 use crate::layout::objectives::Zone;
 use crate::layout::units::{KIND_PAIR_FLAGS, UnitStats};
 use crate::port::{Ctx, Mem};
 
-/// The guest's tables the steps read: attack modes, building states, the unit types of a
-/// worker list and of a room list, and the capacity of each building type.
+/// The guest's tables the steps read: attack modes, building states, and the unit types
+/// of a worker list and of a room list.
 const ATTACK_MODES: u32 = 0x49_8468;
 const STATE_LISTS: u32 = 0x49_8610;
 const WORKER_LIST: u32 = 0x49_8588;
 const ROOM_LIST: u32 = 0x49_85cc;
-const TYPE_CAPACITY: u32 = 0x49_5d9e;
 
 /// Lays out free sites as (tile, mask); every tile of the map can be built on.
 fn sites(ctx: &mut Ctx, all: &[(u16, u32)]) {
@@ -426,7 +425,7 @@ fn a_type_that_takes_no_workers() {
     let mut b = town();
     let mut ctx = b.ctx();
     let c = &mut ctx;
-    c.wr8(TYPE_CAPACITY + 52 * 4, 3);
+    BuildingType::at(4).set_extent(c, 3);
     assert_eq!(script(c, building_needs_worker, &[4]), YES);
     assert_eq!(script(c, building_needs_worker, &[5]), NO);
     assert_eq!(c.rd32(ARGS + CLAN_ARG), CLAN);
