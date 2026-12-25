@@ -125,8 +125,8 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-63 | The buildings leave the original's memory; then the owner decides about the units (open) | P6-62 | opus |
 | P6-64 | Mission 9 keeps its map when restarted after a load (claimed) | P6-52 | opus |
 | P6-48 | Skirmish against computer clans on the network maps ("jogo personalizado"): engine done, menu open, next after P6-64 | P6-54, P6-52 | opus |
-| P6-65 | Researches that do nothing or do harm (blocked: owner) | P6-57 | opus |
-| P6-66 | Our menus and notices in the game's own look (prototypes first) | the owner's pick | opus |
+| P6-65 | Researches that do nothing or do harm: make them work, `fixed` only (owner approved) | | opus |
+| P6-66 | Our menus and notices in the game's own look (look A in the menus, C during a mission) | | opus |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |
 | UT-03 | Units: unit step and work step (the giants) | UT-01 | opus |
