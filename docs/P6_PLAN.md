@@ -96,7 +96,7 @@ the fields first.
 | step | what | order |
 |---|---|---|
 | P6-30 | Projectiles; messages and minimap; research; sound channels | after P6-16, in parallel |
-| P6-31 | Economy, then players and diplomacy | one after the other |
+| P6-31, P6-36 | Economy (done), then players and diplomacy | one after the other |
 | P6-32 | Objectives, campaign, map sections | in parallel with P6-31 |
 | P6-33 | Map planes, lists and groups, units, buildings, trade | in this order; one state struct, since they call each other in circles |
 | P6-34 | AI: economy, zones, squads, tasks, then monster waves | after P6-33 |
