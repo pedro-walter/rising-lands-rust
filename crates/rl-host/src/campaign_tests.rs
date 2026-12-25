@@ -469,3 +469,181 @@ fn a_slot_can_stand_for_another_file_when_it_is_read() {
     assert_eq!(read(&mut v, "save1.sav").unwrap(), b"new");
     assert_eq!(fs::read(c.checkpoint(1)).unwrap(), b"start");
 }
+
+/// A whole save of `mission`, told from others by `tag`.
+fn whole(mission: u8, tag: u8) -> Vec<u8> {
+    let mut v = save(mission, "start");
+    v.resize(LEAST + 5, tag);
+    v
+}
+
+/// Every file under `d` with what it holds and its time, and the times of the folders.
+fn everything(d: &Path) -> Vec<(PathBuf, SystemTime, Vec<u8>)> {
+    let mut v = vec![(d.to_path_buf(), fs::metadata(d).unwrap().modified().unwrap(), Vec::new())];
+    for e in fs::read_dir(d).unwrap().flatten() {
+        match e.path().is_dir() {
+            true => v.extend(everything(&e.path())),
+            false => v.push((e.path(), e.metadata().unwrap().modified().unwrap(), fs::read(e.path()).unwrap())),
+        }
+    }
+    v.sort();
+    v
+}
+
+/// A campaign with the starts of missions 1 to 5, each noted with its rules but that of mission 2. Mission 3 was begun
+/// anew after mission 5, and there is a save in a slot and an autosave.
+fn played(d: &Path) -> Campaign {
+    let mut c = Campaign::create(d, "Velha", Some("original".into()), UNIX_EPOCH).unwrap();
+    c.unlisted = Some("fixed-no-c40".into());
+    for (mission, age) in [(1, 9000), (2, 8000), (3, 100), (4, 6000), (5, 5000)] {
+        let data = whole(mission, mission);
+        put(&c.checkpoint(mission), &data, age);
+        if mission != 2 {
+            c.note(&format!("mission{mission:02}.sav"), &data, if mission < 4 { "fixed" } else { "original" });
+        }
+    }
+    put(&c.dir.join("save1.sav"), &whole(5, 77), 50);
+    put(&c.dir.join("auto000004.sav"), &whole(5, 78), 40);
+    c.note("save1.sav", &whole(5, 77), "original");
+    c.store().unwrap();
+    c
+}
+
+/// P6-52: the new campaign has the missions up to the one played again, and the old one is as it was.
+#[test]
+fn a_mission_is_played_again_in_a_campaign_of_its_own() {
+    let d = dir("again");
+    let old = played(&d);
+    let before = everything(&old.dir);
+    let now = SystemTime::now();
+    let starts = old.starts(4).unwrap();
+    assert_eq!(starts.iter().map(|s| s.mission).collect::<Vec<_>>(), [1, 2, 3, 4]);
+    let (new, save) = old.again(&d, "Nova", Some("fixed".into()), &starts, now).unwrap();
+    assert_eq!(everything(&old.dir), before);
+    assert_eq!(new.dir, d.join("campaigns/2"));
+    assert_eq!(Campaign::read(&new.dir).unwrap(), new);
+    assert_eq!((new.name.as_str(), new.rules.as_deref()), ("Nova", Some("fixed")));
+    assert_eq!((new.created, new.played), (seconds(now), seconds(now)));
+    // The missions and nothing else, byte for byte.
+    let files: Vec<_> = all(&new.dir).into_iter().filter(|f| f.0 != FILE).collect();
+    let want: Vec<_> = (1..=4).map(|n| (format!("mission{n:02}.sav"), whole(n, n))).collect();
+    assert!(files == want);
+    // What each was made under, and what counts for the one that nobody noted.
+    let made: Vec<_> = new.made.iter().map(|m| (m.file.as_str(), m.print, m.rules.as_str())).collect();
+    let print = |n| fingerprint(&whole(n, n));
+    let want = [
+        ("mission01.sav", print(1), "fixed"),
+        ("mission03.sav", print(3), "fixed"),
+        ("mission04.sav", print(4), "original"),
+    ];
+    assert_eq!((made, new.unlisted.as_deref()), (want.to_vec(), Some("fixed-no-c40")));
+    // "Continue" goes on from the mission played again, though mission 3 was begun last in the old one.
+    assert_eq!((save.kind, save.mission, &save.path), (Kind::Checkpoint(4), 4, &new.checkpoint(4)));
+    assert_eq!(new.newest(&d), Some(save));
+    // The others keep their dates.
+    let time = |c: &Campaign, n| fs::metadata(c.checkpoint(n)).unwrap().modified().unwrap();
+    assert!((1..=3).all(|n| time(&new, n) == time(&old, n)));
+    // From the new one again, and from the last mission of the old one.
+    let (third, _) = new.again(&d, "C", None, &new.starts(1).unwrap(), now).unwrap();
+    assert_eq!((third.dir.clone(), all(&third.dir).len()), (d.join("campaigns/3"), 2));
+    assert_eq!(old.starts(5).unwrap().len(), 5);
+    // A campaign whose rules nobody noted: its saves were made under those it has.
+    let plain = Campaign { made: Vec::new(), unlisted: None, ..old.clone() };
+    let (c, _) = plain.again(&d, "D", Some("fixed".into()), &plain.starts(1).unwrap(), now).unwrap();
+    assert_eq!((c.made, c.unlisted.as_deref()), (vec![], Some("original")));
+}
+
+/// The dates of the old campaign may lie ahead: a clock that was set back.
+#[test]
+fn the_mission_played_again_is_the_newest_whatever_the_clock_was() {
+    let d = dir("again-clock");
+    let old = played(&d);
+    let now = SystemTime::now() - Duration::from_secs(20_000);
+    let (new, save) = old.again(&d, "Nova", None, &old.starts(5).unwrap(), now).unwrap();
+    let saves = new.saves(&d);
+    assert_eq!((saves.len(), saves[0].kind, &saves[0]), (5, Kind::Checkpoint(5), &save));
+    assert!(saves[1..].iter().all(|s| now.duration_since(s.modified).unwrap() >= EARLIER));
+}
+
+#[test]
+fn a_start_that_is_gone_or_damaged_is_not_played() {
+    let d = dir("again-damaged");
+    let old = played(&d);
+    let starts = |c: &Campaign, n| c.starts(n).map(|v| v.iter().map(|s| s.mission).collect::<Vec<_>>()).ok();
+    assert_eq!(starts(&old, 3), Some(vec![1, 2, 3]));
+    let mut turned = whole(3, 3);
+    turned[LEAST - 9] ^= 1;
+    let cut = whole(3, 3)[..LEAST - 1].to_vec();
+    for (what, data) in [("empty", vec![]), ("cut", cut), ("a byte", turned), ("other mission", whole(4, 4))] {
+        fs::write(old.checkpoint(3), data).unwrap();
+        assert_eq!(starts(&old, 3), None, "{what}");
+        assert_eq!(starts(&old, 4), Some(vec![1, 2, 4]), "{what}: not in the way of another");
+    }
+    fs::remove_file(old.checkpoint(3)).unwrap();
+    assert_eq!((starts(&old, 3), starts(&old, 4)), (None, Some(vec![1, 2, 4])));
+    // One that cannot be read at all: nobody knows what would be missing.
+    fs::create_dir(old.checkpoint(3)).unwrap();
+    assert_eq!(starts(&old, 4), None);
+    fs::remove_dir(old.checkpoint(3)).unwrap();
+    // Without an entry only the size and the head tell.
+    fs::write(old.checkpoint(2), whole(2, 99)).unwrap();
+    assert_eq!(starts(&old, 2), Some(vec![1, 2]));
+    // An older build, which keeps no list, plays in the campaign of the older saves.
+    fs::write(old.checkpoint(4), whole(4, 99)).unwrap();
+    assert_eq!(starts(&old, 4), None);
+    let older = Campaign { older_saves: true, ..old };
+    assert_eq!(starts(&older, 4), Some(vec![1, 2, 4]));
+    assert_eq!(older.starts(4).unwrap()[2].rules, None);
+}
+
+/// Whatever goes wrong, and whenever: no part of a campaign is left, and the next try is as good as the first.
+#[test]
+fn a_campaign_from_another_is_made_whole_or_not_at_all() {
+    let d = dir("again-fails");
+    let old = played(&d);
+    let starts = old.starts(5).unwrap();
+    let before = all(&d);
+    let now = SystemTime::now();
+    for fails in 1..=5 {
+        let mut n = 0;
+        let done = old.again_by(&d, "Nova", None, &starts, now, |path, data| {
+            n += 1;
+            // As a disk that is full: a part of the file is there.
+            fs::write(path, &data[..data.len() / 2])?;
+            if n == fails { Err(io::ErrorKind::StorageFull.into()) } else { write_whole(path, data) }
+        });
+        assert_eq!((done.unwrap_err().kind(), n), (io::ErrorKind::StorageFull, fails));
+        assert!(all(&d) == before && !d.join("campaigns/.new").exists(), "{fails}");
+    }
+    // The text cannot be written: the last step but the new name.
+    let done = old.again_by(&d, "Nova", None, &starts, now, |path, data| {
+        let _ = fs::create_dir(path.with_file_name(FILE));
+        write_whole(path, data)
+    });
+    assert!(done.is_err() && all(&d) == before && !d.join("campaigns/.new").exists());
+    assert!(old.again(&d, "Nova", None, &[], now).is_err() && all(&d) == before);
+    // The game stopped in the middle: what is left is no campaign, and goes with the next one.
+    fs::create_dir(d.join("campaigns/.new")).unwrap();
+    fs::write(d.join("campaigns/.new/mission09.sav"), whole(9, 9)).unwrap();
+    assert_eq!(Campaign::all(&d), std::slice::from_ref(&old));
+    let (new, _) = old.again(&d, "Nova", None, &starts, now).unwrap();
+    assert!(!new.checkpoint(9).exists() && !d.join("campaigns/.new").exists());
+}
+
+/// Unless the tests run as root, for whom every folder can be written.
+#[cfg(unix)]
+#[test]
+fn a_mission_cannot_be_played_again_where_nothing_can_be_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = dir("again-read-only");
+    let old = played(&d);
+    let starts = old.starts(5).unwrap();
+    let folder = d.join(FOLDER);
+    let before = all(&d);
+    let mode = |m| fs::set_permissions(&folder, fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    let root = fs::write(folder.join("x"), "").is_ok();
+    let failed = old.again(&d, "Nova", None, &starts, SystemTime::now()).is_err();
+    mode(0o755);
+    assert!(root || failed && all(&d) == before);
+}

@@ -109,7 +109,7 @@ fn rules_set_from_outside_cannot_be_changed() {
     let want = does(Action::Create { name: "Campanha 1".into(), rules: no_c40 });
     assert_eq!(press(&mut s, &[Right, Enter]), want);
     // C40's switch is F10's, there and back.
-    s.locked = false;
+    s.locked = None;
     assert_eq!(press(&mut s, &[Right, Right, Enter]), want);
 }
 
@@ -168,14 +168,14 @@ fn a_campaign_is_deleted_only_after_a_yes() {
     s.key(Delete);
     assert_eq!((s.page, s.error), (Page::List, Some(NOT_DELETABLE)));
     s.key(Enter);
-    assert_eq!((s.choices(), s.error), (3, None));
-    assert_eq!(press(&mut s, &[Down, Down, Enter]), Answer::Stay, "that is the way back");
+    assert_eq!((s.choices(), s.error), (4, None));
+    assert_eq!(press(&mut s, &[Down, Down, Down, Enter]), Answer::Stay, "that is the way back");
     assert_eq!(s.page, Page::List);
     // Enter alone says no.
     assert_eq!(press(&mut s, &[Down, Delete]), Answer::Stay);
     assert_eq!((s.page, s.sel), (Page::Delete { of: 1 }, 0));
     assert_eq!(press(&mut s, &[Enter]), Answer::Stay);
-    assert_eq!((s.page, s.sel), (Page::Campaign { of: 1 }, 2));
+    assert_eq!((s.page, s.sel), (Page::Campaign { of: 1 }, 3));
     assert_eq!(press(&mut s, &[Enter, Escape]), Answer::Stay);
     assert_eq!(s.page, Page::Campaign { of: 1 });
     let Action::Delete(c) = done(press(&mut s, &[Enter, Right, Enter])) else { panic!() };
@@ -277,16 +277,23 @@ fn everything_stays_in_the_panel() {
         let c = campaign(&d, &"W".repeat(24 + i * 20), "original");
         save(&c.dir.join("save0.sav"), 25, &long, 2 + i as u64);
         save(&c.dir.join("save1.sav"), 51, &long, 2 + i as u64);
+        if i == 0 {
+            (14..=25).for_each(|m| save(&c.checkpoint(m), m, &long, 50));
+        }
     }
     campaign(&d, "", "fixed");
     let mut errors = vec![None];
     errors.extend([EMPTY_NAME, NAME_TAKEN, CREATE_FAILED, LOAD_FAILED, DELETE_FAILED, NOT_DELETABLE].map(Some));
     let mut s = open(&d, campaign_menu::NEW);
-    s.name = "W".repeat(NAME_MAX);
+    s.name = "W".repeat(AGAIN_NAME_MAX);
     s.rules = Rules::from(Profile::Original);
     assert_eq!(s.list.len(), 11);
-    let mut pages = vec![Page::New, Page::List];
-    pages.extend((0..11).flat_map(|of| [Page::Campaign { of }, Page::Saves { of }, Page::Delete { of }]));
+    let mut pages = vec![Page::New { again: None }, Page::New { again: Some((0, 25)) }, Page::List];
+    pages.extend(
+        (0..11).flat_map(|of| [Page::Campaign { of }, Page::Saves { of }, Page::Missions { of }, Page::Delete { of }]),
+    );
+    // One with missions, one that has none though it was played, and one that was not.
+    assert_eq!([1, 2, 10].map(|of| (s.list[of].missions().len(), s.list[of].saves.len())), [(12, 14), (0, 2), (0, 0)]);
     for page in pages {
         for error in &errors {
             s.go(page, 0);
@@ -314,4 +321,131 @@ fn everything_stays_in_the_panel() {
             assert!(v[n + 1..].iter().all(|(_, b)| apart(b)), "{page:?}");
         }
     }
+}
+
+/// P6-52: from a campaign to one of its missions, and a new campaign for it with the old one's rules.
+#[test]
+fn a_mission_is_chosen_to_be_played_again() {
+    let d = dir("again");
+    let mut a = campaign(&d, "Zé", "fixed-no-c40");
+    (a.created, a.played) = (1, 1);
+    a.store().unwrap();
+    for (mission, age) in [(1, 9), (10, 3), (2, 1)] {
+        save(&a.checkpoint(mission), mission, "x", age);
+    }
+    // No missions to play again: a slot, a skirmish, a map, and a start of something else than its name says.
+    save(&a.dir.join("save1.sav"), 11, "x", 2);
+    save(&a.checkpoint(51), 51, "x", 2);
+    save(&a.checkpoint(50), 50, "x", 2);
+    save(&a.checkpoint(12), 7, "x", 2);
+    let mut s = open(&d, campaign_menu::CONTINUE);
+    assert_eq!(press(&mut s, &[Enter, Down, Down, Enter]), Answer::Stay);
+    assert_eq!((s.page, s.sel, s.rows()), (Page::Missions { of: 0 }, 0, 3));
+    let missions = |s: &Screens| s.list[0].missions().iter().map(|m| m.mission).collect::<Vec<_>>();
+    assert_eq!(missions(&s), [1, 2, 10], "by their numbers, not by their dates");
+    assert_eq!(press(&mut s, &[Down, Down, Enter]), Answer::Stay, "nothing is made before its name is confirmed");
+    assert_eq!((s.page, s.name.as_str()), (Page::New { again: Some((0, 10)) }, "Zé - missao 10"));
+    let again = |name: &str, mission, profile| {
+        // C40's switch is the old campaign's.
+        let rules = Rules { profile, ..Rules::parse("fixed-no-c40").unwrap() };
+        does(Action::Again { of: a.clone(), mission, name: name.into(), rules })
+    };
+    assert_eq!(press(&mut s, &[Enter]), again("Zé - missao 10", 10, Profile::Fixed));
+    // The name and the rules can be changed.
+    s.text("!");
+    assert_eq!(press(&mut s, &[Right, Enter]), again("Zé - missao 10!", 10, Profile::Original));
+    s.name = "zé".into();
+    assert_eq!((press(&mut s, &[Enter]), s.error), (Answer::Stay, Some(NAME_TAKEN)));
+    // The way back, and another mission: its own name, and the campaign's rules again.
+    assert_eq!(press(&mut s, &[Escape]), Answer::Stay);
+    assert_eq!((s.page, s.sel), (Page::Missions { of: 0 }, 2));
+    assert_eq!(press(&mut s, &[Up, Up, Enter, Enter]), again("Zé - missao 1", 1, Profile::Fixed));
+    press(&mut s, &[Escape, Escape]);
+    assert_eq!((s.page, s.sel), (Page::Campaign { of: 0 }, 2));
+    press(&mut s, &[Enter, Down, Down, Down, Enter]);
+    assert_eq!(s.page, Page::Campaign { of: 0 }, "the button for the way back");
+    // With the mouse.
+    s.click(800, 600, 400, 80 + 216 + 10);
+    s.click(800, 600, 400, 80 + (LIST_Y + LIST_ROW) as i32 + 5);
+    assert_eq!(s.page, Page::New { again: Some((0, 2)) });
+}
+
+#[test]
+fn a_mission_played_again_has_a_name_of_its_own() {
+    let d = dir("again-names");
+    let suggested = |name: &str, others: &[&str], mission| {
+        let c = campaign(&d, name, "fixed");
+        save(&c.checkpoint(mission), mission, "x", 1);
+        let others: Vec<_> = others.iter().map(|n| campaign(&d, n, "fixed")).collect();
+        let mut s = open(&d, campaign_menu::CONTINUE);
+        s.play_again(s.list.iter().position(|e| e.campaign == c).unwrap(), mission);
+        std::fs::remove_dir_all(d.0.join("campaigns")).unwrap();
+        assert!(others.len() < 3 && s.name.chars().count() <= AGAIN_NAME_MAX);
+        s.name
+    };
+    assert_eq!(suggested("Campanha 1", &[], 5), "Campanha 1 - missao 5");
+    assert_eq!(suggested("Campanha 1", &["CAMPANHA 1 - MISSÃO 5"], 5), "Campanha 1 - missao 5 (2)");
+    let two = ["Campanha 1 - missao 5", "Campanha 1 - missao 5 (2)"];
+    assert_eq!(suggested("Campanha 1", &two, 5), "Campanha 1 - missao 5 (3)");
+    // Again from one that was made so.
+    assert_eq!(suggested("Campanha 1 - missao 5", &[], 12), "Campanha 1 - missao 12");
+    assert_eq!(suggested("Campanha 1 - missao 5 (2)", &[], 5), "Campanha 1 - missao 5");
+    assert_eq!(suggested("A - missao final", &[], 5), "A - missao final - missao 5");
+    // Too long: the mission stays.
+    assert_eq!(suggested(&"M".repeat(40), &[], 12), format!("{} - missao 12", "M".repeat(21)));
+    assert_eq!(suggested("  ", &[], 5), "Campanha sem nome (1) - missao 5");
+    // The older saves' campaign, whose missions since then have their starts.
+    let c = Campaign::automatic(&d.0);
+    c.store().unwrap();
+    save(&c.checkpoint(12), 12, "x", 1);
+    let mut s = open(&d, campaign_menu::CONTINUE);
+    press(&mut s, &[Enter, Down, Down, Enter, Enter]);
+    assert_eq!((s.name.as_str(), s.rules), ("Jogos salvos de antes - missao 12", Rules::from(Profile::Fixed)));
+    s.text("x");
+    assert_eq!(s.name.chars().count(), AGAIN_NAME_MAX, "no longer than it shows");
+}
+
+/// `RL_RULES` shows as what the run goes by, and the new campaign has the rules of the old one.
+#[test]
+fn rules_set_from_outside_are_not_kept_for_a_mission_played_again() {
+    let d = dir("again-locked");
+    let c = campaign(&d, "A", "original");
+    save(&c.checkpoint(1), 1, "x", 1);
+    let mut s = Screens::open(campaign_menu::CONTINUE, &d.0, Rules::from(Profile::Fixed), true);
+    let a = done(press(&mut s, &[Enter, Down, Down, Enter, Enter, Right, Enter]));
+    let Action::Again { rules, .. } = a else { panic!("{a:?}") };
+    assert_eq!((rules, s.locked), (Rules::from(Profile::Original), Some(Rules::from(Profile::Fixed))));
+}
+
+/// What a screen shows, by the texts of another drawing of the same place.
+#[test]
+fn an_empty_list_of_missions_says_why() {
+    let d = dir("again-empty");
+    let c = campaign(&d, "A", "fixed");
+    let picture = |s: &Screens| {
+        let mut v = vec![0; 640 * 480 * 4];
+        s.draw(&mut v, 640, 480);
+        v
+    };
+    // Whether `text` stands at this height, in this colour, with nothing beside it.
+    let says = |rgba: &[u8], y: usize, text: &str, colour| {
+        let mut want = vec![0; 640 * 480 * 4];
+        let mut c = Canvas { rgba: &mut want, w: 640, at: origin(640, 480) };
+        c.fill(0, y, PANEL_W, 14, BG);
+        c.centred(y, text, 2, colour);
+        let rows = (origin(640, 480).1 + y) * 640 * 4;
+        rgba[rows..rows + 14 * 640 * 4] == want[rows..rows + 14 * 640 * 4]
+    };
+    let mut s = open(&d, campaign_menu::CONTINUE);
+    press(&mut s, &[Enter, Down, Down, Enter]);
+    assert_eq!((s.page, s.rows()), (Page::Missions { of: 0 }, 0));
+    let p = picture(&s);
+    assert!(says(&p, 160, NO_MISSIONS, TEXT) && says(&p, 200, NOT_BEGUN, GOLD));
+    save(&c.dir.join("save1.sav"), 3, "x", 1);
+    s.read(&d.0);
+    let p = picture(&s);
+    assert!(says(&p, 160, NO_MISSIONS, TEXT) && says(&p, 200, NOT_KEPT[0], GOLD) && says(&p, 230, NOT_KEPT[1], GOLD));
+    // Enter goes back, for there is nothing else.
+    assert_eq!(press(&mut s, &[Enter]), Answer::Stay);
+    assert_eq!(s.page, Page::Campaign { of: 0 });
 }

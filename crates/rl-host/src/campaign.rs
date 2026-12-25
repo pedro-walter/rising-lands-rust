@@ -8,7 +8,7 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
     thread::JoinHandle,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 /// The folder of the campaigns in the user directory.
@@ -24,10 +24,16 @@ const FORMAT: u32 = 1;
 pub const DELETED: &str = ".deleted";
 /// The first mission number that is none of the campaign: a map by its name (50) and the skirmish (51).
 pub const NO_MISSION: u8 = 0x32;
+/// How much older than the last the other missions of a campaign begun with several are at least: more than the
+/// coarsest file times (2 seconds, FAT).
+const EARLIER: Duration = Duration::from_secs(4);
 /// How many autosaves are kept.
 pub const AUTOSAVES: usize = 3;
-/// What a file is called until it is whole.
+/// What a file is called until it is whole, and the folder, among the campaigns, of one that is not yet.
 const UNFINISHED: &str = ".new";
+/// A checkpoint is larger than this: an empty board makes a save of 0x1d_d862 bytes, for the map and the tables have fixed
+/// sizes. A smaller file is a part of one.
+pub const LEAST: usize = 0x1d_0000;
 
 /// A campaign: its folder, which is there once [`Campaign::store`] has run, and what `campaign.txt` says.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,6 +117,16 @@ impl Save {
     pub fn in_campaign(&self) -> bool {
         self.mission < NO_MISSION
     }
+}
+
+/// The start of a mission, taken from one campaign for another ([`Campaign::starts`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Start {
+    pub mission: u8,
+    data: Vec<u8>,
+    /// The rules it was made under, if the campaign's text says so.
+    rules: Option<String>,
+    modified: SystemTime,
 }
 
 /// The slot (0 to 9, its place in the game's list) a file name of the original stands for: `save1.sav`
@@ -202,10 +218,7 @@ impl Campaign {
     pub fn create(userdir: &Path, name: &str, rules: Option<String>, now: SystemTime) -> io::Result<Campaign> {
         let folder = userdir.join(FOLDER);
         fs::create_dir_all(&folder)?;
-        // A number that no campaign has had, not even a deleted one.
-        let used = [folder.join(DELETED), folder.clone()].into_iter().filter_map(|d| fs::read_dir(d).ok());
-        let numbers = used.flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok());
-        let mut id = numbers.max().unwrap_or(0).saturating_add(1);
+        let mut id = free_number(&folder);
         let dir = loop {
             let dir = folder.join(id.to_string());
             match fs::create_dir(&dir) {
@@ -224,6 +237,103 @@ impl Campaign {
             return Err(e);
         }
         Ok(self)
+    }
+
+    /// The starts of this campaign's missions up to `mission`, in their order, to begin another campaign with
+    /// ([`Campaign::again`]). Nothing here is written. One that is damaged is left out, but it is an error if that is
+    /// the start of `mission` itself, or if a file cannot be read.
+    pub fn starts(&self, mission: u8) -> io::Result<Vec<Start>> {
+        let mut files: Vec<_> = self
+            .files()
+            .filter_map(|(k, p)| if let Kind::Checkpoint(n) = k { Some((n, p)) } else { None })
+            .filter(|f| (1..=mission).contains(&f.0))
+            .collect();
+        files.sort();
+        files.dedup_by_key(|f| f.0);
+        let mut v = Vec::new();
+        for (n, path) in files {
+            let data = fs::read(&path)?;
+            let print = fingerprint(&data);
+            let known = self.made.iter().rev().find(|m| m.print == print);
+            // Every build that plays in the campaigns made by the player notes what it writes; one that does not may
+            // have been in the campaign of the older saves.
+            let listed = path.file_name().is_some_and(|f| self.made.iter().any(|m| f == m.file.as_str()));
+            let changed = known.is_none() && listed && !self.older_saves;
+            if data.len() < LEAST || changed || head(&data).is_none_or(|h| h.0 != n) {
+                eprintln!("campaign: {} is damaged", path.display());
+                continue;
+            }
+            let modified = fs::metadata(&path)?.modified()?;
+            v.push(Start { mission: n, data, rules: known.map(|m| m.rules.clone()), modified });
+        }
+        if v.last().is_none_or(|s| s.mission != mission) {
+            return Err(io::Error::new(io::ErrorKind::NotFound, format!("no whole start of mission {mission}")));
+        }
+        Ok(v)
+    }
+
+    /// Makes a campaign that goes on from the last of `starts`, which are this one's, and answers it with the save to
+    /// go on from. This campaign stays as it is. The new one is there whole, or not at all.
+    pub fn again(
+        &self,
+        userdir: &Path,
+        name: &str,
+        rules: Option<String>,
+        starts: &[Start],
+        now: SystemTime,
+    ) -> io::Result<(Campaign, Save)> {
+        self.again_by(userdir, name, rules, starts, now, write_whole)
+    }
+
+    /// [`Campaign::again`], with `write` for the files of the missions.
+    fn again_by(
+        &self,
+        userdir: &Path,
+        name: &str,
+        rules: Option<String>,
+        starts: &[Start],
+        now: SystemTime,
+        mut write: impl FnMut(&Path, &[u8]) -> io::Result<()>,
+    ) -> io::Result<(Campaign, Save)> {
+        let folder = userdir.join(FOLDER);
+        fs::create_dir_all(&folder)?;
+        // It gets its number, which puts it among the campaigns, when all of it is on the disk.
+        let new = folder.join(UNFINISHED);
+        if new.is_dir() {
+            fs::remove_dir_all(&new)?;
+        }
+        fs::create_dir(&new)?;
+        let mut fill = || {
+            let mut c = Campaign::new(new.clone());
+            (c.name, c.rules) = (name.into(), rules.clone());
+            (c.created, c.played) = (seconds(now), seconds(now));
+            // What the old campaign takes a save for that its list does not have.
+            c.unlisted = self.unlisted.clone().or_else(|| self.rules.clone());
+            for (i, s) in starts.iter().enumerate() {
+                let path = c.checkpoint(s.mission);
+                write(&path, &s.data)?;
+                // The last one is what "continue" loads, whenever the others were made: this campaign may have begun
+                // an earlier mission anew after a later one.
+                let last = i + 1 == starts.len();
+                let time = if last { now } else { s.modified.min(now - EARLIER) };
+                File::options().write(true).open(&path)?.set_modified(time)?;
+                if let Some(rules) = &s.rules {
+                    c.note(&path.file_name().unwrap_or_default().to_string_lossy(), &s.data, rules);
+                }
+            }
+            c.store()?;
+            c.dir = folder.join(free_number(&folder).to_string());
+            let last = starts.last().map(|s| s.mission).ok_or(io::ErrorKind::InvalidInput)?;
+            let save = read_save(Kind::Checkpoint(last), new.join(c.checkpoint(last).file_name().unwrap_or_default()));
+            let save = Save { path: c.checkpoint(last), ..save.ok_or(io::ErrorKind::InvalidData)? };
+            fs::rename(&new, &c.dir)?;
+            Ok((c, save))
+        };
+        let done = fill();
+        if done.is_err() {
+            let _ = fs::remove_dir_all(&new);
+        }
+        done
     }
 
     /// Whether it can be deleted: the one of the older saves cannot.
@@ -365,21 +475,33 @@ impl Campaign {
     }
 }
 
-/// The head of a saved game: `SAV`, the version digit, from version 3 on a name of 0x20 bytes, and the
-/// mission. The oldest format starts with the mission.
-fn read_save(kind: Kind, path: PathBuf) -> Option<Save> {
-    let mut f = File::open(&path).ok()?;
-    let modified = f.metadata().and_then(|m| m.modified()).ok()?;
-    let mut head = Vec::new();
-    Read::by_ref(&mut f).take(0x25).read_to_end(&mut head).ok()?;
-    let (name, at) = match head.strip_prefix(b"SAV") {
+/// A number that no campaign in `folder` has had, not even a deleted one.
+fn free_number(folder: &Path) -> u32 {
+    let used = [folder.join(DELETED), folder.to_path_buf()].into_iter().filter_map(|d| fs::read_dir(d).ok());
+    let numbers = used.flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok());
+    numbers.max().unwrap_or(0).saturating_add(1)
+}
+
+/// The mission and the name at the head of a saved game: `SAV`, the version digit, from version 3 on a name of 0x20
+/// bytes, and the mission. The oldest format starts with the mission.
+fn head(data: &[u8]) -> Option<(u8, String)> {
+    let (name, at) = match data.strip_prefix(b"SAV") {
         Some([v, rest @ ..]) if *v >= b'3' => (rest.get(..0x20)?, 0x24),
         Some(_) => (&[][..], 4),
         None => (&[][..], 0),
     };
-    let mission = *head.get(at)?;
+    let mission = *data.get(at)?;
     let name = name.iter().take_while(|&&b| b != 0).map(|&b| char::from(b)).collect();
-    (mission != 0).then_some(Save { kind, path, mission, name, modified })
+    (mission != 0).then_some((mission, name))
+}
+
+fn read_save(kind: Kind, path: PathBuf) -> Option<Save> {
+    let mut f = File::open(&path).ok()?;
+    let modified = f.metadata().and_then(|m| m.modified()).ok()?;
+    let mut data = Vec::new();
+    Read::by_ref(&mut f).take(0x25).read_to_end(&mut data).ok()?;
+    let (mission, name) = head(&data)?;
+    Some(Save { kind, path, mission, name, modified })
 }
 
 /// Writes files on a thread of its own, one after the other, so that the game does not wait for the

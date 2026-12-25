@@ -509,6 +509,19 @@ impl HybridApp {
                     Err(e) => Some((campaign_screens::CREATE_FAILED, e)),
                 }
             }
+            Action::Again { of, mission, name, rules } => {
+                let rules = Some(rules.name().into());
+                let make = |starts: Vec<_>| of.again(&userdir, &name, rules, &starts, std::time::SystemTime::now());
+                match of.starts(mission).map(make) {
+                    Ok(Ok((c, save))) => {
+                        eprintln!("campaign: {} goes on from {}", c.dir.display(), of.dir.display());
+                        play(core, k, fe, c, Some(save));
+                        None
+                    }
+                    Ok(Err(e)) => Some((campaign_screens::CREATE_FAILED, e)),
+                    Err(e) => Some((campaign_screens::LOAD_FAILED, e)),
+                }
+            }
             Action::Play(c, save) => match save.as_ref().map(|s| std::fs::File::open(&s.path)) {
                 Some(Err(e)) => Some((campaign_screens::LOAD_FAILED, e)),
                 _ => {

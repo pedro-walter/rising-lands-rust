@@ -1074,6 +1074,72 @@ fn a_failure_is_told_in_the_campaign_screens() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
+/// The start of `mission` as the game keeps it.
+fn put_start(c: &Campaign, mission: u8) {
+    let mut v = b"SAV6".to_vec();
+    v.resize(0x24, 0);
+    v.push(mission);
+    v.resize(rl_hybrid::campaign::LEAST, mission);
+    std::fs::write(c.checkpoint(mission), v).unwrap();
+}
+
+/// P6-52: a mission is played again in a new campaign, whose slots and rules the game then has; what cannot be done is
+/// told and leaves everything as it was.
+#[test]
+fn a_mission_is_played_again_from_the_menu() {
+    use rl_game::port::Began;
+    use rl_platform::Key::*;
+    let d = tmp("campaigns-again");
+    std::fs::write(d.join(options::FILE), "rules=fixed\n").unwrap();
+    let old = Campaign::create(&d, "Velha", Some("original".into()), std::time::UNIX_EPOCH).unwrap();
+    (1..=5).for_each(|n| put_start(&old, n));
+    let files = |dir: &Path| {
+        let v =
+            std::fs::read_dir(dir).unwrap().flatten().map(|e| (e.path(), e.metadata().unwrap().modified().unwrap()));
+        let mut v: Vec<_> = v.map(|(p, t)| (std::fs::read(&p).unwrap(), p, t)).collect();
+        v.sort();
+        v
+    };
+    let before = files(&old.dir);
+    with_campaigns(&d, &[], |p| {
+        let error = |p: &mut Play| p.app.fe.as_mut().unwrap().screens().unwrap().error();
+        p.choose(campaign_menu::CONTINUE);
+        p.press(&[Enter, Down, Down, Enter, Down, Down, Enter]);
+        // The start is gone, or is no whole one, since the list was made.
+        std::fs::rename(old.checkpoint(3), d.join("elsewhere")).unwrap();
+        for _ in 0..2 {
+            p.press(&[Enter]);
+            assert_eq!((error(p), p.starts()), (Some(campaign_screens::LOAD_FAILED), None));
+            std::fs::write(old.checkpoint(3), "SAV6").unwrap();
+        }
+        std::fs::rename(d.join("elsewhere"), old.checkpoint(3)).unwrap();
+        // Nothing can be made there.
+        std::fs::write(d.join("campaigns/.new"), "in the way").unwrap();
+        p.press(&[Enter]);
+        assert_eq!((error(p), p.starts()), (Some(campaign_screens::CREATE_FAILED), None));
+        assert_eq!((Campaign::all(&d).len(), p.slots().0.as_str()), (1, "campaigns/0"));
+        std::fs::remove_file(d.join("campaigns/.new")).unwrap();
+        // Now it goes.
+        p.press(&[Enter]);
+        assert!(!p.screens());
+        assert_eq!(p.starts(), Some(Start::Saved(0)));
+        assert_eq!(p.slots(), ("campaigns/2".into(), Some("campaigns/2/mission03.sav".into())));
+        assert_eq!(p.app.m.core().campaign_rules.as_ref().unwrap().chosen.name(), "original");
+        let new = Campaign::read(&d.join("campaigns/2")).unwrap();
+        assert_eq!((new.name.as_str(), new.rules.as_deref()), ("Velha - missao 3", Some("original")));
+        assert_eq!(new.saves(&d).len(), 3);
+        // What is played now is the new one's.
+        p.began(Began::Loaded);
+        let h = p.app.m.core_mut().vfs.open("save1.sav", true, true).unwrap();
+        p.app.m.core_mut().vfs.write(h, b"mine");
+        p.app.m.core_mut().vfs.close(h);
+        p.screen(2);
+        assert!(d.join("campaigns/2/save1.sav").exists());
+    });
+    assert!(files(&old.dir) == before, "the old campaign is as it was");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
 /// P6-51: without the host's panels the game keeps the original's menu and campaign 0; `RL_FRONTEND` gives them to a
 /// headless run, but not to a recording.
 #[test]
