@@ -243,7 +243,7 @@ def scan(f, callees, returns_raw, fields):
                 if id(g) in returns_raw:
                     return tail("r", rest)
             return None
-        m = re.match(r"[\w]+(?:\.\w+)*?(?=\.(?:addr|load|members|wrapping_add)\b| \+)", e)
+        m = re.match(r"[\w]+(?:\.\w+)*?(?=\.(?:addr|load|members|wrapping_add|offset|target|entry)\b| \+)", e)
         if m and m[0] in handles | raw:
             return tail("h" if m[0] in handles else "r", e[m.end() :])
         return None
@@ -328,6 +328,7 @@ def scan(f, callees, returns_raw, fields):
     starts = [r"(?:\w+::)*(?:UNITS|(?:SAVED_)?PLAYERS)_PTR\.get\(", rf"(?:\w+::)*{BASES}\b", r"\w+(?:\.(?:load|members)\(\))?\.addr\b"]
     starts += [rf"(?:\w+::)*(?:{ARRAYS})\.at\(", r"(?:\w+::)+TASK_LISTS\b", rf"(?:\w+::)+(?:{ARRAYS})\.addr\b"]
     starts += [rf"(?:\w+::)*(?:unit|{HANDLE}::(?:from_addr|at))\("]
+    starts.append(rf"(?:{'|'.join(sorted(map(re.escape, handles), key=len, reverse=True))})(?=\.offset\(|{METHOD})")
     if fields.handles:
         starts.append(rf"(?:self|\w)\.(?:{'|'.join(fields.handles)})(?:\.(?:load|members)\(\))?\.addr\b")
     if fields.raw:
