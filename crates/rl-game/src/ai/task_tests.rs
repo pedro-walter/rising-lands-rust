@@ -15,13 +15,12 @@ const WAIT: u32 = 0x47da7a;
 const DONE: u32 = 1;
 const SORRY: u32 = 2;
 const GIVE_UP: u32 = 0;
-const NODES: u32 = 0x514910;
 /// What [`run_list`] answers when no task is left.
 const EMPTY: u32 = 0x1a1a_000e;
 const KIND: u32 = 5;
 
 fn list_at(n: u32) -> u32 {
-    TASK_LISTS + 0x10 * n
+    task_list(n).addr
 }
 
 /// Node `i` runs `routine` (a step, or a task kind below 0x40) with the arguments in the task's
@@ -33,9 +32,12 @@ fn node(ctx: &mut Ctx, i: u32, routine: u32, args: &[u32], out: u32, constant: u
     for (k, &slot) in (0..).zip(args) {
         flags |= slot << (8 + 4 * k);
     }
-    for (off, v) in [routine, flags, yes, no, constant].into_iter().enumerate() {
-        ctx.wr32(NODES + i * 0x14 + 4 * off as u32, v);
-    }
+    let n = ScriptNode::at(i);
+    n.set_routine(ctx, routine);
+    n.set_flags(ctx, flags);
+    n.set_next(ctx, yes);
+    n.set_next_if_no(ctx, no);
+    n.set_constant(ctx, constant);
 }
 
 /// Tasks of `kind` start at node `i`.
@@ -55,7 +57,7 @@ fn run(ctx: &mut Ctx) -> u32 {
 
 fn listed(ctx: &Ctx) -> Vec<u32> {
     let mut found = vec![];
-    let mut i = ListHeader::from_addr(list_at(CLAN)).head(ctx);
+    let mut i = task_list(CLAN).head(ctx);
     while i != -1 {
         found.push(i as u32);
         i = Task::at(i as u32).next(ctx);
@@ -87,6 +89,18 @@ fn a_task_runs_its_steps_until_it_ends_and_is_given_back() {
     assert_eq!((listed(c), TASKS_HEADER.len(c)), (vec![], free + 2));
     // Both are free for a new task again.
     assert_eq!(start(c, KIND, [0; 3]), no);
+}
+
+#[test]
+fn a_function_that_is_no_step_runs_by_its_address() {
+    let mut b = ai_world();
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    entry(c, KIND, 10);
+    // `always_zero` is an empty hook that the original's script does not name.
+    node(c, 10, 0x4826a4, &[], 1, 0, DONE, GIVE_UP);
+    let t = start(c, KIND, [7; 3]);
+    assert_eq!((run(c), listed(c), key(c, t, 0), key(c, t, 1)), (EMPTY, vec![], 0, 7));
 }
 
 #[test]
@@ -181,7 +195,7 @@ fn a_sub_task_gets_the_arguments_and_tells_the_parent_how_it_ended() {
         let &[p, child] = &listed(c)[..] else { panic!() };
         assert_eq!((p, Task::at(parent).b5e(c), TASKS_HEADER.len(c)), (parent, 1, free - 1));
         assert_eq!(key(c, child, 0), 44);
-        assert_eq!(c.rd8(Task::at(child).addr + 0x5c), CLAN as u8, "the list's number");
+        assert_eq!(Task::at(child).clan(c), CLAN as u8, "the list's number");
         // The child runs after the parent in the same pass.
         assert_eq!((run(c), listed(c)), (0, vec![parent]));
         assert_eq!(key(c, child, 1), 44);

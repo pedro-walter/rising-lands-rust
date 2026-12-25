@@ -1,41 +1,32 @@
 //! A clan's town counters in the AI ([`AiClan`]): buildings under way and built by type, and the
 //! lists of tasks that wait for a building or a resource. `docs/re/AI.md`.
 
-use super::tasks::{sleep, task_at};
-use crate::layout::ai::AiClan;
-use crate::port::{Ctx, Mem, port};
+use super::tasks::sleep;
+use crate::layout::ai::{AiClan, AiEcon, Task};
+use crate::port::{Ctx, port};
 use crate::rules::Fix;
 
-/// The per-clan lists of waiting tasks: the head index (-1 when empty) lives in
-/// [`AiClan`] at +0x68 for building waits, and at +0x14 of the clan's [`AiClanB`]-sized record at
-/// [`RESOURCE_WAITS`] (stride 0xa8) for resource waits. A task links on through its dword at +8.
-const BUILDING_WAITS: u32 = 0x68;
-const RESOURCE_WAITS: u32 = 0x51ba80;
-const RESOURCE_STRIDE: u32 = 0xa8;
-/// Per clan and resource kind, the amount the clan's tasks wait for (dwords, 0xa8 apart): at
-/// 0x51ba5c, in the table before [`RESOURCE_WAITS`]' record.
-const RESOURCE_WANTED: u32 = 0x51ba5c;
-
-/// Appends task `task` to the chain of waiting tasks that starts at `head_at`, ends its own
-/// link with -1 and gives it its wait: kind (+0x5d), value (+0x10).
-fn append_wait(ctx: &mut Ctx, head_at: u32, task: u32, kind: u32, value: u32) {
-    let mut cur = ctx.rd32(head_at);
-    if cur == u32::MAX {
-        ctx.wr32(head_at, task);
+/// Appends task `task` to the chain of waiting tasks whose first is `head` (-1 for an empty one; a task
+/// links on through [`Task::next_waiting`]), ends its own link with -1 and gives it its wait: `kind` and
+/// `value`. `set_head` stores a new first one.
+fn append_wait(ctx: &mut Ctx, head: i32, set_head: impl FnOnce(&mut Ctx, i32), task: u32, kind: u32, value: u32) {
+    if head == -1 {
+        set_head(ctx, task as i32);
     } else {
+        let mut last = Task::at(head as u32);
         loop {
-            let next = ctx.rd32(task_at(cur) + 8);
-            if next == u32::MAX {
+            let next = last.next_waiting(ctx);
+            if next == -1 {
                 break;
             }
-            cur = next;
+            last = Task::at(next as u32);
         }
-        ctx.wr32(task_at(cur) + 8, task);
+        last.set_next_waiting(ctx, task as i32);
     }
-    ctx.wr32(task_at(task) + 8, u32::MAX);
-    let t = task_at(task);
-    ctx.wr32(t + 0x10, value);
-    ctx.wr8(t + 0x5d, kind as u8);
+    let t = Task::at(task);
+    t.set_next_waiting(ctx, -1);
+    t.set_wanted(ctx, value);
+    t.set_wanted_kind(ctx, kind as u8);
 }
 
 /// Guest `0x48491f`: task `task` waits for `value` of a kind of event (`kind`, a byte) of `clan`'s
@@ -49,7 +40,9 @@ fn append_wait(ctx: &mut Ctx, head_at: u32, task: u32, kind: u32, value: u32) {
     clobbers = "eax, edx, ebx, eflags"
 )]
 pub fn request(ctx: &mut Ctx, clan: u32, kind: u32, value: u32, task: u32) {
-    append_wait(ctx, AiClan::at(clan).addr.wrapping_add(BUILDING_WAITS), task, kind, value);
+    let rec = AiClan::at(clan);
+    let head = rec.waiting(ctx);
+    append_wait(ctx, head, |ctx, i| rec.set_waiting(ctx, i), task, kind, value);
     sleep(ctx, task, 0);
 }
 
@@ -63,11 +56,11 @@ pub fn request(ctx: &mut Ctx, clan: u32, kind: u32, value: u32, task: u32) {
     clobbers = "eax, edx, ebx, eflags"
 )]
 pub fn resource_request(ctx: &mut Ctx, clan: u32, kind: u32, amount: u32, task: u32) {
-    let rec = clan.wrapping_mul(RESOURCE_STRIDE);
-    let wanted = rec.wrapping_add(kind.wrapping_mul(4)).wrapping_add(RESOURCE_WANTED);
-    let v = ctx.rd32(wanted).wrapping_add(amount);
-    ctx.wr32(wanted, v);
-    append_wait(ctx, RESOURCE_WAITS.wrapping_add(rec), task, kind, amount);
+    let rec = AiEcon::at(clan);
+    let v = rec.taken(ctx, kind).wrapping_add(amount);
+    rec.set_taken(ctx, kind, v);
+    let head = rec.waiting(ctx);
+    append_wait(ctx, head, |ctx, i| rec.set_waiting(ctx, i), task, kind, amount);
     sleep(ctx, task, 0);
 }
 
@@ -79,28 +72,28 @@ pub fn resource_request(ctx: &mut Ctx, clan: u32, kind: u32, amount: u32, task: 
 #[port(0x484a7e, frame = 0x18, abi = "eax=clan:u32, edx=kind:u32", check = 0xa950_0457, clobbers = "eax, edx, eflags")]
 pub fn abort_waits(ctx: &mut Ctx, clan: u32, kind: u32) {
     let c23 = ctx.rules().has(Fix::C23);
-    let head_at = AiClan::at(clan).addr.wrapping_add(BUILDING_WAITS);
+    let rec = AiClan::at(clan);
     let mut prev = u32::MAX;
-    let mut cur = ctx.rd32(head_at);
+    let mut cur = rec.waiting(ctx) as u32;
     while cur != u32::MAX {
-        let t = task_at(cur);
-        let next = ctx.rd32(t + 8);
-        let wait_kind = ctx.rd8(t + 0x5d);
-        let value = ctx.rd32(t + 0x10);
+        let t = Task::at(cur);
+        let next = t.next_waiting(ctx) as u32;
+        let wait_kind = t.wanted_kind(ctx);
+        let value = t.wanted(ctx);
         let mut removed = false;
         if wait_kind & 2 != 0 && value == kind {
             super::tasks::reset(ctx, cur, u32::MAX);
             removed = true;
         }
         if removed {
-            if cur == ctx.rd32(head_at) {
-                let next = ctx.rd32(t + 8);
-                ctx.wr32(head_at, next);
+            if cur == rec.waiting(ctx) as u32 {
+                let next = t.next_waiting(ctx);
+                rec.set_waiting(ctx, next);
             } else {
-                let next = ctx.rd32(t + 8);
-                ctx.wr32(task_at(prev) + 8, next);
+                let next = t.next_waiting(ctx);
+                Task::at(prev).set_next_waiting(ctx, next);
             }
-            ctx.wr8(t + 0x5d, 0xff);
+            t.set_wanted_kind(ctx, 0xff);
         }
         if !(removed && c23) {
             prev = cur;
@@ -109,42 +102,35 @@ pub fn abort_waits(ctx: &mut Ctx, clan: u32, kind: u32) {
     }
 }
 
-/// The word of `clan`'s counters for building type `kind`, at `off` into the clan's record (an
-/// index past the table reads on).
-fn counter_at(clan: u32, kind: u32, off: u32) -> u32 {
-    AiClan::at(clan).addr.wrapping_add(off).wrapping_add(kind.wrapping_mul(2))
-}
-
 /// Guest `0x484b21`: one more building of type `kind` under way for `clan` (a word, wrapping).
 #[port(0x484b21, abi = "eax=clan:u32, edx=kind:u32", check = 0xfbdb_7e6b, clobbers = "eax, edx, eflags")]
 pub fn add_under_way(ctx: &mut Ctx, clan: u32, kind: u32) {
-    let at = counter_at(clan, kind, 0x2c);
-    let v = ctx.rd16(at).wrapping_add(1);
-    ctx.wr16(at, v);
+    let rec = AiClan::at(clan);
+    let v = rec.under_way(ctx, kind).wrapping_add(1);
+    rec.set_under_way(ctx, kind, v);
 }
 
 /// Guest `0x484b3c`: one fewer building of type `kind` under way for `clan` (a word, wrapping).
 #[port(0x484b3c, abi = "eax=clan:u32, edx=kind:u32", check = 0xfbdb_7e6b, clobbers = "eax, edx, eflags")]
 pub fn drop_under_way(ctx: &mut Ctx, clan: u32, kind: u32) {
-    let at = counter_at(clan, kind, 0x2c);
-    let v = ctx.rd16(at).wrapping_sub(1);
-    ctx.wr16(at, v);
+    let rec = AiClan::at(clan);
+    let v = rec.under_way(ctx, kind).wrapping_sub(1);
+    rec.set_under_way(ctx, kind, v);
 }
 
 /// Guest `0x484b57`: one more building of type `kind` built for `clan` ([`AiClan::words`]) and
 /// one more in its total ([`AiClan::d6c`]).
 #[port(0x484b57, abi = "eax=clan:u32, edx=kind:u32", check = 0xfbdb_7e6b, clobbers = "eax, edx, eflags")]
 pub fn add_built(ctx: &mut Ctx, clan: u32, kind: u32) {
-    let at = counter_at(clan, kind, 0);
-    let v = ctx.rd16(at).wrapping_add(1);
-    ctx.wr16(at, v);
-    let total = AiClan::at(clan).addr.wrapping_add(0x6c);
-    let v = ctx.rd32(total).wrapping_add(1);
-    ctx.wr32(total, v);
+    let rec = AiClan::at(clan);
+    let v = rec.words(ctx, kind).wrapping_add(1);
+    rec.set_words(ctx, kind, v);
+    let v = rec.d6c(ctx).wrapping_add(1);
+    rec.set_d6c(ctx, v);
 }
 
 /// Guest `0x484ba7`: how many buildings of type `kind` `clan` has under way.
 #[port(0x484ba7, abi = "eax=clan:u32, edx=kind:u32 -> eax", check = 0xfbdb_7e6b, clobbers = "edx, eflags")]
 pub fn under_way_count(ctx: &mut Ctx, clan: u32, kind: u32) -> u32 {
-    ctx.rd16(counter_at(clan, kind, 0x2c)) as u32
+    AiClan::at(clan).under_way(ctx, kind) as u32
 }

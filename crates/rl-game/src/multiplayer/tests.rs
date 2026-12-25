@@ -507,19 +507,19 @@ fn the_enumeration_callbacks_store_players_and_sessions() {
     assert_eq!(session_player_callback(&mut ctx, 0x50_0000, 0x51_0000), 1);
     assert_eq!(ctx.rd8(0x51_0000 + 0x40), b'E');
     // A session: not when timed out; else id, players and name are stored.
-    ctx.wr32(0x52_0000 + 0x2c, 3);
-    ctx.wr32(0x52_0000 + 0x30, 0x50_0100);
-    ctx.wr32(0x52_0000 + 8, 0xabcd);
-    assert_eq!(session_callback(&mut ctx, 0x52_0000, 1, 0x53_0000), 0);
+    ctx.wr32(0x55_0000 + 0x2c, 3);
+    ctx.wr32(0x55_0000 + 0x30, 0x50_0100);
+    ctx.wr32(0x55_0000 + 8, 0xabcd);
+    assert_eq!(session_callback(&mut ctx, 0x55_0000, 1, 0x53_0000), 0);
     assert_eq!(SESSION_COUNT.get(&ctx), 0);
-    assert_eq!(session_callback(&mut ctx, 0x52_0000, 0, 0x53_0000), 1);
+    assert_eq!(session_callback(&mut ctx, 0x55_0000, 0, 0x53_0000), 1);
     assert_eq!((SESSION_COUNT.get(&ctx), ctx.rd32(SESSION_GUIDS), ctx.rd32(0x53_0080)), (1, 0xabcd, 3));
     assert_eq!(ctx.rd8(0x53_0000), b'E');
     // The name list callback keeps the id and name and counts to 6.
-    assert_eq!(name_callback(&mut ctx, 0x52_0000 + 8, 0x50_0100, 0x54_0000), 1);
+    assert_eq!(name_callback(&mut ctx, 0x55_0000 + 8, 0x50_0100, 0x54_0000), 1);
     assert_eq!((ENUM_COUNT.get(&ctx), ctx.rd32(ENUM_GUIDS), ctx.rd8(0x54_0000)), (1, 0xabcd, b'E'));
     ENUM_COUNT.set(&mut ctx, 5);
-    assert_eq!(name_callback(&mut ctx, 0x52_0000 + 8, 0x50_0100, 0x54_0000), 0);
+    assert_eq!(name_callback(&mut ctx, 0x55_0000 + 8, 0x50_0100, 0x54_0000), 0);
 }
 
 #[test]

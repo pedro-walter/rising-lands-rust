@@ -6,7 +6,7 @@ use crate::layout::ai::Squad;
 use crate::layout::buildings::{Building, BuildingFootprint, BuildingType, EXTENT_ADJUST, OWNER_UNDER_CONSTRUCTION};
 use crate::layout::players::player;
 use crate::layout::units::{SELECTED_UNIT, Unit, UnitStats};
-use crate::port::{Ctx, Mem};
+use crate::port::Ctx;
 
 const SLOT: u16 = 1;
 const MATE: u16 = 2;
@@ -844,7 +844,7 @@ fn in_squad(ctx: &mut Ctx, u: Unit) -> Squad {
     let sq = Squad::at(0);
     sq.set_first_unit(ctx, SLOT);
     sq.set_units(ctx, 1);
-    ctx.wr32(sq.addr + 0xc, u32::MAX);
+    sq.set_dc(ctx, -1);
     sq
 }
 

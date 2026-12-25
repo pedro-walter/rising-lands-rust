@@ -6,6 +6,7 @@ use super::building_steps::*;
 use super::steps::{CLAN, NO, YES};
 use super::{ghosts, scans};
 use crate::layout::CAMPAIGN_MISSION;
+use crate::layout::ai::{SITE_COUNT, SITE_MASKS, SITE_OCCUPANTS, SITE_TILES};
 use crate::layout::buildings::{Building, BuildingType};
 use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, Mem};
@@ -83,14 +84,14 @@ fn buildings_counted_and_found_by_owner() {
 fn the_site_table_claims_and_releases_by_tile() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    ctx.wr16(0x50b18c, 3);
-    for (i, t) in [0x1111u16, 0xffff, 0x2222].iter().enumerate() {
-        ctx.wr16(0x50b18e + 2 * i as u32, *t);
-        ctx.wr8(0x50c324 + i as u32, 0xff);
+    SITE_COUNT.set(&mut ctx, 3);
+    for (i, t) in (0..).zip([0x1111, 0xffff, 0x2222]) {
+        SITE_TILES.set(&mut ctx, i, t);
+        SITE_OCCUPANTS.set(&mut ctx, i, 0xff);
     }
     assert_eq!(ghosts::tile(&mut ctx, 2), 0x2222);
     assert_eq!(ghosts::claim(&mut ctx, 7, 0x2222), 1);
-    assert_eq!(ctx.rd8(0x50c324 + 2), 7);
+    assert_eq!(SITE_OCCUPANTS.get(&ctx, 2), 7);
     assert_eq!(ghosts::is_free(&mut ctx, 2), 0);
     assert_eq!(ghosts::is_free(&mut ctx, 0), 1);
     // A free record reads as the tile 0xffff: never matched.
@@ -98,7 +99,7 @@ fn the_site_table_claims_and_releases_by_tile() {
     ghosts::release(&mut ctx, 0x2222);
     assert_eq!(ghosts::is_free(&mut ctx, 2), 1);
     // The masks: bit 1 of record 0 set, so the scan skips it for kind 1.
-    ctx.wr32(0x50b76c, 2);
+    SITE_MASKS.set(&mut ctx, 0, 2);
     assert_eq!(ghosts::nearest(&mut ctx, 0, 1), 2);
     assert_eq!(ghosts::nearest(&mut ctx, 0, 0), 0);
     assert_eq!(ghosts::nearest(&mut ctx, 3, 0), 0xffff);

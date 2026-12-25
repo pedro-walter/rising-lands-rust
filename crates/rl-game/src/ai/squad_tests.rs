@@ -1,11 +1,11 @@
 //! Unit tests for the squads' moves and the script's squad steps ([`super::squad_moves`],
 //! [`super::squad_steps`]).
 
+use super::squad_moves;
 use super::squad_steps::*;
-use super::squads::{self, ERR_NO_SQUAD, add_unit, head_addr, squad_addr, unit_rec};
+use super::squads::{self, ERR_NO_SQUAD, add_unit, unit_rec};
 use super::steps::{CLAN, NO, TASK, YES};
-use super::{squad_moves, tasks};
-use crate::layout::ai::{SQUAD_HEADS, Squad, UNIT_TYPE_MASKS};
+use crate::layout::ai::{AI_UNIT_VALUES, AiClan, SQUAD_HEADS, Squad, Task, UNIT_TYPE_MASKS, squad_head};
 use crate::layout::units::UNITS_PTR;
 use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, Mem};
@@ -47,12 +47,12 @@ fn squad(ctx: &mut Ctx, kind: u32, units: &[(u16, u8)]) -> u32 {
 /// The units of squad `s`, by its list.
 fn members(ctx: &Ctx, s: u32) -> Vec<u16> {
     let mut v = Vec::new();
-    let mut slot = Squad::from_addr(squad_addr(s)).first_unit(ctx);
+    let mut slot = Squad::at(s).first_unit(ctx);
     while slot != 0xffff {
         v.push(slot);
         slot = unit_rec(ctx, slot).squad_next(ctx);
     }
-    assert_eq!(v.len(), Squad::from_addr(squad_addr(s)).units(ctx) as usize);
+    assert_eq!(v.len(), Squad::at(s).units(ctx) as usize);
     v
 }
 
@@ -104,15 +104,15 @@ fn a_squad_fills_to_its_limit_and_sends_back_what_is_above_it() {
     assert_eq!(step(&mut ctx, trim_squad, [s, 0, 0]), NO);
     step(&mut ctx, set_squad_limit, [s, 0, 0]);
     // Above the limit nothing comes and AL is 0, under the record's address.
-    assert_eq!(squad_moves::transfer_up_to(&mut ctx, 1, s, 5), squad_addr(s) & !0xff);
+    assert_eq!(squad_moves::transfer_up_to(&mut ctx, 1, s, 5), Squad::at(s).addr & !0xff);
     assert_eq!(squad_moves::trim_to_pool(&mut ctx, 1, s), 2);
     assert_eq!((members(&ctx, pool), members(&ctx, s)), (vec![1, 2, 3, 4], vec![]));
     assert_eq!(squad_moves::trim_to_pool(&mut ctx, 1, NULL), ERR_NO_SQUAD);
     // A count with no list behind it.
-    Squad::from_addr(squad_addr(s)).set_units(&mut ctx, 3);
+    Squad::at(s).set_units(&mut ctx, 3);
     assert_eq!(squad_moves::trim_to_pool(&mut ctx, 1, s), 0);
     step(&mut ctx, set_squad_limit, [s, 4, 0]);
-    Squad::from_addr(squad_addr(s)).set_units(&mut ctx, 0);
+    Squad::at(s).set_units(&mut ctx, 0);
     // The units run out before the limit: AL is still 1, over the failed search's 0xff.
     assert_eq!(squad_moves::transfer_up_to(&mut ctx, 1, s, 0), 0xff01);
 }
@@ -123,22 +123,21 @@ fn a_released_squad_tops_up_the_reserve_first() {
     let mut ctx = b.ctx();
     set_up(&mut ctx);
     UNIT_TYPE_MASKS.set(&mut ctx, 0, 0x200);
-    ctx.wr32(0x498cf4, 2);
+    AI_UNIT_VALUES.set(&mut ctx, 0, 2);
     let pool = squad(&mut ctx, 0, &[]);
     let reserve = squad(&mut ctx, 9, &[(1, 0)]);
     let s = squad(&mut ctx, 13, &[(2, 5), (3, 0), (4, 0), (5, 0)]);
     // Strength 2 there, 5 needed: two soldiers go, the type 5 unit is passed over.
-    ctx.wr32(crate::layout::ai::AiClan::at(1).addr + 0x6c, 1);
+    AiClan::at(1).set_d6c(&mut ctx, 1);
     crate::layout::ai::AiClanC::at(1).set_d8(&mut ctx, 5);
     assert_eq!(step(&mut ctx, release_squad, [s, 0, 0]), YES);
     assert_eq!((members(&ctx, reserve), members(&ctx, pool)), (vec![4, 3, 1], vec![5, 2]));
-    assert_eq!(Squad::from_addr(squad_addr(s)).used(&ctx), 0);
+    assert_eq!(Squad::at(s).used(&ctx), 0);
     assert_eq!(squad_moves::strength(&mut ctx, reserve), 6);
     assert_eq!((squad_moves::strength(&mut ctx, s), squad_moves::strength(&mut ctx, NULL)), (0, 0));
     // Without a reserve squad the units stay where they were.
     let s = squad(&mut ctx, 13, &[(6, 0)]);
-    let head = head_addr(1, 9);
-    ctx.wr32(head, u32::MAX);
+    SQUAD_HEADS.set(&mut ctx, squad_head(1, 9), -1);
     assert_eq!(squad_moves::return_to_reserve(&mut ctx, 1, s), ERR_NO_SQUAD);
     step(&mut ctx, release_squad, [s, 0, 0]);
     assert_eq!(unit_rec(&ctx, 6).squad(&ctx), s);
@@ -153,11 +152,11 @@ fn waiting_squads_queue_up() {
     let (s, t) = (squad(&mut ctx, 1, &[]), squad(&mut ctx, 1, &[]));
     assert_eq!(step(&mut ctx, wait_dispatcher, [s, 3, 0]), YES);
     squad_moves::wait_for_unit(&mut ctx, 1, u32::MAX, t, 4);
-    let (a, c) = (Squad::from_addr(squad_addr(s)), Squad::from_addr(squad_addr(t)));
+    let (a, c) = (Squad::at(s), Squad::at(t));
     assert_eq!(SQUAD_HEADS.get(&ctx, 24 + 20), s as i32);
     assert_eq!((a.d4(&ctx), a.b1a(&ctx), a.d8(&ctx)), (t as i32, 3, 99));
     assert_eq!((c.d4(&ctx), c.b1a(&ctx), c.d8(&ctx)), (-1, 4, -1));
-    assert_eq!(ctx.rd8(tasks::task_at(99) + 0x5e), 1);
+    assert_eq!(Task::at(99).b5e(&ctx), 1);
     assert_eq!(step(&mut ctx, wait_squad_message, [t, 0x12, 0]), YES);
     assert_eq!((c.d1c(&ctx), c.d8(&ctx)), (0x12, 99));
 }
@@ -253,12 +252,12 @@ fn the_reserve_takes_no_more_than_it_needs_and_a_full_squad_nothing() {
     let mut ctx = b.ctx();
     set_up(&mut ctx);
     UNIT_TYPE_MASKS.set(&mut ctx, 0, 0x200);
-    crate::layout::ai::AI_UNIT_VALUES.set(&mut ctx, 0, 2);
+    AI_UNIT_VALUES.set(&mut ctx, 0, 2);
     squad(&mut ctx, 0, &[]);
     let reserve = squad(&mut ctx, 9, &[(1, 0)]);
     let s = squad(&mut ctx, 13, &[(2, 0), (3, 0)]);
     // Strength 2 there and 4 needed: one soldier is enough.
-    ctx.wr32(crate::layout::ai::AiClan::at(1).addr + 0x6c, 1);
+    AiClan::at(1).set_d6c(&mut ctx, 1);
     crate::layout::ai::AiClanC::at(1).set_d8(&mut ctx, 4);
     squad_moves::return_to_reserve(&mut ctx, 1, s);
     assert_eq!((members(&ctx, reserve).len(), members(&ctx, s).len()), (2, 1));

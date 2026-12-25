@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Finds raw offsets into the unit, building and player records, their member lists and type tables (P6-20, P6-21, P6-36).
+"""Finds raw offsets into the unit, building and player records, their member lists and type tables, and into
+the records of the computer clans (P6-20, P6-21, P6-36, P6-22).
 
-The records are read and written through the fields named in `units.rs`, `buildings.rs` and `players.rs` of
-`crates/rl-game/src/layout`, so that the tables can move out of the original's memory (P6-33): the
+The records are read and written through the fields named in `units.rs`, `buildings.rs`, `players.rs`, `ai.rs`
+and `waves.rs` of `crates/rl-game/src/layout`, so that the tables can move out of the original's memory (P6-33): the
 compiler does not notice an offset added to a plain address. This check does. In every function it
 follows the plain addresses of these records (`UNITS_PTR.get(..)`, `unit(..).addr`, `UnitStats::BASE`,
 a number that lies in a table, a function that returns one, a parameter that is given one somewhere)
@@ -37,19 +38,31 @@ ALLOWED = {
     ("players/tests.rs", "a_clan_without_a_record_has_the_bytes_after_the_records"): (4, "looks at the memory after the records"),
 }
 
-HANDLE = r"(?:Unit|MemberList|UnitStats|Building|BuildingType|BuildingFootprint|Player|GrudgeEvent)"
-BASES = r"(?:UnitStats|Building|BuildingType|BuildingFootprint|GrudgeEvent|HostileActs|PairFlag)::BASE"
+# The computer clans: their state, economy and battles, squads, tasks and the script's nodes, monster waves.
+AI = "ClanState|AiClan|AiClanB|AiClanC|AiEcon|AiZone|ZoneTarget|Squad|Task|ScriptNode|WaveTimer|MonsterOrder"
+HANDLE = rf"(?:Unit|MemberList|UnitStats|Building|BuildingType|BuildingFootprint|Player|GrudgeEvent|ListHeader|ListEntry|{AI})"
+BASES = rf"(?:UnitStats|Building|BuildingType|BuildingFootprint|GrudgeEvent|HostileActs|PairFlag|{AI})::BASE"
+# Their tables that are no records: each has an `addr`, like a record. TASK_LISTS is an address itself.
+ARRAYS = "SQUAD_HEADS|CLAN_STATE_TAIL|TASKS_HEADER|SCRIPT_ENTRIES|SITE_COUNT|SITE_TILES|SITE_MASKS|SITE_OCCUPANTS|AI_RADII"
+ARRAYS += "|AI_WEIGHTS|AI_PLANNER_VALUES|WAVE_UNITS|WAVE_SIZES|TARGET_CHANCES|MONSTERS_GATHERED|MONSTER_LOST|WAVE_TIMER_COUNT"
 # The tables at a fixed address: an address written as a number that lies in one is a raw offset too.
 TABLES = [(0x4965AE, 26 * 0x32), (0x49A0C8, 1000 * 0x114), (0x495D8C, 22 * 0x34)]
 # The new game flag and local clan, the hostile acts and the pointers, the pair flags, thefts left, grudge events (P6-36).
 TABLES += [(0x508040, 0x70), (0x5080B0, 0x40), (0x4E19BC, 4), (0x497288, 22 * 16)]
+# Waves and orders, the building sites, tasks to script entries, clan states to planner values (P6-22).
+TABLES += [(0x50A9BC, 0x50B18C - 0x50A9BC), (0x50B18C, 0x50C612 - 0x50B18C), (0x512320, 0x51A7A0 - 0x512320), (0x51A98C, 0x521368 - 0x51A98C)]
+# A number that may be an address: `0x51ba80`, also `0x51ba80_u32` and `0x0051_ba80`.
+NUMBER = r"0x(?:00)?[0-9a-f]{2}_?[0-9a-f]{4}(?:_?u32)?\b"
+# The methods that make a record of a record; `target(ctx)` and `entry(ctx)` read a field.
+METHOD = r"\.(?:target\((?!ctx)|entry\(ctx, )"
+LAYOUT = set()
 CALL = re.compile(r"(?<![\w.])((?:\w+::)*\w+)\(")
 FN = re.compile(r"^([ ]*)(?:pub(?:\([^)]*\))? )?(?:const )?fn (\w+)(?:<[^>]*>)?\(", re.M)
 
 
 def in_table(number):
     """Whether a hexadecimal literal is an address in one of [`TABLES`]."""
-    n = int(number, 16)
+    n = int(re.sub(r"_|u32$", "", number), 16)
     return any(at <= n < at + size for at, size in TABLES)
 
 
@@ -119,6 +132,8 @@ def analyse(src):
     for p in sorted(src.rglob("*.rs")):
         rel = p.relative_to(src).as_posix()
         if rel.startswith("layout/"):
+            # Its functions that give a record: `ai_zone`, `task_list`, `player`. Methods are in METHOD.
+            LAYOUT.update(m[1] for m in re.finditer(rf"^pub (?:const )?fn (\w+)[^{{;]*-> {HANDLE} \{{", p.read_text(), re.M))
             continue
         for f, code in functions(rel, p.read_text()):
             fns.append(f)
@@ -155,7 +170,7 @@ def analyse(src):
         structs = re.findall(r"\bstruct \w+(?:<[^>]*>)? \{([^}]*)\}", c)
         typed = [re.sub(r"^pub(\([^)]*\))? ", "", a.strip()).split(": ") for b in structs for a in b.split(",") if ": " in a]
         fields[p] = Fields({a for a, t in typed if re.fullmatch(HANDLE, t)}, {a for a, t in typed if t == "u32"}, set())
-        consts = re.finditer(rf"\bconst (\w+): u32 = (?:(0x[0-9a-f]{{6}})\b|(?:\w+::)*{BASES})", c)
+        consts = re.finditer(rf"\bconst (\w+): u32 = (?:({NUMBER})|(?:\w+::)*(?:{BASES}|(?:{ARRAYS})\.(?:addr|at)\b|TASK_LISTS\b))", c)
         fields[p].consts = {m[1]: m.start() for m in consts if m[2] is None or in_table(m[2])}
     returns_raw, hits = set(), {}
     while True:
@@ -178,9 +193,14 @@ def analyse(src):
 
 def scan(f, callees, returns_raw, fields):
     s = f.body
-    handles = {n for n, t in f.params if re.fullmatch(HANDLE, t)}
-    raw = set(f.raw_params) | set(fields.consts)
+    handles = {n for n, t in f.params if re.fullmatch(HANDLE, t)} | set(ARRAYS.split("|"))
+    raw = set(f.raw_params) | set(fields.consts) | {"TASK_LISTS"}
     closures = set()
+
+    def from_layout(path):
+        """Whether a call by `path` is one of [`LAYOUT`], and not of a function of the same name in the file."""
+        name = path.split("::")[-1]
+        return name in LAYOUT and (path != name or not any(g.path == f.path for g in callees(f, path)))
 
     def kind(e):
         """`h` for an expression that is a record's handle, `r` for one that is its plain address."""
@@ -189,6 +209,10 @@ def scan(f, callees, returns_raw, fields):
             return "h"
         if e in raw:
             return "r"
+        e = re.sub(rf"^(?:\w+::)+(?=(?:{ARRAYS}|TASK_LISTS)\b)", "", e)
+        m = re.match(rf"(?:{ARRAYS})\.at\(", e)
+        if m:
+            return tail("r", e[closing(e, m.end() - 1) + 1 :])
         m = re.match(r"(?:self|\w)\.(\w+)(?=$|\.(?:addr|load|members|offset|wrapping_add)\b| \+)", e)
         if m and m[1] in fields.handles | fields.raw:
             return tail("h" if m[1] in fields.handles else "r", e[m.end() :])
@@ -198,7 +222,7 @@ def scan(f, callees, returns_raw, fields):
         m = re.match(rf"(?:\w+::)*{BASES}\b", e)
         if m:
             return tail("r", e[m.end() :])
-        m = re.match(r"0x[0-9a-f]{6}\b", e)
+        m = re.match(NUMBER, e)
         if m and in_table(m[0]):
             return tail("r", e[m.end() :])
         m = re.match(rf"(?:\w+::)*{HANDLE}::(?:from_addr|at)\(", e)
@@ -211,13 +235,15 @@ def scan(f, callees, returns_raw, fields):
                 return tail("r", rest)
             if m[1].split("::")[-1] == "unit" and "ctx" in e[m.end() : m.end() + 8]:
                 return tail("h", rest)
+            if from_layout(m[1]):
+                return tail("h", rest)
             for g in callees(f, m[1]):
                 if re.fullmatch(HANDLE, g.ret):
                     return tail("h", rest)
                 if id(g) in returns_raw:
                     return tail("r", rest)
             return None
-        m = re.match(r"[\w]+(?:\.\w+)*?(?=\.(?:addr|load|members|wrapping_add)\b| \+)", e)
+        m = re.match(r"[\w]+(?:\.\w+)*?(?=\.(?:addr|load|members|wrapping_add|offset|target|entry)\b| \+)", e)
         if m and m[0] in handles | raw:
             return tail("h" if m[0] in handles else "r", e[m.end() :])
         return None
@@ -227,6 +253,8 @@ def scan(f, callees, returns_raw, fields):
         while rest:
             if k == "h" and (m := re.match(r"\.offset\(", rest)):
                 rest = rest[closing(rest, m.end() - 1) + 1 :]
+            elif k == "h" and (m := re.match(METHOD, rest)):
+                rest = rest[closing(rest, rest.index("(")) + 1 :]
             elif k == "h" and (m := re.match(r"\.(?:load|members)\(\)", rest)):
                 rest = rest[m.end() :]
             elif k == "h" and re.fullmatch(r"\.addr", rest) or k == "h" and re.match(r"\.addr(?=\.wrap| \+)", rest):
@@ -255,6 +283,20 @@ def scan(f, callees, returns_raw, fields):
     for m in re.finditer(r"\bfor (\w+) in \[([^\[\]]*)\]", s):
         if split(m[2]) and all(kind(e) == "h" for e in split(m[2])):
             handles.add(m[1])
+    # A record that a function may return.
+    for m in re.finditer(r"\bSome\((?:mut )?(\w+)\) = ((?:\w+::)*\w+)\(", s):
+        for g in callees(f, m[2]):
+            if re.fullmatch(rf"Option<{HANDLE}>", g.ret):
+                handles.add(m[1])
+    # The same by a closure: `squad_at(i).is_none_or(|s| ..)`.
+    for m in re.finditer(r"((?:\w+::)*\w+)\([^|{};]*\)\s*\.\w+\((?:move )?\|(?:mut )?(\w+)\|", s):
+        for g in callees(f, m[1]):
+            if re.fullmatch(rf"Option<{HANDLE}>", g.ret):
+                handles.add(m[2])
+    # The records an iterator gives.
+    each = rf"\.map\((?:\w+::)*{HANDLE}::(?:at|from_addr)\)"
+    handles |= {m[1] for m in re.finditer(rf"\bfor (\w+) in [^{{}};]*{each}", s)}
+    handles |= {m[1] for m in re.finditer(rf"{each}\s*\.\w+\((?:move )?\|&?(\w+)\|", s)}
     # Closure parameters, and the parts of a tuple that a function returns.
     handles |= set(re.findall(rf"\b(\w+): {HANDLE}\b(?!::)", s))
     for m in re.finditer(r"\blet \(([^()]*)\) = ((?:\w+::)*\w+)\(", s):
@@ -284,14 +326,16 @@ def scan(f, callees, returns_raw, fields):
     hits = set()
     names = "|".join(sorted(map(re.escape, raw | closures), key=len, reverse=True))
     starts = [r"(?:\w+::)*(?:UNITS|(?:SAVED_)?PLAYERS)_PTR\.get\(", rf"(?:\w+::)*{BASES}\b", r"\w+(?:\.(?:load|members)\(\))?\.addr\b"]
+    starts += [rf"(?:\w+::)*(?:{ARRAYS})\.at\(", r"(?:\w+::)+TASK_LISTS\b", rf"(?:\w+::)+(?:{ARRAYS})\.addr\b"]
     starts += [rf"(?:\w+::)*(?:unit|{HANDLE}::(?:from_addr|at))\("]
+    starts.append(rf"(?:{'|'.join(sorted(map(re.escape, handles), key=len, reverse=True))})(?=\.offset\(|{METHOD})")
     if fields.handles:
         starts.append(rf"(?:self|\w)\.(?:{'|'.join(fields.handles)})(?:\.(?:load|members)\(\))?\.addr\b")
     if fields.raw:
         starts.append(rf"(?:self|\w)\.(?:{'|'.join(fields.raw)})\b(?!\()")
-    calls = {m[1] for m in CALL.finditer(s) if any(id(g) in returns_raw or re.fullmatch(HANDLE, g.ret) for g in callees(f, m[1]))}
+    calls = {m[1] for m in CALL.finditer(s) if from_layout(m[1]) or any(id(g) in returns_raw or re.fullmatch(HANDLE, g.ret) for g in callees(f, m[1]))}
     starts += [re.escape(c) + r"\(" for c in calls]
-    starts += [n for n in re.findall(r"\b0x[0-9a-f]{6}\b", s) if in_table(n)]
+    starts += [n for n in re.findall(r"\b" + NUMBER, s) if in_table(n)]
     if names:
         starts.append(rf"(?:{names})\b(?!\()" + (r"|(?:" + "|".join(closures) + r")\(" if closures else ""))
     for m in re.finditer(r"(?<![\w.:])(?:" + "|".join(starts) + ")", s):
@@ -299,8 +343,8 @@ def scan(f, callees, returns_raw, fields):
         if m[0].endswith("("):
             i = closing(s, i - 1) + 1
         head = s[m.start() : i]
-        while n := re.match(r"\.offset\(|\.(?:load|members)\(", s[i:]):
-            i = closing(s, i + n.end() - 1) + 1
+        while n := re.match(rf"\.offset\(|\.(?:load|members)\(|{METHOD}", s[i:]):
+            i = closing(s, s.index("(", i)) + 1
         if s.startswith(".addr", i) and not re.match(r"\w", s[i + 5 : i + 6]):
             i += 5
         if kind(s[m.start() : i]) != "r":
@@ -315,12 +359,14 @@ def scan(f, callees, returns_raw, fields):
                 j = i + n.end()
                 t = re.compile(r"(?:[\w.:]+(?:\([^()]*\))?|\([^()]*\))(?: as \w+)?(?: \* (?:[\w:]+|\([^()]*\)))*").match(s, j)
                 term, i = (t[0], t.end()) if t else (s[j : j + 20], j + 1)
-            place = re.search(r"STRIDE|0x114|0x3[24]\b|\* (?:69|52)\b|^off$|^rec$", term) is not None
+            place = re.search(r"STRIDE|0x114|0x3[24]\b|\* (?:69|52)\b|^off$|^rec$|^stride as u32$", term) is not None
             if not (first and place and not re.search(r"STRIDE \+|\+ (0x)?[0-9a-f]+$", term)) or "count" in head or head.startswith("0x") or head in fields.consts:
                 hits.add(m.start())
             elif "S_PTR" in head or "BASE" in head:
                 hits.add(m.start())
             first = False
+        if re.match(rf"\s*\.wrapping_sub\((?!{NUMBER})\d|\s* - (?!{NUMBER})\d", s[i:]):
+            hits.add(m.start())
     # The other way round: an address added to an offset.
     if raw:
         for m in re.finditer(rf"(?:\.wrapping_add\(| \+ )(?:{'|'.join(sorted(map(re.escape, raw), key=len, reverse=True))})\b(?![(.])", s):
@@ -359,13 +405,13 @@ def main():
     for key, lines in sorted(per.items()):
         if len(lines) > ALLOWED.get(key, (0, ""))[0]:
             bad += 1
-            print(f"{key[0]}:{','.join(map(str, lines))}: {key[1]}: raw offset into a unit, building or player record; use a field of layout/units.rs, buildings.rs or players.rs")
+            print(f"{key[0]}:{','.join(map(str, lines))}: {key[1]}: raw offset into a unit, building, player or computer clan's record; use a field of layout/units.rs, buildings.rs, players.rs, ai.rs or waves.rs")
     for key, (n, _) in sorted(ALLOWED.items()):
         if len(per.get(key, [])) < n:
             bad += 1
             print(f"{key[0]}: {key[1]}: ALLOWED says {n}, {len(per.get(key, []))} found; lower it in {pathlib.Path(__file__).name}")
     if not bad:
-        print(f"no raw offset into a unit, building or player record outside layout/ ({sum(n for n, _ in ALLOWED.values())} allowed)")
+        print(f"no raw offset into a unit, building, player or computer clan's record outside layout/ ({sum(n for n, _ in ALLOWED.values())} allowed)")
     return 1 if bad else 0
 
 

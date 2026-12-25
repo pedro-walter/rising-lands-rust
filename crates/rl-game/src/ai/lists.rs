@@ -1,13 +1,8 @@
 //! Index-linked lists over a table of fixed-size records ([`ListHeader`]): each record starts
 //! with the index of the next one, -1 at the end. The AI keeps its task pool this way.
 
-use crate::layout::ai::ListHeader;
-use crate::port::{Ctx, Mem, port};
-
-/// The address of record `i` of the list at `h`.
-fn rec<M: Mem + ?Sized>(m: &M, h: ListHeader, i: i32) -> u32 {
-    (h.stride(m).wrapping_mul(i) as u32).wrapping_add(h.base(m))
-}
+use crate::layout::ai::{ListEntry, ListHeader};
+use crate::port::{Ctx, port};
 
 /// Guest `0x47cfd0`: sets up the list at `header` over `count` records of `stride` bytes at
 /// `base`. With `fill` set, every record is linked in order (the last one ends the list);
@@ -28,14 +23,14 @@ pub fn init(ctx: &mut Ctx, header: u32, base: u32, count: i32, stride: i32, fill
         return;
     }
     h.set_head(ctx, 0);
-    let mut p = base;
+    let mut p = ListEntry::from_addr(base);
     let mut i = 0i32;
     while i < count.wrapping_sub(1) {
         i += 1;
-        ctx.wr32(p, i as u32);
-        p = p.wrapping_add(stride as u32);
+        p.set_next(ctx, i);
+        p = ListEntry::from_addr(p.addr.wrapping_add(stride as u32));
     }
-    ctx.wr32(p, u32::MAX);
+    p.set_next(ctx, -1);
 }
 
 /// Guest `0x47d012`: takes the first record off the list at `header`; its index, or -1 when the
@@ -45,10 +40,10 @@ pub fn pop_front(ctx: &mut Ctx, header: u32) -> i32 {
     let h = ListHeader::from_addr(header);
     let first = h.head(ctx);
     if first != -1 {
-        let r = rec(ctx, h, first);
-        let next = ctx.rd32(r) as i32;
+        let r = h.entry(ctx, first);
+        let next = r.next(ctx);
         h.set_head(ctx, next);
-        ctx.wr32(r, u32::MAX);
+        r.set_next(ctx, -1);
         let n = h.len(ctx);
         h.set_len(ctx, n.wrapping_sub(1));
     }
@@ -59,9 +54,9 @@ pub fn pop_front(ctx: &mut Ctx, header: u32) -> i32 {
 #[port(0x47d03a, abi = "eax=header:u32, edx=i:i32 -> eax", check = 0x2e78_9f32, clobbers = "eflags")]
 pub fn push_front(ctx: &mut Ctx, header: u32, i: i32) -> i32 {
     let h = ListHeader::from_addr(header);
-    let r = rec(ctx, h, i);
+    let r = h.entry(ctx, i);
     let head = h.head(ctx);
-    ctx.wr32(r, head as u32);
+    r.set_next(ctx, head);
     let n = h.len(ctx);
     h.set_head(ctx, i);
     h.set_len(ctx, n.wrapping_add(1));
@@ -78,7 +73,7 @@ pub fn push_back(ctx: &mut Ctx, header: u32, i: i32) -> i32 {
     let mut last = h.head(ctx);
     if last != -1 {
         loop {
-            let next = ctx.rd32(rec(ctx, h, last)) as i32;
+            let next = h.entry(ctx, last).next(ctx);
             if next == -1 {
                 break;
             }
@@ -88,11 +83,9 @@ pub fn push_back(ctx: &mut Ctx, header: u32, i: i32) -> i32 {
     if last == -1 {
         h.set_head(ctx, i);
     } else {
-        let r = rec(ctx, h, last);
-        ctx.wr32(r, i as u32);
+        h.entry(ctx, last).set_next(ctx, i);
     }
-    let r = rec(ctx, h, i);
-    ctx.wr32(r, u32::MAX);
+    h.entry(ctx, i).set_next(ctx, -1);
     let n = h.len(ctx);
     h.set_len(ctx, n.wrapping_add(1));
     i
@@ -103,24 +96,23 @@ pub fn push_back(ctx: &mut Ctx, header: u32, i: i32) -> i32 {
 #[port(0x47d11a, abi = "eax=header:u32, edx=i:i32 -> eax", check = 0x6b53_1757, clobbers = "edx, eflags")]
 pub fn remove(ctx: &mut Ctx, header: u32, i: i32) -> i32 {
     let h = ListHeader::from_addr(header);
-    let target = rec(ctx, h, i);
+    let target = h.entry(ctx, i);
     let mut prev = -1i32;
     let mut cur = h.head(ctx);
     while cur != -1 {
         if cur == i {
-            let next = ctx.rd32(target);
+            let next = target.next(ctx);
             if prev == -1 {
-                h.set_head(ctx, next as i32);
+                h.set_head(ctx, next);
             } else {
-                let r = rec(ctx, h, prev);
-                ctx.wr32(r, next);
+                h.entry(ctx, prev).set_next(ctx, next);
             }
             let n = h.len(ctx);
             h.set_len(ctx, n.wrapping_sub(1));
             return cur;
         }
         prev = cur;
-        cur = ctx.rd32(rec(ctx, h, cur)) as i32;
+        cur = h.entry(ctx, cur).next(ctx);
     }
     -1
 }

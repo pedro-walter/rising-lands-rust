@@ -188,7 +188,7 @@ fn a_dead_ai_unit_leaves_its_squad() {
         sq.set_first_unit(&mut ctx, SLOT);
         sq.set_units(&mut ctx, 1);
         // No zone.
-        ctx.wr32(sq.addr + 0xc, u32::MAX);
+        sq.set_dc(&mut ctx, -1);
         kill(&mut ctx, SLOT);
         let told = flags == 0;
         assert_eq!((sq.units(&ctx), sq.first_unit(&ctx)), if told { (0, NONE) } else { (1, SLOT) });

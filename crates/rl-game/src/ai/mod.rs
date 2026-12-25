@@ -17,6 +17,7 @@ pub mod lists;
 pub mod planner;
 pub mod profile;
 pub mod resource_steps;
+pub mod routines;
 pub mod saveload;
 pub mod scans;
 pub mod squad_moves;
@@ -80,7 +81,7 @@ mod wave_tests;
 pub fn set_phase_a(ctx: &mut Ctx, clan: u32, phase: i8) {
     let p = phase as i32;
     let r = AiClan::at(clan);
-    let v = ctx.rd32(AI_PHASE_A.wrapping_add((p as u32).wrapping_mul(4)));
+    let v = AI_PHASE_A.get(ctx, p as u32);
     r.set_phase_value(ctx, v);
     r.set_phase(ctx, p);
 }
@@ -102,14 +103,13 @@ pub fn d6c(ctx: &mut Ctx, clan: u32) -> u32 {
 pub fn set_phase_b(ctx: &mut Ctx, clan: u32, phase: i8) {
     let p = phase as i32 as u32;
     let r = AiClanB::at(clan);
-    let v = ctx.rd32(AI_PHASE_B.wrapping_add(p.wrapping_mul(4)));
+    let v = AI_PHASE_B.get(ctx, p);
     r.set_d10(ctx, v);
-    let src = AI_PHASE_QUADS.wrapping_add(p << 4);
     for k in 0..4 {
-        let v = ctx.rd32(src.wrapping_add(k * 4));
+        let v = AI_PHASE_QUADS.get(ctx, (p << 2) | k);
         r.set_quad(ctx, k, v);
     }
-    let v = ctx.rd32(AI_PHASE_C.wrapping_add(p.wrapping_mul(4)));
+    let v = AI_PHASE_C.get(ctx, p);
     r.set_d18(ctx, v);
 }
 
@@ -148,7 +148,7 @@ pub fn stock_total(ctx: &mut Ctx, clan: u8) -> u32 {
 #[port(0x47f8e7, abi = "eax=clan:u32 -> eax", check = 0x1f79_ccc0, clobbers = "eflags")]
 pub fn clan_state_byte_reg(ctx: &mut Ctx, clan: u32) -> u32 {
     let a = clan << 4;
-    (a & !0xff) | ctx.rd8(ClanState::BASE.wrapping_add(a)) as u32
+    (a & !0xff) | ClanState::at(clan).started(ctx) as u32
 }
 
 /// Guest `0x48134c`: clears [`CLAN_STATE_TAIL`].
@@ -185,7 +185,7 @@ pub fn always_zero_b(_ctx: &mut Ctx) -> u32 {
 /// [`economy::economy_step`], [`planner::plan`], then the clan's task list ([`tasks::run_list`]).
 #[port(0x47f927, frame = 0x10, abi = "eax=clan:u32 -> eax", check = 0xa5d8_e8b0, clobbers = "edx, eflags")]
 pub fn clan_tick(ctx: &mut Ctx, clan: u32) -> u32 {
-    let list = TASK_LISTS.wrapping_add(clan << 4);
+    let list = task_list(clan).addr;
     if clan == 4 {
         waves::tick(ctx);
         return tasks::run_list(ctx, list);
@@ -251,11 +251,11 @@ pub fn save_clans(ctx: &mut Ctx) {
     savefile::write(ctx, AiClan::BASE, 0x1f0);
 }
 
-/// Guest `0x484dd0`: reads the block at `ai_clan + 0x1f0` (0x2a0 bytes) from the open file, then
+/// Guest `0x484dd0`: reads the four [`AiEcon`] records (0x2a0 bytes) from the open file, then
 /// returns 0.
 #[port(0x484dd0, frame = 0x4, abi = "", check = 0xcc56_9c33, clobbers = "eax, eflags")]
 pub fn load_clans_tail(ctx: &mut Ctx) {
-    savefile::read(ctx, AiClan::BASE.wrapping_add(0x1f0), 0x2a0);
+    savefile::read(ctx, AiEcon::BASE, 0x2a0);
 }
 
 /// Guest `0x4862f5`: reads the [`AiClanC`] records (0x5654 bytes) from the open file, then returns 0.
@@ -274,7 +274,7 @@ pub fn save_clan_c(ctx: &mut Ctx) {
 /// and its zone parameters are set to 1.
 #[port(0x47f8f1, frame = 0x8, abi = "eax=clan:u32", check = 0xc386_b5fe, clobbers = "eax, eflags")]
 pub fn start_clan(ctx: &mut Ctx, clan: u32) {
-    ctx.wr8(0x51a98c_u32.wrapping_add(clan << 4), 1);
+    ClanState::at(clan).set_started(ctx, 1);
     set_phase_a(ctx, clan, 1);
     set_phase_b(ctx, clan, 1);
     zones::set_params(ctx, clan, 1);
@@ -309,7 +309,7 @@ pub fn finish_research_for_clans(ctx: &mut Ctx) {
 pub fn init_phase_values(ctx: &mut Ctx) -> u32 {
     for (k, default) in [0x7d0, 0x9c4, 0x3e8, 0x3e8].into_iter().enumerate() {
         let v = profile_int_default(ctx, default);
-        ctx.wr32(AI_PHASE_A + 4 * k as u32, v);
+        AI_PHASE_A.set(ctx, k as u32, v);
     }
     0
 }

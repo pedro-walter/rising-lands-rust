@@ -2,8 +2,8 @@
 //! squad steps ([`super::squad_steps`]). `docs/re/AI.md`.
 
 use super::squads::{
-    ERR_NO_SQUAD, add_unit_inline, find_kind, first_unit, first_unit_inline, head_addr, next_unit, remove_unit,
-    squad_addr, unit_rec,
+    ERR_NO_SQUAD, add_unit_inline, find_kind, first_unit, first_unit_inline, head_inline, next_unit, remove_unit,
+    squad_at, unit_rec,
 };
 use super::{d6c, tasks};
 use crate::layout::ai::*;
@@ -17,18 +17,13 @@ pub const UNITS_LEFT: u32 = 0x1a1a_0018;
 /// count dword and the address of that many entries of four bytes: the kind of the squad to take
 /// from, the unit type, and the number of units (signed) that squad must have more than.
 const SQUAD_SOURCES: u32 = 0x4988c0;
-/// What a unit of each type is worth, a dword per type.
-const UNIT_VALUES: u32 = 0x498cf4;
 
 /// Guest `0x482f34`: moves every unit of squad `squad` to `clan`'s first kind-0 squad, its pool
 /// (the units are just dropped when there is none). EAX is not a result its caller reads.
 #[port(0x482f34, frame = 0x1c, abi = "eax=clan:u32, edx=squad:u32", check = 0xc7cb_e52e, clobbers = "eax, edx, eflags")]
 pub fn return_to_pool(ctx: &mut Ctx, clan: u32, squad: u32) {
-    let a = squad_addr(squad);
-    if a == 0 {
-        return;
-    }
-    while Squad::from_addr(a).units(ctx) != 0 {
+    let Some(s) = squad_at(squad) else { return };
+    while s.units(ctx) != 0 {
         let slot = first_unit_inline(ctx, squad);
         if slot == 0xffff {
             break;
@@ -40,9 +35,9 @@ pub fn return_to_pool(ctx: &mut Ctx, clan: u32, squad: u32) {
 /// Takes unit `slot` out of `squad` and puts it in `clan`'s first kind-0 squad, if there is one.
 fn move_to_pool(ctx: &mut Ctx, clan: u32, squad: u32, slot: u16) {
     remove_unit(ctx, squad, slot);
-    let pool = ctx.rd32(head_addr(clan, 0));
-    if pool as i32 != -1 {
-        add_unit_inline(ctx, pool, slot);
+    let pool = head_inline(ctx, clan, 0);
+    if pool != -1 {
+        add_unit_inline(ctx, pool as u32, slot);
     }
 }
 
@@ -58,23 +53,20 @@ fn move_to_pool(ctx: &mut Ctx, clan: u32, squad: u32, slot: u16) {
     clobbers = "edx, eflags"
 )]
 pub fn return_to_reserve(ctx: &mut Ctx, clan: u32, squad: u32) -> u32 {
-    let a = squad_addr(squad);
-    if a == 0 {
+    let Some(s) = squad_at(squad) else { return ERR_NO_SQUAD };
+    let reserve = head_inline(ctx, clan, RESERVE);
+    if reserve == -1 {
         return ERR_NO_SQUAD;
     }
-    let reserve = ctx.rd32(head_addr(clan, RESERVE));
-    if reserve as i32 == -1 {
-        return ERR_NO_SQUAD;
-    }
+    let reserve = reserve as u32;
     let needed = reserve_needed(ctx, clan) as i32;
-    let s = Squad::from_addr(a);
     let mut moved = true;
     while moved && s.units(ctx) != 0 && (strength(ctx, reserve) as i32) < needed {
         moved = false;
         let mut cur = first_unit_inline(ctx, squad);
         while cur != 0xffff && !moved {
             let kind = unit_rec(ctx, cur as u16).kind(ctx) as u32;
-            if ctx.rd8(UNIT_TYPE_MASKS.addr + 4 * kind + 1) & 2 != 0 {
+            if UNIT_TYPE_MASK_BYTES.get(ctx, 4 * kind + 1) & 2 != 0 {
                 remove_unit(ctx, squad, cur as u16);
                 add_unit_inline(ctx, reserve, cur as u16);
                 moved = true;
@@ -97,11 +89,7 @@ pub fn return_to_reserve(ctx: &mut Ctx, clan: u32, squad: u32) -> u32 {
     clobbers = "edx, eflags"
 )]
 pub fn trim_to_pool(ctx: &mut Ctx, clan: u32, squad: u32) -> u32 {
-    let a = squad_addr(squad);
-    if a == 0 {
-        return ERR_NO_SQUAD;
-    }
-    let s = Squad::from_addr(a);
+    let Some(s) = squad_at(squad) else { return ERR_NO_SQUAD };
     let mut n = 0;
     while s.units(ctx) > s.w14(ctx) {
         let slot = first_unit_inline(ctx, squad);
@@ -114,10 +102,10 @@ pub fn trim_to_pool(ctx: &mut Ctx, clan: u32, squad: u32) -> u32 {
     n
 }
 
-/// The unit of type `kind` that a squad at `a` may take from `clan`'s other squads, by the table
+/// The unit of type `kind` that the squad `to` may take from `clan`'s other squads, by the table
 /// at [`SQUAD_SOURCES`]: the squad that has it and its slot.
-fn find_source(ctx: &Ctx, clan: u32, a: u32, kind: u32) -> Option<(u32, u16)> {
-    let of_kind = |ctx: &Ctx| SQUAD_SOURCES + 0x10 * Squad::from_addr(a).kind(ctx) as u32;
+fn find_source(ctx: &Ctx, clan: u32, to: Squad, kind: u32) -> Option<(u32, u16)> {
+    let of_kind = |ctx: &Ctx| SQUAD_SOURCES + 0x10 * to.kind(ctx) as u32;
     let entries = ctx.rd32(of_kind(ctx) + 4);
     if entries == 0 {
         return None;
@@ -130,20 +118,21 @@ fn find_source(ctx: &Ctx, clan: u32, a: u32, kind: u32) -> Option<(u32, u16)> {
             continue;
         }
         let min = ctx.rd8(e + 2) as i8 as i32;
-        let mut cur = ctx.rd32(head_addr(clan, ctx.rd8(e) as u32));
-        while cur as i32 != -1 && squad_addr(cur) != 0 {
-            let s = Squad::from_addr(squad_addr(cur));
+        let mut cur = head_inline(ctx, clan, ctx.rd8(e) as u32);
+        while cur != -1
+            && let Some(s) = squad_at(cur as u32)
+        {
             if s.units(ctx) as i32 > min {
                 let mut slot = s.first_unit(ctx);
                 while slot != 0xffff {
                     let u = unit_rec(ctx, slot);
                     if u.kind(ctx) as u32 == kind {
-                        return Some((cur, slot));
+                        return Some((cur as u32, slot));
                     }
                     slot = u.squad_next(ctx);
                 }
             }
-            cur = s.next(ctx) as u32;
+            cur = s.next(ctx);
         }
     }
     None
@@ -161,15 +150,12 @@ fn find_source(ctx: &Ctx, clan: u32, a: u32, kind: u32) -> Option<(u32, u16)> {
     clobbers = "edx, ebx, eflags"
 )]
 pub fn transfer(ctx: &mut Ctx, clan: u32, squad: u32, kind: u32) -> u32 {
-    let a = squad_addr(squad);
-    if a == 0 {
-        return 0xffff;
-    }
+    let Some(s) = squad_at(squad) else { return 0xffff };
     let mut found = find_kind(ctx, clan, kind);
     let from = if found & 0xffff != 0xffff {
-        ctx.rd32(head_addr(clan, 0))
+        head_inline(ctx, clan, 0) as u32
     } else {
-        match find_source(ctx, clan, a, kind) {
+        match find_source(ctx, clan, s, kind) {
             Some((from, slot)) => {
                 found = slot as u32;
                 from
@@ -194,14 +180,10 @@ pub fn transfer(ctx: &mut Ctx, clan: u32, squad: u32, kind: u32) -> u32 {
     clobbers = "edx, ebx, eflags"
 )]
 pub fn transfer_up_to(ctx: &mut Ctx, clan: u32, squad: u32, kind: u32) -> u32 {
-    let a = squad_addr(squad);
-    if a == 0 {
-        return 0;
-    }
-    let s = Squad::from_addr(a);
+    let Some(s) = squad_at(squad) else { return 0 };
     let (units, limit) = (s.units(ctx), s.w14(ctx));
     if units > limit {
-        return a & !0xff;
+        return s.addr & !0xff;
     }
     let mut left = limit - units;
     if left == 0 {
@@ -223,9 +205,8 @@ pub fn transfer_up_to(ctx: &mut Ctx, clan: u32, squad: u32, kind: u32) -> u32 {
 /// Guest `0x483881`: sets the most units squad `squad` is to have (+0x14).
 #[port(0x483881, abi = "eax=squad:u32, edx=limit:u16", check = 0x54cc_5b2c, clobbers = "eax, eflags")]
 pub fn set_limit(ctx: &mut Ctx, squad: u32, limit: u16) {
-    let a = squad_addr(squad);
-    if a != 0 {
-        Squad::from_addr(a).set_w14(ctx, limit);
+    if let Some(s) = squad_at(squad) {
+        s.set_w14(ctx, limit);
     }
 }
 
@@ -233,19 +214,15 @@ pub fn set_limit(ctx: &mut Ctx, squad: u32, limit: u16) {
 /// (+0x14), -1 when none.
 #[port(0x483890, abi = "eax=clan:u32, edx=kind:u32 -> eax", check = 0x00db_864a, clobbers = "edx, eflags")]
 pub fn find_open(ctx: &mut Ctx, clan: u32, kind: u32) -> u32 {
-    let mut cur = ctx.rd32(head_addr(clan, kind));
-    while cur as i32 != -1 {
-        let a = squad_addr(cur);
-        if a == 0 {
-            return u32::MAX;
-        }
-        let s = Squad::from_addr(a);
+    let mut cur = head_inline(ctx, clan, kind);
+    while cur != -1 {
+        let Some(s) = squad_at(cur as u32) else { return u32::MAX };
         if s.units(ctx) < s.w14(ctx) {
             break;
         }
-        cur = s.next(ctx) as u32;
+        cur = s.next(ctx);
     }
-    cur
+    cur as u32
 }
 
 /// Guest `0x483ad0`: squad `squad` waits for a unit of type `kind`: it goes to the end of
@@ -259,20 +236,21 @@ pub fn find_open(ctx: &mut Ctx, clan: u32, kind: u32) -> u32 {
     clobbers = "eax, edx, ebx, ecx, eflags"
 )]
 pub fn wait_for_unit(ctx: &mut Ctx, clan: u32, task: u32, squad: u32, kind: u8) {
-    let a = squad_addr(squad);
-    if a == 0 {
-        return;
-    }
-    let mut link = head_addr(clan, 20);
-    loop {
-        let next = ctx.rd32(link);
-        if next as i32 == -1 {
-            break;
+    let Some(s) = squad_at(squad) else { return };
+    let mut next = head_inline(ctx, clan, 20);
+    if next == -1 {
+        SQUAD_HEADS.set(ctx, squad_head(clan, 20), squad as i32);
+    } else {
+        let mut last = Squad::at(next as u32);
+        loop {
+            next = last.d4(ctx);
+            if next == -1 {
+                break;
+            }
+            last = Squad::at(next as u32);
         }
-        link = squad_addr(next).wrapping_add(4);
+        last.set_d4(ctx, squad as i32);
     }
-    ctx.wr32(link, squad);
-    let s = Squad::from_addr(a);
     s.set_d4(ctx, -1);
     s.set_b1a(ctx, kind);
     s.set_d8(ctx, task as i32);
@@ -285,9 +263,8 @@ pub fn wait_for_unit(ctx: &mut Ctx, clan: u32, task: u32, squad: u32, kind: u8) 
 /// [`super::unit_events`]).
 #[port(0x483ec8, abi = "eax=squad:u32, edx=handlers:u16", check = 0x54cc_5b2c, clobbers = "eax, eflags")]
 pub fn set_handlers(ctx: &mut Ctx, squad: u32, handlers: u16) {
-    let a = squad_addr(squad);
-    if a != 0 {
-        Squad::from_addr(a).set_w16(ctx, handlers);
+    if let Some(s) = squad_at(squad) {
+        s.set_w16(ctx, handlers);
     }
 }
 
@@ -301,22 +278,17 @@ pub fn set_handlers(ctx: &mut Ctx, squad: u32, handlers: u16) {
     clobbers = "eax, edx, eflags"
 )]
 pub fn wait_message(ctx: &mut Ctx, task: u32, squad: u32, messages: u32) {
-    let a = squad_addr(squad);
-    if a == 0 {
-        return;
-    }
-    let s = Squad::from_addr(a);
+    let Some(s) = squad_at(squad) else { return };
     s.set_d1c(ctx, messages);
     s.set_d8(ctx, task as i32);
     tasks::sleep(ctx, task, 0);
 }
 
 /// Guest `0x487508`: the worth of squad `squad`'s active units, summed by type
-/// ([`UNIT_VALUES`]).
+/// ([`AI_UNIT_VALUES`]).
 #[port(0x487508, frame = 8, abi = "eax=squad:u32 -> eax", check = 0xec41_fe76, clobbers = "eflags")]
 pub fn strength(ctx: &mut Ctx, squad: u32) -> u32 {
-    let a = squad_addr(squad);
-    if a == 0 || Squad::from_addr(a).units(ctx) == 0 {
+    if squad_at(squad).is_none_or(|s| s.units(ctx) == 0) {
         return 0;
     }
     let mut sum = 0u32;
@@ -324,7 +296,7 @@ pub fn strength(ctx: &mut Ctx, squad: u32) -> u32 {
     while slot != 0xffff {
         if crate::units::ops::is_active(ctx, slot) {
             let kind = unit_rec(ctx, slot).kind(ctx) as u32;
-            sum = sum.wrapping_add(ctx.rd32(UNIT_VALUES + 4 * kind));
+            sum = sum.wrapping_add(AI_UNIT_VALUES.get(ctx, kind));
         }
         slot = next_unit(ctx) as u16;
     }

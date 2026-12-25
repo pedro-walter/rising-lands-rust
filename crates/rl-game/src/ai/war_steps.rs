@@ -5,11 +5,11 @@
 
 use super::squad_moves;
 use super::squad_steps::each_unit;
-use super::squads::{self, squad_addr, unit_rec};
+use super::squads::{self, squad_at, unit_rec};
 use super::steps::{CLAN, NO, TASK, YES, arg, bool_step};
 use super::war::{self, NONE, unit_value};
 use super::{control, zones};
-use crate::layout::ai::{Squad, UNIT_TYPE_MASKS};
+use crate::layout::ai::UNIT_TYPE_MASKS;
 use crate::port::{Ctx, Mem, port};
 use crate::units::{kinds, ops, records};
 use crate::{buildings, map, units};
@@ -26,8 +26,7 @@ fn has_type_bit(ctx: &Ctx, slot: u16, bit: u8) -> bool {
 #[port(0x47fc58, frame = 0x18, abi = "eax=args:u32 -> eax", check = 0x409a_2112, clobbers = "eflags")]
 pub fn squad_strength(ctx: &mut Ctx, args: u32) -> u32 {
     let squad = arg(ctx, args, 0);
-    let a = squad_addr(squad);
-    if a == 0 || Squad::from_addr(a).units(ctx) == 0 {
+    if squad_at(squad).is_none_or(|s| s.units(ctx) == 0) {
         return 0;
     }
     let mut sum = 0u32;
@@ -48,16 +47,9 @@ pub fn squad_strength(ctx: &mut Ctx, args: u32) -> u32 {
 #[port(0x47fce9, frame = 0x2c, abi = "eax=args:u32 -> eax", check = 0x4ab0_a2b6, clobbers = "eflags")]
 pub fn fill_with_soldiers(ctx: &mut Ctx, args: u32) -> u32 {
     let to = arg(ctx, args, 4);
-    let to_at = squad_addr(to);
-    if to_at == 0 {
-        return 0;
-    }
+    let Some(to_rec) = squad_at(to) else { return 0 };
     let from = arg(ctx, args, 0);
-    let from_at = squad_addr(from);
-    if from_at == 0 {
-        return 0;
-    }
-    let (to_rec, from_rec) = (Squad::from_addr(to_at), Squad::from_addr(from_at));
+    let Some(from_rec) = squad_at(from) else { return 0 };
     if from_rec.units(ctx) == 0 {
         return 0;
     }
@@ -180,14 +172,11 @@ pub fn unit_in_danger(ctx: &mut Ctx, args: u32) -> u32 {
 /// the first: 1, or -1 when there is none.
 #[port(0x47ffa4, frame = 8, abi = "eax=args:u32 -> eax", check = 0xbef2_66c0, clobbers = "eflags")]
 pub fn join_battle(ctx: &mut Ctx, args: u32) -> u32 {
-    let a = squad_addr(arg(ctx, args, 4));
-    if a == 0 {
-        return NO;
-    }
+    let Some(s) = squad_at(arg(ctx, args, 4)) else { return NO };
     let tile = arg(ctx, args, 0) as i32;
     let i = zones::zone_at(ctx, arg(ctx, args, CLAN), tile);
     if i != NO {
-        Squad::from_addr(a).set_dc(ctx, i as i32);
+        s.set_dc(ctx, i as i32);
     }
     bool_step(i != NO)
 }

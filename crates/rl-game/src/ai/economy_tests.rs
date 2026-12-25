@@ -290,10 +290,8 @@ fn the_economy_starts_from_the_stock_with_nothing_opened() {
     let mut b = ai_world();
     let mut ctx = b.ctx();
     let c = &mut ctx;
-    for i in 0..AiEcon::STRIDE {
-        for clan in [CLAN, OTHER as u32] {
-            c.wr8(AiEcon::at(clan).addr + i, 0x55);
-        }
+    for clan in [CLAN, OTHER as u32] {
+        c.wr_bytes(AiEcon::at(clan).addr, &[0x55; AiEcon::STRIDE as usize]);
     }
     stock_up(c, AI, 60, 40, 20);
     assert_eq!(init_economy(c), 0);
@@ -343,8 +341,8 @@ fn the_opening_waits_for_a_store_and_a_farm() {
     let mut ctx = b.ctx();
     let c = &mut ctx;
     on_the_beat(c);
-    c.wr32(AI_PHASE_A + 4, 0x77);
-    c.wr32(AI_ZONE_TABLE_A + 4, 0x88);
+    AI_PHASE_A.set(c, 1, 0x77);
+    AI_ZONE_TABLE_A.set(c, 1, 0x88);
     assert_eq!(step(c), []);
     REC.set_words(c, STORE as u32, 1);
     TICK_COUNTER.set(c, 21);

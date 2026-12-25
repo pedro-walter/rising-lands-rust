@@ -226,9 +226,7 @@ pub fn load(ctx: &mut Ctx) -> bool {
 /// Clears what the AI keeps of its clans from one mission to the next: a skirmish must neither go on
 /// with the research plans of a campaign nor leave its own to one.
 fn forget_clans(ctx: &mut Ctx) {
-    for i in 0..4 * 16 {
-        ctx.wr8(ClanState::BASE + i, 0);
-    }
+    ctx.wr_bytes(ClanState::BASE, &[0; (4 * ClanState::STRIDE) as usize]);
 }
 
 /// The main menu opens: what a skirmish leaves behind goes.

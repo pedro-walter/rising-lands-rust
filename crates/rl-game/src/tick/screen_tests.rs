@@ -103,7 +103,7 @@ impl Stage {
             player(clan).set_controller(c, 0);
             // How often its computer player builds, looks at its stock and plans.
             AiClan::at(clan).set_phase_value(c, 1000);
-            c.wr32(AiEcon::at(clan).addr + 0x40, 1000);
+            AiEcon::at(clan).set_interval(c, 1000);
             AiClanC::at(clan).set_d0(c, 1000);
             CLAN_BUILDING.set(c, clan, 0xffff);
         }
@@ -418,9 +418,9 @@ fn a_skirmish_starts_from_a_menu_and_again_from_the_pause_menu() {
     ClanState::at(1).set_research_weights(c, 1, 0xff);
     c.wr_bytes(ITEMS_IN_AREA, &[9; 4]);
     // How often a computer clan looks at its stock, builds and plans in its first phase.
-    c.wr32(crate::layout::ai::AI_PHASE_B, 1000);
+    crate::layout::ai::AI_PHASE_B.set(c, 0, 1000);
     ai::init_phase_values(c);
-    c.wr32(crate::layout::ai::AI_ZONE_TABLE_A, 1000);
+    crate::layout::ai::AI_ZONE_TABLE_A.set(c, 0, 1000);
     let setup = skirmish::Setup::parse("CRANE 1 easy").unwrap();
     skirmish::request(c, setup);
     let started = |s: &mut Stage| {
