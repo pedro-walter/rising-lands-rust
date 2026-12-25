@@ -18,11 +18,11 @@ view! {
         clan: u8 @ 0x0,
         /// [`CONTROLLER_NONE`], [`CONTROLLER_HUMAN`] or [`CONTROLLER_AI`].
         controller: u8 @ 0x1,
-        /// The multiplayer (DirectPlay) player id of a human clan; `0x46d6d6` sets it.
-        net_id: u32 @ 0x8,
         /// Bit `b` set: this clan counts clan `b` as an ally (one-sided). `0x46d838` reads the
         /// byte as the top byte of the dword at +3.
         ally_mask: u8 @ 0x6,
+        /// The multiplayer (DirectPlay) player id of a human clan; `0x46d6d6` sets it.
+        net_id: u32 @ 0x8,
         /// `attitude[b]`: how much this clan likes clan `b`.
         attitude: [i16; 4] @ 0xc,
     }
@@ -32,6 +32,19 @@ view! {
 pub fn player<M: Mem + ?Sized>(m: &M, clan: u32) -> Player {
     Player::from_addr(PLAYERS_PTR.get(m)).offset(clan as i32)
 }
+
+/// Pointer to the saved copy of the players' alliance masks and attitudes (`0x46dee5` saves into
+/// it, `0x46df41` restores from it): a table of the same layout as [`PLAYERS_PTR`]'s.
+pub const SAVED_PLAYERS_PTR: Global<u32> = Global::new(0x5080ac);
+
+/// `clan`'s record in the saved copy ([`SAVED_PLAYERS_PTR`]).
+pub fn saved_player<M: Mem + ?Sized>(m: &M, clan: u32) -> Player {
+    Player::from_addr(SAVED_PLAYERS_PTR.get(m)).offset(clan as i32)
+}
+
+/// The byte flag that `0x46dcb4` (a new game) sets to 1, entry 7 of
+/// [`crate::layout::multiplayer::REMOTE_HANDLES`]. Role *unverified*.
+pub const NEW_GAME_FLAG: Global<u8> = Global::new(0x508040);
 
 /// Thefts left per clan: 50 at map load; saved. `docs/re/THIEF.md`.
 pub const STEAL_COUNTER: Array<u8> = Array::new(0x4e19bc, 4);
@@ -118,13 +131,31 @@ pub const fn clan_flag(clan: u32, idx: u32) -> ClanFlag {
     ClanFlag::at(clan.wrapping_mul(CLAN_FLAGS).wrapping_add(idx))
 }
 
-/// Pointer to the saved copy of the players' alliance masks and attitudes (`0x46dee5` saves into
-/// it, `0x46df41` restores from it): a table of the same layout as [`PLAYERS_PTR`]'s.
-pub const SAVED_PLAYERS_PTR: Global<u32> = Global::new(0x5080ac);
-/// Hostile acts counted per clan pair: 5 dwords per clan `a` (stride 0x14), entry `b` of 4
-/// counts acts of `a` against `b` (`0x46d600`). `0x46d629` turns a pair with no acts into a grudge.
-pub const HOSTILE_ACTS: u32 = 0x508044;
-/// A table of 4 rows of 4 dwords at `0x5080b0` that `0x46da1e` tests for non-zero. Role *unverified*.
-pub const PAIR_FLAGS: u32 = 0x5080b0;
+view! {
+    /// The hostile acts of one clan against another since the last look ([`hostile_acts`]): `0x46d600`
+    /// counts them, `0x46d629` turns a pair with none into a grudge.
+    pub HostileActs @ 0x508044, stride 4, count 25 {
+        count: u32 @ 0x0,
+    }
+}
+
+/// The hostile acts of clan `a` against clan `b`: rows of 5 (unchecked).
+pub const fn hostile_acts(a: u32, b: u32) -> HostileActs {
+    HostileActs::at(a.wrapping_mul(5).wrapping_add(b))
+}
+
+view! {
+    /// The ticks that clan `b`'s question for an alliance still waits for clan `a`'s answer
+    /// ([`pair_flag_of`]); 0: none. `0x46dadb` sets it, `0x46da3b` counts it down.
+    pub PairFlag @ 0x5080b0, stride 4, count 16 {
+        ticks: u32 @ 0x0,
+    }
+}
+
+/// The flag of row `a`, column `b` (4 rows of 4, unchecked).
+pub const fn pair_flag_of(a: u32, b: u32) -> PairFlag {
+    PairFlag::at(a.wrapping_mul(4).wrapping_add(b))
+}
+
 /// The grudge event that `0x46d629` fires for a pair with no hostile act in 2000 ticks.
 pub const GRUDGE_QUIET: u32 = 0x13;

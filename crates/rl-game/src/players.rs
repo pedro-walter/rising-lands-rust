@@ -3,7 +3,7 @@
 use crate::layout::TICK_COUNTER;
 use crate::layout::players::*;
 use crate::layout::units::LIST_OWNER;
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, port};
 
 /// Guest `0x46d817`, with the register it returns: the controller of clan `al` (byte +1 of its
 /// record), or [`CONTROLLER_AI`] in AL for clans 4 and up, the other bits of EAX kept. Rust
@@ -33,18 +33,13 @@ pub fn set_net_id(ctx: &mut Ctx, clan: u8, net_id: u32) {
     player(ctx, clan as u32).set_net_id(ctx, net_id);
 }
 
-/// The address of the counter of hostile acts of clan `a` against clan `b`.
-fn hostile_acts(a: u32, b: u32) -> u32 {
-    HOSTILE_ACTS + a * 0x14 + b * 4
-}
-
 /// Guest `0x46d600`: counts one more hostile act of clan `a` against clan `b`; nothing for clans
 /// 4 and up.
 #[port(0x46d600, abi = "eax=a:u8, edx=b:u8", check = 0x9107_3f99, clobbers = "eax, edx, eflags")]
 pub fn count_hostile_act(ctx: &mut Ctx, a: u8, b: u8) {
     if a < 4 && b < 4 {
-        let at = hostile_acts(a as u32, b as u32);
-        ctx.wr32(at, ctx.rd32(at).wrapping_add(1));
+        let acts = hostile_acts(a as u32, b as u32);
+        acts.set_count(ctx, acts.count(ctx).wrapping_add(1));
     }
 }
 
@@ -62,35 +57,35 @@ pub fn quiet_grudges(ctx: &mut Ctx) {
     }
     for a in 0..4u32 {
         for b in 0..4u32 {
-            if ctx.rd32(hostile_acts(a, b)) == 0 && a != b {
+            if hostile_acts(a, b).count(ctx) == 0 && a != b {
                 crate::diplomacy::grudge(ctx, a, b, GRUDGE_QUIET);
             }
-            ctx.wr32(hostile_acts(a, b), 0);
+            hostile_acts(a, b).set_count(ctx, 0);
         }
     }
 }
 
-/// Guest `0x46da1e`: whether the dword at row `a`, column `b` of [`PAIR_FLAGS`] is not 0 (the
+/// Guest `0x46da1e`: whether the dword at row `a`, column `b` of the [`PairFlag`]s is not 0 (the
 /// result is 0 or 1 in all of EAX).
 #[port(0x46da1e, abi = "eax=a:u8, edx=b:u8 -> eax", check = 0xcec5_7a9f, clobbers = "eflags")]
 pub fn pair_flag(ctx: &mut Ctx, a: u8, b: u8) -> u32 {
-    (ctx.rd32(PAIR_FLAGS + (a as u32) * 16 + (b as u32) * 4) != 0) as u32
+    (pair_flag_of(a as u32, b as u32).ticks(ctx) != 0) as u32
 }
 
-/// Guest `0x46da3b`: counts down each non-zero dword of [`PAIR_FLAGS`] (row `a`, column `b`); one
+/// Guest `0x46da3b`: counts down each non-zero [`PairFlag`] (row `a`, column `b`); one
 /// that reaches 0 in the row of the list owner lays out the overlay slots and raises the grudge
 /// of `b` against `a` (event 9, [`crate::diplomacy::grudge`]).
 #[port(0x46da3b, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn pair_flags_tick(ctx: &mut Ctx) {
     for a in 0..4u32 {
         for b in 0..4u32 {
-            let at = PAIR_FLAGS + a * 16 + b * 4;
-            let v = ctx.rd32(at);
+            let flag = pair_flag_of(a, b);
+            let v = flag.ticks(ctx);
             if v == 0 {
                 continue;
             }
             let v = v.wrapping_sub(1);
-            ctx.wr32(at, v);
+            flag.set_ticks(ctx, v);
             if v == 0 && a as u8 == LIST_OWNER.get(ctx) {
                 crate::misc::slots::layout_slots(ctx, 1);
                 crate::diplomacy::grudge(ctx, b, a, 9);
@@ -101,14 +96,14 @@ pub fn pair_flags_tick(ctx: &mut Ctx) {
 
 /// Copies the alliance mask and the four attitudes of every clan 0-3 from the records at `from`
 /// to the records at `to`.
-fn copy_diplomacy(ctx: &mut Ctx, from: u32, to: u32) {
+fn copy_diplomacy(ctx: &mut Ctx, from: Player, to: Player) {
     for clan in 0..4 {
-        let (src, dst) = (Player::from_addr(from).offset(clan), Player::from_addr(to).offset(clan));
+        let (src, dst) = (from.offset(clan), to.offset(clan));
         let mask = src.ally_mask(ctx);
         dst.set_ally_mask(ctx, mask);
     }
     for clan in 0..4 {
-        let (src, dst) = (Player::from_addr(from).offset(clan), Player::from_addr(to).offset(clan));
+        let (src, dst) = (from.offset(clan), to.offset(clan));
         for b in 0..4 {
             let v = src.attitude(ctx, b);
             dst.set_attitude(ctx, b, v);
@@ -120,7 +115,7 @@ fn copy_diplomacy(ctx: &mut Ctx, from: u32, to: u32) {
 /// records ([`PLAYERS_PTR`]) into the saved copy ([`SAVED_PLAYERS_PTR`]).
 #[port(0x46dee5, abi = "", check = 0x29a8_1760, clobbers = "eax, eflags")]
 pub fn save_diplomacy(ctx: &mut Ctx) {
-    let (from, to) = (PLAYERS_PTR.get(ctx), SAVED_PLAYERS_PTR.get(ctx));
+    let (from, to) = (player(ctx, 0), saved_player(ctx, 0));
     copy_diplomacy(ctx, from, to);
 }
 
@@ -128,7 +123,7 @@ pub fn save_diplomacy(ctx: &mut Ctx) {
 /// from the saved copy, so both carry over to the next mission.
 #[port(0x46df41, abi = "", check = 0x29a8_1760, clobbers = "eax, eflags")]
 pub fn restore_diplomacy(ctx: &mut Ctx) {
-    let (from, to) = (SAVED_PLAYERS_PTR.get(ctx), PLAYERS_PTR.get(ctx));
+    let (from, to) = (saved_player(ctx, 0), player(ctx, 0));
     copy_diplomacy(ctx, from, to);
 }
 
@@ -142,10 +137,6 @@ pub fn free_players(ctx: &mut Ctx) {
     crate::memory::free_locked(ctx, saved);
 }
 
-/// The byte flag at `0x508040` (entry 7 of [`crate::layout::multiplayer::REMOTE_HANDLES`]) that
-/// `0x46dcb4` sets to 1. Role *unverified*.
-const NEW_GAME_FLAG: u32 = 0x508040;
-
 /// Guest `0x46dcb4`: sets up the four player records for a new game. Clan 0 is human, clans 1-3
 /// are AI (the clan numbers are written too); every ally mask is cleared; the list owner is
 /// clan 0 and the flag at [`NEW_GAME_FLAG`] is set. The saved copy's mask for each clan is its
@@ -153,7 +144,7 @@ const NEW_GAME_FLAG: u32 = 0x508040;
 /// also has an unreachable branch that would tell the list owner about alliances.)
 #[port(0x46dcb4, abi = "", check = 0xd2e5_2d7f, clobbers = "eax, eflags")]
 pub fn init_new_game(ctx: &mut Ctx) {
-    ctx.wr8(NEW_GAME_FLAG, 1);
+    NEW_GAME_FLAG.set(ctx, 1);
     LIST_OWNER.set(ctx, 0);
     for (clan, controller) in [(0u32, CONTROLLER_HUMAN), (1, CONTROLLER_AI), (2, CONTROLLER_AI), (3, CONTROLLER_AI)] {
         let p = player(ctx, clan);
@@ -163,25 +154,24 @@ pub fn init_new_game(ctx: &mut Ctx) {
     for clan in 0..4u32 {
         player(ctx, clan).set_ally_mask(ctx, 0);
     }
-    let saved = SAVED_PLAYERS_PTR.get(ctx);
     for clan in 0..4u32 {
-        Player::from_addr(saved).offset(clan as i32).set_ally_mask(ctx, 1u8 << clan);
+        saved_player(ctx, clan).set_ally_mask(ctx, 1u8 << clan);
     }
     for row in 0..4u32 {
         for col in 0..4u32 {
-            ctx.wr32(PAIR_FLAGS + row * 16 + col * 4, 0);
+            pair_flag_of(row, col).set_ticks(ctx, 0);
             player(ctx, row).set_attitude(ctx, col, 0);
-            Player::from_addr(saved).offset(row as i32).set_attitude(ctx, col, 0);
+            saved_player(ctx, row).set_attitude(ctx, col, 0);
         }
     }
 }
 
 /// Bytes of the player records and of their saved copy in a save file (5 records of 0x14, the
-/// fifth never written to by the game), and of one row of [`PAIR_FLAGS`].
+/// fifth never written to by the game), and of one row of [`PairFlag`]s.
 const RECORDS_BYTES: u32 = 0x64;
 const PAIR_ROW_BYTES: u32 = 0x10;
 
-/// Guest `0x46ddfc`: reads the player records, the four rows of [`PAIR_FLAGS`] and, for a save
+/// Guest `0x46ddfc`: reads the player records, the four rows of [`PairFlag`]s and, for a save
 /// of `version` 5 or later (signed), the saved copy. For an older save the saved copy is not in
 /// the file: the live ally masks and attitudes are copied into it instead.
 #[port(0x46ddfc, frame = 0x10, abi = "eax=version:u32", check = 0x9c4d_17b1, clobbers = "eax, eflags")]
@@ -189,36 +179,25 @@ pub fn load(ctx: &mut Ctx, version: u32) {
     let live = PLAYERS_PTR.get(ctx);
     crate::savefile::read(ctx, live, RECORDS_BYTES);
     for row in 0..4u32 {
-        crate::savefile::read(ctx, PAIR_FLAGS + row * PAIR_ROW_BYTES, PAIR_ROW_BYTES);
+        crate::savefile::read(ctx, pair_flag_of(row, 0).addr, PAIR_ROW_BYTES);
     }
     if version as i32 >= 5 {
         let saved = SAVED_PLAYERS_PTR.get(ctx);
         crate::savefile::read(ctx, saved, RECORDS_BYTES);
         return;
     }
-    let (live, saved) = (PLAYERS_PTR.get(ctx), SAVED_PLAYERS_PTR.get(ctx));
-    for clan in 0..4u32 {
-        let at = clan * 0x14;
-        let mask = ctx.rd8(live + at + 6);
-        ctx.wr8(saved + at + 6, mask);
-    }
-    for clan in 0..4u32 {
-        for k in 0..4u32 {
-            let at = clan * 0x14 + 0xc + k * 2;
-            let v = ctx.rd16(live + at);
-            ctx.wr16(saved + at, v);
-        }
-    }
+    let (from, to) = (player(ctx, 0), saved_player(ctx, 0));
+    copy_diplomacy(ctx, from, to);
 }
 
 /// Guest `0x46dea1`: writes what [`load`] reads: the player records, the four rows of
-/// [`PAIR_FLAGS`] and the saved copy.
+/// [`PairFlag`]s and the saved copy.
 #[port(0x46dea1, frame = 0x8, abi = "", check = 0xe633_cda1, clobbers = "eax, eflags")]
 pub fn save(ctx: &mut Ctx) {
     let live = PLAYERS_PTR.get(ctx);
     crate::savefile::write(ctx, live, RECORDS_BYTES);
     for row in 0..4u32 {
-        crate::savefile::write(ctx, PAIR_FLAGS + row * PAIR_ROW_BYTES, PAIR_ROW_BYTES);
+        crate::savefile::write(ctx, pair_flag_of(row, 0).addr, PAIR_ROW_BYTES);
     }
     let saved = SAVED_PLAYERS_PTR.get(ctx);
     crate::savefile::write(ctx, saved, RECORDS_BYTES);
@@ -248,7 +227,8 @@ mod tests {
         PLAYERS_PTR.set(&mut ctx, 0x40_6000);
         init_record(&mut ctx, 2, CONTROLLER_HUMAN);
         set_net_id(&mut ctx, 2, 0xabcd);
-        assert_eq!((ctx.rd8(0x40_6000 + 0x28), ctx.rd8(0x40_6000 + 0x29), ctx.rd32(0x40_6000 + 0x30)), (2, 1, 0xabcd));
+        let p = player(&ctx, 2);
+        assert_eq!((p.clan(&ctx), p.controller(&ctx), p.net_id(&ctx)), (2, 1, 0xabcd));
     }
 
     #[test]
@@ -259,16 +239,16 @@ mod tests {
         count_hostile_act(&mut ctx, 1, 2);
         count_hostile_act(&mut ctx, 4, 2);
         count_hostile_act(&mut ctx, 1, 4);
-        assert_eq!(ctx.rd32(HOSTILE_ACTS + 0x14 + 8), 2);
-        assert_eq!(ctx.rd32(HOSTILE_ACTS + 4 * 0x14 + 8), 0);
+        assert_eq!(hostile_acts(1, 2).count(&ctx), 2);
+        assert_eq!(hostile_acts(4, 2).count(&ctx), 0);
         PLAYERS_PTR.set(&mut ctx, 0x40_6000);
         GrudgeEvent::at(GRUDGE_QUIET).set_threshold(&mut ctx, 100);
         TICK_COUNTER.set(&mut ctx, 1999);
         quiet_grudges(&mut ctx);
-        assert_eq!(ctx.rd32(HOSTILE_ACTS + 0x14 + 8), 2, "only on every 2000th tick");
+        assert_eq!(hostile_acts(1, 2).count(&ctx), 2, "only on every 2000th tick");
         TICK_COUNTER.set(&mut ctx, 4000);
         quiet_grudges(&mut ctx);
-        assert_eq!(ctx.rd32(HOSTILE_ACTS + 0x14 + 8), 0);
+        assert_eq!(hostile_acts(1, 2).count(&ctx), 0);
         // Each of the 12 quiet pairs fired the event once: its counter is 11 + 1 (pair 1-2 had acts).
         assert_eq!(GrudgeEvent::at(GRUDGE_QUIET).counter(&ctx), 11);
         stub(&mut ctx);
@@ -278,7 +258,7 @@ mod tests {
     fn pair_flags_are_zero_or_one() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        ctx.wr32(PAIR_FLAGS + 16 + 8, 0x100);
+        pair_flag_of(1, 2).set_ticks(&mut ctx, 0x100);
         assert_eq!((pair_flag(&mut ctx, 1, 2), pair_flag(&mut ctx, 1, 1), pair_flag(&mut ctx, 2, 2)), (1, 0, 0));
     }
 
@@ -292,9 +272,9 @@ mod tests {
         player(&ctx, 3).set_attitude(&mut ctx, 2, -17);
         player(&ctx, 3).set_controller(&mut ctx, CONTROLLER_HUMAN);
         save_diplomacy(&mut ctx);
-        assert_eq!(Player::from_addr(0x40_7000).offset(1).ally_mask(&ctx), 0x0d);
-        assert_eq!(Player::from_addr(0x40_7000).offset(3).attitude(&ctx, 2), -17);
-        assert_eq!(Player::from_addr(0x40_7000).offset(3).controller(&ctx), 0, "only masks and attitudes");
+        assert_eq!(saved_player(&ctx, 1).ally_mask(&ctx), 0x0d);
+        assert_eq!(saved_player(&ctx, 3).attitude(&ctx, 2), -17);
+        assert_eq!(saved_player(&ctx, 3).controller(&ctx), 0, "only masks and attitudes");
         player(&ctx, 1).set_ally_mask(&mut ctx, 0);
         player(&ctx, 3).set_attitude(&mut ctx, 2, 5);
         restore_diplomacy(&mut ctx);
@@ -320,12 +300,12 @@ mod tests {
         let mut ctx = b.ctx();
         PLAYERS_PTR.set(&mut ctx, 0x40_6000);
         crate::layout::units::LIST_OWNER.set(&mut ctx, 0);
-        ctx.wr32(PAIR_FLAGS + 4, 1);
-        ctx.wr32(PAIR_FLAGS + 2 * 4, 2);
-        ctx.wr32(PAIR_FLAGS + 16 + 4, 3);
+        pair_flag_of(0, 1).set_ticks(&mut ctx, 1);
+        pair_flag_of(0, 2).set_ticks(&mut ctx, 2);
+        pair_flag_of(1, 1).set_ticks(&mut ctx, 3);
         pair_flags_tick(&mut ctx);
         // The list owner's pair reached 0 (and was the grudge's), the others counted down once.
-        assert_eq!([ctx.rd32(PAIR_FLAGS + 4), ctx.rd32(PAIR_FLAGS + 8), ctx.rd32(PAIR_FLAGS + 16 + 4)], [0, 1, 2]);
+        assert_eq!([(0, 1), (0, 2), (1, 1)].map(|(a, b)| pair_flag_of(a, b).ticks(&ctx)), [0, 1, 2]);
     }
 
     #[test]
@@ -337,7 +317,7 @@ mod tests {
         player(&ctx, 1).set_ally_mask(&mut ctx, 5);
         // Version 4: no saved copy in the file, so the live masks are copied into it.
         load(&mut ctx, 4);
-        assert_eq!(Player::from_addr(0x40_7000).offset(1).ally_mask(&ctx), 5);
+        assert_eq!(saved_player(&ctx, 1).ally_mask(&ctx), 5);
         // A save file with no open file reads nothing; the version 5 path does not copy.
         load(&mut ctx, 5);
         save(&mut ctx);
@@ -361,15 +341,15 @@ mod tests {
         SAVED_PLAYERS_PTR.set(&mut ctx, 0x40_7000);
         player(&ctx, 2).set_ally_mask(&mut ctx, 0xff);
         player(&ctx, 1).set_attitude(&mut ctx, 3, 9);
-        ctx.wr32(PAIR_FLAGS + 20, 5);
+        pair_flag_of(1, 1).set_ticks(&mut ctx, 5);
         init_new_game(&mut ctx);
         assert_eq!((controller(&mut ctx, 0), controller(&mut ctx, 1), controller(&mut ctx, 3)), (1, CONTROLLER_AI, 2));
         assert_eq!(player(&ctx, 3).clan(&ctx), 3);
         assert_eq!(player(&ctx, 2).ally_mask(&ctx), 0);
         assert_eq!(player(&ctx, 1).attitude(&ctx, 3), 0);
-        assert_eq!(ctx.rd32(PAIR_FLAGS + 20), 0);
-        assert_eq!(ctx.rd8(0x40_7000 + 2 * 0x14 + 6), 4);
-        assert_eq!(ctx.rd8(NEW_GAME_FLAG), 1);
+        assert_eq!(pair_flag_of(1, 1).ticks(&ctx), 0);
+        assert_eq!(saved_player(&ctx, 2).ally_mask(&ctx), 4);
+        assert_eq!(NEW_GAME_FLAG.get(&ctx), 1);
     }
 }
 

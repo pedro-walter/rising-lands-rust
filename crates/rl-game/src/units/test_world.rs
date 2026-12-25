@@ -12,7 +12,7 @@ use crate::layout::buildings::{Building, BuildingFootprint, BuildingType};
 use crate::layout::economy::{Storage, stock};
 use crate::layout::map::*;
 use crate::layout::messages::{MSG_WRITE, Message};
-use crate::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, GrudgeEvent, HOSTILE_ACTS, PLAYERS_PTR, player};
+use crate::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, GrudgeEvent, PLAYERS_PTR, player};
 use crate::layout::sound::{BANK_C, CHANNEL_TOP, CHANNEL_TOP_EMPTY, Channel};
 use crate::layout::sprites::CLAN_TYPE_BYTES;
 use crate::layout::units::{LIST_OWNER, SELECTED_UNIT, UNIT_BLOCKS_PTR, UNITS_PTR, Unit, UnitStats, unit};
@@ -456,7 +456,7 @@ pub fn attitudes(ctx: &mut Ctx) -> Vec<(u8, u8, i16)> {
 /// The hostile acts counted so far, as (clan, against, how many).
 pub fn hostile_acts(ctx: &Ctx) -> Vec<(u32, u32, u32)> {
     let pairs = (0..4).flat_map(|a| (0..4).map(move |b| (a, b)));
-    pairs.map(|(a, b)| (a, b, ctx.rd32(HOSTILE_ACTS + a * 0x14 + b * 4))).filter(|p| p.2 != 0).collect()
+    pairs.map(|(a, b)| (a, b, crate::layout::players::hostile_acts(a, b).count(ctx))).filter(|p| p.2 != 0).collect()
 }
 
 /// A thing in flight (or an effect on a tile).

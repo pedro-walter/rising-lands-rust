@@ -1,8 +1,8 @@
 //! Alliances and attitudes between clans. `docs/re/AI.md` (Grudges).
 
-use crate::layout::players::{ClanState, GrudgeEvent, PAIR_FLAGS, player};
+use crate::layout::players::{ClanState, GrudgeEvent, pair_flag_of, player};
 use crate::layout::units::LIST_OWNER;
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, port};
 
 /// Guest `0x46d838`, with the registers it returns: whether clan `al` counts clan `dl` as an
 /// ally (bit `dl` of its [`ally_mask`](crate::layout::players::Player::ally_mask)), in AL. A clan is
@@ -62,7 +62,7 @@ pub fn grudge(ctx: &mut Ctx, a: u32, b: u32, event: u32) {
     if a == b || a >= 4 || b >= 4 || ClanState::at(a).eliminated(ctx) != 0 || ClanState::at(b).eliminated(ctx) != 0 {
         return;
     }
-    let e = GrudgeEvent::from_addr(GrudgeEvent::BASE.wrapping_add(event.wrapping_mul(GrudgeEvent::STRIDE)));
+    let e = GrudgeEvent::at(event);
     let n = e.counter(ctx).wrapping_add(1);
     e.set_counter(ctx, n);
     if n < e.threshold(ctx) {
@@ -175,7 +175,7 @@ mod tests {
 
     #[test]
     fn an_alliance_request_breaks_an_alliance_or_asks_the_player() {
-        use crate::layout::players::{CONTROLLER_HUMAN, PAIR_FLAGS};
+        use crate::layout::players::CONTROLLER_HUMAN;
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         setup(&mut ctx);
@@ -188,7 +188,7 @@ mod tests {
         // A human list owner is asked: the message and the pair flag of (owner, asker).
         player(&ctx, 0).set_controller(&mut ctx, CONTROLLER_HUMAN);
         toggle_alliance(&mut ctx, 1, 0);
-        assert_eq!(ctx.rd32(PAIR_FLAGS + 4), 800);
+        assert_eq!(pair_flag_of(0, 1).ticks(&ctx), 800);
         // Another human clan (no peer to ask): nothing happens.
         player(&ctx, 3).set_controller(&mut ctx, CONTROLLER_HUMAN);
         toggle_alliance(&mut ctx, 1, 3);
@@ -290,11 +290,11 @@ pub fn toggle_alliance(ctx: &mut Ctx, a: u8, b: u8) {
     } else if crate::players::controller(ctx, b) == crate::layout::players::CONTROLLER_HUMAN {
         if b == LIST_OWNER.get(ctx) {
             crate::messages::push(ctx, 0x21, 0x25d);
-            ctx.wr32(PAIR_FLAGS.wrapping_add((b as u32) << 4).wrapping_add((a as u32) * 4), 800);
+            pair_flag_of(b as u32, a as u32).set_ticks(ctx, 800);
             crate::misc::slots::layout_slots(ctx, 1);
         } else if ctx.ai_notice_for(b) {
             // Fix C20: a computer clan asks a human on another peer; the pair flag is shared.
-            ctx.wr32(PAIR_FLAGS.wrapping_add((b as u32) << 4).wrapping_add((a as u32) * 4), 800);
+            pair_flag_of(b as u32, a as u32).set_ticks(ctx, 800);
             ctx.ai_notice(crate::port::AiNotice { clan: b, kind: 0x21, value: 0x25d, slots: true });
         }
     } else {

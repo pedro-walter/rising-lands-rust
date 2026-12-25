@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Finds raw offsets into the unit and building records, their member lists and type tables (P6-20, P6-21).
+"""Finds raw offsets into the unit, building and player records, their member lists and type tables (P6-20, P6-21, P6-36).
 
-The records are read and written through the fields named in `units.rs` and `buildings.rs` of
+The records are read and written through the fields named in `units.rs`, `buildings.rs` and `players.rs` of
 `crates/rl-game/src/layout`, so that the tables can move out of the original's memory (P6-33): the
 compiler does not notice an offset added to a plain address. This check does. In every function it
 follows the plain addresses of these records (`UNITS_PTR.get(..)`, `unit(..).addr`, `UnitStats::BASE`,
@@ -31,10 +31,12 @@ ALLOWED = {
     ("buildings/helper_tests.rs", "progress_percentages_and_footprints"): (1, "the same: the address is left in the upper half of EAX"),
 }
 
-HANDLE = r"(?:Unit|MemberList|UnitStats|Building|BuildingType|BuildingFootprint)"
-BASES = r"(?:UnitStats|Building|BuildingType|BuildingFootprint)::BASE"
+HANDLE = r"(?:Unit|MemberList|UnitStats|Building|BuildingType|BuildingFootprint|Player|GrudgeEvent)"
+BASES = r"(?:UnitStats|Building|BuildingType|BuildingFootprint|GrudgeEvent|HostileActs|PairFlag)::BASE"
 # The tables at a fixed address: an address written as a number that lies in one is a raw offset too.
 TABLES = [(0x4965AE, 26 * 0x32), (0x49A0C8, 1000 * 0x114), (0x495D8C, 22 * 0x34)]
+# The new game flag and local clan, the hostile acts and the pointers, the pair flags, thefts left, grudge events (P6-36).
+TABLES += [(0x508040, 0x70), (0x5080B0, 0x40), (0x4E19BC, 4), (0x497288, 22 * 16)]
 CALL = re.compile(r"(?<![\w.])((?:\w+::)*\w+)\(")
 FN = re.compile(r"^([ ]*)(?:pub(?:\([^)]*\))? )?(?:const )?fn (\w+)(?:<[^>]*>)?\(", re.M)
 
@@ -184,7 +186,7 @@ def scan(f, callees, returns_raw, fields):
         m = re.match(r"(?:self|\w)\.(\w+)(?=$|\.(?:addr|load|members|offset|wrapping_add)\b| \+)", e)
         if m and m[1] in fields.handles | fields.raw:
             return tail("h" if m[1] in fields.handles else "r", e[m.end() :])
-        m = re.match(r"(?:\w+::)*UNITS_PTR\.get\(", e)
+        m = re.match(r"(?:\w+::)*(?:UNITS|(?:SAVED_)?PLAYERS)_PTR\.get\(", e)
         if m:
             return tail("r", e[closing(e, m.end() - 1) + 1 :])
         m = re.match(rf"(?:\w+::)*{BASES}\b", e)
@@ -275,7 +277,7 @@ def scan(f, callees, returns_raw, fields):
     # An offset added to an address: each access counts once, at the start of its address.
     hits = set()
     names = "|".join(sorted(map(re.escape, raw | closures), key=len, reverse=True))
-    starts = [r"(?:\w+::)*UNITS_PTR\.get\(", rf"(?:\w+::)*{BASES}\b", r"\w+(?:\.(?:load|members)\(\))?\.addr\b"]
+    starts = [r"(?:\w+::)*(?:UNITS|(?:SAVED_)?PLAYERS)_PTR\.get\(", rf"(?:\w+::)*{BASES}\b", r"\w+(?:\.(?:load|members)\(\))?\.addr\b"]
     starts += [rf"(?:\w+::)*(?:unit|{HANDLE}::(?:from_addr|at))\("]
     if fields.handles:
         starts.append(rf"(?:self|\w)\.(?:{'|'.join(fields.handles)})(?:\.(?:load|members)\(\))?\.addr\b")
@@ -310,7 +312,7 @@ def scan(f, callees, returns_raw, fields):
             place = re.search(r"STRIDE|0x114|0x3[24]\b|\* (?:69|52)\b|^off$|^rec$", term) is not None
             if not (first and place and not re.search(r"STRIDE \+|\+ (0x)?[0-9a-f]+$", term)) or "count" in head or head.startswith("0x") or head in fields.consts:
                 hits.add(m.start())
-            elif "UNITS_PTR" in head or "BASE" in head:
+            elif "S_PTR" in head or "BASE" in head:
                 hits.add(m.start())
             first = False
     # The other way round: an address added to an offset.
@@ -351,13 +353,13 @@ def main():
     for key, lines in sorted(per.items()):
         if len(lines) > ALLOWED.get(key, (0, ""))[0]:
             bad += 1
-            print(f"{key[0]}:{','.join(map(str, lines))}: {key[1]}: raw offset into a unit or building record; use a field of layout/units.rs or buildings.rs")
+            print(f"{key[0]}:{','.join(map(str, lines))}: {key[1]}: raw offset into a unit, building or player record; use a field of layout/units.rs, buildings.rs or players.rs")
     for key, (n, _) in sorted(ALLOWED.items()):
         if len(per.get(key, [])) < n:
             bad += 1
             print(f"{key[0]}: {key[1]}: ALLOWED says {n}, {len(per.get(key, []))} found; lower it in {pathlib.Path(__file__).name}")
     if not bad:
-        print(f"no raw offset into a unit or building record outside layout/ ({sum(n for n, _ in ALLOWED.values())} allowed)")
+        print(f"no raw offset into a unit, building or player record outside layout/ ({sum(n for n, _ in ALLOWED.values())} allowed)")
     return 1 if bad else 0
 
 

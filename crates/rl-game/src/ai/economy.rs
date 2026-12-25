@@ -9,7 +9,7 @@ use crate::layout::TICK_COUNTER;
 use crate::layout::ai::AiClan;
 use crate::layout::buildings::Building;
 use crate::layout::economy::Storage;
-use crate::layout::players::{ClanState, PLAYERS_PTR};
+use crate::layout::players::{CONTROLLER_AI, ClanState, player};
 use crate::port::{Ctx, Mem, port};
 use crate::rules::Fix;
 
@@ -37,7 +37,7 @@ fn task_rec(i: u32) -> u32 {
 }
 
 fn is_ai(ctx: &Ctx, clan: u32) -> bool {
-    ctx.rd8(PLAYERS_PTR.get(ctx).wrapping_add(clan * 0x14).wrapping_add(1)) == 2
+    player(ctx, clan).controller(ctx) == CONTROLLER_AI
 }
 
 /// Guest `0x484310`: for each AI clan, counts its active buildings by type ([`AiClan::words`],

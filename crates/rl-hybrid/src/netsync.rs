@@ -33,8 +33,7 @@
 
 use crate::core::{Core, rd_bytes, rd_cstr, rd32, wr32};
 use crate::mp::{STEP_COUNTER, cut, hash_ranges, shared_ranges};
-use rl_game::layout::players::CONTROLLER_HUMAN;
-use rl_game::layout::players::{CONTROLLER_AI, CONTROLLER_NONE, PLAYERS_PTR};
+use rl_game::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, CONTROLLER_NONE, player};
 use rl_game::layout::units::LIST_OWNER;
 use rl_game::port::{AiNotice, AiTick};
 use std::collections::BTreeMap;
@@ -391,14 +390,9 @@ fn game_start(core: &mut Core, host: bool) {
     set_computer_clans(core, s.ai);
 }
 
-/// The address of clan `clan`'s controller byte (`Player::controller`).
-fn controller_at(core: &Core, clan: u8) -> u32 {
-    rd32(core, PLAYERS_PTR.addr) + clan as u32 * 0x14 + 1
-}
-
 /// The clans 0 to 3 that nobody plays (no controller): a mask.
 fn empty_clans(core: &Core) -> u8 {
-    (0..4u8).filter(|&c| rd_bytes(core, controller_at(core, c), 1)[0] == CONTROLLER_NONE).fold(0, |m, c| m | 1 << c)
+    (0..4u8).filter(|&c| player(core, c as u32).controller(core) == CONTROLLER_NONE).fold(0, |m, c| m | 1 << c)
 }
 
 /// Fix C20 at the game's start, on every peer alike (the mission loads next): the clans in `mask`
@@ -409,8 +403,7 @@ fn set_computer_clans(core: &mut Core, mask: u8) {
         return;
     }
     for c in (0..4u8).filter(|c| mask & 1 << c != 0) {
-        let at = controller_at(core, c);
-        crate::core::wr_bytes(core, at, &[CONTROLLER_AI]);
+        player(core, c as u32).set_controller(core, CONTROLLER_AI);
     }
     let n = mask.count_ones();
     core.ui.toast(format!("CLAS DO COMPUTADOR: {n} (CALCULADOS PELO ANFITRIAO)"));
@@ -617,8 +610,8 @@ fn log_ai_stats(who: &str, s: &AiStats) {
 pub fn ai_notice_for(core: &mut Core, clan: u8) -> bool {
     ns(core).ai_writes.is_some()
         && clan < 4
-        && clan != rd_bytes(core, LIST_OWNER.addr, 1)[0]
-        && rd_bytes(core, controller_at(core, clan), 1)[0] == CONTROLLER_HUMAN
+        && clan != LIST_OWNER.get(core)
+        && player(core, clan as u32).controller(core) == CONTROLLER_HUMAN
 }
 
 /// Write log entries (address, length) as sorted, merged ranges `[lo, hi)`.
@@ -923,6 +916,7 @@ mod tests {
     use super::*;
     use crate::core::{wr_bytes, wr32};
     use crate::testing::bare_core;
+    use rl_game::layout::players::PLAYERS_PTR;
     use rl_host::dplay::{Event, Network, Objects, SessionInfo};
     use std::cell::RefCell;
     use std::collections::VecDeque;

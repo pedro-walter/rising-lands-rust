@@ -22,7 +22,7 @@ use crate::layout::multiplayer::{
 };
 use crate::layout::objectives::{Objective, VICTORY_FLAG};
 use crate::layout::players::STEAL_COUNTER;
-use crate::layout::players::{ClanState, HOSTILE_ACTS, PAIR_FLAGS, player};
+use crate::layout::players::{ClanState, hostile_acts, pair_flag_of, player, saved_player};
 use crate::layout::projectiles::Projectile;
 use crate::layout::ranking::RANK_TABLE;
 use crate::layout::research::{ResearchState, item};
@@ -40,9 +40,7 @@ use crate::multiplayer::session;
 use crate::port::{AiNotice, RulesAhead};
 use crate::rules::{Profile, Rules};
 use crate::savefile::file_tests::{Disk, put_str};
-use crate::savegame::tests::{
-    MAPS_DIR, NET_EXTENSION, PAGE_NAME, SAVED_PLAYERS, TEXTS, before_the_map, game_disk, map_file,
-};
+use crate::savegame::tests::{MAPS_DIR, NET_EXTENSION, PAGE_NAME, TEXTS, before_the_map, game_disk, map_file};
 use rl_host::dplay::{Message as Packet, Network, SessionInfo};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -383,7 +381,7 @@ fn a_mission_won_leads_to_the_next_one() {
     assert_eq!(CAMPAIGN_MISSION.get(c), 5);
     assert_eq!([c.rd8(RANK_TABLE), c.rd8(RANK_TABLE + 1)], [5, 9]);
     assert_eq!(ResearchState::at(4 + 1).level(c, 2), 1);
-    assert_eq!(c.rd16(SAVED_PLAYERS + 0x14 + 0xc + 2 * 2), 33);
+    assert_eq!(saved_player(c, 1).attitude(c, 2), 33);
     assert_eq!(ResearchState::at(4 + AI as u32).level(c, 3), 1);
     // After the last mission: the ending.
     s.screen(0x13);
@@ -924,8 +922,8 @@ fn a_step_moves_everything_on() {
     put(c, 4, AI, 5, 0x0506);
     item(0, 0).set_effect(c, 0xff);
     BYTE_4DFB50.set(c, 1);
-    c.wr32(PAIR_FLAGS + 0x10 + 8, 5);
-    c.wr32(HOSTILE_ACTS + 0x14 + 8, 1);
+    pair_flag_of(1, 2).set_ticks(c, 5);
+    hostile_acts(1, 2).set_count(c, 1);
     stock_of(0, 0).set_amount(c, 1000);
     // A barter with clan 1 that is ready to be made.
     PARTNER.set(c, 0, 1);
@@ -942,7 +940,7 @@ fn a_step_moves_everything_on() {
     assert_eq!((HUMAN_UNITS_ALIVE.get(c), OTHER_UNITS_ALIVE.get(c)), (1, 1));
     assert_eq!(BYTE_4DFB50.get(c), 0, "the buildings");
     assert_eq!(ResearchState::at(0).area(c), 1, "an area without items is left");
-    assert_eq!((c.rd32(PAIR_FLAGS + 0x10 + 8), c.rd32(HOSTILE_ACTS + 0x14 + 8)), (4, 0));
+    assert_eq!((pair_flag_of(1, 2).ticks(c), hostile_acts(1, 2).count(c)), (4, 0));
     assert_eq!((PERIODIC_FLAG.get(c), c.rd16(SPREAD_ROW)), (1, 1), "the row after 0");
     assert_ne!(stock_of(0, 0).shown_bits(c), 0, "the digits of the stock start to turn");
     assert_eq!((said(c)[1], FLAG_4E2E7C.get(c, 1)), ((0x21, 0x25a), 0), "the barter is agreed, then made");

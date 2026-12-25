@@ -10,7 +10,7 @@ use crate::layout::map::{Footprint, PLANE_PTRS, REGION_IDENTITY, TILE_OCCUPANT_P
 use crate::layout::messages::MSG_BYTE_59;
 use crate::layout::misc::{MAP_NAME_PREFIX, MAP_NAME_SUFFIX, SELECTION_BYTE, SLOT_NAME_STRIDE};
 use crate::layout::objectives::{OBJECTIVE_DONE, Objective, ZONE_B_COUNTER, Zone};
-use crate::layout::players::{PAIR_FLAGS, PLAYERS_PTR, SAVED_PLAYERS_PTR, player};
+use crate::layout::players::{PLAYERS_PTR, PairFlag, SAVED_PLAYERS_PTR, player, saved_player};
 use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
 use crate::layout::ranking::{CLAN_RECORDS, RANK_BYTES, RANK_COPY, RANK_TABLE};
 use crate::layout::research::{ResearchItem, ResearchState, item};
@@ -135,7 +135,7 @@ fn parts(ctx: &mut Ctx) -> Vec<(&'static str, Vec<u8>)> {
         ("zones", record(ctx, ai::saveload::save_zones)),
         ("stock", stock_bytes(ctx)),
         ("players", bytes_at(ctx, PLAYERS_PTR.get(ctx), PLAYERS)),
-        ("pairs", bytes_at(ctx, PAIR_FLAGS, 0x40)),
+        ("pairs", bytes_at(ctx, PairFlag::BASE, 0x40)),
         ("saved players", bytes_at(ctx, SAVED_PLAYERS, PLAYERS)),
         ("building types", [words(&[0x16]), bytes_at(ctx, BUILDING_TYPE_ENABLED.addr, 4 * 0x16)].concat()),
         ("unit types", [words(&[0x1a]), bytes_at(ctx, KIND_PAIR_FLAGS, 4 * 0x1a)].concat()),
@@ -214,7 +214,7 @@ fn play_on(ctx: &mut Ctx) {
         ctx,
         &[
             (PLAYERS_PTR.get(ctx), PLAYERS),
-            (PAIR_FLAGS, 0x40),
+            (PairFlag::BASE, 0x40),
             (SAVED_PLAYERS, PLAYERS),
             (BUILDING_TYPE_ENABLED.addr, 4 * 0x16),
             (KIND_PAIR_FLAGS, 4 * 0x1a),
@@ -752,7 +752,7 @@ fn a_mission_starts_from_its_map() {
     CAMPAIGN_MISSION.set(c, 5);
     LIST_OWNER.set(c, OTHER);
     // The attitudes at the end of the last mission, and the ranks.
-    c.wr16(SAVED_PLAYERS + 0xc + 2 * 2, 21);
+    saved_player(c, 0).set_attitude(c, 2, 21);
     let ranks = bytes_at(c, RANK_TABLE, RANK_BYTES);
     ResearchState::at(1).set_level(c, 2, 9);
     BUILDING_TYPE_ENABLED.set(c, 22 + 9, 1);
