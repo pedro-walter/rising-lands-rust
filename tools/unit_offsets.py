@@ -35,7 +35,6 @@ ALLOWED = {
     ("players.rs", "load"): (1, "the rows of the file, in the original's memory"),
     ("players.rs", "save"): (1, "the same"),
     ("players/tests.rs", "a_clan_without_a_record_has_the_bytes_after_the_records"): (4, "looks at the memory after the records"),
-    ("players/tests.rs", "freed_records_are_nobodys"): (1, "looks into the freed block"),
 }
 
 HANDLE = r"(?:Unit|MemberList|UnitStats|Building|BuildingType|BuildingFootprint|Player|GrudgeEvent)"

@@ -252,18 +252,30 @@ fn the_fixed_tables_end_in_the_memory_after_them() {
     assert_eq!(ctx.rd32(0x4973e8 + 8), 1, "the counter of event 22");
 }
 
-/// A block that is freed is somebody else's, although its pointer still leads there.
+/// A block that is freed is the heap's next user's, although its pointer still leads there.
 #[test]
 fn freed_records_are_nobodys() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     alloc_players(&mut ctx);
     player(1).set_net_id(&mut ctx, 0x0102_0304);
-    let live = PLAYERS_PTR.get(&ctx);
+    let blocks = [PLAYERS_PTR.get(&ctx), SAVED_PLAYERS_PTR.get(&ctx)];
     free_players(&mut ctx);
-    assert_eq!(ctx.rd32(live + 0x14 + 8), 0x0102_0304, "the bytes stay in the freed block");
-    ctx.with_memory(|_| ());
+    assert_eq!(ctx.rd32(blocks[0] + 0x14 + 8), 0x0102_0304, "the bytes stay in the freed blocks");
+    // The heap keeps freed blocks back for a while.
+    let heap = ctx.host().heap;
+    while let Some((a, n)) = heap.quarantine.pop_front() {
+        heap.free_blocks.insert(a, n);
+    }
+    let next = [(); 2].map(|()| ctx.host().heap.alloc(0x64));
+    assert!(blocks.iter().all(|b| next.contains(b)), "{next:x?} for {blocks:x?}");
+    for b in blocks {
+        ctx.wr_bytes(b, &[0x77; 0x64]);
+    }
+    ctx.with_memory(|ctx| blocks.iter().for_each(|b| ctx.wr8(*b, 0x78)));
+    assert_eq!(blocks.map(|b| ctx.rd16(b)), [0x7778; 2], "the next user's bytes stay");
     assert_eq!((ctx.state().players.records.len(), ctx.state().players.saved.len()), (0, 0));
     alloc_players(&mut ctx);
     assert_eq!((ctx.state().players.records.len(), ctx.state().players.saved.len()), (5, 5));
+    assert_ne!(PLAYERS_PTR.get(&ctx), blocks[0]);
 }
