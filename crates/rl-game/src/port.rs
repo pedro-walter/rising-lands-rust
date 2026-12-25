@@ -862,7 +862,7 @@ pub mod testing {
         /// The rules profile (`original` by default).
         pub rules: Rules,
         heap: rl_host::heap::Heap,
-        vfs: Option<rl_host::vfs::Vfs>,
+        pub vfs: Option<rl_host::vfs::Vfs>,
         ini: rl_host::ini::IniCache,
         /// What `GetLastError` answers.
         pub last_error: u32,

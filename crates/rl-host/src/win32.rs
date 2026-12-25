@@ -505,7 +505,10 @@ impl Win32 for Imports<'_> {
     fn create_file(&mut self, path: &str, access: u32, _share: u32, disposition: u32, _flags: u32) -> u32 {
         let write = access & GENERIC_WRITE != 0;
         // CREATE_NEW, CREATE_ALWAYS, OPEN_ALWAYS.
-        let create = matches!(disposition, 1 | 2 | 4);
+        let mut create = matches!(disposition, 1 | 2 | 4);
+        // TRUNCATE_EXISTING, which the game's C library tries first: a campaign's slot that has a save is written anew,
+        // whole and told of, as an empty one is (P6-64). Elsewhere the file is written over in place.
+        create |= disposition == 5 && self.vfs.is_slot(path);
         let h = self.vfs.open(path, write, create);
         if h.is_some() && !write && !create {
             self.notices.files_read.push(path.to_string());

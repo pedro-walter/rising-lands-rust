@@ -734,6 +734,7 @@ pub(crate) mod tests {
         let edge = rl_mem::HEAP_BASE + rl_mem::HEAP_SIZE - 2;
         ctx.wr32(edge, 0x4433_2211);
         out.push(ctx.rd32(edge));
+        out.push(ctx.game_file("C:\\RISING\\TEST.EXE").map_or(0, |f| f.len() as u32));
         for (i, v) in out.into_iter().enumerate() {
             ctx.wr32(SEEN + 4 * i as u32, v);
         }
@@ -886,11 +887,11 @@ pub(crate) mod tests {
         // Then GetMessage takes the posted message, which ends the second.
         assert_eq!(m.step().unwrap(), None);
         assert_eq!(Driver::step(&mut m).unwrap(), Some(0));
-        let got: Vec<u32> = (0..12).map(|i| rd32(m.core(), SEEN + 4 * i)).collect();
+        let got: Vec<u32> = (0..13).map(|i| rd32(m.core(), SEEN + 4 * i)).collect();
         assert_eq!(got[..7], [1, 10, 1, 0, 0, 1, 0]);
         assert_eq!(got[7], 0, "key up");
         assert_ne!(got[8] & 0x8000, 0, "key down");
-        assert_eq!(got[9..], [1, 0x102, 0x2211]);
+        assert_eq!(got[9..], [1, 0x102, 0x2211, exe().len() as u32]);
         assert_eq!(m.core().netsync.ai_notices_out.len(), 1);
     }
 

@@ -44,6 +44,7 @@ use crate::rules::{Profile, Rules};
 use crate::savefile::file_tests::{Disk, put_str};
 use crate::savegame::tests::{MAPS_DIR, NET_EXTENSION, PAGE_NAME, TEXTS, before_the_map, game_disk, map_file};
 use rl_host::dplay::{Message as Packet, Network, SessionInfo};
+use rl_host::vfs::Slots;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -602,6 +603,30 @@ fn a_load_goes_over_to_the_campaigns_rules_and_repairs_only_after_a_change() {
     assert_eq!(loaded(ahead(no_c40, ORIGINAL)), (3, 60, 1000, vec![FIXED, ORIGINAL]));
     assert_eq!(loaded(ahead(FIXED, ORIGINAL)), (3, 9, 5000, vec![FIXED, ORIGINAL]));
     assert_eq!(loaded(ahead(FIXED, no_c40)), (3, 9, 5000, vec![FIXED, no_c40]));
+}
+
+/// P6-64: a save into a campaign's slot is whole and told to the host also where one was before: the C library opens
+/// the old file to truncate it, and makes one only if there is none.
+#[test]
+fn a_save_over_another_in_a_slot_is_told_too() {
+    let mut s = Stage::new("over", 0xe);
+    before_the_map(&mut s.ctx());
+    let dir = s.d.dir.join("campaign");
+    let slot = campaign::slot_file(&mut s.ctx(), 3);
+    let name = s.ctx().host_cstr(slot);
+    s.d.b.vfs.as_mut().unwrap().slots = Some(Slots { dir: dir.clone(), older_saves: false });
+    let file = dir.join(&name);
+    let mut lens = Vec::new();
+    for tick in [7u32, 8] {
+        TICK_COUNTER.set(&mut s.ctx(), tick);
+        savegame::save_game(&mut s.ctx(), 3);
+        assert_eq!(std::mem::take(&mut s.d.b.vfs.as_mut().unwrap().saved), [file.clone()], "tick {tick}");
+        assert_eq!(std::fs::read(&file).unwrap()[0x25..0x29], tick.to_le_bytes());
+        lens.push(std::fs::metadata(&file).unwrap().len());
+        // A longer one: nothing of it may stay.
+        std::fs::write(&file, vec![1; 4 << 20]).unwrap();
+    }
+    assert_eq!(lens[0], lens[1]);
 }
 
 /// P6-64: a saved game of `mission` with two building sites, loaded when the last mission 8 had one rival. The host
