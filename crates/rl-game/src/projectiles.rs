@@ -481,7 +481,8 @@ fn strike_neighbours(ctx: &mut Ctx, r: Projectile, args: fn(&Ctx, Projectile) ->
 /// Guest `0x46e5fe`: the arrival of the record at `p`: strikes its target tile with its hit
 /// kind, attacker, weapon ([`Projectile::variant`]) and flag ([`Projectile::has_speed`]), then
 /// for kinds 0x14 and 0x16 strikes the eight neighbours the same way (flag 0), and for kind 0x1d
-/// strikes them as kind 4 with the record kind as the weapon.
+/// strikes them as kind 4 with the record kind as the weapon. With fix C48 the target of a kind 0x1d is
+/// struck with that weapon too, by which [`crate::units::hit::apply_hit`] knows a spell from the druid's blow.
 #[port(0x46e5fe, abi = "eax=p:u32", check = 0xa427_929f, clobbers = "eax, eflags")]
 pub fn arrive_at(ctx: &mut Ctx, p: u32) {
     let r = at_address(ctx, p);
@@ -496,7 +497,10 @@ pub fn arrive(ctx: &mut Ctx, r: Projectile) {
 fn arrive_entered(ctx: &mut Ctx, r: Projectile) {
     // The frame: 4 saved registers.
     ctx.with_stack(0x8, |ctx, _| {
-        let (tile, kind, weapon, flag) = (r.target(ctx), r.hit_kind(ctx), r.variant(ctx), r.has_speed(ctx));
+        let (tile, kind, mut weapon, flag) = (r.target(ctx), r.hit_kind(ctx), r.variant(ctx), r.has_speed(ctx));
+        if r.kind(ctx) == 0x1d && ctx.rules().has(Fix::C48) {
+            weapon = 0x1d;
+        }
         strike_pushed(ctx, r, tile, kind, weapon, flag);
         match r.kind(ctx) {
             0x14 | 0x16 => strike_neighbours(ctx, r, |ctx, r| (r.hit_kind(ctx), r.variant(ctx))),

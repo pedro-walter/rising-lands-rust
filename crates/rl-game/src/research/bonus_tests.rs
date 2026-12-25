@@ -422,6 +422,33 @@ fn the_novas_of_the_druids_do_more_damage() {
     assert_eq!(measured(RELIGION, &[16], blow), [[10; 2], [10; 2]]);
 }
 
+/// A nova cast and flown to its target: what the unit aimed at and the one beside it lose. The one aimed at
+/// takes the druid's blow (10), not the 40 points of the ini, under both rules.
+#[test]
+fn a_nova_in_flight_carries_the_research_to_every_unit_it_hits() {
+    let cast_at = |druid, victims| {
+        move |c: &mut Ctx| {
+            DAMAGE_WEAPON_1D.set(c, 40);
+            set_damage(c, DRUID, SOLDIER, 10);
+            put(c, 1, druid, DRUID, HERE);
+            let hit = [(2, HERE + 6), (3, HERE + 7)].map(|(slot, tile)| {
+                let v = put(c, slot, victims, SOLDIER, tile);
+                v.set_health(c, 100);
+                v.set_on_map(c, 1);
+                v
+            });
+            cast(c, 1, 4, HERE + 6);
+            for _ in 0..300 {
+                crate::projectiles::tick_all(c);
+            }
+            hit.map(|v| 100 - v.health(c))
+        }
+    };
+    let plain = [10, 40];
+    assert_eq!(measured(RELIGION, &[5, 16], cast_at(HUMAN, OTHER)), [vec![plain; 3], vec![plain, [12, 42], [30, 60]]]);
+    assert_eq!(measured(RELIGION, &[7, 12], cast_at(OTHER, HUMAN)), [vec![plain; 3], vec![plain, [8, 30], [5, 20]]]);
+}
+
 #[test]
 fn the_shield_takes_a_quarter_and_then_half_of_the_damage_of_spells() {
     let on = |kind, weapon| move |c: &mut Ctx| nova(c, (OTHER, HUMAN), kind, weapon);

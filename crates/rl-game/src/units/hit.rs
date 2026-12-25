@@ -39,7 +39,8 @@ fn is_vehicle(kind: u8) -> bool {
 /// recorded ([`diplomacy::grudge`], event 1 for types 3 and 0xb to 0x11, else 0).
 ///
 /// With fix C48 field 6 is the armour research of the victim's clan and protects its vehicles, and the novas
-/// (kind 4) have what the research of the druid's clan adds and lose what the victim's clan is shielded from.
+/// (kind 4, and kind 1 with weapon 0x1d for the unit aimed at) have what the research of the druid's clan
+/// adds and lose what the victim's clan is shielded from.
 #[port(
     0x4502f0,
     abi = "eax=victim:u16, edx=event:u8, ebx=attacker:u16, ecx=weapon:u8",
@@ -75,6 +76,11 @@ fn hit_body(ctx: &mut Ctx, victim: u16, event: u8, (attacker, learns): (u16, boo
             let near = super::footprint::clan_unit_near(ctx, ra.owner(ctx), ra.next_tile(ctx), 10) & 0xff != 0;
             if near {
                 d = d.wrapping_add(ctx.rd8(0x4965ac));
+            }
+            if weapon == 0x1d {
+                // The unit a nova was aimed at takes the druid's blow, as a spell.
+                d = bonus::nova_damage(ctx, ra.owner(ctx), d as u16) as u8;
+                d = bonus::shielded(ctx, rv.owner(ctx), d);
             }
             damage = Some(d);
             unit_event(ctx, victim, 0x48, attacker);
