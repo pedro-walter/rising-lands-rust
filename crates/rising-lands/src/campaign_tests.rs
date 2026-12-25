@@ -2,6 +2,7 @@ use super::*;
 use rl_game::layout::misc::{DWORD_TABLE_PTR, SLOT_FILE_PTRS};
 use rl_game::port::Mem;
 use rl_hybrid::campaign::Kind;
+use rl_hybrid::campaign::LEAST;
 use rl_hybrid::core::AsCore;
 use rl_hybrid::testing::{Idle, com_core};
 use std::path::PathBuf;
@@ -179,7 +180,8 @@ fn a_snapshot_changes_nothing() {
     let before = (image(c), c.heap.next, c.heap.sizes.clone());
     let save = snapshot::take(c);
     assert_eq!(save[..0x25], [b"SAV6Partida 4".as_slice(), &[0; 0x17], &[4]].concat());
-    assert!(save.len() > 1 << 20);
+    // An empty board: no save is smaller.
+    assert!((LEAST..LEAST + 0xe000).contains(&save.len()), "{:#x}", save.len());
     assert_eq!(c.bridge.state().rng.seed, 77);
     assert!(before == (image(c), c.heap.next, c.heap.sizes.clone()));
     assert_eq!(snapshot::take(c), save);
