@@ -1,0 +1,29 @@
+# P6-69, fix C51: what one machine alone did to the shared state. The joiner builds a wall and a gate and opens it with
+# a click, looks at water; the host's messenger proposes an alliance, which runs out 800 steps later.
+# Orders are put into the own record block (0x12457df0) before a step, as `cmds` does.
+env RL_RULES=fixed
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+230t:move:312,362
+235t:click:312,362
+# From here the script's clock is the step counter: counter = tick - 210.
+250t:wait:steps 40
+270t:dbg:spawn 7 124 123 1
+271t:dbg:instant on
+271t:dbg:res all 3000 1
+272t:dbg:poke 508720 7536752 4
+635t:shot:$OUT/host-gate.png
+645t:dbg:spawn 10 236 54 0
+650t:dbg:poke 12457df0 1835044 4
+652t:dbg:poke 12457df0 196624 4
+652t:dbg:poke 12457df4 1 4
+1540t:dbg:clas
+1560t:quit

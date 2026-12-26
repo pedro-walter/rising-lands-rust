@@ -1,0 +1,53 @@
+# P6-69, fix C51: what one machine alone did to the shared state. The joiner builds a wall and a gate and opens it with
+# a click, looks at water; the host's messenger proposes an alliance, which runs out 800 steps later.
+# Orders are put into the own record block (0x12457e00) before a step, as `cmds` does.
+env RL_RULES=fixed
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+# From here the script's clock is the step counter: counter = tick - 180.
+220t:wait:steps 40
+240t:dbg:spawn 7 124 123 1
+241t:dbg:instant on
+241t:dbg:res all 3000 1
+242t:dbg:poke 508720 7536752 4
+250t:dbg:poke 12457e00 1769508 4
+252t:dbg:poke 12457e00 589828 4
+252t:dbg:poke 12457e04 32122 4
+254t:dbg:poke 12457e00 3 4
+295t:dbg:poke 12457e00 1769508 4
+297t:dbg:poke 12457e00 589828 4
+297t:dbg:poke 12457e04 32123 4
+299t:dbg:poke 12457e00 3 4
+340t:dbg:poke 12457e00 1769508 4
+342t:dbg:poke 12457e00 589828 4
+342t:dbg:poke 12457e04 32124 4
+344t:dbg:poke 12457e00 3 4
+385t:dbg:poke 12457e00 1769508 4
+387t:dbg:poke 12457e00 589828 4
+387t:dbg:poke 12457e04 32125 4
+389t:dbg:poke 12457e00 3 4
+430t:dbg:poke 12457e00 1769508 4
+432t:dbg:poke 12457e00 589828 4
+432t:dbg:poke 12457e04 32126 4
+434t:dbg:poke 12457e00 3 4
+475t:dbg:poke 12457e00 1769508 4
+477t:dbg:poke 12457e00 786436 4
+477t:dbg:poke 12457e04 32124 4
+479t:dbg:poke 12457e00 3 4
+559t:move:400,336
+565t:click:400,336
+605t:shot:$OUT/join-gate.png
+610t:dbg:poke 508720 327754 4
+615t:dbg:spawn 10 236 54 0
+650t:shot:$OUT/join-water.png
+1510t:dbg:clas
+1530t:quit

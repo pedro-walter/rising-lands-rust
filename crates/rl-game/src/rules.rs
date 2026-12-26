@@ -90,8 +90,8 @@ pub enum Fix {
     C49,
     /// Missions 10, 12 and 17 begun again have the map they had ([`crate::campaign::map_name`]).
     C50,
-    /// In a network game the pictures of the tiles move alike on every peer, wherever each looks
-    /// ([`crate::map::animate_all_tiles`]).
+    /// In a network game every peer does alike what the machine of one player did alone
+    /// ([`crate::multiplayer::alike`]): the pictures of the tiles, gates, alliance proposals.
     C51,
 }
 

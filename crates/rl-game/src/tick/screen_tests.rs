@@ -964,6 +964,58 @@ fn a_network_game_has_no_monsters_and_sends_the_players_command() {
     assert_eq!((s.tick(), s.steps()), (2, 2));
 }
 
+/// Fix C51: the gate a player clicks is named in the record sent, and turned by whoever gets the record.
+#[test]
+fn a_gate_is_clicked_over_the_network() {
+    use crate::layout::buildings::Building;
+    use crate::layout::map::{TERRAIN_MARKERS, TILE_CLASS_PTR, TILE_OCCUPANT_PTR};
+    const GATE: u32 = 7;
+    let game = |profile: Profile| {
+        let mut s = Stage::new("gate", GAME);
+        s.d.b.rules = profile.into();
+        s.online();
+        let c = &mut s.ctx();
+        assert_eq!(lobby::host_game(c), 1);
+        SELECTION_BYTE.set(c, 1);
+        TERRAIN_MARKERS.set(c, 1, 0xfd);
+        let gate = Building::at(GATE);
+        // `at_view_origin` looks at the state of the building numbered as the clan.
+        Building::at(HUMAN as u32).set_state(c, 5);
+        gate.set_state(c, 5);
+        gate.set_kind(c, 0xc);
+        gate.set_owner(c, HUMAN);
+        gate.set_tile(c, 0x0808);
+        c.wr8(TILE_CLASS_PTR.get(c) + 0x0808, 0xfd);
+        c.wr16(TILE_OCCUPANT_PTR.get(c) + 0x0808 * 2, 0x8000 | (GATE as u16) << 5);
+        s
+    };
+    // Here: the click goes into the record.
+    let mut s = game(Profile::Fixed);
+    let c = &mut s.ctx();
+    (VIEW_X.set(c, 8), VIEW_Y.set(c, 8), SCROLL_X.set(c, 3), SCROLL_Y.set(c, 3));
+    CLICK_FLAG.set(c, 1);
+    multiplayer::note_gate(c, HUMAN);
+    assert_eq!(c.rd16(RECORDS + 0xa), GATE as u16 + 1);
+    CLICK_FLAG.set(c, 0);
+    multiplayer::note_gate(c, HUMAN);
+    assert_eq!(c.rd16(RECORDS + 0xa), 0);
+    // There: the record turns the gate, once.
+    c.wr16(RECORDS + 0xa, GATE as u16 + 1);
+    multiplayer::run_gate(c, HUMAN);
+    multiplayer::run_gate(c, HUMAN);
+    assert_eq!((Building::at(GATE).level(c), c.rd16(RECORDS + 0xa)), (1, 0));
+    // A tick of the game does so for every clan, under the original rules for none.
+    for (profile, word) in [(Profile::Fixed, 0), (Profile::Original, GATE as u16 + 1)] {
+        let mut s = game(profile);
+        for clan in 0..4 {
+            s.ctx().wr16(RECORDS + clan * 0x40 + 0xa, GATE as u16 + 1);
+        }
+        s.tick();
+        let words = [0, 1, 2, 3].map(|clan| s.ctx().rd16(RECORDS + clan * 0x40 + 0xa));
+        assert_eq!(words, [word; 4], "{profile:?}");
+    }
+}
+
 /// Room for what arrives.
 fn room_for_messages(s: &mut Stage) {
     use crate::layout::multiplayer::{INCOMING_BUFFER, INCOMING_SIZE};

@@ -43,7 +43,8 @@ this plan: multiplayer is tested before the emulator is removed (P5-09). The ord
    the local clan; tile ageing has a network-game branch (`age_all_tiles` instead of `age_view_tiles`), so the original authors
    knew this class of bug. Whether any such branch reaches shared state is for MP-01 to measure. **MP-01**: none seen in `idle`
    and `cmds`; but a right click deselected on one peer only (unit lists, unit `+0xbd`), C17 (fixed in MP-04). The local memory is listed in
-   `layout/multiplayer.rs` (`LOCAL_STATE`, `LOCAL_HEAP`).
+   `layout/multiplayer.rs` (`LOCAL_STATE`, `LOCAL_HEAP`). **P6-69**: more of it was missing from the list (false alarms, each a needless
+   resync), and four things really drift: tile pictures, gates and alliance proposals (C51, `fixed`), and barter between two players (open).
 4. **Clock reads** in `misc/animation.rs`, `video.rs`, `sound.rs`: check that none feeds shared state.
 5. **Host floating point**: `fpatan` uses the platform's `f64::atan2` (P5-07 removes that); peers on different OSes could differ.
 6. **Different versions or data**: nothing checks that both peers run the same build, rules profile and map file.

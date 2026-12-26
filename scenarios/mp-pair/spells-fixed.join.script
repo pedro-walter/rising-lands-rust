@@ -1,0 +1,24 @@
+# P6-69: four druids cast the other spells by orders; the copied unit flickers only where it is seen (C51).
+# Orders are put into the own record block (0x12457e00) before a step, as `cmds` does.
+env RL_RULES=fixed
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+# From here the script's clock is the step counter: counter = tick - 180.
+220t:wait:steps 40
+280t:dbg:spawn 4 118 124 0
+280t:dbg:spawn 4 119 124 0
+280t:dbg:spawn 4 120 124 0
+280t:dbg:spawn 4 121 124 0
+280t:dbg:spawn 0 124 124 1
+280t:dbg:spawn 0 125 124 1
+280t:dbg:spawn 0 126 124 1
+480t:quit

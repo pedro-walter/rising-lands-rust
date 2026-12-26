@@ -210,6 +210,37 @@ mod tests {
         toggle_alliance(&mut ctx, 1, 2);
     }
 
+    /// Fix C51: a proposal to a player of a network game is noted by every machine, and so is its end.
+    #[test]
+    fn a_proposal_is_noted_alike_by_every_machine() {
+        use crate::layout::misc::SELECTION_BYTE;
+        use crate::layout::players::CONTROLLER_HUMAN;
+        use crate::rules::Profile;
+        // Clan 1 asks clan 0; the machine is that of `me`.
+        let after = |me: u8, network: u8, profile: Profile| {
+            let mut b = FlatBackend::default();
+            b.rules = profile.into();
+            let mut ctx = b.ctx();
+            setup(&mut ctx);
+            LIST_OWNER.set(&mut ctx, me);
+            SELECTION_BYTE.set(&mut ctx, network);
+            player(0).set_controller(&mut ctx, CONTROLLER_HUMAN);
+            let e = GrudgeEvent::at(9);
+            e.set_delta(&mut ctx, -7);
+            e.set_threshold(&mut ctx, 1);
+            toggle_alliance(&mut ctx, 1, 0);
+            let asked = pair_flag_of(0, 1).ticks(&ctx);
+            pair_flag_of(0, 1).set_ticks(&mut ctx, 1);
+            crate::players::pair_flags_tick(&mut ctx);
+            (asked, attitude(&mut ctx, 1, 0))
+        };
+        assert_eq!(after(0, 1, Profile::Fixed), (800, -7));
+        assert_eq!(after(1, 1, Profile::Fixed), (800, -7));
+        assert_eq!(after(1, 1, Profile::Original), (0, 0));
+        assert_eq!(after(1, 0, Profile::Fixed), (0, 0), "a game for one");
+        assert_eq!(after(0, 0, Profile::Original), (800, -7));
+    }
+
     #[test]
     fn alliance_registers() {
         let mut b = FlatBackend::default();
