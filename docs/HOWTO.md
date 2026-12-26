@@ -139,8 +139,12 @@ its map when the mission is begun again (P6-64); an older build keeps the line a
 
 ### Recordings of a player's games (P6-46)
 
-`--record` (or `RL_RECORD_GAMES=1`) records each mission, skirmish and loaded game of a run from its first frame until the player leaves it; off without it. They go to `recordings/` in `RL_USERDIR`, one file `partida-*.rlgame` each: the last five are
-kept, none over 100 MB (it ends there, the game goes on) and none under 10 seconds. A file with another name is never deleted. One that is being written ends in `.part`; if the game crashes, the next recording completes it.
+In a window each mission, skirmish and loaded game is recorded from its first frame until the player leaves it, unless F10 says no (`Gravar partidas`, `record=` in `options.txt`; it counts from the next game). `RL_RECORD_GAMES=0` turns it off for a run;
+`--record` or `RL_RECORD_GAMES=1` turns it on whatever F10 says, and is needed for a headless run. They go to `recordings/` in `RL_USERDIR`, one file `partida-*.rlgame` each: the last five are
+kept, none over 100 MB (it ends there, the game goes on) and none under 10 seconds. A file with another name (`guardada-*` when kept from the menu) is never deleted by itself. One that is being written ends in `.part`; if the game crashes, the next recording completes it.
+
+They are listed, watched, kept and deleted under GRAVAÇÕES in the one-player menu. A playback runs on a machine of its own while the menu's waits. Keys: space pauses, left and right change the speed (1x, 2x, 4x, 8x; no sound above 2x), Esc leaves; nothing else reaches it.
+The speed is the watcher's: F1-F3 pressed in the recorded game do not change it.
 
 `--play FILE` plays one back, exactly, with no input but the recording's. It ends with `Fim da gravação` (the picture stays until the window is closed; headless: exit code 0), or stops and says so when the game does not go as recorded (exit code 1).
 Refused, with the reason: another build, `RISING.EXE`, game file or mod, and rules that `RL_RULES` forbids. The player's saves are neither read nor written.
