@@ -1124,24 +1124,38 @@ fn a_skirmish_is_played_saved_and_loaded() {
 #[test]
 fn a_skirmish_from_the_command_line_has_its_slots() {
     let d = tmp("skirmish-flag");
-    let slots = |skirmish: Option<&str>| {
+    let slots = |skirmish: Option<&str>, panels: bool| {
         let mut m = Scripted::new();
         m.core_mut().vfs.overlay = d.clone();
         let l = Launch { skirmish: skirmish.map(String::from), ..launch(true, None, true, &[]) };
-        let dir = std::cell::RefCell::new(None);
+        let dir = std::cell::RefCell::new(vec![]);
         let windowed = |app: &mut HybridApp, _: WindowConfig, _, _: Option<Box<dyn AudioSource>>| {
+            if !panels {
+                app.fe = None;
+            }
             app.m.core_mut().with_memory(|c| rl_game::layout::CAMPAIGN_MISSION.set(c, rl_game::skirmish::MISSION));
             app.m.core_mut().began = Some(rl_game::port::Began::Skirmish);
             app.auto.clear();
             ticks_with(app, 1, &[]);
-            *dir.borrow_mut() = app.m.core().vfs.slots.as_ref().map(|s| s.dir.clone());
+            let slots = |app: &HybridApp| app.m.core().vfs.slots.as_ref().map(|s| s.dir.clone());
+            *dir.borrow_mut() = vec![slots(app)];
+            // Back in the main menu.
+            app.m.core_mut().import_state();
+            app.m.core_mut().with_memory(|c| {
+                rl_game::layout::SCREEN_ID.set(c, 2);
+                rl_game::layout::misc::SELECTION_BYTE.set(c, 0);
+            });
+            ticks_with(app, 1, &[]);
+            dir.borrow_mut().push(slots(app));
             Ok(HeadlessResult::default())
         };
         run(Box::new(m), &l, &vars(&[]), config(false, None), d.clone(), windowed);
         dir.into_inner()
     };
-    assert_eq!(slots(Some("CRANE")), Some(d.join("skirmishes")));
-    assert_eq!(slots(None), None);
+    for panels in [true, false] {
+        assert_eq!(slots(Some("CRANE"), panels), [Some(d.join("skirmishes")), Some(d.join("campaigns/0"))]);
+        assert_eq!(slots(None, panels), [None, None]);
+    }
     std::fs::remove_dir_all(d).unwrap();
 }
 
