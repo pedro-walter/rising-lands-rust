@@ -123,7 +123,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-61 | Preparation for the buildings: cheaper difftest, tables behind a pointer (claimed) | P6-60, P6-22 | opus |
 | P6-62 | Preparation for the buildings: addresses out of the ports (open) | P6-61 | opus |
 | P6-63 | The buildings leave the original's memory; then the owner decides about the units (open) | P6-62 | opus |
-| P6-64 | Mission 9 keeps its map when restarted after a load (claimed) | P6-52 | opus |
+| P6-64 | Mission 9 keeps its map when restarted after a load (in review) | P6-52 | opus |
 | P6-48 | Skirmish against computer clans on the network maps ("jogo personalizado"): engine done, menu open, next after P6-64 | P6-54, P6-52 | opus |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |
