@@ -19,7 +19,7 @@ pub const CONTROLLER_AI: u8 = 2;
 view! {
     /// A player record, 0x14 bytes, in the table at [`PLAYERS_PTR`] ([`player`]). It is reset only
     /// when a new game starts. `docs/re/AI.md`.
-    pub Player, owned PlayerRecord, stride 0x14 {
+    pub Player @ *PLAYERS_PTR.addr, owned PlayerRecord, stride 0x14, count PLAYER_COUNT {
         /// The clan number, set by `0x46d7f2`.
         clan: u8 @ 0x0,
         /// [`CONTROLLER_NONE`], [`CONTROLLER_HUMAN`] or [`CONTROLLER_AI`].
@@ -34,7 +34,7 @@ view! {
     }
 }
 
-/// Player record of `clan`, one of the [`PLAYER_COUNT`].
+/// Player record of `clan`; past the [`PLAYER_COUNT`] it is what the heap has there (unchecked).
 pub const fn player(clan: u32) -> Player {
     Player::at(clan)
 }

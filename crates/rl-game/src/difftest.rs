@@ -38,7 +38,7 @@
 //! EAX and, from version 3, what the import wrote to memory as runs). Version 1 and 2 files are
 //! still read.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
@@ -64,19 +64,23 @@ const VERSION: u32 = 3;
 /// e.g. a file read that never reaches its end. Enough to show what went wrong.
 pub const MAX_HOST_ERRORS: usize = 64;
 
-/// The unwind payload that stops a run which hit [`MAX_HOST_ERRORS`]; [`run`] catches it.
+/// Bytes read outside the read set after which a run stops, repeated ones counted: such a call fails anyway, and
+/// a port that looks in unknown memory for an end that never comes would use up the machine's (P6-61).
+pub const MAX_STRAY_READS: u32 = 0x1_0000;
+
+/// The unwind payload that stops a run which hit [`MAX_HOST_ERRORS`] or [`MAX_STRAY_READS`]; [`run`] catches it.
 struct Runaway;
 
 /// Stops the run (see [`MAX_HOST_ERRORS`]) once `errors` holds that many.
 fn stop_if_runaway(errors: &mut Vec<String>) {
     if errors.len() >= MAX_HOST_ERRORS {
-        stop_run(errors, "host errors");
+        stop_run(errors, &format!("{MAX_HOST_ERRORS} host errors"));
     }
 }
 
 /// Stops the run with a last host error that says why.
 fn stop_run(errors: &mut Vec<String>, what: &str) -> ! {
-    errors.push(format!("stopped after {MAX_HOST_ERRORS} {what}: the port no longer follows the original"));
+    errors.push(format!("stopped after {what}: the port no longer follows the original"));
     // `resume_unwind` skips the panic hook: no message on stderr.
     std::panic::resume_unwind(Box::new(Runaway))
 }
@@ -382,6 +386,7 @@ struct Replay {
     /// Bytes the port wrote, with their current values.
     written: ByteMap,
     stray: RefCell<BTreeSet<u32>>,
+    stray_count: Cell<u32>,
     guest_calls: Vec<u32>,
     host_used: bool,
     fpu: Fpu,
@@ -1302,6 +1307,10 @@ impl Mem for Replay {
                 (Some(v), _) | (None, Some(v)) => *v,
                 (None, None) => {
                     self.stray.borrow_mut().insert(a);
+                    self.stray_count.set(self.stray_count.get() + 1);
+                    if self.stray_count.get() >= MAX_STRAY_READS {
+                        stop_run(&mut self.host_errors.borrow_mut(), "64 KB read outside the read set");
+                    }
                     0
                 }
             };
@@ -1362,6 +1371,10 @@ impl Backend for Replay {
         self.moved.address(r, &self.initial, &self.written)
     }
 
+    fn owned_bytes(&self, addr: u32, len: usize) -> Vec<Option<u8>> {
+        self.moved.owned_bytes(addr, len, &self.initial, &self.written)
+    }
+
     fn native(&self, addr: u32) -> Option<&'static Port> {
         port::find(addr)
     }
@@ -1396,7 +1409,7 @@ impl Backend for Replay {
         }
         self.guest_calls.push(addr);
         if self.guest_calls.len() >= MAX_HOST_ERRORS {
-            stop_run(self.host_errors.get_mut(), "guest calls");
+            stop_run(self.host_errors.get_mut(), &format!("{MAX_HOST_ERRORS} guest calls"));
         }
         Err(format!("guest call to {addr:#x} in a difftest"))
     }
@@ -1506,6 +1519,7 @@ fn run_once(empty: &State, port: &Port, fx: &Fixture, opts: &Options, fill: u8) 
         initial,
         written,
         stray: RefCell::default(),
+        stray_count: Cell::new(0),
         guest_calls: Vec::new(),
         host_used: false,
         fpu: fx.fpu.map_or_else(Fpu::default, |f| f[0]),
@@ -1943,6 +1957,15 @@ mod tests {
         }
     }
 
+    /// Or that looks for a byte in memory that the original never read; or at one byte again and again.
+    #[port(0x7018, abi = "eax=step:u32")]
+    fn searches_forever(ctx: &mut Ctx, step: u32) {
+        let mut at = 0x1234_5678u32;
+        while ctx.rd8(at) == 0 {
+            at = at.wrapping_add(step);
+        }
+    }
+
     /// Writes two bytes to a file and frees a block.
     #[port(0x7010, abi = "-> eax")]
     fn writes_and_frees(ctx: &mut Ctx) -> u32 {
@@ -2050,8 +2073,8 @@ mod tests {
         assert!(r.regs.is_empty());
     }
 
-    /// A port that left the original's path and loops on failing imports or guest calls is
-    /// stopped after [`MAX_HOST_ERRORS`] of them and fails.
+    /// A port that left the original's path and loops on failing imports, guest calls or unknown memory is
+    /// stopped ([`MAX_HOST_ERRORS`], [`MAX_STRAY_READS`]) and fails.
     #[test]
     fn a_runaway_port_is_stopped() {
         let r = run(port::find(0x7008).unwrap(), &rng_fixture(0x7008), &Options::default());
@@ -2061,6 +2084,13 @@ mod tests {
         let r = run(port::find(0x700c).unwrap(), &rng_fixture(0x700c), &Options::default());
         assert_eq!(r.guest_calls.len(), MAX_HOST_ERRORS);
         assert!(r.host_errors[0].starts_with("stopped after 64 guest calls"));
+        for step in [1, 0] {
+            let mut f = rng_fixture(0x7018);
+            f.entry.eax = step;
+            let r = run(port::find(0x7018).unwrap(), &f, &Options::default());
+            assert!(!r.passed() && r.host_errors[0].starts_with("stopped after 64 KB read outside the read set"));
+            assert_eq!(r.stray_reads, [(0x1234_5678, if step == 1 { MAX_STRAY_READS } else { 1 })]);
+        }
     }
 
     /// A port's call of a COM method stub or an import thunk is answered by the next recorded
@@ -2082,6 +2112,7 @@ mod tests {
             initial: ByteMap::new(),
             written: ByteMap::new(),
             stray: RefCell::default(),
+            stray_count: Cell::new(0),
             guest_calls: Vec::new(),
             host_used: false,
             fpu: Fpu::default(),
@@ -2566,6 +2597,7 @@ mod tests {
             initial: ByteMap::new(),
             written: ByteMap::new(),
             stray: RefCell::default(),
+            stray_count: Cell::new(0),
             guest_calls: Vec::new(),
             host_used: false,
             fpu: Fpu::default(),

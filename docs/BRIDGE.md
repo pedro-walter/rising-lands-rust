@@ -10,12 +10,14 @@ struct at the wrong time panics. The original's memory (the **shadow**) stays al
 1. The fields must be whole fields of `digest/table.rs`, with their addresses in `refs`. Split a field there first if it moves in two steps.
 2. For a table, write `owned` into its view: `view! { pub Projectile, owned ProjectileRecord, stride 0x38 { .. } }` makes the struct `ProjectileRecord`, every
    byte in it, and turns `Projectile` into the index of a record with the accessors it had, so that `r.frame(ctx)` stays as it is; `ctx` finds the table
-   by `impl Table<ProjectileRecord> for Ctx`. `Projectile::from_addr`, `.addr` and `.offset` are gone: the compiler lists what used them. Not made yet: fields that overlap,
-   `f64`, addresses of fields (`.._addr`) and a record for "nobody".
+   by `impl Table<ProjectileRecord> for Ctx`. `Projectile::from_addr`, `.addr` and `.offset` are gone: the compiler lists what used them. Fields may overlap and
+   come in any order: the longest has the place in the struct, the others are bytes of it and have accessors only (P6-61). Not made yet: `f64` and addresses of fields (`.._addr`).
+   An index past the end of an array *in* a record panics.
    A table at a fixed address keeps its base and count (`view! { pub Storage @ 0x4dfb2c, owned StorageRecord, stride 6, count 4 { .. } }`, P6-31): the original
    does not check a clan, and a handle past the count is the memory there, as in the original.
-   A table in a heap block has no such place: an index past it panics. Where the original reaches one (a clan it does not check), the port works out the address in
-   `with_memory` (`players::beyond`, P6-36). **Look at the unchecked tables in front of the moved one too**: what runs past them reads the old place (`sections::field`).
+   A table in a heap block names its pointer, `view! { pub Player @ *PLAYERS_PTR.addr, owned PlayerRecord, stride 0x14, count 5 { .. } }`, and goes on in memory from there
+   ("nobody", 0xffff, too). It panics only for a record within the count while the block is not allocated. Where the place past the end is another moved part's, its struct has the value and gets it
+   (`rl_mem::Beyond`; P6-61). A plain address computed by hand still needs `with_memory` (`players::beyond`: an attitude past the fourth). **Look at the unchecked tables in front of the moved one too**: what runs past them reads the old place (`sections::field`).
    Write the `Part`: `fields`, `size` (0 while the heap block is not allocated), `read` and `write` at the original's
    offsets. An address becomes a `Ref` (`reference`). Add it to `State` and to its `parts` and `parts_mut`.
    This gives export, import and the digest. Model: `projectiles.rs`.
@@ -33,6 +35,8 @@ struct at the wrong time panics. The original's memory (the **shadow**) stays al
 * `RL_BRIDGE_CHECK=1` stops the run and names the field when a part leaves a byte out of `export` or `import`, when a byte does not come back
   as it was, and at any access of a moved field's old place. The shadow holds the pattern 0xa5 meanwhile. **Without it, a port that writes
   the old place can pass every hash.** `rl-tool validate` and `replay --twice` set it in the second run; `mp-pair` passes it on.
+* **Host services that fill or read a record** (a file read into a unit, `savefile::read_units`; a file written from it) need `ctx.with_memory(..)` around the call: they know only addresses. The difftest names them
+  ("an import's write to the old place"). This was all that failed in the prototype of P6-60 (P6-61).
 * An access through host services (surfaces, sound buffers, COM objects; `GuestRam`) does not pass the guard. The pattern shows a write there
   at the next export; a read gets the pattern.
 * Without the check the shadow is as fresh as the last hash, so in a replay a save that forgets `with_memory` writes the right bytes: only the second run of `--twice` sees it (P6-31).
@@ -53,6 +57,9 @@ nothing per slice but these:
 * A struct must take any bytes and give them back: what the original did not read is a filling. No enum or `bool` that refuses a value.
 * An access of an old place is an error, with or without effect. Code inside `ctx.with_memory(..)` is free to.
 * A port may look at more bytes than the original did, as long as they have no effect: such a call runs twice, with two fillings, and must pass with both.
+* A part is loaded and put back by pages of 4 KiB: one that neither the fixture nor the port touched is filled, or passed over if it still has the filling, without a look at each byte (P6-61). A big part costs
+  little more than its known pages.
+* A call that makes 65,536 reads outside its read set is stopped and fails (`MAX_STRAY_READS`): one that looks for an end in unknown memory used up the machine's.
 * A null pointer: the field is empty. A pointer that is not in the read set: all its bytes are unknown.
 * Not built: blocks whose size is only in the heap's header (`count` 0 in the table: the sound banks), pictures, knowing that a block was freed during the call, and
   generic code (`memcpy`) whose fixture works on a moved field that is not in a heap block. Where a port that Rust does not call by address is

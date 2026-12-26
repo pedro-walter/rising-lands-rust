@@ -130,6 +130,7 @@ C is cut into batch files only once P6-15 and P6-16 have shown that the bridge w
 | P6-50 | Multiplayer through a relay server; approved (owner, 2026-12-25) | any time | L |
 | P6-65 | Researches that do nothing or do harm (15 dead, 2 harmful, 2 with swapped messages): `batches/P6-65.md`; make them work, `fixed` only (owner, 2026-12-25) | now | M |
 | P6-66 | Our menus and notices drawn like the game's own, with its font: `batches/P6-66.md`; owner picked 2026-12-25: text alone in the menus, carved panels during a mission | before the menu of P6-48 | M-L |
+| P6-67 | Ourselves (the port, the owner, Claude, the repository) in the credits: `batches/P6-67.md`; owner, 2026-12-25 | after P6-66 | S |
 | later | Higher resolution (after the interface moves); web build (after the main loop loses its coroutine) | | L each |
 
 ## Decisions for the owner

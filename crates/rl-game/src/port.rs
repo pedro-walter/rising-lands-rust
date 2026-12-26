@@ -219,6 +219,10 @@ pub trait Backend: Mem {
     fn address(&self, _r: Ref) -> u32 {
         panic!("this backend has no bridge (docs/BRIDGE.md)");
     }
+    /// [`State::owned_bytes`]; empty while guest memory holds the state.
+    fn owned_bytes(&self, _addr: u32, _len: usize) -> Vec<Option<u8>> {
+        Vec::new()
+    }
     /// The enabled port at `addr`, if native code may call it directly.
     fn native(&self, addr: u32) -> Option<&'static Port>;
     /// Runs the guest function at `addr` with `regs` (ESP included) and `stack` pushed below
@@ -684,6 +688,30 @@ impl Mem for Ctx<'_> {
     }
 }
 
+/// What lies past the end of an owned table is another one's as often as not: then its struct has the value.
+impl rl_mem::Beyond for Ctx<'_> {
+    fn rd_beyond(&self, addr: u32, out: &mut [u8]) {
+        let own = self.backend.owned_bytes(addr, out.len());
+        if own.is_empty() {
+            return self.rd_bytes(addr, out);
+        }
+        for (i, b) in own.into_iter().enumerate() {
+            match b {
+                Some(b) => out[i] = b,
+                None => self.rd_bytes(addr.wrapping_add(i as u32), &mut out[i..i + 1]),
+            }
+        }
+    }
+
+    fn wr_beyond(&mut self, addr: u32, data: &[u8]) {
+        if self.backend.owned_bytes(addr, data.len()).is_empty() {
+            self.wr_bytes(addr, data);
+        } else {
+            self.with_memory(|ctx| ctx.wr_bytes(addr, data));
+        }
+    }
+}
+
 /// The context of a port marked `resumable`, which may reach a yield point: a [`Ctx`] with the
 /// polls that give the host control, and [`Resumable::call`] for callees that reach one
 /// (`docs/HYBRID.md` §7). The machine runs such a port on a coroutine and suspends it there.
@@ -1056,6 +1084,12 @@ pub mod testing {
         }
         fn address(&self, r: Ref) -> u32 {
             r.address(&self.mem, &|p| self.heap.block(p))
+        }
+        fn owned_bytes(&self, addr: u32, len: usize) -> Vec<Option<u8>> {
+            if self.in_memory {
+                return Vec::new();
+            }
+            self.state.owned_bytes(&self.mem, &|p| self.heap.block(p), addr, len)
         }
         fn deselect_by_command(&mut self) -> bool {
             self.deselect_by_command

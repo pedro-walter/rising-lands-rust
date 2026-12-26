@@ -302,6 +302,14 @@ impl Core {
         r.address(self, &|p| self.heap.block(p))
     }
 
+    /// What structs have of the guest bytes `[addr, addr + len)`; empty if none of them is theirs now.
+    pub fn owned_bytes(&self, addr: u32, len: usize) -> Vec<Option<u8>> {
+        if !self.bridge.is_owned() {
+            return Vec::new();
+        }
+        self.bridge.state().owned_bytes(self, &|p| self.heap.block(p), addr, len)
+    }
+
     /// Where guest memory has what structs own, `[lo, hi)`, in address order.
     pub fn moved_places(&self) -> Vec<(u32, u32)> {
         self.bridge.places(self, &|p| self.heap.block(p))
