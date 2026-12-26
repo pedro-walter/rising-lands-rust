@@ -27,7 +27,7 @@ pub struct Limits {
     /// Bytes a second in one direction of one joiner, and what may come at once (a repair after a drift).
     pub rate: u64,
     pub burst: u64,
-    /// Bytes copied a day, after which no room is opened and nobody joins. Games go on.
+    /// Bytes copied a day (on the wire about four times that, for the messages are small), after which no room is opened and nobody joins. Games go on.
     pub day_bytes: u64,
 }
 
@@ -48,7 +48,7 @@ impl Default for Limits {
             age: Duration::from_secs(24 * 3600),
             rate: 64 << 10,
             burst: 4 << 20,
-            day_bytes: 20 << 30,
+            day_bytes: 10 << 30,
         }
     }
 }

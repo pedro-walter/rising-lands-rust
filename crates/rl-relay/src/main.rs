@@ -10,7 +10,7 @@ const USAGE: &str = "usage: rl-relay [--listen ADDRESS:PORT] [--rooms N] [--conn
   --listen       where to listen (default 127.0.0.1:47625: this machine only; [::]:47625 for everyone)
   --rooms        games at a time (default 200)
   --connections  connections at a time, 7 for a game of four (default 1500)
-  --day-gb       traffic a day after which no new game starts (default 20)
+  --day-gb       traffic a day after which no new game starts (default 10)
   --log          print the number of rooms, connections and bytes every so many minutes (default: never)";
 
 #[derive(Debug, PartialEq)]
