@@ -992,7 +992,9 @@ fn a_gate_is_clicked_over_the_network() {
     // Here: the click goes into the record.
     let mut s = game(Profile::Fixed);
     let c = &mut s.ctx();
-    (VIEW_X.set(c, 8), VIEW_Y.set(c, 8), SCROLL_X.set(c, 3), SCROLL_Y.set(c, 3));
+    for (at, v) in [(VIEW_X, 8), (VIEW_Y, 8), (SCROLL_X, 3), (SCROLL_Y, 3)] {
+        at.set(c, v);
+    }
     CLICK_FLAG.set(c, 1);
     multiplayer::note_gate(c, HUMAN);
     assert_eq!(c.rd16(RECORDS + 0xa), GATE as u16 + 1);

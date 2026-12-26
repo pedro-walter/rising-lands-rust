@@ -235,7 +235,8 @@ fn animated_on_a_peer(x: u16, y: u16, drawn: u8) -> (Vec<u16>, Vec<u8>, Vec<u8>)
     let mut b = anim();
     b.rules = crate::rules::Profile::Fixed.into();
     let c = &mut b.ctx();
-    (VIEW_X.set(c, x), VIEW_Y.set(c, y));
+    VIEW_X.set(c, x);
+    VIEW_Y.set(c, y);
     for i in 0..0x100 {
         SHAKE_TABLE.set(c, i, i as u8);
     }

@@ -742,14 +742,14 @@ fn animate_tile(ctx: &mut Ctx, i: u16, shake: impl Fn(&mut Ctx) -> u8, rand: imp
     let p = images(ctx, i);
     let t = ctx.rd16(p);
     if t == 0x5d || t == 0x94 {
-        if shake(ctx) % 0x40 == 0 {
+        if shake(ctx).is_multiple_of(0x40) {
             ctx.wr16(images(ctx, i), 0x95);
         }
     } else if (0x95..=0x9c).contains(&t) && TICK_COUNTER.get(ctx) & 1 == 0 {
         ctx.wr16(p, t + 1);
         let p = images(ctx, i);
         if ctx.rd16(p) == 0x9d {
-            let v = if shake(ctx) % 2 == 0 { 0x5d } else { 0x94 };
+            let v = if shake(ctx).is_multiple_of(2) { 0x5d } else { 0x94 };
             ctx.wr16(p, v);
         }
     } else {
