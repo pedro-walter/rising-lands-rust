@@ -28,7 +28,7 @@ fn channel_free(ctx: &Ctx, b: Building) -> bool {
 fn start_for(ctx: &mut Ctx, bank: u32, key: u32, b: Building, volume: u32, words: u32) {
     // The frame below the pushed volume and the return address.
     ctx.with_stack(4 * (words - 1), |ctx, _| {
-        sound::start_in_bank(ctx, bank, key, b.sound_addr(), 0, volume);
+        sound::start_in_bank(ctx, bank, key, b.index_place(), 0, volume);
     });
 }
 
@@ -46,7 +46,7 @@ fn start_for(ctx: &mut Ctx, bank: u32, key: u32, b: Building, volume: u32, words
 pub fn change_sound(ctx: &mut Ctx, id: u16, kind: u16, ebx: u32) {
     let b = Building::at(id as u32);
     // Two saved registers and the return address of the call.
-    ctx.with_stack(0x8, |ctx, _| sound::release_channel_at_jump(ctx, b.sound_addr()));
+    ctx.with_stack(0x8, |ctx, _| sound::release_channel_at_jump(ctx, b.index_place()));
     let (hi, lo) = match kind {
         0 => (0, 0),
         1 => (1, 3),
@@ -60,7 +60,7 @@ pub fn change_sound(ctx: &mut Ctx, id: u16, kind: u16, ebx: u32) {
     let key = (lo as u32) << 8 | (hi as u32) << 16;
     // Two saved registers; the call pushes the volume and its return address.
     ctx.with_stack(0x8, |ctx, _| {
-        sound::start_in_bank(ctx, 0x41, key, b.sound_addr(), ebx & 0xff, 0x100);
+        sound::start_in_bank(ctx, 0x41, key, b.index_place(), ebx & 0xff, 0x100);
     });
 }
 
@@ -68,7 +68,7 @@ pub fn change_sound(ctx: &mut Ctx, id: u16, kind: u16, ebx: u32) {
 /// for a type 0x15 a unit of an ordinary type, for a type 2 the same or else one unit of type 9,
 /// for the others one unit of type 9. `words` is how many words the caller had pushed.
 pub(crate) fn occupied(ctx: &mut Ctx, b: Building, kind: u8, words: u32) -> bool {
-    let list = b.members().addr;
+    let list = b.members();
     ctx.with_stack(4 * words, |ctx, _| {
         if kind == 0x15 {
             return groups::has_plain_unit(ctx, list) & 0xff != 0;
@@ -217,7 +217,7 @@ pub fn remove_building(ctx: &mut Ctx, eax: u32) -> u32 {
             return edi;
         }
         // One call frame below the locals.
-        let n = ctx.with_stack(4, |ctx, _| groups::count_matching(ctx, b.members().addr, 1, 9)) & 0xffff;
+        let n = ctx.with_stack(4, |ctx, _| groups::count_matching(ctx, b.members(), 1, 9)) & 0xffff;
         if n == 1 {
             let state = b.state(ctx);
             let idle = |ctx: &Ctx| b.level(ctx) == 0 && b.level_rising(ctx) == 0;
@@ -231,7 +231,7 @@ pub fn remove_building(ctx: &mut Ctx, eax: u32) -> u32 {
                 _ => {}
             }
         }
-        let list = b.members().addr;
+        let list = b.members();
         let kind = b.kind(ctx);
         if kind == 0x13 {
             while ctx.with_stack(4, |ctx, _| groups::has_plain_unit(ctx, list)) & 0xff != 0 {
@@ -255,7 +255,7 @@ pub fn remove_building(ctx: &mut Ctx, eax: u32) -> u32 {
             }
             edi = ctx.rd32(frame.wrapping_add(0x18));
         } else {
-            edi = ctx.with_stack(4, |ctx, _| eject::eject_units(ctx, id, b.addr, edi));
+            edi = ctx.with_stack(4, |ctx, _| eject::eject_units(ctx, id, b.address(), edi));
         }
         let kind = b.kind(ctx);
         if occupied(ctx, b, kind, 1) {
@@ -298,7 +298,7 @@ pub fn remove_building(ctx: &mut Ctx, eax: u32) -> u32 {
         if LIST_OWNER.get(ctx) == hearer {
             let score = ctx.with_stack(4, |ctx, _| view_distance_score(ctx, id));
             let index_at = if channel_free(ctx, b) {
-                Some(b.sound_addr())
+                Some(b.index_place())
             } else if ctx.rules().has(Fix::C34) && b.state(ctx) != 3 {
                 sound::free_extra_index(ctx)
             } else {

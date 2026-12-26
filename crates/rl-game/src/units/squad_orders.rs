@@ -346,7 +346,7 @@ pub fn collect_list(ctx: &mut Ctx, clan: u8, tag: u8) {
         sounded += 1;
         if kind(ctx) == 7 && (state(ctx, slot) == 0xb || state(ctx, slot) == 0xf) {
             let u = unit(ctx, slot as u32);
-            crate::sound::release_channel_at_jump(ctx, u.sound_addr());
+            crate::sound::release_channel_at_jump(ctx, u.index_place());
             sound_for_unit(ctx, slot, 0x16, 0);
         } else {
             sound_for_unit(ctx, slot, 8, 0);

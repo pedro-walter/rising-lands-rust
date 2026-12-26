@@ -1,5 +1,6 @@
 //! Small flag, counter and table helpers (P3-005). Roles are inferred from the callers.
 
+use crate::groups::List;
 use crate::layout::misc::PALETTE_ARG;
 use crate::layout::objectives::VICTORY_FLAG;
 use crate::layout::sprites::*;
@@ -74,19 +75,19 @@ pub fn log_append(ctx: &mut Ctx, a: u8, b: u8, c: u8) {
     LOG_COUNT.set(ctx, n.wrapping_add(1));
 }
 
-/// Guest `0x45da13`: moves the offset word at +4 of the record at `p` by `delta`: a negative one
+/// Guest `0x45da13`: moves the offset word of `list` by `delta`: a negative one
 /// is applied while the offset is not 0, a positive one while the offset plus 4 is below the
-/// word at +0.
-#[port(0x45da13, abi = "eax=p:u32, edx=delta:u16", check = 0x19f7_c11e, clobbers = "eflags")]
-pub fn scroll_offset(ctx: &mut Ctx, p: u32, delta: u16) {
+/// number of entries.
+#[port(0x45da13, abi = "eax=list:List, edx=delta:u16", check = 0x19f7_c11e, clobbers = "eflags")]
+pub fn scroll_offset(ctx: &mut Ctx, list: List, delta: u16) {
     let d = delta as i16;
-    let cur = ctx.rd16(p + 4);
+    let cur = list.word_4(ctx);
     if cur != 0 && d < 0 {
-        ctx.wr16(p + 4, cur.wrapping_add(delta));
+        list.set_word_4(ctx, cur.wrapping_add(delta));
     }
-    let cur = ctx.rd16(p + 4);
-    if (cur as i32 + 4) < ctx.rd16(p) as i32 && d > 0 {
-        ctx.wr16(p + 4, cur.wrapping_add(delta));
+    let cur = list.word_4(ctx);
+    if (cur as i32 + 4) < list.len(ctx) as i32 && d > 0 {
+        list.set_word_4(ctx, cur.wrapping_add(delta));
     }
 }
 

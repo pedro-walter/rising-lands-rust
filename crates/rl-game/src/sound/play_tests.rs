@@ -95,7 +95,7 @@ fn channel_of(ctx: &Ctx, ip: u32) -> Channel {
 /// Starts `key` on a new channel with `volume` and runs the pass that plays it.
 fn play_new(ctx: &mut Ctx, n: u32, key: u32, volume: u32) -> u32 {
     let ip = index(ctx, n);
-    assert_eq!(start_channel(ctx, key, BANK, ip, 0, volume), 1);
+    assert_eq!(start_channel(ctx, key, BANK, IndexPlace::At(ip), 0, volume), 1);
     start_waiting_channels(ctx);
     ip
 }
@@ -113,7 +113,7 @@ fn a_new_sound_is_stacked_then_played_on_a_fixed_channel() {
     let mut ctx = b.ctx();
     mixer_setup(&mut ctx);
     let ip = index(&mut ctx, 0);
-    assert_eq!(start_channel(&mut ctx, K1, BANK, ip, 7, 0x80), 1);
+    assert_eq!(start_channel(&mut ctx, K1, BANK, IndexPlace::At(ip), 7, 0x80), 1);
     let rec = channel_of(&ctx, ip);
     assert_eq!((ctx.rd32(ip), CHANNEL_TOP.get(&ctx), CHANNEL_STARTED.get(&ctx)), (0x14, 0x14, 1));
     assert_eq!((ctx.rd32(rec.addr), ctx.rd32(rec.addr + 4), rec.used(&ctx)), (K1, BANK, 2));
@@ -168,9 +168,9 @@ fn a_channel_without_room_for_a_pair_waits_or_ends_the_pass() {
     assert_eq!(ctx.rd32(ip), 0);
     // Both stacks full: the pass ends at the sound with a pair, leaving the one below.
     let below = index(&mut ctx, 1);
-    assert_eq!(start_channel(&mut ctx, K2, BANK, below, 0, 0x80), 1);
+    assert_eq!(start_channel(&mut ctx, K2, BANK, IndexPlace::At(below), 0, 0x80), 1);
     let above = index(&mut ctx, 2);
-    assert_eq!(start_channel(&mut ctx, K1, BANK, above, 0, 0x80), 1);
+    assert_eq!(start_channel(&mut ctx, K1, BANK, IndexPlace::At(above), 0, 0x80), 1);
     PAIRS_A_TOP.set(&mut ctx, 9);
     PAIRS_B_TOP.set(&mut ctx, 9);
     // The pair of the playing sound, which `find_pair_a` looks for, stays in the first ten.
@@ -220,7 +220,7 @@ fn the_music_is_copied_to_its_own_channel() {
     MUSIC_ON.set(&mut ctx, 0);
     let ip = index(&mut ctx, 0);
     // Volume 0 does not matter for the music: its word 0x100 sets the volume.
-    assert_eq!(start_channel(&mut ctx, MUSIC, BANK, ip, 0, 0), 1);
+    assert_eq!(start_channel(&mut ctx, MUSIC, BANK, IndexPlace::At(ip), 0, 0), 1);
     start_waiting_channels(&mut ctx);
     let m = MUSIC_CHANNEL;
     assert_eq!((MUSIC_ON.get(&ctx), CHANNEL_TOP.get(&ctx), PAIRS_A_TOP.get(&ctx)), (1, CHANNEL_TOP_EMPTY, -1));
@@ -235,7 +235,7 @@ fn the_music_is_copied_to_its_own_channel() {
     }
     // A second music request while one plays stays stacked.
     let other = index(&mut ctx, 1);
-    assert_eq!(start_channel(&mut ctx, MUSIC, BANK, other, 0, 0x100), 1);
+    assert_eq!(start_channel(&mut ctx, MUSIC, BANK, IndexPlace::At(other), 0, 0x100), 1);
     start_waiting_channels(&mut ctx);
     assert_eq!((ctx.rd32(other), ctx.rd32(holder)), (0x14, buf));
     // The master volume changes: the playing music is sent again.
@@ -285,13 +285,13 @@ fn an_extra_index_is_free_until_its_channel_plays_and_after_it_stopped() {
     let own = play_new(c, 0, K1, 0x80);
     assert_eq!(c.rd32(own), 0, "channel 0 plays for another");
     for _ in 0..40 {
-        let at = free_extra_index(c).unwrap();
+        let at = free_extra_index(c).unwrap().address();
         assert_eq!((at, c.rd32(at)), (EXTRA_INDEXES.at(0), u32::MAX));
-        assert_eq!(start_channel(c, K2, BANK, at, 0, 0x80), 1);
-        assert_eq!(free_extra_index(c), Some(EXTRA_INDEXES.at(1)), "taken while it waits");
+        assert_eq!(start_channel(c, K2, BANK, IndexPlace::At(at), 0, 0x80), 1);
+        assert_eq!(free_extra_index(c), Some(IndexPlace::At(EXTRA_INDEXES.at(1))), "taken while it waits");
         start_waiting_channels(c);
         assert_eq!((c.rd32(at), channel_of(c, at).used(c)), (1, 1), "beside the other");
-        assert_eq!(free_extra_index(c), Some(EXTRA_INDEXES.at(1)), "and while it plays");
+        assert_eq!(free_extra_index(c), Some(IndexPlace::At(EXTRA_INDEXES.at(1))), "and while it plays");
         let buf = buffer_of(c, at);
         mixer.lock().unwrap().voices.get_mut(&buf).unwrap().playing = false;
         start_waiting_channels(c);
@@ -299,18 +299,18 @@ fn an_extra_index_is_free_until_its_channel_plays_and_after_it_stopped() {
         assert_eq!((PAIRS_A_TOP.get(c), mixer.lock().unwrap().voices.len()), (0, 1), "the other goes on");
     }
     // A sound that the bank does not have takes no channel; an index beyond the records is free too.
-    let at = free_extra_index(c).unwrap();
-    assert_eq!(start_channel(c, 0x7777, BANK, at, 0, 0x80), 0);
-    assert_eq!((c.rd32(at), free_extra_index(c)), (u32::MAX, Some(at)));
+    let at = free_extra_index(c).unwrap().address();
+    assert_eq!(start_channel(c, 0x7777, BANK, IndexPlace::At(at), 0, 0x80), 0);
+    assert_eq!((c.rd32(at), free_extra_index(c)), (u32::MAX, Some(IndexPlace::At(at))));
     // Nor does a channel hold it that is not in use, whatever its record still says.
     c.wr32(at, 1);
     Channel::at(1).set_index_ptr(c, at);
-    assert_eq!((Channel::at(1).used(c), free_extra_index(c)), (0, Some(at)));
+    assert_eq!((Channel::at(1).used(c), free_extra_index(c)), (0, Some(IndexPlace::At(at))));
     // All four play: none is left.
     for i in 0..4 {
-        let at = free_extra_index(c).unwrap();
+        let at = free_extra_index(c).unwrap().address();
         assert_eq!(at, EXTRA_INDEXES.at(i));
-        assert_eq!(start_channel(c, K2, BANK, at, 0, 0x80), 1);
+        assert_eq!(start_channel(c, K2, BANK, IndexPlace::At(at), 0, 0x80), 1);
     }
     assert_eq!(free_extra_index(c), None);
 }
@@ -324,7 +324,7 @@ fn releasing_the_original_moves_a_duplicate_into_its_place() {
     let first = play_new(&mut ctx, 0, K1, 0x80);
     let second = play_new(&mut ctx, 1, K1, 0x80);
     let (a, dup) = (buffer_of(&ctx, first), buffer_of(&ctx, second));
-    release_channel_at(&mut ctx, first);
+    release_channel_at(&mut ctx, IndexPlace::At(first));
     assert_eq!(ctx.rd32(first), u32::MAX);
     // The duplicate took the holder of the first stack, and is not one of the second any more.
     let rec = channel_of(&ctx, second);
@@ -341,18 +341,18 @@ fn releasing_a_channel_by_index_does_nothing_for_stopped_or_free_ones() {
     let mut ctx = b.ctx();
     mixer_setup(&mut ctx);
     let ip = index(&mut ctx, 0);
-    release_channel_at(&mut ctx, ip);
-    release_channel_at_jump(&mut ctx, ip);
+    release_channel_at(&mut ctx, IndexPlace::At(ip));
+    release_channel_at_jump(&mut ctx, IndexPlace::At(ip));
     assert_eq!(ctx.rd32(ip), u32::MAX);
     // A stacked channel that never played is dropped off the stack.
-    assert_eq!(start_channel(&mut ctx, K1, BANK, ip, 0, 0x80), 1);
-    release_channel_at_jump(&mut ctx, ip);
+    assert_eq!(start_channel(&mut ctx, K1, BANK, IndexPlace::At(ip), 0, 0x80), 1);
+    release_channel_at_jump(&mut ctx, IndexPlace::At(ip));
     assert_eq!((ctx.rd32(ip), CHANNEL_TOP.get(&ctx)), (u32::MAX, CHANNEL_TOP_EMPTY));
     // A free record whose slot still names it is left as it is.
     let slot = index(&mut ctx, 1);
     ctx.wr32(slot, 3);
     Channel::at(3).set_index_ptr(&mut ctx, slot);
-    release_channel_at(&mut ctx, slot);
+    release_channel_at(&mut ctx, IndexPlace::At(slot));
     assert_eq!(ctx.rd32(slot), 3);
     assert!(mixer.lock().unwrap().voices.is_empty());
 }
@@ -365,7 +365,7 @@ fn release_all_releases_every_channel_and_leaves_the_registers_on_the_stack() {
     mixer_setup(&mut ctx);
     let first = play_new(&mut ctx, 0, K1, 0x80);
     let waiting = index(&mut ctx, 1);
-    assert_eq!(start_channel(&mut ctx, K2, BANK, waiting, 0, 0x80), 1);
+    assert_eq!(start_channel(&mut ctx, K2, BANK, IndexPlace::At(waiting), 0, 0x80), 1);
     // The jump enters the port below a return address: the three words are one further down.
     let sp = ctx.sp();
     release_all_channels_jump(&mut ctx, 0x11, 0x22, 0x33);
@@ -395,7 +395,7 @@ fn volume_zero_with_another_sound_releases_and_starts_nothing() {
     let mut ctx = b.ctx();
     mixer_setup(&mut ctx);
     let ip = play_new(&mut ctx, 0, K1, 0x80);
-    assert_eq!(start_channel(&mut ctx, K2, BANK, ip, 0, 0), 1);
+    assert_eq!(start_channel(&mut ctx, K2, BANK, IndexPlace::At(ip), 0, 0), 1);
     assert_eq!((ctx.rd32(ip), CHANNEL_TOP.get(&ctx)), (u32::MAX, CHANNEL_TOP_EMPTY));
 }
 
@@ -408,33 +408,33 @@ fn changing_a_volume() {
     let ip = play_new(&mut ctx, 0, K1, 0x80);
     let buf = buffer_of(&ctx, ip);
     VOLUMES_DIRTY.set(&mut ctx, 0);
-    set_channel_volume_jump(&mut ctx, ip, 0x100);
+    set_channel_volume_jump(&mut ctx, IndexPlace::At(ip), 0x100);
     let rec = channel_of(&ctx, ip);
     assert_eq!((rec.volume(&ctx), rec.volume_dirty(&ctx), VOLUMES_DIRTY.get(&ctx)), (0x100, 1, 1));
     start_waiting_channels_jump(&mut ctx);
     assert_eq!(mixer.lock().unwrap().voices[&buf].volume, -16);
     // Asking for the same key and bank again only changes the volume.
-    assert_eq!(start_channel(&mut ctx, K1, BANK, ip, 0, 0x40), 1);
+    assert_eq!(start_channel(&mut ctx, K1, BANK, IndexPlace::At(ip), 0, 0x40), 1);
     assert_eq!((rec.volume(&ctx), ctx.rd32(ip), CHANNEL_TOP.get(&ctx)), (0x40, 0, CHANNEL_TOP_EMPTY));
     // Volume 0 releases the channel, from the start request as well.
-    assert_eq!(start_channel(&mut ctx, K1, BANK, ip, 0, 0), 1);
+    assert_eq!(start_channel(&mut ctx, K1, BANK, IndexPlace::At(ip), 0, 0), 1);
     assert_eq!(ctx.rd32(ip), u32::MAX);
     assert!(!mixer.lock().unwrap().voices.contains_key(&buf));
     let ip = play_new(&mut ctx, 1, K1, 0x80);
-    set_channel_volume(&mut ctx, ip, 0);
+    set_channel_volume(&mut ctx, IndexPlace::At(ip), 0);
     assert_eq!(ctx.rd32(ip), u32::MAX);
     // Nothing for a stopped index, or a free record.
-    set_channel_volume(&mut ctx, ip, 5);
+    set_channel_volume(&mut ctx, IndexPlace::At(ip), 5);
     let slot = index(&mut ctx, 2);
     ctx.wr32(slot, 3);
     Channel::at(3).set_volume(&mut ctx, 1);
-    set_channel_volume(&mut ctx, slot, 5);
+    set_channel_volume(&mut ctx, IndexPlace::At(slot), 5);
     assert_eq!(Channel::at(3).volume(&ctx), 1);
     // A stacked record keeps the new volume but nothing is marked for sending.
     let waiting = index(&mut ctx, 3);
-    assert_eq!(start_channel(&mut ctx, K1, BANK, waiting, 0, 0x80), 1);
+    assert_eq!(start_channel(&mut ctx, K1, BANK, IndexPlace::At(waiting), 0, 0x80), 1);
     VOLUMES_DIRTY.set(&mut ctx, 0);
-    set_channel_volume(&mut ctx, waiting, 0x20);
+    set_channel_volume(&mut ctx, IndexPlace::At(waiting), 0x20);
     assert_eq!((channel_of(&ctx, waiting).volume(&ctx), VOLUMES_DIRTY.get(&ctx)), (0x20, 0));
 }
 
@@ -444,8 +444,8 @@ fn the_musics_volume_is_stored_but_never_releases_it() {
     let mut ctx = b.ctx();
     mixer_setup(&mut ctx);
     let ip = index(&mut ctx, 0);
-    assert_eq!(start_channel(&mut ctx, MUSIC, BANK, ip, 0, 0x100), 1);
-    set_channel_volume(&mut ctx, ip, 0);
+    assert_eq!(start_channel(&mut ctx, MUSIC, BANK, IndexPlace::At(ip), 0, 0x100), 1);
+    set_channel_volume(&mut ctx, IndexPlace::At(ip), 0);
     assert_eq!((channel_of(&ctx, ip).volume(&ctx), ctx.rd32(ip)), (0, 0x14));
 }
 
@@ -458,26 +458,26 @@ fn another_sound_takes_over_a_channel() {
     let ip = play_new(&mut ctx, 0, K1, 0x80);
     let old = buffer_of(&ctx, ip);
     CHANNEL_STARTED.set(&mut ctx, 0);
-    assert_eq!(start_channel(&mut ctx, K2, BANK, ip, 0, 0x100), 1);
+    assert_eq!(start_channel(&mut ctx, K2, BANK, IndexPlace::At(ip), 0, 0x100), 1);
     let rec = channel_of(&ctx, ip);
     assert_eq!((ctx.rd32(ip), rec.used(&ctx), CHANNEL_STARTED.get(&ctx)), (0x14, 2, 1));
     assert_eq!((ctx.rd32(rec.addr), rec.volume(&ctx), rec.index_ptr(&ctx)), (K2, 0x100, ip));
     assert!(!mixer.lock().unwrap().voices.contains_key(&old));
     // On a record that only waits, the new sound is set up in place.
-    assert_eq!(start_channel(&mut ctx, K1, BANK, ip, 0, 0x40), 1);
+    assert_eq!(start_channel(&mut ctx, K1, BANK, IndexPlace::At(ip), 0, 0x40), 1);
     assert_eq!((ctx.rd32(ip), CHANNEL_TOP.get(&ctx), ctx.rd32(rec.addr)), (0x14, 0x14, K1));
 
     // A full stack: a new sound cannot be had, nor a replacement of a playing one.
     let playing = play_new(&mut ctx, 1, K2, 0x80);
     CHANNEL_TOP.set(&mut ctx, CHANNEL_TOP_MAX);
     let fresh = index(&mut ctx, 2);
-    assert_eq!(start_channel(&mut ctx, K1, BANK, fresh, 0, 0x80), 0);
+    assert_eq!(start_channel(&mut ctx, K1, BANK, IndexPlace::At(fresh), 0, 0x80), 0);
     assert_eq!(ctx.rd32(fresh), u32::MAX);
-    assert_eq!(start_channel(&mut ctx, K1, BANK, playing, 0, 0x80), 0);
+    assert_eq!(start_channel(&mut ctx, K1, BANK, IndexPlace::At(playing), 0, 0x80), 0);
     assert_eq!(ctx.rd32(playing), u32::MAX);
     // A key the bank does not have pops the record again.
     CHANNEL_TOP.set(&mut ctx, CHANNEL_TOP_EMPTY);
-    assert_eq!(start_channel(&mut ctx, 0xdead, BANK, fresh, 0, 0x80), 0);
+    assert_eq!(start_channel(&mut ctx, 0xdead, BANK, IndexPlace::At(fresh), 0, 0x80), 0);
     assert_eq!((ctx.rd32(fresh), CHANNEL_TOP.get(&ctx)), (u32::MAX, CHANNEL_TOP_EMPTY));
 }
 
@@ -509,12 +509,12 @@ fn start_in_bank_picks_the_bank_by_id() {
         ctx.wr16(at + 4, 4);
         ctx.wr32(at + 0xc, ENTRIES);
         let ip = index(&mut ctx, id);
-        assert_eq!(start_in_bank(&mut ctx, id, K1, ip, 0x1234_56ab, 0x80), 0xab);
+        assert_eq!(start_in_bank(&mut ctx, id, K1, IndexPlace::At(ip), 0x1234_56ab, 0x80), 0xab);
         let rec = channel_of(&ctx, ip);
         assert_eq!((ctx.rd32(rec.addr + 4), ctx.rd32(rec.addr + 0xc), rec.volume(&ctx)), (at, 0xab, 0x80));
     }
     let ip = index(&mut ctx, 9);
-    assert_eq!(start_in_bank(&mut ctx, 0x43, K1, ip, 0x1234_56ab, 0x80), 0x1234_56ab);
+    assert_eq!(start_in_bank(&mut ctx, 0x43, K1, IndexPlace::At(ip), 0x1234_56ab, 0x80), 0x1234_56ab);
     assert_eq!((ctx.rd32(ip), CHANNEL_TOP.get(&ctx)), (u32::MAX, 0x16));
 }
 

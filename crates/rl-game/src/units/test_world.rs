@@ -5,6 +5,7 @@
 //! route search, a table of effects ([`effects`]), and a sound bank that knows every unit sound,
 //! so that a started sound can be read back with [`sound_of`]. [`battlefield`] adds what fighting needs.
 
+use crate::groups::List;
 use crate::layout::TICK_COUNTER;
 use crate::layout::ai::{HANDLER_TABLES, Squad, SquadHandlers};
 use crate::layout::buildings::{Building, BuildingFootprint, BuildingType};
@@ -327,7 +328,7 @@ pub fn stocks(ctx: &Ctx, clan: u8) -> (u16, u16, u16) {
 /// Puts pieces (kind 2 entries) of value `v` in the unit's load.
 pub fn give(ctx: &mut Ctx, u: Unit, v: u16, n: u32) {
     for _ in 0..n {
-        crate::groups::add_inline(ctx, u.load_len_addr(), 2, v);
+        crate::groups::add_inline(ctx, List::from_address(u.load_len_addr()), 2, v);
     }
 }
 
@@ -395,7 +396,7 @@ pub fn watchers(ctx: &Ctx, clan: u8, tile: u16) -> u8 {
 
 /// Starts sound `extra` of the unit's type, barely audible (volume 1).
 pub fn play(ctx: &mut Ctx, u: Unit, extra: u32) {
-    crate::sound::start_in_bank(ctx, 0x50, (u.kind(ctx) as u32) << 16 | extra, u.sound_addr(), 0, 1);
+    crate::sound::start_in_bank(ctx, 0x50, (u.kind(ctx) as u32) << 16 | extra, u.index_place(), 0, 1);
     assert_eq!(sound_of(ctx, u), Some((extra, 1)));
 }
 

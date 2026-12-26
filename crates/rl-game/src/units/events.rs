@@ -24,7 +24,7 @@ fn rec(ctx: &Ctx, slot: u16) -> Unit {
 fn start_unit_sound(ctx: &mut Ctx, code: u32, u: Unit, ecx: u32, volume: u32) {
     if u.sound(ctx) == u32::MAX {
         let key = code | (u.kind(ctx) as u32) << 16;
-        sound::start_in_bank(ctx, 0x50, key, u.sound_addr(), ecx, volume);
+        sound::start_in_bank(ctx, 0x50, key, u.index_place(), ecx, volume);
     }
 }
 
@@ -105,7 +105,7 @@ pub fn group_action(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) {
         1 => {
             let found = free_in_rings(ctx, tile0 as u32, target);
             if found & 0xffff != 0xffff {
-                let r = groups::remove(ctx, list.addr, mode, target);
+                let r = groups::remove(ctx, list, mode, target);
                 let moved = r as u16;
                 let a = rec(ctx, moved);
                 let to = found as u16;
@@ -179,8 +179,8 @@ pub fn group_action(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) {
             rescan_and_paint(ctx, a, tile);
         }
         2 => {
-            while groups::count_matching(ctx, list.addr, 2, target) & 0xffff != 0 {
-                groups::remove(ctx, list.addr, 2, target);
+            while groups::count_matching(ctx, list, 2, target) & 0xffff != 0 {
+                groups::remove(ctx, list, 2, target);
                 tiles::add_marker(ctx, tile0, target as u8);
             }
         }

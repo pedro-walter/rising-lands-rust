@@ -31,7 +31,7 @@ pub(crate) fn spawn_into(ctx: &mut Ctx, slot: u16, kind: u8, owner: u8) {
         unit = spawn(ctx, c & 0xffff, 1, kind, owner);
     }
     set_state(ctx, unit as u16, 0xe);
-    groups::add(ctx, b.members().addr, 1, unit as u16);
+    groups::add(ctx, b.members(), 1, unit as u16);
 }
 
 /// Guest `0x464a82`: at the first building in the slots of clan `clan` (ten words, none being

@@ -6,12 +6,12 @@
 use crate::buildings;
 use crate::buildings::upkeep;
 use crate::clan_tables;
-use crate::groups;
+use crate::groups::{self, List};
 use crate::layout::buildings::{Building, CLAN_BUILDING, EXTENT_ADJUST, TYPE_8_LIMIT};
 use crate::layout::economy::Storage;
 use crate::layout::map::VIEW_X;
 use crate::layout::sprites::VIEW_LIMITS;
-use crate::layout::units::{LIST_OWNER, MemberList};
+use crate::layout::units::LIST_OWNER;
 use crate::layout::video::VIEW_OFFSET_BYTE;
 use crate::minimap;
 use crate::port::{Ctx, Mem, port};
@@ -40,8 +40,8 @@ pub const GAUGE_BUILDING: Global<u16> = Global::new(0x496ac4);
 pub const GAUGE_BY_MINIMAP: Global<u8> = Global::new(0x497285);
 
 /// The list of members of building `id` (the group list at +0xc of its record).
-fn members(id: u16) -> u32 {
-    Building::at(id as u32).members().addr
+fn members(id: u16) -> List {
+    Building::at(id as u32).members()
 }
 
 /// Guest `0x401729`: the occupants row of building `id`. Draws the building's mark tinted in its
@@ -249,12 +249,12 @@ pub fn draw_progress_gauge(ctx: &mut Ctx) {
 )]
 pub fn draw_group_row(ctx: &mut Ctx, x: u16, y: u16, slot: u16) {
     let list = units::ops::member_list(ctx, slot);
-    if MemberList::from_addr(list).slots(ctx) == 1 {
+    if list.slots(ctx) == 1 {
         return;
     }
     let mut y = y;
     let mut i: u32 = 0;
-    while (i as u16) < MemberList::from_addr(list).slots(ctx) {
+    while (i as u16) < list.slots(ctx) {
         let kind = groups::kind_at(ctx, list, i as u16) as u8;
         match kind {
             1 => {
@@ -312,8 +312,8 @@ pub fn draw_member_rows(ctx: &mut Ctx, x: u32, y: u32, ebx: u32) {
         ctx.wr32(esp + 0x24, ebx);
         ctx.wr32(esp + 0x14, y);
         let list = buildings::field_0c_addr(ctx, id);
-        let n = MemberList::from_addr(list).slots(ctx);
-        ctx.wr32(esp + 0xc, (list & 0xffff_0000) | n as u32);
+        let n = list.slots(ctx);
+        ctx.wr32(esp + 0xc, (list.address() & 0xffff_0000) | n as u32);
         let (mut x, mut y) = (x, y);
         let mut i: u32 = 0;
         ctx.wr32(esp + 0x1c, i);
@@ -774,7 +774,7 @@ mod tests {
     fn building(ctx: &mut Ctx, units: &[u16]) {
         let rec = Building::at(0);
         rec.set_owner(ctx, 1);
-        let list = MemberList::from_addr(members(0));
+        let list = MemberList::from_addr(members(0).address());
         list.set_len(ctx, units.len() as u16);
         list.set_slots(ctx, units.len() as u16);
         for (i, &u) in units.iter().enumerate() {

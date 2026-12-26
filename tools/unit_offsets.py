@@ -9,6 +9,10 @@ follows the plain addresses of these records (`UNITS_PTR.get(..)`, `unit(..).add
 a number that lies in a table, a function that returns one, a parameter that is given one somewhere)
 and reports each offset added to one.
 
+It also counts where the code takes the address that the original has for a building or a list (`.address()`
+and its like, P6-62): ports get the building or a handle of a list, a sound's place or a saved occupant. The
+compiler sees to it that nobody takes one in another way (`view!`, sealed).
+
 It works on names, not on types, so it can miss an address that takes another way (through a stack
 slot, say). What it reports and must stay is in ALLOWED, with the reason.
 
@@ -30,6 +34,9 @@ ALLOWED = {
     ("ai/saveload_tests.rs", "scribble"): (2, "fills any block of memory, whatever it holds"),
     ("buildings/helper_tests.rs", "static_tables_and_address_helpers"): (2, "two ports that return an address, compared with the original's"),
     ("buildings/helper_tests.rs", "progress_percentages_and_footprints"): (1, "the same: the address is left in the upper half of EAX"),
+    ("groups/tests.rs", "an_address_in_a_register_tells_whose_list_it_is"): (2, "handles, compared with the original's addresses"),
+    ("map/regions.rs", "a_saved_occupant_lies_in_its_building_or_unit"): (6, "the same"),
+    ("sound/tests.rs", "a_channel_index_is_kept_by_its_building_or_unit"): (5, "the same"),
     ("players.rs", "in_memory"): (1, "a whole record out of the original's memory, for the host"),
     ("players.rs", "change_in_memory"): (1, "the same, back into it"),
     ("players.rs", "beyond"): (1, "a clan without a record: the memory after the records"),
@@ -38,9 +45,38 @@ ALLOWED = {
     ("players/tests.rs", "a_clan_without_a_record_has_the_bytes_after_the_records"): (4, "looks at the memory after the records"),
 }
 
+# Where the code takes the address that the original has for a building, a clan's list or a member list, and does more
+# with it than keep its upper bytes in a register's (P6-62). No port reads or writes a record by one. (file, function):
+# (how many, why)
+JUNK = "left over in ESI or EDI, as in the original: its upper half goes into a result, for a few types EDI is a column"
+ADDRESSES = {
+    ("groups.rs", "address"): (2, "the handle's own"),
+    ("groups.rs", "into_reg"): (1, "the register of a recorded call"),
+    ("groups.rs", "has_plain_unit"): (1, "what the scan leaves in EAX"),
+    ("sound.rs", "address"): (1, "the handle's own"),
+    ("sound.rs", "into_reg"): (1, "the register of a recorded call"),
+    ("sound.rs", "start_channel"): (2, "a channel remembers the place of its index, in memory and in the hashes"),
+    ("map/regions.rs", "address"): (1, "the handle's own"),
+    ("map/regions.rs", "into_reg"): (1, "the register of a recorded call"),
+    ("savegame.rs", "read_building"): (1, "the host reads the file into the record"),
+    ("savegame.rs", "write_building"): (1, "the host writes the record to the file"),
+    ("input/slot_row.rs", "handle"): (1, "whether there is a list: a clan's row of the heap table may be null"),
+    ("ai/squad_steps.rs", "grant_workers"): (1, "EBX, which `has_room` reads for no unit"),
+    ("ai/war.rs", "add_worker"): (1, "the same"),
+    ("buildings.rs", "kind"): (1, "the offset in the table, its upper bytes"),
+    ("buildings/crew.rs", "step"): (1, JUNK),
+    ("buildings/crew.rs", "finish"): (1, JUNK),
+    ("buildings/events.rs", "remove_building"): (1, JUNK),
+    ("buildings/orders.rs", "order_unit"): (1, JUNK),
+    ("buildings/traffic.rs", "finish_training"): (1, JUNK),
+    ("buildings/training.rs", "feed_group_units"): (2, JUNK),
+    ("buildings/kind_step.rs", "fire"): (1, "left over in ESI: an offset of the shot for a facing that is none, as in the original"),
+    ("units/work.rs", "k5_work"): (1, "a unit's, in ECX, which `entry_field` gives back for a field that it does not know: not here"),
+}
+
 # The computer clans: their state, economy and battles, squads, tasks and the script's nodes, monster waves.
 AI = "ClanState|AiClan|AiClanB|AiClanC|AiEcon|AiZone|ZoneTarget|Squad|Task|ScriptNode|WaveTimer|MonsterOrder"
-HANDLE = rf"(?:Unit|MemberList|UnitStats|Building|BuildingType|BuildingFootprint|Player|GrudgeEvent|ListHeader|ListEntry|{AI})"
+HANDLE = rf"(?:Unit|MemberList|List|ClanList|UnitStats|Building|BuildingType|BuildingFootprint|Player|GrudgeEvent|ListHeader|ListEntry|{AI})"
 BASES = rf"(?:UnitStats|Building|BuildingType|BuildingFootprint|GrudgeEvent|HostileActs|PairFlag|{AI})::BASE"
 # Their tables that are no records: each has an `addr`, like a record. TASK_LISTS is an address itself.
 ARRAYS = "SQUAD_HEADS|CLAN_STATE_TAIL|TASKS_HEADER|SCRIPT_ENTRIES|SITE_COUNT|SITE_TILES|SITE_MASKS|SITE_OCCUPANTS|AI_RADII"
@@ -54,6 +90,8 @@ TABLES += [(0x50A9BC, 0x50B18C - 0x50A9BC), (0x50B18C, 0x50C612 - 0x50B18C), (0x
 # A number that may be an address: `0x51ba80`, also `0x51ba80_u32` and `0x0051_ba80`.
 NUMBER = r"0x(?:00)?[0-9a-f]{2}_?[0-9a-f]{4}(?:_?u32)?\b"
 # The methods that make a record of a record; `target(ctx)` and `entry(ctx)` read a field.
+# The methods that give a building's, a clan list's or a list's address in the original (P6-62).
+ADDRESS = r"\.(?:address|members_address|sound_address)\(\)"
 METHOD = r"\.(?:target\((?!ctx)|entry\(ctx, )"
 LAYOUT = set()
 CALL = re.compile(r"(?<![\w.])((?:\w+::)*\w+)\(")
@@ -191,6 +229,20 @@ def analyse(src):
     return out
 
 
+def addresses(src):
+    """The uses of a building's or a list's address in the code, but for those that keep only upper bytes."""
+    out = collections.defaultdict(list)
+    for p in sorted(src.rglob("*.rs")):
+        rel = p.relative_to(src).as_posix()
+        if rel.startswith("layout/"):
+            continue
+        for f, code in functions(rel, p.read_text()):
+            for m in re.finditer(rf"{ADDRESS}|\.slot_address\(", f.body):
+                if not f.test and not re.match(r"\s*& (?:!0xff|0xffff_0000)\b", f.body[m.end() :]):
+                    out[rel, f.name].append(code.count("\n", 0, f.line + m.start()) + 1)
+    return out
+
+
 def scan(f, callees, returns_raw, fields):
     s = f.body
     handles = {n for n, t in f.params if re.fullmatch(HANDLE, t)} | set(ARRAYS.split("|"))
@@ -213,7 +265,7 @@ def scan(f, callees, returns_raw, fields):
         m = re.match(rf"(?:{ARRAYS})\.at\(", e)
         if m:
             return tail("r", e[closing(e, m.end() - 1) + 1 :])
-        m = re.match(r"(?:self|\w)\.(\w+)(?=$|\.(?:addr|load|members|offset|wrapping_add)\b| \+)", e)
+        m = re.match(r"(?:self|\w)\.(\w+)(?=$|\.(?:addr|address|members_address|sound_address|load|members|offset|wrapping_add)\b| \+)", e)
         if m and m[1] in fields.handles | fields.raw:
             return tail("h" if m[1] in fields.handles else "r", e[m.end() :])
         m = re.match(r"(?:\w+::)*(?:UNITS|(?:SAVED_)?PLAYERS)_PTR\.get\(", e)
@@ -243,7 +295,7 @@ def scan(f, callees, returns_raw, fields):
                 if id(g) in returns_raw:
                     return tail("r", rest)
             return None
-        m = re.match(r"[\w]+(?:\.\w+)*?(?=\.(?:addr|load|members|wrapping_add|offset|target|entry)\b| \+)", e)
+        m = re.match(r"[\w]+(?:\.\w+)*?(?=\.(?:addr|address|members_address|sound_address|load|members|wrapping_add|offset|target|entry)\b| \+)", e)
         if m and m[0] in handles | raw:
             return tail("h" if m[0] in handles else "r", e[m.end() :])
         return None
@@ -257,6 +309,8 @@ def scan(f, callees, returns_raw, fields):
                 rest = rest[closing(rest, rest.index("(")) + 1 :]
             elif k == "h" and (m := re.match(r"\.(?:load|members)\(\)", rest)):
                 rest = rest[m.end() :]
+            elif k == "h" and (m := re.match(ADDRESS, rest)):
+                k, rest = "r", rest[m.end() :]
             elif k == "h" and re.fullmatch(r"\.addr", rest) or k == "h" and re.match(r"\.addr(?=\.wrap| \+)", rest):
                 k, rest = "r", rest[5:]
             elif k == "r" and (m := re.match(r"\.wrapping_add\(", rest)):
@@ -325,12 +379,12 @@ def scan(f, callees, returns_raw, fields):
     # An offset added to an address: each access counts once, at the start of its address.
     hits = set()
     names = "|".join(sorted(map(re.escape, raw | closures), key=len, reverse=True))
-    starts = [r"(?:\w+::)*(?:UNITS|(?:SAVED_)?PLAYERS)_PTR\.get\(", rf"(?:\w+::)*{BASES}\b", r"\w+(?:\.(?:load|members)\(\))?\.addr\b"]
+    starts = [r"(?:\w+::)*(?:UNITS|(?:SAVED_)?PLAYERS)_PTR\.get\(", rf"(?:\w+::)*{BASES}\b", rf"\w+(?:\.(?:load|members)\(\))?(?:\.addr\b|{ADDRESS})"]
     starts += [rf"(?:\w+::)*(?:{ARRAYS})\.at\(", r"(?:\w+::)+TASK_LISTS\b", rf"(?:\w+::)+(?:{ARRAYS})\.addr\b"]
     starts += [rf"(?:\w+::)*(?:unit|{HANDLE}::(?:from_addr|at))\("]
     starts.append(rf"(?:{'|'.join(sorted(map(re.escape, handles), key=len, reverse=True))})(?=\.offset\(|{METHOD})")
     if fields.handles:
-        starts.append(rf"(?:self|\w)\.(?:{'|'.join(fields.handles)})(?:\.(?:load|members)\(\))?\.addr\b")
+        starts.append(rf"(?:self|\w)\.(?:{'|'.join(fields.handles)})(?:\.(?:load|members)\(\))?(?:\.addr\b|{ADDRESS})")
     if fields.raw:
         starts.append(rf"(?:self|\w)\.(?:{'|'.join(fields.raw)})\b(?!\()")
     calls = {m[1] for m in CALL.finditer(s) if from_layout(m[1]) or any(id(g) in returns_raw or re.fullmatch(HANDLE, g.ret) for g in callees(f, m[1]))}
@@ -345,7 +399,9 @@ def scan(f, callees, returns_raw, fields):
         head = s[m.start() : i]
         while n := re.match(rf"\.offset\(|\.(?:load|members)\(|{METHOD}", s[i:]):
             i = closing(s, s.index("(", i)) + 1
-        if s.startswith(".addr", i) and not re.match(r"\w", s[i + 5 : i + 6]):
+        if n := re.match(ADDRESS, s[i:]):
+            i += n.end()
+        elif s.startswith(".addr", i) and not re.match(r"\w", s[i + 5 : i + 6]):
             i += 5
         if kind(s[m.start() : i]) != "r":
             continue
@@ -410,6 +466,12 @@ def main():
         if len(per.get(key, [])) < n:
             bad += 1
             print(f"{key[0]}: {key[1]}: ALLOWED says {n}, {len(per.get(key, []))} found; lower it in {pathlib.Path(__file__).name}")
+    taken = addresses(args.src)
+    for key in sorted(taken.keys() | ADDRESSES.keys()):
+        n, want = len(taken.get(key, [])), ADDRESSES.get(key, (0, ""))[0]
+        if n != want:
+            bad += 1
+            print(f"{key[0]}:{','.join(map(str, taken.get(key, [])))}: {key[1]}: takes {n} addresses of buildings or lists, ADDRESSES says {want}; pass the building or the `List`, `IndexPlace`, `SavedOccupant`")
     if not bad:
         print(f"no raw offset into a unit, building, player or computer clan's record outside layout/ ({sum(n for n, _ in ALLOWED.values())} allowed)")
     return 1 if bad else 0

@@ -1,6 +1,8 @@
 //! The unit table and unit stats. `docs/re/DEBUG.md`, `docs/re/THIEF.md`,
 //! `docs/re/OBJECTIVES.md`.
 
+use crate::groups::List;
+use crate::sound::IndexPlace;
 use rl_mem::{Global, Mem, view};
 
 /// Pointer to the unit records ([`Unit`]); slot 0 is unused. `docs/re/DEBUG.md`.
@@ -248,14 +250,24 @@ view! {
 
 impl Unit {
     /// The unit's load as a group list.
-    pub const fn load(self) -> MemberList {
+    pub const fn load(self) -> List {
+        List::Unit(self)
+    }
+
+    /// Where the index of the unit's sound channel is.
+    pub const fn index_place(self) -> IndexPlace {
+        IndexPlace::Unit(self)
+    }
+
+    /// The load where the units are, in memory.
+    pub const fn load_record(self) -> MemberList {
         MemberList::from_addr(self.load_len_addr())
     }
 }
 
 view! {
-    /// A group list ([`crate::groups`]), 0x68 bytes: a unit's load ([`Unit::load`]) and the records of
-    /// [`GROUP_TABLE`]. A load's fields have names in [`Unit`] as well.
+    /// A group list ([`crate::groups::List`]) in memory, 0x68 bytes: a unit's load ([`Unit::load`]) and the
+    /// records of [`GROUP_TABLE`]. A load's fields have names in [`Unit`] as well.
     pub MemberList, stride 0x68 {
         /// Entries in use.
         len: u16 @ 0x0,
@@ -265,6 +277,8 @@ view! {
         word_4: u16 @ 0x4,
         /// The entries: a unit slot, a marker kind, ..
         values: [u16; 30] @ 0x6,
+        /// [`MemberList::values`] by single bytes.
+        value_bytes: [u8; 60] @ 0x6,
         /// What each entry is: 1 a unit, 2 a gathered piece; 0 free.
         kinds: [u8; 30] @ 0x42,
         /// The room taken, compared with [`MemberList::slots`].

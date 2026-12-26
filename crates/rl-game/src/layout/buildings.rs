@@ -4,7 +4,8 @@
 //! that reads the zero pages after the image (F03 in `docs/FIXES.md`), which every `rl_mem`
 //! backend reproduces.
 
-use crate::layout::units::MemberList;
+use crate::groups::List;
+use crate::sound::IndexPlace;
 use rl_mem::{Array, Global, view};
 
 /// [`Building::owner`] while the building is under construction.
@@ -48,12 +49,54 @@ pub const TURRET_RANGE_BUILDINGS: Global<u16> = Global::new(0x495bfe);
 /// also written by `0x41effd`. Role *unverified*.
 pub const CLAN_4DFAB8: Global<u8> = Global::new(0x4dfab8);
 
-/// Base of the two-dimensional table whose address is returned by `0x41c734`.
-pub const BUILDING_TABLE_4DD6E8: u32 = 0x4dd6e8;
+/// The building types that have a list in a clan's row of [`ClanList`].
+pub const CLAN_LIST_KINDS: u32 = 22;
 
 view! {
-    /// A slot of the entity table: 1000 records of 0x114 bytes. `docs/re/DEBUG.md`.
-    pub Building @ 0x49a0c8, stride 0x114, count 1000 {
+    /// What the buildings of a type can make: a member list ([`crate::groups`]) for each clan and type, right behind
+    /// the buildings. `0x41c734` gives the address of one.
+    pub ClanList @ 0x4dd6e8, sealed, stride 0x68, count 4 * CLAN_LIST_KINDS {
+        /// As in [`crate::layout::units::MemberList`], all of them.
+        len: u16 @ 0x0,
+        slots: u16 @ 0x2,
+        word_4: u16 @ 0x4,
+        values: [u16; 30] @ 0x6,
+        value_bytes: [u8; 60] @ 0x6,
+        kinds: [u8; 30] @ 0x42,
+        count: u16 @ 0x66,
+    }
+}
+
+impl ClanList {
+    /// The list of building type `kind` of `clan`; neither is checked.
+    pub const fn of(clan: u8, kind: u8) -> ClanList {
+        ClanList::at(clan as u32 * CLAN_LIST_KINDS + kind as u32)
+    }
+
+    /// The list whose record the original has at `addr`, if one starts there.
+    pub const fn from_address(addr: u32) -> Option<ClanList> {
+        match index_at(addr, Self::BASE, Self::STRIDE, Self::COUNT) {
+            Some(i) => Some(ClanList::at(i)),
+            None => None,
+        }
+    }
+
+    /// Where the original has the record: only for what a register or the stack of the original holds.
+    pub const fn address(self) -> u32 {
+        self.addr
+    }
+}
+
+/// The index of the record that starts at `addr` in a table of `count` records.
+const fn index_at(addr: u32, base: u32, stride: u32, count: u32) -> Option<u32> {
+    let off = addr.wrapping_sub(base);
+    if off < stride * count && off.is_multiple_of(stride) { Some(off / stride) } else { None }
+}
+
+view! {
+    /// A slot of the entity table: 1000 records of 0x114 bytes. `docs/re/DEBUG.md`. Which one it is goes from port to
+    /// port, not its address (P6-62): the fields' addresses stay in this module.
+    pub Building @ 0x49a0c8, sealed, stride 0x114, count 1000 {
         /// First byte, initialised to `0xff`.
         slot_flag: u8 @ 0x0,
         /// Tile, `y << 8 | x`.
@@ -71,7 +114,7 @@ view! {
         /// the building.
         progress: u16 @ 0xa,
         /// The building's members, a group list ([`crate::groups`]) that starts here: read and written
-        /// through [`Building::members`].
+        /// through [`Building::members`] and [`List`].
         members_len: u16 @ 0xc,
         members_slots: u16 @ 0xe,
         members_word_4: u16 @ 0x10,
@@ -143,8 +186,63 @@ view! {
 
 impl Building {
     /// The building's members as a group list.
-    pub const fn members(self) -> MemberList {
-        MemberList::from_addr(self.members_len_addr())
+    pub const fn members(self) -> List {
+        List::Building(self)
+    }
+
+    /// Where the index of the building's sound channel is.
+    pub const fn index_place(self) -> IndexPlace {
+        IndexPlace::Building(self)
+    }
+
+    /// Where the original has the record: for what a register or the stack of the original holds, and for the
+    /// host's file calls. No port reads or writes a field by it.
+    pub const fn address(self) -> u32 {
+        self.addr
+    }
+
+    /// [`Building::address`] of the member list.
+    pub const fn members_address(self) -> u32 {
+        self.members_len_addr()
+    }
+
+    /// [`Building::address`] of [`Building::sound`].
+    pub const fn sound_address(self) -> u32 {
+        self.sound_addr()
+    }
+
+    /// The building whose member list the original has at `addr`, if it is one of the table's.
+    pub const fn with_members_at(addr: u32) -> Option<Building> {
+        Self::with_field_at(addr, Building::at(0).members_len_addr())
+    }
+
+    /// The building whose [`Building::sound`] the original has at `addr`, if it is one of the table's.
+    pub const fn with_sound_at(addr: u32) -> Option<Building> {
+        Self::with_field_at(addr, Building::at(0).sound_addr())
+    }
+
+    /// The building and the index of the word of its [`Building::slots`] that the original has at `addr`, if it is
+    /// one of the table's.
+    pub const fn with_slot_at(addr: u32) -> Option<(Building, u32)> {
+        let off = addr.wrapping_sub(Building::at(0).slots_addr(0));
+        let (id, at) = (off / Self::STRIDE, off % Self::STRIDE);
+        if id < Self::COUNT && at < 2 * Self::SLOTS_LEN && at.is_multiple_of(2) {
+            Some((Building::at(id), at / 2))
+        } else {
+            None
+        }
+    }
+
+    /// [`Building::address`] of word `i` of [`Building::slots`].
+    pub const fn slot_address(self, i: u32) -> u32 {
+        self.slots_addr(i)
+    }
+
+    const fn with_field_at(addr: u32, first: u32) -> Option<Building> {
+        match index_at(addr, first, Self::STRIDE, Self::COUNT) {
+            Some(id) => Some(Building::at(id)),
+            None => None,
+        }
     }
 }
 

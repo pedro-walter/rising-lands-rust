@@ -16,7 +16,7 @@ use crate::units::kinds::class_10_11;
 /// type 0x15 needs a unit of a plain type, type 2 that or a unit of type 9, any other type a
 /// unit of type 9 ([`groups::has_plain_unit`], [`groups::count_matching`]).
 pub(crate) fn has_group_units(ctx: &mut Ctx, rec: Building, kind: u8) -> bool {
-    let list = rec.members().addr;
+    let list = rec.members();
     if kind == 0x15 {
         return groups::has_plain_unit(ctx, list) & 0xff != 0;
     }

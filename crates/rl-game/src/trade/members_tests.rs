@@ -5,6 +5,7 @@ use super::{
     countdown, find_slot_member, hand_over_offered_units, release_slot_members, remove_from_slots, reset_partner,
 };
 use crate::groups;
+use crate::groups::List;
 use crate::layout::TICK_COUNTER;
 use crate::layout::messages::MSG_WRITE;
 use crate::layout::trade::*;
@@ -82,10 +83,10 @@ fn removing_a_unit_takes_it_off_every_slot_building_of_the_owner() {
     let second = slot_house(c, OTHER, 3, 2);
     let mine = slot_house(c, HUMAN, 0, 3);
     for (kind, value) in [(6, 10), (1, 10), (1, 12), (1, 10), (1, 10)] {
-        groups::add(c, list(a), kind, value);
+        groups::add(c, List::from_address(list(a)), kind, value);
     }
-    groups::add(c, list(second), 1, 10);
-    groups::add(c, list(mine), 1, 10);
+    groups::add(c, List::from_address(list(second)), 1, 10);
+    groups::add(c, List::from_address(list(mine)), 1, 10);
     remove_from_slots(c, 1, 10);
     // The entry moved into a removed one's place is skipped.
     assert_eq!(entries(c, list(a)), [(6, 10), (1, 12), (1, 10)]);
@@ -106,7 +107,7 @@ fn the_offered_units_go_to_nobody_from_the_first_slot_building() {
     member(c, second, 20, 4, 0x2020);
     // A guest of another clan in the building is not handed over.
     put(c, 30, OTHER, 4, 0x3030);
-    groups::add(c, list(a), 1, 30);
+    groups::add(c, List::from_address(list(a)), 1, 30);
     c.wr16(OFFER_UNITS + 4 * 2, 4);
     hand_over_offered_units(c, HUMAN);
     let owners = [10, 11, 12, 20, 30].map(|u| unit(c, u).owner(c));

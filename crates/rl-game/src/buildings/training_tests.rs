@@ -2,6 +2,7 @@ use super::area::{free_tile_near_corner, pick_clear_tile};
 use super::corner_tile;
 use super::test_world::*;
 use super::training::{feed_group_units, send_group_unit, train_step};
+use crate::groups::List;
 use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::{Building, BuildingType, EXTENT_ADJUST, PAID_WORDS, UNAFFORDED_A, UNAFFORDED_B};
 use crate::layout::economy::Storage;
@@ -42,7 +43,7 @@ fn an_entry_without_a_unit_is_taken_off_and_the_one_after_it_skipped() {
     let mut b = town();
     let mut ctx = b.ctx();
     let h = house(&mut ctx, 1, HUMAN, 1, AT);
-    crate::groups::add(&mut ctx, list(h), 2, NONE);
+    crate::groups::add(&mut ctx, List::from_address(list(h)), 2, NONE);
     member(&mut ctx, h, 4, 0, AT);
     let u = member(&mut ctx, h, 5, 0, AT);
     // The index goes on although the entries moved down.
@@ -58,7 +59,7 @@ fn c32_the_unit_after_an_empty_entry_is_the_one_sent_out() {
     let c = &mut ctx;
     let h = house(c, 1, HUMAN, 1, AT);
     for _ in 0..2 {
-        crate::groups::add(c, list(h), 2, NONE);
+        crate::groups::add(c, List::from_address(list(h)), 2, NONE);
     }
     let u = member(c, h, 4, 0, AT);
     member(c, h, 5, 0, AT);
@@ -67,7 +68,7 @@ fn c32_the_unit_after_an_empty_entry_is_the_one_sent_out() {
     assert_eq!(entries(c, list(h)), [(1, 5)]);
     // Empty entries only: they go, and nobody is sent.
     let h = house(c, 2, HUMAN, 1, AT);
-    crate::groups::add(c, list(h), 2, NONE);
+    crate::groups::add(c, List::from_address(list(h)), 2, NONE);
     assert_eq!(send_group_unit(c, 2, 0), 0xffff);
     assert_eq!(entries(c, list(h)), []);
 }
@@ -156,7 +157,7 @@ fn whole_units_and_vehicles_are_not_fed() {
         let mut ctx = b.ctx();
         let (h, u) = healing(&mut ctx, kind, health);
         // A second entry that is no unit.
-        crate::groups::add(&mut ctx, list(h), 2, 1);
+        crate::groups::add(&mut ctx, List::from_address(list(h)), 2, 1);
         feed_group_units(&mut ctx, 1);
         assert_eq!((u.health(&ctx), stocks(&ctx, HUMAN).0), (health, 10), "type {kind:#x}");
         assert_eq!(entries(&mut ctx, list(h)), [(1, 3), (2, 1)]);

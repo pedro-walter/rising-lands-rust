@@ -126,7 +126,7 @@ fn finishing_needs_the_other_sides_flag_unless_the_first_is_a_computer() {
 /// The queue of the barter of `clan` in the table of buildings.
 fn queued_kinds(c: &mut Ctx, clan: u8) -> Vec<(u8, u16)> {
     let at = table_addr(c, 8, clan);
-    entries(c, at)
+    entries(c, at.address())
 }
 
 #[test]

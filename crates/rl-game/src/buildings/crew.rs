@@ -93,7 +93,7 @@ pub fn step(ctx: &mut Ctx, id: u16, limit: u16) {
             next(ctx);
         }
         1 => {
-            let corner = corner_tile(ctx, id, b.addr, id as u32) & 0xffff;
+            let corner = corner_tile(ctx, id, b.address(), id as u32) & 0xffff;
             let slot = b.target(ctx);
             if tile_free_reg(ctx, slot, corner, 1, 0) & 0xff == 0 {
                 let slot = b.target(ctx);
@@ -124,8 +124,8 @@ pub fn step(ctx: &mut Ctx, id: u16, limit: u16) {
 /// Phase 3 of [`step`].
 fn finish(ctx: &mut Ctx, id: u16) {
     let b = Building::at(id as u32);
-    let corner = corner_tile(ctx, id, b.addr, id as u32);
-    let list = b.members().addr;
+    let corner = corner_tile(ctx, id, b.address(), id as u32);
+    let list = b.members();
     let member = groups::remove(ctx, list, 1, 9);
     let slot = b.target(ctx);
     let kind = b.tag(ctx);

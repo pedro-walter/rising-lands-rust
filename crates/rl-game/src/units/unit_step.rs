@@ -126,7 +126,7 @@ impl S {
         r.set_sound_flag(ctx, 0);
         if r.sound(ctx) == 0xffff_ffff {
             let key = (self.kind(ctx) as u32) << 16 | extra;
-            sound::start_in_bank(ctx, 0x50, key, r.sound_addr(), 0, v);
+            sound::start_in_bank(ctx, 0x50, key, r.index_place(), 0, v);
         }
     }
 
@@ -202,7 +202,7 @@ fn common(ctx: &mut Ctx, s: &S, left: &mut Left) -> bool {
         let (clan, kind) = (r.owner(ctx), r.kind(ctx));
         if r.sound(ctx) != 0xffff_ffff {
             let v = view_loudness(ctx, s.slot);
-            sound::set_channel_volume_jump(ctx, r.sound_addr(), v);
+            sound::set_channel_volume_jump(ctx, r.index_place(), v);
         } else {
             r.set_sound_flag(ctx, 0);
         }
@@ -242,7 +242,7 @@ fn common(ctx: &mut Ctx, s: &S, left: &mut Left) -> bool {
         && r.goal(ctx) == r.tile(ctx)
         && r.sound_flag(ctx) != 0
     {
-        sound::release_channel_at_jump(ctx, r.sound_addr());
+        sound::release_channel_at_jump(ctx, r.index_place());
     }
     // Type 0x10 with no sound starts its own (key | 0x800) where the list owner sees it.
     if kind == 0x10 && r.sound(ctx) == 0xffff_ffff {
@@ -254,7 +254,7 @@ fn common(ctx: &mut Ctx, s: &S, left: &mut Left) -> bool {
             r.set_sound_flag(ctx, 1);
             if cur == 0xffff_ffff {
                 let key = (s.kind(ctx) as u32) << 16 | 0x800;
-                left.ecx = sound::start_in_bank(ctx, 0x50, key, r.sound_addr(), 1, v);
+                left.ecx = sound::start_in_bank(ctx, 0x50, key, r.index_place(), 1, v);
             }
         }
         r.set_sound_flag(ctx, 1);

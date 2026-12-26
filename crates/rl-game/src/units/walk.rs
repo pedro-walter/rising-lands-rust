@@ -62,7 +62,7 @@ fn kill_body(ctx: &mut Ctx, slot: u16) {
     let bit2 = |ctx: &mut Ctx| crate::misc::bits::get_bit(ctx, r.flags_dc(ctx), 2);
     if active(ctx, r) && bit2(ctx) == 0 {
         unit_event(ctx, slot, 0x44, 0);
-        sound::release_channel_at_jump(ctx, r.sound_addr());
+        sound::release_channel_at_jump(ctx, r.index_place());
         let owner = LIST_OWNER.get(ctx);
         if tiles::plane_low5_clear(ctx, r.tile(ctx) as u32, owner) & 0xff != 0 {
             let loudness = view_loudness(ctx, slot);
@@ -97,7 +97,7 @@ fn kill_body(ctx: &mut Ctx, slot: u16) {
     if bit2(ctx) == 0 {
         return;
     }
-    sound::release_channel_at_jump(ctx, r.sound_addr());
+    sound::release_channel_at_jump(ctx, r.index_place());
     let on_map = r.on_map(ctx);
     leave_tiles(ctx, slot, r);
     set_state_and_deselect(ctx, slot, r, 0);
@@ -580,8 +580,8 @@ fn tick_timer_body(ctx: &mut Ctx, slot: u16) {
             }
         }
     }
-    if crate::groups::count_matching(ctx, r.load().addr, 2, 1) & 0xffff != 0 {
-        crate::groups::remove(ctx, r.load().addr, 2, 1);
+    if crate::groups::count_matching(ctx, r.load(), 2, 1) & 0xffff != 0 {
+        crate::groups::remove(ctx, r.load(), 2, 1);
         r.set_hunger(ctx, 0);
         let v = r.full_rations(ctx);
         r.set_rations(ctx, v);

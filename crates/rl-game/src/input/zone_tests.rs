@@ -5,6 +5,7 @@ use super::map_tests::{Game, text};
 use super::*;
 use crate::buildings::test_world::*;
 use crate::groups;
+use crate::groups::List;
 use crate::input::group_press::{DOUBLE_PRESS_TICKS, GroupKey};
 use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::{BuildingType, CLAN_BUILDING};
@@ -59,8 +60,8 @@ impl Game {
         self.selected_building(id);
         let c = &mut self.ctx();
         let list = crate::buildings::table_addr(c, kind, HUMAN);
-        fill(c, list, entries);
-        list
+        fill(c, list.address(), entries);
+        list.address()
     }
 
     fn counters(&mut self) -> [u16; 4] {
@@ -70,9 +71,9 @@ impl Game {
 }
 
 fn fill(ctx: &mut Ctx, list: u32, entries: &[(u8, u16)]) {
-    groups::reset(ctx, list, 16);
+    groups::reset(ctx, List::from_address(list), 16);
     for &(kind, value) in entries {
-        groups::add(ctx, list, kind, value);
+        groups::add(ctx, List::from_address(list), kind, value);
     }
 }
 
@@ -186,7 +187,7 @@ fn a_spell_in_the_row_of_a_unit_needs_the_mana() {
     let lead = g.lead(1, 4);
     let c = &mut g.ctx();
     let list = crate::units::ops::group_record_of(c, 1);
-    fill(c, list, &[(4, 3)]);
+    fill(c, list.address(), &[(4, 3)]);
     IniSection::at(3).set_mana(c, 6);
     lead.set_byte_da(c, 5);
     assert_eq!(g.click_slot(0), None);
@@ -207,7 +208,7 @@ fn the_row_is_of_the_building_or_the_only_unit() {
     g.unit(2, HUMAN, 4, 0x1002);
     let c = &mut g.ctx();
     let list = crate::units::ops::group_record_of(c, 1);
-    fill(c, list, &[(3, 4)]);
+    fill(c, list.address(), &[(3, 4)]);
     // Two units: no row; the slot is not even lit.
     g.selection(&[1, 2]);
     g.on_slot(0);

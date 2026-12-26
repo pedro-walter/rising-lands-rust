@@ -13,6 +13,7 @@ use crate::layout::video::{FOCUS_TICK, FOCUS_TILE};
 use crate::map::tiles;
 use crate::port::{Ctx, Mem, port};
 use crate::research::bonus::nova_damage;
+use crate::sound::IndexPlace;
 use crate::{ai, buildings, clan_tables, diplomacy, misc, players, rng, sound};
 
 /// The unit types a target of type `t` may be sent to fight from (the first class test of
@@ -222,7 +223,7 @@ fn strike_unit(ctx: &mut Ctx, base: u32, tile: u16, kind: u8, (attacker, learns)
                     FOCUS_TICK.set(ctx, tick);
                     FOCUS_TILE.set(ctx, vr.next_tile(ctx));
                     let key = (vr.kind(ctx) as u32) << 16 | 0x700;
-                    sound::start_in_bank(ctx, 0x50, key, 0x496ac8, 0, 0x100);
+                    sound::start_in_bank(ctx, 0x50, key, IndexPlace::At(0x496ac8), 0, 0x100);
                 }
             }
         }

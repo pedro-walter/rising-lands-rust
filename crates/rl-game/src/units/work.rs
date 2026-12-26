@@ -258,7 +258,7 @@ impl W {
 
     /// Load the work tile gave one more piece of (kind 2, value `v`).
     fn load(&self, ctx: &mut Ctx, v: u16) {
-        groups::add_inline(ctx, self.r.load().addr, 2, v);
+        groups::add_inline(ctx, self.r.load(), 2, v);
     }
 
     /// A random tile near the unit: x + rand % 5 - 2, y + rand % 5 - 2 (16-bit).
@@ -449,12 +449,12 @@ fn k7_unload(w: &W, ctx: &mut Ctx) {
     if (m != 1 && m != 2) || !w.tick_down(ctx) {
         return;
     }
-    if groups::count_matching(ctx, r.load().addr, 2, 2) & 0xffff == 0 {
+    if groups::count_matching(ctx, r.load(), 2, 2) & 0xffff == 0 {
         r.set_phase(ctx, 5);
         return;
     }
     if m == 2 {
-        groups::remove(ctx, r.load().addr, 2, 2);
+        groups::remove(ctx, r.load(), 2, 2);
         deliver(ctx, 2, 1, r.owner(ctx), r.dest(ctx));
         let counter = (w.reload(ctx) >> 1) as u8;
         r.set_counter(ctx, counter);
@@ -630,13 +630,13 @@ fn kd_turn(w: &W, ctx: &mut Ctx) {
 /// then back to work tile +0xb2 or stop.
 fn kd_unload(w: &W, ctx: &mut Ctx) {
     let r = w.r;
-    if groups::count_matching(ctx, r.load().addr, 2, 1) & 0xffff != 0 {
+    if groups::count_matching(ctx, r.load(), 2, 1) & 0xffff != 0 {
         if !w.tick_down(ctx) {
             return;
         }
         match w.mode(ctx) {
             2 => {
-                groups::remove(ctx, r.load().addr, 2, 1);
+                groups::remove(ctx, r.load(), 2, 1);
                 deliver(ctx, 1, 1, r.owner(ctx), r.dest(ctx));
                 let counter = (w.reload(ctx) >> 1) as u8;
                 r.set_counter(ctx, counter);
@@ -697,7 +697,8 @@ fn k5_work(w: &W, ctx: &mut Ctx) {
         }
         tile_class_wear(ctx, w.tile(ctx));
         w.load(ctx, 1);
-        if w.room(ctx) && clan_tables::entry_field(ctx, r.owner(ctx), 7, r.kind(ctx), r.load().addr) & 0xffff != 0 {
+        if w.room(ctx) && clan_tables::entry_field(ctx, r.owner(ctx), 7, r.kind(ctx), r.load().address()) & 0xffff != 0
+        {
             w.load(ctx, 1);
         }
         let pos = w.random_near(ctx);
@@ -751,13 +752,13 @@ fn k5_unload(w: &W, ctx: &mut Ctx) {
     if !w.tick_down(ctx) {
         return;
     }
-    if groups::count_matching(ctx, r.load().addr, 2, 1) & 0xffff == 0 {
+    if groups::count_matching(ctx, r.load(), 2, 1) & 0xffff == 0 {
         return w.back_to_b2_or_stop(ctx);
     }
     match w.mode(ctx) {
         2 => {
             deliver(ctx, 1, 1, r.owner(ctx), r.dest(ctx));
-            groups::remove(ctx, r.load().addr, 2, 1);
+            groups::remove(ctx, r.load(), 2, 1);
             r.set_counter(ctx, 0x32);
         }
         1 => {

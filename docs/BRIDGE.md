@@ -8,7 +8,8 @@ struct at the wrong time panics. The original's memory (the **shadow**) stays al
 ## Steps for a slice
 
 1. The fields must be whole fields of `digest/table.rs`, with their addresses in `refs`. Split a field there first if it moves in two steps.
-2. For a table, write `owned` into its view: `view! { pub Projectile, owned ProjectileRecord, stride 0x38 { .. } }` makes the struct `ProjectileRecord`, every
+2. Before a table moves, `sealed` in its view (`view! { pub Building @ 0x49a0c8, sealed, stride 0x114, .. }`, P6-62) keeps its addresses private to the view's module: the compiler finds every port that passes one on, and what they need instead is a handle (`List`, `IndexPlace`, `SavedOccupant`).
+   For a table, write `owned` into its view: `view! { pub Projectile, owned ProjectileRecord, stride 0x38 { .. } }` makes the struct `ProjectileRecord`, every
    byte in it, and turns `Projectile` into the index of a record with the accessors it had, so that `r.frame(ctx)` stays as it is; `ctx` finds the table
    by `impl Table<ProjectileRecord> for Ctx`. `Projectile::from_addr`, `.addr` and `.offset` are gone: the compiler lists what used them. Fields may overlap and
    come in any order: the longest has the place in the struct, the others are bytes of it and have accessors only (P6-61). Not made yet: `f64` and addresses of fields (`.._addr`).

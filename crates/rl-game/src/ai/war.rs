@@ -281,7 +281,7 @@ fn add_worker(ctx: &mut Ctx, clan: u32, kind: u32, other: u8) {
         return;
     }
     let b = Building::at(id);
-    if groups::has_room(ctx, b.members().addr, 1, b.addr as u16) & 0xff == 0 {
+    if groups::has_room(ctx, b.members(), 1, b.address() as u16) & 0xff == 0 {
         return;
     }
     let (owner, tile) = (b.owner(ctx), b.tile(ctx));

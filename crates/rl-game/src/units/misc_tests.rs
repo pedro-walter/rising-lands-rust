@@ -5,6 +5,7 @@
 
 use super::{clan_agent, gather, occupants, ops, orders, select};
 use crate::buildings::test_world::*;
+use crate::groups::List;
 use crate::layout::ranking::CLAN_RECORDS;
 use crate::layout::sections::IniSection;
 use crate::layout::sound::BANK_C;
@@ -289,7 +290,7 @@ fn group(ctx: &mut Ctx, kind: u8, members: &[(u16, u8)]) -> Unit {
     for &(slot, k) in members {
         let m = put(ctx, slot, HUMAN, k, HERE);
         m.set_state(ctx, 0xe);
-        crate::groups::add(ctx, h.load_len_addr(), 1, slot);
+        crate::groups::add(ctx, List::from_address(h.load_len_addr()), 1, slot);
     }
     h
 }
@@ -429,7 +430,7 @@ fn taking_out_an_empty_entry_or_an_unknown_kind_does_nothing() {
     let mut b = town();
     let mut ctx = b.ctx();
     let h = group(&mut ctx, 0xb, &[]);
-    crate::groups::add(&mut ctx, h.load_len_addr(), 3, 9);
+    crate::groups::add(&mut ctx, List::from_address(h.load_len_addr()), 3, 9);
     occupants::take_out(&mut ctx, U, 0);
     occupants::take_out(&mut ctx, U, 1);
     assert_eq!((load(&ctx, h), h.owner(&ctx)), (vec![(3, 9)], HUMAN));
@@ -478,7 +479,7 @@ fn a_worker_of_type_nine_is_reported_to_the_ai() {
     let m = put(&mut ctx, 5, AI, 9, HERE);
     m.set_state(&mut ctx, 0xe);
     let s = squad(&mut ctx, 10, &[5]);
-    crate::groups::add(&mut ctx, h.load_len_addr(), 1, 5);
+    crate::groups::add(&mut ctx, List::from_address(h.load_len_addr()), 1, 5);
     occupants::take_out(&mut ctx, U, 0);
     assert_eq!(load(&ctx, h), []);
     assert_eq!(members(&ctx, s), [], "event 0x42 takes it out of the squad of those inside");

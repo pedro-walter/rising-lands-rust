@@ -89,7 +89,7 @@ fn the_player_hears_the_first_hit_and_the_collapse() {
     assert_eq!(keys(ctx), [Some(0x1_0100), Some(0x1_0000)]);
     assert_eq!(ctx.rd8(BYTE_4DFB9B.addr), 1);
     for r in [h, first] {
-        crate::sound::release_channel_at_jump(ctx, r.sound_addr());
+        crate::sound::release_channel_at_jump(ctx, r.index_place());
         r.set_sound(ctx, NO_SOUND);
     }
     // The first hit's change sound is not heard again.

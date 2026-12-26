@@ -2,6 +2,7 @@
 
 use super::events::*;
 use crate::buildings::test_world::*;
+use crate::groups::List;
 use crate::layout::players::clan_entry;
 use crate::layout::sound::BANK_C;
 use crate::layout::units::{LIST_OWNER, SELECTED_UNIT, Unit};
@@ -60,7 +61,7 @@ fn code_sixteen_is_always_at_full_volume_and_a_busy_channel_is_left() {
 }
 
 fn add(ctx: &mut Ctx, holder: Unit, kind: u8, value: u16) {
-    crate::groups::add(ctx, holder.load_len_addr(), kind, value);
+    crate::groups::add(ctx, List::from_address(holder.load_len_addr()), kind, value);
 }
 
 /// A holder of `kind` with a member of `member_kind` inside (state 0xe, off the map).

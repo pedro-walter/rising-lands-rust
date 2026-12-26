@@ -18,7 +18,7 @@ fn free_slot(ctx: &mut Ctx, b: u8) -> u16 {
         if s == 0xffff {
             continue;
         }
-        let list = Building::at(s as u32).members().addr;
+        let list = Building::at(s as u32).members();
         buildings::field_0c_addr(ctx, s);
         let len = groups::len_reg(ctx, list) as u16;
         let mut others: u32 = 0;
@@ -64,7 +64,7 @@ pub fn fill_wants(ctx: &mut Ctx, a: u8, b: u8) {
                     });
                     if found != 0xffff {
                         trade::remove_from_slots(ctx, id, found);
-                        groups::add(ctx, building.members().addr, 1, found);
+                        groups::add(ctx, building.members(), 1, found);
                         let w = ctx.rd16(at).wrapping_sub(1);
                         ctx.wr16(at, w);
                     }

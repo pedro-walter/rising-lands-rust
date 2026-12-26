@@ -254,7 +254,7 @@ fn fire(ctx: &mut Ctx, base: u32, slot: u16, dest: u32) {
         if chan == u32::MAX {
             let key = (r.kind(ctx) as u32) << 16 | 0x2300;
             // The loudness is pushed, then the return address.
-            sound::start_in_bank(ctx, 0x50, key, r.sound_addr(), 0, loud);
+            sound::start_in_bank(ctx, 0x50, key, r.index_place(), 0, loud);
         }
     }
     if type_e_or_10(r.kind(ctx)) {

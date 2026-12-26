@@ -1,11 +1,11 @@
 //! Queries over the building table, the unit table and the research items that the AI script's
 //! steps use. `docs/re/AI.md`.
 
+use crate::groups::{self, List};
 use crate::layout::buildings::{Building, BuildingType};
 use crate::layout::research::ITEM_TABLES;
-use crate::layout::units::MemberList;
 use crate::port::{Ctx, Mem, port};
-use crate::{campaign, groups, research, units};
+use crate::{campaign, research, units};
 
 /// Subtracted from the capacity of type 0x13.
 const EXTENT_ADJUST: u32 = 0x495be8;
@@ -73,18 +73,17 @@ pub fn units_find_type(ctx: &mut Ctx, kind: u8, owner: u8) -> u32 {
     0xffff
 }
 
-/// Guest `0x447451`: 1 when the group list at `list` (a count word, member words from +6, flag
-/// bytes from +0x42) has a member with flag 1 whose word is `value`. The rest of EAX is `list`.
-#[port(0x447451, abi = "eax=list:u32, edx=value:u16 -> eax", check = 0x2a92_1861, clobbers = "edx, eflags")]
-pub fn bag_holds(ctx: &mut Ctx, list: u32, value: u16) -> u32 {
-    let l = MemberList::from_addr(list);
-    let n = l.len(ctx);
+/// Guest `0x447451`: 1 when the group list `list` has a member with flag 1 whose word is `value`. The
+/// rest of EAX is the list's address.
+#[port(0x447451, abi = "eax=list:List, edx=value:u16 -> eax", check = 0x2a92_1861, clobbers = "edx, eflags")]
+pub fn bag_holds(ctx: &mut Ctx, list: List, value: u16) -> u32 {
+    let n = list.len(ctx);
     for i in 0..n {
-        if l.kinds(ctx, i as u32) == 1 && l.values(ctx, i as u32) == value {
-            return (list & !0xff) | 1;
+        if list.kinds(ctx, i as u32) == 1 && list.values(ctx, i as u32) == value {
+            return (list.address() & !0xff) | 1;
         }
     }
-    list & !0xff
+    list.address() & !0xff
 }
 
 /// The offset of research item `item` of `area` from the first table ([`ITEM_TABLES`] `[0]`): the
@@ -190,7 +189,7 @@ pub fn foot_unit_count(ctx: &mut Ctx, id: u32) -> u32 {
 /// the kind and the count.
 #[port(0x48927f, frame = 4, abi = "eax=id:u32, edx=n:u8 -> eax", check = 0x5445_3277, clobbers = "edx, eflags")]
 pub fn has_room(ctx: &mut Ctx, id: u32, n: u8) -> u32 {
-    let list = Building::at(id).members().addr;
+    let list = Building::at(id).members();
     groups::has_room(ctx, list, n, n as u16)
 }
 

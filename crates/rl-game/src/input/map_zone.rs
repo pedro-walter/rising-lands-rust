@@ -157,7 +157,7 @@ fn aim(ctx: &mut Ctx, input: &mut Input, tile: u16) -> Aim {
         let owner = LIST_OWNER.get(ctx);
         if lists::unit_on_list_reg(ctx, owner, unit) as u8 != 0 && MOUSE_VIEW_FLAG.get(ctx) != 0 {
             let record = crate::layout::units::unit(ctx, unit as u32);
-            sound::release_channel_at_jump(ctx, record.sound_addr());
+            sound::release_channel_at_jump(ctx, record.index_place());
             events::sound_for_unit(ctx, unit, 2, 0);
         }
     }

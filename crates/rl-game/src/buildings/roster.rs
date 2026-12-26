@@ -1,10 +1,10 @@
 //! The per-clan building and unit group tables, the damage table of the INI and the checks on
 //! them (P3-014).
 
-use crate::groups;
+use crate::groups::{self, List};
 use crate::layout::buildings::{
-    BUILDING_TABLE_4DD6E8, BUILDING_TYPE_ENABLED, Building, BuildingType, CLAN_BUILDING, EXTENT_ADJUST, TYPE_8_LIMIT,
-    TYPE_10_TABLE, TYPE_11_TABLE,
+    BUILDING_TYPE_ENABLED, Building, BuildingType, CLAN_BUILDING, ClanList, EXTENT_ADJUST, TYPE_8_LIMIT, TYPE_10_TABLE,
+    TYPE_11_TABLE,
 };
 use crate::misc;
 use crate::port::{Ctx, Mem, Regs, port};
@@ -66,7 +66,7 @@ pub fn load_damage_table(ctx: &mut Ctx, kind: u8) {
 /// building `id`.
 #[port(0x41a4c4, frame = 0x8, abi = "eax=id:u16 -> eax", check = 0x289e_ca9b, clobbers = "eflags")]
 pub fn count_group_kind_9(ctx: &mut Ctx, id: u16) -> u32 {
-    groups::count_matching(ctx, Building::at(id as u32).members().addr, 1, 9)
+    groups::count_matching(ctx, Building::at(id as u32).members(), 1, 9)
 }
 
 /// Guest `0x41a5b8`: whether building `id` holds a unit in its group list at +0xc, in AL: for a
@@ -76,7 +76,7 @@ pub fn count_group_kind_9(ctx: &mut Ctx, id: u16) -> u32 {
 #[port(0x41a5b8, frame = 0x8, abi = "eax=id:u16 -> eax", check = 0x289e_ca9b, clobbers = "eflags")]
 pub fn has_group_unit(ctx: &mut Ctx, id: u16) -> u32 {
     let b = Building::at(id as u32);
-    let list = b.members().addr;
+    let list = b.members();
     let kind = b.kind(ctx);
     let r = if kind == 0x15 {
         groups::has_plain_unit(ctx, list)
@@ -108,10 +108,9 @@ pub fn demote_building(ctx: &mut Ctx, clan: u8) {
     b.set_field_80(ctx, 0x14);
 }
 
-/// The group list of building type `kind` for `clan`: 0x68 bytes per type, 0x8f0 per clan from
-/// [`BUILDING_TABLE_4DD6E8`].
-fn group_list(clan: u8, kind: u8) -> u32 {
-    BUILDING_TABLE_4DD6E8.wrapping_add(clan as u32 * 0x8f0).wrapping_add(kind as u32 * 0x68)
+/// The group list of building type `kind` for `clan`.
+fn group_list(clan: u8, kind: u8) -> List {
+    List::Clan(ClanList::of(clan, kind))
 }
 
 /// Guest `0x41c76c`: rebuilds the group list of building type `kind` for `clan` (clan 0 to 3; no
@@ -263,7 +262,7 @@ pub fn load_ini(ctx: &mut Ctx) {
 )]
 pub fn admits_unit(ctx: &mut Ctx, id: u16, slot: u16, n: u16) -> u32 {
     let b = Building::at(id as u32);
-    let list = b.members().addr;
+    let list = b.members();
     let full = |ctx: &mut Ctx, slot: u16| {
         let w = units::state::word_9a(ctx, slot);
         w as u16 == units::records::stat_word_4(ctx, slot)

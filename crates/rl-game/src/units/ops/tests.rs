@@ -123,7 +123,7 @@ fn small_getters_and_frames() {
     assert_eq!(byte_da_is_5(&mut ctx, 1), 1);
     sub_byte_da(&mut ctx, 1, 2);
     assert_eq!(byte_da_is_5(&mut ctx, 1), 0);
-    assert_eq!(member_list(&mut ctx, 1), r.load().addr);
+    assert_eq!(member_list(&mut ctx, 1), r.load());
     assert_eq!(init_frame(&mut ctx, 1) & 0xff, 1);
     assert_eq!(r.frame(&ctx), 2);
     r.set_kind(&mut ctx, 0x1a);
@@ -161,10 +161,10 @@ fn group_records_and_enemies() {
     let mut ctx = b.ctx();
     GROUP_TABLE.set(&mut ctx, 0x0065_0000);
     ctx.wr32(0x0065_0000 + 4, 0x0066_0000);
-    assert_eq!(group_record(&mut ctx, 1, 2), 0x0066_0000 + 0xd0);
+    assert_eq!(group_record(&mut ctx, 1, 2).address(), 0x0066_0000 + 0xd0);
     let r = put(&mut ctx, 1, 2, 0x0101);
     r.set_owner(&mut ctx, 1);
-    assert_eq!(group_record_of(&mut ctx, 1), 0x0066_0000 + 0xd0);
+    assert_eq!(group_record_of(&mut ctx, 1).address(), 0x0066_0000 + 0xd0);
     assert_eq!(byte_98(&mut ctx, 1) & 0xff, 0);
     assert_eq!(byte_72(&mut ctx, 1) & 0xff, 0);
     // Clan 4 is everybody's enemy; equal clans and clan 200 are not.

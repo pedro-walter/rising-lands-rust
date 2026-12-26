@@ -2,6 +2,7 @@
 //! *unverified*: the values are what `0x457350` writes, by unit type.
 
 use crate::clan_tables::entry_field;
+use crate::groups::List;
 use crate::layout::units::{
     SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, UNITS_PTR, Unit, UnitStats, unit,
 };
@@ -166,7 +167,7 @@ const RESET_FIELDS: [(Place, u16, u8); 20] = [
     check = 0x126a_8c58,
     clobbers = "eax, edx, ebx, eflags"
 )]
-pub fn init_unit(ctx: &mut Ctx, slot: u16, tile: u16, b: u8, kind: u8) -> u32 {
+pub fn init_unit(ctx: &mut Ctx, slot: u16, tile: u16, b: u8, kind: u8) -> List {
     let rec = unit(ctx, slot as u32);
     rec.set_tile(ctx, tile);
     rec.set_next_tile(ctx, tile);
@@ -217,7 +218,7 @@ pub fn init_unit(ctx: &mut Ctx, slot: u16, tile: u16, b: u8, kind: u8) -> u32 {
         list.set_kinds(ctx, i, 0);
     }
     list.set_slots(ctx, value as u16);
-    list.addr
+    list
 }
 
 /// The unit table's capacity searched by [`spawn`].
@@ -298,7 +299,7 @@ pub fn spawn(ctx: &mut Ctx, tile: u32, b: u8, kind: u8, owner: u8) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::units::{MemberList, UNITS_PTR};
+    use crate::layout::units::UNITS_PTR;
     use crate::port::testing::FlatBackend;
 
     #[test]
@@ -336,7 +337,7 @@ mod tests {
         u.set_state(&mut ctx, 0x11);
         u.set_owner(&mut ctx, 4);
         u.set_load_values(&mut ctx, 0, 0x5555);
-        let list = MemberList::from_addr(init_unit(&mut ctx, 2, 0x0a0b, 0x77, 0xc));
+        let list = init_unit(&mut ctx, 2, 0x0a0b, 0x77, 0xc);
         assert_eq!(list, u.load());
         assert_eq!((u.tile(&ctx), u.goal(&ctx), u.state(&ctx), u.kind(&ctx)), (0x0a0b, 0x0a0b, 7, 0xc));
         assert_eq!((SELECTED_UNIT.get(&ctx), SELECTION_VALUE.get(&ctx)), (0xffff, 0));

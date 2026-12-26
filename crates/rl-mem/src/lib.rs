@@ -51,6 +51,25 @@ pub use view::{Array, Beyond, Global, RecordField, Scalar, Table};
 /// `@ base` and `count` are optional. Without a base there is no `at`/`BASE`: records reached
 /// through a pointer are made with `from_addr`. `offset(n)` steps by the stride.
 ///
+/// `pub Rec @ 0x40_1000, sealed, stride 0x10, count 4 { .. }` keeps the addresses in the module of the view: `addr`,
+/// `from_addr` and the fields' `.._addr` are private there. A table that is to leave the memory next is written so
+/// (P6-62): the compiler finds who passes on the address of a record.
+///
+/// ```
+/// mod m {
+///     rl_mem::view! { pub Rec @ 0x40_1000, sealed, stride 4, count 2 { a: u16 @ 0x2 } }
+/// }
+/// let mut mem = rl_mem::Flat::new();
+/// m::Rec::at(1).set_a(&mut mem, 7);
+/// assert_eq!(m::Rec::at(1).a(&mem), 7);
+/// ```
+/// ```compile_fail,E0624
+/// mod m {
+///     rl_mem::view! { pub Rec @ 0x40_1000, sealed, stride 4, count 2 { a: u16 @ 0x2 } }
+/// }
+/// m::Rec::at(1).a_addr();
+/// ```
+///
 /// **Records that a struct owns** (`docs/BRIDGE.md`): `pub Rec, owned RecRecord, stride 0x10 { .. }` makes the
 /// struct `RecRecord` with the fields as ordinary ones, `from_bytes` and `to_bytes`, and turns `Rec` into a
 /// handle, the index of a record, with the same getters and setters. These take whatever has the table

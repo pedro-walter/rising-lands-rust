@@ -259,6 +259,16 @@ pub fn read_slot_names(ctx: &mut Ctx) {
     ctx.with_stack(0x1c, |ctx, esp| scan_slot_names(ctx, esp));
 }
 
+/// `size` bytes of the file into the record of building `b`: the host's file calls know only addresses.
+fn read_building(ctx: &mut Ctx, b: Building, size: u32) {
+    read(ctx, b.address(), size);
+}
+
+/// The first `size` bytes of the record of building `b` into the file.
+fn write_building(ctx: &mut Ctx, b: Building, size: u32) {
+    write(ctx, b.address(), size);
+}
+
 /// Reads a sequence of rows into a table: `rows` rows of `stride` bytes, preceded by the row
 /// size (a word read into `size_at`).
 fn read_rows(ctx: &mut Ctx, size_at: u32, table: u32, stride: u32, rows: u32) {
@@ -336,10 +346,10 @@ pub fn load_game(ctx: &mut Ctx, slot: u8) {
         let mut n: u16 = 0;
         while n < ctx.rd16(esp + 0x34) {
             read(ctx, esp + 0x2c, 2);
-            let at = Building::at(ctx.rd16(esp + 0x2c) as u32).addr;
+            let b = Building::at(ctx.rd16(esp + 0x2c) as u32);
             n = n.wrapping_add(1);
             let size = ctx.rd16(esp + 0x24) as u32;
-            read(ctx, at, size);
+            read_building(ctx, b, size);
         }
         projectiles::save::load(ctx);
         savefile::read_map(ctx);
@@ -445,7 +455,7 @@ fn write_parts(ctx: &mut Ctx, frame: u32) {
             write(ctx, frame - 0x10, 2);
             let id = ctx.rd16(frame - 0x10) as u32;
             let size = ctx.rd16(frame - 0x18) as u32;
-            write(ctx, Building::at(id).addr, size);
+            write_building(ctx, Building::at(id), size);
         }
         let i = ctx.rd32(frame - 0x10);
         ctx.wr32(frame - 0x10, i.wrapping_add(1));
@@ -574,10 +584,10 @@ pub fn load_mission_map(ctx: &mut Ctx) {
         let mut n: u16 = 0;
         while n < ctx.rd16(esp + 0x11c) {
             read(ctx, esp + 0x120, 2);
-            let at = Building::at(ctx.rd16(esp + 0x120) as u32).addr;
+            let b = Building::at(ctx.rd16(esp + 0x120) as u32);
             n = n.wrapping_add(1);
             let size = ctx.rd16(esp + 0x114) as u32;
-            read(ctx, at, size);
+            read_building(ctx, b, size);
         }
         savefile::read_units_resetting(ctx);
         crate::map::footprint::load(ctx);
@@ -695,10 +705,10 @@ pub fn load_map_file(ctx: &mut Ctx, path: u32) {
         let mut n: u16 = 0;
         while n < ctx.rd16(esp + 0x108) {
             read(ctx, esp + 0x110, 2);
-            let at = Building::at(ctx.rd16(esp + 0x110) as u32).addr;
+            let b = Building::at(ctx.rd16(esp + 0x110) as u32);
             n = n.wrapping_add(1);
             let size = ctx.rd16(esp + 0x114) as u32;
-            read(ctx, at, size);
+            read_building(ctx, b, size);
         }
         savefile::read_units_resetting(ctx);
         crate::map::footprint::load(ctx);

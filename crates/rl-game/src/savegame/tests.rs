@@ -4,7 +4,7 @@
 use super::*;
 use crate::ai::saveload_tests::{bytes_at, record, scribble, words};
 use crate::ai::test_world::{CLAN, MASK_8, OTHER, ai_world, class, queue, queued};
-use crate::layout::buildings::{BUILDING_COUNTS, BUILDING_TABLE_4DD6E8, Building, BuildingFootprint};
+use crate::layout::buildings::{BUILDING_COUNTS, Building, BuildingFootprint, ClanList};
 use crate::layout::economy::{FOOD, STONE, StockEntry, Storage, stock as stock_of};
 use crate::layout::map::{Footprint, PLANE_PTRS, REGION_IDENTITY, TILE_OCCUPANT_PTR, VIEW_H, VIEW_W};
 use crate::layout::messages::MSG_BYTE_59;
@@ -152,7 +152,7 @@ fn parts(ctx: &mut Ctx) -> Vec<(&'static str, Vec<u8>)> {
     let mut buildings = words(&[used.len() as u16, 0x114]);
     for id in used {
         buildings.extend(words(&[id]));
-        buildings.extend(bytes_at(ctx, Building::at(id as u32).addr, 0x114));
+        buildings.extend(bytes_at(ctx, Building::at(id as u32).address(), 0x114));
     }
     let research = record(ctx, research::save_state);
     // The states of the clans, their second copy, and the clan tables.
@@ -263,7 +263,7 @@ fn play_on(ctx: &mut Ctx) {
     }
     for (id, owner, kind) in [(3, 1, 8), (17, 1, 8), (999, 2, 3)] {
         let b = Building::at(id);
-        scribble(ctx, b.addr, 0x114);
+        scribble(ctx, b.address(), 0x114);
         b.set_owner(ctx, owner);
         b.set_kind(ctx, kind);
         b.set_state(ctx, 4);
@@ -394,7 +394,7 @@ fn a_game_loads_as_it_was_saved_whatever_was_played_since() {
         (0..0x16).filter(|&k| k != 0x14 && BUILDING_TYPE_ENABLED.get(c, 22 + k as u32) != 0).collect();
     assert!(!builders.is_empty());
     assert_eq!(list(c, GROUPS + 0x100 + 0xb00 + 7 * 0x68), builders);
-    assert_eq!(c.rd16(BUILDING_TABLE_4DD6E8 + 2 * 0x8f0 + 3 * 0x68 + 2), 3, "the offers of the store of clan 2");
+    assert_eq!(c.rd16(ClanList::BASE + 2 * 0x8f0 + 3 * 0x68 + 2), 3, "the offers of the store of clan 2");
     assert_ne!(crate::layout::misc::SLOT_LAST.get(c), 0);
 }
 
@@ -636,14 +636,15 @@ pub fn map_file(ctx: &mut Ctx) -> Vec<u8> {
     file.extend(words(&[101, 102, 103, 104, 201, 202, 203, 204, 301, 302, 303, 304]));
     file.extend(words(&[70, 60, 11, 12, 13, 14, 15, 16, 17, 18]));
     // Buildings.
-    let at = OUT;
-    let b = Building::from_addr(at);
+    let b = Building::at(999);
+    let (at, before) = (b.address(), bytes_at(ctx, b.address(), 0x114));
     b.set_tile(ctx, HOUSE);
     b.set_owner(ctx, 1);
     b.set_state(ctx, 4);
     b.set_kind(ctx, 8);
     file.extend(words(&[1, 0x114, 33]));
     file.extend(bytes_at(ctx, at, 0x114));
+    ctx.wr_bytes(at, &before);
     // Units, with the hole of the old format.
     let u = crate::layout::units::Unit::from_addr(at + 0x200);
     u.set_owner(ctx, 1);
