@@ -663,10 +663,9 @@ impl Screens {
                 let Item { info, refused } = &self.recordings[of];
                 let path = info.path.clone();
                 match self.buttons(of)[i] {
-                    Button::Watch => match refused.clone() {
-                        Some(why) => self.fail(why),
-                        None => return Answer::Do(Box::new(Action::Watch(path))),
-                    },
+                    // The page says why.
+                    Button::Watch if refused.is_some() => {}
+                    Button::Watch => return Answer::Do(Box::new(Action::Watch(path))),
                     Button::Keep => return Answer::Do(Box::new(Action::Keep(path))),
                     Button::Delete => self.go(Page::DeleteRecording { of }, 0),
                 }

@@ -660,7 +660,9 @@ fn a_recording_is_watched_kept_or_deleted() {
     assert_eq!((s.page, s.rows(), s.choices()), (Page::Recordings, 3, 4));
     // One of another build says why and does nothing else.
     assert_eq!(press(&mut s, &[Enter, Enter]), Answer::Stay);
-    assert!(s.error().unwrap().starts_with("Esta gravação é de outra versão do jogo"));
+    assert!(shows(&s, 128, |c| {
+        c.pen.lines(c.cx, c.top + 128, WHY, Face::Note, Ink::Plain, COLUMN);
+    }));
     assert_eq!(s.page, Page::Recording { of: 0 });
     assert_eq!(press(&mut s, &[Down, Enter]), does(Action::Keep("partida-0.rlgame".into())));
     // The driver has done it: the page is still that one's, which cannot be kept again.
