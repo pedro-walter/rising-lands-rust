@@ -284,7 +284,7 @@ fn everything_stays_in_its_place() {
     }
     campaign(&d, "", "fixed");
     let mut errors = vec![None];
-    errors.extend([EMPTY_NAME, NAME_TAKEN, CREATE_FAILED, LOAD_FAILED, DELETE_FAILED, NOT_DELETABLE].map(Some));
+    errors.extend([EMPTY_NAME, NAME_TAKEN, CREATE_FAILED, LOAD_FAILED, DELETE_FAILED, NOT_DELETABLE, WHY].map(Some));
     let mut s = open(&d, campaign_menu::NEW);
     s.name = "W".repeat(AGAIN_NAME_MAX);
     s.rules = Rules::from(Profile::Original);
@@ -635,6 +635,10 @@ fn a_saved_skirmish_is_loaded_from_its_own_list() {
     assert_eq!((press(&mut s, &[Escape]), s.page), (Answer::Stay, Page::Skirmish));
 }
 
+/// About the longest reason why one cannot be watched.
+const WHY: &str =
+    "Esta gravação é de outra versão do jogo (rising-lands 0123456789ab); esta é a rising-lands ba9876543210";
+
 /// `n` recordings; the first ones are automatic and refused, the last is kept and can be played.
 fn recordings(n: u64) -> Vec<Item> {
     let item = |i: u64| {
@@ -642,9 +646,7 @@ fn recordings(n: u64) -> Vec<Item> {
         let name = if last { "guardada-1.rlgame".into() } else { format!("partida-{i}.rlgame") };
         let head =
             Head { mission: 51, map: "ALIBABA".into(), rules: "original".into(), date: 1000 - i, ..Head::default() };
-        let why =
-            "Esta gravação é de outra versão do jogo (rising-lands 0123456789ab); esta é a rising-lands ba9876543210";
-        Item { info: Info { path: name.into(), head, frames: 30 * 3600 * 12 }, refused: (!last).then(|| why.into()) }
+        Item { info: Info { path: name.into(), head, frames: 30 * 3600 * 12 }, refused: (!last).then(|| WHY.into()) }
     };
     (0..n).map(item).collect()
 }

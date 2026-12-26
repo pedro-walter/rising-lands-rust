@@ -1460,9 +1460,9 @@ fn a_game_is_watched_from_the_menu_and_leaves_no_trace() {
             if ends {
                 p.app.m = Box::new(Scripted { answers: [Ok(Some(3))].into(), ..Scripted::new() });
             } else {
-                p.app.m.core_mut().with_memory(|c| CAMPAIGN_MISSION.set(c, 4));
+                p.app.m.core_mut().tape.as_mut().unwrap().files.astray = Some("another file".into());
             }
-            (0..250).for_each(|_| p.press(&[]));
+            (0..100).for_each(|_| p.press(&[]));
             assert!(p.toast().unwrap().starts_with("A reprodução parou aos 0min 0"));
             back(p);
             assert!(!p.app.guest_exited && p.app.exit_code == ExitCode::SUCCESS);
@@ -1476,7 +1476,6 @@ fn a_game_is_watched_from_the_menu_and_leaves_no_trace() {
         p.press(&[]);
         assert!(list()[0].kept());
         std::fs::write(d.join("RISING.EXE"), "x").unwrap();
-        p.press(&[Up]);
         p.press(&[Enter]);
         p.press(&[]);
         let error = p.app.fe.as_mut().unwrap().screens().unwrap().error().map(String::from);
