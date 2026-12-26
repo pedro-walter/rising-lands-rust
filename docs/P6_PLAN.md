@@ -159,6 +159,7 @@ stands: `docs/HANDOFF.md`.
 
 Owner, 2026-12-24: part C goes on in small slices, as `batches/P6-30.md` recommends, and is decided again before the units (P6-33).
 Owner, 2026-12-25, after the study P6-60: prepare (P6-61, P6-62), then the buildings (P6-63), and decide again before the units. This replaces the order in the row of P6-33.
+Owner, 2026-12-26, after the buildings (P6-63): **the units move too** (first a batch as P6-62 with the search for tables read by a 16-bit or negative index, then the move).
 Owner, 2026-12-25, for P6-35: when the save format changes, old saves must stay usable, by a converter or by loading the old format and saving only the new one, whichever is easier. Proposed: load both, write the new one (the reader of the old format exists, a converter
 would need it as well). To settle there: the replays compare the bytes of written saves, so the recordings need the old writer or another check; saves are written over in the new format, so an older build cannot read them any more.
 
