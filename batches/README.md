@@ -128,8 +128,8 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-65 | Researches that do nothing or do harm: make them work, `fixed` only (done) | | opus |
 | P6-66 | Our menus and notices in the game's own look (look A in the menus, C during a mission; done) | | opus |
 | P6-68 | The druid's blow, the nova's target, the map of missions 10, 12, 17 (owner's picks; done) | P6-65, P6-64 | main |
-| P6-46 | Replay files for players: the engine (in progress), then the screens | P6-48, P6-66 | opus |
-| P6-50 | Network games through a relay server: a code instead of an open port (in progress) | | opus |
+| P6-46 | Replay files for players: the engine and the screens (done) | P6-48, P6-66 | opus |
+| P6-50 | Network games through a relay server: a code instead of an open port (done) | | opus |
 | P6-41 | Room for our own data behind a saved game (in progress) | P6-63 | opus |
 | P6-49 | Rally points, then production queues (study in progress; the details are for the owner) | P6-41, P6-63 | opus |
 | P6-67 | The port, its owner and Claude in the credits (done) | P6-66 | sonnet |

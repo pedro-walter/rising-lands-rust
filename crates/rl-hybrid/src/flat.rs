@@ -19,6 +19,7 @@
 
 use crate::core::{AsCore, Backend as HostBackend, CALL_TRAP, Console, Core, Driver};
 use crate::natives::Natives;
+use crate::recording::state::Cpu;
 use corosensei::stack::DefaultStack;
 use corosensei::{Coroutine, CoroutineResult, Yielder};
 use rl_game::bridge::{Ref, State};
@@ -137,6 +138,7 @@ impl FlatMachine {
         let bytes = std::fs::read(exe)?;
         let img = rl_mem::pe::load(&bytes)?;
         let mut core = Core::new(install, disc, userdir);
+        core.exe = exe.into();
         core.map_guest(&img)?;
         let natives = crate::natives::select(crate::natives::log_from_env(), |a| {
             let mut code = [0u8; GUARD_LEN];
@@ -169,6 +171,7 @@ impl FlatMachine {
         if let Some(f) = &self.st.failure {
             return Err(format!("flat machine stopped: {f}").into());
         }
+        crate::recording::before_step(self);
         crate::lockstep::before_step(self);
         self.st.core.import_state();
         let entry = self.entry;
@@ -187,6 +190,7 @@ impl FlatMachine {
             self.game = None;
         }
         crate::lockstep::after_step(&mut self.st.core);
+        crate::recording::after_step(&mut self.st.core);
         if let Some(f) = &self.st.failure {
             return Err(format!("flat machine stopped: {f}").into());
         }
@@ -225,6 +229,14 @@ impl HostBackend for FlatMachine {
 impl Driver for FlatMachine {
     fn step(&mut self) -> Result<Option<u32>, Box<dyn Error>> {
         FlatMachine::step(self)
+    }
+
+    fn cpu(&self) -> Cpu {
+        Cpu { regs: self.st.regs, fpu: self.st.fpu }
+    }
+
+    fn set_cpu(&mut self, cpu: Cpu) {
+        (self.st.regs, self.st.fpu) = (cpu.regs, cpu.fpu);
     }
 }
 
@@ -618,7 +630,7 @@ pub(crate) mod tests {
 
     thread_local! {
         /// What [`main`] does: 0 pump, 1 call guest code, 2 return, 3 the x87 state, 4 pump for ten
-        /// frames.
+        /// frames, 5 the host's services, 6 pump for ever and look into files.
         static PROGRAM: Cell<u8> = const { Cell::new(0) };
         static LIVE: Cell<i32> = const { Cell::new(0) };
         static AFTER_FAILURE: Cell<u32> = const { Cell::new(0) };
@@ -676,6 +688,32 @@ pub(crate) mod tests {
                 if frames == 10 {
                     ctx.exit_process(0)
                 }
+            },
+            // The same without an end; each frame the first bytes of two files are added too, and a third is written.
+            6 => loop {
+                while ctx.peek_message(MSG, true) != 0 {
+                    let sum = ctx.rd32(SUM) + ctx.rd32(MSG + 12);
+                    ctx.wr32(SUM, sum);
+                }
+                let now = ctx.host().win32.time_get_time();
+                ctx.wr32(PUMP_TICK, now);
+                let mut sum = ctx.rd32(SUM);
+                for name in ["game.dat", "save.dat"] {
+                    let mut w = ctx.host().win32;
+                    let h = w.create_file(name, 0x8000_0000, 0, 3, 0);
+                    if h != rl_host::win32::INVALID {
+                        sum += u32::from(w.read_file(h, 1).1.first().copied().unwrap_or(0));
+                        w.close_handle(h);
+                    }
+                }
+                let mut w = ctx.host().win32;
+                let h = w.create_file("out.dat", 0x4000_0000, 0, 2, 0);
+                w.write_file(h, &sum.to_le_bytes());
+                w.close_handle(h);
+                drop(w);
+                ctx.wr32(SUM, sum);
+                let frames = ctx.rd32(PUMP_FRAMES) + 1;
+                ctx.wr32(PUMP_FRAMES, frames);
             },
             5 => {
                 services(ctx);

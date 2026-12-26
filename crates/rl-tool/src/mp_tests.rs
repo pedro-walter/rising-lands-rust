@@ -45,6 +45,7 @@ impl Fake {
             dumps: "1,2".into(),
             timeout: 60,
             name: "p".into(),
+            relay: None,
         };
         Fake { d, env, o }
     }
@@ -193,7 +194,14 @@ fn a_pair_needs_its_scripts_and_the_disc() {
 fn a_copy_gets_a_private_loopback_network_and_its_own_settings() {
     let s = Script::parse("args --skip-intro\nticks 7\n1t:quit\n").unwrap();
     let x = split_extra("env RL_MP_CHECK_EVERY=5\nenv RL_RULES=fixed").unwrap().1;
-    let o = PairOpts { scenarios: "s".into(), work: "w".into(), dumps: "3,4".into(), timeout: 1, name: "p".into() };
+    let o = PairOpts {
+        scenarios: "s".into(),
+        work: "w".into(),
+        dumps: "3,4".into(),
+        timeout: 1,
+        name: "p".into(),
+        relay: None,
+    };
     let c = command(Path::new("game"), (&s, &x), Path::new("/run/host"), 4242, &o);
     assert_eq!(c.get_program(), "game");
     assert_eq!(c.get_args().collect::<Vec<_>>(), ["--skip-intro"]);
@@ -226,6 +234,7 @@ fn a_copy_gets_a_private_loopback_network_and_its_own_settings() {
         "RL_STATE_DUMP",
         "RL_SCREEN_DUMP",
         "RL_JOIN",
+        "RL_RELAY",
         "RL_MP_SEEDS",
         "RL_MP_RESYNC",
         "RL_NET_BUILD",
@@ -315,4 +324,11 @@ fn two_runs_are_compared_side_by_side() {
     }
     assert!(cmd_mp_compare(&d.join("a"), &d.join("none")).is_err());
     std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn a_host_that_is_to_refuse_stays_for_a_late_joiner() {
+    let mut s = Script::parse("args x\nticks 500\n1t:click:3,4\n401t:quit\n").unwrap();
+    stay_longer(&mut s, 1200);
+    assert_eq!((s.steps.as_str(), s.ticks), ("1t:click:3,4;1601t:quit", 1700));
 }

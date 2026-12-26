@@ -7,7 +7,9 @@ crates/
   rl-assets      decoders for the original formats (from rising-lands-re; CMP, PIE, LZS, ETA, INI, ...)
   rl-media       AVI (Cinepak video, MS ADPCM audio), WAV, raw CD audio tracks; resampling
   rl-platform    window, present, input, audio output, timing, headless backend (winit + wgpu/softbuffer + cpal)
-  rl-net         TCP star session, UDP LAN discovery, UPnP (from rl-emu net.rs / upnp.rs)
+  rl-net         TCP star session, UDP LAN discovery, UPnP (from rl-emu net.rs / upnp.rs), and the way through a relay
+  rl-relay       the relay server (P6-50): joins two outgoing connections by a code and copies bytes; knows nothing
+                 of the game. Its messages are `rl_net::relay`
   rl-host        what the game asked of Windows, as Rust services: VFS (C: install + per-user overlay,
                  D: disc, case-insensitive, TEXT_FIXES), INI reading, surfaces/palette, sound buffers,
                  MCI movies and CD music, the DirectPlay session model, the guest heap allocator
@@ -106,6 +108,10 @@ Multiplayer is lockstep: peers exchange commands and every peer computes the sam
 * rule-changing fixes are part of a rules profile that the session handshake compares;
 * lockstep replay (P2-06) is the test that all of this holds: the same recorded input must give the same
   state hash on every tick, on any OS or CPU, as the original gave.
+
+A player's games can be recorded and played back too (P6-46, `rl-hybrid::recording`): the whole state where the game
+begins, then per frame the input and what the host answered (`rl_host::tape`). A new field of `Core` or of the bridge's
+`State` does not compile until `recording::state` or `State::apart` says what a recording does with it.
 
 ## Platform layer
 

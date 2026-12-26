@@ -13,7 +13,7 @@ fn game_page(n: usize) -> Options {
 fn selection_wraps_over_the_pages_and_volumes_step_within_bounds() {
     let mut o = Options::default();
     o.select(-1);
-    assert_eq!((o.sel, o.page(), o.row()), (9, 1, Row::Autosave));
+    assert_eq!((o.sel, o.page(), o.row()), (10, 1, Row::Record));
     o.select(1);
     assert_eq!((o.sel, o.page(), o.row()), (0, 0, Row::Music));
     o.turn(1);
@@ -135,8 +135,8 @@ fn prefs_round_trip_and_default_to_the_original_behaviour() {
     let d = Prefs::default();
     assert_eq!(Prefs::parse(""), d);
     assert_eq!(
-        (d.edge_scroll, d.fullscreen, d.net_ai, d.rules, d.c40, d.autosave),
-        (true, false, false, None, true, 5)
+        (d.edge_scroll, d.fullscreen, d.net_ai, d.rules, d.c40, d.autosave, d.record),
+        (true, false, false, None, true, 5, true)
     );
     assert!(!d.to_text().contains("rules"), "no answer is saved before there is one");
     let p = Prefs {
@@ -146,6 +146,7 @@ fn prefs_round_trip_and_default_to_the_original_behaviour() {
         rules: Some(Profile::Fixed),
         c40: false,
         autosave: 0,
+        record: false,
     };
     assert_eq!(Prefs::parse(&p.to_text()), p);
     assert_eq!(Prefs::parse("edge_scroll=maybe\nfullscreen=1\nrules=banana"), Prefs { fullscreen: true, ..d });
@@ -184,6 +185,16 @@ fn clicking_a_switch_row_flips_it_and_a_tab_turns_the_page() {
         assert!(!p.c40 && o.drag.is_none());
         assert!(o.pointer(&mut v, &mut p, w, h, x, row_top(&l, 1, 0) + 5, true));
         assert_eq!(p.rules, Some(Profile::Original));
+        // Each row has its own place, to the last.
+        let places: Vec<_> = (0..600)
+            .filter_map(|y| {
+                let mut o = Options { sel: 6, wall, ..Options::default() };
+                o.pointer(&mut v, &mut p.clone(), w, h, x, y, true).then_some(o.sel)
+            })
+            .collect();
+        assert!(places.is_sorted() && (6..11).all(|r| places.contains(&r)));
+        assert!(o.pointer(&mut v, &mut p, w, h, x, row_top(&l, 1, 4) + 5, true));
+        assert!(o.row() == Row::Record && !p.record);
         assert!(o.pointer(&mut v, &mut p, w, h, name(0).0, name(0).1, true));
         assert_eq!(o.row(), Row::Music);
         assert_eq!(v, Volumes::default());
@@ -263,7 +274,7 @@ fn everything_fits_640_by_480() {
             assert!(row_top(&l, page, rows - 1) + GAUGE_H + 2 < l.y + end);
         }
         // The notes of any row, in a mission and in the menus.
-        for n in 0..4 {
+        for n in 0..SECOND_PAGE.len() {
             for (campaign, new_campaigns, mission) in [(true, false, true), (true, true, false), (false, false, true)] {
                 let o = Options { campaign, new_campaigns, mission, ..game_page(n) };
                 let o = Options { running: running.running, ..o };

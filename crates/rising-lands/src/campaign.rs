@@ -24,6 +24,8 @@ use std::time::{Duration, Instant, SystemTime};
 const GAME: u8 = 0x12;
 /// The original's credits.
 const CREDITS: u8 = 0xa;
+/// The lobby of the player who hosts a network game.
+const HOST_LOBBY: u8 = 6;
 /// Told to the player when a save could not be written.
 pub const FAILED: &str = "Não foi possível gravar a partida";
 /// Told after a load and at the start of a mission: the rules the game goes on by. Texts of the owner, 2026-12-23.
@@ -297,9 +299,20 @@ pub fn in_credits(core: &mut Core) -> bool {
     core.vfs.own_texts && SCREEN_ID.get(core) == CREDITS
 }
 
+/// The code others join our network game by (P6-50), while we wait for them in its lobby.
+pub fn room_code(core: &mut Core) -> Option<String> {
+    let code = core.com.dplay.net.relay_code()?;
+    (SCREEN_ID.get(core) == HOST_LOBBY).then_some(code)
+}
+
 /// Whether a mission is on the screen, or a screen over it: the pause menu, the lists of saved games, the mission's text.
 pub fn on_screen(core: &mut Core) -> bool {
     matches!(SCREEN_ID.get(core), GAME | 0x10 | 0xc | 0xe | 0x17)
+}
+
+/// [`on_screen`], or the end of the mission shows.
+pub fn mission_or_its_end(core: &mut Core) -> bool {
+    on_screen(core) || SCREEN_ID.get(core) == 0x13
 }
 
 /// Whether what is played is a skirmish.

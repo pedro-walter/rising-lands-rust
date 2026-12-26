@@ -61,6 +61,10 @@ fn a_choice_is_read_from_words_and_kept() {
     assert_eq!(Setup::kept(c), None, "an empty slot");
     for s in [plain, all, CRANE] {
         s.keep(c);
+        CAMPAIGN_MISSION.set(c, MISSION);
+        assert_eq!(map_in(c), maps().nth(s.map as usize));
+        CAMPAIGN_MISSION.set(c, 3);
+        assert_eq!(map_in(c), None, "a mission");
         assert_eq!(Setup::kept(c), Some(s));
     }
     // Only a skirmish has one.

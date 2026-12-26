@@ -54,6 +54,43 @@ pub struct State {
     pub campaign: Option<crate::campaign_menu::Start>,
 }
 
+/// What of [`State`] has no place in the original's memory, for a recording of the game (P6-46). A mission or a
+/// skirmish that is asked for has begun by then.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Apart {
+    pub mark_ground: [Vec<u8>; 3],
+    pub stuck_tasks: Vec<u32>,
+    pub network_map: crate::skirmish::Game,
+}
+
+impl State {
+    pub fn apart(&self) -> Apart {
+        // Every field by name: a new one has to be thought of here.
+        let State {
+            rng: _,
+            projectiles: _,
+            economy: _,
+            players: _,
+            local: _,
+            buildings: _,
+            clan_lists: _,
+            mark_ground,
+            stuck_tasks,
+            skirmish: _,
+            network_map,
+            campaign: _,
+        } = self;
+        Apart { mark_ground: mark_ground.0.clone(), stuck_tasks: stuck_tasks.clone(), network_map: *network_map }
+    }
+
+    pub fn set_apart(&mut self, a: Apart) {
+        self.mark_ground = crate::hud::MarkGround(a.mark_ground);
+        self.stuck_tasks = a.stuck_tasks;
+        self.network_map = a.network_map;
+        (self.skirmish, self.campaign) = (None, None);
+    }
+}
+
 /// How many parts there are.
 pub const PARTS: usize = 7;
 

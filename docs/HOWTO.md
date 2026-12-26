@@ -122,6 +122,7 @@ WASD scrolling, the key left of `1` the debug console (`docs/re/DEBUG.md`). F11 
 | `RL_WASD` | start with WASD scrolling on |
 | `RL_GRAB` | keep the pointer inside the window (not on macOS) |
 | `RL_MODS` | the folder of mods, instead of `mods` in the user directory (`docs/MODS.md`); empty: no mods. Recordings and replays ignore mods |
+| `RL_RELAY` | the relay server for network games (`host` or `host:port`, port 47625 if left out), over the line `relay=` in `options.txt`. None by default (section 11) |
 | `RL_RULES` | the rules of this run, over the player's saved choice: `original` (exactly what the 1998 game computes), `fixed` (its agreed bugs fixed: `docs/FIXES.md` C22-C41) or `fixed-no-c40` (`fixed` without the monster-wave fix). In a network game every player needs the same ones. Saved games load under all. A recording carries its rules, and its replay needs the same here |
 
 Each campaign has a folder in `campaigns/` in `RL_USERDIR` (F30, P6-51): `1`, `2` and so on for those made in the menu (NOVA CAMPANHA), `0` for the saves from before. In it are the ten slots (`save1.sav` to `save9.sav`, `save0.sav`), `missionNN.sav` (the start of each
@@ -136,6 +137,27 @@ The first time the game is started for play it asks which rules to use (`origina
 `campaign.txt`), from its next load or mission on. `campaign.txt` also says under which rules each save was made (`save=`); a save it does not list, from an older build,
 is taken to be made under `rules-of-unlisted-saves=`, the rules the campaign had when a build with this list first played it. A line `rivals=` gives the number of rivals (0 to 3) a save of mission 9 was made with, which picks
 its map when the mission is begun again (P6-64); an older build keeps the line and does not use it. Without `RL_RULES`, headless and scripted runs use `original`.
+
+### Recordings of a player's games (P6-46)
+
+In a window each mission, skirmish and loaded game is recorded from its first frame until the player leaves it, unless F10 says no (`Gravar partidas`, `record=` in `options.txt`; it counts from the next game). `RL_RECORD_GAMES=0` turns it off for a run;
+`--record` or `RL_RECORD_GAMES=1` turns it on whatever F10 says, and is needed for a headless run. They go to `recordings/` in `RL_USERDIR`, one file `partida-*.rlgame` each: the last five are
+kept, none over 100 MB (it ends there, the game goes on) and none under 10 seconds. A file with another name (`guardada-*` when kept from the menu) is never deleted by itself. One that is being written ends in `.part`; if the game crashes, the next recording completes it.
+
+They are listed, watched, kept and deleted under GRAVAÇÕES in the one-player menu. A playback runs on a machine of its own while the menu's waits. Keys: space pauses, left and right change the speed (1x, 2x, 4x, 8x; no sound above 2x), Esc leaves; nothing else reaches it.
+The speed is the watcher's: F1-F3 pressed in the recorded game do not change it.
+
+`--play FILE` plays one back, exactly, with no input but the recording's. It ends with `Fim da gravação` (the picture stays until the window is closed; headless: exit code 0), or stops and says so when the game does not go as recorded (exit code 1).
+Refused, with the reason: another build, `RISING.EXE`, game file or mod, and rules that `RL_RULES` forbids. The player's saves are neither read nor written.
+
+A recording holds data of the game (its state in memory at the start): it is for your own disk, not for sharing, and never to be committed. Not to be confused with the tests' recordings (`RL_RECORD`, `RL_REPLAY`), with which neither flag works.
+
+Headless, `RL_PLAYER_FEATURES=1` is needed to record. `RL_RECORDING_CHECK=N` notes the hashes of state and screen every N frames instead of every 150; with 1 the playback compares every frame.
+
+```sh
+RL_PLAYER_FEATURES=1 RL_RECORDING_CHECK=1 RL_TICKS=3000 cargo run --release -p rising-lands -- --mission 5 --record
+RL_HEADLESS=1 cargo run --release -p rising-lands -- --play $RL_USERDIR/recordings/partida-....rlgame
+```
 
 ### Scripted and headless runs
 
@@ -222,3 +244,45 @@ RL_LOCAL=/path/to/main-checkout/local RL_INSTALL=/path/to/INSTALHD tools/setup-r
 into the Linux file system (not under `/mnt/c`, which is slow); `RL_INSTALL` may point to a `/mnt/c/...`
 folder. **macOS and ARM** are not supported by the script: the Ghidra release has no decompiler binary for
 them.
+
+## 11. Network games through a relay server
+
+Without a relay the host of a network game must be reachable: same network, UPnP, or TCP port 47624 opened by hand. With one, both sides only connect
+outwards (P6-50). The server knows nothing of the game and keeps nothing.
+
+```sh
+cargo build --release -p rl-relay
+target/release/rl-relay                          # this machine only, 127.0.0.1:47625
+target/release/rl-relay --listen '[::]:47625'    # everyone (IPv4 too, on Linux); TCP port 47625 must be open
+target/release/rl-relay --help                   # the usage: rooms, connections, traffic a day, log
+```
+
+Each player sets the address: a line `relay=example.org` in `options.txt` in `RL_USERDIR`, or `RL_RELAY=example.org`. The host's lobby then shows
+`Código da partida: XXXX-XXXX`; who joins types it where the address is asked. That question comes when no game is found on the local network.
+The direct ways work as before.
+
+As a service (systemd, `/etc/systemd/system/rl-relay.service`), without rights, disk or privileged ports:
+
+```ini
+[Service]
+ExecStart=/usr/local/bin/rl-relay --listen [::]:47625
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+MemoryMax=256M
+TasksMax=2000
+LimitNOFILE=8192
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+The traffic is not encrypted: names, chat, commands and the code can be read on the way and by whoever runs the server. A code is an invitation:
+only give it to people you would let into your game.
+
+To test over a relay on this machine: `rl-tool mp-pair --relay [--delay MS] [--vanish STEP] NAME`.

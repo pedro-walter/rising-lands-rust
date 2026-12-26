@@ -2,6 +2,7 @@
 //! ([`HostRam`]). The message pump and clock (`win32.rs`), lockstep replay and the frame hashes
 //! (`lockstep.rs`), input, network sync and the multiplayer trace work on a [`Core`].
 
+use crate::recording::state::Cpu;
 use crate::{com, vfs::Vfs};
 use rl_game::bridge::{Bridge, Ref, reference};
 use rl_game::campaign_menu;
@@ -150,6 +151,14 @@ pub struct Core {
     pub ram: Vec<HostRam>,
     /// The state that structs own instead of guest memory ([`Core::with_memory`]).
     pub bridge: Bridge,
+    /// What the host answers a game that is recorded or played back ([`crate::recording`]).
+    pub tape: Option<Box<rl_host::tape::Tape>>,
+    /// The recording or the playback of a player's game.
+    pub session: Option<Box<crate::recording::Session>>,
+    /// The exe's writable sections, `[start, end)`.
+    pub image: Vec<(u32, u32)>,
+    /// The game's program.
+    pub exe: PathBuf,
 }
 
 impl Core {
@@ -201,6 +210,10 @@ impl Core {
             netsync: Default::default(),
             ram: Vec::new(),
             bridge: Bridge::default(),
+            tape: None,
+            session: None,
+            image: Vec::new(),
+            exe: install.join("RISING.EXE"),
         }
     }
 
@@ -220,23 +233,33 @@ impl Core {
 
     /// The host services over this state.
     pub fn services(&mut self) -> rl_host::Services<'_> {
+        let (files, sounds, frame_clock) = match self.tape.as_deref_mut() {
+            Some(rl_host::tape::Tape { files, sounds, clock }) => (Some(files), Some(sounds), Some(clock)),
+            None => (None, None, None),
+        };
         let win32 = rl_host::win32::Imports {
             vfs: &mut self.vfs,
             last_error: &mut self.last_error,
             notices: &mut self.notices,
             ini: &mut self.ini,
-            clock: Box::new(Clock { lockstep: &mut self.lockstep, start: self.start }),
+            clock: Box::new(Clock { lockstep: &mut self.lockstep, tape: frame_clock, start: self.start }),
             win: &mut self.win,
             cd: &self.mixer,
             objects: &mut self.objects,
             cursor: &mut self.cursor,
             reported_cursor: &mut self.reported_cursor,
             block_edges: self.block_edges,
+            tape: files,
         };
         let ram = GuestRam { ram: &mut self.ram };
         let guest = rl_host::com::Guest::new(&mut self.com.table, ram);
         let ddraw = rl_host::ddraw::Host { objects: &mut self.com.ddraw, guest: guest.clone() };
-        let dsound = rl_host::dsound::Host { objects: &mut self.com.dsound, mixer: &self.mixer, guest: guest.clone() };
+        let dsound = rl_host::dsound::Host {
+            objects: &mut self.com.dsound,
+            mixer: &self.mixer,
+            guest: guest.clone(),
+            tape: sounds,
+        };
         let dplay = rl_host::dplay::Host { objects: &mut self.com.dplay, guest, ui: &mut self.ui };
         rl_host::Services {
             heap: &mut self.heap,
@@ -431,6 +454,9 @@ pub trait Driver: Backend {
     /// Runs the game to its next stop: a poll of the message queue (an empty one ends the frame) or
     /// the exit, whose code it answers. An error is fatal.
     fn step(&mut self) -> Result<Option<u32>, Box<dyn std::error::Error>>;
+    /// The registers where the game stopped, and the x87 state.
+    fn cpu(&self) -> Cpu;
+    fn set_cpu(&mut self, cpu: Cpu);
 }
 
 /// Where the debug console's calls return to: inside the PE header, never executed.
@@ -514,6 +540,7 @@ impl Core {
     /// lockstep run unless `RL_MP_NET`), network sync, the multiplayer trace and the lockstep session.
     pub fn configure(&mut self, exe: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         let config = crate::lockstep::Config::from_env()?;
+        self.image = crate::lockstep::writable_sections(exe);
         self.bridge.check = std::env::var_os("RL_BRIDGE_CHECK").is_some_and(|v| v == "1");
         self.rules = rules_from_env()?;
         if self.rules != Default::default() {
@@ -565,17 +592,19 @@ fn parse_rules(v: &str) -> Result<Rules, String> {
 }
 
 /// `timeGetTime` / `GetTickCount`: the lockstep clock when a lockstep session runs, else the
-/// milliseconds since the machine started.
+/// milliseconds since the machine started, which a player's recording holds for a frame.
 struct Clock<'a> {
     lockstep: &'a mut Option<Box<crate::lockstep::Lockstep>>,
+    tape: Option<&'a mut rl_host::tape::FrameClock>,
     start: Instant,
 }
 
 impl rl_host::win32::Clock for Clock<'_> {
     fn now_ms(&mut self) -> u32 {
-        match self.lockstep.as_mut() {
-            Some(ls) => ls.tick(),
-            None => self.start.elapsed().as_millis() as u32,
+        match (self.lockstep.as_mut(), self.tape.as_mut()) {
+            (Some(ls), _) => ls.tick(),
+            (None, Some(t)) => t.ask(),
+            (None, None) => self.start.elapsed().as_millis() as u32,
         }
     }
 }
@@ -597,7 +626,9 @@ impl HostRam {
         if len == 0 {
             return Err(format!("map {base:#x}: empty"));
         }
-        let layout = std::alloc::Layout::from_size_align(len as usize, 0x1000).map_err(|e| e.to_string())?;
+        // Not aligned to pages: for that the allocator would write all of the zeros itself, and half a gigabyte of heap
+        // that the game never uses would be real memory.
+        let layout = std::alloc::Layout::from_size_align(len as usize, 16).map_err(|e| e.to_string())?;
         // SAFETY: `len` is non-zero.
         let ptr = std::ptr::NonNull::new(unsafe { std::alloc::alloc_zeroed(layout) })
             .ok_or_else(|| format!("out of memory for {len:#x} bytes at {base:#x}"))?;

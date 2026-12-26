@@ -368,11 +368,48 @@ pub struct Mixer {
     pub cd: Option<CdSource>,
     pub cd_volume: f32,
     pub volumes: Volumes,
+    pub hold: Hold,
+}
+
+/// What a player watching a recording does to its sounds (P6-46): the game does not hear of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hold {
+    #[default]
+    None,
+    /// They go on unheard.
+    Silent,
+    /// They stand still.
+    Still,
+}
+
+/// What sounds, apart from how loud: [`Mixer::take_sounds`].
+#[derive(Default)]
+pub struct Sounds {
+    voices: BTreeMap<u32, Voice>,
+    cd: Option<CdSource>,
+    cd_volume: f32,
 }
 
 impl Mixer {
+    /// Takes away all that sounds; the player's volumes stay.
+    pub fn take_sounds(&mut self) -> Sounds {
+        self.put_sounds(Sounds::default())
+    }
+
+    /// Has these sounds in place of those there were, which it answers.
+    pub fn put_sounds(&mut self, s: Sounds) -> Sounds {
+        Sounds {
+            voices: std::mem::replace(&mut self.voices, s.voices),
+            cd: std::mem::replace(&mut self.cd, s.cd),
+            cd_volume: std::mem::replace(&mut self.cd_volume, s.cd_volume),
+        }
+    }
+
     /// Fills interleaved stereo `i16` output.
     pub fn mix(&mut self, out: &mut [i16]) {
+        if self.hold == Hold::Still {
+            return out.fill(0);
+        }
         let frames = out.len() / 2;
         let mut acc = vec![0f32; frames * 2];
         for v in self.voices.values_mut().filter(|v| v.playing && v.frames() > 0) {
@@ -409,6 +446,9 @@ impl Mixer {
                 self.cd = None;
             }
         }
+        if self.hold == Hold::Silent {
+            return out.fill(0);
+        }
         for (o, a) in out.iter_mut().zip(&acc) {
             *o = (a.clamp(-1.0, 1.0) * 32767.0) as i16;
         }
@@ -441,6 +481,29 @@ mod tests {
         assert!((db_gain(-6000) - 0.001).abs() < 1e-6);
         assert_eq!(db_gain(500), 1.0, "clamped at unity");
         assert_eq!(db_gain(-99999), db_gain(-10000));
+    }
+
+    #[test]
+    fn sounds_go_on_unheard_or_stand_still() {
+        let mut m = Mixer::default();
+        m.volumes.effects = 40;
+        let mut v = voice16(&[9000; 400], OUT_RATE);
+        (v.playing, v.looping) = (true, true);
+        m.voices.insert(1, v);
+        let mixed = |m: &mut Mixer, hold| {
+            m.hold = hold;
+            let mut out = [7i16; 20];
+            m.mix(&mut out);
+            (out != [0; 20], m.voices[&1].pos)
+        };
+        assert_eq!(mixed(&mut m, Hold::None), (true, 10.0));
+        assert_eq!(mixed(&mut m, Hold::Silent), (false, 20.0));
+        assert_eq!(mixed(&mut m, Hold::Still), (false, 20.0));
+        // Taken away and put back as they were; the volumes are the player's.
+        let sounds = m.take_sounds();
+        assert!(m.voices.is_empty() && m.volumes.effects == 40);
+        m.put_sounds(sounds);
+        assert_eq!(mixed(&mut m, Hold::None), (true, 30.0));
     }
 
     #[test]
