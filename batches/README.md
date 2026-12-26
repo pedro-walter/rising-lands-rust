@@ -124,7 +124,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-62 | Preparation for the buildings: addresses out of the ports (done) | P6-61 | opus |
 | P6-63 | The buildings leave the original's memory; then the owner decides about the units (in progress) | P6-62 | opus |
 | P6-64 | Mission 9 keeps its map when restarted after a load (done) | P6-52 | opus |
-| P6-48 | Skirmish against computer clans on the network maps ("jogo personalizado"): engine done, menu in review | P6-54, P6-52 | opus |
+| P6-48 | Skirmish against computer clans on the network maps ("jogo personalizado"): done | P6-54, P6-52 | opus |
 | P6-65 | Researches that do nothing or do harm: make them work, `fixed` only (done) | | opus |
 | P6-66 | Our menus and notices in the game's own look (look A in the menus, C during a mission; done) | | opus |
 | P6-68 | The druid's blow, the nova's target, the map of missions 10, 12, 17 (owner's picks; done) | P6-65, P6-64 | main |
