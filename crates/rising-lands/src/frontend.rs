@@ -30,6 +30,10 @@ const ARROW: u32 = 14;
 
 const ASK_ADDRESS: &str = "Endereço do anfitrião (IP ou IP:porta) - Enter confirma, Esc cancela";
 
+/// The same with a relay set (P6-50).
+const ASK_CODE: &str = "Código da partida ou endereço do anfitrião - Enter confirma, Esc cancela";
+/// Before the code, in the lobby of the player who hosts.
+const ROOM_CODE: &str = "Código da partida: ";
 /// The strip of a playback.
 const PAUSED: &str = "PAUSA";
 const WATCH_KEYS: &str = "Espaço: pausa - Esq/Dir: velocidade - Esc: sai";
@@ -95,6 +99,8 @@ pub struct Frontend {
     pub ingame: bool,
     /// The original's credits show, and our lines with them.
     pub credits: bool,
+    /// The code others join by, in the lobby of the player who hosts over a relay (P6-50).
+    pub code: Option<String>,
     /// Keys (virtual-key codes, mouse buttons included) the host consumed: the game does not see
     /// them held until they are released (and not in the tick of the release either).
     held_back: [bool; 256],
@@ -129,6 +135,7 @@ impl Frontend {
             started: false,
             ingame: false,
             credits: false,
+            code: None,
             held_back: [false; 256],
             ctrl: [false; 2],
             alt: [false; 2],
@@ -692,10 +699,12 @@ impl Frontend {
     pub fn overlay(&mut self, m: &dyn Backend, w: u32, h: u32) -> Option<Sprite<'_>> {
         let cursor = self.host_cursor(m);
         let toast = m.core().ui.toast.as_ref().filter(|(_, t)| t.elapsed().as_secs() < 8).map(|(s, _)| s.clone());
+        let code = self.code.as_ref().filter(|_| !self.watching).map(|c| format!("{ROOM_CODE}{c}"));
+        let notice = toast.into_iter().chain(code).reduce(|a, b| a + " - " + &b);
         // The game shows its credits at this size only. They leave the place to a panel or the console.
         let modal = self.modal() && !self.watching;
         let credits = self.credits && (w, h) == (800, 600) && !modal;
-        if !modal && self.strip.is_none() && toast.is_none() && !credits {
+        if !modal && self.strip.is_none() && notice.is_none() && !credits {
             let (x, y) = cursor?;
             self.layer.clear();
             self.layer.resize((ARROW * ARROW * 4) as usize, 0);
@@ -726,7 +735,7 @@ impl Frontend {
                 overlay::draw_text(rgba, stride, bx + 12, by + 12, label, 2, [230, 200, 140, 255]);
                 overlay::draw_text(rgba, stride, bx + 12, by + 40, &format!("{text}_"), 3, [255, 255, 255, 255]);
             }
-            Some(text) => pen.text_box(ASK_ADDRESS, text),
+            Some(text) => pen.text_box(if m.core().com.dplay.net.has_relay() { ASK_CODE } else { ASK_ADDRESS }, text),
             None => {}
         }
         if let Some(s) = self.screens.as_ref().filter(|_| !self.watching) {
@@ -739,7 +748,7 @@ impl Frontend {
         if let Some(q) = &self.question {
             q.draw(&mut pen);
         }
-        if let Some(t) = toast {
+        if let Some(t) = notice {
             pen.notice(&t);
         }
         if let Some((cx, cy)) = cursor {
@@ -1308,6 +1317,12 @@ mod tests {
         assert_eq!(px(8, 8), [20, 12, 8, 255], "toast background, made opaque");
         assert_eq!(px(639, 479)[3], 0, "transparent elsewhere");
         r.fe.prompt = None;
+        // The code stays when the notice has gone (P6-50).
+        r.m.core.ui.toast = None;
+        r.fe.code = Some("K7QF-2MXR".into());
+        assert_eq!(r.fe.overlay(&r.m, 640, 480).unwrap().w, 640);
+        r.fe.code = None;
+        assert_eq!(r.fe.overlay(&r.m, 640, 480).unwrap().w, ARROW);
         r.fe.console = true;
         r.fe.options = Some(Options::default());
         let s = r.fe.overlay(&r.m, 800, 600).unwrap();

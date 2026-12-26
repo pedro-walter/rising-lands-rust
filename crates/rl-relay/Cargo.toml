@@ -1,0 +1,15 @@
+[package]
+name = "rl-relay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The relay server for network games: joins two outgoing connections by a code"
+
+[dependencies]
+# The system's random numbers on every platform, for the codes. Already in the lock file through other crates.
+getrandom = "0.2"
+rl-net = { path = "../rl-net" }
+
+[lints]
+workspace = true

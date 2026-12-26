@@ -7,7 +7,9 @@ crates/
   rl-assets      decoders for the original formats (from rising-lands-re; CMP, PIE, LZS, ETA, INI, ...)
   rl-media       AVI (Cinepak video, MS ADPCM audio), WAV, raw CD audio tracks; resampling
   rl-platform    window, present, input, audio output, timing, headless backend (winit + wgpu/softbuffer + cpal)
-  rl-net         TCP star session, UDP LAN discovery, UPnP (from rl-emu net.rs / upnp.rs)
+  rl-net         TCP star session, UDP LAN discovery, UPnP (from rl-emu net.rs / upnp.rs), and the way through a relay
+  rl-relay       the relay server (P6-50): joins two outgoing connections by a code and copies bytes; knows nothing
+                 of the game. Its messages are `rl_net::relay`
   rl-host        what the game asked of Windows, as Rust services: VFS (C: install + per-user overlay,
                  D: disc, case-insensitive, TEXT_FIXES), INI reading, surfaces/palette, sound buffers,
                  MCI movies and CD music, the DirectPlay session model, the guest heap allocator

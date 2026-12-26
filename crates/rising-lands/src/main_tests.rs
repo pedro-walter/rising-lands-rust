@@ -533,6 +533,48 @@ fn a_submitted_host_address_is_remembered() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
+/// P6-50: with a relay in the options a code is not remembered as the host's address, and it shows in the
+/// lobby of the player who hosts, there only.
+#[test]
+fn a_relay_in_the_options_makes_codes_of_what_looks_like_one() {
+    use rl_hybrid::{dplay::Network, net};
+    struct Hosting;
+    impl Network for Hosting {
+        fn sessions(&self) -> Vec<net::SessionInfo> {
+            vec![]
+        }
+        fn players(&self) -> Vec<(u32, String, bool)> {
+            vec![]
+        }
+        fn relay_code(&self) -> Option<String> {
+            Some("K7QF-2MXR".into())
+        }
+    }
+    let d = tmp("relay");
+    let mut a = app();
+    a.userdir = d.join("user");
+    a.m.core_mut().com.dplay = rl_hybrid::dplay::Objects::new(net::Net::loopback_on(1));
+    let mut submit = |relay: Option<&str>, text: &str| {
+        a.m.core().com.dplay.net.set_relay(relay.map(String::from));
+        a.m.core_mut().ui.submitted_host = Some(text.into());
+        assert!(a.tick(&Input::default(), &mut window()));
+        std::fs::read_to_string(d.join("user/lasthost.txt")).ok()
+    };
+    // Nobody answers at port 1 of this machine.
+    assert_eq!(submit(Some("127.0.0.1:1"), "K7QF-2MXR"), None);
+    assert_eq!(submit(Some("127.0.0.1:1"), "10.0.0.7").as_deref(), Some("10.0.0.7"));
+    assert_eq!(submit(None, "K7QF-2MXR").as_deref(), Some("K7QF-2MXR"), "without a relay it is a name");
+
+    let core = a.m.core_mut();
+    assert_eq!(campaign::room_code(core), None);
+    core.com.dplay = rl_hybrid::dplay::Objects::new(Hosting);
+    core.with_memory(|c| rl_game::layout::SCREEN_ID.set(c, 6));
+    assert_eq!(campaign::room_code(core).as_deref(), Some("K7QF-2MXR"));
+    core.with_memory(|c| rl_game::layout::SCREEN_ID.set(c, 0));
+    assert_eq!(campaign::room_code(core), None);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
 #[test]
 fn a_scripted_quit_ends_the_tick_at_its_time() {
     let mut m = Scripted::new();

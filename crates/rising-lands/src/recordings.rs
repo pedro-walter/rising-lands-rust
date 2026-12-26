@@ -110,7 +110,10 @@ fn can_begin(core: &mut Core) -> bool {
     core.lockstep.is_none()
         && !recording::recording(core)
         && core.objects.movies.playing.is_none()
-        && core.with_memory(|c| SCREEN_ID.get(c) == GAME && SELECTION_BYTE.get(c) == 0 && !netsync::network_game(c))
+        // Asked at every frame until it can, so without `with_memory`: none of this has moved into a struct.
+        && SCREEN_ID.get(core) == GAME
+        && SELECTION_BYTE.get(core) == 0
+        && !netsync::network_game(core)
 }
 
 /// How fast a recording can be played.

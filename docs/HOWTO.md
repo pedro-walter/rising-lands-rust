@@ -122,6 +122,7 @@ WASD scrolling, the key left of `1` the debug console (`docs/re/DEBUG.md`). F11 
 | `RL_WASD` | start with WASD scrolling on |
 | `RL_GRAB` | keep the pointer inside the window (not on macOS) |
 | `RL_MODS` | the folder of mods, instead of `mods` in the user directory (`docs/MODS.md`); empty: no mods. Recordings and replays ignore mods |
+| `RL_RELAY` | the relay server for network games (`host` or `host:port`, port 47625 if left out), over the line `relay=` in `options.txt`. None by default (section 11) |
 | `RL_RULES` | the rules of this run, over the player's saved choice: `original` (exactly what the 1998 game computes), `fixed` (its agreed bugs fixed: `docs/FIXES.md` C22-C41) or `fixed-no-c40` (`fixed` without the monster-wave fix). In a network game every player needs the same ones. Saved games load under all. A recording carries its rules, and its replay needs the same here |
 
 Each campaign has a folder in `campaigns/` in `RL_USERDIR` (F30, P6-51): `1`, `2` and so on for those made in the menu (NOVA CAMPANHA), `0` for the saves from before. In it are the ten slots (`save1.sav` to `save9.sav`, `save0.sav`), `missionNN.sav` (the start of each
@@ -243,3 +244,45 @@ RL_LOCAL=/path/to/main-checkout/local RL_INSTALL=/path/to/INSTALHD tools/setup-r
 into the Linux file system (not under `/mnt/c`, which is slow); `RL_INSTALL` may point to a `/mnt/c/...`
 folder. **macOS and ARM** are not supported by the script: the Ghidra release has no decompiler binary for
 them.
+
+## 11. Network games through a relay server
+
+Without a relay the host of a network game must be reachable: same network, UPnP, or TCP port 47624 opened by hand. With one, both sides only connect
+outwards (P6-50). The server knows nothing of the game and keeps nothing.
+
+```sh
+cargo build --release -p rl-relay
+target/release/rl-relay                          # this machine only, 127.0.0.1:47625
+target/release/rl-relay --listen '[::]:47625'    # everyone (IPv4 too, on Linux); TCP port 47625 must be open
+target/release/rl-relay --help                   # the usage: rooms, connections, traffic a day, log
+```
+
+Each player sets the address: a line `relay=example.org` in `options.txt` in `RL_USERDIR`, or `RL_RELAY=example.org`. The host's lobby then shows
+`Código da partida: XXXX-XXXX`; who joins types it where the address is asked. That question comes when no game is found on the local network.
+The direct ways work as before.
+
+As a service (systemd, `/etc/systemd/system/rl-relay.service`), without rights, disk or privileged ports:
+
+```ini
+[Service]
+ExecStart=/usr/local/bin/rl-relay --listen [::]:47625
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+MemoryMax=256M
+TasksMax=2000
+LimitNOFILE=8192
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+The traffic is not encrypted: names, chat, commands and the code can be read on the way and by whoever runs the server. A code is an invitation:
+only give it to people you would let into your game.
+
+To test over a relay on this machine: `rl-tool mp-pair --relay [--delay MS] [--vanish STEP] NAME`.
