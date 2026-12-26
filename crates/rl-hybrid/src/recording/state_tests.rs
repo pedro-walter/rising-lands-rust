@@ -53,6 +53,8 @@ fn fill(core: &mut Core) {
     ] {
         *f = !*f;
     }
+    // Freed long ago: may be handed out again.
+    core.heap.free_blocks.insert(rl_mem::HEAP_BASE + 0x5000, 64);
     core.idle_frames = 3;
     core.group_press = GroupPress::from_words([6, 2, 1, 4, 99]);
     core.bridge.state_mut().set_apart(Apart {
