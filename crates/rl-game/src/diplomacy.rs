@@ -300,6 +300,10 @@ pub fn toggle_alliance(ctx: &mut Ctx, a: u8, b: u8) {
         remove_ally(ctx, a, b);
         remove_ally(ctx, b, a);
     } else if crate::players::controller(ctx, b) == crate::layout::players::CONTROLLER_HUMAN {
+        // Fix C51: the pair flag is part of the shared state, whoever is asked.
+        if crate::multiplayer::alike(ctx) {
+            pair_flag_of(b as u32, a as u32).set_ticks(ctx, 800);
+        }
         if b == LIST_OWNER.get(ctx) {
             crate::messages::push(ctx, 0x21, 0x25d);
             pair_flag_of(b as u32, a as u32).set_ticks(ctx, 800);

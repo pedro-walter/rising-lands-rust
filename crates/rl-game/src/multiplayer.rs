@@ -156,6 +156,33 @@ pub fn move_cursor(ctx: &mut Ctx, delta: u8) {
     }
 }
 
+/// Fix C51: whether what a player's machine alone would do to the shared state (the pictures of the tiles he
+/// sees, a gate he clicks, a proposal made to him) is done alike by every machine: in a network game only.
+pub fn alike(ctx: &Ctx) -> bool {
+    crate::layout::misc::SELECTION_BYTE.get(ctx) != 0 && ctx.rules().has(crate::rules::Fix::C51)
+}
+
+/// Fix C51: the word of a clan's command record, unused by the original (which sends it all the same), that
+/// names the gate its player clicked: the building's number plus 1, 0 for none.
+const GATE_WORD: u32 = 0xa;
+
+/// Fix C51: puts the gate the player of `clan` clicks in this tick into the record that is about to be sent.
+pub fn note_gate(ctx: &mut Ctx, clan: u8) {
+    let gate = crate::buildings::kind_step::clicked_gate(ctx, clan).map_or(0, |id| id + 1);
+    let record = ctx.rd32(crate::layout::sprites::RECORD_PTRS + clan as u32 * 4);
+    ctx.wr16(record + GATE_WORD, gate);
+}
+
+/// Fix C51: opens or closes the gate that the record of `clan` names, on every machine in the same step.
+pub fn run_gate(ctx: &mut Ctx, clan: u8) {
+    let word = ctx.rd32(crate::layout::sprites::RECORD_PTRS + clan as u32 * 4) + GATE_WORD;
+    let gate = ctx.rd16(word);
+    ctx.wr16(word, 0);
+    if gate != 0 {
+        crate::buildings::kind_step::turn_gate(ctx, gate - 1, clan);
+    }
+}
+
 /// Guest `0x45ec9f`: when the selection byte is set, sets word `+0xc` of the record block at
 /// `RECORD_PTRS[index]` to 1 and sends that block with [`send`] (id 0, size 0x10). `index` is AL.
 #[port(0x45ec9f, frame = 0x8, abi = "eax=index:u8", check = 0xddbb_ed35, clobbers = "eax, eflags")]

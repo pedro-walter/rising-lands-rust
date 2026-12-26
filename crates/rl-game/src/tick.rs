@@ -17,7 +17,6 @@ use crate::layout::{SCREEN_ID, TICK_COUNTER};
 use crate::misc::{animation, bits, fx, slots, small, util};
 use crate::multiplayer::{commands, screen as lobby};
 use crate::port::{AiTick, Began, Ctx, Mem, Resumable, port};
-use crate::rules::Fix;
 use crate::screen::change::{append_str, copy_str, set_screen};
 use crate::units::{census, ranking};
 use crate::{
@@ -474,6 +473,9 @@ fn game(ctx: &mut Resumable, entry: &Entry) -> bool {
         match players::controller_reg(ctx, clan as u32) as u8 {
             1 if clan == LIST_OWNER.get(ctx) => {
                 input::handle(ctx, clan);
+                if multiplayer::alike(ctx) {
+                    multiplayer::note_gate(ctx, clan);
+                }
                 multiplayer::send_record_flag(ctx, clan);
             }
             1 => {
@@ -519,6 +521,9 @@ fn game(ctx: &mut Resumable, entry: &Entry) -> bool {
     COMMAND_OWNER.set(ctx, owner);
     for clan in 0..4 {
         commands::run_command(ctx, clan);
+        if multiplayer::alike(ctx) {
+            multiplayer::run_gate(ctx, clan);
+        }
     }
     let screen = SCREEN_ID.get(ctx);
     if screen == GAME || (screen == 0x10 && SELECTION_BYTE.get(ctx) != 0) {
@@ -544,7 +549,7 @@ fn step(ctx: &mut Ctx, entry: &Entry) {
     trade::countdown(ctx, owner);
     let owner = LIST_OWNER.get(ctx);
     trade::swap::tick_step(ctx, owner);
-    if SELECTION_BYTE.get(ctx) != 0 && ctx.rules().has(Fix::C51) {
+    if multiplayer::alike(ctx) {
         map::animate_all_tiles(ctx);
     } else {
         let (x, y) = (VIEW_X.get(ctx) as u32, VIEW_Y.get(ctx) as u32);
