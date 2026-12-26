@@ -51,7 +51,7 @@ fn answer(s: &mut TcpStream) -> Option<Answer> {
 /// A joiner and the host's side of it, connected.
 fn pair(a: &str, control: &mut TcpStream, code: Code) -> (TcpStream, TcpStream) {
     let addr = a.to_string();
-    let joiner = std::thread::spawn(move || dial(&addr, Request::Join(code), true).map(|(s, a)| (s, a)));
+    let joiner = std::thread::spawn(move || dial(&addr, Request::Join(code), true));
     let Some(Answer::Peer(token)) = answer(control) else { panic!("no joiner") };
     let (h, ready) = dial(a, Request::Take(token), true).unwrap();
     assert_eq!(ready, Answer::Ready);
@@ -88,7 +88,7 @@ fn bytes_pass_both_ways_and_an_end_is_passed_on() {
     let (mut control, code) = host(&a);
     let (mut j, mut h) = pair(&a, &mut control, code);
     let (mut j2, mut h2) = pair(&a, &mut control, code);
-    let big: Vec<u8> = (0..300_000u32).map(|i| (i * 7 >> 3) as u8).collect();
+    let big: Vec<u8> = (0..300_000u32).map(|i| ((i * 7) >> 3) as u8).collect();
     j.write_all(b"from j").unwrap();
     j2.write_all(b"from 2").unwrap();
     expect(&mut h, b"from j");

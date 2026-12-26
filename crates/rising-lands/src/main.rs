@@ -340,8 +340,11 @@ impl App for HybridApp {
         }
         video_tick(self.m.core_mut());
         if let Some(h) = self.m.core_mut().ui.submitted_host.take() {
-            let _ = std::fs::create_dir_all(&self.userdir);
-            let _ = std::fs::write(self.userdir.join("lasthost.txt"), &h);
+            // A code is of one game only.
+            if !self.m.core().com.dplay.net.is_code(&h) {
+                let _ = std::fs::create_dir_all(&self.userdir);
+                let _ = std::fs::write(self.userdir.join("lasthost.txt"), &h);
+            }
             self.m.core_mut().com.dplay.net.add_host(&h);
         }
 
@@ -395,6 +398,7 @@ impl App for HybridApp {
             Some(fe) => {
                 fe.ingame = frontend::looks_ingame(s.w, s.h, &s.pixels, &s.palette);
                 fe.credits = campaign::in_credits(self.m.core_mut());
+                fe.code = campaign::room_code(self.m.core_mut());
                 fe.overlay(self.m.as_ref(), s.w, s.h)
             }
             None => None,
@@ -893,6 +897,7 @@ fn run(
     }
     if let Ok(t) = std::fs::read_to_string(userdir.join(options::FILE)) {
         m.core().mixer.lock().unwrap().volumes = audio::Volumes::parse(&t);
+        m.core().com.dplay.net.set_relay(rl_hybrid::relay::address_in(&t));
     }
     // A replay runs with the recording's `--skip-intro` setting.
     let replay_skip = m.core().lockstep.as_ref().and_then(|l| l.replay_skip_movies);

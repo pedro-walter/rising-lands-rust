@@ -25,6 +25,7 @@
 
 use crate::Res;
 use crate::difftest::game_bin;
+use crate::mp_relay::{Pace, RelayOpts, Way, steps_in, wait_for_code};
 use crate::replay::{Global, Script, annotate, diff_dumps};
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, TcpListener, UdpSocket};
@@ -42,6 +43,8 @@ pub struct PairOpts {
     /// Seconds before both copies are stopped.
     pub timeout: u64,
     pub name: String,
+    /// Over a relay (P6-50), and how.
+    pub relay: Option<RelayOpts>,
 }
 
 /// One line of a trace (`rl_hybrid::mp`).
@@ -183,8 +186,15 @@ fn user_copy(rel: &str, install: Option<&Path>, user: &Path) -> Res<()> {
     Ok(())
 }
 
-/// Starts one copy. Its log goes to `dir.log`.
-fn spawn((s, x): &(Script, Extra), dir: &Path, port: u16, o: &PairOpts, env: &Env) -> Res<Child> {
+/// Starts one copy, `more` added to its environment. Its log goes to `dir.log`.
+fn spawn(
+    (s, x): &(Script, Extra),
+    dir: &Path,
+    port: u16,
+    o: &PairOpts,
+    env: &Env,
+    more: BTreeMap<&str, String>,
+) -> Res<Child> {
     let disc = &env.disc;
     if !["WORLD", "World", "world"].iter().any(|w| disc.join(w).is_dir()) {
         return Err(format!("no WORLD folder in the disc root {}: set RL_DISC", disc.display()).into());
@@ -202,7 +212,7 @@ fn spawn((s, x): &(Script, Extra), dir: &Path, port: u16, o: &PairOpts, env: &En
         Some(g) => g.clone(),
         None => game_bin()?,
     };
-    Ok(command(&game, (s, x), dir, port, o).stderr(log).spawn()?)
+    Ok(command(&game, (s, x), dir, port, o).envs(more).stderr(log).spawn()?)
 }
 
 /// The command line and environment of one copy.
@@ -212,7 +222,7 @@ fn command(game: &Path, (s, x): (&Script, &Extra), dir: &Path, port: u16, o: &Pa
     for k in ["RL_RECORD", "RL_REPLAY", "RL_HASHES", "RL_EXPECT_HASHES", "RL_STATE_DUMP", "RL_SCREEN_DUMP", "RL_JOIN"] {
         c.env_remove(k);
     }
-    for k in ["RL_MP_SEEDS", "RL_MP_RESYNC", "RL_MP_CHECK_EVERY", "RL_NET_BUILD", "RL_RULES", "RL_MODS"] {
+    for k in ["RL_MP_SEEDS", "RL_MP_RESYNC", "RL_MP_CHECK_EVERY", "RL_NET_BUILD", "RL_RULES", "RL_MODS", "RL_RELAY"] {
         c.env_remove(k);
     }
     // Every step is compared in a pair, unless the script says otherwise.
@@ -276,10 +286,19 @@ fn mp_pair(o: &PairOpts, globals: &[Global], env: &Env) -> Res<bool> {
     println!("{}: port {port}, in {}", o.name, dir.display());
     let t0 = Instant::now();
     let deadline = t0 + Duration::from_secs(o.timeout);
-    let mut host = spawn(&hs, &hd, port, o, env)?;
-    // The joiner looks for the session from its own start; the host needs a moment to be listed.
-    std::thread::sleep(Duration::from_millis(500));
-    let mut join = match spawn(&js, &jd, port, o, env) {
+    let way = o.relay.map(Way::open).transpose()?;
+    let mut host = spawn(&hs, &hd, port, o, env, way.as_ref().map(Way::host_env).unwrap_or_default())?;
+    let joined = match &way {
+        // The joiner looks for the session from its own start; the host needs a moment to be listed.
+        None => {
+            std::thread::sleep(Duration::from_millis(500));
+            spawn(&js, &jd, port, o, env, BTreeMap::new())
+        }
+        // On a port of its own: the host is not found there.
+        Some(w) => wait_for_code(&hd.with_extension("log"), || matches!(host.try_wait(), Ok(None)))
+            .and_then(|code| spawn(&js, &jd, free_port()?, o, env, w.join_env(&code))),
+    };
+    let mut join = match joined {
         Ok(c) => c,
         Err(e) => {
             let _ = host.kill();
@@ -287,11 +306,41 @@ fn mp_pair(o: &PairOpts, globals: &[Global], env: &Env) -> Res<bool> {
             return Err(e);
         }
     };
+    let vanish = o.relay.and_then(|r| r.vanish);
+    if let Some(w) = &way {
+        watch(w, vanish, (&mut host, &hd), &jd, deadline)?;
+    }
     let ok_h = wait_or_stop(&mut host, deadline, "host")?;
     let ok_j = wait_or_stop(&mut join, deadline, "join")?;
     println!("  ran {:.0} s; host {}, join {}", t0.elapsed().as_secs_f64(), ok(ok_h), ok(ok_j));
     let same = report_peers(&hd, &jd, globals, hs.1.expect, &dir)?;
     Ok(ok_h && ok_j && same)
+}
+
+/// Follows a relayed pair until the host ends: its pace, the relay's traffic, and the joiner's line, which
+/// falls silent after `vanish` steps.
+fn watch(w: &Way, vanish: Option<usize>, (host, hd): (&mut Child, &Path), jd: &Path, deadline: Instant) -> Res<()> {
+    let mut pace = Pace::default();
+    let mut vanished = false;
+    while host.try_wait()?.is_none() && Instant::now() < deadline {
+        pace.see(Instant::now(), steps_in(hd), w.relay.stats().bytes);
+        if !vanished && vanish.is_some_and(|n| steps_in(jd) >= n) {
+            vanished = true;
+            w.line.fall_silent();
+            println!("  the joiner's line fell silent after {} of its steps", steps_in(jd));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if let Some((steps, bytes)) = pace.rates() {
+        println!(
+            "  relay: {steps:.1} steps/s, longest pause {:.1} s, {:.2} KB/s = {:.1} MB an hour, {} bytes in all",
+            pace.longest.as_secs_f64(),
+            bytes / 1e3,
+            bytes * 3600.0 / 1e6,
+            w.relay.stats().bytes
+        );
+    }
+    Ok(())
 }
 
 /// What the copies' logs say about keeping in step (`rl_hybrid::netsync`).

@@ -16,6 +16,7 @@ use crate::com::{Guest, Interface};
 use crate::heap::Heap;
 use rl_mem::Mem;
 pub use rl_net::net::{Event, Net, SessionInfo};
+use rl_net::relay::Why;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -172,6 +173,24 @@ pub trait Network {
     fn public_address(&self) -> Option<String> {
         None
     }
+    /// Sets the address of the relay server from the player's options (P6-50).
+    fn set_relay(&self, _address: Option<String>) {}
+    /// Whether sessions can be found by a code, over a relay.
+    fn has_relay(&self) -> bool {
+        false
+    }
+    /// Whether `text` is such a code, not an address.
+    fn is_code(&self, _text: &str) -> bool {
+        false
+    }
+    /// The code of the session we host, once the relay has given one.
+    fn relay_code(&self) -> Option<String> {
+        None
+    }
+    /// What went wrong with the relay, once.
+    fn relay_trouble(&self) -> Option<Why> {
+        None
+    }
     /// Whether we host the session.
     fn hosting(&self) -> bool {
         false
@@ -293,6 +312,21 @@ impl Network for Net {
     }
     fn public_address(&self) -> Option<String> {
         Net::public_address(self)
+    }
+    fn set_relay(&self, address: Option<String>) {
+        Net::set_relay(self, address)
+    }
+    fn has_relay(&self) -> bool {
+        Net::has_relay(self)
+    }
+    fn is_code(&self, text: &str) -> bool {
+        Net::is_code(self, text)
+    }
+    fn relay_code(&self) -> Option<String> {
+        Net::relay_code(self)
+    }
+    fn relay_trouble(&self) -> Option<Why> {
+        Net::relay_trouble(self)
     }
     fn hosting(&self) -> bool {
         Net::hosting(self)
@@ -536,6 +570,11 @@ impl<M: Mem> DirectPlay for Host<'_, M> {
         }
         let sessions: Vec<SessionInfo> =
             net.sessions().into_iter().filter(|s| app == [0; 16] || s.app_guid == app).collect();
+        if let Some(why) = net.relay_trouble() {
+            self.ui.toast(relay_toast(why).to_string());
+            // Ask again: a code is easily mistyped.
+            self.objects.asked_host = false;
+        }
         if !sessions.is_empty() {
             self.objects.asked_host = false;
         } else if !std::mem::replace(&mut self.objects.asked_host, true) {
@@ -623,6 +662,9 @@ impl<M: Mem> DirectPlay for Host<'_, M> {
             o.announced_public = true;
             self.ui.toast(format!("Endereço público: {p}"));
         }
+        if let Some(why) = o.net.relay_trouble() {
+            self.ui.toast(relay_toast(why).to_string());
+        }
         o.pump();
         let Some(m) = o.queue.front() else { return Received { result: DPERR_NOMESSAGES, ..Default::default() } };
         let need = m.data.len() as u32;
@@ -653,6 +695,18 @@ fn refusal_toast(reason: &str) -> &'static str {
     }
 }
 
+/// What the player reads when the way over the relay fails (P6-50).
+fn relay_toast(why: Why) -> &'static str {
+    match why {
+        Why::NoRoom => "Nenhuma partida com este código",
+        Why::RoomFull => "Esta partida já está completa",
+        Why::ServerFull => "O servidor de partidas está cheio - tente mais tarde",
+        Why::TooMany => "Tentativas demais - espere um minuto",
+        Why::Version => "O servidor de partidas é de outra versão do jogo",
+        Why::Silent => "O servidor de partidas não respondeu",
+    }
+}
+
 #[cfg(test)]
 #[path = "dplay_tests.rs"]
 mod file_tests;
@@ -675,6 +729,7 @@ mod tests {
         players: Vec<(u32, String, bool)>,
         events: VecDeque<Event>,
         public: Option<String>,
+        trouble: Option<Why>,
         /// Whether `host`, `join` and `create_player` work.
         up: bool,
         calls: Vec<String>,
@@ -727,6 +782,9 @@ mod tests {
         }
         fn public_address(&self) -> Option<String> {
             self.0.borrow().public.clone()
+        }
+        fn relay_trouble(&self) -> Option<Why> {
+            self.0.borrow_mut().trouble.take()
         }
     }
 
@@ -964,6 +1022,27 @@ mod tests {
         dp.receive(0, 0, 0, 0);
         dp.receive(0, 0, 0, 0);
         assert_eq!(r.player.toasts, ["Endereço público: 1.2.3.4:5"]);
+    }
+
+    /// P6-50: a joiner reads why its code led nowhere and is asked again, a host reads why it has none.
+    #[test]
+    fn trouble_with_the_relay_is_told() {
+        let mut r = Rig::new();
+        r.dp().0.enum_sessions(0, [0; 16]);
+        r.dp().0.enum_sessions(0, [0; 16]);
+        assert_eq!((r.player.asked, r.player.toasts.len()), (1, 0));
+        r.net.0.borrow_mut().trouble = Some(Why::NoRoom);
+        r.dp().0.enum_sessions(0, [0; 16]);
+        r.dp().0.enum_sessions(0, [0; 16]);
+        assert_eq!(r.player.asked, 2);
+        r.net.0.borrow_mut().trouble = Some(Why::Silent);
+        r.dp().0.receive(0, 0, 0, 0);
+        assert_eq!(r.player.toasts, ["Nenhuma partida com este código", "O servidor de partidas não respondeu"]);
+        let all = [Why::NoRoom, Why::RoomFull, Why::ServerFull, Why::TooMany, Why::Version, Why::Silent];
+        let mut texts = all.map(relay_toast).to_vec();
+        texts.sort();
+        texts.dedup();
+        assert_eq!(texts.len(), all.len());
     }
 
     #[test]
