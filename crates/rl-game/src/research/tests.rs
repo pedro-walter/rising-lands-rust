@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ai::saveload_tests::{bytes_at, play, record, scribble};
+use crate::groups::List;
 use crate::layout::CAMPAIGN_MISSION;
 use crate::layout::buildings::{BUILDING_TYPE_ENABLED, Building, ClanList};
 use crate::layout::players::{clan_entry, clan_flag};
@@ -66,18 +67,18 @@ fn building_types(ctx: &Ctx, clan: u32) -> Vec<u32> {
     (0..22).filter(|k| BUILDING_TYPE_ENABLED.get(ctx, clan * 22 + k) != 0).collect()
 }
 
-fn entries(ctx: &Ctx, list: u32) -> Vec<(u8, u16)> {
-    (0..ctx.rd16(list) as u32).map(|i| (ctx.rd8(list + 0x42 + i), ctx.rd16(list + 6 + i * 2))).collect()
+fn entries(ctx: &Ctx, list: List) -> Vec<(u8, u16)> {
+    (0..list.len(ctx) as u32).map(|i| (list.kinds(ctx, i), list.values(ctx, i))).collect()
 }
 
 /// What the clan's buildings of this type offer, as (kind, value).
 fn offers(ctx: &Ctx, clan: u32, kind: u32) -> Vec<(u8, u16)> {
-    entries(ctx, ClanList::BASE + clan * 0x8f0 + kind * 0x68)
+    entries(ctx, List::Clan(ClanList::of(clan as u8, kind as u8)))
 }
 
 /// The building types that the clan's builders offer.
 fn builders(ctx: &Ctx, clan: u32) -> Vec<u16> {
-    entries(ctx, GROUPS + 0x100 + clan * 0xb00 + 7 * 0x68).into_iter().map(|e| e.1).collect()
+    entries(ctx, List::from_address(GROUPS + 0x100 + clan * 0xb00 + 7 * 0x68)).into_iter().map(|e| e.1).collect()
 }
 
 fn levels(ctx: &Ctx, clan: u32) -> [u8; 4] {

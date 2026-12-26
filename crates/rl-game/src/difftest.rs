@@ -2159,16 +2159,16 @@ mod tests {
     fn missing_and_different_writes_are_reported() {
         let p = port::find(0x4704dc).unwrap();
         let mut f = rng_fixture(0x4704dc);
-        f.writes.push((0x4a0000, vec![1, 2]));
+        f.writes.push((0x4f0000, vec![1, 2]));
         f.writes[1].1[0] = 0xa8;
         f.exit.eax = 0x41a8;
         let r = run(p, &f, &Options::default());
-        assert_eq!(r.writes, [(SEED, vec![0xa8], vec![Some(0xa7)]), (0x4a0000, vec![1, 2], vec![None, None])], "{r}");
+        assert_eq!(r.writes, [(SEED, vec![0xa8], vec![Some(0xa7)]), (0x4f0000, vec![1, 2], vec![None, None])], "{r}");
         assert_eq!(r.regs, [("eax", 0x41a8, 0x41a7)]);
         let text = r.to_string();
         assert!(text.contains("write differs at 0x497164..0x497165\n    original: a8\n    port:     a7"), "{text}");
         assert!(
-            text.contains("missing write at 0x4a0000..0x4a0002\n    original: 01 02\n    port:     -- --"),
+            text.contains("missing write at 0x4f0000..0x4f0002\n    original: 01 02\n    port:     -- --"),
             "{text}"
         );
     }
@@ -2177,8 +2177,8 @@ mod tests {
     fn a_write_of_the_value_already_there_needs_no_port_write() {
         let p = port::find(0x4704dc).unwrap();
         let mut f = rng_fixture(0x4704dc);
-        f.reads.push((0x4a0000, vec![9]));
-        f.writes.push((0x4a0000, vec![9]));
+        f.reads.push((0x4f0000, vec![9]));
+        f.writes.push((0x4f0000, vec![9]));
         assert!(run(p, &f, &Options::default()).passed());
     }
 

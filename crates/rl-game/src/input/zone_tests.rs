@@ -20,10 +20,6 @@ use crate::layout::units::{UnitList, UnitStats};
 use crate::layout::video::{FOCUS_TICK, FOCUS_TILE, RECT_H, RECT_W, RECT_X, RECT_Y};
 use crate::port::Mem;
 
-/// Where a unit's group record keeps the first entry shown, its values and its kinds.
-const FIRST_SHOWN: u32 = 4;
-const COUNT: u32 = 0;
-
 impl Game {
     /// Makes zone `n` the one under the pointer, wherever it is.
     fn zone(&mut self, n: u16) {
@@ -55,13 +51,13 @@ impl Game {
     }
 
     /// The row of building `id` (selected) of `kind`, with these entries (kind, value) in front.
-    fn row(&mut self, id: u16, kind: u8, entries: &[(u8, u16)]) -> u32 {
+    fn row(&mut self, id: u16, kind: u8, entries: &[(u8, u16)]) -> List {
         self.building(id, HUMAN, kind, 0x0606);
         self.selected_building(id);
         let c = &mut self.ctx();
         let list = crate::buildings::table_addr(c, kind, HUMAN);
-        fill(c, list.address(), entries);
-        list.address()
+        fill(c, list, entries);
+        list
     }
 
     fn counters(&mut self) -> [u16; 4] {
@@ -70,10 +66,10 @@ impl Game {
     }
 }
 
-fn fill(ctx: &mut Ctx, list: u32, entries: &[(u8, u16)]) {
-    groups::reset(ctx, List::from_address(list), 16);
+fn fill(ctx: &mut Ctx, list: List, entries: &[(u8, u16)]) {
+    groups::reset(ctx, list, 16);
     for &(kind, value) in entries {
-        groups::add(ctx, List::from_address(list), kind, value);
+        groups::add(ctx, list, kind, value);
     }
 }
 
@@ -187,7 +183,7 @@ fn a_spell_in_the_row_of_a_unit_needs_the_mana() {
     let lead = g.lead(1, 4);
     let c = &mut g.ctx();
     let list = crate::units::ops::group_record_of(c, 1);
-    fill(c, list.address(), &[(4, 3)]);
+    fill(c, list, &[(4, 3)]);
     IniSection::at(3).set_mana(c, 6);
     lead.set_byte_da(c, 5);
     assert_eq!(g.click_slot(0), None);
@@ -208,7 +204,7 @@ fn the_row_is_of_the_building_or_the_only_unit() {
     g.unit(2, HUMAN, 4, 0x1002);
     let c = &mut g.ctx();
     let list = crate::units::ops::group_record_of(c, 1);
-    fill(c, list.address(), &[(3, 4)]);
+    fill(c, list, &[(3, 4)]);
     // Two units: no row; the slot is not even lit.
     g.selection(&[1, 2]);
     g.on_slot(0);
@@ -252,7 +248,7 @@ fn a_slot_is_lit_while_pressed_and_other_entries_are_not_shown() {
 fn the_caps_scroll_the_row() {
     let mut g = Game::new();
     let list = g.row(9, 2, &[(3, 1), (3, 2), (3, 3), (3, 4), (3, 5), (3, 6)]);
-    let shown = |g: &mut Game| g.ctx().rd16(list + FIRST_SHOWN);
+    let shown = |g: &mut Game| list.word_4(&g.ctx());
     g.on_slot(9);
     g.tick();
     assert_eq!(shown(&mut g), 0, "no click");
@@ -271,7 +267,7 @@ fn the_caps_scroll_the_row() {
         g.click_slot(8);
         assert_eq!(shown(&mut g), want);
     }
-    assert_eq!(g.ctx().rd16(list + COUNT), 6);
+    assert_eq!(list.len(&g.ctx()), 6);
 }
 
 #[test]

@@ -102,11 +102,12 @@ fn a_list_reads_and_writes_the_original_s_place() {
         list.set_values(&mut ctx, 29, 0x1404);
         list.set_kinds(&mut ctx, 29, 0x15);
         list.set_count(&mut ctx, 0x1606);
-        let words = [0, 2, 4, 6 + 29 * 2, 0x66].map(|off| ctx.rd16(at + off));
-        assert_eq!((words, ctx.rd8(at + 0x42 + 29)), ([0x1101, 0x1202, 0x1303, 0x1404, 0x1606], 0x15), "{list:?}");
+        let (words, kind) =
+            ctx.with_memory(|ctx| ([0, 2, 4, 6 + 29 * 2, 0x66].map(|off| ctx.rd16(at + off)), ctx.rd8(at + 0x42 + 29)));
+        assert_eq!((words, kind), ([0x1101, 0x1202, 0x1303, 0x1404, 0x1606], 0x15), "{list:?}");
         let fields = [list.len(&ctx), list.slots(&ctx), list.word_4(&ctx), list.values(&ctx, 29), list.count(&ctx)];
         assert_eq!(fields, words, "{list:?}");
-        assert_eq!(list.kinds(&ctx, 29), ctx.rd8(at + 0x42 + 29), "{list:?}");
+        assert_eq!(list.kinds(&ctx, 29), kind, "{list:?}");
         assert_eq!(list.value_low(&ctx, 29), words[3] as u8, "{list:?}");
     }
 }
@@ -162,7 +163,7 @@ fn the_ports_do_the_same_with_every_owner() {
         assert_eq!(kind_at(&mut ctx, list, 1) & !0xff, list.address() & !0xff);
         let gone = (remove(&mut ctx, list, 1, 9) as u16, remove_at(&mut ctx, list, 0));
         let mut bytes = vec![0; 0x68];
-        ctx.rd_bytes(list.address(), &mut bytes);
+        ctx.with_memory(|ctx| ctx.rd_bytes(list.address(), &mut bytes));
         (found, low, gone, bytes)
     };
     let want = run(LIST);

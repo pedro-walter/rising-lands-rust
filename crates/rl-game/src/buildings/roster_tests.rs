@@ -70,29 +70,29 @@ fn demotion_changes_a_type_f_building() {
 fn group_lists_are_reset_and_filled() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    let list = |clan: u32, kind: u32| ClanList::BASE + clan * 0x8f0 + kind * 0x68;
+    let list = ClanList::of;
     // A clan above 3 changes nothing.
-    ctx.wr16(list(0, 3), 7);
+    list(0, 3).set_len(&mut ctx, 7);
     rebuild_group_list(&mut ctx, 4, 3);
-    assert_eq!(ctx.rd16(list(0, 3)), 7);
+    assert_eq!(list(0, 3).len(&ctx), 7);
     // Type 3 only resets (to three slots).
     rebuild_group_list(&mut ctx, 0, 3);
-    assert_eq!((ctx.rd16(list(0, 3)), ctx.rd16(list(0, 3) + 2)), (0, 3));
+    assert_eq!((list(0, 3).len(&ctx), list(0, 3).slots(&ctx)), (0, 3));
     // The unit types with a set pair flag are added with value 6.
     for kind in [1u8, 2, 5, 0xd, 0x10, 0x12, 0x14, 6] {
         rebuild_group_list(&mut ctx, 1, kind);
-        assert!(ctx.rd16(list(1, kind as u32) + 2) > 0, "{kind}");
+        assert!(list(1, kind).slots(&ctx) > 0, "{kind}");
     }
     // Type 0xf adds the entry for type 0x14 only when enabled.
     rebuild_group_list(&mut ctx, 1, 0xf);
-    assert_eq!(ctx.rd16(list(1, 0xf)), 0);
+    assert_eq!(list(1, 0xf).len(&ctx), 0);
     BUILDING_TYPE_ENABLED.set(&mut ctx, 22 + 0x14, 1);
     rebuild_group_list(&mut ctx, 1, 0xf);
-    assert_eq!(ctx.rd16(list(1, 0xf)), 1);
+    assert_eq!(list(1, 0xf).len(&ctx), 1);
     // Unlisted types are left alone.
-    ctx.wr16(list(1, 4), 5);
+    list(1, 4).set_len(&mut ctx, 5);
     rebuild_group_list(&mut ctx, 1, 4);
-    assert_eq!(ctx.rd16(list(1, 4)), 5);
+    assert_eq!(list(1, 4).len(&ctx), 5);
 }
 
 /// A world where a unit type has the first stat word 40 and clan 1 owns the building 2 whose

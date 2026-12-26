@@ -1,4 +1,5 @@
 use super::exchange::*;
+use crate::groups::List;
 use crate::layout::ai::AiClanB;
 use crate::layout::buildings::Building;
 use crate::layout::economy::{FOOD, METAL_SCRAPS, STONE, stock};
@@ -10,20 +11,20 @@ use crate::port::testing::FlatBackend;
 const UNITS: u32 = 0x0080_0000;
 
 /// A building in slot 3 of clan 1 with the given unit slots as group entries of kind 1.
-fn building_with(ctx: &mut crate::port::Ctx, members: &[(u16, u8)]) -> u32 {
+fn building_with(ctx: &mut crate::port::Ctx, members: &[(u16, u8)]) -> List {
     UNITS_PTR.set(ctx, UNITS);
     for i in 0..10 {
         ctx.wr16(SLOTS + 0x14 + i * 2, 0xffff);
     }
     ctx.wr16(SLOTS + 0x14, 3);
     let list = Building::at(3).members();
-    ctx.wr16(list.address(), 0);
+    list.set_len(ctx, 0);
     for (id, kind) in members {
         crate::groups::add(ctx, list, 1, *id);
         unit(ctx, *id as u32).set_kind(ctx, *kind);
         Unit::from_addr(UNITS).offset(*id as i32).set_squad(ctx, 0xffff_ffff);
     }
-    list.address()
+    list
 }
 
 #[test]
@@ -64,7 +65,7 @@ fn taken_units_are_listed_and_given_back() {
     assert_eq!(ctx.rd16(TAKEN_UNITS_A), 6);
     take_units_b(&mut ctx, 1);
     assert_ne!(ctx.rd16(TAKEN_UNITS_B), 0xffff);
-    ctx.wr16(list, 0);
+    list.set_len(&mut ctx, 0);
     ctx.wr16(TAKEN_UNITS_A, 6);
     for i in 1..8 {
         ctx.wr16(TAKEN_UNITS_A + i * 2, 0xffff);
@@ -73,7 +74,7 @@ fn taken_units_are_listed_and_given_back() {
     ctx.wr16(TAKEN_UNITS_B, 7);
     give_units_a(&mut ctx, 1);
     give_units_b(&mut ctx, 1);
-    assert_eq!(ctx.rd16(list), 2);
+    assert_eq!(list.len(&ctx), 2);
 }
 
 #[test]

@@ -13,12 +13,13 @@ struct at the wrong time panics. The original's memory (the **shadow**) stays al
    byte in it, and turns `Projectile` into the index of a record with the accessors it had, so that `r.frame(ctx)` stays as it is; `ctx` finds the table
    by `impl Table<ProjectileRecord> for Ctx`. `Projectile::from_addr`, `.addr` and `.offset` are gone: the compiler lists what used them. Fields may overlap and
    come in any order: the longest has the place in the struct, the others are bytes of it and have accessors only (P6-61). Not made yet: `f64` and addresses of fields (`.._addr`).
-   An index past the end of an array *in* a record panics.
+   An index past the end of an array *in* a record goes on as in the original, in the record's other bytes and then behind it (P6-63); in a table without a place in memory it panics.
    A table at a fixed address keeps its base and count (`view! { pub Storage @ 0x4dfb2c, owned StorageRecord, stride 6, count 4 { .. } }`, P6-31): the original
    does not check a clan, and a handle past the count is the memory there, as in the original.
    A table in a heap block names its pointer, `view! { pub Player @ *PLAYERS_PTR.addr, owned PlayerRecord, stride 0x14, count 5 { .. } }`, and goes on in memory from there
    ("nobody", 0xffff, too). It panics only for a record within the count while the block is not allocated. Where the place past the end is another moved part's, its struct has the value and gets it
-   (`rl_mem::Beyond`; P6-61). A plain address computed by hand still needs `with_memory` (`players::beyond`: an attitude past the fourth). **Look at the unchecked tables in front of the moved one too**: what runs past them reads the old place (`sections::field`).
+   (`rl_mem::Beyond`; P6-61). A plain address computed by hand still needs `with_memory` (`players::beyond`: an attitude past the fourth). **Look at the unchecked tables in front of the moved one too**: what runs past them reads the old place (`sections::field`), and so does a negative index
+   that the original cuts to 16 bits, 64 KB further on (`buildings::sequence_byte_reg`, P6-63). An address from a register that is nobody's handle goes through `port::ByAddress`, with a check of the range first (`layout::buildings::in_old_tables`): it copies the whole part for each access.
    Write the `Part`: `fields`, `size` (0 while the heap block is not allocated), `read` and `write` at the original's
    offsets. An address becomes a `Ref` (`reference`). Add it to `State` and to its `parts` and `parts_mut`.
    This gives export, import and the digest. Model: `projectiles.rs`.
@@ -28,7 +29,8 @@ struct at the wrong time panics. The original's memory (the **shadow**) stays al
    writes and a load reads; a moved heap block, **from before it is freed or until after it is allocated** (a block's old bytes are hashed
    when it is used again, and the original does not clear them). The original leaves the pointer of a freed block as it is: note that it is freed and answer no `fields`
    until it is allocated again, or an import takes the bytes of the block's next user.
-5. Host code (`rl-hybrid`, `rising-lands`) that reads a moved field: `core.with_memory(..)`, or `core.bridge.state()` if it runs every frame.
+   **One `with_memory` around a loop, not one per record**: each copies every part there and back.
+5. Host code (`rl-hybrid`, `rising-lands`) that reads a moved field: `core.with_memory(..)`, or `core.bridge.state()` if it runs every frame. What has not moved is read directly.
    What itself runs on exported memory (the console) has no handles there: read and change whole records as bytes (`players::in_memory`, `change_in_memory`).
 
 ## Checks
@@ -41,7 +43,7 @@ struct at the wrong time panics. The original's memory (the **shadow**) stays al
 * An access through host services (surfaces, sound buffers, COM objects; `GuestRam`) does not pass the guard. The pattern shows a write there
   at the next export; a read gets the pattern.
 * Without the check the shadow is as fresh as the last hash, so in a replay a save that forgets `with_memory` writes the right bytes: only the second run of `--twice` sees it (P6-31).
-  In unit tests the shadow holds the pattern after each `with_memory`.
+  In unit tests the shadow holds the pattern after each `with_memory`, and the old places of the buildings panic outside it (`FlatBackend::guard`, P6-63: a test that still writes there would otherwise pass for nothing).
 * **A value that `export` gets wrong is no error of the check where the memory holds 0 there**: `import` compares the struct with the bytes `export` wrote. Only the state hash and the fixtures see it,
   so a scenario must have the field in use.
 * Once per slice, break it by hand: leave a field out of `write`, read an old address in a port; see the second run stop.
@@ -67,7 +69,7 @@ nothing per slice but these:
   recorded with such a field, the `#[port]` alone goes through `ctx.with_memory(..)` (`savefile::write_port`) or finds the field with `ctx.reference(..)`
   (`misc::bits::set_bit_at`); the function that Rust calls stays strict.
 
-The ignored test of `crates/rl-game/src/difftest/moved_tests.rs` puts what the original did in every recorded call that touches the projectiles, the economy or the players through the structs, without the ports:
+The ignored test of `crates/rl-game/src/difftest/moved_tests.rs` puts what the original did in every recorded call that touches the projectiles, the economy, the players or the buildings through the structs, without the ports:
 `RL_FIXTURES=<dir> cargo test --release -p rl-game recorded_calls -- --ignored --nocapture`.
 
 **Ledger.** What cannot go through is retired in `inventory/retired_fixtures.csv`: address, which calls, what the adapter lacks, the unit test that checks it instead (it must exist).
