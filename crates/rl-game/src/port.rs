@@ -19,6 +19,7 @@ pub use rl_port_macros::port;
 use crate::bridge::{Ref, State};
 use crate::input::group_press::GroupKey;
 use crate::rules::Rules;
+use crate::savegame::extra::LeftOut;
 
 /// CF, PF, AF, ZF, SF and OF: the EFLAGS bits a `flags` output sets.
 pub const STATUS_FLAGS: u32 = 0x8d5;
@@ -307,10 +308,12 @@ pub trait Backend: Mem {
         None
     }
     /// The whole content of the game's file `path`, read apart from the game's own files ([`crate::rules_change`],
-    /// P6-64). Only asked of a host that answers [`Backend::rules_ahead`].
+    /// P6-64; [`crate::savegame::extra`]).
     fn game_file(&mut self, _path: &str) -> Option<Vec<u8>> {
         None
     }
+    /// The saved game that was loaded has data of ours that the game goes on without ([`crate::savegame::extra`]).
+    fn extra_left_out(&mut self, _why: LeftOut) {}
     /// The game goes on by `rules`. Only asked of a host that answers [`Backend::rules_ahead`].
     fn set_rules(&mut self, _rules: Rules) {}
     /// What goes into a saved game, for a host that takes one by itself ([`crate::savegame::snapshot`]).
@@ -546,6 +549,11 @@ impl<'a> Ctx<'a> {
     /// [`Backend::game_file`].
     pub fn game_file(&mut self, path: &str) -> Option<Vec<u8>> {
         self.backend.game_file(path)
+    }
+
+    /// [`Backend::extra_left_out`].
+    pub fn extra_left_out(&mut self, why: LeftOut) {
+        self.backend.extra_left_out(why)
     }
 
     /// [`Backend::set_rules`].
@@ -977,8 +985,10 @@ pub mod testing {
         /// What [`Backend::rules_ahead`] answers, and what it was asked about.
         pub rules_ahead: Option<RulesAhead>,
         pub asked_ahead: Vec<Option<u8>>,
-        /// What [`Backend::game_file`] answers: the files by their paths.
+        /// What [`Backend::game_file`] answers, before the files that are there: contents by their paths.
         pub game_files: Vec<(String, Vec<u8>)>,
+        /// What was told to [`Backend::extra_left_out`].
+        pub left_out: Vec<LeftOut>,
         /// Each [`Backend::set_rules`], with the width of the map there was then.
         pub rules_set: Vec<(Rules, u16)>,
         /// What a save writes, if the host takes it ([`Backend::capture`]).
@@ -1218,7 +1228,11 @@ pub mod testing {
             self.rules_ahead
         }
         fn game_file(&mut self, path: &str) -> Option<Vec<u8>> {
-            self.game_files.iter().find(|f| f.0 == path).map(|f| f.1.clone())
+            let given = self.game_files.iter().find(|f| f.0 == path).map(|f| f.1.clone());
+            given.or_else(|| std::fs::read(self.vfs.as_ref()?.resolve(path)?).ok())
+        }
+        fn extra_left_out(&mut self, why: LeftOut) {
+            self.left_out.push(why);
         }
         fn set_rules(&mut self, rules: Rules) {
             self.rules = rules;

@@ -507,8 +507,9 @@ impl Win32 for Imports<'_> {
         // CREATE_NEW, CREATE_ALWAYS, OPEN_ALWAYS.
         let mut create = matches!(disposition, 1 | 2 | 4);
         // TRUNCATE_EXISTING, which the game's C library tries first: a campaign's slot that has a save is written anew,
-        // whole and told of, as an empty one is (P6-64). Elsewhere the file is written over in place.
-        create |= disposition == 5 && self.vfs.is_slot(path);
+        // whole and told of, as an empty one is (P6-64). Elsewhere the file is written over in place, and what a longer
+        // one had at its end stays; but not our data, which would then be taken for the new save's (P6-41).
+        create |= disposition == 5 && (self.vfs.is_slot(path) || self.vfs.has_own_data(path));
         let h = self.vfs.open(path, write, create);
         if h.is_some() && !write && !create {
             self.notices.files_read.push(path.to_string());
@@ -1073,6 +1074,17 @@ mod tests {
         assert_eq!((w.get_file_type(h), w.get_last_error()), (FILE_TYPE_REPORTED, 5));
         assert_eq!(w.close_handle(h), 1);
         assert_eq!(w.set_file_pointer(h, 0, 1), INVALID);
+
+        // A shorter save over a longer one leaves its end there, but not our data (P6-41).
+        let ours = [b"0123456789".as_slice(), &crate::campaign::OWN_DATA, b"x"].concat();
+        for (before, after) in [(b"0123456789".to_vec(), b"abc3456789".as_slice()), (ours, b"abc")] {
+            let path = dir.join("overlay").join("OVER.SAV");
+            std::fs::write(&path, before).unwrap();
+            let h = w.create_file("over.sav", 0xc000_0000, 0, 5, 0x80);
+            assert_eq!(w.write_file(h, b"abc"), (1, 3));
+            assert_eq!(w.close_handle(h), 1);
+            assert_eq!(std::fs::read(&path).unwrap(), after);
+        }
 
         let l = w.lopen("a.txt", 0);
         assert_ne!(l, INVALID);

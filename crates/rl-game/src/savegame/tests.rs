@@ -118,7 +118,7 @@ fn player_blocks(ctx: &Ctx) -> [(u32, u32); 3] {
 }
 
 /// Everything in a saved game behind its header and name, part by part, in the order of the file.
-fn parts(ctx: &mut Ctx) -> Vec<(&'static str, Vec<u8>)> {
+pub fn parts(ctx: &mut Ctx) -> Vec<(&'static str, Vec<u8>)> {
     let marks = [
         (CAMPAIGN_MISSION.addr, 1),
         (TICK_COUNTER.addr, 4),
@@ -211,7 +211,7 @@ fn file_of(version: u8, name: &str, parts: &[(&str, Vec<u8>)]) -> Vec<u8> {
 }
 
 /// Fills the state of the game with values that a load leaves as they are.
-fn play_on(ctx: &mut Ctx) {
+pub fn play_on(ctx: &mut Ctx) {
     let blocks = map_blocks(ctx);
     fill(ctx, &blocks);
     let blocks = route_blocks(ctx);

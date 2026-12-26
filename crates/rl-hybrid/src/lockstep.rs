@@ -665,7 +665,14 @@ pub fn state_hash(c: &Core) -> u64 {
     for (lo, hi) in hashed_ranges(c) {
         h = with_bytes(c, lo, hi, &mut buf, |b| hash_range(h, lo, b));
     }
-    h
+    with_extra(c, h)
+}
+
+/// The hash `h` of the game's memory, and of what the game has besides ([`rl_game::savegame::extra`]): `h` itself if
+/// that is nothing.
+pub(crate) fn with_extra(c: &Core, h: u64) -> u64 {
+    let extra = c.bridge.extra();
+    if extra.is_empty() { h } else { hash_range(h, 0, &extra.to_bytes()) }
 }
 
 /// The screen hash while there is no primary surface.

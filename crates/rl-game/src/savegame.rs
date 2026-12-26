@@ -25,6 +25,8 @@ use crate::savefile::{self, read, write};
 use crate::{ai, buildings, campaign, memory, misc, players, projectiles, research, startup, trade, units};
 use rl_mem::Global;
 
+pub mod extra;
+
 /// Two dwords of the saved game header block that follow the tick counter and loop flags.
 const SAVE_WORD_508F84: u32 = 0x508f84;
 /// The pointer table entry after the ten slots; its four bytes are the header of a new save.
@@ -300,6 +302,8 @@ fn read_rows(ctx: &mut Ctx, size_at: u32, table: u32, stride: u32, rows: u32) {
 /// The fill levels of the stores are not in the file. The original works them out before it has
 /// counted the stores: with the number of stores of the game before, or not at all if there were none,
 /// and they stay so until goods move. Fix C47 works them out again after the count.
+///
+/// What stands behind the original's data is ours ([`extra`]).
 #[port(0x46b88d, abi = "eax=slot:u8", check = 0xe6ea_42a4, clobbers = "eax, eflags")]
 pub fn load_game(ctx: &mut Ctx, slot: u8) {
     // Three saved registers and 0x38 bytes of locals: the name at +0, a size word at +0x24,
@@ -314,6 +318,7 @@ pub fn load_game(ctx: &mut Ctx, slot: u8) {
         units::records::reset_groups_and_units(ctx);
         projectiles::clear_active(ctx);
         crate::messages::clear(ctx);
+        extra::clear(ctx);
         let path = ctx.rd32(SLOT_FILE_PTRS + slot as u32 * 4);
         savefile::open_port(ctx, path, MODE_SAVE_READ);
         read(ctx, esp + 0x20, 4);
@@ -375,6 +380,7 @@ pub fn load_game(ctx: &mut Ctx, slot: u8) {
         }
         crate::minimap::clamp(ctx);
         misc::slots::layout_slots(ctx, 1);
+        extra::read(ctx, slot);
     });
 }
 
@@ -402,7 +408,7 @@ pub fn save_game(ctx: &mut Ctx, slot: u8) {
     });
 }
 
-/// The parts of a saved game after its name. `frame` is [`save_game`]'s: its counters and sizes.
+/// The parts of a saved game after its name, ours ([`extra`]) the last. `frame` is [`save_game`]'s: its counters and sizes.
 fn write_parts(ctx: &mut Ctx, frame: u32) {
     write(ctx, CAMPAIGN_MISSION.addr, 1);
     write(ctx, TICK_COUNTER.addr, 4);
@@ -471,6 +477,7 @@ fn write_parts(ctx: &mut Ctx, frame: u32) {
     ai::saveload::save_ai_state(ctx);
     units::ranking::save_tables(ctx);
     units::ranking::save_clan_records(ctx);
+    extra::write(ctx);
 }
 
 /// What [`save_game`] writes now, handed to the host piece by piece ([`crate::port::Backend::capture`]):
@@ -532,6 +539,7 @@ pub fn load_mission_map(ctx: &mut Ctx) {
         let mission = CAMPAIGN_MISSION.get(ctx);
         mission_map_path(ctx, esp, esp + 0x100, mission);
         crate::skirmish::loaded(ctx);
+        extra::clear(ctx);
         OTHER_UNITS_ALIVE.set(ctx, 0xffff);
         HUMAN_UNITS_ALIVE.set(ctx, 0xffff);
         misc::small::reset_default_table(ctx);
@@ -625,6 +633,7 @@ pub fn load_map_file(ctx: &mut Ctx, path: u32) {
         units::records::reset_groups_and_units(ctx);
         projectiles::clear_active(ctx);
         crate::messages::clear(ctx);
+        extra::clear(ctx);
         for row in 0..4u32 {
             for col in 0..PAIR_ROW {
                 ctx.wr8(KIND_PAIR_FLAGS + row * PAIR_ROW + col, 0);

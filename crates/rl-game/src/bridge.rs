@@ -24,6 +24,7 @@ use crate::economy::Economy;
 use crate::players::{Local, Players};
 use crate::projectiles::Projectiles;
 use crate::rng::Rng;
+use crate::savegame::extra::Extra;
 use rl_mem::{HEAP_BASE, Mem};
 use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
@@ -52,6 +53,9 @@ pub struct State {
     /// Nor this: what the host's campaign screens ask for, done by the next tick of the one-player menu
     /// ([`crate::campaign_menu`]).
     pub campaign: Option<crate::campaign_menu::Start>,
+    /// Nor this: what goes behind a saved game. Unlike the others here it is a part of the game: every peer of a network
+    /// game has the same, a recording begins with it, and the hashes of the state look at it.
+    pub extra: Extra,
 }
 
 /// How many parts there are.
@@ -415,6 +419,11 @@ pub struct Bridge {
 }
 
 impl Bridge {
+    /// The bridge of a copy of a game's memory, with what that has not got ([`State::extra`]).
+    pub fn with_extra(extra: Extra) -> Bridge {
+        Bridge { state: State { extra, ..State::default() }, ..Bridge::default() }
+    }
+
     /// Whether the struct holds the truth.
     pub fn is_owned(&self) -> bool {
         self.owned
@@ -428,6 +437,15 @@ impl Bridge {
     pub fn state_mut(&mut self) -> &mut State {
         assert!(self.owned, "the state is in guest memory now (docs/BRIDGE.md)");
         &mut self.state
+    }
+
+    /// [`State::extra`], which is here also while guest memory holds the truth: it has no place there.
+    pub fn extra(&self) -> &Extra {
+        &self.state.extra
+    }
+
+    pub fn extra_mut(&mut self) -> &mut Extra {
+        &mut self.state.extra
     }
 
     /// [`State::places`].

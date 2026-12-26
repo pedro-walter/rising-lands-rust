@@ -1,7 +1,7 @@
 //! What the two-copy tests of `netsync.rs` leave out: lost sessions, bad frames and snapshots, the
 //! computer clans' checks, the map and content hashes.
 
-use super::tests::{Queue, copy, shared, step};
+use super::tests::{Queue, copy, queue, shared, step};
 use super::*;
 use crate::core::{wr_bytes, wr32};
 use crate::env_tests::temp_dir;
@@ -122,6 +122,7 @@ fn loading_reports_the_bytes_that_differed_as_merged_spans() {
     }
     let mut f = vec![SNAPSHOT];
     f.extend_from_slice(&7u32.to_le_bytes());
+    extra_out(&mut f, Some(&queue(4)));
     f.extend_from_slice(&2u32.to_le_bytes());
     for &(lo, hi) in &ranges {
         f.extend_from_slice(&lo.to_le_bytes());
@@ -243,12 +244,13 @@ fn a_peer_writes_the_delta_of_its_step_and_drops_older_ones() {
     let (_, mut peer, _, _) = clans();
     wr32(&mut peer, STEP_COUNTER, 30);
     let notice = AiNotice { clan: 1, kind: 2, value: 3, slots: true };
-    let good = ai_delta_frame(30, 2, &[notice], &[(0x497000, vec![5, 6])]);
+    let good = ai_delta_frame(30, 2, &[notice], Some(&queue(9)), &[(0x497000, vec![5, 6])]);
     peer.netsync.ai_deltas =
-        vec![(29, 2, ai_delta_frame(29, 2, &[], &[(0x497008, vec![1])])), (30, 2, good), (31, 2, vec![])];
+        vec![(29, 2, ai_delta_frame(29, 2, &[], None, &[(0x497008, vec![1])])), (30, 2, good), (31, 2, vec![])];
     peer.netsync.ai_stats.ticks = 299;
     assert_eq!(ai_tick_begin(&mut peer, 2), AiTick::Applied);
     assert_eq!((rd_bytes(&peer, 0x497000, 2), rd_bytes(&peer, 0x497008, 1)), (vec![5, 6], vec![0]));
+    assert_eq!(*peer.bridge.extra(), queue(9));
     assert_eq!(peer.netsync.ai_notices_in, [notice]);
     assert_eq!(peer.netsync.ai_stats.ticks, 300);
     assert_eq!(peer.netsync.ai_deltas.iter().map(|d| d.0).collect::<Vec<_>>(), [31]);
@@ -260,9 +262,9 @@ fn a_peer_writes_the_delta_of_its_step_and_drops_older_ones() {
 
 #[test]
 fn delta_frames_with_wrong_lengths_are_refused() {
-    let f = ai_delta_frame(1, 2, &[], &[(0x100, vec![1, 2, 3])]);
+    let f = ai_delta_frame(1, 2, &[], None, &[(0x100, vec![1, 2, 3])]);
     assert!(parse_ai_delta(&f).is_some());
-    let at = 7;
+    let at = 11;
     for len in [10u32, 12] {
         let mut g = f.clone();
         g[at..at + 4].copy_from_slice(&len.to_le_bytes());
@@ -270,7 +272,7 @@ fn delta_frames_with_wrong_lengths_are_refused() {
     }
     assert_eq!(parse_ai_delta(&f[..6]), None);
     let notices = [AiNotice { clan: 1, kind: 2, value: 3, slots: false }; 300];
-    let (got, _) = parse_ai_delta(&ai_delta_frame(1, 2, &notices, &[])).unwrap();
+    let (got, ..) = parse_ai_delta(&ai_delta_frame(1, 2, &notices, None, &[])).unwrap();
     assert_eq!(got.len(), 255, "one byte counts them");
 }
 
@@ -372,4 +374,39 @@ fn a_network_game_is_one_the_sync_watches() {
     host.com.dplay = Objects::new(Leaving(Rc::new(Cell::new(0))));
     assert!(!network_game(&host));
     assert!(shared(&host) != 0);
+}
+
+/// What the game has besides its memory (P6-41) is compared like the memory, and comes with the host's.
+#[test]
+fn a_drift_outside_the_memory_is_found_and_repaired() {
+    let (mut host, mut peer, ..) = pair();
+    *host.bridge.extra_mut() = queue(4);
+    step(&mut host, &mut peer, 13);
+    step(&mut host, &mut peer, 14);
+    assert_ne!(host.netsync.desyncs, 0);
+    (15..=17).for_each(|n| step(&mut host, &mut peer, n));
+    assert_eq!(peer.netsync.resyncs, 1);
+    assert_eq!(*peer.bridge.extra(), queue(4));
+    // Also when it is the peer that has something.
+    let found = host.netsync.desyncs;
+    *host.bridge.extra_mut() = Extra::default();
+    (18..=22).for_each(|n| step(&mut host, &mut peer, n));
+    assert!(host.netsync.desyncs > found && peer.bridge.extra().is_empty());
+}
+
+/// A computer clan's tick that changes it tells the peers.
+#[test]
+fn the_hosts_ai_tick_carries_what_it_changed_outside_the_memory() {
+    let (mut host, _, _, b) = clans();
+    let sent = |host: &mut Core, change: &dyn Fn(&mut Core)| {
+        b.borrow_mut().clear();
+        assert_eq!(ai_tick_begin(host, 2), AiTick::Record);
+        change(host);
+        ai_tick_end(host, 2);
+        parse_ai_delta(&frames(&b)[0]).unwrap().1
+    };
+    assert_eq!(sent(&mut host, &|_| {}), None);
+    assert_eq!(sent(&mut host, &|c| *c.bridge.extra_mut() = queue(4)), Some(queue(4)));
+    assert_eq!(sent(&mut host, &|_| {}), None);
+    assert_eq!(sent(&mut host, &|c| *c.bridge.extra_mut() = Extra::default()), Some(Extra::default()));
 }

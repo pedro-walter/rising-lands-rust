@@ -444,3 +444,31 @@ fn the_menus_are_where_a_campaign_is_left() {
     c.with_memory(|c| SELECTION_BYTE.set(c, 1));
     assert!(!in_menus(c), "a network game");
 }
+
+/// P6-41: the host's own saves have the data of ours, in a campaign and in a skirmish, and lose it with the game.
+#[test]
+fn a_checkpoint_and_an_autosave_have_the_data_of_ours() {
+    use rl_game::savegame::extra::{Extra, TestQueue};
+    let mut r = run("own-data");
+    let extra = Extra { test: vec![TestQueue { building: 3, units: vec![5, 6] }] };
+    let read = |r: &Run| -> Vec<Option<Extra>> {
+        let mut v = Campaign::automatic(&r.user).saves(&r.user);
+        v.sort_by_key(|s| s.kind);
+        let files = v.into_iter().map(|s| std::fs::read(s.path).unwrap());
+        files.map(|f| Some(Extra::from_bytes(&f[rl_hybrid::campaign::own_data(&f)?..]).unwrap().0)).collect()
+    };
+    r.begin(Began::Mission);
+    r.play(1, 1);
+    *r.m.core.bridge.extra_mut() = extra.clone();
+    r.play(59, 1);
+    assert_eq!(read(&r), [None, Some(extra.clone())], "the checkpoint, then the autosave");
+    // The copy for the save took nothing away.
+    assert_eq!(*r.m.core.bridge.extra(), extra);
+    // The mission again, or one that is loaded with it.
+    r.begin(Began::Loaded);
+    r.play(60, 1);
+    *r.m.core.bridge.extra_mut() = Extra::default();
+    r.play(60, 1);
+    let v = read(&r);
+    assert_eq!((v.len(), v.last()), (4, Some(&None)));
+}
