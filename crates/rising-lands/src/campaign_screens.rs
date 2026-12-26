@@ -1,18 +1,22 @@
 //! The campaign screens (P6-51), behind NOVA CAMPANHA and CONTINUAR CAMPANHA of the one-player menu: a new
 //! campaign with its name and rules, the list of campaigns, what to load in one, playing one of its missions again
 //! (P6-52: in a new campaign, which begins there), and deleting it. And the screens of a skirmish (P6-48), behind JOGO
-//! PERSONALIZADO: what to play (`skirmish_screen`), and the skirmishes saved. Drawn over the
+//! PERSONALIZADO: what to play (`skirmish_screen`), and the skirmishes saved.
+//! And the recordings of the player's games (P6-46), behind GRAVAÇÕES: which there are, and what to do with one
+//! (`recordings_screen`). Drawn over the
 //! game's menu as the options are; what the player chooses is an [`Action`] for the driver, which has the files and
 //! the game. Nothing here writes.
 
 use crate::look::{self, Face, Ink, Pen, Rect, ink};
+use crate::recordings_screen::{self as recorded, Item};
 use crate::skirmish_screen::{Choice, ROWS, TITLE};
 use crate::{clock, options, overlay};
 use rl_game::rules::{Profile, Rules};
 use rl_game::{campaign_menu, skirmish};
 use rl_hybrid::campaign::{Campaign, Kind, Save};
 use rl_platform::Key;
-use std::path::Path;
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
 
 /// The longest name the player can give, in letters.
 const NAME_MAX: usize = 24;
@@ -113,6 +117,10 @@ pub enum Action {
     /// A new skirmish by these rules.
     Skirmish(skirmish::Setup, Rules),
     Delete(Campaign),
+    /// A recording, by its file: played, kept for good, deleted.
+    Watch(PathBuf),
+    Keep(PathBuf),
+    DeleteRecording(PathBuf),
 }
 
 /// A campaign of the list, with its saved games, the newest first.
@@ -186,12 +194,33 @@ enum Page {
     Skirmish,
     /// The saved ones.
     Skirmishes,
+    /// The recordings, one of them, and the question before it is deleted.
+    Recordings,
+    Recording {
+        of: usize,
+    },
+    DeleteRecording {
+        of: usize,
+    },
+}
+
+/// What can be done with a recording, on its page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Button {
+    Watch,
+    Keep,
+    Delete,
 }
 
 impl Page {
     /// Whether it is a list, whose rows may be more than show at once.
     fn is_list(self) -> bool {
-        matches!(self, Page::List | Page::Saves { .. } | Page::Missions { .. } | Page::Skirmishes)
+        matches!(self, Page::List | Page::Saves { .. } | Page::Missions { .. } | Page::Skirmishes | Page::Recordings)
+    }
+
+    /// Whether it asks before something is deleted.
+    fn asks(self) -> bool {
+        matches!(self, Page::Delete { .. } | Page::DeleteRecording { .. })
     }
 }
 
@@ -216,6 +245,9 @@ pub struct Screens {
     choice: Choice,
     /// The saved skirmishes, the newest first, with what has each.
     skirmishes: Vec<(Campaign, Save)>,
+    /// The recordings, the newest first, and whether the next games are recorded.
+    recordings: Vec<Item>,
+    recording: bool,
     /// The rules of a new campaign or skirmish, first those of F10, or for a mission played again those of its campaign.
     rules: Rules,
     /// Those of F10.
@@ -223,7 +255,7 @@ pub struct Screens {
     /// `RL_RULES` set those of this run: these, whatever a campaign has.
     locked: Option<Rules>,
     /// What went wrong with the last thing asked for.
-    error: Option<&'static str>,
+    error: Option<Cow<'static, str>>,
 }
 
 /// `text` with a question mark for what the game's fonts have no letter for.
@@ -284,6 +316,7 @@ impl Screens {
             page: match entry {
                 campaign_menu::NEW => Page::New { again: None },
                 campaign_menu::SKIRMISH => Page::Skirmish,
+                campaign_menu::RECORDINGS => Page::Recordings,
                 _ => Page::List,
             },
             list: Vec::new(),
@@ -292,6 +325,8 @@ impl Screens {
             name: String::new(),
             choice: Choice::default(),
             skirmishes: Vec::new(),
+            recordings: Vec::new(),
+            recording: false,
             rules,
             new_rules: rules,
             locked: locked.then_some(rules),
@@ -300,6 +335,10 @@ impl Screens {
         if s.page == Page::Skirmish {
             s.choice = Choice::remembered(userdir);
             s.skirmishes = Campaign::saved_skirmishes(userdir);
+            return s;
+        }
+        // The driver knows which there are ([`Screens::show_recordings`]).
+        if s.page == Page::Recordings {
             return s;
         }
         s.read(userdir);
@@ -324,15 +363,31 @@ impl Screens {
         self.go(Page::List, 0);
     }
 
+    /// The recordings there are now, and whether the next games are recorded. The page stays with its recording, or
+    /// goes back to the list if that is gone.
+    pub fn show_recordings(&mut self, items: Vec<Item>, recording: bool) {
+        let old = match self.page {
+            Page::Recording { of } | Page::DeleteRecording { of } => of,
+            _ => self.sel,
+        };
+        let date = self.recordings.get(old).map(|r| r.info.head.date);
+        let there = date.and_then(|d| items.iter().position(|r| r.info.head.date == d));
+        (self.recordings, self.recording) = (items, recording);
+        match (self.page, there) {
+            (Page::Recording { .. }, Some(of)) => self.go(Page::Recording { of }, 0),
+            _ => self.go(Page::Recordings, old.min(self.recordings.len())),
+        }
+    }
+
     /// What was asked for could not be done.
-    pub fn fail(&mut self, why: &'static str) {
-        self.error = Some(why);
+    pub fn fail(&mut self, why: impl Into<Cow<'static, str>>) {
+        self.error = Some(why.into());
     }
 
     /// What went wrong, as it is shown.
     #[cfg(test)]
-    pub fn error(&self) -> Option<&'static str> {
-        self.error
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
     }
 
     /// Whether a campaign shows under this name.
@@ -377,6 +432,7 @@ impl Screens {
             Page::Saves { of } => self.list[of].saves.len(),
             Page::Missions { of } => self.list[of].missions().len(),
             Page::Skirmishes => self.skirmishes.len(),
+            Page::Recordings => self.recordings.len(),
             _ => 0,
         }
     }
@@ -400,7 +456,7 @@ impl Screens {
         let wide = |y: i32, h: i32| Rect::new(-COLUMN / 2, y, COLUMN, h);
         let back = Rect::new(-80, self.back_y() - 5, 160, 25);
         let mut v: Vec<Rect> = match self.page {
-            Page::List | Page::Saves { .. } | Page::Missions { .. } | Page::Skirmishes => {
+            p if p.is_list() => {
                 let shown = (self.top..self.rows()).take(LIST_SHOWN).enumerate();
                 let (y, row) = self.list();
                 let mut v: Vec<_> = shown.map(|(i, n)| (n, wide(y - 3 + i as i32 * row, row - 1))).collect();
@@ -419,12 +475,28 @@ impl Screens {
                 let rows = (0..=ROWS.len() as i32).map(|i| wide(ROW_Y - 5 + i * ROW_STEP, ROW_STEP));
                 rows.chain([Rect::new(-120, START_Y - 5, 240, 28), Rect::new(-120, LOAD_Y - 5, 240, 25)]).collect()
             }
-            Page::Delete { .. } => {
+            Page::Recording { of } => {
+                let place = |b| match b {
+                    Button::Watch => wide(56, 68),
+                    Button::Keep => wide(166, 40),
+                    Button::Delete => wide(216, 28),
+                };
+                self.buttons(of).into_iter().map(place).collect()
+            }
+            // A question; the lists are above.
+            _ => {
                 return vec![(0, Rect::new(-200, 216, 180, 36)), (1, Rect::new(20, 216, 180, 36))];
             }
         };
         v.push(back);
         v.into_iter().enumerate().collect()
+    }
+
+    /// What can be done with recording `of`.
+    fn buttons(&self, of: usize) -> Vec<Button> {
+        let kept = self.recordings[of].info.kept();
+        let all = [Button::Watch, Button::Keep, Button::Delete];
+        all.into_iter().filter(|b| *b != Button::Keep || !kept).collect()
     }
 
     /// How many things can be chosen.
@@ -475,17 +547,22 @@ impl Screens {
             Key::Left | Key::Right if self.naming() => self.switch_rules(),
             Key::Left if self.page == Page::Skirmish => self.change(-1),
             Key::Right if self.page == Page::Skirmish => self.change(1),
-            Key::Left | Key::Right if matches!(self.page, Page::Delete { .. }) => self.step(1),
+            Key::Left | Key::Right if self.page.asks() => self.step(1),
             Key::Backspace if self.naming() => {
                 self.name.pop();
                 self.error = None;
+            }
+            Key::Delete if self.page == Page::Recordings => {
+                if self.sel < self.rows() {
+                    self.go(Page::DeleteRecording { of: self.sel }, 0);
+                }
             }
             Key::Delete => {
                 if let (Page::List, Some(e)) = (self.page, self.list.get(self.sel)) {
                     if e.campaign.deletable() {
                         self.go(Page::Delete { of: self.sel }, 0);
                     } else {
-                        self.error = Some(NOT_DELETABLE);
+                        self.fail(NOT_DELETABLE);
                     }
                 }
             }
@@ -529,7 +606,8 @@ impl Screens {
                 let row = self.list[of].missions().iter().position(|s| s.mission == mission);
                 self.go(Page::Missions { of }, row.unwrap_or(0));
             }
-            Page::New { again: None } | Page::List | Page::Skirmish => return Answer::Close,
+            Page::New { again: None } | Page::List | Page::Skirmish | Page::Recordings => return Answer::Close,
+            Page::Recording { of } | Page::DeleteRecording { of } => self.go(Page::Recordings, of),
             Page::Campaign { of } => self.go(Page::List, of),
             Page::Saves { of } => self.go(Page::Campaign { of }, 1),
             Page::Missions { of } => self.go(Page::Campaign { of }, 2),
@@ -542,9 +620,9 @@ impl Screens {
     fn create(&mut self) -> Answer {
         let name = self.name.trim();
         if name.is_empty() {
-            self.error = Some(EMPTY_NAME);
+            self.fail(EMPTY_NAME);
         } else if self.taken(name) {
-            self.error = Some(NAME_TAKEN);
+            self.fail(NAME_TAKEN);
         } else {
             let (name, rules) = (name.into(), self.rules);
             return Answer::Do(Box::new(match self.page {
@@ -579,6 +657,22 @@ impl Screens {
             (Page::Skirmishes, s) if s < self.skirmishes.len() => {
                 let (from, save) = self.skirmishes[s].clone();
                 return Answer::Do(Box::new(Action::Play(from, Some(save))));
+            }
+            (Page::Recordings, of) if of < self.recordings.len() => self.go(Page::Recording { of }, 0),
+            (Page::Recording { of }, i) if i < self.buttons(of).len() => {
+                let Item { info, refused } = &self.recordings[of];
+                let path = info.path.clone();
+                match self.buttons(of)[i] {
+                    Button::Watch => match refused.clone() {
+                        Some(why) => self.fail(why),
+                        None => return Answer::Do(Box::new(Action::Watch(path))),
+                    },
+                    Button::Keep => return Answer::Do(Box::new(Action::Keep(path))),
+                    Button::Delete => self.go(Page::DeleteRecording { of }, 0),
+                }
+            }
+            (Page::DeleteRecording { of }, 1) => {
+                return Answer::Do(Box::new(Action::DeleteRecording(self.recordings[of].info.path.clone())));
             }
             (Page::Delete { of }, 1) => return Answer::Do(Box::new(Action::Delete(self.list[of].campaign.clone()))),
             _ => return self.back(),
@@ -629,20 +723,23 @@ impl Screens {
             Page::Delete { of } => self.draw_delete(&mut c, &self.list[of]),
             Page::Skirmish => self.draw_skirmish(&mut c),
             Page::Skirmishes => self.draw_skirmishes(&mut c),
+            Page::Recordings => self.draw_recordings(&mut c),
+            Page::Recording { of } => self.draw_recording(&mut c, of),
+            Page::DeleteRecording { of } => self.draw_delete_recording(&mut c, &self.recordings[of]),
         }
-        if !matches!(self.page, Page::Delete { .. }) {
+        if !self.page.asks() {
             c.centred(self.back_y(), BACK, Face::Entry, self.ink(self.choices() - 1));
         }
-        if let Some(e) = self.error {
+        if let Some(e) = &self.error {
             c.centred(self.back_y() + ERROR_BELOW, e, Face::Head, Ink::Plain);
         }
         c.pen.help(match self.page {
             Page::New { .. } => HELP_NEW,
-            Page::List => HELP_LIST,
+            Page::List | Page::Recordings => HELP_LIST,
             Page::Saves { .. } | Page::Skirmishes => HELP_SAVES,
             Page::Skirmish => HELP_SKIRMISH,
-            Page::Delete { .. } => HELP_DELETE,
-            Page::Campaign { .. } | Page::Missions { .. } => HELP,
+            Page::Delete { .. } | Page::DeleteRecording { .. } => HELP_DELETE,
+            Page::Campaign { .. } | Page::Missions { .. } | Page::Recording { .. } => HELP,
         });
     }
 
@@ -714,11 +811,11 @@ impl Screens {
             let when = clock::local(s.modified);
             if from.is_skirmishes() {
                 let name = shown(&s.name);
-                Row { first: name, second: format!("{when} - {}", place(s)), right: Default::default() }
+                Row { first: name, second: format!("{when} - {}", place(s)), ..Row::default() }
             } else {
                 // From before the skirmishes had slots of their own, called after a mission.
                 let from = Entry { campaign: from.clone(), saves: Vec::new() }.name();
-                Row { first: kind(s), second: format!("{when} - {from}"), right: Default::default() }
+                Row { first: kind(s), second: format!("{when} - {from}"), ..Row::default() }
             }
         });
     }
@@ -730,15 +827,21 @@ impl Screens {
         for (i, row) in (self.top..n).take(LIST_SHOWN).enumerate() {
             let (y, height) = self.list();
             let y = c.top + y + i as i32 * height;
-            let Row { first, second, right: [above, below] } = line(row);
+            let Row { first, second, right: [above, below], grey } = line(row);
             let look = c.pen.look;
             // What stands at the right is always whole; the rest gets what is left.
             let room = |t: &str| COLUMN - if t.is_empty() { 0 } else { look.width(t, Face::Note) + 12 };
             let (first, face) = look.fit(&first, Face::Head, room(&above));
-            c.pen.text(left, y + (look.line(Face::Head) - look.line(face)) / 2, &first, face, self.ink(row));
+            c.pen.text(
+                left,
+                y + (look.line(Face::Head) - look.line(face)) / 2,
+                &first,
+                face,
+                usable(self.ink(row), !grey),
+            );
             c.pen.right(right, y + 3, &above, Face::Note, Ink::Dim);
             let (second, face) = look.fit(&second, Face::Note, room(&below));
-            c.pen.text(left, y + 21, &second, face, Ink::Plain);
+            c.pen.text(left, y + 21, &second, face, usable(Ink::Plain, !grey));
             c.pen.right(right, y + 21, &below, Face::Note, Ink::Dim);
         }
         if n > LIST_SHOWN {
@@ -758,7 +861,12 @@ impl Screens {
             let e = &self.list[row];
             let (second, when) =
                 e.newest().map_or((NOT_SAVED.into(), String::new()), |s| (what(s), clock::local(s.modified)));
-            Row { first: e.name(), second, right: [rules_text(profile(&e.campaign)), &when].map(String::from) }
+            Row {
+                first: e.name(),
+                second,
+                right: [rules_text(profile(&e.campaign)), &when].map(String::from),
+                grey: false,
+            }
         });
     }
 
@@ -819,23 +927,86 @@ impl Screens {
         c.centred(118, &last, Face::Note, Ink::Dim);
         c.centred(135, &format!("Jogos salvos: {}", e.saves.len()), Face::Note, Ink::Dim);
         c.pen.lines(c.cx, c.top + 165, KEPT, Face::Note, Ink::Plain, COLUMN);
+        self.draw_no_and_yes(c);
+    }
+
+    fn draw_no_and_yes(&self, c: &mut Canvas) {
         for (x, i, t) in [(-110, 0, NO), (110, 1, YES)] {
             c.pen.centred(c.cx + x, c.top + 224, t, Face::Head, self.ink(i));
         }
     }
+
+    fn draw_recordings(&self, c: &mut Canvas) {
+        c.title(recorded::TITLE);
+        c.centred(31, recorded::NOT_TO_SHARE, Face::Note, Ink::Dim);
+        if self.recordings.is_empty() {
+            c.centred(140, recorded::NONE_YET, Face::Entry, Ink::Plain);
+            let how = if self.recording { recorded::COMING } else { recorded::SWITCHED_OFF };
+            c.centred(166, how, Face::Entry, Ink::Plain);
+        }
+        self.draw_rows(c, |row| {
+            let r = &self.recordings[row];
+            let below = if r.info.kept() { format!("guardada - {}", r.length()) } else { r.length() };
+            Row {
+                first: r.what(),
+                second: r.refused.clone().unwrap_or_else(|| r.when()),
+                right: [rules_text(r.rules()).into(), below],
+                grey: r.refused.is_some(),
+            }
+        });
+    }
+
+    fn draw_recording(&self, c: &mut Canvas, of: usize) {
+        let r = &self.recordings[of];
+        c.title(&r.what());
+        for (i, b) in self.buttons(of).into_iter().enumerate() {
+            let ink = self.ink(i);
+            match b {
+                Button::Watch => c.centred(62, recorded::WATCH, Face::Head, usable(ink, r.refused.is_none())),
+                Button::Keep => c.centred(170, recorded::KEEP, Face::Entry, ink),
+                Button::Delete => c.centred(222, recorded::DELETE, Face::Entry, ink),
+            }
+        }
+        c.centred(86, &r.when(), Face::Entry, Ink::Plain);
+        c.centred(104, &r.rules_and_length(), Face::Entry, Ink::Dim);
+        if let Some(why) = &r.refused {
+            c.pen.lines(c.cx, c.top + 128, why, Face::Note, Ink::Plain, COLUMN);
+        }
+        let kept = r.info.kept();
+        let (y, note) = if kept { (170, recorded::KEPT_NOTE) } else { (188, recorded::KEEP_NOTE) };
+        c.centred(y, note, Face::Note, Ink::Dim);
+    }
+
+    fn draw_delete_recording(&self, c: &mut Canvas, r: &Item) {
+        c.title(recorded::DELETE);
+        c.centred(60, recorded::ASK, Face::Entry, Ink::Plain);
+        c.centred(88, &r.what(), Face::Head, Ink::Plain);
+        c.centred(118, &r.when(), Face::Note, Ink::Dim);
+        c.centred(135, &r.rules_and_length(), Face::Note, Ink::Dim);
+        c.centred(170, recorded::GONE, Face::Note, Ink::Plain);
+        self.draw_no_and_yes(c);
+    }
+}
+
+/// The ink of something that may be of no use: grey then, unless it is chosen.
+fn usable(ink: Ink, usable: bool) -> Ink {
+    if usable || ink == Ink::Chosen { ink } else { Ink::Grey }
 }
 
 /// A row of a list: two lines, and what stands at the right of each.
+#[derive(Default)]
 struct Row {
     first: String,
     second: String,
     right: [String; 2],
+    /// Of no use.
+    grey: bool,
 }
 
 impl Row {
     fn of(s: &Save) -> Row {
         let (first, second) = marker(s);
-        Row { first, second, right: Default::default() }
+        Row { first, second, ..Row::default() }
     }
 }
 

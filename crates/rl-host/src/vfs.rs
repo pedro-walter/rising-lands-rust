@@ -382,7 +382,12 @@ impl Vfs {
         }
         let dir = self.overlay.join(".textfix");
         let dst = dir.join(&name);
-        if changed && fs::create_dir_all(&dir).is_ok() && fs::write(&dst, data).is_ok() { dst } else { src }
+        if !changed {
+            return src;
+        }
+        // The settings are asked for more than a thousand times when the game starts, and writing is slow.
+        let there = fs::read(&dst).is_ok_and(|old| old == data);
+        if there || (fs::create_dir_all(&dir).is_ok() && fs::write(&dst, data).is_ok()) { dst } else { src }
     }
 
     pub fn file(&mut self, h: u32) -> Option<&mut File> {

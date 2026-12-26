@@ -10,9 +10,11 @@ mod look;
 mod options;
 mod overlay;
 mod recordings;
+mod recordings_screen;
 mod skirmish_screen;
 
 use campaign_screens::Action;
+use recordings::Control;
 use rl_game::campaign_menu::Start;
 use rl_game::rules::Rules;
 use rl_hybrid::campaign::Campaign;
@@ -179,8 +181,14 @@ struct HybridApp {
     keeper: Option<campaign::Keeper>,
     /// Records the player's games.
     recorder: Option<recordings::Keeper>,
-    /// `--play`: this run plays a recording back.
+    /// A recording is played back: this run does nothing else (`--play`), or the player watches it from the menu.
     playback: Option<recordings::Playback>,
+    /// The menu's machine in the second case; `m` is the one that plays.
+    away: Option<(Box<dyn Driver>, recordings::Away)>,
+    /// Makes that one.
+    make: recordings::Make,
+    /// `--record` or `RL_RECORD_GAMES` said whether games are recorded, whatever the options say.
+    record_asked: bool,
     /// `RL_FRONTEND`: the text that a headless script types in this tick.
     typed: String,
     /// Minutes between autosaves of a run without the options panel.
@@ -223,6 +231,9 @@ impl HybridApp {
             keeper: None,
             recorder: None,
             playback: None,
+            away: None,
+            make: recordings::machine,
+            record_asked: false,
             typed: String::new(),
             autosave: 0,
             born: std::time::Instant::now(),
@@ -309,12 +320,9 @@ impl App for HybridApp {
             &typed
         };
         if self.playback.is_some() {
-            // The game's input is the recording's. Until it begins, the window has to be told that it is one.
-            if self.playback.as_ref().is_some_and(recordings::Playback::starting) {
-                self.feed_input(&Input::default());
-            }
-            win.set_speed(self.m.core().speed);
-        } else if let Some(fe) = self.fe.as_mut() {
+            return self.watch(input, win);
+        }
+        if let Some(fe) = self.fe.as_mut() {
             if !replaying {
                 // The tick of the answer is the question's too.
                 let asked = fe.asking();
@@ -327,21 +335,14 @@ impl App for HybridApp {
         } else if !replaying {
             self.feed_input(input);
         }
-        if input.quit_requested {
-            win.request_quit();
+        if self.ends(input, win) {
             return false;
-        }
-        if self.deadline.is_some_and(|d| std::time::Instant::now() >= d) {
-            return false;
-        }
-        if let Some(end) = self.playback.as_ref().and_then(|p| p.over.as_ref()) {
-            if end.is_err() {
-                self.exit_code = ExitCode::FAILURE;
-            }
-            // In a window the last picture stays until it is closed.
-            return self.windowed;
         }
         self.campaign_action();
+        // A recording has taken the game's place, from the next tick on.
+        if self.playback.is_some() {
+            return true;
+        }
         // Not one step of the game before the rules are chosen (P6-40): they are read as it goes.
         if self.asking() {
             return true;
@@ -368,33 +369,8 @@ impl App for HybridApp {
             self.m.core_mut().com.dplay.net.add_host(&h);
         }
 
-        const MAX_STEPS_PER_TICK: usize = 256;
-        for _ in 0..MAX_STEPS_PER_TICK {
-            self.m.core_mut().yielded_idle = false;
-            match self.m.step() {
-                Ok(Some(code)) => {
-                    eprintln!("guest exited with {code}");
-                    self.guest_exited = true;
-                    self.exit_code = ExitCode::SUCCESS;
-                    return false;
-                }
-                Ok(None) => {
-                    if lockstep::finished(self.m.core()) {
-                        self.exit_code = ExitCode::SUCCESS;
-                        return false;
-                    }
-                    if self.m.core().yielded_idle {
-                        self.between_frames();
-                        break;
-                    }
-                }
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    self.failed = true;
-                    self.exit_code = ExitCode::FAILURE;
-                    return false;
-                }
-            }
+        if !self.run_frame() {
+            return false;
         }
         self.tick_count += 1;
         true
@@ -433,12 +409,12 @@ impl App for HybridApp {
     /// Scripted input goes straight to the guest's message queue: each action in script order, a
     /// `WM_MOUSEMOVE` before every button press, and double clicks only for `dclick`.
     fn script_input(&mut self, action: &ScriptAction) -> bool {
-        if self.playback.is_some() && !matches!(action, ScriptAction::Shot(_)) {
-            return true;
-        }
         // With the host's panels (`RL_FRONTEND`) it goes the way of a window's input.
         if self.fe.is_some() {
             return false;
+        }
+        if self.playback.is_some() && !matches!(action, ScriptAction::Shot(_)) {
+            return true;
         }
         apply_script_action(self.m.as_mut(), action);
         true
@@ -482,21 +458,164 @@ impl App for HybridApp {
 }
 
 impl HybridApp {
+    /// The window is closed, or the run's time is up.
+    fn ends(&mut self, input: &Input, win: &mut Window) -> bool {
+        if input.quit_requested {
+            win.request_quit();
+            return true;
+        }
+        self.deadline.is_some_and(|d| std::time::Instant::now() >= d)
+    }
+
+    /// Has the game run until it waits for its next frame. False if the run is over.
+    fn run_frame(&mut self) -> bool {
+        const MAX_STEPS_PER_TICK: usize = 256;
+        for _ in 0..MAX_STEPS_PER_TICK {
+            self.m.core_mut().yielded_idle = false;
+            match self.m.step() {
+                Ok(Some(code)) => {
+                    eprintln!("guest exited with {code}");
+                    self.guest_exited = true;
+                    self.exit_code = ExitCode::SUCCESS;
+                    return false;
+                }
+                Ok(None) => {
+                    if lockstep::finished(self.m.core()) {
+                        self.exit_code = ExitCode::SUCCESS;
+                        return false;
+                    }
+                    if self.m.core().yielded_idle {
+                        self.between_frames();
+                        break;
+                    }
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    self.failed = true;
+                    self.exit_code = ExitCode::FAILURE;
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// A tick while a recording plays: its input is the recording's, the player's keys are for the playback alone.
+    fn watch(&mut self, input: &Input, win: &mut Window) -> bool {
+        win.set_speed(1.0);
+        let controls = self.fe.as_mut().map(|fe| fe.watch(self.m.as_ref(), input, win)).unwrap_or_default();
+        if self.ends(input, win) {
+            return false;
+        }
+        if controls.contains(&Control::Leave) {
+            return self.leave_playback(None);
+        }
+        // Until it begins, the game has to be told that it has the window.
+        if self.playback.as_ref().is_some_and(recordings::Playback::starting) {
+            self.feed_input(&Input::default());
+        }
+        let Some(p) = self.playback.as_mut() else { return true };
+        if let Some(end) = p.over.clone() {
+            if self.away.is_some() {
+                let last = p.last_picture();
+                return !last || self.leave_playback(Some(end));
+            }
+            if end.is_err() {
+                self.exit_code = ExitCode::FAILURE;
+            }
+            // In a window the last picture stays until it is closed.
+            return self.windowed;
+        }
+        controls.into_iter().for_each(|c| p.control(c));
+        self.m.core().mixer.lock().unwrap().hold = p.hold();
+        for _ in 0..p.frames_now() {
+            let code = self.exit_code;
+            if !self.run_frame() {
+                if self.away.is_none() {
+                    return false;
+                }
+                // It is not the player's game that has ended.
+                (self.exit_code, self.guest_exited, self.failed) = (code, false, false);
+                if let Some(p) = self.playback.as_mut() {
+                    p.broke(self.m.core_mut());
+                }
+            }
+            if self.playback.as_ref().is_some_and(|p| p.over.is_some()) {
+                break;
+            }
+        }
+        if let (Some(fe), Some(p)) = (self.fe.as_mut(), self.playback.as_ref()) {
+            (fe.watching, fe.strip) = (true, p.strip(self.m.core()));
+        }
+        self.tick_count += 1;
+        true
+    }
+
+    /// Plays the recording `path` on a machine of its own; the menu's is put aside until it is over.
+    fn start_playback(&mut self, path: &Path) -> Result<(), String> {
+        let t = std::time::Instant::now();
+        let fixed = self.fe.as_ref().and_then(|fe| fe.fixed_rules(self.m.as_ref()));
+        let mut m = (self.make)(self.m.core())?;
+        let mixer = self.m.core().mixer.clone();
+        let away = recordings::Away::new(self.m.core(), self.prev_keys, self.prev_buttons);
+        match recordings::begin(m.as_mut(), path, fixed, mixer) {
+            Ok(p) => {
+                eprintln!("recording: watched from the menu, ready in {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
+                self.away = Some((std::mem::replace(&mut self.m, m), away));
+                (self.playback, self.frame_buf) = (Some(p), None);
+                if let Some(fe) = self.fe.as_mut() {
+                    fe.watching = true;
+                }
+                Ok(())
+            }
+            Err(why) => {
+                drop(m);
+                away.back(self.m.core_mut());
+                Err(why.0)
+            }
+        }
+    }
+
+    /// Back to the menu, with what is to be told there. False if there is none: this run was for the playback alone.
+    fn leave_playback(&mut self, end: Option<Result<(), String>>) -> bool {
+        let Some((menu, away)) = self.away.take() else { return false };
+        self.playback = None;
+        (self.prev_keys, self.prev_buttons) = (away.keys, away.buttons);
+        // The machine that played goes before the menu's sounds are back.
+        drop(std::mem::replace(&mut self.m, menu));
+        away.back(self.m.core_mut());
+        self.frame_buf = None;
+        if let Some(fe) = self.fe.as_mut() {
+            (fe.watching, fe.strip) = (false, None);
+        }
+        if let Some(end) = end {
+            let text = end.err().unwrap_or(rl_hybrid::recording::OVER.into());
+            self.m.core_mut().ui.toast(text);
+        }
+        true
+    }
+
     /// The game has just waited for its next frame.
     fn between_frames(&mut self) {
+        if let Some(p) = self.playback.as_mut() {
+            self.m.core_mut().began = None;
+            return p.frame(self.m.as_mut());
+        }
         let began = self.m.core().began;
         self.keep_campaign();
         // Without a campaign nobody else takes it.
         self.m.core_mut().began = None;
         if let Some(r) = self.recorder.as_mut() {
+            if let Some(fe) = self.fe.as_ref().filter(|_| !self.record_asked) {
+                r.on = fe.recording();
+            }
             r.frame(self.m.as_mut(), began);
-        }
-        if let Some(p) = self.playback.as_mut() {
-            p.frame(self.m.as_mut());
         }
     }
 
     fn finish_recording(&mut self) {
+        // The window may have been closed during a playback.
+        self.leave_playback(None);
         if let Some(r) = self.recorder.as_mut() {
             r.finish(self.m.core_mut());
         }
@@ -545,14 +664,18 @@ impl HybridApp {
         }
         if let Some(entry) = core.campaign_chosen.take() {
             k.wait(core);
+            if let Some(r) = self.recorder.as_mut() {
+                r.wait();
+            }
             fe.open_screens(self.m.as_ref(), entry);
         }
     }
 
     /// Does what the player chose in the campaign screens.
     fn campaign_action(&mut self) {
+        let Some(action) = self.fe.as_mut().and_then(frontend::Frontend::take_action) else { return };
+        let Some(action) = self.recording_action(action) else { return };
         let (Some(k), Some(fe)) = (self.keeper.as_mut(), self.fe.as_mut()) else { return };
-        let Some(action) = fe.take_action() else { return };
         let core = self.m.core_mut();
         let userdir = core.vfs.overlay.clone();
         let failed = match action {
@@ -606,11 +729,37 @@ impl HybridApp {
                 }
                 Err(e) => Some((campaign_screens::DELETE_FAILED, e)),
             },
+            // Done above.
+            Action::Watch(_) | Action::Keep(_) | Action::DeleteRecording(_) => None,
         };
         if let Some((text, e)) = failed {
             eprintln!("campaign: {text}: {e}");
             fe.screens().into_iter().for_each(|s| s.fail(text));
         }
+    }
+
+    /// Does what the player chose for a recording; any other action it gives back.
+    fn recording_action(&mut self, action: Action) -> Option<Action> {
+        let done = match &action {
+            Action::Watch(path) => self.start_playback(path),
+            Action::Keep(path) => rl_hybrid::recording::file::keep(path).map(|_| ()).map_err(|e| {
+                eprintln!("recording: {}: {e}", path.display());
+                recordings_screen::KEEP_FAILED.into()
+            }),
+            Action::DeleteRecording(path) => std::fs::remove_file(path).map_err(|e| {
+                eprintln!("recording: {}: {e}", path.display());
+                recordings_screen::DELETE_FAILED.into()
+            }),
+            _ => return Some(action),
+        };
+        let fe = self.fe.as_mut()?;
+        if !matches!(action, Action::Watch(_)) {
+            fe.read_recordings(self.m.as_ref());
+        }
+        if let (Err(why), Some(s)) = (done, fe.screens()) {
+            s.fail(why);
+        }
+        None
     }
 
     /// The first launch's question is open.
@@ -931,14 +1080,26 @@ fn headless_front(
     wanted.then(|| front(m, keeper, prefs, env, new_game)).transpose()
 }
 
-/// `--record` or `RL_RECORD_GAMES=1`: a player's run records its games.
-fn recorder(core: &Core, launch: &Launch, env: Env) -> Option<recordings::Keeper> {
-    let wanted = launch.record || utf8(env, "RL_RECORD_GAMES").as_deref() == Some("1");
-    if !wanted || launch.play.is_some() {
+/// `--record` or `RL_RECORD_GAMES` (1 or 0) say whether a run records its games; none if they do not.
+fn record_asked(launch: &Launch, env: Env) -> Option<bool> {
+    match utf8(env, "RL_RECORD_GAMES").as_deref() {
+        _ if launch.record => Some(true),
+        Some("1") => Some(true),
+        Some("0") => Some(false),
+        _ => None,
+    }
+}
+
+/// What records the games of a player's run: if it was asked to, or in a window, where the options say when.
+fn recorder(core: &Core, launch: &Launch, env: Env, headless: bool) -> Option<recordings::Keeper> {
+    let asked = record_asked(launch, env);
+    if !asked.unwrap_or(!headless) || launch.play.is_some() {
         return None;
     }
-    if !core.player_features || core.lockstep.is_some() {
-        eprintln!("recording: only in a player's run (RL_PLAYER_FEATURES=1)");
+    if !core.player_features || core.lockstep.is_some() || lockstep::replaying(core) {
+        if asked.is_some() {
+            eprintln!("recording: only in a player's run (RL_PLAYER_FEATURES=1)");
+        }
         return None;
     }
     let check = utf8(env, "RL_RECORDING_CHECK").and_then(|v| v.parse().ok());
@@ -1008,7 +1169,8 @@ fn run(
     };
     // A playback asks nothing, as the launch flags that are scripts.
     let new_game = new_game || playback.is_some();
-    let recorder = recorder(m.core(), launch, env);
+    let recorder = recorder(m.core(), launch, env, headless);
+    let record_asked = record_asked(launch, env).is_some();
 
     if headless {
         // Headless runs use rl-platform's fixed-tick loop rather than win32::pace_frame sleeps.
@@ -1029,7 +1191,7 @@ fn run(
         let mut app = HybridApp::new(m, auto);
         app.userdir = userdir;
         app.fe = fe;
-        (app.recorder, app.playback) = (recorder, playback);
+        (app.recorder, app.playback, app.record_asked) = (recorder, playback, record_asked);
         (app.keeper, app.autosave, app.fps) = (keeper, prefs.autosave, run_cfg.headless_config.fps);
         let audio = MixerAudio { mixer, hash };
         let _res = rl_platform::run_headless(&mut app, run_cfg.headless_config, Some(Box::new(audio)));
@@ -1053,6 +1215,7 @@ fn run(
     app.keeper = keeper;
     app.fe = Some(fe);
     (app.recorder, app.playback, app.windowed) = (recorder, playback, true);
+    app.record_asked = record_asked;
     // `RL_SECS` on its own ends a windowed run after that many wall-clock seconds.
     app.deadline = utf8(env, "RL_SECS")
         .and_then(|v| v.parse::<f64>().ok())

@@ -626,7 +626,9 @@ impl HostRam {
         if len == 0 {
             return Err(format!("map {base:#x}: empty"));
         }
-        let layout = std::alloc::Layout::from_size_align(len as usize, 0x1000).map_err(|e| e.to_string())?;
+        // Not aligned to pages: for that the allocator would write all of the zeros itself, and half a gigabyte of heap
+        // that the game never uses would be real memory.
+        let layout = std::alloc::Layout::from_size_align(len as usize, 16).map_err(|e| e.to_string())?;
         // SAFETY: `len` is non-zero.
         let ptr = std::ptr::NonNull::new(unsafe { std::alloc::alloc_zeroed(layout) })
             .ok_or_else(|| format!("out of memory for {len:#x} bytes at {base:#x}"))?;

@@ -3,11 +3,15 @@
 
 use crate::vfs::Vfs;
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 /// Parsed INI files, keyed by host path.
 #[derive(Default)]
 pub struct IniCache {
     files: HashMap<String, String>,
+    /// The file that is read for one of the game's ([`Vfs::read_path`]), with its own texts or not: asked for once, as the
+    /// game asks for more than a thousand values when it starts.
+    read_as: HashMap<(PathBuf, bool), PathBuf>,
     /// The files read so far, as the game named them.
     pub names: std::collections::BTreeSet<String>,
 }
@@ -16,8 +20,8 @@ impl IniCache {
     /// Looks a key up in an INI file on the guest's file system (`file` is a guest path). Sections
     /// and keys match case-insensitively; values are trimmed. Parsed files are cached.
     pub fn value(&mut self, vfs: &Vfs, file: &str, app: &str, key: &str) -> Option<String> {
-        let host = vfs.resolve(file)?;
-        let host = vfs.read_path(host);
+        let found = (vfs.resolve(file)?, vfs.own_texts);
+        let host = self.read_as.entry(found).or_insert_with_key(|f| vfs.read_path(f.0.clone())).clone();
         let cache_key = host.to_string_lossy().into_owned();
         if !self.files.contains_key(&cache_key) {
             let text: String = std::fs::read(&host).ok()?.iter().map(|&b| b as char).collect();

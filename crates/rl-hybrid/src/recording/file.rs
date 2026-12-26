@@ -33,6 +33,8 @@ pub const ENDING: &str = "rlgame";
 const UNFINISHED: &str = "part";
 /// How the names begin of those that are made, and deleted when there are more, by themselves.
 const AUTOMATIC: &str = "partida-";
+/// How they begin when the player keeps one for good.
+const KEPT: &str = "guardada-";
 
 /// How many recordings there may be, how large and how short.
 #[derive(Clone, Copy, Debug)]
@@ -71,6 +73,8 @@ pub struct Head {
     pub began: Began,
     /// The game's own number of it (a skirmish has [`rl_game::skirmish::MISSION`]).
     pub mission: u8,
+    /// The map of a skirmish, by its name; empty in a mission.
+    pub map: String,
     /// When, in seconds since 1970.
     pub date: u64,
     /// The hashes of the state it begins with.
@@ -93,6 +97,7 @@ impl Head {
         o.hash(self.state);
         o.hash(self.screen);
         o.num(self.esp);
+        o.bytes(self.map.as_bytes());
         o.0
     }
 
@@ -109,6 +114,8 @@ impl Head {
             state: i.hash()?,
             screen: i.hash()?,
             esp: i.num()?,
+            // The first recordings end here.
+            map: i.string().unwrap_or_default(),
         })
     }
 
@@ -288,6 +295,10 @@ fn write_all(
     Ok(())
 }
 
+fn is_automatic(path: &Path) -> bool {
+    path.file_name().is_some_and(|n| n.to_string_lossy().starts_with(AUTOMATIC))
+}
+
 /// The files of `dir` with this ending that are made by themselves, the oldest first.
 fn automatic(dir: &Path, ending: &str) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = fs::read_dir(dir)
@@ -296,7 +307,7 @@ fn automatic(dir: &Path, ending: &str) -> Vec<PathBuf> {
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e == ending))
-        .filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(AUTOMATIC)))
+        .filter(|p| is_automatic(p))
         .collect();
     v.sort();
     v
@@ -416,6 +427,25 @@ pub struct Info {
     pub path: PathBuf,
     pub head: Head,
     pub frames: u32,
+}
+
+impl Info {
+    /// Whether it stays until the player deletes it.
+    pub fn kept(&self) -> bool {
+        !is_automatic(&self.path)
+    }
+}
+
+/// Keeps the recording `path` for good: under a name that none is deleted by.
+pub fn keep(path: &Path) -> io::Result<PathBuf> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let Some(rest) = name.strip_prefix(AUTOMATIC) else { return Ok(path.into()) };
+    let kept = path.with_file_name(format!("{KEPT}{rest}"));
+    if kept.exists() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    fs::rename(path, &kept)?;
+    Ok(kept)
 }
 
 /// The whole recordings in the folder `dir`, the newest first.

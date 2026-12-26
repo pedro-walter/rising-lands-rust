@@ -274,6 +274,23 @@ fn a_notice_fits_every_frame() {
     }
 }
 
+/// P6-46: the strip of a playback, in every frame and look, beside the game's small map.
+#[test]
+fn the_strip_of_a_playback_leaves_the_small_map_free() {
+    for look in looks() {
+        for (w, h) in SIZES {
+            let at =
+                |percent, help| draw(&look, w, h, |pen| pen.progress("PAUSA", percent, "1:02:03 / 10:20:30", help));
+            let some =
+                |rgba: &[u8]| (0..w * h).filter(|i| rgba[i * 4 + 3] != 0).map(|i| (i % w, i / w)).collect::<Vec<_>>();
+            let (short, long) = (some(&at(0, None)), some(&at(0, Some("Esc: sai"))));
+            assert!(long.iter().all(|&(x, y)| x >= SMALL_MAP as usize && x < w && y < 80));
+            assert!(short.len() < long.len());
+            assert!(at(50, None) != at(0, None) && at(100, None) != at(50, None));
+        }
+    }
+}
+
 #[test]
 fn the_box_for_a_text_shows_its_end() {
     for (w, h) in SIZES {

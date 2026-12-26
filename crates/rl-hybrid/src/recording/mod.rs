@@ -312,6 +312,13 @@ pub struct Player {
     going: Going,
 }
 
+impl Player {
+    /// The frames of the whole recording.
+    pub fn length(&self) -> u32 {
+        self.recording.frames
+    }
+}
+
 /// Why a recording is not played.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refused(pub String);
@@ -326,27 +333,38 @@ impl From<Unreadable> for Refused {
     }
 }
 
-/// Whether this game can play the recording: its build, its files and mods. `fixed`: the rules of this run, if they may
-/// not change.
-pub fn fits(core: &Core, r: &Recording, fixed: Option<Rules>) -> Result<Rules, Refused> {
+/// The hash of the game's program, as [`Head::exe`] has it.
+pub fn exe_hash(core: &Core) -> u64 {
+    lockstep::hash_bytes(0, &std::fs::read(&core.exe).unwrap_or_default())
+}
+
+/// What of [`fits`] the head alone tells: the build, the rules and the game's program, whose hash is `exe`.
+pub fn head_fits(head: &Head, exe: u64, fixed: Option<Rules>) -> Result<Rules, Refused> {
     let no = |s: String| Err(Refused(s));
     let build = crate::netsync::build_id();
-    if r.head.build != build {
-        return no(format!("Esta gravação é de outra versão do jogo ({}); esta é a {build}", r.head.build));
+    if head.build != build {
+        return no(format!("Esta gravação é de outra versão do jogo ({}); esta é a {build}", head.build));
     }
-    if r.head.program != program() {
+    if head.program != program() {
         return no(format!("Esta gravação é de outra compilação do jogo ({build})"));
     }
-    let Some(rules) = Rules::parse(&r.head.rules) else {
-        return no(format!("Esta gravação usa regras que esta versão do jogo não conhece ({})", r.head.rules));
+    let Some(rules) = Rules::parse(&head.rules) else {
+        return no(format!("Esta gravação usa regras que esta versão do jogo não conhece ({})", head.rules));
     };
     if let Some(f) = fixed.filter(|f| *f != rules) {
         return no(format!("Esta gravação usa as regras `{}`, e o jogo foi aberto com `{}`", rules.name(), f.name()));
     }
-    let exe = std::fs::read(&core.exe).unwrap_or_default();
-    if lockstep::hash_bytes(0, &exe) != r.head.exe {
+    if head.exe != exe {
         return no("Esta gravação foi feita com outro RISING.EXE".into());
     }
+    Ok(rules)
+}
+
+/// Whether this game can play the recording: its build, its files and mods. `fixed`: the rules of this run, if they may
+/// not change.
+pub fn fits(core: &Core, r: &Recording, fixed: Option<Rules>) -> Result<Rules, Refused> {
+    let no = |s: String| Err(Refused(s));
+    let rules = head_fits(&r.head, exe_hash(core), fixed)?;
     let mods: Vec<(String, u64)> = core.vfs.mods.files().map(|(n, p)| (n, content(Some(p)))).collect();
     let theirs: Vec<(String, u64)> =
         r.used.iter().filter(|u| u.named == Named::Mod).map(|u| (u.name.clone(), u.hash)).collect();

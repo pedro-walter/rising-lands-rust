@@ -123,3 +123,34 @@ fn what_a_crash_left_is_completed_or_cleared_away() {
     assert_eq!((r.frames, r.broken_off), (10, false));
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_recording_is_kept_under_a_name_that_none_is_deleted_by() {
+    let dir = temp_dir("recording-keep");
+    let one = |date| assert_eq!(written(&dir, LIMITS, date, vec![frames(20), Job::End]), None);
+    one(1);
+    let first = list(&dir).remove(0);
+    assert!(!first.kept());
+    let kept = keep(&first.path).unwrap();
+    assert_eq!(keep(&kept).unwrap(), kept, "again");
+    (2..7).for_each(one);
+    let all = list(&dir);
+    assert_eq!(
+        all.iter().map(|i| (i.head.date, i.kept())).collect::<Vec<_>>(),
+        [(6, false), (5, false), (4, false), (1, true)]
+    );
+    // Another file is not overwritten.
+    fs::copy(&kept, &first.path).unwrap();
+    assert!(keep(&first.path).is_err() && first.path.exists());
+    assert!(keep(&dir.join("partida-none.rlgame")).is_err());
+}
+
+#[test]
+fn a_head_without_a_map_is_read() {
+    let head = Head { map: "CRANE".into(), ..start(4).head };
+    let b = head.write();
+    assert_eq!(Head::read(&b).as_ref(), Some(&head));
+    // As the first recordings had it.
+    let old = &b[..b.len() - "CRANE".len() - 1];
+    assert_eq!(Head::read(old), Some(Head { map: String::new(), ..head }));
+}

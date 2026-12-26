@@ -1,5 +1,6 @@
 use super::*;
 use crate::look::tests::{RED, SIZES, draw, holds, looks, made};
+use rl_hybrid::recording::file::{Began, Head, Info};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
@@ -72,10 +73,10 @@ fn a_new_campaign_has_a_name_and_rules() {
     press(&mut s, &[Backspace; 30]);
     s.text("  ");
     assert_eq!(press(&mut s, &[Enter]), Answer::Stay);
-    assert_eq!(s.error, Some(EMPTY_NAME));
+    assert_eq!(s.error(), Some(EMPTY_NAME));
     // What the font cannot show is not taken, and an accent stays in the name.
     s.text("Zé\n\u{1f600}\u{4e2d}~=/ç ");
-    assert_eq!((s.name.as_str(), s.error), ("  Zé/ç ", None));
+    assert_eq!((s.name.as_str(), s.error()), ("  Zé/ç ", None));
     assert_eq!(press(&mut s, &[Right, Enter]), made("Zé/ç", "original"));
     assert_eq!(press(&mut s, &[Left, Enter]), made("Zé/ç", "fixed"));
     // The buttons.
@@ -95,10 +96,10 @@ fn a_name_that_shows_already_is_refused() {
     for name in ["ze", " ZÊ ", "Jogos salvos de antes"] {
         s.name = name.into();
         assert_eq!(press(&mut s, &[Enter]), Answer::Stay, "{name}");
-        assert_eq!(s.error, Some(NAME_TAKEN));
+        assert_eq!(s.error(), Some(NAME_TAKEN));
     }
     s.key(Backspace);
-    assert_eq!(s.error, None);
+    assert_eq!(s.error(), None);
     assert!(matches!(press(&mut s, &[Enter]), Answer::Do(_)));
 }
 
@@ -167,9 +168,9 @@ fn a_campaign_is_deleted_only_after_a_yes() {
     assert_eq!(names(&s), [OLDER, "A"]);
     // The older saves: neither by the key nor by a button.
     s.key(Delete);
-    assert_eq!((s.page, s.error), (Page::List, Some(NOT_DELETABLE)));
+    assert_eq!((s.page, s.error()), (Page::List, Some(NOT_DELETABLE)));
     s.key(Enter);
-    assert_eq!((s.choices(), s.error), (4, None));
+    assert_eq!((s.choices(), s.error()), (4, None));
     assert_eq!(press(&mut s, &[Down, Down, Down, Enter]), Answer::Stay, "that is the way back");
     assert_eq!(s.page, Page::List);
     // Enter alone says no.
@@ -183,10 +184,10 @@ fn a_campaign_is_deleted_only_after_a_yes() {
     assert_eq!(c.name, "A");
     // It could not be; then it could.
     s.fail(DELETE_FAILED);
-    assert_eq!((s.page, s.error), (Page::Delete { of: 1 }, Some(DELETE_FAILED)));
+    assert_eq!((s.page, s.error()), (Page::Delete { of: 1 }, Some(DELETE_FAILED)));
     c.delete().unwrap();
     s.deleted(&d.0);
-    assert_eq!((s.page, s.error, names(&s)), (Page::List, None, vec![OLDER.to_string()]));
+    assert_eq!((s.page, s.error(), names(&s)), (Page::List, None, vec![OLDER.to_string()]));
 }
 
 #[test]
@@ -295,6 +296,9 @@ fn everything_stays_in_its_place() {
     pages.extend([Page::Skirmish, Page::Skirmishes]);
     s.skirmishes = Campaign::saved_skirmishes(&d.0);
     assert_eq!(s.skirmishes.len(), 9);
+    pages.extend([Page::Recordings, Page::Recording { of: 0 }, Page::Recording { of: 8 }]);
+    pages.push(Page::DeleteRecording { of: 0 });
+    s.recordings = recordings(9);
     // The longest line about the difficulty.
     ROWS.iter().for_each(|&r| s.choice.step(r, -1));
     s.choice.step(ROWS[2], -1);
@@ -306,7 +310,7 @@ fn everything_stays_in_its_place() {
         for &page in &pages {
             for error in &errors {
                 s.go(page, 0);
-                s.error = *error;
+                s.error = error.map(Into::into);
                 let wall = draw(&look, w, h, |pen| pen.wall(true));
                 let rgba = draw(&look, w, h, |pen| s.draw(pen));
                 let changed = |x: usize, y: usize| rgba[(y * w + x) * 4..][..4] != wall[(y * w + x) * 4..][..4];
@@ -354,7 +358,12 @@ fn the_choice_is_red_where_the_mouse_finds_it() {
         Page::Delete { of: 0 },
         Page::Skirmish,
         Page::Skirmishes,
+        Page::Recordings,
+        Page::Recording { of: 0 },
+        Page::Recording { of: 1 },
+        Page::DeleteRecording { of: 1 },
     ];
+    s.recordings = recordings(2);
     save(&c.dir.join("save1.sav"), 51, "x", 2);
     s.skirmishes = Campaign::saved_skirmishes(&d.0);
     for page in all {
@@ -402,7 +411,7 @@ fn a_mission_is_chosen_to_be_played_again() {
     s.text("!");
     assert_eq!(press(&mut s, &[Right, Enter]), again("Zé - missão 10!", 10, Profile::Original));
     s.name = "zé".into();
-    assert_eq!((press(&mut s, &[Enter]), s.error), (Answer::Stay, Some(NAME_TAKEN)));
+    assert_eq!((press(&mut s, &[Enter]), s.error()), (Answer::Stay, Some(NAME_TAKEN)));
     // The way back, and another mission: its own name, and the campaign's rules again.
     assert_eq!(press(&mut s, &[Escape]), Answer::Stay);
     assert_eq!((s.page, s.sel), (Page::Missions { of: 0 }, 2));
@@ -624,4 +633,91 @@ fn a_saved_skirmish_is_loaded_from_its_own_list() {
     s.fail(LOAD_FAILED);
     assert!(says(&s, BACK_Y[0] + ERROR_BELOW, LOAD_FAILED, Face::Head, Ink::Plain));
     assert_eq!((press(&mut s, &[Escape]), s.page), (Answer::Stay, Page::Skirmish));
+}
+
+/// `n` recordings; the first ones are automatic and refused, the last is kept and can be played.
+fn recordings(n: u64) -> Vec<Item> {
+    let item = |i: u64| {
+        let last = i == n - 1;
+        let name = if last { "guardada-1.rlgame".into() } else { format!("partida-{i}.rlgame") };
+        let head =
+            Head { mission: 51, map: "ALIBABA".into(), rules: "original".into(), date: 1000 - i, ..Head::default() };
+        let why =
+            "Esta gravação é de outra versão do jogo (rising-lands 0123456789ab); esta é a rising-lands ba9876543210";
+        Item { info: Info { path: name.into(), head, frames: 30 * 3600 * 12 }, refused: (!last).then(|| why.into()) }
+    };
+    (0..n).map(item).collect()
+}
+
+/// P6-46: a recording is played, kept or deleted from its page, and the last only after a yes.
+#[test]
+fn a_recording_is_watched_kept_or_deleted() {
+    let d = dir("recordings");
+    let mut s = open(&d, campaign_menu::RECORDINGS);
+    s.show_recordings(recordings(3), true);
+    assert_eq!((s.page, s.rows(), s.choices()), (Page::Recordings, 3, 4));
+    // One of another build says why and does nothing else.
+    assert_eq!(press(&mut s, &[Enter, Enter]), Answer::Stay);
+    assert!(s.error().unwrap().starts_with("Esta gravação é de outra versão do jogo"));
+    assert_eq!(s.page, Page::Recording { of: 0 });
+    assert_eq!(press(&mut s, &[Down, Enter]), does(Action::Keep("partida-0.rlgame".into())));
+    // The driver has done it: the page is still that one's, which cannot be kept again.
+    let mut items = recordings(3);
+    items[0].info.path = "guardada-0.rlgame".into();
+    s.show_recordings(items, true);
+    assert_eq!((s.page, s.choices()), (Page::Recording { of: 0 }, 3));
+    // Deleted: Enter alone is a no.
+    press(&mut s, &[Down, Enter]);
+    assert_eq!((s.page, s.sel), (Page::DeleteRecording { of: 0 }, 0));
+    assert_eq!(press(&mut s, &[Enter]), Answer::Stay);
+    assert_eq!((s.page, s.sel), (Page::Recordings, 0));
+    // From the list, too.
+    assert_eq!(
+        press(&mut s, &[Down, Down, Key::Delete, Right, Enter]),
+        does(Action::DeleteRecording("guardada-1.rlgame".into()))
+    );
+    let mut items = recordings(3);
+    items.pop();
+    s.show_recordings(items, true);
+    assert_eq!((s.page, s.sel, s.rows()), (Page::Recordings, 2, 2));
+    s.key(Key::Delete);
+    assert_eq!(s.page, Page::Recordings, "the way back cannot be deleted");
+    s.show_recordings(recordings(1), true);
+    s.go(Page::Recordings, 0);
+    assert_eq!(press(&mut s, &[Enter, Enter]), does(Action::Watch("guardada-1.rlgame".into())));
+    assert_eq!(press(&mut s, &[Escape, Escape]), Answer::Close);
+}
+
+#[test]
+fn the_list_of_recordings_says_what_each_is() {
+    let d = dir("recordings-say");
+    let mut s = open(&d, campaign_menu::RECORDINGS);
+    s.show_recordings(Vec::new(), true);
+    let note = |s: &Screens, t: &str| says(s, 166, t, Face::Entry, Ink::Plain);
+    assert!(says(&s, 140, recorded::NONE_YET, Face::Entry, Ink::Plain) && note(&s, recorded::COMING));
+    s.show_recordings(Vec::new(), false);
+    assert!(note(&s, recorded::SWITCHED_OFF) && !note(&s, recorded::COMING));
+    let mut items = recordings(3);
+    items[2].info.head = Head { mission: 7, rules: "fixed".into(), ..items[2].info.head.clone() };
+    s.show_recordings(items, true);
+    assert!(says(&s, 31, recorded::NOT_TO_SHARE, Face::Note, Ink::Dim));
+    let row = |s: &Screens, i: i32, left: &str, right: &str, ink| {
+        let y = LIST_Y[0] + i * LIST_ROW[0];
+        let first = |c: &mut Canvas| {
+            c.pen.text(c.cx - COLUMN / 2, c.top + y, left, Face::Head, ink);
+            c.pen.right(c.cx + COLUMN / 2, c.top + y + 3, right, Face::Note, Ink::Dim);
+        };
+        shows(s, y, first)
+    };
+    assert!(row(&s, 0, "Jogo personalizado - ALIBABA", "Originais", Ink::Chosen));
+    assert!(row(&s, 1, "Jogo personalizado - ALIBABA", "Originais", Ink::Grey), "of another build");
+    assert!(row(&s, 2, "Missão 7", "Corrigidas", Ink::Plain));
+    let r = &s.recordings[2];
+    assert_eq!((r.length().as_str(), r.rules_and_length().as_str()), ("12:00:00", "Regras corrigidas - 12:00:00"));
+    let began = [Began::Mission, Began::Skirmish, Began::Loaded].map(|began| {
+        let head = Head { began, ..r.info.head.clone() };
+        let r = Item { info: Info { head, ..r.info.clone() }, refused: None };
+        r.when().split_once(" - ").unwrap().1.to_string()
+    });
+    assert_eq!(began, ["do início da missão", "do início do jogo", "de um jogo salvo"]);
 }

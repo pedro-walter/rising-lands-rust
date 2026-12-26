@@ -7,11 +7,15 @@
 
 use crate::{
     campaign_screens::{Action, Answer, Screens},
+    clock,
     first_launch::Question,
     look::{Face, Ink, Look, Pen},
     options::{Options, Prefs},
     overlay,
+    recordings::{Control, Strip},
+    recordings_screen,
 };
+use rl_game::campaign_menu;
 use rl_game::rules::{Profile, Rules};
 use rl_hybrid::core::Backend;
 use rl_platform::{Input, Key, KeyEvent, MouseButton, Sprite, Window};
@@ -25,6 +29,10 @@ const VK_DOWN: usize = 0x28;
 const ARROW: u32 = 14;
 
 const ASK_ADDRESS: &str = "Endereço do anfitrião (IP ou IP:porta) - Enter confirma, Esc cancela";
+
+/// The strip of a playback.
+const PAUSED: &str = "PAUSA";
+const WATCH_KEYS: &str = "Espaço: pausa - Esq/Dir: velocidade - Esc: sai";
 
 /// Our lines in the credits (P6-67) and how far below [`CREDITS_TOP`] each is; the last one is the repository's address.
 const OUR_CREDITS: [(&str, Face, i32); 3] = [
@@ -62,6 +70,10 @@ pub struct Frontend {
     screens: Option<Screens>,
     /// What the player chose in them, for the driver.
     action: Option<Action>,
+    /// A recording is watched: the screens it was chosen in wait behind it.
+    pub watching: bool,
+    /// What shows over it while it plays.
+    pub strip: Option<Strip>,
     /// `RL_RULES` set the rules of this run: the options show them and cannot change them.
     rules_locked: bool,
     /// The on/off switches of the options menu.
@@ -105,6 +117,8 @@ impl Frontend {
             question: None,
             screens: None,
             action: None,
+            watching: false,
+            strip: None,
             rules_locked: false,
             prefs,
             saved: prefs,
@@ -167,6 +181,28 @@ impl Frontend {
         let running = m.core().rules;
         let rules = if self.rules_locked { running } else { self.new_campaigns().unwrap_or(running) };
         self.screens = Some(Screens::open(entry, &m.core().vfs.overlay, rules, self.rules_locked));
+        if entry == campaign_menu::RECORDINGS {
+            self.read_recordings(m);
+        }
+    }
+
+    /// Has the open screens show the recordings there are.
+    pub fn read_recordings(&mut self, m: &dyn Backend) {
+        let items = recordings_screen::items(m.core(), self.fixed_rules(m));
+        let on = self.recording();
+        if let Some(s) = self.screens.as_mut() {
+            s.show_recordings(items, on);
+        }
+    }
+
+    /// The rules of this run, if they may not change.
+    pub fn fixed_rules(&self, m: &dyn Backend) -> Option<Rules> {
+        self.rules_locked.then_some(m.core().rules)
+    }
+
+    /// Whether the player wants the next games recorded.
+    pub fn recording(&self) -> bool {
+        self.saved.record
     }
 
     /// The campaign screens, if they are open.
@@ -222,15 +258,7 @@ impl Frontend {
 
     /// Handles the host side of one tick of input and returns the input the guest gets.
     pub fn filter(&mut self, m: &mut dyn Backend, input: &Input, win: &mut Window) -> Input {
-        if !self.started {
-            self.started = true;
-            // The game draws its own pointer; grabbing is opt-in (`RL_GRAB`).
-            win.set_cursor_hidden(true);
-            win.set_grab(self.grab);
-            if self.prefs.fullscreen {
-                win.set_fullscreen(true);
-            }
-        }
+        self.start(win);
         if m.core().ui.want_host_address && self.prompt.is_none() {
             self.console = false;
             m.core_mut().ui.want_host_address = false;
@@ -239,12 +267,7 @@ impl Frontend {
         m.core_mut().block_edges = !self.prefs.edge_scroll && self.ingame;
         // Fix C20: only the host's setting counts (its start frame tells the others).
         m.core_mut().netsync.ai_option = self.prefs.net_ai;
-        // Alt+Tab away: the Alt release went to another window, so start again from what the
-        // tracker holds now.
-        if input.focus_gained {
-            self.ctrl = [input.keys[0x11]; 2];
-            self.alt = [input.keys[0x12]; 2];
-        }
+        self.refocus(input);
         let modal_before = self.modal();
         // Text first: within one tick, characters are normally typed before Enter.
         if let Some(text) = self.prompt.as_mut() {
@@ -310,6 +333,56 @@ impl Frontend {
                 out.keys[arrow] |= out.keys[letter as usize];
                 out.keys[letter as usize] = false;
             }
+        }
+        out
+    }
+
+    /// Applies the window settings, once.
+    fn start(&mut self, win: &mut Window) {
+        if self.started {
+            return;
+        }
+        self.started = true;
+        // The game draws its own pointer; grabbing is opt-in (`RL_GRAB`).
+        win.set_cursor_hidden(true);
+        win.set_grab(self.grab);
+        if self.prefs.fullscreen {
+            win.set_fullscreen(true);
+        }
+    }
+
+    /// Alt+Tab away: the Alt release went to another window, so start again from what the tracker holds now.
+    fn refocus(&mut self, input: &Input) {
+        if input.focus_gained {
+            self.ctrl = [input.keys[0x11]; 2];
+            self.alt = [input.keys[0x12]; 2];
+        }
+    }
+
+    /// One tick of host input while a recording plays: what it does to the playback. The game gets none of it.
+    pub fn watch(&mut self, m: &dyn Backend, input: &Input, win: &mut Window) -> Vec<Control> {
+        self.start(win);
+        self.refocus(input);
+        let mut out = Vec::new();
+        for ev in &input.key_events {
+            self.track_modifiers(ev);
+            let Some(vk) = ev.vk.map(usize::from) else { continue };
+            // What is still down when the menu comes back is not for it.
+            self.held_back[vk] = ev.down;
+            if !ev.down || ev.repeat {
+                continue;
+            }
+            match ev.key {
+                Some(Key::Enter) if self.alt.contains(&true) => self.toggle_fullscreen(m, win),
+                Some(Key::Escape) => out.push(Control::Leave),
+                Some(Key::Space) => out.push(Control::Pause),
+                Some(Key::Right) => out.push(Control::Faster),
+                Some(Key::Left) => out.push(Control::Slower),
+                _ => {}
+            }
+        }
+        for ev in &input.mouse_events {
+            self.held_back[ev.button.vk() as usize] = ev.down;
         }
         out
     }
@@ -608,7 +681,7 @@ impl Frontend {
     /// The game draws its pointer only over the map; elsewhere (menus, bottom bar) the host draws one.
     fn host_cursor(&self, m: &dyn Backend) -> Option<(i32, i32)> {
         let (x, y) = m.core().cursor;
-        if self.options.is_some() || self.question.is_some() || self.screens.is_some() {
+        if !self.watching && (self.options.is_some() || self.question.is_some() || self.screens.is_some()) {
             return Some((x, y));
         }
         (!(self.ingame && y < 545) || m.core().sys_cursor).then_some((x, y))
@@ -620,8 +693,9 @@ impl Frontend {
         let cursor = self.host_cursor(m);
         let toast = m.core().ui.toast.as_ref().filter(|(_, t)| t.elapsed().as_secs() < 8).map(|(s, _)| s.clone());
         // The game shows its credits at this size only. They leave the place to a panel or the console.
-        let credits = self.credits && (w, h) == (800, 600) && !self.modal();
-        if !self.modal() && toast.is_none() && !credits {
+        let modal = self.modal() && !self.watching;
+        let credits = self.credits && (w, h) == (800, 600) && !modal;
+        if !modal && self.strip.is_none() && toast.is_none() && !credits {
             let (x, y) = cursor?;
             self.layer.clear();
             self.layer.resize((ARROW * ARROW * 4) as usize, 0);
@@ -636,6 +710,9 @@ impl Frontend {
         let mut pen = Pen { look, rgba: &mut self.layer, w: stride, h: rows };
         if credits {
             draw_credits(&mut pen);
+        }
+        if let Some(s) = &self.strip {
+            draw_strip(&mut pen, s);
         }
         match &self.prompt {
             Some(text) if self.console => {
@@ -652,7 +729,7 @@ impl Frontend {
             Some(text) => pen.text_box(ASK_ADDRESS, text),
             None => {}
         }
-        if let Some(s) = &self.screens {
+        if let Some(s) = self.screens.as_ref().filter(|_| !self.watching) {
             s.draw(&mut pen);
         }
         if let Some(o) = &self.options {
@@ -670,6 +747,13 @@ impl Frontend {
         }
         Some(Sprite { rgba: &self.layer, w, h, x: 0, y: 0 })
     }
+}
+
+fn draw_strip(pen: &mut Pen, s: &Strip) {
+    let left = if s.paused { PAUSED.to_string() } else { format!("{}x", s.speed) };
+    let percent = (u64::from(s.at) * 100 / u64::from(s.length.max(1))).min(100) as u8;
+    let time = format!("{} / {}", clock::length(s.at), clock::length(s.length));
+    pen.progress(&left, percent, &time, s.keys.then_some(WATCH_KEYS));
 }
 
 fn draw_credits(pen: &mut Pen) {
@@ -945,18 +1029,19 @@ mod tests {
         assert!(!r.fe.prefs.edge_scroll && r.fe.prefs.fullscreen && r.win.is_fullscreen());
         r.tick();
         assert!(r.m.core.block_edges, "the game no longer sees the pointer at the edges");
-        // Fix C20: the last row but one, computer clans in a network game this copy hosts.
+        // Fix C20: the last row but two, computer clans in a network game this copy hosts.
         assert!(!r.fe.prefs.net_ai && !r.m.core.netsync.ai_option);
-        r.press(&[Key::F10, Key::Up, Key::Up, Key::Right, Key::Escape]);
+        r.press(&[Key::F10, Key::Up, Key::Up, Key::Up, Key::Right, Key::Escape]);
         r.tick();
         assert!(r.fe.prefs.net_ai && r.m.core.netsync.ai_option);
         let saved = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
         assert_eq!(Prefs::parse(&saved), r.fe.prefs);
-        // Autosave, the last row: it counts once the panel closes.
-        r.press(&[Key::F10, Key::Up, Key::Right]);
+        // Autosave, the last row but one, and the recordings: they count once the panel closes.
+        r.press(&[Key::F10, Key::Up, Key::Left, Key::Up, Key::Right]);
+        assert!(!r.fe.prefs.record && r.fe.recording());
         assert_eq!((r.fe.prefs.autosave, r.fe.autosave()), (10, 5));
         r.press(&[Key::Escape]);
-        assert_eq!(r.fe.autosave(), 10);
+        assert_eq!((r.fe.autosave(), r.fe.recording()), (10, false));
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1162,6 +1247,44 @@ mod tests {
         r.press(&[Key::Left, Key::Enter]);
         assert_eq!(created(&mut r).unwrap().1, "original");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// P6-46: while a recording plays the keys are for it alone, and the screens wait behind it.
+    #[test]
+    fn a_playback_takes_the_keys_and_covers_the_screens() {
+        let mut r = Rig::new();
+        let watch = |r: &mut Rig, keys: &[(Key, bool)]| {
+            keys.iter().for_each(|&(k, down)| r.tr.push_key(k, down, false));
+            let input = r.tr.finish_tick();
+            r.fe.watch(&r.m, &input, &mut r.win)
+        };
+        r.fe.open_screens(&r.m, 2);
+        r.fe.look = Some(crate::look::tests::made());
+        let screens = r.fe.overlay(&r.m, 800, 600).unwrap().rgba.to_vec();
+        r.fe.watching = true;
+        assert_eq!(r.fe.overlay(&r.m, 800, 600).unwrap().w, ARROW, "the picture alone");
+        let strip = Strip { paused: false, speed: 4, at: 30, length: 90, keys: false };
+        r.fe.strip = Some(strip.clone());
+        let playing = r.fe.overlay(&r.m, 800, 600).unwrap().rgba.to_vec();
+        assert!(playing != screens && playing[(300 * 800 + 400) * 4 + 3] == 0, "the map shows");
+        r.fe.strip = Some(Strip { paused: true, ..strip });
+        assert!(r.fe.overlay(&r.m, 800, 600).unwrap().rgba != playing);
+
+        let press = |k| [(k, true), (k, false)];
+        assert_eq!(watch(&mut r, &press(Key::Space)), [Control::Pause]);
+        assert_eq!(watch(&mut r, &[press(Key::Right), press(Key::Left)].concat()), [Control::Faster, Control::Slower]);
+        assert_eq!(watch(&mut r, &[press(Key::F10), press(Key::A), press(Key::Backquote)].concat()), []);
+        assert!(r.fe.options.is_none() && r.fe.prompt.is_none());
+        r.tr.push_key(Key::Space, true, true);
+        assert_eq!(watch(&mut r, &[]), [], "a key that repeats");
+        // Escape still held when the menu is back is not the game's.
+        assert_eq!(watch(&mut r, &[(Key::Escape, true)]), [Control::Leave]);
+        (r.fe.watching, r.fe.strip) = (false, None);
+        r.fe.close_screens();
+        let i = r.tick();
+        assert!(!i.keys[0x1b] && i.key_events.is_empty());
+        r.keys(&[(Key::Escape, false)]);
+        assert!(r.press(&[Key::Escape]).keys[0x1b], "the next one is");
     }
 
     #[test]

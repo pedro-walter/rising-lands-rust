@@ -129,13 +129,64 @@ fn a_playback_begins_where_the_game_waits_and_tells_its_end() {
 }
 
 #[test]
+fn none_is_recorded_that_begins_with_the_switch_off() {
+    let (mut m, d) = machine("off");
+    let mut k = keeper();
+    k.on = false;
+    frame(&mut m, &mut k, GAME, Some(port::Began::Mission));
+    k.on = true;
+    frame(&mut m, &mut k, GAME, None);
+    assert!(!recording::recording(&m.core), "it counts from the next one");
+    frame(&mut m, &mut k, GAME, Some(port::Began::Loaded));
+    k.on = false;
+    frame(&mut m, &mut k, GAME, None);
+    assert!(recording::recording(&m.core), "to its end");
+    k.finish(&mut m.core);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn a_playback_goes_as_fast_as_it_is_told() {
+    let mut p = Playback::default();
+    let now = |p: &Playback| (p.frames_now(), p.hold());
+    assert_eq!(now(&p), (1, Hold::None));
+    p.control(Control::Slower);
+    let mut speeds = Vec::new();
+    for _ in 0..4 {
+        p.control(Control::Faster);
+        speeds.push(now(&p));
+    }
+    assert_eq!(speeds, [(2, Hold::None), (4, Hold::Silent), (8, Hold::Silent), (8, Hold::Silent)]);
+    p.control(Control::Pause);
+    assert_eq!(now(&p), (0, Hold::Still));
+    p.control(Control::Slower);
+    p.control(Control::Pause);
+    assert_eq!(now(&p), (4, Hold::Silent));
+    assert_eq!((0..LAST_PICTURE).filter(|_| p.last_picture()).count(), 1);
+}
+
+#[test]
+fn for_the_machine_in_the_menu_no_time_goes_by() {
+    let mut c = com_core();
+    let now = c.start.elapsed();
+    c.mixer.lock().unwrap().voices.insert(3, rl_hybrid::audio::Voice::new(8));
+    let away = Away::new(&c, [false; 256], [false; 3]);
+    c.mixer.lock().unwrap().hold = Hold::Still;
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    away.back(&mut c);
+    assert!(c.start.elapsed() - now < std::time::Duration::from_millis(200));
+    let mixer = c.mixer.lock().unwrap();
+    assert!(mixer.voices.contains_key(&3) && mixer.hold == Hold::None);
+}
+
+#[test]
 fn after_a_playback_a_window_keeps_the_last_picture_and_a_headless_run_ends() {
     let run = |windowed: bool, over: Result<(), String>| {
         let (m, d) = machine(if windowed { "window" } else { "headless" });
         std::fs::remove_dir_all(&d).unwrap();
         let mut app = crate::HybridApp::new(Box::new(m), Default::default());
         app.windowed = windowed;
-        app.playback = Some(Playback { waiting: None, frames: 0, over: Some(over) });
+        app.playback = Some(Playback { over: Some(over), ..Playback::default() });
         let script = rl_platform::parse_script("0t:key:65;0t:move:12,34", 30.0);
         let cfg = rl_platform::HeadlessConfig { max_ticks: Some(4), script, ..Default::default() };
         let res = rl_platform::run_headless(&mut app, cfg, None);
