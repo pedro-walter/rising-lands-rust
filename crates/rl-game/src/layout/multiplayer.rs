@@ -152,6 +152,8 @@ pub const LOCAL_STATE: &[Local] = &[
     one(0x496394, 4, "fps text (clock)"),
     one(0x4963c0, 2, "info panel unit"),
     one(0x496ac2, 4, "view: group row drawn, panel gauge building"),
+    // P6-69: with the focus tick below, set where the player hears that one of his units is hit.
+    one(0x496ac8, 4, "sound: channel of the alarm"),
     one(0x496acc, 2, "view: focus tile"),
     one(0x496d48, 4, "slot row mode and highlight"),
     one(0x498f14, 0x58, "sound: volumes, pair stack tops, channel top"),
@@ -166,6 +168,9 @@ pub const LOCAL_STATE: &[Local] = &[
     one(0x4e060c, 6, "input: key repeat key and count"),
     one(0x4e17ae, 0xb, "frame count, fps and last tick (clock); info panel mode"),
     one(0x4e19b0, 6, "input: rubber band dragged, from and to tiles"),
+    one(0x4e19c0, 4, "view: focus tick"),
+    // P6-69: counted from the local player's side each step; read by the objectives only, not in a network game.
+    one(0x4e1a38, 4, "units alive: of other clans, of the own"),
     one(
         0x4e1b0c,
         0x10c,
