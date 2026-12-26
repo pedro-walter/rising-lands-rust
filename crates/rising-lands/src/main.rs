@@ -875,6 +875,9 @@ fn run(
     let headless = run_cfg.headless || env("RL_TICKS").is_some();
     let lockstep = m.core().lockstep.is_some();
     m.core_mut().player_features = player_features(utf8(env, "RL_PLAYER_FEATURES").as_deref(), headless, lockstep);
+    // Before the game starts, for that is when it reads its names and menus.
+    let own_texts = m.core().player_features && !lockstep && !lockstep::replaying(m.core());
+    m.core_mut().vfs.own_texts = own_texts;
     let prefs =
         std::fs::read_to_string(userdir.join(options::FILE)).map(|t| options::Prefs::parse(&t)).unwrap_or_default();
     // Recordings, replays and the launch flags know no campaigns: their slots are in the user directory.
