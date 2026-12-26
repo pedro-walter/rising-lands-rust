@@ -620,7 +620,7 @@ fn a_save_over_another_in_a_slot_is_told_too() {
     for tick in [7u32, 8] {
         TICK_COUNTER.set(&mut s.ctx(), tick);
         savegame::save_game(&mut s.ctx(), 3);
-        assert_eq!(std::mem::take(&mut s.d.b.vfs.as_mut().unwrap().saved), [file.clone()], "tick {tick}");
+        assert_eq!(std::mem::take(&mut s.d.b.vfs.as_mut().unwrap().saved), std::slice::from_ref(&file), "tick {tick}");
         assert_eq!(std::fs::read(&file).unwrap()[0x25..0x29], tick.to_le_bytes());
         lens.push(std::fs::metadata(&file).unwrap().len());
         // A longer one: nothing of it may stay.
