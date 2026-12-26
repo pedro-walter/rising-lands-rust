@@ -22,6 +22,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// The screen of the game itself (0x10 is its pause menu).
 const GAME: u8 = 0x12;
+/// The original's credits.
+const CREDITS: u8 = 0xa;
 /// Told to the player when a save could not be written.
 pub const FAILED: &str = "Não foi possível gravar a partida";
 /// Told after a load and at the start of a mission: the rules the game goes on by. Texts of the owner, 2026-12-23.
@@ -289,6 +291,11 @@ pub fn left(core: &mut Core) -> bool {
 /// Whether the main menu or the one for one player shows.
 pub fn in_menus(core: &mut Core) -> bool {
     core.with_memory(|c| matches!(SCREEN_ID.get(c), 2 | campaign_menu::SCREEN) && SELECTION_BYTE.get(c) == 0)
+}
+
+/// Whether the credits show in a player's run: not in a recording or a replay, nor without the player features.
+pub fn in_credits(core: &mut Core) -> bool {
+    core.vfs.own_texts && core.with_memory(|c| SCREEN_ID.get(c) == CREDITS)
 }
 
 /// Whether a mission is on the screen, or a screen over it: the pause menu, the lists of saved games, the mission's text.

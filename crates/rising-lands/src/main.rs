@@ -394,6 +394,7 @@ impl App for HybridApp {
         let cursor = match self.fe.as_mut() {
             Some(fe) => {
                 fe.ingame = frontend::looks_ingame(s.w, s.h, &s.pixels, &s.palette);
+                fe.credits = campaign::in_credits(self.m.core_mut());
                 fe.overlay(self.m.as_ref(), s.w, s.h)
             }
             None => None,

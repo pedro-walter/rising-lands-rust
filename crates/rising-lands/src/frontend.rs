@@ -8,7 +8,7 @@
 use crate::{
     campaign_screens::{Action, Answer, Screens},
     first_launch::Question,
-    look::{Look, Pen},
+    look::{Face, Ink, Look, Pen},
     options::{Options, Prefs},
     overlay,
 };
@@ -25,6 +25,18 @@ const VK_DOWN: usize = 0x28;
 const ARROW: u32 = 14;
 
 const ASK_ADDRESS: &str = "Endereço do anfitrião (IP ou IP:porta) - Enter confirma, Esc cancela";
+
+/// Our lines in the credits (P6-67) and how far below [`CREDITS_TOP`] each is; the last one is the repository's address.
+const OUR_CREDITS: [(&str, Face, i32); 3] = [
+    ("Versão em Rust", Face::Title, 0),
+    ("Pedro Walter e Claude", Face::Head, 38),
+    (env!("CARGO_PKG_REPOSITORY"), Face::Entry, 66),
+];
+/// Their place: the bare wall below the original's animation, which is drawn from (464, 155) to (784, 395)
+/// (`rl_game::video::credits_step`), and around its middle. The window's ledge ends at 437.
+const CREDITS_MIDDLE: i32 = 464 + 320 / 2;
+const CREDITS_TOP: i32 = 440;
+const CREDITS_WIDTH: i32 = 320;
 
 /// What happens to a key event the host looked at.
 #[derive(PartialEq)]
@@ -69,6 +81,8 @@ pub struct Frontend {
     started: bool,
     /// The frame looks like the in-game view (the game draws its own pointer on the map only).
     pub ingame: bool,
+    /// The original's credits show, and our lines with them.
+    pub credits: bool,
     /// Keys (virtual-key codes, mouse buttons included) the host consumed: the game does not see
     /// them held until they are released (and not in the tick of the release either).
     held_back: [bool; 256],
@@ -100,6 +114,7 @@ impl Frontend {
             grab: std::env::var_os("RL_GRAB").is_some(),
             started: false,
             ingame: false,
+            credits: false,
             held_back: [false; 256],
             ctrl: [false; 2],
             alt: [false; 2],
@@ -604,7 +619,9 @@ impl Frontend {
     pub fn overlay(&mut self, m: &dyn Backend, w: u32, h: u32) -> Option<Sprite<'_>> {
         let cursor = self.host_cursor(m);
         let toast = m.core().ui.toast.as_ref().filter(|(_, t)| t.elapsed().as_secs() < 8).map(|(s, _)| s.clone());
-        if !self.modal() && toast.is_none() {
+        // The game shows its credits at this size only. They leave the place to a panel or the console.
+        let credits = self.credits && (w, h) == (800, 600) && !self.modal();
+        if !self.modal() && toast.is_none() && !credits {
             let (x, y) = cursor?;
             self.layer.clear();
             self.layer.resize((ARROW * ARROW * 4) as usize, 0);
@@ -617,6 +634,9 @@ impl Frontend {
         self.layer.resize(stride * rows * 4, 0);
         let Some(look) = &self.look else { return None };
         let mut pen = Pen { look, rgba: &mut self.layer, w: stride, h: rows };
+        if credits {
+            draw_credits(&mut pen);
+        }
         match &self.prompt {
             Some(text) if self.console => {
                 let label = "CONSOLE - ENTER EXECUTA, ESC FECHA (AJUDA: help)";
@@ -649,6 +669,13 @@ impl Frontend {
             overlay::draw_arrow(pen.rgba, stride, rows, cx, cy);
         }
         Some(Sprite { rgba: &self.layer, w, h, x: 0, y: 0 })
+    }
+}
+
+fn draw_credits(pen: &mut Pen) {
+    for (text, face, below) in OUR_CREDITS {
+        let text = text.trim_start_matches("https://");
+        pen.fitted(CREDITS_MIDDLE, CREDITS_TOP + below, text, face, Ink::Plain, CREDITS_WIDTH);
     }
 }
 
@@ -1162,5 +1189,40 @@ mod tests {
         r.fe.options = Some(Options::default());
         let s = r.fe.overlay(&r.m, 800, 600).unwrap();
         assert_eq!((s.w, s.h), (800, 600));
+    }
+
+    /// P6-67: our lines stand on the bare wall, beside nothing of the original's credits.
+    #[test]
+    fn our_lines_are_below_the_credits() {
+        use crate::look::{Rect, tests::looks};
+        let animation = Rect::new(464, 155, 320, 240);
+        let wall = Rect::new(438, animation.y + animation.h, 800 - 438, 600 - (animation.y + animation.h));
+        for look in looks() {
+            let mut r = Rig::new();
+            r.fe.look = Some(look);
+            r.m.core.cursor = (0, 0);
+            assert_eq!(r.fe.overlay(&r.m, 800, 600).unwrap().w, ARROW, "another screen");
+            r.fe.credits = true;
+            let s = r.fe.overlay(&r.m, 800, 600).unwrap();
+            assert_eq!((s.w, s.h, s.x, s.y), (800, 600, 0, 0));
+            let mut rows = [false; 600];
+            for (i, _) in s.rgba.chunks(4).enumerate().filter(|(_, px)| px[3] != 0) {
+                let (x, y) = (i as i32 % 800, i as i32 / 800);
+                assert!(wall.has(x, y) || (x < ARROW as i32 && y < ARROW as i32), "{x},{y}");
+                rows[y as usize] |= x >= wall.x;
+            }
+            let lines = rows.windows(2).filter(|w| !w[0] && w[1]).count();
+            assert_eq!(lines, OUR_CREDITS.len(), "each line apart from the others");
+            // A click is the game's, as without them.
+            r.click(MouseButton::Left, true, CREDITS_MIDDLE, CREDITS_TOP);
+            assert_eq!(r.tick().mouse_events.len(), 1);
+            // The options cover the wall.
+            r.fe.options = Some(Options { wall: true, ..Options::default() });
+            let with = r.fe.overlay(&r.m, 800, 600).unwrap().rgba.to_vec();
+            r.fe.credits = false;
+            assert!(r.fe.overlay(&r.m, 800, 600).unwrap().rgba == with);
+        }
+        let text = OUR_CREDITS.map(|c| c.0).concat();
+        assert!(text.ends_with("/rising-lands-rust") && !text.contains('@') && !text.contains(".git/"), "{text}");
     }
 }
