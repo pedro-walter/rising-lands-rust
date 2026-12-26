@@ -1035,6 +1035,116 @@ fn campaigns_are_made_played_and_left() {
     std::fs::remove_dir_all(d).unwrap();
 }
 
+/// P6-48: a skirmish from its screen, saved in slots of its own and left; then one that a campaign's slot has.
+#[test]
+fn a_skirmish_is_played_saved_and_loaded() {
+    use rl_game::port::Began;
+    use rl_game::skirmish::{MISSION, Setup};
+    use rl_platform::Key::*;
+    let d = tmp("skirmish-play");
+    std::fs::write(d.join(options::FILE), "rules=fixed\n").unwrap();
+    let a = Campaign::create(&d, "A", Some("original".into()), std::time::UNIX_EPOCH).unwrap();
+    put_save(&a.dir.join("save1.sav"));
+    let skirmish_save = |path: &Path| {
+        put_save(path);
+        let mut v = std::fs::read(path).unwrap();
+        *v.last_mut().unwrap() = MISSION;
+        std::fs::write(path, v).unwrap();
+    };
+    skirmish_save(&a.dir.join("save3.sav"));
+    // Whatever the game says it plays, as it says it.
+    let began = |p: &mut Play, how: Began, mission: u8| {
+        p.app.m.core_mut().with_memory(|c| rl_game::layout::CAMPAIGN_MISSION.set(c, mission));
+        p.app.m.core_mut().began = Some(how);
+        p.screen(0x12);
+    };
+    let asked = |p: &mut Play| p.app.m.core_mut().bridge.state_mut().skirmish.take();
+    let own = d.join("skirmishes");
+    with_campaigns(&d, &[], |p| {
+        p.choose(campaign_menu::SKIRMISH);
+        // Three rivals, by the original rules.
+        p.press(&[Down, Left, Down, Down, Down, Down, Right, Enter]);
+        assert!(!p.screens());
+        assert_eq!((asked(p), p.starts()), (Setup::parse("CIRQUE 3"), None));
+        assert_eq!(p.rules(), "original");
+        assert!(std::fs::read_to_string(d.join("skirmish.txt")).unwrap().contains("rivals=3\n"));
+        began(p, Began::Skirmish, MISSION);
+        assert_eq!((p.slots(), p.rules()), (("skirmishes".into(), None), "original"));
+        assert_eq!(p.toast().as_deref(), Some("Regras deste jogo: originais"));
+        // F10 is about new campaigns, and leaves it alone.
+        p.press(&[F10, PageDown, Right, Escape]);
+        assert_eq!(p.rules(), "original");
+        let c = p.app.m.core_mut();
+        let h = c.vfs.open("save2.sav", true, true).unwrap();
+        c.vfs.write(h, b"SAV6 a skirmish");
+        c.vfs.close(h);
+        p.press(&[]);
+        // Back in the menus: the rules for new games again, and no campaign.
+        p.screen(2);
+        p.press(&[]);
+        assert_eq!((p.slots(), p.rules()), (("campaigns/0".into(), None), "fixed"));
+        assert_eq!(Campaign::skirmishes(&d).made[0].rules, "original");
+        // Its own save, by its own rules.
+        skirmish_save(&own.join("save2.sav"));
+        p.choose(campaign_menu::SKIRMISH);
+        p.press(&[Up, Up, Enter, Enter]);
+        assert_eq!(p.starts(), Some(Start::Saved(0)));
+        assert_eq!(p.slots(), ("skirmishes".into(), Some("skirmishes/save2.sav".into())));
+        assert!(p.app.m.core().campaign_rules.as_ref().unwrap().keep);
+        began(p, Began::Loaded, MISSION);
+        assert_eq!(p.slots(), ("skirmishes".into(), None));
+        // The one of the campaign: loaded from there, and gone on with in the skirmishes' slots.
+        p.screen(2);
+        p.press(&[]);
+        p.choose(campaign_menu::SKIRMISH);
+        p.press(&[Up, Up, Enter, Down, Enter]);
+        assert_eq!(p.starts(), Some(Start::Saved(0)));
+        assert_eq!(p.slots(), ("campaigns/1".into(), Some("campaigns/1/save3.sav".into())));
+        began(p, Began::Loaded, MISSION);
+        assert_eq!(p.slots(), ("skirmishes".into(), None));
+        // F10 is about new campaigns again, not about that one.
+        p.press(&[F10, PageDown, Left, Escape]);
+        assert_eq!(Campaign::read(&a.dir).unwrap().rules.as_deref(), Some("original"));
+        assert!(std::fs::read_to_string(d.join(options::FILE)).unwrap().contains("rules=original\n"));
+        // A save that is gone.
+        p.screen(2);
+        p.press(&[]);
+        p.choose(campaign_menu::SKIRMISH);
+        p.press(&[Up, Up, Enter]);
+        std::fs::remove_file(own.join("save2.sav")).unwrap();
+        p.press(&[Enter]);
+        assert_eq!(p.app.fe.as_mut().unwrap().screens().unwrap().error(), Some(campaign_screens::LOAD_FAILED));
+        assert_eq!(p.starts(), None);
+    });
+    assert_eq!(Campaign::read(&a.dir).unwrap(), a, "the campaign is as it was, not even played");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// P6-48: the launch flag's skirmish has its own slots in a player's run too; the other flags know no campaigns.
+#[test]
+fn a_skirmish_from_the_command_line_has_its_slots() {
+    let d = tmp("skirmish-flag");
+    let slots = |skirmish: Option<&str>| {
+        let mut m = Scripted::new();
+        m.core_mut().vfs.overlay = d.clone();
+        let l = Launch { skirmish: skirmish.map(String::from), ..launch(true, None, true, &[]) };
+        let dir = std::cell::RefCell::new(None);
+        let windowed = |app: &mut HybridApp, _: WindowConfig, _, _: Option<Box<dyn AudioSource>>| {
+            app.m.core_mut().with_memory(|c| rl_game::layout::CAMPAIGN_MISSION.set(c, rl_game::skirmish::MISSION));
+            app.m.core_mut().began = Some(rl_game::port::Began::Skirmish);
+            app.auto.clear();
+            ticks_with(app, 1, &[]);
+            *dir.borrow_mut() = app.m.core().vfs.slots.as_ref().map(|s| s.dir.clone());
+            Ok(HeadlessResult::default())
+        };
+        run(Box::new(m), &l, &vars(&[]), config(false, None), d.clone(), windowed);
+        dir.into_inner()
+    };
+    assert_eq!(slots(Some("CRANE")), Some(d.join("skirmishes")));
+    assert_eq!(slots(None), None);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
 /// P6-51: what cannot be done is told in the screens, which stay; a deleted campaign goes from the list.
 #[test]
 fn a_failure_is_told_in_the_campaign_screens() {

@@ -292,6 +292,12 @@ fn everything_stays_in_its_place() {
     pages.extend(
         (0..11).flat_map(|of| [Page::Campaign { of }, Page::Saves { of }, Page::Missions { of }, Page::Delete { of }]),
     );
+    pages.extend([Page::Skirmish, Page::Skirmishes]);
+    s.skirmishes = Campaign::saved_skirmishes(&d.0);
+    assert_eq!(s.skirmishes.len(), 9);
+    // The longest line about the difficulty.
+    ROWS.iter().for_each(|&r| s.choice.step(r, -1));
+    s.choice.step(ROWS[2], -1);
     // One with missions, one that has none though it was played, and one that was not.
     assert_eq!([1, 2, 10].map(|of| (s.list[of].missions().len(), s.list[of].saves.len())), [(12, 14), (0, 2), (0, 0)]);
     for look in looks() {
@@ -346,7 +352,11 @@ fn the_choice_is_red_where_the_mouse_finds_it() {
         Page::Saves { of: 0 },
         Page::Missions { of: 0 },
         Page::Delete { of: 0 },
+        Page::Skirmish,
+        Page::Skirmishes,
     ];
+    save(&c.dir.join("save1.sav"), 51, "x", 2);
+    s.skirmishes = Campaign::saved_skirmishes(&d.0);
     for page in all {
         for sel in 0..s.areas().len() {
             s.go(page, 0);
@@ -521,4 +531,97 @@ fn the_screens_of_a_mission_played_again_say_which() {
     // A new campaign from its first mission has no such line.
     s.go(Page::New { again: None }, 0);
     assert!(!begins(&s) && shows(&s, 254, |_| ()));
+}
+
+/// P6-48: what a skirmish is to be, with the keys and the mouse; it starts by the rules of F10 or those chosen here.
+#[test]
+fn a_skirmish_is_chosen_and_started() {
+    let d = dir("skirmish");
+    let starts = |words: &str, rules: &str| {
+        does(Action::Skirmish(skirmish::Setup::parse(words).unwrap(), Rules::parse(rules).unwrap()))
+    };
+    let mut s = open(&d, campaign_menu::SKIRMISH);
+    assert_eq!(press(&mut s, &[Enter]), starts("CIRQUE 1", "fixed"));
+    assert_eq!(press(&mut s, &[Right, Down, Right, Down, Left, Enter]), starts("MASSIF 2 easy", "fixed"));
+    let keys = [Down, Right, Down, Left, Down, Right, Down, Enter];
+    assert_eq!(press(&mut s, &keys), starts("MASSIF 2 easy tech monsters", "original"), "the button");
+    // On the buttons the arrows change nothing.
+    assert_eq!(press(&mut s, &[Right, Left, Left, Enter]), starts("MASSIF 2 easy tech monsters", "original"));
+    assert_eq!(press(&mut s, &[Down, Down, Enter]), Answer::Close);
+    assert_eq!(press(&mut s, &[Escape]), Answer::Close);
+    // The mouse: the arrow at the left goes back, the value and its other arrow on; the button starts.
+    let mut s = open(&d, campaign_menu::SKIRMISH);
+    let top = look::wall_top(600);
+    let row = |i: i32| top + ROW_Y + i * ROW_STEP + 8;
+    for (x, i) in [(VALUE_X - 95, 0), (VALUE_X, 1), (VALUE_X + 95, 1), (VALUE_X + 95, 2), (VALUE_X, 5)] {
+        assert_eq!(s.click(800, 600, 400 + x, row(i)), Answer::Stay);
+    }
+    assert_eq!(s.click(800, 600, 400, top + START_Y + 5), starts("ALIBABA 3 hard", "original"));
+    // `RL_RULES`.
+    let mut s = Screens::open(campaign_menu::SKIRMISH, &d.0, Rules::from(Profile::Fixed), true);
+    assert_eq!(press(&mut s, &[Up, Up, Up, Up, Right, Enter]), starts("CIRQUE 1", "fixed"));
+    // What was started last is there again.
+    crate::skirmish_screen::remember(&d.0, skirmish::Setup::parse("CRANE 3 hard tech").unwrap()).unwrap();
+    assert_eq!(press(&mut open(&d, campaign_menu::SKIRMISH), &[Enter]), starts("CRANE 3 hard tech", "fixed"));
+}
+
+#[test]
+fn a_skirmish_says_what_is_chosen() {
+    let d = dir("skirmish-says");
+    let mut s = open(&d, campaign_menu::SKIRMISH);
+    let stock = "Dificuldade normal: o rival começa com 180 de comida e 120 rochas";
+    assert!(says(&s, NOTES_Y, stock, Face::Note, Ink::Plain));
+    for row in ROWS {
+        for look in looks() {
+            // Whole in a frame of 640 columns, whatever is chosen.
+            for _ in 0..30 {
+                s.choice.step(row, 1);
+                assert!(look.width(s.choice.note(row), Face::Note) <= 600, "{row:?}");
+            }
+        }
+        assert!(says(&s, NOTES_Y + 17, s.choice.note(row), Face::Note, Ink::Dim), "{row:?}");
+        s.key(Down);
+    }
+    assert!(says(&s, NOTES_Y + 17, options::RULES_NOTE, Face::Note, Ink::Dim));
+    let warns = |s: &Screens| says(s, NOTES_Y + 34, options::ORIGINAL_FREEZES, Face::Note, Ink::Plain);
+    assert!(!warns(&s));
+    s.key(Right);
+    assert!(warns(&s));
+    s.locked = Some(Rules::from(Profile::Fixed));
+    assert!(!warns(&s) && says(&s, NOTES_Y + 17, options::FROM_ENV, Face::Note, Ink::Dim));
+}
+
+/// The saved skirmishes, those of a campaign's slots among them; each goes on from where it is.
+#[test]
+fn a_saved_skirmish_is_loaded_from_its_own_list() {
+    let d = dir("skirmish-saves");
+    let mut s = open(&d, campaign_menu::SKIRMISH);
+    press(&mut s, &[Up, Up, Enter]);
+    assert_eq!((s.page, s.rows()), (Page::Skirmishes, 0));
+    assert!(says(&s, 140, NO_SAVES, Face::Entry, Ink::Plain));
+    assert_eq!((press(&mut s, &[Enter]), s.page, s.sel), (Answer::Stay, Page::Skirmish, SKIRMISH_LOAD));
+    let a = campaign(&d, "A", "original");
+    let own = Campaign::skirmishes(&d.0);
+    std::fs::create_dir(&own.dir).unwrap();
+    save(&own.dir.join("save2.sav"), 51, "Jogo personalizado (3)", 5);
+    save(&a.dir.join("save4.sav"), 51, "Missão 51 (1)", 1);
+    save(&a.dir.join("save5.sav"), 3, "Missão 3 (1)", 0);
+    let mut s = open(&d, campaign_menu::SKIRMISH);
+    press(&mut s, &[Up, Up, Enter]);
+    assert_eq!(s.rows(), 2);
+    for (i, first) in ["Jogo personalizado - jogo salvo 4", "Jogo personalizado (3)"].into_iter().enumerate() {
+        let y = LIST_Y[0] + i as i32 * LIST_ROW[0];
+        let row = |c: &mut Canvas| c.pen.text(c.cx - COLUMN / 2, c.top + y, first, Face::Head, ink(i == 0));
+        assert!(shows(&s, y, row), "{first}");
+    }
+    let plays = |a: Answer| match done(a) {
+        Action::Play(c, Some(s)) => (c.dir, s.kind),
+        a => panic!("{a:?}"),
+    };
+    assert_eq!(plays(press(&mut s, &[Enter])), (a.dir, Kind::Slot(3)));
+    assert_eq!(plays(press(&mut s, &[Down, Enter])), (own.dir, Kind::Slot(1)));
+    // A failure is told there.
+    s.fail(LOAD_FAILED);
+    assert!(says(&s, BACK_Y[0] + ERROR_BELOW, LOAD_FAILED, Face::Head, Ink::Plain));
+    assert_eq!((press(&mut s, &[Escape]), s.page), (Answer::Stay, Page::Skirmish));
 }

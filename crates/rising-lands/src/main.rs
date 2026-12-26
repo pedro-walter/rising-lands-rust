@@ -9,6 +9,7 @@ mod frontend;
 mod look;
 mod options;
 mod overlay;
+mod skirmish_screen;
 
 use campaign_screens::Action;
 use rl_game::campaign_menu::Start;
@@ -460,7 +461,11 @@ impl HybridApp {
         let core = self.m.core_mut();
         let Some(fe) = self.fe.as_mut() else {
             let now = std::time::Duration::from_secs_f64(self.tick_count as f64 / self.fps);
-            return k.frame(core, now, self.autosave);
+            k.frame(core, now, self.autosave);
+            if k.is_skirmish() && campaign::left(core) {
+                k.close_skirmish(core);
+            }
+            return;
         };
         if k.is_open() {
             k.choose(core, fe.chosen_rules());
@@ -470,9 +475,12 @@ impl HybridApp {
         if k.is_open() && !was_open {
             fe.campaign(true, k.rules());
             k.choose(core, fe.chosen_rules());
+        } else if was_open && !k.is_open() {
+            // A skirmish from the slots of the campaign: it is none of its missions.
+            fe.campaign(false, None);
         }
         // What was changed in the options for the open campaign is still its own.
-        if k.is_open() && !fe.choosing() && campaign::left(core) {
+        if (k.is_open() || k.is_skirmish()) && !fe.choosing() && campaign::left(core) {
             if core.in_campaign_menu() {
                 core.ui.toast(campaign_screens::LOAD_FAILED);
             }
@@ -530,6 +538,19 @@ impl HybridApp {
                     None
                 }
             },
+            Action::Skirmish(setup, rules) => {
+                if let Err(e) = skirmish_screen::remember(&userdir, setup) {
+                    eprintln!("skirmish: {}: {e}", skirmish_screen::FILE);
+                }
+                k.wait(core);
+                if core.start_skirmish(setup)
+                    && let Err(e) = core.set_rules(rules)
+                {
+                    eprintln!("error: {e}");
+                }
+                fe.close_screens();
+                None
+            }
             Action::Delete(c) => match c.delete() {
                 Ok(to) => {
                     eprintln!("campaign: {} is now {}", c.dir.display(), to.display());
@@ -561,7 +582,7 @@ impl HybridApp {
     }
 }
 
-/// Opens `campaign` and has the game begin it, or go on from `save`.
+/// Opens `campaign`, or the skirmishes' folder, and has the game begin it, or go on from `save`.
 fn play(
     core: &mut Core,
     k: &mut campaign::Keeper,
@@ -576,9 +597,11 @@ fn play(
         return;
     }
     k.open(core, campaign);
-    fe.campaign(true, k.rules());
+    fe.campaign(k.is_open(), k.rules());
     // One without rules of its own takes those for new ones.
-    k.choose(core, fe.chosen_rules());
+    if k.is_open() {
+        k.choose(core, fe.chosen_rules());
+    }
     core.vfs.stand_in = save.map(|s| (SLOT, s.path));
 }
 
@@ -881,8 +904,10 @@ fn run(
     m.core_mut().vfs.own_texts = own_texts;
     let prefs =
         std::fs::read_to_string(userdir.join(options::FILE)).map(|t| options::Prefs::parse(&t)).unwrap_or_default();
-    // Recordings, replays and the launch flags know no campaigns: their slots are in the user directory.
-    let mut keeper = (m.core().player_features && !lockstep && !lockstep::replaying(m.core()) && !new_game)
+    // Recordings, replays and the launch flags know no campaigns: their slots are in the user directory. But a skirmish
+    // has slots of its own, whatever has started it.
+    let kept = !new_game || launch.skirmish.is_some();
+    let mut keeper = (m.core().player_features && !lockstep && !lockstep::replaying(m.core()) && kept)
         .then(|| campaign::Keeper::new(m.core_mut(), &userdir));
 
     // `RL_RULES` wins over the campaign's rules, for this run.

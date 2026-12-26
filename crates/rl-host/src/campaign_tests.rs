@@ -388,6 +388,27 @@ fn a_skirmish_is_not_what_continues_a_campaign() {
     assert_eq!(c.saves(&d).len(), 4, "the list has all of them");
 }
 
+/// P6-48: the skirmishes are none of the campaigns, and those saved in a campaign's slots, or before there were
+/// campaigns, are still found.
+#[test]
+fn the_skirmishes_have_a_folder_and_a_list_of_their_own() {
+    let d = dir("skirmishes");
+    assert_eq!(Campaign::saved_skirmishes(&d), []);
+    let c = Campaign::create(&d, "A", None, SystemTime::now()).unwrap();
+    let own = Campaign::skirmishes(&d);
+    assert!(own.is_skirmishes() && !c.is_skirmishes() && !own.older_saves && !own.dir.exists());
+    own.store().unwrap();
+    put(&own.dir.join("save1.sav"), &save(51, "new"), 5);
+    put(&own.dir.join("save2.sav"), &save(4, "none"), 1);
+    put(&c.dir.join("save3.sav"), &save(51, "in A"), 90);
+    put(&c.dir.join("save4.sav"), &save(50, "map"), 1);
+    put(&d.join("save5.sav"), &save(51, "old"), 50);
+    let all: Vec<_> = Campaign::saved_skirmishes(&d).into_iter().map(|(c, s)| (c.dir, s.name)).collect();
+    let automatic = d.join("campaigns/0");
+    assert_eq!(all, [(own.dir.clone(), "new".into()), (automatic, "old".into()), (c.dir.clone(), "in A".into())]);
+    assert_eq!(Campaign::all(&d), [c]);
+}
+
 #[test]
 fn each_new_campaign_has_a_folder_of_its_own() {
     let d = dir("create");

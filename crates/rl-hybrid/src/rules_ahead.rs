@@ -19,6 +19,8 @@ pub struct CampaignRules {
     pub rivals: Vec<(u64, u8)>,
     /// The rules a saved game that is not in the list is taken to be made under; none: those chosen.
     pub others: Option<Rules>,
+    /// A saved game goes on by the rules it was made under, whatever is chosen: a skirmish (P6-48).
+    pub keep: bool,
 }
 
 /// The last entry of `list` for the saved game with this fingerprint.
@@ -48,7 +50,7 @@ pub fn ahead(core: &Core, slot: Option<u8>) -> Option<RulesAhead> {
         save.map(|s| rules.made(&s))
     });
     let (made, rivals) = made.flatten().unwrap_or((rules.chosen, None));
-    Some(RulesAhead { made, next: rules.chosen, rivals })
+    Some(RulesAhead { made, next: if rules.keep { made } else { rules.chosen }, rivals })
 }
 
 /// The content of the game's file `path`, as the game finds it.

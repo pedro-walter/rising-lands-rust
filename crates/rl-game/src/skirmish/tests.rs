@@ -233,3 +233,37 @@ fn the_menu_forgets_the_clans_of_a_skirmish_only() {
     }
     assert!(!playing(c) && setup(c).is_none());
 }
+
+/// A beaten rival is told by the game's own message for its colour, once, where the texts are ours.
+#[test]
+fn a_beaten_rival_is_told() {
+    for own in [true, false] {
+        let mut b = board("CRANE.NET");
+        b.own_texts = own;
+        let mut ctx = b.ctx();
+        let c = &mut ctx;
+        pretend(c, MISSION);
+        for clan in [3, 1, 2] {
+            CLAN_COUNT_B.set(c, clan, 0);
+            check(c);
+            check(c);
+        }
+        let told: Vec<u16> = crate::ai::test_world::messages(c).into_iter().map(|m| m.1).collect();
+        assert_eq!(told, if own { vec![411, 409, 410] } else { vec![] });
+    }
+}
+
+#[test]
+fn the_end_of_a_skirmish_says_who_has_won() {
+    let mut b = board("CRANE.NET");
+    b.own_texts = true;
+    let mut ctx = b.ctx();
+    let c = &mut ctx;
+    let end = |c: &mut Ctx, won: u8| {
+        VICTORY_FLAG.set(c, won);
+        texts::end(c, 0x40_a000).map(|at| c.host_cstr(at))
+    };
+    assert_eq!(end(c, 1), None, "a campaign's mission");
+    pretend(c, MISSION);
+    assert_eq!([1, 0].map(|won| end(c, won).unwrap()), ["Vit\u{f3}ria", "Derrota"]);
+}

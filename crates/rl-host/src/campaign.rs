@@ -1,6 +1,6 @@
 //! Campaigns (P6-44, `docs/CAMPAIGN_PLAN.md`): the folder `campaigns/<id>/` in the user directory with a
 //! campaign's ten save slots ([`crate::vfs::Slots`]), its autosaves, the checkpoint of each mission,
-//! and `campaign.txt`. Every file here is written whole under another name and then renamed, so
+//! and `campaign.txt`. The skirmishes have a folder of the same kind beside them ([`Campaign::skirmishes`]). Every file here is written whole under another name and then renamed, so
 //! that no crash leaves half of one.
 
 use std::{
@@ -13,6 +13,8 @@ use std::{
 
 /// The folder of the campaigns in the user directory.
 pub const FOLDER: &str = "campaigns";
+/// The folder, in the user directory, of the skirmishes' save slots.
+pub const SKIRMISHES: &str = "skirmishes";
 /// The file that says what a campaign is.
 pub const FILE: &str = "campaign.txt";
 /// The folder, among them, of the campaign that the game makes by itself. Its name is fixed, so that its
@@ -24,6 +26,8 @@ const FORMAT: u32 = 1;
 pub const DELETED: &str = ".deleted";
 /// The first mission number that is none of the campaign: a map by its name (50) and the skirmish (51).
 pub const NO_MISSION: u8 = 0x32;
+/// The mission number of a skirmish (`rl_game::skirmish`).
+pub const SKIRMISH: u8 = 51;
 /// The mission whose map goes by the number of rivals, 0 to [`MOST_RIVALS`], which no save has ([`Made::rivals`]).
 pub const RIVALS_MISSION: u8 = 9;
 pub const MOST_RIVALS: u8 = 3;
@@ -130,6 +134,10 @@ impl Save {
     /// Whether it is a mission of the campaign, and no skirmish.
     pub fn in_campaign(&self) -> bool {
         self.mission < NO_MISSION
+    }
+
+    pub fn is_skirmish(&self) -> bool {
+        self.mission == SKIRMISH
     }
 }
 
@@ -388,6 +396,32 @@ impl Campaign {
     pub fn automatic(userdir: &Path) -> Campaign {
         let dir = userdir.join(FOLDER).join(AUTOMATIC);
         Campaign::read(&dir).unwrap_or_else(|_| Campaign::new(dir))
+    }
+
+    /// The skirmishes: ten slots of their own, in a folder that is none of the campaigns ([`Campaign::all`]). Its text
+    /// says which rules each save was made under. Nothing is written, as in [`Campaign::automatic`].
+    pub fn skirmishes(userdir: &Path) -> Campaign {
+        let dir = userdir.join(SKIRMISHES);
+        Campaign::read(&dir).unwrap_or_else(|_| Campaign::new(dir))
+    }
+
+    /// Whether this is [`Campaign::skirmishes`].
+    pub fn is_skirmishes(&self) -> bool {
+        self.dir.file_name().is_some_and(|n| n == SKIRMISHES)
+    }
+
+    /// Every saved skirmish, the newest first, with what has it: the skirmishes' own folder, or the campaign in whose
+    /// slots it was saved before they had one.
+    pub fn saved_skirmishes(userdir: &Path) -> Vec<(Campaign, Save)> {
+        let mut all = Campaign::all(userdir);
+        // The one of the older saves may not be on the disk yet.
+        let older = Some(Campaign::automatic(userdir)).filter(|a| all.iter().all(|c| c.dir != a.dir));
+        all.extend(older);
+        all.push(Campaign::skirmishes(userdir));
+        let of = |c: Campaign| c.saves(userdir).into_iter().filter(Save::is_skirmish).map(move |s| (c.clone(), s));
+        let mut v: Vec<_> = all.into_iter().flat_map(of).collect();
+        v.sort_by_key(|(_, s)| std::cmp::Reverse((s.modified, s.kind)));
+        v
     }
 
     /// Writes `campaign.txt`, and makes the folder if it is not there.

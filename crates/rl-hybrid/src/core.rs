@@ -8,6 +8,7 @@ use rl_game::campaign_menu;
 use rl_game::input::group_press::GroupPress;
 use rl_game::layout::SCREEN_ID;
 use rl_game::rules::Rules;
+use rl_game::skirmish;
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
@@ -253,6 +254,17 @@ impl Core {
         let there = self.in_campaign_menu();
         if there {
             self.bridge.state_mut().campaign = Some(start);
+        }
+        there
+    }
+
+    /// Has the game start a skirmish with its next tick, as the player chose it in the host's screen. False if the
+    /// one-player menu is not on the screen.
+    pub fn start_skirmish(&mut self, setup: skirmish::Setup) -> bool {
+        let there = self.in_campaign_menu();
+        if there {
+            self.bridge.state_mut().skirmish = Some(setup);
+            self.with_memory(|c| SCREEN_ID.set(c, 0));
         }
         there
     }

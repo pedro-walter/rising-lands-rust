@@ -19,10 +19,11 @@ use crate::port::{Ctx, Mem};
 use crate::{ai, diplomacy, economy, map, misc, players, research, rng, savegame, units};
 
 mod places;
+pub mod texts;
 
 /// The mission number of a skirmish. The campaign ends with 25, and the original gives 50 to the maps it
 /// loads by name.
-pub const MISSION: u8 = 51;
+pub const MISSION: u8 = rl_host::campaign::SKIRMISH;
 /// The screen after a skirmish, won or lost: the main menu.
 pub const SCREEN_AFTER: u8 = 2;
 /// The objective slot that holds the [`Setup`]: its value, and the stock in the first two of its zones. Its
@@ -388,6 +389,7 @@ fn beat(ctx: &mut Ctx, clan: u8) {
     }
     ai::squads::disband(ctx, clan as u32);
     ClanState::at(clan as u32).set_eliminated(ctx, 1);
+    texts::tell_beaten(ctx, clan);
 }
 
 /// Plays mission `mission`, as far as this module sees.

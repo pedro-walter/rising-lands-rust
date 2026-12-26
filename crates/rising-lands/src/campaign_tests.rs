@@ -322,8 +322,9 @@ fn the_rules_are_told_after_a_load_and_at_the_start_of_a_mission() {
     assert_eq!(say("fixed-no-c40", Began::Loaded, 4).as_deref(), Some(fixed));
     assert_eq!(say("original", Began::Loaded, 4).as_deref(), Some(original));
     assert_eq!(say("original", Began::Mission, 4).as_deref(), Some(original));
-    // A saved skirmish is no campaign's, and `RL_RULES` are not the campaign's.
-    assert_eq!(say("original", Began::Loaded, rl_game::skirmish::MISSION), None);
+    // A skirmish is no campaign's, and `RL_RULES` are not the campaign's.
+    assert_eq!(say("original", Began::Loaded, SKIRMISH).as_deref(), Some("Regras deste jogo: originais"));
+    assert_eq!(say("fixed", Began::Skirmish, SKIRMISH).as_deref(), Some("Regras deste jogo: corrigidas"));
     CAMPAIGN_MISSION.set(&mut r.m.core, 4);
     r.k.keep_rules(&mut r.m.core);
     r.begin(Began::Loaded);
@@ -367,12 +368,50 @@ fn a_campaign_is_opened_and_left() {
     assert_eq!(slots(&r), (r.user.join("campaigns/0"), true));
     assert_eq!(r.m.core.campaign_rules.as_ref().unwrap().chosen, rules("fixed"));
     // From the pause menu of a skirmish: another skirmish opens nothing, a mission the automatic campaign.
-    for (mission, open) in [(rl_game::skirmish::MISSION, false), (4, true)] {
+    for (mission, open, dir) in [(SKIRMISH, false, "skirmishes"), (4, true, "campaigns/0")] {
         CAMPAIGN_MISSION.set(&mut r.m.core, mission);
         r.begin(Began::Loaded);
         r.play(1, 0);
-        assert_eq!(r.k.is_open(), open);
+        assert_eq!((r.k.is_open(), r.k.is_skirmish(), slots(&r).0), (open, !open, r.user.join(dir)));
     }
+}
+
+/// P6-48: a skirmish has slots of its own from its first frame, also one that a campaign had saved, which stays as it is.
+#[test]
+fn a_skirmish_leaves_the_campaigns_alone() {
+    let mut r = run("skirmish");
+    let c = Campaign::create(&r.user, "A", Some("original".into()), std::time::UNIX_EPOCH).unwrap();
+    let text = std::fs::read(c.dir.join(rl_hybrid::campaign::FILE)).unwrap();
+    let write = |r: &mut Run, name: &str, data: &[u8]| {
+        let h = r.m.core.vfs.open(name, true, true).unwrap();
+        r.m.core.vfs.write(h, data);
+        r.m.core.vfs.close(h);
+        r.play(1, 1);
+    };
+    r.k.open(&mut r.m.core, c.clone());
+    CAMPAIGN_MISSION.set(&mut r.m.core, SKIRMISH);
+    r.m.core.rules = rules("original");
+    r.begin(Began::Loaded);
+    r.play(600, 1);
+    assert!(r.k.is_skirmish() && !r.k.is_open());
+    assert_eq!(std::fs::read(c.dir.join(rl_hybrid::campaign::FILE)).unwrap(), text, "not even played");
+    let own = Campaign::skirmishes(&r.user);
+    assert!(!own.dir.exists(), "nothing was saved");
+    // A save is noted with its rules, and goes on by them.
+    write(&mut r, "save1.sav", b"one");
+    let own = Campaign::read(&own.dir).unwrap();
+    assert_eq!(own.made.iter().map(|m| (&*m.file, &*m.rules)).collect::<Vec<_>>(), [("save1.sav", "original")]);
+    let told = r.m.core.campaign_rules.clone().unwrap();
+    assert!(told.keep && told.saves.len() == 1);
+    assert_eq!(std::fs::read_dir(&c.dir).unwrap().count(), 1);
+    // `RL_RULES` rules a skirmish too.
+    r.k.keep_rules(&mut r.m.core);
+    assert!(!r.m.core.campaign_rules.as_ref().unwrap().keep);
+    // In a run without the screens the automatic campaign is open again afterwards.
+    r.k.close_skirmish(&mut r.m.core);
+    assert!(r.k.is_open());
+    assert_eq!(r.m.core.vfs.slots.as_ref().unwrap().dir, r.user.join("campaigns/0"));
+    assert!(!r.m.core.campaign_rules.as_ref().unwrap().keep);
 }
 
 /// What the thread still writes when a campaign is left is there when it is read again.
