@@ -724,6 +724,30 @@ impl rl_mem::Beyond for Ctx<'_> {
     }
 }
 
+/// Guest memory for an address from a register that may lie in an owned table without being one of its handles:
+/// each access as past the end of a table ([`rl_mem::Beyond`]).
+pub struct ByAddress<C>(pub C);
+
+impl Mem for ByAddress<&Ctx<'_>> {
+    fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+        rl_mem::Beyond::rd_beyond(&*self.0, addr, out);
+    }
+
+    fn wr_bytes(&mut self, _: u32, _: &[u8]) {
+        unreachable!("for reading");
+    }
+}
+
+impl Mem for ByAddress<&mut Ctx<'_>> {
+    fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+        rl_mem::Beyond::rd_beyond(&*self.0, addr, out);
+    }
+
+    fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+        rl_mem::Beyond::wr_beyond(&mut *self.0, addr, data);
+    }
+}
+
 /// The context of a port marked `resumable`, which may reach a yield point: a [`Ctx`] with the
 /// polls that give the host control, and [`Resumable::call`] for callees that reach one
 /// (`docs/HYBRID.md` §7). The machine runs such a port on a coroutine and suspends it there.
@@ -1027,11 +1051,24 @@ pub mod testing {
         }
     }
 
+    impl FlatBackend {
+        /// The big tables that structs own are used at their old place within [`Ctx::with_memory`] only.
+        fn guard(&self, addr: u32, len: usize) {
+            let old = crate::layout::buildings::in_old_tables(addr, len as u32);
+            assert!(
+                self.in_memory || !old,
+                "{addr:#x} +{len:#x} is the old place of the buildings or the clans' lists"
+            );
+        }
+    }
+
     impl Mem for FlatBackend {
         fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+            self.guard(addr, out.len());
             self.mem.rd_bytes(addr, out);
         }
         fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+            self.guard(addr, data.len());
             self.mem.wr_bytes(addr, data);
         }
     }

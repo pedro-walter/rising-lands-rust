@@ -6,7 +6,7 @@ pub use crate::ai::test_world::*;
 use crate::buildings::tick::{SCALE_OTHER, SCALE_TYPE_E};
 use crate::groups;
 use crate::groups::List;
-use crate::layout::buildings::{Building, BuildingFootprint};
+use crate::layout::buildings::{Building, BuildingFootprint, BuildingRecord};
 use crate::layout::sound::{BANK_A, BANK_B, BANK_C, Channel};
 use crate::layout::units::{GROUP_TABLE, Unit, UnitStats};
 use crate::port::testing::FlatBackend;
@@ -74,7 +74,7 @@ pub fn town() -> FlatBackend {
 /// slots; its record is cleared first.
 pub fn house(ctx: &mut Ctx, id: u16, owner: u8, kind: u8, tile: u16) -> Building {
     let b = Building::at(id as u32);
-    ctx.wr_bytes(b.address(), &[0; Building::STRIDE as usize]);
+    ctx.state_mut().buildings.records[id as usize] = BuildingRecord::from_bytes(&[0; 0x114]);
     b.set_owner(ctx, owner);
     b.set_kind(ctx, kind);
     b.set_tile(ctx, tile);

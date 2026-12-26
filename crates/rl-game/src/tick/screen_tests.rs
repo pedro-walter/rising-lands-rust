@@ -411,8 +411,7 @@ fn a_skirmish_ends_at_the_main_menu_won_or_lost() {
 #[test]
 fn a_skirmish_starts_from_a_menu_and_again_from_the_pause_menu() {
     let mut s = Stage::new("skirmish-start", 2);
-    let c = &mut s.ctx();
-    let map = map_file(c);
+    let map = map_file();
     std::fs::write(s.d.dir.join("net/CRANE.NET"), &map).unwrap();
     let c = &mut s.ctx();
     put_str(c, MAPS_DIR, "\\");
@@ -462,8 +461,7 @@ const ITEMS_IN_AREA: u32 = 0x498464;
 #[test]
 fn a_mission_starts_with_its_map() {
     let mut s = Stage::new("start", 0);
-    let c = &mut s.ctx();
-    let map = map_file(c);
+    let map = map_file();
     std::fs::write(s.d.dir.join("World/Monde05.dat"), &map).unwrap();
     std::fs::write(s.d.dir.join("net/duel.net"), &map).unwrap();
     let c = &mut s.ctx();
@@ -540,7 +538,7 @@ const ORIGINAL: Rules = Rules { profile: Profile::Original, c40_off: false };
 fn a_mission_starts_by_the_campaigns_rules() {
     for (screen, network, change) in [(0, 0, true), (0, 1, false), (0xf, 0, false)] {
         let mut s = Stage::new("rules", screen);
-        let map = map_file(&mut s.ctx());
+        let map = map_file();
         std::fs::write(s.d.dir.join("World/Monde05.dat"), &map).unwrap();
         std::fs::write(s.d.dir.join("net/duel.net"), &map).unwrap();
         s.d.b.rules_ahead = Some(RulesAhead { made: FIXED, next: FIXED, rivals: None });

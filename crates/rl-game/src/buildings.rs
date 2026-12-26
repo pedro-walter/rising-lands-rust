@@ -5,11 +5,11 @@ use crate::groups::List;
 use crate::layout::buildings::{
     BUILD_UNIT, BUILDING_COUNTS, BUILDING_TYPE_ENABLED, Building, BuildingFootprint, BuildingType, CLAN_BUILDING,
     ClanList, EXTENT_ADJUST, LOOP_FLAGS, OWNER_UNDER_CONSTRUCTION, TYPE_10_TABLE, TYPE_10_VALUE, TYPE_11_TABLE,
-    TYPE_11_VALUE, TYPE_18_COUNTS,
+    TYPE_11_VALUE, TYPE_18_COUNTS, in_old_tables,
 };
 use crate::layout::economy::Storage;
 use crate::layout::map::{SCROLL_X, SCROLL_Y, TERRAIN_MARKERS, TILE_CLASS_PTR, TILE_OCCUPANT_PTR, VIEW_X, VIEW_Y};
-use crate::port::{Ctx, Mem, port};
+use crate::port::{ByAddress, Ctx, Mem, port};
 use rl_mem::x86::flags;
 
 /// The owner of building `id` ([`Building::owner`]). The original computes the record address
@@ -427,6 +427,13 @@ pub fn refresh_counts(ctx: &mut Ctx) {
             let building = Building::at(id);
             if building.state(ctx) != 0 && building.owner(ctx) == clan as u8 {
                 let index = clan * 22 + building.kind(ctx) as u32;
+                if in_old_tables(BUILDING_COUNTS.at(index), 1) {
+                    // The last clan's types past the 22 are counted in the first building.
+                    let mut m = ByAddress(&mut *ctx);
+                    let n = BUILDING_COUNTS.get(&m, index);
+                    BUILDING_COUNTS.set(&mut m, index, n.wrapping_add(1));
+                    continue;
+                }
                 BUILDING_COUNTS.set(ctx, index, BUILDING_COUNTS.get(ctx, index).wrapping_add(1));
             }
         }
@@ -726,7 +733,10 @@ pub fn sequence_byte_reg(ctx: &mut Ctx, kind: u8, index: u32) -> u32 {
         _ => return index & 0xffff_ff00,
     };
     let offset = index & 0xffff;
-    (offset & 0xff00) | ctx.rd8(base.wrapping_add(offset)) as u32
+    let at = base.wrapping_add(offset);
+    // An index below 0, as `sites::scan` has them, is 0xffxx: 64 KB on, among the buildings.
+    let v = table::byte(ctx, at).unwrap_or_else(|| ctx.rd8(at));
+    (offset & 0xff00) | v as u32
 }
 
 /// Guest `0x41ac8b`: detects terrain markers on opposite sides of a tile. Opposite horizontal
@@ -878,6 +888,7 @@ pub mod roster;
 pub mod sites;
 pub mod spawn;
 pub mod status;
+pub mod table;
 pub mod threats;
 pub mod tick;
 pub mod tile_sprites;
@@ -931,6 +942,8 @@ mod kind_step_tests;
 mod lifecycle_tests;
 #[cfg(test)]
 mod misc_tests;
+#[cfg(test)]
+mod table_tests;
 #[cfg(test)]
 pub(crate) mod test_world;
 #[cfg(test)]

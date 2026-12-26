@@ -711,7 +711,7 @@ mod tests {
     use super::*;
     use crate::layout::research::DISCOVERIES_THIS_MISSION;
     use crate::layout::sprites::{SCREEN_BUFFER, SCREEN_STRIDE, SPRITE_TABLE, TINT_TABLES, VIEW_RECT};
-    use crate::layout::units::{MemberList, UNITS_PTR, Unit, UnitStats};
+    use crate::layout::units::{UNITS_PTR, Unit, UnitStats};
     use crate::port::testing::{FlatBackend, clear_screen as clear, drawn, sprite_screen};
 
     const SCREEN: u32 = 0x0070_0000;
@@ -774,7 +774,7 @@ mod tests {
     fn building(ctx: &mut Ctx, units: &[u16]) {
         let rec = Building::at(0);
         rec.set_owner(ctx, 1);
-        let list = MemberList::from_addr(members(0).address());
+        let list = members(0);
         list.set_len(ctx, units.len() as u16);
         list.set_slots(ctx, units.len() as u16);
         for (i, &u) in units.iter().enumerate() {

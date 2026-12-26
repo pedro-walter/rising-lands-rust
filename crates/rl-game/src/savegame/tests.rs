@@ -4,7 +4,7 @@
 use super::*;
 use crate::ai::saveload_tests::{bytes_at, record, scribble, words};
 use crate::ai::test_world::{CLAN, MASK_8, OTHER, ai_world, class, queue, queued};
-use crate::layout::buildings::{BUILDING_COUNTS, Building, BuildingFootprint, ClanList};
+use crate::layout::buildings::{BUILDING_COUNTS, Building, BuildingFootprint, BuildingRecord, ClanList};
 use crate::layout::economy::{FOOD, STONE, StockEntry, Storage, stock as stock_of};
 use crate::layout::map::{Footprint, PLANE_PTRS, REGION_IDENTITY, TILE_OCCUPANT_PTR, VIEW_H, VIEW_W};
 use crate::layout::messages::MSG_BYTE_59;
@@ -152,7 +152,7 @@ fn parts(ctx: &mut Ctx) -> Vec<(&'static str, Vec<u8>)> {
     let mut buildings = words(&[used.len() as u16, 0x114]);
     for id in used {
         buildings.extend(words(&[id]));
-        buildings.extend(bytes_at(ctx, Building::at(id as u32).address(), 0x114));
+        buildings.extend(ctx.state().buildings.records[id as usize].to_bytes());
     }
     let research = record(ctx, research::save_state);
     // The states of the clans, their second copy, and the clan tables.
@@ -263,7 +263,9 @@ fn play_on(ctx: &mut Ctx) {
     }
     for (id, owner, kind) in [(3, 1, 8), (17, 1, 8), (999, 2, 3)] {
         let b = Building::at(id);
-        scribble(ctx, b.address(), 0x114);
+        ctx.state_mut().buildings.records[id as usize] = BuildingRecord::from_bytes(&std::array::from_fn(|i| {
+            ((i as u32 + id).wrapping_mul(0x9e37_79b1) >> 24) as u8
+        }));
         b.set_owner(ctx, owner);
         b.set_kind(ctx, kind);
         b.set_state(ctx, 4);
@@ -394,7 +396,7 @@ fn a_game_loads_as_it_was_saved_whatever_was_played_since() {
         (0..0x16).filter(|&k| k != 0x14 && BUILDING_TYPE_ENABLED.get(c, 22 + k as u32) != 0).collect();
     assert!(!builders.is_empty());
     assert_eq!(list(c, GROUPS + 0x100 + 0xb00 + 7 * 0x68), builders);
-    assert_eq!(c.rd16(ClanList::BASE + 2 * 0x8f0 + 3 * 0x68 + 2), 3, "the offers of the store of clan 2");
+    assert_eq!(ClanList::of(2, 3).slots(c), 3, "the offers of the store of clan 2");
     assert_ne!(crate::layout::misc::SLOT_LAST.get(c), 0);
 }
 
@@ -618,7 +620,7 @@ const WALKER: u16 = 0x0505;
 
 /// A map of 70 by 60 tiles: a unit in slot 9 (type 2) and a building 33 (type 8) of clan 1, an
 /// objective, a zone, a site, a footprint and a wave timer.
-pub fn map_file(ctx: &mut Ctx) -> Vec<u8> {
+pub fn map_file() -> Vec<u8> {
     let mut planes = vec![0; 0x5_0000];
     let (images, classes, aux) = (0x1_0000, 0x3_0000, 0x4_0000);
     // A rock that nothing walks on, and an image.
@@ -636,28 +638,24 @@ pub fn map_file(ctx: &mut Ctx) -> Vec<u8> {
     file.extend(words(&[101, 102, 103, 104, 201, 202, 203, 204, 301, 302, 303, 304]));
     file.extend(words(&[70, 60, 11, 12, 13, 14, 15, 16, 17, 18]));
     // Buildings.
-    let b = Building::at(999);
-    let (at, before) = (b.address(), bytes_at(ctx, b.address(), 0x114));
-    b.set_tile(ctx, HOUSE);
-    b.set_owner(ctx, 1);
-    b.set_state(ctx, 4);
-    b.set_kind(ctx, 8);
+    let mut b = BuildingRecord::from_bytes(&[0; 0x114]);
+    (b.tile, b.owner, b.state, b.kind) = (HOUSE, 1, 4, 8);
     file.extend(words(&[1, 0x114, 33]));
-    file.extend(bytes_at(ctx, at, 0x114));
-    ctx.wr_bytes(at, &before);
-    // Units, with the hole of the old format.
-    let u = crate::layout::units::Unit::from_addr(at + 0x200);
-    u.set_owner(ctx, 1);
-    u.set_kind(ctx, 2);
-    u.set_state(ctx, 7);
-    u.set_tile(ctx, WALKER);
-    u.set_next_tile(ctx, WALKER);
-    u.set_goal(ctx, WALKER);
-    u.set_on_map(ctx, 1);
+    file.extend(b.to_bytes());
+    // Units, with the hole of the old format. They and the objectives are made in a memory of their own.
+    let (m, at) = (&mut rl_mem::Flat::new(), 0x49_a000);
+    let u = crate::layout::units::Unit::from_addr(at);
+    u.set_owner(m, 1);
+    u.set_kind(m, 2);
+    u.set_state(m, 7);
+    u.set_tile(m, WALKER);
+    u.set_next_tile(m, WALKER);
+    u.set_goal(m, WALKER);
+    u.set_on_map(m, 1);
     file.extend(words(&[1, 0x314, 9]));
-    file.extend(bytes_at(ctx, u.addr, 0x8c));
+    file.extend(bytes_at(m, u.addr, 0x8c));
     file.extend([0xee; 0x200]);
-    file.extend(bytes_at(ctx, u.word_8c_addr(), 0x114 - 0x8c));
+    file.extend(bytes_at(m, u.word_8c_addr(), 0x114 - 0x8c));
     // Footprints, the second table of zones, the sites, the zones.
     file.extend(words(&[1, 0x0708, 0x0009]));
     file.extend(words(&[0, 9]));
@@ -665,10 +663,10 @@ pub fn map_file(ctx: &mut Ctx) -> Vec<u8> {
     file.extend(words(&[1, 10, 1, 2, 3, 4, 0]));
     // Objectives: three of a kind that stocks fulfil, then the 16 bytes and the pairs.
     let o = Objective::from_addr(at + 0x400);
-    o.set_kind(ctx, 1);
-    o.set_value(ctx, 77);
+    o.set_kind(m, 1);
+    o.set_value(m, 77);
     file.extend(words(&[1, Objective::STRIDE as u16]));
-    file.extend(bytes_at(ctx, o.addr, Objective::STRIDE));
+    file.extend(bytes_at(m, o.addr, Objective::STRIDE));
     file.extend([0xee; 16]);
     file.extend((0..400).flat_map(|i: u16| [i as u8, 0, 0xee]));
     // Wave timers.
@@ -752,7 +750,7 @@ fn a_mission_starts_from_its_map() {
     std::fs::create_dir(d.dir.join("World")).unwrap();
     let mut ctx = d.b.ctx();
     let c = &mut ctx;
-    let file = map_file(c);
+    let file = map_file();
     std::fs::write(d.dir.join("World/Monde05.dat"), file).unwrap();
     before_the_map(c);
     CAMPAIGN_MISSION.set(c, 5);
@@ -825,7 +823,7 @@ fn a_single_map_brings_its_own_research() {
     put_str(c, NET_EXTENSION, ".net");
     put_str(c, MAPS_DIR, "\\Maps\\");
     put_str(c, GAME_DIR, "C:\\RISING\\HD");
-    let file = map_file(c);
+    let file = map_file();
     // A network map comes from the game's directory, whatever the case, any other from the CD.
     std::fs::write(d.dir.join("HD/Maps/duel.NET"), &file).unwrap();
     std::fs::write(d.dir.join("Maps/alone.dat"), &file).unwrap();

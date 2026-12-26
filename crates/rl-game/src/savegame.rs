@@ -261,12 +261,12 @@ pub fn read_slot_names(ctx: &mut Ctx) {
 
 /// `size` bytes of the file into the record of building `b`: the host's file calls know only addresses.
 fn read_building(ctx: &mut Ctx, b: Building, size: u32) {
-    read(ctx, b.address(), size);
+    ctx.with_memory(|ctx| read(ctx, b.address(), size));
 }
 
 /// The first `size` bytes of the record of building `b` into the file.
 fn write_building(ctx: &mut Ctx, b: Building, size: u32) {
-    write(ctx, b.address(), size);
+    ctx.with_memory(|ctx| write(ctx, b.address(), size));
 }
 
 /// Reads a sequence of rows into a table: `rows` rows of `stride` bytes, preceded by the row

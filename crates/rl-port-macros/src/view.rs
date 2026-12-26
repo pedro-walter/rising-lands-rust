@@ -348,7 +348,24 @@ fn expand_owned(v: View, owned: Ident) -> syn::Result<TokenStream> {
                         *e = <#elem>::from_le_bytes(b);
                     }
                 });
-                (quote!(t.record(self.index).#f[i as usize]), quote!(t.record_mut(self.index).#f[i as usize] = v;))
+                if place.is_some() {
+                    (
+                        quote! {
+                            match t.record(self.index).#f.get(i as usize) {
+                                Some(v) => *v,
+                                None => <#elem>::from_le_bytes(self.past_field(t, (#off as u32)#step)),
+                            }
+                        },
+                        quote! {
+                            match t.record_mut(self.index).#f.get_mut(i as usize) {
+                                Some(e) => *e = v,
+                                None => self.set_past_field(t, (#off as u32)#step, v.to_le_bytes()),
+                            }
+                        },
+                    )
+                } else {
+                    (quote!(t.record(self.index).#f[i as usize]), quote!(t.record_mut(self.index).#f[i as usize] = v;))
+                }
             } else {
                 read.push(quote!(#f: <#ty>::from_le_bytes(b[#at..#to].try_into().expect("its size"))));
                 write.push(quote!(b[#at..#to].copy_from_slice(&self.#f.to_le_bytes());));
@@ -363,20 +380,39 @@ fn expand_owned(v: View, owned: Ident) -> syn::Result<TokenStream> {
                 (quote!(t.record(self.index).#f), quote!(t.record_mut(self.index).#f = v;))
             }
         } else {
-            // Bytes of other fields. An index past the array panics, as in a field of its own.
-            let first = match len {
-                Some(n) => quote!({
-                    assert!((i as usize) < #n, "element {i} of {}", #text);
-                    #at + i as usize * #size
-                }),
-                None => quote!(#at),
+            // Bytes of other fields.
+            let (first, past, set_past) = match len {
+                Some(n) if place.is_some() => (
+                    quote!(#at + i as usize * #size),
+                    quote! {
+                        if i as usize >= #n {
+                            return <#elem>::from_le_bytes(self.past_field(t, (#off as u32)#step));
+                        }
+                    },
+                    quote! {
+                        if i as usize >= #n {
+                            return self.set_past_field(t, (#off as u32)#step, v.to_le_bytes());
+                        }
+                    },
+                ),
+                Some(n) => (
+                    quote!({
+                        assert!((i as usize) < #n, "element {i} of {}", #text);
+                        #at + i as usize * #size
+                    }),
+                    quote!(),
+                    quote!(),
+                ),
+                None => (quote!(#at), quote!(), quote!()),
             };
             (
                 quote! {
+                    #past
                     let (r, first) = (t.record(self.index), #first);
                     <#elem>::from_le_bytes(::core::array::from_fn(|k| r.byte(first + k)))
                 },
                 quote! {
+                    #set_past
                     let (r, first) = (t.record_mut(self.index), #first);
                     v.to_le_bytes().into_iter().enumerate().for_each(|(k, b)| r.set_byte(first + k, b));
                 },
@@ -422,6 +458,36 @@ fn expand_owned(v: View, owned: Ident) -> syn::Result<TokenStream> {
                     fn place<M: ::rl_mem::Mem + ?Sized>(self, m: &M, off: u32) -> u32 {
                         let _ = m;
                         #start.wrapping_add(self.index.wrapping_mul(Self::STRIDE)).wrapping_add(off)
+                    }
+                    /// The bytes at `off` from the start of a record of the table, for an index past the end of an array in
+                    /// it: other fields, or what the original has behind the record.
+                    #[allow(dead_code)]
+                    #[cold]
+                    fn past_field<const N: usize, T>(self, t: &T, off: u32) -> [u8; N]
+                    where
+                        T: ::rl_mem::Table<#owned> + ::rl_mem::Beyond + ?Sized,
+                    {
+                        if off <= Self::STRIDE - N as u32 {
+                            let r = t.record(self.index);
+                            return ::core::array::from_fn(|k| r.byte(off as usize + k));
+                        }
+                        let mut b = [0; N];
+                        t.rd_beyond(self.place(t, off), &mut b);
+                        b
+                    }
+                    /// Sets the bytes that [`Self::past_field`] gives.
+                    #[allow(dead_code)]
+                    #[cold]
+                    fn set_past_field<const N: usize, T>(self, t: &mut T, off: u32, v: [u8; N])
+                    where
+                        T: ::rl_mem::Table<#owned> + ::rl_mem::Beyond + ?Sized,
+                    {
+                        if off <= Self::STRIDE - N as u32 {
+                            let r = t.record_mut(self.index);
+                            return v.into_iter().enumerate().for_each(|(k, b)| r.set_byte(off as usize + k, b));
+                        }
+                        let at = self.place(t, off);
+                        t.wr_beyond(at, &v);
                     }
                 },
                 "Record `index` of the table. One past its end is whatever the original has there in memory.",
