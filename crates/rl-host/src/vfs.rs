@@ -22,6 +22,9 @@ pub struct Vfs {
     pub cwd: String,
     /// The player's mods; none until [`Vfs::load_mods`].
     pub mods: Mods,
+    /// Whether the game reads the owner's texts (`texts.rs`). Off in recordings, replays and checks: the names and
+    /// menu lines are in the game's memory, which these compare byte for byte.
+    pub own_texts: bool,
     /// Where the ten save slots are; none: in the user directory, as in the original.
     pub slots: Option<Slots>,
     /// The saved game that a slot (0 to 9) stands for when it is read, whatever is in the slot: how the game, which
@@ -75,6 +78,7 @@ impl Vfs {
             disc,
             cwd: "C:\\RISING".into(),
             mods: Mods::default(),
+            own_texts: false,
             slots: None,
             stand_in: None,
             save_failed: false,
@@ -266,6 +270,18 @@ impl Vfs {
             b"*O SCORCHER est\xe1 pronto para blaze!",
             b"*O INCENDI\xc1RIO est\xe1 pronto pra queimar!",
         ),
+        // Research 109: the menus call them MECÂNICOS.
+        (
+            "events.ini",
+            b"nossos MECHANICS, claro",
+            b"nossos MEC\xc2NICOS, claro",
+        ),
+        // Research 106: the plural, and an English remark of the translator's (the owner's words).
+        (
+            "events.ini",
+            b"Tornar-se um ARQUEIROS  (or thief)...*",
+            b"Tornar-se um ARQUEIRO...*",
+        ),
         // A technology theft that rolls well but finds nothing to steal showed no message (see
         // `patch_silent_tech_theft` in machine.rs); message 503 is that case.
         (
@@ -275,8 +291,8 @@ impl Vfs {
         ),
     ];
 
-    /// The file at `host` as the game should read it (with `TEXT_FIXES` and the texts of `texts.rs` applied, but for a mod's file:
-    /// its text is what its maker wrote).
+    /// The file at `host` as the game should read it: with `TEXT_FIXES` applied and, in a player's run, the
+    /// texts of `texts.rs` ([`Vfs::own_texts`]), but for a mod's file: its text is what its maker wrote.
     pub fn read_path(&self, host: PathBuf) -> PathBuf {
         self.patched(host)
     }
@@ -287,7 +303,7 @@ impl Vfs {
         }
         let name = src.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
         let fixes: Vec<_> = Self::TEXT_FIXES.iter().filter(|f| f.0 == name).collect();
-        if fixes.is_empty() && !matches!(&*name, "events.ini" | "rising.ini" | "textes.txt") {
+        if fixes.is_empty() && !self.own_texts {
             return src;
         }
         let Ok(mut data) = fs::read(&src) else { return src };
@@ -298,7 +314,9 @@ impl Vfs {
                 changed = true;
             }
         }
-        if let Some(own) = crate::texts::apply(&name, &data) {
+        if self.own_texts
+            && let Some(own) = crate::texts::apply(&name, &data)
+        {
             (data, changed) = (own, true);
         }
         let dir = self.overlay.join(".textfix");
@@ -572,15 +590,33 @@ mod tests {
         std::io::Read::read_to_end(d.vfs.file(h).unwrap(), &mut s).unwrap();
         assert_eq!(s, b"Resumo:\r\n- Resistir \xe0s criaturas.\r\n- Produzir 100 sacos de comida.\r\n");
         assert_eq!(fs::read(d.root.join("install/MONDE14.TXT")).unwrap(), m14);
-        // Research 103 in EVENTS.INI: the English word is replaced, the rest is kept.
-        let events: &[u8] = b"103 = O fogo: *O SCORCHER est\xe1 pronto para blaze!\r\n";
+        // Research 103 and 109 in EVENTS.INI: the English words are replaced, the rest is kept.
+        let events: &[u8] = b"103 = O fogo: *O SCORCHER est\xe1 pronto para blaze!\r\n109 = SPEEDERS!*(com a ajuda de nossos MECHANICS, claro !)\r\n";
         fs::write(d.root.join("install/EVENTS.INI"), events).unwrap();
         let h = d.vfs.open("events.ini", false, false).unwrap();
         let mut s = Vec::new();
         std::io::Read::read_to_end(d.vfs.file(h).unwrap(), &mut s).unwrap();
-        let want: &[u8] = b"103 = O fogo: *O INCENDI\xc1RIO est\xe1 pronto pra queimar!\r\n";
+        let want: &[u8] = b"103 = O fogo: *O INCENDI\xc1RIO est\xe1 pronto pra queimar!\r\n109 = SPEEDERS!*(com a ajuda de nossos MEC\xc2NICOS, claro !)\r\n";
         assert_eq!(s, want);
         assert_eq!(fs::read(d.root.join("install/EVENTS.INI")).unwrap(), events);
+        // Research 106, the same way.
+        let events = b"106 = Tornar-se um ARQUEIROS  (or thief)...*...o treinamento agora\r\n107 = O treino\r\n";
+        fs::write(d.root.join("install/EVENTS.INI"), events).unwrap();
+        let h = d.vfs.open("events.ini", false, false).unwrap();
+        let mut s = Vec::new();
+        std::io::Read::read_to_end(d.vfs.file(h).unwrap(), &mut s).unwrap();
+        assert_eq!(s, b"106 = Tornar-se um ARQUEIRO...*...o treinamento agora\r\n107 = O treino\r\n");
+        // The owner's texts are for a player's run only.
+        let read = |v: &mut Vfs| {
+            let mut s = Vec::new();
+            let h = v.open("events.ini", false, false).unwrap();
+            std::io::Read::read_to_end(v.file(h).unwrap(), &mut s).unwrap();
+            String::from_utf8_lossy(&s).into_owned()
+        };
+        fs::write(d.root.join("install/EVENTS.INI"), b"[TEXTE]\r\n102 = Antes\r\n").unwrap();
+        assert!(read(&mut d.vfs).contains("Antes"));
+        d.vfs.own_texts = true;
+        assert!(read(&mut d.vfs).contains("102=Nosso poder de luta aumentou"));
         // A file with no matching text is read straight from the install.
         fs::write(d.root.join("install/monde02.txt"), b"nothing to fix").unwrap();
         assert_eq!(d.vfs.patched(d.root.join("install/monde02.txt")), d.root.join("install/monde02.txt"));

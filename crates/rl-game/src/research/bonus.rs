@@ -106,6 +106,14 @@ pub fn nova_damage(ctx: &Ctx, clan: u8, base: u16) -> u16 {
     base + bonus(ctx, clan, Field::SpellDamage, DRUID).unwrap_or(0) as u16
 }
 
+/// What the research of the druids' magic adds to an ordinary blow of theirs: the points of its first item, for
+/// their only spell that does damage, the nova, comes much later (the owner's choice, P6-68). The second item, for
+/// the nova, adds no more to it.
+pub fn blow_points(ctx: &Ctx, clan: u8, kind: u8) -> u8 {
+    const FIRST: u8 = 2;
+    if kind != DRUID { 0 } else { bonus(ctx, clan, Field::SpellDamage, DRUID).unwrap_or(0).min(FIRST) }
+}
+
 /// What a spell that does `damage` takes from a unit of clan `clan`, of whatever type: less by the percentage of
 /// the clan's shield, rounded to the nearest, but never nothing.
 pub fn shielded(ctx: &Ctx, clan: u8, damage: u8) -> u8 {
