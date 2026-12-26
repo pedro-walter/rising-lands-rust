@@ -695,9 +695,7 @@ pub fn free_tile_tables(ctx: &mut Ctx) {
 /// class is 0.
 #[port(0x477700, frame = 0x1c, abi = "eax=x:u32, edx=y:u32", check = 0xc3cb_dee2, clobbers = "eax, edx, eflags")]
 pub fn animate_view_tiles(ctx: &mut Ctx, x: u32, y: u32) {
-    use crate::layout::TICK_COUNTER;
     use crate::layout::video::{SHAKE_INDEX, SHAKE_TABLE};
-    let images = |ctx: &Ctx, i: u16| TILE_IMAGES_PTR.get(ctx).wrapping_add(i as u32 * 2);
     let next_shake = |ctx: &mut Ctx| {
         let c = SHAKE_INDEX.get(ctx);
         let v = SHAKE_TABLE.get(ctx, c as u32);
@@ -709,48 +707,74 @@ pub fn animate_view_tiles(ctx: &mut Ctx, x: u32, y: u32) {
     while row < VIEW_H.get(ctx) {
         let mut col = 0u16;
         while col < VIEW_W.get(ctx) {
-            let p = images(ctx, i);
-            let t = ctx.rd16(p);
-            if t == 0x5d || t == 0x94 {
-                if next_shake(ctx) % 0x40 == 0 {
-                    ctx.wr16(images(ctx, i), 0x95);
-                }
-            } else if (0x95..=0x9c).contains(&t) && TICK_COUNTER.get(ctx) & 1 == 0 {
-                ctx.wr16(p, t + 1);
-                let p = images(ctx, i);
-                if ctx.rd16(p) == 0x9d {
-                    let v = if next_shake(ctx) % 2 == 0 { 0x5d } else { 0x94 };
-                    ctx.wr16(p, v);
-                }
-            } else {
-                match ctx.rd16(images(ctx, i)) {
-                    0x251 | 0x252 => {
-                        if ctx.rd8(TILE_AUX_PTR.get(ctx).wrapping_add(i as u32)) != 0 {
-                            let p = images(ctx, i);
-                            ctx.wr16(p, ctx.rd16(p).wrapping_add(4));
-                        }
-                    }
-                    0x255 | 0x256 => {
-                        let p = images(ctx, i);
-                        ctx.wr16(p, ctx.rd16(p).wrapping_sub(4));
-                    }
-                    _ => {
-                        if crate::sound::crt_rand(ctx) as i32 % 0x400 == 0 {
-                            let t = ctx.rd16(images(ctx, i));
-                            if (0x8b..0x93).contains(&t) || ctx.rd16(images(ctx, i)) == 0x6d {
-                                let c = TILE_CLASS_PTR.get(ctx).wrapping_add(i as u32);
-                                if ctx.rd8(c) == 0 {
-                                    ctx.wr8(c, 0x1b);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            animate_tile(ctx, i, next_shake, crate::sound::crt_rand);
             i = i.wrapping_add(1);
             col += 1;
         }
         i = i.wrapping_add(0x100).wrapping_sub(VIEW_W.get(ctx));
         row += 1;
+    }
+}
+
+/// Fix C51, in a network game: [`animate_view_tiles`] for the whole map, by chances that are the same on
+/// every peer. The original animates what a peer looks at, by the shake table (whose entries its drawing
+/// uses up too) and the C library's `rand`, so the images and classes of the tiles soon differ.
+pub fn animate_all_tiles(ctx: &mut Ctx) {
+    for i in 0..=0xffffu16 {
+        let chance = |ctx: &mut Ctx| tile_chance(ctx, i);
+        animate_tile(ctx, i, |ctx| chance(ctx) as u8, |ctx| chance(ctx) & 0x7fff);
+    }
+}
+
+/// A number that looks random, made of the tick and `tile` alone (fix C51).
+pub(crate) fn tile_chance(ctx: &Ctx, tile: u16) -> u32 {
+    let mut h = crate::layout::TICK_COUNTER.get(ctx).wrapping_mul(0x9e37_79b9) ^ tile as u32;
+    for m in [0x85eb_ca6b, 0xc2b2_ae35] {
+        h = (h ^ h >> 15).wrapping_mul(m);
+    }
+    h ^ h >> 16
+}
+
+/// One tile of [`animate_view_tiles`], with its two sources of chance: a byte, and 15 bits.
+fn animate_tile(ctx: &mut Ctx, i: u16, shake: impl Fn(&mut Ctx) -> u8, rand: impl Fn(&mut Ctx) -> u32) {
+    use crate::layout::TICK_COUNTER;
+    let images = |ctx: &Ctx, i: u16| TILE_IMAGES_PTR.get(ctx).wrapping_add(i as u32 * 2);
+    let p = images(ctx, i);
+    let t = ctx.rd16(p);
+    if t == 0x5d || t == 0x94 {
+        if shake(ctx) % 0x40 == 0 {
+            ctx.wr16(images(ctx, i), 0x95);
+        }
+    } else if (0x95..=0x9c).contains(&t) && TICK_COUNTER.get(ctx) & 1 == 0 {
+        ctx.wr16(p, t + 1);
+        let p = images(ctx, i);
+        if ctx.rd16(p) == 0x9d {
+            let v = if shake(ctx) % 2 == 0 { 0x5d } else { 0x94 };
+            ctx.wr16(p, v);
+        }
+    } else {
+        match ctx.rd16(images(ctx, i)) {
+            0x251 | 0x252 => {
+                if ctx.rd8(TILE_AUX_PTR.get(ctx).wrapping_add(i as u32)) != 0 {
+                    let p = images(ctx, i);
+                    ctx.wr16(p, ctx.rd16(p).wrapping_add(4));
+                }
+            }
+            0x255 | 0x256 => {
+                let p = images(ctx, i);
+                ctx.wr16(p, ctx.rd16(p).wrapping_sub(4));
+            }
+            _ => {
+                if rand(ctx) as i32 % 0x400 == 0 {
+                    let t = ctx.rd16(images(ctx, i));
+                    if (0x8b..0x93).contains(&t) || ctx.rd16(images(ctx, i)) == 0x6d {
+                        let c = TILE_CLASS_PTR.get(ctx).wrapping_add(i as u32);
+                        if ctx.rd8(c) == 0 {
+                            ctx.wr8(c, 0x1b);
+                        }
+                    }
+                }
+            }
+        }
     }
 }

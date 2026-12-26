@@ -16,7 +16,8 @@
 
 use crate::core::{Core, rd32};
 use crate::lockstep::{hash_range, hashed_ranges, screen_hash, screen_ppm, state_dump, state_hash};
-use rl_game::layout::multiplayer::{LOBBY_COUNT, LOCAL_HEAP, LOCAL_STATE, LocalHeap};
+use rl_game::layout::multiplayer::{LOBBY_COUNT, LOCAL_HEAP, LOCAL_STATE, LOCAL_WITH_C51, LocalHeap};
+use rl_game::rules::Fix;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 
@@ -137,6 +138,9 @@ pub fn local_ranges(c: &Core, hashed: &[(u32, u32)]) -> Vec<(u32, u32)> {
     let mut blocks: Vec<(u32, u32)> = hashed.iter().copied().filter(|r| r.0 >= rl_mem::HEAP_BASE).collect();
     blocks.sort_unstable();
     let mut v = local_image_ranges();
+    if c.rules.has(Fix::C51) {
+        v.push((LOCAL_WITH_C51.addr, LOCAL_WITH_C51.addr + LOCAL_WITH_C51.len));
+    }
     v.extend(local_heap_ranges(c, &blocks));
     // The host's COM objects (16 bytes each, never freed): sound buffers are made as sounds play,
     // which differs by peer.

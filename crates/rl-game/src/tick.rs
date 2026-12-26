@@ -17,6 +17,7 @@ use crate::layout::{SCREEN_ID, TICK_COUNTER};
 use crate::misc::{animation, bits, fx, slots, small, util};
 use crate::multiplayer::{commands, screen as lobby};
 use crate::port::{AiTick, Began, Ctx, Mem, Resumable, port};
+use crate::rules::Fix;
 use crate::screen::change::{append_str, copy_str, set_screen};
 use crate::units::{census, ranking};
 use crate::{
@@ -543,8 +544,12 @@ fn step(ctx: &mut Ctx, entry: &Entry) {
     trade::countdown(ctx, owner);
     let owner = LIST_OWNER.get(ctx);
     trade::swap::tick_step(ctx, owner);
-    let (x, y) = (VIEW_X.get(ctx) as u32, VIEW_Y.get(ctx) as u32);
-    map::animate_view_tiles(ctx, x, y);
+    if SELECTION_BYTE.get(ctx) != 0 && ctx.rules().has(Fix::C51) {
+        map::animate_all_tiles(ctx);
+    } else {
+        let (x, y) = (VIEW_X.get(ctx) as u32, VIEW_Y.get(ctx) as u32);
+        map::animate_view_tiles(ctx, x, y);
+    }
     if SELECTION_BYTE.get(ctx) != 0 {
         map::tiles::age_all_tiles(ctx);
     } else {

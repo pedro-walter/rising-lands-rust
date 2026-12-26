@@ -288,8 +288,9 @@ pub fn step(ctx: &mut Ctx, tile: u32, dir: u8) -> u32 {
 /// Marker classes count their aux byte up and are cleared or replaced when it reaches a limit:
 /// 1..=0xb advance (`& 3`) on a random fraction of every fourth tick, 0x17..=0x1a (`& 0xf`) every
 /// second tick, 0x1b and 0x37 are cleared at 0x10, 0x38..=0x3d at 0x40 (replaced by the class
-/// minus one unless 0x38 or 0x3b), 0x3e..=0x41 at 0x20.
-fn age_tile(ctx: &mut Ctx, t: u16) {
+/// minus one unless 0x38 or 0x3b), 0x3e..=0x41 at 0x20. `alike`: with a chance that is the same on every
+/// peer of a network game (fix C51), not the next of the shake table.
+fn age_tile(ctx: &mut Ctx, t: u16, alike: bool) {
     let c = class(ctx, t);
     if c == 0 {
         return;
@@ -303,9 +304,14 @@ fn age_tile(ctx: &mut Ctx, t: u16) {
     match c {
         1..=0xb => {
             if tick(ctx) & 3 == 0 {
-                let i = SHAKE_INDEX.get(ctx);
-                SHAKE_INDEX.set(ctx, i.wrapping_add(1));
-                if SHAKE_TABLE.get(ctx, i as u32) & 3 == 0 {
+                let chance = if alike {
+                    super::tile_chance(ctx, t) as u8
+                } else {
+                    let i = SHAKE_INDEX.get(ctx);
+                    SHAKE_INDEX.set(ctx, i.wrapping_add(1));
+                    SHAKE_TABLE.get(ctx, i as u32)
+                };
+                if chance & 3 == 0 {
                     let v = aux(ctx, t).wrapping_add(1) & 3;
                     set_aux(ctx, t, v);
                 }
@@ -357,18 +363,20 @@ pub fn age_view_tiles(ctx: &mut Ctx, x: u32, y: u32) {
     let mut tile = x.wrapping_add(y << 8);
     for _ in 0..VIEW_H.get(ctx) {
         for _ in 0..VIEW_W.get(ctx) {
-            age_tile(ctx, tile as u16);
+            age_tile(ctx, tile as u16, false);
             tile = tile.wrapping_add(1);
         }
         tile = tile.wrapping_add(0x100).wrapping_sub(VIEW_W.get(ctx) as u32);
     }
 }
 
-/// Guest `0x4774fa`: ages the class markers of all 65536 tiles (see [`age_tile`]).
+/// Guest `0x4774fa`: ages the class markers of all 65536 tiles (see [`age_tile`]). Only a network
+/// game does.
 #[port(0x4774fa, abi = "", check = 0x4ab0_a2b6, clobbers = "eax, eflags")]
 pub fn age_all_tiles(ctx: &mut Ctx) {
+    let alike = ctx.rules().has(Fix::C51);
     for t in 0..=0xffffu16 {
-        age_tile(ctx, t);
+        age_tile(ctx, t, alike);
     }
 }
 
