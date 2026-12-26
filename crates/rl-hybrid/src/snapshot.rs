@@ -109,6 +109,13 @@ impl Backend for Shadow<'_> {
         self.bridge = bridge;
     }
 
+    fn owned_bytes(&self, addr: u32, len: usize) -> Vec<Option<u8>> {
+        if !self.bridge.is_owned() {
+            return Vec::new();
+        }
+        self.bridge.state().owned_bytes(self, &|p| self.core.heap.block(p), addr, len)
+    }
+
     fn native(&self, addr: u32) -> Option<&'static Port> {
         rl_game::port::find(addr)
     }

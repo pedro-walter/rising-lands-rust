@@ -65,7 +65,8 @@ impl Parse for View {
         let mut count = None;
         if input.parse::<Option<Token![,]>>()?.is_some() {
             keyword(input, "count")?;
-            count = Some(input.parse()?);
+            // A name before the braces is no struct literal.
+            count = Some(input.call(Expr::parse_without_eager_brace)?);
         }
         let body;
         braced!(body in input);
@@ -203,134 +204,223 @@ fn scalar_size(ty: &Type) -> syn::Result<u32> {
     }
 }
 
-/// `view!` with `owned`: the struct `owned` with a field for each byte of the record, and `name`, a handle
-/// with the accessors of an ordinary view. With a base, an index past `count` is a place in guest memory, as in
-/// the original.
+/// Where the original keeps an owned table: `@ base` or `@ *pointer`.
+struct Place {
+    base: TokenStream,
+    count: Expr,
+    pointer: bool,
+}
+
+/// The fields that get a place of their own in an owned record, by index in the order written: the longest
+/// first, of equal ones the first written. The others are bytes of these.
+fn stored(spans: &[(u32, u32)]) -> Vec<bool> {
+    let mut order: Vec<usize> = (0..spans.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(spans[i].1 - spans[i].0));
+    let mut stored = vec![false; spans.len()];
+    for i in order {
+        let (lo, hi) = spans[i];
+        stored[i] = !spans.iter().zip(&stored).any(|(s, stored)| *stored && s.0 < hi && lo < s.1);
+    }
+    stored
+}
+
+/// `view!` with `owned`: the struct `owned` that has every byte of the record once, and `name`, a handle with
+/// the accessors of an ordinary view. With a place, an index past `count` is that place's memory, as in the
+/// original.
 fn expand_owned(v: View, owned: Ident) -> syn::Result<TokenStream> {
     let View { attrs, vis, name, base, stride: stride_lit, count, fields, .. } = v;
     let place = match (base, count) {
-        (Some(b), Some(c)) => Some((b, c)),
+        (Some(Expr::Unary(syn::ExprUnary { op: syn::UnOp::Deref(_), expr, .. })), Some(count)) => {
+            Some(Place { base: quote!(#expr), count, pointer: true })
+        }
+        (Some(b), Some(count)) => Some(Place { base: quote!(#b), count, pointer: false }),
         (None, None) => None,
         (Some(b), None) => return Err(syn::Error::new(b.span(), "an owned table with a base needs its `count`")),
         (None, Some(c)) => return Err(syn::Error::new(c.span(), "an owned table without a base knows its own length")),
     };
     let stride = number(&stride_lit)?;
-    // The struct's fields, how each is read from the bytes `b` and written to them.
-    let (mut decl, mut read, mut write) = (Vec::new(), Vec::new(), Vec::new());
-    let (mut names, mut items) = (Vec::new(), Vec::new());
-    let mut end = 0;
-    let mut gap = |from: u32, to: u32| {
-        let (f, n) = (format_ident!("gap_{:x}", from), (to - from) as usize);
-        let (lo, hi) = (from as usize, to as usize);
-        decl.push(quote!(#f: [u8; #n]));
-        read.push(quote!(#f: b[#lo..#hi].try_into().expect("its size")));
-        write.push(quote!(b[#lo..#hi].copy_from_slice(&self.#f);));
-    };
-    let mut gaps = Vec::new();
+    let mut spans = Vec::new();
     for f in &fields {
         let off = number(&f.off)?;
         let size = match &f.ty {
             Type::Array(a) => scalar_size(&a.elem)? * number(&a.len)?,
             ty => scalar_size(ty)?,
         };
-        if off < end || off + size > stride {
-            return Err(syn::Error::new(f.off.span(), "fields of an owned record go up and do not overlap"));
+        if off + size > stride {
+            return Err(syn::Error::new(f.off.span(), "the field runs past the end of the record"));
         }
-        if off > end {
-            gaps.push((end, off));
+        spans.push((off, off + size));
+    }
+    let stored = stored(&spans);
+    // The struct's fields, how each is read from the bytes `b` and written to them, and its byte `at`.
+    let (mut decl, mut read, mut write) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut byte, mut set_byte) = (Vec::new(), Vec::new());
+    let mut own: Vec<_> = spans.iter().zip(&stored).filter(|(_, stored)| **stored).map(|(s, _)| *s).collect();
+    own.sort_unstable();
+    own.push((stride, stride));
+    let mut end = 0;
+    for (lo, hi) in own {
+        if lo > end {
+            let (f, n) = (format_ident!("gap_{:x}", end), (lo - end) as usize);
+            let (from, to) = (end as usize, lo as usize);
+            decl.push(quote!(#f: [u8; #n]));
+            read.push(quote!(#f: b[#from..#to].try_into().expect("its size")));
+            write.push(quote!(b[#from..#to].copy_from_slice(&self.#f);));
+            byte.push(quote!(#from..#to => self.#f[at - #from],));
+            set_byte.push(quote!(#from..#to => self.#f[at - #from] = v,));
         }
-        end = off + size;
+        end = hi;
     }
-    if end < stride {
-        gaps.push((end, stride));
-    }
-    gaps.into_iter().for_each(|(from, to)| gap(from, to));
-    for Field { attrs, name: f, ty, off } in &fields {
-        let (set, text, at) = (format_ident!("set_{}", f), f.to_string(), number(off)? as usize);
+    let (mut names, mut items) = (Vec::new(), Vec::new());
+    for ((Field { attrs, name: f, ty, off }, &(lo, hi)), stored) in fields.iter().zip(&spans).zip(stored) {
+        let (set, text) = (format_ident!("set_{}", f), f.to_string());
+        let (at, to) = (lo as usize, hi as usize);
         let d = format!("`{}` at `+{}`.", quote!(#ty), quote!(#off));
-        decl.push(quote!(#(#attrs)* #[doc = ""] #[doc = #d] pub #f: #ty));
-        // What the accessors work on, and what they do for a record past the end.
+        // One value: the field, or an element of it.
+        let (elem, len) = match ty {
+            Type::Array(a) => (&*a.elem, Some(number(&a.len)? as usize)),
+            ty => (ty, None),
+        };
+        let size = scalar_size(elem)? as usize;
+        let (arg, step) = match len {
+            Some(_) => (quote!(, i: u32), quote!(.wrapping_add(i.wrapping_mul(#size as u32)))),
+            None => (quote!(), quote!()),
+        };
         let (table, past, set_past) = if place.is_some() {
-            let at = match ty {
-                Type::Array(a) => {
-                    let elem = &a.elem;
-                    quote!(self.place(#off).wrapping_add(i.wrapping_mul(<#elem as ::rl_mem::Scalar>::SIZE)))
-                }
-                _ => quote!(self.place(#off)),
-            };
             (
-                quote!(::rl_mem::Table<#owned> + ::rl_mem::Mem + ?Sized),
-                quote!(if self.index >= Self::COUNT { return ::rl_mem::Scalar::read(t, #at); }),
-                quote!(if self.index >= Self::COUNT { return ::rl_mem::Scalar::write(v, t, #at); }),
+                quote!(::rl_mem::Table<#owned> + ::rl_mem::Beyond + ?Sized),
+                quote! {
+                    if self.index >= Self::COUNT {
+                        let mut b = [0; #size];
+                        t.rd_beyond(self.place(t, #off)#step, &mut b);
+                        return <#elem>::from_le_bytes(b);
+                    }
+                },
+                quote! {
+                    if self.index >= Self::COUNT {
+                        let at = self.place(t, #off)#step;
+                        return t.wr_beyond(at, &v.to_le_bytes());
+                    }
+                },
             )
         } else {
             (quote!(::rl_mem::Table<#owned> + ?Sized), quote!(), quote!())
         };
-        if let Type::Array(a) = ty {
-            let (elem, size) = (&a.elem, scalar_size(&a.elem)? as usize);
-            let len = number(&a.len)? as usize;
-            names.push(quote!(::rl_mem::RecordField { name: #text, off: #off, size: (#size * #len) as u32 }));
-            read.push(quote! {
-                #f: ::core::array::from_fn(|i| {
-                    let at = #at + i * #size;
-                    <#elem>::from_le_bytes(b[at..at + #size].try_into().expect("its size"))
-                })
-            });
-            write.push(quote! {
-                for (i, v) in self.#f.iter().enumerate() {
-                    let at = #at + i * #size;
-                    b[at..at + #size].copy_from_slice(&v.to_le_bytes());
-                }
-            });
-            items.push(quote! {
-                #(#attrs)*
-                pub fn #f<T: #table>(self, t: &T, i: u32) -> #elem {
-                    #past
-                    t.record(self.index).#f[i as usize]
-                }
-                #[doc = #d]
-                pub fn #set<T: #table>(self, t: &mut T, i: u32, v: #elem) {
-                    #set_past
-                    t.record_mut(self.index).#f[i as usize] = v;
-                }
-            });
+        names.push(quote!(::rl_mem::RecordField { name: #text, off: #off, size: (#to - #at) as u32 }));
+        let (get, put) = if stored {
+            decl.push(quote!(#(#attrs)* #[doc = ""] #[doc = #d] pub #f: #ty));
+            if len.is_some() {
+                // The element with the byte `at`, and which byte of it.
+                let (e, k) = match size {
+                    1 => (quote!(at - #at), quote!(0)),
+                    _ => (quote!((at - #at) / #size), quote!((at - #at) % #size)),
+                };
+                read.push(quote! {
+                    #f: ::core::array::from_fn(|i| {
+                        let at = #at + i * #size;
+                        <#elem>::from_le_bytes(b[at..at + #size].try_into().expect("its size"))
+                    })
+                });
+                write.push(quote! {
+                    for (i, v) in self.#f.iter().enumerate() {
+                        let at = #at + i * #size;
+                        b[at..at + #size].copy_from_slice(&v.to_le_bytes());
+                    }
+                });
+                byte.push(quote!(#at..#to => self.#f[#e].to_le_bytes()[#k],));
+                set_byte.push(quote! {
+                    #at..#to => {
+                        let e = &mut self.#f[#e];
+                        let mut b = e.to_le_bytes();
+                        b[#k] = v;
+                        *e = <#elem>::from_le_bytes(b);
+                    }
+                });
+                (quote!(t.record(self.index).#f[i as usize]), quote!(t.record_mut(self.index).#f[i as usize] = v;))
+            } else {
+                read.push(quote!(#f: <#ty>::from_le_bytes(b[#at..#to].try_into().expect("its size"))));
+                write.push(quote!(b[#at..#to].copy_from_slice(&self.#f.to_le_bytes());));
+                byte.push(quote!(#at..#to => self.#f.to_le_bytes()[at - #at],));
+                set_byte.push(quote! {
+                    #at..#to => {
+                        let mut b = self.#f.to_le_bytes();
+                        b[at - #at] = v;
+                        self.#f = <#ty>::from_le_bytes(b);
+                    }
+                });
+                (quote!(t.record(self.index).#f), quote!(t.record_mut(self.index).#f = v;))
+            }
         } else {
-            let to = at + scalar_size(ty)? as usize;
-            names.push(quote!(::rl_mem::RecordField { name: #text, off: #off, size: (#to - #at) as u32 }));
-            read.push(quote!(#f: <#ty>::from_le_bytes(b[#at..#to].try_into().expect("its size"))));
-            write.push(quote!(b[#at..#to].copy_from_slice(&self.#f.to_le_bytes());));
-            items.push(quote! {
-                #(#attrs)*
-                pub fn #f<T: #table>(self, t: &T) -> #ty {
-                    #past
-                    t.record(self.index).#f
-                }
-                #[doc = #d]
-                pub fn #set<T: #table>(self, t: &mut T, v: #ty) {
-                    #set_past
-                    t.record_mut(self.index).#f = v;
-                }
-            });
-        }
+            // Bytes of other fields. An index past the array panics, as in a field of its own.
+            let first = match len {
+                Some(n) => quote!({
+                    assert!((i as usize) < #n, "element {i} of {}", #text);
+                    #at + i as usize * #size
+                }),
+                None => quote!(#at),
+            };
+            (
+                quote! {
+                    let (r, first) = (t.record(self.index), #first);
+                    <#elem>::from_le_bytes(::core::array::from_fn(|k| r.byte(first + k)))
+                },
+                quote! {
+                    let (r, first) = (t.record_mut(self.index), #first);
+                    v.to_le_bytes().into_iter().enumerate().for_each(|(k, b)| r.set_byte(first + k, b));
+                },
+            )
+        };
+        items.push(quote! {
+            #(#attrs)*
+            #[doc = ""]
+            #[doc = #d]
+            pub fn #f<T: #table>(self, t: &T #arg) -> #elem {
+                #past
+                #get
+            }
+            #[doc = #d]
+            pub fn #set<T: #table>(self, t: &mut T #arg, v: #elem) {
+                #set_past
+                #put
+            }
+        });
     }
     let n = stride as usize;
     let (place, at_doc) = match place {
-        Some((base, count)) => (
-            quote! {
-                /// Where the original keeps record 0.
-                pub const BASE: u32 = #base;
-                /// Records in the table.
-                pub const COUNT: u32 = #count;
-                /// The address of the field at `off` of a record past the end of the table.
-                const fn place(self, off: u32) -> u32 {
-                    Self::BASE.wrapping_add(self.index.wrapping_mul(Self::STRIDE)).wrapping_add(off)
-                }
-            },
-            "Record `index` of the table. One past its end is whatever the original has there in memory.",
-        ),
+        Some(Place { base, count, pointer }) => {
+            let (base, start) = if pointer {
+                (
+                    quote!(/// Where the original keeps the address of record 0.
+                    pub const POINTER: u32 = #base;),
+                    quote!(<u32 as ::rl_mem::Scalar>::read(m, Self::POINTER)),
+                )
+            } else {
+                (
+                    quote!(/// Where the original keeps record 0.
+                    pub const BASE: u32 = #base;),
+                    quote!(Self::BASE),
+                )
+            };
+            (
+                quote! {
+                    #base
+                    /// Records in the table.
+                    pub const COUNT: u32 = #count;
+                    /// The address of the field at `off` of a record past the end of the table.
+                    fn place<M: ::rl_mem::Mem + ?Sized>(self, m: &M, off: u32) -> u32 {
+                        let _ = m;
+                        #start.wrapping_add(self.index.wrapping_mul(Self::STRIDE)).wrapping_add(off)
+                    }
+                },
+                "Record `index` of the table. One past its end is whatever the original has there in memory.",
+            )
+        }
         None => (quote!(), "Record `index` of the table. Using one that the table does not have panics."),
     };
-    let doc = format!("The values of a [`{name}`]. The `gap_` fields are the bytes that no field names.");
+    let doc = format!(
+        "The values of a [`{name}`], each byte once: a field that overlaps a longer one is no field here. The \
+         `gap_` fields are the bytes that no field names."
+    );
     Ok(quote! {
         #[doc = #doc]
         #[derive(Clone, Debug, PartialEq, Eq)]
@@ -350,6 +440,24 @@ fn expand_owned(v: View, owned: Ident) -> syn::Result<TokenStream> {
                 #(#write)*
                 b
             }
+
+            /// Byte `at` of the record as the original keeps it.
+            #[inline]
+            pub fn byte(&self, at: usize) -> u8 {
+                match at {
+                    #(#byte)*
+                    _ => panic!("byte {at:#x} of a record"),
+                }
+            }
+
+            /// Sets the byte that [`Self::byte`] gives.
+            #[inline]
+            pub fn set_byte(&mut self, at: usize, v: u8) {
+                match at {
+                    #(#set_byte)*
+                    _ => panic!("byte {at:#x} of a record"),
+                }
+            }
         }
 
         #(#attrs)*
@@ -362,7 +470,7 @@ fn expand_owned(v: View, owned: Ident) -> syn::Result<TokenStream> {
         impl #name {
             /// Bytes from one record to the next where the original keeps them.
             pub const STRIDE: u32 = #stride_lit;
-            /// The fields by name, in the order of their places.
+            /// The fields by name, in the order written (they may overlap and leave gaps).
             pub const FIELDS: &'static [::rl_mem::RecordField] = &[#(#names),*];
             #place
             #[doc = #at_doc]

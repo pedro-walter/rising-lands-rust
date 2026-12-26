@@ -101,6 +101,11 @@ impl ByteMap {
         page.has(off).then(|| &page.data[off])
     }
 
+    /// The bytes present in the page of `a`.
+    pub fn page(&self, a: u32) -> PageBytes<'_> {
+        PageBytes(self.pages.get(&split(a).0).map(|p| &**p))
+    }
+
     pub fn insert(&mut self, a: u32, v: u8) {
         let (p, off) = split(a);
         let page = self.pages.entry(p).or_insert_with(Page::new);
@@ -134,6 +139,35 @@ impl ByteMap {
     pub fn is_empty(&self) -> bool {
         self.pages.is_empty()
     }
+}
+
+/// A page of a [`ByteMap`], found once for many bytes.
+#[derive(Clone, Copy)]
+pub struct PageBytes<'a>(Option<&'a Page>);
+
+impl PageBytes<'_> {
+    /// No byte of the page is in the map.
+    pub fn is_absent(self) -> bool {
+        self.0.is_none()
+    }
+
+    /// The byte at `a`, an address in the page.
+    pub fn get(self, a: u32) -> Option<u8> {
+        let off = split(a).1;
+        self.0.filter(|p| p.has(off)).map(|p| p.data[off])
+    }
+}
+
+/// `[addr, addr + len)` cut at the ends of pages: where each part starts, and which of the `len` bytes it is.
+/// Addresses wrap.
+pub fn by_page(addr: u32, len: usize) -> impl Iterator<Item = (u32, std::ops::Range<usize>)> {
+    let mut done = 0;
+    std::iter::from_fn(move || {
+        let a = addr.wrapping_add(done as u32);
+        let n = (PAGE - split(a).1).min(len - done);
+        done += n;
+        (n > 0).then_some((a, done - n..done))
+    })
 }
 
 impl FromIterator<(u32, u8)> for ByteMap {

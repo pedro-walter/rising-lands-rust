@@ -13,7 +13,7 @@
 //!
 //! While the structs have the truth, an access of a field's old place is an error ([`Moved::guard`]).
 
-use super::bytemap::ByteMap;
+use super::bytemap::{ByteMap, by_page};
 use crate::bridge::{PARTS, PATTERN, Ref, State, reference};
 use crate::digest::{self, Field, Place};
 use crate::port::Mem;
@@ -66,11 +66,21 @@ impl Mem for View<'_> {
         {
             return out.copy_from_slice(&b.lo.to_le_bytes());
         }
-        for (i, b) in out.iter_mut().enumerate() {
-            *b = self.get(addr.wrapping_add(i as u32)).unwrap_or_else(|| {
+        for (a, part) in by_page(addr, out.len()) {
+            let (written, initial, out) = (self.written.page(a), self.initial.page(a), &mut out[part]);
+            // Nobody touched the page: what the loop below gives, without a look at each byte.
+            if written.is_absent() && initial.is_absent() {
                 self.unknown.set(true);
-                self.fill
-            });
+                out.fill(self.fill);
+                continue;
+            }
+            for (i, b) in out.iter_mut().enumerate() {
+                let a = a + i as u32;
+                *b = written.get(a).or_else(|| initial.get(a)).unwrap_or_else(|| {
+                    self.unknown.set(true);
+                    self.fill
+                });
+            }
         }
     }
 
@@ -96,16 +106,26 @@ impl Mem for Back<'_> {
     }
 
     fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
-        for (i, &b) in data.iter().enumerate() {
-            let a = addr.wrapping_add(i as u32);
-            let same = match self.written.get(&a).or_else(|| self.initial.get(&a)) {
-                Some(&was) => was == b,
-                None => b == self.fill && self.last.get(&a).is_none(),
-            };
-            if !same {
-                self.written.insert(a, b);
+        let mut changed = Vec::new();
+        for (a, part) in by_page(addr, data.len()) {
+            let (written, initial, last) = (self.written.page(a), self.initial.page(a), self.last.page(a));
+            // Nobody touched the page and it has the filling still: every byte is `same` below.
+            let absent = written.is_absent() && initial.is_absent() && last.is_absent();
+            if absent && data[part.clone()].iter().all(|b| *b == self.fill) {
+                continue;
+            }
+            for (i, &b) in data[part].iter().enumerate() {
+                let a = a + i as u32;
+                let same = match written.get(a).or_else(|| initial.get(a)) {
+                    Some(was) => was == b,
+                    None => b == self.fill && last.get(a).is_none(),
+                };
+                if !same {
+                    changed.push((a, b));
+                }
             }
         }
+        changed.into_iter().for_each(|(a, b)| self.written.insert(a, b));
     }
 }
 
@@ -256,14 +276,28 @@ impl Moved {
         r.address(&v, &|p| block_at(&self.blocks, p))
     }
 
+    /// `Backend::owned_bytes`.
+    pub fn owned_bytes(&self, addr: u32, len: usize, initial: &ByteMap, written: &ByteMap) -> Vec<Option<u8>> {
+        if self.in_memory || self.place_in(addr, len).is_none() {
+            return Vec::new();
+        }
+        let v = View { initial, written, blocks: &self.blocks, fill: self.fill, unknown: &Cell::new(false) };
+        self.load(initial, written).owned_bytes(&v, &|p| block_at(&self.blocks, p), addr, len)
+    }
+
+    /// The first moved field with a place in `[addr, addr + len)`.
+    fn place_in(&self, addr: u32, len: usize) -> Option<&'static str> {
+        let i = self.places.partition_point(|p| p.1 <= addr);
+        self.places.get(i).filter(|p| (p.0 as u64) < addr as u64 + len as u64).map(|p| p.2)
+    }
+
     /// Notes an access of `[addr, addr + len)` that touches the old place of a moved field while its struct
     /// has the truth.
     pub fn guard(&self, addr: u32, len: usize, what: &str) {
         if self.in_memory {
             return;
         }
-        let i = self.places.partition_point(|p| p.1 <= addr);
-        if let Some((_, _, name)) = self.places.get(i).filter(|p| (p.0 as u64) < addr as u64 + len as u64) {
+        if let Some(name) = self.place_in(addr, len) {
             let e = format!("{what} the old place of `{name}`, which a struct owns now");
             let mut errors = self.errors.borrow_mut();
             if !errors.contains(&e) {
@@ -286,4 +320,84 @@ impl Moved {
 
 fn block_at(blocks: &[Block], p: u32) -> Option<(u32, u32)> {
     blocks.iter().find(|b| b.lo == p).map(|b| (b.lo, b.hi))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bytes one by one, as [`View`] and [`Back`] are meant: what the way by pages must give.
+    fn slow_read(v: &View, addr: u32, out: &mut [u8]) {
+        for (i, b) in out.iter_mut().enumerate() {
+            *b = v.get(addr.wrapping_add(i as u32)).unwrap_or_else(|| {
+                v.unknown.set(true);
+                v.fill
+            });
+        }
+    }
+
+    fn slow_write(b: &mut Back, addr: u32, data: &[u8]) {
+        for (i, &v) in data.iter().enumerate() {
+            let a = addr.wrapping_add(i as u32);
+            let same = match b.written.get(&a).or_else(|| b.initial.get(&a)) {
+                Some(&was) => was == v,
+                None => v == b.fill && b.last.get(&a).is_none(),
+            };
+            if !same {
+                b.written.insert(a, v);
+            }
+        }
+    }
+
+    /// Reads and writes of 1 to 5 pages over maps that know all, some or none of each page.
+    #[test]
+    fn pages_give_what_single_bytes_give() {
+        let mut seed = 0x1234_5678u32;
+        let mut rand = |n: u32| {
+            crate::rng::step(&mut seed);
+            (seed >> 8) % n
+        };
+        for round in 0..400 {
+            // Now and then across the end of the addresses.
+            let base = if round % 8 == 0 { 0xffff_d000 } else { 0x1234_5000u32 };
+            let maps: [ByteMap; 3] = std::array::from_fn(|_| {
+                let mut m = ByteMap::new();
+                for page in 0..6 {
+                    let at = base.wrapping_add(page << 12);
+                    match rand(4) {
+                        0 => m.insert_run(at, &[rand(3) as u8 + 0xa4; 0x1000]),
+                        1 => (0..20).for_each(|_| m.insert(at + rand(0x1000), rand(256) as u8)),
+                        // A page that lost its bytes again.
+                        2 => {
+                            m.insert(at + 5, 1);
+                            m.remove(&(at + 5));
+                        }
+                        _ => {}
+                    }
+                }
+                m
+            });
+            let [initial, written, last] = &maps;
+            let (addr, len, fill) = (base.wrapping_add(rand(0x1800)), 1 + rand(0x4000) as usize, FILLS[round % 2]);
+            let read = |f: &dyn Fn(&View, &mut [u8])| {
+                let (unknown, mut out) = (Cell::new(false), vec![0; len]);
+                f(&View { initial, written, blocks: &[], fill, unknown: &unknown }, &mut out);
+                (out, unknown.get())
+            };
+            let got = read(&|v, out| v.rd_bytes(addr, out));
+            assert!(got == read(&|v, out| slow_read(v, addr, out)), "round {round}: read");
+            // Written back as read, but for a few bytes, or none.
+            let mut data = got.0;
+            (0..rand(4)).for_each(|_| data[rand(len as u32) as usize] = rand(256) as u8);
+            let write = |f: &dyn Fn(&mut Back, &[u8])| {
+                let mut written = written.clone();
+                f(&mut Back { initial, written: &mut written, last, blocks: &[], fill }, &data);
+                written.keys().map(|a| (a, *written.get(&a).expect("a key"))).collect::<Vec<_>>()
+            };
+            assert!(
+                write(&|b, d| b.wr_bytes(addr, d)) == write(&|b, d| slow_write(b, addr, d)),
+                "round {round}: write"
+            );
+        }
+    }
 }
