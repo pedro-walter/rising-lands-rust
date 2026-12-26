@@ -14,7 +14,7 @@ Two kinds of change:
   `original`; lockstep replay runs a recording under the profile it was made with (`rules fixed` in its header, P6-14). The profile is the player's choice (P6-40, F16): asked at the first
   launch, saved in `options.txt`, changed in the F10 panel. A campaign has rules of its own, and a change counts from its next load or mission (P6-59, F30). `RL_RULES` (`original`, `fixed`, or `fixed-no-c40` for `fixed` without
   C40), when set, wins over the saved choice. Headless runs, scripts and replays do not read the saved choice (`original` unless `RL_RULES` or the recording says
-  otherwise). `fixed` is C22 to C48.
+  otherwise). `fixed` is C22 to C50.
 
 ## Already in rl-emu: carry over
 
@@ -123,6 +123,8 @@ Not fixed unless the row says so. Decide with the project owner before changing 
 | C46 | rule (hang) | **Endless scripts of the computer clans, a general guard** (`run_list`, `0x47d314`): the AI script has loops without a wait. **Done in P6-58, `fixed` profile**: a task that has run 2000 nodes in one tick (50 at most in normal play) rests for 30 ticks and then goes on with the node it stopped at. It is not given up, since only the script itself gives back what a task holds. Each case is written to the console once (`[ai] endless script: ...`), and is a bug to look into | P6-54 |
 | C47 | drawing | **Stores that look empty after a load** (`load_game`, `0x46b88d`): the levels are worked out before the stores are counted, so with none if the game was loaded from the main menu, or with the number of stores of the game played before; the picture stays wrong until goods move. **Done in P6-58, `fixed` profile**: worked out again after the count. The stock was always right | P6-55 |
 | C48 | rule | **Researches that do nothing, or harm their own clan** (table in `batches/P6-65.md`): the bonus is stored and never read, read in the wrong place, or not stored. **Done in P6-65, `fixed` profile** (owner approved), for every clan, the computer's too: bears and rhinos cost 1.5 times less to buy; one vegetable fills both of a farmer's sacks; units that shoot, and towers, reach 1 and 2 tiles further; buildings take 1.5 and 2 times the damage; armour takes 1 and 2 off the hits on the clan's **vehicles** (never below 1) and no longer off its own hits; builders build 1.5 and 2 times faster and mine 1.5 and 2 times faster (every piece, not the first alone); stores hold 150 and 200; the druids' nova does 2, then 20 points more; all units of the clan take 25%, then 50% less from novas; the helicopter (civil 21), which the heliport (civil 9) has already given, is passed over (work done for it counts for the next item). Nothing is stored for it: `rl-game` `research/bonus.rs` works each out from the research levels and `RISING.INI`, so saved games are the same and old ones have the bonuses at once | P6-65 |
+| C49 | rule | **The unit a druid's nova is aimed at takes least**: it takes the druid's ordinary blow (10), those around it the nova's 40. **Done in P6-68, `fixed` profile** (owner approved): it takes the nova's damage too, a quarter of it if armoured by nature, with the research of C48 | `units/hit.rs` |
+| C50 | rule | **Missions 10, 12 and 17 begun again may have another map**: the map goes by the clan that likes the player least at that moment. **Done in P6-68, `fixed` profile** (owner approved): by what the clans thought when the mission before ended (the saved copy of the player records, in every save) | `campaign::map_name` |
 
 ### Waiting for P6 (owner, 2026-12-22)
 

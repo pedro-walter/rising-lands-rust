@@ -85,6 +85,11 @@ pub enum Fix {
     /// The researches that did nothing, or harmed the clan that made them, do what their text says
     /// ([`crate::research::bonus`]).
     C48,
+    /// The unit a druid's nova is aimed at takes the damage of the nova, not of the druid's blow
+    /// ([`crate::units::hit::apply_hit`]).
+    C49,
+    /// Missions 10, 12 and 17 begun again have the map they had ([`crate::campaign::map_name`]).
+    C50,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -176,7 +181,9 @@ impl Rules {
             | Fix::C45
             | Fix::C46
             | Fix::C47
-            | Fix::C48 => self.profile == Profile::Fixed,
+            | Fix::C48
+            | Fix::C49
+            | Fix::C50 => self.profile == Profile::Fixed,
             Fix::C40 => self.profile == Profile::Fixed && !self.c40_off,
         }
     }
@@ -202,7 +209,7 @@ mod tests {
         let from_c26 = [Fix::C26, Fix::C27, Fix::C28, Fix::C29, Fix::C30, Fix::C31];
         let from_c32 = [Fix::C32, Fix::C33, Fix::C34, Fix::C35, Fix::C36, Fix::C37, Fix::C38, Fix::C39];
         let others = [Fix::C22, Fix::C23, Fix::C24, Fix::C25, Fix::C40, Fix::C41, Fix::C42, Fix::C43, Fix::C44];
-        let from_c45 = [Fix::C45, Fix::C46, Fix::C47, Fix::C48];
+        let from_c45 = [Fix::C45, Fix::C46, Fix::C47, Fix::C48, Fix::C49, Fix::C50];
         for fix in others.into_iter().chain(from_c45).chain(from_c26).chain(from_c32) {
             assert!(!Rules::default().has(fix), "{fix:?}");
             assert!(Rules::from(Profile::Fixed).has(fix), "{fix:?}");
