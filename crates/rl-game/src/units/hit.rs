@@ -78,9 +78,18 @@ fn hit_body(ctx: &mut Ctx, victim: u16, event: u8, (attacker, learns): (u16, boo
                 d = d.wrapping_add(ctx.rd8(0x4965ac));
             }
             if weapon == 0x1d {
-                // The unit a nova was aimed at takes the druid's blow, as a spell.
+                // The unit a nova was aimed at takes the druid's blow, as a spell; with fix C49 what those around
+                // it take.
+                if ctx.rules().has(Fix::C49) {
+                    d = DAMAGE_WEAPON_1D.get(ctx);
+                }
                 d = bonus::nova_damage(ctx, ra.owner(ctx), d as u16) as u8;
+                if ctx.rules().has(Fix::C49) && armour_class(vkind) == Some(2) {
+                    d /= 4;
+                }
                 d = bonus::shielded(ctx, rv.owner(ctx), d);
+            } else {
+                d = d.wrapping_add(bonus::blow_points(ctx, ra.owner(ctx), akind));
             }
             damage = Some(d);
             unit_event(ctx, victim, 0x48, attacker);
