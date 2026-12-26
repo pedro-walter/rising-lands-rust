@@ -30,7 +30,7 @@ fn slot_checks_use_the_clan_building() {
     assert_eq!(slot_tag_is(&mut ctx, 0, 1), 0);
     CLAN_BUILDING.set(&mut ctx, 1, 4);
     rec(4).set_tag(&mut ctx, 7);
-    let addr = rec(4).addr & !0xff;
+    let addr = rec(4).address() & !0xff;
     assert_eq!(slot_tag_is(&mut ctx, 7, 1), addr | 1);
     assert_eq!(slot_tag_is_2(&mut ctx, 8, 1), addr);
     assert_eq!(slot_training(&mut ctx, 1), addr);
@@ -43,12 +43,12 @@ fn idle_at_0_needs_level_0_and_no_rising() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     let r = rec(2);
-    assert_eq!(idle_at_0(&mut ctx, 2), (r.addr & !0xff) | 1);
+    assert_eq!(idle_at_0(&mut ctx, 2), (r.address() & !0xff) | 1);
     r.set_level_rising(&mut ctx, 1);
-    assert_eq!(idle_at_0(&mut ctx, 2), r.addr & !0xff);
+    assert_eq!(idle_at_0(&mut ctx, 2), r.address() & !0xff);
     r.set_level_rising(&mut ctx, 0);
     r.set_level(&mut ctx, 3);
-    assert_eq!(idle_at_0(&mut ctx, 2), r.addr & !0xff);
+    assert_eq!(idle_at_0(&mut ctx, 2), r.address() & !0xff);
 }
 
 #[test]
@@ -64,12 +64,12 @@ fn level_ramps_and_checks() {
     }
     step_level(&mut ctx, 2);
     assert_eq!(r.level(&ctx), 7);
-    assert_eq!(charged_at_7(&mut ctx, 2), (r.addr & !0xff) | 1);
-    assert_eq!(charged_at_0xf(&mut ctx, 2), r.addr & !0xff);
+    assert_eq!(charged_at_7(&mut ctx, 2), (r.address() & !0xff) | 1);
+    assert_eq!(charged_at_0xf(&mut ctx, 2), r.address() & !0xff);
     r.set_level_rising(&mut ctx, 0);
     step_level(&mut ctx, 2);
     assert_eq!(r.level(&ctx), 6);
-    assert_eq!(charged_at_7(&mut ctx, 2), r.addr & !0xff);
+    assert_eq!(charged_at_7(&mut ctx, 2), r.address() & !0xff);
     // Types 5, 8 and 0xe hold still while bit 0 of the loop flags is set.
     r.set_kind(&mut ctx, 5);
     LOOP_FLAGS.set(&mut ctx, 1);
@@ -108,12 +108,12 @@ fn training_flag_accessors() {
     let r = rec(6);
     assert_eq!(is_idle(&mut ctx, 6), 1);
     start_training(&mut ctx, 6);
-    assert_eq!(training_flag(&mut ctx, 6), (r.addr & !0xff) | 1);
+    assert_eq!(training_flag(&mut ctx, 6), (r.address() & !0xff) | 1);
     assert_eq!(is_idle(&mut ctx, 6), 0);
     r.set_kind(&mut ctx, 0x11);
     assert_eq!(is_idle(&mut ctx, 6), (6 * 0x114) & !0xff);
     stop_training(&mut ctx, 6);
-    assert_eq!(training_flag(&mut ctx, 6), r.addr & !0xff);
+    assert_eq!(training_flag(&mut ctx, 6), r.address() & !0xff);
 }
 
 #[test]

@@ -70,7 +70,7 @@ fn demotion_changes_a_type_f_building() {
 fn group_lists_are_reset_and_filled() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    let list = |clan: u32, kind: u32| BUILDING_TABLE_4DD6E8 + clan * 0x8f0 + kind * 0x68;
+    let list = |clan: u32, kind: u32| ClanList::BASE + clan * 0x8f0 + kind * 0x68;
     // A clan above 3 changes nothing.
     ctx.wr16(list(0, 3), 7);
     rebuild_group_list(&mut ctx, 4, 3);

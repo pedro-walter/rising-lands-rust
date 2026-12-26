@@ -5,6 +5,7 @@
 pub use crate::ai::test_world::*;
 use crate::buildings::tick::{SCALE_OTHER, SCALE_TYPE_E};
 use crate::groups;
+use crate::groups::List;
 use crate::layout::buildings::{Building, BuildingFootprint};
 use crate::layout::sound::{BANK_A, BANK_B, BANK_C, Channel};
 use crate::layout::units::{GROUP_TABLE, Unit, UnitStats};
@@ -73,7 +74,7 @@ pub fn town() -> FlatBackend {
 /// slots; its record is cleared first.
 pub fn house(ctx: &mut Ctx, id: u16, owner: u8, kind: u8, tile: u16) -> Building {
     let b = Building::at(id as u32);
-    ctx.wr_bytes(b.addr, &[0; Building::STRIDE as usize]);
+    ctx.wr_bytes(b.address(), &[0; Building::STRIDE as usize]);
     b.set_owner(ctx, owner);
     b.set_kind(ctx, kind);
     b.set_tile(ctx, tile);
@@ -83,27 +84,28 @@ pub fn house(ctx: &mut Ctx, id: u16, owner: u8, kind: u8, tile: u16) -> Building
     b.set_target(ctx, NONE);
     b.set_target2(ctx, NONE);
     b.set_sound(ctx, NO_SOUND);
-    groups::reset(ctx, list(b), 8);
+    groups::reset(ctx, b.members(), 8);
     b
 }
 
 /// The address of the group list of a building.
 pub fn list(b: Building) -> u32 {
-    b.members().addr
+    b.members().address()
 }
 
 /// A unit of `owner` and `kind` on `tile` that is in the group list of the building (kind 1).
 pub fn member(ctx: &mut Ctx, b: Building, slot: u16, kind: u8, tile: u16) -> Unit {
     let owner = b.owner(ctx);
     let u = put(ctx, slot, owner, kind, tile);
-    groups::add(ctx, list(b), 1, slot);
+    groups::add(ctx, b.members(), 1, slot);
     u
 }
 
 /// The entries of the group list at `at`, as (kind, value).
 pub fn entries(ctx: &mut Ctx, at: u32) -> Vec<(u8, u16)> {
-    let n = groups::len(ctx, at);
-    (0..n).map(|i| (groups::kind_at(ctx, at, i) as u8, groups::value_at(ctx, at, i) as u16)).collect()
+    let list = List::from_address(at);
+    let n = groups::len(ctx, list);
+    (0..n).map(|i| (groups::kind_at(ctx, list, i) as u8, groups::value_at(ctx, list, i) as u16)).collect()
 }
 
 /// The key and volume of the sound on the building's channel.

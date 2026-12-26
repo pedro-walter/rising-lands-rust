@@ -35,7 +35,7 @@ pub fn deliver(ctx: &mut Ctx, kind: u8, amount: u16, clan: u8, id: u16) {
     let mut left: u16 = 0;
     let mut amount = amount;
     if b.kind(ctx) == 4 {
-        let room = groups::has_room(ctx, b.members().addr, 1, id);
+        let room = groups::has_room(ctx, b.members(), 1, id);
         if room & 0xff != 0 {
             let n = b.link(ctx);
             if n < 5 {

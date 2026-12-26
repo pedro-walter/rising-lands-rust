@@ -8,6 +8,7 @@ use super::test_world::{CLAN, NULL_SQUAD};
 use super::war;
 use super::war_steps::{building_in_zone, fill_with_soldiers, find_waypoint};
 use crate::buildings::test_world::*;
+use crate::groups::List;
 use crate::layout::ai::*;
 use crate::layout::map::{FOG_MAPS, PLANE_PTRS};
 use crate::layout::units::{KIND_PAIR_FLAGS, unit};
@@ -128,7 +129,7 @@ fn without_a_usable_building_only_the_task_is_started() {
             let h = house(c, 7, AI, 1, 0x2020);
             match case {
                 1 => h.set_state(c, 3),
-                _ => crate::groups::reset(c, list(h), 0),
+                _ => crate::groups::reset(c, List::from_address(list(h)), 0),
             }
         }
         assert_eq!(war::order_units(c, CLAN, 8), 1, "case {case}");

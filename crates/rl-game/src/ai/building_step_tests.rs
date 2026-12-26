@@ -4,6 +4,7 @@
 use super::building_steps::*;
 use super::steps::{CLAN as CLAN_ARG, NO, YES};
 use crate::buildings::test_world::*;
+use crate::groups::List;
 use crate::layout::ai::{SITE_COUNT, SITE_MASKS, SITE_OCCUPANTS, SITE_TILES};
 use crate::layout::buildings::{BUILDING_TYPE_ENABLED, Building, BuildingType, CLAN_BUILDING};
 use crate::layout::map::{TILE_IMAGES_PTR, TILE_OCCUPANT_PTR};
@@ -250,12 +251,12 @@ fn the_building_with_room_is_the_one_with_the_fewest_foot_soldiers() {
     assert_eq!(pick(c), 4, "the first of equals");
     // Without room the building is passed over.
     for id in [4, 5] {
-        crate::groups::reset(c, list(Building::at(id)), 2);
+        crate::groups::reset(c, List::from_address(list(Building::at(id))), 2);
         member(c, Building::at(id), id as u16 * 10, 0, 0x1010);
         member(c, Building::at(id), id as u16 * 10 + 1, 0, 0x1010);
     }
     assert_eq!(pick(c), 3);
-    crate::groups::reset(c, list(Building::at(3)), 0);
+    crate::groups::reset(c, List::from_address(list(Building::at(3))), 0);
     assert_eq!(pick(c), 1, "the next type of the list");
 }
 

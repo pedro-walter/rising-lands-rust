@@ -1,10 +1,11 @@
 //! Buildings (the entity table, [`crate::layout::buildings`]) and their type data.
 
 use crate::diplomacy;
+use crate::groups::List;
 use crate::layout::buildings::{
-    BUILD_UNIT, BUILDING_COUNTS, BUILDING_TABLE_4DD6E8, BUILDING_TYPE_ENABLED, Building, BuildingFootprint,
-    BuildingType, CLAN_BUILDING, EXTENT_ADJUST, LOOP_FLAGS, OWNER_UNDER_CONSTRUCTION, TYPE_10_TABLE, TYPE_10_VALUE,
-    TYPE_11_TABLE, TYPE_11_VALUE, TYPE_18_COUNTS,
+    BUILD_UNIT, BUILDING_COUNTS, BUILDING_TYPE_ENABLED, Building, BuildingFootprint, BuildingType, CLAN_BUILDING,
+    ClanList, EXTENT_ADJUST, LOOP_FLAGS, OWNER_UNDER_CONSTRUCTION, TYPE_10_TABLE, TYPE_10_VALUE, TYPE_11_TABLE,
+    TYPE_11_VALUE, TYPE_18_COUNTS,
 };
 use crate::layout::economy::Storage;
 use crate::layout::map::{SCROLL_X, SCROLL_Y, TERRAIN_MARKERS, TILE_CLASS_PTR, TILE_OCCUPANT_PTR, VIEW_X, VIEW_Y};
@@ -18,7 +19,7 @@ use rl_mem::x86::flags;
 pub fn owner(ctx: &mut Ctx, id: u16) -> (u32, u32) {
     let offset = id as u32 * Building::STRIDE;
     let rec = Building::at(id as u32);
-    ((rec.addr & !0xff) | rec.owner(ctx) as u32, flags::add32(offset, Building::BASE))
+    ((rec.address() & !0xff) | rec.owner(ctx) as u32, flags::add32(offset, Building::BASE))
 }
 
 /// The building of clan slot `slot` ([`CLAN_BUILDING`]; the byte index is not checked).
@@ -90,7 +91,7 @@ fn slot_test(ctx: &mut Ctx, slot: u8, hit: impl FnOnce(&mut Ctx, Building) -> bo
         0xffff => 0,
         id => {
             let b = Building::at(id as u32);
-            (b.addr & !0xff) | hit(ctx, b) as u32
+            (b.address() & !0xff) | hit(ctx, b) as u32
         }
     }
 }
@@ -119,7 +120,7 @@ pub fn slot_training(ctx: &mut Ctx, slot: u8) -> u32 {
 #[port(0x420c19, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
 pub fn charged_at_7(ctx: &mut Ctx, id: u16) -> u32 {
     let b = Building::at(id as u32);
-    (b.addr & !0xff) | (b.level(ctx) == 7 && b.level_rising(ctx) != 0) as u32
+    (b.address() & !0xff) | (b.level(ctx) == 7 && b.level_rising(ctx) != 0) as u32
 }
 
 /// Guest `0x420c4b`: whether building `id` is at level 0 with the rising flag clear. The record
@@ -127,7 +128,7 @@ pub fn charged_at_7(ctx: &mut Ctx, id: u16) -> u32 {
 #[port(0x420c4b, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
 pub fn idle_at_0(ctx: &mut Ctx, id: u16) -> u32 {
     let b = Building::at(id as u32);
-    (b.addr & !0xff) | (b.level(ctx) == 0 && b.level_rising(ctx) == 0) as u32
+    (b.address() & !0xff) | (b.level(ctx) == 0 && b.level_rising(ctx) == 0) as u32
 }
 
 /// Guest `0x420c7c`: like [`charged_at_7`] for level 0xf (which the ramp of [`step_level`]
@@ -135,7 +136,7 @@ pub fn idle_at_0(ctx: &mut Ctx, id: u16) -> u32 {
 #[port(0x420c7c, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
 pub fn charged_at_0xf(ctx: &mut Ctx, id: u16) -> u32 {
     let b = Building::at(id as u32);
-    (b.addr & !0xff) | (b.level(ctx) == 0xf && b.level_rising(ctx) != 0) as u32
+    (b.address() & !0xff) | (b.level(ctx) == 0xf && b.level_rising(ctx) != 0) as u32
 }
 
 /// Guest `0x420d3a`: moves the level of building `id` one step towards 7 (rising flag set) or
@@ -193,7 +194,7 @@ pub fn is_idle(ctx: &mut Ctx, id: u16) -> u32 {
 #[port(0x4237c0, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
 pub fn training_flag(ctx: &mut Ctx, id: u16) -> u32 {
     let b = Building::at(id as u32);
-    (b.addr & !0xff) | b.training_active(ctx) as u32
+    (b.address() & !0xff) | b.training_active(ctx) as u32
 }
 
 /// Guest `0x4237df`: sets the training flag of building `id`.
@@ -382,10 +383,10 @@ pub fn sprite_base(_ctx: &mut Ctx, kind: u8) -> u32 {
     }
 }
 
-/// Guest `0x418a74`: address of building `id`'s member list ([`Building::members`]).
+/// Guest `0x418a74`: building `id`'s member list ([`Building::members`]).
 #[port(0x418a74, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
-pub fn field_0c_addr(_ctx: &mut Ctx, id: u16) -> u32 {
-    Building::at(id as u32).members().addr
+pub fn field_0c_addr(_ctx: &mut Ctx, id: u16) -> List {
+    Building::at(id as u32).members()
 }
 
 /// Guest `0x418ad3`: sets the per-clan byte for building `kind` to one.
@@ -539,7 +540,7 @@ pub fn kind(ctx: &mut Ctx, id: u16) -> u32 {
         return (id as u32 & 0xff00) | 0xff;
     }
     let building = Building::at(id as u32);
-    ((building.addr - Building::BASE) & !0xff) | building.kind(ctx) as u32
+    ((building.address() - Building::BASE) & !0xff) | building.kind(ctx) as u32
 }
 
 /// The type of building `id`.
@@ -566,7 +567,7 @@ pub fn set_flag_75(ctx: &mut Ctx, id: u16, value: u8) {
 #[port(0x41a6ec, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
 pub fn state(ctx: &mut Ctx, id: u16) -> u32 {
     let building = Building::at(id as u32);
-    (building.addr & !0xff) | building.state(ctx) as u32
+    (building.address() & !0xff) | building.state(ctx) as u32
 }
 
 /// The state byte of building `id`.
@@ -646,7 +647,7 @@ pub fn alternate_build_percent(ctx: &mut Ctx, id: u16) -> u32 {
 #[port(0x41a976, abi = "eax=id:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
 pub fn alternate_progress_reg(ctx: &mut Ctx, id: u16) -> u32 {
     let building = Building::at(id as u32);
-    (building.addr & 0xffff_0000) | building.alternate_progress(ctx) as u32
+    (building.address() & 0xffff_0000) | building.alternate_progress(ctx) as u32
 }
 
 /// The alternate progress word of building `id`.
@@ -844,10 +845,10 @@ pub fn is_complete(ctx: &mut Ctx, id: u16) -> bool {
     is_complete_reg(ctx, id) & 0xff != 0
 }
 
-/// Guest `0x41c734`: address of an entry in the table at 0x4dd6e8, with strides 0x68 and 0x8f0.
+/// Guest `0x41c734`: the list of building type `entry` of clan `group` ([`ClanList`]).
 #[port(0x41c734, abi = "eax=entry:u8, edx=group:u8 -> eax", check = 0x753e_2acc, clobbers = "edx, eflags")]
-pub fn table_addr(_ctx: &mut Ctx, entry: u8, group: u8) -> u32 {
-    BUILDING_TABLE_4DD6E8.wrapping_add(group as u32 * 0x8f0).wrapping_add(entry as u32 * 0x68)
+pub fn table_addr(_ctx: &mut Ctx, entry: u8, group: u8) -> List {
+    List::Clan(ClanList::of(group, entry))
 }
 
 /// Guest `0x41d02b`: whether building `id` is under construction (owner 200).

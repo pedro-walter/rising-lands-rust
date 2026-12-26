@@ -2,9 +2,7 @@ use super::deposit::deliver;
 use super::lifecycle::{collapse, count_in, count_out};
 use super::test_world::*;
 use crate::layout::ai::AiClan;
-use crate::layout::buildings::{
-    BUILDING_TABLE_4DD6E8, Building, BuildingType, CLAN_4DFAB8, RESET_4DFB48, TYPE_18_COUNTS,
-};
+use crate::layout::buildings::{Building, BuildingType, CLAN_4DFAB8, ClanList, RESET_4DFB48, TYPE_18_COUNTS};
 use crate::layout::economy::{Storage, stock as stock_entry};
 use crate::layout::ranking::CLAN_RECORDS;
 use crate::layout::sprites::UNIT_PAIR_WORDS;
@@ -71,7 +69,7 @@ fn agent_present(ctx: &mut crate::port::Ctx, clan: u32) {
 }
 
 fn type_18_list(clan: u32) -> u32 {
-    BUILDING_TABLE_4DD6E8 + clan * 0x8f0 + 0x750
+    ClanList::BASE + clan * 0x8f0 + 0x750
 }
 
 #[test]

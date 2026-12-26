@@ -9,7 +9,7 @@ use crate::buildings::lifecycle::count_in;
 use crate::buildings::roster::admits_unit;
 use crate::buildings::status::refresh;
 use crate::buildings::{clear_task, corner_tile};
-use crate::groups;
+use crate::groups::{self, List};
 use crate::layout::buildings::{Building, CLAN_BUILDING};
 use crate::layout::trade::FLAG_4E2E7C;
 use crate::layout::units::{LIST_OWNER, UNITS_PTR};
@@ -35,7 +35,7 @@ fn bld(id: u16) -> Building {
 /// Whether a building of kind `kind` with member list `list` holds a unit that counts as
 /// occupying it: for kind 0x15 any plain unit ([`groups::has_plain_unit`]); for kind 2 that or a
 /// unit of type 9; for the others a unit of type 9 only.
-fn occupied(ctx: &mut Ctx, list: u32, kind: u8) -> bool {
+fn occupied(ctx: &mut Ctx, list: List, kind: u8) -> bool {
     if kind == 0x15 {
         return groups::has_plain_unit(ctx, list) & 0xff != 0;
     }
@@ -112,12 +112,12 @@ pub fn receive_unit(ctx: &mut Ctx, eax: u32, slot: u16, edi: u32) -> u32 {
                 if LIST_OWNER.get(ctx) == bo {
                     change_sound(ctx, 0, 0, 0);
                 }
-                return (b.addr & !0xff) | 1;
+                return (b.address() & !0xff) | 1;
             }
             return 1;
         }
     }
-    let list = b.members().addr;
+    let list = b.members();
     if occupied(ctx, list, b.kind(ctx)) && unit_owner(ctx, slot) != b.owner(ctx) {
         return UNITS_PTR.get(ctx) & !0xff;
     }
@@ -151,12 +151,12 @@ pub fn receive_unit(ctx: &mut Ctx, eax: u32, slot: u16, edi: u32) -> u32 {
             let score = view_distance_score(ctx, id);
             if b.sound(ctx) == u32::MAX {
                 let key = ((b.kind(ctx) as u32) << 16) | 0x2700;
-                start_in_bank(ctx, 0x42, key, b.sound_addr(), 0, score);
+                start_in_bank(ctx, 0x42, key, b.index_place(), 0, score);
             }
         }
     }
     groups::add(ctx, list, 1, slot);
-    (list & !0xff) | 1
+    (list.address() & !0xff) | 1
 }
 
 /// Guest `0x420e4c`: finishes the training of a unit at building `id` once its progress has
@@ -177,7 +177,7 @@ pub fn finish_training(ctx: &mut Ctx, id: u16, side: u8) {
     if need > b.training_progress(ctx) {
         return;
     }
-    let list = b.members().addr;
+    let list = b.members();
     let removed = groups::remove(ctx, list, 1, 9);
     let slot = removed as u16;
     let carried = member_list(ctx, slot);
@@ -191,7 +191,7 @@ pub fn finish_training(ctx: &mut Ctx, id: u16, side: u8) {
         let amount = groups::remove(ctx, carried, 2, 1) as u16;
         deliver(ctx, 1, amount, owner, id);
     }
-    let tile = corner_tile(ctx, id, slot as u32, b.addr) as u16;
+    let tile = corner_tile(ctx, id, slot as u32, b.address()) as u16;
     let tag = b.tag(ctx);
     init_unit(ctx, slot, tile, side, tag);
     add_word_9a_capped(ctx, slot, 1000);
@@ -279,7 +279,7 @@ pub fn task_step(ctx: &mut Ctx, id: u16) {
                 b.set_level_rising(ctx, 0);
                 let target = b.target2(ctx);
                 b.set_field_7e(ctx, step.wrapping_add(1));
-                let list = b.members().addr;
+                let list = b.members();
                 let n = groups::len(ctx, list);
                 let mut i: u16 = 0;
                 while i < n {

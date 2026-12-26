@@ -186,11 +186,11 @@ fn supply_3(ctx: &mut Ctx, slot: u16, r: Unit) {
     }
     r.set_counter(ctx, 10);
     let goods = r.action_arg(ctx);
-    if groups::count_matching(ctx, r.load().addr, 2, goods) & 0xffff != 0 {
+    if groups::count_matching(ctx, r.load(), 2, goods) & 0xffff != 0 {
         match r.dest_mode(ctx) {
             2 => {
                 buildings::deposit::deliver(ctx, goods as u8, 1, r.owner(ctx), r.dest(ctx));
-                groups::remove(ctx, r.load().addr, 2, goods);
+                groups::remove(ctx, r.load(), 2, goods);
             }
             1 => super::events::group_action(ctx, slot, 2, goods),
             _ => {}
@@ -351,11 +351,11 @@ fn collect_3(ctx: &mut Ctx, slot: u16, r: Unit) {
     }
     r.set_counter(ctx, 10);
     let goods = r.action_arg(ctx);
-    if groups::count_matching(ctx, r.load().addr, 2, goods) & 0xffff != 0 {
+    if groups::count_matching(ctx, r.load(), 2, goods) & 0xffff != 0 {
         match r.dest_mode(ctx) {
             2 => {
                 buildings::deposit::deliver(ctx, goods as u8, 1, r.owner(ctx), r.dest(ctx));
-                groups::remove(ctx, r.load().addr, 2, goods);
+                groups::remove(ctx, r.load(), 2, goods);
             }
             1 => super::events::group_action(ctx, slot, 2, goods),
             _ => return,
@@ -498,7 +498,7 @@ fn carrier_1(ctx: &mut Ctx, slot: u16, r: Unit) {
 
 fn carrier_4(ctx: &mut Ctx, slot: u16, r: Unit) {
     let goods = r.action_arg(ctx);
-    if groups::count_matching(ctx, r.load().addr, 2, goods) & 0xffff == 0 {
+    if groups::count_matching(ctx, r.load(), 2, goods) & 0xffff == 0 {
         if r.dest_mode(ctx) == 2 {
             buildings::set_flag_75(ctx, r.order_target(ctx), 0);
             buildings::stop_training(ctx, r.order_target(ctx));
@@ -513,7 +513,7 @@ fn carrier_4(ctx: &mut Ctx, slot: u16, r: Unit) {
     if counter != 0 {
         return;
     }
-    groups::remove(ctx, r.load().addr, 2, goods);
+    groups::remove(ctx, r.load(), 2, goods);
     if r.dest_mode(ctx) == 2 {
         buildings::deposit::deliver(ctx, goods as u8, 1, r.owner(ctx), r.dest(ctx));
         r.set_counter(ctx, 0x32);

@@ -6,6 +6,7 @@ use crate::crt::{io, stdio, string};
 use crate::memory::{alloc_block_locked, alloc_locked, free_locked, free_locked_inline};
 use crate::misc::util::lz_decompress;
 use crate::port::{Ctx, Mem, Regs, port};
+use crate::sound::IndexPlace;
 use crate::{memory, messages, sound, sprites};
 
 /// Guest `0x45a60c`: opens the animation file `path` into a new record. With `mode` 0 the file
@@ -464,7 +465,7 @@ pub fn close_movie(ctx: &mut Ctx) {
         // The saved registers it leaves on the stack come from here: EBX, ECX and EDX.
         sound::release_all_channels_jump(ctx, CHANNEL_INDEX, 0, 1);
         ctx.with_stack(4, |ctx, _| {
-            sound::start_in_bank(ctx, 0x41, 0x40100, CHANNEL_INDEX, 0, 0x100);
+            sound::start_in_bank(ctx, 0x41, 0x40100, IndexPlace::At(CHANNEL_INDEX), 0, 0x100);
         });
     });
 }
@@ -553,7 +554,7 @@ pub fn movie_step(ctx: &mut Ctx) {
                 playing = true;
                 if ctx.rd32(CHANNEL) != u32::MAX {
                     ctx.with_stack(4, |ctx, _| {
-                        sound::start_in_bank(ctx, 0x41, 0x40200, 0x496cd4, 1, 0x100);
+                        sound::start_in_bank(ctx, 0x41, 0x40200, IndexPlace::At(0x496cd4), 1, 0x100);
                     });
                 }
                 sprites::draw_clipped(ctx, x.wrapping_sub(0x10) as u16, y.wrapping_sub(0x10) as u16, 0x2b1c, 1);
@@ -597,7 +598,7 @@ pub fn movie_step(ctx: &mut Ctx) {
             sound::release_all_channels_jump(ctx, 0, 0, 0x40000);
         }
         let key = if finished { 0x40100 } else { 0x40000 };
-        sound::start_in_bank(ctx, 0x41, key, CHANNEL, 0, 0x100);
+        sound::start_in_bank(ctx, 0x41, key, IndexPlace::At(CHANNEL), 0, 0x100);
     });
 }
 

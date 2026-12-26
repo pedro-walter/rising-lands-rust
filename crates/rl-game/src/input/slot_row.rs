@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::economy::stock;
-use crate::groups;
+use crate::groups::{self, List};
 use crate::layout::misc::{CAST_SECTION, STEAL_KIND};
 use crate::layout::sprites::DEFAULT_TABLE_DIRTY;
 use crate::sections;
@@ -23,7 +23,7 @@ pub(super) fn handle(ctx: &mut Ctx, input: &mut Input) {
     } else {
         return;
     };
-    if list == 0 {
+    if list.address() == 0 {
         return;
     }
     match slot {
@@ -44,14 +44,14 @@ pub(super) fn handle(ctx: &mut Ctx, input: &mut Input) {
 
 /// Entry `slot` of the row of `list`, whose first one is the list's word +4; `lead` is the unit
 /// of a unit's row.
-fn entry(ctx: &mut Ctx, input: &mut Input, list: u32, slot: u16, lead: u16) {
+fn entry(ctx: &mut Ctx, input: &mut Input, list: List, slot: u16, lead: u16) {
     let clan = input.clan;
-    let index = ctx.rd16(list + 4).wrapping_add(slot);
+    let index = list.word_4(ctx).wrapping_add(slot);
     let kind = groups::kind_at(ctx, list, index) as u8;
     if !matches!(kind, 2 | 3 | 4 | 6 | 7) {
         return;
     }
-    let index = ctx.rd16(list + 4).wrapping_add(slot);
+    let index = list.word_4(ctx).wrapping_add(slot);
     let value = groups::value_at(ctx, list, index) as u8;
     input.value = 0xffff;
     input.gradual = false;

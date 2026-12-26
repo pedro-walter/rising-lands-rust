@@ -27,7 +27,7 @@ pub fn eject_units(ctx: &mut Ctx, id: u16, esi: u32, edi: u32) -> u32 {
     // call.
     ctx.with_stack(0x30, |ctx, _| {
         let b = Building::at(id as u32);
-        let list = b.members().addr;
+        let list = b.members();
         let kind = b.kind(ctx);
         if kind == 8 {
             let n = groups::len_reg(ctx, list) as u16;

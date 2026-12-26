@@ -42,7 +42,7 @@ fn take_offers_in(ctx: &mut Ctx, out: u32, a: u8, b: u8) {
                     let at = SLOTS + a32 * 0x14 + j * 2;
                     let slot = ctx.rd16(at);
                     if slot != 0xffff {
-                        let list = Building::at(slot as u32).members().addr;
+                        let list = Building::at(slot as u32).members();
                         buildings::field_0c_addr(ctx, slot);
                         let len = groups::len_reg(ctx, list) as u16;
                         let mut count: u16 = 0;
@@ -65,7 +65,7 @@ fn take_offers_in(ctx: &mut Ctx, out: u32, a: u8, b: u8) {
                     if member != 0xffff {
                         let building = ctx.rd16(out);
                         crate::trade::remove_from_slots(ctx, building, member);
-                        let list = Building::at(id as u32).members().addr;
+                        let list = Building::at(id as u32).members();
                         groups::add(ctx, list, 1, member);
                         let at = OFFER_UNITS + b32 * 0x34 + i as u32 * 2;
                         let v = ctx.rd16(at).wrapping_sub(1);

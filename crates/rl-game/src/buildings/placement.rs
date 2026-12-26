@@ -5,7 +5,7 @@ use crate::buildings::{sequence_byte_reg, terrain_connection_axis};
 use crate::crt::string::memset;
 use crate::layout::buildings::{Building, BuildingFootprint, SITE_GRID, SITE_OK};
 use crate::layout::map::{SCROLL_X, SCROLL_Y, TERRAIN_MARKERS, TILE_CLASS_PTR, TILE_OCCUPANT_PTR, VIEW_H, VIEW_W};
-use crate::map::regions::set_occupant;
+use crate::map::regions::{SavedOccupant, set_occupant};
 use crate::map::tiles;
 use crate::port::{Ctx, Mem, port};
 use crate::sprites;
@@ -169,7 +169,7 @@ pub fn lift_from_map(ctx: &mut Ctx, id: u16) {
         let mut i = start as u16;
         while i < end {
             if sequence_byte_reg(ctx, kind, i as u32) & 0xff != 0 {
-                let saved = b.slots_addr(part as u32);
+                let saved = SavedOccupant::Building(b, part as u32);
                 set_occupant(ctx, tile, id as u32, 1, saved, part);
                 part = part.wrapping_add(1);
             }
@@ -212,7 +212,7 @@ pub fn stamp_on_map(ctx: &mut Ctx, tile: u32, image: u32, id: u32) {
             let mask = fp.mask(ctx);
             if ctx.rd8(mask.wrapping_add(at)) != 0 {
                 tiles::tile_flags_set(ctx, tile, 1);
-                let saved = b.slots_addr(part as u32);
+                let saved = SavedOccupant::Building(b, part as u32);
                 set_occupant(ctx, tile, id & 0xffff, 3, saved, part);
                 part = part.wrapping_add(1);
             }
@@ -290,7 +290,7 @@ pub fn mark_on_map(ctx: &mut Ctx, id: u32, edx: u32) {
         }
     }
     tiles::tile_flags_set(ctx, tile, 1);
-    set_occupant(ctx, tile, id, 3, b.slots_addr(0), 0);
+    set_occupant(ctx, tile, id, 3, SavedOccupant::Building(b, 0), 0);
 }
 
 /// The cursor mode: 3 while a building site is being placed (`0x41721f`). Other values *unverified*.

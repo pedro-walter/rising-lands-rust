@@ -4,8 +4,8 @@
 use super::lifecycle::{place, teleport};
 use super::ops::deselect_if_selected;
 use crate::ai::planner::unit_event;
-use crate::groups;
-use crate::layout::units::{MemberList, unit};
+use crate::groups::{self, List};
+use crate::layout::units::unit;
 use crate::map::tiles;
 use crate::port::{Ctx, port};
 use crate::rules::Fix;
@@ -52,7 +52,7 @@ pub(super) fn take_out_all(ctx: &mut Ctx, slot: u16) {
         take_out_within(ctx, slot, 0, true);
         if list.len(ctx) == left {
             let unit = list.kinds(ctx, 0) == 1;
-            let entry = groups::remove_at(ctx, list.addr, 0);
+            let entry = groups::remove_at(ctx, list, 0);
             if unit {
                 super::walk::kill(ctx, entry);
             }
@@ -77,7 +77,7 @@ fn take_out_within(ctx: &mut Ctx, slot: u16, idx: u16, far: bool) {
                 tiles::find_tile_for_class(ctx, tile as u32, want) & 0xffff
             };
             if found != 0xffff {
-                let removed = groups::remove_at(ctx, list.addr, idx);
+                let removed = groups::remove_at(ctx, list, idx);
                 tiles::add_marker(ctx, found as u16, removed as u8);
             }
             return;
@@ -107,7 +107,7 @@ fn take_out_within(ctx: &mut Ctx, slot: u16, idx: u16, far: bool) {
     place(ctx, slot);
 }
 
-fn take_out_unit(ctx: &mut Ctx, slot: u16, list: MemberList, idx: u16, tile: u16, entry: u16, far: bool) {
+fn take_out_unit(ctx: &mut Ctx, slot: u16, list: List, idx: u16, tile: u16, entry: u16, far: bool) {
     let free = if far {
         super::footprint::nearest_free(ctx, tile, entry).map_or(0xffff, |t| t as u32)
     } else {
@@ -116,7 +116,7 @@ fn take_out_unit(ctx: &mut Ctx, slot: u16, list: MemberList, idx: u16, tile: u16
     if free == 0xffff {
         return;
     }
-    let occupant = groups::remove_at(ctx, list.addr, idx);
+    let occupant = groups::remove_at(ctx, list, idx);
     let holder_active = !matches!(unit(ctx, slot as u32).state(ctx), 0 | 4);
     if holder_active {
         teleport(ctx, occupant, free as u16);

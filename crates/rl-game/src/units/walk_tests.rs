@@ -3,6 +3,7 @@ use super::request::ROUTE_TARGET;
 use super::route::{ROUTE_DONE, ROUTE_RESULT};
 use super::test_world::*;
 use super::walk::*;
+use crate::groups::List;
 use crate::layout::ai::Squad;
 use crate::layout::buildings::{Building, TYPE_8_LIMIT};
 use crate::layout::map::{FOG_COUNTS, FOG_MAPS, MAP_WIDTH, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR};
@@ -162,7 +163,7 @@ fn passengers_get_out_of_a_dying_vehicle() {
         p.set_state(&mut ctx, 0xe);
         p.set_on_map(&mut ctx, 0);
         p.set_health(&mut ctx, health);
-        crate::groups::add_inline(&mut ctx, u.load_len_addr(), 1, slot);
+        crate::groups::add_inline(&mut ctx, List::from_address(u.load_len_addr()), 1, slot);
     }
     kill(&mut ctx, SLOT);
     assert_eq!((u.state(&ctx), u.load_len(&ctx)), (4, 0));
@@ -1091,7 +1092,7 @@ fn hemmed_in_truck(ctx: &mut Ctx, free: Option<u16>) -> Unit {
 /// Puts the unit `slot` into the load of `u`.
 fn board(ctx: &mut Ctx, u: Unit, slot: u16) -> Unit {
     let mate = put(ctx, slot, HUMAN, SOLDIER, HERE);
-    crate::groups::add_inline(ctx, u.load_len_addr(), 1, slot);
+    crate::groups::add_inline(ctx, List::from_address(u.load_len_addr()), 1, slot);
     mate
 }
 

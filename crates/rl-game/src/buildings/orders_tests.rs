@@ -4,6 +4,7 @@
 use super::orders::*;
 use super::test_world::*;
 use super::upkeep::*;
+use crate::groups::List;
 use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::*;
 use crate::layout::economy::{Storage, stock};
@@ -66,7 +67,7 @@ fn training_nine_needs_units_a_free_clan_and_no_target() {
         member(ctx, h, 2, 9, AT);
         if !nine {
             h.set_kind(ctx, 0x15);
-            crate::groups::reset(ctx, list(h), 8);
+            crate::groups::reset(ctx, List::from_address(list(h)), 8);
         }
         FLAG_4E2E7C.set(ctx, OTHER as u32, flag);
         h.set_target2(ctx, target);
@@ -284,8 +285,8 @@ fn refresh_all_fills_the_storages_and_rebuilds_the_lists() {
     let store = house(ctx, 1, OTHER, 3, AT);
     stock_up(ctx, OTHER, 600, 0, 0);
     floor(ctx, OTHER);
-    let list = BUILDING_TABLE_4DD6E8 + OTHER as u32 * 0x8f0 + 3 * 0x68;
-    crate::groups::reset(ctx, list, 1);
+    let list = ClanList::BASE + OTHER as u32 * 0x8f0 + 3 * 0x68;
+    crate::groups::reset(ctx, List::from_address(list), 1);
     store.set_state(ctx, 0);
     refresh_all(ctx);
     assert_eq!((Storage::at(OTHER as u32).fill(ctx), ctx.rd16(list + 2)), (0, 1));

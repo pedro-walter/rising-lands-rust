@@ -4,8 +4,8 @@
 
 use crate::buildings::roster::{count_group_kind_9, rebuild_group_list};
 use crate::buildings::{self, Building, corner_tile, crew, rise, traffic, training};
-use crate::groups;
-use crate::layout::buildings::{BUILDING_TABLE_4DD6E8, TYPE_18_COUNTS};
+use crate::groups::{self, List};
+use crate::layout::buildings::{ClanList, TYPE_18_COUNTS};
 use crate::layout::map::MAP_WIDTH;
 use crate::port::{Ctx, Mem, port};
 use crate::units::{self, lifecycle, records, state};
@@ -170,7 +170,7 @@ pub fn tick_step(ctx: &mut Ctx, id: u16, edi: u32) {
                 if count > pair {
                     return;
                 }
-                let list = BUILDING_TABLE_4DD6E8 + owner as u32 * 0x8f0 + 0x750;
+                let list = List::Clan(ClanList::of(owner, 0x12));
                 groups::reset(ctx, list, 1);
                 groups::remove(ctx, list, 6, 0x10);
             }

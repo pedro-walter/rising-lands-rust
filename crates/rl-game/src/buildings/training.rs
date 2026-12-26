@@ -36,7 +36,7 @@ pub fn send_group_unit(ctx: &mut Ctx, id: u16, edi: u32) -> u32 {
             let corner = corner_tile(ctx, id, esi, edi);
             ctx.wr32(frame + 4, corner);
         }
-        let list = b.members().addr;
+        let list = b.members();
         let n = groups::len_reg(ctx, list);
         ctx.wr32(frame, n);
         let c32 = ctx.rules().has(Fix::C32);
@@ -69,7 +69,7 @@ pub fn feed_group_units(ctx: &mut Ctx, id: u16) {
     // Six saved registers, a local, the saved EAX and the return address of the calls.
     ctx.with_stack(0x24, |ctx, _| {
         let b = Building::at(id as u32);
-        let list = b.members().addr;
+        let list = b.members();
         let n = groups::len_reg(ctx, list) as u16;
         if !TICK_COUNTER.get(ctx).is_multiple_of(0x4b) {
             return;
@@ -97,9 +97,9 @@ pub fn feed_group_units(ctx: &mut Ctx, id: u16) {
                 continue;
             }
             let removed = groups::remove_at(ctx, list, idx);
-            let tile = free_tile_near_corner(ctx, id, idx as u32, list);
+            let tile = free_tile_near_corner(ctx, id, idx as u32, list.address());
             b.set_field_7c(ctx, tile as u16);
-            let corner = corner_tile(ctx, id, idx as u32, list) & 0xffff;
+            let corner = corner_tile(ctx, id, idx as u32, list.address()) & 0xffff;
             lifecycle::teleport(ctx, removed, corner as u16);
             let tile = b.field_7c(ctx);
             orders::send_to(ctx, removed, tile);
@@ -117,7 +117,7 @@ fn unit_rec(ctx: &Ctx, unit: u16) -> Unit {
 /// type 0x13), times 10 for type 0xe and 100 otherwise, cut at the point and kept in 16 bits.
 /// A division by zero gives the x87's "integer indefinite", whose low half is 0.
 fn progress_gain(ctx: &mut Ctx, b: Building) -> u32 {
-    let count = groups::count_matching(ctx, b.members().addr, 1, 9) & 0xffff;
+    let count = groups::count_matching(ctx, b.members(), 1, 9) & 0xffff;
     let kind = b.kind(ctx);
     let extent = BuildingType::at(kind as u32).extent(ctx);
     let denom = match kind {
