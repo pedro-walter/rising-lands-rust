@@ -1113,6 +1113,7 @@ pub mod testing {
                 cursor: &mut self.cursor,
                 reported_cursor: &mut self.reported_cursor,
                 block_edges: false,
+                tape: None,
             };
             let guest = rl_host::com::Guest::new(&mut self.com, &mut self.mem);
             rl_host::Services {
@@ -1123,6 +1124,7 @@ pub mod testing {
                     objects: &mut self.dsound,
                     mixer: &self.cd,
                     guest: guest.clone(),
+                    tape: None,
                 }),
                 dplay: Box::new(rl_host::dplay::Host { objects: &mut self.dplay, guest, ui: &mut self.ui }),
                 skipped_steps: &mut self.skipped_steps,
@@ -1317,6 +1319,7 @@ mod tests {
                 cursor: &mut self.cursor,
                 reported_cursor: &mut self.reported_cursor,
                 block_edges: false,
+                tape: None,
             };
             let guest = rl_host::com::Guest::new(&mut self.com, &mut self.flat);
             rl_host::Services {
@@ -1327,6 +1330,7 @@ mod tests {
                     objects: &mut self.dsound,
                     mixer: &self.cd,
                     guest: guest.clone(),
+                    tape: None,
                 }),
                 dplay: Box::new(rl_host::dplay::Host { objects: &mut self.dplay, guest, ui: &mut self.ui }),
                 skipped_steps: &mut self.skipped_steps,

@@ -25,7 +25,7 @@ const MARKS_H: u32 = 8;
 /// The bottom bar's own picture under the thousand marks of the three [`COUNTERS`] (fix C42). Not
 /// state of the original's: it only draws, and is taken anew with each picture of the game screen.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MarkGround([Vec<u8>; 3]);
+pub struct MarkGround(pub [Vec<u8>; 3]);
 
 /// The address of row `row` of the marks of a counter at (`x`, `y`) on the locked screen.
 fn marks_row(ctx: &Ctx, (x, y): (u16, u16), row: u32) -> u32 {

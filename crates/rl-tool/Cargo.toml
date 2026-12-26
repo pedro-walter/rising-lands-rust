@@ -12,6 +12,7 @@ png = "0.17"
 rl-game = { path = "../rl-game" }
 rl-hybrid = { path = "../rl-hybrid" }
 rl-mem = { path = "../rl-mem" }
+rl-relay = { path = "../rl-relay" }
 
 [dev-dependencies]
 rl-platform = { path = "../rl-platform" }

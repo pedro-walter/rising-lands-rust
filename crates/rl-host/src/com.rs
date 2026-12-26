@@ -37,7 +37,55 @@ pub struct Table {
     refs: HashMap<u32, u32>,
 }
 
+/// What a [`Table`] holds, as plain values (P6-46).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TableState {
+    pub next_stub: u32,
+    /// Each stub, and the names of its interface and method.
+    pub methods: Vec<(u32, String, String)>,
+    pub vtables: Vec<(String, u32)>,
+    pub refs: Vec<(u32, u32)>,
+}
+
+/// The interfaces the game uses.
+static INTERFACES: [&Interface; 6] = [
+    &crate::ddraw::DDRAW,
+    &crate::ddraw::SURFACE,
+    &crate::ddraw::PALETTE,
+    &crate::dsound::DSOUND,
+    &crate::dsound::DSBUFFER,
+    &crate::dplay::DPLAY,
+];
+
 impl Table {
+    /// Everything in it, in a fixed order.
+    pub fn state(&self) -> TableState {
+        let mut s = TableState {
+            next_stub: self.next_stub,
+            methods: self.methods.iter().map(|(a, (i, m))| (*a, i.to_string(), m.to_string())).collect(),
+            vtables: self.vtables.iter().map(|(i, a)| (i.to_string(), *a)).collect(),
+            refs: self.refs.iter().map(|(a, n)| (*a, *n)).collect(),
+        };
+        s.methods.sort_unstable();
+        s.vtables.sort_unstable();
+        s.refs.sort_unstable();
+        s
+    }
+
+    /// The table that [`Table::state`] tells of. None if it names an interface or a method there is not.
+    pub fn from_state(s: &TableState) -> Option<Table> {
+        let interface = |n: &str| INTERFACES.iter().find(|i| i.name == n);
+        let mut t = Table { next_stub: s.next_stub, refs: s.refs.iter().copied().collect(), ..Table::default() };
+        for (a, i, m) in &s.methods {
+            let i = interface(i)?;
+            t.methods.insert(*a, (i.name, i.methods.iter().find(|x| x.0 == m)?.0));
+        }
+        for (i, a) in &s.vtables {
+            t.vtables.insert(interface(i)?.name, *a);
+        }
+        Some(t)
+    }
+
     /// The interface and method name of the stub at `addr`.
     pub fn method(&self, addr: u32) -> Option<(&'static str, &'static str)> {
         self.methods.get(&addr).copied()

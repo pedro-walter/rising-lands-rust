@@ -19,6 +19,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod relayed;
+
 pub const PORT: u16 = 47624;
 /// The version of this protocol (F08, MP-02). A host refuses a peer of another version: 2 added the
 /// peer's identity to `HELLO`, the host's answer (`WELCOME` or `REFUSE`) and `SYNC` frames.
@@ -27,6 +29,8 @@ pub const PROTOCOL: u8 = 2;
 pub const REFUSED: &str = "refused by the host: ";
 /// The largest frame accepted (a resync snapshot is the largest; MP-02).
 const MAX_FRAME: usize = 64 << 20;
+/// The largest frame accepted before a peer is let in, and of a session's description.
+const SMALL_FRAME: usize = 4096;
 const MAGIC_REQ: &[u8] = b"RLD1?";
 const MAGIC_REPLY: &[u8] = b"RLD1!";
 
@@ -113,6 +117,8 @@ struct Conn {
     stream: TcpStream,
     /// Players created through this connection (host side).
     players: Vec<u32>,
+    /// It came over a relay (P6-50).
+    relayed: bool,
 }
 
 struct Core {
@@ -141,6 +147,8 @@ struct Core {
     responder: Option<(Arc<AtomicBool>, u16, JoinHandle<()>)>,
     /// What this copy tells a host, or checks a joining peer against.
     identity: Identity,
+    /// The way through a relay (P6-50).
+    relay: relayed::Relay,
 }
 
 pub struct Net {
@@ -220,10 +228,14 @@ fn write_frame(s: &mut TcpStream, payload: &[u8]) -> bool {
 }
 
 fn read_frame(s: &mut TcpStream) -> Option<Vec<u8>> {
+    read_frame_up_to(s, MAX_FRAME)
+}
+
+fn read_frame_up_to(s: &mut TcpStream, max: usize) -> Option<Vec<u8>> {
     let mut len = [0u8; 4];
     s.read_exact(&mut len).ok()?;
     let n = u32::from_le_bytes(len) as usize;
-    if n > MAX_FRAME {
+    if n > max {
         return None;
     }
     let mut buf = vec![0u8; n];
@@ -284,10 +296,13 @@ impl Net {
             upnp: None,
             responder: None,
             identity: Identity::default(),
+            relay: Default::default(),
         };
         let port = std::env::var("RL_NET_PORT").ok().and_then(|p| p.parse().ok()).filter(|p| *p != 0).unwrap_or(PORT);
         let loopback = std::env::var_os("RL_NET_LOOPBACK").is_some();
-        Net { port, loopback, core: Arc::new(Mutex::new(core)), tx, rx }
+        let net = Net { port, loopback, core: Arc::new(Mutex::new(core)), tx, rx };
+        net.use_relay(std::env::var("RL_RELAY").ok());
+        net
     }
 
     /// A `Net` on loopback only (as with `RL_NET_LOOPBACK`) on `port`.
@@ -344,6 +359,7 @@ impl Net {
 
     /// Starts looking for sessions on the LAN and at any `RL_JOIN` addresses.
     pub fn start_discovery(&self) {
+        self.sessions_asked();
         {
             let mut c = self.core.lock().unwrap();
             if c.discovering {
@@ -395,8 +411,12 @@ impl Net {
         self.core.lock().unwrap().discovering = false;
     }
 
-    /// Adds an address (`host` or `host:port`) to probe for sessions, e.g. typed by the user.
+    /// Adds an address (`host` or `host:port`) to probe for sessions, e.g. typed by the user; or, with
+    /// a relay set, a room's code.
     pub fn add_host(&self, host: &str) {
+        if self.browse_code(host) {
+            return;
+        }
         let mut c = self.core.lock().unwrap();
         let h = host.trim().to_string();
         if !h.is_empty() && !c.extra_hosts.contains(&h) {
@@ -441,6 +461,7 @@ impl Net {
         }
         {
             let mut c = self.core.lock().unwrap();
+            c.relay.reset();
             c.hosting = true;
             c.listen_port = port;
             c.session = info;
@@ -481,10 +502,8 @@ impl Net {
                         && &buf[..n] == MAGIC_REQ
                     {
                         let c = core.lock().unwrap();
-                        let mut s = c.session.clone();
-                        s.players = c.players.iter().map(|(i, n, _)| (*i, n.clone())).collect();
                         let mut reply = MAGIC_REPLY.to_vec();
-                        reply.extend(encode_session(&s, port));
+                        reply.extend(encode_session(&described(&c), port));
                         let _ = udp.send_to(&reply, from);
                     }
                 }
@@ -501,17 +520,23 @@ impl Net {
                 let Ok(stream) = stream else { continue };
                 let _ = stream.set_nodelay(true);
                 let (core, tx) = (core.clone(), tx.clone());
-                thread::spawn(move || serve_client(stream, core, tx));
+                thread::spawn(move || serve_client(stream, core, tx, false));
             }
         });
+        self.host_relayed();
         Ok(())
     }
 
     /// Joins a discovered session. A host that refuses us (another protocol, build, rules profile or
     /// game files) makes it fail with [`REFUSED`] and the host's reason.
     pub fn join(&self, info: &SessionInfo) -> Result<(), String> {
-        let addr = info.addr.ok_or("session has no address")?;
-        let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| e.to_string())?;
+        // Without an address it was found over the relay.
+        let Some(addr) = info.addr else { return self.join_by_code(info) };
+        let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| e.to_string())?;
+        self.join_over(stream, info, false)
+    }
+
+    fn join_over(&self, mut stream: TcpStream, info: &SessionInfo, relayed: bool) -> Result<(), String> {
         let _ = stream.set_nodelay(true);
         let mut hello = vec![HELLO, PROTOCOL];
         put_str(&mut hello, "player");
@@ -537,8 +562,11 @@ impl Net {
             c.session = info.clone();
             c.host_stream = Some(stream);
         }
+        if relayed {
+            self.joined_relayed(&reader);
+        }
         let (core, tx) = (self.core.clone(), self.tx.clone());
-        thread::spawn(move || client_reader(reader, core, tx));
+        thread::spawn(move || client_reader(reader, core, tx, relayed));
         Ok(())
     }
 
@@ -577,10 +605,7 @@ impl Net {
     }
 
     pub fn session(&self) -> SessionInfo {
-        let c = self.core.lock().unwrap();
-        let mut s = c.session.clone();
-        s.players = c.players.iter().map(|(i, n, _)| (*i, n.clone())).collect();
-        s
+        described(&self.core.lock().unwrap())
     }
 
     /// Sends application data; `to == 0` means everyone else.
@@ -640,6 +665,7 @@ impl Net {
             crate::upnp::unmap(&m);
         }
         c.public = None;
+        c.relay.reset();
         c.hosting = false;
         c.joined = false;
         c.players.clear();
@@ -686,8 +712,24 @@ fn hello_refusal(hello: &[u8], ours: &Identity) -> Option<String> {
     ours.refusal(&Identity::decode(hello, &mut p))
 }
 
-fn serve_client(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>) {
-    let Some(hello) = read_frame(&mut stream) else { return };
+/// Our session as others see it: with its players.
+fn described(c: &Core) -> SessionInfo {
+    let players = c.players.iter().map(|(i, n, _)| (*i, n.clone())).collect();
+    SessionInfo { players, ..c.session.clone() }
+}
+
+fn serve_client(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>, relayed: bool) {
+    let hello = loop {
+        let Some(f) = read_frame_up_to(&mut stream, SMALL_FRAME) else { return };
+        if !relayed || f != [relayed::INFO] {
+            break f;
+        }
+        let mut answer = vec![SESSION];
+        answer.extend(encode_session(&described(&core.lock().unwrap()), 0));
+        if !write_frame(&mut stream, &answer) {
+            return;
+        }
+    };
     let ours = core.lock().unwrap().identity.clone();
     if let Some(why) = hello_refusal(&hello, &ours) {
         eprintln!("[net] refused a player: {why}");
@@ -705,10 +747,8 @@ fn serve_client(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>
         // Tell the newcomer it may join, the session and who is already in it.
         let mut w = writer.try_clone().unwrap();
         write_frame(&mut w, &[WELCOME]);
-        let mut s = c.session.clone();
-        s.players = c.players.iter().map(|(i, n, _)| (*i, n.clone())).collect();
         let mut f = vec![SESSION];
-        f.extend(encode_session(&s, 0));
+        f.extend(encode_session(&described(&c), 0));
         write_frame(&mut w, &f);
         for (pid, name, _) in &c.players {
             let mut f = vec![PLAYER_ADD];
@@ -716,7 +756,7 @@ fn serve_client(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>
             put_str(&mut f, name);
             write_frame(&mut w, &f);
         }
-        c.conns.insert(id, Conn { stream: writer, players: Vec::new() });
+        c.conns.insert(id, Conn { stream: writer, players: Vec::new(), relayed });
         id
     };
     while let Some(f) = read_frame(&mut stream) {
@@ -787,7 +827,7 @@ fn remove_player(c: &mut Core, tx: &Sender<Event>, id: u32, skip: Option<u32>) {
     let _ = tx.send(Event::PlayerDel { id });
 }
 
-fn client_reader(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>) {
+fn client_reader(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>, relayed: bool) {
     while let Some(f) = read_frame(&mut stream) {
         let Some((&kind, body)) = f.split_first() else { continue };
         match kind {
@@ -837,6 +877,10 @@ fn client_reader(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event
             }
             _ => {}
         }
+    }
+    if relayed {
+        // Also when it only fell silent: the relay and the host learn it now.
+        let _ = stream.shutdown(std::net::Shutdown::Both);
     }
     core.lock().unwrap().joined = false;
     let _ = tx.send(Event::SessionLost);

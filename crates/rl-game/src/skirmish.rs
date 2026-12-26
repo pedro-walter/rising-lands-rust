@@ -103,7 +103,7 @@ impl Setup {
     }
 
     /// Reads what [`Setup::keep`] wrote.
-    fn kept(ctx: &Ctx) -> Option<Setup> {
+    fn kept(ctx: &impl Mem) -> Option<Setup> {
         let slot = Objective::at(SETUP_SLOT);
         let w = slot.value(ctx);
         let s = Setup {
@@ -185,6 +185,12 @@ pub fn is_out(ctx: &Ctx, clan: u8) -> bool {
 /// The skirmish under way, as it was chosen (also after a load).
 pub fn setup(ctx: &Ctx) -> Option<Setup> {
     if playing(ctx) { Setup::kept(ctx) } else { None }
+}
+
+/// The map of the skirmish that guest memory holds, by its name; none in any other game.
+pub fn map_in(m: &impl Mem) -> Option<&'static str> {
+    let skirmish = CAMPAIGN_MISSION.get(m) == MISSION;
+    Setup::kept(m).filter(|_| skirmish).and_then(|s| maps().nth(s.map as usize))
 }
 
 /// Starts a skirmish at the next tick, from any menu screen.

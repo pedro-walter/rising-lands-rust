@@ -430,7 +430,7 @@ fn snap(s: &Core) -> Snap {
     Snap { msgs: s.msgs.len(), keys: s.keys, cursor: s.cursor, speed: s.speed, block_edges: s.block_edges }
 }
 
-fn apply(m: &mut dyn Backend, k: &Kind) {
+pub(crate) fn apply(m: &mut dyn Backend, k: &Kind) {
     let s = m.core_mut();
     match k {
         Kind::Msg(hwnd, message, wparam, lparam) => {
@@ -660,9 +660,14 @@ pub(crate) fn with_bytes<R>(c: &Core, lo: u32, hi: u32, buf: &mut Vec<u8>, f: im
 /// The state hash: [`hash_range`] over every range in order. Ranges in host-allocated guest
 /// memory are read in place; anything else is copied out.
 pub fn state_hash(c: &Core) -> u64 {
+    hash_of(c, &hashed_ranges(c))
+}
+
+/// [`hash_range`] over `ranges` in order.
+pub(crate) fn hash_of(c: &Core, ranges: &[(u32, u32)]) -> u64 {
     let mut h = FNV_OFFSET;
     let mut buf = Vec::new();
-    for (lo, hi) in hashed_ranges(c) {
+    for &(lo, hi) in ranges {
         h = with_bytes(c, lo, hi, &mut buf, |b| hash_range(h, lo, b));
     }
     with_extra(c, h)

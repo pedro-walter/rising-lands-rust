@@ -10,6 +10,15 @@ pub fn local(t: SystemTime) -> String {
     })
 }
 
+/// How long so many frames last at the game's own pace, as `4:05` or `1:04:05`.
+pub fn length(frames: u32) -> String {
+    let s = frames / 30;
+    match s / 3600 {
+        0 => format!("{}:{:02}", s / 60, s % 60),
+        h => format!("{h}:{:02}:{:02}", s / 60 % 60, s % 60),
+    }
+}
+
 fn local_tm(seconds: u64) -> Option<libc::tm> {
     let time = libc::time_t::try_from(seconds).ok()?;
     // SAFETY: `tm` is a C struct of numbers (and on Unix a pointer that may be null), for which zero is a value.
@@ -27,6 +36,12 @@ fn local_tm(seconds: u64) -> Option<libc::tm> {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_length_is_in_minutes_and_from_an_hour_on_in_hours() {
+        let got = [0, 29, 30, 30 * 245, 30 * 3599, 30 * 3600, 30 * 3845].map(length);
+        assert_eq!(got, ["0:00", "0:00", "0:01", "4:05", "59:59", "1:00:00", "1:04:05"]);
+    }
 
     #[test]
     fn a_time_is_shown_as_the_players_clock_has_it() {

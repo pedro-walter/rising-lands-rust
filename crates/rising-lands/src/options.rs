@@ -1,6 +1,6 @@
 //! The options menu (F10), in two pages: sound and screen (the volume sliders of the music, the builder's hammer, the sound effects and
 //! the unit voices, scrolling at the screen edges, full screen) and the game (the rules profile, fix C40 alone, computer clans in a
-//! network game the player hosts: fix C20, and autosave: P6-44). Drawn as `look` says: on the wall in the menus, on a stone panel during a mission;
+//! network game the player hosts: fix C20, autosave: P6-44, and whether games are recorded: P6-46). Drawn as `look` says: on the wall in the menus, on a stone panel during a mission;
 //! the volumes themselves live in `audio::Volumes` and the rest in `Prefs`.
 //!
 //! The rules are the campaign's, and a change takes effect at its next load or mission (P6-59), or with none open those
@@ -19,6 +19,8 @@ pub const FILE: &str = "options.txt";
 pub const AUTOSAVE_MAX: u8 = 30;
 const AUTOSAVE_STEP: u8 = 5;
 const AUTOSAVE_DEFAULT: u8 = 5;
+/// Whether games are recorded before the player says anything.
+const RECORD_DEFAULT: bool = true;
 
 /// A row of the panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +35,7 @@ pub enum Row {
     C40,
     NetAi,
     Autosave,
+    Record,
 }
 
 impl Row {
@@ -48,6 +51,7 @@ impl Row {
             Row::C40 => "Correção das ondas",
             Row::NetAi => "Clãs do computador em rede",
             Row::Autosave => "Salvamento automático",
+            Row::Record => "Gravar partidas",
         }
     }
 
@@ -68,6 +72,7 @@ impl Row {
             Row::Rules => RULES_NOTE,
             Row::C40 => "Sim: só monstros vivos impedem novas ondas - mais difícil no fim da missão",
             Row::Autosave => "Grava a campanha sozinho de tempos em tempos - os três últimos ficam guardados",
+            Row::Record => "Para assistir depois em GRAVAÇÕES: as cinco últimas - vale a partir da próxima partida",
             _ => "",
         }
     }
@@ -78,7 +83,7 @@ pub const RULES_NOTE: &str = "Originais: como em 1998 - Corrigidas: sem os erros
 
 const PAGES: [&str; 2] = ["SOM E TELA", "JOGO"];
 const FIRST_PAGE: [Row; 6] = [Row::Music, Row::Hammer, Row::Effects, Row::Speech, Row::EdgeScroll, Row::Fullscreen];
-const SECOND_PAGE: [Row; 4] = [Row::Rules, Row::C40, Row::NetAi, Row::Autosave];
+const SECOND_PAGE: [Row; 5] = [Row::Rules, Row::C40, Row::NetAi, Row::Autosave, Row::Record];
 
 const TITLE: &str = "OPÇÕES";
 const HELP: &str = "Cima/Baixo escolhem - Esq/Dir ajustam - PageUp/PageDown trocam a página - Esc fecha";
@@ -107,7 +112,7 @@ const TAB_Y: i32 = 46;
 const BOX: Rect = Rect::new(16, 70, PANEL_W - 32, 272);
 const ROWS_Y: i32 = 86;
 /// The height of a row, by page.
-const ROW_H: [i32; 2] = [42, 32];
+const ROW_H: [i32; 2] = [42, 27];
 const NOTES_Y: i32 = 222;
 /// The width of the notes: on the panel, inside the carved part, and on the wall.
 const NOTES_W: [i32; 2] = [BOX.w - 10, 560];
@@ -133,6 +138,8 @@ pub struct Prefs {
     pub c40: bool,
     /// Minutes between autosaves, 0: off.
     pub autosave: u8,
+    /// The player's games are recorded, to be watched.
+    pub record: bool,
 }
 
 impl Default for Prefs {
@@ -144,6 +151,7 @@ impl Default for Prefs {
             rules: None,
             c40: true,
             autosave: AUTOSAVE_DEFAULT,
+            record: RECORD_DEFAULT,
         }
     }
 }
@@ -164,6 +172,7 @@ impl Prefs {
                 ("fullscreen", Some(on)) => p.fullscreen = on,
                 ("net_ai", Some(on)) => p.net_ai = on,
                 ("c40", Some(on)) => p.c40 = on,
+                ("record", Some(on)) => p.record = on,
                 _ => {}
             }
             if k == "rules" {
@@ -180,8 +189,13 @@ impl Prefs {
 
     pub fn to_text(self) -> String {
         let mut t = format!(
-            "edge_scroll={}\nfullscreen={}\nnet_ai={}\nc40={}\nautosave={}\n",
-            self.edge_scroll as u8, self.fullscreen as u8, self.net_ai as u8, self.c40 as u8, self.autosave
+            "edge_scroll={}\nfullscreen={}\nnet_ai={}\nc40={}\nautosave={}\nrecord={}\n",
+            self.edge_scroll as u8,
+            self.fullscreen as u8,
+            self.net_ai as u8,
+            self.c40 as u8,
+            self.autosave,
+            self.record as u8
         );
         if let Some(r) = self.rules {
             t += &format!("rules={}\n", r.name());
@@ -319,6 +333,7 @@ impl Options {
             Row::EdgeScroll => p.edge_scroll = on,
             Row::Fullscreen => p.fullscreen = on,
             Row::NetAi => p.net_ai = on,
+            Row::Record => p.record = on,
             Row::Rules if !self.locked => p.rules = Some(if on { Profile::Fixed } else { Profile::Original }),
             Row::C40 if !self.locked && self.shown_profile(p) == Profile::Fixed => p.c40 = on,
             Row::Autosave => {
@@ -337,6 +352,7 @@ impl Options {
             Row::EdgeScroll => d(p.edge_scroll),
             Row::Fullscreen => d(p.fullscreen),
             Row::NetAi => d(p.net_ai),
+            Row::Record => d(p.record),
             Row::Rules => d(self.shown_profile(p) == Profile::Fixed),
             Row::C40 => d(p.c40),
             Row::Autosave if p.autosave >= AUTOSAVE_MAX => return p.autosave = 0,
@@ -368,7 +384,7 @@ impl Options {
             }
             (0..rows.len()).find(|&i| {
                 // From above the text to above the next row's, so that no two rows share a place.
-                let h = GAUGE_H + 16;
+                let h = (GAUGE_H + 16).min(ROW_H[page]);
                 Rect::new(l.bar_x - 10, row_top(&l, page, i) - 8, GAUGE_W + 20, h).has(x, y)
             })
         } else {
@@ -402,6 +418,7 @@ impl Options {
             Row::EdgeScroll => (yes(p.edge_scroll).into(), true),
             Row::Fullscreen => (yes(p.fullscreen).into(), true),
             Row::NetAi => (yes(p.net_ai).into(), true),
+            Row::Record => (yes(p.record).into(), true),
             Row::Rules => {
                 let t = if self.shown_profile(p) == Profile::Fixed { "Corrigidas" } else { "Originais" };
                 (t.into(), !self.locked)

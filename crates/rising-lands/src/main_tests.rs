@@ -3,6 +3,7 @@
 use super::*;
 use rl_game::campaign_menu;
 use rl_game::rules::Profile;
+use rl_hybrid::recording::state::Cpu;
 use rl_hybrid::{
     core::{AsCore, Backend, Console, Window as GuestWindow, rd_bytes, wr_bytes, wr32},
     testing::{Idle, com_core},
@@ -68,6 +69,7 @@ impl Driver for Scripted {
     fn step(&mut self) -> Result<Option<u32>, Box<dyn std::error::Error>> {
         let c = &mut self.idle.core;
         c.yielded_idle = true;
+        rl_hybrid::recording::end_frame(c);
         c.com.ddraw.frames_presented += self.presents;
         let mut seen = self.seen.borrow_mut();
         seen.steps += 1;
@@ -79,6 +81,14 @@ impl Driver for Scripted {
             Some(a) => a.map_err(Into::into),
             None => Ok(None),
         }
+    }
+
+    fn cpu(&self) -> Cpu {
+        self.idle.cpu()
+    }
+
+    fn set_cpu(&mut self, cpu: Cpu) {
+        self.idle.set_cpu(cpu);
     }
 }
 
@@ -98,7 +108,7 @@ fn vars<'a>(v: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 
 }
 
 fn launch(skip_intro: bool, mission: Option<u32>, new_game: bool, rest: &[&str]) -> Launch {
-    Launch { skip_intro, mission, new_game, skirmish: None, args: args(rest) }
+    Launch { skip_intro, mission, new_game, skirmish: None, record: false, play: None, args: args(rest) }
 }
 
 #[test]
@@ -115,6 +125,37 @@ fn flags_are_read_and_the_folders_left() {
     }
     assert_eq!(parse_args(args(&["in", "--mission"])), launch(false, None, false, &["in"]));
     assert_eq!(parse_args(args(&["--avi", "a"])), launch(false, None, false, &["--avi", "a"]));
+    // Recordings of the player's games.
+    let recorded = Launch { record: true, ..launch(false, None, false, &["in"]) };
+    assert_eq!(parse_args(args(&["--record", "in"])), recorded);
+    let played = |f: &str, rest: &[&str]| Launch { play: Some(f.into()), ..launch(false, None, false, rest) };
+    assert_eq!(parse_args(args(&["--play", "a.rlgame", "in"])), played("a.rlgame", &["in"]));
+    assert_eq!(parse_args(args(&["in", "--play"])), played("", &["in"]));
+}
+
+/// In a window the options say it (`Keeper::on`), headless nobody but the flags does.
+#[test]
+fn only_a_players_run_records_its_games_and_a_headless_one_only_if_asked() {
+    let mut m = Scripted::new();
+    m.core_mut().player_features = true;
+    let plain = || launch(false, None, false, &[]);
+    let wanted = |c: &Core, l: &Launch, v: &[(&str, &str)]| {
+        [true, false].map(|headless| recorder(c, l, &vars(v), headless).is_some())
+    };
+    let (on, off) = ([("RL_RECORD_GAMES", "1")], [("RL_RECORD_GAMES", "0")]);
+    assert_eq!(wanted(m.core(), &plain(), &[]), [false, true]);
+    assert_eq!(wanted(m.core(), &plain(), &off), [false; 2]);
+    assert_eq!(wanted(m.core(), &plain(), &on), [true; 2]);
+    assert_eq!(wanted(m.core(), &Launch { record: true, ..plain() }, &off), [true; 2]);
+    assert_eq!(wanted(m.core(), &Launch { play: Some("a".into()), ..plain() }, &on), [false; 2]);
+    // The tests' recordings and replays never do.
+    m.core_mut().lockstep = Some(replay(false));
+    assert_eq!(wanted(m.core(), &plain(), &on), [false; 2]);
+    m.core_mut().lockstep = None;
+    m.core_mut().player_features = false;
+    assert_eq!(wanted(m.core(), &plain(), &on), [false; 2]);
+    let none = open_playback(&mut m, Path::new("/nowhere/a.rlgame"), &vars(&[]));
+    assert!(none.err().unwrap().starts_with("Não foi possível abrir a gravação"));
 }
 
 #[test]
@@ -489,6 +530,48 @@ fn a_submitted_host_address_is_remembered() {
     assert!(a.tick(&Input::default(), &mut window()));
     assert_eq!(std::fs::read_to_string(d.join("user/lasthost.txt")).unwrap(), "192.168.1.7");
     assert!(a.m.core().ui.submitted_host.is_none());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// P6-50: with a relay in the options a code is not remembered as the host's address, and it shows in the
+/// lobby of the player who hosts, there only.
+#[test]
+fn a_relay_in_the_options_makes_codes_of_what_looks_like_one() {
+    use rl_hybrid::{dplay::Network, net};
+    struct Hosting;
+    impl Network for Hosting {
+        fn sessions(&self) -> Vec<net::SessionInfo> {
+            vec![]
+        }
+        fn players(&self) -> Vec<(u32, String, bool)> {
+            vec![]
+        }
+        fn relay_code(&self) -> Option<String> {
+            Some("K7QF-2MXR".into())
+        }
+    }
+    let d = tmp("relay");
+    let mut a = app();
+    a.userdir = d.join("user");
+    a.m.core_mut().com.dplay = rl_hybrid::dplay::Objects::new(net::Net::loopback_on(1));
+    let mut submit = |relay: Option<&str>, text: &str| {
+        a.m.core().com.dplay.net.set_relay(relay.map(String::from));
+        a.m.core_mut().ui.submitted_host = Some(text.into());
+        assert!(a.tick(&Input::default(), &mut window()));
+        std::fs::read_to_string(d.join("user/lasthost.txt")).ok()
+    };
+    // Nobody answers at port 1 of this machine.
+    assert_eq!(submit(Some("127.0.0.1:1"), "K7QF-2MXR"), None);
+    assert_eq!(submit(Some("127.0.0.1:1"), "10.0.0.7").as_deref(), Some("10.0.0.7"));
+    assert_eq!(submit(None, "K7QF-2MXR").as_deref(), Some("K7QF-2MXR"), "without a relay it is a name");
+
+    let core = a.m.core_mut();
+    assert_eq!(campaign::room_code(core), None);
+    core.com.dplay = rl_hybrid::dplay::Objects::new(Hosting);
+    core.with_memory(|c| rl_game::layout::SCREEN_ID.set(c, 6));
+    assert_eq!(campaign::room_code(core).as_deref(), Some("K7QF-2MXR"));
+    core.with_memory(|c| rl_game::layout::SCREEN_ID.set(c, 0));
+    assert_eq!(campaign::room_code(core), None);
     std::fs::remove_dir_all(d).unwrap();
 }
 
@@ -1253,21 +1336,21 @@ fn a_mission_is_played_again_from_the_menu() {
     };
     let before = files(&old.dir);
     with_campaigns(&d, &[], |p| {
-        let error = |p: &mut Play| p.app.fe.as_mut().unwrap().screens().unwrap().error();
+        let error = |p: &mut Play| p.app.fe.as_mut().unwrap().screens().unwrap().error().map(String::from);
         p.choose(campaign_menu::CONTINUE);
         p.press(&[Enter, Down, Down, Enter, Down, Down, Enter]);
         // The start is gone, or is no whole one, since the list was made.
         std::fs::rename(old.checkpoint(3), d.join("elsewhere")).unwrap();
         for _ in 0..2 {
             p.press(&[Enter]);
-            assert_eq!((error(p), p.starts()), (Some(campaign_screens::LOAD_FAILED), None));
+            assert_eq!((error(p), p.starts()), (Some(campaign_screens::LOAD_FAILED.into()), None));
             std::fs::write(old.checkpoint(3), "SAV6").unwrap();
         }
         std::fs::rename(d.join("elsewhere"), old.checkpoint(3)).unwrap();
         // Nothing can be made there.
         std::fs::write(d.join("campaigns/.new"), "in the way").unwrap();
         p.press(&[Enter]);
-        assert_eq!((error(p), p.starts()), (Some(campaign_screens::CREATE_FAILED), None));
+        assert_eq!((error(p), p.starts()), (Some(campaign_screens::CREATE_FAILED.into()), None));
         assert_eq!((Campaign::all(&d).len(), p.slots().0.as_str()), (1, "campaigns/0"));
         std::fs::remove_file(d.join("campaigns/.new")).unwrap();
         // Now it goes.
@@ -1321,5 +1404,141 @@ fn a_headless_run_has_the_screens_only_when_asked() {
     assert!(app.custom_command("text", "ab"));
     app.tick(&Input::default(), &mut window());
     assert_eq!(messages(&app).iter().map(|m| (m.0, m.1)).collect::<Vec<_>>(), [(0x102, 97), (0x102, 98)]);
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// The files below `d`, with what is in them.
+fn all_files(d: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut v = Vec::new();
+    for e in std::fs::read_dir(d).unwrap().map(|e| e.unwrap().path()) {
+        if e.is_dir() { v.extend(all_files(&e)) } else { v.push((e.clone(), std::fs::read(&e).unwrap())) }
+    }
+    v.sort();
+    v
+}
+
+/// P6-46: a game is recorded, for the options say so, and watched from the menu, which knows nothing of it after.
+#[test]
+fn a_game_is_watched_from_the_menu_and_leaves_no_trace() {
+    use rl_game::layout::{CAMPAIGN_MISSION, SCREEN_ID};
+    use rl_game::port::Began;
+    use rl_hybrid::recording::{self, state};
+    use rl_platform::Key::*;
+    let d = tmp("watch");
+    std::fs::write(d.join(options::FILE), "rules=fixed\n").unwrap();
+    std::fs::write(d.join("RISING.EXE"), rl_hybrid::pe::testing::exe(&[0xc3; 8], &["ExitProcess"])).unwrap();
+    with_campaigns(&d, &[], |p| {
+        p.app.m.core_mut().exe = d.join("RISING.EXE");
+        p.app.make = |menu| {
+            let mut m = Scripted::new();
+            m.core_mut().exe = menu.exe.clone();
+            m.core_mut().vfs.overlay = menu.vfs.overlay.clone();
+            Ok(Box::new(m))
+        };
+        // The game under way ends with the menu.
+        let game = |p: &mut Play, frames: usize| {
+            p.app.m.core_mut().set_rules(Rules::parse("original").unwrap()).unwrap();
+            p.began(Began::Mission);
+            (0..frames).for_each(|_| p.press(&[]));
+            p.screen(2);
+            p.toast();
+        };
+        let list = || recording::file::list(&recording::folder(&d));
+        game(p, 400);
+        p.choose(campaign_menu::RECORDINGS);
+        assert_eq!(
+            list().iter().map(|i| (i.head.mission, i.head.rules.as_str())).collect::<Vec<_>>(),
+            [(3, "original")]
+        );
+        let frames = list()[0].frames;
+        assert!((398..=401).contains(&frames), "{frames}");
+
+        p.app.m.core_mut().ui.last_host = "the menu".into();
+        p.app.m.core().mixer.lock().unwrap().volumes.music = 35;
+        let before = |p: &mut Play| {
+            let f = state::freeze(p.app.m.as_mut(), 0);
+            let c = p.app.m.core();
+            let chosen = c.campaign_rules.as_ref().unwrap().chosen.name();
+            (f.host, f.ram, c.rules.name(), p.slots(), c.player_features, chosen, c.msgs.len())
+        };
+        let (menu, files) = (before(p), all_files(&d));
+        let at = |p: &Play| recording::playing(p.app.m.core()).map(|(p, _)| p.frame);
+        let watch = |p: &mut Play| {
+            p.press(&[Enter]);
+            p.press(&[]);
+            assert_eq!(at(p), Some(1));
+            assert_eq!(SCREEN_ID.get(p.app.m.core()), 0x12);
+            assert_eq!((CAMPAIGN_MISSION.get(p.app.m.core()), p.rules()), (3, "original"));
+            assert!(p.app.fe.as_ref().unwrap().watching);
+        };
+        let back = |p: &mut Play| {
+            assert!(p.app.playback.is_none() && p.app.away.is_none() && p.screens());
+            assert_eq!(p.app.m.core().ui.last_host, "the menu", "the same machine");
+            assert!(before(p) == menu && all_files(&d) == files);
+            let fe = p.app.fe.as_ref().unwrap();
+            assert!(!fe.watching && fe.strip.is_none());
+            assert_eq!(p.app.m.core().mixer.lock().unwrap().volumes.music, 35);
+        };
+        p.press(&[Enter]);
+        watch(p);
+        p.press(&[Down, F10, A, Space]);
+        p.press(&[]);
+        // What the player's keeper takes from the game is not asked for.
+        p.app.m.core_mut().campaign_chosen = Some(campaign_menu::NEW);
+        assert_eq!((at(p), p.app.m.core().msgs.len()), (Some(1), 0), "it stands still, and hears nothing");
+        p.press(&[Space, Right, Right, Right]);
+        assert_eq!(at(p), Some(9));
+        assert_eq!(p.app.m.core().campaign_chosen, Some(campaign_menu::NEW));
+        p.press(&[Escape]);
+        assert_eq!(p.toast(), None);
+        back(p);
+        // To its end, where the last picture stays for a while.
+        watch(p);
+        (0..frames + 80).for_each(|_| p.press(&[]));
+        assert!(p.app.away.is_some() && at(p) == Some(frames) && p.app.fe.as_ref().unwrap().strip.is_none());
+        (0..20).for_each(|_| p.press(&[]));
+        assert_eq!(p.toast().as_deref(), Some(recording::OVER));
+        back(p);
+        // One that goes astray, and one whose game ends by itself: told, and the player's run goes on.
+        for ends in [false, true] {
+            watch(p);
+            if ends {
+                p.app.m = Box::new(Scripted { answers: [Ok(Some(3))].into(), ..Scripted::new() });
+            } else {
+                p.app.m.core_mut().tape.as_mut().unwrap().files.astray = Some("another file".into());
+            }
+            (0..100).for_each(|_| p.press(&[]));
+            assert!(p.toast().unwrap().starts_with("A reprodução parou aos 0min 0"));
+            back(p);
+            assert!(!p.app.guest_exited && p.app.exit_code == ExitCode::SUCCESS);
+        }
+        // The window is closed while one plays.
+        watch(p);
+        p.app.finish_recording();
+        back(p);
+        // Kept, then refused, as the game's program has changed; deleted.
+        p.press(&[Down, Enter]);
+        p.press(&[]);
+        assert!(list()[0].kept());
+        std::fs::write(d.join("RISING.EXE"), "x").unwrap();
+        p.press(&[Enter]);
+        p.press(&[]);
+        let error = p.app.fe.as_mut().unwrap().screens().unwrap().error().map(String::from);
+        assert_eq!(error.as_deref(), Some("Esta gravação foi feita com outro RISING.EXE"));
+        assert!(p.app.away.is_none() && p.app.m.core().ui.last_host == "the menu");
+        p.press(&[Escape, Delete, Right, Enter]);
+        p.press(&[]);
+        assert!(list().is_empty() && p.screens());
+        // The next game is recorded; switched off in the options, none is.
+        std::fs::write(d.join("RISING.EXE"), rl_hybrid::pe::testing::exe(&[0xc3; 8], &["ExitProcess"])).unwrap();
+        p.press(&[Escape]);
+        game(p, 400);
+        p.app.finish_recording();
+        assert_eq!(list().len(), 1);
+        p.press(&[F10, Up, Left, Escape]);
+        game(p, 400);
+        p.app.finish_recording();
+        assert_eq!(list().len(), 1);
+    });
     std::fs::remove_dir_all(d).unwrap();
 }

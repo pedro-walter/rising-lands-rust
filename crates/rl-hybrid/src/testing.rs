@@ -2,6 +2,7 @@
 //! memory and no code, and the console calls it was asked to make.
 
 use crate::core::{AsCore, Backend, Console, Core, Driver, HEAP_BASE, HostRam};
+use crate::recording::state::Cpu;
 
 /// A core whose guest memory is 2 MiB at the PE base, with a user directory nobody writes to.
 pub fn bare_core() -> Core {
@@ -35,11 +36,17 @@ pub struct Idle {
     pub core: Core,
     pub calls: Vec<Call>,
     pub fail_at: Option<u32>,
+    pub cpu: Cpu,
 }
 
 impl Idle {
     pub fn new(core: Core) -> Idle {
-        Idle { core, calls: Vec::new(), fail_at: None }
+        Idle {
+            core,
+            calls: Vec::new(),
+            fail_at: None,
+            cpu: Cpu { regs: crate::flat::RESET_REGS, fpu: crate::flat::reset_fpu() },
+        }
     }
 }
 
@@ -79,6 +86,14 @@ impl Backend for Idle {
 impl Driver for Idle {
     fn step(&mut self) -> Result<Option<u32>, Box<dyn std::error::Error>> {
         Ok(None)
+    }
+
+    fn cpu(&self) -> Cpu {
+        self.cpu
+    }
+
+    fn set_cpu(&mut self, cpu: Cpu) {
+        self.cpu = cpu;
     }
 }
 

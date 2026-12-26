@@ -5,6 +5,7 @@
 //! Strings are the guest's bytes, one `char` per byte (Latin-1), as the shims read them.
 
 use crate::heap::Heap;
+use crate::tape::Files;
 use crate::vfs::Vfs;
 use std::io::{Read, Seek, SeekFrom};
 
@@ -417,6 +418,8 @@ pub struct Imports<'a> {
     pub reported_cursor: &'a mut (i32, i32),
     /// Edge scrolling is off: `GetCursorPos` keeps the pointer out of the [`EDGE_BAND`].
     pub block_edges: bool,
+    /// A player's game is recorded or played back.
+    pub tape: Option<&'a mut Files>,
 }
 
 /// `s` as a NUL-terminated string of at most `cap` bytes (truncated, the NUL always written),
@@ -472,6 +475,14 @@ impl Imports<'_> {
         src.inspect_err(|e| eprintln!("[mci] cannot open track {n} ({}): {e}", path.display())).ok()
     }
 
+    /// Opens a file for the game.
+    fn open(&mut self, path: &str, write: bool, create: bool) -> Option<u32> {
+        match self.tape.as_deref_mut() {
+            Some(t) => t.open(self.vfs, path, write, create),
+            None => self.vfs.open(path, write, create),
+        }
+    }
+
     /// The track's length in ms, cached.
     fn cd_length_ms(&mut self, n: u32) -> Option<u64> {
         if let Some(&ms) = self.objects.cd_lengths.get(&n) {
@@ -480,6 +491,82 @@ impl Imports<'_> {
         let ms = self.cd_track_path(n).and_then(|p| crate::audio::CdSource::file_ms(&p).ok())?;
         self.objects.cd_lengths.insert(n, ms);
         Some(ms)
+    }
+
+    /// The subset of MCI string commands the game uses for CD audio. Tracks 2 and 3 of the disc
+    /// are CD audio; the extracted `trackNN.raw` files are raw 44.1 kHz stereo 16-bit, and a
+    /// `.flac`/`.ogg` rip of a track is used when present. Tracks stream from the file.
+    fn mci_string(&mut self, command: &str, reply_size: u32) -> (u32, Vec<u8>) {
+        let reply = |s: &str| if reply_size > 0 { c_string(s, reply_size as usize).1 } else { Vec::new() };
+        let words: Vec<&str> = command.split_whitespace().collect();
+        match words.as_slice() {
+            ["open", _, "type", "cdaudio", ..] | ["close", ..] => (0, Vec::new()),
+            ["stop", ..] => {
+                self.cd.lock().unwrap().cd = None;
+                (0, Vec::new())
+            }
+            ["set", _, "time", "format", fmt, ..] => {
+                self.objects.cd_tmsf = *fmt == "tmsf";
+                (0, Vec::new())
+            }
+            ["status", _, "number", "of", "tracks", ..] => (0, reply("3")),
+            ["status", _, "length", "track", n, ..] => {
+                let n: u32 = n.parse().unwrap_or(0);
+                match self.cd_length_ms(n) {
+                    // Minutes, seconds, frames (75 per second) packed as "mm:ss:ff".
+                    Some(ms) if self.objects.cd_tmsf => {
+                        let (m, s, f) = (ms / 60000, ms / 1000 % 60, ms % 1000 * 75 / 1000);
+                        (0, reply(&format!("{m:02}:{s:02}:{f:02}")))
+                    }
+                    Some(ms) => (0, reply(&ms.to_string())),
+                    None => (MCI_UNSUPPORTED, Vec::new()),
+                }
+            }
+            ["play", _, "from", from, ..] => {
+                // With the tmsf format the low byte of the position is the track number.
+                let v: u32 = from.parse().unwrap_or(0);
+                let track = if self.objects.cd_tmsf { v & 0xff } else { v };
+                match self.cd_open(track) {
+                    Some(src) => {
+                        self.cd.lock().unwrap().cd = Some(src);
+                        (0, Vec::new())
+                    }
+                    None => (MCI_UNSUPPORTED, Vec::new()),
+                }
+            }
+            _ => {
+                eprintln!("[mci] unhandled: {command}");
+                (MCI_UNSUPPORTED, Vec::new())
+            }
+        }
+    }
+
+    fn first_file(&mut self, pattern: &str) -> (u32, Vec<u8>) {
+        let mut find = self.vfs.find(pattern);
+        let Some(first) = find.entries.first() else {
+            *self.last_error = ERROR_FILE_NOT_FOUND;
+            return (INVALID, Vec::new());
+        };
+        let data = find_data(first);
+        let h = self.objects.new_handle();
+        find.next = 1;
+        self.objects.finds.insert(h, find);
+        (h, data)
+    }
+
+    fn next_file(&mut self, handle: u32) -> (u32, Vec<u8>) {
+        let next = self.objects.finds.get_mut(&handle).and_then(|f| {
+            let e = f.entries.get(f.next).cloned();
+            f.next += 1;
+            e
+        });
+        match next {
+            Some(p) => (1, find_data(&p)),
+            None => {
+                *self.last_error = ERROR_NO_MORE_FILES;
+                (0, Vec::new())
+            }
+        }
     }
 }
 
@@ -494,7 +581,12 @@ impl Win32 for Imports<'_> {
     }
 
     fn set_current_directory(&mut self, path: &str) -> u32 {
-        if self.vfs.resolve(path).is_some() {
+        let there = || self.vfs.resolve(path).is_some();
+        let there = match self.tape.as_deref_mut() {
+            Some(t) => t.flag(there),
+            None => there(),
+        };
+        if there {
             self.vfs.cwd = path.to_string();
             1
         } else {
@@ -510,7 +602,7 @@ impl Win32 for Imports<'_> {
         // whole and told of, as an empty one is (P6-64). Elsewhere the file is written over in place, and what a longer
         // one had at its end stays; but not our data, which would then be taken for the new save's (P6-41).
         create |= disposition == 5 && (self.vfs.is_slot(path) || self.vfs.has_own_data(path));
-        let h = self.vfs.open(path, write, create);
+        let h = self.open(path, write, create);
         if h.is_some() && !write && !create {
             self.notices.files_read.push(path.to_string());
         }
@@ -519,34 +611,51 @@ impl Win32 for Imports<'_> {
 
     fn set_file_pointer(&mut self, handle: u32, distance: u32, method: u32) -> u32 {
         let off = distance as i32 as i64;
-        let Some(f) = self.vfs.file(handle) else { return INVALID };
         let from = match method {
             0 => SeekFrom::Start(off.max(0) as u64),
             1 => SeekFrom::Current(off),
             _ => SeekFrom::End(off),
         };
-        match f.seek(from) {
-            Ok(p) => p as u32,
-            Err(_) => INVALID,
+        // The two fields apart, as the tape asks the files.
+        let (tape, vfs) = (self.tape.as_deref_mut(), &mut *self.vfs);
+        let mut seek = || vfs.file(handle).and_then(|f| f.seek(from).ok()).map_or(INVALID, |p| p as u32);
+        match tape.filter(|t| !t.is_games(handle)) {
+            Some(t) => t.number(seek),
+            None => seek(),
         }
     }
 
     fn close_handle(&mut self, handle: u32) -> u32 {
         // Any handle closes, as the shims always had it.
-        self.vfs.close(handle);
+        if !self.tape.as_deref_mut().is_some_and(|t| t.close(handle)) {
+            self.vfs.close(handle);
+        }
         1
     }
 
     fn read_file(&mut self, handle: u32, size: u32) -> (u32, Vec<u8>) {
-        let Some(f) = self.vfs.file(handle) else { return (0, Vec::new()) };
-        let mut data = vec![0u8; size as usize];
-        let got = f.read(&mut data).unwrap_or(0);
-        data.truncate(got);
-        (1, data)
+        let (tape, vfs) = (self.tape.as_deref_mut(), &mut *self.vfs);
+        let mut read = || {
+            let Some(f) = vfs.file(handle) else { return (0, Vec::new()) };
+            let mut data = vec![0u8; size as usize];
+            let got = f.read(&mut data).unwrap_or(0);
+            data.truncate(got);
+            (1, data)
+        };
+        match tape.filter(|t| !t.is_games(handle)) {
+            Some(t) => t.reply(read),
+            None => read(),
+        }
     }
 
     fn write_file(&mut self, handle: u32, data: &[u8]) -> (u32, u32) {
-        (1, self.vfs.write(handle, data) as u32)
+        let vfs = &mut *self.vfs;
+        let mut write = || vfs.write(handle, data) as u32;
+        let n = match self.tape.as_deref_mut() {
+            Some(t) => t.written(data.len() as u32, write),
+            None => write(),
+        };
+        (1, n)
     }
 
     // There is no console: the console calls succeed and write nothing, as the shims had it.
@@ -638,7 +747,7 @@ impl Win32 for Imports<'_> {
 
     fn lopen(&mut self, path: &str, mode: u32) -> u32 {
         let write = mode & 3 != 0;
-        let h = self.vfs.open(path, write, false);
+        let h = self.open(path, write, false);
         if h.is_some() && !write {
             self.notices.files_read.push(path.to_string());
         }
@@ -692,9 +801,6 @@ impl Win32 for Imports<'_> {
         MEMORY_STATUS
     }
 
-    /// The subset of MCI string commands the game uses for CD audio. Tracks 2 and 3 of the disc
-    /// are CD audio; the extracted `trackNN.raw` files are raw 44.1 kHz stereo 16-bit, and a
-    /// `.flac`/`.ogg` rip of a track is used when present. Tracks stream from the file.
     fn mci_send_command(&mut self, _device: u32, message: u32, _flags: u32, element: &str) -> (u32, Option<u32>) {
         let movies = &mut self.objects.movies;
         match message {
@@ -743,76 +849,38 @@ impl Win32 for Imports<'_> {
     }
 
     fn mci_send_string(&mut self, command: &str, reply_size: u32) -> (u32, Vec<u8>) {
-        let reply = |s: &str| if reply_size > 0 { c_string(s, reply_size as usize).1 } else { Vec::new() };
-        let words: Vec<&str> = command.split_whitespace().collect();
-        match words.as_slice() {
-            ["open", _, "type", "cdaudio", ..] | ["close", ..] => (0, Vec::new()),
-            ["stop", ..] => {
-                self.cd.lock().unwrap().cd = None;
-                (0, Vec::new())
-            }
-            ["set", _, "time", "format", fmt, ..] => {
-                self.objects.cd_tmsf = *fmt == "tmsf";
-                (0, Vec::new())
-            }
-            ["status", _, "number", "of", "tracks", ..] => (0, reply("3")),
-            ["status", _, "length", "track", n, ..] => {
-                let n: u32 = n.parse().unwrap_or(0);
-                match self.cd_length_ms(n) {
-                    // Minutes, seconds, frames (75 per second) packed as "mm:ss:ff".
-                    Some(ms) if self.objects.cd_tmsf => {
-                        let (m, s, f) = (ms / 60000, ms / 1000 % 60, ms % 1000 * 75 / 1000);
-                        (0, reply(&format!("{m:02}:{s:02}:{f:02}")))
-                    }
-                    Some(ms) => (0, reply(&ms.to_string())),
-                    None => (MCI_UNSUPPORTED, Vec::new()),
-                }
-            }
-            ["play", _, "from", from, ..] => {
-                // With the tmsf format the low byte of the position is the track number.
-                let v: u32 = from.parse().unwrap_or(0);
-                let track = if self.objects.cd_tmsf { v & 0xff } else { v };
-                match self.cd_open(track) {
-                    Some(src) => {
-                        self.cd.lock().unwrap().cd = Some(src);
-                        (0, Vec::new())
-                    }
-                    None => (MCI_UNSUPPORTED, Vec::new()),
-                }
-            }
-            _ => {
-                eprintln!("[mci] unhandled: {command}");
-                (MCI_UNSUPPORTED, Vec::new())
-            }
+        let said = self.mci_string(command, reply_size);
+        // What depends on the tracks there are. In a playback the music plays all the same.
+        let of_a_track = command.starts_with("play ") || command.contains(" length track ");
+        match self.tape.as_deref_mut().filter(|_| of_a_track) {
+            Some(t) => t.reply(|| said),
+            None => said,
         }
     }
 
     fn find_first_file(&mut self, pattern: &str) -> (u32, Vec<u8>) {
-        let mut find = self.vfs.find(pattern);
-        let Some(first) = find.entries.first() else {
-            *self.last_error = ERROR_FILE_NOT_FOUND;
-            return (INVALID, Vec::new());
-        };
-        let data = find_data(first);
-        let h = self.objects.new_handle();
-        find.next = 1;
-        self.objects.finds.insert(h, find);
+        let Some(t) = self.tape.take() else { return self.first_file(pattern) };
+        let playing = t.is_playing();
+        let (h, data) = t.reply(|| self.first_file(pattern));
+        if playing {
+            if h == INVALID {
+                *self.last_error = ERROR_FILE_NOT_FOUND;
+            } else {
+                self.objects.new_handle();
+            }
+        }
+        self.tape = Some(t);
         (h, data)
     }
 
     fn find_next_file(&mut self, handle: u32) -> (u32, Vec<u8>) {
-        let next = self.objects.finds.get_mut(&handle).and_then(|f| {
-            let e = f.entries.get(f.next).cloned();
-            f.next += 1;
-            e
-        });
-        match next {
-            Some(p) => (1, find_data(&p)),
-            None => {
-                *self.last_error = ERROR_NO_MORE_FILES;
-                (0, Vec::new())
-            }
+        let Some(t) = self.tape.take() else { return self.next_file(handle) };
+        let (found, data) = t.reply(|| self.next_file(handle));
+        if found == 0 {
+            *self.last_error = ERROR_NO_MORE_FILES;
         }
+        self.tape = Some(t);
+        (found, data)
     }
 
     fn find_close(&mut self, handle: u32) -> u32 {
@@ -981,11 +1049,16 @@ impl Win32 for Imports<'_> {
 
     fn delete_file(&mut self, path: &str) -> u32 {
         // Installed files and mods stay, wherever they are: the game's own are in the user directory.
-        self.vfs.delete(path) as u32
+        let vfs = &*self.vfs;
+        let delete = || vfs.delete(path);
+        match self.tape.as_deref_mut() {
+            Some(t) => t.flag(delete) as u32,
+            None => delete() as u32,
+        }
     }
 
     fn open_file(&mut self, path: &str, flags: u32) -> u32 {
-        let h = self.vfs.open(path, flags & 3 != 0, flags & 0x1000 != 0);
+        let h = self.open(path, flags & 3 != 0, flags & 0x1000 != 0);
         if h.is_some() && flags & 0x1003 == 0 {
             self.notices.files_read.push(path.to_string());
         }
@@ -1026,6 +1099,7 @@ mod tests {
             cursor: &mut cursor,
             reported_cursor: &mut (3, 100),
             block_edges: false,
+            tape: None,
         };
 
         std::fs::write(dir.join("install").join("T.INI"), "[TEXTE]\n0012=Hello\n").unwrap();
@@ -1165,6 +1239,7 @@ mod tests {
             cursor,
             reported_cursor: reported,
             block_edges: false,
+            tape: None,
         }
     }
 

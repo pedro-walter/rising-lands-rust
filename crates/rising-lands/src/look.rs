@@ -34,6 +34,7 @@ const BG: [u8; 4] = [20, 12, 8, 255];
 const GOLD: [u8; 4] = [220, 170, 90, 255];
 const TEXT: [u8; 4] = [230, 200, 140, 255];
 const DIM: [u8; 4] = [120, 90, 50, 255];
+const GREY: [u8; 4] = [120, 120, 120, 255];
 const WHITE: [u8; 4] = [255, 255, 255, 255];
 
 /// What a text is, which says its font.
@@ -56,6 +57,8 @@ pub enum Ink {
     Chosen,
     /// Less important, or not to be changed.
     Dim,
+    /// Without colour: cannot be used.
+    Grey,
 }
 
 /// The ink of something that is selected or not.
@@ -246,6 +249,20 @@ fn advance(c: char) -> usize {
     glyph_of(c).unwrap_or(SPACE)
 }
 
+/// A dot of a letter in its ink; red letters are drawn as they are.
+fn inked([r, g, b, a]: [u8; 4], ink: Ink) -> [u8; 4] {
+    let part = |v: u32, hundredths: u32| (v * hundredths / 100) as u8;
+    let [red, green, blue] = [r, g, b].map(u32::from);
+    match ink {
+        Ink::Plain | Ink::Chosen => [r, g, b, a],
+        Ink::Dim => [part(red, 72), part(green, 72), part(blue, 72), a],
+        Ink::Grey => {
+            let v = part((red * 30 + green * 59 + blue * 11) / 100, 62);
+            [v, v, v, a]
+        }
+    }
+}
+
 /// The size of the 5x7 font for a face.
 fn plain_scale(face: Face) -> usize {
     match face {
@@ -261,6 +278,7 @@ fn plain_colour(face: Face, ink: Ink) -> [u8; 4] {
         (Face::Title, _) | (_, Ink::Chosen) => WHITE,
         (Face::Note, Ink::Dim) => GOLD,
         (_, Ink::Dim) => DIM,
+        (_, Ink::Grey) => GREY,
         (_, Ink::Plain) => TEXT,
     }
 }
@@ -278,6 +296,10 @@ pub fn help_top(h: usize) -> i32 {
 /// The width of a gauge, two pixels for each hundredth.
 pub const GAUGE_W: i32 = 200;
 pub const GAUGE_H: i32 = 14;
+/// The width of the strip of a playback.
+const STRIP_W: i32 = 480;
+/// The width of the game's small map, at the top left, which it leaves free.
+const SMALL_MAP: i32 = 130;
 /// A gauge has ten of these.
 const CELL: i32 = GAUGE_W / 10;
 
@@ -335,9 +357,7 @@ impl Pen<'_> {
         for c in text.chars() {
             if let Some(g) = glyph_of(c).map(|i| &drawn[i]) {
                 for (i, &px) in g.px.iter().enumerate().filter(|(_, p)| p[3] != 0) {
-                    let [r, g_, b, a] = px;
-                    let dim = |v: u8| if ink == Ink::Dim { (u32::from(v) * 72 / 100) as u8 } else { v };
-                    self.put(x + (i % g.w) as i32, y + (i / g.w) as i32, [dim(r), dim(g_), dim(b), a]);
+                    self.put(x + (i % g.w) as i32, y + (i / g.w) as i32, inked(px, ink));
                 }
             }
             x += plain[advance(c)].w as i32;
@@ -521,6 +541,24 @@ impl Pen<'_> {
             typed.remove(0);
         }
         self.text(field.x + 8, field.y + 4, &typed, Face::Head, Ink::Plain);
+    }
+
+    /// The strip at the top while a recording plays: `left`, a gauge with `percent` of it full, `right`, and below
+    /// them `help`, if there is any.
+    pub fn progress(&mut self, left: &str, percent: u8, right: &str, help: Option<&str>) {
+        let line = self.look.line(Face::Entry);
+        let w = self.w as i32;
+        let x = ((w - STRIP_W) / 2).max(SMALL_MAP + 8).min(w - STRIP_W - 8);
+        let r = Rect::new(x, 6, STRIP_W, 34 + if help.is_some() { line + 2 } else { 0 });
+        self.panel(r);
+        self.carve(Rect::new(r.x + 6, r.y + 6, r.w - 12, 22));
+        let (y, side) = (r.y + 9, (STRIP_W - GAUGE_W) / 2 - 8);
+        self.fitted(r.x + 8 + side / 2, y, left, Face::Entry, Ink::Plain, side - 8);
+        self.gauge(r.x + (r.w - GAUGE_W) / 2, y + 1, percent, false);
+        self.fitted(r.x + r.w - 8 - side / 2, y, right, Face::Entry, Ink::Plain, side - 8);
+        if let Some(t) = help {
+            self.fitted(r.x + r.w / 2, r.y + 31, t, Face::Note, Ink::Plain, r.w - 16);
+        }
     }
 
     /// A notice: a strip of the stone at the top, or without it the flat one in the corner.

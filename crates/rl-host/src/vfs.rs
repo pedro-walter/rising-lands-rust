@@ -10,6 +10,7 @@ use std::{
     collections::HashMap,
     fs::{self, File},
     io::Write,
+    io::{Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 
@@ -53,6 +54,8 @@ struct Open {
     /// A slot being written: it takes the place of the file it stands for once it is closed.
     new: Option<PathBuf>,
     failed: bool,
+    /// One of the game's or a mod's, open to be read: its full name.
+    game: Option<String>,
 }
 
 pub struct Find {
@@ -212,6 +215,64 @@ impl Vfs {
         Some(lookup(&cur, last).unwrap_or_else(|| cur.join(last)))
     }
 
+    /// The file that a playback reads for `path`: the game's or a mod's, whatever the player's directory has.
+    pub fn game_file(&self, path: &str) -> Option<PathBuf> {
+        let (drive, comps) = self.below_root(path);
+        let modded = self.mods.get(drive, &comps).map(Path::to_path_buf);
+        modded.or_else(|| self.original(drive, &comps)).map(|p| self.read_path(p))
+    }
+
+    /// Opens a file of the host to read.
+    pub(crate) fn open_host(&mut self, path: &Path, game: Option<String>) -> Option<u32> {
+        let file = File::open(path).ok()?;
+        let h = self.take_handle();
+        self.files.insert(h, Open { file, new: None, failed: false, game });
+        Some(h)
+    }
+
+    /// The name of a file from the root of its drive, wherever the game is.
+    pub(crate) fn full_name(&self, path: &str) -> String {
+        let (drive, comps) = self.normalize(path);
+        format!("{drive}:\\{}", comps.join("\\"))
+    }
+
+    /// The game's files that are open, by handle: their names and the positions in them.
+    pub fn open_game_files(&self) -> Vec<(u32, String, u64)> {
+        let mut v: Vec<_> = self
+            .files
+            .iter()
+            .filter_map(|(h, o)| Some((*h, o.game.clone()?, (&o.file).stream_position().ok()?)))
+            .collect();
+        v.sort_unstable();
+        v
+    }
+
+    /// Has just these files open, as [`Vfs::open_game_files`] told of them. False if one is not there.
+    pub fn reopen_game_files(&mut self, files: Vec<(u32, String, u64)>) -> bool {
+        self.files.clear();
+        files.into_iter().all(|(h, name, at)| {
+            let file = self.game_file(&name).and_then(|p| File::open(p).ok());
+            let Some(file) = file.filter(|mut f| f.seek(SeekFrom::Start(at)).is_ok()) else { return false };
+            self.files.insert(h, Open { file, new: None, failed: false, game: Some(name) });
+            true
+        })
+    }
+
+    /// A handle, with no file behind it yet.
+    pub(crate) fn take_handle(&mut self) -> u32 {
+        self.next_handle += 4;
+        self.next_handle - 4
+    }
+
+    /// The handle that the next file opened gets: the game keeps it in its memory.
+    pub fn next_handle(&self) -> u32 {
+        self.next_handle
+    }
+
+    pub fn set_next_handle(&mut self, h: u32) {
+        self.next_handle = h;
+    }
+
     pub fn open(&mut self, path: &str, write: bool, create: bool) -> Option<u32> {
         let mut new = None;
         let file = if write || create {
@@ -231,9 +292,9 @@ impl Vfs {
         } else {
             File::open(self.patched(self.resolve(path)?)).ok()?
         };
-        let h = self.next_handle;
-        self.next_handle += 4;
-        self.files.insert(h, Open { file, new, failed: false });
+        let game = (!write && !create && self.user_file(path).is_none()).then(|| self.full_name(path));
+        let h = self.take_handle();
+        self.files.insert(h, Open { file, new, failed: false, game });
         Some(h)
     }
 
@@ -327,7 +388,12 @@ impl Vfs {
         }
         let dir = self.overlay.join(".textfix");
         let dst = dir.join(&name);
-        if changed && fs::create_dir_all(&dir).is_ok() && fs::write(&dst, data).is_ok() { dst } else { src }
+        if !changed {
+            return src;
+        }
+        // The settings are asked for more than a thousand times when the game starts, and writing is slow.
+        let there = fs::read(&dst).is_ok_and(|old| old == data);
+        if there || (fs::create_dir_all(&dir).is_ok() && fs::write(&dst, data).is_ok()) { dst } else { src }
     }
 
     pub fn file(&mut self, h: u32) -> Option<&mut File> {
@@ -344,7 +410,7 @@ impl Vfs {
 
     /// Closes a file. A slot that was written takes its place now, unless a write failed.
     pub fn close(&mut self, h: u32) -> bool {
-        let Some(Open { file, new, failed }) = self.files.remove(&h) else { return false };
+        let Some(Open { file, new, failed, game: _ }) = self.files.remove(&h) else { return false };
         if let Some(dst) = new {
             let unfinished = campaign::unfinished(&dst);
             let whole = !failed && file.sync_all().is_ok();

@@ -10,6 +10,7 @@ pub mod dsound;
 pub mod heap;
 pub mod ini;
 pub mod mods;
+pub mod tape;
 mod texts;
 pub mod vfs;
 pub mod win32;

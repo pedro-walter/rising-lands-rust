@@ -117,10 +117,12 @@ fn dplay_message(c: &Core, args: &[&str]) -> Option<Message> {
 
 /// Runs one console command; the returned text is shown to the user.
 pub fn run(uc: &mut (impl Console + ?Sized), line: &str) -> String {
+    crate::recording::note_command(uc.core_mut(), line);
     crate::lockstep::note_command(uc.core_mut(), line);
     // The commands work on guest memory; the ports they call get the structs ([`Console`]).
     let exported = uc.core_mut().export_state();
     let out = run_in_memory(uc, line);
+    crate::recording::after_step(uc.core_mut());
     if exported {
         uc.core_mut().import_state();
     }
