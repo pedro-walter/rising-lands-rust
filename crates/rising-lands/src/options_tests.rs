@@ -87,6 +87,10 @@ fn in_a_campaign_the_notes_say_when_a_change_counts() {
     assert_eq!(notes(fixed, true), [NEXT_LOAD, THIS_MISSION]);
     assert_eq!(notes(original, true), [NEXT_LOAD, THIS_MISSION, now, ORIGINAL_FREEZES]);
     assert_eq!(notes(fixed, false), [NEXT_LOAD]);
+    // A skirmish, for which no campaign is open.
+    let o =
+        Options { running: FIXED, campaign: true, new_campaigns: true, mission: true, skirmish: true, ..game_page(0) };
+    assert_eq!(o.notes(&Prefs { rules: fixed, ..Prefs::default() })[1..], [NEW_CAMPAIGNS, THIS_SKIRMISH]);
     assert_eq!(notes(original, false), [NEXT_LOAD, ORIGINAL_FREEZES], "in the menu no rules are in use");
 }
 

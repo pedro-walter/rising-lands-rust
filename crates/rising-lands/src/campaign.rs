@@ -4,6 +4,9 @@
 //!
 //! A campaign has its own rules, and `campaign.txt` says under which each save was made (P6-59). A change counts from
 //! the next load or mission: [`Keeper::tell`] gives the core what it needs for that (`rl_hybrid::rules_ahead`).
+//!
+//! A skirmish (P6-48) has slots of its own, [`Campaign::skirmishes`], from the moment it begins or is loaded, wherever
+//! it was saved. It is played to its end by the rules it began with, and has neither checkpoint nor autosaves.
 
 use rl_game::campaign_menu;
 use rl_game::layout::misc::SELECTION_BYTE;
@@ -11,7 +14,7 @@ use rl_game::layout::objectives::{OBJECTIVES_MET, RIVALS_IN_ZONE};
 use rl_game::layout::{CAMPAIGN_MISSION, SCREEN_ID};
 use rl_game::port::Began;
 use rl_game::rules::{Profile, Rules};
-use rl_hybrid::campaign::{Campaign, NO_MISSION, Writer, seconds, write_whole};
+use rl_hybrid::campaign::{Campaign, NO_MISSION, SKIRMISH, Writer, seconds, write_whole};
 use rl_hybrid::rules_ahead::CampaignRules;
 use rl_hybrid::{core::Core, lockstep, netsync, snapshot, vfs::Slots};
 use std::path::Path;
@@ -23,14 +26,25 @@ const GAME: u8 = 0x12;
 pub const FAILED: &str = "Não foi possível gravar a partida";
 /// Told after a load and at the start of a mission: the rules the game goes on by. Texts of the owner, 2026-12-23.
 pub const NOTICE: &str = "Regras desta campanha: ";
+/// The same in a skirmish.
+pub const NOTICE_SKIRMISH: &str = "Regras deste jogo: ";
 /// The most a frame counts for: the time of a game that stood still is not time played.
 const LONGEST_FRAME: Duration = Duration::from_secs(1);
 
+/// What is played, as far as its saves go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Playing {
+    /// Nothing: the player is in the menus.
+    Nothing,
+    /// A campaign: opened from the campaign screens, or from the start in a run without them.
+    Campaign,
+    Skirmish,
+}
+
 pub struct Keeper {
-    /// The campaign being played; with none open the one the game makes by itself, whose slots a skirmish is saved in.
+    /// The campaign being played, or the skirmishes' folder; with nothing played the one the game makes by itself.
     campaign: Campaign,
-    /// Whether one is open: from the campaign screens, or from the start in a run without them.
-    open: bool,
+    playing: Playing,
     writer: Writer,
     /// The time played since the last autosave, or since the game began.
     played: Duration,
@@ -50,7 +64,7 @@ impl Keeper {
         let mut k = Keeper {
             last_autosave: 0,
             campaign: Campaign::automatic(userdir),
-            open: true,
+            playing: Playing::Campaign,
             writer: Writer::default(),
             played: Duration::ZERO,
             last: Duration::ZERO,
@@ -61,23 +75,35 @@ impl Keeper {
         k
     }
 
-    /// Goes over to `campaign`, which the game is about to begin or load.
+    /// Goes over to `campaign`, which the game is about to begin or load, or to the skirmishes' folder.
     pub fn open(&mut self, core: &mut Core, campaign: Campaign) {
-        (self.campaign, self.open) = (campaign, true);
+        self.playing = if campaign.is_skirmishes() { Playing::Skirmish } else { Playing::Campaign };
+        self.campaign = campaign;
         self.settle_in(core);
     }
 
-    /// The player has left the campaign for the menus.
+    /// The player has left the campaign or the skirmish for the menus.
     pub fn close(&mut self, core: &mut Core) {
         self.wait(core);
         self.campaign = Campaign::automatic(&core.vfs.overlay);
-        self.open = false;
+        self.playing = Playing::Nothing;
         core.vfs.stand_in = None;
         self.settle_in(core);
     }
 
+    /// The same in a run without the campaign screens, where the automatic campaign is always open.
+    pub fn close_skirmish(&mut self, core: &mut Core) {
+        self.close(core);
+        self.playing = Playing::Campaign;
+    }
+
+    /// Whether a campaign is open.
     pub fn is_open(&self) -> bool {
-        self.open
+        self.playing == Playing::Campaign
+    }
+
+    pub fn is_skirmish(&self) -> bool {
+        self.playing == Playing::Skirmish
     }
 
     /// Puts the slots of [`Keeper::campaign`] in place, and takes up its saves where they are.
@@ -113,6 +139,7 @@ impl Keeper {
             saves: self.campaign.made.iter().filter_map(|m| Some((m.print, Rules::parse(&m.rules)?))).collect(),
             rivals: self.campaign.made.iter().filter_map(|m| Some((m.print, m.rivals?))).collect(),
             others: self.campaign.unlisted.as_ref().and_then(parse),
+            keep: self.is_skirmish() && self.fixed.is_none(),
         });
     }
 
@@ -152,18 +179,21 @@ impl Keeper {
         if let Some(how) = core.began.take() {
             // The game has read it. From now on the slot is the campaign's own again.
             core.vfs.stand_in = None;
-            // A skirmish without a campaign: a mission loaded from its pause menu is one of the automatic campaign.
-            self.open |= CAMPAIGN_MISSION.get(core) < NO_MISSION;
+            self.go_with_the_game(core);
             self.started = how == Began::Mission;
             self.played = Duration::ZERO;
-            self.campaign.played = seconds(SystemTime::now());
-            if self.campaign.created == 0 {
-                self.campaign.created = self.campaign.played;
+            // The skirmishes' folder is only made for a save.
+            if !self.is_skirmish() {
+                self.campaign.played = seconds(SystemTime::now());
+                if self.campaign.created == 0 {
+                    self.campaign.created = self.campaign.played;
+                }
+                self.store();
             }
-            self.store();
-            if self.fixed.is_none() && CAMPAIGN_MISSION.get(core) < NO_MISSION {
+            if self.fixed.is_none() && (self.is_skirmish() || CAMPAIGN_MISSION.get(core) < NO_MISSION) {
                 let rules = if core.rules.profile == Profile::Fixed { "corrigidas" } else { "originais" };
-                core.ui.toast(format!("{NOTICE}{rules}"));
+                let notice = if self.is_skirmish() { NOTICE_SKIRMISH } else { NOTICE };
+                core.ui.toast(format!("{notice}{rules}"));
             }
         }
         for slot in std::mem::take(&mut core.vfs.saved) {
@@ -190,6 +220,22 @@ impl Keeper {
             self.last_autosave = self.last_autosave.saturating_add(1);
             let (campaign, n) = (self.campaign.clone(), self.last_autosave);
             self.write(core, "autosave", &Campaign::autosave_name(n), move |data| campaign.autosave(n, data));
+        }
+    }
+
+    /// A game has begun: a skirmish goes on in the slots of the skirmishes, also one loaded from those of a campaign,
+    /// which has it from before they had their own; a mission loaded from a skirmish's pause menu, whose slots can
+    /// only have it from somewhere else, is one of the automatic campaign.
+    fn go_with_the_game(&mut self, core: &mut Core) {
+        let mission = CAMPAIGN_MISSION.get(core);
+        let userdir = core.vfs.overlay.clone();
+        match self.playing {
+            Playing::Skirmish if mission < NO_MISSION => self.open(core, Campaign::automatic(&userdir)),
+            Playing::Nothing | Playing::Campaign if mission == SKIRMISH => {
+                self.open(core, Campaign::skirmishes(&userdir));
+            }
+            Playing::Nothing if mission < NO_MISSION => self.playing = Playing::Campaign,
+            _ => {}
         }
     }
 
@@ -248,6 +294,11 @@ pub fn in_menus(core: &mut Core) -> bool {
 /// Whether a mission is on the screen, or a screen over it: the pause menu, the lists of saved games, the mission's text.
 pub fn on_screen(core: &mut Core) -> bool {
     core.with_memory(|c| matches!(SCREEN_ID.get(c), GAME | 0x10 | 0xc | 0xe | 0x17))
+}
+
+/// Whether what is played is a skirmish.
+pub fn in_skirmish(core: &mut Core) -> bool {
+    core.with_memory(|c| CAMPAIGN_MISSION.get(c) == SKIRMISH)
 }
 
 #[cfg(test)]

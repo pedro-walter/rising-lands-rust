@@ -88,6 +88,8 @@ const NEW_CAMPAIGNS: &str = "Vale para as campanhas novas - as que já existem f
 /// In a campaign. These three are the owner's texts, 2026-12-23.
 const NEXT_LOAD: &str = "A mudança vale ao carregar um jogo salvo ou ao começar uma missão";
 const THIS_MISSION: &str = "Esta missão continua com as regras de agora";
+/// The same in a skirmish (P6-48).
+const THIS_SKIRMISH: &str = "Este jogo personalizado continua com as regras de agora";
 pub const ORIGINAL_FREEZES: &str = "Atenção: as regras originais têm erros que podem travar o jogo. Salve sempre";
 pub const FROM_ENV: &str = "Regras definidas por RL_RULES nesta execução";
 const NOT_APPLYING: &str = "Não se aplica";
@@ -218,6 +220,8 @@ pub struct Options {
     pub new_campaigns: bool,
     /// A mission is under way, which keeps the rules it has.
     pub mission: bool,
+    /// That is a skirmish.
+    pub skirmish: bool,
     /// Drawn on the menus' wall, not as a panel.
     pub wall: bool,
     /// Whether that is only over the list of the game's menu, which is what the frame shows.
@@ -425,7 +429,7 @@ impl Options {
         };
         lines.push(when.into());
         if self.campaign && self.mission {
-            lines.push(THIS_MISSION.into());
+            lines.push(if self.skirmish { THIS_SKIRMISH } else { THIS_MISSION }.into());
         }
         // Between two missions of a campaign no rules are in use.
         if p.chosen_rules(self.running.profile) != self.running && (self.mission || !self.campaign) {

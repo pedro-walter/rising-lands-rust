@@ -360,6 +360,7 @@ impl Frontend {
                     campaign: self.campaign.is_some(),
                     new_campaigns: self.campaign == Some(false),
                     mission,
+                    skirmish: mission && crate::campaign::in_skirmish(m.core_mut()),
                     ..Options::default()
                 });
             }

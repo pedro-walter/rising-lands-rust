@@ -924,11 +924,14 @@ pub fn load_scroll_text(ctx: &mut Ctx, n: u8) {
         }
         SCROLL_LIST_POS.set(ctx, 0);
         crate::crt::string::memset(ctx, TEXT, 0, 0x3e80);
-        if !opened(ctx, esp, 0x494f03) {
+        if let Some(own) = crate::skirmish::texts::page(ctx) {
+            ctx.wr_bytes(TEXT, &own);
+        } else if opened(ctx, esp, 0x494f03) {
+            read(ctx, TEXT, 0x3e80);
+            savefile::close_open(ctx);
+        } else {
             return;
         }
-        read(ctx, TEXT, 0x3e80);
-        savefile::close_open(ctx);
         SCROLL_LIST_END.set(ctx, 0);
         SCROLL_LIST_MOVED.set(ctx, 1);
         ctx.wr32(LIST, TEXT);

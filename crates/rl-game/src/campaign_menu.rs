@@ -1,6 +1,6 @@
 //! The campaigns in the one-player menu (P6-51): NOVA CAMPANHA and CONTINUAR CAMPANHA stand where the original
-//! has a new game and its list of saved games. The screens behind them (a name, the list, what to load) are the
-//! host's; it leaves what was chosen in them in [`crate::bridge::State::campaign`]. A host without campaigns
+//! has a new game and its list of saved games, and below them JOGO PERSONALIZADO, a skirmish ([`crate::skirmish`],
+//! P6-48). The screens behind them (a name, the list, what to load) are the host's; it leaves what was chosen in them in [`crate::bridge::State::campaign`]. A host without campaigns
 //! ([`crate::port::Backend::campaign_screens`]: a recording, a replay, a scripted run) has the original's menu.
 
 use crate::layout::misc::SELECTION_BYTE;
@@ -13,8 +13,9 @@ pub const SCREEN: u8 = 3;
 /// Its entries, by what [`crate::port::Backend::campaign_chosen`] is told.
 pub const NEW: u8 = 0;
 pub const CONTINUE: u8 = 1;
+pub const SKIRMISH: u8 = 2;
 /// Their texts, in the game's code page (which these letters need nothing of).
-const TEXTS: [&str; 2] = ["NOVA CAMPANHA", "CONTINUAR CAMPANHA"];
+const TEXTS: [&str; 3] = ["NOVA CAMPANHA", "CONTINUAR CAMPANHA", "JOGO PERSONALIZADO"];
 
 /// What the player chose in the host's screens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,7 +84,7 @@ mod tests {
         assert_eq!(list(&mut s), TEXTS);
         // Choosing one is told, and the game stays in the menu, its campaign as it was.
         CAMPAIGN_MISSION.set(&mut s.ctx(), 7);
-        for entry in [CONTINUE, NEW] {
+        for entry in [CONTINUE, NEW, SKIRMISH] {
             let owner = LIST_OWNER.get(&s.ctx());
             menu::choose(&mut s.ctx(), owner, SCREEN, entry.into());
             assert_eq!(s.d.b.campaign_chosen.pop(), Some(entry));

@@ -1171,6 +1171,36 @@ fn the_page_of_a_mission_is_split_into_lines() {
     assert_eq!(page(c)[0], "", "though its text is cleared");
 }
 
+/// There is no file with a text for a skirmish: with our texts it has one, which says what is to be done.
+#[test]
+fn the_page_of_a_skirmish_says_what_to_do() {
+    use crate::skirmish::{MISSION, Setup, furnish, pretend};
+    let mut d = game_disk("page-skirmish");
+    d.b.own_texts = true;
+    let mut ctx = d.b.ctx();
+    let c = &mut ctx;
+    let lines = |c: &mut Ctx, mission: u8| {
+        SCROLL_LIST_END.set(c, 0);
+        load_scroll_text(c, mission);
+        page(c).into_iter().filter(|l| !l.is_empty()).collect::<Vec<_>>()
+    };
+    assert_eq!(lines(c, MISSION), Vec::<String>::new(), "no skirmish is played");
+    let set = |c: &mut Ctx, words: &str| {
+        player(1).set_controller(c, 2);
+        c.state_mut().skirmish = Setup::parse(words);
+        furnish(c, PAGE_NAME);
+        pretend(c, MISSION);
+    };
+    set(c, "CRANE 1 tech");
+    let all_known = lines(c, MISSION);
+    assert!(all_known.iter().any(|l| l.starts_with("Destrua")), "{all_known:?}");
+    assert_eq!(SCROLL_LIST_END.get(c), 18, "a whole page");
+    set(c, "CRANE 1");
+    let research = lines(c, MISSION);
+    assert_eq!(research[..all_known.len()], all_known);
+    assert_eq!(research.last().unwrap(), "Escolha ao lado a \u{e1}rea de pesquisa.");
+}
+
 #[test]
 fn the_script_of_the_computer_clans_has_a_fixed_name() {
     let mut d = disk("script");

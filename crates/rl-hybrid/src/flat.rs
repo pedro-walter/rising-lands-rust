@@ -535,6 +535,10 @@ impl Backend for FlatBackend<'_, '_> {
         self.link.with(|st| st.core.campaign_screens)
     }
 
+    fn own_texts(&mut self) -> bool {
+        self.link.with(|st| st.core.vfs.own_texts)
+    }
+
     fn campaign_chosen(&mut self, entry: u8) {
         self.link.with(|st| st.core.campaign_chosen = Some(entry));
     }
