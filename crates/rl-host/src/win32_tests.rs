@@ -26,6 +26,7 @@ fn fixed_answers_heap_blocks_and_file_handles() {
         cursor: &mut cursor,
         reported_cursor: &mut reported,
         block_edges: false,
+        tape: None,
     };
     let mut heap = Heap::default();
 

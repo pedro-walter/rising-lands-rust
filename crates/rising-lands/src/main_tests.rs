@@ -3,6 +3,7 @@
 use super::*;
 use rl_game::campaign_menu;
 use rl_game::rules::Profile;
+use rl_hybrid::recording::state::Cpu;
 use rl_hybrid::{
     core::{AsCore, Backend, Console, Window as GuestWindow, rd_bytes, wr_bytes, wr32},
     testing::{Idle, com_core},
@@ -80,6 +81,14 @@ impl Driver for Scripted {
             None => Ok(None),
         }
     }
+
+    fn cpu(&self) -> Cpu {
+        self.idle.cpu()
+    }
+
+    fn set_cpu(&mut self, cpu: Cpu) {
+        self.idle.set_cpu(cpu);
+    }
 }
 
 fn tmp(tag: &str) -> PathBuf {
@@ -98,7 +107,7 @@ fn vars<'a>(v: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 
 }
 
 fn launch(skip_intro: bool, mission: Option<u32>, new_game: bool, rest: &[&str]) -> Launch {
-    Launch { skip_intro, mission, new_game, skirmish: None, args: args(rest) }
+    Launch { skip_intro, mission, new_game, skirmish: None, record: false, play: None, args: args(rest) }
 }
 
 #[test]

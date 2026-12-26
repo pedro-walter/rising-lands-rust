@@ -19,6 +19,7 @@
 
 use crate::core::{AsCore, Backend as HostBackend, CALL_TRAP, Console, Core, Driver};
 use crate::natives::Natives;
+use crate::recording::state::Cpu;
 use corosensei::stack::DefaultStack;
 use corosensei::{Coroutine, CoroutineResult, Yielder};
 use rl_game::bridge::{Ref, State};
@@ -169,6 +170,7 @@ impl FlatMachine {
         if let Some(f) = &self.st.failure {
             return Err(format!("flat machine stopped: {f}").into());
         }
+        crate::recording::before_step(self);
         crate::lockstep::before_step(self);
         self.st.core.import_state();
         let entry = self.entry;
@@ -187,6 +189,7 @@ impl FlatMachine {
             self.game = None;
         }
         crate::lockstep::after_step(&mut self.st.core);
+        crate::recording::after_step(&mut self.st.core);
         if let Some(f) = &self.st.failure {
             return Err(format!("flat machine stopped: {f}").into());
         }
@@ -225,6 +228,14 @@ impl HostBackend for FlatMachine {
 impl Driver for FlatMachine {
     fn step(&mut self) -> Result<Option<u32>, Box<dyn Error>> {
         FlatMachine::step(self)
+    }
+
+    fn cpu(&self) -> Cpu {
+        Cpu { regs: self.st.regs, fpu: self.st.fpu }
+    }
+
+    fn set_cpu(&mut self, cpu: Cpu) {
+        (self.st.regs, self.st.fpu) = (cpu.regs, cpu.fpu);
     }
 }
 

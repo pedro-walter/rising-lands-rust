@@ -32,6 +32,17 @@ pub struct GroupPress {
 }
 
 impl GroupPress {
+    /// All of it as numbers, for a recording of the game (P6-46).
+    pub fn to_words(self) -> [u32; 5] {
+        let (digit, tick) = self.last.unwrap_or_default();
+        [self.held.into(), self.fresh.into(), self.last.is_some().into(), digit.into(), tick]
+    }
+
+    pub fn from_words([held, fresh, pressed, digit, tick]: [u32; 5]) -> GroupPress {
+        let last = (pressed != 0).then_some((digit as u8, tick));
+        GroupPress { held: held as u16, fresh: fresh as u16, last }
+    }
+
     /// Takes `key`; true when it is the second press of a double press.
     pub fn key(&mut self, key: GroupKey) -> bool {
         let bit = |d: u8| 1u16 << (d & 0xf);

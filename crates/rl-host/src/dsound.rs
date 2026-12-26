@@ -10,6 +10,7 @@
 use crate::audio::{Kind, Shared, Voice};
 use crate::com::{Guest, Interface};
 use crate::heap::Heap;
+use crate::tape::Sounds;
 use rl_mem::Mem;
 use std::collections::HashMap;
 
@@ -172,6 +173,8 @@ pub struct Host<'a, M: Mem> {
     pub objects: &'a mut Objects,
     pub mixer: &'a Shared,
     pub guest: Guest<'a, M>,
+    /// A player's game is recorded or played back.
+    pub tape: Option<&'a mut Sounds>,
 }
 
 impl<M: Mem> Host<'_, M> {
@@ -291,11 +294,17 @@ impl<M: Mem> DirectSound for Host<'_, M> {
             v.playing = true;
             v.looping = flags & PLAY_LOOPING != 0;
         });
+        if let Some(t) = self.tape.as_deref_mut() {
+            t.set(buffer, STATUS_PLAYING | if flags & PLAY_LOOPING != 0 { STATUS_LOOPING } else { 0 });
+        }
         DS_OK
     }
 
     fn stop(&mut self, buffer: u32) -> u32 {
         self.voice(buffer, |v| v.playing = false);
+        if let Some(t) = self.tape.as_deref_mut() {
+            t.set(buffer, 0);
+        }
         DS_OK
     }
 
@@ -319,6 +328,9 @@ impl<M: Mem> DirectSound for Host<'_, M> {
                 status = STATUS_PLAYING | if v.looping { STATUS_LOOPING } else { 0 };
             }
         });
+        if let Some(t) = self.tape.as_deref_mut() {
+            status = t.status(buffer, status);
+        }
         (DS_OK, status)
     }
 
@@ -330,6 +342,9 @@ impl<M: Mem> DirectSound for Host<'_, M> {
             // The buffer no longer plays, and its samples' memory is given back with the last
             // of the duplicates that share it.
             self.mixer.lock().unwrap().voices.remove(&object);
+            if let Some(t) = self.tape.as_deref_mut() {
+                t.forget(object);
+            }
             if !self.objects.buffers.values().any(|o| o.mem == b.mem) {
                 heap.free(b.mem);
             }
@@ -371,7 +386,7 @@ mod tests {
 
         fn run<R>(&mut self, f: impl FnOnce(&mut Host<'_, &mut Flat>, &mut Heap) -> R) -> R {
             let guest = Guest::new(&mut self.com, &mut self.mem);
-            let mut h = Host { objects: &mut self.objects, mixer: &self.mixer, guest };
+            let mut h = Host { objects: &mut self.objects, mixer: &self.mixer, guest, tape: None };
             f(&mut h, &mut self.heap)
         }
 

@@ -186,6 +186,7 @@ pub fn poll_message(c: &mut Core, blocking: bool, remove: bool) -> (u32, Option<
     c.yielded_idle = true;
     c.idle_frames += 1;
     crate::lockstep::end_frame(c);
+    crate::recording::end_frame(c);
     if blocking {
         // Nothing to wait for in a headless run: idle message.
         (1, Some([0x1000, 0, 0, 0, 0, 0, 0]))

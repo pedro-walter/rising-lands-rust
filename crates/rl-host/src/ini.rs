@@ -8,6 +8,8 @@ use std::collections::HashMap;
 #[derive(Default)]
 pub struct IniCache {
     files: HashMap<String, String>,
+    /// The files read so far, as the game named them.
+    pub names: std::collections::BTreeSet<String>,
 }
 
 impl IniCache {
@@ -34,6 +36,7 @@ impl IniCache {
                 }
             }
             self.files.insert(cache_key.clone(), out);
+            self.names.insert(file.to_string());
         }
         let want = format!("{}\u{1}{}\u{1}", app.to_ascii_lowercase(), key.to_ascii_lowercase());
         let blob = &self.files[&cache_key];

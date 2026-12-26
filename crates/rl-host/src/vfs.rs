@@ -206,6 +206,36 @@ impl Vfs {
         Some(lookup(&cur, last).unwrap_or_else(|| cur.join(last)))
     }
 
+    /// The file that a playback reads for `path`: the game's or a mod's, whatever the player's directory has.
+    pub fn game_file(&self, path: &str) -> Option<PathBuf> {
+        let (drive, comps) = self.below_root(path);
+        let modded = self.mods.get(drive, &comps).map(Path::to_path_buf);
+        modded.or_else(|| self.original(drive, &comps)).map(|p| self.read_path(p))
+    }
+
+    /// Opens a file of the host to read.
+    pub(crate) fn open_host(&mut self, path: &Path) -> Option<u32> {
+        let file = File::open(path).ok()?;
+        let h = self.take_handle();
+        self.files.insert(h, Open { file, new: None, failed: false });
+        Some(h)
+    }
+
+    /// A handle, with no file behind it yet.
+    pub(crate) fn take_handle(&mut self) -> u32 {
+        self.next_handle += 4;
+        self.next_handle - 4
+    }
+
+    /// The handle that the next file opened gets: the game keeps it in its memory.
+    pub fn next_handle(&self) -> u32 {
+        self.next_handle
+    }
+
+    pub fn set_next_handle(&mut self, h: u32) {
+        self.next_handle = h;
+    }
+
     pub fn open(&mut self, path: &str, write: bool, create: bool) -> Option<u32> {
         let mut new = None;
         let file = if write || create {
@@ -225,8 +255,7 @@ impl Vfs {
         } else {
             File::open(self.patched(self.resolve(path)?)).ok()?
         };
-        let h = self.next_handle;
-        self.next_handle += 4;
+        let h = self.take_handle();
         self.files.insert(h, Open { file, new, failed: false });
         Some(h)
     }

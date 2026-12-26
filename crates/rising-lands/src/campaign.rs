@@ -303,6 +303,11 @@ pub fn on_screen(core: &mut Core) -> bool {
     core.with_memory(|c| matches!(SCREEN_ID.get(c), GAME | 0x10 | 0xc | 0xe | 0x17))
 }
 
+/// [`on_screen`], or the end of the mission shows.
+pub fn mission_or_its_end(core: &mut Core) -> bool {
+    on_screen(core) || core.with_memory(|c| SCREEN_ID.get(c) == 0x13)
+}
+
 /// Whether what is played is a skirmish.
 pub fn in_skirmish(core: &mut Core) -> bool {
     core.with_memory(|c| CAMPAIGN_MISSION.get(c) == SKIRMISH)
