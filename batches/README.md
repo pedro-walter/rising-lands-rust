@@ -130,8 +130,8 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-68 | The druid's blow, the nova's target, the map of missions 10, 12, 17 (owner's picks; done) | P6-65, P6-64 | main |
 | P6-46 | Replay files for players: the engine (in progress), then the screens | P6-48, P6-66 | opus |
 | P6-50 | Network games through a relay server: a code instead of an open port (in progress) | | opus |
-| P6-41 | Room for our own data behind a saved game (in progress) | P6-63 | opus |
-| P6-49 | Rally points, then production queues (study in progress; the details are for the owner) | P6-41, P6-63 | opus |
+| P6-41 | Room for our own data behind a saved game (in review) | P6-63 | opus |
+| P6-49 | Rally points, then production queues (study done; waits for the owner's answers) | P6-41, P6-63 | opus |
 | P6-67 | The port, its owner and Claude in the credits (done) | P6-66 | sonnet |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |
