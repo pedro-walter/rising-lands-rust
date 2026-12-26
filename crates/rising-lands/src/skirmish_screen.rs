@@ -123,8 +123,8 @@ impl Choice {
     pub fn note(&self, row: Row) -> &'static str {
         match row {
             Row::Map => "Um dos cinco mapas do jogo em rede",
-            Row::Rivals if self.rivals == 1 => "Um clã do computador - vence quem destruir as construções dele",
-            Row::Rivals => "Clãs do computador, que podem se aliar - para vencer é preciso derrotar todos, até aliados",
+            Row::Rivals if self.rivals == 1 => "Para vencer, destrua todas as construções do clã rival",
+            Row::Rivals => "Os clãs podem se aliar - para vencer, derrote todos, até os aliados",
             Row::Level => "Com mais comida e rochas os rivais crescem e atacam mais cedo",
             Row::Research if self.all_known => "Todos os clãs já conhecem todas as tecnologias",
             Row::Research => "Cada clã pesquisa as tecnologias durante o jogo",

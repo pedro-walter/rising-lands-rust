@@ -17,7 +17,7 @@ const SAVE_NAME: &str = "Jogo personalizado";
 /// The page, in lines as long as its column has room for.
 const PAGE: &str = "- Jogo personalizado -\r\n\r\nDestrua todas as construções dos\r\nclãs rivais.\r\n";
 /// What it says besides when technologies are researched in play.
-const PAGE_RESEARCH: &str = "Escolha ao lado a área de pesquisa.\r\n";
+const PAGE_RESEARCH: &str = "\r\nEscolha ao lado a área de pesquisa.\r\n";
 /// The game's own messages (`EVENTS.INI`): "o clã vermelho foi eliminado" and the two after it, for clans 1 to 3. The
 /// one after them, for the player's clan, is ours (`rl_host::texts`).
 const BEATEN: u16 = 409;
