@@ -121,8 +121,8 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-22 | Named fields for the computer clans, table of script steps (done) | P6-21 | opus |
 | P6-60 | Study before the units move: cost of the difftest, unchecked tables (done) | P6-36 | opus |
 | P6-61 | Preparation for the buildings: cheaper difftest, tables behind a pointer (done) | P6-60, P6-22 | opus |
-| P6-62 | Preparation for the buildings: addresses out of the ports (in review) | P6-61 | opus |
-| P6-63 | The buildings leave the original's memory; then the owner decides about the units (open) | P6-62 | opus |
+| P6-62 | Preparation for the buildings: addresses out of the ports (done) | P6-61 | opus |
+| P6-63 | The buildings leave the original's memory; then the owner decides about the units (in progress) | P6-62 | opus |
 | P6-64 | Mission 9 keeps its map when restarted after a load (done) | P6-52 | opus |
 | P6-48 | Skirmish against computer clans on the network maps ("jogo personalizado"): engine done, menu in progress | P6-54, P6-52 | opus |
 | P6-65 | Researches that do nothing or do harm: make them work, `fixed` only (done) | | opus |
