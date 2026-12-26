@@ -563,6 +563,31 @@ fn a_frame_is_snapshotted_when_the_guest_presents_one() {
     assert_eq!((layer.w, layer.h, layer.x, layer.y), (640, 480, 0, 0));
 }
 
+/// P6-67: our lines are in the frame of a player's run while screen 0xa shows, and the game's picture has none of them.
+#[test]
+fn our_lines_come_with_the_credits_of_a_players_run() {
+    use rl_game::layout::SCREEN_ID;
+    let mut a = app();
+    let c = a.m.core_mut();
+    surface(c);
+    let mem = c.alloc(800 * 600);
+    if let Some(com::ddraw::Obj::Surface(s)) = c.com.ddraw.objs.get_mut(&0x100) {
+        (s.w, s.h, s.mem) = (800, 600, mem);
+    }
+    a.fe = Some(frontend::Frontend::new(a.m.core().mixer.clone(), Default::default()));
+    let mut shown = |own: bool, screen: u8| {
+        let c = a.m.core_mut();
+        c.vfs.own_texts = own;
+        SCREEN_ID.set(c, screen);
+        let f = a.frame().unwrap();
+        assert!(f.pixels.iter().all(|&p| p == 0));
+        f.cursor.unwrap().w == 800
+    };
+    assert!(shown(true, 0xa));
+    assert!(!shown(false, 0xa), "a recording, or no player features");
+    assert!(!shown(true, 2) && !shown(true, 0x12));
+}
+
 /// An AVI of `frames` 8x4 Cinepak frames with no strips.
 fn avi(frames: usize) -> Vec<u8> {
     fn chunk(id: &[u8], body: &[u8]) -> Vec<u8> {
@@ -789,6 +814,8 @@ fn a_players_run_has_a_campaign_with_its_own_rules() {
         let got = Rc::new(RefCell::new(None));
         let g = got.clone();
         let windowed = move |app: &mut HybridApp, _: WindowConfig, _, _: Option<Box<dyn AudioSource>>| {
+            let c = app.m.core();
+            assert_eq!(c.vfs.own_texts, c.player_features && c.lockstep.is_none(), "never in a recording");
             let r = app.m.core().rules;
             *g.borrow_mut() = Some((app.m.core().vfs.slots.is_some(), app.keeper.is_some(), r.name()));
             ticks_with(app, 4, keys);
