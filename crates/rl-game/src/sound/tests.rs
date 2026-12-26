@@ -410,3 +410,36 @@ fn the_cd_is_stopped_and_closed() {
     cd_close(&mut ctx);
     assert_eq!((CD_PLAYING.get(&ctx), CD_OPEN.get(&ctx)), (0, 0));
 }
+
+#[test]
+fn a_channel_index_is_kept_by_its_building_or_unit() {
+    let mut b = FlatBackend::default();
+    let mut ctx = b.ctx();
+    let unit = Unit::from_addr(0x0064_0000).offset(5);
+    let places = [
+        (Building::at(3).index_place(), 0x49a0c8 + 3 * 0x114 + 0x100),
+        (Building::at(999).index_place(), 0x49a0c8 + 999 * 0x114 + 0x100),
+        (Building::at(0xffff).index_place(), 0x49a0c8 + 0xffff * 0x114 + 0x100),
+        (unit.index_place(), 0x0064_0000 + 5 * 0x114 + 0x104),
+        (IndexPlace::At(0x0063_0000), 0x0063_0000),
+    ];
+    for (place, at) in places {
+        assert_eq!((place.address(), place.into_reg()), (at, at));
+        place.set(&mut ctx, 0x1234_5678);
+        assert_eq!((ctx.rd32(at), place.get(&ctx)), (0x1234_5678, 0x1234_5678), "{place:?}");
+        // Freed by way of the channel, which knows only the address.
+        let ch = Channel::at(FIXED_CHANNELS + 1);
+        CHANNEL_TOP.set(&mut ctx, FIXED_CHANNELS as i32 + 1);
+        ch.set_index_ptr(&mut ctx, at);
+        assert_eq!(drop_channel(&mut ctx, ch.addr, 1), 1);
+        assert_eq!(place.get(&ctx), u32::MAX, "{place:?}");
+    }
+    for id in [0, 999] {
+        let place = Building::at(id).index_place();
+        assert_eq!(IndexPlace::from_reg(place.address()), place);
+    }
+    // Other fields and past the end; a unit's place is an address like any other.
+    for at in [0, 0x49a0c8, 0x49a0c8 + 0xfe, 0x49a0c8 + 1000 * 0x114 + 0x100, places[3].1] {
+        assert_eq!(IndexPlace::from_reg(at), IndexPlace::At(at), "{at:#x}");
+    }
+}

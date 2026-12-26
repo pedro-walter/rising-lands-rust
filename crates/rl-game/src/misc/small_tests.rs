@@ -1,5 +1,6 @@
 use super::fx::*;
 use super::small::*;
+use crate::groups::List;
 use crate::layout::sprites::*;
 use crate::port::Mem;
 use crate::port::testing::FlatBackend;
@@ -49,15 +50,15 @@ fn scroll_offset_moves_within_limits() {
     let mut ctx = b.ctx();
     ctx.wr16(0x60_0000, 10);
     ctx.wr16(0x60_0004, 2);
-    scroll_offset(&mut ctx, 0x60_0000, 1);
+    scroll_offset(&mut ctx, List::from_address(0x60_0000), 1);
     assert_eq!(ctx.rd16(0x60_0004), 3);
-    scroll_offset(&mut ctx, 0x60_0000, 0xffff);
+    scroll_offset(&mut ctx, List::from_address(0x60_0000), 0xffff);
     assert_eq!(ctx.rd16(0x60_0004), 2);
     ctx.wr16(0x60_0004, 0);
-    scroll_offset(&mut ctx, 0x60_0000, 0xffff);
+    scroll_offset(&mut ctx, List::from_address(0x60_0000), 0xffff);
     assert_eq!(ctx.rd16(0x60_0004), 0);
     ctx.wr16(0x60_0004, 6);
-    scroll_offset(&mut ctx, 0x60_0000, 1);
+    scroll_offset(&mut ctx, List::from_address(0x60_0000), 1);
     assert_eq!(ctx.rd16(0x60_0004), 6);
 }
 

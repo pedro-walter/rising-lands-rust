@@ -35,15 +35,13 @@ use super::upkeep::tend_type_4_units;
 use super::{Building, at_view_origin, scan_terrain, step_level};
 use crate::ai::planner::unit_event;
 use crate::clan_tables::entry_field;
-use crate::groups;
+use crate::groups::{self, List};
 use crate::layout::TICK_COUNTER;
-use crate::layout::buildings::{
-    BUILDING_TABLE_4DD6E8, BuildingFootprint, BuildingType, LOOP_FLAGS, RELOAD_DELAYS, TYPE_18_COUNTS,
-};
+use crate::layout::buildings::{BuildingFootprint, BuildingType, ClanList, LOOP_FLAGS, RELOAD_DELAYS, TYPE_18_COUNTS};
 use crate::layout::misc::BYTE_4DFB50;
 use crate::layout::trade::CLICK_FLAG;
 use crate::layout::units::LIST_OWNER;
-use crate::map::regions::set_occupant;
+use crate::map::regions::{SavedOccupant, set_occupant};
 use crate::map::tiles::{tile_flags_clear, tile_flags_set};
 use crate::misc::util::direction_index;
 use crate::port::{Ctx, Mem, port};
@@ -79,9 +77,9 @@ impl B {
         tick_step(ctx, self.id, self.edi);
     }
 
-    /// The clan's list at `off` in its row of the table at `0x4dd6e8` (0x8f0 bytes per clan).
-    fn clan_list(&self, ctx: &Ctx, off: u32) -> u32 {
-        BUILDING_TABLE_4DD6E8 + self.owner(ctx) as u32 * 0x8f0 + off
+    /// The clan's list of building type `kind`.
+    fn clan_list(&self, ctx: &Ctx, kind: u8) -> List {
+        List::Clan(ClanList::of(self.owner(ctx), kind))
     }
 }
 
@@ -89,7 +87,7 @@ impl B {
 /// ([`groups::has_plain_unit`]), for kind 2 a plain unit or a unit of type 9, for the others a
 /// unit of type 9.
 fn staffed(ctx: &mut Ctx, r: Building) -> bool {
-    let list = r.members().addr;
+    let list = r.members();
     let kind = r.kind(ctx);
     if kind == 0x15 {
         return groups::has_plain_unit(ctx, list) & 0xff != 0;
@@ -124,7 +122,7 @@ pub fn step(ctx: &mut Ctx, eax: u32) {
             6 => kind_6(ctx, &b),
             7 => {
                 if staffed(ctx, b.r) {
-                    let n = groups::count_matching(ctx, b.r.members().addr, 1, 9);
+                    let n = groups::count_matching(ctx, b.r.members(), 1, 9);
                     add_lab_workers(ctx, b.owner(ctx), n as u16);
                 }
             }
@@ -171,7 +169,7 @@ fn kind_4(ctx: &mut Ctx, b: &B) {
     let need = 5i32.wrapping_sub(field as i32);
     if (b.r.link(ctx) as i32) < need
         || has_free_slot(ctx) & 0xff == 0
-        || groups::has_room(ctx, b.r.members().addr, 1, 9) & 0xff == 0
+        || groups::has_room(ctx, b.r.members(), 1, 9) & 0xff == 0
     {
         return;
     }
@@ -261,7 +259,7 @@ fn kind_c(ctx: &mut Ctx, b: &B) {
         }
         _ => return,
     };
-    set_occupant(ctx, tile, b.id as u32, mode, b.r.slots_addr(0), 0);
+    set_occupant(ctx, tile, b.id as u32, mode, SavedOccupant::Building(b.r, 0), 0);
 }
 
 fn kind_12(ctx: &mut Ctx, b: &B) {
@@ -276,7 +274,7 @@ fn kind_12(ctx: &mut Ctx, b: &B) {
         }
     }
     let count = TYPE_18_COUNTS.get(ctx, b.owner(ctx) as u32) as u32;
-    let list = b.clan_list(ctx, 0x750);
+    let list = b.clan_list(ctx, 0x12);
     if count > pair_word(ctx, b.owner(ctx), 0x10) as u32 {
         if groups::count_matching(ctx, list, 6, 0x10) & 0xffff != 0 {
             return;
@@ -315,7 +313,7 @@ fn kind_14(ctx: &mut Ctx, b: &B) {
         b.r.set_field_82(ctx, done.wrapping_add(0x14));
         return;
     }
-    let list = b.clan_list(ctx, 0x820);
+    let list = b.clan_list(ctx, 0x14);
     groups::reset(ctx, list, 2);
     groups::add(ctx, list, 6, 4);
     groups::add(ctx, list, 4, 4);
@@ -515,7 +513,7 @@ fn fire(ctx: &mut Ctx, b: &B, mode: u8) {
         if mode == 1 { tile_7c_reg(ctx, target) } else { occupied_centre(ctx, target) }
     }) as u16;
     let (frame, kind, tile) = (b.r.field_8a(ctx), b.r.kind(ctx), b.r.tile(ctx));
-    frame_effect_args(ctx, frame, kind, tile, value, r.addr, id as u32, target, id);
+    frame_effect_args(ctx, frame, kind, tile, value, r.address(), id as u32, target, id);
     let plane = if mode == 1 { owner_reg(ctx, target) as u8 } else { Building::at(target as u32).owner(ctx) };
     clear_footprint_edges(ctx, id, plane);
     if b.owner(ctx) != LIST_OWNER.get(ctx) {
@@ -525,7 +523,7 @@ fn fire(ctx: &mut Ctx, b: &B, mode: u8) {
     if r.sound(ctx) == 0xffff_ffff {
         let kind = b.r.kind(ctx);
         let key = (kind as u32) << 16 | 0x2300;
-        start_in_bank(ctx, 0x42, key, r.sound_addr(), 0, volume);
+        start_in_bank(ctx, 0x42, key, r.index_place(), 0, volume);
     }
 }
 

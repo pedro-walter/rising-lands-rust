@@ -1,9 +1,9 @@
 //! Resetting the building tables for a new game (P3-016).
 
 use crate::buildings::roster;
-use crate::groups;
+use crate::groups::{self, List};
 use crate::layout::buildings::{
-    BUILDING_COUNTS, BUILDING_TABLE_4DD6E8, Building, PAID_WORDS, RESET_4DFB48, TYPE_18_COUNTS, UNAFFORDED_A,
+    BUILDING_COUNTS, Building, CLAN_LIST_KINDS, ClanList, PAID_WORDS, RESET_4DFB48, TYPE_18_COUNTS, UNAFFORDED_A,
     UNAFFORDED_B,
 };
 use crate::layout::economy::Storage;
@@ -59,8 +59,8 @@ pub fn reset_all(ctx: &mut Ctx) {
         }
     }
     for clan in 0..4u32 {
-        for kind in 0..22u32 {
-            groups::clear(ctx, BUILDING_TABLE_4DD6E8 + clan * 0x8f0 + kind * 0x68);
+        for kind in 0..CLAN_LIST_KINDS as u8 {
+            groups::clear(ctx, List::Clan(ClanList::of(clan as u8, kind)));
         }
         let s = Storage::at(clan);
         s.set_count(ctx, 0);
@@ -91,9 +91,9 @@ mod tests {
         }
         for id in [0, 1, Building::COUNT - 1] {
             let a = Building::at(id);
-            ctx.wr_bytes(a.addr, &[0x5a; Building::STRIDE as usize]);
+            ctx.wr_bytes(a.address(), &[0x5a; Building::STRIDE as usize]);
         }
-        let list = BUILDING_TABLE_4DD6E8 + 0x8f0 + 0x68;
+        let list = ClanList::of(1, 1).address();
         ctx.wr16(list, 7);
         ctx.wr16(list + 6, 7);
         ctx.wr8(list + 0x42, 7);

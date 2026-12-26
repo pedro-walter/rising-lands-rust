@@ -268,7 +268,7 @@ pub fn draw_unit_full(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
             9 => shadowed(ctx, p, |c| 0x722 + a.plus(c, Unit::frames_addr) + a.a4(c)),
             0xa => shadowed(ctx, p, |c| 0x7a2 + a.plus(c, Unit::frames_addr) + a.a4(c)),
             5..=7 => {
-                let empty = groups::is_empty(ctx, at.load().addr);
+                let empty = groups::is_empty(ctx, at.load());
                 let base = match (kind, empty) {
                     (5, true) => 0x642,
                     (5, false) => 0x6a2,
@@ -495,7 +495,7 @@ pub fn draw_unit_group(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
         let mode = if matches!(kind, 6 | 7) { at.phase(ctx) } else { 0 };
         let row = match (kind, mode) {
             (6 | 7, 0) => {
-                let empty = groups::is_empty(ctx, at.load().addr);
+                let empty = groups::is_empty(ctx, at.load());
                 let base = match (kind, empty) {
                     (7, true) => 0x53a,
                     (7, false) => 0x5ba,
@@ -561,12 +561,12 @@ pub fn draw_unit_target(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
         let mut show_row = true;
         let row = match (kind, mode) {
             (5, 0 | 2 | 3) => {
-                let base = if groups::is_empty(ctx, at.load().addr) { 0x63a } else { 0x69a };
+                let base = if groups::is_empty(ctx, at.load()) { 0x63a } else { 0x69a };
                 shadowed(ctx, p, |c| base + a.eight(c) + a.a4(c))
             }
             (5, 1) => shadowed(ctx, p, |c| 0x67e + a.four(c) + a.a4(c)),
             (6, 0 | 1) => {
-                let base = if groups::is_empty(ctx, at.load().addr) { 0xb9a } else { 0xbda };
+                let base = if groups::is_empty(ctx, at.load()) { 0xb9a } else { 0xbda };
                 shadowed(ctx, p, |c| base + a.eight(c) + a.a4(c))
             }
             (6, 2) => shadowed(ctx, p, |c| 0xbda + a.eight(c) + a.a4(c)),
@@ -575,7 +575,7 @@ pub fn draw_unit_target(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
                 Some(p.slots(0, 9))
             }
             (7, 0 | 3..=5) => {
-                let base = if groups::is_empty(ctx, at.load().addr) { 0x53a } else { 0x5ba };
+                let base = if groups::is_empty(ctx, at.load()) { 0x53a } else { 0x5ba };
                 shadowed(ctx, p, |c| base + a.eight(c) + a.a4(c))
             }
             (7, 0xc) => shadowed(ctx, p, |c| 0x57a + a.eight(c) + a.a4(c)),

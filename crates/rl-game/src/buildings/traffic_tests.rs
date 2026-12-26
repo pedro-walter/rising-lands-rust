@@ -2,6 +2,7 @@ use super::area::tile_sprite;
 use super::corner_tile;
 use super::test_world::*;
 use super::traffic::{finish_training, receive_unit, task_step};
+use crate::groups::List;
 use crate::layout::buildings::{Building, CLAN_BUILDING, TYPE_8_LIMIT};
 use crate::layout::economy::Storage;
 use crate::layout::ranking::RANK_COPY;
@@ -46,7 +47,7 @@ fn a_full_building_takes_nobody() {
     let mut b = town();
     let mut ctx = b.ctx();
     let h = house(&mut ctx, 1, HUMAN, BARRACKS, AT);
-    crate::groups::reset(&mut ctx, list(h), 1);
+    crate::groups::reset(&mut ctx, List::from_address(list(h)), 1);
     member(&mut ctx, h, 2, 0, AT);
     put(&mut ctx, 1, HUMAN, 0, AT);
     assert_eq!(arrive(&mut ctx, 1, 1), 0);
@@ -181,7 +182,7 @@ fn the_worker_comes_out_as_the_trained_unit_and_the_building_is_left() {
     let mut ctx = b.ctx();
     let h = trained(&mut ctx, BARRACKS);
     member(&mut ctx, h, 1, 9, 0x2020);
-    let corner = corner_tile(&mut ctx, 1, 1, h.addr) as u16;
+    let corner = corner_tile(&mut ctx, 1, 1, h.address()) as u16;
     finish_training(&mut ctx, 1, 4);
     let u = unit(&ctx, 1);
     assert_eq!((u.kind(&ctx), u.facing(&ctx), u.health(&ctx)), (2, 4, 500), "capped health");

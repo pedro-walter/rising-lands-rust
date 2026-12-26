@@ -218,7 +218,7 @@ pub fn draw(ctx: &mut Ctx, x: u16, y: u32, tile: u16, esi: u16, edi: u16) {
         return;
     }
     map::save_view(ctx);
-    let mut d = D { tile, x, y, id: 0xffff, r: Building::from_addr(0), pct: 0, si: esi, di: edi };
+    let mut d = D { tile, x, y, id: 0xffff, r: Building::at(0xffff), pct: 0, si: esi, di: edi };
     let class = ctx.rd8(TILE_CLASS_PTR.get(ctx) + tile as u32);
     let drawn = if class == TERRAIN_MARKERS.get(ctx, 0) {
         marker(ctx, &mut d, x, y as u16, false)

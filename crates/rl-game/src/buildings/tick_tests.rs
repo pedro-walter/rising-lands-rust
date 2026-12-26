@@ -1,6 +1,7 @@
 use super::test_world::*;
 use super::tick::tick_step;
-use crate::layout::buildings::{BUILDING_TABLE_4DD6E8, BuildingType, TYPE_18_COUNTS};
+use crate::groups::List;
+use crate::layout::buildings::{BuildingType, ClanList, TYPE_18_COUNTS};
 use crate::layout::sections::IniSection;
 use crate::layout::sprites::UNIT_PAIR_WORDS;
 use crate::layout::units::{UnitStats, unit};
@@ -125,7 +126,7 @@ fn a_type_6_learns_its_section_and_clears_the_job() {
     crate::misc::grid_b_set(&mut ctx, HUMAN, 2);
     crate::misc::grid_b_set(&mut ctx, HUMAN, 3);
     crate::buildings::roster::rebuild_group_list(&mut ctx, HUMAN, 6);
-    let section_list = BUILDING_TABLE_4DD6E8 + 6 * 0x68;
+    let section_list = ClanList::BASE + 6 * 0x68;
     assert_eq!(entries(&mut ctx, section_list), [(4, 2), (4, 3)]);
     tick_step(&mut ctx, 1, 0);
     assert_eq!((h.training_progress(&ctx), crate::misc::grid_a_reg(&mut ctx, HUMAN, 2) & 0xff), (200, 0));
@@ -133,7 +134,7 @@ fn a_type_6_learns_its_section_and_clears_the_job() {
     assert_eq!(crate::misc::grid_a_reg(&mut ctx, HUMAN, 2) & 0xff, 1);
     assert_eq!(entries(&mut ctx, section_list), [(4, 3)], "what is learnt is offered no more");
     let groups = crate::units::ops::group_record(&mut ctx, HUMAN, 4);
-    assert_eq!(entries(&mut ctx, groups), [(4, 2)]);
+    assert_eq!(entries(&mut ctx, groups.address()), [(4, 2)]);
     assert_eq!((h.tag(&ctx), h.training_active(&ctx), h.training_progress(&ctx), h.state(&ctx)), (0xff, 0, 0, 5));
     assert_eq!((h.link(&ctx), h.target(&ctx), h.field_7c(&ctx)), (NONE, NONE, 0));
 }
@@ -191,9 +192,9 @@ fn hatch(ctx: &mut Ctx, buildings: u8, progress: u32) -> crate::layout::building
     let h = making(ctx, 0x12, 0, progress);
     UnitStats::at(2).set_recruit_time(ctx, 1);
     TYPE_18_COUNTS.set(ctx, 0, buildings);
-    let list = BUILDING_TABLE_4DD6E8 + 0x750;
-    crate::groups::reset(ctx, list, 1);
-    crate::groups::add(ctx, list, 6, 0x10);
+    let list = ClanList::BASE + 0x750;
+    crate::groups::reset(ctx, List::from_address(list), 1);
+    crate::groups::add(ctx, List::from_address(list), 6, 0x10);
     h
 }
 
@@ -209,7 +210,7 @@ fn a_type_0x12_makes_a_unit_that_walks_into_it() {
     assert_eq!(u.state(&ctx), 0xd);
     assert_eq!(h.training_active(&ctx), 0);
     assert_eq!((h.tag(&ctx), h.state(&ctx)), (0xff, 5));
-    let list = BUILDING_TABLE_4DD6E8 + 0x750;
+    let list = ClanList::BASE + 0x750;
     assert_eq!(entries(&mut ctx, list), [], "no more of them offered");
 }
 
@@ -219,7 +220,7 @@ fn a_type_0x12_keeps_the_offer_while_buildings_outnumber_units() {
     let mut ctx = b.ctx();
     hatch(&mut ctx, 2, 1);
     tick_step(&mut ctx, 1, 0);
-    let list = BUILDING_TABLE_4DD6E8 + 0x750;
+    let list = ClanList::BASE + 0x750;
     assert_eq!(entries(&mut ctx, list), [(6, 0x10)]);
     // With a unit of the type counted, the same two buildings do not outnumber it by more.
     hatch(&mut ctx, 2, 1);

@@ -3,7 +3,7 @@
 use super::*;
 use crate::ai::saveload_tests::{bytes_at, play, record, scribble};
 use crate::layout::CAMPAIGN_MISSION;
-use crate::layout::buildings::{BUILDING_TABLE_4DD6E8, BUILDING_TYPE_ENABLED, Building};
+use crate::layout::buildings::{BUILDING_TYPE_ENABLED, Building, ClanList};
 use crate::layout::players::{clan_entry, clan_flag};
 use crate::layout::research::{AGRICULTURE, CIVIL, MILITARY, RELIGION, item};
 use crate::layout::units::{GROUP_TABLE, KIND_PAIR_FLAGS};
@@ -72,7 +72,7 @@ fn entries(ctx: &Ctx, list: u32) -> Vec<(u8, u16)> {
 
 /// What the clan's buildings of this type offer, as (kind, value).
 fn offers(ctx: &Ctx, clan: u32, kind: u32) -> Vec<(u8, u16)> {
-    entries(ctx, BUILDING_TABLE_4DD6E8 + clan * 0x8f0 + kind * 0x68)
+    entries(ctx, ClanList::BASE + clan * 0x8f0 + kind * 0x68)
 }
 
 /// The building types that the clan's builders offer.

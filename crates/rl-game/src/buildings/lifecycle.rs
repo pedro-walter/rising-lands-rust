@@ -5,20 +5,17 @@
 use crate::ai::unit_events::building_event;
 use crate::buildings::status::take_marker_share;
 use crate::economy::{stock, storage::set_fill};
-use crate::groups;
-use crate::layout::buildings::{
-    BUILDING_TABLE_4DD6E8, Building, BuildingType, CLAN_4DFAB8, RESET_4DFB48, TYPE_18_COUNTS,
-};
+use crate::groups::{self, List};
+use crate::layout::buildings::{Building, BuildingType, CLAN_4DFAB8, ClanList, RESET_4DFB48, TYPE_18_COUNTS};
 use crate::layout::economy::{FOOD, STONE, Storage, stock as stock_entry};
 use crate::layout::video::SHAKE_AMOUNT;
 use crate::port::{Ctx, Mem, port};
 use crate::rules::Fix;
 use crate::units::{clan_agent, state};
 
-/// The group list of `clan` in the table at [`BUILDING_TABLE_4DD6E8`] that holds its type 0x12
-/// building entries (the records are 0x8f0 bytes apart).
-fn type_18_list(clan: u8) -> u32 {
-    (clan as u32).wrapping_mul(0x8f0).wrapping_add(BUILDING_TABLE_4DD6E8).wrapping_add(0x750)
+/// The group list of `clan` for its buildings of type 0x12.
+fn type_18_list(clan: u8) -> List {
+    List::Clan(ClanList::of(clan, 0x12))
 }
 
 /// Guest `0x41be88`: counts building `id` in for `clan` by its type: a storage (3) raises the

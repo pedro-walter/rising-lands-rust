@@ -1,10 +1,11 @@
 use super::area::occupied_centre;
 use super::kind_step::step;
 use super::test_world::*;
+use crate::groups::List;
 use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::{
-    BUILD_UNIT, BUILDING_TABLE_4DD6E8, Building, BuildingType, LOOP_FLAGS, NOVA_FRAMES, RELOAD_DELAYS,
-    TURRET_RANGE_BUILDINGS, TURRET_RANGE_UNITS, TYPE_18_COUNTS,
+    BUILD_UNIT, Building, BuildingType, ClanList, LOOP_FLAGS, NOVA_FRAMES, RELOAD_DELAYS, TURRET_RANGE_BUILDINGS,
+    TURRET_RANGE_UNITS, TYPE_18_COUNTS,
 };
 use crate::layout::map::{TERRAIN_MARKERS, VIEW_X, VIEW_Y};
 use crate::layout::misc::BYTE_4DFB50;
@@ -138,7 +139,7 @@ fn a_type_4_needs_a_worker_and_room() {
     h.set_link(&mut ctx, 9);
     run(&mut ctx);
     assert_eq!(unit(&ctx, 0).state(&ctx), 0);
-    crate::groups::reset(&mut ctx, list(h), 1);
+    crate::groups::reset(&mut ctx, List::from_address(list(h)), 1);
     member(&mut ctx, h, 1, 9, AT);
     run(&mut ctx);
     assert_eq!((unit(&ctx, 0).state(&ctx), h.link(&ctx)), (0, 9), "no room");
@@ -355,7 +356,7 @@ fn a_type_0x13_feeds_its_units_when_staffed() {
 }
 
 fn offer() -> u32 {
-    BUILDING_TABLE_4DD6E8 + 0x750
+    ClanList::BASE + 0x750
 }
 
 #[test]
@@ -364,7 +365,7 @@ fn a_type_0x12_ticks_or_trains_and_keeps_its_offer_by_the_count() {
     let mut ctx = b.ctx();
     let h = making(&mut ctx, 0x12);
     UnitStats::at(2).set_recruit_time(&mut ctx, 100);
-    crate::groups::reset(&mut ctx, offer(), 1);
+    crate::groups::reset(&mut ctx, List::from_address(offer()), 1);
     TYPE_18_COUNTS.set(&mut ctx, 0, 2);
     ctx.wr16(UNIT_PAIR_WORDS + 0x20, 1);
     run(&mut ctx);
@@ -384,8 +385,8 @@ fn a_type_0x12_ticks_or_trains_and_keeps_its_offer_by_the_count() {
     assert_eq!((h.field_82(&ctx) as i16, h.training_progress(&ctx)), (-4, 241));
     // As many buildings as units: left as it is, then taken off with fewer.
     ctx.wr16(UNIT_PAIR_WORDS + 0x20, 2);
-    crate::groups::reset(&mut ctx, offer(), 1);
-    crate::groups::add(&mut ctx, offer(), 6, 0x10);
+    crate::groups::reset(&mut ctx, List::from_address(offer()), 1);
+    crate::groups::add(&mut ctx, List::from_address(offer()), 6, 0x10);
     h.set_training_active(&mut ctx, 0);
     run(&mut ctx);
     assert_eq!(entries(&mut ctx, offer()), []);
@@ -400,7 +401,7 @@ fn nova(ctx: &mut Ctx) -> Building {
 }
 
 fn ready() -> u32 {
-    BUILDING_TABLE_4DD6E8 + 0x820
+    ClanList::BASE + 0x820
 }
 
 #[test]
@@ -423,7 +424,7 @@ fn a_type_0x14_counts_down_in_steps_of_20_to_its_build_time() {
     let mut b = town();
     let mut ctx = b.ctx();
     let h = nova(&mut ctx);
-    crate::groups::reset(&mut ctx, ready(), 1);
+    crate::groups::reset(&mut ctx, List::from_address(ready()), 1);
     run(&mut ctx);
     assert_eq!((h.field_80(&ctx), h.field_82(&ctx)), (0x14, 0x14));
     run(&mut ctx);
@@ -443,7 +444,7 @@ fn an_unstaffed_type_0x14_does_nothing() {
     let mut b = town();
     let mut ctx = b.ctx();
     let h = nova(&mut ctx);
-    crate::groups::reset(&mut ctx, list(h), 8);
+    crate::groups::reset(&mut ctx, List::from_address(list(h)), 8);
     h.set_level_rising(&mut ctx, 1);
     run(&mut ctx);
     assert_eq!((h.field_104(&ctx), h.field_80(&ctx), h.field_82(&ctx)), (0, 0, 0));
@@ -474,7 +475,7 @@ fn an_unmanned_turret_does_nothing() {
     let mut b = town();
     let mut ctx = b.ctx();
     let h = turret(&mut ctx, CANNON);
-    crate::groups::reset(&mut ctx, list(h), 8);
+    crate::groups::reset(&mut ctx, List::from_address(list(h)), 8);
     h.set_level(&mut ctx, 2);
     h.set_target(&mut ctx, 3);
     run(&mut ctx);

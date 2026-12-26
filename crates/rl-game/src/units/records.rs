@@ -7,6 +7,7 @@ use crate::layout::map::{VIEW_H, VIEW_W};
 use crate::layout::units::*;
 use crate::layout::units::{UNITS_PTR, Unit, UnitStats, unit};
 use crate::port::{Ctx, Mem, port};
+use crate::units::ops::group_record_inline;
 
 /// Unit `id` (the 16-bit id; the original zero-extends AX).
 fn rec(ctx: &Ctx, id: u16) -> Unit {
@@ -176,7 +177,7 @@ pub fn kind_pair_flag(ctx: &mut Ctx, a: u8, b: u8) -> u8 {
 pub fn reset_groups_and_units(ctx: &mut Ctx) {
     for clan in 0..4u32 {
         for kind in 0..26u32 {
-            let list = ctx.rd32(GROUP_TABLE.get(ctx).wrapping_add(clan * 4)).wrapping_add(kind * 0x68);
+            let list = group_record_inline(ctx, clan as u8, kind as u8);
             group_clear(ctx, list);
         }
     }
@@ -188,7 +189,7 @@ pub fn reset_groups_and_units(ctx: &mut Ctx) {
         u.set_health(ctx, 0);
         u.set_state(ctx, 0);
         u.set_rank_value(ctx, 0);
-        group_clear(ctx, u.load().addr);
+        group_clear(ctx, u.load());
     }
 }
 

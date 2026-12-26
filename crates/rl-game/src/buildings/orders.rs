@@ -48,7 +48,7 @@ pub fn start_training_nine(ctx: &mut Ctx, id: u16) {
     if ctx.rd8(trade::FLAG_4E2E7C.addr + b.owner(ctx) as u32) != 0 {
         return;
     }
-    let list = b.members().addr;
+    let list = b.members();
     let len = groups::len_reg(ctx, list) as u16;
     let mut seen_nine = false;
     let mut at = 0u32;
@@ -90,7 +90,7 @@ pub fn start_training_nine(ctx: &mut Ctx, id: u16) {
 #[port(0x424f5c, abi = "eax=id:u16, edx=slot:u16 -> eax", check = 0xa591_4702, clobbers = "edx, eflags")]
 pub fn start_training(ctx: &mut Ctx, id: u16, slot: u16) -> u32 {
     let b = Building::at(id as u32);
-    let len = groups::len_reg(ctx, b.members().addr) as u16 as i32;
+    let len = groups::len_reg(ctx, b.members()) as u16 as i32;
     let limit = (TYPE_8_LIMIT.get(ctx) / 2) as i32 + 1;
     if len >= limit || b.training_active(ctx) != 0 {
         return 0;
@@ -218,6 +218,6 @@ pub fn order_unit(ctx: &mut Ctx, kind: u8, clan: u8) {
     }
     let id = ctx.rd16(CLAN_BUILDING.addr + clan as u32 * 2);
     // The frame is four pushes and 0x44 bytes of locals; the callee reads stale words of its own.
-    let tile = free_tile_near_corner(ctx, id, b.addr, clan as u32 * 6);
+    let tile = free_tile_near_corner(ctx, id, b.address(), clan as u32 * 6);
     b.set_field_7c(ctx, tile as u16);
 }

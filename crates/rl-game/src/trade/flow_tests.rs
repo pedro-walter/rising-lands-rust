@@ -1,5 +1,6 @@
 use super::barter_world::*;
 use super::flow::*;
+use crate::groups::List;
 use crate::layout::ai::AiClanB;
 use crate::layout::economy::{FOOD, METAL_SCRAPS, STONE, stock};
 use crate::layout::map::{SCROLL_X, SCROLL_Y};
@@ -22,7 +23,7 @@ fn offered_units_move_to_the_first_building_with_room() {
     // Two foreign members are half of the limit of 4: the first building is full.
     for slot in [30, 31] {
         put(c, slot, HUMAN, 4, 0x2020);
-        crate::groups::add(c, list(first), 1, slot);
+        crate::groups::add(c, List::from_address(list(first)), 1, slot);
     }
     let from = slot_house(c, HUMAN, 0, 3);
     member(c, from, 10, 4, 0x1010);

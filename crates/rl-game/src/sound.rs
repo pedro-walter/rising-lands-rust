@@ -6,8 +6,10 @@
 //! The DirectSound calls go to the host ([`rl_host::dsound`]); each leaves below the frame what the
 //! original's call pushes ([`Ctx::push_residue`]).
 
+use crate::layout::buildings::Building;
 use crate::layout::sound::*;
-use crate::port::{Ctx, Mem, Regs, port};
+use crate::layout::units::Unit;
+use crate::port::{Ctx, FromReg, IntoReg, Mem, Regs, port};
 use rl_host::dsound::{Format, NewBuffer};
 
 #[cfg(test)]
@@ -106,6 +108,71 @@ fn volume_db_inline(ctx: &mut Ctx, ch: u32) -> u32 {
     ctx.rd32(VOLUME_DB.wrapping_add((i as u32).wrapping_mul(4)))
 }
 
+/// Where the index of a sound's channel is kept (-1: none), by whose it is. Ports take this; in the original's
+/// registers and in [`Channel::index_ptr`] it is an address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IndexPlace {
+    /// [`Building::sound`].
+    Building(Building),
+    /// [`Unit::sound`].
+    Unit(Unit),
+    /// A dword at this address: a sound that has no building or unit. From a register or a channel also a unit's: the
+    /// address alone does not tell them apart.
+    At(u32),
+}
+
+impl IndexPlace {
+    /// The place whose address the original has in a register or in a channel.
+    pub const fn from_address(addr: u32) -> IndexPlace {
+        match Building::with_sound_at(addr) {
+            Some(b) => IndexPlace::Building(b),
+            None => IndexPlace::At(addr),
+        }
+    }
+
+    /// Where the original has it: for its registers, its stack and [`Channel::index_ptr`].
+    pub const fn address(self) -> u32 {
+        match self {
+            IndexPlace::Building(b) => b.sound_address(),
+            IndexPlace::Unit(u) => u.sound_addr(),
+            IndexPlace::At(a) => a,
+        }
+    }
+
+    pub fn get(self, ctx: &Ctx) -> u32 {
+        match self {
+            IndexPlace::Building(b) => b.sound(ctx),
+            IndexPlace::Unit(u) => u.sound(ctx),
+            IndexPlace::At(a) => ctx.rd32(a),
+        }
+    }
+
+    pub fn set(self, ctx: &mut Ctx, index: u32) {
+        match self {
+            IndexPlace::Building(b) => b.set_sound(ctx, index),
+            IndexPlace::Unit(u) => u.set_sound(ctx, index),
+            IndexPlace::At(a) => ctx.wr32(a, index),
+        }
+    }
+}
+
+impl FromReg for IndexPlace {
+    fn from_reg(v: u32) -> IndexPlace {
+        IndexPlace::from_address(v)
+    }
+}
+
+impl IntoReg for IndexPlace {
+    fn into_reg(self) -> u32 {
+        self.address()
+    }
+}
+
+/// Where channel `ch` keeps its index.
+fn index_place(ctx: &Ctx, ch: Channel) -> IndexPlace {
+    IndexPlace::from_address(ch.index_ptr(ctx))
+}
+
 /// Guest `0x48a517`: when a volume changed ([`VOLUMES_DIRTY`] or [`MASTER_DIRTY`]), sends
 /// `SetVolume` to each fixed channel in use whose index is not -1 and whose buffer exists, if
 /// its own volume changed or the master did; then to the music channel when it plays and the
@@ -116,7 +183,7 @@ pub fn update_volumes(ctx: &mut Ctx) {
     if VOLUMES_DIRTY.get(ctx) != 0 || MASTER_DIRTY.get(ctx) != 0 {
         for i in 0..FIXED_CHANNELS {
             let ch = Channel::at(i);
-            if ch.used(ctx) == 0 || ctx.rd32(ch.index_ptr(ctx)) == u32::MAX {
+            if ch.used(ctx) == 0 || index_place(ctx, ch).get(ctx) == u32::MAX {
                 continue;
             }
             let holder = ch.holder(ctx);
@@ -249,13 +316,13 @@ pub fn push_channel(ctx: &mut Ctx) -> u32 {
 #[port(0x48af1b, abi = "eax=ch:u32, edx=clear:u32 -> eax", check = 0xe6a4_67de, clobbers = "edx, eflags")]
 pub fn drop_channel(ctx: &mut Ctx, ch: u32, clear: u32) -> u32 {
     let rec = Channel::from_addr(ch);
-    let ip = rec.index_ptr(ctx);
-    let index = ctx.rd32(ip);
+    let ip = index_place(ctx, rec);
+    let index = ip.get(ctx);
     if CHANNEL_TOP.get(ctx) == CHANNEL_TOP_EMPTY {
         return 0;
     }
     if clear != 0 {
-        ctx.wr32(ip, u32::MAX);
+        ip.set(ctx, u32::MAX);
     }
     let t = CHANNEL_TOP.get(ctx);
     let top = channel(t).addr;
@@ -266,8 +333,8 @@ pub fn drop_channel(ctx: &mut Ctx, ch: u32, clear: u32) -> u32 {
         return 1;
     }
     copy_channel(ctx, top, ch);
-    let ip = rec.index_ptr(ctx);
-    ctx.wr32(ip, index);
+    let ip = index_place(ctx, rec);
+    ip.set(ctx, index);
     let t = CHANNEL_TOP.get(ctx);
     ctx.wr8(used_addr(t), 0);
     let t = CHANNEL_TOP.get(ctx);
@@ -304,7 +371,7 @@ pub fn free_channel(ctx: &mut Ctx, i: i32) -> u32 {
         return 0;
     }
     let rec = channel(i);
-    let index = ctx.rd32(rec.index_ptr(ctx));
+    let index = index_place(ctx, rec).get(ctx);
     let t = CHANNEL_TOP.get(ctx);
     if t == CHANNEL_TOP_EMPTY {
         return 1;
@@ -316,8 +383,8 @@ pub fn free_channel(ctx: &mut Ctx, i: i32) -> u32 {
         return 1;
     }
     copy_channel(ctx, top, rec.addr);
-    let ip = rec.index_ptr(ctx);
-    ctx.wr32(ip, index);
+    let ip = index_place(ctx, rec);
+    ip.set(ctx, index);
     let t = CHANNEL_TOP.get(ctx);
     let t2 = CHANNEL_TOP.get(ctx);
     CHANNEL_TOP.set(ctx, t2.wrapping_sub(1));
@@ -335,12 +402,12 @@ pub fn move_to_free(ctx: &mut Ctx, src: i32) -> u32 {
     let rec = channel(src);
     let dst = channel(k);
     copy_channel(ctx, rec.addr, dst.addr);
-    let ip = dst.index_ptr(ctx);
-    ctx.wr32(ip, k as u32);
+    let ip = index_place(ctx, dst);
+    ip.set(ctx, k as u32);
     let holder = dst.holder(ctx);
     ctx.wr32(holder.wrapping_add(4), dst.addr);
     dst.set_used(ctx, 1);
-    let index = ctx.rd32(rec.index_ptr(ctx));
+    let index = index_place(ctx, rec).get(ctx);
     let t = CHANNEL_TOP.get(ctx);
     if t == CHANNEL_TOP_EMPTY {
         return 0;
@@ -352,8 +419,8 @@ pub fn move_to_free(ctx: &mut Ctx, src: i32) -> u32 {
         return 1;
     }
     copy_channel(ctx, top, rec.addr);
-    let ip = rec.index_ptr(ctx);
-    ctx.wr32(ip, index);
+    let ip = index_place(ctx, rec);
+    ip.set(ctx, index);
     let t = CHANNEL_TOP.get(ctx);
     let t2 = CHANNEL_TOP.get(ctx);
     ctx.wr8(used_addr(t), 0);
@@ -1349,8 +1416,8 @@ fn release_stopped_channel(ctx: &mut Ctx, rec: u32) {
     if ctx.rd8(rec.wrapping_add(8)) == 1 {
         release_holder(ctx, rec);
     }
-    let slot = ctx.rd32(rec.wrapping_add(0x28));
-    if ctx.rd32(slot) == u32::MAX {
+    let slot = IndexPlace::from_address(ctx.rd32(rec.wrapping_add(0x28)));
+    if slot.get(ctx) == u32::MAX {
         return;
     }
     match ctx.rd8(rec.wrapping_add(8)) {
@@ -1359,7 +1426,7 @@ fn release_stopped_channel(ctx: &mut Ctx, rec: u32) {
             drop_channel(ctx, rec, 1);
         }
         _ => {
-            ctx.wr32(slot, u32::MAX);
+            slot.set(ctx, u32::MAX);
             ctx.wr8(rec.wrapping_add(8), 0);
             ctx.wr32(rec.wrapping_add(0x20), 0);
         }
@@ -1400,8 +1467,8 @@ fn release_stopped_inner(ctx: &mut Ctx) {
             stop(ctx, buf);
             let pp = ctx.rd32(MUSIC_RELEASE_PP);
             release(ctx, pp);
-            let index = ctx.rd32(MUSIC_INDEX_PP);
-            ctx.wr32(index, u32::MAX);
+            let index = IndexPlace::from_address(ctx.rd32(MUSIC_INDEX_PP));
+            index.set(ctx, u32::MAX);
         }
     }
 }
@@ -1416,15 +1483,15 @@ pub fn release_stopped(ctx: &mut Ctx) {
     ctx.with_stack(0xc, |ctx, _| release_stopped_inner(ctx));
 }
 
-/// Guest `0x48a14a`: sets the volume of the channel whose index is in the dword at `index_ptr`
+/// Guest `0x48a14a`: sets the volume of the channel whose index is in the dword at `index_at`
 /// (nothing for -1, or for a free channel). A channel whose sound has `0x100` at +4 keeps its
 /// volume (stored all the same). Volume 0 releases the channel ([`release_stopped_channel`]); any
 /// other marks the volume dirty when the channel is in use as 1.
-#[port(0x48a14a, abi = "eax=index_ptr:u32, edx=volume:u32", check = 0xf7fe_84c6, clobbers = "eax, edx, eflags")]
-pub fn set_channel_volume(ctx: &mut Ctx, index_ptr: u32, volume: u32) {
+#[port(0x48a14a, abi = "eax=index_at:IndexPlace, edx=volume:u32", check = 0xf7fe_84c6, clobbers = "eax, edx, eflags")]
+pub fn set_channel_volume(ctx: &mut Ctx, index_at: IndexPlace, volume: u32) {
     // Two saved registers and the return address of each call.
     ctx.with_stack(0xc, |ctx, _| {
-        let index = ctx.rd32(index_ptr);
+        let index = index_at.get(ctx);
         if index == u32::MAX {
             return;
         }
@@ -1433,7 +1500,7 @@ pub fn set_channel_volume(ctx: &mut Ctx, index_ptr: u32, volume: u32) {
             return;
         }
         ctx.wr32(rec.wrapping_add(0x10), volume);
-        let index = ctx.rd32(index_ptr);
+        let index = index_at.get(ctx);
         let rec = channel(index as i32).addr;
         let sound = ctx.rd32(rec.wrapping_add(0x18));
         if ctx.rd16(sound.wrapping_add(4)) == 0x100 {
@@ -1448,13 +1515,13 @@ pub fn set_channel_volume(ctx: &mut Ctx, index_ptr: u32, volume: u32) {
     });
 }
 
-/// Guest `0x48a438`: releases the channel whose index is in the dword at `index_ptr` (nothing
+/// Guest `0x48a438`: releases the channel whose index is in the dword at `index_at` (nothing
 /// for -1): [`release_stopped_channel`].
-#[port(0x48a438, abi = "eax=index_ptr:u32", check = 0xe98a_18a2, clobbers = "eax, eflags")]
-pub fn release_channel_at(ctx: &mut Ctx, index_ptr: u32) {
+#[port(0x48a438, abi = "eax=index_at:IndexPlace", check = 0xe98a_18a2, clobbers = "eax, eflags")]
+pub fn release_channel_at(ctx: &mut Ctx, index_at: IndexPlace) {
     // Two saved registers and the return address of each call.
     ctx.with_stack(0x8, |ctx, _| {
-        let index = ctx.rd32(index_ptr);
+        let index = index_at.get(ctx);
         if index == u32::MAX {
             return;
         }
@@ -1483,10 +1550,10 @@ pub fn release_all_channels(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32) {
     });
 }
 
-/// Fix C34: the address of a word of [`EXTRA_INDEXES`] with no channel, set to -1, for a sound that
+/// Fix C34: a word of [`EXTRA_INDEXES`] with no channel, set to -1, for a sound that
 /// plays beside the one of its building; `None` while all of them play. The channel is released like
 /// any other: at its end, or with all channels (the menu, and so a save or a load).
-pub fn free_extra_index(ctx: &mut Ctx) -> Option<u32> {
+pub fn free_extra_index(ctx: &mut Ctx) -> Option<IndexPlace> {
     let playing = |at: u32| {
         let index = ctx.rd32(at);
         let ch = Channel::at(index);
@@ -1494,14 +1561,14 @@ pub fn free_extra_index(ctx: &mut Ctx) -> Option<u32> {
     };
     let at = (0..EXTRA_INDEXES.len).map(|i| EXTRA_INDEXES.at(i)).find(|&at| !playing(at))?;
     ctx.wr32(at, u32::MAX);
-    Some(at)
+    Some(IndexPlace::At(at))
 }
 
 /// [`set_entry`], called through `Ctx::call` for its stack argument.
 const SET_ENTRY: u32 = 0x48a0f4;
 
 /// Guest `0x48a218`: starts the sound `key` of `table` on the channel whose index lives at
-/// `index_ptr`, with `volume` (`ecx` is passed on to [`set_entry`], which stores it). Returns 1,
+/// `index_at`, with `volume` (`ecx` is passed on to [`set_entry`], which stores it). Returns 1,
 /// or 0 when no channel could be had or the sound has no entry.
 ///
 /// * No channel yet (index -1): takes one off the channel stack, sets it up and keeps it (+0x28 the
@@ -1513,18 +1580,18 @@ const SET_ENTRY: u32 = 0x48a0f4;
 ///   the new sound is then set up on the channel.
 #[port(
     0x48a218,
-    abi = "eax=key:u32, edx=table:u32, ebx=index_ptr:u32, ecx=ecx:u32, stack0=volume:u32 -> eax",
+    abi = "eax=key:u32, edx=table:u32, ebx=index_at:IndexPlace, ecx=ecx:u32, stack0=volume:u32 -> eax",
     check = 0x04d6_03d0,
     clobbers = "edx, ebx, eflags"
 )]
-pub fn start_channel(ctx: &mut Ctx, key: u32, table: u32, index_ptr: u32, ecx: u32, volume: u32) -> u32 {
+pub fn start_channel(ctx: &mut Ctx, key: u32, table: u32, index_at: IndexPlace, ecx: u32, volume: u32) -> u32 {
     // Three saved registers, two dwords of locals and the return address of each call.
     ctx.with_stack(0x14, |ctx, _| {
         let entry = |ctx: &mut Ctx, rec: u32| {
             let regs = Regs { eax: rec, edx: key, ebx: table, ecx, ..Regs::default() };
             ctx.call(SET_ENTRY, regs, &[volume]).eax
         };
-        let index = ctx.rd32(index_ptr);
+        let index = index_at.get(ctx);
         if index == u32::MAX {
             let top = push_channel(ctx);
             if top == u32::MAX {
@@ -1535,8 +1602,8 @@ pub fn start_channel(ctx: &mut Ctx, key: u32, table: u32, index_ptr: u32, ecx: u
                 pop_channel(ctx);
                 return 0;
             }
-            ctx.wr32(index_ptr, top);
-            ctx.wr32(rec.wrapping_add(0x28), index_ptr);
+            index_at.set(ctx, top);
+            ctx.wr32(rec.wrapping_add(0x28), index_at.address());
             ctx.wr8(rec.wrapping_add(8), 2);
             ctx.wr32(rec.wrapping_add(0x14), 0);
             CHANNEL_STARTED.set(ctx, 1);
@@ -1550,26 +1617,26 @@ pub fn start_channel(ctx: &mut Ctx, key: u32, table: u32, index_ptr: u32, ecx: u
                 return 1;
             }
         }
-        let rec = channel(ctx.rd32(index_ptr) as i32).addr;
+        let rec = channel(index_at.get(ctx) as i32).addr;
         if key == ctx.rd32(rec) && table == ctx.rd32(rec.wrapping_add(4)) {
-            set_channel_volume(ctx, index_ptr, volume);
+            set_channel_volume(ctx, index_at, volume);
             return 1;
         }
-        let rec = channel(ctx.rd32(index_ptr) as i32).addr;
+        let rec = channel(index_at.get(ctx) as i32).addr;
         if ctx.rd8(rec.wrapping_add(8)) == 1 {
             release_stopped_channel(ctx, rec);
             let top = push_channel(ctx);
-            ctx.wr32(index_ptr, top);
+            index_at.set(ctx, top);
             if top == u32::MAX {
                 return 0;
             }
             CHANNEL_STARTED.set(ctx, 1);
         }
-        let rec = channel(ctx.rd32(index_ptr) as i32).addr;
+        let rec = channel(index_at.get(ctx) as i32).addr;
         entry(ctx, rec);
-        let rec = channel(ctx.rd32(index_ptr) as i32).addr;
-        ctx.wr32(rec.wrapping_add(0x28), index_ptr);
-        let rec = channel(ctx.rd32(index_ptr) as i32).addr;
+        let rec = channel(index_at.get(ctx) as i32).addr;
+        ctx.wr32(rec.wrapping_add(0x28), index_at.address());
+        let rec = channel(index_at.get(ctx) as i32).addr;
         ctx.wr8(rec.wrapping_add(8), 2);
         1
     })
@@ -1577,9 +1644,9 @@ pub fn start_channel(ctx: &mut Ctx, key: u32, table: u32, index_ptr: u32, ecx: u
 
 /// Guest `0x48aac0`: a jump to [`release_channel_at`] (entered without a return address of
 /// its own).
-#[port(0x48aac0, abi = "eax=index_ptr:u32", check = 0xa6f0_1484, clobbers = "eax, eflags")]
-pub fn release_channel_at_jump(ctx: &mut Ctx, index_ptr: u32) {
-    __port_entry_release_channel_at(ctx, index_ptr);
+#[port(0x48aac0, abi = "eax=index_at:IndexPlace", check = 0xa6f0_1484, clobbers = "eax, eflags")]
+pub fn release_channel_at_jump(ctx: &mut Ctx, index_at: IndexPlace) {
+    __port_entry_release_channel_at(ctx, index_at);
 }
 
 /// Guest `0x48aaca`: a jump to [`start_waiting_channels`].
@@ -1596,9 +1663,9 @@ pub fn release_all_channels_jump(ctx: &mut Ctx, ebx: u32, ecx: u32, edx: u32) {
 }
 
 /// Guest `0x48aacf`: a jump to [`set_channel_volume`].
-#[port(0x48aacf, abi = "eax=index_ptr:u32, edx=volume:u32", check = 0x3a17_5894, clobbers = "eax, edx, eflags")]
-pub fn set_channel_volume_jump(ctx: &mut Ctx, index_ptr: u32, volume: u32) {
-    __port_entry_set_channel_volume(ctx, index_ptr, volume);
+#[port(0x48aacf, abi = "eax=index_at:IndexPlace, edx=volume:u32", check = 0x3a17_5894, clobbers = "eax, edx, eflags")]
+pub fn set_channel_volume_jump(ctx: &mut Ctx, index_at: IndexPlace, volume: u32) {
+    __port_entry_set_channel_volume(ctx, index_at, volume);
 }
 
 /// Guest `0x48aad4`: loads the sound `rec` (+0 offset, +4 bytes, +8 channels, +9 bits, +0xa rate,
@@ -1735,15 +1802,15 @@ pub fn push_pair_a(ctx: &mut Ctx, rec: u32) -> u32 {
 }
 
 /// Guest `0x48aa79`: starts the sound `key` through [`start_channel`] on the channel index at
-/// `index_ptr`, in the bank that `id` names (0x41, 0x42 or 0x50; any other id does nothing).
+/// `index_at`, in the bank that `id` names (0x41, 0x42 or 0x50; any other id does nothing).
 /// Leaves ECX masked to a byte when it started one.
 #[port(
     0x48aa79,
-    abi = "eax=id:u32, edx=key:u32, ebx=index_ptr:u32, ecx=ecx:u32, stack0=volume:u32 -> ecx",
+    abi = "eax=id:u32, edx=key:u32, ebx=index_at:IndexPlace, ecx=ecx:u32, stack0=volume:u32 -> ecx",
     check = 0x02ab_3800,
     clobbers = "eax, edx, ebx, eflags"
 )]
-pub fn start_in_bank(ctx: &mut Ctx, id: u32, key: u32, index_ptr: u32, ecx: u32, volume: u32) -> u32 {
+pub fn start_in_bank(ctx: &mut Ctx, id: u32, key: u32, index_at: IndexPlace, ecx: u32, volume: u32) -> u32 {
     let bank = match id {
         0x41 => BANK_A,
         0x42 => BANK_B,
@@ -1751,7 +1818,7 @@ pub fn start_in_bank(ctx: &mut Ctx, id: u32, key: u32, index_ptr: u32, ecx: u32,
         _ => return ecx,
     };
     // The saved ESI, the pushed volume and the return address of the call.
-    ctx.with_stack(4, |ctx, _| start_channel(ctx, key, bank, index_ptr, ecx & 0xff, volume));
+    ctx.with_stack(4, |ctx, _| start_channel(ctx, key, bank, index_at, ecx & 0xff, volume));
     ecx & 0xff
 }
 

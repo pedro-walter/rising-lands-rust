@@ -14,6 +14,8 @@ pub struct View {
     name: Ident,
     /// The name of the struct that has the values, if the records are not in guest memory.
     owned: Option<Ident>,
+    /// Whether the addresses stay in the module of the view.
+    sealed: bool,
     base: Option<Expr>,
     stride: Expr,
     count: Option<Expr>,
@@ -60,6 +62,14 @@ impl Parse for View {
             owned = Some(input.parse()?);
             input.parse::<Token![,]>()?;
         }
+        let sealed = input.fork().parse::<Ident>().is_ok_and(|k| k == "sealed");
+        if sealed {
+            let k: Ident = input.parse()?;
+            if owned.is_some() {
+                return Err(syn::Error::new(k.span(), "an owned record has no address to seal"));
+            }
+            input.parse::<Token![,]>()?;
+        }
         keyword(input, "stride")?;
         let stride = input.parse()?;
         let mut count = None;
@@ -71,7 +81,7 @@ impl Parse for View {
         let body;
         braced!(body in input);
         let fields = body.parse_terminated(Field::parse, Token![,])?;
-        Ok(View { attrs, vis, name, owned, base, stride, count, fields })
+        Ok(View { attrs, vis, name, owned, sealed, base, stride, count, fields })
     }
 }
 
@@ -79,7 +89,9 @@ pub fn expand(v: View) -> TokenStream {
     if let Some(owned) = v.owned.clone() {
         return expand_owned(v, owned).unwrap_or_else(|e| e.to_compile_error());
     }
-    let View { attrs, vis, name, base, stride, count, fields, .. } = v;
+    let View { attrs, vis, name, sealed, base, stride, count, fields, .. } = v;
+    let open = if sealed { quote!(#[allow(dead_code)]) } else { quote!(pub) };
+    let addr_vis = if sealed { quote!() } else { quote!(pub) };
     let at = base.map(|b| {
         quote! {
             /// Guest address of record 0.
@@ -130,7 +142,7 @@ pub fn expand(v: View) -> TokenStream {
                         ::rl_mem::Scalar::write(v, m, self.#addr(i))
                     }
                     /// Guest address of element `i` (not range checked).
-                    pub const fn #addr(self, i: u32) -> u32 {
+                    #open const fn #addr(self, i: u32) -> u32 {
                         self.addr
                             .wrapping_add(#off)
                             .wrapping_add(i.wrapping_mul(<#elem as ::rl_mem::Scalar>::SIZE))
@@ -151,7 +163,7 @@ pub fn expand(v: View) -> TokenStream {
                         ::rl_mem::Scalar::write(v, m, self.#addr())
                     }
                     /// Guest address of the field.
-                    pub const fn #addr(self) -> u32 {
+                    #open const fn #addr(self) -> u32 {
                         self.addr.wrapping_add(#off)
                     }
                 });
@@ -163,7 +175,7 @@ pub fn expand(v: View) -> TokenStream {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         #vis struct #name {
             /// Guest address of the record.
-            pub addr: u32,
+            #addr_vis addr: u32,
         }
 
         impl #name {
@@ -174,7 +186,7 @@ pub fn expand(v: View) -> TokenStream {
             #at
             #count
             /// The record at guest address `addr`.
-            pub const fn from_addr(addr: u32) -> #name {
+            #open const fn from_addr(addr: u32) -> #name {
                 #name { addr }
             }
             /// The record `n` strides away from this one (negative goes back).

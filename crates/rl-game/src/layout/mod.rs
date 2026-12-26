@@ -54,7 +54,7 @@ mod tests {
     fn layout_addresses_are_in_the_image() {
         let ends = [
             TICK_COUNTER.addr + 4,
-            buildings::Building::at(buildings::Building::COUNT).addr,
+            buildings::Building::at(buildings::Building::COUNT).address(),
             buildings::BuildingType::BASE,
             economy::StockEntry::BASE + economy::StockEntry::COUNT * economy::StockEntry::STRIDE,
             units::UNITS_PTR.addr,

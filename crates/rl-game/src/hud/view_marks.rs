@@ -3,6 +3,7 @@
 use crate::buildings;
 use crate::diplomacy;
 use crate::economy::stock;
+use crate::groups::List;
 use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::LOOP_FLAGS;
 use crate::layout::map::{VIEW_H, VIEW_W};
@@ -122,20 +123,20 @@ fn set_slot(ctx: &mut Ctx, i: u32, sprite: u16, mode: u16, value: u16) {
 /// set empty. Every set entry raises [`DEFAULT_TABLE_DIRTY`] if it changes.
 #[port(
     0x45dbd0,
-    abi = "eax=list:u32, edx=kind:u8, ebx=id:u16",
+    abi = "eax=list:List, edx=kind:u8, ebx=id:u16",
     check = 0xff08_4a8f,
     clobbers = "eax, edx, ebx, eflags"
 )]
-pub fn fill_slot_row(ctx: &mut Ctx, list: u32, kind: u8, id: u16) {
+pub fn fill_slot_row(ctx: &mut Ctx, list: List, kind: u8, id: u16) {
     // Four pushed registers and the 0xa0-byte frame; the cost words go at +4, +0x38 and +0x5c.
     ctx.with_stack(0xb0, |ctx, frame| fill_slots(ctx, frame, list, kind, id));
 }
 
-fn fill_slots(ctx: &mut Ctx, frame: u32, list: u32, kind: u8, id: u16) {
+fn fill_slots(ctx: &mut Ctx, frame: u32, list: List, kind: u8, id: u16) {
     let (p0, p1, p2) = (frame + 4, frame + 0x38, frame + 0x5c);
-    let count = ctx.rd16(list);
-    let end = ctx.rd16(list + 2);
-    let first = ctx.rd16(list + 4);
+    let count = list.len(ctx);
+    let end = list.slots(ctx);
+    let first = list.word_4(ctx);
     set_slot(ctx, 8, if first == 0 { 0x29b1 } else { 0x29cf }, 1, 0);
     let forward = (first as u32 + 4) < count as u32;
     set_slot(ctx, 9, if forward { 0x29cf } else { 0x29b1 }, 1, 0);
@@ -150,14 +151,13 @@ fn fill_slots(ctx: &mut Ctx, frame: u32, list: u32, kind: u8, id: u16) {
             }
             return;
         }
-        let at = list + 6 + n as u32 * 2;
-        let item = ctx.rd8(at);
+        let item = list.value_low(ctx, n as u32);
         let base = item as u16;
         let owner = |ctx: &Ctx| LIST_OWNER.get(ctx);
-        match ctx.rd8(list + 0x42 + n as u32) {
+        match list.kinds(ctx, n as u32) {
             0x0 => set_slot(ctx, i, EMPTY_SLOT, 1, 0),
             0x2 => {
-                let sprite = ctx.rd16(at).wrapping_add(0x29f0);
+                let sprite = list.values(ctx, n as u32).wrapping_add(0x29f0);
                 set_slot(ctx, i, sprite, 1, 0);
             }
             0x3 => {
@@ -415,7 +415,7 @@ mod tests {
                         Building::at(0).set_tag(&mut ctx, tag);
                         Building::at(0).set_training_progress(&mut ctx, training);
                         for (kind, id) in [(1u8, 0u16), (3, 0xffff)] {
-                            fill_slot_row(&mut ctx, list, kind, id);
+                            fill_slot_row(&mut ctx, List::from_address(list), kind, id);
                         }
                     }
                 }
@@ -430,7 +430,7 @@ mod tests {
         ctx.wr16(list + 2, 6);
         ctx.wr16(list + 4, 0);
         ctx.wr8(list + 0x42, 0x2);
-        fill_slot_row(&mut ctx, list, 3, 0xffff);
+        fill_slot_row(&mut ctx, List::from_address(list), 3, 0xffff);
         assert_eq!(slot(&ctx, 0, 0), 0x2a00);
     }
 }

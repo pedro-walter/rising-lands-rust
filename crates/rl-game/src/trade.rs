@@ -5,7 +5,7 @@
 use crate::buildings;
 use crate::diplomacy;
 use crate::economy::storage;
-use crate::groups;
+use crate::groups::{self, List};
 use crate::layout::buildings::Building;
 use crate::layout::economy::stock as stock_entry;
 use crate::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN};
@@ -370,8 +370,8 @@ pub fn reset_partner(ctx: &mut Ctx, a: u8) {
 }
 
 /// The member list of building `id` (its group list at +0xc).
-fn members(id: u16) -> u32 {
-    Building::at(id as u32).members().addr
+fn members(id: u16) -> List {
+    Building::at(id as u32).members()
 }
 
 /// The building in slot `i` of `clan`'s row of [`SLOTS`] (the row is not range-checked).

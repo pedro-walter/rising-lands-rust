@@ -46,7 +46,7 @@ pub fn wreck(ctx: &mut Ctx, id: u16) {
             let score = view_distance_score(ctx, id);
             if b.sound(ctx) == u32::MAX {
                 let key = (b.kind(ctx) as u32) << 16 | 0x500;
-                sound::start_in_bank(ctx, 0x42, key, b.sound_addr(), 0, score);
+                sound::start_in_bank(ctx, 0x42, key, b.index_place(), 0, score);
             }
         }
     }

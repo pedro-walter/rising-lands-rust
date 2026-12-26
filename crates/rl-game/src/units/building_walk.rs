@@ -31,7 +31,7 @@ pub(super) fn tile_sound(ctx: &mut Ctx, slot: u16, r: Unit, code: u32) {
     r.set_sound_flag(ctx, 0);
     if r.sound(ctx) == 0xffff_ffff {
         let key = (r.kind(ctx) as u32) << 16 | code;
-        sound::start_in_bank(ctx, 0x50, key, r.sound_addr(), 0, loudness);
+        sound::start_in_bank(ctx, 0x50, key, r.index_place(), 0, loudness);
     }
 }
 
@@ -472,7 +472,7 @@ fn tend_work(ctx: &mut Ctx, slot: u16, r: Unit, kind: u8) {
 
 fn tend_finish(ctx: &mut Ctx, slot: u16, r: Unit) {
     if LIST_OWNER.get(ctx) == r.owner(ctx) {
-        sound::release_channel_at_jump(ctx, r.sound_addr());
+        sound::release_channel_at_jump(ctx, r.index_place());
         tile_sound(ctx, slot, r, 0x1500);
     }
     r.set_site_kind(ctx, 0xff);

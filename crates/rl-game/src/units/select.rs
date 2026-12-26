@@ -100,7 +100,7 @@ pub fn select_in_rect(ctx: &mut Ctx, clan: u8, a: u16, b: u16) {
                     played = true;
                     let r = rec(ctx, slot);
                     if kind == 7 && matches!(state_reg(ctx, slot) & 0xff, 0xb | 0xf) {
-                        release_channel_at_jump(ctx, r.sound_addr());
+                        release_channel_at_jump(ctx, r.index_place());
                         sound_for_unit(ctx, slot, 0x16, 0);
                     } else {
                         sound_for_unit(ctx, slot, 8, 0);

@@ -4,7 +4,7 @@
 
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, TILE_OCCUPANT_PTR};
 use crate::layout::units::unit;
-use crate::map::regions::set_occupant;
+use crate::map::regions::{SavedOccupant, set_occupant};
 use crate::map::tiles;
 use crate::misc::util::dist_sq;
 use crate::port::{Ctx, Mem, port};
@@ -90,12 +90,12 @@ pub fn occupy(ctx: &mut Ctx, slot: u32, tile: u32, ebx: u32, ecx: u32, esi: u32,
     match c {
         Cover::One => {
             tiles::tile_flags_set(ctx, tile as u16, 1);
-            set_occupant(ctx, tile as u16, id, 2, u.saved_occupants_addr(0), 0);
+            set_occupant(ctx, tile as u16, id, 2, SavedOccupant::Unit(u, 0), 0);
         }
         Cover::Four => {
             for (part, t) in four_tiles(tile).into_iter().enumerate() {
                 tiles::tile_flags_set(ctx, t, 1);
-                set_occupant(ctx, t, id, 2, u.saved_occupants_addr(part as u32), part as u8);
+                set_occupant(ctx, t, id, 2, SavedOccupant::Unit(u, part as u32), part as u8);
             }
         }
         Cover::FourFlag2 => {
@@ -127,12 +127,12 @@ pub fn vacate(ctx: &mut Ctx, slot: u32, tile: u32, ebx: u32, ecx: u32, esi: u32,
     match c {
         Cover::One => {
             tiles::tile_flags_clear(ctx, tile & 0xffff, 1);
-            set_occupant(ctx, tile as u16, id, 0, u.saved_occupants_addr(0), 0);
+            set_occupant(ctx, tile as u16, id, 0, SavedOccupant::Unit(u, 0), 0);
         }
         Cover::Four => {
             for (part, t) in four_tiles(tile).into_iter().enumerate() {
                 tiles::tile_flags_clear(ctx, t as u32, 1);
-                set_occupant(ctx, t, id, 0, u.saved_occupants_addr(part as u32), part as u8);
+                set_occupant(ctx, t, id, 0, SavedOccupant::Unit(u, part as u32), part as u8);
             }
         }
         Cover::FourFlag2 => {

@@ -135,12 +135,12 @@ pub fn found(ctx: &mut Ctx, tile: u32, kind: u8, clan: u8) -> u32 {
             b.set_progress(ctx, 1);
             b.set_alternate_progress(ctx, 0);
             mark_on_map(ctx, i & 0xffff, edx);
-            groups::clear(ctx, b.members().addr);
+            groups::clear(ctx, b.members());
             if kind == KIND_9 || kind == KIND_C {
                 b.set_owner(ctx, clan);
             }
             let slots = t.extent(ctx);
-            groups::reset(ctx, b.members().addr, slots as u16);
+            groups::reset(ctx, b.members(), slots as u16);
             i
         }
     })

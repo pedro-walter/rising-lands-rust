@@ -1,14 +1,15 @@
 //! Numbering the connected regions of the map (P3-016).
 
 use crate::crt::string::memset;
+use crate::layout::buildings::Building;
 use crate::layout::map::{
     FILL_MAP_PTR, MAP_HEIGHT, MAP_WIDTH, REGION_IDENTITY, REGION_ONES, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR,
 };
-use crate::layout::units::{SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, unit};
+use crate::layout::units::{SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, Unit, unit};
 use crate::layout::waves::SPAWN_TEST;
 use crate::map::tile_flag;
 use crate::memory::{alloc_block_locked, free_locked_inline};
-use crate::port::{Ctx, Mem, port};
+use crate::port::{Ctx, FromReg, IntoReg, Mem, port};
 
 /// Tiles in the map arrays (256 by 256).
 const TILES: u32 = 0x10000;
@@ -195,8 +196,66 @@ fn building_occupant(id: u32, part: u8) -> u16 {
     (id.wrapping_mul(0x20) as u16).wrapping_add(part as u16).wrapping_add(0x8000)
 }
 
+/// Where [`set_occupant`] keeps the word that it replaces on a tile, by whose it is. In the original's register
+/// it is an address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SavedOccupant {
+    /// A word of [`Building::slots`].
+    Building(Building, u32),
+    /// A word of [`Unit::saved_occupants`].
+    Unit(Unit, u32),
+    /// A word at this address. From a register also a unit's: the address alone does not tell.
+    At(u32),
+}
+
+impl SavedOccupant {
+    pub const fn from_address(addr: u32) -> SavedOccupant {
+        match Building::with_slot_at(addr) {
+            Some((b, i)) => SavedOccupant::Building(b, i),
+            None => SavedOccupant::At(addr),
+        }
+    }
+
+    /// Where the original has it: only for what its registers and stack hold.
+    pub const fn address(self) -> u32 {
+        match self {
+            SavedOccupant::Building(b, i) => b.slot_address(i),
+            SavedOccupant::Unit(u, i) => u.saved_occupants_addr(i),
+            SavedOccupant::At(a) => a,
+        }
+    }
+
+    fn get(self, ctx: &Ctx) -> u16 {
+        match self {
+            SavedOccupant::Building(b, i) => b.slots(ctx, i),
+            SavedOccupant::Unit(u, i) => u.saved_occupants(ctx, i),
+            SavedOccupant::At(a) => ctx.rd16(a),
+        }
+    }
+
+    fn set(self, ctx: &mut Ctx, word: u16) {
+        match self {
+            SavedOccupant::Building(b, i) => b.set_slots(ctx, i, word),
+            SavedOccupant::Unit(u, i) => u.set_saved_occupants(ctx, i, word),
+            SavedOccupant::At(a) => ctx.wr16(a, word),
+        }
+    }
+}
+
+impl FromReg for SavedOccupant {
+    fn from_reg(v: u32) -> SavedOccupant {
+        SavedOccupant::from_address(v)
+    }
+}
+
+impl IntoReg for SavedOccupant {
+    fn into_reg(self) -> u32 {
+        self.address()
+    }
+}
+
 /// Guest `0x43e138`: puts an occupant on `tile` or takes it off ([`TILE_OCCUPANT_PTR`]), in
-/// `mode`: 0 takes unit `id`'s part `part` off (if it is the occupant, the word saved at `saved`
+/// `mode`: 0 takes unit `id`'s part `part` off (if it is the occupant, the word saved in `saved`
 /// goes back), 1 the same for a building, after which the tile leaves its building region
 /// ([`split_regions`]); 2 and 3 put a unit or a building on a tile whose occupant is neither
 /// (below 0x4000), saving the old word at `saved`, the building tile then joining the regions
@@ -205,11 +264,11 @@ fn building_occupant(id: u32, part: u8) -> u16 {
 #[port(
     0x43e138,
     frame = 0x8,
-    abi = "eax=tile:u16, edx=id:u32, ebx=mode:u8, ecx=saved:u32, stack0=part:u8",
+    abi = "eax=tile:u16, edx=id:u32, ebx=mode:u8, ecx=saved:SavedOccupant, stack0=part:u8",
     check = 0x47a2_d4f5,
     clobbers = "eax, edx, ebx, eflags"
 )]
-pub fn set_occupant(ctx: &mut Ctx, tile: u16, id: u32, mode: u8, saved: u32, part: u8) {
+pub fn set_occupant(ctx: &mut Ctx, tile: u16, id: u32, mode: u8, saved: SavedOccupant, part: u8) {
     let at = TILE_OCCUPANT_PTR.get(ctx).wrapping_add(tile as u32 * 2);
     let v = match mode {
         0 | 2 => unit_occupant(ctx, id, part),
@@ -222,7 +281,7 @@ pub fn set_occupant(ctx: &mut Ctx, tile: u16, id: u32, mode: u8, saved: u32, par
             if cur != v {
                 return;
             }
-            let w = ctx.rd16(saved);
+            let w = saved.get(ctx);
             ctx.wr16(at, w);
             if mode == 1 {
                 split_regions(ctx, tile);
@@ -232,7 +291,7 @@ pub fn set_occupant(ctx: &mut Ctx, tile: u16, id: u32, mode: u8, saved: u32, par
             if cur >= 0x4000 {
                 return;
             }
-            ctx.wr16(saved, cur);
+            saved.set(ctx, cur);
             ctx.wr16(at, v);
             if mode == 3 {
                 join_regions(ctx, tile);
@@ -433,5 +492,30 @@ mod occupant_tests {
         SPAWN_TEST.set(&mut ctx, 2, 0);
         assert_eq!(unit_occupant(&ctx, 3, 1), 0x401d);
         assert_eq!(building_occupant(5, 2), 0x80a2);
+    }
+
+    #[test]
+    fn a_saved_occupant_lies_in_its_building_or_unit() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        let unit = Unit::from_addr(0x0064_0000).offset(5);
+        let places = [
+            (SavedOccupant::Building(Building::at(3), 0), 0x49a0c8 + 3 * 0x114 + 0xcc),
+            (SavedOccupant::Building(Building::at(999), 31), 0x49a0c8 + 999 * 0x114 + 0xcc + 62),
+            (SavedOccupant::Unit(unit, 3), 0x0064_0000 + 5 * 0x114 + 0xfa + 6),
+            (SavedOccupant::At(0x0063_0000), 0x0063_0000),
+        ];
+        for (place, at) in places {
+            assert_eq!((place.address(), place.into_reg()), (at, at));
+            place.set(&mut ctx, 0x1234);
+            assert_eq!((ctx.rd16(at), place.get(&ctx)), (0x1234, 0x1234), "{place:?}");
+        }
+        for (place, at) in &places[..2] {
+            assert_eq!(SavedOccupant::from_reg(*at), *place);
+        }
+        // Before and behind a building's words, between two of them, past the table.
+        for at in [0x49a0c8 + 0xca, 0x49a0c8 + 0xcd, 0x49a0c8 + 0x10c, 0x49a0c8 + 1000 * 0x114 + 0xcc, places[2].1] {
+            assert_eq!(SavedOccupant::from_reg(at), SavedOccupant::At(at), "{at:#x}");
+        }
     }
 }

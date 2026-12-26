@@ -2,10 +2,11 @@
 //! numbers; the roles are inferred from the callers where the docs say nothing.
 
 use crate::diplomacy;
+use crate::groups::List;
 use crate::layout::map::{VIEW_H, VIEW_W, VIEW_X, VIEW_Y};
 use crate::layout::units::{
-    GROUP_TABLE, KIND_PAIR_FLAGS, LIST_OWNER, SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE,
-    UNITS_PTR, Unit, unit,
+    GROUP_TABLE, KIND_PAIR_FLAGS, LIST_OWNER, MemberList, SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B,
+    SELECTION_VALUE, UNITS_PTR, Unit, unit,
 };
 use crate::port::{Ctx, Mem, port};
 use crate::units::state::Place;
@@ -763,30 +764,30 @@ pub fn byte_da_is_5(ctx: &mut Ctx, slot: u16) -> u32 {
     (rec(ctx, slot).byte_da(ctx) == 5) as u32
 }
 
-/// Guest `0x4474a6`: the address of the member list at +0xa of unit `slot` ([`crate::groups`]).
+/// Guest `0x4474a6`: the member list at +0xa of unit `slot` ([`crate::groups`]).
 #[port(0x4474a6, abi = "eax=slot:u16 -> eax", check = 0x1fd0_6a96, clobbers = "eflags")]
-pub fn member_list(ctx: &mut Ctx, slot: u16) -> u32 {
-    rec(ctx, slot).load().addr
+pub fn member_list(ctx: &mut Ctx, slot: u16) -> List {
+    rec(ctx, slot).load()
 }
 
-/// Guest `0x4474c7`: the address of the group record of unit type `kind` of clan `clan`, in the
+/// Guest `0x4474c7`: the group record of unit type `kind` of clan `clan`, in the
 /// table at [`GROUP_TABLE`] (a pointer per clan to 0x68-byte records). Neither index is
 /// range-checked.
 #[port(0x4474c7, abi = "eax=clan:u8, edx=kind:u8 -> eax", check = 0x33f3_257a, clobbers = "edx, eflags")]
-pub fn group_record(ctx: &mut Ctx, clan: u8, kind: u8) -> u32 {
+pub fn group_record(ctx: &mut Ctx, clan: u8, kind: u8) -> List {
     group_record_inline(ctx, clan, kind)
 }
 
 /// The code of [`group_record`], for the callers that make it inline (no call).
-pub(crate) fn group_record_inline(ctx: &mut Ctx, clan: u8, kind: u8) -> u32 {
+pub(crate) fn group_record_inline(ctx: &mut Ctx, clan: u8, kind: u8) -> List {
     let row = GROUP_TABLE.get(ctx).wrapping_add(clan as u32 * 4);
-    ctx.rd32(row).wrapping_add(kind as u32 * 0x68)
+    List::At(MemberList::from_addr(ctx.rd32(row)).offset(kind as i32))
 }
 
 /// Guest `0x4474f3`: the group record for the owner and type of unit `slot` ([`group_record`],
 /// inline).
 #[port(0x4474f3, abi = "eax=slot:u16 -> eax", check = 0x289e_ca9b, clobbers = "eflags")]
-pub fn group_record_of(ctx: &mut Ctx, slot: u16) -> u32 {
+pub fn group_record_of(ctx: &mut Ctx, slot: u16) -> List {
     let r = rec(ctx, slot);
     let (owner, kind) = (r.owner(ctx), r.kind(ctx));
     group_record_inline(ctx, owner, kind)
