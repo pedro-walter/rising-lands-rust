@@ -563,7 +563,7 @@ impl<M: Mem> DirectPlay for Host<'_, M> {
                 return DPERR_GENERIC;
             }
             let ip = net.local_address().unwrap_or_else(|| "?".to_string());
-            self.ui.toast(format!("SESSAO CRIADA - OUTROS JOGADORES ENTRAM COM: {ip}"));
+            self.ui.toast(format!("Sessão criada - outros jogadores entram com: {ip}"));
             return DP_OK;
         }
         match net.session_by_guid(&session.guid).map(|s| net.join(&s)) {
@@ -621,7 +621,7 @@ impl<M: Mem> DirectPlay for Host<'_, M> {
             && let Some(p) = o.net.public_address()
         {
             o.announced_public = true;
-            self.ui.toast(format!("ENDERECO PUBLICO: {p}"));
+            self.ui.toast(format!("Endereço público: {p}"));
         }
         o.pump();
         let Some(m) = o.queue.front() else { return Received { result: DPERR_NOMESSAGES, ..Default::default() } };
@@ -647,9 +647,9 @@ impl<M: Mem> DirectPlay for Host<'_, M> {
 /// What the player reads when the host refuses them, from the host's reason ([`rl_net::net::Identity::refusal`]).
 fn refusal_toast(reason: &str) -> &'static str {
     if reason.contains("rules profile") {
-        "O ANFITRIAO RECUSOU: AS REGRAS (F10) SAO DIFERENTES"
+        "O anfitrião recusou: as regras (F10) são diferentes"
     } else {
-        "O ANFITRIAO RECUSOU: VERSAO OU ARQUIVOS DO JOGO DIFERENTES"
+        "O anfitrião recusou: versão ou arquivos do jogo diferentes"
     }
 }
 
@@ -880,7 +880,7 @@ mod tests {
         assert_eq!(dp.open(0, session(1, 0, &[]), 1), DP_OK);
         assert_eq!(dp.open(0, session(2, 0, &[]), 1), DPERR_GENERIC, "nobody advertises it");
         assert_eq!(r.take_calls(), ["host s9 2", "host s9 4", "join s1"]);
-        assert_eq!(r.player.toasts, ["SESSAO CRIADA - OUTROS JOGADORES ENTRAM COM: 10.0.0.1"; 2]);
+        assert_eq!(r.player.toasts, ["Sessão criada - outros jogadores entram com: 10.0.0.1"; 2]);
         r.net.0.borrow_mut().up = false;
         let mut dp = r.dp().0;
         assert_eq!(dp.open(0, session(9, 7, &[]), OPEN_CREATE), DPERR_GENERIC);
@@ -963,7 +963,7 @@ mod tests {
         let mut dp = r.dp().0;
         dp.receive(0, 0, 0, 0);
         dp.receive(0, 0, 0, 0);
-        assert_eq!(r.player.toasts, ["ENDERECO PUBLICO: 1.2.3.4:5"]);
+        assert_eq!(r.player.toasts, ["Endereço público: 1.2.3.4:5"]);
     }
 
     #[test]

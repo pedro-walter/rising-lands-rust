@@ -987,7 +987,7 @@ fn campaigns_are_made_played_and_left() {
         assert_eq!(read("1").rules.as_deref(), Some("original"));
         p.app.m.core_mut().set_rules(Rules::parse("original").unwrap()).unwrap();
         p.began(Began::Mission);
-        assert_eq!(p.toast().as_deref(), Some("REGRAS DESTA CAMPANHA: ORIGINAIS"));
+        assert_eq!(p.toast().as_deref(), Some("Regras desta campanha: originais"));
         // F10 is about it; with the panel open the campaign is not left under the player's hands.
         p.press(&[F10, PageDown, Right]);
         p.screen(2);
@@ -1126,7 +1126,7 @@ fn a_mission_is_played_again_from_the_menu() {
         assert_eq!(p.slots(), ("campaigns/2".into(), Some("campaigns/2/mission03.sav".into())));
         assert_eq!(p.app.m.core().campaign_rules.as_ref().unwrap().chosen.name(), "original");
         let new = Campaign::read(&d.join("campaigns/2")).unwrap();
-        assert_eq!((new.name.as_str(), new.rules.as_deref()), ("Velha - missao 3", Some("original")));
+        assert_eq!((new.name.as_str(), new.rules.as_deref()), ("Velha - missão 3", Some("original")));
         assert_eq!(new.saves(&d).len(), 3);
         // What is played now is the new one's.
         p.began(Began::Loaded);

@@ -8,6 +8,7 @@
 use crate::{
     campaign_screens::{Action, Answer, Screens},
     first_launch::Question,
+    look::{Look, Pen},
     options::{Options, Prefs},
     overlay,
 };
@@ -22,6 +23,8 @@ const VK_DOWN: usize = 0x28;
 
 /// Side of the host arrow sprite (`overlay::draw_arrow`).
 const ARROW: u32 = 14;
+
+const ASK_ADDRESS: &str = "Endereço do anfitrião (IP ou IP:porta) - Enter confirma, Esc cancela";
 
 /// What happens to a key event the host looked at.
 #[derive(PartialEq)]
@@ -73,6 +76,8 @@ pub struct Frontend {
     ctrl: [bool; 2],
     alt: [bool; 2],
     mixer: crate::audio::Shared,
+    /// The game's fonts and pictures for the panels, once one was drawn.
+    look: Option<Look>,
     /// The host layer (RGBA, transparent where the game shows through).
     layer: Vec<u8>,
 }
@@ -99,6 +104,7 @@ impl Frontend {
             ctrl: [false; 2],
             alt: [false; 2],
             mixer,
+            look: None,
             layer: Vec::new(),
         }
     }
@@ -345,12 +351,15 @@ impl Frontend {
         let (ctrl, alt) = (self.ctrl.contains(&true), self.alt.contains(&true));
         match key {
             Key::F10 if press => {
+                let mission = crate::campaign::on_screen(m.core_mut());
                 self.options = Some(Options {
+                    wall: !mission && self.look(m).has_art(),
+                    menu: crate::campaign::in_menus(m.core_mut()),
                     running: m.core().rules,
                     locked: self.rules_locked,
                     campaign: self.campaign.is_some(),
                     new_campaigns: self.campaign == Some(false),
-                    mission: crate::campaign::on_screen(m.core_mut()),
+                    mission,
                     ..Options::default()
                 });
             }
@@ -363,32 +372,38 @@ impl Frontend {
                 let up = matches!(key, Key::Equal | Key::NumpadAdd);
                 let fps = (win.fps().round() as i32 + if up { 5 } else { -5 }).clamp(5, 120);
                 win.set_fps(fps as f64);
-                m.core_mut().ui.toast(format!("VELOCIDADE: {fps} QUADROS POR SEGUNDO"));
+                m.core_mut().ui.toast(format!("Velocidade: {fps} quadros por segundo"));
             }
             // F1-F3: 1x, 1.5x, 2x. The original skipped frames to go faster; here the pace scales
             // instead. F4 is the game's own frame-skip toggle; it is swallowed.
             Key::F1 | Key::F2 | Key::F3 | Key::F4 => {
                 let speed = match key {
-                    Key::F1 => Some((1.0, "1X")),
-                    Key::F2 => Some((1.5, "1,5X")),
-                    Key::F3 => Some((2.0, "2X")),
+                    Key::F1 => Some((1.0, "1x")),
+                    Key::F2 => Some((1.5, "1,5x")),
+                    Key::F3 => Some((2.0, "2x")),
                     _ => None,
                 };
                 if let (true, Some((speed, label))) = (press, speed) {
                     let st = m.core_mut();
                     st.speed = speed;
-                    st.ui.toast(format!("VELOCIDADE: {label}"));
+                    st.ui.toast(format!("Velocidade: {label}"));
                 }
             }
             Key::Enter if alt && press => self.toggle_fullscreen(m, win),
             Key::W if alt && press => {
                 self.wasd = !self.wasd;
-                m.core_mut().ui.toast(if self.wasd { "WASD ROLA O MAPA" } else { "WASD DESLIGADO" });
+                m.core_mut().ui.toast(if self.wasd { "WASD rola o mapa" } else { "WASD desligado" });
             }
             Key::W | Key::A | Key::S | Key::D if self.wasd => return Host::Drop,
             _ => return Host::Pass,
         }
         Host::HoldBack
+    }
+
+    /// The look of the panels, read from the game's files the first time.
+    fn look(&mut self, m: &dyn Backend) -> &Look {
+        let vfs = &m.core().vfs;
+        self.look.get_or_insert_with(|| Look::read(|file| std::fs::read(vfs.resolve(file)?).ok()))
     }
 
     fn toggle_fullscreen(&mut self, m: &dyn Backend, win: &mut Window) {
@@ -513,8 +528,11 @@ impl Frontend {
         let mut vol = self.volumes();
         let before = (vol, self.prefs);
         let Some(o) = self.options.as_mut() else { return };
+        let mut close = false;
         for ev in input.mouse_events.iter().filter(|e| e.button == MouseButton::Left) {
-            if ev.down {
+            if ev.down && o.closes(w, h, ev.x, ev.y) {
+                close = true;
+            } else if ev.down {
                 o.pointer(&mut vol, &mut self.prefs, w, h, ev.x, ev.y, true);
             } else {
                 if o.drag.is_some() {
@@ -526,11 +544,16 @@ impl Frontend {
         if input.mouse_moved {
             let (x, y) = input.mouse;
             m.core_mut().cursor = (x, y);
+            o.over_close = o.drag.is_none() && o.closes(w, h, x, y);
             if o.drag.is_some() {
                 o.pointer(&mut vol, &mut self.prefs, w, h, x, y, false);
             }
         }
         self.options_changed(vol, before, win);
+        if close {
+            self.options = None;
+            self.save_options(m);
+        }
     }
 
     fn screens_mouse(&mut self, m: &mut dyn Backend, input: &Input, w: usize, h: usize) {
@@ -587,48 +610,42 @@ impl Frontend {
             overlay::draw_arrow(&mut self.layer, ARROW as usize, ARROW as usize, 0, 0);
             return Some(Sprite { rgba: &self.layer, w: ARROW, h: ARROW, x, y });
         }
+        self.look(m);
         let (stride, rows) = (w as usize, h as usize);
         self.layer.clear();
         self.layer.resize(stride * rows * 4, 0);
-        let rgba = &mut self.layer;
-        if let Some(text) = &self.prompt {
-            let label = if self.console {
-                "CONSOLE - ENTER EXECUTA, ESC FECHA (AJUDA: help)"
-            } else {
-                "ENDERECO DO ANFITRIAO (IP OU IP:PORTA) - ENTER CONFIRMA, ESC CANCELA"
-            };
-            let line = format!("{text}_");
-            let bw = (overlay::text_width(label, 2) + 24).min(stride - 8);
-            let (bx, by) = ((stride - bw) / 2, rows / 2 - 30);
-            overlay::fill_rect(rgba, stride, bx, by, bw, 70, [20, 12, 8, 255]);
-            overlay::fill_rect(rgba, stride, bx, by, bw, 2, [220, 170, 90, 255]);
-            overlay::fill_rect(rgba, stride, bx, by + 68, bw, 2, [220, 170, 90, 255]);
-            overlay::draw_text(rgba, stride, bx + 12, by + 12, label, 2, [230, 200, 140, 255]);
-            overlay::draw_text(rgba, stride, bx + 12, by + 40, &line, 3, [255, 255, 255, 255]);
+        let Some(look) = &self.look else { return None };
+        let mut pen = Pen { look, rgba: &mut self.layer, w: stride, h: rows };
+        match &self.prompt {
+            Some(text) if self.console => {
+                let label = "CONSOLE - ENTER EXECUTA, ESC FECHA (AJUDA: help)";
+                let rgba = &mut *pen.rgba;
+                let bw = (overlay::text_width(label, 2) + 24).min(stride - 8);
+                let (bx, by) = ((stride - bw) / 2, rows / 2 - 30);
+                overlay::fill_rect(rgba, stride, bx, by, bw, 70, [20, 12, 8, 255]);
+                overlay::fill_rect(rgba, stride, bx, by, bw, 2, [220, 170, 90, 255]);
+                overlay::fill_rect(rgba, stride, bx, by + 68, bw, 2, [220, 170, 90, 255]);
+                overlay::draw_text(rgba, stride, bx + 12, by + 12, label, 2, [230, 200, 140, 255]);
+                overlay::draw_text(rgba, stride, bx + 12, by + 40, &format!("{text}_"), 3, [255, 255, 255, 255]);
+            }
+            Some(text) => pen.text_box(ASK_ADDRESS, text),
+            None => {}
         }
         if let Some(s) = &self.screens {
-            s.draw(rgba, stride, rows);
+            s.draw(&mut pen);
         }
         if let Some(o) = &self.options {
             let mut vol = self.mixer.lock().map(|m| m.volumes).unwrap_or_default();
-            o.draw(rgba, stride, rows, &mut vol, self.prefs);
+            o.draw(&mut pen, &mut vol, self.prefs);
         }
         if let Some(q) = &self.question {
-            q.draw(rgba, stride, rows);
-        }
-        if let Some((cx, cy)) = cursor {
-            overlay::draw_arrow(rgba, stride, rows, cx, cy);
+            q.draw(&mut pen);
         }
         if let Some(t) = toast {
-            let bw = overlay::text_width(&t, 2) + 20;
-            overlay::fill_rect(rgba, stride, 8, 8, bw.min(stride - 16), 26, [20, 12, 8, 220]);
-            overlay::draw_text(rgba, stride, 18, 14, &t, 2, [230, 200, 140, 255]);
+            pen.notice(&t);
         }
-        // Everything drawn is opaque, as it was over the SDL texture (which ignored alpha).
-        for px in rgba.as_chunks_mut::<4>().0 {
-            if px[3] != 0 {
-                px[3] = 255;
-            }
+        if let Some((cx, cy)) = cursor {
+            overlay::draw_arrow(pen.rgba, stride, rows, cx, cy);
         }
         Some(Sprite { rgba: &self.layer, w, h, x: 0, y: 0 })
     }
@@ -743,7 +760,7 @@ mod tests {
         let i = r.press(&[Key::F3]);
         assert!(i.key_events.is_empty() && !i.keys[0x72]);
         assert_eq!(r.m.core.speed, 2.0);
-        assert!(r.m.core.ui.toast.as_ref().is_some_and(|t| t.0.contains("2X")));
+        assert!(r.m.core.ui.toast.as_ref().is_some_and(|t| t.0.contains("2x")));
         r.press(&[Key::F2]);
         assert_eq!(r.m.core.speed, 1.5);
         let i = r.keys(&[(Key::F4, true)]);
@@ -870,7 +887,7 @@ mod tests {
         r.click(MouseButton::Right, false, 400, 300);
         r.tick();
         // Dragging: press on the first bar, move, release, move again.
-        let (bx, by) = (crate::options::bar_x(800) as i32, crate::options::row_y(800, 600, 0) as i32 + 4);
+        let (bx, by) = (crate::options::bar_x(800), crate::options::row_y(800, 600, 0) + 4);
         r.click(MouseButton::Left, true, bx + 100, by);
         r.tick();
         assert_eq!(vols(&r).music, 50);
@@ -912,6 +929,32 @@ mod tests {
         assert_eq!((r.fe.prefs.autosave, r.fe.autosave()), (10, 5));
         r.press(&[Key::Escape]);
         assert_eq!(r.fe.autosave(), 10);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// P6-66: what closes the panel with the mouse saves as Escape does, and the game does not see the click.
+    #[test]
+    fn a_click_closes_the_options_and_saves_them() {
+        let mut r = Rig::new();
+        let dir = std::env::temp_dir().join(format!("rl-fe-close-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        r.m.core.vfs.overlay = dir.clone();
+        r.press(&[Key::F10, Key::PageDown, Key::Right]);
+        let o = r.fe.options.as_ref().unwrap();
+        assert!(!o.wall, "without the game's files it is a panel in the menus too");
+        let y = (0..600).find(|&y| o.closes(800, 600, 400, y)).unwrap();
+        r.tr.push_mouse_move(400, y);
+        r.tick();
+        assert!(r.fe.options.as_ref().unwrap().over_close);
+        r.click(MouseButton::Left, true, 400, y - 1);
+        r.tick();
+        assert!(r.fe.options.is_some(), "just above it");
+        r.click(MouseButton::Left, false, 400, y - 1);
+        r.click(MouseButton::Left, true, 400, y);
+        let i = r.tick();
+        assert!(r.fe.options.is_none() && i.mouse_events.is_empty() && !i.mouse_buttons[0] && !i.keys[1]);
+        let saved = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
+        assert_eq!(Prefs::parse(&saved).rules, Some(Profile::Fixed));
         std::fs::remove_dir_all(&dir).ok();
     }
 

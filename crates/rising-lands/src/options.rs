@@ -1,6 +1,6 @@
 //! The options menu (F10), in two pages: sound and screen (the volume sliders of the music, the builder's hammer, the sound effects and
 //! the unit voices, scrolling at the screen edges, full screen) and the game (the rules profile, fix C40 alone, computer clans in a
-//! network game the player hosts: fix C20, and autosave: P6-44). Drawn over the game with the bitmap font in `overlay`;
+//! network game the player hosts: fix C20, and autosave: P6-44). Drawn as `look` says: on the wall in the menus, on a stone panel during a mission;
 //! the volumes themselves live in `audio::Volumes` and the rest in `Prefs`.
 //!
 //! The rules are the campaign's, and a change takes effect at its next load or mission (P6-59), or with none open those
@@ -8,7 +8,8 @@
 //! (`--mission` and the like) the next time the game starts. The panel says so, and `RL_RULES`, when set, wins and
 //! is shown instead.
 
-use crate::{audio::Volumes, overlay};
+use crate::audio::Volumes;
+use crate::look::{self, Face, GAUGE_H, GAUGE_W, Ink, Pen, Rect, ink};
 use rl_game::rules::{Profile, Rules};
 
 /// File in the user directory holding the volumes and the switches.
@@ -37,16 +38,16 @@ pub enum Row {
 impl Row {
     fn label(self) -> &'static str {
         match self {
-            Row::Music => "MUSICA",
-            Row::Hammer => "MARTELO DO CONSTRUTOR",
-            Row::Effects => "EFEITOS SONOROS",
-            Row::Speech => "VOZES",
-            Row::EdgeScroll => "ROLAR MAPA NAS BORDAS",
-            Row::Fullscreen => "TELA CHEIA",
-            Row::Rules => "REGRAS DO JOGO",
-            Row::C40 => "CORRECAO DAS ONDAS",
-            Row::NetAi => "CLAS DO COMPUTADOR EM REDE",
-            Row::Autosave => "SALVAMENTO AUTOMATICO",
+            Row::Music => "Música",
+            Row::Hammer => "Martelo do construtor",
+            Row::Effects => "Efeitos sonoros",
+            Row::Speech => "Vozes",
+            Row::EdgeScroll => "Rolar mapa nas bordas",
+            Row::Fullscreen => "Tela cheia",
+            Row::Rules => "Regras do jogo",
+            Row::C40 => "Correção das ondas",
+            Row::NetAi => "Clãs do computador em rede",
+            Row::Autosave => "Salvamento automático",
         }
     }
 
@@ -65,43 +66,54 @@ impl Row {
     fn note(self) -> &'static str {
         match self {
             Row::Rules => RULES_NOTE,
-            Row::C40 => "SIM: SO MONSTROS VIVOS IMPEDEM NOVAS ONDAS - MAIS DIFICIL NO FIM DA MISSAO",
-            Row::Autosave => "GRAVA A CAMPANHA SOZINHO DE TEMPOS EM TEMPOS - OS TRES ULTIMOS FICAM GUARDADOS",
+            Row::C40 => "Sim: só monstros vivos impedem novas ondas - mais difícil no fim da missão",
+            Row::Autosave => "Grava a campanha sozinho de tempos em tempos - os três últimos ficam guardados",
             _ => "",
         }
     }
 }
 
 /// What the two profiles are.
-pub const RULES_NOTE: &str = "ORIGINAIS: COMO EM 1998 - CORRIGIDAS: SEM OS ERROS DE REGRA";
+pub const RULES_NOTE: &str = "Originais: como em 1998 - Corrigidas: sem os erros de regra";
 
 const PAGES: [&str; 2] = ["SOM E TELA", "JOGO"];
 const FIRST_PAGE: [Row; 6] = [Row::Music, Row::Hammer, Row::Effects, Row::Speech, Row::EdgeScroll, Row::Fullscreen];
 const SECOND_PAGE: [Row; 4] = [Row::Rules, Row::C40, Row::NetAi, Row::Autosave];
 
-const TITLE: &str = "OPCOES";
-const HELP: &str = "CIMA/BAIXO ESCOLHEM - ESQ/DIR AJUSTAM - PAGEUP/PAGEDOWN TROCAM A PAGINA - ESC FECHA";
-const NEXT_START: &str = "REGRAS E CORRECAO DAS ONDAS VALEM NA PROXIMA VEZ QUE O JOGO ABRIR";
+const TITLE: &str = "OPÇÕES";
+const HELP: &str = "Cima/Baixo escolhem - Esq/Dir ajustam - PageUp/PageDown trocam a página - Esc fecha";
+const NEXT_START: &str = "Regras e correção das ondas valem na próxima vez que o jogo abrir";
 /// With no campaign open, which is in the menus: the rows are the start of those to come (P6-51).
-const NEW_CAMPAIGNS: &str = "VALE PARA AS CAMPANHAS NOVAS - AS QUE JA EXISTEM FICAM COM AS SUAS REGRAS";
+const NEW_CAMPAIGNS: &str = "Vale para as campanhas novas - as que já existem ficam com as suas regras";
 /// In a campaign. These three are the owner's texts, 2026-12-23.
-const NEXT_LOAD: &str = "A MUDANCA VALE AO CARREGAR UM JOGO SALVO OU AO COMECAR UMA MISSAO";
-const THIS_MISSION: &str = "ESTA MISSAO CONTINUA COM AS REGRAS DE AGORA";
-pub const ORIGINAL_FREEZES: &str = "ATENCAO: AS REGRAS ORIGINAIS TEM ERROS QUE PODEM TRAVAR O JOGO. SALVE SEMPRE";
-pub const FROM_ENV: &str = "REGRAS DEFINIDAS POR RL_RULES NESTA EXECUCAO";
-const NOT_APPLYING: &str = "NAO SE APLICA";
+const NEXT_LOAD: &str = "A mudança vale ao carregar um jogo salvo ou ao começar uma missão";
+const THIS_MISSION: &str = "Esta missão continua com as regras de agora";
+pub const ORIGINAL_FREEZES: &str = "Atenção: as regras originais têm erros que podem travar o jogo. Salve sempre";
+pub const FROM_ENV: &str = "Regras definidas por RL_RULES nesta execução";
+const NOT_APPLYING: &str = "Não se aplica";
 const STEP: i32 = 5;
 
-const PANEL_W: usize = 640;
-const PANEL_H: usize = 440;
-const ROWS_Y: usize = 84;
-const ROW_H: usize = 46;
-const BAR_W: usize = 200;
-const BAR_H: usize = 14;
-const SCALE: usize = 2;
-const TAB_Y: usize = 48;
-/// The left edge of each page's tab, from the panel's.
-const TAB_X: [usize; 2] = [190, 390];
+/// What closes the panel with the mouse.
+const CLOSE: [&str; 2] = ["VOLTAR AO JOGO", "VOLTAR"];
+
+const PANEL_W: i32 = 572;
+const PANEL_H: i32 = 420;
+/// Heights from the panel's top; on the wall the title is where the other screens have it.
+const TITLE_Y: i32 = 12;
+const TAB_Y: i32 = 46;
+/// The carved part.
+const BOX: Rect = Rect::new(16, 70, PANEL_W - 32, 272);
+const ROWS_Y: i32 = 86;
+/// The height of a row, by page.
+const ROW_H: [i32; 2] = [42, 32];
+const NOTES_Y: i32 = 222;
+/// The width of the notes: on the panel, inside the carved part, and on the wall.
+const NOTES_W: [i32; 2] = [BOX.w - 10, 560];
+const CLOSE_Y: i32 = 355;
+const HELP_Y: i32 = 381;
+/// The left edge of each page's tab, from the middle.
+const TAB_X: [i32; 2] = [-135, 10];
+const TAB_W: i32 = 125;
 
 /// The switches, saved next to the volumes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,33 +218,51 @@ pub struct Options {
     pub new_campaigns: bool,
     /// A mission is under way, which keeps the rules it has.
     pub mission: bool,
+    /// Drawn on the menus' wall, not as a panel.
+    pub wall: bool,
+    /// Whether that is only over the list of the game's menu, which is what the frame shows.
+    pub menu: bool,
+    /// The pointer is on what closes the panel.
+    pub over_close: bool,
 }
 
 struct Layout {
-    x: usize,
-    y: usize,
-    bar_x: usize,
+    x: i32,
+    y: i32,
+    /// The ends of a row.
+    left: i32,
+    right: i32,
+    bar_x: i32,
 }
 
-fn layout(w: usize, h: usize) -> Layout {
-    let x = w.saturating_sub(PANEL_W) / 2;
-    Layout { x, y: h.saturating_sub(PANEL_H) / 2, bar_x: x + 350 }
+fn layout(w: usize, h: usize, wall: bool) -> Layout {
+    let (cx, half) = (w as i32 / 2, if wall { 210 } else { 260 });
+    let y = if wall { look::wall_top(h) - TITLE_Y } else { (h as i32 - PANEL_H) / 2 };
+    Layout { x: cx - PANEL_W / 2, y, left: cx - half, right: cx + half, bar_x: cx + half - GAUGE_W }
 }
 
-/// The top of the bar of the `i`th row of a page.
-fn bar_y(l: &Layout, i: usize) -> usize {
-    l.y + ROWS_Y + i * ROW_H + 6
+/// The top of the `i`th row of a page.
+fn row_top(l: &Layout, page: usize, i: usize) -> i32 {
+    l.y + ROWS_Y + i as i32 * ROW_H[page]
 }
 
-/// Where a row's bar is in a `w` x `h` frame (for tests).
+fn tab(l: &Layout, t: usize) -> Rect {
+    Rect::new(l.x + PANEL_W / 2 + TAB_X[t], l.y + TAB_Y - 4, TAB_W, 24)
+}
+
+fn close_button(l: &Layout) -> Rect {
+    Rect::new(l.x + PANEL_W / 2 - 90, l.y + CLOSE_Y - 5, 180, 26)
+}
+
+/// Where a row's gauge is in the panel of a `w` x `h` frame (for tests).
 #[cfg(test)]
-pub fn bar_x(w: usize) -> usize {
-    layout(w, 600).bar_x
+pub fn bar_x(w: usize) -> i32 {
+    layout(w, 600, false).bar_x
 }
 
 #[cfg(test)]
-pub fn row_y(w: usize, h: usize, i: usize) -> usize {
-    bar_y(&layout(w, h), i)
+pub fn row_y(w: usize, h: usize, i: usize) -> i32 {
+    row_top(&layout(w, h, false), 0, i)
 }
 
 impl Options {
@@ -324,24 +354,18 @@ impl Options {
     /// on a page's tab turns to it.
     #[allow(clippy::too_many_arguments)] // replaced with the rl-platform input types in P1
     pub fn pointer(&mut self, v: &mut Volumes, p: &mut Prefs, w: usize, h: usize, x: i32, y: i32, press: bool) -> bool {
-        let l = layout(w, h);
-        let rows = self.page_rows(self.page());
+        let l = layout(w, h, self.wall);
+        let page = self.page();
+        let rows = self.page_rows(page);
         let index = if press {
-            let tab = (0..PAGES.len()).find(|&t| {
-                let left = (l.x + TAB_X[t]) as i32 - 10;
-                let right = (l.x + TAB_X[t] + overlay::text_width(PAGES[t], SCALE)) as i32 + 10;
-                (left..right).contains(&x) && ((l.y + TAB_Y) as i32 - 8..(l.y + TAB_Y) as i32 + 22).contains(&y)
-            });
-            if let Some(t) = tab {
-                self.turn(t as i32 - self.page() as i32);
+            if let Some(t) = (0..PAGES.len()).find(|&t| tab(&l, t).has(x, y)) {
+                self.turn(t as i32 - page as i32);
                 return true;
             }
             (0..rows.len()).find(|&i| {
-                let by = bar_y(&l, i) as i32;
-                y >= by - 12
-                    && y < by + BAR_H as i32 + 12
-                    && x >= l.bar_x as i32 - 10
-                    && x < (l.bar_x + BAR_W + 60) as i32
+                // From above the text to above the next row's, so that no two rows share a place.
+                let h = GAUGE_H + 16;
+                Rect::new(l.bar_x - 10, row_top(&l, page, i) - 8, GAUGE_W + 20, h).has(x, y)
             })
         } else {
             self.drag
@@ -356,28 +380,33 @@ impl Options {
             return true;
         };
         self.drag = Some(i);
-        let pct = ((x - l.bar_x as i32) * 100 / BAR_W as i32).clamp(0, 100);
+        let pct = ((x - l.bar_x) * 100 / GAUGE_W).clamp(0, 100);
         // Snap to the same 5 percent grid as the keys, with the ends exact.
         *v.slot(slider) = ((pct + STEP / 2) / STEP * STEP).clamp(0, 100) as u8;
         true
     }
 
+    /// Whether (x, y) is on what closes the panel.
+    pub fn closes(&self, w: usize, h: usize, x: i32, y: i32) -> bool {
+        close_button(&layout(w, h, self.wall)).has(x, y)
+    }
+
     /// The text of a row that is not a slider, and whether it can be changed.
     fn value(&self, row: Row, p: &Prefs) -> (String, bool) {
-        let yes = |on: bool| if on { "SIM" } else { "NAO" };
+        let yes = |on: bool| if on { "Sim" } else { "Não" };
         match row {
             Row::EdgeScroll => (yes(p.edge_scroll).into(), true),
             Row::Fullscreen => (yes(p.fullscreen).into(), true),
             Row::NetAi => (yes(p.net_ai).into(), true),
             Row::Rules => {
-                let t = if self.shown_profile(p) == Profile::Fixed { "CORRIGIDAS" } else { "ORIGINAIS" };
+                let t = if self.shown_profile(p) == Profile::Fixed { "Corrigidas" } else { "Originais" };
                 (t.into(), !self.locked)
             }
             Row::C40 if self.shown_profile(p) == Profile::Original => (NOT_APPLYING.into(), false),
             Row::C40 if self.locked => (yes(!self.running.c40_off).into(), false),
             Row::C40 => (yes(p.c40).into(), true),
-            Row::Autosave if p.autosave == 0 => ("DESLIGADO".into(), true),
-            Row::Autosave => (format!("A CADA {} MIN", p.autosave), true),
+            Row::Autosave if p.autosave == 0 => ("Desligado".into(), true),
+            Row::Autosave => (format!("A cada {} min", p.autosave), true),
             Row::Music | Row::Hammer | Row::Effects | Row::Speech => (String::new(), true),
         }
     }
@@ -401,11 +430,11 @@ impl Options {
         // Between two missions of a campaign no rules are in use.
         if p.chosen_rules(self.running.profile) != self.running && (self.mission || !self.campaign) {
             let rules = match (self.running.profile, self.running.c40_off) {
-                (Profile::Original, _) => "REGRAS ORIGINAIS",
-                (Profile::Fixed, false) => "REGRAS CORRIGIDAS",
-                (Profile::Fixed, true) => "REGRAS CORRIGIDAS SEM A CORRECAO DAS ONDAS",
+                (Profile::Original, _) => "regras originais",
+                (Profile::Fixed, false) => "regras corrigidas",
+                (Profile::Fixed, true) => "regras corrigidas sem a correção das ondas",
             };
-            lines.push(format!("AGORA EM USO: {rules}"));
+            lines.push(format!("Agora em uso: {rules}"));
         }
         if self.shown_profile(p) == Profile::Original {
             lines.push(ORIGINAL_FREEZES.into());
@@ -413,49 +442,50 @@ impl Options {
         lines
     }
 
-    pub fn draw(&self, rgba: &mut [u8], w: usize, h: usize, v: &mut Volumes, prefs: Prefs) {
-        let l = layout(w, h);
-        let (bg, gold, text, dim) = ([20, 12, 8, 255], [220, 170, 90, 255], [230, 200, 140, 255], [120, 90, 50, 255]);
-        let white = [255, 255, 255, 255];
-        overlay::fill_rect(rgba, w, l.x, l.y, PANEL_W.min(w), PANEL_H, bg);
-        overlay::fill_rect(rgba, w, l.x, l.y, PANEL_W.min(w), 2, gold);
-        overlay::fill_rect(rgba, w, l.x, l.y + PANEL_H - 2, PANEL_W.min(w), 2, gold);
-        let centred = |rgba: &mut [u8], y: usize, t: &str, scale: usize, color| {
-            let x = l.x + (PANEL_W.saturating_sub(overlay::text_width(t, scale))) / 2;
-            overlay::draw_text(rgba, w, x, y, t, scale, color);
-        };
-        centred(rgba, l.y + 14, TITLE, 3, white);
+    pub fn draw(&self, pen: &mut Pen, v: &mut Volumes, prefs: Prefs) {
+        let l = layout(pen.w, pen.h, self.wall);
+        let cx = l.x + PANEL_W / 2;
+        if self.wall {
+            pen.wall(self.menu);
+        } else {
+            pen.panel(Rect::new(l.x, l.y, PANEL_W, PANEL_H));
+            pen.carve(Rect::new(l.x + BOX.x, l.y + BOX.y, BOX.w, BOX.h));
+        }
+        pen.title(cx, l.y + TITLE_Y, TITLE);
         for (t, name) in PAGES.iter().enumerate() {
             let here = t == self.page();
-            overlay::draw_text(rgba, w, l.x + TAB_X[t], l.y + TAB_Y, name, SCALE, if here { white } else { dim });
+            let r = tab(&l, t);
+            let ink = if here { Ink::Plain } else { Ink::Dim };
+            pen.centred(r.x + TAB_W / 2, l.y + TAB_Y, name, Face::Entry, ink);
             if here {
-                let tw = overlay::text_width(name, SCALE) - SCALE;
-                overlay::fill_rect(rgba, w, l.x + TAB_X[t], l.y + TAB_Y + 18, tw, 2, gold);
+                let w = pen.look.width(name, Face::Entry);
+                pen.underline(r.x + (TAB_W - w) / 2, l.y + TAB_Y + 16, w);
             }
         }
-        let rows = self.page_rows(self.page());
-        for (i, &row) in rows.iter().enumerate() {
-            let by = bar_y(&l, i);
+        for (i, &row) in self.page_rows(self.page()).iter().enumerate() {
+            let y = row_top(&l, self.page(), i);
             let selected = row == self.row();
-            let color = if selected { white } else { text };
-            overlay::draw_text(rgba, w, l.x + 20, by, row.label(), SCALE, color);
-            let Some(slider) = row.slider() else {
+            pen.text(l.left, y, row.label(), Face::Entry, ink(selected));
+            if let Some(slider) = row.slider() {
+                pen.gauge(l.bar_x, y, *v.slot(slider), selected);
+            } else {
                 let (value, can) = self.value(row, &prefs);
-                overlay::draw_text(rgba, w, l.bar_x, by, &value, SCALE, if can { color } else { dim });
-                continue;
-            };
-            overlay::fill_rect(rgba, w, l.bar_x, by, BAR_W, BAR_H, dim);
-            let pct = *v.slot(slider) as usize;
-            overlay::fill_rect(rgba, w, l.bar_x, by, BAR_W * pct / 100, BAR_H, if selected { gold } else { text });
-            overlay::draw_text(rgba, w, l.bar_x + BAR_W + 14, by, &pct.to_string(), SCALE, color);
+                pen.right(l.right, y, &value, Face::Entry, if can { ink(selected) } else { Ink::Dim });
+            }
         }
         if self.page() == 1 {
-            let y = l.y + ROWS_Y + SECOND_PAGE.len() * ROW_H + 20;
+            let mut y = l.y + NOTES_Y;
             for (i, note) in self.notes(&prefs).iter().enumerate() {
-                centred(rgba, y + i * 18, note, 1, if i == 0 { text } else { gold });
+                let ink = if i == 0 || note == ORIGINAL_FREEZES { Ink::Plain } else { Ink::Dim };
+                y = pen.lines(cx, y, note, Face::Note, ink, NOTES_W[usize::from(self.wall)]);
             }
         }
-        centred(rgba, l.y + PANEL_H - 20, HELP, 1, text);
+        pen.centred(cx, l.y + CLOSE_Y, CLOSE[usize::from(!self.mission)], Face::Entry, ink(self.over_close));
+        if self.wall {
+            pen.help(HELP);
+        } else {
+            pen.lines(cx, l.y + HELP_Y, HELP, Face::Note, Ink::Plain, PANEL_W - 24);
+        }
     }
 }
 
