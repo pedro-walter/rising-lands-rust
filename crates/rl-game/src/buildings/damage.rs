@@ -6,6 +6,7 @@ use crate::layout::buildings::{Building, BuildingType};
 use crate::layout::units::LIST_OWNER;
 use crate::layout::video::SHAKE_AMOUNT;
 use crate::port::{Ctx, Mem, port};
+use crate::research::bonus::building_damage;
 use crate::{diplomacy, sound};
 
 /// Set once the clan being played has heard the sound of a building being hit.
@@ -24,7 +25,8 @@ fn scaled(ctx: &mut Ctx, kind: u8, value: u16) -> u32 {
 /// is told (event 2), the byte at +0x90 is set, the state (+0x5) becomes 3, the screen shakes
 /// (unless type 9 or 0xc) and a type 0x14 building shows frame 0x113; the grudge event 8 is
 /// raised for `(clan, owner)` and the owner (or, for another clan, one that has the flag at
-/// +0x110 of the list owner) hears change sound 1 (or 4).
+/// +0x110 of the list owner) hears change sound 1 (or 4). With fix C48 the owner's research makes the damage
+/// less ([`building_damage`]).
 #[port(
     0x41a2c1,
     abi = "eax=id:u16, edx=damage:u32, ebx=clan:u8",
@@ -33,7 +35,9 @@ fn scaled(ctx: &mut Ctx, kind: u8, value: u16) -> u32 {
 )]
 pub fn hit(ctx: &mut Ctx, id: u16, damage: u32, clan: u8) {
     let b = Building::at(id as u32);
-    let hit = b.alternate_progress(ctx).wrapping_add(damage as u16);
+    let (owner, kind) = (b.owner(ctx), b.kind(ctx));
+    let damage = building_damage(ctx, owner, kind, damage as u16);
+    let hit = b.alternate_progress(ctx).wrapping_add(damage);
     b.set_alternate_progress(ctx, hit);
     if b.owner(ctx) == LIST_OWNER.get(ctx) {
         let score = ctx.with_stack(0x20, |ctx, _| view_distance_score(ctx, id));

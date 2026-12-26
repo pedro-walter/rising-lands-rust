@@ -132,7 +132,8 @@ JOGAR DE NOVO UMA MISSAO (P6-52) makes a new campaign with copies of the `missio
 The first time the game is started for play it asks which rules to use (`original` or `fixed`) before the main menu; the answer is kept in
 `options.txt` (`rules=`, `c40=`) and is for campaigns to come: while a campaign is played, F10 shows and changes the rules of that campaign (`rules=` in its
 `campaign.txt`), from its next load or mission on. `campaign.txt` also says under which rules each save was made (`save=`); a save it does not list, from an older build,
-is taken to be made under `rules-of-unlisted-saves=`, the rules the campaign had when a build with this list first played it. Without `RL_RULES`, headless and scripted runs use `original`.
+is taken to be made under `rules-of-unlisted-saves=`, the rules the campaign had when a build with this list first played it. A line `rivals=` gives the number of rivals (0 to 3) a save of mission 9 was made with, which picks
+its map when the mission is begun again (P6-64); an older build keeps the line and does not use it. Without `RL_RULES`, headless and scripted runs use `original`.
 
 ### Scripted and headless runs
 

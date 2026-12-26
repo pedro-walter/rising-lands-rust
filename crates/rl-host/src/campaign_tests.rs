@@ -297,18 +297,51 @@ fn the_rules_of_each_save_are_kept_beside_it() {
     let mut c = Campaign::automatic(&d);
     c.unlisted = Some("fixed".into());
     c.unknown = vec!["save=broken".into(), "save=a zz fixed".into(), "save=a 1 fixed more".into()];
-    c.note("save1.sav", b"one", "fixed");
+    c.note("save1.sav", b"one", "fixed", None);
     for i in 1..=5u8 {
-        c.note(&Campaign::autosave_name(i.into()), &[i], "fixed");
+        c.note(&Campaign::autosave_name(i.into()), &[i], "fixed", None);
     }
-    c.note("mission01.sav", b"start", "original");
-    c.note("save1.sav", b"two", "fixed-no-c40");
+    c.note("mission01.sav", b"start", "original", None);
+    c.note("save1.sav", b"two", "fixed-no-c40", None);
     let names: Vec<_> = c.made.iter().map(|m| (m.file.as_str(), m.rules.as_str())).collect();
     let autos = ["auto000003.sav", "auto000004.sav", "auto000005.sav"].map(|f| (f, "fixed"));
     assert_eq!(names, [&autos[..], &[("mission01.sav", "original"), ("save1.sav", "fixed-no-c40")]].concat());
     assert_eq!(c.made.last().unwrap().print, fingerprint(b"two"));
     c.store().unwrap();
     assert_eq!(Campaign::read(&c.dir).unwrap(), c);
+}
+
+/// P6-64: the number of rivals of mission 9 is a line of its own, which goes with the save it was noted for.
+#[test]
+fn the_rivals_of_mission_9_are_kept_beside_its_saves() {
+    let d = dir("rivals");
+    let mut c = Campaign::automatic(&d);
+    c.unknown =
+        ["rivals=broken", "rivals=a zz 1", "rivals=a 1 4", "rivals=a 1 -1", "rivals=a 1 1 1"].map(String::from).into();
+    let nine = |tag: &str| save(9, tag);
+    c.note("save1.sav", &nine("one"), "fixed", Some(2));
+    c.note("save2.sav", &save(8, "eight"), "fixed", Some(2));
+    c.note("mission09.sav", &nine("start"), "original", Some(0));
+    c.note("save3.sav", &nine("none"), "fixed", None);
+    c.note("save4.sav", &nine("more"), "fixed", Some(4));
+    let rivals = |c: &Campaign| c.made.iter().map(|m| m.rivals).collect::<Vec<_>>();
+    assert_eq!(rivals(&c), [Some(2), None, Some(0), None, None]);
+    c.store().unwrap();
+    assert_eq!(Campaign::read(&c.dir).unwrap(), c);
+    let text = fs::read_to_string(c.dir.join(FILE)).unwrap();
+    // A build that does not know the line reads this `save=` and keeps the other as it is, at the end; if it writes
+    // the file over, or another save under the name, the line stays behind and says nothing.
+    let print = fingerprint(&nine("one"));
+    let (made, line) = (format!("save=save1.sav {print:016x} fixed\n"), format!("rivals=save1.sav {print:016x} 2\n"));
+    assert!(text.contains(&made) && text.contains(&line), "{text}");
+    let older = |made: &str| fs::write(c.dir.join(FILE), format!("{made}name=\n{line}")).unwrap();
+    older(&made);
+    assert_eq!(rivals(&Campaign::read(&c.dir).unwrap()), [Some(2)]);
+    older(&made.replace("save1", "save2"));
+    assert_eq!(rivals(&Campaign::read(&c.dir).unwrap()), [None]);
+    older("save=save1.sav 1 fixed\n");
+    let read = Campaign::read(&c.dir).unwrap();
+    assert_eq!((rivals(&read), read.unknown.len()), (vec![None], 0));
 }
 
 #[test]
@@ -499,12 +532,12 @@ fn played(d: &Path) -> Campaign {
         let data = whole(mission, mission);
         put(&c.checkpoint(mission), &data, age);
         if mission != 2 {
-            c.note(&format!("mission{mission:02}.sav"), &data, if mission < 4 { "fixed" } else { "original" });
+            c.note(&format!("mission{mission:02}.sav"), &data, if mission < 4 { "fixed" } else { "original" }, None);
         }
     }
     put(&c.dir.join("save1.sav"), &whole(5, 77), 50);
     put(&c.dir.join("auto000004.sav"), &whole(5, 78), 40);
-    c.note("save1.sav", &whole(5, 77), "original");
+    c.note("save1.sav", &whole(5, 77), "original", None);
     c.store().unwrap();
     c
 }
@@ -551,6 +584,24 @@ fn a_mission_is_played_again_in_a_campaign_of_its_own() {
     let plain = Campaign { made: Vec::new(), unlisted: None, ..old.clone() };
     let (c, _) = plain.again(&d, "D", Some("fixed".into()), &plain.starts(1).unwrap(), now).unwrap();
     assert_eq!((c.made, c.unlisted.as_deref()), (vec![], Some("original")));
+}
+
+/// P6-64: the rivals of mission 9 go along, also when the copy is played again.
+#[test]
+fn a_mission_9_played_again_has_its_rivals() {
+    let d = dir("again-rivals");
+    let mut old = played(&d);
+    for (mission, n) in [(9, 2), (10, 3)] {
+        put(&old.checkpoint(mission), &whole(mission, mission), 10);
+        old.note(&format!("mission{mission:02}.sav"), &whole(mission, mission), "fixed", Some(n));
+    }
+    let (new, _) = old.again(&d, "B", None, &old.starts(10).unwrap(), SystemTime::now()).unwrap();
+    let (third, _) = new.again(&d, "C", None, &new.starts(9).unwrap(), SystemTime::now()).unwrap();
+    for c in [new, third] {
+        let read = Campaign::read(&c.dir).unwrap();
+        let known: Vec<_> = read.made.iter().filter_map(|m| Some((m.file.as_str(), m.rivals?))).collect();
+        assert_eq!(known, [("mission09.sav", 2)]);
+    }
 }
 
 /// The dates of the old campaign may lie ahead: a clock that was set back.

@@ -27,6 +27,7 @@ use crate::map::tiles::{
 };
 use crate::misc::util::dist_sq;
 use crate::port::{Ctx, Mem, Regs, port};
+use crate::research::bonus::{Field, bonus};
 use crate::{buildings, clan_tables, groups, map, minimap, rng};
 
 /// The unit being stepped: its slot, its record, the caller's EAX (the original keeps it in EDI
@@ -378,6 +379,9 @@ fn k7_find(w: &W, ctx: &mut Ctx) {
     }
 }
 
+/// The ticks a miner takes for each piece after the first.
+const NEXT_PIECE: u32 = 0x32;
+
 /// Type 7, state 1 (`0x44c0e3`): animates; when the counter runs out and the load has room, wears
 /// the footprint under the unit: a piece loaded (kind 2, value 2) and the counter at 0x32, or
 /// with the footprint used up the unit lands back on the map, aims at its tile and stops. A full
@@ -395,7 +399,9 @@ fn k7_work(w: &W, ctx: &mut Ctx) {
     let ebx = 1 + r.load_count(ctx) as u32;
     if wear_down(ctx, w.tile(ctx), ebx) & 0xffff != 0 {
         w.load(ctx, 2);
-        r.set_counter(ctx, 0x32);
+        // The clan's research shortens only the wait for the first piece, with fix C48 this one too.
+        let tenths = bonus(ctx, r.owner(ctx), Field::Work, r.kind(ctx)).unwrap_or(10).max(10);
+        r.set_counter(ctx, (NEXT_PIECE * 10 / tenths as u32) as u8);
         return;
     }
     w.land(ctx, w.slot as u32 * 0x114);

@@ -1,6 +1,7 @@
 //! Delivering a resource into a clan's storage from a building (P3-046).
 
-use crate::economy::{stock, storage::set_fill};
+use crate::economy::stock;
+use crate::economy::storage::{capacity, set_fill};
 use crate::groups;
 use crate::layout::buildings::Building;
 use crate::layout::economy::Storage;
@@ -55,7 +56,7 @@ pub fn deliver(ctx: &mut Ctx, kind: u8, amount: u16, clan: u8, id: u16) {
                 (ctx.rd16(base + 0xc), ctx.rd16(base + 0x10))
             });
             let have = food.wrapping_add(stone);
-            let cap = s.capacity(ctx).wrapping_mul(s.count(ctx));
+            let cap = capacity(ctx, clan).wrapping_mul(s.count(ctx));
             let mut stored = have.wrapping_add(amount);
             if amount as u32 + have as u32 > cap as u32 {
                 let fits = if ctx.rules().has(Fix::C38) { cap.saturating_sub(have) } else { cap.wrapping_sub(have) };

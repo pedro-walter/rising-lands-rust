@@ -22,6 +22,9 @@ pub struct Vfs {
     pub cwd: String,
     /// The player's mods; none until [`Vfs::load_mods`].
     pub mods: Mods,
+    /// Whether the game reads the owner's texts (`texts.rs`). Off in recordings, replays and checks: the names and
+    /// menu lines are in the game's memory, which these compare byte for byte.
+    pub own_texts: bool,
     /// Where the ten save slots are; none: in the user directory, as in the original.
     pub slots: Option<Slots>,
     /// The saved game that a slot (0 to 9) stands for when it is read, whatever is in the slot: how the game, which
@@ -75,6 +78,7 @@ impl Vfs {
             disc,
             cwd: "C:\\RISING".into(),
             mods: Mods::default(),
+            own_texts: false,
             slots: None,
             stand_in: None,
             save_failed: false,
@@ -144,6 +148,11 @@ impl Vfs {
             }
             _ => None,
         }
+    }
+
+    /// Whether the path is a save slot of a campaign.
+    pub fn is_slot(&self, path: &str) -> bool {
+        self.slot(path).is_some()
     }
 
     /// Deletes a file of the user directory (an older save, which a campaign only shows, stays).
@@ -282,8 +291,8 @@ impl Vfs {
         ),
     ];
 
-    /// The file at `host` as the game should read it (with `TEXT_FIXES` applied, but for a mod's file:
-    /// its text is what its maker wrote).
+    /// The file at `host` as the game should read it: with `TEXT_FIXES` applied and, in a player's run, the
+    /// texts of `texts.rs` ([`Vfs::own_texts`]), but for a mod's file: its text is what its maker wrote.
     pub fn read_path(&self, host: PathBuf) -> PathBuf {
         self.patched(host)
     }
@@ -294,7 +303,7 @@ impl Vfs {
         }
         let name = src.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
         let fixes: Vec<_> = Self::TEXT_FIXES.iter().filter(|f| f.0 == name).collect();
-        if fixes.is_empty() {
+        if fixes.is_empty() && !self.own_texts {
             return src;
         }
         let Ok(mut data) = fs::read(&src) else { return src };
@@ -304,6 +313,11 @@ impl Vfs {
                 data.splice(i..i + from.len(), to.iter().copied());
                 changed = true;
             }
+        }
+        if self.own_texts
+            && let Some(own) = crate::texts::apply(&name, &data)
+        {
+            (data, changed) = (own, true);
         }
         let dir = self.overlay.join(".textfix");
         let dst = dir.join(&name);
@@ -592,6 +606,17 @@ mod tests {
         let mut s = Vec::new();
         std::io::Read::read_to_end(d.vfs.file(h).unwrap(), &mut s).unwrap();
         assert_eq!(s, b"106 = Tornar-se um ARQUEIRO...*...o treinamento agora\r\n107 = O treino\r\n");
+        // The owner's texts are for a player's run only.
+        let read = |v: &mut Vfs| {
+            let mut s = Vec::new();
+            let h = v.open("events.ini", false, false).unwrap();
+            std::io::Read::read_to_end(v.file(h).unwrap(), &mut s).unwrap();
+            String::from_utf8_lossy(&s).into_owned()
+        };
+        fs::write(d.root.join("install/EVENTS.INI"), b"[TEXTE]\r\n102 = Antes\r\n").unwrap();
+        assert!(read(&mut d.vfs).contains("Antes"));
+        d.vfs.own_texts = true;
+        assert!(read(&mut d.vfs).contains("102=Nosso poder de luta aumentou"));
         // A file with no matching text is read straight from the install.
         fs::write(d.root.join("install/monde02.txt"), b"nothing to fix").unwrap();
         assert_eq!(d.vfs.patched(d.root.join("install/monde02.txt")), d.root.join("install/monde02.txt"));

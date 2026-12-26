@@ -4,7 +4,7 @@
 use super::*;
 use crate::ai::test_world::{AI, HUMAN, OTHER, messages as said, put};
 use crate::layout::CAMPAIGN_MISSION;
-use crate::layout::ai::{AI_TASK_PERIOD, AiClan, AiClanC, AiEcon};
+use crate::layout::ai::{AI_TASK_PERIOD, AiClan, AiClanC, AiEcon, SITE_COUNT, SITE_MASKS, SITE_OCCUPANTS, SITE_TILES};
 use crate::layout::buildings::{CLAN_BUILDING, LOOP_FLAGS};
 use crate::layout::economy::stock as stock_of;
 use crate::layout::map::{
@@ -13,20 +13,22 @@ use crate::layout::map::{
 };
 use crate::layout::messages::{MSG_DELAY, Message};
 use crate::layout::misc::{
-    BYTE_4DFB50, INFO_PANEL_ON, LIST_COUNT, LIST_CURSOR, PERIOD_495C02, PERIODIC_FLAG, SCROLL_LIST_END,
-    SCROLL_LIST_POS, SLOT_FIRST, SLOT_LAST, TIMER_DIVISOR,
+    BYTE_4DFB50, INFO_PANEL_ON, LIST_COUNT, LIST_CURSOR, MAP_NAME_PREFIX, MAP_NAME_SUFFIX, PERIOD_495C02,
+    PERIODIC_FLAG, RIVAL_NAME_PTRS, SCROLL_LIST_END, SCROLL_LIST_POS, SLOT_FIRST, SLOT_LAST, TIMER_DIVISOR,
 };
 use crate::layout::multiplayer::{
     CURSOR_NAMES, LIST_CURSOR as GAMES_CURSOR, LIST_LIMIT, LIST_TITLE, LOCAL_PLAYER_ID, PROVIDER_COUNT, PROVIDER_NAMES,
     RECORD_RECEIVED, REMOTE_COUNT, REMOTE_HANDLES, REMOTE_IDS,
 };
-use crate::layout::objectives::{Objective, VICTORY_FLAG};
+use crate::layout::objectives::{Objective, RIVALS_IN_ZONE, VICTORY_FLAG};
 use crate::layout::players::Thefts;
 use crate::layout::players::{ClanState, hostile_acts, pair_flag_of, player};
 use crate::layout::projectiles::Projectile;
 use crate::layout::ranking::RANK_TABLE;
 use crate::layout::research::{ResearchState, item};
-use crate::layout::sound::{CD_OPEN, CD_TRACK_NUMBER, DIRECT_SOUND, MCI_FORMAT_MS, MCI_FORMAT_TMSF, MCI_PLAY};
+use crate::layout::sound::{
+    CD_DRIVE, CD_OPEN, CD_TRACK_NUMBER, DIRECT_SOUND, MCI_FORMAT_MS, MCI_FORMAT_TMSF, MCI_PLAY,
+};
 use crate::layout::sound::{Channel, MCI_STOP, MCI_TRACK_LENGTH};
 use crate::layout::sprites::{BYTE_4E1B0E, COUNTER_496D40, POINTS, RECORD_PTRS};
 use crate::layout::trade::{FLAG_4E2E7C, PARTNER, RATIO, WORD_4E2938};
@@ -42,6 +44,7 @@ use crate::rules::{Profile, Rules};
 use crate::savefile::file_tests::{Disk, put_str};
 use crate::savegame::tests::{MAPS_DIR, NET_EXTENSION, PAGE_NAME, TEXTS, before_the_map, game_disk, map_file};
 use rl_host::dplay::{Message as Packet, Network, SessionInfo};
+use rl_host::vfs::Slots;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -540,7 +543,7 @@ fn a_mission_starts_by_the_campaigns_rules() {
         let map = map_file(&mut s.ctx());
         std::fs::write(s.d.dir.join("World/Monde05.dat"), &map).unwrap();
         std::fs::write(s.d.dir.join("net/duel.net"), &map).unwrap();
-        s.d.b.rules_ahead = Some(RulesAhead { made: FIXED, next: FIXED });
+        s.d.b.rules_ahead = Some(RulesAhead { made: FIXED, next: FIXED, rivals: None });
         let c = &mut s.ctx();
         put_str(c, MAPS_DIR, "\\net\\");
         put_str(c, NET_EXTENSION, ".net");
@@ -589,7 +592,7 @@ fn loaded(ahead: Option<RulesAhead>) -> (u8, u32, u32, Vec<Rules>) {
 #[test]
 fn a_load_goes_over_to_the_campaigns_rules_and_repairs_only_after_a_change() {
     let no_c40 = Rules::new(Profile::Fixed, false);
-    let ahead = |made, next| Some(RulesAhead { made, next });
+    let ahead = |made, next| Some(RulesAhead { made, next, rivals: None });
     assert_eq!(loaded(None), (50, 60, 1000, vec![]));
     assert_eq!(loaded(ahead(ORIGINAL, ORIGINAL)), (50, 60, 1000, vec![ORIGINAL]), "as in 1998");
     assert_eq!(loaded(ahead(FIXED, FIXED)), (3, 60, 1000, vec![FIXED]));
@@ -600,6 +603,88 @@ fn a_load_goes_over_to_the_campaigns_rules_and_repairs_only_after_a_change() {
     assert_eq!(loaded(ahead(no_c40, ORIGINAL)), (3, 60, 1000, vec![FIXED, ORIGINAL]));
     assert_eq!(loaded(ahead(FIXED, ORIGINAL)), (3, 9, 5000, vec![FIXED, ORIGINAL]));
     assert_eq!(loaded(ahead(FIXED, no_c40)), (3, 9, 5000, vec![FIXED, no_c40]));
+}
+
+/// P6-64: a save into a campaign's slot is whole and told to the host also where one was before: the C library opens
+/// the old file to truncate it, and makes one only if there is none.
+#[test]
+fn a_save_over_another_in_a_slot_is_told_too() {
+    let mut s = Stage::new("over", 0xe);
+    before_the_map(&mut s.ctx());
+    let dir = s.d.dir.join("campaign");
+    let slot = campaign::slot_file(&mut s.ctx(), 3);
+    let name = s.ctx().host_cstr(slot);
+    s.d.b.vfs.as_mut().unwrap().slots = Some(Slots { dir: dir.clone(), older_saves: false });
+    let file = dir.join(&name);
+    let mut lens = Vec::new();
+    for tick in [7u32, 8] {
+        TICK_COUNTER.set(&mut s.ctx(), tick);
+        savegame::save_game(&mut s.ctx(), 3);
+        assert_eq!(std::mem::take(&mut s.d.b.vfs.as_mut().unwrap().saved), std::slice::from_ref(&file), "tick {tick}");
+        assert_eq!(std::fs::read(&file).unwrap()[0x25..0x29], tick.to_le_bytes());
+        lens.push(std::fs::metadata(&file).unwrap().len());
+        // A longer one: nothing of it may stay.
+        std::fs::write(&file, vec![1; 4 << 20]).unwrap();
+    }
+    assert_eq!(lens[0], lens[1]);
+}
+
+/// P6-64: a saved game of `mission` with two building sites, loaded when the last mission 8 had one rival. The host
+/// says `noted`, and the four maps of mission 9 have the sites `maps`. Returns the number of rivals after it.
+fn rivals_after_a_load(mission: u8, noted: Option<Option<u8>>, sites: &[(u16, u32)], maps: [&[u8]; 4]) -> u8 {
+    let mut s = Stage::new("rivals", 0xd);
+    let c = &mut s.ctx();
+    before_the_map(c);
+    put_str(c, CD_DRIVE.addr, "D:");
+    put_str(c, MAP_NAME_PREFIX, "\\World\\Monde00");
+    put_str(c, MAP_NAME_SUFFIX, ".eta");
+    for (i, name) in (0..).zip(["a", "b", "c", "d"]) {
+        put_str(c, 0x6f_7000 + i * 8, name);
+        c.wr32(RIVAL_NAME_PTRS + i * 4, 0x6f_7000 + i * 8);
+    }
+    CAMPAIGN_MISSION.set(c, mission);
+    SITE_COUNT.set(c, sites.len() as u16);
+    for (i, &(tile, mask)) in (0..).zip(sites) {
+        SITE_TILES.set(c, i, tile);
+        SITE_MASKS.set(c, i, mask);
+        SITE_OCCUPANTS.set(c, i, 2);
+    }
+    savegame::save_game(c, 3);
+    RIVALS_IN_ZONE.set(c, 1);
+    let names = ["a", "b", "c", "d"].map(|n| format!("D:\\World\\Monde09{n}.eta"));
+    s.d.b.game_files = names.into_iter().zip(maps.map(<[u8]>::to_vec)).collect();
+    s.d.b.rules_ahead = noted.map(|rivals| RulesAhead { made: FIXED, next: FIXED, rivals });
+    menu::choose(&mut s.ctx(), 0, 0xd, 3);
+    assert_eq!(CAMPAIGN_MISSION.get(&s.ctx()), mission);
+    RIVALS_IN_ZONE.get(&s.ctx())
+}
+
+#[test]
+fn a_load_of_mission_9_sets_the_rivals_back() {
+    let sites = [(0x0102, 0x0304_0506), (0x0708, 0x090a_0b0c)];
+    let this: &[u8] = &[9, 9, 9, 2, 0, 2, 1, 6, 5, 4, 3, 8, 7, 0xc, 0xb, 0xa, 9, 9];
+    // The same but for the last site, and one that ends before it.
+    let other: &[u8] = &[9, 9, 9, 2, 0, 2, 1, 6, 5, 4, 3, 8, 7, 0xc, 0xb, 0xa, 8, 9];
+    let short: &[u8] = &this[..16];
+    let after = |noted, maps| rivals_after_a_load(9, noted, &sites, maps);
+    // What is noted beside the save.
+    for n in [0, 2, 3] {
+        assert_eq!(after(Some(Some(n)), [other; 4]), n);
+    }
+    assert_eq!(after(Some(Some(0)), [other, other, this, other]), 0, "the note goes first");
+    // Without a note, the map in the save.
+    assert_eq!(after(Some(None), [this, other, short, &[]]), 0);
+    assert_eq!(after(Some(None), [other, short, this, other]), 2);
+    assert_eq!(after(Some(None), [other, short, other, this]), 3);
+    let more: &[u8] = &[&[9, 9, 9, 3], &this[4..]].concat();
+    assert_eq!(after(Some(None), [more, short, other, this]), 3, "a map with these sites and another");
+    // Not known: as it always was.
+    assert_eq!(after(Some(None), [other, other, short, &[]]), 1, "no map");
+    assert_eq!(after(Some(None), [this, other, other, this]), 1, "two maps");
+    assert_eq!(rivals_after_a_load(9, Some(None), &[], [&[0, 0], &[], &[], &[]]), 1, "a map without sites");
+    // Another mission, and a run without a campaign.
+    assert_eq!(rivals_after_a_load(8, Some(Some(3)), &sites, [this, other, other, other]), 1);
+    assert_eq!(after(None, [this, other, other, other]), 1);
 }
 
 /// A record of the map entries.

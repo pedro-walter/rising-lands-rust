@@ -505,7 +505,10 @@ impl Win32 for Imports<'_> {
     fn create_file(&mut self, path: &str, access: u32, _share: u32, disposition: u32, _flags: u32) -> u32 {
         let write = access & GENERIC_WRITE != 0;
         // CREATE_NEW, CREATE_ALWAYS, OPEN_ALWAYS.
-        let create = matches!(disposition, 1 | 2 | 4);
+        let mut create = matches!(disposition, 1 | 2 | 4);
+        // TRUNCATE_EXISTING, which the game's C library tries first: a campaign's slot that has a save is written anew,
+        // whole and told of, as an empty one is (P6-64). Elsewhere the file is written over in place.
+        create |= disposition == 5 && self.vfs.is_slot(path);
         let h = self.vfs.open(path, write, create);
         if h.is_some() && !write && !create {
             self.notices.files_read.push(path.to_string());
@@ -1063,6 +1066,7 @@ mod tests {
         assert_eq!((w.get_console_mode(h), w.set_console_mode(h, 0)), ((1, None), 1));
         assert_eq!((w.read_console_input(h, 1), w.write_console(h, b"x")), ((1, vec![], None), (1, None)));
         assert_eq!(w.create_file("missing.txt", 0x8000_0000, 1, 3, 0x80), INVALID);
+        assert_eq!(w.create_file("missing.sav", 0xc000_0000, 0, 5, 0x80), INVALID, "nothing to truncate");
         let out = w.create_file("new.sav", 0xc000_0000, 0, 2, 0x80);
         assert_ne!(out, INVALID);
         assert_eq!(w.write_file(out, b"abc"), (1, 3));

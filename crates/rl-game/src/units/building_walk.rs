@@ -323,7 +323,7 @@ fn builder_work(ctx: &mut Ctx, slot: u16, r: Unit) {
     if buildings::alternate_progress_reg(ctx, id) as u16 != 0 {
         buildings::events::lower_alternate_progress(ctx, r.order_target(ctx));
     } else {
-        buildings::events::advance_construction(ctx, r.order_target(ctx) as u32);
+        buildings::events::construct(ctx, r.order_target(ctx) as u32, r.owner(ctx), r.kind(ctx));
     }
     r.set_counter(ctx, 0x14);
     if r.owner(ctx) == LIST_OWNER.get(ctx) {
@@ -460,7 +460,7 @@ fn tend_work(ctx: &mut Ctx, slot: u16, r: Unit, kind: u8) {
             if buildings::alternate_progress_reg(ctx, r.order_target(ctx)) as u16 != 0 {
                 buildings::events::lower_alternate_progress(ctx, r.order_target(ctx));
             } else {
-                buildings::events::advance_construction(ctx, r.order_target(ctx) as u32);
+                buildings::events::construct(ctx, r.order_target(ctx) as u32, r.owner(ctx), r.kind(ctx));
             }
         }
         r.set_counter(ctx, 0x14);

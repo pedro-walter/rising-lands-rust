@@ -24,6 +24,9 @@ const FORMAT: u32 = 1;
 pub const DELETED: &str = ".deleted";
 /// The first mission number that is none of the campaign: a map by its name (50) and the skirmish (51).
 pub const NO_MISSION: u8 = 0x32;
+/// The mission whose map goes by the number of rivals, 0 to [`MOST_RIVALS`], which no save has ([`Made::rivals`]).
+pub const RIVALS_MISSION: u8 = 9;
+pub const MOST_RIVALS: u8 = 3;
 /// How much older than the last the other missions of a campaign begun with several are at least: more than the
 /// coarsest file times (2 seconds, FAT).
 const EARLIER: Duration = Duration::from_secs(4);
@@ -58,8 +61,8 @@ pub struct Campaign {
     unknown: Vec<String>,
 }
 
-/// The rules one saved game was made under: a line `save=` of `campaign.txt`. The save itself, in the original's
-/// format, does not say.
+/// The rules one saved game was made under: a line `save=` of `campaign.txt`, and `rivals=` for mission 9. The save
+/// itself, in the original's format, does not say.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Made {
     /// The name of the file, to know which entry a new save replaces.
@@ -68,6 +71,9 @@ pub struct Made {
     /// copy under another name has.
     pub print: u64,
     pub rules: String,
+    /// The number of rivals that chose the map of [`RIVALS_MISSION`]: a line of its own, for a build that does not
+    /// know it keeps such a line, but not a longer `save=` (P6-64).
+    pub rivals: Option<u8>,
 }
 
 impl Made {
@@ -75,7 +81,15 @@ impl Made {
         let mut words = value.split(' ');
         let (file, print, rules) = (words.next()?, words.next()?, words.next()?);
         let print = u64::from_str_radix(print, 16).ok()?;
-        words.next().is_none().then(|| Made { file: file.into(), print, rules: rules.into() })
+        words.next().is_none().then(|| Made { file: file.into(), print, rules: rules.into(), rivals: None })
+    }
+
+    /// A line `rivals=`: the file, its content and the number.
+    fn parse_rivals(value: &str) -> Option<(&str, u64, u8)> {
+        let mut words = value.split(' ');
+        let (file, print, n) = (words.next()?, words.next()?, words.next()?);
+        let (print, n) = (u64::from_str_radix(print, 16).ok()?, n.parse().ok()?);
+        (words.next().is_none() && n <= MOST_RIVALS).then_some((file, print, n))
     }
 }
 
@@ -126,6 +140,8 @@ pub struct Start {
     data: Vec<u8>,
     /// The rules it was made under, if the campaign's text says so.
     rules: Option<String>,
+    /// [`Made::rivals`].
+    rivals: Option<u8>,
     modified: SystemTime,
 }
 
@@ -183,6 +199,7 @@ impl Campaign {
         let text = fs::read(dir.join(FILE))?;
         let text = String::from_utf8_lossy(&text);
         let mut c = Campaign::new(dir.to_path_buf());
+        let mut rivals = Vec::new();
         for line in text.lines() {
             let (key, value) = line.split_once('=').unwrap_or((line, ""));
             match key {
@@ -193,8 +210,13 @@ impl Campaign {
                 "rules" => c.rules = Some(value.into()),
                 "rules-of-unlisted-saves" => c.unlisted = Some(value.into()),
                 "save" if Made::parse(value).is_some() => c.made.extend(Made::parse(value)),
+                "rivals" if Made::parse_rivals(value).is_some() => rivals.extend(Made::parse_rivals(value)),
                 _ => c.unknown.push(line.into()),
             }
+        }
+        // One whose file was written over by a build that only keeps the line is of no use any more.
+        for (file, print, n) in rivals {
+            c.made.iter_mut().filter(|m| m.file == file && m.print == print).for_each(|m| m.rivals = Some(n));
         }
         Ok(c)
     }
@@ -264,7 +286,8 @@ impl Campaign {
                 continue;
             }
             let modified = fs::metadata(&path)?.modified()?;
-            v.push(Start { mission: n, data, rules: known.map(|m| m.rules.clone()), modified });
+            let (rules, rivals) = (known.map(|m| m.rules.clone()), known.and_then(|m| m.rivals));
+            v.push(Start { mission: n, data, rules, rivals, modified });
         }
         if v.last().is_none_or(|s| s.mission != mission) {
             return Err(io::Error::new(io::ErrorKind::NotFound, format!("no whole start of mission {mission}")));
@@ -318,7 +341,7 @@ impl Campaign {
                 let time = if last { now } else { s.modified.min(now - EARLIER) };
                 File::options().write(true).open(&path)?.set_modified(time)?;
                 if let Some(rules) = &s.rules {
-                    c.note(&path.file_name().unwrap_or_default().to_string_lossy(), &s.data, rules);
+                    c.note(&path.file_name().unwrap_or_default().to_string_lossy(), &s.data, rules, s.rivals);
                 }
             }
             c.store()?;
@@ -381,6 +404,9 @@ impl Campaign {
         }
         for m in &self.made {
             t += &format!("save={} {:016x} {}\n", m.file, m.print, m.rules);
+            if let Some(n) = m.rivals {
+                t += &format!("rivals={} {:016x} {n}\n", m.file, m.print);
+            }
         }
         for l in &self.unknown {
             t += &format!("{l}\n");
@@ -424,11 +450,12 @@ impl Campaign {
         Ok(())
     }
 
-    /// Notes that the file `file` holds the save `data`, made under `rules`. The entries of autosaves that
-    /// are no longer kept go.
-    pub fn note(&mut self, file: &str, data: &[u8], rules: &str) {
+    /// Notes that the file `file` holds the save `data`, made under `rules` and, if it is of [`RIVALS_MISSION`], with
+    /// this number of rivals. The entries of autosaves that are no longer kept go.
+    pub fn note(&mut self, file: &str, data: &[u8], rules: &str, rivals: Option<u8>) {
+        let rivals = rivals.filter(|&n| n <= MOST_RIVALS && head(data).is_some_and(|h| h.0 == RIVALS_MISSION));
         self.made.retain(|m| m.file != file);
-        self.made.push(Made { file: file.into(), print: fingerprint(data), rules: rules.into() });
+        self.made.push(Made { file: file.into(), print: fingerprint(data), rules: rules.into(), rivals });
         let auto = |m: &Made| m.file.starts_with("auto");
         let mut over = self.made.iter().filter(|m| auto(m)).count().saturating_sub(AUTOSAVES);
         self.made.retain(|m| {

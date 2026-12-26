@@ -8,6 +8,7 @@ use crate::groups;
 use crate::layout::buildings::{Building, TURRET_RANGE_BUILDINGS};
 use crate::misc::util::dist_sq;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use crate::units;
 use crate::units::kinds::class_10_11;
 
@@ -44,6 +45,13 @@ fn kind_range(kind: u8) -> Option<u16> {
     })
 }
 
+/// Fix C48: the tiles that clan `owner`'s research adds to the range of its towers (field 4 of entry 0xb, the
+/// one [`target_in_range`] reads). The original adds them only there, when the player points at a target:
+/// the tower then drops it, and never picks one so far away itself.
+fn researched_range(ctx: &mut Ctx, owner: u8) -> u16 {
+    if ctx.rules().has(Fix::C48) { entry_field(ctx, owner, 4, 0xb, 0) as u16 & 0xff } else { 0 }
+}
+
 /// Guest `0x424123`: the first building (id order) that has units that count
 /// ([`has_group_units`]), is in use, belongs to a clan that is neither the neutral 200 nor an ally
 /// of building `id`'s owner, is not of type 0x11 and whose occupied centre lies within the
@@ -53,6 +61,7 @@ pub fn find_threat(ctx: &mut Ctx, id: u16) -> u32 {
     let me = Building::at(id as u32);
     let owner = me.owner(ctx);
     let (x, y) = column_row(me.tile(ctx) as u32);
+    let more = researched_range(ctx, owner) as u32;
     for i in 0..Building::COUNT as u16 {
         let other = Building::at(i as u32);
         let kind = other.kind(ctx);
@@ -65,7 +74,7 @@ pub fn find_threat(ctx: &mut Ctx, id: u16) -> u32 {
         }
         let (cx, _) = column_row(occupied_centre(ctx, i));
         let (_, cy) = column_row(occupied_centre(ctx, i));
-        let range = TURRET_RANGE_BUILDINGS.get(ctx) as u32;
+        let range = TURRET_RANGE_BUILDINGS.get(ctx) as u32 + more;
         if dist_sq(ctx, x, y, cx, cy) <= range * range {
             return i as u32;
         }
@@ -143,7 +152,8 @@ pub fn target_near(ctx: &mut Ctx, id: u16, range: u16) -> u32 {
         return 0xff00;
     }
     let (x, y) = column_row(b.tile(ctx) as u32);
-    let range = kind_range(b.kind(ctx)).unwrap_or(range);
+    let owner = b.owner(ctx);
+    let range = kind_range(b.kind(ctx)).unwrap_or(range) + researched_range(ctx, owner);
     match b.tag(ctx) {
         1 => {
             if units::ops::is_active_reg(ctx, target) & 0xff == 0
@@ -165,7 +175,7 @@ pub fn target_near(ctx: &mut Ctx, id: u16, range: u16) -> u32 {
             let (tx, _) = column_row(occupied_centre(ctx, target));
             let (_, ty) = column_row(occupied_centre(ctx, target));
             let d = dist_sq(ctx, x, y, tx, ty);
-            (d & !0xff) | (d <= 100) as u32
+            (d & !0xff) | (d <= (range as u32 * range as u32).max(100)) as u32
         }
         _ => 0,
     }

@@ -4,6 +4,7 @@
 use super::{counter, squads, start_clan, tasks, zones};
 use crate::buildings::roster;
 use crate::economy::stock;
+use crate::economy::storage::capacity;
 use crate::layout::TICK_COUNTER;
 use crate::layout::ai::{AI_BUILD_LISTS, AI_SITES, AiClan, AiClanB, AiEcon, Task};
 use crate::layout::buildings::Building;
@@ -376,7 +377,7 @@ pub fn economy_step(ctx: &mut Ctx, clan: u32) -> u32 {
             (ctx.rd16(esp) as i32, ctx.rd16(esp + 4) as i32)
         });
         let s = Storage::at(clan);
-        let cap = (s.capacity(ctx) as u32).wrapping_mul(s.count(ctx) as u32) as i32;
+        let cap = (capacity(ctx, clan as u8) as u32).wrapping_mul(s.count(ctx) as u32) as i32;
         if cap.wrapping_sub(0xf) < food + stone && tasks::find_with(ctx, clan, 1, 1, [3, 0, 0, 0, 0, 0]) == -1 {
             add1(ctx, clan, 1, 3);
         }
