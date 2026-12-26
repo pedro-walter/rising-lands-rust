@@ -14,12 +14,20 @@ use crate::layout::economy::{FOOD, METAL_SCRAPS, STONE};
 use crate::layout::{TICK_COUNTER, trade};
 use crate::port::{Ctx, Mem, port};
 use crate::units;
-use crate::units::records::stat_words_out;
+use crate::units::records::{price_out, stat_words_out};
 
 /// Unit type `kind`'s cost words (food, stone, metal scraps): stat words 1, 3 and 2.
 fn stat_words(ctx: &mut Ctx, kind: u8) -> (u16, u16, u16) {
     ctx.with_stack(0x10, |ctx, base| {
         stat_words_out(ctx, kind, base, base + 4, base + 8);
+        (ctx.rd16(base), ctx.rd16(base + 4), ctx.rd16(base + 8))
+    })
+}
+
+/// [`stat_words`] as clan `clan` pays ([`price_out`]).
+fn price(ctx: &mut Ctx, clan: u8, kind: u8) -> (u16, u16, u16) {
+    ctx.with_stack(0x10, |ctx, base| {
+        price_out(ctx, clan, kind, base, base + 4, base + 8);
         (ctx.rd16(base), ctx.rd16(base + 4), ctx.rd16(base + 8))
     })
 }
@@ -187,7 +195,7 @@ pub fn construction_step(ctx: &mut Ctx, id: u16) {
 pub fn order_unit(ctx: &mut Ctx, kind: u8, clan: u8) {
     let id = ctx.rd16(CLAN_BUILDING.addr + clan as u32 * 2);
     let b = Building::at(id as u32);
-    let (food, stone, metal) = stat_words(ctx, kind);
+    let (food, stone, metal) = price(ctx, clan, kind);
     if !stock::can_afford(ctx, food, stone, metal, clan) {
         return;
     }

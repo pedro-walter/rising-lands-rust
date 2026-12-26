@@ -203,7 +203,8 @@ fn fill_slots(ctx: &mut Ctx, frame: u32, list: u32, kind: u8, id: u16) {
                 } else if buildings::slot_training(ctx, owner(ctx)) as u8 != 0 {
                     set_slot(ctx, i, sprite, 0, 0);
                 } else {
-                    units::records::stat_words_out(ctx, item, p0, p1, p2);
+                    let clan = owner(ctx);
+                    units::records::price_out(ctx, clan, item, p0, p1, p2);
                     let metal = ctx.rd16(p2);
                     let ok = can_afford(ctx, p0, p1, metal, owner(ctx));
                     set_slot(ctx, i, sprite, ok as u16, 0);
