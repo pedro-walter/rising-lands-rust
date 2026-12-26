@@ -6,6 +6,7 @@ mod campaign_screens;
 mod clock;
 mod first_launch;
 mod frontend;
+mod look;
 mod options;
 mod overlay;
 

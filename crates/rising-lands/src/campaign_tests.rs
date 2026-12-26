@@ -317,7 +317,7 @@ fn the_rules_are_told_after_a_load_and_at_the_start_of_a_mission() {
         r.play(1, 0);
         r.m.core.ui.toast.take().map(|t| t.0)
     };
-    let (fixed, original) = ("REGRAS DESTA CAMPANHA: CORRIGIDAS", "REGRAS DESTA CAMPANHA: ORIGINAIS");
+    let (fixed, original) = ("Regras desta campanha: corrigidas", "Regras desta campanha: originais");
     assert_eq!(say("fixed", Began::Mission, 4).as_deref(), Some(fixed));
     assert_eq!(say("fixed-no-c40", Began::Loaded, 4).as_deref(), Some(fixed));
     assert_eq!(say("original", Began::Loaded, 4).as_deref(), Some(original));

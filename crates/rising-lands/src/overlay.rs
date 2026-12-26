@@ -1,5 +1,5 @@
-//! Tiny on-screen text for host-side messages (typing a host address, network status).
-//! A 5x7 bitmap font drawn straight into the RGBA frame; the game itself has no such UI.
+//! A 5x7 bitmap font drawn straight into the RGBA frame, for the debug console and for our menus where the game's own
+//! fonts cannot be read (`look`), and the pointer.
 
 const GLYPHS: &[(char, [u8; 7])] = &[
     (' ', [0, 0, 0, 0, 0, 0, 0]),
@@ -59,9 +59,32 @@ fn glyph(c: char) -> &'static [u8; 7] {
     GLYPHS.iter().find(|(g, _)| *g == c).map_or(&GLYPHS[0].1, |(_, rows)| rows)
 }
 
-/// Whether the font has this letter: another one is a blank.
-pub fn has_glyph(c: char) -> bool {
-    GLYPHS.iter().any(|(g, _)| *g == c)
+/// The letter of the font for `c`: a capital, without its accent; none for what the font has not.
+pub fn letter(c: char) -> Option<char> {
+    const ACCENTS: [(&str, char); 8] = [
+        ("ÁÀÂÃÄÅ", 'A'),
+        ("ÉÈÊË", 'E'),
+        ("ÍÌÎÏ", 'I'),
+        ("ÓÒÔÕÖ", 'O'),
+        ("ÚÙÛÜ", 'U'),
+        ("Ç", 'C'),
+        ("Ñ", 'N'),
+        ("Ý", 'Y'),
+    ];
+    let c = c.to_uppercase().next()?;
+    let c = ACCENTS.iter().find(|(from, _)| from.contains(c)).map_or(c, |a| a.1);
+    GLYPHS.iter().any(|(g, _)| *g == c).then_some(c)
+}
+
+/// Calls `dot` for each pixel of a letter at `scale`, from its corner.
+pub fn dots(c: char, scale: usize, mut dot: impl FnMut(usize, usize)) {
+    for (row, bits) in glyph(c).iter().enumerate() {
+        for col in (0..5).filter(|col| bits >> (4 - col) & 1 != 0) {
+            for i in 0..scale * scale {
+                dot(col * scale + i % scale, row * scale + i / scale);
+            }
+        }
+    }
 }
 
 /// Width in pixels of `text` at `scale`.
@@ -82,13 +105,7 @@ pub fn fill_rect(rgba: &mut [u8], stride_px: usize, x: usize, y: usize, w: usize
 
 pub fn draw_text(rgba: &mut [u8], stride_px: usize, x: usize, y: usize, text: &str, scale: usize, color: [u8; 4]) {
     for (i, c) in text.chars().enumerate() {
-        for (row, bits) in glyph(c).iter().enumerate() {
-            for col in 0..5 {
-                if bits >> (4 - col) & 1 != 0 {
-                    fill_rect(rgba, stride_px, x + (i * 6 + col) * scale, y + row * scale, scale, scale, color);
-                }
-            }
-        }
+        dots(c, scale, |dx, dy| fill_rect(rgba, stride_px, x + i * 6 * scale + dx, y + dy, 1, 1, color));
     }
 }
 

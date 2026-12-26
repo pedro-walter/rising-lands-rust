@@ -406,7 +406,7 @@ fn set_computer_clans(core: &mut Core, mask: u8) {
         players::change_in_memory(core, c as u32, |p| p.controller = CONTROLLER_AI);
     }
     let n = mask.count_ones();
-    core.ui.toast(format!("CLAS DO COMPUTADOR: {n} (CALCULADOS PELO ANFITRIAO)"));
+    core.ui.toast(format!("Clãs do computador: {n} (calculados pelo anfitrião)"));
 }
 
 /// Whether computer clan `clan`'s tick is the host's to run and send (fix C20).

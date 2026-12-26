@@ -1,4 +1,6 @@
 use super::*;
+use crate::look::Look;
+use crate::look::tests::{RED, SIZES, at, draw, holds, looks, made};
 
 const FIXED: Rules = Rules { profile: Profile::Fixed, c40_off: false };
 
@@ -51,7 +53,7 @@ fn selection_wraps_over_the_pages_and_volumes_step_within_bounds() {
 fn the_rules_rows_change_what_the_next_start_plays_by() {
     let (mut v, mut p) = (Volumes::default(), Prefs::default());
     let o = game_page(0);
-    assert_eq!(o.value(Row::Rules, &p), ("ORIGINAIS".into(), true));
+    assert_eq!(o.value(Row::Rules, &p), ("Originais".into(), true));
     assert_eq!(o.value(Row::C40, &p), (NOT_APPLYING.into(), false));
     // Under `original` the C40 row does nothing.
     game_page(1).adjust(&mut v, &mut p, -1);
@@ -59,17 +61,17 @@ fn the_rules_rows_change_what_the_next_start_plays_by() {
     assert_eq!(o.notes(&p)[1..], [NEXT_START, ORIGINAL_FREEZES], "nothing was changed");
     o.adjust(&mut v, &mut p, 1);
     assert_eq!(p.rules, Some(Profile::Fixed));
-    assert_eq!(o.value(Row::C40, &p), ("SIM".into(), true));
-    assert_eq!(o.notes(&p)[1..], [NEXT_START.to_string(), "AGORA EM USO: REGRAS ORIGINAIS".to_string()]);
+    assert_eq!(o.value(Row::C40, &p), ("Sim".into(), true));
+    assert_eq!(o.notes(&p)[1..], [NEXT_START.to_string(), "Agora em uso: regras originais".to_string()]);
     game_page(1).adjust(&mut v, &mut p, -1);
     assert_eq!(p.chosen_rules(Profile::Original).name(), "fixed-no-c40");
     let running = Options { running: FIXED, ..game_page(0) };
-    assert_eq!(running.notes(&p)[1..], [NEXT_START, "AGORA EM USO: REGRAS CORRIGIDAS"]);
+    assert_eq!(running.notes(&p)[1..], [NEXT_START, "Agora em uso: regras corrigidas"]);
     let running = Options { running: Rules::new(Profile::Fixed, false), ..game_page(0) };
     assert_eq!(running.notes(&p)[1..], [NEXT_START]);
     o.adjust(&mut v, &mut p, -1);
     assert_eq!(p.chosen_rules(Profile::Original), Rules::default());
-    let now = "AGORA EM USO: REGRAS CORRIGIDAS SEM A CORRECAO DAS ONDAS";
+    let now = "Agora em uso: regras corrigidas sem a correção das ondas";
     assert_eq!(running.notes(&p)[1..], [NEXT_START, now, ORIGINAL_FREEZES]);
 }
 
@@ -81,7 +83,7 @@ fn in_a_campaign_the_notes_say_when_a_change_counts() {
         let o = Options { running: FIXED, campaign: true, mission, ..game_page(0) };
         o.notes(&Prefs { rules, ..Prefs::default() })[1..].to_vec()
     };
-    let now = "AGORA EM USO: REGRAS CORRIGIDAS";
+    let now = "Agora em uso: regras corrigidas";
     assert_eq!(notes(fixed, true), [NEXT_LOAD, THIS_MISSION]);
     assert_eq!(notes(original, true), [NEXT_LOAD, THIS_MISSION, now, ORIGINAL_FREEZES]);
     assert_eq!(notes(fixed, false), [NEXT_LOAD]);
@@ -94,8 +96,8 @@ fn rl_rules_is_shown_and_cannot_be_changed() {
     let before = p;
     let off = Rules::new(Profile::Fixed, false);
     let locked = |n| Options { running: off, locked: true, ..game_page(n) };
-    assert_eq!(locked(0).value(Row::Rules, &p), ("CORRIGIDAS".into(), false));
-    assert_eq!(locked(0).value(Row::C40, &p), ("NAO".into(), false));
+    assert_eq!(locked(0).value(Row::Rules, &p), ("Corrigidas".into(), false));
+    assert_eq!(locked(0).value(Row::C40, &p), ("Não".into(), false));
     for n in 0..2 {
         locked(n).adjust(&mut v, &mut p, 1);
         locked(n).click(locked(n).row(), &mut p);
@@ -110,10 +112,10 @@ fn autosave_goes_from_off_to_30_minutes() {
     assert_eq!(p.autosave, 5);
     let o = game_page(3);
     assert_eq!(o.row(), Row::Autosave);
-    assert_eq!(o.value(Row::Autosave, &p).0, "A CADA 5 MIN");
+    assert_eq!(o.value(Row::Autosave, &p).0, "A cada 5 min");
     o.adjust(&mut v, &mut p, -1);
     o.adjust(&mut v, &mut p, -1);
-    assert_eq!((p.autosave, o.value(Row::Autosave, &p).0), (0, "DESLIGADO".into()));
+    assert_eq!((p.autosave, o.value(Row::Autosave, &p).0), (0, "Desligado".into()));
     for _ in 0..9 {
         o.adjust(&mut v, &mut p, 1);
     }
@@ -161,40 +163,46 @@ fn a_save_keeps_the_lines_it_does_not_set() {
 
 #[test]
 fn clicking_a_switch_row_flips_it_and_a_tab_turns_the_page() {
-    let (w, h) = (800, 600);
-    let l = layout(w, h);
-    let (mut o, mut v, mut p) = (Options::default(), Volumes::default(), Prefs::default());
-    let x = l.bar_x as i32 + 20;
-    assert!(o.pointer(&mut v, &mut p, w, h, x, bar_y(&l, 4) as i32 + 5, true));
-    assert!(!p.edge_scroll);
-    assert_eq!((o.sel, o.drag), (4, None));
-    let tab = |t: usize| (l.x + TAB_X[t]) as i32 + 4;
-    assert!(o.pointer(&mut v, &mut p, w, h, tab(1), (l.y + TAB_Y) as i32 + 4, true));
-    assert_eq!(o.row(), Row::Rules);
-    assert!(o.pointer(&mut v, &mut p, w, h, x, bar_y(&l, 0) as i32 + 5, true));
-    assert_eq!(p.rules, Some(Profile::Fixed));
-    assert!(o.pointer(&mut v, &mut p, w, h, x, bar_y(&l, 1) as i32 + 5, true));
-    assert!(!p.c40 && o.drag.is_none());
-    assert!(o.pointer(&mut v, &mut p, w, h, x, bar_y(&l, 0) as i32 + 5, true));
-    assert_eq!(p.rules, Some(Profile::Original));
-    assert!(o.pointer(&mut v, &mut p, w, h, tab(0), (l.y + TAB_Y) as i32 + 4, true));
-    assert_eq!(o.row(), Row::Music);
-    assert_eq!(v, Volumes::default());
+    for ((w, h), wall) in SIZES.into_iter().flat_map(|s| [(s, false), (s, true)]) {
+        let l = layout(w, h, wall);
+        let (mut v, mut p) = (Volumes::default(), Prefs::default());
+        let mut o = Options { wall, ..Options::default() };
+        let x = l.bar_x + 20;
+        assert!(o.pointer(&mut v, &mut p, w, h, x, row_top(&l, 0, 4) + 5, true));
+        assert!(!p.edge_scroll);
+        assert_eq!((o.sel, o.drag), (4, None));
+        let name = |t: usize| (l.x + PANEL_W / 2 + TAB_X[t] + 4, l.y + TAB_Y + 4);
+        assert!(o.pointer(&mut v, &mut p, w, h, name(1).0, name(1).1, true));
+        assert_eq!(o.row(), Row::Rules);
+        assert!(o.pointer(&mut v, &mut p, w, h, x, row_top(&l, 1, 0) + 5, true));
+        assert_eq!(p.rules, Some(Profile::Fixed));
+        assert!(o.pointer(&mut v, &mut p, w, h, x, row_top(&l, 1, 1) + 5, true));
+        assert!(!p.c40 && o.drag.is_none());
+        assert!(o.pointer(&mut v, &mut p, w, h, x, row_top(&l, 1, 0) + 5, true));
+        assert_eq!(p.rules, Some(Profile::Original));
+        assert!(o.pointer(&mut v, &mut p, w, h, name(0).0, name(0).1, true));
+        assert_eq!(o.row(), Row::Music);
+        assert_eq!(v, Volumes::default());
+        // What closes the panel is none of these.
+        let (x, y) = (w as i32 / 2, l.y + CLOSE_Y + 7);
+        assert!(o.closes(w, h, x, y) && !o.pointer(&mut v, &mut p, w, h, x, y, true));
+        assert!(!o.closes(w, h, x, row_top(&l, 0, 5)) && !o.closes(w, h, 2, 2));
+    }
 }
 
 #[test]
 fn mouse_sets_the_slider_it_lands_on_and_drags_stay_on_their_row() {
     let (w, h) = (800, 600);
-    let l = layout(w, h);
+    let l = layout(w, h, false);
     let mut o = Options::default();
     let mut v = Volumes::default();
-    let y1 = bar_y(&l, 1) as i32 + 5;
-    assert!(o.pointer(&mut v, &mut Prefs::default(), w, h, (l.bar_x + BAR_W / 2) as i32, y1, true));
+    let y1 = row_top(&l, 0, 1) + 5;
+    assert!(o.pointer(&mut v, &mut Prefs::default(), w, h, l.bar_x + GAUGE_W / 2, y1, true));
     assert_eq!((o.sel, v.hammer), (1, 50));
     // Dragging far below the bar still moves row 1, and past the ends clamps.
-    assert!(o.pointer(&mut v, &mut Prefs::default(), w, h, l.bar_x as i32 - 80, y1 + 200, false));
+    assert!(o.pointer(&mut v, &mut Prefs::default(), w, h, l.bar_x - 80, y1 + 200, false));
     assert_eq!(v.hammer, 0);
-    assert!(o.pointer(&mut v, &mut Prefs::default(), w, h, (l.bar_x + BAR_W + 40) as i32, y1, false));
+    assert!(o.pointer(&mut v, &mut Prefs::default(), w, h, l.bar_x + GAUGE_W + 40, y1, false));
     assert_eq!(v.hammer, 100);
     o.drag = None;
     assert!(!o.pointer(&mut v, &mut Prefs::default(), w, h, 5, 5, true), "outside every bar");
@@ -204,43 +212,74 @@ fn mouse_sets_the_slider_it_lands_on_and_drags_stay_on_their_row() {
 
 #[test]
 fn draws_a_panel_inside_the_frame_with_the_bars_filled_to_the_volume() {
-    let (w, h) = (800usize, 600usize);
-    let mut buf = vec![0u8; w * h * 4];
+    let (w, h) = (800, 600);
     let mut v = Volumes { music: 100, hammer: 0, effects: 50, speech: 100 };
-    Options { sel: 2, ..Options::default() }.draw(&mut buf, w, h, &mut v, Prefs::default());
-    let l = layout(w, h);
-    let px = |x: usize, y: usize| -> [u8; 4] { buf[(y * w + x) * 4..][..4].try_into().unwrap() };
-    assert_eq!(px(l.x, l.y), [220, 170, 90, 255], "gold top edge");
-    assert_eq!(px(0, 0), [0; 4], "nothing outside the panel");
-    let y = bar_y(&l, 2) + 2;
-    assert_eq!(px(l.bar_x + 10, y), [220, 170, 90, 255], "selected bar filled");
-    assert_eq!(px(l.bar_x + BAR_W - 10, y), [120, 90, 50, 255], "half-filled bar is empty at the right");
-    assert_eq!(px(l.bar_x + 10, bar_y(&l, 1) + 2), [120, 90, 50, 255], "muted bar is empty");
+    let l = layout(w, h, false);
+    let y = |i| row_top(&l, 0, i) + 6;
+    let o = Options { sel: 2, ..Options::default() };
+    let buf = draw(&Look::default(), w, h, |pen| o.draw(pen, &mut v, Prefs::default()));
+    assert_eq!(at(&buf, w, l.x, l.y), [220, 170, 90, 255], "gold top edge");
+    assert_eq!(at(&buf, w, 0, 0), [0; 4], "nothing outside the panel");
+    assert_eq!(at(&buf, w, l.bar_x + 10, y(2)), [220, 170, 90, 255], "selected bar filled");
+    assert_eq!(at(&buf, w, l.bar_x + GAUGE_W - 10, y(2)), [120, 90, 50, 255], "half-filled bar is empty at the right");
+    assert_eq!(at(&buf, w, l.bar_x + 10, y(1)), [120, 90, 50, 255], "muted bar is empty");
+    // With the art: the same gauges on the stone, and only the selected row in red.
+    let buf = draw(&made(), w, h, |pen| o.draw(pen, &mut v, Prefs::default()));
+    let (blue, empty) = ([132, 166, 218, 255], [12, 8, 6, 255]);
+    let gauges = [(0, 190), (1, 10), (2, 10), (2, 190)].map(|(i, x)| at(&buf, w, l.bar_x + x, y(i)));
+    assert_eq!(gauges, [blue, empty, blue, empty]);
+    let row = |i| Rect::new(l.left, row_top(&l, 0, i), 200, 14);
+    assert_eq!([1, 2, 3].map(|i| holds(&buf, w, row(i), RED)), [false, true, false]);
+    assert_eq!(at(&buf, w, 100, 100), [0; 4], "the game shows round the panel");
     // A frame smaller than the panel must not panic.
-    let mut small = vec![0u8; 320 * 200 * 4];
-    Options::default().draw(&mut small, 320, 200, &mut v, Prefs::default());
-    game_page(0).draw(&mut small, 320, 200, &mut v, Prefs::default());
+    for look in looks() {
+        for o in [Options::default(), game_page(0), Options { wall: true, ..game_page(0) }] {
+            draw(&look, 320, 200, |pen| o.draw(pen, &mut v, Prefs::default()));
+        }
+    }
 }
 
-/// Every text fits the panel, and the panel both frame sizes, the hidden row included.
+/// Every text fits its place, on the panel and on the wall, in the smallest frame too.
 #[test]
 fn everything_fits_640_by_480() {
     const { assert!(PANEL_W <= 640 && PANEL_H <= 480) };
-    let last = bar_y(&layout(640, 480), SECOND_PAGE.len() - 1) + BAR_H;
-    let notes_end = ROWS_Y + SECOND_PAGE.len() * ROW_H + 20 + 4 * 18 + 7;
-    assert!(last < 480 && notes_end < PANEL_H - 20 && ROWS_Y + FIRST_PAGE.len() * ROW_H < PANEL_H - 20);
-    for row in FIRST_PAGE.into_iter().chain(SECOND_PAGE) {
-        assert!(20 + overlay::text_width(row.label(), SCALE) - SCALE < 350 - 8, "{}", row.label());
-        assert!(overlay::text_width(row.note(), 1) <= PANEL_W - 10, "{}", row.note());
-    }
     let running = Options { running: Rules::new(Profile::Fixed, false), campaign: true, mission: true, ..game_page(1) };
     let p = Prefs { rules: Some(Profile::Original), autosave: 30, ..Prefs::default() };
     assert_eq!(running.notes(&p).len(), 5, "as many as there can be");
-    for note in running.notes(&p).iter().map(String::as_str).chain([HELP, FROM_ENV, NEXT_START, NEW_CAMPAIGNS]) {
-        assert!(overlay::text_width(note, 1) <= PANEL_W - 10, "{note}");
-    }
-    for value in [NOT_APPLYING.to_string(), running.value(Row::Autosave, &p).0] {
-        assert!(350 + overlay::text_width(&value, SCALE) <= PANEL_W, "{value}");
+    for (look, wall) in looks().iter().flat_map(|l| [(l, false), (l, l.has_art())]) {
+        let l = layout(640, 480, wall);
+        assert!(l.y >= 0 && l.left >= l.x + BOX.x + 4 && l.right <= l.x + BOX.x + BOX.w - 4);
+        let width = |t: &str| look.width(t, Face::Entry);
+        for row in FIRST_PAGE.into_iter().chain(SECOND_PAGE) {
+            let taken = if row.slider().is_some() { GAUGE_W } else { width(&running.value(row, &p).0) };
+            assert!(width(row.label()) + taken + 8 <= l.right - l.left, "{}", row.label());
+        }
+        for (page, rows) in [(0, FIRST_PAGE.len()), (1, SECOND_PAGE.len())] {
+            let end = if page == 0 { BOX.y + BOX.h } else { NOTES_Y };
+            assert!(row_top(&l, page, rows - 1) + GAUGE_H + 2 < l.y + end);
+        }
+        // The notes of any row, in a mission and in the menus.
+        for n in 0..4 {
+            for (campaign, new_campaigns, mission) in [(true, false, true), (true, true, false), (false, false, true)] {
+                let o = Options { campaign, new_campaigns, mission, ..game_page(n) };
+                let o = Options { running: running.running, ..o };
+                let lines = o
+                    .notes(&p)
+                    .iter()
+                    .map(|t| look.wrap(t, Face::Note, NOTES_W[usize::from(wall)]).len())
+                    .sum::<usize>();
+                let end = NOTES_Y + lines as i32 * look.line(Face::Note);
+                assert!(end <= BOX.y + BOX.h, "row {n}: {lines} lines");
+            }
+        }
+        if wall {
+            assert!(look.width(HELP, Face::Note) <= 620);
+            assert!(l.y + CLOSE_Y + 16 < look::help_top(480));
+        } else {
+            let lines = look.wrap(HELP, Face::Note, PANEL_W - 24).len() as i32;
+            assert!(HELP_Y + lines * look.line(Face::Note) <= PANEL_H - 4, "{lines}");
+        }
+        assert!(width(CLOSE[0]) <= 180 && PAGES.iter().all(|t| width(t) <= TAB_W));
     }
 }
 

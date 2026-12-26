@@ -3,24 +3,24 @@
 //! (`HybridApp::tick`). There is no default: an answer is chosen with the arrows and Enter, or
 //! clicked.
 
-use crate::overlay;
+use crate::look::{Face, Ink, Pen, Rect, ink, wall_top};
 use rl_game::rules::Profile;
 
 const TITLE: &str = "REGRAS DO JOGO";
-const ASK: &str = "COM QUAIS REGRAS VOCE QUER JOGAR";
+const ASK: &str = "Com quais regras você quer jogar";
 /// The two answers: the profile, its name and what it means.
 const ANSWERS: [(Profile, &str, &str); 2] = [
-    (Profile::Original, "REGRAS ORIGINAIS", "COMO EM 1998 - COM OS ERROS DA EPOCA"),
-    (Profile::Fixed, "REGRAS CORRIGIDAS", "COM OS ERROS DE REGRA JA ACERTADOS"),
+    (Profile::Original, "REGRAS ORIGINAIS", "Como em 1998 - com os erros da época"),
+    (Profile::Fixed, "REGRAS CORRIGIDAS", "Com os erros de regra já acertados"),
 ];
-const LATER: &str = "PODE SER MUDADO DEPOIS NAS OPCOES (F10)";
-const HELP: &str = "CIMA/BAIXO ESCOLHEM - ENTER CONFIRMA - OU CLIQUE EM UMA OPCAO";
+const LATER: &str = "Pode ser mudado depois nas opções (F10)";
+const HELP: &str = "Cima/Baixo escolhem - Enter confirma - ou clique em uma opção";
 
-const PANEL_W: usize = 640;
-const PANEL_H: usize = 320;
-const BOX_Y: usize = 96;
-const BOX_H: usize = 68;
-const BOX_STEP: usize = 80;
+/// The answers' places: the first one's top from the title's, their size and how far apart they are.
+const BOX_Y: i32 = 114;
+const BOX_W: i32 = 440;
+const BOX_H: i32 = 60;
+const BOX_STEP: i32 = 80;
 
 /// The answer the arrows are on; none at first.
 #[derive(Default)]
@@ -28,8 +28,8 @@ pub struct Question {
     pub sel: Option<usize>,
 }
 
-fn origin(w: usize, h: usize) -> (usize, usize) {
-    (w.saturating_sub(PANEL_W) / 2, h.saturating_sub(PANEL_H) / 2)
+fn answer(w: usize, h: usize, i: usize) -> Rect {
+    Rect::new(w as i32 / 2 - BOX_W / 2, wall_top(h) + BOX_Y + i as i32 * BOX_STEP, BOX_W, BOX_H)
 }
 
 impl Question {
@@ -48,12 +48,7 @@ impl Question {
 
     /// The answer whose box is at (x, y) of a `w` x `h` frame.
     pub fn at(w: usize, h: usize, x: i32, y: i32) -> Option<Profile> {
-        let (px, py) = origin(w, h);
-        ANSWERS.iter().enumerate().find_map(|(i, a)| {
-            let top = (py + BOX_Y + i * BOX_STEP) as i32;
-            let inside = x >= (px + 20) as i32 && x < (px + PANEL_W - 20) as i32 && y >= top && y < top + BOX_H as i32;
-            inside.then_some(a.0)
-        })
+        ANSWERS.iter().enumerate().find(|(i, _)| answer(w, h, *i).has(x, y)).map(|(_, a)| a.0)
     }
 
     /// Moves the mark to the answer under the pointer.
@@ -63,42 +58,25 @@ impl Question {
         }
     }
 
-    pub fn draw(&self, rgba: &mut [u8], w: usize, h: usize) {
-        let (px, py) = origin(w, h);
-        let (bg, gold, text, dim) = ([20, 12, 8, 255], [220, 170, 90, 255], [230, 200, 140, 255], [120, 90, 50, 255]);
-        let white = [255, 255, 255, 255];
-        overlay::fill_rect(rgba, w, px, py, PANEL_W.min(w), PANEL_H, bg);
-        overlay::fill_rect(rgba, w, px, py, PANEL_W.min(w), 2, gold);
-        overlay::fill_rect(rgba, w, px, py + PANEL_H - 2, PANEL_W.min(w), 2, gold);
-        let centred = |rgba: &mut [u8], y: usize, t: &str, scale: usize, color| {
-            let x = px + (PANEL_W.saturating_sub(overlay::text_width(t, scale))) / 2;
-            overlay::draw_text(rgba, w, x, y, t, scale, color);
-        };
-        centred(rgba, py + 18, TITLE, 3, white);
-        centred(rgba, py + 60, ASK, 2, text);
+    pub fn draw(&self, pen: &mut Pen) {
+        let (cx, top) = (pen.w as i32 / 2, wall_top(pen.h));
+        pen.wall(false);
+        pen.title(cx, top, TITLE);
+        pen.centred(cx, top + 60, ASK, Face::Entry, Ink::Plain);
         for (i, (_, name, means)) in ANSWERS.iter().enumerate() {
-            let top = py + BOX_Y + i * BOX_STEP;
-            let here = self.sel == Some(i);
-            let edge = if here { gold } else { dim };
-            for (x, y, bw, bh) in [
-                (px + 20, top, PANEL_W - 40, 2),
-                (px + 20, top + BOX_H - 2, PANEL_W - 40, 2),
-                (px + 20, top, 2, BOX_H),
-                (px + PANEL_W - 22, top, 2, BOX_H),
-            ] {
-                overlay::fill_rect(rgba, w, x, y, bw, bh, edge);
-            }
-            centred(rgba, top + 14, name, 2, if here { white } else { text });
-            centred(rgba, top + 42, means, 2, if here { text } else { dim });
+            let y = answer(pen.w, pen.h, i).y;
+            pen.centred(cx, y + 8, name, Face::Head, ink(self.sel == Some(i)));
+            pen.centred(cx, y + 34, means, Face::Entry, Ink::Plain);
         }
-        centred(rgba, py + 264, LATER, 2, text);
-        centred(rgba, py + PANEL_H - 24, HELP, 1, text);
+        pen.centred(cx, top + 290, LATER, Face::Entry, Ink::Dim);
+        pen.help(HELP);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::look::tests::{RED, SIZES, draw, holds, looks, made};
 
     #[test]
     fn there_is_no_default_answer() {
@@ -116,25 +94,40 @@ mod tests {
     }
 
     #[test]
-    fn the_boxes_are_clickable_and_everything_fits() {
-        for (w, h) in [(640, 480), (800, 600)] {
-            let (px, py) = origin(w, h);
-            let at = |i: usize| Question::at(w, h, (px + 320) as i32, (py + BOX_Y + i * BOX_STEP + 30) as i32);
+    fn the_answers_are_clickable_and_everything_fits() {
+        for (w, h) in SIZES {
+            let at = |i: i32| Question::at(w, h, w as i32 / 2, wall_top(h) + BOX_Y + i * BOX_STEP + 30);
             assert_eq!((at(0), at(1), at(2)), (Some(Profile::Original), Some(Profile::Fixed), None));
             assert_eq!(Question::at(w, h, 2, 2), None);
             let mut q = Question::default();
-            q.hover(w, h, (px + 320) as i32, (py + BOX_Y + BOX_STEP + 5) as i32);
+            q.hover(w, h, w as i32 / 2, wall_top(h) + BOX_Y + BOX_STEP + 5);
             assert_eq!(q.sel, Some(1));
             q.hover(w, h, 2, 2);
             assert_eq!(q.sel, Some(1));
-            let mut buf = vec![0u8; w * h * 4];
-            q.draw(&mut buf, w, h);
+            for look in looks() {
+                draw(&look, w, h, |pen| q.draw(pen));
+                assert!(look.width(ASK, Face::Entry) <= 620 && look.width(LATER, Face::Entry) <= 620);
+                assert!(look.width(HELP, Face::Note) <= 620);
+                for (_, name, means) in ANSWERS {
+                    assert!(
+                        look.width(name, Face::Head) <= BOX_W && look.width(means, Face::Entry) <= BOX_W,
+                        "{means}"
+                    );
+                }
+            }
+            assert!(wall_top(h) + 290 + 16 < crate::look::help_top(h));
         }
-        for (t, scale) in [(TITLE, 3), (ASK, 2), (LATER, 2), (HELP, 1)] {
-            assert!(overlay::text_width(t, scale) <= PANEL_W - 10, "{t}");
-        }
-        for (_, name, means) in ANSWERS {
-            assert!(overlay::text_width(name, 2) <= PANEL_W - 60 && overlay::text_width(means, 2) <= PANEL_W - 50);
-        }
+    }
+
+    /// The answer the mark is on is the one in red.
+    #[test]
+    fn the_marked_answer_is_red() {
+        let look = made();
+        let red = |sel| {
+            let q = Question { sel };
+            let rgba = draw(&look, 800, 600, |pen| q.draw(pen));
+            [0, 1].map(|i| holds(&rgba, 800, answer(800, 600, i), RED))
+        };
+        assert_eq!([None, Some(0), Some(1)].map(red), [[false, false], [true, false], [false, true]]);
     }
 }
