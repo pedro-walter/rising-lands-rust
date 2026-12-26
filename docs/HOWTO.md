@@ -137,6 +137,23 @@ The first time the game is started for play it asks which rules to use (`origina
 is taken to be made under `rules-of-unlisted-saves=`, the rules the campaign had when a build with this list first played it. A line `rivals=` gives the number of rivals (0 to 3) a save of mission 9 was made with, which picks
 its map when the mission is begun again (P6-64); an older build keeps the line and does not use it. Without `RL_RULES`, headless and scripted runs use `original`.
 
+### Recordings of a player's games (P6-46)
+
+`--record` (or `RL_RECORD_GAMES=1`) records each mission, skirmish and loaded game of a run from its first frame until the player leaves it; off without it. They go to `recordings/` in `RL_USERDIR`, one file `partida-*.rlgame` each: the last five are
+kept, none over 100 MB (it ends there, the game goes on) and none under 10 seconds. A file with another name is never deleted. One that is being written ends in `.part`; if the game crashes, the next recording completes it.
+
+`--play FILE` plays one back, exactly, with no input but the recording's. It ends with `Fim da gravação` (the picture stays until the window is closed; headless: exit code 0), or stops and says so when the game does not go as recorded (exit code 1).
+Refused, with the reason: another build, `RISING.EXE`, game file or mod, and rules that `RL_RULES` forbids. The player's saves are neither read nor written.
+
+A recording holds data of the game (its state in memory at the start): it is for your own disk, not for sharing, and never to be committed. Not to be confused with the tests' recordings (`RL_RECORD`, `RL_REPLAY`), with which neither flag works.
+
+Headless, `RL_PLAYER_FEATURES=1` is needed to record. `RL_RECORDING_CHECK=N` notes the hashes of state and screen every N frames instead of every 150; with 1 the playback compares every frame.
+
+```sh
+RL_PLAYER_FEATURES=1 RL_RECORDING_CHECK=1 RL_TICKS=3000 cargo run --release -p rising-lands -- --mission 5 --record
+RL_HEADLESS=1 cargo run --release -p rising-lands -- --play $RL_USERDIR/recordings/partida-....rlgame
+```
+
 ### Scripted and headless runs
 
 | variable | meaning |

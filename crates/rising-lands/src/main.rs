@@ -978,7 +978,9 @@ fn run(
     m.core_mut().objects.movies.skip = replay_skip.unwrap_or(skip_intro);
     let headless = run_cfg.headless || env("RL_TICKS").is_some();
     let lockstep = m.core().lockstep.is_some();
-    m.core_mut().player_features = player_features(utf8(env, "RL_PLAYER_FEATURES").as_deref(), headless, lockstep);
+    // What is played back was a player's run.
+    m.core_mut().player_features =
+        launch.play.is_some() || player_features(utf8(env, "RL_PLAYER_FEATURES").as_deref(), headless, lockstep);
     // Before the game starts, for that is when it reads its names and menus.
     let own_texts = m.core().player_features && !lockstep && !lockstep::replaying(m.core());
     m.core_mut().vfs.own_texts = own_texts;

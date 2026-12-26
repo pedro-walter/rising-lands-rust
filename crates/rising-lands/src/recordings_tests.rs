@@ -127,3 +127,24 @@ fn a_playback_begins_where_the_game_waits_and_tells_its_end() {
     assert!(p.over.unwrap().unwrap_err().starts_with("O jogo não chegou"));
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+#[test]
+fn after_a_playback_a_window_keeps_the_last_picture_and_a_headless_run_ends() {
+    let run = |windowed: bool, over: Result<(), String>| {
+        let (m, d) = machine(if windowed { "window" } else { "headless" });
+        std::fs::remove_dir_all(&d).unwrap();
+        let mut app = crate::HybridApp::new(Box::new(m), Default::default());
+        app.windowed = windowed;
+        app.playback = Some(Playback { waiting: None, frames: 0, over: Some(over) });
+        let script = rl_platform::parse_script("0t:key:65;0t:move:12,34", 30.0);
+        let cfg = rl_platform::HeadlessConfig { max_ticks: Some(4), script, ..Default::default() };
+        let res = rl_platform::run_headless(&mut app, cfg, None);
+        assert!(app.m.core().msgs.is_empty(), "no input of the player's reaches it");
+        (res.ticks, format!("{:?}", app.exit_code))
+    };
+    let code = |c: std::process::ExitCode| format!("{c:?}");
+    assert_eq!(run(true, Ok(())), (4, code(std::process::ExitCode::SUCCESS)));
+    let (ticks, end) = run(false, Err("x".into()));
+    assert!(ticks <= 1);
+    assert_eq!(end, code(std::process::ExitCode::FAILURE));
+}
