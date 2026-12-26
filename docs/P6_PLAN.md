@@ -118,7 +118,7 @@ C is cut into batch files only once P6-15 and P6-16 have shown that the bridge w
 | id | what | when | size |
 |---|---|---|---|
 | P6-40 | Options rows for the features below, one for the rules profile (`RL_RULES` is the only way now), and one to switch C40 (monster waves) off by itself (owner, 2026-12-22) | now | S |
-| P6-41 | Save extension: a tagged block after the original data, written only when a feature needs it. Holds orders 5-16, the random seed (C11), rally points, queues. That the original ignores it is assumed | now | S-M |
+| P6-41 | Save extension: a tagged block after the original data, written only when a feature needs it. Holds orders 5-16, the random seed (C11), rally points, queues. That the original ignores it is shown by its ported loader (`batches/P6-41.md`) | in review | S-M |
 | P6-42 | Control groups: double press centres the view (Shift + number does it already) | after P6-40 | S |
 | P6-43 | Research progress shown | after P6-40 | S |
 | P6-44, 51, 52 | Campaigns with mission select and autosave (owner's idea, `docs/CAMPAIGN_PLAN.md`) | after P6-40 | L |
