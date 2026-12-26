@@ -146,6 +146,11 @@ impl Vfs {
         }
     }
 
+    /// Whether the path is a save slot of a campaign.
+    pub fn is_slot(&self, path: &str) -> bool {
+        self.slot(path).is_some()
+    }
+
     /// Deletes a file of the user directory (an older save, which a campaign only shows, stays).
     pub fn delete(&self, path: &str) -> bool {
         let file = match self.slot(path) {

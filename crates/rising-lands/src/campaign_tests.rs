@@ -243,6 +243,34 @@ fn a_campaign_knows_the_rules_of_its_saves() {
     assert_eq!(made(&r, b"SAV6 under original"), Some("original"));
 }
 
+/// P6-64: every kind of save of mission 9 is noted with the number of rivals there were, and the core is told.
+#[test]
+fn a_campaign_knows_the_rivals_of_its_saves_of_mission_9() {
+    let mut r = run("rivals");
+    CAMPAIGN_MISSION.set(&mut r.m.core, 9);
+    RIVALS_IN_ZONE.set(&mut r.m.core, 2);
+    r.begin(Began::Mission);
+    r.play(61, 1);
+    let mut slot = b"SAV6".to_vec();
+    slot.resize(0x24, 0);
+    slot.push(9);
+    let h = r.m.core.vfs.open("save1.sav", true, true).unwrap();
+    r.m.core.vfs.write(h, &slot);
+    r.m.core.vfs.close(h);
+    r.play(1, 0);
+    let check = |r: &Run| {
+        let c = Campaign::automatic(&r.user);
+        let list: Vec<_> = c.made.iter().map(|m| (m.file.as_str(), m.rivals)).collect();
+        assert_eq!(list, ["mission09.sav", "auto000001.sav", "save1.sav"].map(|f| (f, Some(2))));
+        let told = &r.m.core.campaign_rules.as_ref().unwrap().rivals;
+        assert_eq!(*told, c.made.iter().map(|m| (m.print, 2)).collect::<Vec<_>>());
+    };
+    check(&r);
+    // The next run knows them too.
+    Keeper::new(&mut r.m.core, &r.user);
+    check(&r);
+}
+
 /// The saves of a build that kept no list are taken to be made under the rules the campaign had then, whatever is
 /// chosen later; without any, nothing is taken for certain.
 #[test]
