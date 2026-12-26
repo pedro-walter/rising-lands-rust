@@ -130,7 +130,8 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-68 | The druid's blow, the nova's target, the map of missions 10, 12, 17 (owner's picks; done) | P6-65, P6-64 | main |
 | P6-46 | Replay files for players: the engine and the screens (done) | P6-48, P6-66 | opus |
 | P6-50 | Network games through a relay server: a code instead of an open port (done) | | opus |
-| P6-69 | Do spells and new units make a network game drift? (in progress) | | opus |
+| P6-69 | Do spells and new units make a network game drift? (finished on its branch, in review; to master together with P6-71) | | opus |
+| P6-71 | Barter between two players in a network game (open; after the pause) | P6-69 | opus |
 | P6-41 | Room for our own data behind a saved game (done) | P6-63 | opus |
 | P6-49 | Rally points, then production queues (study done; waits for the owner's answers) | P6-41, P6-63 | opus |
 | P6-70 | Recordings that can be shared (nothing of the game's in them), of network games too, with a free view (open, for later; the owner reviews the plan first) | P6-46 | opus |
