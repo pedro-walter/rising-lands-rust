@@ -5,14 +5,14 @@ Every `#[test]` in `crates/`, with the batch and the model that wrote it. Genera
 model come from the commit that last changed the test's `fn` line: the subject's prefix and the
 `Co-Authored-By` trailer; `-` where the commit has none. A test reworked later keeps the author of its `fn` line.
 
-2807 tests.
+2814 tests.
 
 ## By model
 
 | model | tests |
 |---|---|
 | Sonnet 5.6 | 1054 |
-| Opus 5.6 | 876 |
+| Opus 5.6 | 883 |
 | Opus 5.5 | 414 |
 | Haiku 5.5 | 230 |
 | Sonnet 5.5 | 200 |
@@ -134,9 +134,11 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | P6-58 | 5 |
 | P6-59 | 15 |
 | P6-61 | 8 |
+| P6-62 | 5 |
 | P6-64 | 6 |
 | P6-65 | 19 |
 | P6-66 | 15 |
+| P6-67 | 2 |
 | P6-68 | 1 |
 | UT-01 | 1 |
 | UT-02 | 125 |
@@ -164,7 +166,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 
 ## Tests
 
-### rising_lands (128)
+### rising_lands (130)
 
 | test | batch | model |
 |---|---|---|
@@ -217,6 +219,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rising_lands::frontend::the_first_question_waits_for_an_answer_chosen_or_clicked` | P6-40 | Sonnet 5.6 |
 | `rising_lands::frontend::the_campaign_screens_take_the_keys_the_text_and_the_mouse` | P6-51 | Opus 5.6 |
 | `rising_lands::frontend::overlay_draws_the_arrow_alone_or_a_full_layer` | P1-04 | Haiku 5.5 |
+| `rising_lands::frontend::our_lines_are_below_the_credits` | P6-67 | Opus 5.6 |
 | `rising_lands::look_tests::the_art_is_read_from_the_games_files` | P6-66 | Opus 5.6 |
 | `rising_lands::look_tests::without_a_usable_file_the_look_is_the_plain_one` | P6-66 | Opus 5.6 |
 | `rising_lands::look_tests::letters_are_found_by_their_code_in_the_code_page` | P6-66 | Opus 5.6 |
@@ -257,6 +260,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rising_lands::main_tests::a_scripted_quit_ends_the_tick_at_its_time` | UT-19 | Sonnet 5.6 |
 | `rising_lands::main_tests::the_script_waits_for_sixty_frames` | UT-19 | Sonnet 5.6 |
 | `rising_lands::main_tests::a_frame_is_snapshotted_when_the_guest_presents_one` | UT-19 | Sonnet 5.6 |
+| `rising_lands::main_tests::our_lines_come_with_the_credits_of_a_players_run` | P6-67 | Opus 5.6 |
 | `rising_lands::main_tests::a_playing_movie_is_shown_and_dumped` | UT-19 | Sonnet 5.6 |
 | `rising_lands::main_tests::the_avi_dump_writes_the_frames_asked_for` | UT-19 | Sonnet 5.6 |
 | `rising_lands::main_tests::a_step_wait_holds_the_script_until_the_game_reaches_it` | UT-19 | Sonnet 5.6 |
@@ -324,7 +328,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_assets[tests/real_data.rs]::all_screens_decode` | P0-01 | Sonnet 5.5 |
 | `rl_assets[tests/real_data.rs]::rules_parse` | P0-01 | Sonnet 5.5 |
 
-### rl_game (2159)
+### rl_game (2164)
 
 | test | batch | model |
 |---|---|---|
@@ -1216,6 +1220,9 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::groups::tests::units_are_matched_by_type` | P3-004 | Sonnet 5.5 |
 | `rl_game::groups::tests::room_and_registers` | P3-004 | Sonnet 5.5 |
 | `rl_game::groups::tests::remove_at_shifts_the_later_entries` | P3-020 | Haiku 5.5 |
+| `rl_game::groups::tests::a_list_reads_and_writes_the_original_s_place` | P6-62 | Opus 5.6 |
+| `rl_game::groups::tests::an_address_in_a_register_tells_whose_list_it_is` | P6-62 | Opus 5.6 |
+| `rl_game::groups::tests::the_ports_do_the_same_with_every_owner` | P6-62 | Opus 5.6 |
 | `rl_game::hud::info_tests::info_panel_draws_a_box_for_units_and_ignores_other_modes` | P3-029 | Sonnet 5.5 |
 | `rl_game::hud::info_tests::step_box_waits_for_the_limit_and_restores_the_view_limits` | P3-029 | Sonnet 5.5 |
 | `rl_game::hud::info_tests::unit_row_draws_bars_markers_ranks_and_pips` | P3-029 | Sonnet 5.5 |
@@ -1397,6 +1404,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::map::regions::image_flags_make_a_tile_block_too` | tests | Haiku 5.5 |
 | `rl_game::map::regions::split_and_join_a_strip_of_building_tiles` | P3-020 | Opus 5.5 |
 | `rl_game::map::regions::occupant_words_tag_units_and_buildings` | P3-021 | Opus 5.5 |
+| `rl_game::map::regions::a_saved_occupant_lies_in_its_building_or_unit` | P6-62 | Opus 5.6 |
 | `rl_game::map::scan_tests::markers_are_added_one_by_one_or_as_a_heap` | UT-14 | Sonnet 5.6 |
 | `rl_game::map::scan_tests::c26_a_heap_of_markers_spills_over_instead_of_looping` | UT-14 | Sonnet 5.6 |
 | `rl_game::map::scan_tests::a_cleared_disc_is_one_tile_wider_than_the_radius_and_clipped_to_the_map` | UT-14 | Sonnet 5.6 |
@@ -1842,6 +1850,7 @@ model come from the commit that last changed the test's `fn` line: the subject's
 | `rl_game::sound::tests::buffer_wrappers_without_objects` | P3-011 | Opus 5.5 |
 | `rl_game::sound::tests::files_and_global_blocks` | P3-011 | Opus 5.5 |
 | `rl_game::sound::tests::the_cd_is_stopped_and_closed` | P3-006 | Sonnet 5.5 |
+| `rl_game::sound::tests::a_channel_index_is_kept_by_its_building_or_unit` | P6-62 | Opus 5.6 |
 | `rl_game::sprites::runs::fill_shade_and_tint_inside_the_screen` | P3-024 | Opus 5.5 |
 | `rl_game::sprites::runs::clipped_runs_go_pixel_by_pixel` | P3-024 | Opus 5.5 |
 | `rl_game::sprites::runs::outside_the_clip_returns_the_limit` | P3-024 | Opus 5.5 |
