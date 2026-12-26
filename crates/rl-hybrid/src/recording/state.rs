@@ -167,6 +167,11 @@ fn host(core: &mut Core, cpu: Cpu, now: u32, o: &mut Out) {
     pairs(o, heap.quarantine.make_contiguous());
     o.bytes(vfs.cwd.as_bytes());
     o.num(vfs.next_handle());
+    o.list(vfs.open_game_files().into_iter(), |o, (h, name, at)| {
+        o.num(h);
+        o.bytes(name.as_bytes());
+        o.num(at);
+    });
     o.num(vfs.own_texts);
     let mut classes: Vec<_> = win.classes.iter().collect();
     classes.sort_unstable();
@@ -349,7 +354,11 @@ pub fn thaw(m: &mut dyn Driver, host: &[u8], ram: Fresh) -> Option<u32> {
     core.heap.quarantine_bytes = core.heap.quarantine.iter().map(|b| u64::from(b.1)).sum();
     core.vfs.cwd = i.string()?;
     core.vfs.set_next_handle(i.num()?);
+    let files = i.list(|i| Some((i.num()?, i.string()?, i.num()?)))?;
     core.vfs.own_texts = i.flag()?;
+    if !core.vfs.reopen_game_files(files) {
+        return None;
+    }
     core.win.classes = i.list(|i| Some((i.string()?, i.num()?)))?.into_iter().collect();
     core.win.windows = i.list(|i| Some(Window { proc_: i.num()? }))?;
     let msg = |i: &mut In| Some(Msg { hwnd: i.num()?, message: i.num()?, wparam: i.num()?, lparam: i.num()? });

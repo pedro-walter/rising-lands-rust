@@ -178,7 +178,9 @@ pub fn record(
         drop(before);
         file::write(&dir, limits, Start { head, state, exe }, inbox, &told);
     });
-    core.tape = Some(Box::new(Tape::new(false, now)));
+    let mut tape = Tape::new(false, now);
+    tape.files.begin(&core.vfs);
+    core.tape = Some(Box::new(tape));
     core.session = Some(Box::new(Session::Recording(Recorder {
         step: 0,
         seen: Seen::new(core),
@@ -379,7 +381,9 @@ pub fn play(m: &mut dyn Driver, mut r: Recording, rules: Rules) -> Result<(), Re
     let core = m.core_mut();
     // Of the player's things a playback has none.
     (core.vfs.slots, core.vfs.stand_in, core.campaign_rules) = (None, None, None);
-    core.tape = Some(Box::new(Tape::new(true, now)));
+    let mut tape = Tape::new(true, now);
+    tape.files.begin(&core.vfs);
+    core.tape = Some(Box::new(tape));
     let right = hashes(core) == r.head.hashes();
     let mut p = Player {
         recording: r,

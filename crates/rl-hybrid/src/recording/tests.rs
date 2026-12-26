@@ -91,7 +91,7 @@ fn playing_back(r: Recording) -> FlatMachine {
 fn a_recorded_game_is_played_back_frame_by_frame() {
     let (_, r, want) = recorded();
     let names: Vec<_> = r.used.iter().map(|u| u.name.as_str()).collect();
-    assert_eq!(names, ["game.dat"]);
+    assert_eq!(names, ["C:\\RISING\\game.dat"]);
     let mut m = playing_back(r);
     for (i, w) in want.iter().enumerate() {
         assert_eq!(playing(m.core()).unwrap().1, &Going::On, "frame {i}");
@@ -139,7 +139,7 @@ fn a_recording_that_does_not_fit_is_refused() {
     assert!(why(&|r| r.head.exe ^= 1, None).contains("RISING.EXE"));
     let of_a_mod = file::Used { named: Named::Mod, name: "A".into(), hash: 1 };
     assert!(why(&|r| r.used.push(of_a_mod.clone()), None).contains("mods que não estão ligados"));
-    assert!(why(&|r| r.used[0].hash ^= 1, None).contains("O arquivo game.dat não é o mesmo"));
+    assert!(why(&|r| r.used[0].hash ^= 1, None).contains("O arquivo C:\\RISING\\game.dat não é o mesmo"));
 }
 
 #[test]

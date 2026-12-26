@@ -154,3 +154,31 @@ fn the_clock_stands_still_during_a_frame() {
     p.go_on(10);
     assert_eq!(p.ask(), 9);
 }
+
+#[test]
+fn a_file_of_the_games_that_was_open_before_is_not_noted() {
+    let dir = std::env::temp_dir().join(format!("rl-host-tape-open-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("install")).unwrap();
+    std::fs::create_dir_all(dir.join("user")).unwrap();
+    std::fs::write(dir.join("install/GAME.DAT"), "0123456789").unwrap();
+    std::fs::write(dir.join("user/SAVE.DAT"), "abc").unwrap();
+    let mut v = vfs(&dir);
+    let (game, save) = (v.open("GAME.DAT", false, false).unwrap(), v.open("SAVE.DAT", false, false).unwrap());
+    assert_eq!(v.open_game_files(), [(game, "C:\\RISING\\GAME.DAT".to_string(), 0)]);
+    let mut files = Files::default();
+    files.begin(&v);
+    assert_eq!(files.opened, [("C:\\RISING\\GAME.DAT".to_string(), dir.join("install/GAME.DAT"))]);
+    let read = with(&mut v, &mut files, |w| [w.read_file(game, 4).1, w.read_file(save, 4).1]);
+    assert_eq!(read, [b"0123".to_vec(), b"abc".to_vec()]);
+    assert_eq!(files.log.take(), [(0, Answer::Reply(1, b"abc".to_vec()))], "only the player's");
+
+    // Another run goes on in the same place.
+    let mut other = vfs(&dir);
+    assert!(other.reopen_game_files(v.open_game_files()));
+    let mut files = Files { playing: true, ..Files::default() };
+    files.begin(&other);
+    assert_eq!(with(&mut other, &mut files, |w| w.read_file(game, 4).1), b"4567");
+    assert!(files.astray.is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

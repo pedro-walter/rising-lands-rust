@@ -5,6 +5,14 @@ use rl_game::bridge::Apart;
 use rl_host::ddraw::NewSurface;
 use rl_host::dsound::{Format, NewBuffer};
 
+/// Program 6, where the player's directory is not the game's.
+fn machine() -> crate::flat::FlatMachine {
+    let mut m = flat(6);
+    let user = m.core().exe.with_file_name("user");
+    m.core_mut().vfs.overlay = user;
+    m
+}
+
 /// Gives everything in the core that a recording keeps a value of its own.
 fn fill(core: &mut Core) {
     let mut s = core.services();
@@ -23,6 +31,7 @@ fn fill(core: &mut Core) {
     let blocks = [100, 200, 300].map(|n| s.heap.alloc(n));
     s.heap.free(blocks[1]);
     let file = s.win32.create_file("TEST.EXE", 0x8000_0000, 0, 3, 0);
+    s.win32.set_file_pointer(file, 0x41, 0);
     drop(s);
     assert!([screen.1, other.1, palette.1, sound, blocks[2], file].iter().all(|&v| v != 0 && v != u32::MAX));
     wr_bytes(core, blocks[2], b"in the heap");
@@ -67,7 +76,7 @@ fn fill(core: &mut Core) {
 
 #[test]
 fn another_machine_takes_the_whole_state_over() {
-    let mut a = flat(6);
+    let mut a = machine();
     a.step().unwrap();
     fill(a.core_mut());
     a.core_mut().export_state();
@@ -83,7 +92,7 @@ fn another_machine_takes_the_whole_state_over() {
         ram
     };
 
-    let mut b = flat(6);
+    let mut b = machine();
     b.step().unwrap();
     // What the machine had before does not matter.
     wr_bytes(b.core_mut(), rl_mem::HEAP_BASE + 0x7000, b"left over");
@@ -101,11 +110,20 @@ fn another_machine_takes_the_whole_state_over() {
     assert_eq!(sample(&b), (vec![7; 300], true, -700, 12.25, 22050));
     assert_eq!(rd_bytes(b.core(), rl_mem::HEAP_BASE + 0x7000, 9), [0; 9]);
 
+    // The game's file is open at the same place, under the same handle.
+    let files = b.core().vfs.open_game_files();
+    assert_eq!((files.len(), files[0].1.as_str(), files[0].2), (1, "C:\\RISING\\TEST.EXE", 0x41));
+    assert_eq!(b.core_mut().services().win32.read_file(files[0].0, 2), (1, b"E\0".to_vec()));
+    let mut gone = machine();
+    gone.step().unwrap();
+    std::fs::remove_file(&gone.core().exe).unwrap();
+    assert_eq!(thaw(&mut gone, &kept.host, with_ram(&kept)), None, "the file is not there");
+
     // Cut short anywhere, it is refused; and by a machine that waits somewhere else.
     for n in (0..kept.host.len()).step_by(kept.host.len() / 50) {
         assert_eq!(thaw(&mut b, &kept.host[..n], fresh()), None, "{n} bytes");
     }
-    let mut elsewhere = flat(6);
+    let mut elsewhere = machine();
     let mut cpu = elsewhere.cpu();
     cpu.regs.esp -= 4;
     elsewhere.set_cpu(cpu);
@@ -114,7 +132,7 @@ fn another_machine_takes_the_whole_state_over() {
 
 #[test]
 fn a_recording_holds_none_of_the_exes_own_bytes() {
-    let mut m = flat(6);
+    let mut m = machine();
     m.step().unwrap();
     wr_bytes(m.core_mut(), 0x40_3300, b"changed");
     let fresh = Fresh::new(&std::fs::read(&m.core().exe).unwrap()).unwrap();

@@ -180,6 +180,16 @@ pub struct Files {
 }
 
 impl Files {
+    /// The game has these files of its own open already ([`Vfs::open_game_files`]).
+    pub fn begin(&mut self, vfs: &Vfs) {
+        for (h, name, _) in vfs.open_game_files() {
+            self.game.insert(h);
+            if let Some(p) = vfs.game_file(&name) {
+                self.opened.push((name, p));
+            }
+        }
+    }
+
     pub fn is_playing(&self) -> bool {
         self.playing
     }
@@ -199,7 +209,7 @@ impl Files {
                 Some(Answer::Opened(Source::Nowhere)) => None,
                 Some(Answer::Opened(Source::Player)) => Some(vfs.take_handle()),
                 Some(Answer::Opened(Source::Game)) if !write && !create => {
-                    let h = vfs.game_file(path).and_then(|p| vfs.open_host(&p));
+                    let h = vfs.game_file(path).and_then(|p| vfs.open_host(&p, Some(vfs.full_name(path))));
                     match h {
                         Some(h) => _ = self.game.insert(h),
                         None => self.stray(format!("cannot open {path}")),
@@ -217,10 +227,11 @@ impl Files {
         } else {
             let player = vfs.user_file(path).is_some();
             let host = vfs.resolve(path).map(|p| vfs.read_path(p));
-            let h = host.as_ref().and_then(|p| vfs.open_host(p));
+            let name = vfs.full_name(path);
+            let h = host.as_ref().and_then(|p| vfs.open_host(p, (!player).then(|| name.clone())));
             if let (Some(h), Some(p), false) = (h, host, player) {
                 self.game.insert(h);
-                self.opened.push((path.to_string(), p));
+                self.opened.push((name, p));
             }
             (h, if player { Source::Player } else { Source::Game })
         };
