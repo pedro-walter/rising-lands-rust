@@ -2,6 +2,8 @@
 //! under `original` the same clan gets what the original gives it.
 
 use super::*;
+use crate::ai::steps::unit_cost;
+use crate::ai::test_world::script;
 use crate::buildings::deposit::deliver;
 use crate::buildings::orders::order_unit;
 use crate::buildings::test_world::{house, member, town};
@@ -580,4 +582,21 @@ fn nothing_more_is_stored() {
         (0..4 * (0x1d4 + 0x2c)).map(|i| ctx.rd8(at + i)).collect::<Vec<_>>()
     });
     assert_eq!(tables[0], tables[1]);
+}
+
+/// What the computer's script takes a bear to cost, for a clan with the research and for one without.
+#[test]
+fn the_computer_reckons_with_the_lower_price() {
+    for (profile, after) in PROFILES.into_iter().zip([[10, 2], [7, 1]]) {
+        let mut b = game(profile);
+        let ctx = &mut b.ctx();
+        let s = UnitStats::at(BEAR as u32);
+        s.set_cost_potato(ctx, 10);
+        s.set_cost_rock(ctx, 2);
+        let cost = |ctx: &mut Ctx| [0, 1].map(|i| script(ctx, unit_cost, &[i, BEAR as u32]));
+        learn(ctx, HUMAN, AGRICULTURE, 9);
+        assert_eq!(cost(ctx), [10, 2], "another clan's research");
+        learn(ctx, AI, AGRICULTURE, 9);
+        assert_eq!(cost(ctx), after);
+    }
 }

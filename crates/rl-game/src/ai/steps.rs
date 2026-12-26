@@ -8,6 +8,7 @@ use super::town;
 use crate::layout::ai::Task;
 use crate::layout::units::LIST_OWNER;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use crate::{buildings, campaign, diplomacy, economy, messages, units};
 
 pub(super) const NO: u32 = u32::MAX;
@@ -302,8 +303,12 @@ pub fn divide(ctx: &mut Ctx, args: u32) -> u32 {
 pub fn unit_cost(ctx: &mut Ctx, args: u32) -> u32 {
     ctx.with_stack(0x18, |ctx, buf| {
         let kind = ctx.rd8(args.wrapping_add(4));
-        let clan = ctx.rd8(args.wrapping_add(CLAN));
-        units::records::price_out(ctx, clan, kind, buf, buf + 2, buf + 4);
+        if ctx.rules().has(Fix::C48) {
+            let clan = ctx.rd8(args.wrapping_add(CLAN));
+            units::records::price_out(ctx, clan, kind, buf, buf + 2, buf + 4);
+        } else {
+            units::records::stat_words_out(ctx, kind, buf, buf + 2, buf + 4);
+        }
         let i = arg(ctx, args, 0);
         ctx.rd16(buf.wrapping_add(i.wrapping_mul(2))) as u32
     })
