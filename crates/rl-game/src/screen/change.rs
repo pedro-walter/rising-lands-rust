@@ -181,6 +181,7 @@ fn enter(ctx: &mut Ctx, buf: u32, owner: u8, new: u8) {
             picture(ctx, buf, ECRANFIN);
             // The last three text arguments are pushed before the text is looked up.
             let s = args(ctx, 3, |ctx| dword_table_get(ctx, 0x74));
+            let s = crate::skirmish::texts::end(ctx, buf).unwrap_or(s);
             text::draw_text_centred(ctx, 0, 0x91, 0x1c2, 0xd7, s, 3, 0, 0);
         }
         1 => {}
@@ -427,6 +428,7 @@ fn build_list(ctx: &mut Ctx, id: u8) {
         0x10 => {
             start_list(ctx);
             push_table_texts(ctx, &[5, 6, 0xa, 0x14, 0xb, 0xc]);
+            crate::skirmish::texts::pause_menu(ctx);
             finish_list(ctx);
         }
         _ => {

@@ -75,6 +75,8 @@ pub(crate) const MESSAGES: &[(&str, &str)] = &[
     ("404", "O CLÃ AMARELO não é mais nosso aliado!!!"),
     ("405", "O CLÃ VERDE não é mais nosso aliado!!!"),
     ("411", "O CLÃ VERDE foi eliminado!"),
+    // Not in the game's file: the player's defeat in a skirmish (P6-48).
+    ("412", "NOSSO CLÃ foi eliminado!"),
     ("501", "Nosso ARQUEIRO roubou uma tecnologia!"),
     ("502", "O ARQUEIRO não conseguiu roubar nada!"),
 ];

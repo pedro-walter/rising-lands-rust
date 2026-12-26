@@ -37,6 +37,11 @@ fn a_save_has_the_rules_of_its_content() {
     let saves = vec![(fingerprint(b"mine"), ORIGINAL), (fingerprint(b"mine"), no_c40)];
     assert_eq!(made(&mut c, CampaignRules { saves, ..rules }), want(no_c40, FIXED), "the last entry counts");
     assert_eq!(ahead(&c, None), Some(want(FIXED, FIXED)), "a mission");
+    // A skirmish goes on by the rules it was saved under; one that is not known, by those of now.
+    let saves = vec![(fingerprint(b"mine"), ORIGINAL)];
+    let skirmish = CampaignRules { chosen: FIXED, keep: true, ..Default::default() };
+    assert_eq!(made(&mut c, CampaignRules { saves, ..skirmish.clone() }), want(ORIGINAL, ORIGINAL));
+    assert_eq!(made(&mut c, skirmish), want(FIXED, FIXED));
     std::fs::remove_dir_all(d).unwrap();
 }
 

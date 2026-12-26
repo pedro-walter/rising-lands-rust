@@ -287,11 +287,16 @@ pub trait Backend: Mem {
     fn research_in_panel(&mut self) -> bool {
         false
     }
-    /// A mission starts, or a saved game has been loaded; the host may keep a save of it (P6-44).
+    /// A mission or a skirmish starts, or a saved game has been loaded; the host may keep a save of it (P6-44).
     fn game_began(&mut self, _how: Began) {}
     /// Whether the host has screens for the player's campaigns, behind the one-player menu
     /// ([`crate::campaign_menu`], P6-51). Never in a recording, a replay or a scripted run.
     fn campaign_screens(&mut self) -> bool {
+        false
+    }
+    /// Whether the game shows texts of ours where the original has none that fits, as in a skirmish
+    /// (`crate::skirmish::texts`): they are in the game's memory, so never in a recording, a replay or a scripted run.
+    fn own_texts(&mut self) -> bool {
         false
     }
     /// The player chose this entry of that menu. Only told to a host that answers [`Backend::campaign_screens`].
@@ -340,13 +345,15 @@ pub struct AiNotice {
     pub slots: bool,
 }
 
-/// How a game of a campaign began ([`Backend::game_began`]).
+/// How a game of one player began ([`Backend::game_began`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Began {
     /// At the start of a mission.
     Mission,
     /// From a saved game.
     Loaded,
+    /// A skirmish ([`crate::skirmish`]), from its start.
+    Skirmish,
 }
 
 /// What [`Backend::rules_ahead`] answers.
@@ -519,6 +526,11 @@ impl<'a> Ctx<'a> {
     /// [`Backend::campaign_screens`].
     pub fn campaign_screens(&mut self) -> bool {
         self.backend.campaign_screens()
+    }
+
+    /// [`Backend::own_texts`].
+    pub fn own_texts(&mut self) -> bool {
+        self.backend.own_texts()
     }
 
     /// [`Backend::campaign_chosen`].
@@ -960,6 +972,8 @@ pub mod testing {
         /// What [`Backend::campaign_screens`] answers, and what was told to [`Backend::campaign_chosen`].
         pub campaign_screens: bool,
         pub campaign_chosen: Vec<u8>,
+        /// What [`Backend::own_texts`] answers.
+        pub own_texts: bool,
         /// What [`Backend::rules_ahead`] answers, and what it was asked about.
         pub rules_ahead: Option<RulesAhead>,
         pub asked_ahead: Vec<Option<u8>>,
@@ -1192,6 +1206,9 @@ pub mod testing {
         }
         fn campaign_screens(&mut self) -> bool {
             self.campaign_screens
+        }
+        fn own_texts(&mut self) -> bool {
+            self.own_texts
         }
         fn campaign_chosen(&mut self, entry: u8) {
             self.campaign_chosen.push(entry);

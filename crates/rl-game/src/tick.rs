@@ -432,7 +432,9 @@ fn start_mission(ctx: &mut Ctx, screen: u8) -> bool {
         }
         show_cursor(ctx, 0);
     } else if SELECTION_BYTE.get(ctx) == 0 {
-        if !skirmish::load(ctx) {
+        if skirmish::load(ctx) {
+            ctx.game_began(Began::Skirmish);
+        } else {
             rules_change::before_mission(ctx);
             savegame::load_mission_map(ctx);
             ctx.game_began(Began::Mission);
@@ -562,6 +564,9 @@ fn step(ctx: &mut Ctx, entry: &Entry) {
     // Mission 6 is announced as won.
     if campaign::mission(ctx).0 == 6 && DONE_TICKS.get(ctx) == 0 {
         messages::push(ctx, 0xa, 0x1f4);
+    }
+    if DONE_TICKS.get(ctx) == 0 {
+        skirmish::texts::tell_defeat(ctx);
     }
     let ticks = DONE_TICKS.get(ctx).wrapping_add(1);
     DONE_TICKS.set(ctx, ticks);

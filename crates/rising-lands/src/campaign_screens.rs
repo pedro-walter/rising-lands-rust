@@ -1,13 +1,15 @@
 //! The campaign screens (P6-51), behind NOVA CAMPANHA and CONTINUAR CAMPANHA of the one-player menu: a new
 //! campaign with its name and rules, the list of campaigns, what to load in one, playing one of its missions again
-//! (P6-52: in a new campaign, which begins there), and deleting it. Drawn over the
+//! (P6-52: in a new campaign, which begins there), and deleting it. And the screens of a skirmish (P6-48), behind JOGO
+//! PERSONALIZADO: what to play (`skirmish_screen`), and the skirmishes saved. Drawn over the
 //! game's menu as the options are; what the player chooses is an [`Action`] for the driver, which has the files and
 //! the game. Nothing here writes.
 
 use crate::look::{self, Face, Ink, Pen, Rect, ink};
+use crate::skirmish_screen::{Choice, ROWS, TITLE};
 use crate::{clock, options, overlay};
-use rl_game::campaign_menu;
 use rl_game::rules::{Profile, Rules};
+use rl_game::{campaign_menu, skirmish};
 use rl_hybrid::campaign::{Campaign, Kind, Save};
 use rl_platform::Key;
 use std::path::Path;
@@ -33,6 +35,7 @@ const NONE_YET: [&str; 2] = ["Ainda não há campanhas", "Volte e escolha NOVA C
 const GO_ON: &str = "CONTINUAR";
 const NOT_SAVED: &str = "Ainda sem jogo salvo - começa na missão 1";
 const NO_SAVES: &str = "Nenhum jogo salvo";
+const LOAD: &str = "CARREGAR JOGO SALVO";
 const ANOTHER: &str = "CARREGAR OUTRO JOGO SALVO";
 const AGAIN: &str = "JOGAR DE NOVO UMA MISSÃO";
 /// Between the old campaign's name and the mission's number, in the name of the new one.
@@ -51,6 +54,7 @@ const KEPT: &str = "A pasta da campanha vai para campaigns/.deleted - nenhum arq
 const RULES_LATER: &str = "Podem ser mudadas depois nas opções (F10)";
 
 const HELP_NEW: &str = "Digite o nome - Cima/Baixo escolhem - Esq/Dir mudam as regras - Enter começa - Esc volta";
+const HELP_SKIRMISH: &str = "Cima/Baixo escolhem - Esq/Dir mudam - Enter começa - Esc volta";
 const HELP_LIST: &str = "Cima/Baixo escolhem - Enter abre - Del apaga - Esc volta";
 const HELP_SAVES: &str = "Cima/Baixo escolhem - Enter carrega - Esc volta";
 const HELP_DELETE: &str = "Esq/Dir escolhem - Enter confirma - Esc volta";
@@ -73,6 +77,19 @@ const LIST_Y: [i32; 2] = [62, 50];
 const LIST_ROW: [i32; 2] = [54, 42];
 /// The way back: under a list, and on the other pages.
 const BACK_Y: [i32; 2] = [346, 318];
+/// The page of a new skirmish: its lines, where they start and the middle of their values (from the middle of the
+/// frame), what is said about them, and the buttons.
+const ROW_Y: i32 = 46;
+const ROW_STEP: i32 = 28;
+const LABEL_X: i32 = -190;
+const VALUE_X: i32 = 85;
+const NOTES_Y: i32 = 220;
+const START_Y: i32 = 276;
+const LOAD_Y: i32 = 305;
+const SKIRMISH_BACK_Y: i32 = 331;
+/// Its choices after the lines, the last of which is the rules.
+const SKIRMISH_START: usize = ROWS.len() + 1;
+const SKIRMISH_LOAD: usize = SKIRMISH_START + 1;
 /// The line that tells an error, below the way back.
 const ERROR_BELOW: i32 = 18;
 
@@ -93,6 +110,8 @@ pub enum Action {
     },
     /// Goes on with this campaign: from this save, or without one from its first mission.
     Play(Campaign, Option<Save>),
+    /// A new skirmish by these rules.
+    Skirmish(skirmish::Setup, Rules),
     Delete(Campaign),
 }
 
@@ -163,6 +182,17 @@ enum Page {
     Delete {
         of: usize,
     },
+    /// A new skirmish.
+    Skirmish,
+    /// The saved ones.
+    Skirmishes,
+}
+
+impl Page {
+    /// Whether it is a list, whose rows may be more than show at once.
+    fn is_list(self) -> bool {
+        matches!(self, Page::List | Page::Saves { .. } | Page::Missions { .. } | Page::Skirmishes)
+    }
 }
 
 /// What a screen answers to a key or a click.
@@ -182,7 +212,11 @@ pub struct Screens {
     /// The first row of a list that shows.
     top: usize,
     name: String,
-    /// The rules of a new campaign, first those of F10, or for a mission played again those of its campaign.
+    /// What a new skirmish is to be.
+    choice: Choice,
+    /// The saved skirmishes, the newest first, with what has each.
+    skirmishes: Vec<(Campaign, Save)>,
+    /// The rules of a new campaign or skirmish, first those of F10, or for a mission played again those of its campaign.
     rules: Rules,
     /// Those of F10.
     new_rules: Rules,
@@ -247,16 +281,27 @@ impl Screens {
     /// campaigns, or with `locked` those `RL_RULES` has set.
     pub fn open(entry: u8, userdir: &Path, rules: Rules, locked: bool) -> Screens {
         let mut s = Screens {
-            page: if entry == campaign_menu::NEW { Page::New { again: None } } else { Page::List },
+            page: match entry {
+                campaign_menu::NEW => Page::New { again: None },
+                campaign_menu::SKIRMISH => Page::Skirmish,
+                _ => Page::List,
+            },
             list: Vec::new(),
             sel: 0,
             top: 0,
             name: String::new(),
+            choice: Choice::default(),
+            skirmishes: Vec::new(),
             rules,
             new_rules: rules,
             locked: locked.then_some(rules),
             error: None,
         };
+        if s.page == Page::Skirmish {
+            s.choice = Choice::remembered(userdir);
+            s.skirmishes = Campaign::saved_skirmishes(userdir);
+            return s;
+        }
         s.read(userdir);
         // One that is free, so that Enter alone is enough.
         s.name = (1..).map(|n| format!("Campanha {n}")).find(|n| !s.taken(n)).unwrap_or_default();
@@ -331,6 +376,7 @@ impl Screens {
             Page::List => self.list.len(),
             Page::Saves { of } => self.list[of].saves.len(),
             Page::Missions { of } => self.list[of].missions().len(),
+            Page::Skirmishes => self.skirmishes.len(),
             _ => 0,
         }
     }
@@ -342,7 +388,10 @@ impl Screens {
     }
 
     fn back_y(&self) -> i32 {
-        BACK_Y[usize::from(!matches!(self.page, Page::List | Page::Saves { .. } | Page::Missions { .. }))]
+        match self.page {
+            Page::Skirmish => SKIRMISH_BACK_Y,
+            p => BACK_Y[usize::from(!p.is_list())],
+        }
     }
 
     /// What can be chosen on the page, by its place: what shows of a list, then the way back. The places are from the
@@ -351,7 +400,7 @@ impl Screens {
         let wide = |y: i32, h: i32| Rect::new(-COLUMN / 2, y, COLUMN, h);
         let back = Rect::new(-80, self.back_y() - 5, 160, 25);
         let mut v: Vec<Rect> = match self.page {
-            Page::List | Page::Saves { .. } | Page::Missions { .. } => {
+            Page::List | Page::Saves { .. } | Page::Missions { .. } | Page::Skirmishes => {
                 let shown = (self.top..self.rows()).take(LIST_SHOWN).enumerate();
                 let (y, row) = self.list();
                 let mut v: Vec<_> = shown.map(|(i, n)| (n, wide(y - 3 + i as i32 * row, row - 1))).collect();
@@ -366,6 +415,10 @@ impl Screens {
                 }
                 v
             }
+            Page::Skirmish => {
+                let rows = (0..=ROWS.len() as i32).map(|i| wide(ROW_Y - 5 + i * ROW_STEP, ROW_STEP));
+                rows.chain([Rect::new(-120, START_Y - 5, 240, 28), Rect::new(-120, LOAD_Y - 5, 240, 25)]).collect()
+            }
             Page::Delete { .. } => {
                 return vec![(0, Rect::new(-200, 216, 180, 36)), (1, Rect::new(20, 216, 180, 36))];
             }
@@ -376,10 +429,7 @@ impl Screens {
 
     /// How many things can be chosen.
     fn choices(&self) -> usize {
-        match self.page {
-            Page::List | Page::Saves { .. } | Page::Missions { .. } => self.rows() + 1,
-            _ => self.areas().len(),
-        }
+        if self.page.is_list() { self.rows() + 1 } else { self.areas().len() }
     }
 
     fn show_selected(&mut self) {
@@ -423,6 +473,8 @@ impl Screens {
             Key::PageUp => self.page_step(-1),
             Key::PageDown => self.page_step(1),
             Key::Left | Key::Right if self.naming() => self.switch_rules(),
+            Key::Left if self.page == Page::Skirmish => self.change(-1),
+            Key::Right if self.page == Page::Skirmish => self.change(1),
             Key::Left | Key::Right if matches!(self.page, Page::Delete { .. }) => self.step(1),
             Key::Backspace if self.naming() => {
                 self.name.pop();
@@ -440,6 +492,10 @@ impl Screens {
             Key::Escape => return self.back(),
             // On a line of the new campaign too: the name is all that one needs.
             Key::Enter | Key::NumpadEnter if self.naming() && self.sel < 2 => return self.create(),
+            // The same for a skirmish: all of it is chosen already.
+            Key::Enter | Key::NumpadEnter if self.page == Page::Skirmish && self.sel < SKIRMISH_START => {
+                return self.start_skirmish();
+            }
             Key::Enter | Key::NumpadEnter => return self.choose(),
             _ => {}
         }
@@ -453,6 +509,19 @@ impl Screens {
         }
     }
 
+    /// Changes the chosen line of a new skirmish; its last is the rules.
+    fn change(&mut self, d: i32) {
+        match ROWS.get(self.sel) {
+            Some(&row) => self.choice.step(row, d),
+            None if self.sel == ROWS.len() => self.switch_rules(),
+            None => {}
+        }
+    }
+
+    fn start_skirmish(&self) -> Answer {
+        Answer::Do(Box::new(Action::Skirmish(self.choice.setup(), self.locked.unwrap_or(self.rules))))
+    }
+
     /// The page before this one.
     fn back(&mut self) -> Answer {
         match self.page {
@@ -460,11 +529,12 @@ impl Screens {
                 let row = self.list[of].missions().iter().position(|s| s.mission == mission);
                 self.go(Page::Missions { of }, row.unwrap_or(0));
             }
-            Page::New { again: None } | Page::List => return Answer::Close,
+            Page::New { again: None } | Page::List | Page::Skirmish => return Answer::Close,
             Page::Campaign { of } => self.go(Page::List, of),
             Page::Saves { of } => self.go(Page::Campaign { of }, 1),
             Page::Missions { of } => self.go(Page::Campaign { of }, 2),
             Page::Delete { of } => self.go(Page::Campaign { of }, 3),
+            Page::Skirmishes => self.go(Page::Skirmish, SKIRMISH_START + 1),
         }
         Answer::Stay
     }
@@ -504,6 +574,12 @@ impl Screens {
             (Page::Saves { of }, s) if s < self.list[of].saves.len() => {
                 return play(&self.list[of], self.list[of].saves.get(s));
             }
+            (Page::Skirmish, SKIRMISH_START) => return self.start_skirmish(),
+            (Page::Skirmish, SKIRMISH_LOAD) => self.go(Page::Skirmishes, 0),
+            (Page::Skirmishes, s) if s < self.skirmishes.len() => {
+                let (from, save) = self.skirmishes[s].clone();
+                return Answer::Do(Box::new(Action::Play(from, Some(save))));
+            }
             (Page::Delete { of }, 1) => return Answer::Do(Box::new(Action::Delete(self.list[of].campaign.clone()))),
             _ => return self.back(),
         }
@@ -523,6 +599,12 @@ impl Screens {
     pub fn click(&mut self, w: usize, h: usize, x: i32, y: i32) -> Answer {
         let Some(i) = self.at(w, h, x, y) else { return Answer::Stay };
         self.sel = i;
+        if self.page == Page::Skirmish && i < SKIRMISH_START {
+            // On the arrow at the left of the value it goes back, anywhere else on.
+            let left = (VALUE_X - 115..VALUE_X - 60).contains(&(x - w as i32 / 2));
+            self.change(if left { -1 } else { 1 });
+            return Answer::Stay;
+        }
         self.choose()
     }
 
@@ -545,6 +627,8 @@ impl Screens {
             Page::Saves { of } => self.draw_saves(&mut c, &self.list[of]),
             Page::Missions { of } => self.draw_missions(&mut c, &self.list[of]),
             Page::Delete { of } => self.draw_delete(&mut c, &self.list[of]),
+            Page::Skirmish => self.draw_skirmish(&mut c),
+            Page::Skirmishes => self.draw_skirmishes(&mut c),
         }
         if !matches!(self.page, Page::Delete { .. }) {
             c.centred(self.back_y(), BACK, Face::Entry, self.ink(self.choices() - 1));
@@ -555,7 +639,8 @@ impl Screens {
         c.pen.help(match self.page {
             Page::New { .. } => HELP_NEW,
             Page::List => HELP_LIST,
-            Page::Saves { .. } => HELP_SAVES,
+            Page::Saves { .. } | Page::Skirmishes => HELP_SAVES,
+            Page::Skirmish => HELP_SKIRMISH,
             Page::Delete { .. } => HELP_DELETE,
             Page::Campaign { .. } | Page::Missions { .. } => HELP,
         });
@@ -590,6 +675,52 @@ impl Screens {
             c.centred(254, &again_note(mission), Face::Entry, Ink::Plain);
         }
         c.centred(279, START, Face::Head, self.ink(2));
+    }
+
+    fn draw_skirmish(&self, c: &mut Canvas) {
+        let profile = self.locked.unwrap_or(self.rules).profile;
+        c.title(TITLE);
+        let values = ROWS.map(|row| (row.label(), self.choice.value(row)));
+        let rules = [(RULES, rules_text(Some(profile)).to_string())];
+        for (i, (label, value)) in values.into_iter().chain(rules).enumerate() {
+            let y = c.top + ROW_Y + i as i32 * ROW_STEP;
+            c.pen.text(c.cx + LABEL_X, y + 2, label, Face::Entry, Ink::Plain);
+            let locked = i == ROWS.len() && self.locked.is_some();
+            c.pen.stepper(c.cx + VALUE_X, y, &value, if locked { Ink::Dim } else { self.ink(i) });
+        }
+        // What the difficulty is, always; then about the chosen line, and a warning.
+        c.centred(NOTES_Y, &self.choice.stock_note(), Face::Note, Ink::Plain);
+        let note = match ROWS.get(self.sel) {
+            Some(&row) => self.choice.note(row),
+            None if self.locked.is_some() => options::FROM_ENV,
+            None => options::RULES_NOTE,
+        };
+        c.centred(NOTES_Y + 17, note, Face::Note, Ink::Dim);
+        if profile == Profile::Original {
+            c.centred(NOTES_Y + 34, options::ORIGINAL_FREEZES, Face::Note, Ink::Plain);
+        }
+        c.centred(START_Y, START, Face::Head, self.ink(SKIRMISH_START));
+        c.centred(LOAD_Y, LOAD, Face::Entry, self.ink(SKIRMISH_LOAD));
+    }
+
+    fn draw_skirmishes(&self, c: &mut Canvas) {
+        c.title(SAVES);
+        c.centred(31, TITLE, Face::Note, Ink::Dim);
+        if self.skirmishes.is_empty() {
+            c.centred(140, NO_SAVES, Face::Entry, Ink::Plain);
+        }
+        self.draw_rows(c, |row| {
+            let (from, s) = &self.skirmishes[row];
+            let when = clock::local(s.modified);
+            if from.is_skirmishes() {
+                let name = shown(&s.name);
+                Row { first: name, second: format!("{when} - {}", place(s)), right: Default::default() }
+            } else {
+                // From before the skirmishes had slots of their own, called after a mission.
+                let from = Entry { campaign: from.clone(), saves: Vec::new() }.name();
+                Row { first: kind(s), second: format!("{when} - {from}"), right: Default::default() }
+            }
+        });
     }
 
     /// The lines of a list that show, and which they are if that is not all.

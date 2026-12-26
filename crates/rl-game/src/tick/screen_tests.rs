@@ -441,7 +441,7 @@ fn a_skirmish_starts_from_a_menu_and_again_from_the_pause_menu() {
     LIST_CURSOR.set(&mut s.ctx(), 4);
     assert_eq!(s.press(VK_RETURN), 0);
     started(&mut s);
-    assert_eq!(s.d.b.began, [], "no mission of a campaign: no checkpoint");
+    assert_eq!(s.d.b.began, [Began::Skirmish; 2], "no mission of a campaign: no checkpoint");
 }
 
 #[test]
@@ -453,6 +453,49 @@ fn a_skirmish_whose_map_is_gone_does_not_hang() {
     assert_eq!(s.tick(), GAME);
     let c = &mut s.ctx();
     assert_eq!((c.state().skirmish, DONE_TICKS.get(c), VICTORY_FLAG.get(c)), (None, 1, 0), "lost at once");
+}
+
+/// The player is told once that he has lost, and the end screen comes.
+#[test]
+fn a_defeat_is_told_where_the_texts_are_ours() {
+    for (own, want) in [(true, &[412][..]), (false, &[])] {
+        let mut s = Stage::new(&format!("skirmish-lost-{own}"), 2);
+        s.d.b.own_texts = own;
+        let c = &mut s.ctx();
+        before_the_map(c);
+        skirmish::request(c, skirmish::Setup::parse("CRANE").unwrap());
+        assert_eq!(s.tick(), GAME);
+        // The map is not there, so nobody has units.
+        let c = &mut s.ctx();
+        skirmish::pretend(c, skirmish::MISSION);
+        (1..4).for_each(|clan| player(clan).set_controller(c, 0));
+        DONE_TICKS.set(c, 0);
+        for _ in 0..3 {
+            assert_eq!(s.tick(), GAME);
+        }
+        let told: Vec<u16> = said(&s.ctx()).into_iter().map(|m| m.1).collect();
+        assert_eq!(told, want);
+    }
+}
+
+/// The list of the pause menu: the three entries of a skirmish with a mission in their names.
+#[test]
+fn the_pause_menu_of_a_skirmish_does_not_speak_of_a_mission() {
+    for (own, mission, ours) in [(true, skirmish::MISSION, true), (false, skirmish::MISSION, false), (true, 5, false)] {
+        let mut s = Stage::new(&format!("skirmish-pause-{own}-{mission}"), GAME);
+        s.d.b.own_texts = own;
+        skirmish::pretend(&mut s.ctx(), mission);
+        let c = &mut s.ctx();
+        crate::screen::change::set_screen(c, HUMAN, 0x10);
+        let list: Vec<_> =
+            (0..6).map(|i| c.host_cstr(c.rd32(crate::layout::multiplayer::LIST_TEXTS + 4 * i))).collect();
+        let want = if ours {
+            ["text 0x5", "text 0x6", "OBJETIVO DO JOGO", "ABANDONAR O JOGO", "REINICIAR O JOGO", "text 0xc"]
+        } else {
+            ["text 0x5", "text 0x6", "text 0xa", "text 0x14", "text 0xb", "text 0xc"]
+        };
+        assert_eq!((LIST_COUNT.get(c), list), (6, want.map(String::from).to_vec()));
+    }
 }
 
 /// The number of items in each area of the research.

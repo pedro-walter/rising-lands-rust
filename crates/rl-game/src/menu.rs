@@ -68,8 +68,8 @@ pub fn choose(ctx: &mut Ctx, owner: u8, screen: u8, index: u16) {
     let slot = index as u8;
     match (screen, index) {
         (2, 0..=4) => set_screen(ctx, owner, [3, 4, 1, 0xa, 0x15][index as usize]),
-        // The host has screens of its own for both entries ([`crate::campaign_menu`]).
-        (3, 0 | 1) if ctx.campaign_screens() => ctx.campaign_chosen(slot),
+        // The host has screens of its own for these entries ([`crate::campaign_menu`]).
+        (3, 0..=2) if ctx.campaign_screens() => ctx.campaign_chosen(slot),
         (3, _) => {
             SELECTION_BYTE.set(ctx, 0);
             match index {
