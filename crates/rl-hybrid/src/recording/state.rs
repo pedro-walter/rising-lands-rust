@@ -476,3 +476,7 @@ fn play_music(core: &mut Core, track: u32, left: u32) {
         skip -= n;
     }
 }
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;

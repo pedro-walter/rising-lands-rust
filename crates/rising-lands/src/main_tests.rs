@@ -124,6 +124,29 @@ fn flags_are_read_and_the_folders_left() {
     }
     assert_eq!(parse_args(args(&["in", "--mission"])), launch(false, None, false, &["in"]));
     assert_eq!(parse_args(args(&["--avi", "a"])), launch(false, None, false, &["--avi", "a"]));
+    // Recordings of the player's games.
+    let recorded = Launch { record: true, ..launch(false, None, false, &["in"]) };
+    assert_eq!(parse_args(args(&["--record", "in"])), recorded);
+    let played = |f: &str, rest: &[&str]| Launch { play: Some(f.into()), ..launch(false, None, false, rest) };
+    assert_eq!(parse_args(args(&["--play", "a.rlgame", "in"])), played("a.rlgame", &["in"]));
+    assert_eq!(parse_args(args(&["in", "--play"])), played("", &["in"]));
+}
+
+#[test]
+fn only_a_players_run_records_its_games_and_only_if_asked() {
+    let mut m = Scripted::new();
+    m.core_mut().player_features = true;
+    let plain = launch(false, None, false, &[]);
+    let wanted = |c: &Core, l: &Launch, v: &[(&str, &str)]| recorder(c, l, &vars(v)).is_some();
+    let on = [("RL_RECORD_GAMES", "1")];
+    assert!(!wanted(m.core(), &plain, &[]) && !wanted(m.core(), &plain, &[("RL_RECORD_GAMES", "0")]));
+    assert!(wanted(m.core(), &plain, &on));
+    assert!(wanted(m.core(), &Launch { record: true, ..launch(false, None, false, &[]) }, &[]));
+    assert!(!wanted(m.core(), &Launch { play: Some("a".into()), ..launch(false, None, false, &[]) }, &on));
+    m.core_mut().player_features = false;
+    assert!(!wanted(m.core(), &plain, &on));
+    let none = open_playback(&mut m, Path::new("/nowhere/a.rlgame"), &vars(&[]));
+    assert!(none.err().unwrap().starts_with("Não foi possível abrir a gravação"));
 }
 
 #[test]

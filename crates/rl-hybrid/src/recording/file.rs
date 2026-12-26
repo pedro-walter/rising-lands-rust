@@ -10,6 +10,7 @@ use crate::lockstep::{FrameHash, hash_bytes};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 
@@ -198,7 +199,10 @@ impl Writer {
 /// Writes a recording into the folder `dir` until `jobs` end; run on a thread of its own. What fails is left in `failed`,
 /// and nothing of the recording stays.
 pub fn write(dir: &Path, limits: Limits, start: Start, jobs: Receiver<Job>, failed: &Arc<Mutex<Option<String>>>) {
-    let name = format!("{AUTOMATIC}{:010}-{}", start.head.date, std::process::id());
+    // Two may begin in the same second.
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let name = format!("{AUTOMATIC}{:010}-{}-{n:04}", start.head.date, std::process::id());
     let part = dir.join(&name).with_extension(UNFINISHED);
     let whole = dir.join(&name).with_extension(ENDING);
     let result = write_all(dir, limits, start, jobs, &part, &whole);
@@ -242,6 +246,7 @@ fn write_all(
     drop((raw, fresh));
     w.piece(HOST, 0, &start.state.host)?;
 
+    let state = w.written;
     let (mut frames, mut used, mut told) = (0u32, Vec::new(), std::collections::HashSet::new());
     // The game's thread is gone without a word if it panicked: what there is counts.
     while let Ok(job) = jobs.recv() {
@@ -271,9 +276,11 @@ fn write_all(
     }
     w.piece(END, 0, &[])?;
     w.file.sync_all()?;
+    let bytes = w.written;
     drop(w);
     fs::rename(part, whole)?;
     prune(dir, limits.files);
+    eprintln!("recording: {frames} frames in {}: {} bytes, {state} of them the start", whole.display(), bytes);
     Ok(())
 }
 
@@ -500,7 +507,7 @@ impl Recording {
     }
 
     /// The next frames; none after the last.
-    pub fn next(&mut self) -> Option<Vec<Frame>> {
+    pub fn next_piece(&mut self) -> Option<Vec<Frame>> {
         let (n, body) = self.pieces.pop_front()?;
         let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(&body, MAX_PIECE).ok()?;
         let mut i = In(&raw);

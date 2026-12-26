@@ -294,6 +294,9 @@ pub struct Player {
     pub frame: u32,
     /// The frames up to the last check that was right.
     pub sure: u32,
+    /// How much input there was so far, by kind: messages, keys, moves of the pointer, speeds, other; and how often the
+    /// host answered from the recording about files and about sounds.
+    pub counts: [u32; 7],
     /// How many checks there were so far, all right.
     pub checks: u32,
     going: Going,
@@ -376,6 +379,7 @@ pub fn play(m: &mut dyn Driver, mut r: Recording, rules: Rules) -> Result<(), Re
         frame: 0,
         sure: 0,
         checks: 0,
+        counts: [0; 7],
         going: if right { Going::On } else { Going::Astray(0, "the state it begins with".into()) },
     };
     p.next(core);
@@ -387,7 +391,7 @@ impl Player {
     /// Goes on to the next frame, if there is one.
     fn next(&mut self, core: &mut Core) {
         if self.frames.is_empty() && self.frame < self.recording.frames {
-            match self.recording.next() {
+            match self.recording.next_piece() {
                 Some(f) => self.frames = f.into(),
                 None => return self.astray("a piece that cannot be read".into()),
             }
@@ -399,6 +403,18 @@ impl Player {
             return;
         };
         let tape = core.tape.as_mut().expect("a playback has a tape");
+        for (_, k) in &f.events {
+            let i = match k {
+                Kind::Msg(..) => 0,
+                Kind::Key(..) => 1,
+                Kind::Cursor(..) => 2,
+                Kind::Speed(_) => 3,
+                Kind::BlockEdges(_) | Kind::Cmd(_) => 4,
+            };
+            self.counts[i] += 1;
+        }
+        self.counts[5] += f.files.len() as u32;
+        self.counts[6] += f.sounds.len() as u32;
         let asked = tape.files.log.give(std::mem::take(&mut f.files));
         let heard = tape.sounds.log.give(std::mem::take(&mut f.sounds));
         if !asked || !heard {

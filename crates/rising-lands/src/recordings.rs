@@ -145,6 +145,11 @@ impl Playback {
             Going::On => return,
             Going::Over => {
                 eprintln!("recording: {} frames played back, all as recorded ({} checks)", p.frame, p.checks);
+                let [msgs, keys, moves, speeds, other, files, sounds] = p.counts;
+                eprintln!(
+                    "recording: {msgs} messages, {keys} keys, {moves} moves of the pointer, {speeds} changes of speed, {other} \
+                     other input; {files} answers about files, {sounds} about sounds"
+                );
                 Ok(())
             }
             Going::Astray(at, what) => {
