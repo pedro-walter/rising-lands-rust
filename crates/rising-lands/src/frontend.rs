@@ -932,6 +932,32 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// P6-66: what closes the panel with the mouse saves as Escape does, and the game does not see the click.
+    #[test]
+    fn a_click_closes_the_options_and_saves_them() {
+        let mut r = Rig::new();
+        let dir = std::env::temp_dir().join(format!("rl-fe-close-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        r.m.core.vfs.overlay = dir.clone();
+        r.press(&[Key::F10, Key::PageDown, Key::Right]);
+        let o = r.fe.options.as_ref().unwrap();
+        assert!(!o.wall, "without the game's files it is a panel in the menus too");
+        let y = (0..600).find(|&y| o.closes(800, 600, 400, y)).unwrap();
+        r.tr.push_mouse_move(400, y);
+        r.tick();
+        assert!(r.fe.options.as_ref().unwrap().over_close);
+        r.click(MouseButton::Left, true, 400, y - 1);
+        r.tick();
+        assert!(r.fe.options.is_some(), "just above it");
+        r.click(MouseButton::Left, false, 400, y - 1);
+        r.click(MouseButton::Left, true, 400, y);
+        let i = r.tick();
+        assert!(r.fe.options.is_none() && i.mouse_events.is_empty() && !i.mouse_buttons[0] && !i.keys[1]);
+        let saved = std::fs::read_to_string(dir.join(crate::options::FILE)).unwrap();
+        assert_eq!(Prefs::parse(&saved).rules, Some(Profile::Fixed));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn the_rules_pages_show_the_run_and_save_a_choice_for_the_next() {
         let mut r = Rig::new();
