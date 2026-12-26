@@ -1441,9 +1441,12 @@ fn a_game_is_watched_from_the_menu_and_leaves_no_trace() {
         watch(p);
         p.press(&[Down, F10, A, Space]);
         p.press(&[]);
+        // What the player's keeper takes from the game is not asked for.
+        p.app.m.core_mut().campaign_chosen = Some(campaign_menu::NEW);
         assert_eq!((at(p), p.app.m.core().msgs.len()), (Some(1), 0), "it stands still, and hears nothing");
         p.press(&[Space, Right, Right, Right]);
         assert_eq!(at(p), Some(9));
+        assert_eq!(p.app.m.core().campaign_chosen, Some(campaign_menu::NEW));
         p.press(&[Escape]);
         assert_eq!(p.toast(), None);
         back(p);
@@ -1484,12 +1487,16 @@ fn a_game_is_watched_from_the_menu_and_leaves_no_trace() {
         p.press(&[Escape, Delete, Right, Enter]);
         p.press(&[]);
         assert!(list().is_empty() && p.screens());
-        // Switched off in the options, none is made.
+        // The next game is recorded; switched off in the options, none is.
+        std::fs::write(d.join("RISING.EXE"), rl_hybrid::pe::testing::exe(&[0xc3; 8], &["ExitProcess"])).unwrap();
         p.press(&[Escape]);
+        game(p, 400);
+        p.app.finish_recording();
+        assert_eq!(list().len(), 1);
         p.press(&[F10, Up, Left, Escape]);
         game(p, 400);
         p.app.finish_recording();
-        assert!(list().is_empty());
+        assert_eq!(list().len(), 1);
     });
     std::fs::remove_dir_all(d).unwrap();
 }
