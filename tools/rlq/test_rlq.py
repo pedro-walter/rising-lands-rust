@@ -162,16 +162,21 @@ class Blobs(unittest.TestCase):
         (a / "s").mkdir(parents=True)
         (a / "s" / "keep").write_text("k")
         (a / "s" / "gone").write_text("g")
+        (a / "crate" / "src").mkdir(parents=True)
+        (a / "crate" / "src" / "lib").write_text("l")
         R.W.sync_tree(a, b)
         (b / "target").mkdir()
         (b / "target" / "o").write_text("built")
         os.utime(b / "s" / "keep", (7, 7))
         (a / "s" / "gone").unlink()
+        (a / "crate" / "src" / "lib").unlink()
+        (b / "target" / "empty").mkdir()
         (a / "s" / "new").write_text("n")
         R.W.sync_tree(a, b)
         self.assertEqual(sorted(p.name for p in (b / "s").iterdir()), ["keep", "new"])
         self.assertEqual((b / "s" / "keep").stat().st_mtime, 7)
-        self.assertTrue((b / "target" / "o").exists())
+        self.assertTrue((b / "target" / "o").exists() and (b / "target" / "empty").exists())
+        self.assertFalse((b / "crate").exists(), "an empty folder stays behind")
 
     def test_every_fixture_is_in_exactly_one_pack(self):
         fx = pathlib.Path(TMP.name) / "fx"

@@ -101,6 +101,7 @@ def sync_tree(src, dst):
     """Makes `dst` hold the files of `src`, writing only what differs, so that cargo rebuilds only that."""
     dst.mkdir(parents=True, exist_ok=True)
     want = {str(p.relative_to(src)): p for p in src.rglob("*") if p.is_file() or p.is_symlink()}
+    tops = []
     for top, dirs, files in os.walk(dst):
         rel = pathlib.Path(top).relative_to(dst)
         if rel == pathlib.Path("."):
@@ -108,6 +109,11 @@ def sync_tree(src, dst):
         for f in files:
             if str(rel / f) not in want:
                 (pathlib.Path(top) / f).unlink()
+        tops.append(pathlib.Path(top))
+    # No empty folder of another tree stays: cargo takes one in crates/ for a crate without a manifest.
+    for d in reversed(tops[1:]):
+        if not any(d.iterdir()):
+            d.rmdir()
     for rel, p in want.items():
         q = dst / rel
         if q.is_file() and q.read_bytes() == p.read_bytes():
