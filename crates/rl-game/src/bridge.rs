@@ -18,6 +18,7 @@
 //!   * the shadow is filled with [`PATTERN`] meanwhile, so that an access that does not pass the
 //!     guard gives a wrong value, or is seen at the next export.
 
+use crate::buildings::table::{Buildings, ClanLists};
 use crate::digest::{self, Field, Source, UNRESOLVED, stand_in};
 use crate::economy::Economy;
 use crate::players::{Local, Players};
@@ -38,6 +39,8 @@ pub struct State {
     pub economy: Owned<Economy>,
     pub players: Owned<Players>,
     pub local: Owned<Local>,
+    pub buildings: Owned<Buildings>,
+    pub clan_lists: Owned<ClanLists>,
     /// Not the original's, so no [`Part`]: what fix C42 draws with.
     pub mark_ground: crate::hud::MarkGround,
     /// Not the original's either: the tasks that fix C46 has reported and that still go round.
@@ -69,6 +72,8 @@ impl State {
             economy: _,
             players: _,
             local: _,
+            buildings: _,
+            clan_lists: _,
             mark_ground,
             stuck_tasks,
             skirmish: _,
@@ -87,11 +92,19 @@ impl State {
 }
 
 /// How many parts there are.
-pub const PARTS: usize = 5;
+pub const PARTS: usize = 7;
 
 impl State {
     fn parts(&self) -> [&dyn Part; PARTS] {
-        [&self.rng.part, &self.projectiles.part, &self.economy.part, &self.players.part, &self.local.part]
+        [
+            &self.rng.part,
+            &self.projectiles.part,
+            &self.economy.part,
+            &self.players.part,
+            &self.local.part,
+            &self.buildings.part,
+            &self.clan_lists.part,
+        ]
     }
 
     fn parts_mut(&mut self) -> [&mut dyn Part; PARTS] {
@@ -101,11 +114,21 @@ impl State {
             &mut self.economy.part,
             &mut self.players.part,
             &mut self.local.part,
+            &mut self.buildings.part,
+            &mut self.clan_lists.part,
         ]
     }
 
     fn use_marks(&self) -> [&Cell<bool>; PARTS] {
-        [&self.rng.used, &self.projectiles.used, &self.economy.used, &self.players.used, &self.local.used]
+        [
+            &self.rng.used,
+            &self.projectiles.used,
+            &self.economy.used,
+            &self.players.used,
+            &self.local.used,
+            &self.buildings.used,
+            &self.clan_lists.used,
+        ]
     }
 
     /// Which parts the ports have used ([`Owned`]).
@@ -162,13 +185,13 @@ impl State {
         self.parts().into_iter().flat_map(|p| p.fields().iter().map(move |n| (p, named(n))))
     }
 
-    /// Sets byte `at` of a field, for tests that have the original's bytes and no accessor.
+    /// Sets bytes of a field, for tests that have the original's bytes and no accessor.
     #[cfg(test)]
-    pub(crate) fn poke(&mut self, field: &str, at: u32, b: u8) {
+    pub(crate) fn poke(&mut self, field: &str, set: impl IntoIterator<Item = (u32, u8)>) {
         let part = self.parts_mut().into_iter().find(|p| p.fields().contains(&field)).expect("a moved field");
         let mut bytes = vec![0; part.size(field) as usize];
         part.write(field, &mut Writer { bytes: &mut bytes, seen: None, to: None });
-        bytes[at as usize] = b;
+        set.into_iter().for_each(|(at, b)| bytes[at as usize] = b);
         part.read(field, &mut Reader { bytes: &bytes, seen: None, mem: &rl_mem::Flat::new(), block: &|_| None });
     }
 

@@ -78,7 +78,7 @@ pub fn reset_all(ctx: &mut Ctx) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::port::Mem;
+    use crate::layout::buildings::BuildingRecord;
     use crate::port::testing::FlatBackend;
 
     #[test]
@@ -90,13 +90,12 @@ mod tests {
             BUILDING_COUNTS.set(&mut ctx, i, 9);
         }
         for id in [0, 1, Building::COUNT - 1] {
-            let a = Building::at(id);
-            ctx.wr_bytes(a.address(), &[0x5a; Building::STRIDE as usize]);
+            ctx.state_mut().buildings.records[id as usize] = BuildingRecord::from_bytes(&[0x5a; 0x114]);
         }
-        let list = ClanList::of(1, 1).address();
-        ctx.wr16(list, 7);
-        ctx.wr16(list + 6, 7);
-        ctx.wr8(list + 0x42, 7);
+        let list = ClanList::of(1, 1);
+        list.set_len(&mut ctx, 7);
+        list.set_values(&mut ctx, 0, 7);
+        list.set_kinds(&mut ctx, 0, 7);
         for clan in 0..4 {
             let s = Storage::at(clan);
             s.set_count(&mut ctx, 3);
@@ -123,7 +122,7 @@ mod tests {
             assert_eq!([0, 1, 2, 3].map(|c| a.watch(&ctx, c)), [0; 4]);
             assert_eq!([a.progress(&ctx), a.field_7e(&ctx), a.word_c2(&ctx)], [0; 3]);
         }
-        assert_eq!([ctx.rd16(list), ctx.rd16(list + 6), ctx.rd8(list + 0x42) as u16], [0; 3]);
+        assert_eq!([list.len(&ctx), list.values(&ctx, 0), list.kinds(&ctx, 0) as u16], [0; 3]);
         for clan in 0..4 {
             let s = Storage::at(clan);
             assert_eq!((s.count(&ctx), s.capacity(&ctx), s.fill(&ctx)), (0, 100, 0));

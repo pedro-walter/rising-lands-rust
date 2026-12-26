@@ -7,9 +7,9 @@
 //!   2 and 3, 6, 7 are plain values).
 //! * +0x66 word: a second counter, raised by [`add`] and lowered by [`remove`].
 
-use crate::layout::buildings::{Building, ClanList};
+use crate::layout::buildings::{Building, ClanList, in_old_tables};
 use crate::layout::units::{MemberList, Unit, unit};
-use crate::port::{Ctx, FromReg, IntoReg, port};
+use crate::port::{ByAddress, Ctx, FromReg, IntoReg, port};
 
 /// A member list, by whose it is. Ports take and return this; in the original's registers it is the list's address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +25,11 @@ pub enum List {
     At(MemberList),
 }
 
+/// Whether a list from a register lies in the old places of the buildings and of the clans' lists, but is none of theirs.
+fn odd(l: MemberList) -> bool {
+    in_old_tables(l.addr, MemberList::STRIDE)
+}
+
 /// The accessors of the fields, by the names of [`MemberList`].
 macro_rules! fields {
     ($($get:ident, $set:ident ($($i:ident)?) $t:ty = $b_get:ident, $b_set:ident;)*) => {$(
@@ -33,6 +38,7 @@ macro_rules! fields {
                 List::Building(b) => b.$b_get(ctx $(, $i)?),
                 List::Clan(l) => l.$get(ctx $(, $i)?),
                 List::Unit(u) => u.load_record().$get(ctx $(, $i)?),
+                List::At(l) if odd(l) => l.$get(&ByAddress(ctx) $(, $i)?),
                 List::At(l) => l.$get(ctx $(, $i)?),
             }
         }
@@ -41,6 +47,7 @@ macro_rules! fields {
                 List::Building(b) => b.$b_set(ctx $(, $i)?, v),
                 List::Clan(l) => l.$set(ctx $(, $i)?, v),
                 List::Unit(u) => u.load_record().$set(ctx $(, $i)?, v),
+                List::At(l) if odd(l) => l.$set(&mut ByAddress(ctx) $(, $i)?, v),
                 List::At(l) => l.$set(ctx $(, $i)?, v),
             }
         }
@@ -63,6 +70,7 @@ impl List {
             List::Building(b) => b.members_values(ctx, i) as u8,
             List::Clan(l) => l.value_bytes(ctx, i.wrapping_mul(2)),
             List::Unit(u) => u.load_record().value_bytes(ctx, i.wrapping_mul(2)),
+            List::At(l) if odd(l) => l.value_bytes(&ByAddress(ctx), i.wrapping_mul(2)),
             List::At(l) => l.value_bytes(ctx, i.wrapping_mul(2)),
         }
     }

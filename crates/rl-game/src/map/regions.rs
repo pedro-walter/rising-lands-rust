@@ -1,7 +1,7 @@
 //! Numbering the connected regions of the map (P3-016).
 
 use crate::crt::string::memset;
-use crate::layout::buildings::Building;
+use crate::layout::buildings::{Building, in_old_tables};
 use crate::layout::map::{
     FILL_MAP_PTR, MAP_HEIGHT, MAP_WIDTH, REGION_IDENTITY, REGION_ONES, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR,
 };
@@ -9,7 +9,7 @@ use crate::layout::units::{SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SE
 use crate::layout::waves::SPAWN_TEST;
 use crate::map::tile_flag;
 use crate::memory::{alloc_block_locked, free_locked_inline};
-use crate::port::{Ctx, FromReg, IntoReg, Mem, port};
+use crate::port::{ByAddress, Ctx, FromReg, IntoReg, Mem, port};
 
 /// Tiles in the map arrays (256 by 256).
 const TILES: u32 = 0x10000;
@@ -229,6 +229,7 @@ impl SavedOccupant {
         match self {
             SavedOccupant::Building(b, i) => b.slots(ctx, i),
             SavedOccupant::Unit(u, i) => u.saved_occupants(ctx, i),
+            SavedOccupant::At(a) if in_old_tables(a, 2) => ByAddress(ctx).rd16(a),
             SavedOccupant::At(a) => ctx.rd16(a),
         }
     }
@@ -237,6 +238,7 @@ impl SavedOccupant {
         match self {
             SavedOccupant::Building(b, i) => b.set_slots(ctx, i, word),
             SavedOccupant::Unit(u, i) => u.set_saved_occupants(ctx, i, word),
+            SavedOccupant::At(a) if in_old_tables(a, 2) => ByAddress(ctx).wr16(a, word),
             SavedOccupant::At(a) => ctx.wr16(a, word),
         }
     }
@@ -508,7 +510,7 @@ mod occupant_tests {
         for (place, at) in places {
             assert_eq!((place.address(), place.into_reg()), (at, at));
             place.set(&mut ctx, 0x1234);
-            assert_eq!((ctx.rd16(at), place.get(&ctx)), (0x1234, 0x1234), "{place:?}");
+            assert_eq!((ctx.with_memory(|ctx| ctx.rd16(at)), place.get(&ctx)), (0x1234, 0x1234), "{place:?}");
         }
         for (place, at) in &places[..2] {
             assert_eq!(SavedOccupant::from_reg(*at), *place);

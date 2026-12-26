@@ -68,7 +68,7 @@ fn game() -> FlatBackend {
 
 fn image(b: &FlatBackend) -> Vec<u8> {
     let mut v = vec![0; (rl_mem::IMAGE_END - rl_mem::IMAGE_BASE) as usize];
-    b.rd_bytes(rl_mem::IMAGE_BASE, &mut v);
+    b.mem.rd_bytes(rl_mem::IMAGE_BASE, &mut v);
     v
 }
 
@@ -98,7 +98,10 @@ fn same_as_after(prepare: impl Fn(&mut Ctx), words: [u16; 5], direct: impl Fn(&m
     {
         let mut ctx = b.ctx();
         direct(&mut ctx);
-        assert!(changed(&ctx, &before), "command {:#x} changes nothing here", words[0]);
+    }
+    assert!(copy(&b) != before, "command {:#x} changes nothing here", words[0]);
+    {
+        let mut ctx = b.ctx();
         for i in 0..5 {
             ctx.wr16(BLOCKS_AT + i * 2, 0);
         }
@@ -106,12 +109,6 @@ fn same_as_after(prepare: impl Fn(&mut Ctx), words: [u16; 5], direct: impl Fn(&m
     run_command(&mut a.ctx(), HUMAN);
     assert_eq!(differences(&image(&a), &image(&b)), [0u32; 0], "command {:#x}", words[0]);
     assert_eq!(a.state, b.state, "command {:#x}", words[0]);
-}
-
-fn changed(ctx: &Ctx, before: &(Vec<u8>, State)) -> bool {
-    let mut now = vec![0; before.0.len()];
-    ctx.rd_bytes(rl_mem::IMAGE_BASE, &mut now);
-    now != before.0 || *ctx.state() != before.1
 }
 
 fn plain(words: [u16; 5], direct: impl Fn(&mut Ctx)) {
@@ -201,7 +198,7 @@ fn an_unknown_way_of_command_0x10_does_nothing() {
     let at = (BLOCKS_AT - rl_mem::IMAGE_BASE) as usize;
     before.0[at..at + 10].fill(0);
     run_command(&mut ctx, HUMAN);
-    assert!(!changed(&ctx, &before));
+    assert!(copy(&b) == before);
 }
 
 #[test]
@@ -276,7 +273,7 @@ fn only_the_players_own_quit_command_changes_its_screen() {
     let at = (BLOCKS_AT - rl_mem::IMAGE_BASE) as usize;
     before.0[at..at + 10].fill(0);
     run_command(&mut ctx, HUMAN);
-    assert!(!changed(&ctx, &before));
+    assert!(copy(&b) == before);
 }
 
 #[test]
@@ -293,7 +290,7 @@ fn a_command_out_of_range_only_clears_the_block() {
         let at = (BLOCKS_AT - rl_mem::IMAGE_BASE) as usize;
         before.0[at + 10] = 0x77;
         run_command(c, HUMAN);
-        assert!(!changed(c, &before), "{command:#x}");
+        assert!(copy(&b) == before, "{command:#x}");
     }
     // Another clan's block is left alone.
     let mut b = game();

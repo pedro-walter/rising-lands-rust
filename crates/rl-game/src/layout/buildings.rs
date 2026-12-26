@@ -55,7 +55,7 @@ pub const CLAN_LIST_KINDS: u32 = 22;
 view! {
     /// What the buildings of a type can make: a member list ([`crate::groups`]) for each clan and type, right behind
     /// the buildings. `0x41c734` gives the address of one.
-    pub ClanList @ 0x4dd6e8, sealed, stride 0x68, count 4 * CLAN_LIST_KINDS {
+    pub ClanList @ 0x4dd6e8, owned ClanListRecord, stride 0x68, count 4 * CLAN_LIST_KINDS {
         /// As in [`crate::layout::units::MemberList`], all of them.
         len: u16 @ 0x0,
         slots: u16 @ 0x2,
@@ -83,8 +83,15 @@ impl ClanList {
 
     /// Where the original has the record: only for what a register or the stack of the original holds.
     pub const fn address(self) -> u32 {
-        self.addr
+        Self::BASE.wrapping_add(self.index.wrapping_mul(Self::STRIDE))
     }
+}
+
+/// Whether `[addr, addr + len)` touches the old places of [`Building`] and [`ClanList`], one behind the other. An address
+/// there that is no handle's is read and written by `Ctx::rd_beyond` and `wr_beyond`.
+pub const fn in_old_tables(addr: u32, len: u32) -> bool {
+    let end = ClanList::BASE + ClanList::COUNT * ClanList::STRIDE;
+    addr < end && addr as u64 + len as u64 > Building::BASE as u64
 }
 
 /// The index of the record that starts at `addr` in a table of `count` records.
@@ -94,9 +101,9 @@ const fn index_at(addr: u32, base: u32, stride: u32, count: u32) -> Option<u32> 
 }
 
 view! {
-    /// A slot of the entity table: 1000 records of 0x114 bytes. `docs/re/DEBUG.md`. Which one it is goes from port to
-    /// port, not its address (P6-62): the fields' addresses stay in this module.
-    pub Building @ 0x49a0c8, sealed, stride 0x114, count 1000 {
+    /// A slot of the entity table: 1000 records of 0x114 bytes, owned by [`crate::buildings::table::Buildings`]
+    /// (P6-63). `docs/re/DEBUG.md`.
+    pub Building @ 0x49a0c8, owned BuildingRecord, stride 0x114, count 1000 {
         /// First byte, initialised to `0xff`.
         slot_flag: u8 @ 0x0,
         /// Tile, `y << 8 | x`.
@@ -184,6 +191,12 @@ view! {
     }
 }
 
+/// The offsets of [`Building::members`], [`Building::sound`] and [`Building::slots`], and how many of the last there are.
+const MEMBERS_AT: u32 = 0xc;
+const SOUND_AT: u32 = 0x100;
+const SLOTS_AT: u32 = 0xcc;
+const SLOTS: u32 = 32;
+
 impl Building {
     /// The building's members as a group list.
     pub const fn members(self) -> List {
@@ -196,46 +209,42 @@ impl Building {
     }
 
     /// Where the original has the record: for what a register or the stack of the original holds, and for the
-    /// host's file calls. No port reads or writes a field by it.
+    /// host's file calls (within `Ctx::with_memory`). No port reads or writes a field by it.
     pub const fn address(self) -> u32 {
-        self.addr
+        Self::BASE.wrapping_add(self.index.wrapping_mul(Self::STRIDE))
     }
 
     /// [`Building::address`] of the member list.
     pub const fn members_address(self) -> u32 {
-        self.members_len_addr()
+        self.address().wrapping_add(MEMBERS_AT)
     }
 
     /// [`Building::address`] of [`Building::sound`].
     pub const fn sound_address(self) -> u32 {
-        self.sound_addr()
+        self.address().wrapping_add(SOUND_AT)
     }
 
     /// The building whose member list the original has at `addr`, if it is one of the table's.
     pub const fn with_members_at(addr: u32) -> Option<Building> {
-        Self::with_field_at(addr, Building::at(0).members_len_addr())
+        Self::with_field_at(addr, Self::BASE + MEMBERS_AT)
     }
 
     /// The building whose [`Building::sound`] the original has at `addr`, if it is one of the table's.
     pub const fn with_sound_at(addr: u32) -> Option<Building> {
-        Self::with_field_at(addr, Building::at(0).sound_addr())
+        Self::with_field_at(addr, Self::BASE + SOUND_AT)
     }
 
     /// The building and the index of the word of its [`Building::slots`] that the original has at `addr`, if it is
     /// one of the table's.
     pub const fn with_slot_at(addr: u32) -> Option<(Building, u32)> {
-        let off = addr.wrapping_sub(Building::at(0).slots_addr(0));
+        let off = addr.wrapping_sub(Self::BASE + SLOTS_AT);
         let (id, at) = (off / Self::STRIDE, off % Self::STRIDE);
-        if id < Self::COUNT && at < 2 * Self::SLOTS_LEN && at.is_multiple_of(2) {
-            Some((Building::at(id), at / 2))
-        } else {
-            None
-        }
+        if id < Self::COUNT && at < 2 * SLOTS && at.is_multiple_of(2) { Some((Building::at(id), at / 2)) } else { None }
     }
 
     /// [`Building::address`] of word `i` of [`Building::slots`].
     pub const fn slot_address(self, i: u32) -> u32 {
-        self.slots_addr(i)
+        self.address().wrapping_add(SLOTS_AT).wrapping_add(i.wrapping_mul(2))
     }
 
     const fn with_field_at(addr: u32, first: u32) -> Option<Building> {

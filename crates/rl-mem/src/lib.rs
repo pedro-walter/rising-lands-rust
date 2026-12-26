@@ -80,7 +80,7 @@ pub use view::{Array, Beyond, Global, RecordField, Scalar, Table};
 /// A table at a fixed address, whose indices the original does not check, is written
 /// `pub Rec @ 0x40_1000, owned RecRecord, stride 0x10, count 4 { .. }`, one in a block whose address is at
 /// `0x40_2000` `pub Rec @ *0x40_2000, owned ..`: a handle past `count` reads and writes the memory there
-/// ([`Beyond`]), as the original does. Without either such a handle panics.
+/// ([`Beyond`]), as the original does, and so does an index past an array in a record. Without either both panic.
 pub use rl_port_macros::view;
 
 /// Start of the exe image (`RISING.EXE` is linked at this base).

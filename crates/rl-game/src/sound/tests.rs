@@ -426,7 +426,7 @@ fn a_channel_index_is_kept_by_its_building_or_unit() {
     for (place, at) in places {
         assert_eq!((place.address(), place.into_reg()), (at, at));
         place.set(&mut ctx, 0x1234_5678);
-        assert_eq!((ctx.rd32(at), place.get(&ctx)), (0x1234_5678, 0x1234_5678), "{place:?}");
+        assert_eq!((ctx.with_memory(|ctx| ctx.rd32(at)), place.get(&ctx)), (0x1234_5678, 0x1234_5678), "{place:?}");
         // Freed by way of the channel, which knows only the address.
         let ch = Channel::at(FIXED_CHANNELS + 1);
         CHANNEL_TOP.set(&mut ctx, FIXED_CHANNELS as i32 + 1);
