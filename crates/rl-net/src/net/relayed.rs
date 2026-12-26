@@ -320,9 +320,8 @@ fn look_for_session(core: &Mutex<Core>, browse: &Arc<Browse>, loopback: bool) {
         }
         drop(line);
         match asked {
-            Ok(mut session) => {
+            Ok(session) => {
                 failed = 0;
-                session.addr = None;
                 let mut c = core.lock().unwrap();
                 // Found on the LAN too: the direct way is the shorter one.
                 let direct = |(s, t): &(SessionInfo, Instant)| s.addr.is_some() && t.elapsed() < Duration::from_secs(4);

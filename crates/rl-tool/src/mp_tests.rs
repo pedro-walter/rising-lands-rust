@@ -325,3 +325,10 @@ fn two_runs_are_compared_side_by_side() {
     assert!(cmd_mp_compare(&d.join("a"), &d.join("none")).is_err());
     std::fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn a_host_that_is_to_refuse_stays_for_a_late_joiner() {
+    let mut s = Script::parse("args x\nticks 500\n1t:click:3,4\n401t:quit\n").unwrap();
+    stay_longer(&mut s, 1200);
+    assert_eq!((s.steps.as_str(), s.ticks), ("1t:click:3,4;1601t:quit", 1700));
+}

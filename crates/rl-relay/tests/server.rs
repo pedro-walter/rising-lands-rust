@@ -246,7 +246,9 @@ fn a_peer_that_does_not_read_holds_up_only_itself() {
         expect(&mut h, &[i]);
         assert!(t0.elapsed() < Duration::from_secs(1));
     }
+    let t0 = Instant::now();
     flood.join().unwrap();
+    assert!(t0.elapsed() < Duration::from_secs(8), "ended by the write time, not by the silence of the other side");
     wait_for("the stuck pair to end", || r.stats().joined == 1);
     drop(stuck);
 }

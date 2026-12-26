@@ -280,8 +280,12 @@ fn mp_pair(o: &PairOpts, globals: &[Global], env: &Env) -> Res<bool> {
     let (hd, jd) = (dir.join("host"), dir.join("join"));
     std::fs::create_dir_all(&hd)?;
     std::fs::create_dir_all(&jd)?;
-    let hs = load_script(&o.scenarios.join(format!("{}.host.script", o.name)), &dir)?;
+    let mut hs = load_script(&o.scenarios.join(format!("{}.host.script", o.name)), &dir)?;
     let js = load_script(&o.scenarios.join(format!("{}.join.script", o.name)), &dir)?;
+    if o.relay.is_some() && hs.1.expect == Expect::Refused {
+        // The joiner starts once there is a code, and the host's script waits for nobody.
+        stay_longer(&mut hs.0, 1200);
+    }
     let port = free_port()?;
     println!("{}: port {port}, in {}", o.name, dir.display());
     let t0 = Instant::now();
@@ -315,6 +319,16 @@ fn mp_pair(o: &PairOpts, globals: &[Global], env: &Env) -> Res<bool> {
     println!("  ran {:.0} s; host {}, join {}", t0.elapsed().as_secs_f64(), ok(ok_h), ok(ok_j));
     let same = report_peers(&hd, &jd, globals, hs.1.expect, &dir)?;
     Ok(ok_h && ok_j && same)
+}
+
+/// Puts off the end of a script by `ticks`.
+fn stay_longer(s: &mut Script, ticks: u64) {
+    if let Some((before, at)) = s.steps.strip_suffix("t:quit").map(|r| r.rsplit_once(';').unwrap_or(("", r)))
+        && let Ok(at) = at.parse::<u64>()
+    {
+        s.steps = format!("{before};{}t:quit", at + ticks);
+        s.ticks += ticks;
+    }
 }
 
 /// Follows a relayed pair until the host ends: its pace, the relay's traffic, and the joiner's line, which

@@ -197,3 +197,19 @@ fn a_listed_session_is_joined_over_a_new_line() {
     assert!(j.join(&s).is_err());
     wait_for("the reason", || j.relay_trouble() == Some(Why::NoRoom));
 }
+
+/// Nobody says anything in a lobby for longer than the relay allows: the game's keep-alives do.
+#[test]
+fn a_quiet_session_stays() {
+    let r = relay(Limits { idle: Duration::from_secs(7), ..Limits::default() });
+    let a = r.address().to_string();
+    let (h, code) = hosted(&a);
+    let alice = h.create_player("alice").unwrap();
+    let b = joined(&a, &code);
+    let bob = b.create_player("bob").unwrap();
+    std::thread::sleep(Duration::from_secs(9));
+    b.send(bob, 0, b"still here");
+    event(&h, "message", data(b"still here"));
+    h.send(alice, 0, b"me too");
+    event(&b, "message", data(b"me too"));
+}
