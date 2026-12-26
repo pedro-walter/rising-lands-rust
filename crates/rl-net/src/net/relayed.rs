@@ -168,15 +168,28 @@ impl Net {
         }
     }
 
-    /// The connection to the host that the joiner's code led to, and the code.
-    pub(super) fn take_line(&self) -> Option<(TcpStream, String)> {
-        let browse = self.core.lock().unwrap().relay.browse.take()?;
+    /// Joins the session that the joiner's code led to, over the connection that is there. If that was lost
+    /// just now, over a new one.
+    pub(super) fn join_by_code(&self, info: &SessionInfo) -> Result<(), String> {
+        let browse = self.core.lock().unwrap().relay.browse.take().ok_or("session has no address")?;
         // Not while an answer is awaited: the lock is free only between question and answer.
-        let mut line = browse.line.lock().unwrap();
-        match std::mem::replace(&mut *line, Line::Taken) {
-            Line::Open(s) => Some((s, browse.code.to_string())),
-            _ => None,
+        let line = std::mem::replace(&mut *browse.line.lock().unwrap(), Line::Taken);
+        let mut joined = match line {
+            Line::Open(s) => self.join_over(s, info, true),
+            _ => Err("no line to the host".into()),
+        };
+        if joined.as_ref().is_err_and(|e| !e.starts_with(REFUSED)) {
+            let address = self.core.lock().unwrap().relay.address.clone().unwrap_or_default();
+            joined = match relay::dial(&address, Request::Join(browse.code), self.loopback) {
+                Ok((s, Answer::Ready)) => self.join_over(s, info, true),
+                other => Err(format!("the relay: {:?}", other.err())),
+            };
         }
+        if joined.is_err() {
+            // Listed again, or the player learns why not.
+            self.browse_code(&browse.code.to_string());
+        }
+        joined
     }
 
     /// We have joined over the relay.
@@ -318,7 +331,10 @@ fn look_for_session(core: &Mutex<Core>, browse: &Arc<Browse>, loopback: bool) {
                 }
             }
             // One lost connection may be bad luck; the relay's word is not.
-            Err(Why::Silent) if failed == 0 => failed = 1,
+            Err(Why::Silent) if failed == 0 => {
+                eprintln!("[net] relay: the line to the host was lost, once more");
+                failed = 1;
+            }
             Err(why) => {
                 eprintln!("[net] relay: no session ({why:?})");
                 let mut c = core.lock().unwrap();

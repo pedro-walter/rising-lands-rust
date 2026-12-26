@@ -530,15 +530,8 @@ impl Net {
     /// Joins a discovered session. A host that refuses us (another protocol, build, rules profile or
     /// game files) makes it fail with [`REFUSED`] and the host's reason.
     pub fn join(&self, info: &SessionInfo) -> Result<(), String> {
-        let Some(addr) = info.addr else {
-            // Found over the relay, on the connection that joins it.
-            let (stream, code) = self.take_line().ok_or("session has no address")?;
-            let joined = self.join_over(stream, info, true);
-            if joined.is_err() {
-                self.browse_code(&code);
-            }
-            return joined;
-        };
+        // Without an address it was found over the relay.
+        let Some(addr) = info.addr else { return self.join_by_code(info) };
         let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| e.to_string())?;
         self.join_over(stream, info, false)
     }

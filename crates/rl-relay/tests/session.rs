@@ -173,3 +173,27 @@ fn a_joiner_that_left_the_list_holds_no_line() {
     j.start_discovery();
     wait_for("the line again", || r.stats().joined == 1);
 }
+
+/// The game joins what its list still shows although the line is gone: over a new one, or, when the host is
+/// gone too, not at all and with the reason.
+#[test]
+fn a_listed_session_is_joined_over_a_new_line() {
+    let r = relay(Limits::default());
+    let a = r.address().to_string();
+    let (h, code) = hosted(&a);
+    let j = net(&a);
+    j.start_discovery();
+    j.add_host(&code);
+    wait_for("the session", || !j.sessions().is_empty());
+    let s = j.sessions().remove(0);
+    // Nobody asks for sessions: the line is given up.
+    std::thread::sleep(Duration::from_secs(9));
+    wait_for("the end of the line", || r.stats().joined == 0);
+    j.join(&s).unwrap();
+    j.create_player("bob").unwrap();
+    j.close();
+    j.add_host(&code);
+    h.close();
+    assert!(j.join(&s).is_err());
+    wait_for("the reason", || j.relay_trouble() == Some(Why::NoRoom));
+}
