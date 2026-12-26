@@ -6,10 +6,10 @@
 //! The DirectSound calls go to the host ([`rl_host::dsound`]); each leaves below the frame what the
 //! original's call pushes ([`Ctx::push_residue`]).
 
-use crate::layout::buildings::Building;
+use crate::layout::buildings::{Building, in_old_tables};
 use crate::layout::sound::*;
 use crate::layout::units::Unit;
-use crate::port::{Ctx, FromReg, IntoReg, Mem, Regs, port};
+use crate::port::{ByAddress, Ctx, FromReg, IntoReg, Mem, Regs, port};
 use rl_host::dsound::{Format, NewBuffer};
 
 #[cfg(test)]
@@ -143,6 +143,7 @@ impl IndexPlace {
         match self {
             IndexPlace::Building(b) => b.sound(ctx),
             IndexPlace::Unit(u) => u.sound(ctx),
+            IndexPlace::At(a) if in_old_tables(a, 4) => ByAddress(ctx).rd32(a),
             IndexPlace::At(a) => ctx.rd32(a),
         }
     }
@@ -151,6 +152,7 @@ impl IndexPlace {
         match self {
             IndexPlace::Building(b) => b.set_sound(ctx, index),
             IndexPlace::Unit(u) => u.set_sound(ctx, index),
+            IndexPlace::At(a) if in_old_tables(a, 4) => ByAddress(ctx).wr32(a, index),
             IndexPlace::At(a) => ctx.wr32(a, index),
         }
     }

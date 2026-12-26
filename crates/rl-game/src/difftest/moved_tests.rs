@@ -2,9 +2,11 @@
 //! heap block, on made-up fixtures. The last test runs the recorded ones, where there are any.
 
 use super::*;
+use crate::layout::buildings::{Building, ClanList};
 use crate::layout::players::LocalClan;
 use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
 use crate::port::port;
+use std::collections::BTreeMap;
 
 const FIELD: &str = "projectiles.records";
 
@@ -284,6 +286,48 @@ fn a_wrong_byte_is_found_on_a_known_and_on_an_unknown_page() {
     assert_eq!(r.writes, [(TABLE + LEN - 1, vec![1], vec![Some(FILLS[0])])], "{r}");
 }
 
+// ---------------------------------------------------------------- the buildings
+
+/// Raises the damage of building AL and the count of the list that lies where building 1000 would, past the table.
+#[port(0x7134, abi = "eax=id:u32")]
+fn changes_a_building_and_a_list(ctx: &mut Ctx, id: u32) {
+    let b = Building::at(id);
+    let v = b.alternate_progress(ctx);
+    b.set_alternate_progress(ctx, v.wrapping_add(1));
+    let past = Building::at(1000);
+    let v = past.field_80(ctx);
+    past.set_field_80(ctx, v.wrapping_add(1));
+}
+
+/// The number of a building past the table gives a list of the clans, whose struct has the value.
+#[test]
+fn a_building_past_the_table_is_a_list_of_the_clans() {
+    let (at, list) = (Building::at(7).address() + 6, Building::at(1000).address() + 0x80);
+    let run =
+        |reads: &[(u32, &[u8])], writes: &[(u32, &[u8])]| check(&State::default(), &fixture(0x7134, 7, reads, writes));
+    let r = run(&[(at, &[1, 0]), (list, &[4, 0])], &[(at, &[2]), (list, &[5])]);
+    assert!(r.passed(), "{r}");
+    let r = run(&[(at, &[1, 0]), (list, &[4, 0])], &[(at, &[2]), (list, &[6])]);
+    assert_eq!(r.writes, [(list, vec![6], vec![Some(5)])], "{r}");
+    let r = run(&[(at, &[1, 0])], &[(at, &[2]), (list, &[FILLS[0].wrapping_add(1), FILLS[0]])]);
+    assert!(r.moved.iter().any(|m| m.contains("the original did not read")), "{r}");
+}
+
+/// Reads and writes a building where the original has it.
+#[port(0x7138, abi = "")]
+fn changes_a_building_at_the_old_place(ctx: &mut Ctx) {
+    let at = Building::at(7).address() + 6;
+    let v = ctx.rd16(at);
+    ctx.wr16(at, v + 1);
+}
+
+#[test]
+fn a_port_that_still_uses_a_building_in_memory_fails() {
+    let at = Building::at(7).address() + 6;
+    let r = check(&State::default(), &fixture(0x7138, 0, &[(at, &[1, 0])], &[(at, &[2])]));
+    assert!(r.writes.is_empty() && r.moved.len() == 2 && r.moved[0].contains("`buildings.records`"), "{r}");
+}
+
 // ---------------------------------------------------------------- the recorded fixtures
 
 thread_local! {
@@ -291,7 +335,7 @@ thread_local! {
 }
 
 /// The moved fields, and their size where there is a block. Not the seed: every call that draws has it.
-const FIELDS: [(&str, u32); 10] = [
+const FIELDS: [(&str, u32); 12] = [
     (FIELD, LEN),
     ("economy.stock", 0x80),
     ("economy.storage", 24),
@@ -302,6 +346,8 @@ const FIELDS: [(&str, u32); 10] = [
     ("players.thefts left", 4),
     ("players.grudge events", 22 * 16),
     ("players.new game, local clan", 4),
+    ("buildings.records", Building::COUNT * Building::STRIDE),
+    ("buildings.lists by clan", ClanList::COUNT * ClanList::STRIDE),
 ];
 
 /// Does what the original did, by the fixture: moved state in the struct, the rest in memory.
@@ -310,17 +356,19 @@ fn as_recorded(ctx: &mut Ctx, regs: &mut Regs) {
     // The record's address is in EAX wherever the pointer to the table is not read.
     ctx.reference(regs.eax, &[FIELD]);
     let places = FIELDS.map(|(name, len)| (name, ctx.address(Ref::In(name, 0)), len));
+    let mut own: BTreeMap<&str, Vec<(u32, u8)>> = BTreeMap::new();
     for (a, bytes) in &f.writes {
         for (a, &b) in (*a..).zip(bytes) {
             if let Some((name, at, _)) = places.iter().find(|(_, at, len)| (*at..at + len).contains(&a)) {
-                ctx.state_mut().poke(name, a - at, b);
+                own.entry(name).or_default().push((a - at, b));
             } else if (SEED..SEED + 4).contains(&a) {
-                ctx.state_mut().poke("rng.seed", a - SEED, b);
+                own.entry("rng.seed").or_default().push((a - SEED, b));
             } else {
                 ctx.wr8(a, b);
             }
         }
     }
+    own.into_iter().for_each(|(name, set)| ctx.state_mut().poke(name, set));
     *regs = Regs { esp: f.entry.esp, ..f.exit };
     if let Some([_, x]) = &f.fpu {
         ctx.set_fpu(x);

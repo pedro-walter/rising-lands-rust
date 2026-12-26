@@ -73,10 +73,6 @@ mod tests {
     #[test]
     fn records_land_on_the_documented_bytes() {
         let mut m = Flat::new();
-        // Building 0xffff (the unchecked "none" id) reaches past the image window: zeros.
-        assert_eq!(buildings::Building::at(0xffff).kind(&m), 0);
-        buildings::Building::at(3).set_progress(&mut m, 0x1234);
-        assert_eq!(m.rd16(0x49a0c8 + 3 * 0x114 + 0xa), 0x1234);
         // Research progress (a double) of clan 1.
         research::ResearchState::at(1).set_progress(&mut m, 0.5);
         assert_eq!(m.rd32(0x5080f4 + 16 + 12), (0.5f64.to_bits() >> 32) as u32);

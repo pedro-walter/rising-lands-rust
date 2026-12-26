@@ -445,7 +445,9 @@ fn memory_now(core: &Core, shared: bool) -> (Vec<(u32, u32)>, Vec<u8>) {
 /// [`Core::with_memory`].
 fn moved_now(core: &Core) -> (Ranges, Vec<u8>) {
     let ranges = core.moved_places();
-    let bytes = ranges.iter().flat_map(|&(lo, hi)| rd_bytes(core, lo, (hi - lo) as usize)).collect();
+    let mut bytes = Vec::new();
+    // Range by range: byte by byte takes over ten times as long.
+    ranges.iter().for_each(|&(lo, hi)| bytes.extend_from_slice(&rd_bytes(core, lo, (hi - lo) as usize)));
     (ranges, bytes)
 }
 
@@ -645,6 +647,9 @@ fn spans_ranges(spans: &[(u32, Vec<u8>)]) -> Vec<(u32, u32)> {
     spans.iter().map(|(lo, d)| (*lo, lo + d.len() as u32)).collect()
 }
 
+/// How much [`changed`] compares at once.
+const BLOCK: usize = 256;
+
 /// The bytes of `after` (over `ranges`) that differ from `before` (over `old`, which may cut them
 /// up differently) or that `old` lacks: ranges `[lo, hi)`, sorted.
 fn changed(old: &[(u32, u32)], before: &[u8], ranges: &[(u32, u32)], after: &[u8]) -> Vec<(u32, u32)> {
@@ -659,17 +664,25 @@ fn changed(old: &[(u32, u32)], before: &[u8], ranges: &[(u32, u32)], after: &[u8
         (i > 0 && x < old[i - 1].1).then(|| before[starts[i - 1] + (x - old[i - 1].0) as usize])
     };
     let mut out: Vec<(u32, u32)> = Vec::new();
+    let mut note = |x: u32| match out.last_mut() {
+        Some(l) if l.1 == x => l.1 = x + 1,
+        _ => out.push((x, x + 1)),
+    };
     let mut at = 0usize;
-    for &(lo, hi) in ranges {
-        for x in lo..hi {
-            if was(x) != Some(after[at + (x - lo) as usize]) {
-                match out.last_mut() {
-                    Some(l) if l.1 == x => l.1 = x + 1,
-                    _ => out.push((x, x + 1)),
+    for (i, &(lo, hi)) in ranges.iter().enumerate() {
+        let now = &after[at..at + (hi - lo) as usize];
+        at += now.len();
+        if old.get(i) == Some(&(lo, hi)) {
+            // Cut as before, as nearly always: what is alike is passed over in blocks (the building table, P6-63).
+            let blocks = before[starts[i]..].chunks(BLOCK).zip(now.chunks(BLOCK));
+            for (first, (a, b)) in (lo..).step_by(BLOCK).zip(blocks) {
+                if a.get(..b.len()) != Some(b) {
+                    (first..).zip(a.iter().zip(b)).filter(|(_, (a, b))| a != b).for_each(|(x, _)| note(x));
                 }
             }
+        } else {
+            (lo..hi).zip(now).filter(|(x, b)| was(*x) != Some(**b)).for_each(|(x, _)| note(x));
         }
-        at += (hi - lo) as usize;
     }
     out
 }
@@ -1161,6 +1174,31 @@ mod tests {
             assert_eq!(controllers(uc), [1, 0, 0, 0]);
             assert_eq!(ai_tick_begin(uc, 2), AiTick::Run);
         }
+    }
+
+    /// By blocks where the ranges are cut as before, by address where not: the same changes, at the edges of blocks and
+    /// ranges too.
+    #[test]
+    fn changes_are_found_whatever_the_cut() {
+        let n = BLOCK as u32;
+        let (lo, mid, hi) = (0x1000, 0x1000 + 3 * n + 5, 0x1000 + 5 * n);
+        let before: Vec<u8> = (0..hi - lo).map(|i| (i * 7) as u8).collect();
+        let mut after = before.clone();
+        for x in [0, n - 1, n, 2 * n + 9, 3 * n + 4, 3 * n + 5, 4 * n + 4, 4 * n + 5, 5 * n - 1] {
+            after[x as usize] ^= 1;
+        }
+        let want = [
+            (lo, lo + 1),
+            (lo + n - 1, lo + n + 1),
+            (lo + 2 * n + 9, lo + 2 * n + 10),
+            (mid - 1, mid + 1),
+            (mid + n - 1, mid + n + 1),
+            (hi - 1, hi),
+        ];
+        let two = [(lo, mid), (mid, hi)];
+        assert_eq!(changed(&two, &before, &two, &after), want);
+        assert_eq!(changed(&[(lo, hi)], &before, &two, &after), want);
+        assert_eq!(changed(&two, &before, &two, &before), []);
     }
 
     #[test]

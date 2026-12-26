@@ -216,6 +216,59 @@ mod tests {
     }
 
     crate::view! {
+        /// Arrays in a table with a place: one has a place of its own, one is bytes of it.
+        Lists @ 0x40_1000, owned ListsRecord, stride 0x10, count 2 {
+            values: [u16; 4] @ 0x2,
+            low: [u8; 3] @ 0x2,
+            kinds: [u8; 2] @ 0xb,
+        }
+    }
+
+    impl Table<ListsRecord> for (Vec<ListsRecord>, Flat) {
+        fn record(&self, index: u32) -> &ListsRecord {
+            &self.0[index as usize]
+        }
+        fn record_mut(&mut self, index: u32) -> &mut ListsRecord {
+            &mut self.0[index as usize]
+        }
+    }
+
+    impl Mem for (Vec<ListsRecord>, Flat) {
+        fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
+            self.1.rd_bytes(addr, out);
+        }
+        fn wr_bytes(&mut self, addr: u32, data: &[u8]) {
+            self.1.wr_bytes(addr, data);
+        }
+    }
+
+    impl Beyond for (Vec<ListsRecord>, Flat) {}
+
+    /// In the record while the element lies in it, behind that by its address.
+    #[test]
+    fn an_element_past_an_array_of_a_placed_table_is_what_follows_it() {
+        let was: [u8; 0x10] = std::array::from_fn(|i| 0xf0 | i as u8);
+        let mut t = (vec![ListsRecord::from_bytes(&was); 2], Flat::new());
+        let r = Lists::at(1);
+        assert_eq!((r.values(&t, 3), r.values(&t, 4), r.values(&t, 6)), (0xf9f8, 0xfbfa, 0xfffe));
+        assert_eq!((r.low(&t, 2), r.low(&t, 3), r.kinds(&t, 4)), (0xf4, 0xf5, 0xff));
+        // Index -1: in front of the array.
+        assert_eq!((r.values(&t, u32::MAX), r.kinds(&t, u32::MAX)), (0xf1f0, 0xfa));
+        r.set_values(&mut t, 5, 0x0d0c);
+        r.set_low(&mut t, 4, 6);
+        let want = [0xf0, 0xf1, 0xf2, 0xf3, 0xf4, 0xf5, 6, 0xf7, 0xf8, 0xf9, 0xfa, 0xfb, 0x0c, 0x0d, 0xfe, 0xff];
+        assert_eq!((t.0[0].to_bytes(), t.0[1].to_bytes()), (was, want));
+        // Behind the record, and before the table.
+        r.set_values(&mut t, 7, 0x1211);
+        r.set_kinds(&mut t, 5, 0x10);
+        r.set_low(&mut t, 0x20, 0x13);
+        Lists::at(0).set_kinds(&mut t, 0u32.wrapping_sub(0xc), 0x14);
+        assert_eq!((t.1.rd32(0x40_1020), t.1.rd8(0x40_1032), t.1.rd8(0x40_0fff)), (0x1210, 0x13, 0x14));
+        assert_eq!((r.values(&t, 7), r.low(&t, 0x20)), (0x1210, 0x13));
+        assert_eq!((t.0[0].to_bytes(), t.0[1].to_bytes()), (was, want));
+    }
+
+    crate::view! {
         /// A table in a block that left guest memory.
         Heap @ *0x40_2000, owned HeapRecord, stride 4, count 2 {
             kind: u8 @ 0x0,

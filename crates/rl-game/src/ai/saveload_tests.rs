@@ -50,7 +50,7 @@ pub fn words(all: &[u16]) -> Vec<u8> {
     all.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
-pub fn bytes_at(ctx: &Ctx, at: u32, n: u32) -> Vec<u8> {
+pub fn bytes_at<M: Mem + ?Sized>(ctx: &M, at: u32, n: u32) -> Vec<u8> {
     let mut found = vec![0; n as usize];
     ctx.rd_bytes(at, &mut found);
     found

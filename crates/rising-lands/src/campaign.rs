@@ -274,12 +274,11 @@ fn mission_played(core: &mut Core) -> Option<u8> {
     if core.lockstep.is_some() || lockstep::replaying(core) || core.objects.movies.playing.is_some() {
         return None;
     }
-    core.with_memory(|c| {
-        let mission = CAMPAIGN_MISSION.get(c);
-        let alone = SELECTION_BYTE.get(c) == 0 && !netsync::network_game(c);
-        let playing = SCREEN_ID.get(c) == GAME && OBJECTIVES_MET.get(c) == 0;
-        (alone && playing && (1..NO_MISSION).contains(&mission)).then_some(mission)
-    })
+    // Every frame, so without `with_memory`, which copies the tables: none of this has moved into a struct.
+    let mission = CAMPAIGN_MISSION.get(core);
+    let alone = SELECTION_BYTE.get(core) == 0 && !netsync::network_game(core);
+    let playing = SCREEN_ID.get(core) == GAME && OBJECTIVES_MET.get(core) == 0;
+    (alone && playing && (1..NO_MISSION).contains(&mission)).then_some(mission)
 }
 
 /// Whether the player has left the campaign: back in the main menu, or, when a saved game could not be loaded, still in
@@ -290,22 +289,22 @@ pub fn left(core: &mut Core) -> bool {
 
 /// Whether the main menu or the one for one player shows.
 pub fn in_menus(core: &mut Core) -> bool {
-    core.with_memory(|c| matches!(SCREEN_ID.get(c), 2 | campaign_menu::SCREEN) && SELECTION_BYTE.get(c) == 0)
+    matches!(SCREEN_ID.get(core), 2 | campaign_menu::SCREEN) && SELECTION_BYTE.get(core) == 0
 }
 
 /// Whether the credits show in a player's run: not in a recording or a replay, nor without the player features.
 pub fn in_credits(core: &mut Core) -> bool {
-    core.vfs.own_texts && core.with_memory(|c| SCREEN_ID.get(c) == CREDITS)
+    core.vfs.own_texts && SCREEN_ID.get(core) == CREDITS
 }
 
 /// Whether a mission is on the screen, or a screen over it: the pause menu, the lists of saved games, the mission's text.
 pub fn on_screen(core: &mut Core) -> bool {
-    core.with_memory(|c| matches!(SCREEN_ID.get(c), GAME | 0x10 | 0xc | 0xe | 0x17))
+    matches!(SCREEN_ID.get(core), GAME | 0x10 | 0xc | 0xe | 0x17)
 }
 
 /// Whether what is played is a skirmish.
 pub fn in_skirmish(core: &mut Core) -> bool {
-    core.with_memory(|c| CAMPAIGN_MISSION.get(c) == SKIRMISH)
+    CAMPAIGN_MISSION.get(core) == SKIRMISH
 }
 
 #[cfg(test)]

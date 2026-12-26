@@ -11,7 +11,7 @@ use crate::layout::economy::{Storage, stock};
 use crate::layout::sections::IniSection;
 use crate::layout::trade::FLAG_4E2E7C;
 use crate::layout::units::{UnitStats, unit};
-use crate::port::{Ctx, Mem};
+use crate::port::Ctx;
 
 const HOUSE: u16 = 3;
 const AT: u16 = 0x0a0a;
@@ -285,14 +285,14 @@ fn refresh_all_fills_the_storages_and_rebuilds_the_lists() {
     let store = house(ctx, 1, OTHER, 3, AT);
     stock_up(ctx, OTHER, 600, 0, 0);
     floor(ctx, OTHER);
-    let list = ClanList::BASE + OTHER as u32 * 0x8f0 + 3 * 0x68;
-    crate::groups::reset(ctx, List::from_address(list), 1);
+    let list = List::Clan(ClanList::of(OTHER, 3));
+    crate::groups::reset(ctx, list, 1);
     store.set_state(ctx, 0);
     refresh_all(ctx);
-    assert_eq!((Storage::at(OTHER as u32).fill(ctx), ctx.rd16(list + 2)), (0, 1));
+    assert_eq!((Storage::at(OTHER as u32).fill(ctx), list.slots(ctx)), (0, 1));
     store.set_state(ctx, 4);
     refresh_all(ctx);
-    assert_eq!((Storage::at(OTHER as u32).fill(ctx), ctx.rd16(list + 2)), (4, 3));
+    assert_eq!((Storage::at(OTHER as u32).fill(ctx), list.slots(ctx)), (4, 3));
 }
 
 #[test]

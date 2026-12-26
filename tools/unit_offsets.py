@@ -11,7 +11,7 @@ and reports each offset added to one.
 
 It also counts where the code takes the address that the original has for a building or a list (`.address()`
 and its like, P6-62): ports get the building or a handle of a list, a sound's place or a saved occupant. The
-compiler sees to it that nobody takes one in another way (`view!`, sealed).
+compiler sees to it that nobody takes one in another way (`view!`, owned: P6-63).
 
 It works on names, not on types, so it can miss an address that takes another way (through a stack
 slot, say). What it reports and must stay is in ALLOWED, with the reason.
@@ -34,7 +34,14 @@ ALLOWED = {
     ("ai/saveload_tests.rs", "scribble"): (2, "fills any block of memory, whatever it holds"),
     ("buildings/helper_tests.rs", "static_tables_and_address_helpers"): (2, "two ports that return an address, compared with the original's"),
     ("buildings/helper_tests.rs", "progress_percentages_and_footprints"): (1, "the same: the address is left in the upper half of EAX"),
-    ("groups/tests.rs", "an_address_in_a_register_tells_whose_list_it_is"): (2, "handles, compared with the original's addresses"),
+    ("groups/tests.rs", "an_address_in_a_register_tells_whose_list_it_is"): (6, "handles, compared with the original's addresses"),
+    ("buildings/table_tests.rs", "the_last_clans_counts_go_on_in_the_first_building"): (1, "where the counts reach in the original"),
+    ("buildings/table_tests.rs", "the_offsets_by_name"): (3, "the fields' offsets, compared with the names"),
+    ("buildings/table_tests.rs", "an_address_that_is_no_handles_reads_the_structs"): (8, "addresses that are no handle's, against a plain memory"),
+    ("buildings/table_tests.rs", "records_without_a_place_in_the_table_are_in_memory"): (2, "looks at the memory after the records"),
+    ("difftest/moved_tests.rs", "a_building_past_the_table_is_a_list_of_the_clans"): (2, "a made-up recording: the original's addresses"),
+    ("difftest/moved_tests.rs", "a_port_that_still_uses_a_building_in_memory_fails"): (1, "the same"),
+    ("difftest/moved_tests.rs", "changes_a_building_at_the_old_place"): (1, "the mistake that the test is about"),
     ("map/regions.rs", "a_saved_occupant_lies_in_its_building_or_unit"): (6, "the same"),
     ("sound/tests.rs", "a_channel_index_is_kept_by_its_building_or_unit"): (5, "the same"),
     ("players.rs", "in_memory"): (1, "a whole record out of the original's memory, for the host"),
@@ -58,8 +65,8 @@ ADDRESSES = {
     ("sound.rs", "start_channel"): (2, "a channel remembers the place of its index, in memory and in the hashes"),
     ("map/regions.rs", "address"): (1, "the handle's own"),
     ("map/regions.rs", "into_reg"): (1, "the register of a recorded call"),
-    ("savegame.rs", "read_building"): (1, "the host reads the file into the record"),
-    ("savegame.rs", "write_building"): (1, "the host writes the record to the file"),
+    ("savegame.rs", "read_buildings"): (1, "the host reads the file into the record, in the original's memory"),
+    ("savegame.rs", "write_parts"): (1, "the same, to the file"),
     ("input/slot_row.rs", "handle"): (1, "whether there is a list: a clan's row of the heap table may be null"),
     ("ai/squad_steps.rs", "grant_workers"): (1, "EBX, which `has_room` reads for no unit"),
     ("ai/war.rs", "add_worker"): (1, "the same"),
@@ -82,7 +89,7 @@ BASES = rf"(?:UnitStats|Building|BuildingType|BuildingFootprint|GrudgeEvent|Host
 ARRAYS = "SQUAD_HEADS|CLAN_STATE_TAIL|TASKS_HEADER|SCRIPT_ENTRIES|SITE_COUNT|SITE_TILES|SITE_MASKS|SITE_OCCUPANTS|AI_RADII"
 ARRAYS += "|AI_WEIGHTS|AI_PLANNER_VALUES|WAVE_UNITS|WAVE_SIZES|TARGET_CHANCES|MONSTERS_GATHERED|MONSTER_LOST|WAVE_TIMER_COUNT"
 # The tables at a fixed address: an address written as a number that lies in one is a raw offset too.
-TABLES = [(0x4965AE, 26 * 0x32), (0x49A0C8, 1000 * 0x114), (0x495D8C, 22 * 0x34)]
+TABLES = [(0x4965AE, 26 * 0x32), (0x49A0C8, 1000 * 0x114), (0x4DD6E8, 4 * 0x8F0), (0x495D8C, 22 * 0x34)]
 # The new game flag and local clan, the hostile acts and the pointers, the pair flags, thefts left, grudge events (P6-36).
 TABLES += [(0x508040, 0x70), (0x5080B0, 0x40), (0x4E19BC, 4), (0x497288, 22 * 16)]
 # Waves and orders, the building sites, tasks to script entries, clan states to planner values (P6-22).
