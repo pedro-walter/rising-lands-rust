@@ -730,7 +730,7 @@ pub struct ByAddress<C>(pub C);
 
 impl Mem for ByAddress<&Ctx<'_>> {
     fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
-        rl_mem::Beyond::rd_beyond(&*self.0, addr, out);
+        rl_mem::Beyond::rd_beyond(self.0, addr, out);
     }
 
     fn wr_bytes(&mut self, _: u32, _: &[u8]) {
@@ -740,7 +740,7 @@ impl Mem for ByAddress<&Ctx<'_>> {
 
 impl Mem for ByAddress<&mut Ctx<'_>> {
     fn rd_bytes(&self, addr: u32, out: &mut [u8]) {
-        rl_mem::Beyond::rd_beyond(&*self.0, addr, out);
+        rl_mem::Beyond::rd_beyond(self.0, addr, out);
     }
 
     fn wr_bytes(&mut self, addr: u32, data: &[u8]) {

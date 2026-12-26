@@ -264,7 +264,7 @@ impl Core {
 
     /// Whether the one-player menu is on the screen.
     pub fn in_campaign_menu(&mut self) -> bool {
-        self.with_memory(|c| SCREEN_ID.get(c) == campaign_menu::SCREEN)
+        SCREEN_ID.get(self) == campaign_menu::SCREEN
     }
 
     /// Runs `f` with the whole state in guest memory, for whatever looks at the original's addresses
