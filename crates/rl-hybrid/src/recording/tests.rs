@@ -133,6 +133,7 @@ fn a_recording_that_does_not_fit_is_refused() {
         fits(core, &other, fixed).unwrap_err().0
     };
     assert!(why(&|r| r.head.build = "x".into(), None).starts_with("Esta gravação é de outra versão do jogo (x)"));
+    assert!(why(&|r| r.head.program ^= 1, None).starts_with("Esta gravação é de outra compilação do jogo"));
     assert!(why(&|r| r.head.rules = "x".into(), None).contains("regras que esta versão do jogo não conhece"));
     assert!(why(&|_| (), Some(Rules::new(Profile::Fixed, true))).contains("foi aberto com `fixed`"));
     assert!(why(&|r| r.head.exe ^= 1, None).contains("RISING.EXE"));

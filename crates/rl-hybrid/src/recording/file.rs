@@ -64,6 +64,8 @@ pub enum Began {
 pub struct Head {
     /// [`crate::netsync::build_id`].
     pub build: String,
+    /// [`super::program`].
+    pub program: u64,
     pub rules: String,
     pub exe: u64,
     pub began: Began,
@@ -82,6 +84,7 @@ impl Head {
     fn write(&self) -> Vec<u8> {
         let mut o = Out::default();
         o.bytes(self.build.as_bytes());
+        o.hash(self.program);
         o.bytes(self.rules.as_bytes());
         o.hash(self.exe);
         o.num(self.began as u8);
@@ -97,6 +100,7 @@ impl Head {
         let mut i = In(b);
         Some(Head {
             build: i.string()?,
+            program: i.hash()?,
             rules: i.string()?,
             exe: i.hash()?,
             began: *[Began::Mission, Began::Skirmish, Began::Loaded].get(i.num::<usize>()?)?,

@@ -32,6 +32,8 @@ pub struct Keeper {
 
 impl Keeper {
     pub fn new(check: Option<u32>) -> Keeper {
+        // Before anybody can put another in its place.
+        recording::program();
         Keeper { check, ..Keeper::default() }
     }
 

@@ -107,6 +107,10 @@ Multiplayer is lockstep: peers exchange commands and every peer computes the sam
 * lockstep replay (P2-06) is the test that all of this holds: the same recorded input must give the same
   state hash on every tick, on any OS or CPU, as the original gave.
 
+A player's games can be recorded and played back too (P6-46, `rl-hybrid::recording`): the whole state where the game
+begins, then per frame the input and what the host answered (`rl_host::tape`). A new field of `Core` or of the bridge's
+`State` does not compile until `recording::state` or `State::apart` says what a recording does with it.
+
 ## Platform layer
 
 ```

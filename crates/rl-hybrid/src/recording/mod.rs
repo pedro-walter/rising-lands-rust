@@ -25,7 +25,7 @@ use rl_host::tape::Tape;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 
 /// The folder of the recordings, in the user directory.
@@ -129,6 +129,13 @@ fn hashes(core: &mut Core) -> FrameHash {
     })
 }
 
+/// The hash of this program's own file: a version may have many builds, and the state is that of one. Read once; ask
+/// for it when the program starts.
+pub fn program() -> u64 {
+    static HASH: OnceLock<u64> = OnceLock::new();
+    *HASH.get_or_init(|| content(std::env::current_exe().ok().as_deref()))
+}
+
 /// Where the recordings of the player whose directory this is are.
 pub fn folder(userdir: &Path) -> PathBuf {
     userdir.join(FOLDER)
@@ -153,6 +160,7 @@ pub fn record(
     let exe = std::fs::read(&core.exe).map_err(|e| format!("{}: {e}", core.exe.display()))?;
     let now = core.start.elapsed().as_millis() as u32;
     head.build = crate::netsync::build_id();
+    head.program = program();
     head.rules = core.rules.name().into();
     head.exe = lockstep::hash_bytes(0, &exe);
     let h = hashes(core);
@@ -323,6 +331,9 @@ pub fn fits(core: &Core, r: &Recording, fixed: Option<Rules>) -> Result<Rules, R
     let build = crate::netsync::build_id();
     if r.head.build != build {
         return no(format!("Esta gravação é de outra versão do jogo ({}); esta é a {build}", r.head.build));
+    }
+    if r.head.program != program() {
+        return no(format!("Esta gravação é de outra compilação do jogo ({build})"));
     }
     let Some(rules) = Rules::parse(&r.head.rules) else {
         return no(format!("Esta gravação usa regras que esta versão do jogo não conhece ({})", r.head.rules));
