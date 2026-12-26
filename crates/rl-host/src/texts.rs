@@ -60,7 +60,7 @@ pub(crate) const MESSAGES: &[(&str, &str)] = &[
     ("222", "Inventamos a BARRACA DE CAMPANHA! *As UNIDADES lá dentro não sentem fome."),
     ("223", "Nossos VEÍCULOS chegaram ao limite! *BUNKER, CEIFEIRO e SUN têm 2 lugares a mais."),
     ("304", "Descobrimos a magia da VISÃO! *Ela revela uma área distante do mapa."),
-    ("305", "A magia dos nossos DRUIDAS ficou mais forte! *A NOVA vai causar +2 de dano, quando for descoberta."),
+    ("305", "Nossos DRUIDAS estão mais fortes! *+2 de dano em cada golpe, e também na magia NOVA."),
     ("306", "Descobrimos a magia da PETRIFICAÇÃO! *Ela paralisa uma unidade inimiga."),
     ("307", "Nossos DRUIDAS desenvolveram um escudo psíquico! *Nossas UNIDADES sofrem 25% menos dano da magia NOVA."),
     ("309", "Descobrimos a magia do ESPELHO! *Ela cria uma cópia temporária de uma unidade."),

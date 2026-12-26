@@ -412,7 +412,7 @@ fn the_novas_of_the_druids_do_more_damage() {
         h.alternate_progress(c)
     };
     assert_eq!(measured(RELIGION, &[5, 16], on_house), [vec![20; 3], vec![20, 21, 30]]);
-    // A druid's blow is none of it.
+    // A druid's blow has the 2 points of the first item (P6-68), and no more after the second.
     let blow = |c: &mut Ctx| {
         set_damage(c, DRUID, SOLDIER, 10);
         put(c, 1, HUMAN, DRUID, HERE);
@@ -421,20 +421,22 @@ fn the_novas_of_the_druids_do_more_damage() {
         apply_hit(c, 2, 1, 1, 0);
         100 - v.health(c)
     };
-    assert_eq!(measured(RELIGION, &[16], blow), [[10; 2], [10; 2]]);
+    assert_eq!(measured(RELIGION, &[4, 5, 16], blow), [vec![10; 4], vec![10, 10, 12, 12]]);
+    // Nobody else's blow has them.
+    assert_eq!(measured(RELIGION, &[16], |c| taken(c, SOLDIER, 5)), [[[5; 2]; 2]; 2]);
 }
 
 /// A nova cast and flown to its target: what the unit aimed at and the one beside it lose. The one aimed at
-/// takes the druid's blow (10), not the 40 points of the ini, under both rules.
+/// takes the druid's blow (10) under `original`, what the other takes under `fixed` (C49).
 #[test]
 fn a_nova_in_flight_carries_the_research_to_every_unit_it_hits() {
-    let cast_at = |druid, victims| {
+    let cast_on = |druid, victims, kind| {
         move |c: &mut Ctx| {
             DAMAGE_WEAPON_1D.set(c, 40);
-            set_damage(c, DRUID, SOLDIER, 10);
+            set_damage(c, DRUID, kind, 10);
             put(c, 1, druid, DRUID, HERE);
             let hit = [(2, HERE + 6), (3, HERE + 7)].map(|(slot, tile)| {
-                let v = put(c, slot, victims, SOLDIER, tile);
+                let v = put(c, slot, victims, kind, tile);
                 v.set_health(c, 100);
                 v.set_on_map(c, 1);
                 v
@@ -447,8 +449,14 @@ fn a_nova_in_flight_carries_the_research_to_every_unit_it_hits() {
         }
     };
     let plain = [10, 40];
-    assert_eq!(measured(RELIGION, &[5, 16], cast_at(HUMAN, OTHER)), [vec![plain; 3], vec![plain, [12, 42], [30, 60]]]);
-    assert_eq!(measured(RELIGION, &[7, 12], cast_at(OTHER, HUMAN)), [vec![plain; 3], vec![plain, [8, 30], [5, 20]]]);
+    let ours = measured(RELIGION, &[5, 16], cast_on(HUMAN, OTHER, SOLDIER));
+    assert_eq!(ours, [vec![plain; 3], vec![[40; 2], [42; 2], [60; 2]]]);
+    let on_us = measured(RELIGION, &[7, 12], cast_on(OTHER, HUMAN, SOLDIER));
+    assert_eq!(on_us, [vec![plain; 3], vec![[40; 2], [30; 2], [20; 2]]]);
+    // What is armoured by nature takes a quarter. A spyder is on more than one tile, and each is hit: one beside the
+    // target's here, and four.
+    let on_spyders = measured(RELIGION, &[16], cast_on(HUMAN, OTHER, SPYDER));
+    assert_eq!(on_spyders, [[[20, 40]; 2], [[20, 40], [30, 60]]]);
 }
 
 #[test]

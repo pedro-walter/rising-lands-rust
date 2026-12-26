@@ -4,6 +4,7 @@ use crate::layout::CAMPAIGN_MISSION;
 use crate::layout::misc::*;
 use crate::layout::objectives::{OBJECTIVE_GFX, RIVALS_IN_ZONE};
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use rl_mem::x86::flags;
 
 /// The current campaign mission ([`CAMPAIGN_MISSION`]), zero-extended into AX. The original
@@ -64,6 +65,9 @@ fn copy(ctx: &mut Ctx, dst: u32, src: u32) {
 /// with the mission number as two digits at offset 0xc, then for missions 9 (the rival name for
 /// [`RIVALS_IN_ZONE`] rivals) and 10, 12 and 17 (the name of the clan 1-3 that likes clan 0 least,
 /// the first on a tie) the rival's name from [`RIVAL_NAME_PTRS`], then the suffix.
+///
+/// The original goes by what the clans think now, so a mission begun again may have another map. With fix C50 it
+/// goes by what they thought when the mission before ended ([`crate::players::Players::saved`]), as at its first start.
 #[port(0x46c1b8, abi = "eax=mission:u8, edx=dest:u32", check = 0xb7cb_cbfe, clobbers = "eax, edx, eflags")]
 pub fn map_name(ctx: &mut Ctx, mission: u8, dest: u32) {
     copy(ctx, dest, MAP_NAME_PREFIX);
@@ -73,8 +77,12 @@ pub fn map_name(ctx: &mut Ctx, mission: u8, dest: u32) {
         9 => Some(RIVALS_IN_ZONE.get(ctx) as u32),
         10 | 12 | 17 => {
             let (mut lowest, mut clan) = (0x5a_i8, 1u32);
+            let at_start = ctx.rules().has(Fix::C50);
             for c in 1..4u32 {
-                let a = crate::diplomacy::attitude(ctx, c as u8, 0) as i8;
+                let a = match ctx.state().players.saved.get(c as usize) {
+                    Some(saved) if at_start => saved.attitude[0] as i8,
+                    _ => crate::diplomacy::attitude(ctx, c as u8, 0) as i8,
+                };
                 if lowest > a {
                     (lowest, clan) = (a, c);
                 }
@@ -176,6 +184,7 @@ mod tests {
     use super::*;
     use crate::layout::objectives::OBJECTIVE_GFX;
     use crate::port::testing::FlatBackend;
+    use crate::rules::{Profile, Rules};
 
     #[test]
     fn mission_is_zero_extended_with_zero_result_flags() {
@@ -228,6 +237,38 @@ mod tests {
         }
         map_name(&mut ctx, 12, dest);
         assert_eq!(ctx.host_cstr(dest), "\\World\\Monde12B.dat");
+    }
+
+    /// Clan 2 liked the player least when the mission began, clan 3 does now.
+    #[test]
+    fn a_mission_begun_again_keeps_its_map_under_fixed() {
+        for (profile, want) in [(Profile::Original, ["C", "C", "C"]), (Profile::Fixed, ["B", "B", "B"])] {
+            let mut b = FlatBackend::default();
+            b.rules = Rules::from(profile);
+            let mut ctx = b.ctx();
+            put_str(&mut ctx, MAP_NAME_PREFIX, "\\World\\Monde00");
+            put_str(&mut ctx, MAP_NAME_SUFFIX, ".dat");
+            for (i, n) in ["A", "B", "C", "D"].iter().enumerate() {
+                put_str(&mut ctx, 0x40_9000 + i as u32 * 8, n);
+                ctx.wr32(RIVAL_NAME_PTRS + i as u32 * 4, 0x40_9000 + i as u32 * 8);
+            }
+            crate::players::alloc_players(&mut ctx);
+            let think = |ctx: &mut Ctx, at: [i16; 3]| {
+                for (clan, at) in (1..).zip(at) {
+                    crate::layout::players::player(clan).set_attitude(ctx, 0, at);
+                }
+            };
+            think(&mut ctx, [10, -20, -5]);
+            crate::players::save_diplomacy(&mut ctx);
+            think(&mut ctx, [10, 30, -5]);
+            let names = [10, 12, 17].map(|mission| {
+                map_name(&mut ctx, mission, 0x40_a000);
+                ctx.host_cstr(0x40_a000)
+            });
+            let want: Vec<_> =
+                [10, 12, 17].iter().zip(want).map(|(m, v)| format!("\\World\\Monde{m}{v}.dat")).collect();
+            assert_eq!(names.to_vec(), want, "{profile:?}");
+        }
     }
 
     #[test]

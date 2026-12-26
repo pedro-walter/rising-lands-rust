@@ -127,6 +127,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-48 | Skirmish against computer clans on the network maps ("jogo personalizado"): engine done, menu open, next after P6-64 | P6-54, P6-52 | opus |
 | P6-65 | Researches that do nothing or do harm: make them work, `fixed` only (owner approved) | | opus |
 | P6-66 | Our menus and notices in the game's own look (look A in the menus, C during a mission) | | opus |
+| P6-68 | The druid's blow, the nova's target, the map of missions 10, 12, 17 (owner's picks) | P6-65, P6-64 | main |
 | P6-67 | The port, its owner and Claude in the credits | P6-66 | sonnet |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |
