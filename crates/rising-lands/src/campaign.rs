@@ -20,9 +20,9 @@ use std::time::{Duration, Instant, SystemTime};
 /// The screen of the game itself (0x10 is its pause menu).
 const GAME: u8 = 0x12;
 /// Told to the player when a save could not be written.
-pub const FAILED: &str = "NAO FOI POSSIVEL GRAVAR A PARTIDA";
+pub const FAILED: &str = "Não foi possível gravar a partida";
 /// Told after a load and at the start of a mission: the rules the game goes on by. Texts of the owner, 2026-12-23.
-pub const NOTICE: &str = "REGRAS DESTA CAMPANHA: ";
+pub const NOTICE: &str = "Regras desta campanha: ";
 /// The most a frame counts for: the time of a game that stood still is not time played.
 const LONGEST_FRAME: Duration = Duration::from_secs(1);
 
@@ -162,7 +162,7 @@ impl Keeper {
             }
             self.store();
             if self.fixed.is_none() && CAMPAIGN_MISSION.get(core) < NO_MISSION {
-                let rules = if core.rules.profile == Profile::Fixed { "CORRIGIDAS" } else { "ORIGINAIS" };
+                let rules = if core.rules.profile == Profile::Fixed { "corrigidas" } else { "originais" };
                 core.ui.toast(format!("{NOTICE}{rules}"));
             }
         }

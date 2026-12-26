@@ -4,6 +4,7 @@
 //! game's menu as the options are; what the player chooses is an [`Action`] for the driver, which has the files and
 //! the game. Nothing here writes.
 
+use crate::look::{self, Face, Ink, Pen, Rect, ink};
 use crate::{clock, options, overlay};
 use rl_game::campaign_menu;
 use rl_game::rules::{Profile, Rules};
@@ -21,62 +22,59 @@ const NEW: &str = "NOVA CAMPANHA";
 const CONTINUE: &str = "CONTINUAR CAMPANHA";
 const SAVES: &str = "JOGOS SALVOS";
 const DELETE: &str = "APAGAR CAMPANHA";
-const NAME: &str = "NOME";
-const RULES: &str = "REGRAS";
-const START: &str = "COMECAR";
+const NAME: &str = "Nome";
+const RULES: &str = "Regras";
+const START: &str = "COMEÇAR";
 const BACK: &str = "VOLTAR";
 /// The campaign of the saves from before there were campaigns: it has no name of its own.
-const OLDER: &str = "JOGOS SALVOS DE ANTES";
-const NO_NAME: &str = "CAMPANHA SEM NOME";
-const NONE_YET: [&str; 2] = ["AINDA NAO HA CAMPANHAS", "VOLTE E ESCOLHA NOVA CAMPANHA"];
+const OLDER: &str = "Jogos salvos de antes";
+const NO_NAME: &str = "Campanha sem nome";
+const NONE_YET: [&str; 2] = ["Ainda não há campanhas", "Volte e escolha NOVA CAMPANHA"];
 const GO_ON: &str = "CONTINUAR";
-const NOT_SAVED: &str = "AINDA SEM JOGO SALVO - COMECA NA MISSAO 1";
-const NO_SAVES: &str = "NENHUM JOGO SALVO";
+const NOT_SAVED: &str = "Ainda sem jogo salvo - começa na missão 1";
+const NO_SAVES: &str = "Nenhum jogo salvo";
 const ANOTHER: &str = "CARREGAR OUTRO JOGO SALVO";
-const AGAIN: &str = "JOGAR DE NOVO UMA MISSAO";
+const AGAIN: &str = "JOGAR DE NOVO UMA MISSÃO";
 /// Between the old campaign's name and the mission's number, in the name of the new one.
-const AGAIN_NAME: &str = " - missao ";
-const NO_MISSIONS: &str = "NENHUMA MISSAO PARA JOGAR DE NOVO";
-const NOT_BEGUN: &str = "ESTA CAMPANHA AINDA NAO COMECOU";
+const AGAIN_NAME: &str = " - missão ";
+/// The same in the names given before the game's fonts were used.
+const AGAIN_NAME_PLAIN: &str = " - missao ";
+const NO_MISSIONS: &str = "Nenhuma missão para jogar de novo";
+const NOT_BEGUN: &str = "Esta campanha ainda não começou";
 const NOT_KEPT: [&str; 2] =
-    ["O INICIO DAS MISSOES JOGADAS ANTES NAO FOI GUARDADO", "AS PROXIMAS QUE COMECAREM VAO APARECER AQUI"];
-const NOT_DELETABLE: &str = "OS JOGOS SALVOS DE ANTES NAO PODEM SER APAGADOS AQUI";
-const ASK: &str = "QUER MESMO APAGAR ESTA CAMPANHA?";
-const NO: &str = "NAO";
+    ["O início das missões jogadas antes não foi guardado", "As próximas que começarem vão aparecer aqui"];
+const NOT_DELETABLE: &str = "Os jogos salvos de antes não podem ser apagados aqui";
+const ASK: &str = "Quer mesmo apagar esta campanha?";
+const NO: &str = "NÃO";
 const YES: &str = "SIM, APAGAR";
-const KEPT: &str = "A PASTA DA CAMPANHA VAI PARA CAMPAIGNS/.DELETED - NENHUM ARQUIVO E DESTRUIDO";
-const RULES_LATER: &str = "PODEM SER MUDADAS DEPOIS NAS OPCOES (F10)";
+const KEPT: &str = "A pasta da campanha vai para campaigns/.deleted - nenhum arquivo é destruído";
+const RULES_LATER: &str = "Podem ser mudadas depois nas opções (F10)";
 
-const HELP_NEW: &str = "DIGITE O NOME - CIMA/BAIXO ESCOLHEM - ESQ/DIR MUDAM AS REGRAS - ENTER COMECA - ESC VOLTA";
-const HELP_LIST: &str = "CIMA/BAIXO ESCOLHEM - ENTER ABRE - DEL APAGA - ESC VOLTA";
-const HELP_SAVES: &str = "CIMA/BAIXO ESCOLHEM - ENTER CARREGA - ESC VOLTA";
-const HELP_DELETE: &str = "ESQ/DIR ESCOLHEM - ENTER CONFIRMA - ESC VOLTA";
-const HELP: &str = "CIMA/BAIXO ESCOLHEM - ENTER CONFIRMA - ESC VOLTA";
+const HELP_NEW: &str = "Digite o nome - Cima/Baixo escolhem - Esq/Dir mudam as regras - Enter começa - Esc volta";
+const HELP_LIST: &str = "Cima/Baixo escolhem - Enter abre - Del apaga - Esc volta";
+const HELP_SAVES: &str = "Cima/Baixo escolhem - Enter carrega - Esc volta";
+const HELP_DELETE: &str = "Esq/Dir escolhem - Enter confirma - Esc volta";
+const HELP: &str = "Cima/Baixo escolhem - Enter confirma - Esc volta";
 
-const EMPTY_NAME: &str = "DIGITE UM NOME PARA A CAMPANHA";
-const NAME_TAKEN: &str = "JA EXISTE UMA CAMPANHA COM ESSE NOME";
+const EMPTY_NAME: &str = "Digite um nome para a campanha";
+const NAME_TAKEN: &str = "Já existe uma campanha com esse nome";
 /// What the driver tells when an [`Action`] could not be done.
-pub const CREATE_FAILED: &str = "NAO FOI POSSIVEL CRIAR A CAMPANHA";
-pub const LOAD_FAILED: &str = "NAO FOI POSSIVEL ABRIR O JOGO SALVO";
-pub const DELETE_FAILED: &str = "NAO FOI POSSIVEL APAGAR A CAMPANHA";
+pub const CREATE_FAILED: &str = "Não foi possível criar a campanha";
+pub const LOAD_FAILED: &str = "Não foi possível abrir o jogo salvo";
+pub const DELETE_FAILED: &str = "Não foi possível apagar a campanha";
 
-const PANEL_W: usize = 640;
-const PANEL_H: usize = 440;
-/// The rows of a list: the first one's top, their height and how many show at once.
-const LIST_Y: usize = 56;
-const LIST_ROW: usize = 44;
+/// The column of the screens, in the middle of the frame. All heights below are from the title's top
+/// ([`look::wall_top`]), in a frame of 480 rows too.
+const COLUMN: i32 = 440;
+/// The rows of a list: how many show at once, the first one's top, and their height, for a list that has room and for
+/// a longer one.
 const LIST_SHOWN: usize = 7;
-const COUNT_Y: usize = 370;
-/// The line that tells an error, above the last button.
-const ERROR_Y: usize = 370;
-const BACK_Y: usize = 384;
-const HELP_Y: usize = 422;
-
-const BG: [u8; 4] = [20, 12, 8, 255];
-const GOLD: [u8; 4] = [220, 170, 90, 255];
-const TEXT: [u8; 4] = [230, 200, 140, 255];
-const DIM: [u8; 4] = [120, 90, 50, 255];
-const WHITE: [u8; 4] = [255, 255, 255, 255];
+const LIST_Y: i32 = 48;
+const LIST_ROW: [i32; 2] = [54, 42];
+/// The way back: under a list, and on the other pages.
+const BACK_Y: [i32; 2] = [346, 318];
+/// The line that tells an error, below the way back.
+const ERROR_BELOW: i32 = 18;
 
 /// What the player chose, for the driver to do. The screens stay until it says that it is done.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,7 +137,8 @@ impl Entry {
 
 /// The name of `old` without what playing a mission again has added to it.
 fn first_name(old: &str) -> &str {
-    let Some((name, rest)) = old.rsplit_once(AGAIN_NAME) else { return old };
+    let split = old.rsplit_once(AGAIN_NAME).or_else(|| old.rsplit_once(AGAIN_NAME_PLAIN));
+    let Some((name, rest)) = split else { return old };
     let number = rest.split_once(" (").map_or(rest, |r| r.0);
     if number.parse::<u8>().is_ok() { name } else { old }
 }
@@ -164,15 +163,6 @@ enum Page {
     Delete {
         of: usize,
     },
-}
-
-/// Where a click or Enter can go: a rectangle, from the panel's corner.
-#[derive(Clone, Copy)]
-struct Area {
-    x: usize,
-    y: usize,
-    w: usize,
-    h: usize,
 }
 
 /// What a screen answers to a key or a click.
@@ -202,41 +192,21 @@ pub struct Screens {
     error: Option<&'static str>,
 }
 
-/// `text` as the host's font can show it: capitals, without accents, and a question mark for what it has no letter for.
+/// `text` with a question mark for what the game's fonts have no letter for.
 fn shown(text: &str) -> String {
-    text.chars().map(|c| letter(c).unwrap_or('?')).collect()
+    text.chars().map(|c| if crate::cp1252(c).is_some_and(|b| b >= 0x20) { c } else { '?' }).collect()
 }
 
-/// The letter of the host's font for `c`.
-fn letter(c: char) -> Option<char> {
-    const ACCENTS: [(&str, char); 8] = [
-        ("ÁÀÂÃÄÅ", 'A'),
-        ("ÉÈÊË", 'E'),
-        ("ÍÌÎÏ", 'I'),
-        ("ÓÒÔÕÖ", 'O'),
-        ("ÚÙÛÜ", 'U'),
-        ("Ç", 'C'),
-        ("Ñ", 'N'),
-        ("Ý", 'Y'),
-    ];
-    let c = c.to_uppercase().next()?;
-    let c = ACCENTS.iter().find(|(from, _)| from.contains(c)).map_or(c, |a| a.1);
-    overlay::has_glyph(c).then_some(c)
-}
-
-/// `text`, cut to `max` letters with dots at its end.
-fn cut(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.into();
-    }
-    text.chars().take(max - 3).chain("...".chars()).collect()
+/// `text` in capitals without accents: names that differ in no more are one.
+fn plain(text: &str) -> String {
+    text.chars().map(|c| overlay::letter(c).unwrap_or('?')).collect()
 }
 
 fn kind(s: &Save) -> String {
     match s.kind {
-        _ if !s.in_campaign() => format!("JOGO PERSONALIZADO - {}", place(s)),
-        Kind::Checkpoint(_) => "INICIO DA MISSAO".into(),
-        Kind::Autosave(_) => "SALVAMENTO AUTOMATICO".into(),
+        _ if !s.in_campaign() => format!("Jogo personalizado - {}", place(s)),
+        Kind::Checkpoint(_) => "início da missão".into(),
+        Kind::Autosave(_) => "salvamento automático".into(),
         Kind::Slot(_) | Kind::Older(_) => place(s),
     }
 }
@@ -244,32 +214,32 @@ fn kind(s: &Save) -> String {
 /// Where a save of the player's own is, by its place in the game's list.
 fn place(s: &Save) -> String {
     match s.kind {
-        Kind::Slot(n) => format!("JOGO SALVO {}", n + 1),
-        Kind::Older(n) => format!("JOGO SALVO {} DE ANTES", n + 1),
+        Kind::Slot(n) => format!("jogo salvo {}", n + 1),
+        Kind::Older(n) => format!("jogo salvo {} de antes", n + 1),
         _ => String::new(),
     }
 }
 
-/// The two lines that say what a save is: the mission and the kind, then when it was made and what the game calls it.
+/// What a save is: the mission and the kind.
+fn what(s: &Save) -> String {
+    if s.in_campaign() { format!("Missão {} - {}", s.mission, kind(s)) } else { kind(s) }
+}
+
+/// The two lines that say what a save is: [`what`], then when it was made and what the game calls it.
 fn marker(s: &Save) -> (String, String) {
-    let first = if s.in_campaign() { format!("MISSAO {} - {}", s.mission, kind(s)) } else { kind(s) };
     let mut second = clock::local(s.modified);
     if matches!(s.kind, Kind::Slot(_) | Kind::Older(_)) && s.in_campaign() && !s.name.trim().is_empty() {
         second += &format!(" - {}", shown(&s.name));
     }
-    (first, second)
+    (what(s), second)
 }
 
 fn rules_text(rules: Option<Profile>) -> &'static str {
     match rules {
-        Some(Profile::Fixed) => "CORRIGIDAS",
-        Some(Profile::Original) => "ORIGINAIS",
+        Some(Profile::Fixed) => "Corrigidas",
+        Some(Profile::Original) => "Originais",
         None => "",
     }
-}
-
-fn origin(w: usize, h: usize) -> (usize, usize) {
-    (w.saturating_sub(PANEL_W) / 2, h.saturating_sub(PANEL_H) / 2)
 }
 
 impl Screens {
@@ -322,8 +292,8 @@ impl Screens {
 
     /// Whether a campaign shows under this name.
     fn taken(&self, name: &str) -> bool {
-        let name = shown(name.trim());
-        self.list.iter().any(|e| e.name().trim() == name) || name == OLDER
+        let name = plain(name.trim());
+        self.list.iter().any(|e| plain(e.name().trim()) == name) || name == plain(OLDER)
     }
 
     fn go(&mut self, page: Page, sel: usize) {
@@ -337,12 +307,7 @@ impl Screens {
         let e = &self.list[of];
         self.rules = e.campaign.rules.as_deref().and_then(Rules::parse).unwrap_or(self.new_rules);
         let own = e.campaign.name.trim();
-        let old = if !shown(own).trim().is_empty() {
-            first_name(own).to_string()
-        } else {
-            let name = e.name();
-            name[..1].to_string() + &name[1..].to_lowercase()
-        };
+        let old = if shown(own).trim().is_empty() { e.name() } else { first_name(own).to_string() };
         let name = |n: u32| {
             let end = if n == 1 { format!("{AGAIN_NAME}{mission}") } else { format!("{AGAIN_NAME}{mission} ({n})") };
             let start: String = old.chars().take(AGAIN_NAME_MAX - end.chars().count()).collect();
@@ -370,27 +335,38 @@ impl Screens {
         }
     }
 
-    /// What can be chosen on the page, by its place: what shows of a list, then the way back.
-    fn areas(&self) -> Vec<(usize, Area)> {
-        let wide = |y: usize, h: usize| Area { x: 20, y, w: PANEL_W - 40, h };
-        let back = Area { x: 240, y: BACK_Y, w: 160, h: 26 };
-        let mut v: Vec<Area> = match self.page {
+    /// The height of a row of the page's list.
+    fn row_height(&self) -> i32 {
+        LIST_ROW[usize::from(self.rows() > 5)]
+    }
+
+    fn back_y(&self) -> i32 {
+        BACK_Y[usize::from(!matches!(self.page, Page::List | Page::Saves { .. } | Page::Missions { .. }))]
+    }
+
+    /// What can be chosen on the page, by its place: what shows of a list, then the way back. The places are from the
+    /// middle of the frame and the title's top.
+    fn areas(&self) -> Vec<(usize, Rect)> {
+        let wide = |y: i32, h: i32| Rect::new(-COLUMN / 2, y, COLUMN, h);
+        let back = Rect::new(-80, self.back_y() - 5, 160, 25);
+        let mut v: Vec<Rect> = match self.page {
             Page::List | Page::Saves { .. } | Page::Missions { .. } => {
                 let shown = (self.top..self.rows()).take(LIST_SHOWN).enumerate();
-                let mut v: Vec<_> = shown.map(|(i, row)| (row, wide(LIST_Y + i * LIST_ROW, LIST_ROW - 4))).collect();
+                let row = self.row_height();
+                let mut v: Vec<_> = shown.map(|(i, n)| (n, wide(LIST_Y - 3 + i as i32 * row, row - 1))).collect();
                 v.push((self.rows(), back));
                 return v;
             }
-            Page::New { .. } => vec![wide(70, 44), wide(130, 44), Area { x: 200, y: 300, w: 240, h: 40 }],
+            Page::New { .. } => vec![wide(64, 60), wide(146, 50), Rect::new(-120, 274, 240, 30)],
             Page::Campaign { of } => {
-                let mut v = vec![wide(64, 84), wide(160, 44), wide(216, 44)];
+                let mut v = vec![wide(56, 70), wide(136, 28), wide(166, 28)];
                 if self.list[of].campaign.deletable() {
-                    v.push(wide(272, 44));
+                    v.push(wide(196, 28));
                 }
                 v
             }
             Page::Delete { .. } => {
-                return vec![(0, Area { x: 60, y: 260, w: 240, h: 44 }), (1, Area { x: 340, y: 260, w: 240, h: 44 })];
+                return vec![(0, Rect::new(-200, 216, 180, 36)), (1, Rect::new(20, 216, 180, 36))];
             }
         };
         v.push(back);
@@ -430,7 +406,7 @@ impl Screens {
         if !self.naming() {
             return;
         }
-        for c in text.chars().filter(|&c| letter(c).is_some()) {
+        for c in text.chars().filter(|&c| overlay::letter(c).is_some()) {
             if self.name.chars().count() < self.name_max() {
                 self.name.push(c);
                 self.error = None;
@@ -534,12 +510,8 @@ impl Screens {
     }
 
     fn at(&self, w: usize, h: usize, x: i32, y: i32) -> Option<usize> {
-        let (px, py) = origin(w, h);
-        let inside = |a: &Area| {
-            let (left, top) = ((px + a.x) as i32, (py + a.y) as i32);
-            (left..left + a.w as i32).contains(&x) && (top..top + a.h as i32).contains(&y)
-        };
-        self.areas().iter().find(|(_, a)| inside(a)).map(|(i, _)| *i)
+        let (x, y) = (x - w as i32 / 2, y - look::wall_top(h));
+        self.areas().iter().find(|(_, a)| a.has(x, y)).map(|(i, _)| *i)
     }
 
     /// The pointer moved to (x, y) of a `w` x `h` frame.
@@ -562,25 +534,9 @@ impl Screens {
         }
     }
 
-    pub fn draw(&self, rgba: &mut [u8], w: usize, h: usize) {
-        let mut c = Canvas { rgba, w, at: origin(w, h) };
-        c.fill(0, 0, PANEL_W.min(w), PANEL_H, BG);
-        c.fill(0, 0, PANEL_W.min(w), 2, GOLD);
-        c.fill(0, PANEL_H - 2, PANEL_W.min(w), 2, GOLD);
-        for (i, a) in self.areas() {
-            c.frame(a, if i == self.sel { GOLD } else { DIM });
-        }
-        if !matches!(self.page, Page::Delete { .. }) {
-            c.centred(BACK_Y + 6, BACK, 2, self.colour(self.choices() - 1));
-        }
-        let help = match self.page {
-            Page::New { .. } => HELP_NEW,
-            Page::List => HELP_LIST,
-            Page::Saves { .. } => HELP_SAVES,
-            Page::Delete { .. } => HELP_DELETE,
-            Page::Campaign { .. } | Page::Missions { .. } => HELP,
-        };
-        c.centred(HELP_Y, help, 1, TEXT);
+    pub fn draw(&self, pen: &mut Pen) {
+        pen.wall(true);
+        let mut c = Canvas { cx: pen.w as i32 / 2, top: look::wall_top(pen.h), pen };
         match self.page {
             Page::New { again } => self.draw_new(&mut c, again.map(|a| a.1)),
             Page::List => self.draw_list(&mut c),
@@ -589,136 +545,167 @@ impl Screens {
             Page::Missions { of } => self.draw_missions(&mut c, &self.list[of]),
             Page::Delete { of } => self.draw_delete(&mut c, &self.list[of]),
         }
-        if let Some(e) = self.error {
-            c.fill(20, ERROR_Y - 6, PANEL_W - 40, 18, BG);
-            c.centred(ERROR_Y - 6, e, 2, WHITE);
+        if !matches!(self.page, Page::Delete { .. }) {
+            c.centred(self.back_y(), BACK, Face::Entry, self.ink(self.choices() - 1));
         }
+        if let Some(e) = self.error {
+            c.centred(self.back_y() + ERROR_BELOW, e, Face::Head, Ink::Plain);
+        }
+        c.pen.help(match self.page {
+            Page::New { .. } => HELP_NEW,
+            Page::List => HELP_LIST,
+            Page::Saves { .. } => HELP_SAVES,
+            Page::Delete { .. } => HELP_DELETE,
+            Page::Campaign { .. } | Page::Missions { .. } => HELP,
+        });
     }
 
-    /// The colour of the text of choice `i`.
-    fn colour(&self, i: usize) -> [u8; 4] {
-        if i == self.sel { WHITE } else { TEXT }
+    /// The ink of choice `i`.
+    fn ink(&self, i: usize) -> Ink {
+        ink(i == self.sel)
     }
 
     fn draw_new(&self, c: &mut Canvas, again: Option<u8>) {
         let rules = self.locked.unwrap_or(self.rules).profile;
-        c.centred(16, NEW, 3, WHITE);
-        c.text(34, 85, NAME, 2, self.colour(0));
-        c.text(160, 85, &format!("{}_", shown(&self.name)), 2, WHITE);
-        c.text(34, 145, RULES, 2, self.colour(1));
-        c.text(160, 145, rules_text(Some(rules)), 2, if self.locked.is_some() { DIM } else { WHITE });
+        c.title(NEW);
+        c.centred(67, NAME, Face::Entry, Ink::Dim);
+        c.centred(93, &format!("{}_", shown(&self.name)), Face::Head, self.ink(0));
+        c.pen.underline(c.cx - 150, c.top + 116, 300);
+        c.centred(149, RULES, Face::Entry, Ink::Dim);
+        let ink = if self.locked.is_some() { Ink::Dim } else { self.ink(1) };
+        c.pen.stepper(c.cx, c.top + 171, rules_text(Some(rules)), ink);
         let mut notes = vec![options::RULES_NOTE];
         notes.push(if self.locked.is_some() { options::FROM_ENV } else { RULES_LATER });
         if rules == Profile::Original {
             notes.push(options::ORIGINAL_FREEZES);
         }
         for (i, note) in notes.iter().enumerate() {
-            c.centred(196 + i * 18, note, 1, if i == 0 { TEXT } else { GOLD });
+            let ink = if i == 1 { Ink::Dim } else { Ink::Plain };
+            c.centred(200 + i as i32 * 17, note, Face::Note, ink);
         }
         if let Some(mission) = again {
-            c.centred(262, &format!("COMECA NA MISSAO {mission} - A OUTRA CAMPANHA NAO MUDA"), 2, TEXT);
+            c.centred(254, &again_note(mission), Face::Entry, Ink::Plain);
         }
-        c.centred(313, START, 2, self.colour(2));
+        c.centred(279, START, Face::Head, self.ink(2));
     }
 
     /// The lines of a list that show, and which they are if that is not all.
-    fn draw_rows(&self, c: &mut Canvas, line: impl Fn(usize) -> (String, String, &'static str)) {
+    fn draw_rows(&self, c: &mut Canvas, line: impl Fn(usize) -> Row) {
+        let (left, right) = (c.cx - COLUMN / 2, c.cx + COLUMN / 2);
         let n = self.rows();
         for (i, row) in (self.top..n).take(LIST_SHOWN).enumerate() {
-            let y = LIST_Y + i * LIST_ROW;
-            let (first, second, right) = line(row);
-            c.text(30, y + 6, &first, 2, self.colour(row));
-            c.text(30, y + 27, &second, 1, if row == self.sel { TEXT } else { GOLD });
-            c.text(PANEL_W - 30 - overlay::text_width(right, 1), y + 27, right, 1, DIM);
+            let y = c.top + LIST_Y + i as i32 * self.row_height();
+            let Row { first, second, right: [above, below] } = line(row);
+            let look = c.pen.look;
+            // What stands at the right is always whole; the rest gets what is left.
+            let room = |t: &str| COLUMN - if t.is_empty() { 0 } else { look.width(t, Face::Note) + 12 };
+            let (first, face) = look.fit(&first, Face::Head, room(&above));
+            c.pen.text(left, y + (look.line(Face::Head) - look.line(face)) / 2, &first, face, self.ink(row));
+            c.pen.right(right, y + 3, &above, Face::Note, Ink::Dim);
+            let (second, face) = look.fit(&second, Face::Note, room(&below));
+            c.pen.text(left, y + 21, &second, face, Ink::Plain);
+            c.pen.right(right, y + 21, &below, Face::Note, Ink::Dim);
         }
         if n > LIST_SHOWN {
-            c.centred(COUNT_Y, &format!("{} A {} DE {n}", self.top + 1, (self.top + LIST_SHOWN).min(n)), 1, TEXT);
+            let which = format!("{} a {} de {n}", self.top + 1, (self.top + LIST_SHOWN).min(n));
+            c.pen.right(right, c.top + self.back_y(), &which, Face::Note, Ink::Dim);
         }
     }
 
     fn draw_list(&self, c: &mut Canvas) {
-        c.centred(16, CONTINUE, 3, WHITE);
+        c.title(CONTINUE);
         if self.list.is_empty() {
             for (i, t) in NONE_YET.iter().enumerate() {
-                c.centred(180 + i * 30, t, 2, TEXT);
+                c.centred(140 + i as i32 * 26, t, Face::Entry, Ink::Plain);
             }
         }
         self.draw_rows(c, |row| {
             let e = &self.list[row];
-            let last = e.newest().map_or(NOT_SAVED.into(), |s| {
-                let m = marker(s);
-                format!("{} - {}", m.0, m.1)
-            });
-            (cut(&e.name(), 48), cut(&last, 80), rules_text(profile(&e.campaign)))
+            let (second, when) =
+                e.newest().map_or((NOT_SAVED.into(), String::new()), |s| (what(s), clock::local(s.modified)));
+            Row { first: e.name(), second, right: [rules_text(profile(&e.campaign)), &when].map(String::from) }
         });
     }
 
     fn draw_campaign(&self, c: &mut Canvas, e: &Entry) {
-        c.centred(16, &cut(&e.name(), 33), 3, WHITE);
-        c.centred(74, GO_ON, 2, self.colour(0));
+        c.title(&e.name());
+        c.centred(62, GO_ON, Face::Head, self.ink(0));
         match e.newest().map(marker) {
             Some((first, second)) => {
-                c.centred(98, &first, 2, GOLD);
-                c.centred(122, &cut(&second, 48), 2, GOLD);
+                c.centred(86, &first, Face::Entry, Ink::Plain);
+                c.centred(104, &second, Face::Entry, Ink::Dim);
             }
-            None => c.centred(106, NOT_SAVED, 2, GOLD),
+            None => c.centred(94, NOT_SAVED, Face::Entry, Ink::Plain),
         }
-        c.centred(175, ANOTHER, 2, self.colour(1));
-        c.centred(231, AGAIN, 2, self.colour(2));
+        c.centred(142, ANOTHER, Face::Entry, self.ink(1));
+        c.centred(172, AGAIN, Face::Entry, self.ink(2));
         if e.campaign.deletable() {
-            c.centred(287, DELETE, 2, self.colour(3));
+            c.centred(202, DELETE, Face::Entry, self.ink(3));
         } else {
-            c.centred(287, NOT_DELETABLE, 1, DIM);
+            c.centred(202, NOT_DELETABLE, Face::Note, Ink::Dim);
         }
         if let Some(p) = profile(&e.campaign) {
-            c.centred(336, &format!("{}{}", crate::campaign::NOTICE, rules_text(Some(p))), 2, TEXT);
+            let rules = format!("{}{}", crate::campaign::NOTICE, rules_text(Some(p)).to_lowercase());
+            c.centred(256, &rules, Face::Entry, Ink::Dim);
         }
     }
 
     fn draw_saves(&self, c: &mut Canvas, e: &Entry) {
-        c.centred(10, SAVES, 3, WHITE);
-        c.centred(38, &cut(&e.name(), 60), 1, GOLD);
+        c.title(SAVES);
+        c.centred(29, &e.name(), Face::Note, Ink::Dim);
         if e.saves.is_empty() {
-            c.centred(180, NO_SAVES, 2, TEXT);
+            c.centred(140, NO_SAVES, Face::Entry, Ink::Plain);
         }
-        self.draw_rows(c, |row| {
-            let (first, second) = marker(&e.saves[row]);
-            (first, second, "")
-        });
+        self.draw_rows(c, |row| Row::of(&e.saves[row]));
     }
 
     fn draw_missions(&self, c: &mut Canvas, e: &Entry) {
-        c.centred(10, AGAIN, 3, WHITE);
-        c.centred(38, &cut(&e.name(), 60), 1, GOLD);
+        c.title(AGAIN);
+        c.centred(29, &e.name(), Face::Note, Ink::Dim);
         let missions = e.missions();
         if missions.is_empty() {
-            c.centred(160, NO_MISSIONS, 2, TEXT);
+            c.centred(120, NO_MISSIONS, Face::Entry, Ink::Plain);
             let why = if e.saves.is_empty() { &[NOT_BEGUN][..] } else { &NOT_KEPT };
             for (i, t) in why.iter().enumerate() {
-                c.centred(200 + i * 30, t, 2, GOLD);
+                c.centred(160 + i as i32 * 26, t, Face::Entry, Ink::Dim);
             }
         }
-        self.draw_rows(c, |row| {
-            let (first, second) = marker(missions[row]);
-            (first, second, "")
-        });
+        self.draw_rows(c, |row| Row::of(missions[row]));
     }
 
     fn draw_delete(&self, c: &mut Canvas, e: &Entry) {
-        c.centred(16, DELETE, 3, WHITE);
-        c.centred(80, ASK, 2, TEXT);
-        c.centred(120, &cut(&e.name(), 33), 3, WHITE);
-        let missions = e.newest().map_or(NOT_SAVED.into(), |s| {
+        c.title(DELETE);
+        c.centred(60, ASK, Face::Entry, Ink::Plain);
+        c.centred(88, &e.name(), Face::Head, Ink::Plain);
+        let last = e.newest().map_or(NOT_SAVED.into(), |s| {
             let m = marker(s);
             format!("{} - {}", m.0, m.1)
         });
-        c.centred(160, &cut(&missions, 100), 1, GOLD);
-        c.centred(178, &format!("{SAVES}: {}", e.saves.len()), 1, GOLD);
-        c.centred(214, KEPT, 1, TEXT);
-        for (x, i, t) in [(180, 0, NO), (460, 1, YES)] {
-            c.text(x - overlay::text_width(t, 2) / 2, 275, t, 2, self.colour(i));
+        c.centred(118, &last, Face::Note, Ink::Dim);
+        c.centred(135, &format!("Jogos salvos: {}", e.saves.len()), Face::Note, Ink::Dim);
+        c.pen.lines(c.cx, c.top + 165, KEPT, Face::Note, Ink::Plain, COLUMN);
+        for (x, i, t) in [(-110, 0, NO), (110, 1, YES)] {
+            c.pen.centred(c.cx + x, c.top + 224, t, Face::Head, self.ink(i));
         }
     }
+}
+
+/// A row of a list: two lines, and what stands at the right of each.
+struct Row {
+    first: String,
+    second: String,
+    right: [String; 2],
+}
+
+impl Row {
+    fn of(s: &Save) -> Row {
+        let (first, second) = marker(s);
+        Row { first, second, right: Default::default() }
+    }
+}
+
+fn again_note(mission: u8) -> String {
+    format!("Começa na missão {mission} - a outra campanha não muda")
 }
 
 /// The rules a campaign is played by, once they are settled.
@@ -726,32 +713,21 @@ fn profile(c: &Campaign) -> Option<Profile> {
     c.rules.as_deref().and_then(Rules::parse).map(|r| r.profile)
 }
 
-/// The panel on a frame: places are from its corner.
-struct Canvas<'a> {
-    rgba: &'a mut [u8],
-    w: usize,
-    at: (usize, usize),
+/// The column of a screen: heights are from the title's top.
+struct Canvas<'a, 'b> {
+    pen: &'a mut Pen<'b>,
+    cx: i32,
+    top: i32,
 }
 
-impl Canvas<'_> {
-    fn fill(&mut self, x: usize, y: usize, w: usize, h: usize, colour: [u8; 4]) {
-        overlay::fill_rect(self.rgba, self.w, self.at.0 + x, self.at.1 + y, w, h, colour);
+impl Canvas<'_, '_> {
+    fn title(&mut self, text: &str) {
+        self.pen.title(self.cx, self.top, text);
     }
 
-    /// The edge of a rectangle.
-    fn frame(&mut self, a: Area, colour: [u8; 4]) {
-        self.fill(a.x, a.y, a.w, 1, colour);
-        self.fill(a.x, a.y + a.h - 1, a.w, 1, colour);
-        self.fill(a.x, a.y, 1, a.h, colour);
-        self.fill(a.x + a.w - 1, a.y, 1, a.h, colour);
-    }
-
-    fn text(&mut self, x: usize, y: usize, t: &str, scale: usize, colour: [u8; 4]) {
-        overlay::draw_text(self.rgba, self.w, self.at.0 + x, self.at.1 + y, t, scale, colour);
-    }
-
-    fn centred(&mut self, y: usize, t: &str, scale: usize, colour: [u8; 4]) {
-        self.text(PANEL_W.saturating_sub(overlay::text_width(t, scale)) / 2, y, t, scale, colour);
+    /// In the middle, as wide as the frames of 640 columns have room for.
+    fn centred(&mut self, y: i32, text: &str, face: Face, ink: Ink) {
+        self.pen.fitted(self.cx, self.top + y, text, face, ink, 600);
     }
 }
 
