@@ -15,7 +15,7 @@
 //! Needs lockstep mode (`RL_LOCKSTEP`). Local data: never commit it.
 
 use crate::core::{Core, rd32};
-use crate::lockstep::{hash_range, hashed_ranges, screen_hash, screen_ppm, state_dump, state_hash};
+use crate::lockstep::{hash_range, hashed_ranges, screen_hash, screen_ppm, state_dump, state_hash, with_extra};
 use rl_game::layout::multiplayer::{LOBBY_COUNT, LOCAL_HEAP, LOCAL_STATE, LocalHeap};
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
@@ -154,7 +154,7 @@ pub fn local_ranges(c: &Core, hashed: &[(u32, u32)]) -> Vec<(u32, u32)> {
 
 /// The state hash without the local ranges.
 pub fn shared_hash(c: &Core) -> u64 {
-    hash_ranges(c, &shared_ranges(c, &hashed_ranges(c)))
+    with_extra(c, hash_ranges(c, &shared_ranges(c, &hashed_ranges(c))))
 }
 
 /// `all` (the game's memory, [`crate::lockstep::game_ranges`]) less what is local now.

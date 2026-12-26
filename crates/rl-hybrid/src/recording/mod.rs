@@ -124,7 +124,7 @@ impl Drop for Writing {
 fn hashes(core: &mut Core) -> FrameHash {
     let image = core.image.clone();
     core.with_memory(|c| FrameHash {
-        state: lockstep::hash_of(c, &lockstep::game_ranges(c, &image, true)),
+        state: lockstep::with_extra(c, lockstep::hash_of(c, &lockstep::game_ranges(c, &image, true))),
         screen: lockstep::screen_hash(c),
     })
 }

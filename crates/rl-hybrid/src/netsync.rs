@@ -32,10 +32,12 @@
 //! pause, short on a LAN). Nothing here runs outside a session: replays and scenarios are offline.
 
 use crate::core::{Core, rd_bytes, rd_cstr, rd32, wr32};
+use crate::lockstep::with_extra;
 use crate::mp::{STEP_COUNTER, cut, hash_ranges, shared_ranges};
 use rl_game::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, CONTROLLER_NONE};
 use rl_game::players;
 use rl_game::port::{AiNotice, AiTick};
+use rl_game::savegame::extra::Extra;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -108,6 +110,7 @@ struct AiSnapshot {
     heap: HeapMark,
     /// The memory of what structs own: their changes are not in the write log.
     moved: (Ranges, Vec<u8>),
+    extra: Extra,
     /// `RL_MP_AI_CHECK=1`: the whole game memory as well, to check the write log against.
     full: Option<(Ranges, Vec<u8>)>,
 }
@@ -270,7 +273,7 @@ pub fn end_frame(core: &mut Core) {
     } else if n.config.every != 0 && counter.is_multiple_of(n.config.every) {
         let h = core.with_memory(|c| {
             let all = crate::lockstep::game_ranges(c, &c.netsync.image, true);
-            hash_ranges(c, &shared_ranges(c, &all))
+            with_extra(c, hash_ranges(c, &shared_ranges(c, &all)))
         });
         if host {
             let n = ns(core);
@@ -462,8 +465,9 @@ pub fn ai_tick_begin(core: &mut Core, clan: u8) -> AiTick {
         let check = std::env::var("RL_MP_AI_CHECK").is_ok_and(|v| v == "1");
         let (moved, full) = core.with_memory(|c| (moved_now(c), check.then(|| memory_now(c, false))));
         let heap = heap_mark(core);
+        let extra = core.bridge.extra().clone();
         let n = ns(core);
-        n.ai_snapshot = Some(AiSnapshot { clan, heap, moved, full });
+        n.ai_snapshot = Some(AiSnapshot { clan, heap, moved, extra, full });
         n.ai_writes = Some(Vec::with_capacity(4096));
         n.ai_notices_out.clear();
         n.ai_stats.micros += t0.elapsed().as_micros() as u64;
@@ -483,7 +487,7 @@ pub fn ai_tick_begin(core: &mut Core, clan: u8) -> AiTick {
     n.ai_deltas.retain(|d| d.0 >= step);
     let t1 = Instant::now();
     match parse_ai_delta(&f) {
-        Some((notices, spans)) => {
+        Some((notices, extra, spans)) => {
             for n in &notices {
                 eprintln!(
                     "[mp] step {step}: computer clan {clan} tells clan {}: message {:#x} {:#x}{}",
@@ -494,6 +498,9 @@ pub fn ai_tick_begin(core: &mut Core, clan: u8) -> AiTick {
                 );
             }
             ns(core).ai_notices_in = notices;
+            if let Some(extra) = extra {
+                *core.bridge.extra_mut() = extra;
+            }
             let mut bytes = 0u64;
             core.with_memory(|c| {
                 for (lo, data) in &spans {
@@ -572,7 +579,8 @@ fn send_ai_tick(core: &mut Core, clan: u8) {
             n.clan, n.kind, n.value
         );
     }
-    let f = ai_delta_frame(step, clan, &notices, &spans);
+    let extra = Some(core.bridge.extra()).filter(|e| **e != before.extra);
+    let f = ai_delta_frame(step, clan, &notices, extra, &spans);
     send(core, &f);
     let s = &mut ns(core).ai_stats;
     s.ticks += 1;
@@ -688,8 +696,15 @@ fn changed(old: &[(u32, u32)], before: &[u8], ranges: &[(u32, u32)], after: &[u8
 }
 
 /// A computer clan frame: `AI_DELTA`, step, clan, the notices (a count, then clan, kind, value and
-/// slots each), the raw length, then the spans (address, length, bytes) deflated.
-fn ai_delta_frame(step: u32, clan: u8, notices: &[AiNotice], spans: &[(u32, Vec<u8>)]) -> Vec<u8> {
+/// slots each), what the game has besides its memory if the tick changed that ([`extra_out`]), the raw length, then the
+/// spans (address, length, bytes) deflated.
+fn ai_delta_frame(
+    step: u32,
+    clan: u8,
+    notices: &[AiNotice],
+    extra: Option<&Extra>,
+    spans: &[(u32, Vec<u8>)],
+) -> Vec<u8> {
     let mut raw = Vec::new();
     for (lo, d) in spans {
         raw.extend_from_slice(&lo.to_le_bytes());
@@ -705,13 +720,34 @@ fn ai_delta_frame(step: u32, clan: u8, notices: &[AiNotice], spans: &[(u32, Vec<
         f.extend_from_slice(&n.value.to_le_bytes());
         f.push(n.slots as u8);
     }
+    extra_out(&mut f, extra);
     f.extend_from_slice(&(raw.len() as u32).to_le_bytes());
     f.extend_from_slice(&miniz_oxide::deflate::compress_to_vec(&raw, 1));
     f
 }
 
-/// The notices and spans of a computer clan frame.
-type AiDelta = (Vec<AiNotice>, Vec<(u32, Vec<u8>)>);
+/// Puts what a game has besides its memory ([`rl_game::savegame::extra`]) into a frame: a length, 0 for none told, and
+/// the block.
+fn extra_out(f: &mut Vec<u8>, extra: Option<&Extra>) {
+    let block = extra.map(Extra::to_bytes).unwrap_or_default();
+    f.extend_from_slice(&(block.len() as u32).to_le_bytes());
+    f.extend_from_slice(&block);
+}
+
+/// Takes it from the frame at `at`, and answers where the frame goes on. Every peer has the same build, so a block with
+/// something unknown is a bad frame.
+fn extra_in(f: &[u8], at: usize) -> Option<(Option<Extra>, usize)> {
+    let len = u32_at(f, at)? as usize;
+    let block = f.get(at + 4..)?.get(..len)?;
+    let extra = match len {
+        0 => None,
+        _ => Some(Extra::from_bytes(block).ok().filter(|e| e.1.is_empty())?.0),
+    };
+    Some((extra, at + 4 + len))
+}
+
+/// The notices, [`extra_in`] and the spans of a computer clan frame.
+type AiDelta = (Vec<AiNotice>, Option<Extra>, Vec<(u32, Vec<u8>)>);
 fn parse_ai_delta(f: &[u8]) -> Option<AiDelta> {
     let count = *f.get(6)? as usize;
     let mut notices = Vec::with_capacity(count);
@@ -719,7 +755,7 @@ fn parse_ai_delta(f: &[u8]) -> Option<AiDelta> {
         let n = f.get(7 + i * 5..12 + i * 5)?;
         notices.push(AiNotice { clan: n[0], kind: n[1], value: u16::from_le_bytes([n[2], n[3]]), slots: n[4] != 0 });
     }
-    let at = 7 + count * 5;
+    let (extra, at) = extra_in(f, 7 + count * 5)?;
     let len = u32_at(f, at)? as usize;
     let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(f.get(at + 4..)?, len).ok()?;
     if raw.len() != len {
@@ -732,7 +768,7 @@ fn parse_ai_delta(f: &[u8]) -> Option<AiDelta> {
         out.push((lo, raw.get(p + 8..p + 8 + n)?.to_vec()));
         p += 8 + n;
     }
-    Some((notices, out))
+    Some((notices, extra, out))
 }
 
 /// The host: the peers' hashes against its own; a mismatch asks for a resync.
@@ -777,6 +813,7 @@ fn resync(core: &mut Core, host: bool, step: u32) {
         let packed = miniz_oxide::deflate::compress_to_vec(&raw, 1);
         let mut f = vec![SNAPSHOT];
         f.extend_from_slice(&step.to_le_bytes());
+        extra_out(&mut f, Some(core.bridge.extra()));
         f.extend_from_slice(&(ranges.len() as u32).to_le_bytes());
         for &(lo, hi) in &ranges {
             f.extend_from_slice(&lo.to_le_bytes());
@@ -828,7 +865,7 @@ fn resync(core: &mut Core, host: bool, step: u32) {
 /// Writes a snapshot frame over our memory if it covers our `ranges`: the bytes that differed and
 /// their spans (ends `[lo, hi)`, merged when less than 16 bytes apart).
 fn load(core: &mut Core, f: &[u8], ranges: &[(u32, u32)]) -> Result<(usize, Vec<(u32, u32)>), String> {
-    let (theirs, raw) = parse_snapshot(f).ok_or("a bad snapshot frame")?;
+    let (extra, theirs, raw) = parse_snapshot(f).ok_or("a bad snapshot frame")?;
     if theirs != ranges {
         return Err(format!(
             "the memory layout differs ({} shared ranges here, {} on the host; the heap is not the same)",
@@ -836,6 +873,7 @@ fn load(core: &mut Core, f: &[u8], ranges: &[(u32, u32)]) -> Result<(usize, Vec<
             theirs.len()
         ));
     }
+    *core.bridge.extra_mut() = extra;
     let mut spans: Vec<(u32, u32)> = Vec::new();
     let (mut at, mut bytes) = (0usize, 0usize);
     for &(lo, hi) in ranges {
@@ -865,10 +903,11 @@ fn load(core: &mut Core, f: &[u8], ranges: &[(u32, u32)]) -> Result<(usize, Vec<
 /// Memory ranges `[lo, hi)`, in address order.
 type Ranges = Vec<(u32, u32)>;
 
-/// A snapshot frame's ranges and memory.
-fn parse_snapshot(f: &[u8]) -> Option<(Ranges, Vec<u8>)> {
-    let count = u32_at(f, 5)? as usize;
-    let mut p = 9;
+/// What a snapshot frame has besides memory, its ranges and their memory.
+fn parse_snapshot(f: &[u8]) -> Option<(Extra, Ranges, Vec<u8>)> {
+    let (extra, at) = extra_in(f, 5)?;
+    let count = u32_at(f, at)? as usize;
+    let mut p = at + 4;
     let mut ranges = Vec::with_capacity(count.min(1 << 16));
     for _ in 0..count {
         ranges.push((u32_at(f, p)?, u32_at(f, p + 4)?));
@@ -877,7 +916,7 @@ fn parse_snapshot(f: &[u8]) -> Option<(Ranges, Vec<u8>)> {
     let len = u32_at(f, p)? as usize;
     let raw = miniz_oxide::inflate::decompress_to_vec_with_limit(f.get(p + 4..)?, len).ok()?;
     let total: usize = ranges.iter().map(|(lo, hi)| hi.saturating_sub(*lo) as usize).sum();
-    (raw.len() == len && total == len).then_some((ranges, raw))
+    (raw.len() == len && total == len).then_some((extra?, ranges, raw))
 }
 
 /// A hash of the game files the simulation reads, as this copy reads them: the exe `exe`, its rule
@@ -961,6 +1000,11 @@ mod tests {
             let from = if self.hosting { 0 } else { 1 };
             self.other.borrow_mut().push_back(Event::Sync { from, data: data.to_vec() });
         }
+    }
+
+    /// Something that a game has besides its memory.
+    pub(super) fn queue(building: u16) -> Extra {
+        Extra { test: vec![rl_game::savegame::extra::TestQueue { building, units: vec![5, 6] }] }
     }
 
     pub(super) fn copy(hosting: bool, inbox: &Queue, other: &Queue) -> Core {
@@ -1221,10 +1265,12 @@ mod tests {
         assert_eq!(changed(&old, &before, &ranges, &after), want);
         let spans = vec![(0x101, vec![1, 0, 0, 0, 2]), (0x10f, vec![3])];
         let notices = [AiNotice { clan: 1, kind: 0x21, value: 0x25d, slots: true }];
-        let f = ai_delta_frame(7, 3, &notices, &spans);
-        assert_eq!((u32_at(&f, 1), f[5]), (Some(7), 3));
-        assert_eq!(parse_ai_delta(&f), Some((notices.to_vec(), spans)));
-        assert_eq!(parse_ai_delta(&f[..f.len() - 1]), None);
+        for extra in [None, Some(Extra::default()), Some(queue(4))] {
+            let f = ai_delta_frame(7, 3, &notices, extra.as_ref(), &spans);
+            assert_eq!((u32_at(&f, 1), f[5]), (Some(7), 3));
+            assert_eq!(parse_ai_delta(&f), Some((notices.to_vec(), extra, spans.clone())));
+            assert_eq!(parse_ai_delta(&f[..f.len() - 1]), None);
+        }
     }
 
     #[test]
@@ -1233,6 +1279,7 @@ mod tests {
         let packed = miniz_oxide::deflate::compress_to_vec(&raw, 1);
         let mut f = vec![SNAPSHOT];
         f.extend_from_slice(&7u32.to_le_bytes());
+        extra_out(&mut f, Some(&queue(4)));
         f.extend_from_slice(&2u32.to_le_bytes());
         for v in [0x1000u32, 0x1010, 0x2000, 0x2008] {
             f.extend_from_slice(&v.to_le_bytes());
@@ -1240,12 +1287,15 @@ mod tests {
         f.extend_from_slice(&24u32.to_le_bytes());
         let mut good = f.clone();
         good.extend_from_slice(&packed);
-        assert_eq!(parse_snapshot(&good), Some((vec![(0x1000, 0x1010), (0x2000, 0x2008)], raw.clone())));
+        assert_eq!(parse_snapshot(&good), Some((queue(4), vec![(0x1000, 0x1010), (0x2000, 0x2008)], raw.clone())));
         // The ranges say 24 bytes; 23 do not do.
         let mut short = f.clone();
         short[f.len() - 4] = 23;
         short.extend_from_slice(&miniz_oxide::deflate::compress_to_vec(&raw[..23], 1));
         assert_eq!(parse_snapshot(&short), None);
         assert_eq!(parse_snapshot(&good[..10]), None);
+        // One damaged byte of what is no memory.
+        good[30] ^= 1;
+        assert_eq!(parse_snapshot(&good), None);
     }
 }

@@ -131,8 +131,8 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-46 | Replay files for players: the engine and the screens (done) | P6-48, P6-66 | opus |
 | P6-50 | Network games through a relay server: a code instead of an open port (done) | | opus |
 | P6-69 | Do spells and new units make a network game drift? (in progress) | | opus |
-| P6-41 | Room for our own data behind a saved game (in progress) | P6-63 | opus |
-| P6-49 | Rally points, then production queues (study in progress; the details are for the owner) | P6-41, P6-63 | opus |
+| P6-41 | Room for our own data behind a saved game (done) | P6-63 | opus |
+| P6-49 | Rally points, then production queues (study done; waits for the owner's answers) | P6-41, P6-63 | opus |
 | P6-67 | The port, its owner and Claude in the credits (done) | P6-66 | sonnet |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |

@@ -5,6 +5,9 @@ recordings and the network still look at the original's addresses, so the struct
 look and reads itself again (**import**) afterwards. Either the struct or guest memory holds the truth, never both; using the
 struct at the wrong time panics. The original's memory (the **shadow**) stays allocated.
 
+State that the original does not have is a plain field of `State`. One that belongs to the game (P6-49: rally points, queues) goes into `State::extra` (`savegame/extra.rs`, P6-41), and with that
+into saved games, the state hashes and the network's check, resync and computer clans' ticks; a load and a new map clear it. An empty one changes no hash and no save.
+
 ## Steps for a slice
 
 1. The fields must be whole fields of `digest/table.rs`, with their addresses in `refs`. Split a field there first if it moves in two steps.

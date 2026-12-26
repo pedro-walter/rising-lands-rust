@@ -281,3 +281,22 @@ fn waits_hold_until_the_condition_is_met() {
     assert!(!steps.holds(&c));
     assert_eq!(steps, Wait::Steps(7));
 }
+
+/// P6-41: what the game has besides its memory counts in both hashes, and only if there is something.
+#[test]
+fn the_hashes_see_what_is_not_in_memory() {
+    use rl_game::savegame::extra::{Extra, TestQueue};
+    let mut c = traced_core();
+    let hashes = |c: &Core| [state_hash(c), shared_hash(c)];
+    let none = hashes(&c);
+    let queue = |building| Extra { test: vec![TestQueue { building, units: vec![1] }] };
+    *c.bridge.extra_mut() = queue(1);
+    let one = hashes(&c);
+    // Also while guest memory holds the truth, as when a frame is hashed.
+    assert_eq!(c.with_memory(|c| hashes(c)), one);
+    *c.bridge.extra_mut() = queue(2);
+    let two = hashes(&c);
+    assert!((0..2).all(|i| none[i] != one[i] && one[i] != two[i]));
+    *c.bridge.extra_mut() = Extra::default();
+    assert_eq!(hashes(&c), none);
+}

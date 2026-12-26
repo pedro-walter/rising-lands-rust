@@ -40,6 +40,26 @@ records, buildings, units (TBD). Render with `rl-tool map`. Tiles drawn magenta 
 markers (editor/special objects), not terrain.
 Savegame (`FUN_0046b88d`/`FUN_0046ac02`) order: 4x[64K,64K,64K], 128K, 64K, 64K, 64K, 3x16K, 80 bytes.
 
+### Our own data behind a saved game (P6-41, not the original's)
+
+Only when there is something to say; any other save is the original's to the byte. It begins where the original's data end; the original's loader (`0x46b88d`) reads by
+sizes and closes the file without a look at what follows, the slot list (`0x46bb3b`) reads the first 0x24 bytes. `crates/rl-game/src/savegame/extra.rs`; numbers are little-endian,
+checksums CRC-32.
+
+| bytes | what |
+|---|---|
+| 8 | `RL+DATA` and 0x1a |
+| 4 | version of this form: 1 |
+| 4 | length of all sections |
+| 4 | checksum of the 16 bytes before |
+| per section: 4, 4, 4 | tag, length of the content, checksum of tag, length and content |
+| | the content |
+
+* A section that this build does not know is left out, with a notice, and the next save is without it: kept, it would speak of a game that has gone on without it. The file itself stays as it is.
+* Damage anywhere (cut, a wrong checksum, a tag twice, a content that is none), or a later version: all of the block is left out, with a notice; the game loads. What follows the block is not looked at. A file cut within the first 8 bytes of the block loads without a notice.
+* A content that changes its form gets a new tag.
+* `TEST` is of the tests only: per line a building (u16), a count (u16) and that many bytes.
+
 ## TBD
 `.SND/.HED` (sound banks), `RISING.INI/.RUL/.SBL`, `EVENTS.INI`, `FONTE.FNT`,
 `.FLC` (standard Autodesk FLC) and `.AVI` (use ffmpeg / a Rust decoder).
