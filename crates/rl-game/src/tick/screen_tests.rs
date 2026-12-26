@@ -1077,6 +1077,21 @@ fn a_step_moves_everything_on() {
     SELECTION_BYTE.set(c, 1);
     s.tick();
     assert_eq!(burning(&s.ctx()), [2, 1]);
+    // With fix C51 on the pictures of all tiles too, not only of those a player looks at.
+    let edges = |s: &mut Stage| {
+        let c = &mut s.ctx();
+        for t in [inside, outside] {
+            c.wr16(TILE_IMAGES_PTR.get(c) + t * 2, 0x255);
+        }
+        s.tick();
+        let c = &s.ctx();
+        [inside, outside].map(|t| c.rd16(TILE_IMAGES_PTR.get(c) + t * 2))
+    };
+    assert_eq!(edges(&mut s), [0x251, 0x255]);
+    s.d.b.rules = Profile::Fixed.into();
+    assert_eq!(edges(&mut s), [0x251, 0x251]);
+    SELECTION_BYTE.set(&mut s.ctx(), 0);
+    assert_eq!(edges(&mut s), [0x251, 0x255], "alone it is as in the original");
 }
 
 const BARTER_PERIOD: u32 = 0x496f92;

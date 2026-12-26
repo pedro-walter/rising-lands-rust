@@ -228,3 +228,48 @@ fn a_rare_draw_marks_a_plant_tile() {
     animate_view_tiles(c, 5, 5);
     assert_eq!(c.rd8(TILE_CLASS_PTR.get(c) + 0x505), 0);
 }
+
+/// Fix C51: what 200 ticks make of a map with water and mud everywhere, looked at from (`x`, `y`) by a peer
+/// whose drawing has used up `drawn` entries of the shake table.
+fn animated_on_a_peer(x: u16, y: u16, drawn: u8) -> (Vec<u16>, Vec<u8>, Vec<u8>) {
+    let mut b = anim();
+    b.rules = crate::rules::Profile::Fixed.into();
+    let c = &mut b.ctx();
+    (VIEW_X.set(c, x), VIEW_Y.set(c, y));
+    for i in 0..0x100 {
+        SHAKE_TABLE.set(c, i, i as u8);
+    }
+    SHAKE_INDEX.set(c, drawn);
+    let (class, aux) = (TILE_CLASS_PTR.get(c), TILE_AUX_PTR.get(c));
+    for t in 0..0x1_0000u32 {
+        set_image(c, t, if t & 1 == 0 { 0x5d } else { 0x6d });
+        c.wr8(class + t, if t & 7 == 0 { 1 } else { 0 });
+        c.wr8(aux + t, 0);
+    }
+    for tick in 0..200 {
+        TICK_COUNTER.set(c, tick);
+        animate_all_tiles(c);
+        tiles::age_all_tiles(c);
+    }
+    assert_eq!(SHAKE_INDEX.get(c), drawn, "the shake table is the drawing's");
+    let images = (0..0x1_0000).map(|t| image(c, t)).collect();
+    let bytes = |at: u32| (0..0x1_0000).map(|t| c.rd8(at + t)).collect();
+    (images, bytes(class), bytes(aux))
+}
+
+#[test]
+fn in_a_network_game_the_tiles_move_alike_wherever_a_peer_looks() {
+    let (images, class, aux) = animated_on_a_peer(5, 5, 0);
+    assert!((images.clone(), class.clone(), aux.clone()) == animated_on_a_peer(200, 90, 77));
+    // As often as in the original: 1 in 64 ticks a still water tile begins its 16 ticks, 1 in 1024 a mud
+    // tile bubbles for 32, 1 in 4 of the 50 fourth ticks a tree moves on.
+    let share = |n: usize, of: usize| n * 1000 / of;
+    let water = images.iter().step_by(2).filter(|i| (0x95..=0x9c).contains(*i)).count();
+    assert!((150..=250).contains(&share(water, 0x8000)), "{water}");
+    let mud = class.iter().skip(1).step_by(2).filter(|c| **c == 0x1b).count();
+    assert!((20..=45).contains(&share(mud, 0x8000)), "{mud}");
+    for frame in 0..4 {
+        let trees = aux.iter().step_by(8).filter(|a| **a == frame).count();
+        assert!((200..=300).contains(&share(trees, 0x2000)), "{frame}: {trees}");
+    }
+}

@@ -57,8 +57,11 @@ fn local_heap_ranges_follow_the_pointers_in_the_image() {
         clan4,
         first,
         last,
+        (units.0 + 0xf9, units.0 + 0xfa),
         (units.0 + 0x104, units.0 + 0x108),
+        (units.0 + 0x20d, units.0 + 0x20e),
         (units.0 + 0x218, units.0 + 0x21c),
+        (units.0 + 0x321, units.0 + 0x322),
         other,
     ];
     assert_eq!(got, want);
@@ -94,6 +97,30 @@ fn local_ranges_are_merged_and_include_the_com_objects() {
     assert!(got.contains(&(block(2, 0).0, block(2, 0).0 + 32)), "two objects side by side");
     assert!(got.contains(&(block(3, 0).0, block(3, 0).0 + 16)));
     assert!(got.contains(&(0x496394, 0x496398)));
+}
+
+/// P6-69: what one peer alone writes, by who it plays, hears and sees, is no drift.
+#[test]
+fn what_a_player_is_told_is_local() {
+    use rl_game::layout::{units, video};
+    use rl_game::rules::Profile;
+    let mut c = com_core();
+    let is_local = |c: &Core, a: u32| local_ranges(c, &[]).iter().any(|r| r.0 <= a && a < r.1);
+    for a in [
+        units::OTHER_UNITS_ALIVE.addr,
+        units::HUMAN_UNITS_ALIVE.addr + 1,
+        video::FOCUS_TICK.addr + 3,
+        video::SHAKE_AMOUNT.addr,
+        0x496ac8,
+        0x4dfb9b,
+        0x4e2f28,
+    ] {
+        assert!(is_local(&c, a), "{a:#x}");
+    }
+    // The pictures of the tiles depend on the next entry of the shake table, but not with fix C51.
+    assert!(!is_local(&c, video::SHAKE_INDEX.addr));
+    c.rules = Profile::Fixed.into();
+    assert!(is_local(&c, video::SHAKE_INDEX.addr));
 }
 
 const IMAGE: (u32, u32) = (0x496000, 0x4a0000);
