@@ -239,8 +239,8 @@ fn a_long_list_scrolls() {
     assert_eq!(see(&s), (0, 6));
     // The mouse takes the rows that show.
     s.wheel(-3.0);
-    let (x, y) = (400, look::wall_top(600) + LIST_Y + 5);
-    s.hover(800, 600, x, y + s.row_height());
+    let (x, y) = (400, look::wall_top(600) + s.list().0 + 5);
+    s.hover(800, 600, x, y + s.list().1);
     assert_eq!(s.sel, 4);
     s.hover(800, 600, 2, 2);
     assert_eq!((s.sel, s.click(800, 600, 2, 2)), (4, Answer::Stay));
@@ -404,7 +404,7 @@ fn a_mission_is_chosen_to_be_played_again() {
     // With the mouse.
     let top = look::wall_top(600);
     s.click(800, 600, 400, top + 180);
-    s.click(800, 600, 400, top + LIST_Y + s.row_height() + 5);
+    s.click(800, 600, 400, top + s.list().0 + s.list().1 + 5);
     assert_eq!(s.page, Page::New { again: Some((0, 2)) });
 }
 
@@ -505,7 +505,7 @@ fn the_screens_of_a_mission_played_again_say_which() {
     assert!(says(&s, 172, AGAIN, Face::Entry, Ink::Chosen));
     s.key(Enter);
     for (i, (text, ink)) in [("Missão 4", Ink::Chosen), ("Missão 12", Ink::Plain)].into_iter().enumerate() {
-        let y = LIST_Y + i as i32 * LIST_ROW[0];
+        let y = LIST_Y[0] + i as i32 * LIST_ROW[0];
         let text = format!("{text} - início da missão");
         assert!(shows(&s, y, |c| c.pen.text(c.cx - COLUMN / 2, c.top + y, &text, Face::Head, ink)), "{text}");
     }

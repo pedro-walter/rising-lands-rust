@@ -476,7 +476,7 @@ impl Options {
         if self.page() == 1 {
             let mut y = l.y + NOTES_Y;
             for (i, note) in self.notes(&prefs).iter().enumerate() {
-                let ink = if i == 0 { Ink::Plain } else { Ink::Dim };
+                let ink = if i == 0 || note == ORIGINAL_FREEZES { Ink::Plain } else { Ink::Dim };
                 y = pen.lines(cx, y, note, Face::Note, ink, NOTES_W[usize::from(self.wall)]);
             }
         }
@@ -484,7 +484,7 @@ impl Options {
         if self.wall {
             pen.help(HELP);
         } else {
-            pen.lines(cx, l.y + HELP_Y, HELP, Face::Note, Ink::Dim, PANEL_W - 24);
+            pen.lines(cx, l.y + HELP_Y, HELP, Face::Note, Ink::Plain, PANEL_W - 24);
         }
     }
 }

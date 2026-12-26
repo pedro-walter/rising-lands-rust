@@ -69,7 +69,7 @@ const COLUMN: i32 = 440;
 /// The rows of a list: how many show at once, the first one's top, and their height, for a list that has room and for
 /// a longer one.
 const LIST_SHOWN: usize = 7;
-const LIST_Y: i32 = 48;
+const LIST_Y: [i32; 2] = [62, 50];
 const LIST_ROW: [i32; 2] = [54, 42];
 /// The way back: under a list, and on the other pages.
 const BACK_Y: [i32; 2] = [346, 318];
@@ -335,9 +335,10 @@ impl Screens {
         }
     }
 
-    /// The height of a row of the page's list.
-    fn row_height(&self) -> i32 {
-        LIST_ROW[usize::from(self.rows() > 5)]
+    /// The first row's top and the height of a row of the page's list.
+    fn list(&self) -> (i32, i32) {
+        let long = usize::from(self.rows() > 5);
+        (LIST_Y[long], LIST_ROW[long])
     }
 
     fn back_y(&self) -> i32 {
@@ -352,8 +353,8 @@ impl Screens {
         let mut v: Vec<Rect> = match self.page {
             Page::List | Page::Saves { .. } | Page::Missions { .. } => {
                 let shown = (self.top..self.rows()).take(LIST_SHOWN).enumerate();
-                let row = self.row_height();
-                let mut v: Vec<_> = shown.map(|(i, n)| (n, wide(LIST_Y - 3 + i as i32 * row, row - 1))).collect();
+                let (y, row) = self.list();
+                let mut v: Vec<_> = shown.map(|(i, n)| (n, wide(y - 3 + i as i32 * row, row - 1))).collect();
                 v.push((self.rows(), back));
                 return v;
             }
@@ -569,8 +570,10 @@ impl Screens {
         let rules = self.locked.unwrap_or(self.rules).profile;
         c.title(NEW);
         c.centred(67, NAME, Face::Entry, Ink::Dim);
-        c.centred(93, &format!("{}_", shown(&self.name)), Face::Head, self.ink(0));
-        c.pen.underline(c.cx - 150, c.top + 116, 300);
+        let (name, face) = c.pen.look.fit(&format!("{}_", shown(&self.name)), Face::Head, COLUMN);
+        c.centred(93, &name, face, self.ink(0));
+        let line = (c.pen.look.width(&name, face) + 12).max(300);
+        c.pen.underline(c.cx - line / 2, c.top + 116, line);
         c.centred(149, RULES, Face::Entry, Ink::Dim);
         let ink = if self.locked.is_some() { Ink::Dim } else { self.ink(1) };
         c.pen.stepper(c.cx, c.top + 171, rules_text(Some(rules)), ink);
@@ -594,7 +597,8 @@ impl Screens {
         let (left, right) = (c.cx - COLUMN / 2, c.cx + COLUMN / 2);
         let n = self.rows();
         for (i, row) in (self.top..n).take(LIST_SHOWN).enumerate() {
-            let y = c.top + LIST_Y + i as i32 * self.row_height();
+            let (y, height) = self.list();
+            let y = c.top + y + i as i32 * height;
             let Row { first, second, right: [above, below] } = line(row);
             let look = c.pen.look;
             // What stands at the right is always whole; the rest gets what is left.
@@ -652,7 +656,7 @@ impl Screens {
 
     fn draw_saves(&self, c: &mut Canvas, e: &Entry) {
         c.title(SAVES);
-        c.centred(29, &e.name(), Face::Note, Ink::Dim);
+        c.centred(31, &e.name(), Face::Note, Ink::Dim);
         if e.saves.is_empty() {
             c.centred(140, NO_SAVES, Face::Entry, Ink::Plain);
         }
@@ -661,7 +665,7 @@ impl Screens {
 
     fn draw_missions(&self, c: &mut Canvas, e: &Entry) {
         c.title(AGAIN);
-        c.centred(29, &e.name(), Face::Note, Ink::Dim);
+        c.centred(31, &e.name(), Face::Note, Ink::Dim);
         let missions = e.missions();
         if missions.is_empty() {
             c.centred(120, NO_MISSIONS, Face::Entry, Ink::Plain);
