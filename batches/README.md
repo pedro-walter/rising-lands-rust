@@ -128,6 +128,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-65 | Researches that do nothing or do harm: make them work, `fixed` only (done) | | opus |
 | P6-66 | Our menus and notices in the game's own look (look A in the menus, C during a mission; done) | | opus |
 | P6-68 | The druid's blow, the nova's target, the map of missions 10, 12, 17 (owner's picks; done) | P6-65, P6-64 | main |
+| P6-46 | Replay files for players: the engine, then the screens (open) | P6-48, P6-66 | opus |
 | P6-67 | The port, its owner and Claude in the credits | P6-66 | sonnet |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |
