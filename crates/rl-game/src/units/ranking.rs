@@ -3,6 +3,7 @@
 use crate::layout::ranking::*;
 use crate::layout::units::*;
 use crate::port::{Ctx, Mem, port};
+use crate::rules::Fix;
 use crate::savefile;
 
 /// Sets every entry of the rank table to the unit type `kind` and the value `value`.
@@ -58,6 +59,21 @@ pub fn save(ctx: &mut Ctx) {
     for i in 0..RANK_BYTES / 2 {
         let v = ctx.rd16(RANK_TABLE + i * 2);
         ctx.wr16(RANK_COPY + i * 2, v);
+    }
+}
+
+/// Fix C52, for a skirmish: takes the experience out of [`RANK_COPY`], which new units take theirs from. The original
+/// clears only [`RANK_TABLE`] for a map loaded by name, so the veterans of the campaign played before stay, and get
+/// into the saves. Entries without a rank give nothing and stay as they are.
+pub fn forget_carried(ctx: &mut Ctx) {
+    if !ctx.rules().has(Fix::C52) {
+        return;
+    }
+    for at in (0..RANK_BYTES).step_by(2).map(|i| RANK_COPY + i) {
+        if ctx.rd8(at + 1) != 0 {
+            ctx.wr8(at, 0xff);
+            ctx.wr8(at + 1, 0);
+        }
     }
 }
 

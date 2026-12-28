@@ -303,6 +303,8 @@ fn read_rows(ctx: &mut Ctx, size_at: u32, table: u32, stride: u32, rows: u32) {
 /// counted the stores: with the number of stores of the game before, or not at all if there were none,
 /// and they stay so until goods move. Fix C47 works them out again after the count.
 ///
+/// A skirmish saved with the veterans of a campaign loses them (fix C52).
+///
 /// What stands behind the original's data is ours ([`extra`]).
 #[port(0x46b88d, abi = "eax=slot:u8", check = 0xe6ea_42a4, clobbers = "eax, eflags")]
 pub fn load_game(ctx: &mut Ctx, slot: u8) {
@@ -364,6 +366,9 @@ pub fn load_game(ctx: &mut Ctx, slot: u8) {
         ai::saveload::load_ai_state(ctx);
         if version >= 2 {
             units::ranking::load_tables(ctx, version as u32);
+        }
+        if crate::skirmish::playing(ctx) {
+            units::ranking::forget_carried(ctx);
         }
         if version >= 6 {
             units::ranking::load_clan_records(ctx);

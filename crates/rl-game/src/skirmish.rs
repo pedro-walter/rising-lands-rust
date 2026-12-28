@@ -208,6 +208,7 @@ pub fn load(ctx: &mut Ctx) -> bool {
     }
     players::restore_diplomacy(ctx);
     forget_clans(ctx);
+    units::ranking::forget_carried(ctx);
     // The generator of the computer clans stands still at these two (a run without a player starts so).
     if AI_RNG_SEED.get(ctx).is_multiple_of(0x7fff_ffff) {
         let seed = rng::rand(ctx) & 0xffff | 1;

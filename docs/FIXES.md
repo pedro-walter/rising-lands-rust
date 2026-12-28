@@ -14,7 +14,7 @@ Two kinds of change:
   `original`; lockstep replay runs a recording under the profile it was made with (`rules fixed` in its header, P6-14). The profile is the player's choice (P6-40, F16): asked at the first
   launch, saved in `options.txt`, changed in the F10 panel. A campaign has rules of its own, and a change counts from its next load or mission (P6-59, F30). `RL_RULES` (`original`, `fixed`, or `fixed-no-c40` for `fixed` without
   C40), when set, wins over the saved choice. Headless runs, scripts and replays do not read the saved choice (`original` unless `RL_RULES` or the recording says
-  otherwise). `fixed` is C22 to C50.
+  otherwise). `fixed` is C22 to C50, and C52.
 
 ## Already in rl-emu: carry over
 
@@ -125,6 +125,7 @@ Not fixed unless the row says so. Decide with the project owner before changing 
 | C48 | rule | **Researches that do nothing, or harm their own clan** (table in `batches/P6-65.md`): the bonus is stored and never read, read in the wrong place, or not stored. **Done in P6-65, `fixed` profile** (owner approved), for every clan, the computer's too: bears and rhinos cost 1.5 times less to buy; one vegetable fills both of a farmer's sacks; units that shoot, and towers, reach 1 and 2 tiles further; buildings take 1.5 and 2 times the damage; armour takes 1 and 2 off the hits on the clan's **vehicles** (never below 1) and no longer off its own hits; builders build 1.5 and 2 times faster and mine 1.5 and 2 times faster (every piece, not the first alone); stores hold 150 and 200; the druids' nova does 2, then 20 points more; all units of the clan take 25%, then 50% less from novas; the helicopter (civil 21), which the heliport (civil 9) has already given, is passed over (work done for it counts for the next item). Nothing is stored for it: `rl-game` `research/bonus.rs` works each out from the research levels and `RISING.INI`, so saved games are the same and old ones have the bonuses at once | P6-65 |
 | C49 | rule | **The unit a druid's nova is aimed at takes least**: it takes the druid's ordinary blow (10), those around it the nova's 40. **Done in P6-68, `fixed` profile** (owner approved): it takes the nova's damage too, a quarter of it if armoured by nature, with the research of C48 | `units/hit.rs` |
 | C50 | rule | **Missions 10, 12 and 17 begun again may have another map**: the map goes by the clan that likes the player least at that moment. **Done in P6-68, `fixed` profile** (owner approved): by what the clans thought when the mission before ended (the saved copy of the player records, in every save) | `campaign::map_name` |
+| C52 | rule | **A custom game with the veterans of a campaign** (`load_map_file`, `0x46c5e3`): it clears the rank table but not its copy (`0x4e19c4`), which new units take their experience from (`0x44fe42`), so the first units trained in a skirmish got that of the veterans of the campaign played before, and so did its saves. **Done in P6-72, `fixed` profile** (owner approved): the copy is emptied when a skirmish starts and when a saved one is loaded. The campaign keeps its list (P6-56); network games are as they were | `units::ranking::forget_carried` |
 
 ### Waiting for P6 (owner, 2026-12-22)
 
