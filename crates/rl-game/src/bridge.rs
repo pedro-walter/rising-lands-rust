@@ -25,6 +25,7 @@ use crate::players::{Local, Players};
 use crate::projectiles::Projectiles;
 use crate::rng::Rng;
 use crate::savegame::extra::Extra;
+use crate::units::table::Units;
 use rl_mem::{HEAP_BASE, Mem};
 use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
@@ -42,6 +43,7 @@ pub struct State {
     pub local: Owned<Local>,
     pub buildings: Owned<Buildings>,
     pub clan_lists: Owned<ClanLists>,
+    pub units: Owned<Units>,
     /// Not the original's, so no [`Part`]: what fix C42 draws with.
     pub mark_ground: crate::hud::MarkGround,
     /// Not the original's either: the tasks that fix C46 has reported and that still go round.
@@ -79,6 +81,7 @@ impl State {
             local: _,
             buildings: _,
             clan_lists: _,
+            units: _,
             mark_ground,
             stuck_tasks,
             skirmish: _,
@@ -104,7 +107,7 @@ impl State {
 }
 
 /// How many parts there are.
-pub const PARTS: usize = 7;
+pub const PARTS: usize = 8;
 
 impl State {
     fn parts(&self) -> [&dyn Part; PARTS] {
@@ -116,6 +119,7 @@ impl State {
             &self.local.part,
             &self.buildings.part,
             &self.clan_lists.part,
+            &self.units.part,
         ]
     }
 
@@ -128,6 +132,7 @@ impl State {
             &mut self.local.part,
             &mut self.buildings.part,
             &mut self.clan_lists.part,
+            &mut self.units.part,
         ]
     }
 
@@ -140,6 +145,7 @@ impl State {
             &self.local.used,
             &self.buildings.used,
             &self.clan_lists.used,
+            &self.units.used,
         ]
     }
 

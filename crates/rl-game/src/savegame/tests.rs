@@ -252,7 +252,7 @@ pub fn play_on(ctx: &mut Ctx) {
     crate::messages::push(ctx, 3, 0x1234);
     for (slot, owner) in [(4, 1), (700, 2)] {
         let u = unit(ctx, slot);
-        scribble(ctx, u.address(), 0x114);
+        u.set_bytes(ctx, &std::array::from_fn(|i| ((i as u32 + slot).wrapping_mul(0x9e37_79b1) >> 24) as u8));
         u.set_owner(ctx, owner);
         u.set_kind(ctx, 5);
         u.set_state(ctx, 7);
@@ -675,20 +675,16 @@ pub fn map_file() -> Vec<u8> {
     (b.tile, b.owner, b.state, b.kind) = (HOUSE, 1, 4, 8);
     file.extend(words(&[1, 0x114, 33]));
     file.extend(b.to_bytes());
-    // Units, with the hole of the old format. They and the objectives are made in a memory of their own.
+    // Units, with the hole of the old format. The objectives are made in a memory of their own.
     let (m, at) = (&mut rl_mem::Flat::new(), 0x49_a000);
-    let u = crate::layout::units::Unit::in_table(at, 0);
-    u.set_owner(m, 1);
-    u.set_kind(m, 2);
-    u.set_state(m, 7);
-    u.set_tile(m, WALKER);
-    u.set_next_tile(m, WALKER);
-    u.set_goal(m, WALKER);
-    u.set_on_map(m, 1);
+    let mut u = crate::layout::units::UnitRecord::from_bytes(&[0; 0x114]);
+    (u.owner, u.kind, u.state, u.on_map) = (1, 2, 7, 1);
+    (u.tile, u.next_tile, u.goal) = (WALKER, WALKER, WALKER);
+    let u = u.to_bytes();
     file.extend(words(&[1, 0x314, 9]));
-    file.extend(bytes_at(m, u.address(), 0x8c));
+    file.extend(&u[..0x8c]);
     file.extend([0xee; 0x200]);
-    file.extend(bytes_at(m, u.address() + 0x8c, 0x114 - 0x8c));
+    file.extend(&u[0x8c..]);
     // Footprints, the second table of zones, the sites, the zones.
     file.extend(words(&[1, 0x0708, 0x0009]));
     file.extend(words(&[0, 9]));

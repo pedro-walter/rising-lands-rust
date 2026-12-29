@@ -175,8 +175,12 @@ pub fn flee_to_storage(ctx: &mut Ctx, slot: u16) {
             if r.sound(ctx) != 0xffff_ffff {
                 return;
             }
-            let regs =
-                Regs { eax: 0x50, edx: (r.kind(ctx) as u32) << 16 | 0xc00, ebx: r.sound_address(), ..Regs::default() };
+            let regs = Regs {
+                eax: 0x50,
+                edx: (r.kind(ctx) as u32) << 16 | 0xc00,
+                ebx: r.sound_address(ctx),
+                ..Regs::default()
+            };
             ctx.call(0x48aa79, regs, &[loudness]);
             return;
         }

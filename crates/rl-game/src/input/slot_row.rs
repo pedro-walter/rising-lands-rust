@@ -23,7 +23,7 @@ pub(super) fn handle(ctx: &mut Ctx, input: &mut Input) {
     } else {
         return;
     };
-    if list.address() == 0 {
+    if list.address(ctx) == 0 {
         return;
     }
     match slot {

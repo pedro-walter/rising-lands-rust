@@ -76,10 +76,7 @@ mod tests {
         assert_eq!(m.rd32(0x5080f4 + 16 + 12), (0.5f64.to_bits() >> 32) as u32);
         // Units through the pointer.
         m.wr32(units::UNITS_PTR.addr, 0x40_5000);
-        let u = units::unit(&m, 2);
-        assert_eq!(u.address(), 0x40_5000 + 2 * 0x114);
-        u.set_state(&mut m, 7);
-        assert_eq!(m.rd8(0x40_5000 + 2 * 0x114 + 2), 7);
+        assert_eq!(units::unit(&m, 2).address(&m), 0x40_5000 + 2 * 0x114);
         // Player attitude [a][b] at +0xc + b*2.
         m.wr32(players::PLAYERS_PTR.addr, 0x40_6000);
         crate::players::change_in_memory(&mut m, 1, |p| p.attitude[3] = -25);

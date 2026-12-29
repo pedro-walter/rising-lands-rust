@@ -208,7 +208,7 @@ fn joining_needs_a_carrier_with_room_of_the_same_clan() {
     let mut ctx = b.ctx();
     let (a, m) = pair(&mut ctx, 2, HUMAN, HUMAN);
     let got = join_leader(&mut ctx, HOLDER, MEMBER);
-    assert_eq!(got, m.address() & !0xff, "not a carrier");
+    assert_eq!(got, m.address(&ctx) & !0xff, "not a carrier");
     a.set_kind(&mut ctx, 0x12);
     assert_eq!(join_leader(&mut ctx, HOLDER, MEMBER) & 0xff, 0);
     a.set_kind(&mut ctx, 0xb);
@@ -232,7 +232,7 @@ fn a_unit_joins_its_clans_carrier() {
     let (a, m) = pair(&mut ctx, 0xb, HUMAN, HUMAN);
     add(&mut ctx, a, 2, 1);
     let got = join_leader(&mut ctx, HOLDER, MEMBER);
-    assert_eq!(got, (m.address() & !0xff) | 1);
+    assert_eq!(got, (m.address(&ctx) & !0xff) | 1);
     assert_eq!(a.load_len(&ctx), 2);
     assert_eq!((a.load_kinds(&ctx, 1), a.load_values(&ctx, 1), a.load_count(&ctx)), (1, MEMBER, 2));
     assert_eq!((m.state(&ctx), a.list_slots(&ctx)), (0xe, 4));

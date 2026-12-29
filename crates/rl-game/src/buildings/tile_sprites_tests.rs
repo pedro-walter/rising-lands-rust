@@ -14,7 +14,7 @@ use crate::layout::economy::Storage;
 use crate::layout::map::*;
 use crate::layout::misc::ANIM_TICK;
 use crate::layout::sprites::{self as sprite_layout, *};
-use crate::layout::units::{LIST_OWNER, UNITS_PTR, Unit};
+use crate::layout::units::{LIST_OWNER, Unit};
 use crate::layout::video::{SHAKE_INDEX, SHAKE_TABLE};
 use crate::port::testing::{FlatBackend, SCREEN, clear_screen, drawn};
 use crate::port::{Ctx, Mem};
@@ -24,7 +24,6 @@ const CLASS: u32 = 0x80_0000;
 const IMAGES: u32 = 0x82_0000;
 const OCCUPANT: u32 = 0x86_0000;
 const PLANE: u32 = 0x8a_0000;
-const UNITS: u32 = 0x8c_0000;
 const RECORDS: u32 = 0x100_0000;
 const PIXELS: u32 = 0x120_0000;
 const SPRITES: u32 = 0x3000;
@@ -104,7 +103,6 @@ fn world(image: u16) -> FlatBackend {
     PLANE_PTRS.set(ctx, 0, PLANE);
     TERRAIN_MARKERS.set(ctx, 0, 0xfe);
     TERRAIN_MARKERS.set(ctx, 1, 0xfd);
-    UNITS_PTR.set(ctx, UNITS);
     LIST_OWNER.set(ctx, 0);
     ctx.wr16(IMAGES + TILE as u32 * 2, image);
     ctx.wr16(OCCUPANT + TILE as u32 * 2, 0x8000 | ID << 5);
@@ -139,7 +137,7 @@ fn rec() -> Building {
 
 /// A unit of type 9 in the building's group.
 fn man(ctx: &mut Ctx) {
-    Unit::in_table(UNITS, UNIT as u32).set_kind(ctx, 9);
+    Unit::at(UNIT as u32).set_kind(ctx, 9);
     groups::add(ctx, rec().members(), 1, UNIT);
 }
 

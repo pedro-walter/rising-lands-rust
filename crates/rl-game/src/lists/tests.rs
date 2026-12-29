@@ -1,6 +1,5 @@
 use super::walk_tests::listed;
 use super::*;
-use crate::layout::units::UNITS_PTR;
 use crate::port::testing::FlatBackend;
 use crate::units::test_world::world;
 
@@ -8,7 +7,6 @@ use crate::units::test_world::world;
 fn remove_shifts_later_slots_and_clears_flags_up_to_the_match() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    UNITS_PTR.set(&mut ctx, 0x40_5000);
     let list = UnitList::at(1);
     list.set_len(&mut ctx, 3);
     for (j, v) in [7u16, 9, 11].into_iter().enumerate() {
@@ -28,7 +26,6 @@ fn remove_shifts_later_slots_and_clears_flags_up_to_the_match() {
 fn remove_of_a_missing_value_only_clears_flags() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    UNITS_PTR.set(&mut ctx, 0x40_5000);
     let list = UnitList::at(0);
     list.set_len(&mut ctx, 2);
     ctx.wr16(list.addr + 2, 4);
@@ -57,10 +54,9 @@ fn first_slot_and_len_keep_the_index_bits_above_16() {
 fn a_unit_is_on_the_list_of_its_owner_when_its_flag_is_set() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    UNITS_PTR.set(&mut ctx, 0x40_5000);
     let u = unit(&ctx, 3);
     u.set_owner(&mut ctx, 2);
-    let upper = u.address() & !0xff;
+    let upper = u.address(&ctx) & !0xff;
     assert_eq!(unit_on_list_reg(&mut ctx, 2, 3), upper, "not on a list");
     u.set_list_flag(&mut ctx, 1);
     assert_eq!(unit_on_list_reg(&mut ctx, 2, 3), upper | 1);

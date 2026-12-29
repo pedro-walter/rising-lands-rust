@@ -283,14 +283,10 @@ fn shade_frame(ctx: &mut Ctx, slot: u16, (x, y): (u16, u16), sprite: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::units::UNITS_PTR;
     use crate::port::testing::{FlatBackend, drawn, pixel, sprite_screen};
-
-    const UNITS: u32 = 0x0080_0000;
 
     fn setup(ctx: &mut Ctx) {
         sprite_screen(ctx, 0x1100..0x1400);
-        UNITS_PTR.set(ctx, UNITS);
         // A shake table of odd entries.
         for i in 0..256 {
             SHAKE_TABLE.set(ctx, i, 1);

@@ -5,7 +5,6 @@ use super::squad_steps::*;
 use super::squads;
 use super::steps::{NO, YES};
 use crate::buildings::test_world::*;
-use crate::groups::List;
 use crate::layout::ai::*;
 use crate::layout::map::{Footprint, TILE_AUX_PTR};
 use crate::layout::units::{Unit, unit};
@@ -184,7 +183,7 @@ fn a_full_building_gets_no_worker() {
     let c = &mut ctx;
     let busy = squad(c, 10, &[]);
     let h = house(c, 7, AI, 1, 0x2020);
-    crate::groups::reset(c, List::from_address(list(h)), 0);
+    crate::groups::reset(c, list(h), 0);
     assert_eq!(script(c, |c, a| grant_workers(c, a, 0), &[7]), NO);
     assert_eq!(members(c, busy), []);
 }

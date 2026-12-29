@@ -130,7 +130,7 @@ pub fn group_action(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) {
                 let off = (moved as u32).wrapping_mul(Unit::STRIDE);
                 let units = UNITS_PTR.get(ctx);
                 let tile = a.tile(ctx) as u32;
-                occupy(ctx, moved as u32, tile, moved as u32, units, u.address(), slot as u32, off);
+                occupy(ctx, moved as u32, tile, moved as u32, units, u.address(ctx), slot as u32, off);
                 unit(ctx, moved as u32).set_on_map(ctx, 1);
                 let a = rec(ctx, moved);
                 let tile = a.tile(ctx);
@@ -202,7 +202,7 @@ pub fn join_leader(ctx: &mut Ctx, a: u16, b: u16) -> u32 {
     let ub = rec(ctx, b);
     let kind = ua.kind(ctx);
     if kind.wrapping_sub(0xb) > 6 {
-        return ub.address() & !0xff;
+        return ub.address(ctx) & !0xff;
     }
     let room = ua.list_slots(ctx);
     if room <= ua.load_len(ctx) {
@@ -241,7 +241,7 @@ pub fn join_leader(ctx: &mut Ctx, a: u16, b: u16) -> u32 {
     let n = list.len(ctx).wrapping_add(1);
     list.set_len(ctx, n);
     ub.set_state(ctx, 0xe);
-    (ub.address() & !0xff) | 1
+    (ub.address(ctx) & !0xff) | 1
 }
 
 /// Guest `0x447b2f`: moves the mood bytes of unit `slot` one step (random draws decide): the

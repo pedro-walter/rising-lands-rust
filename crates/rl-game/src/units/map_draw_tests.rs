@@ -1,16 +1,13 @@
 use super::map_draw::*;
 use crate::layout::TICK_COUNTER;
 use crate::layout::map::{VIEW_H, VIEW_W};
-use crate::layout::units::{LIST_OWNER, SHOW_ALL_ROWS, UNIT_ALWAYS_ROW, UNITS_PTR, Unit, UnitStats, unit};
+use crate::layout::units::{LIST_OWNER, SHOW_ALL_ROWS, UNIT_ALWAYS_ROW, Unit, UnitStats, unit};
 use crate::layout::video::{SHAKE_INDEX, SHAKE_TABLE};
 use crate::port::Ctx;
 use crate::port::testing::{FlatBackend, pixel, sprite_screen};
 
-const UNITS: u32 = 0x0080_0000;
-
 fn setup(ctx: &mut Ctx) {
     sprite_screen(ctx, 0x1000..0x2c00);
-    UNITS_PTR.set(ctx, UNITS);
     VIEW_W.set(ctx, 20);
     VIEW_H.set(ctx, 15);
     for i in 0..256 {

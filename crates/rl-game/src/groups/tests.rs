@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout::units::UNITS_PTR;
 use crate::port::Mem;
 use crate::port::testing::FlatBackend;
 
@@ -32,8 +33,7 @@ fn add_remove_and_count() {
 fn units_are_matched_by_type() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    crate::layout::units::UNITS_PTR.set(&mut ctx, 0x0064_0000);
-    Unit::in_table(0x0064_0000, 1).set_kind(&mut ctx, 9);
+    Unit::at(1).set_kind(&mut ctx, 9);
     reset(&mut ctx, LIST, 4);
     add(&mut ctx, LIST, 1, 1);
     assert_eq!(count_matching(&mut ctx, LIST, 1, 9), 1);
@@ -42,7 +42,7 @@ fn units_are_matched_by_type() {
     assert_eq!(LIST.count(&ctx), 0);
     assert_eq!(has_plain_unit(&mut ctx, LIST) & 0xff, 0);
     // A type that fails the test of has_plain_unit.
-    Unit::in_table(0x0064_0000, 1).set_kind(&mut ctx, 3);
+    Unit::at(1).set_kind(&mut ctx, 3);
     add(&mut ctx, LIST, 1, 1);
     assert_eq!(has_plain_unit(&mut ctx, LIST) & 0xff, 0);
 }
@@ -57,7 +57,7 @@ fn room_and_registers() {
     add(&mut ctx, LIST, 5, 1);
     add(&mut ctx, LIST, 5, 1);
     assert_eq!(has_room(&mut ctx, LIST, 5, 1) & 0xff, 0);
-    assert_eq!(len_reg(&mut ctx, LIST), (LIST.address() & 0xffff_0000) | 2);
+    assert_eq!(len_reg(&mut ctx, LIST), (LIST.address(&ctx) & 0xffff_0000) | 2);
     assert_eq!(is_empty_reg(&mut ctx, LIST), 0);
     clear(&mut ctx, LIST);
     assert_eq!(is_empty_reg(&mut ctx, LIST), 1);
@@ -78,24 +78,25 @@ fn remove_at_shifts_the_later_entries() {
 }
 
 /// Every owner a list can have, with the address the original has for it.
-fn owners() -> [(List, u32); 6] {
+fn owners(ctx: &Ctx) -> [(List, u32); 6] {
     [
         (Building::at(3).members(), 0x49a0c8 + 3 * 0x114 + 0xc),
         (Building::at(999).members(), 0x49a0c8 + 999 * 0x114 + 0xc),
         // The unchecked "none" id: behind the image, as in the original.
         (Building::at(0xffff).members(), 0x49a0c8 + 0xffff * 0x114 + 0xc),
         (List::Clan(ClanList::of(3, 0x15)), 0x4dd6e8 + 3 * 0x8f0 + 0x15 * 0x68),
-        (Unit::in_table(0x0064_0000, 7).load(), 0x0064_0000 + 7 * 0x114 + 0xa),
+        (Unit::at(7).load(), UNITS_PTR.get(ctx) + 7 * 0x114 + 0xa),
         (LIST, 0x0063_0000),
     ]
 }
 
 #[test]
 fn a_list_reads_and_writes_the_original_s_place() {
-    for (list, at) in owners() {
+    for i in 0..6 {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        assert_eq!((list.address(), list.into_reg()), (at, at));
+        let (list, at) = owners(&ctx)[i];
+        assert_eq!((list.address(&ctx), list.into_call(&ctx)), (at, at));
         list.set_len(&mut ctx, 0x1101);
         list.set_slots(&mut ctx, 0x1202);
         list.set_word_4(&mut ctx, 0x1303);
@@ -114,12 +115,14 @@ fn a_list_reads_and_writes_the_original_s_place() {
 
 #[test]
 fn an_address_in_a_register_tells_whose_list_it_is() {
+    let mut b = FlatBackend::default();
+    let ctx = b.ctx();
     for id in [0, 3, 999] {
-        assert_eq!(List::from_reg(Building::at(id).members().address()), Building::at(id).members());
+        assert_eq!(List::from_reg(Building::at(id).members().address(&ctx)), Building::at(id).members());
     }
     for (clan, kind) in [(0, 0), (1, 2), (3, 0x15)] {
         let list = List::Clan(ClanList::of(clan, kind));
-        assert_eq!(List::from_reg(list.address()), list);
+        assert_eq!(List::from_reg(list.address(&ctx)), list);
     }
     // Other places of the two tables, past their ends, and memory of others.
     for at in [
@@ -144,8 +147,7 @@ fn the_ports_do_the_same_with_every_owner() {
     let run = |list: List| {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        crate::layout::units::UNITS_PTR.set(&mut ctx, 0x0066_0000);
-        Unit::in_table(0x0066_0000, 1).set_kind(&mut ctx, 9);
+        Unit::at(1).set_kind(&mut ctx, 9);
         reset(&mut ctx, list, 6);
         add(&mut ctx, list, 1, 1);
         add(&mut ctx, list, 2, 0x0177);
@@ -159,16 +161,17 @@ fn the_ports_do_the_same_with_every_owner() {
             (len_reg(&mut ctx, list) as u16, kind_at(&mut ctx, list, 1) as u8, value_at(&mut ctx, list, 1) as u16);
         // The rest of the register is the list's address.
         let upper = [len_reg(&mut ctx, list), value_at(&mut ctx, list, 1)].map(|v| v & 0xffff_0000);
-        assert_eq!(upper, [list.address() & 0xffff_0000; 2]);
-        assert_eq!(kind_at(&mut ctx, list, 1) & !0xff, list.address() & !0xff);
+        assert_eq!(upper, [list.address(&ctx) & 0xffff_0000; 2]);
+        assert_eq!(kind_at(&mut ctx, list, 1) & !0xff, list.address(&ctx) & !0xff);
         let gone = (remove(&mut ctx, list, 1, 9) as u16, remove_at(&mut ctx, list, 0));
         let mut bytes = vec![0; 0x68];
-        ctx.with_memory(|ctx| ctx.rd_bytes(list.address(), &mut bytes));
+        ctx.with_memory(|ctx| ctx.rd_bytes(list.address(ctx), &mut bytes));
         (found, low, gone, bytes)
     };
     let want = run(LIST);
     assert_eq!(((want.0.0, want.0.1), want.1, want.2), ((1, 1), (3, 2, 0x0177), (1, 0x0177)));
-    for (list, _) in owners() {
+    let mut b = FlatBackend::default();
+    for (list, _) in owners(&b.ctx()) {
         assert_eq!(run(list), want, "{list:?}");
     }
 }

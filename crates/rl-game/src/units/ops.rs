@@ -60,9 +60,9 @@ pub fn covers_tile(ctx: &mut Ctx, slot: u16, pos: u16, mode: u8) -> u32 {
     let r = rec(ctx, slot);
     let (tile, tile2, flag) = (r.tile(ctx), r.next_tile(ctx), r.mode(ctx));
     if (flag != 0 && mode == 1) || (flag == 0 && mode == 2) || r.state(ctx) == 0xe {
-        return r.address() & !0xff;
+        return r.address(ctx) & !0xff;
     }
-    let base = r.address() & !0xff;
+    let base = r.address(ctx) & !0xff;
     match cover(r.kind(ctx)) {
         Cover::Always => base | 1,
         Cover::Single => base | (tile == pos || tile2 == pos) as u32,
@@ -138,7 +138,7 @@ pub fn near_tile_reg(ctx: &mut Ctx, slot: u16, pos: u16) -> u32 {
 pub fn touches_footprint_reg(ctx: &mut Ctx, slot: u16, other: u16) -> u32 {
     let r = rec(ctx, slot);
     if r.offset_x(ctx) != 0 || r.offset_y(ctx) != 0 {
-        return r.address() & !0xff;
+        return r.address(ctx) & !0xff;
     }
     // The original's frame: four pushes and 0x18 bytes of locals below the return address.
     let frame = ctx.sp().wrapping_sub(0x28);
@@ -223,9 +223,9 @@ pub fn covers_tile_first(ctx: &mut Ctx, slot: u16, pos: u16, mode: u8) -> u32 {
     let r = rec(ctx, slot);
     let (tile, flag) = (r.tile(ctx), r.mode(ctx));
     if (flag == 0x32 && mode == 1) || (flag == 0 && mode == 2) || r.state(ctx) == 0xe {
-        return r.address() & !0xff;
+        return r.address(ctx) & !0xff;
     }
-    let base = r.address() & !0xff;
+    let base = r.address(ctx) & !0xff;
     match cover(r.kind(ctx)) {
         Cover::Always => base | 1,
         Cover::Single => base | (tile == pos) as u32,
@@ -722,12 +722,12 @@ pub fn init_frame(ctx: &mut Ctx, slot: u16) -> u32 {
         0xa | 0x10 => Some(6),
         0x14 => Some(1),
         0xb..=0xf | 0x11 => None,
-        _ => return r.address() & !0xff,
+        _ => return r.address(ctx) & !0xff,
     };
     if let Some(v) = v {
         r.set_frame(ctx, v);
     }
-    (r.address() & !0xff) | 1
+    (r.address(ctx) & !0xff) | 1
 }
 
 /// Guest `0x4465bf`: the byte at +0x72 of unit `slot`, with the table pointer above AL.

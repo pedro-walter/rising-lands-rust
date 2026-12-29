@@ -80,10 +80,10 @@ pub fn bag_holds(ctx: &mut Ctx, list: List, value: u16) -> u32 {
     let n = list.len(ctx);
     for i in 0..n {
         if list.kinds(ctx, i as u32) == 1 && list.values(ctx, i as u32) == value {
-            return (list.address() & !0xff) | 1;
+            return (list.address(ctx) & !0xff) | 1;
         }
     }
-    list.address() & !0xff
+    list.address(ctx) & !0xff
 }
 
 /// The offset of research item `item` of `area` from the first table ([`ITEM_TABLES`] `[0]`): the

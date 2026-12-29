@@ -2,15 +2,12 @@ use super::*;
 use crate::layout::buildings::CLAN_BUILDING;
 use crate::layout::map::{RECORD_FIELD, TILE_IMAGES_PTR, VIEW_H, VIEW_W};
 use crate::layout::sprites::{DEFAULT_TABLE, SCREEN_BUFFER, SCREEN_STRIDE};
-use crate::layout::units::{LIST_OWNER, UNITS_PTR, Unit, UnitStats};
+use crate::layout::units::{LIST_OWNER, Unit, UnitStats};
 use crate::layout::video::VIEW_OFFSET_BYTE;
 use crate::port::testing::{FlatBackend, SCREEN, sprite_screen};
 
-const UNITS: u32 = 0x0080_0000;
-
 fn setup(ctx: &mut Ctx) {
     sprite_screen(ctx, 0x1e00..0x2b00);
-    UNITS_PTR.set(ctx, UNITS);
     ctx.wr16(VIEW_LIMITS, 800);
     ctx.wr16(VIEW_LIMITS + 2, 600);
     crate::layout::video::BLOCK_B.set(ctx, 0x00a0_0000);
@@ -35,7 +32,7 @@ fn info_panel_draws_a_box_for_units_and_ignores_other_modes() {
     draw_info_panel(&mut ctx);
     assert_eq!(pixel(&ctx, 250, 150), 0);
     VIDEO_WORD.set(&mut ctx, 3);
-    let rec = Unit::in_table(UNITS, 3);
+    let rec = Unit::at(3);
     // Every value of the byte at +2, with the owners, modes and the other switches varied.
     for t2 in 0..0x16u8 {
         for (owner, kind) in [(0u8, 4u8), (1, 0xe), (2, 1), (3, 5), (200, 4), (4, 0x10)] {
@@ -88,7 +85,7 @@ fn unit_row_draws_bars_markers_ranks_and_pips() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     setup(&mut ctx);
-    let rec = Unit::in_table(UNITS, 3);
+    let rec = Unit::at(3);
     for kind in 0u8..26 {
         UnitStats::at(kind as u32).set_max_health(&mut ctx, 100);
     }

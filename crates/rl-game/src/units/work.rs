@@ -123,7 +123,11 @@ impl W {
         u.set_sound_flag(ctx, 0);
         if u.sound(ctx) == 0xffff_ffff {
             let key = (u.kind(ctx) as u32) << 16 | 0x1000;
-            ctx.call(0x48aa79, Regs { eax: 0x50, edx: key, ebx: u.sound_address(), ecx, ..Regs::default() }, &[0x100]);
+            ctx.call(
+                0x48aa79,
+                Regs { eax: 0x50, edx: key, ebx: u.sound_address(ctx), ecx, ..Regs::default() },
+                &[0x100],
+            );
         }
     }
 
@@ -135,7 +139,7 @@ impl W {
         aux_down(ctx, self.tile(ctx));
         let u = rec(ctx, self.slot);
         let units = UNITS_PTR.get(ctx);
-        occupy(ctx, self.slot as u32, u.tile(ctx) as u32, units, ecx, self.r.address(), self.edi, self.slot as u32);
+        occupy(ctx, self.slot as u32, u.tile(ctx) as u32, units, ecx, self.r.address(ctx), self.edi, self.slot as u32);
         u.set_on_map(ctx, 1);
         let u = rec(ctx, self.slot);
         let tile = u.tile(ctx);
@@ -697,7 +701,8 @@ fn k5_work(w: &W, ctx: &mut Ctx) {
         }
         tile_class_wear(ctx, w.tile(ctx));
         w.load(ctx, 1);
-        if w.room(ctx) && clan_tables::entry_field(ctx, r.owner(ctx), 7, r.kind(ctx), r.load().address()) & 0xffff != 0
+        if w.room(ctx)
+            && clan_tables::entry_field(ctx, r.owner(ctx), 7, r.kind(ctx), r.load().address(ctx)) & 0xffff != 0
         {
             w.load(ctx, 1);
         }

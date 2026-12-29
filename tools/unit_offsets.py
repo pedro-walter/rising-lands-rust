@@ -3,7 +3,7 @@
 the records of the computer clans (P6-20, P6-21, P6-36, P6-22).
 
 The records are read and written through the fields named in `units.rs`, `buildings.rs`, `players.rs`, `ai.rs`
-and `waves.rs` of `crates/rl-game/src/layout`, so that the tables can move out of the original's memory (P6-33): the
+and `waves.rs` of `crates/rl-game/src/layout`, which the structs of `buildings/table.rs`, `players.rs` and `units/table.rs` own (P6-33 to P6-76): the
 compiler does not notice an offset added to a plain address. This check does. In every function it
 follows the plain addresses of these records (`UNITS_PTR.get(..)`, `unit(..).addr`, `UnitStats::BASE`,
 a number that lies in a table, a function that returns one, a parameter that is given one somewhere)
@@ -11,7 +11,7 @@ and reports each offset added to one.
 
 It also counts where the code takes the address that the original has for a unit, a building or a list (`.address()`
 and its like, P6-62, P6-75): ports get the unit, the building or a handle of a list, a sound's place or a saved occupant. The
-compiler sees to it that nobody takes one in another way (`view!`: owned, P6-63; sealed, P6-75).
+compiler sees to it that nobody takes one in another way (`view!`: owned, P6-63, P6-76).
 
 It works on names, not on types, so it can miss an address that takes another way (through a stack
 slot, say). What it reports and must stay is in ALLOWED, with the reason.
@@ -47,6 +47,13 @@ ALLOWED = {
     ("players.rs", "in_memory"): (1, "a whole record out of the original's memory, for the host"),
     ("players.rs", "change_in_memory"): (1, "the same, back into it"),
     ("players.rs", "beyond"): (1, "a clan without a record: the memory after the records"),
+    ("difftest/moved_tests.rs", "changes_a_unit_at_the_old_place"): (1, "a port that does what none may do any more"),
+    ("map/regions.rs", "a_saved_occupant_lies_in_its_building_or_unit"): (7, "handles, compared with the original's addresses"),
+    ("sound/tests.rs", "a_channel_index_is_kept_by_its_building_or_unit"): (6, "the same"),
+    ("units/table_tests.rs", "a_freed_table_is_left_in_its_block"): (3, "the block after the table is freed"),
+    ("units/table_tests.rs", "a_port_that_reads_a_unit_in_memory_stops_a_test"): (1, "what none may do any more"),
+    ("units/table_tests.rs", "a_units_list_goes_out_and_comes_back"): (1, "a handle, compared with the original's address"),
+    ("units/table_tests.rs", "the_offsets_by_name"): (3, "the handles' addresses, compared with the fields'"),
     ("players.rs", "load"): (1, "the rows of the file, in the original's memory"),
     ("players.rs", "save"): (1, "the same"),
     ("players/tests.rs", "a_clan_without_a_record_has_the_bytes_after_the_records"): (4, "looks at the memory after the records"),
@@ -61,13 +68,13 @@ LEFT = "a unit's, left over in a register that `occupy` or `vacate` may leave in
 CALLED = "EBX of a call by `Ctx::call`, for the original's stack: the port turns it into the unit again (`FromReg::from_call`)"
 ADDRESSES = {
     ("groups.rs", "address"): (3, "the handle's own"),
-    ("groups.rs", "into_reg"): (1, "the register of a recorded call"),
+    ("groups.rs", "into_call"): (1, "the register of a recorded call"),
     ("groups.rs", "has_plain_unit"): (1, "what the scan leaves in EAX"),
     ("sound.rs", "address"): (2, "the handle's own"),
-    ("sound.rs", "into_reg"): (1, "the register of a recorded call"),
+    ("sound.rs", "into_call"): (1, "the register of a recorded call"),
     ("sound.rs", "start_channel"): (2, "a channel remembers the place of its index, in memory and in the hashes"),
     ("map/regions.rs", "address"): (2, "the handle's own"),
-    ("map/regions.rs", "into_reg"): (1, "the register of a recorded call"),
+    ("map/regions.rs", "into_call"): (1, "the register of a recorded call"),
     ("savegame.rs", "read_buildings"): (1, "the host reads the file into the record, in the original's memory"),
     ("savegame.rs", "write_parts"): (1, "the same, to the file"),
     ("input/slot_row.rs", "handle"): (1, "whether there is a list: a clan's row of the heap table may be null"),
@@ -95,7 +102,7 @@ ADDRESSES = {
     ("ai/unit_events.rs", "unit_retarget"): (1, "what the original leaves in EAX, a result that nobody reads"),
     ("map.rs", "occupant_word"): (1, "what the arithmetic leaves in EAX"),
     ("savefile.rs", "read_units"): (1, "the host reads the file into the record, in the original's memory"),
-    ("savefile.rs", "read_units_resetting"): (2, "the same, in two halves"),
+    ("savefile.rs", "read_units_resetting"): (1, "the same, in two halves"),
     ("savefile.rs", "write_units"): (1, "the same, to the file"),
     ("units/lifecycle.rs", "flee_to_storage"): (1, CALLED),
     ("units/walk.rs", "kill_body"): (1, CALLED),
@@ -121,7 +128,7 @@ TABLES += [(0x50A9BC, 0x50B18C - 0x50A9BC), (0x50B18C, 0x50C612 - 0x50B18C), (0x
 NUMBER = r"0x(?:00)?[0-9a-f]{2}_?[0-9a-f]{4}(?:_?u32)?\b"
 # The methods that make a record of a record; `target(ctx)` and `entry(ctx)` read a field.
 # The methods that give a unit's, a building's, a clan list's or a list's address in the original (P6-62).
-ADDRESS = r"\.(?:address|members_address|load_address|sound_address)\(\)"
+ADDRESS = r"\.(?:address|members_address|load_address|sound_address)\((?:&?ctx)?\)"
 METHOD = r"\.(?:target\((?!ctx)|entry\(ctx, )"
 LAYOUT = set()
 CALL = re.compile(r"(?<![\w.])((?:\w+::)*\w+)\(")

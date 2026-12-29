@@ -110,7 +110,7 @@ pub fn init_fields(ctx: &mut Ctx, slot: u16) {
     }
     if kind == 4 {
         let owner = u.owner(ctx);
-        let v = entry_field(ctx, owner, 0xc, kind, u.address()) as u8;
+        let v = entry_field(ctx, owner, 0xc, kind, u.address(ctx)) as u8;
         u.set_byte_da(ctx, v.wrapping_add(10));
     }
 }
@@ -282,14 +282,12 @@ pub fn spawn(ctx: &mut Ctx, tile: u32, b: u8, kind: u8, owner: u8) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::units::UNITS_PTR;
     use crate::port::testing::FlatBackend;
 
     #[test]
     fn fields_by_type() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        UNITS_PTR.set(&mut ctx, 0x64_0000);
         UnitStats::at(6).set_reload(&mut ctx, 0x1234);
         unit(&ctx, 1).set_kind(&mut ctx, 6);
         init_fields(&mut ctx, 1);
@@ -311,7 +309,6 @@ mod tests {
     fn a_new_unit() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        UNITS_PTR.set(&mut ctx, 0x64_0000);
         SELECTED_UNIT.set(&mut ctx, 2);
         SELECTION_VALUE.set(&mut ctx, 0x1234);
         UnitStats::at(0xc).set_radius_low(&mut ctx, 3);
@@ -338,7 +335,6 @@ mod tests {
     fn spawn_takes_the_first_free_slot() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        UNITS_PTR.set(&mut ctx, 0x64_0000);
         for slot in 0..3 {
             unit(&ctx, slot).set_state(&mut ctx, 7);
         }

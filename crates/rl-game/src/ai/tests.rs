@@ -3,7 +3,7 @@
 use super::*;
 use crate::layout::ai::{ListHeader, SQUAD_HEADS, SQUAD_NEXT_FREE, Squad, Task, task_list};
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, TILE_FLAGS_PTR};
-use crate::layout::units::{UNITS_PTR, Unit};
+use crate::layout::units::Unit;
 use crate::layout::waves::*;
 use crate::port::Mem;
 use crate::port::testing::FlatBackend;
@@ -67,7 +67,6 @@ fn task_find_and_reset() {
 fn squads_alloc_members_free() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    UNITS_PTR.set(&mut ctx, 0x70_0000);
     for k in 0..96 {
         SQUAD_HEADS.set(&mut ctx, k, -1);
     }
@@ -77,7 +76,7 @@ fn squads_alloc_members_free() {
     assert_eq!(squads::alloc(&mut ctx, 1, 0), 99);
     assert_eq!(SQUAD_NEXT_FREE.get(&ctx), 0);
     assert_eq!((squads::head(&mut ctx, 1, 0), Squad::at(99).next(&ctx)), (99, 98));
-    let unit = |s: u32| Unit::in_table(0x70_0000, s);
+    let unit = |s: u32| Unit::at(s);
     unit(3).set_kind(&mut ctx, 5);
     unit(4).set_kind(&mut ctx, 6);
     assert_eq!(squads::add_unit(&mut ctx, 99, 3), 0);

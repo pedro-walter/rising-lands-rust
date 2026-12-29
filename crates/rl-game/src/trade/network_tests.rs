@@ -264,7 +264,7 @@ fn the_other_player_brings_the_units_asked_of_him() {
         let members = |c: &mut Ctx| (entries(c, list(mine)), entries(c, list(theirs)));
         assert_eq!((flags(c), members(c)), ((4, 4), (vec![(1, 8)], vec![(1, 9)])));
         let wait = crate::buildings::table_addr(c, 8, OTHER);
-        assert_eq!(entries(c, wait.address()), [(6, 4)]);
+        assert_eq!(entries(c, wait), [(6, 4)]);
         member(c, theirs, 10, 4, 0x1010);
         turn(c, [NONE_OF; 2]);
         assert_eq!((flags(c), members(c)), ((0, 0), (vec![(1, 8), (1, 10)], vec![(1, 9)])));

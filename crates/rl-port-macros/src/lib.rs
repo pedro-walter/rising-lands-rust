@@ -312,9 +312,9 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
         Out::Reg(r, mask) => {
             let r = format_ident!("{}", r);
             if *mask == 0xffff_ffff {
-                quote!(regs.#r = ::rl_game::port::IntoReg::into_reg(#v);)
+                quote!(regs.#r = ::rl_game::port::IntoReg::into_call(#v, &*ctx);)
             } else {
-                quote!(regs.#r = (regs.#r & !#mask) | (::rl_game::port::IntoReg::into_reg(#v) & #mask);)
+                quote!(regs.#r = (regs.#r & !#mask) | (::rl_game::port::IntoReg::into_call(#v, &*ctx) & #mask);)
             }
         }
         Out::Wide => quote! {
@@ -324,7 +324,7 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
         },
         Out::Flags => quote! {
             regs.eflags = (regs.eflags & !::rl_game::port::STATUS_FLAGS)
-                | (::rl_game::port::IntoReg::into_reg(#v) & ::rl_game::port::STATUS_FLAGS);
+                | (::rl_game::port::IntoReg::into_call(#v, &*ctx) & ::rl_game::port::STATUS_FLAGS);
         },
         // Pushed below, in stack order.
         Out::St(_) => quote!(),
@@ -422,7 +422,10 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
     let pushes = stack_slots.iter().map(|(n, i)| {
         let v = &pnames[*i];
         let off = 4 + 4 * n;
-        quote!(::rl_game::port::Mem::wr32(ctx, base.wrapping_add(#off), ::rl_game::port::IntoReg::into_reg(#v));)
+        quote! {
+            let v = ::rl_game::port::IntoReg::into_call(#v, &*ctx);
+            ::rl_game::port::Mem::wr32(ctx, base.wrapping_add(#off), v);
+        }
     });
     // A port that reads stack slots it has no parameter for (`pop` above its `stackN` inputs)
     // finds them where its Rust callers wrote them, at its own entry ESP: its direct entry

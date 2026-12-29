@@ -31,6 +31,7 @@ pub mod spells;
 pub mod squad_orders;
 pub mod state;
 pub mod strike;
+pub mod table;
 pub mod tables;
 pub mod targets;
 pub mod unit_step;

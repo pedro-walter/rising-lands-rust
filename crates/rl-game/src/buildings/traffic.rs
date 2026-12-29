@@ -156,7 +156,7 @@ pub fn receive_unit(ctx: &mut Ctx, eax: u32, slot: u16, edi: u32) -> u32 {
         }
     }
     groups::add(ctx, list, 1, slot);
-    (list.address() & !0xff) | 1
+    (list.address(ctx) & !0xff) | 1
 }
 
 /// Guest `0x420e4c`: finishes the training of a unit at building `id` once its progress has

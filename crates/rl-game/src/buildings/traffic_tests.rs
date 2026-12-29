@@ -2,7 +2,6 @@ use super::area::tile_sprite;
 use super::corner_tile;
 use super::test_world::*;
 use super::traffic::{finish_training, receive_unit, task_step};
-use crate::groups::List;
 use crate::layout::buildings::{Building, CLAN_BUILDING, TYPE_8_LIMIT};
 use crate::layout::economy::Storage;
 use crate::layout::ranking::RANK_COPY;
@@ -47,7 +46,7 @@ fn a_full_building_takes_nobody() {
     let mut b = town();
     let mut ctx = b.ctx();
     let h = house(&mut ctx, 1, HUMAN, BARRACKS, AT);
-    crate::groups::reset(&mut ctx, List::from_address(list(h)), 1);
+    crate::groups::reset(&mut ctx, list(h), 1);
     member(&mut ctx, h, 2, 0, AT);
     put(&mut ctx, 1, HUMAN, 0, AT);
     assert_eq!(arrive(&mut ctx, 1, 1), 0);

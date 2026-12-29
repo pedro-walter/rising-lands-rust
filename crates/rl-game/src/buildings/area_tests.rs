@@ -214,12 +214,11 @@ fn occupied_centre_and_tile_sprite() {
     building(&mut ctx, 3, 0x20, 0x0102);
     assert_eq!(tile_sprite(&mut ctx, 3, 0), 0);
     building(&mut ctx, 3, 8, 0x0102);
-    crate::layout::units::UNITS_PTR.set(&mut ctx, 0x65_0000);
-    crate::layout::units::Unit::in_table(0x65_0000, 1).set_kind(&mut ctx, 3);
+    crate::layout::units::Unit::at(1).set_kind(&mut ctx, 3);
     assert_eq!(tile_sprite(&mut ctx, 3, 1), 0x0102 + 0x403);
-    crate::layout::units::Unit::in_table(0x65_0000, 1).set_kind(&mut ctx, 0xc);
+    crate::layout::units::Unit::at(1).set_kind(&mut ctx, 0xc);
     assert_eq!(tile_sprite(&mut ctx, 3, 1), 0x0102 + 0x403);
-    crate::layout::units::Unit::in_table(0x65_0000, 1).set_kind(&mut ctx, 0x1);
+    crate::layout::units::Unit::at(1).set_kind(&mut ctx, 0x1);
     assert_eq!(tile_sprite(&mut ctx, 3, 1), 0x0102 + 0x303);
 }
 

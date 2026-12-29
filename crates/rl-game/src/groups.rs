@@ -10,6 +10,7 @@
 use crate::layout::buildings::{Building, ClanList, in_old_tables};
 use crate::layout::units::{MemberList, Unit, unit};
 use crate::port::{ByAddress, Ctx, FromReg, IntoReg, port};
+use crate::units::table::in_old_table;
 
 /// A member list, by whose it is. Ports take and return this; in the original's registers it is the list's address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,9 +26,10 @@ pub enum List {
     At(MemberList),
 }
 
-/// Whether a list from a register lies in the old places of the buildings and of the clans' lists, but is none of theirs.
-fn odd(l: MemberList) -> bool {
-    in_old_tables(l.addr, MemberList::STRIDE)
+/// Whether a list from a register lies in the old places of the buildings, the clans' lists and the units, but is none
+/// of theirs.
+fn odd(ctx: &Ctx, l: MemberList) -> bool {
+    in_old_tables(l.addr, MemberList::STRIDE) || in_old_table(ctx, l.addr, MemberList::STRIDE)
 }
 
 /// The accessors of the fields, by the names of [`MemberList`].
@@ -38,7 +40,7 @@ macro_rules! fields {
                 List::Building(b) => b.$b_get(ctx $(, $i)?),
                 List::Clan(l) => l.$get(ctx $(, $i)?),
                 List::Unit(u) => u.$u_get(ctx $(, $i)?),
-                List::At(l) if odd(l) => l.$get(&ByAddress(ctx) $(, $i)?),
+                List::At(l) if odd(ctx, l) => l.$get(&ByAddress(ctx) $(, $i)?),
                 List::At(l) => l.$get(ctx $(, $i)?),
             }
         }
@@ -47,7 +49,7 @@ macro_rules! fields {
                 List::Building(b) => b.$b_set(ctx $(, $i)?, v),
                 List::Clan(l) => l.$set(ctx $(, $i)?, v),
                 List::Unit(u) => u.$u_set(ctx $(, $i)?, v),
-                List::At(l) if odd(l) => l.$set(&mut ByAddress(ctx) $(, $i)?, v),
+                List::At(l) if odd(ctx, l) => l.$set(&mut ByAddress(ctx) $(, $i)?, v),
                 List::At(l) => l.$set(ctx $(, $i)?, v),
             }
         }
@@ -70,7 +72,7 @@ impl List {
             List::Building(b) => b.members_values(ctx, i) as u8,
             List::Clan(l) => l.value_bytes(ctx, i.wrapping_mul(2)),
             List::Unit(u) => u.byte(ctx, i.wrapping_mul(2).wrapping_add(0x10)),
-            List::At(l) if odd(l) => l.value_bytes(&ByAddress(ctx), i.wrapping_mul(2)),
+            List::At(l) if odd(ctx, l) => l.value_bytes(&ByAddress(ctx), i.wrapping_mul(2)),
             List::At(l) => l.value_bytes(ctx, i.wrapping_mul(2)),
         }
     }
@@ -87,11 +89,11 @@ impl List {
     }
 
     /// Where the original has the list: only for what its registers and stack hold.
-    pub const fn address(self) -> u32 {
+    pub fn address(self, ctx: &Ctx) -> u32 {
         match self {
             List::Building(b) => b.members_address(),
             List::Clan(l) => l.address(),
-            List::Unit(u) => u.load_address(),
+            List::Unit(u) => u.load_address(ctx),
             List::At(l) => l.addr,
         }
     }
@@ -111,8 +113,8 @@ impl FromReg for List {
 }
 
 impl IntoReg for List {
-    fn into_reg(self) -> u32 {
-        self.address()
+    fn into_call(self, ctx: &Ctx) -> u32 {
+        self.address(ctx)
     }
 }
 
@@ -125,7 +127,7 @@ fn unit_kind(ctx: &Ctx, slot: u16) -> u8 {
 /// of the pointer above it.
 #[port(0x447107, abi = "eax=list:List -> eax", check = 0x9026_9fde, clobbers = "eflags")]
 pub fn len_reg(ctx: &mut Ctx, list: List) -> u32 {
-    (list.address() & 0xffff_0000) | list.len(ctx) as u32
+    (list.address(ctx) & 0xffff_0000) | list.len(ctx) as u32
 }
 
 /// The number of entries in use of `list`.
@@ -225,7 +227,7 @@ fn counts_for_any(kind: u8) -> bool {
 /// 3, 0xb-0x10 and 0x19. AL is the result; the rest of EAX is what the scan left there.
 #[port(0x44724a, abi = "eax=list:List -> eax", check = 0xea59_222b, clobbers = "eflags")]
 pub fn has_plain_unit(ctx: &mut Ctx, list: List) -> u32 {
-    let mut eax = list.address();
+    let mut eax = list.address(ctx);
     let mut i = 0u32;
     while (i as u16) < list.slots(ctx) {
         let idx = i & 0xffff;
@@ -249,13 +251,13 @@ pub fn has_plain_unit(ctx: &mut Ctx, list: List) -> u32 {
 /// Guest `0x4472d3`: the kind byte of entry `idx` of `list`, with the rest of the pointer above AL.
 #[port(0x4472d3, abi = "eax=list:List, edx=idx:u16 -> eax", check = 0x5011_411e, clobbers = "edx, eflags")]
 pub fn kind_at(ctx: &mut Ctx, list: List, idx: u16) -> u32 {
-    (list.address() & !0xff) | list.kinds(ctx, idx as u32) as u32
+    (list.address(ctx) & !0xff) | list.kinds(ctx, idx as u32) as u32
 }
 
 /// Guest `0x4472de`: the value of entry `idx` of `list`, with the upper half of the pointer above it.
 #[port(0x4472de, abi = "eax=list:List, edx=idx:u16 -> eax", check = 0xc2b7_b6eb, clobbers = "edx, eflags")]
 pub fn value_at(ctx: &mut Ctx, list: List, idx: u16) -> u32 {
-    (list.address() & 0xffff_0000) | list.values(ctx, idx as u32) as u32
+    (list.address(ctx) & 0xffff_0000) | list.values(ctx, idx as u32) as u32
 }
 
 /// Guest `0x4472ea`: removes the first entry of kind `kind` that is a unit of type `val` (kind 1)

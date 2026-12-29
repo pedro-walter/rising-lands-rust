@@ -5,7 +5,9 @@ use super::*;
 use crate::ai::saveload_tests::{bytes_at, play, record, scribble, words};
 use crate::ai::test_world::SCRATCH;
 use crate::layout::map::{FILL_MAP_PTR, REGION_IDENTITY, REGION_ONES, TILE_OCCUPANT_PTR};
-use crate::layout::units::{SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, Unit, UnitList, UnitStats, unit};
+use crate::layout::units::{
+    SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, Unit, UnitList, UnitRecord, UnitStats, unit,
+};
 use crate::minimap::{BUF_LAYER_B, BUF_LAYER_C, BUF_SHOWN};
 use crate::port::Regs;
 use crate::port::testing::FlatBackend;
@@ -247,11 +249,11 @@ fn only_units_in_use_are_saved_but_the_paths_of_all() {
     let mut want = words(&[3, 0x114]);
     for slot in used {
         let u = unit(c, slot as u32);
-        scribble(c, u.address(), Unit::STRIDE);
+        u.set_bytes(c, &scribbled(slot as u32));
         // Dead ones (4) count too.
         u.set_state(c, if slot == 5 { 4 } else { 7 });
         want.extend(words(&[slot]));
-        want.extend(bytes_at(c, u.address(), Unit::STRIDE));
+        want.extend(u.bytes(c));
     }
     scribble(c, PATHS, 800 * 0x200);
     let paths = bytes_at(c, PATHS, 800 * 0x200);
@@ -259,7 +261,7 @@ fn only_units_in_use_are_saved_but_the_paths_of_all() {
     let file = record(c, write_units);
     assert!(file == want);
 
-    let before = used.map(|slot| bytes_at(c, unit(c, slot as u32).address(), Unit::STRIDE));
+    let before = used.map(|slot| unit(c, slot as u32).bytes(c));
     let mut b = units_world();
     let mut ctx = b.ctx();
     let c = &mut ctx;
@@ -270,7 +272,7 @@ fn only_units_in_use_are_saved_but_the_paths_of_all() {
         want[0xbd] = 0;
         want[0x104..0x108].fill(0xff);
         want[0x110..0x114].fill(0);
-        assert_eq!(bytes_at(c, unit(c, slot as u32).address(), Unit::STRIDE), want, "unit {slot}");
+        assert_eq!(unit(c, slot as u32).bytes(c), want, "unit {slot}");
     }
     assert_eq!([1, 4, 6, 798].map(|i| unit(c, i).state(c)), [0; 4]);
     assert!(bytes_at(c, PATHS, 800 * 0x200) == paths);
@@ -289,15 +291,16 @@ fn shorter_unit_records_leave_the_rest_alone() {
     assert_eq!((u.owner(&ctx), u.kind(&ctx), u.state(&ctx), u.rations(&ctx)), (2, 3, 7, 0x1234));
 }
 
+/// The bytes of a unit, those of another `n` different.
+fn scribbled(n: u32) -> [u8; Unit::STRIDE as usize] {
+    std::array::from_fn(|i| ((n * Unit::STRIDE + i as u32).wrapping_mul(0x9e37_79b1) >> 24) as u8)
+}
+
 /// The record of a unit in a map file, of 0x320 bytes: [`Unit`] with a hole of 0x200 at +0x8c.
-fn map_unit(ctx: &mut Ctx, slot: u16, owner: u8, kind: u8, state: u8) -> Vec<u8> {
-    let at = SCRATCH + 0x1000;
-    scribble(ctx, at, 0x114);
-    let u = Unit::in_table(at, 0);
-    u.set_owner(ctx, owner);
-    u.set_kind(ctx, kind);
-    u.set_state(ctx, state);
-    let all = bytes_at(ctx, at, 0x114);
+fn map_unit(slot: u16, owner: u8, kind: u8, state: u8) -> Vec<u8> {
+    let mut u = UnitRecord::from_bytes(&scribbled(0));
+    (u.owner, u.kind, u.state) = (owner, kind, state);
+    let all = u.to_bytes();
     [words(&[slot]), all[..0x8c].to_vec(), vec![0xee; 0x200], all[0x8c..].to_vec()].concat()
 }
 
@@ -328,16 +331,16 @@ fn the_units_of_a_map_start_afresh() {
     ];
     let mut file = words(&[all.len() as u16 + 1, 0x314]);
     for (slot, kind, state, ..) in all {
-        file.extend(map_unit(c, slot, 1, kind, state));
+        file.extend(map_unit(slot, 1, kind, state));
     }
     // A free slot is only read.
-    file.extend(map_unit(c, 20, 1, 0x10, 0));
+    file.extend(map_unit(20, 1, 0x10, 0));
     // The list flags that are cleared are those of the first slots, one per unit in the file.
     for slot in 0..10 {
         unit(c, slot).set_list_flag(c, 9);
     }
     play(c, &file, read_units_resetting);
-    let source = Unit::in_table(SCRATCH + 0x1000, 0);
+    let source = UnitRecord::from_bytes(&scribbled(0));
     for (slot, kind, state, owner, da) in all {
         let u = unit(c, slot as u32);
         let k = kind as u16;
@@ -348,12 +351,14 @@ fn the_units_of_a_map_start_afresh() {
         assert_eq!(bonuses, [0; 5]);
         assert_eq!((u.sound(c), u.squad(c), u.attack_tick(c)), (u32::MAX, u32::MAX, 0));
         // Only one that is being carried (state 0xe) is off the map.
-        assert_eq!(u.on_map(c), if state == 0xe { 0 } else { source.on_map(c) });
+        assert_eq!(u.on_map(c), if state == 0xe { 0 } else { source.on_map });
         // From both sides of the hole.
-        assert_eq!((u.tile(c), u.order(c)), (source.tile(c), source.order(c)));
+        assert_eq!((u.tile(c), u.order(c)), (source.tile, source.order));
     }
     let free = unit(c, 20);
-    assert_eq!(bytes_at(c, free.address(), 0x114), bytes_at(c, source.address(), 0x114));
+    let mut want = scribbled(0);
+    want[..3].copy_from_slice(&[1, 0x10, 0]);
+    assert_eq!(free.bytes(c), want);
     // Nine units in the file, so nine flags (the original counts where it means the slot).
     let flags: Vec<u8> = (0..10).map(|i| unit(c, i).list_flag(c)).collect();
     assert_eq!(flags, [0, 0, 0, 0, 0, 0, 0, 0, 0, 9]);
@@ -371,9 +376,9 @@ fn c35_every_unit_of_a_map_starts_on_no_list() {
     let slots = [3u16, 0, 799];
     let mut file = words(&[3, 0x314]);
     for slot in slots {
-        file.extend(map_unit(c, slot, 1, 0, 7));
+        file.extend(map_unit(slot, 1, 0, 7));
     }
-    assert_ne!(Unit::in_table(SCRATCH + 0x1000, 0).list_flag(c), 0, "the file says they are on one");
+    assert_ne!(UnitRecord::from_bytes(&scribbled(0)).list_flag, 0, "the file says they are on one");
     unit(c, 1).set_list_flag(c, 9);
     play(c, &file, read_units_resetting);
     assert_eq!(slots.map(|slot| unit(c, slot as u32).list_flag(c)), [0; 3]);

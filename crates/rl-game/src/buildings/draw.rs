@@ -508,8 +508,7 @@ mod tests {
         list.set_slots(&mut ctx, 1);
         list.set_kinds(&mut ctx, 0, 1);
         list.set_values(&mut ctx, 0, 9);
-        crate::layout::units::UNITS_PTR.set(&mut ctx, 0x0080_0000);
-        crate::layout::units::Unit::in_table(0x0080_0000, 9).set_kind(&mut ctx, 9);
+        crate::layout::units::Unit::at(9).set_kind(&mut ctx, 9);
         TICK_COUNTER.set(&mut ctx, 2);
         draw_scaffold(&mut ctx, 50, 40, 1, 0);
         assert_eq!(pixel(&ctx, 50, 40), (SCAFFOLD_TOP + 3) as u8);

@@ -166,20 +166,19 @@ pub fn request_route(
 mod tests {
     use super::*;
     use crate::layout::map::{TILE_CLASS_PTR, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR};
-    use crate::layout::units::UNITS_PTR;
     use crate::port::testing::FlatBackend;
 
     /// A 16x16 map where every tile blocks a one-tile walker except `free`.
     fn blocked_map(ctx: &mut Ctx, free: &[u16]) {
         MAP_WIDTH.set(ctx, 16);
         MAP_HEIGHT.set(ctx, 16);
-        let (class, flags, occupant, units) = (0x60_0000, 0x61_0000, 0x62_0000, 0x64_0000);
+        let (class, flags, occupant) = (0x60_0000, 0x61_0000, 0x62_0000);
         TILE_CLASS_PTR.set(ctx, class);
         TILE_FLAGS_PTR.set(ctx, flags);
         TILE_OCCUPANT_PTR.set(ctx, occupant);
-        UNITS_PTR.set(ctx, units);
-        ctx.wr8(units + 0xab, 5);
-        ctx.wr16(units + 8, 0xf0f0);
+        let u = units::unit(ctx, 0);
+        u.set_mode(ctx, 5);
+        u.set_tile(ctx, 0xf0f0);
         for tile in 0..0x1_0000u32 {
             let open = free.contains(&(tile as u16));
             ctx.wr8(flags + tile, if open { 0 } else { 1 });

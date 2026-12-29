@@ -301,7 +301,7 @@ fn a_change_of_state_answers_the_waiting_task_with_the_rules_value() {
     );
     unit_state_changed(c, 1);
     assert_eq!((woken(c, task), Squad::at(s).d1c(c)), (Some(1234), 0));
-    assert_eq!((u.seen_state(&c), u.seen_phase(&c)), (5, 0));
+    assert_eq!((u.seen_state(c), u.seen_phase(c)), (5, 0));
     // Nothing changed since: nothing happens, whatever the squad waits for.
     Squad::at(s).set_d1c(c, 0b100);
     Task::at(task).set_b5f(c, 0);

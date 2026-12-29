@@ -67,7 +67,7 @@ fn training_nine_needs_units_a_free_clan_and_no_target() {
         member(ctx, h, 2, 9, AT);
         if !nine {
             h.set_kind(ctx, 0x15);
-            crate::groups::reset(ctx, List::from_address(list(h)), 8);
+            crate::groups::reset(ctx, list(h), 8);
         }
         FLAG_4E2E7C.set(ctx, OTHER as u32, flag);
         h.set_target2(ctx, target);

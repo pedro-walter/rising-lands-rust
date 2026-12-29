@@ -78,7 +78,6 @@ pub fn clear_ahead(ctx: &mut Ctx, slot: u16) -> u32 {
 mod tests {
     use super::*;
     use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, TILE_FLAGS_PTR, TILE_OCCUPANT_PTR};
-    use crate::layout::units::UNITS_PTR;
     use crate::port::testing::FlatBackend;
 
     fn put(ctx: &mut Ctx, slot: u32, owner: u8, tile: u16, to: u16) {
@@ -95,7 +94,6 @@ mod tests {
     fn idle_units_of_the_clan_are_moved_off_the_way() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        UNITS_PTR.set(&mut ctx, 0x64_0000);
         TILE_OCCUPANT_PTR.set(&mut ctx, 0x70_0000);
         TILE_FLAGS_PTR.set(&mut ctx, 0x72_0000);
         MAP_WIDTH.set(&mut ctx, 0x40);

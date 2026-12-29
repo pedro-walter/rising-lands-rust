@@ -328,10 +328,10 @@ fn pushes_aside(ctx: &mut Ctx, slot: u16, other: u16) -> (bool, u32) {
     }
     let o = rec(ctx, other);
     if o.owner(ctx) == rec(ctx, slot).owner(ctx) {
-        return (false, o.address());
+        return (false, o.address(ctx));
     }
     let pushed = can_be_pushed(o.kind(ctx));
-    (pushed, o.address())
+    (pushed, o.address(ctx))
 }
 
 /// Guest `0x446cb5`: whether unit `slot` reaches the target of an order of `mode` (1 a unit, 3 a
@@ -357,7 +357,7 @@ pub fn in_reach_reg(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) -> u32 {
     let range0 = ((s as u32 * Unit::STRIDE) & 0xffff_0000) | r.reach_sq(ctx) as u32;
     let (owner, kind) = (r.owner(ctx), r.kind(ctx));
     let pos = r.tile(ctx);
-    let more = clan_tables::entry_field(ctx, owner, 4, kind, r.address());
+    let more = clan_tables::entry_field(ctx, owner, 4, kind, r.address(ctx));
     let mut range = if ctx.rules().has(Fix::C48) && r.reach_sq(ctx) > 1 {
         let tiles = (r.reach_sq(ctx) as u32).isqrt() + (more & 0xff);
         (r.reach_sq(ctx) as u32).max(tiles * tiles)
@@ -376,7 +376,7 @@ pub fn in_reach_reg(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) -> u32 {
         if r.state(ctx) == 0x18 {
             let k = r.spell(ctx);
             let sq = sections::range_sq(ctx, k) as u32;
-            range = sq.wrapping_add(clan_tables::entry_field(ctx, owner, 4, kind, r.address()));
+            range = sq.wrapping_add(clan_tables::entry_field(ctx, owner, 4, kind, r.address(ctx)));
         } else if kind == 0x10 {
             return (pos == goal) as u32;
         } else if r.ranged(ctx) == 0 || matches!(kind, 0x15 | 1 | 4) {
@@ -427,8 +427,6 @@ mod tests {
     use super::*;
     use crate::port::testing::FlatBackend;
 
-    const TABLE: u32 = 0x0064_0000;
-
     #[test]
     fn soldiers_push_aside_only_some_enemy_types() {
         let pushed: Vec<u8> = (0..0x1c).filter(|&k| can_be_pushed(k)).collect();
@@ -439,8 +437,7 @@ mod tests {
     fn state_16_queues_up_to_ten_tiles() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        UNITS_PTR.set(&mut ctx, TABLE);
-        let r = Unit::in_table(TABLE, 2);
+        let r = Unit::at(2);
         r.set_state(&mut ctx, 0x16);
         for t in 0..12u16 {
             start_state_16(&mut ctx, 2, 0x100 + t);
@@ -454,11 +451,14 @@ mod tests {
     fn extended_units_never_enter_the_top_row_or_left_column() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        UNITS_PTR.set(&mut ctx, TABLE);
-        ctx.wr8(TABLE + 1, 0xc);
+        Unit::at(0).set_kind(&mut ctx, 0xc);
         assert_eq!(tile_free_reg(&mut ctx, 0, 0x0500, 1, 0), 0);
         assert_eq!(tile_free_reg(&mut ctx, 0, 0x0005, 1, 0), 0);
-        ctx.wr8(TABLE + 1, 0x1a);
-        assert_eq!(tile_free_reg(&mut ctx, 0, 0x0500, 1, 0), TABLE | 1, "types above 0x19 always may");
+        Unit::at(0).set_kind(&mut ctx, 0x1a);
+        assert_eq!(
+            tile_free_reg(&mut ctx, 0, 0x0500, 1, 0),
+            UNITS_PTR.get(&ctx) & !0xff | 1,
+            "types above 0x19 always may"
+        );
     }
 }

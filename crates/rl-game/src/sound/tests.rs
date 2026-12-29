@@ -1,6 +1,7 @@
 //! Unit tests for the sound ports.
 
 use super::*;
+use crate::layout::units::UNITS_PTR;
 use crate::port::testing::FlatBackend;
 
 const IMA_INDEX: [i16; 16] = [-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8];
@@ -415,16 +416,16 @@ fn the_cd_is_stopped_and_closed() {
 fn a_channel_index_is_kept_by_its_building_or_unit() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    let unit = Unit::in_table(0x0064_0000, 5);
+    let unit = Unit::at(5);
     let places = [
         (Building::at(3).index_place(), 0x49a0c8 + 3 * 0x114 + 0x100),
         (Building::at(999).index_place(), 0x49a0c8 + 999 * 0x114 + 0x100),
         (Building::at(0xffff).index_place(), 0x49a0c8 + 0xffff * 0x114 + 0x100),
-        (unit.index_place(), 0x0064_0000 + 5 * 0x114 + 0x104),
+        (unit.index_place(), UNITS_PTR.get(&ctx) + 5 * 0x114 + 0x104),
         (IndexPlace::At(0x0063_0000), 0x0063_0000),
     ];
     for (place, at) in places {
-        assert_eq!((place.address(), place.into_reg()), (at, at));
+        assert_eq!((place.address(&ctx), place.into_call(&ctx)), (at, at));
         place.set(&mut ctx, 0x1234_5678);
         assert_eq!((ctx.with_memory(|ctx| ctx.rd32(at)), place.get(&ctx)), (0x1234_5678, 0x1234_5678), "{place:?}");
         // Freed by way of the channel, which knows only the address.
@@ -436,7 +437,7 @@ fn a_channel_index_is_kept_by_its_building_or_unit() {
     }
     for id in [0, 999] {
         let place = Building::at(id).index_place();
-        assert_eq!(IndexPlace::from_reg(place.address()), place);
+        assert_eq!(IndexPlace::from_reg(place.address(&ctx)), place);
     }
     // Other fields and past the end; a unit's place is an address like any other.
     for at in [0, 0x49a0c8, 0x49a0c8 + 0xfe, 0x49a0c8 + 1000 * 0x114 + 0x100, places[3].1] {

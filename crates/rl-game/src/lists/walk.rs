@@ -135,7 +135,7 @@ pub fn listable_reg(ctx: &mut Ctx, slot: u16) -> u32 {
     let u = unit(ctx, slot as u32);
     let state = u.state(ctx);
     if state == 0xe {
-        return u.address() & !0xff;
+        return u.address(ctx) & !0xff;
     }
     if u.kind(ctx) == 0x10 && state == 0xd && u.mode(ctx) != 0x32 {
         return 0;

@@ -9,12 +9,11 @@ use crate::layout::ai::{
     AI_UNIT_VALUES, AI_ZONES, AiClan, SCRIPT_ENTRIES, SQUAD_HEADS, Squad, Task, UNIT_TYPE_MASKS, ai_zone, task_list,
 };
 use crate::layout::map::TILE_OCCUPANT_PTR;
-use crate::layout::units::{KIND_PAIR_FLAGS, UNITS_PTR};
+use crate::layout::units::KIND_PAIR_FLAGS;
 use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, Mem};
 
 const ARGS: u32 = 0x60_0000;
-const UNITS: u32 = 0x58_0000;
 const OCCUPANTS: u32 = 0x40_0000;
 /// The squad number whose record is at address 0.
 const NULL: u32 = 0x7fd_72b1;
@@ -32,7 +31,6 @@ fn step(ctx: &mut Ctx, f: impl Fn(&mut Ctx, u32) -> u32, a: [u32; 4]) -> u32 {
 
 /// The unit and occupant tables; no squads, no battles and no tasks.
 fn set_up(ctx: &mut Ctx) {
-    UNITS_PTR.set(ctx, UNITS);
     TILE_OCCUPANT_PTR.set(ctx, OCCUPANTS);
     for i in 0..SQUAD_HEADS.len {
         SQUAD_HEADS.set(ctx, i, -1);

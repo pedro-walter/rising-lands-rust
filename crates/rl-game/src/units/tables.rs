@@ -153,6 +153,12 @@ pub fn load_type_row(ctx: &mut Ctx, row: u8) {
 /// [`CLAN_TYPE_BYTES`] and [`UNITS_PTR`] themselves.
 #[port(0x441ade, frame = 0x8, abi = "", check = 0x82d8_6dc1, clobbers = "eax, eflags")]
 pub fn free_tables(ctx: &mut Ctx) {
+    // The units go back first: the next user of the block may find them there.
+    ctx.with_memory(free_blocks);
+    ctx.state_mut().units.own_mut().freed = true;
+}
+
+fn free_blocks(ctx: &mut Ctx) {
     for i in 0..4u32 {
         let p = ctx.rd32(GROUP_TABLE.get(ctx).wrapping_add(i * 4));
         free_locked(ctx, p);
@@ -178,8 +184,11 @@ pub fn free_tables(ctx: &mut Ctx) {
 /// and units.
 #[port(0x441a1b, frame = 0xc, abi = "", check = 0xca61_2f1e, clobbers = "eax, eflags")]
 pub fn alloc_tables(ctx: &mut Ctx) {
-    let p = alloc_locked(ctx, 0x35e80);
-    UNITS_PTR.set(ctx, p);
+    ctx.state_mut().units.own_mut().freed = false;
+    ctx.with_memory(|ctx| {
+        let p = alloc_locked(ctx, 0x35e80);
+        UNITS_PTR.set(ctx, p);
+    });
     let p = alloc_locked(ctx, 0x6c);
     CLAN_TYPE_BYTES.set(ctx, p);
     let p = alloc_locked(ctx, 0xc80);
@@ -226,8 +235,7 @@ mod tests {
     fn free_tables_releases_every_table_row_and_block() {
         let mut backend = FlatBackend::default();
         let mut ctx = backend.ctx();
-        let units = alloc_locked(&mut ctx, 0x40);
-        UNITS_PTR.set(&mut ctx, units);
+        let units = UNITS_PTR.get(&ctx);
         let (groups, group_rows) = table_with_rows(&mut ctx, 4, 0x20);
         GROUP_TABLE.set(&mut ctx, groups);
         let (type_bytes, type_rows) = table_with_rows(&mut ctx, ROWS, 0x1b);

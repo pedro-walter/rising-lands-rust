@@ -79,10 +79,9 @@ fn a_loaded_mission_is_freed_and_its_stub_jumps_to_it() {
 
 #[test]
 fn restoring_the_map_resets_list_slots_of_the_clans_units_only() {
-    use crate::layout::units::{UNITS_PTR, unit};
+    use crate::layout::units::unit;
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    UNITS_PTR.set(&mut ctx, 0x0080_0000);
     // Unit 5 of clan 1 is active (state 1) but not on the map (+0x72 clear); unit 6 is in
     // state 4, which the slot reset skips. No building is active.
     for (slot, state) in [(5u32, 1u8), (6, 4)] {
