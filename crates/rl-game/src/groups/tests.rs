@@ -33,7 +33,7 @@ fn units_are_matched_by_type() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
     crate::layout::units::UNITS_PTR.set(&mut ctx, 0x0064_0000);
-    Unit::from_addr(0x0064_0000).offset(1).set_kind(&mut ctx, 9);
+    Unit::in_table(0x0064_0000, 1).set_kind(&mut ctx, 9);
     reset(&mut ctx, LIST, 4);
     add(&mut ctx, LIST, 1, 1);
     assert_eq!(count_matching(&mut ctx, LIST, 1, 9), 1);
@@ -42,7 +42,7 @@ fn units_are_matched_by_type() {
     assert_eq!(LIST.count(&ctx), 0);
     assert_eq!(has_plain_unit(&mut ctx, LIST) & 0xff, 0);
     // A type that fails the test of has_plain_unit.
-    Unit::from_addr(0x0064_0000).offset(1).set_kind(&mut ctx, 3);
+    Unit::in_table(0x0064_0000, 1).set_kind(&mut ctx, 3);
     add(&mut ctx, LIST, 1, 1);
     assert_eq!(has_plain_unit(&mut ctx, LIST) & 0xff, 0);
 }
@@ -85,7 +85,7 @@ fn owners() -> [(List, u32); 6] {
         // The unchecked "none" id: behind the image, as in the original.
         (Building::at(0xffff).members(), 0x49a0c8 + 0xffff * 0x114 + 0xc),
         (List::Clan(ClanList::of(3, 0x15)), 0x4dd6e8 + 3 * 0x8f0 + 0x15 * 0x68),
-        (Unit::from_addr(0x0064_0000).offset(7).load(), 0x0064_0000 + 7 * 0x114 + 0xa),
+        (Unit::in_table(0x0064_0000, 7).load(), 0x0064_0000 + 7 * 0x114 + 0xa),
         (LIST, 0x0063_0000),
     ]
 }
@@ -145,7 +145,7 @@ fn the_ports_do_the_same_with_every_owner() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         crate::layout::units::UNITS_PTR.set(&mut ctx, 0x0066_0000);
-        Unit::from_addr(0x0066_0000).offset(1).set_kind(&mut ctx, 9);
+        Unit::in_table(0x0066_0000, 1).set_kind(&mut ctx, 9);
         reset(&mut ctx, list, 6);
         add(&mut ctx, list, 1, 1);
         add(&mut ctx, list, 2, 0x0177);

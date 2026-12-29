@@ -112,7 +112,7 @@ fn some_modes_and_dead_units_never_match() {
     let mut b = world();
     let c = &mut b.ctx();
     let u = put(c, 1, 0, 1, 0x0a0a);
-    let record = u.addr & !0xff;
+    let record = u.address() & !0xff;
     for (unit_mode, mode, hit) in [(0x32, 1, false), (0x32, 2, true), (0, 2, false), (0, 1, true)] {
         u.set_mode(c, unit_mode);
         let got = unit_near_tile(c, 1, 0x0a0a, mode, 1).0;

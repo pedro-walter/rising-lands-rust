@@ -20,8 +20,8 @@ pub enum List {
     Clan(ClanList),
     /// The load of a unit.
     Unit(Unit),
-    /// A record of the heap table [`crate::layout::units::GROUP_TABLE`]. From a register also a unit's load: the
-    /// address alone does not tell them apart.
+    /// A record of the heap table [`crate::layout::units::GROUP_TABLE`]. From [`List::from_address`] also a unit's
+    /// load: the address alone does not tell them apart, a call of a port does ([`FromReg::from_call`]).
     At(MemberList),
 }
 
@@ -32,12 +32,12 @@ fn odd(l: MemberList) -> bool {
 
 /// The accessors of the fields, by the names of [`MemberList`].
 macro_rules! fields {
-    ($($get:ident, $set:ident ($($i:ident)?) $t:ty = $b_get:ident, $b_set:ident;)*) => {$(
+    ($($get:ident, $set:ident ($($i:ident)?) $t:ty = $b_get:ident, $b_set:ident, $u_get:ident, $u_set:ident;)*) => {$(
         pub fn $get(self, ctx: &Ctx $(, $i: u32)?) -> $t {
             match self {
                 List::Building(b) => b.$b_get(ctx $(, $i)?),
                 List::Clan(l) => l.$get(ctx $(, $i)?),
-                List::Unit(u) => u.load_record().$get(ctx $(, $i)?),
+                List::Unit(u) => u.$u_get(ctx $(, $i)?),
                 List::At(l) if odd(l) => l.$get(&ByAddress(ctx) $(, $i)?),
                 List::At(l) => l.$get(ctx $(, $i)?),
             }
@@ -46,7 +46,7 @@ macro_rules! fields {
             match self {
                 List::Building(b) => b.$b_set(ctx $(, $i)?, v),
                 List::Clan(l) => l.$set(ctx $(, $i)?, v),
-                List::Unit(u) => u.load_record().$set(ctx $(, $i)?, v),
+                List::Unit(u) => u.$u_set(ctx $(, $i)?, v),
                 List::At(l) if odd(l) => l.$set(&mut ByAddress(ctx) $(, $i)?, v),
                 List::At(l) => l.$set(ctx $(, $i)?, v),
             }
@@ -56,12 +56,12 @@ macro_rules! fields {
 
 impl List {
     fields! {
-        len, set_len() u16 = members_len, set_members_len;
-        slots, set_slots() u16 = members_slots, set_members_slots;
-        word_4, set_word_4() u16 = members_word_4, set_members_word_4;
-        values, set_values(i) u16 = members_values, set_members_values;
-        kinds, set_kinds(i) u8 = members_kinds, set_members_kinds;
-        count, set_count() u16 = members_count, set_members_count;
+        len, set_len() u16 = members_len, set_members_len, load_len, set_load_len;
+        slots, set_slots() u16 = members_slots, set_members_slots, list_slots, set_list_slots;
+        word_4, set_word_4() u16 = members_word_4, set_members_word_4, load_word_4, set_load_word_4;
+        values, set_values(i) u16 = members_values, set_members_values, load_values, set_load_values;
+        kinds, set_kinds(i) u8 = members_kinds, set_members_kinds, load_kinds, set_load_kinds;
+        count, set_count() u16 = members_count, set_members_count, load_count, set_load_count;
     }
 
     /// The low byte of entry `i`, for code that reads no more of it. No such code gets a building's members.
@@ -69,7 +69,7 @@ impl List {
         match self {
             List::Building(b) => b.members_values(ctx, i) as u8,
             List::Clan(l) => l.value_bytes(ctx, i.wrapping_mul(2)),
-            List::Unit(u) => u.load_record().value_bytes(ctx, i.wrapping_mul(2)),
+            List::Unit(u) => u.byte(ctx, i.wrapping_mul(2).wrapping_add(0x10)),
             List::At(l) if odd(l) => l.value_bytes(&ByAddress(ctx), i.wrapping_mul(2)),
             List::At(l) => l.value_bytes(ctx, i.wrapping_mul(2)),
         }
@@ -91,7 +91,7 @@ impl List {
         match self {
             List::Building(b) => b.members_address(),
             List::Clan(l) => l.address(),
-            List::Unit(u) => u.load_record().addr,
+            List::Unit(u) => u.load_address(),
             List::At(l) => l.addr,
         }
     }
@@ -100,6 +100,13 @@ impl List {
 impl FromReg for List {
     fn from_reg(v: u32) -> List {
         List::from_address(v)
+    }
+
+    fn from_call(ctx: &Ctx, v: u32) -> List {
+        match List::from_address(v) {
+            List::At(l) => Unit::with_load_at(ctx, v).map_or(List::At(l), List::Unit),
+            list => list,
+        }
     }
 }
 

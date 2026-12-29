@@ -252,11 +252,7 @@ impl Moved {
     /// `Backend::reference`. An address outside every known block goes to the first field of `into` whose
     /// block the fixture has no address for.
     pub fn reference(&mut self, p: u32, into: &[&'static str], initial: &ByteMap, written: &ByteMap) -> Ref {
-        let find = |m: &Moved| {
-            let v = View { initial, written, blocks: &m.blocks, fill: m.fill, unknown: &Cell::new(false) };
-            reference(&v, &|p| block_at(&m.blocks, p), p, into)
-        };
-        let r = find(self);
+        let r = self.find_field(p, into, initial, written);
         if r != Ref::Raw(p) || !(rl_mem::HEAP_BASE..UNKNOWN).contains(&p) || self.state.get().is_some() {
             return r;
         }
@@ -267,7 +263,13 @@ impl Moved {
         (b.lo, b.hi) = (p, p + (b.hi - b.lo));
         self.places.push((b.lo, b.hi, b.field.name));
         self.places.sort_unstable();
-        find(self)
+        self.find_field(p, into, initial, written)
+    }
+
+    /// `Backend::find_field`.
+    pub fn find_field(&self, p: u32, into: &[&'static str], initial: &ByteMap, written: &ByteMap) -> Ref {
+        let v = View { initial, written, blocks: &self.blocks, fill: self.fill, unknown: &Cell::new(false) };
+        reference(&v, &|p| block_at(&self.blocks, p), p, into)
     }
 
     /// `Backend::address`.

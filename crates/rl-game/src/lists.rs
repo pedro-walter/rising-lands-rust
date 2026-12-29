@@ -12,7 +12,7 @@ use crate::units;
 pub fn unit_on_list_reg(ctx: &mut Ctx, owner: u8, slot: u16) -> u32 {
     let u = unit(ctx, slot as u32);
     let hit = u.list_flag(ctx) != 0 && u.owner(ctx) == owner;
-    (u.addr & !0xff) | hit as u32
+    (u.address() & !0xff) | hit as u32
 }
 
 /// Guest `0x4721a8`: the first slot of list `i`, or `0xffff` when the list is empty. The upper

@@ -96,6 +96,13 @@ pub trait FromReg {
     /// make, so a byte argument must not read the whole slot).
     const BYTES: u32 = 4;
     fn from_reg(v: u32) -> Self;
+    /// [`FromReg::from_reg`] in a call of the port, where an address in a heap table can be told by the table's pointer.
+    fn from_call(_ctx: &Ctx, v: u32) -> Self
+    where
+        Self: Sized,
+    {
+        Self::from_reg(v)
+    }
 }
 
 /// The stack slot at `addr`, zero-extended from [`FromReg::BYTES`] bytes (for `#[port]` wrappers,
@@ -214,6 +221,11 @@ pub trait Backend: Mem {
     /// The address `p`, which may point into one of the moved fields `into`. For a port that the original
     /// calls with a record's address: only its registers have it, as a struct has none.
     fn reference(&mut self, _p: u32, _into: &[&'static str]) -> Ref {
+        panic!("this backend has no bridge (docs/BRIDGE.md)");
+    }
+    /// [`Backend::reference`] for an address that need not be the start of a record: changes nothing, and in a
+    /// fixture that does not know the table's pointer the address stays one.
+    fn find_field(&self, _p: u32, _into: &[&'static str]) -> Ref {
         panic!("this backend has no bridge (docs/BRIDGE.md)");
     }
     /// The address that a [`Backend::reference`] stands for.
@@ -489,6 +501,11 @@ impl<'a> Ctx<'a> {
     /// [`Backend::reference`].
     pub fn reference(&mut self, p: u32, into: &[&'static str]) -> Ref {
         self.backend.reference(p, into)
+    }
+
+    /// [`Backend::find_field`].
+    pub fn find_field(&self, p: u32, into: &[&'static str]) -> Ref {
+        self.backend.find_field(p, into)
     }
 
     /// [`Backend::address`].
@@ -1157,6 +1174,9 @@ pub mod testing {
             }
         }
         fn reference(&mut self, p: u32, into: &[&'static str]) -> Ref {
+            self.find_field(p, into)
+        }
+        fn find_field(&self, p: u32, into: &[&'static str]) -> Ref {
             crate::bridge::reference(&self.mem, &|p| self.heap.block(p), p, into)
         }
         fn address(&self, r: Ref) -> u32 {

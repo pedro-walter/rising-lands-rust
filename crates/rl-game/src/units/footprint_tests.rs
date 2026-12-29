@@ -5,7 +5,6 @@ use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, TILE_CLASS_PTR, TILE_FLAGS_PTR, 
 use crate::layout::units::{UNITS_PTR, Unit, unit};
 use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, Mem};
-use crate::units::state::Place;
 
 const TABLE: u32 = 0x0064_0000;
 const OCC: u32 = 0x0070_0000;
@@ -30,7 +29,7 @@ fn setup(ctx: &mut Ctx) {
 }
 
 fn r(slot: u32) -> Unit {
-    Unit::from_addr(TABLE).offset(slot as i32)
+    Unit::in_table(TABLE, slot)
 }
 
 #[test]
@@ -201,8 +200,10 @@ fn first_target_skips_friends_and_far_units() {
     assert_eq!(first_target_in_range(&mut ctx, 0), 0xffff);
 }
 
-/// Unit type, order word, fields poked (offset, word) and the state expected (0xff: not checked).
-type Case = (u8, u16, &'static [(Place, u16)], u8);
+/// Sets a word of a unit.
+type SetWord = fn(Unit, &mut Ctx, u16);
+/// Unit type, order word, fields poked (field, word) and the state expected (0xff: not checked).
+type Case = (u8, u16, &'static [(SetWord, u16)], u8);
 
 #[test]
 fn resume_order_restores_each_saved_order() {
@@ -215,28 +216,37 @@ fn resume_order_restores_each_saved_order() {
     unit(&ctx, 9).set_next_tile(&mut ctx, 0x0909);
     unit(&ctx, 9).set_tile(&mut ctx, 0x0909);
     let cases: [Case; 15] = [
-        (0, 2, &[(Unit::order_tile_addr, 0x0303)], 2),
-        (0, 5, &[(Unit::work_tile_addr, 0x0404), (Unit::dest_addr, 0x55)], 5),
-        (7, 0xb, &[(Unit::order_target_addr, 0)], 0xf),
-        (7, 0xf, &[(Unit::order_target_addr, 0xffff), (Unit::site_kind_addr, 2), (Unit::work_tile_addr, 0x1010)], 0xb),
-        (6, 0xb, &[(Unit::order_target_addr, 9)], 0xf),
+        (0, 2, &[(|u, c, v| u.set_order_tile(c, v), 0x0303)], 2),
+        (0, 5, &[(|u, c, v| u.set_work_tile(c, v), 0x0404), (|u, c, v| u.set_dest(c, v), 0x55)], 5),
+        (7, 0xb, &[(|u, c, v| u.set_order_target(c, v), 0)], 0xf),
+        (
+            7,
+            0xf,
+            &[
+                (|u, c, v| u.set_order_target(c, v), 0xffff),
+                (|u, c, v| u.set_site_kind(c, v as u8), 2),
+                (|u, c, v| u.set_work_tile(c, v), 0x1010),
+            ],
+            0xb,
+        ),
+        (6, 0xb, &[(|u, c, v| u.set_order_target(c, v), 9)], 0xf),
         (5, 0xb, &[], 0),
-        (0, 1, &[(Unit::target_mode_addr, 1), (Unit::target_addr, 9)], 0xff),
-        (0, 0x11, &[(Unit::action_arg_addr, 7)], 0),
-        (0, 0x12, &[(Unit::work_tile_addr, 0x0606)], 0x12),
-        (0, 0x14, &[(Unit::order_target_addr, 0)], 0x14),
-        (0, 0xd, &[(Unit::order_target_addr, 0xffff), (Unit::target_addr, 9)], 0xd),
-        (0, 0xd, &[(Unit::order_target_addr, 0xffff), (Unit::target_addr, 0xffff)], 0),
-        (0, 0x10, &[(Unit::work_tile_addr, 0x0707)], 0x10),
-        (4, 0x18, &[(Unit::target_mode_addr, 5), (Unit::target_addr, 9)], 0x18),
-        (0, 0x13, &[(Unit::next_tile_addr, 0x0202)], 0xff),
+        (0, 1, &[(|u, c, v| u.set_target_mode(c, v as u8), 1), (|u, c, v| u.set_target(c, v), 9)], 0xff),
+        (0, 0x11, &[(|u, c, v| u.set_action_arg(c, v), 7)], 0),
+        (0, 0x12, &[(|u, c, v| u.set_work_tile(c, v), 0x0606)], 0x12),
+        (0, 0x14, &[(|u, c, v| u.set_order_target(c, v), 0)], 0x14),
+        (0, 0xd, &[(|u, c, v| u.set_order_target(c, v), 0xffff), (|u, c, v| u.set_target(c, v), 9)], 0xd),
+        (0, 0xd, &[(|u, c, v| u.set_order_target(c, v), 0xffff), (|u, c, v| u.set_target(c, v), 0xffff)], 0),
+        (0, 0x10, &[(|u, c, v| u.set_work_tile(c, v), 0x0707)], 0x10),
+        (4, 0x18, &[(|u, c, v| u.set_target_mode(c, v as u8), 5), (|u, c, v| u.set_target(c, v), 9)], 0x18),
+        (0, 0x13, &[(|u, c, v| u.set_next_tile(c, v), 0x0202)], 0xff),
     ];
     for (kind, order, fields, state) in cases {
         let u = r(1);
-        ctx.wr_bytes(u.addr, &[0; Unit::STRIDE as usize]);
+        u.wipe(&mut ctx);
         u.set_kind(&mut ctx, kind);
-        for &(place, v) in fields {
-            ctx.wr16(place(u), v);
+        for &(set, v) in fields {
+            set(u, &mut ctx, v);
         }
         u.set_order(&mut ctx, order);
         resume_order(&mut ctx, 1);
@@ -248,7 +258,7 @@ fn resume_order_restores_each_saved_order() {
     assert_eq!(u.action_arg(&ctx), 0);
     // A type 4 unit whose target is itself, and another type: back in state 2.
     for (kind, mode, target) in [(4u8, 1u16, 1u16), (3, 5, 9)] {
-        ctx.wr_bytes(u.addr, &[0; Unit::STRIDE as usize]);
+        u.wipe(&mut ctx);
         u.set_kind(&mut ctx, kind);
         u.set_target_mode(&mut ctx, mode as u8);
         u.set_target(&mut ctx, target);

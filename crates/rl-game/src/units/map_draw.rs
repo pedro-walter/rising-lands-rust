@@ -11,7 +11,7 @@ use crate::layout::units::{LIST_OWNER, SHOW_ALL_ROWS, UNIT_ALWAYS_ROW, Unit, uni
 use crate::layout::video::{SHAKE_INDEX, SHAKE_TABLE};
 use crate::port::{Ctx, Mem, port};
 use crate::sprites::{self, runs};
-use crate::units::state::Place;
+use crate::units::state::{Place, place};
 use crate::units::{draw, kinds, ops, records, state};
 use crate::{groups, map};
 
@@ -82,12 +82,12 @@ impl Anim {
 
     /// Half of `b + 1` less one, times the byte at `times`.
     fn plus(self, c: &Ctx, times: Place) -> i32 {
-        (((self.b(c) + 1) >> 1) - 1) * c.rd8(times(self.0)) as i32
+        (((self.b(c) + 1) >> 1) - 1) * (times.get)(self.0, c) as i32
     }
 
     /// `(b - 1) / 2` (rounded toward zero) times the byte at `times`.
     fn minus(self, c: &Ctx, times: Place) -> i32 {
-        ((self.b(c) - 1) / 2) * c.rd8(times(self.0)) as i32
+        ((self.b(c) - 1) / 2) * (times.get)(self.0, c) as i32
     }
 
     /// `b / 2` times +0xa5, plus `(b - 1) / 2`, plus the byte at +0xa4 on odd `b`.
@@ -260,13 +260,13 @@ pub fn draw_unit_full(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
         let a = Anim(at);
         let p = Pos { x, y, xo, yo, id };
         let row = match kind {
-            0 => shadowed(ctx, p, |c| 0x822 + a.plus(c, Unit::frames_addr) + a.a4(c)),
-            1 => shadowed(ctx, p, |c| 0x8f2 + a.plus(c, Unit::frames_addr) + a.a4(c)),
-            2 => shadowed(ctx, p, |c| 0xc82 + a.plus(c, Unit::frames_addr) + a.a4(c)),
-            4 => shadowed(ctx, p, |c| 0xa72 + a.plus(c, Unit::frames_addr) + a.a4(c)),
-            8 => shadowed(ctx, p, |c| 0x992 + a.plus(c, Unit::frames_addr) + a.a4(c)),
-            9 => shadowed(ctx, p, |c| 0x722 + a.plus(c, Unit::frames_addr) + a.a4(c)),
-            0xa => shadowed(ctx, p, |c| 0x7a2 + a.plus(c, Unit::frames_addr) + a.a4(c)),
+            0 => shadowed(ctx, p, |c| 0x822 + a.plus(c, place!(frames, set_frames)) + a.a4(c)),
+            1 => shadowed(ctx, p, |c| 0x8f2 + a.plus(c, place!(frames, set_frames)) + a.a4(c)),
+            2 => shadowed(ctx, p, |c| 0xc82 + a.plus(c, place!(frames, set_frames)) + a.a4(c)),
+            4 => shadowed(ctx, p, |c| 0xa72 + a.plus(c, place!(frames, set_frames)) + a.a4(c)),
+            8 => shadowed(ctx, p, |c| 0x992 + a.plus(c, place!(frames, set_frames)) + a.a4(c)),
+            9 => shadowed(ctx, p, |c| 0x722 + a.plus(c, place!(frames, set_frames)) + a.a4(c)),
+            0xa => shadowed(ctx, p, |c| 0x7a2 + a.plus(c, place!(frames, set_frames)) + a.a4(c)),
             5..=7 => {
                 let empty = groups::is_empty(ctx, at.load());
                 let base = match (kind, empty) {
@@ -277,13 +277,13 @@ pub fn draw_unit_full(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
                     (_, true) => 0x542,
                     (_, false) => 0x5c2,
                 };
-                shadowed(ctx, p, |c| base + a.plus(c, Unit::frames_addr) + a.a4(c))
+                shadowed(ctx, p, |c| base + a.plus(c, place!(frames, set_frames)) + a.a4(c))
             }
             3 | 0x19 => {
                 let (shade, frame) = if kind == 3 { (0xe22, 0xd62) } else { (0xfa2, 0xee2) };
-                let i = shade + a.plus(ctx, Unit::frames_addr) + a.a4(ctx);
+                let i = shade + a.plus(ctx, place!(frames, set_frames)) + a.a4(ctx);
                 p.shade(ctx, i);
-                let i = frame + a.plus(ctx, Unit::frames_addr) + a.a4(ctx);
+                let i = frame + a.plus(ctx, place!(frames, set_frames)) + a.a4(ctx);
                 p.blit(ctx, i, 0);
                 Some(p.slots(0xf, 0x18))
             }
@@ -307,32 +307,32 @@ pub fn draw_unit_full(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
             0x14 => shaded(
                 ctx,
                 p,
-                |c| 0x1635 + a.plus(c, Unit::frames_addr) + a.a4(c),
-                |c| 0x1575 + a.plus(c, Unit::frames_addr) + a.a4(c),
+                |c| 0x1635 + a.plus(c, place!(frames, set_frames)) + a.a4(c),
+                |c| 0x1575 + a.plus(c, place!(frames, set_frames)) + a.a4(c),
             ),
             0x15 => shaded(
                 ctx,
                 p,
-                |c| 0x14b5 + a.plus(c, Unit::frames_addr) + a.a4(c),
-                |c| 0x13f5 + a.plus(c, Unit::frames_addr) + a.a4(c),
+                |c| 0x14b5 + a.plus(c, place!(frames, set_frames)) + a.a4(c),
+                |c| 0x13f5 + a.plus(c, place!(frames, set_frames)) + a.a4(c),
             ),
             0x16 => shaded(
                 ctx,
                 p,
-                |c| 0x17b5 + a.plus(c, Unit::frames_addr) + a.a4(c),
-                |c| 0x16f5 + a.plus(c, Unit::frames_addr) + a.a4(c),
+                |c| 0x17b5 + a.plus(c, place!(frames, set_frames)) + a.a4(c),
+                |c| 0x16f5 + a.plus(c, place!(frames, set_frames)) + a.a4(c),
             ),
             0x17 => shaded(
                 ctx,
                 p,
-                |c| 0x1935 + a.plus(c, Unit::frames_addr) + a.a4(c),
-                |c| 0x1875 + a.plus(c, Unit::frames_addr) + a.a4(c),
+                |c| 0x1935 + a.plus(c, place!(frames, set_frames)) + a.a4(c),
+                |c| 0x1875 + a.plus(c, place!(frames, set_frames)) + a.a4(c),
             ),
             0x18 => shaded(
                 ctx,
                 p,
-                |c| 0x1ab5 + a.plus(c, Unit::frames_addr) + a.a4(c),
-                |c| 0x19f5 + a.plus(c, Unit::frames_addr) + a.a4(c),
+                |c| 0x1ab5 + a.plus(c, place!(frames, set_frames)) + a.a4(c),
+                |c| 0x19f5 + a.plus(c, place!(frames, set_frames)) + a.a4(c),
             ),
             _ => None,
         };
@@ -373,15 +373,15 @@ pub fn draw_unit_alt(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
         let a = Anim(at);
         let p = Pos { x, y, xo, yo, id };
         let row = match kind {
-            8 => shadowed(ctx, p, |c| 0x9e2 + a.plus(c, Unit::attack_frames_addr) + a.a4(c)),
-            0 => shadowed(ctx, p, |c| 0x862 + a.plus(c, Unit::attack_frames_addr) + a.a4(c)),
-            1 => shadowed(ctx, p, |c| 0x932 + a.plus(c, Unit::attack_frames_addr) + a.a4(c)),
-            2 => shadowed(ctx, p, |c| 0xcc2 + a.plus(c, Unit::attack_frames_addr) + a.a4(c)),
+            8 => shadowed(ctx, p, |c| 0x9e2 + a.plus(c, place!(attack_frames, set_attack_frames)) + a.a4(c)),
+            0 => shadowed(ctx, p, |c| 0x862 + a.plus(c, place!(attack_frames, set_attack_frames)) + a.a4(c)),
+            1 => shadowed(ctx, p, |c| 0x932 + a.plus(c, place!(attack_frames, set_attack_frames)) + a.a4(c)),
+            2 => shadowed(ctx, p, |c| 0xcc2 + a.plus(c, place!(attack_frames, set_attack_frames)) + a.a4(c)),
             3 | 0x19 => {
                 let (shade, frame) = if kind == 3 { (0xe5a, 0xda2) } else { (0xfda, 0xf22) };
                 let i = shade + a.eight(ctx) + a.a4(ctx);
                 p.shade(ctx, i);
-                let i = frame + a.plus(ctx, Unit::attack_frames_addr) + a.a4(ctx);
+                let i = frame + a.plus(ctx, place!(attack_frames, set_attack_frames)) + a.a4(ctx);
                 p.blit(ctx, i, 0);
                 Some(p.slots(0xf, 0x18))
             }
@@ -393,7 +393,7 @@ pub fn draw_unit_alt(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
                     (records::state_reg(ctx, id) as u8 == 0x18).then_some(0xb52)
                 };
                 if let Some(base) = base {
-                    let i = base + a.plus(ctx, Unit::attack_frames_addr) + a.a4(ctx);
+                    let i = base + a.plus(ctx, place!(attack_frames, set_attack_frames)) + a.a4(ctx);
                     p.blit(ctx, i, 0);
                 }
                 Some(p.slots(0, 9))
@@ -402,14 +402,14 @@ pub fn draw_unit_alt(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
             0xb => shaded(
                 ctx,
                 p,
-                |c| a.minus(c, Unit::attack_frames_addr) + a.a4(c) + 0x10ba,
-                |c| a.minus(c, Unit::attack_frames_addr) + a.a4(c) + 0x1082,
+                |c| a.minus(c, place!(attack_frames, set_attack_frames)) + a.a4(c) + 0x10ba,
+                |c| a.minus(c, place!(attack_frames, set_attack_frames)) + a.a4(c) + 0x1082,
             ),
             0xe => shaded(
                 ctx,
                 p,
-                |c| a.minus(c, Unit::attack_frames_addr) + a.a4(c) + 0x1322,
-                |c| a.minus(c, Unit::attack_frames_addr) + a.a4(c) + 0x12f2,
+                |c| a.minus(c, place!(attack_frames, set_attack_frames)) + a.a4(c) + 0x1322,
+                |c| a.minus(c, place!(attack_frames, set_attack_frames)) + a.a4(c) + 0x12f2,
             ),
             0xf => shaded(ctx, p, |c| a.pair(c) + 0x11b2, |c| a.pair(c) + 0x1152),
             0x10 => {
@@ -428,32 +428,32 @@ pub fn draw_unit_alt(ctx: &mut Ctx, x: u16, y: u16, id: u16) {
             0x14 => shaded(
                 ctx,
                 p,
-                |c| a.minus(c, Unit::attack_frames_addr) + 0x1675 + a.a4(c),
-                |c| a.minus(c, Unit::attack_frames_addr) + 0x15b5 + a.a4(c),
+                |c| a.minus(c, place!(attack_frames, set_attack_frames)) + 0x1675 + a.a4(c),
+                |c| a.minus(c, place!(attack_frames, set_attack_frames)) + 0x15b5 + a.a4(c),
             ),
             0x15 => shaded(
                 ctx,
                 p,
-                |c| a.minus(c, Unit::attack_frames_addr) + 0x14f5 + a.a4(c),
-                |c| a.minus(c, Unit::attack_frames_addr) + 0x1435 + a.a4(c),
+                |c| a.minus(c, place!(attack_frames, set_attack_frames)) + 0x14f5 + a.a4(c),
+                |c| a.minus(c, place!(attack_frames, set_attack_frames)) + 0x1435 + a.a4(c),
             ),
             0x16 => shaded(
                 ctx,
                 p,
-                |c| a.plus(c, Unit::attack_frames_addr) + a.a4(c) + 0x17f5,
-                |c| a.plus(c, Unit::attack_frames_addr) + a.a4(c) + 0x1735,
+                |c| a.plus(c, place!(attack_frames, set_attack_frames)) + a.a4(c) + 0x17f5,
+                |c| a.plus(c, place!(attack_frames, set_attack_frames)) + a.a4(c) + 0x1735,
             ),
             0x17 => shaded(
                 ctx,
                 p,
-                |c| a.minus(c, Unit::attack_frames_addr) + 0x1975 + a.a4(c),
-                |c| a.minus(c, Unit::attack_frames_addr) + 0x18b5 + a.a4(c),
+                |c| a.minus(c, place!(attack_frames, set_attack_frames)) + 0x1975 + a.a4(c),
+                |c| a.minus(c, place!(attack_frames, set_attack_frames)) + 0x18b5 + a.a4(c),
             ),
             0x18 => shaded(
                 ctx,
                 p,
-                |c| a.minus(c, Unit::attack_frames_addr) + 0x1af5 + a.a4(c),
-                |c| a.minus(c, Unit::attack_frames_addr) + 0x1a35 + a.a4(c),
+                |c| a.minus(c, place!(attack_frames, set_attack_frames)) + 0x1af5 + a.a4(c),
+                |c| a.minus(c, place!(attack_frames, set_attack_frames)) + 0x1a35 + a.a4(c),
             ),
             _ => None,
         };

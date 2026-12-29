@@ -37,7 +37,7 @@ use crate::map::scan::{clear_disc, find_free_tile, watch_disc};
 use crate::map::tiles::{
     add_marker, plane_low5_clear, tile_class_is_42_to_44, tile_marker_count_down, tile_marker_index_reg,
 };
-use crate::misc::bits::{get_bit, set_bit};
+use crate::misc::bits::{get_bit, with_bit};
 use crate::port::{Ctx, Mem, port};
 use crate::{buildings, clan_tables, diplomacy, lists, messages, minimap, players, research, rng, sections, sound};
 
@@ -143,7 +143,7 @@ impl S {
             if aux && self.kind(ctx) == 7 {
                 aux_down(ctx, r.work_tile(ctx));
             }
-            occupy(ctx, self.slot as u32, self.tile(ctx) as u32, ebx, ecx, r.addr, self.edi, ebp);
+            occupy(ctx, self.slot as u32, self.tile(ctx) as u32, ebx, ecx, r.address(), self.edi, ebp);
             r.set_on_map(ctx, 1);
             let tile = self.tile(ctx);
             let owner = self.clan(ctx);
@@ -226,10 +226,10 @@ fn common(ctx: &mut Ctx, s: &S, left: &mut Left) -> bool {
         }
     }
     // +0x102 counts up to RECHARGE minus field 3 of the clan's entry for the type.
-    left.ecx = r.addr;
+    left.ecx = r.address();
     let k = r.kind(ctx);
     let reload = UnitStats::at(k as u32).reload(ctx) as i32;
-    let field = clan_tables::entry_field(ctx, r.owner(ctx), 3, k, r.addr) & 0xffff;
+    let field = clan_tables::entry_field(ctx, r.owner(ctx), 3, k, r.address()) & 0xffff;
     let lim = reload.wrapping_sub(field as i32);
     left.ebp = lim as u32;
     let c = r.reload_ticks(ctx);
@@ -283,7 +283,7 @@ fn common(ctx: &mut Ctx, s: &S, left: &mut Left) -> bool {
         left.ecx = offset(s);
         if get_bit(ctx, r.flags_dc(ctx), 2) == 0 {
             tick_timer(ctx, s.slot);
-            left.ecx = r.addr;
+            left.ecx = r.address();
             if !s.active(ctx) {
                 return false;
             }
@@ -303,7 +303,7 @@ fn common(ctx: &mut Ctx, s: &S, left: &mut Left) -> bool {
     type_11_leaves(ctx, s, left);
     // On the map: the unit marks its tiles again.
     if r.on_map(ctx) != 0 && r.state(ctx) != 4 {
-        occupy(ctx, s.slot as u32, s.tile(ctx) as u32, s.slot as u32, left.ecx, r.addr, s.edi, left.ebp);
+        occupy(ctx, s.slot as u32, s.tile(ctx) as u32, s.slot as u32, left.ecx, r.address(), s.edi, left.ebp);
     }
     // Two countdowns: +0xe4 while flag 1 of +0xdc is set (ends the tick), else +0xec while flag
     // 3 is set; each clears its flag when its low word reaches 0.
@@ -311,7 +311,8 @@ fn common(ctx: &mut Ctx, s: &S, left: &mut Left) -> bool {
         let v = r.countdown_e4(ctx).wrapping_sub(1);
         r.set_countdown_e4(ctx, v);
         if r.countdown_e4_low(ctx) == 0 {
-            set_bit(ctx, r.flags_dc_addr(), 1, 0);
+            let flags = with_bit(r.flags_dc(ctx), 1, 0);
+            r.set_flags_dc(ctx, flags);
         }
         return false;
     }
@@ -320,7 +321,8 @@ fn common(ctx: &mut Ctx, s: &S, left: &mut Left) -> bool {
         left.ebp = v;
         r.set_countdown_ec(ctx, v);
         if r.countdown_ec_low(ctx) == 0 {
-            set_bit(ctx, r.flags_dc_addr(), 3, 0);
+            let flags = with_bit(r.flags_dc(ctx), 3, 0);
+            r.set_flags_dc(ctx, flags);
         }
     }
     if matches!(s.kind(ctx), 0xc | 0xf) {
@@ -454,7 +456,7 @@ fn dispatch(ctx: &mut Ctx, s: &S, base: u32, left: Left) {
         0x10 | 0x11 => pick(ctx, s),
         0x12 => {
             if s.mode2_foreign(ctx) {
-                s.enter(ctx, false, false, (r.addr, offset(s), s.slot as u32));
+                s.enter(ctx, false, false, (r.address(), offset(s), s.slot as u32));
             } else {
                 carrier_step(ctx, s.slot);
             }
@@ -463,7 +465,7 @@ fn dispatch(ctx: &mut Ctx, s: &S, base: u32, left: Left) {
         0x14 => {
             let b = r.order_target(ctx);
             if s.foreign_or_3(ctx, b) || s.mode2_foreign(ctx) {
-                s.enter(ctx, false, true, (r.addr, s.slot as u32, offset(s)));
+                s.enter(ctx, false, true, (r.address(), s.slot as u32, offset(s)));
             } else {
                 supply_step(ctx, s.slot);
             }
@@ -537,11 +539,11 @@ fn dead(ctx: &mut Ctx, s: &S, left: Left) {
     if r.frame(ctx) == 0 {
         lists::leave(ctx, s.slot);
         let slot = s.slot as u32;
-        vacate(ctx, slot, s.tile(ctx) as u32, slot, left.ecx, r.addr, s.edi, left.ebp);
+        vacate(ctx, slot, s.tile(ctx) as u32, slot, left.ecx, r.address(), s.edi, left.ebp);
         let at = r.next_tile(ctx);
         if s.tile(ctx) != at {
             let ecx = (left.ecx & !0xffff) | at as u32;
-            vacate(ctx, slot, at as u32, slot, ecx, r.addr, s.edi, left.ebp);
+            vacate(ctx, slot, at as u32, slot, ecx, r.address(), s.edi, left.ebp);
         }
     }
     let n = r.death_frames(ctx) as i32;
@@ -671,7 +673,7 @@ fn pick(ctx: &mut Ctx, s: &S) {
 /// target is gone, or the unit enters its building), the others fall through to [`walk`].
 fn order(ctx: &mut Ctx, s: &S) {
     let r = s.r;
-    let regs_b = (r.addr, s.slot as u32, offset(s));
+    let regs_b = (r.address(), s.slot as u32, offset(s));
     match r.order(ctx) {
         1 | 0x18 => match r.target_mode(ctx) {
             1 => {

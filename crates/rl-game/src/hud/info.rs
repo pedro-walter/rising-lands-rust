@@ -7,7 +7,7 @@ use crate::layout::TICK_COUNTER;
 use crate::layout::map::VIEW_H;
 use crate::layout::misc::{STEP_BOX_SHOWN, STEP_COUNT, STEP_KEY, STEP_LIMIT, STEP_VALUE};
 use crate::layout::sprites::VIEW_LIMITS;
-use crate::layout::units::{LIST_OWNER, UnitStats, unit};
+use crate::layout::units::{LIST_OWNER, Unit, UnitStats, unit};
 use crate::layout::video::{VIDEO_BYTE, VIDEO_WORD};
 use crate::port::{Ctx, Mem, port};
 use crate::sprites::{self, runs};
@@ -138,6 +138,8 @@ pub fn draw_info_panel(ctx: &mut Ctx) {
 }
 
 type FlagTest = fn(&mut Ctx, u16) -> u8;
+/// A field of a unit.
+type UnitField<T> = fn(Unit, &Ctx) -> T;
 
 const UNIT_CLASSES: [(u8, u32); 6] =
     [(0, 0x4944bf), (1, 0x4944ca), (2, 0x4944d5), (3, 0x4944e2), (4, 0x4944fc), (200, 0x4944ee)];
@@ -337,33 +339,33 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
         }
         draw(ctx, xl, y, 0x49476b);
         step(&mut y);
-        let dc: [(FlagTest, u32, u32); 3] = [
-            (units::orders::flag_dc_bit1, 0x494771, rec.countdown_e4_addr()),
-            (units::orders::flag_dc_bit2, 0x49477a, rec.countdown_e8_addr()),
-            (units::orders::flag_dc_bit3, 0x494781, rec.countdown_ec_addr()),
+        let dc: [(FlagTest, u32, UnitField<u32>); 3] = [
+            (units::orders::flag_dc_bit1, 0x494771, |u, c| u.countdown_e4(c)),
+            (units::orders::flag_dc_bit2, 0x49477a, |u, c| u.countdown_e8(c)),
+            (units::orders::flag_dc_bit3, 0x494781, |u, c| u.countdown_ec(c)),
         ];
-        for (test, label, at) in dc {
+        for (test, label, field) in dc {
             if test(ctx, id) != 0 {
                 draw(ctx, xl.wrapping_add(0xa), y, label);
-                let v = ctx.rd32(at);
+                let v = field(rec, ctx);
                 num(ctx, v);
                 draw(ctx, x50, y, buf);
                 step(&mut y);
             }
         }
         let x5a = xl.wrapping_add(0x5a);
-        let bonuses = [
-            (0x494788, rec.sight_bonus_addr()),
-            (0x494794, rec.armour_bonus_addr()),
-            (0x4947a1, rec.damage_bonus_addr()),
-            (0x4947ad, rec.hunger_bonus_addr()),
+        let bonuses: [(u32, UnitField<u8>); 4] = [
+            (0x494788, |u, c| u.sight_bonus(c)),
+            (0x494794, |u, c| u.armour_bonus(c)),
+            (0x4947a1, |u, c| u.damage_bonus(c)),
+            (0x4947ad, |u, c| u.hunger_bonus(c)),
         ];
-        for (n, (label, at)) in bonuses.into_iter().enumerate() {
+        for (n, (label, field)) in bonuses.into_iter().enumerate() {
             if n > 0 {
                 step(&mut y);
             }
             draw(ctx, xl, y, label);
-            let v = ctx.rd8(at) as u32;
+            let v = field(rec, ctx) as u32;
             num(ctx, v);
             draw(ctx, x5a, y, buf);
         }

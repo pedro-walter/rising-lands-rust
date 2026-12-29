@@ -9,9 +9,9 @@ follows the plain addresses of these records (`UNITS_PTR.get(..)`, `unit(..).add
 a number that lies in a table, a function that returns one, a parameter that is given one somewhere)
 and reports each offset added to one.
 
-It also counts where the code takes the address that the original has for a building or a list (`.address()`
-and its like, P6-62): ports get the building or a handle of a list, a sound's place or a saved occupant. The
-compiler sees to it that nobody takes one in another way (`view!`, owned: P6-63).
+It also counts where the code takes the address that the original has for a unit, a building or a list (`.address()`
+and its like, P6-62, P6-75): ports get the unit, the building or a handle of a list, a sound's place or a saved occupant. The
+compiler sees to it that nobody takes one in another way (`view!`: owned, P6-63; sealed, P6-75).
 
 It works on names, not on types, so it can miss an address that takes another way (through a stack
 slot, say). What it reports and must stay is in ALLOWED, with the reason.
@@ -30,7 +30,6 @@ SRC = pathlib.Path(__file__).resolve().parent.parent / "crates/rl-game/src"
 
 # (file, function): (how many, why)
 ALLOWED = {
-    ("ai/unit_events.rs", "rule_value"): (1, "the offset is data of the game: a reaction rule names the field it reads"),
     ("ai/saveload_tests.rs", "scribble"): (2, "fills any block of memory, whatever it holds"),
     ("buildings/helper_tests.rs", "static_tables_and_address_helpers"): (2, "two ports that return an address, compared with the original's"),
     ("buildings/helper_tests.rs", "progress_percentages_and_footprints"): (1, "the same: the address is left in the upper half of EAX"),
@@ -44,6 +43,7 @@ ALLOWED = {
     ("difftest/moved_tests.rs", "changes_a_building_at_the_old_place"): (1, "the mistake that the test is about"),
     ("map/regions.rs", "a_saved_occupant_lies_in_its_building_or_unit"): (6, "the same"),
     ("sound/tests.rs", "a_channel_index_is_kept_by_its_building_or_unit"): (5, "the same"),
+    ("savefile.rs", "read_units_resetting"): (1, "the host reads the second half of a record from the file, in the original's memory"),
     ("players.rs", "in_memory"): (1, "a whole record out of the original's memory, for the host"),
     ("players.rs", "change_in_memory"): (1, "the same, back into it"),
     ("players.rs", "beyond"): (1, "a clan without a record: the memory after the records"),
@@ -52,18 +52,21 @@ ALLOWED = {
     ("players/tests.rs", "a_clan_without_a_record_has_the_bytes_after_the_records"): (4, "looks at the memory after the records"),
 }
 
-# Where the code takes the address that the original has for a building, a clan's list or a member list, and does more
-# with it than keep its upper bytes in a register's (P6-62). No port reads or writes a record by one. (file, function):
+# Where the code takes the address that the original has for a unit, a building, a clan's list or a member list, and does
+# more with it than keep its upper bytes in a register's (P6-62, P6-75). No port reads or writes a record by one. (file, function):
 # (how many, why)
 JUNK = "left over in ESI or EDI, as in the original: its upper half goes into a result, for a few types EDI is a column"
+ENTRY = "a unit's, in ECX, which `entry_field` gives back for a field that it does not know: not here"
+LEFT = "a unit's, left over in a register that `occupy` or `vacate` may leave in the stack or in a result"
+CALLED = "EBX of a call by `Ctx::call`, for the original's stack: the port turns it into the unit again (`FromReg::from_call`)"
 ADDRESSES = {
-    ("groups.rs", "address"): (2, "the handle's own"),
+    ("groups.rs", "address"): (3, "the handle's own"),
     ("groups.rs", "into_reg"): (1, "the register of a recorded call"),
     ("groups.rs", "has_plain_unit"): (1, "what the scan leaves in EAX"),
-    ("sound.rs", "address"): (1, "the handle's own"),
+    ("sound.rs", "address"): (2, "the handle's own"),
     ("sound.rs", "into_reg"): (1, "the register of a recorded call"),
     ("sound.rs", "start_channel"): (2, "a channel remembers the place of its index, in memory and in the hashes"),
-    ("map/regions.rs", "address"): (1, "the handle's own"),
+    ("map/regions.rs", "address"): (2, "the handle's own"),
     ("map/regions.rs", "into_reg"): (1, "the register of a recorded call"),
     ("savegame.rs", "read_buildings"): (1, "the host reads the file into the record, in the original's memory"),
     ("savegame.rs", "write_parts"): (1, "the same, to the file"),
@@ -78,7 +81,27 @@ ADDRESSES = {
     ("buildings/traffic.rs", "finish_training"): (1, JUNK),
     ("buildings/training.rs", "feed_group_units"): (2, JUNK),
     ("buildings/kind_step.rs", "fire"): (1, "left over in ESI: an offset of the shot for a facing that is none, as in the original"),
-    ("units/work.rs", "k5_work"): (1, "a unit's, in ECX, which `entry_field` gives back for a field that it does not know: not here"),
+    ("units/work.rs", "k5_work"): (1, ENTRY),
+    ("units/init.rs", "init_fields"): (1, ENTRY),
+    ("units/orders.rs", "in_reach_reg"): (2, ENTRY),
+    ("units/unit_step.rs", "common"): (4, f"{ENTRY}; {LEFT}"),
+    ("units/unit_step.rs", "dead"): (2, LEFT),
+    ("units/unit_step.rs", "dispatch"): (2, LEFT),
+    ("units/unit_step.rs", "enter"): (1, LEFT),
+    ("units/unit_step.rs", "order"): (1, LEFT),
+    ("units/work.rs", "land"): (1, LEFT),
+    ("units/events.rs", "group_action"): (1, LEFT),
+    ("units/orders.rs", "pushes_aside"): (2, "what the original leaves in EAX, the result's upper bytes"),
+    ("ai/unit_events.rs", "unit_retarget"): (1, "what the original leaves in EAX, a result that nobody reads"),
+    ("map.rs", "occupant_word"): (1, "what the arithmetic leaves in EAX"),
+    ("savefile.rs", "read_units"): (1, "the host reads the file into the record, in the original's memory"),
+    ("savefile.rs", "read_units_resetting"): (2, "the same, in two halves"),
+    ("savefile.rs", "write_units"): (1, "the same, to the file"),
+    ("units/lifecycle.rs", "flee_to_storage"): (1, CALLED),
+    ("units/walk.rs", "kill_body"): (1, CALLED),
+    ("units/walk.rs", "move_tick_body"): (1, CALLED),
+    ("units/walk.rs", "tick_timer_body"): (1, CALLED),
+    ("units/work.rs", "alert"): (1, CALLED),
 }
 
 # The computer clans: their state, economy and battles, squads, tasks and the script's nodes, monster waves.
@@ -97,8 +120,8 @@ TABLES += [(0x50A9BC, 0x50B18C - 0x50A9BC), (0x50B18C, 0x50C612 - 0x50B18C), (0x
 # A number that may be an address: `0x51ba80`, also `0x51ba80_u32` and `0x0051_ba80`.
 NUMBER = r"0x(?:00)?[0-9a-f]{2}_?[0-9a-f]{4}(?:_?u32)?\b"
 # The methods that make a record of a record; `target(ctx)` and `entry(ctx)` read a field.
-# The methods that give a building's, a clan list's or a list's address in the original (P6-62).
-ADDRESS = r"\.(?:address|members_address|sound_address)\(\)"
+# The methods that give a unit's, a building's, a clan list's or a list's address in the original (P6-62).
+ADDRESS = r"\.(?:address|members_address|load_address|sound_address)\(\)"
 METHOD = r"\.(?:target\((?!ctx)|entry\(ctx, )"
 LAYOUT = set()
 CALL = re.compile(r"(?<![\w.])((?:\w+::)*\w+)\(")
@@ -237,14 +260,14 @@ def analyse(src):
 
 
 def addresses(src):
-    """The uses of a building's or a list's address in the code, but for those that keep only upper bytes."""
+    """The uses of a unit's, a building's or a list's address in the code, but for those that keep only upper bytes."""
     out = collections.defaultdict(list)
     for p in sorted(src.rglob("*.rs")):
         rel = p.relative_to(src).as_posix()
         if rel.startswith("layout/"):
             continue
         for f, code in functions(rel, p.read_text()):
-            for m in re.finditer(rf"{ADDRESS}|\.slot_address\(", f.body):
+            for m in re.finditer(rf"{ADDRESS}|\.(?:slot|saved_occupant)_address\(", f.body):
                 if not f.test and not re.match(r"\s*& (?:!0xff|0xffff_0000)\b", f.body[m.end() :]):
                     out[rel, f.name].append(code.count("\n", 0, f.line + m.start()) + 1)
     return out
@@ -478,7 +501,7 @@ def main():
         n, want = len(taken.get(key, [])), ADDRESSES.get(key, (0, ""))[0]
         if n != want:
             bad += 1
-            print(f"{key[0]}:{','.join(map(str, taken.get(key, [])))}: {key[1]}: takes {n} addresses of buildings or lists, ADDRESSES says {want}; pass the building or the `List`, `IndexPlace`, `SavedOccupant`")
+            print(f"{key[0]}:{','.join(map(str, taken.get(key, [])))}: {key[1]}: takes {n} addresses of units, buildings or lists, ADDRESSES says {want}; pass the unit, the building or the `List`, `IndexPlace`, `SavedOccupant`")
     if not bad:
         print(f"no raw offset into a unit, building, player or computer clan's record outside layout/ ({sum(n for n, _ in ALLOWED.values())} allowed)")
     return 1 if bad else 0

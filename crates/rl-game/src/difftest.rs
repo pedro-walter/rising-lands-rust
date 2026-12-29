@@ -1367,6 +1367,10 @@ impl Backend for Replay {
         self.moved.reference(p, into, &self.initial, &self.written)
     }
 
+    fn find_field(&self, p: u32, into: &[&'static str]) -> Ref {
+        self.moved.find_field(p, into, &self.initial, &self.written)
+    }
+
     fn address(&self, r: Ref) -> u32 {
         self.moved.address(r, &self.initial, &self.written)
     }

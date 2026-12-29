@@ -71,7 +71,7 @@ fn kill_body(ctx: &mut Ctx, slot: u16) {
                 let key = (r.kind(ctx) as u32) << 16 | 0x500;
                 ctx.call(
                     0x48aa79,
-                    Regs { eax: 0x50, edx: key, ebx: r.sound_addr(), ecx: 0, ..Regs::default() },
+                    Regs { eax: 0x50, edx: key, ebx: r.sound_address(), ecx: 0, ..Regs::default() },
                     &[loudness],
                 );
             }
@@ -113,12 +113,6 @@ fn kill_body(ctx: &mut Ctx, slot: u16) {
     effect(ctx, 0x1f, r.tile(ctx), 0, [0; 5]);
 }
 
-/// Adds `d` to the byte at `at`.
-fn add8(ctx: &mut Ctx, at: u32, d: u8) {
-    let v = ctx.rd8(at).wrapping_add(d);
-    ctx.wr8(at, v);
-}
-
 /// Whether the type of `slot` is one for which `0x448704` calls `0x452cc8` (0 to 10 and 0x19).
 fn kind_calls_follow_up(kind: u8) -> bool {
     matches!(kind, 0..=0xa | 0x19)
@@ -154,12 +148,15 @@ fn advance_step_body(ctx: &mut Ctx, slot: u16, amount: u8) {
         _ => (None, None),
     };
     if let Some(v) = dx {
-        add8(ctx, r.offset_x_addr(), v);
+        let v = r.offset_x(ctx).wrapping_add(v);
+        r.set_offset_x(ctx, v);
     }
     if let Some(v) = dy {
-        add8(ctx, r.offset_y_addr(), v);
+        let v = r.offset_y(ctx).wrapping_add(v);
+        r.set_offset_y(ctx, v);
     }
-    add8(ctx, r.progress_addr(), d);
+    let v = r.progress(ctx).wrapping_add(d);
+    r.set_progress(ctx, v);
     if r.progress(ctx) > 0x1f {
         r.set_progress(ctx, 0);
         r.set_offset_x(ctx, 0);
@@ -389,7 +386,7 @@ fn move_tick_body(ctx: &mut Ctx, slot: u16) {
             let key = (r.kind(ctx) as u32) << 16 | 0x800;
             ctx.call(
                 0x48aa79,
-                Regs { eax: 0x50, edx: key, ebx: r.sound_addr(), ecx: 1, ..Regs::default() },
+                Regs { eax: 0x50, edx: key, ebx: r.sound_address(), ecx: 1, ..Regs::default() },
                 &[loudness],
             );
         }
@@ -576,7 +573,11 @@ fn tick_timer_body(ctx: &mut Ctx, slot: u16) {
             r.set_sound_flag(ctx, 0);
             if r.sound(ctx) == 0xffff_ffff {
                 let key = (r.kind(ctx) as u32) << 16 | 0xc00;
-                ctx.call(0x48aa79, Regs { eax: 0x50, edx: key, ebx: r.sound_addr(), ..Regs::default() }, &[loudness]);
+                ctx.call(
+                    0x48aa79,
+                    Regs { eax: 0x50, edx: key, ebx: r.sound_address(), ..Regs::default() },
+                    &[loudness],
+                );
             }
         }
     }

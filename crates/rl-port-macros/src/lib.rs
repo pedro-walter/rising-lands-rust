@@ -283,7 +283,7 @@ fn expand(args: Args, func: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
                 continue;
             }
         };
-        reads.push(quote!(let #v: #ty = ::rl_game::port::FromReg::from_reg(#src);));
+        reads.push(quote!(let #v: #ty = ::rl_game::port::FromReg::from_call(&*ctx, #src);));
         names.push(v);
     }
     let st_in = inputs.iter().filter(|i| matches!(i.loc, In::St(_))).count();

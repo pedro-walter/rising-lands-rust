@@ -77,7 +77,7 @@ fn squads_alloc_members_free() {
     assert_eq!(squads::alloc(&mut ctx, 1, 0), 99);
     assert_eq!(SQUAD_NEXT_FREE.get(&ctx), 0);
     assert_eq!((squads::head(&mut ctx, 1, 0), Squad::at(99).next(&ctx)), (99, 98));
-    let unit = |s: u32| Unit::from_addr(0x70_0000 + s * Unit::STRIDE);
+    let unit = |s: u32| Unit::in_table(0x70_0000, s);
     unit(3).set_kind(&mut ctx, 5);
     unit(4).set_kind(&mut ctx, 6);
     assert_eq!(squads::add_unit(&mut ctx, 99, 3), 0);

@@ -9,7 +9,7 @@ use crate::layout::units::{
     SELECTION_VALUE, UNITS_PTR, Unit, unit,
 };
 use crate::port::{Ctx, Mem, port};
-use crate::units::state::Place;
+use crate::units::state::{Place, place};
 
 /// The address of the record of unit `slot` (slots are not range-checked).
 fn rec(ctx: &Ctx, slot: u16) -> Unit {
@@ -60,9 +60,9 @@ pub fn covers_tile(ctx: &mut Ctx, slot: u16, pos: u16, mode: u8) -> u32 {
     let r = rec(ctx, slot);
     let (tile, tile2, flag) = (r.tile(ctx), r.next_tile(ctx), r.mode(ctx));
     if (flag != 0 && mode == 1) || (flag == 0 && mode == 2) || r.state(ctx) == 0xe {
-        return r.addr & !0xff;
+        return r.address() & !0xff;
     }
-    let base = r.addr & !0xff;
+    let base = r.address() & !0xff;
     match cover(r.kind(ctx)) {
         Cover::Always => base | 1,
         Cover::Single => base | (tile == pos || tile2 == pos) as u32,
@@ -138,7 +138,7 @@ pub fn near_tile_reg(ctx: &mut Ctx, slot: u16, pos: u16) -> u32 {
 pub fn touches_footprint_reg(ctx: &mut Ctx, slot: u16, other: u16) -> u32 {
     let r = rec(ctx, slot);
     if r.offset_x(ctx) != 0 || r.offset_y(ctx) != 0 {
-        return r.addr & !0xff;
+        return r.address() & !0xff;
     }
     // The original's frame: four pushes and 0x18 bytes of locals below the return address.
     let frame = ctx.sp().wrapping_sub(0x28);
@@ -223,9 +223,9 @@ pub fn covers_tile_first(ctx: &mut Ctx, slot: u16, pos: u16, mode: u8) -> u32 {
     let r = rec(ctx, slot);
     let (tile, flag) = (r.tile(ctx), r.mode(ctx));
     if (flag == 0x32 && mode == 1) || (flag == 0 && mode == 2) || r.state(ctx) == 0xe {
-        return r.addr & !0xff;
+        return r.address() & !0xff;
     }
-    let base = r.addr & !0xff;
+    let base = r.address() & !0xff;
     match cover(r.kind(ctx)) {
         Cover::Always => base | 1,
         Cover::Single => base | (tile == pos) as u32,
@@ -653,7 +653,7 @@ pub fn kind_code(_ctx: &mut Ctx, kind: u8) -> u32 {
 fn step_frame(ctx: &mut Ctx, r: Unit, limit: Place, modulus: impl FnOnce(&mut Ctx) -> u32) {
     let n = r.frame_ticks(ctx).wrapping_add(1);
     r.set_frame_ticks(ctx, n);
-    if n == ctx.rd8(limit(r)) {
+    if n == (limit.get)(r, ctx) {
         let m = modulus(ctx);
         let next = r.frame(ctx) as u32 + 1;
         r.set_frame_ticks(ctx, 0);
@@ -671,8 +671,8 @@ pub fn advance_frame(ctx: &mut Ctx, slot: u16) {
         return;
     }
     match r.attack_phase(ctx) {
-        0 => step_frame(ctx, r, Unit::frame_delay_addr, |c| r.frames(c) as u32),
-        1 => step_frame(ctx, r, Unit::attack_frame_delay_addr, |c| r.attack_frames(c) as u32),
+        0 => step_frame(ctx, r, place!(frame_delay, set_frame_delay), |c| r.frames(c) as u32),
+        1 => step_frame(ctx, r, place!(attack_frame_delay, set_attack_frame_delay), |c| r.attack_frames(c) as u32),
         _ => {}
     }
 }
@@ -686,9 +686,9 @@ pub fn advance_frame_b(ctx: &mut Ctx, slot: u16) {
         return;
     }
     match r.kind(ctx) {
-        6 => step_frame(ctx, r, Unit::frame_delay_addr, |_| 4),
-        7 => step_frame(ctx, r, Unit::frame_delay_addr, |c| r.frames(c) as u32),
-        0xe => step_frame(ctx, r, Unit::attack_frame_delay_addr, |c| r.attack_frames(c) as u32),
+        6 => step_frame(ctx, r, place!(frame_delay, set_frame_delay), |_| 4),
+        7 => step_frame(ctx, r, place!(frame_delay, set_frame_delay), |c| r.frames(c) as u32),
+        0xe => step_frame(ctx, r, place!(attack_frame_delay, set_attack_frame_delay), |c| r.attack_frames(c) as u32),
         _ => {}
     }
 }
@@ -700,9 +700,9 @@ pub fn advance_frame_c(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
     let state = r.phase(ctx);
     match r.kind(ctx) {
-        5 if state == 1 => step_frame(ctx, r, Unit::frame_delay_addr, |_| 4),
-        7 if state == 0xc => step_frame(ctx, r, Unit::frame_delay_addr, |c| r.frames(c) as u32),
-        0xd if state == 1 || state == 4 => step_frame(ctx, r, Unit::frame_delay_addr, |_| 4),
+        5 if state == 1 => step_frame(ctx, r, place!(frame_delay, set_frame_delay), |_| 4),
+        7 if state == 0xc => step_frame(ctx, r, place!(frame_delay, set_frame_delay), |c| r.frames(c) as u32),
+        0xd if state == 1 || state == 4 => step_frame(ctx, r, place!(frame_delay, set_frame_delay), |_| 4),
         _ => {}
     }
 }
@@ -722,12 +722,12 @@ pub fn init_frame(ctx: &mut Ctx, slot: u16) -> u32 {
         0xa | 0x10 => Some(6),
         0x14 => Some(1),
         0xb..=0xf | 0x11 => None,
-        _ => return r.addr & !0xff,
+        _ => return r.address() & !0xff,
     };
     if let Some(v) = v {
         r.set_frame(ctx, v);
     }
-    (r.addr & !0xff) | 1
+    (r.address() & !0xff) | 1
 }
 
 /// Guest `0x4465bf`: the byte at +0x72 of unit `slot`, with the table pointer above AL.
@@ -745,17 +745,17 @@ pub fn byte_da(ctx: &mut Ctx, slot: u16) -> u32 {
 /// Guest `0x4482ae`: subtracts `amount` from the byte at +0xda of unit `slot` (wrapping).
 #[port(0x4482ae, abi = "eax=slot:u16, edx=amount:u8", check = 0x48d3_31d9, clobbers = "eax, edx, eflags")]
 pub fn sub_byte_da(ctx: &mut Ctx, slot: u16, amount: u8) {
-    let a = rec(ctx, slot).byte_da_addr();
-    let v = ctx.rd8(a).wrapping_sub(amount);
-    ctx.wr8(a, v);
+    let r = rec(ctx, slot);
+    let v = r.byte_da(ctx).wrapping_sub(amount);
+    r.set_byte_da(ctx, v);
 }
 
 /// Guest `0x4483aa`: adds one to the byte at +0xda of unit `slot` (wrapping), then caps it at 5.
 #[port(0x4483aa, abi = "eax=slot:u16", check = 0x1fd0_6a96, clobbers = "eax, eflags")]
 pub fn inc_byte_da(ctx: &mut Ctx, slot: u16) {
-    let a = rec(ctx, slot).byte_da_addr();
-    let v = ctx.rd8(a).wrapping_add(1);
-    ctx.wr8(a, v.min(5));
+    let r = rec(ctx, slot);
+    let v = r.byte_da(ctx).wrapping_add(1);
+    r.set_byte_da(ctx, v.min(5));
 }
 
 /// Guest `0x44841b`: whether the byte at +0xda of unit `slot` is 5 (1 or 0).

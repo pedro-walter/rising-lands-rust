@@ -117,7 +117,7 @@ fn the_fed_vehicle_lets_its_followers_out() {
     let s = crew(c, &[(1, 0xb, 7), (2, 0xb, 0)]);
     for (vehicle, rider) in [(1u16, 5u16), (2, 6)] {
         put(c, rider, AI, 0, 0x1010 + vehicle);
-        crate::groups::add(c, List::from_address(u(c, vehicle).load_len_addr()), 1, rider);
+        crate::groups::add(c, u(c, vehicle).load(), 1, rider);
     }
     assert_eq!(script(c, empty_vehicle, &[s]), YES);
     assert_eq!((u(c, 1).load_len(c), u(c, 2).load_len(c)), (0, 1), "the dead one keeps its rider");

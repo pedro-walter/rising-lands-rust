@@ -77,7 +77,7 @@ pub fn unit_near_tile(ctx: &mut Ctx, id: u16, tile: u32, mode: u8, same_tile: u8
     let unit_mode = u.mode(ctx);
     let fail_early = (unit_mode == 0x32 && mode == 1) || (unit_mode == 0 && mode == 2);
     if fail_early {
-        return (u.addr & !0xff, edx, ebx);
+        return (u.address() & !0xff, edx, ebx);
     }
     if u.state(ctx) == 0xe {
         return (0, edx, ebx);
@@ -117,7 +117,7 @@ fn occupant_word(ctx: &mut Ctx, cell: u16, eax: u32) -> (u16, u32) {
         let idx = ((cell & 0x3ff8) >> 3) as u32;
         let k = (cell & 3) as u32;
         let u = unit(ctx, idx);
-        (u.saved_occupants(ctx, k), u.addr)
+        (u.saved_occupants(ctx, k), u.address())
     } else {
         (cell, eax)
     }

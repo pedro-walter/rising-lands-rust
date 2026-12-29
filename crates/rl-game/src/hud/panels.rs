@@ -745,8 +745,8 @@ mod tests {
         }
         UNITS_PTR.set(ctx, UNITS);
         for (slot, kind) in [(0u32, 9u8), (1, 3)] {
-            Unit::from_addr(UNITS).offset(slot as i32).set_owner(ctx, 1);
-            Unit::from_addr(UNITS).offset(slot as i32).set_kind(ctx, kind);
+            Unit::in_table(UNITS, slot).set_owner(ctx, 1);
+            Unit::in_table(UNITS, slot).set_kind(ctx, kind);
         }
         // Type 3 is idle at word 7, type 9 at word 0.
         UnitStats::at(3).set_max_health(ctx, 7);
@@ -805,7 +805,7 @@ mod tests {
         building(&mut ctx, &[0, 1]);
         EXTENT_ADJUST.set(&mut ctx, 3);
         // Unit 1 busy: its word at +0x9a differs from its type's word.
-        Unit::from_addr(UNITS).offset(1).set_health(&mut ctx, 5);
+        Unit::in_table(UNITS, 1).set_health(&mut ctx, 5);
         draw_workers(&mut ctx, 10, 20, 0);
         // First row: the idle type 9 unit; the extent of kind 0 is 0, so no padding.
         assert_ne!(pixel(&ctx, 10, 20), 0);
@@ -820,7 +820,7 @@ mod tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         setup(&mut ctx);
-        let list = Unit::from_addr(UNITS).load();
+        let list = Unit::in_table(UNITS, 0).load();
         // Entries: kind 2 (value 1), kind 3, kind 2 (value 2), kind 1.
         list.set_slots(&mut ctx, 4);
         for (i, (k, v)) in [(2u8, 1u16), (3, 0), (2, 2), (1, 0)].into_iter().enumerate() {

@@ -16,19 +16,31 @@ fn stats(kind: u8) -> UnitStats {
     UnitStats::at(kind as u32)
 }
 
-/// A field of a unit record: its address in the unit's record.
-pub(super) type Place = fn(Unit) -> u32;
+/// A byte of a unit record that a table or a caller names: how it is read and how it is written.
+#[derive(Clone, Copy)]
+pub(super) struct Place {
+    pub get: fn(Unit, &Ctx) -> u8,
+    pub set: fn(Unit, &mut Ctx, u8),
+}
+
+/// The [`Place`] of a field, by its two accessors.
+macro_rules! place {
+    ($get:ident, $set:ident) => {
+        $crate::units::state::Place { get: |u, ctx| u.$get(ctx), set: |u, ctx, v| u.$set(ctx, v) }
+    };
+}
+pub(super) use place;
 
 /// One step of a facing change: when the step counter reaches the interval, the current facing
 /// moves one place toward the target, the short way round (`modulus` places in the circle,
 /// `half` the span that decides the way).
 fn turn_step(ctx: &mut Ctx, r: Unit, cur: Place, target: Place, counter: Place, modulus: u32, half: u32) {
-    let (t, c) = (ctx.rd8(target(r)) as u32, ctx.rd8(cur(r)) as u32);
+    let (t, c) = ((target.get)(r, ctx) as u32, (cur.get)(r, ctx) as u32);
     if t == c {
         return;
     }
-    let n = ctx.rd8(counter(r)).wrapping_add(1);
-    ctx.wr8(counter(r), n);
+    let n = (counter.get)(r, ctx).wrapping_add(1);
+    (counter.set)(r, ctx, n);
     if n != r.turn_delay(ctx) {
         return;
     }
@@ -40,8 +52,8 @@ fn turn_step(ctx: &mut Ctx, r: Unit, cur: Place, target: Place, counter: Place, 
     } else {
         (c as u8).wrapping_sub(1)
     };
-    ctx.wr8(cur(r), new);
-    ctx.wr8(counter(r), 0);
+    (cur.set)(r, ctx, new);
+    (counter.set)(r, ctx, 0);
 }
 
 /// Types 0xc and 0xf are the units that turn.
@@ -55,7 +67,15 @@ fn turns(kind: u8) -> bool {
 pub fn turn_step_32(ctx: &mut Ctx, slot: u16) {
     let r = rec(ctx, slot);
     if turns(r.kind(ctx)) {
-        turn_step(ctx, r, Unit::byte_94_addr, Unit::byte_da_addr, Unit::byte_96_addr, 0x20, 0x10);
+        turn_step(
+            ctx,
+            r,
+            place!(byte_94, set_byte_94),
+            place!(byte_da, set_byte_da),
+            place!(byte_96, set_byte_96),
+            0x20,
+            0x10,
+        );
     }
 }
 
@@ -70,7 +90,15 @@ pub fn turn_step_16(ctx: &mut Ctx, slot: u16) {
         r.set_byte_da(ctx, v);
     }
     if r.facing_want(ctx) != r.facing(ctx) {
-        turn_step(ctx, r, Unit::facing_addr, Unit::facing_want_addr, Unit::turn_ticks_addr, 0x10, 8);
+        turn_step(
+            ctx,
+            r,
+            place!(facing, set_facing),
+            place!(facing_want, set_facing_want),
+            place!(turn_ticks, set_turn_ticks),
+            0x10,
+            8,
+        );
     }
 }
 
@@ -278,9 +306,8 @@ pub fn init_type_9(ctx: &mut Ctx, slot: u16) {
 /// The result of `0x457e0c` in EAX: the index of the first free unit slot (state 0) in its upper
 /// bytes, and in AL whether one exists below 0x320.
 fn free_slot_reg(ctx: &Ctx) -> u32 {
-    let base = UNITS_PTR.get(ctx);
     let mut n = 0u32;
-    while n < 0x320 && Unit::from_addr(base).offset(n as i32).state(ctx) != 0 {
+    while n < 0x320 && unit(ctx, n).state(ctx) != 0 {
         n += 1;
     }
     (n & !0xff) | (n != 0x320) as u32
@@ -298,7 +325,8 @@ pub fn has_free_slot(ctx: &mut Ctx) -> u32 {
 #[port(0x44ff7f, frame = 0xc, abi = "eax=slot:u16, edx=bit:u8", check = 0xdae9_5e1d, clobbers = "eax, edx, eflags")]
 pub fn start_timer(ctx: &mut Ctx, slot: u16, bit: u8) {
     let r = rec(ctx, slot);
-    crate::misc::bits::set_bit(ctx, r.flags_dc_addr(), bit, 1);
+    let flags = crate::misc::bits::with_bit(r.flags_dc(ctx), bit, 1);
+    r.set_flags_dc(ctx, flags);
     let d = crate::sections::duration(ctx, bit);
     r.set_countdowns(ctx, bit as u32, d as u32);
 }

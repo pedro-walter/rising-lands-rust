@@ -455,6 +455,10 @@ impl Backend for FlatBackend<'_, '_> {
         self.link.with(|st| st.core.reference(p, into))
     }
 
+    fn find_field(&self, p: u32, into: &[&'static str]) -> Ref {
+        self.link.with(|st| st.core.reference(p, into))
+    }
+
     fn address(&self, r: Ref) -> u32 {
         self.link.with(|st| st.core.address(r))
     }

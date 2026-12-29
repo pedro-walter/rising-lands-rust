@@ -215,17 +215,12 @@ pub fn squad_target_building(ctx: &mut Ctx, unit: u32, building: u32) {
 
 /// Reads the value a reaction rule names: `width` bytes (1, 2 or 4; 0 or another width gives 0)
 /// at `offset` into unit record `unit`. A zero `offset` or `width` names nothing (`None`).
-fn rule_value(ctx: &Ctx, unit: u32, offset: u16, width: u8) -> Option<u32> {
+fn rule_value(ctx: &Ctx, unit: units::Unit, offset: u16, width: u8) -> Option<u32> {
     if offset == 0 || width == 0 {
         return None;
     }
-    let at = (offset as u32).wrapping_add(unit);
-    Some(match width {
-        1 => ctx.rd8(at) as u32,
-        2 => ctx.rd16(at) as u32,
-        4 => ctx.rd32(at),
-        _ => 0,
-    })
+    let width = if matches!(width, 1 | 2 | 4) { width as u32 } else { 0 };
+    Some((0..width).fold(0, |v, i| v | (unit.byte(ctx, offset as u32 + i) as u32) << (8 * i)))
 }
 
 /// Guest `0x47fbfd`: when `kind` is 1, runs [`unit_state_changed`] for the unit `slot`.
@@ -295,12 +290,12 @@ pub fn unit_state_changed(ctx: &mut Ctx, slot: u16) {
             let r2 = ctx.rd8(rule + 2);
             if kind_ok && (r2 == 0xff || r2 == unit.phase(ctx)) {
                 mask |= 1u32 << (ctx.rd8(rule + 4) & 31);
-                if let Some(v) = rule_value(ctx, unit.addr, ctx.rd16(rule + 6), ctx.rd8(rule + 5)) {
+                if let Some(v) = rule_value(ctx, unit, ctx.rd16(rule + 6), ctx.rd8(rule + 5)) {
                     value = v;
                 }
                 unit_event = Some(ctx.rd8(rule + 3));
                 building_event_kind = Some(ctx.rd8(rule + 8));
-                if let Some(v) = rule_value(ctx, unit.addr, ctx.rd16(rule + 0xa), ctx.rd8(rule + 9)) {
+                if let Some(v) = rule_value(ctx, unit, ctx.rd16(rule + 0xa), ctx.rd8(rule + 9)) {
                     building_id = Some(v);
                 }
             }
@@ -345,7 +340,7 @@ pub fn unit_retarget(ctx: &mut Ctx, slot: u32) -> u32 {
         let unit = units::unit(ctx, slot);
         let squad = Squad::at(unit.squad(ctx));
         if squad.addr == 0 {
-            return unit.addr;
+            return unit.address();
         }
         let found = if squad.dc(ctx) == -1 {
             0xffff

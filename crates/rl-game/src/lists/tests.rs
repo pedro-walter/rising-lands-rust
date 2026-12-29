@@ -60,7 +60,7 @@ fn a_unit_is_on_the_list_of_its_owner_when_its_flag_is_set() {
     UNITS_PTR.set(&mut ctx, 0x40_5000);
     let u = unit(&ctx, 3);
     u.set_owner(&mut ctx, 2);
-    let upper = u.addr & !0xff;
+    let upper = u.address() & !0xff;
     assert_eq!(unit_on_list_reg(&mut ctx, 2, 3), upper, "not on a list");
     u.set_list_flag(&mut ctx, 1);
     assert_eq!(unit_on_list_reg(&mut ctx, 2, 3), upper | 1);
