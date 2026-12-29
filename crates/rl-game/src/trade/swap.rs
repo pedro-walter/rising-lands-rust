@@ -91,11 +91,9 @@ fn settle_unit_of(ctx: &mut Ctx, a: u8, kind: u8, me: u8) -> u8 {
     } else {
         let want = WANT_UNITS + row(partner, kind);
         let n = ctx.rd16(want);
-        if n != 0 {
-            if nth_unit_of_kind(ctx, me as u16, kind as u16, n as u32) as u8 == 0 {
-                result = 1;
-                groups::add(ctx, list, 6, kind as u16);
-            }
+        if n != 0 && nth_unit_of_kind(ctx, me as u16, kind as u16, n as u32) as u8 == 0 {
+            result = 1;
+            groups::add(ctx, list, 6, kind as u16);
         }
         let offer = OFFER_UNITS + row(partner, kind);
         if ctx.rd16(offer) != 0 {

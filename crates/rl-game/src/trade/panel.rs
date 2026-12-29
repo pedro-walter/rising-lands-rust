@@ -202,11 +202,7 @@ pub fn click(ctx: &mut Ctx, clan: u8) {
                 ctx.wr8(ARROW_PARTNER_DOWN, 0);
                 ctx.wr16(PANEL_STATE.at(p), if at as u16 == 0x13 { 1 } else { 2 });
             }
-            9 => {
-                if agree(ctx, first) {
-                    slots::layout_slots(ctx, 1);
-                }
-            }
+            9 if agree(ctx, first) => slots::layout_slots(ctx, 1),
             _ => {}
         }
     }
