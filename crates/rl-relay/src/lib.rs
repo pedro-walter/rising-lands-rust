@@ -26,6 +26,8 @@ use std::time::{Duration, Instant};
 const STACK: usize = 128 << 10;
 /// What a direction of a joined pair holds in memory, besides the system's socket buffers.
 const BUFFER: usize = 16 << 10;
+/// How often a direction that waits for bytes looks whether the other one has ended both.
+const LOOK: Duration = Duration::from_secs(1);
 
 /// Numbers for the operator and the tests: nothing about anyone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -380,25 +382,41 @@ fn take(conn: Conn, key: Key, token: [u8; 16], shared: &Arc<Shared>) {
 
 /// Copies between `a` and `b` until both directions have ended.
 fn both_ways(a: &TcpStream, b: &TcpStream, shared: &Shared) {
+    let over = AtomicBool::new(false);
     thread::scope(|scope| {
-        let other = thread::Builder::new().stack_size(STACK).spawn_scoped(scope, || copy(b, a, shared));
+        let other = thread::Builder::new().stack_size(STACK).spawn_scoped(scope, || copy(b, a, shared, &over));
         if other.is_ok() {
-            copy(a, b, shared);
+            copy(a, b, shared, &over);
         }
     });
 }
 
 /// Copies from `from` to `to` until it ends, is silent for too long, or `to` takes nothing. An end is passed on
-/// once what came before it is written; anything else ends both directions.
-fn copy(mut from: &TcpStream, mut to: &TcpStream, shared: &Shared) {
+/// once what came before it is written; anything else ends both directions, and says so in `over`: on Windows a
+/// shutdown does not wake a thread that waits in a read of the same socket (P6-73).
+fn copy(mut from: &TcpStream, mut to: &TcpStream, shared: &Shared, over: &AtomicBool) {
     let limits = &shared.limits;
     let mut rate = Bucket::new(limits.rate, limits.burst);
     let t0 = Instant::now();
     let mut buf = vec![0u8; BUFFER];
-    let _ = from.set_read_timeout(Some(limits.idle));
+    // It fails only on a connection that is gone (macOS), where no read waits.
+    let _ = from.set_read_timeout(Some(limits.idle.min(LOOK)));
+    let mut heard = Instant::now();
     let ended = loop {
-        if t0.elapsed() >= limits.age {
+        if t0.elapsed() >= limits.age || over.load(SeqCst) {
             break false;
+        }
+        // Waits without taking anything: Windows may lose what comes just as a read gives up.
+        match from.peek(&mut buf[..1]) {
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                if heard.elapsed() >= limits.idle {
+                    break false;
+                }
+                continue;
+            }
+            Err(_) => break false,
         }
         match from.read(&mut buf) {
             Ok(0) => break true,
@@ -409,6 +427,7 @@ fn copy(mut from: &TcpStream, mut to: &TcpStream, shared: &Shared) {
                     break false;
                 }
                 shared.bytes.fetch_add(n as u64, SeqCst);
+                heard = Instant::now();
             }
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
             Err(_) => break false,
@@ -417,7 +436,50 @@ fn copy(mut from: &TcpStream, mut to: &TcpStream, shared: &Shared) {
     if ended {
         let _ = to.shutdown(Shutdown::Write);
     } else {
+        over.store(true, SeqCst);
         let _ = from.shutdown(Shutdown::Both);
         let _ = to.shutdown(Shutdown::Both);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn two() -> (TcpStream, TcpStream) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let a = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        (a, l.accept().unwrap().0)
+    }
+
+    /// How long a direction whose sender is silent takes to end, when `over` is set after 100 ms or not at all.
+    fn silent_copy(idle: Duration, end: bool) -> Duration {
+        let shared = Shared {
+            limits: Limits { idle, ..Limits::default() },
+            state: Mutex::default(),
+            joined: AtomicUsize::new(0),
+            bytes: AtomicU64::new(0),
+            day: Mutex::new((Instant::now(), 0)),
+            stop: AtomicBool::new(false),
+        };
+        let ((from, _sender), (to, _receiver)) = (two(), two());
+        let over = AtomicBool::new(false);
+        let t0 = Instant::now();
+        thread::scope(|scope| {
+            scope.spawn(|| copy(&from, &to, &shared, &over));
+            thread::sleep(Duration::from_millis(100));
+            // Without a shutdown: on every system as on Windows, where it wakes nobody.
+            over.fetch_or(end, SeqCst);
+        });
+        t0.elapsed()
+    }
+
+    #[test]
+    fn a_waiting_direction_ends_with_the_other_and_else_waits_for_the_whole_silence() {
+        let took = silent_copy(Duration::from_secs(30), true);
+        assert!(took < Duration::from_secs(8), "{took:?}");
+        let idle = LOOK * 5 / 2;
+        let took = silent_copy(idle, false);
+        assert!(took >= idle && took < idle + Duration::from_secs(5), "{took:?}");
     }
 }

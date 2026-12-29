@@ -208,7 +208,8 @@ impl Answer {
     }
 }
 
-/// Fills `buf` before `deadline`, however slowly the bytes come.
+/// Fills `buf` before `deadline`, however slowly the bytes come. macOS sets no timeout on a connection that the
+/// peer has reset, though what came before can still be read (the relay's refusal, say): that is read without waiting.
 pub fn read_by(s: &mut TcpStream, buf: &mut [u8], deadline: Instant) -> io::Result<()> {
     let mut have = 0;
     while have < buf.len() {
@@ -216,8 +217,15 @@ pub fn read_by(s: &mut TcpStream, buf: &mut [u8], deadline: Instant) -> io::Resu
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        s.set_read_timeout(Some(left))?;
-        match s.read(&mut buf[have..]) {
+        let gone = s.set_read_timeout(Some(left)).is_err();
+        if gone {
+            s.set_nonblocking(true)?;
+        }
+        let read = s.read(&mut buf[have..]);
+        if gone {
+            let _ = s.set_nonblocking(false);
+        }
+        match read {
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
             Ok(n) => have += n,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -266,6 +274,30 @@ pub fn address_in(options: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A relay that refuses before it has read the request resets the connection after its answer.
+    #[test]
+    fn an_answer_is_read_from_a_connection_that_was_reset() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut s = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let mut peer = l.accept().unwrap().0;
+        s.write_all(b"request").unwrap();
+        // The request has arrived; it is left unread.
+        peer.peek(&mut [0]).unwrap();
+        peer.write_all(b"answer").unwrap();
+        drop(peer);
+        std::thread::sleep(Duration::from_millis(300));
+        let mut b = [0u8; 6];
+        let read = read_by(&mut s, &mut b, Instant::now() + Duration::from_secs(5));
+        // Windows itself throws away what was not read before a reset.
+        if cfg!(windows) {
+            assert_eq!(read.unwrap_err().kind(), io::ErrorKind::ConnectionReset);
+        } else {
+            read.unwrap();
+            assert_eq!(&b, b"answer");
+        }
+        assert!(read_by(&mut s, &mut b, Instant::now() + Duration::from_secs(5)).is_err());
+    }
 
     fn code(s: &str) -> Code {
         Code::parse(s).unwrap()
