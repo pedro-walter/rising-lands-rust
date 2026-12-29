@@ -493,7 +493,8 @@ impl Campaign {
     }
 
     /// Notes that the file `file` holds the save `data`, made under `rules` and, if it is of [`RIVALS_MISSION`], with
-    /// this number of rivals. The entries of autosaves that are no longer kept go.
+    /// this number of rivals. The entries of autosaves that are no longer kept go: an older one whose file is still
+    /// there stays, for the new ones may not have been written.
     pub fn note(&mut self, file: &str, data: &[u8], rules: &str, rivals: Option<u8>) {
         let rivals = rivals.filter(|&n| n <= MOST_RIVALS && head(data).is_some_and(|h| h.0 == RIVALS_MISSION));
         self.made.retain(|m| m.file != file);
@@ -501,9 +502,9 @@ impl Campaign {
         let auto = |m: &Made| m.file.starts_with("auto");
         let mut over = self.made.iter().filter(|m| auto(m)).count().saturating_sub(AUTOSAVES);
         self.made.retain(|m| {
-            let goes = over > 0 && auto(m);
-            over -= usize::from(goes);
-            !goes
+            let old = over > 0 && auto(m);
+            over -= usize::from(old);
+            !old || self.dir.join(&m.file).exists()
         });
     }
 

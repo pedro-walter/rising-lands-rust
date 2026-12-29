@@ -487,16 +487,19 @@ fn write_parts(ctx: &mut Ctx, frame: u32) {
 
 /// What [`save_game`] writes now, handed to the host piece by piece ([`crate::port::Backend::capture`]):
 /// for a backend that keeps what this writes to guest memory (the frame) away from the game's. The
-/// name is the mission's, without a number.
+/// name is the mission's or the skirmish's, without a number.
 pub fn snapshot(ctx: &mut Ctx) {
     ctx.with_stack(0x58, |ctx, esp| {
         let frame = esp + 0x40;
         let header = ctx.rd32(SAVE_HEADER_PTR);
         ctx.wr32(frame - 0x20, header);
         write(ctx, frame - 0x20, 4);
-        let text = misc::util::dword_table_get(ctx, 0x73);
-        let mut name = ctx.host_cstr(text).chars().map(|c| c as u8).collect::<Vec<_>>();
-        name.extend(format!(" {}", CAMPAIGN_MISSION.get(ctx)).bytes());
+        let mut name = crate::skirmish::texts::save_name(ctx).unwrap_or_else(|| {
+            let text = misc::util::dword_table_get(ctx, 0x73);
+            let mut name = ctx.host_cstr(text).chars().map(|c| c as u8).collect::<Vec<_>>();
+            name.extend(format!(" {}", CAMPAIGN_MISSION.get(ctx)).bytes());
+            name
+        });
         name.resize(0x20, 0);
         name[0x1f] = 0;
         ctx.wr_bytes(esp, &name);

@@ -613,22 +613,29 @@ fn a_saved_skirmish_is_loaded_from_its_own_list() {
     let own = Campaign::skirmishes(&d.0);
     std::fs::create_dir(&own.dir).unwrap();
     save(&own.dir.join("save2.sav"), 51, "Jogo personalizado (3)", 5);
+    save(&own.dir.join("auto000007.sav"), 51, "Jogo personalizado", 9);
     save(&a.dir.join("save4.sav"), 51, "Missão 51 (1)", 1);
     save(&a.dir.join("save5.sav"), 3, "Missão 3 (1)", 0);
     let mut s = open(&d, campaign_menu::SKIRMISH);
     press(&mut s, &[Up, Up, Enter]);
-    assert_eq!(s.rows(), 2);
-    for (i, first) in ["Jogo personalizado - jogo salvo 4", "Jogo personalizado (3)"].into_iter().enumerate() {
+    assert_eq!(s.rows(), 3);
+    let names = ["Jogo personalizado - jogo salvo 4", "Jogo personalizado (3)", "Jogo personalizado"];
+    for (i, first) in names.into_iter().enumerate() {
         let y = LIST_Y[0] + i as i32 * LIST_ROW[0];
         let row = |c: &mut Canvas| c.pen.text(c.cx - COLUMN / 2, c.top + y, first, Face::Head, ink(i == 0));
         assert!(shows(&s, y, row), "{first}");
     }
+    // P6-74: an autosave says so in the words the campaigns have for theirs, whole.
+    let second = format!("{} - salvamento automático", clock::local(s.skirmishes[2].1.modified));
+    let y = LIST_Y[0] + 2 * LIST_ROW[0] + 21;
+    assert!(shows(&s, y, |c| c.pen.text(c.cx - COLUMN / 2, c.top + y, &second, Face::Note, Ink::Plain)));
     let plays = |a: Answer| match done(a) {
         Action::Play(c, Some(s)) => (c.dir, s.kind),
         a => panic!("{a:?}"),
     };
     assert_eq!(plays(press(&mut s, &[Enter])), (a.dir, Kind::Slot(3)));
-    assert_eq!(plays(press(&mut s, &[Down, Enter])), (own.dir, Kind::Slot(1)));
+    assert_eq!(plays(press(&mut s, &[Down, Enter])), (own.dir.clone(), Kind::Slot(1)));
+    assert_eq!(plays(press(&mut s, &[Down, Enter])), (own.dir, Kind::Autosave(7)));
     // A failure is told there.
     s.fail(LOAD_FAILED);
     assert!(says(&s, BACK_Y[0] + ERROR_BELOW, LOAD_FAILED, Face::Head, Ink::Plain));

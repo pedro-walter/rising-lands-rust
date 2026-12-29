@@ -361,6 +361,35 @@ fn the_hosts_save_holds_what_the_players_does() {
     assert_eq!((0x24..file.len()).find(|&i| file[i] != taken[i]), None, "the first difference");
 }
 
+/// P6-74: that of a skirmish has the name and the choices of the player's.
+#[test]
+fn the_hosts_save_of_a_skirmish_is_named_as_the_players() {
+    use crate::skirmish::{MISSION, Setup, furnish, pretend, setup};
+    let mut d = game_disk("snapshot-skirmish");
+    let words = Setup::parse("CRANE 1 tech");
+    let mut ctx = d.b.ctx();
+    let c = &mut ctx;
+    play_on(c);
+    put_str(c, TEXTS + 0x1000 + 0x73 * 0x40, "Mission");
+    player(1).set_controller(c, 2);
+    c.state_mut().skirmish = words;
+    furnish(c, PAGE_NAME);
+    pretend(c, MISSION);
+    assert!(words.is_some() && setup(c) == words);
+    drop(ctx);
+    let mut take = |ours: bool| {
+        d.b.own_texts = ours;
+        d.b.captured = Some(Vec::new());
+        snapshot(&mut d.b.ctx());
+        d.b.captured.take().unwrap()
+    };
+    let name = |v: &[u8]| v[4..0x24].iter().take_while(|&&b| b != 0).map(|&b| b as char).collect::<String>();
+    let (ours, original) = (take(true), take(false));
+    assert_eq!((name(&ours), name(&original)), ("Jogo personalizado".into(), "Mission 51".into()));
+    save_game(&mut d.b.ctx(), 2);
+    assert!(ours[0x24..] == d.get("SAVE2.SAV")[0x24..], "all of it but the name");
+}
+
 #[test]
 fn a_game_loads_as_it_was_saved_whatever_was_played_since() {
     let mut d = game_disk("load");

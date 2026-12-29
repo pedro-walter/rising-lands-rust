@@ -222,6 +222,33 @@ fn the_last_three_autosaves_are_kept() {
         assert_eq!(v, (i.saturating_sub(2).max(1)..=i).collect::<Vec<_>>());
     }
     assert_eq!(all(&c.dir).len(), 3 + 5 + 1);
+    // One that cannot be written costs none of them.
+    fs::create_dir(c.dir.join("auto000006.sav.new")).unwrap();
+    assert!(c.autosave(6, b"x").is_err());
+    assert_eq!(c.autosaves().iter().map(|a| a.0).collect::<Vec<_>>(), [3, 4, 5]);
+}
+
+/// P6-74: the rules of an autosave are known as long as its file is there, also when later ones could not be written.
+#[test]
+fn a_kept_autosave_keeps_its_rules() {
+    let d = dir("auto-rules");
+    let mut c = Campaign::skirmishes(&d);
+    c.store().unwrap();
+    let files = |c: &Campaign| c.made.iter().map(|m| m.file[4..10].parse().unwrap()).collect::<Vec<u32>>();
+    for n in 1..=3 {
+        c.note(&Campaign::autosave_name(n), &[n as u8], "original", None);
+        c.autosave(n, &[n as u8]).unwrap();
+    }
+    (4..=6).for_each(|n| c.note(&Campaign::autosave_name(n), &[n as u8], "original", None));
+    assert_eq!(files(&c), [1, 2, 3, 4, 5, 6]);
+    for n in 7..=10 {
+        c.note(&Campaign::autosave_name(n), &[n as u8], "original", None);
+        c.autosave(n, &[n as u8]).unwrap();
+        let there: Vec<_> = c.autosaves().iter().map(|a| a.0).collect();
+        assert!(there.len() == 3 && there.iter().all(|n| files(&c).contains(n)), "{n}: {there:?}");
+    }
+    // The one that has just gone, at the most, is still listed.
+    assert_eq!(files(&c), [7, 8, 9, 10]);
 }
 
 #[test]
@@ -406,7 +433,15 @@ fn the_skirmishes_have_a_folder_and_a_list_of_their_own() {
     let all: Vec<_> = Campaign::saved_skirmishes(&d).into_iter().map(|(c, s)| (c.dir, s.name)).collect();
     let automatic = d.join("campaigns/0");
     assert_eq!(all, [(own.dir.clone(), "new".into()), (automatic, "old".into()), (c.dir.clone(), "in A".into())]);
-    assert_eq!(Campaign::all(&d), [c]);
+    assert_eq!(Campaign::all(&d), std::slice::from_ref(&c));
+    // P6-74: neither has the other's autosaves.
+    own.autosave(1, &save(51, "own auto")).unwrap();
+    c.autosave(1, &save(4, "auto of A")).unwrap();
+    let autos: Vec<_> =
+        Campaign::saved_skirmishes(&d).into_iter().filter(|(_, s)| s.kind == Kind::Autosave(1)).collect();
+    assert_eq!(autos.iter().map(|(c, s)| (&c.dir, &*s.name)).collect::<Vec<_>>(), [(&own.dir, "own auto")]);
+    assert_eq!(c.newest(&d).unwrap().name, "auto of A");
+    assert!(c.saves(&d).iter().all(|s| s.name != "own auto"));
 }
 
 #[test]

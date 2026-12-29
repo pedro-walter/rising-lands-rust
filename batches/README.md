@@ -136,7 +136,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-73 | The relay on Windows and macOS: CI green again (done) | P6-50 | opus |
 | P6-41 | Room for our own data behind a saved game (done) | P6-63 | opus |
 | P6-49 | Rally points, then production queues (study done and answered; part A is P6-77) | P6-41, P6-63 | opus |
-| P6-74 | Autosave in custom games (open) | P6-48, P6-44 | opus |
+| P6-74 | Autosave in custom games (done) | P6-48, P6-44 | opus |
 | P6-75 | Preparation for the units: addresses out of the ports (done) | P6-63 | opus |
 | P6-76 | The units leave the original's memory (open) | P6-75 | opus |
 | P6-77 | Rally points without a look, part A of P6-49 (open) | P6-71 | opus |

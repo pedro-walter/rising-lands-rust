@@ -157,7 +157,7 @@ the old list owner to the screen switch: that menu is only reached from the main
     difficulty. Computer clans in a network game (C20) get the same places and the middle stock.
   * A farm squad that is below its limit but empty is filled up again (`squad_empty`, `0x48232f`): the original gives up there for good once a clan's only farmer is taken to carry food to the farm, and on these
     maps every clan starts with one or none. Only in a skirmish and in C20.
-  * Its mission number is 51, which a saved game holds, so a loaded skirmish is still one. A player's run keeps skirmishes in slots of their own (`skirmishes/`) with the rules each save was made under, and goes on by those; what was chosen is in objective slot 9, which no mission uses.
+  * Its mission number is 51, which a saved game holds, so a loaded skirmish is still one. A player's run keeps skirmishes in slots of their own (`skirmishes/`) with the rules each save was made under, and goes on by those; what was chosen is in objective slot 9, which no mission uses. The last three autosaves are there too (P6-74), at F10's interval and under F30's conditions; there is no checkpoint.
   * End: a rival without buildings (as the original counts them: no walls, gates, crystals or building sites) is out, its AI stops and its units die; won when all are out, allies too. Lost as in
     the campaign: no unit left. Either way back to the main menu (`skirmish::SCREEN_AFTER`).
   * Its texts (pause menu, page, end, save name, a clan beaten: `skirmish/texts.rs`) are written only where `Backend::own_texts` allows it, as they are in the game's memory; recordings have the campaign's.

@@ -130,7 +130,7 @@ mission) and `autoNNNNNN.sav` (the last three autosaves). A `saveN.sav` in `RL_U
 JOGOS SALVOS DE ANTES, and stays as it is. CONTINUAR CAMPANHA loads any of them. A deleted
 campaign is in `campaigns/.deleted/`; move its folder back to `campaigns/` to have it again. An older build sees only the files in `RL_USERDIR` and `campaigns/0/`.
 JOGAR DE NOVO UMA MISSAO (P6-52) makes a new campaign with copies of the `missionNN.sav` up to the chosen one; the old folder is only read. A folder `campaigns/.new/` is what is left when the game stops in the middle of that: no campaign, and the next one made so clears it away.
-Skirmishes have ten slots of their own in `skirmishes/` in `RL_USERDIR` (P6-48), also those started by `--skirmish` for play. One saved in a campaign's slots by an older build is listed under JOGO PERSONALIZADO too; its file stays as it is.
+Skirmishes have ten slots of their own in `skirmishes/` in `RL_USERDIR` (P6-48), also those started by `--skirmish` for play, and the last three autosaves beside them (P6-74). One saved in a campaign's slots by an older build is listed under JOGO PERSONALIZADO too; its file stays as it is.
 
 The first time the game is started for play it asks which rules to use (`original` or `fixed`) before the main menu; the answer is kept in
 `options.txt` (`rules=`, `c40=`) and is for campaigns to come: while a campaign is played, F10 shows and changes the rules of that campaign (`rules=` in its
