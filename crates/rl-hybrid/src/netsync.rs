@@ -1004,7 +1004,8 @@ mod tests {
 
     /// Something that a game has besides its memory.
     pub(super) fn queue(building: u16) -> Extra {
-        Extra { test: vec![rl_game::savegame::extra::TestQueue { building, units: vec![5, 6] }] }
+        use rl_game::buildings::rally::{Rally, Target};
+        Extra { rally: vec![Rally { building, clan: 1, target: Target::Tile(0x506) }] }
     }
 
     pub(super) fn copy(hosting: bool, inbox: &Queue, other: &Queue) -> Core {

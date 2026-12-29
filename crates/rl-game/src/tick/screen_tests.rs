@@ -1077,6 +1077,26 @@ fn a_gate_is_clicked_over_the_network() {
     }
 }
 
+/// Fix C54: a step of the game ends the rally points of buildings that are gone, and only those.
+#[test]
+fn a_step_ends_the_rally_points_of_buildings_that_are_gone() {
+    use crate::buildings::rally::{Rally, Target};
+    use crate::layout::buildings::Building;
+    let mut s = Stage::new("rally", GAME);
+    let c = &mut s.ctx();
+    let b = Building::at(7);
+    b.set_state(c, 5);
+    b.set_kind(c, 1);
+    b.set_owner(c, OTHER);
+    // A player elsewhere: the one here would need a map to click on.
+    player(OTHER as u32).set_controller(c, 1);
+    b.set_tile(c, 0x0808);
+    let point = |building| Rally { building, clan: OTHER, target: Target::Tile(0x0a0a) };
+    c.state_mut().extra.rally = vec![point(6), point(7), point(8)];
+    s.tick();
+    assert_eq!(s.ctx().state().extra.rally, [point(7)]);
+}
+
 /// Room for what arrives.
 fn room_for_messages(s: &mut Stage) {
     use crate::layout::multiplayer::{INCOMING_BUFFER, INCOMING_SIZE};

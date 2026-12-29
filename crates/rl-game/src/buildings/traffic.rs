@@ -199,6 +199,8 @@ pub fn finish_training(ctx: &mut Ctx, id: u16, side: u8) {
     take_rank(ctx, slot);
     teleport(ctx, slot, tile);
     send_to(ctx, slot, b.field_7c(ctx));
+    // Fix C54.
+    super::rally::go(ctx, id, slot);
     if b.owner(ctx) == LIST_OWNER.get(ctx) {
         sound_for_unit(ctx, slot, 6, 0);
     }

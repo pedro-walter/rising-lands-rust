@@ -8,12 +8,18 @@ use crate::savefile::file_tests::{Disk, put_str};
 use crate::savegame::tests::{game_disk, parts, play_on};
 use crate::savegame::{load_game, load_map_file, load_mission_map, save_game, snapshot};
 
-fn queue(building: u16, units: &[u8]) -> TestQueue {
-    TestQueue { building, units: units.to_vec() }
+fn point(building: u16) -> Rally {
+    Rally { building, clan: 1, target: Target::Tile(0x506) }
+}
+
+/// So many points that they are longer than a piece of the writer.
+fn many() -> Extra {
+    Extra { rally: (0..700).map(point).collect() }
 }
 
 fn some() -> Extra {
-    Extra { test: vec![queue(0x102, &[5, 6, 7]), queue(7, &[])] }
+    let inside = Rally { building: 0x102, clan: 3, target: Target::Building { id: 9, tile: 0x708 } };
+    Extra { rally: vec![point(7), inside] }
 }
 
 /// The form is the one of the notes: an old file has to load for ever.
@@ -21,16 +27,16 @@ fn some() -> Extra {
 fn the_block_has_this_form() {
     let b = some().to_bytes();
     assert_eq!(checksum(&[b"1234", b"56789"]), 0xcbf4_3926, "the check value of CRC-32");
-    assert_eq!(b[..16], *b"RL+DATA\x1a\x01\0\0\0\x17\0\0\0");
+    assert_eq!(b[..16], *b"RL+DATA\x1a\x01\0\0\0\x1c\0\0\0");
     assert_eq!(b[16..20], checksum(&[&b[..16]]).to_le_bytes());
-    assert_eq!(b[20..28], *b"TEST\x0b\0\0\0");
+    assert_eq!(b[20..28], *b"RALY\x10\0\0\0");
     assert_eq!(b[28..32], checksum(&[&b[20..28], &b[32..]]).to_le_bytes());
-    assert_eq!(b[32..], [2, 1, 3, 0, 5, 6, 7, 7, 0, 0, 0]);
+    assert_eq!(b[32..], [7, 0, 1, 0, 6, 5, 0, 0, 2, 1, 3, 1, 9, 0, 8, 7]);
 }
 
 #[test]
 fn what_is_written_is_read_again() {
-    for e in [Extra::default(), some(), Extra { test: vec![queue(999, &[9; 700])] }] {
+    for e in [Extra::default(), some(), many()] {
         let mut b = e.to_bytes();
         assert_eq!(Extra::from_bytes(&b), Ok((e.clone(), vec![])));
         b.extend(b"something behind it");
@@ -59,12 +65,24 @@ fn block(version: u32, sections: &[(&Tag, &[u8])]) -> Vec<u8> {
 
 #[test]
 fn an_unknown_section_is_passed_over_and_a_wrong_one_is_damage() {
-    let test: (&Tag, &[u8]) = (b"TEST", &[4, 0, 1, 0, 5]);
-    let want = Extra { test: vec![queue(4, &[5])] };
+    let test: (&Tag, &[u8]) = (b"RALY", &[4, 0, 1, 0, 6, 5, 0, 0]);
+    let want = Extra { rally: vec![point(4)] };
     let b = block(1, &[(b"NEW1", b"whatever"), test, (b"NEW2", b"")]);
     assert_eq!(Extra::from_bytes(&b), Ok((want, vec![*b"NEW1", *b"NEW2"])));
-    // Whole, but not what a TEST section has; and two of them.
-    assert_eq!(Extra::from_bytes(&block(1, &[(b"TEST", &[4, 0, 2, 0, 5])])), Err(LeftOut::Damaged));
+    // Whole, but not what such a section has: cut, an unknown target, a building or clan that cannot be, a tile with
+    // something behind it, the same building twice. And two of them.
+    let wrong: [&[u8]; 7] = [
+        &[4, 0, 1, 0, 6, 5, 0],
+        &[4, 0, 1, 2, 6, 5, 0, 0],
+        &[0xe8, 3, 1, 0, 6, 5, 0, 0],
+        &[4, 0, 1, 1, 0xe8, 3, 0, 0],
+        &[4, 0, 4, 0, 6, 5, 0, 0],
+        &[4, 0, 1, 0, 6, 5, 1, 0],
+        &[4, 0, 1, 0, 6, 5, 0, 0, 4, 0, 1, 0, 6, 5, 0, 0],
+    ];
+    for data in wrong {
+        assert_eq!(Extra::from_bytes(&block(1, &[(b"RALY", data)])), Err(LeftOut::Damaged), "{data:?}");
+    }
     assert_eq!(Extra::from_bytes(&block(1, &[test, test])), Err(LeftOut::Damaged));
     // A later form is not guessed at.
     assert_eq!(Extra::from_bytes(&block(2, &[test])), Err(LeftOut::Later(2)));
@@ -91,9 +109,7 @@ fn the_block_stands_behind_the_originals_data_and_only_if_needed() {
         save_game(&mut d.b.ctx(), 1);
         let (plain, plain_host) = (file(&d), host(&mut d.b));
         assert_eq!((plain.len() + 0x24, plain_host.len()), (original, original));
-        // Longer than a piece of the writer.
-        let long = Extra { test: vec![queue(3, &[6; 600])] };
-        for extra in [some(), long] {
+        for extra in [some(), many()] {
             d.b.ctx().state_mut().extra = extra.clone();
             save_game(&mut d.b.ctx(), 1);
             assert!(file(&d) == [&plain[..], &extra.to_bytes()].concat(), "{profile:?}");
@@ -133,7 +149,7 @@ fn a_game_loads_whatever_stands_behind_it() {
         for (i, (behind, extra, left_out)) in cases.into_iter().enumerate() {
             d.put("SAVE1.SAV", &[&plain[..], behind].concat());
             // The game before had something else.
-            d.b.ctx().state_mut().extra = Extra { test: vec![queue(1, &[1])] };
+            d.b.ctx().state_mut().extra = Extra { rally: vec![point(1)] };
             d.b.left_out.clear();
             let c = &mut d.b.ctx();
             (0..4).for_each(|clan| Storage::at(clan).set_capacity(c, 100));

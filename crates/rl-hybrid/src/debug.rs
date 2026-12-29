@@ -29,7 +29,7 @@ fn set_u16(m: &mut (impl AsCore + ?Sized), addr: u32, v: u16) {
     wr_bytes(m, addr, &v.to_le_bytes());
 }
 
-pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | dp <join id [nome] | left id | lost | host | cmd de comando [args...] | msg de para bytes...> | rules [original|fixed|fixed-no-c40] | skirmish <mapa> [1-3] [easy|normal|hard|comida/pedra] [tech] [monsters] | snap | diff | save <arquivo> | help";
+pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | rally [<predio> <x> <y>|<predio> no <predio>|<predio> nada] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | dp <join id [nome] | left id | lost | host | cmd de comando [args...] | msg de para bytes...> | rules [original|fixed|fixed-no-c40] | skirmish <mapa> [1-3] [easy|normal|hard|comida/pedra] [tech] [monsters] | snap | diff | save <arquivo> | help";
 
 /// Memory snapshot taken by `snap`, for `diff` (region start, bytes).
 static SNAP: std::sync::Mutex<Vec<(u64, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
@@ -309,6 +309,37 @@ fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
             }
             format!("{n} unidades removidas (jogador {owner})")
         }
+        // `rally <building> <x> <y>`, `rally <building> no <building>`, `rally <building> nada`: sets or clears a rally
+        // point (C54) by the order in the player's command record that a click will give, so it goes to every peer of a
+        // network game; `rally` lists them.
+        ["rally"] => {
+            let points = &uc.core().bridge.extra().rally;
+            points.iter().for_each(|r| eprintln!("[rally] {r:?}"));
+            format!("{} PONTOS DE ENCONTRO", points.len())
+        }
+        ["rally", building, to @ ..] => {
+            use rl_game::buildings::rally::{CLEAR, SET, TO_BUILDING, TO_TILE};
+            let n = |s: &str| s.parse::<u32>().ok().filter(|&n| n < BLD_SLOTS);
+            let xy = |s: &str| s.parse::<u8>().ok().map(u32::from);
+            let order = match to {
+                ["nada"] => Some((CLEAR, 0, 0)),
+                ["no", other] => n(other).map(|other| (SET, TO_BUILDING, other)),
+                [x, y] => xy(x).zip(xy(y)).map(|(x, y)| (SET, TO_TILE, y << 8 | x)),
+                _ => None,
+            };
+            let (Some(building), Some((command, what, value))) = (n(building), order) else {
+                return "USO: rally [<predio> <x> <y>|<predio> no <predio>|<predio> nada]".into();
+            };
+            if !uc.core().rules.has(rl_game::rules::Fix::C54) {
+                return "SO COM AS REGRAS CORRIGIDAS".into();
+            }
+            let me = rd_bytes(uc, rl_game::layout::players::LocalClan::BASE + 1, 1)[0];
+            let regs = [me.into(), command.into(), building, what.into()];
+            match uc.console_call(0x45ecd4, regs, None, None, &[value, 0]) {
+                Ok(_) => "ORDEM DADA".into(),
+                Err(e) => e,
+            }
+        }
         ["clas"] => {
             let c = uc.core();
             for clan in 0..4u32 {
@@ -555,6 +586,7 @@ mod port_tests {
             0x4456c9, // steal
             0x47d314, // aiexec
             0x47fc1b, // diplo
+            0x45ecd4, // rally
             0x457b87, 0x457122, 0x4530fd, 0x44fe42, 0x445fbc, // spawn
         ];
         for addr in called {
@@ -902,6 +934,35 @@ mod tests {
         run(&mut m, "tech civil 99");
         assert_eq!(rd_bytes(&m, TECH_DONE + 2, 1), [30]);
         assert_eq!(run(&mut m, "tech"), "agricultura 0, militar 0, civil 30, religiao 0");
+    }
+
+    /// The console gives the order of the player here in his record, by the game's own function.
+    #[test]
+    fn rally_gives_the_order_of_a_click() {
+        use rl_game::layout::players::LocalClan;
+        let mut m = game();
+        m.core_mut().rules = Rules::default();
+        assert_eq!(run(&mut m, "rally 7 16 48"), "SO COM AS REGRAS CORRIGIDAS");
+        assert!(m.calls.is_empty());
+        m.core_mut().rules = Rules::parse("fixed").unwrap();
+        wr_bytes(&mut m, LocalClan::BASE + 1, &[1]);
+        let cases = [
+            ("rally 7 16 48", [1, 0x2b, 7, 0], [0x3010, 0]),
+            ("rally 7 no 9", [1, 0x2b, 7, 1], [9, 0]),
+            ("rally 7 nada", [1, 0x2c, 7, 0], [0, 0]),
+        ];
+        for (line, regs, stack) in cases {
+            m.calls.clear();
+            assert_eq!(run(&mut m, line), "ORDEM DADA", "{line}");
+            let [call] = &m.calls[..] else { panic!("{line}") };
+            assert_eq!((call.target, call.regs, &call.stack[..]), (0x45ecd4, regs, &stack[..]), "{line}");
+        }
+        m.calls.clear();
+        for line in ["rally 7", "rally 1000 1 1", "rally 7 256 1", "rally 7 no 1000", "rally x nada"] {
+            assert!(run(&mut m, line).starts_with("USO"), "{line}");
+        }
+        assert!(m.calls.is_empty());
+        assert_eq!(run(&mut m, "rally"), "0 PONTOS DE ENCONTRO");
     }
 
     #[test]

@@ -179,6 +179,8 @@ fn kind_4(ctx: &mut Ctx, b: &B) {
     receive_unit(ctx, b.id as u32, unit, b.edi);
     set_state(ctx, unit, 0xe);
     unit_event(ctx, unit, 0x43, 0);
+    // Fix C54.
+    super::rally::send_out(ctx, b.id, unit);
 }
 
 fn kind_6(ctx: &mut Ctx, b: &B) {

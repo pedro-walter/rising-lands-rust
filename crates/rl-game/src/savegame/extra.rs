@@ -8,6 +8,8 @@
 //!
 //! A new section: a field of [`Extra`] and a line in [`SECTIONS`].
 
+use crate::buildings::rally::{Rally, Target};
+use crate::layout::buildings::Building;
 use crate::layout::misc::SLOT_FILE_PTRS;
 use crate::port::{Ctx, Mem};
 use crate::savefile;
@@ -26,15 +28,8 @@ pub type Tag = [u8; 4];
 /// What a game has of ours. It has no place in the original's memory; a load or a new map clears it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Extra {
-    /// Of the tests only, until P6-49 has a section to put in its place: no code of the game writes or reads it.
-    pub test: Vec<TestQueue>,
-}
-
-/// A line of [`Extra::test`], of the form that a production queue would have.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TestQueue {
-    pub building: u16,
-    pub units: Vec<u8>,
+    /// The rally points of the players' buildings (fix C54), in the order of the buildings.
+    pub rally: Vec<Rally>,
 }
 
 /// How a part of [`Extra`] becomes a section and comes back.
@@ -46,24 +41,39 @@ struct Section {
     read: fn(&mut Extra, &[u8]) -> Option<()>,
 }
 
-const SECTIONS: [Section; 1] = [Section { tag: *b"TEST", write: write_test, read: read_test }];
+const SECTIONS: [Section; 1] = [Section { tag: *b"RALY", write: write_rally, read: read_rally }];
 
-fn write_test(e: &Extra) -> Vec<u8> {
+/// Eight bytes for each point: the building, the clan, 0 for a tile or 1 for a building, the tile or the building,
+/// and the tile that this building stands at (0 for a tile).
+fn write_rally(e: &Extra) -> Vec<u8> {
     let mut out = Vec::new();
-    for q in &e.test {
-        out.extend(q.building.to_le_bytes());
-        out.extend((q.units.len() as u16).to_le_bytes());
-        out.extend(&q.units);
+    for r in &e.rally {
+        let (what, to, at) = match r.target {
+            Target::Tile(tile) => (0, tile, 0),
+            Target::Building { id, tile } => (1, id, tile),
+        };
+        out.extend(r.building.to_le_bytes());
+        out.extend([r.clan, what]);
+        out.extend(to.to_le_bytes());
+        out.extend(at.to_le_bytes());
     }
     out
 }
 
-fn read_test(e: &mut Extra, mut data: &[u8]) -> Option<()> {
-    while !data.is_empty() {
-        let (&[a, b, c, d], rest) = data.split_first_chunk()?;
-        let (units, rest) = rest.split_at_checked(u16::from_le_bytes([c, d]).into())?;
-        e.test.push(TestQueue { building: u16::from_le_bytes([a, b]), units: units.to_vec() });
-        data = rest;
+fn read_rally(e: &mut Extra, data: &[u8]) -> Option<()> {
+    let (points, []) = data.as_chunks::<8>() else { return None };
+    for &[a, b, clan, what, c, d, x, y] in points {
+        let [building, to, at] = [[a, b], [c, d], [x, y]].map(u16::from_le_bytes);
+        let known = |id: u16| u32::from(id) < Building::COUNT;
+        let target = match what {
+            0 if at == 0 => Target::Tile(to),
+            1 if known(to) => Target::Building { id: to, tile: at },
+            _ => return None,
+        };
+        if !known(building) || clan >= 4 || e.rally.last().is_some_and(|r| r.building >= building) {
+            return None;
+        }
+        e.rally.push(Rally { building, clan, target });
     }
     Some(())
 }
