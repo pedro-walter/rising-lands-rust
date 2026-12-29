@@ -7,8 +7,10 @@ the git log. Last updated 2026-12-29.
 
 * P6-72 (C52, custom games without the veterans of a campaign) is merged (2026-12-28). It left one thing unchecked: a network game may bring each machine's own veterans list (`batches/P6-72.md`).
 * P6-73 is merged (2026-12-29): GitHub CI, red since P6-50, is green on Windows and macOS. The relay kept a stuck pair for 30 s on Windows. Open: `Net::close` in `rl-net` may do the same there (`batches/P6-73.md`).
-* The branches of finished batches are deleted (2026-12-29); only `batch/P6-69` is open.
-* **Resumed by the owner (2026-12-29)**, two agents at a time, cloud off, what blocks is left for the next thing. Order: P6-73 (the red CI) and P6-71 with P6-69; then P6-74, P6-75, P6-77, P6-78, P6-76.
+* P6-69 (C51) and P6-71 (C53: barter between two players, in step on every machine) are merged (2026-12-29); C52 clears the veterans of a network game too (they did make it drift). **Four questions for the owner about barter** at the end of `batches/P6-71.md`; the behaviour is as near to the original as it can be until then.
+* `rl-tool mp-pair`: `ai-long` and `ai-places` need `--timeout 3600` on a busy machine.
+* The branches of finished batches are deleted (2026-12-29).
+* **Resumed by the owner (2026-12-29)**, two agents at a time, cloud off, what blocks is left for the next thing. P6-73, P6-69 and P6-71 are done; P6-74 and P6-75 are being worked on, then P6-77, P6-78, P6-76.
 * The game files are not at the same place on every computer: `[game]` in `~/.config/rising-lands/queue.toml` says where; the queue uses it when `RL_INSTALL` and `RL_DISC` are not set.
 
 On master today: P6-55, 56 (playtest fixes, calmer waves), 45 (mods), 58 (second freeze, guard, stores after a load), 53 (study), 44 (campaign folders, autosave), 16 (fixtures through the bridge),

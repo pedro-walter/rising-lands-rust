@@ -1,0 +1,53 @@
+# P6-69: 6 units of each clan put in on both copies at step 100 fight one another by orders, and a druid casts a nova.
+# What was taken for a drift: counts and sounds of the player's own, all left out of the shared memory now.
+# Orders are put into the own record block (0x12457df0) before a step, as `cmds` does.
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+230t:move:312,362
+235t:click:312,362
+# From here the script's clock is the step counter: counter = tick - 210.
+250t:wait:steps 40
+310t:dbg:spawn 0 116 126 0
+310t:dbg:spawn 0 116 130 1
+310t:dbg:spawn 1 117 126 0
+310t:dbg:spawn 1 117 130 1
+310t:dbg:spawn 2 118 126 0
+310t:dbg:spawn 2 118 130 1
+310t:dbg:spawn 3 119 126 0
+310t:dbg:spawn 3 119 130 1
+310t:dbg:spawn 8 120 126 0
+310t:dbg:spawn 8 120 130 1
+310t:dbg:spawn 4 121 126 0
+310t:dbg:spawn 4 121 130 1
+314t:dbg:poke 12457df0 1769508 4
+316t:dbg:poke 12457df0 65550 4
+316t:dbg:poke 12457df4 28 4
+318t:dbg:poke 12457df0 1900580 4
+320t:dbg:poke 12457df0 65550 4
+320t:dbg:poke 12457df4 30 4
+322t:dbg:poke 12457df0 2031652 4
+324t:dbg:poke 12457df0 65550 4
+324t:dbg:poke 12457df4 32 4
+326t:dbg:poke 12457df0 2162724 4
+328t:dbg:poke 12457df0 65550 4
+328t:dbg:poke 12457df4 34 4
+330t:dbg:poke 12457df0 2293796 4
+332t:dbg:poke 12457df0 65550 4
+332t:dbg:poke 12457df4 36 4
+334t:dbg:poke 12457df0 2424868 4
+336t:dbg:poke 12457df0 65550 4
+336t:dbg:poke 12457df4 38 4
+345t:dbg:poke 12457df0 3 4
+348t:dbg:poke 12457df0 2424868 4
+351t:dbg:poke 12457df0 262166 4
+351t:dbg:poke 12457df4 2188836869 4
+410t:shot:$OUT/host-200.png
+610t:quit

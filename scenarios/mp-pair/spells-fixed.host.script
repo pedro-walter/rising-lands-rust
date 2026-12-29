@@ -1,0 +1,45 @@
+# P6-69: four druids cast the other spells by orders; the copied unit flickers only where it is seen (C51).
+# Orders are put into the own record block (0x12457df0) before a step, as `cmds` does.
+env RL_RULES=fixed
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+230t:move:312,362
+235t:click:312,362
+# From here the script's clock is the step counter: counter = tick - 210.
+250t:wait:steps 40
+310t:dbg:spawn 4 118 124 0
+310t:dbg:spawn 4 119 124 0
+310t:dbg:spawn 4 120 124 0
+310t:dbg:spawn 4 121 124 0
+310t:dbg:spawn 0 124 124 1
+310t:dbg:spawn 0 125 124 1
+310t:dbg:spawn 0 126 124 1
+316t:dbg:poke 12457df0 1769508 4
+318t:dbg:poke 12457df0 22 4
+318t:dbg:poke 12457df4 2190213125 4
+322t:dbg:poke 12457df0 3 4
+345t:shot:$OUT/host-135.png
+356t:dbg:poke 12457df0 1835044 4
+358t:dbg:poke 12457df0 65558 4
+358t:dbg:poke 12457df4 2031617 4
+362t:dbg:poke 12457df0 3 4
+385t:shot:$OUT/host-175.png
+396t:dbg:poke 12457df0 1900580 4
+398t:dbg:poke 12457df0 131094 4
+398t:dbg:poke 12457df4 2097153 4
+402t:dbg:poke 12457df0 3 4
+425t:shot:$OUT/host-215.png
+436t:dbg:poke 12457df0 1966116 4
+438t:dbg:poke 12457df0 196630 4
+438t:dbg:poke 12457df4 2162689 4
+442t:dbg:poke 12457df0 3 4
+465t:shot:$OUT/host-255.png
+510t:quit

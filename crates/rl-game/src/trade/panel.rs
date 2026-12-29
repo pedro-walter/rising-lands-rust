@@ -1,14 +1,14 @@
 //! The barter screen's entry points: starting a barter between two clans, the overlay drawn by a
 //! clan's barter state and the clicks on the screen's zones (P3-035).
 
-use super::{exchange, flow, screen};
+use super::{exchange, flow, network, screen};
 use crate::layout::TICK_COUNTER;
 use crate::layout::map::{SCROLL_Y, VIEW_H, VIEW_LIMIT_0};
 use crate::layout::players::CONTROLLER_AI;
 use crate::layout::trade::*;
 use crate::layout::video::{RECT_H, RECT_Y, VIEW_OFFSET_BYTE};
 use crate::messages;
-use crate::misc::{slots, small, util};
+use crate::misc::{slots, util};
 use crate::players;
 use crate::port::{Ctx, Mem, port};
 use crate::sprites::{self, runs};
@@ -54,7 +54,12 @@ pub fn start(ctx: &mut Ctx, a: u8, b: u8) {
     } else {
         0x25e
     };
-    messages::push(ctx, 0x21, message);
+    // Fix C53: every peer runs this; each of the two hears whose trader it is.
+    if network::on(ctx) {
+        network::tell_start(ctx, a, b);
+    } else {
+        messages::push(ctx, 0x21, message);
+    }
     SELF_ONLY.set(ctx, a as u32, 1);
     PARTNER.set(ctx, a as u32, b);
     SELF_ONLY.set(ctx, b as u32, 0);
@@ -144,6 +149,10 @@ pub fn click(ctx: &mut Ctx, clan: u8) {
     let at = util::slot_at_scroll(ctx, 0);
     if crate::layout::trade::CLICK_FLAG.get(ctx) != 0 {
         match (at as u16).wrapping_sub(0xc) {
+            // Fix C53: every peer changes the page, and agrees, in the same step.
+            zone @ (0 | 1) if network::on(ctx) => network::order(ctx, first, network::PAGE, 0, zone + 1),
+            zone @ (7 | 8) if network::on(ctx) => network::order(ctx, first, network::PAGE, 1, zone - 6),
+            9 if network::on(ctx) => network::order(ctx, first, network::AGREE, 0, 0),
             0 => {
                 ctx.wr16(PANEL_STATE.at(f), 1);
                 ctx.wr8(ARROW_OWN_UP, 0);
@@ -155,7 +164,7 @@ pub fn click(ctx: &mut Ctx, clan: u8) {
                 ctx.wr8(ARROW_OWN_DOWN, 0);
             }
             2 => {
-                small::set_record(ctx, first, 0x18, 0, 0, 0, 0);
+                network::order(ctx, first, network::CLOSE, 0, 0);
                 CLICK_RESET_BYTE.set(ctx, 0);
                 slots::layout_slots(ctx, 1);
             }
@@ -193,32 +202,41 @@ pub fn click(ctx: &mut Ctx, clan: u8) {
                 ctx.wr8(ARROW_PARTNER_DOWN, 0);
                 ctx.wr16(PANEL_STATE.at(p), if at as u16 == 0x13 { 1 } else { 2 });
             }
-            9 => {
-                if OPEN.get(ctx, f) == 0 {
-                    OPEN.set(ctx, f, 1);
-                } else if RATIO.get(ctx, f) >= 0x64 {
-                    for i in 0..0xd0 {
-                        let v = ctx.rd8(OFFER_UNITS + i);
-                        ctx.wr8(WANT_UNITS + 0xd0 + i, v);
-                    }
-                    for i in 0..0xd0 {
-                        let v = ctx.rd8(WANT_UNITS + i);
-                        ctx.wr8(WANT_UNITS + 0x1a0 + i, v);
-                    }
-                    if RATIO.get(ctx, f) >= 0x64 {
-                        FLAG_4E2E7C.set(ctx, f, 4);
-                        let p = PARTNER.get(ctx, f) as u32;
-                        FLAG_4E2E7C.set(ctx, p, 4);
-                        slots::layout_slots(ctx, 1);
-                    }
-                }
-            }
+            9 if agree(ctx, first) => slots::layout_slots(ctx, 1),
             _ => {}
         }
     }
     for slot in 0xc..0x16u16 {
         util::set_slot(ctx, slot, 0, 0, 0, 0);
     }
+}
+
+/// The click that opens the barter of `first` (its wants stand from then on), or agrees to it when its ratio is 100 or
+/// more: true then, and both clans wait for the goods.
+pub(super) fn agree(ctx: &mut Ctx, first: u8) -> bool {
+    let f = first as u32;
+    if OPEN.get(ctx, f) == 0 {
+        OPEN.set(ctx, f, 1);
+        return false;
+    }
+    if RATIO.get(ctx, f) < 0x64 {
+        return false;
+    }
+    for i in 0..0xd0 {
+        let v = ctx.rd8(OFFER_UNITS + i);
+        ctx.wr8(WANT_UNITS + 0xd0 + i, v);
+    }
+    for i in 0..0xd0 {
+        let v = ctx.rd8(WANT_UNITS + i);
+        ctx.wr8(WANT_UNITS + 0x1a0 + i, v);
+    }
+    if RATIO.get(ctx, f) < 0x64 {
+        return false;
+    }
+    FLAG_4E2E7C.set(ctx, f, 4);
+    let p = PARTNER.get(ctx, f) as u32;
+    FLAG_4E2E7C.set(ctx, p, 4);
+    true
 }
 
 /// Guest `0x467557`: the barter click state machine of `clan`. The clan acted on is `clan` itself
@@ -232,6 +250,12 @@ pub fn click_state(ctx: &mut Ctx, clan: u8) {
     match FLAG_4E2E7C.get(ctx, acted as u32) {
         1 | 2 => {
             if crate::layout::trade::CLICK_FLAG.get(ctx) != 0 && util::slot_at_scroll(ctx, 0) as u16 == 0x1a {
+                // Fix C53: every peer opens it, in the same step.
+                if network::on(ctx) {
+                    CLICK_RESET_BYTE.set(ctx, 1);
+                    network::order(ctx, acted, network::OPEN_SCREEN, 0, 0);
+                    return;
+                }
                 FLAG_4E2E7C.set(ctx, acted as u32, 3);
                 CLICK_RESET_BYTE.set(ctx, 1);
                 FLAG_4E2E7C.set(ctx, clan as u32, 3);

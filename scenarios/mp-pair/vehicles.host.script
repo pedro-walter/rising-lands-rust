@@ -1,0 +1,30 @@
+# P6-69: a vehicle of each clan boarded and driven by orders (its sound flag is the player's own).
+# Orders are put into the own record block (0x12457df0) before a step, as `cmds` does.
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+230t:move:312,362
+235t:click:312,362
+# From here the script's clock is the step counter: counter = tick - 210.
+250t:wait:steps 40
+310t:dbg:spawn 0 127 131 0
+310t:dbg:spawn 0 132 135 1
+311t:dbg:poke 508720 8192122 4
+314t:dbg:poke 12457df0 1769508 4
+316t:dbg:poke 12457df0 65552 4
+316t:dbg:poke 12457df4 16 4
+370t:shot:$OUT/host-160.png
+371t:dbg:peek 1225efe0 1
+372t:dbg:poke 12457df0 3 4
+374t:dbg:poke 12457df0 1048612 4
+376t:dbg:poke 12457df0 2020474885 4
+410t:shot:$OUT/host-200.png
+470t:shot:$OUT/host-260.png
+530t:quit

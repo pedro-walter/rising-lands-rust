@@ -150,8 +150,11 @@ pub const LOCAL_STATE: &[Local] = &[
     one(0x496394, 4, "fps text (clock)"),
     one(0x4963c0, 2, "info panel unit"),
     one(0x496ac2, 4, "view: group row drawn, panel gauge building"),
+    // P6-69: with the focus tick below, set where the player hears that one of his units is hit.
+    one(0x496ac8, 4, "sound: channel of the alarm"),
     one(0x496acc, 2, "view: focus tile"),
     one(0x496d48, 4, "slot row mode and highlight"),
+    one(0x496fdc, 4, "CD track number (drawn from the shake table, below, when the last one ends by the clock)"),
     one(0x498f14, 0x58, "sound: volumes, pair stack tops, channel top"),
     one(
         0x49a010,
@@ -159,11 +162,16 @@ pub const LOCAL_STATE: &[Local] = &[
         "pointer, view rectangles, rubber band, text box, last scroll, fog sprite cache, cursor, digit key",
     ),
     Local { addr: 0x49a1c8, len: 4, stride: 0x114, count: 1000, what: "buildings: sound channel (+0x100)" },
+    one(0x4dfb44, 1, "strength of the screen shake (ages as frames are shown)"),
+    one(0x4dfb9b, 1, "sound: the player has heard that a building of his is hit"),
     one(0x4e05a2, 1, "slot row: dirty"),
     one(0x4e05a8, 8, "input: minimap and window drags, map arrow frame, cursor mode"),
     one(0x4e060c, 6, "input: key repeat key and count"),
     one(0x4e17ae, 0xb, "frame count, fps and last tick (clock); info panel mode"),
     one(0x4e19b0, 6, "input: rubber band dragged, from and to tiles"),
+    one(0x4e19c0, 4, "view: focus tick"),
+    // P6-69: counted from the local player's side each step; read by the objectives only, not in a network game.
+    one(0x4e1a38, 4, "units alive: of other clans, of the own"),
     one(
         0x4e1b0c,
         0x10c,
@@ -177,7 +185,7 @@ pub const LOCAL_STATE: &[Local] = &[
     one(0x4e24ac, 4, "all records received once (when: message timing)"),
     // Stockpile entries [clan * 4 + kind]: +4 the figure shown, +6 its step bits.
     Local { addr: 0x4e2eac, len: 4, stride: 8, count: 16, what: "stockpile: figure shown and step bits" },
-    one(0x4e2f30, 4, "CD track"),
+    one(0x4e2f28, 0xc, "CD: playing, open, repeat, track count, end of the track (clock)"),
     one(0x4e2f6c, 2, "menu list highlight"),
     one(0x4e3280, 0x6a0, "lobby: sessions found (joiner)"),
     one(0x4e3920, 4, "lobby: list limit"),
@@ -192,6 +200,7 @@ pub const LOCAL_STATE: &[Local] = &[
     one(0x5099a8, 0xb, "input: scroll, pointer zone, button flags"),
     one(0x5099b4, 0x1006, "screen click zones (slot table) and the last one used"),
     one(0x52137c, 0xeb4, "sound: channels, music, banks, pair stacks, variant counter, DirectSound, scratch block"),
+    one(0x5223d8, 0x10, "sound: channels of sounds beside a building's own (C34)"),
 ];
 
 /// Heap blocks local to each peer, found from a pointer in the image (see [`LOCAL_STATE`]).
@@ -219,8 +228,28 @@ pub const LOCAL_HEAP: &[LocalHeap] = &[
     // Clan 4's block: the local input puts a selection there too; no network game runs it.
     LocalHeap::Field { at: 0x4e2468, count: 1, off: 0, len: 0x10, what: "record block of clan 4" },
     LocalHeap::Block(0x52222c, "sound: scratch block"),
+    LocalHeap::Block(0x521fb4, "sound: buffer holder of the music and speech channel"),
     LocalHeap::Pointed { at: 0x52211c, count: 40, stride: 4, what: "sound: pair stack entries" },
     LocalHeap::Records { at: 0x4e19a0, size: 0x114, off: 0x104, len: 4, what: "units: sound channel" },
+    // P6-69: written where the local player sees or owns the unit; read to stop a sound only.
+    LocalHeap::Records { at: 0x4e19a0, size: 0x114, off: 0xf9, len: 1, what: "units: sound flag" },
+];
+
+/// Local as well with fix C51, without which the pictures of the tiles depend on it: the next entry of the
+/// shake table ([`crate::layout::video::SHAKE_INDEX`]), used up by what a peer draws.
+pub const LOCAL_WITH_C51: Local = one(0x4e1d18, 1, "next entry of the shake table");
+
+/// Local as well with fix C53, without which what a player does in the barter screen depends on them: what his own
+/// screen shows of a barter. The lists, pages and states of the barters are shared.
+pub const LOCAL_WITH_C53: &[Local] = &[
+    one(0x496ed4, 2, "barter screen: the asker's arrow up (as drawn)"),
+    one(0x496eec, 2, "barter screen: the asker's arrow down"),
+    one(0x496f04, 2, "barter screen: the other's arrow up"),
+    one(0x496f1c, 2, "barter screen: the other's arrow down"),
+    one(0x496f80, 5, "barter screen: y; the last pick (forgotten when drawn)"),
+    one(0x496f88, 4, "barter screen: the side pointed at, per clan"),
+    one(0x496fd8, 1, "click taken by the barter screen or a market"),
+    one(0x4e2906, 0x10, "barter screen: x, drag, first rows shown, the number shown at a pick (counts frames)"),
 ];
 
 #[cfg(test)]

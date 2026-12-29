@@ -441,6 +441,8 @@ fn start_mission(ctx: &mut Ctx, screen: u8) -> bool {
         }
     } else {
         savegame::load_map_file(ctx, LOBBY_MESSAGE);
+        ranking::forget_all_carried(ctx);
+        trade::network::forget(ctx);
     }
     show_board(ctx);
     go_to(ctx, GAME);
@@ -473,6 +475,9 @@ fn game(ctx: &mut Resumable, entry: &Entry) -> bool {
         match players::controller_reg(ctx, clan as u32) as u8 {
             1 if clan == LIST_OWNER.get(ctx) => {
                 input::handle(ctx, clan);
+                if multiplayer::alike(ctx) {
+                    multiplayer::note_gate(ctx, clan);
+                }
                 multiplayer::send_record_flag(ctx, clan);
             }
             1 => {
@@ -518,6 +523,9 @@ fn game(ctx: &mut Resumable, entry: &Entry) -> bool {
     COMMAND_OWNER.set(ctx, owner);
     for clan in 0..4 {
         commands::run_command(ctx, clan);
+        if multiplayer::alike(ctx) {
+            multiplayer::run_gate(ctx, clan);
+        }
     }
     let screen = SCREEN_ID.get(ctx);
     if screen == GAME || (screen == 0x10 && SELECTION_BYTE.get(ctx) != 0) {
@@ -539,12 +547,20 @@ fn step(ctx: &mut Ctx, entry: &Entry) {
     misc::periodic_tick(ctx);
     map::scan::spread_row(ctx);
     economy::stock::step_displays(ctx);
-    let owner = LIST_OWNER.get(ctx);
-    trade::countdown(ctx, owner);
-    let owner = LIST_OWNER.get(ctx);
-    trade::swap::tick_step(ctx, owner);
-    let (x, y) = (VIEW_X.get(ctx) as u32, VIEW_Y.get(ctx) as u32);
-    map::animate_view_tiles(ctx, x, y);
+    if trade::network::on(ctx) {
+        trade::network::step(ctx);
+    } else {
+        let owner = LIST_OWNER.get(ctx);
+        trade::countdown(ctx, owner);
+        let owner = LIST_OWNER.get(ctx);
+        trade::swap::tick_step(ctx, owner);
+    }
+    if multiplayer::alike(ctx) {
+        map::animate_all_tiles(ctx);
+    } else {
+        let (x, y) = (VIEW_X.get(ctx) as u32, VIEW_Y.get(ctx) as u32);
+        map::animate_view_tiles(ctx, x, y);
+    }
     if SELECTION_BYTE.get(ctx) != 0 {
         map::tiles::age_all_tiles(ctx);
     } else {

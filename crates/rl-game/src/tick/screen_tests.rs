@@ -585,6 +585,37 @@ fn a_mission_starts_with_its_map() {
     assert_eq!(s.d.b.began, [Began::Mission], "the host is told of the campaign's mission, not of the network game");
 }
 
+/// What the player did before in the same run, the veterans his campaign carries (C52) and the remains of a barter
+/// (C53), is the same on no two machines: a network game starts without it (P6-71).
+#[test]
+fn c52_c53_a_network_game_starts_without_the_past_of_each_player() {
+    use crate::layout::ranking::{RANK_BYTES, RANK_COPY};
+    use crate::layout::trade::{GIVEN_FLAGS, OFFER_UNITS};
+    for (profile, clean) in [(Profile::Original, false), (Profile::Fixed, true)] {
+        let left = [0u8, 0x20].map(|past| {
+            let mut s = Stage::new(&format!("past-{}-{past}", profile.name()), 0);
+            s.d.b.rules = profile.into();
+            std::fs::write(s.d.dir.join("net/duel.net"), map_file()).unwrap();
+            let c = &mut s.ctx();
+            put_str(c, MAPS_DIR, "\\net\\");
+            put_str(c, NET_EXTENSION, ".net");
+            put_str(c, LOBBY_MESSAGE, "duel.net");
+            before_the_map(c);
+            for clan in 0..4 {
+                player(clan).set_controller(c, 0);
+            }
+            SELECTION_BYTE.set(c, 1);
+            c.wr_bytes(RANK_COPY, &[past; RANK_BYTES as usize]);
+            c.wr_bytes(OFFER_UNITS, &[past; (GIVEN_FLAGS + 104 - OFFER_UNITS) as usize]);
+            assert_eq!(s.tick(), GAME);
+            let c = &s.ctx();
+            let bytes = |at: u32, n: u32| (at..at + n).map(|i| c.rd8(i)).collect::<Vec<_>>();
+            (bytes(RANK_COPY, RANK_BYTES), bytes(OFFER_UNITS, GIVEN_FLAGS + 104 - OFFER_UNITS))
+        });
+        assert_eq!((left[0].0 == left[1].0, left[0].1 == left[1].1), (clean, clean), "{}", profile.name());
+    }
+}
+
 /// The host is told of a loaded game, from both lists of saved games (P6-44).
 #[test]
 fn a_loaded_game_is_told_to_the_host() {
@@ -992,6 +1023,60 @@ fn a_network_game_has_no_monsters_and_sends_the_players_command() {
     assert_eq!((s.tick(), s.steps()), (2, 2));
 }
 
+/// Fix C51: the gate a player clicks is named in the record sent, and turned by whoever gets the record.
+#[test]
+fn a_gate_is_clicked_over_the_network() {
+    use crate::layout::buildings::Building;
+    use crate::layout::map::{TERRAIN_MARKERS, TILE_CLASS_PTR, TILE_OCCUPANT_PTR};
+    const GATE: u32 = 7;
+    let game = |profile: Profile| {
+        let mut s = Stage::new("gate", GAME);
+        s.d.b.rules = profile.into();
+        s.online();
+        let c = &mut s.ctx();
+        assert_eq!(lobby::host_game(c), 1);
+        SELECTION_BYTE.set(c, 1);
+        TERRAIN_MARKERS.set(c, 1, 0xfd);
+        let gate = Building::at(GATE);
+        // `at_view_origin` looks at the state of the building numbered as the clan.
+        Building::at(HUMAN as u32).set_state(c, 5);
+        gate.set_state(c, 5);
+        gate.set_kind(c, 0xc);
+        gate.set_owner(c, HUMAN);
+        gate.set_tile(c, 0x0808);
+        c.wr8(TILE_CLASS_PTR.get(c) + 0x0808, 0xfd);
+        c.wr16(TILE_OCCUPANT_PTR.get(c) + 0x0808 * 2, 0x8000 | (GATE as u16) << 5);
+        s
+    };
+    // Here: the click goes into the record.
+    let mut s = game(Profile::Fixed);
+    let c = &mut s.ctx();
+    for (at, v) in [(VIEW_X, 8), (VIEW_Y, 8), (SCROLL_X, 3), (SCROLL_Y, 3)] {
+        at.set(c, v);
+    }
+    CLICK_FLAG.set(c, 1);
+    multiplayer::note_gate(c, HUMAN);
+    assert_eq!(c.rd16(RECORDS + 0xa), GATE as u16 + 1);
+    CLICK_FLAG.set(c, 0);
+    multiplayer::note_gate(c, HUMAN);
+    assert_eq!(c.rd16(RECORDS + 0xa), 0);
+    // There: the record turns the gate, once.
+    c.wr16(RECORDS + 0xa, GATE as u16 + 1);
+    multiplayer::run_gate(c, HUMAN);
+    multiplayer::run_gate(c, HUMAN);
+    assert_eq!((Building::at(GATE).level(c), c.rd16(RECORDS + 0xa)), (1, 0));
+    // A tick of the game does so for every clan, under the original rules for none.
+    for (profile, word) in [(Profile::Fixed, 0), (Profile::Original, GATE as u16 + 1)] {
+        let mut s = game(profile);
+        for clan in 0..4 {
+            s.ctx().wr16(RECORDS + clan * 0x40 + 0xa, GATE as u16 + 1);
+        }
+        s.tick();
+        let words = [0, 1, 2, 3].map(|clan| s.ctx().rd16(RECORDS + clan * 0x40 + 0xa));
+        assert_eq!(words, [word; 4], "{profile:?}");
+    }
+}
+
 /// Room for what arrives.
 fn room_for_messages(s: &mut Stage) {
     use crate::layout::multiplayer::{INCOMING_BUFFER, INCOMING_SIZE};
@@ -1105,6 +1190,21 @@ fn a_step_moves_everything_on() {
     SELECTION_BYTE.set(c, 1);
     s.tick();
     assert_eq!(burning(&s.ctx()), [2, 1]);
+    // With fix C51 on the pictures of all tiles too, not only of those a player looks at.
+    let edges = |s: &mut Stage| {
+        let c = &mut s.ctx();
+        for t in [inside, outside] {
+            c.wr16(TILE_IMAGES_PTR.get(c) + t * 2, 0x255);
+        }
+        s.tick();
+        let c = &s.ctx();
+        [inside, outside].map(|t| c.rd16(TILE_IMAGES_PTR.get(c) + t * 2))
+    };
+    assert_eq!(edges(&mut s), [0x251, 0x255]);
+    s.d.b.rules = Profile::Fixed.into();
+    assert_eq!(edges(&mut s), [0x251, 0x251]);
+    SELECTION_BYTE.set(&mut s.ctx(), 0);
+    assert_eq!(edges(&mut s), [0x251, 0x255], "alone it is as in the original");
 }
 
 const BARTER_PERIOD: u32 = 0x496f92;

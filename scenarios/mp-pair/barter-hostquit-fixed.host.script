@@ -1,0 +1,62 @@
+# P6-71: the host leaves the game while the barter screen is open: the joiner goes back to the menu (C15).
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+200t:dbg:poke 498db4 123456789 4
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+255t:dbg:res all 500 0
+255t:dbg:res all 800 1
+257t:dbg:spawn 7 112 120 0
+258t:dbg:spawn 7 116 128 0
+259t:dbg:spawn 7 104 120 1
+260t:dbg:spawn 7 104 128 1
+261t:dbg:instant on
+262t:dbg:call 4454ce 1b 8 7872
+263t:dbg:call 4454ce 1c 10 8074
+264t:dbg:call 4454ce 1d 8 7864
+265t:dbg:call 4454ce 1e 10 8064
+270t:dbg:poke 508720 7864424 4
+330t:dbg:spawn 9 110 124 0
+331t:dbg:spawn 9 113 122 0
+332t:dbg:spawn 9 102 124 1
+333t:dbg:spawn 9 99 122 1
+335t:dbg:call 445b10 1f 26
+336t:dbg:call 445b10 20 27
+337t:dbg:call 445b10 21 28
+338t:dbg:call 445b10 22 29
+342t:dbg:poke 12457df0 1769508 4
+344t:dbg:poke 12457df0 2137980933 4
+346t:dbg:poke 12457df0 3 4
+480t:dbg:poke 496f90 1310740 4
+490t:dbg:res all 500 0
+490t:dbg:res all 800 1
+500t:dbg:spawn 10 106 130 0
+501t:dbg:spawn 10 108 126 1
+502t:dbg:spawn 10 106 132 0
+503t:dbg:spawn 10 108 124 1
+504t:dbg:spawn 10 104 132 0
+505t:dbg:spawn 0 103 124 0
+506t:dbg:spawn 0 101 124 0
+510t:dbg:poke 12457df0 2293796 4
+512t:dbg:poke 12457df0 196624 4
+512t:dbg:poke 12457df4 40 4
+514t:dbg:poke 12457df0 3 4
+626t:move:118,215
+630t:click:118,215
+634t:move:65,270
+638t:click:65,270
+650t:dbg:peek 4e2e7c 4
+650t:dbg:peek 4e2cfc 6
+660t:quit
+730t:quit

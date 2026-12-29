@@ -211,6 +211,32 @@ fn kind_8(ctx: &mut Ctx, b: &B) {
     add_slot(ctx, b.owner(ctx), b.id);
 }
 
+/// Fix C51: the gate of `clan` that a click of this tick is on.
+pub(crate) fn clicked_gate(ctx: &mut Ctx, clan: u8) -> Option<u16> {
+    if CLICK_FLAG.get(ctx) == 0 {
+        return None;
+    }
+    Some(at_view_origin(ctx, clan) as u16).filter(|id| *id != 0xffff)
+}
+
+/// Fix C51: the gate `id` starts to open or to close, as by a click of its owner `clan` in [`kind_c`]; nothing if it
+/// is moving, gone or not his.
+pub(crate) fn turn_gate(ctx: &mut Ctx, id: u16, clan: u8) {
+    if id as u32 >= Building::COUNT {
+        return;
+    }
+    let b = Building::at(id as u32);
+    if b.kind(ctx) != 0xc || b.state(ctx) == 0 || b.owner(ctx) != clan {
+        return;
+    }
+    let tile = b.tile(ctx);
+    match b.level(ctx) {
+        0xf => count_terrain_run(ctx, tile, id),
+        0 | 0x1f => scan_terrain(ctx, tile, id),
+        _ => {}
+    }
+}
+
 /// Kind 0xc. Once per pass (while [`BYTE_4DFB50`] is clear) a click scans the terrain from the
 /// building at the view origin of the list owner, when its level is 0, 0xf or 0x1f (a run count
 /// at 0xf, a scan otherwise). Then, when this building's level is not 0, 0xf or 0x1f, it climbs
@@ -218,7 +244,8 @@ fn kind_8(ctx: &mut Ctx, b: &B) {
 /// sets it (mode 3).
 fn kind_c(ctx: &mut Ctx, b: &B) {
     let resting = |l: u8| l == 0 || l == 0xf || l == 0x1f;
-    if CLICK_FLAG.get(ctx) != 0 && BYTE_4DFB50.get(ctx) == 0 {
+    // Fix C51: in a network game the click comes with the player's command, to every machine ([`turn_gate`]).
+    if CLICK_FLAG.get(ctx) != 0 && BYTE_4DFB50.get(ctx) == 0 && !crate::multiplayer::alike(ctx) {
         BYTE_4DFB50.set(ctx, 1);
         let other = at_view_origin(ctx, LIST_OWNER.get(ctx)) as u16;
         if other != 0xffff {

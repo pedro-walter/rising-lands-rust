@@ -77,6 +77,16 @@ pub fn forget_carried(ctx: &mut Ctx) {
     }
 }
 
+/// Fix C52, for a network game: zeroes [`RANK_COPY`], as in a program that has played nothing yet, so that every
+/// peer has the same.
+pub fn forget_all_carried(ctx: &mut Ctx) {
+    if ctx.rules().has(Fix::C52) {
+        for i in 0..RANK_BYTES {
+            ctx.wr8(RANK_COPY + i, 0);
+        }
+    }
+}
+
 /// Guest `0x441b6c`: resets the four per-clan records at [`CLAN_RECORDS`]: the word at +0 and
 /// the byte at +2 to 0, the words at +4 and +6 to 0xffff.
 #[port(0x441b6c, check = 0xc8d3_c3ae, clobbers = "eax, eflags")]

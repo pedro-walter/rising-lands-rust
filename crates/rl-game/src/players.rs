@@ -263,8 +263,15 @@ pub fn pair_flags_tick(ctx: &mut Ctx) {
             }
             let v = v.wrapping_sub(1);
             flag.set_ticks(ctx, v);
-            if v == 0 && a as u8 == LIST_OWNER.get(ctx) {
+            if v != 0 {
+                continue;
+            }
+            let own = a as u8 == LIST_OWNER.get(ctx);
+            if own {
                 crate::misc::slots::layout_slots(ctx, 1);
+            }
+            // Fix C51: the grudge is part of the shared state, whoever was asked.
+            if own || crate::multiplayer::alike(ctx) {
                 crate::diplomacy::grudge(ctx, b, a, 9);
             }
         }

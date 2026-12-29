@@ -246,6 +246,45 @@ fn a_busy_type_8_does_not_pick_another_unit() {
 
 const MARKER: u8 = 0xfd;
 
+/// Fix C51: in a network game a click on a gate goes to every machine with the player's command, and only there.
+#[test]
+fn in_a_network_game_a_gate_turns_by_the_players_command() {
+    use super::kind_step::{clicked_gate, turn_gate};
+    use crate::layout::misc::SELECTION_BYTE;
+    use crate::rules::Profile;
+    for (network, profile, by_click) in
+        [(1, Profile::Fixed, false), (0, Profile::Fixed, true), (1, Profile::Original, true)]
+    {
+        let mut b = town();
+        b.rules = profile.into();
+        let mut ctx = b.ctx();
+        let (_, origin, along) = terrain(&mut ctx, 0);
+        SELECTION_BYTE.set(&mut ctx, network);
+        run(&mut ctx);
+        assert_eq!(origin.level(&ctx) == 1 && along.level(&ctx) == 1, by_click, "{network} {profile:?}");
+    }
+    let mut b = town();
+    let mut ctx = b.ctx();
+    let (_, origin, along) = terrain(&mut ctx, 0);
+    assert_eq!(clicked_gate(&mut ctx, HUMAN), Some(0));
+    assert_eq!(clicked_gate(&mut ctx, HUMAN + 1), None, "another clan's");
+    CLICK_FLAG.set(&mut ctx, 0);
+    assert_eq!(clicked_gate(&mut ctx, HUMAN), None);
+    // What comes over the network may name anything.
+    turn_gate(&mut ctx, 0, HUMAN);
+    turn_gate(&mut ctx, 0xfff0, HUMAN);
+    assert_eq!(origin.level(&ctx), 0, "no gate");
+    origin.set_kind(&mut ctx, 0xc);
+    turn_gate(&mut ctx, 0, HUMAN + 1);
+    assert_eq!(origin.level(&ctx), 0, "not his");
+    for (level, after) in [(0, 1), (0x1f, 0x20), (0xf, 0x10), (5, 5)] {
+        origin.set_level(&mut ctx, level);
+        along.set_level(&mut ctx, level);
+        turn_gate(&mut ctx, 0, HUMAN);
+        assert_eq!(origin.level(&ctx), after, "from {level:#x}");
+    }
+}
+
 /// A type 0xc (building 1), and building 0 on the tile at the view origin, which starts a run of
 /// three marked tiles with a building on the next one.
 fn terrain(ctx: &mut Ctx, level: u8) -> (Building, Building, Building) {
