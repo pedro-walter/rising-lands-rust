@@ -29,7 +29,7 @@ fn setup(ctx: &mut Ctx) {
 }
 
 fn r(slot: u32) -> Unit {
-    Unit::in_table(TABLE, slot as u32)
+    Unit::in_table(TABLE, slot)
 }
 
 #[test]

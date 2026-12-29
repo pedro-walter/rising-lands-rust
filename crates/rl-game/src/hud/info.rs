@@ -138,6 +138,8 @@ pub fn draw_info_panel(ctx: &mut Ctx) {
 }
 
 type FlagTest = fn(&mut Ctx, u16) -> u8;
+/// A field of a unit.
+type UnitField<T> = fn(Unit, &Ctx) -> T;
 
 const UNIT_CLASSES: [(u8, u32); 6] =
     [(0, 0x4944bf), (1, 0x4944ca), (2, 0x4944d5), (3, 0x4944e2), (4, 0x4944fc), (200, 0x4944ee)];
@@ -337,7 +339,7 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
         }
         draw(ctx, xl, y, 0x49476b);
         step(&mut y);
-        let dc: [(FlagTest, u32, fn(Unit, &Ctx) -> u32); 3] = [
+        let dc: [(FlagTest, u32, UnitField<u32>); 3] = [
             (units::orders::flag_dc_bit1, 0x494771, |u, c| u.countdown_e4(c)),
             (units::orders::flag_dc_bit2, 0x49477a, |u, c| u.countdown_e8(c)),
             (units::orders::flag_dc_bit3, 0x494781, |u, c| u.countdown_ec(c)),
@@ -352,7 +354,7 @@ fn draw_unit_info(ctx: &mut Ctx, id: u16) {
             }
         }
         let x5a = xl.wrapping_add(0x5a);
-        let bonuses: [(u32, fn(Unit, &Ctx) -> u8); 4] = [
+        let bonuses: [(u32, UnitField<u8>); 4] = [
             (0x494788, |u, c| u.sight_bonus(c)),
             (0x494794, |u, c| u.armour_bonus(c)),
             (0x4947a1, |u, c| u.damage_bonus(c)),

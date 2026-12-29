@@ -745,8 +745,8 @@ mod tests {
         }
         UNITS_PTR.set(ctx, UNITS);
         for (slot, kind) in [(0u32, 9u8), (1, 3)] {
-            Unit::in_table(UNITS, slot as u32).set_owner(ctx, 1);
-            Unit::in_table(UNITS, slot as u32).set_kind(ctx, kind);
+            Unit::in_table(UNITS, slot).set_owner(ctx, 1);
+            Unit::in_table(UNITS, slot).set_kind(ctx, kind);
         }
         // Type 3 is idle at word 7, type 9 at word 0.
         UnitStats::at(3).set_max_health(ctx, 7);

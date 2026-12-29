@@ -9,7 +9,7 @@ fn setup(b: &mut FlatBackend) {
 }
 
 fn put(ctx: &mut Ctx, slot: u32, kind: u8, tile: u16) -> Unit {
-    let r = Unit::in_table(TABLE, slot as u32);
+    let r = Unit::in_table(TABLE, slot);
     r.set_kind(ctx, kind);
     r.set_tile(ctx, tile);
     r.set_next_tile(ctx, tile);
