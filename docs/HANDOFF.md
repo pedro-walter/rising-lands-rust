@@ -6,7 +6,7 @@ the git log. Last updated 2026-12-29.
 ## Now (2026-12-29): start here
 
 * P6-72 (C52, custom games without the veterans of a campaign) is merged (2026-12-28). It left one thing unchecked: a network game may bring each machine's own veterans list (`batches/P6-72.md`).
-* **GitHub CI is red on master since P6-50**, Linux is green: `rl-relay`'s `silence_ends_everything` fails on macOS, `a_peer_that_does_not_read_holds_up_only_itself` on Windows (the second may be a fault of the relay, not of the test). To be fixed before the next batch.
+* P6-73 is merged (2026-12-29): GitHub CI, red since P6-50, is green on Windows and macOS. The relay kept a stuck pair for 30 s on Windows. Open: `Net::close` in `rl-net` may do the same there (`batches/P6-73.md`).
 * The branches of finished batches are deleted (2026-12-29); only `batch/P6-69` is open.
 * **Resumed by the owner (2026-12-29)**, two agents at a time, cloud off, what blocks is left for the next thing. Order: P6-73 (the red CI) and P6-71 with P6-69; then P6-74, P6-75, P6-77, P6-78, P6-76.
 * The game files are not at the same place on every computer: `[game]` in `~/.config/rising-lands/queue.toml` says where; the queue uses it when `RL_INSTALL` and `RL_DISC` are not set.

@@ -71,7 +71,10 @@ fn expect(s: &mut TcpStream, want: &[u8]) {
 
 /// Whether the relay has closed `s` (after what it still had to say).
 fn closed(s: &mut TcpStream) -> bool {
-    s.set_read_timeout(Some(Duration::from_secs(8))).unwrap();
+    // macOS refuses (EINVAL) on a connection that the relay has reset. Then it must be closed now, without a wait.
+    if s.set_read_timeout(Some(Duration::from_secs(8))).is_err() {
+        s.set_nonblocking(true).unwrap();
+    }
     let mut b = [0u8; 256];
     loop {
         match s.read(&mut b) {

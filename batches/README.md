@@ -133,6 +133,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-69 | Do spells and new units make a network game drift? (finished on its branch, in review; to master together with P6-71) | | opus |
 | P6-71 | Barter between two players in a network game (open; after the pause) | P6-69 | opus |
 | P6-72 | Custom games inherit the veterans of a campaign (C52) (done) | P6-56 | opus |
+| P6-73 | The relay on Windows and macOS: CI green again (done) | P6-50 | opus |
 | P6-41 | Room for our own data behind a saved game (done) | P6-63 | opus |
 | P6-49 | Rally points, then production queues (study done and answered; part A is P6-77) | P6-41, P6-63 | opus |
 | P6-74 | Autosave in custom games (open) | P6-48, P6-44 | opus |
