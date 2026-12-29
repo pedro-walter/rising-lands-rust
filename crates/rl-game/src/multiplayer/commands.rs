@@ -160,8 +160,10 @@ pub fn run_command(ctx: &mut Ctx, clan: u8) {
             use units::squad_orders as squad;
             let command = w(ctx, 0);
             // Fix C53: the orders of the barter screen are for the barter the player is in.
-            let words = [w(ctx, 2), w(ctx, 4), w(ctx, 6)];
-            let done = trade::network::on(ctx) && trade::network::run(ctx, clan, command, words);
+            let done = trade::network::on(ctx) && {
+                let words = [w(ctx, 2), w(ctx, 4), w(ctx, 6)];
+                trade::network::run(ctx, clan, command, words)
+            };
             match if done { 0 } else { command } {
                 0x1 => {
                     lists::leave_all_of(ctx, clan);

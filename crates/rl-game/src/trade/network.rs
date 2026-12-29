@@ -34,9 +34,10 @@ const INTERRUPTED: u16 = 0x259;
 const OURS_ARRIVED: u16 = 0x25e;
 const THEIRS_ARRIVED: u16 = 0x25d;
 
-/// Whether barters run alike on every peer: in a network game with fix C53.
+/// Whether barters run alike on every peer: in a network game with fix C53. The rules are asked first, so that
+/// without the fix nothing is read that the original does not read.
 pub fn on(ctx: &Ctx) -> bool {
-    SELECTION_BYTE.get(ctx) != 0 && ctx.rules().has(Fix::C53)
+    ctx.rules().has(Fix::C53) && SELECTION_BYTE.get(ctx) != 0
 }
 
 /// Empties what the barters played before in the same run left (the lists, their copies, the pages, the taken units),
