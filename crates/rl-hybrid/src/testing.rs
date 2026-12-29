@@ -3,6 +3,7 @@
 
 use crate::core::{AsCore, Backend, Console, Core, Driver, HEAP_BASE, HostRam};
 use crate::recording::state::Cpu;
+use rl_game::layout::units::{UNITS_PTR, Unit};
 
 /// A core whose guest memory is 2 MiB at the PE base, with a user directory nobody writes to.
 pub fn bare_core() -> Core {
@@ -16,6 +17,14 @@ pub fn bare_core() -> Core {
 pub fn com_core() -> Core {
     let mut core = bare_core();
     core.ram.push(HostRam::new(HEAP_BASE, 0x80_0000).expect("guest heap"));
+    core
+}
+
+/// [`com_core`] with the unit table that a game has from its start, all of it empty: for a test that saves.
+pub fn core_with_units() -> Core {
+    let mut core = com_core();
+    let table = core.alloc(Unit::COUNT * Unit::STRIDE);
+    core.with_memory(|c| UNITS_PTR.set(c, table));
     core
 }
 

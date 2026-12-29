@@ -372,6 +372,15 @@ fn a_port_that_still_uses_a_unit_in_memory_fails() {
     assert!(r.writes.is_empty() && r.moved.len() == 2 && r.moved[0].contains("`units.records`"), "{r}");
 }
 
+/// A list in the heap that is no unit's: the port does not read the pointer of the unit table, as the original does not.
+#[test]
+fn a_list_elsewhere_in_the_heap_needs_no_unit_table() {
+    let mut f = fixture(0x447107, UNITS + 0x20, &[(UNITS + 0x20, &[3, 0])], &[]);
+    f.exit.eax = UNITS + 3;
+    let r = check(&State::default(), &f);
+    assert!(r.passed(), "{r}");
+}
+
 // ---------------------------------------------------------------- the recorded fixtures
 
 thread_local! {

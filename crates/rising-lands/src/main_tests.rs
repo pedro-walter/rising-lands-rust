@@ -6,7 +6,7 @@ use rl_game::rules::Profile;
 use rl_hybrid::recording::state::Cpu;
 use rl_hybrid::{
     core::{AsCore, Backend, Console, Window as GuestWindow, rd_bytes, wr_bytes, wr32},
-    testing::{Idle, com_core},
+    testing::{Idle, core_with_units},
 };
 use rl_platform::{HeadlessConfig, HeadlessResult, KeyEvent, MouseEvent, RunConfig, WindowConfig, WindowGeometry};
 use std::{cell::RefCell, rc::Rc};
@@ -32,7 +32,7 @@ struct Scripted {
 
 impl Scripted {
     fn new() -> Scripted {
-        Scripted { idle: Idle::new(com_core()), answers: VecDeque::new(), presents: 0, seen: Rc::default() }
+        Scripted { idle: Idle::new(core_with_units()), answers: VecDeque::new(), presents: 0, seen: Rc::default() }
     }
 }
 

@@ -10,7 +10,7 @@
 use crate::layout::buildings::{Building, ClanList, in_old_tables};
 use crate::layout::units::{MemberList, Unit, unit};
 use crate::port::{ByAddress, Ctx, FromReg, IntoReg, port};
-use crate::units::table::in_old_table;
+use crate::units::table::touches;
 
 /// A member list, by whose it is. Ports take and return this; in the original's registers it is the list's address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub enum List {
 /// Whether a list from a register lies in the old places of the buildings, the clans' lists and the units, but is none
 /// of theirs.
 fn odd(ctx: &Ctx, l: MemberList) -> bool {
-    in_old_tables(l.addr, MemberList::STRIDE) || in_old_table(ctx, l.addr, MemberList::STRIDE)
+    in_old_tables(l.addr, MemberList::STRIDE) || touches(ctx, l.addr, MemberList::STRIDE)
 }
 
 /// The accessors of the fields, by the names of [`MemberList`].

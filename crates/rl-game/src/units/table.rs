@@ -1,6 +1,6 @@
 //! The unit table as an owned struct (P6-76, `docs/BRIDGE.md`). Ports use the handle [`Unit`].
 
-use crate::bridge::{Part, Reader, Writer};
+use crate::bridge::{Part, Reader, Ref, Writer};
 use crate::layout::units::{UNITS_PTR, Unit, UnitRecord};
 use crate::port::{Ctx, Mem};
 use rl_mem::{HEAP_BASE, Table};
@@ -50,8 +50,15 @@ impl Table<UnitRecord> for Ctx<'_> {
     }
 }
 
-/// Whether `[addr, addr + len)` touches the place of the table in memory `m`. An address there that is no handle's is
-/// read and written by `Ctx::rd_beyond` and `wr_beyond`.
+/// Whether `[addr, addr + len)` touches the original's place of the table. An address there that is no handle's is read
+/// and written by `Ctx::rd_beyond` and `wr_beyond`. Not by a read of [`UNITS_PTR`]: the original makes none here.
+pub fn touches(ctx: &Ctx, addr: u32, len: u32) -> bool {
+    let inside = |p: u32| p >= HEAP_BASE && matches!(ctx.find_field(p, &[RECORDS]), Ref::In(..));
+    inside(addr) || inside(addr.wrapping_add(len - 1))
+}
+
+/// Whether `[addr, addr + len)` touches the place of the table in memory `m`. [`touches`] for
+/// memory without a [`Ctx`]: the guard of the unit tests.
 pub fn in_old_table<M: Mem + ?Sized>(m: &M, addr: u32, len: u32) -> bool {
     let end = addr as u64 + len as u64;
     if end <= HEAP_BASE as u64 {

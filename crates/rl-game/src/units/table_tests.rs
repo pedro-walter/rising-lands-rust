@@ -152,8 +152,11 @@ fn an_address_that_is_no_handles_reads_the_structs() {
         [table - 4, table - 3, table + LEN - 1, table + LEN].map(|a| in_old_table(&ctx, a, 4)),
         [false, true, true, false]
     );
+    for a in [table - 4, table - 3, table + LEN - 1, table + LEN] {
+        assert_eq!(touches(&ctx, a, 4), in_old_table(&ctx, a, 4), "{a:#x}");
+    }
     UNITS_PTR.set(&mut ctx, 0);
-    assert!(!in_old_table(&ctx, 0, 4), "no table");
+    assert!(!in_old_table(&ctx, 0, 4) && !touches(&ctx, 0, 4) && !touches(&ctx, table, 4), "no table");
 }
 
 /// A port that returns a unit's list returns its address, which leads to the unit again.

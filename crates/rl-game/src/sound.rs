@@ -10,7 +10,7 @@ use crate::layout::buildings::{Building, in_old_tables};
 use crate::layout::sound::*;
 use crate::layout::units::Unit;
 use crate::port::{ByAddress, Ctx, FromReg, IntoReg, Mem, Regs, port};
-use crate::units::table::in_old_table;
+use crate::units::table::touches;
 use rl_host::dsound::{Format, NewBuffer};
 
 #[cfg(test)]
@@ -123,7 +123,7 @@ pub enum IndexPlace {
 
 /// Whether an index is in the old places of the buildings, the clans' lists and the units, but is none of theirs.
 fn odd(ctx: &Ctx, a: u32) -> bool {
-    in_old_tables(a, 4) || in_old_table(ctx, a, 4)
+    in_old_tables(a, 4) || touches(ctx, a, 4)
 }
 
 impl IndexPlace {

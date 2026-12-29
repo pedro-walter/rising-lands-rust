@@ -4,7 +4,7 @@ use rl_game::port::Mem;
 use rl_hybrid::campaign::Kind;
 use rl_hybrid::campaign::LEAST;
 use rl_hybrid::core::AsCore;
-use rl_hybrid::testing::{Idle, com_core};
+use rl_hybrid::testing::{Idle, core_with_units};
 use std::path::PathBuf;
 
 struct Run {
@@ -24,7 +24,7 @@ fn run(name: &str) -> Run {
     let user = std::env::temp_dir().join(format!("rl-keeper-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&user);
     std::fs::create_dir_all(&user).unwrap();
-    let mut m = Idle::new(com_core());
+    let mut m = Idle::new(core_with_units());
     m.core.vfs.overlay = user.clone();
     CAMPAIGN_MISSION.set(&mut m.core, 4);
     // The head of a save.

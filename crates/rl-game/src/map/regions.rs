@@ -10,7 +10,7 @@ use crate::layout::waves::SPAWN_TEST;
 use crate::map::tile_flag;
 use crate::memory::{alloc_block_locked, free_locked_inline};
 use crate::port::{ByAddress, Ctx, FromReg, IntoReg, Mem, port};
-use crate::units::table::in_old_table;
+use crate::units::table::touches;
 
 /// Tiles in the map arrays (256 by 256).
 const TILES: u32 = 0x10000;
@@ -212,7 +212,7 @@ pub enum SavedOccupant {
 
 /// Whether a word is in the old places of the buildings, the clans' lists and the units, but is none of theirs.
 fn odd(ctx: &Ctx, a: u32) -> bool {
-    in_old_tables(a, 2) || in_old_table(ctx, a, 2)
+    in_old_tables(a, 2) || touches(ctx, a, 2)
 }
 
 impl SavedOccupant {
