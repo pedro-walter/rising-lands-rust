@@ -11,10 +11,9 @@ use crate::layout::map::{SCROLL_X, SCROLL_Y};
 use crate::layout::players::CONTROLLER_HUMAN;
 use crate::layout::trade::*;
 use crate::layout::video::{RECT_X, RECT_Y};
-use crate::misc::small;
 use crate::players;
 use crate::port::{Ctx, Mem, port};
-use crate::trade::{can_add, unit_row};
+use crate::trade::{can_add, network, unit_row};
 use crate::units;
 
 /// Guest `0x461621`: for each unit type `i` that clan `b` offers (a count `n`, then `n` times):
@@ -257,7 +256,7 @@ fn click_items(ctx: &mut Ctx, a: u8, owner: u8, y_add: u8, first: impl Fn(&mut C
                     top < my && mx < left + 0x59 && top + 0x30 > my
                 };
                 if hit && down(ctx) && can_add(ctx, owner, i as u8, 1) {
-                    small::set_record(ctx, a, 0x1a, 1, i, 0, 0);
+                    network::order(ctx, a, network::PICK, 1, i);
                 }
                 j += 1;
             }
@@ -286,7 +285,7 @@ pub fn click_own(ctx: &mut Ctx, a: u8, y_add: u8) {
         && down(ctx)
     {
         let q = ((mx - (rx + 0x28)) / 0x1e) as u16;
-        small::set_record(ctx, a, 0x1b, q, 0, 0, 0);
+        network::order(ctx, a, network::TAKE_OFFERED, q, 0);
     }
 }
 
@@ -307,6 +306,6 @@ pub fn click_partner(ctx: &mut Ctx, a: u8, y_add: u8) {
         && down(ctx)
     {
         let q = ((mx - (rx + 0x31)) / 0x1e) as u16;
-        small::set_record(ctx, a, 0x1c, q, 0, 0, 0);
+        network::order(ctx, a, network::TAKE_WANTED, q, 0);
     }
 }

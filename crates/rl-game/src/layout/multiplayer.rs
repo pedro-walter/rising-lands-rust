@@ -241,6 +241,19 @@ pub const LOCAL_HEAP: &[LocalHeap] = &[
 /// shake table ([`crate::layout::video::SHAKE_INDEX`]), used up by what a peer draws.
 pub const LOCAL_WITH_C51: Local = one(0x4e1d18, 1, "next entry of the shake table");
 
+/// Local as well with fix C53, without which what a player does in the barter screen depends on them: what his own
+/// screen shows of a barter. The lists, pages and states of the barters are shared.
+pub const LOCAL_WITH_C53: &[Local] = &[
+    one(0x496ed4, 2, "barter screen: the asker's arrow up (as drawn)"),
+    one(0x496eec, 2, "barter screen: the asker's arrow down"),
+    one(0x496f04, 2, "barter screen: the other's arrow up"),
+    one(0x496f1c, 2, "barter screen: the other's arrow down"),
+    one(0x496f80, 5, "barter screen: y; the last pick (forgotten when drawn)"),
+    one(0x496f88, 4, "barter screen: the side pointed at, per clan"),
+    one(0x496fd8, 1, "click taken by the barter screen or a market"),
+    one(0x4e2906, 0x10, "barter screen: x, drag, first rows shown, the number shown at a pick (counts frames)"),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;

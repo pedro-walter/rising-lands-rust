@@ -17,6 +17,7 @@ use crate::units;
 
 mod exchange;
 pub(crate) mod flow;
+pub(crate) mod network;
 pub(crate) mod panel;
 mod screen;
 pub(crate) mod swap;
@@ -39,6 +40,9 @@ mod flow_tests;
 
 #[cfg(test)]
 mod members_tests;
+
+#[cfg(test)]
+mod network_tests;
 
 #[cfg(test)]
 mod panel_tests;
@@ -580,6 +584,11 @@ pub fn save_state(ctx: &mut Ctx) {
 #[port(0x466dd1, frame = 0x10, abi = "eax=clan:u8", check = 0xfb2a_ab5c, clobbers = "eax, eflags")]
 pub fn countdown(ctx: &mut Ctx, clan: u8) {
     let c = if SELF_ONLY.get(ctx, clan as u32) == 1 { clan } else { PARTNER.get(ctx, clan as u32) };
+    countdown_of(ctx, c);
+}
+
+/// [`countdown`] of the barter whose lists are clan `c`'s.
+fn countdown_of(ctx: &mut Ctx, c: u8) {
     if FLAG_4E2E7C.get(ctx, c as u32) != 3 {
         return;
     }
@@ -593,16 +602,15 @@ pub fn countdown(ctx: &mut Ctx, clan: u8) {
         value(ctx, c);
     }
     if WORD_4E2938.get(ctx, c as u32) == 0x11 {
+        let partner = PARTNER.get(ctx, c as u32);
         let msg = if RATIO.get(ctx, c as u32) < 100 {
-            let partner = PARTNER.get(ctx, c as u32);
             reset_pair(ctx, c, partner);
             0x259
         } else {
             FLAG_4E2E7C.set(ctx, c as u32, 4);
-            let partner = PARTNER.get(ctx, c as u32);
             FLAG_4E2E7C.set(ctx, partner as u32, 4);
             0x25a
         };
-        crate::messages::push(ctx, 0x21, msg);
+        network::tell(ctx, c, partner, msg);
     }
 }

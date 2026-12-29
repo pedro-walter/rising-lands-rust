@@ -441,6 +441,7 @@ fn start_mission(ctx: &mut Ctx, screen: u8) -> bool {
         }
     } else {
         savegame::load_map_file(ctx, LOBBY_MESSAGE);
+        ranking::forget_all_carried(ctx);
     }
     show_board(ctx);
     go_to(ctx, GAME);
@@ -545,10 +546,14 @@ fn step(ctx: &mut Ctx, entry: &Entry) {
     misc::periodic_tick(ctx);
     map::scan::spread_row(ctx);
     economy::stock::step_displays(ctx);
-    let owner = LIST_OWNER.get(ctx);
-    trade::countdown(ctx, owner);
-    let owner = LIST_OWNER.get(ctx);
-    trade::swap::tick_step(ctx, owner);
+    if trade::network::on(ctx) {
+        trade::network::step(ctx);
+    } else {
+        let owner = LIST_OWNER.get(ctx);
+        trade::countdown(ctx, owner);
+        let owner = LIST_OWNER.get(ctx);
+        trade::swap::tick_step(ctx, owner);
+    }
     if multiplayer::alike(ctx) {
         map::animate_all_tiles(ctx);
     } else {

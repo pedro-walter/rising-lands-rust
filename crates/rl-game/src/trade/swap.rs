@@ -4,7 +4,7 @@
 use super::exchange::{cannot_afford, give_units_a, give_units_b, nth_unit_of_kind, take_units_a, take_units_b};
 use super::flow::take_offers;
 use super::wants::fill_wants;
-use super::{reset_pair, settle};
+use super::{network, reset_pair, settle};
 use crate::buildings::spawn::spawn_at_clan_building;
 use crate::buildings::table_addr;
 use crate::diplomacy::nudge_attitude;
@@ -53,6 +53,12 @@ fn row(clan: u8, kind: u8) -> u32 {
 /// original does) is spawned, searched and lowered.
 #[port(0x464cfd, frame = 0x1c, abi = "eax=a:u8, edx=kind:u8 -> al", check = 0xb363_9bcd, clobbers = "edx, eflags")]
 pub fn settle_unit(ctx: &mut Ctx, a: u8, kind: u8) -> u8 {
+    let owner = LIST_OWNER.get(ctx);
+    settle_unit_of(ctx, a, kind, owner)
+}
+
+/// [`settle_unit`] with `me` for the clan being played.
+fn settle_unit_of(ctx: &mut Ctx, a: u8, kind: u8, me: u8) -> u8 {
     let partner = if SELF_ONLY.get(ctx, a as u32) == 1 { a } else { PARTNER.get(ctx, a as u32) };
     let mut result = 0u8;
     let list = table_addr(ctx, 8, a);
@@ -63,7 +69,16 @@ pub fn settle_unit(ctx: &mut Ctx, a: u8, kind: u8) -> u8 {
             groups::add(ctx, list, 6, kind as u16);
         }
         let want = WANT_UNITS + row(partner, kind);
-        if ctx.rd16(want) != 0 {
+        let p = PARTNER.get(ctx, a as u32);
+        if ctx.rd16(want) != 0 && network::brings_units(ctx, p) {
+            // Fix C53: another player brings his units, as the first does.
+            let n = ctx.rd16(want) as u32;
+            if nth_unit_of_kind(ctx, p as u16, kind as u16, n) as u8 == 0 {
+                result = 1;
+                let list = table_addr(ctx, 8, p);
+                groups::add(ctx, list, 6, kind as u16);
+            }
+        } else if ctx.rd16(want) != 0 {
             spawn_at_clan_building(ctx, kind, PARTNER.get(ctx, a as u32));
             let n = ctx.rd16(want) as u32;
             let p = PARTNER.get(ctx, a as u32);
@@ -77,8 +92,7 @@ pub fn settle_unit(ctx: &mut Ctx, a: u8, kind: u8) -> u8 {
         let want = WANT_UNITS + row(partner, kind);
         let n = ctx.rd16(want);
         if n != 0 {
-            let owner = LIST_OWNER.get(ctx);
-            if nth_unit_of_kind(ctx, owner as u16, kind as u16, n as u32) as u8 == 0 {
+            if nth_unit_of_kind(ctx, me as u16, kind as u16, n as u32) as u8 == 0 {
                 result = 1;
                 groups::add(ctx, list, 6, kind as u16);
             }
@@ -107,11 +121,22 @@ pub fn settle_unit(ctx: &mut Ctx, a: u8, kind: u8) -> u8 {
 /// itself, the side played ([`LIST_OWNER`]) stands in for the clan.
 #[port(0x466533, frame = 0x18, abi = "eax=clan:u8", check = 0xc608_6db5, clobbers = "eax, eflags")]
 pub fn accept(ctx: &mut Ctx, clan: u8) {
+    let owner = LIST_OWNER.get(ctx);
+    accept_of(ctx, clan, owner);
+}
+
+/// [`accept`] with `player` for the side played.
+fn accept_of(ctx: &mut Ctx, clan: u8, player: u8) {
     let list = table_addr(ctx, 8, clan);
     groups::reset(ctx, list, 6);
+    let other = PARTNER.get(ctx, clan as u32);
+    if network::brings_units(ctx, other) {
+        let list = table_addr(ctx, 8, other);
+        groups::reset(ctx, list, 6);
+    }
     let mut ok = true;
     for kind in 0..0x1au8 {
-        if settle_unit(ctx, clan, kind) != 0 {
+        if settle_unit_of(ctx, clan, kind, player) != 0 {
             ok = false;
         }
     }
@@ -124,7 +149,7 @@ pub fn accept(ctx: &mut Ctx, clan: u8) {
     let c = clan as u32;
     let p = if SELF_ONLY.get(ctx, c) == 1 { clan } else { PARTNER.get(ctx, c) };
     // Branch of a clan that is its own partner: it acts for itself; otherwise the side played does.
-    let me = if p == clan { clan } else { LIST_OWNER.get(ctx) };
+    let me = if p == clan { clan } else { player };
     let value = TRADE_VALUE.get(ctx);
     if value != 0 {
         let partner = PARTNER.get(ctx, c);
@@ -141,10 +166,10 @@ pub fn accept(ctx: &mut Ctx, clan: u8) {
     let partner = PARTNER.get(ctx, c);
     settle(ctx, me, partner);
     let partner = PARTNER.get(ctx, c);
-    settle(ctx, partner, LIST_OWNER.get(ctx));
+    settle(ctx, partner, player);
     let partner = PARTNER.get(ctx, c);
     reset_pair(ctx, me, partner);
-    crate::messages::push(ctx, 0x21, 0x25b);
+    network::tell(ctx, me, partner, 0x25b);
 }
 
 /// `tick % period == 0`; a zero period is a divide error, as in the original.
@@ -162,6 +187,12 @@ fn due(tick: u32, period: u32) -> bool {
 /// for `clan` is made.
 #[port(0x466e9b, frame = 0x10, abi = "eax=clan:u8", check = 0x8f94_0646, clobbers = "eax, eflags")]
 pub fn tick_step(ctx: &mut Ctx, clan: u8) {
+    let owner = LIST_OWNER.get(ctx);
+    tick_step_of(ctx, clan, owner);
+}
+
+/// [`tick_step`] with `player` for the side played.
+pub(super) fn tick_step_of(ctx: &mut Ctx, clan: u8, player: u8) {
     let c = clan as u32;
     let mut p = clan;
     if SELF_ONLY.get(ctx, c) != 1 {
@@ -177,17 +208,17 @@ pub fn tick_step(ctx: &mut Ctx, clan: u8) {
         }
         let tick = TICK_COUNTER.get(ctx);
         if due(tick, (TIMES_B.get(ctx) as u32) << 3) {
-            crate::messages::push(ctx, 0x21, 0x25a);
+            let partner = PARTNER.get(ctx, c);
+            network::tell(ctx, clan, partner, 0x25a);
         }
-        let owner = LIST_OWNER.get(ctx);
-        accept(ctx, owner);
+        accept_of(ctx, player, player);
         if WORD_4E2940.get(ctx, p as u32) > 0x20 {
             super::release_slot_members(ctx, c);
             let partner = PARTNER.get(ctx, c);
             super::release_slot_members(ctx, partner as u32);
             let partner = PARTNER.get(ctx, c);
             reset_pair(ctx, clan, partner);
-            crate::messages::push(ctx, 0x21, 0x25c);
+            network::tell(ctx, clan, partner, 0x25c);
             let partner = PARTNER.get(ctx, c);
             if players::controller(ctx, partner) == CONTROLLER_AI {
                 let partner = PARTNER.get(ctx, c);
@@ -199,6 +230,6 @@ pub fn tick_step(ctx: &mut Ctx, clan: u8) {
             }
         }
     } else if flag == 5 {
-        accept(ctx, clan);
+        accept_of(ctx, clan, player);
     }
 }

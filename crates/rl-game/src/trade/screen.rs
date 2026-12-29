@@ -8,10 +8,11 @@ use crate::layout::buildings::LOOP_FLAGS;
 use crate::layout::map::{SCROLL_X, SCROLL_Y, VIEW_LIMIT_0};
 use crate::layout::trade::*;
 use crate::layout::video::{RECT_X, RECT_Y, VIEW_OFFSET_BYTE};
-use crate::misc::{self, small, util};
+use crate::misc::{self, util};
 use crate::port::{Ctx, Mem, port};
 use crate::sprites::{self, runs};
 use crate::text;
+use crate::trade::network;
 use crate::units;
 
 /// The pointer position the hover tests read: (x, y) as signed 32-bit values.
@@ -426,7 +427,7 @@ pub fn click_stock(ctx: &mut Ctx, clan: u8, y_off: u16) {
                 && top + 0x30 > my
                 && crate::layout::trade::CLICK_FLAG.get(ctx) != 0;
             if hit && crate::trade::can_add(ctx, clan, i as u8, 2) {
-                small::set_record(ctx, clan, 0x1a, 2, i, 0, 0);
+                network::order(ctx, clan, network::PICK, 2, i);
                 break;
             }
             j = j.wrapping_add(1);
@@ -437,7 +438,7 @@ pub fn click_stock(ctx: &mut Ctx, clan: u8, y_off: u16) {
     let (mx, my) = pointer(ctx);
     if mx > rx + 0x28 && my > ry + 0x6f && mx < rx + 0xdc && my < ry + 0x87 && CLICK_FLAG.get(ctx) != 0 {
         let q = ((mx - (rx + 0x28)) / 0x1e) as u16;
-        small::set_record(ctx, clan, 0x1b, q, 0, 0, 0);
+        network::order(ctx, clan, network::TAKE_OFFERED, q, 0);
     }
 }
 
@@ -459,7 +460,7 @@ pub fn click_partner_stock(ctx: &mut Ctx, clan: u8, y_off: u16) {
             let (mx, my) = pointer(ctx);
             let hit = mx > left + 0x21 && top < my && mx < left + 0x59 && top + 0x30 > my && CLICK_FLAG.get(ctx) != 0;
             if hit && crate::trade::can_add(ctx, partner, i as u8, 2) {
-                small::set_record(ctx, clan, 0x1a, 2, i, 0, 0);
+                network::order(ctx, clan, network::PICK, 2, i);
                 break;
             }
             j = j.wrapping_add(1);
@@ -470,7 +471,7 @@ pub fn click_partner_stock(ctx: &mut Ctx, clan: u8, y_off: u16) {
     let (mx, my) = pointer(ctx);
     if mx > rx + 0x28 && my > ry + 0xb3 && mx < rx + 0xdc && my < ry + 0xcb && CLICK_FLAG.get(ctx) != 0 {
         let q = ((mx - (rx + 0x28)) / 0x1e) as u16;
-        small::set_record(ctx, clan, 0x1c, q, 0, 0, 0);
+        network::order(ctx, clan, network::TAKE_WANTED, q, 0);
     }
 }
 
