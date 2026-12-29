@@ -3,8 +3,8 @@ use crate::layout::TICK_COUNTER;
 use crate::layout::map::{VIEW_H, VIEW_W};
 use crate::layout::units::{LIST_OWNER, SHOW_ALL_ROWS, UNIT_ALWAYS_ROW, UNITS_PTR, Unit, UnitStats, unit};
 use crate::layout::video::{SHAKE_INDEX, SHAKE_TABLE};
+use crate::port::Ctx;
 use crate::port::testing::{FlatBackend, pixel, sprite_screen};
-use crate::port::{Ctx, Mem};
 
 const UNITS: u32 = 0x0080_0000;
 
@@ -26,7 +26,7 @@ fn setup(ctx: &mut Ctx) {
 /// A unit in slot 3 of clan 1 with the given type.
 fn put(ctx: &mut Ctx, kind: u8) -> Unit {
     let u = unit(ctx, 3);
-    ctx.wr_bytes(u.addr, &[0; Unit::STRIDE as usize]);
+    u.wipe(ctx);
     u.set_owner(ctx, 1);
     u.set_kind(ctx, kind);
     u.set_facing(ctx, 3);

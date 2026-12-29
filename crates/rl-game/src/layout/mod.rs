@@ -77,7 +77,7 @@ mod tests {
         // Units through the pointer.
         m.wr32(units::UNITS_PTR.addr, 0x40_5000);
         let u = units::unit(&m, 2);
-        assert_eq!(u.addr, 0x40_5000 + 2 * 0x114);
+        assert_eq!(u.address(), 0x40_5000 + 2 * 0x114);
         u.set_state(&mut m, 7);
         assert_eq!(m.rd8(0x40_5000 + 2 * 0x114 + 2), 7);
         // Player attitude [a][b] at +0xc + b*2.

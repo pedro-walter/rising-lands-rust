@@ -204,7 +204,8 @@ pub enum SavedOccupant {
     Building(Building, u32),
     /// A word of [`Unit::saved_occupants`].
     Unit(Unit, u32),
-    /// A word at this address. From a register also a unit's: the address alone does not tell.
+    /// A word at this address. From [`SavedOccupant::from_address`] also a unit's: the address alone does not tell, a
+    /// call of the port does ([`FromReg::from_call`]).
     At(u32),
 }
 
@@ -220,7 +221,7 @@ impl SavedOccupant {
     pub const fn address(self) -> u32 {
         match self {
             SavedOccupant::Building(b, i) => b.slot_address(i),
-            SavedOccupant::Unit(u, i) => u.saved_occupants_addr(i),
+            SavedOccupant::Unit(u, i) => u.saved_occupant_address(i),
             SavedOccupant::At(a) => a,
         }
     }
@@ -247,6 +248,15 @@ impl SavedOccupant {
 impl FromReg for SavedOccupant {
     fn from_reg(v: u32) -> SavedOccupant {
         SavedOccupant::from_address(v)
+    }
+
+    fn from_call(ctx: &Ctx, v: u32) -> SavedOccupant {
+        match SavedOccupant::from_address(v) {
+            SavedOccupant::At(a) => {
+                Unit::with_saved_occupant_at(ctx, a).map_or(SavedOccupant::At(a), |(u, i)| SavedOccupant::Unit(u, i))
+            }
+            saved => saved,
+        }
     }
 }
 
@@ -488,7 +498,7 @@ mod occupant_tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         UNITS_PTR.set(&mut ctx, 0x0064_0000);
-        Unit::from_addr(0x0064_0000).offset(3).set_kind(&mut ctx, 2);
+        Unit::in_table(0x0064_0000, 3).set_kind(&mut ctx, 2);
         SPAWN_TEST.set(&mut ctx, 2, 1);
         assert_eq!(unit_occupant(&ctx, 3, 1), 0x4019);
         SPAWN_TEST.set(&mut ctx, 2, 0);
@@ -500,7 +510,7 @@ mod occupant_tests {
     fn a_saved_occupant_lies_in_its_building_or_unit() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        let unit = Unit::from_addr(0x0064_0000).offset(5);
+        let unit = Unit::in_table(0x0064_0000, 5);
         let places = [
             (SavedOccupant::Building(Building::at(3), 0), 0x49a0c8 + 3 * 0x114 + 0xcc),
             (SavedOccupant::Building(Building::at(999), 31), 0x49a0c8 + 999 * 0x114 + 0xcc + 62),

@@ -190,7 +190,7 @@ pub fn expand(v: View) -> TokenStream {
                 #name { addr }
             }
             /// The record `n` strides away from this one (negative goes back).
-            pub const fn offset(self, n: i32) -> #name {
+            #open const fn offset(self, n: i32) -> #name {
                 #name { addr: self.addr.wrapping_add((n as u32).wrapping_mul(Self::STRIDE)) }
             }
             #(#items)*

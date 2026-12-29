@@ -415,7 +415,7 @@ fn the_cd_is_stopped_and_closed() {
 fn a_channel_index_is_kept_by_its_building_or_unit() {
     let mut b = FlatBackend::default();
     let mut ctx = b.ctx();
-    let unit = Unit::from_addr(0x0064_0000).offset(5);
+    let unit = Unit::in_table(0x0064_0000, 5);
     let places = [
         (Building::at(3).index_place(), 0x49a0c8 + 3 * 0x114 + 0x100),
         (Building::at(999).index_place(), 0x49a0c8 + 999 * 0x114 + 0x100),

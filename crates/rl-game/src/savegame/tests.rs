@@ -252,7 +252,7 @@ pub fn play_on(ctx: &mut Ctx) {
     crate::messages::push(ctx, 3, 0x1234);
     for (slot, owner) in [(4, 1), (700, 2)] {
         let u = unit(ctx, slot);
-        scribble(ctx, u.addr, 0x114);
+        scribble(ctx, u.address(), 0x114);
         u.set_owner(ctx, owner);
         u.set_kind(ctx, 5);
         u.set_state(ctx, 7);
@@ -677,7 +677,7 @@ pub fn map_file() -> Vec<u8> {
     file.extend(b.to_bytes());
     // Units, with the hole of the old format. They and the objectives are made in a memory of their own.
     let (m, at) = (&mut rl_mem::Flat::new(), 0x49_a000);
-    let u = crate::layout::units::Unit::from_addr(at);
+    let u = crate::layout::units::Unit::in_table(at, 0);
     u.set_owner(m, 1);
     u.set_kind(m, 2);
     u.set_state(m, 7);
@@ -686,9 +686,9 @@ pub fn map_file() -> Vec<u8> {
     u.set_goal(m, WALKER);
     u.set_on_map(m, 1);
     file.extend(words(&[1, 0x314, 9]));
-    file.extend(bytes_at(m, u.addr, 0x8c));
+    file.extend(bytes_at(m, u.address(), 0x8c));
     file.extend([0xee; 0x200]);
-    file.extend(bytes_at(m, u.word_8c_addr(), 0x114 - 0x8c));
+    file.extend(bytes_at(m, u.address() + 0x8c, 0x114 - 0x8c));
     // Footprints, the second table of zones, the sites, the zones.
     file.extend(words(&[1, 0x0708, 0x0009]));
     file.extend(words(&[0, 9]));

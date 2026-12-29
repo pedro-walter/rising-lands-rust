@@ -9,7 +9,7 @@ use crate::layout::map::{
 };
 use crate::layout::messages::{MSG_FULL, MSG_READ, MSG_WRITE};
 use crate::layout::players::Thefts;
-use crate::layout::units::{UNIT_BLOCKS_PTR, Unit, UnitStats, unit};
+use crate::layout::units::{UNIT_BLOCKS_PTR, UnitStats, unit};
 use crate::port::{Ctx, Mem, port};
 use crate::rules::Fix;
 use rl_mem::Global;
@@ -276,7 +276,7 @@ pub fn read_units(ctx: &mut Ctx) {
             let slot = ctx.rd16(esp) as u32;
             let at = unit(ctx, slot);
             let size = ctx.rd16(esp + 8) as u32;
-            read(ctx, at.addr, size);
+            read(ctx, at.address(), size);
             let at = unit(ctx, slot);
             at.set_list_flag(ctx, 0);
             at.set_attack_tick(ctx, 0);
@@ -317,11 +317,11 @@ pub fn read_units_resetting(ctx: &mut Ctx) {
             read(ctx, esp + 8, 2);
             let slot = ctx.rd16(esp + 8);
             let at = unit(ctx, slot as u32);
-            read(ctx, at.addr, 0x8c);
+            read(ctx, at.address(), 0x8c);
             seek(ctx, 0x200, 1);
             let at = unit(ctx, slot as u32);
             let size = ctx.rd16(esp) as u32;
-            read(ctx, at.word_8c_addr(), size.wrapping_sub(0x28c));
+            read(ctx, at.address().wrapping_add(0x8c), size.wrapping_sub(0x28c));
             let cleared = if ctx.rules().has(Fix::C35) { slot } else { n };
             let counted = unit(ctx, cleared as u32);
             counted.set_list_flag(ctx, 0);
@@ -335,15 +335,11 @@ pub fn read_units_resetting(ctx: &mut Ctx) {
                 let v = stats.range_sq_low(ctx);
                 u.set_reach_sq(ctx, v);
                 u.set_filter_byte(ctx, 0xff);
-                for at in [
-                    Unit::sight_bonus_addr,
-                    Unit::damage_bonus_addr,
-                    Unit::hunger_bonus_addr,
-                    Unit::armour_bonus_addr,
-                    Unit::flags_dc_addr,
-                ] {
-                    ctx.wr8(at(u), 0);
-                }
+                u.set_sight_bonus(ctx, 0);
+                u.set_damage_bonus(ctx, 0);
+                u.set_hunger_bonus(ctx, 0);
+                u.set_armour_bonus(ctx, 0);
+                u.set_flags_dc(ctx, 0);
                 u.set_sound(ctx, 0xffff_ffff);
                 u.set_squad(ctx, 0xffff_ffff);
                 u.set_attack_tick(ctx, 0);
@@ -425,7 +421,7 @@ pub fn write_units(ctx: &mut Ctx) {
             if crate::units::records::in_use(ctx, i as u16) != 0 {
                 ctx.wr32(esp + 8, i);
                 write(ctx, esp + 8, 2);
-                let at = unit(ctx, i).addr;
+                let at = unit(ctx, i).address();
                 let size = ctx.rd16(esp) as u32;
                 write(ctx, at, size);
             }

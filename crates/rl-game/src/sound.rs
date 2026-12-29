@@ -116,17 +116,17 @@ pub enum IndexPlace {
     Building(Building),
     /// [`Unit::sound`].
     Unit(Unit),
-    /// A dword at this address: a sound that has no building or unit. From a register or a channel also a unit's: the
-    /// address alone does not tell them apart.
+    /// A dword at this address: a sound that has no building or unit.
     At(u32),
 }
 
 impl IndexPlace {
     /// The place whose address the original has in a register or in a channel.
-    pub const fn from_address(addr: u32) -> IndexPlace {
-        match Building::with_sound_at(addr) {
-            Some(b) => IndexPlace::Building(b),
-            None => IndexPlace::At(addr),
+    pub fn from_address(ctx: &Ctx, addr: u32) -> IndexPlace {
+        match (Building::with_sound_at(addr), Unit::with_sound_at(ctx, addr)) {
+            (Some(b), _) => IndexPlace::Building(b),
+            (_, Some(u)) => IndexPlace::Unit(u),
+            _ => IndexPlace::At(addr),
         }
     }
 
@@ -134,7 +134,7 @@ impl IndexPlace {
     pub const fn address(self) -> u32 {
         match self {
             IndexPlace::Building(b) => b.sound_address(),
-            IndexPlace::Unit(u) => u.sound_addr(),
+            IndexPlace::Unit(u) => u.sound_address(),
             IndexPlace::At(a) => a,
         }
     }
@@ -160,7 +160,11 @@ impl IndexPlace {
 
 impl FromReg for IndexPlace {
     fn from_reg(v: u32) -> IndexPlace {
-        IndexPlace::from_address(v)
+        Building::with_sound_at(v).map_or(IndexPlace::At(v), IndexPlace::Building)
+    }
+
+    fn from_call(ctx: &Ctx, v: u32) -> IndexPlace {
+        IndexPlace::from_address(ctx, v)
     }
 }
 
@@ -172,7 +176,7 @@ impl IntoReg for IndexPlace {
 
 /// Where channel `ch` keeps its index.
 fn index_place(ctx: &Ctx, ch: Channel) -> IndexPlace {
-    IndexPlace::from_address(ch.index_ptr(ctx))
+    IndexPlace::from_address(ctx, ch.index_ptr(ctx))
 }
 
 /// Guest `0x48a517`: when a volume changed ([`VOLUMES_DIRTY`] or [`MASTER_DIRTY`]), sends
@@ -1418,7 +1422,7 @@ fn release_stopped_channel(ctx: &mut Ctx, rec: u32) {
     if ctx.rd8(rec.wrapping_add(8)) == 1 {
         release_holder(ctx, rec);
     }
-    let slot = IndexPlace::from_address(ctx.rd32(rec.wrapping_add(0x28)));
+    let slot = IndexPlace::from_address(ctx, ctx.rd32(rec.wrapping_add(0x28)));
     if slot.get(ctx) == u32::MAX {
         return;
     }
@@ -1469,7 +1473,7 @@ fn release_stopped_inner(ctx: &mut Ctx) {
             stop(ctx, buf);
             let pp = ctx.rd32(MUSIC_RELEASE_PP);
             release(ctx, pp);
-            let index = IndexPlace::from_address(ctx.rd32(MUSIC_INDEX_PP));
+            let index = IndexPlace::from_address(ctx, ctx.rd32(MUSIC_INDEX_PP));
             index.set(ctx, u32::MAX);
         }
     }

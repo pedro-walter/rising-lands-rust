@@ -5,7 +5,6 @@
 //! route search, a table of effects ([`effects`]), and a sound bank that knows every unit sound,
 //! so that a started sound can be read back with [`sound_of`]. [`battlefield`] adds what fighting needs.
 
-use crate::groups::List;
 use crate::layout::TICK_COUNTER;
 use crate::layout::ai::{HANDLER_TABLES, Squad, SquadHandlers};
 use crate::layout::buildings::{Building, BuildingFootprint, BuildingType};
@@ -186,7 +185,7 @@ pub fn effects_at(ctx: &mut Ctx) -> Vec<(u8, u16, (i16, i16))> {
 /// order, target or sound; everything else in its record is 0, whatever the slot held before.
 pub fn put(ctx: &mut Ctx, slot: u16, owner: u8, kind: u8, tile: u16) -> Unit {
     let u = unit(ctx, slot as u32);
-    ctx.wr_bytes(u.addr, &[0; Unit::STRIDE as usize]);
+    u.wipe(ctx);
     u.set_owner(ctx, owner);
     u.set_kind(ctx, kind);
     u.set_state(ctx, 7);
@@ -328,7 +327,7 @@ pub fn stocks(ctx: &Ctx, clan: u8) -> (u16, u16, u16) {
 /// Puts pieces (kind 2 entries) of value `v` in the unit's load.
 pub fn give(ctx: &mut Ctx, u: Unit, v: u16, n: u32) {
     for _ in 0..n {
-        crate::groups::add_inline(ctx, List::from_address(u.load_len_addr()), 2, v);
+        crate::groups::add_inline(ctx, u.load(), 2, v);
     }
 }
 

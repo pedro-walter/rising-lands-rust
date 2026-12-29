@@ -12,7 +12,7 @@ fn setup(b: &mut FlatBackend) {
 }
 
 fn r(slot: u32) -> Unit {
-    Unit::from_addr(TABLE).offset(slot as i32)
+    Unit::in_table(TABLE, slot as u32)
 }
 
 #[test]

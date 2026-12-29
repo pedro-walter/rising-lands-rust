@@ -1,7 +1,9 @@
 //! The unit table and unit stats. `docs/re/DEBUG.md`, `docs/re/THIEF.md`,
 //! `docs/re/OBJECTIVES.md`.
 
+use crate::bridge::Ref;
 use crate::groups::List;
+use crate::port::Ctx;
 use crate::sound::IndexPlace;
 use rl_mem::{Global, Mem, view};
 
@@ -48,9 +50,9 @@ pub const UNIT_BLOCKS_PTR: Global<u32> = Global::new(0x4e1924);
 pub const UNIT_TYPES: u32 = 26;
 
 view! {
-    /// A unit record, 0x114 bytes, in the table at [`UNITS_PTR`] ([`unit()`]). `docs/re/DEBUG.md`,
+    /// A unit record, 0x114 bytes, in the table at [`UNITS_PTR`] ([`unit()`]). Its addresses stay in this module (P6-75). `docs/re/DEBUG.md`,
     /// `docs/re/THIEF.md`.
-    pub Unit, stride 0x114 {
+    pub Unit, sealed, stride 0x114, count 800 {
         /// Owning clan.
         owner: u8 @ 0x0,
         /// Unit type, 0-25 (`unit_stats` index).
@@ -256,15 +258,77 @@ impl Unit {
         IndexPlace::Unit(self)
     }
 
-    /// The load where the units are, in memory.
-    pub const fn load_record(self) -> MemberList {
-        MemberList::from_addr(self.load_len_addr())
+    /// Where the original has the record: for what a register or the stack of the original holds, and for the
+    /// host's file calls. No port reads or writes a field by it.
+    pub const fn address(self) -> u32 {
+        self.addr
+    }
+
+    /// [`Unit::address`] of the load.
+    pub const fn load_address(self) -> u32 {
+        self.load_len_addr()
+    }
+
+    /// [`Unit::address`] of [`Unit::sound`].
+    pub const fn sound_address(self) -> u32 {
+        self.sound_addr()
+    }
+
+    /// [`Unit::address`] of word `i` of [`Unit::saved_occupants`].
+    pub const fn saved_occupant_address(self, i: u32) -> u32 {
+        self.saved_occupants_addr(i)
+    }
+
+    /// Byte `at` of the record; one past its end is the next record's, as in the original. For the offsets that the
+    /// game's data names (`0x483ed7`).
+    pub fn byte<M: Mem + ?Sized>(self, m: &M, at: u32) -> u8 {
+        m.rd8(self.addr.wrapping_add(at))
+    }
+
+    /// Unit `slot` of a table that a test has put at `table`.
+    #[cfg(test)]
+    pub(crate) const fn in_table(table: u32, slot: u32) -> Unit {
+        Unit::from_addr(table.wrapping_add(slot.wrapping_mul(Self::STRIDE)))
+    }
+
+    /// Clears the whole record, for a test that starts anew.
+    #[cfg(test)]
+    pub(crate) fn wipe<M: Mem + ?Sized>(self, m: &mut M) {
+        m.wr_bytes(self.addr, &[0; Self::STRIDE as usize]);
+    }
+
+    /// The unit whose load the original has at `addr`, if it is one of the table's.
+    pub fn with_load_at(ctx: &Ctx, addr: u32) -> Option<Unit> {
+        Self::with_field_at(ctx, addr, 0xa, 1).map(|(u, _)| u)
+    }
+
+    /// The unit whose [`Unit::sound`] the original has at `addr`, if it is one of the table's.
+    pub fn with_sound_at(ctx: &Ctx, addr: u32) -> Option<Unit> {
+        Self::with_field_at(ctx, addr, 0x104, 1).map(|(u, _)| u)
+    }
+
+    /// The unit and the index of the word of its [`Unit::saved_occupants`] that the original has at `addr`, if it is
+    /// one of the table's.
+    pub fn with_saved_occupant_at(ctx: &Ctx, addr: u32) -> Option<(Unit, u32)> {
+        Self::with_field_at(ctx, addr, 0xfa, Self::SAVED_OCCUPANTS_LEN)
+    }
+
+    /// The unit, and which of the `n` words from its byte `first` on, that the original has at `addr`. It costs a look
+    /// for the table's block: only for an address that comes from a register or from the original's memory.
+    fn with_field_at(ctx: &Ctx, addr: u32, first: u32, n: u32) -> Option<(Unit, u32)> {
+        // Below the heap there is no unit.
+        if addr < rl_mem::HEAP_BASE {
+            return None;
+        }
+        let Ref::In(_, at) = ctx.find_field(addr, &["units.records"]) else { return None };
+        let off = (at % Self::STRIDE).checked_sub(first)?;
+        (off.is_multiple_of(2) && off / 2 < n).then(|| (unit(ctx, at / Self::STRIDE), off / 2))
     }
 }
 
 view! {
-    /// A group list ([`crate::groups::List`]) in memory, 0x68 bytes: a unit's load ([`Unit::load`]) and the
-    /// records of [`GROUP_TABLE`]. A load's fields have names in [`Unit`] as well.
+    /// A group list ([`crate::groups::List`]) in memory, 0x68 bytes: the records of [`GROUP_TABLE`]. A unit's load
+    /// ([`Unit::load`]) has the same fields, with names in [`Unit`].
     pub MemberList, stride 0x68 {
         /// Entries in use.
         len: u16 @ 0x0,
@@ -294,7 +358,7 @@ view! {
 
 /// Unit `slot` of the table at [`UNITS_PTR`].
 pub fn unit<M: Mem + ?Sized>(m: &M, slot: u32) -> Unit {
-    Unit::from_addr(UNITS_PTR.get(m)).offset(slot as i32)
+    Unit::from_addr(UNITS_PTR.get(m).wrapping_add(slot.wrapping_mul(Unit::STRIDE)))
 }
 
 view! {
@@ -353,3 +417,39 @@ pub const OTHER_UNITS_ALIVE: Global<u16> = Global::new(0x4e1a38);
 
 /// The human player's units alive: 0 is a defeat; 0xffff while loading. `docs/re/OBJECTIVES.md`.
 pub const HUMAN_UNITS_ALIVE: Global<u16> = Global::new(0x4e1a3a);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::groups::List;
+    use crate::map::regions::SavedOccupant;
+    use crate::memory::alloc_locked;
+    use crate::port::FromReg;
+    use crate::port::testing::FlatBackend;
+    use crate::sound::IndexPlace;
+
+    /// What an address in a register is: the field of a unit that starts there, else just the address.
+    #[test]
+    fn an_address_in_a_register_tells_which_unit_s_field_it_is() {
+        let mut b = FlatBackend::default();
+        let mut ctx = b.ctx();
+        let before = alloc_locked(&mut ctx, 0x400);
+        let table = alloc_locked(&mut ctx, Unit::STRIDE * Unit::COUNT);
+        UNITS_PTR.set(&mut ctx, table);
+        for slot in [0, 7, 799] {
+            let (u, at) = (unit(&ctx, slot), table + slot * 0x114);
+            assert_eq!(List::from_call(&ctx, at + 0xa), List::Unit(u));
+            assert_eq!(IndexPlace::from_call(&ctx, at + 0x104), IndexPlace::Unit(u));
+            assert_eq!(SavedOccupant::from_call(&ctx, at + 0xfa), SavedOccupant::Unit(u, 0));
+            let last = Unit::SAVED_OCCUPANTS_LEN - 1;
+            assert_eq!(SavedOccupant::from_call(&ctx, at + 0xfa + last * 2), SavedOccupant::Unit(u, last));
+        }
+        // Another field, between two words, the blocks around the table, below the heap.
+        let end = table + Unit::STRIDE * Unit::COUNT;
+        for at in [table, table + 0xb, table + 0xc, table + 0xfb, before + 0xa, end + 0xa, end + 0x104, 0xa, 0x104] {
+            assert!(matches!(List::from_call(&ctx, at), List::At(_)), "{at:#x}");
+            assert_eq!(IndexPlace::from_call(&ctx, at), IndexPlace::At(at));
+            assert_eq!(SavedOccupant::from_call(&ctx, at), SavedOccupant::At(at));
+        }
+    }
+}

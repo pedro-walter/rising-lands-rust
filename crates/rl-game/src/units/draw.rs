@@ -396,7 +396,7 @@ mod tests {
         setup(&mut ctx);
         sprite_screen(&mut ctx, 0x800..0xa00);
         let u = unit(&ctx, 1);
-        ctx.wr8(u.addr, owner);
+        u.set_owner(&mut ctx, owner);
         u.set_kind(&mut ctx, kind);
         u.set_facing(&mut ctx, 1);
         u.set_word_c2(&mut ctx, w);

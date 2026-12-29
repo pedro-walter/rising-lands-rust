@@ -48,7 +48,7 @@ fn set_up(ctx: &mut Ctx) {
 /// Puts unit `slot` of `owner` and type `kind` on `tile`.
 fn unit(ctx: &mut Ctx, slot: u16, owner: u8, kind: u8, tile: u16) {
     let u = unit_rec(ctx, slot);
-    ctx.wr8(u.addr, owner);
+    u.set_owner(ctx, owner);
     u.set_kind(ctx, kind);
     u.set_state(ctx, 7);
     u.set_next_tile(ctx, tile);

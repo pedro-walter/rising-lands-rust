@@ -3,34 +3,32 @@
 
 use crate::clan_tables::entry_field;
 use crate::groups::List;
-use crate::layout::units::{
-    SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, UNITS_PTR, Unit, UnitStats, unit,
-};
+use crate::layout::units::{SELECTED_UNIT, SELECTION_FLAG_A, SELECTION_FLAG_B, SELECTION_VALUE, UnitStats, unit};
 use crate::port::{Ctx, Mem, port};
 use crate::units::ops::kind_code;
-use crate::units::state::Place;
+use crate::units::state::{Place, place};
 
 // The columns of [`TYPE_FIELDS`].
-const TURN_DELAY: Place = Unit::turn_delay_addr;
-const SPEED: Place = Unit::speed_addr;
-const FRAME_DELAY: Place = Unit::frame_delay_addr;
-const ATTACK_FRAME_DELAY: Place = Unit::attack_frame_delay_addr;
-const FRAMES: Place = Unit::frames_addr;
-const ATTACK_FRAMES: Place = Unit::attack_frames_addr;
-const DEATH_FRAMES: Place = Unit::death_frames_addr;
-const BYTE_9D: Place = Unit::byte_9d_addr;
-const BYTE_AC: Place = Unit::byte_ac_addr;
-const BYTE_AD: Place = Unit::byte_ad_addr;
-const SHAKE: Place = Unit::shake_addr;
-const FIRE_FRAME: Place = Unit::fire_frame_addr;
-const RANGED: Place = Unit::ranged_addr;
-const SHOT_KIND: Place = Unit::shot_kind_addr;
-const RANGE: Place = Unit::range_addr;
-const MODE: Place = Unit::mode_addr;
-const BYTE_94: Place = Unit::byte_94_addr;
-const BYTE_95: Place = Unit::byte_95_addr;
-const BYTE_96: Place = Unit::byte_96_addr;
-const FRAME: Place = Unit::frame_addr;
+const TURN_DELAY: Place = place!(turn_delay, set_turn_delay);
+const SPEED: Place = place!(speed, set_speed);
+const FRAME_DELAY: Place = place!(frame_delay, set_frame_delay);
+const ATTACK_FRAME_DELAY: Place = place!(attack_frame_delay, set_attack_frame_delay);
+const FRAMES: Place = place!(frames, set_frames);
+const ATTACK_FRAMES: Place = place!(attack_frames, set_attack_frames);
+const DEATH_FRAMES: Place = place!(death_frames, set_death_frames);
+const BYTE_9D: Place = place!(byte_9d, set_byte_9d);
+const BYTE_AC: Place = place!(byte_ac, set_byte_ac);
+const BYTE_AD: Place = place!(byte_ad, set_byte_ad);
+const SHAKE: Place = place!(shake, set_shake);
+const FIRE_FRAME: Place = place!(fire_frame, set_fire_frame);
+const RANGED: Place = place!(ranged, set_ranged);
+const SHOT_KIND: Place = place!(shot_kind, set_shot_kind);
+const RANGE: Place = place!(range, set_range);
+const MODE: Place = place!(mode, set_mode);
+const BYTE_94: Place = place!(byte_94, set_byte_94);
+const BYTE_95: Place = place!(byte_95, set_byte_95);
+const BYTE_96: Place = place!(byte_96, set_byte_96);
+const FRAME: Place = place!(frame, set_frame);
 
 /// The bytes `0x457350` writes for each unit type 0-0x19: (field, value).
 /// Type 4 also gets +0xda from its clan's table ([`init_fields`]).
@@ -108,11 +106,11 @@ pub fn init_fields(ctx: &mut Ctx, slot: u16) {
         return;
     };
     for &(place, v) in *fields {
-        ctx.wr8(place(u), v);
+        (place.set)(u, ctx, v);
     }
     if kind == 4 {
         let owner = u.owner(ctx);
-        let v = entry_field(ctx, owner, 0xc, kind, u.addr) as u8;
+        let v = entry_field(ctx, owner, 0xc, kind, u.address()) as u8;
         u.set_byte_da(ctx, v.wrapping_add(10));
     }
 }
@@ -126,33 +124,6 @@ fn deselect(ctx: &mut Ctx, slot: u16) {
         SELECTED_UNIT.set(ctx, 0xffff);
     }
 }
-
-/// The bytes and words [`init_unit`] clears or sets before the type fields: (field, value,
-/// width in bytes).
-#[rustfmt::skip]
-const RESET_FIELDS: [(Place, u16, u8); 20] = [
-    (Unit::work_tile_addr, 0xffff, 2),
-    (Unit::mode_addr, 0, 1),
-    (Unit::progress_addr, 0, 1),
-    (Unit::byte_95_addr, 0, 1),
-    (Unit::byte_96_addr, 0, 1),
-    (Unit::turn_ticks_addr, 0, 1),
-    (Unit::offset_x_addr, 0, 1),
-    (Unit::offset_y_addr, 0, 1),
-    (Unit::byte_b6_addr, 0, 1),
-    (Unit::byte_aa_addr, 0, 1),
-    (Unit::byte_9c_addr, 0x63, 1),
-    (Unit::frame_addr, 0, 1),
-    (Unit::frame_ticks_addr, 0, 1),
-    (Unit::byte_9e_addr, 0, 1),
-    (Unit::target_addr, 0xffff, 2),
-    (Unit::word_8c_addr, 0, 2),
-    (Unit::byte_8e_addr, 0, 1),
-    // +0x90, +0x91 and +0x94 take the caller's BL (written apart).
-    (Unit::order_state_addr, 0, 1),
-    (Unit::counter_addr, 0, 1),
-    (Unit::filter_byte_addr, 0, 1),
-];
 
 /// Guest `0x457b87`: makes unit `slot` a new unit of type `kind` on `tile` (also its +0x7c and
 /// +0x7e copies), deselecting it. It clears its order fields, sets +0x90, +0x91 and +0x94 to
@@ -175,17 +146,30 @@ pub fn init_unit(ctx: &mut Ctx, slot: u16, tile: u16, b: u8, kind: u8) -> List {
     rec2.set_goal(ctx, tile);
     deselect(ctx, slot);
     rec2.set_order_state(ctx, 0);
-    for &(place, v, width) in &RESET_FIELDS[..17] {
-        let at = place(rec);
-        if width == 2 { ctx.wr16(at, v) } else { ctx.wr8(at, v as u8) }
-    }
+    rec.set_work_tile(ctx, 0xffff);
+    rec.set_mode(ctx, 0);
+    rec.set_progress(ctx, 0);
+    rec.set_byte_95(ctx, 0);
+    rec.set_byte_96(ctx, 0);
+    rec.set_turn_ticks(ctx, 0);
+    rec.set_offset_x(ctx, 0);
+    rec.set_offset_y(ctx, 0);
+    rec.set_byte_b6(ctx, 0);
+    rec.set_byte_aa(ctx, 0);
+    rec.set_byte_9c(ctx, 0x63);
+    rec.set_frame(ctx, 0);
+    rec.set_frame_ticks(ctx, 0);
+    rec.set_byte_9e(ctx, 0);
+    rec.set_target(ctx, 0xffff);
+    rec.set_word_8c(ctx, 0);
+    rec.set_byte_8e(ctx, 0);
     rec.set_facing_want(ctx, b);
     rec.set_facing(ctx, b);
     rec.set_byte_94(ctx, b);
     rec.set_kind(ctx, kind);
-    for &(place, v, _) in &RESET_FIELDS[17..] {
-        ctx.wr8(place(rec), v as u8);
-    }
+    rec.set_order_state(ctx, 0);
+    rec.set_counter(ctx, 0);
+    rec.set_filter_byte(ctx, 0);
     rec.set_list_flag(ctx, 0);
     let state = unit(ctx, slot as u32).state(ctx);
     if state != 0 && state != 4 {
@@ -243,9 +227,8 @@ pub fn spawn(ctx: &mut Ctx, tile: u32, b: u8, kind: u8, owner: u8) -> u32 {
     ctx.with_stack(0x10, |ctx, esp| {
         ctx.wr32(esp, tile);
         ctx.wr8(esp + 4, b);
-        let table = UNITS_PTR.get(ctx);
         let mut slot: u32 = 0;
-        while slot < SPAWN_SLOTS && Unit::from_addr(table).offset(slot as i32).state(ctx) != 0 {
+        while slot < SPAWN_SLOTS && unit(ctx, slot).state(ctx) != 0 {
             slot += 1;
         }
         if slot == SPAWN_SLOTS {

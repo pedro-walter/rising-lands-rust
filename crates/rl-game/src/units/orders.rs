@@ -328,10 +328,10 @@ fn pushes_aside(ctx: &mut Ctx, slot: u16, other: u16) -> (bool, u32) {
     }
     let o = rec(ctx, other);
     if o.owner(ctx) == rec(ctx, slot).owner(ctx) {
-        return (false, o.addr);
+        return (false, o.address());
     }
     let pushed = can_be_pushed(o.kind(ctx));
-    (pushed, o.addr)
+    (pushed, o.address())
 }
 
 /// Guest `0x446cb5`: whether unit `slot` reaches the target of an order of `mode` (1 a unit, 3 a
@@ -357,7 +357,7 @@ pub fn in_reach_reg(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) -> u32 {
     let range0 = ((s as u32 * Unit::STRIDE) & 0xffff_0000) | r.reach_sq(ctx) as u32;
     let (owner, kind) = (r.owner(ctx), r.kind(ctx));
     let pos = r.tile(ctx);
-    let more = clan_tables::entry_field(ctx, owner, 4, kind, r.addr);
+    let more = clan_tables::entry_field(ctx, owner, 4, kind, r.address());
     let mut range = if ctx.rules().has(Fix::C48) && r.reach_sq(ctx) > 1 {
         let tiles = (r.reach_sq(ctx) as u32).isqrt() + (more & 0xff);
         (r.reach_sq(ctx) as u32).max(tiles * tiles)
@@ -376,7 +376,7 @@ pub fn in_reach_reg(ctx: &mut Ctx, slot: u16, mode: u8, target: u16) -> u32 {
         if r.state(ctx) == 0x18 {
             let k = r.spell(ctx);
             let sq = sections::range_sq(ctx, k) as u32;
-            range = sq.wrapping_add(clan_tables::entry_field(ctx, owner, 4, kind, r.addr));
+            range = sq.wrapping_add(clan_tables::entry_field(ctx, owner, 4, kind, r.address()));
         } else if kind == 0x10 {
             return (pos == goal) as u32;
         } else if r.ranged(ctx) == 0 || matches!(kind, 0x15 | 1 | 4) {
@@ -440,7 +440,7 @@ mod tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         UNITS_PTR.set(&mut ctx, TABLE);
-        let r = Unit::from_addr(TABLE).offset(2);
+        let r = Unit::in_table(TABLE, 2);
         r.set_state(&mut ctx, 0x16);
         for t in 0..12u16 {
             start_state_16(&mut ctx, 2, 0x100 + t);

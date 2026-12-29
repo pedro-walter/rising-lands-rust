@@ -141,14 +141,14 @@ fn listable_depends_on_state_mode_and_being_on_the_map() {
     let mut b = world();
     let c = &mut b.ctx();
     let p = put(c, 1, 0, 1, 0x0505);
-    let table = unit(c, 0).addr;
+    let table = unit(c, 0).address();
     p.set_on_map(c, 1);
     assert_eq!(listable_reg(c, 1), (table & !0xff) | 1);
     p.set_on_map(c, 0);
     assert_eq!(listable_reg(c, 1), table & !0xff);
     p.set_on_map(c, 1);
     p.set_state(c, 0xe);
-    assert_eq!(listable_reg(c, 1), p.addr & !0xff);
+    assert_eq!(listable_reg(c, 1), p.address() & !0xff);
     // A type 0x10 in state 0xd only with mode 0x32.
     p.set_kind(c, 0x10);
     p.set_state(c, 0xd);

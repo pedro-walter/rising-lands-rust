@@ -247,11 +247,11 @@ fn only_units_in_use_are_saved_but_the_paths_of_all() {
     let mut want = words(&[3, 0x114]);
     for slot in used {
         let u = unit(c, slot as u32);
-        scribble(c, u.addr, Unit::STRIDE);
+        scribble(c, u.address(), Unit::STRIDE);
         // Dead ones (4) count too.
         u.set_state(c, if slot == 5 { 4 } else { 7 });
         want.extend(words(&[slot]));
-        want.extend(bytes_at(c, u.addr, Unit::STRIDE));
+        want.extend(bytes_at(c, u.address(), Unit::STRIDE));
     }
     scribble(c, PATHS, 800 * 0x200);
     let paths = bytes_at(c, PATHS, 800 * 0x200);
@@ -259,7 +259,7 @@ fn only_units_in_use_are_saved_but_the_paths_of_all() {
     let file = record(c, write_units);
     assert!(file == want);
 
-    let before = used.map(|slot| bytes_at(c, unit(c, slot as u32).addr, Unit::STRIDE));
+    let before = used.map(|slot| bytes_at(c, unit(c, slot as u32).address(), Unit::STRIDE));
     let mut b = units_world();
     let mut ctx = b.ctx();
     let c = &mut ctx;
@@ -270,7 +270,7 @@ fn only_units_in_use_are_saved_but_the_paths_of_all() {
         want[0xbd] = 0;
         want[0x104..0x108].fill(0xff);
         want[0x110..0x114].fill(0);
-        assert_eq!(bytes_at(c, unit(c, slot as u32).addr, Unit::STRIDE), want, "unit {slot}");
+        assert_eq!(bytes_at(c, unit(c, slot as u32).address(), Unit::STRIDE), want, "unit {slot}");
     }
     assert_eq!([1, 4, 6, 798].map(|i| unit(c, i).state(c)), [0; 4]);
     assert!(bytes_at(c, PATHS, 800 * 0x200) == paths);
@@ -293,7 +293,7 @@ fn shorter_unit_records_leave_the_rest_alone() {
 fn map_unit(ctx: &mut Ctx, slot: u16, owner: u8, kind: u8, state: u8) -> Vec<u8> {
     let at = SCRATCH + 0x1000;
     scribble(ctx, at, 0x114);
-    let u = Unit::from_addr(at);
+    let u = Unit::in_table(at, 0);
     u.set_owner(ctx, owner);
     u.set_kind(ctx, kind);
     u.set_state(ctx, state);
@@ -337,7 +337,7 @@ fn the_units_of_a_map_start_afresh() {
         unit(c, slot).set_list_flag(c, 9);
     }
     play(c, &file, read_units_resetting);
-    let source = Unit::from_addr(SCRATCH + 0x1000);
+    let source = Unit::in_table(SCRATCH + 0x1000, 0);
     for (slot, kind, state, owner, da) in all {
         let u = unit(c, slot as u32);
         let k = kind as u16;
@@ -353,7 +353,7 @@ fn the_units_of_a_map_start_afresh() {
         assert_eq!((u.tile(c), u.order(c)), (source.tile(c), source.order(c)));
     }
     let free = unit(c, 20);
-    assert_eq!(bytes_at(c, free.addr, 0x114), bytes_at(c, source.addr, 0x114));
+    assert_eq!(bytes_at(c, free.address(), 0x114), bytes_at(c, source.address(), 0x114));
     // Nine units in the file, so nine flags (the original counts where it means the slot).
     let flags: Vec<u8> = (0..10).map(|i| unit(c, i).list_flag(c)).collect();
     assert_eq!(flags, [0, 0, 0, 0, 0, 0, 0, 0, 0, 9]);
@@ -373,7 +373,7 @@ fn c35_every_unit_of_a_map_starts_on_no_list() {
     for slot in slots {
         file.extend(map_unit(c, slot, 1, 0, 7));
     }
-    assert_ne!(Unit::from_addr(SCRATCH + 0x1000).list_flag(c), 0, "the file says they are on one");
+    assert_ne!(Unit::in_table(SCRATCH + 0x1000, 0).list_flag(c), 0, "the file says they are on one");
     unit(c, 1).set_list_flag(c, 9);
     play(c, &file, read_units_resetting);
     assert_eq!(slots.map(|slot| unit(c, slot as u32).list_flag(c)), [0; 3]);

@@ -1,10 +1,10 @@
 //! What a command on a unit would do for the unit the player has selected (P3-016).
 
 use crate::diplomacy;
-use crate::layout::units::{COMMAND_FLAG, SELECTED_UNIT, UNITS_PTR, Unit};
-use crate::port::{Ctx, Mem, port};
+use crate::layout::units::{COMMAND_FLAG, SELECTED_UNIT, unit as rec};
+use crate::port::{Ctx, port};
 use crate::units::kinds::{class_0c_0f, class_c};
-use crate::units::state::Place;
+use crate::units::state::place;
 
 /// The shared test of `0x42eba4` and `0x42ece0`. `unit` is a unit record index (not range
 /// checked) and `facing` a facing value; `answer` is what the allied and ordered cases give. The
@@ -18,9 +18,8 @@ use crate::units::state::Place;
 /// Returns EAX (the pending flag in AH) and EDX, as the original leaves them: the unit's word at
 /// +8, or the last byte read by the state probe.
 fn answer(ctx: &mut Ctx, unit: u32, facing: u32, answer: u32) -> (u32, u32) {
-    let table = UNITS_PTR.get(ctx);
-    let selected = Unit::from_addr(table).offset(SELECTED_UNIT.get(ctx) as i32);
-    let u = Unit::from_addr(table).offset(unit as i32);
+    let selected = rec(ctx, SELECTED_UNIT.get(ctx) as u32);
+    let u = rec(ctx, unit);
     let d = (u.facing_want(ctx) as i32).wrapping_sub(facing as i32);
     let mut turn = d.wrapping_sub(d >> 31) >> 1;
     if turn < -4 {
@@ -39,14 +38,14 @@ fn answer(ctx: &mut Ctx, unit: u32, facing: u32, answer: u32) -> (u32, u32) {
     let mut edx = (edx & 0xffff_0000) | u.tile(ctx) as u32;
     // Some types drop the pending order when the state byte at +2 and a second byte agree.
     let probe = match kind {
-        0 | 1 | 0x14 | 0x15 => Some((1, Unit::attack_phase_addr as Place)),
-        6 | 7 => Some((0xf, Unit::phase_addr as Place)),
+        0 | 1 | 0x14 | 0x15 => Some((1, place!(attack_phase, set_attack_phase))),
+        6 | 7 => Some((0xf, place!(phase, set_phase))),
         _ => None,
     };
     if let Some((state, place)) = probe {
         edx = u.state(ctx) as u32;
         if edx == state {
-            edx = ctx.rd8(place(u)) as u32;
+            edx = (place.get)(u, ctx) as u32;
             if edx == 1 {
                 ah = 0;
             }
@@ -97,7 +96,10 @@ pub fn command_answer_flag(ctx: &mut Ctx, unit: u32, facing: u32) -> (u32, u32) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::units::{UNITS_PTR, Unit};
+    use crate::port::Mem;
     use crate::port::testing::FlatBackend;
+    use crate::units::state::Place;
 
     const UNITS: u32 = 0x0060_0000;
 
@@ -108,7 +110,7 @@ mod tests {
         SELECTED_UNIT.set(ctx, 0);
         COMMAND_FLAG.set(ctx, 0);
         ctx.wr8(UNITS + 1, selected_kind);
-        let u = Unit::from_addr(UNITS).offset(1);
+        let u = Unit::in_table(UNITS, 1);
         u.set_owner(ctx, clan);
         u.set_kind(ctx, kind);
         u.set_facing_want(ctx, 0);
@@ -133,7 +135,7 @@ mod tests {
         // The turn wraps around: 0xe is 7 steps one way, 1 the other.
         assert_eq!(eax(&mut ctx, 0xe), 0x0102);
         assert_eq!(eax(&mut ctx, 8), 0x0100);
-        Unit::from_addr(UNITS).offset(1).set_facing_want(&mut ctx, 0xf);
+        Unit::in_table(UNITS, 1).set_facing_want(&mut ctx, 0xf);
         assert_eq!(eax(&mut ctx, 0), 0x0102);
         assert_eq!(eax(&mut ctx, 8), 0x0100);
     }
@@ -175,16 +177,16 @@ mod tests {
     fn some_types_drop_the_pending_order() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        let u = Unit::from_addr(UNITS).offset(1);
-        let (attack, phase): (Place, Place) = (Unit::attack_phase_addr, Unit::phase_addr);
+        let u = Unit::in_table(UNITS, 1);
+        let (attack, phase): (Place, Place) = (place!(attack_phase, set_attack_phase), place!(phase, set_phase));
         for (kind, state, place) in [(0u8, 1u8, attack), (0x15, 1, attack), (6, 0xf, phase), (7, 0xf, phase)] {
             setup(&mut ctx, 2, 0, kind, true);
             u.set_state(&mut ctx, state);
-            ctx.wr8(place(u), 1);
+            (place.set)(u, &mut ctx, 1);
             // Order dropped: allied with no flag gives 0, edx is the probed byte.
             assert_eq!(command_answer(&mut ctx, 1, 0), (0, 1), "kind {kind}");
             // The second byte differs: the order stays and edx is that byte.
-            ctx.wr8(place(u), 5);
+            (place.set)(u, &mut ctx, 5);
             assert_eq!(command_answer(&mut ctx, 1, 0), (0x0102, 5), "kind {kind}");
             // The state byte differs: edx is the state byte.
             u.set_state(&mut ctx, 9);
