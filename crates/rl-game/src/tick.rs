@@ -442,6 +442,7 @@ fn start_mission(ctx: &mut Ctx, screen: u8) -> bool {
     } else {
         savegame::load_map_file(ctx, LOBBY_MESSAGE);
         ranking::forget_all_carried(ctx);
+        trade::network::forget(ctx);
     }
     show_board(ctx);
     go_to(ctx, GAME);

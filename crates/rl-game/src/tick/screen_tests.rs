@@ -585,6 +585,37 @@ fn a_mission_starts_with_its_map() {
     assert_eq!(s.d.b.began, [Began::Mission], "the host is told of the campaign's mission, not of the network game");
 }
 
+/// What the player did before in the same run, the veterans his campaign carries (C52) and the remains of a barter
+/// (C53), is the same on no two machines: a network game starts without it (P6-71).
+#[test]
+fn c52_c53_a_network_game_starts_without_the_past_of_each_player() {
+    use crate::layout::ranking::{RANK_BYTES, RANK_COPY};
+    use crate::layout::trade::{GIVEN_FLAGS, OFFER_UNITS};
+    for (profile, clean) in [(Profile::Original, false), (Profile::Fixed, true)] {
+        let left = [0u8, 0x20].map(|past| {
+            let mut s = Stage::new(&format!("past-{}-{past}", profile.name()), 0);
+            s.d.b.rules = profile.into();
+            std::fs::write(s.d.dir.join("net/duel.net"), map_file()).unwrap();
+            let c = &mut s.ctx();
+            put_str(c, MAPS_DIR, "\\net\\");
+            put_str(c, NET_EXTENSION, ".net");
+            put_str(c, LOBBY_MESSAGE, "duel.net");
+            before_the_map(c);
+            for clan in 0..4 {
+                player(clan).set_controller(c, 0);
+            }
+            SELECTION_BYTE.set(c, 1);
+            c.wr_bytes(RANK_COPY, &[past; RANK_BYTES as usize]);
+            c.wr_bytes(OFFER_UNITS, &[past; (GIVEN_FLAGS + 104 - OFFER_UNITS) as usize]);
+            assert_eq!(s.tick(), GAME);
+            let c = &s.ctx();
+            let bytes = |at: u32, n: u32| (at..at + n).map(|i| c.rd8(i)).collect::<Vec<_>>();
+            (bytes(RANK_COPY, RANK_BYTES), bytes(OFFER_UNITS, GIVEN_FLAGS + 104 - OFFER_UNITS))
+        });
+        assert_eq!((left[0].0 == left[1].0, left[0].1 == left[1].1), (clean, clean), "{}", profile.name());
+    }
+}
+
 /// The host is told of a loaded game, from both lists of saved games (P6-44).
 #[test]
 fn a_loaded_game_is_told_to_the_host() {

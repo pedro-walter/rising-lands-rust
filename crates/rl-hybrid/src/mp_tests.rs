@@ -119,8 +119,15 @@ fn what_a_player_is_told_is_local() {
     }
     // The pictures of the tiles depend on the next entry of the shake table, but not with fix C51.
     assert!(!is_local(&c, video::SHAKE_INDEX.addr));
+    // Nor does a barter on where its player points, with fix C53 (P6-71); the barter itself is shared.
+    use rl_game::layout::trade;
+    let own = [trade::SIDE.addr + 3, trade::FIRST_SHOWN_OWN.addr, trade::PICK_INDEX_B.addr, trade::ARROW_OWN_UP];
+    let barter = [trade::PARTNER.addr, trade::PANEL_STATE.addr, trade::FLAG_4E2E7C.addr, trade::WORD_4E2940.addr];
+    assert!(own.iter().chain(&barter).all(|&a| !is_local(&c, a)));
     c.rules = Profile::Fixed.into();
     assert!(is_local(&c, video::SHAKE_INDEX.addr));
+    assert!(own.iter().all(|&a| is_local(&c, a)));
+    assert!(barter.iter().all(|&a| !is_local(&c, a)));
 }
 
 const IMAGE: (u32, u32) = (0x496000, 0x4a0000);

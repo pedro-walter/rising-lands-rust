@@ -1,0 +1,58 @@
+# The other copy of `barter-leave-fixed.host.script`.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+225t:dbg:res all 500 0
+225t:dbg:res all 800 1
+227t:dbg:spawn 7 112 120 0
+228t:dbg:spawn 7 116 128 0
+229t:dbg:spawn 7 104 120 1
+230t:dbg:spawn 7 104 128 1
+231t:dbg:instant on
+232t:dbg:call 4454ce 1b 8 7872
+233t:dbg:call 4454ce 1c 10 8074
+234t:dbg:call 4454ce 1d 8 7864
+235t:dbg:call 4454ce 1e 10 8064
+240t:dbg:poke 508720 7864424 4
+300t:dbg:spawn 9 110 124 0
+301t:dbg:spawn 9 113 122 0
+302t:dbg:spawn 9 102 124 1
+303t:dbg:spawn 9 99 122 1
+305t:dbg:call 445b10 1f 26
+306t:dbg:call 445b10 20 27
+307t:dbg:call 445b10 21 28
+308t:dbg:call 445b10 22 29
+318t:dbg:poke 12457e00 1900580 4
+320t:dbg:poke 12457e00 2136932357 4
+322t:dbg:poke 12457e00 3 4
+450t:dbg:poke 496f90 1310740 4
+460t:dbg:res all 500 0
+460t:dbg:res all 800 1
+470t:dbg:spawn 10 106 130 0
+471t:dbg:spawn 10 108 126 1
+472t:dbg:spawn 10 106 132 0
+473t:dbg:spawn 10 108 124 1
+474t:dbg:spawn 10 104 132 0
+475t:dbg:spawn 0 103 124 0
+476t:dbg:spawn 0 101 124 0
+581t:move:62,515
+585t:click:62,515
+620t:dbg:peek 4e2e7c 4
+620t:dbg:peek 4e2cfc 6
+625t:dbg:peek 4e2e7c 4
+630t:quit
+700t:dbg:peek 4e2e7c 4
+700t:dbg:peek 4e2928 4
+700t:shot:$OUT/j-1.png
+880t:quit

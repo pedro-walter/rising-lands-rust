@@ -1,0 +1,152 @@
+# P6-71: the cases of a barter between two players (C53), under `fixed` with the resync off and short clocks.
+# 1 the joiner closes the screen in the middle. 2 both traders arrive and both players click everything in the same
+# steps. 3 the goods are gone when it is agreed to: it waits, and ends with nothing done. 4 an archer is owed when the
+# host's soldiers attack the joiner's barracks, which falls: the same end.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+200t:dbg:poke 498db4 123456789 4
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+255t:dbg:res all 500 0
+255t:dbg:res all 800 1
+257t:dbg:spawn 7 112 120 0
+258t:dbg:spawn 7 116 128 0
+259t:dbg:spawn 7 104 120 1
+260t:dbg:spawn 7 104 128 1
+261t:dbg:instant on
+262t:dbg:call 4454ce 1b 8 7872
+263t:dbg:call 4454ce 1c 10 8074
+264t:dbg:call 4454ce 1d 8 7864
+265t:dbg:call 4454ce 1e 10 8064
+270t:dbg:poke 508720 7864424 4
+330t:dbg:spawn 9 110 124 0
+331t:dbg:spawn 9 113 122 0
+332t:dbg:spawn 9 102 124 1
+333t:dbg:spawn 9 99 122 1
+335t:dbg:call 445b10 1f 26
+336t:dbg:call 445b10 20 27
+337t:dbg:call 445b10 21 28
+338t:dbg:call 445b10 22 29
+342t:dbg:poke 12457df0 1769508 4
+344t:dbg:poke 12457df0 2137980933 4
+346t:dbg:poke 12457df0 3 4
+480t:dbg:poke 496f90 1310740 4
+490t:dbg:res all 500 0
+490t:dbg:res all 800 1
+500t:dbg:spawn 10 106 130 0
+501t:dbg:spawn 10 108 126 1
+502t:dbg:spawn 10 106 132 0
+503t:dbg:spawn 10 108 124 1
+504t:dbg:spawn 10 104 132 0
+505t:dbg:spawn 0 103 124 0
+506t:dbg:spawn 0 101 124 0
+510t:dbg:poke 12457df0 2293796 4
+512t:dbg:poke 12457df0 196624 4
+512t:dbg:poke 12457df4 40 4
+514t:dbg:poke 12457df0 3 4
+626t:move:118,215
+630t:click:118,215
+634t:move:65,270
+638t:click:65,270
+650t:dbg:peek 4e2e7c 4
+650t:dbg:peek 4e2cfc 6
+666t:dbg:peek 4e2e7c 4
+666t:shot:$OUT/h-1.png
+680t:dbg:poke 12457df0 2424868 4
+682t:dbg:poke 12457df0 196624 4
+682t:dbg:poke 12457df4 40 4
+684t:dbg:poke 12457df0 3 4
+850t:dbg:peek 4e2e7c 4
+850t:dbg:peek 4e2928 4
+851t:move:62,515
+855t:click:62,515
+866t:move:118,215
+870t:click:118,215
+874t:move:65,270
+878t:click:65,270
+882t:move:118,500
+886t:click:118,500
+890t:move:190,445
+894t:click:190,445
+898t:move:118,215
+902t:click:118,215
+906t:move:65,270
+910t:click:65,270
+914t:move:65,270
+918t:click:65,270
+926t:dbg:peek 4e2cfc 48
+926t:shot:$OUT/h-2.png
+926t:move:258,500
+930t:click:258,500
+942t:move:258,500
+946t:click:258,500
+970t:dbg:peek 4e2e7c 4
+970t:dbg:peek 4e2ea8 62
+970t:shot:$OUT/h-3.png
+1156t:move:62,515
+1160t:click:62,515
+1246t:dbg:res all 1 1
+1246t:move:258,500
+1250t:click:258,500
+1265t:dbg:peek 4e2e7c 4
+1265t:shot:$OUT/h-4.png
+1930t:dbg:peek 4e2e7c 4
+1930t:dbg:peek 4e2ea8 62
+1930t:shot:$OUT/h-5.png
+1935t:dbg:res all 800 1
+1940t:dbg:poke 12457df0 2555940 4
+1942t:dbg:poke 12457df0 196624 4
+1942t:dbg:poke 12457df4 40 4
+1944t:dbg:poke 12457df0 3 4
+2056t:move:62,515
+2060t:click:62,515
+2071t:move:57,500
+2075t:click:57,500
+2079t:move:128,445
+2083t:click:128,445
+2087t:move:118,215
+2091t:click:118,215
+2095t:move:128,270
+2099t:click:128,270
+2103t:move:128,270
+2107t:click:128,270
+2111t:move:128,270
+2115t:click:128,270
+2119t:move:128,270
+2123t:click:128,270
+2127t:move:128,270
+2131t:click:128,270
+2135t:move:128,270
+2139t:click:128,270
+2145t:dbg:poke 4e2cfe 40 2
+2147t:move:258,500
+2151t:click:258,500
+2180t:dbg:peek 4e2e7c 4
+2182t:dbg:poke 12457df0 2621476 4
+2184t:dbg:poke 12457df0 196622 4
+2184t:dbg:poke 12457df4 41 4
+2186t:dbg:poke 12457df0 3 4
+2188t:dbg:poke 12457df0 2687012 4
+2190t:dbg:poke 12457df0 196622 4
+2190t:dbg:poke 12457df4 41 4
+2192t:dbg:poke 12457df0 3 4
+2360t:shot:$OUT/h-6.png
+2410t:dbg:call 41eddf 29 1
+2510t:dbg:peek 4e2e7c 4
+2510t:shot:$OUT/h-7.png
+2910t:dbg:peek 4e2e7c 4
+2910t:dbg:peek 4e2ea8 62
+2910t:dbg:peek 4e296c 28
+2910t:shot:$OUT/h-8.png
+2920t:quit

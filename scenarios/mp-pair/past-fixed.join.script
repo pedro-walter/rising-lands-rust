@@ -1,0 +1,40 @@
+# The other copy of `past-fixed.host.script`.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+120t:dbg:poke 4e19c4 50528771 4
+120t:dbg:poke 4e19c8 50528771 4
+120t:dbg:poke 4e2e7c 771 4
+120t:dbg:poke 4e2928 1 4
+120t:dbg:poke 4e2930 100 4
+120t:dbg:poke 4e2940 5 4
+120t:dbg:poke 4e2948 4294967295 4
+120t:dbg:poke 4e2958 4294967295 4
+120t:dbg:poke 4e29bc 1 4
+120t:dbg:poke 4e2a8c 1 4
+120t:dbg:poke 4e2b5c 1 4
+120t:dbg:poke 4e2c2c 1 4
+120t:dbg:poke 4e2d2c 1 4
+120t:dbg:poke 4e2cfc 1 4
+120t:dbg:poke 4e2d14 1 4
+120t:dbg:poke 4e2dfc 1 4
+120t:dbg:poke 4e2e14 1 4
+120t:dbg:poke 4e2968 1 4
+120t:dbg:poke 4e296c 39 4
+120t:dbg:poke 496f8c 1 4
+120t:dbg:poke 496fd0 131074 4
+220t:dbg:spawn 3 112 120 0
+222t:dbg:spawn 3 114 120 0
+224t:dbg:peek 4e19c4 28
+480t:quit

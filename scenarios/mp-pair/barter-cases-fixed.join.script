@@ -1,0 +1,127 @@
+# The other copy of `barter-cases-fixed.host.script`.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+225t:dbg:res all 500 0
+225t:dbg:res all 800 1
+227t:dbg:spawn 7 112 120 0
+228t:dbg:spawn 7 116 128 0
+229t:dbg:spawn 7 104 120 1
+230t:dbg:spawn 7 104 128 1
+231t:dbg:instant on
+232t:dbg:call 4454ce 1b 8 7872
+233t:dbg:call 4454ce 1c 10 8074
+234t:dbg:call 4454ce 1d 8 7864
+235t:dbg:call 4454ce 1e 10 8064
+240t:dbg:poke 508720 7864424 4
+300t:dbg:spawn 9 110 124 0
+301t:dbg:spawn 9 113 122 0
+302t:dbg:spawn 9 102 124 1
+303t:dbg:spawn 9 99 122 1
+305t:dbg:call 445b10 1f 26
+306t:dbg:call 445b10 20 27
+307t:dbg:call 445b10 21 28
+308t:dbg:call 445b10 22 29
+318t:dbg:poke 12457e00 1900580 4
+320t:dbg:poke 12457e00 2136932357 4
+322t:dbg:poke 12457e00 3 4
+450t:dbg:poke 496f90 1310740 4
+460t:dbg:res all 500 0
+460t:dbg:res all 800 1
+470t:dbg:spawn 10 106 130 0
+471t:dbg:spawn 10 108 126 1
+472t:dbg:spawn 10 106 132 0
+473t:dbg:spawn 10 108 124 1
+474t:dbg:spawn 10 104 132 0
+475t:dbg:spawn 0 103 124 0
+476t:dbg:spawn 0 101 124 0
+581t:move:62,515
+585t:click:62,515
+620t:dbg:peek 4e2e7c 4
+620t:dbg:peek 4e2cfc 6
+620t:move:253,217
+624t:click:253,217
+636t:dbg:peek 4e2e7c 4
+636t:shot:$OUT/j-1.png
+650t:dbg:poke 12457e00 2359332 4
+652t:dbg:poke 12457e00 196624 4
+652t:dbg:poke 12457e04 38 4
+654t:dbg:poke 12457e00 3 4
+820t:dbg:peek 4e2e7c 4
+820t:dbg:peek 4e2928 4
+821t:move:62,515
+825t:click:62,515
+836t:move:118,215
+840t:click:118,215
+844t:move:65,270
+848t:click:65,270
+852t:move:118,500
+856t:click:118,500
+860t:move:190,445
+864t:click:190,445
+868t:move:118,215
+872t:click:118,215
+876t:move:65,270
+880t:click:65,270
+884t:move:65,270
+888t:click:65,270
+896t:dbg:peek 4e2cfc 48
+896t:shot:$OUT/j-2.png
+896t:move:258,500
+900t:click:258,500
+912t:move:258,500
+916t:click:258,500
+940t:dbg:peek 4e2e7c 4
+940t:dbg:peek 4e2ea8 62
+940t:shot:$OUT/j-3.png
+960t:dbg:poke 12457e00 2490404 4
+962t:dbg:poke 12457e00 196624 4
+962t:dbg:poke 12457e04 38 4
+964t:dbg:poke 12457e00 3 4
+1141t:move:118,500
+1145t:click:118,500
+1149t:move:65,445
+1153t:click:65,445
+1157t:move:118,215
+1161t:click:118,215
+1165t:move:128,270
+1169t:click:128,270
+1173t:move:128,270
+1177t:click:128,270
+1181t:move:128,270
+1185t:click:128,270
+1189t:move:128,270
+1193t:click:128,270
+1201t:move:258,500
+1205t:click:258,500
+1216t:dbg:res all 1 1
+1235t:dbg:peek 4e2e7c 4
+1235t:shot:$OUT/j-4.png
+1900t:dbg:peek 4e2e7c 4
+1900t:dbg:peek 4e2ea8 62
+1900t:shot:$OUT/j-5.png
+1905t:dbg:res all 800 1
+2115t:dbg:poke 4e2cfe 40 2
+2133t:move:258,500
+2137t:click:258,500
+2150t:dbg:peek 4e2e7c 4
+2330t:shot:$OUT/j-6.png
+2380t:dbg:call 41eddf 29 1
+2480t:dbg:peek 4e2e7c 4
+2480t:shot:$OUT/j-7.png
+2880t:dbg:peek 4e2e7c 4
+2880t:dbg:peek 4e2ea8 62
+2880t:dbg:peek 4e296c 28
+2880t:shot:$OUT/j-8.png
+2890t:quit

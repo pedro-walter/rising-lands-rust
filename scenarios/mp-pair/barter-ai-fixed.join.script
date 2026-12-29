@@ -1,0 +1,97 @@
+# The other copy of `barter-ai-fixed.host.script`.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+225t:dbg:res all 500 0
+225t:dbg:res all 800 1
+225t:dbg:res all 900 2
+227t:dbg:spawn 7 112 120 0
+228t:dbg:spawn 7 116 128 1
+229t:dbg:spawn 7 104 120 2
+230t:dbg:spawn 7 104 128 2
+231t:dbg:instant on
+232t:dbg:call 4454ce 1b 8 7872
+233t:dbg:call 4454ce 1c 8 8074
+234t:dbg:call 4454ce 1d 8 7864
+235t:dbg:call 4454ce 1e 10 8064
+240t:dbg:poke 508720 7864424 4
+300t:dbg:spawn 9 113 122 0
+301t:dbg:spawn 9 117 132 1
+302t:dbg:spawn 9 99 122 2
+303t:dbg:spawn 9 102 128 2
+305t:dbg:call 445b10 1f 27
+306t:dbg:call 445b10 20 26
+307t:dbg:call 445b10 21 29
+308t:dbg:call 445b10 22 28
+450t:dbg:poke 496f90 1310740 4
+465t:shot:$OUT/j-1.png
+470t:dbg:spawn 10 106 130 1
+480t:dbg:poke 12457e00 2293796 4
+482t:dbg:poke 12457e00 196624 4
+482t:dbg:poke 12457e04 40 4
+484t:dbg:poke 12457e00 3 4
+600t:dbg:peek 4e2e7c 4
+600t:shot:$OUT/j-2.png
+601t:move:62,515
+605t:click:62,515
+616t:move:65,445
+620t:click:65,445
+624t:move:118,500
+628t:click:118,500
+632t:move:190,445
+636t:click:190,445
+640t:move:118,215
+644t:click:118,215
+648t:move:128,270
+652t:click:128,270
+656t:move:128,270
+660t:click:128,270
+664t:dbg:peek 4e2ea8 94
+664t:dbg:poke 4e2d04 30 2
+664t:move:258,500
+668t:click:258,500
+684t:dbg:peek 4e2930 4
+684t:shot:$OUT/j-3.png
+684t:move:258,500
+688t:click:258,500
+705t:dbg:peek 4e2e7c 4
+705t:dbg:peek 4e2ea8 94
+780t:shot:$OUT/j-4.png
+800t:dbg:call 463317 2 0
+801t:dbg:peek 4e2af4 34
+801t:dbg:peek 4e2d20 6
+802t:dbg:poke 4e2af4 0 4
+802t:dbg:poke 4e2af8 0 4
+802t:dbg:poke 4e2afc 0 4
+802t:dbg:poke 4e2b00 0 4
+802t:dbg:poke 4e2b04 0 4
+802t:dbg:poke 4e2b08 0 4
+802t:dbg:poke 4e2b0c 0 4
+802t:dbg:poke 4e2b10 0 4
+802t:dbg:poke 4e2b14 0 4
+802t:dbg:poke 4e2b18 0 4
+802t:dbg:poke 4e2b1c 0 4
+802t:dbg:poke 4e2b20 0 4
+802t:dbg:poke 4e2b24 0 4
+802t:dbg:poke 4e2d20 327680 4
+802t:dbg:poke 4e2d24 0 2
+845t:dbg:peek 4e2e7c 4
+845t:dbg:peek 4e2934 2
+845t:dbg:peek 4e2d08 6
+845t:dbg:peek 4e2d20 6
+845t:shot:$OUT/j-5.png
+870t:dbg:peek 4e2e7c 4
+870t:dbg:peek 4e2ea8 94
+870t:shot:$OUT/j-6.png
+1280t:quit

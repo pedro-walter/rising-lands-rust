@@ -39,6 +39,22 @@ pub fn on(ctx: &Ctx) -> bool {
     SELECTION_BYTE.get(ctx) != 0 && ctx.rules().has(Fix::C53)
 }
 
+/// Empties what the barters played before in the same run left (the lists, their copies, the pages, the taken units),
+/// for a network game that starts: each peer has its own past. The original resets the barters themselves only.
+pub fn forget(ctx: &mut Ctx) {
+    if !on(ctx) {
+        return;
+    }
+    // The units taken last ([`TAKEN_UNITS_A`] and `B`), then every list and flag from the offers to the given flags.
+    for at in (TAKEN_UNITS_A..TAKEN_UNITS_B + 0x10).chain(OFFER_UNITS..GIVEN_FLAGS + 4 * UNIT_TYPES) {
+        ctx.wr8(at, 0);
+    }
+    for clan in 0..4 {
+        SWAP_FLAG.set(ctx, clan, 0);
+        PANEL_STATE.set(ctx, clan, 1);
+    }
+}
+
 /// The asker and the other clan of the barter `clan` is in.
 fn pair_of(ctx: &Ctx, clan: u8) -> Option<(u8, u8)> {
     let partner = PARTNER.get(ctx, clan as u32);
