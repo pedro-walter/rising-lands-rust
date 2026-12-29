@@ -31,8 +31,8 @@ const HOUSE: u16 = 6;
 const THEIRS: u16 = 7;
 const THERE: u16 = 0x1030;
 
-/// Something that happens to a building, by its name.
-type Change<F> = (&'static str, F);
+/// Something that happens to a building.
+type Change = fn(&mut Ctx, Building);
 
 /// `kind` at [`HOME`] with `workers` colonists in slots 1.., and the other buildings.
 fn world(kind: u8, workers: u16) -> FlatBackend {
@@ -292,7 +292,7 @@ fn a_colonist_goes_in_waits_at_a_full_one_and_takes_an_empty_one_over() {
 
 #[test]
 fn a_target_that_is_gone_or_another_clans_ends_the_point() {
-    let changes: [Change<fn(&mut Ctx, Building)>; 6] = [
+    let changes: [(&str, Change); 6] = [
         ("gone", |c, h| h.set_state(c, 0)),
         ("falling", |c, h| h.set_state(c, 3)),
         ("being built again", |c, h| h.set_state(c, 2)),
@@ -319,15 +319,15 @@ fn a_target_that_is_gone_or_another_clans_ends_the_point() {
 
 #[test]
 fn a_building_that_falls_or_changes_hands_loses_its_point() {
-    let changes: [Change<fn(&mut Ctx)>; 6] = [
-        ("collapse", |c| super::lifecycle::collapse(c, HOME, HUMAN)),
-        ("gone", |c| Building::at(HOME as u32).set_state(c, 0)),
-        ("another player's", |c| Building::at(HOME as u32).set_owner(c, OTHER)),
-        ("a computer clan's", |c| Building::at(HOME as u32).set_owner(c, AI)),
-        ("nobody's", |c| {
+    let changes: [(&str, Change); 6] = [
+        ("collapse", |c, _| super::lifecycle::collapse(c, HOME, HUMAN)),
+        ("gone", |c, h| h.set_state(c, 0)),
+        ("another player's", |c, h| h.set_owner(c, OTHER)),
+        ("a computer clan's", |c, h| h.set_owner(c, AI)),
+        ("nobody's", |c, _| {
             remove_building(c, HOME as u32);
         }),
-        ("its player left", |c| player(HUMAN as u32).set_controller(c, 0)),
+        ("its player left", |c, _| player(HUMAN as u32).set_controller(c, 0)),
     ];
     for (what, change) in changes {
         let mut b = world(BARRACKS, 1);
@@ -337,7 +337,7 @@ fn a_building_that_falls_or_changes_hands_loses_its_point() {
         order(c, OTHER, [SET, THEIRS, TO_TILE, THERE]);
         step(c);
         assert_eq!(points(c).len(), 2, "{what}");
-        change(c);
+        change(c, Building::at(HOME as u32));
         step(c);
         assert_eq!(points(c).iter().map(|r| r.building).collect::<Vec<_>>(), [THEIRS], "{what}");
     }
