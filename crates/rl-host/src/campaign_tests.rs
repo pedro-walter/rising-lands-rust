@@ -433,7 +433,7 @@ fn the_skirmishes_have_a_folder_and_a_list_of_their_own() {
     let all: Vec<_> = Campaign::saved_skirmishes(&d).into_iter().map(|(c, s)| (c.dir, s.name)).collect();
     let automatic = d.join("campaigns/0");
     assert_eq!(all, [(own.dir.clone(), "new".into()), (automatic, "old".into()), (c.dir.clone(), "in A".into())]);
-    assert_eq!(Campaign::all(&d), [c.clone()]);
+    assert_eq!(Campaign::all(&d), std::slice::from_ref(&c));
     // P6-74: neither has the other's autosaves.
     own.autosave(1, &save(51, "own auto")).unwrap();
     c.autosave(1, &save(4, "auto of A")).unwrap();
