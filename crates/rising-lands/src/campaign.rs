@@ -184,8 +184,8 @@ impl Keeper {
             // The game has read it. From now on the slot is the campaign's own again.
             core.vfs.stand_in = None;
             self.go_with_the_game(core);
-            // A skirmish has no checkpoint.
-            self.started = how == Began::Mission && !self.is_skirmish();
+            // Not [`Began::Skirmish`], which has no checkpoint.
+            self.started = how == Began::Mission;
             self.played = Duration::ZERO;
             // The skirmishes' folder is only made for a save.
             if !self.is_skirmish() {

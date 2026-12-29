@@ -103,6 +103,13 @@ fn a_skirmish_leaves_autosaves_by_the_time_played() {
     let mut r = run("skirmish-auto");
     CAMPAIGN_MISSION.set(&mut r.m.core, SKIRMISH);
     r.m.core.rules = rules("original");
+    r.m.core.vfs.own_texts = true;
+    r.m.core.import_state();
+    r.m.core.bridge.state_mut().network_map = rl_game::skirmish::Game::Skirmish;
+    // Not before it has begun: the slots are still the campaign's.
+    SCREEN_ID.set(&mut r.m.core, GAME);
+    r.play(700, 5);
+    assert_eq!(r.kinds(), []);
     r.begin(Began::Skirmish);
     r.play(299, 5);
     let own = Campaign::skirmishes(&r.user);
@@ -137,6 +144,7 @@ fn a_skirmish_leaves_autosaves_by_the_time_played() {
     r.m.core.rules = rules("fixed");
     let own = Campaign::skirmishes(&r.user);
     let saves = own.saves(&r.user);
+    assert!(saves.iter().all(|s| s.is_skirmish() && s.name == "Jogo personalizado"));
     r.k.open(&mut r.m.core, own.clone());
     for s in &saves {
         assert_eq!(made(&r, &std::fs::read(&s.path).unwrap()), Some("original"), "{:?}", s.kind);

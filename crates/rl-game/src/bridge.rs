@@ -464,9 +464,13 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// The bridge of a copy of a game's memory, with what that has not got ([`State::extra`]).
-    pub fn with_extra(extra: Extra) -> Bridge {
-        Bridge { state: State { extra, ..State::default() }, ..Bridge::default() }
+    /// The bridge of a copy of a game's memory, with what of that a save needs and the memory has not got.
+    pub fn for_a_save(&self) -> Bridge {
+        let State { extra, network_map, .. } = &self.state;
+        Bridge {
+            state: State { extra: extra.clone(), network_map: *network_map, ..State::default() },
+            ..Bridge::default()
+        }
     }
 
     /// Whether the struct holds the truth.
