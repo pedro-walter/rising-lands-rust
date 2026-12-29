@@ -6,7 +6,7 @@
 //! the next load or mission: [`Keeper::tell`] gives the core what it needs for that (`rl_hybrid::rules_ahead`).
 //!
 //! A skirmish (P6-48) has slots of its own, [`Campaign::skirmishes`], from the moment it begins or is loaded, wherever
-//! it was saved. It is played to its end by the rules it began with, and has neither checkpoint nor autosaves.
+//! it was saved. It is played to its end by the rules it began with, and has autosaves there (P6-74) but no checkpoint.
 
 use rl_game::campaign_menu;
 use rl_game::layout::misc::SELECTION_BYTE;
@@ -184,7 +184,8 @@ impl Keeper {
             // The game has read it. From now on the slot is the campaign's own again.
             core.vfs.stand_in = None;
             self.go_with_the_game(core);
-            self.started = how == Began::Mission;
+            // A skirmish has no checkpoint.
+            self.started = how == Began::Mission && !self.is_skirmish();
             self.played = Duration::ZERO;
             // The skirmishes' folder is only made for a save.
             if !self.is_skirmish() {
@@ -213,7 +214,7 @@ impl Keeper {
         }
         let done = self.writer.poll();
         told(core, done);
-        let Some(mission) = mission_played(core) else { return };
+        let Some(mission) = mission_played(core).filter(|&m| (m == SKIRMISH) == self.is_skirmish()) else { return };
         self.played += frame;
         if std::mem::take(&mut self.started) {
             let path = self.campaign.checkpoint(mission);
@@ -223,7 +224,11 @@ impl Keeper {
             self.played = Duration::ZERO;
             self.last_autosave = self.last_autosave.saturating_add(1);
             let (campaign, n) = (self.campaign.clone(), self.last_autosave);
-            self.write(core, "autosave", &Campaign::autosave_name(n), move |data| campaign.autosave(n, data));
+            // The skirmishes' folder may not be there yet.
+            self.write(core, "autosave", &Campaign::autosave_name(n), move |data| {
+                std::fs::create_dir_all(&campaign.dir)?;
+                campaign.autosave(n, data)
+            });
         }
     }
 
@@ -270,7 +275,7 @@ fn told(core: &mut Core, done: std::io::Result<()>) {
     }
 }
 
-/// The mission under way, if this is a moment to save: the player is in the game, in no menu, movie or
+/// The mission or skirmish under way, if this is a moment to save: the player is in the game, in no menu, movie or
 /// network game, and has not won yet (the game goes on for a few seconds then).
 fn mission_played(core: &mut Core) -> Option<u8> {
     if core.lockstep.is_some() || lockstep::replaying(core) || core.objects.movies.playing.is_some() {
@@ -280,7 +285,7 @@ fn mission_played(core: &mut Core) -> Option<u8> {
     let mission = CAMPAIGN_MISSION.get(core);
     let alone = SELECTION_BYTE.get(core) == 0 && !netsync::network_game(core);
     let playing = SCREEN_ID.get(core) == GAME && OBJECTIVES_MET.get(core) == 0;
-    (alone && playing && (1..NO_MISSION).contains(&mission)).then_some(mission)
+    (alone && playing && (mission == SKIRMISH || (1..NO_MISSION).contains(&mission))).then_some(mission)
 }
 
 /// Whether the player has left the campaign: back in the main menu, or, when a saved game could not be loaded, still in

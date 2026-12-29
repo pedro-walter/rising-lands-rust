@@ -272,17 +272,17 @@ fn kind(s: &Save) -> String {
     match s.kind {
         _ if !s.in_campaign() => format!("Jogo personalizado - {}", place(s)),
         Kind::Checkpoint(_) => "início da missão".into(),
-        Kind::Autosave(_) => "salvamento automático".into(),
-        Kind::Slot(_) | Kind::Older(_) => place(s),
+        _ => place(s),
     }
 }
 
-/// Where a save of the player's own is, by its place in the game's list.
+/// Where a save of the player's own is, by its place in the game's list, or that it is an autosave.
 fn place(s: &Save) -> String {
     match s.kind {
         Kind::Slot(n) => format!("jogo salvo {}", n + 1),
         Kind::Older(n) => format!("jogo salvo {} de antes", n + 1),
-        _ => String::new(),
+        Kind::Autosave(_) => "salvamento automático".into(),
+        Kind::Checkpoint(_) => String::new(),
     }
 }
 

@@ -21,7 +21,7 @@ mission 9. So "play mission N again" needs more than the number N: it needs the 
   slots point into the folder of the campaign being played (`vfs.rs`), so the original save code and format stay.
 * **Mission checkpoints**: when a mission starts, a save in the original's format is kept as that mission's checkpoint. Mission select loads it. It holds everything carried over
   without a list of fields that could miss one.
-* **Autosaves**: the last three, beside the slots, written to a new file and renamed; the game that goes on is not changed by saving.
+* **Autosaves**: the last three, beside the slots, written to a new file and renamed; the game that goes on is not changed by saving. Custom games have the same in `skirmishes/` (P6-74), apart from the campaigns'.
 * **Continue** takes the newest of slots, autosaves and the checkpoint, and says which: kind, mission, date and time.
 * **As built (P6-44):** folder `campaigns/0/` is the campaign made by itself; ids of others are free. Files and rules of use: `docs/FIXES.md` F30, `batches/P6-44.md`.
 * **As built (P6-51):** the menu's two entries are the game's own list (`rl-game/src/campaign_menu.rs`), the screens behind them are host panels like F10's (`rising-lands/src/campaign_screens.rs`). New campaigns are `campaigns/1/` and up; a

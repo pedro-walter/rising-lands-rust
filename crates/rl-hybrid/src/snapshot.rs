@@ -86,6 +86,11 @@ impl Backend for Shadow<'_> {
         self.core.rules
     }
 
+    /// For the name of a skirmish's save.
+    fn own_texts(&mut self) -> bool {
+        self.core.vfs.own_texts
+    }
+
     fn state(&self) -> &State {
         self.bridge.state()
     }

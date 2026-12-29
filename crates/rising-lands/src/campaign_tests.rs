@@ -49,7 +49,11 @@ impl Run {
     }
 
     fn kinds(&self) -> Vec<Kind> {
-        let mut v: Vec<_> = Campaign::automatic(&self.user).saves(&self.user).into_iter().map(|s| s.kind).collect();
+        self.kinds_in(Campaign::automatic(&self.user))
+    }
+
+    fn kinds_in(&self, c: Campaign) -> Vec<Kind> {
+        let mut v: Vec<_> = c.saves(&self.user).into_iter().map(|s| s.kind).collect();
         v.sort();
         v
     }
@@ -93,17 +97,70 @@ fn a_mission_leaves_its_checkpoint_and_autosaves_by_the_time_played() {
     assert_eq!(r.kinds(), [Kind::Autosave(1)]);
 }
 
+/// P6-74: a skirmish has autosaves as a campaign has, in its own folder and with its rules, and no checkpoint.
+#[test]
+fn a_skirmish_leaves_autosaves_by_the_time_played() {
+    let mut r = run("skirmish-auto");
+    CAMPAIGN_MISSION.set(&mut r.m.core, SKIRMISH);
+    r.m.core.rules = rules("original");
+    r.begin(Began::Skirmish);
+    r.play(299, 5);
+    let own = Campaign::skirmishes(&r.user);
+    assert!(!own.dir.exists());
+    // The time in the pause menu does not count.
+    SCREEN_ID.set(&mut r.m.core, 0x10);
+    r.play(1000, 5);
+    SCREEN_ID.set(&mut r.m.core, GAME);
+    assert!(!own.dir.exists());
+    r.play(1, 5);
+    assert_eq!(r.kinds_in(own.clone()), [Kind::Autosave(1)], "also into a folder that was not there");
+    r.play(300 * 4, 5);
+    let last = [Kind::Autosave(3), Kind::Autosave(4), Kind::Autosave(5)];
+    assert_eq!(r.kinds_in(own.clone()), last);
+    r.play(4000, 0);
+    assert_eq!(r.kinds_in(own.clone()), last, "off");
+    assert!(!r.user.join("campaigns").exists());
+    // One that cannot be written is told and costs none of them, nor what is known of them.
+    let blocked = own.dir.join("auto000006.sav.new");
+    std::fs::create_dir(&blocked).unwrap();
+    r.m.core.ui.toast = None;
+    for _ in 0..600 {
+        r.now += Duration::from_millis(500);
+        r.k.frame(r.m.core_mut(), r.now, 5);
+    }
+    r.k.wait(&mut r.m.core);
+    assert!(r.m.core.ui.toast.as_ref().is_some_and(|t| t.0 == FAILED));
+    assert_eq!(r.kinds_in(own.clone()), last);
+    std::fs::remove_dir(&blocked).unwrap();
+    // Left and loaded: the rules of each are known, and it goes on by them, with the next number.
+    r.k.close(&mut r.m.core);
+    r.m.core.rules = rules("fixed");
+    let own = Campaign::skirmishes(&r.user);
+    let saves = own.saves(&r.user);
+    r.k.open(&mut r.m.core, own.clone());
+    for s in &saves {
+        assert_eq!(made(&r, &std::fs::read(&s.path).unwrap()), Some("original"), "{:?}", s.kind);
+    }
+    assert!(saves.len() == 3 && r.m.core.campaign_rules.as_ref().unwrap().keep);
+    r.m.core.vfs.stand_in = Some((0, saves[0].path.clone()));
+    r.begin(Began::Loaded);
+    r.play(299, 5);
+    assert!(r.m.core.vfs.stand_in.is_none() && r.k.is_skirmish());
+    assert_eq!(r.kinds_in(own.clone()), last);
+    r.play(1, 5);
+    assert_eq!(r.kinds_in(own).last(), Some(&Kind::Autosave(6)));
+}
+
 /// Neither a checkpoint nor an autosave is taken when it is not the time for one.
 #[test]
 fn nothing_is_saved_outside_of_the_game_of_one_player() {
     type Set = fn(&mut Core);
-    let cases: [(&str, Set); 8] = [
+    let cases: [(&str, Set); 7] = [
         ("menu", |c| SCREEN_ID.set(c, 2)),
         ("pause", |c| SCREEN_ID.set(c, 0x10)),
         ("network", |c| SELECTION_BYTE.set(c, 1)),
         ("won", |c| OBJECTIVES_MET.set(c, 1)),
         ("map", |c| CAMPAIGN_MISSION.set(c, NO_MISSION)),
-        ("skirmish", |c| CAMPAIGN_MISSION.set(c, rl_game::skirmish::MISSION)),
         ("movie", |c| {
             let avi = rl_hybrid::video::Avi::parse(b"RIFF\0\0\0\0AVI ").unwrap();
             c.objects.movies.playing = Some(rl_hybrid::video::Player::new(avi));
@@ -115,11 +172,14 @@ fn nothing_is_saved_outside_of_the_game_of_one_player() {
         }),
     ];
     for (name, set) in cases {
-        let mut r = run(name);
-        r.begin(Began::Mission);
-        set(&mut r.m.core);
-        r.play(700, 5);
-        assert_eq!(r.kinds(), [], "{name}");
+        for (mission, how) in [(4, Began::Mission), (SKIRMISH, Began::Skirmish)] {
+            let mut r = run(name);
+            CAMPAIGN_MISSION.set(&mut r.m.core, mission);
+            r.begin(how);
+            set(&mut r.m.core);
+            r.play(700, 5);
+            assert_eq!((r.kinds(), r.kinds_in(Campaign::skirmishes(&r.user))), (vec![], vec![]), "{name} {mission}");
+        }
     }
 }
 
@@ -386,13 +446,13 @@ fn a_skirmish_leaves_the_campaigns_alone() {
         let h = r.m.core.vfs.open(name, true, true).unwrap();
         r.m.core.vfs.write(h, data);
         r.m.core.vfs.close(h);
-        r.play(1, 1);
+        r.play(1, 0);
     };
     r.k.open(&mut r.m.core, c.clone());
     CAMPAIGN_MISSION.set(&mut r.m.core, SKIRMISH);
     r.m.core.rules = rules("original");
     r.begin(Began::Loaded);
-    r.play(600, 1);
+    r.play(600, 0);
     assert!(r.k.is_skirmish() && !r.k.is_open());
     assert_eq!(std::fs::read(c.dir.join(rl_hybrid::campaign::FILE)).unwrap(), text, "not even played");
     let own = Campaign::skirmishes(&r.user);
