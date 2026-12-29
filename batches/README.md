@@ -134,7 +134,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-71 | Barter between two players in a network game (open; after the pause) | P6-69 | opus |
 | P6-72 | Custom games inherit the veterans of a campaign (C52) (done) | P6-56 | opus |
 | P6-41 | Room for our own data behind a saved game (done) | P6-63 | opus |
-| P6-49 | Rally points, then production queues (study done; waits for the owner's answers) | P6-41, P6-63 | opus |
+| P6-49 | Rally points, then production queues (study done and answered; part A is next, no batch file for it yet) | P6-41, P6-63 | opus |
 | P6-70 | Recordings that can be shared (nothing of the game's in them), of network games too, with a free view (open, for later; the owner reviews the plan first) | P6-46 | opus |
 | P6-67 | The port, its owner and Claude in the credits (done) | P6-66 | sonnet |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |

@@ -79,8 +79,6 @@ pub const GAME_DIR: u32 = 0x509494;
 /// The name (a string of up to 0x3f bytes in a slot of 0x40) of each remote player, parallel to
 /// [`REMOTE_IDS`] (`0x46ce8c`, `0x46cc70`).
 pub const REMOTE_NAMES: u32 = 0x507f04;
-/// The byte size of a [`REMOTE_NAMES`] slot.
-pub const REMOTE_NAME_SLOT: u32 = 0x40;
 /// Entry 4 on from [`REMOTE_IDS`]: `0x46ce8c` stores the index of a new player there.
 pub const REMOTE_INDEXES: Array<u32> = Array::new(0x508014, 4);
 /// Set to 1 once the local player exists (`0x46cc70`) and cleared when it is destroyed

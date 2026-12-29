@@ -39,11 +39,6 @@ pub const CAMPAIGN_MISSION: Global<u8> = Global::new(0x496fe4);
 /// The current screen: 0x12 in game, 0x13 at the end of a mission. `docs/re/DEBUG.md`.
 pub const SCREEN_ID: Global<u8> = Global::new(0x4e2f78);
 
-/// The screen id while a game is running.
-pub const SCREEN_IN_GAME: u8 = 0x12;
-/// The screen id at the end of a mission.
-pub const SCREEN_END_OF_MISSION: u8 = 0x13;
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -54,8 +54,6 @@ const AF: u32 = 1 << 4;
 const ZF: u32 = 1 << 6;
 const SF: u32 = 1 << 7;
 const OF: u32 = 1 << 11;
-/// Status bits the guest RNG changes; other EFLAGS bits are preserved.
-pub const STATUS_MASK: u32 = CF | PF | AF | ZF | SF | OF;
 
 pub struct Step {
     pub value: u32,
