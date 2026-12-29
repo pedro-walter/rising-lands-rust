@@ -2,6 +2,7 @@ use super::*;
 use crate::core::{AsCore, rd_bytes, wr_bytes};
 use crate::flat::tests::flat;
 use rl_game::bridge::Apart;
+use rl_game::savegame::extra::TestQueue;
 use rl_host::ddraw::NewSurface;
 use rl_host::dsound::{Format, NewBuffer};
 
@@ -70,6 +71,7 @@ fn fill(core: &mut Core) {
         mark_ground: [vec![1], vec![2, 2], vec![]],
         stuck_tasks: vec![4, 5],
         network_map: Game::Skirmish,
+        extra: Extra { test: vec![TestQueue { building: 7, units: vec![1, 2, 2] }] },
     });
     core.bridge.state_mut().rng.seed = 0x1234;
 }
@@ -101,6 +103,7 @@ fn another_machine_takes_the_whole_state_over() {
     let again = freeze(&mut b, 5000);
     assert_eq!(again.host, kept.host);
     assert!(again.ram == kept.ram, "the memory differs");
+    assert!(!b.core().bridge.extra().is_empty() && b.core().bridge.extra() == a.core().bridge.extra());
     assert_eq!((b.cpu().regs.eax, b.core().bridge.state().rng.seed, b.core().keys[9]), (0x55, 0x1234, false));
     let sample = |m: &crate::flat::FlatMachine| {
         let mixer = m.core().mixer.lock().unwrap();
@@ -141,4 +144,14 @@ fn a_recording_holds_none_of_the_exes_own_bytes() {
     let changed: Vec<_> = all.iter().cloned().flat_map(|p| fresh.changed(p)).collect();
     assert_eq!(of_image(&changed), PAGE, "only the page that changed");
     assert!(of_image(&all) > PAGE);
+}
+
+#[test]
+fn a_check_sees_our_own_data_too() {
+    let mut m = machine();
+    m.step().unwrap();
+    let before = super::super::hashes(m.core_mut());
+    m.core_mut().bridge.extra_mut().test.push(TestQueue { building: 1, units: vec![3] });
+    let after = super::super::hashes(m.core_mut());
+    assert!(before.state != after.state && before.screen == after.screen);
 }

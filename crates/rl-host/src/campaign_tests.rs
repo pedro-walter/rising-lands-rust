@@ -721,3 +721,25 @@ fn a_mission_cannot_be_played_again_where_nothing_can_be_written() {
     mode(0o755);
     assert!(root || failed && all(&d) == before);
 }
+
+/// P6-41: with data of ours behind it a save is listed, copied into another campaign and kept as any other.
+#[test]
+fn data_of_ours_behind_a_save_goes_where_the_save_goes() {
+    let d = dir("own-data");
+    let with = |n: u8| [&whole(n, n)[..], &OWN_DATA, b"some data"].concat();
+    let mut old = Campaign::create(&d, "A", Some("fixed".into()), UNIX_EPOCH).unwrap();
+    for n in 1..=2 {
+        put(&old.checkpoint(n), &with(n), 100 - u64::from(n));
+        old.note(&format!("mission{n:02}.sav"), &with(n), "fixed", None);
+    }
+    old.autosave(1, &with(2)).unwrap();
+    old.store().unwrap();
+    assert_eq!(own_data(&with(1)), Some(whole(1, 1).len()));
+    assert_eq!(own_data(&whole(1, 1)), None);
+    let plain = head(&whole(2, 2)).unwrap();
+    assert!(old.saves(&d).iter().any(|s| s.kind == Kind::Autosave(1) && (s.mission, s.name.clone()) == plain));
+    let (new, save) = old.again(&d, "B", None, &old.starts(2).unwrap(), SystemTime::now()).unwrap();
+    assert!((1..=2).all(|n| fs::read(new.checkpoint(n)).unwrap() == with(n)));
+    assert_eq!((save.mission, save.name), plain);
+    assert_eq!(new.made.len(), 2, "known by the same fingerprint");
+}

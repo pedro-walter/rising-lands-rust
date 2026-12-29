@@ -153,6 +153,12 @@ impl Vfs {
         }
     }
 
+    /// Whether the user's file `path` is a saved game with data of ours behind it ([`campaign::OWN_DATA`]).
+    pub fn has_own_data(&self, path: &str) -> bool {
+        let file = self.overlay_path(path).and_then(|p| fs::read(p).ok());
+        file.is_some_and(|f| campaign::own_data(&f).is_some())
+    }
+
     /// Whether the path is a save slot of a campaign.
     pub fn is_slot(&self, path: &str) -> bool {
         self.slot(path).is_some()

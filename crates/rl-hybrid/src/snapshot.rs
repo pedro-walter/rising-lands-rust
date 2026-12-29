@@ -17,7 +17,7 @@ pub fn take(core: &mut Core) -> Vec<u8> {
         let mut shadow = Shadow {
             core,
             pages: BTreeMap::new(),
-            bridge: Bridge::default(),
+            bridge: Bridge::with_extra(core.bridge.extra().clone()),
             fpu: crate::flat::reset_fpu(),
             // About the size of a save.
             out: Vec::with_capacity(3 << 20),

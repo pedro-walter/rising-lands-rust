@@ -118,7 +118,7 @@ fn player_blocks(ctx: &Ctx) -> [(u32, u32); 3] {
 }
 
 /// Everything in a saved game behind its header and name, part by part, in the order of the file.
-fn parts(ctx: &mut Ctx) -> Vec<(&'static str, Vec<u8>)> {
+pub fn parts(ctx: &mut Ctx) -> Vec<(&'static str, Vec<u8>)> {
     let marks = [
         (CAMPAIGN_MISSION.addr, 1),
         (TICK_COUNTER.addr, 4),
@@ -211,7 +211,7 @@ fn file_of(version: u8, name: &str, parts: &[(&str, Vec<u8>)]) -> Vec<u8> {
 }
 
 /// Fills the state of the game with values that a load leaves as they are.
-fn play_on(ctx: &mut Ctx) {
+pub fn play_on(ctx: &mut Ctx) {
     let blocks = map_blocks(ctx);
     fill(ctx, &blocks);
     let blocks = route_blocks(ctx);
@@ -463,6 +463,39 @@ fn c28_a_clan_has_the_thefts_it_had_left() {
     }
     load_game(c, 0);
     assert_eq!([0, 1, 2, 3].map(|clan| Thefts::at(clan).left(c)), left);
+}
+
+/// The veterans that wait after a load of a game saved with some, in mission `mission`.
+fn veterans_after_a_load(tag: &str, mission: u8, profile: crate::rules::Profile) -> Vec<u8> {
+    let mut d = game_disk(tag);
+    d.b.rules = profile.into();
+    let mut ctx = d.b.ctx();
+    let c = &mut ctx;
+    play_on(c);
+    CAMPAIGN_MISSION.set(c, mission);
+    c.wr_bytes(RANK_COPY, &VETERANS);
+    save_game(c, 0);
+    c.wr_bytes(RANK_COPY, &[7; RANK_BYTES as usize]);
+    (0..4).for_each(|clan| Storage::at(clan).set_capacity(c, 100));
+    load_game(c, 0);
+    bytes_at(c, RANK_COPY, RANK_BYTES)
+}
+
+/// Two soldiers of clan 0, an empty entry, and an archer of clan 3 at the end.
+const VETERANS: [u8; RANK_BYTES as usize] = {
+    let mut v = [0; RANK_BYTES as usize];
+    (v[1], v[3], v[4], v[38], v[39]) = (0x20, 0x20, 0xff, 3, 0x40);
+    v
+};
+
+#[test]
+fn c52_a_saved_skirmish_loses_the_veterans_of_a_campaign() {
+    use crate::rules::Profile::{Fixed, Original};
+    let mut none = VETERANS;
+    (none[0], none[1], none[2], none[3], none[38], none[39]) = (0xff, 0, 0xff, 0, 0xff, 0);
+    assert_eq!(veterans_after_a_load("c52-skirmish", crate::skirmish::MISSION, Fixed), none);
+    assert_eq!(veterans_after_a_load("c52-campaign", 5, Fixed), VETERANS, "the campaign keeps its own");
+    assert_eq!(veterans_after_a_load("c52-original", crate::skirmish::MISSION, Original), VETERANS);
 }
 
 /// The fill level of clan 2's store after a load of a game in which it has one with 70 goods (of 100),

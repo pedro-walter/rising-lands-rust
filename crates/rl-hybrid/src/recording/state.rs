@@ -9,6 +9,7 @@ use rl_game::bridge::{Apart, Bridge};
 use rl_game::input::group_press::GroupPress;
 use rl_game::layout::sound::{CD_TRACK, CD_TRACK_NUMBER};
 use rl_game::port::{F80, Fpu, Regs};
+use rl_game::savegame::extra::Extra;
 use rl_game::skirmish::Game;
 use rl_host::audio::{Kind, Voice};
 use rl_host::com::{Table, TableState};
@@ -259,7 +260,7 @@ fn host(core: &mut Core, cpu: Cpu, now: u32, o: &mut Out) {
     }
     o.num(*idle_frames);
     group_press.to_words().into_iter().for_each(|w| o.num(w));
-    let Apart { mark_ground, stuck_tasks, network_map } = bridge.state().apart();
+    let Apart { mark_ground, stuck_tasks, network_map, extra } = bridge.state().apart();
     mark_ground.iter().for_each(|g| o.bytes(g));
     o.list(stuck_tasks.iter(), |o, t| o.num(*t));
     o.num(match network_map {
@@ -267,6 +268,7 @@ fn host(core: &mut Core, cpu: Cpu, now: u32, o: &mut Out) {
         Game::Skirmish => 1,
         Game::Network => 2,
     });
+    o.bytes(&extra.to_bytes());
 }
 
 fn cpu_out(Cpu { regs, fpu }: Cpu, o: &mut Out) {
@@ -455,6 +457,7 @@ pub fn thaw(m: &mut dyn Driver, host: &[u8], ram: Fresh) -> Option<u32> {
         mark_ground: [i.bytes()?.to_vec(), i.bytes()?.to_vec(), i.bytes()?.to_vec()],
         stuck_tasks: i.list(In::num)?,
         network_map: *[Game::Other, Game::Skirmish, Game::Network].get(i.num::<usize>()?)?,
+        extra: Extra::from_bytes(i.bytes()?).ok().filter(|e| e.1.is_empty())?.0,
     };
     core.import_state();
     core.bridge.state_mut().set_apart(apart);

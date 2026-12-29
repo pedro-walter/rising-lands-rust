@@ -26,6 +26,7 @@ use rl_game::bridge::{Ref, State};
 use rl_game::input::group_press::GroupKey;
 use rl_game::port::{AiNotice, AiTick, Backend, Began, Ctx, F80, Fpu, GUARD_LEN, Poll, Port, Regs, RulesAhead};
 use rl_game::rules::Rules;
+use rl_game::savegame::extra::LeftOut;
 use rl_mem::STACK_TOP;
 use std::cell::Cell;
 use std::error::Error;
@@ -33,6 +34,8 @@ use std::path::Path;
 
 /// Stack of the game's coroutine: as a Linux main thread's.
 const STACK_SIZE: usize = 8 << 20;
+/// Told when a saved game has data of ours that is damaged or of a later build ([`LeftOut`]).
+const EXTRA_LEFT_OUT: &str = "Parte dos dados deste jogo salvo não pôde ser lida; a partida segue sem ela";
 
 /// The registers the game starts with (the CPU's reset values, ESP below the top of the stack).
 pub const RESET_REGS: Regs =
@@ -561,6 +564,14 @@ impl Backend for FlatBackend<'_, '_> {
 
     fn game_file(&mut self, path: &str) -> Option<Vec<u8>> {
         self.link.with(|st| crate::rules_ahead::file(&st.core, path))
+    }
+
+    fn extra_left_out(&mut self, why: LeftOut) {
+        self.link.with(|st| {
+            // Of a newer build, or damaged: the player should know that something is missing.
+            st.core.ui.toast(EXTRA_LEFT_OUT);
+            eprintln!("[save] data of ours behind the saved game is left out: {why:?}");
+        });
     }
 
     fn set_rules(&mut self, rules: Rules) {

@@ -42,6 +42,14 @@ const UNFINISHED: &str = ".new";
 /// sizes. A smaller file is a part of one.
 pub const LEAST: usize = 0x1d_0000;
 
+/// What our own data behind a saved game begin with (`rl_game::savegame::extra`, P6-41).
+pub const OWN_DATA: [u8; 8] = *b"RL+DATA\x1a";
+
+/// Where in a saved game they begin.
+pub fn own_data(save: &[u8]) -> Option<usize> {
+    save.windows(OWN_DATA.len()).position(|w| w == OWN_DATA)
+}
+
 /// A campaign: its folder, which is there once [`Campaign::store`] has run, and what `campaign.txt` says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Campaign {

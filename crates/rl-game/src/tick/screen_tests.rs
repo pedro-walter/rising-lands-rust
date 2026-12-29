@@ -478,6 +478,34 @@ fn a_defeat_is_told_where_the_texts_are_ours() {
     }
 }
 
+/// Fix C52: the first soldier trained in a skirmish is no veteran of the campaign played before.
+#[test]
+fn c52_a_skirmish_starts_without_the_veterans_of_a_campaign() {
+    use crate::layout::ranking::{RANK_BYTES, RANK_COPY};
+    use crate::rules::Profile;
+    for (profile, left) in [(Profile::Original, 40), (Profile::Fixed, 0)] {
+        let mut s = Stage::new(&format!("c52-start-{}", profile.name()), 2);
+        s.d.b.rules = profile.into();
+        std::fs::write(s.d.dir.join("net/CRANE.NET"), map_file()).unwrap();
+        let c = &mut s.ctx();
+        put_str(c, MAPS_DIR, "\\");
+        put_str(c, NET_EXTENSION, ".net");
+        before_the_map(c);
+        c.wr_bytes(RANK_COPY, &[0x20; RANK_BYTES as usize]);
+        c.wr_bytes(ITEMS_IN_AREA, &[9; 4]);
+        // How often a computer clan looks at its stock, builds and plans in its first phase.
+        crate::layout::ai::AI_PHASE_B.set(c, 0, 1000);
+        ai::init_phase_values(c);
+        crate::layout::ai::AI_ZONE_TABLE_A.set(c, 0, 1000);
+        skirmish::request(c, skirmish::Setup::parse("CRANE 1 easy").unwrap());
+        assert_eq!(s.tick(), GAME);
+        let c = &s.ctx();
+        assert!(skirmish::playing(c));
+        let there = (0..RANK_BYTES).filter(|i| c.rd8(RANK_COPY + i) == 0x20).count();
+        assert_eq!(there, left, "{}", profile.name());
+    }
+}
+
 /// The list of the pause menu: the three entries of a skirmish with a mission in their names.
 #[test]
 fn the_pause_menu_of_a_skirmish_does_not_speak_of_a_mission() {
