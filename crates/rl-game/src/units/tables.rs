@@ -248,10 +248,12 @@ mod tests {
             assert!(ctx.host().heap.size(p).is_some(), "{p:#x} is allocated before the call");
         }
 
+        crate::layout::units::Unit::at(3).set_tile(&mut ctx, 0x1234);
         free_tables(&mut ctx);
 
         for &p in &everything {
             assert_eq!(ctx.host().heap.size(p), None, "{p:#x} is freed");
         }
+        assert_eq!(ctx.rd16(units + 3 * 0x114 + 8), 0x1234, "the units are in their block for whoever gets it next");
     }
 }
