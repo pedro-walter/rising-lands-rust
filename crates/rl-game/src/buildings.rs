@@ -882,6 +882,7 @@ pub mod orders;
 pub mod overlay;
 pub mod pass;
 pub mod placement;
+pub mod rally;
 pub mod reset;
 pub mod rise;
 pub mod roster;
@@ -903,6 +904,8 @@ mod area_tests;
 mod orders_tests;
 #[cfg(test)]
 mod placement_tests;
+#[cfg(test)]
+mod rally_tests;
 #[cfg(test)]
 mod roster_tests;
 #[cfg(test)]

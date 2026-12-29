@@ -2,7 +2,7 @@ use super::*;
 use crate::core::{AsCore, rd_bytes, wr_bytes};
 use crate::flat::tests::flat;
 use rl_game::bridge::Apart;
-use rl_game::savegame::extra::TestQueue;
+use rl_game::buildings::rally::{Rally, Target};
 use rl_host::ddraw::NewSurface;
 use rl_host::dsound::{Format, NewBuffer};
 
@@ -71,7 +71,7 @@ fn fill(core: &mut Core) {
         mark_ground: [vec![1], vec![2, 2], vec![]],
         stuck_tasks: vec![4, 5],
         network_map: Game::Skirmish,
-        extra: Extra { test: vec![TestQueue { building: 7, units: vec![1, 2, 2] }] },
+        extra: Extra { rally: vec![Rally { building: 7, clan: 0, target: Target::Building { id: 2, tile: 0x102 } }] },
     });
     core.bridge.state_mut().rng.seed = 0x1234;
 }
@@ -151,7 +151,7 @@ fn a_check_sees_our_own_data_too() {
     let mut m = machine();
     m.step().unwrap();
     let before = super::super::hashes(m.core_mut());
-    m.core_mut().bridge.extra_mut().test.push(TestQueue { building: 1, units: vec![3] });
+    m.core_mut().bridge.extra_mut().rally.push(Rally { building: 1, clan: 0, target: Target::Tile(3) });
     let after = super::super::hashes(m.core_mut());
     assert!(before.state != after.state && before.screen == after.screen);
 }

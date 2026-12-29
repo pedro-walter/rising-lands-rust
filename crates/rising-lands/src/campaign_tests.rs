@@ -448,9 +448,10 @@ fn the_menus_are_where_a_campaign_is_left() {
 /// P6-41: the host's own saves have the data of ours, in a campaign and in a skirmish, and lose it with the game.
 #[test]
 fn a_checkpoint_and_an_autosave_have_the_data_of_ours() {
-    use rl_game::savegame::extra::{Extra, TestQueue};
+    use rl_game::buildings::rally::{Rally, Target};
+    use rl_game::savegame::extra::Extra;
     let mut r = run("own-data");
-    let extra = Extra { test: vec![TestQueue { building: 3, units: vec![5, 6] }] };
+    let extra = Extra { rally: vec![Rally { building: 3, clan: 0, target: Target::Tile(0x506) }] };
     let read = |r: &Run| -> Vec<Option<Extra>> {
         let mut v = Campaign::automatic(&r.user).saves(&r.user);
         v.sort_by_key(|s| s.kind);

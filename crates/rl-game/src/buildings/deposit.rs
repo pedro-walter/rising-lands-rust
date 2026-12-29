@@ -42,7 +42,11 @@ pub fn deliver(ctx: &mut Ctx, kind: u8, amount: u16, clan: u8, id: u16) {
                 b.set_link(ctx, n + 1);
             }
         } else {
-            crate::buildings::events::remove_building(ctx, id as u32);
+            let out = crate::buildings::events::remove_building(ctx, id as u32) as u16;
+            // Fix C54: the colonist the full farm sent out.
+            if out != 0xffff {
+                super::rally::go(ctx, id, out);
+            }
             let tile = b.tile(ctx).wrapping_add(0x200);
             scan::add_markers(ctx, tile, 1, 1);
         }

@@ -58,7 +58,7 @@ checksums CRC-32.
 * A section that this build does not know is left out, with a notice, and the next save is without it: kept, it would speak of a game that has gone on without it. The file itself stays as it is.
 * Damage anywhere (cut, a wrong checksum, a tag twice, a content that is none), or a later version: all of the block is left out, with a notice; the game loads. What follows the block is not looked at. A file cut within the first 8 bytes of the block loads without a notice.
 * A content that changes its form gets a new tag.
-* `TEST` is of the tests only: per line a building (u16), a count (u16) and that many bytes.
+* `RALY`, the rally points (C54, P6-77), 8 bytes each in the order of the buildings: the building (u16), its clan (u8), what the target is (u8: 0 a tile, 1 a building), the tile (`y<<8 | x`) or the building (u16), and the tile where that building stands (u16; 0 for a tile).
 
 ## TBD
 `.SND/.HED` (sound banks), `RISING.INI/.RUL/.SBL`, `EVENTS.INI`, `FONTE.FNT`,

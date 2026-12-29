@@ -542,6 +542,7 @@ fn step(ctx: &mut Ctx, entry: &Entry) {
     projectiles::tick_all(ctx);
     census::recount(ctx, entry.ebp);
     buildings::pass::tick_pass(ctx);
+    buildings::rally::step(ctx);
     research::lab_tick(ctx);
     players::pair_flags_tick(ctx);
     misc::periodic_tick(ctx);

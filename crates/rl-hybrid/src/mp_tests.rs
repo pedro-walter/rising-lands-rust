@@ -319,11 +319,12 @@ fn waits_hold_until_the_condition_is_met() {
 /// P6-41: what the game has besides its memory counts in both hashes, and only if there is something.
 #[test]
 fn the_hashes_see_what_is_not_in_memory() {
-    use rl_game::savegame::extra::{Extra, TestQueue};
+    use rl_game::buildings::rally::{Rally, Target};
+    use rl_game::savegame::extra::Extra;
     let mut c = traced_core();
     let hashes = |c: &Core| [state_hash(c), shared_hash(c)];
     let none = hashes(&c);
-    let queue = |building| Extra { test: vec![TestQueue { building, units: vec![1] }] };
+    let queue = |building| Extra { rally: vec![Rally { building, clan: 0, target: Target::Tile(1) }] };
     *c.bridge.extra_mut() = queue(1);
     let one = hashes(&c);
     // Also while guest memory holds the truth, as when a frame is hashed.

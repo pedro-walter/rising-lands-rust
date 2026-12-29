@@ -1,0 +1,145 @@
+# P6-77: rally points (C54) set and cleared by both players, under `fixed` with the resync off. Each has a barracks
+# (41 the host's, 39 the joiner's) and a farm (38, 40). A player's own orders (`rally`, and those poked in his command
+# record) are given on his side only; what a console changes (units, food for the farms, a training near its end) on both
+# sides at the same step. 1 The host's farm sends into his barracks, all others to tiles; colonists and trained units
+# come. 2 The joiner clears both and points his farm at his barracks; its last colonist is trained and stands beside it,
+# and the next one from the farm takes the empty barracks over. 3 The host takes his barracks down: its point goes at
+# once, his farm's when the next colonist comes out; the one after stays inside.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+200t:dbg:poke 498db4 123456789 4
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+255t:dbg:res all 5000 0
+255t:dbg:res all 5000 1
+257t:dbg:spawn 7 112 120 0
+258t:dbg:spawn 7 116 128 0
+259t:dbg:spawn 7 104 120 1
+260t:dbg:spawn 7 104 128 1
+261t:dbg:instant on
+262t:dbg:call 4454ce 1b 1 7872
+263t:dbg:call 4454ce 1c 4 8074
+264t:dbg:call 4454ce 1d 1 7864
+265t:dbg:call 4454ce 1e 4 8064
+330t:dbg:spawn 9 110 124 0
+331t:dbg:spawn 9 113 122 0
+332t:dbg:spawn 9 111 124 0
+333t:dbg:spawn 9 114 122 0
+334t:dbg:spawn 9 102 124 1
+335t:dbg:spawn 9 99 122 1
+336t:dbg:spawn 9 103 124 1
+337t:dbg:spawn 9 100 122 1
+340t:dbg:call 445b10 1f 29
+341t:dbg:call 445b10 20 29
+342t:dbg:call 445b10 21 26
+343t:dbg:call 445b10 22 26
+344t:dbg:call 445b10 23 27
+345t:dbg:call 445b10 24 27
+346t:dbg:call 445b10 25 28
+347t:dbg:call 445b10 26 28
+470t:dbg:rally 38 no 41
+472t:dbg:rally 41 124 120
+478t:dbg:rally
+480t:dbg:call 42340f 1 1 0 26
+480t:dbg:call 42340f 1 1 1 28
+481t:dbg:call 42340f 1 1 0 26
+481t:dbg:call 42340f 1 1 1 28
+482t:dbg:call 42340f 1 1 0 26
+482t:dbg:call 42340f 1 1 1 28
+483t:dbg:call 42340f 1 1 0 26
+483t:dbg:call 42340f 1 1 1 28
+484t:dbg:call 42340f 1 1 0 26
+484t:dbg:call 42340f 1 1 1 28
+500t:dbg:rally
+500t:dbg:ents
+500t:dbg:tab 4e19a0 276 60 deref
+510t:dbg:poke 12457df0 2686978 4
+514t:dbg:poke 12457df0 65553 4
+522t:dbg:poke 49cd88 1000000 4
+522t:dbg:poke 49cb60 1000000 4
+640t:dbg:rally
+640t:dbg:ents
+640t:dbg:tab 4e19a0 276 60 deref
+650t:dbg:call 42340f 1 1 0 26
+650t:dbg:call 42340f 1 1 1 28
+651t:dbg:call 42340f 1 1 0 26
+651t:dbg:call 42340f 1 1 1 28
+652t:dbg:call 42340f 1 1 0 26
+652t:dbg:call 42340f 1 1 1 28
+653t:dbg:call 42340f 1 1 0 26
+653t:dbg:call 42340f 1 1 1 28
+654t:dbg:call 42340f 1 1 0 26
+654t:dbg:call 42340f 1 1 1 28
+710t:dbg:rally 38 118 124
+720t:dbg:call 42340f 1 1 0 26
+720t:dbg:call 42340f 1 1 1 28
+721t:dbg:call 42340f 1 1 0 26
+721t:dbg:call 42340f 1 1 1 28
+722t:dbg:call 42340f 1 1 0 26
+722t:dbg:call 42340f 1 1 1 28
+723t:dbg:call 42340f 1 1 0 26
+723t:dbg:call 42340f 1 1 1 28
+724t:dbg:call 42340f 1 1 0 26
+724t:dbg:call 42340f 1 1 1 28
+730t:dbg:poke 12457df0 2686978 4
+734t:dbg:poke 12457df0 65553 4
+742t:dbg:poke 49cd88 1000000 4
+742t:dbg:poke 49cb60 1000000 4
+748t:dbg:ents
+749t:dbg:rally
+749t:dbg:ents
+749t:dbg:tab 4e19a0 276 60 deref
+750t:dbg:call 42340f 1 1 0 26
+750t:dbg:call 42340f 1 1 1 28
+751t:dbg:call 42340f 1 1 0 26
+751t:dbg:call 42340f 1 1 1 28
+752t:dbg:call 42340f 1 1 0 26
+752t:dbg:call 42340f 1 1 1 28
+753t:dbg:call 42340f 1 1 0 26
+753t:dbg:call 42340f 1 1 1 28
+754t:dbg:call 42340f 1 1 0 26
+754t:dbg:call 42340f 1 1 1 28
+900t:dbg:rally
+900t:dbg:ents
+900t:dbg:tab 4e19a0 276 60 deref
+905t:dbg:rally 38 no 41
+909t:dbg:rally
+910t:dbg:poke 12457df0 2686986 4
+915t:dbg:rally
+930t:dbg:call 42340f 1 1 0 26
+930t:dbg:call 42340f 1 1 1 28
+931t:dbg:call 42340f 1 1 0 26
+931t:dbg:call 42340f 1 1 1 28
+932t:dbg:call 42340f 1 1 0 26
+932t:dbg:call 42340f 1 1 1 28
+933t:dbg:call 42340f 1 1 0 26
+933t:dbg:call 42340f 1 1 1 28
+934t:dbg:call 42340f 1 1 0 26
+934t:dbg:call 42340f 1 1 1 28
+940t:dbg:rally
+950t:dbg:call 42340f 1 1 0 26
+950t:dbg:call 42340f 1 1 1 28
+951t:dbg:call 42340f 1 1 0 26
+951t:dbg:call 42340f 1 1 1 28
+952t:dbg:call 42340f 1 1 0 26
+952t:dbg:call 42340f 1 1 1 28
+953t:dbg:call 42340f 1 1 0 26
+953t:dbg:call 42340f 1 1 1 28
+954t:dbg:call 42340f 1 1 0 26
+954t:dbg:call 42340f 1 1 1 28
+1010t:dbg:rally
+1010t:dbg:ents
+1010t:dbg:tab 4e19a0 276 60 deref
+1018t:shot:$OUT/h-1.png
+1020t:quit

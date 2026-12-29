@@ -15,6 +15,7 @@ mission 1 briefing shows, and the game loads that map; checked for missions 3, 5
 | `ents` | list the entity table (buildings) |
 | `peek <hex> [n]`, `poke <hex> <v> [1\|2\|4]` | read/write guest memory |
 | `str <hex> <text>` | writes `text` (words joined by one space) and a 0 at that address, e.g. a path to pass to `call` |
+| `rally`, `rally <building> <x> <y>`, `rally <building> no <building>`, `rally <building> nada` | lists the rally points (C54, `fixed`), sets the one of a building of yours to a tile or a building, clears it; the order goes through your command record, so in a network game to everyone |
 | `clas` | the four player records: controller, ally mask (each clan has its own bit), attitude towards each clan |
 | `att <a> <b> [v]`, `ally <a> <b> [0\|1]` | read/set how much clan `a` likes `b` (-50..50), and clan `a`'s own ally bit for `b` |
 | `grudge <a> <b> <event>` | fire one of the 22 goodwill events (`a` feels it, `b` caused it); see `docs/AI.md` |
