@@ -47,9 +47,6 @@ pub const UNIT_BLOCKS_PTR: Global<u32> = Global::new(0x4e1924);
 /// Unit types are 0-25.
 pub const UNIT_TYPES: u32 = 26;
 
-/// [`Unit::state`] of an idle unit.
-pub const STATE_IDLE: u8 = 7;
-
 view! {
     /// A unit record, 0x114 bytes, in the table at [`UNITS_PTR`] ([`unit()`]). `docs/re/DEBUG.md`,
     /// `docs/re/THIEF.md`.
@@ -58,7 +55,7 @@ view! {
         owner: u8 @ 0x0,
         /// Unit type, 0-25 (`unit_stats` index).
         kind: u8 @ 0x1,
-        /// Action state ([`STATE_IDLE`]; the thief case is 0x17, `docs/re/THIEF.md`).
+        /// Action state (7 is idle; the thief case is 0x17, `docs/re/THIEF.md`).
         state: u8 @ 0x2,
         /// Slot count of the unit's member list, set by `units::clan_stats::set_list_slots`.
         list_slots: u16 @ 0xc,
