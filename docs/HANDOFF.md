@@ -7,10 +7,10 @@ the git log. Last updated 2026-12-29.
 
 * P6-72 (C52, custom games without the veterans of a campaign) is merged (2026-12-28). It left one thing unchecked: a network game may bring each machine's own veterans list (`batches/P6-72.md`).
 * P6-73 is merged (2026-12-29): GitHub CI, red since P6-50, is green on Windows and macOS. The relay kept a stuck pair for 30 s on Windows. Open: `Net::close` in `rl-net` may do the same there (`batches/P6-73.md`).
-* P6-69 (C51) and P6-71 (C53: barter between two players, in step on every machine) are merged (2026-12-29); C52 clears the veterans of a network game too (they did make it drift). **Four questions for the owner about barter** at the end of `batches/P6-71.md`; the behaviour is as near to the original as it can be until then.
+* P6-69 (C51) and P6-71 (C53: barter between two players, in step on every machine) are merged (2026-12-29); C52 clears the veterans of a network game too (they did make it drift). The owner's answers about barter are in `batches/P6-79.md`; one is open (does the whole hangar go over?).
 * `rl-tool mp-pair`: `ai-long` and `ai-places` need `--timeout 3600` on a busy machine.
 * The branches of finished batches are deleted (2026-12-29).
-* **Resumed by the owner (2026-12-29)**, two agents at a time, cloud off, what blocks is left for the next thing. P6-73, P6-69, P6-71 and P6-75 (preparation for the units; its Result says what the move needs) are done, P6-74 (autosave in custom games; two questions at its end) too; P6-76 and P6-77 are being worked on, then P6-78.
+* **Resumed by the owner (2026-12-29)**, two agents at a time, cloud off, what blocks is left for the next thing. P6-73, P6-69, P6-71 and P6-75 (preparation for the units; its Result says what the move needs) are done, P6-74 (autosave in custom games) too; P6-76 and P6-77 are being worked on, then P6-79 and P6-78.
 * The game files are not at the same place on every computer: `[game]` in `~/.config/rising-lands/queue.toml` says where; the queue uses it when `RL_INSTALL` and `RL_DISC` are not set.
 
 On master today: P6-55, 56 (playtest fixes, calmer waves), 45 (mods), 58 (second freeze, guard, stores after a load), 53 (study), 44 (campaign folders, autosave), 16 (fixtures through the bridge),

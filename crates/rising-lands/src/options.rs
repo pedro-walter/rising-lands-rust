@@ -71,7 +71,7 @@ impl Row {
         match self {
             Row::Rules => RULES_NOTE,
             Row::C40 => "Sim: só monstros vivos impedem novas ondas - mais difícil no fim da missão",
-            Row::Autosave => "Grava a campanha sozinho de tempos em tempos - os três últimos ficam guardados",
+            Row::Autosave => "Grava o jogo sozinho de tempos em tempos - os três últimos ficam guardados",
             Row::Record => "Para assistir depois em GRAVAÇÕES: as cinco últimas - vale a partir da próxima partida",
             _ => "",
         }
