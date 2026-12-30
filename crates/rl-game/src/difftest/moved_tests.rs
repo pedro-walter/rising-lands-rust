@@ -5,6 +5,7 @@ use super::*;
 use crate::layout::buildings::{Building, ClanList};
 use crate::layout::players::LocalClan;
 use crate::layout::projectiles::{PROJECTILES_PTR, Projectile};
+use crate::layout::units::{UNITS_PTR, Unit};
 use crate::port::port;
 use std::collections::BTreeMap;
 
@@ -328,6 +329,58 @@ fn a_port_that_still_uses_a_building_in_memory_fails() {
     assert!(r.writes.is_empty() && r.moved.len() == 2 && r.moved[0].contains("`buildings.records`"), "{r}");
 }
 
+// ---------------------------------------------------------------- the units
+
+const UNITS: u32 = 0x1080_0000;
+
+/// Raises the rations of unit AX and gives back the address of its load.
+#[port(0x713c, abi = "eax=slot:u16 -> eax")]
+fn feeds_a_unit(ctx: &mut Ctx, slot: u16) -> crate::groups::List {
+    let u = Unit::at(slot as u32);
+    let v = u.rations(ctx);
+    u.set_rations(ctx, v.wrapping_add(1));
+    u.load()
+}
+
+/// The address of a unit's list, given or returned, is made with the pointer that the fixture has.
+#[test]
+fn a_unit_s_address_goes_out_by_the_pointer() {
+    let at = UNITS + 7 * 0x114;
+    let run = |to: u32| {
+        let mut f = fixture(0x713c, 7, &[(UNITS_PTR.addr, &UNITS.to_le_bytes()), (at + 4, &[1, 0])], &[(at + 4, &[2])]);
+        f.exit.eax = to;
+        check(&State::default(), &f)
+    };
+    let r = run(at + 0xa);
+    assert!(r.passed(), "{r}");
+    assert_eq!(run(at).regs, [("eax", at, at + 0xa)]);
+}
+
+/// Reads and writes a unit where the original has it.
+#[port(0x7140, abi = "")]
+fn changes_a_unit_at_the_old_place(ctx: &mut Ctx) {
+    let at = Unit::at(7).address(ctx) + 4;
+    let v = ctx.rd16(at);
+    ctx.wr16(at, v + 1);
+}
+
+#[test]
+fn a_port_that_still_uses_a_unit_in_memory_fails() {
+    let at = UNITS + 7 * 0x114 + 4;
+    let reads: &[(u32, &[u8])] = &[(UNITS_PTR.addr, &UNITS.to_le_bytes()), (at, &[1, 0])];
+    let r = check(&State::default(), &fixture(0x7140, 0, reads, &[(at, &[2])]));
+    assert!(r.writes.is_empty() && r.moved.len() == 2 && r.moved[0].contains("`units.records`"), "{r}");
+}
+
+/// A list in the heap that is no unit's: the port does not read the pointer of the unit table, as the original does not.
+#[test]
+fn a_list_elsewhere_in_the_heap_needs_no_unit_table() {
+    let mut f = fixture(0x447107, UNITS + 0x20, &[(UNITS + 0x20, &[3, 0])], &[]);
+    f.exit.eax = UNITS + 3;
+    let r = check(&State::default(), &f);
+    assert!(r.passed(), "{r}");
+}
+
 // ---------------------------------------------------------------- the recorded fixtures
 
 thread_local! {
@@ -335,7 +388,7 @@ thread_local! {
 }
 
 /// The moved fields, and their size where there is a block. Not the seed: every call that draws has it.
-const FIELDS: [(&str, u32); 12] = [
+const FIELDS: [(&str, u32); 13] = [
     (FIELD, LEN),
     ("economy.stock", 0x80),
     ("economy.storage", 24),
@@ -348,6 +401,7 @@ const FIELDS: [(&str, u32); 12] = [
     ("players.new game, local clan", 4),
     ("buildings.records", Building::COUNT * Building::STRIDE),
     ("buildings.lists by clan", ClanList::COUNT * ClanList::STRIDE),
+    ("units.records", Unit::COUNT * Unit::STRIDE),
 ];
 
 /// Does what the original did, by the fixture: moved state in the struct, the rest in memory.

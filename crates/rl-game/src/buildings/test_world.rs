@@ -88,9 +88,9 @@ pub fn house(ctx: &mut Ctx, id: u16, owner: u8, kind: u8, tile: u16) -> Building
     b
 }
 
-/// The address of the group list of a building.
-pub fn list(b: Building) -> u32 {
-    b.members().address()
+/// The group list of a building.
+pub fn list(b: Building) -> List {
+    b.members()
 }
 
 /// A unit of `owner` and `kind` on `tile` that is in the group list of the building (kind 1).
@@ -102,8 +102,7 @@ pub fn member(ctx: &mut Ctx, b: Building, slot: u16, kind: u8, tile: u16) -> Uni
 }
 
 /// The entries of the group list at `at`, as (kind, value).
-pub fn entries(ctx: &mut Ctx, at: u32) -> Vec<(u8, u16)> {
-    let list = List::from_address(at);
+pub fn entries(ctx: &mut Ctx, list: List) -> Vec<(u8, u16)> {
     let n = groups::len(ctx, list);
     (0..n).map(|i| (groups::kind_at(ctx, list, i) as u8, groups::value_at(ctx, list, i) as u16)).collect()
 }

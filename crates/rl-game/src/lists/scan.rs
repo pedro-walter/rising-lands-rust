@@ -274,14 +274,12 @@ pub fn all_of_5_6_7_0d(ctx: &mut Ctx, eax: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::units::UNITS_PTR;
     use crate::port::testing::FlatBackend;
 
     /// Puts units `(slot, kind, state)` on list 0 of a flat memory.
     fn setup(units: &[(u16, u8, u8)]) -> FlatBackend {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        UNITS_PTR.set(&mut ctx, 0x40_5000);
         let list = UnitList::at(0);
         list.set_len(&mut ctx, units.len() as u16);
         for (i, &(slot, kind, state)) in units.iter().enumerate() {

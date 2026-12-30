@@ -101,7 +101,6 @@ fn target_distance(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::units::UNITS_PTR;
     use crate::port::testing::FlatBackend;
 
     const OCC: u32 = 0x70_0000;
@@ -119,7 +118,6 @@ mod tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         crate::players::alloc_players(&mut ctx);
-        UNITS_PTR.set(&mut ctx, 0x64_0000);
         TILE_OCCUPANT_PTR.set(&mut ctx, OCC);
         put(&mut ctx, 1, 0, 0, 0x0202);
         unit(&ctx, 1).set_range(&mut ctx, 3);

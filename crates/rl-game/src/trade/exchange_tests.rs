@@ -4,15 +4,12 @@ use crate::layout::ai::AiClanB;
 use crate::layout::buildings::Building;
 use crate::layout::economy::{FOOD, METAL_SCRAPS, STONE, stock};
 use crate::layout::trade::*;
-use crate::layout::units::{UNITS_PTR, Unit, unit};
+use crate::layout::units::{Unit, unit};
 use crate::port::Mem;
 use crate::port::testing::FlatBackend;
 
-const UNITS: u32 = 0x0080_0000;
-
 /// A building in slot 3 of clan 1 with the given unit slots as group entries of kind 1.
 fn building_with(ctx: &mut crate::port::Ctx, members: &[(u16, u8)]) -> List {
-    UNITS_PTR.set(ctx, UNITS);
     for i in 0..10 {
         ctx.wr16(SLOTS + 0x14 + i * 2, 0xffff);
     }
@@ -22,7 +19,7 @@ fn building_with(ctx: &mut crate::port::Ctx, members: &[(u16, u8)]) -> List {
     for (id, kind) in members {
         crate::groups::add(ctx, list, 1, *id);
         unit(ctx, *id as u32).set_kind(ctx, *kind);
-        Unit::in_table(UNITS, *id as u32).set_squad(ctx, 0xffff_ffff);
+        Unit::at(*id as u32).set_squad(ctx, 0xffff_ffff);
     }
     list
 }

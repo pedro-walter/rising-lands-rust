@@ -313,7 +313,7 @@ pub fn draw_member_rows(ctx: &mut Ctx, x: u32, y: u32, ebx: u32) {
         ctx.wr32(esp + 0x14, y);
         let list = buildings::field_0c_addr(ctx, id);
         let n = list.slots(ctx);
-        ctx.wr32(esp + 0xc, (list.address() & 0xffff_0000) | n as u32);
+        ctx.wr32(esp + 0xc, (list.address(ctx) & 0xffff_0000) | n as u32);
         let (mut x, mut y) = (x, y);
         let mut i: u32 = 0;
         ctx.wr32(esp + 0x1c, i);
@@ -711,12 +711,11 @@ mod tests {
     use super::*;
     use crate::layout::research::DISCOVERIES_THIS_MISSION;
     use crate::layout::sprites::{SCREEN_BUFFER, SCREEN_STRIDE, SPRITE_TABLE, TINT_TABLES, VIEW_RECT};
-    use crate::layout::units::{UNITS_PTR, Unit, UnitStats};
+    use crate::layout::units::{Unit, UnitStats};
     use crate::port::testing::{FlatBackend, clear_screen as clear, drawn, sprite_screen};
 
     const SCREEN: u32 = 0x0070_0000;
     const STRIDE: u32 = 800;
-    const UNITS: u32 = 0x0080_0000;
 
     /// One-pixel sprites for every index the marks use, each drawing its low index byte, a
     /// full-screen clip rectangle and two units of clan 1: slot 0 of type 9, slot 1 of type 3.
@@ -743,10 +742,9 @@ mod tests {
         for (i, v) in [0u16, 599, 0, 799].into_iter().enumerate() {
             ctx.wr16(VIEW_RECT + i as u32 * 2, v);
         }
-        UNITS_PTR.set(ctx, UNITS);
         for (slot, kind) in [(0u32, 9u8), (1, 3)] {
-            Unit::in_table(UNITS, slot).set_owner(ctx, 1);
-            Unit::in_table(UNITS, slot).set_kind(ctx, kind);
+            Unit::at(slot).set_owner(ctx, 1);
+            Unit::at(slot).set_kind(ctx, kind);
         }
         // Type 3 is idle at word 7, type 9 at word 0.
         UnitStats::at(3).set_max_health(ctx, 7);
@@ -805,7 +803,7 @@ mod tests {
         building(&mut ctx, &[0, 1]);
         EXTENT_ADJUST.set(&mut ctx, 3);
         // Unit 1 busy: its word at +0x9a differs from its type's word.
-        Unit::in_table(UNITS, 1).set_health(&mut ctx, 5);
+        Unit::at(1).set_health(&mut ctx, 5);
         draw_workers(&mut ctx, 10, 20, 0);
         // First row: the idle type 9 unit; the extent of kind 0 is 0, so no padding.
         assert_ne!(pixel(&ctx, 10, 20), 0);
@@ -820,7 +818,7 @@ mod tests {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
         setup(&mut ctx);
-        let list = Unit::in_table(UNITS, 0).load();
+        let list = Unit::at(0).load();
         // Entries: kind 2 (value 1), kind 3, kind 2 (value 2), kind 1.
         list.set_slots(&mut ctx, 4);
         for (i, (k, v)) in [(2u8, 1u16), (3, 0), (2, 2), (1, 0)].into_iter().enumerate() {

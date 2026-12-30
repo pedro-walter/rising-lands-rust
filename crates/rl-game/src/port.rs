@@ -115,9 +115,10 @@ pub fn read_stack<T: FromReg>(m: &(impl Mem + ?Sized), addr: u32) -> u32 {
     }
 }
 
-/// Converts a result to a register value: unsigned types zero-extend, signed ones sign-extend.
+/// Converts a result to a register value: unsigned types zero-extend, signed ones sign-extend. The way back of
+/// [`FromReg::from_call`]: the address of what is in a heap table needs the table's pointer.
 pub trait IntoReg {
-    fn into_reg(self) -> u32;
+    fn into_call(self, ctx: &Ctx) -> u32;
 }
 
 /// The value of an `edx:eax` output.
@@ -134,7 +135,7 @@ macro_rules! reg_int {
             }
         }
         impl IntoReg for $t {
-            fn into_reg(self) -> u32 {
+            fn into_call(self, _: &Ctx) -> u32 {
                 self as $wide as u32
             }
         }
@@ -149,7 +150,7 @@ impl FromReg for bool {
 }
 
 impl IntoReg for bool {
-    fn into_reg(self) -> u32 {
+    fn into_call(self, _: &Ctx) -> u32 {
         self as u32
     }
 }
@@ -946,6 +947,8 @@ pub mod testing {
         /// The state that structs own. `mem` holds nothing of it, but within [`Ctx::with_memory`].
         pub state: State,
         in_memory: bool,
+        /// [`FlatBackend::place_units`] has run.
+        has_units: bool,
         /// The x87 state ports see (`fninit` state by default).
         pub fpu: Fpu,
         /// The rules profile (`original` by default).
@@ -1024,13 +1027,30 @@ pub mod testing {
             self
         }
 
+        /// The unit table: a block of its own and empty records, as the game has it from its start. The block is 22 MB
+        /// from the heap's start, behind what a test allocates: the addresses of that stay as they are without it.
+        fn place_units(&mut self) {
+            use crate::layout::units::{UNITS_PTR, Unit, UnitRecord};
+            if std::mem::replace(&mut self.has_units, true) {
+                return;
+            }
+            let len = Unit::COUNT * Unit::STRIDE;
+            let p = rl_mem::HEAP_BASE + 0x160_1230;
+            self.heap.sizes.insert(p, len);
+            UNITS_PTR.set(&mut self.mem, p);
+            let empty = UnitRecord::from_bytes(&[0; Unit::STRIDE as usize]);
+            self.state.units.own_mut().records = vec![empty; Unit::COUNT as usize];
+        }
+
         /// A context as if a port had been entered with ESP near the top of the guest stack.
         pub fn ctx(&mut self) -> Ctx<'_> {
+            self.place_units();
             Ctx::new(self, rl_mem::STACK_TOP - 0x100)
         }
 
         /// [`FlatBackend::ctx`] for a resumable port ([`Resumable::enter`]).
         pub fn resumable_ctx(&mut self) -> Ctx<'_> {
+            self.place_units();
             Ctx::resumable(self, rl_mem::STACK_TOP - 0x100)
         }
     }
@@ -1095,11 +1115,13 @@ pub mod testing {
     impl FlatBackend {
         /// The big tables that structs own are used at their old place within [`Ctx::with_memory`] only.
         fn guard(&self, addr: u32, len: usize) {
+            if self.in_memory {
+                return;
+            }
             let old = crate::layout::buildings::in_old_tables(addr, len as u32);
-            assert!(
-                self.in_memory || !old,
-                "{addr:#x} +{len:#x} is the old place of the buildings or the clans' lists"
-            );
+            assert!(!old, "{addr:#x} +{len:#x} is the old place of the buildings or the clans' lists");
+            let old = !self.state.units.freed && crate::units::table::in_old_table(&self.mem, addr, len as u32);
+            assert!(!old, "{addr:#x} +{len:#x} is the old place of the units");
         }
     }
 
@@ -1511,9 +1533,11 @@ mod tests {
         assert_eq!(read_stack::<bool>(&m, 0x1000), 0x4433_2211, "a bool reads the whole slot");
         assert!(bool::from_reg(0x100));
         assert!(!bool::from_reg(0));
-        assert_eq!((true.into_reg(), false.into_reg()), (1, 0));
-        assert_eq!((-2i8).into_reg(), 0xffff_fffe, "signed types sign-extend");
-        assert_eq!(0xfeu8.into_reg(), 0xfe);
+        let mut b = testing::FlatBackend::default();
+        let ctx = b.ctx();
+        assert_eq!((true.into_call(&ctx), false.into_call(&ctx)), (1, 0));
+        assert_eq!((-2i8).into_call(&ctx), 0xffff_fffe, "signed types sign-extend");
+        assert_eq!(0xfeu8.into_call(&ctx), 0xfe);
         assert_eq!(u8::from_reg(0x1234), 0x34, "truncating, as reading al does");
         assert_eq!((-1i64).into_reg64(), u64::MAX);
         assert_eq!(7u64.into_reg64(), 7);

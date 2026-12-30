@@ -248,9 +248,7 @@ mod tests {
     use crate::port::testing::FlatBackend;
 
     fn setup() -> FlatBackend {
-        let mut b = FlatBackend::default();
-        UNITS_PTR.set(&mut b.mem, 0x0100_1234);
-        b
+        FlatBackend::default()
     }
 
     #[test]
@@ -263,11 +261,13 @@ mod tests {
         u.set_byte_94(&mut ctx, 9);
         u.set_state(&mut ctx, 7);
         u.set_owner(&mut ctx, 2);
-        assert_eq!(tile_reg(&mut ctx, 3), 0x0100_0a05);
-        assert_eq!(tile_7c_reg(&mut ctx, 3), 0x0100_0b06);
-        assert_eq!(byte_94_reg(&mut ctx, 3), 0x0100_1209);
+        let table = UNITS_PTR.get(&ctx);
+        assert_ne!(table & 0xffff, 0);
+        assert_eq!(tile_reg(&mut ctx, 3), table & 0xffff_0000 | 0x0a05);
+        assert_eq!(tile_7c_reg(&mut ctx, 3), table & 0xffff_0000 | 0x0b06);
+        assert_eq!(byte_94_reg(&mut ctx, 3), table & !0xff | 9);
         assert_eq!((state(&mut ctx, 3), owner(&mut ctx, 3), in_use(&mut ctx, 3)), (7, 2, 1));
-        assert_eq!(state_reg(&mut ctx, 3), 0x0100_1207);
+        assert_eq!(state_reg(&mut ctx, 3), table & !0xff | 7);
     }
 
     #[test]

@@ -71,7 +71,7 @@ fn kill_body(ctx: &mut Ctx, slot: u16) {
                 let key = (r.kind(ctx) as u32) << 16 | 0x500;
                 ctx.call(
                     0x48aa79,
-                    Regs { eax: 0x50, edx: key, ebx: r.sound_address(), ecx: 0, ..Regs::default() },
+                    Regs { eax: 0x50, edx: key, ebx: r.sound_address(ctx), ecx: 0, ..Regs::default() },
                     &[loudness],
                 );
             }
@@ -386,7 +386,7 @@ fn move_tick_body(ctx: &mut Ctx, slot: u16) {
             let key = (r.kind(ctx) as u32) << 16 | 0x800;
             ctx.call(
                 0x48aa79,
-                Regs { eax: 0x50, edx: key, ebx: r.sound_address(), ecx: 1, ..Regs::default() },
+                Regs { eax: 0x50, edx: key, ebx: r.sound_address(ctx), ecx: 1, ..Regs::default() },
                 &[loudness],
             );
         }
@@ -575,7 +575,7 @@ fn tick_timer_body(ctx: &mut Ctx, slot: u16) {
                 let key = (r.kind(ctx) as u32) << 16 | 0xc00;
                 ctx.call(
                     0x48aa79,
-                    Regs { eax: 0x50, edx: key, ebx: r.sound_address(), ..Regs::default() },
+                    Regs { eax: 0x50, edx: key, ebx: r.sound_address(ctx), ..Regs::default() },
                     &[loudness],
                 );
             }

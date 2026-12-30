@@ -340,7 +340,7 @@ pub fn unit_retarget(ctx: &mut Ctx, slot: u32) -> u32 {
         let unit = units::unit(ctx, slot);
         let squad = Squad::at(unit.squad(ctx));
         if squad.addr == 0 {
-            return unit.address();
+            return unit.address(ctx);
         }
         let found = if squad.dc(ctx) == -1 {
             0xffff

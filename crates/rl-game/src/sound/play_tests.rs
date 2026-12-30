@@ -285,7 +285,7 @@ fn an_extra_index_is_free_until_its_channel_plays_and_after_it_stopped() {
     let own = play_new(c, 0, K1, 0x80);
     assert_eq!(c.rd32(own), 0, "channel 0 plays for another");
     for _ in 0..40 {
-        let at = free_extra_index(c).unwrap().address();
+        let at = free_extra_index(c).unwrap().address(c);
         assert_eq!((at, c.rd32(at)), (EXTRA_INDEXES.at(0), u32::MAX));
         assert_eq!(start_channel(c, K2, BANK, IndexPlace::At(at), 0, 0x80), 1);
         assert_eq!(free_extra_index(c), Some(IndexPlace::At(EXTRA_INDEXES.at(1))), "taken while it waits");
@@ -299,7 +299,7 @@ fn an_extra_index_is_free_until_its_channel_plays_and_after_it_stopped() {
         assert_eq!((PAIRS_A_TOP.get(c), mixer.lock().unwrap().voices.len()), (0, 1), "the other goes on");
     }
     // A sound that the bank does not have takes no channel; an index beyond the records is free too.
-    let at = free_extra_index(c).unwrap().address();
+    let at = free_extra_index(c).unwrap().address(c);
     assert_eq!(start_channel(c, 0x7777, BANK, IndexPlace::At(at), 0, 0x80), 0);
     assert_eq!((c.rd32(at), free_extra_index(c)), (u32::MAX, Some(IndexPlace::At(at))));
     // Nor does a channel hold it that is not in use, whatever its record still says.
@@ -308,7 +308,7 @@ fn an_extra_index_is_free_until_its_channel_plays_and_after_it_stopped() {
     assert_eq!((Channel::at(1).used(c), free_extra_index(c)), (0, Some(IndexPlace::At(at))));
     // All four play: none is left.
     for i in 0..4 {
-        let at = free_extra_index(c).unwrap().address();
+        let at = free_extra_index(c).unwrap().address(c);
         assert_eq!(at, EXTRA_INDEXES.at(i));
         assert_eq!(start_channel(c, K2, BANK, IndexPlace::At(at), 0, 0x80), 1);
     }

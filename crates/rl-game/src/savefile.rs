@@ -9,7 +9,7 @@ use crate::layout::map::{
 };
 use crate::layout::messages::{MSG_FULL, MSG_READ, MSG_WRITE};
 use crate::layout::players::Thefts;
-use crate::layout::units::{UNIT_BLOCKS_PTR, UnitStats, unit};
+use crate::layout::units::{UNIT_BLOCKS_PTR, Unit, UnitStats, unit};
 use crate::port::{Ctx, Mem, port};
 use crate::rules::Fix;
 use rl_mem::Global;
@@ -270,19 +270,18 @@ pub fn read_units(ctx: &mut Ctx) {
     ctx.with_stack(0xc, |ctx, esp| {
         read(ctx, esp + 4, 2);
         read(ctx, esp + 8, 2);
-        let mut n: u16 = 0;
-        while n < ctx.rd16(esp + 4) {
-            read(ctx, esp, 2);
-            let slot = ctx.rd16(esp) as u32;
-            let at = unit(ctx, slot);
-            let size = ctx.rd16(esp + 8) as u32;
-            read(ctx, at.address(), size);
-            let at = unit(ctx, slot);
-            at.set_list_flag(ctx, 0);
-            at.set_attack_tick(ctx, 0);
-            at.set_sound(ctx, 0xffff_ffff);
-            n = n.wrapping_add(1);
-        }
+        // The host's file calls know only addresses, so all of it is one `with_memory`: one per unit takes too long.
+        ctx.with_memory(|ctx| {
+            let mut n: u16 = 0;
+            while n < ctx.rd16(esp + 4) {
+                read(ctx, esp, 2);
+                let u = Unit::at(ctx.rd16(esp) as u32);
+                let (at, size) = (u.address(ctx), ctx.rd16(esp + 8) as u32);
+                read(ctx, at, size);
+                u.reset_loaded_in_memory(ctx);
+                n = n.wrapping_add(1);
+            }
+        });
     });
     for i in 0..UNIT_SLOTS {
         let block = ctx.rd32(UNIT_BLOCKS_PTR.get(ctx).wrapping_add(i * 4));
@@ -312,19 +311,27 @@ pub fn read_units_resetting(ctx: &mut Ctx) {
         }
         read(ctx, esp + 4, 2);
         read(ctx, esp, 2);
-        let mut n: u16 = 0;
-        while n < ctx.rd16(esp + 4) {
-            read(ctx, esp + 8, 2);
-            let slot = ctx.rd16(esp + 8);
-            let at = unit(ctx, slot as u32);
-            read(ctx, at.address(), 0x8c);
-            seek(ctx, 0x200, 1);
-            let at = unit(ctx, slot as u32);
-            let size = ctx.rd16(esp) as u32;
-            read(ctx, at.address().wrapping_add(0x8c), size.wrapping_sub(0x28c));
-            let cleared = if ctx.rules().has(Fix::C35) { slot } else { n };
-            let counted = unit(ctx, cleared as u32);
-            counted.set_list_flag(ctx, 0);
+        // First all the records, in one `with_memory` for the file calls, then what is set in each, in the structs. The
+        // original does both unit by unit; nothing that is set depends on another unit.
+        let slots = ctx.with_memory(|ctx| {
+            let mut slots = Vec::new();
+            let mut n: u16 = 0;
+            while n < ctx.rd16(esp + 4) {
+                read(ctx, esp + 8, 2);
+                let slot = ctx.rd16(esp + 8);
+                let at = Unit::at(slot as u32).address(ctx);
+                read(ctx, at, 0x8c);
+                seek(ctx, 0x200, 1);
+                let size = ctx.rd16(esp) as u32;
+                read(ctx, at.wrapping_add(0x8c), size.wrapping_sub(0x28c));
+                let cleared = if ctx.rules().has(Fix::C35) { slot } else { n };
+                Unit::at(cleared as u32).clear_list_flag_in_memory(ctx);
+                slots.push(slot);
+                n = n.wrapping_add(1);
+            }
+            slots
+        });
+        for slot in slots {
             if crate::units::records::in_use(ctx, slot) != 0 {
                 crate::units::init::init_fields(ctx, slot);
                 let u = unit(ctx, slot as u32);
@@ -363,7 +370,6 @@ pub fn read_units_resetting(ctx: &mut Ctx) {
                     u.set_owner(ctx, 4);
                 }
             }
-            n = n.wrapping_add(1);
         }
     });
 }
@@ -407,25 +413,20 @@ pub fn read_route_state(ctx: &mut Ctx, flag: u32) {
 #[port(0x46b119, frame = 0x1c, abi = "", check = 0x3757_0459, clobbers = "eax, eflags")]
 pub fn write_units(ctx: &mut Ctx) {
     ctx.with_stack(0x1c, |ctx, esp| {
-        let mut count: u32 = 0;
-        for i in 0..UNIT_SLOTS {
-            if crate::units::records::in_use(ctx, i as u16) != 0 {
-                count += 1;
-            }
-        }
-        ctx.wr32(esp + 4, count);
+        // The file calls need the records in memory, `in_use` in the structs.
+        let used: Vec<u32> = (0..UNIT_SLOTS).filter(|&i| crate::units::records::in_use(ctx, i as u16) != 0).collect();
+        ctx.wr32(esp + 4, used.len() as u32);
         write(ctx, esp + 4, 2);
         ctx.wr32(esp, 0x114);
         write(ctx, esp, 2);
-        for i in 0..UNIT_SLOTS {
-            if crate::units::records::in_use(ctx, i as u16) != 0 {
+        ctx.with_memory(|ctx| {
+            for i in used {
                 ctx.wr32(esp + 8, i);
                 write(ctx, esp + 8, 2);
-                let at = unit(ctx, i).address();
-                let size = ctx.rd16(esp) as u32;
+                let (at, size) = (Unit::at(i).address(ctx), ctx.rd16(esp) as u32);
                 write(ctx, at, size);
             }
-        }
+        });
     });
     for i in 0..UNIT_SLOTS {
         let block = ctx.rd32(UNIT_BLOCKS_PTR.get(ctx).wrapping_add(i * 4));
@@ -439,7 +440,6 @@ pub(crate) mod file_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::units::UNITS_PTR;
     use crate::port::testing::FlatBackend;
 
     /// The routine runtime a stream call needs (the lock routines and the error record are the
@@ -464,7 +464,6 @@ mod tests {
         let f = refusing_file(&mut ctx);
         let flags = |ctx: &Ctx| ctx.rd8(f + 0xc);
         let clear = |ctx: &mut Ctx| ctx.wr8(f + 0xc, 0);
-        UNITS_PTR.set(&mut ctx, 0x41_0000);
         UNIT_BLOCKS_PTR.set(&mut ctx, 0x4f_0000);
         let sections: [fn(&mut Ctx); 6] = [write_messages, read_messages, write_map, read_map, write_units, read_units];
         for section in sections {

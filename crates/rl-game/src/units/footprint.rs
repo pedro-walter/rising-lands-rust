@@ -462,7 +462,6 @@ fn hostile(ctx: &mut Ctx, a: u8, b: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::units::UNITS_PTR;
     use crate::port::testing::FlatBackend;
 
     #[test]
@@ -481,7 +480,6 @@ mod tests {
     fn clear_line_is_immediate_for_the_unblocked_types() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        UNITS_PTR.set(&mut ctx, 0x40_5000);
         unit(&ctx, 3).set_kind(&mut ctx, 0x16);
         assert_eq!(clear_line(&mut ctx, 0x0007_0003, 5, 0, 0), 0x0007_0501);
     }

@@ -137,7 +137,6 @@ mod tests {
     #[test]
     fn rebuild_keeps_the_top_five_per_owner() {
         let mut b = FlatBackend::default();
-        UNITS_PTR.set(&mut b.mem, 0x0100_0000);
         let mut ctx = b.ctx();
         // Eight units of owner 1 with values 10..17; unit 8 is idle (state 4).
         for i in 1..=8u32 {

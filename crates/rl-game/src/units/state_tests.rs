@@ -4,15 +4,12 @@ use crate::layout::units::{UNITS_PTR, Unit, UnitStats};
 use crate::port::Mem;
 use crate::port::testing::FlatBackend;
 
-const TABLE: u32 = 0x0064_0000;
-
 fn setup(b: &mut FlatBackend) {
-    let mut ctx = b.ctx();
-    UNITS_PTR.set(&mut ctx, TABLE);
+    let _ctx = b.ctx();
 }
 
 fn r(slot: u32) -> Unit {
-    Unit::in_table(TABLE, slot)
+    Unit::at(slot)
 }
 
 #[test]
@@ -86,11 +83,12 @@ fn table_lookups_keep_the_upper_register_bytes() {
     ctx.wr8(0x0071_0100 + 5, 0x42);
     assert_eq!(clan_type_byte(&mut ctx, 2, 5), 0x0071_0142);
     r(3).set_rank_value(&mut ctx, 0xe0);
-    assert_eq!(unit_rank_class(&mut ctx, 3), 0x0064_0007);
+    let table = UNITS_PTR.get(&ctx);
+    assert_eq!(unit_rank_class(&mut ctx, 3), table & !0xff | 7);
     ctx.wr16(UNIT_PAIR_WORDS + 2 * 52 + 3 * 2, 0xbeef);
     assert_eq!(pair_word(&mut ctx, 2, 3), 0xbeef);
     r(3).set_health(&mut ctx, 0x1234);
-    assert_eq!(word_9a(&mut ctx, 3), 0x0064_1234);
+    assert_eq!(word_9a(&mut ctx, 3), table & 0xffff_0000 | 0x1234);
     set_word_9a(&mut ctx, 3, 9);
     assert_eq!(r(3).health(&ctx), 9);
     set_facing(&mut ctx, 3, 6);

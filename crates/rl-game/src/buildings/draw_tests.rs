@@ -5,11 +5,9 @@ use super::draw::*;
 use crate::layout::buildings::{Building, BuildingFootprint};
 use crate::layout::map::{PLANE_PTRS, VIEW_H, VIEW_W, VIEW_X, VIEW_Y};
 use crate::layout::sprites::VIEW_RECT;
-use crate::layout::units::{LIST_OWNER, UNIT_ALWAYS_ROW, UNITS_PTR, UnitStats, unit};
+use crate::layout::units::{LIST_OWNER, UNIT_ALWAYS_ROW, UnitStats, unit};
 use crate::port::testing::{FlatBackend, clear_screen, drawn, sprite_screen};
 use crate::port::{Ctx, Mem};
-
-const UNITS: u32 = 0x80_0000;
 const FOG: u32 = 0x90_0000;
 /// The building of type 0xe, whose sprite tile is its own plus 0x402.
 const TILE: u16 = 0x0a10;
@@ -19,7 +17,6 @@ const SPRITE_TILE: u16 = TILE + 0x402;
 /// (`vx`, `vy`).
 fn setup(ctx: &mut Ctx, vx: u16, vy: u16) {
     sprite_screen(ctx, 0x1000..0x2c00);
-    UNITS_PTR.set(ctx, UNITS);
     VIEW_W.set(ctx, 20);
     VIEW_H.set(ctx, 15);
     VIEW_X.set(ctx, vx);

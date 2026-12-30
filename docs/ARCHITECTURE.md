@@ -68,12 +68,12 @@ rl-net, rl-assets`. The crate name `rl-hybrid` dates from the port, when an emul
 // rl-game/src/layout/units.rs
 pub const UNITS_PTR: Global<u32> = Global::new(0x4e19a0); // -> Unit records, slot 0 unused
 view! {
-    pub Unit, stride 0x114 {
+    pub Unit @ *UNITS_PTR.addr, owned UnitRecord, stride 0x114, count 800 { // the structs have the records (docs/BRIDGE.md)
         owner: u8 @ 0x00, kind: u8 @ 0x01, state: u8 @ 0x02, tile: u16 @ 0x08,
         steal_target: u16 @ 0xc0, steal_kind: u8 @ 0xc4,
     }
 }
-let u = Unit::from_addr(UNITS_PTR.get(ctx)).offset(slot as i32); // or layout::units::unit(ctx, slot)
+let u = Unit::at(slot as u32);
 if u.state(ctx) == 0x17 { u.set_state(ctx, 7); }
 ```
 

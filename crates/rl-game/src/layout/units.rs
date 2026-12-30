@@ -3,8 +3,9 @@
 
 use crate::bridge::Ref;
 use crate::groups::List;
-use crate::port::Ctx;
+use crate::port::{ByAddress, Ctx};
 use crate::sound::IndexPlace;
+use crate::units::table::RECORDS;
 use rl_mem::{Global, Mem, view};
 
 /// Pointer to the unit records ([`Unit`]); slot 0 is unused. `docs/re/DEBUG.md`.
@@ -50,9 +51,9 @@ pub const UNIT_BLOCKS_PTR: Global<u32> = Global::new(0x4e1924);
 pub const UNIT_TYPES: u32 = 26;
 
 view! {
-    /// A unit record, 0x114 bytes, in the table at [`UNITS_PTR`] ([`unit()`]). Its addresses stay in this module (P6-75). `docs/re/DEBUG.md`,
+    /// A unit record, 0x114 bytes, owned by [`crate::units::table::Units`] (P6-76); the original's table is at [`UNITS_PTR`]. `docs/re/DEBUG.md`,
     /// `docs/re/THIEF.md`.
-    pub Unit, sealed, stride 0x114, count 800 {
+    pub Unit @ *UNITS_PTR.addr, owned UnitRecord, stride 0x114, count 800 {
         /// Owning clan.
         owner: u8 @ 0x0,
         /// Unit type, 0-25 (`unit_stats` index).
@@ -247,7 +248,17 @@ view! {
     }
 }
 
+/// Where the fields are in a record whose addresses the original passes on.
+const LOAD_AT: u32 = 0xa;
+const LIST_FLAG_AT: u32 = 0xbd;
+const SAVED_OCCUPANTS_AT: u32 = 0xfa;
+const SOUND_AT: u32 = 0x104;
+const ATTACK_TICK_AT: u32 = 0x110;
+
 impl Unit {
+    /// Elements in [`Unit::saved_occupants`].
+    pub const SAVED_OCCUPANTS_LEN: u32 = 4;
+
     /// The unit's load as a group list.
     pub const fn load(self) -> List {
         List::Unit(self)
@@ -259,58 +270,82 @@ impl Unit {
     }
 
     /// Where the original has the record: for what a register or the stack of the original holds, and for the
-    /// host's file calls. No port reads or writes a field by it.
-    pub const fn address(self) -> u32 {
-        self.addr
+    /// host's file calls (within `Ctx::with_memory`). No port reads or writes a field by it.
+    pub fn address<M: Mem + ?Sized>(self, m: &M) -> u32 {
+        UNITS_PTR.get(m).wrapping_add(self.index.wrapping_mul(Self::STRIDE))
     }
 
     /// [`Unit::address`] of the load.
-    pub const fn load_address(self) -> u32 {
-        self.load_len_addr()
+    pub fn load_address<M: Mem + ?Sized>(self, m: &M) -> u32 {
+        self.address(m).wrapping_add(LOAD_AT)
     }
 
     /// [`Unit::address`] of [`Unit::sound`].
-    pub const fn sound_address(self) -> u32 {
-        self.sound_addr()
+    pub fn sound_address<M: Mem + ?Sized>(self, m: &M) -> u32 {
+        self.address(m).wrapping_add(SOUND_AT)
     }
 
     /// [`Unit::address`] of word `i` of [`Unit::saved_occupants`].
-    pub const fn saved_occupant_address(self, i: u32) -> u32 {
-        self.saved_occupants_addr(i)
+    pub fn saved_occupant_address<M: Mem + ?Sized>(self, m: &M, i: u32) -> u32 {
+        self.address(m).wrapping_add(SAVED_OCCUPANTS_AT).wrapping_add(i.wrapping_mul(2))
     }
 
     /// Byte `at` of the record; one past its end is the next record's, as in the original. For the offsets that the
     /// game's data names (`0x483ed7`).
-    pub fn byte<M: Mem + ?Sized>(self, m: &M, at: u32) -> u8 {
-        m.rd8(self.addr.wrapping_add(at))
+    pub fn byte(self, ctx: &Ctx, at: u32) -> u8 {
+        if self.index < Self::COUNT && at < Self::STRIDE {
+            return ctx.state().units.records[self.index as usize].byte(at as usize);
+        }
+        ByAddress(ctx).rd8(self.address(ctx).wrapping_add(at))
     }
 
-    /// Unit `slot` of a table that a test has put at `table`.
+    /// What a load sets in the record it has just read: the unit is on no list, has no attack order and no sound.
+    /// Within `Ctx::with_memory`, where the record is still in memory `m`.
+    pub fn reset_loaded_in_memory<M: Mem + ?Sized>(self, m: &mut M) {
+        let at = self.address(m);
+        self.clear_list_flag_in_memory(m);
+        m.wr32(at.wrapping_add(ATTACK_TICK_AT), 0);
+        m.wr32(at.wrapping_add(SOUND_AT), 0xffff_ffff);
+    }
+
+    /// Clears [`Unit::list_flag`] within `Ctx::with_memory`.
+    pub fn clear_list_flag_in_memory<M: Mem + ?Sized>(self, m: &mut M) {
+        let at = self.address(m);
+        m.wr8(at.wrapping_add(LIST_FLAG_AT), 0);
+    }
+
+    /// The whole record, as the original keeps it.
     #[cfg(test)]
-    pub(crate) const fn in_table(table: u32, slot: u32) -> Unit {
-        Unit::from_addr(table.wrapping_add(slot.wrapping_mul(Self::STRIDE)))
+    pub(crate) fn bytes(self, ctx: &Ctx) -> [u8; Self::STRIDE as usize] {
+        ctx.state().units.records[self.index as usize].to_bytes()
+    }
+
+    /// Sets what [`Unit::bytes`] gives.
+    #[cfg(test)]
+    pub(crate) fn set_bytes(self, ctx: &mut Ctx, b: &[u8; Self::STRIDE as usize]) {
+        ctx.state_mut().units.records[self.index as usize] = UnitRecord::from_bytes(b);
     }
 
     /// Clears the whole record, for a test that starts anew.
     #[cfg(test)]
-    pub(crate) fn wipe<M: Mem + ?Sized>(self, m: &mut M) {
-        m.wr_bytes(self.addr, &[0; Self::STRIDE as usize]);
+    pub(crate) fn wipe(self, ctx: &mut Ctx) {
+        self.set_bytes(ctx, &[0; Self::STRIDE as usize]);
     }
 
     /// The unit whose load the original has at `addr`, if it is one of the table's.
     pub fn with_load_at(ctx: &Ctx, addr: u32) -> Option<Unit> {
-        Self::with_field_at(ctx, addr, 0xa, 1).map(|(u, _)| u)
+        Self::with_field_at(ctx, addr, LOAD_AT, 1).map(|(u, _)| u)
     }
 
     /// The unit whose [`Unit::sound`] the original has at `addr`, if it is one of the table's.
     pub fn with_sound_at(ctx: &Ctx, addr: u32) -> Option<Unit> {
-        Self::with_field_at(ctx, addr, 0x104, 1).map(|(u, _)| u)
+        Self::with_field_at(ctx, addr, SOUND_AT, 1).map(|(u, _)| u)
     }
 
     /// The unit and the index of the word of its [`Unit::saved_occupants`] that the original has at `addr`, if it is
     /// one of the table's.
     pub fn with_saved_occupant_at(ctx: &Ctx, addr: u32) -> Option<(Unit, u32)> {
-        Self::with_field_at(ctx, addr, 0xfa, Self::SAVED_OCCUPANTS_LEN)
+        Self::with_field_at(ctx, addr, SAVED_OCCUPANTS_AT, Self::SAVED_OCCUPANTS_LEN)
     }
 
     /// The unit, and which of the `n` words from its byte `first` on, that the original has at `addr`. It costs a look
@@ -320,9 +355,9 @@ impl Unit {
         if addr < rl_mem::HEAP_BASE {
             return None;
         }
-        let Ref::In(_, at) = ctx.find_field(addr, &["units.records"]) else { return None };
+        let Ref::In(_, at) = ctx.find_field(addr, &[RECORDS]) else { return None };
         let off = (at % Self::STRIDE).checked_sub(first)?;
-        (off.is_multiple_of(2) && off / 2 < n).then(|| (unit(ctx, at / Self::STRIDE), off / 2))
+        (off.is_multiple_of(2) && off / 2 < n).then(|| (Unit::at(at / Self::STRIDE), off / 2))
     }
 }
 
@@ -356,9 +391,9 @@ view! {
     }
 }
 
-/// Unit `slot` of the table at [`UNITS_PTR`].
-pub fn unit<M: Mem + ?Sized>(m: &M, slot: u32) -> Unit {
-    Unit::from_addr(UNITS_PTR.get(m).wrapping_add(slot.wrapping_mul(Unit::STRIDE)))
+/// Unit `slot` of the table. The context is not needed any more: it was, as long as the table was in memory.
+pub fn unit<M: ?Sized>(_: &M, slot: u32) -> Unit {
+    Unit::at(slot)
 }
 
 view! {

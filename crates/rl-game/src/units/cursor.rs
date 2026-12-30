@@ -96,21 +96,17 @@ pub fn command_answer_flag(ctx: &mut Ctx, unit: u32, facing: u32) -> (u32, u32) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::units::{UNITS_PTR, Unit};
-    use crate::port::Mem;
+    use crate::layout::units::Unit;
     use crate::port::testing::FlatBackend;
     use crate::units::state::Place;
-
-    const UNITS: u32 = 0x0060_0000;
 
     /// Unit 0 is the selected one (clan 0, kind `selected_kind`); unit 1 is `clan`/`kind` facing
     /// 0, with the order word +0x7e equal to +8 unless `pending`.
     fn setup(ctx: &mut Ctx, selected_kind: u8, clan: u8, kind: u8, pending: bool) {
-        UNITS_PTR.set(ctx, UNITS);
         SELECTED_UNIT.set(ctx, 0);
         COMMAND_FLAG.set(ctx, 0);
-        ctx.wr8(UNITS + 1, selected_kind);
-        let u = Unit::in_table(UNITS, 1);
+        Unit::at(0).set_kind(ctx, selected_kind);
+        let u = Unit::at(1);
         u.set_owner(ctx, clan);
         u.set_kind(ctx, kind);
         u.set_facing_want(ctx, 0);
@@ -135,7 +131,7 @@ mod tests {
         // The turn wraps around: 0xe is 7 steps one way, 1 the other.
         assert_eq!(eax(&mut ctx, 0xe), 0x0102);
         assert_eq!(eax(&mut ctx, 8), 0x0100);
-        Unit::in_table(UNITS, 1).set_facing_want(&mut ctx, 0xf);
+        Unit::at(1).set_facing_want(&mut ctx, 0xf);
         assert_eq!(eax(&mut ctx, 0), 0x0102);
         assert_eq!(eax(&mut ctx, 8), 0x0100);
     }
@@ -177,7 +173,7 @@ mod tests {
     fn some_types_drop_the_pending_order() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        let u = Unit::in_table(UNITS, 1);
+        let u = Unit::at(1);
         let (attack, phase): (Place, Place) = (place!(attack_phase, set_attack_phase), place!(phase, set_phase));
         for (kind, state, place) in [(0u8, 1u8, attack), (0x15, 1, attack), (6, 0xf, phase), (7, 0xf, phase)] {
             setup(&mut ctx, 2, 0, kind, true);

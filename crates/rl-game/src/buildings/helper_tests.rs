@@ -141,7 +141,7 @@ fn static_tables_and_address_helpers() {
     for (kind, expected) in flags {
         assert_eq!(type_flags(&mut ctx, kind), expected, "kind {kind:#x}");
     }
-    assert_eq!(field_0c_addr(&mut ctx, 2).address(), 0x49a0c8 + 2 * 0x114 + 0x0c);
+    assert_eq!(field_0c_addr(&mut ctx, 2).address(&ctx), 0x49a0c8 + 2 * 0x114 + 0x0c);
     assert_eq!(type_field_13_addr(&mut ctx, 2), 0x495d8c + 2 * 0x34 + 0x13);
     enable_type(&mut ctx, 2, 5);
     assert_eq!(BUILDING_TYPE_ENABLED.get(&ctx, 2 * 22 + 5), 1);

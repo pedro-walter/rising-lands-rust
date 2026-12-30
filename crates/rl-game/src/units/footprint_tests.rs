@@ -2,18 +2,16 @@ use super::footprint::*;
 use super::resume::resume_order;
 use crate::layout::buildings::{Building, BuildingFootprint};
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, TILE_CLASS_PTR, TILE_FLAGS_PTR, TILE_IMAGES_PTR, TILE_OCCUPANT_PTR};
-use crate::layout::units::{UNITS_PTR, Unit, unit};
+use crate::layout::units::{Unit, unit};
 use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, Mem};
 
-const TABLE: u32 = 0x0064_0000;
 const OCC: u32 = 0x0070_0000;
 const FLAGS: u32 = 0x0072_0000;
 const IMAGES: u32 = 0x0074_0000;
 const CLASS: u32 = 0x0078_0000;
 
 fn setup(ctx: &mut Ctx) {
-    UNITS_PTR.set(ctx, TABLE);
     TILE_OCCUPANT_PTR.set(ctx, OCC);
     TILE_FLAGS_PTR.set(ctx, FLAGS);
     TILE_IMAGES_PTR.set(ctx, IMAGES);
@@ -29,7 +27,7 @@ fn setup(ctx: &mut Ctx) {
 }
 
 fn r(slot: u32) -> Unit {
-    Unit::in_table(TABLE, slot)
+    Unit::at(slot)
 }
 
 #[test]

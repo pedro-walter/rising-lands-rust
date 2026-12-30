@@ -97,9 +97,9 @@ pub fn feed_group_units(ctx: &mut Ctx, id: u16) {
                 continue;
             }
             let removed = groups::remove_at(ctx, list, idx);
-            let tile = free_tile_near_corner(ctx, id, idx as u32, list.address());
+            let tile = free_tile_near_corner(ctx, id, idx as u32, list.address(ctx));
             b.set_field_7c(ctx, tile as u16);
-            let corner = corner_tile(ctx, id, idx as u32, list.address()) & 0xffff;
+            let corner = corner_tile(ctx, id, idx as u32, list.address(ctx)) & 0xffff;
             lifecycle::teleport(ctx, removed, corner as u16);
             let tile = b.field_7c(ctx);
             orders::send_to(ctx, removed, tile);

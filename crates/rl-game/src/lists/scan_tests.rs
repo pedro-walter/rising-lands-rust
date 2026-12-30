@@ -110,7 +110,7 @@ fn all_of_a_kind_reports_the_registers_of_the_scan() {
 fn units_fit_a_mode_by_type() {
     let mut b = world();
     let c = &mut b.ctx();
-    let table = unit(c, 0).address() & !0xff;
+    let table = unit(c, 0).address(c) & !0xff;
     for (mode, list, fit) in [
         (0, &[6u8, 6][..], 1),
         (0, &[6, 5], 0),

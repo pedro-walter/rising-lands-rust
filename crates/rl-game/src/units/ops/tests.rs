@@ -1,15 +1,12 @@
 use super::*;
 use crate::port::testing::FlatBackend;
 
-const TABLE: u32 = 0x0064_0000;
-
 fn setup(b: &mut FlatBackend) {
-    let mut ctx = b.ctx();
-    UNITS_PTR.set(&mut ctx, TABLE);
+    let _ctx = b.ctx();
 }
 
 fn put(ctx: &mut Ctx, slot: u32, kind: u8, tile: u16) -> Unit {
-    let r = Unit::in_table(TABLE, slot);
+    let r = Unit::at(slot);
     r.set_kind(ctx, kind);
     r.set_tile(ctx, tile);
     r.set_next_tile(ctx, tile);
@@ -41,9 +38,9 @@ fn covers_tile_single_and_extended() {
     assert_eq!(covers_tile_first(&mut ctx, 1, 0x0504, 0) & 0xff, 0);
     assert_eq!(covers_tile_first(&mut ctx, 3, 0x7777, 0) & 0xff, 1);
     // Mode 2 filters units whose mode byte is zero.
-    assert_eq!(covers_tile(&mut ctx, 1, 0x0505, 2), Unit::in_table(TABLE, 1).address() & !0xff);
-    Unit::in_table(TABLE, 1).set_mode(&mut ctx, 0x32);
-    assert_eq!(covers_tile_first(&mut ctx, 1, 0x0505, 1), Unit::in_table(TABLE, 1).address() & !0xff);
+    assert_eq!(covers_tile(&mut ctx, 1, 0x0505, 2), Unit::at(1).address(&ctx) & !0xff);
+    Unit::at(1).set_mode(&mut ctx, 0x32);
+    assert_eq!(covers_tile_first(&mut ctx, 1, 0x0505, 1), Unit::at(1).address(&ctx) & !0xff);
     assert_eq!(covers_tile_first(&mut ctx, 1, 0x0505, 2) & 0xff, 1);
 }
 
@@ -70,7 +67,7 @@ fn rectangle_and_footprint() {
     let hits: Vec<u16> = (0..0x1000u16).filter(|&t| footprint_contains(&mut ctx, 2, t) & 0xff == 1).collect();
     assert_eq!(hits.len(), 16);
     assert_eq!((hits[0], hits[15]), (0x0803, 0x0b06));
-    Unit::in_table(TABLE, 2).set_offset_x(&mut ctx, 1);
+    Unit::at(2).set_offset_x(&mut ctx, 1);
     assert_eq!(footprint_contains(&mut ctx, 2, 0x0a05), 0);
 }
 
@@ -85,23 +82,23 @@ fn owner_selection_and_state() {
     r.set_load_kinds(&mut ctx, 0, 1);
     r.set_load_values(&mut ctx, 0, 2);
     set_owner(&mut ctx, 1, 3);
-    assert_eq!((r.owner(&ctx), Unit::in_table(TABLE, 2).owner(&ctx)), (3, 3));
+    assert_eq!((r.owner(&ctx), Unit::at(2).owner(&ctx)), (3, 3));
     SELECTED_UNIT.set(&mut ctx, 2);
     SELECTION_VALUE.set(&mut ctx, 9);
     set_tile_7e(&mut ctx, 2, 0x4444);
     assert_eq!(SELECTED_UNIT.get(&ctx), 0xffff);
     assert_eq!(SELECTION_VALUE.get(&ctx), 0);
-    assert_eq!(Unit::in_table(TABLE, 2).goal(&ctx), 0x4444);
+    assert_eq!(Unit::at(2).goal(&ctx), 0x4444);
     start_state_12(&mut ctx, 2, 0x5555);
-    assert_eq!((Unit::in_table(TABLE, 2).state(&ctx), Unit::in_table(TABLE, 2).work_tile(&ctx)), (0x12, 0x5555));
+    assert_eq!((Unit::at(2).state(&ctx), Unit::at(2).work_tile(&ctx)), (0x12, 0x5555));
     start_state_13(&mut ctx, 2, 1);
-    assert_eq!(Unit::in_table(TABLE, 2).state(&ctx), 0xd);
-    assert_eq!(Unit::in_table(TABLE, 2).goal(&ctx), 0x0101);
+    assert_eq!(Unit::at(2).state(&ctx), 0xd);
+    assert_eq!(Unit::at(2).goal(&ctx), 0x0101);
     assert!(is_active(&mut ctx, 2));
-    Unit::in_table(TABLE, 2).set_state(&mut ctx, 4);
+    Unit::at(2).set_state(&mut ctx, 4);
     assert!(!is_active(&mut ctx, 2));
     set_fields_80(&mut ctx, 2, 1, 0x1234, 9);
-    assert_eq!(Unit::in_table(TABLE, 2).action_arg(&ctx), 9);
+    assert_eq!(Unit::at(2).action_arg(&ctx), 9);
     set_pair_flag(&mut ctx, 2, 3);
     assert_eq!(ctx.rd8(KIND_PAIR_FLAGS + 2 * 26 + 3), 1);
 }
@@ -113,7 +110,7 @@ fn small_getters_and_frames() {
     let mut ctx = b.ctx();
     let r = put(&mut ctx, 1, 0, 0x0101);
     r.set_byte_da(&mut ctx, 4);
-    assert_eq!(byte_da(&mut ctx, 1), (TABLE & !0xff) | 4);
+    assert_eq!(byte_da(&mut ctx, 1), (UNITS_PTR.get(&ctx) & !0xff) | 4);
     inc_byte_da(&mut ctx, 1);
     inc_byte_da(&mut ctx, 1);
     assert_eq!(r.byte_da(&ctx), 5);
@@ -124,7 +121,7 @@ fn small_getters_and_frames() {
     assert_eq!(init_frame(&mut ctx, 1) & 0xff, 1);
     assert_eq!(r.frame(&ctx), 2);
     r.set_kind(&mut ctx, 0x1a);
-    assert_eq!(init_frame(&mut ctx, 1), r.address() & !0xff);
+    assert_eq!(init_frame(&mut ctx, 1), r.address(&ctx) & !0xff);
     assert_eq!(kind_code(&mut ctx, 0xd), 5);
     assert!(is_type_a(&mut ctx, 0x19));
     assert!(!is_type_a(&mut ctx, 0x1a));
@@ -158,10 +155,10 @@ fn group_records_and_enemies() {
     let mut ctx = b.ctx();
     GROUP_TABLE.set(&mut ctx, 0x0065_0000);
     ctx.wr32(0x0065_0000 + 4, 0x0066_0000);
-    assert_eq!(group_record(&mut ctx, 1, 2).address(), 0x0066_0000 + 0xd0);
+    assert_eq!(group_record(&mut ctx, 1, 2).address(&ctx), 0x0066_0000 + 0xd0);
     let r = put(&mut ctx, 1, 2, 0x0101);
     r.set_owner(&mut ctx, 1);
-    assert_eq!(group_record_of(&mut ctx, 1).address(), 0x0066_0000 + 0xd0);
+    assert_eq!(group_record_of(&mut ctx, 1).address(&ctx), 0x0066_0000 + 0xd0);
     assert_eq!(byte_98(&mut ctx, 1) & 0xff, 0);
     assert_eq!(byte_72(&mut ctx, 1) & 0xff, 0);
     // Clan 4 is everybody's enemy; equal clans and clan 200 are not.

@@ -10,6 +10,7 @@ use crate::layout::waves::SPAWN_TEST;
 use crate::map::tile_flag;
 use crate::memory::{alloc_block_locked, free_locked_inline};
 use crate::port::{ByAddress, Ctx, FromReg, IntoReg, Mem, port};
+use crate::units::table::touches;
 
 /// Tiles in the map arrays (256 by 256).
 const TILES: u32 = 0x10000;
@@ -209,6 +210,11 @@ pub enum SavedOccupant {
     At(u32),
 }
 
+/// Whether a word is in the old places of the buildings, the clans' lists and the units, but is none of theirs.
+fn odd(ctx: &Ctx, a: u32) -> bool {
+    in_old_tables(a, 2) || touches(ctx, a, 2)
+}
+
 impl SavedOccupant {
     pub const fn from_address(addr: u32) -> SavedOccupant {
         match Building::with_slot_at(addr) {
@@ -218,10 +224,10 @@ impl SavedOccupant {
     }
 
     /// Where the original has it: only for what its registers and stack hold.
-    pub const fn address(self) -> u32 {
+    pub fn address(self, ctx: &Ctx) -> u32 {
         match self {
             SavedOccupant::Building(b, i) => b.slot_address(i),
-            SavedOccupant::Unit(u, i) => u.saved_occupant_address(i),
+            SavedOccupant::Unit(u, i) => u.saved_occupant_address(ctx, i),
             SavedOccupant::At(a) => a,
         }
     }
@@ -230,7 +236,7 @@ impl SavedOccupant {
         match self {
             SavedOccupant::Building(b, i) => b.slots(ctx, i),
             SavedOccupant::Unit(u, i) => u.saved_occupants(ctx, i),
-            SavedOccupant::At(a) if in_old_tables(a, 2) => ByAddress(ctx).rd16(a),
+            SavedOccupant::At(a) if odd(ctx, a) => ByAddress(ctx).rd16(a),
             SavedOccupant::At(a) => ctx.rd16(a),
         }
     }
@@ -239,7 +245,7 @@ impl SavedOccupant {
         match self {
             SavedOccupant::Building(b, i) => b.set_slots(ctx, i, word),
             SavedOccupant::Unit(u, i) => u.set_saved_occupants(ctx, i, word),
-            SavedOccupant::At(a) if in_old_tables(a, 2) => ByAddress(ctx).wr16(a, word),
+            SavedOccupant::At(a) if odd(ctx, a) => ByAddress(ctx).wr16(a, word),
             SavedOccupant::At(a) => ctx.wr16(a, word),
         }
     }
@@ -261,8 +267,8 @@ impl FromReg for SavedOccupant {
 }
 
 impl IntoReg for SavedOccupant {
-    fn into_reg(self) -> u32 {
-        self.address()
+    fn into_call(self, ctx: &Ctx) -> u32 {
+        self.address(ctx)
     }
 }
 
@@ -497,8 +503,7 @@ mod occupant_tests {
     fn occupant_words_tag_units_and_buildings() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        UNITS_PTR.set(&mut ctx, 0x0064_0000);
-        Unit::in_table(0x0064_0000, 3).set_kind(&mut ctx, 2);
+        Unit::at(3).set_kind(&mut ctx, 2);
         SPAWN_TEST.set(&mut ctx, 2, 1);
         assert_eq!(unit_occupant(&ctx, 3, 1), 0x4019);
         SPAWN_TEST.set(&mut ctx, 2, 0);
@@ -510,15 +515,15 @@ mod occupant_tests {
     fn a_saved_occupant_lies_in_its_building_or_unit() {
         let mut b = FlatBackend::default();
         let mut ctx = b.ctx();
-        let unit = Unit::in_table(0x0064_0000, 5);
+        let unit = Unit::at(5);
         let places = [
             (SavedOccupant::Building(Building::at(3), 0), 0x49a0c8 + 3 * 0x114 + 0xcc),
             (SavedOccupant::Building(Building::at(999), 31), 0x49a0c8 + 999 * 0x114 + 0xcc + 62),
-            (SavedOccupant::Unit(unit, 3), 0x0064_0000 + 5 * 0x114 + 0xfa + 6),
+            (SavedOccupant::Unit(unit, 3), UNITS_PTR.get(&ctx) + 5 * 0x114 + 0xfa + 6),
             (SavedOccupant::At(0x0063_0000), 0x0063_0000),
         ];
         for (place, at) in places {
-            assert_eq!((place.address(), place.into_reg()), (at, at));
+            assert_eq!((place.address(&ctx), place.into_call(&ctx)), (at, at));
             place.set(&mut ctx, 0x1234);
             assert_eq!((ctx.with_memory(|ctx| ctx.rd16(at)), place.get(&ctx)), (0x1234, 0x1234), "{place:?}");
         }

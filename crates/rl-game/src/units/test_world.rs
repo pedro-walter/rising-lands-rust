@@ -14,7 +14,7 @@ use crate::layout::messages::{MSG_WRITE, Message};
 use crate::layout::players::{CONTROLLER_AI, CONTROLLER_HUMAN, GrudgeEvent, player};
 use crate::layout::sound::{BANK_C, CHANNEL_TOP, CHANNEL_TOP_EMPTY, Channel};
 use crate::layout::sprites::CLAN_TYPE_BYTES;
-use crate::layout::units::{LIST_OWNER, SELECTED_UNIT, UNIT_BLOCKS_PTR, UNITS_PTR, Unit, UnitStats, unit};
+use crate::layout::units::{LIST_OWNER, SELECTED_UNIT, UNIT_BLOCKS_PTR, Unit, UnitStats, unit};
 use crate::layout::waves::SPAWN_TEST;
 use crate::minimap::{BUF_LAYER_B, BUF_LAYER_C, BUF_SHOWN};
 use crate::port::testing::FlatBackend;
@@ -33,7 +33,6 @@ pub const NOBODY: u8 = 0xc8;
 
 /// Scratch memory for the planes, 0x2_0000 bytes each.
 const PLANES: u32 = 0xa0_0000;
-const UNITS: u32 = 0x64_0000;
 const SOUNDS: u32 = 0x60_0000;
 const BLOCKS: u32 = 0x62_0000;
 const HANDLERS: u32 = 0x63_0000;
@@ -70,7 +69,6 @@ pub fn world() -> FlatBackend {
     }
     MINIMAP_W.set(c, 64);
     MINIMAP_H.set(c, 64);
-    UNITS_PTR.set(c, UNITS);
     UNIT_BLOCKS_PTR.set(c, BLOCKS);
     for slot in 0..PATH_SLOTS {
         c.wr32(BLOCKS + slot * 4, PATHS + slot * 0x200);

@@ -1,6 +1,7 @@
 use super::deposit::deliver;
 use super::lifecycle::{collapse, count_in, count_out};
 use super::test_world::*;
+use crate::groups::List;
 use crate::layout::ai::AiClan;
 use crate::layout::buildings::{Building, BuildingType, CLAN_4DFAB8, ClanList, RESET_4DFB48, TYPE_18_COUNTS};
 use crate::layout::economy::{Storage, stock as stock_entry};
@@ -68,8 +69,8 @@ fn agent_present(ctx: &mut crate::port::Ctx, clan: u32) {
     ctx.wr16(CLAN_RECORDS + clan * 8, 1);
 }
 
-fn type_18_list(clan: u32) -> u32 {
-    ClanList::BASE + clan * 0x8f0 + 0x750
+fn type_18_list(clan: u32) -> List {
+    List::from_address(ClanList::BASE + clan * 0x8f0 + 0x750)
 }
 
 #[test]

@@ -6,12 +6,10 @@ use super::squad_steps::*;
 use super::squads::{self, ERR_NO_SQUAD, add_unit, unit_rec};
 use super::steps::{CLAN, NO, TASK, YES};
 use crate::layout::ai::{AI_UNIT_VALUES, AiClan, SQUAD_HEADS, Squad, Task, UNIT_TYPE_MASKS, squad_head};
-use crate::layout::units::UNITS_PTR;
 use crate::port::testing::FlatBackend;
 use crate::port::{Ctx, Mem};
 
 const ARGS: u32 = 0x60_0000;
-const UNITS: u32 = 0x58_0000;
 /// The squad number whose record is at address 0.
 const NULL: u32 = 0x7fd_72b1;
 
@@ -26,7 +24,6 @@ fn step(ctx: &mut Ctx, f: impl Fn(&mut Ctx, u32) -> u32, a: [u32; 3]) -> u32 {
 
 /// The unit table, and no squads for any clan.
 fn set_up(ctx: &mut Ctx) {
-    UNITS_PTR.set(ctx, UNITS);
     for i in 0..SQUAD_HEADS.len {
         SQUAD_HEADS.set(ctx, i, -1);
     }

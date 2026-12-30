@@ -10,6 +10,7 @@ use crate::layout::buildings::{Building, in_old_tables};
 use crate::layout::sound::*;
 use crate::layout::units::Unit;
 use crate::port::{ByAddress, Ctx, FromReg, IntoReg, Mem, Regs, port};
+use crate::units::table::touches;
 use rl_host::dsound::{Format, NewBuffer};
 
 #[cfg(test)]
@@ -120,6 +121,11 @@ pub enum IndexPlace {
     At(u32),
 }
 
+/// Whether an index is in the old places of the buildings, the clans' lists and the units, but is none of theirs.
+fn odd(ctx: &Ctx, a: u32) -> bool {
+    in_old_tables(a, 4) || touches(ctx, a, 4)
+}
+
 impl IndexPlace {
     /// The place whose address the original has in a register or in a channel.
     pub fn from_address(ctx: &Ctx, addr: u32) -> IndexPlace {
@@ -131,10 +137,10 @@ impl IndexPlace {
     }
 
     /// Where the original has it: for its registers, its stack and [`Channel::index_ptr`].
-    pub const fn address(self) -> u32 {
+    pub fn address(self, ctx: &Ctx) -> u32 {
         match self {
             IndexPlace::Building(b) => b.sound_address(),
-            IndexPlace::Unit(u) => u.sound_address(),
+            IndexPlace::Unit(u) => u.sound_address(ctx),
             IndexPlace::At(a) => a,
         }
     }
@@ -143,7 +149,7 @@ impl IndexPlace {
         match self {
             IndexPlace::Building(b) => b.sound(ctx),
             IndexPlace::Unit(u) => u.sound(ctx),
-            IndexPlace::At(a) if in_old_tables(a, 4) => ByAddress(ctx).rd32(a),
+            IndexPlace::At(a) if odd(ctx, a) => ByAddress(ctx).rd32(a),
             IndexPlace::At(a) => ctx.rd32(a),
         }
     }
@@ -152,7 +158,7 @@ impl IndexPlace {
         match self {
             IndexPlace::Building(b) => b.set_sound(ctx, index),
             IndexPlace::Unit(u) => u.set_sound(ctx, index),
-            IndexPlace::At(a) if in_old_tables(a, 4) => ByAddress(ctx).wr32(a, index),
+            IndexPlace::At(a) if odd(ctx, a) => ByAddress(ctx).wr32(a, index),
             IndexPlace::At(a) => ctx.wr32(a, index),
         }
     }
@@ -169,8 +175,8 @@ impl FromReg for IndexPlace {
 }
 
 impl IntoReg for IndexPlace {
-    fn into_reg(self) -> u32 {
-        self.address()
+    fn into_call(self, ctx: &Ctx) -> u32 {
+        self.address(ctx)
     }
 }
 
@@ -1609,7 +1615,7 @@ pub fn start_channel(ctx: &mut Ctx, key: u32, table: u32, index_at: IndexPlace, 
                 return 0;
             }
             index_at.set(ctx, top);
-            ctx.wr32(rec.wrapping_add(0x28), index_at.address());
+            ctx.wr32(rec.wrapping_add(0x28), index_at.address(ctx));
             ctx.wr8(rec.wrapping_add(8), 2);
             ctx.wr32(rec.wrapping_add(0x14), 0);
             CHANNEL_STARTED.set(ctx, 1);
@@ -1641,7 +1647,7 @@ pub fn start_channel(ctx: &mut Ctx, key: u32, table: u32, index_at: IndexPlace, 
         let rec = channel(index_at.get(ctx) as i32).addr;
         entry(ctx, rec);
         let rec = channel(index_at.get(ctx) as i32).addr;
-        ctx.wr32(rec.wrapping_add(0x28), index_at.address());
+        ctx.wr32(rec.wrapping_add(0x28), index_at.address(ctx));
         let rec = channel(index_at.get(ctx) as i32).addr;
         ctx.wr8(rec.wrapping_add(8), 2);
         1
