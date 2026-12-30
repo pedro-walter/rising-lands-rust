@@ -174,8 +174,8 @@ fn read(m: &[u8]) -> Option<(u32, Option<u8>, Vec<Order>)> {
     }
     let first = u32::from_le_bytes(head[6..10].try_into().ok()?);
     let delay = Some(head[4]).filter(|d| *d != NOT_HOST).map(|d| d.min(MOST));
-    let order = |b: &[u8]| std::array::from_fn(|i| u16::from_le_bytes([b[i * 2], b[i * 2 + 1]]));
-    Some((first, delay, orders.chunks_exact(ORDER_SIZE).map(order).collect()))
+    let order = |b: &[u8; ORDER_SIZE]| std::array::from_fn(|i| u16::from_le_bytes([b[i * 2], b[i * 2 + 1]]));
+    Some((first, delay, orders.as_chunks().0.iter().map(order).collect()))
 }
 
 /// Whether this is a network game whose commands are sent ahead.

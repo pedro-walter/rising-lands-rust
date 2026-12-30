@@ -42,6 +42,7 @@ fn game(net: &Fake, delay: u8) -> FlatBackend {
     for clan in 0..4u8 {
         c.wr32(RECORD_PTRS + clan as u32 * 4, block(clan));
         player(clan as u32).set_controller(c, 0);
+        CLAN_BUILDING.set(c, clan as u32, 0xffff);
     }
     for (i, clan) in (0..).zip([HUMAN, OTHER]) {
         player(clan as u32).set_controller(c, CONTROLLER_HUMAN);
@@ -223,10 +224,10 @@ fn orders_for_a_building_that_is_no_longer_selected_do_nothing() {
 fn what_a_rectangle_would_select_is_known_beforehand() {
     let mut b = run([3, 0, 0, 0, 0], |_| {});
     let c = &mut b.ctx();
-    let before = c.state().clone();
     for (from, to, any) in
         [(0x0c04, 0x0c06, true), (0x0d06, 0x0b04, true), (0x0c06, 0x0d08, false), (0x0c0a, 0x0c0a, false)]
     {
+        let before = c.state().clone();
         assert_eq!(units::select::any_in_rect(c, HUMAN, from, to), any, "{from:x} {to:x}");
         assert!(*c.state() == before, "nothing is selected by asking");
         units::select::select_in_rect(c, HUMAN, from, to);

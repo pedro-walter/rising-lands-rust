@@ -410,3 +410,36 @@ fn the_hosts_ai_tick_carries_what_it_changed_outside_the_memory() {
     assert_eq!(sent(&mut host, &|_| {}), None);
     assert_eq!(sent(&mut host, &|c| *c.bridge.extra_mut() = Extra::default()), Some(Extra::default()));
 }
+
+/// Fix C55: the peer starts with the host's N, a repair waits for the records on their way, and nothing is left of it when
+/// the session is over.
+#[test]
+fn commands_are_sent_as_far_ahead_as_the_host_says() {
+    use rl_game::rules::{Profile, Rules};
+    let start = |rules: Rules| {
+        let (a, b): (Queue, Queue) = Default::default();
+        let (mut host, mut peer) = (copy(true, &a, &b), copy(false, &b, &a));
+        host.netsync.config.ahead = crate::pacer::Forced::parse("4");
+        for uc in [&mut host, &mut peer] {
+            uc.rules = rules;
+            end_frame(uc);
+        }
+        for uc in [&mut host, &mut peer] {
+            wr_bytes(uc, SCREEN, &[0]);
+            end_frame(uc);
+        }
+        (host, peer)
+    };
+    let (mut host, mut peer) = start(Profile::Fixed.into());
+    for uc in [&host, &peer] {
+        assert!(uc.bridge.ahead().is_on());
+        assert_eq!(uc.bridge.ahead().delay(), 4);
+    }
+    step(&mut host, &mut peer, 11);
+    assert_eq!(host.netsync.desyncs, 0);
+    peer.com.dplay = Objects::new(Leaving(Rc::new(Cell::new(0))));
+    end_frame(&mut peer);
+    assert!(!peer.bridge.ahead().is_on());
+    let (host, peer) = start(Rules::default());
+    assert!(!host.bridge.ahead().is_on() && !peer.bridge.ahead().is_on());
+}

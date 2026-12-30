@@ -380,6 +380,8 @@ fn game_start(core: &mut Core, host: bool) {
         f.extend_from_slice(&ai_seed.to_le_bytes());
         f.extend_from_slice(&map.to_le_bytes());
         f.push(ai);
+        // The way to cover is longer with computer clans.
+        ns(core).ai_clans = ai;
         let ahead = crate::pacer::begin(core, None);
         f.push(ahead);
         send(core, &f);

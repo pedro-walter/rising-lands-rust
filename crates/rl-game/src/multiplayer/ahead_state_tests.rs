@@ -35,11 +35,11 @@ fn play(players: u8, turns: u32, delay: impl Fn(u32) -> u8) -> Vec<Vec<(u32, u8,
                 }
             }
             let turn = p.turn;
-            for from in 0..players as usize {
+            for (from, to) in (0..).zip(&mut ways) {
                 if !p.ready(&clans)
-                    && let Some(m) = ways[from][me].pop_front()
+                    && let Some(m) = to[me].pop_front()
                 {
-                    p.take(from as u8, &m);
+                    p.take(from, &m);
                 }
             }
             if p.ready(&clans) {
@@ -110,18 +110,18 @@ fn n_changes_a_turn_after_the_hosts_record_on_the_host_too() {
     assert_eq!(a.delay(), 2);
     let m = a.give(0, [7; 6]).unwrap();
     assert_eq!(read(&m), Some((1, Some(2), vec![BLANK, BLANK, [7; 6]])));
-    // Down again: an order waits for the next turn without a record.
+    // Down again, said first in the record for turn 4; then an order waits for the next turn without a record.
     a.ask(1);
     a.turn_over(0, &[0]);
-    a.give(0, BLANK).unwrap();
-    a.turn_over(0, &[0]);
-    a.turn_over(0, &[0]);
-    assert_eq!((a.turn, a.next, a.delay()), (4, 5, 1));
-    assert_eq!(a.run, 1);
-    a.next = 6;
+    for turn in 2..5 {
+        assert_eq!((a.turn, a.delay()), (turn, 2));
+        assert_eq!(read(&a.give(0, BLANK).unwrap()), Some((turn + 2, Some(1), vec![BLANK])));
+        a.turn_over(0, &[0]);
+    }
+    assert_eq!((a.turn, a.next, a.delay(), a.run), (5, 7, 1, 1));
     assert_eq!(a.give(0, [8; 6]), None);
     a.turn_over(0, &[0]);
-    assert_eq!(read(&a.give(0, BLANK).unwrap()).unwrap().2, [[8; 6]]);
+    assert_eq!(read(&a.give(0, BLANK).unwrap()), Some((7, Some(1), vec![[8; 6]])));
 }
 
 #[test]
@@ -160,8 +160,8 @@ fn a_player_who_leaves_is_out_after_his_last_record() {
     a.take(0, &m);
     a.left[0] = Some(0x500);
     let clans = [0, 1];
+    assert!(!a.ready(&clans), "our own is not there yet");
     for want in [Some(BLANK), Some([4; 6]), None] {
-        assert!(!a.ready(&clans));
         a.give(1, BLANK);
         assert!(a.ready(&clans));
         assert_eq!(a.turn_over(1, &clans)[0], (0, want));
