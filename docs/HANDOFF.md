@@ -14,7 +14,7 @@ the git log. Last updated 2026-12-29.
   1. P6-79 (barter between two players: both open, both agree, clear endings) and P6-80 (rally points, the owner's answers), all questions answered. Both add orders to `multiplayer/commands.rs`.
   2. P6-78 (commands sent ahead in network games).
   3. Part B of P6-49 (the look of the rally points), after P6-80; no batch file yet.
-  Waiting for the owner: the plan of P6-70, where the relay runs and who pays, a look at the two new barter texts proposed in P6-79.
+  Where the relay runs is for the far future (owner, 2026-12-30): do not ask again. Waiting for the owner: the four open points of P6-70 (review under way), a look at the two new barter texts proposed in P6-79.
 * Merged on 2026-12-29 besides those above: P6-74 (autosave in custom games), P6-75 and P6-76 (the units are owned structs), P6-77 (C54, rally points without a look; console `rally`). On the last merge, dc00a15: `ci`, `validate all` 192 of 192, all 31 network pairs. **Not played by hand yet**: a campaign with the units moved.
 * The game files are not at the same place on every computer: `[game]` in `~/.config/rising-lands/queue.toml` says where; the queue uses it when `RL_INSTALL` and `RL_DISC` are not set.
 
