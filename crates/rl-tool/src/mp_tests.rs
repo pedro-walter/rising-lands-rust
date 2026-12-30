@@ -45,7 +45,7 @@ impl Fake {
             dumps: "1,2".into(),
             timeout: 60,
             name: "p".into(),
-            relay: None,
+            line: Default::default(),
         };
         Fake { d, env, o }
     }
@@ -200,7 +200,7 @@ fn a_copy_gets_a_private_loopback_network_and_its_own_settings() {
         dumps: "3,4".into(),
         timeout: 1,
         name: "p".into(),
-        relay: None,
+        line: Default::default(),
     };
     let c = command(Path::new("game"), (&s, &x), Path::new("/run/host"), 4242, &o);
     assert_eq!(c.get_program(), "game");

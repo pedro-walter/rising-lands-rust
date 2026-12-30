@@ -170,7 +170,7 @@ mod tests {
         let (c, r) = configure();
         r.unwrap();
         assert!(c.netsync.enabled && c.lockstep.is_some());
-        assert_eq!(c.netsync.config, Config { seeds: false, resync: false, every: 7, ai: true });
+        assert_eq!(c.netsync.config, Config { seeds: false, resync: false, every: 7, ai: true, ahead: None });
         assert_eq!(c.rules.profile, Profile::Fixed);
         assert_eq!(crate::netsync::build_id(), "other build");
     }

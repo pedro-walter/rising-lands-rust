@@ -23,6 +23,9 @@
 //!   writes it instead of running the AI. The game and AI seeds are in it, so the AI's draws stay
 //!   one machine's.
 //!
+//! * says how far **ahead** commands are sent (fix C55, [`crate::pacer`], [`rl_game::multiplayer::ahead`]): the host in its
+//!   start frame, and in its records from then on.
+//!
 //! All of this is about guest memory, so state that structs own is put there first
 //! ([`Core::with_memory`]). A struct's changes are not in the write log of a computer clan's tick:
 //! they are found by comparing its place before and after ([`moved_now`]).
@@ -60,7 +63,8 @@ const AI_DELTA: u8 = 5;
 
 /// How long a peer waits for the host's start or snapshot.
 const WAIT: Duration = Duration::from_secs(20);
-/// A step this far ahead of the host's own is where it resyncs (see the module doc).
+/// A step this far ahead of the host's own is where it resyncs (see the module doc), and further by the records it has sent
+/// ahead (fix C55): with them a peer can go on.
 const RESYNC_AHEAD: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,11 +77,13 @@ pub struct Config {
     pub every: u32,
     /// Fix C20 (`RL_MP_AI=1`, the host's): the empty clans are the computer's, run by the host.
     pub ai: bool,
+    /// Fix C55, for tests (`RL_MP_AHEAD`, the host's): how far ahead, whatever the round trips are.
+    pub ahead: Option<crate::pacer::Forced>,
 }
 
 impl Default for Config {
     fn default() -> Config {
-        Config { seeds: true, resync: true, every: 30, ai: false }
+        Config { seeds: true, resync: true, every: 30, ai: false, ahead: None }
     }
 }
 
@@ -90,6 +96,7 @@ impl Config {
             resync: !off("RL_MP_RESYNC"),
             every: std::env::var("RL_MP_CHECK_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(d.every),
             ai: std::env::var("RL_MP_AI").is_ok_and(|v| v == "1"),
+            ahead: std::env::var("RL_MP_AHEAD").ok().and_then(|v| crate::pacer::Forced::parse(&v)),
         }
     }
 }
@@ -102,6 +109,8 @@ struct Start {
     map: u64,
     /// Bit `c`: clan `c` is the computer's (fix C20).
     ai: u8,
+    /// Commands are sent so many turns ahead at first (fix C55).
+    ahead: u8,
 }
 
 /// The host, at the start of a computer clan's tick.
@@ -192,6 +201,8 @@ pub struct Netsync {
     /// The host: the game's ranges (sorted) and the local ones, of a step and heap.
     ai_ranges: Option<((u32, HeapMark), Ranges, Ranges)>,
     pub ai_stats: AiStats,
+    /// How far ahead commands are sent (fix C55).
+    pub pacer: crate::pacer::Pacer,
 }
 
 fn u32_at(d: &[u8], at: usize) -> Option<u32> {
@@ -245,11 +256,13 @@ pub fn end_frame(core: &mut Core) {
             let (config, image, ai_option) = (n.config, std::mem::take(&mut n.image), n.ai_option);
             *n = Netsync { enabled: true, config, image, ai_option, ..Netsync::default() };
         }
+        core.bridge.ahead_mut().end();
         ns(core).prev_screen = rd_bytes(core, SCREEN, 1)[0];
         return;
     }
     take_inbox(core);
     let host = hosting(core);
+    crate::pacer::end_frame(core, host);
     let screen = rd_bytes(core, SCREEN, 1)[0];
     let network = rd_bytes(core, NETWORK, 1)[0] != 0;
     let prev = std::mem::replace(&mut ns(core).prev_screen, screen);
@@ -310,7 +323,8 @@ fn take_inbox(core: &mut Core) {
             Some(&START) => {
                 if let (Some(game_seed), Some(ai_seed), Some(map)) = (u32_at(&f, 1), u32_at(&f, 5), u64_at(&f, 9)) {
                     let ai = f.get(17).copied().unwrap_or(0);
-                    n.start = Some(Start { game_seed, ai_seed, map, ai });
+                    let ahead = f.get(18).copied().unwrap_or(0);
+                    n.start = Some(Start { game_seed, ai_seed, map, ai, ahead });
                 }
             }
             Some(&RESYNC_AT) => {
@@ -366,9 +380,11 @@ fn game_start(core: &mut Core, host: bool) {
         f.extend_from_slice(&ai_seed.to_le_bytes());
         f.extend_from_slice(&map.to_le_bytes());
         f.push(ai);
+        let ahead = crate::pacer::begin(core, None);
+        f.push(ahead);
         send(core, &f);
         eprintln!(
-            "[mp] game start (host): seeds {game_seed:#x} {ai_seed:#x}, map {path} {map:016x}, computer clans {ai:#x}"
+            "[mp] game start (host): seeds {game_seed:#x} {ai_seed:#x}, map {path} {map:016x}, computer clans {ai:#x}, commands {ahead} ahead"
         );
         set_computer_clans(core, ai);
         return;
@@ -377,6 +393,7 @@ fn game_start(core: &mut Core, host: bool) {
         return;
     }
     let s = ns(core).start.take().unwrap();
+    crate::pacer::begin(core, Some(s.ahead));
     eprintln!(
         "[mp] game start: the host's seeds {:#x} {:#x} (ours {game_seed:#x} {ai_seed:#x}), map {path} {}",
         s.game_seed,
@@ -773,6 +790,7 @@ fn parse_ai_delta(f: &[u8]) -> Option<AiDelta> {
 
 /// The host: the peers' hashes against its own; a mismatch asks for a resync.
 fn compare(core: &mut Core, counter: u32) {
+    let ahead = core.bridge.ahead().sent_ahead();
     let n = ns(core);
     let (mut bad, mut keep) = (Vec::new(), Vec::new());
     for (from, step, h) in std::mem::take(&mut n.theirs) {
@@ -789,7 +807,7 @@ fn compare(core: &mut Core, counter: u32) {
         n.desyncs += 1;
         eprintln!("[mp] DESYNC at step {step}: host {ours:016x}, peer (connection {from}) {theirs:016x}");
         if n.config.resync && n.resync_at.is_none() {
-            let at = counter + RESYNC_AHEAD;
+            let at = counter + RESYNC_AHEAD + ahead;
             n.resync_at = Some(at);
             eprintln!("[mp] resync at step {at}");
             let mut f = vec![RESYNC_AT];
@@ -1013,7 +1031,7 @@ mod tests {
         let s = &mut uc;
         s.com.dplay = Objects::new(Link { hosting, inbox: inbox.clone(), other: other.clone() });
         s.netsync.enabled = true;
-        s.netsync.config = Config { seeds: true, resync: true, every: 1, ai: false };
+        s.netsync.config = Config { seeds: true, resync: true, every: 1, ai: false, ahead: None };
         s.netsync.image = vec![(0x496000, 0x4a0000)];
         wr_bytes(&mut uc, NETWORK, &[1]);
         wr_bytes(&mut uc, SCREEN, &[if hosting { 6 } else { 7 }]);
@@ -1090,7 +1108,7 @@ mod tests {
 
     #[test]
     fn config_reads_switches_and_defaults_to_on_every_30() {
-        assert_eq!(Config::default(), Config { seeds: true, resync: true, every: 30, ai: false });
+        assert_eq!(Config::default(), Config { seeds: true, resync: true, every: 30, ai: false, ahead: None });
     }
 
     /// The seed is a struct's while the ports run (`rl_game::bridge`): the host's start, its tick of a

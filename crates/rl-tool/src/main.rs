@@ -42,7 +42,7 @@ usage:
                                          short check while iterating (docs/REACH.md): one replay of
                                          the scenarios that reach SPEC (0xADDR, function, source
                                          file or `changed`) or a changed function; not the gate
-  rl-tool mp-pair [--dumps STEP,...] [--timeout S] [--work DIR] [--relay] [--delay MS] [--vanish STEP] NAME...
+  rl-tool mp-pair [--dumps STEP,...] [--timeout S] [--work DIR] [--relay] [--delay MS] [--uneven MS] [--vanish STEP] NAME...
                                          two copies on loopback (sockets on 127.0.0.1, no UPnP):
                                          scenarios/mp-pair/NAME.host.script hosts, NAME.join.script
                                          joins; per game step the shared-state hash of each, the
@@ -51,9 +51,10 @@ usage:
                                          (RL_MP_CHECK_EVERY=1), scripts may add `env`, `user-copy`,
                                          `mod-copy` and `expect resync|refused` (MP-02); RL_MP_KEEP=STEP,...
                                          keeps early dumps in memory. --relay: over a relay server
-                                         (P6-50), its bytes and the steps a second are printed;
-                                         --delay: the joiner's bytes to and from it come MS later;
-                                         --vanish: after STEP steps they no longer come
+                                         (P6-50), its bytes are printed; --delay: the joiner's bytes, to
+                                         and from the relay or the host, come MS later; --uneven: and
+                                         up to MS more, by the piece; --vanish: after STEP steps they
+                                         no longer come (over the relay)
   rl-tool mp-compare DIR DIR             two runs of a pair (say two builds): shared state of host
                                          against host, join against join, by step
   rl-tool mp-diff A.bin B.bin            the bytes two state dumps differ in, named
@@ -196,7 +197,7 @@ fn parse_mp_pair(a: &[String]) -> Res<(mp::PairOpts, Vec<String>)> {
         dumps: String::new(),
         timeout: 900,
         name: String::new(),
-        relay: None,
+        line: Default::default(),
     };
     let mut names = Vec::new();
     let mut i = 0;
@@ -206,9 +207,11 @@ fn parse_mp_pair(a: &[String]) -> Res<(mp::PairOpts, Vec<String>)> {
             "--work" => o.work = opt_value(a, &mut i)?.into(),
             "--dumps" => o.dumps = opt_value(a, &mut i)?.into(),
             "--timeout" => o.timeout = opt_value(a, &mut i)?.parse()?,
-            "--relay" => _ = o.relay.get_or_insert_default(),
-            "--delay" => o.relay.get_or_insert_default().delay = opt_value(a, &mut i)?.parse()?,
-            "--vanish" => o.relay.get_or_insert_default().vanish = Some(opt_value(a, &mut i)?.parse()?),
+            "--relay" => o.line.relayed = true,
+            "--delay" => o.line.delay.always = opt_value(a, &mut i)?.parse()?,
+            "--uneven" => o.line.delay.uneven = opt_value(a, &mut i)?.parse()?,
+            // A direct line that falls silent is nobody's to notice.
+            "--vanish" => (o.line.relayed, o.line.vanish) = (true, Some(opt_value(a, &mut i)?.parse()?)),
             f if f.starts_with('-') => return Err(format!("unknown option `{f}`").into()),
             n => names.push(n.to_string()),
         }
@@ -601,10 +604,14 @@ mod tests {
         let (o, names) = parse_mp_pair(&args(&["a"])).unwrap();
         assert_eq!((o.scenarios.to_str(), o.work.to_str()), (Some("scenarios/mp-pair"), Some("local/mp")));
         assert_eq!((o.dumps.as_str(), o.timeout, names), ("", 900, vec!["a".to_string()]));
-        assert_eq!(o.relay, None);
-        let relay = |a: &[&str]| parse_mp_pair(&args(a)).unwrap().0.relay.map(|r| (r.delay, r.vanish));
-        assert_eq!(relay(&["--relay", "a"]), Some((0, None)));
-        assert_eq!(relay(&["--delay", "50", "--relay", "--vanish", "9", "a"]), Some((50, Some(9))));
+        assert_eq!(o.line, Default::default());
+        let line = |a: &[&str]| {
+            let l = parse_mp_pair(&args(a)).unwrap().0.line;
+            (l.relayed, l.delay.always, l.delay.uneven, l.vanish)
+        };
+        assert_eq!(line(&["--relay", "a"]), (true, 0, 0, None));
+        assert_eq!(line(&["--delay", "50", "--uneven", "9", "a"]), (false, 50, 9, None));
+        assert_eq!(line(&["--delay", "50", "--vanish", "9", "a"]), (true, 50, 0, Some(9)));
         let a = ["--scenarios", "s", "a", "--work", "w", "--dumps", "1,9", "--timeout", "5", "b"];
         let (o, names) = parse_mp_pair(&args(&a)).unwrap();
         assert_eq!((o.scenarios.to_str(), o.work.to_str()), (Some("s"), Some("w")));

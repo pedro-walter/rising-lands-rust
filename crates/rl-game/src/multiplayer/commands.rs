@@ -18,7 +18,7 @@ use crate::port::{Ctx, Mem, port};
 use crate::{buildings, diplomacy, lists, memory, misc, players, screen, trade, units};
 
 /// Where the session block is copied when a player left (the same block `0x467f16` fills).
-const SESSION_COPY: u32 = 0x4e3924;
+pub(super) const SESSION_COPY: u32 = 0x4e3924;
 /// The size of a record block copied from the receive buffer.
 const RECORD_SIZE: u32 = 0x10;
 
@@ -166,6 +166,13 @@ pub fn run_command(ctx: &mut Ctx, clan: u8) {
             };
             // Fix C54.
             let done = done || buildings::rally::run(ctx, clan, command, |c| [w(c, 2), w(c, 4), w(c, 6)]);
+            // Fix C55: the game has moved since the click.
+            let ahead = super::ahead::on(ctx);
+            let done = done
+                || ahead && {
+                    let words = [w(ctx, 2), w(ctx, 4), w(ctx, 6), w(ctx, 8)];
+                    !super::stale::holds(ctx, clan, command, words)
+                };
             match if done { 0 } else { command } {
                 0x1 => {
                     lists::leave_all_of(ctx, clan);
@@ -214,6 +221,10 @@ pub fn run_command(ctx: &mut Ctx, clan: u8) {
                 0xa => {
                     let id = w(ctx, 2);
                     buildings::lifecycle::collapse(ctx, id, clan);
+                    // Fix C55: done by the click on the player's machine alone without it.
+                    if ahead {
+                        buildings::clear_selected(ctx, clan);
+                    }
                 }
                 0xb => {
                     let value = b(ctx, 2);

@@ -58,6 +58,9 @@ pub struct State {
     /// Nor this: what goes behind a saved game. Unlike the others here it is a part of the game: every peer of a network
     /// game has the same, a recording begins with it, and the hashes of the state look at it.
     pub extra: Extra,
+    /// Nor this: the commands of a network game on their way ([`crate::multiplayer::ahead`]). Each peer has its own view of
+    /// them, so no hash looks at them.
+    pub ahead: crate::multiplayer::ahead::Ahead,
 }
 
 /// What of [`State`] has no place in the original's memory, for a recording of the game (P6-46). A mission or a
@@ -88,6 +91,7 @@ impl State {
             network_map,
             extra,
             campaign: _,
+            ahead: _,
         } = self;
         Apart {
             mark_ground: mark_ground.0.clone(),
@@ -501,6 +505,15 @@ impl Bridge {
 
     pub fn extra_mut(&mut self) -> &mut Extra {
         &mut self.state.extra
+    }
+
+    /// [`State::ahead`], likewise.
+    pub fn ahead(&self) -> &crate::multiplayer::ahead::Ahead {
+        &self.state.ahead
+    }
+
+    pub fn ahead_mut(&mut self) -> &mut crate::multiplayer::ahead::Ahead {
+        &mut self.state.ahead
     }
 
     /// [`State::places`].

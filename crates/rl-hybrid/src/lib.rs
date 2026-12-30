@@ -15,6 +15,7 @@ pub mod lockstep;
 pub mod mp;
 pub mod natives;
 pub mod netsync;
+pub mod pacer;
 pub mod pixels;
 pub mod recording;
 pub mod rules_ahead;

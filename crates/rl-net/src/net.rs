@@ -7,7 +7,7 @@
 //! original provider's acknowledgements were what made online play sluggish.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket},
     sync::{
@@ -119,9 +119,13 @@ struct Conn {
     players: Vec<u32>,
     /// It came over a relay (P6-50).
     relayed: bool,
+    /// The last [`ROUND_TRIPS`] answers to [`PING`] took so long.
+    round_trips: VecDeque<Duration>,
 }
 
 struct Core {
+    /// What [`PING`] counts from.
+    began: Instant,
     hosting: bool,
     /// TCP port the host listens on (0 until `host` runs).
     listen_port: u16,
@@ -257,6 +261,13 @@ const WELCOME: u8 = 8;
 const REFUSE: u8 = 9;
 /// The sync channel: a peer to the host, or the host to every peer.
 const SYNC: u8 = 10;
+/// The host asks a peer for an answer ([`PONG`]) with the same 8 bytes, its own clock (fix C55). 11 and 12 are the
+/// relay's ([`relayed`]).
+const PING: u8 = 13;
+const PONG: u8 = 14;
+
+/// How many round trips are kept of each connection.
+const ROUND_TRIPS: usize = 16;
 
 impl Default for Net {
     fn default() -> Self {
@@ -278,6 +289,7 @@ impl Net {
             .map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
             .unwrap_or_default();
         let core = Core {
+            began: Instant::now(),
             hosting: false,
             listen_port: 0,
             joined: false,
@@ -349,6 +361,22 @@ impl Net {
         } else if let Some(s) = c.host_stream.as_mut() {
             write_frame(s, &f);
         }
+    }
+
+    /// The host: asks every peer for an answer, for [`Net::round_trips`].
+    pub fn ping(&self) {
+        let mut c = self.core.lock().unwrap();
+        if c.hosting {
+            let mut f = vec![PING];
+            f.extend_from_slice(&(c.began.elapsed().as_micros() as u64).to_le_bytes());
+            broadcast(&mut c, &f, None);
+        }
+    }
+
+    /// The host: the last round trips of each connection with a player, the oldest first.
+    pub fn round_trips(&self) -> Vec<Vec<Duration>> {
+        let c = self.core.lock().unwrap();
+        c.conns.values().filter(|c| !c.players.is_empty()).map(|c| c.round_trips.iter().copied().collect()).collect()
     }
 
     /// TCP port this process is hosting on, once `host` has run.
@@ -756,7 +784,7 @@ fn serve_client(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>
             put_str(&mut f, name);
             write_frame(&mut w, &f);
         }
-        c.conns.insert(id, Conn { stream: writer, players: Vec::new(), relayed });
+        c.conns.insert(id, Conn { stream: writer, players: Vec::new(), relayed, round_trips: VecDeque::new() });
         id
     };
     while let Some(f) = read_frame(&mut stream) {
@@ -785,6 +813,16 @@ fn serve_client(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>
                 let mut p = 0;
                 let id = get_u32(body, &mut p);
                 remove_player(&mut c, &tx, id, Some(conn_id));
+            }
+            PONG => {
+                let sent = body.try_into().ok().map(|b| Duration::from_micros(u64::from_le_bytes(b)));
+                let took = sent.and_then(|s| c.began.elapsed().checked_sub(s));
+                if let (Some(took), Some(cn)) = (took, c.conns.get_mut(&conn_id)) {
+                    cn.round_trips.push_back(took);
+                    while cn.round_trips.len() > ROUND_TRIPS {
+                        cn.round_trips.pop_front();
+                    }
+                }
             }
             SYNC => {
                 let _ = tx.send(Event::Sync { from: conn_id, data: body.to_vec() });
@@ -871,6 +909,13 @@ fn client_reader(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event
                 let mut p = 0;
                 let (from, to) = (get_u32(body, &mut p), get_u32(body, &mut p));
                 let _ = tx.send(Event::Data { from, to, data: body[p.min(body.len())..].to_vec() });
+            }
+            PING => {
+                let mut answer = f.clone();
+                answer[0] = PONG;
+                if let Some(s) = core.lock().unwrap().host_stream.as_mut() {
+                    write_frame(s, &answer);
+                }
             }
             SYNC => {
                 let _ = tx.send(Event::Sync { from: 0, data: body.to_vec() });
@@ -996,6 +1041,18 @@ mod tests {
         assert!(matches!(ev, Event::PlayerAdd { ref name, .. } if name == "bob"), "{ev:?}");
         // Players present at join time arrive in the initial sync: listed, not announced as events.
         assert!(client.players().iter().any(|(_, n, _)| n == "alice"), "{:?}", client.players());
+
+        // Asked, the peer answers by itself.
+        assert_eq!(host.round_trips(), [vec![]]);
+        host.ping();
+        let t0 = Instant::now();
+        while host.round_trips()[0].is_empty() && t0.elapsed() < Duration::from_secs(2) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(host.round_trips()[0].iter().all(|t| *t < Duration::from_secs(2)));
+        assert_eq!(host.round_trips()[0].len(), 1);
+        client.ping();
+        assert!(client.round_trips().is_empty(), "only the host asks");
 
         client.send(client_player, 0, b"hello");
         let ev = host.rx.recv_timeout(Duration::from_secs(2)).unwrap();
