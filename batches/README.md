@@ -141,7 +141,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-76 | The units leave the original's memory (done) | P6-75 | opus |
 | P6-77 | Rally points without a look, part A of P6-49 (done; C54) | P6-71 | opus |
 | P6-78 | Commands sent ahead in network games (open) | P6-71 | opus |
-| P6-79 | Barter between two players: both open, both agree, clear endings (claimed: written, checks to run) | P6-71 | opus |
+| P6-79 | Barter between two players: both open, both agree, clear endings (in review; C53) | P6-71 | opus |
 | P6-80 | Rally points: the owner's answers (open; after the pause) | P6-77 | opus |
 | P6-70 | Recordings that can be shared, and played by any version (open; plan reviewed, waits for the owner's start) | P6-46 | opus |
 | P6-81 | A free view while watching a recording (open; waits for the owner's start) | P6-70 | opus |
