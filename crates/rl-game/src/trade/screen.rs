@@ -3,11 +3,11 @@
 //! the stock row (P3-031). Role names are inferred from the callers and *unverified* in play.
 
 use crate::diplomacy;
-use crate::layout::Global;
 use crate::layout::buildings::LOOP_FLAGS;
 use crate::layout::map::{SCROLL_X, SCROLL_Y, VIEW_LIMIT_0};
 use crate::layout::trade::*;
 use crate::layout::video::{RECT_X, RECT_Y, VIEW_OFFSET_BYTE};
+use crate::layout::{Global, TICK_COUNTER};
 use crate::misc::{self, util};
 use crate::port::{Ctx, Mem, port};
 use crate::sprites::{self, runs};
@@ -487,6 +487,55 @@ fn countable_units(ctx: &mut Ctx, clan: u8) -> u16 {
     n
 }
 
+/// The flag of `clan`, `x` and [`STRIP_Y`] from the rectangle's corner.
+fn strip_flag(ctx: &mut Ctx, clan: u8, x: u16) {
+    let (x, y) = (RECT_X.get(ctx).wrapping_add(x), RECT_Y.get(ctx).wrapping_add(STRIP_Y));
+    sprites::draw_clipped(ctx, x, y, FLAG_POLE, 0);
+    let frame = (LOOP_FLAGS.get(ctx) & 7) as u16;
+    runs::draw_tinted(ctx, x, y, frame.wrapping_add(FLAG_POLE), 0, clan);
+}
+
+/// The strip between the two halves of the screen, how far down it is, and what is on it.
+const STRIP_Y: u16 = 0x96;
+const FLAG_POLE: u16 = 0x2b13;
+/// The sign "OK" of the button that agrees, which has its letters in the middle.
+const OK_SIGN: u16 = 0x2b12;
+/// The top hat of a messenger who waits to be heard (32 pictures), as in [`super::panel::draw`].
+const MESSENGER: u16 = 0x2efd;
+/// Where the strip has the flag of the other player, that of this one, and the sign "OK" from its flag.
+const OTHER_FLAG_X: u16 = 0x2c;
+const OWN_FLAG_X: u16 = 0x60;
+const OK_FROM_FLAG: (u16, u16) = (0xf, 0xfffa);
+
+/// Fix C53, between two players: the flag of `clan` on the strip, with the sign "OK" once it has agreed.
+fn strip_player(ctx: &mut Ctx, clan: u8, x: u16, agreed: bool) {
+    strip_flag(ctx, clan, x);
+    if agreed {
+        let x = RECT_X.get(ctx).wrapping_add(x).wrapping_add(OK_FROM_FLAG.0);
+        let y = RECT_Y.get(ctx).wrapping_add(STRIP_Y).wrapping_add(OK_FROM_FLAG.1);
+        sprites::draw_clipped(ctx, x, y, OK_SIGN, 0);
+    }
+}
+
+/// Fix C53: the screen of a player who waits for the other to open his. Nothing is on offer yet: the messenger that the
+/// other has not heard turns in both halves, and the button shows the time that is left.
+fn draw_waiting(ctx: &mut Ctx, asker: u8) {
+    let (rx, ry) = (RECT_X.get(ctx), RECT_Y.get(ctx));
+    let hat = (TICK_COUNTER.get(ctx) as u16 & 0x1f).wrapping_add(MESSENGER);
+    for y in [0x35, 0xde] {
+        sprites::draw_clipped(ctx, rx.wrapping_add(0x76), ry.wrapping_add(y), hat, 0);
+    }
+    draw_clock(ctx, asker);
+}
+
+/// The button that agrees as a clock, by the count of the barter of `asker`.
+fn draw_clock(ctx: &mut Ctx, asker: u8) {
+    let x = ctx.rd16(MARKER_X).wrapping_add(RECT_X.get(ctx));
+    let y = ctx.rd16(MARKER_Y).wrapping_add(RECT_Y.get(ctx));
+    let index = ctx.rd16(WORD_4E2938.at(asker as u32)).wrapping_add(0x2b00);
+    sprites::draw_clipped(ctx, x, y, index, 0);
+}
+
 /// Guest `0x465b8c`: draws the barter screen of `clan` and registers its hit zones. First, the
 /// scroll arrows of the unit panels are enabled (zone bytes 0x44, 0x5c for the clan's own
 /// side, 0x74, 0x8c for the other) when the panel shows the unit rows (state 1) and more than
@@ -512,6 +561,15 @@ pub fn draw_screen(ctx: &mut Ctx, clan: u8) {
     ctx.wr8(b, theirs as u8);
     let (rx, ry) = (RECT_X.get(ctx), RECT_Y.get(ctx));
     sprites::draw_clipped(ctx, rx, ry, 0x2af8, 0);
+    // Fix C53: between two players, whether each has agreed; none while one waits for the other.
+    let waits = network::waiting(ctx, clan);
+    let agreed = network::agreed(ctx, clan);
+    if waits {
+        draw_waiting(ctx, p);
+        strip_flag(ctx, other, OTHER_FLAG_X);
+        register_zones(ctx);
+        return;
+    }
     draw_offer_units(ctx, p, 0x31);
     draw_offer_stock(ctx, p, 0x31);
     let q = PARTNER.get(ctx, p as u32);
@@ -534,28 +592,32 @@ pub fn draw_screen(ctx: &mut Ctx, clan: u8) {
     PICK_INDEX.set(ctx, 0xff);
     draw_ally_flags(ctx, clan);
     let partner = PARTNER.get(ctx, clan as u32);
-    if partner != 0xff {
-        let (rx, ry) = (RECT_X.get(ctx), RECT_Y.get(ctx));
-        let (x, y) = (rx.wrapping_add(0x2c), ry.wrapping_add(0x96));
-        sprites::draw_clipped(ctx, x, y, 0x2b13, 0);
-        let frame = (LOOP_FLAGS.get(ctx) & 7) as u16;
-        runs::draw_tinted(ctx, x, y, frame.wrapping_add(0x2b13), 0, partner);
+    if let Some((mine, theirs)) = agreed {
+        strip_player(ctx, partner, OTHER_FLAG_X, theirs);
+        strip_player(ctx, clan, OWN_FLAG_X, mine);
+    } else if partner != 0xff {
+        strip_flag(ctx, partner, OTHER_FLAG_X);
     }
     let r = partner_of(ctx, p);
+    // An offer stands (the clock runs), and this player may agree to it.
+    let offered = match agreed {
+        Some((mine, theirs)) => mine || theirs,
+        None => OPEN.get(ctx, r as u32) != 0,
+    };
+    let may_agree = agreed.is_none_or(|(mine, _)| !mine);
     let mx = ctx.rd16(MARKER_X).wrapping_add(RECT_X.get(ctx));
     let my = ctx.rd16(MARKER_Y).wrapping_add(RECT_Y.get(ctx));
-    if OPEN.get(ctx, r as u32) != 0 {
-        let index = ctx.rd16(WORD_4E2938.at(r as u32)).wrapping_add(0x2b00);
-        sprites::draw_clipped(ctx, mx, my, index, 0);
-        if RATIO.get(ctx, p as u32) >= 100 {
+    if offered {
+        draw_clock(ctx, r);
+        if may_agree && RATIO.get(ctx, p as u32) >= 100 {
             let y = RECT_Y.get(ctx).wrapping_add(ctx.rd16(MARKER_Y));
             let x = RECT_X.get(ctx).wrapping_add(ctx.rd16(MARKER_X));
-            sprites::draw_clipped(ctx, x, y, 0x2b12, 0);
+            sprites::draw_clipped(ctx, x, y, OK_SIGN, 0);
         }
     } else {
         sprites::draw_clipped(ctx, mx, my, 0x2b11, 0);
     }
-    if OPEN.get(ctx, p as u32) != 0 {
+    if agreed.map_or_else(|| OPEN.get(ctx, p as u32) != 0, |_| offered) {
         let mut v = (RATIO.get(ctx, p as u32) as i32 * 0x54) / 100;
         let mut colour = 0x30u8;
         if (v as u16) as i32 > 0x54 {

@@ -127,15 +127,19 @@ pub fn click(ctx: &mut Ctx, clan: u8) {
     let (c, partner) = (clan as u32, PARTNER.get(ctx, clan as u32));
     let (first, second) = if SELF_ONLY.get(ctx, c) == 1 { (clan, partner) } else { (partner, clan) };
     let f = first as u32;
+    // Fix C53: between two players nothing is picked before both are there, and an offer stands until the lists change.
+    let waits = network::waiting(ctx, clan);
+    let between = network::between_players(ctx, clan).is_some();
     let half = (RECT_H.get(ctx) / 2) as i32 + RECT_Y.get(ctx) as i32;
     SIDE.set(ctx, f, (SCROLL_Y.get(ctx) as i32 > half) as u8);
-    if SIDE.get(ctx, f) == 0 {
+    if waits {
+    } else if SIDE.get(ctx, f) == 0 {
         match PANEL_STATE.get(ctx, f) {
             1 => flow::click_own(ctx, first, 0x31),
             2 => screen::click_stock(ctx, first, 0x31),
             _ => {}
         }
-    } else if OPEN.get(ctx, f) == 0 {
+    } else if between || OPEN.get(ctx, f) == 0 {
         let p = PARTNER.get(ctx, f);
         if p != 0xff {
             match PANEL_STATE.get(ctx, p as u32) {
@@ -149,10 +153,11 @@ pub fn click(ctx: &mut Ctx, clan: u8) {
     let at = util::slot_at_scroll(ctx, 0);
     if crate::layout::trade::CLICK_FLAG.get(ctx) != 0 {
         match (at as u16).wrapping_sub(0xc) {
+            zone if waits && zone != 2 => {}
             // Fix C53: every peer changes the page, and agrees, in the same step.
             zone @ (0 | 1) if network::on(ctx) => network::order(ctx, first, network::PAGE, 0, zone + 1),
             zone @ (7 | 8) if network::on(ctx) => network::order(ctx, first, network::PAGE, 1, zone - 6),
-            9 if network::on(ctx) => network::order(ctx, first, network::AGREE, 0, 0),
+            9 if network::on(ctx) => network::order_agree(ctx, first),
             0 => {
                 ctx.wr16(PANEL_STATE.at(f), 1);
                 ctx.wr8(ARROW_OWN_UP, 0);
@@ -247,7 +252,9 @@ pub(super) fn agree(ctx: &mut Ctx, first: u8) -> bool {
 #[port(0x467557, frame = 0xc, abi = "eax=clan:u8", check = 0x5809_a877, clobbers = "eax, eflags")]
 pub fn click_state(ctx: &mut Ctx, clan: u8) {
     let acted = if SELF_ONLY.get(ctx, clan as u32) == 1 { clan } else { PARTNER.get(ctx, clan as u32) };
-    match FLAG_4E2E7C.get(ctx, acted as u32) {
+    // Fix C53: between two players each has a screen of his own.
+    let whose = if network::between_players(ctx, clan).is_some() { clan } else { acted };
+    match FLAG_4E2E7C.get(ctx, whose as u32) {
         1 | 2 => {
             if crate::layout::trade::CLICK_FLAG.get(ctx) != 0 && util::slot_at_scroll(ctx, 0) as u16 == 0x1a {
                 // Fix C53: every peer opens it, in the same step.

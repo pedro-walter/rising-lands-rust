@@ -15,6 +15,7 @@ use crate::port::{Ctx, Mem, port};
 use crate::savefile;
 use crate::units;
 
+mod delivery;
 mod exchange;
 pub(crate) mod flow;
 pub(crate) mod network;
