@@ -1,6 +1,6 @@
 # P6-84: both players write to each other, with the keys of a window (the front end is on): the letters e, x, 1, 2, 5 and
 # the space are the game's own keys, and must do nothing to it. Escape gives a line up; the mouse goes on meanwhile.
-# The host writes, the joiner answers; then more at once than may be sent, and what is left over is sent by a second Enter.
+# The host writes, the joiner answers; then the host writes six lines one after the other.
 env RL_FRONTEND=1
 env RL_PLAYER_FEATURES=1
 env RL_MP_RESYNC=0

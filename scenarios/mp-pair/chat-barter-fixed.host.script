@@ -1,0 +1,154 @@
+# P6-84: the first barter of `barter-fixed`, click by click, while the two players write to each other: the letters
+# e and x, the space and the digits are keys of the game, and the clicks fall while a line is being typed. The peeks at the end must be
+# those of `barter-fixed` at the same steps.
+env RL_FRONTEND=1
+env RL_PLAYER_FEATURES=1
+log-has [chat] Você: Te dou 3 peixes por 2 pedras, só hoje!
+log-has [chat] Jogador 2: Quero também 1 arqueiro. Aí fecho.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+200t:dbg:poke 498db4 123456789 4
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+255t:dbg:res all 500 0
+255t:dbg:res all 800 1
+257t:dbg:spawn 7 112 120 0
+258t:dbg:spawn 7 116 128 0
+259t:dbg:spawn 7 104 120 1
+260t:dbg:spawn 7 104 128 1
+261t:dbg:instant on
+262t:dbg:call 4454ce 1b 8 7872
+263t:dbg:call 4454ce 1c 10 8074
+264t:dbg:call 4454ce 1d 8 7864
+265t:dbg:call 4454ce 1e 10 8064
+270t:dbg:poke 508720 7864424 4
+330t:dbg:spawn 9 110 124 0
+331t:dbg:spawn 9 113 122 0
+332t:dbg:spawn 9 102 124 1
+333t:dbg:spawn 9 99 122 1
+335t:dbg:call 445b10 1f 26
+336t:dbg:call 445b10 20 27
+337t:dbg:call 445b10 21 28
+338t:dbg:call 445b10 22 29
+342t:dbg:poke 12457df0 1769508 4
+344t:dbg:poke 12457df0 2137980933 4
+346t:dbg:poke 12457df0 3 4
+480t:dbg:spawn 0 114 124 0
+481t:dbg:spawn 1 100 124 1
+490t:dbg:res all 500 0
+490t:dbg:res all 800 1
+500t:dbg:spawn 10 106 130 0
+501t:dbg:spawn 10 108 126 1
+510t:dbg:poke 12457df0 2424868 4
+512t:dbg:poke 12457df0 196624 4
+512t:dbg:poke 12457df4 40 4
+514t:dbg:poke 12457df0 3 4
+611t:move:62,515
+615t:click:62,515
+626t:move:118,500
+630t:click:118,500
+634t:move:190,445
+638t:click:190,445
+642t:move:190,445
+646t:click:190,445
+650t:move:190,445
+654t:click:190,445
+658t:move:118,215
+662t:click:118,215
+666t:move:128,270
+670t:click:128,270
+674t:move:128,270
+678t:click:128,270
+698t:move:57,215
+702t:click:57,215
+706t:move:65,270
+710t:click:65,270
+714t:move:57,500
+718t:click:57,500
+722t:move:128,445
+726t:click:128,445
+730t:dbg:peek 4e29bc 4
+730t:dbg:peek 4e2cfc 6
+730t:dbg:peek 4e2d14 6
+736t:move:258,500
+740t:click:258,500
+756t:dbg:peek 4e292c 4
+758t:move:118,215
+762t:click:118,215
+766t:move:65,270
+770t:click:65,270
+774t:move:65,270
+778t:click:65,270
+782t:move:65,270
+786t:click:65,270
+804t:move:258,500
+808t:click:258,500
+816t:dbg:peek 4e2cfc 6
+816t:dbg:peek 4e292c 4
+832t:dbg:peek 4e2e7c 4
+# The chat.
+626t:key:84
+626t:text:t
+632t:text:T
+633t:key:69
+633t:text:e
+634t:key:32
+635t:text: d
+636t:text:o
+637t:text:u
+638t:key:32
+639t:key:51
+639t:text: 3
+640t:key:32
+641t:text: p
+642t:key:69
+642t:text:e
+643t:text:i
+644t:key:88
+644t:text:x
+645t:key:69
+645t:text:e
+646t:text:s
+647t:key:32
+648t:text: p
+649t:text:o
+650t:text:r
+651t:key:32
+652t:key:50
+652t:text: 2
+653t:key:32
+654t:text: p
+655t:key:69
+655t:text:e
+656t:text:d
+657t:text:r
+658t:text:a
+659t:text:s
+660t:text:,
+661t:key:32
+662t:text: s
+663t:text:ó
+664t:key:32
+665t:text: h
+666t:text:o
+667t:text:j
+668t:key:69
+668t:text:e
+669t:text:!
+671t:shot:$OUT/h-1-types.png
+672t:key:13
+682t:shot:$OUT/h-2-sent.png
+735t:shot:$OUT/h-3-answered.png
+834t:shot:$OUT/h-4-end.png
+870t:quit
