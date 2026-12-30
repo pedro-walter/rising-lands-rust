@@ -10,7 +10,12 @@ the git log. Last updated 2026-12-29.
 * P6-69 (C51) and P6-71 (C53: barter between two players, in step on every machine) are merged (2026-12-29); C52 clears the veterans of a network game too (they did make it drift). The owner's answers about barter are in `batches/P6-79.md`.
 * `rl-tool mp-pair`: `ai-long` and `ai-places` need `--timeout 3600` on a busy machine.
 * The branches of finished batches are deleted (2026-12-29).
-* **Resumed by the owner (2026-12-29)**, two agents at a time, cloud off, what blocks is left for the next thing. P6-73, P6-69, P6-71 and P6-75 (preparation for the units; its Result says what the move needs) are done, P6-74 (autosave in custom games) too; P6-76 and P6-77 are being worked on, then P6-79 and P6-78.
+* **Paused by the owner (2026-12-29): start nothing until they say "resume".** Nothing is running and nothing is half done. When they do (two agents at a time, cloud off), in this order:
+  1. P6-79 (barter between two players: both open, both agree, clear endings) and P6-80 (rally points, the owner's answers), all questions answered. Both add orders to `multiplayer/commands.rs`.
+  2. P6-78 (commands sent ahead in network games).
+  3. Part B of P6-49 (the look of the rally points), after P6-80; no batch file yet.
+  Waiting for the owner: the plan of P6-70, where the relay runs and who pays, a look at the two new barter texts proposed in P6-79.
+* Merged on 2026-12-29 besides those above: P6-74 (autosave in custom games), P6-75 and P6-76 (the units are owned structs), P6-77 (C54, rally points without a look; console `rally`). On the last merge, dc00a15: `ci`, `validate all` 192 of 192, all 31 network pairs. **Not played by hand yet**: a campaign with the units moved.
 * The game files are not at the same place on every computer: `[game]` in `~/.config/rising-lands/queue.toml` says where; the queue uses it when `RL_INSTALL` and `RL_DISC` are not set.
 
 On master today: P6-55, 56 (playtest fixes, calmer waves), 45 (mods), 58 (second freeze, guard, stores after a load), 53 (study), 44 (campaign folders, autosave), 16 (fixtures through the bridge),
