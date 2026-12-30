@@ -7,6 +7,7 @@
 
 use crate::{
     campaign_screens::{Action, Answer, Screens},
+    chat::{self, Chat},
     clock,
     first_launch::Question,
     look::{Face, Ink, Look, Pen},
@@ -19,6 +20,7 @@ use rl_game::campaign_menu;
 use rl_game::rules::{Profile, Rules};
 use rl_hybrid::core::Backend;
 use rl_platform::{Input, Key, KeyEvent, MouseButton, Sprite, Window};
+use std::time::Instant;
 
 const VK_LEFT: usize = 0x25;
 const VK_UP: usize = 0x26;
@@ -93,6 +95,8 @@ pub struct Frontend {
     wasd: bool,
     /// `RL_GRAB`: confine the pointer to the window.
     grab: bool,
+    /// What the players of a network game write to each other (P6-84).
+    chat: Chat,
     /// The window settings (hidden pointer, grab, saved full screen) have been applied.
     started: bool,
     /// The frame looks like the in-game view (the game draws its own pointer on the map only).
@@ -132,6 +136,7 @@ impl Frontend {
             new_campaigns: (prefs.rules, prefs.c40),
             wasd: std::env::var_os("RL_WASD").is_some(),
             grab: std::env::var_os("RL_GRAB").is_some(),
+            chat: Chat::default(),
             started: false,
             ingame: false,
             credits: false,
@@ -275,6 +280,9 @@ impl Frontend {
         // Fix C20: only the host's setting counts (its start frame tells the others).
         m.core_mut().netsync.ai_option = self.prefs.net_ai;
         self.refocus(input);
+        let now = Instant::now();
+        self.chat.tick(m.core_mut(), now);
+        let typing_before = self.typed_for_chat(m, input);
         let modal_before = self.modal();
         // Text first: within one tick, characters are normally typed before Enter.
         if let Some(text) = self.prompt.as_mut() {
@@ -304,6 +312,8 @@ impl Frontend {
         let mut hidden = self.held_back;
         for ev in &input.key_events {
             self.track_modifiers(ev);
+            // Nor does the game hear that a key repeats or came up that it never saw go down.
+            let unseen = (!ev.down || ev.repeat) && ev.vk.is_some_and(|vk| self.held_back[usize::from(vk)]);
             let host = self.host_key(m, win, ev);
             if let Some(vk) = ev.vk.map(usize::from) {
                 if !ev.down {
@@ -313,7 +323,7 @@ impl Frontend {
                     hidden[vk] = true;
                 }
             }
-            if host == Host::Pass {
+            if host == Host::Pass && !unseen {
                 out.key_events.push(*ev);
             }
         }
@@ -322,8 +332,10 @@ impl Frontend {
         } else {
             out.mouse_moved = input.mouse_moved;
             out.mouse_events = input.mouse_events.clone();
-            // Not while a prompt opens: the console key's own character comes with that tick.
-            out.text = input.text.clone();
+            // Not while a prompt opens: the console key's own character comes with that tick. The chat's too.
+            if !typing_before && !self.chat.typing() {
+                out.text = input.text.clone();
+            }
         }
         for ev in input.mouse_events.iter().filter(|e| !e.down) {
             self.held_back[ev.button.vk() as usize] = false;
@@ -342,6 +354,21 @@ impl Frontend {
             }
         }
         out
+    }
+
+    /// Gives the line of the chat what was typed, if it is open.
+    fn typed_for_chat(&mut self, m: &dyn Backend, input: &Input) -> bool {
+        if !self.chat.typing() {
+            return false;
+        }
+        let width = frame_size(m).0;
+        let held = chat::KEY.to_vk().is_some_and(|vk| input.keys[usize::from(vk)]);
+        let again = input.key_events.iter().any(|e| e.key == Some(chat::KEY) && e.repeat);
+        self.look(m);
+        if let Some(look) = &self.look {
+            self.chat.typed(&input.text, look, width, held, again);
+        }
+        true
     }
 
     /// Applies the window settings, once.
@@ -444,7 +471,22 @@ impl Frontend {
             return Host::HoldBack;
         }
         let (ctrl, alt) = (self.ctrl.contains(&true), self.alt.contains(&true));
+        if self.chat.typing() {
+            // The mouse is still the game's.
+            if key == Key::Enter && alt {
+                if press {
+                    self.toggle_fullscreen(m, win);
+                }
+            } else if ev.down {
+                self.chat.key(m.core_mut(), key, press, Instant::now());
+            } else if ev.vk.is_some_and(|vk| !self.held_back[usize::from(vk)]) {
+                // The game saw it go down before the line opened.
+                return Host::Pass;
+            }
+            return Host::HoldBack;
+        }
         match key {
+            chat::KEY if press && !ctrl && !alt && self.chat.open(m.core()) => {}
             Key::F10 if press => {
                 let mission = crate::campaign::on_screen(m.core_mut());
                 self.options = Some(Options {
@@ -704,7 +746,9 @@ impl Frontend {
         // The game shows its credits at this size only. They leave the place to a panel or the console.
         let modal = self.modal() && !self.watching;
         let credits = self.credits && (w, h) == (800, 600) && !modal;
-        if !modal && self.strip.is_none() && notice.is_none() && !credits {
+        let now = Instant::now();
+        let chat = !self.watching && self.chat.visible(now);
+        if !modal && self.strip.is_none() && notice.is_none() && !credits && !chat {
             let (x, y) = cursor?;
             self.layer.clear();
             self.layer.resize((ARROW * ARROW * 4) as usize, 0);
@@ -722,6 +766,9 @@ impl Frontend {
         }
         if let Some(s) = &self.strip {
             draw_strip(&mut pen, s);
+        }
+        if chat {
+            self.chat.draw(&mut pen, m.core(), now);
         }
         match &self.prompt {
             Some(text) if self.console => {

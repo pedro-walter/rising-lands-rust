@@ -27,4 +27,4 @@ pub mod win32;
 pub use rl_host::{audio, campaign, dplay, vfs};
 pub use rl_media::video;
 pub use rl_mem::pe;
-pub use rl_net::{net, relay, upnp};
+pub use rl_net::{chat, net, relay, upnp};

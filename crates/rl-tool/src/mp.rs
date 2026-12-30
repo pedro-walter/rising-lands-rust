@@ -14,6 +14,9 @@
 //! its clock counts game steps: input then reaches the same game step on every run). See
 //! `rl_hybrid::mp`.
 //!
+//! P6-84: `log-has TEXT`, in either script: that copy's log must hold it, or the pair fails; and `env RL_FRONTEND=1` with
+//! `RL_PLAYER_FEATURES=1`, for a copy with the keys and panels of a window.
+//!
 //! MP-02 adds three lines a pair's scripts may have ([`Extra`]), P6-45 a fourth: `env KEY=VALUE` (an `RL_MP_*`,
 //! `RL_NET_BUILD` or `RL_RULES` setting for that copy), `user-copy PATH` (the installed file `PATH` copied into
 //! that copy's user directory with its last byte changed: other game files), `mod-copy PATH` (the
@@ -99,6 +102,8 @@ pub struct Extra {
     pub user_copies: Vec<String>,
     /// Under the install, and under a mod's folder.
     pub mod_copies: Vec<String>,
+    /// What the copy's log must hold.
+    pub log_has: Vec<String>,
     pub expect: Expect,
 }
 
@@ -118,8 +123,9 @@ pub fn split_extra(text: &str) -> Res<(String, Extra)> {
         let t = line.trim();
         if let Some(kv) = t.strip_prefix("env ") {
             let (k, v) = kv.trim().split_once('=').ok_or_else(|| format!("`{t}`: env KEY=VALUE"))?;
-            if !(k.starts_with("RL_MP_") || k == "RL_NET_BUILD" || k == "RL_RULES") {
-                return Err(format!("`{t}`: only RL_MP_*, RL_NET_BUILD and RL_RULES may be set").into());
+            const ALLOWED: [&str; 4] = ["RL_NET_BUILD", "RL_RULES", "RL_FRONTEND", "RL_PLAYER_FEATURES"];
+            if !(k.starts_with("RL_MP_") || ALLOWED.contains(&k)) {
+                return Err(format!("`{t}`: only RL_MP_* and {} may be set", ALLOWED.join(", ")).into());
             }
             x.env.push((k.to_string(), v.to_string()));
         } else if let Some((what, p)) = t.split_once(' ').filter(|x| matches!(x.0, "user-copy" | "mod-copy")) {
@@ -128,6 +134,8 @@ pub fn split_extra(text: &str) -> Res<(String, Extra)> {
                 return Err(format!("`{t}`: a path under the install").into());
             }
             if what == "mod-copy" { &mut x.mod_copies } else { &mut x.user_copies }.push(p.to_string());
+        } else if let Some(s) = t.strip_prefix("log-has ") {
+            x.log_has.push(s.trim().to_string());
         } else if let Some(e) = t.strip_prefix("expect ") {
             x.expect = match e.trim() {
                 "resync" => Expect::Resync,
@@ -225,6 +233,7 @@ fn command(game: &Path, (s, x): (&Script, &Extra), dir: &Path, port: u16, o: &Pa
     for k in ["RL_MP_SEEDS", "RL_MP_RESYNC", "RL_MP_CHECK_EVERY", "RL_NET_BUILD", "RL_RULES", "RL_MODS", "RL_RELAY"] {
         c.env_remove(k);
     }
+    c.env_remove("RL_FRONTEND").env_remove("RL_PLAYER_FEATURES");
     // Every step is compared in a pair, unless the script says otherwise.
     c.env("RL_MP_CHECK_EVERY", "1");
     for (k, v) in &x.env {
@@ -318,7 +327,18 @@ fn mp_pair(o: &PairOpts, globals: &[Global], env: &Env) -> Res<bool> {
     let ok_j = wait_or_stop(&mut join, deadline, "join")?;
     println!("  ran {:.0} s; host {}, join {}", t0.elapsed().as_secs_f64(), ok(ok_h), ok(ok_j));
     let same = report_peers(&hd, &jd, globals, hs.1.expect, &dir)?;
-    Ok(ok_h && ok_j && same)
+    let told = [(&hs.1, &hd), (&js.1, &jd)].map(|(x, side)| {
+        let log = std::fs::read(side.with_extension("log")).unwrap_or_default();
+        let missing = missing_in(&String::from_utf8_lossy(&log), &x.log_has);
+        missing.iter().for_each(|s| println!("  NOT IN {}: {s}", side.with_extension("log").display()));
+        missing.is_empty()
+    });
+    Ok(ok_h && ok_j && same && told == [true; 2])
+}
+
+/// The texts that no line of `log` has.
+fn missing_in<'a>(log: &str, texts: &'a [String]) -> Vec<&'a String> {
+    texts.iter().filter(|t| !log.contains(t.as_str())).collect()
 }
 
 /// Puts off the end of a script by `ticks`.
@@ -601,6 +621,9 @@ mod tests {
         assert_eq!(x.env, [("RL_MP_RESYNC".to_string(), "0".to_string())]);
         assert_eq!((x.user_copies, x.expect), (vec!["WORLD/NET/A.NET".to_string()], Expect::Resync));
         assert!(split_extra("env PATH=/x").is_err(), "only the game's multiplayer settings");
+        let (rest, x) = split_extra("env RL_FRONTEND=1\nlog-has [chat] a: b\nlog-has never\n5t:quit\n").unwrap();
+        assert_eq!((rest.as_str(), x.log_has.len(), x.env.len()), ("5t:quit\n", 2, 1));
+        assert_eq!(missing_in("x\n[chat] a: b\n", &x.log_has), ["never"]);
         assert_eq!(x.mod_copies, ["A.TXT"]);
         assert!(split_extra("user-copy ../x").is_err());
         assert!(split_extra("mod-copy /x").is_err());
