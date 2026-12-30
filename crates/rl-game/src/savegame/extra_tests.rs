@@ -183,6 +183,7 @@ fn the_point_of_an_empty_building_comes_back() {
     save_game(c, 1);
     c.state_mut().extra = Extra::default();
     b.set_owner(c, 2);
+    (0..4).for_each(|clan| Storage::at(clan).set_capacity(c, 100));
     load_game(c, 1);
     for _ in 0..3 {
         rally::step(c);

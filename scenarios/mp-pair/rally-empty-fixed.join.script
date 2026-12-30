@@ -57,75 +57,67 @@ ticks 60000
 610t:dbg:rally
 610t:dbg:ents
 610t:dbg:tab 4e19a0 276 60 deref
-632t:dbg:poke 49cd88 1000000 4
-640t:dbg:rally
-640t:dbg:ents
-640t:dbg:tab 4e19a0 276 60 deref
-662t:dbg:poke 49cd88 1000000 4
-670t:dbg:rally
-670t:dbg:ents
-670t:dbg:tab 4e19a0 276 60 deref
-680t:dbg:rally 40 no 41
-686t:dbg:rally
-690t:dbg:call 42340f 1 1 0 26
-690t:dbg:call 42340f 1 1 1 28
-691t:dbg:call 42340f 1 1 0 26
-691t:dbg:call 42340f 1 1 1 28
-692t:dbg:call 42340f 1 1 0 26
-692t:dbg:call 42340f 1 1 1 28
-693t:dbg:call 42340f 1 1 0 26
-693t:dbg:call 42340f 1 1 1 28
-694t:dbg:call 42340f 1 1 0 26
-694t:dbg:call 42340f 1 1 1 28
-700t:dbg:rally
-700t:dbg:ents
-700t:dbg:tab 4e19a0 276 60 deref
-870t:dbg:rally
-870t:dbg:ents
-870t:dbg:tab 4e19a0 276 60 deref
-880t:dbg:call 42340f 1 1 0 26
-880t:dbg:call 42340f 1 1 1 28
-881t:dbg:call 42340f 1 1 0 26
-881t:dbg:call 42340f 1 1 1 28
-882t:dbg:call 42340f 1 1 0 26
-882t:dbg:call 42340f 1 1 1 28
-883t:dbg:call 42340f 1 1 0 26
-883t:dbg:call 42340f 1 1 1 28
-884t:dbg:call 42340f 1 1 0 26
-884t:dbg:call 42340f 1 1 1 28
-890t:dbg:rally
-890t:dbg:ents
-890t:dbg:tab 4e19a0 276 60 deref
-900t:dbg:call 42340f 1 1 0 26
-900t:dbg:call 42340f 1 1 1 28
-901t:dbg:call 42340f 1 1 0 26
-901t:dbg:call 42340f 1 1 1 28
-902t:dbg:call 42340f 1 1 0 26
-902t:dbg:call 42340f 1 1 1 28
-903t:dbg:call 42340f 1 1 0 26
-903t:dbg:call 42340f 1 1 1 28
-904t:dbg:call 42340f 1 1 0 26
-904t:dbg:call 42340f 1 1 1 28
-910t:dbg:rally
-910t:dbg:ents
-910t:dbg:tab 4e19a0 276 60 deref
-920t:dbg:rally 40 no 38
-926t:dbg:rally
-930t:dbg:call 42340f 1 1 0 26
-930t:dbg:call 42340f 1 1 1 28
-931t:dbg:call 42340f 1 1 0 26
-931t:dbg:call 42340f 1 1 1 28
-932t:dbg:call 42340f 1 1 0 26
-932t:dbg:call 42340f 1 1 1 28
-933t:dbg:call 42340f 1 1 0 26
-933t:dbg:call 42340f 1 1 1 28
-934t:dbg:call 42340f 1 1 0 26
-934t:dbg:call 42340f 1 1 1 28
-940t:dbg:rally
-940t:dbg:ents
-940t:dbg:tab 4e19a0 276 60 deref
-1030t:dbg:rally
-1030t:dbg:ents
-1030t:dbg:tab 4e19a0 276 60 deref
-1038t:shot:$OUT/j-1.png
-1040t:quit
+647t:dbg:poke 49cd88 1000000 4
+654t:dbg:rally
+654t:dbg:ents
+654t:dbg:tab 4e19a0 276 60 deref
+658t:dbg:res all 5000 0
+658t:dbg:res all 5000 1
+687t:dbg:poke 49cd88 1000000 4
+691t:dbg:rally
+691t:dbg:ents
+691t:dbg:tab 4e19a0 276 60 deref
+695t:dbg:rally 40 no 41
+701t:dbg:rally
+706t:dbg:call 42340f 1 1 1 28
+707t:dbg:call 42340f 1 1 1 28
+708t:dbg:call 42340f 1 1 1 28
+709t:dbg:call 42340f 1 1 1 28
+710t:dbg:call 42340f 1 1 1 28
+716t:dbg:rally
+716t:dbg:ents
+716t:dbg:tab 4e19a0 276 60 deref
+931t:dbg:rally
+931t:dbg:ents
+931t:dbg:tab 4e19a0 276 60 deref
+936t:dbg:call 42340f 1 1 0 26
+936t:dbg:call 42340f 1 1 1 28
+937t:dbg:call 42340f 1 1 0 26
+937t:dbg:call 42340f 1 1 1 28
+938t:dbg:call 42340f 1 1 0 26
+938t:dbg:call 42340f 1 1 1 28
+939t:dbg:call 42340f 1 1 0 26
+939t:dbg:call 42340f 1 1 1 28
+940t:dbg:call 42340f 1 1 0 26
+940t:dbg:call 42340f 1 1 1 28
+946t:dbg:rally
+946t:dbg:ents
+946t:dbg:tab 4e19a0 276 60 deref
+956t:dbg:call 42340f 1 1 0 26
+956t:dbg:call 42340f 1 1 1 28
+957t:dbg:call 42340f 1 1 0 26
+957t:dbg:call 42340f 1 1 1 28
+958t:dbg:call 42340f 1 1 0 26
+958t:dbg:call 42340f 1 1 1 28
+959t:dbg:call 42340f 1 1 0 26
+959t:dbg:call 42340f 1 1 1 28
+960t:dbg:call 42340f 1 1 0 26
+960t:dbg:call 42340f 1 1 1 28
+966t:dbg:rally
+966t:dbg:ents
+966t:dbg:tab 4e19a0 276 60 deref
+976t:dbg:rally 40 no 38
+982t:dbg:rally
+986t:dbg:call 42340f 1 1 1 28
+987t:dbg:call 42340f 1 1 1 28
+988t:dbg:call 42340f 1 1 1 28
+989t:dbg:call 42340f 1 1 1 28
+990t:dbg:call 42340f 1 1 1 28
+996t:dbg:rally
+996t:dbg:ents
+996t:dbg:tab 4e19a0 276 60 deref
+1086t:dbg:rally
+1086t:dbg:ents
+1086t:dbg:tab 4e19a0 276 60 deref
+1094t:shot:$OUT/j-1.png
+1096t:quit
