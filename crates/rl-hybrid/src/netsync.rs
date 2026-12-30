@@ -79,11 +79,14 @@ pub struct Config {
     pub ai: bool,
     /// Fix C55, for tests (`RL_MP_AHEAD`, the host's): how far ahead, whatever the round trips are.
     pub ahead: Option<crate::pacer::Forced>,
+    /// How long a step takes at speed 1 (`RL_FPS`), for the choice of N. Not [`Core::frame_interval`]: the program sets
+    /// that to nothing, as its own loop paces the steps.
+    pub step: Duration,
 }
 
 impl Default for Config {
     fn default() -> Config {
-        Config { seeds: true, resync: true, every: 30, ai: false, ahead: None }
+        Config { seeds: true, resync: true, every: 30, ai: false, ahead: None, step: Duration::from_secs(1) / 30 }
     }
 }
 
@@ -97,6 +100,11 @@ impl Config {
             every: std::env::var("RL_MP_CHECK_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(d.every),
             ai: std::env::var("RL_MP_AI").is_ok_and(|v| v == "1"),
             ahead: std::env::var("RL_MP_AHEAD").ok().and_then(|v| crate::pacer::Forced::parse(&v)),
+            step: std::env::var("RL_FPS")
+                .ok()
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|f| (1.0..=240.0).contains(f))
+                .map_or(d.step, |f| Duration::from_secs_f64(1.0 / f)),
         }
     }
 }
@@ -1033,7 +1041,7 @@ mod tests {
         let s = &mut uc;
         s.com.dplay = Objects::new(Link { hosting, inbox: inbox.clone(), other: other.clone() });
         s.netsync.enabled = true;
-        s.netsync.config = Config { seeds: true, resync: true, every: 1, ai: false, ahead: None };
+        s.netsync.config = Config { every: 1, ..Config::default() };
         s.netsync.image = vec![(0x496000, 0x4a0000)];
         wr_bytes(&mut uc, NETWORK, &[1]);
         wr_bytes(&mut uc, SCREEN, &[if hosting { 6 } else { 7 }]);
@@ -1110,7 +1118,9 @@ mod tests {
 
     #[test]
     fn config_reads_switches_and_defaults_to_on_every_30() {
-        assert_eq!(Config::default(), Config { seeds: true, resync: true, every: 30, ai: false, ahead: None });
+        let d = Config::default();
+        assert_eq!((d.seeds, d.resync, d.every, d.ai, d.ahead), (true, true, 30, false, None));
+        assert_eq!(d.step.as_micros(), 33_333);
     }
 
     /// The seed is a struct's while the ports run (`rl_game::bridge`): the host's start, its tick of a

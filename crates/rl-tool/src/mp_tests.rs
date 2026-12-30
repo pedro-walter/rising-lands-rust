@@ -332,3 +332,18 @@ fn a_host_that_is_to_refuse_stays_for_a_late_joiner() {
     stay_longer(&mut s, 1200);
     assert_eq!((s.steps.as_str(), s.ticks), ("1t:click:3,4;1601t:quit", 1700));
 }
+
+#[test]
+fn the_report_says_how_far_ahead_commands_went() {
+    let log = "\
+[mp] game start (host): seeds 0x1 0x2, map A 00, computer clans 0x0, commands 2 ahead
+[mp] commands 5 ahead instead of 2
+[mp] 5 orders run, 66.0 ms after the click, at most 70.0 ms; 2 ahead; waited 0.1 s in all
+[mp] 10 orders run, 99.0 ms after the click, at most 170.0 ms; 5 ahead; waited 0.2 s in all
+";
+    let got = ahead_lines(log);
+    assert_eq!(got[..2], ["commands 2 ahead", "commands 5 ahead instead of 2"]);
+    assert_eq!(got.len(), 3);
+    assert!(got[2].starts_with("10 orders run, 99.0 ms"));
+    assert!(ahead_lines("[mp] nothing of it").is_empty());
+}

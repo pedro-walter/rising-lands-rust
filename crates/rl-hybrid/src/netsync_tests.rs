@@ -443,3 +443,38 @@ fn commands_are_sent_as_far_ahead_as_the_host_says() {
     let (host, peer) = start(Rules::default());
     assert!(!host.bridge.ahead().is_on() && !peer.bridge.ahead().is_on());
 }
+
+/// The time of a step is that of the setting: the program sets [`Core::frame_interval`] to nothing.
+#[test]
+fn the_first_n_covers_the_way_to_the_peer() {
+    struct Slow;
+    impl Network for Slow {
+        fn sessions(&self) -> Vec<rl_host::dplay::SessionInfo> {
+            Vec::new()
+        }
+        fn players(&self) -> Vec<(u32, String, bool)> {
+            Vec::new()
+        }
+        fn next_event(&self) -> Option<Event> {
+            None
+        }
+        fn hosting(&self) -> bool {
+            true
+        }
+        fn round_trips(&self) -> Vec<Vec<std::time::Duration>> {
+            vec![vec![std::time::Duration::from_millis(100); 3]]
+        }
+    }
+    let mut c = crate::testing::bare_core();
+    c.rules = rl_game::rules::Profile::Fixed.into();
+    c.com.dplay = Objects::new(Slow);
+    c.frame_interval = std::time::Duration::ZERO;
+    for (speed, clans, want) in [(1.0, 0, 2), (2.0, 0, 3), (1.0, 4, 3)] {
+        c.speed = speed;
+        c.netsync.ai_clans = clans;
+        assert_eq!(crate::pacer::begin(&mut c, None), want, "speed {speed}, computer clans {clans:#x}");
+        assert_eq!(c.bridge.ahead().delay(), want);
+    }
+    c.rules = Default::default();
+    assert_eq!(crate::pacer::begin(&mut c, None), 0);
+}

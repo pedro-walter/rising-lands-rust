@@ -407,7 +407,7 @@ pub fn ahead_lines(log: &str) -> Vec<&str> {
     let lines = || log.lines().filter_map(|l| l.strip_prefix("[mp] "));
     let first = lines().filter_map(|l| l.rsplit_once(", ")).map(|l| l.1).find(|l| l.starts_with("commands "));
     let changes = lines().filter(|l| l.starts_with("commands ")).take(8);
-    first.into_iter().chain(changes).chain(lines().filter(|l| l.contains(" orders run, ")).last()).collect()
+    first.into_iter().chain(changes).chain(lines().rfind(|l| l.contains(" orders run, "))).collect()
 }
 
 fn ok(b: bool) -> &'static str {

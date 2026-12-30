@@ -88,7 +88,8 @@ fn wanted(core: &Core) -> u8 {
         return f.at(core.netsync.pacer.frame);
     }
     let trips = core.com.dplay.net.round_trips();
-    turns(way(&trips, core.netsync.ai_clans != 0), core.frame_interval.div_f64(core.speed.max(0.01)))
+    // The window's limits of the speed.
+    turns(way(&trips, core.netsync.ai_clans != 0), core.netsync.config.step.div_f64(core.speed.clamp(0.1, 16.0)))
 }
 
 /// The game starts, on a peer with the host's N. Answers N; 0 without the fix.
