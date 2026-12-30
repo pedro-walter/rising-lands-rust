@@ -1,6 +1,7 @@
 use super::barter_world::*;
 use super::network::*;
 use super::{panel, reset_all};
+use crate::diplomacy::attitude;
 use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::TYPE_8_LIMIT;
 use crate::layout::economy::{FOOD, METAL_SCRAPS, STONE, stock};
@@ -194,6 +195,7 @@ fn a_player_waits_for_the_other_only_so_long() {
             turn(c, by(opener, OPENED));
             let begin = TICK_COUNTER.get(c) - 1;
             while flags(c) != (0, 0) {
+                assert!(TICK_COUNTER.get(c) - begin < 400, "nothing ends it");
                 turn(c, [NONE_OF; 2]);
             }
             let ticks = TICK_COUNTER.get(c) - begin;
@@ -333,16 +335,20 @@ fn an_offer_that_only_one_agrees_to_runs_out() {
     for agreeing in [HUMAN, OTHER] {
         on_both(|c, _| {
             begun_barter(c);
+            // A fair price, at which the original's clock agrees.
             turn(c, [goods(FOOD, 0), goods(STONE, 1)]);
+            turn(c, first(goods(FOOD, 0)));
             // No clock before somebody agrees.
             for _ in 0..500 {
                 turn(c, [NONE_OF; 2]);
             }
             let agree = agrees(c);
             turn(c, by(agreeing, agree));
+            assert!(RATIO.get(c, 0) >= 100);
             let begin = TICK_COUNTER.get(c) - 1;
             while flags(c) != (0, 0) {
                 assert_eq!(flags(c), (3, 3), "the clock agrees for nobody");
+                assert!(TICK_COUNTER.get(c) - begin < 400, "nothing ends it");
                 turn(c, [NONE_OF; 2]);
             }
             assert!((161..=171).contains(&(TICK_COUNTER.get(c) - begin)));
@@ -531,6 +537,8 @@ fn the_other_player_brings_the_units_asked_of_him() {
 #[test]
 fn only_the_units_agreed_on_change_hands() {
     on_both(|c, _| {
+        // Room for the staff and three more.
+        TYPE_8_LIMIT.set(c, 6);
         // Two hangars each: staff, units of the types agreed on and of others, colonists that are no staff.
         let (a1, a2) = (slot_house(c, HUMAN, 0, 1), slot_house(c, HUMAN, 1, 2));
         let (b1, b2) = (slot_house(c, OTHER, 0, 3), slot_house(c, OTHER, 1, 4));
@@ -551,10 +559,9 @@ fn only_the_units_agreed_on_change_hands() {
         c.wr16(WANT_UNITS + 4 * 2, 3);
         turn(c, [NONE_OF; 2]);
         assert_eq!(flags(c), (0, 0));
-        // The first in the order of the hangars; what comes goes to the first with room (a clerk and 2 here).
-        TYPE_8_LIMIT.set(c, 8);
-        assert_eq!((inside(c, a1), inside(c, a2)), (vec![21, 22, 31, 32, 35], vec![24, 26, 27]));
-        assert_eq!((inside(c, b1), inside(c, b2)), (vec![30, 33, 20, 23, 25], vec![34, 36, 37]));
+        // The first in the order of the hangars; what comes goes to the first with room.
+        assert_eq!((inside(c, a1), inside(c, a2)), (vec![21, 22, 31, 32], vec![24, 26, 27, 35]));
+        assert_eq!((inside(c, b1), inside(c, b2)), (vec![30, 33, 20, 23], vec![34, 36, 37, 25]));
         for (clan, units) in [(HUMAN, [21, 22, 24, 26, 27, 31, 32, 35]), (OTHER, [20, 23, 25, 30, 33, 34, 36, 37])] {
             assert!(units.iter().all(|&u| unit(c, u).owner(c) == clan), "{clan}");
         }
@@ -563,7 +570,7 @@ fn only_the_units_agreed_on_change_hands() {
 }
 
 #[test]
-fn the_staff_is_not_ready_to_go_and_a_foreign_unit_is_not_ones_own() {
+fn the_staff_a_foreign_unit_and_too_few_do_not_make_a_delivery() {
     on_both(|c, _| {
         let mine = slot_house(c, HUMAN, 0, 1);
         let theirs = slot_house(c, OTHER, 0, 2);
@@ -580,6 +587,14 @@ fn the_staff_is_not_ready_to_go_and_a_foreign_unit_is_not_ones_own() {
         c.wr16(WANT_UNITS + 4 * 2, 1);
         turn(c, [NONE_OF; 2]);
         assert_eq!((flags(c), inside(c, theirs)), ((4, 4), vec![9, 10]));
+        // Two are asked for: one is not enough.
+        unit(c, 10).set_owner(c, OTHER);
+        c.wr16(WANT_UNITS + 4 * 2, 2);
+        turn(c, [NONE_OF; 2]);
+        assert_eq!((flags(c), inside(c, theirs)), ((4, 4), vec![9, 10]));
+        member(c, theirs, 11, 4, 0x1010);
+        turn(c, [NONE_OF; 2]);
+        assert_eq!((flags(c), inside(c, theirs), inside(c, mine)), ((0, 0), vec![9], vec![8, 10, 11]));
     });
 }
 
@@ -622,6 +637,38 @@ fn units_wait_for_a_hangar_to_go_to() {
         turn(c, [NONE_OF; 2]);
         assert_eq!((flags(c), inside(c, theirs), amounts(c, OTHER)), ((4, 4), vec![9, 10], [100; 3]));
         slot_house(c, HUMAN, 0, 1);
+        turn(c, [NONE_OF; 2]);
+        assert_eq!((flags(c), inside(c, theirs), amounts(c, OTHER)), ((0, 0), vec![9], [100, 102, 100]));
+    });
+}
+
+#[test]
+fn a_good_barter_pleases_the_other_clan() {
+    on_both(|c, _| {
+        arrived(c);
+        c.wr16(OFFER_STOCK + 2, 4);
+        FLAG_4E2E7C.set(c, 0, 4);
+        FLAG_4E2E7C.set(c, 1, 4);
+        let before = attitude(c, OTHER, HUMAN);
+        turn(c, [NONE_OF; 2]);
+        // A fifth of what the offer was worth more than the want: four of price 10, which count 80%.
+        assert_eq!((flags(c), attitude(c, OTHER, HUMAN)), ((0, 0), before + 6));
+    });
+}
+
+#[test]
+fn units_wait_for_the_goods_too() {
+    on_both(|c, _| {
+        slot_house(c, HUMAN, 0, 1);
+        let theirs = slot_house(c, OTHER, 0, 2);
+        member(c, theirs, 9, 9, 0x1010);
+        member(c, theirs, 10, 4, 0x1010);
+        food_for_a_unit(c);
+        // Spent before it is given.
+        stock(HUMAN as u32, FOOD).set_amount(c, 1);
+        turn(c, [NONE_OF; 2]);
+        assert_eq!((flags(c), inside(c, theirs), amounts(c, OTHER)), ((4, 4), vec![9, 10], [100; 3]));
+        stock(HUMAN as u32, FOOD).set_amount(c, 2);
         turn(c, [NONE_OF; 2]);
         assert_eq!((flags(c), inside(c, theirs), amounts(c, OTHER)), ((0, 0), vec![9], [100, 102, 100]));
     });
@@ -760,6 +807,32 @@ fn a_click_is_an_order_in_the_players_own_record() {
         assert_eq!(record(c, OTHER)[3], if zone == 0x15 { agree[3] } else { record(c, OTHER)[3] });
         assert!(shared(c) == before && record(c, HUMAN)[0] == 0);
     }
+}
+
+#[test]
+fn the_rows_are_clicked_once_both_are_there_and_also_after_an_agreement() {
+    let mut b = peer(OTHER);
+    let c = &mut b.ctx();
+    arrived(c);
+    RECT_H.set(c, 0x140);
+    CLICK_FLAG.set(c, 1);
+    let rows = |c: &mut Ctx| {
+        [0x7a, 0xbe].map(|y| {
+            crate::layout::map::SCROLL_X.set(c, 0x40);
+            crate::layout::map::SCROLL_Y.set(c, y);
+            turn(c, [NONE_OF; 2]);
+            panel::click_state(c, OTHER);
+            record(c, OTHER)[0]
+        })
+    };
+    turn(c, second(OPENED));
+    assert_eq!(rows(c), [0, 0]);
+    turn(c, first(OPENED));
+    assert_eq!(rows(c), [TAKE_OFFERED, TAKE_WANTED]);
+    let agree = agrees(c);
+    turn(c, first(agree));
+    assert_eq!(agreements(c), (1, 0));
+    assert_eq!(rows(c), [TAKE_OFFERED, TAKE_WANTED]);
 }
 
 #[test]

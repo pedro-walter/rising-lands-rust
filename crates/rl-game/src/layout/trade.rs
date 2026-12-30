@@ -24,15 +24,15 @@ pub const SIDE: Array<u8> = Array::new(0x496f88, 4);
 pub const PARTNER: Array<u8> = Array::new(0x496f8c, 4);
 /// Per clan: when 1, [`crate::trade::partner_or_self`] answers the clan itself.
 pub const SELF_ONLY: Array<u8> = Array::new(0x4e2928, 4);
-/// Per clan: reset to 1 with the rest of the slot.
+/// Per clan: reset to 1 with the rest of the slot. Between two players of a network game: this one has agreed (C53).
 pub const OPEN: Array<u8> = Array::new(0x4e292c, 4);
 /// Per clan: a flag `0x461bea` flips and clears when a barter ends.
 pub const SWAP_FLAG: Array<u8> = Array::new(0x4e2968, 4);
-/// Per clan: a byte reset to 0 with the slot.
+/// Per clan: the state of its barter (1 the messenger is there, 3 the screen is open, 4 agreed), reset to 0 with the slot.
 pub const FLAG_4E2E7C: Array<u8> = Array::new(0x4e2e7c, 4);
 /// Per clan: the ratio between the two sides' values in percent, set by `0x466bac`.
 pub const RATIO: Array<u16> = Array::new(0x4e2930, 4);
-/// Per clan: words reset to 0 with the slot.
+/// Per clan: the clock of its barter, in counts of [`TIMES`]; reset to 0 with the slot.
 pub const WORD_4E2938: Array<u16> = Array::new(0x4e2938, 4);
 pub const WORD_4E2940: Array<u16> = Array::new(0x4e2940, 4);
 
