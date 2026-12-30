@@ -74,17 +74,25 @@ ticks 60000
 4230t:dbg:peek 508f7c 4
 4230t:shot:$OUT/j-4.png
 4230t:dbg:peek 4e2ea8 62
-4376t:move:62,515
-4380t:click:62,515
-4400t:dbg:peek 4e2e7c 4
-4400t:dbg:peek 4e292c 4
-4400t:dbg:peek 4e2938 4
-4400t:dbg:peek 508f7c 4
-4400t:shot:$OUT/j-5.png
-4410t:dbg:call 41eddf 28 1
-4420t:dbg:peek 4e2e7c 4
-4420t:dbg:peek 4e292c 4
-4420t:dbg:peek 4e2938 4
-4420t:dbg:peek 508f7c 4
-4420t:shot:$OUT/j-6.png
-4450t:quit
+4246t:move:258,500
+4250t:click:258,500
+4280t:dbg:peek 4e2e7c 4
+4280t:dbg:peek 4e292c 4
+4280t:dbg:peek 4e2938 4
+4280t:dbg:peek 508f7c 4
+4280t:shot:$OUT/j-5.png
+4280t:dbg:peek 4e2ea8 62
+4446t:move:62,515
+4450t:click:62,515
+4470t:dbg:peek 4e2e7c 4
+4470t:dbg:peek 4e292c 4
+4470t:dbg:peek 4e2938 4
+4470t:dbg:peek 508f7c 4
+4470t:shot:$OUT/j-6.png
+4480t:dbg:call 41eddf 28 1
+4490t:dbg:peek 4e2e7c 4
+4490t:dbg:peek 4e292c 4
+4490t:dbg:peek 4e2938 4
+4490t:dbg:peek 508f7c 4
+4490t:shot:$OUT/j-7.png
+4520t:quit

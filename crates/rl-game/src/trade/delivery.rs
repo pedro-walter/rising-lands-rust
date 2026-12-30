@@ -4,7 +4,7 @@
 //! and of their members; the others stay, and so does the colonist who staffs each hangar.
 
 use super::exchange::cannot_afford;
-use super::{reset_pair, settle, unit_row, value};
+use super::{network, reset_pair, settle, unit_row};
 use crate::layout::buildings::{Building, TYPE_8_LIMIT};
 use crate::layout::trade::*;
 use crate::layout::units::unit;
@@ -109,13 +109,13 @@ pub(super) fn attempt(ctx: &mut Ctx, asker: u8, other: u8) {
     if !ok {
         return;
     }
-    value(ctx, asker);
-    let change = TRADE_VALUE.get(ctx) as i32 / 5;
-    diplomacy::nudge_attitude(ctx, other as u32, asker as u32, change);
+    // As in the original the other clan likes a good deal, by a fifth of what it wins; one it has agreed to is no offence.
+    let (gets, gives) = network::gets_and_gives(ctx, asker, other);
+    diplomacy::nudge_attitude(ctx, other as u32, asker as u32, (gets.saturating_sub(gives) / 5).max(0));
     let [given, got] = owes.map(|(clan, units, _)| take(ctx, clan, units, asker));
     give(ctx, other, given);
     give(ctx, asker, got);
     settle(ctx, asker, other);
     reset_pair(ctx, asker, other);
-    super::network::tell(ctx, asker, other, super::network::DELIVERED);
+    network::tell(ctx, asker, other, network::DELIVERED);
 }

@@ -1,7 +1,7 @@
-# P6-79: the ends of a barter that nobody asks for (C53), under `fixed` with the resync off and the clocks of the game
-# (100 steps a count, 17 counts). 1 the joiner opens the screen and the host never does. 2 both do, the host agrees and
-# the joiner never does. 3 the joiner's market falls while both have the screen open. Each time it ends for both with
-# nothing changed.
+# P6-79: what ends a barter and what does not (C53), under `fixed` with the resync off and the clocks of the game
+# (100 steps a count, 17 counts). 1 the joiner opens the screen and the host never does: it runs out. 2 both do and the
+# host agrees: that stands without a limit (after 1720 steps here), until the joiner agrees too, to a gift of one metal.
+# 3 the joiner's market falls while both have the screen open: it ends with nothing changed.
 env RL_RULES=fixed
 env RL_MP_RESYNC=0
 args --skip-intro
@@ -75,21 +75,27 @@ ticks 60000
 4260t:dbg:peek 508f7c 4
 4260t:shot:$OUT/h-4.png
 4260t:dbg:peek 4e2ea8 62
-4270t:dbg:poke 12457df0 2424868 4
-4272t:dbg:poke 12457df0 196624 4
-4272t:dbg:poke 12457df4 40 4
-4274t:dbg:poke 12457df0 3 4
-4396t:move:62,515
-4400t:click:62,515
-4430t:dbg:peek 4e2e7c 4
-4430t:dbg:peek 4e292c 4
-4430t:dbg:peek 4e2938 4
-4430t:dbg:peek 508f7c 4
-4430t:shot:$OUT/h-5.png
-4440t:dbg:call 41eddf 28 1
-4450t:dbg:peek 4e2e7c 4
-4450t:dbg:peek 4e292c 4
-4450t:dbg:peek 4e2938 4
-4450t:dbg:peek 508f7c 4
-4450t:shot:$OUT/h-6.png
-4480t:quit
+4310t:dbg:peek 4e2e7c 4
+4310t:dbg:peek 4e292c 4
+4310t:dbg:peek 4e2938 4
+4310t:dbg:peek 508f7c 4
+4310t:shot:$OUT/h-5.png
+4310t:dbg:peek 4e2ea8 62
+4340t:dbg:poke 12457df0 2424868 4
+4342t:dbg:poke 12457df0 196624 4
+4342t:dbg:poke 12457df4 40 4
+4344t:dbg:poke 12457df0 3 4
+4466t:move:62,515
+4470t:click:62,515
+4500t:dbg:peek 4e2e7c 4
+4500t:dbg:peek 4e292c 4
+4500t:dbg:peek 4e2938 4
+4500t:dbg:peek 508f7c 4
+4500t:shot:$OUT/h-6.png
+4510t:dbg:call 41eddf 28 1
+4520t:dbg:peek 4e2e7c 4
+4520t:dbg:peek 4e292c 4
+4520t:dbg:peek 4e2938 4
+4520t:dbg:peek 508f7c 4
+4520t:shot:$OUT/h-7.png
+4550t:quit

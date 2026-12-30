@@ -7,12 +7,13 @@
 //! it asks of the other), as in the original. Both players see and change the same lists.
 //!
 //! Between two players (P6-79) each opens the screen for himself ([`FLAG_4E2E7C`] of his clan: 1 the messenger is
-//! there, 3 he has the screen open, 4 agreed) and each agrees for himself ([`OPEN`] of his clan). A change of the lists
-//! takes both agreements back, no clock agrees for anyone, and what was agreed on changes hands in
-//! [`super::delivery`]. A barter with a computer clan goes by the original's rules.
+//! there, 3 he has the screen open, 4 agreed) and each agrees for himself ([`OPEN`] of his clan), at any price: the
+//! screen shows each what he wins or loses ([`gain`]). A change of the lists takes both agreements back, and no clock
+//! runs once both are there. What was agreed on changes hands in [`super::delivery`]. A barter with a computer clan goes
+//! by the original's rules, its price and clock too.
 
 use super::panel::agree;
-use super::{countdown_of, flow, reset_pair, stock_row, swap, take_offered, take_wanted, unit_row, value};
+use super::{countdown_of, flow, list_value, reset_pair, stock_row, swap, take_offered, take_wanted, unit_row};
 use crate::layout::buildings::Building;
 use crate::layout::misc::SELECTION_BYTE;
 use crate::layout::players::{CONTROLLER_HUMAN, CONTROLLER_NONE, ClanState};
@@ -42,15 +43,16 @@ const INTERRUPTED: u16 = 0x259;
 pub(super) const DELIVERED: u16 = 0x25b;
 const OURS_ARRIVED: u16 = 0x25e;
 const THEIRS_ARRIVED: u16 = 0x25d;
-/// Messages of ours, past the original's last (0x25e; `rl_host::texts`): the time ran out, the other player declined.
+/// Messages of ours, past the original's last (0x25e; `rl_host::texts`): the other did not open his screen in time, the
+/// other player declined.
 const TIME_RAN_OUT: u16 = 0x25f;
 const DECLINED: u16 = 0x260;
 
-/// The counts of [`TIMES`] that an offer stands, as in the original, and that a player waits for the other to open.
-const OFFER_STANDS: u16 = 0x11;
+/// The counts of [`TIMES`] that a player waits for the other to open: as long as an offer stands in the original.
+const OPENS_WITHIN: u16 = 0x11;
 
 /// The market the asker's trader came to, as its number plus one (0 unknown): in the word of the other clan of a barter
-/// between two players that is the clock of the offer for the asker.
+/// between two players that is the clock of the opening for the asker.
 const MARKET: Array<u16> = WORD_4E2938;
 /// The building type of a market, and the building state of one that comes down.
 const MARKET_TYPE: u8 = 0x10;
@@ -147,6 +149,30 @@ pub(super) fn fingerprint(ctx: &Ctx, asker: u8) -> [u16; 3] {
         .into_iter()
         .fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3));
     [hash as u16, (hash >> 16) as u16, (hash >> 32) as u16]
+}
+
+/// Whether nothing is on the lists of the barter of `asker`: the one deal between two players that is none.
+pub(super) fn nothing(ctx: &Ctx, asker: u8) -> bool {
+    lists(ctx, asker).iter().all(|&b| b == 0)
+}
+
+/// What `clan` gets and what it gives by the lists of the barter of `asker`, by the plain prices.
+pub(super) fn gets_and_gives(ctx: &Ctx, asker: u8, clan: u8) -> (i32, i32) {
+    let offer = list_value(ctx, asker, OFFER_UNITS, OFFER_STOCK);
+    let want = list_value(ctx, asker, WANT_UNITS, WANT_STOCK);
+    if clan == asker { (want, offer) } else { (offer, want) }
+}
+
+/// The part of the dearer list that `clan` wins (or, below zero, loses) by the barter of `asker`, in `whole` steps:
+/// 0 is even, `whole` a gift. A difference too small for a step counts as one.
+pub(super) fn gain(ctx: &Ctx, asker: u8, clan: u8, whole: i32) -> i32 {
+    let (gets, gives) = gets_and_gives(ctx, asker, clan);
+    let (won, dearer) = (gets as i64 - gives as i64, gets.max(gives) as i64);
+    if won == 0 {
+        return 0;
+    }
+    let steps = (won * whole as i64 / dearer) as i32;
+    if steps == 0 { won.signum() as i32 } else { steps }
 }
 
 /// The message `ours`, or the original's of an interrupted barter where the texts are not ours.
@@ -279,7 +305,7 @@ fn run_between_players(ctx: &mut Ctx, pair: (u8, u8), clan: u8, command: u16, wo
     let (a, c) = (asker as u32, clan as u32);
     let state = FLAG_4E2E7C.get(ctx, c);
     match command {
-        // For himself alone; the clock starts for the other player, or stops when both are there.
+        // For himself alone; the clock starts for the other player, and stops when both are there.
         OPEN_SCREEN if state == 1 => {
             FLAG_4E2E7C.set(ctx, c, 3);
             WORD_4E2938.set(ctx, a, 0);
@@ -297,21 +323,11 @@ fn run_between_players(ctx: &mut Ctx, pair: (u8, u8), clan: u8, command: u16, wo
         OPEN_SCREEN | CLOSE => {}
         _ if !begun(ctx, pair) => {}
         AGREE => {
-            // Agreed to lists that the other player has just changed.
-            if words != fingerprint(ctx, asker) {
-                return;
-            }
-            value(ctx, asker);
-            let left = if clan == asker { other } else { asker };
-            let last = OPEN.get(ctx, left as u32) != 0;
-            // As in the original, the first may offer anything, but the second agrees to a fair price only.
-            if last && RATIO.get(ctx, a) < 100 {
+            // Not to lists that the other player has just changed, nor to nothing for nothing. Any price will do.
+            if words != fingerprint(ctx, asker) || nothing(ctx, asker) {
                 return;
             }
             OPEN.set(ctx, c, 1);
-            if last && agree(ctx, asker) {
-                layout(ctx, asker, other);
-            }
         }
         _ => {
             let before = lists(ctx, asker);
@@ -319,7 +335,6 @@ fn run_between_players(ctx: &mut Ctx, pair: (u8, u8), clan: u8, command: u16, wo
             if lists(ctx, asker) != before {
                 OPEN.set(ctx, a, 0);
                 OPEN.set(ctx, other as u32, 0);
-                WORD_4E2938.set(ctx, a, 0);
             }
         }
     }
@@ -362,30 +377,30 @@ pub fn step(ctx: &mut Ctx) {
     }
 }
 
-/// A step of a barter between two players: the clock of the one who waits for the other to open his screen, then that
-/// of an offer, end it when they run out; once both have agreed, the time to deliver is the original's.
+/// A step of a barter between two players: it ends when one waits too long for the other to open his screen. Once both
+/// have, they may take their time. When both have agreed, after the orders of a step, so that a change in the same step takes
+/// it back whoever gives it, the deal is made; the time to deliver is the original's.
 fn step_between_players(ctx: &mut Ctx, pair: (u8, u8)) {
     let (asker, other) = pair;
     let a = asker as u32;
+    if begun(ctx, pair) && agreed(ctx, asker) == Some((true, true)) {
+        FLAG_4E2E7C.set(ctx, a, 4);
+        FLAG_4E2E7C.set(ctx, other as u32, 4);
+        layout(ctx, asker, other);
+    }
     let state = [asker, other].map(|c| FLAG_4E2E7C.get(ctx, c as u32));
     if state == [4, 4] {
         swap::tick_step_of(ctx, asker, asker);
         return;
     }
-    let offered = state == [3, 3] && [asker, other].iter().any(|&c| OPEN.get(ctx, c as u32) != 0);
-    let waits = state.contains(&3) && !begun(ctx, pair);
-    if !offered && !waits {
+    if !state.contains(&3) || begun(ctx, pair) {
         return;
     }
     if TICK_COUNTER.get(ctx).is_multiple_of(TIMES.get(ctx) as u32) {
         let v = WORD_4E2938.get(ctx, a);
         WORD_4E2938.set(ctx, a, v.wrapping_add(1));
     }
-    if offered {
-        // The price as the screen shows it.
-        value(ctx, asker);
-    }
-    if WORD_4E2938.get(ctx, a) >= OFFER_STANDS {
+    if WORD_4E2938.get(ctx, a) >= OPENS_WITHIN {
         reset_pair(ctx, asker, other);
         let value = why(ctx, TIME_RAN_OUT);
         tell(ctx, asker, other, value);

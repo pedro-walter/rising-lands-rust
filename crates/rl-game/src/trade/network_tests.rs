@@ -268,9 +268,9 @@ fn a_change_of_the_lists_takes_both_agreements_back() {
                 for _ in 0..50 {
                     turn(c, [NONE_OF; 2]);
                 }
-                assert_eq!((agreements(c), WORD_4E2938.get(c, 0)), ((1, 0), 5));
+                assert_eq!(agreements(c), (1, 0));
                 turn(c, by(who, change));
-                assert_eq!((agreements(c), WORD_4E2938.get(c, 0)), ((0, 0), 0), "{change:?}");
+                assert_eq!(agreements(c), (0, 0), "{change:?}");
                 // The other agrees to what he saw before the change: no.
                 turn(c, second(agree));
                 assert_eq!((agreements(c), flags(c)), ((0, 0), (3, 3)));
@@ -314,48 +314,90 @@ fn an_agreement_is_to_the_lists_its_player_saw() {
 }
 
 #[test]
-fn a_barter_worth_too_little_is_not_agreed_to() {
+fn any_price_will_do_but_not_nothing_for_nothing() {
+    // The food that is offered and the stone that is asked for: even, a loss for each of the two, a gift from each.
+    for (offered, asked) in [(1, 1), (3, 1), (1, 3), (2, 0), (0, 2)] {
+        for last in [HUMAN, OTHER] {
+            on_both(|c, _| {
+                // Two who dislike each other: no matter.
+                crate::diplomacy::nudge_attitude(c, HUMAN as u32, OTHER as u32, -50);
+                crate::diplomacy::nudge_attitude(c, OTHER as u32, HUMAN as u32, -50);
+                begun_barter(c);
+                for _ in 0..offered {
+                    turn(c, first(goods(FOOD, 0)));
+                }
+                for _ in 0..asked {
+                    turn(c, first(goods(STONE, 1)));
+                }
+                let agree = agrees(c);
+                turn(c, by(1 - last, agree));
+                assert_eq!(flags(c), (3, 3));
+                turn(c, by(last, agree));
+                assert_eq!(flags(c), (0, 0), "{offered} for {asked}");
+                assert_eq!(amounts(c, HUMAN), [100, 100 - offered, 100 + asked]);
+                assert_eq!(amounts(c, OTHER), [100, 100 + offered, 100 - asked]);
+            });
+        }
+    }
     on_both(|c, _| {
         begun_barter(c);
-        turn(c, first(goods(FOOD, 1)));
-        let agree = agrees(c);
-        turn(c, first(agree));
-        turn(c, second(agree));
-        assert_eq!((flags(c), agreements(c)), ((3, 3), (1, 0)));
-        // The price is that of the lists agreed to, not the one the last step had.
-        turn(c, [goods(STONE, 0), goods(STONE, 0)]);
-        let agree = agrees(c);
-        turn(c, [agree, agree]);
-        assert_eq!((flags(c), amounts(c, HUMAN)), ((0, 0), [100, 101, 98]));
+        for _ in 0..2 {
+            let agree = agrees(c);
+            turn(c, [agree, agree]);
+            assert_eq!((flags(c), agreements(c)), ((3, 3), (0, 0)));
+            // The same once something was on the lists and was taken off again.
+            turn(c, first(goods(FOOD, 0)));
+            turn(c, first([TAKE_OFFERED, 0, 0, 0]));
+        }
     });
 }
 
 #[test]
-fn an_offer_that_only_one_agrees_to_runs_out() {
+fn nothing_runs_out_once_both_are_there() {
     for agreeing in [HUMAN, OTHER] {
         on_both(|c, _| {
             begun_barter(c);
-            // A fair price, at which the original's clock agrees.
+            let told = messages(c).len();
             turn(c, [goods(FOOD, 0), goods(STONE, 1)]);
-            turn(c, first(goods(FOOD, 0)));
-            // No clock before somebody agrees.
-            for _ in 0..500 {
-                turn(c, [NONE_OF; 2]);
+            // Many times what an offer stands in the original (170 steps here), without an agreement and with one.
+            for order in [NONE_OF, agrees(c)] {
+                turn(c, by(agreeing, order));
+                for _ in 0..1000 {
+                    turn(c, [NONE_OF; 2]);
+                }
+                assert_eq!((flags(c), messages(c).len()), ((3, 3), told));
             }
+            assert_eq!(agreements(c), if agreeing == HUMAN { (1, 0) } else { (0, 1) });
             let agree = agrees(c);
-            turn(c, by(agreeing, agree));
-            assert!(RATIO.get(c, 0) >= 100);
-            let begin = TICK_COUNTER.get(c) - 1;
-            while flags(c) != (0, 0) {
-                assert_eq!(flags(c), (3, 3), "the clock agrees for nobody");
-                assert!(TICK_COUNTER.get(c) - begin < 400, "nothing ends it");
-                turn(c, [NONE_OF; 2]);
-            }
-            assert!((161..=171).contains(&(TICK_COUNTER.get(c) - begin)));
-            assert_over(c);
-            assert_eq!(messages(c).last(), Some(&TIME));
+            turn(c, by(1 - agreeing, agree));
+            assert_eq!((flags(c), amounts(c, HUMAN)), ((0, 0), [100, 99, 101]));
         });
     }
+}
+
+#[test]
+fn each_sees_what_he_wins_or_loses() {
+    let mut b = peer(HUMAN);
+    let c = &mut b.ctx();
+    arrived(c);
+    // The dearest there is, so that a small part of a large deal is seen too.
+    UNIT_PRICE.set(c, 4, 255);
+    let mut deal = |offer: (u16, u16), want: (u16, u16)| {
+        c.wr16(OFFER_STOCK + 2, offer.0);
+        c.wr16(OFFER_UNITS + 8, offer.1);
+        c.wr16(WANT_STOCK + 2, want.0);
+        c.wr16(WANT_UNITS + 8, want.1);
+        [HUMAN, OTHER].map(|clan| gain(c, HUMAN, clan, 41))
+    };
+    assert_eq!(deal((0, 0), (0, 0)), [0, 0]);
+    assert_eq!(deal((3, 0), (3, 0)), [0, 0]);
+    // The asker gives four and gets three, or the other way round: a quarter of the dearer.
+    assert_eq!(deal((4, 0), (3, 0)), [-10, 10]);
+    assert_eq!(deal((3, 0), (4, 0)), [10, -10]);
+    assert_eq!(deal((1, 0), (0, 0)), [-41, 41]);
+    assert_eq!(deal((0, 0), (0, 1)), [41, -41]);
+    assert_eq!(deal((1, 8), (0, 8)), [-1, 1]);
+    assert_eq!(deal((u16::MAX, 8), (0, 0)), [-41, 41]);
 }
 
 #[test]
@@ -386,6 +428,7 @@ fn closing_declines_and_only_the_other_player_hears_so() {
                     turn(c, by(1 - closer, OPENED));
                 }
                 if stage > 1 {
+                    turn(c, first(goods(FOOD, 0)));
                     let agree = agrees(c);
                     turn(c, by(1 - closer, agree));
                 }
@@ -419,14 +462,14 @@ fn without_our_texts_every_end_has_the_message_of_the_original() {
         let mut b = peer(HUMAN);
         b.own_texts = false;
         let c = &mut b.ctx();
-        begun_barter(c);
+        arrived(c);
+        turn(c, first(OPENED));
         if time {
-            let agree = agrees(c);
-            turn(c, first(agree));
             for _ in 0..171 {
                 turn(c, [NONE_OF; 2]);
             }
         } else {
+            turn(c, second(OPENED));
             turn(c, second(CLOSED));
         }
         assert_over(c);
@@ -611,10 +654,6 @@ fn eight_units_each_way_are_the_most_and_none_is_lost() {
             turn(c, [[PICK, 1, 4, 0], [PICK, 1, 4, 1]]);
         }
         assert_eq!((c.rd16(OFFER_UNITS + 8), c.rd16(WANT_UNITS + 8)), (8, 8));
-        // The price asks for a little more than it gets.
-        for _ in 0..2 {
-            turn(c, [goods(FOOD, 0), goods(FOOD, 0)]);
-        }
         // Nine there: one stays. The other's hangar is full of what he keeps besides.
         (20..29).for_each(|u| _ = member(c, mine, u, 4, 0x1010));
         (30..38).for_each(|u| _ = member(c, theirs, u, 4, 0x1010));
@@ -643,17 +682,22 @@ fn units_wait_for_a_hangar_to_go_to() {
 }
 
 #[test]
-fn a_good_barter_pleases_the_other_clan() {
-    on_both(|c, _| {
-        arrived(c);
-        c.wr16(OFFER_STOCK + 2, 4);
-        FLAG_4E2E7C.set(c, 0, 4);
-        FLAG_4E2E7C.set(c, 1, 4);
-        let before = attitude(c, OTHER, HUMAN);
-        turn(c, [NONE_OF; 2]);
-        // A fifth of what the offer was worth more than the want: four of price 10, which count 80%.
-        assert_eq!((flags(c), attitude(c, OTHER, HUMAN)), ((0, 0), before + 6));
-    });
+fn a_good_barter_pleases_the_other_clan_and_a_bad_one_is_no_offence() {
+    // Four food for two stone, of price 10: the other clan wins 20, a fifth of which it likes. The other way round it
+    // loses that, but it has agreed.
+    for (offered, asked, liked) in [(4, 2, 4), (2, 4, 0), (3, 3, 0), (0, 4, 0)] {
+        on_both(|c, _| {
+            arrived(c);
+            c.wr16(OFFER_STOCK + 2, offered);
+            c.wr16(WANT_STOCK + 4, asked);
+            FLAG_4E2E7C.set(c, 0, 4);
+            FLAG_4E2E7C.set(c, 1, 4);
+            let before = [attitude(c, OTHER, HUMAN), attitude(c, HUMAN, OTHER)];
+            turn(c, [NONE_OF; 2]);
+            assert_eq!(flags(c), (0, 0));
+            assert_eq!([attitude(c, OTHER, HUMAN), attitude(c, HUMAN, OTHER)], [before[0] + liked, before[1]]);
+        });
+    }
 }
 
 #[test]
@@ -829,6 +873,7 @@ fn the_rows_are_clicked_once_both_are_there_and_also_after_an_agreement() {
     assert_eq!(rows(c), [0, 0]);
     turn(c, first(OPENED));
     assert_eq!(rows(c), [TAKE_OFFERED, TAKE_WANTED]);
+    turn(c, first(goods(FOOD, 0)));
     let agree = agrees(c);
     turn(c, first(agree));
     assert_eq!(agreements(c), (1, 0));
@@ -883,24 +928,53 @@ fn the_screen_shows_who_waits_and_who_has_agreed() {
         TICK_COUNTER.set(c, 0x40);
         assert_eq!(seen(c), [0, 0, 4, hat], "the time that is left, and the messenger");
         turn(c, by(you, OPENED));
-        assert_eq!(seen(c), [0, 0, offer, none]);
+        assert_eq!(seen(c), [0, 0, 0, none], "nothing to offer yet");
         turn(c, first(goods(FOOD, 0)));
+        assert_eq!(seen(c), [0, 0, offer, none]);
         let agree = agrees(c);
         turn(c, by(you, agree));
+        // No clock on the button, whatever its count.
         WORD_4E2938.set(c, 0, 5);
         assert_eq!(seen(c), [ok, 0, ok, none], "he has agreed, and this player may");
-        turn(c, second([TAKE_OFFERED, 0, 0, 0]));
-        turn(c, first(goods(FOOD, 1)));
-        let agree = agrees(c);
-        turn(c, by(you, agree));
-        WORD_4E2938.set(c, 0, 5);
-        assert_eq!(seen(c), [ok, 0, 5, none], "the price is too low to agree");
         turn(c, first(goods(FOOD, 1)));
         assert_eq!(seen(c), [0, 0, offer, none], "taken back");
         let agree = agrees(c);
         turn(c, by(me, agree));
-        WORD_4E2938.set(c, 0, 5);
-        RATIO.set(c, 0, 100);
-        assert_eq!(seen(c), [0, ok, 5, none], "this player waits for the other");
+        assert_eq!(seen(c), [0, ok, 0, none], "this player waits for the other");
     }
+}
+
+#[test]
+fn the_bar_shows_each_player_his_own_side_of_the_deal() {
+    use crate::layout::video::{RECT_X, RECT_Y};
+    use crate::port::testing::{clear_screen, pixel, sprite_screen};
+    let (good, even, bad) = (0x30, 0xb4, 0x91);
+    // How many rows of each colour the bar has for `me`, and whether the good and the bad lie on their own sides.
+    let bars = |offered: u32, asked: u32| {
+        [HUMAN, OTHER].map(|me| {
+            let mut b = peer(me);
+            let c = &mut b.ctx();
+            sprite_screen(c, 0x2900..0x2f20);
+            RECT_X.set(c, 0);
+            RECT_Y.set(c, 0);
+            begun_barter(c);
+            for _ in 0..offered {
+                turn(c, first(goods(FOOD, 0)));
+            }
+            for _ in 0..asked {
+                turn(c, first(goods(FOOD, 1)));
+            }
+            clear_screen(c);
+            panel::draw(c, me);
+            let rows: Vec<u8> = (0xc8 - 0x54..=0xc8).map(|y| pixel(c, 0x100, y)).collect();
+            assert!(rows[..41].iter().all(|&p| p != bad && p != even) && rows[44..].iter().all(|&p| p != good));
+            [good, even, bad].map(|colour| rows.iter().filter(|&&p| p == colour).count())
+        })
+    };
+    // With no agreement: it is there as soon as something is on the lists.
+    assert_eq!(bars(0, 0), [[0, 0, 0], [0, 0, 0]]);
+    assert_eq!(bars(2, 2), [[0, 3, 0], [0, 3, 0]]);
+    assert_eq!(bars(4, 3), [[0, 3, 10], [10, 3, 0]]);
+    assert_eq!(bars(3, 4), [[10, 3, 0], [0, 3, 10]]);
+    assert_eq!(bars(1, 0), [[0, 3, 41], [41, 3, 0]]);
 }

@@ -500,6 +500,8 @@ const STRIP_Y: u16 = 0x96;
 const FLAG_POLE: u16 = 0x2b13;
 /// The sign "OK" of the button that agrees, which has its letters in the middle.
 const OK_SIGN: u16 = 0x2b12;
+/// The sign of the same button that offers.
+const OFFER_SIGN: u16 = 0x2b11;
 /// The top hat of a messenger who waits to be heard (32 pictures), as in [`super::panel::draw`].
 const MESSENGER: u16 = 0x2efd;
 /// Where the strip has the flag of the other player, that of this one, and the sign "OK" from its flag.
@@ -515,6 +517,36 @@ fn strip_player(ctx: &mut Ctx, clan: u8, x: u16, agreed: bool) {
         let y = RECT_Y.get(ctx).wrapping_add(STRIP_Y).wrapping_add(OK_FROM_FLAG.1);
         sprites::draw_clipped(ctx, x, y, OK_SIGN, 0);
     }
+}
+
+/// The bar of the price between the two faces: its left and right sides, its bottom and its height.
+const BAR_X: (u16, u16) = (0xfd, 0x107);
+const BAR_BOTTOM: u16 = 0xc8;
+const BAR_HEIGHT: u16 = 0x54;
+/// Its colours for a good, a middling and a bad price.
+const GOOD: u8 = 0x30;
+const MIDDLING: u8 = 0xb4;
+const BAD: u8 = 0x91;
+
+/// Fills the rows of the bar from `from` to `to`, both counted, above its bottom.
+fn fill_bar(ctx: &mut Ctx, from: u16, to: u16, colour: u8) {
+    let (rx, ry) = (RECT_X.get(ctx), RECT_Y.get(ctx));
+    let bottom = ry.wrapping_add(BAR_BOTTOM);
+    let (left, right) = (rx.wrapping_add(BAR_X.0), rx.wrapping_add(BAR_X.1));
+    sprites::fill_span_bytes(ctx, left, bottom.wrapping_sub(to), right, bottom.wrapping_sub(from), colour, 0);
+}
+
+/// Fix C53, between two players: what `clan` wins or loses by the lists of `asker` ([`network::gain`]), from a mark in the
+/// middle of the bar, which is an even deal, up to the smiling face or down to the other.
+fn draw_gain(ctx: &mut Ctx, asker: u8, clan: u8) {
+    const MIDDLE: u16 = BAR_HEIGHT / 2;
+    let gain = network::gain(ctx, asker, clan, MIDDLE as i32 - 1);
+    if gain > 0 {
+        fill_bar(ctx, MIDDLE + 2, MIDDLE + 1 + gain as u16, GOOD);
+    } else if gain < 0 {
+        fill_bar(ctx, MIDDLE - 1 - gain.unsigned_abs() as u16, MIDDLE - 2, BAD);
+    }
+    fill_bar(ctx, MIDDLE - 1, MIDDLE + 1, MIDDLING);
 }
 
 /// Fix C53: the screen of a player who waits for the other to open his. Nothing is on offer yet: the messenger that the
@@ -537,12 +569,17 @@ fn draw_waiting(ctx: &mut Ctx, asker: u8) {
     draw_clock(ctx, asker);
 }
 
-/// The button that agrees as a clock, by the count of the barter of `asker`.
-fn draw_clock(ctx: &mut Ctx, asker: u8) {
+/// Draws `sign` on the button that agrees.
+fn draw_button(ctx: &mut Ctx, sign: u16) {
     let x = ctx.rd16(MARKER_X).wrapping_add(RECT_X.get(ctx));
     let y = ctx.rd16(MARKER_Y).wrapping_add(RECT_Y.get(ctx));
+    sprites::draw_clipped(ctx, x, y, sign, 0);
+}
+
+/// The button that agrees as a clock, by the count of the barter of `asker`.
+fn draw_clock(ctx: &mut Ctx, asker: u8) {
     let index = ctx.rd16(WORD_4E2938.at(asker as u32)).wrapping_add(0x2b00);
-    sprites::draw_clipped(ctx, x, y, index, 0);
+    draw_button(ctx, index);
 }
 
 /// Guest `0x465b8c`: draws the barter screen of `clan` and registers its hit zones. First, the
@@ -604,51 +641,41 @@ pub fn draw_screen(ctx: &mut Ctx, clan: u8) {
     if let Some((mine, theirs)) = agreed {
         strip_player(ctx, partner, OTHER_FLAG_X, theirs);
         strip_player(ctx, clan, OWN_FLAG_X, mine);
-    } else if partner != 0xff {
+        // The button has a sign when there is something to offer or to agree to.
+        if !network::nothing(ctx, p) {
+            if !mine {
+                draw_button(ctx, if theirs { OK_SIGN } else { OFFER_SIGN });
+            }
+            draw_gain(ctx, p, clan);
+        }
+        register_zones(ctx);
+        return;
+    }
+    if partner != 0xff {
         strip_flag(ctx, partner, OTHER_FLAG_X);
     }
     let r = partner_of(ctx, p);
-    // An offer stands (the clock runs), and this player may agree to it.
-    let offered = match agreed {
-        Some((mine, theirs)) => mine || theirs,
-        None => OPEN.get(ctx, r as u32) != 0,
-    };
-    let may_agree = agreed.is_none_or(|(mine, _)| !mine);
-    let mx = ctx.rd16(MARKER_X).wrapping_add(RECT_X.get(ctx));
-    let my = ctx.rd16(MARKER_Y).wrapping_add(RECT_Y.get(ctx));
-    if offered {
+    if OPEN.get(ctx, r as u32) != 0 {
         draw_clock(ctx, r);
-        if may_agree && RATIO.get(ctx, p as u32) >= 100 {
-            let y = RECT_Y.get(ctx).wrapping_add(ctx.rd16(MARKER_Y));
-            let x = RECT_X.get(ctx).wrapping_add(ctx.rd16(MARKER_X));
-            sprites::draw_clipped(ctx, x, y, OK_SIGN, 0);
+        if RATIO.get(ctx, p as u32) >= 100 {
+            draw_button(ctx, OK_SIGN);
         }
     } else {
-        sprites::draw_clipped(ctx, mx, my, 0x2b11, 0);
+        draw_button(ctx, OFFER_SIGN);
     }
-    if agreed.map_or_else(|| OPEN.get(ctx, p as u32) != 0, |_| offered) {
-        let mut v = (RATIO.get(ctx, p as u32) as i32 * 0x54) / 100;
-        let mut colour = 0x30u8;
-        if (v as u16) as i32 > 0x54 {
-            v = 0x54;
+    if OPEN.get(ctx, p as u32) != 0 {
+        let mut v = (RATIO.get(ctx, p as u32) as i32 * BAR_HEIGHT as i32) / 100;
+        let mut colour = GOOD;
+        if (v as u16) as i32 > BAR_HEIGHT as i32 {
+            v = BAR_HEIGHT as i32;
         }
         if (v as u16) as i32 <= 0x41 {
-            colour = 0xb4;
+            colour = MIDDLING;
         }
         if (v as u16) as i32 <= 0x1e {
-            colour = 0x91;
+            colour = BAD;
         }
-        let (rx, ry) = (RECT_X.get(ctx), RECT_Y.get(ctx));
-        let bottom = ry.wrapping_add(0xc8);
-        sprites::fill_span_bytes(
-            ctx,
-            rx.wrapping_add(0xfd),
-            bottom.wrapping_sub(v as u16),
-            rx.wrapping_add(0x107),
-            bottom,
-            colour,
-            0,
-        );
+        fill_bar(ctx, 0, v as u16, colour);
     }
     register_zones(ctx);
 }
