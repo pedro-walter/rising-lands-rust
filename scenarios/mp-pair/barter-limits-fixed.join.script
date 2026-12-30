@@ -1,0 +1,90 @@
+# The other copy of `barter-limits-fixed.host.script`.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+225t:dbg:res all 500 0
+225t:dbg:res all 800 1
+227t:dbg:spawn 7 112 120 0
+228t:dbg:spawn 7 116 128 0
+229t:dbg:spawn 7 104 120 1
+230t:dbg:spawn 7 104 128 1
+231t:dbg:instant on
+232t:dbg:call 4454ce 1b 8 7872
+233t:dbg:call 4454ce 1c 10 8074
+234t:dbg:call 4454ce 1d 8 7864
+235t:dbg:call 4454ce 1e 10 8064
+240t:dbg:poke 508720 7864424 4
+300t:dbg:spawn 9 110 124 0
+301t:dbg:spawn 9 113 122 0
+302t:dbg:spawn 9 102 124 1
+303t:dbg:spawn 9 99 122 1
+305t:dbg:call 445b10 1f 26
+306t:dbg:call 445b10 20 27
+307t:dbg:call 445b10 21 28
+308t:dbg:call 445b10 22 29
+318t:dbg:poke 12457e00 1900580 4
+320t:dbg:poke 12457e00 2136932357 4
+322t:dbg:poke 12457e00 3 4
+460t:dbg:res all 500 0
+460t:dbg:res all 800 1
+470t:dbg:spawn 10 106 130 0
+471t:dbg:spawn 10 108 126 1
+472t:dbg:spawn 10 106 132 0
+586t:move:62,515
+590t:click:62,515
+1470t:dbg:peek 4e2e7c 4
+1470t:dbg:peek 4e292c 4
+1470t:dbg:peek 4e2938 4
+1470t:dbg:peek 508f7c 4
+1470t:shot:$OUT/j-1.png
+2310t:dbg:peek 4e2e7c 4
+2310t:dbg:peek 4e292c 4
+2310t:dbg:peek 4e2938 4
+2310t:dbg:peek 508f7c 4
+2310t:shot:$OUT/j-2.png
+2320t:dbg:poke 12457e00 2359332 4
+2322t:dbg:poke 12457e00 196624 4
+2322t:dbg:poke 12457e04 38 4
+2324t:dbg:poke 12457e00 3 4
+2456t:move:62,515
+2460t:click:62,515
+2476t:move:118,215
+2480t:click:118,215
+2486t:move:65,270
+2490t:click:65,270
+3370t:dbg:peek 4e2e7c 4
+3370t:dbg:peek 4e292c 4
+3370t:dbg:peek 4e2938 4
+3370t:dbg:peek 508f7c 4
+3370t:shot:$OUT/j-3.png
+4230t:dbg:peek 4e2e7c 4
+4230t:dbg:peek 4e292c 4
+4230t:dbg:peek 4e2938 4
+4230t:dbg:peek 508f7c 4
+4230t:shot:$OUT/j-4.png
+4230t:dbg:peek 4e2ea8 62
+4376t:move:62,515
+4380t:click:62,515
+4400t:dbg:peek 4e2e7c 4
+4400t:dbg:peek 4e292c 4
+4400t:dbg:peek 4e2938 4
+4400t:dbg:peek 508f7c 4
+4400t:shot:$OUT/j-5.png
+4410t:dbg:call 41eddf 28 1
+4420t:dbg:peek 4e2e7c 4
+4420t:dbg:peek 4e292c 4
+4420t:dbg:peek 4e2938 4
+4420t:dbg:peek 508f7c 4
+4420t:shot:$OUT/j-6.png
+4450t:quit

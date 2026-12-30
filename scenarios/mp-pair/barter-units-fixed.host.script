@@ -1,0 +1,118 @@
+# P6-79: only the units agreed on change hands (C53), under `fixed` with the resync off. The host's hangar has its clerk,
+# two soldiers and an archer, the joiner's its clerk, two archers and a soldier; a soldier (and seven metal) goes for an
+# archer. One of each two goes, the first in the hangar; the others and the clerks stay with their owners, also later,
+# when the hangars let their units out.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+200t:dbg:poke 498db4 123456789 4
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+255t:dbg:res all 500 0
+255t:dbg:res all 800 1
+257t:dbg:spawn 7 112 120 0
+258t:dbg:spawn 7 116 128 0
+259t:dbg:spawn 7 104 120 1
+260t:dbg:spawn 7 104 128 1
+261t:dbg:instant on
+262t:dbg:call 4454ce 1b 8 7872
+263t:dbg:call 4454ce 1c 10 8074
+264t:dbg:call 4454ce 1d 8 7864
+265t:dbg:call 4454ce 1e 10 8064
+270t:dbg:poke 508720 7864424 4
+330t:dbg:spawn 9 110 124 0
+331t:dbg:spawn 9 113 122 0
+332t:dbg:spawn 9 102 124 1
+333t:dbg:spawn 9 99 122 1
+335t:dbg:call 445b10 1f 26
+336t:dbg:call 445b10 20 27
+337t:dbg:call 445b10 21 28
+338t:dbg:call 445b10 22 29
+342t:dbg:poke 12457df0 1769508 4
+344t:dbg:poke 12457df0 2137980933 4
+346t:dbg:poke 12457df0 3 4
+480t:dbg:spawn 0 114 124 0
+481t:dbg:spawn 0 115 126 0
+482t:dbg:spawn 1 116 124 0
+483t:dbg:spawn 1 100 124 1
+484t:dbg:spawn 1 99 126 1
+485t:dbg:spawn 0 98 122 1
+490t:dbg:res all 500 0
+490t:dbg:res all 800 1
+500t:dbg:spawn 10 106 130 0
+510t:dbg:poke 12457df0 2687012 4
+512t:dbg:poke 12457df0 196624 4
+512t:dbg:poke 12457df4 40 4
+514t:dbg:poke 12457df0 3 4
+612t:move:62,515
+616t:click:62,515
+630t:dbg:poke 12457df0 2293796 4
+632t:dbg:poke 12457df0 2359332 4
+634t:dbg:poke 12457df0 2424868 4
+636t:dbg:poke 12457df0 196624 4
+636t:dbg:poke 12457df4 39 4
+638t:dbg:poke 12457df0 3 4
+656t:move:65,270
+660t:click:65,270
+664t:move:128,445
+668t:click:128,445
+672t:move:118,215
+676t:click:118,215
+680t:move:65,270
+684t:click:65,270
+688t:move:65,270
+692t:click:65,270
+696t:move:65,270
+700t:click:65,270
+704t:move:65,270
+708t:click:65,270
+712t:move:65,270
+716t:click:65,270
+720t:move:65,270
+724t:click:65,270
+728t:move:65,270
+732t:click:65,270
+756t:move:258,500
+760t:click:258,500
+1000t:dbg:peek 4e2e7c 4
+1000t:dbg:peek 49cad4 24
+1000t:dbg:peek 49ccfc 24
+1000t:dbg:peek 1226159c 2
+1000t:dbg:peek 122616b0 2
+1000t:dbg:peek 122617c4 2
+1000t:dbg:peek 122618d8 2
+1000t:dbg:peek 122619ec 2
+1000t:dbg:peek 12261b00 2
+1002t:shot:$OUT/h-1.png
+1022t:dbg:peek 4e2e7c 4
+1022t:dbg:peek 49cad4 24
+1022t:dbg:peek 49ccfc 24
+1022t:dbg:peek 1226159c 2
+1022t:dbg:peek 122616b0 2
+1022t:dbg:peek 122617c4 2
+1022t:dbg:peek 122618d8 2
+1022t:dbg:peek 122619ec 2
+1022t:dbg:peek 12261b00 2
+1022t:dbg:peek 4e2ea8 62
+1024t:shot:$OUT/h-2.png
+1900t:dbg:peek 4e2e7c 4
+1900t:dbg:peek 49cad4 24
+1900t:dbg:peek 49ccfc 24
+1900t:dbg:peek 1226159c 2
+1900t:dbg:peek 122616b0 2
+1900t:dbg:peek 122617c4 2
+1900t:dbg:peek 122618d8 2
+1900t:dbg:peek 122619ec 2
+1900t:dbg:peek 12261b00 2
+1902t:shot:$OUT/h-3.png
+1910t:quit

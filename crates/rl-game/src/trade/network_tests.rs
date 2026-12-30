@@ -787,7 +787,7 @@ fn the_screen_shows_who_waits_and_who_has_agreed() {
     use crate::layout::video::{RECT_X, RECT_Y};
     use crate::port::testing::{clear_screen, pixel, sprite_screen};
     // The strip's signs, the other's and one's own; the button; the messenger's hat.
-    const AT: [(u32, u32); 4] = [(0x3b, 0x90), (0x6f, 0x90), (0x102, 0x12c), (0x76, 0x35)];
+    const AT: [(u32, u32); 4] = [(0x36, 0x90), (0x6a, 0x90), (0x102, 0x12c), (0x71, 0x35)];
     // In the place of the hat is else a box with no unit.
     let (ok, offer, hat, none) = (0x12, 0x11, 0xfd, 0x2a);
     for me in [HUMAN, OTHER] {

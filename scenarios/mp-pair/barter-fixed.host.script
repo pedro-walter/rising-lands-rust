@@ -3,7 +3,8 @@
 # clan 1. First the host's trader goes to the joiner's market and the host opens the screen; both pick, one takes off
 # what the other put, the joiner agrees; the soldier and the archer that are owed come later, change places and the
 # stocks are 496, 495, 503 and 804, 805, 797. Then the joiner's trader asks for two metal and gives five stone, the
-# joiner opens, and the time that runs out agrees: 494, 495, 508 and 806, 805, 792. The orders (three words in the
+# joiner agrees first and the host last: 494, 495, 508 and 806, 805, 792. P6-79: each opens the screen for himself, the
+# host's first agreement is taken back by what he picks after it, and both agree. The orders (three words in the
 # command record, here poked) are those of a click on the map; the barter itself is played by clicks.
 env RL_RULES=fixed
 env RL_MP_RESYNC=0
@@ -83,9 +84,8 @@ ticks 60000
 730t:dbg:peek 4e2d14 6
 736t:move:258,500
 740t:click:258,500
-746t:move:55,392
-750t:click:55,392
 755t:dbg:peek 4e2930 4
+756t:dbg:peek 4e292c 4
 758t:move:118,215
 762t:click:118,215
 766t:move:65,270
@@ -94,8 +94,12 @@ ticks 60000
 778t:click:65,270
 782t:move:65,270
 786t:click:65,270
-814t:dbg:peek 4e2cfc 6
-814t:dbg:peek 4e2930 4
+804t:move:258,500
+808t:click:258,500
+816t:dbg:peek 4e2cfc 6
+816t:dbg:peek 4e2930 4
+816t:dbg:peek 4e292c 4
+818t:shot:$OUT/h-4.png
 832t:dbg:peek 4e2e7c 4
 836t:dbg:poke 12457df0 2293796 4
 838t:dbg:poke 12457df0 196624 4
@@ -109,12 +113,16 @@ ticks 60000
 1160t:dbg:peek 122616b0 2
 1170t:dbg:peek 4e2e7c 4
 1170t:shot:$OUT/h-5.png
+1171t:move:62,515
+1176t:click:62,515
 1250t:move:190,270
 1254t:click:190,270
 1260t:dbg:peek 4e2d02 6
 1260t:dbg:peek 4e2d1a 6
 1280t:shot:$OUT/h-6.png
-4110t:dbg:peek 4e2e7c 4
-4110t:dbg:peek 4e2ea8 62
-4111t:shot:$OUT/h-7.png
-4120t:quit
+1282t:move:258,500
+1286t:click:258,500
+1310t:dbg:peek 4e2e7c 4
+1310t:dbg:peek 4e2ea8 62
+1311t:shot:$OUT/h-7.png
+1420t:quit

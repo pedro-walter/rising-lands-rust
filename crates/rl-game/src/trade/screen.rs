@@ -505,7 +505,7 @@ const MESSENGER: u16 = 0x2efd;
 /// Where the strip has the flag of the other player, that of this one, and the sign "OK" from its flag.
 const OTHER_FLAG_X: u16 = 0x2c;
 const OWN_FLAG_X: u16 = 0x60;
-const OK_FROM_FLAG: (u16, u16) = (0xf, 0xfffa);
+const OK_FROM_FLAG: (u16, u16) = (0xa, 0xfffa);
 
 /// Fix C53, between two players: the flag of `clan` on the strip, with the sign "OK" once it has agreed.
 fn strip_player(ctx: &mut Ctx, clan: u8, x: u16, agreed: bool) {
@@ -521,9 +521,18 @@ fn strip_player(ctx: &mut Ctx, clan: u8, x: u16, agreed: bool) {
 /// other has not heard turns in both halves, and the button shows the time that is left.
 fn draw_waiting(ctx: &mut Ctx, asker: u8) {
     let (rx, ry) = (RECT_X.get(ctx), RECT_Y.get(ctx));
+    // The boxes of the items, three large ones in each half and six small, are empty as those with nothing in them.
+    let mut empty = |x: u16, y: u16, w: u16, h: u16| {
+        let (x, y) = (rx.wrapping_add(x), ry.wrapping_add(y));
+        sprites::fill_span_bytes(ctx, x, y, x.wrapping_add(w), y.wrapping_add(h), 0x2a, 0);
+    };
+    for (large, small) in [(0x31, 0x6f), (0xda, 0xb3)] {
+        (0..3).for_each(|i| empty(0x27 + i * 0x3d, large, 0x37, 0x2f));
+        (0..6).for_each(|i| empty(0x28 + i * 0x1e, small, 0x1b, 0x17));
+    }
     let hat = (TICK_COUNTER.get(ctx) as u16 & 0x1f).wrapping_add(MESSENGER);
     for y in [0x35, 0xde] {
-        sprites::draw_clipped(ctx, rx.wrapping_add(0x76), ry.wrapping_add(y), hat, 0);
+        sprites::draw_clipped(ctx, rx.wrapping_add(0x71), ry.wrapping_add(y), hat, 0);
     }
     draw_clock(ctx, asker);
 }
