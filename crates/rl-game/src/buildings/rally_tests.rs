@@ -307,8 +307,13 @@ fn a_farm_that_gets_a_point_sends_out_all_but_one() {
     // Changed: nobody is left to go, and those on their way do not turn.
     set(c, TO_BUILDING, HOUSE);
     assert_eq!((inside(c, HOME), way(c, 1).1, way(c, 4).2), (vec![4, 10], THERE, NONE));
+    // Those who came in since then go as well, but for the last (the owner's answer).
+    member(c, home, 11, 9, AT);
+    member(c, home, 12, 9, AT);
+    set(c, TO_TILE, 0x0505);
+    assert_eq!((inside(c, HOME), way(c, 4).1, way(c, 11).1), (vec![10, 12], 0x0505, 0x0505));
     order(c, HUMAN, [CLEAR, HOME, 0, 0]);
-    assert_eq!(inside(c, HOME), [4, 10]);
+    assert_eq!(inside(c, HOME), [10, 12]);
 
     // One inside: he stays.
     let mut b = world(FARM, 1);
