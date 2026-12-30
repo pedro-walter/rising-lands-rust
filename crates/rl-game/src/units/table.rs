@@ -14,7 +14,7 @@ pub struct Units {
     /// [`Unit::COUNT`] of them; none before the game has allocated them ([`crate::units::tables::alloc_tables`]).
     pub records: Vec<UnitRecord>,
     /// [`crate::units::tables::free_tables`] has freed the block, and [`UNITS_PTR`] still holds its address: a block
-    /// found there is somebody else's.
+    /// found there is somebody else's. The records stay as they were, for ports that ask for one all the same.
     pub(crate) freed: bool,
 }
 

@@ -8,6 +8,7 @@ use crate::layout::units::{CAPTAIN_BONUS, GROUP_TABLE, UNIT_BLOCKS_PTR, UNITS_PT
 use crate::memory::{alloc_locked, free_locked};
 use crate::port::{Ctx, Mem, Regs, port};
 use crate::units::ops::group_record_inline;
+use crate::units::table::Units;
 
 /// The INI file of the lookups (the path of the main INI, as in `0x418b97`).
 const INI_FILE: u32 = 0x508f94;
@@ -153,9 +154,11 @@ pub fn load_type_row(ctx: &mut Ctx, row: u8) {
 /// [`CLAN_TYPE_BYTES`] and [`UNITS_PTR`] themselves.
 #[port(0x441ade, frame = 0x8, abi = "", check = 0x82d8_6dc1, clobbers = "eax, eflags")]
 pub fn free_tables(ctx: &mut Ctx) {
-    // The units go back first: the next user of the block may find them there.
+    // The units go back first: the next user of the block may find them there. Whoever still asks for a unit finds it as
+    // it was, as in the original.
+    let records = ctx.state().units.records.clone();
     ctx.with_memory(free_blocks);
-    ctx.state_mut().units.own_mut().freed = true;
+    *ctx.state_mut().units.own_mut() = Units { records, freed: true };
 }
 
 fn free_blocks(ctx: &mut Ctx) {
@@ -184,11 +187,7 @@ fn free_blocks(ctx: &mut Ctx) {
 /// and units.
 #[port(0x441a1b, frame = 0xc, abi = "", check = 0xca61_2f1e, clobbers = "eax, eflags")]
 pub fn alloc_tables(ctx: &mut Ctx) {
-    ctx.state_mut().units.own_mut().freed = false;
-    ctx.with_memory(|ctx| {
-        let p = alloc_locked(ctx, 0x35e80);
-        UNITS_PTR.set(ctx, p);
-    });
+    alloc_units(ctx);
     let p = alloc_locked(ctx, 0x6c);
     CLAN_TYPE_BYTES.set(ctx, p);
     let p = alloc_locked(ctx, 0xc80);
@@ -214,10 +213,22 @@ pub fn alloc_tables(ctx: &mut Ctx) {
     crate::units::records::reset_groups_and_units(ctx);
 }
 
+/// The block of the units. What is in it is theirs.
+fn alloc_units(ctx: &mut Ctx) {
+    if ctx.state().units.freed {
+        *ctx.state_mut().units.own_mut() = Units::default();
+    }
+    ctx.with_memory(|ctx| {
+        let p = alloc_locked(ctx, 0x35e80);
+        UNITS_PTR.set(ctx, p);
+    });
+}
+
 #[cfg(test)]
 mod tests {
     //! The model test of `docs/UNIT_TESTS.md`: synthetic memory, accessors only, one behaviour per test.
     use super::*;
+    use crate::layout::units::Unit;
     use crate::port::testing::FlatBackend;
 
     /// Allocates a table of `rows` pointers, each to a block of `row_size` bytes; returns the table
@@ -248,12 +259,24 @@ mod tests {
             assert!(ctx.host().heap.size(p).is_some(), "{p:#x} is allocated before the call");
         }
 
-        crate::layout::units::Unit::at(3).set_tile(&mut ctx, 0x1234);
+        Unit::at(3).set_tile(&mut ctx, 0x1234);
         free_tables(&mut ctx);
 
         for &p in &everything {
             assert_eq!(ctx.host().heap.size(p), None, "{p:#x} is freed");
         }
         assert_eq!(ctx.rd16(units + 3 * 0x114 + 8), 0x1234, "the units are in their block for whoever gets it next");
+        let u = Unit::at(3);
+        assert_eq!(u.tile(&ctx), 0x1234, "and are still found");
+        ctx.with_memory(|_| ());
+        u.set_tile(&mut ctx, 0x4321);
+        assert_eq!(u.tile(&ctx), 0x4321);
+
+        alloc_units(&mut ctx);
+
+        assert_ne!(UNITS_PTR.get(&ctx), units);
+        assert_eq!((u.tile(&ctx), Unit::at(799).tile(&ctx)), (0, 0), "a new block");
+        u.set_tile(&mut ctx, 5);
+        assert_eq!(ctx.with_memory(|ctx| ctx.rd16(u.address(ctx) + 8)), 5);
     }
 }

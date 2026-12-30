@@ -52,7 +52,7 @@ ALLOWED = {
     ("sound/tests.rs", "a_channel_index_is_kept_by_its_building_or_unit"): (6, "the same"),
     ("units/table.rs", "touches"): (1, "the last byte of any place, to compare it with the table's"),
     ("units/table_tests.rs", "a_freed_table_is_left_in_its_block"): (3, "the block after the table is freed"),
-    ("units/tables.rs", "free_tables_releases_every_table_row_and_block"): (1, "the same"),
+    ("units/tables.rs", "free_tables_releases_every_table_row_and_block"): (2, "the same, and the new block"),
     ("units/table_tests.rs", "a_port_that_reads_a_unit_in_memory_stops_a_test"): (1, "what none may do any more"),
     ("units/table_tests.rs", "a_units_list_goes_out_and_comes_back"): (1, "a handle, compared with the original's address"),
     ("units/table_tests.rs", "the_offsets_by_name"): (3, "the handles' addresses, compared with the fields'"),
