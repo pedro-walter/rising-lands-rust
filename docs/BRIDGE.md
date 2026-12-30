@@ -34,7 +34,7 @@ into saved games, the state hashes and the network's check, resync and computer 
 4. Code that needs the original's bytes goes into `ctx.with_memory(..)` (it may call no port that uses the struct): the tables a save
    writes and a load reads; a moved heap block, **from before it is freed or until after it is allocated** (a block's old bytes are hashed
    when it is used again, and the original does not clear them). The original leaves the pointer of a freed block as it is: note that it is freed and answer no `fields`
-   until it is allocated again, or an import takes the bytes of the block's next user.
+   until it is allocated again, or an import takes the bytes of the block's next user. The import after the free finds no block and empties a table of the heap: put the records back, for whoever still asks (`units::tables::free_tables`; `m01-calls`).
    **One `with_memory` around a loop, not one per record**: each copies every part there and back. A loop that mixes file calls with fields is split: first all the records in memory, then what ports do with each, in the structs
    (`savefile::read_units_resetting`, P6-76). What the original sets in a record between two file calls can be set in memory (`Unit::reset_loaded_in_memory`).
 5. Host code (`rl-hybrid`, `rising-lands`) that reads a moved field: `core.with_memory(..)`, or `core.bridge.state()` if it runs every frame. What has not moved is read directly.
