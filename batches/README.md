@@ -143,7 +143,10 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-78 | Commands sent ahead in network games (open) | P6-71 | opus |
 | P6-79 | Barter between two players: both open, both agree, clear endings (open) | P6-71 | opus |
 | P6-80 | Rally points: the owner's answers (open; after the pause) | P6-77 | opus |
-| P6-70 | Recordings that can be shared (nothing of the game's in them), of network games too, with a free view (open, for later; the owner reviews the plan first) | P6-46 | opus |
+| P6-70 | Recordings that can be shared, and played by any version (open; plan reviewed, waits for the owner's start) | P6-46 | opus |
+| P6-81 | A free view while watching a recording (open; waits for the owner's start) | P6-70 | opus |
+| P6-82 | Recordings of network games (open; waits for the owner's start) | P6-70, P6-78 | opus |
+| P6-83 | Where the other players were looking (open; later, if it makes sense) | P6-82 | opus |
 | P6-67 | The port, its owner and Claude in the credits (done) | P6-66 | sonnet |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |

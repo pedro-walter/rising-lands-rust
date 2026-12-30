@@ -1,20 +1,22 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-29.
+the git log. Last updated 2026-12-30.
 
-## Now (2026-12-29): start here
+## Now (2026-12-30): start here
 
-* P6-72 (C52, custom games without the veterans of a campaign) is merged (2026-12-28). It left one thing unchecked: a network game may bring each machine's own veterans list (`batches/P6-72.md`).
+* P6-72 (C52, custom games without the veterans of a campaign) is merged (2026-12-28).
 * P6-73 is merged (2026-12-29): GitHub CI, red since P6-50, is green on Windows and macOS. The relay kept a stuck pair for 30 s on Windows. Open: `Net::close` in `rl-net` may do the same there (`batches/P6-73.md`).
 * P6-69 (C51) and P6-71 (C53: barter between two players, in step on every machine) are merged (2026-12-29); C52 clears the veterans of a network game too (they did make it drift). The owner's answers about barter are in `batches/P6-79.md`.
 * `rl-tool mp-pair`: `ai-long` and `ai-places` need `--timeout 3600` on a busy machine.
-* The branches of finished batches are deleted (2026-12-29).
 * **Paused by the owner (2026-12-29): start nothing until they say "resume".** Nothing is running and nothing is half done. When they do (two agents at a time, cloud off), in this order:
   1. P6-79 (barter between two players: both open, both agree, clear endings) and P6-80 (rally points, the owner's answers), all questions answered. Both add orders to `multiplayer/commands.rs`.
   2. P6-78 (commands sent ahead in network games).
   3. Part B of P6-49 (the look of the rally points), after P6-80; no batch file yet.
-  Where the relay runs is for the far future (owner, 2026-12-30): do not ask again. Waiting for the owner: the four open points of P6-70 (review under way), a look at the two new barter texts proposed in P6-79.
+  4. Recordings: P6-70 (shareable, any version if the study at its start allows), then P6-81 (free view), P6-82 (network games), P6-83 (later, if at all). Reviewed by the owner (2026-12-30), who said not to start yet.
+  Waiting for the owner: a look at the two new barter texts proposed in P6-79 (does not hold it up). Where the relay runs is for the far future (owner, 2026-12-30): do not ask again.
+* The branches of batches finished before 2026-12-29 are deleted. Those of `P6-69` and `P6-73` to `P6-77` are merged but still there, here and on GitHub; the owner has been told and has not said to delete them. No worktrees are left.
+* `local/full-checks.sh <worktree> <tag>` (this computer only) runs `ci`, `validate all` and all network pairs on a worktree, 40 to 90 minutes; logs in `local/full-checks/<tag>/`.
 * Merged on 2026-12-29 besides those above: P6-74 (autosave in custom games), P6-75 and P6-76 (the units are owned structs), P6-77 (C54, rally points without a look; console `rally`). On the last merge, dc00a15: `ci`, `validate all` 192 of 192, all 31 network pairs. **Not played by hand yet**: a campaign with the units moved.
 * The game files are not at the same place on every computer: `[game]` in `~/.config/rising-lands/queue.toml` says where; the queue uses it when `RL_INSTALL` and `RL_DISC` are not set.
 
