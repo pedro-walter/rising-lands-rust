@@ -68,6 +68,8 @@ pub struct Ahead {
     records: [VecDeque<Entry>; 4],
     /// The players who have left (their handle), until their records are run.
     left: [Option<u32>; 4],
+    /// The session is over: what came before is still run, nothing more will come.
+    lost: bool,
     /// Our orders given and run so far, for the figures of the log.
     pub given: u32,
     pub run: u32,
@@ -87,6 +89,11 @@ impl Ahead {
 
     pub fn is_on(&self) -> bool {
         self.on
+    }
+
+    /// Whether the session is lost, and only what came before is still played.
+    pub fn is_lost(&self) -> bool {
+        self.lost
     }
 
     /// N now.
@@ -148,6 +155,12 @@ impl Ahead {
         clans.iter().all(|&c| !self.records[c as usize].is_empty() || self.left[c as usize].is_some())
     }
 
+    /// Whether nothing is left to be played after the session was lost: some player's record for this turn never came, or
+    /// nobody else is in the game.
+    fn over(&self, clans: &[u8]) -> bool {
+        self.lost && (clans.len() < 2 || clans.iter().any(|&c| self.records[c as usize].is_empty()))
+    }
+
     /// Ends the turn: the order of each of `clans`, `None` for one who has left and has no more records.
     fn turn_over(&mut self, own: u8, clans: &[u8]) -> Vec<(u8, Option<Order>)> {
         self.turn += 1;
@@ -196,8 +209,9 @@ fn put_order(ctx: &mut Ctx, clan: u8, order: Order) {
 }
 
 /// The exchange of a turn: sends what the player ordered in it, waits for this turn's records of every player and puts them
-/// into the record blocks, to be run. False when the session was lost: the screen has then left the game (as with
-/// fix C15 in [`super::commands::await_records`]).
+/// into the record blocks, to be run. When the session is lost the turns whose records had come are still run, as the one
+/// who left has run them; then this is false, and the screen has left the game (as with fix C15 in
+/// [`super::commands::await_records`]).
 pub fn exchange(ctx: &mut Ctx) -> bool {
     let own = LIST_OWNER.get(ctx);
     let object = DPLAY_OBJECT.get(ctx);
@@ -223,10 +237,7 @@ pub fn exchange(ctx: &mut Ctx) -> bool {
         let wait = if ready { Duration::ZERO } else { WAIT };
         let message = ctx.host().dplay.next_message(wait);
         match message {
-            Some(m) if m.is_session_lost() => {
-                screen::change::set_screen(ctx, own, 2);
-                return false;
-            }
+            Some(m) if m.is_session_lost() => ctx.state_mut().ahead.lost = true,
             Some(m) => match m.left() {
                 Some(handle) => {
                     if let Some(clan) = clan_of(ctx, handle) {
@@ -239,6 +250,11 @@ pub fn exchange(ctx: &mut Ctx) -> bool {
                     }
                 }
             },
+            None if ctx.state().ahead.over(&humans) => {
+                ctx.state_mut().ahead.end();
+                screen::change::set_screen(ctx, own, 2);
+                return false;
+            }
             None if ready => break,
             None => {}
         }

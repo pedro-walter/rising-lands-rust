@@ -150,6 +150,34 @@ fn a_lost_session_goes_back_to_the_menu() {
     assert_eq!(SCREEN_ID.get(c), 2);
 }
 
+/// The other player ended the session: he has run his last turns, so they are run here too, and only then the menu opens.
+#[test]
+fn what_came_before_the_session_was_lost_is_still_run() {
+    let end = [Some(Event::PlayerDel { id: HANDLE }), Some(Event::SessionLost)];
+    for end in [&end[1..], &end[..]] {
+        let net = Fake::default();
+        let mut b = game(&net, 2);
+        let c = &mut b.ctx();
+        SCREEN_ID.set(c, 0x12);
+        arrives(&net, [theirs(0, &[[0; 6], [5, 1, 0, 0, 0, 0], [5, 2, 0, 0, 0, 0]])]);
+        arrives(
+            &net,
+            end.iter().map(|e| match e {
+                Some(Event::PlayerDel { id }) => Some(Event::PlayerDel { id: *id }),
+                _ => Some(Event::SessionLost),
+            }),
+        );
+        for want in 0..3 {
+            assert!(exchange(c), "turn {want}");
+            assert_eq!((words(c, OTHER)[1], SCREEN_ID.get(c)), (want, 0x12));
+            assert!(c.state().ahead.is_lost());
+        }
+        assert!(!exchange(c));
+        assert_eq!(SCREEN_ID.get(c), 2);
+        assert!(!c.state().ahead.is_on());
+    }
+}
+
 /// Runs an order of the player on a town where `set` has changed something.
 fn run(command: [u16; 5], set: impl FnOnce(&mut Ctx)) -> FlatBackend {
     let mut b = game(&Fake::default(), 0);

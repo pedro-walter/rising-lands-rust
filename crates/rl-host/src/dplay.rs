@@ -544,6 +544,11 @@ impl Objects {
         }
     }
 
+    /// Whether word that the session is lost has come and is not received yet: nothing comes after it.
+    pub fn is_lost(&self) -> bool {
+        self.queue.iter().any(Message::is_session_lost)
+    }
+
     fn arrived(&mut self, event: Event) {
         let m = match event {
             Event::PlayerAdd { id, name } => Message::player_joined(id, &name, self.net.players().len() as u32),

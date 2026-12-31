@@ -285,4 +285,4 @@ WantedBy=multi-user.target
 The traffic is not encrypted: names, chat, commands and the code can be read on the way and by whoever runs the server. A code is an invitation:
 only give it to people you would let into your game.
 
-To test over a relay on this machine: `rl-tool mp-pair --relay [--delay MS] [--uneven MS] [--vanish STEP] NAME`; `--delay` and `--uneven` work without `--relay` too.
+To test over a relay on this machine: `rl-tool mp-pair --relay [--delay MS] [--uneven MS] [--vanish STEP] NAME`; `--delay`, `--uneven` and `--vanish` work without `--relay` too. A copy that goes on for two minutes after the other has ended fails the pair (not with `--vanish`).

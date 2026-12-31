@@ -117,8 +117,6 @@ struct Conn {
     stream: TcpStream,
     /// Players created through this connection (host side).
     players: Vec<u32>,
-    /// It came over a relay (P6-50).
-    relayed: bool,
     /// The last [`ROUND_TRIPS`] answers to [`PING`] took so long.
     round_trips: VecDeque<Duration>,
 }
@@ -153,6 +151,8 @@ struct Core {
     identity: Identity,
     /// The way through a relay (P6-50).
     relay: relayed::Relay,
+    /// Every thread that reads a connection holds one: how many there are.
+    readers: Arc<()>,
 }
 
 pub struct Net {
@@ -266,6 +266,9 @@ const SYNC: u8 = 10;
 const PING: u8 = 13;
 const PONG: u8 = 14;
 
+/// How long a closed connection waits for the other side to have read everything.
+const LINGER: Duration = Duration::from_secs(1);
+
 /// How many round trips are kept of each connection.
 const ROUND_TRIPS: usize = 16;
 
@@ -309,6 +312,7 @@ impl Net {
             responder: None,
             identity: Identity::default(),
             relay: Default::default(),
+            readers: Arc::default(),
         };
         let port = std::env::var("RL_NET_PORT").ok().and_then(|p| p.parse().ok()).filter(|p| *p != 0).unwrap_or(PORT);
         let loopback = std::env::var_os("RL_NET_LOOPBACK").is_some();
@@ -551,6 +555,8 @@ impl Net {
                 thread::spawn(move || serve_client(stream, core, tx, false));
             }
         });
+        let epoch = self.core.lock().unwrap().relay.epoch;
+        relayed::keep_alive(&self.core, epoch);
         self.host_relayed();
         Ok(())
     }
@@ -583,18 +589,24 @@ impl Net {
             None => return Err("the host did not answer".into()),
         }
         let reader = stream.try_clone().map_err(|e| e.to_string())?;
-        {
+        let _ = reader.set_read_timeout(Some(relayed::SILENCE));
+        let (epoch, reads) = {
             let mut c = self.core.lock().unwrap();
             c.joined = true;
             c.initial_sync = true;
             c.session = info.clone();
             c.host_stream = Some(stream);
-        }
+            (c.relay.epoch, c.readers.clone())
+        };
+        relayed::keep_alive(&self.core, epoch);
         if relayed {
-            self.joined_relayed(&reader);
+            self.joined_relayed();
         }
-        let (core, tx) = (self.core.clone(), self.tx.clone());
-        thread::spawn(move || client_reader(reader, core, tx, relayed));
+        let (core, tx, reads) = (self.core.clone(), self.tx.clone(), reads);
+        thread::spawn(move || {
+            client_reader(reader, core, tx, epoch);
+            drop(reads);
+        });
         Ok(())
     }
 
@@ -686,6 +698,9 @@ impl Net {
         }
     }
 
+    /// Ends the session. What was sent before still arrives: each side ends its own direction only, and what comes in
+    /// is read, and dropped, until the other has done so too, or for [`LINGER`]. (A connection closed with bytes that
+    /// nobody read is torn down, and what is on its way with it.)
     pub fn close(&self) {
         self.stop_responder();
         let mut c = self.core.lock().unwrap();
@@ -697,19 +712,33 @@ impl Net {
         c.hosting = false;
         c.joined = false;
         c.players.clear();
-        for (_, cn) in c.conns.drain() {
-            let _ = cn.stream.shutdown(std::net::Shutdown::Both);
-        }
-        if let Some(s) = c.host_stream.take() {
-            let _ = s.shutdown(std::net::Shutdown::Both);
-        }
+        let mut ending: Vec<TcpStream> = c.conns.drain().map(|(_, cn)| cn.stream).collect();
+        ending.extend(c.host_stream.take());
         c.next_id = 1;
+        drop(c);
+        if ending.is_empty() {
+            return;
+        }
+        for s in &ending {
+            let _ = s.shutdown(std::net::Shutdown::Write);
+        }
+        thread::spawn(move || {
+            thread::sleep(LINGER);
+            for s in ending {
+                let _ = s.shutdown(std::net::Shutdown::Both);
+            }
+        });
     }
 }
 
 impl Drop for Net {
     fn drop(&mut self) {
         self.close();
+        // The program may end now, and its connections with it.
+        let t0 = Instant::now();
+        while Arc::strong_count(&self.core.lock().unwrap().readers) > 1 && t0.elapsed() < LINGER {
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 }
 
@@ -767,11 +796,12 @@ fn serve_client(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>
         let _ = stream.shutdown(std::net::Shutdown::Both);
         return;
     }
-    let conn_id = {
+    let (conn_id, _reads) = {
         let mut c = core.lock().unwrap();
         let id = c.next_conn;
         c.next_conn += 1;
         let Ok(writer) = stream.try_clone() else { return };
+        let _ = stream.set_read_timeout(Some(relayed::SILENCE));
         // Tell the newcomer it may join, the session and who is already in it.
         let mut w = writer.try_clone().unwrap();
         write_frame(&mut w, &[WELCOME]);
@@ -784,12 +814,16 @@ fn serve_client(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>
             put_str(&mut f, name);
             write_frame(&mut w, &f);
         }
-        c.conns.insert(id, Conn { stream: writer, players: Vec::new(), relayed, round_trips: VecDeque::new() });
-        id
+        c.conns.insert(id, Conn { stream: writer, players: Vec::new(), round_trips: VecDeque::new() });
+        (id, c.readers.clone())
     };
     while let Some(f) = read_frame(&mut stream) {
         let Some((&kind, body)) = f.split_first() else { continue };
         let mut c = core.lock().unwrap();
+        if !c.conns.contains_key(&conn_id) {
+            // We have closed the session, and only read on ([`Net::close`]).
+            continue;
+        }
         match kind {
             REQ_PLAYER => {
                 let mut p = 0;
@@ -865,9 +899,13 @@ fn remove_player(c: &mut Core, tx: &Sender<Event>, id: u32, skip: Option<u32>) {
     let _ = tx.send(Event::PlayerDel { id });
 }
 
-fn client_reader(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>, relayed: bool) {
+fn client_reader(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>, epoch: u64) {
     while let Some(f) = read_frame(&mut stream) {
         let Some((&kind, body)) = f.split_first() else { continue };
+        if !relayed::current(&core, epoch) {
+            // We have left, and only read on ([`Net::close`]).
+            continue;
+        }
         match kind {
             SESSION => {
                 if let Some((s, _)) = decode_session(body) {
@@ -923,12 +961,13 @@ fn client_reader(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event
             _ => {}
         }
     }
-    if relayed {
-        // Also when it only fell silent: the relay and the host learn it now.
-        let _ = stream.shutdown(std::net::Shutdown::Both);
+    // Also when it only fell silent: the relay and the host learn it now.
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+    let mut c = core.lock().unwrap();
+    if c.relay.epoch == epoch {
+        c.joined = false;
+        let _ = tx.send(Event::SessionLost);
     }
-    core.lock().unwrap().joined = false;
-    let _ = tx.send(Event::SessionLost);
 }
 
 /// Tests that host a session or run LAN discovery take this lock (each also uses its own port).
@@ -1060,8 +1099,26 @@ mod tests {
         host.send(host_player, 0, b"world");
         let ev = client.rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(matches!(ev, Event::Data { ref data, .. } if data == b"world"), "{ev:?}");
+        // What was sent before the end arrives, though the other keeps sending meanwhile; then the end, once.
+        for i in 0..500u32 {
+            client.send(client_player, 0, &[0; 3000]);
+            host.send(host_player, 0, &i.to_le_bytes());
+        }
         host.close();
+        assert!(host.players().is_empty());
+        for i in 0..500u32 {
+            let ev = client.rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            assert!(matches!(ev, Event::Data { ref data, .. } if *data == i.to_le_bytes()), "{i}: {ev:?}");
+        }
+        assert!(matches!(client.rx.recv_timeout(Duration::from_secs(2)), Ok(Event::SessionLost)));
+        // Nothing of the old session comes after the end, on either side, and the program need not wait long.
+        while host.rx.try_recv().is_ok() {}
         client.close();
+        let t0 = Instant::now();
+        drop(client);
+        assert!(t0.elapsed() < LINGER, "{:?}", t0.elapsed());
+        thread::sleep(Duration::from_millis(50));
+        assert!(host.rx.try_recv().is_err());
     }
 
     /// On loopback: the session is found on 127.0.0.1 with no broadcast and no `RL_JOIN`, its id is

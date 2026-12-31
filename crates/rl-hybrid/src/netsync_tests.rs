@@ -478,3 +478,15 @@ fn the_first_n_covers_the_way_to_the_peer() {
     c.rules = Default::default();
     assert_eq!(crate::pacer::begin(&mut c, None), 0);
 }
+
+/// Nobody waits for a host whose end is known already, though the list of players is still there.
+#[test]
+fn a_lost_session_ends_a_wait_at_once() {
+    let (_, mut peer, _, inbox) = pair();
+    assert!(in_session(&peer));
+    inbox.borrow_mut().push_back(Event::SessionLost);
+    let t0 = Instant::now();
+    assert!(!wait_for(&mut peer, "test", |_| false));
+    assert!(t0.elapsed() < WAIT / 4);
+    assert!(peer.com.dplay.is_lost(), "the game still has to hear of it");
+}

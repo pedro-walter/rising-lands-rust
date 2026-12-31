@@ -54,7 +54,7 @@ usage:
                                          (P6-50), its bytes are printed; --delay: the joiner's bytes, to
                                          and from the relay or the host, come MS later; --uneven: and
                                          up to MS more, by the piece; --vanish: after STEP steps they
-                                         no longer come (over the relay)
+                                         no longer come
   rl-tool mp-compare DIR DIR             two runs of a pair (say two builds): shared state of host
                                          against host, join against join, by step
   rl-tool mp-diff A.bin B.bin            the bytes two state dumps differ in, named
@@ -211,7 +211,7 @@ fn parse_mp_pair(a: &[String]) -> Res<(mp::PairOpts, Vec<String>)> {
             "--delay" => o.line.delay.always = opt_value(a, &mut i)?.parse()?,
             "--uneven" => o.line.delay.uneven = opt_value(a, &mut i)?.parse()?,
             // A direct line that falls silent is nobody's to notice.
-            "--vanish" => (o.line.relayed, o.line.vanish) = (true, Some(opt_value(a, &mut i)?.parse()?)),
+            "--vanish" => o.line.vanish = Some(opt_value(a, &mut i)?.parse()?),
             f if f.starts_with('-') => return Err(format!("unknown option `{f}`").into()),
             n => names.push(n.to_string()),
         }
@@ -611,7 +611,7 @@ mod tests {
         };
         assert_eq!(line(&["--relay", "a"]), (true, 0, 0, None));
         assert_eq!(line(&["--delay", "50", "--uneven", "9", "a"]), (false, 50, 9, None));
-        assert_eq!(line(&["--delay", "50", "--vanish", "9", "a"]), (true, 50, 0, Some(9)));
+        assert_eq!(line(&["--delay", "50", "--vanish", "9", "a"]), (false, 50, 0, Some(9)));
         let a = ["--scenarios", "s", "a", "--work", "w", "--dumps", "1,9", "--timeout", "5", "b"];
         let (o, names) = parse_mp_pair(&args(&a)).unwrap();
         assert_eq!((o.scenarios.to_str(), o.work.to_str()), (Some("s"), Some("w")));

@@ -368,7 +368,9 @@ fn wait_for(core: &mut Core, what: &str, done: impl Fn(&Netsync) -> bool) -> boo
             }
             return true;
         }
-        if !in_session(core) || t0.elapsed() > WAIT {
+        // Everything the host sent is taken by then.
+        let lost = core.com.dplay.is_lost() || core.bridge.ahead().is_lost();
+        if lost || !in_session(core) || t0.elapsed() > WAIT {
             eprintln!("[mp] no {what} from the host");
             return false;
         }

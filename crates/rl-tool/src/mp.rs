@@ -265,7 +265,7 @@ fn wait_or_stop(child: &mut Child, deadline: Instant, what: &str) -> Res<bool> {
             return Ok(st.success());
         }
         if Instant::now() >= deadline {
-            eprintln!("{what}: still running at the timeout, stopped");
+            eprintln!("{what}: did not end by itself, stopped");
             let _ = child.kill();
             let _ = child.wait();
             return Ok(false);
@@ -301,11 +301,15 @@ fn mp_pair(o: &PairOpts, globals: &[Global], env: &Env) -> Res<bool> {
     let deadline = t0 + Duration::from_secs(o.timeout);
     let way = o.line.relayed.then(|| Way::open(o.line)).transpose()?;
     let mut host = spawn(&hs, &hd, port, o, env, way.as_ref().map(Way::host_env).unwrap_or_default())?;
+    let mut direct = None;
     let joined = match &way {
         // The joiner looks for the session from its own start; the host needs a moment to be listed.
         None => {
             std::thread::sleep(Duration::from_millis(500));
-            joiners_port(port, o.line).and_then(|port| spawn(&js, &jd, port, o, env, BTreeMap::new()))
+            joiners_port(port, o.line).and_then(|(port, line)| {
+                direct = line;
+                spawn(&js, &jd, port, o, env, BTreeMap::new())
+            })
         }
         // On a port of its own: the host is not found there.
         Some(w) => wait_for_code(&hd.with_extension("log"), || matches!(host.try_wait(), Ok(None)))
@@ -319,9 +323,12 @@ fn mp_pair(o: &PairOpts, globals: &[Global], env: &Env) -> Res<bool> {
             return Err(e);
         }
     };
-    watch(way.as_ref(), o.line.vanish, (&mut host, &hd), &jd, deadline)?;
-    let ok_h = wait_or_stop(&mut host, deadline, "host")?;
-    let ok_j = wait_or_stop(&mut join, deadline, "join")?;
+    let line = way.as_ref().map(|w| &w.line).or(direct.as_ref());
+    let first = watch((way.as_ref(), line), o.line.vanish, (&mut host, &hd), (&mut join, &jd), deadline)?;
+    // The one whose line fell silent on purpose has no end of its script to come to.
+    let limit = if o.line.vanish.is_some() { deadline } else { deadline.min(first + AFTER) };
+    let ok_h = wait_or_stop(&mut host, limit, "host")?;
+    let ok_j = wait_or_stop(&mut join, limit, "join")?;
     println!("  ran {:.0} s; host {}, join {}", t0.elapsed().as_secs_f64(), ok(ok_h), ok(ok_j));
     let same = report_peers(&hd, &jd, globals, hs.1.expect, &dir)?;
     Ok(ok_h && ok_j && same)
@@ -338,30 +345,42 @@ fn stay_longer(s: &mut Script, ticks: u64) {
 }
 
 /// Where a direct pair's joiner looks for the host that listens on `port`: there, or over a slow line.
-fn joiners_port(port: u16, o: LineOpts) -> Res<u16> {
-    if o.delay == Default::default() {
-        return Ok(port);
+fn joiners_port(port: u16, o: LineOpts) -> Res<(u16, Option<Line>)> {
+    if o.delay == Default::default() && o.vanish.is_none() {
+        return Ok((port, None));
     }
     let host = (Ipv4Addr::LOCALHOST, port).into();
-    stand_in(host, Line::to(host, o.delay)?.address)
+    let line = Line::to(host, o.delay)?;
+    Ok((stand_in(host, line.address)?, Some(line)))
 }
 
-/// Follows a pair until the host ends: its pace, the relay's traffic, and the joiner's line, which
-/// falls silent after `vanish` steps.
+/// How long a copy may go on after the other has ended: the scripts of a pair end within seconds of each other. One that
+/// goes on has come to a stop somewhere, and would otherwise end by its limit of ticks and count as well.
+const AFTER: Duration = Duration::from_secs(120);
+
+/// Follows a pair until the host ends, or for [`AFTER`] once the joiner has: its pace, the relay's traffic, and the joiner's
+/// line, which falls silent after `vanish` steps. Answers when the first of the two ended.
 fn watch(
-    w: Option<&Way>,
+    (w, line): (Option<&Way>, Option<&Line>),
     vanish: Option<usize>,
     (host, hd): (&mut Child, &Path),
-    jd: &Path,
+    (join, jd): (&mut Child, &Path),
     deadline: Instant,
-) -> Res<()> {
+) -> Res<Instant> {
     let mut pace = Pace::default();
     let mut vanished = false;
+    let mut first = None;
     while host.try_wait()?.is_none() && Instant::now() < deadline {
+        if first.is_none() && join.try_wait()?.is_some() {
+            first = Some(Instant::now());
+        }
+        if vanish.is_none() && first.is_some_and(|t: Instant| t.elapsed() > AFTER) {
+            break;
+        }
         pace.see(Instant::now(), steps_in(hd), w.map_or(0, |w| w.relay.stats().bytes));
         if !vanished && vanish.is_some_and(|n| steps_in(jd) >= n) {
             vanished = true;
-            w.iter().for_each(|w| w.line.fall_silent());
+            line.iter().for_each(|l| l.fall_silent());
             println!("  the joiner's line fell silent after {} of its steps", steps_in(jd));
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -377,7 +396,7 @@ fn watch(
             );
         }
     }
-    Ok(())
+    Ok(first.unwrap_or_else(Instant::now))
 }
 
 /// What the copies' logs say about keeping in step (`rl_hybrid::netsync`).
