@@ -205,8 +205,11 @@ impl Ahead {
     }
 }
 
+/// An order and its age, as in a message.
+type Aged = (Order, u8);
+
 /// The first turn, N and the orders of a message with their ages.
-fn read(m: &[u8]) -> Option<(u32, Option<u8>, Vec<(Order, u8)>)> {
+fn read(m: &[u8]) -> Option<(u32, Option<u8>, Vec<Aged>)> {
     let (head, orders) = m.split_at_checked(HEAD)?;
     if head[..4] != MARK || orders.len() != head[5] as usize * ORDER_SIZE {
         return None;
