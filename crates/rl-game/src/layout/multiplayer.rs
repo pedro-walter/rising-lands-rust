@@ -166,7 +166,8 @@ pub const LOCAL_STATE: &[Local] = &[
     one(0x4dfb9b, 1, "sound: the player has heard that a building of his is hit"),
     one(0x4e05a2, 1, "slot row: dirty"),
     one(0x4e05a8, 8, "input: minimap and window drags, map arrow frame, cursor mode"),
-    one(0x4e060c, 6, "input: key repeat key and count"),
+    // P6-87: the costs too, or pointing at a portrait of the panel is a drift.
+    one(0x4e060c, 0xe, "input: key repeat key and count; the costs shown of what the pointer is on"),
     one(0x4e17ae, 0xb, "frame count, fps and last tick (clock); info panel mode"),
     one(0x4e19b0, 6, "input: rubber band dragged, from and to tiles"),
     one(0x4e19c0, 4, "view: focus tick"),

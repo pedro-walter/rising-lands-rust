@@ -463,6 +463,7 @@ fn game_frame(ctx: &mut Ctx) {
         outline_rect(ctx, x0, y0, x1 as u16, y1 as u16, 1, 1);
     }
     hud::rally::draw_mark(ctx);
+    hud::queue_row::draw(ctx);
     let owner = LIST_OWNER.get(ctx);
     for (kind, (x, y)) in (0..).zip(hud::COUNTERS) {
         hud::draw_stock_counter(ctx, x, y, kind, owner as u16);
@@ -493,6 +494,7 @@ fn game_frame(ctx: &mut Ctx) {
     let (sx_, sy_) = (SCROLL_X.get(ctx), SCROLL_Y.get(ctx));
     hud::info::draw_step_box(ctx, sx_, sy_);
     hud::rally::draw_tip(ctx, sx_, sy_);
+    hud::queue_row::draw_tip(ctx, sx_, sy_);
     if INFO_PANEL_ON.get(ctx) != 0 {
         hud::info::draw_info_panel(ctx);
     }

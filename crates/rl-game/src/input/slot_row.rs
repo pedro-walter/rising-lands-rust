@@ -1,8 +1,10 @@
 //! The slot row at the bottom of the screen: what the selected building or unit can make.
 
 use super::*;
+use crate::buildings::queue::ADD;
 use crate::economy::stock;
 use crate::groups::{self, List};
+use crate::hud;
 use crate::layout::misc::{CAST_SECTION, STEAL_KIND};
 use crate::layout::sprites::DEFAULT_TABLE_DIRTY;
 use crate::sections;
@@ -96,7 +98,12 @@ fn entry(ctx: &mut Ctx, input: &mut Input, list: List, slot: u16, lead: u16) {
             let [a, b, c] = cost_locals(input);
             records::price_out(ctx, clan, value, a, b, c);
             show_costs(ctx, input, 0);
-            if clicked(ctx) && can_pay(ctx, input) {
+            if hud::queue_row::waiting(ctx, clan, value).is_some() {
+                // Fix C56: also what the clan cannot pay yet waits its turn.
+                if clicked(ctx) {
+                    order(ctx, clan, ADD, lead, value as u16, 0, 0);
+                }
+            } else if clicked(ctx) && can_pay(ctx, input) {
                 order(ctx, clan, 0x11, value as u16, 0, 0, 0);
             }
         }

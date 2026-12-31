@@ -145,6 +145,8 @@ fn host(core: &mut Core, cpu: Cpu, now: u32, o: &mut Out) {
         netsync: _,
         skipped_steps: _,
         player_features,
+        // Written anew with every picture.
+        queue_row: _,
         // Of the menus and the saves: what is asked for there ends the recording.
         began: _,
         campaign_rules: _,

@@ -4,7 +4,7 @@ use crate::buildings;
 use crate::diplomacy;
 use crate::economy::stock;
 use crate::groups::List;
-use crate::hud::rally;
+use crate::hud::{queue_row, rally};
 use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::LOOP_FLAGS;
 use crate::layout::map::{VIEW_H, VIEW_W};
@@ -72,7 +72,10 @@ fn draw_slots(ctx: &mut Ctx, buf: u32) {
                     let index = (0x2a1d - q) as u16;
                     runs::shade_c(ctx, col + 1, 0x225, index, 0);
                 }
-                2 => {
+                mode @ (2 | queue_row::FULL) => {
+                    if mode == queue_row::FULL {
+                        runs::shade_c(ctx, col + 1, 0x225, 0x2a1d, 0);
+                    }
                     let value = slot(ctx, i as u32, 2);
                     bits::digits_of(ctx, buf, value);
                     let mut x = col + 0x15;
@@ -101,6 +104,11 @@ fn draw_slots(ctx: &mut Ctx, buf: u32) {
         0x2a38
     };
     sprites::draw_clipped(ctx, 0x110, 0x223, cap, 0);
+}
+
+/// The portrait of unit type `item`. Item 0x19 shows that of item 0x12.
+pub(super) fn portrait(item: u8) -> u16 {
+    0x29cf + if item == 0x19 { 0x12 } else { item as u16 }
 }
 
 /// Sets entry `i` of [`DEFAULT_TABLE`] to `(sprite, mode, value)`, raising [`DEFAULT_TABLE_DIRTY`]
@@ -198,10 +206,13 @@ fn fill_slots(ctx: &mut Ctx, frame: u32, list: List, kind: u8, id: u16) {
                 }
             }
             0x6 => {
-                // Item 0x19 shows the sprite of item 0x12.
-                let shown = if item == 0x19 { 0x12 } else { base };
-                let sprite = shown + 0x29cf;
-                if buildings::slot_tag_is_2(ctx, item, owner(ctx)) as u8 != 0 {
+                let sprite = portrait(item);
+                // Fix C56, for a player: the unit can be ordered whatever the building does and the clan has.
+                let queued = if kind == 3 { queue_row::waiting(ctx, owner(ctx), item) } else { None };
+                if let Some(queued) = queued {
+                    let (mode, n) = queued.in_slot();
+                    set_slot(ctx, i, sprite, mode, n);
+                } else if buildings::slot_tag_is_2(ctx, item, owner(ctx)) as u8 != 0 {
                     let value = buildings::slot_building_value(ctx, item, owner(ctx)) as u16;
                     set_slot(ctx, i, sprite, 0, value);
                 } else if buildings::slot_training(ctx, owner(ctx)) as u8 != 0 {

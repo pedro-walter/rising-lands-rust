@@ -267,10 +267,10 @@ fn field_text(w: usize) -> i32 {
     place(w).1 - 2 * FIELD_PAD - 8
 }
 
-/// Where the game's messages begin: the map may have a border around it.
+/// Where the game's messages begin: the map may have a border around it, and the row of a production queue below.
 fn messages_top(core: &Core) -> i32 {
     let border = i32::from(VIEW_OFFSET_BYTE.get(core) as i8);
-    (i32::from(VIEW_H.get(core)) - border) * 32 - MESSAGES
+    (i32::from(VIEW_H.get(core)) - border) * 32 - MESSAGES - i32::from(core.queue_row)
 }
 
 /// The id of the player of this copy.

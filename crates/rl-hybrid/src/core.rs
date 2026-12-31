@@ -131,9 +131,11 @@ pub struct Core {
     pub digest: Option<Box<crate::digest::Trace>>,
     /// A player plays, so the host features that move the view or draw on the map are on: the
     /// double press of a control group (P6-42) and the research progress in the laboratory's
-    /// panel (P6-43), the button, key and marks of the rally points (P6-85). Off for recordings, replays and scripted runs, whose hashes they would
+    /// panel (P6-43), the button, key and marks of the rally points (P6-85), the production queues (P6-87). Off for recordings, replays and scripted runs, whose hashes they would
     /// change; the game's driver sets it.
     pub player_features: bool,
+    /// How high the row of the production queue is in the picture (P6-87).
+    pub queue_row: u16,
     /// A mission started or a saved game was loaded, since the host last looked (P6-44).
     pub began: Option<rl_game::port::Began>,
     /// The rules of the campaign being played and of its saved games (P6-59): the game goes over to them with its
@@ -202,6 +204,7 @@ impl Core {
             mp_trace: None,
             digest: None,
             player_features: false,
+            queue_row: 0,
             began: None,
             campaign_rules: None,
             campaign_screens: false,

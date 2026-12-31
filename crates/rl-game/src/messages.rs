@@ -136,6 +136,8 @@ pub fn draw_current(ctx: &mut Ctx) {
     let off = VIEW_OFFSET_BYTE.get(ctx) as i8 as i32;
     let shift = (off as i16 as u16) << 5;
     let y = ((VIEW_H.get(ctx) as i32 - off) << 5).wrapping_sub(0x30);
+    // Fix C56, for a player: above the row of the production queue.
+    let y = y.wrapping_sub(crate::hud::queue_row::height(ctx) as i32);
     crate::misc::slots::layout_slots(ctx, 1);
     if ctx.rd8(msg.addr + EVENT_TEXT_OFFSET) as i8 != 0 {
         let index = (LOOP_FLAGS.get(ctx) as u16 & 0x1f).wrapping_add(0x2f3d);
