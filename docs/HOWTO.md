@@ -112,6 +112,10 @@ options (volumes, screen, rules; saved in `options.txt` in `RL_USERDIR`), `Alt+E
 WASD scrolling, the key left of `1` the debug console (`docs/re/DEBUG.md`). F11 is the game's own
 800x600 / 640x480 switch. Launch flags and other variables: `docs/FIXES.md` F17-F21.
 
+Rally points (rules `fixed`, C54): select a building of yours that trains units (barracks, sanctuary, circus, monasteries, market) or a farm, click the
+flag behind the portraits in the panel or press R, then click the place on the map where its new units shall go. A farm can also send its colonists into a building of
+yours or an empty one. A click on the building itself takes the point away; the right button cancels. The dots and the flag show while the building is selected.
+
 | variable | meaning |
 |---|---|
 | `RL_FPS` | game ticks per second (default 30) |
