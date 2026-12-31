@@ -118,8 +118,9 @@ pub fn split_extra(text: &str) -> Res<(String, Extra)> {
         let t = line.trim();
         if let Some(kv) = t.strip_prefix("env ") {
             let (k, v) = kv.trim().split_once('=').ok_or_else(|| format!("`{t}`: env KEY=VALUE"))?;
-            if !(k.starts_with("RL_MP_") || k == "RL_NET_BUILD" || k == "RL_RULES") {
-                return Err(format!("`{t}`: only RL_MP_*, RL_NET_BUILD and RL_RULES may be set").into());
+            if !(k.starts_with("RL_MP_") || ["RL_NET_BUILD", "RL_RULES", "RL_PLAYER_FEATURES"].contains(&k)) {
+                let may = "only RL_MP_*, RL_NET_BUILD, RL_RULES and RL_PLAYER_FEATURES may be set";
+                return Err(format!("`{t}`: {may}").into());
             }
             x.env.push((k.to_string(), v.to_string()));
         } else if let Some((what, p)) = t.split_once(' ').filter(|x| matches!(x.0, "user-copy" | "mod-copy")) {
@@ -225,6 +226,7 @@ fn command(game: &Path, (s, x): (&Script, &Extra), dir: &Path, port: u16, o: &Pa
     for k in ["RL_MP_SEEDS", "RL_MP_RESYNC", "RL_MP_CHECK_EVERY", "RL_NET_BUILD", "RL_RULES", "RL_MODS", "RL_RELAY"] {
         c.env_remove(k);
     }
+    c.env_remove("RL_PLAYER_FEATURES");
     // Every step is compared in a pair, unless the script says otherwise.
     c.env("RL_MP_CHECK_EVERY", "1");
     for (k, v) in &x.env {
