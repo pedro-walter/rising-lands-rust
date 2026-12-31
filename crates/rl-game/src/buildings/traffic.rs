@@ -109,6 +109,7 @@ pub fn receive_unit(ctx: &mut Ctx, eax: u32, slot: u16, edi: u32) -> u32 {
                     FLAG_4E2E7C.set(ctx, bo as u32, 1);
                     FLAG_4E2E7C.set(ctx, uo as u32, 1);
                 }
+                trade::network::at_market(ctx, bo, id);
                 if LIST_OWNER.get(ctx) == bo {
                     change_sound(ctx, 0, 0, 0);
                 }

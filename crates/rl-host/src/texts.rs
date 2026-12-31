@@ -79,6 +79,9 @@ pub(crate) const MESSAGES: &[(&str, &str)] = &[
     ("412", "NOSSO CLÃ foi eliminado!"),
     ("501", "Nosso ARQUEIRO roubou uma tecnologia!"),
     ("502", "O ARQUEIRO não conseguiu roubar nada!"),
+    // Not in the game's file: why a barter between two players has ended (P6-79).
+    ("607", "O tempo da troca esgotou !!!"),
+    ("608", "Seu oponente recusou a troca !!!"),
 ];
 
 /// `NAME` in `RISING.INI`, by section.

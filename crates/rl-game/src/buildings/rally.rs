@@ -2,8 +2,11 @@
 //! beside it. The points are data of ours ([`crate::savegame::extra::Extra::rally`]), set and cleared by orders in the
 //! player's command record ([`run`]), so that every peer of a network game has the same ones.
 //!
-//! A farm sends its colonists out at once, also into another building of the clan. The other buildings that train
-//! send the trained units to a tile: inside a building they would become colonists again.
+//! A farm sends its colonists out at once, also into another building of the clan or one that nobody is in; those
+//! inside when it gets its point go too, but for the last one, who keeps the farm (P6-80). The other buildings that
+//! train send the trained units to a tile: inside a building they would become colonists again.
+//!
+//! A building that nobody is in keeps its point, which counts again when the clan comes back ([`step`]).
 
 use super::area::free_tile_near_corner;
 use super::corner_tile;
@@ -16,7 +19,7 @@ use crate::map::tiles;
 use crate::players;
 use crate::port::Ctx;
 use crate::rules::Fix;
-use crate::units::{lifecycle, ops, orders, state};
+use crate::units::{self, lifecycle, ops, orders, state};
 
 /// The orders of a command record, past those of the barter ([`crate::trade::network`]): the point of a building set
 /// (words 1 to 3: the building, [`TO_TILE`] or [`TO_BUILDING`], the tile or building) and cleared (word 1).
@@ -34,6 +37,8 @@ const UNBUILT: u8 = 2;
 const FALLING: u8 = 3;
 /// The owner of a building that nobody is in.
 const NOBODY: u8 = 200;
+/// The type of a unit that works in buildings.
+const COLONIST: u8 = 9;
 
 /// Where the new units of a building go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,12 +70,13 @@ fn find(ctx: &Ctx, building: u16) -> Result<usize, usize> {
     ctx.state().extra.rally.binary_search_by_key(&building, |r| r.building)
 }
 
-/// The point of `building`, if it has one that counts.
+/// The point of `building`, if it has one that counts: not while nobody is in the building.
 pub fn of(ctx: &Ctx, building: u16) -> Option<Rally> {
     if !ctx.rules().has(Fix::C54) {
         return None;
     }
-    find(ctx, building).ok().map(|i| ctx.state().extra.rally[i])
+    let r = ctx.state().extra.rally[find(ctx, building).ok()?];
+    (Building::at(building as u32).owner(ctx) == r.clan).then_some(r)
 }
 
 fn clear(ctx: &mut Ctx, building: u16) {
@@ -87,6 +93,12 @@ fn stands(ctx: &Ctx, b: Building) -> bool {
 fn is_of(ctx: &mut Ctx, building: u16, clan: u8) -> bool {
     let b = Building::at(building as u32);
     stands(ctx, b) && b.owner(ctx) == clan && players::controller(ctx, clan) == CONTROLLER_HUMAN
+}
+
+/// Whether `building` stands and nobody is in it.
+fn is_empty(ctx: &Ctx, building: u16) -> bool {
+    let b = Building::at(building as u32);
+    stands(ctx, b) && b.owner(ctx) == NOBODY
 }
 
 /// Runs order `command` of `clan` with the words after it, if it is one of a rally point; false if not, and without
@@ -114,12 +126,32 @@ pub fn run(ctx: &mut Ctx, clan: u8, command: u16, words: impl Fn(&Ctx) -> [u16; 
             Ok(i) => points[i] = new,
             Err(i) => points.insert(i, new),
         }
+        if kind == FARM {
+            send_all_but_one(ctx, building);
+        }
     }
     true
 }
 
+/// The colonists in farm `id` leave it for the rally point, in the order they came in; the last one stays, so that
+/// the farm remains his clan's.
+fn send_all_but_one(ctx: &mut Ctx, id: u16) {
+    let list = Building::at(id as u32).members();
+    let mut inside = Vec::new();
+    for i in 0..groups::len(ctx, list) {
+        let slot = groups::value_at(ctx, list, i) as u16;
+        if groups::kind_at(ctx, list, i) as u8 == 1 && units::kind(ctx, slot).0 as u8 == COLONIST {
+            inside.push(slot);
+        }
+    }
+    inside.pop();
+    for slot in inside {
+        send_out(ctx, id, slot);
+    }
+}
+
 /// What the point of a building of type `kind` is when `clan` asks for `value`. Only a farm sends into a building,
-/// and only into one of its own clan; any other building stands for the ground at its exit.
+/// and only into one of its own clan or one that nobody is in; any other building stands for the ground at its exit.
 fn target_of(ctx: &mut Ctx, kind: u8, clan: u8, what: u16, value: u16) -> Option<Target> {
     match what {
         TO_TILE => {
@@ -132,7 +164,7 @@ fn target_of(ctx: &mut Ctx, kind: u8, clan: u8, what: u16, value: u16) -> Option
             if b.state(ctx) == 0 {
                 return None;
             }
-            if kind == FARM && !matches!(to, WALL | GATE) && is_of(ctx, value, clan) {
+            if kind == FARM && !matches!(to, WALL | GATE) && (is_of(ctx, value, clan) || is_empty(ctx, value)) {
                 return Some(Target::Building { id: value, tile });
             }
             Some(Target::Tile(exit_of(ctx, value)))
@@ -157,11 +189,13 @@ fn exit_of(ctx: &mut Ctx, id: u16) -> u16 {
     tiles_there.find(|&t| tiles::tile_flags_any(ctx, t as u32, 1) & 0xff == 0).unwrap_or(tile)
 }
 
-/// The points of buildings that fell, or are not their player's any more, are gone. Every step, on every peer.
+/// The points of buildings that fell or are another clan's, and those of a player who left, are gone. A building that
+/// nobody is in keeps its point. Every step, on every peer.
 pub fn step(ctx: &mut Ctx) {
     let mut i = 0;
     while let Some(&r) = ctx.state().extra.rally.get(i) {
-        if is_of(ctx, r.building, r.clan) {
+        let here = players::controller(ctx, r.clan) == CONTROLLER_HUMAN;
+        if here && (is_of(ctx, r.building, r.clan) || is_empty(ctx, r.building)) {
             i += 1;
         } else {
             ctx.state_mut().extra.rally.remove(i);
@@ -174,9 +208,6 @@ pub fn step(ctx: &mut Ctx) {
 /// is entered and so taken over; at a full one the unit waits at the door ([`super::traffic::receive_unit`]).
 pub fn go(ctx: &mut Ctx, id: u16, slot: u16) {
     let Some(r) = of(ctx, id) else { return };
-    if Building::at(id as u32).owner(ctx) != r.clan {
-        return;
-    }
     match r.target {
         Target::Tile(tile) => orders::send_to(ctx, slot, tile),
         Target::Building { id: to, tile } => {
@@ -190,7 +221,7 @@ pub fn go(ctx: &mut Ctx, id: u16, slot: u16) {
     }
 }
 
-/// The colonist `slot` that farm `id` has just made leaves it at once, if the farm has a rally point: as
+/// The colonist `slot`, who is in farm `id`, leaves it at once if the farm has a rally point: as
 /// [`super::eject::eject_units`] sends one out, but this one.
 pub fn send_out(ctx: &mut Ctx, id: u16, slot: u16) {
     if of(ctx, id).is_none() {

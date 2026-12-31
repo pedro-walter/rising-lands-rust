@@ -42,6 +42,8 @@ ticks 60000
 460t:dbg:res all 800 1
 470t:dbg:spawn 10 106 130 0
 471t:dbg:spawn 10 108 126 1
+581t:move:62,515
+588t:click:62,515
 652t:move:128,270
 656t:click:128,270
 660t:move:65,270
@@ -49,13 +51,12 @@ ticks 60000
 700t:dbg:peek 4e29bc 4
 700t:dbg:peek 4e2cfc 6
 700t:dbg:peek 4e2d14 6
-725t:dbg:peek 4e2930 4
 760t:move:128,270
 764t:click:128,270
 768t:move:128,270
 772t:click:128,270
 784t:dbg:peek 4e2cfc 6
-784t:dbg:peek 4e2930 4
+788t:shot:$OUT/j-4.png
 786t:move:258,500
 790t:click:258,500
 802t:dbg:peek 4e2e7c 4
@@ -98,7 +99,7 @@ ticks 60000
 1230t:dbg:peek 4e2d1a 6
 1232t:click:258,500
 1250t:shot:$OUT/j-6.png
-4080t:dbg:peek 4e2e7c 4
-4080t:dbg:peek 4e2ea8 62
-4081t:shot:$OUT/j-7.png
-4090t:quit
+1280t:dbg:peek 4e2e7c 4
+1280t:dbg:peek 4e2ea8 62
+1281t:shot:$OUT/j-7.png
+1390t:quit

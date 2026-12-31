@@ -163,6 +163,37 @@ fn a_game_loads_whatever_stands_behind_it() {
     }
 }
 
+/// P6-80: the point of a building that nobody is in is saved, outlives the load and the steps after it, and counts
+/// when the clan is back.
+#[test]
+fn the_point_of_an_empty_building_comes_back() {
+    use crate::buildings::rally;
+    use crate::layout::buildings::Building;
+    use crate::layout::players::player;
+    let mut d = game_disk("extra-empty");
+    d.b.rules = Rules::from(Profile::Fixed);
+    let c = &mut d.b.ctx();
+    play_on(c);
+    player(1).set_controller(c, 1);
+    let b = Building::at(7);
+    b.set_kind(c, 1);
+    b.set_state(c, 5);
+    b.set_owner(c, 200);
+    c.state_mut().extra = Extra { rally: vec![point(7)] };
+    save_game(c, 1);
+    c.state_mut().extra = Extra::default();
+    b.set_owner(c, 2);
+    (0..4).for_each(|clan| Storage::at(clan).set_capacity(c, 100));
+    load_game(c, 1);
+    for _ in 0..3 {
+        rally::step(c);
+    }
+    assert_eq!((b.owner(c), rally::of(c, 7), c.state().extra.rally.clone()), (200, None, vec![point(7)]));
+    b.set_owner(c, 1);
+    rally::step(c);
+    assert_eq!(rally::of(c, 7), Some(point(7)));
+}
+
 /// The names of the slots come from the files' heads.
 #[test]
 fn the_slot_list_does_not_see_the_block() {

@@ -64,6 +64,11 @@ fn gauge_slot(ctx: &mut Ctx) {
 
 /// The trade flag of the clan that owns the lists ([`FLAG_4E2E7C`] of its partner or itself).
 fn trade_flag(ctx: &mut Ctx) -> u8 {
+    // Fix C53: each of two players opens the screen for himself.
+    let me = LIST_OWNER.get(ctx);
+    if trade::network::between_players(ctx, me).is_some() {
+        return FLAG_4E2E7C.get(ctx, me as u32);
+    }
     let partner = trade::partner_or_self(ctx, LIST_OWNER.get(ctx));
     ctx.rd8(FLAG_4E2E7C.addr + partner as u32)
 }

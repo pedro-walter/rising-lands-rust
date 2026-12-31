@@ -89,6 +89,8 @@ ticks 60000
 962t:dbg:poke 12457e00 196624 4
 962t:dbg:poke 12457e04 38 4
 964t:dbg:poke 12457e00 3 4
+1126t:move:62,515
+1130t:click:62,515
 1141t:move:118,500
 1145t:click:118,500
 1149t:move:65,445
@@ -112,6 +114,8 @@ ticks 60000
 1900t:dbg:peek 4e2ea8 62
 1900t:shot:$OUT/j-5.png
 1905t:dbg:res all 800 1
+2028t:move:62,515
+2032t:click:62,515
 2115t:dbg:poke 4e2cfe 40 2
 2133t:move:258,500
 2137t:click:258,500
