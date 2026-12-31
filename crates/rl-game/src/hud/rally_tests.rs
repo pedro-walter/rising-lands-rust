@@ -32,6 +32,9 @@ const T: u16 = 0x0b0c;
 const DOT: u8 = 160;
 const POLE: u8 = 195;
 
+/// Something that happens to the game.
+type Change = fn(&mut Ctx);
+
 fn world(kind: u8) -> FlatBackend {
     let mut b = town();
     b.rules = Rules::from(Profile::Fixed);
@@ -170,7 +173,7 @@ fn a_farms_flag_stands_on_the_building_it_sends_into() {
 
 #[test]
 fn the_mark_is_only_for_the_player_who_selected_his_building() {
-    let hidden: [(&str, fn(&mut Ctx)); 4] = [
+    let hidden: [(&str, Change); 4] = [
         ("not selected", |c| CLAN_BUILDING.set(c, HUMAN as u32, HOUSE)),
         ("nothing selected", |c| CLAN_BUILDING.set(c, HUMAN as u32, 0xffff)),
         ("nobody in it", |c| Building::at(HOME as u32).set_owner(c, 200)),
@@ -235,7 +238,8 @@ fn the_name_is_a_text_of_ours() {
         let c = &mut b.ctx();
         CURSOR_MODE.set(c, MODE);
         POINTER_ZONE.set(c, 0);
-        (SCROLL_X.set(c, 300), SCROLL_Y.set(c, 300));
+        SCROLL_X.set(c, 300);
+        SCROLL_Y.set(c, 300);
         STEP_KEY.set(c, key);
         STEP_BOX_SHOWN.set(c, 0);
         draw_tip(c, 300, 300);
