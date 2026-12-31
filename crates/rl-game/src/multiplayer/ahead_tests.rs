@@ -25,12 +25,12 @@ const THEIRS: u16 = 3;
 /// The other player's handle.
 const HANDLE: u32 = 0x501;
 
-fn block(clan: u8) -> u32 {
+pub(super) fn block(clan: u8) -> u32 {
     BLOCKS + clan as u32 * 0x20
 }
 
 /// Two players of a network game, this one the host, with commands sent `delay` turns ahead.
-fn game(net: &Fake, delay: u8) -> FlatBackend {
+pub(super) fn game(net: &Fake, delay: u8) -> FlatBackend {
     let mut b = town();
     b.rules = Rules::from(Profile::Fixed);
     b.dplay = net.objects();
@@ -55,15 +55,18 @@ fn game(net: &Fake, delay: u8) -> FlatBackend {
 }
 
 /// The other player's message: his records from turn `first` on.
-fn theirs(first: u32, orders: &[[u16; 6]]) -> Option<Event> {
-    let mut data = b"RLA1\xff".to_vec();
+pub(super) fn theirs(first: u32, orders: &[[u16; 6]]) -> Option<Event> {
+    let mut data = b"RLA2\xff".to_vec();
     data.push(orders.len() as u8);
     data.extend(first.to_le_bytes());
-    orders.iter().flatten().for_each(|w| data.extend(w.to_le_bytes()));
+    for order in orders {
+        order.iter().for_each(|w| data.extend(w.to_le_bytes()));
+        data.push(0);
+    }
     Some(Event::Data { from: HANDLE, to: 0, data })
 }
 
-fn arrives(net: &Fake, events: impl IntoIterator<Item = Option<Event>>) {
+pub(super) fn arrives(net: &Fake, events: impl IntoIterator<Item = Option<Event>>) {
     net.0.borrow_mut().events.extend(events);
 }
 
@@ -104,8 +107,8 @@ fn a_turn_sends_the_order_and_runs_the_records_of_n_turns_ago() {
     {
         let sent = &net.0.borrow().sent;
         assert_eq!(sent.len(), 1);
-        assert_eq!((sent[0].0, sent[0].1.len()), (0, 10 + 2 * 12));
-        assert_eq!(sent[0].1[22..], [5, 0, 1, 0, 2, 0, 3, 0, 4, 0, 9, 0]);
+        assert_eq!((sent[0].0, sent[0].1.len()), (0, 10 + 2 * 13));
+        assert_eq!(sent[0].1[23..], [5, 0, 1, 0, 2, 0, 3, 0, 4, 0, 9, 0, 1]);
     }
     assert!(exchange(c));
     assert_eq!((words(c, HUMAN), words(c, OTHER)), ([5, 1, 2, 3, 4, 9], [6, 7, 0, 0, 0, 0]));

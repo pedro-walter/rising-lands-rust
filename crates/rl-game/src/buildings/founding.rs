@@ -141,6 +141,7 @@ pub fn found(ctx: &mut Ctx, tile: u32, kind: u8, clan: u8) -> u32 {
             }
             let slots = t.extent(ctx);
             groups::reset(ctx, b.members(), slots as u16);
+            crate::multiplayer::newborn::building(ctx, i as u16);
             i
         }
     })

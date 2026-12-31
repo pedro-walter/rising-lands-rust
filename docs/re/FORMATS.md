@@ -60,6 +60,7 @@ checksums CRC-32.
 * A content that changes its form gets a new tag.
 * `RALY`, the rally points (C54, P6-77), 8 bytes each in the order of the buildings: the building (u16), its clan (u8), what the target is (u8: 0 a tile, 1 a building), the tile (`y<<8 | x`) or the building (u16), and the tile where that building stands (u16; 0 for a tile).
 * `PROD`, the production queues (C56, P6-86), in the order of the clans and building types, one byte each: the clan, the type of building, whether it repeats (0 or 1), the type of the last unit whose training began (0xff for none), the number of units that wait (at most 20), and the type of each, the next one first. A queue that says nothing is not written.
+* `BORN`, the units and buildings made in the last 255 steps of a network game (C57, P6-88), 8 bytes each in the order of kinds and numbers: the kind (u8: 1 a unit, 3 a building), 0, the number (u16) and the turn from which a click can be meant for it (u32). Only in what a resync and the computer clans' messages send, never in a saved game.
 
 ## TBD
 `.SND/.HED` (sound banks), `RISING.INI/.RUL/.SBL`, `EVENTS.INI`, `FONTE.FNT`,

@@ -12,10 +12,10 @@ use crate::units::{self, ops, orders};
 const NONE: u16 = 0xffff;
 const UNITS: u16 = 800;
 /// What an order is aimed at.
-const UNIT: u16 = 1;
-const BUILDING: u16 = 3;
+pub(super) const UNIT: u16 = 1;
+pub(super) const BUILDING: u16 = 3;
 /// Where gatherers bring what they find is a building.
-const TO_BUILDING: u16 = 2;
+pub(super) const TO_BUILDING: u16 = 2;
 const BUILDER: u8 = 7;
 const MAGE: u8 = 4;
 const WALL: u16 = 9;

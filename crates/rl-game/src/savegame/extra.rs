@@ -12,6 +12,7 @@ use crate::buildings::queue::Queue;
 use crate::buildings::rally::{Rally, Target};
 use crate::layout::buildings::Building;
 use crate::layout::misc::SLOT_FILE_PTRS;
+use crate::multiplayer::newborn::Born;
 use crate::port::{Ctx, Mem};
 use crate::savefile;
 
@@ -33,6 +34,8 @@ pub struct Extra {
     pub rally: Vec<Rally>,
     /// The production queues of the players (fix C56), in the order of the clans and building types.
     pub queues: Vec<Queue>,
+    /// The units and buildings made in the last turns of a network game (fix C57), in the order of kinds and numbers.
+    pub born: Vec<Born>,
 }
 
 /// How a part of [`Extra`] becomes a section and comes back.
@@ -44,9 +47,10 @@ struct Section {
     read: fn(&mut Extra, &[u8]) -> Option<()>,
 }
 
-const SECTIONS: [Section; 2] = [
+const SECTIONS: [Section; 3] = [
     Section { tag: *b"RALY", write: write_rally, read: read_rally },
     Section { tag: *b"PROD", write: write_queues, read: read_queues },
+    Section { tag: *b"BORN", write: write_born, read: read_born },
 ];
 
 /// Eight bytes for each point: the building, the clan, 0 for a tile or 1 for a building, the tile or the building,
@@ -107,6 +111,29 @@ fn read_queues(e: &mut Extra, mut data: &[u8]) -> Option<()> {
         }
         e.queues.push(q);
         data = rest;
+    }
+    Some(())
+}
+
+/// Eight bytes for each: what it is, nothing, its number and the turn.
+fn write_born(e: &Extra) -> Vec<u8> {
+    let mut out = Vec::new();
+    for b in &e.born {
+        out.extend([b.what, 0]);
+        out.extend(b.id.to_le_bytes());
+        out.extend(b.turn.to_le_bytes());
+    }
+    out
+}
+
+fn read_born(e: &mut Extra, data: &[u8]) -> Option<()> {
+    let (all, []) = data.as_chunks::<8>() else { return None };
+    for &[what, zero, a, b, t0, t1, t2, t3] in all {
+        let born = Born { what, id: u16::from_le_bytes([a, b]), turn: u32::from_le_bytes([t0, t1, t2, t3]) };
+        if zero != 0 || e.born.last().is_some_and(|l| (l.what, l.id) >= (what, born.id)) {
+            return None;
+        }
+        e.born.push(born);
     }
     Some(())
 }
@@ -203,10 +230,12 @@ fn checksum(parts: &[&[u8]]) -> u32 {
 /// Writes the block to the open file, behind all else; nothing if there is nothing to say.
 pub(super) fn write(ctx: &mut Ctx) {
     const PIECE: usize = 0x100;
-    if ctx.state().extra.is_empty() {
+    // Who is young is of no use but to the orders on their way in a network game.
+    let extra = Extra { born: Vec::new(), ..ctx.state().extra.clone() };
+    if extra.is_empty() {
         return;
     }
-    let block = ctx.state().extra.to_bytes();
+    let block = extra.to_bytes();
     ctx.with_stack(PIECE as u32, |ctx, buf| {
         for piece in block.chunks(PIECE) {
             ctx.wr_bytes(buf, piece);

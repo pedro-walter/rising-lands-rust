@@ -236,6 +236,7 @@ pub fn spawn(ctx: &mut Ctx, tile: u32, b: u8, kind: u8, owner: u8) -> u32 {
         }
         let rec = unit(ctx, slot);
         crate::projectiles::forget_shooter(ctx, slot as u16);
+        crate::multiplayer::newborn::unit(ctx, slot as u16);
         let ownerless = (0xb..=0xf).contains(&kind);
         rec.set_owner(ctx, if ownerless { NO_OWNER } else { owner });
         init_unit(ctx, slot as u16, tile as u16, b, kind);

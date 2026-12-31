@@ -470,6 +470,9 @@ fn game(ctx: &mut Resumable, entry: &Entry) -> bool {
     }
     // Fix C55: every record is sent ahead, and the ones of this turn are waited for together, below.
     let ahead = multiplayer::ahead::on(ctx);
+    if ahead {
+        ctx.state_mut().ahead.open();
+    }
     for clan in 0..=4u8 {
         if clan == 4 && SELECTION_BYTE.get(ctx) != 0 {
             break;

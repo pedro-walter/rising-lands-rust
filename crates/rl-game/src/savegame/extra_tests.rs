@@ -35,6 +35,11 @@ fn queues() -> Extra {
     Extra { queues, ..some() }
 }
 
+fn young() -> Extra {
+    let born = [(1, 0, 7), (1, 0x31f, 0x1_0203), (3, 0, 9)].map(|(what, id, turn)| Born { what, id, turn });
+    Extra { born: born.to_vec(), ..some() }
+}
+
 /// The form is the one of the notes: an old file has to load for ever.
 #[test]
 fn the_block_has_this_form() {
@@ -49,7 +54,7 @@ fn the_block_has_this_form() {
 
 #[test]
 fn what_is_written_is_read_again() {
-    for e in [Extra::default(), some(), many(), queues()] {
+    for e in [Extra::default(), some(), many(), queues(), young()] {
         let mut b = e.to_bytes();
         assert_eq!(Extra::from_bytes(&b), Ok((e.clone(), vec![])));
         b.extend(b"something behind it");
@@ -130,6 +135,19 @@ fn the_queues_have_this_form_and_no_other() {
     }
 }
 
+#[test]
+fn the_young_are_in_order_and_whole() {
+    let form = |data: &[u8]| Extra::from_bytes(&block(1, &[(b"BORN", data)]));
+    let one = [1, 0, 0x34, 2, 5, 0, 0, 0];
+    let born = vec![Born { what: 1, id: 0x234, turn: 5 }];
+    assert_eq!(form(&one), Ok((Extra { born, ..Extra::default() }, vec![])));
+    let twice = [one, one].concat();
+    let padded = [1, 1, 0x34, 2, 5, 0, 0, 0];
+    for wrong in [&one[..7], &twice, &padded] {
+        assert_eq!(form(wrong), Err(LeftOut::Damaged), "{wrong:?}");
+    }
+}
+
 /// A saved game brings the queues back, and one from before there were any has none.
 #[test]
 fn queues_come_back_with_a_saved_game() {
@@ -141,7 +159,9 @@ fn queues_come_back_with_a_saved_game() {
     save_game(c, 1);
     c.state_mut().extra = queues();
     save_game(c, 2);
-    for (slot, want) in [(1, some()), (2, queues()), (1, some())] {
+    c.state_mut().extra = young();
+    save_game(c, 3);
+    for (slot, want) in [(1, some()), (2, queues()), (1, some()), (3, some())] {
         (0..4).for_each(|clan| Storage::at(clan).set_capacity(c, 100));
         load_game(c, slot);
         assert_eq!(c.state().extra, want, "{slot}");
