@@ -140,7 +140,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-75 | Preparation for the units: addresses out of the ports (done) | P6-63 | opus |
 | P6-76 | The units leave the original's memory (done) | P6-75 | opus |
 | P6-77 | Rally points without a look, part A of P6-49 (done; C54) | P6-71 | opus |
-| P6-78 | Commands sent ahead in network games (claimed) | P6-71 | opus |
+| P6-78 | Commands sent ahead in network games (done; C55) | P6-71 | opus |
 | P6-79 | Barter between two players: both open, both agree, clear endings (done; C53) | P6-71 | opus |
 | P6-80 | Rally points: the owner's answers (done; C54) | P6-77 | opus |
 | P6-85 | Rally points on the screen, part B of P6-49 (done; C54) | P6-80 | opus |
