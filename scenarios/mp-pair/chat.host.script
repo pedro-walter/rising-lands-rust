@@ -20,6 +20,7 @@ ticks 6000
 235t:click:312,362
 250t:wait:steps 40
 300t:key:84
+306t:shot:$OUT/h-0-help.png
 300t:text:t
 312t:text:d
 313t:text:o
