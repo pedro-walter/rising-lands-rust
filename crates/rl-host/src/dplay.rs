@@ -165,6 +165,19 @@ pub trait Network {
     fn next_event(&self) -> Option<Event> {
         None
     }
+    /// [`Network::next_event`], waiting up to `wait` for one.
+    fn next_event_within(&self, wait: Duration) -> Option<Event> {
+        self.next_event().or_else(|| {
+            std::thread::sleep(wait);
+            self.next_event()
+        })
+    }
+    /// Asks every connection for an answer, from which [`Network::round_trips`] come (fix C55; the host).
+    fn ping(&self) {}
+    /// The last round trips of each connection, the oldest first.
+    fn round_trips(&self) -> Vec<Vec<Duration>> {
+        Vec::new()
+    }
     /// The address other machines on the LAN reach us at.
     fn local_address(&self) -> Option<String> {
         None
@@ -309,6 +322,15 @@ impl Network for Net {
     fn next_event(&self) -> Option<Event> {
         self.rx.try_recv().ok()
     }
+    fn next_event_within(&self, wait: Duration) -> Option<Event> {
+        self.rx.recv_timeout(wait).ok()
+    }
+    fn ping(&self) {
+        Net::ping(self)
+    }
+    fn round_trips(&self) -> Vec<Vec<Duration>> {
+        Net::round_trips(self)
+    }
     fn local_address(&self) -> Option<String> {
         Net::reachable_ip(self).map(|ip| ip.to_string())
     }
@@ -371,6 +393,17 @@ impl Message {
     /// `DPMSG_DESTROYPLAYERORGROUP`: player `id` left.
     pub fn player_left(id: u32) -> Message {
         Message::system(44, SYS_DESTROY_PLAYER, &[(4, 1), (8, id), (20, 16)])
+    }
+
+    /// The player that this message says has left, if it is [`Message::player_left`].
+    pub fn left(&self) -> Option<u32> {
+        let dword = |at: usize| Some(u32::from_le_bytes(self.data.get(at..at + 4)?.try_into().ok()?));
+        (self.from == 0 && dword(0) == Some(SYS_DESTROY_PLAYER)).then(|| dword(8)).flatten()
+    }
+
+    /// Whether this is [`Message::session_lost`].
+    pub fn is_session_lost(&self) -> bool {
+        self.from == 0 && self.data.starts_with(&SYS_SESSION_LOST.to_le_bytes())
     }
 
     /// `DPMSG_SESSIONLOST`.
@@ -462,6 +495,10 @@ pub trait DirectPlay {
     fn send(&mut self, object: u32, from: u32, to: u32, flags: u32, data: &[u8]) -> u32;
     /// `Receive(&from, &to, flags, buffer, &size)` with `size` bytes at `buffer`.
     fn receive(&mut self, object: u32, flags: u32, buffer: u32, size: u32) -> Received;
+    /// The next message as it came, without the guest's memory, waiting up to `wait` for one (fix C55).
+    fn next_message(&mut self, _wait: Duration) -> Option<Message> {
+        None
+    }
 }
 
 /// What the service asks of the player.
@@ -490,6 +527,8 @@ pub struct Objects {
     pub sync: VecDeque<(u32, Vec<u8>)>,
     /// What other players wrote (P6-84), in order, for the host's panel: (player, text). At most [`CHAT_WAITING`].
     pub chat: VecDeque<(u32, Vec<u8>)>,
+    /// How long [`DirectPlay::next_message`] waited so far.
+    pub waited: Duration,
 }
 
 /// How many messages of the chat wait for a run that shows none: the oldest go.
@@ -504,6 +543,7 @@ impl Objects {
             announced_public: false,
             sync: VecDeque::new(),
             chat: VecDeque::new(),
+            waited: Duration::ZERO,
         }
     }
 
@@ -511,25 +551,34 @@ impl Objects {
     /// [`Objects::sync`]: everything the game receives later than a sync frame was sent later.
     pub fn pump(&mut self) {
         while let Some(event) = self.net.next_event() {
-            let m = match event {
-                Event::PlayerAdd { id, name } => Message::player_joined(id, &name, self.net.players().len() as u32),
-                Event::PlayerDel { id } => Message::player_left(id),
-                Event::Data { from, to, data } => Message { from, to, data },
-                Event::SessionLost => Message::session_lost(),
-                Event::Sync { from, data } => {
-                    self.sync.push_back((from, data));
-                    continue;
-                }
-                Event::Chat { from, text } => {
-                    if self.chat.len() == CHAT_WAITING {
-                        self.chat.pop_front();
-                    }
-                    self.chat.push_back((from, text));
-                    continue;
-                }
-            };
-            self.queue.push_back(m);
+            self.arrived(event);
         }
+    }
+
+    /// Whether word that the session is lost has come and is not received yet: nothing comes after it.
+    pub fn is_lost(&self) -> bool {
+        self.queue.iter().any(Message::is_session_lost)
+    }
+
+    fn arrived(&mut self, event: Event) {
+        let m = match event {
+            Event::PlayerAdd { id, name } => Message::player_joined(id, &name, self.net.players().len() as u32),
+            Event::PlayerDel { id } => Message::player_left(id),
+            Event::Data { from, to, data } => Message { from, to, data },
+            Event::SessionLost => Message::session_lost(),
+            Event::Sync { from, data } => {
+                self.sync.push_back((from, data));
+                return;
+            }
+            Event::Chat { from, text } => {
+                if self.chat.len() == CHAT_WAITING {
+                    self.chat.pop_front();
+                }
+                self.chat.push_back((from, text));
+                return;
+            }
+        };
+        self.queue.push_back(m);
     }
 }
 
@@ -552,6 +601,20 @@ impl<M: Mem> Host<'_, M> {
     pub fn message_count(&mut self) -> u32 {
         self.objects.pump();
         self.objects.queue.len() as u32
+    }
+
+    /// Tells the player what the network has learned: our address on the Internet, trouble with the relay.
+    fn tell_news(&mut self) {
+        let o = &mut *self.objects;
+        if !o.announced_public
+            && let Some(p) = o.net.public_address()
+        {
+            o.announced_public = true;
+            self.ui.toast(format!("Endereço público: {p}"));
+        }
+        if let Some(why) = o.net.relay_trouble() {
+            self.ui.toast(relay_toast(why).to_string());
+        }
     }
 }
 
@@ -673,16 +736,8 @@ impl<M: Mem> DirectPlay for Host<'_, M> {
     }
 
     fn receive(&mut self, _object: u32, flags: u32, buffer: u32, size: u32) -> Received {
+        self.tell_news();
         let o = &mut *self.objects;
-        if !o.announced_public
-            && let Some(p) = o.net.public_address()
-        {
-            o.announced_public = true;
-            self.ui.toast(format!("Endereço público: {p}"));
-        }
-        if let Some(why) = o.net.relay_trouble() {
-            self.ui.toast(relay_toast(why).to_string());
-        }
         o.pump();
         let Some(m) = o.queue.front() else { return Received { result: DPERR_NOMESSAGES, ..Default::default() } };
         let need = m.data.len() as u32;
@@ -701,6 +756,21 @@ impl<M: Mem> DirectPlay for Host<'_, M> {
             o.queue.pop_front();
         }
         Received { result: DP_OK, size: Some(need), message }
+    }
+
+    fn next_message(&mut self, wait: Duration) -> Option<Message> {
+        self.tell_news();
+        let o = &mut *self.objects;
+        o.pump();
+        if o.queue.is_empty() && !wait.is_zero() {
+            let t0 = Instant::now();
+            if let Some(event) = o.net.next_event_within(wait) {
+                o.arrived(event);
+                o.pump();
+            }
+            o.waited += t0.elapsed();
+        }
+        o.queue.pop_front()
     }
 }
 

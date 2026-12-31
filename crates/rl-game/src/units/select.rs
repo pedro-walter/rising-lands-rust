@@ -33,6 +33,20 @@ fn selectable(ctx: &mut Ctx, slot: u16) -> bool {
     byte_72(ctx, slot) & 0xff != 0
 }
 
+/// Fix C55: whether [`select_in_rect`] would select a unit, which it does when the order runs.
+pub fn any_in_rect(ctx: &mut Ctx, clan: u8, a: u16, b: u16) -> bool {
+    let order = |p: u16, q: u16| (p.min(q), p.max(q));
+    let ((x0, x1), (y0, y1)) = (order(a & 0xff, b & 0xff), order(a >> 8, b >> 8));
+    (0..0x320u16).any(|slot| {
+        selectable(ctx, slot)
+            && owner(ctx, slot) == clan
+            && ctx.with_stack(8, |ctx, esp| {
+                ctx.wr32(esp + 4, y1 as u32);
+                in_rect_reg(ctx, slot, x0, x1, y0) as u8 != 0
+            })
+    })
+}
+
 /// Guest `0x4742dc`: for every unit of `clan` that can be selected ([`selectable`]), clears its
 /// list flag (+0xbd) and takes it off the unit list ([`lists::remove`]); then, when the unit is
 /// inside the rectangle (two packed corners `a` and `b`, `y << 8 | x`, each pair of bounds put in

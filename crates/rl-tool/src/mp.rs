@@ -28,7 +28,7 @@
 
 use crate::Res;
 use crate::difftest::game_bin;
-use crate::mp_relay::{Pace, RelayOpts, Way, steps_in, wait_for_code};
+use crate::mp_relay::{Line, LineOpts, Pace, Way, stand_in, steps_in, wait_for_code};
 use crate::replay::{Global, Script, annotate, diff_dumps};
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, TcpListener, UdpSocket};
@@ -46,8 +46,8 @@ pub struct PairOpts {
     /// Seconds before both copies are stopped.
     pub timeout: u64,
     pub name: String,
-    /// Over a relay (P6-50), and how.
-    pub relay: Option<RelayOpts>,
+    /// Over a relay (P6-50) or a slow line (P6-78).
+    pub line: LineOpts,
 }
 
 /// One line of a trace (`rl_hybrid::mp`).
@@ -83,16 +83,32 @@ fn read_trace(dir: &Path) -> Res<Vec<Step>> {
     Ok(parse_trace(&std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?))
 }
 
-/// A port free on 127.0.0.1 for both TCP and UDP (the host listens on one, discovery on the other).
-fn free_port() -> Res<u16> {
-    for _ in 0..50 {
-        let t = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-        let port = t.local_addr()?.port();
-        if UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).is_ok() {
-            return Ok(port);
+/// A port on 127.0.0.1 for one copy of a pair, for TCP and UDP, that no other pair is given while this lives.
+struct Port {
+    number: u16,
+    /// Bound on the next port, which stands for this one: the copy binds its own only later, or, looking for a session,
+    /// never. Another pair with the same number would find this pair's host.
+    _held: UdpSocket,
+}
+
+impl Port {
+    /// Below the ports that systems hand out by themselves.
+    const FIRST: u16 = 20_000;
+    const PAIRS: u16 = 6_000;
+
+    fn take() -> Res<Port> {
+        let start = std::process::id();
+        for i in 0..Port::PAIRS as u32 {
+            let number = Port::FIRST + (start.wrapping_add(i) % Port::PAIRS as u32) as u16 * 2;
+            let Ok(held) = UdpSocket::bind((Ipv4Addr::LOCALHOST, number + 1)) else { continue };
+            if TcpListener::bind((Ipv4Addr::LOCALHOST, number)).is_ok()
+                && UdpSocket::bind((Ipv4Addr::LOCALHOST, number)).is_ok()
+            {
+                return Ok(Port { number, _held: held });
+            }
         }
+        Err("no free port on 127.0.0.1".into())
     }
-    Err("no free port on 127.0.0.1".into())
 }
 
 /// What a pair's script says besides the scenario format (MP-02, see the module doc).
@@ -230,7 +246,16 @@ fn command(game: &Path, (s, x): (&Script, &Extra), dir: &Path, port: u16, o: &Pa
     for k in ["RL_RECORD", "RL_REPLAY", "RL_HASHES", "RL_EXPECT_HASHES", "RL_STATE_DUMP", "RL_SCREEN_DUMP", "RL_JOIN"] {
         c.env_remove(k);
     }
-    for k in ["RL_MP_SEEDS", "RL_MP_RESYNC", "RL_MP_CHECK_EVERY", "RL_NET_BUILD", "RL_RULES", "RL_MODS", "RL_RELAY"] {
+    for k in [
+        "RL_MP_SEEDS",
+        "RL_MP_RESYNC",
+        "RL_MP_CHECK_EVERY",
+        "RL_MP_AHEAD",
+        "RL_NET_BUILD",
+        "RL_RULES",
+        "RL_MODS",
+        "RL_RELAY",
+    ] {
         c.env_remove(k);
     }
     c.env_remove("RL_FRONTEND").env_remove("RL_PLAYER_FEATURES");
@@ -265,7 +290,7 @@ fn wait_or_stop(child: &mut Child, deadline: Instant, what: &str) -> Res<bool> {
             return Ok(st.success());
         }
         if Instant::now() >= deadline {
-            eprintln!("{what}: still running at the timeout, stopped");
+            eprintln!("{what}: did not end by itself, stopped");
             let _ = child.kill();
             let _ = child.wait();
             return Ok(false);
@@ -291,25 +316,30 @@ fn mp_pair(o: &PairOpts, globals: &[Global], env: &Env) -> Res<bool> {
     std::fs::create_dir_all(&jd)?;
     let mut hs = load_script(&o.scenarios.join(format!("{}.host.script", o.name)), &dir)?;
     let js = load_script(&o.scenarios.join(format!("{}.join.script", o.name)), &dir)?;
-    if o.relay.is_some() && hs.1.expect == Expect::Refused {
+    if o.line.relayed && hs.1.expect == Expect::Refused {
         // The joiner starts once there is a code, and the host's script waits for nobody.
         stay_longer(&mut hs.0, 1200);
     }
-    let port = free_port()?;
+    let (hosts, joins) = (Port::take()?, Port::take()?);
+    let port = hosts.number;
     println!("{}: port {port}, in {}", o.name, dir.display());
     let t0 = Instant::now();
     let deadline = t0 + Duration::from_secs(o.timeout);
-    let way = o.relay.map(Way::open).transpose()?;
+    let way = o.line.relayed.then(|| Way::open(o.line)).transpose()?;
     let mut host = spawn(&hs, &hd, port, o, env, way.as_ref().map(Way::host_env).unwrap_or_default())?;
+    let mut direct = None;
     let joined = match &way {
         // The joiner looks for the session from its own start; the host needs a moment to be listed.
         None => {
             std::thread::sleep(Duration::from_millis(500));
-            spawn(&js, &jd, port, o, env, BTreeMap::new())
+            joiners_port(port, o.line).and_then(|(port, line)| {
+                direct = line;
+                spawn(&js, &jd, port, o, env, BTreeMap::new())
+            })
         }
         // On a port of its own: the host is not found there.
         Some(w) => wait_for_code(&hd.with_extension("log"), || matches!(host.try_wait(), Ok(None)))
-            .and_then(|code| spawn(&js, &jd, free_port()?, o, env, w.join_env(&code))),
+            .and_then(|code| spawn(&js, &jd, joins.number, o, env, w.join_env(&code))),
     };
     let mut join = match joined {
         Ok(c) => c,
@@ -319,12 +349,12 @@ fn mp_pair(o: &PairOpts, globals: &[Global], env: &Env) -> Res<bool> {
             return Err(e);
         }
     };
-    let vanish = o.relay.and_then(|r| r.vanish);
-    if let Some(w) = &way {
-        watch(w, vanish, (&mut host, &hd), &jd, deadline)?;
-    }
-    let ok_h = wait_or_stop(&mut host, deadline, "host")?;
-    let ok_j = wait_or_stop(&mut join, deadline, "join")?;
+    let line = way.as_ref().map(|w| &w.line).or(direct.as_ref());
+    let first = watch((way.as_ref(), line), o.line.vanish, (&mut host, &hd), (&mut join, &jd), deadline)?;
+    // The one whose line fell silent on purpose has no end of its script to come to.
+    let limit = if o.line.vanish.is_some() { deadline } else { deadline.min(first + AFTER) };
+    let ok_h = wait_or_stop(&mut host, limit, "host")?;
+    let ok_j = wait_or_stop(&mut join, limit, "join")?;
     println!("  ran {:.0} s; host {}, join {}", t0.elapsed().as_secs_f64(), ok(ok_h), ok(ok_j));
     let same = report_peers(&hd, &jd, globals, hs.1.expect, &dir)?;
     let told = [(&hs.1, &hd), (&js.1, &jd)].map(|(x, side)| {
@@ -351,30 +381,59 @@ fn stay_longer(s: &mut Script, ticks: u64) {
     }
 }
 
-/// Follows a relayed pair until the host ends: its pace, the relay's traffic, and the joiner's line, which
-/// falls silent after `vanish` steps.
-fn watch(w: &Way, vanish: Option<usize>, (host, hd): (&mut Child, &Path), jd: &Path, deadline: Instant) -> Res<()> {
+/// Where a direct pair's joiner looks for the host that listens on `port`: there, or over a slow line.
+fn joiners_port(port: u16, o: LineOpts) -> Res<(u16, Option<Line>)> {
+    if o.delay == Default::default() && o.vanish.is_none() {
+        return Ok((port, None));
+    }
+    let host = (Ipv4Addr::LOCALHOST, port).into();
+    let line = Line::to(host, o.delay)?;
+    Ok((stand_in(host, line.address)?, Some(line)))
+}
+
+/// How long a copy may go on after the other has ended: the scripts of a pair end within seconds of each other. One that
+/// goes on has come to a stop somewhere, and would otherwise end by its limit of ticks and count as well.
+const AFTER: Duration = Duration::from_secs(120);
+
+/// Follows a pair until the host ends, or for [`AFTER`] once the joiner has: its pace, the relay's traffic, and the joiner's
+/// line, which falls silent after `vanish` steps. Answers when the first of the two ended.
+fn watch(
+    (w, line): (Option<&Way>, Option<&Line>),
+    vanish: Option<usize>,
+    (host, hd): (&mut Child, &Path),
+    (join, jd): (&mut Child, &Path),
+    deadline: Instant,
+) -> Res<Instant> {
     let mut pace = Pace::default();
     let mut vanished = false;
+    let mut first = None;
     while host.try_wait()?.is_none() && Instant::now() < deadline {
-        pace.see(Instant::now(), steps_in(hd), w.relay.stats().bytes);
+        if first.is_none() && join.try_wait()?.is_some() {
+            first = Some(Instant::now());
+        }
+        if vanish.is_none() && first.is_some_and(|t: Instant| t.elapsed() > AFTER) {
+            break;
+        }
+        pace.see(Instant::now(), steps_in(hd), w.map_or(0, |w| w.relay.stats().bytes));
         if !vanished && vanish.is_some_and(|n| steps_in(jd) >= n) {
             vanished = true;
-            w.line.fall_silent();
+            line.iter().for_each(|l| l.fall_silent());
             println!("  the joiner's line fell silent after {} of its steps", steps_in(jd));
         }
         std::thread::sleep(Duration::from_millis(20));
     }
     if let Some((steps, bytes)) = pace.rates() {
-        println!(
-            "  relay: {steps:.1} steps/s, longest pause {:.1} s, {:.2} KB/s = {:.1} MB an hour, {} bytes in all",
-            pace.longest.as_secs_f64(),
-            bytes / 1e3,
-            bytes * 3600.0 / 1e6,
-            w.relay.stats().bytes
-        );
+        println!("  pace: {steps:.1} steps/s, longest pause {:.1} s", pace.longest.as_secs_f64());
+        if let Some(w) = w {
+            println!(
+                "  relay: {:.2} KB/s = {:.1} MB an hour, {} bytes in all",
+                bytes / 1e3,
+                bytes * 3600.0 / 1e6,
+                w.relay.stats().bytes
+            );
+        }
     }
-    Ok(())
+    Ok(first.unwrap_or_else(Instant::now))
 }
 
 /// What the copies' logs say about keeping in step (`rl_hybrid::netsync`).
@@ -396,6 +455,15 @@ pub fn parse_sync_log(host: &str, join: &str) -> SyncLog {
         resynced: join.lines().filter_map(|l| num(l, "[mp] resynced at step")).collect(),
         refused: join.contains(rl_hybrid::net::REFUSED),
     }
+}
+
+/// What a copy's log says about commands sent ahead (fix C55): how far at first and each change of that, and the last
+/// count of how long orders took.
+pub fn ahead_lines(log: &str) -> Vec<&str> {
+    let lines = || log.lines().filter_map(|l| l.strip_prefix("[mp] "));
+    let first = lines().filter_map(|l| l.rsplit_once(", ")).map(|l| l.1).find(|l| l.starts_with("commands "));
+    let changes = lines().filter(|l| l.starts_with("commands ")).take(8);
+    first.into_iter().chain(changes).chain(lines().rfind(|l| l.contains(" orders run, "))).collect()
 }
 
 fn ok(b: bool) -> &'static str {
@@ -436,6 +504,11 @@ fn report_peers(hd: &Path, jd: &Path, globals: &[Global], expect: Expect, dir: &
     }
     let read = |side: &str| std::fs::read_to_string(dir.join(format!("{side}.log"))).unwrap_or_default();
     let log = parse_sync_log(&read("host"), &read("join"));
+    for side in ["host", "join"] {
+        for l in ahead_lines(&read(side)) {
+            println!("  {side}: {l}");
+        }
+    }
     let bad = drifting(&h, &j);
     println!(
         "  netsync: {} desync(s) found by the host (counters {:?}), {} resync(s) by the joiner (counters {:?}){}",

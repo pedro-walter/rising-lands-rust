@@ -164,7 +164,7 @@ pub fn alike(ctx: &Ctx) -> bool {
 
 /// Fix C51: the word of a clan's command record, unused by the original (which sends it all the same), that
 /// names the gate its player clicked: the building's number plus 1, 0 for none.
-const GATE_WORD: u32 = 0xa;
+pub(crate) const GATE_WORD: u32 = 0xa;
 
 /// Fix C51: puts the gate the player of `clan` clicks in this tick into the record that is about to be sent.
 pub fn note_gate(ctx: &mut Ctx, clan: u8) {
@@ -366,13 +366,18 @@ pub fn open_session(ctx: &mut Ctx, name: u32) -> u32 {
     })
 }
 
+pub mod ahead;
 pub mod commands;
 pub mod dplay_calls;
 pub(crate) mod screen;
 pub(crate) mod session;
+mod stale;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod ahead_tests;
 
 #[cfg(test)]
 mod commands_tests;

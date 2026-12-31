@@ -14,6 +14,7 @@ use crate::layout::units::LIST_OWNER;
 use crate::layout::video::VIEW_OFFSET_BYTE;
 use crate::lists::{scan, walk};
 use crate::map::tiles;
+use crate::multiplayer::ahead;
 use crate::units::{self, events, kinds, ops, select};
 use crate::{buildings::placement, buildings::threats, sections};
 
@@ -282,7 +283,9 @@ fn demolish(ctx: &mut Ctx, clan: u8, tile: u16) {
     animate_pointer(ctx, pointer::DEMOLISH, 6);
     if clicked(ctx) {
         order(ctx, clan, 0xa, building, 0, 0, 0);
-        buildings::clear_selected(ctx, clan);
+        if !ahead::on(ctx) {
+            buildings::clear_selected(ctx, clan);
+        }
     }
 }
 
@@ -389,10 +392,16 @@ fn drag(ctx: &mut Ctx, clan: u8) {
     let column = (SELECTION_X1.get(ctx) as i16 / 32).wrapping_add(VIEW_X.get(ctx) as i16);
     DRAG_TO.set(ctx, (row << 8).wrapping_add(column) as u16);
     if CLICK_FLAG.get(ctx) != 0 {
-        lists::leave_all_of(ctx, clan);
         let (from, to) = (DRAG_FROM.get(ctx), DRAG_TO.get(ctx));
-        select::select_in_rect(ctx, clan, from, to);
-        if has_units(ctx, clan) {
+        // Fix C55: what is selected is shared, and changes when the order runs, on every peer.
+        let units = if ahead::on(ctx) {
+            select::any_in_rect(ctx, clan, from, to)
+        } else {
+            lists::leave_all_of(ctx, clan);
+            select::select_in_rect(ctx, clan, from, to);
+            has_units(ctx, clan)
+        };
+        if units {
             units_selected(ctx, clan);
         } else {
             building_selected(ctx, clan);
@@ -406,7 +415,9 @@ fn drag(ctx: &mut Ctx, clan: u8) {
 }
 
 fn units_selected(ctx: &mut Ctx, clan: u8) {
-    buildings::clear_selected(ctx, clan);
+    if !ahead::on(ctx) {
+        buildings::clear_selected(ctx, clan);
+    }
     let (from, to) = (DRAG_FROM.get(ctx), DRAG_TO.get(ctx));
     order(ctx, clan, 1, from, to, 0, 0);
     let unit = UNIT_ALWAYS_ROW.get(ctx);
@@ -422,7 +433,9 @@ fn building_selected(ctx: &mut Ctx, clan: u8) {
         return;
     }
     order(ctx, clan, 2, building, 0, 0, 0);
-    buildings::events::claim_clan_slot(ctx, building);
+    if !ahead::on(ctx) {
+        buildings::events::claim_clan_slot(ctx, building);
+    }
     ctx.wr16(DEFAULT_TABLE + 0x3c, 0);
     ctx.wr16(DEFAULT_TABLE + 0x3e, 0);
     if buildings::kind_value(ctx, building) == 0x10 {

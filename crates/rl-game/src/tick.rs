@@ -468,6 +468,8 @@ fn game(ctx: &mut Resumable, entry: &Entry) -> bool {
         SHAKE_INDEX.set(ctx, i.wrapping_add(1));
         sound::cd_play(ctx, track, 0);
     }
+    // Fix C55: every record is sent ahead, and the ones of this turn are waited for together, below.
+    let ahead = multiplayer::ahead::on(ctx);
     for clan in 0..=4u8 {
         if clan == 4 && SELECTION_BYTE.get(ctx) != 0 {
             break;
@@ -478,8 +480,11 @@ fn game(ctx: &mut Resumable, entry: &Entry) -> bool {
                 if multiplayer::alike(ctx) {
                     multiplayer::note_gate(ctx, clan);
                 }
-                multiplayer::send_record_flag(ctx, clan);
+                if !ahead {
+                    multiplayer::send_record_flag(ctx, clan);
+                }
             }
+            1 if ahead => {}
             1 => {
                 let screen = SCREEN_ID.get(ctx);
                 commands::await_records(ctx, clan, entry.edi);
@@ -518,6 +523,10 @@ fn game(ctx: &mut Resumable, entry: &Entry) -> bool {
             }
             _ => {}
         }
+    }
+    // The session was lost: as with fix C15 above.
+    if ahead && !multiplayer::ahead::exchange(ctx) {
+        return true;
     }
     let owner = LIST_OWNER.get(ctx);
     COMMAND_OWNER.set(ctx, owner);

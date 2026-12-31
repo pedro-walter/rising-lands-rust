@@ -1,9 +1,9 @@
 //! The way through a relay server (P6-50): [`Net`] as a host with a code, and as a joiner that has one.
 //!
 //! The relay only joins connections ([`crate::relay`]), so a joiner's is the star's own connection to the
-//! host. Two frame kinds are on such connections only: [`INFO`], before `HELLO`, asks for the session
-//! (what UDP discovery does directly), and [`KEEP_ALIVE`] is sent every few seconds, so that silence
-//! means that the other side is gone, for the relay and for us.
+//! host. [`INFO`], before `HELLO`, is on such connections only: it asks for the session (what UDP discovery does
+//! directly). [`KEEP_ALIVE`] is sent every few seconds on every connection, direct ones too since P6-78, so that
+//! silence means that the other side is gone, for the relay and for us.
 
 use super::*;
 use crate::relay::{self, ANSWER, Answer, Code, PING, Request, Why};
@@ -14,7 +14,7 @@ pub(super) const INFO: u8 = 11;
 pub(super) const KEEP_ALIVE: u8 = 12;
 
 const KEEP_ALIVE_EVERY: Duration = Duration::from_secs(5);
-/// A relayed connection this long without a byte is gone (the relay itself gives up earlier).
+/// A connection this long without a byte is gone (the relay itself gives up earlier).
 pub(super) const SILENCE: Duration = Duration::from_secs(45);
 /// How often a joiner asks for the session, and how long it waits for an answer.
 const ASK_EVERY: Duration = Duration::from_secs(1);
@@ -107,7 +107,6 @@ impl Net {
         };
         let Some(address) = address else { return };
         let (core, tx, loopback) = (self.core.clone(), self.tx.clone(), self.loopback);
-        keep_alive(&core, epoch);
         thread::spawn(move || {
             let mut told = false;
             while current(&core, epoch) {
@@ -193,23 +192,17 @@ impl Net {
     }
 
     /// We have joined over the relay.
-    pub(super) fn joined_relayed(&self, stream: &TcpStream) {
-        let _ = stream.set_read_timeout(Some(SILENCE));
-        let epoch = {
-            let mut c = self.core.lock().unwrap();
-            c.relay.joined = true;
-            c.relay.epoch
-        };
-        keep_alive(&self.core, epoch);
+    pub(super) fn joined_relayed(&self) {
+        self.core.lock().unwrap().relay.joined = true;
     }
 }
 
-fn current(core: &Mutex<Core>, epoch: u64) -> bool {
+pub(super) fn current(core: &Mutex<Core>, epoch: u64) -> bool {
     core.lock().unwrap().relay.epoch == epoch
 }
 
-/// Sends [`KEEP_ALIVE`] on every relayed connection of the session `epoch`, until it ends.
-fn keep_alive(core: &Arc<Mutex<Core>>, epoch: u64) {
+/// Sends [`KEEP_ALIVE`] on every connection of the session `epoch`, until it ends.
+pub(super) fn keep_alive(core: &Arc<Mutex<Core>>, epoch: u64) {
     let core = core.clone();
     thread::spawn(move || {
         let mut last = Instant::now();
@@ -223,12 +216,10 @@ fn keep_alive(core: &Arc<Mutex<Core>>, epoch: u64) {
                 continue;
             }
             last = Instant::now();
-            for cn in c.conns.values_mut().filter(|cn| cn.relayed) {
+            for cn in c.conns.values_mut() {
                 write_frame(&mut cn.stream, &[KEEP_ALIVE]);
             }
-            if c.relay.joined
-                && let Some(s) = c.host_stream.as_mut()
-            {
+            if let Some(s) = c.host_stream.as_mut() {
                 write_frame(s, &[KEEP_ALIVE]);
             }
         }

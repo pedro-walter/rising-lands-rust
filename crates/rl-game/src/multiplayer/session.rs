@@ -169,6 +169,30 @@ fn copy_up(ctx: &mut Ctx, from: u32, to: u32, n: u32) {
     }
 }
 
+/// The part of [`receive`] for a player that left: the last of the `count` remote players with `handle` is taken off
+/// the tables, the later ones moving down.
+pub(super) fn remove_remote(ctx: &mut Ctx, handle: u32, count: u32) {
+    let mut found: i32 = -1;
+    for i in 0..count as i32 {
+        if REMOTE_HANDLES.get(ctx, i as u32) == handle {
+            found = i;
+        }
+    }
+    if found != -1 {
+        let (idx, n) = (found as u32, count);
+        if found < (count as i32).wrapping_sub(1) {
+            let names = REMOTE_NAMES;
+            let bytes = n.wrapping_sub(idx).wrapping_mul(0x40).wrapping_sub(0x40);
+            copy_up(ctx, names + idx * 0x40 + 0x40, names + idx * 0x40, bytes);
+            let words = n.wrapping_sub(idx).wrapping_mul(4).wrapping_sub(4);
+            for table in [REMOTE_IDS.addr, REMOTE_HANDLES.addr] {
+                copy_up(ctx, table + idx * 4 + 4, table + idx * 4, words);
+            }
+        }
+        REMOTE_COUNT.set(ctx, count.wrapping_sub(1));
+    }
+}
+
 /// Guest `0x46ce8c`: receives one message into `data` (its size is the dword at `size_ptr`;
 /// `Receive`, vtable +0x64, no flags) and says what happened. A failing `Receive` answers
 /// [`RECV_NO_DATA`] for a buffer too small (its size then being what the
@@ -245,25 +269,7 @@ pub fn receive(ctx: &mut Ctx, data: u32, size_ptr: u32, out_id: u32, default: u3
         }
         DPSYS_DELETE_PLAYER => {
             let handle = ctx.rd32(data + 8);
-            let mut found: i32 = -1;
-            for i in 0..count as i32 {
-                if REMOTE_HANDLES.get(ctx, i as u32) == handle {
-                    found = i;
-                }
-            }
-            if found != -1 {
-                let (idx, n) = (found as u32, count);
-                if found < (count as i32).wrapping_sub(1) {
-                    let names = REMOTE_NAMES;
-                    let bytes = n.wrapping_sub(idx).wrapping_mul(0x40).wrapping_sub(0x40);
-                    copy_up(ctx, names + idx * 0x40 + 0x40, names + idx * 0x40, bytes);
-                    let words = n.wrapping_sub(idx).wrapping_mul(4).wrapping_sub(4);
-                    for table in [REMOTE_IDS.addr, REMOTE_HANDLES.addr] {
-                        copy_up(ctx, table + idx * 4 + 4, table + idx * 4, words);
-                    }
-                }
-                REMOTE_COUNT.set(ctx, count.wrapping_sub(1));
-            }
+            remove_remote(ctx, handle, count);
             RECV_LEFT
         }
         DPSYS_SESSION_LOST => RECV_LOST,

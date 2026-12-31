@@ -45,7 +45,7 @@ impl Fake {
             dumps: "1,2".into(),
             timeout: 60,
             name: "p".into(),
-            relay: None,
+            line: Default::default(),
         };
         Fake { d, env, o }
     }
@@ -200,7 +200,7 @@ fn a_copy_gets_a_private_loopback_network_and_its_own_settings() {
         dumps: "3,4".into(),
         timeout: 1,
         name: "p".into(),
-        relay: None,
+        line: Default::default(),
     };
     let c = command(Path::new("game"), (&s, &x), Path::new("/run/host"), 4242, &o);
     assert_eq!(c.get_program(), "game");
@@ -254,7 +254,7 @@ fn a_port_is_free_for_tcp_and_udp() {
         p != 0 && t.is_ok() && u.is_ok()
     };
     // Another program can take the port before we do: one of a few must do.
-    assert!((0..5).any(|_| both(free_port().unwrap())));
+    assert!((0..5).any(|_| both(Port::take().unwrap().number)));
 }
 
 #[test]
@@ -331,4 +331,29 @@ fn a_host_that_is_to_refuse_stays_for_a_late_joiner() {
     let mut s = Script::parse("args x\nticks 500\n1t:click:3,4\n401t:quit\n").unwrap();
     stay_longer(&mut s, 1200);
     assert_eq!((s.steps.as_str(), s.ticks), ("1t:click:3,4;1601t:quit", 1700));
+}
+
+#[test]
+fn the_report_says_how_far_ahead_commands_went() {
+    let log = "\
+[mp] game start (host): seeds 0x1 0x2, map A 00, computer clans 0x0, commands 2 ahead
+[mp] commands 5 ahead instead of 2
+[mp] 5 orders run, 66.0 ms after the click, at most 70.0 ms; 2 ahead; waited 0.1 s in all
+[mp] 10 orders run, 99.0 ms after the click, at most 170.0 ms; 5 ahead; waited 0.2 s in all
+";
+    let got = ahead_lines(log);
+    assert_eq!(got[..2], ["commands 2 ahead", "commands 5 ahead instead of 2"]);
+    assert_eq!(got.len(), 3);
+    assert!(got[2].starts_with("10 orders run, 99.0 ms"));
+    assert!(ahead_lines("[mp] nothing of it").is_empty());
+}
+
+/// A pair's port stays its own though nobody listens on it yet: else another pair's joiner finds the wrong host.
+#[test]
+fn no_two_pairs_get_the_same_port() {
+    let held: Vec<Port> = (0..20).map(|_| Port::take().unwrap()).collect();
+    let mut numbers: Vec<u16> = held.iter().map(|p| p.number).collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    assert_eq!(numbers.len(), 20);
 }

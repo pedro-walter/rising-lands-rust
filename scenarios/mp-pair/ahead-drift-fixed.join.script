@@ -1,0 +1,18 @@
+# `drift` under `fixed` (P6-78, fix C55): the mismatch is repaired with five turns of records on their way.
+env RL_RULES=fixed
+args --skip-intro
+ticks 6000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+221t:shot:$OUT/join-1.png
+300t:dbg:poke 497164 777 4
+420t:shot:$OUT/join-200.png
+421t:quit
