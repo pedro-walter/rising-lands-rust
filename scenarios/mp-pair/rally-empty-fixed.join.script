@@ -1,0 +1,123 @@
+# The other copy of `rally-empty-fixed.host.script`.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+225t:dbg:res all 5000 0
+225t:dbg:res all 5000 1
+227t:dbg:spawn 7 112 120 0
+228t:dbg:spawn 7 116 128 0
+229t:dbg:spawn 7 104 120 1
+230t:dbg:spawn 7 104 128 1
+231t:dbg:instant on
+232t:dbg:call 4454ce 1b 1 7872
+233t:dbg:call 4454ce 1c 4 8074
+234t:dbg:call 4454ce 1d 1 7864
+235t:dbg:call 4454ce 1e 4 8064
+300t:dbg:spawn 9 110 124 0
+301t:dbg:spawn 9 113 122 0
+302t:dbg:spawn 9 111 124 0
+303t:dbg:spawn 9 114 122 0
+304t:dbg:spawn 9 102 124 1
+305t:dbg:spawn 9 99 122 1
+306t:dbg:spawn 9 103 124 1
+307t:dbg:spawn 9 100 122 1
+308t:dbg:spawn 9 101 124 1
+309t:dbg:spawn 9 98 122 1
+314t:dbg:call 445b10 1f 29
+315t:dbg:call 445b10 20 26
+316t:dbg:call 445b10 21 26
+317t:dbg:call 445b10 22 26
+318t:dbg:call 445b10 23 27
+319t:dbg:call 445b10 24 27
+320t:dbg:call 445b10 25 28
+321t:dbg:call 445b10 26 28
+322t:dbg:call 445b10 27 28
+323t:dbg:call 445b10 28 28
+438t:dbg:rally
+438t:dbg:ents
+438t:dbg:tab 4e19a0 276 60 deref
+440t:dbg:rally 40 no 39
+446t:dbg:rally
+462t:dbg:poke 49cd88 1000000 4
+470t:dbg:rally
+470t:dbg:ents
+470t:dbg:tab 4e19a0 276 60 deref
+486t:dbg:rally
+610t:dbg:rally
+610t:dbg:ents
+610t:dbg:tab 4e19a0 276 60 deref
+647t:dbg:poke 49cd88 1000000 4
+654t:dbg:rally
+654t:dbg:ents
+654t:dbg:tab 4e19a0 276 60 deref
+658t:dbg:res all 5000 0
+658t:dbg:res all 5000 1
+687t:dbg:poke 49cd88 1000000 4
+691t:dbg:rally
+691t:dbg:ents
+691t:dbg:tab 4e19a0 276 60 deref
+695t:dbg:rally 40 no 41
+701t:dbg:rally
+706t:dbg:call 42340f 1 1 1 28
+707t:dbg:call 42340f 1 1 1 28
+708t:dbg:call 42340f 1 1 1 28
+709t:dbg:call 42340f 1 1 1 28
+710t:dbg:call 42340f 1 1 1 28
+716t:dbg:rally
+716t:dbg:ents
+716t:dbg:tab 4e19a0 276 60 deref
+931t:dbg:rally
+931t:dbg:ents
+931t:dbg:tab 4e19a0 276 60 deref
+936t:dbg:call 42340f 1 1 0 26
+936t:dbg:call 42340f 1 1 1 28
+937t:dbg:call 42340f 1 1 0 26
+937t:dbg:call 42340f 1 1 1 28
+938t:dbg:call 42340f 1 1 0 26
+938t:dbg:call 42340f 1 1 1 28
+939t:dbg:call 42340f 1 1 0 26
+939t:dbg:call 42340f 1 1 1 28
+940t:dbg:call 42340f 1 1 0 26
+940t:dbg:call 42340f 1 1 1 28
+946t:dbg:rally
+946t:dbg:ents
+946t:dbg:tab 4e19a0 276 60 deref
+956t:dbg:call 42340f 1 1 0 26
+956t:dbg:call 42340f 1 1 1 28
+957t:dbg:call 42340f 1 1 0 26
+957t:dbg:call 42340f 1 1 1 28
+958t:dbg:call 42340f 1 1 0 26
+958t:dbg:call 42340f 1 1 1 28
+959t:dbg:call 42340f 1 1 0 26
+959t:dbg:call 42340f 1 1 1 28
+960t:dbg:call 42340f 1 1 0 26
+960t:dbg:call 42340f 1 1 1 28
+966t:dbg:rally
+966t:dbg:ents
+966t:dbg:tab 4e19a0 276 60 deref
+976t:dbg:rally 40 no 38
+982t:dbg:rally
+986t:dbg:call 42340f 1 1 1 28
+987t:dbg:call 42340f 1 1 1 28
+988t:dbg:call 42340f 1 1 1 28
+989t:dbg:call 42340f 1 1 1 28
+990t:dbg:call 42340f 1 1 1 28
+996t:dbg:rally
+996t:dbg:ents
+996t:dbg:tab 4e19a0 276 60 deref
+1086t:dbg:rally
+1086t:dbg:ents
+1086t:dbg:tab 4e19a0 276 60 deref
+1094t:shot:$OUT/j-1.png
+1096t:quit

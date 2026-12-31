@@ -1095,6 +1095,10 @@ fn a_step_ends_the_rally_points_of_buildings_that_are_gone() {
     c.state_mut().extra.rally = vec![point(6), point(7), point(8)];
     s.tick();
     assert_eq!(s.ctx().state().extra.rally, [point(7)]);
+    // Nobody in it: the point stays (P6-80).
+    b.set_owner(&mut s.ctx(), 200);
+    s.tick();
+    assert_eq!(s.ctx().state().extra.rally, [point(7)]);
 }
 
 /// Room for what arrives.
