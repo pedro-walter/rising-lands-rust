@@ -1,9 +1,10 @@
 //! The input handler of the game screen: what the mouse and the keys ask for, once a tick.
 
 pub mod group_press;
-mod map_zone;
+pub(crate) mod map_zone;
+pub(crate) mod rally_point;
 mod slot_row;
-mod target;
+pub(crate) mod target;
 
 use crate::buildings::{self, placement::CURSOR_MODE, placement::PLACING_KIND};
 use crate::hud::panels::GAUGE_BUILDING;
@@ -139,6 +140,7 @@ mod vk {
     pub const DOWN: u32 = 0x28;
     pub const DELETE: u32 = 0x2e;
     pub const E: u32 = 0x45;
+    pub const R: u32 = 0x52;
     pub const X: u32 = 0x58;
 }
 
@@ -194,7 +196,9 @@ pub fn handle(ctx: &mut Resumable, clan: u8) {
         let id = buildings::selected(ctx, clan);
         buildings::events::change_sound(ctx, id, 2, 0);
     }
+    let on_button = rally_point::handle(ctx, clan);
     match POINTER_ZONE.get(ctx) {
+        _ if on_button => {}
         0 => map_zone::handle(ctx, &mut input),
         zone @ 1..=8 => edge_zone(ctx, zone),
         0xa => minimap_zone(ctx, &input),
@@ -415,6 +419,8 @@ fn window_zone(ctx: &mut Ctx, clan: u8) {
 
 #[cfg(test)]
 mod map_tests;
+#[cfg(test)]
+mod rally_point_tests;
 #[cfg(test)]
 mod zone_tests;
 

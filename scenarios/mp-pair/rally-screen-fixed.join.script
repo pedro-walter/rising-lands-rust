@@ -1,0 +1,92 @@
+# The other copy of `rally-screen-fixed.host.script`.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+env RL_PLAYER_FEATURES=1
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+225t:dbg:res all 5000 0
+225t:dbg:res all 5000 1
+227t:dbg:spawn 7 112 120 0
+228t:dbg:spawn 7 116 128 0
+229t:dbg:spawn 7 104 120 1
+230t:dbg:spawn 7 104 128 1
+231t:dbg:instant on
+232t:dbg:call 4454ce 1b 1 7872
+233t:dbg:call 4454ce 1c 4 8074
+234t:dbg:call 4454ce 1d 1 7864
+235t:dbg:call 4454ce 1e 4 8064
+300t:dbg:spawn 9 110 124 0
+301t:dbg:spawn 9 113 122 0
+302t:dbg:spawn 9 111 124 0
+303t:dbg:spawn 9 114 122 0
+304t:dbg:spawn 9 102 124 1
+305t:dbg:spawn 9 99 122 1
+306t:dbg:spawn 9 103 124 1
+307t:dbg:spawn 9 100 122 1
+308t:dbg:spawn 9 101 124 1
+309t:dbg:spawn 9 98 122 1
+314t:dbg:call 445b10 1f 29
+315t:dbg:call 445b10 20 26
+316t:dbg:call 445b10 21 26
+317t:dbg:call 445b10 22 26
+318t:dbg:call 445b10 23 27
+319t:dbg:call 445b10 24 27
+320t:dbg:call 445b10 25 28
+321t:dbg:call 445b10 26 28
+322t:dbg:call 445b10 27 28
+323t:dbg:call 445b10 28 28
+440t:dbg:poke 508720 90 2
+440t:dbg:poke 508722 113 2
+455t:move:336,446
+460t:click:336,446
+475t:move:50,570
+480t:click:50,570
+495t:move:336,176
+500t:click:336,176
+515t:dbg:rally
+520t:move:336,176
+525t:click:336,176
+538t:key:82
+545t:move:500,300
+550t:click:500,300
+560t:dbg:rally
+570t:move:325,570
+575t:click:325,570
+588t:move:336,446
+593t:click:336,446
+610t:dbg:rally
+615t:key:82
+625t:move:336,176
+630t:click:336,176
+645t:dbg:rally
+660t:move:336,446
+665t:click:336,446
+676t:key:82
+684t:rclick:200,300
+695t:dbg:rally
+705t:move:336,446
+710t:click:336,446
+722t:key:82
+730t:move:336,446
+735t:click:336,446
+752t:dbg:rally
+760t:move:336,176
+765t:click:336,176
+778t:key:82
+785t:move:300,350
+790t:click:300,350
+805t:dbg:rally
+870t:dbg:rally
+870t:dbg:tab 4e19a0 276 60 deref
+875t:shot:$OUT/join.png
+880t:quit

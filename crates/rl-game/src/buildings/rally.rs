@@ -133,6 +133,22 @@ pub fn run(ctx: &mut Ctx, clan: u8, command: u16, words: impl Fn(&Ctx) -> [u16; 
     true
 }
 
+/// Whether `clan` can give `building` a rally point now: it is his, stands, and is of a type that can have one.
+pub fn settable(ctx: &mut Ctx, building: u16, clan: u8) -> bool {
+    ctx.rules().has(Fix::C54)
+        && (building as u32) < Building::COUNT
+        && is_of(ctx, building, clan)
+        && can_have(Building::at(building as u32).kind(ctx))
+}
+
+/// Whether the units of a building of type `kind` of `clan`'s go into building `to`, if that is its point: only
+/// those of a farm, and only into a building of the clan or one that nobody is in.
+pub fn enters(ctx: &mut Ctx, kind: u8, clan: u8, to: u16) -> bool {
+    kind == FARM
+        && !matches!(Building::at(to as u32).kind(ctx), WALL | GATE)
+        && (is_of(ctx, to, clan) || is_empty(ctx, to))
+}
+
 /// The colonists in farm `id` leave it for the rally point, in the order they came in; the last one stays, so that
 /// the farm remains his clan's.
 fn send_all_but_one(ctx: &mut Ctx, id: u16) {
@@ -150,9 +166,9 @@ fn send_all_but_one(ctx: &mut Ctx, id: u16) {
     }
 }
 
-/// What the point of a building of type `kind` is when `clan` asks for `value`. Only a farm sends into a building,
-/// and only into one of its own clan or one that nobody is in; any other building stands for the ground at its exit.
-fn target_of(ctx: &mut Ctx, kind: u8, clan: u8, what: u16, value: u16) -> Option<Target> {
+/// What the point of a building of type `kind` is when `clan` asks for `value`: a building that is not one to enter
+/// ([`enters`]) stands for the ground at its exit. It only reads: the screen asks it where a click would put the point.
+pub fn target_of(ctx: &mut Ctx, kind: u8, clan: u8, what: u16, value: u16) -> Option<Target> {
     match what {
         TO_TILE => {
             let (x, y) = (value & 0xff, value >> 8);
@@ -160,11 +176,11 @@ fn target_of(ctx: &mut Ctx, kind: u8, clan: u8, what: u16, value: u16) -> Option
         }
         TO_BUILDING if (value as u32) < Building::COUNT => {
             let b = Building::at(value as u32);
-            let (to, tile) = (b.kind(ctx), b.tile(ctx));
+            let tile = b.tile(ctx);
             if b.state(ctx) == 0 {
                 return None;
             }
-            if kind == FARM && !matches!(to, WALL | GATE) && (is_of(ctx, value, clan) || is_empty(ctx, value)) {
+            if enters(ctx, kind, clan, value) {
                 return Some(Target::Building { id: value, tile });
             }
             Some(Target::Tile(exit_of(ctx, value)))
