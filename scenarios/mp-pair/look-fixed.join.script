@@ -1,0 +1,90 @@
+# P6-88: the joiner alone looks at the game in other ways: Tab, Space, X, the frame of the view, the small map, the borders,
+# 640 x 480 and back (F11), how often it is drawn (F1 to F4), the menu twice, a list moved on by one; all with the resync off.
+# The menu is opened by its order (13 in the own record block): Escape itself waits for the key to come up in the middle
+# of a step, and the script's clock is the step counter.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+225t:dbg:res all 5000 0
+225t:dbg:res all 5000 1
+227t:dbg:spawn 7 112 120 0
+228t:dbg:spawn 7 116 128 0
+229t:dbg:spawn 7 104 120 1
+230t:dbg:spawn 7 104 128 1
+231t:dbg:instant on
+232t:dbg:call 4454ce 1b 1 7872
+233t:dbg:call 4454ce 1c 4 8074
+234t:dbg:call 4454ce 1d 1 7864
+235t:dbg:call 4454ce 1e 4 8064
+300t:dbg:spawn 9 110 124 0
+301t:dbg:spawn 9 113 122 0
+302t:dbg:spawn 9 111 124 0
+303t:dbg:spawn 9 114 122 0
+304t:dbg:spawn 9 102 124 1
+305t:dbg:spawn 9 99 122 1
+306t:dbg:spawn 9 103 124 1
+307t:dbg:spawn 9 100 122 1
+308t:dbg:spawn 9 101 124 1
+309t:dbg:spawn 9 98 122 1
+314t:dbg:call 445b10 1f 29
+315t:dbg:call 445b10 20 26
+316t:dbg:call 445b10 21 26
+317t:dbg:call 445b10 22 26
+318t:dbg:call 445b10 23 27
+319t:dbg:call 445b10 24 27
+320t:dbg:call 445b10 25 28
+321t:dbg:call 445b10 26 28
+322t:dbg:call 445b10 27 28
+323t:dbg:call 445b10 28 28
+380t:dbg:tech 0 30 1
+381t:dbg:tech 1 30 1
+382t:dbg:tech 2 30 1
+383t:dbg:tech 3 30 1
+426t:dbg:poke 508720 7405658 4
+440t:move:400,205
+444t:click:400,205
+456t:dbg:call 45da13 4de248 1
+458t:dbg:peek 4de248 8
+490t:move:656,240
+494t:rclick:656,240
+510t:key:9
+520t:key:32
+530t:key:107
+540t:key:109
+550t:key:39
+560t:key:88
+570t:move:80,80
+574t:click:80,80
+580t:move:799,300
+595t:move:400,599
+610t:move:400,300
+620t:key:122
+630t:dbg:poke 508720 7405660 4
+635t:move:639,200
+650t:move:300,200
+680t:dbg:poke 12457e00 13 4
+700t:shot:$OUT/menu.png
+725t:move:400,420
+729t:click:400,420
+755t:shot:$OUT/back.png
+770t:key:122
+800t:dbg:poke 12457e00 13 4
+825t:move:400,420
+829t:click:400,420
+850t:shot:$OUT/end.png
+860t:key:112
+868t:key:113
+876t:key:114
+884t:key:115
+940t:quit

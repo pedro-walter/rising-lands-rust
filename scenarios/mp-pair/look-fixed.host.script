@@ -1,0 +1,63 @@
+# The other copy of `look-fixed.join.script`.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+255t:dbg:res all 5000 0
+255t:dbg:res all 5000 1
+257t:dbg:spawn 7 112 120 0
+258t:dbg:spawn 7 116 128 0
+259t:dbg:spawn 7 104 120 1
+260t:dbg:spawn 7 104 128 1
+261t:dbg:instant on
+262t:dbg:call 4454ce 1b 1 7872
+263t:dbg:call 4454ce 1c 4 8074
+264t:dbg:call 4454ce 1d 1 7864
+265t:dbg:call 4454ce 1e 4 8064
+330t:dbg:spawn 9 110 124 0
+331t:dbg:spawn 9 113 122 0
+332t:dbg:spawn 9 111 124 0
+333t:dbg:spawn 9 114 122 0
+334t:dbg:spawn 9 102 124 1
+335t:dbg:spawn 9 99 122 1
+336t:dbg:spawn 9 103 124 1
+337t:dbg:spawn 9 100 122 1
+338t:dbg:spawn 9 101 124 1
+339t:dbg:spawn 9 98 122 1
+344t:dbg:call 445b10 1f 29
+345t:dbg:call 445b10 20 26
+346t:dbg:call 445b10 21 26
+347t:dbg:call 445b10 22 26
+348t:dbg:call 445b10 23 27
+349t:dbg:call 445b10 24 27
+350t:dbg:call 445b10 25 28
+351t:dbg:call 445b10 26 28
+352t:dbg:call 445b10 27 28
+353t:dbg:call 445b10 28 28
+410t:dbg:tech 0 30 1
+411t:dbg:tech 1 30 1
+412t:dbg:tech 2 30 1
+413t:dbg:tech 3 30 1
+456t:dbg:poke 508720 7405668 4
+470t:move:400,240
+474t:click:400,240
+510t:move:500,300
+514t:rclick:500,300
+730t:move:300,200
+734t:click:300,200
+770t:move:450,320
+774t:rclick:450,320
+910t:move:400,240
+914t:click:400,240
+970t:quit

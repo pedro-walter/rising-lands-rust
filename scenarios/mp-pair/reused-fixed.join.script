@@ -1,0 +1,30 @@
+# P6-88, fix C57: the joiner orders an attack on unit 28, which dies on its way; the next unit made gets the number, five
+# turns ahead. The attacker (unit 27, 0x12260cfc) stays idle (state 7), on both machines.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+env RL_MP_AHEAD=5
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+230t:dbg:call 457e6c 7864 1 1 1
+231t:dbg:call 457e6c 7868 1 1 0
+232t:dbg:peek 4e19a0 4
+270t:dbg:poke 12457e00 1769508 4
+280t:dbg:poke 12457e00 65550 4
+280t:dbg:poke 12457e04 28 2
+281t:dbg:call 444938 1c
+282t:dbg:poke 12260e12 0 1
+283t:dbg:call 457e6c 7869 1 1 0
+286t:dbg:peek 12260cfc 32
+320t:dbg:peek 12260cfc 32
+320t:dbg:peek 12260e10 32
+420t:quit

@@ -1,0 +1,17 @@
+# The other copy of `look-drift-fixed.join.script`.
+env RL_RULES=fixed
+expect resync
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+570t:quit
