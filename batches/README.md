@@ -149,6 +149,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-81 | A free view while watching a recording (open; waits for the owner's start) | P6-70 | opus |
 | P6-82 | Recordings of network games (open; waits for the owner's start) | P6-70, P6-78 | opus |
 | P6-83 | Where the other players were looking (open; later, if it makes sense) | P6-82 | opus |
+| P6-84 | Chat between the players of a network game (done) | P6-71, P6-50 | opus |
 | P6-67 | The port, its owner and Claude in the credits (done) | P6-66 | sonnet |
 | UT-01 | Coverage tool, baseline, test conventions | P6-01 | sonnet |
 | UT-02 | Units: walking and routes | UT-01 | opus |

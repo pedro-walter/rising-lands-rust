@@ -1,0 +1,112 @@
+# The other copy of `chat-barter-fixed.host.script`.
+env RL_FRONTEND=1
+env RL_PLAYER_FEATURES=1
+log-has [chat] Você: Quero também 1 arqueiro. Aí fecho.
+log-has [chat] Jogador 1: Te dou 3 peixes por 2 pedras, só hoje!
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+225t:dbg:res all 500 0
+225t:dbg:res all 800 1
+227t:dbg:spawn 7 112 120 0
+228t:dbg:spawn 7 116 128 0
+229t:dbg:spawn 7 104 120 1
+230t:dbg:spawn 7 104 128 1
+231t:dbg:instant on
+232t:dbg:call 4454ce 1b 8 7872
+233t:dbg:call 4454ce 1c 10 8074
+234t:dbg:call 4454ce 1d 8 7864
+235t:dbg:call 4454ce 1e 10 8064
+240t:dbg:poke 508720 7864424 4
+300t:dbg:spawn 9 110 124 0
+301t:dbg:spawn 9 113 122 0
+302t:dbg:spawn 9 102 124 1
+303t:dbg:spawn 9 99 122 1
+305t:dbg:call 445b10 1f 26
+306t:dbg:call 445b10 20 27
+307t:dbg:call 445b10 21 28
+308t:dbg:call 445b10 22 29
+318t:dbg:poke 12457e00 1900580 4
+320t:dbg:poke 12457e00 2136932357 4
+322t:dbg:poke 12457e00 3 4
+450t:dbg:spawn 0 114 124 0
+451t:dbg:spawn 1 100 124 1
+460t:dbg:res all 500 0
+460t:dbg:res all 800 1
+470t:dbg:spawn 10 106 130 0
+471t:dbg:spawn 10 108 126 1
+581t:move:62,515
+588t:click:62,515
+652t:move:128,270
+656t:click:128,270
+660t:move:65,270
+664t:click:65,270
+700t:dbg:peek 4e29bc 4
+700t:dbg:peek 4e2cfc 6
+700t:dbg:peek 4e2d14 6
+760t:move:128,270
+764t:click:128,270
+768t:move:128,270
+772t:click:128,270
+784t:dbg:peek 4e2cfc 6
+786t:move:258,500
+790t:click:258,500
+802t:dbg:peek 4e2e7c 4
+# The chat.
+652t:shot:$OUT/j-1-heard.png
+660t:key:84
+660t:text:t
+666t:text:Q
+667t:text:u
+668t:key:69
+668t:text:e
+669t:text:r
+670t:text:o
+671t:key:32
+672t:text: t
+673t:text:a
+674t:text:m
+675t:text:b
+676t:text:é
+677t:text:m
+678t:key:32
+679t:key:49
+679t:text: 1
+680t:key:32
+681t:text: a
+682t:text:r
+683t:text:q
+684t:text:u
+685t:key:69
+685t:text:e
+686t:text:i
+687t:text:r
+688t:text:o
+689t:text:.
+690t:key:32
+691t:text: A
+692t:text:í
+693t:key:32
+694t:text: f
+695t:key:69
+695t:text:e
+696t:text:c
+697t:text:h
+698t:text:o
+699t:text:.
+701t:shot:$OUT/j-2-types.png
+702t:key:13
+708t:shot:$OUT/j-3-sent.png
+804t:shot:$OUT/j-4-end.png
+840t:quit

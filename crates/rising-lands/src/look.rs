@@ -59,6 +59,8 @@ pub enum Ink {
     Dim,
     /// Without colour: cannot be used.
     Grey,
+    /// In this colour: a clan's.
+    Tint([u8; 3]),
 }
 
 /// The ink of something that is selected or not.
@@ -260,6 +262,11 @@ fn inked([r, g, b, a]: [u8; 4], ink: Ink) -> [u8; 4] {
             let v = part((red * 30 + green * 59 + blue * 11) / 100, 62);
             [v, v, v, a]
         }
+        Ink::Tint(c) => {
+            let v = red.max(green).max(blue);
+            let [r, g, b] = c.map(|part| (u32::from(part) * v / 255) as u8);
+            [r, g, b, a]
+        }
     }
 }
 
@@ -275,6 +282,7 @@ fn plain_scale(face: Face) -> usize {
 /// Its colour.
 fn plain_colour(face: Face, ink: Ink) -> [u8; 4] {
     match (face, ink) {
+        (_, Ink::Tint([r, g, b])) => [r, g, b, 255],
         (Face::Title, _) | (_, Ink::Chosen) => WHITE,
         (Face::Note, Ink::Dim) => GOLD,
         (_, Ink::Dim) => DIM,

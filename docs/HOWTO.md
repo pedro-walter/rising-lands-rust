@@ -110,7 +110,8 @@ For play there is JOGO PERSONALIZADO in the one-player menu; its last choice is 
 Host keys: F1/F2/F3 game speed 1x/1.5x/2x, `Ctrl +`/`Ctrl -` the frame rate in steps of 5, F10 the
 options (volumes, screen, rules; saved in `options.txt` in `RL_USERDIR`), `Alt+Enter` full screen, `Alt+W`
 WASD scrolling, the key left of `1` the debug console (`docs/re/DEBUG.md`). F11 is the game's own
-800x600 / 640x480 switch. Launch flags and other variables: `docs/FIXES.md` F17-F21.
+800x600 / 640x480 switch. In a network game `T` opens a line to write to the other players (P6-84): Enter sends, Esc cancels, 60 letters; the keys are the
+game's again when it closes, and the mouse always is. Launch flags and other variables: `docs/FIXES.md` F17-F21.
 
 Rally points (rules `fixed`, C54): select a building of yours that trains units (barracks, sanctuary, circus, monasteries, market) or a farm, click the
 flag behind the portraits in the panel or press R, then click the place on the map where its new units shall go. A farm can also send its colonists into a building of
@@ -175,7 +176,7 @@ RL_HEADLESS=1 cargo run --release -p rising-lands -- --play $RL_USERDIR/recordin
 | `RL_WAV` | write the audio to this WAV file; implies headless |
 | `RL_AUDIO_HASH` | headless runs: write a line per tick to this file, `<hash> <peak>` of the mixer's output (peak 0: silence). Off unless set, and never part of `.hashes`; `rl-tool audio-hash` uses it to check that the mixer plays the same in two runs |
 | `RL_REALTIME` | pace a headless run at `RL_FPS` ticks per second |
-| `RL_FRONTEND` | with `RL_PLAYER_FEATURES=1`: a headless run with a window's panels (F10, the campaign screens), to try and to picture them. The script's keys and clicks go through them. Not in recordings and replays |
+| `RL_FRONTEND` | with `RL_PLAYER_FEATURES=1`: a headless run with a window's panels (F10, the campaign screens), to try and to picture them. The script's keys and clicks go through them. Not in recordings and replays; the copies of an `mp-pair` may have them |
 
 A script time is in seconds (`1.5`) or ticks (`45t`). Commands: `move x,y`, `click x,y`, `rclick x,y`,
 `dclick x,y`, `key vk` (decimal virtual-key code), `shot path`, `quit`, `text letters` (typed text, only with `RL_FRONTEND`), and the diagnostics `dbg command`,

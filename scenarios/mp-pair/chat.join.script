@@ -1,0 +1,59 @@
+# The other copy of `chat.host.script`.
+env RL_FRONTEND=1
+env RL_PLAYER_FEATURES=1
+env RL_MP_RESYNC=0
+log-has [chat] Jogador 1: dou 5 pedras, feixe? Não 1x2 às
+log-has [chat] Você: É pouco: quero 12 e 1 maçã
+log-has [chat] Jogador 1: linha 3
+args --skip-intro
+ticks 6000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+270t:shot:$OUT/j-0.png
+333t:shot:$OUT/j-1-heard.png
+343t:key:84
+343t:text:t
+355t:text:É
+356t:key:32
+357t:text: p
+358t:text:o
+359t:text:u
+360t:text:c
+361t:text:o
+362t:text::
+363t:key:32
+364t:text: q
+365t:text:u
+366t:key:69
+366t:text:e
+367t:text:r
+368t:text:o
+369t:key:32
+370t:key:49
+370t:text: 1
+371t:key:50
+371t:text:2
+372t:key:32
+373t:key:69
+373t:text: e
+374t:key:32
+375t:key:49
+375t:text: 1
+376t:key:32
+377t:text: m
+378t:text:a
+379t:text:ç
+380t:text:ã
+382t:shot:$OUT/j-2-types.png
+383t:key:13
+389t:shot:$OUT/j-3-sent.png
+649t:shot:$OUT/j-5-many.png
+849t:quit

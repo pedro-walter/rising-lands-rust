@@ -197,6 +197,8 @@ pub trait Network {
     }
     /// A frame of the host's sync channel (MP-02): a peer's to the host, the host's to every peer.
     fn send_sync(&self, _data: &[u8]) {}
+    /// What this player writes to all the others (P6-84), in the code page of the game's fonts.
+    fn send_chat(&self, _text: &[u8]) {}
 }
 
 /// No network, and no sockets: nothing arrives, but a session can be opened here, and stays listed
@@ -333,6 +335,9 @@ impl Network for Net {
     }
     fn send_sync(&self, data: &[u8]) {
         Net::send_sync(self, data)
+    }
+    fn send_chat(&self, text: &[u8]) {
+        Net::send_chat(self, text)
     }
 }
 
@@ -483,7 +488,12 @@ pub struct Objects {
     pub announced_public: bool,
     /// What arrived on the sync channel (MP-02), in order, for the host's netsync: (from, data).
     pub sync: VecDeque<(u32, Vec<u8>)>,
+    /// What other players wrote (P6-84), in order, for the host's panel: (player, text). At most [`CHAT_WAITING`].
+    pub chat: VecDeque<(u32, Vec<u8>)>,
 }
+
+/// How many messages of the chat wait for a run that shows none: the oldest go.
+const CHAT_WAITING: usize = 32;
 
 impl Objects {
     pub fn new(net: impl Network + 'static) -> Objects {
@@ -493,6 +503,7 @@ impl Objects {
             asked_host: false,
             announced_public: false,
             sync: VecDeque::new(),
+            chat: VecDeque::new(),
         }
     }
 
@@ -507,6 +518,13 @@ impl Objects {
                 Event::SessionLost => Message::session_lost(),
                 Event::Sync { from, data } => {
                     self.sync.push_back((from, data));
+                    continue;
+                }
+                Event::Chat { from, text } => {
+                    if self.chat.len() == CHAT_WAITING {
+                        self.chat.pop_front();
+                    }
+                    self.chat.push_back((from, text));
                     continue;
                 }
             };
@@ -979,6 +997,7 @@ mod tests {
             Event::PlayerAdd { id: 5, name: "bob".into() },
             Event::Data { from: 5, to: 6, data: b"payload".to_vec() },
             Event::Sync { from: 0, data: b"sync".to_vec() },
+            Event::Chat { from: 5, text: b"hi".to_vec() },
             Event::PlayerDel { id: 5 },
             Event::SessionLost,
         ]);
@@ -1012,6 +1031,18 @@ mod tests {
         drop(dp);
         // The sync channel's frame is kept apart, never received by the game.
         assert_eq!(r.objects.sync, [(0, b"sync".to_vec())]);
+        // So is what a player writes.
+        assert_eq!(r.objects.chat, [(5, b"hi".to_vec())]);
+    }
+
+    #[test]
+    fn a_run_that_never_reads_the_chat_keeps_the_last_of_it() {
+        let mut r = Rig::new();
+        r.net.0.borrow_mut().events = (0..100).map(|i| Event::Chat { from: 5, text: vec![i] }).collect();
+        r.objects.pump();
+        let kept: Vec<u8> = r.objects.chat.iter().map(|(_, t)| t[0]).collect();
+        assert_eq!(kept, (100 - CHAT_WAITING as u8..100).collect::<Vec<_>>());
+        assert_eq!(r.dp().0.message_count(), 0);
     }
 
     #[test]
