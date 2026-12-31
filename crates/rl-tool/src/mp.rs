@@ -621,13 +621,13 @@ mod tests {
         assert_eq!(x.env, [("RL_MP_RESYNC".to_string(), "0".to_string())]);
         assert_eq!((x.user_copies, x.expect), (vec!["WORLD/NET/A.NET".to_string()], Expect::Resync));
         assert!(split_extra("env PATH=/x").is_err(), "only the game's multiplayer settings");
-        let (rest, x) = split_extra("env RL_FRONTEND=1\nlog-has [chat] a: b\nlog-has never\n5t:quit\n").unwrap();
-        assert_eq!((rest.as_str(), x.log_has.len(), x.env.len()), ("5t:quit\n", 2, 1));
-        assert_eq!(missing_in("x\n[chat] a: b\n", &x.log_has), ["never"]);
         assert_eq!(x.mod_copies, ["A.TXT"]);
         assert!(split_extra("user-copy ../x").is_err());
         assert!(split_extra("mod-copy /x").is_err());
         assert!(split_extra("expect nothing").is_err());
+        let (rest, x) = split_extra("env RL_FRONTEND=1\nlog-has [chat] a: b\nlog-has never\n5t:quit\n").unwrap();
+        assert_eq!((rest.as_str(), x.log_has.len(), x.env.len()), ("5t:quit\n", 2, 1));
+        assert_eq!(missing_in("x\n[chat] a: b\n", &x.log_has), ["never"]);
     }
 
     #[test]

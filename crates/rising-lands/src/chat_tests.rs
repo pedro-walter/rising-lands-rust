@@ -139,6 +139,8 @@ fn what_is_typed_goes_to_the_others_and_not_to_the_game() {
     let shortcuts = [
         (Key::E, "e"),
         (Key::X, "x"),
+        // A rally point is chosen by it (P6-85).
+        (Key::R, "r"),
         (Key::Digit1, "1"),
         (Key::Space, " "),
         (Key::LShift, ""),
@@ -160,7 +162,7 @@ fn what_is_typed_goes_to_the_others_and_not_to_the_game() {
     assert!(!r.fe.choosing() && r.m.core.speed == 1.0, "no options, no other speed");
     assert_eq!(r.net.sent(), Vec::<Vec<u8>>::new(), "not before Enter");
     silent(&r.press(Key::Enter, "\r"));
-    assert_eq!(r.net.sent(), [b"ex1 '-t"]);
+    assert_eq!(r.net.sent(), [b"exr1 '-t"]);
     // The keys are the game's again, Enter too.
     let [down, up] = r.press(Key::Enter, "");
     assert!(down.keys[0x0d] && down.key_events.len() == 1 && up.key_events.len() == 1);

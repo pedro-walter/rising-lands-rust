@@ -4,6 +4,7 @@ use crate::buildings;
 use crate::diplomacy;
 use crate::economy::stock;
 use crate::groups::List;
+use crate::hud::rally;
 use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::LOOP_FLAGS;
 use crate::layout::map::{VIEW_H, VIEW_W};
@@ -22,7 +23,7 @@ use rl_mem::Global;
 pub const SLOT_HIGHLIGHT: Global<u16> = Global::new(0x496d4a);
 
 /// The first word of an empty [`DEFAULT_TABLE`] entry, and the sprite of empty slot 0.
-const EMPTY_SLOT: u16 = 0x29b1;
+pub(super) const EMPTY_SLOT: u16 = 0x29b1;
 
 /// Word `w` (0-2) of entry `i` of [`DEFAULT_TABLE`].
 fn slot(ctx: &Ctx, i: u32, w: u32) -> u16 {
@@ -58,6 +59,9 @@ fn draw_slots(ctx: &mut Ctx, buf: u32) {
         let kind = slot(ctx, i as u32, 0);
         if kind == EMPTY_SLOT {
             sprites::draw_clipped(ctx, col - 1, 0x223, EMPTY_SLOT + i, 0);
+        } else if kind == rally::BUTTON {
+            let armed = slot(ctx, i as u32, 2) != 0;
+            rally::draw_in_row(ctx, i, armed);
         } else {
             sprites::draw_clipped(ctx, col - 1, 0x223, 0x29b7, 0);
             sprites::draw_clipped(ctx, col + 1, 0x225, kind, 0);
@@ -101,7 +105,7 @@ fn draw_slots(ctx: &mut Ctx, buf: u32) {
 
 /// Sets entry `i` of [`DEFAULT_TABLE`] to `(sprite, mode, value)`, raising [`DEFAULT_TABLE_DIRTY`]
 /// if any of the three words changes.
-fn set_slot(ctx: &mut Ctx, i: u32, sprite: u16, mode: u16, value: u16) {
+pub(super) fn set_slot(ctx: &mut Ctx, i: u32, sprite: u16, mode: u16, value: u16) {
     if slot(ctx, i, 0) != sprite || slot(ctx, i, 1) != mode || slot(ctx, i, 2) != value {
         DEFAULT_TABLE_DIRTY.set(ctx, 1);
     }
@@ -285,6 +289,7 @@ pub fn fill_slot_row_for_owner(ctx: &mut Ctx) {
         let kind = buildings::kind(ctx, id) as u8;
         let list = buildings::table_addr(ctx, kind, owner);
         fill_slot_row(ctx, list, 3, 0xffff);
+        rally::fill_button(ctx);
         SLOT_ROW_MODE.set(ctx, 1);
         return;
     }

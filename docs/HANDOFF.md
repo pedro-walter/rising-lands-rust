@@ -13,7 +13,7 @@ the git log. Last updated 2026-12-30.
   1. P6-79 (barter between two players: any price, a bar of what each wins or loses, no clock once both are there) and P6-80 (rally points) are merged (2026-12-30); on the merge, 427668e: `ci` (job 1094), `validate all` 192 of 192 (1095), all 34 network pairs (1096 to 1129), in the cloud.
   2. P6-78 (commands sent ahead, C55): written, on `batch/P6-78`; open is a joiner who hangs one step before the end when the host leaves on an uneven line (`batches/P6-78.md`). The owner accepts a delay of a click that comes from the line; no sound or mark for it.
   3. P6-84 (chat in network games, asked for by the owner 2026-12-30): begun, on `batch/P6-84`, "Where it stands" in its batch file.
-  4. Part B of P6-49 (the look of the rally points); no batch file yet.
+  4. P6-85 (rally points on the screen: flag button, R, dots and flag) is merged (2026-12-31): `ci`, `validate all` 192 of 192, 35 pairs (jobs 1588 to 1624). Questions for the owner in its batch file. P6-86 (production queues, the rules) is at work, P6-87 (their look) follows.
   5. Recordings: P6-70, then P6-81, P6-82, P6-83. Reviewed by the owner (2026-12-30), who said not to start yet.
   Where the relay runs is for the far future (owner, 2026-12-30): do not ask again.
 * A network pair in the cloud: `tools/rlq.sh run bin --where cloud --cpu 2 --mem 3 --timeout 3700 -e RL_NO_UPNP=1 -e RL_BRIDGE_CHECK=1 --detach -- {bin}/rl-tool mp-pair --timeout 3600 --scenarios {scen}/mp-pair --work {work} NAME`.

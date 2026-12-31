@@ -1,0 +1,89 @@
+# P6-84: R is the key of the rally points (P6-85), and a letter: written to the other player with a barracks selected, it
+# chooses no point, and the click after it sets none ("0 PONTOS"). R again with the line closed does. The town and the selecting click
+# are those of `rally-screen-fixed`.
+env RL_FRONTEND=1
+log-has [chat] Você: Raro, sim
+log-has 0 PONTOS DE ENCONTRO
+log-has 1 PONTOS DE ENCONTRO
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+env RL_PLAYER_FEATURES=1
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+200t:dbg:poke 498db4 123456789 4
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+255t:dbg:res all 5000 0
+255t:dbg:res all 5000 1
+257t:dbg:spawn 7 112 120 0
+258t:dbg:spawn 7 116 128 0
+259t:dbg:spawn 7 104 120 1
+260t:dbg:spawn 7 104 128 1
+261t:dbg:instant on
+262t:dbg:call 4454ce 1b 1 7872
+263t:dbg:call 4454ce 1c 4 8074
+264t:dbg:call 4454ce 1d 1 7864
+265t:dbg:call 4454ce 1e 4 8064
+330t:dbg:spawn 9 110 124 0
+331t:dbg:spawn 9 113 122 0
+332t:dbg:spawn 9 111 124 0
+333t:dbg:spawn 9 114 122 0
+334t:dbg:spawn 9 102 124 1
+335t:dbg:spawn 9 99 122 1
+336t:dbg:spawn 9 103 124 1
+337t:dbg:spawn 9 100 122 1
+338t:dbg:spawn 9 101 124 1
+339t:dbg:spawn 9 98 122 1
+344t:dbg:call 445b10 1f 29
+345t:dbg:call 445b10 20 26
+346t:dbg:call 445b10 21 26
+347t:dbg:call 445b10 22 26
+348t:dbg:call 445b10 23 27
+349t:dbg:call 445b10 24 27
+350t:dbg:call 445b10 25 28
+351t:dbg:call 445b10 26 28
+352t:dbg:call 445b10 27 28
+353t:dbg:call 445b10 28 28
+470t:dbg:poke 508720 104 2
+470t:dbg:poke 508722 113 2
+485t:move:336,176
+490t:click:336,176
+500t:key:84
+500t:text:t
+507t:key:82
+507t:text:R
+509t:key:65
+509t:text:a
+511t:key:82
+511t:text:r
+513t:key:79
+513t:text:o
+515t:text:,
+519t:key:83
+519t:text: s
+521t:key:73
+521t:text:i
+523t:key:77
+523t:text:m
+525t:shot:$OUT/h-1-types.png
+540t:move:600,250
+545t:click:600,250
+560t:key:13
+575t:dbg:rally
+580t:move:336,176
+585t:click:336,176
+600t:key:82
+610t:move:600,250
+615t:click:600,250
+640t:dbg:rally
+645t:shot:$OUT/h-2-point.png
+670t:quit

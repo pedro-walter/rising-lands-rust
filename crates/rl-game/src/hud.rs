@@ -176,11 +176,17 @@ pub fn draw_panel_counters(ctx: &mut Ctx) {
     if c != 0 {
         line(ctx, 0x23e, 0x2a42, c);
     }
+    if a == 0 && c == 0 {
+        rally::draw_beside_row(ctx);
+    }
 }
 
 pub mod info;
 pub mod panels;
+pub mod rally;
 pub mod view_marks;
 
+#[cfg(test)]
+mod rally_tests;
 #[cfg(test)]
 mod tests;

@@ -294,20 +294,23 @@ fn ground(ctx: &mut Ctx, clan: u8, tile: u16) {
         set_pointer(ctx, pointer::REFUSED, 0);
         return;
     }
-    let t = tile as u32;
-    let blocked = tiles::fog_revealed(ctx, t, clan) as u8 != 0
-        && tiles::tile_flags_any(ctx, t, 1) as u8 != 0
-        && scan::none_of_10_11(ctx, list) as u8 != 0
-        || tiles::fog_revealed(ctx, t, clan) as u8 == 0
-            && map::tile_flag(ctx, t) as u8 != 0
-            && scan::none_of_10_11(ctx, list) as u8 != 0;
-    if blocked {
+    if closed(ctx, clan, tile) && scan::none_of_10_11(ctx, list) as u8 != 0 {
         set_pointer(ctx, pointer::REFUSED, 0);
         return;
     }
     animate_pointer(ctx, pointer::MOVE, 8);
     if clicked(ctx) {
         move_to(ctx, clan, tile);
+    }
+}
+
+/// Whether `tile` is closed to those who walk, as far as `clan` sees or remembers it.
+pub(crate) fn closed(ctx: &mut Ctx, clan: u8, tile: u16) -> bool {
+    let t = tile as u32;
+    if tiles::fog_revealed(ctx, t, clan) as u8 != 0 {
+        tiles::tile_flags_any(ctx, t, 1) as u8 != 0
+    } else {
+        map::tile_flag(ctx, t) as u8 != 0
     }
 }
 
