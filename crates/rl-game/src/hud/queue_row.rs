@@ -124,6 +124,9 @@ fn corner(ctx: &Ctx, i: u16) -> (u16, u16) {
 
 /// How high the row is that the player sees, in pixels. The game's messages stand above it.
 pub fn height(ctx: &mut Ctx) -> u16 {
+    if !ctx.queues_on_screen() {
+        return 0;
+    }
     let clan = LIST_OWNER.get(ctx);
     let Some(kind) = shown(ctx, clan) else { return 0 };
     let portraits = cells(ctx, clan, kind).len() as u16 - 1;
@@ -204,7 +207,8 @@ fn draw_progress(ctx: &mut Ctx, (x, y): (u16, u16), done: u16) {
 /// The name of what the pointer at (`x`, `y`) is on, above its line of the row: below there is the panel. That of the button is a text of
 /// ours, so it is only in a player's run.
 pub fn draw_tip(ctx: &mut Ctx, x: u16, y: u16) {
-    if POINTER_ZONE.get(ctx) != 0xb || STEP_KEY.get(ctx) != 0 {
+    // The switch first: without it nothing is read that the original does not read.
+    if !ctx.queues_on_screen() || POINTER_ZONE.get(ctx) != 0xb || STEP_KEY.get(ctx) != 0 {
         return;
     }
     let clan = LIST_OWNER.get(ctx);
