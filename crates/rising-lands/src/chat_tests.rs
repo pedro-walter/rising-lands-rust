@@ -159,7 +159,7 @@ fn what_is_typed_goes_to_the_others_and_not_to_the_game() {
     }
     assert!(!r.fe.choosing() && r.m.core.speed == 1.0, "no options, no other speed");
     assert_eq!(r.net.sent(), Vec::<Vec<u8>>::new(), "not before Enter");
-    silent(&r.press(Key::Enter, ""));
+    silent(&r.press(Key::Enter, "\r"));
     assert_eq!(r.net.sent(), [b"ex1 '-t"]);
     // The keys are the game's again, Enter too.
     let [down, up] = r.press(Key::Enter, "");
@@ -183,12 +183,12 @@ fn a_key_that_opens_or_closes_the_line_stays_hidden_until_it_is_let_go() {
     // Held, the key that opens types nothing.
     hold(&mut r, KEY, "t");
     r.write("a");
-    hold(&mut r, Key::Enter, "");
+    hold(&mut r, Key::Enter, "\r");
     assert_eq!(r.net.sent(), [b"a"]);
     r.press(KEY, "t");
     r.write("b");
     // Escape is no way to the game's menu then.
-    hold(&mut r, Key::Escape, "");
+    hold(&mut r, Key::Escape, "\u{1b}");
     assert_eq!(r.net.sent(), Vec::<Vec<u8>>::new());
     assert!(r.press(Key::Escape, "")[0].keys[0x1b]);
 }

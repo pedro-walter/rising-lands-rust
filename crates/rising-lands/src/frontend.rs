@@ -313,10 +313,13 @@ impl Frontend {
         };
         // Hidden from the game this tick: held back before, or during the tick.
         let mut hidden = self.held_back;
+        // Such a key types into the game no more than it is pressed there.
+        let mut repeats = false;
         for ev in &input.key_events {
             self.track_modifiers(ev);
             // Nor does the game hear that a key repeats or came up that it never saw go down.
             let unseen = (!ev.down || ev.repeat) && ev.vk.is_some_and(|vk| self.held_back[usize::from(vk)]);
+            repeats |= unseen && ev.down;
             let host = self.host_key(m, win, ev);
             if let Some(vk) = ev.vk.map(usize::from) {
                 if !ev.down {
@@ -336,7 +339,7 @@ impl Frontend {
             out.mouse_moved = input.mouse_moved;
             out.mouse_events = input.mouse_events.clone();
             // Not while a prompt opens: the console key's own character comes with that tick. The chat's too.
-            if !typing_before && !self.chat.typing() {
+            if !typing_before && !self.chat.typing() && !repeats {
                 out.text = input.text.clone();
             }
         }
