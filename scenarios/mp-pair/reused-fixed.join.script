@@ -1,8 +1,10 @@
 # P6-88, fix C57: the joiner orders an attack on unit 28, which dies on its way; the next unit made gets the number, five
-# turns ahead. The attacker (unit 27, 0x12260cfc) stays idle (state 7), on both machines.
+# turns ahead. When the order runs the attacker (unit 27, 0x12260cfc) stays idle (state 7), on both machines; without the fix it
+# goes for the new one (state 1). Some steps later it fights anyway, as any idle soldier with an enemy near.
 env RL_RULES=fixed
 env RL_MP_RESYNC=0
 env RL_MP_AHEAD=5
+log-has [peek 0x12260cfd] [02, 07, 00
 args --skip-intro
 ticks 60000
 40t:move:400,321
@@ -15,16 +17,28 @@ ticks 60000
 200t:move:312,362
 205t:click:312,362
 220t:wait:steps 40
-230t:dbg:call 457e6c 7864 1 1 1
-231t:dbg:call 457e6c 7868 1 1 0
+230t:dbg:call 457e6c 7864 1 2 1
+230t:dbg:call 457122 1b 3e8
+230t:dbg:call 4530fd 1b
+230t:dbg:call 44fe42 1b 7864
+230t:dbg:call 445fbc 1b 7864
+231t:dbg:call 457e6c 7868 1 2 0
+231t:dbg:call 457122 1c 3e8
+231t:dbg:call 4530fd 1c
+231t:dbg:call 44fe42 1c 7868
+231t:dbg:call 445fbc 1c 7868
 232t:dbg:peek 4e19a0 4
 270t:dbg:poke 12457e00 1769508 4
 280t:dbg:poke 12457e00 65550 4
 280t:dbg:poke 12457e04 28 2
 281t:dbg:call 444938 1c
 282t:dbg:poke 12260e12 0 1
-283t:dbg:call 457e6c 7869 1 1 0
-286t:dbg:peek 12260cfc 32
+283t:dbg:call 457e6c 7869 1 2 0
+283t:dbg:call 457122 1c 3e8
+283t:dbg:call 4530fd 1c
+283t:dbg:call 44fe42 1c 7869
+283t:dbg:call 445fbc 1c 7869
+286t:dbg:peek 12260cfd 31
 320t:dbg:peek 12260cfc 32
 320t:dbg:peek 12260e10 32
 420t:quit

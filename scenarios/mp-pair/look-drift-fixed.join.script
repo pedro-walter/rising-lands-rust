@@ -1,6 +1,7 @@
 # P6-88: two repairs while the joiner plays in 640 x 480 and while it is in the menu. What it looks at stays its own:
 # the size of the view (0x508720) and the surfaces (0x4e1788) are the same after as before.
 env RL_RULES=fixed
+log-has [peek 0x508722] [7c, 00, 14, 00, 0d, 00]
 args --skip-intro
 ticks 60000
 40t:move:400,321
@@ -17,7 +18,7 @@ ticks 60000
 298t:dbg:peek 508720 8
 298t:dbg:peek 4e1788 16
 300t:dbg:poke 497164 777 4
-370t:dbg:peek 508720 8
+370t:dbg:peek 508722 6
 370t:dbg:peek 4e1788 16
 375t:shot:$OUT/small.png
 380t:dbg:poke 12457e00 13 4
