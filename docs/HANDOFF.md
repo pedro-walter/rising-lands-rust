@@ -10,7 +10,7 @@ the git log. Last updated 2026-12-30.
 * P6-69 (C51) and P6-71 (C53: barter between two players, in step on every machine) are merged (2026-12-29); C52 clears the veterans of a network game too (they did make it drift). The owner's answers about barter are in `batches/P6-79.md`.
 * `rl-tool mp-pair`: `ai-long` and `ai-places` need `--timeout 3600` on a busy machine.
 * **Work goes on, one agent at a time (owner, 2026-12-30, late).** Heavy checks go to the queue's cloud (`--where cloud`, `~/google-cloud-sdk/bin` first in `PATH`); this computer's CPU is the owner's for now. Budget R$25 (`tools/rlq.sh budget`).
-  1. P6-79 (barter between two players: any price, a bar of what each wins or loses, no clock once both are there) and P6-80 (rally points) are merged (2026-12-30).
+  1. P6-79 (barter between two players: any price, a bar of what each wins or loses, no clock once both are there) and P6-80 (rally points) are merged (2026-12-30); on the merge, 427668e: `ci` (job 1094), `validate all` 192 of 192 (1095), all 34 network pairs (1096 to 1129), in the cloud.
   2. P6-78 (commands sent ahead, C55): written, on `batch/P6-78`; open is a joiner who hangs one step before the end when the host leaves on an uneven line (`batches/P6-78.md`). The owner accepts a delay of a click that comes from the line; no sound or mark for it.
   3. P6-84 (chat in network games, asked for by the owner 2026-12-30): begun, on `batch/P6-84`, "Where it stands" in its batch file.
   4. Part B of P6-49 (the look of the rally points); no batch file yet.
