@@ -254,7 +254,7 @@ fn a_port_is_free_for_tcp_and_udp() {
         p != 0 && t.is_ok() && u.is_ok()
     };
     // Another program can take the port before we do: one of a few must do.
-    assert!((0..5).any(|_| both(free_port().unwrap())));
+    assert!((0..5).any(|_| both(Port::take().unwrap().number)));
 }
 
 #[test]
@@ -346,4 +346,14 @@ fn the_report_says_how_far_ahead_commands_went() {
     assert_eq!(got.len(), 3);
     assert!(got[2].starts_with("10 orders run, 99.0 ms"));
     assert!(ahead_lines("[mp] nothing of it").is_empty());
+}
+
+/// A pair's port stays its own though nobody listens on it yet: else another pair's joiner finds the wrong host.
+#[test]
+fn no_two_pairs_get_the_same_port() {
+    let held: Vec<Port> = (0..20).map(|_| Port::take().unwrap()).collect();
+    let mut numbers: Vec<u16> = held.iter().map(|p| p.number).collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    assert_eq!(numbers.len(), 20);
 }

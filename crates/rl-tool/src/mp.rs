@@ -80,16 +80,32 @@ fn read_trace(dir: &Path) -> Res<Vec<Step>> {
     Ok(parse_trace(&std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?))
 }
 
-/// A port free on 127.0.0.1 for both TCP and UDP (the host listens on one, discovery on the other).
-fn free_port() -> Res<u16> {
-    for _ in 0..50 {
-        let t = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-        let port = t.local_addr()?.port();
-        if UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).is_ok() {
-            return Ok(port);
+/// A port on 127.0.0.1 for one copy of a pair, for TCP and UDP, that no other pair is given while this lives.
+struct Port {
+    number: u16,
+    /// Bound on the next port, which stands for this one: the copy binds its own only later, or, looking for a session,
+    /// never. Another pair with the same number would find this pair's host.
+    _held: UdpSocket,
+}
+
+impl Port {
+    /// Below the ports that systems hand out by themselves.
+    const FIRST: u16 = 20_000;
+    const PAIRS: u16 = 6_000;
+
+    fn take() -> Res<Port> {
+        let start = std::process::id();
+        for i in 0..Port::PAIRS as u32 {
+            let number = Port::FIRST + (start.wrapping_add(i) % Port::PAIRS as u32) as u16 * 2;
+            let Ok(held) = UdpSocket::bind((Ipv4Addr::LOCALHOST, number + 1)) else { continue };
+            if TcpListener::bind((Ipv4Addr::LOCALHOST, number)).is_ok()
+                && UdpSocket::bind((Ipv4Addr::LOCALHOST, number)).is_ok()
+            {
+                return Ok(Port { number, _held: held });
+            }
         }
+        Err("no free port on 127.0.0.1".into())
     }
-    Err("no free port on 127.0.0.1".into())
 }
 
 /// What a pair's script says besides the scenario format (MP-02, see the module doc).
@@ -295,7 +311,8 @@ fn mp_pair(o: &PairOpts, globals: &[Global], env: &Env) -> Res<bool> {
         // The joiner starts once there is a code, and the host's script waits for nobody.
         stay_longer(&mut hs.0, 1200);
     }
-    let port = free_port()?;
+    let (hosts, joins) = (Port::take()?, Port::take()?);
+    let port = hosts.number;
     println!("{}: port {port}, in {}", o.name, dir.display());
     let t0 = Instant::now();
     let deadline = t0 + Duration::from_secs(o.timeout);
@@ -313,7 +330,7 @@ fn mp_pair(o: &PairOpts, globals: &[Global], env: &Env) -> Res<bool> {
         }
         // On a port of its own: the host is not found there.
         Some(w) => wait_for_code(&hd.with_extension("log"), || matches!(host.try_wait(), Ok(None)))
-            .and_then(|code| spawn(&js, &jd, free_port()?, o, env, w.join_env(&code))),
+            .and_then(|code| spawn(&js, &jd, joins.number, o, env, w.join_env(&code))),
     };
     let mut join = match joined {
         Ok(c) => c,
