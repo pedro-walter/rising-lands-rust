@@ -306,6 +306,11 @@ pub trait Backend: Mem {
     fn rally_on_screen(&mut self) -> bool {
         false
     }
+    /// P6-87: whether the production queues (fix C56) show and take clicks ([`crate::hud::queue_row`]). As
+    /// [`Backend::rally_on_screen`], only while a player plays.
+    fn queues_on_screen(&mut self) -> bool {
+        false
+    }
     /// A mission or a skirmish starts, or a saved game has been loaded; the host may keep a save of it (P6-44).
     fn game_began(&mut self, _how: Began) {}
     /// Whether the host has screens for the player's campaigns, behind the one-player menu
@@ -542,6 +547,11 @@ impl<'a> Ctx<'a> {
     /// [`Backend::rally_on_screen`].
     pub fn rally_on_screen(&mut self) -> bool {
         self.backend.rally_on_screen()
+    }
+
+    /// [`Backend::queues_on_screen`].
+    pub fn queues_on_screen(&mut self) -> bool {
+        self.backend.queues_on_screen()
     }
 
     /// [`Backend::ai_tick_end`].
@@ -1007,6 +1017,8 @@ pub mod testing {
         pub research_in_panel: bool,
         /// What [`Backend::rally_on_screen`] answers.
         pub rally_on_screen: bool,
+        /// What [`Backend::queues_on_screen`] answers.
+        pub queues_on_screen: bool,
         /// What was told to [`Backend::game_began`].
         pub began: Vec<Began>,
         /// What [`Backend::campaign_screens`] answers, and what was told to [`Backend::campaign_chosen`].
@@ -1233,6 +1245,9 @@ pub mod testing {
         }
         fn rally_on_screen(&mut self) -> bool {
             self.rally_on_screen
+        }
+        fn queues_on_screen(&mut self) -> bool {
+            self.queues_on_screen
         }
         fn native(&self, addr: u32) -> Option<&'static Port> {
             find(addr)

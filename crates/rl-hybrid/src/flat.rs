@@ -550,6 +550,10 @@ impl Backend for FlatBackend<'_, '_> {
         self.link.with(|st| st.core.player_features)
     }
 
+    fn queues_on_screen(&mut self) -> bool {
+        self.link.with(|st| st.core.player_features)
+    }
+
     fn game_began(&mut self, how: Began) {
         self.link.with(|st| st.core.began = Some(how));
     }

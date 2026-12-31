@@ -131,7 +131,7 @@ pub struct Core {
     pub digest: Option<Box<crate::digest::Trace>>,
     /// A player plays, so the host features that move the view or draw on the map are on: the
     /// double press of a control group (P6-42) and the research progress in the laboratory's
-    /// panel (P6-43), the button, key and marks of the rally points (P6-85). Off for recordings, replays and scripted runs, whose hashes they would
+    /// panel (P6-43), the button, key and marks of the rally points (P6-85), the production queues (P6-87). Off for recordings, replays and scripted runs, whose hashes they would
     /// change; the game's driver sets it.
     pub player_features: bool,
     /// A mission started or a saved game was loaded, since the host last looked (P6-44).
