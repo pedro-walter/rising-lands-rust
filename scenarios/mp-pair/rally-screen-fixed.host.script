@@ -1,0 +1,99 @@
+# P6-85: the rally points (C54) by clicks and by the key, under `fixed` with the resync off: both copies have the
+# features of a player's run. The town is that of `rally-empty-fixed`: a barracks and a farm each. Every order here is
+# a click: the flag button or R, then the map. Host: 1 barracks, R, ground. 2 The button, other ground. 3 R, the
+# building itself: cleared. 4 Farm, R, the barracks: its colonists but one go in. 5 R, right click: nothing set, and
+# the click after it does nothing. 6 Barracks, button, the farm: the ground at its exit. 7 Changed once more. The
+# joiner does the same in another order, some of it in the same steps, and clears his farm's point. The `rally` lists
+# must be alike in both logs.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+env RL_PLAYER_FEATURES=1
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+200t:dbg:poke 498db4 123456789 4
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+255t:dbg:res all 5000 0
+255t:dbg:res all 5000 1
+257t:dbg:spawn 7 112 120 0
+258t:dbg:spawn 7 116 128 0
+259t:dbg:spawn 7 104 120 1
+260t:dbg:spawn 7 104 128 1
+261t:dbg:instant on
+262t:dbg:call 4454ce 1b 1 7872
+263t:dbg:call 4454ce 1c 4 8074
+264t:dbg:call 4454ce 1d 1 7864
+265t:dbg:call 4454ce 1e 4 8064
+330t:dbg:spawn 9 110 124 0
+331t:dbg:spawn 9 113 122 0
+332t:dbg:spawn 9 111 124 0
+333t:dbg:spawn 9 114 122 0
+334t:dbg:spawn 9 102 124 1
+335t:dbg:spawn 9 99 122 1
+336t:dbg:spawn 9 103 124 1
+337t:dbg:spawn 9 100 122 1
+338t:dbg:spawn 9 101 124 1
+339t:dbg:spawn 9 98 122 1
+344t:dbg:call 445b10 1f 29
+345t:dbg:call 445b10 20 26
+346t:dbg:call 445b10 21 26
+347t:dbg:call 445b10 22 26
+348t:dbg:call 445b10 23 27
+349t:dbg:call 445b10 24 27
+350t:dbg:call 445b10 25 28
+351t:dbg:call 445b10 26 28
+352t:dbg:call 445b10 27 28
+353t:dbg:call 445b10 28 28
+470t:dbg:poke 508720 104 2
+470t:dbg:poke 508722 113 2
+485t:move:336,176
+490t:click:336,176
+505t:key:82
+520t:move:600,250
+525t:click:600,250
+545t:dbg:rally
+550t:move:325,570
+555t:click:325,570
+570t:move:200,300
+575t:click:200,300
+590t:dbg:rally
+595t:key:82
+605t:move:336,176
+610t:click:336,176
+625t:dbg:rally
+630t:move:400,440
+635t:click:400,440
+650t:key:82
+660t:move:336,176
+665t:click:336,176
+685t:dbg:rally
+700t:key:82
+710t:rclick:200,300
+725t:dbg:rally
+730t:move:600,250
+735t:click:600,250
+750t:dbg:rally
+760t:move:336,176
+765t:click:336,176
+780t:move:325,570
+785t:click:325,570
+800t:move:400,440
+805t:click:400,440
+825t:dbg:rally
+835t:move:325,570
+840t:click:325,570
+855t:move:300,350
+860t:click:300,350
+900t:dbg:rally
+900t:dbg:tab 4e19a0 276 60 deref
+905t:shot:$OUT/host.png
+910t:quit

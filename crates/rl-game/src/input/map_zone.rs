@@ -1,6 +1,7 @@
 //! The map: the tile under the pointer, the cursor modes and the selection rectangle.
 
 use super::*;
+use crate::hud::rally;
 use crate::layout::TICK_COUNTER;
 use crate::layout::map::TILE_OCCUPANT_PTR;
 use crate::layout::misc::{
@@ -32,7 +33,7 @@ pub(super) fn handle(ctx: &mut Resumable, input: &mut Input) {
 }
 
 /// The tile (`y << 8 | x`) under the pointer, if it is inside the part of the view that shows.
-fn tile_under_pointer(ctx: &mut Ctx) -> Option<u16> {
+pub(crate) fn tile_under_pointer(ctx: &mut Ctx) -> Option<u16> {
     let (x, y) = (SCROLL_X.get(ctx), SCROLL_Y.get(ctx));
     let column = (x / 32).wrapping_add(VIEW_X.get(ctx));
     let row = (y / 32).wrapping_add(VIEW_Y.get(ctx));
@@ -50,6 +51,7 @@ fn on_tile(ctx: &mut Resumable, input: &mut Input, tile: u16) {
         && CURSOR_MODE.get(ctx) != 5
         && CAST_SECTION.get(ctx) != 0
         && CURSOR_MODE.get(ctx) != 0xd
+        && CURSOR_MODE.get(ctx) != rally::MODE
     {
         unexplored(ctx, clan, tile);
         return;
@@ -92,6 +94,7 @@ fn on_tile(ctx: &mut Resumable, input: &mut Input, tile: u16) {
             }
         }
         0xd => cast_from_building(ctx, clan, tile),
+        rally::MODE => rally_point::aim(ctx, clan, tile),
         _ => target::handle(ctx, clan, tile),
     }
 }

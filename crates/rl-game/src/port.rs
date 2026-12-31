@@ -301,6 +301,11 @@ pub trait Backend: Mem {
     fn research_in_panel(&mut self) -> bool {
         false
     }
+    /// P6-85: whether the rally points (fix C54) have their button, key and marks ([`crate::hud::rally`]), which are
+    /// in the screen's memory and picture. As [`Backend::group_key`], only while a player plays.
+    fn rally_on_screen(&mut self) -> bool {
+        false
+    }
     /// A mission or a skirmish starts, or a saved game has been loaded; the host may keep a save of it (P6-44).
     fn game_began(&mut self, _how: Began) {}
     /// Whether the host has screens for the player's campaigns, behind the one-player menu
@@ -532,6 +537,11 @@ impl<'a> Ctx<'a> {
     /// [`Backend::research_in_panel`].
     pub fn research_in_panel(&mut self) -> bool {
         self.backend.research_in_panel()
+    }
+
+    /// [`Backend::rally_on_screen`].
+    pub fn rally_on_screen(&mut self) -> bool {
+        self.backend.rally_on_screen()
     }
 
     /// [`Backend::ai_tick_end`].
@@ -995,6 +1005,8 @@ pub mod testing {
         pub group_press: Option<GroupPress>,
         /// What [`Backend::research_in_panel`] answers.
         pub research_in_panel: bool,
+        /// What [`Backend::rally_on_screen`] answers.
+        pub rally_on_screen: bool,
         /// What was told to [`Backend::game_began`].
         pub began: Vec<Began>,
         /// What [`Backend::campaign_screens`] answers, and what was told to [`Backend::campaign_chosen`].
@@ -1218,6 +1230,9 @@ pub mod testing {
         }
         fn research_in_panel(&mut self) -> bool {
             self.research_in_panel
+        }
+        fn rally_on_screen(&mut self) -> bool {
+            self.rally_on_screen
         }
         fn native(&self, addr: u32) -> Option<&'static Port> {
             find(addr)
