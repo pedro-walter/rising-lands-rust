@@ -117,6 +117,16 @@ fn beside_a_full_row_there_is_room_for_the_button() {
         panel(&mut g, (x, 0x230), true);
         assert_eq!(g.mode() == MODE, on, "{x:#x}");
     }
+    // The smaller screen shows the panel 0x80 higher.
+    for (y, on) in [(0x1a2, false), (0x1a3, true), (0x1d6, true), (0x1d7, false)] {
+        CURSOR_MODE.set(&mut g.ctx(), 0);
+        let c = &mut g.ctx();
+        c.wr16(crate::layout::sprites::VIEW_LIMITS, 0x280);
+        POINTER_ZONE.set(c, 0xb);
+        SCROLL_X.set(c, 0x130);
+        SCROLL_Y.set(c, y);
+        assert_eq!(crate::hud::rally::on_button(c, HUMAN), on, "{y:#x}");
+    }
     // With a free slot there is nothing beside the row.
     let mut g = game(BARRACKS);
     portraits(&mut g, BARRACKS, 3);

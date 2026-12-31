@@ -1,0 +1,23 @@
+# P6-87: the production queues (C56) by clicks, under `fixed` with the resync off: both copies have the features of a
+# player's run. The town is that of `rally-screen-fixed`, with two barracks each and all military units known, so that
+# four portraits show. Every order here is a click. Host: 1 four units queued, which the two barracks share. 2 The second
+# that waits is taken out with the right button. 3 Repeat on. 4 A rally point beside four portraits. 5 No stock: added
+# all the same, it waits; then there is some. 6 More than 20 are asked for. 7 Repeat off, one more taken out. The joiner
+# does the same in another order, some of it in the same steps. The `queue` lists must be alike in both logs.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+env RL_PLAYER_FEATURES=1
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+200t:dbg:poke 498db4 123456789 4
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40

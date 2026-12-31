@@ -2,8 +2,8 @@
 
 pub mod group_press;
 pub(crate) mod map_zone;
-pub(crate) mod rally_point;
 mod queue_row;
+pub(crate) mod rally_point;
 mod slot_row;
 pub(crate) mod target;
 
@@ -15,8 +15,8 @@ use crate::layout::TICK_COUNTER;
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, SCROLL_FLAG, SCROLL_X, SCROLL_Y, VIEW_H, VIEW_W, VIEW_X, VIEW_Y};
 use crate::layout::misc::{
     ANIM_TICK, ARROW_FRAME, ARROW_TILE, BYTE_4E05AA, BYTE_4E05AB, DIGIT_KEY, INFO_PANEL_ON, MINIMAP_DRAG, MOUSE_B_FLAG,
-    MOUSE_C_FLAG, PANEL_COUNTERS, POINTER_BASE, POINTER_EXTRA, POINTER_OFFSET, POINTER_ZONE, SELECTING, STEP_COUNT, STEP_KEY,
-    STEP_LIMIT, STEP_VALUE, WINDOW_DRAG,
+    MOUSE_C_FLAG, PANEL_COUNTERS, POINTER_BASE, POINTER_EXTRA, POINTER_OFFSET, POINTER_ZONE, SELECTING, STEP_COUNT,
+    STEP_KEY, STEP_LIMIT, STEP_VALUE, WINDOW_DRAG,
 };
 use crate::layout::sprites::POINT_DRIFT;
 use crate::layout::trade::CLICK_FLAG;
