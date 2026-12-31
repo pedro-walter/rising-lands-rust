@@ -3,6 +3,7 @@
 
 mod campaign;
 mod campaign_screens;
+mod chat;
 mod clock;
 mod first_launch;
 mod frontend;
@@ -128,15 +129,24 @@ fn apply_script_action(m: &mut dyn Driver, action: &ScriptAction) -> bool {
     true
 }
 
+/// The Windows-1252 bytes 0x80-0x9f; U+FFFD marks the five the code page leaves undefined.
+const CP1252_HIGH: &str = "\u{20ac}\u{fffd}\u{201a}\u{192}\u{201e}\u{2026}\u{2020}\u{2021}\u{2c6}\u{2030}\u{160}\u{2039}\u{152}\u{fffd}\u{17d}\u{fffd}\
+                           \u{fffd}\u{2018}\u{2019}\u{201c}\u{201d}\u{2022}\u{2013}\u{2014}\u{2dc}\u{2122}\u{161}\u{203a}\u{153}\u{fffd}\u{17e}\u{178}";
+
 /// The Windows-1252 byte for `c`, which is what the game's ANSI `WM_CHAR` carries.
 fn cp1252(c: char) -> Option<u8> {
-    // Bytes 0x80-0x9f; U+FFFD marks the five the code page leaves undefined.
-    const HIGH: &str = "\u{20ac}\u{fffd}\u{201a}\u{192}\u{201e}\u{2026}\u{2020}\u{2021}\u{2c6}\u{2030}\u{160}\u{2039}\u{152}\u{fffd}\u{17d}\u{fffd}\
-                        \u{fffd}\u{2018}\u{2019}\u{201c}\u{201d}\u{2022}\u{2013}\u{2014}\u{2dc}\u{2122}\u{161}\u{203a}\u{153}\u{fffd}\u{17e}\u{178}";
     match u32::from(c) {
         n @ (0..=0x7f | 0xa0..=0xff) => Some(n as u8),
         0xfffd => None,
-        _ => HIGH.chars().position(|h| h == c).map(|i| 0x80 + i as u8),
+        _ => CP1252_HIGH.chars().position(|h| h == c).map(|i| 0x80 + i as u8),
+    }
+}
+
+/// The character of a Windows-1252 byte.
+fn from_cp1252(b: u8) -> Option<char> {
+    match b {
+        0x80..=0x9f => CP1252_HIGH.chars().nth(usize::from(b) - 0x80).filter(|&c| c != '\u{fffd}'),
+        _ => Some(char::from(b)),
     }
 }
 
@@ -1080,7 +1090,8 @@ fn headless_front(
     env: Env,
     new_game: bool,
 ) -> Result<Option<frontend::Frontend>, ExitCode> {
-    let wanted = env("RL_FRONTEND").is_some() && m.core().lockstep.is_none();
+    // A copy of a pair (`rl-tool mp-pair`) keeps its steps as a recording does, and is none.
+    let wanted = env("RL_FRONTEND").is_some() && (m.core().lockstep.is_none() || m.core().netsync.enabled);
     wanted.then(|| front(m, keeper, prefs, env, new_game)).transpose()
 }
 

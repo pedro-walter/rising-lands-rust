@@ -1,0 +1,101 @@
+# P6-84: both players write to each other, with the keys of a window (the front end is on): the letters e, x, 1, 2, 5 and
+# the space are the game's own keys, and must do nothing to it. Escape gives a line up; the mouse goes on meanwhile.
+# The host writes, the joiner answers; then the host writes six lines one after the other.
+env RL_FRONTEND=1
+env RL_PLAYER_FEATURES=1
+env RL_MP_RESYNC=0
+log-has [chat] Você: dou 5 pedras, feixe? Não 1x2 às
+log-has [chat] Jogador 2: É pouco: quero 12 e 1 maçã
+args --skip-intro
+ticks 6000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+300t:key:84
+306t:shot:$OUT/h-0-help.png
+300t:text:t
+312t:text:d
+313t:text:o
+314t:text:u
+315t:key:32
+316t:key:53
+316t:text: 5
+317t:key:32
+318t:text: p
+319t:key:69
+319t:text:e
+320t:text:d
+321t:text:r
+322t:text:a
+323t:text:s
+324t:text:,
+325t:key:32
+326t:text: f
+327t:key:69
+327t:text:e
+328t:text:i
+329t:key:88
+329t:text:x
+330t:key:69
+330t:text:e
+331t:text:?
+332t:key:32
+333t:text: N
+334t:text:ã
+335t:text:o
+336t:key:32
+337t:key:49
+337t:text: 1
+338t:key:88
+338t:text:x
+339t:key:50
+339t:text:2
+340t:key:32
+341t:text: à
+342t:text:s
+345t:shot:$OUT/h-1-types.png
+347t:key:13
+353t:shot:$OUT/h-2-sent.png
+433t:shot:$OUT/h-3-answered.png
+443t:key:84
+443t:text:t
+455t:text:nunca
+456t:move:500,300
+457t:click:500,300
+463t:key:27
+483t:shot:$OUT/h-4-gave-up.png
+493t:key:84
+493t:text:t
+497t:text:linha 0
+498t:key:13
+509t:key:84
+509t:text:t
+513t:text:linha 1
+514t:key:13
+525t:key:84
+525t:text:t
+529t:text:linha 2
+530t:key:13
+541t:key:84
+541t:text:t
+545t:text:linha 3
+546t:key:13
+557t:key:84
+557t:text:t
+561t:text:linha 4
+562t:key:13
+573t:key:84
+573t:text:t
+577t:text:linha 5
+578t:key:13
+669t:key:13
+679t:shot:$OUT/h-5-many.png
+889t:quit

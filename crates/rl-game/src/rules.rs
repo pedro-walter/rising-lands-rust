@@ -99,6 +99,9 @@ pub enum Fix {
     C53,
     /// The new units of a player's building go to the rally point he set ([`crate::buildings::rally`]).
     C54,
+    /// In a network game every player's commands are sent ahead, to be run some turns later on every peer
+    /// ([`crate::multiplayer::ahead`]).
+    C55,
     /// A player's buildings of one type share a queue of units to train ([`crate::buildings::queue`]).
     C56,
 }
@@ -199,6 +202,7 @@ impl Rules {
             | Fix::C52
             | Fix::C53
             | Fix::C54
+            | Fix::C55
             | Fix::C56 => self.profile == Profile::Fixed,
             Fix::C40 => self.profile == Profile::Fixed && !self.c40_off,
         }
@@ -236,6 +240,7 @@ mod tests {
             Fix::C52,
             Fix::C53,
             Fix::C54,
+            Fix::C55,
             Fix::C56,
         ];
         for fix in others.into_iter().chain(from_c45).chain(from_c26).chain(from_c32) {

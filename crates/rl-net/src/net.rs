@@ -7,7 +7,7 @@
 //! original provider's acknowledgements were what made online play sluggish.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket},
     sync::{
@@ -18,6 +18,8 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
+
+use crate::chat;
 
 mod relayed;
 
@@ -66,6 +68,12 @@ pub enum Event {
     Sync {
         from: u32,
         data: Vec<u8>,
+    },
+    /// What player `from` wrote to everyone ([`Net::send_chat`], P6-84), never shown to the game. `from` is by the
+    /// connection it came on, not by what the message says.
+    Chat {
+        from: u32,
+        text: Vec<u8>,
     },
 }
 
@@ -117,11 +125,13 @@ struct Conn {
     stream: TcpStream,
     /// Players created through this connection (host side).
     players: Vec<u32>,
-    /// It came over a relay (P6-50).
-    relayed: bool,
+    /// The last [`ROUND_TRIPS`] answers to [`PING`] took so long.
+    round_trips: VecDeque<Duration>,
 }
 
 struct Core {
+    /// What [`PING`] counts from.
+    began: Instant,
     hosting: bool,
     /// TCP port the host listens on (0 until `host` runs).
     listen_port: u16,
@@ -149,6 +159,8 @@ struct Core {
     identity: Identity,
     /// The way through a relay (P6-50).
     relay: relayed::Relay,
+    /// Every thread that reads a connection holds one: how many there are.
+    readers: Arc<()>,
 }
 
 pub struct Net {
@@ -257,6 +269,18 @@ const WELCOME: u8 = 8;
 const REFUSE: u8 = 9;
 /// The sync channel: a peer to the host, or the host to every peer.
 const SYNC: u8 = 10;
+/// The chat (P6-84). A peer to the host: the text. The host to every other peer: who wrote it, and the text.
+const CHAT: u8 = 15;
+/// The host asks a peer for an answer ([`PONG`]) with the same 8 bytes, its own clock (fix C55). 11 and 12 are the
+/// relay's ([`relayed`]).
+const PING: u8 = 13;
+const PONG: u8 = 14;
+
+/// How long a closed connection waits for the other side to have read everything.
+const LINGER: Duration = Duration::from_secs(1);
+
+/// How many round trips are kept of each connection.
+const ROUND_TRIPS: usize = 16;
 
 impl Default for Net {
     fn default() -> Self {
@@ -278,6 +302,7 @@ impl Net {
             .map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
             .unwrap_or_default();
         let core = Core {
+            began: Instant::now(),
             hosting: false,
             listen_port: 0,
             joined: false,
@@ -297,6 +322,7 @@ impl Net {
             responder: None,
             identity: Identity::default(),
             relay: Default::default(),
+            readers: Arc::default(),
         };
         let port = std::env::var("RL_NET_PORT").ok().and_then(|p| p.parse().ok()).filter(|p| *p != 0).unwrap_or(PORT);
         let loopback = std::env::var_os("RL_NET_LOOPBACK").is_some();
@@ -349,6 +375,38 @@ impl Net {
         } else if let Some(s) = c.host_stream.as_mut() {
             write_frame(s, &f);
         }
+    }
+
+    /// Sends `text` to all the other players, as the player of this copy (P6-84). One that is too long is not sent.
+    pub fn send_chat(&self, text: &[u8]) {
+        if !chat::fits(text) {
+            return;
+        }
+        let mut c = self.core.lock().unwrap();
+        if c.hosting {
+            let Some(id) = c.players.iter().find(|p| p.2).map(|p| p.0) else { return };
+            broadcast(&mut c, &chat_frame(id, text), None);
+        } else if let Some(s) = c.host_stream.as_mut() {
+            let mut f = vec![CHAT];
+            f.extend_from_slice(text);
+            write_frame(s, &f);
+        }
+    }
+
+    /// The host: asks every peer for an answer, for [`Net::round_trips`].
+    pub fn ping(&self) {
+        let mut c = self.core.lock().unwrap();
+        if c.hosting {
+            let mut f = vec![PING];
+            f.extend_from_slice(&(c.began.elapsed().as_micros() as u64).to_le_bytes());
+            broadcast(&mut c, &f, None);
+        }
+    }
+
+    /// The host: the last round trips of each connection with a player, the oldest first.
+    pub fn round_trips(&self) -> Vec<Vec<Duration>> {
+        let c = self.core.lock().unwrap();
+        c.conns.values().filter(|c| !c.players.is_empty()).map(|c| c.round_trips.iter().copied().collect()).collect()
     }
 
     /// TCP port this process is hosting on, once `host` has run.
@@ -523,6 +581,8 @@ impl Net {
                 thread::spawn(move || serve_client(stream, core, tx, false));
             }
         });
+        let epoch = self.core.lock().unwrap().relay.epoch;
+        relayed::keep_alive(&self.core, epoch);
         self.host_relayed();
         Ok(())
     }
@@ -555,18 +615,24 @@ impl Net {
             None => return Err("the host did not answer".into()),
         }
         let reader = stream.try_clone().map_err(|e| e.to_string())?;
-        {
+        let _ = reader.set_read_timeout(Some(relayed::SILENCE));
+        let (epoch, reads) = {
             let mut c = self.core.lock().unwrap();
             c.joined = true;
             c.initial_sync = true;
             c.session = info.clone();
             c.host_stream = Some(stream);
-        }
+            (c.relay.epoch, c.readers.clone())
+        };
+        relayed::keep_alive(&self.core, epoch);
         if relayed {
-            self.joined_relayed(&reader);
+            self.joined_relayed();
         }
-        let (core, tx) = (self.core.clone(), self.tx.clone());
-        thread::spawn(move || client_reader(reader, core, tx, relayed));
+        let (core, tx, reads) = (self.core.clone(), self.tx.clone(), reads);
+        thread::spawn(move || {
+            client_reader(reader, core, tx, epoch);
+            drop(reads);
+        });
         Ok(())
     }
 
@@ -658,6 +724,9 @@ impl Net {
         }
     }
 
+    /// Ends the session. What was sent before still arrives: each side ends its own direction only, and what comes in
+    /// is read, and dropped, until the other has done so too, or for [`LINGER`]. (A connection closed with bytes that
+    /// nobody read is torn down, and what is on its way with it.)
     pub fn close(&self) {
         self.stop_responder();
         let mut c = self.core.lock().unwrap();
@@ -669,19 +738,33 @@ impl Net {
         c.hosting = false;
         c.joined = false;
         c.players.clear();
-        for (_, cn) in c.conns.drain() {
-            let _ = cn.stream.shutdown(std::net::Shutdown::Both);
-        }
-        if let Some(s) = c.host_stream.take() {
-            let _ = s.shutdown(std::net::Shutdown::Both);
-        }
+        let mut ending: Vec<TcpStream> = c.conns.drain().map(|(_, cn)| cn.stream).collect();
+        ending.extend(c.host_stream.take());
         c.next_id = 1;
+        drop(c);
+        if ending.is_empty() {
+            return;
+        }
+        for s in &ending {
+            let _ = s.shutdown(std::net::Shutdown::Write);
+        }
+        thread::spawn(move || {
+            thread::sleep(LINGER);
+            for s in ending {
+                let _ = s.shutdown(std::net::Shutdown::Both);
+            }
+        });
     }
 }
 
 impl Drop for Net {
     fn drop(&mut self) {
         self.close();
+        // The program may end now, and its connections with it.
+        let t0 = Instant::now();
+        while Arc::strong_count(&self.core.lock().unwrap().readers) > 1 && t0.elapsed() < LINGER {
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 }
 
@@ -696,6 +779,14 @@ fn broadcast(c: &mut Core, frame: &[u8], skip: Option<u32>) {
             write_frame(&mut cn.stream, frame);
         }
     }
+}
+
+/// The host's frame with what `from` wrote.
+fn chat_frame(from: u32, text: &[u8]) -> Vec<u8> {
+    let mut f = vec![CHAT];
+    f.extend_from_slice(&from.to_le_bytes());
+    f.extend_from_slice(text);
+    f
 }
 
 /// Why the host refuses a peer's `HELLO`, if it does.
@@ -739,11 +830,12 @@ fn serve_client(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>
         let _ = stream.shutdown(std::net::Shutdown::Both);
         return;
     }
-    let conn_id = {
+    let (conn_id, _reads) = {
         let mut c = core.lock().unwrap();
         let id = c.next_conn;
         c.next_conn += 1;
         let Ok(writer) = stream.try_clone() else { return };
+        let _ = stream.set_read_timeout(Some(relayed::SILENCE));
         // Tell the newcomer it may join, the session and who is already in it.
         let mut w = writer.try_clone().unwrap();
         write_frame(&mut w, &[WELCOME]);
@@ -756,12 +848,17 @@ fn serve_client(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>
             put_str(&mut f, name);
             write_frame(&mut w, &f);
         }
-        c.conns.insert(id, Conn { stream: writer, players: Vec::new(), relayed });
-        id
+        c.conns.insert(id, Conn { stream: writer, players: Vec::new(), round_trips: VecDeque::new() });
+        (id, c.readers.clone())
     };
+    let mut chatty = chat::Rate::new(chat::RECEIVER, Instant::now());
     while let Some(f) = read_frame(&mut stream) {
         let Some((&kind, body)) = f.split_first() else { continue };
         let mut c = core.lock().unwrap();
+        if !c.conns.contains_key(&conn_id) {
+            // We have closed the session, and only read on ([`Net::close`]).
+            continue;
+        }
         match kind {
             REQ_PLAYER => {
                 let mut p = 0;
@@ -786,8 +883,25 @@ fn serve_client(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>
                 let id = get_u32(body, &mut p);
                 remove_player(&mut c, &tx, id, Some(conn_id));
             }
+            PONG => {
+                let sent = body.try_into().ok().map(|b| Duration::from_micros(u64::from_le_bytes(b)));
+                let took = sent.and_then(|s| c.began.elapsed().checked_sub(s));
+                if let (Some(took), Some(cn)) = (took, c.conns.get_mut(&conn_id)) {
+                    cn.round_trips.push_back(took);
+                    while cn.round_trips.len() > ROUND_TRIPS {
+                        cn.round_trips.pop_front();
+                    }
+                }
+            }
             SYNC => {
                 let _ = tx.send(Event::Sync { from: conn_id, data: body.to_vec() });
+            }
+            CHAT => {
+                let from = c.conns.get(&conn_id).and_then(|cn| cn.players.first().copied());
+                if let Some(from) = from.filter(|_| chat::fits(body) && chatty.take(Instant::now())) {
+                    broadcast(&mut c, &chat_frame(from, body), Some(conn_id));
+                    let _ = tx.send(Event::Chat { from, text: body.to_vec() });
+                }
             }
             DATA => {
                 let mut p = 0;
@@ -827,9 +941,13 @@ fn remove_player(c: &mut Core, tx: &Sender<Event>, id: u32, skip: Option<u32>) {
     let _ = tx.send(Event::PlayerDel { id });
 }
 
-fn client_reader(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>, relayed: bool) {
+fn client_reader(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event>, epoch: u64) {
     while let Some(f) = read_frame(&mut stream) {
         let Some((&kind, body)) = f.split_first() else { continue };
+        if !relayed::current(&core, epoch) {
+            // We have left, and only read on ([`Net::close`]).
+            continue;
+        }
         match kind {
             SESSION => {
                 if let Some((s, _)) = decode_session(body) {
@@ -872,18 +990,31 @@ fn client_reader(mut stream: TcpStream, core: Arc<Mutex<Core>>, tx: Sender<Event
                 let (from, to) = (get_u32(body, &mut p), get_u32(body, &mut p));
                 let _ = tx.send(Event::Data { from, to, data: body[p.min(body.len())..].to_vec() });
             }
+            PING => {
+                let mut answer = f.clone();
+                answer[0] = PONG;
+                if let Some(s) = core.lock().unwrap().host_stream.as_mut() {
+                    write_frame(s, &answer);
+                }
+            }
             SYNC => {
                 let _ = tx.send(Event::Sync { from: 0, data: body.to_vec() });
+            }
+            CHAT => {
+                if let Some((from, text)) = body.split_first_chunk().filter(|(_, text)| chat::fits(text)) {
+                    let _ = tx.send(Event::Chat { from: u32::from_le_bytes(*from), text: text.to_vec() });
+                }
             }
             _ => {}
         }
     }
-    if relayed {
-        // Also when it only fell silent: the relay and the host learn it now.
-        let _ = stream.shutdown(std::net::Shutdown::Both);
+    // Also when it only fell silent: the relay and the host learn it now.
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+    let mut c = core.lock().unwrap();
+    if c.relay.epoch == epoch {
+        c.joined = false;
+        let _ = tx.send(Event::SessionLost);
     }
-    core.lock().unwrap().joined = false;
-    let _ = tx.send(Event::SessionLost);
 }
 
 /// Tests that host a session or run LAN discovery take this lock (each also uses its own port).
@@ -997,14 +1128,44 @@ mod tests {
         // Players present at join time arrive in the initial sync: listed, not announced as events.
         assert!(client.players().iter().any(|(_, n, _)| n == "alice"), "{:?}", client.players());
 
+        // Asked, the peer answers by itself.
+        assert_eq!(host.round_trips(), [vec![]]);
+        host.ping();
+        let t0 = Instant::now();
+        while host.round_trips()[0].is_empty() && t0.elapsed() < Duration::from_secs(2) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(host.round_trips()[0].iter().all(|t| *t < Duration::from_secs(2)));
+        assert_eq!(host.round_trips()[0].len(), 1);
+        client.ping();
+        assert!(client.round_trips().is_empty(), "only the host asks");
+
         client.send(client_player, 0, b"hello");
         let ev = host.rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(matches!(ev, Event::Data { ref data, .. } if data == b"hello"), "{ev:?}");
         host.send(host_player, 0, b"world");
         let ev = client.rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(matches!(ev, Event::Data { ref data, .. } if data == b"world"), "{ev:?}");
+        // What was sent before the end arrives, though the other keeps sending meanwhile; then the end, once.
+        for i in 0..500u32 {
+            client.send(client_player, 0, &[0; 3000]);
+            host.send(host_player, 0, &i.to_le_bytes());
+        }
         host.close();
+        assert!(host.players().is_empty());
+        for i in 0..500u32 {
+            let ev = client.rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            assert!(matches!(ev, Event::Data { ref data, .. } if *data == i.to_le_bytes()), "{i}: {ev:?}");
+        }
+        assert!(matches!(client.rx.recv_timeout(Duration::from_secs(2)), Ok(Event::SessionLost)));
+        // Nothing of the old session comes after the end, on either side, and the program need not wait long.
+        while host.rx.try_recv().is_ok() {}
         client.close();
+        let t0 = Instant::now();
+        drop(client);
+        assert!(t0.elapsed() < LINGER, "{:?}", t0.elapsed());
+        thread::sleep(Duration::from_millis(50));
+        assert!(host.rx.try_recv().is_err());
     }
 
     /// On loopback: the session is found on 127.0.0.1 with no broadcast and no `RL_JOIN`, its id is
@@ -1037,6 +1198,74 @@ mod tests {
         wait_for("bob on the host", || host.players().iter().any(|(id, _, _)| *id == bob));
         client.stop_discovery();
         client.close();
+        host.close();
+    }
+
+    /// Three players on loopback: what one writes reaches the two others, once, under the name of the connection it
+    /// came on, whatever the frame says; what is too long, empty or too much is not passed on.
+    #[test]
+    fn what_a_player_writes_reaches_all_the_others() {
+        let _serial = NET_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: as in the tests above.
+        unsafe { std::env::set_var("RL_NO_UPNP", "1") };
+        let host = Net::loopback_on(free_port());
+        host.host(SessionInfo { name: "chat".into(), max_players: 4, ..Default::default() }).unwrap();
+        let ana = host.create_player("ana").unwrap();
+        let join = |name: &str| {
+            let n = Net::loopback_on(1);
+            let addr = Some(SocketAddr::new(Ipv4Addr::LOCALHOST.into(), host.listen_port()));
+            n.join(&SessionInfo { addr, ..host.session() }).unwrap();
+            // Who has no player yet is nobody.
+            n.send_chat(b"nobody");
+            let id = n.create_player(name).unwrap();
+            (n, id)
+        };
+        let ((bo, bo_id), (eva, eva_id)) = (join("bo"), join("eva"));
+        let raw = |n: &Net, f: &[u8]| assert!(write_frame(n.core.lock().unwrap().host_stream.as_mut().unwrap(), f));
+        // All that is written until the game's own message comes: the order of a connection is kept.
+        let heard = |n: &Net| {
+            let mut out = Vec::new();
+            loop {
+                match n.rx.recv_timeout(Duration::from_secs(5)).expect("the end of what was written") {
+                    Event::Chat { from, text } => out.push((from, String::from_utf8(text).unwrap())),
+                    Event::Data { .. } => return out,
+                    _ => {}
+                }
+            }
+        };
+        let said = |from: u32, t: &str| (from, t.to_string());
+
+        host.send_chat(b"ol\x61");
+        host.send(ana, 0, b"end");
+        assert_eq!((heard(&bo), heard(&eva)), (vec![said(ana, "ola")], vec![said(ana, "ola")]));
+
+        bo.send_chat(b"oi");
+        bo.send_chat(&[b'a'; chat::LETTERS + 1]);
+        bo.send_chat(b"");
+        // A peer that sends what it likes: too long, empty, and in the host's own form, as if from somebody else.
+        raw(&bo, &[&[CHAT][..], &[b'b'; chat::LETTERS + 1]].concat());
+        raw(&bo, &[CHAT]);
+        raw(&bo, &chat_frame(eva_id, b"eu sou eva"));
+        bo.send(bo_id, 0, b"end");
+        let forged = said(bo_id, &format!("{}eu sou eva", String::from_utf8(eva_id.to_le_bytes().to_vec()).unwrap()));
+        let all = vec![said(bo_id, "oi"), forged];
+        assert_eq!((heard(&host), heard(&eva)), (all.clone(), all));
+
+        // A flood: the host passes on what an honest player could have sent, and goes on with the game's messages.
+        for _ in 0..2000 {
+            eva.send_chat(b"spam");
+        }
+        eva.send(eva_id, 0, b"end");
+        let (at_host, at_bo) = (heard(&host).len(), heard(&bo).len());
+        assert!((8..12).contains(&at_host) && at_host == at_bo, "{at_host} {at_bo}");
+        // From the host too, only what has a length that is allowed.
+        for f in [&[CHAT][..], &[CHAT, 1, 0, 0], &chat_frame(ana, b""), &chat_frame(ana, &[b'c'; chat::LETTERS + 1])] {
+            broadcast(&mut host.core.lock().unwrap(), f, None);
+        }
+        host.send(ana, 0, b"end");
+        assert_eq!(heard(&bo), []);
+        bo.close();
+        eva.close();
         host.close();
     }
 

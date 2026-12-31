@@ -9,6 +9,7 @@ use super::test_world::*;
 use super::traffic::receive_unit;
 use crate::groups::{self, List};
 use crate::layout::buildings::{Building, ClanList};
+use crate::layout::misc::SELECTION_BYTE;
 use crate::layout::players::player;
 use crate::layout::sprites::RECORD_PTRS;
 use crate::layout::units::{UnitStats, unit};
@@ -266,6 +267,25 @@ fn without_a_queue_an_order_by_hand_is_the_originals() {
     assert_eq!(trains(c), [(HOME, 0), (SECOND, 2)]);
     by_hand(c, SECOND, FIREMAN);
     assert_eq!((waits(c), of(c, HUMAN, BARRACKS).unwrap().last), (vec![], Some(2)));
+}
+
+/// In a network game an order runs some turns after the click (fix C55), and another building may be selected by then.
+#[test]
+fn a_late_order_by_hand_trains_only_what_the_building_offers() {
+    let mut b = world();
+    let c = &mut b.ctx();
+    // The sanctuary has a queue that is used and empty: the order is the queue's to run.
+    add(c, HOLY, DRUID);
+    finish(c, HOLY);
+    assert!(of(c, HUMAN, SANCTUARY).is_some_and(|q| q.units.is_empty()));
+    SELECTION_BYTE.set(c, 1);
+    c.state_mut().ahead.begin(true, 3);
+    assert!(crate::multiplayer::ahead::on(c));
+    let before = food(c);
+    by_hand(c, HOLY, SOLDIER);
+    assert_eq!((in_training(c, HUMAN, SANCTUARY), food(c)), (vec![], before));
+    by_hand(c, HOLY, DRUID);
+    assert_eq!(in_training(c, HUMAN, SANCTUARY), [(HOLY, DRUID as u8)]);
 }
 
 #[test]

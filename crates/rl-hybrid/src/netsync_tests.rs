@@ -410,3 +410,83 @@ fn the_hosts_ai_tick_carries_what_it_changed_outside_the_memory() {
     assert_eq!(sent(&mut host, &|_| {}), None);
     assert_eq!(sent(&mut host, &|c| *c.bridge.extra_mut() = Extra::default()), Some(Extra::default()));
 }
+
+/// Fix C55: the peer starts with the host's N, a repair waits for the records on their way, and nothing is left of it when
+/// the session is over.
+#[test]
+fn commands_are_sent_as_far_ahead_as_the_host_says() {
+    use rl_game::rules::{Profile, Rules};
+    let start = |rules: Rules| {
+        let (a, b): (Queue, Queue) = Default::default();
+        let (mut host, mut peer) = (copy(true, &a, &b), copy(false, &b, &a));
+        host.netsync.config.ahead = crate::pacer::Forced::parse("4");
+        for uc in [&mut host, &mut peer] {
+            uc.rules = rules;
+            end_frame(uc);
+        }
+        for uc in [&mut host, &mut peer] {
+            wr_bytes(uc, SCREEN, &[0]);
+            end_frame(uc);
+        }
+        (host, peer)
+    };
+    let (mut host, mut peer) = start(Profile::Fixed.into());
+    for uc in [&host, &peer] {
+        assert!(uc.bridge.ahead().is_on());
+        assert_eq!(uc.bridge.ahead().delay(), 4);
+    }
+    step(&mut host, &mut peer, 11);
+    assert_eq!(host.netsync.desyncs, 0);
+    peer.com.dplay = Objects::new(Leaving(Rc::new(Cell::new(0))));
+    end_frame(&mut peer);
+    assert!(!peer.bridge.ahead().is_on());
+    let (host, peer) = start(Rules::default());
+    assert!(!host.bridge.ahead().is_on() && !peer.bridge.ahead().is_on());
+}
+
+/// The time of a step is that of the setting: the program sets [`Core::frame_interval`] to nothing.
+#[test]
+fn the_first_n_covers_the_way_to_the_peer() {
+    struct Slow;
+    impl Network for Slow {
+        fn sessions(&self) -> Vec<rl_host::dplay::SessionInfo> {
+            Vec::new()
+        }
+        fn players(&self) -> Vec<(u32, String, bool)> {
+            Vec::new()
+        }
+        fn next_event(&self) -> Option<Event> {
+            None
+        }
+        fn hosting(&self) -> bool {
+            true
+        }
+        fn round_trips(&self) -> Vec<Vec<std::time::Duration>> {
+            vec![vec![std::time::Duration::from_millis(100); 3]]
+        }
+    }
+    let mut c = crate::testing::bare_core();
+    c.rules = rl_game::rules::Profile::Fixed.into();
+    c.com.dplay = Objects::new(Slow);
+    c.frame_interval = std::time::Duration::ZERO;
+    for (speed, clans, want) in [(1.0, 0, 2), (2.0, 0, 3), (1.0, 4, 3)] {
+        c.speed = speed;
+        c.netsync.ai_clans = clans;
+        assert_eq!(crate::pacer::begin(&mut c, None), want, "speed {speed}, computer clans {clans:#x}");
+        assert_eq!(c.bridge.ahead().delay(), want);
+    }
+    c.rules = Default::default();
+    assert_eq!(crate::pacer::begin(&mut c, None), 0);
+}
+
+/// Nobody waits for a host whose end is known already, though the list of players is still there.
+#[test]
+fn a_lost_session_ends_a_wait_at_once() {
+    let (_, mut peer, _, inbox) = pair();
+    assert!(in_session(&peer));
+    inbox.borrow_mut().push_back(Event::SessionLost);
+    let t0 = Instant::now();
+    assert!(!wait_for(&mut peer, "test", |_| false));
+    assert!(t0.elapsed() < WAIT / 4);
+    assert!(peer.com.dplay.is_lost(), "the game still has to hear of it");
+}

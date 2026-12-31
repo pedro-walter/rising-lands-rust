@@ -4,13 +4,16 @@
 //! host answers on, and gets the code that the host printed: only the relay can bring them together. Its
 //! line to the relay goes through a [`Line`], which holds every byte back for a while (`--delay`) and can
 //! fall silent without closing (`--vanish`), as when a cable is pulled.
+//!
+//! Without the relay, `--delay` and `--uneven` (P6-78) put a [`Line`] between the joiner and the host: [`stand_in`]
+//! answers the joiner's discovery in the host's place, with the line's port.
 
 use crate::Res;
 use rl_hybrid::relay::Code;
 use rl_relay::{Limits, Relay};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -18,29 +21,47 @@ use std::sync::mpsc::channel;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The relay's part of `mp-pair`'s options.
+/// How the two copies reach each other (`mp-pair`'s options).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RelayOpts {
-    /// Milliseconds each byte between the joiner and the relay is held back, in each direction.
-    pub delay: u64,
+pub struct LineOpts {
+    /// Not a direct pair with a slow line.
+    pub relayed: bool,
+    /// How the joiner's line holds back what goes over it, in each direction.
+    pub delay: Delay,
     /// The joiner's line falls silent once it has done so many game steps.
     pub vanish: Option<usize>,
 }
 
-/// A connection's way to the relay, in the middle of which the time passes.
+/// Milliseconds: always, and up to so many more, another number for each piece.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Delay {
+    pub always: u64,
+    pub uneven: u64,
+}
+
+impl Delay {
+    /// The delay of piece `n`: a fixed sequence without a pattern.
+    fn of(self, n: u32) -> Duration {
+        let mixed = n.wrapping_add(1).wrapping_mul(0x9e37_79b1);
+        let mixed = (mixed ^ mixed >> 15).wrapping_mul(0x85eb_ca77);
+        Duration::from_millis(self.always + (mixed ^ mixed >> 13) as u64 % (self.uneven + 1))
+    }
+}
+
+/// A connection's way to the relay or to the host, in the middle of which the time passes.
 pub struct Line {
     pub address: SocketAddr,
     silent: Arc<AtomicBool>,
 }
 
 impl Line {
-    pub fn to(relay: SocketAddr, delay: Duration) -> Res<Line> {
+    pub fn to(end: SocketAddr, delay: Delay) -> Res<Line> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let line = Line { address: listener.local_addr()?, silent: Arc::default() };
         let silent = line.silent.clone();
         thread::spawn(move || {
             for near in listener.incoming().flatten() {
-                let Ok(far) = TcpStream::connect(relay) else { continue };
+                let Ok(far) = TcpStream::connect(end) else { continue };
                 for s in [&near, &far] {
                     let _ = s.set_nodelay(true);
                 }
@@ -58,12 +79,15 @@ impl Line {
     }
 }
 
-/// Carries what `from` sends to `to`, each piece `delay` after it came.
-fn carry(mut from: TcpStream, mut to: TcpStream, delay: Duration, silent: Arc<AtomicBool>) {
+/// Carries what `from` sends to `to`, each piece `delay` after it came, in their order.
+fn carry(mut from: TcpStream, mut to: TcpStream, delay: Delay, silent: Arc<AtomicBool>) {
     let (tx, rx) = channel::<(Instant, Vec<u8>)>();
     thread::spawn(move || {
         let mut b = vec![0u8; 16 << 10];
+        let mut piece = 0;
         while let Ok(n) = from.read(&mut b) {
+            let delay = delay.of(piece);
+            piece += 1;
             // An end is a piece without bytes.
             if tx.send((Instant::now() + delay, b[..n].to_vec())).is_err() || n == 0 {
                 return;
@@ -89,6 +113,38 @@ fn carry(mut from: TcpStream, mut to: TcpStream, delay: Duration, silent: Arc<At
     });
 }
 
+/// Answers the discovery of a joiner that looks at the port answered: with the session of the host at `host`, to be
+/// joined over `line`.
+pub fn stand_in(host: SocketAddr, line: SocketAddr) -> Res<u16> {
+    let near = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let far = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    far.set_read_timeout(Some(Duration::from_millis(500)))?;
+    let port = near.local_addr()?.port();
+    thread::spawn(move || {
+        let mut b = [0u8; 2048];
+        while let Ok((n, joiner)) = near.recv_from(&mut b) {
+            if far.send_to(&b[..n], host).is_err() {
+                continue;
+            }
+            if let Ok((n, _)) = far.recv_from(&mut b)
+                && put_port(&mut b[..n], line.port()).is_some()
+            {
+                let _ = near.send_to(&b[..n], joiner);
+            }
+        }
+    });
+    Ok(port)
+}
+
+/// Puts another TCP port into a host's answer (`rl_net::net`: a mark of 5 bytes, two ids of 16, the name after its length,
+/// two dwords, the port).
+fn put_port(answer: &mut [u8], port: u16) -> Option<()> {
+    let name = 5 + 32;
+    let at = name + 1 + *answer.get(name)? as usize + 8;
+    answer.get_mut(at..at + 2)?.copy_from_slice(&port.to_le_bytes());
+    Some(())
+}
+
 /// The relay and the joiner's way to it.
 pub struct Way {
     pub relay: Relay,
@@ -96,9 +152,9 @@ pub struct Way {
 }
 
 impl Way {
-    pub fn open(o: RelayOpts) -> Res<Way> {
+    pub fn open(o: LineOpts) -> Res<Way> {
         let relay = Relay::start(TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?, Limits::default())?;
-        let line = Line::to(relay.address(), Duration::from_millis(o.delay))?;
+        let line = Line::to(relay.address(), o.delay)?;
         Ok(Way { relay, line })
     }
 
@@ -171,7 +227,7 @@ mod tests {
     #[test]
     fn a_line_delays_and_falls_silent_without_closing() {
         let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let line = Line::to(l.local_addr().unwrap(), Duration::from_millis(80)).unwrap();
+        let line = Line::to(l.local_addr().unwrap(), Delay { always: 80, uneven: 0 }).unwrap();
         let mut near = TcpStream::connect(line.address).unwrap();
         let (mut far, _) = l.accept().unwrap();
         let mut b = [0u8; 2];
@@ -191,7 +247,7 @@ mod tests {
     #[test]
     fn an_end_comes_after_what_was_sent() {
         let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let line = Line::to(l.local_addr().unwrap(), Duration::from_millis(20)).unwrap();
+        let line = Line::to(l.local_addr().unwrap(), Delay { always: 20, uneven: 5 }).unwrap();
         let mut near = TcpStream::connect(line.address).unwrap();
         let (mut far, _) = l.accept().unwrap();
         near.write_all(b"last").unwrap();
@@ -199,6 +255,38 @@ mod tests {
         let mut got = Vec::new();
         far.read_to_end(&mut got).unwrap();
         assert_eq!(got, b"last");
+    }
+
+    #[test]
+    fn an_uneven_delay_varies_between_its_ends() {
+        let d = Delay { always: 50, uneven: 50 };
+        let all: Vec<u64> = (0..200).map(|n| d.of(n).as_millis() as u64).collect();
+        assert!(all.iter().all(|m| (50..=100).contains(m)), "{all:?}");
+        assert!(all.iter().any(|m| *m < 60) && all.iter().any(|m| *m > 90), "{all:?}");
+        assert_eq!(Delay { always: 7, uneven: 0 }.of(3), Duration::from_millis(7));
+    }
+
+    #[test]
+    fn the_stand_in_gives_the_lines_port() {
+        let host = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let line: SocketAddr = (Ipv4Addr::LOCALHOST, 0x1234).into();
+        let port = stand_in(host.local_addr().unwrap(), line).unwrap();
+        let joiner = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        joiner.send_to(b"who", (Ipv4Addr::LOCALHOST, port)).unwrap();
+        let mut b = [0u8; 100];
+        let (n, from) = host.recv_from(&mut b).unwrap();
+        assert_eq!(&b[..n], b"who");
+        let mut answer = vec![7u8; 5 + 32];
+        answer.extend(b"\x02ab");
+        answer.extend([8; 8]);
+        answer.extend([1, 1, 9]);
+        host.send_to(&answer, from).unwrap();
+        let (n, _) = joiner.recv_from(&mut b).unwrap();
+        let mut want = answer.clone();
+        let at = want.len() - 3;
+        want[at..at + 2].copy_from_slice(&[0x34, 0x12]);
+        assert_eq!(b[..n], want);
+        assert_eq!(put_port(&mut [0; 40], 1), None);
     }
 
     #[test]
