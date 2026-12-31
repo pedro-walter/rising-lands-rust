@@ -1,0 +1,89 @@
+# The other copy of `barter-units-fixed.host.script`.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+225t:dbg:res all 500 0
+225t:dbg:res all 800 1
+227t:dbg:spawn 7 112 120 0
+228t:dbg:spawn 7 116 128 0
+229t:dbg:spawn 7 104 120 1
+230t:dbg:spawn 7 104 128 1
+231t:dbg:instant on
+232t:dbg:call 4454ce 1b 8 7872
+233t:dbg:call 4454ce 1c 10 8074
+234t:dbg:call 4454ce 1d 8 7864
+235t:dbg:call 4454ce 1e 10 8064
+240t:dbg:poke 508720 7864424 4
+300t:dbg:spawn 9 110 124 0
+301t:dbg:spawn 9 113 122 0
+302t:dbg:spawn 9 102 124 1
+303t:dbg:spawn 9 99 122 1
+305t:dbg:call 445b10 1f 26
+306t:dbg:call 445b10 20 27
+307t:dbg:call 445b10 21 28
+308t:dbg:call 445b10 22 29
+318t:dbg:poke 12457e00 1900580 4
+320t:dbg:poke 12457e00 2136932357 4
+322t:dbg:poke 12457e00 3 4
+450t:dbg:spawn 0 114 124 0
+451t:dbg:spawn 0 115 126 0
+452t:dbg:spawn 1 116 124 0
+453t:dbg:spawn 1 100 124 1
+454t:dbg:spawn 1 99 126 1
+455t:dbg:spawn 0 98 122 1
+460t:dbg:res all 500 0
+460t:dbg:res all 800 1
+470t:dbg:spawn 10 106 130 0
+582t:move:62,515
+586t:click:62,515
+600t:dbg:poke 12457e00 2490404 4
+602t:dbg:poke 12457e00 2555940 4
+604t:dbg:poke 12457e00 2621476 4
+606t:dbg:poke 12457e00 196624 4
+606t:dbg:poke 12457e04 41 4
+608t:dbg:poke 12457e00 3 4
+970t:dbg:peek 4e2e7c 4
+970t:dbg:peek 49cad4 24
+970t:dbg:peek 49ccfc 24
+970t:dbg:peek 1226159c 2
+970t:dbg:peek 122616b0 2
+970t:dbg:peek 122617c4 2
+970t:dbg:peek 122618d8 2
+970t:dbg:peek 122619ec 2
+970t:dbg:peek 12261b00 2
+972t:shot:$OUT/j-1.png
+976t:move:258,500
+980t:click:258,500
+992t:dbg:peek 4e2e7c 4
+992t:dbg:peek 49cad4 24
+992t:dbg:peek 49ccfc 24
+992t:dbg:peek 1226159c 2
+992t:dbg:peek 122616b0 2
+992t:dbg:peek 122617c4 2
+992t:dbg:peek 122618d8 2
+992t:dbg:peek 122619ec 2
+992t:dbg:peek 12261b00 2
+992t:dbg:peek 4e2ea8 62
+994t:shot:$OUT/j-2.png
+1870t:dbg:peek 4e2e7c 4
+1870t:dbg:peek 49cad4 24
+1870t:dbg:peek 49ccfc 24
+1870t:dbg:peek 1226159c 2
+1870t:dbg:peek 122616b0 2
+1870t:dbg:peek 122617c4 2
+1870t:dbg:peek 122618d8 2
+1870t:dbg:peek 122619ec 2
+1870t:dbg:peek 12261b00 2
+1872t:shot:$OUT/j-3.png
+1880t:quit
