@@ -1,0 +1,129 @@
+# P6-86: production queues (C56) of both players, under `fixed` with the resync off. Each has two barracks with three
+# colonists each (40, 41 the host's, 38, 39 the joiner's). A player's own orders are given on his side only, what a
+# console changes on both sides at the same step. 1 Both queue four units, which the two barracks share, and take one
+# out; 41 has a rally point. 2 The host repeats the last unit, the joiner gives orders that make no sense. 3 One
+# colonist is left in each: nothing starts, but by the host's hand on his empty queue; the joiner's queue waits for
+# stock, then for colonists. 4 They come. The host's 41 is taken down while it trains; his queue waits until
+# colonists enter the empty 40.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+200t:dbg:poke 498db4 123456789 4
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+254t:dbg:tech militar 30 0
+254t:dbg:tech militar 30 1
+255t:dbg:res all 5000 0
+255t:dbg:res all 5000 1
+257t:dbg:spawn 7 112 120 0
+258t:dbg:spawn 7 116 128 0
+259t:dbg:spawn 7 104 120 1
+260t:dbg:spawn 7 104 128 1
+261t:dbg:instant on
+262t:dbg:call 4454ce 1b 1 7872
+263t:dbg:call 4454ce 1c 1 8074
+264t:dbg:call 4454ce 1d 1 7864
+265t:dbg:call 4454ce 1e 1 8064
+330t:dbg:spawn 9 110 124 0
+331t:dbg:spawn 9 113 122 0
+332t:dbg:spawn 9 111 124 0
+333t:dbg:spawn 9 114 122 0
+334t:dbg:spawn 9 110 126 0
+335t:dbg:spawn 9 113 126 0
+336t:dbg:spawn 9 102 124 1
+337t:dbg:spawn 9 99 122 1
+338t:dbg:spawn 9 103 124 1
+339t:dbg:spawn 9 100 122 1
+340t:dbg:spawn 9 102 126 1
+341t:dbg:spawn 9 99 126 1
+345t:dbg:call 445b10 1f 28
+346t:dbg:call 445b10 20 28
+347t:dbg:call 445b10 21 28
+348t:dbg:call 445b10 22 29
+349t:dbg:call 445b10 23 29
+350t:dbg:call 445b10 24 29
+351t:dbg:call 445b10 25 26
+352t:dbg:call 445b10 26 26
+353t:dbg:call 445b10 27 26
+354t:dbg:call 445b10 28 27
+355t:dbg:call 445b10 29 27
+356t:dbg:call 445b10 2a 27
+472t:dbg:queue 40 add 0
+474t:dbg:queue 40 add 1
+476t:dbg:queue 40 add 2
+478t:dbg:queue 40 add 0
+480t:dbg:rally 41 124 120
+482t:dbg:queue 40 del 1
+486t:dbg:queue
+486t:dbg:ents
+486t:dbg:tab 4e19a0 276 70 deref
+490t:dbg:poke 49ca4c 1000000 4
+490t:dbg:poke 49cb60 1000000 4
+490t:dbg:poke 49cc74 1000000 4
+490t:dbg:poke 49cd88 1000000 4
+496t:dbg:queue
+496t:dbg:ents
+496t:dbg:tab 4e19a0 276 70 deref
+500t:dbg:queue 41 repeat on
+508t:dbg:queue
+508t:dbg:ents
+508t:dbg:tab 4e19a0 276 70 deref
+510t:dbg:poke 49ca4c 1000000 4
+510t:dbg:poke 49cb60 1000000 4
+510t:dbg:poke 49cc74 1000000 4
+510t:dbg:poke 49cd88 1000000 4
+516t:dbg:queue
+516t:dbg:ents
+516t:dbg:tab 4e19a0 276 70 deref
+518t:dbg:res all 0 1
+520t:dbg:poke 12457df0 2621442 4
+523t:dbg:poke 12457df0 65553 4
+530t:dbg:queue
+530t:dbg:ents
+530t:dbg:tab 4e19a0 276 70 deref
+534t:dbg:poke 49cc74 1000000 4
+538t:dbg:queue
+538t:dbg:ents
+538t:dbg:tab 4e19a0 276 70 deref
+540t:dbg:res all 5000 1
+541t:dbg:spawn 9 110 117 0
+542t:dbg:spawn 9 110 119 0
+543t:dbg:spawn 9 100 117 1
+544t:dbg:spawn 9 100 119 1
+546t:dbg:call 445b10 2b 29
+547t:dbg:call 445b10 2c 29
+548t:dbg:call 445b10 2d 26
+549t:dbg:call 445b10 2e 26
+640t:dbg:queue
+640t:dbg:ents
+640t:dbg:tab 4e19a0 276 70 deref
+644t:dbg:poke 49ca4c 1000000 4
+648t:dbg:queue
+648t:dbg:ents
+648t:dbg:tab 4e19a0 276 70 deref
+650t:dbg:queue 41 add 2
+653t:dbg:queue
+653t:dbg:ents
+653t:dbg:tab 4e19a0 276 70 deref
+655t:dbg:poke 12457df0 2686986 4
+665t:dbg:queue
+665t:dbg:ents
+665t:dbg:tab 4e19a0 276 70 deref
+670t:dbg:spawn 9 111 122 0
+671t:dbg:spawn 9 112 122 0
+675t:dbg:call 445b10 2f 28
+676t:dbg:call 445b10 30 28
+770t:dbg:queue
+770t:dbg:ents
+770t:dbg:tab 4e19a0 276 70 deref
+790t:quit

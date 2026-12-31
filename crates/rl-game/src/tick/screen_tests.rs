@@ -1101,6 +1101,27 @@ fn a_step_ends_the_rally_points_of_buildings_that_are_gone() {
     assert_eq!(s.ctx().state().extra.rally, [point(7)]);
 }
 
+/// Fix C56: a step of the game has a free building take the next order of its queue.
+#[test]
+fn a_step_starts_what_waits_in_a_queue() {
+    use crate::buildings::queue::Queue;
+    use crate::layout::buildings::Building;
+    let mut s = Stage::new("queue", GAME);
+    s.d.b.rules = Profile::Fixed.into();
+    let c = &mut s.ctx();
+    player(OTHER as u32).set_controller(c, 1);
+    let b = Building::at(7);
+    b.set_state(c, 5);
+    b.set_kind(c, 1);
+    b.set_owner(c, OTHER);
+    b.set_tile(c, 0x0808);
+    // Another clan's: the queue goes.
+    let queue = |clan| Queue { clan, kind: 1, units: vec![2], last: None, repeat: false };
+    c.state_mut().extra.queues = vec![queue(OTHER), queue(3)];
+    s.tick();
+    assert_eq!(s.ctx().state().extra.queues, [queue(OTHER)], "nobody inside: it waits");
+}
+
 /// Room for what arrives.
 fn room_for_messages(s: &mut Stage) {
     use crate::layout::multiplayer::{INCOMING_BUFFER, INCOMING_SIZE};

@@ -166,6 +166,8 @@ pub fn run_command(ctx: &mut Ctx, clan: u8) {
             };
             // Fix C54.
             let done = done || buildings::rally::run(ctx, clan, command, |c| [w(c, 2), w(c, 4), w(c, 6)]);
+            // Fix C56.
+            let done = done || buildings::queue::run(ctx, clan, command, |c| [w(c, 2), w(c, 4), w(c, 6)]);
             match if done { 0 } else { command } {
                 0x1 => {
                     lists::leave_all_of(ctx, clan);

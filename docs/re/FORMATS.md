@@ -59,6 +59,7 @@ checksums CRC-32.
 * Damage anywhere (cut, a wrong checksum, a tag twice, a content that is none), or a later version: all of the block is left out, with a notice; the game loads. What follows the block is not looked at. A file cut within the first 8 bytes of the block loads without a notice.
 * A content that changes its form gets a new tag.
 * `RALY`, the rally points (C54, P6-77), 8 bytes each in the order of the buildings: the building (u16), its clan (u8), what the target is (u8: 0 a tile, 1 a building), the tile (`y<<8 | x`) or the building (u16), and the tile where that building stands (u16; 0 for a tile).
+* `PROD`, the production queues (C56, P6-86), in the order of the clans and building types, one byte each: the clan, the type of building, whether it repeats (0 or 1), the type of the last unit whose training began (0xff for none), the number of units that wait (at most 20), and the type of each, the next one first. A queue that says nothing is not written.
 
 ## TBD
 `.SND/.HED` (sound banks), `RISING.INI/.RUL/.SBL`, `EVENTS.INI`, `FONTE.FNT`,

@@ -194,13 +194,18 @@ pub fn construction_step(ctx: &mut Ctx, id: u16) {
 #[port(0x4283e2, frame = 0x54, abi = "eax=kind:u8, edx=clan:u8", check = 0xf2b2_a815, clobbers = "eax, edx, eflags")]
 pub fn order_unit(ctx: &mut Ctx, kind: u8, clan: u8) {
     let id = ctx.rd16(CLAN_BUILDING.addr + clan as u32 * 2);
+    order_unit_in(ctx, id, kind, clan);
+}
+
+/// [`order_unit`] from building `id`; whether the training began.
+pub(super) fn order_unit_in(ctx: &mut Ctx, id: u16, kind: u8, clan: u8) -> bool {
     let b = Building::at(id as u32);
     let (food, stone, metal) = price(ctx, clan, kind);
     if !stock::can_afford(ctx, food, stone, metal, clan) {
-        return;
+        return false;
     }
     if !matches!(b.kind(ctx), 1 | 2 | 5 | 0xd | 0xf | 0x10 | 0x12 | 0x14) || b.training_active(ctx) != 0 {
-        return;
+        return false;
     }
     for (what, amount) in [(FOOD, food), (STONE, stone), (METAL_SCRAPS, metal)] {
         stock::take(ctx, what as u8, amount, clan as u16);
@@ -216,8 +221,8 @@ pub fn order_unit(ctx: &mut Ctx, kind: u8, clan: u8) {
         b.set_field_80(ctx, 0);
         b.set_field_82(ctx, 0);
     }
-    let id = ctx.rd16(CLAN_BUILDING.addr + clan as u32 * 2);
     // The frame is four pushes and 0x44 bytes of locals; the callee reads stale words of its own.
     let tile = free_tile_near_corner(ctx, id, b.address(), clan as u32 * 6);
     b.set_field_7c(ctx, tile as u16);
+    true
 }
