@@ -29,7 +29,7 @@ fn set_u16(m: &mut (impl AsCore + ?Sized), addr: u32, v: u16) {
     wr_bytes(m, addr, &v.to_le_bytes());
 }
 
-pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | rally [<predio> <x> <y>|<predio> no <predio>|<predio> nada] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | dp <join id [nome] | left id | lost | host | cmd de comando [args...] | msg de para bytes...> | rules [original|fixed|fixed-no-c40] | skirmish <mapa> [1-3] [easy|normal|hard|comida/pedra] [tech] [monsters] | snap | diff | save <arquivo> | help";
+pub const HELP: &str = "res <metal|comida|pedra|all> <n> [jogador] | tech [area n [jogador]] | instant [on|off] | spawn <tipo> [x y] [jogador] | tab <addr> <tam> <n> [deref] | peek <addr> [n] | poke <addr> <valor> [1|2|4] | str <addr> <texto> | clas | att <a> <b> [valor] | ally <a> <b> [0|1] | purge [jogador] | rally [<predio> <x> <y>|<predio> no <predio>|<predio> nada] | queue [<predio> add <unidade>|<predio> del <lugar>|<predio> repeat <on|off>] | owner <de> <para> [tipo] | diplo <proponente> <ia> | aiexec <jogador> [n] | grudge <vitima> <ofensor> <evento> | steal <unidade> <predio> <0-3> | call <addr> [eax edx ebx ecx] [pilha...] [esi=v] [edi=v] | dp <join id [nome] | left id | lost | host | cmd de comando [args...] | msg de para bytes...> | rules [original|fixed|fixed-no-c40] | skirmish <mapa> [1-3] [easy|normal|hard|comida/pedra] [tech] [monsters] | snap | diff | save <arquivo> | help";
 
 /// Memory snapshot taken by `snap`, for `diff` (region start, bytes).
 static SNAP: std::sync::Mutex<Vec<(u64, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
@@ -336,6 +336,51 @@ fn run_in_memory(uc: &mut (impl Console + ?Sized), line: &str) -> String {
             let me = rd_bytes(uc, rl_game::layout::players::LocalClan::BASE + 1, 1)[0];
             let regs = [me.into(), command.into(), building, what.into()];
             match uc.console_call(0x45ecd4, regs, None, None, &[value, 0]) {
+                Ok(_) => "ORDEM DADA".into(),
+                Err(e) => e,
+            }
+        }
+        // `queue <building> add <unit>`, `.. del <place>`, `.. repeat <on|off>`: changes the queue of the building's type
+        // (C56) by an order in the player's command record, as `rally` does; `queue` lists what is in training there
+        // and what waits, the next one first.
+        ["queue"] => {
+            let queues = uc.core().bridge.extra().queues.clone();
+            for q in &queues {
+                let busy = (0..BLD_SLOTS).filter_map(|id| {
+                    let b = rd_bytes(uc, BLD_TABLE + id * BLD_SIZE, 0x7c);
+                    (b[5] != 0 && b[4] == q.clan && b[8] == q.kind && b[0x74] != 0).then_some((id, b[0x7b]))
+                });
+                let busy: Vec<_> = busy.collect();
+                eprintln!("[queue] {q:?} em treino (predio, unidade): {busy:?}");
+            }
+            format!("{} FILAS", queues.len())
+        }
+        ["queue", building, what @ ..] => {
+            use rl_game::buildings::queue::{ADD, REPEAT, TAKE_OUT};
+            const USAGE: &str = "USO: queue [<predio> add <unidade>|<predio> del <lugar>|<predio> repeat <on|off>]";
+            let Some(building) = building.parse::<u32>().ok().filter(|&n| n < BLD_SLOTS) else { return USAGE.into() };
+            let me = rd_bytes(uc, rl_game::layout::players::LocalClan::BASE + 1, 1)[0];
+            let kind = rd_bytes(uc, BLD_TABLE + building * BLD_SIZE + 8, 1)[0];
+            let n = |s: &str| s.parse::<u8>().ok();
+            let (command, words) = match what {
+                ["add", unit] if n(unit).is_some() => (ADD, [building, n(unit).unwrap().into(), 0]),
+                ["del", place] if n(place).is_some() => {
+                    let place = n(place).unwrap();
+                    let queues = &uc.core().bridge.extra().queues;
+                    let queue = queues.iter().find(|q| (q.clan, q.kind) == (me, kind));
+                    let Some(&unit) = queue.and_then(|q| q.units.get(place as usize)) else {
+                        return "NADA NESSE LUGAR".into();
+                    };
+                    (TAKE_OUT, [kind.into(), place.into(), unit.into()])
+                }
+                ["repeat", on @ ("on" | "off")] => (REPEAT, [kind.into(), (*on == "on").into(), 0]),
+                _ => return USAGE.into(),
+            };
+            if !uc.core().rules.has(rl_game::rules::Fix::C56) {
+                return "SO COM AS REGRAS CORRIGIDAS".into();
+            }
+            let regs = [me.into(), command.into(), words[0], words[1]];
+            match uc.console_call(0x45ecd4, regs, None, None, &[words[2], 0]) {
                 Ok(_) => "ORDEM DADA".into(),
                 Err(e) => e,
             }
@@ -963,6 +1008,40 @@ mod tests {
         }
         assert!(m.calls.is_empty());
         assert_eq!(run(&mut m, "rally"), "0 PONTOS DE ENCONTRO");
+    }
+
+    #[test]
+    fn queue_gives_the_order_of_a_click() {
+        use rl_game::buildings::queue::Queue;
+        use rl_game::layout::players::LocalClan;
+        let mut m = game();
+        m.core_mut().rules = Rules::default();
+        assert_eq!(run(&mut m, "queue 7 add 2"), "SO COM AS REGRAS CORRIGIDAS");
+        m.core_mut().rules = Rules::parse("fixed").unwrap();
+        wr_bytes(&mut m, LocalClan::BASE + 1, &[1]);
+        wr_bytes(&mut m, BLD_TABLE + 7 * BLD_SIZE + 8, &[0xd]);
+        let queue = |clan, units: &[u8]| Queue { clan, kind: 0xd, units: units.to_vec(), last: None, repeat: false };
+        m.core_mut().bridge.extra_mut().queues = vec![queue(0, &[3, 3, 3]), queue(1, &[3, 0x19])];
+        let cases = [
+            ("queue 7 add 2", [1, 0x2d, 7, 2], [0, 0]),
+            ("queue 7 del 1", [1, 0x2e, 0xd, 1], [0x19, 0]),
+            ("queue 7 repeat on", [1, 0x2f, 0xd, 1], [0, 0]),
+            ("queue 7 repeat off", [1, 0x2f, 0xd, 0], [0, 0]),
+        ];
+        for (line, regs, stack) in cases {
+            m.calls.clear();
+            assert_eq!(run(&mut m, line), "ORDEM DADA", "{line}");
+            let [call] = &m.calls[..] else { panic!("{line}") };
+            assert_eq!((call.target, call.regs, &call.stack[..]), (0x45ecd4, regs, &stack[..]), "{line}");
+        }
+        m.calls.clear();
+        assert_eq!(run(&mut m, "queue 7 del 2"), "NADA NESSE LUGAR");
+        for line in ["queue 7", "queue 1000 add 1", "queue 7 add 256", "queue 7 add", "queue 7 repeat", "queue x del 1"]
+        {
+            assert!(run(&mut m, line).starts_with("USO"), "{line}");
+        }
+        assert!(m.calls.is_empty());
+        assert_eq!(run(&mut m, "queue"), "2 FILAS");
     }
 
     #[test]

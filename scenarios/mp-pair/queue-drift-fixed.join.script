@@ -1,0 +1,78 @@
+# The other copy of `queue-drift-fixed.host.script`.
+env RL_RULES=fixed
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:move:400,321
+116t:click:400,321
+130t:wait:sessions 1
+200t:move:312,362
+205t:click:312,362
+220t:wait:steps 40
+224t:dbg:tech militar 30 0
+224t:dbg:tech militar 30 1
+225t:dbg:res all 5000 0
+225t:dbg:res all 5000 1
+227t:dbg:spawn 7 112 120 0
+228t:dbg:spawn 7 116 128 0
+229t:dbg:spawn 7 104 120 1
+230t:dbg:spawn 7 104 128 1
+231t:dbg:instant on
+232t:dbg:call 4454ce 1b 1 7872
+233t:dbg:call 4454ce 1c 1 8074
+234t:dbg:call 4454ce 1d 1 7864
+235t:dbg:call 4454ce 1e 1 8064
+300t:dbg:spawn 9 110 124 0
+301t:dbg:spawn 9 113 122 0
+302t:dbg:spawn 9 111 124 0
+303t:dbg:spawn 9 114 122 0
+304t:dbg:spawn 9 110 126 0
+305t:dbg:spawn 9 113 126 0
+306t:dbg:spawn 9 102 124 1
+307t:dbg:spawn 9 99 122 1
+308t:dbg:spawn 9 103 124 1
+309t:dbg:spawn 9 100 122 1
+310t:dbg:spawn 9 102 126 1
+311t:dbg:spawn 9 99 126 1
+315t:dbg:call 445b10 1f 28
+316t:dbg:call 445b10 20 28
+317t:dbg:call 445b10 21 28
+318t:dbg:call 445b10 22 29
+319t:dbg:call 445b10 23 29
+320t:dbg:call 445b10 24 29
+321t:dbg:call 445b10 25 26
+322t:dbg:call 445b10 26 26
+323t:dbg:call 445b10 27 26
+324t:dbg:call 445b10 28 27
+325t:dbg:call 445b10 29 27
+326t:dbg:call 445b10 2a 27
+440t:dbg:res all 0 0
+442t:dbg:queue 39 add 1
+444t:dbg:queue 39 add 0
+446t:dbg:queue 39 add 8
+448t:dbg:queue 39 add 2
+452t:dbg:queue
+452t:dbg:ents
+452t:dbg:tab 4e19a0 276 70 deref
+515t:dbg:queue
+515t:dbg:ents
+515t:dbg:tab 4e19a0 276 70 deref
+520t:dbg:queue 39 add 1
+530t:dbg:poke 49ca4c 1000000 4
+530t:dbg:poke 49cb60 1000000 4
+530t:dbg:poke 49cc74 1000000 4
+530t:dbg:poke 49cd88 1000000 4
+536t:dbg:queue
+536t:dbg:ents
+536t:dbg:tab 4e19a0 276 70 deref
+540t:dbg:poke 49ca4c 1000000 4
+540t:dbg:poke 49cb60 1000000 4
+540t:dbg:poke 49cc74 1000000 4
+540t:dbg:poke 49cd88 1000000 4
+546t:dbg:queue
+546t:dbg:ents
+546t:dbg:tab 4e19a0 276 70 deref
+610t:quit

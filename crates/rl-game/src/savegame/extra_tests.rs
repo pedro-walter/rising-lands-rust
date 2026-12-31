@@ -14,12 +14,25 @@ fn point(building: u16) -> Rally {
 
 /// So many points that they are longer than a piece of the writer.
 fn many() -> Extra {
-    Extra { rally: (0..700).map(point).collect() }
+    Extra { rally: (0..700).map(point).collect(), ..Extra::default() }
 }
 
 fn some() -> Extra {
     let inside = Rally { building: 0x102, clan: 3, target: Target::Building { id: 9, tile: 0x708 } };
-    Extra { rally: vec![point(7), inside] }
+    Extra { rally: vec![point(7), inside], ..Extra::default() }
+}
+
+fn queue(clan: u8, kind: u8, units: &[u8], last: Option<u8>, repeat: bool) -> Queue {
+    Queue { clan, kind, units: units.to_vec(), last, repeat }
+}
+
+fn queues() -> Extra {
+    let queues = vec![
+        queue(0, 1, &[2, 0, 8], None, false),
+        queue(0, 0x10, &[], Some(10), true),
+        queue(3, 1, &[1], Some(2), true),
+    ];
+    Extra { queues, ..some() }
 }
 
 /// The form is the one of the notes: an old file has to load for ever.
@@ -36,7 +49,7 @@ fn the_block_has_this_form() {
 
 #[test]
 fn what_is_written_is_read_again() {
-    for e in [Extra::default(), some(), many()] {
+    for e in [Extra::default(), some(), many(), queues()] {
         let mut b = e.to_bytes();
         assert_eq!(Extra::from_bytes(&b), Ok((e.clone(), vec![])));
         b.extend(b"something behind it");
@@ -66,7 +79,7 @@ fn block(version: u32, sections: &[(&Tag, &[u8])]) -> Vec<u8> {
 #[test]
 fn an_unknown_section_is_passed_over_and_a_wrong_one_is_damage() {
     let test: (&Tag, &[u8]) = (b"RALY", &[4, 0, 1, 0, 6, 5, 0, 0]);
-    let want = Extra { rally: vec![point(4)] };
+    let want = Extra { rally: vec![point(4)], ..Extra::default() };
     let b = block(1, &[(b"NEW1", b"whatever"), test, (b"NEW2", b"")]);
     assert_eq!(Extra::from_bytes(&b), Ok((want, vec![*b"NEW1", *b"NEW2"])));
     // Whole, but not what such a section has: cut, an unknown target, a building or clan that cannot be, a tile with
@@ -86,6 +99,53 @@ fn an_unknown_section_is_passed_over_and_a_wrong_one_is_damage() {
     assert_eq!(Extra::from_bytes(&block(1, &[test, test])), Err(LeftOut::Damaged));
     // A later form is not guessed at.
     assert_eq!(Extra::from_bytes(&block(2, &[test])), Err(LeftOut::Later(2)));
+}
+
+#[test]
+fn the_queues_have_this_form_and_no_other() {
+    let b = queues().to_bytes();
+    let at = 32 + 16;
+    assert_eq!(b[at..at + 8], *b"PROD\x13\0\0\0");
+    assert_eq!(b[at + 12..], [0, 1, 0, 0xff, 3, 2, 0, 8, 0, 0x10, 1, 10, 0, 3, 1, 1, 2, 1, 1]);
+    let full = [&[0, 1, 0, 0xff, 20][..], &[2; 20]].concat();
+    let longer = [&[0, 1, 0, 0xff, 21][..], &[2; 21]].concat();
+    assert!(Extra::from_bytes(&block(1, &[(b"PROD", &full)])).is_ok());
+    // Cut (twice), too long, a clan or type that cannot be, a unit not made there (twice), an odd switch, nothing in
+    // it, the same queue twice, not in order.
+    let wrong: [&[u8]; 11] = [
+        &[0, 1, 0, 0xff],
+        &[0, 1, 0, 0xff, 2, 2],
+        &longer,
+        &[4, 1, 0, 0xff, 1, 2],
+        &[0, 5, 0, 0xff, 1, 0xb],
+        &[0, 1, 0, 0xff, 1, 5],
+        &[0, 1, 0, 5, 1, 1],
+        &[0, 1, 2, 0xff, 1, 1],
+        &[0, 1, 0, 0xff, 0],
+        &[0, 1, 1, 0xff, 0, 0, 1, 1, 0xff, 0],
+        &[1, 1, 1, 0xff, 0, 0, 1, 1, 0xff, 0],
+    ];
+    for data in wrong {
+        assert_eq!(Extra::from_bytes(&block(1, &[(b"PROD", data)])), Err(LeftOut::Damaged), "{data:?}");
+    }
+}
+
+/// A saved game brings the queues back, and one from before there were any has none.
+#[test]
+fn queues_come_back_with_a_saved_game() {
+    let mut d = game_disk("extra-queues");
+    d.b.rules = Rules::from(Profile::Fixed);
+    let c = &mut d.b.ctx();
+    play_on(c);
+    c.state_mut().extra = some();
+    save_game(c, 1);
+    c.state_mut().extra = queues();
+    save_game(c, 2);
+    for (slot, want) in [(1, some()), (2, queues()), (1, some())] {
+        (0..4).for_each(|clan| Storage::at(clan).set_capacity(c, 100));
+        load_game(c, slot);
+        assert_eq!(c.state().extra, want, "{slot}");
+    }
 }
 
 const PROFILES: [Profile; 2] = [Profile::Original, Profile::Fixed];
@@ -149,7 +209,7 @@ fn a_game_loads_whatever_stands_behind_it() {
         for (i, (behind, extra, left_out)) in cases.into_iter().enumerate() {
             d.put("SAVE1.SAV", &[&plain[..], behind].concat());
             // The game before had something else.
-            d.b.ctx().state_mut().extra = Extra { rally: vec![point(1)] };
+            d.b.ctx().state_mut().extra = Extra { rally: vec![point(1)], ..Extra::default() };
             d.b.left_out.clear();
             let c = &mut d.b.ctx();
             (0..4).for_each(|clan| Storage::at(clan).set_capacity(c, 100));
@@ -179,7 +239,7 @@ fn the_point_of_an_empty_building_comes_back() {
     b.set_kind(c, 1);
     b.set_state(c, 5);
     b.set_owner(c, 200);
-    c.state_mut().extra = Extra { rally: vec![point(7)] };
+    c.state_mut().extra = Extra { rally: vec![point(7)], ..Extra::default() };
     save_game(c, 1);
     c.state_mut().extra = Extra::default();
     b.set_owner(c, 2);

@@ -324,7 +324,8 @@ fn the_hashes_see_what_is_not_in_memory() {
     let mut c = traced_core();
     let hashes = |c: &Core| [state_hash(c), shared_hash(c)];
     let none = hashes(&c);
-    let queue = |building| Extra { rally: vec![Rally { building, clan: 0, target: Target::Tile(1) }] };
+    let queue =
+        |building| Extra { rally: vec![Rally { building, clan: 0, target: Target::Tile(1) }], ..Extra::default() };
     *c.bridge.extra_mut() = queue(1);
     let one = hashes(&c);
     // Also while guest memory holds the truth, as when a frame is hashed.

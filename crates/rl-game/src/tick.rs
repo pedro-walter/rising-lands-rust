@@ -543,6 +543,7 @@ fn step(ctx: &mut Ctx, entry: &Entry) {
     census::recount(ctx, entry.ebp);
     buildings::pass::tick_pass(ctx);
     buildings::rally::step(ctx);
+    buildings::queue::step(ctx);
     research::lab_tick(ctx);
     players::pair_flags_tick(ctx);
     misc::periodic_tick(ctx);

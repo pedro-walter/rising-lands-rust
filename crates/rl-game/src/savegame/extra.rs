@@ -8,6 +8,7 @@
 //!
 //! A new section: a field of [`Extra`] and a line in [`SECTIONS`].
 
+use crate::buildings::queue::Queue;
 use crate::buildings::rally::{Rally, Target};
 use crate::layout::buildings::Building;
 use crate::layout::misc::SLOT_FILE_PTRS;
@@ -30,6 +31,8 @@ pub type Tag = [u8; 4];
 pub struct Extra {
     /// The rally points of the players' buildings (fix C54), in the order of the buildings.
     pub rally: Vec<Rally>,
+    /// The production queues of the players (fix C56), in the order of the clans and building types.
+    pub queues: Vec<Queue>,
 }
 
 /// How a part of [`Extra`] becomes a section and comes back.
@@ -41,7 +44,10 @@ struct Section {
     read: fn(&mut Extra, &[u8]) -> Option<()>,
 }
 
-const SECTIONS: [Section; 1] = [Section { tag: *b"RALY", write: write_rally, read: read_rally }];
+const SECTIONS: [Section; 2] = [
+    Section { tag: *b"RALY", write: write_rally, read: read_rally },
+    Section { tag: *b"PROD", write: write_queues, read: read_queues },
+];
 
 /// Eight bytes for each point: the building, the clan, 0 for a tile or 1 for a building, the tile or the building,
 /// and the tile that this building stands at (0 for a tile).
@@ -74,6 +80,33 @@ fn read_rally(e: &mut Extra, data: &[u8]) -> Option<()> {
             return None;
         }
         e.rally.push(Rally { building, clan, target });
+    }
+    Some(())
+}
+
+/// For each queue the clan, the type of building, whether it repeats, the last unit's type (0xff for none), the number
+/// of units that wait and the type of each.
+fn write_queues(e: &Extra) -> Vec<u8> {
+    let mut out = Vec::new();
+    for q in &e.queues {
+        out.extend([q.clan, q.kind, q.repeat as u8, q.last.unwrap_or(0xff), q.units.len() as u8]);
+        out.extend(&q.units);
+    }
+    out
+}
+
+fn read_queues(e: &mut Extra, mut data: &[u8]) -> Option<()> {
+    while !data.is_empty() {
+        let (&[clan, kind, repeat, last, n], rest) = data.split_first_chunk::<5>()?;
+        let (units, rest) = rest.split_at_checked(n as usize)?;
+        let last = Some(last).filter(|&u| u != 0xff);
+        let q = Queue { clan, kind, units: units.to_vec(), last, repeat: repeat == 1 };
+        let in_order = e.queues.last().is_none_or(|p| (p.clan, p.kind) < (clan, kind));
+        if repeat > 1 || !in_order || !q.is_sound() {
+            return None;
+        }
+        e.queues.push(q);
+        data = rest;
     }
     Some(())
 }

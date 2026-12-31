@@ -1,0 +1,82 @@
+# P6-86: production queues (C56) that drift: on the joiner's machine the host's clan has no stock, so that his queue
+# waits there while it trains here. The check finds it and the resync repairs the stock, the barracks and the queue;
+# then both go on. Buildings and colonists as in `queue-fixed`.
+env RL_RULES=fixed
+expect resync
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+200t:dbg:poke 498db4 123456789 4
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+254t:dbg:tech militar 30 0
+254t:dbg:tech militar 30 1
+255t:dbg:res all 5000 0
+255t:dbg:res all 5000 1
+257t:dbg:spawn 7 112 120 0
+258t:dbg:spawn 7 116 128 0
+259t:dbg:spawn 7 104 120 1
+260t:dbg:spawn 7 104 128 1
+261t:dbg:instant on
+262t:dbg:call 4454ce 1b 1 7872
+263t:dbg:call 4454ce 1c 1 8074
+264t:dbg:call 4454ce 1d 1 7864
+265t:dbg:call 4454ce 1e 1 8064
+330t:dbg:spawn 9 110 124 0
+331t:dbg:spawn 9 113 122 0
+332t:dbg:spawn 9 111 124 0
+333t:dbg:spawn 9 114 122 0
+334t:dbg:spawn 9 110 126 0
+335t:dbg:spawn 9 113 126 0
+336t:dbg:spawn 9 102 124 1
+337t:dbg:spawn 9 99 122 1
+338t:dbg:spawn 9 103 124 1
+339t:dbg:spawn 9 100 122 1
+340t:dbg:spawn 9 102 126 1
+341t:dbg:spawn 9 99 126 1
+345t:dbg:call 445b10 1f 28
+346t:dbg:call 445b10 20 28
+347t:dbg:call 445b10 21 28
+348t:dbg:call 445b10 22 29
+349t:dbg:call 445b10 23 29
+350t:dbg:call 445b10 24 29
+351t:dbg:call 445b10 25 26
+352t:dbg:call 445b10 26 26
+353t:dbg:call 445b10 27 26
+354t:dbg:call 445b10 28 27
+355t:dbg:call 445b10 29 27
+356t:dbg:call 445b10 2a 27
+472t:dbg:queue 40 add 0
+474t:dbg:queue 40 add 1
+476t:dbg:queue 40 add 2
+478t:dbg:queue 40 add 0
+482t:dbg:queue
+482t:dbg:ents
+482t:dbg:tab 4e19a0 276 70 deref
+545t:dbg:queue
+545t:dbg:ents
+545t:dbg:tab 4e19a0 276 70 deref
+550t:dbg:queue 40 repeat on
+560t:dbg:poke 49ca4c 1000000 4
+560t:dbg:poke 49cb60 1000000 4
+560t:dbg:poke 49cc74 1000000 4
+560t:dbg:poke 49cd88 1000000 4
+566t:dbg:queue
+566t:dbg:ents
+566t:dbg:tab 4e19a0 276 70 deref
+570t:dbg:poke 49ca4c 1000000 4
+570t:dbg:poke 49cb60 1000000 4
+570t:dbg:poke 49cc74 1000000 4
+570t:dbg:poke 49cd88 1000000 4
+576t:dbg:queue
+576t:dbg:ents
+576t:dbg:tab 4e19a0 276 70 deref
+640t:quit

@@ -86,7 +86,7 @@ ADDRESSES = {
     ("buildings/crew.rs", "step"): (1, JUNK),
     ("buildings/crew.rs", "finish"): (1, JUNK),
     ("buildings/events.rs", "remove_building"): (1, JUNK),
-    ("buildings/orders.rs", "order_unit"): (1, JUNK),
+    ("buildings/orders.rs", "order_unit_in"): (1, JUNK),
     ("buildings/traffic.rs", "finish_training"): (1, JUNK),
     ("buildings/training.rs", "feed_group_units"): (2, JUNK),
     ("buildings/kind_step.rs", "fire"): (1, "left over in ESI: an offset of the shot for a facing that is none, as in the original"),

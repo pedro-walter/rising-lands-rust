@@ -90,13 +90,13 @@ fn stands(ctx: &Ctx, b: Building) -> bool {
 }
 
 /// Whether `building` stands and is `clan`'s, and `clan` a player's.
-fn is_of(ctx: &mut Ctx, building: u16, clan: u8) -> bool {
+pub(super) fn is_of(ctx: &mut Ctx, building: u16, clan: u8) -> bool {
     let b = Building::at(building as u32);
     stands(ctx, b) && b.owner(ctx) == clan && players::controller(ctx, clan) == CONTROLLER_HUMAN
 }
 
 /// Whether `building` stands and nobody is in it.
-fn is_empty(ctx: &Ctx, building: u16) -> bool {
+pub(super) fn is_empty(ctx: &Ctx, building: u16) -> bool {
     let b = Building::at(building as u32);
     stands(ctx, b) && b.owner(ctx) == NOBODY
 }

@@ -519,7 +519,7 @@ fn a_checkpoint_and_an_autosave_have_the_data_of_ours() {
     use rl_game::buildings::rally::{Rally, Target};
     use rl_game::savegame::extra::Extra;
     let mut r = run("own-data");
-    let extra = Extra { rally: vec![Rally { building: 3, clan: 0, target: Target::Tile(0x506) }] };
+    let extra = Extra { rally: vec![Rally { building: 3, clan: 0, target: Target::Tile(0x506) }], ..Extra::default() };
     let read = |r: &Run| -> Vec<Option<Extra>> {
         let mut v = Campaign::automatic(&r.user).saves(&r.user);
         v.sort_by_key(|s| s.kind);

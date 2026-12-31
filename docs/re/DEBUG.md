@@ -16,6 +16,7 @@ mission 1 briefing shows, and the game loads that map; checked for missions 3, 5
 | `peek <hex> [n]`, `poke <hex> <v> [1\|2\|4]` | read/write guest memory |
 | `str <hex> <text>` | writes `text` (words joined by one space) and a 0 at that address, e.g. a path to pass to `call` |
 | `rally`, `rally <building> <x> <y>`, `rally <building> no <building>`, `rally <building> nada` | lists the rally points (C54, `fixed`), sets the one of a building of yours to a tile or a building, clears it; the order goes through your command record, so in a network game to everyone |
+| `queue`, `queue <building> add <unit type>`, `queue <building> del <place>`, `queue <building> repeat <on\|off>` | lists the production queues (C56, `fixed`) with what is in training and what waits; puts a unit in the queue of the building's type, takes out the one at a place (from 0), switches the repeat; the order goes through your command record, as with `rally`, one a step |
 | `clas` | the four player records: controller, ally mask (each clan has its own bit), attitude towards each clan |
 | `att <a> <b> [v]`, `ally <a> <b> [0\|1]` | read/set how much clan `a` likes `b` (-50..50), and clan `a`'s own ally bit for `b` |
 | `grudge <a> <b> <event>` | fire one of the 22 goodwill events (`a` feels it, `b` caused it); see `docs/AI.md` |

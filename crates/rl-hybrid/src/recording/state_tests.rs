@@ -71,7 +71,10 @@ fn fill(core: &mut Core) {
         mark_ground: [vec![1], vec![2, 2], vec![]],
         stuck_tasks: vec![4, 5],
         network_map: Game::Skirmish,
-        extra: Extra { rally: vec![Rally { building: 7, clan: 0, target: Target::Building { id: 2, tile: 0x102 } }] },
+        extra: Extra {
+            rally: vec![Rally { building: 7, clan: 0, target: Target::Building { id: 2, tile: 0x102 } }],
+            ..Extra::default()
+        },
     });
     core.bridge.state_mut().rng.seed = 0x1234;
 }
