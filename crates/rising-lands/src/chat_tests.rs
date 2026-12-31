@@ -415,11 +415,13 @@ fn it_is_drawn_beside_the_barter_screen_and_above_the_messages() {
     }
     chat.open(&core);
     for look in looks() {
-        for (w, h, tiles) in [(800, 600, 17), (640, 480, 13)] {
+        // Two lines of a production queue's row (P6-87) lift it.
+        for (w, h, tiles, row) in [(800, 600, 17, 0), (640, 480, 13, 0), (800, 600, 17, 64), (640, 480, 13, 64)] {
             VIEW_H.set(&mut core, tiles);
+            core.queue_row = row;
             let rgba = draw(&look, w, h, |pen| chat.draw(pen, &core, t));
             let top = messages_top(&core);
-            assert_eq!(top, i32::from(tiles) * 32 - 48);
+            assert_eq!(top, i32::from(tiles) * 32 - 48 - i32::from(row));
             let drawn: Vec<(i32, i32)> =
                 (0..w * h).filter(|i| rgba[i * 4 + 3] != 0).map(|i| ((i % w) as i32, (i / w) as i32)).collect();
             assert!(!drawn.is_empty());

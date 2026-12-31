@@ -2,6 +2,7 @@
 
 pub mod group_press;
 pub(crate) mod map_zone;
+mod queue_row;
 pub(crate) mod rally_point;
 mod slot_row;
 pub(crate) mod target;
@@ -14,8 +15,8 @@ use crate::layout::TICK_COUNTER;
 use crate::layout::map::{MAP_HEIGHT, MAP_WIDTH, SCROLL_FLAG, SCROLL_X, SCROLL_Y, VIEW_H, VIEW_W, VIEW_X, VIEW_Y};
 use crate::layout::misc::{
     ANIM_TICK, ARROW_FRAME, ARROW_TILE, BYTE_4E05AA, BYTE_4E05AB, DIGIT_KEY, INFO_PANEL_ON, MINIMAP_DRAG, MOUSE_B_FLAG,
-    PANEL_COUNTERS, POINTER_BASE, POINTER_EXTRA, POINTER_OFFSET, POINTER_ZONE, SELECTING, STEP_COUNT, STEP_KEY,
-    STEP_LIMIT, STEP_VALUE, WINDOW_DRAG,
+    MOUSE_C_FLAG, PANEL_COUNTERS, POINTER_BASE, POINTER_EXTRA, POINTER_OFFSET, POINTER_ZONE, SELECTING, STEP_COUNT,
+    STEP_KEY, STEP_LIMIT, STEP_VALUE, WINDOW_DRAG,
 };
 use crate::layout::sprites::POINT_DRIFT;
 use crate::layout::trade::CLICK_FLAG;
@@ -187,6 +188,7 @@ pub fn handle(ctx: &mut Resumable, clan: u8) {
         POINTER_BASE.set(ctx, base.wrapping_add(8));
     }
     find_zone(ctx);
+    let queued = queue_row::find(ctx, clan);
     if DIGIT_KEY.get(ctx) != 0 {
         digit(ctx, clan);
     }
@@ -199,6 +201,7 @@ pub fn handle(ctx: &mut Resumable, clan: u8) {
     let on_button = rally_point::handle(ctx, clan);
     match POINTER_ZONE.get(ctx) {
         _ if on_button => {}
+        0xb if let Some(cell) = queued => queue_row::handle(ctx, clan, cell),
         0 => map_zone::handle(ctx, &mut input),
         zone @ 1..=8 => edge_zone(ctx, zone),
         0xa => minimap_zone(ctx, &input),
@@ -419,6 +422,8 @@ fn window_zone(ctx: &mut Ctx, clan: u8) {
 
 #[cfg(test)]
 mod map_tests;
+#[cfg(test)]
+mod queue_row_tests;
 #[cfg(test)]
 mod rally_point_tests;
 #[cfg(test)]

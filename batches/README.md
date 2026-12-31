@@ -145,6 +145,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-80 | Rally points: the owner's answers (done; C54) | P6-77 | opus |
 | P6-85 | Rally points on the screen, part B of P6-49 (done; C54) | P6-80 | opus |
 | P6-86 | Production queues without a look, part C of P6-49 (done; C56) | P6-77, P6-80 | opus |
+| P6-87 | Production queues on the screen (C56, part D of P6-49) (done; C56) | P6-85, P6-86 | opus |
 | P6-88 | Faults of network games seen in P6-78 and P6-84 (claimed) | P6-78, P6-84 | opus |
 | P6-70 | Recordings that can be shared, and played by any version (open; plan reviewed, waits for the owner's start) | P6-46 | opus |
 | P6-81 | A free view while watching a recording (open; waits for the owner's start) | P6-70 | opus |

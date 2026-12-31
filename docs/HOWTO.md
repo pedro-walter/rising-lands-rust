@@ -117,6 +117,11 @@ Rally points (rules `fixed`, C54): select a building of yours that trains units 
 flag behind the portraits in the panel or press R, then click the place on the map where its new units shall go. A farm can also send its colonists into a building of
 yours or an empty one. A click on the building itself takes the point away; the right button cancels. The dots and the flag show while the building is selected.
 
+Production queues (rules `fixed`, C56): select a building that trains units (not a farm) and click a portrait in the panel once for each unit, up to 20, also while it
+trains or before you can pay. All your buildings of that type share the queue. It shows above the bar: first what is in training, with its progress, then what waits; the number on
+a big portrait is how many of that unit wait. A right click on a small waiting portrait takes it out. The button with four arrows, left of the row, repeats the
+last unit once the queue is empty: bright with its lamp lit is on.
+
 | variable | meaning |
 |---|---|
 | `RL_FPS` | game ticks per second (default 30) |

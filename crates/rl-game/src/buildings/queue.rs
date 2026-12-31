@@ -59,6 +59,14 @@ pub fn makes(kind: u8) -> &'static [u8] {
     }
 }
 
+/// The type of building `id`, if `clan` has it and its type has a queue that he can use now.
+pub fn usable(ctx: &mut Ctx, id: u16, clan: u8) -> Option<u8> {
+    if !ctx.rules().has(Fix::C56) || id as u32 >= Building::COUNT || !is_of(ctx, id, clan) {
+        return None;
+    }
+    Some(Building::at(id as u32).kind(ctx)).filter(|&kind| !makes(kind).is_empty())
+}
+
 impl Queue {
     fn key(&self) -> (u8, u8) {
         (self.clan, self.kind)

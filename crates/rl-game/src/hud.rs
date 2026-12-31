@@ -183,9 +183,12 @@ pub fn draw_panel_counters(ctx: &mut Ctx) {
 
 pub mod info;
 pub mod panels;
+pub mod queue_row;
 pub mod rally;
 pub mod view_marks;
 
+#[cfg(test)]
+mod queue_row_tests;
 #[cfg(test)]
 mod rally_tests;
 #[cfg(test)]

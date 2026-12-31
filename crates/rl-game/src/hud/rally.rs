@@ -12,7 +12,7 @@ use crate::input::rally_point::aim_at;
 use crate::layout::TICK_COUNTER;
 use crate::layout::map::{SCROLL_X, SCROLL_Y, VIEW_X, VIEW_Y};
 use crate::layout::misc::{POINTER_ZONE, STEP_BOX_SHOWN, STEP_KEY};
-use crate::layout::sprites::VIEW_RECT;
+use crate::layout::sprites::{VIEW_LIMITS, VIEW_RECT};
 use crate::layout::units::LIST_OWNER;
 use crate::misc::small::button_at;
 use crate::port::{Ctx, Mem};
@@ -80,6 +80,21 @@ fn place(ctx: &mut Ctx, clan: u8, building: u16) -> Place {
     if used < SLOTS { Place::Slot(used) } else { Place::Beside }
 }
 
+/// How much higher the panel is on the screen than it is drawn: the smaller screen shows it below its smaller view.
+fn panel_shift(ctx: &Ctx) -> u16 {
+    if ctx.rd16(VIEW_LIMITS) == 0x280 { 0x80 } else { 0 }
+}
+
+/// Draws with the limits of the whole picture: on the smaller screen the panel is drawn outside of the screen's.
+fn on_whole_picture(ctx: &mut Ctx, draw: impl FnOnce(&mut Ctx)) {
+    let limits = [ctx.rd16(VIEW_LIMITS), ctx.rd16(VIEW_LIMITS + 2)];
+    ctx.wr16(VIEW_LIMITS, 0x320);
+    ctx.wr16(VIEW_LIMITS + 2, 0x258);
+    draw(ctx);
+    ctx.wr16(VIEW_LIMITS, limits[0]);
+    ctx.wr16(VIEW_LIMITS + 2, limits[1]);
+}
+
 /// Whether the pointer is on the button.
 pub fn on_button(ctx: &mut Ctx, clan: u8) -> bool {
     // Zone 0xb is the whole panel.
@@ -92,6 +107,7 @@ pub fn on_button(ctx: &mut Ctx, clan: u8) -> bool {
         Place::Slot(i) => button_at(ctx, x, y) as u16 == i,
         Place::Beside => {
             let ((left, top), (w, h)) = (BESIDE, BESIDE_SIZE);
+            let top = top - panel_shift(ctx);
             (left..left + w).contains(&x) && (top..top + h).contains(&y)
         }
     }
@@ -121,8 +137,10 @@ pub fn draw_beside_row(ctx: &mut Ctx) {
     let Some(id) = building(ctx, clan) else { return };
     if place(ctx, clan, id) == Place::Beside {
         let ((x, y), (w, h)) = (BESIDE, BESIDE_SIZE);
-        sprites::outline_rect(ctx, x, y, x + w - 1, y + h - 1, DARK, 0);
-        sprites::outline_rect(ctx, x + 1, y + 1, x + w - 2, y + h - 2, FRAME_LINE, 0);
+        on_whole_picture(ctx, |ctx| {
+            sprites::outline_rect(ctx, x, y, x + w - 1, y + h - 1, DARK, 0);
+            sprites::outline_rect(ctx, x + 1, y + 1, x + w - 2, y + h - 2, FRAME_LINE, 0);
+        });
         let armed = CURSOR_MODE.get(ctx) == MODE;
         draw_face(ctx, x, armed);
     }
@@ -206,13 +224,15 @@ pub fn draw_tip(ctx: &mut Ctx, x: u16, y: u16) {
     }
     let clan = LIST_OWNER.get(ctx);
     let Some(home) = building(ctx, clan) else { return };
-    if !on_button(ctx, clan) && !matches!(aimed(ctx, clan, home), Some(Aim::Ground(_))) {
+    let on_button = on_button(ctx, clan);
+    if !on_button && !matches!(aimed(ctx, clan, home), Some(Aim::Ground(_))) {
         return;
     }
     STEP_BOX_SHOWN.set(ctx, 1);
     ctx.with_stack(0x20, |ctx, buf| {
         ctx.wr_bytes(buf, NAME.as_bytes());
         ctx.wr8(buf + NAME.len() as u32, 0);
-        text::draw_text_box(ctx, x.wrapping_add(0x18), y.wrapping_add(0x10), buf, 1);
+        let y = if on_button { y + panel_shift(ctx) } else { y };
+        on_whole_picture(ctx, |ctx| text::draw_text_box(ctx, x.wrapping_add(0x18), y.wrapping_add(0x10), buf, 1));
     });
 }

@@ -12,7 +12,7 @@ use crate::hud::panels::GAUGE_BUILDING;
 use crate::layout::TICK_COUNTER;
 use crate::layout::buildings::{Building, CLAN_BUILDING};
 use crate::layout::map::{SCROLL_X, SCROLL_Y, VIEW_H, VIEW_W, VIEW_X, VIEW_Y};
-use crate::layout::misc::{PANEL_COUNTERS, POINTER_ZONE, STEP_BOX_SHOWN, STEP_KEY};
+use crate::layout::misc::{PANEL_COUNTERS, POINTER_ZONE, STEP_BOX_SHOWN, STEP_KEY, TEXT_BOX_Y};
 use crate::layout::players::{CONTROLLER_HUMAN, player};
 use crate::layout::sprites::{DEFAULT_TABLE, DEFAULT_TABLE_DIRTY, VIEW_LIMITS};
 use crate::layout::units::{LIST_OWNER, UNIT_ALWAYS_ROW};
@@ -133,6 +133,25 @@ fn with_four_portraits_the_button_is_beside_them_but_for_the_costs() {
     PANEL_COUNTERS.set(c, 0, 0);
     CLAN_BUILDING.set(c, HUMAN as u32, 0xffff);
     assert!(!flag_there(c), "nothing selected");
+}
+
+#[test]
+fn on_the_small_screen_the_button_beside_the_row_has_its_frame_and_its_name() {
+    let mut b = world(BARRACKS);
+    b.own_texts = true;
+    let c = &mut b.ctx();
+    portraits(c, 4);
+    c.wr16(VIEW_LIMITS, 640);
+    c.wr16(VIEW_LIMITS + 2, 480);
+    super::draw_panel_counters(c);
+    // The panel is drawn where the large screen has it, and shown 0x80 higher.
+    assert_eq!([pixel(c, 0x12a, 0x223), pixel(c, 0x12b, 0x224)], [47, 248]);
+    SCROLL_X.set(c, 0x130);
+    SCROLL_Y.set(c, 0x230 - 0x80);
+    POINTER_ZONE.set(c, 0xb);
+    draw_tip(c, 0x130, 0x230 - 0x80);
+    assert_eq!((STEP_BOX_SHOWN.get(c), TEXT_BOX_Y.get(c)), (1, 0x240));
+    assert_eq!([c.rd16(VIEW_LIMITS), c.rd16(VIEW_LIMITS + 2)], [640, 480]);
 }
 
 #[test]

@@ -158,6 +158,7 @@ pub const LOCAL_STATE: &[Local] = &[
     // P6-88: the rest of what a player's keys, pointer and screens leave behind.
     one(0x497284, 2, "frames between two pictures (F1 to F4); gauge by the minimap (Tab)"),
     one(0x498f14, 0x58, "sound: volumes, pair stack tops, channel top"),
+    one(0x499162, 8, "C runtime: where the last stream read stopped"),
     one(
         0x49a010,
         0x4c,
@@ -170,9 +171,9 @@ pub const LOCAL_STATE: &[Local] = &[
     one(0x4dfb9b, 1, "sound: the player has heard that a building of his is hit"),
     one(0x4e05a2, 1, "slot row: dirty"),
     one(0x4e05a8, 8, "input: minimap and window drags, map arrow frame, cursor mode"),
-    one(0x499162, 8, "C runtime: where the last stream read stopped"),
     one(0x4e05b0, 5, "input: first click of a gathering order"),
-    one(0x4e060c, 0xe, "input: key repeat key and count; panel counters"),
+    // P6-87: the costs too, or pointing at a portrait of the panel is a drift.
+    one(0x4e060c, 0xe, "input: key repeat key and count; the costs shown of what the pointer is on"),
     one(0x4e0628, 6, "input: first unit of the list as last read; second pointer sprite"),
     one(0x4e1774, 0xc, "lobby: screen bytes saved under the texts"),
     one(0x4e1788, 0x25, "video: DirectDraw objects, stride and locks (made anew with F11); info panel"),
