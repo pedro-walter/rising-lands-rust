@@ -997,6 +997,7 @@ mod tests {
             Event::PlayerAdd { id: 5, name: "bob".into() },
             Event::Data { from: 5, to: 6, data: b"payload".to_vec() },
             Event::Sync { from: 0, data: b"sync".to_vec() },
+            Event::Chat { from: 5, text: b"hi".to_vec() },
             Event::PlayerDel { id: 5 },
             Event::SessionLost,
         ]);
@@ -1030,6 +1031,18 @@ mod tests {
         drop(dp);
         // The sync channel's frame is kept apart, never received by the game.
         assert_eq!(r.objects.sync, [(0, b"sync".to_vec())]);
+        // So is what a player writes.
+        assert_eq!(r.objects.chat, [(5, b"hi".to_vec())]);
+    }
+
+    #[test]
+    fn a_run_that_never_reads_the_chat_keeps_the_last_of_it() {
+        let mut r = Rig::new();
+        r.net.0.borrow_mut().events = (0..100).map(|i| Event::Chat { from: 5, text: vec![i] }).collect();
+        r.objects.pump();
+        let kept: Vec<u8> = r.objects.chat.iter().map(|(_, t)| t[0]).collect();
+        assert_eq!(kept, (100 - CHAT_WAITING as u8..100).collect::<Vec<_>>());
+        assert_eq!(r.dp().0.message_count(), 0);
     }
 
     #[test]

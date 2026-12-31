@@ -70,6 +70,8 @@ fn the_real_network_is_reached_through_the_trait() {
     wait(|| matches!(host.next_event(), Some(Event::Data { ref data, .. }) if data == b"hi"));
     peer.send_sync(b"sync");
     wait(|| matches!(host.next_event(), Some(Event::Sync { ref data, .. }) if data == b"sync"));
+    peer.send_chat(b"ol\xe1");
+    wait(|| matches!(host.next_event(), Some(Event::Chat { from, ref text }) if from == bob && text == b"ol\xe1"));
     peer.destroy_player(bob);
     wait(|| host.players().len() == 1);
     peer.close();

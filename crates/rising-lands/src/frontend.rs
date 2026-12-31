@@ -274,7 +274,10 @@ impl Frontend {
         if m.core().ui.want_host_address && self.prompt.is_none() {
             self.console = false;
             m.core_mut().ui.want_host_address = false;
-            self.prompt = Some(m.core().ui.last_host.clone());
+            // A scripted copy of a pair has its address, and is not kept waiting because the other came up a moment later.
+            if m.core().lockstep.is_none() {
+                self.prompt = Some(m.core().ui.last_host.clone());
+            }
         }
         m.core_mut().block_edges = !self.prefs.edge_scroll && self.ingame;
         // Fix C20: only the host's setting counts (its start frame tells the others).
