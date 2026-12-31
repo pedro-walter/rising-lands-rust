@@ -1,0 +1,40 @@
+# The other copy of `reused-fixed.join.script`.
+env RL_RULES=fixed
+env RL_MP_RESYNC=0
+env RL_MP_AHEAD=5
+log-has [peek 0x12260cfd] [02, 07, 00
+args --skip-intro
+ticks 60000
+40t:move:400,321
+45t:click:400,321
+75t:move:400,296
+80t:click:400,296
+115t:click:400,296
+145t:move:312,362
+150t:click:312,362
+170t:wait:players 2
+230t:move:312,362
+235t:click:312,362
+250t:wait:steps 40
+260t:dbg:call 457e6c 7864 1 2 1
+260t:dbg:call 457122 1b 3e8
+260t:dbg:call 4530fd 1b
+260t:dbg:call 44fe42 1b 7864
+260t:dbg:call 445fbc 1b 7864
+261t:dbg:call 457e6c 7868 1 2 0
+261t:dbg:call 457122 1c 3e8
+261t:dbg:call 4530fd 1c
+261t:dbg:call 44fe42 1c 7868
+261t:dbg:call 445fbc 1c 7868
+262t:dbg:peek 4e19a0 4
+311t:dbg:call 444938 1c
+312t:dbg:poke 12260e12 0 1
+313t:dbg:call 457e6c 7869 1 2 0
+313t:dbg:call 457122 1c 3e8
+313t:dbg:call 4530fd 1c
+313t:dbg:call 44fe42 1c 7869
+313t:dbg:call 445fbc 1c 7869
+316t:dbg:peek 12260cfd 31
+350t:dbg:peek 12260cfc 32
+350t:dbg:peek 12260e10 32
+450t:quit

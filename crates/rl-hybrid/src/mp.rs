@@ -94,30 +94,46 @@ pub fn local_heap_ranges(c: &Core, blocks: &[(u32, u32)]) -> Vec<(u32, u32)> {
         let i = blocks.partition_point(|b| b.0 <= p);
         (i > 0 && p < blocks[i - 1].1).then(|| blocks[i - 1])
     };
+    // A table of pointers to records, each with a pointer at +8: all of these blocks.
+    let table = |out: &mut Vec<(u32, u32)>, at: u32| {
+        let Some((lo, hi)) = block_of(rd32(c, at)) else { return };
+        out.push((lo, hi));
+        for e in (lo..hi.saturating_sub(3)).step_by(4) {
+            if let Some(r) = block_of(rd32(c, e)) {
+                out.push(r);
+                out.extend(block_of(rd32(c, rd32(c, e).wrapping_add(8))));
+            }
+        }
+    };
+    let records = |out: &mut Vec<(u32, u32)>, at: u32, [size, off, len]: [u32; 3]| {
+        if let Some((lo, hi)) = block_of(rd32(c, at)) {
+            let mut r = lo;
+            while r + off + len <= hi {
+                out.push((r + off, r + off + len));
+                r += size;
+            }
+        }
+    };
     let mut out = Vec::new();
     for h in LOCAL_HEAP {
         match *h {
             LocalHeap::Block(at, _) => out.extend(block_of(rd32(c, at))),
-            LocalHeap::Table(at, _) => {
-                let Some((lo, hi)) = block_of(rd32(c, at)) else { continue };
-                out.push((lo, hi));
-                for e in (lo..hi.saturating_sub(3)).step_by(4) {
-                    if let Some(r) = block_of(rd32(c, e)) {
-                        out.push(r);
-                        out.extend(block_of(rd32(c, rd32(c, e).wrapping_add(8))));
-                    }
+            LocalHeap::Table(at, _) => table(&mut out, at),
+            LocalHeap::Pictures(at, _) => {
+                if let Some(head) = block_of(rd32(c, at)) {
+                    out.push(head);
+                    table(&mut out, head.0 + 4);
                 }
             }
             LocalHeap::Pointed { at, count, stride, .. } => {
                 out.extend((0..count).filter_map(|i| block_of(rd32(c, at + i * stride))));
             }
             LocalHeap::Records { at, size, off, len, .. } => {
+                records(&mut out, at, [size, off, len]);
+            }
+            LocalHeap::RecordTables { at, size, off, len, .. } => {
                 if let Some((lo, hi)) = block_of(rd32(c, at)) {
-                    let mut r = lo;
-                    while r + off + len <= hi {
-                        out.push((r + off, r + off + len));
-                        r += size;
-                    }
+                    (lo..hi.saturating_sub(3)).step_by(4).for_each(|p| records(&mut out, p, [size, off, len]));
                 }
             }
             LocalHeap::Field { at, count, off, len, .. } => {

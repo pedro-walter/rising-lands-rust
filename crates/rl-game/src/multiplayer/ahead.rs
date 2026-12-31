@@ -27,9 +27,9 @@ use std::time::Duration;
 pub const MOST: u8 = 30;
 /// How long one look for a message waits.
 const WAIT: Duration = Duration::from_millis(5);
-/// The start of a message with records. With its size (10 bytes and 12 a record) it is neither the original's record (16
+/// The start of a message with records. With its size (10 bytes and 13 a record) it is neither the original's record (16
 /// bytes) nor the lobby's message (72).
-const MARK: [u8; 4] = *b"RLA1";
+const MARK: [u8; 4] = *b"RLA2";
 const HEAD: usize = 10;
 /// In place of N, from a player who is not the host.
 const NOT_HOST: u8 = 0xff;
@@ -39,13 +39,15 @@ const MENU: u16 = 0xd;
 /// What a player orders in a turn: the command and its four words, and the gate he clicked.
 pub type Order = [u16; 6];
 const BLANK: Order = [0; 6];
-/// The bytes of an [`Order`] in a message.
-const ORDER_SIZE: usize = 12;
+/// The bytes of an [`Order`] in a message, with its age behind it.
+const ORDER_SIZE: usize = 13;
 
 /// A player's record for a turn, and N if he is the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Entry {
     order: Order,
+    /// How many turns before its own the order was given (fix C57).
+    age: u8,
     delay: Option<u8>,
 }
 
@@ -62,12 +64,16 @@ pub struct Ahead {
     delay: u8,
     /// The host: the N it asks for.
     wanted: Option<u8>,
-    /// Orders that have not been sent: there was no record for them yet.
-    waiting: VecDeque<Order>,
+    /// Orders that have not been sent, with the turn they were given in: there was no record for them yet.
+    waiting: VecDeque<(Order, u32)>,
     /// The records of each clan, from that of [`Ahead::turn`] on.
     records: [VecDeque<Entry>; 4],
     /// The players who have left (their handle), until their records are run.
     left: [Option<u32>; 4],
+    /// The turn in which the order of each clan that is run now was given (fix C57).
+    clicked: [u32; 4],
+    /// This turn's orders have not been put into the record blocks yet.
+    open: bool,
     /// The session is over: what came before is still run, nothing more will come.
     lost: bool,
     /// Our orders given and run so far, for the figures of the log.
@@ -113,12 +119,27 @@ impl Ahead {
         self.next.saturating_sub(self.turn)
     }
 
+    /// A turn begins: the computer clans and the player give their orders.
+    pub fn open(&mut self) {
+        self.open = true;
+    }
+
+    /// The turn in which the order of `clan` that is run now was given.
+    pub(super) fn clicked(&self, clan: u8) -> u32 {
+        self.clicked.get(clan as usize).copied().unwrap_or(self.turn)
+    }
+
+    /// The first turn whose player can have seen what is made now.
+    pub(super) fn next_click(&self) -> u32 {
+        self.turn + self.open as u32
+    }
+
     /// Takes the order of this turn and answers the message to send, if any: a record for every turn up to N from now
     /// that has none yet. Blank ones go first, so that an order is not run before its turn. They are put with `clan`'s
     /// own as well.
     fn give(&mut self, clan: u8, order: Order) -> Option<Vec<u8>> {
         if order != BLANK {
-            self.waiting.push_back(order);
+            self.waiting.push_back((order, self.turn));
             self.given += 1;
         }
         let first = self.next;
@@ -130,10 +151,12 @@ impl Ahead {
         let mut m = MARK.to_vec();
         m.extend([self.wanted.unwrap_or(NOT_HOST), count as u8]);
         m.extend(first.to_le_bytes());
-        for i in 0..count {
-            let order = if i < blanks { None } else { self.waiting.pop_front() }.unwrap_or(BLANK);
-            self.records[clan as usize].push_back(Entry { order, delay: self.wanted });
+        for (i, turn) in (0..count).zip(first..) {
+            let (order, given) = if i < blanks { None } else { self.waiting.pop_front() }.unwrap_or((BLANK, turn));
+            let age = (turn - given).min(0xff) as u8;
+            self.records[clan as usize].push_back(Entry { order, age, delay: self.wanted });
             order.iter().for_each(|w| m.extend(w.to_le_bytes()));
+            m.push(age);
         }
         self.next += count as u32;
         Some(m)
@@ -143,9 +166,9 @@ impl Ahead {
     fn take(&mut self, clan: u8, message: &[u8]) {
         let Some((first, delay, orders)) = read(message) else { return };
         let records = &mut self.records[clan as usize];
-        for (turn, order) in (first..).zip(orders) {
+        for (turn, (order, age)) in (first..).zip(orders) {
             if turn == self.turn + records.len() as u32 {
-                records.push_back(Entry { order, delay });
+                records.push_back(Entry { order, age, delay });
             }
         }
     }
@@ -163,7 +186,9 @@ impl Ahead {
 
     /// Ends the turn: the order of each of `clans`, `None` for one who has left and has no more records.
     fn turn_over(&mut self, own: u8, clans: &[u8]) -> Vec<(u8, Option<Order>)> {
+        let turn = self.turn;
         self.turn += 1;
+        self.open = false;
         let mut orders = Vec::new();
         for &clan in clans {
             let entry = self.records[clan as usize].pop_front();
@@ -173,21 +198,27 @@ impl Ahead {
             if clan == own && entry.is_some_and(|e| e.order != BLANK) {
                 self.run += 1;
             }
+            self.clicked[clan as usize] = turn.saturating_sub(entry.map_or(0, |e| e.age as u32));
             orders.push((clan, entry.map(|e| e.order)));
         }
         orders
     }
 }
 
-/// The first turn, N and the orders of a message.
-fn read(m: &[u8]) -> Option<(u32, Option<u8>, Vec<Order>)> {
+/// An order and its age, as in a message.
+type Aged = (Order, u8);
+
+/// The first turn, N and the orders of a message with their ages.
+fn read(m: &[u8]) -> Option<(u32, Option<u8>, Vec<Aged>)> {
     let (head, orders) = m.split_at_checked(HEAD)?;
     if head[..4] != MARK || orders.len() != head[5] as usize * ORDER_SIZE {
         return None;
     }
     let first = u32::from_le_bytes(head[6..10].try_into().ok()?);
     let delay = Some(head[4]).filter(|d| *d != NOT_HOST).map(|d| d.min(MOST));
-    let order = |b: &[u8; ORDER_SIZE]| std::array::from_fn(|i| u16::from_le_bytes([b[i * 2], b[i * 2 + 1]]));
+    let order = |b: &[u8; ORDER_SIZE]| {
+        (std::array::from_fn(|i| u16::from_le_bytes([b[i * 2], b[i * 2 + 1]])), b[ORDER_SIZE - 1])
+    };
     Some((first, delay, orders.as_chunks().0.iter().map(order).collect()))
 }
 
@@ -265,6 +296,8 @@ pub fn exchange(ctx: &mut Ctx) -> bool {
             leave(ctx, clan);
         }
     }
+    let turn = ctx.state().ahead.turn;
+    super::newborn::forget_old(ctx, turn);
     if menu {
         screen::change::set_screen(ctx, own, 0x10);
     }

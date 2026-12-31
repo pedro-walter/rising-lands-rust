@@ -95,7 +95,7 @@ const SKIRMISH_BACK_Y: i32 = 331;
 const SKIRMISH_START: usize = ROWS.len() + 1;
 const SKIRMISH_LOAD: usize = SKIRMISH_START + 1;
 /// The line that tells an error, below the way back.
-const ERROR_BELOW: i32 = 18;
+const ERROR_BELOW: i32 = 13;
 
 /// What the player chose, for the driver to do. The screens stay until it says that it is done.
 #[derive(Clone, Debug, PartialEq, Eq)]

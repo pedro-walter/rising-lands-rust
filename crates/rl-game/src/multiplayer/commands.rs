@@ -159,11 +159,14 @@ pub fn run_command(ctx: &mut Ctx, clan: u8) {
             };
             use units::squad_orders as squad;
             let command = w(ctx, 0);
+            // Fix C57: what it names is not what was clicked.
+            let done = super::newborn::is_named(ctx, clan, command, |c| [w(c, 2), w(c, 4), w(c, 6)]);
             // Fix C53: the orders of the barter screen are for the barter the player is in.
-            let done = trade::network::on(ctx) && {
-                let words = [w(ctx, 2), w(ctx, 4), w(ctx, 6)];
-                trade::network::run(ctx, clan, command, words)
-            };
+            let done = done
+                || trade::network::on(ctx) && {
+                    let words = [w(ctx, 2), w(ctx, 4), w(ctx, 6)];
+                    trade::network::run(ctx, clan, command, words)
+                };
             // Fix C54.
             let done = done || buildings::rally::run(ctx, clan, command, |c| [w(c, 2), w(c, 4), w(c, 6)]);
             // Fix C55: the game has moved since the click.

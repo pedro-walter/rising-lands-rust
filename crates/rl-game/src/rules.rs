@@ -104,6 +104,9 @@ pub enum Fix {
     C55,
     /// A player's buildings of one type share a queue of units to train ([`crate::buildings::queue`]).
     C56,
+    /// An order that was sent ahead is not run on a unit or a building that got its number after the click
+    /// ([`crate::multiplayer::newborn`]).
+    C57,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -203,7 +206,8 @@ impl Rules {
             | Fix::C53
             | Fix::C54
             | Fix::C55
-            | Fix::C56 => self.profile == Profile::Fixed,
+            | Fix::C56
+            | Fix::C57 => self.profile == Profile::Fixed,
             Fix::C40 => self.profile == Profile::Fixed && !self.c40_off,
         }
     }
@@ -242,6 +246,7 @@ mod tests {
             Fix::C54,
             Fix::C55,
             Fix::C56,
+            Fix::C57,
         ];
         for fix in others.into_iter().chain(from_c45).chain(from_c26).chain(from_c32) {
             assert!(!Rules::default().has(fix), "{fix:?}");

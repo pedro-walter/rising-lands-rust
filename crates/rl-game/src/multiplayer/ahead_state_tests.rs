@@ -43,7 +43,12 @@ fn play(players: u8, turns: u32, delay: impl Fn(u32) -> u8) -> Vec<Vec<(u32, u8,
                 }
             }
             if p.ready(&clans) {
-                ran[me].extend(p.turn_over(me as u8, &clans).into_iter().map(|(c, o)| (turn, c, o.unwrap())));
+                let orders = p.turn_over(me as u8, &clans);
+                for &(c, o) in &orders {
+                    // An order says in which turn it was given, whatever it had to wait for.
+                    assert!(o == Some(BLANK) || o.unwrap()[1] as u32 == p.clicked(c));
+                }
+                ran[me].extend(orders.into_iter().map(|(c, o)| (turn, c, o.unwrap())));
             }
         }
     }
@@ -89,12 +94,12 @@ fn the_first_message_covers_the_first_turns() {
     let order = [5, 0x1234, 0, 0, 0, 0];
     let m = a.give(1, order).unwrap();
     assert_eq!(m.len(), HEAD + 4 * ORDER_SIZE);
-    assert_eq!(read(&m), Some((0, Some(3), vec![BLANK, BLANK, BLANK, order])));
+    assert_eq!(read(&m), Some((0, Some(3), vec![(BLANK, 0), (BLANK, 0), (BLANK, 0), (order, 3)])));
     assert_eq!((a.sent_ahead(), a.given, a.run), (4, 1, 0));
     // Another player says nothing of N.
     let mut b = Ahead::default();
     b.begin(false, 0);
-    assert_eq!(read(&b.give(0, BLANK).unwrap()), Some((0, None, vec![BLANK])));
+    assert_eq!(read(&b.give(0, BLANK).unwrap()), Some((0, None, vec![(BLANK, 0)])));
     b.ask(9);
     assert_eq!(b.wanted, None, "only the host asks");
 }
@@ -109,19 +114,19 @@ fn n_changes_a_turn_after_the_hosts_record_on_the_host_too() {
     a.turn_over(0, &[0]);
     assert_eq!(a.delay(), 2);
     let m = a.give(0, [7; 6]).unwrap();
-    assert_eq!(read(&m), Some((1, Some(2), vec![BLANK, BLANK, [7; 6]])));
+    assert_eq!(read(&m), Some((1, Some(2), vec![(BLANK, 0), (BLANK, 0), ([7; 6], 2)])));
     // Down again, said first in the record for turn 4; then an order waits for the next turn without a record.
     a.ask(1);
     a.turn_over(0, &[0]);
     for turn in 2..5 {
         assert_eq!((a.turn, a.delay()), (turn, 2));
-        assert_eq!(read(&a.give(0, BLANK).unwrap()), Some((turn + 2, Some(1), vec![BLANK])));
+        assert_eq!(read(&a.give(0, BLANK).unwrap()), Some((turn + 2, Some(1), vec![(BLANK, 0)])));
         a.turn_over(0, &[0]);
     }
     assert_eq!((a.turn, a.next, a.delay(), a.run), (5, 7, 1, 1));
     assert_eq!(a.give(0, [8; 6]), None);
     a.turn_over(0, &[0]);
-    assert_eq!(read(&a.give(0, BLANK).unwrap()), Some((7, Some(1), vec![[8; 6]])));
+    assert_eq!(read(&a.give(0, BLANK).unwrap()), Some((7, Some(1), vec![([8; 6], 2)])));
 }
 
 #[test]

@@ -130,6 +130,62 @@ fn what_a_player_is_told_is_local() {
     assert!(barter.iter().all(|&a| !is_local(&c, a)));
 }
 
+/// P6-88: how a player looks at the game is his own: the size of the picture (F11), its frame, the menu over it.
+#[test]
+fn how_a_player_looks_at_the_game_is_local() {
+    use rl_game::layout::{buildings, map, misc, sprites, units, video};
+    let c = com_core();
+    let is_local = |a: u32| local_ranges(&c, &[]).iter().any(|r| r.0 <= a && a < r.1);
+    let words =
+        [map::VIEW_X, map::VIEW_Y, map::VIEW_W, map::VIEW_H, map::MINIMAP_X, map::MINIMAP_REL_Y, misc::LEAD_SLOT];
+    let bytes = [
+        misc::DRAW_EVERY,
+        misc::GAUGE_BY_MINIMAP,
+        misc::VIEW_OFFSET_SAVED,
+        misc::VIEW_REFILL,
+        misc::WIDE_MENUS,
+        misc::GATHER_KIND,
+        misc::INFO_PANEL_ON,
+        units::SHOW_ALL_ROWS,
+        video::VIEW_OFFSET_BYTE,
+        rl_game::layout::SCREEN_ID,
+    ];
+    let dwords = [video::DD_OBJECT, video::PRIMARY_SURFACE, sprites::SCREEN_STRIDE, sprites::SCREEN_BUFFER];
+    let own = words.iter().map(|g| g.addr).chain(bytes.iter().map(|g| g.addr)).chain(dwords.iter().map(|g| g.addr));
+    for a in own.chain([misc::PANEL_COUNTERS.addr + 7]) {
+        assert!(is_local(a), "{a:#x}");
+    }
+    for a in [map::MAP_WIDTH.addr, rl_game::layout::TICK_COUNTER.addr, misc::ANIM_TICK.addr, misc::SELECTION_BYTE.addr]
+    {
+        assert!(!is_local(a), "{a:#x} is the game's");
+    }
+    // Where the row of what a building offers begins, but not what it offers.
+    for list in [buildings::ClanList::of(0, 0), buildings::ClanList::of(3, 21)] {
+        let at = list.address();
+        assert!(is_local(at + 4) && is_local(at + 5) && !is_local(at + 3) && !is_local(at + 6), "{at:#x}");
+    }
+}
+
+/// P6-88: the pictures that the menu of one player loads, and where the rows of units begin.
+#[test]
+fn blocks_of_blocks_are_followed() {
+    let mut c = com_core();
+    let (head, table, record, pixels) = (block(1, 8), block(2, 8), block(3, 0x10), block(4, 0x40));
+    let (clans, row) = (block(5, 8), block(6, 0x68 * 2));
+    let palette = block(7, 0x300);
+    wr32(&mut c, 0x508f68, head.0);
+    wr32(&mut c, head.0 + 4, table.0);
+    wr32(&mut c, table.0 + 4, record.0);
+    wr32(&mut c, record.0 + 8, pixels.0);
+    wr32(&mut c, 0x4e19b8, clans.0);
+    wr32(&mut c, clans.0 + 4, row.0);
+    wr32(&mut c, 0x4e24b0, palette.0);
+    let mut got = local_heap_ranges(&c, &[head, table, record, pixels, clans, row, palette]);
+    got.sort_unstable();
+    let first_shown = [(row.0 + 4, row.0 + 6), (row.0 + 0x6c, row.0 + 0x6e)];
+    assert_eq!(got, [head, table, record, pixels, first_shown[0], first_shown[1], palette]);
+}
+
 const IMAGE: (u32, u32) = (0x496000, 0x4a0000);
 
 fn traced_core() -> Core {

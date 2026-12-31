@@ -178,7 +178,7 @@ pub fn run_gate(ctx: &mut Ctx, clan: u8) {
     let word = ctx.rd32(crate::layout::sprites::RECORD_PTRS + clan as u32 * 4) + GATE_WORD;
     let gate = ctx.rd16(word);
     ctx.wr16(word, 0);
-    if gate != 0 {
+    if gate != 0 && !newborn::is_gate(ctx, clan, gate - 1) {
         crate::buildings::kind_step::turn_gate(ctx, gate - 1, clan);
     }
 }
@@ -369,6 +369,7 @@ pub fn open_session(ctx: &mut Ctx, name: u32) -> u32 {
 pub mod ahead;
 pub mod commands;
 pub mod dplay_calls;
+pub(crate) mod newborn;
 pub(crate) mod screen;
 pub(crate) mod session;
 mod stale;
