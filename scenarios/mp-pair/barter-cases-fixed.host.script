@@ -1,5 +1,6 @@
 # P6-71: the cases of a barter between two players (C53), under `fixed` with the resync off and short clocks.
-# 1 the joiner closes the screen in the middle. 2 both traders arrive and both players click everything in the same
+# P6-79: each opens the screen for himself.
+# 1 the joiner closes the screen in the middle: he refuses. 2 both traders arrive and both players click everything in the same
 # steps. 3 the goods are gone when it is agreed to: it waits, and ends with nothing done. 4 an archer is owed when the
 # host's soldiers attack the joiner's barracks, which falls: the same end.
 env RL_RULES=fixed
@@ -55,6 +56,8 @@ ticks 60000
 512t:dbg:poke 12457df0 196624 4
 512t:dbg:poke 12457df4 40 4
 514t:dbg:poke 12457df0 3 4
+612t:move:62,515
+616t:click:62,515
 626t:move:118,215
 630t:click:118,215
 634t:move:65,270

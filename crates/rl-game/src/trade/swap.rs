@@ -4,7 +4,7 @@
 use super::exchange::{cannot_afford, give_units_a, give_units_b, nth_unit_of_kind, take_units_a, take_units_b};
 use super::flow::take_offers;
 use super::wants::fill_wants;
-use super::{network, reset_pair, settle};
+use super::{delivery, network, reset_pair, settle};
 use crate::buildings::spawn::spawn_at_clan_building;
 use crate::buildings::table_addr;
 use crate::diplomacy::nudge_attitude;
@@ -69,16 +69,7 @@ fn settle_unit_of(ctx: &mut Ctx, a: u8, kind: u8, me: u8) -> u8 {
             groups::add(ctx, list, 6, kind as u16);
         }
         let want = WANT_UNITS + row(partner, kind);
-        let p = PARTNER.get(ctx, a as u32);
-        if ctx.rd16(want) != 0 && network::brings_units(ctx, p) {
-            // Fix C53: another player brings his units, as the first does.
-            let n = ctx.rd16(want) as u32;
-            if nth_unit_of_kind(ctx, p as u16, kind as u16, n) as u8 == 0 {
-                result = 1;
-                let list = table_addr(ctx, 8, p);
-                groups::add(ctx, list, 6, kind as u16);
-            }
-        } else if ctx.rd16(want) != 0 {
+        if ctx.rd16(want) != 0 {
             spawn_at_clan_building(ctx, kind, PARTNER.get(ctx, a as u32));
             let n = ctx.rd16(want) as u32;
             let p = PARTNER.get(ctx, a as u32);
@@ -125,13 +116,13 @@ pub fn accept(ctx: &mut Ctx, clan: u8) {
 
 /// [`accept`] with `player` for the side played.
 fn accept_of(ctx: &mut Ctx, clan: u8, player: u8) {
+    // Fix C53: another player brings his units, and only what was agreed on changes hands.
+    if let Some((asker, other)) = network::between_players(ctx, clan) {
+        delivery::attempt(ctx, asker, other);
+        return;
+    }
     let list = table_addr(ctx, 8, clan);
     groups::reset(ctx, list, 6);
-    let other = PARTNER.get(ctx, clan as u32);
-    if network::brings_units(ctx, other) {
-        let list = table_addr(ctx, 8, other);
-        groups::reset(ctx, list, 6);
-    }
     let mut ok = true;
     for kind in 0..0x1au8 {
         if settle_unit_of(ctx, clan, kind, player) != 0 {

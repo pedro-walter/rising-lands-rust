@@ -6,7 +6,7 @@ use super::events::remove_building;
 use super::kind_step::step as building_step;
 use super::rally::*;
 use super::test_world::*;
-use super::traffic::finish_training;
+use super::traffic::{finish_training, receive_unit};
 use crate::bridge::State;
 use crate::layout::buildings::{Building, CLAN_BUILDING};
 use crate::layout::map::MAP_WIDTH;
@@ -198,6 +198,20 @@ fn a_building_as_the_target() {
     assert_eq!(target(c), Some(Target::Building { id: HOUSE, tile: 0x0a14 }));
     set(c, TO_BUILDING, THEIRS);
     assert!(matches!(target(c), Some(Target::Tile(_))), "another clan's: the ground there");
+    // Nobody's: into it, unless it is being built or falls. For a barracks it is the ground there.
+    let h = house(c, HOUSE, NOBODY, BARRACKS, 0x0a14);
+    set(c, TO_BUILDING, HOUSE);
+    assert_eq!(target(c), Some(Target::Building { id: HOUSE, tile: 0x0a14 }));
+    for state in [2, 3] {
+        h.set_state(c, state);
+        set(c, TO_BUILDING, HOUSE);
+        assert!(matches!(target(c), Some(Target::Tile(_))), "state {state}");
+    }
+    h.set_state(c, 5);
+    Building::at(HOME as u32).set_kind(c, BARRACKS);
+    set(c, TO_BUILDING, HOUSE);
+    assert!(matches!(target(c), Some(Target::Tile(_))), "a barracks");
+    Building::at(HOME as u32).set_kind(c, FARM);
     // Nobody goes into a wall; it has no exit either.
     house(c, 8, HUMAN, 9, 0x3030);
     c.wr8(crate::layout::map::TILE_FLAGS_PTR.get(c) + 0x2f2f, 1);
@@ -215,10 +229,114 @@ fn a_trained_unit_goes_to_the_point() {
     train(c);
     let door = corner(c, HOME);
     assert_eq!(way(c, 2), (door, THERE, NONE, 2));
-    // He was the last one: the building is nobody's, and the point goes with it.
-    assert_eq!(points(c).len(), 1);
+    // He was the last one: the building is nobody's, and the point waits.
+    assert_eq!(Building::at(HOME as u32).owner(c), NOBODY);
+    step(c);
+    assert_eq!((points(c).len(), target(c)), (1, None));
+}
+
+/// The barracks is empty: its point does nothing, cannot be changed, and counts again for the same clan alone.
+#[test]
+fn an_empty_building_keeps_its_point_for_its_clan() {
+    let empty = || {
+        let mut b = world(BARRACKS, 1);
+        set(&mut b.ctx(), TO_TILE, THERE);
+        train(&mut b.ctx());
+        step(&mut b.ctx());
+        b
+    };
+    let kept = [Rally { building: HOME, clan: HUMAN, target: Target::Tile(THERE) }];
+    let enter = |c: &mut Ctx, slot: u16, owner: u8| {
+        put(c, slot, owner, 9, AT);
+        receive_unit(c, HOME as u32, slot, 0);
+        assert_eq!(Building::at(HOME as u32).owner(c), owner);
+    };
+    let mut b = empty();
+    let c = &mut b.ctx();
+    set(c, TO_TILE, 0x0505);
+    order(c, HUMAN, [CLEAR, HOME, 0, 0]);
+    order(c, OTHER, [SET, HOME, TO_TILE, 0x0505]);
+    step(c);
+    assert_eq!((points(c), target(c)), (kept.to_vec(), None));
+    enter(c, 11, HUMAN);
+    step(c);
+    assert_eq!(target(c), Some(Target::Tile(THERE)));
+    train(c);
+    assert_eq!(way(c, 11).1, THERE, "as before");
+
+    let ends: [(&str, Change); 5] = [
+        ("another player's", |c, h| h.set_owner(c, OTHER)),
+        ("a computer clan's", |c, h| h.set_owner(c, AI)),
+        ("falls", |c, h| h.set_state(c, 3)),
+        ("gone", |c, h| h.set_state(c, 0)),
+        ("its player left", |c, _| player(HUMAN as u32).set_controller(c, 0)),
+    ];
+    for (what, change) in ends {
+        let mut b = empty();
+        let c = &mut b.ctx();
+        assert_eq!(points(c), kept);
+        change(c, Building::at(HOME as u32));
+        step(c);
+        assert_eq!(points(c), [], "{what}");
+    }
+    // The other clan leaves it again: the point does not come back.
+    let mut b = empty();
+    let c = &mut b.ctx();
+    enter(c, 11, OTHER);
+    step(c);
+    remove_building(c, HOME as u32);
+    enter(c, 12, HUMAN);
     step(c);
     assert_eq!(points(c), []);
+}
+
+/// Those inside leave but for the last one, when the farm gets a point and when that is changed.
+#[test]
+fn a_farm_that_gets_a_point_sends_out_all_but_one() {
+    let mut b = world(FARM, 4);
+    let c = &mut b.ctx();
+    // Somebody in it who is no colonist stays, and does not count as the one who keeps the farm.
+    let home = Building::at(HOME as u32);
+    member(c, home, 10, 2, AT);
+    set(c, TO_TILE, THERE);
+    let door = corner(c, HOME);
+    for slot in 1..4 {
+        assert_eq!((way(c, slot), unit(c, slot as u32).on_map(c)), ((door, THERE, NONE, 2), 1), "{slot}");
+    }
+    assert_eq!((inside(c, HOME), home.owner(c)), (vec![4, 10], HUMAN));
+    // Changed: nobody is left to go, and those on their way do not turn.
+    set(c, TO_BUILDING, HOUSE);
+    assert_eq!((inside(c, HOME), way(c, 1).1, way(c, 4).2), (vec![4, 10], THERE, NONE));
+    // Those who came in since then go as well, but for the last (the owner's answer).
+    member(c, home, 11, 9, AT);
+    member(c, home, 12, 9, AT);
+    set(c, TO_TILE, 0x0505);
+    assert_eq!((inside(c, HOME), way(c, 4).1, way(c, 11).1), (vec![10, 12], 0x0505, 0x0505));
+    order(c, HUMAN, [CLEAR, HOME, 0, 0]);
+    assert_eq!(inside(c, HOME), [10, 12]);
+
+    // One inside: he stays.
+    let mut b = world(FARM, 1);
+    let c = &mut b.ctx();
+    set(c, TO_TILE, THERE);
+    assert_eq!((inside(c, HOME), points(c).len()), (vec![1], 1));
+
+    // Into a building, all of them.
+    let mut b = world(FARM, 3);
+    let c = &mut b.ctx();
+    set(c, TO_BUILDING, HOUSE);
+    assert_eq!((inside(c, HOME), way(c, 1).2, way(c, 2).2), (vec![3], HOUSE, HOUSE));
+
+    // An order that sets nothing sends nobody out, and only a farm does.
+    let mut b = world(FARM, 3);
+    let c = &mut b.ctx();
+    set(c, TO_BUILDING, 99);
+    order(c, OTHER, [SET, HOME, TO_TILE, THERE]);
+    assert_eq!(inside(c, HOME), [1, 2, 3]);
+    let mut b = world(BARRACKS, 3);
+    let c = &mut b.ctx();
+    set(c, TO_TILE, THERE);
+    assert_eq!(inside(c, HOME), [1, 2, 3]);
 }
 
 #[test]
@@ -232,19 +350,23 @@ fn a_farm_with_a_point_sends_each_new_colonist_there_at_once() {
     set(c, TO_TILE, THERE);
     grow(c);
     let door = corner(c, HOME);
-    assert_eq!((inside(c, HOME), way(c, 0)), (vec![1, 2], (door, THERE, NONE, 2)), "he, not one from before");
+    assert_eq!((inside(c, HOME), way(c, 0)), (vec![2], (door, THERE, NONE, 2)), "he, not one from before");
     assert_eq!(unit(c, 0).on_map(c), 1);
     set(c, TO_BUILDING, HOUSE);
     grow(c);
-    assert_eq!((inside(c, HOME), way(c, 0).2, way(c, 0).3), (vec![1, 2], HOUSE, 0xd));
+    assert_eq!((inside(c, HOME), way(c, 0).2, way(c, 0).3), (vec![2], HOUSE, 0xd));
 }
 
 /// The one a full farm sends out for a delivery goes there; the one called out by a double click does not.
 #[test]
 fn a_full_farm_sends_there_and_a_double_click_does_not() {
-    let mut b = world(FARM, 8);
+    let mut b = world(FARM, 1);
     let c = &mut b.ctx();
     set(c, TO_TILE, THERE);
+    // The others came in by hand.
+    for slot in 2..=8 {
+        member(c, Building::at(HOME as u32), slot, 9, AT);
+    }
     deliver(c, 1, 1, HUMAN, HOME);
     assert_eq!((inside(c, HOME).len(), way(c, 1).1), (7, THERE));
     order(c, HUMAN, [0x21, HOME, 0, 0]);
@@ -288,6 +410,13 @@ fn a_colonist_goes_in_waits_at_a_full_one_and_takes_an_empty_one_over() {
     set(c, TO_BUILDING, HOUSE);
     let h = house(c, HOUSE, NOBODY, BARRACKS, 0x0a14);
     assert_eq!((arrive(c), h.owner(c), inside(c, HOUSE)), (0xe, HUMAN, vec![0]));
+
+    // Nobody's already when it becomes the target.
+    let mut b = world(FARM, 1);
+    let c = &mut b.ctx();
+    let h = house(c, HOUSE, NOBODY, BARRACKS, 0x0a14);
+    set(c, TO_BUILDING, HOUSE);
+    assert_eq!((arrive(c), h.owner(c), inside(c, HOUSE)), (0xe, HUMAN, vec![0]));
 }
 
 #[test]
@@ -310,23 +439,20 @@ fn a_target_that_is_gone_or_another_clans_ends_the_point() {
         grow(c);
         let beside = Building::at(HOME as u32).field_7c(c);
         let door = corner(c, HOME);
-        assert_eq!((way(c, 0), inside(c, HOME)), ((door, beside, NONE, 2), vec![1, 2]), "{what}");
+        assert_eq!((way(c, 0), inside(c, HOME)), ((door, beside, NONE, 2), vec![2]), "{what}");
         assert_eq!(points(c), [], "{what}");
         grow(c);
-        assert_eq!(inside(c, HOME), [1, 2, 0], "{what}: from then on as without a point");
+        assert_eq!(inside(c, HOME), [2, 0], "{what}: from then on as without a point");
     }
 }
 
 #[test]
 fn a_building_that_falls_or_changes_hands_loses_its_point() {
-    let changes: [(&str, Change); 6] = [
+    let changes: [(&str, Change); 5] = [
         ("collapse", |c, _| super::lifecycle::collapse(c, HOME, HUMAN)),
         ("gone", |c, h| h.set_state(c, 0)),
         ("another player's", |c, h| h.set_owner(c, OTHER)),
         ("a computer clan's", |c, h| h.set_owner(c, AI)),
-        ("nobody's", |c, _| {
-            remove_building(c, HOME as u32);
-        }),
         ("its player left", |c, _| player(HUMAN as u32).set_controller(c, 0)),
     ];
     for (what, change) in changes {
