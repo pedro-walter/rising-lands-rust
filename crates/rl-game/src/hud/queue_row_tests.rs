@@ -304,8 +304,13 @@ fn the_names_stand_above_the_pointer() {
     let (button, unit) = ((BUTTON.0 + 5, BUTTON.1 + 5), (FIRST.0 + 5, FIRST.1 + 5));
     assert!(!shown(&mut b, button, 0xb, 0), "our own text, not in a network pair or a recording");
     assert!(shown(&mut b, unit, 0xb, 0), "the game's name of the unit");
-    let c = &b.ctx();
-    assert_eq!((TEXT_BOX_X.get(c), TEXT_BOX_Y.get(c)), (unit.0 + 0x18, unit.1 - 0x18));
+    let place = |b: &mut FlatBackend| (TEXT_BOX_X.get(&b.ctx()), TEXT_BOX_Y.get(&b.ctx()));
+    assert_eq!(place(&mut b), (unit.0 + 0x18, FIRST.1 - 22));
+    add(&mut b.ctx(), &[1; 19]);
+    for (y, line) in [(FIRST.1 - 1, 0), (FIRST.1 + 30, 0), (FIRST.1 - 2, 1)] {
+        assert!(shown(&mut b, (unit.0, y), 0xb, 0));
+        assert_eq!(place(&mut b).1, FIRST.1 - 22 - 32 * line, "{y}");
+    }
     b.own_texts = true;
     assert!(shown(&mut b, button, 0xb, 0));
     assert!(!shown(&mut b, button, 0xb, 0x6f_7000), "the game names something");

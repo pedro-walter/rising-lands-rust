@@ -38,6 +38,9 @@ const PROGRESS: u8 = 48;
 const ARROWS: [(u16, u16, u16); 4] = [(0x1ddb, 3, 2), (0x1ddd, 16, 2), (0x1ddf, 15, 15), (0x1dd9, 2, 14)];
 const LAMP: [u16; 2] = [0x2a3b, 0x2a3d];
 
+/// How far above its line of the row a name stands.
+const NAME_ABOVE: u16 = 22;
+
 /// The names of the button, shown beside the pointer.
 const NAME_ON: &str = "REPETIR: LIGADO";
 const NAME_OFF: &str = "REPETIR: DESLIGADO";
@@ -198,7 +201,7 @@ fn draw_progress(ctx: &mut Ctx, (x, y): (u16, u16), done: u16) {
     }
 }
 
-/// The name of what the pointer at (`x`, `y`) is on, above it: below there is the panel. That of the button is a text of
+/// The name of what the pointer at (`x`, `y`) is on, above its line of the row: below there is the panel. That of the button is a text of
 /// ours, so it is only in a player's run.
 pub fn draw_tip(ctx: &mut Ctx, x: u16, y: u16) {
     if POINTER_ZONE.get(ctx) != 0xb || STEP_KEY.get(ctx) != 0 {
@@ -206,8 +209,10 @@ pub fn draw_tip(ctx: &mut Ctx, x: u16, y: u16) {
     }
     let clan = LIST_OWNER.get(ctx);
     let show = |ctx: &mut Ctx, name| {
+        let ((_, lowest), _) = place(ctx);
+        let line = (lowest + PITCH.1 - 2 - y) / PITCH.1;
         STEP_BOX_SHOWN.set(ctx, 1);
-        text::draw_text_box(ctx, x.wrapping_add(0x18), y.wrapping_sub(0x18), name, 1);
+        text::draw_text_box(ctx, x.wrapping_add(0x18), lowest - line * PITCH.1 - NAME_ABOVE, name, 1);
     };
     match at(ctx, clan, (x, y)) {
         Some(Cell::Repeat(on)) if ctx.own_texts() => {
