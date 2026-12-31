@@ -201,7 +201,7 @@ pub fn handle(ctx: &mut Resumable, clan: u8) {
     let on_button = rally_point::handle(ctx, clan);
     match POINTER_ZONE.get(ctx) {
         _ if on_button => {}
-        0xb if let Some(cell) = queued => queue_row::handle(ctx, &mut input, cell),
+        0xb if let Some(cell) = queued => queue_row::handle(ctx, clan, cell),
         0 => map_zone::handle(ctx, &mut input),
         zone @ 1..=8 => edge_zone(ctx, zone),
         0xa => minimap_zone(ctx, &input),

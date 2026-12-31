@@ -24,18 +24,14 @@ pub(super) fn find(ctx: &mut Ctx, clan: u8) -> Option<Cell> {
     Some(cell)
 }
 
-pub(super) fn handle(ctx: &mut Ctx, input: &mut Input, cell: Cell) {
-    let clan = input.clan;
-    let (Cell::Training { unit, .. } | Cell::Waiting { unit, .. }) = cell else {
-        if let (Cell::Repeat(on), true, Some(kind)) = (cell, clicked(ctx), queue_row::shown(ctx, clan)) {
-            order(ctx, clan, REPEAT, kind as u16, !on as u16, 0, 0);
-        }
-        return;
-    };
-    input.preview = records::stats_field_addr(ctx, unit);
+/// A left click on the button switches the repeat, a right one on a unit that waits takes it out.
+pub(super) fn handle(ctx: &mut Ctx, clan: u8, cell: Cell) {
+    let Some(kind) = queue_row::shown(ctx, clan) else { return };
     // The right button let go: once for each press.
-    let taken = MOUSE_B_FLAG.get(ctx) != 0 && MOUSE_C_FLAG.get(ctx) != 0;
-    if let (Cell::Waiting { place, .. }, true, Some(kind)) = (cell, taken, queue_row::shown(ctx, clan)) {
-        order(ctx, clan, TAKE_OUT, kind as u16, place, unit as u16, 0);
+    let right = MOUSE_B_FLAG.get(ctx) != 0 && MOUSE_C_FLAG.get(ctx) != 0;
+    match cell {
+        Cell::Repeat(on) if clicked(ctx) => order(ctx, clan, REPEAT, kind as u16, !on as u16, 0, 0),
+        Cell::Waiting { place, unit } if right => order(ctx, clan, TAKE_OUT, kind as u16, place, unit as u16, 0),
+        _ => {}
     }
 }

@@ -10,6 +10,7 @@ use crate::layout::misc::{POINTER_ZONE, STEP_BOX_SHOWN, STEP_KEY};
 use crate::layout::units::LIST_OWNER;
 use crate::layout::video::VIEW_OFFSET_BYTE;
 use crate::port::{Ctx, Mem};
+use crate::units::records;
 use crate::{lists, sprites, text};
 
 /// The mode of an entry of the slot row that shows a count on a shaded portrait: the queue is full, a click adds
@@ -118,6 +119,15 @@ fn corner(ctx: &Ctx, i: u16) -> (u16, u16) {
     }
 }
 
+/// How high the row is that the player sees, in pixels. The game's messages stand above it.
+pub fn height(ctx: &mut Ctx) -> u16 {
+    let clan = LIST_OWNER.get(ctx);
+    let Some(kind) = shown(ctx, clan) else { return 0 };
+    let portraits = cells(ctx, clan, kind).len() as u16 - 1;
+    let (_, per_line) = place(ctx);
+    portraits.div_ceil(per_line).max(1) * PITCH.1
+}
+
 /// What of the row the pointer at (`x`, `y`) is on. The gap after a cell is the cell's, so that nothing between two
 /// of them is the map's.
 pub fn at(ctx: &mut Ctx, clan: u8, (x, y): (u16, u16)) -> Option<Cell> {
@@ -186,18 +196,30 @@ fn draw_progress(ctx: &mut Ctx, (x, y): (u16, u16), done: u16) {
     }
 }
 
-/// The name of the button beside the pointer at (`x`, `y`). The text is ours, so it is only in a player's run.
+/// The name of what the pointer at (`x`, `y`) is on, above it: below there is the panel. That of the button is a text of
+/// ours, so it is only in a player's run.
 pub fn draw_tip(ctx: &mut Ctx, x: u16, y: u16) {
-    if POINTER_ZONE.get(ctx) != 0xb || STEP_KEY.get(ctx) != 0 || !ctx.own_texts() {
+    if POINTER_ZONE.get(ctx) != 0xb || STEP_KEY.get(ctx) != 0 {
         return;
     }
     let clan = LIST_OWNER.get(ctx);
-    let Some(Cell::Repeat(on)) = at(ctx, clan, (x, y)) else { return };
-    let name = if on { NAME_ON } else { NAME_OFF };
-    STEP_BOX_SHOWN.set(ctx, 1);
-    ctx.with_stack(0x20, |ctx, buf| {
-        ctx.wr_bytes(buf, name.as_bytes());
-        ctx.wr8(buf + name.len() as u32, 0);
-        text::draw_text_box(ctx, x.wrapping_add(0x18), y.wrapping_add(0x10), buf, 1);
-    });
+    let show = |ctx: &mut Ctx, name| {
+        STEP_BOX_SHOWN.set(ctx, 1);
+        text::draw_text_box(ctx, x.wrapping_add(0x18), y.wrapping_sub(0x18), name, 1);
+    };
+    match at(ctx, clan, (x, y)) {
+        Some(Cell::Repeat(on)) if ctx.own_texts() => {
+            let name = if on { NAME_ON } else { NAME_OFF };
+            ctx.with_stack(0x20, |ctx, buf| {
+                ctx.wr_bytes(buf, name.as_bytes());
+                ctx.wr8(buf + name.len() as u32, 0);
+                show(ctx, buf);
+            });
+        }
+        Some(Cell::Training { unit, .. } | Cell::Waiting { unit, .. }) => {
+            let name = records::stats_field_addr(ctx, unit);
+            show(ctx, name);
+        }
+        _ => {}
+    }
 }
