@@ -143,6 +143,7 @@ ones from `inventory/functions.csv`. Giant functions get hand-written `P3-G*` fi
 | P6-78 | Commands sent ahead in network games (open) | P6-71 | opus |
 | P6-79 | Barter between two players: both open, both agree, clear endings (done; C53) | P6-71 | opus |
 | P6-80 | Rally points: the owner's answers (done; C54) | P6-77 | opus |
+| P6-86 | Production queues without a look, part C of P6-49 (claimed; C56) | P6-77, P6-80 | opus |
 | P6-70 | Recordings that can be shared, and played by any version (open; plan reviewed, waits for the owner's start) | P6-46 | opus |
 | P6-81 | A free view while watching a recording (open; waits for the owner's start) | P6-70 | opus |
 | P6-82 | Recordings of network games (open; waits for the owner's start) | P6-70, P6-78 | opus |
