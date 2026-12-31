@@ -280,6 +280,8 @@ fn repeat_goes_on_with_the_last_unit() {
     repeat(c, 1);
     step(c);
     assert_eq!((trains(c), waits(c), food(c)), (vec![(HOME, 2), (SECOND, 2)], vec![], 470));
+    repeat(c, 2);
+    assert!(of(c, HUMAN, BARRACKS).unwrap().repeat, "neither on nor off");
     // What is ordered comes first, and is the last unit then.
     add(c, HOME, FIREMAN);
     finish(c, SECOND);
@@ -478,6 +480,11 @@ fn a_player_who_leaves_takes_his_queues_along() {
     building_step(c, THEIRS as u32);
     step(c);
     assert_eq!((h.training_active(c), stocks(c, OTHER)), (0, before));
+    // An empty building does not keep it.
+    Building::at(HOME as u32).set_owner(c, NOBODY);
+    player(HUMAN as u32).set_controller(c, 0);
+    step(c);
+    assert_eq!(c.state().extra.queues, []);
 }
 
 #[test]
@@ -512,6 +519,9 @@ fn without_the_fix_there_is_no_queue() {
     assert_eq!((trains(c), &c.state().extra.queues), (vec![], &vec![q]));
     by_hand(c, HOME, CAPTAIN);
     assert_eq!(trains(c), [(HOME, 2)]);
+    [HOME, SECOND].iter().for_each(|&id| Building::at(id as u32).set_state(c, 0));
+    step(c);
+    assert_eq!(c.state().extra.queues.len(), 1);
 }
 
 /// With the fix on and no queue, a game is the one of before.
