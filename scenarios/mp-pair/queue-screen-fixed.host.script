@@ -21,3 +21,185 @@ ticks 60000
 230t:move:312,362
 235t:click:312,362
 250t:wait:steps 40
+254t:dbg:tech militar 30 0
+254t:dbg:tech militar 30 1
+255t:dbg:res all 5000 0
+255t:dbg:res all 5000 1
+257t:dbg:spawn 7 112 120 0
+258t:dbg:spawn 7 116 128 0
+259t:dbg:spawn 7 104 120 1
+260t:dbg:spawn 7 104 128 1
+261t:dbg:instant on
+262t:dbg:call 4454ce 1b 1 7872
+263t:dbg:call 4454ce 1c 1 8074
+264t:dbg:call 4454ce 1d 1 7864
+265t:dbg:call 4454ce 1e 1 8064
+330t:dbg:spawn 9 110 124 0
+331t:dbg:spawn 9 113 122 0
+332t:dbg:spawn 9 111 124 0
+333t:dbg:spawn 9 114 122 0
+334t:dbg:spawn 9 110 126 0
+335t:dbg:spawn 9 113 126 0
+336t:dbg:spawn 9 102 124 1
+337t:dbg:spawn 9 99 122 1
+338t:dbg:spawn 9 103 124 1
+339t:dbg:spawn 9 100 122 1
+340t:dbg:spawn 9 102 126 1
+341t:dbg:spawn 9 99 126 1
+345t:dbg:call 445b10 1f 28
+346t:dbg:call 445b10 20 28
+347t:dbg:call 445b10 21 28
+348t:dbg:call 445b10 22 29
+349t:dbg:call 445b10 23 29
+350t:dbg:call 445b10 24 29
+351t:dbg:call 445b10 25 26
+352t:dbg:call 445b10 26 26
+353t:dbg:call 445b10 27 26
+354t:dbg:call 445b10 28 27
+355t:dbg:call 445b10 29 27
+356t:dbg:call 445b10 2a 27
+470t:dbg:poke 508720 104 2
+470t:dbg:poke 508722 113 2
+481t:move:336,176
+485t:click:336,176
+496t:move:61,570
+500t:click:61,570
+504t:move:121,570
+508t:click:121,570
+512t:move:181,570
+516t:click:181,570
+520t:move:241,570
+524t:click:241,570
+528t:move:61,570
+532t:click:61,570
+540t:dbg:queue
+540t:dbg:ents
+540t:dbg:tab 4e19a0 276 70 deref
+546t:move:238,528
+550t:rclick:238,528
+560t:dbg:queue
+560t:dbg:ents
+560t:dbg:tab 4e19a0 276 70 deref
+564t:move:96,528
+568t:click:96,528
+576t:dbg:queue
+576t:dbg:ents
+576t:dbg:tab 4e19a0 276 70 deref
+580t:dbg:poke 49ca4c 1000000 4
+580t:dbg:poke 49cb60 1000000 4
+580t:dbg:poke 49cc74 1000000 4
+580t:dbg:poke 49cd88 1000000 4
+592t:dbg:queue
+592t:dbg:ents
+592t:dbg:tab 4e19a0 276 70 deref
+600t:move:326,570
+604t:click:326,570
+610t:move:600,250
+614t:click:600,250
+625t:dbg:queue
+625t:dbg:ents
+625t:dbg:tab 4e19a0 276 70 deref
+625t:dbg:rally
+630t:dbg:res all 0 0
+630t:dbg:res all 0 1
+634t:move:121,570
+638t:click:121,570
+642t:move:121,570
+646t:click:121,570
+655t:dbg:queue
+655t:dbg:ents
+655t:dbg:tab 4e19a0 276 70 deref
+660t:dbg:poke 49ca4c 1000000 4
+660t:dbg:poke 49cb60 1000000 4
+660t:dbg:poke 49cc74 1000000 4
+660t:dbg:poke 49cd88 1000000 4
+668t:dbg:queue
+668t:dbg:ents
+668t:dbg:tab 4e19a0 276 70 deref
+670t:dbg:res all 5000 0
+670t:dbg:res all 5000 1
+674t:dbg:spawn 9 110 117 0
+675t:dbg:spawn 9 110 119 0
+676t:dbg:spawn 9 111 122 0
+677t:dbg:spawn 9 112 122 0
+678t:dbg:spawn 9 100 117 1
+679t:dbg:spawn 9 100 119 1
+680t:dbg:spawn 9 101 122 1
+681t:dbg:spawn 9 102 122 1
+684t:dbg:call 445b10 2b 28
+685t:dbg:call 445b10 2c 28
+686t:dbg:call 445b10 2d 29
+687t:dbg:call 445b10 2e 29
+688t:dbg:call 445b10 2f 26
+689t:dbg:call 445b10 30 26
+690t:dbg:call 445b10 31 27
+691t:dbg:call 445b10 32 27
+692t:move:61,570
+696t:click:61,570
+698t:move:121,570
+702t:click:121,570
+704t:move:181,570
+708t:click:181,570
+710t:move:241,570
+714t:click:241,570
+716t:move:61,570
+720t:click:61,570
+722t:move:121,570
+726t:click:121,570
+728t:move:181,570
+732t:click:181,570
+734t:move:241,570
+738t:click:241,570
+740t:move:61,570
+744t:click:61,570
+746t:move:121,570
+750t:click:121,570
+752t:move:181,570
+756t:click:181,570
+758t:move:241,570
+762t:click:241,570
+764t:move:61,570
+768t:click:61,570
+770t:move:121,570
+774t:click:121,570
+776t:move:181,570
+780t:click:181,570
+782t:move:241,570
+786t:click:241,570
+788t:move:61,570
+792t:click:61,570
+794t:move:121,570
+798t:click:121,570
+800t:move:181,570
+804t:click:181,570
+806t:move:241,570
+810t:click:241,570
+812t:move:61,570
+816t:click:61,570
+818t:move:121,570
+822t:click:121,570
+824t:move:181,570
+828t:click:181,570
+830t:move:241,570
+834t:click:241,570
+842t:shot:$OUT/host-full.png
+845t:dbg:queue
+845t:dbg:ents
+845t:dbg:tab 4e19a0 276 70 deref
+850t:dbg:poke 49ca4c 1000000 4
+850t:dbg:poke 49cb60 1000000 4
+850t:dbg:poke 49cc74 1000000 4
+850t:dbg:poke 49cd88 1000000 4
+860t:dbg:queue
+860t:dbg:ents
+860t:dbg:tab 4e19a0 276 70 deref
+866t:move:96,528
+870t:click:96,528
+880t:move:204,528
+884t:rclick:204,528
+900t:dbg:queue
+900t:dbg:ents
+900t:dbg:tab 4e19a0 276 70 deref
+900t:dbg:rally
+905t:shot:$OUT/host.png
+910t:quit
