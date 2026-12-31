@@ -354,4 +354,12 @@ fn a_message_stands_above_the_row() {
     CLAN_BUILDING.set(c, HUMAN as u32, 0xffff);
     let none = top(c);
     assert_eq!([none - one, none - two], [32, 64]);
+    // The host is told, for the chat.
+    let mut told = Vec::new();
+    for selected in [HOME, 0xffff] {
+        CLAN_BUILDING.set(&mut b.ctx(), HUMAN as u32, selected);
+        draw(&mut b.ctx());
+        told.push(b.queue_row);
+    }
+    assert_eq!(told, [64, 0]);
 }

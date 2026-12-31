@@ -142,6 +142,8 @@ pub fn at(ctx: &mut Ctx, clan: u8, (x, y): (u16, u16)) -> Option<Cell> {
 
 /// Draws the row on the map view.
 pub fn draw(ctx: &mut Ctx) {
+    let height = height(ctx);
+    ctx.queue_row_drawn(height);
     let clan = LIST_OWNER.get(ctx);
     let Some(kind) = shown(ctx, clan) else { return };
     for (i, cell) in (0..).zip(cells(ctx, clan, kind)) {

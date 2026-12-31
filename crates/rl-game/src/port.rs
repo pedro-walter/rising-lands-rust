@@ -311,6 +311,8 @@ pub trait Backend: Mem {
     fn queues_on_screen(&mut self) -> bool {
         false
     }
+    /// How high the row of the queue is in the frame being drawn (0: none), for what the host draws above it.
+    fn queue_row_drawn(&mut self, _height: u16) {}
     /// A mission or a skirmish starts, or a saved game has been loaded; the host may keep a save of it (P6-44).
     fn game_began(&mut self, _how: Began) {}
     /// Whether the host has screens for the player's campaigns, behind the one-player menu
@@ -552,6 +554,11 @@ impl<'a> Ctx<'a> {
     /// [`Backend::queues_on_screen`].
     pub fn queues_on_screen(&mut self) -> bool {
         self.backend.queues_on_screen()
+    }
+
+    /// [`Backend::queue_row_drawn`].
+    pub fn queue_row_drawn(&mut self, height: u16) {
+        self.backend.queue_row_drawn(height)
     }
 
     /// [`Backend::ai_tick_end`].
@@ -1019,6 +1026,8 @@ pub mod testing {
         pub rally_on_screen: bool,
         /// What [`Backend::queues_on_screen`] answers.
         pub queues_on_screen: bool,
+        /// What was told last to [`Backend::queue_row_drawn`].
+        pub queue_row: u16,
         /// What was told to [`Backend::game_began`].
         pub began: Vec<Began>,
         /// What [`Backend::campaign_screens`] answers, and what was told to [`Backend::campaign_chosen`].
@@ -1248,6 +1257,9 @@ pub mod testing {
         }
         fn queues_on_screen(&mut self) -> bool {
             self.queues_on_screen
+        }
+        fn queue_row_drawn(&mut self, height: u16) {
+            self.queue_row = height;
         }
         fn native(&self, addr: u32) -> Option<&'static Port> {
             find(addr)
