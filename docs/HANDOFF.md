@@ -1,15 +1,18 @@
 # Where we left off (handoff)
 
 Cold-start page: state, how to work, what comes next. Keep it short; details are in the batch files' Results and
-the git log. Last updated 2026-12-30.
+the git log. Last updated 2027-01-01.
 
-## Now (2026-12-30): start here
+## Now (2027-01-01): start here
+
+* **Work moved from the laptop to the desktop (2027-01-01).** Desktop: toolchain and game files checked, `tools/ci-local.sh` passed at 7e227a4 (3090 tests, 0 failed). The laptop's untracked `local/` data and the job queue's history (database and logs, up to job 2482) are copied over; files replaced by newer ones are in `local/replaced-2027-01-01/`, the desktop's older queue database in `local/queue/before-2027-01-01/`. Google Cloud SDK is in `~/google-cloud-sdk`; the queue's cloud is off in this computer's `queue.toml`.
+* **Next:** `validate all` shared by the desktop and both LAN hosts, used to measure the laptop's power draw. **Start nothing on the laptop until the owner says so** (they watch a power meter; the battery should be full first).
 
 * P6-72 (C52, custom games without the veterans of a campaign) is merged (2026-12-28).
 * P6-73 is merged (2026-12-29): GitHub CI, red since P6-50, is green on Windows and macOS. The relay kept a stuck pair for 30 s on Windows. Open: `Net::close` in `rl-net` may do the same there (`batches/P6-73.md`).
 * P6-69 (C51) and P6-71 (C53: barter between two players, in step on every machine) are merged (2026-12-29); C52 clears the veterans of a network game too (they did make it drift). The owner's answers about barter are in `batches/P6-79.md`.
 * `rl-tool mp-pair`: `ai-long` and `ai-places` need `--timeout 3600` on a busy machine.
-* **Work goes on, several agents at once (owner, 2026-12-30, night).** This computer and the queue's cloud share the checks (`~/google-cloud-sdk/bin` first in `PATH`). Budget R$25 (`tools/rlq.sh budget`).
+* **Work goes on, several agents at once (owner, 2026-12-30, night).** For cloud checks put `~/google-cloud-sdk/bin` first in `PATH`. Budget R$25 (`tools/rlq.sh budget`).
   1. P6-79 (barter between two players: any price, a bar of what each wins or loses, no clock once both are there) and P6-80 (rally points) are merged (2026-12-30); on the merge, 427668e: `ci` (job 1094), `validate all` 192 of 192 (1095), all 34 network pairs (1096 to 1129), in the cloud.
   2. P6-78 (commands sent ahead, C55) and P6-84 (chat, key T) are merged with P6-85 and P6-86 (2026-12-31); on the merge, a207a0b: `ci` (job 2161), `validate all` 192 of 192 (2162), all 45 network pairs (2163 to 2207), ten more with the new screens and queues at 50 ms and over the relay at 150 ms (2208 to 2217). The merge had one fault of its own, fixed with a test: a late order 0x11 went to the queue (C56) before `stale.rs` looked at it.
   3. P6-88 (faults of network games seen in these batches) is merged (2026-12-31): how one player looks at the game (F11, menu, keys, a list's scroll position) is no longer compared or repaired; C57, an order does not go to a unit or building made after the click; an error line of the campaign screens. `ci` (job 2398), `validate all` 192 of 192 (2399), all 49 pairs (2400 to 2448, 2477 to 2482). Left: the menu opened from 640x480 has a mostly black background, not looked into.
@@ -17,8 +20,8 @@ the git log. Last updated 2026-12-30.
   5. Recordings: P6-70, then P6-81, P6-82, P6-83. Reviewed by the owner (2026-12-30), who said not to start yet.
   Where the relay runs is for the far future (owner, 2026-12-30): do not ask again.
 * A network pair in the cloud: `tools/rlq.sh run bin --where cloud --cpu 2 --mem 3 --timeout 3700 -e RL_NO_UPNP=1 -e RL_BRIDGE_CHECK=1 --detach -- {bin}/rl-tool mp-pair --timeout 3600 --scenarios {scen}/mp-pair --work {work} NAME`.
-* The branches of batches finished before 2026-12-29 are deleted. Those of `P6-69` and `P6-73` to `P6-77` are merged but still there, here and on GitHub; the owner has been told and has not said to delete them. There is no worktree beside the checkout. `batch/P6-78` to `batch/P6-88` are merged, their branches are still there.
-* `local/full-checks.sh <worktree> <tag>` (this computer only) runs `ci`, `validate all` and all network pairs on a worktree, 40 to 90 minutes; logs in `local/full-checks/<tag>/`.
+* Branches and worktrees were cleaned up on 2027-01-01: only `master` is left, here and on GitHub. The 22 local branches that `master` did not contain (early batches, benchmark outputs) are in `local/unmerged-branches-2027-01-01.bundle`; all tips in `local/branches-before-cleanup-2027-01-01.txt`.
+* `local/full-checks.sh <worktree> <tag>` runs `ci`, `validate all` and all network pairs on a worktree, 40 to 90 minutes; logs in `local/full-checks/<tag>/`. Written for the laptop: its log path and game folder are the laptop's, change both before using it here.
 * Merged on 2026-12-29 besides those above: P6-74 (autosave in custom games), P6-75 and P6-76 (the units are owned structs), P6-77 (C54, rally points without a look; console `rally`). On the last merge, dc00a15: `ci`, `validate all` 192 of 192, all 31 network pairs. **Not played by hand yet**: a campaign with the units moved.
 * The game files are not at the same place on every computer: `[game]` in `~/.config/rising-lands/queue.toml` says where; the queue uses it when `RL_INSTALL` and `RL_DISC` are not set.
 
