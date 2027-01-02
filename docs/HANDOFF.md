@@ -6,7 +6,7 @@ the git log. Last updated 2027-01-01.
 ## Now (2027-01-01): start here
 
 * **Work moved from the laptop to the desktop (2027-01-01).** Desktop: toolchain and game files checked, `tools/ci-local.sh` passed at 7e227a4 (3090 tests, 0 failed). The laptop's untracked `local/` data and the job queue's history (database and logs, up to job 2482) are copied over; files replaced by newer ones are in `local/replaced-2027-01-01/`, the desktop's older queue database in `local/queue/before-2027-01-01/`. Google Cloud SDK is in `~/google-cloud-sdk`; the queue's cloud is off in this computer's `queue.toml`.
-* **Next:** `validate all` shared by the desktop and both LAN hosts, used to measure the laptop's power draw. **Start nothing on the laptop until the owner says so** (they watch a power meter; the battery should be full first).
+* `validate all` on the laptop alone (2027-01-01, 7e227a4, job 2484): 192 of 192 in 934 s, 4345 task-seconds, 6 slots; the owner read 45 W total at the wall. Its system Python (3.10) cannot run the queue: put `~/.pyenv/versions/3.11.3/bin` first in `PATH`. The desktop has not run `validate all` since the move.
 
 * P6-72 (C52, custom games without the veterans of a campaign) is merged (2026-12-28).
 * P6-73 is merged (2026-12-29): GitHub CI, red since P6-50, is green on Windows and macOS. The relay kept a stuck pair for 30 s on Windows. Open: `Net::close` in `rl-net` may do the same there (`batches/P6-73.md`).
